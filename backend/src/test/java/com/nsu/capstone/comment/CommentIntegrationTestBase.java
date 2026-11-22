@@ -3,6 +3,7 @@ package com.nsu.capstone.comment;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
@@ -53,6 +54,18 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
                 .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
                 .content(json));
+    }
+
+    ResultActions postReply(User caller, String commentId, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/comments/" + commentId + "/replies")
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("body", body))));
+    }
+
+    /** 쓰기 요청이 201로 끝났음을 확인하고 새 댓글의 id를 돌려준다. */
+    String createdId(ResultActions created) throws Exception {
+        return json(created.andExpect(status().isCreated())).get("id").asString();
     }
 
     ResultActions getThreads(User caller, String eventId) throws Exception {

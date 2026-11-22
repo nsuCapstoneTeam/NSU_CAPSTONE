@@ -61,6 +61,14 @@ public class EventCommentController {
         return CommentSliceResponse.from(comments.threads(userId(jwt), eventId(eventId)));
     }
 
+    @PostMapping("/comments/{commentId}/replies")
+    @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201")
+    public CommentResponse reply(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
+        return CommentResponse.from(comments.reply(userId(jwt), UUID.fromString(commentId), request.body()));
+    }
+
     private static UUID userId(Jwt jwt) {
         return UUID.fromString(jwt.getSubject());
     }

@@ -39,22 +39,16 @@ public class EventComments {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         Event event = publicEvent(eventId, callerId);
-        // cursor와 DB 값이 같도록 저장 전에 마이크로초로 자른다(ADR event_comments/00 "목록 모양과 cursor")
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        EventComment saved = new EventComment(ids.generate(), eventId, null, callerId, body.value(), now, null, null);
-        store.insert(saved);
-        AuthorName author = authorNames.find(List.of(callerId)).get(callerId);
-        return new CommentView(
-                saved.id(),
-                null,
-                saved.body(),
-                new CommentView.Author(
-                        author.role(), author.name(), event.getEventPartnerId().equals(callerId)),
-                true,
-                false,
-                saved.createdAt(),
-                null,
-                0);
+        return save(callerId, event, null, body);
+    }
+
+    @Transactional
+    public CommentView reply(UUID callerId, UUID parentId, @Nullable String rawBody) {
+        writers.require(callerId);
+        CommentBody body = CommentBody.parse(rawBody);
+        EventComment parent = store.find(parentId).orElseThrow();
+        Event event = publicEvent(parent.eventId(), callerId);
+        return save(callerId, event, parentId, body);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -64,21 +58,39 @@ public class EventComments {
         Map<UUID, AuthorName> names = authorNames.find(
                 roots.stream().map(EventComment::authorId).distinct().toList());
         List<CommentView> items = roots.stream()
-                .map(root -> new CommentView(
-                        root.id(),
-                        null,
-                        root.body(),
-                        new CommentView.Author(
-                                names.get(root.authorId()).role(),
-                                names.get(root.authorId()).name(),
-                                event.getEventPartnerId().equals(root.authorId())),
-                        root.authorId().equals(callerId),
-                        false,
-                        root.createdAt(),
-                        root.editedAt(),
-                        0))
+                .map(root -> view(root, callerId, event, names, 0))
                 .toList();
         return new CommentSlice(items, null);
+    }
+
+    private CommentView save(UUID callerId, Event event, @Nullable UUID parentId, CommentBody body) {
+        // cursor와 DB 값이 같도록 저장 전에 마이크로초로 자른다(ADR event_comments/00 "목록 모양과 cursor")
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        EventComment saved =
+                new EventComment(ids.generate(), event.getId(), parentId, callerId, body.value(), now, null, null);
+        store.insert(saved);
+        Map<UUID, AuthorName> names = authorNames.find(List.of(callerId));
+        return view(saved, callerId, event, names, parentId == null ? 0 : null);
+    }
+
+    private static CommentView view(
+            EventComment comment,
+            UUID callerId,
+            Event event,
+            Map<UUID, AuthorName> names,
+            @Nullable Integer replyCount) {
+        AuthorName author = names.get(comment.authorId());
+        return new CommentView(
+                comment.id(),
+                comment.parentId(),
+                comment.body(),
+                new CommentView.Author(
+                        author.role(), author.name(), event.getEventPartnerId().equals(comment.authorId())),
+                comment.authorId().equals(callerId),
+                false,
+                comment.createdAt(),
+                comment.editedAt(),
+                replyCount);
     }
 
     /**

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -42,6 +43,12 @@ class EventCommentStore {
                 .param("limit", limit)
                 .query(ROW)
                 .list();
+    }
+
+    Optional<EventComment> find(UUID id) {
+        return jdbc.sql("""
+                SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
+                FROM event_comments WHERE id = :id""").param("id", id).query(ROW).optional();
     }
 
     private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
