@@ -34,20 +34,35 @@ class EventCommentStore {
     private static final RowMapper<CommentThread> THREAD =
             (rs, rowNum) -> new CommentThread(ROW.mapRow(rs, rowNum), rs.getInt("reply_count"));
 
+    // 처음 쪽과 다음 쪽은 SQL을 따로 둔다. 같은 문장에 "cursor가 없으면" 조건을 섞으면 계획이 흐트러진다.
+    private static final String THREAD_SELECT = """
+            SELECT c.id, c.event_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited_at, c.deleted_at,
+                   (SELECT count(*) FROM event_comments r
+                     WHERE r.parent_id = c.id AND r.deleted_at IS NULL) AS reply_count
+            FROM event_comments c
+            WHERE c.event_id = :eventId AND c.parent_id IS NULL
+              AND (c.deleted_at IS NULL
+                   OR EXISTS (SELECT 1 FROM event_comments r
+                               WHERE r.parent_id = c.id AND r.deleted_at IS NULL))
+            """;
+    private static final String THREAD_AFTER = "  AND (c.created_at, c.id) < (:createdAt, :id)\n";
+    private static final String THREAD_ORDER = "ORDER BY c.created_at DESC, c.id DESC\nLIMIT :limit";
+
     /** 행사의 최상위 댓글을 최신순으로 처음부터 {@code limit}개, 지우지 않은 답글 수와 함께 읽는다. */
     List<CommentThread> firstThreadPage(UUID eventId, int limit) {
-        return jdbc.sql("""
-                SELECT c.id, c.event_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited_at, c.deleted_at,
-                       (SELECT count(*) FROM event_comments r
-                         WHERE r.parent_id = c.id AND r.deleted_at IS NULL) AS reply_count
-                FROM event_comments c
-                WHERE c.event_id = :eventId AND c.parent_id IS NULL
-                  AND (c.deleted_at IS NULL
-                       OR EXISTS (SELECT 1 FROM event_comments r
-                                   WHERE r.parent_id = c.id AND r.deleted_at IS NULL))
-                ORDER BY c.created_at DESC, c.id DESC
-                LIMIT :limit""")
+        return jdbc.sql(THREAD_SELECT + THREAD_ORDER)
                 .param("eventId", eventId)
+                .param("limit", limit)
+                .query(THREAD)
+                .list();
+    }
+
+    /** {@link #firstThreadPage}와 같고, cursor 뒤(더 오래된 쪽)부터 읽는다. */
+    List<CommentThread> threadPageAfter(UUID eventId, CommentCursor cursor, int limit) {
+        return jdbc.sql(THREAD_SELECT + THREAD_AFTER + THREAD_ORDER)
+                .param("eventId", eventId)
+                .param("createdAt", OffsetDateTime.ofInstant(cursor.createdAt(), ZoneOffset.UTC))
+                .param("id", cursor.id())
                 .param("limit", limit)
                 .query(THREAD)
                 .list();

@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -35,6 +36,39 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(items.get(1).get("body").asString()).isEqualTo("첫 댓글");
         assertThat(items.get(1).get("author").get("isEventOwner").asBoolean()).isTrue();
         assertThat(items.get(1).get("isMine").asBoolean()).isTrue();
+    }
+
+    @Test
+    void size만큼_끊어_주고_nextCursor를_그대로_넘기면_다음_쪽을_준다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        for (int i = 1; i <= 5; i++) {
+            clock.set(NOW.plusSeconds(60L * i));
+            postComment(partner, eventId, "댓글 " + i).andExpect(status().isCreated());
+        }
+
+        JsonNode first = json(getThreads(partner, eventId, "size=2").andExpect(status().isOk()));
+        JsonNode second = json(getThreads(
+                        partner,
+                        eventId,
+                        "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+        JsonNode third = json(getThreads(
+                        partner,
+                        eventId,
+                        "size=2&cursor=" + second.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(bodies(first)).containsExactly("댓글 5", "댓글 4");
+        assertThat(bodies(second)).containsExactly("댓글 3", "댓글 2");
+        assertThat(bodies(third)).containsExactly("댓글 1");
+        assertThat(third.get("nextCursor").isNull()).isTrue();
+    }
+
+    private static List<String> bodies(JsonNode page) {
+        List<String> bodies = new ArrayList<>();
+        page.get("items").forEach(item -> bodies.add(item.get("body").asString()));
+        return bodies;
     }
 
     @Test

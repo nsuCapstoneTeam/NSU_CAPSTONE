@@ -1,0 +1,38 @@
+package com.nsu.capstone.comment.application;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * 목록의 위치. 마지막으로 준 항목의 작성 시각(마이크로초)과 id만 담는다. 문자열 형식은 클라이언트가 해석하지 않는
+ * 불투명 값이라 {@code v1:<마이크로초>:<id>}를 base64url(패딩 없음)로 감싼다(ADR event_comments/00 "목록 모양과 cursor").
+ */
+record CommentCursor(Instant createdAt, UUID id) {
+
+    private static final long MICROS_PER_SECOND = 1_000_000L;
+
+    static CommentCursor of(EventComment comment) {
+        return new CommentCursor(comment.createdAt(), comment.id());
+    }
+
+    static @Nullable CommentCursor parse(@Nullable String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String[] parts = new String(Base64.getUrlDecoder().decode(raw), StandardCharsets.UTF_8).split(":");
+        long micros = Long.parseLong(parts[1]);
+        return new CommentCursor(
+                Instant.ofEpochSecond(
+                        Math.floorDiv(micros, MICROS_PER_SECOND), Math.floorMod(micros, MICROS_PER_SECOND) * 1000),
+                UUID.fromString(parts[2]));
+    }
+
+    String encode() {
+        long micros = createdAt.getEpochSecond() * MICROS_PER_SECOND + createdAt.getNano() / 1000;
+        String text = "v1:" + micros + ":" + id;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+}

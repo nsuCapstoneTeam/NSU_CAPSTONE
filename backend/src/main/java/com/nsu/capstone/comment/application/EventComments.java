@@ -71,9 +71,17 @@ public class EventComments {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public CommentSlice threads(UUID callerId, UUID eventId) {
+    public CommentSlice threads(UUID callerId, UUID eventId, @Nullable String rawCursor, @Nullable String rawSize) {
+        // 검사 순서: cursor·size(400)가 행사 조회(404)보다 앞이다(10 계약 §7.1)
+        PageSize size = PageSize.parse(rawSize);
+        CommentCursor cursor = CommentCursor.parse(rawCursor);
         Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
-        List<CommentThread> threads = store.firstThreadPage(eventId, DEFAULT_PAGE_SIZE);
+        // 한 건 더 읽어 다음 쪽이 있는지 안다. 그래야 마지막 쪽 뒤에 빈 쪽이 오지 않는다.
+        List<CommentThread> fetched = cursor == null
+                ? store.firstThreadPage(eventId, size.value() + 1)
+                : store.threadPageAfter(eventId, cursor, size.value() + 1);
+        boolean hasNext = fetched.size() > size.value();
+        List<CommentThread> threads = hasNext ? fetched.subList(0, size.value()) : fetched;
         Map<UUID, AuthorName> names = authorNames.find(threads.stream()
                 .map(CommentThread::root)
                 .filter(root -> root.deletedAt() == null)
@@ -83,7 +91,8 @@ public class EventComments {
         List<CommentView> items = threads.stream()
                 .map(thread -> view(thread.root(), callerId, event, names, thread.replyCount()))
                 .toList();
-        return new CommentSlice(items, null);
+        String nextCursor = hasNext ? CommentCursor.of(threads.getLast().root()).encode() : null;
+        return new CommentSlice(items, nextCursor);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

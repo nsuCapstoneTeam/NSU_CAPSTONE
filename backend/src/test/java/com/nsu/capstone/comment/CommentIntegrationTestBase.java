@@ -74,12 +74,23 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
     }
 
     ResultActions getReplies(User caller, String commentId) throws Exception {
+        return getReplies(caller, commentId, "");
+    }
+
+    /** {@code query}는 {@code size=2&cursor=...}처럼 물음표 없이 쓴다. */
+    ResultActions getReplies(User caller, String commentId, String query) throws Exception {
         return mockMvc.perform(
-                get("/api/v1/comments/" + commentId + "/replies").header("Authorization", bearer(caller)));
+                get("/api/v1/comments/" + commentId + "/replies?" + query).header("Authorization", bearer(caller)));
     }
 
     ResultActions getThreads(User caller, String eventId) throws Exception {
-        return mockMvc.perform(get("/api/v1/events/" + eventId + "/comments").header("Authorization", bearer(caller)));
+        return getThreads(caller, eventId, "");
+    }
+
+    /** {@code query}는 {@code size=2&cursor=...}처럼 물음표 없이 쓴다. */
+    ResultActions getThreads(User caller, String eventId, String query) throws Exception {
+        return mockMvc.perform(
+                get("/api/v1/events/" + eventId + "/comments?" + query).header("Authorization", bearer(caller)));
     }
 
     void setStatus(User user, String status) {
