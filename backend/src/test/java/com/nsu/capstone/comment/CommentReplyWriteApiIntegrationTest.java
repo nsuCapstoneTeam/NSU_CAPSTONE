@@ -67,6 +67,18 @@ class CommentReplyWriteApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(commentCount()).isEqualTo(1);
     }
 
+    @Test
+    void 답글에_답글은_409_COMMENT_NOT_REPLYABLE이고_행이_생기지_않는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "주차 가능한가요?"));
+        String replyId = createdId(postReply(partner, rootId, "네, 가능합니다."));
+
+        postReply(partner, replyId, "감사합니다.")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_REPLYABLE"));
+        assertThat(commentCount()).isEqualTo(2);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"not-a-uuid", "0192F3A4-0000-7000-8000-000000000001", "0192f3a4000070008000000000000001"})
     void 댓글_id_형식이_틀리면_400_INVALID_COMMENT_ID다(String commentId) throws Exception {
