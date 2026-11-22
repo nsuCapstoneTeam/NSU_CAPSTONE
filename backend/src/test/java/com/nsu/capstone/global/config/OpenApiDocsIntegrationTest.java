@@ -187,7 +187,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(17);
+        assertThat(otherApis).hasSize(23);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -234,6 +234,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
+        }
+        if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
+            return "댓글";
         }
         return "행사";
     }
