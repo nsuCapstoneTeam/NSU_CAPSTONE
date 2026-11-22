@@ -1,10 +1,12 @@
 package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,74 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(items.get(1).get("body").asString()).isEqualTo("첫 댓글");
         assertThat(items.get(1).get("author").get("isEventOwner").asBoolean()).isTrue();
         assertThat(items.get(1).get("isMine").asBoolean()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"visibility = 'PRIVATE'", "deleted_at = now()"})
+    void 숨은_행사와_지운_행사의_목록은_등록자에게도_404_EVENT_NOT_FOUND다(String hide) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "숨는 댓글").andExpect(status().isCreated());
+        jdbcTemplate.update("UPDATE events SET " + hide + " WHERE id = ?::uuid", eventId);
+
+        getThreads(partner, eventId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+    }
+
+    @Test
+    void 행사_id_형식이_틀리면_400이고_없는_행사는_404_EVENT_NOT_FOUND다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        getThreads(partner, "not-a-uuid")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_EVENT_ID"));
+        getThreads(partner, "0192f3a4-0000-7000-8000-000000000001")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+    }
+
+    @Test
+    void 숨었던_행사가_다시_PUBLIC이_되면_댓글이_그대로_다시_보인다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "돌아온 댓글").andExpect(status().isCreated());
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?::uuid", eventId);
+        getThreads(partner, eventId).andExpect(status().isNotFound());
+
+        jdbcTemplate.update("UPDATE events SET visibility = 'PUBLIC' WHERE id = ?::uuid", eventId);
+
+        assertThat(bodies(json(getThreads(partner, eventId).andExpect(status().isOk()))))
+                .containsExactly("돌아온 댓글");
+    }
+
+    @Test
+    void 취소한_행사와_시작한_행사의_댓글도_읽는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String cancelledId = publicEventId();
+        postComment(partner, cancelledId, "취소 이유가 궁금합니다.").andExpect(status().isCreated());
+        mockMvc.perform(put("/api/v1/events/" + cancelledId + "/cancellation").header("Authorization", bearer(partner)))
+                .andExpect(status().isOk());
+        String startedId = publicEventId();
+        postComment(partner, startedId, "공연 잘 봤습니다.").andExpect(status().isCreated());
+        clock.set(Instant.parse("2026-11-07T00:00:00Z"));
+
+        assertThat(bodies(json(getThreads(partner, cancelledId).andExpect(status().isOk()))))
+                .containsExactly("취소 이유가 궁금합니다.");
+        assertThat(bodies(json(getThreads(partner, startedId).andExpect(status().isOk()))))
+                .containsExactly("공연 잘 봤습니다.");
+    }
+
+    @Test
+    void 정지된_사용자도_스레드_목록을_읽는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User suspended = partnerWithProfile("suspended@example.com", "박담당", "다른재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "읽히는 댓글").andExpect(status().isCreated());
+        setStatus(suspended, "SUSPENDED");
+
+        assertThat(bodies(json(getThreads(suspended, eventId).andExpect(status().isOk()))))
+                .containsExactly("읽히는 댓글");
     }
 
     @Test
