@@ -1,12 +1,15 @@
 package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 /** 스레드 목록(10 행사 댓글 API §5.1). */
@@ -63,6 +66,26 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(bodies(second)).containsExactly("댓글 3", "댓글 2");
         assertThat(bodies(third)).containsExactly("댓글 1");
         assertThat(third.get("nextCursor").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "0", "-1", "101", "1.5", "", "99999999999"})
+    void size가_정수가_아니거나_1에서_100_밖이면_400_VALIDATION_ERROR다(String size) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+
+        getThreads(partner, eventId, "size=" + size)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "100"})
+    void size의_경계값은_받는다(String size) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+
+        getThreads(partner, eventId, "size=" + size).andExpect(status().isOk());
     }
 
     private static List<String> bodies(JsonNode page) {
