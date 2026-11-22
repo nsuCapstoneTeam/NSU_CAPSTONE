@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -79,35 +80,133 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
     void users_행을_다른_연결이_쥐고_있으면_쓰기는_3초_뒤_503_COMMENT_BUSY이고_아무것도_바뀌지_않는다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         String eventId = publicEventId();
-        MvcResult busy;
-        long waitedMillis;
+        Timed busy;
         try (Connection other = dataSource.getConnection()) {
-            other.setAutoCommit(false);
-            update(
-                    other,
-                    "SELECT id FROM users WHERE id = ?::uuid FOR UPDATE",
-                    partner.getId().toString());
-
-            long start = System.nanoTime();
-            busy = executor.submit(postCommentCall(eventId, "본문")).get(10, TimeUnit.SECONDS);
-            waitedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            lockUser(other);
+            busy = timed(postCommentCall(eventId, "본문"));
         }
 
-        assertThat(busy.getResponse().getStatus()).isEqualTo(503);
-        assertThat(objectMapper
-                        .readTree(busy.getResponse().getContentAsString())
-                        .get("code")
-                        .asString())
-                .isEqualTo("COMMENT_BUSY");
-        assertThat(busy.getResponse().getHeader("Retry-After")).isNull();
-        assertThat(waitedMillis).as("잠금 하나를 약 3초 기다린다").isBetween(2_500L, 6_000L);
+        assertBusy(busy);
         assertThat(commentCount()).isZero();
         // 연결이 풀로 돌아왔으면 잠금이 풀린 뒤 같은 요청이 된다
         postComment(partner, eventId, "다시").andExpect(status().isCreated());
     }
 
+    @Test
+    void 행사_행을_다른_연결이_쥐고_있으면_쓰기는_3초_뒤_503이고_행이_생기지_않는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        Timed busy;
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(other, "SELECT id FROM events WHERE id = ?::uuid FOR UPDATE", eventId);
+            busy = timed(postCommentCall(eventId, "본문"));
+        }
+
+        assertBusy(busy);
+        assertThat(commentCount()).isZero();
+    }
+
+    @Test
+    void users_행을_다른_연결이_쥐고_있으면_답글도_3초_뒤_503이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "본문"));
+        Timed busy;
+        try (Connection other = dataSource.getConnection()) {
+            lockUser(other);
+            busy = timed(() -> postReply(partner, rootId, "답글").andReturn());
+        }
+
+        assertBusy(busy);
+        assertThat(commentCount()).isEqualTo(1);
+    }
+
+    @Test
+    void users_행을_다른_연결이_쥐고_있으면_수정도_3초_뒤_503이고_본문은_그대로다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        Timed busy;
+        try (Connection other = dataSource.getConnection()) {
+            lockUser(other);
+            busy = timed(() -> putComment(partner, id, "고침").andReturn());
+        }
+
+        assertBusy(busy);
+        assertThat(bodyOf(id)).isEqualTo("처음");
+    }
+
+    @Test
+    void 댓글_행을_다른_연결이_쥐고_있으면_수정은_3초_뒤_503이고_본문은_그대로다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        Timed busy;
+        try (Connection other = dataSource.getConnection()) {
+            lockComment(other, id);
+            busy = timed(() -> putComment(partner, id, "고침").andReturn());
+        }
+
+        assertBusy(busy);
+        assertThat(bodyOf(id)).isEqualTo("처음");
+    }
+
+    @Test
+    void 댓글_행을_다른_연결이_쥐고_있으면_삭제는_3초_뒤_503이고_댓글은_그대로다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        Timed busy;
+        try (Connection other = dataSource.getConnection()) {
+            lockComment(other, id);
+            busy = timed(() -> deleteComment(partner, id).andReturn());
+        }
+
+        assertBusy(busy);
+        assertThat(bodyOf(id)).isEqualTo("처음");
+        deleteComment(partner, id).andExpect(status().isNoContent());
+    }
+
+    private record Timed(MvcResult result, long millis) {}
+
     private Callable<MvcResult> postCommentCall(String eventId, String body) {
         return () -> postComment(partner, eventId, body).andReturn();
+    }
+
+    /** 요청 하나를 다른 스레드에서 돌리고 걸린 시간을 잰다. 잠금 상한이 없으면 10초 뒤 시간 초과로 실패한다. */
+    private Timed timed(Callable<MvcResult> call) throws Exception {
+        long start = System.nanoTime();
+        MvcResult result = executor.submit(call).get(10, TimeUnit.SECONDS);
+        return new Timed(result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+    }
+
+    private void assertBusy(Timed busy) throws Exception {
+        MvcResult result = busy.result();
+        assertThat(result.getResponse().getStatus()).isEqualTo(503);
+        assertThat(objectMapper
+                        .readTree(result.getResponse().getContentAsString())
+                        .get("code")
+                        .asString())
+                .isEqualTo("COMMENT_BUSY");
+        assertThat(result.getResponse().getHeader("Retry-After")).isNull();
+        assertThat(busy.millis()).as("잠금 하나를 약 3초 기다린다").isBetween(2_500L, 6_000L);
+    }
+
+    private void lockUser(Connection other) throws SQLException {
+        other.setAutoCommit(false);
+        update(
+                other,
+                "SELECT id FROM users WHERE id = ?::uuid FOR UPDATE",
+                partner.getId().toString());
+    }
+
+    private void lockComment(Connection other, String id) throws SQLException {
+        other.setAutoCommit(false);
+        update(other, "SELECT id FROM event_comments WHERE id = ?::uuid FOR UPDATE", id);
+    }
+
+    private String bodyOf(String id) {
+        Map<String, Object> row =
+                jdbcTemplate.queryForMap("SELECT body, deleted_at FROM event_comments WHERE id = ?::uuid", id);
+        assertThat(row.get("deleted_at")).as("지우지 않은 댓글").isNull();
+        return (String) row.get("body");
     }
 
     /** 문장 하나를 실행한다. {@code arg}가 있으면 첫 {@code ?}에 넣는다. SELECT도 실행만 하고 결과는 버린다. */
