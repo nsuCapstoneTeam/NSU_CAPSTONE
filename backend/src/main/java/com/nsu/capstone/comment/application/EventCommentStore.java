@@ -31,17 +31,22 @@ class EventCommentStore {
 
     private final JdbcClient jdbc;
 
-    /** 행사의 최상위 댓글을 최신순으로 처음부터 {@code limit}개 읽는다. */
-    List<EventComment> firstThreadPage(UUID eventId, int limit) {
+    private static final RowMapper<CommentThread> THREAD =
+            (rs, rowNum) -> new CommentThread(ROW.mapRow(rs, rowNum), rs.getInt("reply_count"));
+
+    /** 행사의 최상위 댓글을 최신순으로 처음부터 {@code limit}개, 지우지 않은 답글 수와 함께 읽는다. */
+    List<CommentThread> firstThreadPage(UUID eventId, int limit) {
         return jdbc.sql("""
-                SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
-                FROM event_comments
-                WHERE event_id = :eventId AND parent_id IS NULL
-                ORDER BY created_at DESC, id DESC
+                SELECT c.id, c.event_id, c.author_id, c.parent_id, c.body, c.created_at, c.edited_at, c.deleted_at,
+                       (SELECT count(*) FROM event_comments r
+                         WHERE r.parent_id = c.id AND r.deleted_at IS NULL) AS reply_count
+                FROM event_comments c
+                WHERE c.event_id = :eventId AND c.parent_id IS NULL
+                ORDER BY c.created_at DESC, c.id DESC
                 LIMIT :limit""")
                 .param("eventId", eventId)
                 .param("limit", limit)
-                .query(ROW)
+                .query(THREAD)
                 .list();
     }
 

@@ -58,11 +58,13 @@ public class EventComments {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CommentSlice threads(UUID callerId, UUID eventId) {
         Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
-        List<EventComment> roots = store.firstThreadPage(eventId, DEFAULT_PAGE_SIZE);
-        Map<UUID, AuthorName> names = authorNames.find(
-                roots.stream().map(EventComment::authorId).distinct().toList());
-        List<CommentView> items = roots.stream()
-                .map(root -> view(root, callerId, event, names, 0))
+        List<CommentThread> threads = store.firstThreadPage(eventId, DEFAULT_PAGE_SIZE);
+        Map<UUID, AuthorName> names = authorNames.find(threads.stream()
+                .map(thread -> thread.root().authorId())
+                .distinct()
+                .toList());
+        List<CommentView> items = threads.stream()
+                .map(thread -> view(thread.root(), callerId, event, names, thread.replyCount()))
                 .toList();
         return new CommentSlice(items, null);
     }

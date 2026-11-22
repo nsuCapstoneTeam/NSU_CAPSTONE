@@ -5,6 +5,7 @@ src/main/java/com/nsu/capstone/comment/application/AuthorName.java
 src/main/java/com/nsu/capstone/comment/application/AuthorNames.java
 src/main/java/com/nsu/capstone/comment/application/CommentBody.java
 src/main/java/com/nsu/capstone/comment/application/CommentSlice.java
+src/main/java/com/nsu/capstone/comment/application/CommentThread.java
 src/main/java/com/nsu/capstone/comment/application/CommentView.java
 src/main/java/com/nsu/capstone/comment/application/CommentWriters.java
 src/main/java/com/nsu/capstone/comment/application/EventComment.java

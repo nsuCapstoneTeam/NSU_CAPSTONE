@@ -36,4 +36,25 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(items.get(1).get("author").get("isEventOwner").asBoolean()).isTrue();
         assertThat(items.get(1).get("isMine").asBoolean()).isTrue();
     }
+
+    @Test
+    void 답글은_목록에_들어가지_않고_replyCount로_센다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String eventId = publicEventId();
+        String withReplies = createdId(postComment(partner, eventId, "답글이 달린 댓글"));
+        clock.set(NOW.plusSeconds(60));
+        postComment(partner, eventId, "답글이 없는 댓글").andExpect(status().isCreated());
+        postReply(other, withReplies, "첫 답글").andExpect(status().isCreated());
+        postReply(partner, withReplies, "둘째 답글").andExpect(status().isCreated());
+
+        JsonNode items =
+                json(getThreads(other, eventId).andExpect(status().isOk())).get("items");
+
+        assertThat(items).hasSize(2);
+        assertThat(items.get(0).get("body").asString()).isEqualTo("답글이 없는 댓글");
+        assertThat(items.get(0).get("replyCount").asInt()).isZero();
+        assertThat(items.get(1).get("body").asString()).isEqualTo("답글이 달린 댓글");
+        assertThat(items.get(1).get("replyCount").asInt()).isEqualTo(2);
+    }
 }
