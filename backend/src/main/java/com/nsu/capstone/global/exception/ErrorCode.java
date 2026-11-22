@@ -43,6 +43,7 @@ public enum ErrorCode {
     COMMENT_NOT_REPLYABLE("COMMENT_NOT_REPLYABLE", HttpStatus.CONFLICT, "이 댓글에는 답글을 달 수 없습니다."),
     PROFILE_REQUIRED("PROFILE_REQUIRED", HttpStatus.FORBIDDEN, "프로필을 먼저 등록해 주세요."),
     IDENTITY_VERIFICATION_REQUIRED("IDENTITY_VERIFICATION_REQUIRED", HttpStatus.FORBIDDEN, "실명 본인확인이 필요합니다."),
+    COMMENT_BUSY("COMMENT_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "댓글을 처리하는 중이라 잠시 뒤에 확인해 주세요."),
     EVENT_ALREADY_STARTED("EVENT_ALREADY_STARTED", HttpStatus.CONFLICT, "이미 시작한 행사는 바꿀 수 없습니다."),
     EVENT_CANCELLED("EVENT_CANCELLED", HttpStatus.CONFLICT, "취소한 행사는 바꿀 수 없습니다."),
     IDEMPOTENCY_KEY_REUSED("IDEMPOTENCY_KEY_REUSED", HttpStatus.UNPROCESSABLE_ENTITY, "같은 멱등 키로 다른 내용의 등록을 보냈습니다."),

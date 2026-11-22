@@ -96,6 +96,14 @@ class EventCommentStore {
                 .list();
     }
 
+    /**
+     * 이 트랜잭션이 잠금 하나를 기다리는 시간을 3초로 제한한다. {@code SET LOCAL}이라 트랜잭션이 끝나면 사라진다.
+     * 쓰기·답글·수정·삭제 트랜잭션이 첫 문장으로 부른다(10 계약 §8.1).
+     */
+    void capLockWait() {
+        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+    }
+
     int liveReplyCount(UUID rootId) {
         return jdbc.sql("SELECT count(*) FROM event_comments WHERE parent_id = :rootId AND deleted_at IS NULL")
                 .param("rootId", rootId)

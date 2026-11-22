@@ -6,14 +6,18 @@ import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,11 +25,14 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * PUBLIC 행사의 댓글과 1단계 답글(10 행사 댓글 API). 모든 공개 메서드가 한 트랜잭션이다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class EventComments {
 
     private static final int DEFAULT_PAGE_SIZE = 20;
+    /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private final CommentWriters writers;
     private final AuthorNames authorNames;
@@ -36,6 +43,10 @@ public class EventComments {
 
     @Transactional
     public CommentView post(UUID callerId, UUID eventId, @Nullable String rawBody) {
+        return withLockCap(callerId, () -> doPost(callerId, eventId, rawBody));
+    }
+
+    private CommentView doPost(UUID callerId, UUID eventId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
@@ -44,6 +55,10 @@ public class EventComments {
 
     @Transactional
     public CommentView reply(UUID callerId, UUID parentId, @Nullable String rawBody) {
+        return withLockCap(callerId, () -> doReply(callerId, parentId, rawBody));
+    }
+
+    private CommentView doReply(UUID callerId, UUID parentId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         EventComment parent =
@@ -57,6 +72,10 @@ public class EventComments {
 
     @Transactional
     public CommentView edit(UUID callerId, UUID commentId, @Nullable String rawBody) {
+        return withLockCap(callerId, () -> doEdit(callerId, commentId, rawBody));
+    }
+
+    private CommentView doEdit(UUID callerId, UUID commentId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         EventComment comment =
@@ -92,6 +111,13 @@ public class EventComments {
 
     @Transactional
     public void delete(UUID callerId, UUID commentId) {
+        withLockCap(callerId, () -> {
+            doDelete(callerId, commentId);
+            return null;
+        });
+    }
+
+    private void doDelete(UUID callerId, UUID commentId) {
         EventComment comment =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         if (!comment.authorId().equals(callerId)) {
@@ -150,6 +176,34 @@ public class EventComments {
                 .toList();
         return new CommentSlice(
                 items, hasNext ? CommentCursor.of(replies.getLast()).encode() : null);
+    }
+
+    /**
+     * 잠금 하나를 3초까지만 기다리게 하고, 그 시간을 넘긴 오류만 503 {@code COMMENT_BUSY}로 옮긴다.
+     * 다른 DB 오류는 그대로 올려 500과 오류 로그로 남긴다(10 계약 §8.1).
+     */
+    private <T> T withLockCap(UUID callerId, Supplier<T> action) {
+        store.capLockWait();
+        try {
+            return action.get();
+        } catch (DataAccessException e) {
+            if (isLockTimeout(e)) {
+                // 전역 핸들러는 BusinessException을 기록하지 않는다. 여기서 남기지 않으면 DB 지연을 서버 로그로 알 수 없다
+                log.warn("댓글 잠금을 3초 안에 잡지 못했다: 사용자 {}", callerId);
+                throw new BusinessException(ErrorCode.COMMENT_BUSY);
+            }
+            throw e;
+        }
+    }
+
+    /** Spring이 이 오류를 어떤 예외로 옮기든 원인 {@link SQLException}의 SQL state가 lock_not_available(55P03)인지 본다. */
+    private static boolean isLockTimeout(DataAccessException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql) {
+                return LOCK_NOT_AVAILABLE.equals(sql.getSQLState());
+            }
+        }
+        return false;
     }
 
     private CommentView save(UUID callerId, Event event, @Nullable UUID parentId, CommentBody body) {

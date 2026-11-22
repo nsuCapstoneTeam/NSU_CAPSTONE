@@ -2,6 +2,7 @@ package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -72,6 +73,37 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
             assertThat(write.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
         }
         assertThat(commentCount()).isEqualTo(1);
+    }
+
+    @Test
+    void users_행을_다른_연결이_쥐고_있으면_쓰기는_3초_뒤_503_COMMENT_BUSY이고_아무것도_바뀌지_않는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        MvcResult busy;
+        long waitedMillis;
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(
+                    other,
+                    "SELECT id FROM users WHERE id = ?::uuid FOR UPDATE",
+                    partner.getId().toString());
+
+            long start = System.nanoTime();
+            busy = executor.submit(postCommentCall(eventId, "본문")).get(10, TimeUnit.SECONDS);
+            waitedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        }
+
+        assertThat(busy.getResponse().getStatus()).isEqualTo(503);
+        assertThat(objectMapper
+                        .readTree(busy.getResponse().getContentAsString())
+                        .get("code")
+                        .asString())
+                .isEqualTo("COMMENT_BUSY");
+        assertThat(busy.getResponse().getHeader("Retry-After")).isNull();
+        assertThat(waitedMillis).as("잠금 하나를 약 3초 기다린다").isBetween(2_500L, 6_000L);
+        assertThat(commentCount()).isZero();
+        // 연결이 풀로 돌아왔으면 잠금이 풀린 뒤 같은 요청이 된다
+        postComment(partner, eventId, "다시").andExpect(status().isCreated());
     }
 
     private Callable<MvcResult> postCommentCall(String eventId, String body) {
