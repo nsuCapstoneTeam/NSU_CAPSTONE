@@ -20,10 +20,14 @@ class CommentAuthenticationIntegrationTest extends CommentIntegrationTestBase {
     @Test
     void 토큰이_없으면_댓글_API_여섯_개_모두_401이다() throws Exception {
         for (MockHttpServletRequestBuilder request : new MockHttpServletRequestBuilder[] {
-            post("/api/v1/events/" + ID + "/comments").contentType(APPLICATION_JSON).content(BODY),
+            post("/api/v1/events/" + ID + "/comments")
+                    .contentType(APPLICATION_JSON)
+                    .content(BODY),
             get("/api/v1/events/" + ID + "/comments"),
             get("/api/v1/comments/" + ID + "/replies"),
-            post("/api/v1/comments/" + ID + "/replies").contentType(APPLICATION_JSON).content(BODY),
+            post("/api/v1/comments/" + ID + "/replies")
+                    .contentType(APPLICATION_JSON)
+                    .content(BODY),
             put("/api/v1/comments/" + ID).contentType(APPLICATION_JSON).content(BODY),
             delete("/api/v1/comments/" + ID)
         }) {
