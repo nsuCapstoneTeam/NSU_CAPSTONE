@@ -9,6 +9,8 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 /** 답글 목록(10 행사 댓글 API §5.2). */
@@ -97,6 +99,42 @@ class CommentReplyListApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(bodies(second)).containsExactly("답글 3", "답글 4");
         assertThat(bodies(third)).containsExactly("답글 5");
         assertThat(third.get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void 저장한_시각이_같은_답글이_쪽_경계에_걸려도_id로_이어진다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String rootId = createdId(postComment(partner, eventId, "주차 가능한가요?"));
+        for (int i = 1; i <= 5; i++) {
+            insertReply("0192f3a4-0000-7000-8000-00000000000" + i, eventId, rootId, partner, "답글 " + i, NOW);
+        }
+
+        JsonNode first = json(getReplies(partner, rootId, "size=2").andExpect(status().isOk()));
+        JsonNode second = json(getReplies(
+                        partner,
+                        rootId,
+                        "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+        JsonNode third = json(getReplies(
+                        partner,
+                        rootId,
+                        "size=2&cursor=" + second.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(bodies(first)).containsExactly("답글 1", "답글 2");
+        assertThat(bodies(second)).containsExactly("답글 3", "답글 4");
+        assertThat(bodies(third)).containsExactly("답글 5");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"size=abc", "size=0", "size=101", "cursor=not-base64!", "cursor="})
+    void size와_cursor가_틀리면_댓글이_없어도_404가_아니라_400_VALIDATION_ERROR다(String query) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        getReplies(partner, "0192f3a4-0000-7000-8000-000000000001", query)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
     private static List<String> bodies(JsonNode page) {

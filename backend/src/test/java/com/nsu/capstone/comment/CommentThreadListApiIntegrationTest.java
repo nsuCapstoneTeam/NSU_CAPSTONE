@@ -173,6 +173,16 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"size=abc", "size=0", "size=101", "cursor=not-base64!", "cursor="})
+    void size와_cursor가_틀리면_행사가_없어도_404가_아니라_400_VALIDATION_ERROR다(String query) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        getThreads(partner, "0192f3a4-0000-7000-8000-000000000001", query)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"1", "100"})
     void size의_경계값은_받는다(String size) throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");

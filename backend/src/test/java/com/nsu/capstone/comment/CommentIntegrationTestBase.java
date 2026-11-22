@@ -87,6 +87,19 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
                 Timestamp.from(createdAt));
     }
 
+    /** {@link #insertRoot}처럼 저장 시각과 id를 정해 답글 행을 직접 넣는다. */
+    void insertReply(String id, String eventId, String parentId, User author, String body, Instant createdAt) {
+        jdbcTemplate.update(
+                "INSERT INTO event_comments (id, event_id, author_id, parent_id, body, created_at)"
+                        + " VALUES (?::uuid, ?::uuid, ?::uuid, ?::uuid, ?, ?)",
+                id,
+                eventId,
+                author.getId().toString(),
+                parentId,
+                body,
+                Timestamp.from(createdAt));
+    }
+
     ResultActions getReplies(User caller, String commentId) throws Exception {
         return getReplies(caller, commentId, "");
     }
