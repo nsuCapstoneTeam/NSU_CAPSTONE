@@ -54,6 +54,55 @@ class CommentAuthorNameIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @Test
+    void 프로필을_바꾸면_이미_쓴_댓글에도_새_이름이_보인다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "주차 가능한가요?").andExpect(status().isCreated());
+        assertThat(firstAuthor(eventId).get("name").asString()).isEqualTo("남서울문화재단");
+
+        giveProfile(partner, "김담당", "새이름재단");
+        assertThat(firstAuthor(eventId).get("name").asString()).isEqualTo("새이름재단");
+
+        giveProfile(partner, "김담당", null);
+        assertThat(firstAuthor(eventId).get("name").asString()).isEqualTo("김담당");
+    }
+
+    @Test
+    void 소속이_공백뿐이면_담당자_이름을_쓴다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "주차 가능한가요?").andExpect(status().isCreated());
+        // 05 §2는 공백 소속을 null로 저장한다. 다른 경로로 공백이 들어와도 빈 이름을 보이지 않는다
+        jdbcTemplate.update(
+                "UPDATE event_partner_profiles SET organization = '   ' WHERE user_id = ?", partner.getId());
+
+        assertThat(firstAuthor(eventId).get("name").asString()).isEqualTo("김담당");
+    }
+
+    @Test
+    void 프로필을_지우면_이름은_null이고_역할은_남는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "주차 가능한가요?").andExpect(status().isCreated());
+        jdbcTemplate.update("DELETE FROM event_partner_profiles WHERE user_id = ?", partner.getId());
+
+        JsonNode author = firstAuthor(eventId);
+
+        assertThat(author.get("role").asString()).isEqualTo("EVENT_PARTNER");
+        assertThat(author.get("name").isNull()).isTrue();
+    }
+
+    @Test
+    void 정지된_작성자의_이름은_그대로_보인다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        postComment(partner, eventId, "주차 가능한가요?").andExpect(status().isCreated());
+        setStatus(partner, "SUSPENDED");
+
+        assertThat(firstAuthor(eventId).get("name").asString()).isEqualTo("남서울문화재단");
+    }
+
+    @Test
     void 사용자_목록이_비면_프로필_SQL을_보내지_않는다() {
         assertThat(partnerProfiles.displayNames(List.of())).isEmpty();
 
