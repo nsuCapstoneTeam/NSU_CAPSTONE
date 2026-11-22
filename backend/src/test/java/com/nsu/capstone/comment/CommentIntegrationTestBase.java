@@ -49,6 +49,14 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
                 .content(objectMapper.writeValueAsString(Map.of("body", body))));
     }
 
+    void setStatus(User user, String status) {
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, user.getId());
+    }
+
+    int commentCount() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM event_comments", Integer.class);
+    }
+
     JsonNode json(ResultActions result) throws Exception {
         return objectMapper.readTree(result.andReturn().getResponse().getContentAsString());
     }

@@ -2,6 +2,9 @@ package com.nsu.capstone.comment.application;
 
 import com.nsu.capstone.event.application.EventAccess;
 import com.nsu.capstone.event.domain.Event;
+import com.nsu.capstone.event.domain.Visibility;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,7 +32,7 @@ public class EventComments {
     @Transactional
     public CommentView post(UUID callerId, UUID eventId, String rawBody) {
         writers.require(callerId);
-        Event event = events.load(eventId, callerId, EventAccess.Operation.VIEW);
+        Event event = publicEvent(eventId, callerId);
         // cursor와 DB 값이 같도록 저장 전에 마이크로초로 자른다(ADR event_comments/00 "목록 모양과 cursor")
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         EventComment saved = new EventComment(ids.generate(), eventId, null, callerId, rawBody, now, null, null);
@@ -46,5 +49,17 @@ public class EventComments {
                 saved.createdAt(),
                 null,
                 0);
+    }
+
+    /**
+     * 댓글을 쓰고 읽을 수 있는 행사. {@code VIEW}를 통과해도 PUBLIC이 아니면(등록자의 PRIVATE 행사) 404다. 취소·시작한
+     * 행사도 PUBLIC이면 허용한다(ADR event_comments/00 "행사 판정 위치").
+     */
+    private Event publicEvent(UUID eventId, UUID callerId) {
+        Event event = events.load(eventId, callerId, EventAccess.Operation.VIEW);
+        if (event.getVisibility() != Visibility.PUBLIC) {
+            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
+        }
+        return event;
     }
 }

@@ -22,7 +22,7 @@ public class AccountWriteAccess {
     /** 계정이 없거나 {@code ACTIVE}가 아니면 403 {@code ACCESS_DENIED}다. 아니면 계정의 역할을 돌려준다. */
     @Transactional(propagation = Propagation.MANDATORY)
     public UserRole requireActive(UUID userId) {
-        return jdbc.sql("SELECT role FROM users WHERE id = :userId")
+        return jdbc.sql("SELECT role FROM users WHERE id = :userId AND status = 'ACTIVE'")
                 .param("userId", userId)
                 .query(String.class)
                 .optional()

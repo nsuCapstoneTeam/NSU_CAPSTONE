@@ -3,12 +3,15 @@ package com.nsu.capstone.comment.presentation;
 import com.nsu.capstone.comment.application.EventComments;
 import com.nsu.capstone.comment.presentation.dto.CommentBodyRequest;
 import com.nsu.capstone.comment.presentation.dto.CommentResponse;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -30,14 +33,32 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class EventCommentController {
 
+    private static final Pattern LOWERCASE_UUID =
+            Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+
     private final EventComments comments;
 
     @PostMapping("/events/{eventId}/comments")
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse post(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody CommentBodyRequest request) {
-        return CommentResponse.from(
-                comments.post(UUID.fromString(jwt.getSubject()), UUID.fromString(eventId), request.body()));
+        return CommentResponse.from(comments.post(userId(jwt), eventId(eventId), request.body()));
+    }
+
+    private static UUID userId(Jwt jwt) {
+        return UUID.fromString(jwt.getSubject());
+    }
+
+    /** 경로의 행사 id는 소문자 하이픈 표기 UUID만 받는다(00 §6). */
+    private static UUID eventId(String value) {
+        if (!LOWERCASE_UUID.matcher(value).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_EVENT_ID);
+        }
+        return UUID.fromString(value);
     }
 }
