@@ -62,6 +62,9 @@ public class EventComments {
         EventComment comment =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         Event event = publicEvent(comment.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
+        if (!comment.authorId().equals(callerId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         store.updateBody(commentId, body.value(), now);
         EventComment edited = new EventComment(

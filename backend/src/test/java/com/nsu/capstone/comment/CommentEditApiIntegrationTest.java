@@ -1,14 +1,31 @@
 package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.identity.domain.User;
 import java.sql.Timestamp;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 /** 댓글 수정(10 행사 댓글 API §6). */
 class CommentEditApiIntegrationTest extends CommentIntegrationTestBase {
+
+    @Test
+    void 작성자가_아니면_403_ACCESS_DENIED이고_본문은_그대로다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음 본문"));
+
+        putComment(other, id, "가로챈 본문")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        assertThat(jdbcTemplate.queryForMap("SELECT body, edited_at FROM event_comments WHERE id = ?::uuid", id))
+                .containsEntry("body", "처음 본문")
+                .containsEntry("edited_at", null);
+    }
 
     @Test
     void 작성자가_본문을_고치면_200과_새_본문_editedAt을_준다() throws Exception {
