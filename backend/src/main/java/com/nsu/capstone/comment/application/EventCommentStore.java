@@ -96,6 +96,18 @@ class EventCommentStore {
                 .list();
     }
 
+    /** 지우지 않은 댓글의 본문과 수정 시각을 바꾼다. 바뀐 행이 없으면(그사이 지웠으면) false다. */
+    boolean updateBody(UUID id, String body, Instant editedAt) {
+        return jdbc.sql("""
+                        UPDATE event_comments SET body = :body, edited_at = :editedAt
+                        WHERE id = :id AND deleted_at IS NULL""")
+                        .param("id", id)
+                        .param("body", body)
+                        .param("editedAt", OffsetDateTime.ofInstant(editedAt, ZoneOffset.UTC))
+                        .update()
+                == 1;
+    }
+
     Optional<EventComment> find(UUID id) {
         return jdbc.sql("""
                 SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at

@@ -1,0 +1,37 @@
+package com.nsu.capstone.comment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.sql.Timestamp;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+
+/** 댓글 수정(10 행사 댓글 API §6). */
+class CommentEditApiIntegrationTest extends CommentIntegrationTestBase {
+
+    @Test
+    void 작성자가_본문을_고치면_200과_새_본문_editedAt을_준다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음 본문"));
+        clock.set(NOW.plusSeconds(120));
+
+        JsonNode edited = json(putComment(partner, id, "고친 본문").andExpect(status().isOk()));
+
+        assertThat(edited.get("id").asString()).isEqualTo(id);
+        assertThat(edited.get("parentId").isNull()).isTrue();
+        assertThat(edited.get("body").asString()).isEqualTo("고친 본문");
+        assertThat(edited.get("author").get("name").asString()).isEqualTo("남서울문화재단");
+        assertThat(edited.get("isMine").asBoolean()).isTrue();
+        assertThat(edited.get("isDeleted").asBoolean()).isFalse();
+        assertThat(edited.get("createdAt").asString()).isEqualTo("2026-10-18T10:00:00+09:00");
+        assertThat(edited.get("editedAt").asString()).isEqualTo("2026-10-18T10:02:00+09:00");
+        assertThat(edited.get("replyCount").asInt()).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT body FROM event_comments WHERE id = ?::uuid", String.class, id))
+                .isEqualTo("고친 본문");
+        assertThat(jdbcTemplate
+                        .queryForObject("SELECT edited_at FROM event_comments WHERE id = ?::uuid", Timestamp.class, id)
+                        .toInstant())
+                .isEqualTo(NOW.plusSeconds(120));
+    }
+}

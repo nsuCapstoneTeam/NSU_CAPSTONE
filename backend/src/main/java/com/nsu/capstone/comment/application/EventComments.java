@@ -56,6 +56,28 @@ public class EventComments {
     }
 
     @Transactional
+    public CommentView edit(UUID callerId, UUID commentId, @Nullable String rawBody) {
+        writers.require(callerId);
+        CommentBody body = CommentBody.parse(rawBody);
+        EventComment comment =
+                store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+        Event event = publicEvent(comment.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        store.updateBody(commentId, body.value(), now);
+        EventComment edited = new EventComment(
+                comment.id(),
+                comment.eventId(),
+                comment.parentId(),
+                comment.authorId(),
+                body.value(),
+                comment.createdAt(),
+                now,
+                null);
+        return view(
+                edited, callerId, event, authorNames.find(List.of(callerId)), comment.parentId() == null ? 0 : null);
+    }
+
+    @Transactional
     public void delete(UUID callerId, UUID commentId) {
         EventComment comment =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));

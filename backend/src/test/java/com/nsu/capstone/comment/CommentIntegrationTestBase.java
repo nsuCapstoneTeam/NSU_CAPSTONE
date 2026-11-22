@@ -4,6 +4,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -69,6 +70,18 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
     /** 쓰기 요청이 201로 끝났음을 확인하고 새 댓글의 id를 돌려준다. */
     String createdId(ResultActions created) throws Exception {
         return json(created.andExpect(status().isCreated())).get("id").asString();
+    }
+
+    ResultActions putComment(User caller, String commentId, String body) throws Exception {
+        return putCommentJson(caller, commentId, objectMapper.writeValueAsString(Map.of("body", body)));
+    }
+
+    /** 요청 본문 JSON을 그대로 보낸다. */
+    ResultActions putCommentJson(User caller, String commentId, String json) throws Exception {
+        return mockMvc.perform(put("/api/v1/comments/" + commentId)
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(json));
     }
 
     ResultActions deleteComment(User caller, String commentId) throws Exception {
