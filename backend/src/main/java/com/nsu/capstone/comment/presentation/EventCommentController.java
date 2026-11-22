@@ -58,6 +58,10 @@ public class EventCommentController {
             responseCode = "404",
             description = "EVENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "COMMENT_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse post(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody CommentBodyRequest request) {
         return CommentResponse.from(comments.post(userId(jwt), eventId(eventId), request.body()));
@@ -100,6 +104,10 @@ public class EventCommentController {
             responseCode = "409",
             description = "COMMENT_NOT_REPLYABLE",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "COMMENT_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse reply(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
         return CommentResponse.from(comments.reply(userId(jwt), commentId(commentId), request.body()));
@@ -137,6 +145,10 @@ public class EventCommentController {
             responseCode = "404",
             description = "COMMENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "COMMENT_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse edit(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
         return CommentResponse.from(comments.edit(userId(jwt), commentId(commentId), request.body()));
@@ -156,6 +168,10 @@ public class EventCommentController {
     @ApiResponse(
             responseCode = "404",
             description = "COMMENT_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "COMMENT_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String commentId) {
         comments.delete(userId(jwt), commentId(commentId));
