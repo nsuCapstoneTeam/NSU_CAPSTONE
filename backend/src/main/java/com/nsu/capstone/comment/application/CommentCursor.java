@@ -1,5 +1,7 @@
 package com.nsu.capstone.comment.application;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
@@ -12,27 +14,40 @@ import org.jspecify.annotations.Nullable;
  */
 record CommentCursor(Instant createdAt, UUID id) {
 
+    private static final String VERSION = "v1";
     private static final long MICROS_PER_SECOND = 1_000_000L;
 
     static CommentCursor of(EventComment comment) {
         return new CommentCursor(comment.createdAt(), comment.id());
     }
 
+    /** 우리가 만든 값과 글자 하나까지 같을 때만 받는다. 아니면 400 VALIDATION_ERROR다. */
     static @Nullable CommentCursor parse(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
-        String[] parts = new String(Base64.getUrlDecoder().decode(raw), StandardCharsets.UTF_8).split(":");
-        long micros = Long.parseLong(parts[1]);
-        return new CommentCursor(
-                Instant.ofEpochSecond(
-                        Math.floorDiv(micros, MICROS_PER_SECOND), Math.floorMod(micros, MICROS_PER_SECOND) * 1000),
-                UUID.fromString(parts[2]));
+        try {
+            String[] parts = new String(Base64.getUrlDecoder().decode(raw), StandardCharsets.UTF_8).split(":", -1);
+            if (parts.length != 3 || !parts[0].equals(VERSION)) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+            }
+            long micros = Long.parseLong(parts[1]);
+            CommentCursor cursor = new CommentCursor(
+                    Instant.ofEpochSecond(
+                            Math.floorDiv(micros, MICROS_PER_SECOND), Math.floorMod(micros, MICROS_PER_SECOND) * 1000),
+                    UUID.fromString(parts[2]));
+            if (!cursor.encode().equals(raw)) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+            }
+            return cursor;
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
     }
 
     String encode() {
         long micros = createdAt.getEpochSecond() * MICROS_PER_SECOND + createdAt.getNano() / 1000;
-        String text = "v1:" + micros + ":" + id;
+        String text = VERSION + ":" + micros + ":" + id;
         return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 }

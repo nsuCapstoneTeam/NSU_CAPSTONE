@@ -11,6 +11,8 @@ import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.partner.profile.application.ProfileContent;
 import com.nsu.capstone.partner.profile.repository.EventPartnerProfileRepository;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -71,6 +73,18 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
 
     ResultActions deleteComment(User caller, String commentId) throws Exception {
         return mockMvc.perform(delete("/api/v1/comments/" + commentId).header("Authorization", bearer(caller)));
+    }
+
+    /** 저장 시각과 id를 정해 최상위 댓글 행을 직접 넣는다. API로는 만들 수 없는 같은 시각·같은 초의 항목에 쓴다. */
+    void insertRoot(String id, String eventId, User author, String body, Instant createdAt) {
+        jdbcTemplate.update(
+                "INSERT INTO event_comments (id, event_id, author_id, body, created_at)"
+                        + " VALUES (?::uuid, ?::uuid, ?::uuid, ?, ?)",
+                id,
+                eventId,
+                author.getId().toString(),
+                body,
+                Timestamp.from(createdAt));
     }
 
     ResultActions getReplies(User caller, String commentId) throws Exception {
