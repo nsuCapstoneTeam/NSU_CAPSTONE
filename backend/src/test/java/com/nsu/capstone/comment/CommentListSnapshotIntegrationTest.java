@@ -40,6 +40,7 @@ class CommentListSnapshotIntegrationTest extends CommentIntegrationTestBase {
                 executor.submit(() -> getThreads(partner, eventId).andReturn());
         assertThat(loaded.await(5, TimeUnit.SECONDS)).as("목록 요청이 행사를 읽은 채 멈춘다").isTrue();
         insertRoot(NEWER_ID, eventId, partner, "나중", NOW.plusSeconds(60));
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?::uuid", eventId);
         resume.countDown();
 
         assertThat(bodies(list.get(10, TimeUnit.SECONDS))).containsExactly("먼저");
@@ -59,6 +60,7 @@ class CommentListSnapshotIntegrationTest extends CommentIntegrationTestBase {
                 .as("목록 요청이 부모와 행사를 읽은 채 멈춘다")
                 .isTrue();
         insertReply(NEWER_ID, eventId, rootId, partner, "나중", NOW.plusSeconds(60));
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?::uuid", eventId);
         resume.countDown();
 
         assertThat(bodies(list.get(10, TimeUnit.SECONDS))).containsExactly("먼저");

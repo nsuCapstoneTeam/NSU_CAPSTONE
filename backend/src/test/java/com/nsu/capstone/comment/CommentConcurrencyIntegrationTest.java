@@ -62,7 +62,9 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
             Future<MvcResult> write = executor.submit(postCommentCall(eventId, "본문"));
             awaitBlockedBackend("INSERT INTO event_comments");
 
-            update(statusChange, "SET lock_timeout = '500ms'", null);
+            // SET LOCAL이라 이 트랜잭션이 끝나면 사라진다. 세션 값으로 두면 풀로 돌아간 연결을 다른 테스트가 물려받는다
+            statusChange.setAutoCommit(false);
+            update(statusChange, "SET LOCAL lock_timeout = '500ms'", null);
             assertThatThrownBy(() -> update(
                             statusChange,
                             "UPDATE users SET status = 'SUSPENDED' WHERE id = ?::uuid",
@@ -72,6 +74,7 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
                             e -> assertThat(e.getSQLState())
                                     .as("lock_not_available")
                                     .isEqualTo("55P03"));
+            statusChange.rollback();
 
             eventLock.rollback();
             assertThat(write.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
