@@ -53,6 +53,20 @@ class EventCommentStore {
                 .list();
     }
 
+    /** 최상위 댓글의 지우지 않은 답글을 오래된순으로 처음부터 {@code limit}개 읽는다. */
+    List<EventComment> firstReplyPage(UUID parentId, int limit) {
+        return jdbc.sql("""
+                SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
+                FROM event_comments
+                WHERE parent_id = :parentId AND deleted_at IS NULL
+                ORDER BY created_at, id
+                LIMIT :limit""")
+                .param("parentId", parentId)
+                .param("limit", limit)
+                .query(ROW)
+                .list();
+    }
+
     Optional<EventComment> find(UUID id) {
         return jdbc.sql("""
                 SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at

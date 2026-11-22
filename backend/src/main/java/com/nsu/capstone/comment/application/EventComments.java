@@ -86,6 +86,20 @@ public class EventComments {
         return new CommentSlice(items, null);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CommentSlice replies(UUID callerId, UUID commentId) {
+        EventComment parent =
+                store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+        Event event = publicEvent(parent.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
+        List<EventComment> replies = store.firstReplyPage(commentId, DEFAULT_PAGE_SIZE);
+        Map<UUID, AuthorName> names = authorNames.find(
+                replies.stream().map(EventComment::authorId).distinct().toList());
+        List<CommentView> items = replies.stream()
+                .map(reply -> view(reply, callerId, event, names, null))
+                .toList();
+        return new CommentSlice(items, null);
+    }
+
     private CommentView save(UUID callerId, Event event, @Nullable UUID parentId, CommentBody body) {
         // cursor와 DB 값이 같도록 저장 전에 마이크로초로 자른다(ADR event_comments/00 "목록 모양과 cursor")
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);

@@ -73,6 +73,11 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
         return mockMvc.perform(delete("/api/v1/comments/" + commentId).header("Authorization", bearer(caller)));
     }
 
+    ResultActions getReplies(User caller, String commentId) throws Exception {
+        return mockMvc.perform(
+                get("/api/v1/comments/" + commentId + "/replies").header("Authorization", bearer(caller)));
+    }
+
     ResultActions getThreads(User caller, String eventId) throws Exception {
         return mockMvc.perform(get("/api/v1/events/" + eventId + "/comments").header("Authorization", bearer(caller)));
     }

@@ -74,6 +74,15 @@ public class EventCommentController {
         return CommentResponse.from(comments.reply(userId(jwt), commentId(commentId), request.body()));
     }
 
+    @GetMapping("/comments/{commentId}/replies")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_COMMENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public CommentSliceResponse replies(@AuthenticationPrincipal Jwt jwt, @PathVariable String commentId) {
+        return CommentSliceResponse.from(comments.replies(userId(jwt), commentId(commentId)));
+    }
+
     @DeleteMapping("/comments/{commentId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @ApiResponse(responseCode = "204")
