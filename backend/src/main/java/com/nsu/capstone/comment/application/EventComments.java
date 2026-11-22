@@ -60,6 +60,11 @@ public class EventComments {
         EventComment comment =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         if (!comment.authorId().equals(callerId)) {
+            // 작성자가 아닌 사람에게는 지운 댓글이 없는 댓글과 같아야 한다(10 계약 §7.1)
+            if (comment.deletedAt() != null) {
+                throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+            }
+            publicEvent(comment.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         store.markDeleted(comment.id(), clock.instant().truncatedTo(ChronoUnit.MICROS));
