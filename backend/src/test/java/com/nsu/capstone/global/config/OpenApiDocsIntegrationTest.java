@@ -257,8 +257,14 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 200 | ExternalAccountResponse
         delete | /api/v1/me/external-accounts/{externalAccountId} | 204 | ''
         get    | /api/v1/artists/{artistId}/external-accounts | 200 | ExternalAccountListResponse
+        post   | /api/v1/events/{eventId}/comments      | 201 | CommentResponse
+        get    | /api/v1/events/{eventId}/comments      | 200 | CommentSliceResponse
+        get    | /api/v1/comments/{commentId}/replies   | 200 | CommentSliceResponse
+        post   | /api/v1/comments/{commentId}/replies   | 201 | CommentResponse
+        put    | /api/v1/comments/{commentId}           | 200 | CommentResponse
+        delete | /api/v1/comments/{commentId}           | 204 | ''
         """)
-    @DisplayName("행사·지역·외부 계정 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·댓글 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -283,6 +289,12 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works
         delete | /api/v1/me/external-accounts/{externalAccountId}
         get    | /api/v1/artists/{artistId}/external-accounts
+        post   | /api/v1/events/{eventId}/comments
+        get    | /api/v1/events/{eventId}/comments
+        get    | /api/v1/comments/{commentId}/replies
+        post   | /api/v1/comments/{commentId}/replies
+        put    | /api/v1/comments/{commentId}
+        delete | /api/v1/comments/{commentId}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -308,8 +320,14 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 400=INVALID_EXTERNAL_ACCOUNT_ID,VALIDATION_ERROR,EXTERNAL_ACCOUNT_WORK_NOT_CANDIDATE,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;409=EXTERNAL_ACCOUNT_WORKS_NOT_SUPPORTED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_UNAVAILABLE,EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         delete | /api/v1/me/external-accounts/{externalAccountId} | 400=INVALID_EXTERNAL_ACCOUNT_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         get    | /api/v1/artists/{artistId}/external-accounts | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED;404=ARTIST_NOT_FOUND
+        post   | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND
+        get    | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR;404=EVENT_NOT_FOUND
+        get    | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR;404=COMMENT_NOT_FOUND
+        post   | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;409=COMMENT_NOT_REPLYABLE
+        put    | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND
+        delete | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID;403=ACCESS_DENIED;404=COMMENT_NOT_FOUND
         """)
-    @DisplayName("행사·지역·외부 계정 API의 오류 상태와 code를 계약(03 §9, 06 §10)대로 적는다")
+    @DisplayName("행사·지역·외부 계정·댓글 API의 오류 상태와 code를 계약(03 §9, 06 §10, 10 §7.2)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {

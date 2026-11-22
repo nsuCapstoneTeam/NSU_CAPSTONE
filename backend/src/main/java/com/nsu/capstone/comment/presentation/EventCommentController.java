@@ -48,7 +48,15 @@ public class EventCommentController {
     @ApiResponse(responseCode = "201")
     @ApiResponse(
             responseCode = "400",
-            description = "INVALID_EVENT_ID",
+            description = "INVALID_EVENT_ID, VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED, IDENTITY_VERIFICATION_REQUIRED, PROFILE_REQUIRED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse post(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody CommentBodyRequest request) {
@@ -56,9 +64,14 @@ public class EventCommentController {
     }
 
     @GetMapping("/events/{eventId}/comments")
+    @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
-            description = "INVALID_EVENT_ID",
+            description = "INVALID_EVENT_ID, VALIDATION_ERROR(cursor·size)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentSliceResponse threads(
             @AuthenticationPrincipal Jwt jwt,
@@ -73,7 +86,19 @@ public class EventCommentController {
     @ApiResponse(responseCode = "201")
     @ApiResponse(
             responseCode = "400",
-            description = "INVALID_COMMENT_ID",
+            description = "INVALID_COMMENT_ID, VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED, IDENTITY_VERIFICATION_REQUIRED, PROFILE_REQUIRED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "COMMENT_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "COMMENT_NOT_REPLYABLE",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse reply(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
@@ -81,9 +106,14 @@ public class EventCommentController {
     }
 
     @GetMapping("/comments/{commentId}/replies")
+    @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
-            description = "INVALID_COMMENT_ID",
+            description = "INVALID_COMMENT_ID, VALIDATION_ERROR(cursor·size)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "COMMENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentSliceResponse replies(
             @AuthenticationPrincipal Jwt jwt,
@@ -94,9 +124,18 @@ public class EventCommentController {
     }
 
     @PutMapping("/comments/{commentId}")
+    @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
-            description = "INVALID_COMMENT_ID",
+            description = "INVALID_COMMENT_ID, VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(계정 상태·작성자 아님), IDENTITY_VERIFICATION_REQUIRED, PROFILE_REQUIRED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "COMMENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse edit(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
@@ -109,6 +148,14 @@ public class EventCommentController {
     @ApiResponse(
             responseCode = "400",
             description = "INVALID_COMMENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(작성자 아님)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "COMMENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String commentId) {
         comments.delete(userId(jwt), commentId(commentId));
