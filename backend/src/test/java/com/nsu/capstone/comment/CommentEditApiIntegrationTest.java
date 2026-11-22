@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nsu.capstone.identity.domain.User;
 import java.sql.Timestamp;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 /** 댓글 수정(10 행사 댓글 API §6). */
@@ -25,6 +27,74 @@ class CommentEditApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(jdbcTemplate.queryForMap("SELECT body, edited_at FROM event_comments WHERE id = ?::uuid", id))
                 .containsEntry("body", "처음 본문")
                 .containsEntry("edited_at", null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"visibility = 'PRIVATE'", "deleted_at = now()"})
+    void 숨은_행사의_댓글은_작성자도_고칠_수_없어_404다(String hide) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String id = createdId(postComment(partner, eventId, "처음 본문"));
+        jdbcTemplate.update("UPDATE events SET " + hide + " WHERE id = ?::uuid", eventId);
+
+        putComment(partner, id, "고친 본문")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT body FROM event_comments WHERE id = ?::uuid", String.class, id))
+                .isEqualTo("처음 본문");
+    }
+
+    @Test
+    void 숨은_행사가_다시_PUBLIC이_되면_고칠_수_있다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String id = createdId(postComment(partner, eventId, "처음 본문"));
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?::uuid", eventId);
+        jdbcTemplate.update("UPDATE events SET visibility = 'PUBLIC' WHERE id = ?::uuid", eventId);
+
+        putComment(partner, id, "고친 본문").andExpect(status().isOk());
+    }
+
+    @Test
+    void 댓글_id_형식이_틀리면_400이고_없는_댓글은_404다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        putComment(partner, "not-a-uuid", "본문")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_COMMENT_ID"));
+        putComment(partner, "0192f3a4-0000-7000-8000-000000000001", "본문")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));
+    }
+
+    @Test
+    void 본문이_틀리면_댓글이_없어도_404가_아니라_400_VALIDATION_ERROR다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        putCommentJson(partner, "0192f3a4-0000-7000-8000-000000000001", "{\"body\":null}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void 쓰기_자격이_없으면_본문과_댓글_조회보다_먼저_403이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음 본문"));
+        setStatus(partner, "SUSPENDED");
+
+        putComment(partner, id, "고친 본문")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        putCommentJson(partner, id, "{\"body\":null}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        putComment(partner, "0192f3a4-0000-7000-8000-000000000001", "본문")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT body FROM event_comments WHERE id = ?::uuid", String.class, id))
+                .isEqualTo("처음 본문");
     }
 
     @Test
