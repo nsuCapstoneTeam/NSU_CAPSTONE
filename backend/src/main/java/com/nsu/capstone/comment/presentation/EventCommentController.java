@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -71,6 +72,17 @@ public class EventCommentController {
     public CommentResponse reply(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
         return CommentResponse.from(comments.reply(userId(jwt), commentId(commentId), request.body()));
+    }
+
+    @DeleteMapping("/comments/{commentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_COMMENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String commentId) {
+        comments.delete(userId(jwt), commentId(commentId));
     }
 
     private static UUID userId(Jwt jwt) {

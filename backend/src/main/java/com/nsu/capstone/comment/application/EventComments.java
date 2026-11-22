@@ -55,6 +55,16 @@ public class EventComments {
         return save(callerId, event, parentId, body);
     }
 
+    @Transactional
+    public void delete(UUID callerId, UUID commentId) {
+        EventComment comment =
+                store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+        if (!comment.authorId().equals(callerId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        store.markDeleted(comment.id(), clock.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CommentSlice threads(UUID callerId, UUID eventId) {
         Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);

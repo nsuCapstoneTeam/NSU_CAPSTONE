@@ -56,6 +56,17 @@ class EventCommentStore {
                 FROM event_comments WHERE id = :id""").param("id", id).query(ROW).optional();
     }
 
+    /** 본문과 수정 시각을 비우고 지운 시각을 적는다. 이미 지운 댓글은 건드리지 않는다. */
+    void markDeleted(UUID id, Instant deletedAt) {
+        jdbc.sql("""
+                UPDATE event_comments
+                SET body = NULL, edited_at = NULL, deleted_at = :deletedAt
+                WHERE id = :id AND deleted_at IS NULL""")
+                .param("id", id)
+                .param("deletedAt", OffsetDateTime.ofInstant(deletedAt, ZoneOffset.UTC))
+                .update();
+    }
+
     private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
         OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
         return value == null ? null : value.toInstant();

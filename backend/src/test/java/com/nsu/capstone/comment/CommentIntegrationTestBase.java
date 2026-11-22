@@ -1,6 +1,7 @@
 package com.nsu.capstone.comment;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -66,6 +67,10 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
     /** 쓰기 요청이 201로 끝났음을 확인하고 새 댓글의 id를 돌려준다. */
     String createdId(ResultActions created) throws Exception {
         return json(created.andExpect(status().isCreated())).get("id").asString();
+    }
+
+    ResultActions deleteComment(User caller, String commentId) throws Exception {
+        return mockMvc.perform(delete("/api/v1/comments/" + commentId).header("Authorization", bearer(caller)));
     }
 
     ResultActions getThreads(User caller, String eventId) throws Exception {
