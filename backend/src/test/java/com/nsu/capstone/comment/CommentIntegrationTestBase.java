@@ -43,10 +43,15 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
     }
 
     ResultActions postComment(User caller, String eventId, String body) throws Exception {
+        return postCommentJson(caller, eventId, objectMapper.writeValueAsString(Map.of("body", body)));
+    }
+
+    /** 요청 본문 JSON을 그대로 보낸다. body가 없거나 null인 요청처럼 {@link #postComment}로 만들 수 없는 모양에 쓴다. */
+    ResultActions postCommentJson(User caller, String eventId, String json) throws Exception {
         return mockMvc.perform(post("/api/v1/events/" + eventId + "/comments")
                 .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("body", body))));
+                .content(json));
     }
 
     void setStatus(User user, String status) {

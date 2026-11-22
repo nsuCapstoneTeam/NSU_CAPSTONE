@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,12 +31,13 @@ public class EventComments {
     private final Clock clock;
 
     @Transactional
-    public CommentView post(UUID callerId, UUID eventId, String rawBody) {
+    public CommentView post(UUID callerId, UUID eventId, @Nullable String rawBody) {
         writers.require(callerId);
+        CommentBody body = CommentBody.parse(rawBody);
         Event event = publicEvent(eventId, callerId);
         // cursor와 DB 값이 같도록 저장 전에 마이크로초로 자른다(ADR event_comments/00 "목록 모양과 cursor")
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        EventComment saved = new EventComment(ids.generate(), eventId, null, callerId, rawBody, now, null, null);
+        EventComment saved = new EventComment(ids.generate(), eventId, null, callerId, body.value(), now, null, null);
         store.insert(saved);
         AuthorName author = authorNames.find(List.of(callerId)).get(callerId);
         return new CommentView(

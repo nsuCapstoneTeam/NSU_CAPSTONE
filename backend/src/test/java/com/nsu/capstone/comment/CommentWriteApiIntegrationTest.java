@@ -129,6 +129,18 @@ class CommentWriteApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"body\": null}"})
+    void 본문이_없거나_null이면_400_VALIDATION_ERROR다(String json) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+
+        postCommentJson(partner, eventId, json)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(commentCount()).isZero();
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"not-a-uuid", "0192F3A4-0000-7000-8000-000000000001", "0192f3a4000070008000000000000001"})
     void 행사_id_형식이_틀리면_400_INVALID_EVENT_ID다(String eventId) throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
