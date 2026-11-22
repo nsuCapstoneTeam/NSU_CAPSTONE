@@ -68,15 +68,29 @@ class EventCommentStore {
                 .list();
     }
 
+    private static final String REPLY_SELECT = """
+            SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
+            FROM event_comments
+            WHERE parent_id = :parentId AND deleted_at IS NULL
+            """;
+    private static final String REPLY_AFTER = "  AND (created_at, id) > (:createdAt, :id)\n";
+    private static final String REPLY_ORDER = "ORDER BY created_at, id\nLIMIT :limit";
+
     /** 최상위 댓글의 지우지 않은 답글을 오래된순으로 처음부터 {@code limit}개 읽는다. */
     List<EventComment> firstReplyPage(UUID parentId, int limit) {
-        return jdbc.sql("""
-                SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
-                FROM event_comments
-                WHERE parent_id = :parentId AND deleted_at IS NULL
-                ORDER BY created_at, id
-                LIMIT :limit""")
+        return jdbc.sql(REPLY_SELECT + REPLY_ORDER)
                 .param("parentId", parentId)
+                .param("limit", limit)
+                .query(ROW)
+                .list();
+    }
+
+    /** {@link #firstReplyPage}와 같고, cursor 뒤(더 최근 쪽)부터 읽는다. */
+    List<EventComment> replyPageAfter(UUID parentId, CommentCursor cursor, int limit) {
+        return jdbc.sql(REPLY_SELECT + REPLY_AFTER + REPLY_ORDER)
+                .param("parentId", parentId)
+                .param("createdAt", OffsetDateTime.ofInstant(cursor.createdAt(), ZoneOffset.UTC))
+                .param("id", cursor.id())
                 .param("limit", limit)
                 .query(ROW)
                 .list();

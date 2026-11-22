@@ -84,8 +84,12 @@ public class EventCommentController {
             responseCode = "400",
             description = "INVALID_COMMENT_ID",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    public CommentSliceResponse replies(@AuthenticationPrincipal Jwt jwt, @PathVariable String commentId) {
-        return CommentSliceResponse.from(comments.replies(userId(jwt), commentId(commentId)));
+    public CommentSliceResponse replies(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String commentId,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) String size) {
+        return CommentSliceResponse.from(comments.replies(userId(jwt), commentId(commentId), cursor, size));
     }
 
     @DeleteMapping("/comments/{commentId}")

@@ -96,17 +96,25 @@ public class EventComments {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public CommentSlice replies(UUID callerId, UUID commentId) {
+    public CommentSlice replies(UUID callerId, UUID commentId, @Nullable String rawCursor, @Nullable String rawSize) {
+        // 검사 순서: cursor·size(400)가 댓글 조회(404)보다 앞이다(10 계약 §7.1)
+        PageSize size = PageSize.parse(rawSize);
+        CommentCursor cursor = CommentCursor.parse(rawCursor);
         EventComment parent =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         Event event = publicEvent(parent.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
-        List<EventComment> replies = store.firstReplyPage(commentId, DEFAULT_PAGE_SIZE);
+        List<EventComment> fetched = cursor == null
+                ? store.firstReplyPage(commentId, size.value() + 1)
+                : store.replyPageAfter(commentId, cursor, size.value() + 1);
+        boolean hasNext = fetched.size() > size.value();
+        List<EventComment> replies = hasNext ? fetched.subList(0, size.value()) : fetched;
         Map<UUID, AuthorName> names = authorNames.find(
                 replies.stream().map(EventComment::authorId).distinct().toList());
         List<CommentView> items = replies.stream()
                 .map(reply -> view(reply, callerId, event, names, null))
                 .toList();
-        return new CommentSlice(items, null);
+        return new CommentSlice(
+                items, hasNext ? CommentCursor.of(replies.getLast()).encode() : null);
     }
 
     private CommentView save(UUID callerId, Event event, @Nullable UUID parentId, CommentBody body) {

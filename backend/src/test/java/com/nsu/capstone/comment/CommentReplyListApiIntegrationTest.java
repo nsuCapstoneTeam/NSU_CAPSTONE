@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -68,6 +70,39 @@ class CommentReplyListApiIntegrationTest extends CommentIntegrationTestBase {
                 .hasSize(1);
         assertThat(json(getReplies(artist, rootId).andExpect(status().isOk())).get("items"))
                 .hasSize(1);
+    }
+
+    @Test
+    void size만큼_끊어_오래된순으로_주고_nextCursor를_그대로_넘기면_다음_쪽을_준다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "주차 가능한가요?"));
+        for (int i = 1; i <= 5; i++) {
+            clock.set(NOW.plusSeconds(60L * i));
+            postReply(partner, rootId, "답글 " + i).andExpect(status().isCreated());
+        }
+
+        JsonNode first = json(getReplies(partner, rootId, "size=2").andExpect(status().isOk()));
+        JsonNode second = json(getReplies(
+                        partner,
+                        rootId,
+                        "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+        JsonNode third = json(getReplies(
+                        partner,
+                        rootId,
+                        "size=2&cursor=" + second.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(bodies(first)).containsExactly("답글 1", "답글 2");
+        assertThat(bodies(second)).containsExactly("답글 3", "답글 4");
+        assertThat(bodies(third)).containsExactly("답글 5");
+        assertThat(third.get("nextCursor").isNull()).isTrue();
+    }
+
+    private static List<String> bodies(JsonNode page) {
+        List<String> bodies = new ArrayList<>();
+        page.get("items").forEach(item -> bodies.add(item.get("body").asString()));
+        return bodies;
     }
 
     @Test
