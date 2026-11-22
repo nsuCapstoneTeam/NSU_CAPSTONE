@@ -128,6 +128,34 @@ class CommentWriteApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(commentCount()).isZero();
     }
 
+    @Test
+    void 정지되고_본인확인도_안_한_ARTIST는_IDENTITY_VERIFICATION_REQUIRED가_아니라_ACCESS_DENIED다() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+        String eventId = publicEventId();
+        setStatus(artist, "SUSPENDED");
+
+        postComment(artist, eventId, "공연하고 싶습니다.")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertThat(commentCount()).isZero();
+    }
+
+    @Test
+    void 쓰기_자격이_없으면_없는_행사와_틀린_본문으로_보내도_403이다() throws Exception {
+        User noProfile = newUser(UserRole.EVENT_PARTNER, "noprofile@example.com");
+        User suspended = partnerWithProfile("suspended@example.com", "박담당", "다른재단");
+        setStatus(suspended, "SUSPENDED");
+        String missingEventId = "0192f3a4-0000-7000-8000-000000000001";
+
+        postCommentJson(noProfile, missingEventId, "{}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+        postCommentJson(suspended, missingEventId, "{\"body\": \"\"}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertThat(commentCount()).isZero();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"body\": null}"})
     void 본문이_없거나_null이면_400_VALIDATION_ERROR다(String json) throws Exception {

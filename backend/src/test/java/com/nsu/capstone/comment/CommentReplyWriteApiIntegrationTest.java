@@ -1,10 +1,13 @@
 package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -91,6 +94,46 @@ class CommentReplyWriteApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM event_comments WHERE parent_id IS NOT NULL", Integer.class))
                 .isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
+    void 계정이_ACTIVE가_아니면_답글은_403_ACCESS_DENIED이고_행이_생기지_않는다(String status) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "주차 가능한가요?"));
+        setStatus(other, status);
+
+        postReply(other, rootId, "네, 가능합니다.")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertThat(commentCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 프로필이_없는_EVENT_PARTNER의_답글은_403_PROFILE_REQUIRED이고_행이_생기지_않는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User noProfile = newUser(UserRole.EVENT_PARTNER, "noprofile@example.com");
+        String rootId = createdId(postComment(partner, publicEventId(), "주차 가능한가요?"));
+
+        postReply(noProfile, rootId, "네, 가능합니다.")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+        assertThat(commentCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 쓰기_자격이_없으면_없는_댓글과_틀린_본문으로_보내도_403이다() throws Exception {
+        User noProfile = newUser(UserRole.EVENT_PARTNER, "noprofile@example.com");
+        String missingId = "0192f3a4-0000-7000-8000-000000000001";
+
+        mockMvc.perform(post("/api/v1/comments/" + missingId + "/replies")
+                        .header("Authorization", bearer(noProfile))
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+        assertThat(commentCount()).isZero();
     }
 
     @ParameterizedTest
