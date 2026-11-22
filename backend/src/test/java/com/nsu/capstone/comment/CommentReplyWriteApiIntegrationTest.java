@@ -1,11 +1,14 @@
 package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
 import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 /** 답글 쓰기(10 행사 댓글 API §1, §7.1). */
@@ -39,5 +42,38 @@ class CommentReplyWriteApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(reply.get("isDeleted").asBoolean()).isFalse();
         assertThat(reply.get("editedAt").isNull()).isTrue();
         assertThat(reply.get("replyCount").isNull()).isTrue();
+    }
+
+    @Test
+    void 없는_댓글에는_404_COMMENT_NOT_FOUND다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        postReply(partner, "0192f3a4-0000-7000-8000-000000000001", "네, 가능합니다.")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));
+        assertThat(commentCount()).isZero();
+    }
+
+    @Test
+    void 행사가_숨으면_그_댓글에도_404_COMMENT_NOT_FOUND다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String rootId = createdId(postComment(partner, eventId, "주차 가능한가요?"));
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?::uuid", eventId);
+
+        postReply(partner, rootId, "네, 가능합니다.")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));
+        assertThat(commentCount()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "0192F3A4-0000-7000-8000-000000000001", "0192f3a4000070008000000000000001"})
+    void 댓글_id_형식이_틀리면_400_INVALID_COMMENT_ID다(String commentId) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+
+        postReply(partner, commentId, "네, 가능합니다.")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_COMMENT_ID"));
     }
 }

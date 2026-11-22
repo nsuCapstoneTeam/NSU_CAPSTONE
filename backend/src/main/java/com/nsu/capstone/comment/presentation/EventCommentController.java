@@ -64,19 +64,31 @@ public class EventCommentController {
     @PostMapping("/comments/{commentId}/replies")
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_COMMENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public CommentResponse reply(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String commentId, @RequestBody CommentBodyRequest request) {
-        return CommentResponse.from(comments.reply(userId(jwt), UUID.fromString(commentId), request.body()));
+        return CommentResponse.from(comments.reply(userId(jwt), commentId(commentId), request.body()));
     }
 
     private static UUID userId(Jwt jwt) {
         return UUID.fromString(jwt.getSubject());
     }
 
-    /** 경로의 행사 id는 소문자 하이픈 표기 UUID만 받는다(00 §6). */
     private static UUID eventId(String value) {
+        return pathId(value, ErrorCode.INVALID_EVENT_ID);
+    }
+
+    private static UUID commentId(String value) {
+        return pathId(value, ErrorCode.INVALID_COMMENT_ID);
+    }
+
+    /** 경로의 id는 소문자 하이픈 표기 UUID만 받는다(00 §6). */
+    private static UUID pathId(String value, ErrorCode invalid) {
         if (!LOWERCASE_UUID.matcher(value).matches()) {
-            throw new BusinessException(ErrorCode.INVALID_EVENT_ID);
+            throw new BusinessException(invalid);
         }
         return UUID.fromString(value);
     }

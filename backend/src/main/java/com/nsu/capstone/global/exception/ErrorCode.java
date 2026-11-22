@@ -38,6 +38,8 @@ public enum ErrorCode {
     INVALID_EVENT_ID("INVALID_EVENT_ID", HttpStatus.BAD_REQUEST, "행사 식별자 형식이 올바르지 않습니다."),
     EVENT_START_IN_PAST("EVENT_START_IN_PAST", HttpStatus.BAD_REQUEST, "행사 시작 시각은 지금보다 뒤여야 합니다."),
     EVENT_NOT_FOUND("EVENT_NOT_FOUND", HttpStatus.NOT_FOUND, "행사를 찾을 수 없습니다."),
+    INVALID_COMMENT_ID("INVALID_COMMENT_ID", HttpStatus.BAD_REQUEST, "댓글 식별자 형식이 올바르지 않습니다."),
+    COMMENT_NOT_FOUND("COMMENT_NOT_FOUND", HttpStatus.NOT_FOUND, "댓글을 찾을 수 없습니다."),
     PROFILE_REQUIRED("PROFILE_REQUIRED", HttpStatus.FORBIDDEN, "프로필을 먼저 등록해 주세요."),
     IDENTITY_VERIFICATION_REQUIRED("IDENTITY_VERIFICATION_REQUIRED", HttpStatus.FORBIDDEN, "실명 본인확인이 필요합니다."),
     EVENT_ALREADY_STARTED("EVENT_ALREADY_STARTED", HttpStatus.CONFLICT, "이미 시작한 행사는 바꿀 수 없습니다."),

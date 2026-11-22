@@ -38,7 +38,7 @@ public class EventComments {
     public CommentView post(UUID callerId, UUID eventId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
-        Event event = publicEvent(eventId, callerId);
+        Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
         return save(callerId, event, null, body);
     }
 
@@ -46,14 +46,15 @@ public class EventComments {
     public CommentView reply(UUID callerId, UUID parentId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
-        EventComment parent = store.find(parentId).orElseThrow();
-        Event event = publicEvent(parent.eventId(), callerId);
+        EventComment parent =
+                store.find(parentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+        Event event = publicEvent(parent.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
         return save(callerId, event, parentId, body);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public CommentSlice threads(UUID callerId, UUID eventId) {
-        Event event = publicEvent(eventId, callerId);
+        Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
         List<EventComment> roots = store.firstThreadPage(eventId, DEFAULT_PAGE_SIZE);
         Map<UUID, AuthorName> names = authorNames.find(
                 roots.stream().map(EventComment::authorId).distinct().toList());
@@ -95,12 +96,18 @@ public class EventComments {
 
     /**
      * 댓글을 쓰고 읽을 수 있는 행사. {@code VIEW}를 통과해도 PUBLIC이 아니면(등록자의 PRIVATE 행사) 404다. 취소·시작한
-     * 행사도 PUBLIC이면 허용한다(ADR event_comments/00 "행사 판정 위치").
+     * 행사도 PUBLIC이면 허용한다(ADR event_comments/00 "행사 판정 위치"). 행사 id로 들어온 요청은 {@code
+     * EVENT_NOT_FOUND}, 댓글 id로 들어온 요청은 {@code COMMENT_NOT_FOUND}로 거절해 행사가 있다는 사실이 새지 않게 한다.
      */
-    private Event publicEvent(UUID eventId, UUID callerId) {
-        Event event = events.load(eventId, callerId, EventAccess.Operation.VIEW);
+    private Event publicEvent(UUID eventId, UUID callerId, ErrorCode notFound) {
+        Event event;
+        try {
+            event = events.load(eventId, callerId, EventAccess.Operation.VIEW);
+        } catch (BusinessException e) {
+            throw e.getErrorCode() == ErrorCode.EVENT_NOT_FOUND ? new BusinessException(notFound) : e;
+        }
         if (event.getVisibility() != Visibility.PUBLIC) {
-            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
+            throw new BusinessException(notFound);
         }
         return event;
     }
