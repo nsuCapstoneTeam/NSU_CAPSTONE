@@ -68,22 +68,26 @@ public class EventComments {
         if (!comment.authorId().equals(callerId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!store.updateBody(commentId, body.value(), now)) {
-            // 읽은 뒤 지워졌다. 수정과 삭제가 겹치면 삭제가 이긴다(10 계약 §8.2)
-            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        EventComment result = comment;
+        // 같은 본문이면 아무것도 바꾸지 않는다. editedAt도 그대로다(10 계약 §6)
+        if (!body.value().equals(comment.body())) {
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            if (!store.updateBody(commentId, body.value(), now)) {
+                // 읽은 뒤 지워졌다. 수정과 삭제가 겹치면 삭제가 이긴다(10 계약 §8.2)
+                throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+            }
+            result = new EventComment(
+                    comment.id(),
+                    comment.eventId(),
+                    comment.parentId(),
+                    comment.authorId(),
+                    body.value(),
+                    comment.createdAt(),
+                    now,
+                    null);
         }
-        EventComment edited = new EventComment(
-                comment.id(),
-                comment.eventId(),
-                comment.parentId(),
-                comment.authorId(),
-                body.value(),
-                comment.createdAt(),
-                now,
-                null);
         return view(
-                edited, callerId, event, authorNames.find(List.of(callerId)), comment.parentId() == null ? 0 : null);
+                result, callerId, event, authorNames.find(List.of(callerId)), comment.parentId() == null ? 0 : null);
     }
 
     @Transactional
