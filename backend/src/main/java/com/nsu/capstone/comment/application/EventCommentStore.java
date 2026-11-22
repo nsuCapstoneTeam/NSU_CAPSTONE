@@ -1,8 +1,15 @@
 package com.nsu.capstone.comment.application;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -11,7 +18,36 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 class EventCommentStore {
 
+    private static final RowMapper<EventComment> ROW = (rs, rowNum) -> new EventComment(
+            rs.getObject("id", UUID.class),
+            rs.getObject("event_id", UUID.class),
+            rs.getObject("parent_id", UUID.class),
+            rs.getObject("author_id", UUID.class),
+            rs.getString("body"),
+            instant(rs, "created_at"),
+            instant(rs, "edited_at"),
+            instant(rs, "deleted_at"));
+
     private final JdbcClient jdbc;
+
+    /** 행사의 최상위 댓글을 최신순으로 처음부터 {@code limit}개 읽는다. */
+    List<EventComment> firstThreadPage(UUID eventId, int limit) {
+        return jdbc.sql("""
+                SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
+                FROM event_comments
+                WHERE event_id = :eventId AND parent_id IS NULL
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit""")
+                .param("eventId", eventId)
+                .param("limit", limit)
+                .query(ROW)
+                .list();
+    }
+
+    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
+    }
 
     void insert(EventComment comment) {
         jdbc.sql("""

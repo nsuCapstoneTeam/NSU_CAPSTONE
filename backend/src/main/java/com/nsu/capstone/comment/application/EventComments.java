@@ -10,10 +10,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -22,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class EventComments {
+
+    private static final int DEFAULT_PAGE_SIZE = 20;
 
     private final CommentWriters writers;
     private final AuthorNames authorNames;
@@ -51,6 +55,30 @@ public class EventComments {
                 saved.createdAt(),
                 null,
                 0);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CommentSlice threads(UUID callerId, UUID eventId) {
+        Event event = publicEvent(eventId, callerId);
+        List<EventComment> roots = store.firstThreadPage(eventId, DEFAULT_PAGE_SIZE);
+        Map<UUID, AuthorName> names = authorNames.find(
+                roots.stream().map(EventComment::authorId).distinct().toList());
+        List<CommentView> items = roots.stream()
+                .map(root -> new CommentView(
+                        root.id(),
+                        null,
+                        root.body(),
+                        new CommentView.Author(
+                                names.get(root.authorId()).role(),
+                                names.get(root.authorId()).name(),
+                                event.getEventPartnerId().equals(root.authorId())),
+                        root.authorId().equals(callerId),
+                        false,
+                        root.createdAt(),
+                        root.editedAt(),
+                        0))
+                .toList();
+        return new CommentSlice(items, null);
     }
 
     /**

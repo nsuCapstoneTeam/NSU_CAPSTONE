@@ -4,6 +4,7 @@ src/main/java/com/nsu/capstone/comment/application/AccountCommentWriters.java
 src/main/java/com/nsu/capstone/comment/application/AuthorName.java
 src/main/java/com/nsu/capstone/comment/application/AuthorNames.java
 src/main/java/com/nsu/capstone/comment/application/CommentBody.java
+src/main/java/com/nsu/capstone/comment/application/CommentSlice.java
 src/main/java/com/nsu/capstone/comment/application/CommentView.java
 src/main/java/com/nsu/capstone/comment/application/CommentWriters.java
 src/main/java/com/nsu/capstone/comment/application/EventComment.java
@@ -14,6 +15,7 @@ src/main/java/com/nsu/capstone/comment/application/Writer.java
 src/main/java/com/nsu/capstone/comment/presentation/EventCommentController.java
 src/main/java/com/nsu/capstone/comment/presentation/dto/CommentBodyRequest.java
 src/main/java/com/nsu/capstone/comment/presentation/dto/CommentResponse.java
+src/main/java/com/nsu/capstone/comment/presentation/dto/CommentSliceResponse.java
 src/main/java/com/nsu/capstone/event/application/CanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/event/application/DenyingCanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/event/application/EventAccess.java

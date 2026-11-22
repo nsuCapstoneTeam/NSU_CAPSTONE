@@ -3,6 +3,7 @@ package com.nsu.capstone.comment.presentation;
 import com.nsu.capstone.comment.application.EventComments;
 import com.nsu.capstone.comment.presentation.dto.CommentBodyRequest;
 import com.nsu.capstone.comment.presentation.dto.CommentResponse;
+import com.nsu.capstone.comment.presentation.dto.CommentSliceResponse;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -48,6 +50,15 @@ public class EventCommentController {
     public CommentResponse post(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody CommentBodyRequest request) {
         return CommentResponse.from(comments.post(userId(jwt), eventId(eventId), request.body()));
+    }
+
+    @GetMapping("/events/{eventId}/comments")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public CommentSliceResponse threads(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
+        return CommentSliceResponse.from(comments.threads(userId(jwt), eventId(eventId)));
     }
 
     private static UUID userId(Jwt jwt) {

@@ -1,6 +1,7 @@
 package com.nsu.capstone.comment;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -52,6 +53,10 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
                 .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
                 .content(json));
+    }
+
+    ResultActions getThreads(User caller, String eventId) throws Exception {
+        return mockMvc.perform(get("/api/v1/events/" + eventId + "/comments").header("Authorization", bearer(caller)));
     }
 
     void setStatus(User user, String status) {
