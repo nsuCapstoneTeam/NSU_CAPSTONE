@@ -1,0 +1,55 @@
+package com.nsu.capstone.comment;
+
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.partner.profile.application.ProfileContent;
+import com.nsu.capstone.partner.profile.repository.EventPartnerProfileRepository;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+
+/** 행사 댓글(10 행사 댓글 API) 통합 테스트의 공통 도구. 댓글이 사용자와 행사를 참조하므로 끝날 때마다 지운다. */
+abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
+
+    @Autowired
+    EventPartnerProfileRepository partnerProfiles;
+
+    @AfterEach
+    void deleteComments() {
+        jdbcTemplate.update("DELETE FROM event_comments");
+        jdbcTemplate.update("DELETE FROM event_partner_profiles");
+    }
+
+    void giveProfile(User user, String name, String organization) {
+        partnerProfiles.upsert(user.getId(), new ProfileContent(name, organization, null, List.of(), List.of()), NOW);
+    }
+
+    User partnerWithProfile(String email, String name, String organization) {
+        User user = newUser(UserRole.EVENT_PARTNER, email);
+        giveProfile(user, name, organization);
+        return user;
+    }
+
+    /** {@code partner}가 등록한 PUBLIC 행사의 id. */
+    String publicEventId() throws Exception {
+        return registeredId(validBody());
+    }
+
+    ResultActions postComment(User caller, String eventId, String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/events/" + eventId + "/comments")
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("body", body))));
+    }
+
+    JsonNode json(ResultActions result) throws Exception {
+        return objectMapper.readTree(result.andReturn().getResponse().getContentAsString());
+    }
+}

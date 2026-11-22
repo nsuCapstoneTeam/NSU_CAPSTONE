@@ -1,5 +1,18 @@
 # Lombok 스타일 검사 대상. backend/ 기준 경로, 한 줄에 파일 하나. 규칙: docs/adr/backend_code_style/00_lombok_usage.md
 # 김동엽이 만든 파일(git log --follow 처음 작성자)이다. 김동엽 세션이 새 파일을 만들면 같은 PR에서 더한다.
+src/main/java/com/nsu/capstone/comment/application/AccountCommentWriters.java
+src/main/java/com/nsu/capstone/comment/application/AuthorName.java
+src/main/java/com/nsu/capstone/comment/application/AuthorNames.java
+src/main/java/com/nsu/capstone/comment/application/CommentView.java
+src/main/java/com/nsu/capstone/comment/application/CommentWriters.java
+src/main/java/com/nsu/capstone/comment/application/EventComment.java
+src/main/java/com/nsu/capstone/comment/application/EventCommentStore.java
+src/main/java/com/nsu/capstone/comment/application/EventComments.java
+src/main/java/com/nsu/capstone/comment/application/ProfileAuthorNames.java
+src/main/java/com/nsu/capstone/comment/application/Writer.java
+src/main/java/com/nsu/capstone/comment/presentation/EventCommentController.java
+src/main/java/com/nsu/capstone/comment/presentation/dto/CommentBodyRequest.java
+src/main/java/com/nsu/capstone/comment/presentation/dto/CommentResponse.java
 src/main/java/com/nsu/capstone/event/application/CanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/event/application/DenyingCanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/event/application/EventAccess.java
@@ -49,6 +62,7 @@ src/main/java/com/nsu/capstone/global/logging/RequestIdFilter.java
 src/main/java/com/nsu/capstone/global/logging/RequestIdExecutors.java
 src/main/java/com/nsu/capstone/global/logging/RequestIdInterceptor.java
 src/main/java/com/nsu/capstone/global/logging/UncaughtExceptionLogger.java
+src/main/java/com/nsu/capstone/identity/application/AccountWriteAccess.java
 src/main/java/com/nsu/capstone/identity/application/ArtistReadAccess.java
 src/main/java/com/nsu/capstone/identity/config/OAuthProviderHttpConfig.java
 src/main/java/com/nsu/capstone/identity/oauth/GetOnlyAuthorizationRequestResolver.java
@@ -56,12 +70,14 @@ src/main/java/com/nsu/capstone/identity/oauth/OAuthBindingCookie.java
 src/main/java/com/nsu/capstone/identity/repository/UserAccountRow.java
 src/main/java/com/nsu/capstone/music/domain/RightsBasis.java
 src/main/java/com/nsu/capstone/partner/profile/application/EventPartnerProfileService.java
+src/main/java/com/nsu/capstone/partner/profile/application/EventPartnerProfiles.java
 src/main/java/com/nsu/capstone/partner/profile/application/ProfileContent.java
 src/main/java/com/nsu/capstone/partner/profile/application/RegionNormalizer.java
 src/main/java/com/nsu/capstone/partner/profile/presentation/EventPartnerProfileController.java
 src/main/java/com/nsu/capstone/partner/profile/presentation/dto/EventPartnerProfileRequest.java
 src/main/java/com/nsu/capstone/partner/profile/presentation/dto/EventPartnerProfileResponse.java
 src/main/java/com/nsu/capstone/partner/profile/repository/EventPartnerProfileRepository.java
+src/main/java/com/nsu/capstone/partner/profile/repository/ProfileNames.java
 src/main/java/com/nsu/capstone/partner/profile/repository/StoredProfile.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistAccountReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistProfileReader.java
