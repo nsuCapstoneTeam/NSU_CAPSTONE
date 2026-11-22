@@ -1,6 +1,7 @@
 package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -44,14 +45,46 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
         assertThat(commentCount()).isZero();
     }
 
+    @Test
+    void 쓰기가_users_행을_잡은_동안_다른_연결의_상태_변경은_그_커밋을_기다린다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        try (Connection eventLock = dataSource.getConnection();
+                Connection statusChange = dataSource.getConnection()) {
+            // 행사 행을 잠가 쓰기를 FK 검사에서 멈춘다. 그때 쓰기는 이미 users 행을 FOR SHARE로 잡고 있다.
+            eventLock.setAutoCommit(false);
+            update(eventLock, "SELECT id FROM events WHERE id = ?::uuid FOR UPDATE", eventId);
+            Future<MvcResult> write = executor.submit(postCommentCall(eventId, "본문"));
+            awaitBlockedBackend("INSERT INTO event_comments");
+
+            update(statusChange, "SET lock_timeout = '500ms'", null);
+            assertThatThrownBy(() -> update(
+                            statusChange,
+                            "UPDATE users SET status = 'SUSPENDED' WHERE id = ?::uuid",
+                            partner.getId().toString()))
+                    .isInstanceOfSatisfying(
+                            SQLException.class,
+                            e -> assertThat(e.getSQLState())
+                                    .as("lock_not_available")
+                                    .isEqualTo("55P03"));
+
+            eventLock.rollback();
+            assertThat(write.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(201);
+        }
+        assertThat(commentCount()).isEqualTo(1);
+    }
+
     private Callable<MvcResult> postCommentCall(String eventId, String body) {
         return () -> postComment(partner, eventId, body).andReturn();
     }
 
+    /** 문장 하나를 실행한다. {@code arg}가 있으면 첫 {@code ?}에 넣는다. SELECT도 실행만 하고 결과는 버린다. */
     private static void update(Connection connection, String sql, String arg) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setString(1, arg);
-            statement.executeUpdate();
+            if (arg != null) {
+                statement.setString(1, arg);
+            }
+            statement.execute();
         }
     }
 
