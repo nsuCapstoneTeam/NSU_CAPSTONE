@@ -247,6 +247,20 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @ParameterizedTest
+    @ValueSource(
+            strings = {
+                // 1970-01-01T00:00:00Z와 9999-12-31T23:59:59.999999Z. 서버가 만들 수 있는 시각의 양 끝은 받는다
+                "djE6MDowMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDA",
+                "djE6MjUzNDAyMzAwNzk5OTk5OTk5OjAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMA"
+            })
+    void cursor의_시각이_만들_수_있는_범위의_양_끝이면_받는다(String cursor) throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+
+        getThreads(partner, eventId, "cursor=" + cursor).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"size=abc", "size=0", "size=101", "cursor=not-base64!", "cursor="})
     void size와_cursor가_틀리면_행사가_없어도_404가_아니라_400_VALIDATION_ERROR다(String query) throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
