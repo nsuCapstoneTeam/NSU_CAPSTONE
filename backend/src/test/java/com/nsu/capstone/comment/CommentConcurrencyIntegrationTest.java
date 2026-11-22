@@ -7,8 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -162,6 +165,126 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
         assertBusy(busy);
         assertThat(bodyOf(id)).isEqualTo("처음");
         deleteComment(partner, id).andExpect(status().isNoContent());
+    }
+
+    private static final String DELETE_SQL = "UPDATE event_comments SET body = NULL, edited_at = NULL,"
+            + " deleted_at = '2026-10-18 02:00:00+00' WHERE id = ?::uuid";
+
+    @Test
+    void 삭제가_커밋되지_않은_동안_온_수정은_기다리고_커밋_뒤_404이며_본문은_NULL로_남는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(other, DELETE_SQL, id);
+
+            Future<MvcResult> edit =
+                    executor.submit(() -> putComment(partner, id, "고침").andReturn());
+            awaitBlockedBackend("UPDATE event_comments");
+            assertThat(edit.isDone()).as("삭제가 끝나기 전에는 수정이 끝나지 않는다").isFalse();
+            other.commit();
+
+            assertThat(edit.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(404);
+        }
+        Map<String, Object> row =
+                jdbcTemplate.queryForMap("SELECT body, deleted_at FROM event_comments WHERE id = ?::uuid", id);
+        assertThat(row.get("body")).as("지운 댓글은 본문을 다시 얻지 않는다").isNull();
+        assertThat(row.get("deleted_at")).isNotNull();
+    }
+
+    @Test
+    void 같은_댓글을_동시에_수정하면_나중에_저장한_본문이_남는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(
+                    other,
+                    "UPDATE event_comments SET body = '먼저', edited_at = '2026-10-18 01:00:00+00' WHERE id = ?::uuid",
+                    id);
+
+            Future<MvcResult> edit =
+                    executor.submit(() -> putComment(partner, id, "나중").andReturn());
+            awaitBlockedBackend("UPDATE event_comments");
+            other.commit();
+
+            assertThat(edit.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
+        }
+        assertThat(bodyOf(id)).isEqualTo("나중");
+    }
+
+    @Test
+    void 수정이_커밋되지_않은_동안_온_삭제는_기다리고_커밋_뒤_204이며_본문이_지워진다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(
+                    other,
+                    "UPDATE event_comments SET body = '고침', edited_at = '2026-10-18 01:00:00+00' WHERE id = ?::uuid",
+                    id);
+
+            Future<MvcResult> delete =
+                    executor.submit(() -> deleteComment(partner, id).andReturn());
+            awaitBlockedBackend("UPDATE event_comments");
+            other.commit();
+
+            assertThat(delete.get(5, TimeUnit.SECONDS).getResponse().getStatus())
+                    .isEqualTo(204);
+        }
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT body, edited_at, deleted_at FROM event_comments WHERE id = ?::uuid", id);
+        assertThat(row.get("body")).isNull();
+        assertThat(row.get("edited_at")).isNull();
+        assertThat(row.get("deleted_at")).isNotNull();
+    }
+
+    @Test
+    void 같은_댓글을_동시에_두_번_지워도_둘_다_204이고_먼저_지운_시각이_남는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(other, DELETE_SQL, id);
+
+            Future<MvcResult> delete =
+                    executor.submit(() -> deleteComment(partner, id).andReturn());
+            awaitBlockedBackend("UPDATE event_comments");
+            other.commit();
+
+            assertThat(delete.get(5, TimeUnit.SECONDS).getResponse().getStatus())
+                    .isEqualTo(204);
+        }
+        Object deletedAt = jdbcTemplate
+                .queryForMap("SELECT deleted_at FROM event_comments WHERE id = ?::uuid", id)
+                .get("deleted_at");
+        assertThat(((Timestamp) deletedAt).toInstant()).isEqualTo(Instant.parse("2026-10-18T02:00:00Z"));
+    }
+
+    @Test
+    void 수정과_삭제가_같이_와도_삭제가_이기고_수정은_200_또는_404다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        for (int round = 0; round < 20; round++) {
+            String id = createdId(postComment(partner, eventId, "처음"));
+            CyclicBarrier start = new CyclicBarrier(2);
+            Future<MvcResult> edit = executor.submit(() -> {
+                start.await();
+                return putComment(partner, id, "고침").andReturn();
+            });
+            Future<MvcResult> delete = executor.submit(() -> {
+                start.await();
+                return deleteComment(partner, id).andReturn();
+            });
+
+            assertThat(delete.get(10, TimeUnit.SECONDS).getResponse().getStatus())
+                    .isEqualTo(204);
+            assertThat(edit.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isIn(200, 404);
+            Map<String, Object> row =
+                    jdbcTemplate.queryForMap("SELECT body, deleted_at FROM event_comments WHERE id = ?::uuid", id);
+            assertThat(row.get("body")).as("%d번째: 지운 댓글의 본문", round).isNull();
+            assertThat(row.get("deleted_at")).as("%d번째: 지운 시각", round).isNotNull();
+        }
     }
 
     private record Timed(MvcResult result, long millis) {}
