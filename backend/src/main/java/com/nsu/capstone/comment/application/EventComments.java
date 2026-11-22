@@ -49,7 +49,7 @@ public class EventComments {
         EventComment parent =
                 store.find(parentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         Event event = publicEvent(parent.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
-        if (parent.parentId() != null) {
+        if (parent.parentId() != null || parent.deletedAt() != null) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_REPLYABLE);
         }
         return save(callerId, event, parentId, body);
