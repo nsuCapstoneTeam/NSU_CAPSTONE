@@ -62,11 +62,17 @@ public class EventComments {
         EventComment comment =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         Event event = publicEvent(comment.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
+        if (comment.deletedAt() != null) {
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
         if (!comment.authorId().equals(callerId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        store.updateBody(commentId, body.value(), now);
+        if (!store.updateBody(commentId, body.value(), now)) {
+            // 읽은 뒤 지워졌다. 수정과 삭제가 겹치면 삭제가 이긴다(10 계약 §8.2)
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
         EventComment edited = new EventComment(
                 comment.id(),
                 comment.eventId(),

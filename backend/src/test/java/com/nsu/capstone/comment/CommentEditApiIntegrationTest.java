@@ -28,6 +28,25 @@ class CommentEditApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @Test
+    void 지운_댓글은_작성자도_다른_사람도_고칠_수_없어_404다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String id = createdId(postComment(partner, publicEventId(), "지울 댓글"));
+        deleteComment(partner, id).andExpect(status().isNoContent());
+
+        putComment(partner, id, "되살리기")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));
+        putComment(other, id, "되살리기")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COMMENT_NOT_FOUND"));
+
+        assertThat(jdbcTemplate.queryForMap("SELECT body, edited_at FROM event_comments WHERE id = ?::uuid", id))
+                .containsEntry("body", null)
+                .containsEntry("edited_at", null);
+    }
+
+    @Test
     void 작성자가_본문을_고치면_200과_새_본문_editedAt을_준다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         String id = createdId(postComment(partner, publicEventId(), "처음 본문"));
