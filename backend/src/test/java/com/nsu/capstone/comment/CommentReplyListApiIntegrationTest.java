@@ -128,7 +128,17 @@ class CommentReplyListApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"size=abc", "size=0", "size=101", "cursor=not-base64!", "cursor="})
+    @ValueSource(
+            strings = {
+                "size=abc",
+                "size=0",
+                "size=101",
+                "cursor=not-base64!",
+                "cursor=",
+                // 만들 수 없는 시각(Long.MIN_VALUE, Long.MAX_VALUE)의 cursor
+                "cursor=djE6LTkyMjMzNzIwMzY4NTQ3NzU4MDg6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                "cursor=djE6OTIyMzM3MjAzNjg1NDc3NTgwNzowMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDA"
+            })
     void size와_cursor가_틀리면_댓글이_없어도_404가_아니라_400_VALIDATION_ERROR다(String query) throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
 

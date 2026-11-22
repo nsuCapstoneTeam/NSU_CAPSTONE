@@ -16,6 +16,9 @@ record CommentCursor(Instant createdAt, UUID id) {
 
     private static final String VERSION = "v1";
     private static final long MICROS_PER_SECOND = 1_000_000L;
+    // 서버가 만들 수 있는 작성 시각의 범위(1970-01-01 ~ 9999-12-31T23:59:59.999999Z). 밖의 값은 우리가 준 적 없는 cursor다
+    private static final long MIN_MICROS = 0L;
+    private static final long MAX_MICROS = 253_402_300_799_999_999L;
 
     static CommentCursor of(EventComment comment) {
         return new CommentCursor(comment.createdAt(), comment.id());
@@ -32,6 +35,9 @@ record CommentCursor(Instant createdAt, UUID id) {
                 throw new BusinessException(ErrorCode.VALIDATION_ERROR);
             }
             long micros = Long.parseLong(parts[1]);
+            if (micros < MIN_MICROS || micros > MAX_MICROS) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+            }
             CommentCursor cursor = new CommentCursor(
                     Instant.ofEpochSecond(
                             Math.floorDiv(micros, MICROS_PER_SECOND), Math.floorMod(micros, MICROS_PER_SECOND) * 1000),

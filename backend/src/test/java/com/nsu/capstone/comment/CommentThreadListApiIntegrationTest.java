@@ -231,7 +231,11 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
                 "djE6YWJjOjAxOTJmM2E0LTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAwMQ",
                 "djE6MTc2MDc1MDQwMDAwMDAwMDpub3QtYS11dWlk",
                 "djI6MTc2MDc1MDQwMDAwMDAwMDowMTkyZjNhNC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDE",
-                "djE6OTk5OTk5OTk5OTk5OTk5OTk5OTk6MDE5MmYzYTQtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAx"
+                "djE6OTk5OTk5OTk5OTk5OTk5OTk5OTk6MDE5MmYzYTQtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAx",
+                // 시각이 Long.MIN_VALUE·Long.MAX_VALUE·10000년인 cursor. 글자는 서버가 만든 모양이지만 만들 수 없는 시각이다
+                "djE6LTkyMjMzNzIwMzY4NTQ3NzU4MDg6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                "djE6OTIyMzM3MjAzNjg1NDc3NTgwNzowMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDA",
+                "djE6MjUzNDAyMzAwODAwMDAwMDAwOjAwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMA"
             })
     void cursor가_우리가_만든_값이_아니면_400_VALIDATION_ERROR다(String cursor) throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
