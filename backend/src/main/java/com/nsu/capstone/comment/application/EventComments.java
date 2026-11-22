@@ -75,7 +75,9 @@ public class EventComments {
         Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
         List<CommentThread> threads = store.firstThreadPage(eventId, DEFAULT_PAGE_SIZE);
         Map<UUID, AuthorName> names = authorNames.find(threads.stream()
-                .map(thread -> thread.root().authorId())
+                .map(CommentThread::root)
+                .filter(root -> root.deletedAt() == null)
+                .map(EventComment::authorId)
                 .distinct()
                 .toList());
         List<CommentView> items = threads.stream()
@@ -100,6 +102,10 @@ public class EventComments {
             Event event,
             Map<UUID, AuthorName> names,
             @Nullable Integer replyCount) {
+        if (comment.deletedAt() != null) {
+            // 지운 댓글은 자리만 남긴다. 본문·작성자·수정 시각은 알리지 않는다(10 계약 §4 불변식)
+            return new CommentView(comment.id(), null, null, null, false, true, comment.createdAt(), null, replyCount);
+        }
         AuthorName author = names.get(comment.authorId());
         return new CommentView(
                 comment.id(),

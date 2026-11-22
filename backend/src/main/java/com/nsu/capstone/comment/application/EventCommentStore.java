@@ -42,6 +42,9 @@ class EventCommentStore {
                          WHERE r.parent_id = c.id AND r.deleted_at IS NULL) AS reply_count
                 FROM event_comments c
                 WHERE c.event_id = :eventId AND c.parent_id IS NULL
+                  AND (c.deleted_at IS NULL
+                       OR EXISTS (SELECT 1 FROM event_comments r
+                                   WHERE r.parent_id = c.id AND r.deleted_at IS NULL))
                 ORDER BY c.created_at DESC, c.id DESC
                 LIMIT :limit""")
                 .param("eventId", eventId)

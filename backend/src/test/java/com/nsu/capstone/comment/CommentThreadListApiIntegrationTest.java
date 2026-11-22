@@ -38,6 +38,46 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @Test
+    void 지운_최상위_댓글은_지우지_않은_답글이_없으면_목록에서_빠진다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String deletedId = createdId(postComment(partner, eventId, "지울 댓글"));
+        clock.set(NOW.plusSeconds(60));
+        postComment(partner, eventId, "남기는 댓글").andExpect(status().isCreated());
+        deleteComment(partner, deletedId).andExpect(status().isNoContent());
+
+        JsonNode items =
+                json(getThreads(partner, eventId).andExpect(status().isOk())).get("items");
+
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).get("body").asString()).isEqualTo("남기는 댓글");
+    }
+
+    @Test
+    void 지운_최상위_댓글에_지우지_않은_답글이_있으면_자리로_남는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String eventId = publicEventId();
+        String rootId = createdId(postComment(partner, eventId, "지울 댓글"));
+        postReply(other, rootId, "남는 답글").andExpect(status().isCreated());
+        deleteComment(partner, rootId).andExpect(status().isNoContent());
+
+        JsonNode items =
+                json(getThreads(partner, eventId).andExpect(status().isOk())).get("items");
+
+        assertThat(items).hasSize(1);
+        JsonNode placeholder = items.get(0);
+        assertThat(placeholder.get("id").asString()).isEqualTo(rootId);
+        assertThat(placeholder.get("parentId").isNull()).isTrue();
+        assertThat(placeholder.get("body").isNull()).isTrue();
+        assertThat(placeholder.get("author").isNull()).isTrue();
+        assertThat(placeholder.get("isMine").asBoolean()).isFalse();
+        assertThat(placeholder.get("isDeleted").asBoolean()).isTrue();
+        assertThat(placeholder.get("editedAt").isNull()).isTrue();
+        assertThat(placeholder.get("replyCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
     void 답글은_목록에_들어가지_않고_replyCount로_센다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
