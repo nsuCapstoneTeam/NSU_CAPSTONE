@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Map;
@@ -113,6 +114,17 @@ class CommentWriteApiIntegrationTest extends CommentIntegrationTestBase {
         postComment(partner, eventId, "주차 가능한가요?")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+        assertThat(commentCount()).isZero();
+    }
+
+    @Test
+    void 실명_본인확인을_하지_않은_ARTIST는_403_IDENTITY_VERIFICATION_REQUIRED다() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+        String eventId = publicEventId();
+
+        postComment(artist, eventId, "공연하고 싶습니다.")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("IDENTITY_VERIFICATION_REQUIRED"));
         assertThat(commentCount()).isZero();
     }
 

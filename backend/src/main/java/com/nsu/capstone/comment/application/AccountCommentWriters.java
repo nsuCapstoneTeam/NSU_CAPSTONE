@@ -22,6 +22,9 @@ class AccountCommentWriters implements CommentWriters {
     public Writer require(UUID userId) {
         UserRole role = accounts.requireActive(userId);
         // shortcut: #245·#254 머지 전 임시 분기, 어댑터 연결 때 제거
+        if (role == UserRole.ARTIST) {
+            throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
+        }
         if (role == UserRole.EVENT_PARTNER
                 && !partnerProfiles.displayNames(List.of(userId)).containsKey(userId)) {
             throw new BusinessException(ErrorCode.PROFILE_REQUIRED);
