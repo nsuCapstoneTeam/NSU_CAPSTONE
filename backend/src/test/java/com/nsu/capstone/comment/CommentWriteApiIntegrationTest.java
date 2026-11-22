@@ -106,6 +106,16 @@ class CommentWriteApiIntegrationTest extends CommentIntegrationTestBase {
         assertThat(commentCount()).isZero();
     }
 
+    @Test
+    void 프로필이_없는_EVENT_PARTNER는_403_PROFILE_REQUIRED이고_행이_생기지_않는다() throws Exception {
+        String eventId = publicEventId();
+
+        postComment(partner, eventId, "주차 가능한가요?")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+        assertThat(commentCount()).isZero();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"not-a-uuid", "0192F3A4-0000-7000-8000-000000000001", "0192f3a4000070008000000000000001"})
     void 행사_id_형식이_틀리면_400_INVALID_EVENT_ID다(String eventId) throws Exception {

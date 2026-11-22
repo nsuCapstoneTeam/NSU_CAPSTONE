@@ -38,6 +38,7 @@ public enum ErrorCode {
     INVALID_EVENT_ID("INVALID_EVENT_ID", HttpStatus.BAD_REQUEST, "행사 식별자 형식이 올바르지 않습니다."),
     EVENT_START_IN_PAST("EVENT_START_IN_PAST", HttpStatus.BAD_REQUEST, "행사 시작 시각은 지금보다 뒤여야 합니다."),
     EVENT_NOT_FOUND("EVENT_NOT_FOUND", HttpStatus.NOT_FOUND, "행사를 찾을 수 없습니다."),
+    PROFILE_REQUIRED("PROFILE_REQUIRED", HttpStatus.FORBIDDEN, "프로필을 먼저 등록해 주세요."),
     EVENT_ALREADY_STARTED("EVENT_ALREADY_STARTED", HttpStatus.CONFLICT, "이미 시작한 행사는 바꿀 수 없습니다."),
     EVENT_CANCELLED("EVENT_CANCELLED", HttpStatus.CONFLICT, "취소한 행사는 바꿀 수 없습니다."),
     IDEMPOTENCY_KEY_REUSED("IDEMPOTENCY_KEY_REUSED", HttpStatus.UNPROCESSABLE_ENTITY, "같은 멱등 키로 다른 내용의 등록을 보냈습니다."),
