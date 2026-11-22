@@ -96,6 +96,13 @@ class EventCommentStore {
                 .list();
     }
 
+    int liveReplyCount(UUID rootId) {
+        return jdbc.sql("SELECT count(*) FROM event_comments WHERE parent_id = :rootId AND deleted_at IS NULL")
+                .param("rootId", rootId)
+                .query(Integer.class)
+                .single();
+    }
+
     /** 지우지 않은 댓글의 본문과 수정 시각을 바꾼다. 바뀐 행이 없으면(그사이 지웠으면) false다. */
     boolean updateBody(UUID id, String body, Instant editedAt) {
         return jdbc.sql("""

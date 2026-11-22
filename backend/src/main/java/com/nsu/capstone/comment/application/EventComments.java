@@ -86,8 +86,8 @@ public class EventComments {
                     now,
                     null);
         }
-        return view(
-                result, callerId, event, authorNames.find(List.of(callerId)), comment.parentId() == null ? 0 : null);
+        Integer replyCount = comment.parentId() == null ? store.liveReplyCount(commentId) : null;
+        return view(result, callerId, event, authorNames.find(List.of(callerId)), replyCount);
     }
 
     @Transactional

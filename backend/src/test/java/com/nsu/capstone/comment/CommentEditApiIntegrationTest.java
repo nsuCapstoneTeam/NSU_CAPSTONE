@@ -78,6 +78,34 @@ class CommentEditApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @Test
+    void 답글이_달린_최상위_댓글을_고치면_replyCount는_지우지_않은_답글_수다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "처음 본문"));
+        postReply(other, rootId, "첫 답글").andExpect(status().isCreated());
+        String deletedReplyId = createdId(postReply(other, rootId, "지울 답글"));
+        postReply(partner, rootId, "둘째 답글").andExpect(status().isCreated());
+        deleteComment(other, deletedReplyId).andExpect(status().isNoContent());
+
+        JsonNode edited = json(putComment(partner, rootId, "고친 본문").andExpect(status().isOk()));
+
+        assertThat(edited.get("replyCount").asInt()).isEqualTo(2);
+    }
+
+    @Test
+    void 답글을_고치면_parentId가_있고_replyCount는_null이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "처음 본문"));
+        String replyId = createdId(postReply(partner, rootId, "처음 답글"));
+
+        JsonNode edited = json(putComment(partner, replyId, "고친 답글").andExpect(status().isOk()));
+
+        assertThat(edited.get("parentId").asString()).isEqualTo(rootId);
+        assertThat(edited.get("body").asString()).isEqualTo("고친 답글");
+        assertThat(edited.get("replyCount").isNull()).isTrue();
+    }
+
+    @Test
     void 작성자가_본문을_고치면_200과_새_본문_editedAt을_준다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         String id = createdId(postComment(partner, publicEventId(), "처음 본문"));
