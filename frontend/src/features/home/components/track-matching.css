@@ -77,7 +77,7 @@
   opacity: 1;
 }
 
-/* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave): 곡은 파랑. 유리 CD 장면에서만 움직임 */
+/* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave): 곡은 파랑. 유리 CD 장면에서 물결이 돌고, 마지막 장면에서 CD가 돌아감 */
 .tt-wave {
   color: var(--blue);
   opacity: 0.45;
@@ -93,8 +93,21 @@
   animation: tt-wave var(--wave-ms) ease-in-out infinite;
   animation-play-state: paused;
 }
-:is(.tt-layer, .tt-still).is-on > .tt-wave .tt-wave-bar {
+.tt-wave-spin {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: tt-spin var(--spin-ms) linear infinite;
+  animation-play-state: paused;
+}
+:is(.tt-layer, .tt-still).is-on > .tt-wave .tt-wave-bar,
+.stage-track-matching[data-scene='results'] .tt-layer .tt-wave-spin,
+.stage-track-matching[data-scene='results'] .tt-layer .tt-wave-bar {
   animation-play-state: running;
+}
+@keyframes tt-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 @keyframes tt-wave {
   0%,
@@ -481,7 +494,8 @@
     stroke-dashoffset: 0;
   }
   .stage-track-matching[data-scene] .mc-draw,
-  .tt-wave-bar {
+  .tt-wave-bar,
+  .tt-wave-spin {
     animation: none;
   }
 }

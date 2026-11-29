@@ -31,31 +31,35 @@ const ART = {
 };
 
 // 유리 CD 위 원형 파형. 유리 CD 장면에서 물결 4개가 한 마디(샘플 곡 BPM 98의 4박)마다 1/4바퀴씩 돌아감
-// 막대는 원판 좌표로 그리고 CD_PLANE으로 기울여 그림 위에 겹침. 막대 길이만 transform(scaleX)으로 움직임
+// 마지막 장면(다시 조립)에서는 레코드처럼 1분에 33⅓바퀴 돌아감 (파형 묶음의 rotate)
+// 막대는 원판 좌표로 그리고 CD_PLANE으로 기울여 그림 위에 겹침. 움직임은 transform만 씀
 const WAVE = cdWaveBars();
 const WAVE_PEAKS = 4;
 const WAVE_MS = Math.round((60000 / MATCHING_SAMPLE.bpm) * 4);
+const SPIN_MS = 1800;
 
 function CdWave() {
   return (
     <svg
       className="tt-art tt-wave"
       viewBox="0 0 500 700"
-      style={{ '--wave-ms': `${WAVE_MS}ms` }}
+      style={{ '--wave-ms': `${WAVE_MS}ms`, '--spin-ms': `${SPIN_MS}ms` }}
     >
       <g transform={`matrix(${CD_PLANE.join(' ')})`}>
-        {WAVE.map(({ angle, length }, i) => (
-          <g
-            key={angle}
-            transform={`rotate(${angle}) translate(${CD_WAVE_INNER} 0)`}
-          >
-            <line
-              className="tt-wave-bar"
-              x2={length}
-              style={{ animationDelay: `${-Math.round(((i / WAVE.length) * WAVE_PEAKS % 1) * WAVE_MS)}ms` }}
-            />
-          </g>
-        ))}
+        <g className="tt-wave-spin">
+          {WAVE.map(({ angle, length }, i) => (
+            <g
+              key={angle}
+              transform={`rotate(${angle}) translate(${CD_WAVE_INNER} 0)`}
+            >
+              <line
+                className="tt-wave-bar"
+                x2={length}
+                style={{ animationDelay: `${-Math.round(((i / WAVE.length) * WAVE_PEAKS % 1) * WAVE_MS)}ms` }}
+              />
+            </g>
+          ))}
+        </g>
       </g>
     </svg>
   );
