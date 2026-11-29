@@ -43,15 +43,20 @@
   opacity: 0;
 }
 /* 02 소개 구간은 자체 바탕과 사진으로 화면을 덮으므로 CD를 숨김 (NSU-183) */
-.stage-home[data-active-track='1'] .stage-cd-slot {
+.stage-home[data-active-track='intro'] .stage-cd-slot {
   transform: translate(5%, -58%) scale(0.65);
   opacity: 0;
 }
-.stage-home[data-active-track='2'] .stage-cd-slot {
+/* 로드맵 구간은 자체 사진으로 화면을 덮으므로 CD를 숨김 (NSU-187) */
+.stage-home[data-active-track='roadmap'] .stage-cd-slot {
+  transform: translate(12%, -50%) scale(0.55);
+  opacity: 0;
+}
+.stage-home[data-active-track='matching'] .stage-cd-slot {
   transform: translate(20%, -42%) scale(0.45);
   opacity: 0;
 }
-.stage-home[data-active-track='3'] .stage-cd-slot {
+.stage-home[data-active-track='start'] .stage-cd-slot {
   transform: translate(2.5%, -36%) scale(0.71);
 }
 
@@ -67,7 +72,7 @@
 :root[data-theme='dark'] .stage-lights {
   opacity: 0.7;
 }
-.stage-home:not([data-active-track='0']) .stage-lights {
+.stage-home:not([data-active-track='home']) .stage-lights {
   opacity: 0;
 }
 .stage-light {
