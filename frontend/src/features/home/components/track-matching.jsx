@@ -166,7 +166,6 @@ export default function TrackMatching({ sectionProps, navigate }) {
             음악 유사도 매칭
           </h2>
           <p className="tt-lead">턴테이블을 하나씩 나누면, 부품마다 CLAP이 곡을 고르는 기준이 하나씩 나와요.</p>
-          <p className="tt-hint">아래로 내리면 부품으로 다가가요</p>
         </article>
 
         <article

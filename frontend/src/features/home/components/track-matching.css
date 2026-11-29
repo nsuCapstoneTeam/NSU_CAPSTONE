@@ -232,11 +232,6 @@
   line-height: 1.7;
   word-break: keep-all;
 }
-.tt-hint {
-  margin: 26px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-}
 .tt-step-title {
   margin: 0 0 8px;
   font-size: clamp(32px, 3.2vw, 46px);
