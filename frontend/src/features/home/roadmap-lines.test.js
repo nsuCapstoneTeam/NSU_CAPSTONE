@@ -10,6 +10,7 @@ import {
   arriveDelay,
   arrowHead,
   cardSpotPercent,
+  drawThreshold,
   edgePoint,
   lineDelay,
   linePath,
@@ -68,13 +69,41 @@ test('선 경로 문자열', () => {
   assert.equal(linePath({ from: [1, 2], to: [3, 4] }), 'M1 2 L3 4');
 });
 
-test('구간이 조금만 보이면 선을 그리지 않는다', () => {
-  assert.equal(readyToDraw({ ratio: 0.01, visible: 10, view: 900 }), false);
-  assert.equal(readyToDraw({ ratio: 0.39, visible: 300, view: 900 }), false);
-  assert.equal(readyToDraw({ ratio: 0.4, visible: 400, view: 900 }), true);
+test('구간의 40%가 화면에 들어갈 수 있으면 40%가 보일 때 그린다', () => {
+  // 구간 1,000px, 화면 500px: 30%(300px)에서는 아직 그리지 않음
+  assert.equal(readyToDraw({ visible: 10, section: 1000, view: 900 }), false);
+  assert.equal(readyToDraw({ visible: 300, section: 1000, view: 500 }), false);
+  assert.equal(readyToDraw({ visible: 400, section: 1000, view: 500 }), true);
 });
 
-test('구간이 화면보다 커서 40%가 안 보여도, 화면의 60%를 채우면 그린다', () => {
-  assert.equal(readyToDraw({ ratio: 0.3, visible: 600, view: 900 }), true);
-  assert.equal(readyToDraw({ ratio: 0.3, visible: 600, view: null }), false);
+test('구간이 길어 40%가 화면에 다 들어오지 않으면 화면을 꽉 채울 때 그린다', () => {
+  // 구간 1,000px, 화면 180px: 최대로 보이는 비율이 18%
+  assert.equal(readyToDraw({ visible: 150, section: 1000, view: 180 }), false);
+  assert.equal(readyToDraw({ visible: 180, section: 1000, view: 180 }), true);
+});
+
+test('크기를 모르면 그리지 않는다', () => {
+  assert.equal(readyToDraw({ visible: 600, section: 1000, view: null }), false);
+  assert.equal(readyToDraw({ visible: 600, section: 0, view: 900 }), false);
+  assert.equal(drawThreshold({ section: 1000, view: null }), null);
+});
+
+test('관찰 기준은 늘 닿을 수 있고, 기준을 지나면 그린다', () => {
+  const sizes = [
+    [1000, 500],
+    [1000, 180],
+    [1000, 900],
+    [760, 900],
+    [1250, 500],
+    [2400, 700],
+    [600, 1200],
+  ];
+  for (const [section, view] of sizes) {
+    const threshold = drawThreshold({ section, view });
+    const maxRatio = Math.min(1, view / section);
+    assert.ok(threshold > 0 && threshold <= maxRatio, `${section}/${view}: ${threshold}`);
+    // IntersectionObserver가 기준을 지났다고 알릴 때 보이는 높이
+    assert.equal(readyToDraw({ visible: threshold * section, section, view }), true);
+    assert.equal(readyToDraw({ visible: threshold * section - 2, section, view }), false);
+  }
 });

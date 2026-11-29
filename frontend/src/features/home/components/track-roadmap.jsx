@@ -12,6 +12,7 @@ import {
   arriveDelay,
   arrowHead,
   cardSpotPercent,
+  drawThreshold,
   lineDelay,
   linePath,
   readyToDraw,
@@ -65,24 +66,45 @@ export default function TrackRoadmap({ sectionProps, onShowMatching }) {
 
   useEffect(() => {
     const section = sectionRef.current;
-    if (!section || !('IntersectionObserver' in window)) return undefined;
-    // 구간이 충분히 보이면 선을 그리기 시작 (한 번만, roadmap-lines.js readyToDraw)
-    // isIntersecting은 1px만 보여도 true라서 보이는 비율과 높이로 판단
-    const drawObserver = new IntersectionObserver(
-      ([entry]) => {
-        const ready = readyToDraw({
-          ratio: entry.intersectionRatio,
-          visible: entry.intersectionRect.height,
-          view: entry.rootBounds?.height ?? null,
-        });
-        if (!ready) return;
-        setDrawn(true);
-        drawObserver.disconnect();
-      },
-      { threshold: [0.1, 0.2, 0.3, 0.4] },
-    );
-    drawObserver.observe(section);
+    if (drawn || !section || !('IntersectionObserver' in window)) return undefined;
+    // 구간이 충분히 보이면 선을 그리기 시작 (한 번만, roadmap-lines.js drawThreshold, readyToDraw)
+    // 관찰 기준은 구간과 화면 높이로 계산하고, 크기가 바뀌면 다시 만듦
+    let observer = null;
+    let threshold = null;
+    const watch = () => {
+      const next = drawThreshold({ section: section.offsetHeight, view: window.innerHeight });
+      if (next === threshold) return;
+      threshold = next;
+      observer?.disconnect();
+      observer = null;
+      if (next === null) return;
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          const ready = readyToDraw({
+            visible: entry.intersectionRect.height,
+            section: entry.boundingClientRect.height,
+            view: entry.rootBounds?.height ?? window.innerHeight,
+          });
+          if (ready) setDrawn(true);
+        },
+        { threshold: next },
+      );
+      observer.observe(section);
+    };
+    watch();
+    const resize = 'ResizeObserver' in window ? new ResizeObserver(watch) : null;
+    resize?.observe(section);
+    window.addEventListener('resize', watch);
+    return () => {
+      observer?.disconnect();
+      resize?.disconnect();
+      window.removeEventListener('resize', watch);
+    };
+  }, [drawn]);
 
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || !('IntersectionObserver' in window)) return undefined;
     // 영상: 구간이 조금이라도 보이고 움직임 줄이기가 꺼져 있을 때만 재생
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let visible = false;
@@ -105,7 +127,6 @@ export default function TrackRoadmap({ sectionProps, onShowMatching }) {
     // 보는 중에 움직임 줄이기 설정을 바꿔도 바로 멈추거나 다시 재생
     motion?.addEventListener('change', sync);
     return () => {
-      drawObserver.disconnect();
       playObserver.disconnect();
       motion?.removeEventListener('change', sync);
     };

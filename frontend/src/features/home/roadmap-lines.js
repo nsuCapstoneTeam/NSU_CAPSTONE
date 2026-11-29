@@ -56,14 +56,27 @@ export function roadmapLines(boxes) {
   }));
 }
 
-// 선을 그리기 시작할 만큼 구간이 보이는지.
-// 구간의 40% 이상이 보이거나, 구간이 화면보다 커서 40%에 닿을 수 없을 때는 화면 높이의 60% 이상을 채우면 시작
-// ratio: 보이는 비율(0~1), visible: 보이는 높이(px), view: 화면 높이(px, 모르면 null)
+// 선을 그리기 시작하는 보이는 높이 (px). section: 구간 높이, view: 화면 높이 (모르면 null)
+// 구간의 40%가 화면에 들어갈 수 있으면 40%가 보일 때, 구간이 길어 40%가 화면에 다 들어오지 않으면 구간이 화면을 꽉 채울 때
+// 반올림 차이로 기준에 못 닿는 일이 없도록 1px 여유를 둠
 export const DRAW_RATIO = 0.4;
-export const DRAW_VIEW_FILL = 0.6;
-export function readyToDraw({ ratio, visible, view }) {
-  if (ratio >= DRAW_RATIO) return true;
-  return Boolean(view) && visible >= view * DRAW_VIEW_FILL;
+const DRAW_SLACK_PX = 1;
+export function drawStartPx({ section, view }) {
+  if (!(section > 0) || !(view > 0)) return null;
+  return Math.max(0, Math.min(section * DRAW_RATIO, view) - DRAW_SLACK_PX);
+}
+
+// IntersectionObserver에 넘길 관찰 기준: 보이는 높이가 drawStartPx가 되는 비율 (0~1, 모르면 null)
+export function drawThreshold(size) {
+  const px = drawStartPx(size);
+  return px === null ? null : Math.min(1, px / size.section);
+}
+
+// 선을 그리기 시작할 만큼 구간이 보이는지. visible: 보이는 높이 (px)
+// 관찰 기준을 지났다고 알린 값이 소수점 차이로 모자라지 않게 0.5px까지 봐줌
+export function readyToDraw({ visible, section, view }) {
+  const px = drawStartPx({ section, view });
+  return px !== null && visible + 0.5 >= px;
 }
 
 // n번째 선이 그려지기 시작하는 때 (밀리초)
