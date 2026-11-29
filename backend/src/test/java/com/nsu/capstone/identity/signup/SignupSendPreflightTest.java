@@ -92,8 +92,8 @@ class SignupSendPreflightTest {
             assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
             // 마감 전에 예약이 잡히는지는 위 테스트가 본다. 여기서는 issue에 들어간 것만 기다려 확인한다.
             assertTrue(fixture.reserved.await(5, TimeUnit.SECONDS), "issue must be attempted");
-            // 남은 마감은 1s다. 부하 여유를 크게 두되 명령 한도 20s보다는 확실히 짧아야 한다.
-            assertTrue(millis < 10_000, "Wait must be bounded by the remaining shared deadline: " + millis);
+            // 남은 마감은 1s다. 부하 여유로 2s를 더 두고, 그보다 긴 대기(명령 한도 20s, 잘못 계산한 한도 등)는 실패시킨다.
+            assertTrue(millis < 3_000, "Wait must be bounded by the remaining shared deadline: " + millis);
             release.countDown();
             assertTrue(finished.await(5, TimeUnit.SECONDS));
             fixture.verifyNothingStartedAfterTheLateReservation();
