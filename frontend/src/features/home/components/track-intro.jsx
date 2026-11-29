@@ -59,8 +59,10 @@ export default function TrackIntro({ sectionProps }) {
     setCurrent(index);
     clearTimeout(timerRef.current);
     // 아직 화면에 안 들어왔거나 움직임 줄이기면 내용만 바로 바꿈
+    // 빠지는 중(out)에 여기로 오면(빠지는 도중 움직임 줄이기를 켠 경우) 조각을 다시 맞물린 상태로 돌려 놓음
     if (phaseRef.current === 'wait' || prefersReducedMotion()) {
       setShown(index);
+      if (phaseRef.current === 'out') changePhase('in');
       return;
     }
     changePhase('out');

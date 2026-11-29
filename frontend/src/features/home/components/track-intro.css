@@ -392,12 +392,14 @@
   .intro-tab {
     transition: none;
   }
-  .stage-track-intro .intro-left,
-  .stage-track-intro .intro-text,
-  .stage-track-intro .intro-visual,
-  .stage-track-intro .intro-bars,
-  .stage-track-intro .intro-bars rect,
-  .stage-track-intro .intro-tabs {
+  /* [data-phase]를 붙여 조각 움직임 선택자(.stage-track-intro[data-phase='…'] …)와 같은 세기로 맞추고,
+     파일 맨 끝에 두어 이 규칙이 이기게 함 */
+  .stage-track-intro[data-phase] .intro-left,
+  .stage-track-intro[data-phase] .intro-text,
+  .stage-track-intro[data-phase] .intro-visual,
+  .stage-track-intro[data-phase] .intro-bars,
+  .stage-track-intro[data-phase] .intro-bars rect,
+  .stage-track-intro[data-phase] .intro-tabs {
     animation: none;
     transform: none;
     opacity: 1;
