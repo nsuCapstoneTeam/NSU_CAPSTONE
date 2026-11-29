@@ -38,6 +38,10 @@
     opacity 0.6s ease;
 }
 
+/* 02 소개 구간이 다가오면(data-near) CD를 미리 숨겨, 들어오는 조각이 CD를 가로로 자르지 않게 함 (NSU-183) */
+.stage-home:has(.stage-track-intro[data-near]) .stage-cd-slot {
+  opacity: 0;
+}
 /* 02 소개 구간은 자체 바탕과 사진으로 화면을 덮으므로 CD를 숨김 (NSU-183) */
 .stage-home[data-active-track='1'] .stage-cd-slot {
   transform: translate(5%, -58%) scale(0.65);

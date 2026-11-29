@@ -1,7 +1,8 @@
 /* 홈 02 구간: 기능 탭 3개 + 사선 사진 (NSU-183, track-intro.jsx)
    Figma '홈 · 디스플레이 제목 시안 → 02 · 탭 장면 1~3 (사선 사진)', 다크는 '(사선 사진 · 다크)'.
    홈 첫 구간과 이어지게 핫핑크(--home-pink)·하늘색(--home-sky)을 씁니다. (DESIGN.md 10.3 홈 예외)
-   구간 높이는 300vh: 무대(.intro-stage)가 화면에 붙어 있는 동안 스크롤하면 기능이 하나씩 바뀝니다.
+   기능은 탭으로만 바뀝니다(스크롤로 바뀌지 않음).
+   화면은 세 조각: ① 왼쪽(.intro-left 바탕 + .intro-text 글) ② 오른쪽 사진(.intro-visual) ③ 탭(.intro-tabs)
    .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
 
 .stage-home .stage-track-intro {
@@ -20,15 +21,16 @@
   --intro-tab-on-ink: #fff;
   --intro-tab-on-shadow: 0 8px 20px rgb(224 17 122 / 0.28);
   --intro-badge-bg: #fde7f2;
-  /* 사진 틀의 왼쪽 끝 (1440px 화면에서 560px). 좁은 화면에서도 글과 겹치지 않게 540px보다 왼쪽으로 가지 않음 */
+  /* 사진 틀의 왼쪽 끝 (1440px 화면에서 560px). 좁은 화면에서도 글과 겹치지 않게 540px보다 왼쪽으로 가지 않음
+     intro-wave.js의 photoLeft()와 같은 값 */
   --intro-photo-left: max(38.9%, 540px);
   display: block;
-  height: 300vh;
   min-height: 0;
   max-width: none;
   margin: 0;
   padding: 0;
-  background: var(--intro-bg);
+  /* 바탕은 ① 왼쪽 조각이 가짐. 조각이 빠져 있는 동안에는 뒤의 홈 무대 사진이 보임 */
+  background: none;
 }
 :root[data-theme='dark'] .stage-home .stage-track-intro {
   --intro-bg: linear-gradient(90deg, #13213a 0%, #0c1523 60%);
@@ -49,44 +51,30 @@
   --intro-badge-bg: rgb(255 95 174 / 0.16);
 }
 
-/* ── 스크롤 단계: 화면 가운데 선이 어느 단계에 있는지로 기능을 고름 (track-intro.jsx)
-   무대가 붙어 있는 스크롤 거리 200vh를 셋으로 나누도록 경계를 117vh, 183vh에 둠 (가운데 선 = 스크롤 + 50vh) ── */
-.intro-steps {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.intro-step {
-  position: absolute;
-  left: 0;
-  width: 1px;
-}
-.intro-step:nth-child(1) {
-  top: 0;
-  height: 117vh;
-}
-.intro-step:nth-child(2) {
-  top: 117vh;
-  height: 66vh;
-}
-.intro-step:nth-child(3) {
-  top: 183vh;
-  bottom: 0;
-}
-/* 화면에 붙어 있는 무대 */
+/* ── 첫 구간과 이어지는 부분: 구간 자체 바탕은 투명이라, 조각이 들어오기 전에는 첫 구간의 무대 사진이 그대로 이어짐.
+   흐리게 섞는 띠는 두지 않고(첫 구간 글·버튼이 뿌옇게 보임), 조각이 들어와 무대를 덮음 ── */
+
+/* 무대: 첫 구간처럼 화면 높이만큼 */
 .intro-stage {
-  position: sticky;
-  top: 0;
-  height: 100vh;
+  position: relative;
+  height: max(640px, calc(100vh - 24px));
   overflow: clip;
   display: flex;
   align-items: center;
 }
 
-/* ── 장식: 빛 번짐, 빛줄기, 조명기구 ── */
-.intro-lights {
+/* ── ① 왼쪽 조각의 바탕: 사선까지 자름 (사진 틀의 사선과 같은 선, 이음매가 비지 않게 2px 겹침) ── */
+.intro-left {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  background: var(--intro-bg);
+  clip-path: polygon(
+    0 0,
+    calc(var(--intro-photo-left) + (100% - var(--intro-photo-left)) * 0.227 + 2px) 0,
+    calc(var(--intro-photo-left) + 2px) 100%,
+    0 100%
+  );
   pointer-events: none;
 }
 .intro-haze {
@@ -110,32 +98,32 @@
   height: 14px;
   border-radius: 4px;
   background: var(--intro-lamp);
-}
-.intro-lamp.is-1 {
+}.intro-lamp {
   left: 20.8%;
 }
-.intro-lamp.is-2 {
-  left: 68%;
-}
-.intro-lamp.is-3 {
-  left: 87.5%;
-}
 
-/* ── 오른쪽 사선 사진 ── */
-.intro-visual {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: var(--intro-photo-left);
-}
+/* ── ② 오른쪽 사진: 무대 전체 크기의 틀을 사선으로 자름. 사선 위에는 음파 막대(.intro-bars) ── */
+.intro-visual,
 .intro-photo,
-.intro-edge {
+.intro-bars {
   position: absolute;
   inset: 0;
 }
 .intro-photo {
-  clip-path: polygon(22.7% 0, 100% 0, 100% 100%, 0 100%);
+  clip-path: polygon(
+    calc(var(--intro-photo-left) + (100% - var(--intro-photo-left)) * 0.227) 0,
+    100% 0,
+    100% 100%,
+    var(--intro-photo-left) 100%
+  );
+}
+/* 사진이 놓이는 칸: 사선 왼쪽 끝보다 조금 넓게 깔아 빈틈이 없게 함 */
+.intro-photo-frame {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: calc(var(--intro-photo-left) - 64px);
 }
 .intro-photo img {
   position: absolute;
@@ -145,59 +133,117 @@
   object-fit: cover;
   opacity: 0;
 }
-/* 바뀔 때: 새 사진이 오른쪽에서 들어와 전 사진 위를 덮음 */
-.intro-photo img.is-prev {
-  z-index: 1;
-  opacity: 1;
-}
 .intro-photo img.is-on {
-  z-index: 2;
   opacity: 1;
-  animation: intro-from-right 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both;
 }
-/* 사선 쪽을 살짝 밝게(다크는 어둡게) 덮어 탭 글자가 사진 위에서도 잘 읽히게 */
-.intro-photo::after {
+/* 경계 쪽을 살짝 밝게(다크는 어둡게) 덮어 탭 글자가 사진 위에서도 잘 읽히게 */
+.intro-photo-frame::after {
   content: '';
   position: absolute;
   inset: 0;
   background: var(--intro-photo-shade);
 }
-.intro-edge {
-  pointer-events: none;
-  filter: drop-shadow(0 0 10px var(--intro-edge-glow));
-}
-.intro-edge svg {
-  display: block;
+/* 음파 막대: 사선에 수직인 하늘색 막대들이 막대마다 다른 박자로 길어졌다 줄어듦 (transform만 씀)
+   track-intro.jsx가 막대마다 --bar-duration·--bar-delay·--bar-low를 넣음. 화면에 안 보이면 멈춤(data-playing) */
+.intro-bars {
   width: 100%;
   height: 100%;
   overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px var(--intro-edge-glow));
 }
-.intro-edge line {
-  stroke: var(--intro-edge);
-  stroke-width: 4;
+.intro-bars rect {
+  fill: var(--intro-edge);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bar-pulse var(--bar-duration) ease-in-out var(--bar-delay) infinite alternate;
+  animation-play-state: paused;
 }
-
-/* ── 처음 들어올 때: 왼쪽 글이 왼쪽에서, 이어서 사진이 오른쪽에서 ── */
-.stage-track-intro:not(.is-entered) .intro-copy,
-.stage-track-intro:not(.is-entered) .intro-visual {
-  opacity: 0;
+.stage-track-intro[data-playing] .intro-bars rect {
+  animation-play-state: running;
 }
-.stage-track-intro.is-entered .intro-copy {
-  animation: intro-from-left 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.stage-track-intro.is-entered .intro-visual {
-  animation: intro-from-right 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.35s both;
-}
-@keyframes intro-from-left {
-  from {
-    opacity: 0;
-    transform: translateX(-48px);
+@keyframes bar-pulse {
+  to {
+    transform: scaleX(var(--bar-low));
   }
 }
-@keyframes intro-from-right {
+
+/* ── 조각 움직임 (data-phase, track-intro.jsx)
+   wait: 아직 안 보임(조각이 화면 밖) → enter: 처음 맞물림 + 탭이 아래에서
+   out: ①②가 양옆으로 빠짐(0.32초) → in: 새 내용으로 다시 맞물림
+   맞물릴 때는 차례로: ① 왼쪽 조각이 먼저(0.6초) 들어온 뒤 ② 사진이 들어옴(0.5초 뒤 시작, 0.6초) ── */
+.stage-track-intro {
+  --piece-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --piece-out: 0.32s cubic-bezier(0.6, 0, 0.85, 0.4) forwards;
+}
+.stage-track-intro[data-phase='wait'] .intro-left,
+.stage-track-intro[data-phase='wait'] .intro-text {
+  transform: translateX(-100vw);
+}
+.stage-track-intro[data-phase='wait'] .intro-visual {
+  transform: translateX(100vw);
+}
+.stage-track-intro[data-phase='wait'] .intro-tabs {
+  opacity: 0;
+}
+.stage-track-intro:is([data-phase='enter'], [data-phase='in']) :is(.intro-left, .intro-text) {
+  animation: piece-from-left 0.6s var(--piece-ease) both;
+}
+.stage-track-intro:is([data-phase='enter'], [data-phase='in']) .intro-visual {
+  animation: piece-from-right 0.6s var(--piece-ease) 0.5s both;
+}
+/* 사진이 들어오는 동안 음파 막대가 위에서 아래로 나타나고, 맞물리는 순간 한 번 밝아짐 */
+.stage-track-intro:is([data-phase='enter'], [data-phase='in']) .intro-bars {
+  animation:
+    bars-reveal 0.7s ease-out 0.5s both,
+    bars-flash 0.6s ease 1s;
+}
+.stage-track-intro[data-phase='enter'] .intro-tabs {
+  animation: piece-from-below 0.5s var(--piece-ease) 1.05s both;
+}
+.stage-track-intro[data-phase='out'] :is(.intro-left, .intro-text) {
+  animation: piece-to-left var(--piece-out);
+}
+.stage-track-intro[data-phase='out'] .intro-visual {
+  animation: piece-to-right var(--piece-out);
+}
+@keyframes piece-from-left {
+  from {
+    transform: translateX(-100vw);
+  }
+}
+@keyframes piece-from-right {
+  from {
+    transform: translateX(100vw);
+  }
+}
+@keyframes piece-to-left {
+  to {
+    transform: translateX(-100vw);
+  }
+}
+@keyframes piece-to-right {
+  to {
+    transform: translateX(100vw);
+  }
+}
+@keyframes piece-from-below {
   from {
     opacity: 0;
-    transform: translateX(18%);
+    transform: translateY(32px);
+  }
+}
+@keyframes bars-reveal {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes bars-flash {
+  50% {
+    filter: drop-shadow(0 0 16px var(--intro-edge-glow)) brightness(1.3);
   }
 }
 
@@ -239,7 +285,6 @@
 }
 .intro-panel.is-on {
   visibility: visible;
-  animation: intro-from-left 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* 기능 이름: 홈 첫 구간과 같은 Gasoek One. 1440px 화면에서 88px */
 .intro-title {
@@ -307,12 +352,6 @@
 
 /* ── 좁은 화면: 사진을 위로, 글을 아래로 (사선·조명은 숨김) ── */
 @media (max-width: 960px) {
-  .stage-home .stage-track-intro {
-    height: auto;
-  }
-  .intro-steps {
-    display: none;
-  }
   .intro-stage {
     position: relative;
     height: auto;
@@ -325,10 +364,14 @@
     order: -1;
     height: clamp(220px, 56vw, 440px);
   }
-  .intro-photo {
+  .intro-photo,
+  .intro-left {
     clip-path: none;
   }
-  .intro-edge,
+  .intro-photo-frame {
+    left: 0;
+  }
+  .intro-bars,
   .intro-beam,
   .intro-lamp {
     display: none;
@@ -344,16 +387,20 @@
   }
 }
 
-/* 동작 줄이기: 사진·글이 바로 바뀜 */
+/* 동작 줄이기: 조각이 움직이지 않고 내용만 바로 바뀜 */
 @media (prefers-reduced-motion: reduce) {
   .intro-tab {
     transition: none;
   }
-  .intro-panel.is-on,
-  .intro-photo img.is-on,
-  .stage-track-intro.is-entered .intro-copy,
-  .stage-track-intro.is-entered .intro-visual {
+  .stage-track-intro .intro-left,
+  .stage-track-intro .intro-text,
+  .stage-track-intro .intro-visual,
+  .stage-track-intro .intro-bars,
+  .stage-track-intro .intro-bars rect,
+  .stage-track-intro .intro-tabs {
     animation: none;
+    transform: none;
+    opacity: 1;
   }
   .intro-tab:hover {
     transform: none;
