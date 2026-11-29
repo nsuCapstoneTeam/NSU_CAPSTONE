@@ -37,6 +37,7 @@ class SignupSendPreflight implements AutoCloseable {
     }
 
     // 테스트가 마감 계산을 실제 시간과 분리할 수 있게 단조 시계를 받는다(NSU-184). 운영은 System::nanoTime만 쓴다.
+    // 이 시계로 계산한 남은 마감은 Future.get의 실제 대기 한도로도 쓰인다. 가짜 시계를 쓰는 테스트는 실제 여유를 따로 둬야 한다.
     SignupSendPreflight(
             SignupSessionStore sessions,
             VerificationChallengeStore challenges,

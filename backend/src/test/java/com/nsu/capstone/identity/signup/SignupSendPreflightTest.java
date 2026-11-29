@@ -44,19 +44,22 @@ class SignupSendPreflightTest {
     }
 
     // 마감 계산은 가짜 시계로 고정한다. 실제 시간에 기대면 부하가 걸렸을 때 예약 전에 마감이 지나 불안정해진다(NSU-184).
+    // 가짜 시계로 계산한 남은 마감은 Future.get의 실제 대기 한도로도 쓰인다. 그래서 값을 초 단위로 크게 잡아
+    // 부하로 스레드 배정이 늦어도 각 단계가 실제 시간 초과에 걸리지 않게 한다.
     @Test
     void sharedDeadlineIncludesEarlierStagesAndLateReservationNeverStartsDelivery() {
         var fixture = new DeadlineFixture();
-        fixture.sessionLookupTakes(Duration.ofMillis(60));
-        // 단계 하나로는 명령 한도(250ms)와 공유 마감(150ms) 안이지만, 앞 단계 60ms를 더하면 공유 마감을 넘는다.
+        fixture.sessionLookupTakes(Duration.ofSeconds(6));
+        // 단계 하나로는 명령 한도(8s)와 공유 마감(10s) 안이지만, 앞 단계 6s를 더하면 공유 마감을 넘는다.
+        // 실제 대기 한도는 조회 8s, issue 4s다.
         when(fixture.issueCall()).thenAnswer(inv -> {
             fixture.reserved.countDown();
-            fixture.advance(Duration.ofMillis(100));
+            fixture.advance(Duration.ofSeconds(5));
             return ChallengeIssueResult.ISSUED;
         });
         when(fixture.challenges.startDelivery(anyString(), any(), anyString(), any()))
                 .thenReturn(true);
-        try (var preflight = fixture.preflight(Duration.ofMillis(250), Duration.ofMillis(150))) {
+        try (var preflight = fixture.preflight(Duration.ofSeconds(8), Duration.ofSeconds(10))) {
             var failure = assertThrows(BusinessException.class, () -> fixture.issue(preflight));
             assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
             assertEquals(0, fixture.reserved.getCount(), "issue must be reserved before the shared deadline");
@@ -67,27 +70,29 @@ class SignupSendPreflightTest {
     @Test
     void hungStageWaitsOnlyForTheRemainingSharedDeadline() throws Exception {
         var fixture = new DeadlineFixture();
-        fixture.sessionLookupTakes(Duration.ofMillis(60));
+        // 조회 단계의 실제 대기 한도는 공유 마감 10s다. 조회 뒤 남은 마감 100ms만 실제로 기다린다.
+        fixture.sessionLookupTakes(Duration.ofMillis(9_900));
         var release = new CountDownLatch(1);
         var finished = new CountDownLatch(1);
-        // 명령 한도(10s)보다 오래 멈춘다. 대기가 명령 한도로 잡히면 아래 시간 단언이 실패한다.
+        // 명령 한도(20s)보다 오래 멈춘다. 대기가 명령 한도로 잡히면 아래 시간 단언이 실패한다.
         when(fixture.issueCall()).thenAnswer(inv -> {
             fixture.reserved.countDown();
             try {
-                release.await(30, TimeUnit.SECONDS);
+                release.await(60, TimeUnit.SECONDS);
                 return ChallengeIssueResult.ISSUED;
             } finally {
                 finished.countDown();
             }
         });
-        try (var preflight = fixture.preflight(Duration.ofSeconds(10), Duration.ofMillis(150))) {
+        try (var preflight = fixture.preflight(Duration.ofSeconds(20), Duration.ofSeconds(10))) {
             long start = System.nanoTime();
             var failure = assertThrows(BusinessException.class, () -> fixture.issue(preflight));
             long millis = (System.nanoTime() - start) / 1_000_000;
             assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
-            assertEquals(0, fixture.reserved.getCount(), "issue must be reserved before the shared deadline");
-            // 남은 마감은 90ms다. 부하 여유를 크게 두되 명령 한도 10s보다는 확실히 짧아야 한다.
-            assertTrue(millis < 5_000, "Wait must be bounded by the remaining shared deadline: " + millis);
+            // 마감 전에 예약이 잡히는지는 위 테스트가 본다. 여기서는 issue에 들어간 것만 기다려 확인한다.
+            assertTrue(fixture.reserved.await(5, TimeUnit.SECONDS), "issue must be attempted");
+            // 남은 마감은 100ms다. 부하 여유를 크게 두되 명령 한도 20s보다는 확실히 짧아야 한다.
+            assertTrue(millis < 10_000, "Wait must be bounded by the remaining shared deadline: " + millis);
             release.countDown();
             assertTrue(finished.await(5, TimeUnit.SECONDS));
             fixture.verifyNothingStartedAfterTheLateReservation();
