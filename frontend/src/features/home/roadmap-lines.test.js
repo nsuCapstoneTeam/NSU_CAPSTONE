@@ -13,6 +13,7 @@ import {
   edgePoint,
   lineDelay,
   linePath,
+  readyToDraw,
   roadmapLines,
 } from './roadmap-lines.js';
 
@@ -65,4 +66,15 @@ test('화살촉은 선 끝에서 시작하고 선 방향 반대로 벌어진다'
 
 test('선 경로 문자열', () => {
   assert.equal(linePath({ from: [1, 2], to: [3, 4] }), 'M1 2 L3 4');
+});
+
+test('구간이 조금만 보이면 선을 그리지 않는다', () => {
+  assert.equal(readyToDraw({ ratio: 0.01, visible: 10, view: 900 }), false);
+  assert.equal(readyToDraw({ ratio: 0.39, visible: 300, view: 900 }), false);
+  assert.equal(readyToDraw({ ratio: 0.4, visible: 400, view: 900 }), true);
+});
+
+test('구간이 화면보다 커서 40%가 안 보여도, 화면의 60%를 채우면 그린다', () => {
+  assert.equal(readyToDraw({ ratio: 0.3, visible: 600, view: 900 }), true);
+  assert.equal(readyToDraw({ ratio: 0.3, visible: 600, view: null }), false);
 });

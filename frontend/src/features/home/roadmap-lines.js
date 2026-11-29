@@ -56,6 +56,16 @@ export function roadmapLines(boxes) {
   }));
 }
 
+// 선을 그리기 시작할 만큼 구간이 보이는지.
+// 구간의 40% 이상이 보이거나, 구간이 화면보다 커서 40%에 닿을 수 없을 때는 화면 높이의 60% 이상을 채우면 시작
+// ratio: 보이는 비율(0~1), visible: 보이는 높이(px), view: 화면 높이(px, 모르면 null)
+export const DRAW_RATIO = 0.4;
+export const DRAW_VIEW_FILL = 0.6;
+export function readyToDraw({ ratio, visible, view }) {
+  if (ratio >= DRAW_RATIO) return true;
+  return Boolean(view) && visible >= view * DRAW_VIEW_FILL;
+}
+
 // n번째 선이 그려지기 시작하는 때 (밀리초)
 export function lineDelay(index) {
   return index * (DRAW_MS + REST_MS);

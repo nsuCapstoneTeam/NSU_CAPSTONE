@@ -14,6 +14,7 @@ import {
   cardSpotPercent,
   lineDelay,
   linePath,
+  readyToDraw,
   roadmapLines,
 } from '../roadmap-lines.js';
 import './track-roadmap.css';
@@ -43,17 +44,13 @@ const STEPS = [
   },
 ];
 
-// 사용자가 '동작 줄이기'를 켜 두었는지 확인
-function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-}
-
 // 로드맵 구간 (NSU-187, Figma '홈 로드맵 + 03 스크롤' 로드맵 프레임)
 // 아티스트가 곡과 일정을 올리고 → 행사 관계자가 조건을 고르고 → CLAP이 추천한 곡을 듣고 고르는 순서를
 // 소리 없는 짧은 영상 카드 3개로 보여 줍니다. 카드 자리는 Figma 1440×1040 프레임의 비율을 따르고,
 // 글자 크기는 줄이지 않습니다. 선은 그려진 카드 상자를 재서 테두리끼리 잇습니다(roadmap-lines.js).
 // - 선: 구간이 처음 보일 때 한 번만 01→02→03→01 순서로 한 줄씩 그려짐 (CSS 애니메이션, data-drawn)
 // - 영상: 구간이 보일 때만 재생하고, 안 보이면 멈춤. 처음에는 불러오지 않음(preload="none")
+// - 선: 구간의 40%가 보이거나(구간이 화면보다 크면 화면의 60%를 채우면) 그리기 시작
 // - 움직임 줄이기: 영상은 첫 장면(poster)에서 멈추고 선은 처음부터 다 그려 둠
 // - 960px 이하: 카드를 세로로 쌓고 선은 숨김 (track-roadmap.css)
 export default function TrackRoadmap({ sectionProps, onShowMatching }) {
@@ -69,31 +66,48 @@ export default function TrackRoadmap({ sectionProps, onShowMatching }) {
   useEffect(() => {
     const section = sectionRef.current;
     if (!section || !('IntersectionObserver' in window)) return undefined;
-    // 구간의 40%가 보이면 선을 그리기 시작 (한 번만)
+    // 구간이 충분히 보이면 선을 그리기 시작 (한 번만, roadmap-lines.js readyToDraw)
+    // isIntersecting은 1px만 보여도 true라서 보이는 비율과 높이로 판단
     const drawObserver = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting) return;
+        const ready = readyToDraw({
+          ratio: entry.intersectionRatio,
+          visible: entry.intersectionRect.height,
+          view: entry.rootBounds?.height ?? null,
+        });
+        if (!ready) return;
         setDrawn(true);
         drawObserver.disconnect();
       },
-      { threshold: 0.4 },
+      { threshold: [0.1, 0.2, 0.3, 0.4] },
     );
     drawObserver.observe(section);
-    // 조금이라도 보이면 영상 재생, 안 보이면 멈춤
-    const playObserver = new IntersectionObserver(([entry]) => {
+
+    // 영상: 구간이 조금이라도 보이고 움직임 줄이기가 꺼져 있을 때만 재생
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let visible = false;
+    const sync = () => {
+      const play = visible && !motion?.matches;
       videoRefs.current.forEach((video) => {
         if (!video) return;
-        if (entry.isIntersecting && !prefersReducedMotion()) {
+        if (play) {
           video.play().catch(() => {});
         } else {
           video.pause();
         }
       });
+    };
+    const playObserver = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
     });
     playObserver.observe(section);
+    // 보는 중에 움직임 줄이기 설정을 바꿔도 바로 멈추거나 다시 재생
+    motion?.addEventListener('change', sync);
     return () => {
       drawObserver.disconnect();
       playObserver.disconnect();
+      motion?.removeEventListener('change', sync);
     };
   }, []);
 
