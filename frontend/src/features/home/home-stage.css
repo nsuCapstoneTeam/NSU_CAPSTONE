@@ -38,9 +38,14 @@
     opacity 0.6s ease;
 }
 
+/* 02 소개 구간이 다가오면(data-near) CD를 미리 숨겨, 들어오는 조각이 CD를 가로로 자르지 않게 함 (NSU-183) */
+.stage-home:has(.stage-track-intro[data-near]) .stage-cd-slot {
+  opacity: 0;
+}
+/* 02 소개 구간은 자체 바탕과 사진으로 화면을 덮으므로 CD를 숨김 (NSU-183) */
 .stage-home[data-active-track='1'] .stage-cd-slot {
   transform: translate(5%, -58%) scale(0.65);
-  opacity: 0.75;
+  opacity: 0;
 }
 .stage-home[data-active-track='2'] .stage-cd-slot {
   transform: translate(20%, -42%) scale(0.45);
@@ -293,83 +298,7 @@
   box-shadow: 0 10px 24px rgb(224 17 122 / 0.28);
 }
 
-/* ── 02 소개: 큰 카드 하나 + 작은 카드 둘 ── */
-.stage-track-intro .stage-track-title {
-  margin-bottom: 22px;
-}
-.stage-intro-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 18px;
-  max-width: 900px;
-}
-.stage-intro-side {
-  display: grid;
-  gap: 18px;
-}
-.stage-feature {
-  padding: 26px;
-}
-.stage-feature.is-main {
-  display: flex;
-  flex-direction: column;
-  padding: 32px;
-}
-.stage-feature.is-main .stage-tags {
-  margin-top: auto;
-  padding-top: 22px;
-}
-.stage-feature-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  margin-bottom: 18px;
-  border-radius: 50%;
-  background: var(--tint);
-  color: var(--blue);
-}
-.stage-feature h3 {
-  margin: 0 0 10px;
-  font-size: 19px;
-  font-weight: 800;
-  word-break: keep-all;
-}
-.stage-feature.is-main h3 {
-  font-size: 24px;
-}
-.stage-feature p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.8;
-  word-break: keep-all;
-}
-.stage-feature p b {
-  color: var(--ink);
-}
-
-.stage-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 22px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.stage-tags li {
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-.stage-tags li.is-strong {
-  border-color: var(--blue);
-  background: var(--tint);
-  color: var(--blue);
-}
+/* ── 02 소개: components/track-intro.css (NSU-183) ── */
 
 /* ── 03 매칭: 왼쪽 샘플 대시보드 + 오른쪽 원형 그래프 ── */
 .stage-track-matching {
@@ -769,7 +698,6 @@
   .stage-start {
     padding: 30px 24px;
   }
-  .stage-intro-grid,
   .stage-glass-grid,
   .stage-roles {
     grid-template-columns: minmax(0, 1fr);
