@@ -12,6 +12,7 @@ import {
   armLayer,
   cameraTransform,
   cdWaveBars,
+  floorGridPath,
   isDimmed,
   partLift,
   sceneFocus,
@@ -75,4 +76,11 @@ test('유리 CD 파형은 라벨 바깥, 원판 안쪽에 둥글게 놓인다', 
     assert.ok(length > 0 && length <= CD_WAVE_MAX);
   });
   assert.deepEqual(cdWaveBars(96), bars);
+});
+
+test('무대 바닥 격자는 가운데를 지나는 가로세로 선이다', () => {
+  const path = floorGridPath(26, 13);
+  assert.equal(path.match(/M/g).length, 10);
+  assert.ok(path.startsWith('M-26 -26L-26 26M-26 -26L26 -26'));
+  assert.ok(path.includes('M0 -26L0 26M-26 0L26 0'));
 });

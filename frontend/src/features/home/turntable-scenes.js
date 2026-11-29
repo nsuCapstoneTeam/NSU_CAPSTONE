@@ -41,6 +41,19 @@ export const CD_PLANE = [1.679, 0.839, -1.679, 0.839, 239.93, 473.94];
 export const CD_RADIUS = 42;
 export const CD_LABEL_RADIUS = 14;
 
+// 무대 바닥 좌표계. 바닥 위 점 (x, y)를 턴테이블 그림 좌표로 바꾸는 SVG matrix
+// CD_PLANE과 같은 기울기이고, 원점은 바닥판 가운데 바로 아래 바닥
+export const FLOOR_PLANE = [1.679, 0.839, -1.679, 0.839, 250, 551.6];
+
+// 무대 바닥 격자 경로: 가운데에서 -half~half 범위를 step 간격으로 (바닥 좌표)
+export function floorGridPath(half = 260, step = 13) {
+  const parts = [];
+  for (let k = -half; k <= half; k += step) {
+    parts.push(`M${k} ${-half}L${k} ${half}M${-half} ${k}L${half} ${k}`);
+  }
+  return parts.join('');
+}
+
 // 유리 CD 위 원형 파형: 라벨 바깥(CD_WAVE_INNER)에서 시작하는 막대 count개 (원판 좌표)
 // 곡 1분 하이라이트를 떠올리게 하는 그림이며 실제 음원 값은 아님
 export const CD_WAVE_INNER = 15.5;

@@ -20,6 +20,7 @@ import {
   partLift,
 } from '../turntable-scenes.js';
 import { RhythmChart, SimilarityChart, TempoChart } from './matching-charts.jsx';
+import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
 import './track-matching.css';
 
@@ -123,6 +124,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
                 height: MACHINE_HEIGHT,
               }}
             >
+              <TurntableFloor />
               {STACK.map(({ part, slot }) => (
                 <TurntableLayer
                   key={slot ? `${part}-${slot}` : part}

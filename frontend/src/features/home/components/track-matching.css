@@ -2,6 +2,7 @@
    Figma '홈 로드맵 + 03 스크롤' 03 장면 0~5. 오른쪽 무대(1440×900)는 화면에 붙어 있고(sticky),
    왼쪽 글 블록이 그 위로 지나가며 장면을 바꿉니다. 카메라·부품은 transform과 opacity만 움직입니다.
    색은 파랑(곡·음악 유사도)과 홈 핫핑크(고른 조건·BPM)만 씁니다. (DESIGN.md 10.3 홈 예외)
+   무대 바닥의 빛만 주 메뉴 스포트라이트와 같은 색을 씁니다.
    .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
 
 .stage-home .stage-track-matching {
@@ -38,6 +39,65 @@
 }
 .tt-machine {
   position: absolute;
+}
+/* 무대 바닥 (turntable-floor.jsx): 주 메뉴 스포트라이트와 같은 빛. 라이트는 파랑, 다크는 따뜻한 조명색 (DESIGN.md 10.3) */
+.tt-floor {
+  --floor-light: #0866df;
+  --floor-beam: 0.16;
+  --floor-pool: 0.22;
+  --floor-shadow: #1b3a66;
+  --floor-shadow-opacity: 0.18;
+  --floor-grid: 0.16;
+  position: absolute;
+  top: -900px;
+  left: -700px;
+  width: 1900px;
+  height: 2100px;
+  overflow: visible;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .tt-floor {
+  --floor-light: #ffe9b0;
+  --floor-beam: 0.3;
+  --floor-pool: 0.5;
+  --floor-shadow: #000000;
+  --floor-shadow-opacity: 0.55;
+  --floor-grid: 0.22;
+}
+.tt-floor-beam-top {
+  stop-color: var(--floor-light);
+  stop-opacity: var(--floor-beam);
+}
+.tt-floor-beam-end {
+  stop-color: var(--floor-light);
+  stop-opacity: 0.02;
+}
+.tt-floor-pool-in {
+  stop-color: var(--floor-light);
+  stop-opacity: var(--floor-pool);
+}
+.tt-floor-pool-mid {
+  stop-color: var(--floor-light);
+  stop-opacity: calc(var(--floor-pool) * 0.35);
+}
+.tt-floor-pool-out {
+  stop-color: var(--floor-light);
+  stop-opacity: 0;
+}
+.tt-floor-shadow-in {
+  stop-color: var(--floor-shadow);
+  stop-opacity: var(--floor-shadow-opacity);
+}
+.tt-floor-shadow-out {
+  stop-color: var(--floor-shadow);
+  stop-opacity: 0;
+}
+.tt-floor-grid {
+  fill: none;
+  stroke: var(--blue);
+  stroke-opacity: var(--floor-grid);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 .tt-layer {
   position: absolute;
