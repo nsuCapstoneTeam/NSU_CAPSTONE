@@ -14,6 +14,7 @@ import com.nsu.capstone.identity.verification.port.*;
 import java.time.*;
 import java.util.Optional;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class SignupSendPreflightTest {
@@ -42,13 +43,67 @@ class SignupSendPreflightTest {
         verifyNoInteractions(challenges);
     }
 
+    // 마감 계산은 가짜 시계로 고정한다. 실제 시간에 기대면 부하가 걸렸을 때 예약 전에 마감이 지나 불안정해진다(NSU-184).
     @Test
-    void sharedDeadlineIncludesEarlierStagesAndLateReservationNeverStartsDelivery() throws Exception {
-        var sessions = mock(SignupSessionStore.class);
-        var challenges = mock(VerificationChallengeStore.class);
-        var email = mock(EmailSender.class);
-        var sms = mock(SmsSender.class);
-        var properties = new SignupVerificationProperties(
+    void sharedDeadlineIncludesEarlierStagesAndLateReservationNeverStartsDelivery() {
+        var fixture = new DeadlineFixture();
+        fixture.sessionLookupTakes(Duration.ofMillis(60));
+        // 단계 하나로는 명령 한도(250ms)와 공유 마감(150ms) 안이지만, 앞 단계 60ms를 더하면 공유 마감을 넘는다.
+        when(fixture.issueCall()).thenAnswer(inv -> {
+            fixture.reserved.countDown();
+            fixture.advance(Duration.ofMillis(100));
+            return ChallengeIssueResult.ISSUED;
+        });
+        when(fixture.challenges.startDelivery(anyString(), any(), anyString(), any()))
+                .thenReturn(true);
+        try (var preflight = fixture.preflight(Duration.ofMillis(250), Duration.ofMillis(150))) {
+            var failure = assertThrows(BusinessException.class, () -> fixture.issue(preflight));
+            assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
+            assertEquals(0, fixture.reserved.getCount(), "issue must be reserved before the shared deadline");
+            fixture.verifyNothingStartedAfterTheLateReservation();
+        }
+    }
+
+    @Test
+    void hungStageWaitsOnlyForTheRemainingSharedDeadline() throws Exception {
+        var fixture = new DeadlineFixture();
+        fixture.sessionLookupTakes(Duration.ofMillis(60));
+        var release = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        // 명령 한도(10s)보다 오래 멈춘다. 대기가 명령 한도로 잡히면 아래 시간 단언이 실패한다.
+        when(fixture.issueCall()).thenAnswer(inv -> {
+            fixture.reserved.countDown();
+            try {
+                release.await(30, TimeUnit.SECONDS);
+                return ChallengeIssueResult.ISSUED;
+            } finally {
+                finished.countDown();
+            }
+        });
+        try (var preflight = fixture.preflight(Duration.ofSeconds(10), Duration.ofMillis(150))) {
+            long start = System.nanoTime();
+            var failure = assertThrows(BusinessException.class, () -> fixture.issue(preflight));
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
+            assertEquals(0, fixture.reserved.getCount(), "issue must be reserved before the shared deadline");
+            // 남은 마감은 90ms다. 부하 여유를 크게 두되 명령 한도 10s보다는 확실히 짧아야 한다.
+            assertTrue(millis < 5_000, "Wait must be bounded by the remaining shared deadline: " + millis);
+            release.countDown();
+            assertTrue(finished.await(5, TimeUnit.SECONDS));
+            fixture.verifyNothingStartedAfterTheLateReservation();
+        } finally {
+            release.countDown();
+        }
+    }
+
+    private static final class DeadlineFixture {
+        final SignupSessionStore sessions = mock(SignupSessionStore.class);
+        final VerificationChallengeStore challenges = mock(VerificationChallengeStore.class);
+        final EmailSender email = mock(EmailSender.class);
+        final SmsSender sms = mock(SmsSender.class);
+        final CountDownLatch reserved = new CountDownLatch(1);
+        final AtomicLong now = new AtomicLong(1_000_000_000L);
+        final SignupVerificationProperties properties = new SignupVerificationProperties(
                 Duration.ofMinutes(5),
                 Duration.ofSeconds(60),
                 5,
@@ -61,67 +116,55 @@ class SignupSendPreflightTest {
                 300,
                 80,
                 10);
-        var reserved = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
-        var finished = new CountDownLatch(1);
-        when(sessions.findById("session")).thenAnswer(inv -> {
-            Thread.sleep(60);
-            return Optional.of(SignupSession.createArtist("session", "test@example.com", "01012345678")
-                    .withConsent(SignupTestTerms.consent()));
-        });
-        when(challenges.issue(
-                        anyString(),
-                        any(),
-                        any(),
-                        anyString(),
-                        anyString(),
-                        anyString(),
-                        any(),
-                        anyString(),
-                        anyString()))
-                .thenAnswer(inv -> {
-                    reserved.countDown();
-                    try {
-                        release.await(2, TimeUnit.SECONDS);
-                        return ChallengeIssueResult.ISSUED;
-                    } finally {
-                        finished.countDown();
-                    }
-                });
-        var otp = mock(OtpCodeGenerator.class);
-        when(otp.generate()).thenReturn("123456");
-        try (var preflight = new SignupSendPreflight(
-                sessions,
-                challenges,
-                new SignupSendRedisProperties(Duration.ofMillis(200), Duration.ofMillis(250), Duration.ofMillis(150)),
-                () -> {})) {
-            var service = new SignupVerificationChallenges(
+
+        void advance(Duration duration) {
+            now.addAndGet(duration.toNanos());
+        }
+
+        void sessionLookupTakes(Duration duration) {
+            when(sessions.findById("session")).thenAnswer(inv -> {
+                advance(duration);
+                return Optional.of(SignupSession.createArtist("session", "test@example.com", "01012345678")
+                        .withConsent(SignupTestTerms.consent()));
+            });
+        }
+
+        ChallengeIssueResult issueCall() {
+            return challenges.issue(
+                    anyString(), any(), any(), anyString(), anyString(), anyString(), any(), anyString(), anyString());
+        }
+
+        SignupSendPreflight preflight(Duration commandTimeout, Duration totalTimeout) {
+            return new SignupSendPreflight(
                     sessions,
                     challenges,
-                    otp,
-                    new OtpDigestService(properties),
-                    email,
-                    sms,
-                    properties,
-                    Clock.systemUTC(),
-                    mock(VerificationAlertService.class),
-                    preflight);
-            long start = System.nanoTime();
-            var failure = assertThrows(
-                    BusinessException.class,
-                    () -> service.issue("session", UserRole.ARTIST, VerificationChannel.EMAIL, "127.0.0.1"));
-            long millis = (System.nanoTime() - start) / 1_000_000;
-            assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
-            assertTrue(millis < 250, "Shared 150ms deadline must expire before a new 250ms stage wait: " + millis);
-            assertTrue(reserved.await(1, TimeUnit.SECONDS));
-            release.countDown();
-            assertTrue(finished.await(1, TimeUnit.SECONDS));
+                    new SignupSendRedisProperties(Duration.ofMillis(200), commandTimeout, totalTimeout),
+                    () -> {},
+                    now::get);
+        }
+
+        void issue(SignupSendPreflight preflight) {
+            var otp = mock(OtpCodeGenerator.class);
+            when(otp.generate()).thenReturn("123456");
+            new SignupVerificationChallenges(
+                            sessions,
+                            challenges,
+                            otp,
+                            new OtpDigestService(properties),
+                            email,
+                            sms,
+                            properties,
+                            Clock.systemUTC(),
+                            mock(VerificationAlertService.class),
+                            preflight)
+                    .issue("session", UserRole.ARTIST, VerificationChannel.EMAIL, "127.0.0.1");
+        }
+
+        void verifyNothingStartedAfterTheLateReservation() {
             verify(challenges, never()).startDelivery(anyString(), any(), anyString(), any());
             verify(challenges, never()).cancel(anyString(), any(), anyString(), anyString(), anyBoolean());
             verify(challenges, never()).retryAfterCooldown(any(), anyString());
             verifyNoInteractions(email, sms);
-        } finally {
-            release.countDown();
         }
     }
 }
