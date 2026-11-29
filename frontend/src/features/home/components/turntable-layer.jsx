@@ -18,7 +18,8 @@ import recordDark from '../../../assets/home-turntable/record-dark.svg';
 import recordDarkOn from '../../../assets/home-turntable/record-dark-on.svg';
 import recordLight from '../../../assets/home-turntable/record-light.svg';
 import recordLightOn from '../../../assets/home-turntable/record-light-on.svg';
-import { PART_CENTERS } from '../turntable-scenes.js';
+import { MATCHING_SAMPLE } from '../matching-sample.js';
+import { CD_PLANE, CD_WAVE_INNER, PART_CENTERS, cdWaveBars } from '../turntable-scenes.js';
 
 // 부품 그림 (Figma 턴테이블 생성기에서 부품마다 뽑은 SVG, 500×700). on = 강조색 그림
 const ART = {
@@ -28,6 +29,37 @@ const ART = {
   platter: { light: platterLight, lightOn: platterLightOn, dark: platterDark, darkOn: platterDarkOn },
   record: { light: recordLight, lightOn: recordLightOn, dark: recordDark, darkOn: recordDarkOn },
 };
+
+// 유리 CD 위 원형 파형. 유리 CD 장면에서 물결 4개가 한 마디(샘플 곡 BPM 98의 4박)마다 1/4바퀴씩 돌아감
+// 막대는 원판 좌표로 그리고 CD_PLANE으로 기울여 그림 위에 겹침. 막대 길이만 transform(scaleX)으로 움직임
+const WAVE = cdWaveBars();
+const WAVE_PEAKS = 4;
+const WAVE_MS = Math.round((60000 / MATCHING_SAMPLE.bpm) * 4);
+
+function CdWave() {
+  return (
+    <svg
+      className="tt-art tt-wave"
+      viewBox="0 0 500 700"
+      style={{ '--wave-ms': `${WAVE_MS}ms` }}
+    >
+      <g transform={`matrix(${CD_PLANE.join(' ')})`}>
+        {WAVE.map(({ angle, length }, i) => (
+          <g
+            key={angle}
+            transform={`rotate(${angle}) translate(${CD_WAVE_INNER} 0)`}
+          >
+            <line
+              className="tt-wave-bar"
+              x2={length}
+              style={{ animationDelay: `${-Math.round(((i / WAVE.length) * WAVE_PEAKS % 1) * WAVE_MS)}ms` }}
+            />
+          </g>
+        ))}
+      </g>
+    </svg>
+  );
+}
 
 // 턴테이블 부품 한 층 (NSU-188). 라이트·다크 그림과 강조 그림을 겹쳐 두고 CSS로 하나만 보여 줍니다.
 // lift: 위로 띄우는 높이(px), on: 강조, dim: 흐리게, hidden: 숨김 (톤암은 세 자리 중 하나만 보임)
@@ -80,6 +112,7 @@ export default function TurntableLayer({ part, lift = 0, on = false, dim = false
         loading="lazy"
         decoding="async"
       />
+      {part === 'record' && <CdWave />}
     </div>
   );
 }

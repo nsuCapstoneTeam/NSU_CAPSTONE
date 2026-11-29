@@ -33,6 +33,27 @@ export const PART_CENTERS = {
   base: [250, 531],
 };
 
+const round1 = (v) => Math.round(v * 10) / 10;
+
+// 유리 CD 윗면 좌표계. 원판 위 점 (x, y)를 턴테이블 그림 좌표로 바꾸는 SVG matrix(a b c d e f)
+// Figma 생성기의 레코드판 윗면 값 (원판 반지름 42, 가운데 라벨 반지름 14)
+export const CD_PLANE = [1.679, 0.839, -1.679, 0.839, 239.93, 473.94];
+export const CD_RADIUS = 42;
+export const CD_LABEL_RADIUS = 14;
+
+// 유리 CD 위 원형 파형: 라벨 바깥(CD_WAVE_INNER)에서 시작하는 막대 count개 (원판 좌표)
+// 곡 1분 하이라이트를 떠올리게 하는 그림이며 실제 음원 값은 아님
+export const CD_WAVE_INNER = 15.5;
+export const CD_WAVE_MAX = 22;
+export function cdWaveBars(count = 96) {
+  return Array.from({ length: count }, (_, i) => {
+    const t = i / count;
+    const swell = 0.55 + 0.45 * Math.sin(t * Math.PI * 6 + 1) ** 2;
+    const grain = Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.37));
+    return { angle: round1(t * 360), length: round1(CD_WAVE_MAX * (0.18 + 0.82 * swell * grain)) };
+  });
+}
+
 // 장면 6개. lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
 // on: 강조할 부품, tags: 화면에 붙는 짧은 표시 [글, x, y] (무대 좌표)
 export const SCENES = [
@@ -82,7 +103,6 @@ export const SCENES = [
   { key: 'results', lift: [], focus: [1010, 580], zoom: 1.3, on: [], tags: [] },
 ];
 
-const round1 = (v) => Math.round(v * 10) / 10;
 
 // 부품이 띄워졌을 때 무대에서의 가운데
 function partCenter(part, lifted) {

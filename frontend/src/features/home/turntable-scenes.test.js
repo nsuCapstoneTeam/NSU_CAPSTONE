@@ -1,12 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CD_LABEL_RADIUS,
+  CD_RADIUS,
+  CD_WAVE_INNER,
+  CD_WAVE_MAX,
   CAMERA_TARGET,
   LIFT_PX,
   PARTS,
   SCENES,
   armLayer,
   cameraTransform,
+  cdWaveBars,
   isDimmed,
   partLift,
   sceneFocus,
@@ -57,4 +62,17 @@ test('강조할 부품이 있으면 나머지는 흐리게', () => {
 test('짧은 표시 글에 긴 대시를 쓰지 않는다 (DESIGN.md 10.7)', () => {
   const tags = SCENES.flatMap((s) => s.tags.map(([text]) => text));
   assert.ok(tags.every((t) => !/[–—]/.test(t)));
+});
+
+test('유리 CD 파형은 라벨 바깥, 원판 안쪽에 둥글게 놓인다', () => {
+  const bars = cdWaveBars(96);
+  assert.equal(bars.length, 96);
+  assert.ok(CD_WAVE_INNER > CD_LABEL_RADIUS);
+  assert.ok(CD_WAVE_INNER + CD_WAVE_MAX < CD_RADIUS);
+  bars.forEach(({ angle, length }, i) => {
+    assert.ok(angle >= 0 && angle < 360);
+    if (i > 0) assert.ok(angle > bars[i - 1].angle);
+    assert.ok(length > 0 && length <= CD_WAVE_MAX);
+  });
+  assert.deepEqual(cdWaveBars(96), bars);
 });

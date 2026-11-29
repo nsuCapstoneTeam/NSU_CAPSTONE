@@ -77,6 +77,35 @@
   opacity: 1;
 }
 
+/* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave): 곡은 파랑. 유리 CD 장면에서만 움직임 */
+.tt-wave {
+  color: var(--blue);
+  opacity: 0.45;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .tt-wave {
+  opacity: 0.65;
+}
+.tt-wave-bar {
+  stroke: currentColor;
+  stroke-width: 0.9;
+  stroke-linecap: round;
+  animation: tt-wave var(--wave-ms) ease-in-out infinite;
+  animation-play-state: paused;
+}
+:is(.tt-layer, .tt-still).is-on > .tt-wave .tt-wave-bar {
+  animation-play-state: running;
+}
+@keyframes tt-wave {
+  0%,
+  100% {
+    transform: scaleX(0.45);
+  }
+  50% {
+    transform: scaleX(1);
+  }
+}
+
 /* 부품 옆 짧은 표시: 카메라가 멈춘 뒤 나타남 */
 .tt-tag {
   position: absolute;
@@ -451,7 +480,8 @@
   .mc-draw {
     stroke-dashoffset: 0;
   }
-  .stage-track-matching[data-scene] .mc-draw {
+  .stage-track-matching[data-scene] .mc-draw,
+  .tt-wave-bar {
     animation: none;
   }
 }
