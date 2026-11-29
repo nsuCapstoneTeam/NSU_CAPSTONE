@@ -127,7 +127,7 @@ V11 트리거 밖의 데이터는 단순한 행 삭제가 아니다. 증빙 표�
 - DEMO 서버의 공개 쓰기 허용 경로에 탈퇴와 탈퇴 재인증 경로를 추가한다.
 - 연동은 PR [#245](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/245)·[#254](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/254)·[#256](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/256) 병합 뒤 최신 `main`에서 구현한다. #254·#256은 2026-11-28 병합했다. PR #282(NSU-120)가 먼저 병합되면 `artist_schedules`를 함께 처리하고, 늦으면 NSU-120 쪽이 탈퇴 절차에 같은 `DELETE`를 더한다.
 - 감사 기록의 일반 보관 기간(Q1)은 [NSU-185](https://linear.app/nsu-capstone/issue/NSU-185)가 맡는다.
-- 동기화: Linear Requirements(v1.25 초안 `AUTH-162`), NSU-167의 수용 기준과 작업 범위, 토큰 API 계약(07 §6), API 규약(00 시연 서버 쓰기 예외)은 이 결정과 함께 반영했다. [NSU-133](https://linear.app/nsu-capstone/issue/NSU-133)·[NSU-165](https://linear.app/nsu-capstone/issue/NSU-165)의 처리방침 보유기간·파기 항목(D2·D5~D8)과 NSU-97의 탈퇴 처리(D8)는 각 이슈에 넘겼다.
+- 동기화: Linear Requirements(v1.25 초안 `AUTH-162`), NSU-167의 수용 기준과 작업 범위, 토큰 API 계약(07 §6)은 이 결정과 함께 반영했다. API 규약(`00_conventions.md` 시연 서버 쓰기 예외에 탈퇴 재인증 포함)은 허용 경로를 실제로 추가하는 NSU-167 구현 PR에서 반영한다. [NSU-133](https://linear.app/nsu-capstone/issue/NSU-133)·[NSU-165](https://linear.app/nsu-capstone/issue/NSU-165)의 처리방침 보유기간·파기 항목(D2·D5~D8)과 NSU-97의 탈퇴 처리(D8)는 각 이슈에 넘겼다.
 
 ## Rejected Alternatives
 
