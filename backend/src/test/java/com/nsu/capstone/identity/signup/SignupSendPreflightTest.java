@@ -70,8 +70,9 @@ class SignupSendPreflightTest {
     @Test
     void hungStageWaitsOnlyForTheRemainingSharedDeadline() throws Exception {
         var fixture = new DeadlineFixture();
-        // 조회 단계의 실제 대기 한도는 공유 마감 10s다. 조회 뒤 남은 마감 100ms만 실제로 기다린다.
-        fixture.sessionLookupTakes(Duration.ofMillis(9_900));
+        // 조회 단계의 실제 대기 한도는 보통 공유 마감 10s다. 조회 콜백이 호출 쪽의 한도 계산보다 먼저 시계를 앞당겨도
+        // 남은 1s가 한도로 남는다. 조회 뒤에는 남은 마감 1s만 실제로 기다린다.
+        fixture.sessionLookupTakes(Duration.ofSeconds(9));
         var release = new CountDownLatch(1);
         var finished = new CountDownLatch(1);
         // 명령 한도(20s)보다 오래 멈춘다. 대기가 명령 한도로 잡히면 아래 시간 단언이 실패한다.
@@ -91,7 +92,7 @@ class SignupSendPreflightTest {
             assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
             // 마감 전에 예약이 잡히는지는 위 테스트가 본다. 여기서는 issue에 들어간 것만 기다려 확인한다.
             assertTrue(fixture.reserved.await(5, TimeUnit.SECONDS), "issue must be attempted");
-            // 남은 마감은 100ms다. 부하 여유를 크게 두되 명령 한도 20s보다는 확실히 짧아야 한다.
+            // 남은 마감은 1s다. 부하 여유를 크게 두되 명령 한도 20s보다는 확실히 짧아야 한다.
             assertTrue(millis < 10_000, "Wait must be bounded by the remaining shared deadline: " + millis);
             release.countDown();
             assertTrue(finished.await(5, TimeUnit.SECONDS));
