@@ -202,6 +202,28 @@ function slideReason(index, item, basis) {
   return '일정·지역·예산 조건을 모두 통과했어요.';
 }
 
+// 필수 조건 장만 따로 보여 주는 카드 (홈 03 구간 NSU-188에서 씀). 넘기기 버튼 없이 4장과 같은 내용
+export function ConditionCard({ item, basis }) {
+  const index = SLIDES.length - 1;
+  return (
+    <div className="reason-slider is-static">
+      <div className="reason-slide">
+        <h3>{SLIDES[index]}</h3>
+        <div className="reason-content">
+          <ConditionSlide
+            item={item}
+            basis={basis}
+          />
+        </div>
+        <p className="reason-why">
+          <span>추천 이유</span>
+          {slideReason(index, item, basis)}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // item: 결과 한 줄, basis: 비교 기준 (위 설명), player: 재생기
 export default function ReasonSlider({ item, basis, player }) {
   const [index, setIndex] = useState(0);

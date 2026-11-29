@@ -315,6 +315,14 @@
   border-radius: 15px;
   background: var(--surface);
 }
+/* 넘기기 버튼 없이 한 장만 보여 주는 카드 (ConditionCard, 홈 03 구간 NSU-188) */
+.reason-slider.is-static {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 18px 20px 14px;
+}
+.reason-slider.is-static .reason-slide {
+  min-height: 0;
+}
 .reason-slider:focus-visible {
   outline: 3px solid var(--blue);
   outline-offset: 2px;

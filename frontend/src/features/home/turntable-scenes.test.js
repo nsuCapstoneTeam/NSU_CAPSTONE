@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CAMERA_TARGET,
+  LIFT_PX,
+  PARTS,
+  SCENES,
+  armLayer,
+  cameraTransform,
+  isDimmed,
+  partLift,
+  sceneFocus,
+} from './turntable-scenes.js';
+
+test('장면은 처음 → 음악 유사도 → 리듬 → 템포 → 필수 조건 → 추천 결과 순서', () => {
+  assert.deepEqual(
+    SCENES.map((s) => s.key),
+    ['intro', 'similarity', 'rhythm', 'tempo', 'conditions', 'results'],
+  );
+});
+
+test('부품은 위에서부터 하나씩 띄워지고, 마지막 장면에서 다시 조립된다', () => {
+  assert.deepEqual(SCENES[1].lift, ['record']);
+  assert.ok(SCENES[2].lift.includes('platter') && SCENES[2].lift.includes('record'));
+  assert.equal(SCENES[4].lift.length, 4);
+  assert.equal(SCENES[5].lift.length, 0);
+  assert.equal(partLift(SCENES[1], 'record'), LIFT_PX.record);
+  assert.equal(partLift(SCENES[1], 'platter'), 0);
+});
+
+test('카메라는 초점을 화면의 같은 자리로 옮긴다', () => {
+  for (const scene of SCENES) {
+    const { x, y, zoom } = cameraTransform(scene);
+    const [fx, fy] = sceneFocus(scene);
+    assert.ok(Math.abs(fx * zoom + x - CAMERA_TARGET[0]) < 0.1);
+    assert.ok(Math.abs(fy * zoom + y - CAMERA_TARGET[1]) < 0.1);
+  }
+});
+
+test('유리 CD 장면은 띄운 레코드판 가운데를 본다', () => {
+  assert.deepEqual(sceneFocus(SCENES[1]).map(Math.round), [1000, 156]);
+});
+
+test('톤암은 띄운 부품 사이에 그린다', () => {
+  assert.equal(armLayer(SCENES[0]), 'top');
+  assert.equal(armLayer(SCENES[1]), 'mid');
+  assert.equal(armLayer(SCENES[2]), 'low');
+  assert.equal(armLayer(SCENES[3]), 'low');
+});
+
+test('강조할 부품이 있으면 나머지는 흐리게', () => {
+  assert.equal(isDimmed(SCENES[1], 'record'), false);
+  assert.equal(isDimmed(SCENES[1], 'base'), true);
+  assert.ok(PARTS.every((part) => !isDimmed(SCENES[0], part)));
+});
+
+test('짧은 표시 글에 긴 대시를 쓰지 않는다 (DESIGN.md 10.7)', () => {
+  const tags = SCENES.flatMap((s) => s.tags.map(([text]) => text));
+  assert.ok(tags.every((t) => !/[–—]/.test(t)));
+});

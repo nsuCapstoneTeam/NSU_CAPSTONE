@@ -1,0 +1,126 @@
+// 홈 03 구간(NSU-188)의 턴테이블 장면. Figma '홈 로드맵 + 03 스크롤' 03 장면 0~5와 같은 값입니다.
+// 무대는 1440×900이고, 턴테이블 그림(500×700)은 무대의 (MACHINE_X, MACHINE_Y)에 놓습니다.
+// 장면마다 부품을 위로 띄우고(lift), 카메라를 한 점(focus)으로 다가가 확대(zoom)합니다.
+
+export const STAGE_WIDTH = 1440;
+export const STAGE_HEIGHT = 900;
+export const MACHINE_X = 760;
+export const MACHINE_Y = 60;
+export const MACHINE_WIDTH = 500;
+export const MACHINE_HEIGHT = 700;
+
+// 카메라가 초점을 맞춘 점이 놓일 화면 위치 (무대 좌표)
+export const CAMERA_TARGET = [1010, 450];
+
+// 부품 이름 (아래에서 위 순서)
+export const PARTS = ['base', 'plate', 'arm', 'platter', 'record'];
+
+// 부품을 다 띄웠을 때 올라가는 높이 (턴테이블 그림 좌표, px). Figma 생성기 값
+export const LIFT_PX = {
+  base: 0,
+  plate: 94.57,
+  arm: 189.14,
+  platter: 283.7,
+  record: 378.27,
+};
+
+// 부품 가운데 (턴테이블 그림 좌표, 띄우기 전)
+export const PART_CENTERS = {
+  record: [240, 474],
+  platter: [240, 482],
+  arm: [372, 470],
+  plate: [250, 515],
+  base: [250, 531],
+};
+
+// 장면 6개. lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
+// on: 강조할 부품, tags: 화면에 붙는 짧은 표시 [글, x, y] (무대 좌표)
+export const SCENES = [
+  { key: 'intro', lift: [], focus: [1010, 580], zoom: 1.15, on: [], tags: [] },
+  {
+    key: 'similarity',
+    lift: ['record'],
+    focus: 'record',
+    zoom: 2.3,
+    on: ['record'],
+    tags: [
+      ['고른 조건 문구 →', 790, 330],
+      ['← 곡 소리 (1분)', 1235, 330],
+      ['86점', 1010, 600],
+    ],
+  },
+  {
+    key: 'rhythm',
+    lift: ['record', 'platter'],
+    focus: 'platter',
+    zoom: 2.1,
+    on: ['platter'],
+    tags: [
+      ['16칸 = 한 마디', 1010, 255],
+      ['박 있는 칸 10개', 1010, 640],
+    ],
+  },
+  {
+    key: 'tempo',
+    lift: ['record', 'platter', 'arm'],
+    focus: 'arm',
+    zoom: 2.4,
+    on: ['arm'],
+    tags: [
+      ['고른 템포 120~160', 880, 300],
+      ['곡 BPM 98', 1180, 610],
+    ],
+  },
+  {
+    key: 'conditions',
+    lift: ['record', 'platter', 'arm', 'plate'],
+    focus: 'plates',
+    zoom: 1.55,
+    on: ['plate', 'base'],
+    tags: [['조건 5개 모두 통과', 1010, 250]],
+  },
+  { key: 'results', lift: [], focus: [1010, 580], zoom: 1.3, on: [], tags: [] },
+];
+
+const round1 = (v) => Math.round(v * 10) / 10;
+
+// 부품이 띄워졌을 때 무대에서의 가운데
+function partCenter(part, lifted) {
+  const [x, y] = PART_CENTERS[part];
+  return [MACHINE_X + x, MACHINE_Y + y - (lifted ? LIFT_PX[part] : 0)];
+}
+
+// 장면에서 부품이 올라간 높이 (px)
+export function partLift(scene, part) {
+  return scene.lift.includes(part) ? LIFT_PX[part] : 0;
+}
+
+// 장면의 카메라 초점 (무대 좌표)
+export function sceneFocus(scene) {
+  if (Array.isArray(scene.focus)) return scene.focus;
+  if (scene.focus === 'plates') {
+    const [ax, ay] = partCenter('plate', scene.lift.includes('plate'));
+    const [bx, by] = partCenter('base', false);
+    return [(ax + bx) / 2, (ay + by) / 2];
+  }
+  return partCenter(scene.focus, scene.lift.includes(scene.focus));
+}
+
+// 카메라 이동: 무대를 (x, y)만큼 옮기고 zoom배 확대하면 초점이 CAMERA_TARGET에 옴 (transform-origin 0 0)
+export function cameraTransform(scene) {
+  const [fx, fy] = sceneFocus(scene);
+  const [tx, ty] = CAMERA_TARGET;
+  return { x: round1(tx - fx * scene.zoom), y: round1(ty - fy * scene.zoom), zoom: scene.zoom };
+}
+
+// 톤암을 그릴 층: 플래터가 떠 있으면 플래터 아래(low), 레코드판만 떠 있으면 플래터와 레코드판 사이(mid), 아니면 맨 위(top)
+export function armLayer(scene) {
+  if (scene.lift.includes('platter')) return 'low';
+  if (scene.lift.includes('record')) return 'mid';
+  return 'top';
+}
+
+// 장면에서 흐리게 할 부품: 강조할 부품이 있으면 나머지
+export function isDimmed(scene, part) {
+  return scene.on.length > 0 && !scene.on.includes(part);
+}
