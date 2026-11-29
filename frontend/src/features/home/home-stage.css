@@ -240,13 +240,6 @@
   justify-content: center;
   scroll-margin-top: 0;
 }
-.stage-track-title {
-  font-size: 25px;
-  letter-spacing: -0.8px;
-  font-weight: 800;
-  margin: 0 0 10px;
-  word-break: keep-all;
-}
 
 /* ── 01 홈: 카드 없이 큰 제목 (NSU-179) ── */
 .stage-hero {
