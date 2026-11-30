@@ -109,13 +109,11 @@ class OAuthAuthenticationSuccessHandlerTest {
         try (CapturedLogs logs = CapturedLogs.of(OAuthAuthenticationSuccessHandler.class)) {
             handler.onAuthenticationSuccess(confirmedRequest(), response, authentication);
 
-            // DB 장애 줄과 결과 저장 실패 줄이 같은 요청에서 둘 남는다(수용한 한계)
+            // 결과 저장까지 실패해도 실패 리다이렉트 한 번에 줄은 하나다(계약: docs/api/artist-oauth-signup.md)
             assertEquals(
-                    List.of(
-                            "WARN OAuth 로그인 실패. 결과: OAUTH_AUTHENTICATION_FAILED, 경로: 결과 저장, 원인 타입: "
-                                    + "org.springframework.dao.DataAccessResourceFailureException",
-                            "WARN OAuth 로그인 실패 결과를 저장하지 못해 결과 코드 없이 보냈다. 결과: OAUTH_AUTHENTICATION_FAILED, "
-                                    + "경로: 저장소 장애, 원인 타입: org.springframework.dao.DataAccessResourceFailureException"),
+                    List.of("WARN OAuth 로그인 실패. 결과: OAUTH_AUTHENTICATION_FAILED, 경로: 저장소 장애, 원인 타입: "
+                            + "org.springframework.dao.DataAccessResourceFailureException, 저장 실패 타입: "
+                            + "org.springframework.dao.DataAccessResourceFailureException"),
                     logs.linesStartingWith("OAuth 로그인 실패"));
         }
 
@@ -140,6 +138,26 @@ class OAuthAuthenticationSuccessHandlerTest {
         }
 
         verify(redirectService).redirect(response, "business-error-code");
+    }
+
+    @Test
+    void leavesOneLineWhenBusinessErrorResultCannotBeSaved() throws Exception {
+        when(loginService.completeAuthentication(identity, DIGEST))
+                .thenThrow(new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS));
+        when(resultStore.saveError(ErrorCode.EMAIL_ALREADY_EXISTS, DIGEST))
+                .thenThrow(new DataAccessResourceFailureException("redis unavailable"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        try (CapturedLogs logs = CapturedLogs.of(OAuthAuthenticationSuccessHandler.class)) {
+            handler.onAuthenticationSuccess(confirmedRequest(), response, authentication);
+
+            assertEquals(
+                    List.of("WARN OAuth 로그인 실패. 결과: OAUTH_AUTHENTICATION_FAILED, 경로: 저장소 장애, 원인 타입: "
+                            + "com.nsu.capstone.global.exception.BusinessException, 저장 실패 타입: "
+                            + "org.springframework.dao.DataAccessResourceFailureException"),
+                    logs.linesStartingWith("OAuth 로그인 실패"));
+        }
+        verify(redirectService).redirectWithFallbackError(response);
     }
 
     @Test

@@ -64,27 +64,38 @@ public class OAuthAuthenticationSuccessHandler implements AuthenticationSuccessH
                     normalizerRegistry.normalize(oauthToken.getAuthorizedClientRegistrationId(), oidcUser);
             redirectService.redirect(response, loginService.completeAuthentication(identity, bindingDigest));
         } catch (BusinessException exception) {
-            // 실패마다 한 줄을 남긴다. 결과 화면이 보여 주는 문의 코드(requestId)로 운영자가 이 줄을 찾는다(NSU-160)
-            log.info("OAuth 로그인 실패. 결과: {}, 경로: 결과 저장", exception.getErrorCode().getCode());
-            redirectWithErrorResult(response, exception.getErrorCode(), bindingDigest);
+            redirectWithErrorResult(response, exception.getErrorCode(), bindingDigest, exception, false);
         } catch (DataAccessException exception) {
-            log.warn(
-                    "OAuth 로그인 실패. 결과: {}, 경로: 결과 저장, 원인 타입: {}",
-                    FALLBACK_RESULT,
-                    exception.getClass().getName());
-            redirectWithErrorResult(response, ErrorCode.OAUTH_AUTHENTICATION_FAILED, bindingDigest);
+            redirectWithErrorResult(response, ErrorCode.OAUTH_AUTHENTICATION_FAILED, bindingDigest, exception, true);
         }
     }
 
-    private void redirectWithErrorResult(HttpServletResponse response, ErrorCode errorCode, String bindingDigest)
+    /**
+     * 실패 결과를 저장해 보낸다. 실패 리다이렉트 한 번에 실패 줄을 하나만 남긴다. 결과 화면이 보여 주는 문의 코드(requestId)로 운영자가 이 줄을
+     * 찾는다(NSU-160, docs/api/artist-oauth-signup.md). 저장에 실패하면 결과 코드 없이 보내고 그 경로로 남긴다.
+     */
+    private void redirectWithErrorResult(
+            HttpServletResponse response,
+            ErrorCode errorCode,
+            String bindingDigest,
+            RuntimeException failure,
+            boolean serverFailure)
             throws IOException {
+        String causeType = failure.getClass().getName();
         try {
-            redirectService.redirect(response, resultStore.saveError(errorCode, bindingDigest));
-        } catch (DataAccessException exception) {
+            String resultCode = resultStore.saveError(errorCode, bindingDigest);
+            if (serverFailure) {
+                log.warn("OAuth 로그인 실패. 결과: {}, 경로: 결과 저장, 원인 타입: {}", errorCode.getCode(), causeType);
+            } else {
+                log.info("OAuth 로그인 실패. 결과: {}, 경로: 결과 저장", errorCode.getCode());
+            }
+            redirectService.redirect(response, resultCode);
+        } catch (DataAccessException storeFailure) {
             log.warn(
-                    "OAuth 로그인 실패 결과를 저장하지 못해 결과 코드 없이 보냈다. 결과: {}, 경로: 저장소 장애, 원인 타입: {}",
+                    "OAuth 로그인 실패. 결과: {}, 경로: 저장소 장애, 원인 타입: {}, 저장 실패 타입: {}",
                     FALLBACK_RESULT,
-                    exception.getClass().getName());
+                    causeType,
+                    storeFailure.getClass().getName());
             redirectService.redirectWithFallbackError(response);
         }
     }
