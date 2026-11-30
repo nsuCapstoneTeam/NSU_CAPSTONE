@@ -89,7 +89,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 
 애플리케이션 오류 응답은 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)의 `{code, message}` 형식이다(2026-10-14 결정). 이 문서는 처음에 RFC 9457 Problem Details를 정했지만, 먼저 구현되어 프론트가 쓰고 있는 ADR-007에 맞췄다.
 
-- 대상: `BusinessException`, 요청 DTO 검증 실패, `401`·`403`, 예상하지 못한 `500`
+- 대상: `BusinessException`, 요청 DTO 검증 실패, `401`·`403`, 예상하지 못한 `500`. Spring MVC가 5xx로 처리하는 표준 예외(`HttpMessageNotWritableException`, `MissingPathVariableException` 등)도 `500 INTERNAL_SERVER_ERROR`로 답한다([logging/01](../adr/logging/01_server_error_exception_log.md) Decision 5).
 - 예외: 잘못된 JSON, Spring MVC가 읽는 쿼리·폼 파라미터의 잘못된 퍼센트 인코딩(아래 한정), 지원하지 않는 HTTP method처럼 Spring MVC가 직접 처리하는 표준 4xx는 프레임워크의 기존 응답(`ProblemDetail`)을 그대로 쓴다(ADR-007 §4.4). 클라이언트는 이 경우 HTTP 상태 코드로 분기한다.
   - 퍼센트 인코딩 `400`의 범위: 쿼리 문자열과 `POST` 폼 본문이다. Tomcat이 파라미터로 파싱하다 내는 오류를 Spring MVC가 받는다([ADR request_body_limit/00](../adr/request_body_limit/00_request_body_size_limit.md) Decision 4).
   - `PUT`·`PATCH`·`DELETE`의 폼 본문은 이 범위 밖이다. Spring MVC에 닿기 전에 `FormContentFilter`가 읽고, 디코딩 오류는 필터 밖으로 나가 `500`과 ERROR 로그가 된다(익명 요청은 `/error`가 `401`로 막는다). NSU-174 전과 같은 동작이고, 이 형식의 본문을 받는 API는 없다.
