@@ -4,7 +4,7 @@
 - 결정일: **2026-11-28** (NSU-100 설계 세션, 김동엽). 기본 숫자, Redis 장애 때의 동작, 본인확인 한도의 이전은 사용자가 정했다(2026-11-28, 지휘 세션 경유). 나머지는 architect 결과("Synthesis decision")와 근거 문서로 설계 세션이 정했다
 - 요구사항: SSOT 최종 승인 v1.17.1의 `SEC-118`(Rate Limiting). SSOT는 대상 API, 숫자, 장애 동작을 정하지 않았다. 이 ADR이 정한다. 현재 리비전(v1.24 초안)의 `SEC-118` 아래 v1.21 초안 문단은 가입 인증 확인이 Redis 장애 때 막는다는 규칙이고, 로그인 사용자 쓰기에는 해당하지 않는다
 - 관련: [00 공통 규칙 §8·§10.1](../../api/00_conventions.md#8-에러-형식), [03 행사 API §5.7·§9](../../api/03_events.md#57-요청-한도), [05 EVENT_PARTNER 프로필 §4](../../api/05_event_partner_profile.md#4-응답-상태와-오류), [06 외부 계정 §2·§11.2](../../api/06_external_accounts.md#112-요청-제한과-youtube-하루-예산), [가입 약관·발송 한도 §1.6](../../api/signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때), [ADR event_management/03](../event_management/03_event_registration_idempotency_key.md), [ADR external_links/00](../external_links/00_external_account_links.md) 15번, [ADR authentication/00](../authentication/00_csrf_protection_for_bearer_api.md), NSU-100, NSU-101(Redis timeout), NSU-105(본인확인, PR #245), NSU-119(아티스트 프로필, PR #254), NSU-128(행사 댓글), NSU-129(시연 공개), NSU-158(시연 공개 쓰기 거절), NSU-163(Redis 메모리)
-- 다른 브랜치에만 있는 문서: 08 본인확인 계약과 ADR identity_verification/01(PR #245), 09 아티스트 프로필(PR #254), 10 행사 댓글(NSU-128), 11 아티스트 일정(NSU-120). 이 ADR은 그 문서를 번호로만 가리킨다
+- 다른 브랜치에만 있는 문서: 08 본인확인 계약과 ADR identity_verification/01(PR #245), 10 행사 댓글(NSU-128). 이 ADR은 그 문서를 번호로만 가리킨다
 - architect 산출물 사본: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-100/arena/`(후보 2개, Codex 교차 심판, 조사). 저장소 밖 로컬 사본이다
 
 ---
@@ -496,6 +496,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 - 외부 계정의 깨진 JSON은 더 이상 세지 않는다. 본인확인의 형식이 틀린 경로 값은 센다(9번을 할 때).
 - 새 쓰기 API는 애너테이션 없이는 테스트를 통과하지 못한다. 공개 경로에 붙여도 실패한다.
 - 서버를 늘리면 `user-request-limit.server-count`를 바꿔야 한다. 바꾸지 않으면 Redis 장애 때 메모리 한도가 서버 수만큼 커진다.
+- Redis는 단일 노드를 전제로 한다(`config/redis.properties`). 한도 확인 스크립트는 계정 키와 탐침 키를 함께 넘기는데 두 키에 해시 태그가 없다. Redis Cluster로 옮기면 `CROSSSLOT` 오류가 Redis 장애로 처리되어, 외부 계정은 `503`이 되고 나머지 한도는 메모리로 센다. 클러스터로 옮기는 배포 설계가 두 키를 같은 슬롯에 두거나(공통 해시 태그) 탐침 쓰기를 스크립트 밖으로 빼는 방법을 정한다.
 - 표준 multipart 파싱은 지금 꺼져 있다(`spring.servlet.multipart.enabled=false`). 켜면 advisor보다 먼저 본문을 읽는다. 곡 업로드를 만드는 이슈(NSU-89)가 검사 순서를 다시 확인한다.
 - 재생 주소 발급(02 §2.5)은 `GET`이라 커버리지 테스트가 요구하지 않는다. 그 이슈(NSU-87)가 자체 한도를 둘지 이 장치를 쓸지 정한다. 02 §2.5의 메모리 대체와는 서버 수로 나누는 방식이 같다. 이 ADR은 서버마다 최소 1건과 메모리 항목 상한을 더했다.
 - 한 경로에 두 한도가 걸리면(곡 등록의 04 자체 한도와 공용 한도) 같은 `code`의 `429`가 차례로 날 수 있다(7번).
