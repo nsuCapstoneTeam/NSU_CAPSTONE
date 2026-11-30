@@ -28,8 +28,8 @@ OAuth 콜백과 결과 교환은 OAuth를 시작한 브라우저에서만 성공
   - 값은 그 리다이렉트 응답의 `X-Request-Id`와 같고, 서버 로그의 `requestId`로 그 요청의 실패 줄을 찾는다([00_conventions.md §11](./00_conventions.md#11-요청-id-x-request-id)). 브라우저 화면 코드는 `302` 응답의 헤더를 읽을 수 없어서 주소로 넘긴다.
   - 프런트는 로그인 실패를 보여 줄 때만 이 값을 문의 코드로 쓴다. `?code=`는 결과 교환(`POST /api/v1/auth/oauth/result`) 뒤에 실패인지 알 수 있으므로, 교환 응답 본문의 `code`로 어느 ID를 보여 줄지 고른다. HTTP 상태로 먼저 나누지 않는다(`OAUTH_PROVIDER_UNAVAILABLE`도 `503`이다).
     - `OAUTH_AUTHENTICATION_FAILED`, `OAUTH_PROVIDER_UNAVAILABLE`, `EMAIL_ALREADY_EXISTS`: 콜백에서 저장한 실패다. 결과 교환은 이 코드를 직접 만들지 않는다. 주소의 `requestId`를 보여 준다.
-    - `code`가 위 셋이 아닌 실패(`OAUTH_RESULT_INVALID`, `INTERNAL_SERVER_ERROR` 등): 교환 요청에서 생긴 실패다. `OAUTH_RESULT_INVALID`에는 결과 코드 없음·만료·이미 사용, 결합 불일치, 교환 시점의 계정 없음·비활성이 들어간다. 교환 응답의 `X-Request-Id`를 보여 준다. 응답이 없으면(네트워크 오류) 문의 코드를 숨긴다.
-  - 쿼리가 없을 수 있다(서버 요청 처리 밖에서 만든 리다이렉트). 없으면 문의 코드를 숨긴다. 값의 형식에 기대지 않는다(§11).
+    - `code`가 위 셋이 아닌 실패(`OAUTH_RESULT_INVALID`, `INTERNAL_SERVER_ERROR` 등): 교환 요청에서 생긴 실패다. `OAUTH_RESULT_INVALID`에는 결과 코드 없음·만료·이미 사용, 결합 불일치, 교환 시점의 계정 없음·비활성이 들어간다. 교환 응답의 `X-Request-Id`를 보여 준다. 이 값은 교환 요청 자신의 ID라서 주소에 `requestId`가 없어도 보여 준다. 응답이 없거나(네트워크 오류) 응답에 `X-Request-Id`가 없으면 문의 코드를 숨긴다.
+  - 주소에 `requestId` 쿼리가 없을 수 있다(서버 요청 처리 밖에서 만든 리다이렉트). 위 규칙에서 보여 줄 값이 주소의 `requestId`인데(`?error=…`, 또는 교환 응답의 `code`가 위 세 코드) 쿼리가 없으면 문의 코드를 숨긴다. 교환 응답의 `X-Request-Id`를 보여 줄 경우에는 이 쿼리와 상관없다. 어느 값이든 형식에 기대지 않는다(§11).
   - 서버는 실패 리다이렉트마다 결과 오류 코드와 경로(결합 미확인·결과 저장·저장소 장애·요청 한도)를 담은 로그 한 줄을 남긴다. 결과 코드·`state`·nonce는 로그에 남기지 않는다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7).
 - 같은 브라우저에서 OAuth를 두 탭으로 동시에 시작하면 먼저 시작한 쪽은 실패한다. 다시 시작하면 된다.
 - 결합 쿠키는 인증 수단이 아니다. API 인증은 계속 `Authorization: Bearer` 헤더만 쓴다.
