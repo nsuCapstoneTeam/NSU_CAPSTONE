@@ -54,6 +54,10 @@ export function floorGridPath(half = 260, step = 13) {
   return parts.join('');
 }
 
+// 누운 유리 CD를 정면 원으로 세울 때 세로로 늘리는 배율.
+// CD_PLANE의 두 축은 좌우로 대칭이라 윗면이 화면과 나란한 타원이고, 가로·세로 반지름의 비가 이 값임
+export const CD_UPRIGHT_SCALE = CD_PLANE[0] / CD_PLANE[1];
+
 // 유리 CD 위 원형 파형: 라벨 바깥(CD_WAVE_INNER)에서 시작하는 막대 count개 (원판 좌표)
 // 곡 1분 하이라이트를 떠올리게 하는 그림이며 실제 음원 값은 아님
 export const CD_WAVE_INNER = 15.5;
@@ -69,6 +73,7 @@ export function cdWaveBars(count = 96) {
 
 // 장면 6개. lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
 // on: 강조할 부품, tags: 화면에 붙는 짧은 표시 [글, x, y] (무대 좌표)
+// upright: 정면으로 세워 보여 줄 부품 (유리 CD 장면의 레코드판)
 export const SCENES = [
   { key: 'intro', lift: [], focus: [1010, 580], zoom: 1.15, on: [], tags: [] },
   {
@@ -77,11 +82,8 @@ export const SCENES = [
     focus: 'record',
     zoom: 2.3,
     on: ['record'],
-    tags: [
-      ['고른 조건 문구 →', 790, 330],
-      ['← 곡 소리 (1분)', 1235, 330],
-      ['86점', 1010, 600],
-    ],
+    upright: ['record'],
+    tags: [],
   },
   {
     key: 'rhythm',
@@ -151,6 +153,11 @@ export function armLayer(scene) {
   if (scene.lift.includes('platter')) return 'low';
   if (scene.lift.includes('record')) return 'mid';
   return 'top';
+}
+
+// 장면에서 정면으로 세울 부품인지
+export function isUpright(scene, part) {
+  return Boolean(scene.upright?.includes(part));
 }
 
 // 장면에서 흐리게 할 부품: 강조할 부품이 있으면 나머지

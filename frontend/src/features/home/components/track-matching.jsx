@@ -17,6 +17,7 @@ import {
   armLayer,
   cameraTransform,
   isDimmed,
+  isUpright,
   partLift,
 } from '../turntable-scenes.js';
 import { RhythmChart, SimilarityChart, TempoChart } from './matching-charts.jsx';
@@ -133,6 +134,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   on={current.on.includes(part)}
                   dim={isDimmed(current, part)}
                   hidden={Boolean(slot) && slot !== arm}
+                  upright={isUpright(current, part)}
                 />
               ))}
             </div>

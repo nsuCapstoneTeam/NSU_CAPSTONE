@@ -6,6 +6,8 @@ import {
   CD_WAVE_INNER,
   CD_WAVE_MAX,
   CAMERA_TARGET,
+  CD_PLANE,
+  CD_UPRIGHT_SCALE,
   LIFT_PX,
   PARTS,
   SCENES,
@@ -14,6 +16,7 @@ import {
   cdWaveBars,
   floorGridPath,
   isDimmed,
+  isUpright,
   partLift,
   sceneFocus,
 } from './turntable-scenes.js';
@@ -83,4 +86,20 @@ test('무대 바닥 격자는 가운데를 지나는 가로세로 선이다', ()
   assert.equal(path.match(/M/g).length, 10);
   assert.ok(path.startsWith('M-26 -26L-26 26M-26 -26L26 -26'));
   assert.ok(path.includes('M0 -26L0 26M-26 0L26 0'));
+});
+
+test('유리 CD 장면에서만 레코드판을 정면으로 세운다', () => {
+  assert.equal(isUpright(SCENES[1], 'record'), true);
+  assert.equal(isUpright(SCENES[1], 'platter'), false);
+  assert.ok(SCENES.filter((_, i) => i !== 1).every((scene) => !isUpright(scene, 'record')));
+  assert.deepEqual(SCENES[1].tags, []);
+});
+
+test('세로로 CD_UPRIGHT_SCALE배 늘리면 CD 윗면 타원이 원이 된다', () => {
+  const [a, b, c, d] = CD_PLANE;
+  const radius = (t) =>
+    Math.hypot(a * Math.cos(t) + c * Math.sin(t), (b * Math.cos(t) + d * Math.sin(t)) * CD_UPRIGHT_SCALE);
+  for (let i = 1; i < 12; i += 1) {
+    assert.ok(Math.abs(radius((i / 12) * Math.PI * 2) - radius(0)) < 0.01);
+  }
 });

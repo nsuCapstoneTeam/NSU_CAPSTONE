@@ -102,7 +102,7 @@
 .tt-layer {
   position: absolute;
   inset: 0;
-  transform: translateY(var(--lift));
+  transform: translateY(var(--lift)) scaleY(var(--stand, 1));
   transition:
     transform var(--tt-move),
     opacity 0.5s ease;
@@ -153,12 +153,25 @@
   animation: tt-wave var(--wave-ms) ease-in-out infinite;
   animation-play-state: paused;
 }
+.tt-wave-turn,
+.tt-wave-drift,
 .tt-wave-spin {
   transform-box: view-box;
   transform-origin: 0 0;
+}
+.tt-wave-drift {
+  animation: tt-spin var(--drift-ms) linear infinite;
+  animation-play-state: paused;
+}
+.tt-wave-spin {
   animation: tt-spin var(--spin-ms) linear infinite;
   animation-play-state: paused;
 }
+/* 유리 CD 장면: CD가 서는 동안(카메라와 같은 0.9초) 한 바퀴 돌고, 그 뒤 천천히 계속 돎 */
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn {
+  animation: tt-spin var(--tt-move);
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-drift,
 :is(.tt-layer, .tt-still).is-on > .tt-wave .tt-wave-bar,
 .stage-track-matching[data-scene='results'] .tt-layer .tt-wave-spin,
 .stage-track-matching[data-scene='results'] .tt-layer .tt-wave-bar {
@@ -550,6 +563,8 @@
   }
   .stage-track-matching[data-scene] .mc-draw,
   .tt-wave-bar,
+  .stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn,
+  .tt-wave-drift,
   .tt-wave-spin {
     animation: none;
   }
