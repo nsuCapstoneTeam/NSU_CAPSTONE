@@ -298,6 +298,7 @@ class BudgetLedgerOutageTest {
 
         // 기동 직후 첫 요청이 탐침이 되어 Redis 안에서 멈추고, 기한 100ms를 넘겨 요청만 정책대로 끝난다
         ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        awaitRedisCalls(1);
         clock.advance(Duration.ofSeconds(10));
         ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
 
