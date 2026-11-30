@@ -14,6 +14,45 @@ export function polar([ox, oy], degrees, length) {
 export const CONDITION_ANGLE = 40;
 export const SONG_OFFSETS = [8, -11, 14, -17, 20, -23, 26, -29, 32, -35];
 
+// 긴 문구를 그림 상자 안에 줄여 넣기: 낱말 단위로 한 줄 maxChars 글자까지, 최대 maxLines 줄.
+// 다 못 넣으면 마지막 줄 끝에 '…'를 붙임
+export function wrapWords(text, maxChars, maxLines) {
+  const lines = [];
+  let line = '';
+  const words = text.split(' ');
+  let used = 0;
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length <= maxChars || !line) {
+      line = next;
+      used += 1;
+      continue;
+    }
+    lines.push(line);
+    if (lines.length === maxLines) break;
+    line = word;
+    used += 1;
+  }
+  if (lines.length < maxLines && line) lines.push(line);
+  if (used < words.length || lines.length > maxLines) {
+    lines.length = maxLines;
+    lines[maxLines - 1] = `${lines[maxLines - 1]} …`;
+  }
+  return lines;
+}
+
+// 계기판 바늘처럼 1위 곡 화살표가 위(NEEDLE_START도)에서 내려와 제자리(조건 화살표에서 SONG_OFFSETS[0]도)에 멈춤.
+// 끝에서 조금 지나쳤다 돌아옴(easeOutBack). t: 시작한 뒤 지난 밀리초
+export const NEEDLE_START = 88;
+export const NEEDLE_MS = 1400;
+export function needleAngle(t) {
+  const end = CONDITION_ANGLE + SONG_OFFSETS[0];
+  const p = Math.min(1, Math.max(0, t / NEEDLE_MS));
+  const c = 1.70158;
+  const eased = 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2;
+  return round1(NEEDLE_START + (end - NEEDLE_START) * eased);
+}
+
 // ── 순위: 순위별 음악 유사도 선 ──
 // 값 v를 [lo, hi] 범위에서 top~bottom 세로 위치로 (값이 크면 위)
 export function scaleY(v, lo, hi, top, bottom) {

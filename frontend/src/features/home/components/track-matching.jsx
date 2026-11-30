@@ -186,7 +186,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <p className="tt-value">샘플 1위 곡 {SAMPLE.similarity}점</p>
           <div className="tt-why">
             <h4>왜 {SAMPLE.similarity}점이에요?</h4>
-            <SimilarityChart />
+            <SimilarityChart active={current.key === 'similarity'} />
             <p className="tt-caption">
               고른 조건으로 만든 영어 문구와 곡의 1분 하이라이트를 CLAP이 각각 숫자 묶음으로 바꿔요. 두 묶음이 가리키는 방향이
               가까울수록(θ가 작을수록) 음악 유사도가 높아요. 1위 곡이 조건과 가장 가까워서 {SAMPLE.similarity}점이에요.

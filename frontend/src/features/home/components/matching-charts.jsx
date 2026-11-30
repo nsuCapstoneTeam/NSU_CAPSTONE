@@ -1,5 +1,16 @@
+import { useEffect, useRef } from 'react';
 import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
-import { CONDITION_ANGLE, SONG_OFFSETS, polar, polyline, scaleY } from '../matching-charts.js';
+import {
+  CONDITION_ANGLE,
+  NEEDLE_MS,
+  NEEDLE_START,
+  SONG_OFFSETS,
+  needleAngle,
+  polar,
+  polyline,
+  scaleY,
+  wrapWords,
+} from '../matching-charts.js';
 import { buildSongResults } from '../../matching/song-results.js';
 
 // 홈 03 구간(NSU-188) '왜?' 상자의 그래프 두 개(음악 유사도, 순위). 색은 track-matching.css의 .mc-* 클래스가 정합니다
@@ -8,89 +19,149 @@ import { buildSongResults } from '../../matching/song-results.js';
 // 상위 10곡 (추천 결과 체험 데이터와 같은 값)
 const TOP10 = buildSongResults(new Date(0)).items.slice(0, 10);
 
-// ── 음악 유사도: 고른 조건과 곡을 숫자 묶음으로 바꿔 방향을 비교 (평면에 줄여 그린 예시) ──
-const ORIGIN = [176, 236];
-const RADIUS = 196;
-// 숫자 묶음 칸 7개 (가운데는 …)
-const CELLS = [0, 1, 2, 3, 4, 5, 6];
+// ── 음악 유사도: 영어 문구와 곡 소리가 CLAP의 글 인코더·소리 인코더를 거쳐 같은 공간의 화살표가 되고, 둘 사이 각도(θ)를 봄 ──
+// (평면에 줄여 그린 예시. Figma '홈 03 음악 유사도 그림 시안')
+const ORIGIN = [200, 340];
+const RADIUS = 222;
+const NEEDLE_END = CONDITION_ANGLE + SONG_OFFSETS[0];
+const NEEDLE_DELAY_MS = 300;
+const PHRASE_LINES = wrapWords(SAMPLE.keyphrase, 16, 3);
 
-function Cells({ x, y, kind }) {
-  return CELLS.map((k) =>
-    k === 3 ? (
-      <text
-        key={k}
-        x={x + k * 12 + 6}
-        y={y + 12}
-        textAnchor="middle"
-        className={`mc-${kind}-text`}
-      >
-        …
-      </text>
-    ) : (
-      <rect
-        key={k}
-        x={x + k * 12}
-        y={y}
-        width="12"
-        height="16"
-        className={`mc-cell mc-${kind}-cell is-${k % 3}`}
-      />
-    ),
-  );
-}
-
-// 곡 소리 모양 (그림용, 정해진 모양)
-function soundPath(left, right, axis) {
-  const points = [];
-  for (let i = 0; i <= 180; i += 1) {
-    const x = left + ((right - left) * i) / 180;
-    const env = 0.5 + 0.5 * Math.abs(Math.sin((i / 180) * Math.PI * 3.2));
-    const a = (0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31))) * 14 * env;
-    points.push([Math.round(x * 10) / 10, Math.round((i % 2 ? axis + a : axis - a) * 10) / 10]);
+// 곡 1분 하이라이트 파형 (세로 막대)
+function soundBars(left, right, axis) {
+  let d = '';
+  for (let i = 0; i <= 70; i += 1) {
+    const x = Math.round((left + ((right - left) * i) / 70) * 10) / 10;
+    const env = 0.5 + 0.5 * Math.abs(Math.sin((i / 70) * Math.PI * 3.2));
+    const a = Math.round((0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31))) * 11 * env * 10) / 10;
+    d += `M${x} ${axis - a}V${axis + a}`;
   }
-  return polyline(points);
+  return d;
 }
 
-export function SimilarityChart() {
+// 사용자가 '동작 줄이기'를 켜 두었는지 확인
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+// 1위 곡 화살표(바늘)가 각도 angle을 가리킬 때의 자리들
+function needleParts(angle) {
+  return {
+    top: polar(ORIGIN, angle, RADIUS),
+    label: polar(ORIGIN, angle + 9, RADIUS * 0.62),
+    arcTo: polar(ORIGIN, angle, 62),
+    theta: polar(ORIGIN, (CONDITION_ANGLE + angle) / 2, 78),
+  };
+}
+
+// active: 음악 유사도 장면에 들어와 있는지. 들어올 때마다 1위 화살표가 계기판 바늘처럼 위에서 내려와 멈추고,
+// 멈춘 뒤에 곡 이름과 음악 유사도가 나타남. 움직임 줄이기면 처음부터 멈춘 모습
+export function SimilarityChart({ active = false }) {
+  const svgRef = useRef(null);
   const [ox, oy] = ORIGIN;
-  // 왼쪽 상자에는 고른 조건 중 두 가지(행사 종류, 장르)만 줄여 보여 줌
+
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return undefined;
+    const line = svg.querySelector('.mc-song-line');
+    const head = svg.querySelector('.mc-song-top');
+    const rank = svg.querySelector('.mc-needle-rank');
+    const value = svg.querySelector('.mc-needle-value');
+    const arc = svg.querySelector('.mc-arc');
+    const thetaText = svg.querySelector('.mc-needle-theta');
+    const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 62);
+    const place = (angle) => {
+      const { top, label, arcTo, theta } = needleParts(angle);
+      line.setAttribute('d', `M${ox} ${oy}L${top[0]} ${top[1]}`);
+      head.setAttribute('x', top[0] - 6);
+      head.setAttribute('y', top[1] - 6);
+      rank.setAttribute('x', label[0]);
+      rank.setAttribute('y', label[1]);
+      value.setAttribute('x', label[0]);
+      value.setAttribute('y', label[1] + 16);
+      arc.setAttribute('d', `M${arcFrom[0]} ${arcFrom[1]} A62 62 0 0 0 ${arcTo[0]} ${arcTo[1]}`);
+      thetaText.setAttribute('x', theta[0]);
+      thetaText.setAttribute('y', theta[1] + 4);
+    };
+    if (!active || prefersReducedMotion()) {
+      place(NEEDLE_END);
+      svg.classList.add('is-settled');
+      return undefined;
+    }
+    svg.classList.remove('is-settled');
+    place(NEEDLE_START);
+    let frame = 0;
+    let start = 0;
+    const tick = (now) => {
+      if (!start) start = now;
+      const t = now - start - NEEDLE_DELAY_MS;
+      place(needleAngle(t));
+      if (t >= NEEDLE_MS) {
+        svg.classList.add('is-settled');
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [active, ox, oy]);
+
   const kinds = SAMPLE.conditions.slice(0, 2).map(([, value]) => value);
   const conditionEnd = polar(ORIGIN, CONDITION_ANGLE, RADIUS);
-  const top = polar(ORIGIN, CONDITION_ANGLE + SONG_OFFSETS[0], RADIUS);
-  const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 58);
-  const arcTo = polar(ORIGIN, CONDITION_ANGLE + SONG_OFFSETS[0], 58);
-  const theta = polar(ORIGIN, CONDITION_ANGLE + SONG_OFFSETS[0] / 2, 70);
-  const guideFrom = polar(ORIGIN, 8, RADIUS);
-  const guideTo = polar(ORIGIN, 88, RADIUS);
-  const label = polar(ORIGIN, CONDITION_ANGLE + SONG_OFFSETS[0] + 9, RADIUS * 0.62);
+  const { top, arcTo, theta, label } = needleParts(NEEDLE_END);
+  const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 62);
+  const guideFrom = polar(ORIGIN, 4, RADIUS);
+  const guideTo = polar(ORIGIN, 86, RADIUS);
   const grid = [];
-  for (let x = ox; x < 452; x += 28) for (let y = 24; y <= oy; y += 28) grid.push([x, y]);
+  for (let x = ox; x < 440; x += 26) for (let y = 40; y <= oy; y += 26) grid.push([x, y]);
   // 화살촉
   const rad = (CONDITION_ANGLE * Math.PI) / 180;
   const [ex, ey] = conditionEnd;
-  const bx = ex - 10 * Math.cos(rad);
-  const by = ey + 10 * Math.sin(rad);
-  const head = `${ex},${ey} ${bx + 5 * Math.sin(rad)},${by + 5 * Math.cos(rad)} ${bx - 5 * Math.sin(rad)},${by - 5 * Math.cos(rad)}`;
+  const bx = ex - 11 * Math.cos(rad);
+  const by = ey + 11 * Math.sin(rad);
+  const arrowHead = `${ex},${ey} ${bx + 5 * Math.sin(rad)},${by + 5 * Math.cos(rad)} ${bx - 5 * Math.sin(rad)},${by - 5 * Math.cos(rad)}`;
+  const down = (x, y1, y2) => (
+    <>
+      <path
+        d={`M${x} ${y1}V${y2 - 4}`}
+        className="mc-axis"
+      />
+      <path
+        d={`M${x} ${y2}l-4 -6h8z`}
+        className="mc-axis-fill"
+      />
+    </>
+  );
 
   return (
     <svg
-      className="mc-chart"
-      viewBox="0 0 460 396"
+      ref={svgRef}
+      className="mc-chart is-settled"
+      viewBox="0 0 460 420"
       role="img"
-      aria-label={`고른 조건과 1위 곡 ${SAMPLE.song.title}을 숫자 묶음으로 바꿔 방향을 비교한 그림. 방향이 가까울수록 음악 유사도가 높아요.`}
+      aria-label={`고른 조건으로 만든 영어 문구와 1위 곡 ${SAMPLE.song.title}의 1분 하이라이트를 CLAP의 글 인코더와 소리 인코더가 같은 공간의 방향으로 바꿔 비교한 그림. 방향 사이 각도가 작을수록 음악 유사도가 높아요.`}
     >
+      {/* 오른쪽: 같은 공간 */}
+      <rect
+        x="176"
+        y="20"
+        width="270"
+        height="356"
+        rx="14"
+        className="mc-space"
+      />
       {grid.map(([x, y]) => (
         <rect
           key={`${x}-${y}`}
-          x={x - 1.5}
-          y={y - 1.5}
-          width="3"
-          height="3"
+          x={x - 1}
+          y={y - 1}
+          width="2"
+          height="2"
           className="mc-grid"
         />
       ))}
       <path
-        d={`M${ox} ${oy}H452M${ox} ${oy}V18`}
+        d={`M${ox} ${oy}H436M${ox} ${oy}V44`}
         className="mc-axis"
       />
       <path
@@ -99,15 +170,15 @@ export function SimilarityChart() {
       />
       {SONG_OFFSETS.slice(1).map((offset, i) => {
         const [x, y] = polar(ORIGIN, CONDITION_ANGLE + offset, RADIUS);
-        const [lx, ly] = polar(ORIGIN, CONDITION_ANGLE + offset, RADIUS + 14);
+        const [lx, ly] = polar(ORIGIN, CONDITION_ANGLE + offset, RADIUS + 13);
         const item = TOP10[i + 1];
         return (
           <g key={offset}>
             <rect
-              x={x - 4}
-              y={y - 4}
-              width="8"
-              height="8"
+              x={x - 3.5}
+              y={y - 3.5}
+              width="7"
+              height="7"
               className="mc-song-other"
             >
               <title>{`${item.rank}위 ${item.music.title} 음악 유사도 ${item.musicSimilarity}`}</title>
@@ -128,12 +199,12 @@ export function SimilarityChart() {
         className="mc-condition-line"
       />
       <polygon
-        points={head}
+        points={arrowHead}
         className="mc-condition-fill"
       />
       <text
         x={ex + 8}
-        y={ey + 20}
+        y={ey + 16}
         className="mc-condition-text is-bold"
       >
         고른 조건
@@ -153,7 +224,7 @@ export function SimilarityChart() {
         x={label[0]}
         y={label[1]}
         textAnchor="end"
-        className="mc-song-text is-bold"
+        className="mc-song-text is-bold mc-needle-rank"
       >
         1위
       </text>
@@ -161,67 +232,74 @@ export function SimilarityChart() {
         x={label[0]}
         y={label[1] + 16}
         textAnchor="end"
-        className="mc-ink is-bold"
+        className="mc-ink is-bold mc-needle-value"
       >
         {SAMPLE.song.title} {SAMPLE.similarity}
       </text>
       <path
-        d={`M${arcFrom[0]} ${arcFrom[1]} A58 58 0 0 0 ${arcTo[0]} ${arcTo[1]}`}
+        d={`M${arcFrom[0]} ${arcFrom[1]} A62 62 0 0 0 ${arcTo[0]} ${arcTo[1]}`}
         className="mc-arc"
       />
       <text
         x={theta[0]}
         y={theta[1] + 4}
         textAnchor="middle"
-        className="mc-ink is-bold is-13"
+        className="mc-ink is-bold is-13 mc-needle-theta"
       >
         θ
       </text>
+      <circle
+        cx={ox}
+        cy={oy}
+        r="3.5"
+        className="mc-dot"
+      />
       <text
-        x="448"
-        y="34"
+        x="436"
+        y="42"
         textAnchor="end"
         className="mc-ink is-bold"
       >
         θ가 작을수록
       </text>
       <text
-        x="448"
-        y="50"
+        x="436"
+        y="59"
         textAnchor="end"
         className="mc-ink is-bold"
       >
         음악 유사도가 높아요
       </text>
-      <circle
-        cx={ox}
-        cy={oy}
-        r="3"
-        className="mc-dot"
-      />
-
-      {/* 왼쪽: 고른 조건 → 영어 문구 → 숫자 묶음 */}
       <text
-        x="14"
-        y="140"
-        textAnchor="middle"
-        transform="rotate(-90 14 140)"
-        className="mc-ink is-bold"
+        x="436"
+        y="366"
+        textAnchor="end"
+        className="mc-muted is-bold"
+      >
+        같은 공간
+      </text>
+
+      {/* 왼쪽 위: 고른 조건 → 영어 문구 → 글 인코더 */}
+      <text
+        x="16"
+        y="30"
+        className="mc-muted is-bold"
       >
         &lt; 고른 조건 &gt;
       </text>
       {kinds.map((kind, i) => (
         <g key={kind}>
           <rect
-            x="28"
-            y={60 + i * 34}
-            width="110"
+            x="16"
+            y={38 + i * 30}
+            width="140"
             height="26"
+            rx="6"
             className="mc-chip"
           />
           <text
-            x="83"
-            y={77 + i * 34}
+            x="86"
+            y={55 + i * 30}
             textAnchor="middle"
             className="mc-ink"
           >
@@ -229,128 +307,122 @@ export function SimilarityChart() {
           </text>
         </g>
       ))}
-      <path
-        d="M83 122V134"
-        className="mc-axis"
-      />
-      <path
-        d="M83 138l-4 -6h8z"
-        className="mc-axis-fill"
-      />
+      {down(86, 98, 113)}
       <rect
-        x="28"
-        y="142"
-        width="110"
-        height="40"
+        x="16"
+        y="116"
+        width="140"
+        height="56"
+        rx="8"
         className="mc-phrase"
       />
-      <text
-        x="83"
-        y="159"
-        textAnchor="middle"
-        className="mc-condition-text is-bold"
+      <g
+        className="mc-icon is-condition"
+        transform="translate(22 122) scale(0.6667)"
       >
-        영어 문구로
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <path d="M14 2v6h6M8 13h8M8 17h6" />
+      </g>
+      <text
+        lang="en"
+        className="mc-condition-text is-phrase"
+      >
+        {PHRASE_LINES.map((text, i) => (
+          <tspan
+            key={text}
+            x="42"
+            y={132 + i * 15}
+          >
+            {text}
+          </tspan>
+        ))}
+      </text>
+      {down(86, 176, 191)}
+      <rect
+        x="26"
+        y="188"
+        width="120"
+        height="146"
+        rx="10"
+        className="mc-clap-box"
+      />
+      <path
+        d="M38 196H134L118 226H54Z"
+        className="mc-encoder is-condition"
+      />
+      <text
+        x="86"
+        y="215"
+        textAnchor="middle"
+        className="mc-encoder-text is-condition"
+      >
+        글 인코더
       </text>
       <text
-        x="83"
-        y="175"
+        x="86"
+        y="266"
         textAnchor="middle"
-        className="mc-condition-text is-bold"
+        className="mc-ink is-bold is-13"
       >
-        바꿔요
+        CLAP
       </text>
       <path
-        d="M83 186V200"
+        d="M54 296H118L134 326H38Z"
+        className="mc-encoder is-song"
+      />
+      <text
+        x="86"
+        y="315"
+        textAnchor="middle"
+        className="mc-encoder-text is-song"
+      >
+        소리 인코더
+      </text>
+      <path
+        d={`M136 211C160 211 170 300 ${ox - 6} ${oy - 4}`}
+        className="mc-condition-dash"
+      />
+      <path
+        d={`M136 311C160 311 170 336 ${ox - 6} ${oy}`}
+        className="mc-song-dash"
+      />
+
+      {/* 왼쪽 아래: 1위 곡의 1분 하이라이트 → 소리 인코더 */}
+      <path
+        d="M86 352V338"
         className="mc-axis"
       />
       <path
-        d="M83 204l-4 -6h8z"
+        d="M86 333l-4 6h8z"
         className="mc-axis-fill"
       />
-      <Cells
-        x={40}
-        y={210}
-        kind="condition"
-      />
+      <g
+        className="mc-icon is-song"
+        transform="translate(2 364) scale(0.6667)"
+      >
+        <path d="M9 18V5l12-2v13" />
+        <circle
+          cx="6"
+          cy="18"
+          r="3"
+        />
+        <circle
+          cx="18"
+          cy="16"
+          r="3"
+        />
+      </g>
       <path
-        d={`M126 218H${ox - 8}`}
-        className="mc-condition-dash"
-      />
-
-      {/* 아래: 1위 곡의 1분 하이라이트 → 숫자 묶음 */}
-      <path
-        d={soundPath(ox, 452, 318)}
+        d={soundBars(24, 156, 372)}
         className="mc-sound"
       />
-      {Array.from({ length: 11 }, (_, k) => {
-        const x = Math.round((ox + ((452 - ox) * (k + 1)) / 12) * 10) / 10;
-        return (
-          <path
-            key={x}
-            d={`M${x} 298V338`}
-            className="mc-frame"
-          />
-        );
-      })}
       <text
-        x="314"
-        y="356"
+        x="86"
+        y="404"
         textAnchor="middle"
         className="mc-ink is-bold"
       >
         &lt; 1위 곡의 1분 하이라이트 &gt;
-      </text>
-      <path
-        d="M314 294V282"
-        className="mc-axis"
-      />
-      <path
-        d="M314 277l-4 6h8z"
-        className="mc-axis-fill"
-      />
-      <Cells
-        x={272}
-        y={258}
-        kind="song"
-      />
-      <path
-        d={`M314 256L${top[0]} ${top[1] + 8}`}
-        className="mc-song-dash"
-      />
-
-      {/* 범례 */}
-      <rect
-        x="0.5"
-        y="368.5"
-        width="459"
-        height="26"
-        className="mc-chip"
-      />
-      {[12, 24, 48].map((x) => (
-        <rect
-          key={x}
-          x={x}
-          y="374"
-          width="12"
-          height="14"
-          className="mc-legend-cell"
-        />
-      ))}
-      <text
-        x="42"
-        y="386"
-        textAnchor="middle"
-        className="mc-ink"
-      >
-        …
-      </text>
-      <text
-        x="66"
-        y="386"
-        className="mc-ink"
-      >
-        = 조건이나 곡 하나를 요약한 숫자 묶음 (CLAP이 만들어요)
       </text>
     </svg>
   );

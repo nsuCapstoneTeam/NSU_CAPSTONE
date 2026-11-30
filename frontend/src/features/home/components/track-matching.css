@@ -362,7 +362,6 @@
 }
 .mc-axis,
 .mc-guide,
-.mc-frame,
 .mc-arc {
   fill: none;
   stroke: var(--muted);
@@ -378,10 +377,6 @@
 .mc-guide {
   stroke-dasharray: 2 5;
 }
-.mc-frame {
-  stroke-dasharray: 2 3;
-  stroke-opacity: 0.6;
-}
 .mc-arc {
   stroke: var(--ink);
   stroke-width: 1.4;
@@ -392,10 +387,6 @@
 .mc-chip {
   fill: var(--surface);
   stroke: var(--line);
-}
-.mc-legend-cell {
-  fill: none;
-  stroke: var(--ink);
 }
 .mc-song-other {
   fill: var(--ink);
@@ -422,6 +413,50 @@
 .mc-song-dash {
   stroke: var(--blue);
 }
+/* 음악 유사도 그림: 같은 공간 상자, CLAP 상자와 두 인코더(깔때기), 아이콘 */
+.mc-space {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+.mc-clap-box {
+  fill: none;
+  stroke: var(--muted);
+  stroke-opacity: 0.6;
+  stroke-dasharray: 3 3;
+}
+.mc-encoder.is-condition {
+  fill: var(--home-pink);
+}
+.mc-encoder.is-song {
+  fill: var(--blue);
+}
+.mc-encoder-text {
+  font-size: 12px;
+  font-weight: 800;
+}
+.mc-encoder-text.is-condition {
+  fill: #ffffff;
+}
+.mc-encoder-text.is-song {
+  fill: var(--surface);
+}
+.mc-icon {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mc-icon.is-condition {
+  stroke: var(--home-pink);
+}
+.mc-icon.is-song {
+  stroke: var(--blue);
+}
+.mc-condition-text.is-phrase {
+  font-weight: 600;
+}
 .mc-phrase {
   fill: var(--surface);
   stroke: var(--home-pink);
@@ -439,26 +474,6 @@
 .mc-song-text {
   fill: var(--blue);
 }
-.mc-condition-cell {
-  fill: var(--home-pink);
-  stroke: var(--home-pink);
-}
-.mc-song-cell {
-  fill: var(--blue);
-  stroke: var(--blue);
-}
-.mc-cell {
-  stroke-opacity: 0.6;
-}
-.mc-cell.is-0 {
-  fill-opacity: 0.15;
-}
-.mc-cell.is-1 {
-  fill-opacity: 0.25;
-}
-.mc-cell.is-2 {
-  fill-opacity: 0.35;
-}
 .mc-condition-text,
 .mc-song-text {
   font-size: 12px;
@@ -466,12 +481,22 @@
 .mc-sound {
   fill: none;
   stroke: var(--blue);
-  stroke-opacity: 0.8;
+  stroke-width: 1.2;
 }
 /* 리듬 */
 .mc-panel {
   fill: var(--soft);
   stroke: var(--line);
+}
+
+/* 음악 유사도 그림: 1위 화살표(바늘)가 멈춘 뒤 곡 이름과 값이 나타남 (matching-charts.jsx SimilarityChart) */
+/* 사라질 때는 바로, 나타날 때만 천천히 */
+.mc-needle-value {
+  opacity: 0;
+}
+.mc-chart.is-settled .mc-needle-value {
+  opacity: 1;
+  transition: opacity 0.3s ease;
 }
 
 /* 순위 그래프 */
