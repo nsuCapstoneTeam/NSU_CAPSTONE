@@ -20,6 +20,7 @@ import recordLight from '../../../assets/home-turntable/record-light.svg';
 import recordLightOn from '../../../assets/home-turntable/record-light-on.svg';
 import { MATCHING_SAMPLE } from '../matching-sample.js';
 import { CD_PLANE, CD_UPRIGHT_SCALE, CD_WAVE_INNER, PART_CENTERS, cdWaveBars } from '../turntable-scenes.js';
+import PlatterUnroll from './platter-unroll.jsx';
 
 // 부품 그림 (Figma 턴테이블 생성기에서 부품마다 뽑은 SVG, 500×700). on = 강조색 그림
 const ART = {
@@ -74,6 +75,7 @@ function CdWave() {
 // 턴테이블 부품 한 층 (NSU-188). 라이트·다크 그림과 강조 그림을 겹쳐 두고 CSS로 하나만 보여 줍니다.
 // lift: 위로 띄우는 높이(px), on: 강조, dim: 흐리게, hidden: 숨김 (톤암은 세 자리 중 하나만 보임)
 // upright: 정면으로 세움 (레코드판만. CD 가운데를 축으로 세로로 CD_UPRIGHT_SCALE배)
+// unroll: 플래터를 16칸 띠로 풀었다 감는 움직임을 켬 (리듬 장면)
 // still: 좁은 화면에서 글 블록 위에 작게 놓는 그림 (카메라 없음)
 export default function TurntableLayer({
   part,
@@ -83,6 +85,7 @@ export default function TurntableLayer({
   hidden = false,
   still = false,
   upright = false,
+  unroll = false,
 }) {
   const art = ART[part];
   const className = [
@@ -136,6 +139,7 @@ export default function TurntableLayer({
         decoding="async"
       />
       {part === 'record' && <CdWave />}
+      {part === 'platter' && !still && <PlatterUnroll playing={unroll} />}
     </div>
   );
 }

@@ -192,6 +192,55 @@
   }
 }
 
+/* 리듬 장면 플래터 16칸 (platter-unroll.jsx): 풀려 있는 동안만 칸 모양을 보이고 플래터 그림은 숨김 */
+.tt-unroll {
+  --unroll-fill: #ffffff;
+  --unroll-line: #0866df;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .tt-unroll {
+  --unroll-fill: #1c2d48;
+  --unroll-line: #8fd3ff;
+}
+.tt-unroll-shape {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.tt-unroll.is-open .tt-unroll-shape {
+  opacity: 1;
+}
+.tt-layer > img.tt-art:not(.is-accent) {
+  transition: opacity 0.2s ease;
+}
+.stage-track-matching .tt-layer.is-unrolled > img.tt-art {
+  opacity: 0;
+}
+.tt-unroll-cell {
+  fill: var(--unroll-fill);
+  stroke: var(--unroll-line);
+  stroke-opacity: 0.55;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.tt-unroll-mark {
+  fill: var(--muted);
+}
+.tt-unroll-mark.is-beat {
+  fill: var(--blue);
+}
+.tt-unroll-spindle {
+  fill: var(--unroll-line);
+}
+.tt-unroll-needle {
+  stroke: var(--home-pink);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.tt-unroll-hit,
+.tt-unroll-ball {
+  fill: var(--home-pink);
+}
+
 /* 부품 옆 짧은 표시: 카메라가 멈춘 뒤 나타남 */
 .tt-tag {
   position: absolute;

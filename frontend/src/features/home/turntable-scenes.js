@@ -41,6 +41,9 @@ export const CD_PLANE = [1.679, 0.839, -1.679, 0.839, 239.93, 473.94];
 export const CD_RADIUS = 42;
 export const CD_LABEL_RADIUS = 14;
 
+// 플래터 윗면 좌표계 (CD_PLANE과 같은 기울기, 원점은 플래터 가운데). Figma 생성기 값
+export const PLATTER_PLANE = [1.679, 0.839, -1.679, 0.839, 239.93, 477.64];
+
 // 무대 바닥 좌표계. 바닥 위 점 (x, y)를 턴테이블 그림 좌표로 바꾸는 SVG matrix
 // CD_PLANE과 같은 기울기이고, 원점은 바닥판 가운데 바로 아래 바닥
 export const FLOOR_PLANE = [1.679, 0.839, -1.679, 0.839, 250, 551.6];
@@ -91,10 +94,7 @@ export const SCENES = [
     focus: 'platter',
     zoom: 2.1,
     on: ['platter'],
-    tags: [
-      ['16칸 = 한 마디', 1010, 255],
-      ['박 있는 칸 10개', 1010, 640],
-    ],
+    tags: [],
   },
   {
     key: 'tempo',

@@ -135,6 +135,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   dim={isDimmed(current, part)}
                   hidden={Boolean(slot) && slot !== arm}
                   upright={isUpright(current, part)}
+                  unroll={current.key === 'rhythm' && part === 'platter'}
                 />
               ))}
             </div>
