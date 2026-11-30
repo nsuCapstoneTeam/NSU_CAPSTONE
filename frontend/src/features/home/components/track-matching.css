@@ -192,7 +192,7 @@
   }
 }
 
-/* 리듬 장면 플래터 16칸 (platter-unroll.jsx): 풀려 있는 동안만 칸 모양을 보이고 플래터 그림은 숨김 */
+/* 리듬 장면 플래터 그래프 (platter-unroll.jsx): 보이는 동안 플래터 그림은 숨김 */
 .tt-unroll {
   --unroll-fill: #ffffff;
   --unroll-line: #0866df;
@@ -222,19 +222,8 @@
   stroke-width: 1;
   stroke-linejoin: round;
 }
-.tt-unroll-mark {
-  fill: var(--muted);
-}
-.tt-unroll-mark.is-beat {
-  fill: var(--blue);
-}
 .tt-unroll-spindle {
   fill: var(--unroll-line);
-}
-.tt-unroll-needle {
-  stroke: var(--home-pink);
-  stroke-width: 2;
-  stroke-linecap: round;
 }
 .tt-unroll-hit,
 .tt-unroll-ball {
@@ -250,6 +239,7 @@
   fill-opacity: 0.08;
 }
 .tt-unroll-axis {
+  fill: none;
   stroke: var(--muted);
   stroke-opacity: 0.6;
   stroke-width: 1;

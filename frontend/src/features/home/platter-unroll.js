@@ -1,7 +1,6 @@
 // 홈 03 리듬 장면(NSU-188): 플래터를 16칸 띠로 풀어 직사각형으로 만들었다가 다시 원으로 감는 모양과 시간 계산
 // 모양은 플래터를 정면에서 본 평면에서 계산하고(가운데 0,0, 단위 px), 세로를 UNROLL_SQUASH배로 눌러 플래터 윗면에 눕힙니다.
 // 플래터 윗면은 화면과 나란한 타원이라(CD_PLANE과 같은 기울기) 이렇게 누르면 그림과 꼭 겹칩니다.
-import { beatX, waveY } from './matching-charts.js';
 import { CD_UPRIGHT_SCALE, PLATTER_PLANE } from './turntable-scenes.js';
 
 const UNIT = PLATTER_PLANE[0] * Math.SQRT2;
@@ -31,12 +30,12 @@ const WRAP_DEG = FIRST_CELL_DEG + 180 - 180 / CELLS;
 const OPEN_DEG = 270;
 
 // 장면에 들어올 때 한 번 나아가는 순서와 길이(한 마디 bar 밀리초 기준).
-// 바늘 1마디 → 풀림 → 커짐(그래프가 나타남). 나갈 때는 커짐·풀림만 거꾸로 돌아가고 바늘은 건너뜀
+// 원 위에서 그래프 1마디(공이 한 바퀴) → 풀림 → 커짐. 나갈 때는 커짐·풀림만 거꾸로 돌아감
 export function unrollTimeline(bar) {
-  const needle = [0, bar];
-  const open = [needle[1], needle[1] + Math.round(bar * 0.4)];
+  const hold = [0, bar];
+  const open = [hold[1], hold[1] + Math.round(bar * 0.4)];
   const zoom = [open[1], open[1] + Math.round(bar * 0.24)];
-  return { needle, open, zoom, end: zoom[1] };
+  return { hold, open, zoom, end: zoom[1] };
 }
 const HIT_MS = 220;
 
@@ -95,12 +94,6 @@ export function chartLayout() {
   return { left, right, top, bottom, axis, amp, numberY: round1(bottom - 9) };
 }
 
-// 그래프 위 칸 p(1~16)의 물결 위 점
-export function chartWavePoint(p) {
-  const { left, right, axis, amp } = chartLayout();
-  return [beatX(p, left, right), waveY(p, axis, amp)];
-}
-
 // n번째 칸(0부터)의 가운데 가로 위치
 export function cellMiddle(i) {
   return (i + 0.5) / CELLS - 0.5;
@@ -117,31 +110,72 @@ export function cellPath(i, k, z = 0, steps = 4) {
 }
 
 // 나아간 정도 x(밀리초, 0~timeline.end)에 보일 모양
-// k: 감긴 정도(1 원, 0 직사각형), z: 커진 정도, chart: 그래프 보임(0~1), open: 플래터 그림을 숨길지
-// needle: 바늘 각도(도). 들어오는 중(forward)일 때만 보이고, 나갈 때는 null
-export function unrollAt(x, timeline, forward = true) {
-  const { needle, open, zoom } = timeline;
+// k: 감긴 정도(1 원, 0 직사각형), z: 커진 정도, numbers: 칸 번호 보임(0~1, 다 커졌을 때만)
+export function unrollAt(x, timeline) {
+  const { open, zoom } = timeline;
   const part = ([from, to]) => Math.min(1, Math.max(0, (x - from) / (to - from)));
   const k = 1 - smooth(part(open));
   const z = smooth(part(zoom));
-  return {
-    k,
-    z,
-    chart: Math.min(1, Math.max(0, (z - 0.6) / 0.4)),
-    open: x > open[0],
-    needle: forward && x < needle[1] ? FIRST_CELL_DEG + 360 * part(needle) : null,
-  };
+  return { k, z, numbers: Math.min(1, Math.max(0, (z - 0.6) / 0.4)) };
 }
 
 // 다음 프레임의 x. 들어와 있으면(playing) 끝까지 나아가고, 나가면 거꾸로 돌아감.
-// 거꾸로 돌아가다 바늘 구간에 닿으면 바로 0 (바늘은 다시 돌지 않음)
+// 거꾸로 돌아가다 원 구간(hold)에 닿으면 바로 0
 export function nextUnroll(x, dt, playing, timeline) {
   if (playing) return Math.min(timeline.end, x + dt);
   const back = x - dt;
-  return back <= timeline.needle[1] ? 0 : back;
+  return back <= timeline.hold[1] ? 0 : back;
 }
 
-// 공이 있는 칸 p(0.5~16.5): 그래프가 다 보인 뒤 한 마디마다 되풀이
+// ── 띠 위의 리듬 그래프 ──
+// 그래프도 띠 좌표(s, t)로 그려 띠와 함께 감기고 풀림. 커진 직사각형에서는 chartLayout과 같은 자리
+// 원(k=1)에서는 1칸마다 한 번 출렁이는 촘촘한 물결, 띠(k=0)에서는 4칸마다 한 번(기본 박)
+const STRIP_WAVE = (() => {
+  const { bottom, axis, amp } = chartLayout();
+  return { axis: (bottom - axis) / ZOOM_H, amp: amp / ZOOM_H, period: 4 };
+})();
+const RING_WAVE = { axis: 0.6, amp: 0.16, period: 1 };
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// 감긴 정도 k일 때 물결의 기준선 높이(t), 높낮이(t), 한 번 출렁이는 칸 수
+export function waveShape(k) {
+  return {
+    axis: lerp(STRIP_WAVE.axis, RING_WAVE.axis, k),
+    amp: lerp(STRIP_WAVE.amp, RING_WAVE.amp, k),
+    period: lerp(STRIP_WAVE.period, RING_WAVE.period, k),
+  };
+}
+
+// 칸 p(0.5~16.5)의 띠 가로 위치
+export function cellToS(p) {
+  return (p - 0.5) / CELLS - 0.5;
+}
+
+// 물결 위 점 (그림 좌표). 1칸 가운데가 꼭대기
+export function wavePoint(p, k, z) {
+  const { axis, amp, period } = waveShape(k);
+  return stripPoint(cellToS(p), axis + amp * Math.cos((2 * Math.PI * (p - 1)) / period), k, z);
+}
+
+// 물결 전체 (SVG path)
+export function waveStripPath(k, z, steps = 192) {
+  const pts = [];
+  for (let j = 0; j <= steps; j += 1) pts.push(wavePoint(0.5 + (16 * j) / steps, k, z));
+  return `M${pts.map(([x, y]) => `${round1(x)} ${round1(y)}`).join('L')}`;
+}
+
+// 기준선 (SVG path)과 기준선 위 칸 p의 점 (박 동그라미 자리)
+export function axisStripPath(k, z, steps = 64) {
+  const { axis } = waveShape(k);
+  const pts = [];
+  for (let j = 0; j <= steps; j += 1) pts.push(stripPoint(-0.5 + j / steps, axis, k, z));
+  return `M${pts.map(([x, y]) => `${round1(x)} ${round1(y)}`).join('L')}`;
+}
+export function notePoint(p, k, z) {
+  return stripPoint(cellToS(p), waveShape(k).axis, k, z);
+}
+
+// 공이 있는 칸 p(0.5~16.5): 장면에 있는 동안 한 마디마다 되풀이
 export function ballAt(ms, bar) {
   return 0.5 + (16 * (((ms % bar) + bar) % bar)) / bar;
 }
@@ -151,17 +185,7 @@ export function glowAfter(ms) {
   return ms >= 0 && ms < HIT_MS ? 1 - ms / HIT_MS : 0;
 }
 
-// n번째 칸(0부터)이 짚히는 때. 바늘: 1칸 가운데에서 시작해 n/16 지점, 공: 칸 가운데 (n+0.5)/16 지점
-export function needleHitAt(i, timeline) {
-  const [from, to] = timeline.needle;
-  return from + ((to - from) * i) / CELLS;
-}
+// n번째 칸(0부터)을 공이 지나는 때: 칸 가운데 (n+0.5)/16 지점
 export function ballHitAt(i, bar) {
   return (bar * (i + 0.5)) / CELLS;
-}
-
-// 바늘 끝 (그림 좌표)
-export function needleTip(deg) {
-  const r = SPINDLE_R + MARK_T * (PLATTER_R - SPINDLE_R);
-  return [UNROLL_CENTER[0] + r * Math.cos(deg * RAD), UNROLL_CENTER[1] + r * Math.sin(deg * RAD) * UNROLL_SQUASH];
 }

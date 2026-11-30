@@ -1,34 +1,33 @@
 import { useEffect, useRef } from 'react';
 import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
-import { barMs, beatX, wavePath } from '../matching-charts.js';
+import { barMs, beatX } from '../matching-charts.js';
 import {
   CELLS,
-  MARK_T,
-  UNROLL_CENTER,
-  cellMiddle,
-  cellPath,
+  axisStripPath,
   ballAt,
   ballHitAt,
+  cellPath,
   chartLayout,
-  chartWavePoint,
   glowAfter,
-  needleHitAt,
-  needleTip,
   nextUnroll,
+  notePoint,
   stripPoint,
   unrollAt,
-  unrollPoint,
   unrollTimeline,
+  wavePoint,
+  waveStripPath,
 } from '../platter-unroll.js';
 
-// 리듬 장면에 들어오면 한 번: 바늘이 한 바퀴 돌며 칸을 짚고 → 플래터가 16칸 띠로 풀려 직사각형이 되고
-// → 직사각형이 커지며 안에 리듬 그래프가 나타남. 그래프를 보여 주는 동안 공이 한 마디(샘플 곡 BPM 98)마다 물결을 타고 지나감.
-// 장면을 떠나면 그래프가 사라지고 작아져 다시 원으로 감김 (platter-unroll.js)
+// 리듬 장면에 들어오면: 플래터 위에 리듬 그래프(1칸마다 출렁이는 원형 물결, 박 동그라미)가 나타나고 공이 한 바퀴 돌며 박을 짚음
+// → 플래터가 그래프를 얹은 채 16칸 띠로 풀리고 → 띠가 커지며 물결이 4칸마다 한 번(기본 박)으로 바뀜.
+// 장면에 있는 동안 공은 한 마디(샘플 곡 BPM 98)마다 물결을 타고 지나감. 떠나면 그래프를 얹은 채 다시 원으로 감김 (platter-unroll.js)
 const BAR_MS = barMs(SAMPLE.bpm);
 const TIMELINE = unrollTimeline(BAR_MS);
 const BEATS = SAMPLE.beats.map((b) => b === 1);
 const CELL_IDS = Array.from({ length: CELLS }, (_, i) => i);
 const BEAT_IDS = CELL_IDS.filter((i) => BEATS[i]);
+// 4칸마다 오는 기본 박 칸(1, 5, 9, 13칸)
+const BASE_IDS = [0, 4, 8, 12];
 const CHART = chartLayout();
 
 function prefersReducedMotion() {
@@ -37,12 +36,11 @@ function prefersReducedMotion() {
 
 const fmt = (v) => Math.round(v * 10) / 10;
 
-// 리듬 장면의 플래터 16칸 (NSU-188). 플래터 그림 위에 겹쳐 그리고, 풀려 있는 동안만 플래터 그림을 숨깁니다.
-// 모양이 바뀌는 칸(path d)과 점 자리는 requestAnimationFrame으로 바꿉니다. playing: 리듬 장면에 들어와 있는지.
-// 움직임 줄이기면 들어올 때 그래프를 바로 보여 주고, 나갈 때 바로 원으로 돌아갑니다(바늘·공 없음).
+// 리듬 장면의 플래터 그래프 (NSU-188). 플래터 그림 위에 겹쳐 그리고, 보이는 동안 플래터 그림을 숨깁니다.
+// 모양이 바뀌는 칸·물결(path d)과 점 자리는 requestAnimationFrame으로 바꿉니다. playing: 리듬 장면에 들어와 있는지.
+// 움직임 줄이기면 들어올 때 펼쳐진 그래프를 바로 보여 주고, 나갈 때 바로 원래 플래터로 돌아갑니다(공 없음).
 export default function PlatterUnroll({ playing }) {
   const svgRef = useRef(null);
-
   // 나아간 정도(밀리초). 장면을 오가도 이어지도록 ref에 둠
   const progress = useRef(0);
 
@@ -51,63 +49,57 @@ export default function PlatterUnroll({ playing }) {
     if (!svg) return undefined;
     const layer = svg.parentElement;
     const cells = [...svg.querySelectorAll('.tt-unroll-cell')];
-    const marks = [...svg.querySelectorAll('.tt-unroll-mark')];
-    const markGroup = svg.querySelector('.tt-unroll-marks');
-    const chart = svg.querySelector('.tt-unroll-chart');
+    const bands = [...svg.querySelectorAll('.tt-unroll-band')];
+    const notes = [...svg.querySelectorAll('.tt-unroll-note')];
     const hits = [...svg.querySelectorAll('.tt-unroll-hit')];
+    const wave = svg.querySelector('.tt-unroll-wave');
+    const axis = svg.querySelector('.tt-unroll-axis');
+    const numbers = svg.querySelector('.tt-unroll-numbers');
     const spindle = svg.querySelector('.tt-unroll-spindle');
-    const needle = svg.querySelector('.tt-unroll-needle');
     const ball = svg.querySelector('.tt-unroll-ball');
     let lastShape = '';
     let ballStart = null;
 
     const draw = (x, now, moving) => {
-      const state = unrollAt(x, TIMELINE, playing);
-      svg.classList.toggle('is-open', state.open);
-      layer?.classList.toggle('is-unrolled', state.open);
-      const shape = `${state.k} ${state.z}`;
+      const visible = playing || x > 0;
+      svg.classList.toggle('is-open', visible);
+      layer?.classList.toggle('is-unrolled', visible);
+      const { k, z, numbers: shown } = unrollAt(x, TIMELINE);
+      const shape = `${k} ${z}`;
       if (shape !== lastShape) {
         lastShape = shape;
-        cells.forEach((cell, i) => cell.setAttribute('d', cellPath(i, state.k, state.z)));
-        marks.forEach((mark, i) => {
-          const [mx, my] = stripPoint(cellMiddle(i), MARK_T, state.k, state.z);
-          mark.setAttribute('transform', `translate(${fmt(mx)} ${fmt(my)})`);
+        cells.forEach((cell, i) => cell.setAttribute('d', cellPath(i, k, z)));
+        bands.forEach((band) => band.setAttribute('d', cellPath(Number(band.dataset.cell), k, z)));
+        wave.setAttribute('d', waveStripPath(k, z));
+        axis.setAttribute('d', axisStripPath(k, z));
+        [...notes, ...hits].forEach((el) => {
+          const [nx, ny] = notePoint(Number(el.dataset.cell) + 1, k, z);
+          el.setAttribute('cx', fmt(nx));
+          el.setAttribute('cy', fmt(ny));
         });
-        const [sx, sy] = stripPoint(0, 0, state.k, state.z);
+        const [sx, sy] = stripPoint(0, 0, k, z);
         spindle.setAttribute('transform', `translate(${fmt(sx)} ${fmt(sy)})`);
-        markGroup.setAttribute('opacity', fmt(1 - state.chart));
-        chart.setAttribute('opacity', fmt(state.chart));
+        numbers.setAttribute('opacity', fmt(shown));
       }
-      if (state.needle === null || !moving) {
-        needle.setAttribute('opacity', '0');
-      } else {
-        const [nx, ny] = needleTip(state.needle);
-        needle.setAttribute('x2', fmt(nx));
-        needle.setAttribute('y2', fmt(ny));
-        needle.setAttribute('opacity', '1');
-      }
-      // 공: 그래프가 다 보인 뒤에만, 한 마디마다 되풀이
-      const showBall = moving && playing && x >= TIMELINE.end;
+      // 공: 장면에 있는 동안 한 마디마다 물결을 타고 지나감
+      const showBall = moving && playing;
       if (showBall && ballStart === null) ballStart = now;
       if (!showBall) ballStart = null;
       const ballMs = showBall ? (now - ballStart) % BAR_MS : null;
       if (ballMs === null) {
         ball.setAttribute('opacity', '0');
       } else {
-        const [bx, by] = chartWavePoint(ballAt(ballMs, BAR_MS));
+        const [bx, by] = wavePoint(ballAt(ballMs, BAR_MS), k, z);
         ball.setAttribute('transform', `translate(${fmt(bx)} ${fmt(by)})`);
         ball.setAttribute('opacity', '1');
       }
       hits.forEach((hit) => {
-        const i = Number(hit.dataset.cell);
-        let glow = 0;
-        if (hit.dataset.by === 'needle' && state.needle !== null && moving) glow = glowAfter(x - needleHitAt(i, TIMELINE));
-        if (hit.dataset.by === 'ball' && ballMs !== null) glow = glowAfter(ballMs - ballHitAt(i, BAR_MS));
+        const glow = ballMs === null ? 0 : glowAfter(ballMs - ballHitAt(Number(hit.dataset.cell), BAR_MS));
         hit.setAttribute('opacity', fmt(glow));
       });
     };
 
-    // 움직임 줄이기: 들어오면 그래프를 바로 보여 주고, 나가면 바로 원으로 (바늘·공 없음)
+    // 움직임 줄이기: 들어오면 펼쳐진 그래프를 바로, 나가면 바로 원래 플래터로 (공 없음)
     if (prefersReducedMotion()) {
       progress.current = playing ? TIMELINE.end : 0;
       draw(progress.current, 0, false);
@@ -133,9 +125,7 @@ export default function PlatterUnroll({ playing }) {
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
-  const [cx, cy] = UNROLL_CENTER;
-  const { left, right, top, bottom, axis, amp, numberY } = CHART;
-  const cellWidth = (right - left) / CELLS;
+  const { left, right, numberY } = CHART;
   return (
     <svg
       ref={svgRef}
@@ -150,51 +140,58 @@ export default function PlatterUnroll({ playing }) {
             d={cellPath(i, 1)}
           />
         ))}
-        <g className="tt-unroll-marks">
-          {CELL_IDS.map((i) => (
+        {BASE_IDS.map((i) => (
+          <path
+            key={i}
+            className="tt-unroll-band"
+            data-cell={i}
+            d={cellPath(i, 1)}
+          />
+        ))}
+        <path
+          className="tt-unroll-axis"
+          d={axisStripPath(1, 0)}
+        />
+        <path
+          className="tt-unroll-wave"
+          d={waveStripPath(1, 0)}
+        />
+        {BEAT_IDS.map((i) => {
+          const [nx, ny] = notePoint(i + 1, 1, 0);
+          return (
             <circle
               key={i}
-              className={BEATS[i] ? 'tt-unroll-mark is-beat' : 'tt-unroll-mark'}
-              r={BEATS[i] ? 2.4 : 1.2}
+              className="tt-unroll-note"
+              data-cell={i}
+              cx={fmt(nx)}
+              cy={fmt(ny)}
+              r={i % 4 === 0 ? 4.2 : 3}
             />
-          ))}
-        </g>
+          );
+        })}
+        {BEAT_IDS.map((i) => {
+          const [nx, ny] = notePoint(i + 1, 1, 0);
+          return (
+            <circle
+              key={`hit-${i}`}
+              className="tt-unroll-hit"
+              data-cell={i}
+              cx={fmt(nx)}
+              cy={fmt(ny)}
+              r={i % 4 === 0 ? 4.2 : 3}
+              opacity="0"
+            />
+          );
+        })}
         <circle
           className="tt-unroll-spindle"
           r="3"
         />
-        {/* 커진 직사각형 안의 리듬 그래프: 왼쪽 '왜?' 상자의 그래프와 같은 모양 (4칸마다 기본 박, 물결, 박 있는 칸) */}
+        {/* 칸 번호: 띠가 다 커졌을 때만 */}
         <g
-          className="tt-unroll-chart"
+          className="tt-unroll-numbers"
           opacity="0"
         >
-          {[1, 5, 9, 13].map((p) => (
-            <rect
-              key={p}
-              className="tt-unroll-band"
-              x={beatX(p, left, right) - cellWidth / 2}
-              y={top}
-              width={cellWidth}
-              height={bottom - top}
-            />
-          ))}
-          <path
-            className="tt-unroll-axis"
-            d={`M${left} ${axis}H${right}`}
-          />
-          <path
-            className="tt-unroll-wave"
-            d={wavePath(left, right, axis, amp)}
-          />
-          {BEAT_IDS.map((i) => (
-            <circle
-              key={i}
-              className="tt-unroll-note"
-              cx={beatX(i + 1, left, right)}
-              cy={axis}
-              r={i % 4 === 0 ? 4.2 : 3}
-            />
-          ))}
           {CELL_IDS.map((i) => (
             <text
               key={i}
@@ -207,47 +204,12 @@ export default function PlatterUnroll({ playing }) {
             </text>
           ))}
         </g>
-      </g>
-      <line
-        className="tt-unroll-needle"
-        x1={cx}
-        y1={cy}
-        x2={cx}
-        y2={cy}
-        opacity="0"
-      />
-      {BEAT_IDS.map((i) => {
-        const [x, y] = unrollPoint(cellMiddle(i), MARK_T, 1);
-        return (
-          <circle
-            key={`needle-${i}`}
-            className="tt-unroll-hit"
-            data-by="needle"
-            data-cell={i}
-            cx={fmt(x)}
-            cy={fmt(y)}
-            r="2.6"
-            opacity="0"
-          />
-        );
-      })}
-      {BEAT_IDS.map((i) => (
         <circle
-          key={`ball-${i}`}
-          className="tt-unroll-hit"
-          data-by="ball"
-          data-cell={i}
-          cx={beatX(i + 1, left, right)}
-          cy={axis}
-          r={i % 4 === 0 ? 4.2 : 3}
+          className="tt-unroll-ball"
+          r="4.2"
           opacity="0"
         />
-      ))}
-      <circle
-        className="tt-unroll-ball"
-        r="4.2"
-        opacity="0"
-      />
+      </g>
     </svg>
   );
 }
