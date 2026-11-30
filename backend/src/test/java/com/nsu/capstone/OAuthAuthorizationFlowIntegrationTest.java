@@ -208,15 +208,29 @@ class OAuthAuthorizationFlowIntegrationTest {
     }
 
     private void assertStalledProviderEndsAsUnavailable(Flow flow) throws Exception {
-        long startedAt = System.nanoTime();
-        String code = completeCallback(flow);
-        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+        MockHttpServletResponse callback;
+        long elapsedMillis;
+        List<JsonNode> lines;
+        try (LogCapture capture = LogCapture.start(environment)) {
+            long startedAt = System.nanoTime();
+            callback = callback(flow, flow.state(), flow.bindingCookie());
+            elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+            lines = capture.lines().stream().map(JSON::readTree).toList();
+        }
+        String code = queryParameters(locationOf(callback)).getFirst("code");
+        Assertions.assertNotNull(code);
 
         Assertions.assertTrue(
                 elapsedMillis < STALLED_PROVIDER_MILLIS - 500, "콜백이 read timeout 안에 끝나지 않았다: " + elapsedMillis + "ms");
         exchange(code, flow.bindingCookie())
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code", equalTo("OAUTH_PROVIDER_UNAVAILABLE")));
+        // 문의가 가장 많을 경로: 리다이렉트한 요청 ID로 WARN 실패 줄이 정확히 하나다(NSU-160)
+        List<JsonNode> found = failureLines(lines, callback.getHeader("X-Request-Id"));
+        Assertions.assertEquals(1, found.size(), "Provider 장애의 실패 줄 수");
+        Assertions.assertEquals("WARN", found.getFirst().path("level").asString());
+        Assertions.assertTrue(
+                found.getFirst().path("message").asString().contains("결과: OAUTH_PROVIDER_UNAVAILABLE, 경로: 결과 저장"));
     }
 
     @Test
@@ -611,6 +625,7 @@ class OAuthAuthorizationFlowIntegrationTest {
         }
         return mockMvc.perform(request)
                 .andExpect(status().is3xxRedirection())
+                .andExpect(header().doesNotExist("Set-Cookie"))
                 .andReturn()
                 .getResponse();
     }

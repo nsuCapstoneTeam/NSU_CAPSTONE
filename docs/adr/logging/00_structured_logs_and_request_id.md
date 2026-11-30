@@ -129,7 +129,7 @@
      - 오류 로그: 위 두 경로의 요청이 처리되는 동안 거치는 **모든 location**은 `error_log /dev/null;`로 오류 로그를 아무 데도 저장하지 않는다. 처음 고른 location만이 아니라 내부 리다이렉트로 다시 고른 location(`try_files`의 SPA fallback `/index.html`, `error_page` 대상, `rewrite … last`)도 포함한다. nginx는 내부 리다이렉트 뒤에도 원래 요청 줄(쿼리 포함)을 오류 로그에 붙인다(PR #231 리뷰 지적). nginx는 오류(upstream 시간 초과·연결 끊김은 `error`, 소켓을 만들지 못하는 자원 고갈은 `alert`)를 남기면서 쿼리가 든 원래 요청 줄을 붙이고, 그 줄은 가릴 수 없다. 레벨을 올리는 방식(`crit`)은 하한이라 `alert`·`emerg`가 남는다(설계 리뷰 6회차 지적). 이 두 경로의 장애는 접근 로그의 상태(502·504), `$upstream_status`, `$request_time`과 앱 로그로 본다. nginx 전체의 자원 고갈은 다른 경로의 오류 로그에도 같이 남으므로 알아챌 수 있다.
      - 확인(시연 서버를 열기 전): 두 location의 `error_log`가 `/dev/null`인지 설정에서 본다. 콜백을 처리하는 중에 upstream을 멈추거나 끊어 502·504를 내고, 콜백 location에서 upstream 소켓을 만들지 못하게(예: 낮은 `worker_rlimit_nofile`) 한 뒤, 가짜 `code`·`state`·결과 코드가 접근 로그와 오류 로그 어디에도 없는지 본다. 가짜 결과 코드로 결과 화면에 들어가 JS·CSS 요청을 실패시킨(파일을 빼거나 권한을 막은) 뒤에도 nginx 로그 전체에 그 코드가 없는지 본다. SPA fallback 파일(`/index.html`)을 읽지 못하게 한 상태로 가짜 결과 코드를 담아 결과 화면에 들어간 뒤에도 같다.
 10. **AI 서버 호출(NSU-63)은 `RequestIdInterceptor`를 AI client에만 붙인다.**
-    - `RequestIdInterceptor`(이 모듈의 public 타입은 이것과 S5의 `RequestIdExecutors` 둘이다)는 지금 요청의 ID를 `X-Request-Id`로 보낸다. 요청 스레드 밖에서는 헤더를 보내지 않는다.
+    - `RequestIdInterceptor`(이 모듈의 public 타입은 이것과 S5의 `RequestIdExecutors`, 지금 요청의 값만 `current()`로 내주는 `RequestId` 셋이다. `RequestId`는 NSU-160에서 OAuth 결과 화면 리다이렉트를 위해 공개했고, 헤더 이름과 MDC 키는 package-private로 남는다)는 지금 요청의 ID를 `X-Request-Id`로 보낸다. 요청 스레드 밖에서는 헤더를 보내지 않는다.
     - 전역 `RestClientCustomizer`로 붙이지 않는다. 그러면 자동 구성 builder를 쓰는 Resend 등 외부 업체에도 내부 ID가 간다.
     - 헤더가 없을 때 AI 서버의 동작(017 미결정 9번)과 017 문서의 상태 표기 불일치는 NSU-63이 AI 담당에게 확인한다.
 
@@ -172,12 +172,12 @@ AiRecommendClient aiRecommendClient(RestClient.Builder builder, AiServerProperti
 ### 타입 스케치
 
 ```java
-// global/logging/RequestId.java — package-private. 이름과 값의 주인
-final class RequestId {
+// global/logging/RequestId.java — public 클래스지만 공개 멤버는 current() 하나(NSU-160). 이름과 값의 주인
+public final class RequestId {
     static final String HEADER = "X-Request-Id";   // 서버 협의 017
     static final String MDC_KEY = "requestId";
     static String generate();                       // UUID.randomUUID().toString()
-    static Optional<String> current();              // MDC에서 읽음. 요청 스레드 밖이면 empty
+    public static Optional<String> current();       // MDC에서 읽음. 요청 스레드 밖이면 empty
 }
 
 // global/logging/RequestIdFilter.java — package-private @Component @Order(HIGHEST_PRECEDENCE)

@@ -40,7 +40,7 @@ public class OAuthRequestLimitFilter extends OncePerRequestFilter {
             limits.oauth(request.getRemoteAddr());
         } catch (BusinessException exception) {
             // 결과 화면이 보여 주는 문의 코드(requestId)로 운영자가 찾을 줄(NSU-160). 한도 저장소 장애는 저장소가 WARN을 따로 남긴다
-            log.info("OAuth 요청 한도로 결과 화면에 보냈다. 결과: {}", exception.getErrorCode().getCode());
+            log.info("OAuth 로그인 실패. 결과: {}, 경로: 요청 한도", exception.getErrorCode().getCode());
             redirects.redirectWithLimitError(
                     response, exception.getErrorCode().getCode(), exception.getRetryAfterSeconds());
             return;

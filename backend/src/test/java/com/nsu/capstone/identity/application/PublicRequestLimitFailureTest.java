@@ -71,7 +71,14 @@ class PublicRequestLimitFailureTest {
                 request.setServletPath(path);
                 var response = new MockHttpServletResponse();
                 var chain = mock(FilterChain.class);
-                filter.doFilter(request, response, chain);
+                try (CapturedLogs logs = CapturedLogs.of(OAuthRequestLimitFilter.class)) {
+                    filter.doFilter(request, response, chain);
+
+                    // 문의 코드로 찾을 줄은 처리기의 실패 줄과 같은 형식이다(NSU-160)
+                    assertEquals(
+                            List.of("INFO OAuth 로그인 실패. 결과: " + error.getCode() + ", 경로: 요청 한도"),
+                            logs.linesStartingWith("OAuth 로그인 실패"));
+                }
                 assertEquals(302, response.getStatus());
                 assertEquals(
                         "https://frontend.test/oauth/result?error=" + error.getCode()
