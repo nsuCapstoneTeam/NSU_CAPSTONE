@@ -1,6 +1,8 @@
 package com.nsu.capstone.artist.schedule;
 
 import com.nsu.capstone.global.exception.ErrorResponse;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -38,6 +40,7 @@ public class ArtistScheduleController {
 
     @PostMapping("/api/v1/me/artist-schedules")
     @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.ARTIST_SCHEDULE)
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(responseCode = "201")
     @ApiResponse(
@@ -59,6 +62,7 @@ public class ArtistScheduleController {
 
     @PutMapping("/api/v1/me/artist-schedules/{artistScheduleId}")
     @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.ARTIST_SCHEDULE)
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
@@ -86,6 +90,7 @@ public class ArtistScheduleController {
 
     @DeleteMapping("/api/v1/me/artist-schedules/{artistScheduleId}")
     @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.ARTIST_SCHEDULE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @ApiResponse(responseCode = "204")
     @ApiResponse(

@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -45,6 +46,8 @@ import org.springframework.test.web.servlet.ResultActions;
             "user-request-limit.budgets.event-change.refill-every=PT1M",
             "user-request-limit.budgets.profile.capacity=10",
             "user-request-limit.budgets.profile.refill-every=PT2M",
+            "user-request-limit.budgets.artist-schedule.capacity=20",
+            "user-request-limit.budgets.artist-schedule.refill-every=PT30S",
             "user-request-limit.budgets.external-account.capacity=30",
             "user-request-limit.budgets.external-account.refill-every=PT20S"
         })
@@ -53,6 +56,7 @@ class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
     private static final String PROFILE_PATH = "/api/v1/me/event-partner-profile";
     private static final String ARTIST_PROFILE_PATH = "/api/v1/me/artist-profile";
     private static final String EXTERNAL_ACCOUNTS = "/api/v1/me/external-accounts";
+    private static final String ARTIST_SCHEDULES = "/api/v1/me/artist-schedules";
 
     @Autowired
     private StringRedisTemplate redis;
@@ -62,6 +66,7 @@ class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
     void deleteProfiles() {
         jdbcTemplate.update("DELETE FROM event_partner_profiles");
         jdbcTemplate.update("DELETE FROM artist_profiles");
+        jdbcTemplate.update("DELETE FROM artist_schedules");
     }
 
     @Test
@@ -260,6 +265,75 @@ class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(limitKeysOf(artist)).isEmpty();
         assertThat(limitKeysOf(partner)).isEmpty();
+    }
+
+    private String scheduleBody(int dayOffset) throws Exception {
+        String date = LocalDate.of(2026, 12, 1).plusDays(dayOffset).toString();
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("startDate", date);
+        item.put("startTime", "18:00");
+        item.put("endDate", date);
+        item.put("endTime", "19:00");
+        item.put("status", "AVAILABLE");
+        return objectMapper.writeValueAsString(Map.of("items", List.of(item)));
+    }
+
+    private ResultActions addSchedule(User caller, int dayOffset) throws Exception {
+        return mockMvc.perform(post(ARTIST_SCHEDULES)
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(scheduleBody(dayOffset)));
+    }
+
+    /** 일정 하나를 바꾸는 본문은 items 안의 한 건과 같은 모양이다. */
+    private ResultActions replaceSchedule(User caller, String artistScheduleId) throws Exception {
+        String item =
+                objectMapper.readTree(scheduleBody(0)).path("items").get(0).toString();
+        return mockMvc.perform(put(ARTIST_SCHEDULES + "/" + artistScheduleId)
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(item));
+    }
+
+    private ResultActions deleteSchedule(User caller, String artistScheduleId) throws Exception {
+        return mockMvc.perform(
+                delete(ARTIST_SCHEDULES + "/" + artistScheduleId).header("Authorization", bearer(caller)));
+    }
+
+    @Test
+    void 공연_가능_일정_추가_수정_삭제는_한도_하나를_나눠_쓰고_21번째는_429와_Retry_After_30이다() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "artist-schedule@example.com");
+        for (int day = 0; day < 8; day++) {
+            addSchedule(artist, day).andExpect(status().isCreated());
+        }
+        // 형식이 틀린 일정 ID의 400도 1회로 센다
+        for (int i = 0; i < 6; i++) {
+            replaceSchedule(artist, "not-a-uuid")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_ARTIST_SCHEDULE_ID"));
+        }
+        for (int i = 0; i < 6; i++) {
+            deleteSchedule(artist, "not-a-uuid")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_ARTIST_SCHEDULE_ID"));
+        }
+
+        addSchedule(artist, 8)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+        replaceSchedule(artist, "not-a-uuid")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"));
+        deleteSchedule(artist, "not-a-uuid")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"));
+        // 조회는 이 한도를 받지 않는다
+        mockMvc.perform(get(ARTIST_SCHEDULES)
+                        .queryParam("from", "2026-12-01")
+                        .queryParam("to", "2026-12-31")
+                        .header("Authorization", bearer(artist)))
+                .andExpect(status().isOk());
     }
 
     @Test

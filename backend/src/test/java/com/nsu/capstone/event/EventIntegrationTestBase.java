@@ -45,6 +45,8 @@ import tools.jackson.databind.ObjectMapper;
             "user-request-limit.budgets.event-change.refill-every=PT1S",
             "user-request-limit.budgets.profile.capacity=1000",
             "user-request-limit.budgets.profile.refill-every=PT1S",
+            "user-request-limit.budgets.artist-schedule.capacity=1000",
+            "user-request-limit.budgets.artist-schedule.refill-every=PT1S",
             "user-request-limit.budgets.external-account.capacity=1000",
             "user-request-limit.budgets.external-account.refill-every=PT1S"
         })
