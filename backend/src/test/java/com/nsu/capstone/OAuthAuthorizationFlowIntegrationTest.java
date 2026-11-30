@@ -609,6 +609,7 @@ class OAuthAuthorizationFlowIntegrationTest {
             }
             assertNoLineContains(capture, "실패 결과 코드", failedResultCode);
             assertNoLineContains(capture, "성공 결과 코드", successResultCode);
+            assertNoLineContains(capture, "실패 토큰의 Provider nonce", wrongNonce.providerNonce());
             assertNoLineContains(capture, "Provider 인가 코드", "provider-code");
         }
     }

@@ -64,12 +64,16 @@ public class OAuthResultService {
                 result.bindingDigest().getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * 콜백 뒤 교환 전에 계정이 없어지거나 비활성이 되면 교환 요청의 실패다. 콜백에서 저장한 실패(OAUTH_AUTHENTICATION_FAILED 등)와 코드를
+     * 나눠, 프런트가 문의 코드로 교환 응답의 X-Request-Id를 고르게 한다(NSU-160, docs/api/artist-oauth-signup.md).
+     */
     private OAuthResultResponse login(OAuthResult result) {
         User user = userRepository
                 .findById(result.userId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.OAUTH_AUTHENTICATION_FAILED));
+                .orElseThrow(() -> new BusinessException(ErrorCode.OAUTH_RESULT_INVALID));
         if (user.getStatus() != UserStatus.ACTIVE) {
-            throw new BusinessException(ErrorCode.OAUTH_AUTHENTICATION_FAILED);
+            throw new BusinessException(ErrorCode.OAUTH_RESULT_INVALID);
         }
         return OAuthResultResponse.login(tokenIssuer.issue(user.getId(), user.getRole()), user);
     }
