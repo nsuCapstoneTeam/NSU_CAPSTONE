@@ -16,6 +16,7 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -258,6 +259,25 @@ class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(status().isUnauthorized());
 
         assertThat(limitKeysOf(artist)).isEmpty();
+        assertThat(limitKeysOf(partner)).isEmpty();
+    }
+
+    @Test
+    void 본문이_64KiB를_넘는_행사_등록은_413이고_한도를_쓰지_않는다() throws Exception {
+        // 유효한 본문 앞에 공백을 채웠다. 상한이 없었다면 끝까지 읽혀 등록(201)과 한도 사용까지 가는 요청이다
+        byte[] json = objectMapper.writeValueAsBytes(validBody());
+        byte[] padded = new byte[64 * 1024 + 1];
+        Arrays.fill(padded, (byte) ' ');
+        System.arraycopy(json, 0, padded, padded.length - json.length, json.length);
+
+        mockMvc.perform(post("/api/v1/events")
+                        .header("Authorization", bearer(partner))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(APPLICATION_JSON)
+                        .content(padded))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.code").value("REQUEST_BODY_TOO_LARGE"));
+
         assertThat(limitKeysOf(partner)).isEmpty();
     }
 
