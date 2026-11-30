@@ -69,7 +69,8 @@
    ```
 
    - 2번이 잡은 `ACCESS EXCLUSIVE` 잠금은 파일 끝까지 유지된다. 표를 두 번 훑는다(3번, 4번).
-   - 롤백은 앱만 되돌린다. 스키마까지 되돌릴 때는 새 마이그레이션으로 CHECK 넷과 열 셋을 지운다. 그때 고른 음악 조건은 사라진다. 장르 정리는 같은 집합을 다시 쓴 것이라 되돌리지 않는다.
+   - 배포 뒤 문제가 생기면 고쳐서 앞으로 배포하는 것이 기본이다. 앱을 되돌릴 때는 스키마를 그대로 두고, 되돌릴 대상은 NSU-121 이상 버전만이다(R5). NSU-121 전 버전으로 되돌리지 않는다.
+   - 스키마까지 되돌릴 때는 새 마이그레이션으로 CHECK 넷과 열 셋을 지운다. 그때 고른 음악 조건은 사라진다. 장르 정리는 같은 집합을 다시 쓴 것이라 되돌리지 않는다.
    - 데이터가 있는 DB에 적용하기 전에 행 수와 3번이 고칠 행 수를 센다. PR 설명의 배포 확인 항목으로 둔다.
 7. **값 목록을 바꾸는 절차를 정한다.**
    - 값 추가: enum, `KeyphraseVocabulary` 문구와 매핑 버전, 새 마이그레이션의 CHECK 교체(`DROP CONSTRAINT` + `ADD CONSTRAINT`를 한 `ALTER`로), 03 §3.3 표를 같은 PR에서 고친다. 해시·지문 코드는 고치지 않는다.
@@ -323,7 +324,11 @@ public record EventResponse(/* … */ List<Genre> genres, Mood mood, Tempo tempo
 - record 패턴은 축을 읽도록 강제하지만 지문에 쓰도록 강제하지는 않는다. 패턴에 꺼낸 값을 다이제스트에 쓰지 않는 실수는 `FingerprintSnapshotAgreementTest`가 잡는다.
 - Eligibility 부분의 지문은 여전히 `EligibilityInput`과 따로 `Event`를 읽는다. `EligibilityInput`은 `event.recommendation`에 있어 domain이 보면 패키지 순환이 생긴다. 이 부분은 지금처럼 `FingerprintSnapshotAgreementTest`가 지킨다.
 - `Event`의 공개 getter로 `MusicConditions`를 손으로 만드는 우회로는 열려 있다. `EventAccess` 우회처럼 리뷰로 막는다.
-- 음악 조건을 모르는 화면이 `PUT`으로 저장하면 고른 값이 지워진다. 지금은 이 API를 부르는 화면이 없다. NSU-125가 등록·수정 화면에 세 칸을 함께 더한다.
+- 음악 조건을 모르는 화면이 `PUT`으로 저장하면 고른 값이 지워진다(03 §5.4 전체 교체). 행사 편집 화면(PR #273, NSU-125 1차)은 이미 이 API를 부른다. 그래서 이 PR이 프런트 매퍼(`frontend/src/features/events/event-api-mapper.js`)를 고친다.
+  - 매퍼는 응답의 `mood`·`tempo`·`vocal`을 화면 행사에 코드 그대로 두고, 등록·수정 본문에 그대로 싣는다. 값이 없으면 `null`이다. 입력 칸은 NSU-125 2차가 더한다.
+  - 편집 폼과 `normalizeEvent`·`toFormValues`는 모르는 필드를 펼쳐 그대로 넘기므로 매퍼만 고치면 된다. 테스트: `event-api-mapper.test.js`의 "응답 → 폼 → 저장 본문 왕복에서 제목만 바꿔도 세 값이 남는다".
+  - 배포 순서: 매퍼 변경은 서버와 같은 PR이라 함께 나간다. 따로 배포하면 프런트를 서버보다 먼저 또는 함께 배포한다. NSU-121 전 서버는 세 필드를 모르는 필드로 무시하므로(03 §5.3.1) 프런트가 먼저 나가도 안전하다.
+  - 버린 안: "`PUT`에서 세 필드를 빼면 저장된 값을 둔다"로 계약을 바꾸는 것. `PUT`의 전체 교체 규칙(03 §5.4)과 다른 선택 필드(`artistType`, 선택정보)의 의미가 어긋나고, "상관없음으로 바꾸기"를 `null`과 생략으로 구분해야 한다.
 - 장르 모양 식은 최대 개수 3에 묶인다. 최대 개수를 바꾸면 식을 고쳐야 하고, `EventGenresConstraintIntegrationTest`가 그것을 알린다.
 - V13은 데이터를 고친다(어기는 장르 행). 뜻이 같은 정리라 롤백 대상에서 뺀다. 그 행의 지문은 장르 토큰이 바뀔 수 있지만 저장된 지문이 없어 영향이 없다.
 - 마이그레이션 번호는 머지 직전에 main의 최대 번호 + 1로 맞춘다. 번호가 바뀌면 파일 이름과 그 번호를 적은 문서·테스트(`EventMusicConditionsMigrationIntegrationTest`의 `@DisplayName`·주석, 이 ADR)를 함께 바꾼다. 마이그레이션 테스트는 바로 앞 버전을 Flyway에서 찾으므로 코드는 그대로다.
@@ -348,7 +353,8 @@ public record EventResponse(/* … */ List<Genre> genres, Mood mood, Tempo tempo
 |---|---|
 | `EventEnumCheckConstraintIntegrationTest` | `Event`의 `@Enumerated` 필드에서 뽑은 열(8개: `status`, `event_type`, `artist_type`, `genres`, `visibility`, `mood`, `tempo`, `vocal`)마다 그 열을 참조하는 CHECK가 있고, 허용 값이 enum 값 전체와 같다. 세 새 열은 `NULL`·목록 안 값을 받고 목록 밖·`''`·소문자를 거절한다 |
 | `EventGenresConstraintIntegrationTest` | 2개부터 `MAX_GENRES`개까지 어느 두 자리가 같아도 거절, 최대 개수의 서로 다른 장르는 통과, 2차원·하한 이동 배열 거절 |
-| `EventMusicConditionsMigrationIntegrationTest` | V13 전에 넣은 잘못된 장르 행이 고쳐지고, 정상 행과 `updated_at`·`request_hash`는 그대로다. 다른 트랜잭션이 표를 잡고 있으면 3초 안에 실패하고 아무것도 바뀌지 않는다 |
+| `EventMusicConditionsMigrationIntegrationTest` | V13 전에 넣은 잘못된 장르 행이 고쳐지고, 정상 행과 `updated_at`·`request_hash`는 그대로다. 다른 트랜잭션이 표를 잡고 있으면 `lock timeout`으로 실패하고 아무것도 바뀌지 않는다. 실패까지 걸린 시간을 재어 `lock_timeout` 3초 설정을 확인한다(설정이 늘면 실패) |
+| `frontend/src/features/events/event-api-mapper.test.js` | 응답의 `mood`·`tempo`·`vocal`이 폼을 거쳐 수정 본문에 그대로 실린다. 응답에 없으면 `null`로 보낸다 |
 | `MusicConditionDigestTest` | 140조합의 해시·지문이 모두 다르다. 고르지 않은 본문의 정규 문자열은 위치 구역뿐이다. 같은 이름표 두 번과 이름표 뒤 위치 값은 `IllegalStateException`이다 |
 | `EventMusicConditionsApiIntegrationTest` | 등록·상세·내 행사 목록·`PUT`·snapshot 왕복. 생략과 `null`은 같은 본문이다. 목록 밖 값은 `400`이다. NSU-121 전 해시가 저장된 행의 재전송은 `201`, 음악 조건을 더하면 `422`다 |
 
