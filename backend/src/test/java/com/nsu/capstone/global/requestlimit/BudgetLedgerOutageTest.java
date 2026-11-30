@@ -11,12 +11,16 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -160,6 +164,59 @@ class BudgetLedgerOutageTest {
     }
 
     @Test
+    void 동시_호출_자리가_없어_탐침을_못_보냈어도_다음_탐침_시각에_탐침이_나간다() {
+        CountingExecutor counting = new CountingExecutor(executor);
+        BudgetLedger ledger = new BudgetLedger(
+                redis,
+                clock,
+                RedisFixture.properties(1, 10_000, Duration.ofSeconds(10), Duration.ofMillis(100)),
+                counting,
+                1);
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        // 탐침이 아닌 호출이 하나뿐인 자리를 잡은 채 기한을 넘겨 장애로 바뀐다
+        CountDownLatch held = redis.holdCalls();
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        // 다음 탐침 시각에 탐침에 이겨도 자리가 없어 Redis로 가지 못한다
+        clock.advance(Duration.ofSeconds(10));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        held.countDown();
+        awaitIdle(counting);
+        clock.advance(Duration.ofSeconds(10));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        // 처음 탐침, 자리를 잡고 멈춘 일반 호출, 자리가 없어 못 보낸 탐침 다음에 나간 탐침
+        assertThat(redis.probeFlags()).containsExactly("1", "0", "1");
+    }
+
+    @Test
+    void 탐침에_질_요청이_진행_표시를_잡았다_놓쳐도_다음_탐침_시각에_탐침이_나간다() throws Exception {
+        redis.failWith(() -> new RedisConnectionFailureException("연결 실패"));
+        StallingClock stalling = new StallingClock(clock);
+        BudgetLedger ledger = new BudgetLedger(
+                redis,
+                stalling,
+                RedisFixture.properties(1, 10_000, Duration.ofSeconds(10), Duration.ofSeconds(1)),
+                executor,
+                RedisFixture.CALL_LIMIT);
+
+        // 요청 A는 상태를 읽고 멈춘다. 그동안 요청 B가 탐침을 끝내면, 깨어난 A는 진행 표시를 잡지만 상태 비교에서 진다
+        Future<?> stalled = callers.submit(() -> {
+            stalling.stallNextRead();
+            ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        });
+        stalling.awaitRead();
+        clock.advance(Duration.ofMillis(1));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        stalling.resume();
+        stalled.get(5, TimeUnit.SECONDS);
+        clock.advance(Duration.ofSeconds(11));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        assertThat(redis.probeFlags()).containsExactly("1", "1");
+    }
+
+    @Test
     void 다음_탐침_시각이_지나면_동시_요청_20건_중_Redis를_부르는_요청은_1건이다() throws Exception {
         redis.failWith(() -> new RedisConnectionFailureException("연결 실패"));
         BudgetLedger ledger = ledgerWith(1);
@@ -227,6 +284,108 @@ class BudgetLedgerOutageTest {
         ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
         assertThat(callsAtDeadline).isEqualTo(1);
         assertThat(redis.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void 기한을_넘긴_탐침_작업이_끝나기_전에는_다시_볼_시각이_지나도_새_탐침이_나가지_않는다() {
+        BudgetLedger ledger = new BudgetLedger(
+                redis,
+                clock,
+                RedisFixture.properties(1, 10_000, Duration.ofSeconds(10), Duration.ofMillis(100)),
+                executor,
+                RedisFixture.CALL_LIMIT);
+        redis.holdCalls();
+
+        // 기동 직후 첫 요청이 탐침이 되어 Redis 안에서 멈추고, 기한 100ms를 넘겨 요청만 정책대로 끝난다
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        clock.advance(Duration.ofSeconds(10));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        assertThat(redis.calls()).isEqualTo(1);
+    }
+
+    private void awaitRedisCalls(int expected) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (redis.calls() < expected) {
+            assertThat(System.nanoTime())
+                    .as("Redis에 들어간 호출이 %d건 미만이다", expected)
+                    .isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    void 탐침_작업이_진행_중이면_시계가_뒤로_가도_다음_요청은_Redis를_부르지_않는다() {
+        BudgetLedger ledger = new BudgetLedger(
+                redis,
+                clock,
+                RedisFixture.properties(1, 10_000, Duration.ofSeconds(10), Duration.ofSeconds(3)),
+                executor,
+                RedisFixture.CALL_LIMIT);
+        redis.holdCalls();
+        callers.submit(() -> ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION));
+        awaitRedisCalls(1);
+
+        // 탐침이 Redis 안에서 멈춰 있는 동안 서버 시계가 장애를 기록한 시각보다 한참 뒤로 간다
+        clock.set(clock.instant().minus(Duration.ofHours(1)));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        assertThat(redis.calls()).isEqualTo(1);
+    }
+
+    private static void awaitIdle(CountingExecutor counting) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (counting.active() > 0) {
+            assertThat(System.nanoTime()).as("실행기의 활성 작업이 남아 있다").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
+    void 기한을_넘긴_탐침_작업이_끝난_뒤에는_다음_탐침_시각에_탐침이_다시_나간다() {
+        CountingExecutor counting = new CountingExecutor(executor);
+        BudgetLedger ledger = new BudgetLedger(
+                redis,
+                clock,
+                RedisFixture.properties(1, 10_000, Duration.ofSeconds(10), Duration.ofMillis(100)),
+                counting,
+                RedisFixture.CALL_LIMIT);
+        CountDownLatch held = redis.holdCalls();
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        held.countDown();
+        awaitIdle(counting);
+        clock.advance(Duration.ofSeconds(10));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        // 기한을 넘긴 첫 탐침, 작업이 끝난 뒤 다음 시각에 나간 탐침
+        assertThat(redis.probeFlags()).containsExactly("1", "1");
+    }
+
+    static Stream<Supplier<RuntimeException>> submitFailures() {
+        return Stream.of(RejectedExecutionException::new, () -> new IllegalStateException("제출 실패"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("submitFailures")
+    void 탐침을_실행기에_제출하다_실패해도_다음_탐침_시각에_탐침이_다시_나간다(Supplier<RuntimeException> failure) {
+        BudgetLedger ledger = new BudgetLedger(
+                redis,
+                clock,
+                RedisFixture.properties(1, 10_000, Duration.ofSeconds(10), Duration.ofSeconds(1)),
+                new FailingOnceExecutor(executor, failure),
+                RedisFixture.CALL_LIMIT);
+
+        // 제출이 실패한 요청의 결과는 여기서 보지 않는다. 거절이면 정책대로 끝나고, 그 밖의 예외는 그대로 나간다
+        try {
+            ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+        } catch (RuntimeException ignored) {
+            // 위 설명대로다
+        }
+        clock.advance(Duration.ofSeconds(10));
+        ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION);
+
+        assertThat(redis.probeFlags()).containsExactly("1");
     }
 
     private BudgetLedger ledgerWithMemoryLimit(int maxEntries) {
@@ -408,6 +567,52 @@ class BudgetLedgerOutageTest {
         assertThatThrownBy(() -> ledger.spend(UUID.randomUUID(), RequestBudget.EVENT_REGISTRATION))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("버그");
+    }
+
+    /** 처음 제출은 지정한 예외로 거절하고, 그 뒤 제출은 실제 실행기로 넘긴다. */
+    private static final class FailingOnceExecutor extends AbstractExecutorService {
+
+        private final ExecutorService delegate;
+        private final Supplier<RuntimeException> failure;
+        private final AtomicBoolean failed = new AtomicBoolean();
+
+        FailingOnceExecutor(ExecutorService delegate, Supplier<RuntimeException> failure) {
+            this.delegate = delegate;
+            this.failure = failure;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            if (failed.compareAndSet(false, true)) {
+                throw failure.get();
+            }
+            delegate.execute(command);
+        }
+
+        @Override
+        public void shutdown() {
+            delegate.shutdown();
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            return delegate.shutdownNow();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return delegate.isShutdown();
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return delegate.isTerminated();
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+            return delegate.awaitTermination(timeout, unit);
+        }
     }
 
     /** 지정한 스레드의 다음 시계 읽기를 읽은 직후에 멈춘다. 시계를 읽고 상태를 읽는 사이에 선점된 요청을 흉내 낸다. */

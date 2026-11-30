@@ -49,6 +49,8 @@ final class BudgetLedger implements AutoCloseable {
     private final AtomicLong lastOverloadWarnMillis = new AtomicLong(NEVER_WARNED);
     private final AtomicBoolean memoryFullWarned = new AtomicBoolean();
     private final AtomicBoolean startupFailureUnlogged = new AtomicBoolean(true);
+    /** 탐침의 Redis 작업이 아직 끝나지 않았는지. 다시 볼 시각과 따로 둔다(ADR Decision 6 "탐침은 한 번에 하나다"). */
+    private final AtomicBoolean probeInFlight = new AtomicBoolean();
 
     /** Redis를 쓸 수 있는지, 없으면 언제 다시 볼지. */
     private record RedisState(boolean up, long retryAtMillis) {
@@ -141,6 +143,7 @@ final class BudgetLedger implements AutoCloseable {
     private Long askRedis(UUID accountId, RequestBudget budget, long now, boolean probe) {
         BudgetRate rate = rates.get(budget);
         if (!slots.tryAcquire()) {
+            releaseProbe(probe);
             warnOverloaded();
             return null;
         }
@@ -156,15 +159,18 @@ final class BudgetLedger implements AutoCloseable {
                             Long.toString(rate.toleranceMillis()),
                             probe ? "1" : "0");
                 } finally {
+                    releaseProbe(probe);
                     // 결과가 호출한 요청에 보이기 전에 돌려준다. 그래야 요청 스레드 수와 상한이 같을 때 거짓 거절이 없다
                     slots.release();
                 }
             });
         } catch (RejectedExecutionException e) {
+            releaseProbe(probe);
             slots.release();
             warnOverloaded();
             return null;
         } catch (RuntimeException | Error e) {
+            releaseProbe(probe);
             slots.release();
             throw e;
         }
@@ -183,6 +189,13 @@ final class BudgetLedger implements AutoCloseable {
             Thread.currentThread().interrupt();
             warnOverloaded();
             return null;
+        }
+    }
+
+    /** 탐침의 Redis 작업이 시작되지 못했거나 끝났을 때 진행 표시를 푼다. 탐침이 아니면 건드리지 않는다. */
+    private void releaseProbe(boolean probe) {
+        if (probe) {
+            probeInFlight.set(false);
         }
     }
 
@@ -208,12 +221,21 @@ final class BudgetLedger implements AutoCloseable {
     }
 
     /**
-     * 다시 볼 시각이 지났고 compare-and-set에 이긴 요청 하나만 탐침이 된다. 이긴 쪽이 다음 탐침 시각을 미뤄 두어 나머지는 건너뛴다. 시계가 장애를 기록한 시각
-     * (다시 볼 시각 - 탐침 간격)보다 뒤로 갔으면 그 시각을 기다리지 않고 탐침으로 본다.
+     * 진행 중인 탐침이 없고, 다시 볼 시각이 지났고, compare-and-set에 이긴 요청 하나만 탐침이 된다. 이긴 쪽이 다음 탐침 시각을 미뤄 두어 나머지는 건너뛴다.
+     * 시계가 장애를 기록한 시각(다시 볼 시각 - 탐침 간격)보다 뒤로 갔으면 그 시각을 기다리지 않고 탐침으로 본다. 진행 표시는 탐침의 Redis 작업이 끝날 때
+     * 풀리므로, 요청이 기한을 넘겨 먼저 돌아가거나 시계가 뒤로 가도 탐침은 겹치지 않는다.
      */
     private boolean wonProbe(RedisState current, long now) {
         boolean due = now >= current.retryAtMillis() || now < current.retryAtMillis() - retryIntervalMillis;
-        return due && state.compareAndSet(current, down(now));
+        if (!due || !probeInFlight.compareAndSet(false, true)) {
+            return false;
+        }
+        if (state.compareAndSet(current, down(now))) {
+            return true;
+        }
+        // 다른 요청이 먼저 상태를 바꿨다. 잡은 진행 표시를 놓아야 다음 탐침이 막히지 않는다
+        probeInFlight.set(false);
+        return false;
     }
 
     private RedisState down(long now) {
