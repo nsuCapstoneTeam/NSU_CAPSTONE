@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,12 +28,6 @@ class RequestIdTomcatIntegrationTest extends EventIntegrationTestBase {
     private static final Pattern UUID_FORMAT =
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
-    private static final String COMPLETION = "요청 처리 완료";
-
-    private static final Duration LOG_WAIT = Duration.ofSeconds(5);
-
-    private static final Duration QUIET = Duration.ofMillis(200);
-
     @LocalServerPort
     int port;
 
@@ -47,22 +42,30 @@ class RequestIdTomcatIntegrationTest extends EventIntegrationTestBase {
      * 방화벽(StrictHttpFirewall)이 ;를 거절하면 Security의 기본 처리기(HttpStatusRequestRejectedHandler)가 sendError(400)으로 답하고,
      * Tomcat이 /error로 두 번째 디스패치를 연다. 예외는 필터 밖으로 나오지 않는다.
      * 한 요청의 ID는 하나여야 하고, Tomcat이 ID 없이 쓰던 Servlet.service() 줄이 생기지 않아야 한다.
+     *
+     * <p>응답 본문은 두 디스패치가 끝나기 전에 다 올 수 있다. 401 본문을 쓰는 진입점이 출력 스트림을 닫으면 Tomcat이 바로 보내기 때문이다(NSU-176).
+     * 그래서 Connection: close로 보내고 서버가 연결을 닫을 때까지 읽는다. Tomcat은 두 디스패치와 그 안의 오류 로그를 모두 마친 뒤 연결을 닫는다.
      */
     @Test
     void 방화벽_거절의_두_디스패치는_같은_ID이고_ID_없는_Tomcat_오류_줄이_없다() throws Exception {
         try (LogCapture capture = LogCapture.start(environment)) {
-            HttpResponse<String> response = send("/test/log-probe/a;b", null);
+            RawHttp.Response response = RawHttp.send(
+                    port,
+                    RawHttp.bytes("GET /test/log-probe/a;b HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
 
-            List<String> requestIds = response.headers().allValues("X-Request-Id");
+            List<String> requestIds = headerValues(response, "X-Request-Id");
             assertThat(requestIds).as("응답 헤더 X-Request-Id").hasSize(1).allMatch(UUID_FORMAT.asMatchPredicate());
             String requestId = requestIds.get(0);
 
-            // ERROR 디스패치가 새 ID를 만들면 응답 헤더와 같은 ID의 완료 줄은 1개뿐이다
-            assertThat(awaitCompletionLines(capture, requestId, 2))
+            List<String> lines = List.copyOf(capture.lines());
+            // 앞 테스트 요청의 완료 줄도 응답 뒤에 남아 섞일 수 있어 응답 헤더 ID로 좁힌다. ERROR 디스패치가 새 ID를 만들면 이 줄은 1개뿐이다
+            assertThat(lines.stream()
+                            .filter(line ->
+                                    line.contains("\"logger_name\":\"" + RequestIdFilter.class.getName() + "\""))
+                            .filter(line -> line.contains("요청 처리 완료") && line.contains(requestId)))
                     .as("응답 헤더와 같은 ID의 REQUEST 디스패치와 ERROR 디스패치 완료 줄")
                     .hasSize(2);
-            awaitQuiet(capture);
-            assertThat(capture.lines()).as("ID 없이 Tomcat이 쓰던 줄").noneMatch(line -> line.contains("Servlet.service()"));
+            assertThat(lines).as("ID 없이 Tomcat이 쓰던 줄").noneMatch(line -> line.contains("Servlet.service()"));
         }
     }
 
@@ -84,42 +87,17 @@ class RequestIdTomcatIntegrationTest extends EventIntegrationTestBase {
         assertThat(response.headers().allValues("X-Request-Id")).hasSize(1).allMatch(UUID_FORMAT.asMatchPredicate());
     }
 
-    /**
-     * requestId가 든 필터 완료 줄이 completions개 모일 때까지(최대 LOG_WAIT) 기다려 돌려준다. 기한이 지나면 그때까지 모인 줄을 돌려줘 단언이 실패하게 한다.
-     * 응답을 다 받았어도 ERROR 디스패치의 완료 줄은 아직 없을 수 있다. 401 본문을 쓰는 진입점이 출력 스트림을 닫으면 Tomcat이 응답을 바로 보내고,
-     * 필터는 그 뒤 finally에서 완료 줄을 남기기 때문이다(NSU-176). 앞 테스트 요청의 완료 줄도 같은 이유로 늦게 들어올 수 있어 ID로 좁힌다.
-     */
-    private static List<String> awaitCompletionLines(LogCapture capture, String requestId, int completions)
-            throws InterruptedException {
-        long deadline = System.nanoTime() + LOG_WAIT.toNanos();
-        while (true) {
-            List<String> lines = capture.lines().stream()
-                    .filter(line -> line.contains("\"logger_name\":\"" + RequestIdFilter.class.getName() + "\""))
-                    .filter(line -> line.contains(COMPLETION) && line.contains(requestId))
-                    .toList();
-            if (lines.size() >= completions || System.nanoTime() >= deadline) {
-                return lines;
-            }
-            Thread.sleep(10);
-        }
-    }
-
-    /**
-     * 새 줄이 QUIET 동안 늘지 않을 때까지(최대 LOG_WAIT) 기다린다. ERROR 디스패치에서 예외가 필터 밖으로 나가면 Tomcat(ApplicationDispatcher)은
-     * 필터의 완료 줄보다 뒤에 ID 없는 줄을 쓰므로, 완료 줄만 기다리고 "없음"을 검사하면 그 줄을 놓칠 수 있다.
-     */
-    private static void awaitQuiet(LogCapture capture) throws InterruptedException {
-        long deadline = System.nanoTime() + LOG_WAIT.toNanos();
-        int seen = capture.lines().size();
-        long quietSince = System.nanoTime();
-        while (System.nanoTime() - quietSince < QUIET.toNanos() && System.nanoTime() < deadline) {
-            Thread.sleep(10);
-            int now = capture.lines().size();
-            if (now != seen) {
-                seen = now;
-                quietSince = System.nanoTime();
-            }
-        }
+    /** 이름이 같은 응답 헤더의 값을 모두 돌려준다. RawHttp.Response.header()는 첫 값만 주므로 "정확히 한 개"를 셀 수 없다. */
+    private static List<String> headerValues(RawHttp.Response response, String name) {
+        String raw = response.raw();
+        int headerEnd = raw.indexOf("\r\n\r\n");
+        String prefix = name.toLowerCase(Locale.ROOT) + ":";
+        return raw.substring(0, headerEnd < 0 ? raw.length() : headerEnd)
+                .lines()
+                .skip(1)
+                .filter(line -> line.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .map(line -> line.substring(prefix.length()).strip())
+                .toList();
     }
 
     private HttpResponse<String> send(String path, String authorization) throws Exception {
