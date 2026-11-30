@@ -22,6 +22,8 @@ export const ZOOM_W = 340;
 export const ZOOM_H = 110;
 // 커지면서 아래로 내려가는 거리 (위에 떠 있는 유리 CD와 겹치지 않게)
 export const ZOOM_DROP = 20;
+// 커지면서 왼쪽(화면 가운데 쪽)으로 옮기는 거리. 리듬 장면의 왼쪽 글 블록을 좁혀 자리를 냄 (track-matching.css .is-rhythm)
+export const ZOOM_SHIFT = -50;
 // 1칸 가운데 방향(도, 정면 평면, 시계 방향). 생성기의 첫 칸(-90도)이 정면 평면에서는 -45도
 export const FIRST_CELL_DEG = -45;
 // 띠 가운데가 가리키는 방향: 감겼을 때(칸이 그림의 칸 자리와 겹치게)와 다 풀렸을 때(위)
@@ -72,7 +74,7 @@ export function unrollPoint(s, t, k) {
 export function rectPoint(s, t, z) {
   const width = STRIP_W + (ZOOM_W - STRIP_W) * z;
   const height = STRIP_H * UNROLL_SQUASH + (ZOOM_H - STRIP_H * UNROLL_SQUASH) * z;
-  return [UNROLL_CENTER[0] + s * width, UNROLL_CENTER[1] + ZOOM_DROP * z + height / 2 - t * height];
+  return [UNROLL_CENTER[0] + ZOOM_SHIFT * z + s * width, UNROLL_CENTER[1] + ZOOM_DROP * z + height / 2 - t * height];
 }
 
 // 띠 위의 점: 감긴 정도 k와 커진 정도 z를 함께 (z는 k=0일 때만 씀)
@@ -82,7 +84,7 @@ export function stripPoint(s, t, k, z = 0) {
 
 // 커진 직사각형 안 리듬 그래프 자리 (왼쪽 '왜?' 상자의 리듬 그래프와 같은 모양)
 export function chartLayout() {
-  const cx = UNROLL_CENTER[0];
+  const cx = UNROLL_CENTER[0] + ZOOM_SHIFT;
   const cy = UNROLL_CENTER[1] + ZOOM_DROP;
   const left = cx - ZOOM_W / 2;
   const right = cx + ZOOM_W / 2;

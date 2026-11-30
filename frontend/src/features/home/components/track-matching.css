@@ -362,8 +362,49 @@
   line-height: 1.6;
   word-break: keep-all;
 }
+/* 리듬 장면: 오른쪽 플래터가 그래프로 펼쳐지므로 글 블록을 좁혀 자리를 냄 (platter-unroll.js ZOOM_SHIFT) */
+.tt-step.is-rhythm {
+  width: min(360px, 26vw);
+}
+/* 화면이 세로로 긴 편이면(가로:세로 3:2 이하) 무대가 덜 줄어들어 띠가 넓어지므로 글 블록을 더 좁힘 */
+@media (min-width: 961px) and (max-aspect-ratio: 3/2) {
+  .tt-step.is-rhythm {
+    width: min(300px, 26vw);
+    margin-left: 5vw;
+  }
+}
+.tt-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0;
+}
+.tt-facts dt {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+}
+.tt-facts dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.tt-legend {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.tt-narrow-only {
+  display: none;
+}
 .tt-note {
   margin: 0;
+  word-break: keep-all;
   padding: 6px 10px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--green) 10%, transparent);
@@ -595,6 +636,16 @@
 
 /* ── 좁은 화면: 무대 없이 글 블록마다 부품 그림을 작게 ── */
 @media (max-width: 960px) {
+  .tt-step.is-rhythm {
+    width: auto;
+  }
+  .tt-narrow-only {
+    display: block;
+  }
+  /* 좁은 화면은 그래프 머리에 같은 숫자가 있어 뺌 */
+  .tt-facts {
+    display: none;
+  }
   .tt-view {
     display: none;
   }

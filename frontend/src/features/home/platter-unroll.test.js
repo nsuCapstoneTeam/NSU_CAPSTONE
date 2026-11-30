@@ -8,6 +8,7 @@ import {
   UNROLL_CENTER,
   ZOOM_DROP,
   ZOOM_H,
+  ZOOM_SHIFT,
   ZOOM_W,
   cellMiddle,
   cellPath,
@@ -72,7 +73,7 @@ test('직사각형은 그대로 이어서 커지고, 커진 크기 안에 그래
     assert.ok(near(a[0], b[0], 0.01) && near(a[1], b[1], 0.01));
   }
   const [cx, cy] = UNROLL_CENTER;
-  assert.deepEqual(rectPoint(-0.5, 1, 1), [cx - ZOOM_W / 2, cy + ZOOM_DROP - ZOOM_H / 2]);
+  assert.deepEqual(rectPoint(-0.5, 1, 1), [cx + ZOOM_SHIFT - ZOOM_W / 2, cy + ZOOM_DROP - ZOOM_H / 2]);
   const { left, right, top, bottom, axis, amp, numberY } = chartLayout();
   assert.ok(axis - amp > top && axis + amp < numberY - 8 && numberY < bottom);
   // 그래프의 칸 가운데는 커진 직사각형의 칸 가운데와 같다

@@ -20,12 +20,17 @@ import {
   isUpright,
   partLift,
 } from '../turntable-scenes.js';
+import { barMs } from '../matching-charts.js';
 import { RhythmChart, SimilarityChart, TempoChart } from './matching-charts.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
 import './track-matching.css';
 
 // 추천 결과 체험 데이터 (매칭 화면과 같은 값). 홈에서는 1~4위만 보여 줌
+// 리듬 장면의 숫자 (예시 곡)
+const BEAT_COUNT = SAMPLE.beats.filter(Boolean).length;
+const BAR_SECONDS = (barMs(SAMPLE.bpm) / 1000).toFixed(1);
+
 const RESULTS = buildSongResults(new Date(0));
 const SHOWN = RESULTS.items.slice(0, 4);
 // 필수 조건 둘째 줄과 템포 비교에 쓰는 행사 조건 (예시)
@@ -196,7 +201,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         </article>
 
         <article
-          className="tt-step"
+          className="tt-step is-rhythm"
           data-scene="2"
         >
           <TurntableLayer
@@ -207,12 +212,28 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <h3 className="tt-step-title">리듬</h3>
           <p className="tt-value">한 마디에 박 {SAMPLE.beats.filter(Boolean).length}번</p>
           <div className="tt-why">
-            <h4>왜 박 {SAMPLE.beats.filter(Boolean).length}번이에요?</h4>
-            <RhythmChart active={scene === 2} />
-            <p className="tt-caption">
-              한 마디를 16칸으로 나눴어요. 물결 꼭대기는 4칸마다 오는 기본 박이고, 빛나는 점은 이 곡에서 박이 나오는 칸이에요.
-            </p>
-            <p className="tt-note">리듬은 순위에 쓰지 않는 참고 정보예요.</p>
+            <h4>왜 박 {BEAT_COUNT}번이에요?</h4>
+            <dl className="tt-facts">
+              <div>
+                <dt>박 {BEAT_COUNT}번</dt>
+                <dd>한 마디 16칸 중</dd>
+              </div>
+              <div>
+                <dt>BPM {SAMPLE.bpm}</dt>
+                <dd>한 마디 약 {BAR_SECONDS}초</dd>
+              </div>
+            </dl>
+            {/* 넓은 화면은 오른쪽 플래터가 이 그래프로 펼쳐지므로 좁은 화면에서만 보여 줌 */}
+            <div className="tt-narrow-only">
+              <RhythmChart active={scene === 2} />
+            </div>
+            <p className="tt-caption">한 마디를 16칸으로 나눠, 박이 어느 칸에 나오는지 그렸어요.</p>
+            <ul className="tt-legend">
+              <li>물결 꼭대기(1, 5, 9, 13칸)는 4칸마다 오는 기본 박이에요.</li>
+              <li>동그라미는 이 곡에서 박이 나오는 칸이에요. 큰 동그라미는 기본 박 자리에 나오는 박이에요.</li>
+              <li>공은 BPM {SAMPLE.bpm} 빠르기로 한 마디를 지나가며 박을 짚어요.</li>
+            </ul>
+            <p className="tt-note">리듬은 순위에 쓰지 않는 참고 정보이고, 그림의 박은 예시예요.</p>
           </div>
         </article>
 
