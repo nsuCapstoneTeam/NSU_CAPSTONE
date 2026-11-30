@@ -90,7 +90,9 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 애플리케이션 오류 응답은 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)의 `{code, message}` 형식이다(2026-10-14 결정). 이 문서는 처음에 RFC 9457 Problem Details를 정했지만, 먼저 구현되어 프론트가 쓰고 있는 ADR-007에 맞췄다.
 
 - 대상: `BusinessException`, 요청 DTO 검증 실패, `401`·`403`, 예상하지 못한 `500`
-- 예외: 잘못된 JSON, 잘못된 퍼센트 인코딩의 쿼리·폼 파라미터, 지원하지 않는 HTTP method처럼 Spring MVC가 직접 처리하는 표준 4xx는 프레임워크의 기존 응답(`ProblemDetail`)을 그대로 쓴다(ADR-007 §4.4). 클라이언트는 이 경우 HTTP 상태 코드로 분기한다.
+- 예외: 잘못된 JSON, Spring MVC가 읽는 쿼리·폼 파라미터의 잘못된 퍼센트 인코딩(아래 한정), 지원하지 않는 HTTP method처럼 Spring MVC가 직접 처리하는 표준 4xx는 프레임워크의 기존 응답(`ProblemDetail`)을 그대로 쓴다(ADR-007 §4.4). 클라이언트는 이 경우 HTTP 상태 코드로 분기한다.
+  - 퍼센트 인코딩 `400`의 범위: 쿼리 문자열과 `POST` 폼 본문이다. Tomcat이 파라미터로 파싱하다 내는 오류를 Spring MVC가 받는다([ADR request_body_limit/00](../adr/request_body_limit/00_request_body_size_limit.md) Decision 4).
+  - `PUT`·`PATCH`·`DELETE`의 폼 본문은 이 범위 밖이다. Spring MVC에 닿기 전에 `FormContentFilter`가 읽고, 디코딩 오류는 필터 밖으로 나가 `500`과 ERROR 로그가 된다(익명 요청은 `/error`가 `401`로 막는다). NSU-174 전과 같은 동작이고, 이 형식의 본문을 받는 API는 없다.
 
 ```json
 {
@@ -213,7 +215,7 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
   - 인증(`401`), 시연 서버 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`), URL 규칙과 모듈 인터셉터의 역할 검사(`403`).
   - 외부 계정 API(06 §2)는 지금 모듈 인터셉터가 본문을 읽기 전에 요청 한도를 센다. 그래서 chunked `413`도 1회로 센다. 이 한도가 계정별 요청 한도(NSU-100)로 옮겨 가면 본문을 읽은 뒤에 세므로 `413`은 세지 않는다.
   - 단 `PUT`·`PATCH`·`DELETE`의 폼 본문은 인증보다 먼저 읽으므로 `413`이 인증과 시연 서버 쓰기 차단보다도 먼저다.
-  - 본문을 받지 않는 API에 보낸 본문은 읽지 않고 버린다. `413`이 아니라 그 API의 응답이 나간다.
+- 본문을 받지 않는 API(예: `@RequestBody`가 없는 `DELETE`)도 `Content-Length`가 상한보다 크면 위 규칙대로 `413`이다. 그 API의 응답이 그대로 나가는 경우는 길이를 미리 알 수 없고(chunked) 앱이 본문을 읽지 않는 요청뿐이다. 이때 남은 본문은 서버가 응답 뒤 읽어 버리고 메모리에 쌓지 않는다.
 - 두 경우 모두 `413`은 본문을 요청 값으로 바꾸기 전에 난다. `@PreAuthorize` 역할 검사, 요청 값 검증, 업무 판정과 그 뒤에 세는 요청 한도에 닿지 않는다.
 - API 문서의 검사 순서에는 `413`을 따로 적지 않는다. `413`의 자리는 이 절이 정한다.
 - `413`을 받은 요청은 처리되지 않았다. 멱등 키(03 §5.3.1)도 기록되지 않는다. 같은 본문으로 다시 보내도 결과가 같으므로 자동으로 다시 보내지 않는다.
