@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.TestcontainersConfiguration;
+import com.nsu.capstone.artist.schedule.ArtistScheduleStatus;
 import com.nsu.capstone.event.application.EventPeriod;
 import com.nsu.capstone.event.domain.ArtistType;
 import com.nsu.capstone.event.domain.EventType;
@@ -87,6 +88,18 @@ class OpenApiDocsIntegrationTest {
         return type.size() == 1 ? type.path(0).asString("") : type.toString();
     }
 
+    /** OpenAPI 3.1의 type은 문자열이나 배열이다. 둘 다 집합으로 돌려주고, type이 없으면 빈 집합이다. */
+    private static Set<String> types(JsonNode schema) {
+        JsonNode type = schema.path("type");
+        Set<String> types = new TreeSet<>();
+        if (type.isArray()) {
+            type.forEach(element -> types.add(element.asString()));
+        } else if (!type.isMissingNode()) {
+            types.add(type.asString());
+        }
+        return types;
+    }
+
     /** 스키마의 enum 값. $ref면 components에서 찾아 읽는다. */
     private List<String> enumValues(JsonNode docs, JsonNode schema) {
         String ref = schema.path("$ref").asString("");
@@ -151,6 +164,17 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
+    @DisplayName("문서 첫 화면 설명에 요청 본문 상한 413과 프록시 413의 구분을 적는다")
+    void describesRequestBodyLimitOnFirstPage() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(jsonPath("$.info.description")
+                        .value(allOf(
+                                containsString("64KiB"),
+                                containsString("413 REQUEST_BODY_TOO_LARGE"),
+                                containsString("앞단 프록시가 먼저 거절한 `413`"))));
+    }
+
+    @Test
     @DisplayName("문서 첫 화면 설명에 모든 응답의 X-Request-Id 헤더를 적는다")
     void describesRequestIdHeaderOnFirstPage() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
@@ -187,7 +211,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(17);
+        assertThat(otherApis).hasSize(25);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -229,6 +253,12 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
         }
+        if (path.startsWith("/api/v1/me/artist-profile") || path.equals("/api/v1/artists/{artistId}/profile")) {
+            return "아티스트 프로필";
+        }
+        if (path.startsWith("/api/v1/me/artist-schedules")) {
+            return "공연 가능 일정";
+        }
         if (path.contains("external-accounts")) {
             return "외부 계정";
         }
@@ -254,8 +284,16 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 200 | ExternalAccountResponse
         delete | /api/v1/me/external-accounts/{externalAccountId} | 204 | ''
         get    | /api/v1/artists/{artistId}/external-accounts | 200 | ExternalAccountListResponse
+        get    | /api/v1/me/artist-profile              | 200 | ArtistProfileResponse
+        put    | /api/v1/me/artist-profile              | 200 | ArtistProfileResponse
+        delete | /api/v1/me/artist-profile              | 204 | ''
+        get    | /api/v1/artists/{artistId}/profile     | 200 | ArtistProfileResponse
+        get    | /api/v1/me/artist-schedules            | 200 | ArtistScheduleListResponse
+        post   | /api/v1/me/artist-schedules            | 201 | ArtistScheduleListResponse
+        put    | /api/v1/me/artist-schedules/{artistScheduleId} | 200 | ArtistScheduleResponse
+        delete | /api/v1/me/artist-schedules/{artistScheduleId} | 204 | ''
         """)
-    @DisplayName("행사·지역·외부 계정 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·아티스트 프로필·공연 가능 일정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -280,6 +318,14 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works
         delete | /api/v1/me/external-accounts/{externalAccountId}
         get    | /api/v1/artists/{artistId}/external-accounts
+        get    | /api/v1/me/artist-profile
+        put    | /api/v1/me/artist-profile
+        delete | /api/v1/me/artist-profile
+        get    | /api/v1/artists/{artistId}/profile
+        get    | /api/v1/me/artist-schedules
+        post   | /api/v1/me/artist-schedules
+        put    | /api/v1/me/artist-schedules/{artistScheduleId}
+        delete | /api/v1/me/artist-schedules/{artistScheduleId}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -305,8 +351,14 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 400=INVALID_EXTERNAL_ACCOUNT_ID,VALIDATION_ERROR,EXTERNAL_ACCOUNT_WORK_NOT_CANDIDATE,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;409=EXTERNAL_ACCOUNT_WORKS_NOT_SUPPORTED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_UNAVAILABLE,EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         delete | /api/v1/me/external-accounts/{externalAccountId} | 400=INVALID_EXTERNAL_ACCOUNT_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         get    | /api/v1/artists/{artistId}/external-accounts | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED;404=ARTIST_NOT_FOUND
+        put    | /api/v1/me/artist-profile             | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;503=ARTIST_PROFILE_BUSY
+        delete | /api/v1/me/artist-profile             | 403=ACCESS_DENIED;503=ARTIST_PROFILE_BUSY
+        get    | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR;403=ACCESS_DENIED
+        post   | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;503=ARTIST_SCHEDULE_BUSY
+        put    | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;404=ARTIST_SCHEDULE_NOT_FOUND;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;503=ARTIST_SCHEDULE_BUSY
+        delete | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID;403=ACCESS_DENIED;503=ARTIST_SCHEDULE_BUSY
         """)
-    @DisplayName("행사·지역·외부 계정 API의 오류 상태와 code를 계약(03 §9, 06 §10)대로 적는다")
+    @DisplayName("행사·지역·외부 계정·아티스트 프로필·공연 가능 일정 쓰기 API의 오류 상태와 code를 계약(03 §9, 06 §10, 09 §4.1, 11 §4)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {
@@ -393,6 +445,115 @@ class OpenApiDocsIntegrationTest {
                         "expectedAudience",
                         "description",
                         "visibility");
+    }
+
+    @Test
+    @DisplayName("아티스트 프로필 수정 본문의 필수 필드를 계약(09 §2)대로 적는다")
+    void documentsArtistProfileRequest() throws Exception {
+        Set<String> required = new TreeSet<>();
+        schema("ArtistProfileRequest").path("required").forEach(field -> required.add(field.asString()));
+
+        assertThat(required).containsExactlyInAnyOrder("name", "artistTypes", "genres", "regionCodes");
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "ArtistProfileResponse, name, string",
+        "ArtistProfileResponse, bio, string",
+        "ArtistProfileResponse, feeMin, integer",
+        "ArtistProfileResponse, feeMax, integer",
+        "ArtistProfileResponse, updatedAt, string",
+        "ArtistProfileRequest, bio, string",
+        "ArtistProfileRequest, feeMin, integer",
+        "ArtistProfileRequest, feeMax, integer",
+        "EventPartnerProfileResponse, name, string",
+        "EventPartnerProfileResponse, organization, string",
+        "EventPartnerProfileResponse, bio, string",
+        "EventPartnerProfileResponse, updatedAt, string",
+        "EventPartnerProfileRequest, organization, string",
+        "EventPartnerProfileRequest, bio, string"
+    })
+    @DisplayName("null일 수 있는 아티스트·EVENT_PARTNER 프로필 필드는 스키마 type에 null을 함께 적는다(09 §2·§3, 05 §2·§3)")
+    void documentsNullableProfileFields(String schemaName, String field, String type) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "ArtistProfileResponse, artistTypes",
+        "ArtistProfileResponse, genres",
+        "ArtistProfileResponse, regionCodes",
+        "ArtistProfileRequest, name",
+        "ArtistProfileRequest, artistTypes",
+        "ArtistProfileRequest, genres",
+        "ArtistProfileRequest, regionCodes",
+        "EventPartnerProfileResponse, eventTypes",
+        "EventPartnerProfileResponse, regionCodes",
+        "EventPartnerProfileRequest, name",
+        "EventPartnerProfileRequest, eventTypes",
+        "EventPartnerProfileRequest, regionCodes"
+    })
+    @DisplayName("null이 될 수 없는 아티스트·EVENT_PARTNER 프로필 필드의 스키마 type에는 null을 적지 않는다")
+    void doesNotDocumentNullForNonNullableProfileFields(String schemaName, String field) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).isNotEmpty().doesNotContain("null");
+    }
+
+    @Test
+    @DisplayName("공연 가능 일정 본문의 필수 필드를 계약(11 §2.2)대로 적는다")
+    void documentsArtistScheduleRequestFields() throws Exception {
+        Set<String> itemRequired = new TreeSet<>();
+        schema("ArtistScheduleRequest").path("required").forEach(field -> itemRequired.add(field.asString()));
+        Set<String> batchRequired = new TreeSet<>();
+        schema("ArtistScheduleBatchRequest").path("required").forEach(field -> batchRequired.add(field.asString()));
+
+        assertThat(itemRequired).containsExactlyInAnyOrder("startDate", "startTime", "endDate", "endTime", "status");
+        assertThat(batchRequired).containsExactly("items");
+    }
+
+    @ParameterizedTest(name = "{0}.title")
+    @CsvSource({"ArtistScheduleRequest", "ArtistScheduleResponse"})
+    @DisplayName("공연 가능 일정의 일정 이름은 스키마 type에 null을 함께 적는다(11 §3)")
+    void documentsNullableArtistScheduleTitle(String schemaName) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path("title");
+
+        assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder("string", "null");
+    }
+
+    @Test
+    @DisplayName("공연 가능 일정 요청의 상태는 BOOKED를 뺀 세 값만, 응답의 상태는 네 값을 적는다(11 §2.2)")
+    void documentsArtistScheduleStatusValues() throws Exception {
+        JsonNode docs = apiDocs();
+        List<String> requestable = names(ArtistScheduleStatus.class).stream()
+                .filter(name -> !name.equals("BOOKED"))
+                .toList();
+
+        assertThat(enumValues(
+                        docs, schema("ArtistScheduleRequest").path("properties").path("status")))
+                .isEqualTo(requestable);
+        assertThat(enumValues(
+                        docs,
+                        schema("ArtistScheduleResponse").path("properties").path("status")))
+                .isEqualTo(names(ArtistScheduleStatus.class));
+    }
+
+    @Test
+    @DisplayName("공연 가능 일정 조회의 from·to는 필수이고, 수정·삭제의 경로 변수 이름은 artistScheduleId다")
+    void documentsArtistScheduleParameters() throws Exception {
+        JsonNode list = operation("get", "/api/v1/me/artist-schedules");
+        for (String name : List.of("from", "to")) {
+            assertThat(parameter(list, name).path("required").asBoolean(false))
+                    .as(name)
+                    .isTrue();
+        }
+        for (String method : List.of("put", "delete")) {
+            JsonNode id =
+                    parameter(operation(method, "/api/v1/me/artist-schedules/{artistScheduleId}"), "artistScheduleId");
+            assertThat(id.path("in").asString("")).as(method).isEqualTo("path");
+        }
     }
 
     @ParameterizedTest

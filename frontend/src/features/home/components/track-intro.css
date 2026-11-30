@@ -1,0 +1,410 @@
+/* 홈 02 구간: 기능 탭 3개 + 사선 사진 (NSU-183, track-intro.jsx)
+   Figma '홈 · 디스플레이 제목 시안 → 02 · 탭 장면 1~3 (사선 사진)', 다크는 '(사선 사진 · 다크)'.
+   홈 첫 구간과 이어지게 핫핑크(--home-pink)·하늘색(--home-sky)을 씁니다. (DESIGN.md 10.3 홈 예외)
+   기능은 탭으로만 바뀝니다(스크롤로 바뀌지 않음).
+   화면은 세 조각: ① 왼쪽(.intro-left 바탕 + .intro-text 글) ② 오른쪽 사진(.intro-visual) ③ 탭(.intro-tabs)
+   .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
+
+.stage-home .stage-track-intro {
+  --intro-bg: linear-gradient(90deg, #f2f7fd 0%, #fff 60%);
+  --intro-desc: color-mix(in srgb, var(--ink) 78%, var(--muted));
+  --intro-haze: rgb(143 211 255 / 0.35);
+  --intro-beam: rgb(143 211 255 / 0.27);
+  --intro-lamp: #142840;
+  --intro-photo-shade: linear-gradient(90deg, rgb(255 255 255 / 0.35), transparent 25%);
+  --intro-edge: #38b5ff;
+  --intro-edge-glow: rgb(56 181 255 / 0.55);
+  --intro-tab-bg: #fff;
+  --intro-tab-line: var(--line);
+  --intro-tab-shadow: 0 4px 14px rgb(20 40 64 / 0.08);
+  --intro-tab-on-bg: var(--home-pink);
+  --intro-tab-on-ink: #fff;
+  --intro-tab-on-shadow: 0 8px 20px rgb(224 17 122 / 0.28);
+  --intro-badge-bg: #fde7f2;
+  /* 사진 틀의 왼쪽 끝 (1440px 화면에서 560px). 좁은 화면에서도 글과 겹치지 않게 540px보다 왼쪽으로 가지 않음
+     intro-wave.js의 photoLeft()와 같은 값 */
+  --intro-photo-left: max(38.9%, 540px);
+  display: block;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  /* 바탕은 ① 왼쪽 조각이 가짐. 조각이 빠져 있는 동안에는 뒤의 홈 무대 사진이 보임 */
+  background: none;
+}
+:root[data-theme='dark'] .stage-home .stage-track-intro {
+  --intro-bg: linear-gradient(90deg, #13213a 0%, #0c1523 60%);
+  --intro-desc: #c9d6e8;
+  --intro-haze: rgb(143 211 255 / 0.16);
+  --intro-beam: rgb(143 211 255 / 0.14);
+  --intro-lamp: #3b4a63;
+  --intro-photo-shade: linear-gradient(90deg, rgb(12 21 35 / 0.6), rgb(12 21 35 / 0.22) 25%);
+  --intro-edge: #8fd3ff;
+  --intro-edge-glow: rgb(143 211 255 / 0.6);
+  --intro-tab-bg: rgb(255 255 255 / 0.07);
+  --intro-tab-line: rgb(255 255 255 / 0.18);
+  --intro-tab-shadow: none;
+  /* 다크의 고른 탭: 홈 다크의 로그인 버튼과 같은 밝은 핑크 + 진한 글자 */
+  --intro-tab-on-bg: #ff4fae;
+  --intro-tab-on-ink: #3a0a20;
+  --intro-tab-on-shadow: 0 8px 24px rgb(255 79 174 / 0.35);
+  --intro-badge-bg: rgb(255 95 174 / 0.16);
+}
+
+/* ── 첫 구간과 이어지는 부분: 구간 자체 바탕은 투명이라, 조각이 들어오기 전에는 첫 구간의 무대 사진이 그대로 이어짐.
+   흐리게 섞는 띠는 두지 않고(첫 구간 글·버튼이 뿌옇게 보임), 조각이 들어와 무대를 덮음 ── */
+
+/* 무대: 첫 구간처럼 화면 높이만큼 */
+.intro-stage {
+  position: relative;
+  height: max(640px, calc(100vh - 24px));
+  overflow: clip;
+  display: flex;
+  align-items: center;
+}
+
+/* ── ① 왼쪽 조각의 바탕: 사선까지 자름 (사진 틀의 사선과 같은 선, 이음매가 비지 않게 2px 겹침) ── */
+.intro-left {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--intro-bg);
+  clip-path: polygon(
+    0 0,
+    calc(var(--intro-photo-left) + (100% - var(--intro-photo-left)) * 0.227 + 2px) 0,
+    calc(var(--intro-photo-left) + 2px) 100%,
+    0 100%
+  );
+  pointer-events: none;
+}
+.intro-haze {
+  position: absolute;
+  top: -220px;
+  left: -180px;
+  width: 760px;
+  height: 520px;
+  background: radial-gradient(closest-side, var(--intro-haze), transparent);
+}
+.intro-beam {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(20.8% 0, 22.9% 0, 44.4% 100%, 0 100%);
+  background: linear-gradient(to bottom, var(--intro-beam), transparent 75%);
+}
+.intro-lamp {
+  position: absolute;
+  top: -4px;
+  width: 30px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--intro-lamp);
+}.intro-lamp {
+  left: 20.8%;
+}
+
+/* ── ② 오른쪽 사진: 무대 전체 크기의 틀을 사선으로 자름. 사선 위에는 음파 막대(.intro-bars) ── */
+.intro-visual,
+.intro-photo,
+.intro-bars {
+  position: absolute;
+  inset: 0;
+}
+.intro-photo {
+  clip-path: polygon(
+    calc(var(--intro-photo-left) + (100% - var(--intro-photo-left)) * 0.227) 0,
+    100% 0,
+    100% 100%,
+    var(--intro-photo-left) 100%
+  );
+}
+/* 사진이 놓이는 칸: 사선 왼쪽 끝보다 조금 넓게 깔아 빈틈이 없게 함 */
+.intro-photo-frame {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: calc(var(--intro-photo-left) - 64px);
+}
+.intro-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.intro-photo img.is-on {
+  opacity: 1;
+}
+/* 경계 쪽을 살짝 밝게(다크는 어둡게) 덮어 탭 글자가 사진 위에서도 잘 읽히게 */
+.intro-photo-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--intro-photo-shade);
+}
+/* 음파 막대: 사선에 수직인 하늘색 막대들이 막대마다 다른 박자로 길어졌다 줄어듦 (transform만 씀)
+   track-intro.jsx가 막대마다 --bar-duration·--bar-delay·--bar-low를 넣음. 화면에 안 보이면 멈춤(data-playing) */
+.intro-bars {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px var(--intro-edge-glow));
+}
+.intro-bars rect {
+  fill: var(--intro-edge);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bar-pulse var(--bar-duration) ease-in-out var(--bar-delay) infinite alternate;
+  animation-play-state: paused;
+}
+.stage-track-intro[data-playing] .intro-bars rect {
+  animation-play-state: running;
+}
+@keyframes bar-pulse {
+  to {
+    transform: scaleX(var(--bar-low));
+  }
+}
+
+/* ── 조각 움직임 (data-phase, track-intro.jsx)
+   wait: 아직 안 보임(조각이 화면 밖) → enter: 처음 맞물림 + 탭이 아래에서
+   out: ①②가 양옆으로 빠짐(0.32초) → in: 새 내용으로 다시 맞물림
+   맞물릴 때는 차례로: ① 왼쪽 조각이 먼저(0.6초) 들어온 뒤 ② 사진이 들어옴(0.5초 뒤 시작, 0.6초) ── */
+.stage-track-intro {
+  --piece-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --piece-out: 0.32s cubic-bezier(0.6, 0, 0.85, 0.4) forwards;
+}
+.stage-track-intro[data-phase='wait'] .intro-left,
+.stage-track-intro[data-phase='wait'] .intro-text {
+  transform: translateX(-100vw);
+}
+.stage-track-intro[data-phase='wait'] .intro-visual {
+  transform: translateX(100vw);
+}
+.stage-track-intro[data-phase='wait'] .intro-tabs {
+  opacity: 0;
+}
+.stage-track-intro:is([data-phase='enter'], [data-phase='in']) :is(.intro-left, .intro-text) {
+  animation: piece-from-left 0.6s var(--piece-ease) both;
+}
+.stage-track-intro:is([data-phase='enter'], [data-phase='in']) .intro-visual {
+  animation: piece-from-right 0.6s var(--piece-ease) 0.5s both;
+}
+/* 사진이 들어오는 동안 음파 막대가 위에서 아래로 나타나고, 맞물리는 순간 한 번 밝아짐 */
+.stage-track-intro:is([data-phase='enter'], [data-phase='in']) .intro-bars {
+  animation:
+    bars-reveal 0.7s ease-out 0.5s both,
+    bars-flash 0.6s ease 1s;
+}
+.stage-track-intro[data-phase='enter'] .intro-tabs {
+  animation: piece-from-below 0.5s var(--piece-ease) 1.05s both;
+}
+.stage-track-intro[data-phase='out'] :is(.intro-left, .intro-text) {
+  animation: piece-to-left var(--piece-out);
+}
+.stage-track-intro[data-phase='out'] .intro-visual {
+  animation: piece-to-right var(--piece-out);
+}
+@keyframes piece-from-left {
+  from {
+    transform: translateX(-100vw);
+  }
+}
+@keyframes piece-from-right {
+  from {
+    transform: translateX(100vw);
+  }
+}
+@keyframes piece-to-left {
+  to {
+    transform: translateX(-100vw);
+  }
+}
+@keyframes piece-to-right {
+  to {
+    transform: translateX(100vw);
+  }
+}
+@keyframes piece-from-below {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+@keyframes bars-reveal {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes bars-flash {
+  50% {
+    filter: drop-shadow(0 0 16px var(--intro-edge-glow)) brightness(1.3);
+  }
+}
+
+/* ── 왼쪽 글과 탭 ── */
+.intro-copy {
+  position: relative;
+  z-index: 1;
+  width: min(640px, calc(100% - 64px));
+  margin-left: max(32px, calc((100% - 1300px) / 2 + 32px));
+  padding: 96px 0;
+}
+.intro-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.intro-label {
+  margin: 0;
+  color: var(--home-sky);
+  font-size: 16px;
+  font-weight: 700;
+}
+.intro-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--intro-badge-bg);
+  color: var(--home-pink-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+/* 세 패널을 한 칸에 겹침: 가장 긴 패널 높이로 고정되어 탭이 움직이지 않음 */
+.intro-panels {
+  display: grid;
+}
+.intro-panel {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.intro-panel.is-on {
+  visibility: visible;
+}
+/* 기능 이름: 홈 첫 구간과 같은 Gasoek One. 1440px 화면에서 88px */
+.intro-title {
+  margin: 0 0 26px;
+  color: var(--ink);
+  font-family: 'Gasoek One', 'Noto Sans KR', sans-serif;
+  font-size: clamp(44px, 6.1vw, 88px);
+  font-weight: 400;
+  line-height: 1.12;
+  word-break: keep-all;
+}
+/* 기능마다 한 단어(매칭·대화·정보)만 핫핑크, 홈 첫 구간의 '음악'과 같은 색 */
+.intro-title em {
+  color: var(--home-pink-text);
+  font-style: normal;
+}
+.intro-desc {
+  max-width: 470px;
+  margin: 0;
+  color: var(--intro-desc);
+  font-size: 19px;
+  line-height: 1.65;
+  word-break: keep-all;
+}
+.intro-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 44px;
+}
+.intro-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 20px 0 18px;
+  border: 1px solid var(--intro-tab-line);
+  border-radius: 12px;
+  background: var(--intro-tab-bg);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: var(--intro-tab-shadow);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+.intro-tab:hover {
+  transform: translateY(-1px);
+}
+.intro-tab[aria-selected='true'] {
+  border-color: var(--intro-tab-on-bg);
+  background: var(--intro-tab-on-bg);
+  color: var(--intro-tab-on-ink);
+  box-shadow: var(--intro-tab-on-shadow);
+}
+.intro-tab:focus-visible {
+  outline: 3px solid var(--home-sky);
+  outline-offset: 3px;
+}
+
+/* ── 좁은 화면: 사진을 위로, 글을 아래로 (사선·조명은 숨김) ── */
+@media (max-width: 960px) {
+  .intro-stage {
+    position: relative;
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .intro-visual {
+    position: relative;
+    inset: auto;
+    order: -1;
+    height: clamp(220px, 56vw, 440px);
+  }
+  .intro-photo,
+  .intro-left {
+    clip-path: none;
+  }
+  .intro-photo-frame {
+    left: 0;
+  }
+  .intro-bars,
+  .intro-beam,
+  .intro-lamp {
+    display: none;
+  }
+  .intro-copy {
+    width: auto;
+    margin: 0;
+    padding: 32px 20px 56px;
+  }
+  .intro-tab {
+    min-height: 48px;
+    font-size: 15px;
+  }
+}
+
+/* 동작 줄이기: 조각이 움직이지 않고 내용만 바로 바뀜 */
+@media (prefers-reduced-motion: reduce) {
+  .intro-tab {
+    transition: none;
+  }
+  /* [data-phase]를 붙여 조각 움직임 선택자(.stage-track-intro[data-phase='…'] …)와 같은 세기로 맞추고,
+     파일 맨 끝에 두어 이 규칙이 이기게 함 */
+  .stage-track-intro[data-phase] .intro-left,
+  .stage-track-intro[data-phase] .intro-text,
+  .stage-track-intro[data-phase] .intro-visual,
+  .stage-track-intro[data-phase] .intro-bars,
+  .stage-track-intro[data-phase] .intro-bars rect,
+  .stage-track-intro[data-phase] .intro-tabs {
+    animation: none;
+    transform: none;
+    opacity: 1;
+  }
+  .intro-tab:hover {
+    transform: none;
+  }
+}
