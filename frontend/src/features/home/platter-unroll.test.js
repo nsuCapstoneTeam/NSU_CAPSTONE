@@ -6,12 +6,23 @@ import {
   STRIP_H,
   STRIP_W,
   UNROLL_CENTER,
+  ZOOM_DROP,
+  ZOOM_H,
+  ZOOM_W,
   cellMiddle,
   cellPath,
-  hitGlow,
+  chartLayout,
+  chartWavePoint,
+  ballAt,
+  ballHitAt,
+  glowAfter,
+  needleHitAt,
   needleTip,
+  nextUnroll,
+  rectPoint,
+  unrollAt,
   unrollPoint,
-  unrollState,
+  unrollTimeline,
 } from './platter-unroll.js';
 import { PLATTER_PLANE } from './turntable-scenes.js';
 
@@ -50,21 +61,63 @@ test('풀리는 도중의 모양은 k가 0에 가까워질수록 직사각형에
   assert.match(cellPath(3, 0.5), /^M[\d.]+ [\d.]+(L[\d.]+ [\d.]+)+Z$/);
 });
 
-test('되풀이 순서: 바늘 → 풀림 → 공 → 감김 → 쉼', () => {
-  assert.deepEqual(unrollState(0.1), { k: 1, open: false, needle: -45 + 144, ball: null });
-  assert.equal(unrollState(0.31).open, true);
-  assert.ok(unrollState(0.31).k > 0 && unrollState(0.31).k < 1);
-  assert.equal(unrollState(0.4).k, 0);
-  assert.ok(unrollState(0.4).ball !== null);
-  assert.ok(unrollState(0.68).k > 0 && unrollState(0.68).k < 1);
-  assert.deepEqual(unrollState(0.9), { k: 1, open: false, needle: null, ball: null });
+test('직사각형은 그대로 이어서 커지고, 커진 크기 안에 그래프가 들어간다', () => {
+  for (const [sx, t] of [
+    [-0.5, 0],
+    [0.2, 0.7],
+    [0.5, 1],
+  ]) {
+    const a = rectPoint(sx, t, 0);
+    const b = unrollPoint(sx, t, 0);
+    assert.ok(near(a[0], b[0], 0.01) && near(a[1], b[1], 0.01));
+  }
+  const [cx, cy] = UNROLL_CENTER;
+  assert.deepEqual(rectPoint(-0.5, 1, 1), [cx - ZOOM_W / 2, cy + ZOOM_DROP - ZOOM_H / 2]);
+  const { left, right, top, bottom, axis, amp, numberY } = chartLayout();
+  assert.ok(axis - amp > top && axis + amp < numberY - 8 && numberY < bottom);
+  // 그래프의 칸 가운데는 커진 직사각형의 칸 가운데와 같다
+  for (let i = 0; i < CELLS; i += 1) {
+    assert.ok(near(chartWavePoint(i + 1)[0], rectPoint(cellMiddle(i), 0, 1)[0], 0.1));
+  }
+  assert.ok(left < right);
 });
 
-test('박 있는 칸은 바늘과 공이 짚은 직후에만 빛난다', () => {
-  const cycle = 9796;
-  assert.equal(hitGlow(0, 0, cycle), 1);
-  assert.equal(hitGlow(0.37 + 0.25 * (5 / 16), 5, cycle), 1);
-  assert.equal(hitGlow(0.2, 0, cycle), 0);
+const BAR = 2449;
+const TL = unrollTimeline(BAR);
+
+test('들어오면 바늘 → 풀림 → 커짐 순서로 한 번 나아가고, 끝에서 그래프를 보여 준 채 멈춘다', () => {
+  assert.deepEqual(unrollAt(0, TL), { k: 1, z: 0, chart: 0, open: false, needle: -45 });
+  const opening = unrollAt((TL.open[0] + TL.open[1]) / 2, TL);
+  assert.ok(opening.open && opening.k > 0 && opening.k < 1 && opening.z === 0 && opening.needle === null);
+  const zooming = unrollAt((TL.zoom[0] + TL.zoom[1]) / 2, TL);
+  assert.ok(zooming.k === 0 && zooming.z > 0 && zooming.z < 1);
+  assert.deepEqual(unrollAt(TL.end, TL), { k: 0, z: 1, chart: 1, open: true, needle: null });
+  let x = 0;
+  for (let i = 0; i < 400; i += 1) x = nextUnroll(x, 16, true, TL);
+  assert.equal(x, TL.end);
+});
+
+test('나가면 커짐과 풀림만 거꾸로 돌아가고, 바늘 없이 원으로 돌아온다', () => {
+  let x = TL.end;
+  const seen = [];
+  while (x > 0) {
+    x = nextUnroll(x, 16, false, TL);
+    seen.push(unrollAt(x, TL, false));
+  }
+  assert.ok(seen.every((state) => state.needle === null));
+  assert.deepEqual(seen.at(-1), { k: 1, z: 0, chart: 0, open: false, needle: null });
+  // 바늘 구간 안에서 나가면 바로 처음으로
+  assert.equal(nextUnroll(TL.needle[1] / 2, 16, false, TL), 0);
+});
+
+test('공은 그래프가 보이는 동안 한 마디마다 되풀이하고, 박 있는 칸은 짚힌 직후에만 빛난다', () => {
+  assert.equal(ballAt(0, BAR), 0.5);
+  assert.ok(near(ballAt(BAR * 1.5, BAR), 8.5, 0.01));
+  assert.ok(near(ballAt(ballHitAt(5, BAR), BAR), 6, 0.01));
+  assert.equal(needleHitAt(0, TL), 0);
+  assert.equal(glowAfter(0), 1);
+  assert.equal(glowAfter(-1), 0);
+  assert.equal(glowAfter(300), 0);
   const tip = needleTip(-45);
   const mark = unrollPoint(cellMiddle(0), MARK_T, 1);
   assert.ok(near(tip[0], mark[0]) && near(tip[1], mark[1]));

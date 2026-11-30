@@ -240,6 +240,39 @@
 .tt-unroll-ball {
   fill: var(--home-pink);
 }
+.tt-unroll-ball {
+  stroke: var(--unroll-fill);
+  stroke-width: 1.2;
+}
+/* 커진 직사각형 안 리듬 그래프 (왼쪽 '왜?' 상자 리듬 그래프와 같은 색) */
+.tt-unroll-band {
+  fill: var(--blue);
+  fill-opacity: 0.08;
+}
+.tt-unroll-axis {
+  stroke: var(--muted);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tt-unroll-wave {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.tt-unroll-note {
+  fill: var(--unroll-fill);
+  stroke: var(--blue);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+/* 무대 확대(약 2배)를 거쳐 화면에서 12px 이상이 되는 크기 */
+.tt-unroll-number {
+  fill: var(--muted);
+  font-size: 8.6px;
+  font-weight: 600;
+}
 
 /* 부품 옆 짧은 표시: 카메라가 멈춘 뒤 나타남 */
 .tt-tag {
