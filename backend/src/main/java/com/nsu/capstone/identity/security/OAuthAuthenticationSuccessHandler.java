@@ -12,6 +12,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -21,6 +23,9 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class OAuthAuthenticationSuccessHandler implements AuthenticationSuccessHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(OAuthAuthenticationSuccessHandler.class);
+    private static final String FALLBACK_RESULT = ErrorCode.OAUTH_AUTHENTICATION_FAILED.getCode();
 
     private final OAuthUserIdentityNormalizerRegistry normalizerRegistry;
     private final OAuthLoginService loginService;
@@ -45,6 +50,7 @@ public class OAuthAuthenticationSuccessHandler implements AuthenticationSuccessH
         // 저장소가 결합을 확인해야 인증까지 온다. 없으면 결과 코드를 만들지 않는다.
         Optional<String> confirmedDigest = OAuthBindingCookie.confirmedDigest(request);
         if (confirmedDigest.isEmpty()) {
+            log.info("OAuth 로그인 실패. 결과: {}, 경로: 결합 미확인", FALLBACK_RESULT);
             redirectService.redirectWithFallbackError(response);
             return;
         }
@@ -58,8 +64,14 @@ public class OAuthAuthenticationSuccessHandler implements AuthenticationSuccessH
                     normalizerRegistry.normalize(oauthToken.getAuthorizedClientRegistrationId(), oidcUser);
             redirectService.redirect(response, loginService.completeAuthentication(identity, bindingDigest));
         } catch (BusinessException exception) {
+            // 실패마다 한 줄을 남긴다. 결과 화면이 보여 주는 문의 코드(requestId)로 운영자가 이 줄을 찾는다(NSU-160)
+            log.info("OAuth 로그인 실패. 결과: {}, 경로: 결과 저장", exception.getErrorCode().getCode());
             redirectWithErrorResult(response, exception.getErrorCode(), bindingDigest);
         } catch (DataAccessException exception) {
+            log.warn(
+                    "OAuth 로그인 실패. 결과: {}, 경로: 결과 저장, 원인 타입: {}",
+                    FALLBACK_RESULT,
+                    exception.getClass().getName());
             redirectWithErrorResult(response, ErrorCode.OAUTH_AUTHENTICATION_FAILED, bindingDigest);
         }
     }
@@ -69,6 +81,10 @@ public class OAuthAuthenticationSuccessHandler implements AuthenticationSuccessH
         try {
             redirectService.redirect(response, resultStore.saveError(errorCode, bindingDigest));
         } catch (DataAccessException exception) {
+            log.warn(
+                    "OAuth 로그인 실패 결과를 저장하지 못해 결과 코드 없이 보냈다. 결과: {}, 경로: 저장소 장애, 원인 타입: {}",
+                    FALLBACK_RESULT,
+                    exception.getClass().getName());
             redirectService.redirectWithFallbackError(response);
         }
     }
