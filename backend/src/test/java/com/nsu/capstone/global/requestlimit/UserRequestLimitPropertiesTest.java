@@ -70,6 +70,8 @@ class UserRequestLimitPropertiesTest {
             assertThat(properties.redisTotalTimeout()).isEqualTo(Duration.ofSeconds(1));
             assertThat(properties.redisConnectTimeout()).isEqualTo(Duration.ofMillis(200));
             assertThat(properties.redisCommandTimeout()).isEqualTo(Duration.ofMillis(250));
+            // 시험 픽스처의 출시 기본값이 설정 파일과 같다(설정을 바꾸면 픽스처도 함께 바꾼다).
+            assertThat(RedisFixture.releaseProperties()).isEqualTo(properties);
         });
     }
 
