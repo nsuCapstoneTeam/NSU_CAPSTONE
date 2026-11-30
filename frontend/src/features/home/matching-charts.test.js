@@ -1,17 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MATCHING_SAMPLE } from './matching-sample.js';
-import {
-  CONDITION_ANGLE,
-  SONG_OFFSETS,
-  barMs,
-  beatCells,
-  beatX,
-  polar,
-  polyline,
-  scaleY,
-  waveY,
-} from './matching-charts.js';
+import { CONDITION_ANGLE, SONG_OFFSETS, polar, polyline, scaleY } from './matching-charts.js';
 
 test('방향 그림: 오른쪽은 0도, 위쪽은 90도', () => {
   assert.deepEqual(polar([0, 0], 0, 10), [10, 0]);
@@ -24,24 +14,13 @@ test('순위가 내려갈수록 조건 화살표에서 더 벌어진다', () => 
   assert.ok(SONG_OFFSETS.every((o) => CONDITION_ANGLE + o > 0 && CONDITION_ANGLE + o < 90));
 });
 
-test('물결은 1·5·9·13칸에서 꼭대기에 닿는다', () => {
-  for (const p of [1, 5, 9, 13]) assert.equal(waveY(p, 100, 20), 80);
-  assert.equal(waveY(3, 100, 20), 120);
-});
-
-test('칸 위치는 0.5칸 앞부터 16.5칸까지 펼쳐진다', () => {
-  assert.equal(beatX(0.5, 0, 160), 0);
-  assert.equal(beatX(16.5, 0, 160), 160);
-  assert.equal(beatX(1, 0, 160), 5);
-});
-
-test('홈 예시 곡은 한 마디에 박이 10번', () => {
-  assert.equal(beatCells(MATCHING_SAMPLE.beats).length, 10);
-  assert.equal(beatCells([1, 0, 1])[1], 3);
-});
-
-test('BPM 98이면 한 마디(4박)가 약 2.4초', () => {
-  assert.equal(barMs(98), 2449);
+test('예시 검색 문구는 고른 조건의 영어 문구를 문장 틀 순서로 잇는다', () => {
+  const english = Object.fromEntries(MATCHING_SAMPLE.conditions.map(([label, , phrase]) => [label, phrase]));
+  const order = ['분위기', '템포', '장르', '보컬', '행사 종류'];
+  const at = order.map((label) => MATCHING_SAMPLE.keyphrase.indexOf(english[label]));
+  assert.ok(at.every((i) => i >= 0));
+  assert.ok(at.every((i, n) => n === 0 || i > at[n - 1]));
+  assert.ok(MATCHING_SAMPLE.keyphrase.includes(' music '));
 });
 
 test('세로 눈금과 꺾은선', () => {

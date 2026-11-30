@@ -74,7 +74,9 @@ export function cdWaveBars(count = 96) {
   });
 }
 
-// 장면 6개. lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
+// 장면 6개. 위 부품부터 하나씩 띄워 열어 봄: 유리 CD(음악 유사도) → 플래터(고른 음악 조건) → 톤암(순위)
+// → 바닥판·윗판(필수 조건) → 다시 조립(추천 결과). 순위에 쓰는 정보만 보여 줌 (서버 협의 012, 016)
+// lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
 // on: 강조할 부품, tags: 화면에 붙는 짧은 표시 [글, x, y] (무대 좌표)
 // upright: 정면으로 세워 보여 줄 부품 (유리 CD 장면의 레코드판)
 export const SCENES = [
@@ -89,7 +91,7 @@ export const SCENES = [
     tags: [],
   },
   {
-    key: 'rhythm',
+    key: 'music',
     lift: ['record', 'platter'],
     focus: 'platter',
     zoom: 2.1,
@@ -97,15 +99,12 @@ export const SCENES = [
     tags: [],
   },
   {
-    key: 'tempo',
+    key: 'ranking',
     lift: ['record', 'platter', 'arm'],
     focus: 'arm',
     zoom: 2.4,
     on: ['arm'],
-    tags: [
-      ['고른 템포 120~160', 880, 300],
-      ['곡 BPM 98', 1180, 610],
-    ],
+    tags: [],
   },
   {
     key: 'conditions',
@@ -117,6 +116,8 @@ export const SCENES = [
   },
   { key: 'results', lift: [], focus: [1010, 580], zoom: 1.3, on: [], tags: [] },
 ];
+
+
 
 
 // 부품이 띄워졌을 때 무대에서의 가운데

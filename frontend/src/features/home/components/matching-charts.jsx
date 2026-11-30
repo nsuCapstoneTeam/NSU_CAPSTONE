@@ -1,29 +1,12 @@
-import { useEffect, useRef } from 'react';
 import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
-import {
-  CONDITION_ANGLE,
-  SONG_OFFSETS,
-  barMs,
-  beatCells,
-  beatX,
-  polar,
-  polyline,
-  scaleY,
-  waveY,
-  wavePath,
-} from '../matching-charts.js';
+import { CONDITION_ANGLE, SONG_OFFSETS, polar, polyline, scaleY } from '../matching-charts.js';
 import { buildSongResults } from '../../matching/song-results.js';
 
-// 홈 03 구간(NSU-188) '왜?' 상자의 그래프 세 개. 색은 track-matching.css의 .mc-* 클래스가 정합니다
+// 홈 03 구간(NSU-188) '왜?' 상자의 그래프 두 개(음악 유사도, 순위). 색은 track-matching.css의 .mc-* 클래스가 정합니다
 // (파랑 = 곡·음악 유사도, 핫핑크 = 고른 조건·BPM, DESIGN.md 10.3 홈 예외). 글자는 모두 12px 이상.
 
 // 상위 10곡 (추천 결과 체험 데이터와 같은 값)
 const TOP10 = buildSongResults(new Date(0)).items.slice(0, 10);
-
-// 사용자가 '동작 줄이기'를 켜 두었는지 확인
-function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-}
 
 // ── 음악 유사도: 고른 조건과 곡을 숫자 묶음으로 바꿔 방향을 비교 (평면에 줄여 그린 예시) ──
 const ORIGIN = [176, 236];
@@ -70,7 +53,8 @@ function soundPath(left, right, axis) {
 
 export function SimilarityChart() {
   const [ox, oy] = ORIGIN;
-  const kinds = SAMPLE.event.filter(([label]) => label !== '설명').map(([, value]) => value);
+  // 왼쪽 상자에는 고른 조건 중 두 가지(행사 종류, 장르)만 줄여 보여 줌
+  const kinds = SAMPLE.conditions.slice(0, 2).map(([, value]) => value);
   const conditionEnd = polar(ORIGIN, CONDITION_ANGLE, RADIUS);
   const top = polar(ORIGIN, CONDITION_ANGLE + SONG_OFFSETS[0], RADIUS);
   const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 58);
@@ -372,59 +356,22 @@ export function SimilarityChart() {
   );
 }
 
-// ── 리듬: 한 마디 16칸 물결과 박. 공이 곡의 빠르기(BPM)로 물결을 타고 지나감 ──
-const R_LEFT = 28;
-const R_RIGHT = 420;
-const R_AXIS = 150;
-const R_AMP = 52;
-// 박이 있는 칸 번호 (홈 예시 곡)
-const NOTE_CELLS = beatCells(SAMPLE.beats);
+// ── 순위: 순위별 음악 유사도. 후보 곡마다 같은 비교를 해서 높은 순서로 줄 세움 ──
+const T_LEFT = 52;
+const T_RIGHT = 400;
+const T_TOP = 76;
+const T_BOTTOM = 220;
+const tx = (rank) => Math.round((T_LEFT + ((T_RIGHT - T_LEFT) * (rank - 1)) / 9) * 10) / 10;
+const sy = (v) => scaleY(v, 60, 90, T_TOP, T_BOTTOM);
 
-// active: 이 장면이 화면에 보이는지 (보일 때만 공이 움직임)
-export function RhythmChart({ active }) {
-  const ballRef = useRef(null);
-  const noteRefs = useRef([]);
-  const cells = NOTE_CELLS;
-
-  useEffect(() => {
-    const ball = ballRef.current;
-    if (!ball) return undefined;
-    // 공 자리: 1칸 꼭대기에서 시작
-    const place = (p) => {
-      ball.setAttribute('transform', `translate(${beatX(p, R_LEFT, R_RIGHT)} ${waveY(p, R_AXIS, R_AMP)})`);
-    };
-    place(1);
-    if (!active || prefersReducedMotion()) return undefined;
-    const bar = barMs(SAMPLE.bpm);
-    let frame = 0;
-    let start = 0;
-    let last = 0.5;
-    const tick = (now) => {
-      if (!start) start = now;
-      const p = 0.5 + 16 * (((now - start) % bar) / bar);
-      place(p);
-      // 지나간 박은 잠깐 빛남
-      NOTE_CELLS.forEach((cell, i) => {
-        const passed = last <= cell && p >= cell;
-        if (passed) {
-          const note = noteRefs.current[i];
-          note?.classList.add('is-hit');
-          setTimeout(() => note?.classList.remove('is-hit'), 180);
-        }
-      });
-      last = p;
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [active]);
-
+export function RankChart() {
+  const points = TOP10.map((item) => [tx(item.rank), sy(item.musicSimilarity)]);
   return (
     <svg
       className="mc-chart"
       viewBox="0 0 440 276"
       role="img"
-      aria-label={`한 마디 16칸 중 이 곡에서 박이 나오는 칸 ${cells.length}곳: ${cells.join(', ')}번째 칸`}
+      aria-label={`상위 10곡의 음악 유사도. 1위 ${TOP10[0].musicSimilarity}에서 10위 ${TOP10[9].musicSimilarity}까지 순위가 내려갈수록 낮아요.`}
     >
       <rect
         x="0"
@@ -434,204 +381,19 @@ export function RhythmChart({ active }) {
         rx="12"
         className="mc-panel"
       />
-      {[1, 5, 9, 13].map((p) => (
-        <rect
-          key={p}
-          x={beatX(p, R_LEFT, R_RIGHT) - 12}
-          y="64"
-          width="24"
-          height="140"
-          className="mc-band"
-        />
-      ))}
-      <path
-        d={`M${R_LEFT - 6} ${R_AXIS}H${R_RIGHT + 6}`}
-        className="mc-axis"
-      />
-      {Array.from({ length: 16 }, (_, i) => i + 1).map((p) => (
-        <g key={p}>
-          <path
-            d={`M${beatX(p, R_LEFT, R_RIGHT)} ${R_AXIS - 4}V${R_AXIS + 4}`}
-            className="mc-axis"
-          />
-          <text
-            x={beatX(p, R_LEFT, R_RIGHT)}
-            y={R_AXIS + R_AMP + 20}
-            textAnchor="middle"
-            className="mc-muted"
-          >
-            {p}
-          </text>
-        </g>
-      ))}
-      <text
-        x={(R_LEFT + R_RIGHT) / 2}
-        y={R_AXIS + R_AMP + 38}
-        textAnchor="middle"
-        className="mc-ink is-bold"
-      >
-        한 마디 16칸
-      </text>
-      <path
-        d={wavePath(R_LEFT, R_RIGHT, R_AXIS, R_AMP)}
-        className="mc-wave"
-      />
-      {cells.map((p, i) => {
-        const down = (p - 1) % 4 === 0;
-        return (
-          <circle
-            key={p}
-            ref={(el) => {
-              noteRefs.current[i] = el;
-            }}
-            cx={beatX(p, R_LEFT, R_RIGHT)}
-            cy={R_AXIS}
-            r={down ? 7 : 5}
-            className="mc-note"
-          />
-        );
-      })}
-      <circle
-        ref={ballRef}
-        r="7"
-        className="mc-ball"
-      />
-      <text
-        x="14"
-        y="26"
-        className="mc-ink is-bold is-14"
-      >
-        박 {cells.length}번
-      </text>
-      <text
-        x="14"
-        y="44"
-        className="mc-muted"
-      >
-        16칸 중
-      </text>
-      <text
-        x="426"
-        y="26"
-        textAnchor="end"
-        className="mc-ink is-bold is-14"
-      >
-        BPM {SAMPLE.bpm}
-      </text>
-      <text
-        x="426"
-        y="44"
-        textAnchor="end"
-        className="mc-muted"
-      >
-        한 마디 약 {(barMs(SAMPLE.bpm) / 1000).toFixed(1)}초
-      </text>
-      <circle
-        cx="20"
-        cy="258"
-        r="5"
-        className="mc-note"
-      />
-      <text
-        x="32"
-        y="262"
-        className="mc-ink"
-      >
-        이 곡에서 박이 나오는 칸
-      </text>
-      <path
-        d="M232 258h22"
-        className="mc-wave"
-      />
-      <text
-        x="260"
-        y="262"
-        className="mc-ink"
-      >
-        꼭대기 = 4칸마다 오는 기본 박
-      </text>
-    </svg>
-  );
-}
-
-// ── 템포: 순위별 음악 유사도(파랑)와 BPM(핫핑크) 두 선 ──
-const T_LEFT = 52;
-const T_RIGHT = 388;
-const T_TOP = 92;
-const T_BOTTOM = 236;
-const tx = (rank) => Math.round((T_LEFT + ((T_RIGHT - T_LEFT) * (rank - 1)) / 9) * 10) / 10;
-const sy = (v) => scaleY(v, 60, 90, T_TOP, T_BOTTOM);
-const by = (v) => scaleY(v, 80, 170, T_TOP, T_BOTTOM);
-
-export function TempoChart() {
-  const wanted = SAMPLE.wantedTempo;
-  const simPoints = TOP10.map((item) => [tx(item.rank), sy(item.musicSimilarity)]);
-  const bpmPoints = TOP10.map((item) => [tx(item.rank), by(item.music.bpm)]);
-  return (
-    <svg
-      className="mc-chart"
-      viewBox="0 0 440 300"
-      role="img"
-      aria-label={`상위 10곡의 음악 유사도와 BPM. 음악 유사도는 순위대로 ${TOP10[0].musicSimilarity}에서 ${TOP10[9].musicSimilarity}로 내려가고, BPM은 ${Math.min(...TOP10.map((i) => i.music.bpm))}~${Math.max(...TOP10.map((i) => i.music.bpm))} 사이를 오가요.`}
-    >
-      <rect
-        x="0"
-        y="0"
-        width="440"
-        height="300"
-        rx="12"
-        className="mc-panel"
-      />
       <text
         x="16"
         y="26"
         className="mc-ink is-bold is-14"
       >
-        순위가 내려가면 유사도는 줄고, BPM은 따로 움직여요
+        음악 유사도가 높은 곡부터 1위
       </text>
       <text
         x="16"
         y="44"
         className="mc-muted"
       >
-        상위 10곡의 음악 유사도와 BPM (예시 데이터)
-      </text>
-      <path
-        d="M16 64h18"
-        className="mc-sim-line"
-      />
-      <text
-        x="40"
-        y="68"
-        className="mc-ink"
-      >
-        음악 유사도 (왼쪽 축)
-      </text>
-      <path
-        d="M190 64h18"
-        className="mc-bpm-line"
-      />
-      <text
-        x="214"
-        y="68"
-        className="mc-bpm-text"
-      >
-        BPM (오른쪽 축)
-      </text>
-      <rect
-        x={T_LEFT}
-        y={by(wanted.to)}
-        width={T_RIGHT - T_LEFT}
-        height={by(wanted.from) - by(wanted.to)}
-        className="mc-bpm-band"
-      />
-      <text
-        x={T_RIGHT - 6}
-        y={by(wanted.to) + 15}
-        textAnchor="end"
-        className="mc-bpm-text is-bold"
-      >
-        고른 템포 {wanted.from}~{wanted.to}
+        상위 10곡의 음악 유사도 (예시 데이터)
       </text>
       {[60, 70, 80, 90].map((v) => (
         <g key={v}>
@@ -648,16 +410,6 @@ export function TempoChart() {
             {v}
           </text>
         </g>
-      ))}
-      {[80, 110, 140, 170].map((v) => (
-        <text
-          key={v}
-          x={T_RIGHT + 8}
-          y={by(v) + 4}
-          className="mc-bpm-text"
-        >
-          {v}
-        </text>
       ))}
       {TOP10.map((item) => (
         <text
@@ -679,48 +431,27 @@ export function TempoChart() {
         순위
       </text>
       <path
-        d={polyline(bpmPoints)}
-        pathLength="1"
-        className="mc-bpm-line mc-draw"
-      />
-      <path
-        d={polyline(simPoints)}
+        d={polyline(points)}
         pathLength="1"
         className="mc-sim-line mc-draw"
       />
       {TOP10.map((item, i) => (
-        <g key={item.rank}>
-          <circle
-            cx={bpmPoints[i][0]}
-            cy={bpmPoints[i][1]}
-            r={i === 0 ? 5 : 3}
-            className="mc-bpm-dot"
-          >
-            <title>{`${item.rank}위 ${item.music.title} BPM ${item.music.bpm}`}</title>
-          </circle>
-          <circle
-            cx={simPoints[i][0]}
-            cy={simPoints[i][1]}
-            r={i === 0 ? 5 : 3}
-            className="mc-sim-dot"
-          >
-            <title>{`${item.rank}위 ${item.music.title} 음악 유사도 ${item.musicSimilarity}`}</title>
-          </circle>
-        </g>
+        <circle
+          key={item.rank}
+          cx={points[i][0]}
+          cy={points[i][1]}
+          r={i === 0 ? 5 : 3}
+          className="mc-sim-dot"
+        >
+          <title>{`${item.rank}위 ${item.music.title} 음악 유사도 ${item.musicSimilarity}`}</title>
+        </circle>
       ))}
       <text
-        x={simPoints[0][0] + 10}
-        y={simPoints[0][1] - 8}
+        x={points[0][0] + 10}
+        y={points[0][1] - 8}
         className="mc-sim-text is-bold"
       >
         1위 {TOP10[0].musicSimilarity}
-      </text>
-      <text
-        x={bpmPoints[0][0] + 10}
-        y={bpmPoints[0][1] + 16}
-        className="mc-bpm-text is-bold"
-      >
-        1위 BPM {TOP10[0].music.bpm}
       </text>
     </svg>
   );

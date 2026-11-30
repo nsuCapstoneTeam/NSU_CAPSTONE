@@ -18,9 +18,7 @@ import recordDark from '../../../assets/home-turntable/record-dark.svg';
 import recordDarkOn from '../../../assets/home-turntable/record-dark-on.svg';
 import recordLight from '../../../assets/home-turntable/record-light.svg';
 import recordLightOn from '../../../assets/home-turntable/record-light-on.svg';
-import { MATCHING_SAMPLE } from '../matching-sample.js';
 import { CD_PLANE, CD_UPRIGHT_SCALE, CD_WAVE_INNER, PART_CENTERS, cdWaveBars } from '../turntable-scenes.js';
-import PlatterUnroll from './platter-unroll.jsx';
 
 // 부품 그림 (Figma 턴테이블 생성기에서 부품마다 뽑은 SVG, 500×700). on = 강조색 그림
 const ART = {
@@ -31,13 +29,13 @@ const ART = {
   record: { light: recordLight, lightOn: recordLightOn, dark: recordDark, darkOn: recordDarkOn },
 };
 
-// 유리 CD 위 원형 파형. 유리 CD 장면에서 물결 4개가 한 마디(샘플 곡 BPM 98의 4박)마다 1/4바퀴씩 돌아감
+// 유리 CD 위 원형 파형. 유리 CD 장면에서 물결 4개가 2.4초마다 1/4바퀴씩 돌아감
 // 유리 CD 장면에서 CD가 정면으로 서는 동안 파형 묶음이 한 바퀴 돌고(turn), 선 뒤에는 천천히 계속 돎(drift)
 // 마지막 장면(다시 조립)에서는 레코드처럼 1분에 33⅓바퀴 돌아감(spin)
 // 막대는 원판 좌표로 그리고 CD_PLANE으로 기울여 그림 위에 겹침. 움직임은 transform만 씀
 const WAVE = cdWaveBars();
 const WAVE_PEAKS = 4;
-const WAVE_MS = Math.round((60000 / MATCHING_SAMPLE.bpm) * 4);
+const WAVE_MS = 2400;
 const SPIN_MS = 1800;
 const DRIFT_MS = 12000;
 
@@ -75,7 +73,6 @@ function CdWave() {
 // 턴테이블 부품 한 층 (NSU-188). 라이트·다크 그림과 강조 그림을 겹쳐 두고 CSS로 하나만 보여 줍니다.
 // lift: 위로 띄우는 높이(px), on: 강조, dim: 흐리게, hidden: 숨김 (톤암은 세 자리 중 하나만 보임)
 // upright: 정면으로 세움 (레코드판만. CD 가운데를 축으로 세로로 CD_UPRIGHT_SCALE배)
-// unroll: 플래터를 16칸 띠로 풀었다 감는 움직임을 켬 (리듬 장면)
 // still: 좁은 화면에서 글 블록 위에 작게 놓는 그림 (카메라 없음)
 export default function TurntableLayer({
   part,
@@ -85,7 +82,6 @@ export default function TurntableLayer({
   hidden = false,
   still = false,
   upright = false,
-  unroll = false,
 }) {
   const art = ART[part];
   const className = [
@@ -139,7 +135,6 @@ export default function TurntableLayer({
         decoding="async"
       />
       {part === 'record' && <CdWave />}
-      {part === 'platter' && !still && <PlatterUnroll playing={unroll} />}
     </div>
   );
 }

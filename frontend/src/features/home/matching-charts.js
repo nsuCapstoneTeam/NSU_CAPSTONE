@@ -14,38 +14,7 @@ export function polar([ox, oy], degrees, length) {
 export const CONDITION_ANGLE = 40;
 export const SONG_OFFSETS = [8, -11, 14, -17, 20, -23, 26, -29, 32, -35];
 
-// ── 리듬: 한 마디 16칸 위의 물결과 박 ──
-// 칸 p(1~16)의 가로 위치. 0.5칸 앞부터 16.5칸까지 left~right에 펼침
-export function beatX(p, left, right) {
-  return round1(left + ((right - left) * (p - 0.5)) / 16);
-}
-
-// 물결 높이: 4칸마다(1, 5, 9, 13칸) 꼭대기에 닿는 cos 물결
-export function waveY(p, axis, amp) {
-  return round1(axis - amp * Math.cos((2 * Math.PI * (p - 1)) / 4));
-}
-
-// 물결 경로 (SVG path d)
-export function wavePath(left, right, axis, amp, steps = 160) {
-  const points = [];
-  for (let i = 0; i <= steps; i += 1) {
-    const p = 0.5 + (16 * i) / steps;
-    points.push(`${beatX(p, left, right)} ${waveY(p, axis, amp)}`);
-  }
-  return `M${points.join(' L')}`;
-}
-
-// 박이 있는 칸 번호(1~16)
-export function beatCells(beats) {
-  return beats.flatMap((on, i) => (on ? [i + 1] : []));
-}
-
-// 한 마디(4박)가 지나가는 시간(밀리초)
-export function barMs(bpm) {
-  return Math.round((4 * 60 * 1000) / bpm);
-}
-
-// ── 템포: 순위별 음악 유사도와 BPM 두 선 ──
+// ── 순위: 순위별 음악 유사도 선 ──
 // 값 v를 [lo, hi] 범위에서 top~bottom 세로 위치로 (값이 크면 위)
 export function scaleY(v, lo, hi, top, bottom) {
   return round1(bottom - ((bottom - top) * (v - lo)) / (hi - lo));

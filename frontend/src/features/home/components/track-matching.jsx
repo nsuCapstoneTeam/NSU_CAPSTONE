@@ -20,20 +20,15 @@ import {
   isUpright,
   partLift,
 } from '../turntable-scenes.js';
-import { barMs } from '../matching-charts.js';
-import { RhythmChart, SimilarityChart, TempoChart } from './matching-charts.jsx';
+import { RankChart, SimilarityChart } from './matching-charts.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
 import './track-matching.css';
 
 // 추천 결과 체험 데이터 (매칭 화면과 같은 값). 홈에서는 1~4위만 보여 줌
-// 리듬 장면의 숫자 (예시 곡)
-const BEAT_COUNT = SAMPLE.beats.filter(Boolean).length;
-const BAR_SECONDS = (barMs(SAMPLE.bpm) / 1000).toFixed(1);
-
 const RESULTS = buildSongResults(new Date(0));
 const SHOWN = RESULTS.items.slice(0, 4);
-// 필수 조건 둘째 줄과 템포 비교에 쓰는 행사 조건 (예시)
+// 필수 조건 카드와 추천 결과 펼치기에 쓰는 행사 조건 (예시)
 const BASIS = {
   tempo: 'FAST',
   event: { title: '가을 캠퍼스 페스티벌', date: '2026-10-15', region: '서울', budget: 50 },
@@ -50,9 +45,10 @@ const STACK = [
   { part: 'arm', slot: 'top' },
 ];
 
-// 셋째 구간: 음악 매칭 (NSU-188, Figma '홈 로드맵 + 03 스크롤' 03 장면 0~5)
-// 오른쪽 턴테이블을 부품별로 나눠, 아래로 내릴 때마다 카메라가 부품 하나로 다가가고
-// 왼쪽 글 블록에 그 부품이 뜻하는 항목과 '왜?' 상자가 나옵니다.
+// 셋째 구간: 음악 매칭 (NSU-188)
+// 순위에 쓰는 정보(음악 유사도, 고른 음악 조건, 순위, 필수 조건)를 턴테이블 부품 하나씩에 맡겨, 위 부품부터 하나씩 띄워 열어 봅니다.
+// 아래로 내릴 때마다 카메라가 그 부품으로 다가가고 왼쪽에 설명과 '왜?' 상자가 나옵니다.
+// 순위에 쓰지 않는 정보(템포, 리듬 등)는 보여 주지 않습니다.
 // - 장면은 글 블록이 화면 가운데 띠에 들어오면 바뀜 (IntersectionObserver, 스크롤 이벤트 없음)
 // - 카메라·부품은 transform과 opacity만 움직임 (track-matching.css). 움직임 줄이기면 바로 바뀜
 // - 960px 이하: 카메라 없이 글 블록마다 그 부품 그림을 작게 보여 줌
@@ -140,7 +136,6 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   dim={isDimmed(current, part)}
                   hidden={Boolean(slot) && slot !== arm}
                   upright={isUpright(current, part)}
-                  unroll={current.key === 'rhythm' && part === 'platter'}
                 />
               ))}
             </div>
@@ -174,7 +169,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
             음악 유사도 매칭
           </h2>
           <p className="tt-lead">
-            CLAP은 음악 유사도로 곡을 골라요. 나머지 부품은 그 곡이 왜 어울리는지 보여 주는 설명이에요.
+            고른 음악 조건과 소리가 가장 비슷한 곡부터 추천해요. 가운데 CD부터 부품을 하나씩 열어 봐요.
           </p>
         </article>
 
@@ -201,7 +196,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         </article>
 
         <article
-          className="tt-step is-rhythm"
+          className="tt-step"
           data-scene="2"
         >
           <TurntableLayer
@@ -209,31 +204,29 @@ export default function TrackMatching({ sectionProps, navigate }) {
             on
             still
           />
-          <h3 className="tt-step-title">리듬</h3>
-          <p className="tt-value">한 마디에 박 {SAMPLE.beats.filter(Boolean).length}번</p>
+          <h3 className="tt-step-title">고른 음악 조건</h3>
+          <p className="tt-value">조건 {SAMPLE.conditions.length}가지가 영어 문구 한 줄로</p>
           <div className="tt-why">
-            <h4>왜 박 {BEAT_COUNT}번이에요?</h4>
-            <dl className="tt-facts">
-              <div>
-                <dt>박 {BEAT_COUNT}번</dt>
-                <dd>한 마디 16칸 중</dd>
-              </div>
-              <div>
-                <dt>BPM {SAMPLE.bpm}</dt>
-                <dd>한 마디 약 {BAR_SECONDS}초</dd>
-              </div>
+            <h4>무엇과 비교해요?</h4>
+            <dl className="tt-conditions">
+              {SAMPLE.conditions.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
             </dl>
-            {/* 넓은 화면은 오른쪽 플래터가 이 그래프로 펼쳐지므로 좁은 화면에서만 보여 줌 */}
-            <div className="tt-narrow-only">
-              <RhythmChart active={scene === 2} />
-            </div>
-            <p className="tt-caption">한 마디를 16칸으로 나눠, 박이 어느 칸에 나오는지 그렸어요.</p>
-            <ul className="tt-legend">
-              <li>물결 꼭대기(1, 5, 9, 13칸)는 4칸마다 오는 기본 박이에요.</li>
-              <li>동그라미는 이 곡에서 박이 나오는 칸이에요. 큰 동그라미는 기본 박 자리에 나오는 박이에요.</li>
-              <li>공은 BPM {SAMPLE.bpm} 빠르기로 한 마디를 지나가며 박을 짚어요.</li>
-            </ul>
-            <p className="tt-note">리듬은 순위에 쓰지 않는 참고 정보이고, 그림의 박은 예시예요.</p>
+            <p
+              className="tt-keyphrase"
+              lang="en"
+            >
+              {SAMPLE.keyphrase}
+            </p>
+            <p className="tt-caption">
+              행사 관계자가 고른 조건을 정해 둔 영어 낱말로 바꿔 한 문장으로 이어요. 고르지 않은 조건은 문장에서 빠지고, 행사
+              설명 글은 넣지 않아요.
+            </p>
+            <p className="tt-note">문구는 예시이며, 낱말은 AI 검증 결과에 따라 바뀔 수 있어요.</p>
           </div>
         </article>
 
@@ -246,15 +239,15 @@ export default function TrackMatching({ sectionProps, navigate }) {
             on
             still
           />
-          <h3 className="tt-step-title">템포</h3>
-          <p className="tt-value">
-            BPM {SAMPLE.bpm}, 고른 템포 {SAMPLE.wantedTempo.from}~{SAMPLE.wantedTempo.to}
-          </p>
+          <h3 className="tt-step-title">순위</h3>
+          <p className="tt-value">음악 유사도가 높은 순서로 최대 100곡</p>
           <div className="tt-why">
-            <h4>템포는 순위에 영향을 주나요?</h4>
-            <TempoChart />
-            <p className="tt-caption">파란 선(음악 유사도)은 순위대로 내려가지만, 분홍 선(BPM)은 위아래로 오가요.</p>
-            <p className="tt-note">템포는 점수에 들어가지 않아서 순서가 바뀌지 않아요.</p>
+            <h4>순서는 어떻게 정해요?</h4>
+            <RankChart />
+            <p className="tt-caption">
+              후보 곡마다 같은 방법으로 음악 유사도를 구하고, 높은 곡부터 1위로 줄 세워요. 순서를 정하는 데는 음악 유사도만
+              써요. 후보는 다음 부품의 필수 조건으로 미리 걸러져요.
+            </p>
           </div>
         </article>
 
@@ -268,7 +261,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
             still
           />
           <h3 className="tt-step-title">필수 조건</h3>
-          <p className="tt-value">5개 모두 통과</p>
+          <p className="tt-value">5개 모두 통과한 곡만 후보</p>
           <div className="tt-why">
             <h4>왜 이 곡이 목록에 있어요?</h4>
             <ConditionCard
@@ -276,8 +269,8 @@ export default function TrackMatching({ sectionProps, navigate }) {
               basis={BASIS}
             />
             <p className="tt-caption">
-              아티스트 인증, 저작권, 일정, 지역, 예산 5가지를 모두 통과한 곡만 목록에 올라요. 하나라도 통과하지 못하면 목록에
-              나오지 않아요.
+              음악 유사도를 구하기 전에, 아티스트 인증, 저작권, 일정, 지역, 예산 5가지를 모두 통과한 곡만 후보로 남겨요. 순위는
+              이 후보들끼리만 매겨요.
             </p>
           </div>
         </article>
@@ -308,8 +301,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
               ))}
             </ol>
             <p className="tt-caption">
-              음악 유사도가 높은 순서대로 상위 10곡을 먼저 보여 줘요. 더보기를 누르면 최대 100곡까지 볼 수 있어요. 템포와 리듬은
-              순서에 쓰지 않아요.
+              음악 유사도가 높은 순서대로 상위 10곡을 먼저 보여 줘요. 더보기를 누르면 최대 100곡까지 볼 수 있어요.
             </p>
             <button
               type="button"

@@ -192,78 +192,6 @@
   }
 }
 
-/* 리듬 장면 플래터 그래프 (platter-unroll.jsx): 보이는 동안 플래터 그림은 숨김 */
-.tt-unroll {
-  --unroll-fill: #ffffff;
-  --unroll-line: #0866df;
-  pointer-events: none;
-}
-:root[data-theme='dark'] .tt-unroll {
-  --unroll-fill: #1c2d48;
-  --unroll-line: #8fd3ff;
-}
-.tt-unroll-shape {
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-.tt-unroll.is-open .tt-unroll-shape {
-  opacity: 1;
-}
-.tt-layer > img.tt-art:not(.is-accent) {
-  transition: opacity 0.2s ease;
-}
-.stage-track-matching .tt-layer.is-unrolled > img.tt-art {
-  opacity: 0;
-}
-.tt-unroll-cell {
-  fill: var(--unroll-fill);
-  stroke: var(--unroll-line);
-  stroke-opacity: 0.55;
-  stroke-width: 1;
-  stroke-linejoin: round;
-}
-.tt-unroll-spindle {
-  fill: var(--unroll-line);
-}
-.tt-unroll-hit,
-.tt-unroll-ball {
-  fill: var(--home-pink);
-}
-.tt-unroll-ball {
-  stroke: var(--unroll-fill);
-  stroke-width: 1.2;
-}
-/* 커진 직사각형 안 리듬 그래프 (왼쪽 '왜?' 상자 리듬 그래프와 같은 색) */
-.tt-unroll-band {
-  fill: var(--blue);
-  fill-opacity: 0.08;
-}
-.tt-unroll-axis {
-  fill: none;
-  stroke: var(--muted);
-  stroke-opacity: 0.6;
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-.tt-unroll-wave {
-  fill: none;
-  stroke: var(--blue);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-.tt-unroll-note {
-  fill: var(--unroll-fill);
-  stroke: var(--blue);
-  stroke-width: 1.6;
-  vector-effect: non-scaling-stroke;
-}
-/* 무대 확대(약 2배)를 거쳐 화면에서 12px 이상이 되는 크기 */
-.tt-unroll-number {
-  fill: var(--muted);
-  font-size: 8.6px;
-  font-weight: 600;
-}
-
 /* 부품 옆 짧은 표시: 카메라가 멈춘 뒤 나타남 */
 .tt-tag {
   position: absolute;
@@ -352,45 +280,39 @@
   line-height: 1.6;
   word-break: keep-all;
 }
-/* 리듬 장면: 오른쪽 플래터가 그래프로 펼쳐지므로 글 블록을 좁혀 자리를 냄 (platter-unroll.js ZOOM_SHIFT) */
-.tt-step.is-rhythm {
-  width: min(360px, 26vw);
-}
-/* 화면이 세로로 긴 편이면(가로:세로 3:2 이하) 무대가 덜 줄어들어 띠가 넓어지므로 글 블록을 더 좁힘 */
-@media (min-width: 961px) and (max-aspect-ratio: 3/2) {
-  .tt-step.is-rhythm {
-    width: min(300px, 26vw);
-    margin-left: 5vw;
-  }
-}
-.tt-facts {
+
+/* 고른 음악 조건: 항목과 값 표, 그 조건으로 만든 영어 문구 */
+.tt-conditions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
   margin: 0;
 }
-.tt-facts dt {
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 800;
+.tt-conditions div {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
-.tt-facts dd {
-  margin: 2px 0 0;
+.tt-conditions dt {
   color: var(--muted);
   font-size: 12px;
 }
-.tt-legend {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding-left: 18px;
+.tt-conditions dd {
+  margin: 2px 0 0;
   color: var(--ink);
   font-size: 13px;
-  line-height: 1.6;
+  font-weight: 700;
   word-break: keep-all;
 }
-.tt-narrow-only {
-  display: none;
+.tt-keyphrase {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
 }
 .tt-note {
   margin: 0;
@@ -551,71 +473,32 @@
   fill: var(--soft);
   stroke: var(--line);
 }
-.mc-band {
-  fill: var(--blue);
-  fill-opacity: 0.06;
-}
-.mc-wave {
-  fill: none;
-  stroke: var(--blue);
-  stroke-width: 2.6;
-}
-.mc-note {
-  fill: var(--surface);
-  stroke: var(--blue);
-  stroke-width: 2;
-  transition: fill 0.15s ease;
-}
-.mc-note.is-hit {
-  fill: var(--home-pink);
-}
-.mc-ball {
-  fill: var(--home-pink);
-  stroke: var(--surface);
-  stroke-width: 1.5;
-}
-/* 템포 */
+
+/* 순위 그래프 */
 .mc-gridline {
   stroke: var(--line);
 }
-.mc-sim-line,
-.mc-bpm-line {
+.mc-sim-line {
   fill: none;
+  stroke: var(--blue);
   stroke-width: 2;
   stroke-linejoin: round;
 }
-.mc-sim-line {
-  stroke: var(--blue);
-}
-.mc-bpm-line {
-  stroke: var(--home-pink);
-}
-.mc-bpm-band {
-  fill: var(--home-pink);
-  fill-opacity: 0.08;
-}
-.mc-bpm-text {
-  fill: var(--home-pink-text);
-}
-.mc-sim-dot,
-.mc-bpm-dot {
+.mc-sim-dot {
+  fill: var(--blue);
   stroke: var(--surface);
   stroke-width: 1.5;
 }
-.mc-sim-dot {
+.mc-sim-text {
   fill: var(--blue);
 }
-.mc-bpm-dot {
-  fill: var(--home-pink);
-}
-/* 템포 장면에 들어오면 두 선이 왼쪽에서 오른쪽으로 그려짐 */
+
+/* 순위 장면에 들어오면 선이 왼쪽에서 오른쪽으로 그려짐 */
 .mc-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
 }
-.stage-track-matching[data-scene='tempo'] .mc-draw,
-.stage-track-matching[data-scene='conditions'] .mc-draw,
-.stage-track-matching[data-scene='results'] .mc-draw {
+.stage-track-matching[data-scene='ranking'] .mc-draw {
   animation: mc-draw 1.4s ease-out 0.4s forwards;
 }
 @keyframes mc-draw {
@@ -626,16 +509,6 @@
 
 /* ── 좁은 화면: 무대 없이 글 블록마다 부품 그림을 작게 ── */
 @media (max-width: 960px) {
-  .tt-step.is-rhythm {
-    width: auto;
-  }
-  .tt-narrow-only {
-    display: block;
-  }
-  /* 좁은 화면은 그래프 머리에 같은 숫자가 있어 뺌 */
-  .tt-facts {
-    display: none;
-  }
   .tt-view {
     display: none;
   }
@@ -677,8 +550,7 @@
   .tt-layer,
   .tt-art.is-accent,
   .tt-tag,
-  .tt-tag.is-on,
-  .mc-note {
+  .tt-tag.is-on {
     transition: none;
   }
   .mc-draw {
