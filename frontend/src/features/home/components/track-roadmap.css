@@ -1,0 +1,280 @@
+/* 홈 로드맵 구간 (NSU-187, track-roadmap.jsx)
+   Figma '홈 로드맵 + 03 스크롤' 로드맵 프레임. 공연장 사진 위에 어둡게 덮은 무대 장면이라
+   라이트·다크 모두 같은 어두운 바탕을 씁니다. 선·단계 이름은 홈 하늘색(DESIGN.md 10.3 홈 예외).
+   .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
+
+.stage-home .stage-track-roadmap {
+  --roadmap-sky: #8fd3ff;
+  --roadmap-ink: #fff;
+  --roadmap-desc: #d6e4f5;
+  --roadmap-card-bg: rgb(14 22 40 / 0.72);
+  --roadmap-card-line: rgb(143 211 255 / 0.18);
+  --roadmap-card-desc: #b9c9de;
+  position: relative;
+  display: block;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--roadmap-ink);
+  background: #0b1322;
+}
+
+/* 배경 사진 + 어둡게 덮기 (가운데는 조금 밝게, 가장자리와 아래는 더 어둡게) */
+.roadmap-bg {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+}
+.roadmap-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 55% at 50% 48%, rgb(11 19 34 / 0.35), rgb(11 19 34 / 0.82) 75%),
+    linear-gradient(transparent 78%, #0b1322);
+}
+
+/* 무대: Figma 프레임 비율. 카드는 이 안에서 비율 자리에 놓임 */
+.roadmap-stage {
+  position: relative;
+  width: 100%;
+  max-width: 1600px;
+  min-height: 760px;
+  margin: 0 auto;
+  aspect-ratio: 1440 / 1040;
+}
+
+/* ── 가운데 제목 ── */
+.roadmap-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: min(560px, 38%);
+  text-align: center;
+  transform: translate(-50%, -52%);
+}
+.roadmap-title {
+  margin: 0 0 16px;
+  font-family: 'Gasoek One', 'Noto Sans KR', sans-serif;
+  font-size: clamp(40px, 4.6vw, 66px);
+  font-weight: 400;
+  line-height: 1.12;
+  word-break: keep-all;
+}
+.roadmap-lead {
+  margin: 0 0 24px;
+  color: var(--roadmap-desc);
+  font-size: 16px;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+.stage-button.roadmap-button {
+  border-color: #fff;
+  background: #fff;
+  color: #0b1a30;
+}
+.stage-button.roadmap-button:focus-visible {
+  outline: 2px solid var(--roadmap-sky);
+  outline-offset: 3px;
+}
+
+/* ── 카드 ── */
+.roadmap-cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.roadmap-card {
+  position: absolute;
+  top: var(--card-top);
+  left: var(--card-left);
+  z-index: 1;
+  width: 27.08%;
+  padding: 16px;
+  border: 1px solid var(--roadmap-card-line);
+  border-radius: 14px;
+  background: var(--roadmap-card-bg);
+  backdrop-filter: blur(8px);
+}
+/* 선이 도착할 때 잠깐 밝아지는 테두리 (opacity만 움직임) */
+.roadmap-card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--roadmap-sky);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+.roadmap-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #0b1a30;
+}
+.roadmap-card-title {
+  margin: 14px 0 4px;
+  font-size: clamp(17px, 1.55vw, 22px);
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+.roadmap-step {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--roadmap-sky);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.roadmap-card-desc {
+  margin: 0;
+  color: var(--roadmap-card-desc);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+/* ── 카드를 잇는 선 (01→02→03→01) ── */
+.roadmap-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.roadmap-line-base {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.35);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 8;
+  stroke-linecap: round;
+}
+.roadmap-line {
+  fill: none;
+  stroke: var(--roadmap-sky);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.roadmap-arrow {
+  fill: var(--roadmap-sky);
+  opacity: 0;
+}
+/* 선 끝을 따라가는 점 (그리는 동안만 보임) */
+.roadmap-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0;
+  offset-rotate: 0deg;
+  pointer-events: none;
+}
+
+/* 처음 보일 때 한 번: 선이 차례로 그려지고, 끝나면 화살촉이 나오고, 도착한 카드 테두리가 잠깐 밝아짐 */
+.stage-track-roadmap[data-drawn] .roadmap-line {
+  animation: roadmap-draw var(--line-ms) ease-in-out var(--line-delay) forwards;
+}
+.stage-track-roadmap[data-drawn] .roadmap-arrow {
+  animation: roadmap-show 200ms linear calc(var(--line-delay) + var(--line-ms)) forwards;
+}
+.stage-track-roadmap[data-drawn] .roadmap-dot {
+  animation: roadmap-dot var(--line-ms) ease-in-out var(--line-delay);
+}
+.stage-track-roadmap[data-drawn] .roadmap-card::after {
+  animation: roadmap-hit 1s ease-out var(--hit-delay);
+}
+@keyframes roadmap-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes roadmap-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes roadmap-dot {
+  0% {
+    offset-distance: 0%;
+    opacity: 1;
+  }
+  95% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes roadmap-hit {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ── 좁은 화면: 제목 아래에 카드를 세로로 쌓음 (선은 숨김) ── */
+@media (max-width: 960px) {
+  .roadmap-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    min-height: 0;
+    padding: 72px 20px;
+    aspect-ratio: auto;
+  }
+  .roadmap-center {
+    position: static;
+    width: auto;
+    transform: none;
+  }
+  .roadmap-cards {
+    display: grid;
+    gap: 16px;
+  }
+  .roadmap-card {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: auto;
+    max-width: 520px;
+    margin: 0 auto;
+  }
+  .roadmap-lines,
+  .roadmap-dot {
+    display: none;
+  }
+}
+
+/* 동작 줄이기: 선을 처음부터 다 그려 두고, 점·테두리 움직임 없음 (영상은 track-roadmap.jsx에서 멈춤) */
+@media (prefers-reduced-motion: reduce) {
+  .stage-track-roadmap .roadmap-line,
+  .stage-track-roadmap[data-drawn] .roadmap-line {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .stage-track-roadmap .roadmap-arrow,
+  .stage-track-roadmap[data-drawn] .roadmap-arrow {
+    animation: none;
+    opacity: 1;
+  }
+  .stage-track-roadmap[data-drawn] .roadmap-dot,
+  .stage-track-roadmap[data-drawn] .roadmap-card::after {
+    animation: none;
+  }
+}
