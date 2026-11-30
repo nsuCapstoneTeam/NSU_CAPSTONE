@@ -11,12 +11,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.aopalliance.intercept.MethodInvocation;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.method.AuthorizationAdvisor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.util.SimpleMethodInvocation;
 import org.springframework.security.web.access.WebInvocationPrivilegeEvaluator;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
@@ -26,8 +33,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /**
  * 로그인해야 부를 수 있는 쓰기는 모두 {@code @UserRequestLimit}을 받는다(ADR user_request_limit/00 "원칙을 지키는 테스트" 1번).
  *
- * <p>익명으로 부를 수 있는지는 목록으로 관리하지 않고 {@code SecurityConfig}로 만든 {@link WebInvocationPrivilegeEvaluator}에 직접 묻는다.
- * 그래서 공개 경로를 바꿔도 이 테스트를 고치지 않는다.
+ * <p>익명으로 부를 수 있는지는 목록으로 관리하지 않고 앱이 쓰는 장치에 직접 묻는다. 주소 규칙은 {@code SecurityConfig}로 만든
+ * {@link WebInvocationPrivilegeEvaluator}에, 메서드 보안({@code @PreAuthorize} 등)은 앱에 등록된 메서드 보안 인터셉터에 묻는다. 둘 다 막지 않아야
+ * 익명이 부를 수 있다. 그래서 공개 경로나 메서드 보안을 바꿔도 이 테스트를 고치지 않는다.
  */
 class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
 
@@ -49,6 +57,27 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
 
         @UserRequestLimit(RequestBudget.PROFILE)
         public void annotated() {}
+
+        @PreAuthorize("isAuthenticated()")
+        public void authenticatedOnly() {}
+
+        @PreAuthorize("isAuthenticated()")
+        @UserRequestLimit(RequestBudget.PROFILE)
+        public void authenticatedOnlyAnnotated() {}
+
+        @PreAuthorize("permitAll()")
+        @UserRequestLimit(RequestBudget.PROFILE)
+        public void permitAllAnnotated() {}
+
+        @PreAuthorize("#nothing.longValue() > 0")
+        public void unevaluable() {}
+    }
+
+    /** 메서드가 아니라 클래스에 메서드 보안을 건 핸들러다. */
+    @PreAuthorize("isAuthenticated()")
+    static class ClassSecuredController {
+
+        public void write() {}
     }
 
     @Autowired
@@ -60,6 +89,16 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 로그인해야_부를_수_있는_쓰기는_모두_한도가_있고_공개_경로에는_한도가_없다() {
         assertThat(violations(appHandlers(), EXEMPTIONS)).isEmpty();
+    }
+
+    @Test
+    void 앱에서_메서드_보안이_걸린_핸들러는_익명이_못_부르는_것으로_가려낸다() {
+        List<HandlerMethod> secured = appHandlers().values().stream()
+                .filter(handler -> handler.hasMethodAnnotation(PreAuthorize.class)
+                        || AnnotatedElementUtils.hasAnnotation(handler.getBeanType(), PreAuthorize.class))
+                .toList();
+
+        assertThat(secured).isNotEmpty().noneMatch(this::methodSecurityAllowsAnonymous);
     }
 
     @Test
@@ -117,6 +156,64 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 로그인해야_부를_수_있는_메서드는_공개_경로에서도_한도가_없으면_위반이다() throws Exception {
+        RequestMappingInfo info = RequestMappingInfo.paths("/api/v1/auth/login")
+                .methods(RequestMethod.POST)
+                .build();
+
+        assertThat(violations(single(info, "authenticatedOnly"), List.of()))
+                .singleElement()
+                .asString()
+                .contains("한도가 없다", "/api/v1/auth/login");
+    }
+
+    @Test
+    void 로그인해야_부를_수_있는_메서드에_한도가_있으면_공개_경로에서도_위반이_아니다() throws Exception {
+        RequestMappingInfo info = RequestMappingInfo.paths("/api/v1/auth/login")
+                .methods(RequestMethod.POST)
+                .build();
+
+        assertThat(violations(single(info, "authenticatedOnlyAnnotated"), List.of()))
+                .isEmpty();
+    }
+
+    @Test
+    void 메서드_보안이_익명을_막지_않으면_공개_경로에_붙은_한도는_위반이다() throws Exception {
+        RequestMappingInfo info = RequestMappingInfo.paths("/api/v1/auth/login")
+                .methods(RequestMethod.POST)
+                .build();
+
+        assertThat(violations(single(info, "permitAllAnnotated"), List.of()))
+                .singleElement()
+                .asString()
+                .contains("공개 경로에 한도가 붙었다", "/api/v1/auth/login");
+    }
+
+    @Test
+    void 클래스에_건_메서드_보안도_익명을_막는다() throws Exception {
+        RequestMappingInfo info = RequestMappingInfo.paths("/api/v1/auth/login")
+                .methods(RequestMethod.POST)
+                .build();
+
+        assertThat(violations(single(info, new ClassSecuredController(), "write"), List.of()))
+                .singleElement()
+                .asString()
+                .contains("한도가 없다", "/api/v1/auth/login");
+    }
+
+    @Test
+    void 평가하지_못하는_메서드_보안_식은_익명이_부를_수_없는_것으로_본다() throws Exception {
+        RequestMappingInfo info = RequestMappingInfo.paths("/api/v1/auth/login")
+                .methods(RequestMethod.POST)
+                .build();
+
+        assertThat(violations(single(info, "unevaluable"), List.of()))
+                .singleElement()
+                .asString()
+                .contains("한도가 없다", "/api/v1/auth/login");
+    }
+
+    @Test
     void 로그인한_사용자의_GET은_한도가_없어도_위반이_아니고_붙어_있어도_위반이_아니다() throws Exception {
         RequestMappingInfo info = RequestMappingInfo.paths("/api/v1/me/synthetic")
                 .methods(RequestMethod.GET)
@@ -142,8 +239,13 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
 
     private static Map<RequestMappingInfo, HandlerMethod> single(RequestMappingInfo info, String methodName)
             throws NoSuchMethodException {
-        Method method = SyntheticController.class.getMethod(methodName);
-        return Map.of(info, new HandlerMethod(new SyntheticController(), method));
+        return single(info, new SyntheticController(), methodName);
+    }
+
+    private static Map<RequestMappingInfo, HandlerMethod> single(
+            RequestMappingInfo info, Object controller, String methodName) throws NoSuchMethodException {
+        Method method = controller.getClass().getMethod(methodName);
+        return Map.of(info, new HandlerMethod(controller, method));
     }
 
     private Map<RequestMappingInfo, HandlerMethod> allHandlers() {
@@ -182,25 +284,71 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
         return pattern.replaceAll("\\{[^}]*}", "x").replace("**", "x").replace("*", "x");
     }
 
-    private boolean anonymousCanCall(String method, String pattern) {
-        return evaluator.isAllowed("", sampleUriOf(pattern), method, ANONYMOUS);
+    /** 주소 규칙도 메서드 보안도 익명을 막지 않을 때만 익명이 부를 수 있다. */
+    private boolean anonymousCanCall(String method, String pattern, HandlerMethod handler) {
+        return evaluator.isAllowed("", sampleUriOf(pattern), method, ANONYMOUS)
+                && methodSecurityAllowsAnonymous(handler);
+    }
+
+    /** 본문은 돌리지 않는 호출이다. 메서드 보안이 막지 않으면 본문 대신 null을 돌려준다. */
+    private static final class BodylessInvocation extends SimpleMethodInvocation {
+
+        BodylessInvocation(Object target, Method method) {
+            super(target, method, new Object[method.getParameterCount()]);
+        }
+
+        @Override
+        public Object proceed() {
+            return null;
+        }
+    }
+
+    /**
+     * 앱에 등록된 메서드 보안 advisor({@code @PreAuthorize} 등)에 익명 호출을 직접 묻는다. advisor는 자기 어노테이션이 없는 메서드를 그냥
+     * 통과시키므로 모두에게 물어도 된다. 하나라도 거절하거나 식을 평가하지 못하면 익명이 부를 수 없는 것으로 본다. 그러면 한도를 요구하는 쪽으로 기울어,
+     * 평가하지 못한 식 때문에 한도 없는 쓰기가 조용히 빠지지 않는다.
+     */
+    private boolean methodSecurityAllowsAnonymous(HandlerMethod handler) {
+        Method method = handler.getMethod();
+        Object target = handler.createWithResolvedBean().getBean();
+        SecurityContext previous = SecurityContextHolder.getContext();
+        SecurityContext anonymous = SecurityContextHolder.createEmptyContext();
+        anonymous.setAuthentication(ANONYMOUS);
+        SecurityContextHolder.setContext(anonymous);
+        try {
+            return context.getBeansOfType(AuthorizationAdvisor.class).values().stream()
+                    .allMatch(advisor -> passes(advisor, new BodylessInvocation(target, method)));
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+    }
+
+    private static boolean passes(AuthorizationAdvisor advisor, MethodInvocation invocation) {
+        try {
+            advisor.invoke(invocation);
+            return true;
+        } catch (Throwable denied) {
+            if (denied instanceof Error error) {
+                throw error;
+            }
+            return false;
+        }
     }
 
     /** 익명으로 부를 수 없는 쓰기를 가진 매핑이다. 한도가 있어야 한다. */
-    private boolean needsLimit(RequestMappingInfo info, String pattern) {
+    private boolean needsLimit(RequestMappingInfo info, String pattern, HandlerMethod handler) {
         return methodsOf(info).stream()
                 .filter(WRITE_METHODS::contains)
-                .anyMatch(method -> !anonymousCanCall(method, pattern));
+                .anyMatch(method -> !anonymousCanCall(method, pattern, handler));
     }
 
     private Set<String> targets(Map<RequestMappingInfo, HandlerMethod> handlers) {
         Set<String> targets = new LinkedHashSet<>();
-        handlers.keySet()
-                .forEach(info -> info.getPatternValues()
-                        .forEach(pattern -> methodsOf(info).stream()
-                                .filter(WRITE_METHODS::contains)
-                                .filter(method -> !anonymousCanCall(method, pattern))
-                                .forEach(method -> targets.add(method + " " + pattern))));
+        handlers.forEach((info, handler) -> info.getPatternValues()
+                .forEach(pattern -> methodsOf(info).stream()
+                        .filter(WRITE_METHODS::contains)
+                        .filter(method -> !anonymousCanCall(method, pattern, handler))
+                        .forEach(method -> targets.add(method + " " + pattern))));
         return targets;
     }
 
@@ -213,10 +361,10 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
             for (String pattern : info.getPatternValues()) {
                 String where = methodsOf(info) + " " + pattern + " (" + handler.getShortLogMessage() + ")";
                 if (annotated) {
-                    if (methodsOf(info).stream().anyMatch(method -> anonymousCanCall(method, pattern))) {
+                    if (methodsOf(info).stream().anyMatch(method -> anonymousCanCall(method, pattern, handler))) {
                         violations.add("공개 경로에 한도가 붙었다: " + where);
                     }
-                } else if (needsLimit(info, pattern) && !exemptedEvery(info, pattern, exempt)) {
+                } else if (needsLimit(info, pattern, handler) && !exemptedEvery(info, pattern, handler, exempt)) {
                     violations.add("한도가 없다: " + where);
                 }
             }
@@ -225,10 +373,10 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
     }
 
     /** 익명 불가 쓰기 메서드가 모두 예외 목록에 있어야 빠진다. */
-    private boolean exemptedEvery(RequestMappingInfo info, String pattern, Set<String> exempt) {
+    private boolean exemptedEvery(RequestMappingInfo info, String pattern, HandlerMethod handler, Set<String> exempt) {
         return methodsOf(info).stream()
                 .filter(WRITE_METHODS::contains)
-                .filter(method -> !anonymousCanCall(method, pattern))
+                .filter(method -> !anonymousCanCall(method, pattern, handler))
                 .allMatch(method -> exempt.contains(method + " " + pattern));
     }
 
