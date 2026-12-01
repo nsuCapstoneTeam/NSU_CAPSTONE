@@ -21,6 +21,7 @@ import org.springframework.boot.web.servlet.AbstractFilterRegistrationBean;
 import org.springframework.boot.web.servlet.ServletContextInitializerBeans;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.unit.DataSize;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -52,6 +53,9 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     Environment environment;
+
+    @Autowired
+    StringRedisTemplate limitRedis;
 
     @Autowired
     ConfigurableApplicationContext applicationContext;
@@ -209,6 +213,20 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
         assertThat(response.status()).isEqualTo(403);
     }
 
+    /** 한도 검사(메서드 AOP)는 본문을 읽은 뒤에 도므로, 읽는 도중 413이 나면 계정의 요청 한도를 쓰지 않는다. */
+    @Test
+    void 역할이_맞는_토큰의_chunked_초과_JSON은_413이고_요청_한도를_쓰지_않는다() throws IOException {
+        RawSocket.Response response = RawSocket.send(
+                port,
+                RawSocket.request("PUT", PARTNER_PROFILE)
+                        .header("Authorization", bearer(partner))
+                        .body("application/json", partnerProfileJsonOfSize(LIMIT + 1))
+                        .chunked());
+
+        assertTooLargeJson(response);
+        assertThat(limitRedis.keys("user-request-limit:*:" + partner.getId())).isEmpty();
+    }
+
     /** 본문을 읽지 않는 API에는 chunked 상한이 걸리지 않는다. 앱 힙에 쌓이지 않으므로 목적은 지켜진다(ADR Decision 2의 경계). */
     @Test
     void 본문을_받지_않는_GET에_chunked_70KiB를_보내도_413이_아니고_같은_연결의_다음_요청도_받는다() throws IOException {
@@ -354,6 +372,17 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
         assertThat(body.path("code").asString()).isEqualTo("REQUEST_BODY_TOO_LARGE");
         assertThat(body.path("message").asString()).isNotBlank();
         assertThat(body.size()).as("응답 필드 수").isEqualTo(2);
+    }
+
+    /** 상한이 없었다면 끝까지 읽혀 프로필 저장(200)과 한도 사용까지 가는 유효한 본문이다. 앞에 공백을 채워 값이 맨 끝에 오게 한다. */
+    private static byte[] partnerProfileJsonOfSize(int size) {
+        byte[] json = ("{\"name\":\"김담당\",\"organization\":\"남서울대학교 총학생회\",\"bio\":\"매년 5월 대동제를 기획합니다.\","
+                        + "\"eventTypes\":[\"UNIVERSITY_FESTIVAL\"],\"regionCodes\":[\"11\"]}")
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] padded = new byte[size];
+        Arrays.fill(padded, (byte) ' ');
+        System.arraycopy(json, 0, padded, size - json.length, json.length);
+        return padded;
     }
 
     private static byte[] formOfSize(int size) {
