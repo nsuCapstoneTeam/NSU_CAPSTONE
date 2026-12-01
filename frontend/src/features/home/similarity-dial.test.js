@@ -22,16 +22,17 @@ test('화살표와 눈금은 CD 테두리 안쪽에 있다', () => {
   assert.ok(DIAL_HUB_RADIUS < DIAL_RADIUS);
 });
 
-test('2~10위 눈금은 무대 안에 있고 1위 바늘과 겹치지 않는다', () => {
+test('1~10위 눈금은 무대 안에 있고, 1위 칸은 바늘이 멈추는 자리다', () => {
   const ticks = rankTicks();
   assert.deepEqual(
     ticks.map((t) => t.rank),
-    [2, 3, 4, 5, 6, 7, 8, 9, 10],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   );
   const { top } = dialNeedle(DIAL_NEEDLE_END);
-  ticks.forEach(({ dot, label }) => {
+  assert.deepEqual(ticks[0].dot, top);
+  ticks.forEach(({ dot, label }, i) => {
     assert.ok(label[0] > 0 && label[0] < STAGE_WIDTH && label[1] > 45 && label[1] < STAGE_HEIGHT);
-    assert.ok(Math.hypot(dot[0] - top[0], dot[1] - top[1]) > 30);
+    if (i > 0) assert.ok(Math.hypot(dot[0] - top[0], dot[1] - top[1]) > 30);
   });
 });
 

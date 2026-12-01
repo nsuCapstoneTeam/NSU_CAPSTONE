@@ -151,7 +151,7 @@ export default function SimilarityDial({ active = false }) {
         CLAP
       </text>
 
-      {/* 같은 공간: 순위 눈금 */}
+      {/* 같은 공간: 1~10위 눈금 (1위 칸은 바늘이 멈추면 바늘 끝에 덮임) */}
       <path
         className="sd-guide"
         d={`M${GUIDE_FROM[0]} ${GUIDE_FROM[1]} A${DIAL_RADIUS} ${DIAL_RADIUS} 0 0 0 ${GUIDE_TO[0]} ${GUIDE_TO[1]}`}

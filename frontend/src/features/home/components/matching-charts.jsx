@@ -130,10 +130,10 @@ export function SimilarityChart({ active = false }) {
         d={`M${guideFrom[0]} ${guideFrom[1]} A${RADIUS} ${RADIUS} 0 0 0 ${guideTo[0]} ${guideTo[1]}`}
         className="mc-guide"
       />
-      {SONG_OFFSETS.slice(1).map((offset, i) => {
+      {SONG_OFFSETS.map((offset, i) => {
         const [x, y] = polar(ORIGIN, CONDITION_ANGLE + offset, RADIUS);
         const [lx, ly] = polar(ORIGIN, CONDITION_ANGLE + offset, RADIUS + 13);
-        const item = TOP10[i + 1];
+        const item = TOP10[i];
         return (
           <g key={offset}>
             <rect

@@ -76,10 +76,10 @@ export function dialNeedle(angle) {
   };
 }
 
-// 2~10위 눈금 점과 숫자 자리
+// 1~10위 눈금 칸과 숫자 자리 (1위 칸은 바늘이 멈추면 바늘 끝에 덮임)
 export function rankTicks() {
-  return SONG_OFFSETS.slice(1).map((offset, i) => ({
-    rank: i + 2,
+  return SONG_OFFSETS.map((offset, i) => ({
+    rank: i + 1,
     dot: polar(DIAL_CENTER, CONDITION_ANGLE + offset, DIAL_RADIUS),
     label: polar(DIAL_CENTER, CONDITION_ANGLE + offset, DIAL_RADIUS + 30),
   }));
