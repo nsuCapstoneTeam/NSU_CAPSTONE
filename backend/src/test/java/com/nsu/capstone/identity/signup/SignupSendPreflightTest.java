@@ -59,10 +59,12 @@ class SignupSendPreflightTest {
         });
         when(fixture.challenges.startDelivery(anyString(), any(), anyString(), any()))
                 .thenReturn(true);
-        try (var preflight = fixture.preflight(Duration.ofSeconds(8), Duration.ofSeconds(10))) {
+        try (var preflight = spy(fixture.preflight(Duration.ofSeconds(8), Duration.ofSeconds(10)))) {
             var failure = assertThrows(BusinessException.class, () -> fixture.issue(preflight));
             assertEquals(ErrorCode.VERIFICATION_DELIVERY_FAILED, failure.getErrorCode());
             assertEquals(0, fixture.reserved.getCount(), "issue must be reserved before the shared deadline");
+            // 실제 cancel은 별도 스레드에서 돌아 아래 verify보다 늦을 수 있다. 요청 스레드에서 보상을 요청했는지로 확인한다.
+            verify(preflight, never()).cancelUnsentLater(anyString(), any(), anyString(), anyString());
             fixture.verifyNothingStartedAfterTheLateReservation();
         }
     }
