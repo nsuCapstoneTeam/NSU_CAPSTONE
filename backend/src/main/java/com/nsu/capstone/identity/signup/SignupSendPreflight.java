@@ -6,6 +6,7 @@ import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.identity.verification.VerificationChannel;
 import com.nsu.capstone.identity.verification.config.SignupSendRedisProperties;
 import java.util.concurrent.*;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /** Runs only Redis work; provider calls always remain on the requesting thread. */
@@ -16,6 +17,7 @@ class SignupSendPreflight implements AutoCloseable {
     private final VerificationChallengeStore challenges;
     private final SignupSendRedisProperties properties;
     private final Runnable cleanup;
+    private final LongSupplier nanoTime;
     // 요청 스레드의 MDC(요청 ID)를 가상 스레드 작업으로 옮기는 래퍼 안에서 만든다(NSU-146). 큐 상한·거절 정책·스레드 종류는 그대로다.
     private final ExecutorService executor = RequestIdExecutors.wrap(new ThreadPoolExecutor(
             0,
@@ -31,10 +33,22 @@ class SignupSendPreflight implements AutoCloseable {
             VerificationChallengeStore challenges,
             SignupSendRedisProperties properties,
             Runnable cleanup) {
+        this(sessions, challenges, properties, cleanup, System::nanoTime);
+    }
+
+    // 테스트가 마감 계산을 실제 시간과 분리할 수 있게 단조 시계를 받는다(NSU-184). 운영은 System::nanoTime만 쓴다.
+    // 이 시계로 계산한 남은 마감은 Future.get의 실제 대기 한도로도 쓰인다. 가짜 시계를 쓰는 테스트는 실제 여유를 따로 둬야 한다.
+    SignupSendPreflight(
+            SignupSessionStore sessions,
+            VerificationChallengeStore challenges,
+            SignupSendRedisProperties properties,
+            Runnable cleanup,
+            LongSupplier nanoTime) {
         this.sessions = sessions;
         this.challenges = challenges;
         this.properties = properties;
         this.cleanup = cleanup;
+        this.nanoTime = nanoTime;
     }
 
     public SignupSessionStore sessions() {
@@ -46,11 +60,11 @@ class SignupSendPreflight implements AutoCloseable {
     }
 
     public long deadline() {
-        return System.nanoTime() + properties.totalTimeout().toNanos();
+        return nanoTime.getAsLong() + properties.totalTimeout().toNanos();
     }
 
     public void check(long deadline) {
-        if (deadline - System.nanoTime() <= 0) throw failure();
+        if (deadline - nanoTime.getAsLong() <= 0) throw failure();
     }
 
     public <T> T await(long deadline, Supplier<T> operation) {
@@ -62,7 +76,7 @@ class SignupSendPreflight implements AutoCloseable {
             });
             T value = result.get(
                     Math.min(
-                            deadline - System.nanoTime(),
+                            deadline - nanoTime.getAsLong(),
                             properties.commandTimeout().toNanos()),
                     TimeUnit.NANOSECONDS);
             check(deadline);
