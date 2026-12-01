@@ -3,6 +3,7 @@ package com.nsu.capstone.identity.config;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -59,5 +60,6 @@ class ActuatorHealthSecurityIntegrationTest extends EventIntegrationTestBase {
     @Test
     void health의_GET_이외_메서드는_열려_있지_않다() throws Exception {
         mockMvc.perform(post(HEALTH)).andExpect(status().isUnauthorized());
+        mockMvc.perform(head(HEALTH)).andExpect(status().isUnauthorized());
     }
 }
