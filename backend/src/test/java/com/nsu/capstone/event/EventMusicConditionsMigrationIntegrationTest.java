@@ -93,7 +93,7 @@ class EventMusicConditionsMigrationIntegrationTest extends EventIntegrationTestB
     }
 
     @Test
-    @DisplayName("다른 트랜잭션이 events를 잡고 있으면 무기한 기다리지 않고 3초 안에 실패하며 아무것도 바뀌지 않는다")
+    @DisplayName("다른 트랜잭션이 events를 잡고 있으면 SQL의 lock_timeout(3초)만큼만 기다린 뒤 실패하며 아무것도 바뀌지 않는다")
     void failsWithinTheLockTimeoutWhenAnotherTransactionHoldsTheTable() throws Exception {
         DataSource target = databaseDataSource();
         migrate(target, versionBeforeMusicConditions(target));
@@ -105,10 +105,15 @@ class EventMusicConditionsMigrationIntegrationTest extends EventIntegrationTestB
             holder.setAutoCommit(false);
             holder.createStatement().execute("LOCK TABLE events IN ROW EXCLUSIVE MODE");
 
-            assertTimeoutPreemptively(
-                    Duration.ofSeconds(15),
-                    () -> assertThatThrownBy(() -> migrate(target, null)).hasMessageContaining("lock timeout"));
+            Duration waited = assertTimeoutPreemptively(Duration.ofSeconds(15), () -> {
+                long startedAt = System.nanoTime();
+                assertThatThrownBy(() -> migrate(target, null)).hasMessageContaining("lock timeout");
+                return Duration.ofNanos(System.nanoTime() - startedAt);
+            });
             holder.rollback();
+            assertThat(waited)
+                    .as("lock_timeout 3초가 지나서 실패해야 하고, 10초처럼 길게 바뀌면 안 된다")
+                    .isBetween(Duration.ofMillis(2900), Duration.ofSeconds(8));
         }
 
         assertThat(jdbc.queryForObject("SELECT genres::text FROM events", String.class))
