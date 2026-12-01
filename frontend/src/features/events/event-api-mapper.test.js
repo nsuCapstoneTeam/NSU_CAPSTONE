@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromResponse, toRequestBody } from './event-api-mapper.js';
-import { EMPTY_DETAILS, normalizeEvent } from '../my-page/organizer-events.js';
+import { EMPTY_DETAILS, normalizeEvent, toFormValues } from '../my-page/organizer-events.js';
 import { currentGenres, genreCode } from './event-codes.js';
 
 // 화면에서 저장하려는 행사 (normalizeEvent를 거친 값)
@@ -89,4 +89,28 @@ test('예전 체험 장르 이름도 코드로 바꾸고, 모르는 코드는 �
   const event = fromResponse({ ...toRequestBody(EVENT), id: 'e', status: 'OPEN', genres: ['NEW_GENRE'], eventType: 'NEW_TYPE' });
   assert.deepEqual(event.genres, ['NEW_GENRE']);
   assert.equal(event.eventType, 'NEW_TYPE');
+});
+
+test('음악 조건(mood·tempo·vocal)은 편집 화면을 거쳐 제목만 바꿔 저장해도 요청 본문에 그대로 남는다', () => {
+  const saved = { ...toRequestBody(EVENT), id: 'evt-2', status: 'OPEN', mood: 'CALM', tempo: 'SLOW', vocal: 'INSTRUMENTAL' };
+  const form = { ...toFormValues(fromResponse(saved)), name: '제목만 바꿈' };
+  const body = toRequestBody(normalizeEvent(form));
+  assert.equal(body.name, '제목만 바꿈');
+  assert.equal(body.mood, 'CALM');
+  assert.equal(body.tempo, 'SLOW');
+  assert.equal(body.vocal, 'INSTRUMENTAL');
+});
+
+test('음악 조건이 없거나 null이면 요청 본문의 세 값은 null이다 (필드를 빼지 않는다)', () => {
+  const beforeNsu121 = { ...toRequestBody(EVENT), id: 'evt-3', status: 'OPEN' };
+  delete beforeNsu121.mood;
+  delete beforeNsu121.tempo;
+  delete beforeNsu121.vocal;
+  const withNulls = { ...beforeNsu121, mood: null, tempo: null, vocal: null };
+  for (const saved of [beforeNsu121, withNulls]) {
+    const body = toRequestBody(normalizeEvent(toFormValues(fromResponse(saved))));
+    assert.equal(body.mood, null);
+    assert.equal(body.tempo, null);
+    assert.equal(body.vocal, null);
+  }
 });

@@ -4,6 +4,7 @@
 //   - 날짜: 화면 date ↔ startDate, endDate는 화면이 계산(자정을 넘기면 다음 날)
 //   - 예산: 만 원 ↔ 원, 예상 관객: audience ↔ expectedAudience
 //   - 현장 정보: details(9칸) + 기타 조건 notes ↔ details(10칸). 빈 글은 null
+//   - 음악 조건 mood·tempo·vocal: 입력 칸이 아직 없어 받은 코드를 그대로 보냄 (PUT 전체 교체에서 지워지지 않게, NSU-121)
 //   - 주소(address)와 무대 도면(stagePlan)은 API에 칸이 없어 보내지 않음 (팀 확정 필요: API에 칸 추가)
 // (실행 테스트: node --test src/features/events/event-api-mapper.test.js)
 import {
@@ -41,6 +42,9 @@ export function toRequestBody(event) {
     regionCode: event.regionCode,
     artistType: event.artistType === ANY_ARTIST_TYPE ? null : artistTypeCode(event.artistType),
     genres: event.genres.map(genreCode),
+    mood: event.mood ?? null,
+    tempo: event.tempo ?? null,
+    vocal: event.vocal ?? null,
     budgetMin: Math.round(event.budgetMin * WON_PER_MANWON),
     budgetMax: Math.round(event.budgetMax * WON_PER_MANWON),
     expectedAudience: event.audience,
@@ -73,6 +77,9 @@ export function fromResponse(body) {
     address: '',
     artistType: body.artistType == null ? ANY_ARTIST_TYPE : (artistTypeName(body.artistType) ?? body.artistType),
     genres: (body.genres ?? []).map((code) => genreName(code) ?? code),
+    mood: body.mood ?? null,
+    tempo: body.tempo ?? null,
+    vocal: body.vocal ?? null,
     budgetMin: body.budgetMin / WON_PER_MANWON,
     budgetMax: body.budgetMax / WON_PER_MANWON,
     audience: body.expectedAudience,
