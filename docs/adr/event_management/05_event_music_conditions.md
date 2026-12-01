@@ -55,7 +55,7 @@
      - 화면을 열기 전에도 음악 조건을 보내는 클라이언트가 있을 수 있다. 쓰기 권한이 있는 `EVENT_PARTNER`는 Scalar(00 §10)나 다른 클라이언트로 API를 직접 부를 수 있다. 그래서 경계를 화면 공개에 두지 않는다(PR #263 Codex 리뷰). 화면은 모든 서버 인스턴스가 NSU-121 이상이 된 뒤에 연다.
      - 같은 종류의 지적(이전 서버가 끼는 구간)이 설계 리뷰 1·2회차와 PR 리뷰에 이어 나와, 되돌리기 절차를 더 쌓지 않고 이 경계로 정했다. 경계를 배포 시점으로 두면 "이전 서버 + 음악 조건을 보내는 클라이언트" 구간이 클라이언트 종류와 상관없이 생기지 않는다.
      - 이 경계는 이전 서버의 동작이라 저장소 테스트로 확인할 수 없다. PR 설명의 배포 확인 항목("배포 뒤 롤백 대상은 NSU-121 이상")과 NSU-125 이슈("모든 서버가 NSU-121 이상일 때 연다")에 둔다. NSU-121 전으로 되돌려야 하면 그 전에 이 경계를 다시 정한다.
-6. **DB는 `V13__add_event_music_conditions.sql` 한 파일이다.**
+6. **DB는 `V14__add_event_music_conditions.sql` 한 파일이다.**
    1. `SET LOCAL lock_timeout = '3s'`(V6~V10과 같다)
    2. `ADD COLUMN mood`·`tempo`·`vocal VARCHAR(32)`. NULL 허용, 기본값 없음이라 표를 다시 쓰지 않는다
    3. 장르가 새 제약을 어기는 행만 고친다. 첫 등장 순서를 지키며 중복을 지우고 1차원·하한 1로 편다. `updated_at`은 바꾸지 않는다
@@ -86,7 +86,7 @@
 |---|---|
 | `EventContent`·`Event`·`EventRequest`·`EventResponse`에 세 필드, `Event.musicConditions()`, `EventSnapshot.of`·지문 연결 | AI 호출, 추천 결과 저장(검색 문구·매핑 버전·조건·지문): NSU-63 |
 | `CanonicalDigest.tagged`와 이름표 구역 검사 | 즉시 추천 API와 그 요청 계약: NSU-122 |
-| V13(열 셋, CHECK 넷, 옛 장르 행 정리) | 화면(등록·수정 화면의 세 선택 칸): NSU-125 |
+| V14(열 셋, CHECK 넷, 옛 장르 행 정리) | 화면(등록·수정 화면의 세 선택 칸): NSU-125 |
 | 03 계약, 02 §1.0·§4.3의 필드 목록 | 매핑 문구 변경과 AI 검증: NSU-159·NSUAI-54 |
 | enum ↔ CHECK, 장르 제약, 마이그레이션, 해시 충돌, HTTP 왕복 테스트 | 지문 버전(R4가 필요해질 때): NSU-63 설계 |
 
@@ -104,7 +104,7 @@
   - V5의 `ck_events_genres`는 개수와 허용 값만 본다. 중복(`{POP,POP}`), 2차원 배열, 하한이 1이 아닌 배열이 통과한다. API로는 들어올 수 없지만(`EventContent`가 막는다) 손으로 넣은 행은 있을 수 있다. 중복 장르 행은 `MusicConditions` 생성자에서 `400`을 내 읽기 전용 추천 입력을 막는다.
   - `/api/v1/events`를 부르는 화면은 아직 없다(NSU-125 Todo).
   - 이 기기의 로컬 DB에는 스키마가 없다. 시연 서버와 다른 개발자 DB의 행 수는 확인하지 못했다.
-- Flyway `out-of-order`는 켜져 있지 않다. Flyway 번호는 미리 예약하지 않고, 머지하는 시점의 main 최대 번호 + 1을 쓴다(지휘 세션, 2026-11-22). 이 문서의 `V13`은 작성 시점의 이름이다.
+- Flyway `out-of-order`는 켜져 있지 않다. Flyway 번호는 미리 예약하지 않고, 머지하는 시점의 main 최대 번호 + 1을 쓴다(지휘 세션, 2026-11-22). 머지 시점(2026-12-01) main 최대가 V13(#282)이라 이 마이그레이션은 `V14`다. "실행으로 확인한 것" 표의 `V13`·`V1~V10`은 실행 당시(작성 시점) 이름이다.
 - 외부 데이터·서비스가 필요한 기능이 아니므로 `public-api-scout`는 쓰지 않았다.
 
 ## Rationale
@@ -330,7 +330,7 @@ public record EventResponse(/* … */ List<Genre> genres, Mood mood, Tempo tempo
   - 배포 순서: 매퍼 변경은 서버와 같은 PR이라 함께 나간다. 따로 배포하면 프런트를 서버보다 먼저 또는 함께 배포한다. NSU-121 전 서버는 세 필드를 모르는 필드로 무시하므로(03 §5.3.1) 프런트가 먼저 나가도 안전하다.
   - 버린 안: "`PUT`에서 세 필드를 빼면 저장된 값을 둔다"로 계약을 바꾸는 것. `PUT`의 전체 교체 규칙(03 §5.4)과 다른 선택 필드(`artistType`, 선택정보)의 의미가 어긋나고, "상관없음으로 바꾸기"를 `null`과 생략으로 구분해야 한다.
 - 장르 모양 식은 최대 개수 3에 묶인다. 최대 개수를 바꾸면 식을 고쳐야 하고, `EventGenresConstraintIntegrationTest`가 그것을 알린다.
-- V13은 데이터를 고친다(어기는 장르 행). 뜻이 같은 정리라 롤백 대상에서 뺀다. 그 행의 지문은 장르 토큰이 바뀔 수 있지만 저장된 지문이 없어 영향이 없다.
+- V14는 데이터를 고친다(어기는 장르 행). 뜻이 같은 정리라 롤백 대상에서 뺀다. 그 행의 지문은 장르 토큰이 바뀔 수 있지만 저장된 지문이 없어 영향이 없다.
 - 마이그레이션 번호는 머지 직전에 main의 최대 번호 + 1로 맞춘다. 번호가 바뀌면 파일 이름과 그 번호를 적은 문서·테스트(`EventMusicConditionsMigrationIntegrationTest`의 `@DisplayName`·주석, 이 ADR)를 함께 바꾼다. 마이그레이션 테스트는 바로 앞 버전을 Flyway에서 찾으므로 코드는 그대로다.
 - 생성된 OpenAPI 스키마(`/v3/api-docs`, OpenAPI 3.1)에서 `mood`·`tempo`·`vocal`·`artistType`은 요청(`EventRequest`)과 응답(`EventResponse`) 모두 enum 값과 `null`을 허용한다. 스키마로 응답을 검증하는 클라이언트가 NSU-121 전 행사의 `null` 응답을 거절하지 않게 하기 위해서다. `artistType`은 지금 `null`을 표시하지 않는 같은 결함이라 함께 고친다. 응답 키를 `required`로 표시하는 것은 다른 응답 필드와 같이 하지 않는다(00 §3의 "키를 생략하지 않는다"는 md가 정한다).
   - 구현: `@Schema(types = {"string", "null"})`만으로는 `enum` 목록에 `null`이 들어가지 않는다(springdoc, OpenAPI 3.1). `nullable = true`는 3.1에서 효과가 없다. 그래서 `OpenApiConfig.nullableEnumCustomizer`가 `types`에 `"null"`이 있는 enum 속성에만 `enum`에 `null`을 더한다. 새 nullable enum 필드도 `types`만 달면 된다.
@@ -353,7 +353,7 @@ public record EventResponse(/* … */ List<Genre> genres, Mood mood, Tempo tempo
 |---|---|
 | `EventEnumCheckConstraintIntegrationTest` | `Event`의 `@Enumerated` 필드에서 뽑은 열(8개: `status`, `event_type`, `artist_type`, `genres`, `visibility`, `mood`, `tempo`, `vocal`)마다 그 열을 참조하는 CHECK가 있고, 허용 값이 enum 값 전체와 같다. 세 새 열은 `NULL`·목록 안 값을 받고 목록 밖·`''`·소문자를 거절한다 |
 | `EventGenresConstraintIntegrationTest` | 2개부터 `MAX_GENRES`개까지 어느 두 자리가 같아도 거절, 최대 개수의 서로 다른 장르는 통과, 2차원·하한 이동 배열 거절 |
-| `EventMusicConditionsMigrationIntegrationTest` | V13 전에 넣은 잘못된 장르 행이 고쳐지고, 정상 행과 `updated_at`·`request_hash`는 그대로다. 다른 트랜잭션이 표를 잡고 있으면 `lock timeout`으로 실패하고 아무것도 바뀌지 않는다. 실패까지 걸린 시간을 재어 `lock_timeout` 3초 설정을 확인한다(설정이 늘면 실패) |
+| `EventMusicConditionsMigrationIntegrationTest` | V14 전에 넣은 잘못된 장르 행이 고쳐지고, 정상 행과 `updated_at`·`request_hash`는 그대로다. 다른 트랜잭션이 표를 잡고 있으면 `lock timeout`으로 실패하고 아무것도 바뀌지 않는다. 실패까지 걸린 시간을 재어 `lock_timeout` 3초 설정을 확인한다(설정이 늘면 실패) |
 | `frontend/src/features/events/event-api-mapper.test.js` | 응답의 `mood`·`tempo`·`vocal`이 폼을 거쳐 수정 본문에 그대로 실린다. 응답에 없으면 `null`로 보낸다 |
 | `MusicConditionDigestTest` | 140조합의 해시·지문이 모두 다르다. 고르지 않은 본문의 정규 문자열은 위치 구역뿐이다. 같은 이름표 두 번과 이름표 뒤 위치 값은 `IllegalStateException`이다 |
 | `EventMusicConditionsApiIntegrationTest` | 등록·상세·내 행사 목록·`PUT`·snapshot 왕복. 생략과 `null`은 같은 본문이다. 목록 밖 값은 `400`이다. NSU-121 전 해시가 저장된 행의 재전송은 `201`, 음악 조건을 더하면 `422`다 |
