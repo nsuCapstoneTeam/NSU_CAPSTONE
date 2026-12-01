@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react';
 import brandMark from './assets/clap-sound-mark.svg';
 import brandMarkDark from './assets/clap-sound-mark-dark.svg';
 import teamLogo from './assets/hallaemallae-logo.png';
@@ -7,22 +7,18 @@ import useStoredState from './hooks/use-stored-state.js';
 import { pageOf, pathOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
 import './app.css';
-import SignupRoleSelect from './features/auth/components/signup-role-select.jsx';
-import OrganizerLogin from './features/auth/components/organizer-login.jsx';
-import ArtistLogin from './features/auth/components/artist-login.jsx';
+import useAuthSession from './features/auth/use-auth-session.js';
+import { authSession, pageAfterLogin } from './features/auth/auth-session.js';
 
 import Icon from './components/common/icon.jsx';
+import MainNav from './components/common/main-nav.jsx';
+import PageLoading from './components/common/page-loading.jsx';
+import PageLoadBoundary from './components/common/page-load-boundary.jsx';
 import Home from './features/home/home-page.jsx';
-import Matching from './features/matching/matching-page.jsx';
-import ArtistSignUp from './features/auth/pages/artist-sign-up-page.jsx';
-import OrganizerSignUp from './features/auth/pages/organizer-sign-up-page.jsx';
 import SignUpComplete from './features/auth/pages/sign-up-complete-page.jsx';
-import AuthRequired from './features/auth/pages/auth-required-page.jsx';
-import MyPage from './features/my-page/my-page.jsx';
-import Board from './features/board/board-page.jsx';
-import EventSearch from './features/event-search/event-search-page.jsx';
 import { STATUS_VALUES as SCHEDULE_STATUSES } from './features/my-page/availability.js';
-import { isEventList } from './features/my-page/organizer-events.js';
+import useMyEvents from './features/events/use-my-events.js';
+import { AUTH_API_MODE } from './features/auth/api/auth-api.js';
 import { isSavedArtistList } from './features/my-page/saved-artists.js';
 
 // 저장소에서 읽은 값이 올바른 형식인지 확인하는 함수들 (형식이 틀리면 초기값 사용)
@@ -31,11 +27,6 @@ const profileValue = (value) =>
   value &&
   typeof value.name === 'string' &&
   ['artist', 'organizer'].includes(value.role);
-const sessionValue = (value) =>
-  value === null ||
-  (value &&
-    typeof value.name === 'string' &&
-    ['artist', 'organizer'].includes(value.role));
 
 // 로그인·가입 진행 중인 화면. 이 화면들 사이를 오가는 동안에는
 // 로그인 후 돌아갈 화면(returnTo)을 기억합니다.
@@ -48,10 +39,31 @@ const LOGIN_FLOW_PAGES = [
   'organizer-signup',
   'signup-complete',
 ];
-// 가입을 새로 시작하는 화면 (들어가면 기존 로그인 세션을 종료)
-const SIGNUP_START_PAGES = ['signup-role', 'artist-signup', 'organizer-signup'];
 
 // 앱 전체: 현재 화면(page) 전환, 공유 상태(테마·프로필·로그인·게시글·일정·관심 목록), 공통 헤더·푸터
+// 화면별로 나눠 불러오기 (NSU-182): 홈은 첫 화면이라 바로 넣고, 나머지는 처음 열 때 코드를 받아 옴
+// 가입 완료(SignUpComplete)는 바로 넣음: 새로고침하면 홈으로 가는 화면이라(routes.js NOT_ON_LOAD)
+// 코드를 받지 못했을 때 [다시 시도]로 돌아올 수 없음
+const Matching = lazy(() => import('./features/matching/matching-page.jsx'));
+const EventSearch = lazy(() => import('./features/event-search/event-search-page.jsx'));
+const Board = lazy(() => import('./features/board/board-page.jsx'));
+const MyPage = lazy(() => import('./features/my-page/my-page.jsx'));
+const ArtistLogin = lazy(() => import('./features/auth/components/artist-login.jsx'));
+const OrganizerLogin = lazy(() => import('./features/auth/components/organizer-login.jsx'));
+const SignupRoleSelect = lazy(() => import('./features/auth/components/signup-role-select.jsx'));
+const ArtistSignUp = lazy(() => import('./features/auth/pages/artist-sign-up-page.jsx'));
+const OrganizerSignUp = lazy(() => import('./features/auth/pages/organizer-sign-up-page.jsx'));
+const AuthRequired = lazy(() => import('./features/auth/pages/auth-required-page.jsx'));
+
+// 주 메뉴 [화면 key, 이름]
+const NAV_ITEMS = [
+  ['home', '홈'],
+  ['match', '아티스트 매칭'],
+  ['events', '행사 찾기'],
+  ['board', '자유게시판'],
+  ['mypage', '마이페이지'],
+];
+
 export default function App() {
   // 현재 화면 이름 (라우터 라이브러리 대신 상태로 전환)
   // 처음에는 주소로 정함 (/events로 열면 행사 찾기). 이후에는 navigate()가 화면과 주소를 함께 바꿈 (NSU-119)
@@ -67,11 +79,9 @@ export default function App() {
     INITIAL_PROFILE,
     profileValue,
   );
-  const [session, setSession, sessionError] = useStoredState(
-    'hm-mvp-session-v1',
-    null,
-    sessionValue,
-  );
+  // 로그인 세션 (NSU-94): 토큰 보관·만료·역할 이름은 auth-session.js가 맡음
+  const { session, login, logout: endSession, startDemo, cancelPendingLogin, storageError: sessionError } =
+    useAuthSession();
   const [posts, setPosts, postsError] = useStoredState(
     'hm-mvp-posts-v1',
     INITIAL_POSTS,
@@ -96,8 +106,12 @@ export default function App() {
           (s.status === undefined || SCHEDULE_STATUSES.includes(s.status)),
       ),
   );
-  // 행사 관계자 '내 행사' 목록 (NSU-56, 서버 API 전까지 체험 저장)
-  const [events, setEvents, eventsError] = useStoredState('hm-mvp-events-v1', [], isEventList);
+  // 행사 관계자 '내 행사' 목록 (NSU-56·NSU-125): 서버 모드는 행사 API, 체험 모드는 이 브라우저.
+  // 서버 모드에서는 로그인한 행사 관계자일 때만 불러오고, 계정이 바뀌면 다시 불러옴
+  const myEvents = useMyEvents({
+    enabled: AUTH_API_MODE !== 'server' || session?.role === 'organizer',
+    owner: session?.userId ?? session?.role ?? null,
+  });
   // 관심 아티스트 id 목록 (추천 결과에만 있는 아티스트도 저장되므로 형식만 확인, NSU-139)
   const [saved, setSaved, savedError] = useStoredState('hm-mvp-saved-v1', [], isSavedArtistList);
   // search: 마지막 매칭 검색 조건, notice: 화면 위 알림 문구
@@ -122,6 +136,9 @@ export default function App() {
   // 화면만 바꿈: 로그인 흐름 밖으로 나가면 돌아갈 화면을 잊고, 맨 위로 스크롤 후 본문에 포커스
   function showPage(next) {
     if (!LOGIN_FLOW_PAGES.includes(next)) setReturnTo(null);
+    // 화면이 바뀌면 아직 오지 않은 로그인 응답은 버림 (auth-session.js 로그인 세대).
+    // 로그인 화면끼리 이동(브라우저 뒤로 가기로 다른 역할 로그인 화면)도 포함. 성공한 로그인은 이동 전에 이미 저장됨
+    cancelPendingLogin();
     setMyPageTab('profile');
     setPage(next);
     setNotice('');
@@ -131,10 +148,8 @@ export default function App() {
   }
   // 화면 전환: 화면을 바꾸고 주소도 함께 바꿈 (브라우저 방문 기록에 한 칸 추가)
   // replace: 지금 기록을 바꿔 끼움 (로그인을 마친 뒤 뒤로 가기로 로그인 폼에 돌아가지 않게)
+  // 화면만 바꾸고 로그인 상태는 건드리지 않음 (가입을 마치면 그때 예전 로그인이 끝남: profileAfterSignUp)
   function navigate(next, { replace = false } = {}) {
-    // 가입을 새로 시작하면 기존 로그인은 끝냄.
-    // (로그인한 행사 관계자가 아티스트로 가입해도 예전 역할로 매칭 화면이 열리지 않도록)
-    if (SIGNUP_START_PAGES.includes(next) && session) setSession(null);
     showPage(next);
     const path = pathOf(next);
     // 같은 화면을 다시 누르면 기록을 늘리지 않음
@@ -173,25 +188,52 @@ export default function App() {
         : '관심 아티스트에 저장했습니다. 마이페이지에서 확인하세요.',
     );
   }
-  // 로그인 완료: 세션 저장 → 프로필에 이름·역할 반영 → 돌아갈 화면(없으면 마이페이지)으로 이동
-  function completeLogin(nextSession) {
-    setSession(nextSession);
+  // 로그인을 마친 뒤: 프로필에 이름·역할 반영 → 돌아갈 화면(없으면 마이페이지)으로 이동
+  // roleChanged: 로그인한 화면과 계정 역할이 달라 계정 역할로 들어감 (NSU-94 결정 2026-10-08)
+  function finishLogin(nextSession, { roleChanged = false } = {}) {
     setProfile((current) => ({
       ...current,
       name: nextSession.name || current.name,
       role: nextSession.role,
     }));
-    // 매칭 화면은 행사 관계자만 볼 수 있으므로 아티스트는 마이페이지로
-    const target =
-      returnTo === 'match' && nextSession.role !== 'organizer'
-        ? 'mypage'
-        : returnTo || 'mypage';
-    navigate(target, { replace: true });
-    setNotice(`${nextSession.name}님, 환영합니다.`);
+    navigate(pageAfterLogin(returnTo, nextSession.role), { replace: true });
+    // 환영 알림은 띄우지 않음. 로그인한 화면과 계정 역할이 다를 때만 어느 역할로 들어갔는지 알림
+    if (roleChanged) {
+      const roleName = nextSession.role === 'organizer' ? '행사 관계자' : '아티스트';
+      setNotice(`${roleName} 계정이라 ${roleName}로 로그인했어요.`);
+    }
   }
-  // 로그아웃: 세션만 지우고 홈으로 (프로필은 유지)
+  // 이메일 로그인 (로그인 화면의 폼). 실패하면 오류를 던져 폼이 문구를 보여 줌
+  async function loginWithEmail(email, password, roleHint) {
+    const result = await login(email, password, { roleHint, profile });
+    finishLogin(result.session, { roleChanged: result.roleChanged });
+  }
+  // 개발용 빠른 로그인 (체험 모드에서만)
+  function quickLogin(next) {
+    if (startDemo(next)) finishLogin(next);
+  }
+  // 가입 성공: 프로필이 새 계정 값으로 바뀌므로 예전 로그인을 같이 끝냄.
+  // (세션과 프로필이 다른 계정을 가리키지 않게. 가입 화면은 프로필만 바꾸고 가입 완료 화면으로 감)
+  function profileAfterSignUp(next) {
+    endSession();
+    setProfile(next);
+  }
+  // 가입 완료 → '프로필 채우러 가기': 새 계정으로 시작
+  // 체험 모드는 바로 시작, 서버 모드는 가입한 이메일로 로그인해야 토큰을 받으므로 로그인 화면으로
+  function startAfterSignUp() {
+    const next = { role: profile.role, name: profile.name };
+    if (startDemo(next)) {
+      finishLogin(next);
+      return;
+    }
+    endSession();
+    navigate(next.role === 'organizer' ? 'organizer-login' : 'artist-login');
+    setReturnTo('mypage');
+    setNotice('가입한 이메일과 비밀번호로 로그인해 주세요.');
+  }
+  // 로그아웃: 토큰과 세션을 지우고 홈으로 (프로필은 유지)
   function logout() {
-    setSession(null);
+    endSession();
     navigate('home');
     setNotice('로그아웃했습니다.');
   }
@@ -228,32 +270,19 @@ export default function App() {
                   alt=""
                 />
               </button>
-              {/* 주 메뉴. 비로그인 상태로 마이페이지를 누르면 로그인 안내로 이동 */}
-              <nav aria-label="주 메뉴">
-                {[
-                  ['home', '홈'],
-                  ['match', '아티스트 매칭'],
-                  ['events', '행사 찾기'],
-                  ['board', '자유게시판'],
-                  ['mypage', '마이페이지'],
-                ].map(([key, label]) => (
-                  <button
-                    key={key}
-                    className={page === key ? 'nav-active' : ''}
-                    aria-current={page === key ? 'page' : undefined}
-                    onClick={() => {
-                      if (key === 'mypage' && !session) {
-                        navigate('auth-required');
-                        setReturnTo('mypage');
-                      } else {
-                        navigate(key);
-                      }
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </nav>
+              {/* 주 메뉴 + 스포트라이트 (NSU-181). 비로그인 상태로 마이페이지를 누르면 로그인 안내로 이동 */}
+              <MainNav
+                items={NAV_ITEMS}
+                current={page}
+                onSelect={(key) => {
+                  if (key === 'mypage' && !session) {
+                    navigate('auth-required');
+                    setReturnTo('mypage');
+                  } else {
+                    navigate(key);
+                  }
+                }}
+              />
               {/* 테마 전환 + 로그인 상태에 따라 계정 버튼 또는 로그인 버튼 */}
               <div className="header-actions">
                 <button
@@ -283,12 +312,6 @@ export default function App() {
               </div>
             </div>
           </header>
-          {/* 체험판 안내 띠 */}
-          <div className="demo-strip">
-            <span className="demo-dot" />
-            학기 프로젝트 체험판 <span>·</span> 가상 아티스트와 조건 기반 추천을
-            제공합니다.
-          </div>
         </>
       )}
       {/* 저장소 사용이 막혔을 때(시크릿 모드 등) 경고 */}
@@ -296,7 +319,6 @@ export default function App() {
         profileError ||
         postsError ||
         scheduleError ||
-        eventsError ||
         savedError ||
         sessionError) && (
         <div
@@ -335,133 +357,137 @@ export default function App() {
           page === 'home' || (page === 'match' && session?.role === 'organizer') ? ' is-stage' : ''
         }`}
       >
-        {page === 'home' && <Home navigate={navigate} />}{' '}
-        {/* 아티스트 매칭·출연료 열람은 행사 관계자(EVENT_PARTNER) 기능 (EVT-041, ART-028) */}
-        {page === 'match' && session?.role === 'organizer' && (
-          <Matching
-            saved={saved}
-            toggleSaved={toggleSaved}
-            search={search}
-            setSearch={setSearch}
-            events={events}
-            onGoToEvents={openMyEvents}
-          />
-        )}{' '}
-        {/* 아티스트이거나 비로그인이면 행사 관계자 로그인 안내 */}
-        {page === 'match' && session?.role !== 'organizer' && (
-          <AuthRequired
-            navigate={(next) => {
-              navigate(next);
-              setReturnTo('match');
-            }}
-            loginPage="organizer-login"
-            title="행사 관계자 전용 화면이에요."
-            description={
-              session
-                ? '아티스트 매칭과 출연료 정보는 행사 관계자 계정에서만 볼 수 있어요. 행사 관계자로 다시 로그인해 주세요.'
-                : '아티스트 매칭과 출연료 정보는 행사 관계자 계정에서만 볼 수 있어요. 행사 관계자로 로그인해 주세요.'
-            }
-          />
-        )}{' '}
-        {/* 회원가입 역할 선택 */}
-        {page === 'signup-role' && (
-          <SignupRoleSelect
-            onSelect={(role) => {
-              navigate(role === 'artist' ? 'artist-signup' : 'organizer-signup');
-            }}
-            onBack={() => navigate('artist-login')}
-            onLogin={() => navigate('artist-login')}
-          />
-        )}{' '}
-        {/* 역할별 로그인 화면 (CD를 누르면 서로 전환) */}
-        {page === 'artist-login' && (
-          <ArtistLogin
-            onBack={() => navigate('home')}
-            onChangeRole={(role) =>
-              navigate(role === 'organizer' ? 'organizer-login' : 'artist-login')
-            }
-            onSignUp={() => navigate('signup-role')}
-            onLogin={completeLogin}
-          />
-        )}{' '}
-        {page === 'organizer-login' && (
-          <OrganizerLogin
-            onBack={() => navigate('home')}
-            onChangeRole={(role) =>
-              navigate(role === 'organizer' ? 'organizer-login' : 'artist-login')
-            }
-            onSignUp={() => navigate('signup-role')}
-            onLogin={completeLogin}
-          />
-        )}{' '}
-        {/* 역할별 회원가입 → 가입 완료 */}
-        {page === 'artist-signup' && (
-          <ArtistSignUp
-            profile={profile}
-            setProfile={setProfile}
-            notify={setNotice}
-            navigate={navigate}
-          />
-        )}{' '}
-        {page === 'organizer-signup' && (
-          <OrganizerSignUp
-            profile={profile}
-            setProfile={setProfile}
-            notify={setNotice}
-            navigate={navigate}
-          />
-        )}{' '}
-        {page === 'signup-complete' && (
-          <SignUpComplete
-            profile={profile}
-            onStart={() =>
-              completeLogin({ role: profile.role, name: profile.name })
-            }
-            navigate={navigate}
-          />
-        )}{' '}
-        {/* 로그인 필요 안내 (로그인 후 마이페이지로 복귀) */}
-        {page === 'auth-required' && (
-          <AuthRequired
-            navigate={(next) => {
-              navigate(next);
-              setReturnTo('mypage');
-            }}
-          />
-        )}{' '}
-        {/* 마이페이지: 로그인했을 때만 표시 */}
-        {page === 'mypage' && session && (
-          <MyPage
-            profile={profile}
-            setProfile={setProfile}
-            schedules={schedules}
-            setSchedules={setSchedules}
-            events={events}
-            setEvents={setEvents}
-            initialTab={myPageTab}
-            saved={saved}
-            toggleSaved={toggleSaved}
-            notify={setNotice}
-          />
-        )}{' '}
-        {page === 'mypage' && !session && (
-          <AuthRequired
-            navigate={(next) => {
-              navigate(next);
-              setReturnTo('mypage');
-            }}
-          />
-        )}{' '}
-        {/* 행사 찾기 (NSU-116): 공개 행사를 지역별로 보기. 지금은 누구나 볼 수 있음 (로그인 필요 여부는 팀 확정 필요) */}
-        {page === 'events' && <EventSearch notify={setNotice} />}{' '}
-        {page === 'board' && (
-          <Board
-            posts={posts}
-            setPosts={setPosts}
-            profile={profile}
-            notify={setNotice}
-          />
-        )}
+        {/* 화면 코드를 받는 동안 로딩 표시, 받지 못하면 다시 시도 안내 (NSU-182). 화면이 바뀌면 안내 상자를 새로 만듦 */}
+        <PageLoadBoundary key={page}>
+          <Suspense fallback={<PageLoading />}>
+            {page === 'home' && <Home navigate={navigate} />}{' '}
+            {/* 아티스트 매칭·출연료 열람은 행사 관계자(EVENT_PARTNER) 기능 (EVT-041, ART-028) */}
+            {page === 'match' && session?.role === 'organizer' && (
+              <Matching
+                saved={saved}
+                toggleSaved={toggleSaved}
+                search={search}
+                setSearch={setSearch}
+                events={myEvents.events}
+                onGoToEvents={openMyEvents}
+              />
+            )}{' '}
+            {/* 아티스트이거나 비로그인이면 행사 관계자 로그인 안내 */}
+            {page === 'match' && session?.role !== 'organizer' && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('match');
+                }}
+                loginPage="organizer-login"
+                title="행사 관계자 전용 화면이에요."
+                description={
+                  session
+                    ? '아티스트 매칭과 출연료 정보는 행사 관계자 계정에서만 볼 수 있어요. 행사 관계자로 다시 로그인해 주세요.'
+                    : '아티스트 매칭과 출연료 정보는 행사 관계자 계정에서만 볼 수 있어요. 행사 관계자로 로그인해 주세요.'
+                }
+              />
+            )}{' '}
+            {/* 회원가입 역할 선택 */}
+            {page === 'signup-role' && (
+              <SignupRoleSelect
+                onSelect={(role) => {
+                  navigate(role === 'artist' ? 'artist-signup' : 'organizer-signup');
+                }}
+                onBack={() => navigate('artist-login')}
+                onLogin={() => navigate('artist-login')}
+              />
+            )}{' '}
+            {/* 역할별 로그인 화면 (CD를 누르면 서로 전환) */}
+            {page === 'artist-login' && (
+              <ArtistLogin
+                onBack={() => navigate('home')}
+                onChangeRole={(role) =>
+                  navigate(role === 'organizer' ? 'organizer-login' : 'artist-login')
+                }
+                onSignUp={() => navigate('signup-role')}
+                onLogin={loginWithEmail}
+                onQuickLogin={authSession.canStartWithoutLogin ? quickLogin : undefined}
+              />
+            )}{' '}
+            {page === 'organizer-login' && (
+              <OrganizerLogin
+                onBack={() => navigate('home')}
+                onChangeRole={(role) =>
+                  navigate(role === 'organizer' ? 'organizer-login' : 'artist-login')
+                }
+                onSignUp={() => navigate('signup-role')}
+                onLogin={loginWithEmail}
+                onQuickLogin={authSession.canStartWithoutLogin ? quickLogin : undefined}
+              />
+            )}{' '}
+            {/* 역할별 회원가입 → 가입 완료 */}
+            {page === 'artist-signup' && (
+              <ArtistSignUp
+                profile={profile}
+                setProfile={profileAfterSignUp}
+                notify={setNotice}
+                navigate={navigate}
+              />
+            )}{' '}
+            {page === 'organizer-signup' && (
+              <OrganizerSignUp
+                profile={profile}
+                setProfile={profileAfterSignUp}
+                notify={setNotice}
+                navigate={navigate}
+              />
+            )}{' '}
+            {page === 'signup-complete' && (
+              <SignUpComplete
+                profile={profile}
+                onStart={startAfterSignUp}
+                navigate={navigate}
+              />
+            )}{' '}
+            {/* 로그인 필요 안내 (로그인 후 마이페이지로 복귀) */}
+            {page === 'auth-required' && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('mypage');
+                }}
+              />
+            )}{' '}
+            {/* 마이페이지: 로그인했을 때만 표시 */}
+            {page === 'mypage' && session && (
+              <MyPage
+                profile={profile}
+                setProfile={setProfile}
+                schedules={schedules}
+                setSchedules={setSchedules}
+                myEvents={myEvents}
+                initialTab={myPageTab}
+                saved={saved}
+                toggleSaved={toggleSaved}
+                notify={setNotice}
+              />
+            )}{' '}
+            {page === 'mypage' && !session && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('mypage');
+                }}
+              />
+            )}{' '}
+            {/* 행사 찾기 (NSU-116): 공개 행사를 지역별로 보기. 지금은 누구나 볼 수 있음 (로그인 필요 여부는 팀 확정 필요) */}
+            {page === 'events' && <EventSearch notify={setNotice} />}{' '}
+            {page === 'board' && (
+              <Board
+                posts={posts}
+                setPosts={setPosts}
+                profile={profile}
+                notify={setNotice}
+              />
+            )}
+          </Suspense>
+        </PageLoadBoundary>
       </main>
       {/* 공통 푸터 */}
       <footer className="site-footer">
