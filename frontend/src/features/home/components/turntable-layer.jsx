@@ -30,6 +30,7 @@ const ART = {
 };
 
 // 유리 CD 위 원형 파형. 유리 CD 장면에서 물결 4개가 2.4초마다 1/4바퀴씩 돌아감
+// 막대 색은 CD 유리 무늬 색을 둥글게 돌아가며 섞음 (turntable-scenes.js waveColor, 색 값은 track-matching.css --wave-0~4)
 // 유리 CD 장면에서 CD가 정면으로 서는 동안 파형 묶음이 한 바퀴 돌고(turn), 선 뒤에는 천천히 계속 돎(drift)
 // 마지막 장면(다시 조립)에서는 레코드처럼 1분에 33⅓바퀴 돌아감(spin)
 // 막대는 원판 좌표로 그리고 CD_PLANE으로 기울여 그림 위에 겹침. 움직임은 transform만 씀
@@ -50,7 +51,7 @@ function CdWave() {
         <g className="tt-wave-turn">
           <g className="tt-wave-drift">
             <g className="tt-wave-spin">
-              {WAVE.map(({ angle, length }, i) => (
+              {WAVE.map(({ angle, length, color }, i) => (
                 <g
                   key={angle}
                   transform={`rotate(${angle}) translate(${CD_WAVE_INNER} 0)`}
@@ -58,7 +59,10 @@ function CdWave() {
                   <line
                     className="tt-wave-bar"
                     x2={length}
-                    style={{ animationDelay: `${-Math.round(((i / WAVE.length) * WAVE_PEAKS % 1) * WAVE_MS)}ms` }}
+                    style={{
+                      animationDelay: `${-Math.round((((i / WAVE.length) * WAVE_PEAKS) % 1) * WAVE_MS)}ms`,
+                      stroke: `color-mix(in srgb, var(--wave-${color.from}) ${100 - color.mix}%, var(--wave-${color.to}))`,
+                    }}
                   />
                 </g>
               ))}
@@ -95,6 +99,7 @@ export default function TurntableLayer({
   return (
     <div
       className={className}
+      data-part={part}
       style={
         still
           ? { '--part-x': `${PART_CENTERS[part][0]}px`, '--part-y': `${PART_CENTERS[part][1]}px` }

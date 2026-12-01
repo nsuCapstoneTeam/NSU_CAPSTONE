@@ -61,22 +61,45 @@ export function floorGridPath(half = 260, step = 13) {
 // CD_PLANE의 두 축은 좌우로 대칭이라 윗면이 화면과 나란한 타원이고, 가로·세로 반지름의 비가 이 값임
 export const CD_UPRIGHT_SCALE = CD_PLANE[0] / CD_PLANE[1];
 
+// 정면으로 선 유리 CD의 반지름 (턴테이블 그림 좌표, 카메라 확대 전). 원판 반지름이 CD_PLANE 가로축 길이만큼 늘어남
+export const CD_FACE_RADIUS = CD_RADIUS * Math.hypot(CD_PLANE[0], CD_PLANE[2]);
+
+// 음악 유사도 장면: 선 CD를 무대 배경처럼 크게 키워 계기판으로 씀 (Figma '홈 03 음악 유사도 그림 시안' 제안 2)
+// CD 가운데가 무대의 DIAL_CENTER에 오고, 화면에서 반지름이 DIAL_CD_RADIUS가 되도록 카메라를 당김.
+// 계기판 그림(similarity-dial.js)은 같은 자리에 겹쳐 그림
+export const DIAL_CENTER = [792, 651];
+export const DIAL_CD_RADIUS = 600;
+
 // 유리 CD 위 원형 파형: 라벨 바깥(CD_WAVE_INNER)에서 시작하는 막대 count개 (원판 좌표)
 // 곡 1분 하이라이트를 떠올리게 하는 그림이며 실제 음원 값은 아님
 export const CD_WAVE_INNER = 15.5;
 export const CD_WAVE_MAX = 22;
+// 막대 색은 CD 유리 무늬 색을 둥글게 돌아가며 씀 (WAVE_COLORS개 색, 마지막 색 다음은 첫 색).
+// 막대마다 이웃한 두 색(from, to)과 섞는 비율(mix, to 쪽 %)을 줌. 실제 색 값은 track-matching.css의 --wave-0 ~
+export const WAVE_COLORS = 5;
+export function waveColor(t) {
+  const s = (((t % 1) + 1) % 1) * WAVE_COLORS;
+  const from = Math.floor(s) % WAVE_COLORS;
+  return { from, to: (from + 1) % WAVE_COLORS, mix: Math.round((s - Math.floor(s)) * 100) };
+}
+
 export function cdWaveBars(count = 96) {
   return Array.from({ length: count }, (_, i) => {
     const t = i / count;
     const swell = 0.55 + 0.45 * Math.sin(t * Math.PI * 6 + 1) ** 2;
     const grain = Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.37));
-    return { angle: round1(t * 360), length: round1(CD_WAVE_MAX * (0.18 + 0.82 * swell * grain)) };
+    return {
+      angle: round1(t * 360),
+      length: round1(CD_WAVE_MAX * (0.18 + 0.82 * swell * grain)),
+      color: waveColor(t),
+    };
   });
 }
 
 // 장면 6개. 위 부품부터 하나씩 띄워 열어 봄: 유리 CD(음악 유사도) → 플래터(고른 음악 조건) → 톤암(순위)
 // → 바닥판·윗판(필수 조건) → 다시 조립(추천 결과). 순위에 쓰는 정보만 보여 줌 (서버 협의 012, 016)
 // lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
+// anchor: 초점이 놓일 무대 자리 (없으면 CAMERA_TARGET)
 // on: 강조할 부품, tags: 화면에 붙는 짧은 표시 [글, x, y] (무대 좌표)
 // upright: 정면으로 세워 보여 줄 부품 (유리 CD 장면의 레코드판)
 export const SCENES = [
@@ -85,7 +108,8 @@ export const SCENES = [
     key: 'similarity',
     lift: ['record'],
     focus: 'record',
-    zoom: 2.3,
+    zoom: DIAL_CD_RADIUS / CD_FACE_RADIUS,
+    anchor: DIAL_CENTER,
     on: ['record'],
     upright: ['record'],
     tags: [],
@@ -117,9 +141,6 @@ export const SCENES = [
   { key: 'results', lift: [], focus: [1010, 580], zoom: 1.3, on: [], tags: [] },
 ];
 
-
-
-
 // 부품이 띄워졌을 때 무대에서의 가운데
 function partCenter(part, lifted) {
   const [x, y] = PART_CENTERS[part];
@@ -142,10 +163,10 @@ export function sceneFocus(scene) {
   return partCenter(scene.focus, scene.lift.includes(scene.focus));
 }
 
-// 카메라 이동: 무대를 (x, y)만큼 옮기고 zoom배 확대하면 초점이 CAMERA_TARGET에 옴 (transform-origin 0 0)
+// 카메라 이동: 무대를 (x, y)만큼 옮기고 zoom배 확대하면 초점이 anchor(없으면 CAMERA_TARGET)에 옴 (transform-origin 0 0)
 export function cameraTransform(scene) {
   const [fx, fy] = sceneFocus(scene);
-  const [tx, ty] = CAMERA_TARGET;
+  const [tx, ty] = scene.anchor ?? CAMERA_TARGET;
   return { x: round1(tx - fx * scene.zoom), y: round1(ty - fy * scene.zoom), zoom: scene.zoom };
 }
 

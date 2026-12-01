@@ -1,17 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
 import {
   CONDITION_ANGLE,
-  NEEDLE_MS,
-  NEEDLE_START,
   SONG_OFFSETS,
-  needleAngle,
   polar,
   polyline,
   scaleY,
+  soundBars,
   wrapWords,
 } from '../matching-charts.js';
 import { buildSongResults } from '../../matching/song-results.js';
+import useNeedle from './use-needle.js';
 
 // 홈 03 구간(NSU-188) '왜?' 상자의 그래프 두 개(음악 유사도, 순위). 색은 track-matching.css의 .mc-* 클래스가 정합니다
 // (파랑 = 곡·음악 유사도, 핫핑크 = 고른 조건·BPM, DESIGN.md 10.3 홈 예외). 글자는 모두 12px 이상.
@@ -27,23 +26,6 @@ const NEEDLE_END = CONDITION_ANGLE + SONG_OFFSETS[0];
 const NEEDLE_DELAY_MS = 300;
 const PHRASE_LINES = wrapWords(SAMPLE.keyphrase, 16, 3);
 
-// 곡 1분 하이라이트 파형 (세로 막대)
-function soundBars(left, right, axis) {
-  let d = '';
-  for (let i = 0; i <= 70; i += 1) {
-    const x = Math.round((left + ((right - left) * i) / 70) * 10) / 10;
-    const env = 0.5 + 0.5 * Math.abs(Math.sin((i / 70) * Math.PI * 3.2));
-    const a = Math.round((0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31))) * 11 * env * 10) / 10;
-    d += `M${x} ${axis - a}V${axis + a}`;
-  }
-  return d;
-}
-
-// 사용자가 '동작 줄이기'를 켜 두었는지 확인
-function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-}
-
 // 1위 곡 화살표(바늘)가 각도 angle을 가리킬 때의 자리들
 function needleParts(angle) {
   return {
@@ -54,57 +36,33 @@ function needleParts(angle) {
   };
 }
 
+// 바늘과 곡 이름, 값, θ 자리를 angle에 맞춤 (useNeedle이 프레임마다 부름)
+function placeNeedle(svg, angle) {
+  const [ox, oy] = ORIGIN;
+  const { top, label, arcTo, theta } = needleParts(angle);
+  const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 62);
+  svg.querySelector('.mc-song-line').setAttribute('d', `M${ox} ${oy}L${top[0]} ${top[1]}`);
+  const head = svg.querySelector('.mc-song-top');
+  head.setAttribute('x', top[0] - 6);
+  head.setAttribute('y', top[1] - 6);
+  const rank = svg.querySelector('.mc-needle-rank');
+  rank.setAttribute('x', label[0]);
+  rank.setAttribute('y', label[1]);
+  const value = svg.querySelector('.mc-needle-value');
+  value.setAttribute('x', label[0]);
+  value.setAttribute('y', label[1] + 16);
+  svg.querySelector('.mc-arc').setAttribute('d', `M${arcFrom[0]} ${arcFrom[1]} A62 62 0 0 0 ${arcTo[0]} ${arcTo[1]}`);
+  const thetaText = svg.querySelector('.mc-needle-theta');
+  thetaText.setAttribute('x', theta[0]);
+  thetaText.setAttribute('y', theta[1] + 4);
+}
+
 // active: 음악 유사도 장면에 들어와 있는지. 들어올 때마다 1위 화살표가 계기판 바늘처럼 위에서 내려와 멈추고,
-// 멈춘 뒤에 곡 이름과 음악 유사도가 나타남. 움직임 줄이기면 처음부터 멈춘 모습
+// 멈춘 뒤에 곡 이름과 음악 유사도가 나타남. 움직임 줄이기면 처음부터 멈춘 모습 (use-needle.js)
 export function SimilarityChart({ active = false }) {
   const svgRef = useRef(null);
   const [ox, oy] = ORIGIN;
-
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return undefined;
-    const line = svg.querySelector('.mc-song-line');
-    const head = svg.querySelector('.mc-song-top');
-    const rank = svg.querySelector('.mc-needle-rank');
-    const value = svg.querySelector('.mc-needle-value');
-    const arc = svg.querySelector('.mc-arc');
-    const thetaText = svg.querySelector('.mc-needle-theta');
-    const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 62);
-    const place = (angle) => {
-      const { top, label, arcTo, theta } = needleParts(angle);
-      line.setAttribute('d', `M${ox} ${oy}L${top[0]} ${top[1]}`);
-      head.setAttribute('x', top[0] - 6);
-      head.setAttribute('y', top[1] - 6);
-      rank.setAttribute('x', label[0]);
-      rank.setAttribute('y', label[1]);
-      value.setAttribute('x', label[0]);
-      value.setAttribute('y', label[1] + 16);
-      arc.setAttribute('d', `M${arcFrom[0]} ${arcFrom[1]} A62 62 0 0 0 ${arcTo[0]} ${arcTo[1]}`);
-      thetaText.setAttribute('x', theta[0]);
-      thetaText.setAttribute('y', theta[1] + 4);
-    };
-    if (!active || prefersReducedMotion()) {
-      place(NEEDLE_END);
-      svg.classList.add('is-settled');
-      return undefined;
-    }
-    svg.classList.remove('is-settled');
-    place(NEEDLE_START);
-    let frame = 0;
-    let start = 0;
-    const tick = (now) => {
-      if (!start) start = now;
-      const t = now - start - NEEDLE_DELAY_MS;
-      place(needleAngle(t));
-      if (t >= NEEDLE_MS) {
-        svg.classList.add('is-settled');
-        return;
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [active, ox, oy]);
+  useNeedle(svgRef, active, NEEDLE_DELAY_MS, placeNeedle);
 
   const kinds = SAMPLE.conditions.slice(0, 2).map(([, value]) => value);
   const conditionEnd = polar(ORIGIN, CONDITION_ANGLE, RADIUS);

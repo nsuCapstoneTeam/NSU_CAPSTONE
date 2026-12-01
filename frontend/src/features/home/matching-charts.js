@@ -41,6 +41,19 @@ export function wrapWords(text, maxChars, maxLines) {
   return lines;
 }
 
+// 곡 1분 하이라이트 파형 (세로 막대 71개, SVG path d). left~right 사이, axis를 가운데로 위아래 최대 amp
+// 실제 음원 값이 아닌 예시 그림
+export function soundBars(left, right, axis, amp = 11) {
+  let d = '';
+  for (let i = 0; i <= 70; i += 1) {
+    const x = round1(left + ((right - left) * i) / 70);
+    const env = 0.5 + 0.5 * Math.abs(Math.sin((i / 70) * Math.PI * 3.2));
+    const a = round1((0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31))) * amp * env);
+    d += `M${x} ${round1(axis - a)}V${round1(axis + a)}`;
+  }
+  return d;
+}
+
 // 계기판 바늘처럼 1위 곡 화살표가 위(NEEDLE_START도)에서 내려와 제자리(조건 화살표에서 SONG_OFFSETS[0]도)에 멈춤.
 // 끝에서 조금 지나쳤다 돌아옴(easeOutBack). t: 시작한 뒤 지난 밀리초
 export const NEEDLE_START = 88;

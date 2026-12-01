@@ -137,17 +137,26 @@
   opacity: 1;
 }
 
-/* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave): 곡은 파랑. 유리 CD 장면에서 물결이 돌고, 마지막 장면에서 CD가 돌아감 */
+/* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave). 유리 CD 장면에서 물결이 돌고, 마지막 장면에서 CD가 돌아감
+   막대 색은 CD 유리 무늬 색(하늘, 파랑, 연보라, 분홍, 연분홍)을 둥글게 돌아가며 씀 (DESIGN.md 10.3 홈 예외) */
 .tt-wave {
-  color: var(--blue);
-  opacity: 0.45;
+  --wave-0: #1d9fd6;
+  --wave-1: #0866df;
+  --wave-2: #7457e8;
+  --wave-3: #e0117a;
+  --wave-4: #f0609f;
+  opacity: 0.5;
   pointer-events: none;
 }
 :root[data-theme='dark'] .tt-wave {
+  --wave-0: #7fdcff;
+  --wave-1: #80baff;
+  --wave-2: #b9a6ff;
+  --wave-3: #ff7cc4;
+  --wave-4: #ffb3dc;
   opacity: 0.65;
 }
 .tt-wave-bar {
-  stroke: currentColor;
   stroke-width: 0.9;
   stroke-linecap: round;
   animation: tt-wave var(--wave-ms) ease-in-out infinite;
@@ -166,6 +175,16 @@
 .tt-wave-spin {
   animation: tt-spin var(--spin-ms) linear infinite;
   animation-play-state: paused;
+}
+/* 음악 유사도 장면: CD를 6배쯤 키워 계기판 바탕으로 씀. 유리 그림은 흐리게, 막대는 가늘게 (막대 사이가 메워지지 않게) */
+.stage-track-matching[data-scene='similarity'] .tt-layer[data-part='record'] > img.tt-art {
+  opacity: 0;
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer[data-part='record'] > img.tt-art.is-accent {
+  opacity: 0.42;
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-bar {
+  stroke-width: 0.32;
 }
 /* 유리 CD 장면: CD가 서는 동안(카메라와 같은 0.9초) 한 바퀴 돌고, 그 뒤 천천히 계속 돎 */
 .stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn {
@@ -532,6 +551,223 @@
   }
 }
 
+/* ── 음악 유사도 계기판 (similarity-dial.jsx): 크게 키운 CD 위에 겹치는 그림. 무대 좌표, 카메라 밖 ── */
+/* 무대는 화면 크기에 맞춰 줄거나 커지므로(--tt-fit), 글자는 화면에서 12px보다 작아지지 않게 함 */
+.sd-dial {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  font-family: 'Noto Sans KR', sans-serif;
+}
+/* 카메라가 CD를 키우는 동안 기다렸다가 나타남 */
+.stage-track-matching[data-scene='similarity'] .sd-dial {
+  opacity: 1;
+  transition: opacity 0.5s ease 0.6s;
+}
+.sd-dial text {
+  font-weight: 700;
+}
+/* 글자 둘레를 배경색으로 둘러 CD 막대 위에서도 읽히게 함 */
+.sd-small,
+.sd-label,
+.sd-theta,
+.sd-chip-text {
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-opacity: 0.8;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.sd-small {
+  font-size: max(15px, calc(12px / var(--tt-fit)));
+}
+.sd-label {
+  font-size: max(18px, calc(13px / var(--tt-fit)));
+}
+.sd-ink {
+  fill: var(--ink);
+}
+.sd-muted {
+  fill: var(--muted);
+}
+.sd-scrim-stop {
+  stop-color: var(--bg);
+}
+.sd-scrim-stop.is-full {
+  stop-opacity: 1;
+}
+.sd-scrim-stop.is-mid {
+  stop-opacity: 0.85;
+}
+.sd-scrim-stop.is-clear {
+  stop-opacity: 0;
+}
+/* CD 라벨 자리에 비치는 손글씨 CLAP (홈 첫 화면 CLAP SOUND와 같은 Pacifico, DESIGN.md 3) */
+.sd-dial .sd-clap {
+  fill: var(--ink);
+  opacity: 0.3;
+  font-family: 'Pacifico', cursive;
+  font-size: 128px;
+  font-weight: 400;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+:root[data-theme='dark'] .sd-dial .sd-clap {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--blue) 60%, transparent))
+    drop-shadow(0 0 18px color-mix(in srgb, var(--blue) 50%, transparent));
+}
+.sd-guide {
+  fill: none;
+  stroke: var(--ink);
+  stroke-opacity: 0.7;
+  stroke-width: 2;
+  stroke-dasharray: 2 8;
+}
+.sd-tick {
+  fill: var(--ink);
+  fill-opacity: 0.85;
+}
+.sd-condition-line {
+  stroke: var(--home-pink);
+  stroke-width: 5;
+}
+.sd-condition-fill {
+  fill: var(--home-pink);
+}
+.sd-condition-text {
+  fill: var(--home-pink-text);
+}
+.sd-song-line {
+  stroke: var(--blue);
+  stroke-width: 5;
+}
+.sd-song-top,
+.sd-song-fill {
+  fill: var(--blue);
+}
+.sd-song-text {
+  fill: var(--blue);
+}
+.sd-arc {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.sd-theta {
+  fill: var(--ink);
+  font-size: max(22px, calc(14px / var(--tt-fit)));
+}
+.sd-hub {
+  fill: var(--bg);
+  stroke: var(--ink);
+  stroke-opacity: 0.5;
+  stroke-width: 1.5;
+}
+.sd-chip {
+  fill: color-mix(in srgb, var(--home-pink) 16%, var(--bg));
+  stroke: var(--home-pink);
+  stroke-width: 1.5;
+}
+.sd-chip-text {
+  fill: var(--home-pink-text);
+  font-size: max(15px, calc(12px / var(--tt-fit)));
+}
+.sd-flow {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.sd-flow-fill {
+  fill: var(--muted);
+}
+.sd-condition-flow,
+.sd-song-flow {
+  fill: none;
+  stroke-width: 2.5;
+}
+.sd-condition-flow {
+  stroke: var(--home-pink);
+}
+.sd-song-flow {
+  stroke: var(--blue);
+}
+.sd-sound {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.6;
+}
+/* 두 인코더 네온 간판: 둥근 사각형 윤곽과 손글씨 이름에 역할 색 빛 (고른 조건 = 핫핑크, 곡 = 파랑). 빛은 움직이지 않음
+   빛은 다크에서만, 번짐 18px·불투명도 0.6 이하 (DESIGN.md 10.3.1과 같은 한도). 라이트는 색 테두리만 */
+.sd-sign.is-condition {
+  --neon: var(--home-pink);
+  --neon-core: var(--home-pink-text);
+}
+.sd-sign.is-song {
+  --neon: var(--blue);
+  --neon-core: var(--blue);
+}
+:root[data-theme='dark'] .sd-sign.is-condition {
+  --neon-core: #ffd3ea;
+}
+:root[data-theme='dark'] .sd-sign.is-song {
+  --neon-core: #dcecff;
+}
+.sd-sign-box {
+  fill: var(--bg);
+  fill-opacity: 0.9;
+  stroke: var(--neon-core);
+  stroke-width: 2.5;
+}
+:root[data-theme='dark'] .sd-sign-box {
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--neon) 60%, transparent))
+    drop-shadow(0 0 8px color-mix(in srgb, var(--neon) 60%, transparent))
+    drop-shadow(0 0 18px color-mix(in srgb, var(--neon) 45%, transparent));
+}
+.sd-dial .sd-sign-text {
+  fill: var(--neon-core);
+  font-family: 'Pacifico', cursive;
+  font-size: max(22px, calc(13px / var(--tt-fit)));
+  font-weight: 400;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+:root[data-theme='dark'] .sd-dial .sd-sign-text {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--neon) 60%, transparent))
+    drop-shadow(0 0 10px color-mix(in srgb, var(--neon) 50%, transparent));
+}
+/* 1위 바늘이 멈춘 뒤 곡 이름과 값이 나타남. 사라질 때는 바로 */
+.sd-needle-value {
+  opacity: 0;
+}
+.sd-dial.is-settled .sd-needle-value {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+/* 음악 유사도 글 블록: 상자 없이 제목과 설명만. 넓은 화면에서는 무대 계기판이 그림을 맡음 */
+.tt-step.is-dial {
+  width: min(320px, 24vw);
+}
+.tt-dial-text {
+  margin: 16px 0 0;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.75;
+  word-break: keep-all;
+}
+.tt-dial-note {
+  margin: 12px 0 0;
+  color: var(--green);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.tt-why.is-narrow {
+  display: none;
+}
+
 /* ── 좁은 화면: 무대 없이 글 블록마다 부품 그림을 작게 ── */
 @media (max-width: 960px) {
   .tt-view {
@@ -541,7 +777,8 @@
     margin-top: 0;
   }
   .tt-step,
-  .tt-step.is-intro {
+  .tt-step.is-intro,
+  .tt-step.is-dial {
     width: auto;
     min-height: 0;
     margin: 0;
@@ -567,6 +804,9 @@
   .stage-track-matching[data-scene] .mc-draw {
     animation: none;
   }
+  .tt-why.is-narrow {
+    display: grid;
+  }
 }
 
 /* 동작 줄이기: 카메라·부품·표시가 바로 바뀌고 선은 처음부터 그려져 있음 (공은 matching-charts.jsx에서 멈춤) */
@@ -575,7 +815,10 @@
   .tt-layer,
   .tt-art.is-accent,
   .tt-tag,
-  .tt-tag.is-on {
+  .tt-tag.is-on,
+  .sd-dial,
+  .stage-track-matching[data-scene='similarity'] .sd-dial,
+  .sd-dial.is-settled .sd-needle-value {
     transition: none;
   }
   .mc-draw {

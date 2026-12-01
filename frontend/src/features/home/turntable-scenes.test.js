@@ -8,7 +8,11 @@ import {
   CAMERA_TARGET,
   CD_PLANE,
   CD_UPRIGHT_SCALE,
+  CD_FACE_RADIUS,
+  DIAL_CD_RADIUS,
+  DIAL_CENTER,
   LIFT_PX,
+  WAVE_COLORS,
   PARTS,
   SCENES,
   armLayer,
@@ -19,6 +23,7 @@ import {
   isUpright,
   partLift,
   sceneFocus,
+  waveColor,
 } from './turntable-scenes.js';
 
 const scene = (key) => SCENES.find((s) => s.key === key);
@@ -47,13 +52,34 @@ test('장면마다 부품을 띄우고, 마지막 장면에서 다시 조립된�
   assert.equal(partLift(scene('similarity'), 'platter'), 0);
 });
 
-test('카메라는 초점을 화면의 같은 자리로 옮긴다', () => {
+test('카메라는 초점을 화면의 정한 자리로 옮긴다', () => {
   for (const s of SCENES) {
     const { x, y, zoom } = cameraTransform(s);
     const [fx, fy] = sceneFocus(s);
-    assert.ok(Math.abs(fx * zoom + x - CAMERA_TARGET[0]) < 0.1);
-    assert.ok(Math.abs(fy * zoom + y - CAMERA_TARGET[1]) < 0.1);
+    const [tx, ty] = s.anchor ?? CAMERA_TARGET;
+    assert.ok(Math.abs(fx * zoom + x - tx) < 0.1);
+    assert.ok(Math.abs(fy * zoom + y - ty) < 0.1);
   }
+});
+
+test('음악 유사도 장면은 선 CD를 계기판 자리에 계기판 크기로 키운다', () => {
+  const s = scene('similarity');
+  const { x, y, zoom } = cameraTransform(s);
+  const [fx, fy] = sceneFocus(s);
+  assert.ok(Math.abs(fx * zoom + x - DIAL_CENTER[0]) < 0.1);
+  assert.ok(Math.abs(fy * zoom + y - DIAL_CENTER[1]) < 0.1);
+  assert.ok(Math.abs(CD_FACE_RADIUS * zoom - DIAL_CD_RADIUS) < 0.01);
+  assert.ok(SCENES.filter((v) => v !== s).every((v) => !v.anchor));
+});
+
+test('CD 파형 막대 색은 이웃한 두 색을 섞으며 한 바퀴 돌아 처음 색으로 온다', () => {
+  assert.deepEqual(waveColor(0), { from: 0, to: 1, mix: 0 });
+  assert.deepEqual(waveColor(0.5 / WAVE_COLORS), { from: 0, to: 1, mix: 50 });
+  assert.deepEqual(waveColor((WAVE_COLORS - 0.25) / WAVE_COLORS), { from: WAVE_COLORS - 1, to: 0, mix: 75 });
+  cdWaveBars(96).forEach(({ color }) => {
+    assert.ok(color.from >= 0 && color.from < WAVE_COLORS);
+    assert.ok(color.mix >= 0 && color.mix <= 100);
+  });
 });
 
 test('유리 CD 장면은 띄운 레코드판 가운데를 본다', () => {

@@ -12,6 +12,8 @@ export const MATCHING_SAMPLE = {
     ['템포', '보통', 'mid-tempo'],
     ['보컬', '여성 보컬', 'with female vocals'],
   ],
+  // 홈 03 음악 유사도 계기판의 '고른 키워드' 칩 (위 조건 중 화면 이름 예시)
+  keywords: ['결혼식', '발라드', '로맨틱한', '여성 보컬'],
   // 위 조건으로 Spring이 만드는 검색 문구. 문장 틀: [분위기] [템포] [연주곡] [장르들] music [보컬] [for 행사 종류]
   keyphrase: 'romantic mid-tempo pop or ballad music with female vocals for a wedding',
   song: { title: '새벽의 정원', artist: '하늘색 밴드' },

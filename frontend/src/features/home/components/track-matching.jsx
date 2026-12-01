@@ -21,6 +21,7 @@ import {
   partLift,
 } from '../turntable-scenes.js';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
+import SimilarityDial from './similarity-dial.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
 import './track-matching.css';
@@ -48,6 +49,7 @@ const STACK = [
 // 셋째 구간: 음악 매칭 (NSU-188)
 // 순위에 쓰는 정보(음악 유사도, 고른 음악 조건, 순위, 필수 조건)를 턴테이블 부품 하나씩에 맡겨, 위 부품부터 하나씩 띄워 열어 봅니다.
 // 아래로 내릴 때마다 카메라가 그 부품으로 다가가고 왼쪽에 설명과 '왜?' 상자가 나옵니다.
+// 음악 유사도 장면만 상자 없이, 선 CD를 무대 배경처럼 키우고 그 위에 계기판 그림을 겹칩니다 (similarity-dial.jsx).
 // 순위에 쓰지 않는 정보(템포, 리듬 등)는 보여 주지 않습니다.
 // - 장면은 글 블록이 화면 가운데 띠에 들어오면 바뀜 (IntersectionObserver, 스크롤 이벤트 없음)
 // - 카메라·부품은 transform과 opacity만 움직임 (track-matching.css). 움직임 줄이기면 바로 바뀜
@@ -151,6 +153,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
               </span>
             )),
           )}
+          <SimilarityDial active={current.key === 'similarity'} />
         </div>
       </div>
 
@@ -174,7 +177,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         </article>
 
         <article
-          className="tt-step"
+          className="tt-step is-dial"
           data-scene="1"
         >
           <TurntableLayer
@@ -184,14 +187,15 @@ export default function TrackMatching({ sectionProps, navigate }) {
           />
           <h3 className="tt-step-title">음악 유사도</h3>
           <p className="tt-value">샘플 1위 곡 {SAMPLE.similarity}점</p>
-          <div className="tt-why">
+          <p className="tt-dial-text">
+            고른 키워드로 만든 문구와 곡의 1분 하이라이트를 CLAP이 같은 공간에 놓아요. 두 화살표 사이 각도(θ)가 작을수록
+            음악 유사도가 높아요.
+          </p>
+          <p className="tt-dial-note">그림은 아주 긴 숫자 묶음의 방향을 평면에 줄여 그린 예시예요.</p>
+          {/* 좁은 화면: 무대 계기판 대신 상자 안 그림 */}
+          <div className="tt-why is-narrow">
             <h4>왜 {SAMPLE.similarity}점이에요?</h4>
             <SimilarityChart active={current.key === 'similarity'} />
-            <p className="tt-caption">
-              고른 조건으로 만든 영어 문구와 곡의 1분 하이라이트를 CLAP이 각각 숫자 묶음으로 바꿔요. 두 묶음이 가리키는 방향이
-              가까울수록(θ가 작을수록) 음악 유사도가 높아요. 1위 곡이 조건과 가장 가까워서 {SAMPLE.similarity}점이에요.
-            </p>
-            <p className="tt-note">그림은 아주 긴 숫자 묶음의 방향을 평면에 줄여 그린 예시예요.</p>
           </div>
         </article>
 
