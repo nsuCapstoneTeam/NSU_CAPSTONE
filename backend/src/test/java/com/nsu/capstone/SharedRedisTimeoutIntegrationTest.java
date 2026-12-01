@@ -110,8 +110,11 @@ class SharedRedisTimeoutIntegrationTest {
                             return r;
                         }))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(
-                                "Location", "https://frontend.test/oauth/result?error=RATE_LIMIT_UNAVAILABLE")));
+                // 결과 화면 리다이렉트는 같은 응답의 X-Request-Id를 requestId로 싣는다(NSU-160)
+                .andExpect(result -> assertEquals(
+                        "https://frontend.test/oauth/result?error=RATE_LIMIT_UNAVAILABLE&requestId="
+                                + result.getResponse().getHeader("X-Request-Id"),
+                        result.getResponse().getHeader("Location"))));
         assertNearCommandTimeout("oauth-start", millis, UPPER_BOUND_MILLIS);
     }
 

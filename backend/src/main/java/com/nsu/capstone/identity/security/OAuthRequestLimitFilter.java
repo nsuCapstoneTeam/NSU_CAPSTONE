@@ -7,6 +7,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
@@ -14,6 +16,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 public class OAuthRequestLimitFilter extends OncePerRequestFilter {
+    private static final Logger log = LoggerFactory.getLogger(OAuthRequestLimitFilter.class);
     private static final RequestMatcher ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/api/v1/auth/oauth/authorization/{provider}"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/api/v1/auth/oauth/callback/{registrationId}"));
@@ -36,6 +39,8 @@ public class OAuthRequestLimitFilter extends OncePerRequestFilter {
         try {
             limits.oauth(request.getRemoteAddr());
         } catch (BusinessException exception) {
+            // 결과 화면이 보여 주는 문의 코드(requestId)로 운영자가 찾을 줄(NSU-160). 한도 저장소 장애는 저장소가 WARN을 따로 남긴다
+            log.info("OAuth 로그인 실패. 결과: {}, 경로: 요청 한도", exception.getErrorCode().getCode());
             redirects.redirectWithLimitError(
                     response, exception.getErrorCode().getCode(), exception.getRetryAfterSeconds());
             return;
