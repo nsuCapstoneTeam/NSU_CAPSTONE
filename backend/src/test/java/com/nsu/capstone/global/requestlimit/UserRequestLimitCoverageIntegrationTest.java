@@ -48,7 +48,15 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
     /** 아직 이 장치로 옮기지 못한 매핑. 항목마다 {@code 메서드 경로}, 근거 ADR, 옮길 후속 이슈 키를 적는다. 남겨 두지 않는다. */
     record Exemption(String mapping, String adr, String followUpIssue) {}
 
-    private static final List<Exemption> EXEMPTIONS = List.of();
+    private static final List<Exemption> EXEMPTIONS = List.of(
+            new Exemption(
+                    "POST /api/v1/me/identity-verification/attempts",
+                    "docs/adr/user_request_limit/00_per_account_request_limits.md 9번",
+                    "NSU-177"),
+            new Exemption(
+                    "PUT /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion",
+                    "docs/adr/user_request_limit/00_per_account_request_limits.md 9번",
+                    "NSU-177"));
 
     /** 메서드 지정이 없는 앱 매핑을 흉내 내는 핸들러다. 실제 컨트롤러 목록에 섞이지 않게 이 테스트 안에서만 쓴다. */
     static class SyntheticController {
