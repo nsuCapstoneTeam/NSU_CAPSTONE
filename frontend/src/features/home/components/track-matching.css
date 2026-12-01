@@ -748,13 +748,14 @@
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--neon) 60%, transparent))
     drop-shadow(0 0 10px color-mix(in srgb, var(--neon) 50%, transparent));
 }
-/* 1위 바늘이 멈춘 뒤 곡 이름과 값이 나타남. 사라질 때는 바로 */
+/* 바늘이 순위 자리에 멈춰 있을 때(5위 ~ 2위를 들를 때와 1위에 멈춘 뒤)만 곡 이름과 값이 나타남. 사라질 때는 바로 */
 .sd-needle-value {
   opacity: 0;
 }
+.sd-dial.is-holding .sd-needle-value,
 .sd-dial.is-settled .sd-needle-value {
   opacity: 1;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.15s ease;
 }
 /* 음악 유사도 글 블록: 상자 없이 제목과 설명만. 넓은 화면에서는 무대 계기판이 그림을 맡음 */
 .tt-step.is-dial {
@@ -830,6 +831,7 @@
   .tt-tag.is-on,
   .sd-dial,
   .stage-track-matching[data-scene='similarity'] .sd-dial,
+  .sd-dial.is-holding .sd-needle-value,
   .sd-dial.is-settled .sd-needle-value {
     transition: none;
   }

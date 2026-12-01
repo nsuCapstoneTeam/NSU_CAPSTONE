@@ -59,3 +59,13 @@ test('화살촉 끝은 tip이고 방향 반대쪽으로 벌어진다', () => {
   assert.ok(b1[0] < 10 && b2[0] < 10);
   assert.equal(b1[0], b2[0]);
 });
+
+test('바늘이 조건 화살표 아래로 가면 곡 이름과 θ 호도 반대쪽으로 놓인다', () => {
+  const up = dialNeedle(DIAL_NEEDLE_END);
+  const down = dialNeedle(29);
+  assert.equal(up.anchor, 'end');
+  assert.equal(up.arcSweep, 0);
+  assert.equal(down.anchor, 'start');
+  assert.equal(down.arcSweep, 1);
+  assert.ok(down.label[0] > DIAL_CENTER[0] && down.label[1] > up.label[1]);
+});

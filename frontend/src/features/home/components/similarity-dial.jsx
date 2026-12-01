@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
-import { CONDITION_ANGLE, polar, soundBars } from '../matching-charts.js';
+import { CONDITION_ANGLE, TOUR_MS, needleTour, polar, soundBars } from '../matching-charts.js';
+import { buildSongResults } from '../../matching/song-results.js';
 import {
   AUDIO_SIGN_Y,
   CHIP_H,
@@ -33,25 +34,40 @@ const CONDITION_LABEL = polar(DIAL_CENTER, CONDITION_ANGLE - 6, DIAL_RADIUS - 70
 const ARC_FROM = polar(DIAL_CENTER, CONDITION_ANGLE, DIAL_THETA_RADIUS);
 const GUIDE_FROM = polar(DIAL_CENTER, 4, DIAL_RADIUS);
 const GUIDE_TO = polar(DIAL_CENTER, 86, DIAL_RADIUS);
-// 카메라가 CD를 키우고(DIAL_CAMERA_MS) 그림이 나타난 뒤 바늘이 움직임
-const NEEDLE_DELAY_MS = DIAL_CAMERA_MS;
+// 그림이 나타나고(카메라가 거의 다 키운 2초 뒤) 조금 뒤, 바늘이 5위부터 2위까지 들렀다 1위에 멈춤
+const NEEDLE_DELAY_MS = DIAL_CAMERA_MS - 300;
+const NEEDLE_MOTION = { frame: needleTour, duration: TOUR_MS };
+// 바늘이 들르는 1~5위 곡 (추천 결과 체험 데이터와 같은 값. 1위는 MATCHING_SAMPLE.song과 같음)
+const TOP5 = buildSongResults(new Date(0)).items.slice(0, 5);
 const SIGN_RIGHT = SIGN_X + SIGN_W / 2;
 const HUB_TOP = [CX - 12, CY - DIAL_HUB_RADIUS - 2];
 const HUB_LEFT = [CX - DIAL_HUB_RADIUS - 2, CY];
 const WAVE_Y = 762;
 
-// 바늘과 곡 이름, 값, θ 자리를 angle에 맞춤 (useNeedle이 프레임마다 부름)
-function placeNeedle(svg, angle) {
-  const { top, label, arcTo, theta } = dialNeedle(angle);
+// 바늘과 곡 이름, 값, θ 자리를 state({ angle, rank })에 맞춤 (useNeedle이 프레임마다 부름)
+// 바늘이 어느 순위 자리에 멈춰 있으면 그 곡 이름과 음악 유사도를 보여 줌 (is-holding)
+function placeNeedle(svg, { angle, rank }) {
+  const { top, label, anchor, arcTo, arcSweep, theta } = dialNeedle(angle);
   svg.querySelector('.sd-song-line').setAttribute('d', `M${CX} ${CY}L${top[0]} ${top[1]}`);
   const head = svg.querySelector('.sd-song-top');
   head.setAttribute('x', top[0] - 11);
   head.setAttribute('y', top[1] - 11);
   const names = svg.querySelector('.sd-needle-value');
   names.setAttribute('transform', `translate(${label[0]} ${label[1]})`);
+  names.setAttribute('text-anchor', anchor);
+  if (rank && names.dataset.rank !== String(rank)) {
+    const item = TOP5[rank - 1];
+    names.dataset.rank = String(rank);
+    names.querySelector('.sd-song-text').textContent = `${rank}위`;
+    names.querySelector('.sd-ink').textContent = `${item.music.title} ${item.musicSimilarity}`;
+  }
+  svg.classList.toggle('is-holding', Boolean(rank));
   svg
     .querySelector('.sd-arc')
-    .setAttribute('d', `M${ARC_FROM[0]} ${ARC_FROM[1]} A${DIAL_THETA_RADIUS} ${DIAL_THETA_RADIUS} 0 0 0 ${arcTo[0]} ${arcTo[1]}`);
+    .setAttribute(
+      'd',
+      `M${ARC_FROM[0]} ${ARC_FROM[1]} A${DIAL_THETA_RADIUS} ${DIAL_THETA_RADIUS} 0 0 ${arcSweep} ${arcTo[0]} ${arcTo[1]}`,
+    );
   const thetaText = svg.querySelector('.sd-theta');
   thetaText.setAttribute('x', theta[0]);
   thetaText.setAttribute('y', theta[1] + 7);
@@ -83,8 +99,8 @@ function Sign({ y, kind, children }) {
 
 export default function SimilarityDial({ active = false }) {
   const svgRef = useRef(null);
-  useNeedle(svgRef, active, NEEDLE_DELAY_MS, placeNeedle);
-  const { top, label, arcTo, theta } = dialNeedle(DIAL_NEEDLE_END);
+  useNeedle(svgRef, active, NEEDLE_DELAY_MS, placeNeedle, NEEDLE_MOTION);
+  const { top, label, anchor, arcTo, theta } = dialNeedle(DIAL_NEEDLE_END);
 
   return (
     <svg
@@ -205,18 +221,18 @@ export default function SimilarityDial({ active = false }) {
       <g
         className="sd-needle-value"
         transform={`translate(${label[0]} ${label[1]})`}
+        textAnchor={anchor}
+        data-rank="1"
       >
         <text
           className="sd-song-text sd-label"
           y="-8"
-          textAnchor="end"
         >
           1위
         </text>
         <text
           className="sd-ink sd-label"
           y="16"
-          textAnchor="end"
         >
           {SAMPLE.song.title} {SAMPLE.similarity}
         </text>

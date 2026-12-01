@@ -1,7 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MATCHING_SAMPLE } from './matching-sample.js';
-import { CONDITION_ANGLE, NEEDLE_MS, NEEDLE_START, SONG_OFFSETS, needleAngle, polar, polyline, scaleY, wrapWords } from './matching-charts.js';
+import {
+  CONDITION_ANGLE,
+  NEEDLE_MS,
+  NEEDLE_START,
+  SONG_OFFSETS,
+  TOUR_HOLD_MS,
+  TOUR_MOVE_MS,
+  TOUR_MS,
+  TOUR_RANKS,
+  needleAngle,
+  needleTour,
+  polar,
+  polyline,
+  rankAngle,
+  scaleY,
+  wrapWords,
+} from './matching-charts.js';
 
 test('방향 그림: 오른쪽은 0도, 위쪽은 90도', () => {
   assert.deepEqual(polar([0, 0], 0, 10), [10, 0]);
@@ -46,4 +62,24 @@ test('긴 문구는 낱말 단위로 줄을 나누고, 넘치면 마지막 줄�
   const lines = wrapWords(MATCHING_SAMPLE.keyphrase, 17, 3);
   assert.equal(lines.length, 3);
   assert.ok(lines.at(-1).endsWith('…'));
+});
+
+test('계기판 바늘은 5위부터 2위까지 들렀다가 1위에 멈춘다', () => {
+  assert.deepEqual(needleTour(0), { angle: NEEDLE_START, rank: null });
+  const stops = TOUR_RANKS.map((rank, i) => needleTour(i * (TOUR_MOVE_MS + TOUR_HOLD_MS) + TOUR_MOVE_MS + 10));
+  assert.deepEqual(
+    stops.map((s) => s.rank),
+    [5, 4, 3, 2, 1],
+  );
+  stops.forEach((s) => assert.equal(s.angle, rankAngle(s.rank)));
+  assert.deepEqual(needleTour(TOUR_MS), { angle: rankAngle(1), rank: 1 });
+  assert.deepEqual(needleTour(TOUR_MS * 2), { angle: rankAngle(1), rank: 1 });
+  // 조건 화살표 양쪽을 오가며 점점 가까워짐
+  const gaps = TOUR_RANKS.map((r) => rankAngle(r) - CONDITION_ANGLE);
+  gaps.slice(1).forEach((g, i) => {
+    assert.ok(Math.abs(g) < Math.abs(gaps[i]));
+    assert.ok(Math.sign(g) !== Math.sign(gaps[i]));
+  });
+  // 움직이는 동안은 순위 없음
+  assert.equal(needleTour(TOUR_MOVE_MS / 2).rank, null);
 });

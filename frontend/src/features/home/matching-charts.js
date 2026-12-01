@@ -58,12 +58,51 @@ export function soundBars(left, right, axis, amp = 11) {
 // 끝에서 조금 지나쳤다 돌아옴(easeOutBack). t: 시작한 뒤 지난 밀리초
 export const NEEDLE_START = 88;
 export const NEEDLE_MS = 1400;
+
+// 끝에서 조금 지나쳤다 돌아오는 곡선, 천천히 출발해 천천히 멈추는 곡선 (p: 0~1)
+function easeOutBack(p) {
+  const c = 1.70158;
+  return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2;
+}
+function easeInOut(p) {
+  return p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
+}
+
 export function needleAngle(t) {
   const end = CONDITION_ANGLE + SONG_OFFSETS[0];
   const p = Math.min(1, Math.max(0, t / NEEDLE_MS));
-  const c = 1.70158;
-  const eased = 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2;
-  return round1(NEEDLE_START + (end - NEEDLE_START) * eased);
+  return round1(NEEDLE_START + (end - NEEDLE_START) * easeOutBack(p));
+}
+
+// rank위 곡 화살표의 각도
+export function rankAngle(rank) {
+  return CONDITION_ANGLE + SONG_OFFSETS[rank - 1];
+}
+
+// 무대 계기판의 바늘 둘러보기: 위에서 내려와 5위 → 4위 → 3위 → 2위 자리에 잠깐씩 멈춘 뒤 1위에 멈춤.
+// 조건 화살표 양쪽을 오가며 점점 가까워져, 조건과 가장 가까운 곡이 1위라는 것을 보여 줌.
+// t: 시작한 뒤 지난 밀리초. 반환: { angle, rank } (rank는 멈춰 있는 동안의 순위, 움직이는 동안 null)
+export const TOUR_RANKS = [5, 4, 3, 2, 1];
+export const TOUR_MOVE_MS = 400;
+export const TOUR_HOLD_MS = 650;
+export const TOUR_MS = TOUR_RANKS.length * TOUR_MOVE_MS + (TOUR_RANKS.length - 1) * TOUR_HOLD_MS;
+export function needleTour(t) {
+  let from = NEEDLE_START;
+  let at = Math.max(0, t);
+  for (let i = 0; i < TOUR_RANKS.length; i += 1) {
+    const rank = TOUR_RANKS[i];
+    const to = rankAngle(rank);
+    const last = i === TOUR_RANKS.length - 1;
+    if (at < TOUR_MOVE_MS) {
+      const p = at / TOUR_MOVE_MS;
+      return { angle: round1(from + (to - from) * (last ? easeOutBack(p) : easeInOut(p))), rank: null };
+    }
+    at -= TOUR_MOVE_MS;
+    if (last || at < TOUR_HOLD_MS) return { angle: to, rank };
+    at -= TOUR_HOLD_MS;
+    from = to;
+  }
+  return { angle: rankAngle(1), rank: 1 };
 }
 
 // ── 순위: 순위별 음악 유사도 선 ──

@@ -2,7 +2,7 @@
 // 카메라가 선 유리 CD를 무대 배경처럼 크게 키우면(turntable-scenes.js DIAL_CENTER, DIAL_CD_RADIUS),
 // 그 CD 위에 같은 공간의 두 화살표와 순위 눈금, 그리고 화살표를 만드는 CLAP의 두 인코더를 겹쳐 그립니다.
 // 좌표는 모두 무대(1440×900) 좌표이며, Figma '홈 03 음악 유사도 그림 시안' 제안 2를 무대 크기로 옮긴 값입니다.
-import { CONDITION_ANGLE, NEEDLE_START, SONG_OFFSETS, polar } from './matching-charts.js';
+import { CONDITION_ANGLE, SONG_OFFSETS, polar } from './matching-charts.js';
 import { DIAL_CENTER } from './turntable-scenes.js';
 
 const round1 = (v) => Math.round(v * 10) / 10;
@@ -11,9 +11,8 @@ const round1 = (v) => Math.round(v * 10) / 10;
 export const DIAL_RADIUS = 510;
 export const DIAL_THETA_RADIUS = 180;
 export const DIAL_HUB_RADIUS = 27;
-// 1위 화살표가 멈추는 각도와 처음 각도
+// 1위 화살표가 멈추는 각도
 export const DIAL_NEEDLE_END = CONDITION_ANGLE + SONG_OFFSETS[0];
-export const DIAL_NEEDLE_START = NEEDLE_START;
 
 // 두 인코더 간판 (가운데 x, 위·아래 간판 가운데 y, 폭·높이)
 export const SIGN_X = 568;
@@ -61,13 +60,18 @@ export function arrowHead([x, y], [dx, dy], size = 7) {
   return `${round1(x)},${round1(y)} ${round1(bx - size * uy)},${round1(by + size * ux)} ${round1(bx + size * uy)},${round1(by - size * ux)}`;
 }
 
-// 1위 화살표(바늘)가 각도 angle을 가리킬 때의 자리들
+// 바늘이 각도 angle을 가리킬 때의 자리들.
+// 곡 이름은 바늘 가운데쯤, 조건 화살표 반대쪽에 둠 (바늘이 조건보다 위면 왼쪽에 끝 맞춤, 아래면 오른쪽에 시작 맞춤)
+// arcSweep: 조건 화살표에서 바늘까지 θ 호를 그리는 방향 (SVG arc sweep-flag)
 export function dialNeedle(angle) {
   const mid = polar(DIAL_CENTER, angle, DIAL_RADIUS * 0.68);
+  const above = angle >= CONDITION_ANGLE;
   return {
     top: polar(DIAL_CENTER, angle, DIAL_RADIUS),
-    label: [round1(mid[0] - 33), mid[1]],
+    label: above ? [round1(mid[0] - 33), mid[1]] : [round1(mid[0] + 26), round1(mid[1] + 34)],
+    anchor: above ? 'end' : 'start',
     arcTo: polar(DIAL_CENTER, angle, DIAL_THETA_RADIUS),
+    arcSweep: above ? 0 : 1,
     theta: polar(DIAL_CENTER, (CONDITION_ANGLE + angle) / 2, DIAL_THETA_RADIUS + 28),
   };
 }

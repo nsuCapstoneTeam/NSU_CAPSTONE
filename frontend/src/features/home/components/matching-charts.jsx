@@ -2,7 +2,9 @@ import { useRef } from 'react';
 import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
 import {
   CONDITION_ANGLE,
+  NEEDLE_MS,
   SONG_OFFSETS,
+  needleAngle,
   polar,
   polyline,
   scaleY,
@@ -24,6 +26,8 @@ const ORIGIN = [200, 340];
 const RADIUS = 222;
 const NEEDLE_END = CONDITION_ANGLE + SONG_OFFSETS[0];
 const NEEDLE_DELAY_MS = 300;
+// 위에서 내려와 1위 자리에 멈춤 (좁은 화면 상자 그림)
+const NEEDLE_MOTION = { frame: (t) => ({ angle: needleAngle(t) }), duration: NEEDLE_MS };
 const PHRASE_LINES = wrapWords(SAMPLE.keyphrase, 16, 3);
 
 // 1위 곡 화살표(바늘)가 각도 angle을 가리킬 때의 자리들
@@ -37,7 +41,7 @@ function needleParts(angle) {
 }
 
 // 바늘과 곡 이름, 값, θ 자리를 angle에 맞춤 (useNeedle이 프레임마다 부름)
-function placeNeedle(svg, angle) {
+function placeNeedle(svg, { angle }) {
   const [ox, oy] = ORIGIN;
   const { top, label, arcTo, theta } = needleParts(angle);
   const arcFrom = polar(ORIGIN, CONDITION_ANGLE, 62);
@@ -62,7 +66,7 @@ function placeNeedle(svg, angle) {
 export function SimilarityChart({ active = false }) {
   const svgRef = useRef(null);
   const [ox, oy] = ORIGIN;
-  useNeedle(svgRef, active, NEEDLE_DELAY_MS, placeNeedle);
+  useNeedle(svgRef, active, NEEDLE_DELAY_MS, placeNeedle, NEEDLE_MOTION);
 
   const kinds = SAMPLE.conditions.slice(0, 2).map(([, value]) => value);
   const conditionEnd = polar(ORIGIN, CONDITION_ANGLE, RADIUS);
