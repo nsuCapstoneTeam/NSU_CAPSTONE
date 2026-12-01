@@ -17,7 +17,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** 기본 롤백은 앱 버전만 되돌리는 것이다(ADR identity_verification/01 "되돌리기"). 이전 앱이 V11 뒤의 DB에서 뜨는지 본다. */
+/** 기본 롤백은 앱 버전만 되돌리는 것이다(ADR identity_verification/01 "되돌리기"). 이전 앱이 V15 뒤의 DB에서 뜨는지 본다. */
 @Testcontainers
 class IdentityVerificationRollbackIntegrationTest {
 
@@ -28,7 +28,7 @@ class IdentityVerificationRollbackIntegrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(POSTGRES_IMAGE);
 
     @BeforeAll
-    static void migrateToV11() {
+    static void migrateToV15() {
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration")
@@ -37,12 +37,12 @@ class IdentityVerificationRollbackIntegrationTest {
     }
 
     @Test
-    void V11을_적용한_DB에서_V11이_없는_이전_앱의_Flyway가_그대로_뜬다() throws IOException {
-        Path withoutV11 = migrationsWithoutV11();
+    void V15를_적용한_DB에서_V15가_없는_이전_앱의_Flyway가_그대로_뜬다() throws IOException {
+        Path withoutV15 = migrationsWithoutV15();
 
         MigrateResult result = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("filesystem:" + withoutV11)
+                .locations("filesystem:" + withoutV15)
                 .load()
                 .migrate();
 
@@ -51,23 +51,23 @@ class IdentityVerificationRollbackIntegrationTest {
     }
 
     @Test
-    void 기본_무시_패턴을_끄면_V11이_없는_이전_앱은_검증에서_막힌다() throws IOException {
-        Path withoutV11 = migrationsWithoutV11();
+    void 기본_무시_패턴을_끄면_V15가_없는_이전_앱은_검증에서_막힌다() throws IOException {
+        Path withoutV15 = migrationsWithoutV15();
 
         assertThatThrownBy(() -> Flyway.configure()
                         .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                        .locations("filesystem:" + withoutV11)
+                        .locations("filesystem:" + withoutV15)
                         .ignoreMigrationPatterns(new String[0])
                         .load()
                         .migrate())
                 .isInstanceOf(FlywayValidateException.class);
     }
 
-    private static Path migrationsWithoutV11() throws IOException {
+    private static Path migrationsWithoutV15() throws IOException {
         Path source = classpathMigrations();
-        Path target = Files.createTempDirectory("migrations-without-v11");
+        Path target = Files.createTempDirectory("migrations-without-v15");
         try (Stream<Path> files = Files.list(source)) {
-            for (Path file : files.filter(f -> !f.getFileName().toString().startsWith("V11__"))
+            for (Path file : files.filter(f -> !f.getFileName().toString().startsWith("V15__"))
                     .toList()) {
                 Files.copy(file, target.resolve(file.getFileName()));
             }

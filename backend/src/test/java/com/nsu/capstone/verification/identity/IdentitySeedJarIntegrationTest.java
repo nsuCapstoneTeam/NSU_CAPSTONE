@@ -109,14 +109,14 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
     }
 
     /**
-     * 서버가 아직 올리지 않은 마이그레이션이 있어도 시드는 Flyway를 돌리지 않는다. V11 이력 한 줄을 잠시 지워 "밀린 마이그레이션"을 만든다. Flyway가 켜져 있으면
+     * 서버가 아직 올리지 않은 마이그레이션이 있어도 시드는 Flyway를 돌리지 않는다. V15 이력 한 줄을 잠시 지워 "밀린 마이그레이션"을 만든다. Flyway가 켜져 있으면
      * 검증이나 적용 로그가 나오고, 꺼져 있으면 아무 일도 하지 않는다.
      */
     @Test
     void 시드_jar는_밀린_마이그레이션이_있어도_Flyway를_돌리지_않는다() throws Exception {
         jdbcTemplate.execute(
-                "CREATE TABLE flyway_history_backup AS SELECT * FROM flyway_schema_history WHERE version = '11'");
-        jdbcTemplate.update("DELETE FROM flyway_schema_history WHERE version = '11'");
+                "CREATE TABLE flyway_history_backup AS SELECT * FROM flyway_schema_history WHERE version = '15'");
+        jdbcTemplate.update("DELETE FROM flyway_schema_history WHERE version = '15'");
         try {
             int migrationsBefore = migrationCount();
 
