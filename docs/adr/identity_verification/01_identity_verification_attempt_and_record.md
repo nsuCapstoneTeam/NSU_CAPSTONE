@@ -39,12 +39,12 @@ ADR 00이 정한 것(제공자, 출처 판정, `SANDBOX` 저장 항목, 요청 �
 | 환경 | `app.environment` 하나가 환경 값의 유일한 출처다(값은 `DEMO` 하나, 기본값 없음). 공개 쓰기 필터(NSU-158)도 이 값을 읽는다. PR #219가 머지된(2026-11-18) 뒤 이 PR(#245)에서 `ConfiguredRequiredTermsPolicy`(강석윤 님 파일)가 Spring 프로필 `demo` 대신 이 값을 읽게 고쳤다(2026-11-17 지휘 세션 확정: 최종 사용자 경험 차이가 없어 권장안). 서버는 `DEMO`에서만 뜨므로(ADR 00) 로컬 개발을 포함한 모든 서버에서 시연 약관 4개가 필수가 되고, #219의 "기본 환경 2종"은 없어진다. 함께 바뀌는 #219 쪽 파일: 계약 `signup-terms-and-send-limits.md` §1.1(기본 환경 문장)·§3(약관 테스트 기준 두 행), `backend/README.md` 약관 설명, `TestcontainersConfiguration`, `SignupTestTerms`, `DemoSignupTermsIntegrationTest`. `DEMO`가 아닌 약관 집합은 운영 단계 ADR이 운영 환경을 정할 때 다시 둔다 |
 | 요청 제한 | PR #219의 `RedisPublicRequestLimitStore`를 다시 쓴다. 비공개 `reserve`가 미리 만든 키 조각을 받게 바꾸고, 계정 단위 공개 메서드 하나를 더한다(kind `identity-verification`, 계정 UUID 원문). NSU-105 PR에서 그 파일의 기존 스타일대로 고쳤다(2026-11-17 확정: 사용자 경험 차이가 없어 권장안을 택함). 시작·완료 서비스가 역할·형식 검사 다음에 부른다. 보안 필터로 두지 않는다 |
 | 화면 | NSU-105는 백엔드만 한다. 화면(마이페이지 버튼, 창을 열기 전 안내, 데스크톱 팝업·모바일 redirect, 결과 안내)은 NSU-149로 이성범 님이 만든다(2026-11-17 사용자 결정). 화면이 부를 API 순서와 흐름은 계약 08 §6에 적는다 |
-| 구현 순서 | PR #219와 NSU-37 PR #232는 2026-11-18 머지됐다. 구현은 두 단계다(2026-11-18 지휘 세션 요청). **1단계(끝남):** NSU-37과 파일이 겹치지 않는 부분. 마이그레이션과 저장, 순수 판정, 채널 정책, PortOne 어댑터, Mock 제공자와 시드 jar, 이름 암호화, 시작·완료 서비스, 요청 제한, 내부 계약 `IdentityVerifications`, 설정·시작 검사, 약관 정책 변경이다. 이 단계의 서비스는 모듈 예외와 사유 enum(이름은 계약 08 §4의 code)을 던진다. 설정 파일은 모듈 설정 클래스가 `@PropertySource`로 읽고 `application.properties`는 고치지 않는다(NSU-37과 같은 방식). **2단계(#232 머지 뒤, 2026-11-18 시작):** NSU-37이 마지막에 고치는 공유 파일과 그 포트에 기대는 부분. `ErrorCode`와 예외 매핑, 컨트롤러·`SecurityConfig`, OpenAPI 테스트, `IDENTITY` source와 Trust Profile 시험, `lombok-style-files.txt`, `backend/README.md`다. 마이그레이션은 V11이다(#219가 V8·V9, NSU-37이 V10이고 V10은 #232로 main에 들어갔다) |
+| 구현 순서 | PR #219와 NSU-37 PR #232는 2026-11-18 머지됐다. 구현은 두 단계다(2026-11-18 지휘 세션 요청). **1단계(끝남):** NSU-37과 파일이 겹치지 않는 부분. 마이그레이션과 저장, 순수 판정, 채널 정책, PortOne 어댑터, Mock 제공자와 시드 jar, 이름 암호화, 시작·완료 서비스, 요청 제한, 내부 계약 `IdentityVerifications`, 설정·시작 검사, 약관 정책 변경이다. 이 단계의 서비스는 모듈 예외와 사유 enum(이름은 계약 08 §4의 code)을 던진다. 설정 파일은 모듈 설정 클래스가 `@PropertySource`로 읽고 `application.properties`는 고치지 않는다(NSU-37과 같은 방식). **2단계(#232 머지 뒤, 2026-11-18 시작):** NSU-37이 마지막에 고치는 공유 파일과 그 포트에 기대는 부분. `ErrorCode`와 예외 매핑, 컨트롤러·`SecurityConfig`, OpenAPI 테스트, `IDENTITY` source와 Trust Profile 시험, `lombok-style-files.txt`, `backend/README.md`다. 마이그레이션은 V15다. 처음 배정은 V11이었다(#219가 V8·V9, NSU-37이 V10). main에 NSU-119·33·120·121이 V11~V14를 먼저 넣어 2026-12-01 main 병합 때 V15로 옮겼다 |
 
 ### 저장 모델
 
 ```sql
--- V11__create_identity_verification_tables.sql (#219가 V8·V9, NSU-37이 V10을 쓴다. 2026-11-17 지휘 세션 배정)
+-- V15__create_identity_verification_tables.sql (2026-11-17 지휘 세션이 V11로 배정, 2026-12-01 main 병합 때 V15로 옮김)
 -- 실명 본인확인 시도와 기록 (API 08, ADR identity_verification/00·01, NSU-105)
 -- users를 참조하는 FK는 users에 SHARE ROW EXCLUSIVE 잠금을 잡는다.
 -- 가입을 오래 막지 않도록 잠금 대기를 3초로 둔다(V7과 같은 이유).
@@ -103,7 +103,7 @@ CREATE TABLE identity_verifications (
 - 저장은 `JdbcClient`로 한다(조건부 UPDATE와 `ON CONFLICT`가 핵심이다, `EventPartnerProfileRepository`와 같은 방식). JPA 엔티티가 없어 `ddl-auto=validate`가 이 테이블을 보지 않으므로, CHECK 목록과 Java enum이 같은지 스키마 테스트로 확인한다.
 - `supabase-postgres-best-practices` 검토(2026-11-17): FK를 거는 쪽 칼럼에 모두 인덱스가 있다(시도 `user_id`는 `idx_…_user_id`, 기록 `user_id`·`attempt_id`는 유일 인덱스). 그래서 `users` 행을 지울 때 FK 검사가 테이블을 훑지 않는다. 기본키는 서버가 만든 UUIDv7이라 B-tree 끝에 쌓인다. 완료 트랜잭션은 외부 호출 없이 쓰기 두 번이다. `ON CONFLICT (user_id)`의 기준 인덱스가 회원당 하나를 지키고, 같은 시도는 같은 회원이라(복합 FK) 같은 시도·다른 시도의 동시 완료 모두 오류 없이 끝난다. 만료 정리 작업이 없어 `expires_at` 인덱스는 두지 않는다.
 - 되돌리기(PR 설명의 롤백 계획에도 적는다): **기본 롤백은 앱 버전만 이전으로 되돌리고, 두 테이블과 FK·데이터는 그대로 둔다.** 본인확인 기록은 무효가 되지 않는다는 전제(Linear "Eligibility와의 전제", ADR 00 "운영 단계")가 있기 때문이다. 기록을 지우면 그 확인으로 올린 곡과 NSU-89의 등록정보 일치 기록은 남는데 근거만 사라진다. 이전 버전 앱은 두 테이블을 읽지 않으므로 남아 있어도 해가 없다. 다만 이전 버전 앱은 가입 약관 환경을 Spring 프로필 `demo`로 판정하므로, 약관 4종 설정으로 뜨려면 `SPRING_PROFILES_ACTIVE=demo`가 있어야 한다. 그래서 시연 서버 배포 설정에는 이 프로필을 계속 둔다(새 앱은 이 프로필을 읽지 않고, `demo` 전용 설정 파일도 없어 영향이 없다). 이 값이 없으면 앱 버전만 되돌린 이전 앱이 기동에 실패한다(PR #245 Claude 적대적 리뷰).
-  - V11이 적용된 DB에서 이전 버전 앱이 뜨는지(Flyway가 로컬에 없는 앞선 버전 마이그레이션을 어떻게 다루는지)는 구현 때 Testcontainers로 확인하고, 막히면 그 설정을 PR 설명의 롤백 계획에 적는다.
+  - V15가 적용된 DB에서 이전 버전 앱이 뜨는지(Flyway가 로컬에 없는 앞선 버전 마이그레이션을 어떻게 다루는지)는 구현 때 Testcontainers로 확인하고, 막히면 그 설정을 PR 설명의 롤백 계획에 적는다.
   - 두 테이블을 지우는 것은 승인된 시연 서버 전체 초기화(ADR 00 "초기화 runbook", DB 통째로 삭제)뿐이다. 기능을 없애야 하면 그때 곡·등록정보 일치 같은 종속 데이터를 함께 다루는 폐기 절차를 따로 설계한다. 테이블만 지우는 forward 마이그레이션은 두지 않는다.
 
 ### 사용 예시 (다른 모듈)
@@ -142,7 +142,7 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | 환경 값을 `app.environment` 하나로, #219의 약관 정책·계약·README·테스트를 맞춤 | 지휘 세션, 2026-11-17(최종 사용자 경험 차이 없음 → 권장안). 강석윤 님 확인은 2026-11-18 Slack `#dev` 공지와 PR #245 리뷰어 지정으로 요청하고, 그 PR의 승인이나 댓글을 머지 전 확인 기록으로 남긴다(2026-11-18 지휘 세션 승인) |
 | `RedisPublicRequestLimitStore`는 #219 머지 뒤 NSU-105 PR에서 그 파일 스타일대로 고친다 | 지휘 세션, 2026-11-17 |
 | 00 §10.1 태그 추가는 NSU-146 머지 뒤 NSU-105 PR에서 | 지휘 세션, 2026-11-17 |
-| 마이그레이션 번호 V11(#219 V8·V9, NSU-37 V10) | 지휘 세션, 2026-11-17 |
+| 마이그레이션 번호 V15(처음 배정 V11. main의 V11~V14와 겹쳐 옮김) | 지휘 세션 2026-11-17 배정, main 병합 2026-12-01 |
 | 구현을 NSU-37과 겹치지 않는 1단계와 NSU-37 머지 뒤 2단계로 나눔 | 지휘 세션 요청, 2026-11-18(#219 머지 뒤, NSU-146·NSU-37이 쓴 방식) |
 | 계약 번호 08(NSU-37이 `06_external_accounts.md`, 07은 NSU-74 `07_auth_tokens.md`가 써서 2026-11-20 설계 세션이 07에서 옮김) | 지휘 세션, 2026-11-17 |
 | Trust Profile 포트·합치는 reader·`IDENTITY` enum·시험 고정값 정리는 NSU-37, NSU-105는 `IDENTITY` source만 | 지휘 세션, 2026-11-17(NSU-37과 겹침 조정) |
