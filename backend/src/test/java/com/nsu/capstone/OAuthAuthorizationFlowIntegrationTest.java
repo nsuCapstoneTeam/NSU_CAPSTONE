@@ -614,6 +614,30 @@ class OAuthAuthorizationFlowIntegrationTest {
         }
     }
 
+    @Test
+    void providerErrorFieldsStayOutOfCallbackLogs() throws Exception {
+        String providerError = "provider_test_denied";
+        String providerDescription = "provider-private-test-description";
+        try (LogCapture capture = LogCapture.start(environment)) {
+            Flow flow = startFlow("google");
+            MockHttpServletResponse response = mockMvc.perform(get("/api/v1/auth/oauth/callback/google")
+                            .queryParam("state", flow.state())
+                            .queryParam("error", providerError)
+                            .queryParam("error_description", providerDescription)
+                            .cookie(flow.bindingCookie()))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(header().doesNotExist("Set-Cookie"))
+                    .andReturn()
+                    .getResponse();
+            Assertions.assertNotNull(queryParameters(locationOf(response)).getFirst("code"));
+
+            List<JsonNode> lines = capture.lines().stream().map(JSON::readTree).toList();
+            assertOneFailureLine(lines, response.getHeader("X-Request-Id"), "결과 저장");
+            assertNoLineContains(capture, "Provider 오류 코드", providerError);
+            assertNoLineContains(capture, "Provider 오류 설명", providerDescription);
+        }
+    }
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private MockHttpServletResponse callback(Flow flow, String state, Cookie... cookies) throws Exception {

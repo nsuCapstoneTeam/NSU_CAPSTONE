@@ -5,7 +5,8 @@ import java.util.UUID;
 import org.slf4j.MDC;
 
 /**
- * 요청 ID의 이름과 값의 주인. 헤더 이름과 MDC 키는 이 모듈 밖에서 쓰지 않는다(ADR logging/00 Decision 3). 모듈 밖에는 지금 요청의 값만
+ * 요청 ID의 이름과 값의 주인. 헤더 이름과 MDC 키는 이 모듈 밖에서 쓰지 않는다(ADR logging/00 이름은 Decision 3, 모듈 경계는
+ * Decision 8의 S4, 공개 타입은 Decision 10). 모듈 밖에는 지금 요청의 값만
  * {@link #current()}로 내준다(OAuth 결과 화면 리다이렉트, NSU-160).
  */
 public final class RequestId {
