@@ -213,7 +213,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(25);
+        assertThat(otherApis).hasSize(28);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -264,6 +264,9 @@ class OpenApiDocsIntegrationTest {
         if (path.contains("external-accounts")) {
             return "외부 계정";
         }
+        if (path.startsWith("/api/v1/me/identity-verification")) {
+            return "실명 본인확인";
+        }
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
         }
@@ -286,6 +289,9 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 200 | ExternalAccountResponse
         delete | /api/v1/me/external-accounts/{externalAccountId} | 204 | ''
         get    | /api/v1/artists/{artistId}/external-accounts | 200 | ExternalAccountListResponse
+        get    | /api/v1/me/identity-verification       | 200 | IdentityStatusResponse
+        post   | /api/v1/me/identity-verification/attempts | 201 | StartedAttemptResponse
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion | 200 | IdentityStatusResponse
         get    | /api/v1/me/artist-profile              | 200 | ArtistProfileResponse
         put    | /api/v1/me/artist-profile              | 200 | ArtistProfileResponse
         delete | /api/v1/me/artist-profile              | 204 | ''
@@ -295,7 +301,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 200 | ArtistScheduleResponse
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 204 | ''
         """)
-    @DisplayName("행사·지역·외부 계정·아티스트 프로필·공연 가능 일정 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -320,6 +326,9 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works
         delete | /api/v1/me/external-accounts/{externalAccountId}
         get    | /api/v1/artists/{artistId}/external-accounts
+        get    | /api/v1/me/identity-verification
+        post   | /api/v1/me/identity-verification/attempts
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion
         get    | /api/v1/me/artist-profile
         put    | /api/v1/me/artist-profile
         delete | /api/v1/me/artist-profile
@@ -353,6 +362,9 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 400=INVALID_EXTERNAL_ACCOUNT_ID,VALIDATION_ERROR,EXTERNAL_ACCOUNT_WORK_NOT_CANDIDATE,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;409=EXTERNAL_ACCOUNT_WORKS_NOT_SUPPORTED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_UNAVAILABLE,EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         delete | /api/v1/me/external-accounts/{externalAccountId} | 400=INVALID_EXTERNAL_ACCOUNT_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         get    | /api/v1/artists/{artistId}/external-accounts | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED;404=ARTIST_NOT_FOUND
+        get    | /api/v1/me/identity-verification      | 403=ACCESS_DENIED
+        post   | /api/v1/me/identity-verification/attempts | 403=ACCESS_DENIED;409=IDENTITY_ALREADY_VERIFIED;429=TOO_MANY_REQUESTS;503=RATE_LIMIT_UNAVAILABLE
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion | 400=INVALID_IDENTITY_VERIFICATION_ID;403=ACCESS_DENIED;404=IDENTITY_VERIFICATION_ATTEMPT_NOT_FOUND;409=IDENTITY_VERIFICATION_ATTEMPT_EXPIRED,IDENTITY_VERIFICATION_NOT_COMPLETED;422=IDENTITY_VERIFICATION_FAILED,IDENTITY_VERIFICATION_REJECTED;429=TOO_MANY_REQUESTS;503=IDENTITY_VERIFICATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE
         put    | /api/v1/me/artist-profile             | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_PROFILE_BUSY
         delete | /api/v1/me/artist-profile             | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_PROFILE_BUSY
         put    | /api/v1/me/event-partner-profile      | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS
@@ -362,7 +374,8 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;404=ARTIST_SCHEDULE_NOT_FOUND;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         """)
-    @DisplayName("행사·지역·외부 계정·아티스트 프로필·공연 가능 일정 쓰기 API의 오류 상태와 code를 계약(03 §9, 06 §10, 09 §4.1, 11 §4)대로 적는다")
+    @DisplayName(
+            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정 쓰기 API의 오류 상태와 code를 계약(03 §9, 06 §10, 08 §4, 09 §4.1, 11 §4)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {
@@ -385,6 +398,23 @@ class OpenApiDocsIntegrationTest {
             assertThat(response.path("description").asString("")).as(status).contains(words);
             assertThat(schemaName(response)).as(status).isEqualTo("ErrorResponse");
         });
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post   | /api/v1/me/identity-verification/attempts
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion
+        """)
+    @DisplayName("실명 본인확인의 429 응답에 Retry-After 헤더(정수, 초)를 적는다")
+    void documentsRetryAfterHeaderOfTooManyRequests(String method, String path) throws Exception {
+        JsonNode header = operation(method, path)
+                .path("responses")
+                .path("429")
+                .path("headers")
+                .path("Retry-After");
+
+        assertThat(header.isMissingNode()).as("429 응답 헤더 %s", header).isFalse();
+        assertThat(type(header.path("schema"))).isEqualTo("integer");
     }
 
     @ParameterizedTest(name = "{0} {1}")

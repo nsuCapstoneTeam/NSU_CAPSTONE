@@ -58,6 +58,10 @@ public class SecurityConfig {
     private static final RequestMatcher EVENT_PARTNER_PROFILE_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/event-partner-profile");
 
+    // 실명 본인확인 세 경로는 ARTIST 전용이다. 역할 검사를 경로 값 검사와 요청 제한보다 먼저 한다(08 §3 2번)
+    private static final RequestMatcher IDENTITY_VERIFICATION_ENDPOINTS =
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/identity-verification/**");
+
     // 09 §4.1 검사 순서도 같다. 역할(403)이 본문 검증(400)보다 앞이어야 한다
     private static final RequestMatcher ARTIST_PROFILE_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-profile");
@@ -120,6 +124,8 @@ public class SecurityConfig {
                         .requestMatchers(ARTIST_PROFILE_ENDPOINT)
                         .hasRole("ARTIST")
                         .requestMatchers(ARTIST_SCHEDULE_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(IDENTITY_VERIFICATION_ENDPOINTS)
                         .hasRole("ARTIST")
                         .anyRequest()
                         .authenticated())

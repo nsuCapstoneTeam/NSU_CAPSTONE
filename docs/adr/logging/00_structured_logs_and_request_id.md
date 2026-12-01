@@ -35,7 +35,7 @@
    - 필터가 `chain.doFilter` 전에 붙인다. 그래서 `{code, message}` 에러, Spring 표준 `ProblemDetail`, Boot `/error`, OAuth `302`, 401/403(응답을 바로 커밋하는 Security 처리기)에 모두 실린다.
    - 앱에 닿기 전에 끝난 응답(Tomcat이 앱에 넘기기 전에 거절한 요청, nginx가 직접 만든 `502`)에는 없다. 계약은 클라이언트가 이를 처리하도록 적는다(`docs/api/00` §11).
    - 에러 본문(ADR-007, `docs/api/00` §8)은 바꾸지 않는다. 계약은 `docs/api/00` §11에 하위 호환 추가로 적는다. Scalar 첫 화면 설명(`OpenApiConfig`)에도 한 줄 적는다.
-   - 화면에 "문의 코드"로 보여 줄지는 처음에 정하지 않았다. 2026-11-18 사람 결정으로 **로그인(OAuth) 오류 화면에 문의용 코드(요청 ID)를 보여 준다.** 브라우저가 `302` 응답의 헤더를 읽을 수 없으므로, 콜백의 프런트 리다이렉트 주소 계약(`docs/api/artist-oauth-signup.md`)과 프런트 화면이 함께 바뀐다. 그래서 이 이슈에서 하지 않고 후속 이슈 NSU-160에서 한다. 이 이슈의 프런트 할 일은 없다.
+   - 화면에 "문의 코드"로 보여 줄지는 처음에 정하지 않았다. 2026-11-18 사람 결정으로 **로그인(OAuth) 오류 화면에 문의용 코드(요청 ID)를 보여 준다.** 브라우저가 `302` 응답의 헤더를 읽을 수 없으므로, 콜백의 프런트 리다이렉트 주소 계약(`docs/api/artist-oauth-signup.md`)과 프런트 화면이 함께 바뀐다. 그래서 이 이슈에서 하지 않고 후속 이슈 NSU-160에서 한다. 이 이슈의 프런트 할 일은 없다. NSU-160은 결과 화면으로 가는 모든 리다이렉트에 같은 값을 `requestId` 쿼리로 싣고, 실패 리다이렉트마다 로그 한 줄을 남겨 그 값으로 찾게 했다. 모듈 밖에는 값만 `RequestId.current()`로 내주고 헤더 이름과 MDC 키는 계속 이 모듈 안에 둔다(이름은 Decision 3, 모듈 밖 사용 금지는 Decision 8의 S4, 공개 타입은 Decision 10).
 3. **이름은 `requestId`다**(사람 결정).
    - MDC 키와 JSON 필드는 `requestId`, HTTP 헤더는 `X-Request-Id`다. 서버 협의 010·017의 AI 오류 본문 필드 `requestId`, 헤더 `X-Request-Id`와 같다. 그래서 Spring 로그와 AI 로그를 한 검색어로 찾는다.
    - `traceId`는 쓰지 않는다. 나중에 Micrometer Tracing을 붙이면 그 라이브러리가 MDC `traceId`를 쓰므로 한 키에 두 주인이 생긴다.
@@ -129,7 +129,7 @@
      - 오류 로그: 위 두 경로의 요청이 처리되는 동안 거치는 **모든 location**은 `error_log /dev/null;`로 오류 로그를 아무 데도 저장하지 않는다. 처음 고른 location만이 아니라 내부 리다이렉트로 다시 고른 location(`try_files`의 SPA fallback `/index.html`, `error_page` 대상, `rewrite … last`)도 포함한다. nginx는 내부 리다이렉트 뒤에도 원래 요청 줄(쿼리 포함)을 오류 로그에 붙인다(PR #231 리뷰 지적). nginx는 오류(upstream 시간 초과·연결 끊김은 `error`, 소켓을 만들지 못하는 자원 고갈은 `alert`)를 남기면서 쿼리가 든 원래 요청 줄을 붙이고, 그 줄은 가릴 수 없다. 레벨을 올리는 방식(`crit`)은 하한이라 `alert`·`emerg`가 남는다(설계 리뷰 6회차 지적). 이 두 경로의 장애는 접근 로그의 상태(502·504), `$upstream_status`, `$request_time`과 앱 로그로 본다. nginx 전체의 자원 고갈은 다른 경로의 오류 로그에도 같이 남으므로 알아챌 수 있다.
      - 확인(시연 서버를 열기 전): 두 location의 `error_log`가 `/dev/null`인지 설정에서 본다. 콜백을 처리하는 중에 upstream을 멈추거나 끊어 502·504를 내고, 콜백 location에서 upstream 소켓을 만들지 못하게(예: 낮은 `worker_rlimit_nofile`) 한 뒤, 가짜 `code`·`state`·결과 코드가 접근 로그와 오류 로그 어디에도 없는지 본다. 가짜 결과 코드로 결과 화면에 들어가 JS·CSS 요청을 실패시킨(파일을 빼거나 권한을 막은) 뒤에도 nginx 로그 전체에 그 코드가 없는지 본다. SPA fallback 파일(`/index.html`)을 읽지 못하게 한 상태로 가짜 결과 코드를 담아 결과 화면에 들어간 뒤에도 같다.
 10. **AI 서버 호출(NSU-63)은 `RequestIdInterceptor`를 AI client에만 붙인다.**
-    - `RequestIdInterceptor`(이 모듈의 public 타입은 이것과 S5의 `RequestIdExecutors` 둘이다)는 지금 요청의 ID를 `X-Request-Id`로 보낸다. 요청 스레드 밖에서는 헤더를 보내지 않는다.
+    - `RequestIdInterceptor`(이 모듈의 public 타입은 이것과 S5의 `RequestIdExecutors`, 지금 요청의 값만 `current()`로 내주는 `RequestId` 셋이다. `RequestId`는 NSU-160에서 OAuth 결과 화면 리다이렉트를 위해 공개했고, 헤더 이름과 MDC 키는 package-private로 남는다)는 지금 요청의 ID를 `X-Request-Id`로 보낸다. 요청 스레드 밖에서는 헤더를 보내지 않는다.
     - 전역 `RestClientCustomizer`로 붙이지 않는다. 그러면 자동 구성 builder를 쓰는 Resend 등 외부 업체에도 내부 ID가 간다.
     - 헤더가 없을 때 AI 서버의 동작(017 미결정 9번)과 017 문서의 상태 표기 불일치는 NSU-63이 AI 담당에게 확인한다.
 
@@ -172,12 +172,12 @@ AiRecommendClient aiRecommendClient(RestClient.Builder builder, AiServerProperti
 ### 타입 스케치
 
 ```java
-// global/logging/RequestId.java — package-private. 이름과 값의 주인
-final class RequestId {
+// global/logging/RequestId.java — public 클래스지만 공개 멤버는 current() 하나(NSU-160). 이름과 값의 주인
+public final class RequestId {
     static final String HEADER = "X-Request-Id";   // 서버 협의 017
     static final String MDC_KEY = "requestId";
     static String generate();                       // UUID.randomUUID().toString()
-    static Optional<String> current();              // MDC에서 읽음. 요청 스레드 밖이면 empty
+    public static Optional<String> current();       // MDC에서 읽음. 요청 스레드 밖이면 empty
 }
 
 // global/logging/RequestIdFilter.java — package-private @Component @Order(HIGHEST_PRECEDENCE)

@@ -187,7 +187,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 )
 ```
 
-지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 아티스트 프로필, 공연 가능 일정
+지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정
 
 - 계약을 바꾸는 PR은 md 에러 표와 `@ApiResponse`를 함께 고친다. 둘이 같은지 검사하는 테스트는 일부 API에만 있다(`OpenApiDocsIntegrationTest`의 `documentsErrorResponsesFromContract`, `documentsTokenResponsesFromContract`). 나머지는 PR 리뷰에서 확인한다.
 - 2026-10-20 기준 identity API(가입·로그인·OAuth)는 `@ApiResponse`가 없다. 병합 뒤 identity 담당자에게 handoff로 넘긴다. 나중에 만든 토큰 재발급·로그아웃(NSU-74)에는 달았다.
@@ -209,9 +209,9 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 - 요청에 `X-Request-Id`나 `traceparent` 헤더를 보내도 서버는 쓰지 않고 새로 만든다.
 - 에러 본문(§8)에는 넣지 않는다. 본문은 `{code, message}` 그대로다.
 - 같은 값이 서버 로그의 `requestId` 필드에 남는다. 문의를 받으면 이 값으로 그 요청의 로그를 찾는다.
-- 화면에 "문의 코드"로 보여 줄지와 사용자가 알릴 곳은 정하지 않았다. 문의 창구를 설계할 때 정한다.
+- 화면에 "문의 코드"로 보여 줄지와 사용자가 알릴 곳은 정하지 않았다. 문의 창구를 설계할 때 정한다. 예외: 로그인(OAuth) 결과 화면은 문의 코드를 보여 준다(2026-11-18 사람 결정, 아래 OAuth 항목).
 - 화면과 API가 같은 출처라(로컬 Vite 프록시, 배포 nginx) `fetch` 응답에서 `response.headers.get('X-Request-Id')`로 읽을 수 있다. 다른 출처에서 부르게 되면 `Access-Control-Expose-Headers: X-Request-Id`를 함께 설정한다.
-- 브라우저가 페이지 이동으로 받은 응답(OAuth `302` 등)의 헤더는 화면 코드가 읽을 수 없다. 개발자도구에서만 보인다.
+- 브라우저가 페이지 이동으로 받은 응답(OAuth `302` 등)의 헤더는 화면 코드가 읽을 수 없다. 개발자도구에서만 보인다. 그래서 OAuth 결과 화면으로 보내는 리다이렉트는 같은 값을 `requestId` 쿼리로도 싣는다([artist-oauth-signup.md](./artist-oauth-signup.md) "결과 화면 주소의 요청 ID", NSU-160).
 - 서버가 AI 서버를 부를 때도 같은 값을 `X-Request-Id`로 보낸다(Linear 서버 협의 017). AI client를 만드는 NSU-63부터 적용한다.
 
 ## 12. 요청 본문 크기
