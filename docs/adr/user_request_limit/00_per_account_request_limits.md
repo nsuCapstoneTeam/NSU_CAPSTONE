@@ -289,7 +289,7 @@ public ResponseEntity<EventResponse> register(
 public EventResponse update(...) { ... }
 ```
 
-새 쓰기 API를 다른 브랜치에서 더하면(예: NSU-128 댓글) rebase 뒤 커버리지 테스트가 빨간불이 된다. 고치는 것은 상수 1개, 설정 2줄, 애너테이션이다.
+새 쓰기 API를 다른 브랜치에서 더하면(예: NSU-128 댓글) rebase 뒤 커버리지 테스트가 빨간불이 된다. 고치는 것은 상수 1개, 설정 2줄, 애너테이션, 출시 기본값 시험이다. 시험은 `UserRequestLimitPropertiesTest`의 기본값 기대값과 `RedisFixture.properties(...)`의 한도 목록에 새 상수를 더한다(설정 시험이 픽스처와 설정 파일이 같은지도 본다).
 
 ```java
 // RequestBudget.java
@@ -302,7 +302,7 @@ user-request-limit.budgets.comment.capacity=10
 user-request-limit.budgets.comment.refill-every=PT1M
 ```
 
-기존 한도를 쓰는 API(예: 아티스트 프로필 → `PROFILE`)는 애너테이션만 단다. 설정을 빠뜨리면 서버가 뜨지 않는다.
+기존 한도를 쓰는 API(예: 아티스트 프로필 → `PROFILE`)는 애너테이션만 단다. 시험의 기본값은 바꾸지 않는다. 설정을 빠뜨리면 서버가 뜨지 않는다.
 
 ### 타입 스케치
 
@@ -374,6 +374,8 @@ user-request-limit.budgets.event-change.capacity=10
 user-request-limit.budgets.event-change.refill-every=PT1M
 user-request-limit.budgets.profile.capacity=10
 user-request-limit.budgets.profile.refill-every=PT2M
+user-request-limit.budgets.artist-schedule.capacity=20
+user-request-limit.budgets.artist-schedule.refill-every=PT30S
 user-request-limit.budgets.external-account.capacity=30
 user-request-limit.budgets.external-account.refill-every=PT20S
 user-request-limit.server-count=1
