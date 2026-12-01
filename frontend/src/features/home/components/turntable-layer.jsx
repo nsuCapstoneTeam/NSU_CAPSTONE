@@ -56,14 +56,16 @@ function CdWave() {
                   key={angle}
                   transform={`rotate(${angle}) translate(${CD_WAVE_INNER} 0)`}
                 >
-                  <line
-                    className="tt-wave-bar"
-                    x2={length}
-                    style={{
-                      animationDelay: `${-Math.round((((i / WAVE.length) * WAVE_PEAKS) % 1) * WAVE_MS)}ms`,
-                      stroke: `color-mix(in srgb, var(--wave-${color.from}) ${100 - color.mix}%, var(--wave-${color.to}))`,
-                    }}
-                  />
+                  <g className="tt-wave-thin">
+                    <line
+                      className="tt-wave-bar"
+                      x2={length}
+                      style={{
+                        animationDelay: `${-Math.round((((i / WAVE.length) * WAVE_PEAKS) % 1) * WAVE_MS)}ms`,
+                        stroke: `color-mix(in srgb, var(--wave-${color.from}) ${100 - color.mix}%, var(--wave-${color.to}))`,
+                      }}
+                    />
+                  </g>
                 </g>
               ))}
             </g>

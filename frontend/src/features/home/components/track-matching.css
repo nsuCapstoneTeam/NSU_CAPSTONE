@@ -7,6 +7,8 @@
 
 .stage-home .stage-track-matching {
   --tt-move: 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* 카메라: 처음엔 느리게 출발해 점점 다가가다 부드럽게 멈춤 (확대 배율이 크게 바뀌어도 갑자기 커 보이지 않게) */
+  --cam-ease: cubic-bezier(0.65, 0, 0.25, 1);
   display: block;
   min-height: 0;
   max-width: none;
@@ -35,7 +37,7 @@
   inset: 0;
   transform: translate(var(--cam-x), var(--cam-y)) scale(var(--cam-z));
   transform-origin: 0 0;
-  transition: transform var(--tt-move);
+  transition: transform var(--cam-ms, 0.9s) var(--cam-ease);
 }
 .tt-machine {
   position: absolute;
@@ -164,7 +166,8 @@
 }
 .tt-wave-turn,
 .tt-wave-drift,
-.tt-wave-spin {
+.tt-wave-spin,
+.tt-wave-thin {
   transform-box: view-box;
   transform-origin: 0 0;
 }
@@ -176,15 +179,22 @@
   animation: tt-spin var(--spin-ms) linear infinite;
   animation-play-state: paused;
 }
-/* 음악 유사도 장면: CD를 6배쯤 키워 계기판 바탕으로 씀. 유리 그림은 흐리게, 막대는 가늘게 (막대 사이가 메워지지 않게) */
+/* 음악 유사도 장면: CD를 6배쯤 키워 계기판 바탕으로 씀. 유리 그림은 흐리게, 막대는 가늘게 (막대 사이가 메워지지 않게)
+   막대 두께는 scaleY로 카메라와 같은 시간 동안 천천히 줄임 */
+.tt-wave-thin {
+  transition: transform var(--cam-ms, 0.9s) var(--cam-ease);
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-thin {
+  transform: scaleY(0.36);
+}
+.tt-layer[data-part='record'] > img.tt-art {
+  transition: opacity var(--cam-ms, 0.9s) ease;
+}
 .stage-track-matching[data-scene='similarity'] .tt-layer[data-part='record'] > img.tt-art {
   opacity: 0;
 }
 .stage-track-matching[data-scene='similarity'] .tt-layer[data-part='record'] > img.tt-art.is-accent {
   opacity: 0.42;
-}
-.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-bar {
-  stroke-width: 0.32;
 }
 /* 유리 CD 장면: CD가 서는 동안(카메라와 같은 0.9초) 한 바퀴 돌고, 그 뒤 천천히 계속 돎 */
 .stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn {
@@ -563,10 +573,10 @@
   transition: opacity 0.25s ease;
   font-family: 'Noto Sans KR', sans-serif;
 }
-/* 카메라가 CD를 키우는 동안 기다렸다가 나타남 */
+/* 카메라가 CD를 거의 다 키웠을 때 나타남 (카메라 2.6초) */
 .stage-track-matching[data-scene='similarity'] .sd-dial {
   opacity: 1;
-  transition: opacity 0.5s ease 0.6s;
+  transition: opacity 0.7s ease 2s;
 }
 .sd-dial text {
   font-weight: 700;
@@ -813,6 +823,8 @@
 @media (prefers-reduced-motion: reduce) {
   .tt-camera,
   .tt-layer,
+  .tt-wave-thin,
+  .tt-layer[data-part='record'] > img.tt-art,
   .tt-art.is-accent,
   .tt-tag,
   .tt-tag.is-on,

@@ -15,7 +15,10 @@ import {
   WAVE_COLORS,
   PARTS,
   SCENES,
+  CAMERA_MS,
+  DIAL_CAMERA_MS,
   armLayer,
+  cameraDuration,
   cameraTransform,
   cdWaveBars,
   floorGridPath,
@@ -139,4 +142,11 @@ test('세로로 CD_UPRIGHT_SCALE배 늘리면 CD 윗면 타원이 원이 된다'
   for (let i = 1; i < 12; i += 1) {
     assert.ok(Math.abs(radius((i / 12) * Math.PI * 2) - radius(0)) < 0.01);
   }
+});
+
+test('음악 유사도 장면으로 들어가고 나올 때만 카메라가 천천히 움직인다', () => {
+  assert.equal(cameraDuration(scene('intro'), scene('similarity')), DIAL_CAMERA_MS);
+  assert.equal(cameraDuration(scene('similarity'), scene('music')), DIAL_CAMERA_MS);
+  assert.equal(cameraDuration(scene('music'), scene('ranking')), CAMERA_MS);
+  assert.ok(DIAL_CAMERA_MS > CAMERA_MS * 2);
 });

@@ -17,7 +17,7 @@ import {
   keywordChips,
   rankTicks,
 } from '../similarity-dial.js';
-import { DIAL_CENTER, STAGE_HEIGHT, STAGE_WIDTH } from '../turntable-scenes.js';
+import { DIAL_CAMERA_MS, DIAL_CENTER, STAGE_HEIGHT, STAGE_WIDTH } from '../turntable-scenes.js';
 import useNeedle from './use-needle.js';
 
 // 홈 03 음악 유사도 장면의 계기판 그림 (NSU-188, Figma '홈 03 음악 유사도 그림 시안' 제안 2).
@@ -33,8 +33,8 @@ const CONDITION_LABEL = polar(DIAL_CENTER, CONDITION_ANGLE - 6, DIAL_RADIUS - 70
 const ARC_FROM = polar(DIAL_CENTER, CONDITION_ANGLE, DIAL_THETA_RADIUS);
 const GUIDE_FROM = polar(DIAL_CENTER, 4, DIAL_RADIUS);
 const GUIDE_TO = polar(DIAL_CENTER, 86, DIAL_RADIUS);
-// 카메라가 CD를 키우는 0.9초가 끝난 뒤 바늘이 움직임
-const NEEDLE_DELAY_MS = 1000;
+// 카메라가 CD를 키우고(DIAL_CAMERA_MS) 그림이 나타난 뒤 바늘이 움직임
+const NEEDLE_DELAY_MS = DIAL_CAMERA_MS;
 const SIGN_RIGHT = SIGN_X + SIGN_W / 2;
 const HUB_TOP = [CX - 12, CY - DIAL_HUB_RADIUS - 2];
 const HUB_LEFT = [CX - DIAL_HUB_RADIUS - 2, CY];

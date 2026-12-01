@@ -15,6 +15,7 @@ import {
   STAGE_HEIGHT,
   STAGE_WIDTH,
   armLayer,
+  cameraDuration,
   cameraTransform,
   isDimmed,
   isUpright,
@@ -55,7 +56,9 @@ const STACK = [
 // - 카메라·부품은 transform과 opacity만 움직임 (track-matching.css). 움직임 줄이기면 바로 바뀜
 // - 960px 이하: 카메라 없이 글 블록마다 그 부품 그림을 작게 보여 줌
 export default function TrackMatching({ sectionProps, navigate }) {
-  const [scene, setScene] = useState(0);
+  // 지금 장면과 바로 앞 장면 (카메라 시간을 정할 때 씀)
+  const [move, setMove] = useState({ scene: 0, from: 0 });
+  const scene = move.scene;
   // 무대(1440×900)를 화면에 맞추는 비율
   const [fit, setFit] = useState(null);
   const viewRef = useRef(null);
@@ -65,6 +68,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
   const [saved, setSaved] = useState([]);
   const current = SCENES[scene];
   const camera = cameraTransform(current);
+  const cameraMs = cameraDuration(SCENES[move.from], current);
   const arm = armLayer(current);
 
   useEffect(() => {
@@ -74,7 +78,9 @@ export default function TrackMatching({ sectionProps, navigate }) {
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
-          if (entry.isIntersecting) setScene(Number(entry.target.dataset.scene));
+          if (!entry.isIntersecting) return;
+          const next = Number(entry.target.dataset.scene);
+          setMove((m) => (m.scene === next ? m : { scene: next, from: m.scene }));
         });
       },
       { rootMargin: '-40% 0px -40% 0px' },
@@ -117,7 +123,12 @@ export default function TrackMatching({ sectionProps, navigate }) {
         >
           <div
             className="tt-camera"
-            style={{ '--cam-x': `${camera.x}px`, '--cam-y': `${camera.y}px`, '--cam-z': camera.zoom }}
+            style={{
+              '--cam-x': `${camera.x}px`,
+              '--cam-y': `${camera.y}px`,
+              '--cam-z': camera.zoom,
+              '--cam-ms': `${cameraMs}ms`,
+            }}
           >
             <div
               className="tt-machine"

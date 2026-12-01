@@ -170,6 +170,13 @@ export function cameraTransform(scene) {
   return { x: round1(tx - fx * scene.zoom), y: round1(ty - fy * scene.zoom), zoom: scene.zoom };
 }
 
+// 카메라가 움직이는 시간(ms). 음악 유사도 장면은 CD를 6배쯤 키우므로, 들어가고 나올 때 천천히 점점 커지고 작아지게 함
+export const CAMERA_MS = 900;
+export const DIAL_CAMERA_MS = 2600;
+export function cameraDuration(from, to) {
+  return from?.key === 'similarity' || to?.key === 'similarity' ? DIAL_CAMERA_MS : CAMERA_MS;
+}
+
 // 톤암을 그릴 층: 플래터가 떠 있으면 플래터 아래(low), 레코드판만 떠 있으면 플래터와 레코드판 사이(mid), 아니면 맨 위(top)
 export function armLayer(scene) {
   if (scene.lift.includes('platter')) return 'low';
