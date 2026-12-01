@@ -72,6 +72,11 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/scalar/**"));
 
+    // 배포 환경의 헬스 체크(로드밸런서·컨테이너)는 토큰 없이 부른다. 정확한 경로의 GET만 연다.
+    // 하위 경로(liveness·readiness·구성 요소)와 다른 actuator 주소는 배포 설계(NSU-150·152) 때 정한다
+    private static final RequestMatcher HEALTH_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/actuator/health");
+
     private static final RequestMatcher PRE_LOGIN_SIGNUP_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/signup/artist/oauth/session"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/signup/artist/oauth"),
@@ -107,7 +112,8 @@ public class SecurityConfig {
                                 TOKEN_ENDPOINTS,
                                 OAUTH_PUBLIC_ENDPOINTS,
                                 EXTERNAL_ACCOUNT_CALLBACK_ENDPOINT,
-                                API_DOCS_ENDPOINTS)
+                                API_DOCS_ENDPOINTS,
+                                HEALTH_ENDPOINT)
                         .permitAll()
                         .requestMatchers(EVENT_PARTNER_PROFILE_ENDPOINT)
                         .hasRole("EVENT_PARTNER")
