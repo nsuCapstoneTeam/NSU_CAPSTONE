@@ -28,6 +28,9 @@ final class UploadPolicy {
                     ? new UploadDecision.ReturnExisting(existing.musicId())
                     : new UploadDecision.Reject(ErrorCode.MUSIC_ALREADY_UPLOADED);
         }
+        if (isSuspensionRecorded) {
+            return new UploadDecision.Reject(ErrorCode.MUSIC_RIGHTS_SUSPENDED);
+        }
         return new UploadDecision.Create((ContentVerdict.Accepted) content);
     }
 
