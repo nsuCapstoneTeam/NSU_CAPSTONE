@@ -21,8 +21,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -306,6 +313,55 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).isEqualTo(store.puts);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
                 .isEqualTo(1L);
+    }
+
+    @Test
+    void 같은_아티스트의_업로드가_겹쳐도_곡은_셋을_넘지_않는다() throws Exception {
+        assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
+        assertThat(upload(artist, validUpload(lameMp3("mpeg1-mono-60s"))).statusCode()).isEqualTo(201);
+
+        List<Integer> statuses = uploadTogether(lameMp3("mpeg1-stereo-56s"), lameMp3("mpeg1-mono-56s"));
+
+        assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+        assertThat(songCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void 같은_파일의_업로드가_겹치면_곡_하나를_둘_다_201로_받는다() throws Exception {
+        List<Integer> statuses = uploadTogether(SONG, SONG);
+
+        assertThat(statuses).containsExactly(201, 201);
+        assertThat(songCount()).isEqualTo(1L);
+        assertThat(store.puts).hasSize(1);
+    }
+
+    /** 두 업로드를 동시에 보낸다. 둘 다 저장까지 오면 함께 지나가게 해, 잠금이 없으면 겹침이 드러난다. */
+    private List<Integer> uploadTogether(byte[] first, byte[] second) throws Exception {
+        CyclicBarrier bothStoring = new CyclicBarrier(2);
+        store.beforePut = () -> awaitBriefly(bothStoring);
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<HttpResponse<String>> one = executor.submit(() -> upload(artist, validUpload(first)));
+            Future<HttpResponse<String>> other = executor.submit(() -> upload(artist, validUpload(second)));
+            return List.of(
+                    one.get(30, TimeUnit.SECONDS).statusCode(),
+                    other.get(30, TimeUnit.SECONDS).statusCode());
+        }
+    }
+
+    /** 상대가 잠금에서 기다리면 1초 뒤에 지나간다. */
+    private static void awaitBriefly(CyclicBarrier barrier) {
+        try {
+            barrier.await(1, TimeUnit.SECONDS);
+        } catch (TimeoutException | BrokenBarrierException e) {
+            // 상대가 저장까지 오지 못했다
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("저장 중인 업로드의 대기가 끊겼다", e);
+        }
+    }
+
+    private long songCount() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM music WHERE deleted_at IS NULL", Long.class);
     }
 
     private static String sha256(byte[] content) throws NoSuchAlgorithmException {
