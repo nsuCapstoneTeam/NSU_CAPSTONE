@@ -36,6 +36,17 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
     }
 
     @Test
+    void 행사_종류_CHECK는_null_원소가_있는_배열을_거절한다() {
+        assertRejectedBy("ck_event_partner_profiles_event_types", "ARRAY['CONCERT',NULL]", "ARRAY[]::varchar[]");
+    }
+
+    @Test
+    void 행사_종류_CHECK는_하한이_1이_아닌_배열을_거절한다() {
+        assertRejectedBy(
+            "ck_event_partner_profiles_event_types_distinct", "'[0:0]={CONCERT}'::varchar[]", "ARRAY[]::varchar[]");
+    }
+
+    @Test
     void 행사_종류_CHECK는_2차원_배열을_거절한다() {
         assertRejected("ARRAY[['CONCERT','WEDDING']]", "ARRAY[]::varchar[]");
     }

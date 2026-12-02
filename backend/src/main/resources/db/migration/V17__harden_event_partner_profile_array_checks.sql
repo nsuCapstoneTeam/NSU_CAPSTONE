@@ -8,4 +8,7 @@ ALTER TABLE event_partner_profiles
         AND array_to_string(region_codes, ',') ~ '^(([0-9]{2}|[0-9]{5})(,([0-9]{2}|[0-9]{5}))*)?$'
         AND cardinality(string_to_array(array_to_string(region_codes, ','), ','))
             = cardinality(region_codes)
+    ),
+    ADD CONSTRAINT ck_event_partner_profiles_event_types_distinct CHECK (
+        COALESCE(array_lower(event_types, 1), 1) = 1
     );
