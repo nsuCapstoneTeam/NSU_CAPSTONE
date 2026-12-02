@@ -102,6 +102,41 @@ public enum ErrorCode {
     ARTIST_SCHEDULE_BUSY("ARTIST_SCHEDULE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     // 요청 본문 크기 상한(API 00 §12). RFC 9110 이름인 CONTENT_TOO_LARGE를 쓴다(PAYLOAD_TOO_LARGE는 옛 이름)
     REQUEST_BODY_TOO_LARGE("REQUEST_BODY_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 허용 크기를 넘었습니다."),
+    // 곡 업로드와 저작권 등록 정보 제출(API 04 §4)
+    INVALID_MUSIC_ID("INVALID_MUSIC_ID", HttpStatus.BAD_REQUEST, "곡 ID 형식이 올바르지 않습니다."),
+    UNSUPPORTED_AUDIO_FORMAT("UNSUPPORTED_AUDIO_FORMAT", HttpStatus.BAD_REQUEST, "지원하지 않는 음원 형식입니다. MP3 파일을 올려 주세요."),
+    RIGHTS_LICENSE_REQUIRED("RIGHTS_LICENSE_REQUIRED", HttpStatus.BAD_REQUEST, "다른 권리자가 있는 곡은 이용허락서를 함께 올려 주세요."),
+    COVER_MUSIC_NOT_ACCEPTED("COVER_MUSIC_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "커버곡은 아직 올릴 수 없습니다."),
+    THIRD_PARTY_COMPOSITION_NOT_ACCEPTED(
+            "THIRD_PARTY_COMPOSITION_NOT_ACCEPTED",
+            HttpStatus.BAD_REQUEST,
+            "작사·작곡·편곡을 직접 했고 그 권리를 가진 곡만 올릴 수 있습니다."),
+    COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED(
+            "COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "신탁관리단체에 맡긴 곡은 아직 올릴 수 없습니다."),
+    UNSUPPORTED_LICENSE_FORMAT(
+            "UNSUPPORTED_LICENSE_FORMAT", HttpStatus.BAD_REQUEST, "이용허락서는 PDF, JPEG, PNG 파일만 올릴 수 있습니다."),
+    AUDIO_DURATION_OUT_OF_RANGE(
+            "AUDIO_DURATION_OUT_OF_RANGE", HttpStatus.BAD_REQUEST, "음원 길이는 56초 이상 60초 이하여야 합니다."),
+    UNSUPPORTED_CERTIFICATE_FORMAT(
+            "UNSUPPORTED_CERTIFICATE_FORMAT", HttpStatus.BAD_REQUEST, "등록증은 PDF, JPEG, PNG 파일만 올릴 수 있습니다."),
+    COPYRIGHT_REGISTRATION_MISMATCH(
+            "COPYRIGHT_REGISTRATION_MISMATCH", HttpStatus.BAD_REQUEST, "저작권 등록부와 일치하지 않습니다."),
+    IDENTITY_NAME_UNAVAILABLE(
+            "IDENTITY_NAME_UNAVAILABLE", HttpStatus.FORBIDDEN, "본인확인 이름이 없어 저작권 등록 정보를 낼 수 없습니다."),
+    MUSIC_NOT_FOUND("MUSIC_NOT_FOUND", HttpStatus.NOT_FOUND, "곡을 찾을 수 없습니다."),
+    MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
+    MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
+    MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
+    COPYRIGHT_REGISTRATION_ALREADY_USED(
+            "COPYRIGHT_REGISTRATION_ALREADY_USED", HttpStatus.CONFLICT, "이미 다른 곡에 쓴 저작권 등록번호입니다."),
+    CERTIFICATE_TOO_LARGE("CERTIFICATE_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "등록증 파일은 5MiB 이하여야 합니다."),
+    LICENSE_TOO_LARGE("LICENSE_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "이용허락서 파일은 5MiB 이하여야 합니다."),
+    COPYRIGHT_REGISTRY_UNAVAILABLE(
+            "COPYRIGHT_REGISTRY_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "저작권 등록부를 조회할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    MUSIC_UPLOAD_UNAVAILABLE(
+            "MUSIC_UPLOAD_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 올릴 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    COPYRIGHT_REGISTRATION_BUSY(
+            "COPYRIGHT_REGISTRATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;

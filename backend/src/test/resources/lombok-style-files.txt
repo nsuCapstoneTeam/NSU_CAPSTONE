@@ -253,3 +253,6 @@ src/main/java/com/nsu/capstone/music/AudioInspector.java
 src/main/java/com/nsu/capstone/music/FileSignature.java
 src/main/java/com/nsu/capstone/music/EvidenceFormat.java
 src/main/java/com/nsu/capstone/music/Sha256.java
+src/main/java/com/nsu/capstone/music/MeasuredLicense.java
+src/main/java/com/nsu/capstone/music/ContentVerdict.java
+src/main/java/com/nsu/capstone/music/UploadPolicy.java

@@ -1,0 +1,20 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.global.exception.ErrorCode;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+
+/** 업로드 판정(04 §2.2·§2.3). DB와 저장소를 쓰지 않는다. */
+@RequiredArgsConstructor
+final class UploadPolicy {
+
+    private final Duration minDuration;
+    private final Duration maxDuration;
+    private final long maxLicenseBytes;
+
+    ContentVerdict contentVerdict(Optional<AudioFacts> audio, List<MeasuredLicense> licenses) {
+        return new ContentVerdict.Accepted(audio.orElseThrow(), List.of());
+    }
+}
