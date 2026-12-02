@@ -64,9 +64,9 @@ class RegistryLookupQuota {
         }
     }
 
-    /** 창이 바뀌면 지난 창의 횟수를 비운다. */
+    /** 새 창이 시작되면 지난 창의 횟수를 비운다. 늦게 온 지난 창의 요청은 지금 창에 센다. */
     private synchronized long usedInMemory(UUID userId, Instant window) {
-        if (!window.equals(memoryWindow)) {
+        if (memoryWindow == null || window.isAfter(memoryWindow)) {
             memory.clear();
             memoryWindow = window;
         }
