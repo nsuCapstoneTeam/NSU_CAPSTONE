@@ -1,5 +1,6 @@
 package com.nsu.capstone.admin;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -7,9 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -158,6 +161,53 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
         adminGet(EVIDENCE_EVENTS + "?size=100", uuidV7Generator.generate())
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ARTIST_NOT_FOUND"));
+    }
+
+    /** 응답은 계약 12 §3·§4의 필드만 낸다. 연락처, 실명 확인 기록, 플랫폼 계정 ID는 어느 응답에도 없다(SEC-120). */
+    @Test
+    void 세_응답에_이메일_전화번호_실명_플랫폼_계정_ID가_없다() throws Exception {
+        String channel = "UCx5XG1OV2P6uZZ5FSM9Ttw0";
+        insertAccount("YOUTUBE", channel, "2026-11-20T01:00:00Z", "2026-11-20T01:00:00Z");
+        insertEvidence(artist, "BUSINESS_REGISTRATION", "2026-11-20T01:00:00Z");
+        insertEvidenceEvent(
+                eventId(1), artist, eventId(2), "BUSINESS_REGISTRATION", "GRANTED", null, "2026-11-20T01:00:00Z");
+        insertAccountEvent(eventId(3), artist, eventId(4), "CONNECTED", "ARTIST", null, "2026-11-20T01:00:00Z");
+        insertMockIdentity("홍길동");
+
+        for (String path : List.of(SUMMARY, EVIDENCE_EVENTS, SUMMARY + "/external-account-events")) {
+            String body = adminGet(path, artist.getId())
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString(StandardCharsets.UTF_8);
+
+            assertThat(body)
+                    .doesNotContain(artist.getEmail(), "01011112222", "홍길동", channel)
+                    .doesNotContainIgnoringCase("email", "phone", "password", "identity", "providerAccountId");
+        }
+    }
+
+    /** 실명 확인 행은 users를 참조한다. 다음 테스트의 users 삭제 전에 지운다. */
+    @AfterEach
+    void deleteIdentityRows() {
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    private void insertMockIdentity(String name) {
+        UUID attempt = uuidV7Generator.generate();
+        jdbcTemplate.update(
+                "INSERT INTO identity_verification_attempts (id, user_id, status, created_at, expires_at, closed_at)"
+                        + " VALUES (?, ?, 'VERIFIED', now(), now() + interval '1 hour', now())",
+                attempt,
+                artist.getId());
+        jdbcTemplate.update(
+                "INSERT INTO identity_verifications (id, user_id, attempt_id, source, mock_name_ciphertext,"
+                        + " verified_at) VALUES (?, ?, ?, 'MOCK', ?, now())",
+                uuidV7Generator.generate(),
+                artist.getId(),
+                attempt,
+                name.getBytes(StandardCharsets.UTF_8));
     }
 
     private void insertEvidenceEvent(
