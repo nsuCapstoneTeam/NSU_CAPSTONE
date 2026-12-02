@@ -12,6 +12,8 @@ import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.ResultActions;
@@ -118,6 +120,32 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                            "eventType":"GRANTED","operator":"octocat","reason":null,
                            "occurredAt":"2026-11-25T14:03:00+09:00"}]}
                         """.formatted(first, revoke, sameTime, official, business), JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"size=abc", "page=abc", "page=-1", "size=0", "size=101", "page=99999999999"})
+    void 범위를_벗어난_page와_size는_VALIDATION_ERROR다(String query) throws Exception {
+        String[] parameter = query.split("=");
+
+        mockMvc.perform(get(EVIDENCE_EVENTS, artist.getId())
+                        .queryParam(parameter[0], parameter[1])
+                        .with(adminPort())
+                        .header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void 검사_순서는_아티스트_ID_다음_page와_size_다음_대상이다() throws Exception {
+        adminGet(EVIDENCE_EVENTS + "?size=0", "1-2-3-4-5")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARTIST_ID"));
+        adminGet(EVIDENCE_EVENTS + "?size=0", uuidV7Generator.generate())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        adminGet(EVIDENCE_EVENTS + "?size=100", uuidV7Generator.generate())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ARTIST_NOT_FOUND"));
     }
 
     private void insertEvidenceEvent(

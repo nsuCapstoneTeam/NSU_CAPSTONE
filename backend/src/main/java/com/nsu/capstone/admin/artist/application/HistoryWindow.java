@@ -23,10 +23,14 @@ public record HistoryWindow(int page, int size) {
         if (value == null) {
             return defaultValue;
         }
-        int parsed = Integer.parseInt(value);
-        if (parsed < min || parsed > max) {
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < min || parsed > max) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+            }
+            return parsed;
+        } catch (NumberFormatException notNumber) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
-        return parsed;
     }
 }
