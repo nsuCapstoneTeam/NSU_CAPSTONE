@@ -346,6 +346,80 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).containsExactly((String) previous);
     }
 
+    @Test
+    void 함께_오른_공동_권리자는_먼저_낸_아티스트가_있어도_같은_번호로_통과한다() throws Exception {
+        User other = namedArtist("registration-co-holder@example.com");
+        String otherSong = uploadSong(other, "mpeg1-stereo-60s");
+        assertThat(submit(artist, musicId, registration(NUMBER, PDF)).statusCode())
+                .isEqualTo(200);
+
+        HttpResponse<String> response = submit(other, otherSong, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void 곡_제목이_등록부_제호와_다르면_400_COPYRIGHT_REGISTRATION_MISMATCH다() throws Exception {
+        jdbcTemplate.update("UPDATE music SET title = '가을비' WHERE id = ?", UUID.fromString(musicId));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 400, "COPYRIGHT_REGISTRATION_MISMATCH");
+    }
+
+    @Test
+    void 실패한_재제출은_이전_등록_정보와_등록증을_남긴다() throws Exception {
+        assertThat(submit(artist, musicId, registration(NUMBER, PDF)).statusCode())
+                .isEqualTo(200);
+        Map<String, Object> previous = registrationRow(musicId);
+        store.reset();
+
+        HttpResponse<String> response = submit(artist, musicId, registration("DEMO-C-2026-999999", PDF));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(registrationRow(musicId))
+                .containsEntry("registration_number", NUMBER)
+                .containsEntry("registration_certificate_key", previous.get("registration_certificate_key"))
+                .containsEntry("registration_matched_at", previous.get("registration_matched_at"));
+        assertThat(store.puts).isEmpty();
+        assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void 이전_등록증을_지우지_못해도_재제출은_200이다() throws Exception {
+        assertThat(submit(artist, musicId, registration(NUMBER, PDF)).statusCode())
+                .isEqualTo(200);
+        String previous = (String) registrationRow(musicId).get("registration_certificate_key");
+        store.deleteFailures.add(previous);
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(store.deletes).containsExactly(previous);
+    }
+
+    @Test
+    void 등록부를_보기_전에_거절한_제출은_조회_횟수를_쓰지_않는다() throws Exception {
+        byte[] text = "등록증이 아닌 글".getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < 11; i++) {
+            assertThat(submit(artist, musicId, registration(NUMBER, text)).statusCode())
+                    .isEqualTo(400);
+        }
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void 정확히_5MiB인_등록증은_통과한다() throws Exception {
+        byte[] largest = Arrays.copyOf(PDF, 5 * 1024 * 1024);
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, largest));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
     /** 곡 쓰기 잠금을 거치지 않고 그 곡에 등록번호를 남긴다. */
     private void giveNumber(String song) {
         jdbcTemplate.update(

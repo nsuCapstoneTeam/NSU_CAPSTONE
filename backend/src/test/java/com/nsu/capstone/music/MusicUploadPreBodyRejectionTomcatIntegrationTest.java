@@ -88,6 +88,34 @@ class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationT
         assertThat(upload(verified).statusCode()).isEqualTo(500);
     }
 
+    @Test
+    void 등록_정보_제출도_곡_API_한도를_넘으면_Retry_After와_함께_429다() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "prebody-registration@example.com");
+
+        assertThat(submitRegistration(artist).statusCode()).isEqualTo(404);
+        HttpResponse<String> refused = submitRegistration(artist);
+
+        assertThat(refused.statusCode()).isEqualTo(429);
+        assertThat(refused.headers().firstValue("Retry-After")).isPresent();
+    }
+
+    @Test
+    void EVENT_PARTNER의_곡_API_요청은_403이고_한도에_세지_않는다() throws Exception {
+        User partner = newUser(UserRole.EVENT_PARTNER, "prebody-partner@example.com");
+
+        assertThat(submitRegistration(partner).statusCode()).isEqualTo(403);
+        assertThat(submitRegistration(partner).statusCode()).isEqualTo(403);
+        assertThat(upload(partner).statusCode()).isEqualTo(403);
+    }
+
+    private HttpResponse<String> submitRegistration(User caller) throws IOException, InterruptedException {
+        return MusicRequests.submitRegistration(
+                port,
+                bearer(caller),
+                UUID.randomUUID().toString(),
+                MusicRequests.registration("DEMO-C-2026-000001", new byte[1]));
+    }
+
     private HttpResponse<String> upload(User caller) throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + "/api/v1/me/music"))
