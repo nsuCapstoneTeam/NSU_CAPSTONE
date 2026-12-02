@@ -2,6 +2,7 @@ package com.nsu.capstone.event.recommendation;
 
 import com.nsu.capstone.event.application.EventAccess;
 import com.nsu.capstone.event.application.EventAccess.Operation;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -25,5 +26,11 @@ public class EventRecommendationInputService {
     @Transactional(readOnly = true)
     public EventSnapshot snapshotForRecommendation(UUID eventId, UUID userId) {
         return EventSnapshot.of(access.load(eventId, userId, Operation.RECOMMEND));
+    }
+
+    /** 저장한 추천 결과와 견줄 지금의 지문(03 §8.3). */
+    @Transactional(readOnly = true)
+    public Optional<EventFingerprint> currentFingerprint(UUID eventId, UUID userId) {
+        return Optional.of(EventFingerprint.of(access.load(eventId, userId, Operation.VIEW)));
     }
 }

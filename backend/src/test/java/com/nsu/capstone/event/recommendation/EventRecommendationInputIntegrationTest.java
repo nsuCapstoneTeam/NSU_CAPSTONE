@@ -149,6 +149,19 @@ class EventRecommendationInputIntegrationTest extends EventIntegrationTestBase {
                 .isEqualTo(before);
     }
 
+    @Test
+    @DisplayName("현재 지문은 취소하고 시작 시각이 지난 행사에도 돌려준다")
+    void currentFingerprintIsReturnedForACancelledAndStartedEventToo() throws Exception {
+        String id = registeredId(validBody());
+        EventFingerprint saved = inputService
+                .snapshotForRecommendation(idOf(id), partner.getId())
+                .fingerprint();
+        cancel(id);
+        clock.set(START);
+
+        assertThat(inputService.currentFingerprint(idOf(id), partner.getId())).contains(saved);
+    }
+
     void replace(String id, Map<String, Object> body) throws Exception {
         mockMvc.perform(put("/api/v1/events/" + id)
                         .header("Authorization", bearer(partner))
