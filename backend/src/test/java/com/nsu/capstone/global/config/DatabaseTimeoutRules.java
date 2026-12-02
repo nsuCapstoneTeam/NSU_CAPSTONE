@@ -1,8 +1,10 @@
 package com.nsu.capstone.global.config;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,6 +26,13 @@ final class DatabaseTimeoutRules {
     private static final Pattern SESSION_LEVEL = Pattern.compile(
             "(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b"
                     + "|set_config\\(\\s*'(?:lock_timeout|statement_timeout)'\\s*,[^,()]+,\\s*false\\s*\\)");
+
+    private static final Pattern SET_CONFIG =
+            Pattern.compile("(?i)set_config\\(\\s*'(?:lock_timeout|statement_timeout)'");
+
+    /** set_config로 상한을 거는 운영 파일. 새 파일을 더하려면 값의 순서를 리뷰에서 확인한다. */
+    static final Set<String> SET_CONFIG_FILES =
+            Set.of("EventRegistrationService.java", "IdentityVerificationRepository.java");
 
     private DatabaseTimeoutRules() {}
 
@@ -51,6 +60,10 @@ final class DatabaseTimeoutRules {
         Matcher session = SESSION_LEVEL.matcher(content);
         while (session.find()) {
             violations.add(file + ": " + session.group() + "는 세션 수준 설정이라 쓸 수 없다. " + ADR);
+        }
+        Matcher setConfig = SET_CONFIG.matcher(content);
+        if (!SET_CONFIG_FILES.contains(Path.of(file).getFileName().toString()) && setConfig.find()) {
+            violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
         }
         return violations;
     }

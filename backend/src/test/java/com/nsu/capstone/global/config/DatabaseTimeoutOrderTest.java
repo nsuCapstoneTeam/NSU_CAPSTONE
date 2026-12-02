@@ -43,7 +43,7 @@ class DatabaseTimeoutOrderTest {
                 "V99__a.sql | SET statement_timeout = '5s'; | SET statement_timeout",
                 "V99__a.sql | SET SESSION lock_timeout TO '3s'; | SET SESSION lock_timeout",
                 "V99__a.sql | ALTER ROLE app SET statement_timeout = '5s'; | SET statement_timeout",
-                "Repo.java | set_config('statement_timeout', '3s', false) | false"
+                "EventRegistrationService.java | set_config('statement_timeout', '3s', false) | false"
             })
     void 풀_연결에_남는_세션_수준_설정은_쓸_수_없다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
@@ -60,6 +60,18 @@ class DatabaseTimeoutOrderTest {
                 "Repo.java | jdbc.sql(\"SET LOCAL lock_timeout = '\" + limit + \"'\") | SET LOCAL lock_timeout"
             })
     void 값을_읽을_수_없는_형식은_통과시키지_않는다(String file, String content, String value) {
+        assertSingleViolation(file, content, value);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "NewRepository.java | set_config('lock_timeout', ?1, true) | set_config('lock_timeout'",
+                "V99__a.sql | SELECT set_config('statement_timeout', '5s', true); | set_config('statement_timeout'"
+            })
+    void set_config로_상한을_거는_파일은_정해진_두_곳뿐이다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
     }
 
