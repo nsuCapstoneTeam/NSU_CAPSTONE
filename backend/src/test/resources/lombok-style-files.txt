@@ -246,3 +246,6 @@ src/main/java/com/nsu/capstone/verification/identity/StartedAttemptResponse.java
 src/main/java/com/nsu/capstone/verification/identity/StoredVerification.java
 src/main/java/com/nsu/capstone/verification/identity/UnavailableCause.java
 src/main/java/com/nsu/capstone/recommendation/result/MusicRevision.java
+src/main/java/com/nsu/capstone/recommendation/result/RankedMusic.java
+src/main/java/com/nsu/capstone/recommendation/result/AiMusicSearch.java
+src/main/java/com/nsu/capstone/recommendation/result/Ranking.java
