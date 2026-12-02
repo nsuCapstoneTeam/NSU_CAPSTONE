@@ -141,6 +141,19 @@ class EventAccessTest {
     }
 
     @Test
+    @DisplayName("행을 잠그는 연산은 모두 등록자만 하는 연산이다. load는 등록자가 아닌 사람의 행을 잠그지 않는다")
+    void everyLockingOperationIsOwnerOnly() {
+        for (Operation operation : Operation.values()) {
+            if (!operation.locksRow()) {
+                continue;
+            }
+            assertThat(outcome(operation, OTHER, PUBLIC, false, false, false))
+                .as("%s", operation)
+                .isEqualTo(ACCESS_DENIED);
+        }
+    }
+
+    @Test
     @DisplayName("PRIVATE 열람 판정은 등록자가 아닌 사람의 PRIVATE 상세 조회에서만 부른다")
     void privateSeatIsConsultedOnlyWhenANonOwnerViewsAPrivateEvent() {
         for (Operation operation : Operation.values()) {
