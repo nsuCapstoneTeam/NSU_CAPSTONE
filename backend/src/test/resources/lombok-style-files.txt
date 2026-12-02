@@ -251,3 +251,4 @@ src/main/java/com/nsu/capstone/recommendation/result/AiMusicSearch.java
 src/main/java/com/nsu/capstone/recommendation/result/Ranking.java
 src/main/java/com/nsu/capstone/recommendation/result/InvalidAiResponseException.java
 src/main/java/com/nsu/capstone/recommendation/result/MusicFacts.java
+src/main/java/com/nsu/capstone/recommendation/result/AiRetryPolicy.java
