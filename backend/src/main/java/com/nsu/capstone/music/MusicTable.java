@@ -14,6 +14,15 @@ class MusicTable {
 
     private final JdbcClient jdbc;
 
+    /** 잠금 없이 읽는다. 쓰기 트랜잭션은 계정 행을 잠그고 다시 확인한다. */
+    boolean isActiveArtist(UUID userId) {
+        return jdbc.sql("SELECT 1 FROM users WHERE id = :id AND role = 'ARTIST' AND status = 'ACTIVE'")
+                .param("id", userId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
     /** 곡 하나와 그 음원의 첫 revision을 넣는다. */
     void insertUpload(MusicTransactions.LockedMusicArtist artist, NewSong song) {
         jdbc.sql("""

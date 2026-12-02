@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.music.domain.RightsBasis;
@@ -33,6 +34,7 @@ class MusicUploads {
     private final Duration writeWait;
 
     MusicView upload(UUID artistId, FormParts parts) {
+        requireActiveArtist(artistId);
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
         ContentVerdict.Accepted content = (ContentVerdict.Accepted) measured.content();
@@ -52,6 +54,12 @@ class MusicUploads {
             table.insertUpload(artist, song);
             return created(song);
         });
+    }
+
+    private void requireActiveArtist(UUID artistId) {
+        if (!table.isActiveArtist(artistId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
     }
 
     /** 파일을 다시 읽는 측정은 잠금 밖에서 한다. */

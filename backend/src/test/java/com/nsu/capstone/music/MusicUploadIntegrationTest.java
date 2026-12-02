@@ -112,6 +112,15 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertError(response, 403, "ACCESS_DENIED");
     }
 
+    @Test
+    void 정지된_아티스트는_본문을_해석하기_전에_403이다() throws Exception {
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+
+        HttpResponse<String> response = upload(artist, brokenUpload());
+
+        assertError(response, 403, "ACCESS_DENIED");
+    }
+
     /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
     private static MultipartFormPartsTomcatIntegrationTest.Body brokenUpload() {
         return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
