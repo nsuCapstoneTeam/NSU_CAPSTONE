@@ -90,11 +90,13 @@ class MatchingArtistCanViewPrivateEventTest {
     private static final List<ScheduleSlot> ALL_DAY = List.of(slot(10, 0, 14, 0, ScheduleStatus.AVAILABLE));
 
     private static Case fee(long feeMin, boolean viewable) {
-        return new Case("출연료 최소 " + feeMin, profile(Set.of("11"), feeMin, Set.of(), BASE.genres()), ALL_DAY, null, viewable);
+        return new Case(
+                "출연료 최소 " + feeMin, profile(Set.of("11"), feeMin, Set.of(), BASE.genres()), ALL_DAY, null, viewable);
     }
 
     private static Case region(String code, boolean viewable) {
-        return new Case("공연 가능 지역 " + code, profile(Set.of(code), 300_000L, Set.of(), BASE.genres()), ALL_DAY, null, viewable);
+        return new Case(
+                "공연 가능 지역 " + code, profile(Set.of(code), 300_000L, Set.of(), BASE.genres()), ALL_DAY, null, viewable);
     }
 
     private static Case schedule(String change, boolean viewable, ScheduleSlot... slots) {
@@ -128,12 +130,7 @@ class MatchingArtistCanViewPrivateEventTest {
                 region("26", false),
                 region("11680", true),
                 new Case("프로필 없음", null, ALL_DAY, null, false),
-                new Case(
-                        "공연 가능 지역 미입력",
-                        profile(Set.of(), 300_000L, Set.of(), BASE.genres()),
-                        ALL_DAY,
-                        null,
-                        false),
+                new Case("공연 가능 지역 미입력", profile(Set.of(), 300_000L, Set.of(), BASE.genres()), ALL_DAY, null, false),
                 new Case("출연료 미입력", profile(Set.of("11"), null, Set.of(), BASE.genres()), ALL_DAY, null, false),
                 new Case("행사가 정한 공연 형태를 입력하지 않음", BASE, ALL_DAY, ArtistType.BAND, false),
                 new Case(
@@ -291,8 +288,7 @@ class MatchingArtistCanViewPrivateEventTest {
                 CLOCK);
     }
 
-    private static ArtistProfile profile(
-            Set<String> regions, Long feeMin, Set<ArtistType> types, Set<Genre> genres) {
+    private static ArtistProfile profile(Set<String> regions, Long feeMin, Set<ArtistType> types, Set<Genre> genres) {
         return new ArtistProfile(regions, feeMin, types, genres);
     }
 

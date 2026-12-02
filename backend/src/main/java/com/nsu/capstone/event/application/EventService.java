@@ -42,7 +42,8 @@ public class EventService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Event get(UUID eventId, UUID viewerId) {
         Event event = access.load(eventId, viewerId, Operation.VIEW);
-        if (event.getVisibility() == Visibility.PRIVATE && !event.getEventPartnerId().equals(viewerId)) {
+        if (event.getVisibility() == Visibility.PRIVATE
+                && !event.getEventPartnerId().equals(viewerId)) {
             // 비공개 행사를 누가 열었는지 남긴다. 뜻은 열람 허가이고 응답 전송 성공은 아니다(ADR event_management/06 결정 8)
             log.info("PRIVATE 행사 열람을 허용했다: eventId={}, viewerId={}", event.getId(), viewerId);
         }

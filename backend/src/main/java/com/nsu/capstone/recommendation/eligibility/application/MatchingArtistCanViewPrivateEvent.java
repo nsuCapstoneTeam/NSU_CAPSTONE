@@ -47,9 +47,8 @@ class MatchingArtistCanViewPrivateEvent implements CanViewPrivateEvent {
         EligibilityInput input = EligibilityInput.of(event);
         Set<UUID> artistIds = Set.of(viewerId);
         ArtistProfile profile = profiles.findByArtistIds(artistIds).get(viewerId);
-        List<ScheduleSlot> slots = schedules
-                .findByArtistIds(artistIds, input.start(), input.end())
-                .getOrDefault(viewerId, List.of());
+        List<ScheduleSlot> slots =
+                schedules.findByArtistIds(artistIds, input.start(), input.end()).getOrDefault(viewerId, List.of());
         ArtistConditions.Rejection failed = ArtistConditions.firstFailure(input, profile, slots);
         if (failed != null) {
             return failed.name();

@@ -82,7 +82,9 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
 
         verifyIdentity(artist);
 
-        view(artist, eventId).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(eventId));
+        view(artist, eventId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(eventId));
     }
 
     @Test
@@ -122,7 +124,9 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
         clock.set(Instant.parse("2026-11-06T09:30:00Z")); // 18:30 (Asia/Seoul), 행사 중
 
         view(artist, started).andExpect(status().isOk());
-        view(artist, cancelled).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        view(artist, cancelled)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
     }
 
     @Test
@@ -142,8 +146,9 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
                     .andExpect(status().isNotFound());
             assertThatThrownBy(() ->
                             recommendationInput.snapshotForRecommendation(UUID.fromString(eventId), artist.getId()))
-                    .isInstanceOfSatisfying(BusinessException.class, rejected -> assertThat(rejected.getErrorCode())
-                            .isEqualTo(ErrorCode.EVENT_NOT_FOUND));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            rejected -> assertThat(rejected.getErrorCode()).isEqualTo(ErrorCode.EVENT_NOT_FOUND));
         }
 
         verifyNoInteractions(identityVerifications);
@@ -176,9 +181,7 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
     void failingEventReadIsAServerError() throws Exception {
         String eventId = registeredId(privateBody());
         User artist = matchingArtist("artist@example.com");
-        doThrow(new QueryTimeoutException("행사 조회 시간 초과"))
-                .when(eventRepository)
-                .findByIdAndDeletedAtIsNull(any());
+        doThrow(new QueryTimeoutException("행사 조회 시간 초과")).when(eventRepository).findByIdAndDeletedAtIsNull(any());
 
         view(artist, eventId).andExpect(status().isInternalServerError());
     }

@@ -26,9 +26,9 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
 
     /** 삭제하지 않은 내 행사 중 시작이 {@code time}보다 늦은 것(내 행사 목록 UPCOMING). */
     Page<Event> findByEventPartnerIdAndDeletedAtIsNullAndStartAtGreaterThan(
-        UUID eventPartnerId, Instant time, Pageable pageable);
+            UUID eventPartnerId, Instant time, Pageable pageable);
 
     /** 삭제하지 않은 내 행사 중 시작이 {@code time} 이전이거나 같은 것(내 행사 목록 PAST). */
     Page<Event> findByEventPartnerIdAndDeletedAtIsNullAndStartAtLessThanEqual(
-        UUID eventPartnerId, Instant time, Pageable pageable);
+            UUID eventPartnerId, Instant time, Pageable pageable);
 }

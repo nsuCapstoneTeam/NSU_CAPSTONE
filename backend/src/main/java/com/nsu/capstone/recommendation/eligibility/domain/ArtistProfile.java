@@ -13,9 +13,4 @@ import java.util.Set;
  * @param genres 아티스트가 고른 장르. 입력하지 않았으면 빈 집합이다. PRIVATE 행사 열람 판정만 쓰고 추천 Eligibility는 보지 않는다
  */
 public record ArtistProfile(
-    Set<String> performableRegionCodes,
-    Long feeMin,
-    Set<ArtistType> performanceTypes,
-    Set<Genre> genres
-) {
-}
+        Set<String> performableRegionCodes, Long feeMin, Set<ArtistType> performanceTypes, Set<Genre> genres) {}

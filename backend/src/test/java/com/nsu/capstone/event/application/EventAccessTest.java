@@ -72,8 +72,8 @@ class EventAccessTest {
     }
 
     /** null이면 통과다. */
-    static ErrorCode outcome(Operation operation, UUID viewer, Visibility visibility, boolean seat,
-                             boolean cancelled, boolean started) {
+    static ErrorCode outcome(
+            Operation operation, UUID viewer, Visibility visibility, boolean seat, boolean cancelled, boolean started) {
         try {
             operation.admit(event(visibility, cancelled), viewer, (e, v) -> seat, started ? AT_START : BEFORE_START);
             return null;
@@ -85,50 +85,56 @@ class EventAccessTest {
     // 연산, 호출자, 공개 범위, PRIVATE 열람 판정(NSU-127 자리)이 허용하는가, 취소됐는가, 시작했는가 -> 기대 결과(null = 통과)
     static Stream<Arguments> table() {
         return Stream.of(
-            // 수정: 열람(404) -> 등록자(403) -> 취소(409) -> 시작(409)
-            Arguments.of(UPDATE, OWNER, PUBLIC, false, false, false, null),
-            Arguments.of(UPDATE, OWNER, PUBLIC, false, true, false, EVENT_CANCELLED),
-            Arguments.of(UPDATE, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
-            Arguments.of(UPDATE, OWNER, PUBLIC, false, true, true, EVENT_CANCELLED),
-            Arguments.of(UPDATE, OWNER, PRIVATE, false, false, false, null),
-            Arguments.of(UPDATE, OTHER, PUBLIC, false, true, true, ACCESS_DENIED),
-            Arguments.of(UPDATE, OTHER, PRIVATE, false, true, true, EVENT_NOT_FOUND),
-            Arguments.of(UPDATE, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
-            // 취소: 이미 취소됐으면 시작 여부와 관계없이 통과(200), 아니면 시작 409
-            Arguments.of(CANCEL, OWNER, PUBLIC, false, false, false, null),
-            Arguments.of(CANCEL, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
-            Arguments.of(CANCEL, OWNER, PUBLIC, false, true, false, null),
-            Arguments.of(CANCEL, OWNER, PUBLIC, false, true, true, null),
-            Arguments.of(CANCEL, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
-            Arguments.of(CANCEL, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
-            Arguments.of(CANCEL, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
-            // 삭제: 상태와 시작 여부를 보지 않는다
-            Arguments.of(DELETE, OWNER, PUBLIC, false, true, true, null),
-            Arguments.of(DELETE, OWNER, PUBLIC, false, false, true, null),
-            Arguments.of(DELETE, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
-            Arguments.of(DELETE, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
-            Arguments.of(DELETE, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
-            // 추천 입력: 수정과 같은 순서(03 §8.1). 등록자만 한다.
-            Arguments.of(RECOMMEND, OWNER, PUBLIC, false, false, false, null),
-            Arguments.of(RECOMMEND, OWNER, PUBLIC, false, true, true, EVENT_CANCELLED),
-            Arguments.of(RECOMMEND, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
-            Arguments.of(RECOMMEND, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
-            Arguments.of(RECOMMEND, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
-            Arguments.of(RECOMMEND, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
-            // 상세: 볼 수 있으면 된다. 상태는 보지 않는다.
-            Arguments.of(VIEW, OTHER, PUBLIC, false, true, true, null),
-            Arguments.of(VIEW, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
-            Arguments.of(VIEW, OTHER, PRIVATE, true, false, false, null),
-            Arguments.of(VIEW, OWNER, PRIVATE, false, true, true, null)
-        );
+                // 수정: 열람(404) -> 등록자(403) -> 취소(409) -> 시작(409)
+                Arguments.of(UPDATE, OWNER, PUBLIC, false, false, false, null),
+                Arguments.of(UPDATE, OWNER, PUBLIC, false, true, false, EVENT_CANCELLED),
+                Arguments.of(UPDATE, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
+                Arguments.of(UPDATE, OWNER, PUBLIC, false, true, true, EVENT_CANCELLED),
+                Arguments.of(UPDATE, OWNER, PRIVATE, false, false, false, null),
+                Arguments.of(UPDATE, OTHER, PUBLIC, false, true, true, ACCESS_DENIED),
+                Arguments.of(UPDATE, OTHER, PRIVATE, false, true, true, EVENT_NOT_FOUND),
+                Arguments.of(UPDATE, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 취소: 이미 취소됐으면 시작 여부와 관계없이 통과(200), 아니면 시작 409
+                Arguments.of(CANCEL, OWNER, PUBLIC, false, false, false, null),
+                Arguments.of(CANCEL, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
+                Arguments.of(CANCEL, OWNER, PUBLIC, false, true, false, null),
+                Arguments.of(CANCEL, OWNER, PUBLIC, false, true, true, null),
+                Arguments.of(CANCEL, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
+                Arguments.of(CANCEL, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(CANCEL, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 삭제: 상태와 시작 여부를 보지 않는다
+                Arguments.of(DELETE, OWNER, PUBLIC, false, true, true, null),
+                Arguments.of(DELETE, OWNER, PUBLIC, false, false, true, null),
+                Arguments.of(DELETE, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
+                Arguments.of(DELETE, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(DELETE, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 추천 입력: 수정과 같은 순서(03 §8.1). 등록자만 한다.
+                Arguments.of(RECOMMEND, OWNER, PUBLIC, false, false, false, null),
+                Arguments.of(RECOMMEND, OWNER, PUBLIC, false, true, true, EVENT_CANCELLED),
+                Arguments.of(RECOMMEND, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
+                Arguments.of(RECOMMEND, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
+                Arguments.of(RECOMMEND, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(RECOMMEND, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 상세: 볼 수 있으면 된다. 상태는 보지 않는다.
+                Arguments.of(VIEW, OTHER, PUBLIC, false, true, true, null),
+                Arguments.of(VIEW, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(VIEW, OTHER, PRIVATE, true, false, false, null),
+                Arguments.of(VIEW, OWNER, PRIVATE, false, true, true, null));
     }
 
     @ParameterizedTest(name = "{0} {1}")
     @MethodSource("table")
     @DisplayName("연산마다 계약의 검사 순서를 따른다")
-    void followsTheContractOrder(Operation operation, UUID viewer, Visibility visibility, boolean seat,
-                                 boolean cancelled, boolean started, ErrorCode expected) {
-        assertThat(outcome(operation, viewer, visibility, seat, cancelled, started)).isEqualTo(expected);
+    void followsTheContractOrder(
+            Operation operation,
+            UUID viewer,
+            Visibility visibility,
+            boolean seat,
+            boolean cancelled,
+            boolean started,
+            ErrorCode expected) {
+        assertThat(outcome(operation, viewer, visibility, seat, cancelled, started))
+                .isEqualTo(expected);
     }
 
     @Test
@@ -148,8 +154,8 @@ class EventAccessTest {
                 continue;
             }
             assertThat(outcome(operation, OTHER, PUBLIC, false, false, false))
-                .as("%s", operation)
-                .isEqualTo(ACCESS_DENIED);
+                    .as("%s", operation)
+                    .isEqualTo(ACCESS_DENIED);
         }
     }
 
@@ -184,9 +190,12 @@ class EventAccessTest {
         Event event = event(PRIVATE, false);
         when(repository.findByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
         IllegalStateException cause = new IllegalStateException("일정 창구 고장");
-        EventAccess access = new EventAccess(repository, (e, v) -> {
-            throw cause;
-        }, BEFORE_START);
+        EventAccess access = new EventAccess(
+                repository,
+                (e, v) -> {
+                    throw cause;
+                },
+                BEFORE_START);
         Logger logger = (Logger) LoggerFactory.getLogger(EventAccess.class);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
         logs.start();
@@ -194,16 +203,17 @@ class EventAccessTest {
 
         try {
             assertThatThrownBy(() -> access.load(event.getId(), OTHER, VIEW))
-                .isInstanceOfSatisfying(BusinessException.class,
-                    e -> assertThat(e.getErrorCode()).isEqualTo(EVENT_NOT_FOUND));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(EVENT_NOT_FOUND));
         } finally {
             logger.detachAppender(logs);
         }
 
         assertThat(logs.list).singleElement().satisfies(line -> {
             assertThat(line.getLevel()).isEqualTo(Level.ERROR);
-            assertThat(line.getFormattedMessage()).isEqualTo(
-                "PRIVATE 행사 열람 판정에 실패해 거부했다: eventId=%s, viewerId=%s".formatted(event.getId(), OTHER));
+            assertThat(line.getFormattedMessage())
+                    .isEqualTo("PRIVATE 행사 열람 판정에 실패해 거부했다: eventId=%s, viewerId=%s".formatted(event.getId(), OTHER));
             assertThat(line.getThrowableProxy().getMessage()).isEqualTo("일정 창구 고장");
         });
     }
@@ -216,7 +226,7 @@ class EventAccessTest {
         Event event = event(PUBLIC, false);
         when(repository.findByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
         when(repository.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER))
-            .thenReturn(Optional.of(event));
+                .thenReturn(Optional.of(event));
 
         for (Operation operation : Operation.values()) {
             assertThat(access.load(event.getId(), OWNER, operation)).isSameAs(event);
@@ -224,7 +234,7 @@ class EventAccessTest {
 
         verify(repository, times(2)).findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND
         verify(repository, times(3)) // UPDATE, CANCEL, DELETE
-            .findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER);
+                .findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER);
         verifyNoMoreInteractions(repository);
     }
 
@@ -234,13 +244,14 @@ class EventAccessTest {
         EventRepository repository = mock(EventRepository.class);
         when(repository.findByIdAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
         when(repository.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(any(), any()))
-            .thenReturn(Optional.empty());
+                .thenReturn(Optional.empty());
         EventAccess access = new EventAccess(repository, (e, v) -> true, BEFORE_START);
 
         for (Operation operation : Operation.values()) {
             assertThatThrownBy(() -> access.load(UUID.randomUUID(), OWNER, operation))
-                .isInstanceOfSatisfying(BusinessException.class,
-                    e -> assertThat(e.getErrorCode()).isEqualTo(EVENT_NOT_FOUND));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(EVENT_NOT_FOUND));
         }
     }
 }

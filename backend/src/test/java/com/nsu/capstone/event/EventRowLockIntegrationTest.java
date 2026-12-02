@@ -38,13 +38,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DisplayName("행 잠금: 수정·취소·삭제는 잠그고 조회·추천 입력은 잠그지 않는다")
 class EventRowLockIntegrationTest extends EventIntegrationTestBase {
 
-    @Autowired EventService eventService;
-    @Autowired EventRecommendationInputService inputService;
-    @Autowired PlatformTransactionManager transactionManager;
+    @Autowired
+    EventService eventService;
+
+    @Autowired
+    EventRecommendationInputService inputService;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     /** 행 잠금을 기다려야 하는 연산과, 먼저 취소한 요청이 끝난 뒤 받는 응답 코드. */
     enum LockingOperation {
-        UPDATE(409), CANCEL(200), DELETE(204);
+        UPDATE(409),
+        CANCEL(200),
+        DELETE(204);
 
         final int statusAfterCancellation;
 
@@ -56,20 +63,19 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
     private MockHttpServletRequestBuilder request(LockingOperation operation, UUID eventId, User caller)
             throws Exception {
         return switch (operation) {
-            case UPDATE -> put("/api/v1/events/" + eventId)
-                .header("Authorization", bearer(caller))
-                .contentType(APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(validBody()));
-            case CANCEL -> put("/api/v1/events/" + eventId + "/cancellation")
-                .header("Authorization", bearer(caller));
-            case DELETE -> delete("/api/v1/events/" + eventId)
-                .header("Authorization", bearer(caller));
+            case UPDATE ->
+                put("/api/v1/events/" + eventId)
+                        .header("Authorization", bearer(caller))
+                        .contentType(APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validBody()));
+            case CANCEL -> put("/api/v1/events/" + eventId + "/cancellation").header("Authorization", bearer(caller));
+            case DELETE -> delete("/api/v1/events/" + eventId).header("Authorization", bearer(caller));
         };
     }
 
     /** 취소를 커밋하지 않고 붙잡아 행 잠금을 쥐는 쪽. 잠금을 잡았다는 신호와 놓으라는 신호를 주고받는다. */
-    private Future<?> holdRowLockViaCancellation(ExecutorService pool, UUID eventId,
-                                                 CountDownLatch locked, CountDownLatch release) {
+    private Future<?> holdRowLockViaCancellation(
+            ExecutorService pool, UUID eventId, CountDownLatch locked, CountDownLatch release) {
         return pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             eventService.cancel(eventId, partner.getId());
             locked.countDown();
@@ -93,10 +99,14 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
             Future<?> holder = holdRowLockViaCancellation(pool, id, locked, release);
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
-            Future<Integer> waiting = pool.submit(() ->
-                mockMvc.perform(request(operation, id, partner)).andReturn().getResponse().getStatus());
+            Future<Integer> waiting = pool.submit(() -> mockMvc.perform(request(operation, id, partner))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
             Thread.sleep(500);
-            assertThat(waiting.isDone()).as("행 잠금이 풀리기 전에는 " + operation + "이 끝나지 않는다").isFalse();
+            assertThat(waiting.isDone())
+                    .as("행 잠금이 풀리기 전에는 " + operation + "이 끝나지 않는다")
+                    .isFalse();
 
             release.countDown();
             holder.get(10, TimeUnit.SECONDS);
@@ -127,12 +137,14 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
             Future<?> holder = holdRowLockViaCancellation(pool, id, locked, release);
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
-            Future<Integer> rejected = pool.submit(() ->
-                mockMvc.perform(request(operation, id, stranger)).andReturn().getResponse().getStatus());
+            Future<Integer> rejected = pool.submit(() -> mockMvc.perform(request(operation, id, stranger))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
 
             assertThatCode(() -> rejected.get(3, TimeUnit.SECONDS))
-                .as("행 잠금이 풀리기 전에 끝난다")
-                .doesNotThrowAnyException();
+                    .as("행 잠금이 풀리기 전에 끝난다")
+                    .doesNotThrowAnyException();
             assertThat(rejected.get()).isEqualTo(expected);
             release.countDown();
             holder.get(10, TimeUnit.SECONDS);
@@ -176,8 +188,11 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
             Future<?> holder = holdRowLockViaCancellation(pool, id, locked, release);
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
-            Future<Integer> view = pool.submit(() -> mockMvc.perform(get("/api/v1/events/" + id)
-                .header("Authorization", bearer(partner))).andReturn().getResponse().getStatus());
+            Future<Integer> view = pool.submit(
+                    () -> mockMvc.perform(get("/api/v1/events/" + id).header("Authorization", bearer(partner)))
+                            .andReturn()
+                            .getResponse()
+                            .getStatus());
 
             assertThat(view.get(3, TimeUnit.SECONDS)).isEqualTo(200);
             release.countDown();
