@@ -34,6 +34,27 @@ class DatabaseTimeoutIntegrationTest {
         }
     }
 
+    @Test
+    void 트랜잭션에서_덮은_상한과_RESET_뒤에도_10초로_돌아온다() throws SQLException {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            execute(connection, "SELECT set_config('statement_timeout', '3000ms', true)");
+            assertThat(show(connection, "statement_timeout")).isEqualTo("3s");
+            connection.commit();
+            assertThat(show(connection, "statement_timeout")).isEqualTo("10s");
+
+            execute(connection, "RESET statement_timeout");
+            assertThat(show(connection, "statement_timeout")).isEqualTo("10s");
+            connection.commit();
+        }
+    }
+
+    private static void execute(Connection connection, String sql) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
     private static String show(Connection connection, String setting) throws SQLException {
         try (Statement statement = connection.createStatement();
                 ResultSet result = statement.executeQuery("SHOW " + setting)) {
