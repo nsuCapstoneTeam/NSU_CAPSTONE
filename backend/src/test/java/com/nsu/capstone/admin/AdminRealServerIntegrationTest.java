@@ -3,12 +3,15 @@ package com.nsu.capstone.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Arrays;
 import org.apache.catalina.connector.Connector;
+import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -120,6 +123,21 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(connectors)
                 .hasSize(2)
                 .allSatisfy(connector -> assertThat(connector.getMaxPostSize()).isEqualTo(64 * 1024));
+    }
+
+    /** 설정한 주소가 커넥터에 걸린다. 걸리지 않으면 모든 인터페이스에 열린다(계약 12 §1.1). */
+    @Test
+    void 관리자_커넥터는_기본_주소_127_0_0_1에_붙는다() throws Exception {
+        Connector admin = Arrays.stream(((TomcatWebServer) serverContext.getWebServer())
+                        .getTomcat()
+                        .getService()
+                        .findConnectors())
+                .filter(connector -> connector.getPort() == REAL_ADMIN_PORT)
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(((AbstractProtocol<?>) admin.getProtocolHandler()).getAddress())
+                .isEqualTo(InetAddress.getByName("127.0.0.1"));
     }
 
     /** 컨테이너 수준 오류가 `/error` 재전송에서 401·403으로 바뀌지 않는다(계약 12 §1.4). */

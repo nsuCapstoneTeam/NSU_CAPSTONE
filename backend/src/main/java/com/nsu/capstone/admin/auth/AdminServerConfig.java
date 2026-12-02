@@ -29,7 +29,7 @@ public class AdminServerConfig {
             throw new IllegalStateException("admin.server.port는 server.port와 달라야 한다: " + admin.port());
         }
         // 컨테이너 안에서는 0.0.0.0이 필요할 수 있어 거절하지 않는다. 게시 범위는 배포 설정이 지킨다
-        if (!isLoopback(admin.address())) {
+        if (!resolve(admin.address()).isLoopbackAddress()) {
             log.warn("관리자 포트가 루프백이 아닌 주소에 열린다: {}", admin.address());
         }
         return factory -> {
@@ -43,11 +43,12 @@ public class AdminServerConfig {
         };
     }
 
-    private static boolean isLoopback(String address) {
+    /** 해석할 수 없는 주소는 Tomcat이 버리고 모든 인터페이스에 연다. 그래서 시작을 거절한다. */
+    private static InetAddress resolve(String address) {
         try {
-            return InetAddress.getByName(address).isLoopbackAddress();
+            return InetAddress.getByName(address);
         } catch (UnknownHostException e) {
-            return false;
+            throw new IllegalStateException("admin.server.address를 해석할 수 없다: [" + address + "]", e);
         }
     }
 }

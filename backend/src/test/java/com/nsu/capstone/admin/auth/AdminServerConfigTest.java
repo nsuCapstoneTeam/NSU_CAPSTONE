@@ -2,6 +2,7 @@ package com.nsu.capstone.admin.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,6 +13,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
+import org.springframework.core.env.MapPropertySource;
 
 /** 관리자 포트 설정의 시작 검사(계약 12 §1.1, ADR admin_system/00 4번). */
 @ExtendWith(OutputCaptureExtension.class)
@@ -52,6 +54,20 @@ class AdminServerConfigTest {
                 .run(context -> assertThat(
                                 context.getBean(AdminServerProperties.class).address())
                         .isEqualTo("127.0.0.1"));
+    }
+
+    /** 해석할 수 없는 주소는 Tomcat이 버리고 모든 인터페이스에 연다. 값을 다듬지 않고 시작을 거절한다(계약 12 §1.1). */
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1 ", "'127.0.0.1'", "nsu-admin.invalid"})
+    void 해석할_수_없는_관리자_주소면_앱이_시작하지_않는다(String address) {
+        // withPropertyValues는 값의 앞뒤 공백을 지우므로 속성 소스를 직접 더한다
+        Map<String, Object> properties = Map.of("admin.server.port", "18081", "admin.server.address", address);
+
+        runner.withInitializer(context -> context.getEnvironment()
+                        .getPropertySources()
+                        .addFirst(new MapPropertySource("관리자 주소", properties)))
+                .run(context ->
+                        assertThat(context).getFailure().hasStackTraceContaining("admin.server.address를 해석할 수 없다"));
     }
 
     @ParameterizedTest
