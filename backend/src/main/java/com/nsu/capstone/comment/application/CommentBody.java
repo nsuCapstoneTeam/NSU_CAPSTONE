@@ -8,7 +8,9 @@ record CommentBody(String value) {
 
     private static final int MAX_LENGTH = 1000;
 
+    /** 줄바꿈을 LF로 맞춘 뒤 공용 규칙({@link UserText})을 적용한다(10 행사 댓글 API §3). */
     static CommentBody parse(@Nullable String raw) {
-        return new CommentBody(UserText.required(raw, MAX_LENGTH));
+        String lines = raw == null ? null : raw.replace("\r\n", "\n").replace('\r', '\n');
+        return new CommentBody(UserText.required(lines, MAX_LENGTH));
     }
 }
