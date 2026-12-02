@@ -16,6 +16,7 @@ import com.nsu.capstone.verification.identity.IdentityFixtures;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.io.IOException;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
@@ -180,6 +181,15 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
 
         assertRejected(response, 409, "MUSIC_RIGHTS_SUSPENDED");
+    }
+
+    @Test
+    void PDF_JPEG_PNG가_아닌_등록증은_400_UNSUPPORTED_CERTIFICATE_FORMAT이다() throws Exception {
+        byte[] text = "등록증이 아닌 글".getBytes(StandardCharsets.UTF_8);
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, text));
+
+        assertRejected(response, 400, "UNSUPPORTED_CERTIFICATE_FORMAT");
     }
 
     private void assertRejected(HttpResponse<String> response, int status, String code) {

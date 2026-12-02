@@ -103,7 +103,8 @@ class CopyrightRegistrations {
 
     private static EvidenceFormat certificateFormat(IncomingFile certificate) {
         try {
-            return EvidenceFormat.detect(certificate).orElseThrow();
+            return EvidenceFormat.detect(certificate)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.UNSUPPORTED_CERTIFICATE_FORMAT));
         } catch (IOException e) {
             throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
         }
