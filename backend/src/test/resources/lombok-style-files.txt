@@ -266,3 +266,5 @@ src/main/java/com/nsu/capstone/music/UploadForm.java
 src/main/java/com/nsu/capstone/music/RegistrationNumber.java
 src/main/java/com/nsu/capstone/music/RegistrationForm.java
 src/main/java/com/nsu/capstone/music/FormFields.java
+src/main/java/com/nsu/capstone/music/RegistryRecord.java
+src/main/java/com/nsu/capstone/music/RegistryMatch.java
