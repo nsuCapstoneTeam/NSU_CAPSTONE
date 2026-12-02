@@ -157,6 +157,15 @@ class UploadFormTest {
         assertRejected(parts(texts), ErrorCode.THIRD_PARTY_COMPOSITION_NOT_ACCEPTED);
     }
 
+    @Test
+    void 신탁곡은_이용허락서_누락보다_먼저_거절한다() {
+        Map<String, String> texts = texts();
+        texts.put("isCollectivelyManaged", "true");
+        texts.put("hasThirdPartyRights", "true");
+
+        assertRejected(parts(texts), ErrorCode.COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED);
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(
