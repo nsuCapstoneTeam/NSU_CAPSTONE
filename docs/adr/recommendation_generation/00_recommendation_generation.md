@@ -241,18 +241,18 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 1 | 0 | `eventInputs.snapshotForRecommendation(eventId, callerId)`: 등록자 확인, 행사 상태, Eligibility 입력, 음악 조건, 지문을 한 번에 읽는다 | 읽기 전용 트랜잭션 하나(기존 코드). 행 잠금을 걸지도 기다리지도 않는다 | `404`·`403`·`409` |
 | — | — | NSU-88 자리 1: 사용자 잠금 | Redis | `409 RECOMMENDATION_IN_PROGRESS`, `503 RECOMMENDATION_UNAVAILABLE` |
 | — | — | `quota.check`: 같은 행사 1분·하루 5회(02 §5.2) | autocommit 읽기 한 번(인덱스) | `429` + `Retry-After` |
-| 2 | 1 | `catalog.activeCandidates()` | autocommit 읽기 한 번 | — |
-| 3 | 1 | `eligibility.filter(snapshot.eligibility(), candidates)` | 기존 코드. 창구마다 조회 한 번 | — |
+| 2 | 1 | `catalog.activeCandidates()` | 2·3번을 읽기 전용 `REPEATABLE READ` 트랜잭션 하나로 읽는다(수집 스냅숏). 4번 전에 닫는다 | — |
+| 3 | 1 | `eligibility.filter(snapshot.eligibility(), candidates)` | 기존 코드. 창구마다 조회 한 번. 2번과 같은 스냅숏이다 | — |
 | 4 | 1 | 통과 0곡이면 5~7을 건너뛰고 `Ranking.empty()`를 저장한다(AI를 부르지 않는다) | — | — |
 | 5 | 2 | 통과한 곡의 `musicId` 중복 검사(G2) | — | `500`(곡 읽기 결함) |
 | 6 | 2 | `mappingGate.admit(Keyphrase.of(snapshot.conditions()))` | — | `503`(매핑 미검증, §6) |
 | 7 | 2·3 | `aiSearch.search(query, eligible)` → `Ranking.fromAi` | **트랜잭션·DB 연결 없음** | `503`·`504`(§7·§8) |
-| 8 | 4 | 저장 트랜잭션(§4.2). 호출 중 바뀐 곡 빼기(02 §1.2)도 여기서 한다 | `TransactionTemplate` 하나 | `503`(잠금 대기 3초 초과), `429`(횟수 재확인) |
+| 8 | 4 | 저장 트랜잭션(§4.2). 호출 중 바뀐 곡 빼기(02 §1.2)도 여기서 한다 | `TransactionTemplate` 하나 | `503`(잠금 대기 3초 초과), `429`(횟수 재확인), 저장 뒤 `404`(저장 시점에 행사가 삭제됨) |
 | — | — | NSU-88: 커밋 뒤 사용자 잠금 해제 | — | — |
-| 9 | 5 | `views.assemble(saved)`: 현재 값을 읽어 응답을 만든다(§10.2) | 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 읽기 5번 | `404`(행사 삭제), `500`(Trust Profile) |
+| 9 | 5 | `views.assemble(saved)`: 현재 값을 읽어 응답을 만든다(§10.2) | 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 읽기 5번 | `500`(Trust Profile) |
 
 - 1번은 잠금(NSU-88 자리 1)보다 먼저다. 02 §5는 "권한과 행사 상태는 AI 호출과 잠금보다 먼저 검사한다"고 정했다(03 §8.1).
-- 3번은 `EligibilityFilter` Javadoc의 "AI 호출과 같은 DB 트랜잭션 안에서 부르지 않는다"를 지킨다.
+- 3번은 `EligibilityFilter` Javadoc의 "AI 호출과 같은 DB 트랜잭션 안에서 부르지 않는다"를 지킨다. 수집 스냅숏 트랜잭션은 AI 호출 전에 닫으므로 이 규칙과 맞는다.
 
 ### 4.2 저장 트랜잭션
 
@@ -261,6 +261,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 3. 재확인(G6): `catalog.facts(ranking.musicIds())`를 한 번 읽고 `ranking.retainActive(facts)`로 삭제됐거나 현재 ACTIVE revision이 보낸 것과 다른 곡을 뺀다. 순서를 지킨 채 rank를 다시 매긴다(02 §1.2). 02 §1.2의 "호출 중 바뀐 곡"은 이 읽기 기준이다.
 4. `created_at = clock.instant()`(G1). AI 대기 시간이 1분 간격 계산에 섞이지 않는다.
 5. 머리 1행과 곡 행을 INSERT한다.
+6. 같은 트랜잭션에서 행사의 삭제 여부를 한 번 읽는다(잠금 없음). 삭제됐으면 커밋한 뒤 `404 EVENT_NOT_FOUND`다. 02 §1과 03 §8.4의 "저장 시점의 행사 상태"는 이 읽기다. 커밋 뒤에 행사가 삭제되면 생성 응답은 `201`이다.
 6. 커밋한다. `55P03`(잠금 대기 초과)이면 `503 RECOMMENDATION_UNAVAILABLE`이고 저장하지 않는다.
 
 - 행사 상태는 다시 검사하지 않는다. 03 §8.4는 "결과는 저장하고, 응답만 저장 시점의 행사 상태에 맞춘다"고 정했다. 결과를 버리면 생성 중 삭제를 되풀이해 하루 5회를 피할 수 있기 때문이다.
@@ -358,9 +359,10 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 읽기 timeout | 안 함(AI가 추론 중일 수 있어 중복 추론을 막는다) | `504` |
 | 다시 보낼 오류지만 다음 시도가 마감 안에 끝날 수 없음 | 안 함 | `503`(AI 오류이며 마감을 넘긴 것이 아니다) |
 | 다시 보낼 오류지만 보낸 곡의 자격이 바뀜(아래 "다시 보내기 전 확인") | 안 함 | `503` |
+| 다시 보내기 전 확인이 끝난 뒤 남은 시간이 한 시도에 모자람 | 안 함 | 마감이 지났으면 `504`, 아니면 `503` |
 | 경과 시간이 전체 마감을 넘음 | — | `504` |
 
-- 다음 시도가 마감 안에 끝날 수 있는지는 `지금 + Retry-After(없으면 0) + 연결 timeout + 읽기 timeout ≤ 마감`으로 본다.
+- 다음 시도가 마감 안에 끝날 수 있는지는 `지금 + Retry-After(없으면 0) + 연결 timeout + 읽기 timeout ≤ 마감`으로 본다. 다시 보내기 전 확인이 끝난 뒤 이 식을 다시 계산한다.
 - 한 결과에 여러 줄이 맞으면 "안 함"이 먼저다. 예: `retryable = false`인 `429`, 다음 시도가 마감 안에 끝날 수 없는 `503`.
 - 근거: 010 오류 표(`429` "`Retry-After`를 따르되 전체 시간 한도 안에서", `503` "제한적으로", `500` "오류 응답의 `retryable`에 따름", `400`·`401`·`403`·`413`·`415`·`422` "안 함"), "Spring은 `retryable`을 재시도 판단의 1차 기준으로 쓴다. 재시도는 최대 1회다", "재시도를 포함한 전체 대기 시간에 한도를 둔다. 한도를 넘으면 `504`로 응답한다". 017 2026-11-10 확정 1(`422`는 재시도하지 않고 `503`). 본문 없는 `502`·`504`를 다시 보낼 근거는 010에 없다(G5). 연결 실패는 010 표에 없다. 요청이 AI에 닿지 않았으므로 다시 보내도 같은 요청을 두 번 처리하지 않는다. 읽기 timeout도 010 표에 없다. 다시 보내지 않는 쪽은 Spring 결정이다(표의 괄호).
 - 분류는 순수 함수(시도 결과 → 다시 보냄·`503`·`504`)로 두고 표의 모든 줄을 단위 테스트한다.
@@ -368,7 +370,13 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 - 읽기 timeout은 원인 사슬만으로 가르지 않는다. spring-web 7.0.9의 `JdkClientHttpRequest`는 응답 헤더를 받은 뒤 timeout이 나면 `TimeoutHandler`가 본문 스트림을 닫는다(소스 확인). 그래서 본문 읽기는 `HttpTimeoutException`이 아니라 `IOException`이나 파싱 실패로 끝날 수 있다. 시도마다 읽기 기한(시도 시작 + 읽기 timeout)을 재고, 본문 수신·파싱 중 실패가 그 기한이 지난 뒤에 났으면 읽기 timeout(`504`, 다시 보내지 않음)으로 분류한다. 기한 전의 파싱 실패만 §8 위반(`503`)이다.
 - 상태 코드 오류는 Spring의 기본 오류 처리기를 거치지 않고 `exchange`에서 직접 분류한다. 기본 처리기는 응답 본문 일부를 예외 메시지에 넣는다.
 - 재시도는 같은 요청을 다시 보내는 것이다. 후보를 다시 모으지 않는다(02 §5). 재시도와 재수집의 구분(017 C1)과 남은 시간 기반 timeout(017 C2)은 미합의라 따르지 않는다.
-- 다시 보내기 전 확인: 다시 보내기 직전에 보낸 곡의 현재 상태(`catalog.facts`)와 계정·권리(`EligibilityFilter.filterAccountAndCopyright`)를 한 번씩 읽는다. 보낸 곡 가운데 하나라도 삭제됐거나, 현재 ACTIVE revision이 보낸 것과 다르거나, AI 추천이 꺼졌거나(NSU-201 뒤 동의 철회 포함), 계정·권리 조건에서 떨어졌으면 다시 보내지 않고 `503`으로 끝낸다. 후보를 바꿔 보내지 않는다(02 §5). 근거: SSOT `AI-031` v1.14(끄거나 철회하면 결과에서 뺀다), `AI-038`(곡은 즉시 후보에서 빠진다). 첫 전송은 후보 수집 바로 뒤라 따로 읽지 않는다.
+- 보내는 곡의 자격(2회차에서 일반화): AI에 보내는 곡 집합은 시도마다 하나의 DB 스냅숏에서 판정된 것이고, 그 판정과 전송 사이에는 DB·네트워크 대기가 없다.
+  - 첫 시도: 수집 스냅숏(§4.1 2·3번, 읽기 전용 `REPEATABLE READ` 트랜잭션 하나)이 판정이다. 후보·계정·프로필·일정·권리를 같은 시점에서 읽으므로, 동시에 참이었던 적이 없는 조건의 조합으로 곡이 통과하지 않는다. 그 뒤로는 메모리 계산(중복 검사, 매핑 관문)만 있다.
+  - 다시 보낼 때: `Retry-After` 대기가 있으므로 보낸 곡의 현재 상태(`catalog.facts`)와 계정·권리(`EligibilityFilter.filterAccountAndCopyright`)를 새 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 다시 읽는다. 보낸 곡 가운데 하나라도 삭제됐거나, 현재 ACTIVE revision이 보낸 것과 다르거나, AI 추천이 꺼졌거나(NSU-201 뒤 동의 철회 포함), 계정·권리 조건에서 떨어졌으면 다시 보내지 않고 `503`이다. 후보를 바꿔 보내지 않는다(02 §5).
+  - 강제 수단: `AiMusicSearch.search`는 재확인 함수(`SendRecheck`)를 인자로 받고 다시 보내기 직전에 반드시 부른다. 재확인 없이 다시 보내는 경로가 없다.
+  - 경계: 판정 스냅숏과 전송 사이(수 ms의 메모리 계산)에 커밋된 철회는 막지 못한다. 네트워크 I/O를 DB 잠금 안에서 하지 않는 한(Rationale 3) 닫을 수 없다. 그런 곡은 저장 재확인(§4.2)과 응답 조립(§10.2)이 뺀다.
+  - 재확인의 시간: 재확인도 같은 전체 마감 안에서 한다. 트랜잭션 timeout은 남은 시간(초 단위 올림)이고 연결 풀 대기는 Hikari `connectionTimeout` 설정을 넘지 않는다. 재확인이 끝나면 남은 시간을 다시 잰다. 마감이 지났으면 `504`, 남은 시간이 `연결 timeout + 읽기 timeout`보다 짧으면 `503`이다. 두 경우 모두 다시 보내지 않는다.
+  - 근거: SSOT `AI-031` v1.14(끄거나 철회하면 결과에서 뺀다), `AI-038`(곡은 즉시 후보에서 빠진다).
 
 ### 7.3 로그
 
@@ -510,7 +518,7 @@ CREATE TABLE recommendation_result_items (
 
 | 읽기 | 메서드 | 쓰는 곳 |
 |---|---|---|
-| 1 | `EventRecommendationInputService.currentFingerprint(eventId)`(새 메서드) | `isEventChanged`. 행사 상태로 예외를 던지지 않는다. 삭제된 행사면 빈 값이고, 생성은 `404 EVENT_NOT_FOUND`로 끝난다 |
+| 1 | `EventRecommendationInputService.currentFingerprint(eventId)`(새 메서드) | `isEventChanged`. 행사 상태로 예외를 던지지 않는다. 삭제된 행사면 빈 값이고 `isEventChanged = true`로 본다. 생성의 `404`는 이 읽기가 아니라 저장 트랜잭션의 판정(§4.2 6번)으로 정한다 |
 | 2 | `MusicCatalog.facts(musicIds)` | 제목, 삭제 여부, 현재 ACTIVE revision, AI 추천 켜짐, 아티스트 ID, 활성화일 |
 | 3 | `EligibilityFilter.filterAccountAndCopyright(...)`(기존) | 계정(`ARTIST`이고 `ACTIVE`), 권리 근거, 저작권 신고 정지. 이 메서드는 AI 추천 켜짐과 곡 삭제를 보지 않으므로 2번이 본다 |
 | 4 | `ArtistProfiles.findByArtistIds(...)`(기존) | 활동명. 프로필이 없는 아티스트의 곡은 뺀다 |
@@ -595,8 +603,10 @@ CREATE TABLE recommendation_result_items (
 | 계정별 한도가 실제로 걸린다 | 통합: 6번째 요청이 `429`이고 `Retry-After`가 180 이하다 |
 | 저장 INSERT가 행사 행 잠금을 기다리지 않는다 | 통합: 다른 트랜잭션이 행사 행에 `PESSIMISTIC_WRITE`를 잡은 동안 저장이 끝난다 |
 | 응답 조립의 읽기 횟수가 일정하다 | 통합: 아티스트 1명과 20명의 SQL 문장 수가 같다(`StatementCountingConfiguration`) |
-| 같은 행사 1분·하루 5회가 PR-A만으로 지켜진다 | 통합: 같은 행사 연속 2회는 두 번째가 `429`, 하루 6번째 생성이 `429`이고 저장 행 수가 늘지 않는다(빈 결과 포함). 서로 다른 행사로 6번째를 동시에 보내도 저장은 5행이다 |
+| 같은 행사 1분·하루 5회가 PR-A만으로 지켜진다 | 통합: 같은 행사 연속 2회는 두 번째가 `429`이고 저장 행이 늘지 않는다(빈 결과 포함). 저장 단계 경쟁: 당일 결과 4행을 미리 넣고 계정별 한도에 2건 이상 여유를 둔 뒤, 서로 다른 행사의 두 요청이 모두 `quota.check`를 통과한 다음 동시에 저장하게 한다(테스트 대역으로 두 요청을 저장 직전에 맞춘다). 한 건만 `429`이고 최종 결과는 5행이다 |
 | 추천에서 빠져야 할 곡을 AI에 다시 보내지 않는다 | 통합: AI 첫 응답 `429`의 `Retry-After` 대기 중 보낸 곡을 삭제하거나 권리 근거를 중단하는 커밋 → AI 요청 1건, `503`, 저장 0 |
+| AI에 보내는 곡은 한 스냅숏의 판정이다 | 통합: 후보 읽기와 일정 읽기 사이에 다른 연결로 동의 철회(NSU-201 전에는 권리 근거 중단)와 일정 추가를 커밋해도 그 곡이 첫 AI 요청에 들어가지 않는다 |
+| 재확인도 마감을 지킨다 | 통합: 재확인을 늦추는 테스트 대역으로 마감을 넘기면 `504`, 한 시도에 모자라면 `503`이고 둘 다 AI 요청 1건이다 |
 | 응답 조립은 한 스냅숏을 읽는다 | 통합: 곡 읽기와 프로필 읽기 사이에 다른 연결로 권리 중단과 프로필 재등록을 커밋해도 그 곡이 빠진다(읽기 사이에 커밋을 끼우는 테스트 대역) |
 
 ### 13.2 층별 테스트
@@ -618,7 +628,8 @@ CREATE TABLE recommendation_result_items (
 | 잘못된 `eventId` | `400 INVALID_EVENT_ID` |
 | 6번째 요청 | `429`, `Retry-After` 180 이하 |
 | 계정별 한도의 Redis 장애 | `503 RATE_LIMIT_UNAVAILABLE`, AI 요청 0건 |
-| AI 대기 중 행사 삭제 | 저장 1행, `404` |
+| AI 대기 중 행사 삭제(저장 전에 커밋) | 저장 1행, `404` |
+| 저장 커밋 직후 행사 삭제(조립 전에 커밋) | 저장 1행, `201`, `isEventChanged = true` |
 | AI 대기 중 행사 취소 | `201` |
 | AI 대기 중 Eligibility 입력 변경 | `isEventChanged = true` |
 | AI 대기 중 곡 삭제·revision 교체 | 저장에서 빠지고 rank를 다시 매긴다 |
@@ -871,6 +882,15 @@ NSU-63은 Spring과 AI 서버의 추천 연동이다. 접수에서 지휘 세션
 | 곡 하나의 완전 삭제가 다른 곡의 결과까지 지운다 | 행사 삭제와 곡 삭제의 지침을 나눴다. 곡 삭제는 그 곡의 결과 곡 행만 다루고 머리 행을 남긴다 | §1 14번, §11, §12 |
 | 헤더 수신 뒤 읽기 timeout이 `503`으로 분류된다 | 시도별 읽기 기한으로 분류한다(spring-web 7.0.9 `TimeoutHandler` 확인) | §7.2, §13.2 |
 | 필수 AI 주소가 앱 기동 테스트에 없다 | 공통 테스트 설정과 별도 JVM 환경에 루프백 주소를 넣는다 | §14 |
+
+### 설계 리뷰 2회차에서 바꾼 것 (full 재리뷰, 같은 cycle)
+
+| 지적 | 바꾼 것 | 자리 |
+|---|---|---|
+| 첫 AI 전송 전 철회가 반영되지 않는다(후보·계정·일정 읽기가 서로 다른 시점) | 1회차 "재시도 전 확인"과 같은 종류라 그 경우만 고치지 않고 일반화했다. AI에 보내는 곡 집합은 시도마다 한 DB 스냅숏의 판정이어야 하고, 판정과 전송 사이에 DB·네트워크 대기가 없다. 첫 시도는 수집 스냅숏(2·3번을 `REPEATABLE READ` 하나로), 재시도는 새 스냅숏 재확인. 판정과 전송 사이 수 ms의 메모리 계산 중 커밋된 철회는 경계로 남기고 저장 재확인·응답 조립이 뺀다 | §4.1, §7.2, §13.1 |
+| 재시도 자격 조회가 마감을 넘길 수 있다 | 재확인도 같은 마감 안에서 하고, 끝난 뒤 남은 시간을 다시 잰다(지났으면 `504`, 한 시도에 모자라면 `503`) | §7.2, 02 §5.4 |
+| 저장 커밋 뒤 행사 삭제가 `404`로 바뀐다(계약은 저장 시점) | 행사 삭제 여부를 저장 트랜잭션에서 읽어 생성 상태 코드를 정한다. 조립의 지문 읽기는 `isEventChanged`에만 쓴다 | §4.1, §4.2, §10.2 |
+| 하루 5회 동시성 테스트를 계정별 한도가 가린다 | 당일 4행을 미리 넣고 계정별 한도에 여유를 둔 뒤, 두 요청이 모두 `quota.check`를 통과하고 저장에서 경쟁하게 한다 | §13.1 |
 
 ## Consequences
 
