@@ -15,9 +15,11 @@ import static com.nsu.capstone.global.exception.ErrorCode.EVENT_NOT_FOUND;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -39,7 +41,6 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,7 +93,7 @@ class EventAccessTest {
             Arguments.of(UPDATE, OWNER, PRIVATE, false, false, false, null),
             Arguments.of(UPDATE, OTHER, PUBLIC, false, true, true, ACCESS_DENIED),
             Arguments.of(UPDATE, OTHER, PRIVATE, false, true, true, EVENT_NOT_FOUND),
-            Arguments.of(UPDATE, OTHER, PRIVATE, true, false, false, ACCESS_DENIED),
+            Arguments.of(UPDATE, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
             // 취소: 이미 취소됐으면 시작 여부와 관계없이 통과(200), 아니면 시작 409
             Arguments.of(CANCEL, OWNER, PUBLIC, false, false, false, null),
             Arguments.of(CANCEL, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
@@ -100,17 +101,20 @@ class EventAccessTest {
             Arguments.of(CANCEL, OWNER, PUBLIC, false, true, true, null),
             Arguments.of(CANCEL, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
             Arguments.of(CANCEL, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+            Arguments.of(CANCEL, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
             // 삭제: 상태와 시작 여부를 보지 않는다
             Arguments.of(DELETE, OWNER, PUBLIC, false, true, true, null),
             Arguments.of(DELETE, OWNER, PUBLIC, false, false, true, null),
             Arguments.of(DELETE, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
             Arguments.of(DELETE, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+            Arguments.of(DELETE, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
             // 추천 입력: 수정과 같은 순서(03 §8.1). 등록자만 한다.
             Arguments.of(RECOMMEND, OWNER, PUBLIC, false, false, false, null),
             Arguments.of(RECOMMEND, OWNER, PUBLIC, false, true, true, EVENT_CANCELLED),
             Arguments.of(RECOMMEND, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
             Arguments.of(RECOMMEND, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
             Arguments.of(RECOMMEND, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+            Arguments.of(RECOMMEND, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
             // 상세: 볼 수 있으면 된다. 상태는 보지 않는다.
             Arguments.of(VIEW, OTHER, PUBLIC, false, true, true, null),
             Arguments.of(VIEW, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
@@ -137,26 +141,27 @@ class EventAccessTest {
     }
 
     @Test
-    @DisplayName("PRIVATE 열람 판정은 등록자가 아닌 사람이 PRIVATE 행사를 볼 때만 부른다")
-    void privateSeatIsConsultedOnlyForANonOwnerOfAPrivateEvent() {
-        AtomicInteger consulted = new AtomicInteger();
-
+    @DisplayName("PRIVATE 열람 판정은 등록자가 아닌 사람의 PRIVATE 상세 조회에서만 부른다")
+    void privateSeatIsConsultedOnlyWhenANonOwnerViewsAPrivateEvent() {
         for (Operation operation : Operation.values()) {
             for (UUID viewer : new UUID[] {OWNER, OTHER}) {
                 for (Visibility visibility : Visibility.values()) {
+                    CanViewPrivateEvent seat = mock(CanViewPrivateEvent.class);
+
                     try {
-                        operation.admit(event(visibility, false), viewer, (e, v) -> {
-                            consulted.incrementAndGet();
-                            return false;
-                        }, BEFORE_START);
+                        operation.admit(event(visibility, false), viewer, seat, BEFORE_START);
                     } catch (BusinessException expected) {
                         // 거절은 표가 본다
+                    }
+
+                    if (operation == VIEW && viewer.equals(OTHER) && visibility == PRIVATE) {
+                        verify(seat).canView(any(), eq(OTHER));
+                    } else {
+                        verifyNoInteractions(seat);
                     }
                 }
             }
         }
-
-        assertThat(consulted.get()).isEqualTo(Operation.values().length); // 연산마다 (OTHER, PRIVATE) 한 번
     }
 
     @Test
