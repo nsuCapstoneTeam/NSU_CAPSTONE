@@ -42,8 +42,8 @@ class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationT
     private static final Path LOCATION =
             Path.of(System.getProperty("java.io.tmpdir"), "nsu89-prebody-" + UUID.randomUUID());
 
-    /** max-swallow-size 기본값(2MiB)보다 크고 요청 상한(36MiB)보다 작다 */
-    private static final byte[] LARGE = new byte[30 * 1024 * 1024];
+    /** max-swallow-size 기본값(2MiB)보다 크고 요청 상한(36MiB)보다 작다. 정적 배열로 두면 전체 테스트 끝까지 힙에 남는다. */
+    private static final int LARGE_BYTES = 30 * 1024 * 1024;
 
     @LocalServerPort
     int port;
@@ -122,7 +122,8 @@ class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationT
                 .header(
                         "Content-Type",
                         "multipart/form-data; boundary=" + MultipartFormPartsTomcatIntegrationTest.Body.BOUNDARY)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(validUpload(LARGE).bytes()));
+                .POST(HttpRequest.BodyPublishers.ofByteArray(
+                        validUpload(new byte[LARGE_BYTES]).bytes()));
         if (caller != null) {
             request.header("Authorization", bearer(caller));
         }
