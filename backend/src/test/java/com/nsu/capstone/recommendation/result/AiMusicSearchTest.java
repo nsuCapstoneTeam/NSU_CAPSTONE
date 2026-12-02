@@ -301,6 +301,17 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    /** 상한을 넘는 오류 본문은 읽지 않은 것으로 본다. retryable을 모르므로 500은 다시 보내지 않는다. */
+    @Test
+    void ignoresWhatAnOversizedErrorBodySays() {
+        ai.respond(500, error(true) + " ".repeat(1024 * 1024));
+        ai.respond(200, ranking(first, second));
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     @Test
     void logsEveryFailedAttemptAndOneErrorWithoutAnythingTheAiSent() {
         ai.respond(503, "{\"code\":\"MODEL_BUSY\",\"message\":\"MARKER-message\",\"retryable\":true}");

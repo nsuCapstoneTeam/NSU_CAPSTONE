@@ -5,6 +5,8 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.global.logging.RequestIdInterceptor;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
@@ -12,6 +14,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -26,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -196,7 +200,9 @@ class AiMusicSearch implements AutoCloseable {
                 .body(body)
                 .exchange((request, response) -> {
                     if (!response.getStatusCode().is2xxSuccessful()) {
-                        ErrorBody error = errorBody(response.getBody().readAllBytes(), attemptStartedAt);
+                        ErrorBody error = boundedBody(response)
+                                .map(read -> errorBody(read, attemptStartedAt))
+                                .orElse(new ErrorBody(null, "UNKNOWN"));
                         return new Attempt.Failed(
                                 new AiRetryPolicy.Failure.HttpError(
                                         response.getStatusCode().value(),
@@ -205,14 +211,22 @@ class AiMusicSearch implements AutoCloseable {
                                 error.code(),
                                 null);
                     }
-                    byte[] received = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
-                    if (received.length > MAX_BODY_BYTES) {
-                        // 닫지 않으면 응답을 닫을 때 남은 본문을 끝까지 읽는다.
-                        response.getBody().close();
-                        throw new InvalidAiResponseException("AI 응답 본문이 1 MiB를 넘는다");
-                    }
+                    byte[] received = boundedBody(response)
+                            .orElseThrow(() -> new InvalidAiResponseException("AI 응답 본문이 1 MiB를 넘는다"));
                     return new Attempt.Ranked(Ranking.fromAi(sent, parse(received), resultLimit));
                 });
+    }
+
+    /** 본문이 상한을 넘으면 거기서 읽기를 멈추고 빈 값이다. */
+    private static Optional<byte[]> boundedBody(ClientHttpResponse response) throws IOException {
+        InputStream stream = response.getBody();
+        byte[] body = stream.readNBytes(MAX_BODY_BYTES + 1);
+        if (body.length <= MAX_BODY_BYTES) {
+            return Optional.of(body);
+        }
+        // 닫지 않으면 응답을 닫을 때 남은 본문을 끝까지 읽는다.
+        stream.close();
+        return Optional.empty();
     }
 
     /** 다시 보낼 수 있으면 돌아오고, 아니면 던진다. */
