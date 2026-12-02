@@ -55,7 +55,7 @@
 | S1 | `APP_ENVIRONMENT=DEMO`, `SPRING_PROFILES_ACTIVE=demo`(이전 버전 롤백용) | [backend README "실명 본인확인 설정"](../../backend/README.md#실명-본인확인-설정-nsu-105), NSU-129 본문 | NSU-151 | 서버가 뜬다 | |
 | S2 | `IDENTITY_VERIFICATION_PROVIDER=PORTONE_TEST`, `PORTONE_*` 다섯 값, `IDENTITY_NAME_ENCRYPTION_KEY`. 채널 검사 값은 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "채널 검사" | 같은 README 절 | NSU-151 | 아래 PortOne 조회가 `404`. 리허설에서 KCP 테스트 본인확인 한 건 | |
 | S3 | 비밀 값은 AWS Systems Manager Parameter Store 표준 SecureString에 둔다. 저장소·문서·Slack·로그·이미지에 남기지 않는다 | [ADR 01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "이름 암호화 키" | NSU-151 | NSU-151 AC | |
-| S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 가입 화면의 `REQUIRED_TERM_VERSIONS`와 **같은 배포**로 낸다 | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md) | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
+| S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 가입 화면의 `REQUIRED_TERM_VERSIONS`와 **같은 배포**로 낸다. 값 형식은 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1` | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md) | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
 | S5 | `music.registry.provider=DEMO`와 가상 값 속성 4개(`music.registry.demo.registration-number`·`.classification`·`.title`·`.holder-name`). 환경 변수 이름은 NSU-129 본문의 `MUSIC_REGISTRY_DEMO_*`이고, NSU-89 PR의 backend README로 다시 확인한다. 번호는 `DEMO-`로 시작, 분류는 음악, 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-151 | 서버가 뜨고 대본 4단계가 통과한다 | |
 | S6 | `VERIFICATION_SLACK_WEBHOOK_URL` | [backend README "가입 인증 알림과 시간 설정"](../../backend/README.md#가입-인증-알림과-시간-설정) | NSU-151 | 80% 알림이 `#dev`에 한 번 온다(§3.2) | |
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
@@ -88,6 +88,14 @@ A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. �
 |---|---|---|---|---|---|
 | F1 | 시연 서버 화면은 `VITE_AUTH_API=server`로 빌드한다. 설정이 없거나 `demo`면 화면이 API를 부르지 않는 체험 모드로 돈다 | [frontend/.env.example](../../frontend/.env.example), `auth-api.js`의 `AUTH_API_MODE` | NSU-152 | 가입 화면에 "체험 모드예요" 안내가 없고 가입 요청이 `/api`로 나간다 | |
 | F2 | 빌드한 화면(`frontend/dist`)은 nginx가 `/api`와 같은 출처로 내보내고, 모든 화면 주소에 `index.html`을 돌려준다. 다른 출처에서 내보내지 않는다(`routes.js` 주석이 적은 `frontend/vercel.json`은 저장소에 없다) | [routes.js](../../frontend/src/routes.js) 주석, ADR 00 "공개 시작 조건" | NSU-152 | `/signup/artist`에서 새로고침해도 화면이 보인다 | |
+| F3 | 약관·처리방침의 자리표시자가 모두 채워진 커밋을 배포한다. AWS 리전이 국외면 `overseas-transfer` 약관과 처리방침에 더한다 | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-129(값), NSU-152(배포) | 아래 명령 | |
+
+F3 확인 명령. 첫 줄이 실패하면 가입 화면이 아직 계약을 따르지 않는 커밋이다. 둘째 줄은 결과가 0줄이어야 한다.
+
+```bash
+git cat-file -e <배포 커밋>:frontend/src/features/auth/signup-terms.js
+git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정보 보호책임자|SMS 업체 법인명|AWS 리전|서버 호스팅 업체)>' <배포 커밋> -- frontend/src/features/auth/signup-terms.js
+```
 
 ## 3. 리허설 계획
 
@@ -105,7 +113,7 @@ A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. �
 - [ ] NSU-127, NSU-89, NSU-128이 `main`에 머지됐다.
 - [ ] 그 `main`이 시연 서버에 배포됐고 §2를 확인했다.
 - [ ] 서버가 외부에서 접속되면 NSU-158이 배포됐다(§1 관문 A).
-- [ ] 배포하는 `main`의 가입 화면이 [가입 계약](../api/signup-terms-and-send-limits.md)을 따른다. 2026-12-02 `main`의 화면은 없어진 약관 `PUT`을 부르고 세션 생성에 `agreements`를 보내지 않아, 화면 이메일 가입이 `400`이 된다(코드로 확인, 실행하지 않음). NSU-129가 고친다.
+- [ ] 배포하는 `main`의 가입 화면이 [가입 계약](../api/signup-terms-and-send-limits.md)을 따른다. 2026-12-02 `main`의 화면은 없어진 약관 `PUT`을 부르고 세션 생성에 `agreements`를 보내지 않아, 화면 이메일 가입이 `400`이 된다(코드로 확인, 실행하지 않음). NSU-129가 고친다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)).
 - [ ] 시드가 A, 예비 A', B(곡 두 개), EVENT_PARTNER, PRIVATE·PUBLIC 행사를 만든다(NSU-129, NSU-89 머지 뒤 작성).
 - [ ] 발표자 준비물이 있다([시연 대본](./demo_script.md) "준비물").
 
@@ -145,9 +153,9 @@ Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인�
 | Redis `maxmemory`·`noeviction` | D1 | 확인 전 |
 | 신뢰 프록시의 클라이언트 IP, 직접 접근 차단, OAuth HTTPS redirect | N2·N3 | 확인 전 |
 | 시드 계정의 무작위 비밀번호 | A2 | 시드 미작성 |
-| 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구와 가입 화면은 NSU-129 | 문구·화면 미구현(§3.1) |
-| 열람·정정·삭제 요청 창구(처리방침) | NSU-129 | 미작성. 창구 메일 `<처리방침 창구 메일>`은 결정 대기 |
+| 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구와 가입 화면은 NSU-129 | 설계([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)), 화면 미구현(§3.1) |
+| 열람·정정·삭제 요청 창구(처리방침) | NSU-129 | 초안(ADR demo_environment/00 부록 B), 화면 미구현. 창구 메일 `<처리방침 창구 메일>`은 결정 대기. 자리표시자 확인은 F3 |
 | 초기화 날짜 | NSU-129 | 평가 일정 미정. `<초기화 날짜>`를 채워야 알릴 수 있다 |
 | [초기화 runbook](./demo_reset.md) | NSU-129 | 초안 |
-| 시연 환경 배너 | NSU-129 | 미구현 |
+| 시연 환경 배너 | NSU-129 | 설계(ADR demo_environment/00 5번), 미구현 |
 | 검색창 즉시 추천의 요청 제한 | NSU-122 | Todo |
