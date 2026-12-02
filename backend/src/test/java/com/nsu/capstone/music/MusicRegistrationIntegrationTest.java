@@ -145,6 +145,15 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 403, "IDENTITY_NAME_UNAVAILABLE");
     }
 
+    @Test
+    void 정지된_계정은_곡_식별자를_보기_전에_403_ACCESS_DENIED다() throws Exception {
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+
+        HttpResponse<String> response = submit(artist, "not-a-uuid", registration(NUMBER, PDF));
+
+        assertRejected(response, 403, "ACCESS_DENIED");
+    }
+
     private void assertRejected(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);

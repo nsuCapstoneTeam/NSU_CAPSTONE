@@ -28,6 +28,7 @@ class CopyrightRegistrations {
     private final Duration writeWait;
 
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
+        requireActiveArtist(artistId);
         UUID songId = UUID.fromString(musicId);
         RegistrationForm form = RegistrationForm.parse(parts.read());
         RegistryMatchIdentity.Named identity = namedIdentity(artistId);
