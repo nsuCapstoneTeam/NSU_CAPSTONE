@@ -285,6 +285,23 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
     }
 
     @Test
+    void 키_조회와_키가_샜을_때_SQL은_그_키의_기록을_돌려준다() {
+        register("octocat");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+        UUID keyId = onlyKeyId();
+        UUID requestId = UUID.randomUUID();
+        insertRecord("GET /api/admin/v1/artists/{artistId}", requestId, "2026-12-01T10:30:00+09:00");
+
+        AdminRunbook.Output keys = runbook.run("키 조회", Map.of("login", quoted("octocat")));
+        AdminRunbook.Output leaked = runbook.run("키가 샜을 때", Map.of("key_id", quoted(keyId)));
+
+        assertThat(keys.stderr()).isEmpty();
+        assertThat(keys.stdout()).contains(keyId.toString(), "(1 row)");
+        assertThat(leaked.stderr()).isEmpty();
+        assertThat(leaked.stdout()).contains(requestId.toString());
+    }
+
+    @Test
     void 운영자_등록_SQL은_운영자를_등록한다() {
         AdminRunbook.Output output = runbook.run("운영자 등록 SQL", Map.of("login", quoted("octocat")));
 
