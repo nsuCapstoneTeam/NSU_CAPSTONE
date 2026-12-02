@@ -249,6 +249,39 @@ class AiMusicSearchTest {
         assertThat(rechecks).hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<html>busy</html>",
+                "",
+                "[]",
+                "{}",
+                "{\"resultVersion\":\"v1\"}",
+                "{\"resultVersion\":\"v1\",\"results\":{}}",
+                "{\"resultVersion\":1,\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[null]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":7,\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"not-a-uuid\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":\"3\",\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3.5,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":\"1\",\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":4294967297,\"musicSimilarity\":90,\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":\"90\",\"details\":null}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":{}}]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"0197c1c4-0000-7000-8000-000000000000\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}"
+            })
+    void reportsA2xxResponseThatBreaksTheContractAsUnavailableWithoutResending(String body) {
+        ai.respond(200, body.formatted(first.musicId()));
+
+        assertThatThrownBy(() -> search.search(QUERY, List.of(first), limit -> true))
+                .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                        .isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     private void useShortReadTimeout() {
         search.close();
         search = AiMusicSearch.create(new AiSearchProperties(

@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -126,7 +127,7 @@ class AiMusicSearch implements AutoCloseable {
         long attemptStartedAt = ticker.nanoTime();
         try {
             return exchange(body, sent, attemptStartedAt);
-        } catch (ResourceAccessException | JacksonException failure) {
+        } catch (ResourceAccessException | JacksonException | InvalidAiResponseException failure) {
             return new Attempt.Failed(
                     readDeadlinePassed(attemptStartedAt) ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure));
         }
@@ -256,18 +257,38 @@ class AiMusicSearch implements AutoCloseable {
         record Failed(AiRetryPolicy.Failure failure) implements Attempt {}
     }
 
-    private static WireResponse parse(byte[] body) throws IOException {
+    /** 필수 키가 없거나 타입이 다르면 계약 위반이다. Jackson의 기본 변환은 문자열 "3"도 숫자로 읽으므로 타입을 직접 확인한다. */
+    private static WireResponse parse(byte[] body) {
         JsonNode root = JsonMapper.shared().readTree(body);
         List<WireResult> results = new ArrayList<>();
-        for (JsonNode result : root.get("results")) {
+        for (JsonNode result : require(root.get("results"), JsonNode::isArray)) {
             results.add(new WireResult(
-                    UUID.fromString(result.get("musicId").asString()),
-                    result.get("audioRevision").asLong(),
-                    result.get("rank").asInt(),
-                    result.get("musicSimilarity").asDouble(),
+                    musicId(require(result.get("musicId"), JsonNode::isString).asString()),
+                    require(result.get("audioRevision"), value -> value.isIntegralNumber() && value.canConvertToLong())
+                            .asLong(),
+                    require(result.get("rank"), value -> value.isIntegralNumber() && value.canConvertToInt())
+                            .asInt(),
+                    require(result.get("musicSimilarity"), JsonNode::isNumber).asDouble(),
                     result.get("details")));
         }
-        return new WireResponse(root.get("resultVersion").asString(), results);
+        return new WireResponse(
+                require(root.get("resultVersion"), JsonNode::isString).asString(), results);
+    }
+
+    private static JsonNode require(JsonNode value, Predicate<JsonNode> hasExpectedType) {
+        if (value == null || !hasExpectedType.test(value)) {
+            throw new InvalidAiResponseException("AI 응답에 필수 값이 없거나 타입이 다르다");
+        }
+        return value;
+    }
+
+    private static UUID musicId(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException notUuid) {
+            // 원인 예외의 메시지에는 AI가 보낸 값이 들어 있어 잇지 않는다.
+            throw new InvalidAiResponseException("AI 응답의 musicId가 UUID가 아니다");
+        }
     }
 
     record WireRequest(String canonicalText, List<WireCandidate> candidates) {
