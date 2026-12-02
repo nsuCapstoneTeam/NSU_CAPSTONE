@@ -80,6 +80,18 @@ class DemoMusicSeedIntegrationTest extends EventIntegrationTestBase {
         assertRejected(exitCode, 3, 0);
     }
 
+    @Test
+    void 곡_제목이_비면_입력_오류다() throws Exception {
+        int exitCode = seed(artist.getEmail(), "  ", audioFile(lameMp3("mpeg1-stereo-60s")));
+
+        assertRejected(exitCode, 2, 0);
+    }
+
+    @Test
+    void MP3_경로에_파일이_없으면_입력_오류다() {
+        assertRejected(seed(artist.getEmail(), "시연용 곡", directory.resolve("없는-파일.mp3")), 2, 0);
+    }
+
     private int seed(String fixture) throws IOException {
         return seed(artist.getEmail(), "시연용 곡", audioFile(lameMp3(fixture)));
     }

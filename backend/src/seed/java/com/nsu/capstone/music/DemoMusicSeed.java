@@ -105,6 +105,17 @@ public final class DemoMusicSeed {
 
     /** 띄운 컨텍스트에서 곡 하나를 만들고 종료 코드를 돌려준다. */
     static int create(ApplicationContext context, String email, String title, Path audio) {
+        MusicTitle musicTitle;
+        try {
+            musicTitle = MusicTitle.of(title);
+        } catch (BusinessException invalid) {
+            log.error("곡 제목 형식이 올바르지 않다");
+            return 2;
+        }
+        if (!Files.isRegularFile(audio)) {
+            log.error("MP3 파일을 찾을 수 없다");
+            return 2;
+        }
         UUID artistId = context.getBean(JdbcClient.class)
                 .sql("SELECT id FROM users WHERE email = :email AND role = 'ARTIST'")
                 .param("email", email.strip().toLowerCase(Locale.ROOT))
@@ -117,7 +128,7 @@ public final class DemoMusicSeed {
         }
         UUID musicId;
         try {
-            musicId = createSong(context, artistId, MusicTitle.of(title), audio);
+            musicId = createSong(context, artistId, musicTitle, audio);
         } catch (BusinessException rejected) {
             log.error("시연 시드 곡을 만들지 못했다. 오류 코드: {}", rejected.getErrorCode());
             return 3;
