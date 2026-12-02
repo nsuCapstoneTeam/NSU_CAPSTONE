@@ -56,6 +56,11 @@ class RankingTest {
         assertRejected(List.of(first), response(result(otherRevision, 1, 50)));
     }
 
+    @Test
+    void rejectsTheSameSongTwice() {
+        assertRejected(List.of(first, second), response(result(first, 1, 50), result(first, 2, 40)));
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }
