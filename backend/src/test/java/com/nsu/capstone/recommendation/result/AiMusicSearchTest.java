@@ -2,6 +2,7 @@ package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.nsu.capstone.global.exception.BusinessException;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import tools.jackson.databind.json.JsonMapper;
@@ -168,6 +170,33 @@ class AiMusicSearchTest {
         assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE);
 
         assertThat(ai.requests()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock =
+                    """
+                    503 | {"retryable":false}   | 1
+                    429 | {"retryable":false}   | 1
+                    503 | {"retryable":true}    | 2
+                    503 | {}                    | 2
+                    503 | <html>busy</html>     | 2
+                    503 | {"retryable":"false"} | 2
+                    500 | {"retryable":true}    | 2
+                    500 | {"retryable":false}   | 1
+                    500 | {}                    | 1
+                    500 | {"retryable":"true"}  | 1
+                    500 | <html>oops</html>     | 1
+                    502 |                       | 1
+                    """)
+    void decidesWhetherToResendFromTheBooleanRetryableOfTheErrorBody(int status, String errorBody, int sends) {
+        ai.respond(status, errorBody == null ? "" : errorBody);
+        ai.respond(200, ranking(first, second));
+
+        catchThrowable(() -> search.search(QUERY, List.of(first, second), limit -> true));
+
+        assertThat(ai.requests()).hasSize(sends);
     }
 
     /** 기다리는 대신 시간을 앞으로 옮긴다. */

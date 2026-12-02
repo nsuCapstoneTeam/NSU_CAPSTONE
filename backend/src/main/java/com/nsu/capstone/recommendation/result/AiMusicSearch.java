@@ -24,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -122,7 +123,9 @@ class AiMusicSearch implements AutoCloseable {
                 .exchange((request, response) -> {
                     if (!response.getStatusCode().is2xxSuccessful()) {
                         return new Attempt.Failed(new AiRetryPolicy.Failure.HttpError(
-                                response.getStatusCode().value(), null, retryAfter(response.getHeaders())));
+                                response.getStatusCode().value(),
+                                retryable(response.getBody().readAllBytes()),
+                                retryAfter(response.getHeaders())));
                     }
                     return new Attempt.Ranked(
                             Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit));
@@ -181,6 +184,16 @@ class AiMusicSearch implements AutoCloseable {
 
     private Duration elapsedSince(long startedAt) {
         return Duration.ofNanos(ticker.nanoTime() - startedAt);
+    }
+
+    /** 오류 본문의 retryable. 본문을 읽을 수 없거나 boolean이 아니면 없는 것(null)으로 본다. */
+    private static Boolean retryable(byte[] errorBody) {
+        try {
+            JsonNode value = JsonMapper.shared().readTree(errorBody).get("retryable");
+            return value != null && value.isBoolean() ? value.asBoolean() : null;
+        } catch (JacksonException unreadable) {
+            return null;
+        }
     }
 
     /** Retry-After의 초 값. 헤더가 없으면 null이다. 초 수로 읽을 수 없으면 얼마나 기다려야 하는지 모르므로 마감 안에 들 수 없는 값을 준다. */
