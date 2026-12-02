@@ -41,16 +41,15 @@ record AiSearchProperties(
      */
     private static void requireBaseUrl(String baseUrl) {
         URI uri = parse(baseUrl);
-        boolean webScheme = uri != null
-                && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()));
+        boolean webScheme =
+                uri != null && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()));
         if (!webScheme
                 || uri.getHost() == null
                 || uri.getRawUserInfo() != null
                 || !uri.getRawPath().isEmpty()
                 || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
-            throw new IllegalArgumentException(
-                    "recommendation.ai.base-url은 경로와 쿼리가 없는 http 또는 https 주소여야 한다. 기본값은 없다");
+            throw new IllegalArgumentException("recommendation.ai.base-url은 경로와 쿼리가 없는 http 또는 https 주소여야 한다. 기본값은 없다");
         }
     }
 

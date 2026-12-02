@@ -63,10 +63,13 @@ class RecommendationViewTest {
                         RecommendationView.Item::similarity,
                         RecommendationView.Item::availability)
                 .containsExactly(
+                        tuple(1, first.revision().musicId(), "첫 곡", 91.5, RecommendationView.Availability.AVAILABLE),
                         tuple(
-                                1, first.revision().musicId(), "첫 곡", 91.5, RecommendationView.Availability.AVAILABLE),
-                        tuple(
-                                2, second.revision().musicId(), "둘째 곡", 80.25, RecommendationView.Availability.AVAILABLE));
+                                2,
+                                second.revision().musicId(),
+                                "둘째 곡",
+                                80.25,
+                                RecommendationView.Availability.AVAILABLE));
         RecommendationView.Item item = view.items().get(0);
         UUID artistId = music.get(first.revision().musicId()).artistId();
         assertThat(item.artistId()).isEqualTo(artistId);
@@ -97,7 +100,8 @@ class RecommendationViewTest {
         assertThat(view.items())
                 .extracting(RecommendationView.Item::rank, RecommendationView.Item::musicId)
                 .containsExactly(
-                        tuple(1, kept.revision().musicId()), tuple(2, alsoKept.revision().musicId()));
+                        tuple(1, kept.revision().musicId()),
+                        tuple(2, alsoKept.revision().musicId()));
         assertThat(view.excludedCount()).isEqualTo(6);
     }
 
@@ -115,8 +119,10 @@ class RecommendationViewTest {
     void reportsAChangedEventWhenTheFingerprintDiffersOrTheEventIsGone() {
         song("곡", 90);
 
-        assertThat(view(Optional.of(new EventFingerprint("saved"))).eventChanged()).isFalse();
-        assertThat(view(Optional.of(new EventFingerprint("changed"))).eventChanged()).isTrue();
+        assertThat(view(Optional.of(new EventFingerprint("saved"))).eventChanged())
+                .isFalse();
+        assertThat(view(Optional.of(new EventFingerprint("changed"))).eventChanged())
+                .isTrue();
         assertThat(view(Optional.empty()).eventChanged()).isTrue();
     }
 
@@ -127,7 +133,9 @@ class RecommendationViewTest {
         activate(within, NOW.minus(Duration.ofDays(90)).plusMillis(1));
         activate(reached, NOW.minus(Duration.ofDays(90)));
 
-        assertThat(view().items()).extracting(RecommendationView.Item::newArtist).containsExactly(true, false);
+        assertThat(view().items())
+                .extracting(RecommendationView.Item::newArtist)
+                .containsExactly(true, false);
     }
 
     @Test
@@ -172,8 +180,7 @@ class RecommendationViewTest {
                 FINGERPRINT,
                 1,
                 List.copyOf(items));
-        return RecommendationView.of(
-                saved, new CurrentFacts(current, music, passed, profiles, trust, NOW));
+        return RecommendationView.of(saved, new CurrentFacts(current, music, passed, profiles, trust, NOW));
     }
 
     /** 저장한 곡 하나와, 지금도 그대로 보여 줄 수 있는 현재 값을 만든다. */

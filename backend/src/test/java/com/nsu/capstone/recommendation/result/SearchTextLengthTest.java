@@ -26,7 +26,8 @@ class SearchTextLengthTest {
                     for (Vocal vocal : withNone(Vocal.values())) {
                         for (List<Genre> genres : genreTriples()) {
                             MusicConditions conditions = new MusicConditions(eventType, genres, mood, tempo, vocal);
-                            longest = Math.max(longest, Keyphrase.of(conditions).text().length());
+                            longest = Math.max(
+                                    longest, Keyphrase.of(conditions).text().length());
                         }
                     }
                 }

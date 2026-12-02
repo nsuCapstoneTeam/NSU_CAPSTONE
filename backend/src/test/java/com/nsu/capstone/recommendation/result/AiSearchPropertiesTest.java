@@ -50,12 +50,22 @@ class AiSearchPropertiesTest {
         assertThatCode(() -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(12), seconds(2), 1))
                 .doesNotThrowAnyException();
 
-        assertRefused("connect-timeout", () -> new AiSearchProperties(URL, seconds(0), seconds(10), seconds(25), seconds(2), 100));
-        assertRefused("read-timeout", () -> new AiSearchProperties(URL, seconds(2), seconds(-1), seconds(25), seconds(2), 100));
-        assertRefused("total-timeout", () -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(11), seconds(2), 100));
-        assertRefused("total-timeout", () -> new AiSearchProperties(URL, seconds(2), seconds(10), null, seconds(2), 100));
-        assertRefused("recheck-timeout", () -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(25), seconds(0), 100));
-        assertRefused("result-limit", () -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(25), seconds(2), 0));
+        assertRefused(
+                "connect-timeout",
+                () -> new AiSearchProperties(URL, seconds(0), seconds(10), seconds(25), seconds(2), 100));
+        assertRefused(
+                "read-timeout",
+                () -> new AiSearchProperties(URL, seconds(2), seconds(-1), seconds(25), seconds(2), 100));
+        assertRefused(
+                "total-timeout",
+                () -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(11), seconds(2), 100));
+        assertRefused(
+                "total-timeout", () -> new AiSearchProperties(URL, seconds(2), seconds(10), null, seconds(2), 100));
+        assertRefused(
+                "recheck-timeout",
+                () -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(25), seconds(0), 100));
+        assertRefused(
+                "result-limit", () -> new AiSearchProperties(URL, seconds(2), seconds(10), seconds(25), seconds(2), 0));
     }
 
     private static void assertRefused(String property, ThrowingCallable create) {
@@ -65,8 +75,7 @@ class AiSearchPropertiesTest {
     }
 
     private static AiSearchProperties withBaseUrl(String baseUrl) {
-        return new AiSearchProperties(
-                baseUrl, seconds(2), seconds(10), seconds(25), seconds(2), 100);
+        return new AiSearchProperties(baseUrl, seconds(2), seconds(10), seconds(25), seconds(2), 100);
     }
 
     private static Duration seconds(long seconds) {

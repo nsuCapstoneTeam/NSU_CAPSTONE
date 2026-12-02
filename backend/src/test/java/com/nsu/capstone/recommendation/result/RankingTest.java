@@ -3,8 +3,8 @@ package com.nsu.capstone.recommendation.result;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.music.domain.RightsBasis;
+import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.time.Instant;
 import java.util.Collections;
@@ -28,11 +28,11 @@ class RankingTest {
 
     @Test
     void keepsTheAiOrderAndCarriesTheEligibleMusic() {
-        Ranking ranking = Ranking.fromAi(List.of(first, second), response(result(second, 1, 91.2), result(first, 2, 80.0)), LIMIT);
+        Ranking ranking = Ranking.fromAi(
+                List.of(first, second), response(result(second, 1, 91.2), result(first, 2, 80.0)), LIMIT);
 
         assertThat(ranking.resultVersion()).isEqualTo("clap-v1");
-        assertThat(ranking.entries())
-                .containsExactly(new RankedMusic(second, 91.2), new RankedMusic(first, 80.0));
+        assertThat(ranking.entries()).containsExactly(new RankedMusic(second, 91.2), new RankedMusic(first, 80.0));
     }
 
     @ParameterizedTest
@@ -46,8 +46,7 @@ class RankingTest {
     void acceptsAResultVersionOfSixtyFourCharactersAndRejectsSixtyFive() {
         Ranking.fromAi(
                 List.of(first), new AiMusicSearch.WireResponse("a".repeat(64), List.of(result(first, 1, 50))), LIMIT);
-        assertRejected(
-                List.of(first), new AiMusicSearch.WireResponse("a".repeat(65), List.of(result(first, 1, 50))));
+        assertRejected(List.of(first), new AiMusicSearch.WireResponse("a".repeat(65), List.of(result(first, 1, 50))));
     }
 
     @Test
@@ -113,11 +112,12 @@ class RankingTest {
 
     @Test
     void acceptsEqualSimilaritiesAndTheBounds() {
-        Ranking ranking = Ranking.fromAi(
-                List.of(first, second), response(result(second, 1, 100), result(first, 2, 100)), LIMIT);
+        Ranking ranking =
+                Ranking.fromAi(List.of(first, second), response(result(second, 1, 100), result(first, 2, 100)), LIMIT);
 
         assertThat(ranking.entries()).extracting(RankedMusic::music).containsExactly(second, first);
-        assertThat(Ranking.fromAi(List.of(first), response(result(first, 1, 0)), LIMIT).entries())
+        assertThat(Ranking.fromAi(List.of(first), response(result(first, 1, 0)), LIMIT)
+                        .entries())
                 .hasSize(1);
     }
 
@@ -139,8 +139,7 @@ class RankingTest {
     @Test
     void rejectsAMissingResultListOrEntry() {
         assertRejected(List.of(first), new AiMusicSearch.WireResponse("clap-v1", null));
-        assertRejected(
-                List.of(first), new AiMusicSearch.WireResponse("clap-v1", Collections.singletonList(null)));
+        assertRejected(List.of(first), new AiMusicSearch.WireResponse("clap-v1", Collections.singletonList(null)));
     }
 
     @Test

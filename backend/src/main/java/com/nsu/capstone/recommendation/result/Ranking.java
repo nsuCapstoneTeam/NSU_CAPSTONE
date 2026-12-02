@@ -22,7 +22,8 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
     /** 삭제됐거나 현재 ACTIVE revision이 보낸 것과 다른 곡을 뺀다. 남은 곡의 순서가 새 rank다(02 §1.2). */
     Ranking retainActive(Map<UUID, MusicFacts> current) {
         List<RankedMusic> kept = entries.stream()
-                .filter(entry -> isStillActive(entry.revision(), current.get(entry.music().musicId())))
+                .filter(entry -> isStillActive(
+                        entry.revision(), current.get(entry.music().musicId())))
                 .toList();
         return new Ranking(resultVersion, kept);
     }
