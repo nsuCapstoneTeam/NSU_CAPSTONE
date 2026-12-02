@@ -241,6 +241,21 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 마감이_지난_요청은_잠그거나_올리지_않고_503이다() {
+        assertThatThrownBy(() -> transactions(CAP)
+                        .write(Deadline.in(Duration.ZERO), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                            scope.lockArtist(artist.getId());
+                            scope.put(ObjectKey.aiSample(UUID.randomUUID()), file(), "audio/mpeg");
+                            return "unreachable";
+                        }))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+        assertThat(store.puts).isEmpty();
+    }
+
     /** 다른 연결에서 잠금을 잡는다. 실패한 테스트가 멈추지 않게 시간이 지나면 스스로 놓는다. */
     private HeldLock hold(String lockingSql, Duration holdFor) throws SQLException {
         Connection connection = dataSource.getConnection();

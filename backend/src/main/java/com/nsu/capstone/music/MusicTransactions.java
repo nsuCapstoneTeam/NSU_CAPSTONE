@@ -44,7 +44,7 @@ class MusicTransactions {
             // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
             throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
         }
-        Scope scope = new Scope(deadline);
+        Scope scope = new Scope(deadline, busy);
         T result;
         try {
             result = body.apply(scope);
@@ -96,6 +96,8 @@ class MusicTransactions {
 
         private final Deadline deadline;
 
+        private final ErrorCode busy;
+
         /** 이 트랜잭션이 올린 객체. 응답을 잃은 PUT도 객체가 생겼을 수 있어 올리기 전에 기록한다. */
         private final List<ObjectKey> created = new ArrayList<>();
 
@@ -127,8 +129,13 @@ class MusicTransactions {
 
         /** lock_timeout은 잠금 시도마다 새로 재므로, 시도마다 마감까지 남은 시간만 준다. */
         private void limitLockWait() {
+            long remaining = deadline.remainingMillis();
+            if (remaining <= 0) {
+                // 0은 PostgreSQL에서 상한 없음이므로 걸지 않고 끝낸다
+                throw new BusinessException(busy);
+            }
             jdbc.sql("SELECT set_config('lock_timeout', :limit, true)")
-                    .param("limit", deadline.remainingMillis() + "ms")
+                    .param("limit", remaining + "ms")
                     .query(String.class)
                     .single();
         }
