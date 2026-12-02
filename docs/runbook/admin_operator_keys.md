@@ -23,9 +23,9 @@
 2. 해시와 아이디를 SQL 실행자에게 준다. 해시만으로는 인증할 수 없다.
 3. "입력값 확인"을 한다.
 4. "키 발급 SQL"을 실행하고, 돌려받은 키 ID를 작업 메모에 적는다.
-5. 운영자가 키를 만든 창에서 "터널로 확인"을 한다(새 키).
-6. 교체라면 이전 키를 "키 폐기"로 폐기한다. 그다음 키체인의 이전 키로 "터널로 확인"을 해서 401이 나오는지 본다.
-7. 새 키를 키체인에 저장하고(교체면 덮어쓴다) 셸 변수를 지운다.
+5. 운영자가 돌려받은 키 ID로 "키체인에 저장"을 한다. 저장한 값을 다시 읽어 맞을 때만 셸 변수를 지운다.
+6. 운영자가 새 키의 키체인 항목으로 "터널로 확인"을 한다. 성공 판정이 나오지 않으면 여기서 멈춘다. 교체라도 이전 키를 폐기하지 않는다.
+7. 교체라면 이전 키를 "키 폐기"로 폐기한다. 이전 키의 항목으로 "터널로 확인"을 해서 401을 보고, 이전 키의 키체인 항목을 지운다(`security delete-generic-password -s nsu-admin-key -a <아이디>/<이전 키 ID>`).
 
 ### 키 폐기
 
@@ -70,13 +70,21 @@ printf %s "$KEY" | wc -c                                            # 50이어�
 printf %s "$KEY" | openssl dgst -sha256 -hex | awk '{print $NF}'    # 이 64자 해시만 SQL 실행자에게 준다
 ```
 
-- 키는 이 셸 창의 변수 `KEY`에만 있다. "터널로 확인"을 마칠 때까지 창을 닫지 않는다.
-- 확인이 끝나면 키체인에 저장하고 변수를 지운다. 교체라면 이전 키를 폐기하고 401을 확인한 뒤 같은 이름 항목을 덮어쓴다(`-U`).
+- 키는 키체인에 저장할 때까지 이 셸 창의 변수 `KEY`에만 있다. 키 ID를 받아 저장할 때까지 창을 닫지 않는다.
+- 키 원문은 어떤 명령의 인자로도 넘기지 않는다. 같은 노트북의 다른 프로세스가 명령행 인자를 볼 수 있다. `printf`는 셸 내장 명령이라 프로세스 목록에 나오지 않고, 파이프로 넘긴 값도 나오지 않는다.
+
+## 키체인에 저장 (운영자 노트북, 키 ID를 받은 뒤)
+
+키체인 항목은 키마다 따로 둔다(계정 이름 `<아이디>/<키 ID>`). 교체 중에도 이전 키 항목을 덮지 않는다.
 
 ```bash
-security add-generic-password -U -s nsu-admin-key -a <내 GitHub 아이디> -w "$KEY"
-unset KEY
+ITEM='<내 GitHub 아이디>/<키 ID>'
+printf 'add-generic-password -s nsu-admin-key -a %s -w %s\n' "$ITEM" "$KEY" | security -i
+[ "$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w)" = "$KEY" ] && unset KEY && echo saved
 ```
+
+- `saved`가 나오면 저장한 값을 다시 읽어 맞춘 것이고, 셸 변수도 지웠다.
+- `saved`가 나오지 않으면 `KEY`가 남아 있다. 창을 닫지 않고 원인을 찾는다. 이전 키는 폐기하지 않는다.
 
 ## 운영자 등록 SQL
 
@@ -109,6 +117,7 @@ SELECT uuidv7(), o.login, decode(:'digest', 'hex'), now(), now() + make_interval
 FROM admin_operators o
 WHERE o.login = :'login'
   AND o.disabled_at IS NULL
+FOR SHARE OF o
 RETURNING id, operator_login, expires_at;
 COMMIT;
 ```
@@ -117,6 +126,7 @@ COMMIT;
 - `INSERT 0 0`이면 그 아이디의 운영자가 없거나 비활성화됐다. 아이디의 대소문자를 확인한다.
 - 해시가 16진수가 아니거나 64자가 아니면, 같은 해시가 이미 있으면, `days`가 90보다 크면 DB가 거절한다.
 - `created_at`과 `expires_at`은 같은 기준 시각(`now()`, 트랜잭션 시작)에서 계산한다. 90일 상한 CHECK를 정확히 맞추려는 것이다.
+- `FOR SHARE OF o`는 운영자 행을 잠근다. 같은 때 "운영자 비활성화 SQL"이 돌면 둘 중 하나가 커밋될 때까지 다른 쪽이 기다린다. 발급이 먼저면 비활성화의 둘째 UPDATE가 새 키도 폐기하고, 비활성화가 먼저면 발급은 `INSERT 0 0`이다. 비활성 운영자에게 폐기되지 않은 키가 남지 않는다.
 
 ## 키 조회
 
@@ -176,13 +186,16 @@ COMMIT;
 # 창 하나: 노트북 18081 → 서버 루프백의 관리자 포트(서버의 ADMIN_SERVER_PORT 값)
 ssh -N -L 18081:127.0.0.1:<관리자 포트> <서버>
 
-# 키를 만든 창(변수 KEY가 있는 창): 없는 아티스트 ID로 부른다
-curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $KEY" \
-  http://127.0.0.1:18081/api/admin/v1/artists/00000000-0000-0000-0000-000000000000
+# 다른 창: 확인할 키의 키체인 항목으로 없는 아티스트 ID를 부른다. 키는 표준 입력으로 curl에 넘긴다
+ITEM='<내 GitHub 아이디>/<키 ID>'
+security find-generic-password -s nsu-admin-key -a "$ITEM" -w \
+  | sed 's/^/Authorization: Bearer /' \
+  | curl -s -H @- -w '\n%{http_code}\n' \
+    http://127.0.0.1:18081/api/admin/v1/artists/00000000-0000-0000-0000-000000000000
 ```
 
-- 키체인의 키(교체 때 이전 키)로 확인할 때는 변수 이름을 바꿔 새 키를 덮지 않는다: `OLD_KEY=$(security find-generic-password -s nsu-admin-key -a <내 GitHub 아이디> -w)`로 넣고, 위 curl의 `$KEY`를 `$OLD_KEY`로 바꿔 부른 뒤 `unset OLD_KEY`.
-- `404`면 키가 인증된 것이다(`ARTIST_NOT_FOUND`). 이 확인도 접속기록 한 행을 남긴다.
+- 성공은 하나뿐이다: 마지막 줄이 `404`이고 그 위 본문의 `code`가 `ARTIST_NOT_FOUND`다. 이 확인도 접속기록 한 행을 남긴다.
+- `404`인데 본문이 비었으면 공개 포트에 닿은 것이다. 터널의 서버 쪽 포트를 확인한다. 성공이 아니다.
 - `401`이면 키가 인증되지 않았다. 해시를 잘못 넘겼거나, 키가 폐기·만료됐거나, 운영자가 비활성화됐다.
 - 연결이 안 되면 터널과 관리자 포트 설정을 확인한다. 공개 주소(nginx)로는 관리자 API에 닿지 않는다.
 
@@ -194,12 +207,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $KEY" \
 ```sql
 \set key_id '00000000-0000-0000-0000-000000000000'
 
+-- 이 키로 남은 요청 수, 조회한 아티스트 수, 처음과 마지막 시각
+SELECT count(*) AS requests, count(DISTINCT subject_user_id) AS subjects, min(occurred_at), max(occurred_at)
+FROM admin_access_records
+WHERE api_key_id = (:'key_id')::uuid;
+
+-- 전체 기록
 SELECT occurred_at, route, subject_user_id, request_id
 FROM admin_access_records
 WHERE api_key_id = (:'key_id')::uuid
-ORDER BY occurred_at DESC
-LIMIT 200;
+ORDER BY occurred_at, id;
 ```
+
+- 마지막 SQL은 그 키의 기록을 모두 돌려준다. 키 하나는 최대 90일이라 행 수가 한정된다. 앞의 `requests`와 돌려받은 행 수가 같은지 본다.
 
 ## 접속기록 점검 (월 1회)
 

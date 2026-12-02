@@ -68,11 +68,12 @@
 - `page`·`size`가 숫자가 아니어도 Spring 표준 `ProblemDetail`이 아니라 `VALIDATION_ERROR`다.
 - 요청 본문 상한(`413`)의 자리는 00 §12가 정한다. 이 표에는 적지 않는다.
 - 관리자 포트의 `/api/admin/**` 중 없는 경로와 지원하지 않는 메서드는 00 §8 예외(Spring MVC 표준 4xx)를 따른다. 상태 코드(`404`, `405`)만 계약이고 본문 형식은 계약이 아니다. 키 인증(순서 2) 다음에 판정하므로 키가 없으면 401이다. 처리할 엔드포인트가 없어 접속기록을 남기지 않는다. 이 동작은 구현의 첫 테스트로 확인한다(ADR admin_system/00 "구현의 첫 테스트로 확인할 것"). 결과가 다르면 이 절을 고친다.
+- `HEAD`는 Spring MVC가 같은 경로의 `GET` 핸들러로 처리한다. `GET`과 같은 상태 코드를 본문 없이 돌려주고, 접속기록을 `HEAD <경로 패턴>`으로 남긴다. `OPTIONS`는 Spring MVC 표준 응답(`200`, `Allow` 헤더)이고 상태 코드만 계약이다. 관리자 핸들러를 실행하지 않아 접속기록을 남기지 않는다. 둘 다 키 인증(순서 2)을 먼저 한다.
 
 ### 1.5 접속기록
 
 - 관리자 엔드포인트를 처리하기 전에 요청마다 접속기록 한 행을 DB에 커밋한다. 기록하지 못하면 엔드포인트를 처리하지 않고 `500 INTERNAL_SERVER_ERROR`다.
-- 남기는 것: 운영자, 키 ID, 요청 ID(§1.6), 시각, 수행 업무(메서드와 경로 패턴, 예: `GET /api/admin/v1/artists/{artistId}`), 대상 아티스트(경로의 `artistId`가 §2의 형식에 맞을 때).
+- 남기는 것: 운영자, 키 ID, 요청 ID(§1.6), 시각, 수행 업무(메서드와 경로 패턴, `HEAD` 포함, 예: `GET /api/admin/v1/artists/{artistId}`), 대상 아티스트(경로의 `artistId`가 §2의 형식에 맞을 때).
 - 인증에 실패한 요청(401)과 공개 포트의 404는 남기지 않는다. 형식이 틀린 `artistId`(400)는 대상 없이 남긴다.
 - 접속지(IP)는 SSH 접속 기록이 맡는다. 앱이 보는 주소는 터널 끝(`127.0.0.1`)이다.
 - 접속기록을 조회하는 API는 없다. 점검은 runbook SQL로 한다.
@@ -193,7 +194,7 @@ DB가 관여하는 경우(접속기록, 키 상태, 정렬, 페이지, 스냅샷
 | 인증 | 헤더 없음, `Basic`, 빈 `Bearer`, `nsuadm_`이 없는 값, 길이가 틀린 값, 모르는 키, 만료된 키(`Clock`을 옮김), 폐기 UPDATE 바로 다음 요청, 비활성 운영자의 키, ARTIST·EVENT_PARTNER JWT는 모두 `401 AUTHENTICATION_REQUIRED`다. `?access_token=`과 폼 본문의 키도 401이다. 관리자 키로 부른 사용자 API(`/api/v1/me/events` 등)는 401이다. 어느 응답에도 `Set-Cookie`가 없다 |
 | 접속기록 | 200 응답 하나에 행 하나가 생기고 운영자, 키 ID, 요청 ID, 경로 패턴, 대상, 시각이 맞다. 응답의 `X-Request-Id`가 행의 요청 ID와 같다. 형식이 틀린 `artistId`(400)는 대상이 `null`인 행, 없는 아티스트(404)는 대상이 있는 행을 남긴다. 401은 행을 남기지 않는다. 저장이 실패하면 500이고 조회가 일어나지 않는다 |
 | 검사 순서 | 형식이 틀린 `artistId`는 키가 없으면 401, 있으면 `INVALID_ARTIST_ID`다. 형식이 틀린 `artistId`와 `size=0`을 함께 보내면 `INVALID_ARTIST_ID`다. `size=abc`는 `ProblemDetail`이 아니라 `VALIDATION_ERROR`다. `page=-1`, `size=0`, `size=101`은 `VALIDATION_ERROR`, `size=100`은 통과다. 없는 ID와 EVENT_PARTNER의 ID는 `ARTIST_NOT_FOUND`다. 축약형 `1-2-3-4-5`는 `INVALID_ARTIST_ID`이고 접속기록의 대상이 `null`이다 |
-| 없는 경로·메서드 | 관리자 키로 부른 `/api/admin/v1/unknown`은 404, `POST /api/admin/v1/artists/{artistId}`는 405이고 둘 다 접속기록이 없다. 키 없이 부르면 401이다 |
+| 없는 경로·메서드 | 관리자 키로 부른 `/api/admin/v1/unknown`은 404, `POST /api/admin/v1/artists/{artistId}`는 405이고 둘 다 접속기록이 없다. 키 없이 부르면 401이다 관리자 키로 보낸 `HEAD /api/admin/v1/artists/{artistId}`는 `GET`과 같은 상태이고 `HEAD` 접속기록 한 행을 남긴다. `OPTIONS`는 `200`이고 기록이 없다. GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS·TRACE 어느 메서드도 `500`이 아니다 |
 | 시작 검사 | 관리자 포트가 공개 포트와 같거나 1~65535 밖이면 컨텍스트가 시작하지 않는다 |
 | 계정 상태 | `ACTIVE`, `SUSPENDED`, `WITHDRAWN` 아티스트가 모두 200이고 `accountStatus`가 그 값이다 |
 | 요약 | 필드 이름과 모양이 §3과 정확히 같다. 증빙을 `OFFICIAL_ACTIVITY`, `BUSINESS_REGISTRATION` 순서로 넣어도 응답은 §3 순서다. 연결이 YouTube·Spotify 둘이면 그 순서다. 없으면 `[]`다. `lastConfirmedAt`이 마지막 확인 시각이다. 시각은 `+09:00` 초 단위다. 대문자로 보낸 `artistId`가 소문자로 나온다 |
@@ -208,8 +209,11 @@ DB가 관여하는 경우(접속기록, 키 상태, 정렬, 페이지, 스냅샷
 터널을 연 노트북에서 부른다(runbook). 아래 `18081`은 터널의 노트북 쪽 포트다.
 
 ```bash
-curl -s -H "Authorization: Bearer $ADMIN_KEY" \
-  http://127.0.0.1:18081/api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60
+ITEM='<내 GitHub 아이디>/<키 ID>'   # 키체인 항목 이름(runbook "키체인에 저장")
+admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다
+  security find-generic-password -s nsu-admin-key -a "$ITEM" -w | sed 's/^/Authorization: Bearer /' | curl -s -H @- "$1"
+}
+admin_get http://127.0.0.1:18081/api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60
 ```
 
 ```json
@@ -226,8 +230,7 @@ curl -s -H "Authorization: Bearer $ADMIN_KEY" \
 ```
 
 ```bash
-curl -s -H "Authorization: Bearer $ADMIN_KEY" \
-  "http://127.0.0.1:18081/api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60/evidence-events?page=0&size=20"
+admin_get "http://127.0.0.1:18081/api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60/evidence-events?page=0&size=20"
 ```
 
 ```json

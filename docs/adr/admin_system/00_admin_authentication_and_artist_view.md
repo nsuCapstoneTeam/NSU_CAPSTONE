@@ -210,11 +210,14 @@
 # 1) 창 하나에서 터널을 연다. 노트북 18081 → 서버 루프백 8081
 ssh -N -L 18081:127.0.0.1:8081 <서버>
 
-# 2) 다른 창에서 키를 꺼내 부른다. 키는 노트북 키체인에만 있다
-ADMIN_KEY="$(security find-generic-password -s nsu-admin-key -w)"
-curl -s -H "Authorization: Bearer $ADMIN_KEY" http://127.0.0.1:18081/api/admin/v1/artists/<artistId>
-curl -s -H "Authorization: Bearer $ADMIN_KEY" "http://127.0.0.1:18081/api/admin/v1/artists/<artistId>/evidence-events?page=0&size=20"
-curl -s -H "Authorization: Bearer $ADMIN_KEY" http://127.0.0.1:18081/api/admin/v1/artists/<artistId>/external-account-events
+# 2) 다른 창에서 부른다. 키는 노트북 키체인에만 있고, 명령행 인자가 아니라 표준 입력으로 curl에 간다
+ITEM='<내 GitHub 아이디>/<키 ID>'   # 키체인 항목 이름(runbook "키체인에 저장")
+admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다
+  security find-generic-password -s nsu-admin-key -a "$ITEM" -w | sed 's/^/Authorization: Bearer /' | curl -s -H @- "$1"
+}
+admin_get http://127.0.0.1:18081/api/admin/v1/artists/<artistId>
+admin_get "http://127.0.0.1:18081/api/admin/v1/artists/<artistId>/evidence-events?page=0&size=20"
+admin_get http://127.0.0.1:18081/api/admin/v1/artists/<artistId>/external-account-events
 ```
 
 뒤의 관리자 기능(예: NSU-193 댓글 삭제)은 기반을 고치지 않고 이렇게 쓴다.
@@ -478,7 +481,7 @@ final class AdminPortRequestMatcher implements RequestMatcher {
 final class AdminAccessRecorder implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        // 1. @AdminApi 클래스의 HandlerMethod가 아니면 그냥 통과한다
+        // 1. @AdminApi 클래스의 HandlerMethod가 아니면 그냥 통과한다(Spring이 스스로 답하는 OPTIONS 처리기 등. 관리자 데이터를 읽지 않는다)
         // 2. 인증 주체가 AdminOperator가 아니면 AccessDeniedException → 403 ACCESS_DENIED, 기록하지 않는다
         // 3. route = 메서드 + MVC가 고른 경로 패턴, subject = 경로 변수 artistId가 정규형 UUID면(parseArtistId와 같은 검사) 그 값, 아니면 null
         // 4. RequestId.current()가 비어 있으면 IllegalStateException(기록 없이 진행하지 않는다)
@@ -488,6 +491,7 @@ final class AdminAccessRecorder implements HandlerInterceptor {
 }
 ```
 
+- `route`의 메서드는 실제 요청 메서드다. Spring MVC는 `HEAD`를 같은 경로의 `GET` 핸들러로 보내므로, `route` CHECK는 `@AdminApi` 핸들러에 닿을 수 있는 메서드(GET, HEAD, POST, PUT, PATCH, DELETE)를 모두 받는다. `OPTIONS`는 Spring의 처리기가 답해 1번에서 기록 없이 지나간다. 메서드 하나씩 고치지 않고 "핸들러에 닿는 메서드 = CHECK가 받는 메서드"를 모든 메서드 표본 테스트로 지킨다.
 - 접속기록의 `id`는 `UuidV7Generator`, 시각은 앱 `Clock` 빈으로 만든다(기존 모듈과 같다).
 - 요청 ID는 `RequestId.current()`다. 서버가 만든 UUID 문자열이라 `UUID` 열에 넣는다.
 - 쓰기는 `ExternalAccountService`처럼 `TransactionTemplate`으로 경계를 드러낸다. 커넥션 풀의 auto-commit 설정에 기대지 않는다.
@@ -536,7 +540,7 @@ CREATE TABLE admin_access_records (
     route VARCHAR(200) NOT NULL,                         -- 예: GET /api/admin/v1/artists/{artistId}
     subject_user_id UUID,                                -- 대상 아티스트. 계정 파기 뒤에도 기록을 남기려고 FK를 두지 않는다
     occurred_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    CONSTRAINT ck_admin_access_records_route CHECK (route ~ '^(GET|POST|PUT|PATCH|DELETE) /api/admin/')
+    CONSTRAINT ck_admin_access_records_route CHECK (route ~ '^(GET|HEAD|POST|PUT|PATCH|DELETE) /api/admin/')
 );
 CREATE INDEX ix_admin_access_records_subject ON admin_access_records (subject_user_id, occurred_at);
 CREATE INDEX ix_admin_access_records_operator ON admin_access_records (operator_login, occurred_at);
@@ -595,10 +599,11 @@ API가 돌려주는 값과 순서는 계약 [12 §6](../../api/12_admin_artist_v
 | 백스톱: 모든 `@AdminApi` 핸들러를 사용자 인증(`JwtAuthenticationToken`, `ROLE_ARTIST`)으로 부르면 거절된다 | 7번 |
 | 관리자 요청 하나에 접속기록 한 행이 생기고 열 값이 맞다. 401과 공개 포트 404는 행을 만들지 않는다. `artistId`가 정규형 UUID가 아니면(축약형 포함) 응답은 400이고 행의 `subject_user_id`는 `null`이다 | 8번 |
 | 접속기록 저장이 실패하면 500이고 서비스와 포트가 호출되지 않는다 | 8번 |
+| 관리자 키로 GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS·TRACE를 보내도 500이 없다. `HEAD`는 `GET`과 같은 상태이고 `HEAD` 행을 남긴다. `OPTIONS`는 행을 남기지 않는다 | 8번 |
 | 바깥 트랜잭션 안에서 관리자 요청을 처리해도 접속기록은 따로 커밋된다. 조회가 실패해 롤백돼도 행이 남는다 | 8번 |
 | 기존 `@WebMvcTest` 슬라이스 3개가 고치지 않고 통과한다 | 8번 |
 | `OperatorLogin`의 허용·거절 표본이 `ck_admin_operators_login`, V12 `operator` CHECK와 같은 판정을 낸다 | 13번 |
-| runbook의 등록·발급·교체·폐기·비활성화 SQL을 실제 PostgreSQL에서 `psql -f`와 같은 경로로 돌린다. 발급한 키는 인증되고 폐기한 키는 안 된다. 폐기를 두 번 해도 바뀌는 것이 없다. 90일 넘는 키는 DB가 거절한다. runbook의 예시 값은 DB가 거절하거나(형식 밖 아이디·해시) 아무것도 바꾸지 않는다(0행) | 5번 |
+| runbook의 등록·발급·교체·폐기·비활성화 SQL을 실제 PostgreSQL에서 `psql -f`와 같은 경로로 돌린다. 발급한 키는 인증되고 폐기한 키는 안 된다. 폐기를 두 번 해도 바뀌는 것이 없다. 90일 넘는 키는 DB가 거절한다. 발급과 운영자 비활성화를 두 연결에서 겹쳐 실행해도 비활성 운영자에게 폐기되지 않은 키가 남지 않는다(발급 SQL의 `FOR SHARE OF o`). runbook의 예시 값은 DB가 거절하거나(형식 밖 아이디·해시) 아무것도 바꾸지 않는다(0행) | 5번 |
 | 증빙 거울 enum(종류, 사건, 취소 사유)이 V12 CHECK 값과 같다(`pg_get_constraintdef` 대조). 외부 계정 거울 enum은 `default` 없는 `switch`로 컴파일이 지킨다 | 10번 |
 | admin 밖 `src/main` 파일은 admin 포트를 구현하는 클래스만 admin 타입을 쓴다(리플렉션으로 확인). 두 스캔 테스트는 고치지 않고 통과한다 | 10번 |
 | 공개 `/v3/api-docs`에 `/api/admin`으로 시작하는 경로와 `Admin`으로 시작하는 스키마가 없다. `OpenApiDocsIntegrationTest`는 고치지 않고 통과한다 | 11번 |
