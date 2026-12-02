@@ -35,6 +35,7 @@
 | `EXTERNAL_ACCOUNT` | `/api/v1/me/external-accounts/**`의 5개 핸들러(작업물 후보 `GET` 포함) | 30 | 20초마다 1 | 210 | `REJECT` |
 | `COMMENT` | 댓글 작성·답글·수정·삭제(NSU-128) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `IDENTITY_VERIFICATION` | 본인확인 시작·완료(08, NSU-105) | 10 | 6분마다 1 | 20 | `REJECT` |
+| `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 
 \* 이 서버가 Redis로 세는 동안 어떤 1시간 구간에서도 넘지 않는 수다. `capacity` + 3600초 ÷ `refill-every`로 계산한다. 서버 메모리로 세는 동안(Redis 장애, 기동 직후 첫 탐침 전, 기한 초과 뒤 10초, 동시 호출 상한 거절)의 예외는 6번에 있다.
 

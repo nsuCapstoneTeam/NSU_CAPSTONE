@@ -2,6 +2,7 @@
 
 - 상태: **Proposed** (PR 리뷰에서 확정)
 - 결정일: **2026-10-20** (NSU-89 설계 세션 `51255b80`, NSU-48·89 설계 세션)
+- 보정: **2026-12-02** NSU-89 구현 설계([04](./04_music_upload_write_path.md)). M4A를 NSU-190으로 미룸, MP3 길이 측정 방법, 설정 파일 위치, 임시 파일 처리, 커밋 결과 분류의 범위를 고쳤다. 형식·길이를 파일 내용과 실제 프레임으로 검사한다는 결정의 의도는 바뀌지 않는다
 - 관련: [04 곡 API §2](../../api/04_music.md), [01 곡 권리 검증](./01_music_rights_verification.md), SSOT `AI-032`~`AI-034`·`AI-038`·`STORAGE-101`~`103`, 서버 협의 001·002·003·013·015, NSU-89·103
 
 ---
@@ -17,8 +18,8 @@
 | 곡 수 | 아티스트당 삭제하지 않은 곡 최대 3개(`51255b80` 질문 5) |
 | 저장소 | S3 비공개 버킷의 `private/ai-samples/`(`51255b80` 질문 7, `STORAGE-103`) |
 | 저장 순서 | 검사 → S3 저장 → DB 커밋(`51255b80` 질문 8). S3 저장은 업로드 트랜잭션 안에서 하고, 트랜잭션 수명은 PostgreSQL `transaction_timeout`을 2분(설정값)으로 걸어 DB가 강제한다(PostgreSQL 기본값은 0, 꺼짐). S3 원본은 커밋되지 않은 것이 확실할 때만 바로 지운다. 커밋 결과를 모르면 남기고, NSU-103의 정리 작업이 revision이 가리키지 않고 정리 유예(기본 1시간, 트랜잭션 수명보다 길게)가 지난 것을 확인한 뒤 지운다 |
-| 형식 | MP3, 또는 AAC를 담은 M4A. AAC는 코어가 AAC-LC이고 프레임이 1024샘플인 구성만 받는다(HE-AAC·HE-AACv2 포함). 샘플 표가 가리키지 않는 데이터가 있으면 거절한다. 10MiB 이하. 파일 내용으로 판별한다 |
-| 길이 측정 | MP3는 Tika `Mp3Parser`로 프레임 길이를 더한다. M4A는 오디오 트랙의 표를 직접 읽어 AAC 프레임 수 × 1024 ÷ 코어 샘플레이트로 잰다. 코어 샘플레이트는 `esds`의 AudioSpecificConfig에서 읽는다 |
+| 형식 | MP3, 또는 AAC를 담은 M4A. AAC는 코어가 AAC-LC이고 프레임이 1024샘플인 구성만 받는다(HE-AAC·HE-AACv2 포함). 샘플 표가 가리키지 않는 데이터가 있으면 거절한다. 10MiB 이하. 파일 내용으로 판별한다. **M4A는 서버 협의 013 확정과 AI decoder 변경 뒤 받는다(NSU-190, 2026-12-02 사용자 결정). 그 전에는 MP3만 받고 M4A는 `400 UNSUPPORTED_AUDIO_FORMAT`이다.** 이 문서의 M4A 규칙은 NSU-190이 쓴다 |
+| 길이 측정 | MP3는 프레임 머리를 직접 해석하며 모든 프레임을 따라가 샘플 수를 더한다. Tika는 형식 판별(`tika-core`)에만 쓴다(2026-12-02 보정, 아래 "MP3는 Tika를 쓴다"의 보정). M4A는 오디오 트랙의 표를 직접 읽어 AAC 프레임 수 × 1024 ÷ 코어 샘플레이트로 잰다. 코어 샘플레이트는 `esds`의 AudioSpecificConfig에서 읽는다 |
 | 길이 범위 | 설정값. SSOT v1.17 `AI-033`의 56~60초(경계 포함). 2026-10-20 AI 담당 동의 |
 | 다시 보낸 업로드 | 같은 아티스트의 같은 파일(SHA-256)이면 새 곡을 만들지 않는다. `Idempotency-Key` 헤더는 받지 않는다. 권리 중단 기록이 남은 파일은 곡을 지운 뒤에도 거절한다([01](./01_music_rights_verification.md)) |
 | 업로드 입력 | 음원, 제목, 커버곡 여부, 작사·작곡·편곡을 직접 했고 그 권리를 양도·독점계약 없이 지금도 가지고 있는지(자기 신고), 제3자 권리 여부, KOMCA·KOSCAP 신탁 여부(자기 신고), 권리 확인·이용 동의와 화면이 보여 준 동의 문구 버전, 제3자 권리가 있으면 이용허락서 파일([02](./02_music_rights_documents.md)) |
@@ -26,8 +27,8 @@
 ```mermaid
 flowchart TD
     F["임시 파일 (10MiB 이하, SHA-256 계산됨)"] --> DET{"앞부분 바이트로 형식 판별"}
-    DET -- "MP3" --> MP3["Tika Mp3Parser: 모든 프레임 길이를 더함<br/>샘플레이트가 바뀌면 거절"]
-    DET -- "MP4 계열" --> MP4["moov 안의 오디오 트랙만 읽음 (1MiB 상한)<br/>stsd가 mp4a이고 AudioSpecificConfig의 코어가 AAC-LC인지 확인"]
+    DET -- "MP3" --> MP3["프레임 머리를 직접 해석해 모든 프레임의 샘플 수를 더함<br/>샘플레이트가 바뀌면 거절"]
+    DET -- "MP4 계열 (NSU-190 뒤)" --> MP4["moov 안의 오디오 트랙만 읽음 (1MiB 상한)<br/>stsd가 mp4a이고 AudioSpecificConfig의 코어가 AAC-LC인지 확인"]
     DET -- "그 밖" --> REJ1["400 UNSUPPORTED_AUDIO_FORMAT"]
     MP4 -- "조각난 MP4, 트랙 2개 이상, AAC-LC 1024샘플 아님,<br/>지원하지 않는 edit list, 샘플 표 밖 데이터" --> REJ1
     MP4 --> CNT["길이 = stsz 프레임 수 × 1024 ÷ 코어 샘플레이트<br/>stts·edit list로 잰 길이와 1초 넘게 다르면 거절"]
@@ -54,11 +55,11 @@ flowchart TD
 |---|---|
 | 업로드 파일을 힙에 올리지 않는다 | `spring.servlet.multipart.file-size-threshold: 0B`(기본값). `MultipartFile.getBytes()`를 쓰지 않는다 |
 | 크기 상한 | `max-file-size: 10MB`(Spring의 MB는 MiB, 10,485,760바이트), `max-request-size: 36MB`(음원 10MiB + 이용허락서 5개 × 5MiB + 텍스트 파트와 multipart 경계 1MiB). 이용허락서 한 개의 5MiB 상한은 애플리케이션이 검사한다(04 §2.2) |
-| 임시 파일 | `MultipartFile.transferTo(Path)`로 권한·용량을 제한한 임시 경로에 옮기고, 처리가 끝나면 `finally`에서 지운다 |
-| S3 전송 | `RequestBody.fromFile(Path)`로 보낸다. 파일 전체를 힙에 올리지 않는다 |
-| 앞단 | 프록시(ALB·nginx)에도 본문 크기 상한을 둔다. `Content-Length`만 믿지 않고 실제 받은 양으로도 끊는다 |
-| 앱 전역 본문 상한 | 모든 요청의 본문은 64KiB로 막혀 있다([request_body_limit/00](../request_body_limit/00_request_body_size_limit.md), NSU-174). 업로드 두 경로를 그 필터에서 뺀다. multipart를 켜면 Boot가 `MultipartConfigElement`를 DispatcherServlet 전체에 걸고, Tomcat은 어느 경로·메서드든 `getParameter*`가 불릴 때 앱의 본문 래퍼를 거치지 않고 파트를 파싱한다. 그래서 `resolve-lazily`만으로는 막지 못한다. 업로드가 아닌 경로의 multipart 요청을 체인 전에 거절하거나, 업로드만 별도 서블릿에서 받는다. 테스트 기준(두 선택지 공통): 업로드가 아닌 경로(공개 `GET` 포함)에 chunked multipart를 보내도 임시 파일이 생기지 않고 파트로 파싱하지 않는다. 파일이 아닌 파트의 합계에는 Tomcat `maxPostSize`(64KiB)가 걸리고, 넘으면 `IllegalStateException`이 나므로 응답 형식과 로그 수준을 정한다(request_body_limit/00 "NSU-89에 넘기는 것") |
-| 동시성 | 동시 업로드 수에 상한을 둔다 |
+| 임시 파일 | Tomcat이 쓴 파트 파일을 다시 열어 읽는다. 앱이 따로 복사하지 않는다(2026-12-02 보정, [04](./04_music_upload_write_path.md) §5). 파트 파일은 요청이 끝나면 지워진다. 임시 디렉터리 사용량은 서버마다 파싱 자리 수로 묶는다 |
+| S3 전송 | 파트 파일을 다시 여는 스트림과 크기로 보낸다(`RequestBody.fromContentProvider`, 2026-12-02 보정). 파일 전체를 힙에 올리지 않는다 |
+| 앞단 | 프록시(ALB·nginx)에도 본문 크기 상한을 둔다. `Content-Length`만 믿지 않고 실제 받은 양으로도 끊는다. 업로드 두 경로는 nginx 별도 location에서 `37m`이다(2026-12-02, [04](./04_music_upload_write_path.md) §7.1, 설정은 NSU-129) |
+| 앱 전역 본문 상한 | 모든 요청의 본문은 64KiB로 막혀 있다([request_body_limit/00](../request_body_limit/00_request_body_size_limit.md), NSU-174). 업로드 두 경로를 그 필터에서 뺀다. multipart를 켜면 Boot가 `MultipartConfigElement`를 DispatcherServlet 전체에 걸고, Tomcat은 어느 경로·메서드든 `getParameter*`가 불릴 때 앱의 본문 래퍼를 거치지 않고 파트를 파싱한다. 그래서 `resolve-lazily`만으로는 막지 못한다. 업로드가 아닌 경로의 multipart 요청을 체인 전에 거절하거나, 업로드만 별도 서블릿에서 받는다. 테스트 기준(두 선택지 공통): 업로드가 아닌 경로(공개 `GET` 포함)에 chunked multipart를 보내도 임시 파일이 생기지 않고 파트로 파싱하지 않는다. 파일이 아닌 파트의 합계에는 Tomcat `maxPostSize`(64KiB)가 걸리고, 넘으면 `IllegalStateException`이 나므로 응답 형식과 로그 수준을 정한다(request_body_limit/00 "NSU-89에 넘기는 것"). → 2026-12-02: 체인 전에 거절(`415`)로 정했다. 텍스트 파트 합계 초과는 `400 VALIDATION_ERROR`이고 로그를 남기지 않는다([04](./04_music_upload_write_path.md) §7) |
+| 동시성 | 동시 업로드 수에 상한을 둔다(서버마다 파싱 자리·쓰기 허가, [04](./04_music_upload_write_path.md) §5) |
 
 ## Context
 
@@ -74,8 +75,8 @@ flowchart TD
 
 | 관점 | MP3는 Tika, M4A는 직접 (채택) | MP3·M4A 모두 직접 | Spring에서 ffprobe | AI가 최종 판정 |
 |---|---|---|---|---|
-| 정확성 | 프레임 기준. 머리말 위조에 속지 않는다. MP3의 예외 상황(ID3 태그, Xing 프레임)은 검증된 Tika 코드가 처리한다 | 프레임 기준. MP3 예외 상황을 직접 처리해야 해 버그 위험이 있다 | 가장 정확하다 | 실제 디코딩 결과라 가장 정확하다 |
-| 보안 | Java(메모리 안전). `Mp3Parser`를 직접 불러 다른 파서가 돌지 않는다 | Java. 코드가 작고 통제된다 | DB·JWT·S3 자격증명을 가진 API 서버에서 C로 된 파서가 신뢰할 수 없는 파일을 읽는다 | Spring은 앞부분 바이트만 읽는다 |
+| 정확성 | 프레임 기준. 머리말 위조에 속지 않는다. (2026-12-02 보정) MP3도 프레임 머리와 ID3v2 태그 머리를 직접 읽는다. 버그 위험은 테스트 파일로 막는다(아래 보정) | 프레임 기준. MP3 예외 상황을 직접 처리해야 해 버그 위험이 있다 | 가장 정확하다 | 실제 디코딩 결과라 가장 정확하다 |
+| 보안 | Java(메모리 안전). `AutoDetectParser`를 쓰지 않아 다른 파서가 돌지 않는다 | Java. 코드가 작고 통제된다 | DB·JWT·S3 자격증명을 가진 API 서버에서 C로 된 파서가 신뢰할 수 없는 파일을 읽는다 | Spring은 앞부분 바이트만 읽는다 |
 | 성능 | 10MiB를 한 번 훑는다. ms 단위다 | 같다 | 업로드마다 프로그램 실행 비용이 든다 | Spring 요청은 빨리 끝난다. 판정은 비동기다 |
 | 메모리 | 머리말·표만 읽고, 개수 칸 상한으로 표 크기가 묶여 일정하다 | 같다 | 프로세스마다 JVM 밖 메모리를 써서 컨테이너 한도에 함께 잡힌다 | Spring은 거의 쓰지 않는다 |
 | 확장성 | 측정이 인터페이스 뒤에 있어 미디어 작업 서버로 옮길 수 있다 | 같다 | 형식 추가·잘라내기·변환에 가장 유리하다 | 이미 비동기다 |
@@ -119,9 +120,11 @@ AAC 프레임 하나의 샘플 수는 고정값이 아니다. `esds`의 AudioSpe
 
 M4A 상자를 읽는 Java 라이브러리 `isoparser`(org.mp4parser)는 마지막 릴리스가 2022-04다. 신뢰할 수 없는 파일을 읽는 코드에 4년 넘게 갱신되지 않은 라이브러리는 쓰지 않는다. 읽을 범위가 `moov` 안의 상자 몇 개(`mvhd`·`trak`·`edts`·`elst`·`mdia`·`mdhd`·`hdlr`·`minf`·`stbl`·`stsd`·`esds`·`stts`·`stsz`·`stsc`·`stco`·`co64`)와 AudioSpecificConfig 앞부분, 최상위 상자 머리말뿐이라 직접 읽는다.
 
-### MP3는 Tika를 쓴다
+### MP3는 Tika를 쓴다 (2026-12-02 보정: 형식 판별만 Tika)
 
-Tika `Mp3Parser`는 모든 오디오 프레임을 따라가며 길이를 더한다(Tika 소스로 확인). Xing·VBRI 머리말 프레임을 오디오로 세지 않고, ID3 태그의 최대 크기도 제한한다. 직접 만들면 이 예외 상황을 다시 다뤄야 한다.
+Tika `Mp3Parser`는 모든 오디오 프레임을 따라가며 길이를 더한다(Tika 소스로 확인). Xing·VBRI 머리말 프레임을 오디오로 세지 않고, ID3 태그의 최대 크기도 제한한다. 직접 만들면 이 예외 상황을 다시 다뤄야 한다. (이 문단은 아래 2026-12-02 보정이 고친다.)
+
+**보정(2026-12-02, NSU-89 구현 설계)**: Tika 3.2.3 소스를 다시 확인했다. `Mp3Parser`는 메타데이터에 첫 오디오 프레임의 샘플레이트만 준다. 그래서 위 흐름도의 "샘플레이트가 바뀌면 거절"을 할 수 없다. 프레임을 순회하는 `MpegStream`은 package-private이고, Xing 계열 머리말 프레임도 길이에 더한 뒤 비트레이트 통계에서만 뺀다(위 문장을 고친다). 남은 public 타입 중 프레임 머리를 해석하는 `AudioFrame` 생성자 둘은 3.2.3에서 deprecated이고, 권장 생성자는 비트레이트·샘플레이트를 이미 해석한 값으로 받는다. 그래서 MP3는 프레임 머리(비트레이트·샘플레이트 표, 패딩)와 ID3v2 태그 머리(10바이트)를 직접 읽고, 프레임을 따라가며 샘플 수를 더한다([04](./04_music_upload_write_path.md) §10). Tika는 형식 판별(`tika-core`)에만 쓰고 오디오 파서 모듈은 넣지 않는다. 위 비교표의 채택안은 "MP3·M4A 모두 직접, 형식 판별은 `tika-core`"가 된다. 그 열이 적은 버그 위험은 04 §10의 테스트 파일(MPEG-1·2·2.5의 CBR·VBR, ID3v2.3·v2.4, 경계 길이, 위조 파일)로 막는다. 목표(프레임 기준 길이, 머리말 위조에 속지 않음)와 FFmpeg를 쓰지 않는 결정은 그대로다.
 
 ### 다시 보낸 업로드는 파일로 판정한다
 
@@ -136,8 +139,10 @@ DB에 커밋을 요청한 뒤 연결이 끊기면 애플리케이션은 커밋�
 | 예외가 난 곳 | 커밋 | 원본 |
 |---|---|---|
 | 업무 로직·SQL 실행(커밋 요청 전) | 안 됨(롤백 확실) | 바로 지운다 |
-| 커밋 호출. DB가 오류로 답함(지연 제약 위반 등) | 안 됨(롤백 확실) | 바로 지운다 |
-| 커밋 호출. 연결 예외(`08` 계열)·시간 초과 | 모름 | 남긴다 |
+| 커밋 호출. DB가 허용 목록의 오류로 답함(`23xxx`·`40001`·`40P01`, 지연 제약 위반 등) | 안 됨(롤백 확실) | 바로 지운다 |
+| 커밋 호출. 그 밖의 오류, 연결 예외(`08` 계열)·시간 초과 | 모름 | 남긴다 |
+
+어느 오류 응답이 "롤백 확실"인지는 [04](./04_music_upload_write_path.md) §6의 허용 목록이 정한다(2026-12-02 보정). 서버 응답이 있는 제약 위반(`23xxx`)·직렬화 실패(`40001`)·교착(`40P01`)만 롤백 확실이다. 관리자 종료(`57P01`)·트랜잭션 시간 초과(`25P04`)·완료 상태 모름(`40003`)처럼 DB가 답했어도 커밋됐을 수 있는 경우는 결과를 모르는 것으로 본다.
 
 남긴 원본을 정리 작업이 언제 지워도 되는지는 "시간이 얼마나 지났나"만으로 정할 수 없다. 업로드 트랜잭션이 유예보다 오래 걸리면, 정리 작업은 아직 커밋되지 않은 revision을 보지 못하고 원본을 지운다. 그 뒤에 커밋되면 곡이 없는 파일을 가리킨다. 그래서 트랜잭션 수명을 DB가 강제한다.
 
@@ -158,11 +163,11 @@ DB에 커밋을 요청한 뒤 연결이 끊기면 애플리케이션은 커밋�
 
 ## Consequences
 
-- 의존성을 추가한다: `org.apache.tika:tika-core`(형식 판별), Tika 오디오 파서 모듈(`Mp3Parser`). 버전은 고정하고, `AutoDetectParser`가 아니라 `Mp3Parser`를 직접 부른다.
-- M4A 읽기 코드와 테스트 파일이 필요하다. CBR·VBR MP3, ID3 태그 MP3, Xing 길이를 고친 MP3, ALAC M4A, 조각난 MP4, 트랙 2개 M4A, `mvhd` 길이를 고친 M4A, HE-AAC·HE-AACv2 M4A, `frameLengthFlag`만 960샘플로 고친 M4A(거절 확인), AAC-LD M4A, edit list로 구간 반복·빈 구간·크게 잘라 내기·시작 위치 옮기기를 넣은 M4A, 앞쪽 무음 샘플만 잘라 낸 M4A, 개수 칸을 부풀린 M4A, 샘플 표가 가리키지 않는 `mdat` 데이터가 있는 M4A, 청크 오프셋을 겹치게 고친 M4A다(04 §5).
-- 업로드 트랜잭션에 `transaction_timeout`을 2분(설정값)으로 건다. 등록 정보 제출의 트랜잭션도 같다(04 §3.2). 거는 방법(트랜잭션 시작 때 `SET LOCAL`, 업로드 전용 연결 설정 등)은 구현에서 정하되, 걸려 있는지 테스트로 확인한다(04 §5).
+- 의존성을 추가한다: `org.apache.tika:tika-core`(형식 판별). 오디오 파서 모듈은 넣지 않는다(2026-12-02 보정). 버전은 고정하고, `AutoDetectParser`를 쓰지 않는다.
+- M4A 읽기 코드와 테스트 파일이 필요하다(M4A는 NSU-190). CBR·VBR MP3, ID3 태그 MP3, Xing 길이를 고친 MP3, ALAC M4A, 조각난 MP4, 트랙 2개 M4A, `mvhd` 길이를 고친 M4A, HE-AAC·HE-AACv2 M4A, `frameLengthFlag`만 960샘플로 고친 M4A(거절 확인), AAC-LD M4A, edit list로 구간 반복·빈 구간·크게 잘라 내기·시작 위치 옮기기를 넣은 M4A, 앞쪽 무음 샘플만 잘라 낸 M4A, 개수 칸을 부풀린 M4A, 샘플 표가 가리키지 않는 `mdat` 데이터가 있는 M4A, 청크 오프셋을 겹치게 고친 M4A다(04 §5).
+- 업로드 트랜잭션에 `transaction_timeout`을 2분(설정값)으로 건다. 등록 정보 제출의 트랜잭션도 같다(04 §3.2). 거는 방법(트랜잭션 시작 때 `SET LOCAL`, 업로드 전용 연결 설정 등)은 구현에서 정하되, 걸려 있는지 테스트로 확인한다(04 §5). 거는 방법은 트랜잭션 첫 문장의 `set_config('transaction_timeout', …, true)`로 정했다([04](./04_music_upload_write_path.md) §5).
 - NSU-103 정리 작업은 어떤 revision도 가리키지 않고 S3에 저장된 지 정리 유예(기본 1시간)가 지난 원본을 지운다. 어떤 곡도 가리키지 않는 등록증(`private/rights-evidence/`)도 같은 방식으로 지운다(04 §3.2). 유예가 `transaction_timeout`보다 충분히 길지 않으면 설정 오류로 서버 시작을 막는다.
-- multipart 설정(위 메모리 규칙 표)을 `application.yml`에 둔다.
+- multipart 설정(위 메모리 규칙 표)을 `config/web.properties`에 둔다(2026-12-02 보정. 이 레포는 `application.yml`이 아니라 `config/*.properties`를 쓴다).
 - 길이 범위는 설정값이라 56~60초로 바꿔도 코드는 바뀌지 않는다. 경계의 허용 오차는 AI 담당의 답을 받아 정한다.
 - AI는 013대로 디코딩하면서 한 번 더 검사한다. 디코딩 길이와 메모리 상한은 AI 쪽 일이다.
 - 곡 테이블의 (아티스트, 파일 SHA-256) 중복은 삭제하지 않은 곡에만 거는 부분 유니크 인덱스로 막는다(예: `WHERE deleted_at IS NULL`). 일반 유니크 제약이면 삭제한 곡과 같은 파일을 다시 올릴 수 없다(04 §2.3).
@@ -175,9 +180,9 @@ DB에 커밋을 요청한 뒤 연결이 끊기면 애플리케이션은 커밋�
 
 | 재사용 | 쓰는 곳 |
 |---|---|
-| Tika `Mp3Parser`(프레임 합산), `tika-core` 형식 판별 | MP3 길이, 형식 판별 |
+| `tika-core` 형식 판별(2026-12-02 보정: MP3 프레임 해석은 직접) | 형식 판별 |
 | Spring Boot multipart(`StandardServletMultipartResolver`, `MultipartProperties`) | 임시 파일 수신, 크기 상한 |
-| AWS SDK for Java 2.x `RequestBody.fromFile(Path)` | S3 전송 |
+| AWS SDK for Java 2.x `RequestBody.fromContentProvider` | S3 전송 |
 | 03 행사 등록 멱등 키 규칙 | 검토한 뒤 쓰지 않았다(위 Rationale) |
 
 ## Rejected Alternatives
@@ -187,7 +192,7 @@ DB에 커밋을 요청한 뒤 연결이 끊기면 애플리케이션은 커밋�
 | Tika만 쓰기(MP4도 `MP4Parser`) | M4A 길이를 머리말로 읽고 코덱을 알려 주지 않는다 |
 | Spring에서 ffprobe·FFmpeg 실행 | 위 Rationale(보안·메모리·운영) |
 | Spring에서 FFmpeg로 PCM을 스트리밍 디코딩해 상한을 넘으면 중단 | 정확하지만 ffprobe와 같은 이유로 API 서버에 두지 않는다 |
-| MP3·M4A 모두 직접 파싱 | MP3 예외 상황을 다시 만들어야 한다 |
+| MP3·M4A 모두 직접 파싱 | MP3 예외 상황을 다시 만들어야 한다(2026-12-02 보정: 프레임 순회만 직접 하고, 프레임 머리·ID3v2 해석은 Tika를 쓴다) |
 | AI가 길이·코덱을 최종 판정 | 원본 저장·재생 책임과 보장 주체가 갈린다. 사용자가 철회했다 |
 | 파일 크기 ÷ 비트레이트로 길이 추정 | 가변 비트레이트에서 틀리고 쉽게 속는다 |
 | 순수 Java 디코더(JLayer, JAAD)로 디코딩 | 오래 갱신되지 않았고, 디코딩까지 할 필요가 없다 |

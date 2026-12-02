@@ -103,7 +103,7 @@ Authorization: Bearer {accessToken}
 |---|---|---|
 | `IDENTITY` | `null` | 실명 본인확인을 마침(NSU-105). 확인했다는 사실만 넣고, 본인확인 정보와 출처는 내보내지 않는다(§5) |
 | `EXTERNAL_ACCOUNT` | `YOUTUBE` / `SOUNDCLOUD` | 해당 외부 계정의 **제어권이 확인됨** |
-| `COPYRIGHT` | `null` | 저작권 등록부와 대조를 통과하고(`rights.isRegistrationMatched`) 권리 신고로 중단되지 않은 곡이 1개 이상([04 §1.1](./04_music.md#11-곡-응답-본문)). 뜻은 "본인확인 이름이 한국저작권위원회 등록부의 저작자·권리자 중 한 명의 이름과 같음"이다. 이름이 같은 다른 사람일 수 있고, 올린 음원이 그 저작물인지도 확인하지 않는다. 권리 보증만 한 곡은 넣지 않는다 |
+| `COPYRIGHT` | `null` | 저작권 등록부와 대조를 통과하고(`rights.isRegistrationMatched`) 권리 신고로 중단되지 않았고 삭제하지 않은 곡이 1개 이상([04 §1.1](./04_music.md#11-곡-응답-본문)). 뜻은 "본인확인 이름이 한국저작권위원회 등록부의 저작자·권리자 중 한 명의 이름과 같음"이다. 이름이 같은 다른 사람일 수 있고, 올린 음원이 그 저작물인지도 확인하지 않는다. 권리 보증만 한 곡은 넣지 않는다 |
 | `BUSINESS_REGISTRATION` | `null` | 운영자가 사업자등록 사실을 확인해 남긴 증빙 확인 기록이 있음 |
 | `PERFORMANCE_PARTICIPATION` | `null` | 운영자가 실연 참여 사실을 확인해 남긴 증빙 확인 기록이 있음 |
 | `OFFICIAL_ACTIVITY` | `null` | 운영자가 공식 발매 또는 공연 활동 사실을 확인해 남긴 증빙 확인 기록이 있음 |

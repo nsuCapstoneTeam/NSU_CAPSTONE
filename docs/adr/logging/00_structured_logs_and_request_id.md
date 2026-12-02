@@ -349,7 +349,7 @@ architect가 구조가 다른 후보 두 개를 만들고 채점 기준(AC 증�
 - 배포에서 JVM 디버그 옵션(`jdk.httpclient.HttpClient.log`, `jdk.internal.httpclient.debug`, `javax.net.debug`)을 켜면 앱이 시작하지 않는다. 외부 호출·TLS 문제는 로컬에서 재현한다.
 - 배포 로그의 예외에는 메시지가 없다(예외 클래스 이름, 원인 체인, 스택 프레임만). "Connection refused", 시간 초과 값처럼 원인을 바로 알려 주는 문장도 빠진다. 원인은 예외 클래스와 스택 위치, 요청 ID로 잇는 앞뒤 줄로 좁히고, 필요하면 로컬에서 재현한다.
 - 헤더 값을 읽을 수 없는 요청(방화벽 거절)은 500 대신 `400 VALIDATION_ERROR`를 받는다. 지금까지는 500이었다.
-- multipart 요청은 지금 파싱하지 않는다. 업로드 API를 만드는 NSU-89가 다시 켜고, 입력 오류(400)와 저장소 장애(500)를 나눈다.
+- multipart 요청은 지금 파싱하지 않는다. 업로드 API를 만드는 NSU-89가 다시 켜고, 입력 오류(400)와 저장소 장애(500)를 나눈다. → 2026-12-02 NSU-89 설계: 켜되 업로드 두 경로만 파싱하고 그 밖의 multipart는 `415`다. 분류는 [music_upload/04](../music_upload/04_music_upload_write_path.md) §7.4다. AC3의 "multipart 꺼짐" 테스트는 04 §13의 "파싱 분류" 테스트로 바꾼다.
 - 지원하지 않는 HTTP 메서드나 경로에 요청자가 넣은 글자는 프레임워크 경고와 nginx 로그에 남을 수 있다(Decision 7 경계).
 - 요청자가 경로에 넣은 글자는 프레임워크 보안 경고와 nginx 접근 로그에 남을 수 있다(Decision 7 경계). 시연 서버 초기화 runbook이 이 로그들도 지운다.
 - 커밋 전 `REQUEST` 디스패치에서 빠져나온 예외는 Tomcat 대신 필터가 남긴다. 클라이언트가 받는 응답은 Tomcat이 남기던 때와 같다. 익명 요청은 `/error` 차단 때문에 최종 401이다(실제 Tomcat 테스트가 지금 동작으로 기록, Decision 6).
