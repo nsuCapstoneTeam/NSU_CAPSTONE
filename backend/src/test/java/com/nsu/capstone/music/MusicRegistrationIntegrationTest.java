@@ -17,6 +17,7 @@ import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
@@ -190,6 +191,15 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, text));
 
         assertRejected(response, 400, "UNSUPPORTED_CERTIFICATE_FORMAT");
+    }
+
+    @Test
+    void 등록증이_5MiB를_1바이트_넘으면_413_CERTIFICATE_TOO_LARGE다() throws Exception {
+        byte[] large = Arrays.copyOf(PDF, 5 * 1024 * 1024 + 1);
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, large));
+
+        assertRejected(response, 413, "CERTIFICATE_TOO_LARGE");
     }
 
     private void assertRejected(HttpResponse<String> response, int status, String code) {

@@ -105,8 +105,16 @@ class MusicConfig {
             Clock clock,
             MusicRequestSlots slots,
             MusicProperties properties) {
+        // 등록증 상한은 이용허락서와 같은 서류 상한이다(04 §2.1·§3.1 모두 5MiB)
         return new CopyrightRegistrations(
-                identities, registry, transactions, table, clock, properties.writeWait(), slots);
+                identities,
+                registry,
+                transactions,
+                table,
+                clock,
+                properties.writeWait(),
+                slots,
+                properties.license().maxSize().toBytes());
     }
 
     @Bean

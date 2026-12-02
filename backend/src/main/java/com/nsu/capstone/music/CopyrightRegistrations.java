@@ -33,6 +33,8 @@ class CopyrightRegistrations {
 
     private final MusicRequestSlots slots;
 
+    private final long maxCertificateBytes;
+
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
@@ -101,10 +103,14 @@ class CopyrightRegistrations {
         }
     }
 
-    private static EvidenceFormat certificateFormat(IncomingFile certificate) {
+    private EvidenceFormat certificateFormat(IncomingFile certificate) {
         try {
-            return EvidenceFormat.detect(certificate)
+            EvidenceFormat format = EvidenceFormat.detect(certificate)
                     .orElseThrow(() -> new BusinessException(ErrorCode.UNSUPPORTED_CERTIFICATE_FORMAT));
+            if (certificate.size() > maxCertificateBytes) {
+                throw new BusinessException(ErrorCode.CERTIFICATE_TOO_LARGE);
+            }
+            return format;
         } catch (IOException e) {
             throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
         }
