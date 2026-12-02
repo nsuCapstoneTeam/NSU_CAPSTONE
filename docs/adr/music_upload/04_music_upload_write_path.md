@@ -346,7 +346,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
   - `DEMO`인데 값 4개 중 빈 것이 있음
   - 가상 등록번호가 `DEMO-`로 시작하지 않거나 계약의 등록번호 길이(30자)를 넘음. 실제 등록번호와 겹칠 수 없게 해, 실제 번호를 낸 사람이 가상 레코드와 일치하는 일을 막는다
   - 가상 분류가 `RegistryMatch`가 음악으로 받는 값이 아님(시연이 늘 불일치로 끝나는 설정을 막는다). 그 값은 문자열 `음악` 하나이고, 앞뒤 공백을 지우고 NFC로 맞춘 뒤 비교한다(2026-12-02 구현 질문에 답함). 실제 등록부의 분류 값은 NSU-195가 응답으로 확인하고 그때 대응을 더한다
-  - `NONE`이 아닌데 `storage.enabled=false`
+  - `NONE`이 아닌데 `music.storage.enabled=false`
 - 일치하면 곡에 `registration_registry`(§4)를 남긴다. `DEMO`로 일치한 곡은 응답 `rights.registrySource = "DEMO"`, Trust Profile `COPYRIGHT`의 `provider = "DEMO"`이고, 화면은 "시연용 가상 등록부와 일치"로 표시한다(04 §1.1, 01 §4.3).
 - **출처는 DB에서 화면까지 끊기지 않게 이 PR이 함께 바꾼다(2026-12-02 설계 리뷰 2차 반영).** 등록부 출처를 곡마다 남겨도 중간 한 곳이 값을 버리면 가상 일치가 실제 일치처럼 보인다. 그래서 세 곳을 같은 PR에서 바꾸고, 출처 둘을 함께 가진 아티스트로 끝까지 확인한다(§13).
   - DB → Trust Profile: `MusicCopyrightVerificationSource`가 `registration_registry`를 trust 모듈의 `VerificationProvider`로 바꾼다. 이 enum에 `DEMO`·`COPYRIGHT_COMMISSION`을 더한다(지금 값은 `YOUTUBE`·`SOUNDCLOUD`뿐). 바꾸는 `switch`에 `default`를 두지 않아, 등록부 값이 늘면 컴파일 오류가 난다.
@@ -471,7 +471,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 업로드 밖 multipart | 업로드가 아닌 경로(공개 `GET`, OAuth 콜백 포함)에 chunked multipart를 보내면 인증보다 먼저 `415`이고, 임시 파일이 생기지 않고 파트로 파싱하지 않는다(request_body_limit/00 인계 기준) |
 | 매핑 대조 | multipart를 받는 매핑과 `@MultipartEndpoint`가 다르면 실패한다. 하나를 지우면 빨간불인지 변이로 확인한다 |
 | 필터 전제 | 업로드 요청이 컨트롤러에 닿기 전에 어느 필터도 `getParameter*`를 부르지 않는다(실제 Tomcat, 파싱 횟수 확인) |
-| 파싱 분류 | 실제 Tomcat에서: 파일 이름에 가짜 이메일과 NUL → `400`이고 어떤 로그 줄에도 가짜 이메일이 없음. 임시 디렉터리 없음, 임시 디렉터리 쓰기 금지(파트 복사 중 쓰기 실패) → 각각 `500`과 메시지 없는 ERROR 한 줄. 클라이언트가 본문 중간에 연결을 끊음 → ERROR 로그 없음. 실제 Tomcat에서 만들기 어려운 원인은 §7.4 분류기의 단위 테스트(원인 사슬을 만든 예외)로 고정한다. 그중 텍스트 파트를 다시 읽다 난 실패(`UncheckedIOException(IOException)`)와 `IllegalStateException`이 감싼 `IOException`은 `500`과 메시지 없는 ERROR다. 10MiB + 1바이트, 요청 36MiB 초과 → 각각 `413` `ProblemDetail`. 파트 21개, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, `filename*`이 잘못 인코딩된 `Content-Disposition` → 각각 `400 VALIDATION_ERROR`(마지막 것은 예외 클래스 이름만 담은 WARN 한 줄) |
+| 파싱 분류 | 실제 Tomcat에서: 파일 이름에 가짜 이메일과 NUL → `400`이고 어떤 로그 줄에도 가짜 이메일이 없음. 임시 디렉터리를 만들 수 없음(같은 이름의 파일이 있음. 없기만 하면 Spring Boot가 만든다), 임시 디렉터리 쓰기 금지(파트 복사 중 쓰기 실패) → 각각 `500`과 메시지 없는 ERROR 한 줄. 클라이언트가 본문 중간에 연결을 끊음 → ERROR 로그 없음. 실제 Tomcat에서 만들기 어려운 원인은 §7.4 분류기의 단위 테스트(원인 사슬을 만든 예외)로 고정한다. 그중 텍스트 파트를 다시 읽다 난 실패(`UncheckedIOException(IOException)`)와 `IllegalStateException`이 감싼 `IOException`은 `500`과 메시지 없는 ERROR다. 10MiB + 1바이트, 요청 36MiB 초과 → 각각 `413` `ProblemDetail`. 파트 21개, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, `filename*`이 잘못 인코딩된 `Content-Disposition` → 각각 `400 VALIDATION_ERROR`(마지막 것은 예외 클래스 이름만 담은 WARN 한 줄) |
 | 파트 종류 | `title`을 파일로, `file`을 텍스트로, `title` 두 번, 계약에 없는 파트 → `400 VALIDATION_ERROR`(`500` 아님). 쿼리 문자열 `?title=x`는 무시된다 |
 | 대기 상한 | 한 요청이 `users` FOR SHARE와 advisory 잠금을 차례로 기다려도 전체 대기가 3초와 여유 안에 끝난다. `23505` 재판정도 남은 시간만 쓴다. 다른 스레드가 Hikari 연결을 모두 잡은 상태(테스트는 `connectionTimeout`을 짧게)에서 업로드·등록 정보 제출은 `500`이 아니라 경로별 `503`이고, 끝난 뒤 파싱 자리와 쓰기 허가가 모두 돌아온다. 요청 전부터 풀이 찬 경우(계정 상태 읽기에서 초과)와 계정 상태를 읽은 뒤 풀이 찬 경우(트랜잭션 시작에서 초과)를 따로 본다 |
 | 상속된 트랜잭션 수명 | 쓰기 역할에 `ALTER ROLE ... SET transaction_timeout = '2h'`를 건 DB에서 업로드는 `500`이고 S3 객체가 생기지 않는다. 상속값이 0이면 설정한 상한(테스트는 짧게)이 지나면 세션이 끝난다. 상속값이 상한보다 짧으면 그 값으로 끝난다 |
@@ -515,7 +515,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | SSOT `AI-034`·`STORAGE-103` | 고치지 않는다. 요구사항(MP3·M4A)은 그대로이고 구현을 NSU-89(MP3)와 NSU-190(M4A)으로 나눴다(2026-12-02 사용자 결정). 그 사이 M4A는 `400 UNSUPPORTED_AUDIO_FORMAT`이다 |
 | Linear NSU-89 | 범위·AC: "MP3만(M4A는 NSU-190)", "통과한 파일은 revision 1을 `PROCESSING`으로 저장한다. AI 임베딩 요청은 NSU-63" |
 | Linear NSU-63 | AC: "NSU-89가 저장한 `PROCESSING` revision을 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다", "원본 읽기 메서드와 `GetObject` 권한을 더한다". revision 저장은 NSU-89가 한다 |
-| Linear NSU-129 | S3 버킷·IAM(Consequences), `storage.enabled`·`music.registry.provider=DEMO`와 가상 레코드 값 4개 환경 변수, nginx 업로드 두 경로 location(§7.1), 시드 아티스트 B의 곡은 MP3 56~60초, `rights_basis = DEMO_SEED`(신고·동의 칸 `NULL`), 등록 칸 5개는 모두 비움. 리허설 기준: B가 번호를 내기 전에는 Trust Profile에 `COPYRIGHT`가 없고, 낸 뒤에는 `COPYRIGHT`·`DEMO` 한 항목 |
+| Linear NSU-129 | S3 버킷·IAM(Consequences), `music.storage.enabled`·`music.storage.bucket`·`music.registry.provider=DEMO`와 가상 레코드 값 4개 환경 변수, nginx 업로드 두 경로 location(§7.1), 시드 아티스트 B의 곡은 MP3 56~60초, `rights_basis = DEMO_SEED`(신고·동의 칸 `NULL`), 등록 칸 5개는 모두 비움. 리허설 기준: B가 번호를 내기 전에는 Trust Profile에 `COPYRIGHT`가 없고, 낸 뒤에는 `COPYRIGHT`·`DEMO` 한 항목 |
 
 ## Context
 
@@ -600,8 +600,9 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 - `GlobalExceptionHandler`(강석윤 님 파일)는 고치지 않는다.
 - 공유 파일 최소 변경: `ErrorCode`(`COPYRIGHT_REGISTRATION_BUSY`와 곡 코드들. NSU-128이 더하는 `IDENTITY_VERIFICATION_REQUIRED`는 NSU-128 머지 뒤 main을 merge해 쓰고 다시 더하지 않는다), `SecurityConfig`(업로드 두 경로의 ARTIST 규칙), `RequestBodyLimitFilter`(§7.2), `RequestBudget`·`config/user-request-limit.properties`(`MUSIC`), `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, `config/web.properties`·`config/logging.properties`(§7.1), `00_conventions.md`. 바뀐 파일마다 최초 작성자를 PR 요청 때 확인한다.
 - 업로드 경로 밖의 multipart가 `415`로 바뀐다(§7.2). 정상 클라이언트에는 영향이 없다.
-- 배포 설정: S3 버킷·IAM과 비용은 배포 전 사람 승인이다. NSU-89가 쓰는 권한은 두 접두어의 `PutObject`·`DeleteObject`다. `private/ai-samples/`의 `GetObject`는 재생 주소 서명(02 §2.5)과 AI 전달(NSU-63)을 구현하는 쪽이 더한다. `private/rights-evidence/`에는 읽기를 주지 않는다(04 §2.4). 앞단 nginx는 업로드 두 경로만 별도 location에서 `37m`이다(§7.1). 이번 PR은 비용이 없다(테스트는 LocalStack, 기본 `storage.enabled=false`).
-- 기본 설정(`music.registry.provider=NONE`, `storage.enabled=false`)에서는 업로드가 본문을 읽기 전에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출이 검사 11에서 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`로 끝난다. `provider`가 `NONE`이 아닌데 `storage.enabled=false`면 설정 오류로 서버 시작을 막는다. 켜는 것은 NSU-129 배포 준비다.
+- 배포 설정: S3 버킷·IAM과 비용은 배포 전 사람 승인이다. NSU-89가 쓰는 권한은 두 접두어의 `PutObject`·`DeleteObject`다. `private/ai-samples/`의 `GetObject`는 재생 주소 서명(02 §2.5)과 AI 전달(NSU-63)을 구현하는 쪽이 더한다. `private/rights-evidence/`에는 읽기를 주지 않는다(04 §2.4). 앞단 nginx는 업로드 두 경로만 별도 location에서 `37m`이다(§7.1). 이번 PR은 비용이 없다(테스트는 LocalStack, 기본 `music.storage.enabled=false`).
+- 저장소 설정 키(`config/music.properties`, 2026-12-03 구현 질문에 답함): `music.storage.enabled`(기본 `false`), `music.storage.bucket`(기본 빈칸), `music.storage.region`(기본 `ap-northeast-2`), `music.storage.endpoint`(비우면 AWS 기본, LocalStack 테스트만 씀), `music.storage.api-call-attempt-timeout`(`PT5S`)·`music.storage.api-call-timeout`(`PT15S`, §5). 앞의 셋은 같은 이름의 환경 변수(`MUSIC_STORAGE_ENABLED` 등)로 덮는다. 자격 증명은 AWS SDK 기본 provider chain(IAM 역할)이고 키 설정을 두지 않는다. `enabled=true`인데 `bucket`이 비면 서버 시작을 막는다. 접두어 `music.`은 환경 변수 목록에서 무엇의 저장소인지 바로 보이게 하려는 것이다.
+- 기본 설정(`music.registry.provider=NONE`, `music.storage.enabled=false`)에서는 업로드가 본문을 읽기 전에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출이 검사 11에서 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`로 끝난다. `provider`가 `NONE`이 아닌데 `music.storage.enabled=false`면 설정 오류로 서버 시작을 막는다. 켜는 것은 NSU-129 배포 준비다.
 - request_body_limit/00의 예외 경로 장치("NSU-89가 업로드 경로를 뺄 때 만든다")는 `@MultipartEndpoint`로 이행한다.
 
 ## Excluded
