@@ -1,5 +1,8 @@
 package com.nsu.capstone.admin.auth;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.catalina.connector.Connector;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
@@ -11,6 +14,7 @@ import org.springframework.core.env.Environment;
 /** 관리자 포트의 Tomcat 커넥터(ADR admin_system/00 4번). */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AdminServerProperties.class)
+@Slf4j
 public class AdminServerConfig {
 
     /** `admin.server.port`가 있을 때만 커넥터를 하나 더한다. `server.port`와 같으면 시작하지 않는다. */
@@ -19,6 +23,10 @@ public class AdminServerConfig {
             AdminServerProperties admin, Environment environment) {
         if (admin.port() != null && admin.port().equals(environment.getProperty("server.port", Integer.class, 8080))) {
             throw new IllegalStateException("admin.server.port는 server.port와 달라야 한다: " + admin.port());
+        }
+        // 컨테이너 안에서는 0.0.0.0이 필요할 수 있어 거절하지 않는다. 게시 범위는 배포 설정이 지킨다
+        if (admin.port() != null && !isLoopback(admin.address())) {
+            log.warn("관리자 포트가 루프백이 아닌 주소에 열린다: {}", admin.address());
         }
         return factory -> {
             if (admin.port() == null) {
@@ -29,5 +37,13 @@ public class AdminServerConfig {
             connector.setProperty("address", admin.address());
             factory.addAdditionalConnectors(connector);
         };
+    }
+
+    private static boolean isLoopback(String address) {
+        try {
+            return InetAddress.getByName(address).isLoopbackAddress();
+        } catch (UnknownHostException e) {
+            return false;
+        }
     }
 }
