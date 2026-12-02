@@ -1,0 +1,57 @@
+package com.nsu.capstone.music;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class UploadFormTest {
+
+    private static final UploadForm.Rules RULES = new UploadForm.Rules("v1", 5, true);
+
+    private final IncomingFile audio = MusicFixtures.file(new byte[] {1});
+
+    private final IncomingFile license = MusicFixtures.file(new byte[] {2});
+
+    @Test
+    void 파트를_읽어_앞뒤_공백을_지운_제목과_신고와_파일로_바꾼다() {
+        Map<String, String> texts = texts();
+        texts.put("title", "  봄비  ");
+        texts.put("hasThirdPartyRights", "true");
+
+        UploadForm form = UploadForm.parse(parts(texts, license), RULES);
+
+        assertThat(form)
+                .isEqualTo(new UploadForm(
+                        audio,
+                        new MusicTitle("봄비"),
+                        new RightsDeclaration(false, true, true, false, "v1"),
+                        List.of(license)));
+    }
+
+    /** 곡을 올릴 수 있는 텍스트 파트 */
+    private static Map<String, String> texts() {
+        Map<String, String> texts = new LinkedHashMap<>();
+        texts.put("title", "봄비");
+        texts.put("isCover", "false");
+        texts.put("isOwnComposition", "true");
+        texts.put("hasThirdPartyRights", "false");
+        texts.put("isCollectivelyManaged", "false");
+        texts.put("isRightsWarranted", "true");
+        texts.put("rightsWarrantyVersion", "v1");
+        return texts;
+    }
+
+    private List<FormPart> parts(Map<String, String> texts, IncomingFile... licenses) {
+        List<FormPart> parts = new ArrayList<>();
+        parts.add(new FormPart.Attachment("file", audio));
+        texts.forEach((name, value) -> parts.add(new FormPart.Text(name, value)));
+        for (IncomingFile file : licenses) {
+            parts.add(new FormPart.Attachment("licenseFiles", file));
+        }
+        return parts;
+    }
+}

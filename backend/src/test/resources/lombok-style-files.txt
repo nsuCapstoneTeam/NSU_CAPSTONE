@@ -261,3 +261,5 @@ src/main/java/com/nsu/capstone/music/RightsDeclaration.java
 src/main/java/com/nsu/capstone/music/UploadFingerprint.java
 src/main/java/com/nsu/capstone/music/ExistingUpload.java
 src/main/java/com/nsu/capstone/music/UploadDecision.java
+src/main/java/com/nsu/capstone/music/FormPart.java
+src/main/java/com/nsu/capstone/music/UploadForm.java
