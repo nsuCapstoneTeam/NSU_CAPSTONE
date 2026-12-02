@@ -4,7 +4,7 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 
 - 구현 이슈: NSU-119(GitHub #175)
 - 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile, 관리 주체 `ACTIVE` ARTIST), `ART-028`(출연료 범위, EVENT_PARTNER에게만 공개), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `AUTH-160`, `AI-MATCH-051`, `SEC-120`
-- 결정 기록: [artist_profile/00 아티스트 프로필 API](../adr/artist_profile/00_artist_profile_api.md)
+- 결정 기록: [artist_profile/00 아티스트 프로필 API](../adr/artist_profile/00_artist_profile_api.md), [event_management/06 PRIVATE 행사 열람 조건](../adr/event_management/06_private_event_access_policy.md)(§3 표의 열람 열)
 - 관련 계약: [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md)(같은 모양의 본인 프로필 API), [03 행사 API](./03_events.md) §3.3 분류 값·§7 지역 목록, [01 Trust Profile API](./01_trust_profile.md) §1~§3(열람 접근 규칙)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다. Scalar 태그 이름은 `아티스트 프로필`이다(00 §10.1 목록에 더한다)
@@ -100,15 +100,16 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 - 목록은 비어 있으면 `[]`다(00 §3). enum 값은 늘어날 수 있다(00 §3).
 - 이메일·휴대폰·사용자 ID는 담지 않는다. 사용자가 소개에 직접 적은 내용은 그대로 돌려준다.
 
-덜 채운 프로필도 저장된다. 추천 Eligibility(ADR recommendation_eligibility/00)는 다음처럼 본다.
+덜 채운 프로필도 저장된다. 추천 Eligibility(ADR recommendation_eligibility/00)와 PRIVATE 행사 열람(03 §4, ADR event_management/06)은 다음처럼 본다. 열람에는 실명 본인확인과 일정 조건도 있다(03 §4).
 
-| 저장 값 | 추천에서 |
-|---|---|
-| 프로필 행 없음 | `PROFILE_MISSING`으로 빠진다 |
-| `regionCodes = []` | `PROFILE_INCOMPLETE`로 빠진다 |
-| `feeMin = null` | `PROFILE_INCOMPLETE`로 빠진다 |
-| `artistTypes = []` | 행사가 공연 형태를 정했으면 `PROFILE_INCOMPLETE`로 빠진다 |
-| `genres = []`, `bio = null` | 판정에 쓰지 않는다 |
+| 저장 값 | 추천에서 | PRIVATE 행사 열람에서 |
+|---|---|---|
+| 프로필 행 없음 | `PROFILE_MISSING`으로 빠진다 | 볼 수 없다 |
+| `regionCodes = []` | `PROFILE_INCOMPLETE`로 빠진다 | 볼 수 없다 |
+| `feeMin = null` | `PROFILE_INCOMPLETE`로 빠진다 | 볼 수 없다 |
+| `artistTypes = []` | 행사가 공연 형태를 정했으면 `PROFILE_INCOMPLETE`로 빠진다 | 행사가 공연 형태를 정했으면 볼 수 없다 |
+| `genres = []` | 판정에 쓰지 않는다 | 볼 수 없다(행사 장르와 하나 이상 겹쳐야 한다) |
+| `bio = null` | 판정에 쓰지 않는다 | 판정에 쓰지 않는다 |
 
 ## 4. 응답 상태와 오류
 
@@ -296,6 +297,7 @@ Authorization: Bearer {accessToken}
 | 브라우저 저장 | 조회는 `GET`, 저장은 `PUT`이고 `PUT` 응답으로 다시 그린다. 저장 전 `GET`은 빈 값(`updatedAt = null`)이다 |
 
 - 응답 값으로 "추천 후보가 되려면 공연 가능 지역과 출연료가 필요합니다" 같은 안내를 계산할 수 있다(§3 표).
+- 장르를 고르지 않으면 PRIVATE 행사를 볼 수 없다(§3 표, 03 §4). 장르 칸에 "장르를 하나 이상 골라야 비공개 행사를 볼 수 있어요" 같은 안내를 넣는다.
 - 정지된 계정의 저장은 `403 ACCESS_DENIED`다. 삭제는 된다.
 
 ## 9. 테스트 기준
