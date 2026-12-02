@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,24 @@ class UploadPolicyTest {
                 Optional.of(audio), List.of(license(sized(MAX_LICENSE_BYTES + 1), "aa", EvidenceFormat.PDF)));
 
         assertThat(verdict).isEqualTo(new ContentVerdict.Rejected(ErrorCode.LICENSE_TOO_LARGE));
+    }
+
+    private static final UploadFingerprint REQUESTED = fingerprint("봄비");
+
+    private static final ContentVerdict.Accepted ACCEPTED =
+            new ContentVerdict.Accepted(new AudioFacts(AudioFormat.MP3, 58_000_000), List.of());
+
+    @Test
+    void 같은_파일도_중단_기록도_없고_곡이_3개_미만이면_새로_만든다() {
+        assertThat(policy.decide(Optional.empty(), false, 2, REQUESTED, ACCEPTED))
+                .isEqualTo(new UploadDecision.Create(ACCEPTED));
+    }
+
+    private static UploadFingerprint fingerprint(String title, String... licenseHashes) {
+        return new UploadFingerprint(
+                new MusicTitle(title),
+                new RightsDeclaration(false, true, licenseHashes.length > 0, false, "v1"),
+                Arrays.stream(licenseHashes).map(Sha256::new).toList());
     }
 
     private static IncomingFile sized(long size) {

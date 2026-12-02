@@ -16,6 +16,15 @@ final class UploadPolicy {
     private final Duration maxDuration;
     private final long maxLicenseBytes;
 
+    UploadDecision decide(
+            Optional<ExistingUpload> sameFile,
+            boolean isSuspensionRecorded,
+            int liveSongCount,
+            UploadFingerprint requested,
+            ContentVerdict content) {
+        return new UploadDecision.Create((ContentVerdict.Accepted) content);
+    }
+
     ContentVerdict contentVerdict(Optional<AudioFacts> audio, List<MeasuredLicense> licenses) {
         if (audio.isEmpty()) {
             return new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT);

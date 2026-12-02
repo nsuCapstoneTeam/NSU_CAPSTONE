@@ -256,3 +256,8 @@ src/main/java/com/nsu/capstone/music/Sha256.java
 src/main/java/com/nsu/capstone/music/MeasuredLicense.java
 src/main/java/com/nsu/capstone/music/ContentVerdict.java
 src/main/java/com/nsu/capstone/music/UploadPolicy.java
+src/main/java/com/nsu/capstone/music/MusicTitle.java
+src/main/java/com/nsu/capstone/music/RightsDeclaration.java
+src/main/java/com/nsu/capstone/music/UploadFingerprint.java
+src/main/java/com/nsu/capstone/music/ExistingUpload.java
+src/main/java/com/nsu/capstone/music/UploadDecision.java
