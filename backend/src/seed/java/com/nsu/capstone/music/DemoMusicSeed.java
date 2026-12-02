@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import com.nsu.capstone.NsuCapstoneApplication;
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.music.domain.RightsBasis;
@@ -103,7 +104,13 @@ public final class DemoMusicSeed {
                 .param("email", input.email().strip().toLowerCase(Locale.ROOT))
                 .query(UUID.class)
                 .single();
-        UUID musicId = createSong(context, artistId, MusicTitle.of(input.title()), Path.of(input.audio()));
+        UUID musicId;
+        try {
+            musicId = createSong(context, artistId, MusicTitle.of(input.title()), Path.of(input.audio()));
+        } catch (BusinessException rejected) {
+            log.error("시연 시드 곡을 만들지 못했다. 오류 코드: {}", rejected.getErrorCode());
+            return 3;
+        }
         log.info("시연 시드 곡을 만들었다. musicId: {}", musicId);
         return 0;
     }
@@ -123,12 +130,17 @@ public final class DemoMusicSeed {
             throw new UncheckedIOException("MP3 파일을 읽지 못했다", e);
         }
         JdbcClient jdbc = context.getBean(JdbcClient.class);
+        MusicTable table = context.getBean(MusicTable.class);
         UUID musicId = context.getBean(UuidV7Generator.class).generate();
         var createdAt = context.getBean(Clock.class).instant().atOffset(ZoneOffset.UTC);
         byte[] hash = HexFormat.of().parseHex(sha256.hex());
         return context.getBean(MusicTransactions.class)
                 .write(Deadline.in(properties.writeWait()), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
-                    UUID owner = scope.lockArtist(artistId).getArtistId();
+                    MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
+                    if (table.findLiveUpload(artist, sha256).isPresent()) {
+                        throw new BusinessException(ErrorCode.MUSIC_ALREADY_UPLOADED);
+                    }
+                    UUID owner = artist.getArtistId();
                     ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
                     scope.put(key, file, audio.format().getContentType());
                     jdbc.sql("""

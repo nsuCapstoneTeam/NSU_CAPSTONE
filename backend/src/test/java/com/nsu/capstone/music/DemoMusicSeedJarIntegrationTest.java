@@ -124,6 +124,29 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
                 .isEqualTo(audio);
     }
 
+    @Test
+    void 같은_아티스트의_곡이_이미_같은_파일이면_만들지_않고_실패한다() throws Exception {
+        Path audio = audioFile(lameMp3("mpeg1-stereo-60s"));
+        assertThat(runSeed(artist.getEmail(), "시연용 곡", audio).exitCode()).isZero();
+        int objects = objectCount();
+
+        SeedRun again = runSeed(artist.getEmail(), "시연용 곡", audio);
+
+        assertThat(again.exitCode()).as(again.output()).isEqualTo(3);
+        assertThat(again.output()).contains("MUSIC_ALREADY_UPLOADED");
+        assertThat(songCount()).isOne();
+        assertThat(objectCount()).isEqualTo(objects);
+    }
+
+    private int songCount() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM music WHERE artist_id = ?", Integer.class, artist.getId());
+    }
+
+    private static int objectCount() {
+        return s3.listObjectsV2(list -> list.bucket(BUCKET)).keyCount();
+    }
+
     private Path audioFile(byte[] content) throws IOException {
         return Files.write(directory.resolve("seed.mp3"), content);
     }
