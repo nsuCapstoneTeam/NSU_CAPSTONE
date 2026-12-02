@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
@@ -90,10 +91,14 @@ class MusicConfig {
     }
 
     @Bean
-    CopyrightRegistry copyrightRegistry(MusicProperties properties) {
+    CopyrightRegistry copyrightRegistry(MusicProperties properties, AppEnvironment environment) {
         return switch (properties.registry().provider()) {
             case NONE -> number -> new RegistryLookup.Unavailable();
-            case DEMO -> new DemoCopyrightRegistry(properties.registry().demo());
+            // 가상 등록부는 시연 환경에만 둔다. default를 두지 않아, 환경 값이 늘면 여기서 컴파일 오류가 난다(ADR §9)
+            case DEMO ->
+                switch (environment) {
+                    case DEMO -> new DemoCopyrightRegistry(properties.registry().demo());
+                };
         };
     }
 
