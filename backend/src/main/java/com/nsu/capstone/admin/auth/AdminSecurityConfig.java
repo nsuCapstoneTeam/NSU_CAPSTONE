@@ -1,5 +1,6 @@
 package com.nsu.capstone.admin.auth;
 
+import com.nsu.capstone.identity.config.JsonAccessDeniedHandler;
 import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -28,15 +29,26 @@ public class AdminSecurityConfig {
     /** 관리자 포트로 온 요청 전부. */
     @Bean
     @Order(1)
-    SecurityFilterChain adminSecurityFilterChain(HttpSecurity http, JsonAuthenticationEntryPoint entryPoint)
+    SecurityFilterChain adminSecurityFilterChain(
+            HttpSecurity http,
+            AdminKeyRepository keys,
+            JsonAuthenticationEntryPoint entryPoint,
+            JsonAccessDeniedHandler deniedHandler)
             throws Exception {
+        AdminKeyIntrospector introspector = new AdminKeyIntrospector(keys);
         http.securityMatcher(new AdminPortRequestMatcher(server))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().denyAll())
                 .csrf(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
-                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(entryPoint));
+                .exceptionHandling(exceptions ->
+                        exceptions.authenticationEntryPoint(entryPoint).accessDeniedHandler(deniedHandler))
+                .oauth2ResourceServer(resourceServer -> resourceServer
+                        .authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(deniedHandler)
+                        .opaqueToken(
+                                opaque -> opaque.introspector(introspector).authenticationConverter(introspector)));
         return http.build();
     }
 
