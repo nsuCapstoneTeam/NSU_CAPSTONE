@@ -160,3 +160,4 @@ Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인�
 | [초기화 runbook](./demo_reset.md) | NSU-129 | 초안 |
 | 시연 환경 배너 | NSU-129 | 설계(ADR demo_environment/00 5번), 미구현 |
 | 검색창 즉시 추천의 요청 제한 | NSU-122 | Todo |
+| 3단계 AI 음원 예외의 재결정 | NSU-129 | 정하지 않음. 12-12 시연(외부 접속 없음)에는 필요 없다([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#3단계에서-a는-ai-생성-시연-음원을-일반-업로드로-올린다)) |
