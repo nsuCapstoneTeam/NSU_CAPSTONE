@@ -111,22 +111,33 @@ class EventCommentStore {
                 .single();
     }
 
-    /** 지우지 않은 댓글의 본문과 수정 시각을 바꾼다. 바뀐 행이 없으면(그사이 지웠으면) false다. */
-    boolean updateBody(UUID id, String body, Instant editedAt) {
-        return jdbc.sql("""
-                        UPDATE event_comments SET body = :body, edited_at = :editedAt
-                        WHERE id = :id AND deleted_at IS NULL""")
-                        .param("id", id)
-                        .param("body", body)
-                        .param("editedAt", OffsetDateTime.ofInstant(editedAt, ZoneOffset.UTC))
-                        .update()
-                == 1;
+    /** 본문과 수정 시각을 바꾼다. {@link #findForEdit}로 잠근, 지우지 않은 댓글에만 부른다. */
+    void updateBody(UUID id, String body, Instant editedAt) {
+        jdbc.sql("UPDATE event_comments SET body = :body, edited_at = :editedAt WHERE id = :id")
+                .param("id", id)
+                .param("body", body)
+                .param("editedAt", OffsetDateTime.ofInstant(editedAt, ZoneOffset.UTC))
+                .update();
     }
 
+    private static final String SELECT_BY_ID = """
+            SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
+            FROM event_comments WHERE id = :id
+            """;
+
     Optional<EventComment> find(UUID id) {
-        return jdbc.sql("""
-                SELECT id, event_id, author_id, parent_id, body, created_at, edited_at, deleted_at
-                FROM event_comments WHERE id = :id""").param("id", id).query(ROW).optional();
+        return jdbc.sql(SELECT_BY_ID).param("id", id).query(ROW).optional();
+    }
+
+    /**
+     * {@link #find}와 같고, 트랜잭션이 끝날 때까지 행을 잠근다. 다른 수정·삭제가 잡고 있으면 기다린 뒤 최신 값을 읽는다.
+     * {@code FOR UPDATE}가 아닌 이유는 답글 INSERT의 FK 검사({@code FOR KEY SHARE})를 막지 않기 위해서다.
+     */
+    Optional<EventComment> findForEdit(UUID id) {
+        return jdbc.sql(SELECT_BY_ID + "FOR NO KEY UPDATE")
+                .param("id", id)
+                .query(ROW)
+                .optional();
     }
 
     /** 본문과 수정 시각을 비우고 지운 시각을 적는다. 이미 지운 댓글은 건드리지 않는다. */

@@ -2,8 +2,11 @@ package com.nsu.capstone.comment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.event.application.EventAccess;
 import com.nsu.capstone.event.repository.EventRepository;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -13,14 +16,17 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,6 +42,9 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
 
     @Autowired
     PlatformTransactionManager transactionManager;
+
+    @MockitoSpyBean
+    EventAccess eventAccess;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -212,7 +221,7 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
 
             Future<MvcResult> edit =
                     executor.submit(() -> putComment(partner, id, "고침").andReturn());
-            awaitBlockedBackend("UPDATE event_comments");
+            awaitBlockedBackend("event_comments");
             assertThat(edit.isDone()).as("삭제가 끝나기 전에는 수정이 끝나지 않는다").isFalse();
             other.commit();
 
@@ -237,12 +246,72 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
 
             Future<MvcResult> edit =
                     executor.submit(() -> putComment(partner, id, "나중").andReturn());
-            awaitBlockedBackend("UPDATE event_comments");
+            awaitBlockedBackend("event_comments");
             other.commit();
 
             assertThat(edit.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
         }
         assertThat(bodyOf(id)).isEqualTo("나중");
+    }
+
+    @Test
+    void 같은_본문의_수정이_커밋되지_않은_동안_온_수정은_200이고_먼저_저장한_수정_시각이_남는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        MvcResult result;
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            update(
+                    other,
+                    "UPDATE event_comments SET body = '고침', edited_at = '2026-10-18 00:30:00+00' WHERE id = ?::uuid",
+                    id);
+
+            Future<MvcResult> edit =
+                    executor.submit(() -> putComment(partner, id, "고침").andReturn());
+            awaitBlockedBackend("event_comments");
+            other.commit();
+
+            result = edit.get(5, TimeUnit.SECONDS);
+        }
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(objectMapper
+                        .readTree(result.getResponse().getContentAsString())
+                        .get("editedAt")
+                        .asString())
+                .isEqualTo("2026-10-18T09:30:00+09:00");
+        Object editedAt = jdbcTemplate
+                .queryForMap("SELECT edited_at FROM event_comments WHERE id = ?::uuid", id)
+                .get("edited_at");
+        assertThat(((Timestamp) editedAt).toInstant()).isEqualTo(Instant.parse("2026-10-18T00:30:00Z"));
+    }
+
+    @Test
+    void 부모_댓글의_수정이_댓글_행을_잠근_동안에도_답글_쓰기는_201이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "처음"));
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        // 수정은 댓글 행을 잠근 뒤 행사를 읽는다. 첫 호출(수정)만 거기서 멈춘다
+        doAnswer(invocation -> {
+                    Object event = invocation.callRealMethod();
+                    if (first.getAndSet(false)) {
+                        locked.countDown();
+                        assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
+                    }
+                    return event;
+                })
+                .when(eventAccess)
+                .load(any(), any(), any());
+
+        Future<MvcResult> edit =
+                executor.submit(() -> putComment(partner, rootId, "고침").andReturn());
+        assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+        Timed reply = timed(() -> postReply(partner, rootId, "답글").andReturn());
+        resume.countDown();
+
+        assertThat(reply.result().getResponse().getStatus()).isEqualTo(201);
+        assertThat(edit.get(5, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
     }
 
     @Test

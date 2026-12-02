@@ -77,8 +77,9 @@ public class EventComments {
     private CommentView doEdit(UUID callerId, UUID commentId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
+        // 잠그고 읽는다. 겹친 수정·삭제가 끝난 뒤의 값과 비교해야 한다(10 계약 §8.2)
         EventComment comment =
-                store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+                store.findForEdit(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         Event event = publicEvent(comment.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
         if (comment.deletedAt() != null) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
@@ -90,10 +91,7 @@ public class EventComments {
         // 같은 본문이면 아무것도 바꾸지 않는다. editedAt도 그대로다(10 계약 §6)
         if (!body.value().equals(comment.body())) {
             Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-            if (!store.updateBody(commentId, body.value(), now)) {
-                // 읽은 뒤 지워졌다. 수정과 삭제가 겹치면 삭제가 이긴다(10 계약 §8.2)
-                throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
-            }
+            store.updateBody(commentId, body.value(), now);
             result = new EventComment(
                     comment.id(),
                     comment.eventId(),
