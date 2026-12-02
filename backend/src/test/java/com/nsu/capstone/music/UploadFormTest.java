@@ -166,6 +166,16 @@ class UploadFormTest {
         assertRejected(parts(texts), ErrorCode.COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED);
     }
 
+    @Test
+    void 신탁곡_검사를_끈_설정에서는_신탁곡을_받는다() {
+        Map<String, String> texts = texts();
+        texts.put("isCollectivelyManaged", "true");
+
+        UploadForm form = UploadForm.parse(parts(texts), new UploadForm.Rules("v1", 5, false));
+
+        assertThat(form.rights().isCollectivelyManaged()).isTrue();
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(
