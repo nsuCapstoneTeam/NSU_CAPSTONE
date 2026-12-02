@@ -54,7 +54,7 @@
 | D2 | S3 비공개 버킷과 IAM(`private/ai-samples/`·`private/rights-evidence/`에 `PutObject`·`DeleteObject`, 서류 읽기 권한 없음). `storage.enabled=true`. **버킷·IAM·비용은 만들기 전에 사람 승인** | NSU-89 설계 ADR `music_upload/04` Consequences(미머지). 설정 이름은 NSU-89 PR의 backend README를 따른다 | NSU-151 | 리허설: 3단계 업로드 `201` 뒤 객체가 있다 | |
 | D3 | Redis는 backend만 접속한다. 인터넷에 여는 포트를 두지 않고(같은 호스트 안 네트워크나 사설 네트워크·보안 그룹) 비밀번호를 둔다(backend `SPRING_DATA_REDIS_PASSWORD`, 값은 S3처럼 보관). Redis에 컨테이너 재시작 정책을 두지 않는다 | [로그인 토큰 계약](../api/07_auth_tokens.md) 2절, [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | 서버 밖에서 Redis 포트에 연결되지 않는다. 비밀번호 없이 보낸 `PING`이 `NOAUTH`로 거절된다. 로그인 응답에 Refresh Token이 있다. Redis 프로세스를 멈추면 저절로 다시 뜨지 않는다 | |
 
-D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다.
+D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다(첫 배포면 그 절차의 예외다).
 
 ### 2.4 설정과 비밀 값
 
@@ -150,18 +150,20 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 
 Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인은 된다.
 
-Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송 한도 카운터가 모두 사라진다(영속화를 끈다, D1. 전체 목록은 [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md)). 사용자는 다시 로그인하고 가입은 처음부터 한다. 시연 중에는 Redis를 다시 시작하지 않고 대본의 "예비 경로"를 따른다.
+Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송 한도 카운터가 모두 사라진다(영속화를 끈다, D1. 전체 목록은 [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md)). 사용자는 다시 로그인하고 가입은 처음부터 한다. 새 인증 코드는 그 채널의 다음 창까지 보내지 않는다(아래 절차). 시연 중에는 Redis를 다시 시작하지 않고 대본의 "예비 경로"를 따른다.
 
 #### Redis 재가동 절차
 
 Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서를 따른다. 서버의 하루 발송 카운터가 0부터 다시 시작하기 때문이다. 아직 실행해 보지 않았다.
 
-1. backend를 멈춘다. 절차가 끝날 때까지 서비스가 멈춘다.
+1. backend를 멈춘다. 3에서 다시 켤 때까지 서비스가 멈춘다.
 2. Redis를 켜고 재가동 표지 키를 만료 없이 넣는다(`SET ops:restart-marker 1`).
-3. Resend와 CoolSMS 대시보드에서 지금 창의 발송 수를 센다. 이메일 창은 09:00(KST)부터, 문자 창은 0시(KST)부터다. 그 창에 보낸 적이 없는 첫 배포면 0이다.
-4. 남은 수(이메일 80, 문자 300에서 센 값을 뺀다)가 1 이상인 채널은 `auth.signup-verification.email-daily-limit`·`sms-daily-limit`을 남은 수로 두고 켠다. 남은 수가 0 이하이거나 셀 수 없는 채널은 끈다(`RESEND_ENABLED=false`, `SOLAPI_ENABLED=false`. 발송이 `503`이다). 한도에는 0을 넣을 수 없다.
-5. 4의 설정으로 backend를 켠다.
-6. 한도를 줄였거나 끈 채널은 그 채널의 다음 창이 시작되면 원래 값으로 돌리고 backend를 다시 시작한다.
+3. 두 발송 채널을 끈 설정(`RESEND_ENABLED=false`, `SOLAPI_ENABLED=false`)으로 backend를 켠다. 인증 코드 발송은 `503`이다.
+4. 채널마다 3의 시각 뒤에 처음 시작하는 창(문자는 0시, 이메일은 09:00 KST)이 오면 그 채널을 켜고 backend를 다시 시작한다.
+
+예외는 하나다. 첫 배포이고 이 서버에 인증 코드를 한 번도 요청한 적이 없으면, 3에서 원래 설정으로 켜고 4는 하지 않는다. 요청한 적이 없다고 확실히 말할 수 없으면 예외로 보지 않는다.
+
+남은 발송 수를 계산해 다시 열지 않는다. 서버 전체 한도는 접수된 발송뿐 아니라 제공자에 닿은 거절과 결과를 모르는 호출도 센다([가입 계약 §1.2](../api/signup-terms-and-send-limits.md)). 제공자 대시보드에서 그 수를 모두 볼 수 있는지는 확인하지 않았다.
 
 `EXISTS ops:restart-marker`가 0이면 이 절차를 거치지 않은 재시작이 있었던 것이다. 1번부터 한다.
 
