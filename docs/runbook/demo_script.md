@@ -50,7 +50,7 @@ NSU-197·198·199 화면은 주소에 담은 ID로 연다. 아래 "준비물"의
 - 모의 등록증 PNG("시연용" 표시)
 - 3단계 업로드 음원: AI로 만든 시연 음원 MP3 한 곡(56~60초, 10MiB 이하). B의 두 곡과 다른 곡이라 화면에서 구분된다. 파일은 저장소에 두지 않는다. 업로드 요청은 "직접 작사·작곡·편곡했고 권리를 가졌다"는 선언을 함께 보내는데, 이 음원에는 사실이 아니다. 2026-12-02 사용자 결정(지휘 세션 전달)으로 시연의 A 업로드 장면에서만 이 선언을 보낸다(화면(NSU-200)으로 올릴 때도 같다). 곡과 선언은 시연 DB에 초기화 날짜까지 남는다. 결정과 비교는 ADR [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#3단계에서-a는-ai-생성-시연-음원을-일반-업로드로-올린다)에 있다.
 - `bash`, `curl` 7.76 이상, `jq`
-- 시연 서버 접속 자격([배포 요구사항](./demo_deployment.md) N5): 브라우저와 터미널의 `curl`이 둘 다 지나가야 한다. 터미널에 필요한 준비는 NSU-150~152가 정한 접속 방식을 따라 0단계 전에 하고, N5 확인 (4)가 통과한 뒤에 시작한다. 아래 명령은 접속 도구용 헤더나 쿠키를 붙이지 않는다. 접속 방식에 그런 값이 필요하면 0단계의 함수에 먼저 더한다.
+- 시연 서버 접속 자격([배포 요구사항](./demo_deployment.md) N5): 브라우저와 터미널의 `curl`이 둘 다 지나가야 한다. 터미널에 필요한 준비는 NSU-150~152가 정한 접속 방식을 따라 0단계 전에 하고, N5 확인 (4)가 통과한 뒤에 시작한다. 아래 명령은 접속 도구용 헤더나 쿠키를 붙이지 않는다. 시연 서버에 보내는 `curl`은 모두 0단계의 `req` 함수를 거치므로, 접속 방식에 그런 값이 필요하면 `req` 한 곳에 먼저 더한다.
 - 2단계를 브라우저 콘솔로 할 때: 시연 전에 시연 서버 주소의 팝업을 허용한다. 개발자 도구 콘솔이 붙여 넣기를 막으면 안내대로 `allow pasting`을 입력해 둔다. 둘 다 리허설에서 확인한다.
 - 리허설과 시연은 매번 새 터미널에서 시작한다. 앞 회차의 계정 값이 남지 않게 하기 위해서다.
 
@@ -66,13 +66,19 @@ read -r -p 'PUBLIC 행사 ID: ' PUBLIC_EVENT_ID
 read -r -p 'A의 3단계 업로드 음원 경로: ' A_SONG
 read -r -p '업로드 동의 문구 버전(NSU-89 설정 music.rights-warranty.version의 콜론 뒤, 지금 v1): ' WARRANTY_VERSION
 
+# req <curl 인수…> : 시연 서버에 보내는 요청은 모두 이 함수를 거친다.
+# 접속 방식(배포 요구사항 N5)이 헤더나 쿠키를 요구하면 여기 한 곳에만 더한다. 비밀 값은 명령 인수에 남기지 않는다.
+req() {
+  curl "$@"
+}
+
 # 로그인: login <이메일> 은 비밀번호를 묻고 TOKEN, USER_ID 를 채운다. 응답은 출력하지 않는다.
 login() {
   local email=$1 password response
   unset TOKEN USER_ID # 실패하면 앞 계정의 값이 남지 않게 먼저 지운다
   read -r -s -p "$email 비밀번호: " password; echo
   if response=$(E="$email" P="$password" jq -n '{email: env.E, password: env.P}' |
-      curl -sS --fail-with-body -H 'Content-Type: application/json' --data-binary @- "$BASE/api/v1/auth/login") &&
+      req -sS --fail-with-body -H 'Content-Type: application/json' --data-binary @- "$BASE/api/v1/auth/login") &&
     TOKEN=$(jq -er .accessToken <<<"$response") &&
     USER_ID=$(jq -er .userId <<<"$response"); then
     return 0
@@ -84,7 +90,7 @@ login() {
 # api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
 api() {
   local token=$1; shift
-  curl -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
+  req -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
 }
 
 # 여러 단계에서 쓰는 함수다. 값은 부를 때 읽는다.
@@ -100,7 +106,7 @@ upload_a() {
     --form-string "rightsWarrantyVersion=$WARRANTY_VERSION"
 }
 trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST는 자기 것만 볼 수 있다
-  curl -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$1") \
+  req -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$1") \
     "$BASE/api/v1/artists/$2/trust-profile" | jq .verifications
 }
 ```
@@ -129,7 +135,7 @@ upload_a                                                      # 403 IDENTITY_VER
 2. 인증 시도를 만들고, 창을 여는 코드를 클립보드에 담는다(macOS `pbcopy`). 상점·채널 값은 응답에서 받아 코드에 넣으며, 터미널에는 출력하지 않는다.
 
 ```bash
-ATTEMPT=$(curl -sS --fail-with-body -X POST -H @<(printf 'Authorization: Bearer %s\n' "$A_TOKEN") \
+ATTEMPT=$(req -sS --fail-with-body -X POST -H @<(printf 'Authorization: Bearer %s\n' "$A_TOKEN") \
   "$BASE/api/v1/me/identity-verification/attempts")
 IV_ID=$(jq -er .identityVerificationId <<<"$ATTEMPT")
 jq -r '"const s=document.createElement(\"script\");s.src=\"https://cdn.portone.io/v2/browser-sdk.js\";" +
