@@ -2,16 +2,32 @@ package com.nsu.capstone.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.FilterChainProxy;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.WebInvocationPrivilegeEvaluator;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.logout.LogoutFilter;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.test.web.servlet.MvcResult;
 
 /** 포트로 가르는 두 보안 체인(계약 12 §1.1·§1.3·§1.4, ADR admin_system/00 4·6번). */
 class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
@@ -36,6 +52,120 @@ class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
     void 소켓_없는_가짜_요청의_권한_평가가_예외_없이_관리자_경로를_거절한다() {
         assertThat(privilegeEvaluator.isAllowed(null, SUMMARY, "GET", ANONYMOUS))
                 .isFalse();
+    }
+
+    @Autowired
+    private FilterChainProxy filterChainProxy;
+
+    @Autowired
+    @Qualifier("adminSecurityFilterChain")
+    private SecurityFilterChain adminChain;
+
+    @Autowired
+    @Qualifier("adminPublicPortFilterChain")
+    private SecurityFilterChain publicPortChain;
+
+    @Autowired
+    @Qualifier("securityFilterChain")
+    private SecurityFilterChain userChain;
+
+    @Test
+    void 체인은_관리자_공개_포트_차단_사용자_순서다() {
+        assertThat(filterChainProxy.getFilterChains()).containsExactly(adminChain, publicPortChain, userChain);
+    }
+
+    @Test
+    void 관리자_체인은_Bearer만_받고_CSRF_로그아웃_폼_Basic_필터가_없다() {
+        assertThat(filterTypes(adminChain))
+                .contains(BearerTokenAuthenticationFilter.class)
+                .doesNotContain(
+                        CsrfFilter.class,
+                        LogoutFilter.class,
+                        UsernamePasswordAuthenticationFilter.class,
+                        BasicAuthenticationFilter.class);
+        assertThat(filterTypes(publicPortChain)).doesNotContain(BearerTokenAuthenticationFilter.class);
+    }
+
+    private static List<Class<?>> filterTypes(SecurityFilterChain chain) {
+        return chain.getFilters().stream().<Class<?>>map(Object::getClass).toList();
+    }
+
+    @Test
+    void 공개_포트로_온_요청은_유효한_키가_있어도_본문_없는_404다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        mockMvc.perform(get(SUMMARY).header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(""));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "X-Forwarded-Port | 18081",
+                "X-Forwarded-Host | localhost:18081",
+                "Forwarded        | host=localhost:18081"
+            })
+    void 전달_헤더로_관리자_포트를_흉내_내도_404다(String header, String value) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        mockMvc.perform(get(SUMMARY)
+                        .header(HttpHeaders.AUTHORIZATION, key.bearer())
+                        .header(header, value))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    void 사용자_JWT는_관리자_포트에서_401이다() throws Exception {
+        mockMvc.perform(get(SUMMARY).with(adminPort()).header(HttpHeaders.AUTHORIZATION, bearer(partner)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 관리자_키는_인증이_필요한_사용자_API에서_401이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        mockMvc.perform(get("/api/v1/me/event-partner-profile").header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Basic b2N0b2NhdDpzZWNyZXQ=", "Bearer ", "Bearer", "nsuadm_without_scheme"})
+    void Bearer_키가_아닌_Authorization_값은_401이다(String authorization) throws Exception {
+        mockMvc.perform(get(SUMMARY).with(adminPort()).header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    @Test
+    void 쿼리나_폼으로_보낸_유효한_키는_401이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        mockMvc.perform(get(SUMMARY).queryParam("access_token", key.value()).with(adminPort()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post(SUMMARY)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("access_token", key.value())
+                        .with(adminPort()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    /** 키가 있든 없든 관리자 요청은 세션을 만들지 않고 쿠키를 주지 않는다. */
+    @Test
+    void 관리자_요청_뒤에_HttpSession과_Set_Cookie가_없다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        for (String authorization : List.of(key.bearer(), "Bearer nsuadm_unknown")) {
+            MvcResult result = mockMvc.perform(
+                            get(SUMMARY).with(adminPort()).header(HttpHeaders.AUTHORIZATION, authorization))
+                    .andReturn();
+
+            assertThat(result.getRequest().getSession(false)).isNull();
+            assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+            assertThat(result.getResponse().getCookies()).isEmpty();
+        }
     }
 
     @Test
