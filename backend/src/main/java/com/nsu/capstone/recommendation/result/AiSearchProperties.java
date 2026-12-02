@@ -17,6 +17,21 @@ record AiSearchProperties(
 
     AiSearchProperties {
         requireBaseUrl(baseUrl);
+        requirePositive(connectTimeout, "recommendation.ai.connect-timeout");
+        requirePositive(readTimeout, "recommendation.ai.read-timeout");
+        requirePositive(recheckTimeout, "recommendation.ai.recheck-timeout");
+        if (totalTimeout == null || totalTimeout.compareTo(connectTimeout.plus(readTimeout)) < 0) {
+            throw new IllegalArgumentException("recommendation.ai.total-timeout은 연결 timeout과 읽기 timeout의 합 이상이어야 한다");
+        }
+        if (resultLimit < 1) {
+            throw new IllegalArgumentException("recommendation.ai.result-limit은 1 이상이어야 한다");
+        }
+    }
+
+    private static void requirePositive(Duration value, String property) {
+        if (value == null || !value.isPositive()) {
+            throw new IllegalArgumentException(property + "은 0보다 커야 한다");
+        }
     }
 
     /**
