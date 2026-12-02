@@ -21,17 +21,17 @@ public class AdminServerConfig {
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminConnector(
             AdminServerProperties admin, Environment environment) {
-        if (admin.port() != null && admin.port().equals(environment.getProperty("server.port", Integer.class, 8080))) {
+        if (admin.port() == null) {
+            return factory -> {};
+        }
+        if (admin.port().equals(environment.getProperty("server.port", Integer.class, 8080))) {
             throw new IllegalStateException("admin.server.port는 server.port와 달라야 한다: " + admin.port());
         }
         // 컨테이너 안에서는 0.0.0.0이 필요할 수 있어 거절하지 않는다. 게시 범위는 배포 설정이 지킨다
-        if (admin.port() != null && !isLoopback(admin.address())) {
+        if (!isLoopback(admin.address())) {
             log.warn("관리자 포트가 루프백이 아닌 주소에 열린다: {}", admin.address());
         }
         return factory -> {
-            if (admin.port() == null) {
-                return;
-            }
             Connector connector = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
             connector.setPort(admin.port());
             connector.setProperty("address", admin.address());
