@@ -482,7 +482,7 @@ CREATE TABLE recommendation_result_items (
 - `DEMO_SEED` 곡은 `EligibilityFilter`의 권리 근거 판정(`hasAcceptedRightsBasis`)에서 떨어져 추천 후보가 되지 않는다(design-nsu-89 공지, music_upload/04 §9). `RightsBasis.DEMO_SEED`는 NSU-89가 더하므로 PR-A는 NSU-89 머지 뒤에 머지한다.
 - `facts(musicIds)`: 곡의 현재 상태와 아티스트 활성화일을 읽는다. 활성화일은 `users.created_at`을 조인해 읽는다. `UserAccountRow(id, role, status)`에 생성 시각이 없기 때문이다. 02 §3이 활성화일을 `role = ARTIST` 사용자의 `users.created_at`으로 정했다.
 - 이 PR이 새로 쓰는 ID 목록 조회는 `ArtistProfileTable`처럼 `= ANY(CAST(:ids AS uuid[]))`로 바인딩한다. 후보 수에 따라 SQL 문자열과 바인드 값 수가 바뀌지 않는다. Eligibility 창구 조회의 `IN (:ids)`는 다른 파일이고 후보 상한이 아직 없어(02 §1) 이 PR에서 바꾸지 않는다(§11, NSU-63 "Eligibility 연결 전제").
-- NSU-89가 머지되기 전에는 `@MockitoBean MusicCatalog`로 구현·테스트한다. 머지 뒤 `JdbcMusicCatalog`와 그 통합 테스트를 붙인다.
+- NSU-89가 머지되기 전에는 임시 `JdbcMusicCatalog`(빈 `activeCandidates()`, 빈 `facts()`, `shortcut:` 주석)를 빈으로 두고, 생성 흐름은 `@MockitoBean MusicCatalog`로 구현·테스트한다. 빈이 없으면 `@MockitoBean`이 없는 모든 `@SpringBootTest`와 `ForkedJvm` 앱 기동 테스트가 실패하기 때문이다. 임시 구현은 fail-closed(모든 생성이 `201 []`)이고, NSU-201 전에는 실제 구현도 같은 결과다(위 `AI_RECOMMENDATION_ENABLED` 조각). 머지 뒤 §15 6단계에서 본문을 SQL로 바꾸고 통합 테스트를 붙인다. 6단계 없이 머지하지 않는다(§15, PR "머지 전 필수"). `TestcontainersConfiguration`의 `@Fallback` 가짜 빈은 공유 테스트 설정을 고치고 `ForkedJvm` 테스트를 6단계까지 깨므로, `ObjectProvider<MusicCatalog>`는 운영 코드에 임시 분기를 남기므로 쓰지 않는다(impl-nsu-63 질문, 2026-12-03).
 
 ## 10. 실패와 응답 조립
 
