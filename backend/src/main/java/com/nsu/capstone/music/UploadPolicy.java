@@ -37,7 +37,10 @@ final class UploadPolicy {
         if (liveSongCount >= MAX_LIVE_SONGS) {
             return new UploadDecision.Reject(ErrorCode.MUSIC_LIMIT_EXCEEDED);
         }
-        return new UploadDecision.Create((ContentVerdict.Accepted) content);
+        return switch (content) {
+            case ContentVerdict.Accepted accepted -> new UploadDecision.Create(accepted);
+            case ContentVerdict.Rejected rejected -> new UploadDecision.Reject(rejected.error());
+        };
     }
 
     ContentVerdict contentVerdict(Optional<AudioFacts> audio, List<MeasuredLicense> licenses) {

@@ -158,6 +158,18 @@ class UploadPolicyTest {
         assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_LIMIT_EXCEEDED));
     }
 
+    @Test
+    void 새_파일의_내용_검사가_실패하면_그_오류로_거절한다() {
+        UploadDecision decision = policy.decide(
+                Optional.empty(),
+                false,
+                0,
+                REQUESTED,
+                new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_LICENSE_FORMAT));
+
+        assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.UNSUPPORTED_LICENSE_FORMAT));
+    }
+
     private static UploadFingerprint fingerprint(String title, String... licenseHashes) {
         return new UploadFingerprint(
                 new MusicTitle(title),
