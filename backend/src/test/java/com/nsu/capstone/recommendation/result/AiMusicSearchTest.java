@@ -397,6 +397,25 @@ class AiMusicSearchTest {
         }
     }
 
+    @Test
+    void doesNotResendWhenTheRecheckLeftTooLittleTimeForAnotherAttempt() {
+        FakeTicker clock = new FakeTicker();
+        ai.respond(503, error(true));
+        ai.respond(200, ranking(first, second));
+
+        try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
+            assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> {
+                        // 14초째에 끝나면 14 + 연결 2 + 읽기 10 = 26초라 마감 25초 안에 한 번 더 시도할 수 없다.
+                        clock.advance(Duration.ofSeconds(14));
+                        return true;
+                    }))
+                    .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                            .isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+        }
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     /** 마감 25초, 연결 2초, 읽기 10초, 재확인 2초. */
     private AiMusicSearch searchWithMeasuredTimeouts(FakeTicker clock) {
         return AiMusicSearch.create(

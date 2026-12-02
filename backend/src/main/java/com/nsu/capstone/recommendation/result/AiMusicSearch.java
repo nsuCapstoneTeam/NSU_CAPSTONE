@@ -226,6 +226,9 @@ class AiMusicSearch implements AutoCloseable {
                 .recheckLimit(elapsedSince(startedAt))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
         requireStillSendable(recheck, limit);
+        if (!retryPolicy.fitsAnotherAttempt(elapsedSince(startedAt))) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
     }
 
     /** cause는 서버 로그의 스택에만 남는다. 없으면 null이다. */
