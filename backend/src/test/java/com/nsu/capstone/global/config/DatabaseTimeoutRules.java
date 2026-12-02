@@ -46,9 +46,12 @@ final class DatabaseTimeoutRules {
 
     private static final Pattern STATEMENT_TIMEOUT_OPTION = Pattern.compile("(?i)\\bstatement_timeout\\s*=");
 
+    /** CONCURRENTLY를 금지하는 곳. 런북의 SQL은 사람이 트랜잭션 밖에서 실행하므로 쓸 수 있다. */
+    private static final Path MIGRATIONS = Path.of("src/main/resources/db/migration");
+
     private DatabaseTimeoutRules() {}
 
-    /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file은 확장자(.java, .properties, .sql, .md)로 규칙을 고른다. */
+    /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file의 확장자로 읽는 법을, 경로로 허용 대상을 고른다. */
     static List<String> violations(String file, String source) {
         List<String> violations = new ArrayList<>();
         String text = source;
@@ -98,7 +101,7 @@ final class DatabaseTimeoutRules {
                         + "는 바인드 값과 리터럴 true로만 쓴다(false는 세션 수준 설정이다). " + ADR);
             }
         }
-        if (file.endsWith(".sql")
+        if (Path.of(file).normalize().startsWith(MIGRATIONS)
                 && source.lines()
                         .filter(line -> !line.strip().startsWith("--"))
                         .anyMatch(line -> CONCURRENTLY.matcher(line).find())) {

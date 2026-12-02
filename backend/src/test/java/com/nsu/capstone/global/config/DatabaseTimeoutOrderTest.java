@@ -15,6 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -26,6 +27,7 @@ import org.springframework.boot.convert.DurationStyle;
 class DatabaseTimeoutOrderTest {
 
     private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
+    private static final String MIGRATION = "src/main/resources/db/migration/V99__a.sql";
 
     @ParameterizedTest
     @CsvSource(
@@ -152,6 +154,21 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
+    void 런북의_sql_파일에서는_CONCURRENTLY를_쓸_수_있다() {
+        assertThat(DatabaseTimeoutRules.violations(
+                        "../docs/runbook/maintenance.sql", "CREATE INDEX CONCURRENTLY i ON t (c);"))
+                .isEmpty();
+    }
+
+    @Test
+    void 런북은_md와_sql_파일을_모두_검사한다(@TempDir Path directory) throws IOException {
+        Path guide = Files.writeString(directory.resolve("guide.md"), "");
+        Path script = Files.writeString(directory.resolve("maintenance.sql"), "");
+
+        assertThat(runbookFiles(directory)).containsExactlyInAnyOrder(guide, script);
+    }
+
+    @Test
     void 런북이_하나만_바뀌어도_test가_다시_실행된다() throws IOException {
         assertThat(Files.readString(Path.of("build.gradle"))).contains("inputs.dir('../docs/runbook')");
     }
@@ -165,19 +182,18 @@ class DatabaseTimeoutOrderTest {
 
     @Test
     void 마이그레이션에는_CONCURRENTLY를_쓰지_않는다() {
-        assertSingleViolation("V99__a.sql", "CREATE INDEX CONCURRENTLY i ON t (c);", "CONCURRENTLY");
+        assertSingleViolation(MIGRATION, "CREATE INDEX CONCURRENTLY i ON t (c);", "CONCURRENTLY");
     }
 
     @Test
     void CONCURRENTLY가_든_식별자는_거절하지_않는다() {
-        assertThat(DatabaseTimeoutRules.violations(
-                        "V99__a.sql", "CREATE TABLE sample (concurrently_processed boolean);"))
+        assertThat(DatabaseTimeoutRules.violations(MIGRATION, "CREATE TABLE sample (concurrently_processed boolean);"))
                 .isEmpty();
     }
 
     @Test
     void 주석_줄의_CONCURRENTLY는_보지_않는다() {
-        assertThat(DatabaseTimeoutRules.violations("V99__a.sql", "-- CONCURRENTLY는 런북으로\nSELECT 1;"))
+        assertThat(DatabaseTimeoutRules.violations(MIGRATION, "-- CONCURRENTLY는 런북으로\nSELECT 1;"))
                 .isEmpty();
     }
 
@@ -209,7 +225,7 @@ class DatabaseTimeoutOrderTest {
         // spring.flyway.init-sqls나 connection-init-sql로 거는 상한은 풀 연결에 남는다.
         files.addAll(filesUnder("src/main/resources", ".properties"));
         files.addAll(filesUnder("src/main/resources/db/migration", ".sql"));
-        files.addAll(filesUnder("../docs/runbook", ".md"));
+        files.addAll(runbookFiles(Path.of("../docs/runbook")));
 
         List<String> violations = new ArrayList<>();
         for (Path file : files) {
@@ -245,6 +261,10 @@ class DatabaseTimeoutOrderTest {
                         assertThat(limit).isBetween(Duration.ofMillis(1), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT));
     }
 
+    private static List<Path> runbookFiles(Path directory) throws IOException {
+        return filesUnder(directory.toString(), ".md", ".sql");
+    }
+
     private static Properties properties(Path file) throws IOException {
         Properties properties = new Properties();
         try (Reader reader = Files.newBufferedReader(file)) {
@@ -254,10 +274,10 @@ class DatabaseTimeoutOrderTest {
     }
 
     /** 검사 대상이 없으면 규칙이 아무것도 보지 않고 통과하므로 실패한다. */
-    private static List<Path> filesUnder(String directory, String extension) throws IOException {
+    private static List<Path> filesUnder(String directory, String... extensions) throws IOException {
         try (Stream<Path> paths = Files.walk(Path.of(directory))) {
-            List<Path> files =
-                    paths.filter(path -> path.toString().endsWith(extension)).toList();
+            List<Path> files = paths.filter(path -> Stream.of(extensions).anyMatch(path.toString()::endsWith))
+                    .toList();
             assertThat(files).as(directory).isNotEmpty();
             return files;
         }
