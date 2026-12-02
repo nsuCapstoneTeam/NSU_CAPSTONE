@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -51,11 +50,6 @@ public class RedisPublicRequestLimitStore {
 
     public void oauth(String ip) {
         reserve("oauth", digests.clientIpDigest(ip), properties.oauthHourly());
-    }
-
-    /** 실명 본인확인 시작·완료를 합쳐 계정마다 센다. 계정 ID는 사람을 직접 가리키지 않아 digest 없이 UUID 원문을 키로 쓴다. */
-    public void identityVerification(UUID accountId, int hourlyLimit) {
-        reserve("identity-verification", accountId.toString(), hourlyLimit);
     }
 
     private void reserve(String kind, String keyPart, int limit) {
