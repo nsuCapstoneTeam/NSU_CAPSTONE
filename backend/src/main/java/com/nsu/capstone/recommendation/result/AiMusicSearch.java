@@ -112,6 +112,9 @@ class AiMusicSearch implements AutoCloseable {
         for (int attempt = 1; ; attempt++) {
             switch (send(body, sent)) {
                 case Attempt.Ranked ranked -> {
+                    if (elapsedSince(startedAt).compareTo(retryPolicy.totalTimeout()) > 0) {
+                        throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
+                    }
                     return ranked.ranking();
                 }
                 case Attempt.Failed failed -> awaitResend(failed.failure(), attempt, startedAt, recheck);

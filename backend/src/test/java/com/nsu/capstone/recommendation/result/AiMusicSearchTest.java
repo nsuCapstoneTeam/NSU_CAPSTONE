@@ -311,6 +311,21 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    @Test
+    void reportsATimeoutWhenTheWholeDeadlineHasPassedEvenIfTheResponseIsGood() {
+        FakeTicker clock = new FakeTicker();
+        ai.reply(exchange -> {
+            clock.advance(Duration.ofSeconds(25).plusMillis(1));
+            FakeAiServer.write(exchange, 200, ranking(first, second));
+        });
+
+        try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
+            assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> true))
+                    .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                            .isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
+        }
+    }
+
     /** 마감 25초, 연결 2초, 읽기 10초, 재확인 2초. */
     private AiMusicSearch searchWithMeasuredTimeouts(FakeTicker clock) {
         return AiMusicSearch.create(
