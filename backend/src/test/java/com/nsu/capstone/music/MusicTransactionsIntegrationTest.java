@@ -171,6 +171,25 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         jdbc.sql("INSERT INTO deferred_check VALUES (1), (1)").update();
     }
 
+    @Test
+    void 커밋_뒤_이전_객체를_지우지_못해도_성공이고_WARN을_남긴다(CapturedOutput output) {
+        ObjectKey previous = ObjectKey.rightsEvidence(UUID.randomUUID());
+        ObjectKey older = ObjectKey.rightsEvidence(UUID.randomUUID());
+        store.deleteFailures.add(previous.getValue());
+
+        String result = write(scope -> {
+            scope.lockArtist(artist.getId());
+            scope.deleteAfterCommit(previous);
+            scope.deleteAfterCommit(older);
+            return "saved";
+        });
+
+        assertThat(result).isEqualTo("saved");
+        assertThat(store.deletes).containsExactly(previous.getValue(), older.getValue());
+        assertThat(output.getAll().lines().filter(line -> line.contains("\"level\":\"WARN\"")))
+                .anyMatch(line -> line.contains(previous.getValue()));
+    }
+
     private static List<String> errorLines(CapturedOutput output) {
         return output.getAll()
                 .lines()
@@ -228,6 +247,8 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
         private final Set<String> existing = new HashSet<>();
 
+        private final Set<String> deleteFailures = new HashSet<>();
+
         @Override
         public boolean put(ObjectKey key, IncomingFile content, String contentType) {
             puts.add(key.getValue());
@@ -240,6 +261,9 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         @Override
         public void delete(ObjectKey key) {
             deletes.add(key.getValue());
+            if (deleteFailures.contains(key.getValue())) {
+                throw new IllegalStateException("delete failed");
+            }
         }
     }
 }
