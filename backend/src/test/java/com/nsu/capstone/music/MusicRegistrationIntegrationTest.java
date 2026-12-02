@@ -22,6 +22,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -152,6 +154,14 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, "not-a-uuid", registration(NUMBER, PDF));
 
         assertRejected(response, 403, "ACCESS_DENIED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "1-1-1-1-1"})
+    void 정규형_UUID가_아닌_곡_식별자는_400_INVALID_MUSIC_ID다(String raw) throws Exception {
+        HttpResponse<String> response = submit(artist, raw, registration(NUMBER, PDF));
+
+        assertRejected(response, 400, "INVALID_MUSIC_ID");
     }
 
     private void assertRejected(HttpResponse<String> response, int status, String code) {

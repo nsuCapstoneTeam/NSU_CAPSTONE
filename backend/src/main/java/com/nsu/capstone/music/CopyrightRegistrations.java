@@ -9,11 +9,15 @@ import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 
 /** 저작권 등록 정보 제출(04 §3). 검사 순서는 ADR music_upload/04 §8을 따른다. */
 @RequiredArgsConstructor
 class CopyrightRegistrations {
+
+    private static final Pattern CANONICAL_UUID =
+            Pattern.compile("\\p{XDigit}{8}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{12}");
 
     private final IdentityVerifications identities;
 
@@ -29,7 +33,7 @@ class CopyrightRegistrations {
 
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
-        UUID songId = UUID.fromString(musicId);
+        UUID songId = parseMusicId(musicId);
         RegistrationForm form = RegistrationForm.parse(parts.read());
         RegistryMatchIdentity.Named identity = namedIdentity(artistId);
         EvidenceFormat format = certificateFormat(form.certificate());
@@ -51,6 +55,14 @@ class CopyrightRegistrations {
                             found.source()));
             return table.findOwnSong(artistId, songId).orElseThrow().view();
         });
+    }
+
+    /** 정규형 UUID(8-4-4-4-12자리)만 받는다. {@code ArtistReadAccess.parseArtistId}와 같은 검사지만 에러 코드가 다르다. */
+    private static UUID parseMusicId(String raw) {
+        if (!CANONICAL_UUID.matcher(raw).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_MUSIC_ID);
+        }
+        return UUID.fromString(raw);
     }
 
     private RegistryMatchIdentity.Named namedIdentity(UUID artistId) {
