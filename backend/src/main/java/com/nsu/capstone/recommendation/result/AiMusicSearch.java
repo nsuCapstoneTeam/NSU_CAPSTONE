@@ -123,11 +123,15 @@ class AiMusicSearch implements AutoCloseable {
     private Attempt send(WireRequest body, List<EligibleMusic> sent) {
         long attemptStartedAt = ticker.nanoTime();
         try {
-            return exchange(body, sent);
+            return exchange(body, sent, attemptStartedAt);
         } catch (ResourceAccessException | JacksonException failure) {
-            boolean readDeadlinePassed = elapsedSince(attemptStartedAt).compareTo(retryPolicy.readTimeout()) >= 0;
-            return new Attempt.Failed(readDeadlinePassed ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure));
+            return new Attempt.Failed(
+                    readDeadlinePassed(attemptStartedAt) ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure));
         }
+    }
+
+    private boolean readDeadlinePassed(long attemptStartedAt) {
+        return elapsedSince(attemptStartedAt).compareTo(retryPolicy.readTimeout()) >= 0;
     }
 
     private static AiRetryPolicy.Failure classify(Throwable failure) {
@@ -140,7 +144,7 @@ class AiMusicSearch implements AutoCloseable {
     }
 
     /** 상태 코드 오류는 여기서 직접 나눈다. Spring의 기본 오류 처리기는 응답 본문 일부를 예외 메시지에 넣는다. */
-    private Attempt exchange(WireRequest body, List<EligibleMusic> sent) {
+    private Attempt exchange(WireRequest body, List<EligibleMusic> sent, long attemptStartedAt) {
         return restClient
                 .post()
                 .uri(PATH)
@@ -150,7 +154,7 @@ class AiMusicSearch implements AutoCloseable {
                     if (!response.getStatusCode().is2xxSuccessful()) {
                         return new Attempt.Failed(new AiRetryPolicy.Failure.HttpError(
                                 response.getStatusCode().value(),
-                                retryable(response.getBody().readAllBytes()),
+                                retryable(response.getBody().readAllBytes(), attemptStartedAt),
                                 retryAfter(response.getHeaders())));
                     }
                     return new Attempt.Ranked(
@@ -216,12 +220,15 @@ class AiMusicSearch implements AutoCloseable {
         return Duration.ofNanos(ticker.nanoTime() - startedAt);
     }
 
-    /** 오류 본문의 retryable. 본문을 읽을 수 없거나 boolean이 아니면 없는 것(null)으로 본다. */
-    private static Boolean retryable(byte[] errorBody) {
+    /** 오류 본문의 retryable. 본문을 읽을 수 없거나 boolean이 아니면 없는 것(null)으로 본다. 읽기 기한이 지난 뒤라면 읽기 timeout이다. */
+    private Boolean retryable(byte[] errorBody, long attemptStartedAt) {
         try {
             JsonNode value = JsonMapper.shared().readTree(errorBody).get("retryable");
             return value != null && value.isBoolean() ? value.asBoolean() : null;
         } catch (JacksonException unreadable) {
+            if (readDeadlinePassed(attemptStartedAt)) {
+                throw unreadable;
+            }
             return null;
         }
     }

@@ -139,15 +139,7 @@ class AiMusicSearchTest {
             FakeAiServer.write(exchange, 429, error(true));
         });
         ai.respond(200, ranking(first, second));
-        AiSearchProperties properties = new AiSearchProperties(
-                ai.baseUrl(),
-                Duration.ofSeconds(2),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(25),
-                Duration.ofSeconds(2),
-                100);
-
-        try (AiMusicSearch timed = AiMusicSearch.create(properties, clock)) {
+        try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
             timed.search(QUERY, List.of(first, second), limit -> {
                 clock.advance(Duration.ofSeconds(2));
                 return true;
@@ -231,6 +223,37 @@ class AiMusicSearchTest {
                 Duration.ofSeconds(20),
                 Duration.ofSeconds(1),
                 100));
+    }
+
+    @Test
+    void treatsAnUnreadableErrorBodyAfterTheReadDeadlineAsAReadTimeout() {
+        FakeTicker clock = new FakeTicker();
+        ai.reply(exchange -> {
+            clock.advance(Duration.ofSeconds(10));
+            FakeAiServer.write(exchange, 503, "{\"retry");
+        });
+        ai.respond(200, ranking(first, second));
+
+        try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
+            assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> true))
+                    .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                            .isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
+        }
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
+    /** 마감 25초, 연결 2초, 읽기 10초, 재확인 2초. */
+    private AiMusicSearch searchWithMeasuredTimeouts(FakeTicker clock) {
+        return AiMusicSearch.create(
+                new AiSearchProperties(
+                        ai.baseUrl(),
+                        Duration.ofSeconds(2),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(25),
+                        Duration.ofSeconds(2),
+                        100),
+                clock);
     }
 
     /** 기다리는 대신 시간을 앞으로 옮긴다. */
