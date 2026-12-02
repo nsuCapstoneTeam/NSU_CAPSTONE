@@ -23,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.oauth2.server.resource.web.OAuth2ProtectedResourceMetadataFilter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.SecurityFilterChain;
@@ -83,11 +84,22 @@ class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
         assertThat(filterTypes(adminChain))
                 .contains(BearerTokenAuthenticationFilter.class)
                 .doesNotContain(
+                        OAuth2ProtectedResourceMetadataFilter.class,
                         CsrfFilter.class,
                         LogoutFilter.class,
                         UsernamePasswordAuthenticationFilter.class,
                         BasicAuthenticationFilter.class);
         assertThat(filterTypes(publicPortChain)).doesNotContain(BearerTokenAuthenticationFilter.class);
+    }
+
+    /** `oauth2ResourceServer()` DSL이 더하는 메타데이터 필터는 인가보다 앞에서 키 없이 응답한다(계약 12 §1.1). */
+    @Test
+    void 관리자_포트의_보호_자원_메타데이터_경로는_키_없이_401이고_유효한_키로_403이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+        String path = "/.well-known/oauth-protected-resource";
+
+        mockMvc.perform(get(path).with(adminPort())).andExpect(status().isUnauthorized());
+        adminGet(key, path).andExpect(status().isForbidden());
     }
 
     private static List<Class<?>> filterTypes(SecurityFilterChain chain) {

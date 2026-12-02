@@ -17,12 +17,15 @@ import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.authentication.OpaqueTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationEntryPointFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -75,12 +78,20 @@ public class AdminSecurityConfig {
                 .exceptionHandling(exceptions ->
                         exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(deniedHandler))
                 .addFilterBefore(databaseFailureFilter(errors), BearerTokenAuthenticationFilter.class)
-                .oauth2ResourceServer(resourceServer -> resourceServer
-                        .authenticationEntryPoint(unauthorized)
-                        .accessDeniedHandler(deniedHandler)
-                        .opaqueToken(
-                                opaque -> opaque.introspector(introspector).authenticationConverter(introspector)));
+                .addFilterAt(bearerFilter(introspector, unauthorized), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** `oauth2ResourceServer()` DSL은 `OAuth2ProtectedResourceMetadataFilter`를 인가보다 앞에 항상 더하고 끌 수 없어, 필터를 직접 등록한다. */
+    private static BearerTokenAuthenticationFilter bearerFilter(
+            AdminKeyIntrospector introspector, AuthenticationEntryPoint unauthorized) {
+        OpaqueTokenAuthenticationProvider provider = new OpaqueTokenAuthenticationProvider(introspector);
+        provider.setAuthenticationConverter(introspector);
+        BearerTokenAuthenticationFilter filter = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
+        // 기본 BearerTokenResolver는 Authorization 헤더만 읽는다
+        filter.setAuthenticationEntryPoint(unauthorized);
+        filter.setAuthenticationFailureHandler(new AuthenticationEntryPointFailureHandler(unauthorized));
+        return filter;
     }
 
     /** 키 조회의 DB 오류는 보안 필터에서 나 `@RestControllerAdvice`에 닿지 않는다. 같은 500 본문이 되도록 넘긴다(계약 12 §1.4). */
