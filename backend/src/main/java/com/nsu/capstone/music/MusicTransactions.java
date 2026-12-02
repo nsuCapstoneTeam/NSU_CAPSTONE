@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import java.time.Duration;
@@ -10,12 +11,14 @@ import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
 
 /** 곡을 바꾸는 트랜잭션. S3와 DB의 순서 규칙은 여기에만 있다(ADR music_upload/04 §5·§6). */
+@Slf4j
 @RequiredArgsConstructor
 class MusicTransactions {
 
@@ -48,7 +51,13 @@ class MusicTransactions {
             }
             throw e;
         }
-        transactionManager.commit(status);
+        try {
+            transactionManager.commit(status);
+        } catch (RuntimeException e) {
+            // 커밋됐을 수 있으면 지우지 않는다. 남은 객체는 정리 작업이 유예 뒤에 지운다
+            log.error("곡 쓰기의 커밋 결과를 알 수 없어 올린 객체를 남긴다", e);
+            throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
+        }
         scope.deleteAfterCommit.forEach(store::delete);
         return result;
     }

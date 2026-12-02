@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.domain.User;
@@ -19,12 +20,19 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 곡 쓰기 트랜잭션의 잠금, 대기 상한, 커밋 결과, S3 객체(ADR music_upload/04 §5·§6, §13). 저장소는 대역이다. */
+@ExtendWith(OutputCaptureExtension.class)
 class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
     private static final Duration WAIT = Duration.ofSeconds(3);
@@ -116,6 +124,54 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(store.puts).isEmpty();
+    }
+
+    @Test
+    void 커밋_결과를_모르면_올린_객체와_이전_객체를_남기고_500과_ERROR_한_줄이다(CapturedOutput output) {
+        ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
+        PlatformTransactionManager lostResponse = commitThenFail(new TransactionSystemException("connection lost"));
+
+        assertThatThrownBy(() -> new MusicTransactions(lostResponse, jdbc, artistAccess, store, CAP)
+                        .write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                            scope.lockArtist(artist.getId());
+                            scope.put(uploaded, file(), "audio/mpeg");
+                            scope.deleteAfterCommit(ObjectKey.rightsEvidence(UUID.randomUUID()));
+                            return "unknown";
+                        }))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR));
+
+        assertThat(store.deletes).isEmpty();
+        assertThat(errorLines(output)).hasSize(1);
+    }
+
+    private static List<String> errorLines(CapturedOutput output) {
+        return output.getAll()
+                .lines()
+                .filter(line -> line.contains("\"level\":\"ERROR\""))
+                .toList();
+    }
+
+    /** 실제로 커밋한 뒤 응답을 잃은 것처럼 예외를 던지는 트랜잭션 관리자 대역. */
+    private PlatformTransactionManager commitThenFail(RuntimeException failure) {
+        return new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                return transactionManager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                transactionManager.commit(status);
+                throw failure;
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                transactionManager.rollback(status);
+            }
+        };
     }
 
     private boolean advisoryLockIsFree() {
