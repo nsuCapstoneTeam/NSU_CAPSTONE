@@ -89,18 +89,32 @@ class ExternalAccountRefreshJobAlertIntegrationTest extends ExternalAccountServi
     }
 
     @Test
-    void 전송이_멈춰_있어도_실행은_끝나고_31일_지난_행은_지워진다() {
+    void 전송이_멈춰_있어도_실행은_끝나고_31일_지난_행은_지워진다() throws Exception {
         ExternalAccount expired = account("alert-stalled-send@example.com", "UCexpired", daysAgo(31));
+        CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        when(alertSender.send(anyString())).thenAnswer(invocation -> release.await(30, TimeUnit.SECONDS));
+        CountDownLatch finished = new CountDownLatch(1);
+        when(alertSender.send(anyString())).thenAnswer(invocation -> {
+            entered.countDown();
+            try {
+                return release.await(30, TimeUnit.SECONDS);
+            } finally {
+                finished.countDown();
+            }
+        });
         ExecutorService runner = Executors.newSingleThreadExecutor();
         try {
-            assertThat(runner.submit(job::run)).succeedsWithin(Duration.ofSeconds(10));
+            Future<?> run = runner.submit(job::run);
+
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(run).succeedsWithin(Duration.ofSeconds(10));
             assertThat(repository.findById(expired.id())).isEmpty();
+            assertThat(finished.getCount()).isOne();
         } finally {
             release.countDown();
             runner.shutdownNow();
         }
+        assertThat(finished.await(10, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
