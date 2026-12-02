@@ -12,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 final class UploadPolicy {
 
+    /** 삭제하지 않은 곡의 상한(SSOT AI-032, 04 §2.2). 설정값이 아니다. */
+    private static final int MAX_LIVE_SONGS = 3;
+
     private final Duration minDuration;
     private final Duration maxDuration;
     private final long maxLicenseBytes;
@@ -30,6 +33,9 @@ final class UploadPolicy {
         }
         if (isSuspensionRecorded) {
             return new UploadDecision.Reject(ErrorCode.MUSIC_RIGHTS_SUSPENDED);
+        }
+        if (liveSongCount >= MAX_LIVE_SONGS) {
+            return new UploadDecision.Reject(ErrorCode.MUSIC_LIMIT_EXCEEDED);
         }
         return new UploadDecision.Create((ContentVerdict.Accepted) content);
     }

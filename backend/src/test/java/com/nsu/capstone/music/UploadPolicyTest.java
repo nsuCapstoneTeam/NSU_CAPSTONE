@@ -146,6 +146,18 @@ class UploadPolicyTest {
         assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_RIGHTS_SUSPENDED));
     }
 
+    @Test
+    void 삭제하지_않은_곡이_3개면_파일_내용보다_먼저_거절한다() {
+        UploadDecision decision = policy.decide(
+                Optional.empty(),
+                false,
+                3,
+                REQUESTED,
+                new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT));
+
+        assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_LIMIT_EXCEEDED));
+    }
+
     private static UploadFingerprint fingerprint(String title, String... licenseHashes) {
         return new UploadFingerprint(
                 new MusicTitle(title),
