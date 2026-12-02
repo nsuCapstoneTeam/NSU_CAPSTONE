@@ -302,6 +302,7 @@ src/main/java/com/nsu/capstone/music/CommitOutcome.java
 src/main/java/com/nsu/capstone/music/Deadline.java
 src/main/java/com/nsu/capstone/music/MusicTransactions.java
 src/main/java/com/nsu/capstone/music/MusicController.java
+src/main/java/com/nsu/capstone/music/MusicFormDocs.java
 src/main/java/com/nsu/capstone/music/MusicProperties.java
 src/main/java/com/nsu/capstone/music/MusicConfig.java
 src/main/java/com/nsu/capstone/music/MusicView.java

@@ -327,6 +327,38 @@ class OpenApiDocsIntegrationTest {
 
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', textBlock = """
+        post | /api/v1/me/music | file:binary,title:string,isCover:boolean,isOwnComposition:boolean,hasThirdPartyRights:boolean,isCollectivelyManaged:boolean,isRightsWarranted:boolean,rightsWarrantyVersion:string,licenseFiles:binary[] | file,title,isCover,isOwnComposition,hasThirdPartyRights,isCollectivelyManaged,isRightsWarranted,rightsWarrantyVersion
+        put  | /api/v1/me/music/{musicId}/copyright-registration | registrationNumber:string,certificate:binary | registrationNumber,certificate
+        """)
+    @DisplayName("곡 API의 multipart 파트 이름·타입·필수 여부를 계약(04 §2.1·§3.1)대로 적는다")
+    void documentsMusicMultipartParts(String method, String path, String parts, String required) throws Exception {
+        JsonNode body = operation(method, path).path("requestBody");
+        JsonNode media = body.path("content").path("multipart/form-data");
+        assertThat(media.isMissingNode()).as("requestBody %s", body).isFalse();
+        assertThat(body.path("required").asBoolean(false)).isTrue();
+        String ref = media.path("schema").path("$ref").asString("");
+        JsonNode form = ref.isEmpty() ? media.path("schema") : schema(ref.substring(ref.lastIndexOf('/') + 1));
+
+        Set<String> actualParts = new TreeSet<>();
+        for (Map.Entry<String, JsonNode> property : form.path("properties").properties()) {
+            actualParts.add(property.getKey() + ":" + partType(property.getValue()));
+        }
+        Set<String> actualRequired = new TreeSet<>();
+        form.path("required").forEach(name -> actualRequired.add(name.asString()));
+
+        assertThat(actualParts).containsExactlyInAnyOrder(parts.split(","));
+        assertThat(actualRequired).containsExactlyInAnyOrder(required.split(","));
+    }
+
+    private static String partType(JsonNode schema) {
+        if (type(schema).equals("array")) {
+            return partType(schema.path("items")) + "[]";
+        }
+        return schema.path("format").asString("").equals("binary") ? "binary" : type(schema);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
         post   | /api/v1/events
         get    | /api/v1/events/{eventId}
         put    | /api/v1/events/{eventId}

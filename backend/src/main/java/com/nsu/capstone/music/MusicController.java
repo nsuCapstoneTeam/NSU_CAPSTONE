@@ -6,6 +6,7 @@ import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.global.web.MultipartEndpoint;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.MultipartConfigElement;
@@ -43,6 +44,12 @@ class MusicController {
     @MultipartEndpoint
     @UserRequestLimit(RequestBudget.MUSIC)
     @ResponseStatus(HttpStatus.CREATED)
+    @RequestBody(
+            required = true,
+            content =
+                    @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                            schema = @Schema(implementation = MusicFormDocs.Upload.class)))
     @ApiResponse(responseCode = "201")
     @ApiResponse(
             responseCode = "400",
@@ -75,6 +82,12 @@ class MusicController {
     @PreAuthorize("hasRole('ARTIST')")
     @MultipartEndpoint
     @UserRequestLimit(RequestBudget.MUSIC)
+    @RequestBody(
+            required = true,
+            content =
+                    @Content(
+                            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+                            schema = @Schema(implementation = MusicFormDocs.CopyrightRegistration.class)))
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
