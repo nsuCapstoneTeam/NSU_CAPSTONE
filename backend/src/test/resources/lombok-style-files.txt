@@ -264,3 +264,5 @@ src/main/java/com/nsu/capstone/recommendation/result/RecommendationAiConfig.java
 src/main/java/com/nsu/capstone/recommendation/result/MappingGate.java
 src/main/java/com/nsu/capstone/recommendation/result/ResultDraft.java
 src/main/java/com/nsu/capstone/recommendation/result/ResultTable.java
+src/main/java/com/nsu/capstone/recommendation/result/GenerationQuota.java
+src/main/java/com/nsu/capstone/recommendation/result/GenerationQuotaProperties.java

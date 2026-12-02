@@ -7,6 +7,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -41,6 +43,17 @@ class ResultTable {
                 draft.fingerprint(),
                 FINGERPRINT_VERSION,
                 items);
+    }
+
+    /** 그 행사에서 마지막으로 저장한 결과의 만든 시각. */
+    Optional<Instant> latestCreatedAt(UUID eventId) {
+        return jdbc.sql("""
+                        SELECT created_at FROM recommendation_results
+                        WHERE event_id = :eventId ORDER BY created_at DESC, id DESC LIMIT 1
+                        """)
+                .param("eventId", eventId)
+                .query((rs, row) -> rs.getObject("created_at", OffsetDateTime.class).toInstant())
+                .optional();
     }
 
     private void insertHead(ResultDraft draft, Instant createdAt) {
