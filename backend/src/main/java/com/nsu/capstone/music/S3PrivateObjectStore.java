@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @RequiredArgsConstructor
 class S3PrivateObjectStore implements PrivateObjectStore {
@@ -19,10 +21,19 @@ class S3PrivateObjectStore implements PrivateObjectStore {
     public boolean put(ObjectKey key, IncomingFile content, String contentType) {
         try (ReopenedContent body = new ReopenedContent(content)) {
             s3.putObject(
-                    request -> request.bucket(bucket).key(key.getValue()).contentType(contentType),
+                    request -> request.bucket(bucket)
+                            .key(key.getValue())
+                            .contentType(contentType)
+                            .ifNoneMatch("*"),
                     RequestBody.fromContentProvider(body, content.size(), contentType));
+            return true;
+        } catch (S3Exception e) {
+            // 412: 같은 키의 객체가 이미 있다. 이 요청이 만든 객체가 아니다
+            if (e.statusCode() == HttpStatus.PRECONDITION_FAILED.value()) {
+                return false;
+            }
+            throw e;
         }
-        return true;
     }
 
     @Override

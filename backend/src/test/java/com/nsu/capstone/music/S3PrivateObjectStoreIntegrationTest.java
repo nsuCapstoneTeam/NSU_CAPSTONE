@@ -66,6 +66,17 @@ class S3PrivateObjectStoreIntegrationTest {
         assertThat(stored.response().contentType()).isEqualTo("audio/mpeg");
     }
 
+    @Test
+    void 같은_키가_이미_있으면_덮어쓰지_않고_false다() {
+        ObjectKey key = ObjectKey.rightsEvidence(UUID.randomUUID());
+        store.put(key, file("first".getBytes(UTF_8)), "application/pdf");
+
+        boolean created = store.put(key, file("second".getBytes(UTF_8)), "application/pdf");
+
+        assertThat(created).isFalse();
+        assertThat(read(key).asByteArray()).isEqualTo("first".getBytes(UTF_8));
+    }
+
     private static ResponseBytes<GetObjectResponse> read(ObjectKey key) {
         return s3.getObjectAsBytes(request -> request.bucket(BUCKET).key(key.getValue()));
     }
