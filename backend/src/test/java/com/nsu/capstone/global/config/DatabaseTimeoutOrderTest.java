@@ -35,6 +35,20 @@ class DatabaseTimeoutOrderTest {
         assertSingleViolation(file, content, value);
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "V99__a.sql | SET statement_timeout = '5s'; | SET statement_timeout",
+                "V99__a.sql | SET SESSION lock_timeout TO '3s'; | SET SESSION lock_timeout",
+                "V99__a.sql | ALTER ROLE app SET statement_timeout = '5s'; | SET statement_timeout",
+                "Repo.java | set_config('statement_timeout', '3s', false) | false"
+            })
+    void 풀_연결에_남는_세션_수준_설정은_쓸_수_없다(String file, String content, String value) {
+        assertSingleViolation(file, content, value);
+    }
+
     private static void assertSingleViolation(String file, String content, String value) {
         assertThat(DatabaseTimeoutRules.violations(file, content))
                 .singleElement()

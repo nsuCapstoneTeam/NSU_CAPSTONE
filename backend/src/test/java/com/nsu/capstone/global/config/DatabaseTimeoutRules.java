@@ -17,6 +17,11 @@ final class DatabaseTimeoutRules {
     private static final Pattern LOCAL_SET =
             Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout|statement_timeout)\\s*=\\s*'([^']*)'");
 
+    /** LOCAL 없는 SET(ALTER ... SET 포함)과 set_config의 false는 풀 연결에 남아 다음 요청에 걸린다. */
+    private static final Pattern SESSION_LEVEL = Pattern.compile(
+            "(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b"
+                    + "|set_config\\(\\s*'(?:lock_timeout|statement_timeout)'\\s*,[^,()]+,\\s*false\\s*\\)");
+
     private static final Pattern VALUE = Pattern.compile("(\\d+)(ms|s)");
 
     private DatabaseTimeoutRules() {}
@@ -30,6 +35,10 @@ final class DatabaseTimeoutRules {
                     ? DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT
                     : MAX_STATEMENT_TIMEOUT;
             requireRange(violations, file, set.group(1), set.group(2), max);
+        }
+        Matcher session = SESSION_LEVEL.matcher(content);
+        while (session.find()) {
+            violations.add(file + ": " + session.group() + "는 세션 수준 설정이라 쓸 수 없다. " + ADR);
         }
         return violations;
     }
