@@ -129,6 +129,27 @@ class RecommendationViewTest {
         assertThat(view().items()).extracting(RecommendationView.Item::newArtist).containsExactly(true, false);
     }
 
+    @Test
+    void explainsEachSongBySimilarityAndTheConditionsItActuallyPassed() {
+        StoredItem any = song("공연 형태를 가리지 않는 행사의 곡", 90);
+        List<EligibilityCondition> withType = new ArrayList<>(PASSED);
+        withType.add(EligibilityCondition.PERFORMANCE_TYPE_MATCHED);
+        StoredItem typed = song("공연 형태를 지정한 행사의 곡", 80);
+        items.set(1, new StoredItem(2, typed.revision(), typed.similarity(), withType));
+
+        List<RecommendationView.Item> shown = view().items();
+
+        assertThat(shown.get(0).reasons())
+                .containsExactly(
+                        new RecommendationView.Reason(
+                                RecommendationView.ReasonItem.MUSIC_SIMILARITY, "요청한 음악 조건과의 음악 유사도를 기준으로 추천한 곡입니다."),
+                        new RecommendationView.Reason(
+                                RecommendationView.ReasonItem.ELIGIBILITY, "일정·지역·예산 조건을 모두 통과했습니다."));
+        assertThat(shown.get(1).reasons())
+                .extracting(RecommendationView.Reason::text)
+                .contains("일정·지역·예산·공연 형태 조건을 모두 통과했습니다.");
+    }
+
     private RecommendationView view() {
         return view(Optional.of(FINGERPRINT));
     }

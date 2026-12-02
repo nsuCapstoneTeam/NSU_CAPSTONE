@@ -87,7 +87,7 @@ record RecommendationView(
                 isNewArtist(music, now.now()),
                 availability(stored.revision(), music),
                 stored.similarity(),
-                List.of(),
+                ReasonTemplates.reasons(stored.passedConditions()),
                 stored.passedConditions(),
                 now.trust().get(music.artistId()));
     }
