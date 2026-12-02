@@ -1,6 +1,8 @@
 package com.nsu.capstone.admin.auth;
 
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.logging.RequestId;
+import com.nsu.capstone.identity.application.ArtistReadAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -54,6 +56,14 @@ class AdminAccessRecorder implements HandlerInterceptor {
     private static UUID subject(HttpServletRequest request) {
         Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         Object artistId = variables instanceof Map<?, ?> map ? map.get("artistId") : null;
-        return artistId == null ? null : UUID.fromString(artistId.toString());
+        if (artistId == null) {
+            return null;
+        }
+        try {
+            // 응답이 INVALID_ARTIST_ID인 값은 대상 없이 남긴다. 검사는 컨트롤러와 같다
+            return ArtistReadAccess.parseArtistId(artistId.toString());
+        } catch (BusinessException invalid) {
+            return null;
+        }
     }
 }
