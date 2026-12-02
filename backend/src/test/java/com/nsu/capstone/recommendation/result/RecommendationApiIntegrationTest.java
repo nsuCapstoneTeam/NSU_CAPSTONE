@@ -3,6 +3,7 @@ package com.nsu.capstone.recommendation.result;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -42,6 +43,19 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         generate(eventId.toUpperCase(Locale.ROOT))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_EVENT_ID"));
+    }
+
+    /** 연달아 5건, 3분마다 1건(02 §5.3). 거절되는 요청도 업무 판정 전에 한 건을 쓴다. */
+    @Test
+    void refusesTheSixthRequestInARowWithTheAccountLimit() throws Exception {
+        for (int request = 0; request < 5; request++) {
+            generate("not-an-event-id").andExpect(status().isBadRequest());
+        }
+
+        generate("not-an-event-id")
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(header().string("Retry-After", "180"));
     }
 
     private ResultActions generate(String eventId) throws Exception {

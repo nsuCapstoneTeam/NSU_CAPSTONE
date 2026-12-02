@@ -2,6 +2,8 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -26,6 +28,7 @@ class RecommendationController {
     private final Recommendations recommendations;
 
     @PostMapping("/api/v1/events/{eventId}/recommendations")
+    @UserRequestLimit(RequestBudget.RECOMMENDATION)
     @ResponseStatus(HttpStatus.CREATED)
     public RecommendationResponse generate(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
         return RecommendationResponse.of(
