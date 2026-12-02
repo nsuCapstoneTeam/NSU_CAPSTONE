@@ -38,7 +38,7 @@ class IdentityVerificationRollbackIntegrationTest {
 
     @Test
     void V15를_적용한_DB에서_V15가_없는_이전_앱의_Flyway가_그대로_뜬다() throws IOException {
-        Path withoutV15 = migrationsWithoutV15();
+        Path withoutV15 = migrationsBeforeV15();
 
         MigrateResult result = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -52,7 +52,7 @@ class IdentityVerificationRollbackIntegrationTest {
 
     @Test
     void 기본_무시_패턴을_끄면_V15가_없는_이전_앱은_검증에서_막힌다() throws IOException {
-        Path withoutV15 = migrationsWithoutV15();
+        Path withoutV15 = migrationsBeforeV15();
 
         assertThatThrownBy(() -> Flyway.configure()
                         .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -63,16 +63,21 @@ class IdentityVerificationRollbackIntegrationTest {
                 .isInstanceOf(FlywayValidateException.class);
     }
 
-    private static Path migrationsWithoutV15() throws IOException {
+    /** 이전 앱은 V15도 그 뒤 버전도 모른다. 뒤 버전을 남기면 V15만 중간에 빠진 앱이 되어 롤백한 앱과 다르다. */
+    private static Path migrationsBeforeV15() throws IOException {
         Path source = classpathMigrations();
         Path target = Files.createTempDirectory("migrations-without-v15");
         try (Stream<Path> files = Files.list(source)) {
-            for (Path file : files.filter(f -> !f.getFileName().toString().startsWith("V15__"))
-                    .toList()) {
+            for (Path file : files.filter(f -> version(f) < 15).toList()) {
                 Files.copy(file, target.resolve(file.getFileName()));
             }
         }
         return target;
+    }
+
+    private static int version(Path migration) {
+        String name = migration.getFileName().toString();
+        return Integer.parseInt(name.substring(1, name.indexOf("__")));
     }
 
     private static Path classpathMigrations() {
