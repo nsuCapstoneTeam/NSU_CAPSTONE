@@ -144,6 +144,15 @@ class Mp3FrameMeterTest {
     }
 
     @Test
+    void Xing_표식만_들어가고_플래그_칸이_없는_짧은_프레임은_받지_않는다() throws IOException {
+        // MPEG-2 8kbps 22050Hz 스테레오는 프레임이 26바이트이고 Xing 표식이 21번째 바이트에서 시작한다
+        byte[] audio = Mp3Frames.frame(new byte[] {(byte) 0xFF, (byte) 0xF3, 0x10, 0x00}, 26);
+        System.arraycopy("Xing".getBytes(StandardCharsets.US_ASCII), 0, audio, 4 + 17, 4);
+
+        assertThat(measure(audio)).isEmpty();
+    }
+
+    @Test
     void 프레임_사이에_다른_바이트가_있으면_받지_않는다() throws IOException {
         assertThat(measure(Mp3Frames.concat(mpeg1(5), new byte[16], mpeg1(5)))).isEmpty();
     }

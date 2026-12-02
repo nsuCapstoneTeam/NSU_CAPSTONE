@@ -92,8 +92,10 @@ class Mp3FrameMeter {
     /** LAME 확장 머리말에 적힌 인코더 지연과 끝 패딩의 합(각 12비트). */
     private static int lameTrimmedSamples(byte[] frame) {
         int marker = xingMarkerAt(frame);
-        // 플래그 네 칸이 모두 있어야 LAME 확장 머리말이 아래 자리에 온다.
-        if ((frame[marker + 7] & ALL_XING_FIELDS) != ALL_XING_FIELDS || !hasValidTagCrc(frame, marker + LAME_CRC_AT)) {
+        // 플래그 네 칸이 모두 있어야 LAME 확장 머리말이 아래 자리에 온다. 낮은 비트레이트의 프레임은 플래그 칸 전에 끝난다
+        if (marker + 7 >= frame.length
+                || (frame[marker + 7] & ALL_XING_FIELDS) != ALL_XING_FIELDS
+                || !hasValidTagCrc(frame, marker + LAME_CRC_AT)) {
             return 0;
         }
         int at = marker + LAME_DELAY_AT;
