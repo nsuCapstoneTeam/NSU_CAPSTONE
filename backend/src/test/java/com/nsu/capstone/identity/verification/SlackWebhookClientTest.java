@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class SlackWebhookClientTest {
     @Test
@@ -46,6 +47,38 @@ class SlackWebhookClientTest {
                 }
             }
             assertEquals("{\"text\":\"[NSU] count=240 limit=300\"}", received.get());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void sendWithoutWebhookReturnsFalseInsteadOfThrowing() {
+        try (var client = new SlackWebhookClient(HttpClient.newHttpClient(), null, Duration.ofSeconds(1))) {
+            assertFalse(client.send("[NSU] no-webhook"));
+        }
+    }
+
+    @Test
+    void sendsSlackControlCharactersAsEscapedPlainText() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var received = new AtomicReference<String>();
+        server.createContext("/ok", exchange -> {
+            received.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try (var client = new SlackWebhookClient(
+                HttpClient.newHttpClient(),
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/ok"),
+                Duration.ofSeconds(1))) {
+            assertTrue(client.send("a & b <!channel> \"quoted\" \\ end\nnext"));
+            assertEquals(
+                    "a &amp; b &lt;!channel&gt; \"quoted\" \\ end\nnext",
+                    new ObjectMapper().readTree(received.get()).get("text").asString());
         } finally {
             server.stop(0);
         }
