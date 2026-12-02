@@ -30,7 +30,16 @@ CREATE TABLE music (
         num_nonnulls(is_cover, is_own_composition, has_third_party_rights, is_collectively_managed,
                      rights_warranty_version, rights_warranted_at)
             = CASE WHEN rights_basis = 'DEMO_SEED' THEN 0 ELSE 6 END
-    )
+    ),
+    -- 등록 칸 다섯이 있으면 대조를 통과한 곡이다. 불리언을 따로 두지 않는다
+    CONSTRAINT ck_music_registration_all_or_none CHECK (
+        num_nonnulls(registration_number, registration_matched_at, registration_identity_verification_id,
+                     registration_certificate_key, registration_registry) IN (0, 5)
+    ),
+    CONSTRAINT ck_music_registration_registry CHECK (registration_registry IN ('DEMO', 'COPYRIGHT_COMMISSION')),
+    CONSTRAINT ck_music_registration_certificate_key
+        CHECK (registration_certificate_key LIKE 'private/rights-evidence/%'),
+    CONSTRAINT uk_music_registration_certificate_key UNIQUE (registration_certificate_key)
 );
 
 CREATE TABLE music_audio_revisions (
