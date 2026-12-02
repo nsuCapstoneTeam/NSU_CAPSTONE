@@ -263,3 +263,5 @@ src/main/java/com/nsu/capstone/music/ExistingUpload.java
 src/main/java/com/nsu/capstone/music/UploadDecision.java
 src/main/java/com/nsu/capstone/music/FormPart.java
 src/main/java/com/nsu/capstone/music/UploadForm.java
+src/main/java/com/nsu/capstone/music/RegistrationNumber.java
+src/main/java/com/nsu/capstone/music/RegistrationForm.java
