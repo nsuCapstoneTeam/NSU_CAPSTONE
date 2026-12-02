@@ -9,6 +9,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.ByteArrayInputStream;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -281,6 +282,40 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         String inside = write(scope -> currentTransactionTimeout());
 
         assertThat(inside).isEqualTo("2min");
+    }
+
+    @Test
+    void 상속한_트랜잭션_수명이_상한보다_길면_올리지_않고_500과_ERROR_한_줄이다(CapturedOutput output) {
+        withRoleTimeout(
+                "2h",
+                () -> assertThatThrownBy(() -> write(scope -> {
+                            scope.lockArtist(artist.getId());
+                            scope.put(ObjectKey.aiSample(UUID.randomUUID()), file(), "audio/mpeg");
+                            return "unreachable";
+                        }))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR)));
+
+        assertThat(store.puts).isEmpty();
+        assertThat(errorLines(output)).singleElement().asString().contains("상속된 transaction_timeout이 상한보다 길다");
+    }
+
+    /** 역할 설정은 새 연결에만 적용되므로, 앞뒤로 풀의 연결을 새로 만들게 한다. */
+    private void withRoleTimeout(String timeout, Runnable assertion) {
+        jdbc.sql("ALTER ROLE CURRENT_USER SET transaction_timeout = '" + timeout + "'")
+                .update();
+        try {
+            evictConnections();
+            assertion.run();
+        } finally {
+            jdbc.sql("ALTER ROLE CURRENT_USER RESET transaction_timeout").update();
+            evictConnections();
+        }
+    }
+
+    private void evictConnections() {
+        ((HikariDataSource) dataSource).getHikariPoolMXBean().softEvictConnections();
     }
 
     private String currentTransactionTimeout() {

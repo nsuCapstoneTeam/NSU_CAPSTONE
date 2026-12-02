@@ -96,6 +96,10 @@ class MusicTransactions {
                         "SELECT (EXTRACT(EPOCH FROM current_setting('transaction_timeout')::interval) * 1000)::bigint")
                 .query(Long.class)
                 .single();
+        if (inherited > transactionTimeout.toMillis()) {
+            log.error("상속된 transaction_timeout이 상한보다 길다");
+            throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
+        }
         if (inherited == 0) {
             jdbc.sql("SELECT set_config('transaction_timeout', :limit, true)")
                     .param("limit", transactionTimeout.toMillis() + "ms")
