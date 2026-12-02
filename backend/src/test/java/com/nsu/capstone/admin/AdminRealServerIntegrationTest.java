@@ -48,13 +48,56 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(onPublicPort.body()).isEmpty();
     }
 
-    private HttpResponse<String> send(String method, int port, String path, String authorization)
+    @Test
+    void 공개_포트에서_전달_헤더로_관리자_포트를_흉내_내도_404다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        HttpResponse<String> response = send(
+                "GET",
+                publicPort,
+                SUMMARY,
+                key.bearer(),
+                "X-Forwarded-Port",
+                String.valueOf(REAL_ADMIN_PORT),
+                "X-Forwarded-Host",
+                "127.0.0.1:" + REAL_ADMIN_PORT,
+                "Forwarded",
+                "host=127.0.0.1:" + REAL_ADMIN_PORT);
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).isEmpty();
+    }
+
+    /** 컨테이너 수준 오류가 `/error` 재전송에서 401·403으로 바뀌지 않는다(계약 12 §1.4). */
+    @Test
+    void 유효한_키로_모르는_관리자_경로를_부르면_404다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        HttpResponse<String> response = send("GET", REAL_ADMIN_PORT, "/api/admin/v1/unknown", key.bearer());
+
+        assertThat(response.statusCode()).isEqualTo(404);
+    }
+
+    /** Tomcat이 서블릿 전에 거절하는 요청은 `sendError`를 타고 `/error`로 다시 온다. */
+    @Test
+    void 유효한_키의_TRACE는_405다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        HttpResponse<String> response = send("TRACE", REAL_ADMIN_PORT, "/api/admin/v1/unknown", key.bearer());
+
+        assertThat(response.statusCode()).isEqualTo(405);
+    }
+
+    private HttpResponse<String> send(String method, int port, String path, String authorization, String... headers)
             throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .method(method, HttpRequest.BodyPublishers.noBody());
         if (authorization != null) {
             request.header("Authorization", authorization);
+        }
+        if (headers.length > 0) {
+            request.headers(headers);
         }
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }

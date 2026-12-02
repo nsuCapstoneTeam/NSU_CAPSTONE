@@ -2,6 +2,7 @@ package com.nsu.capstone.admin.auth;
 
 import com.nsu.capstone.identity.config.JsonAccessDeniedHandler;
 import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
+import jakarta.servlet.DispatcherType;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,7 +46,14 @@ public class AdminSecurityConfig {
             entryPoint.commence(request, response, failure);
         };
         http.securityMatcher(new AdminPortRequestMatcher(server))
-                .authorizeHttpRequests(authorize -> authorize.anyRequest().denyAll())
+                .authorizeHttpRequests(authorize -> authorize
+                        // 컨테이너가 `sendError`한 요청의 `/error` 재전송은 원래 상태 코드를 그대로 돌려준다
+                        .dispatcherTypeMatchers(DispatcherType.ERROR)
+                        .permitAll()
+                        .requestMatchers("/api/admin/**")
+                        .hasAuthority(AdminAuthority.OPERATOR)
+                        .anyRequest()
+                        .denyAll())
                 .csrf(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
