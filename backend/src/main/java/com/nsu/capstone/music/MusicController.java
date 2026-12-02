@@ -1,5 +1,7 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.global.web.MultipartEndpoint;
 import jakarta.servlet.MultipartConfigElement;
 import java.util.UUID;
@@ -25,6 +27,7 @@ class MusicController {
     @PostMapping(path = "/api/v1/me/music", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ARTIST')")
     @MultipartEndpoint
+    @UserRequestLimit(RequestBudget.MUSIC)
     @ResponseStatus(HttpStatus.CREATED)
     MusicView upload(@AuthenticationPrincipal Jwt caller, MultipartHttpServletRequest request) {
         return uploads.upload(UUID.fromString(caller.getSubject()), new MultipartFormParts(request, multipartLimits));

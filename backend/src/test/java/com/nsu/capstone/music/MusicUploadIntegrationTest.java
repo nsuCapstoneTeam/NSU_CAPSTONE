@@ -131,6 +131,18 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertError(response, 403, "ACCESS_DENIED");
     }
 
+    @Test
+    void 곡_요청_한도_10건을_넘으면_본문을_해석하기_전에_429다() throws Exception {
+        for (int sent = 0; sent < 10; sent++) {
+            assertError(upload(artist, brokenUpload()), 400, "VALIDATION_ERROR");
+        }
+
+        HttpResponse<String> response = upload(artist, brokenUpload());
+
+        assertError(response, 429, "TOO_MANY_REQUESTS");
+        assertThat(response.headers().firstValue("Retry-After")).isPresent();
+    }
+
     /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
     private static MultipartFormPartsTomcatIntegrationTest.Body brokenUpload() {
         return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
