@@ -127,6 +127,8 @@ class LogStartupPrivacyTest {
         env.put("PORTONE_CHANNEL_KEY", "test-channel-key");
         env.put("PORTONE_TEST_CHANNEL_PG_PROVIDER", "kcp");
         env.put("PORTONE_TEST_CHANNEL_PG_MERCHANT_ID", "AO6R1");
+        // AI 곡 검색 필수 설정(NSU-63). 아무도 듣지 않는 포트다
+        env.put("RECOMMENDATION_AI_BASE_URL", "http://127.0.0.1:1");
         env.put("POSTGRES_HOST", POSTGRES.getHost());
         env.put("POSTGRES_PORT", String.valueOf(POSTGRES.getMappedPort(5432)));
         env.put("POSTGRES_DB", POSTGRES.getDatabaseName());
