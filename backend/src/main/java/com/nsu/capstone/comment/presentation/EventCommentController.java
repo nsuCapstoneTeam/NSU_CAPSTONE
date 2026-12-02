@@ -9,6 +9,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -84,7 +85,9 @@ public class EventCommentController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String eventId,
             @RequestParam(required = false) String cursor,
-            @RequestParam(required = false) String size) {
+            @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+                    @RequestParam(required = false)
+                    String size) {
         return CommentSliceResponse.from(comments.threads(userId(jwt), eventId(eventId), cursor, size));
     }
 
@@ -131,7 +134,9 @@ public class EventCommentController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String commentId,
             @RequestParam(required = false) String cursor,
-            @RequestParam(required = false) String size) {
+            @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+                    @RequestParam(required = false)
+                    String size) {
         return CommentSliceResponse.from(comments.replies(userId(jwt), commentId(commentId), cursor, size));
     }
 

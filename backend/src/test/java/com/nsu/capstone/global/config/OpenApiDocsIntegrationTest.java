@@ -800,6 +800,19 @@ class OpenApiDocsIntegrationTest {
         assertThat(type(parameter(operation, "size").path("schema"))).isEqualTo("integer");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/comments", "/api/v1/comments/{commentId}/replies"})
+    @DisplayName("댓글 두 목록의 size를 1~100, 기본 20인 정수로 적는다(10 §5)")
+    void documentsCommentPageSize(String path) throws Exception {
+        JsonNode size = parameter(operation("get", path), "size").path("schema");
+
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").isNumber()).as(size.toString()).isTrue();
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
+    }
+
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', textBlock = """
         post   | /api/v1/events
