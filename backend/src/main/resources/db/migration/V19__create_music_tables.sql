@@ -97,5 +97,13 @@ CREATE TABLE music_rights_licenses (
     format     VARCHAR(8)               NOT NULL,
     size_bytes BIGINT                   NOT NULL,
     sha256     BYTEA                    NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT fk_music_rights_licenses_music_owner FOREIGN KEY (music_id, artist_id) REFERENCES music (id, artist_id),
+    CONSTRAINT uk_music_rights_licenses_object_key UNIQUE (object_key),
+    CONSTRAINT ck_music_rights_licenses_object_key CHECK (object_key LIKE 'private/rights-evidence/%'),
+    CONSTRAINT ck_music_rights_licenses_format CHECK (format IN ('PDF', 'JPEG', 'PNG')),
+    CONSTRAINT ck_music_rights_licenses_size CHECK (size_bytes BETWEEN 1 AND 5242880),
+    CONSTRAINT ck_music_rights_licenses_sha256 CHECK (octet_length(sha256) = 32)
 );
+
+CREATE INDEX idx_music_rights_licenses_music_id ON music_rights_licenses (music_id);

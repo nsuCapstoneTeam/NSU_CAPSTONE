@@ -162,6 +162,46 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         return row;
     }
 
+    @Test
+    void 이용허락서는_곡_소유자의_PDF_JPEG_PNG_5MiB_이하_파일이다() {
+        Map<String, Object> song = declaredSong();
+        insert("music", song);
+        Object otherArtist = newUser(UserRole.ARTIST, "music-schema-other@example.com").getId();
+
+        String table = "music_rights_licenses";
+        assertRejectedBy("fk_music_rights_licenses_music_owner", table, with(license(song), "artist_id", otherArtist));
+        assertRejectedBy(
+                "ck_music_rights_licenses_object_key",
+                table,
+                with(license(song), "object_key", "private/ai-samples/" + UUID.randomUUID()));
+        assertRejectedBy("ck_music_rights_licenses_format", table, with(license(song), "format", "GIF"));
+        assertRejectedBy("ck_music_rights_licenses_size", table, with(license(song), "size_bytes", 0L));
+        assertRejectedBy("ck_music_rights_licenses_size", table, with(license(song), "size_bytes", 5_242_881L));
+        assertRejectedBy("ck_music_rights_licenses_sha256", table, with(license(song), "sha256", new byte[31]));
+
+        Map<String, Object> first = with(license(song), "size_bytes", 5_242_880L);
+        insert(table, first);
+        assertRejectedBy(
+                "uk_music_rights_licenses_object_key",
+                table,
+                with(license(song), "object_key", first.get("object_key")));
+        insert(table, with(license(song), "format", "JPEG"));
+        insert(table, with(license(song), "format", "PNG"));
+    }
+
+    private Map<String, Object> license(Map<String, Object> song) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", uuidV7Generator.generate());
+        row.put("music_id", song.get("id"));
+        row.put("artist_id", song.get("artist_id"));
+        row.put("object_key", "private/rights-evidence/" + UUID.randomUUID());
+        row.put("format", "PDF");
+        row.put("size_bytes", 1L);
+        row.put("sha256", sha256());
+        row.put("created_at", Timestamp.from(NOW));
+        return row;
+    }
+
     private static Map<String, Object> sameFileAndNumber(Map<String, Object> row, Map<String, Object> source) {
         row.put("upload_sha256", source.get("upload_sha256"));
         row.put("registration_number", source.get("registration_number"));
