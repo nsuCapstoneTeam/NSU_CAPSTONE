@@ -131,6 +131,6 @@ class CopyrightRegistrations {
                         found.record(), new MusicTitle(song.view().title()), identity.name())) {
             return found;
         }
-        throw new IllegalStateException("등록부 대조를 통과하지 못했다");
+        throw new BusinessException(ErrorCode.COPYRIGHT_REGISTRATION_MISMATCH);
     }
 }

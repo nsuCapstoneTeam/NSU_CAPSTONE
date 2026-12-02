@@ -214,6 +214,13 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 409, "COPYRIGHT_REGISTRATION_ALREADY_USED");
     }
 
+    @Test
+    void 등록부에_없는_번호는_400_COPYRIGHT_REGISTRATION_MISMATCH다() throws Exception {
+        HttpResponse<String> response = submit(artist, musicId, registration("DEMO-C-2026-999999", PDF));
+
+        assertRejected(response, 400, "COPYRIGHT_REGISTRATION_MISMATCH");
+    }
+
     private void assertRejected(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
