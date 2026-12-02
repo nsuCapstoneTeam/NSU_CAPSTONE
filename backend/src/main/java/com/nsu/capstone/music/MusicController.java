@@ -6,6 +6,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,6 +23,7 @@ class MusicController {
     private final MultipartConfigElement multipartLimits;
 
     @PostMapping(path = "/api/v1/me/music", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ARTIST')")
     @MultipartEndpoint
     @ResponseStatus(HttpStatus.CREATED)
     MusicView upload(@AuthenticationPrincipal Jwt caller, MultipartHttpServletRequest request) {

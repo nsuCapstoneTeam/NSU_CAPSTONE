@@ -105,6 +105,26 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 .isEqualTo(store.puts.getFirst());
     }
 
+    @Test
+    void 아티스트가_아니면_본문을_해석하기_전에_403이다() throws Exception {
+        HttpResponse<String> response = upload(partner, brokenUpload());
+
+        assertError(response, 403, "ACCESS_DENIED");
+    }
+
+    /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
+    private static MultipartFormPartsTomcatIntegrationTest.Body brokenUpload() {
+        return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
+    }
+
+    private void assertError(HttpResponse<String> response, int status, String code) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
+        assertThat(store.puts).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
+                .isZero();
+    }
+
     private void verify(User user) {
         UUID attemptId = uuidV7Generator.generate();
         jdbcTemplate.update("""
