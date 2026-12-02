@@ -5,6 +5,7 @@ import com.nsu.capstone.trust.profile.domain.TrustProfile;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 응답 도메인. 유사도는 반올림 전 값이다. JSON 모양은 RecommendationResponse가 만든다. */
@@ -45,7 +46,9 @@ record RecommendationView(
             }
         }
         int excludedCount = saved.items().size() - items.size();
-        return new RecommendationView(saved.id(), saved.createdAt(), false, excludedCount, List.copyOf(items));
+        // 삭제된 행사는 현재 지문이 없어 바뀐 것으로 본다.
+        boolean eventChanged = !now.eventFingerprint().equals(Optional.of(saved.fingerprint()));
+        return new RecommendationView(saved.id(), saved.createdAt(), eventChanged, excludedCount, List.copyOf(items));
     }
 
     /** 섭외하거나 들을 수 있는 곡만 남긴다(02 §4.2). 계정과 저작권 조건은 EligibilityFilter가 판정해 넘긴다. */

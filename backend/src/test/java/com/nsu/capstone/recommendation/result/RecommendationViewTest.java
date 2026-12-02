@@ -110,7 +110,20 @@ class RecommendationViewTest {
                 .containsExactly(RecommendationView.Availability.MUSIC_REVISED);
     }
 
+    @Test
+    void reportsAChangedEventWhenTheFingerprintDiffersOrTheEventIsGone() {
+        song("곡", 90);
+
+        assertThat(view(Optional.of(new EventFingerprint("saved"))).eventChanged()).isFalse();
+        assertThat(view(Optional.of(new EventFingerprint("changed"))).eventChanged()).isTrue();
+        assertThat(view(Optional.empty()).eventChanged()).isTrue();
+    }
+
     private RecommendationView view() {
+        return view(Optional.of(FINGERPRINT));
+    }
+
+    private RecommendationView view(Optional<EventFingerprint> current) {
         StoredResult saved = new StoredResult(
                 resultId,
                 UUID.randomUUID(),
@@ -120,7 +133,7 @@ class RecommendationViewTest {
                 1,
                 List.copyOf(items));
         return RecommendationView.of(
-                saved, new CurrentFacts(Optional.of(FINGERPRINT), music, passed, profiles, trust, NOW));
+                saved, new CurrentFacts(current, music, passed, profiles, trust, NOW));
     }
 
     /** 저장한 곡 하나와, 지금도 그대로 보여 줄 수 있는 현재 값을 만든다. */
