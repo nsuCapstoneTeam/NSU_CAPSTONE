@@ -439,6 +439,35 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    /** 곡 읽기와 일정 읽기 사이에 커밋된 변경은 보지 않는다(ADR recommendation_generation/00 §13.1). */
+    @Test
+    void judgesTheCandidatesAgainstOneSnapshot() throws Exception {
+        String eventId = registeredId(validBody());
+        User artist = eligibleArtist("노을밴드");
+        UUID musicId = song(artist, "첫 곡");
+        jdbcTemplate.update("DELETE FROM artist_schedules WHERE user_id = ?", artist.getId());
+        when(catalog.activeCandidates()).thenAnswer(invocation -> {
+            // 실제 곡 읽기처럼 이 트랜잭션의 첫 조회가 스냅숏을 정한다.
+            jdbcTemplate.queryForList("SELECT 1");
+            commitOnAnotherConnection(() -> addAvailableSchedule(artist));
+            return List.copyOf(candidates.values());
+        });
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recommendations").isEmpty());
+
+        assertThat(AI.requests()).isEmpty();
+    }
+
+    private static void commitOnAnotherConnection(Runnable change) throws InterruptedException {
+        Thread other = Thread.ofPlatform().start(change);
+        other.join(Duration.ofSeconds(10));
+        assertThat(other.isAlive()).isFalse();
+    }
+
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(partner)));
@@ -457,11 +486,15 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                     (user_id, name, bio, artist_types, genres, region_codes, fee_min, fee_max, updated_at)
                 VALUES (?, ?, NULL, ARRAY['BAND'], ARRAY[]::varchar[], ARRAY['11680'], 300000, 500000, now())
                 """, artist.getId(), name);
+        addAvailableSchedule(artist);
+        return artist;
+    }
+
+    private void addAvailableSchedule(User artist) {
         jdbcTemplate.update("""
                 INSERT INTO artist_schedules (id, user_id, start_at, end_at, status)
                 VALUES (gen_random_uuid(), ?, '2026-11-06 17:00:00+09', '2026-11-06 20:00:00+09', 'AVAILABLE')
                 """, artist.getId());
-        return artist;
     }
 
     /** 곡 표 대역에 revision 1이 ACTIVE인 곡 하나를 둔다. */
