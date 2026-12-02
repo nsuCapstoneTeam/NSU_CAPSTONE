@@ -3,10 +3,9 @@
 PUBLIC 행사에 댓글과 1단계 답글을 쓰고, 읽고, 고치고, 지우는 API다.
 
 - 구현 이슈: NSU-128
-- 요구사항: SSOT v1.17.1(최종 승인) `EVT-043`(PUBLIC 행사는 댓글 사용 가능), `CMT-045`(작성자, 익명 금지), `CMT-046`(작성·수정·삭제·답글, 1단계 Reply 권장. 같은 요구사항의 신고·관리자 삭제·사용자 차단은 §0대로 후속 이슈로 미룬다), `SEC-118`(Rate Limiting은 §0대로 NSU-100), `SEC-120`(필요 없는 개인정보를 모으지 않는다. 작성자 이름을 댓글에 복사하지 않는다)
+- 요구사항: SSOT v1.17.1(최종 승인) `EVT-043`(PUBLIC 행사는 댓글 사용 가능), `CMT-045`(작성자, 익명 금지), `CMT-046`(작성·수정·삭제·답글, 1단계 Reply 권장. 같은 요구사항의 신고·관리자 삭제·사용자 차단은 §0대로 후속 이슈로 미룬다), `SEC-118`(Rate Limiting. 쓰기·답글·수정·삭제는 계정별 요청 한도 `COMMENT`를 쓴다, §7.1), `SEC-120`(필요 없는 개인정보를 모으지 않는다. 작성자 이름을 댓글에 복사하지 않는다)
 - 결정 기록: [event_comments/00 PUBLIC 행사 댓글](../adr/event_comments/00_public_event_comments.md)
 - 관련 계약: [03 행사 API](./03_events.md) §3.5(`eventPartnerId`)·§4(열람 권한), [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md) §2(담당자 이름·소속, 문자열 정규화), [09 아티스트 프로필 API](./09_artist_profile.md)(활동명, 쓰기의 계정 상태 잠금), [08 실명 본인확인 API](./08_identity_verification.md)(`VERIFIED_ARTIST`)
-  - 08은 PR #245(NSU-105), 09는 PR #254(NSU-119)로 들어온다. 이 문서는 두 PR이 머지된 뒤에 머지한다. 그 전에는 두 링크가 이 브랜치에서 열리지 않는다
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
@@ -20,7 +19,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 쓰고, 읽고, 고치고, 지우�
 |---|---|
 | 댓글·답글의 작성, 목록, 수정, 삭제(§1~§6) | 신고, 관리자 삭제, 사용자 차단(`CMT-046`·`CMT-047`), 관리자 화면의 댓글 신고 처리와 행사 숨김(`ADMIN-097`). 후속 이슈이며 운영 공개 전에 끝낸다(2026-11-22 지휘 세션 결정) |
 | 누가 쓰고 읽는지(§2), 작성자 표시 이름(§4.1) | 답글·신고 결과 알림(`NOTIFY-093`, 알림 기능 이슈), 댓글 화면(프론트 이슈) |
-| 목록의 cursor 규칙(§5.3) | 쓰기 요청 제한(`SEC-118`, NSU-100) |
+| 목록의 cursor 규칙(§5.3) | 요청 한도의 숫자와 장애 동작([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md), NSU-100. 이 API의 `429`는 §7.1) |
 | 응답 상태와 검사 순서(§7), 저장과 동시성(§8) | 탈퇴한 사용자의 댓글 처리(NSU-167). SSOT에는 댓글 본문의 보관·파기 기준이 없다 |
 | 테스트 기준(§10) | PRIVATE 행사의 댓글(SSOT에 없다) |
 
@@ -214,12 +213,12 @@ PUBLIC 행사에 댓글과 1단계 답글을 쓰고, 읽고, 고치고, 지우�
 
 | 요청 | 순서 |
 |---|---|
-| 댓글 쓰기 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400 INVALID_EVENT_ID` → `403` 쓰기 자격(아래) → `400 VALIDATION_ERROR`(본문) → `404 EVENT_NOT_FOUND` → `201` |
+| 댓글 쓰기 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400`(JSON 문법·타입, `ProblemDetail`) → `429 TOO_MANY_REQUESTS` → `400 INVALID_EVENT_ID` → `403` 쓰기 자격(아래) → `400 VALIDATION_ERROR`(본문) → `404 EVENT_NOT_FOUND` → `201` |
 | 스레드 목록 | `401` → `400 INVALID_EVENT_ID` → `400 VALIDATION_ERROR`(`cursor`·`size`) → `404 EVENT_NOT_FOUND` → `200` |
 | 답글 목록 | `401` → `400 INVALID_COMMENT_ID` → `400 VALIDATION_ERROR`(`cursor`·`size`) → `404 COMMENT_NOT_FOUND` → `200` |
-| 답글 쓰기 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400 INVALID_COMMENT_ID` → `403` 쓰기 자격 → `400 VALIDATION_ERROR`(본문) → `404 COMMENT_NOT_FOUND` → `409 COMMENT_NOT_REPLYABLE` → `201` |
-| 수정 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400 INVALID_COMMENT_ID` → `403` 쓰기 자격 → `400 VALIDATION_ERROR`(본문) → `404 COMMENT_NOT_FOUND` → `403 ACCESS_DENIED`(작성자 아님) → `200` |
-| 삭제 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400 INVALID_COMMENT_ID` → `404 COMMENT_NOT_FOUND`(행 없음) → 작성자면 `204`. 작성자가 아니면 `404 COMMENT_NOT_FOUND`(숨은 행사, 지운 댓글) → `403 ACCESS_DENIED` |
+| 답글 쓰기 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400`(JSON 문법·타입, `ProblemDetail`) → `429 TOO_MANY_REQUESTS` → `400 INVALID_COMMENT_ID` → `403` 쓰기 자격 → `400 VALIDATION_ERROR`(본문) → `404 COMMENT_NOT_FOUND` → `409 COMMENT_NOT_REPLYABLE` → `201` |
+| 수정 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400`(JSON 문법·타입, `ProblemDetail`) → `429 TOO_MANY_REQUESTS` → `400 INVALID_COMMENT_ID` → `403` 쓰기 자격 → `400 VALIDATION_ERROR`(본문) → `404 COMMENT_NOT_FOUND` → `403 ACCESS_DENIED`(작성자 아님) → `200` |
+| 삭제 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `429 TOO_MANY_REQUESTS` → `400 INVALID_COMMENT_ID` → `404 COMMENT_NOT_FOUND`(행 없음) → 작성자면 `204`. 작성자가 아니면 `404 COMMENT_NOT_FOUND`(숨은 행사, 지운 댓글) → `403 ACCESS_DENIED` |
 
 쓰기 자격은 다음 순서로 본다. `403 ACCESS_DENIED`(계정이 `ACTIVE`가 아님) → `403 IDENTITY_VERIFICATION_REQUIRED`(ARTIST가 `VERIFIED_ARTIST`가 아님) → `403 PROFILE_REQUIRED`(프로필 없음).
 
@@ -227,7 +226,11 @@ PUBLIC 행사에 댓글과 1단계 답글을 쓰고, 읽고, 고치고, 지우�
 - 쓰기 자격은 행사와 댓글을 읽기 전에 정한다. 그래서 자격이 없는 사용자는 행사나 댓글이 있는지 알 수 없다. 본문 형식 검사를 행사 조회보다 먼저 하는 03 §9, `403`을 대상 조회보다 먼저 정하는 09 §4.2와 같은 원칙이다.
 - 쓰기·답글·수정·삭제는 잠금 하나를 3초까지만 기다린다. 넘으면 그 단계(쓰기 자격 확인, 저장)에서 `503 COMMENT_BUSY`이고 아무것도 바뀌지 않는다. 자세한 것은 §8.1에 있다.
 - 계정 상태는 본문 검사보다 먼저다. 정지된 사용자가 틀린 본문을 보내도 `400`이 아니라 `403`이다(04 §2.2, 09 §4와 같다).
-- JSON 문법 오류는 위 순서와 관계없이 Spring 표준 400(`ProblemDetail`)이다. 본문을 읽는 단계에서 거절되기 때문이다(00 §8).
+- JSON 문법·타입 오류(빈 요청 본문 포함)는 Spring 표준 400(`ProblemDetail`)이다. 본문을 메서드 인자로 바꾸는 단계에서 거절되므로 요청 한도와 그 뒤의 모든 검사보다 먼저다(00 §8).
+- 쓰기·답글·수정·삭제는 계정별 요청 한도 "댓글"(`COMMENT`)을 함께 쓴다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md), NSU-100). 연달아 10건, 그 뒤 1분마다 1건이다. 숫자는 설정값이다. 두 목록은 한도를 쓰지 않는다.
+  - 한도 확인은 컨트롤러 메서드가 불리기 직전에 한다. 그래서 `429`보다 앞의 거절(`401`, 시연 서버 `403`, JSON 문법·타입 오류)은 한도를 쓰지 않는다. 그 뒤의 거절(경로·본문 `400`, 쓰기 자격 `403`, `404`, `409`, `503 COMMENT_BUSY`)은 1회를 쓴다. `429`로 거절된 요청은 세지 않는다.
+  - Redis를 쓸 수 없으면 서버 메모리로 센다. 그래서 이 API는 `503 RATE_LIMIT_UNAVAILABLE`을 내지 않는다.
+  - `429`를 받으면 화면은 입력을 그대로 두고 `Retry-After`의 남은 시간을 보여 준다. 자동으로 다시 보내지 않는다.
 - 삭제의 순서는 행사가 숨은 뒤에도 작성자가 자기 댓글을 지울 수 있게 하면서, 다른 사람에게는 숨은 댓글이 있는지 드러내지 않게 정했다.
 
 ### 7.2 오류 표
@@ -248,6 +251,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 쓰고, 읽고, 고치고, 지우�
 | 지운 댓글을 수정함. 작성자가 아닌 사람이 지운 댓글을 지우려 함 | 404 | `COMMENT_NOT_FOUND` |
 | 답글에 답글을 씀. 지운 댓글에 답글을 씀 | 409 | `COMMENT_NOT_REPLYABLE` |
 | 다른 사람의 댓글을 수정·삭제함 | 403 | `ACCESS_DENIED` |
+| 쓰기·답글·수정·삭제가 계정의 요청 한도를 넘음(§7.1). `Retry-After`를 붙인다 | 429 | `TOO_MANY_REQUESTS` |
 | 쓰기·답글·수정·삭제에서 잠금 하나를 3초 안에 잡지 못함. 같은 사용자의 탈퇴·상태 변경, 같은 댓글의 다른 쓰기, 그 행사 행을 잠근 행사 수정·취소·삭제(ADR event_management/04)가 끝나지 않았거나 DB가 느림. 아무것도 바뀌지 않는다. `Retry-After`는 붙이지 않는다 | 503 | `COMMENT_BUSY` |
 
 - 새 `code`: `INVALID_COMMENT_ID`, `COMMENT_NOT_FOUND`, `COMMENT_NOT_REPLYABLE`, `PROFILE_REQUIRED`, `COMMENT_BUSY`. `IDENTITY_VERIFICATION_REQUIRED`는 곡 업로드(04 §2.2)가 먼저 정한 code이고, 코드에는 NSU-89가 더하기로 했다(ADR identity_verification/01). 이 작업이 머지될 때 main에 없으면 이 작업이 더하고, 나중에 머지되는 쪽이 중복 선언을 뺀다.
@@ -258,7 +262,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 쓰고, 읽고, 고치고, 지우�
 
 ### 8.1 저장
 
-- 새 테이블 `event_comments`(V14)에 최상위 댓글과 답글을 함께 둔다. DDL 스케치와 근거는 [ADR event_comments/00](../adr/event_comments/00_public_event_comments.md)에 있다.
+- 새 테이블 `event_comments`에 최상위 댓글과 답글을 함께 둔다. DDL 스케치와 근거는 [ADR event_comments/00](../adr/event_comments/00_public_event_comments.md)에 있다.
 - 답글이 1단계이고 부모와 같은 행사라는 것은 DB가 강제한다(복합 FK). 앱의 검사가 빠져도 답글의 답글은 저장되지 않는다.
 - 작성자 이름, 본인확인 여부, 답글 수는 저장하지 않는다. 읽을 때 그 주인(프로필, 본인확인, 답글 행)에서 계산한다.
 - 스레드 목록의 자리 표시 판정과 `replyCount`는 한 SQL 문장에서 계산한다. 한 문장은 한 시점의 데이터를 보므로, 자리로 남은 댓글의 `replyCount`가 0이 되지 않는다(§4 불변식).
@@ -314,6 +318,7 @@ DB가 관여하는 경우(FK, `CHECK`, cursor, 동시 요청)는 실제 PostgreS
 | 동시 수정·삭제 | 수정과 삭제를 같은 순간에 출발시키면 삭제가 남고, 수정은 `200` 또는 `404`다. 지운 행에 본문이 다시 생기지 않는다 |
 | 쓰기와 탈퇴의 겹침 | 두 연결로 확인한다. 다른 연결이 작성자의 `users.status`를 `WITHDRAWN`으로 바꾸고 커밋하지 않은 동안 댓글 쓰기는 기다리고, 그 커밋 뒤 `403 ACCESS_DENIED`이며 행이 생기지 않는다. 반대로 댓글 쓰기 트랜잭션이 `users` 행을 잡은 동안 다른 연결의 상태 `UPDATE`는 그 커밋을 기다린다 |
 | 목록의 한 시점 | 두 연결로 확인한다. 목록 GET이 행사를 PUBLIC으로 읽은 뒤(테스트 훅에서 멈춤) 다른 연결이 행사를 PRIVATE으로 바꾸고 댓글을 직접 넣어 커밋해도, 그 GET의 응답에는 새 댓글이 없다 |
+| 요청 한도 | 쓰기·답글·수정·삭제를 섞은 11번째는 `429`이고 `Retry-After`는 남은 초(60 이하)다. 시각을 고정한 테스트에서만 `Retry-After: 60`을 기대한다. 깨진 JSON은 한도를 쓰지 않고, 본문 검증 `400`은 1회를 쓴다. 두 목록은 한도를 쓰지 않는다 |
 | 잠금 상한 | 다른 연결이 작성자의 `users` 행이나 그 댓글 행을 잠근 채 두면 쓰기·답글·수정·삭제는 약 3초 뒤 `503 COMMENT_BUSY`이고 아무것도 바뀌지 않는다. 연결은 풀로 돌아간다 |
 | 쿼리 수 | 스레드 목록 한 페이지(20개, 작성자 20명)의 SQL 수가 항목 수와 관계없이 일정하다 |
 | 로그 | 작성·수정·삭제 로그에 본문과 이름이 남지 않는다 |
@@ -376,5 +381,6 @@ POST /api/v1/comments/01a201e9-cfb0-7c3d-8e44-0b9c7d6e5f13/replies
 | 00 §5·§9 | §5.3 cursor 규칙을 §5에 cursor 방식으로 더하고, §9의 "cursor 방식 페이지네이션" 행을 지운다 | 머지 직전. 먼저 지휘 세션에 알린다 |
 | 00 §10.1 | 태그 목록에 `댓글`을 더한다 | 머지 직전. 먼저 알린다 |
 | 05 §0 | "다른 사용자에게 보여 주는 프로필 조회"는 여전히 범위 밖이고, 댓글 작성자 표시 이름(10 §4.1)만 보인다는 한 줄 | 이 PR |
-| 09 §0 | 활동명이 댓글 작성자 표시로 로그인 사용자 모두에게 보인다는 한 줄 | NSU-119(#254) 머지 뒤, 이 PR |
+| 09 §0 | 활동명이 댓글 작성자 표시로 로그인 사용자 모두에게 보인다는 한 줄 | 이 PR |
+| `RequestBudget`, `config/user-request-limit.properties` | `COMMENT(MEMORY_FALLBACK)` 상수, `capacity=10`·`refill-every=PT1M` 설정 | 이 PR |
 | `ErrorCode` | `INVALID_COMMENT_ID`, `COMMENT_NOT_FOUND`, `COMMENT_NOT_REPLYABLE`, `PROFILE_REQUIRED`, `COMMENT_BUSY`, (main에 없으면) `IDENTITY_VERIFICATION_REQUIRED` | 이 PR |
