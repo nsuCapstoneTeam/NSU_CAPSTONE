@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
+// @WebMvcTest는 필터 빈만 올리고 일반 @Component는 빼므로, 필터가 필요한 빈을 직접 가져온다
+@Import(MultipartEndpoints.class)
 @RequiredArgsConstructor
 class RequestBodyLimitFilter extends OncePerRequestFilter {
 
