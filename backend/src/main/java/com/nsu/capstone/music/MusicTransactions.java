@@ -59,9 +59,11 @@ class MusicTransactions {
             limitLifetime();
             result = body.apply(scope);
         } catch (RuntimeException | Error e) {
-            // COMMIT을 보낸 적이 없으니 롤백이 확실하다. 롤백이 실패해도 올린 객체는 지운다
+            // COMMIT을 보낸 적이 없으니 롤백이 확실하다. 롤백이 실패해도 올린 객체는 지우고 처음 실패를 던진다
             try {
                 transactionManager.rollback(status);
+            } catch (RuntimeException rollbackFailure) {
+                e.addSuppressed(rollbackFailure);
             } finally {
                 deleteObjects(scope.created);
             }

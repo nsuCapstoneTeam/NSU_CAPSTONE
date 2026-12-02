@@ -134,6 +134,25 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 롤백이_실패해도_본문의_원래_예외를_던지고_올린_객체를_지운다() {
+        ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
+        IllegalStateException failure = new IllegalStateException("body failed");
+        TransactionSystemException rollbackFailure = new TransactionSystemException("rollback failed");
+        MusicTransactions transactions =
+                new MusicTransactions(rollbackThenFail(rollbackFailure), jdbc, artistAccess, store, CAP);
+
+        assertThatThrownBy(() -> transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(uploaded, file(), "audio/mpeg");
+                    throw failure;
+                }))
+                .isSameAs(failure)
+                .hasSuppressedException(rollbackFailure);
+
+        assertThat(store.deletes).containsExactly(uploaded.getValue());
+    }
+
+    @Test
     void 바깥_트랜잭션_안에서_부르면_IllegalStateException이고_본문을_실행하지_않는다() {
         TransactionTemplate outer = new TransactionTemplate(transactionManager);
 
@@ -424,6 +443,27 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
             @Override
             public void rollback(TransactionStatus status) {
                 transactionManager.rollback(status);
+            }
+        };
+    }
+
+    /** 실제로 롤백한 뒤 응답을 잃은 것처럼 예외를 던지는 트랜잭션 관리자 대역. */
+    private PlatformTransactionManager rollbackThenFail(RuntimeException failure) {
+        return new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                return transactionManager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                transactionManager.commit(status);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                transactionManager.rollback(status);
+                throw failure;
             }
         };
     }
