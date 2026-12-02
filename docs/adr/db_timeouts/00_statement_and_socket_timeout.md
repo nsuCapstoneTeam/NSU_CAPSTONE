@@ -34,11 +34,11 @@
    | 아티스트 프로필 쓰기 | 잠금 3초 | `503 ARTIST_PROFILE_BUSY` | artist_profile/00 |
    | 아티스트 일정 쓰기 | 잠금 3초 | `503 ARTIST_SCHEDULE_BUSY` | artist_schedule/00 |
    | 마이그레이션 V6~V15 | 잠금 3초 | 앱 시작 실패 | 각 파일 머리말 |
-   | 런북 2개(운영자 psql) | 잠금 5초 | 운영자가 다시 실행 | artist_trust_architecture/10, external_links/00 |
+   | 런북(운영자 psql, `docs/runbook` 전부) | 잠금 5초 | 운영자가 다시 실행 | artist_trust_architecture/10, external_links/00. NSU-80이 머지되면 운영자 키 런북(`admin_operator_keys.md`, 잠금 5초)이 더해진다 |
 
    - 첫째 순서를 어기면 잠금 대기가 `55P03`(lock timeout) 대신 `57014`로 끝나고, 위 표의 `503`이 `500`으로 바뀐다. PostgreSQL 문서도 `statement_timeout`이 `lock_timeout` 이하이면 `lock_timeout`이 의미 없다고 쓴다.
    - 둘째 순서를 어기면 DB가 문장을 끊기 전에 드라이버가 연결을 닫는다. 오류가 `57014`가 아니라 연결 실패(`08006`)가 되고 연결이 버려진다.
-   - 런북은 운영에서 psql로 실행하므로 전역 상한을 받지 않는다. 그래도 순서에 넣는 이유는 런북 SQL을 검증하는 테스트(`EvidenceVerificationRunbookTest`, `ExternalAccountTakedownRunbookTest`)가 앱 연결 풀에서 실행하기 때문이다. 런북의 잠금 대기가 전역 상한보다 짧아야 테스트가 운영과 같은 `55P03` 경로를 본다. 런북의 잠금 대기를 전역 상한 가까이 늘려야 하면, 그 테스트를 상한 없는 연결(psql과 같은 조건)로 옮기고 순서 검사에서 런북을 뺀다.
+   - 런북은 운영에서 psql로 실행하므로 전역 상한을 받지 않는다. 그래도 순서에 넣는 이유는 런북 SQL을 검증하는 테스트(예: `EvidenceVerificationRunbookTest`, `ExternalAccountTakedownRunbookTest`)가 앱 연결 풀에서 실행하기 때문이다. 런북의 개수는 전제하지 않는다. 순서 검사(테스트 기준 8)가 `docs/runbook` 아래 모든 파일을 읽으므로 새 런북도 같은 규칙을 받는다. 앱 풀에서 실행되는 런북 SQL에는 전역 10초가 걸린다. 런북의 잠금 대기가 전역 상한보다 짧아야 테스트가 운영과 같은 `55P03` 경로를 본다. 런북의 잠금 대기를 전역 상한 가까이 늘려야 하면, 그 테스트를 상한 없는 연결(psql과 같은 조건)로 옮기고 순서 검사에서 런북을 뺀다.
 
 3. **전역 상한을 넘은 요청은 지금 규칙대로 `500 INTERNAL_SERVER_ERROR`다.** API 계약, `ErrorCode`, `GlobalExceptionHandler`는 바꾸지 않는다.
    - `57014`는 Spring 예외(`QueryTimeoutException` 등)로 옮겨진다(JDBC 경로는 `SQLStateSQLExceptionTranslator.indicatesQueryTimeout`이 `57014`를 보고, JPA 경로는 Hibernate 예외를 거친다). 경로별 처리기가 없으면 `@ExceptionHandler(Exception.class)`가 `500`과 ERROR 로그(`Unexpected server error`)를 낸다.
