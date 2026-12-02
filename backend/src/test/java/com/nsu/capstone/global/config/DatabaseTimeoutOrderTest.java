@@ -105,6 +105,11 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
+    void 런북이_하나만_바뀌어도_test가_다시_실행된다() throws IOException {
+        assertThat(Files.readString(Path.of("build.gradle"))).contains("inputs.dir('../docs/runbook')");
+    }
+
+    @Test
     void 마이그레이션에는_CONCURRENTLY를_쓰지_않고_주석_줄은_보지_않는다() {
         assertThat(DatabaseTimeoutRules.violations(
                         "V99__a.sql", "-- CONCURRENTLY는 런북으로\nCREATE INDEX CONCURRENTLY i ON t (c);"))

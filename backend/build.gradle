@@ -80,6 +80,7 @@ tasks.named('test') {
 	inputs.file('../docs/runbook/evidence_verification.md')
 		.withPathSensitivity(PathSensitivity.RELATIVE)
 		.withPropertyName('evidenceVerificationRunbook')
+	inputs.dir('../docs/runbook').withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName('runbooks')
 }
 
 spotless {
