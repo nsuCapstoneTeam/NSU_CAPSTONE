@@ -14,8 +14,9 @@ public record EventRegistrationProperties(@DefaultValue("3s") Duration dbTimeout
 
     public EventRegistrationProperties {
         Objects.requireNonNull(dbTimeout, "event.registration.db-timeout must be configured");
-        if (dbTimeout.isZero() || dbTimeout.isNegative()) {
-            throw new IllegalArgumentException("event.registration.db-timeout must be positive");
+        // 1ms 미만은 toMillis()가 0이 되고, PostgreSQL에서 0ms는 상한을 끈다는 뜻이다.
+        if (dbTimeout.compareTo(Duration.ofMillis(1)) < 0) {
+            throw new IllegalArgumentException("event.registration.db-timeout은 1ms 이상이어야 한다(현재 " + dbTimeout + ")");
         }
     }
 }
