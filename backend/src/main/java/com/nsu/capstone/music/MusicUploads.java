@@ -149,6 +149,8 @@ class MusicUploads {
     private void requireVerifiedArtist(UUID artistId) {
         requireActiveArtist(artistId);
         if (!identities.isVerifiedArtist(artistId)) {
+            // isVerifiedArtist는 ACTIVE도 함께 본다. 그사이 정지됐으면 본인확인이 아니라 접근 거절이다
+            requireActiveArtist(artistId);
             throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
         }
     }
