@@ -416,6 +416,18 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    @Test
+    void doesNotResendWhenTheRecheckFails() {
+        ai.respond(503, error(true));
+        ai.respond(200, ranking(first, second));
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> {
+            throw new IllegalStateException("재확인 조회 실패");
+        });
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     /** 마감 25초, 연결 2초, 읽기 10초, 재확인 2초. */
     private AiMusicSearch searchWithMeasuredTimeouts(FakeTicker clock) {
         return AiMusicSearch.create(
