@@ -91,6 +91,23 @@ class MusicConfigTest {
                         .hasMessageContaining("music.license.max-size"));
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "music-rights-warranty:",
+                "music-rights-warranty:v1234567890123456789012345678901234567890123456789012345678901234"
+            })
+    void 문구_버전이_비었거나_저장할_수_없게_길면_뜨지_않는다(String version) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.rights-warranty.version=" + version)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.rights-warranty.version"));
+    }
+
     @Test
     void 저장소를_끄면_작은_풀에서도_뜬다() {
         moduleRunner(1).run(context -> assertThat(context).hasNotFailed());

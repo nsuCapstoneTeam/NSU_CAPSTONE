@@ -55,6 +55,18 @@ record MusicProperties(
     /** {@code 문구 ID:버전} */
     record RightsWarranty(String version) {
 
+        /** 곡에 남기는 버전의 최대 길이(V19 {@code rights_warranty_version}) */
+        private static final int MAX_STORED_LENGTH = 64;
+
+        RightsWarranty {
+            // 빈 환경 변수는 기본값으로 바뀌지 않는다. 비면 빈 버전의 동의가 통과하고, 길면 저장에서 실패한다
+            String requested = version.substring(version.indexOf(':') + 1);
+            if (!StringUtils.hasText(requested) || requested.length() > MAX_STORED_LENGTH) {
+                throw new IllegalStateException(
+                        "music.rights-warranty.version의 버전은 비어 있지 않고 " + MAX_STORED_LENGTH + "자 이내여야 한다");
+            }
+        }
+
         /** 요청이 보내는 값 */
         String requestVersion() {
             return version.substring(version.indexOf(':') + 1);
