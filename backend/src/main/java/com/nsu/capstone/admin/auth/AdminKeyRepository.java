@@ -19,6 +19,7 @@ class AdminKeyRepository {
                         SELECT operator_login, id
                         FROM admin_api_keys
                         WHERE key_digest = :digest
+                          AND revoked_at IS NULL
                         """)
                 .param("digest", digest)
                 .query((row, number) -> new AdminOperator(
