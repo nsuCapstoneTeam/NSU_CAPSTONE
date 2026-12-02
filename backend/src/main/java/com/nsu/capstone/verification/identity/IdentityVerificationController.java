@@ -5,7 +5,6 @@ import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -39,8 +38,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class IdentityVerificationController {
 
-    private static final String RETRY_AFTER = "Retry-After";
-
     private final IdentityVerificationService service;
 
     @GetMapping
@@ -64,19 +61,6 @@ class IdentityVerificationController {
     @ApiResponse(
             responseCode = "409",
             description = "IDENTITY_ALREADY_VERIFIED",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(
-            responseCode = "429",
-            description = "TOO_MANY_REQUESTS",
-            headers =
-                    @Header(
-                            name = RETRY_AFTER,
-                            description = "다시 시도할 수 있을 때까지 남은 초(올림)",
-                            schema = @Schema(type = "integer")),
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(
-            responseCode = "503",
-            description = "RATE_LIMIT_UNAVAILABLE. Retry-After 없음",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     StartedAttemptResponse start(@AuthenticationPrincipal Jwt caller) {
         return StartedAttemptResponse.from(service.start(UUID.fromString(caller.getSubject())));
@@ -106,18 +90,8 @@ class IdentityVerificationController {
             description = "IDENTITY_VERIFICATION_FAILED, IDENTITY_VERIFICATION_REJECTED",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
-            responseCode = "429",
-            description = "TOO_MANY_REQUESTS",
-            headers =
-                    @Header(
-                            name = RETRY_AFTER,
-                            description = "다시 시도할 수 있을 때까지 남은 초(올림)",
-                            schema = @Schema(type = "integer")),
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(
             responseCode = "503",
-            description =
-                    "IDENTITY_VERIFICATION_UNAVAILABLE, RATE_LIMIT_UNAVAILABLE. RATE_LIMIT_UNAVAILABLE에는 Retry-After가 없다",
+            description = "IDENTITY_VERIFICATION_UNAVAILABLE",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     IdentityStatusResponse complete(
             @PathVariable String identityVerificationId,
