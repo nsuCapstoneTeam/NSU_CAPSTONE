@@ -25,6 +25,10 @@ final class DatabaseTimeoutRules {
 
     private static final Pattern LOCAL_SET = Pattern.compile("(?i)\\bSET LOCAL (lock_timeout|statement_timeout)\\b");
 
+    /** psql 세션에서는 LOCAL 없는 SET도 쓴다(CONCURRENTLY는 트랜잭션 밖에서 돌아 SET LOCAL이 듣지 않는다). */
+    private static final Pattern RUNBOOK_LOCK_SET =
+            Pattern.compile("(?i)\\bSET (?:(?:LOCAL|SESSION) )?(lock_timeout)\\b");
+
     /** 읽을 수 있는 형식은 {@code = '<n>s'}와 {@code = '<n>ms'}뿐이다. n은 9자리까지라 long 범위를 넘지 않는다. */
     private static final Pattern ASSIGNED_VALUE = Pattern.compile("='((\\d{1,9})(ms|s))'");
 
@@ -49,6 +53,9 @@ final class DatabaseTimeoutRules {
     /** CONCURRENTLY를 금지하는 곳. 런북의 SQL은 사람이 트랜잭션 밖에서 실행하므로 쓸 수 있다. */
     private static final Path MIGRATIONS = Path.of("src/main/resources/db/migration");
 
+    /** 운영자 전용 psql 세션의 SQL이라 lock_timeout 값만 본다. 문장 상한과 세션 수준 설정은 운영자가 정한다. */
+    private static final Path RUNBOOK = Path.of("../docs/runbook");
+
     private DatabaseTimeoutRules() {}
 
     /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file의 확장자로 읽는 법을, 경로로 허용 대상을 고른다. */
@@ -66,7 +73,8 @@ final class DatabaseTimeoutRules {
             text = String.join(";\n", values);
         }
         String content = normalized(text);
-        Matcher set = LOCAL_SET.matcher(content);
+        boolean runbook = Path.of(file).normalize().startsWith(RUNBOOK);
+        Matcher set = (runbook ? RUNBOOK_LOCK_SET : LOCAL_SET).matcher(content);
         while (set.find()) {
             Matcher assigned = ASSIGNED_VALUE.matcher(content).region(set.end(), content.length());
             if (!assigned.lookingAt()) {
@@ -85,12 +93,12 @@ final class DatabaseTimeoutRules {
             }
         }
         Matcher session = SESSION_LEVEL.matcher(content);
-        while (session.find()) {
+        while (!runbook && session.find()) {
             violations.add(file + ": " + session.group() + "는 세션 수준 설정이라 쓸 수 없다. " + ADR);
         }
         Matcher setConfig = SET_CONFIG.matcher(content);
         boolean allowed = SET_CONFIG_FILES.contains(Path.of(file).normalize());
-        while (setConfig.find()) {
+        while (!runbook && setConfig.find()) {
             if (!allowed) {
                 violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
             } else if (!BOUND_LOCAL

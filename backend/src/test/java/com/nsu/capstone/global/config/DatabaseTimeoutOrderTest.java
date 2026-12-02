@@ -153,6 +153,27 @@ class DatabaseTimeoutOrderTest {
                 "SET statement_timeout");
     }
 
+    /** 런북은 운영자 전용 psql 세션이고 15초를 넘는 작업을 맡는다(ADR 테스트 기준 8-3·8-4). */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SET lock_timeout = '5s';",
+                "SET LOCAL statement_timeout = '60s';",
+                "SET statement_timeout = '60s';",
+                "SELECT set_config('statement_timeout', '60s', false);"
+            })
+    void 런북에는_문장_상한과_세션_수준_설정_금지를_적용하지_않는다(String sql) {
+        assertThat(DatabaseTimeoutRules.violations("../docs/runbook/maintenance.sql", sql))
+                .isEmpty();
+    }
+
+    /** CONCURRENTLY는 트랜잭션 밖에서 돌아 SET LOCAL이 듣지 않으므로 런북은 세션 수준 SET을 쓴다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"SET lock_timeout = '6s';", "SET SESSION lock_timeout = '6s';"})
+    void 런북의_세션_수준_lock_timeout도_5초_이하다(String sql) {
+        assertSingleViolation("../docs/runbook/maintenance.sql", sql, "6s");
+    }
+
     @Test
     void 런북의_sql_파일에서는_CONCURRENTLY를_쓸_수_있다() {
         assertThat(DatabaseTimeoutRules.violations(
