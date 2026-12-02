@@ -276,3 +276,5 @@ src/main/java/com/nsu/capstone/music/ObjectKey.java
 src/main/java/com/nsu/capstone/music/PrivateObjectStore.java
 src/main/java/com/nsu/capstone/music/S3PrivateObjectStore.java
 src/main/java/com/nsu/capstone/music/CommitOutcome.java
+src/main/java/com/nsu/capstone/music/Deadline.java
+src/main/java/com/nsu/capstone/music/MusicTransactions.java
