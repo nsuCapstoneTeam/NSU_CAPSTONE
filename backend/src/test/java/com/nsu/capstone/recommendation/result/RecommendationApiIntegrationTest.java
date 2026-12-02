@@ -34,6 +34,8 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -43,6 +45,11 @@ import org.springframework.test.web.servlet.ResultActions;
 class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
+
+    /** 서버 협의 017의 AI 오류 본문 모양이다. */
+    private static final String RETRYABLE_ERROR =
+            """
+            {"code":"MODEL_UNAVAILABLE","message":"Model is loading.","retryable":true,"requestId":"req-example"}""";
 
     @MockitoBean
     private MusicCatalog catalog;
@@ -199,6 +206,61 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).isEmpty();
         assertThat(savedResults()).isZero();
+    }
+
+    /** 다시 보내기 직전에 보낸 곡을 다시 읽는다(ADR recommendation_generation/00 §7). */
+    @ParameterizedTest
+    @EnumSource(SentSongChange.class)
+    void doesNotResendWhenASentSongStopsBeingEligible(SentSongChange change) throws Exception {
+        String eventId = registeredId(validBody());
+        User artist = eligibleArtist("노을밴드");
+        UUID musicId = song(artist, "첫 곡");
+        openTheMappingGate();
+        AI.reply(exchange -> {
+            apply(change, musicId, artist);
+            FakeAiServer.write(exchange, 503, RETRYABLE_ERROR);
+        });
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        generate(eventId)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).hasSize(1);
+        assertThat(savedResults()).isZero();
+    }
+
+    private enum SentSongChange {
+        DELETED,
+        REVISED,
+        RECOMMENDATION_DISABLED,
+        RIGHTS_SUSPENDED,
+        ACCOUNT_SUSPENDED
+    }
+
+    private void apply(SentSongChange change, UUID musicId, User artist) {
+        switch (change) {
+            case DELETED -> facts.put(musicId, changed(facts.get(musicId), true, 1, false, true));
+            case REVISED -> facts.put(musicId, changed(facts.get(musicId), false, 2, false, true));
+            case RECOMMENDATION_DISABLED -> facts.put(musicId, changed(facts.get(musicId), false, 1, false, false));
+            case RIGHTS_SUSPENDED -> facts.put(musicId, changed(facts.get(musicId), false, 1, true, true));
+            case ACCOUNT_SUSPENDED ->
+                jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+        }
+    }
+
+    private static MusicFacts changed(
+            MusicFacts before, boolean deleted, long activeRevision, boolean suspended, boolean recommendationEnabled) {
+        return new MusicFacts(
+                before.musicId(),
+                before.artistId(),
+                before.title(),
+                deleted,
+                OptionalLong.of(activeRevision),
+                before.rightsBasis(),
+                suspended,
+                recommendationEnabled,
+                before.artistActivatedAt());
     }
 
     private ResultActions generate(String eventId) throws Exception {

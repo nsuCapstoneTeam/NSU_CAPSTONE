@@ -18,6 +18,11 @@ record MusicFacts(
         boolean artistRecommendationEnabled,
         Instant artistActivatedAt) {
 
+    /** 삭제되지 않았고 현재 ACTIVE revision이 그 음원이다. */
+    boolean isActiveAt(long audioRevision) {
+        return !deleted && activeRevision.isPresent() && activeRevision.getAsLong() == audioRevision;
+    }
+
     /** 계정·저작권 조건 판정에 넘기는 모양이다. 그 판정은 revision을 보지 않아, ACTIVE revision이 없으면 0을 넣는다. */
     MusicCandidate asCandidate() {
         return new MusicCandidate(musicId, activeRevision.orElse(0), artistId, rightsBasis, suspended);

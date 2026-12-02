@@ -29,10 +29,7 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
     }
 
     private static boolean isStillActive(MusicRevision sent, MusicFacts now) {
-        return now != null
-                && !now.deleted()
-                && now.activeRevision().isPresent()
-                && now.activeRevision().getAsLong() == sent.audioRevision();
+        return now != null && now.isActiveAt(sent.audioRevision());
     }
 
     static Ranking fromAi(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire, int resultLimit) {

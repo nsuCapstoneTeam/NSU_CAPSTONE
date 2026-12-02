@@ -9,11 +9,15 @@ import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 결과 모듈의 유일한 진입점. 트랜잭션 경계가 이 파일에 보인다. */
@@ -60,7 +64,39 @@ class Recommendations {
         SearchQuery query = mappingGate
                 .admit(keyphrase)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
-        return aiSearch.search(query, eligible, limit -> true);
+        return aiSearch.search(query, eligible, limit -> isStillSendable(eligible, limit));
+    }
+
+    /** 보낸 곡을 새 스냅숏에서 다시 읽는다. 하나라도 달라졌으면 후보를 바꾸지 않고 다시 보내지 않는다(02 §5). */
+    private boolean isStillSendable(List<EligibleMusic> sent, Duration limit) {
+        TransactionTemplate snapshot = readOnlySnapshot();
+        // 호출하는 쪽이 한도에서 포기한 뒤에도 이 트랜잭션이 연결을 오래 잡지 않게 한다. 초 단위로 올림한다.
+        snapshot.setTimeout(Math.toIntExact(limit.plusNanos(999_999_999).toSeconds()));
+        return snapshot.execute(status -> {
+            Map<UUID, MusicFacts> now = catalog.facts(
+                    sent.stream().map(EligibleMusic::musicId).toList());
+            return sent.stream().allMatch(music -> isRecommendable(music, now.get(music.musicId())))
+                    && passesAccountAndCopyright(now.values(), sent.size());
+        });
+    }
+
+    private static boolean isRecommendable(EligibleMusic sent, MusicFacts now) {
+        return now != null && now.isActiveAt(sent.audioRevision()) && now.artistRecommendationEnabled();
+    }
+
+    private boolean passesAccountAndCopyright(Collection<MusicFacts> music, int expected) {
+        return eligibility
+                        .filterAccountAndCopyright(
+                                music.stream().map(MusicFacts::asCandidate).toList())
+                        .size()
+                == expected;
+    }
+
+    private TransactionTemplate readOnlySnapshot() {
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        template.setReadOnly(true);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return template;
     }
 
     /** 곡 읽기의 결함이다. 그대로 보내면 AI 응답 검사가 엉뚱한 원인으로 실패한다. */
