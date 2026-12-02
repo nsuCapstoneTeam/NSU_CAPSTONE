@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 곡 쓰기 트랜잭션의 잠금, 대기 상한, 커밋 결과, S3 객체(ADR music_upload/04 §5·§6, §13). 저장소는 대역이다. */
 class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
@@ -101,6 +102,20 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(store.deletes).containsExactly(first.getValue());
+    }
+
+    @Test
+    void 바깥_트랜잭션_안에서_부르면_IllegalStateException이고_본문을_실행하지_않는다() {
+        TransactionTemplate outer = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> outer.execute(status -> write(scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(ObjectKey.aiSample(UUID.randomUUID()), file(), "audio/mpeg");
+                    return "unreachable";
+                })))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(store.puts).isEmpty();
     }
 
     private boolean advisoryLockIsFree() {

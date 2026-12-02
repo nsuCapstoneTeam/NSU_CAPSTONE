@@ -31,6 +31,10 @@ class MusicTransactions {
 
     <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
         TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
+        if (!status.isNewTransaction()) {
+            // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
+            throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
+        }
         Scope scope = new Scope();
         T result;
         try {
