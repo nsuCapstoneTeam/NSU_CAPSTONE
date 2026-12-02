@@ -3,10 +3,12 @@ package com.nsu.capstone.music;
 import static com.nsu.capstone.music.MusicFixtures.lameMp3;
 import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.net.http.HttpResponse;
@@ -24,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
 /** DB 연결을 빌리지 못하는 서버의 곡 업로드(ADR music_upload/04 §5). 파싱 자리와 쓰기 허가를 하나씩만 둔다. */
@@ -51,6 +54,9 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @MockitoSpyBean
+    private IdentityVerifications identities;
 
     private final List<Connection> held = Collections.synchronizedList(new ArrayList<>());
 
@@ -81,6 +87,26 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(refused.statusCode()).isEqualTo(503);
         assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("MUSIC_UPLOAD_UNAVAILABLE");
+        releaseConnections();
+        assertThat(upload().statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 계정_상태를_읽은_뒤_연결이_없으면_트랜잭션_시작에서_503이고_자리가_돌아온다() throws Exception {
+        doAnswer(invocation -> {
+                    Object verified = invocation.callRealMethod();
+                    exhaustPool();
+                    return verified;
+                })
+                .doCallRealMethod()
+                .when(identities)
+                .isVerifiedArtist(artist.getId());
+
+        HttpResponse<String> refused = upload();
+
+        assertThat(refused.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("MUSIC_UPLOAD_UNAVAILABLE");
+        assertThat(store.puts).isEmpty();
         releaseConnections();
         assertThat(upload().statusCode()).isEqualTo(201);
     }
