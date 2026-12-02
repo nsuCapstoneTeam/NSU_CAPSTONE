@@ -1,0 +1,249 @@
+# 관리자 키와 접속기록 (운영자 등록·키 발급·교체·폐기·접속기록 점검)
+
+관리자 API([12 관리자 아티스트 조회](../api/12_admin_artist_view.md))를 부르려면 운영자로 등록하고 자기 키를 받아야 한다. 앱에는 운영자 등록과 키 발급 API가 없다. 이 절차로 한다(ADR [admin_system/00](../adr/admin_system/00_admin_authentication_and_artist_view.md) 5·8번).
+
+- 키를 받을 운영자가 **자기 노트북에서 키를 만든다.** DB에는 키의 SHA-256 해시만 넣는다. SQL을 실행하는 사람은 다른 사람의 키를 보지 않는다.
+- 키는 운영자마다 따로 쓴다. 다른 사람과 나누지 않는다(고시 제5조 ④).
+- 키는 노트북 키체인(또는 비밀번호 관리자)에만 둔다. 메신저, 메일, 이슈, 커밋, 서버 셸에 적지 않는다.
+- 키 수명은 기본 30일이다. 최대 90일이고, 더 길면 DB가 거절한다.
+- 운영자·키·접속기록 행은 지우지 않는다. 폐기와 비활성화는 시각을 채우는 UPDATE다. 이 기록이 권한 부여·말소 내역(제5조 ③)과 접속기록(제8조)이다. 접속기록을 고치거나 지우는 SQL은 이 문서에 없고, 쓰지 않는다.
+- 키가 샜다고 의심되면 바로 "키 폐기"를 한다.
+
+## 처리 순서
+
+### 운영자 등록 (한 번)
+
+1. 등록할 GitHub 아이디를 정한다.
+2. "입력값 확인"을 한다.
+3. "운영자 등록 SQL"을 실행한다.
+
+### 키 발급 (교체도 같다)
+
+1. 운영자가 노트북에서 "키 만들기"를 한다. 키는 셸 변수에만 있고, 해시(64자)만 밖으로 나간다.
+2. 해시와 아이디를 SQL 실행자에게 준다. 해시만으로는 인증할 수 없다.
+3. "입력값 확인"을 한다.
+4. "키 발급 SQL"을 실행하고, 돌려받은 키 ID를 작업 메모에 적는다.
+5. 운영자가 키를 만든 창에서 "터널로 확인"을 한다(새 키).
+6. 교체라면 이전 키를 "키 폐기"로 폐기한다. 그다음 키체인의 이전 키로 "터널로 확인"을 해서 401이 나오는지 본다.
+7. 새 키를 키체인에 저장하고(교체면 덮어쓴다) 셸 변수를 지운다.
+
+### 키 폐기
+
+1. 폐기할 키 ID를 "키 조회"로 찾는다.
+2. "입력값 확인"을 한다.
+3. "키 폐기 SQL"을 실행한다.
+4. 운영자가 "터널로 확인"을 해서 401이 나오는지 본다.
+
+키가 샜다면 "키가 샜을 때"도 한다.
+
+### 운영자 비활성화 (팀을 떠날 때)
+
+1. "입력값 확인"을 한다.
+2. "운영자 비활성화 SQL"을 실행한다. 그 운영자의 모든 키가 함께 폐기된다.
+
+비활성화는 되돌리지 않는다. `disabled_at`을 비우면 말소 내역이 사라진다(제5조 ③). 복귀 절차는 없다. 같은 사람이 다시 운영자가 되어야 하면 이 runbook과 ADR을 고치는 이슈를 만든다.
+
+## 입력값 확인
+
+값은 SQL 문장에 붙여 넣지 않고 `\set` 변수로 넘긴다. 값을 `\set` 줄에 붙이기 전에 다음을 눈으로 확인한다. 이 확인은 건너뛰지 않는다.
+
+| 값 | 형식 |
+|---|---|
+| `login` | GitHub 아이디(영문자·숫자·`-`, 39자 이하). 등록한 대소문자 그대로 쓴다 |
+| `digest` | 16진수 64자(`0-9`, `a-f`) |
+| `key_id` | UUID(`8-4-4-4-12`자리, 영문자·숫자·`-`만) |
+| `days` | 1~90 숫자 |
+| `from`, `to` | 날짜 `YYYY-MM-DD` |
+
+- `\set` 줄은 psql 슬래시 명령이라 값에 작은따옴표(`'`)나 역슬래시(`\`)가 있으면 따옴표가 닫히고 뒤의 `\`가 새 명령(셸 실행 `\!` 포함)이 된다. 그런 문자가 하나라도 보이면 붙이지 않는다.
+- `\set` 줄 끝에는 주석을 달 수 없다. psql 슬래시 명령은 `--`를 주석으로 보지 않아 값에 그대로 붙는다.
+
+## SQL 실행 방법
+
+[증빙 확인 기록](./evidence_verification.md)과 같은 방법으로 DB에 접속한다. 각 SQL 블록은 `\set` 줄만 바꿔 파일로 저장하고 `psql -f <파일>`로 실행한다. 한 줄씩 입력하다 오류가 나면 트랜잭션이 중단 상태로 남는다. 그때는 `ROLLBACK;`을 입력하고 처음부터 다시 한다. 예시 값은 일부러 형식에 맞지 않게 두었다. 바꾸지 않고 실행하면 DB가 거절하거나 아무것도 바꾸지 않는다.
+
+## 키 만들기 (운영자 노트북)
+
+```bash
+KEY="nsuadm_$(openssl rand 32 | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+printf %s "$KEY" | wc -c                                            # 50이어야 한다(접두사 7 + 43)
+printf %s "$KEY" | openssl dgst -sha256 -hex | awk '{print $NF}'    # 이 64자 해시만 SQL 실행자에게 준다
+```
+
+- 키는 이 셸 창의 변수 `KEY`에만 있다. "터널로 확인"을 마칠 때까지 창을 닫지 않는다.
+- 확인이 끝나면 키체인에 저장하고 변수를 지운다. 교체라면 이전 키를 폐기하고 401을 확인한 뒤 같은 이름 항목을 덮어쓴다(`-U`).
+
+```bash
+security add-generic-password -U -s nsu-admin-key -a <내 GitHub 아이디> -w "$KEY"
+unset KEY
+```
+
+## 운영자 등록 SQL
+
+```sql
+\set ON_ERROR_STOP on
+\set login 'CHANGE_ME'
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+INSERT INTO admin_operators (login, created_at)
+VALUES (:'login', clock_timestamp());
+COMMIT;
+```
+
+- `INSERT 0 1`이면 등록한 것이다.
+- 이미 있는 아이디(대소문자만 다른 것 포함)는 유니크 제약으로, 형식 밖 아이디는 CHECK로 DB가 거절한다.
+
+## 키 발급 SQL
+
+```sql
+\set ON_ERROR_STOP on
+\set login 'CHANGE_ME'
+\set digest 'CHANGE_ME'
+\set days 30
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+INSERT INTO admin_api_keys (id, operator_login, key_digest, created_at, expires_at)
+SELECT uuidv7(), o.login, decode(:'digest', 'hex'), now(), now() + make_interval(days => (:'days')::int)
+FROM admin_operators o
+WHERE o.login = :'login'
+  AND o.disabled_at IS NULL
+RETURNING id, operator_login, expires_at;
+COMMIT;
+```
+
+- `INSERT 0 1`이면 발급한 것이다. 돌려받은 `id`가 키 ID다. 작업 메모에 적는다.
+- `INSERT 0 0`이면 그 아이디의 운영자가 없거나 비활성화됐다. 아이디의 대소문자를 확인한다.
+- 해시가 16진수가 아니거나 64자가 아니면, 같은 해시가 이미 있으면, `days`가 90보다 크면 DB가 거절한다.
+- `created_at`과 `expires_at`은 같은 기준 시각(`now()`, 트랜잭션 시작)에서 계산한다. 90일 상한 CHECK를 정확히 맞추려는 것이다.
+
+## 키 조회
+
+```sql
+\set login 'CHANGE_ME'
+
+SELECT id, created_at, expires_at, revoked_at
+FROM admin_api_keys
+WHERE operator_login = :'login'
+ORDER BY created_at DESC;
+```
+
+## 키 폐기 SQL
+
+```sql
+\set ON_ERROR_STOP on
+\set key_id '00000000-0000-0000-0000-000000000000'
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+UPDATE admin_api_keys
+SET revoked_at = clock_timestamp()
+WHERE id = (:'key_id')::uuid
+  AND revoked_at IS NULL
+RETURNING id, operator_login, revoked_at;
+COMMIT;
+```
+
+- `UPDATE 1`이면 폐기한 것이다. 다음 요청부터 401이다.
+- `UPDATE 0`이면 이미 폐기됐거나 없는 키다. 같은 SQL을 두 번 실행해도 바뀌는 것이 없다.
+
+## 운영자 비활성화 SQL
+
+```sql
+\set ON_ERROR_STOP on
+\set login 'CHANGE_ME'
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+UPDATE admin_operators
+SET disabled_at = clock_timestamp()
+WHERE login = :'login'
+  AND disabled_at IS NULL;
+UPDATE admin_api_keys
+SET revoked_at = clock_timestamp()
+WHERE operator_login = :'login'
+  AND revoked_at IS NULL;
+COMMIT;
+```
+
+- 첫 문장이 `UPDATE 1`이면 비활성화한 것이다. 둘째 문장의 숫자는 함께 폐기한 키 수다.
+- 첫 문장이 `UPDATE 0`이면 이미 비활성화됐거나 없는 아이디다. 다시 실행해도 바뀌는 것이 없다.
+
+## 터널로 확인 (운영자 노트북)
+
+```bash
+# 창 하나: 노트북 18081 → 서버 루프백의 관리자 포트(서버의 ADMIN_SERVER_PORT 값)
+ssh -N -L 18081:127.0.0.1:<관리자 포트> <서버>
+
+# 키를 만든 창(변수 KEY가 있는 창): 없는 아티스트 ID로 부른다
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $KEY" \
+  http://127.0.0.1:18081/api/admin/v1/artists/00000000-0000-0000-0000-000000000000
+```
+
+- 키체인의 키(교체 때 이전 키)로 확인할 때는 변수 이름을 바꿔 새 키를 덮지 않는다: `OLD_KEY=$(security find-generic-password -s nsu-admin-key -a <내 GitHub 아이디> -w)`로 넣고, 위 curl의 `$KEY`를 `$OLD_KEY`로 바꿔 부른 뒤 `unset OLD_KEY`.
+- `404`면 키가 인증된 것이다(`ARTIST_NOT_FOUND`). 이 확인도 접속기록 한 행을 남긴다.
+- `401`이면 키가 인증되지 않았다. 해시를 잘못 넘겼거나, 키가 폐기·만료됐거나, 운영자가 비활성화됐다.
+- 연결이 안 되면 터널과 관리자 포트 설정을 확인한다. 공개 주소(nginx)로는 관리자 API에 닿지 않는다.
+
+## 키가 샜을 때
+
+1. "키 폐기"를 바로 한다.
+2. 그 키로 남은 접속기록을 본다. 운영자 본인이 한 요청이 아닌 것이 있으면 팀에 알리고 대상 아티스트를 적어 둔다.
+
+```sql
+\set key_id '00000000-0000-0000-0000-000000000000'
+
+SELECT occurred_at, route, subject_user_id, request_id
+FROM admin_access_records
+WHERE api_key_id = (:'key_id')::uuid
+ORDER BY occurred_at DESC
+LIMIT 200;
+```
+
+## 접속기록 점검 (월 1회)
+
+고시 제8조 ②는 접속기록을 정기적으로 점검하게 한다. 주기는 내부 관리계획이 정한다. 이 절차는 매월 첫 주에 지난 한 달을 본다. 조회만 한다. 조회는 DB 기본 `statement_timeout`(NSU-155)을 따른다. 시간을 넘어 취소되면 기간을 나눠 다시 본다.
+
+```sql
+\set from '2026-12-01'
+\set to '2027-01-01'
+
+-- 1) 운영자별 요청 수와 조회한 아티스트 수
+SELECT operator_login, count(*) AS requests, count(DISTINCT subject_user_id) AS subjects
+FROM admin_access_records
+WHERE occurred_at >= (:'from')::timestamp AT TIME ZONE 'Asia/Seoul'
+  AND occurred_at <  (:'to')::timestamp AT TIME ZONE 'Asia/Seoul'
+GROUP BY operator_login
+ORDER BY requests DESC;
+
+-- 2) 하루에 아티스트 20명 이상을 조회한 날
+SELECT operator_login, (occurred_at AT TIME ZONE 'Asia/Seoul')::date AS day,
+       count(DISTINCT subject_user_id) AS subjects
+FROM admin_access_records
+WHERE occurred_at >= (:'from')::timestamp AT TIME ZONE 'Asia/Seoul'
+  AND occurred_at <  (:'to')::timestamp AT TIME ZONE 'Asia/Seoul'
+GROUP BY 1, 2
+HAVING count(DISTINCT subject_user_id) >= 20
+ORDER BY subjects DESC;
+
+-- 3) 폐기·만료 뒤 시각이거나 키 주인과 다른 운영자로 남은 기록(정상이면 0행)
+SELECT r.id, r.operator_login, r.api_key_id, r.occurred_at
+FROM admin_access_records r
+JOIN admin_api_keys k ON k.id = r.api_key_id
+WHERE r.occurred_at >= k.expires_at
+   OR (k.revoked_at IS NOT NULL AND r.occurred_at >= k.revoked_at)
+   OR k.operator_login <> r.operator_login;
+
+-- 4) 7일 안에 만료되는 키(교체 안내)
+SELECT operator_login, id, expires_at
+FROM admin_api_keys
+WHERE revoked_at IS NULL
+  AND expires_at < now() + INTERVAL '7 days'
+ORDER BY expires_at;
+```
+
+- 1)·2)에서 그 운영자가 한 일로 설명되지 않는 요청이 있으면 그 운영자에게 확인한다. 설명되지 않으면 "키가 샜을 때"를 한다.
+- 3)은 정상이면 0행이다. 폐기 시각과 몇 초 차이 나는 행은 앱과 DB의 시계 차이일 수 있다. 그보다 크면 팀에 알리고 원인을 찾는다.
+- 접속지는 SSH 접속 기록에서 같은 시각의 접속으로 확인한다(NSU-129).
+- 점검 결과 한 줄(날짜, 점검자, 이상 유무)을 남긴다. 남길 곳과 보관 기간은 NSU-203이 접속기록 보관과 함께 정한다.

@@ -15,7 +15,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 - API 버전은 URL 경로 접두사(`/api/v1`)로 표기한다. 헤더나 미디어 타입 버전은 쓰지 않는다.
 - v1 안에서는 필드 추가처럼 기존 클라이언트를 깨지 않는 변경만 한다. 필드 삭제, 타입 변경, 의미 변경이 필요하면 `/api/v2`를 연다.
 - 도메인 정책 버전(예: `reliability-v1`)은 API 버전과 독립적이다. 정책 버전이 바뀌어도 API 버전은 유지하고, 응답 본문의 필드로 정책 버전을 알린다.
-- 관리자 기능은 일반 사용자 API와 분리한다(SSOT `ADMIN-094`). 관리자 API의 경로와 인증은 별도 계약으로 정한다.
+- 관리자 기능은 일반 사용자 API와 분리한다(SSOT `ADMIN-094`). 관리자 API의 포트·경로·인증, 공개 포트의 본문 없는 `404`, 공개 API 문서 제외는 별도 계약으로 정한다. 이 문서의 §7·§8·§10과 다르면 그 계약을 따른다([12 §1](./12_admin_artist_view.md), ADR [admin_system/00](../adr/admin_system/00_admin_authentication_and_artist_view.md)).
 - `/api/v1/me/{자원}`은 토큰의 `sub` 사용자, 즉 호출자 자신의 자원을 가리킨다(예: `GET /api/v1/me/events`). 다른 사용자의 같은 자원을 가리키는 경로는 필요해질 때 따로 설계한다.
 
 ## 2. 명명
@@ -84,6 +84,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 - `sub` = `users.id`(UUIDv7), `role` claim = `ARTIST` 또는 `EVENT_PARTNER`
 - 계정 상태(`ACTIVE`, `SUSPENDED`, `WITHDRAWN`)에 따른 로그인 허용 여부는 Auth/User 도메인이 정한다.
 - Access Token 만료 뒤 재발급과 로그아웃은 Refresh Token으로 한다([07 토큰 API](./07_auth_tokens.md)).
+- 관리자 API(`/api/admin/v1`)의 인증과 호출 주체는 이 절이 아니라 [12 §1](./12_admin_artist_view.md)을 따른다.
 
 ## 8. 에러 형식
 
