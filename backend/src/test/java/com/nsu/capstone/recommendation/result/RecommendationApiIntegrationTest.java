@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -408,6 +409,33 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             // 잠금을 풀어 요청이 끝나게 한다.
         } catch (InterruptedException | ExecutionException failed) {
             throw new IllegalStateException(failed);
+        }
+    }
+
+    /** 결과는 저장하고 응답만 저장 시점의 행사 상태에 맞춘다(03 §8.4). 버리면 생성 중 삭제로 하루 횟수를 피한다. */
+    @Test
+    void savesButAnswersNotFoundWhenTheEventIsDeletedWhileTheAiIsRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            deleteEvent(eventId);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        generate(eventId).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+
+        assertThat(AI.requests()).hasSize(1);
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
+    private void deleteEvent(String eventId) throws IOException {
+        try {
+            mockMvc.perform(delete("/api/v1/events/{eventId}", eventId).header("Authorization", bearer(partner)))
+                    .andExpect(status().isNoContent());
+        } catch (Exception failed) {
+            throw new IOException("행사를 삭제하지 못했다", failed);
         }
     }
 

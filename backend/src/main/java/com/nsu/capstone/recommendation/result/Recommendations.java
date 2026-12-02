@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -59,7 +60,8 @@ class Recommendations {
                 keyphrase.mappingVersion(),
                 snapshot.fingerprint(),
                 rank(keyphrase, eligible));
-        return views.assemble(save(draft), callerId);
+        StoredResult saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+        return views.assemble(saved, callerId);
     }
 
     /** 통과한 곡이 없으면 AI를 부르지 않는다. */
@@ -122,7 +124,8 @@ class Recommendations {
         }
     }
 
-    private StoredResult save(ResultDraft draft) {
+    /** 저장 시점에 행사가 삭제됐으면 결과를 커밋하고 빈 값이다. 응답만 404가 된다(03 §8.4). */
+    private Optional<StoredResult> save(ResultDraft draft) {
         try {
             return saveInTransaction(draft);
         } catch (DataAccessException failure) {
@@ -134,14 +137,18 @@ class Recommendations {
         }
     }
 
-    private StoredResult saveInTransaction(ResultDraft draft) {
+    private Optional<StoredResult> saveInTransaction(ResultDraft draft) {
         return new TransactionTemplate(transactions).execute(status -> {
             results.limitLockWait();
             quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
             // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
             Ranking ranking = draft.ranking();
             Ranking stillActive = ranking.retainActive(catalog.facts(ranking.musicIds()));
-            return results.insert(draft.withRanking(stillActive), clock.instant());
+            StoredResult saved = results.insert(draft.withRanking(stillActive), clock.instant());
+            boolean eventDeleted = eventInputs
+                    .currentFingerprint(draft.eventId(), draft.requestedBy())
+                    .isEmpty();
+            return eventDeleted ? Optional.empty() : Optional.of(saved);
         });
     }
 }
