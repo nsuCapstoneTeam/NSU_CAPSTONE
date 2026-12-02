@@ -104,6 +104,31 @@ class UploadFormTest {
         assertRejected(parts, ErrorCode.VALIDATION_ERROR);
     }
 
+    @Test
+    void 제3자_권리가_없다고_하고_이용허락서를_보내면_VALIDATION_ERROR다() {
+        assertRejected(parts(texts(), license), ErrorCode.VALIDATION_ERROR);
+    }
+
+    @Test
+    void 이용허락서는_설정한_개수까지만_받는다() {
+        Map<String, String> texts = texts();
+        texts.put("hasThirdPartyRights", "true");
+        IncomingFile[] five = {license, license, license, license, license};
+
+        assertThat(UploadForm.parse(parts(texts, five), RULES).licenseFiles()).hasSize(5);
+        assertRejected(
+                parts(texts, license, license, license, license, license, license), ErrorCode.VALIDATION_ERROR);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 101})
+    void 제목이_1자에서_100자가_아니면_VALIDATION_ERROR다(int length) {
+        Map<String, String> texts = texts();
+        texts.put("title", "가".repeat(length));
+
+        assertRejected(parts(texts), ErrorCode.VALIDATION_ERROR);
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(

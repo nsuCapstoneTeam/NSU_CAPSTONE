@@ -56,6 +56,9 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
         if (!flag(texts, "isRightsWarranted")) {
             throw invalid();
         }
+        if ((!rights.hasThirdPartyRights() && !licenses.isEmpty()) || licenses.size() > rules.maxLicenseFiles()) {
+            throw invalid();
+        }
         return new UploadForm(file, MusicTitle.of(texts.get("title")), rights, List.copyOf(licenses));
     }
 
