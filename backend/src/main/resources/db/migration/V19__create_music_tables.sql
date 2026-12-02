@@ -3,6 +3,10 @@
 -- 가입을 오래 막지 않도록 잠금 대기를 3초로 둔다(V7·V15와 같은 이유).
 SET LOCAL lock_timeout = '3s';
 
+-- 곡의 대조 기록이 남의 본인확인을 가리키지 못하게 하는 복합 FK의 대상(V15와 같은 패턴)
+ALTER TABLE identity_verifications
+    ADD CONSTRAINT uk_identity_verifications_id_user_id UNIQUE (id, user_id);
+
 CREATE TABLE music (
     id                                    UUID                     PRIMARY KEY,
     artist_id                             UUID                     NOT NULL,
@@ -24,6 +28,12 @@ CREATE TABLE music (
     suspended_at                          TIMESTAMP WITH TIME ZONE,
     deleted_at                            TIMESTAMP WITH TIME ZONE,
     created_at                            TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT fk_music_artist FOREIGN KEY (artist_id) REFERENCES users (id),
+    -- 음원 revision과 이용허락서가 (곡, 소유자)를 함께 가리키는 대상
+    CONSTRAINT uk_music_id_artist_id UNIQUE (id, artist_id),
+    -- 등록 칸이 NULL이면 검사하지 않는다(MATCH SIMPLE)
+    CONSTRAINT fk_music_registration_identity_owner
+        FOREIGN KEY (registration_identity_verification_id, artist_id) REFERENCES identity_verifications (id, user_id),
     CONSTRAINT ck_music_rights_basis CHECK (rights_basis IN ('DECLARED', 'VERIFIED', 'DEMO_SEED')),
     -- 시연 시드 곡은 아무도 하지 않은 신고·동의를 남기지 않는다(ADR §9)
     CONSTRAINT ck_music_declarations_by_basis CHECK (

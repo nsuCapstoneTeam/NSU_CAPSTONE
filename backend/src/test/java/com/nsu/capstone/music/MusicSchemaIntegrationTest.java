@@ -77,6 +77,19 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         insert("music", with(registeredSong(), "registration_registry", "COPYRIGHT_COMMISSION"));
     }
 
+    @Test
+    void 곡은_있는_회원의_것이고_남의_본인확인_기록을_가리킬_수_없다() {
+        assertRejectedBy("fk_music_artist", "music", with(declaredSong(), "artist_id", uuidV7Generator.generate()));
+        UUID otherVerification =
+                identityVerification(newUser(UserRole.ARTIST, "music-schema-other@example.com"));
+
+        assertRejectedBy(
+                "fk_music_registration_identity_owner",
+                "music",
+                with(registeredSong(), "registration_identity_verification_id", otherVerification));
+        insert("music", registeredSong());
+    }
+
     private Map<String, Object> registeredSong() {
         Map<String, Object> row = declaredSong();
         row.put("registration_number", "DEMO-" + UUID.randomUUID().toString().substring(0, 20));
