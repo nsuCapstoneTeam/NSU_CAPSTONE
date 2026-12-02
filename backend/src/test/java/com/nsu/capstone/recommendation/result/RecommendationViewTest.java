@@ -119,6 +119,16 @@ class RecommendationViewTest {
         assertThat(view(Optional.empty()).eventChanged()).isTrue();
     }
 
+    @Test
+    void marksAnArtistAsNewForNinetyDaysAfterActivation() {
+        StoredItem within = song("90일이 되기 직전", 90);
+        StoredItem reached = song("90일이 된 순간", 80);
+        activate(within, NOW.minus(Duration.ofDays(90)).plusMillis(1));
+        activate(reached, NOW.minus(Duration.ofDays(90)));
+
+        assertThat(view().items()).extracting(RecommendationView.Item::newArtist).containsExactly(true, false);
+    }
+
     private RecommendationView view() {
         return view(Optional.of(FINGERPRINT));
     }
@@ -170,6 +180,10 @@ class RecommendationViewTest {
                 facts.suspended(),
                 enabled,
                 facts.artistActivatedAt());
+    }
+
+    private void activate(StoredItem item, Instant activatedAt) {
+        change(item, facts -> facts(facts.musicId(), facts.artistId(), facts.title(), activatedAt));
     }
 
     private static MusicFacts facts(UUID musicId, UUID artistId, String title, Instant activatedAt) {

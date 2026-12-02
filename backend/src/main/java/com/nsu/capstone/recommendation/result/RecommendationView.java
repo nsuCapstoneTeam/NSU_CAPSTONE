@@ -2,6 +2,7 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.trust.profile.domain.TrustProfile;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,6 +12,8 @@ import java.util.UUID;
 /** 응답 도메인. 유사도는 반올림 전 값이다. JSON 모양은 RecommendationResponse가 만든다. */
 record RecommendationView(
         UUID recommendationId, Instant createdAt, boolean eventChanged, int excludedCount, List<Item> items) {
+
+    private static final Duration NEW_ARTIST_PERIOD = Duration.ofDays(90);
 
     record Item(
             int rank,
@@ -68,6 +71,11 @@ record RecommendationView(
                 : Availability.MUSIC_REVISED;
     }
 
+    /** 매칭 성사 0건이고 활성화 90일 전이다(02 §3). Offer 도메인이 없는 MVP에서는 모두 0건이다. */
+    private static boolean isNewArtist(MusicFacts music, Instant now) {
+        return now.isBefore(music.artistActivatedAt().plus(NEW_ARTIST_PERIOD));
+    }
+
     private static Item item(int rank, StoredItem stored, CurrentFacts now) {
         MusicFacts music = now.music().get(stored.revision().musicId());
         return new Item(
@@ -76,7 +84,7 @@ record RecommendationView(
                 music.title(),
                 music.artistId(),
                 now.profiles().get(music.artistId()).name(),
-                false,
+                isNewArtist(music, now.now()),
                 availability(stored.revision(), music),
                 stored.similarity(),
                 List.of(),
