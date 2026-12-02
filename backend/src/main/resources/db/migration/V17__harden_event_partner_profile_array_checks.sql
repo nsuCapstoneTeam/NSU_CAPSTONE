@@ -1,3 +1,5 @@
+SET LOCAL lock_timeout = '3s';
+
 ALTER TABLE event_partner_profiles
     DROP CONSTRAINT ck_event_partner_profiles_region_codes,
     ADD CONSTRAINT ck_event_partner_profiles_region_codes CHECK (
