@@ -30,7 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class EventComments {
 
-    private static final int DEFAULT_PAGE_SIZE = 20;
     /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
