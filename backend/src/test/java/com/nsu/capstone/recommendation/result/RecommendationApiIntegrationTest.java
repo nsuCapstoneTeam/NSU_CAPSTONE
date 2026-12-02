@@ -6,10 +6,13 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -30,6 +33,7 @@ import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
+import com.nsu.capstone.trust.profile.application.TrustProfileQueryService;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
@@ -67,6 +71,8 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -108,6 +114,15 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     @Autowired
     private StatementLog statements;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @MockitoSpyBean
+    private RecommendationViews views;
+
+    @MockitoSpyBean
+    private TrustProfileQueryService trustProfiles;
+
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
 
@@ -119,7 +134,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         return AiMusicSearch.create(new AiSearchProperties(
                 AI.baseUrl(),
                 Duration.ofSeconds(10),
-                Duration.ofSeconds(60),
+                Duration.ofSeconds(10),
                 Duration.ofSeconds(180),
                 Duration.ofSeconds(5),
                 100));
@@ -660,6 +675,263 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.recommendations.length()").value(artists));
 
         return statements.count();
+    }
+
+
+    @Test
+    void answersUnavailableAndSavesNothingWhenTheAiFailsTwice() throws Exception {
+        String eventId = registeredId(validBody());
+        song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(503, RETRYABLE_ERROR);
+
+        generate(eventId)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).hasSize(2);
+        assertThat(savedResults()).isZero();
+    }
+
+
+    @Test
+    void answersTimeoutAndSavesNothingWhenTheAiDoesNotAnswer() throws Exception {
+        assertTimesOutWithoutSaving(exchange -> FakeAiServer.stall());
+    }
+
+    private void assertTimesOutWithoutSaving(FakeAiServer.Reply reply) throws Exception {
+        String eventId = registeredId(validBody());
+        song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.reply(reply);
+
+        generate(eventId)
+                .andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_TIMEOUT"));
+
+        assertThat(AI.requests()).hasSize(1);
+        assertThat(savedResults()).isZero();
+    }
+
+
+    @Test
+    void answersTimeoutAndSavesNothingWhenTheAiStopsInTheMiddleOfTheBody() throws Exception {
+        assertTimesOutWithoutSaving(exchange -> FakeAiServer.writeThenStall(exchange, 200, "{\"resultVersion\":"));
+    }
+
+
+    /** 계정별 한도는 권한 판정보다 먼저 센다(02 §5). */
+    @Test
+    void countsForbiddenAndHiddenEventsAgainstTheAccountLimit() throws Exception {
+        String publicId = registeredId(validBody());
+        Map<String, Object> hidden = validBody();
+        hidden.put("visibility", "PRIVATE");
+        String privateId = registeredId(hidden);
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+
+        generateAs(artist, privateId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        for (int request = 0; request < 4; request++) {
+            generateAs(artist, publicId)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        }
+
+        generateAs(artist, publicId).andExpect(status().isTooManyRequests());
+    }
+
+    private ResultActions generateAs(User caller, String eventId) throws Exception {
+        return mockMvc.perform(
+                post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(caller)));
+    }
+
+
+    @Test
+    void refusesToGenerateForACancelledEvent() throws Exception {
+        String eventId = registeredId(validBody());
+        cancelEvent(eventId);
+
+        generate(eventId).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVENT_CANCELLED"));
+
+        assertThat(savedResults()).isZero();
+    }
+
+    private void cancelEvent(String eventId) throws IOException {
+        try {
+            mockMvc.perform(put("/api/v1/events/{eventId}/cancellation", eventId)
+                            .header("Authorization", bearer(partner)))
+                    .andExpect(status().isOk());
+        } catch (Exception failed) {
+            throw new IOException("행사를 취소하지 못했다", failed);
+        }
+    }
+
+
+    @Test
+    void refusesToGenerateForAStartedEvent() throws Exception {
+        String eventId = registeredId(validBody());
+        // 행사 시작(11-06 18:00, Asia/Seoul) 1초 뒤
+        clock.set(Instant.parse("2026-11-06T09:00:01Z"));
+
+        generate(eventId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_ALREADY_STARTED"));
+
+        assertThat(savedResults()).isZero();
+    }
+
+
+    /** 한도 키의 자료형을 바꿔 Redis가 한도 확인에 오류로 답하게 한다. */
+    @Test
+    void refusesWithoutCallingTheAiWhenTheAccountLimitCannotBeChecked() throws Exception {
+        String eventId = registeredId(validBody());
+        song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        String limitKey = "user-request-limit:RECOMMENDATION:" + partner.getId();
+        redis.opsForList().leftPush(limitKey, "broken");
+        try {
+            generate(eventId)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("RATE_LIMIT_UNAVAILABLE"));
+        } finally {
+            redis.delete(limitKey);
+            // 원장은 시계가 다음 확인 시각을 지나야 Redis를 다시 부른다. 뒤의 테스트를 위해 여기서 되돌린다.
+            clock.set(NOW.plus(Duration.ofHours(1)));
+            generate("not-an-event-id").andExpect(status().isBadRequest());
+        }
+
+        assertThat(AI.requests()).isEmpty();
+        assertThat(savedResults()).isZero();
+    }
+
+
+    @Test
+    void savesAndAnswersWhenTheEventIsCancelledWhileTheAiIsRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            cancelEvent(eventId);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recommendations.length()").value(1));
+
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
+
+    @Test
+    void marksTheResultAsChangedWhenTheEventConditionsChangeWhileTheAiIsRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        Map<String, Object> changed = validBody();
+        changed.put("budgetMax", 600000);
+        AI.reply(exchange -> {
+            updateEvent(eventId, changed);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        generate(eventId).andExpect(status().isCreated()).andExpect(jsonPath("$.isEventChanged").value(true));
+    }
+
+    private void updateEvent(String eventId, Map<String, Object> body) throws IOException {
+        try {
+            mockMvc.perform(put("/api/v1/events/{eventId}", eventId)
+                            .header("Authorization", bearer(partner))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isOk());
+        } catch (Exception failed) {
+            throw new IOException("행사를 수정하지 못했다", failed);
+        }
+    }
+
+
+    @Test
+    void answersWithAChangedMarkWhenTheEventIsDeletedRightAfterTheResultIsSaved() throws Exception {
+        String eventId = registeredId(validBody());
+        doAnswer(invocation -> {
+                    // 저장은 커밋됐고 응답 조립은 아직 시작하지 않은 시점이다. 요청 스레드의 문맥을 건드리지 않게 다른 스레드에서 지운다.
+                    commitOnAnotherConnection(() -> {
+                        try {
+                            deleteEvent(eventId);
+                        } catch (IOException failed) {
+                            throw new UncheckedIOException(failed);
+                        }
+                    });
+                    return invocation.callRealMethod();
+                })
+                .when(views)
+                .assemble(any(), any());
+
+        generate(eventId).andExpect(status().isCreated()).andExpect(jsonPath("$.isEventChanged").value(true));
+
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
+
+    @Test
+    void keepsButHidesASongWhoseArtistIsSuspendedWhileTheAiIsRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        User artist = eligibleArtist("노을밴드");
+        UUID musicId = song(artist, "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.excludedCount").value(1))
+                .andExpect(jsonPath("$.recommendations").isEmpty());
+
+        assertThat(savedSimilarities()).containsExactly(90.0);
+    }
+
+
+    /** 부분 응답을 만들지 않는다. 저장은 이미 커밋돼 생성 횟수에 든다(02 §1). */
+    @Test
+    void keepsTheSavedResultWhenTheTrustProfilesCannotBeBuilt() throws Exception {
+        String eventId = registeredId(validBody());
+        doThrow(new IllegalStateException("Trust Profile 조합 실패"))
+                .when(trustProfiles)
+                .findByArtistIds(any());
+
+        generate(eventId)
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
+
+    /** 저장 직전의 곡 읽기와 INSERT 사이에 바뀐 곡은 옛 revision으로 남고, 응답이 그 사실을 알린다. */
+    @Test
+    void marksASongRevisedBetweenTheLastCheckAndTheSave() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+        when(catalog.facts(anyCollection())).thenAnswer(invocation -> {
+            MusicFacts read = facts.get(musicId);
+            if (!AI.requests().isEmpty() && savedResults() == 0) {
+                facts.put(musicId, changed(read, false, 2, false, true));
+            }
+            return Map.of(musicId, read);
+        });
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recommendations[0].availability").value("MUSIC_REVISED"));
     }
 
 
