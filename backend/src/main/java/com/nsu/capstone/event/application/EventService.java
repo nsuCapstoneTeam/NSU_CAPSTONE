@@ -19,6 +19,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -30,7 +31,12 @@ public class EventService {
     private final EventAccess access;
     private final Clock clock;
 
-    @Transactional(readOnly = true)
+    /**
+     * 상세 조회. 등록자가 아니면 행사를 읽은 뒤 열람 자격(본인확인, 프로필, 일정)을 따로 조회한다. 그 사이의
+     * 커밋이 섞여, 삭제된 행사를 새 자격으로 보는 일이 없게 모두 한 시점으로 읽는다(ADR event_management/06
+     * 결정 3).
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Event get(UUID eventId, UUID viewerId) {
         return access.load(eventId, viewerId, Operation.VIEW);
     }

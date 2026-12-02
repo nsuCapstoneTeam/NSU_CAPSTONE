@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -14,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.application.CanViewPrivateEvent;
+import com.nsu.capstone.event.application.EventService;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -34,6 +37,9 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.ClassUtils;
 
 @DisplayName("PRIVATE 행사 열람: 조건에 맞는 아티스트만 본다(03 행사 API §4)")
@@ -44,6 +50,12 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     EventRecommendationInputService recommendationInput;
+
+    @Autowired
+    EventService eventService;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @MockitoSpyBean
     IdentityVerifications identityVerifications;
@@ -169,6 +181,30 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
                 .findByIdAndDeletedAtIsNull(any());
 
         view(artist, eventId).andExpect(status().isInternalServerError());
+    }
+
+    @Test
+    @DisplayName("행사를 읽은 뒤 삭제와 본인확인이 차례로 커밋되면 404다. 행사와 열람 자격을 한 시점으로 읽는다")
+    void eventAndEntitlementAreReadFromOneSnapshot() throws Exception {
+        String eventId = registeredId(privateBody());
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+        saveMatchingProfile(artist);
+        addAvailableSchedule(artist);
+        TransactionTemplate otherConnection = new TransactionTemplate(transactionManager);
+        otherConnection.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // 행사를 읽은 뒤, 본인확인을 조회하기 직전에 다른 연결이 두 변경을 차례로 커밋한다
+        doAnswer(invocation -> {
+                    otherConnection.executeWithoutResult(
+                            status -> eventService.delete(UUID.fromString(eventId), partner.getId()));
+                    otherConnection.executeWithoutResult(status -> verifyIdentity(artist));
+                    return invocation.callRealMethod();
+                })
+                .when(identityVerifications)
+                .isVerifiedArtist(artist.getId());
+
+        view(artist, eventId).andExpect(status().isNotFound());
+
+        verify(identityVerifications).isVerifiedArtist(artist.getId());
     }
 
     private User matchingArtist(String email) throws Exception {
