@@ -213,7 +213,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(34);
+        assertThat(otherApis).hasSize(36);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -251,6 +251,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/regions")) {
             return "지역";
+        }
+        if (path.startsWith("/api/v1/me/music")) {
+            return "곡";
         }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";

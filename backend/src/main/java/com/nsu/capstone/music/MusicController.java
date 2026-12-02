@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.global.web.MultipartEndpoint;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.MultipartConfigElement;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 @RestController
 @RequiredArgsConstructor
+@Tag(name = "곡")
 class MusicController {
 
     private final MusicUploads uploads;
