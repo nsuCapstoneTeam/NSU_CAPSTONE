@@ -9,9 +9,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class UploadFormTest {
@@ -79,6 +81,27 @@ class UploadFormTest {
         texts.put("isRightsWarranted", "false");
 
         assertRejected(parts(texts), ErrorCode.VALIDATION_ERROR);
+    }
+
+    static Stream<FormPart> 계약과_다른_파트() {
+        IncomingFile extra = MusicFixtures.file(new byte[] {3});
+        return Stream.of(
+                new FormPart.Attachment("title", extra),
+                new FormPart.Text("file", "audio"),
+                new FormPart.Text("licenseFiles", "license"),
+                new FormPart.Text("title", "여름비"),
+                new FormPart.Attachment("file", extra),
+                new FormPart.Text("memo", "x"),
+                new FormPart.Attachment("cover", extra));
+    }
+
+    @ParameterizedTest
+    @MethodSource("계약과_다른_파트")
+    void 종류가_틀리거나_두_번_왔거나_계약에_없는_파트는_VALIDATION_ERROR다(FormPart extra) {
+        List<FormPart> parts = parts(texts());
+        parts.add(extra);
+
+        assertRejected(parts, ErrorCode.VALIDATION_ERROR);
     }
 
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
