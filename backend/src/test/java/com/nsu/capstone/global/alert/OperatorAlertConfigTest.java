@@ -6,13 +6,21 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.StandardEnvironment;
 
 class OperatorAlertConfigTest {
 
     private static final String SECRET = "https://hooks.slack.com/services/test-only/secret";
 
-    private final ApplicationContextRunner runner =
-            new ApplicationContextRunner().withUserConfiguration(OperatorAlertConfig.class, SlackWebhookClient.class);
+    // 상속한 환경 변수와 system property를 빼고, 각 테스트가 준 값만 읽는다
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withInitializer(context -> {
+                MutablePropertySources sources = context.getEnvironment().getPropertySources();
+                sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+                sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+            })
+            .withUserConfiguration(OperatorAlertConfig.class, SlackWebhookClient.class);
 
     @Test
     void 지금_환경_변수만_둔_서버는_알림이_그대로_켜진다() {
