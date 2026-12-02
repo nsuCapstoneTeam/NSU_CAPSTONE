@@ -7,15 +7,12 @@ import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -48,20 +45,8 @@ class MusicUploads {
     private final MusicRequestSlots slots;
 
     MusicView upload(UUID artistId, FormParts parts) {
-        try {
-            return checkAndReceive(artistId, parts);
-        } catch (RuntimeException e) {
-            // Spring이 감싸는 타입은 호출 위치마다 달라서 원인 사슬로 가른다(ADR music_upload/04 §5)
-            if (isConnectionWaitTimeout(e)) {
-                throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
-            }
-            throw e;
-        }
-    }
-
-    private static boolean isConnectionWaitTimeout(Throwable thrown) {
-        return Stream.iterate(thrown, Objects::nonNull, Throwable::getCause)
-                .anyMatch(SQLTransientConnectionException.class::isInstance);
+        return MusicTransactions.unlessConnectionWaitEnds(
+                ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> checkAndReceive(artistId, parts));
     }
 
     private MusicView checkAndReceive(UUID artistId, FormParts parts) {

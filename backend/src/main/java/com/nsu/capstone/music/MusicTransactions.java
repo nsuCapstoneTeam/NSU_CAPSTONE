@@ -4,12 +4,14 @@ import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -112,6 +114,22 @@ class MusicTransactions {
                     .param("limit", transactionTimeout.toMillis() + "ms")
                     .query(String.class)
                     .single();
+        }
+    }
+
+    /**
+     * 유스케이스 전체를 감싼다. DB 연결을 기다리다 끝난 실패는 어디서 났든 {@code unavailable}이다. Spring이 감싸는 타입은 호출 위치마다
+     * 달라서 원인 사슬로 가른다(ADR music_upload/04 §5).
+     */
+    static <T> T unlessConnectionWaitEnds(ErrorCode unavailable, Supplier<T> useCase) {
+        try {
+            return useCase.get();
+        } catch (RuntimeException e) {
+            if (Stream.iterate((Throwable) e, Objects::nonNull, Throwable::getCause)
+                    .anyMatch(SQLTransientConnectionException.class::isInstance)) {
+                throw new BusinessException(unavailable);
+            }
+            throw e;
         }
     }
 

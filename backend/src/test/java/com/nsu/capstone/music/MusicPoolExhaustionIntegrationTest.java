@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doAnswer;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.verification.identity.IdentityFixtures;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -38,6 +40,11 @@ import tools.jackson.databind.json.JsonMapper;
             "music.storage.bucket=nsu89-test",
             "music.parse-slots=1",
             "music.write-permits=1",
+            "music.registry.provider=DEMO",
+            "music.registry.demo.registration-number=DEMO-C-2026-000001",
+            "music.registry.demo.classification=음악",
+            "music.registry.demo.title=봄비",
+            "music.registry.demo.holder-name=가상작곡가",
             "spring.datasource.hikari.connection-timeout=1000"
         })
 class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
@@ -109,6 +116,65 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).isEmpty();
         releaseConnections();
         assertThat(upload().statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 등록_정보_제출도_계정_상태를_읽을_연결이_없으면_503_COPYRIGHT_REGISTRATION_BUSY다() throws Exception {
+        User named = namedArtist();
+        String musicId = uploadSong(named);
+        exhaustPool();
+
+        HttpResponse<String> refused = submitRegistration(named, musicId);
+
+        assertThat(refused.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("COPYRIGHT_REGISTRATION_BUSY");
+        releaseConnections();
+        assertThat(submitRegistration(named, musicId).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void 등록_정보_제출_중에_연결이_없어지면_503이고_자리가_돌아온다() throws Exception {
+        User named = namedArtist();
+        String musicId = uploadSong(named);
+        store.reset();
+        doAnswer(invocation -> {
+                    Object identity = invocation.callRealMethod();
+                    exhaustPool();
+                    return identity;
+                })
+                .doCallRealMethod()
+                .when(identities)
+                .registryMatchIdentity(named.getId());
+
+        HttpResponse<String> refused = submitRegistration(named, musicId);
+
+        assertThat(refused.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("COPYRIGHT_REGISTRATION_BUSY");
+        assertThat(store.puts).isEmpty();
+        releaseConnections();
+        assertThat(submitRegistration(named, musicId).statusCode()).isEqualTo(200);
+    }
+
+    private User namedArtist() {
+        User named = newUser(UserRole.ARTIST, "pool-named@example.com");
+        IdentityFixtures.recordMockVerification(jdbcTemplate, uuidV7Generator, named.getId(), "가상작곡가");
+        return named;
+    }
+
+    private String uploadSong(User owner) throws IOException, InterruptedException {
+        HttpResponse<String> response = MusicRequests.upload(port, bearer(owner), validUpload(SONG));
+        assertThat(response.statusCode()).isEqualTo(201);
+        return JSON.readTree(response.body()).path("musicId").asString();
+    }
+
+    private HttpResponse<String> submitRegistration(User caller, String musicId)
+            throws IOException, InterruptedException {
+        return MusicRequests.submitRegistration(
+                port,
+                bearer(caller),
+                musicId,
+                MusicRequests.registration(
+                        "DEMO-C-2026-000001", HexFormat.of().parseHex("255044462d312e370a25e2e3cfd30a")));
     }
 
     private HttpResponse<String> upload() throws IOException, InterruptedException {
