@@ -17,9 +17,7 @@ class CommentArtistAuthorIntegrationTest extends CommentIntegrationTestBase {
 
     @Test
     void 본인확인을_마치고_프로필이_있는_ARTIST는_댓글을_쓴다() throws Exception {
-        User artist = newUser(UserRole.ARTIST, "artist@example.com");
-        verifyIdentity(artist);
-        giveArtistProfile(artist, "밤하늘밴드");
+        User artist = eligibleArtist("밤하늘밴드");
         String eventId = publicEventId();
 
         JsonNode comment = json(postComment(artist, eventId, "공연하고 싶습니다.").andExpect(status().isCreated()));
@@ -44,15 +42,14 @@ class CommentArtistAuthorIntegrationTest extends CommentIntegrationTestBase {
 
     @Test
     void 본인확인을_하지_않은_ARTIST의_답글과_수정은_403_IDENTITY_VERIFICATION_REQUIRED이고_행은_그대로다() throws Exception {
-        User artist = newUser(UserRole.ARTIST, "artist@example.com");
-        giveArtistProfile(artist, "밤하늘밴드");
+        User artist = artistWithProfile("artist@example.com", "밤하늘밴드");
         String eventId = publicEventId();
         insertRoot(ROOT_ID, eventId, artist, "처음 본문", NOW);
 
         expectForbidden(postReply(artist, ROOT_ID, "답글"), "IDENTITY_VERIFICATION_REQUIRED");
         expectForbidden(putComment(artist, ROOT_ID, "새 본문"), "IDENTITY_VERIFICATION_REQUIRED");
         assertThat(commentCount()).isEqualTo(1);
-        assertThat(body(ROOT_ID)).isEqualTo("처음 본문");
+        assertThat(commentBody(ROOT_ID)).isEqualTo("처음 본문");
     }
 
     @Test
@@ -65,14 +62,12 @@ class CommentArtistAuthorIntegrationTest extends CommentIntegrationTestBase {
         expectForbidden(postReply(artist, ROOT_ID, "답글"), "PROFILE_REQUIRED");
         expectForbidden(putComment(artist, ROOT_ID, "새 본문"), "PROFILE_REQUIRED");
         assertThat(commentCount()).isEqualTo(1);
-        assertThat(body(ROOT_ID)).isEqualTo("처음 본문");
+        assertThat(commentBody(ROOT_ID)).isEqualTo("처음 본문");
     }
 
     @Test
     void ARTIST의_활동명은_바꾸면_지난_댓글에도_새_이름이_보이고_프로필을_지우면_null이다() throws Exception {
-        User artist = newUser(UserRole.ARTIST, "artist@example.com");
-        verifyIdentity(artist);
-        giveArtistProfile(artist, "밤하늘밴드");
+        User artist = eligibleArtist("밤하늘밴드");
         String eventId = publicEventId();
         createdId(postComment(artist, eventId, "공연하고 싶습니다."));
 
@@ -87,9 +82,7 @@ class CommentArtistAuthorIntegrationTest extends CommentIntegrationTestBase {
 
     @Test
     void 탈퇴한_ARTIST의_이름은_null이다() throws Exception {
-        User artist = newUser(UserRole.ARTIST, "artist@example.com");
-        verifyIdentity(artist);
-        giveArtistProfile(artist, "밤하늘밴드");
+        User artist = eligibleArtist("밤하늘밴드");
         String eventId = publicEventId();
         createdId(postComment(artist, eventId, "공연하고 싶습니다."));
         setStatus(artist, "WITHDRAWN");
@@ -99,17 +92,5 @@ class CommentArtistAuthorIntegrationTest extends CommentIntegrationTestBase {
 
     private static void expectForbidden(ResultActions result, String code) throws Exception {
         result.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(code));
-    }
-
-    private JsonNode firstAuthor(String eventId) throws Exception {
-        return json(getThreads(partner, eventId).andExpect(status().isOk()))
-                .get("items")
-                .get(0)
-                .get("author");
-    }
-
-    private String body(String commentId) {
-        return jdbcTemplate.queryForObject(
-                "SELECT body FROM event_comments WHERE id = ?::uuid", String.class, commentId);
     }
 }

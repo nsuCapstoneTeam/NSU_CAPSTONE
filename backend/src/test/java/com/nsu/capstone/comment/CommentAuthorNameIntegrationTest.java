@@ -108,11 +108,4 @@ class CommentAuthorNameIntegrationTest extends CommentIntegrationTestBase {
 
         verify(profileRepository, never()).findNames(any());
     }
-
-    private JsonNode firstAuthor(String eventId) throws Exception {
-        return json(getThreads(partner, eventId).andExpect(status().isOk()))
-                .get("items")
-                .get(0)
-                .get("author");
-    }
 }

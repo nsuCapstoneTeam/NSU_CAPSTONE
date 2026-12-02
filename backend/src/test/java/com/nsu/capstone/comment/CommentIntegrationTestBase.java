@@ -59,6 +59,19 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
                 """, artist.getId(), name);
     }
 
+    User artistWithProfile(String email, String name) {
+        User artist = newUser(UserRole.ARTIST, email);
+        giveArtistProfile(artist, name);
+        return artist;
+    }
+
+    /** 본인확인과 프로필을 모두 갖춰 댓글을 쓸 수 있는 아티스트. */
+    User eligibleArtist(String name) {
+        User artist = artistWithProfile("artist@example.com", name);
+        verifyIdentity(artist);
+        return artist;
+    }
+
     void giveProfile(User user, String name, String organization) {
         partnerProfiles.upsert(user.getId(), new ProfileContent(name, organization, null, List.of(), List.of()), NOW);
     }
@@ -161,6 +174,19 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
 
     void setStatus(User user, String status) {
         jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, user.getId());
+    }
+
+    String commentBody(String commentId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT body FROM event_comments WHERE id = ?::uuid", String.class, commentId);
+    }
+
+    /** {@code partner}가 읽은 스레드 목록에서 맨 앞 댓글의 작성자. */
+    JsonNode firstAuthor(String eventId) throws Exception {
+        return json(getThreads(partner, eventId).andExpect(status().isOk()))
+                .get("items")
+                .get(0)
+                .get("author");
     }
 
     int commentCount() {

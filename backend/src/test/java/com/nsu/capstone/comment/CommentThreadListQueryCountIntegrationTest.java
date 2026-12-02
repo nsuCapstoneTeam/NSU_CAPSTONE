@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
-import com.nsu.capstone.identity.domain.UserRole;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -30,11 +29,16 @@ class CommentThreadListQueryCountIntegrationTest extends CommentIntegrationTestB
         giveProfile(partner, "김담당", "남서울문화재단");
         String twoItemsEventId = publicEventId();
         postComment(partner, twoItemsEventId, "담당자 댓글").andExpect(status().isCreated());
-        insertRoot("0192f3a4-0000-7000-8000-000000000100", twoItemsEventId, artistWithProfile(0), "아티스트 댓글", NOW);
+        insertRoot(
+                "0192f3a4-0000-7000-8000-000000000100",
+                twoItemsEventId,
+                artistWithProfile("artist0@example.com", "밴드0"),
+                "아티스트 댓글",
+                NOW);
         String twentyItemsEventId = publicEventId();
         for (int i = 1; i <= 20; i++) {
             User author = i % 2 == 0
-                    ? artistWithProfile(i)
+                    ? artistWithProfile("artist" + i + "@example.com", "밴드" + i)
                     : partnerWithProfile("author" + i + "@example.com", "담당" + i, "재단" + i);
             insertRoot(
                     String.format("0192f3a4-0000-7000-8000-%012d", i),
@@ -51,12 +55,6 @@ class CommentThreadListQueryCountIntegrationTest extends CommentIntegrationTestB
 
         assertThat(twoItems).as("항목 둘(두 역할)일 때 SQL 수").isPositive();
         assertThat(twentyItems).as("항목 스무 개·작성자 스무 명일 때 SQL 수").isEqualTo(twoItems);
-    }
-
-    private User artistWithProfile(int number) {
-        User artist = newUser(UserRole.ARTIST, "artist" + number + "@example.com");
-        giveArtistProfile(artist, "밴드" + number);
-        return artist;
     }
 
     private int countStatements(Request request) throws Exception {
