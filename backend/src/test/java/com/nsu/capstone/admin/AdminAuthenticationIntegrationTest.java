@@ -56,6 +56,17 @@ class AdminAuthenticationIntegrationTest extends AdminIntegrationTestBase {
         callWith(key).andExpect(status().isUnauthorized());
     }
 
+    /** runbook의 비활성화는 키도 폐기한다. 운영자 상태만으로도 거절되는지 보려고 운영자 행만 바꾼다. */
+    @Test
+    void 비활성_운영자의_폐기되지_않은_키는_401이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+        callWith(key).andExpect(status().isForbidden());
+
+        jdbcTemplate.update("UPDATE admin_operators SET disabled_at = now()");
+
+        callWith(key).andExpect(status().isUnauthorized());
+    }
+
     @Test
     void 유효한_키로_관리자_경로_밖을_부르면_403_ACCESS_DENIED다() throws Exception {
         AdminTestKey key = issueKeyTo("octocat");

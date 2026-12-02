@@ -15,14 +15,16 @@ class AdminKeyRepository {
 
     private final JdbcClient jdbc;
 
-    /** 키 해시로 인덱스 조회 한 번. 폐기·만료 키는 빈 값이다. */
+    /** 키 해시로 인덱스 조회 한 번. 폐기·만료 키와 비활성 운영자의 키는 빈 값이다. */
     Optional<AdminOperator> findActive(byte[] digest, Instant now) {
         return jdbc.sql("""
-                        SELECT operator_login, id
-                        FROM admin_api_keys
-                        WHERE key_digest = :digest
-                          AND revoked_at IS NULL
-                          AND expires_at > :now
+                        SELECT k.operator_login, k.id
+                        FROM admin_api_keys k
+                        JOIN admin_operators o ON o.login = k.operator_login
+                        WHERE k.key_digest = :digest
+                          AND k.revoked_at IS NULL
+                          AND k.expires_at > :now
+                          AND o.disabled_at IS NULL
                         """)
                 .param("digest", digest)
                 .param("now", now.atOffset(ZoneOffset.UTC))
