@@ -3,6 +3,7 @@ package com.nsu.capstone.recommendation.result;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -18,9 +19,17 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
         Map<UUID, EligibleMusic> sentById =
                 sent.stream().collect(Collectors.toMap(EligibleMusic::musicId, Function.identity()));
         List<RankedMusic> entries = wire.results().stream()
-                .map(result -> new RankedMusic(sentById.get(result.musicId()), result.musicSimilarity()))
+                .map(result -> new RankedMusic(requireSent(sentById, result), result.musicSimilarity()))
                 .toList();
         return new Ranking(wire.resultVersion(), entries);
+    }
+
+    private static EligibleMusic requireSent(Map<UUID, EligibleMusic> sentById, AiMusicSearch.WireResult result) {
+        EligibleMusic music = sentById.get(result.musicId());
+        if (music == null || !Objects.equals(music.audioRevision(), result.audioRevision())) {
+            throw new InvalidAiResponseException("AI 응답에 보내지 않은 곡이 있다");
+        }
+        return music;
     }
 
     private static void requireResultVersion(String resultVersion) {

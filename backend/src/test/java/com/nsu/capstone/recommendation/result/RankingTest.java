@@ -44,6 +44,18 @@ class RankingTest {
                 List.of(first), new AiMusicSearch.WireResponse("a".repeat(65), List.of(result(first, 1, 50))));
     }
 
+    @Test
+    void rejectsASongThatWasNotSent() {
+        assertRejected(List.of(first), response(result(second, 1, 50)));
+    }
+
+    @Test
+    void rejectsASentSongWithAnotherAudioRevision() {
+        EligibleMusic otherRevision = new EligibleMusic(first.musicId(), 7, first.artistId(), first.passedConditions());
+
+        assertRejected(List.of(first), response(result(otherRevision, 1, 50)));
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }
