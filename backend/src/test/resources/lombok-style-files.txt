@@ -268,3 +268,5 @@ src/main/java/com/nsu/capstone/music/RegistrationForm.java
 src/main/java/com/nsu/capstone/music/FormFields.java
 src/main/java/com/nsu/capstone/music/RegistryRecord.java
 src/main/java/com/nsu/capstone/music/RegistryMatch.java
+src/main/java/com/nsu/capstone/global/web/MultipartEndpoint.java
+src/main/java/com/nsu/capstone/global/web/MultipartEndpoints.java

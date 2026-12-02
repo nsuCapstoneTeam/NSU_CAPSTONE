@@ -8,11 +8,15 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.ObjectMapper;
@@ -30,11 +34,18 @@ class RequestBodyLimitFilter extends OncePerRequestFilter {
 
     private final ObjectMapper objectMapper;
 
+    private final MultipartEndpoints multipartEndpoints;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (request.getContentLengthLong() > MAX_BODY_BYTES) {
             writeTooLarge(response);
+            return;
+        }
+        // multipart를 켜면 Tomcat은 어느 경로든 getParameter*에서 본문을 파싱한다. 본문을 읽기 전에, 인증보다 먼저 거절한다
+        if (StringUtils.startsWithIgnoreCase(request.getContentType(), "multipart/")) {
+            writeUnsupportedMultipart(request, response);
             return;
         }
         try {
@@ -50,6 +61,17 @@ class RequestBodyLimitFilter extends OncePerRequestFilter {
                 writeTooLarge(response);
             }
         }
+    }
+
+    /** Spring이 다른 경로의 415에 쓰는 ProblemDetail과 같은 모양이다 */
+    private void writeUnsupportedMultipart(HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        ProblemDetail problem =
+                ProblemDetail.forStatusAndDetail(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "이 경로는 multipart 본문을 받지 않습니다.");
+        problem.setInstance(URI.create(request.getRequestURI()));
+        response.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        objectMapper.writeValue(response.getOutputStream(), problem);
     }
 
     private void writeTooLarge(HttpServletResponse response) throws IOException {
