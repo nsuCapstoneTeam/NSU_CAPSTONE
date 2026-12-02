@@ -172,8 +172,7 @@ class MusicTransactions {
         void put(ObjectKey key, IncomingFile content, String contentType) {
             created.add(key);
             if (!store.put(key, content, contentType)) {
-                // 이 요청이 만든 객체가 아니므로 롤백 때 지우지 않는다
-                created.remove(key);
+                // SDK 재시도는 첫 PUT이 저장된 뒤 응답을 잃어도 412를 받는다. 키를 기록에 남겨 롤백 때 지운다(ADR §6)
                 throw new IllegalStateException("저장하려는 키의 객체가 이미 있다");
             }
         }

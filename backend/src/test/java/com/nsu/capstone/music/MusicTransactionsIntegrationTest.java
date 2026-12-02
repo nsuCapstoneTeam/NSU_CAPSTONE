@@ -117,7 +117,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 이미_있는_객체라서_저장되지_않은_키는_지우지_않고_실패한다() {
+    void 거절된_412의_키는_SDK_재시도로_이_요청이_올린_객체일_수_있어_롤백_때_지우고_실패한다() {
         ObjectKey first = ObjectKey.aiSample(UUID.randomUUID());
         ObjectKey existing = ObjectKey.rightsEvidence(UUID.randomUUID());
         store.existing.add(existing.getValue());
@@ -130,7 +130,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
                 }))
                 .isInstanceOf(IllegalStateException.class);
 
-        assertThat(store.deletes).containsExactly(first.getValue());
+        assertThat(store.deletes).containsExactly(first.getValue(), existing.getValue());
     }
 
     @Test

@@ -28,7 +28,7 @@ class S3PrivateObjectStore implements PrivateObjectStore {
                     RequestBody.fromContentProvider(body, content.size(), contentType));
             return true;
         } catch (S3Exception e) {
-            // 412: 같은 키의 객체가 이미 있다. 이 요청이 만든 객체가 아니다
+            // 412: 같은 키의 객체가 이미 있다. 덮어쓰지 않았다
             if (e.statusCode() == HttpStatus.PRECONDITION_FAILED.value()) {
                 return false;
             }
