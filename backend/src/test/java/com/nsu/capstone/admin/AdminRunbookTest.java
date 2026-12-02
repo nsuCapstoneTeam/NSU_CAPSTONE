@@ -4,18 +4,33 @@ import static com.nsu.capstone.admin.AdminRunbook.quoted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** runbook의 운영자·키 SQL을 실제 PostgreSQL에서 돌린다(ADR admin_system/00 5번 "테스트 기준"). */
 class AdminRunbookTest extends AdminIntegrationTestBase {
 
+    private static final long GATE = 80_094L;
+
     @Autowired
     private PostgreSQLContainer postgres;
+
+    @Autowired
+    private DataSource dataSource;
 
     private AdminRunbook runbook;
 
@@ -187,6 +202,63 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
         assertThat(issuedAfter.stdout()).contains("INSERT 0 0");
         assertThat(unrevokedKeys()).isZero();
         assertThat(disable("octocat").stdout()).contains("UPDATE 0").doesNotContain("UPDATE 1");
+    }
+
+    /** 먼저 실행한 블록을 COMMIT 앞에서 붙잡아 두고 다른 블록을 두 번째 연결로 겹쳐 실행한다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"키 발급 SQL", "운영자 비활성화 SQL"})
+    void 발급과_비활성화가_겹쳐도_비활성_운영자에게_폐기되지_않은_키가_남지_않는다(String firstHeading) throws Exception {
+        register("octocat");
+        String issue = AdminRunbook.withValues(
+                AdminRunbook.block("키 발급 SQL"),
+                Map.of(
+                        "login", quoted("octocat"),
+                        "digest", quoted(AdminTestKey.generate().digestHex()),
+                        "days", "30"));
+        String disable =
+                AdminRunbook.withValues(AdminRunbook.block("운영자 비활성화 SQL"), Map.of("login", quoted("octocat")));
+        boolean issueFirst = firstHeading.equals("키 발급 SQL");
+        String held = (issueFirst ? issue : disable)
+                .replace("COMMIT;", "SELECT pg_advisory_xact_lock(" + GATE + ");\nCOMMIT;");
+
+        Future<AdminRunbook.Output> holding;
+        Future<AdminRunbook.Output> overlapping;
+        try (ExecutorService executor = Executors.newFixedThreadPool(2);
+                Connection gate = dataSource.getConnection();
+                Statement statement = gate.createStatement()) {
+            statement.execute("SELECT pg_advisory_lock(" + GATE + ")");
+            try {
+                holding = executor.submit(() -> runbook.runSql(held));
+                awaitUntil(() -> lockWaiters() == 1);
+                Future<AdminRunbook.Output> second =
+                        executor.submit(() -> runbook.runSql(issueFirst ? disable : issue));
+                overlapping = second;
+                awaitUntil(() -> second.isDone() || lockWaiters() == 2);
+            } finally {
+                statement.execute("SELECT pg_advisory_unlock(" + GATE + ")");
+            }
+        }
+
+        assertThat(holding.get().stderr()).isEmpty();
+        assertThat(overlapping.get().stderr()).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM admin_operators WHERE disabled_at IS NOT NULL", Integer.class))
+                .isOne();
+        assertThat(unrevokedKeys()).isZero();
+    }
+
+    private int lockWaiters() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'", Integer.class);
+    }
+
+    /** 잠금 대기 상태를 DB에 물어 확인한다. runbook의 lock_timeout(5초)보다 짧게 기다린다. */
+    private static void awaitUntil(BooleanSupplier condition) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        while (!condition.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("겹침이 4초 안에 만들어지지 않았다").isLessThan(deadline);
+            Thread.sleep(10);
+        }
     }
 
     @Test
