@@ -63,6 +63,16 @@ class UploadPolicyTest {
         assertThat(verdict).isEqualTo(new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_LICENSE_FORMAT));
     }
 
+    @Test
+    void 이용허락서가_5MiB를_1바이트라도_넘으면_거절한다() {
+        AudioFacts audio = new AudioFacts(AudioFormat.MP3, 58_000_000);
+
+        ContentVerdict verdict = policy.contentVerdict(
+                Optional.of(audio), List.of(license(sized(MAX_LICENSE_BYTES + 1), "aa", EvidenceFormat.PDF)));
+
+        assertThat(verdict).isEqualTo(new ContentVerdict.Rejected(ErrorCode.LICENSE_TOO_LARGE));
+    }
+
     private static IncomingFile sized(long size) {
         return new IncomingFile(size, InputStream::nullInputStream);
     }

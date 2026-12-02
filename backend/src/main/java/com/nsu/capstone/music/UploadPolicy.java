@@ -30,6 +30,9 @@ final class UploadPolicy {
             if (license.format().isEmpty()) {
                 return new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_LICENSE_FORMAT);
             }
+            if (license.file().size() > maxLicenseBytes) {
+                return new ContentVerdict.Rejected(ErrorCode.LICENSE_TOO_LARGE);
+            }
             accepted.add(new ContentVerdict.License(
                     license.file(), license.sha256(), license.format().get()));
         }
