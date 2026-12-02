@@ -37,7 +37,9 @@ class S3PrivateObjectStore implements PrivateObjectStore {
     }
 
     @Override
-    public void delete(ObjectKey key) {}
+    public void delete(ObjectKey key) {
+        s3.deleteObject(request -> request.bucket(bucket).key(key.getValue()));
+    }
 
     /** SDK가 재시도할 때마다 파일을 처음부터 다시 연다. 앞에 연 스트림은 닫는다. */
     @RequiredArgsConstructor

@@ -77,6 +77,17 @@ class S3PrivateObjectStoreIntegrationTest {
         assertThat(read(key).asByteArray()).isEqualTo("first".getBytes(UTF_8));
     }
 
+    @Test
+    void 지우면_객체가_없어지고_없는_키를_지워도_성공이다() {
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        store.put(key, file("original".getBytes(UTF_8)), "audio/mpeg");
+
+        store.delete(key);
+        store.delete(ObjectKey.aiSample(UUID.randomUUID()));
+
+        assertThat(exists(key)).isFalse();
+    }
+
     private static ResponseBytes<GetObjectResponse> read(ObjectKey key) {
         return s3.getObjectAsBytes(request -> request.bucket(BUCKET).key(key.getValue()));
     }
