@@ -161,7 +161,7 @@ operator-alert.timeout=${VERIFICATION_ALERT_TIMEOUT:3s}
 | # | 원칙 | 테스트 |
 |---|---|---|
 | 1 | 알림 전송과 ID 확인·30일 삭제는 서로 기다리지 않는다(판정부터 맡기기까지 호출이 없고, 전송은 작업 전용 실행기에서 한다) | 판정 값을 읽은 뒤의 저장소 호출과 YouTube 호출을 모두 멈춰 둔 동안(끝나지 않는 조회를 흉내 낸다) 가짜 전송기가 불린다. 가짜 전송기를 멈춰 둔 동안 실행이 끝나고 31일 지난 행이 지워진다. 전송이 `false`를 돌려주거나, 설정이 없거나, 실행기가 거절해도 31일 지난 행은 지워지고 멈춤 `ERROR`는 한 줄 남는다 |
-| 2 | `send`는 예외를 던지지 않고 `timeout()` 안에 끝난다. 실패 경로에서는 아무것도 로그에 남기지 않아 Webhook 주소가 로그로 갈 길이 없다(실패 `WARN`은 호출자가 고정 문장으로 남긴다) | 설정 없음, `429`, redirect, 느린 응답 본문에서 `false`다. 그동안 캡처한 로그에 Webhook 주소가 없다 |
+| 2 | `send`는 예외를 던지지 않고 `timeout()` 안에 끝난다. 실패 경로에서는 아무것도 로그에 남기지 않아 Webhook 주소가 로그로 갈 길이 없다(실패 `WARN`은 호출자가 고정 문장으로 남긴다) | 설정 없음, `429`, redirect, 느린 응답 본문, 전송을 시작하다 난 예외(예: 잘못된 JVM proxy 포트)에서 `false`다. 그동안 캡처한 로그에 Webhook 주소가 없다 |
 | 3 | 본문에 식별자, 개인정보, 비밀 값이 없다 | 채널 ID와 아티스트가 있는 행으로 알림을 일으키면, 보낸 문자열이 계약의 틀에 시각과 행 수를 넣은 것과 정확히 같다 |
 | 4 | 본문의 Slack 문법 문자는 해석되지 않는다 | `&`, `<!channel>`, 따옴표, 줄바꿈이 든 본문을 보내면 요청 JSON의 `text`가 escape된 평문이다 |
 | 5 | 중복 방지 점유는 전송보다 오래간다 | 가입 알림이 보내는 동안 점유 키의 남은 시간이 `timeout()`보다 길다 |
@@ -169,7 +169,11 @@ operator-alert.timeout=${VERIFICATION_ALERT_TIMEOUT:3s}
 | 7 | 알림 포트는 업무 모듈에 기대지 않는다 | `global/alert` 소스에 `global` 밖의 `com.nsu.capstone` import가 있으면 실패하는 소스 검사 |
 | 8 | YouTube 행이 없어도 판정하고 실행이 끝난다 | 행이 없고 마지막 성공이 4일 전이면 `가장 오래된 refreshed_at 없음, 대상 행 수 0`인 알림이 한 번 가고, 실행 뒤 마지막 성공이 새로 기록된다. 행과 성공 기록이 모두 없으면 알림 없이 끝나고 성공이 기록된다 |
 
-ID 확인 작업의 통합 테스트는 가짜 전송기를 쓴다. 실행 환경에 실제 Webhook이 있어도 테스트가 알림을 보내지 않게 하기 위해서다. 가짜 전송기를 쓰지 않는 통합 테스트도 있으므로, Gradle `test` 작업은 `VERIFICATION_SLACK_WEBHOOK_URL`을 빈 값으로 덮고 이를 테스트로 확인한다.
+ID 확인 작업의 통합 테스트는 가짜 전송기를 쓴다. 실행 환경에 실제 Webhook이 있어도 테스트가 알림을 보내지 않게 하기 위해서다. 가짜 전송기를 쓰지 않는 통합 테스트도 있으므로, Gradle `test` 작업은 최종 설정 키 `operator-alert.slack-webhook-url`을 빈 JVM system property로 덮는다.
+
+- system property는 환경 변수의 모든 표기(`VERIFICATION_SLACK_WEBHOOK_URL`, `OPERATORALERT_SLACKWEBHOOKURL` 등)보다 우선한다. 자식 프로세스를 위해 `VERIFICATION_SLACK_WEBHOOK_URL`도 빈 값으로 덮는다. 상속한 환경에서도 전송기가 꺼져 있는지는 테스트로 확인한다.
+- 테스트가 속성을 직접 주면 그 값을 쓴다. 설정의 기본값과 환경 변수 이름을 확인하는 테스트는 상속한 환경 변수와 system property를 빼고 값을 직접 준다.
+- 막지 못하는 경우: `SPRING_APPLICATION_JSON`은 system property보다 우선한다. Gradle을 거치지 않는 실행(IDE 실행기)에는 이 차단이 걸리지 않는다.
 
 ## 외부 API 검토
 
