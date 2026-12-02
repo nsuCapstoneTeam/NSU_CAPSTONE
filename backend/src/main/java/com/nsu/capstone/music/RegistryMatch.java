@@ -16,7 +16,8 @@ final class RegistryMatch {
         String realName = comparableName(name.value());
         return comparableText(record.classification()).equals(MUSIC)
                 && comparableTitle(record.title()).equals(comparableTitle(title.value()))
-                && record.holderNames().stream().anyMatch(holder -> comparableName(holder).equals(realName));
+                && record.holderNames().stream()
+                        .anyMatch(holder -> comparableName(holder).equals(realName));
     }
 
     private static String comparableTitle(String title) {

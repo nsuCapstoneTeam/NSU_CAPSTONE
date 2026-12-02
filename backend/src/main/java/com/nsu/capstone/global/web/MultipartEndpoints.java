@@ -34,11 +34,12 @@ class MultipartEndpoints implements SmartInitializingSingleton {
     /** 요청의 메서드와 경로가 업로드 매핑과 같은가. 경로는 DispatcherServlet과 같은 PathPattern으로 대조한다. */
     boolean accepts(HttpServletRequest request) {
         RequestMethod method = RequestMethod.resolve(request.getMethod());
-        PathContainer path =
-                PathContainer.parsePath(request.getRequestURI().substring(request.getContextPath().length()));
+        PathContainer path = PathContainer.parsePath(
+                request.getRequestURI().substring(request.getContextPath().length()));
         return endpoints.stream()
-                .anyMatch(endpoint -> endpoint.getMethodsCondition().getMethods().contains(method)
-                        && endpoint.getPathPatternsCondition().getPatterns().stream()
-                                .anyMatch(pattern -> pattern.matches(path)));
+                .anyMatch(
+                        endpoint -> endpoint.getMethodsCondition().getMethods().contains(method)
+                                && endpoint.getPathPatternsCondition().getPatterns().stream()
+                                        .anyMatch(pattern -> pattern.matches(path)));
     }
 }

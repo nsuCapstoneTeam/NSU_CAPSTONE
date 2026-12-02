@@ -385,7 +385,8 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
             assertThat(filtered.header("Content-Type")).startsWith("application/problem+json");
             assertThat(filtered.header("X-Request-Id")).isNotBlank();
             assertThat(JSON.readTree(filtered.body()).propertyNames())
-                    .containsExactlyInAnyOrderElementsOf(JSON.readTree(spring.body()).propertyNames());
+                    .containsExactlyInAnyOrderElementsOf(
+                            JSON.readTree(spring.body()).propertyNames());
         }
         assertThat(JSON.readTree(publicRead.body()).path("instance").asString()).isEqualTo("/api/v1/regions");
     }

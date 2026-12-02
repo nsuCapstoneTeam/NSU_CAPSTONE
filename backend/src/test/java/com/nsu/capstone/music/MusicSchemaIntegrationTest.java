@@ -80,8 +80,7 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 곡은_있는_회원의_것이고_남의_본인확인_기록을_가리킬_수_없다() {
         assertRejectedBy("fk_music_artist", "music", with(declaredSong(), "artist_id", uuidV7Generator.generate()));
-        UUID otherVerification =
-                identityVerification(newUser(UserRole.ARTIST, "music-schema-other@example.com"));
+        UUID otherVerification = identityVerification(newUser(UserRole.ARTIST, "music-schema-other@example.com"));
 
         assertRejectedBy(
                 "fk_music_registration_identity_owner",
@@ -119,10 +118,12 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         assertRejectedBy("ck_music_audio_revision", "music", with(declaredSong(), "audio_revision", 0L));
         Map<String, Object> song = declaredSong();
         insert("music", song);
-        Object otherArtist = newUser(UserRole.ARTIST, "music-schema-other@example.com").getId();
+        Object otherArtist =
+                newUser(UserRole.ARTIST, "music-schema-other@example.com").getId();
 
         String table = "music_audio_revisions";
-        assertRejectedBy("fk_music_audio_revisions_music_owner", table, with(revision(song, 1), "artist_id", otherArtist));
+        assertRejectedBy(
+                "fk_music_audio_revisions_music_owner", table, with(revision(song, 1), "artist_id", otherArtist));
         assertRejectedBy(
                 "ck_music_audio_revisions_object_key",
                 table,
@@ -133,13 +134,15 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         assertRejectedBy("ck_music_audio_revisions_sha256", table, with(revision(song, 1), "sha256", new byte[33]));
         assertRejectedBy("ck_music_audio_revisions_revision", table, revision(song, 0));
         assertRejectedBy("ck_music_audio_revisions_duration", table, with(revision(song, 1), "duration_micros", 0L));
-        assertRejectedBy("ck_music_audio_revisions_status", table, with(revision(song, 1), "processing_status", "READY"));
+        assertRejectedBy(
+                "ck_music_audio_revisions_status", table, with(revision(song, 1), "processing_status", "READY"));
 
         Map<String, Object> active = with(revision(song, 1), "processing_status", "ACTIVE");
         active.put("size_bytes", 10_485_760L);
         insert(table, active);
         assertRejectedBy("pk_music_audio_revisions", table, revision(song, 1));
-        assertRejectedBy("uk_music_audio_revisions_active", table, with(revision(song, 2), "processing_status", "ACTIVE"));
+        assertRejectedBy(
+                "uk_music_audio_revisions_active", table, with(revision(song, 2), "processing_status", "ACTIVE"));
         assertRejectedBy(
                 "uk_music_audio_revisions_object_key",
                 table,
@@ -166,7 +169,8 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
     void 이용허락서는_곡_소유자의_PDF_JPEG_PNG_5MiB_이하_파일이다() {
         Map<String, Object> song = declaredSong();
         insert("music", song);
-        Object otherArtist = newUser(UserRole.ARTIST, "music-schema-other@example.com").getId();
+        Object otherArtist =
+                newUser(UserRole.ARTIST, "music-schema-other@example.com").getId();
 
         String table = "music_rights_licenses";
         assertRejectedBy("fk_music_rights_licenses_music_owner", table, with(license(song), "artist_id", otherArtist));
@@ -277,7 +281,8 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         String columns = String.join(", ", row.keySet());
         String marks = String.join(", ", Collections.nCopies(row.size(), "?"));
         jdbcTemplate.update(
-                "INSERT INTO " + table + " (" + columns + ") VALUES (" + marks + ")", row.values().toArray());
+                "INSERT INTO " + table + " (" + columns + ") VALUES (" + marks + ")",
+                row.values().toArray());
     }
 
     private void assertRejectedBy(String constraintName, String table, Map<String, Object> row) {

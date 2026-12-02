@@ -109,7 +109,8 @@ class RequestBodyLimitFilterTest {
         mapping.afterPropertiesSet();
         StaticListableBeanFactory factory = new StaticListableBeanFactory();
         factory.addBean("requestMappingHandlerMapping", mapping);
-        MultipartEndpoints endpoints = new MultipartEndpoints(factory.getBeanProvider(RequestMappingHandlerMapping.class));
+        MultipartEndpoints endpoints =
+                new MultipartEndpoints(factory.getBeanProvider(RequestMappingHandlerMapping.class));
         endpoints.afterSingletonsInstantiated();
         return endpoints;
     }
