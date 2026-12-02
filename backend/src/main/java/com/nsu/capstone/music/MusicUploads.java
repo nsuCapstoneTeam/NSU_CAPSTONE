@@ -7,12 +7,15 @@ import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
 /** 곡 업로드(04 §2). 검사 순서는 ADR music_upload/04 §8을 따른다. */
@@ -44,6 +47,23 @@ class MusicUploads {
     private final MusicRequestSlots slots;
 
     MusicView upload(UUID artistId, FormParts parts) {
+        try {
+            return checkAndReceive(artistId, parts);
+        } catch (RuntimeException e) {
+            // Spring이 감싸는 타입은 호출 위치마다 달라서 원인 사슬로 가른다(ADR music_upload/04 §5)
+            if (isConnectionWaitTimeout(e)) {
+                throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isConnectionWaitTimeout(Throwable thrown) {
+        return Stream.iterate(thrown, Objects::nonNull, Throwable::getCause)
+                .anyMatch(SQLTransientConnectionException.class::isInstance);
+    }
+
+    private MusicView checkAndReceive(UUID artistId, FormParts parts) {
         requireVerifiedArtist(artistId);
         if (!storageEnabled) {
             throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
