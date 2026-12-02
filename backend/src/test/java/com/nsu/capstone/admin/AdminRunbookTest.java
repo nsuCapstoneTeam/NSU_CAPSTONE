@@ -42,6 +42,19 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
                 occurredAt);
     }
 
+    private AdminRunbook.Output revoke(UUID keyId) {
+        return runbook.run("키 폐기 SQL", Map.of("key_id", quoted(keyId)));
+    }
+
+    private UUID onlyKeyId() {
+        return jdbcTemplate.queryForObject("SELECT id FROM admin_api_keys", UUID.class);
+    }
+
+    private String revokedAt(UUID keyId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT revoked_at::text FROM admin_api_keys WHERE id = ?", String.class, keyId);
+    }
+
     @Test
     void 키_발급_SQL은_해시만_저장하고_지정한_일수_뒤에_만료한다() {
         register("octocat");
@@ -133,6 +146,22 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
                 .contains("(2 rows)")
                 .contains(early.toString(), late.toString())
                 .doesNotContain(nextSecond.toString());
+    }
+
+    @Test
+    void 키_폐기_SQL은_두_번_실행해도_처음_폐기_시각이_바뀌지_않는다() {
+        register("octocat");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+        UUID keyId = onlyKeyId();
+
+        AdminRunbook.Output first = revoke(keyId);
+        String revokedAt = revokedAt(keyId);
+        AdminRunbook.Output second = revoke(keyId);
+
+        assertThat(first.stdout()).contains("UPDATE 1");
+        assertThat(revokedAt).isNotNull();
+        assertThat(second.stdout()).contains("UPDATE 0");
+        assertThat(revokedAt(keyId)).isEqualTo(revokedAt);
     }
 
     @Test
