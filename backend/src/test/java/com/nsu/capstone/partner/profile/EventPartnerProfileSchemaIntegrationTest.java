@@ -70,6 +70,7 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
     @Test
     void CHECK는_경계값을_통과시킨다() {
         insert("ARRAY['CONCERT','WEDDING','OTHER']", "ARRAY['11','11680','36']");
+        insert("ARRAY['WEDDING','CONCERT']", "ARRAY['11']");
         insert("ARRAY[]::varchar[]", "ARRAY[]::varchar[]");
     }
 
