@@ -4,6 +4,7 @@ import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.music.domain.RightsBasis;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Clock;
@@ -16,6 +17,8 @@ import lombok.RequiredArgsConstructor;
 /** 곡 업로드(04 §2). 검사 순서는 ADR music_upload/04 §8을 따른다. */
 @RequiredArgsConstructor
 class MusicUploads {
+
+    private final IdentityVerifications identities;
 
     private final UploadForm.Rules rules;
 
@@ -34,7 +37,7 @@ class MusicUploads {
     private final Duration writeWait;
 
     MusicView upload(UUID artistId, FormParts parts) {
-        requireActiveArtist(artistId);
+        requireVerifiedArtist(artistId);
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
         ContentVerdict.Accepted content = (ContentVerdict.Accepted) measured.content();
@@ -54,6 +57,15 @@ class MusicUploads {
             table.insertUpload(artist, song);
             return created(song);
         });
+    }
+
+    /** 본문을 읽기 전에 확인해, 올릴 수 없는 계정은 임시 파일을 만들지 않는다. */
+    private void requireVerifiedArtist(UUID artistId) {
+        requireActiveArtist(artistId);
+        // shortcut: 본인확인이 없어도 ACCESS_DENIED로 닫아 둔다, NSU-128이 IDENTITY_VERIFICATION_REQUIRED를 넣으면 바꾼다
+        if (!identities.isVerifiedArtist(artistId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
     }
 
     private void requireActiveArtist(UUID artistId) {

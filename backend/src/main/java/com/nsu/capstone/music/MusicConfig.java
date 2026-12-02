@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.net.URI;
 import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -52,6 +53,7 @@ class MusicConfig {
 
     @Bean
     MusicUploads musicUploads(
+            IdentityVerifications identities,
             MusicTransactions transactions,
             MusicTable table,
             UuidV7Generator ids,
@@ -68,6 +70,7 @@ class MusicConfig {
                 properties.license().maxSize().toBytes());
         AudioInspector inspector = new AudioInspector(
                 new Mp3FrameMeter(Math.toIntExact(audio.maxId3v2Size().toBytes())));
-        return new MusicUploads(rules, policy, inspector, transactions, table, ids, clock, properties.writeWait());
+        return new MusicUploads(
+                identities, rules, policy, inspector, transactions, table, ids, clock, properties.writeWait());
     }
 }

@@ -121,6 +121,16 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertError(response, 403, "ACCESS_DENIED");
     }
 
+    @Test
+    void 본인확인하지_않은_아티스트는_본문을_해석하기_전에_403이다() throws Exception {
+        User unverified = newUser(UserRole.ARTIST, "unverified-artist@example.com");
+
+        HttpResponse<String> response = upload(unverified, brokenUpload());
+
+        // shortcut: IDENTITY_VERIFICATION_REQUIRED는 NSU-128이 ErrorCode에 넣는다. 그 머지 뒤 이 코드로 바꾼다
+        assertError(response, 403, "ACCESS_DENIED");
+    }
+
     /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
     private static MultipartFormPartsTomcatIntegrationTest.Body brokenUpload() {
         return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
