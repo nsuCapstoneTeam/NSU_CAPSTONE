@@ -62,6 +62,9 @@ class UserRequestLimitPropertiesTest {
                                     RequestBudget.ARTIST_SCHEDULE,
                                     new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(30))),
                             Map.entry(
+                                    RequestBudget.COMMENT,
+                                    new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
+                            Map.entry(
                                     RequestBudget.EXTERNAL_ACCOUNT,
                                     new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20))));
             assertThat(properties.serverCount()).isEqualTo(1);
