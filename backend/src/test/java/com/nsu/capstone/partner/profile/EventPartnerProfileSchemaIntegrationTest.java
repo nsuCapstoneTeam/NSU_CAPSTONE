@@ -24,6 +24,12 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
     }
 
     @Test
+    void 지역_코드_CHECK는_null_원소가_있는_배열을_거절한다() {
+        assertRejectedBy("ck_event_partner_profiles_region_codes", "ARRAY[]::varchar[]", "ARRAY['11,26',NULL]");
+        assertRejectedBy("ck_event_partner_profiles_region_codes", "ARRAY[]::varchar[]", "ARRAY['11','22,33',NULL]");
+    }
+
+    @Test
     void 행사_종류_CHECK는_2차원_배열을_거절한다() {
         assertRejected("ARRAY[['CONCERT','WEDDING']]", "ARRAY[]::varchar[]");
     }
@@ -121,6 +127,14 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
         assertThatThrownBy(() -> insert(eventTypes, regionCodes))
             .as("%s / %s", eventTypes, regionCodes)
             .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** 길이 초과(22001)도 같은 예외가 되므로 거절한 제약 이름까지 본다. 끝 따옴표가 접두어가 같은 제약을 가른다. */
+    private void assertRejectedBy(String constraint, String eventTypes, String regionCodes) {
+        assertThatThrownBy(() -> insert(eventTypes, regionCodes))
+            .as("%s / %s", eventTypes, regionCodes)
+            .isInstanceOf(DataIntegrityViolationException.class)
+            .hasMessageContaining("\"" + constraint + "\"");
     }
 
     private void insert(String eventTypes, String regionCodes) {

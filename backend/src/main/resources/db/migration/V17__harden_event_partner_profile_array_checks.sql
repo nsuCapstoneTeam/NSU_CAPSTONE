@@ -1,0 +1,10 @@
+ALTER TABLE event_partner_profiles
+    DROP CONSTRAINT ck_event_partner_profiles_region_codes,
+    ADD CONSTRAINT ck_event_partner_profiles_region_codes CHECK (
+        COALESCE(array_ndims(region_codes), 1) = 1
+        AND cardinality(region_codes) <= 3
+        AND array_position(region_codes, NULL) IS NULL
+        AND array_to_string(region_codes, ',') ~ '^(([0-9]{2}|[0-9]{5})(,([0-9]{2}|[0-9]{5}))*)?$'
+        AND cardinality(string_to_array(array_to_string(region_codes, ','), ','))
+            = cardinality(region_codes)
+    );
