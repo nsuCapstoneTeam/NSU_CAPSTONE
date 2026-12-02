@@ -45,6 +45,22 @@ class CommentBodyRuleIntegrationTest extends CommentIntegrationTestBase {
         expectRejected(send(body));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"널\\u0000문자", "앞 서로게이트\\ud83c", "\\udfb8뒤 서로게이트"})
+    void NUL과_짝_없는_서로게이트는_400_VALIDATION_ERROR다(String body) throws Exception {
+        expectRejected(send(body));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"가", "🎸"})
+    void 길이는_코드포인트로_세어_1000자는_받고_1001자는_400_VALIDATION_ERROR다(String letter) throws Exception {
+        expectRejected(send(letter.repeat(1001)));
+
+        JsonNode comment = json(send(" " + letter.repeat(1000) + " ").andExpect(status().isCreated()));
+
+        assertThat(comment.get("body").asString()).isEqualTo(letter.repeat(1000));
+    }
+
     private ResultActions send(String escapedBody) throws Exception {
         return postCommentJson(partner, eventId, "{\"body\":\"" + escapedBody + "\"}");
     }
