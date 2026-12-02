@@ -100,6 +100,16 @@ class RecommendationViewTest {
         assertThat(view.excludedCount()).isEqualTo(6);
     }
 
+    @Test
+    void marksASongWhoseActiveAudioHasChangedAsRevised() {
+        StoredItem revised = song("음원을 바꾼 곡", 90);
+        change(revised, facts -> copy(facts, false, OptionalLong.of(4), true));
+
+        assertThat(view().items())
+                .extracting(RecommendationView.Item::availability)
+                .containsExactly(RecommendationView.Availability.MUSIC_REVISED);
+    }
+
     private RecommendationView view() {
         StoredResult saved = new StoredResult(
                 resultId,

@@ -59,6 +59,12 @@ record RecommendationView(
                 && now.profiles().containsKey(music.artistId());
     }
 
+    private static Availability availability(MusicRevision stored, MusicFacts music) {
+        return music.activeRevision().getAsLong() == stored.audioRevision()
+                ? Availability.AVAILABLE
+                : Availability.MUSIC_REVISED;
+    }
+
     private static Item item(int rank, StoredItem stored, CurrentFacts now) {
         MusicFacts music = now.music().get(stored.revision().musicId());
         return new Item(
@@ -68,7 +74,7 @@ record RecommendationView(
                 music.artistId(),
                 now.profiles().get(music.artistId()).name(),
                 false,
-                Availability.AVAILABLE,
+                availability(stored.revision(), music),
                 stored.similarity(),
                 List.of(),
                 stored.passedConditions(),
