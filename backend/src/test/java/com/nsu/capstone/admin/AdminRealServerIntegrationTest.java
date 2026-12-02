@@ -86,6 +86,22 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(accessRecordCount()).isZero();
     }
 
+    /** 인증 중 DB 오류도 관리자 오류 본문을 쓴다(계약 12 §1.4). 보안 필터의 예외는 `@RestControllerAdvice`에 닿지 않는다. */
+    @Test
+    void 키를_조회하지_못하면_500_INTERNAL_SERVER_ERROR_본문이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+        jdbcTemplate.execute("ALTER TABLE admin_api_keys RENAME TO admin_api_keys_hidden");
+        HttpResponse<String> response;
+        try {
+            response = send("GET", REAL_ADMIN_PORT, SUMMARY, key.bearer());
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE admin_api_keys_hidden RENAME TO admin_api_keys");
+        }
+
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.body()).contains("\"code\":\"INTERNAL_SERVER_ERROR\"");
+    }
+
     /** 컨테이너 수준 오류가 `/error` 재전송에서 401·403으로 바뀌지 않는다(계약 12 §1.4). */
     @Test
     void 유효한_키로_모르는_관리자_경로를_부르면_404다() throws Exception {

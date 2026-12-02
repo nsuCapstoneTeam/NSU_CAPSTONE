@@ -4,17 +4,23 @@ import com.nsu.capstone.identity.config.JsonAccessDeniedHandler;
 import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
@@ -23,6 +29,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -43,7 +50,8 @@ public class AdminSecurityConfig {
             AdminKeyRepository keys,
             Clock clock,
             JsonAuthenticationEntryPoint entryPoint,
-            JsonAccessDeniedHandler deniedHandler)
+            JsonAccessDeniedHandler deniedHandler,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors)
             throws Exception {
         AdminKeyIntrospector introspector = new AdminKeyIntrospector(keys, clock);
         // 인증 실패는 접속기록 표에 남기지 않고 로그 한 줄을 남긴다. 키 값은 적지 않는다. 요청 ID는 로그 형식이 붙인다
@@ -66,12 +74,24 @@ public class AdminSecurityConfig {
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .exceptionHandling(exceptions ->
                         exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(deniedHandler))
+                .addFilterBefore(databaseFailureFilter(errors), BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler(deniedHandler)
                         .opaqueToken(
                                 opaque -> opaque.introspector(introspector).authenticationConverter(introspector)));
         return http.build();
+    }
+
+    /** 키 조회의 DB 오류는 보안 필터에서 나 `@RestControllerAdvice`에 닿지 않는다. 같은 500 본문이 되도록 넘긴다(계약 12 §1.4). */
+    private static Filter databaseFailureFilter(HandlerExceptionResolver errors) {
+        return (request, response, chain) -> {
+            try {
+                chain.doFilter(request, response);
+            } catch (DataAccessException e) {
+                errors.resolveException((HttpServletRequest) request, (HttpServletResponse) response, null, e);
+            }
+        };
     }
 
     /** `@Component`로 두면 `@WebMvcTest` 슬라이스가 스캔해 깨진다. 설정 클래스의 `@Bean`으로만 등록한다. */
