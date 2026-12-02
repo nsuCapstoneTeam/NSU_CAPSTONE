@@ -267,7 +267,7 @@ IntelliJ Run Configuration의 환경변수에도 다음 이름으로 설정할 �
 
 | 환경변수 | 기본값 | 용도 |
 |---|---|---|
-| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략 |
+| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략. YouTube ID 확인 작업 경고에도 쓴다 |
 | `VERIFICATION_CONNECT_TIMEOUT` | `3s` | 인증 발송 제공자 연결 timeout |
 | `VERIFICATION_READ_TIMEOUT` | `10s` | 제공자 읽기 timeout |
 | `VERIFICATION_PENDING_RECOVERY` | `15s` | 미발송 예약은 발급부터 복구, 결과 미기록 코드는 발송 시작 기록부터 확인 가능. 재발송 제한 해제 시간이 아님 |
