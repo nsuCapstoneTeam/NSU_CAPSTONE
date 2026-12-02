@@ -199,6 +199,28 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(sends);
     }
 
+    @Test
+    void reportsATimeoutWithoutResendingWhenNoResponseArrivesInTime() {
+        ai.reply(exchange -> FakeAiServer.stall());
+        ai.respond(200, ranking(first, second));
+        useShortReadTimeout();
+
+        assertFails(ErrorCode.RECOMMENDATION_TIMEOUT);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
+    private void useShortReadTimeout() {
+        search.close();
+        search = AiMusicSearch.create(new AiSearchProperties(
+                ai.baseUrl(),
+                Duration.ofSeconds(2),
+                Duration.ofMillis(500),
+                Duration.ofSeconds(20),
+                Duration.ofSeconds(1),
+                100));
+    }
+
     /** 기다리는 대신 시간을 앞으로 옮긴다. */
     private static final class FakeTicker implements AiMusicSearch.Ticker {
 

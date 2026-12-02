@@ -7,6 +7,7 @@ import com.nsu.capstone.global.logging.RequestIdInterceptor;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
 import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -115,6 +117,24 @@ class AiMusicSearch implements AutoCloseable {
     }
 
     private Attempt send(WireRequest body, List<EligibleMusic> sent) {
+        try {
+            return exchange(body, sent);
+        } catch (ResourceAccessException failure) {
+            return new Attempt.Failed(classify(failure));
+        }
+    }
+
+    private static AiRetryPolicy.Failure classify(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof HttpTimeoutException) {
+                return new AiRetryPolicy.Failure.ReadTimedOut();
+            }
+        }
+        return new AiRetryPolicy.Failure.InvalidResponse();
+    }
+
+    /** 상태 코드 오류는 여기서 직접 나눈다. Spring의 기본 오류 처리기는 응답 본문 일부를 예외 메시지에 넣는다. */
+    private Attempt exchange(WireRequest body, List<EligibleMusic> sent) {
         return restClient
                 .post()
                 .uri(PATH)
@@ -134,11 +154,15 @@ class AiMusicSearch implements AutoCloseable {
 
     /** 다시 보낼 수 있으면 돌아오고, 아니면 던진다. */
     private void awaitResend(AiRetryPolicy.Failure failure, int attempt, long startedAt, SendRecheck recheck) {
-        if (!(retryPolicy.afterFailure(failure, attempt, elapsedSince(startedAt))
-                instanceof AiRetryPolicy.Decision.Resend resend)) {
-            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
-        }
-        pause(resend.waitBefore());
+        Duration wait =
+                switch (retryPolicy.afterFailure(failure, attempt, elapsedSince(startedAt))) {
+                    case AiRetryPolicy.Decision.Resend resend -> resend.waitBefore();
+                    case AiRetryPolicy.Decision.Unavailable _ ->
+                        throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+                    case AiRetryPolicy.Decision.TimedOut _ ->
+                        throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
+                };
+        pause(wait);
         Duration limit = retryPolicy
                 .recheckLimit(elapsedSince(startedAt))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));

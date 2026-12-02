@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -45,6 +46,11 @@ final class FakeAiServer implements AutoCloseable {
 
     void reply(Reply reply) {
         replies.add(reply);
+    }
+
+    /** 시험이 끝나 서버를 닫을 때까지 아무것도 더 보내지 않는다. */
+    static void stall() throws InterruptedException {
+        Thread.sleep(Duration.ofSeconds(30));
     }
 
     List<RecordedRequest> requests() {
