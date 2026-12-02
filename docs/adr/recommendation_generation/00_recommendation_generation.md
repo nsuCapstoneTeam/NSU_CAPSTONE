@@ -340,7 +340,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 주소 | `recommendation.ai.base-url=${RECOMMENDATION_AI_BASE_URL}`, 기본값 없음. 절대 `http`·`https` URI이고 경로·쿼리가 없어야 서버가 뜬다. `https` 강제는 017 C12(서비스 인증·네트워크) 뒤로 미룬다(`shortcut:`) | `identity-verification.properties`의 기본값 없는 환경변수 선례, 017 C12 |
 | timeout | 연결 2초, 읽기 10초, 전체 25초. 모두 임시값이고 `shortcut:` 주석을 단다 | 010 "timeout 값과 전체 시간 한도는 측정 뒤 정한다", "코드 상수가 아니라 설정값으로 둔다" |
 | 결과 상한 | `recommendation.ai.result-limit=100`. 017 정책값이며 AI와 함께만 바꾼다고 설정 주석에 적는다. DDL CHECK에 넣지 않는다 | 017 "결과 상한은 100곡 정책이며 요청자가 임의 변경하는 필드로 두지 않는다", G7 |
-| 기동 검사 | `connect > 0`, `read > 0`, `total ≥ connect + read`, `result-limit ≥ 1`. 어기면 서버가 뜨지 않는다 | 설정 실수를 기동 때 잡는다 |
+| 기동 검사 | `connect > 0`, `read > 0`, `recheck > 0`, `total ≥ connect + read`, `result-limit ≥ 1`, 주소에 userinfo·경로·쿼리·fragment가 없음. 어기면 서버가 뜨지 않는다. 오류 메시지에는 속성 이름만 담고 주소 값은 담지 않는다 | 설정 실수를 기동 때 잡는다 |
 | wire 타입 | `AiMusicSearch` 안의 record(요청, 후보, 응답, 결과, 오류 본문). 패키지 밖에 보이지 않는다 | 후보 1 |
 | NSU-88 잠금 TTL | 전체 timeout + 저장 + 응답 조립보다 길어야 한다. NSU-88이 이 설정을 기준으로 정한다 | 02 §5.1 |
 
@@ -365,7 +365,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 경과 시간이 전체 마감을 넘음 | — | `504` |
 
 - 마감 예산(3회차에서 일반화): 첫 전송 뒤의 대기 단계는 `Retry-After` 대기, 다시 보내기 전 확인, 재시도의 연결·읽기다. 단계마다 상한이 있고, 단계에 들어가기 전에 그 단계와 남은 단계의 상한 합이 마감 안에 드는지 본다. 안 들면 들어가지 않고 `503`이다.
-  - 대기 전 판정: `지금 + Retry-After(없으면 0) + 재확인 상한 + 연결 timeout + 읽기 timeout ≤ 마감`. `Retry-After`는 이 판정에만 들어간다. 재확인 상한은 설정값(기본 2초)이다.
+  - 대기 전 판정: `지금 + Retry-After(없으면 0) + 재확인 상한 + 연결 timeout + 읽기 timeout ≤ 마감`. `Retry-After`는 이 판정에만 들어간다. 재확인 상한은 설정값(기본 2초)이다. `Retry-After`가 초 수가 아니면(HTTP 날짜 형식 포함) 기다릴 시간을 알 수 없으므로 다시 보내지 않고 `503`이다(구현에서 정함, 2026-12-03).
   - 대기 뒤 재확인: 한도는 `min(재확인 상한, 마감 − 지금 − 연결 timeout − 읽기 timeout)`이다. 0 이하면 재확인 없이 `503`이다.
   - 재확인 뒤 판정: `지금 + 연결 timeout + 읽기 timeout ≤ 마감`이면 다시 보낸다. 아니면 `503`이다.
   - 예: 마감 25초, 연결+읽기 12초. 1초째 `429`(`Retry-After: 8`) → 대기 전 판정 1+8+2+12 = 23 ≤ 25 → 9초째 재확인 → 11초째 끝 → 11+12 = 23 ≤ 25라 다시 보낸다.
