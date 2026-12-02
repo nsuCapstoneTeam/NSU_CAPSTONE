@@ -39,7 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Import(MultipartFormPartsTomcatIntegrationTest.ProbeController.class)
 class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
 
-    private static final String PROBE = "/api/v1/test/form-parts";
+    static final String PROBE = "/api/v1/test/form-parts";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -131,9 +131,8 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
     void 텍스트_합계_초과와_잘못_인코딩한_파일_이름은_400이고_예외_클래스_이름만_WARN으로_남는다() throws Exception {
         String email = "multipart-encoding-probe@example.com";
         byte[] half = "v".repeat(33 * 1024).getBytes(UTF_8);
-        Body bigText = new Body()
-                .part("form-data; name=\"title\"", null, half)
-                .part("form-data; name=\"memo\"", null, half);
+        Body bigText =
+                new Body().part("form-data; name=\"title\"", null, half).part("form-data; name=\"memo\"", null, half);
         Body badEncoding = new Body()
                 .part("form-data; name=\"file\"; filename*=UTF-8''" + email + "%zz", "audio/mpeg", new byte[1]);
 
@@ -151,8 +150,8 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
 
     @Test
     void 경계가_없거나_중간에_끝난_본문은_400이고_ERROR가_남지_않는다() throws Exception {
-        byte[] unfinished = ("--" + Body.BOUNDARY + "\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nv")
-                .getBytes(UTF_8);
+        byte[] unfinished =
+                ("--" + Body.BOUNDARY + "\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nv").getBytes(UTF_8);
 
         try (LogCapture capture = LogCapture.start(environment)) {
             assertInputError(send(PROBE, "multipart/form-data", unfinished));
@@ -255,7 +254,7 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
-    private static final class Body {
+    static final class Body {
 
         static final String BOUNDARY = "nsu89-boundary";
 

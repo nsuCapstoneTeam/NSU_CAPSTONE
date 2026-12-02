@@ -3,7 +3,6 @@ package com.nsu.capstone.music;
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Part;
-import lombok.extern.slf4j.Slf4j;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.catalina.connector.ClientAbortException;
 import org.apache.tomcat.util.http.fileupload.FileUploadException;
 import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
@@ -86,20 +86,26 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
         }
         // Tomcat은 파트를 임시 파일로 복사하다 난 모든 IOException을 IOFileUploadException으로 감싼다. 디스크 쓰기 실패도 든다
         if (cause(thrown, IOFileUploadException.class).isPresent()) {
-            return thrown;
+            return serverFailure(thrown);
         }
         if (cause(thrown, FileUploadException.class).isPresent()) {
             return FormFields.invalid();
         }
         // 서버 자원은 I/O로만 실패한다. I/O 원인이 없는 실행 예외는 파싱 중인 본문, 곧 입력이 만든 것이다
-        if (cause(thrown, IOException.class).isEmpty() && cause(thrown, Error.class).isEmpty()) {
+        if (cause(thrown, IOException.class).isEmpty()
+                && cause(thrown, Error.class).isEmpty()) {
             // Tomcat·Spring의 버그가 400에 묻히지 않게 남긴다. 메시지에는 요청 값이 섞이므로 클래스 이름만 쓴다
             log.warn(
                     "multipart 본문을 해석하지 못해 입력 오류로 답한다: {}",
                     NestedExceptionUtils.getMostSpecificCause(thrown).getClass().getName());
             return FormFields.invalid();
         }
-        return thrown;
+        return serverFailure(thrown);
+    }
+
+    /** multipart 예외로 두지 않아 500과 메시지 없는 ERROR로 처리된다 */
+    private static IllegalStateException serverFailure(RuntimeException thrown) {
+        return new IllegalStateException("multipart 본문을 읽지 못했다", thrown);
     }
 
     private static <T extends Throwable> Optional<T> cause(Throwable thrown, Class<T> type) {
