@@ -21,6 +21,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.event.application.EventAccess.Operation;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.domain.Visibility;
@@ -42,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
 
 /**
  * 404 → 403 → 409(취소) → 409(시작) 검사 순서(03 §5.2, §9, §8.1)를 고정하는 순수 단위 테스트. Spring도 DB도
@@ -152,6 +157,37 @@ class EventAccessTest {
         }
 
         assertThat(consulted.get()).isEqualTo(Operation.values().length); // 연산마다 (OTHER, PRIVATE) 한 번
+    }
+
+    @Test
+    @DisplayName("PRIVATE 열람 판정이 예외로 끝나면 없는 행사와 같은 404이고 원인과 함께 ERROR 로그를 남긴다")
+    void failingSeatIsDeniedAsNotFoundAndLogged() {
+        EventRepository repository = mock(EventRepository.class);
+        Event event = event(PRIVATE, false);
+        when(repository.findByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
+        IllegalStateException cause = new IllegalStateException("일정 창구 고장");
+        EventAccess access = new EventAccess(repository, (e, v) -> {
+            throw cause;
+        }, BEFORE_START);
+        Logger logger = (Logger) LoggerFactory.getLogger(EventAccess.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+
+        try {
+            assertThatThrownBy(() -> access.load(event.getId(), OTHER, VIEW))
+                .isInstanceOfSatisfying(BusinessException.class,
+                    e -> assertThat(e.getErrorCode()).isEqualTo(EVENT_NOT_FOUND));
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        assertThat(logs.list).singleElement().satisfies(line -> {
+            assertThat(line.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(line.getFormattedMessage()).isEqualTo(
+                "PRIVATE 행사 열람 판정에 실패해 거부했다: eventId=%s, viewerId=%s".formatted(event.getId(), OTHER));
+            assertThat(line.getThrowableProxy().getMessage()).isEqualTo("일정 창구 고장");
+        });
     }
 
     @Test

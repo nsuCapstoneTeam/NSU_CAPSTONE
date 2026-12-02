@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class EventAccess {
 
     /**
@@ -73,7 +75,8 @@ public class EventAccess {
          */
         void admit(Event event, UUID userId, CanViewPrivateEvent seat, Clock clock) {
             boolean owner = event.getEventPartnerId().equals(userId);
-            boolean visible = owner || event.getVisibility() == Visibility.PUBLIC || seat.canView(event, userId);
+            boolean visible =
+                    owner || event.getVisibility() == Visibility.PUBLIC || grantsPrivateView(seat, event, userId);
             if (!visible) {
                 throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
             }
@@ -92,6 +95,19 @@ public class EventAccess {
             if (event.hasStarted(clock)) {
                 throw new BusinessException(ErrorCode.EVENT_ALREADY_STARTED);
             }
+        }
+    }
+
+    /**
+     * 판정이 예외로 끝나면 볼 수 없는 것으로 본다. 500으로 두면 등록자가 아닌 사람이 있는 PRIVATE 행사와 없는
+     * 행사를 상태 코드로 가를 수 있다(ADR event_management/06 결정 2).
+     */
+    private static boolean grantsPrivateView(CanViewPrivateEvent seat, Event event, UUID userId) {
+        try {
+            return seat.canView(event, userId);
+        } catch (RuntimeException cause) {
+            log.error("PRIVATE 행사 열람 판정에 실패해 거부했다: eventId={}, viewerId={}", event.getId(), userId, cause);
+            return false;
         }
     }
 
