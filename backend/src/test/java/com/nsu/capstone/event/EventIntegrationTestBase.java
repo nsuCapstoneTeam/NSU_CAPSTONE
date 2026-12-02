@@ -122,6 +122,9 @@ public abstract class EventIntegrationTestBase {
         if (limitKeys != null && !limitKeys.isEmpty()) {
             requestLimitRedis.delete(limitKeys);
         }
+        // 추천 결과가 events와 users를 참조하므로 먼저 지운다(곡 행, 머리 행 순서)
+        jdbcTemplate.update("DELETE FROM recommendation_result_items");
+        jdbcTemplate.update("DELETE FROM recommendation_results");
         jdbcTemplate.update("DELETE FROM events");
         jdbcTemplate.update("DELETE FROM oauth_accounts");
         // 프로필이 users를 참조하므로, 다른 테스트가 남긴 행이 있어도 users를 지울 수 있게 먼저 지운다

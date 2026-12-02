@@ -1,0 +1,108 @@
+package com.nsu.capstone.recommendation.result;
+
+import com.nsu.capstone.event.domain.MusicConditions;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 추천 결과 두 표({@code recommendation_results}, {@code recommendation_result_items})의 쓰기와 읽기. */
+@Repository
+@RequiredArgsConstructor
+class ResultTable {
+
+    /** 지금 저장하는 행사 지문의 형식 번호. 지문 형식을 바꾸는 이슈가 올린다. */
+    static final int FINGERPRINT_VERSION = 1;
+
+    private final JdbcClient jdbc;
+    private final JdbcTemplate batches;
+
+    /** 머리 행과 곡 행이 함께 남아야 하므로 부르는 쪽의 트랜잭션 안에서만 쓴다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    StoredResult insert(ResultDraft draft, Instant createdAt) {
+        // TIMESTAMPTZ는 마이크로초까지다. 돌려주는 값과 다시 읽는 값이 같아야 한다.
+        Instant stored = createdAt.truncatedTo(ChronoUnit.MICROS);
+        insertHead(draft, stored);
+        List<StoredItem> items = rankedItems(draft.ranking());
+        insertItems(draft, items);
+        return new StoredResult(
+                draft.id(),
+                draft.eventId(),
+                stored,
+                draft.conditions(),
+                draft.fingerprint(),
+                FINGERPRINT_VERSION,
+                items);
+    }
+
+    private void insertHead(ResultDraft draft, Instant createdAt) {
+        MusicConditions conditions = draft.conditions();
+        jdbc.sql("""
+                        INSERT INTO recommendation_results
+                            (id, event_id, requested_by, created_at, event_type, genres, mood, tempo, vocal, keyphrase,
+                             mapping_version, result_version, event_fingerprint, fingerprint_version)
+                        VALUES (:id, :eventId, :requestedBy, :createdAt, :eventType, :genres, :mood, :tempo, :vocal,
+                                :keyphrase, :mappingVersion, :resultVersion, :eventFingerprint, :fingerprintVersion)
+                        """)
+                .param("id", draft.id())
+                .param("eventId", draft.eventId())
+                .param("requestedBy", draft.requestedBy())
+                .param("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                .param("eventType", name(conditions.eventType()))
+                .param("genres", conditions.genres().stream().map(Enum::name).toArray(String[]::new))
+                .param("mood", name(conditions.mood()))
+                .param("tempo", name(conditions.tempo()))
+                .param("vocal", name(conditions.vocal()))
+                .param("keyphrase", draft.keyphrase())
+                .param("mappingVersion", draft.mappingVersion())
+                .param("resultVersion", draft.ranking().resultVersion())
+                .param("eventFingerprint", draft.fingerprint().value())
+                .param("fingerprintVersion", FINGERPRINT_VERSION)
+                .update();
+    }
+
+    /** 리스트 순서가 rank다. */
+    private static List<StoredItem> rankedItems(Ranking ranking) {
+        List<StoredItem> items = new ArrayList<>();
+        for (RankedMusic entry : ranking.entries()) {
+            items.add(new StoredItem(
+                    items.size() + 1,
+                    entry.revision(),
+                    entry.similarity(),
+                    entry.music().passedConditions()));
+        }
+        return List.copyOf(items);
+    }
+
+    /** 곡 행은 한 번의 배치로 보낸다. 곡 수만큼 왕복하지 않는다. */
+    private void insertItems(ResultDraft draft, List<StoredItem> items) {
+        batches.batchUpdate(
+                """
+                INSERT INTO recommendation_result_items
+                    (result_id, rank, music_id, audio_revision, music_similarity, passed_conditions)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                items.stream()
+                        .map(item -> new Object[] {
+                            draft.id(),
+                            item.rank(),
+                            item.revision().musicId(),
+                            item.revision().audioRevision(),
+                            item.similarity(),
+                            item.passedConditions().stream().map(Enum::name).toArray(String[]::new)
+                        })
+                        .toList());
+    }
+
+    private static String name(Enum<?> value) {
+        return value == null ? null : value.name();
+    }
+}

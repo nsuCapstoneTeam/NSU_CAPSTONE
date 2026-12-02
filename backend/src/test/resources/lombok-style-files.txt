@@ -262,3 +262,5 @@ src/main/java/com/nsu/capstone/recommendation/result/AiMusicSearch.java
 src/main/java/com/nsu/capstone/recommendation/result/SearchQuery.java
 src/main/java/com/nsu/capstone/recommendation/result/RecommendationAiConfig.java
 src/main/java/com/nsu/capstone/recommendation/result/MappingGate.java
+src/main/java/com/nsu/capstone/recommendation/result/ResultDraft.java
+src/main/java/com/nsu/capstone/recommendation/result/ResultTable.java
