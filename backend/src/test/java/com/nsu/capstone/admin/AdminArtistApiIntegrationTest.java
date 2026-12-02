@@ -65,6 +65,34 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                         """.formatted(artist.getId()), JsonCompareMode.STRICT));
     }
 
+    @Test
+    void 외부_계정은_플랫폼_순서이고_마지막_확인_시각을_준다() throws Exception {
+        insertAccount("SPOTIFY", "4Z8W4fKeB5YxbusRsdQVPb", "2026-11-21T01:00:00Z", "2026-11-21T01:00:00Z");
+        insertAccount("YOUTUBE", "UCx5XG1OV2P6uZZ5FSM9Ttw0", "2026-11-20T01:00:00Z", "2026-11-26T18:00:00Z");
+
+        adminGet(SUMMARY, artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"artistId":"%s","accountStatus":"ACTIVE","evidence":[],"externalAccounts":[
+                          {"platform":"YOUTUBE","connectedAt":"2026-11-20T10:00:00+09:00",
+                           "lastConfirmedAt":"2026-11-27T03:00:00+09:00"},
+                          {"platform":"SPOTIFY","connectedAt":"2026-11-21T10:00:00+09:00",
+                           "lastConfirmedAt":"2026-11-21T10:00:00+09:00"}]}
+                        """.formatted(artist.getId()), JsonCompareMode.STRICT));
+    }
+
+    private void insertAccount(String provider, String providerAccountId, String connectedAt, String refreshedAt) {
+        jdbcTemplate.update(
+                "INSERT INTO external_accounts (id, artist_id, provider, provider_account_id, connected_at,"
+                        + " refreshed_at) VALUES (?, ?, ?, ?, ?::timestamptz, ?::timestamptz)",
+                uuidV7Generator.generate(),
+                artist.getId(),
+                provider,
+                providerAccountId,
+                connectedAt,
+                refreshedAt);
+    }
+
     private void insertEvidence(User owner, String type, String verifiedAt) {
         jdbcTemplate.update(
                 "INSERT INTO evidence_verifications (id, artist_id, verification_type, verified_at)"

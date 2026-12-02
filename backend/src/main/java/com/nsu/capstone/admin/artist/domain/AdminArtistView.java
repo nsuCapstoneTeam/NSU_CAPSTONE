@@ -16,5 +16,8 @@ public record AdminArtistView(
         evidence = evidence.stream()
                 .sorted(Comparator.comparing(EvidenceStanding::verificationType))
                 .toList();
+        externalAccounts = externalAccounts.stream()
+                .sorted(Comparator.comparing(ExternalAccountStanding::platform))
+                .toList();
     }
 }
