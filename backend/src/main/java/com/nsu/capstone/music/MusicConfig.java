@@ -89,6 +89,25 @@ class MusicConfig {
     }
 
     @Bean
+    CopyrightRegistry copyrightRegistry(MusicProperties properties) {
+        return switch (properties.registry().provider()) {
+            case NONE -> number -> new RegistryLookup.Unavailable();
+            case DEMO -> new DemoCopyrightRegistry(properties.registry().demo());
+        };
+    }
+
+    @Bean
+    CopyrightRegistrations copyrightRegistrations(
+            IdentityVerifications identities,
+            CopyrightRegistry registry,
+            MusicTransactions transactions,
+            MusicTable table,
+            Clock clock,
+            MusicProperties properties) {
+        return new CopyrightRegistrations(identities, registry, transactions, table, clock, properties.writeWait());
+    }
+
+    @Bean
     MusicUploads musicUploads(
             IdentityVerifications identities,
             MusicTransactions transactions,

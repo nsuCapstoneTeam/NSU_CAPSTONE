@@ -17,7 +17,8 @@ record MusicProperties(
         Duration writeWait,
         int parseSlots,
         Duration parseSlotWait,
-        int writePermits) {
+        int writePermits,
+        Registry registry) {
 
     MusicProperties {
         // 한 트랜잭션은 음원 1개와 이용허락서를 올린다. 저장이 모두 느려도 트랜잭션 수명 안에서 실패로 끝나야 한다(ADR §5)
@@ -51,6 +52,19 @@ record MusicProperties(
             return version.substring(version.indexOf(':') + 1);
         }
     }
+
+    record Registry(Provider provider, Demo demo) {
+
+        enum Provider {
+            /** 조회하지 않는다. */
+            NONE,
+            /** 시연용 가상 등록부 */
+            DEMO
+        }
+    }
+
+    /** 가상 등록부의 레코드 한 건 */
+    record Demo(String registrationNumber, String classification, String title, String holderName) {}
 
     record License(int maxFiles, DataSize maxSize) {}
 

@@ -287,3 +287,8 @@ src/main/java/com/nsu/capstone/music/MusicUploads.java
 src/main/java/com/nsu/capstone/music/RightsSuspensionRecords.java
 src/main/java/com/nsu/capstone/music/NoRightsSuspensionRecords.java
 src/main/java/com/nsu/capstone/music/MusicRequestSlots.java
+src/main/java/com/nsu/capstone/music/CopyrightRegistrations.java
+src/main/java/com/nsu/capstone/music/CopyrightRegistry.java
+src/main/java/com/nsu/capstone/music/DemoCopyrightRegistry.java
+src/main/java/com/nsu/capstone/music/RegistryLookup.java
+src/main/java/com/nsu/capstone/music/RegistrySource.java

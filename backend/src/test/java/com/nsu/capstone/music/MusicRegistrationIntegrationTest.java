@@ -1,0 +1,120 @@
+package com.nsu.capstone.music;
+
+import static com.nsu.capstone.music.MusicFixtures.lameMp3;
+import static com.nsu.capstone.music.MusicRequests.registration;
+import static com.nsu.capstone.music.MusicRequests.submitRegistration;
+import static com.nsu.capstone.music.MusicRequests.upload;
+import static com.nsu.capstone.music.MusicRequests.validUpload;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.verification.identity.IdentityFixtures;
+import java.io.IOException;
+import java.net.http.HttpResponse;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 저작권 등록 정보 제출 API(04 §3). 실제 Tomcat, PostgreSQL, 시연용 가상 등록부를 쓰고 저장소만 대역이다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(MusicUploadIntegrationTest.StoreDouble.class)
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu89-test",
+            "music.registry.provider=DEMO",
+            "music.registry.demo.registration-number=DEMO-C-2026-000001",
+            "music.registry.demo.classification=음악",
+            "music.registry.demo.title=봄비",
+            "music.registry.demo.holder-name=가상작곡가"
+        })
+class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final String NUMBER = "DEMO-C-2026-000001";
+
+    private static final String HOLDER = "가상작곡가";
+
+    private static final byte[] PDF = HexFormat.of().parseHex("255044462d312e370a25e2e3cfd30a");
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    private RecordingObjectStore store;
+
+    private User artist;
+
+    private UUID verificationId;
+
+    private String musicId;
+
+    @BeforeEach
+    void artistWithSong() throws Exception {
+        store.reset();
+        artist = newUser(UserRole.ARTIST, "registration-artist@example.com");
+        verificationId = IdentityFixtures.recordMockVerification(jdbcTemplate, uuidV7Generator, artist.getId(), HOLDER);
+        musicId = uploadSong(artist, "mpeg1-stereo-60s");
+        store.reset();
+    }
+
+    @AfterEach
+    void deleteRows() {
+        jdbcTemplate.update("DELETE FROM music_rights_licenses");
+        jdbcTemplate.update("DELETE FROM music_audio_revisions");
+        jdbcTemplate.update("DELETE FROM music");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    @Test
+    void 등록부와_일치하면_200이고_등록정보_일치를_남기며_근거는_DECLARED_그대로다() throws Exception {
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode music = JSON.readTree(response.body());
+        assertThat(music.path("musicId").asString()).isEqualTo(musicId);
+        assertThat(music.path("rights").path("isRegistrationMatched").asBoolean())
+                .isTrue();
+        assertThat(music.path("rights").path("registrySource").asString()).isEqualTo("DEMO");
+        assertThat(music.path("rights").path("basis").asString()).isEqualTo("DECLARED");
+        Map<String, Object> row = registrationRow(musicId);
+        assertThat(row)
+                .containsEntry("registration_number", NUMBER)
+                .containsEntry("registration_registry", "DEMO")
+                .containsEntry("registration_identity_verification_id", verificationId)
+                .containsEntry("rights_basis", "DECLARED");
+        String certificateKey = (String) row.get("registration_certificate_key");
+        assertThat(certificateKey).startsWith("private/rights-evidence/");
+        assertThat(store.puts).containsExactly(certificateKey);
+        assertThat(store.contentTypes).containsEntry(certificateKey, "application/pdf");
+    }
+
+    private HttpResponse<String> submit(User caller, String song, MultipartFormPartsTomcatIntegrationTest.Body body)
+            throws IOException, InterruptedException {
+        return submitRegistration(port, bearer(caller), song, body);
+    }
+
+    private String uploadSong(User owner, String fixture) throws IOException, InterruptedException {
+        HttpResponse<String> response = upload(port, bearer(owner), validUpload(lameMp3(fixture)));
+        assertThat(response.statusCode()).isEqualTo(201);
+        return JSON.readTree(response.body()).path("musicId").asString();
+    }
+
+    private Map<String, Object> registrationRow(String song) {
+        return jdbcTemplate.queryForMap("SELECT * FROM music WHERE id = ?", UUID.fromString(song));
+    }
+}

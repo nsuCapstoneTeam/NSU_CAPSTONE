@@ -31,15 +31,37 @@ final class MusicRequests {
         return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
     }
 
+    static MultipartFormPartsTomcatIntegrationTest.Body registration(String number, byte[] certificate) {
+        return new MultipartFormPartsTomcatIntegrationTest.Body()
+                .text("registrationNumber", number)
+                .file("certificate", "certificate.pdf", "application/pdf", certificate);
+    }
+
+    static HttpResponse<String> submitRegistration(
+            int port, String authorization, String musicId, MultipartFormPartsTomcatIntegrationTest.Body body)
+            throws IOException, InterruptedException {
+        return send(port, "PUT", "/api/v1/me/music/" + musicId + "/copyright-registration", authorization, body);
+    }
+
     static HttpResponse<String> upload(
             int port, String authorization, MultipartFormPartsTomcatIntegrationTest.Body body)
             throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/music"))
+        return send(port, "POST", "/api/v1/me/music", authorization, body);
+    }
+
+    private static HttpResponse<String> send(
+            int port,
+            String method,
+            String path,
+            String authorization,
+            MultipartFormPartsTomcatIntegrationTest.Body body)
+            throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Authorization", authorization)
                 .header(
                         "Content-Type",
                         "multipart/form-data; boundary=" + MultipartFormPartsTomcatIntegrationTest.Body.BOUNDARY)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body.bytes()))
+                .method(method, HttpRequest.BodyPublishers.ofByteArray(body.bytes()))
                 .build();
         try (HttpClient client = HttpClient.newHttpClient()) {
             return client.send(request, HttpResponse.BodyHandlers.ofString());

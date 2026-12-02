@@ -1,0 +1,79 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
+import com.nsu.capstone.verification.identity.RegistryMatchIdentity;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+
+/** 저작권 등록 정보 제출(04 §3). 검사 순서는 ADR music_upload/04 §8을 따른다. */
+@RequiredArgsConstructor
+class CopyrightRegistrations {
+
+    private final IdentityVerifications identities;
+
+    private final CopyrightRegistry registry;
+
+    private final MusicTransactions transactions;
+
+    private final MusicTable table;
+
+    private final Clock clock;
+
+    private final Duration writeWait;
+
+    MusicView submit(UUID artistId, String musicId, FormParts parts) {
+        UUID songId = UUID.fromString(musicId);
+        RegistrationForm form = RegistrationForm.parse(parts.read());
+        RegistryMatchIdentity.Named identity = namedIdentity(artistId);
+        EvidenceFormat format = certificateFormat(form.certificate());
+        MusicTable.OwnSong song = table.findOwnSong(artistId, songId).orElseThrow();
+        RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
+        Deadline deadline = Deadline.in(writeWait);
+        return transactions.write(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {
+            MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
+            ObjectKey certificate = ObjectKey.rightsEvidence(UUID.randomUUID());
+            scope.put(certificate, form.certificate(), format.getContentType());
+            table.recordRegistration(
+                    artist,
+                    new MusicTable.Registration(
+                            songId,
+                            form.number(),
+                            clock.instant(),
+                            identity.ref().verificationId(),
+                            certificate,
+                            found.source()));
+            return table.findOwnSong(artistId, songId).orElseThrow().view();
+        });
+    }
+
+    private RegistryMatchIdentity.Named namedIdentity(UUID artistId) {
+        if (identities.registryMatchIdentity(artistId) instanceof RegistryMatchIdentity.Named named) {
+            return named;
+        }
+        throw new IllegalStateException("이름이 있는 본인확인이 없다");
+    }
+
+    private static EvidenceFormat certificateFormat(IncomingFile certificate) {
+        try {
+            return EvidenceFormat.detect(certificate).orElseThrow();
+        } catch (IOException e) {
+            throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
+        }
+    }
+
+    /** 등록부를 조회해, 곡과 본인확인 이름에 맞는 레코드를 돌려준다. */
+    private RegistryLookup.Found matchedRecord(
+            RegistrationNumber number, MusicTable.OwnSong song, RegistryMatchIdentity.Named identity) {
+        if (registry.lookup(number) instanceof RegistryLookup.Found found
+                && RegistryMatch.isMatched(
+                        found.record(), new MusicTitle(song.view().title()), identity.name())) {
+            return found;
+        }
+        throw new IllegalStateException("등록부 대조를 통과하지 못했다");
+    }
+}

@@ -23,6 +23,16 @@ class MusicTable {
 
     private static final String SAME_FILE_UNIQUE_INDEX = "uk_music_artist_upload_sha256";
 
+    /** 곡 응답을 만드는 칸. 음원 상태는 revision 1의 것이다. */
+    private static final String SELECT_SONG = """
+            SELECT m.id, m.title, m.is_cover, m.is_own_composition, m.has_third_party_rights,
+                m.is_collectively_managed, m.rights_basis, m.rights_warranty_version,
+                m.registration_number IS NOT NULL AS is_registration_matched, m.registration_registry,
+                m.suspended_at IS NOT NULL AS is_suspended, m.created_at, r.processing_status
+            FROM music m
+            JOIN music_audio_revisions r ON r.music_id = m.id AND r.audio_revision = 1
+            """;
+
     private final JdbcClient jdbc;
 
     /** 잠금 없이 읽는다. 쓰기 트랜잭션은 계정 행을 잠그고 다시 확인한다. */
@@ -36,23 +46,43 @@ class MusicTable {
 
     /** 이 아티스트가 같은 파일로 만든, 삭제하지 않은 곡 */
     Optional<LiveUpload> findLiveUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256) {
-        return jdbc.sql("""
-                        SELECT m.id, m.title, m.is_cover, m.is_own_composition, m.has_third_party_rights,
-                            m.is_collectively_managed, m.rights_basis, m.rights_warranty_version,
-                            m.registration_number IS NOT NULL AS is_registration_matched, m.registration_registry,
-                            m.suspended_at IS NOT NULL AS is_suspended, m.created_at, r.processing_status
-                        FROM music m
-                        JOIN music_audio_revisions r ON r.music_id = m.id AND r.audio_revision = 1
-                        WHERE m.artist_id = :artistId AND m.upload_sha256 = :sha256 AND m.deleted_at IS NULL
-                        """)
+        return jdbc.sql(SELECT_SONG
+                        + "WHERE m.artist_id = :artistId AND m.upload_sha256 = :sha256 AND m.deleted_at IS NULL")
                 .param("artistId", artist.getArtistId())
                 .param("sha256", bytes(sha256))
                 .query((rs, rowNum) -> liveUpload(rs))
                 .optional();
     }
 
-    private LiveUpload liveUpload(ResultSet rs) throws SQLException {
-        MusicView view = new MusicView(
+    /** 이 아티스트가 올린, 삭제하지 않은 곡. 잠금 없이도 읽는다. 쓰기 트랜잭션은 잠금 안에서 다시 읽는다. */
+    Optional<OwnSong> findOwnSong(UUID artistId, UUID musicId) {
+        return jdbc.sql(SELECT_SONG + "WHERE m.id = :musicId AND m.artist_id = :artistId AND m.deleted_at IS NULL")
+                .param("musicId", musicId)
+                .param("artistId", artistId)
+                .query((rs, rowNum) -> new OwnSong(view(rs)))
+                .optional();
+    }
+
+    void recordRegistration(MusicTransactions.LockedMusicArtist artist, Registration registration) {
+        jdbc.sql("""
+                        UPDATE music
+                        SET registration_number = :number, registration_matched_at = :matchedAt,
+                            registration_identity_verification_id = :verificationId,
+                            registration_certificate_key = :certificateKey, registration_registry = :registry
+                        WHERE id = :musicId AND artist_id = :artistId
+                        """)
+                .param("number", registration.number().value())
+                .param("matchedAt", registration.matchedAt().atOffset(ZoneOffset.UTC))
+                .param("verificationId", registration.identityVerificationId())
+                .param("certificateKey", registration.certificateKey().getValue())
+                .param("registry", registration.source().name())
+                .param("musicId", registration.musicId())
+                .param("artistId", artist.getArtistId())
+                .update();
+    }
+
+    private static MusicView view(ResultSet rs) throws SQLException {
+        return new MusicView(
                 rs.getObject("id", UUID.class),
                 rs.getString("title"),
                 rs.getObject("is_cover", Boolean.class),
@@ -67,6 +97,10 @@ class MusicTable {
                 MusicView.AudioStatus.valueOf(rs.getString("processing_status")),
                 MusicView.timestamp(
                         rs.getObject("created_at", OffsetDateTime.class).toInstant()));
+    }
+
+    private LiveUpload liveUpload(ResultSet rs) throws SQLException {
+        MusicView view = view(rs);
         // 신고가 없는 곡(DEMO_SEED)은 동의 버전이 비어 있어 어떤 요청과도 같지 않다
         RightsDeclaration rights = new RightsDeclaration(
                 rs.getBoolean("is_cover"),
@@ -174,6 +208,18 @@ class MusicTable {
             Sha256 sha256,
             Instant createdAt,
             List<NewLicense> licenses) {}
+
+    /** 호출자의 삭제하지 않은 곡 */
+    record OwnSong(MusicView view) {}
+
+    /** 대조를 통과한 곡에 남기는 등록 칸 다섯 */
+    record Registration(
+            UUID musicId,
+            RegistrationNumber number,
+            Instant matchedAt,
+            UUID identityVerificationId,
+            ObjectKey certificateKey,
+            RegistrySource source) {}
 
     /** 곡과 함께 올리는 이용허락서 하나 */
     record NewLicense(UUID id, ObjectKey key, ContentVerdict.License content) {}
