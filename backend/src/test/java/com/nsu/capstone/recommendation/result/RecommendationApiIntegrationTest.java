@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
@@ -32,6 +33,15 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.recommendations").isEmpty());
 
         assertThat(savedResults()).isEqualTo(1);
+    }
+
+    @Test
+    void rejectsAnEventIdThatIsNotALowercaseUuid() throws Exception {
+        String eventId = registeredId(validBody());
+
+        generate(eventId.toUpperCase(Locale.ROOT))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_EVENT_ID"));
     }
 
     private ResultActions generate(String eventId) throws Exception {

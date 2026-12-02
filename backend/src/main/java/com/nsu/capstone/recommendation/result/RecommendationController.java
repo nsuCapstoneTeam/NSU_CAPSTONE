@@ -1,6 +1,9 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -16,12 +19,23 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class RecommendationController {
 
+    // EventController와 같은 규칙이다. 그 상수는 private이라 여기 따로 둔다.
+    private static final Pattern LOWERCASE_UUID =
+            Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+
     private final Recommendations recommendations;
 
     @PostMapping("/api/v1/events/{eventId}/recommendations")
     @ResponseStatus(HttpStatus.CREATED)
     public RecommendationResponse generate(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
         return RecommendationResponse.of(
-                recommendations.generate(UUID.fromString(eventId), UUID.fromString(jwt.getSubject())));
+                recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())));
+    }
+
+    private static UUID eventId(String value) {
+        if (!LOWERCASE_UUID.matcher(value).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_EVENT_ID);
+        }
+        return UUID.fromString(value);
     }
 }
