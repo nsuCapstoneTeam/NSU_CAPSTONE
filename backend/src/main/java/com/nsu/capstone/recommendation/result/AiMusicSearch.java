@@ -95,7 +95,9 @@ class AiMusicSearch {
         Duration limit = retryPolicy
                 .recheckLimit(elapsedSince(startedAt))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
-        recheck.stillSendable(limit);
+        if (!recheck.stillSendable(limit)) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
     }
 
     private static Duration elapsedSince(long startedAt) {

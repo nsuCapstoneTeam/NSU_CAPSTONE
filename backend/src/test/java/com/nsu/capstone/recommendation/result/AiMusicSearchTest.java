@@ -100,8 +100,22 @@ class AiMusicSearchTest {
         assertThat(ai.requests().get(1).body()).isEqualTo(ai.requests().get(0).body());
     }
 
+    @Test
+    void doesNotResendOnceASentSongCanNoLongerBeRecommended() {
+        ai.respond(503, error(true));
+        ai.respond(200, ranking(first, second));
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> false);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     private void assertFails(ErrorCode expected) {
-        assertThatThrownBy(() -> search.search(QUERY, List.of(first, second), limit -> true))
+        assertFails(expected, limit -> true);
+    }
+
+    private void assertFails(ErrorCode expected, AiMusicSearch.SendRecheck recheck) {
+        assertThatThrownBy(() -> search.search(QUERY, List.of(first, second), recheck))
                 .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
                         .isEqualTo(expected));
     }
