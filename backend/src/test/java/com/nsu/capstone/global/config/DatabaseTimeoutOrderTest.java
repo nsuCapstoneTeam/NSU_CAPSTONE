@@ -141,12 +141,14 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
-    void 마이그레이션에는_CONCURRENTLY를_쓰지_않고_주석_줄은_보지_않는다() {
-        assertThat(DatabaseTimeoutRules.violations(
-                        "V99__a.sql", "-- CONCURRENTLY는 런북으로\nCREATE INDEX CONCURRENTLY i ON t (c);"))
-                .singleElement()
-                .asString()
-                .contains("V99__a.sql", "CONCURRENTLY", ADR);
+    void 마이그레이션에는_CONCURRENTLY를_쓰지_않는다() {
+        assertSingleViolation("V99__a.sql", "CREATE INDEX CONCURRENTLY i ON t (c);", "CONCURRENTLY");
+    }
+
+    @Test
+    void 주석_줄의_CONCURRENTLY는_보지_않는다() {
+        assertThat(DatabaseTimeoutRules.violations("V99__a.sql", "-- CONCURRENTLY는 런북으로\nSELECT 1;"))
+                .isEmpty();
     }
 
     @Test
