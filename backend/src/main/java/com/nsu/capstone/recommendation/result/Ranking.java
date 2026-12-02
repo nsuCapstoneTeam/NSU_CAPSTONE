@@ -23,7 +23,7 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
         Map<UUID, EligibleMusic> sentById =
                 sent.stream().collect(Collectors.toMap(EligibleMusic::musicId, Function.identity()));
         List<RankedMusic> entries = wire.results().stream()
-                .map(result -> new RankedMusic(requireSent(sentById, result), result.musicSimilarity()))
+                .map(result -> new RankedMusic(requireSent(sentById, result), requireSimilarity(result)))
                 .toList();
         for (int index = 0; index < entries.size(); index++) {
             if (!Objects.equals(wire.results().get(index).rank(), index + 1)) {
@@ -42,6 +42,15 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
             throw new InvalidAiResponseException("AI 응답에 보내지 않은 곡이 있다");
         }
         return music;
+    }
+
+    private static double requireSimilarity(AiMusicSearch.WireResult result) {
+        Double similarity = result.musicSimilarity();
+        // NaN은 어떤 비교도 참이 아니라서 부정형으로 검사한다.
+        if (similarity == null || !(similarity >= 0 && similarity <= 100)) {
+            throw new InvalidAiResponseException("AI 응답의 musicSimilarity가 0~100 숫자가 아니다");
+        }
+        return similarity;
     }
 
     private static void requireResultVersion(String resultVersion) {

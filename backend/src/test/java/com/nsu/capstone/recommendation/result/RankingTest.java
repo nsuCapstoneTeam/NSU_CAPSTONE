@@ -86,6 +86,20 @@ class RankingTest {
         assertRejected(List.of(first, second), response(result(first, 2, 50), result(second, 1, 40)));
     }
 
+    @ParameterizedTest
+    @ValueSource(doubles = {-0.001, 100.001, Double.NaN, Double.POSITIVE_INFINITY})
+    void rejectsASimilarityOutsideZeroToHundred(double similarity) {
+        assertRejected(List.of(first), response(result(first, 1, similarity)));
+    }
+
+    @Test
+    void rejectsAMissingSimilarity() {
+        assertRejected(
+                List.of(first),
+                response(new AiMusicSearch.WireResult(
+                        first.musicId(), first.audioRevision(), 1, null, JsonNodeFactory.instance.nullNode())));
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }
