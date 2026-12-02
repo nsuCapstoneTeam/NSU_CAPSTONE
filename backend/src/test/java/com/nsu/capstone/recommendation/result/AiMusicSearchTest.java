@@ -314,6 +314,22 @@ class AiMusicSearchTest {
                 .doesNotContain("MARKER", first.musicId().toString(), QUERY.text());
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "MARKER-not-json",
+                "{\"resultVersion\":\"MARKER version\",\"results\":[]}",
+                "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"MARKER-id\"}]}"
+            })
+    void neverLogsWhatABrokenResponseContained(String body) {
+        ai.respond(200, body);
+
+        List<ILoggingEvent> events = logsOf(() -> assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+
+        assertThat(events).extracting(ILoggingEvent::getLevel).containsExactly(Level.WARN, Level.ERROR);
+        assertThat(everything(events)).doesNotContain("MARKER");
+    }
+
     private static List<ILoggingEvent> logsOf(Runnable work) {
         Logger logger = (Logger) LoggerFactory.getLogger(AiMusicSearch.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
