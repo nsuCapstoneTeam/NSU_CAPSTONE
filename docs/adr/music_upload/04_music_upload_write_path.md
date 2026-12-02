@@ -219,7 +219,7 @@ MusicView view = transactions.write(scope -> {
 | `server.tomcat.max-part-header-size` | `2KB`(기본 512B) | 긴 한글 파일 이름(UTF-8 3바이트)이 기본값에 걸리지 않게 한다 |
 | `server.tomcat.max-swallow-size` | `40MB`(기본 2MB. Boot의 MB는 MiB) | 요청 상한 36MiB보다 크다. 본문을 읽기 전에 거절해도 Tomcat이 남은 본문을 읽어 버린 뒤 닫아 응답이 전달된다(§11.2) |
 | `server.tomcat.max-http-form-post-size` | `64KB`(그대로) | Tomcat은 multipart의 텍스트 파트 합계에도 이 값을 쓴다. 넘으면 `400 VALIDATION_ERROR`(§7.4) |
-| 앞단 nginx(NSU-129) | 업로드 두 경로만 별도 location에서 `client_max_body_size 37m`. 그 밖 `/api/`는 `1m` 그대로(request_body_limit/00 Decision 9) | `1m`이면 1MiB가 넘는 음원이 nginx의 HTML `413`으로 막힌다. `37m`이면 36MiB 초과도 앱이 `413`으로 답한다 |
+| 앞단 nginx(NSU-129) | 업로드 두 경로만 별도 location에서 `client_max_body_size 37m`. 그 밖 `/api/`는 `1m` 그대로(request_body_limit/00 Decision 9) | `1m`이면 1MiB가 넘는 음원이 nginx의 HTML `413`으로 막힌다. `37m`이면 36MiB 초과도 앱이 `413`으로 답한다. 같은 두 location에 `proxy_read_timeout 150s`도 둔다(2026-12-03, 구현 리뷰 발견). 곡 쓰기는 S3 PUT 최대 6번(호출마다 재시도 포함 15초)으로 트랜잭션 수명 `music.transaction-timeout`(2분)까지 걸릴 수 있어, nginx 기본 60초면 nginx가 `504`로 끊은 뒤에도 서버는 커밋할 수 있고 화면은 결과를 모른다. 150초는 2분에 자리·허가 대기(각 3초)와 본문 수신 여유를 더한 값이다. `music.transaction-timeout`을 바꾸면 이 값도 함께 고친다 |
 
 - 설정은 `config/web.properties`에 둔다(ADR 00의 "`application.yml`"을 보정한다). `config/logging.properties`의 `spring.servlet.multipart.enabled=false` 줄과 그 주석을 지운다.
 - 곡 기능 설정(대기 상한, 자리 수, 등록부, 저장소)은 새 `config/music.properties`(`MusicProperties`)에 둔다. `MusicConfig`가 `@PropertySource("classpath:config/music.properties")`로 읽는다(`IdentityVerificationConfig`·`UserRequestLimitConfig`와 같은 방식). `application.properties`의 `spring.config.import`는 고치지 않는다.
