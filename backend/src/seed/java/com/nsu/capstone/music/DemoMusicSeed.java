@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.server.context.WebServerInitializedEvent;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.FileSystemResource;
@@ -99,14 +100,19 @@ public final class DemoMusicSeed {
             return 5;
         }
 
+        return create(context, input.email(), input.title(), Path.of(input.audio()));
+    }
+
+    /** 띄운 컨텍스트에서 곡 하나를 만들고 종료 코드를 돌려준다. */
+    static int create(ApplicationContext context, String email, String title, Path audio) {
         UUID artistId = context.getBean(JdbcClient.class)
                 .sql("SELECT id FROM users WHERE email = :email AND role = 'ARTIST'")
-                .param("email", input.email().strip().toLowerCase(Locale.ROOT))
+                .param("email", email.strip().toLowerCase(Locale.ROOT))
                 .query(UUID.class)
                 .single();
         UUID musicId;
         try {
-            musicId = createSong(context, artistId, MusicTitle.of(input.title()), Path.of(input.audio()));
+            musicId = createSong(context, artistId, MusicTitle.of(title), audio);
         } catch (BusinessException rejected) {
             log.error("시연 시드 곡을 만들지 못했다. 오류 코드: {}", rejected.getErrorCode());
             return 3;
@@ -117,7 +123,7 @@ public final class DemoMusicSeed {
         return 0;
     }
 
-    private static UUID createSong(ConfigurableApplicationContext context, UUID artistId, MusicTitle title, Path path) {
+    private static UUID createSong(ApplicationContext context, UUID artistId, MusicTitle title, Path path) {
         MusicProperties properties = context.getBean(MusicProperties.class);
         AudioInspector inspector = new AudioInspector(new Mp3FrameMeter(
                 Math.toIntExact(properties.audio().maxId3v2Size().toBytes())));
@@ -131,6 +137,11 @@ public final class DemoMusicSeed {
         } catch (IOException e) {
             throw new UncheckedIOException("MP3 파일을 읽지 못했다", e);
         }
+        UploadPolicy policy = new UploadPolicy(
+                properties.audio().minDuration(),
+                properties.audio().maxDuration(),
+                properties.license().maxSize().toBytes());
+        RightsSuspensionRecords suspensions = context.getBean(RightsSuspensionRecords.class);
         JdbcClient jdbc = context.getBean(JdbcClient.class);
         MusicTable table = context.getBean(MusicTable.class);
         UUID musicId = context.getBean(UuidV7Generator.class).generate();
@@ -139,8 +150,15 @@ public final class DemoMusicSeed {
         return context.getBean(MusicTransactions.class)
                 .write(Deadline.in(properties.writeWait()), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
                     MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
-                    if (table.findLiveUpload(artist, sha256).isPresent()) {
-                        throw new BusinessException(ErrorCode.MUSIC_ALREADY_UPLOADED);
+                    // 신고가 없는 요청은 어떤 곡의 업로드와도 같지 않아, 같은 파일의 곡이 있으면 거절이다
+                    UploadDecision decision = policy.decide(
+                            table.findLiveUpload(artist, sha256).map(MusicTable.LiveUpload::upload),
+                            suspensions.isRecorded(artistId, sha256),
+                            table.countLiveSongs(artist),
+                            new UploadFingerprint(title, null, List.of()),
+                            new ContentVerdict.Accepted(audio, List.of()));
+                    if (decision instanceof UploadDecision.Reject rejected) {
+                        throw new BusinessException(rejected.error());
                     }
                     UUID owner = artist.getArtistId();
                     ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
