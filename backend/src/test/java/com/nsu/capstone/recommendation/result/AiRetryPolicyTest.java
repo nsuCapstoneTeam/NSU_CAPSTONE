@@ -104,6 +104,20 @@ class AiRetryPolicyTest {
                 .isEqualTo(new AiRetryPolicy.Decision.TimedOut());
     }
 
+    @Test
+    void limitsTheRecheckToWhatLeavesRoomForAnotherAttempt() {
+        assertThat(policy.recheckLimit(seconds(9))).contains(seconds(2));
+        assertThat(policy.recheckLimit(seconds(12))).contains(seconds(1));
+        assertThat(policy.recheckLimit(seconds(13))).isEmpty();
+        assertThat(policy.recheckLimit(seconds(14))).isEmpty();
+    }
+
+    @Test
+    void resendsAfterTheRecheckOnlyIfAWholeAttemptStillFits() {
+        assertThat(policy.fitsAnotherAttempt(seconds(13))).isTrue();
+        assertThat(policy.fitsAnotherAttempt(seconds(13).plusMillis(1))).isFalse();
+    }
+
     private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
         return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
     }

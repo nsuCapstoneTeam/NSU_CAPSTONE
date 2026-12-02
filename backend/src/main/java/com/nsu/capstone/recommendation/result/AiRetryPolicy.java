@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.Set;
 
 /** AI 곡 검색의 재시도 분류와 전체 마감 예산(서버 협의 010, 02 §5.4). 시간은 모두 첫 전송부터 잰 경과 시간이다. */
@@ -41,6 +42,19 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
             return new Decision.Unavailable();
         }
         return new Decision.Resend(wait);
+    }
+
+    /** 대기 뒤 다시 보내기 전 확인에 줄 시간. 비어 있으면 확인도 재전송도 하지 않는다. */
+    Optional<Duration> recheckLimit(Duration elapsed) {
+        Duration spare = totalTimeout.minus(elapsed).minus(attemptTimeout());
+        if (!spare.isPositive()) {
+            return Optional.empty();
+        }
+        return Optional.of(spare.compareTo(recheckTimeout) < 0 ? spare : recheckTimeout);
+    }
+
+    boolean fitsAnotherAttempt(Duration elapsed) {
+        return elapsed.plus(attemptTimeout()).compareTo(totalTimeout) <= 0;
     }
 
     private static Duration requestedWait(Failure failure) {
