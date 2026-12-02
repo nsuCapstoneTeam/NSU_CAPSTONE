@@ -33,7 +33,8 @@
    | 외부 계정 쓰기 | 잠금 3초(`SET LOCAL`) | `503 EXTERNAL_ACCOUNT_BUSY` | external_links/00 |
    | 아티스트 프로필 쓰기 | 잠금 3초 | `503 ARTIST_PROFILE_BUSY` | artist_profile/00 |
    | 아티스트 일정 쓰기 | 잠금 3초 | `503 ARTIST_SCHEDULE_BUSY` | artist_schedule/00 |
-   | 마이그레이션 V6~V15 | 잠금 3초 | 앱 시작 실패 | 각 파일 머리말 |
+   | 공개 행사 댓글 쓰기·수정·삭제 | 잠금 3초(`SET LOCAL`) | `503 COMMENT_BUSY` | event_comments/00. 조회는 경로별 상한 없이 전역 10초·30초를 받는다 |
+   | 마이그레이션 V6~V16 | 잠금 3초 | 앱 시작 실패 | 각 파일 머리말 |
    | 런북(운영자 psql, `docs/runbook` 전부) | 잠금 5초 | 운영자가 다시 실행 | artist_trust_architecture/10, external_links/00. NSU-80이 머지되면 운영자 키 런북(`admin_operator_keys.md`, 잠금 5초)이 더해진다 |
 
    - 첫째 순서를 어기면 잠금 대기가 `55P03`(lock timeout) 대신 `57014`로 끝나고, 위 표의 `503`이 `500`으로 바뀐다. PostgreSQL 문서도 `statement_timeout`이 `lock_timeout` 이하이면 `lock_timeout`이 의미 없다고 쓴다.
