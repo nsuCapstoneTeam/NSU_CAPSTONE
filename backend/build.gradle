@@ -81,6 +81,8 @@ tasks.named('test') {
 		.withPathSensitivity(PathSensitivity.RELATIVE)
 		.withPropertyName('evidenceVerificationRunbook')
 	inputs.dir('../docs/runbook').withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName('runbooks')
+	// 개발자 환경의 SPRING_FLYWAY_URL 같은 값이 테스트 컨텍스트의 Flyway를 외부 DB로 보내지 못하게 한다.
+	environment.keySet().removeIf { it.startsWith('SPRING_FLYWAY_') }
 }
 
 spotless {

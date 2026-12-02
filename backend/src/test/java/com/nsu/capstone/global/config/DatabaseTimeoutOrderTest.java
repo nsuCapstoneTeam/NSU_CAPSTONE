@@ -133,6 +133,13 @@ class DatabaseTimeoutOrderTest {
         assertThat(Files.readString(Path.of("build.gradle"))).contains("inputs.dir('../docs/runbook')");
     }
 
+    /** SPRING_FLYWAY_URL 같은 환경 변수가 테스트 컨텍스트의 Flyway를 외부 DB로 보내지 못하게 한다. */
+    @Test
+    void test_JVM에는_SPRING_FLYWAY_환경_변수를_넘기지_않는다() throws IOException {
+        assertThat(Files.readString(Path.of("build.gradle")).lines().map(String::strip))
+                .contains("environment.keySet().removeIf { it.startsWith('SPRING_FLYWAY_') }");
+    }
+
     @Test
     void 마이그레이션에는_CONCURRENTLY를_쓰지_않고_주석_줄은_보지_않는다() {
         assertThat(DatabaseTimeoutRules.violations(
