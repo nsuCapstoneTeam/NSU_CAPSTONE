@@ -32,7 +32,7 @@
 | 생성 | `POST /api/v1/events/{eventId}/recommendations` → `201 Created`, 본문은 §2 |
 | 다시 보기 | `GET /api/v1/events/{eventId}/recommendations/latest` → `200 OK`, 본문은 §2 |
 | 입력 | 등록된 행사의 저장된 정보(SSOT `AI-MATCH-050`). 요청 본문은 없다([03 §8](./03_events.md#8-추천-요청과의-연동-nsu-58)) |
-| 호출 권한 | 그 행사를 등록한 EVENT_PARTNER만 (생성·다시 보기 모두). 다른 사용자는 행사를 볼 수 있으면 `403`, 볼 수 없으면 `404`(§5) |
+| 호출 권한 | 그 행사를 등록한 EVENT_PARTNER만 (생성·다시 보기 모두). 다른 사용자는 PUBLIC 행사면 `403`, PRIVATE 행사면 03 §4의 조건에 맞아도 `404`(§5) |
 | 행사 상태 | 취소한 행사는 `409 EVENT_CANCELLED`, 시작 시각이 지난 행사는 `409 EVENT_ALREADY_STARTED`로 생성을 거절한다. 다시 보기와 재생 주소는 허용한다([03 §5.2](./03_events.md#52-시작-시각-기준-잠금)) |
 | 결과 | 저장한다. 같은 행사의 추천 결과를 다시 볼 수 있다(§4) |
 | 다시 보기 범위 | 그 행사의 가장 최근 추천 결과만 조회한다 |
@@ -300,8 +300,8 @@ Authorization: Bearer {accessToken}
 | 상황 | 응답 |
 |---|---|
 | 로그인하지 않음 | `401 AUTHENTICATION_REQUIRED` |
-| 행사가 없거나 호출자가 볼 수 없는 PRIVATE 행사 | `404 EVENT_NOT_FOUND` |
-| 호출자가 볼 수 있는 행사지만 그 행사를 등록한 EVENT_PARTNER가 아님 | `403 ACCESS_DENIED` |
+| 행사가 없음, 또는 등록자가 아닌 사용자의 PRIVATE 행사(03 §4의 조건에 맞아도) | `404 EVENT_NOT_FOUND` |
+| 등록자가 아닌 사용자의 PUBLIC 행사 | `403 ACCESS_DENIED` |
 | `recommendationId`가 그 행사의 추천 결과가 아님(추천을 한 번도 받지 않은 행사 포함) | `404 RECOMMENDATION_NOT_FOUND` |
 | `recommendationId`가 그 행사의 최신 추천 결과가 아님 | `409 RECOMMENDATION_OUTDATED` |
 | 곡이 그 추천 결과에 없거나, 발급 시점에 다시 보기에서 빠지는 곡(§4.2) | `404 MUSIC_NOT_FOUND` |
@@ -389,8 +389,8 @@ Authorization: Bearer {accessToken}
 | 생성 횟수 제한을 넘음(잠금을 얻은 뒤 검사) | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After` 헤더. AI를 호출하지 않는다 (§5.2) |
 | 저장할 때 다시 센 횟수가 제한을 넘음(잠금이 저장 전에 만료된 경우) | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After` 헤더. AI는 이미 호출했고, 결과는 저장하지 않는다 (§5.2) |
 | 로그인하지 않음 | `401`, `code: AUTHENTICATION_REQUIRED` |
-| 행사가 없거나, 호출자가 볼 수 없는 PRIVATE 행사 (생성·다시 보기) | `404`, `code: EVENT_NOT_FOUND` |
-| 호출자가 볼 수 있는 행사지만 그 행사를 등록한 EVENT_PARTNER가 아님 | `403`, `code: ACCESS_DENIED` |
+| 행사가 없음, 또는 등록자가 아닌 사용자의 PRIVATE 행사(03 §4의 조건에 맞아도) (생성·다시 보기) | `404`, `code: EVENT_NOT_FOUND` |
+| 등록자가 아닌 사용자의 PUBLIC 행사 | `403`, `code: ACCESS_DENIED` |
 | 취소한 행사로 생성 | `409`, `code: EVENT_CANCELLED` ([03 §5.2](./03_events.md#52-시작-시각-기준-잠금)) |
 | 시작 시각이 지난 행사로 생성 | `409`, `code: EVENT_ALREADY_STARTED` |
 | 생성하는 동안 행사가 삭제됨 | 결과는 저장하고 `404`, `code: EVENT_NOT_FOUND` ([03 §8.4](./03_events.md#84-생성하는-동안-행사가-바뀔-때)). 단, 저장 직전 횟수 재확인에서 한도를 넘으면 저장하지 않고 `429`가 먼저다 |

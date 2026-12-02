@@ -619,8 +619,8 @@ AI 서버의 응답을 기다리는 동안 등록자가 행사를 고치거나 �
 | 본문·파라미터 검증 실패. 형식·필수·길이·범위, 목록에 없는 코드(`mood`·`tempo`·`vocal`의 빈 문자열·소문자 포함), 종료 ≤ 시작, 24시간 초과, 공연시간 초과, 예산 최소 > 최대, 장르 0개·4개 이상·중복, 정수 필드의 소수. 등록의 `Idempotency-Key`가 없거나 형식이 틀림(따옴표로 감싼 값 포함) | 400 | `VALIDATION_ERROR` |
 | JSON 문법 오류, 필드 타입으로 바꿀 수 없는 값(정수 필드에 `"abc"` 등)이라 역직렬화가 실패함 | 400 | 없음. Spring 표준 `ProblemDetail`(ADR-007 §4.4) |
 | 등록·수정한 값의 시작이 지금과 같거나 지금보다 앞섬(시작 ≤ 지금) | 400 | `EVENT_START_IN_PAST` |
-| ARTIST의 등록·내 행사 목록. 볼 수 있는 행사를 등록자가 아닌 사람이 수정·취소·삭제 | 403 | `ACCESS_DENIED` |
-| 행사가 없음, 삭제됨, 볼 수 없는 PRIVATE(§4의 조건에 맞지 않음). 같은 멱등 키로 다시 보낸 등록인데 그 키로 만든 행사를 삭제함 | 404 | `EVENT_NOT_FOUND` |
+| ARTIST의 등록·내 행사 목록. 등록자가 아닌 사람의 PUBLIC 행사 수정·취소·삭제·추천 생성 | 403 | `ACCESS_DENIED` |
+| 행사가 없음, 삭제됨. 상세 조회에서 §4의 조건에 맞지 않는 사용자의 PRIVATE. 등록자가 아닌 사람의 PRIVATE 수정·취소·삭제·추천 생성(§4 조건에 맞아도, [ADR 06](../adr/event_management/06_private_event_access_policy.md) 결정 15). 같은 멱등 키로 다시 보낸 등록인데 그 키로 만든 행사를 삭제함 | 404 | `EVENT_NOT_FOUND` |
 | 시작한 행사의 수정·취소·추천 생성 | 409 | `EVENT_ALREADY_STARTED` |
 | 취소한 행사의 수정·추천 생성 | 409 | `EVENT_CANCELLED` |
 | 같은 `Idempotency-Key`로 먼저 저장한 등록과 다른 본문을 보냄(§5.3.1) | 422 | `IDEMPOTENCY_KEY_REUSED` |
