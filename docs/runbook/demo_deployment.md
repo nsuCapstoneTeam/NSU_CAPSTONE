@@ -18,7 +18,7 @@
 
 업로드([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절, [04 §2.2](../api/04_music.md)), 아티스트 프로필([09](../api/09_artist_profile.md)), 일정([11](../api/11_artist_schedules.md)) 쓰기 API는 시연 쓰기 차단 필터(NSU-158) 전에는 외부에서 접속할 수 있는 서버에 배포하지 않는다. 업로드 문서는 이 시점을 "NSU-129가 끝나기 전"이라고 적었는데, 그 필터는 2026-11-18에 NSU-158로 나뉘었다. NSU-158은 §4의 한 조건이다.
 
-시연 서버는 **AWS 서버를 외부에서 접속할 수 없게 띄운다**(2026-12-02 사용자 결정, 지휘 세션 전달). 이 형태면 12-11 리허설과 12-12 시연은 관문 A를 지나지 않아도 되고, 청중은 발표 화면으로 본다. "접속할 수 없다"는 팀 밖의 사람이 접속할 수 없다는 뜻이다. 발표장 공용망의 IP 대역을 통째로 허용해 청중도 접속할 수 있으면 여기에 들지 않는다. 막는 방법(보안 그룹, VPN, SSH 터널 등)은 NSU-150~152가 정하고 N5로 확인한다. NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다.
+시연 서버는 **AWS 서버를 외부에서 접속할 수 없게 띄운다**(2026-12-02 사용자 결정, 지휘 세션 전달). 이 형태면 12-11 리허설과 12-12 시연은 관문 A를 지나지 않아도 되고, 청중은 발표 화면으로 본다. "접속할 수 없다"는 팀 밖의 사람이 접속할 수 없다는 뜻이다. 접속은 IP 주소나 네트워크 위치가 아니라 팀원만 가진 자격으로 허용한다. 발표장 공용 Wi-Fi에서는 청중과 발표자의 공인 IP가 같을 수 있기 때문이다. 어떤 도구(VPN, 인증하는 터널이나 접근 프록시 등)를 쓸지는 NSU-150~152가 정하고 N5로 확인한다. NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다.
 
 ## 2. 배포 요구사항
 
@@ -32,7 +32,7 @@
 | N2 | `SERVER_FORWARD_HEADERS_STRATEGY=framework`와 [forwarded-headers.conf](../../backend/deploy/nginx/forwarded-headers.conf). 알 수 없는 Host 거절, backend 직접 접근 차단 | [backend README "프록시 IP 신뢰 경계"](../../backend/README.md#프록시-ip-신뢰-경계) | NSU-152 | README의 "배포 전" 확인 전부. 한 항목이라도 미확인이면 공개 가입을 열지 않는다 | |
 | N3 | `OAUTH_BINDING_COOKIE_SECURE=true`. OAuth redirect URI와 `OAUTH_FRONTEND_REDIRECT_URI`는 시연 서버 HTTPS 주소 | ADR 00 "공개 시작 조건" | NSU-151·152 | 제공자를 켰으면 `GET /api/v1/auth/oauth/authorization/{provider}`를 브라우저로 열고 제공자 로그인 뒤 돌아온 결과 주소가 시연 서버의 HTTPS 주소인지 본다. 서버 모드 화면에는 OAuth 가입·로그인이 없어(`startOAuth`가 `OAUTH_NOT_READY`) 가입·로그인 완료는 보지 않는다. 켜지 않았으면 해당 없음 | |
 | N4 | `/api/`는 `client_max_body_size 1m`, `client_body_timeout 10s`(권장). 업로드 두 경로만 별도 location에서 `37m` | [backend README "요청 본문 크기 상한"](../../backend/README.md#요청-본문-크기-상한-nsu-174), NSU-89 설계 ADR `music_upload/04` §7.1(미머지, 머지 뒤 다시 확인) | NSU-152 | 토큰 없이 2MiB 파일을 업로드 두 경로에 보내면 앱의 JSON `401`이 온다(nginx HTML `413`이 아니다). 아직 실행해 보지 않았다 | |
-| N5 | 관문 A를 지나기 전에는 네트워크에서 팀 밖의 접속을 막는다 | 이 문서 §1, [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 시작 조건" | NSU-151·152 | 팀이 허용하지 않은 네트워크(예: 허용 목록에 없는 휴대폰 데이터)에서 시연 서버의 화면과 가입 API에 연결되지 않는다 | |
+| N5 | 관문 A를 지나기 전에는 팀원만 가진 자격(VPN, 인증하는 터널이나 접근 프록시, 클라이언트 인증서 등)이 있는 기기만 접속한다. IP 주소나 네트워크 위치만으로 허용하지 않는다. 자격이 있는 발표자는 시연 서버의 HTTPS 호스트 이름으로 접속한다(포트 포워딩으로 주소가 `localhost`가 되면 OAuth redirect, `Secure` 쿠키, 본인확인 창의 동작이 달라질 수 있다). HTTP Basic 인증은 앱의 `Authorization: Bearer`와 같은 헤더를 써서 자격으로 쓰지 않는다 | 이 문서 §1, [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 시작 조건" | NSU-151·152 | (1) 발표자와 같은 네트워크에 있는 자격 없는 기기가 시연 서버의 화면과 가입 API에 닿지 않는다. (2) 팀 밖 네트워크(예: 휴대폰 데이터)의 자격 없는 기기도 닿지 않는다. (3) 자격이 있는 발표자 기기는 시연 호스트 이름으로 화면을 연다. 12-12에는 발표장 네트워크에서 다시 본다(§3.3) | |
 
 ### 2.2 로그
 
@@ -52,6 +52,7 @@
 |---|---|---|---|---|---|
 | D1 | Redis `maxmemory 256mb`(`REDIS_MAXMEMORY`), `noeviction`. 영속화를 끈다: `--save ''`, `--appendonly no`, 데이터를 남기는 볼륨·자동 백업 없음. 저장소의 `backend/compose.yaml`은 로컬용이라 영속화를 끄지 않는다 | [가입 계약 §1.4](../api/signup-terms-and-send-limits.md), [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | `CONFIG GET`으로 `maxmemory`, `maxmemory-policy`, `save`(빈 값), `appendonly`(`no`)를 본다. 데이터 폴더에 `dump.rdb`·`appendonlydir`이 없다. 시드를 넣기 전에 backend를 멈추고 확인용 키를 하나 넣은 뒤 Redis를 다시 시작하면 그 키가 없다 | |
 | D2 | S3 비공개 버킷과 IAM(`private/ai-samples/`·`private/rights-evidence/`에 `PutObject`·`DeleteObject`, 서류 읽기 권한 없음). `storage.enabled=true`. **버킷·IAM·비용은 만들기 전에 사람 승인** | NSU-89 설계 ADR `music_upload/04` Consequences(미머지). 설정 이름은 NSU-89 PR의 backend README를 따른다 | NSU-151 | 리허설: 3단계 업로드 `201` 뒤 객체가 있다 | |
+| D3 | Redis는 backend만 접속한다. 인터넷에 여는 포트를 두지 않고(같은 호스트 안 네트워크나 사설 네트워크·보안 그룹) 비밀번호를 둔다(backend `SPRING_DATA_REDIS_PASSWORD`, 값은 S3처럼 보관). Redis에 컨테이너 재시작 정책을 두지 않는다 | [로그인 토큰 계약](../api/07_auth_tokens.md) 2절, [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | 서버 밖에서 Redis 포트에 연결되지 않는다. 비밀번호 없이 보낸 `PING`이 `NOAUTH`로 거절된다. 로그인 응답에 Refresh Token이 있다. Redis 프로세스를 멈추면 저절로 다시 뜨지 않는다 | |
 
 ### 2.4 설정과 비밀 값
 
@@ -60,7 +61,7 @@
 | S1 | `APP_ENVIRONMENT=DEMO`, `SPRING_PROFILES_ACTIVE=demo`(이전 버전 롤백용) | [backend README "실명 본인확인 설정"](../../backend/README.md#실명-본인확인-설정-nsu-105), NSU-129 본문 | NSU-151 | 서버가 뜬다 | |
 | S2 | `IDENTITY_VERIFICATION_PROVIDER=PORTONE_TEST`, `PORTONE_*` 다섯 값, `IDENTITY_NAME_ENCRYPTION_KEY`. 채널 검사에 쓰는 값(`pgProvider`·`pgMerchantId`)은 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "출처 결정" | 같은 README 절 | NSU-151 | 아래 PortOne 조회가 `404`. 리허설: KCP 테스트 본인확인 한 건 | |
 | S3 | 비밀 값은 AWS Systems Manager Parameter Store 표준 SecureString에 둔다. 저장소·문서·Slack·로그·이미지에 남기지 않는다 | [ADR 01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "이름 암호화 키" | NSU-151 | NSU-151 AC | |
-| S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 가입 화면의 `REQUIRED_TERM_VERSIONS`와 **같은 배포**로 낸다. 값 형식은 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1` | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md) | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
+| S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 값은 배포 커밋의 `frontend/src/features/auth/signup-terms.js`에 있는 `id:버전` 네 쌍이다(처음 값 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 약관 본문이 바뀐 커밋은 버전이 올라가므로 화면과 이 값을 **같은 배포**로 낸다 | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md), [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
 | S5 | `music.registry.provider=DEMO`와 가상 값 속성 4개(`music.registry.demo.registration-number`·`.classification`·`.title`·`.holder-name`). 환경 변수 이름은 NSU-129 본문의 `MUSIC_REGISTRY_DEMO_*`이고, NSU-89 PR의 backend README로 다시 확인한다. 번호는 `DEMO-`로 시작, `.classification`은 문자열 `음악` 하나(앞뒤 공백을 지우고 NFC로 맞춰 비교한다. 다른 값이면 서버가 시작하지 않는다), 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-151 | 서버가 뜬다. 리허설: 대본 4단계가 통과한다 | |
 | S6 | `VERIFICATION_SLACK_WEBHOOK_URL` | [backend README "가입 인증 알림과 시간 설정"](../../backend/README.md#가입-인증-알림과-시간-설정) | NSU-151 | 설정 값이 들어 있다. 리허설: 80% 알림이 `#dev`에 한 번 온다(§3.2) | |
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
@@ -93,7 +94,7 @@ A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. �
 |---|---|---|---|---|---|
 | F1 | 시연 서버 화면은 `VITE_AUTH_API=server`로 빌드한다. 설정이 없거나 `demo`면 화면이 API를 부르지 않는 체험 모드로 돈다 | [frontend/.env.example](../../frontend/.env.example), `auth-api.js`의 `AUTH_API_MODE` | NSU-152 | 가입 화면에 "체험 모드예요" 안내가 없고 가입 요청이 `/api`로 나간다 | |
 | F2 | 빌드한 화면(`frontend/dist`)은 nginx가 `/api`와 같은 출처로 내보내고, 모든 화면 주소에 `index.html`을 돌려준다. 다른 출처에서 내보내지 않는다(`routes.js` 주석이 적은 `frontend/vercel.json`은 저장소에 없다) | [routes.js](../../frontend/src/routes.js) 주석, ADR 00 "공개 시작 조건" | NSU-152 | `/signup/artist`에서 새로고침해도 화면이 보인다 | |
-| F3 | 서버를 외부에 열 때는 약관·처리방침의 자리표시자를 모두 채운 커밋이 배포돼 있어야 한다. 팀만 접속하는 동안에는 남아 있어도 된다. AWS 리전이 국외면 `overseas-transfer` 약관과 처리방침에 더한다 | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-129(값), NSU-152(배포) | 아래 첫 명령이 성공한다. 공개 전: 둘째 명령의 결과가 0줄이다 | |
+| F3 | 서버를 외부에 열 때는 약관·처리방침의 자리표시자를 모두 채운 커밋이 배포돼 있어야 한다. 팀만 접속하는 동안에는 남아 있어도 된다. 자리표시자를 채우면 약관 버전이 오른다(S4). AWS 리전이 국외면 `overseas-transfer` 약관과 처리방침에 더한다 | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-129(값), NSU-152(배포) | 아래 첫 명령이 성공한다. 공개 전: 둘째 명령의 결과가 0줄이다 | |
 | F4 | 화면은 사용자가 아무것도 하기 전에 시연 서버 밖으로 요청하지 않는다(글꼴을 같은 출처에서 낸다) | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 7번 | NSU-129(화면), NSU-152(배포) | 새 브라우저에서 첫 화면, `/signup/artist`, `/privacy`를 열 때 개발자 도구 Network에 시연 서버가 아닌 주소가 없다 | |
 
 F3 확인 명령. 첫 줄이 실패하면 가입 화면이 아직 계약을 따르지 않는 커밋이다. 둘째 줄은 서버를 외부에 열기 전에 결과가 0줄이어야 한다.
@@ -126,7 +127,7 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 ### 3.2 리허설 순서
 
 1. 시드로 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다.
-2. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인(S2), 3단계 업로드 뒤 S3 객체(D2), 4단계(S5)가 배포 설정의 확인이다. 예비 계정 A'로 바꿔 3·5단계를 한 번 해 본다.
+2. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인(S2), 3단계 업로드 뒤 S3 객체(D2), 4단계(S5)가 배포 설정의 확인이다. 이어서 새 시드와 새 터미널로, 2단계를 할 수 없다고 보고 0 → 1 → "예비 계정 A'로 바꾸기" → 3 → 4 → 5를 한 번 해 본다.
 3. 80% Slack 알림(S6)을 확인한다. `auth.signup-verification.email-daily-limit`을 잠시 낮추고 backend를 재시작해 팀 메일로 코드를 보낸 뒤, 값을 되돌리고 다시 재시작한다.
 4. 대본의 "리허설 완료 기준"을 확인하고, §2의 결과 칸을 채워 NSU-129에 남긴다.
 
@@ -134,6 +135,8 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 
 - A·A'·B를 새로 만든다. 리허설에서 본인확인한 A와 일치를 마친 B는 다시 쓰지 않는다.
 - 새 터미널에서 시작한다.
+- 발표장 네트워크에서 N5의 (1)·(3)을 다시 보고, 발표자 기기에서 본인확인 창이 열리는지 본다.
+- Redis 확인용 키가 있는지 본다(§3.4 "Redis 재가동 절차"). 없으면 그 절차부터 한다.
 - 한 IP에서 여러 명이 가입하면(서버를 외부에 연 경우) 한도를 올리고 서버를 다시 시작한다. 괄호는 시간당 기본값이다: `SIGNUP_SESSION_HOURLY_LIMIT`(30), `auth.signup-verification.ip-hourly-limit`(20), `auth.signup-verification.ip-email-hourly-limit`(10), `LOGIN_HOURLY_LIMIT`(30), `OAUTH_HOURLY_LIMIT`(30).
 - 서버 전체 이메일은 하루 80회다(Resend Free 하루 100통보다 작게 둔 값). 더 필요하면 요금제를 먼저 바꿔야 하고, 유료라 사람 승인이 필요하다.
 
@@ -145,7 +148,20 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 
 Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인은 된다.
 
-Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송 한도 카운터가 모두 사라진다(영속화를 끈다, D1). 사용자는 다시 로그인하고 가입은 처음부터 한다. 서버의 하루 발송 카운터도 0이 되므로 Resend·CoolSMS 대시보드에서 그날 발송 수를 본다. 시연 중에는 Redis를 다시 시작하지 않는다.
+Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송 한도 카운터가 모두 사라진다(영속화를 끈다, D1. 전체 목록은 [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md)). 사용자는 다시 로그인하고 가입은 처음부터 한다. 시연 중에는 Redis를 다시 시작하지 않고 대본의 "예비 경로"를 따른다.
+
+#### Redis 재가동 절차
+
+Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서를 따른다. 서버의 하루 발송 카운터가 0부터 다시 시작하기 때문이다. 아직 실행해 보지 않았다.
+
+1. backend를 멈춘다. 절차가 끝날 때까지 서비스가 멈춘다.
+2. Redis를 켜고 확인용 키를 만료 없이 넣는다(`SET ops:restart-marker 1`).
+3. Resend와 CoolSMS 대시보드에서 지금 창의 발송 수를 센다. 이메일 창은 09:00(KST)부터, 문자 창은 0시(KST)부터다. 그 창에 보낸 적이 없는 첫 배포면 0이다.
+4. 남은 수(이메일 80, 문자 300에서 센 값을 뺀다)가 1 이상인 채널은 `auth.signup-verification.email-daily-limit`·`sms-daily-limit`을 남은 수로 두고 켠다. 남은 수가 0 이하이거나 셀 수 없는 채널은 끈다(`RESEND_ENABLED=false`, `SOLAPI_ENABLED=false`. 발송이 `503`이다). 한도에는 0을 넣을 수 없다.
+5. 4의 설정으로 backend를 켠다.
+6. 한도를 줄였거나 끈 채널은 그 채널의 다음 창이 시작되면 원래 값으로 돌리고 backend를 다시 시작한다.
+
+`EXISTS ops:restart-marker`가 0이면 이 절차를 거치지 않은 재시작이 있었던 것이다. 1번부터 한다.
 
 ## 4. 서버를 외부에 열기 전(공개 시작 조건)
 
@@ -157,7 +173,7 @@ Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송
 | OAuth `state`를 시작 브라우저에 묶기 | NSU-142, 배포 설정 N1~N3 | 구현 머지, 배포 확인 전 |
 | 발송 한도, 세션 생성·OAuth·로그인 요청 제한, 80% 알림 | NSU-123, 설정 S6 | 구현 머지, 배포 확인 전 |
 | 본인확인 요청 제한 | NSU-105(NSU-177이 장치를 옮기는 중) | 구현 머지, 배포 확인 전 |
-| Redis `maxmemory`·`noeviction`, 영속화 끔 | D1 | 확인 전 |
+| Redis `maxmemory`·`noeviction`, 영속화 끔, 접근 통제 | D1·D3 | 확인 전 |
 | 신뢰 프록시의 클라이언트 IP, 직접 접근 차단, OAuth HTTPS redirect | N2·N3 | 확인 전 |
 | 시드 계정의 무작위 비밀번호 | A2 | 시드 미작성 |
 | 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구와 가입 화면은 NSU-129 | 설계([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)), 화면 미구현(§3.1) |

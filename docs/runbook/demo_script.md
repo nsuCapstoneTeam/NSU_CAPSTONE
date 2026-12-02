@@ -83,15 +83,8 @@ api() {
   local token=$1; shift
   curl -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
 }
-```
 
-## 1. 본인확인 전: A는 PRIVATE 행사를 못 보고 곡을 못 올린다
-
-```bash
-read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
-
-api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 404 EVENT_NOT_FOUND
-
+# 여러 단계에서 쓰는 함수다. 값은 부를 때 읽는다.
 upload_a() {
   api "$A_TOKEN" -X POST "$BASE/api/v1/me/music" \
     -F "file=@$A_SONG;type=audio/mpeg" \
@@ -103,6 +96,19 @@ upload_a() {
     --form-string 'isRightsWarranted=true' \
     --form-string "rightsWarrantyVersion=$WARRANTY_VERSION"
 }
+trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST는 자기 것만 볼 수 있다
+  curl -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$1") \
+    "$BASE/api/v1/artists/$2/trust-profile" | jq .verifications
+}
+```
+
+## 1. 본인확인 전: A는 PRIVATE 행사를 못 보고 곡을 못 올린다
+
+```bash
+read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
+
+api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 404 EVENT_NOT_FOUND
+
 upload_a                                                      # 403 IDENTITY_VERIFICATION_REQUIRED, 곡은 생기지 않는다
 ```
 
@@ -157,6 +163,11 @@ upload_a                                                      # 201, rights.basi
 
 ```bash
 read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL" && B_TOKEN=$TOKEN && B_ID=$USER_ID
+```
+
+5단계는 위 줄의 `B_ID`를 쓴다. 아래는 곡마다 한 번만 실행한다.
+
+```bash
 read -r -p 'B의 불일치용 곡 ID: ' B_MISMATCH_ID
 read -r -p 'B의 일치용 곡 ID: ' B_MATCH_ID
 read -r -p '가상 등록번호(NSU-129): ' REG_NO
@@ -165,10 +176,6 @@ read -r -p '모의 등록증 PNG 경로: ' CERT
 register() { # register <musicId>
   api "$B_TOKEN" -X PUT "$BASE/api/v1/me/music/$1/copyright-registration" \
     --form-string "registrationNumber=$REG_NO" -F "certificate=@$CERT;type=image/png"
-}
-trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST는 자기 것만 볼 수 있다
-  curl -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$1") \
-    "$BASE/api/v1/artists/$2/trust-profile" | jq .verifications
 }
 
 trust "$B_TOKEN" "$B_ID"    # 제출 전: IDENTITY만 있고 COPYRIGHT가 없다
@@ -191,19 +198,19 @@ trust "$EP_TOKEN" "$B_ID"   # IDENTITY와 COPYRIGHT(provider DEMO) 한 항목씩
 
 | 상황 | 대신 하는 것 | 말해야 하는 것 |
 |---|---|---|
-| KCP 창이 열리지 않음 | 2단계를 건너뛰고, 아래 "예비 계정 A'로 바꾸기"를 한 뒤 3·5단계를 한다 | "미리 만든 Mock 본인확인 계정입니다. 테스트 채널(`SANDBOX`) 확인은 이번에 보이지 못했습니다" |
-| 3단계 업로드 음원이 없거나 거절됨 | 1·3단계의 `upload_a`에서 `isRightsWarranted=false`로 바꿔 부른다. 본인확인 전에는 `403`, 뒤에는 `400 VALIDATION_ERROR`다. `A_SONG`에는 글자 몇 개만 든 파일의 경로를 넣는다(비우지 않는다). 서버는 파트 검증까지 파일 내용을 보지 않는다(NSU-89 계약 04 §2.2, 미머지) | "권리 선언을 하지 않은 요청입니다. 본인확인 문(403)을 지난 뒤 입력 검사(400)에서 멈추는 것을 보입니다. 곡은 생기지 않습니다" |
+| KCP 창이 열리지 않음 | 2단계를 건너뛰고, 아래 "예비 계정 A'로 바꾸기"를 한 뒤 3 → 4 → 5단계를 한다. 4단계를 이미 했으면 B 로그인 줄만 다시 하고 5단계로 간다 | "미리 만든 Mock 본인확인 계정입니다. 테스트 채널(`SANDBOX`) 확인은 이번에 보이지 못했습니다" |
+| 3단계 업로드 음원이 없거나 거절됨 | 0단계의 `upload_a`에서 `isRightsWarranted=false`로 바꾼 뒤 1·3단계에서 부른다. 본인확인 전에는 `403`, 뒤에는 `400 VALIDATION_ERROR`다. `A_SONG`에는 글자 몇 개만 든 파일의 경로를 넣는다(비우지 않는다). 서버는 파트 검증까지 파일 내용을 보지 않는다(NSU-89 계약 04 §2.2, 미머지) | "권리 선언을 하지 않은 요청입니다. 본인확인 문(403)을 지난 뒤 입력 검사(400)에서 멈추는 것을 보입니다. 곡은 생기지 않습니다" |
 | 인증 제공자 장애(Slack 알림) | 제공자 상태와 설정을 확인한다. 시연 중이면 미리 가입해 둔 팀 계정으로 넘어간다 | 장애 사실 |
-| Redis 장애 | 가입·인증 발송·본인확인이 `503`이고 로그인은 된다. "예비 계정 A'로 바꾸기"를 한 뒤 3·5단계를 한다 | 장애 사실. 본인확인 창은 이번에 보이지 못했습니다 |
+| Redis 장애 | 가입·인증 발송·본인확인이 `503`이고 로그인은 된다. "예비 계정 A'로 바꾸기"를 한 뒤 3 → 4 → 5단계를 한다. 4단계를 이미 했으면 B 로그인 줄만 다시 하고 5단계로 간다 | 장애 사실. 본인확인 창은 이번에 보이지 못했습니다 |
 
 ### 예비 계정 A'로 바꾸기
 
-3·5단계의 명령은 `A_TOKEN`과 `A_ID`를 쓴다. A'로 로그인만 하면 두 값은 A의 것으로 남으므로 아래처럼 바꾼다.
+3·5단계의 명령은 `A_TOKEN`과 `A_ID`를 쓴다. 새 터미널이면 0단계를 먼저 한다. A'로 로그인만 하면 두 값은 A의 것으로 남으므로 아래처럼 바꾼다.
 
 ```bash
 unset A_TOKEN A_ID # 로그인이 실패해도 A의 값이 남지 않게 먼저 지운다
 read -r -p "A' 이메일: " A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
-echo "$A_ID"       # 시드가 출력한 A'의 ID여야 한다. 비어 있으면 3·5단계를 하지 않는다
+echo "$A_ID"       # 시드가 출력한 A'의 ID여야 한다. 비어 있으면 다음 단계를 하지 않는다
 ```
 
 ## 이 대본이 검증하지 않는 것
@@ -220,7 +227,7 @@ echo "$A_ID"       # 시드가 출력한 A'의 ID여야 한다. 비어 있으면
 - [ ] 새 대조 시도에서 같은 번호에 다른 제호를 제출하면 불일치가 나온다. 실패한 시도로 새 일치 표시가 생기지 않는다(4단계의 불일치 호출 직후 `trust` 응답에 `COPYRIGHT`가 없다).
 - [ ] 발표자는 가상 조회로 검증한 범위를 설명할 수 있다. 실제 위원회 등록·실명 일치·외부 API 연동 성공으로 기록하지 않는다.
 - [ ] 3단계에서 A가 AI 생성 시연 음원을 올려 `201`을 받고, 발표자가 AI 생성 음원임을 말하며 "직접 만든 곡인가"에 위 답을 할 수 있다.
-- [ ] KCP 창이 열리지 않을 때를 위해 "예비 계정 A'로 바꾸기"를 한 뒤 3·5단계를 한 번 해 본다. 5단계의 첫 `trust` 호출이 A'의 ID를 조회한다(NSU-129 작업 범위 6).
+- [ ] KCP 창이 열리지 않을 때를 위해, 새 시드와 새 터미널에서 0 → 1 → "예비 계정 A'로 바꾸기" → 3 → 4 → 5를 한 번 해 본다. 5단계의 첫 `trust`는 A'의 `IDENTITY`를, 둘째는 B의 `IDENTITY`와 `COPYRIGHT`(`DEMO`)를 보인다(NSU-129 작업 범위 6).
 - [ ] [배포 요구사항](./demo_deployment.md) §2의 "리허설:" 확인을 모두 마쳤다.
 - [ ] 발표 슬라이드 1장과 예상 질문 답변이 있다. 발표 자료에 가상 조회로 검증한 범위와 테스트 본인확인임을 적었다(NSU-129 작업 범위 7, AC).
 
