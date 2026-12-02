@@ -5,7 +5,6 @@ import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
@@ -22,7 +21,6 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 
 /** 관리자 API의 보안 체인(ADR admin_system/00 4번). 사용자 체인 {@code securityFilterChain}은 바꾸지 않는다. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AdminServerProperties.class)
 @PropertySource("classpath:config/admin.properties")
 @RequiredArgsConstructor
 @Slf4j

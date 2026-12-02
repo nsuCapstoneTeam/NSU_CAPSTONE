@@ -8,6 +8,7 @@ src/main/java/com/nsu/capstone/admin/auth/AdminKeyRepository.java
 src/main/java/com/nsu/capstone/admin/auth/AdminOperator.java
 src/main/java/com/nsu/capstone/admin/auth/AdminPortRequestMatcher.java
 src/main/java/com/nsu/capstone/admin/auth/AdminSecurityConfig.java
+src/main/java/com/nsu/capstone/admin/auth/AdminServerConfig.java
 src/main/java/com/nsu/capstone/admin/auth/AdminServerProperties.java
 src/main/java/com/nsu/capstone/admin/auth/OperatorLogin.java
 src/main/java/com/nsu/capstone/artist/profile/ArtistProfileController.java
