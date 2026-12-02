@@ -1,0 +1,22 @@
+package com.nsu.capstone.admin.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+/** 관리자 포트 설정의 시작 검사(계약 12 §1.1, ADR admin_system/00 4번). */
+class AdminServerConfigTest {
+
+    private final ApplicationContextRunner runner =
+            new ApplicationContextRunner().withUserConfiguration(AdminServerConfig.class);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "65536"})
+    void 범위_밖_관리자_포트면_앱이_시작하지_않는다(String port) {
+        runner.withPropertyValues("admin.server.port=" + port)
+                .run(context ->
+                        assertThat(context).getFailure().hasStackTraceContaining("admin.server.port는 1~65535여야 한다"));
+    }
+}
