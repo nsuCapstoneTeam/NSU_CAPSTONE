@@ -138,6 +138,16 @@ class UploadFormTest {
         assertRejected(parts(texts), ErrorCode.REQUIRED_TERMS_NOT_AGREED);
     }
 
+    @Test
+    void 커버곡은_남의_작곡과_신탁보다_먼저_거절한다() {
+        Map<String, String> texts = texts();
+        texts.put("isCover", "true");
+        texts.put("isOwnComposition", "false");
+        texts.put("isCollectivelyManaged", "true");
+
+        assertRejected(parts(texts), ErrorCode.COVER_MUSIC_NOT_ACCEPTED);
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(

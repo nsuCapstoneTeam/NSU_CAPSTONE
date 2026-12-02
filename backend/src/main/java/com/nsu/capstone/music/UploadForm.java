@@ -63,6 +63,9 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
         if (!rights.rightsWarrantyVersion().equals(rules.warrantyVersion())) {
             throw new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
         }
+        if (rights.isCover()) {
+            throw new BusinessException(ErrorCode.COVER_MUSIC_NOT_ACCEPTED);
+        }
         return new UploadForm(file, title, rights, List.copyOf(licenses));
     }
 
