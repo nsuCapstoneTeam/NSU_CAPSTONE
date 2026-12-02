@@ -85,7 +85,7 @@ RecommendationView latest(UUID eventId, UUID callerId) {
     eventInputs.checkViewRecommendation(eventId, callerId);          // NSU-86: 취소·시작한 행사도 허용하는 접근 검사
     StoredResult saved = results.findLatest(eventId)                 // (event_id, created_at DESC, id DESC) 인덱스 1행
             .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_NOT_FOUND));
-    return views.assemble(saved);
+    return views.assemble(saved, callerId);
 }
 ```
 
@@ -99,7 +99,7 @@ RecommendationView generate(UUID eventId, UUID callerId) {
     ...
     StoredResult saved = save(draft);
     // NSU-88: }  ← 저장 커밋 뒤에 잠금을 푼다(02 §5.1)
-    return views.assemble(saved);
+    return views.assemble(saved, callerId);
 }
 
 // save()의 저장 트랜잭션 첫머리
@@ -249,7 +249,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 7 | 2·3 | `aiSearch.search(query, eligible)` → `Ranking.fromAi` | **트랜잭션·DB 연결 없음** | `503`·`504`(§7·§8) |
 | 8 | 4 | 저장 트랜잭션(§4.2). 호출 중 바뀐 곡 빼기(02 §1.2)도 여기서 한다 | `TransactionTemplate` 하나 | `503`(잠금 대기 3초 초과), `429`(횟수 재확인), 저장 뒤 `404`(저장 시점에 행사가 삭제됨) |
 | — | — | NSU-88: 커밋 뒤 사용자 잠금 해제 | — | — |
-| 9 | 5 | `views.assemble(saved)`: 현재 값을 읽어 응답을 만든다(§10.2) | 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 읽기 5번 | `500`(Trust Profile) |
+| 9 | 5 | `views.assemble(saved, callerId)`: 현재 값을 읽어 응답을 만든다(§10.2) | 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 읽기 5번 | `500`(Trust Profile) |
 
 - 1번은 잠금(NSU-88 자리 1)보다 먼저다. 02 §5는 "권한과 행사 상태는 AI 호출과 잠금보다 먼저 검사한다"고 정했다(03 §8.1).
 - 3번은 `EligibilityFilter` Javadoc의 "AI 호출과 같은 DB 트랜잭션 안에서 부르지 않는다"를 지킨다. 수집 스냅숏 트랜잭션은 AI 호출 전에 닫으므로 이 규칙과 맞는다.
@@ -261,7 +261,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 3. 재확인(G6): `catalog.facts(ranking.musicIds())`를 한 번 읽고 `ranking.retainActive(facts)`로 삭제됐거나 현재 ACTIVE revision이 보낸 것과 다른 곡을 뺀다. 순서를 지킨 채 rank를 다시 매긴다(02 §1.2). 02 §1.2의 "호출 중 바뀐 곡"은 이 읽기 기준이다.
 4. `created_at = clock.instant()`(G1). AI 대기 시간이 1분 간격 계산에 섞이지 않는다.
 5. 머리 1행과 곡 행을 INSERT한다.
-6. 같은 트랜잭션에서 행사의 삭제 여부를 한 번 읽는다(잠금 없음). 삭제됐으면 커밋한 뒤 `404 EVENT_NOT_FOUND`다. 02 §1과 03 §8.4의 "저장 시점의 행사 상태"는 이 읽기다. 커밋 뒤에 행사가 삭제되면 생성 응답은 `201`이다.
+6. 같은 트랜잭션에서 `currentFingerprint(eventId, callerId)`로 행사의 삭제 여부를 한 번 읽는다(`EventAccess.load(…, VIEW)`, 잠금 없음). 삭제됐으면 커밋한 뒤 `404 EVENT_NOT_FOUND`다. 02 §1과 03 §8.4의 "저장 시점의 행사 상태"는 이 읽기다. 커밋 뒤에 행사가 삭제되면 생성 응답은 `201`이다.
 6. 커밋한다. `55P03`(잠금 대기 초과)이면 `503 RECOMMENDATION_UNAVAILABLE`이고 저장하지 않는다.
 
 - 행사 상태는 다시 검사하지 않는다. 03 §8.4는 "결과는 저장하고, 응답만 저장 시점의 행사 상태에 맞춘다"고 정했다. 결과를 버리면 생성 중 삭제를 되풀이해 하루 5회를 피할 수 있기 때문이다.
@@ -522,7 +522,7 @@ CREATE TABLE recommendation_result_items (
 
 | 읽기 | 메서드 | 쓰는 곳 |
 |---|---|---|
-| 1 | `EventRecommendationInputService.currentFingerprint(eventId)`(새 메서드) | `isEventChanged`. 행사 상태로 예외를 던지지 않는다. 삭제된 행사면 빈 값이고 `isEventChanged = true`로 본다. 생성의 `404`는 이 읽기가 아니라 저장 트랜잭션의 판정(§4.2 6번)으로 정한다 |
+| 1 | `EventRecommendationInputService.currentFingerprint(eventId, callerId)`(새 메서드) | `isEventChanged`. 행사를 `EventAccess.load(eventId, callerId, VIEW)`로 읽는다(event_management/04 "id로 행사를 읽는 길은 하나"). `VIEW`는 잠그지 않고 상태를 보지 않으며 등록자는 늘 볼 수 있으므로, 생기는 예외는 `404`뿐이고 이것만 빈 값으로 바꾼다. 행사 상태로 예외를 던지지 않는다. 삭제된 행사면 빈 값이고 `isEventChanged = true`로 본다. 생성의 `404`는 이 읽기가 아니라 저장 트랜잭션의 판정(§4.2 6번)으로 정한다 |
 | 2 | `MusicCatalog.facts(musicIds)` | 제목, 삭제 여부, 현재 ACTIVE revision, AI 추천 켜짐, 아티스트 ID, 활성화일 |
 | 3 | `EligibilityFilter.filterAccountAndCopyright(...)`(기존) | 계정(`ARTIST`이고 `ACTIVE`), 권리 근거, 저작권 신고 정지. 이 메서드는 AI 추천 켜짐과 곡 삭제를 보지 않으므로 2번이 본다 |
 | 4 | `ArtistProfiles.findByArtistIds(...)`(기존) | 활동명. 프로필이 없는 아티스트의 곡은 뺀다 |
@@ -657,7 +657,7 @@ CREATE TABLE recommendation_result_items (
 | 전체 앱을 별도 JVM으로 띄우는 테스트(`LogStartupPrivacyTest` 등, `ForkedJvm`) | 자식 JVM 환경에 `RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1`(테스트용 루프백). `ForkedJvm`은 부모 환경을 비우므로 직접 넣는다. 대상은 `PORTONE_API_SECRET`을 넣는 테스트와 같다(`grep -rl PORTONE_API_SECRET src/test`) | 김동엽 | 운영의 필수값 검증은 유지한다 |
 | `src/test/java/com/nsu/capstone/TestcontainersConfiguration.java` | `registry.add("recommendation.ai.base-url", () -> "http://127.0.0.1:1")` 한 줄. 이 설정을 쓰는 모든 `@SpringBootTest`가 기동한다. `identity-verification.*` 값을 넣는 선례와 같다 | 강석윤 | 다른 사람이 만든 파일 |
 | `global/requestlimit/RequestBudget.java`, `config/user-request-limit.properties` | `RECOMMENDATION(OutagePolicy.REJECT)`과 설정 두 줄 | 김동엽 | NSU-89(`MUSIC`)도 같은 열거형·설정 끝에 더한다. rebase 때 둘 다 남긴다 |
-| `event/recommendation/EventRecommendationInputService.java` | `currentFingerprint(eventId)` 추가 | 김동엽 | — |
+| `event/recommendation/EventRecommendationInputService.java` | `currentFingerprint(eventId, callerId)` 추가(`EventAccess.load(…, VIEW)` 사용) | 김동엽 | — |
 | `OpenApiDocsIntegrationTest`, `EventIntegrationTestBase` | 새 경로 문서 검사, `setUp`에서 곡 행 → 머리 행을 먼저 지운다 | 김동엽 | 덧붙이기만 한다(user_request_limit/00 공유 파일 규칙) |
 | `backend/src/test/resources/lombok-style-files.txt` | 새 운영 파일 | 김동엽 | 다른 브랜치도 덧붙인다 |
 | `docs/api/02_recommendation_trust_and_new_artist.md` | §16 | 김동엽 | 다른 브랜치도 고친다(§16) |
