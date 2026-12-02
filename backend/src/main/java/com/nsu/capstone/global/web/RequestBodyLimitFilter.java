@@ -22,8 +22,8 @@ import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 업로드 매핑의 multipart를 뺀 모든 요청의 본문을 64KiB로 제한한다(ADR request_body_limit/00, music_upload/04 §7.2). 순서는 요청 ID 필터와 HTTP 관측 필터 다음이고, Spring
- * FormContentFilter와 Spring Security보다 앞이다.
+ * 업로드 매핑의 multipart를 뺀 모든 요청의 본문을 64KiB로 제한한다(ADR request_body_limit/00, music_upload/04 §7.2). 순서는
+ * 요청 ID 필터와 HTTP 관측 필터 다음이고, Spring FormContentFilter와 Spring Security보다 앞이다.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
