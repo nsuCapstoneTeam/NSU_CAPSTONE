@@ -16,6 +16,7 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.nsu.capstone.global.logging.LogCapture;
 import com.nsu.capstone.identity.oauth.OAuthOpaqueValueService;
 import com.nsu.capstone.identity.oauth.OAuthRedisKeys;
 import com.sun.net.httpserver.HttpExchange;
@@ -53,8 +54,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -66,6 +69,8 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         properties = {
@@ -118,6 +123,9 @@ class OAuthAuthorizationFlowIntegrationTest {
 
     @Autowired
     OAuthOpaqueValueService opaqueValueService;
+
+    @Autowired
+    Environment environment;
 
     @DynamicPropertySource
     static void providerProperties(DynamicPropertyRegistry registry) {
@@ -200,15 +208,29 @@ class OAuthAuthorizationFlowIntegrationTest {
     }
 
     private void assertStalledProviderEndsAsUnavailable(Flow flow) throws Exception {
-        long startedAt = System.nanoTime();
-        String code = completeCallback(flow);
-        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+        MockHttpServletResponse callback;
+        long elapsedMillis;
+        List<JsonNode> lines;
+        try (LogCapture capture = LogCapture.start(environment)) {
+            long startedAt = System.nanoTime();
+            callback = callback(flow, flow.state(), flow.bindingCookie());
+            elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+            lines = capture.lines().stream().map(JSON::readTree).toList();
+        }
+        String code = queryParameters(locationOf(callback)).getFirst("code");
+        Assertions.assertNotNull(code);
 
         Assertions.assertTrue(
                 elapsedMillis < STALLED_PROVIDER_MILLIS - 500, "콜백이 read timeout 안에 끝나지 않았다: " + elapsedMillis + "ms");
         exchange(code, flow.bindingCookie())
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code", equalTo("OAUTH_PROVIDER_UNAVAILABLE")));
+        // 문의가 가장 많을 경로: 리다이렉트한 요청 ID로 WARN 실패 줄이 정확히 하나다(NSU-160)
+        List<JsonNode> found = failureLines(lines, callback.getHeader("X-Request-Id"));
+        Assertions.assertEquals(1, found.size(), "Provider 장애의 실패 줄 수");
+        Assertions.assertEquals("WARN", found.getFirst().path("level").asString());
+        Assertions.assertTrue(
+                found.getFirst().path("message").asString().contains("결과: OAUTH_PROVIDER_UNAVAILABLE, 경로: 결과 저장"));
     }
 
     @Test
@@ -328,7 +350,7 @@ class OAuthAuthorizationFlowIntegrationTest {
                         .queryParam("code", "provider-code")
                         .queryParam("state", "unknown-state"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(header().string("Location", equalTo(FALLBACK_LOCATION)))
+                .andExpect(result -> Assertions.assertEquals(FALLBACK_LOCATION, locationOf(result.getResponse())))
                 .andExpect(header().doesNotExist("Set-Cookie"))
                 .andExpect(result -> Assertions.assertNull(result.getRequest().getSession(false)));
     }
@@ -444,13 +466,12 @@ class OAuthAuthorizationFlowIntegrationTest {
                 locations.add(executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    return mockMvc.perform(get("/api/v1/auth/oauth/callback/google")
+                    return locationOf(mockMvc.perform(get("/api/v1/auth/oauth/callback/google")
                                     .queryParam("code", "provider-code")
                                     .queryParam("state", flow.state())
                                     .cookie(flow.bindingCookie()))
                             .andReturn()
-                            .getResponse()
-                            .getHeader("Location");
+                            .getResponse());
                 }));
             }
             try {
@@ -499,8 +520,8 @@ class OAuthAuthorizationFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().doesNotExist("Set-Cookie"))
                 .andReturn();
-        String resultCode =
-                queryParameters(callback.getResponse().getHeader("Location")).getFirst("code");
+        // 성공 리다이렉트에도 requestId를 싣는다(계약: docs/api/artist-oauth-signup.md)
+        String resultCode = queryParameters(locationOf(callback.getResponse())).getFirst("code");
 
         mockMvc.perform(post("/api/v1/auth/oauth/result")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -538,8 +559,8 @@ class OAuthAuthorizationFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().doesNotExist("Set-Cookie"))
                 .andReturn();
-        String resultCode =
-                queryParameters(callback.getResponse().getHeader("Location")).getFirst("code");
+        // 성공 리다이렉트에도 requestId를 싣는다(계약: docs/api/artist-oauth-signup.md)
+        String resultCode = queryParameters(locationOf(callback.getResponse())).getFirst("code");
 
         mockMvc.perform(post("/api/v1/auth/oauth/result")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -549,6 +570,111 @@ class OAuthAuthorizationFlowIntegrationTest {
                 .andExpect(jsonPath("$.type", equalTo("SIGNUP_REQUIRED")))
                 .andExpect(jsonPath("$.oauthSignupSessionId").isNotEmpty())
                 .andExpect(jsonPath("$.emailVerified", equalTo(false)));
+    }
+
+    @Test
+    void failedCallbacksLeaveOneLineWithTheRedirectedRequestIdAndNoFlowValues() throws Exception {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            // 결합 미확인: 쿠키 없이 콜백
+            Flow unbound = startFlow("google");
+            MockHttpServletResponse fallback = callback(unbound, unbound.state());
+            Assertions.assertEquals(FALLBACK_LOCATION, locationOf(fallback));
+
+            // 결합 확인 뒤 실패: Provider가 다른 nonce를 담은 ID 토큰을 준다
+            Flow bound = startFlow("google");
+            Flow wrongNonce = new Flow("google", bound.state(), "wrong-provider-nonce", bound.bindingNonce());
+            MockHttpServletResponse failed = callback(wrongNonce, bound.state(), bound.bindingCookie());
+            String failedResultCode = queryParameters(locationOf(failed)).getFirst("code");
+            Assertions.assertNotNull(failedResultCode);
+            exchange(failedResultCode, bound.bindingCookie())
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code", equalTo("OAUTH_AUTHENTICATION_FAILED")));
+
+            // 성공: 실패 줄이 없어야 한다
+            Flow succeeded = startFlow("google");
+            MockHttpServletResponse success = callback(succeeded, succeeded.state(), succeeded.bindingCookie());
+            String successResultCode = queryParameters(locationOf(success)).getFirst("code");
+
+            List<JsonNode> lines = capture.lines().stream().map(JSON::readTree).toList();
+            assertOneFailureLine(lines, fallback.getHeader("X-Request-Id"), "결합 미확인");
+            assertOneFailureLine(lines, failed.getHeader("X-Request-Id"), "결과 저장");
+            Assertions.assertEquals(
+                    0, failureLines(lines, success.getHeader("X-Request-Id")).size(), "성공 콜백의 실패 줄 수");
+
+            // ADR logging/00 Decision 7: 결과 코드·state·결합 nonce·Provider nonce·Provider 인가 코드는 어떤 줄에도 없다
+            for (Flow flow : List.of(unbound, bound, succeeded)) {
+                assertNoLineContains(capture, "state", flow.state());
+                assertNoLineContains(capture, "결합 nonce", flow.bindingNonce());
+                assertNoLineContains(capture, "Provider nonce", flow.providerNonce());
+            }
+            assertNoLineContains(capture, "실패 결과 코드", failedResultCode);
+            assertNoLineContains(capture, "성공 결과 코드", successResultCode);
+            assertNoLineContains(capture, "실패 토큰의 Provider nonce", wrongNonce.providerNonce());
+            assertNoLineContains(capture, "Provider 인가 코드", "provider-code");
+        }
+    }
+
+    @Test
+    void providerErrorFieldsStayOutOfCallbackLogs() throws Exception {
+        String providerError = "provider_test_denied";
+        String providerDescription = "provider-private-test-description";
+        try (LogCapture capture = LogCapture.start(environment)) {
+            Flow flow = startFlow("google");
+            MockHttpServletResponse response = mockMvc.perform(get("/api/v1/auth/oauth/callback/google")
+                            .queryParam("state", flow.state())
+                            .queryParam("error", providerError)
+                            .queryParam("error_description", providerDescription)
+                            .cookie(flow.bindingCookie()))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(header().doesNotExist("Set-Cookie"))
+                    .andReturn()
+                    .getResponse();
+            Assertions.assertNotNull(queryParameters(locationOf(response)).getFirst("code"));
+
+            List<JsonNode> lines = capture.lines().stream().map(JSON::readTree).toList();
+            assertOneFailureLine(lines, response.getHeader("X-Request-Id"), "결과 저장");
+            assertNoLineContains(capture, "Provider 오류 코드", providerError);
+            assertNoLineContains(capture, "Provider 오류 설명", providerDescription);
+        }
+    }
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private MockHttpServletResponse callback(Flow flow, String state, Cookie... cookies) throws Exception {
+        GOOGLE_NONCE.set(flow.providerNonce());
+        var request = get("/api/v1/auth/oauth/callback/" + flow.provider())
+                .queryParam("code", "provider-code")
+                .queryParam("state", state);
+        if (cookies.length > 0) {
+            request.cookie(cookies);
+        }
+        return mockMvc.perform(request)
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andReturn()
+                .getResponse();
+    }
+
+    private static List<JsonNode> failureLines(List<JsonNode> lines, String requestId) {
+        return lines.stream()
+                .filter(line -> requestId.equals(line.path("requestId").asString(null)))
+                .filter(line -> line.path("message").asString("").startsWith("OAuth 로그인 실패"))
+                .toList();
+    }
+
+    /** 운영자가 결과 화면의 문의 코드로 찾을 줄: 리다이렉트한 요청 ID로 실패 줄이 정확히 하나다. */
+    private static void assertOneFailureLine(List<JsonNode> lines, String requestId, String route) {
+        List<JsonNode> found = failureLines(lines, requestId);
+        Assertions.assertEquals(1, found.size(), "경로 '" + route + "'의 실패 줄 수");
+        Assertions.assertTrue(found.getFirst().path("message").asString().contains("경로: " + route), route);
+    }
+
+    /** 실패 메시지에 값 자체를 싣지 않으려고 종류만 알려 준다. */
+    private static void assertNoLineContains(LogCapture capture, String kind, String value) {
+        Assertions.assertEquals(
+                0,
+                capture.lines().stream().filter(line -> line.contains(value)).count(),
+                "값이 든 줄 수(값 종류: " + kind + ")");
     }
 
     private void assertAuthorizationRedirect(String provider, String authorizationUri) throws Exception {
@@ -600,7 +726,22 @@ class OAuthAuthorizationFlowIntegrationTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().doesNotExist("Set-Cookie"))
                 .andReturn();
-        return callback.getResponse().getHeader("Location");
+        return locationOf(callback.getResponse());
+    }
+
+    /**
+     * 결과 화면 주소의 {@code requestId}가 같은 응답의 {@code X-Request-Id}와 같은지 확인하고, 그 쿼리를 뺀 주소를 돌려준다. 나머지 쿼리는
+     * 호출한 쪽이 주소 전체를 비교해 다른 값이 붙지 않았는지 본다.
+     */
+    private static String locationOf(MockHttpServletResponse response) {
+        String location = response.getHeader("Location");
+        String requestId = response.getHeader("X-Request-Id");
+        Assertions.assertNotNull(requestId, "X-Request-Id 헤더");
+        Assertions.assertEquals(List.of(requestId), queryParameters(location).get("requestId"), location);
+        return UriComponentsBuilder.fromUriString(location)
+                .replaceQueryParam("requestId")
+                .build()
+                .toUriString();
     }
 
     private String completeCallback(Flow flow) throws Exception {

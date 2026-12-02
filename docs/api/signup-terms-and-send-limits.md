@@ -42,7 +42,7 @@
 | `demo-notice` | 시연 서버 안내(실제 섭외에 쓰지 않음, 초기화 날짜, 테스트 본인확인) | `DEMO`만 |
 | `overseas-transfer` | 개인정보 국외 이전(Resend, 미국) | 국외 이전이 있는 환경. 지금은 `DEMO` |
 
-- 기본 환경은 위 2종만, `SPRING_PROFILES_ACTIVE=demo`로 명시적으로 켠 `demo` Spring 프로필은 위 4종을 `SIGNUP_REQUIRED_TERMS`에 설정한다. 버전 기본값은 없고 환경별 필수 ID 누락·중복·알 수 없는 ID는 기동 실패다.
+- 환경은 서버 설정 `app.environment`(환경 변수 `APP_ENVIRONMENT`) 하나가 정한다. 값은 `DEMO` 하나이고 기본값이 없다(ADR [identity_verification/01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "환경"). 서버는 `DEMO`에서만 뜨므로 로컬 개발을 포함한 모든 서버가 위 4종을 `SIGNUP_REQUIRED_TERMS`에 설정한다. 버전 기본값은 없고 필수 ID 누락·중복·알 수 없는 ID는 기동 실패다. `DEMO`가 아닌 약관 집합은 운영 단계 ADR이 운영 환경을 정할 때 다시 둔다.
 - 서버 설정의 필수 약관이 하나라도 빠지거나 버전이 다르면 `400 REQUIRED_TERMS_NOT_AGREED`이고, 세션을 만들지 않고 메일·문자를 보내지 않는다. 같은 `id`가 두 번 오거나 모르는 `id`가 오면 기존 `400 TERMS_AGREEMENT_INVALID`다.
 - 서버는 동의를 받은 시각(세션 생성 요청을 처리한 시각)을 약관 ID·버전과 함께 가입 세션(Redis)에 둔다. OAuth 가입은 OAuth 가입 세션에 같은 값을 둔다. 최종 가입(`POST /api/v1/auth/signup/{역할}`, `POST /api/v1/auth/signup/artist/oauth`)이 성공할 때 그 값을 그대로 회원과 함께 DB에 저장한다. 동의 시각은 가입 완료 시각이 아니다.
 - 중간에 그만둔 세션은 세션 TTL(30분)이 지나면 Redis에서 사라지고 DB에 동의 기록이 생기지 않는다.
@@ -182,7 +182,7 @@
 
 ### 1.6 Redis를 쓸 수 없을 때
 
-이 계약의 한도 카운터는 모두 Redis에 있다. Redis가 멈추거나, 응답이 늦거나, `maxmemory`에 닿아 쓰기를 거절하면(`noeviction`) 카운터를 읽고 쓸 수 없다. 경로마다 다음처럼 한다.
+이 계약(로그인 전 요청)의 한도 카운터는 모두 Redis에 있다. 아래 표에는 같은 Redis 장애 때의 로그인 사용자 요청 한도도 함께 적는다. Redis가 멈추거나, 응답이 늦거나, `maxmemory`에 닿아 쓰기를 거절하면(`noeviction`) 카운터를 읽고 쓸 수 없다. 경로마다 다음처럼 한다.
 
 | 경로 | 동작 | 응답 | 이유 |
 |---|---|---|---|
@@ -191,11 +191,14 @@
 | 가입 세션 생성·OAuth 시작·콜백(§1.4) | 막는다 | 세션 생성은 `503 RATE_LIMIT_UNAVAILABLE`, OAuth는 `error=RATE_LIMIT_UNAVAILABLE`로 리다이렉트 | 세션·인가 요청 자체가 Redis에 있어 어차피 만들 수 없다 |
 | 본인확인 시작·완료(ADR 본인확인 요청 제한) | 막는다. PortOne을 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE` | PortOne 재조회 남용을 막는다 |
 | 로그인(§1.5) | 한도 검사 없이 비밀번호를 확인한다(fail-open). `WARN` 로그 | 평소와 같다. 단 Refresh Token은 Redis에 저장하므로 주지 않는다([07 §3](./07_auth_tokens.md#3-토큰을-주는-응답)) | Redis가 멈춘 동안에도 팀이 로그인할 수 있게 한다. 그동안은 비밀번호 추측과 bcrypt 남용을 막지 못한다 |
+| 로그인 사용자의 행사 등록·수정·취소·삭제, EVENT_PARTNER·아티스트 프로필 수정·삭제, 공연 가능 일정 추가·수정·삭제(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 댓글도 그 API가 들어오면 같다 | 서버 메모리 카운터로 센다. 서버마다 한도를 서버 수(`user-request-limit.server-count`)로 나눈다 | 평소와 같다. 넘으면 `429 TOO_MANY_REQUESTS` | PostgreSQL에만 쓰는 요청이라 Redis가 없어도 처리할 수 있다. 막으면 Redis 장애가 쓰기 장애가 된다 |
+| 외부 계정 연결의 `/me/external-accounts/**`(계정별 요청 한도, [06 §11.2](./06_external_accounts.md#112-요청-제한과-youtube-하루-예산)) | 막는다. 외부 제공자를 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | 연결 진행 상태도 Redis에 있어 어차피 실패하고, 요청마다 YouTube units가 든다 |
 
 - 가입 인증 발송 전 세션 조회·미발송 예약 복구·새 예약·발송 시작은 하나의 전체 800ms 기한을 공유한다. 한 번의 발급에서 처리할 복구 건수는 제한하며, 남은 복구 대상 때문에 발급을 끝낼 수 없으면 같은 발송 실패 응답을 반환한다. 전용 연결의 연결 200ms·명령 250ms는 로컬·같은 배포망에서 검증할 초기값이며 각 호출은 명령 한도와 전체 기한의 남은 시간 중 짧은 시간까지만 기다린다. Redis 장애 시 발송 API는 1초 안에 `503 VERIFICATION_DELIVERY_FAILED`를 반환하고 제공자 호출은 0건이어야 한다. 기한을 넘긴 응답 경로에서는 `cancel()`이나 쿨다운 조회를 기다리지 않는다. 제공자 미호출을 아는 경로에서는 보상을 시도하되 제출 거절·재시도 실패·프로세스 종료까지 환불을 보장하지 않는다. 늦은 Redis 명령·응답은 제공자 호출을 시작하지 않는다. START 전 예약은 기존 미발송 복구에 맡기고, START 반영 후 결과 미기록이면 불확실한 차감과 결과 미정 제한을 보수적으로 유지한다. 발송 전용 연결은 공유 Redis 연결의 timeout 설정을 따르지 않는다.
 - 다른 카운터 명령의 timeout 기준은 1초다. 이 명령들은 공유 Redis 연결을 쓰며, NSU-101에서 그 연결의 명령 timeout `REDIS_COMMAND_TIMEOUT`과 연결 timeout `REDIS_CONNECT_TIMEOUT`을 기본 1초로 정했다. 명령 timeout이 0 이하·1초 초과이거나 연결 timeout이 1ms 미만이거나 두 값 중 하나가 비어 있으면 기동에 실패한다. Lettuce 기본값(명령 60초, 연결 10초)이면 Redis가 멈춘 동안 요청 스레드를 그만큼 붙잡는다. Redis를 멈춘 상태에서 세션 생성·OAuth 시작·로그인이 설정한 timeout 근처에서 끝나는지는 `SharedRedisTimeoutIntegrationTest`로 검증한다.
 - 가입 인증 확인에도 기존 공통 `RATE_LIMIT_UNAVAILABLE`(`503`)을 사용한다. 격리 Redis 8.10.2의 OOM 재현과 fail-closed 회귀는 `SignupSendRedisFailureIntegrationTest.oomCannotAllowTheCorrectCodeAfterAnUncountedWrongCode`로 검증한다. 실제 배포 Redis 검증과는 구분한다.
-- 02 §2.5·04의 요청 제한은 Redis에 접속할 수 없으면 서버 메모리 카운터로 넘어간다. 이 계약은 그 방식을 쓰지 않는다. 서버 메모리 카운터는 재시작하면 사라지고, 위 경로들은 막아도 사용자가 잠시 뒤 다시 하면 된다.
+- 02 §2.5·04의 요청 제한과 위 표의 로그인 사용자 쓰기는 Redis에 접속할 수 없으면 서버 메모리 카운터로 넘어간다. 로그인 전 요청(가입·로그인·인증 코드)은 그 방식을 쓰지 않는다. 서버 메모리 카운터는 재시작하면 사라지고, 그 경로들은 막아도 사용자가 잠시 뒤 다시 하면 된다.
+- 계정별 요청 한도는 Redis 호출이 한 번 실패하면 10초(`user-request-limit.redis-retry-interval`) 동안 Redis를 부르지 않는다. 그 뒤 요청 1건만 Redis를 다시 시도하고(탐침), 탐침의 쓰기가 성공하면 Redis로 돌아간다. Redis가 돌아와도 막는 한도(외부 계정)는 다음 탐침이 성공할 때까지 `503`일 수 있다. 보통 10초 안이지만, Redis 재시작처럼 연결이 끊긴 장애는 Lettuce 재연결 지연(지수로 늘고 최대 30초) 때문에 약 40초까지 갈 수 있다. 서버가 뜬 직후에도 첫 탐침이 끝날 때까지(Redis가 정상이면 수 ms) 같은 장애 처리를 한다. 한도 확인의 Redis 대기는 요청마다 최대 1초(`user-request-limit.redis-total-timeout`)다. 메모리 카운터는 서버마다 최대 10,000항목이고, 가득 차면 새 계정의 요청은 세지 않고 처리한다. 넘어갈 때와 돌아올 때 계정·한도마다 최대 한도만큼 더 들어올 수 있다.
 
 ## 2. breaking change
 
@@ -257,8 +260,8 @@ Redis 카운터와 Lua 스크립트의 원자성은 Testcontainers Redis로 시�
 | 복구 시 두 후보 모두 오답 | 각 challenge +1, 하루 카운터 +2 |
 | 복구 시 하루 한 번만 남고 활성 코드 오답·대기 코드 정답 | 대기 코드는 검사하지 않고 `429`·`Retry-After`, 대기 코드 오답 횟수는 그대로 |
 | 복구 시 하루 두 번 이상 남고 활성 코드 오답·대기 코드 정답 | 활성 코드와 하루 오답 +1 뒤 확인 성공 |
-| `demo` 프로필에 필수 약관 2종만 설정 | 기동 실패 |
-| 기본 2종 / `demo` 4종 설정으로 기동·가입 | 성공, 누락·버전 불일치는 기존 오류 계약으로 거절 |
+| `app.environment=DEMO`에 필수 약관 2종만 설정(Spring 프로필 값과 상관없이) | 기동 실패 |
+| `app.environment=DEMO`와 약관 4종 설정으로 기동·가입 | 성공, 누락·버전 불일치는 기존 오류 계약으로 거절 |
 | 예약 직후 격리 Testcontainers Redis를 멈춤 | 발송 API 1초 이내 `503 VERIFICATION_DELIVERY_FAILED`, 제공자 호출 0건. 재개 후 늦은 응답도 발송하지 않음 |
 | 발송을 시도한 뒤 결과 기록 없이 15초가 지남 | 대기 코드가 기존 코드를 덮지 않는다. 실제로 도착한 대기 코드가 일치하면 확인에 성공한다 |
 | 재전송이 보냄·결과 모름이 된 뒤 이전 코드 A로 확인 | `VERIFICATION_CODE_INVALID`. 새 코드만 유효하다 |

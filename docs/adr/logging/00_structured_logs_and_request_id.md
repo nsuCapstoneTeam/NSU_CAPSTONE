@@ -35,7 +35,7 @@
    - 필터가 `chain.doFilter` 전에 붙인다. 그래서 `{code, message}` 에러, Spring 표준 `ProblemDetail`, Boot `/error`, OAuth `302`, 401/403(응답을 바로 커밋하는 Security 처리기)에 모두 실린다.
    - 앱에 닿기 전에 끝난 응답(Tomcat이 앱에 넘기기 전에 거절한 요청, nginx가 직접 만든 `502`)에는 없다. 계약은 클라이언트가 이를 처리하도록 적는다(`docs/api/00` §11).
    - 에러 본문(ADR-007, `docs/api/00` §8)은 바꾸지 않는다. 계약은 `docs/api/00` §11에 하위 호환 추가로 적는다. Scalar 첫 화면 설명(`OpenApiConfig`)에도 한 줄 적는다.
-   - 화면에 "문의 코드"로 보여 줄지는 처음에 정하지 않았다. 2026-11-18 사람 결정으로 **로그인(OAuth) 오류 화면에 문의용 코드(요청 ID)를 보여 준다.** 브라우저가 `302` 응답의 헤더를 읽을 수 없으므로, 콜백의 프런트 리다이렉트 주소 계약(`docs/api/artist-oauth-signup.md`)과 프런트 화면이 함께 바뀐다. 그래서 이 이슈에서 하지 않고 후속 이슈 NSU-160에서 한다. 이 이슈의 프런트 할 일은 없다.
+   - 화면에 "문의 코드"로 보여 줄지는 처음에 정하지 않았다. 2026-11-18 사람 결정으로 **로그인(OAuth) 오류 화면에 문의용 코드(요청 ID)를 보여 준다.** 브라우저가 `302` 응답의 헤더를 읽을 수 없으므로, 콜백의 프런트 리다이렉트 주소 계약(`docs/api/artist-oauth-signup.md`)과 프런트 화면이 함께 바뀐다. 그래서 이 이슈에서 하지 않고 후속 이슈 NSU-160에서 한다. 이 이슈의 프런트 할 일은 없다. NSU-160은 결과 화면으로 가는 모든 리다이렉트에 같은 값을 `requestId` 쿼리로 싣고, 실패 리다이렉트마다 로그 한 줄을 남겨 그 값으로 찾게 했다. 모듈 밖에는 값만 `RequestId.current()`로 내주고 헤더 이름과 MDC 키는 계속 이 모듈 안에 둔다(이름은 Decision 3, 모듈 밖 사용 금지는 Decision 8의 S4, 공개 타입은 Decision 10).
 3. **이름은 `requestId`다**(사람 결정).
    - MDC 키와 JSON 필드는 `requestId`, HTTP 헤더는 `X-Request-Id`다. 서버 협의 010·017의 AI 오류 본문 필드 `requestId`, 헤더 `X-Request-Id`와 같다. 그래서 Spring 로그와 AI 로그를 한 검색어로 찾는다.
    - `traceId`는 쓰지 않는다. 나중에 Micrometer Tracing을 붙이면 그 라이브러리가 MDC `traceId`를 쓰므로 한 키에 두 주인이 생긴다.
@@ -65,7 +65,7 @@
    - `logging.structured.json.stacktrace.max-length=8192`. 오류 줄이 Docker json-file 드라이버의 줄 분할(16 KiB)에 걸릴 가능성을 줄인다. 스택 트레이스 필드만 제한하므로 이벤트 전체 크기는 보장하지 않는다(PR #231 리뷰 지적).
    - `logging.structured.json.stacktrace.root=first`. 가장 깊은 원인 예외부터 찍는다(구현 중 발견). 기본값(`last`)은 바깥 예외부터 찍는데, Tomcat·Spring·Security 필터를 지나는 바깥 스택(프레임 약 100개)이 8192자를 채우면 뒤의 `Caused by`가 잘린다. 7-4로 메시지를 뺀 출력에서 원인 클래스까지 잘리면 장애 원인을 좁힐 수 없다. `first`이면 잘려도 바깥 래퍼 프레임만 빠진다. 성능·메모리·확장성·사용자 경험은 차이 없다(같은 출력기, 순서만 다름). 7-4 출력기가 이 설정을 실제로 따르는지 테스트가 확인한다(8192자를 넘는 바깥 스택 뒤에 원인이 있는 예외 → 출력에 원인 클래스가 있음). 수집 도구를 정할 때 그 도구가 원인 먼저 순서(`Wrapped by:`)를 읽는지 확인한다.
 5. **요청이 끝날 때 한 줄을 남긴다.**
-   - 디스패치마다 `요청 처리 완료: <메서드> <경로> -> <상태> (<ms>ms)`를 남긴다. 메서드는 표준 메서드(`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`)만 그대로 쓰고, 그 밖은 고정값 `OTHER`로 쓴다. 메서드 원문은 요청자가 길이 제한 없이 정하기 때문이다(구현 중 보안 리뷰 지적, 경로의 `UNMATCHED`와 같은 방식). 상태가 400 이상이면 INFO, 아니면 DEBUG다. 지금 401/403과 `ResponseEntityExceptionHandler`가 처리하는 500 세 종류는 로그를 한 줄도 남기지 않는다. 이 줄이 있어야 그 경로에서 ID를 확인할 수 있다.
+   - 디스패치마다 `요청 처리 완료: <메서드> <경로> -> <상태> (<ms>ms)`를 남긴다. 메서드는 표준 메서드(`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `TRACE`)만 그대로 쓰고, 그 밖은 고정값 `OTHER`로 쓴다. 메서드 원문은 요청자가 길이 제한 없이 정하기 때문이다(구현 중 보안 리뷰 지적, 경로의 `UNMATCHED`와 같은 방식). 상태가 400 이상이면 INFO, 아니면 DEBUG다. 401/403은 예외 로그 없이 이 완료 줄(INFO)만 남는다. 이 줄이 있어야 그 경로에서 ID를 확인할 수 있다. `ResponseEntityExceptionHandler`가 5xx로 처리하는 표준 예외는 원래 로그가 없었고, 지금은 [logging/01](01_server_error_exception_log.md)에 따라 ERROR 한 줄을 남긴다(NSU-156).
    - 경로는 원본 주소가 아니라 Spring MVC가 고른 경로 패턴(`HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE`, 예: `/api/v1/events/{eventId}`)을 남긴다. 패턴이 없으면(Security가 `DispatcherServlet` 전에 거절, 맞는 경로 없음) 고정값 `UNMATCHED`를 남긴다. 원본 경로에는 사용자가 넣은 값(예: 주소에 넣은 이메일)이 들어갈 수 있다(설계 리뷰 3회차 지적). Spring의 `http.server.requests` 지표도 같은 방식이다. 쿼리, IP, 헤더, 본문도 남기지 않는다.
 6. **필터 밖으로 나온 예외는 필터가 ID와 함께 남긴다.**
    - 아직 응답을 커밋하지 않은 `REQUEST` 디스패치에서 서버 오류 예외가 나오면, 필터가 ID를 붙여 ERROR로 한 번 남기고 Tomcat이 서버 오류에 하던 것과 같은 500과 `/error` 디스패치로 바꾼다(`ERROR_EXCEPTION` 속성, `sendError(500)`). 그래서 Tomcat이 필터 밖에서 쓰던 ID 없는 `Servlet.service() … threw exception` 줄이 생기지 않는다.
@@ -107,15 +107,15 @@
      - S1: `System.out`·`System.err`·`printStackTrace()` 금지(Logback을 거치지 않아 JSON이 아니다). `trust/simulation/ReliabilitySimulator`만 허용한다. `java.lang.System.out`처럼 정규화된 이름과 정적 import도 잡는다.
      - S2: 로그 호출 인자와 예외 생성자 인자에 민감한 이름의 변수·필드·메서드를 넘기면 실패한다. 이름을 camelCase·`_`로 나눈 단어 중 하나가 목록(`email`, `phone`, `password`, `passwd`, `token`, `otp`, `secret`, `jwt`, `credential(s)`, `apikey`, `birth`, `birthday`, `birthdate`, `ssn`, `nonce`, `verifier`, `destination`, `session`, `cookie`)에 있으면 걸린다. 문자열 상수와 ALL_CAPS 상수는 제외한다.
        - 넣지 않은 이름: `recipient`(#219에서 HMAC 다이제스트다), `code`·`state`(지역 코드·enum 상태 같은 일반 이름과 겹친다. 인증번호·OAuth `code`·`state`는 개인정보 테스트가 실제 값으로 막는다). 이 목록은 이름 기반의 보조 장치이고, 금지 값의 보장은 개인정보 테스트다. 새 종류의 개인정보(예: NSU-105의 실명·CI·DI)를 다루는 이슈가 단어를 더한다.
-     - S2b: DTO·record를 통째로 로그에 넘기면 실패한다(`toString`이 모든 필드를 찍는다).
+     - S2b: DTO·record를 통째로 로그에 넘기면 실패한다(`toString`이 모든 필드를 찍는다). 문자열에 이어 붙이는 것(`"…" + profile`)과 괄호로 감싼 것(`(profile)`)도 같다. `profile.id()`처럼 단일 값을 꺼내 넘기는 것은 허용한다.
      - S3: `@EnableWebSecurity(debug = true)` 금지.
-     - S4: `global.logging` 밖에서 MDC 키 `requestId`를 쓰거나 지우는 코드, `MDC.clear()`·`MDC.setContextMap(..)`, 값이 `X-Request-Id`인 문자열 리터럴(HTTP 헤더 이름이므로 대소문자를 가리지 않는다)을 쓰면 실패한다. 설명 문구 안에 헤더 이름이 들어간 문자열(예: `OpenApiConfig` 첫 화면 설명)은 대상이 아니다. 요청 ID와 헤더 이름의 주인은 하나다.
-     - S5: 다른 스레드로 일을 넘기는 코드를 쓰면 실패한다: `@Async`·`@EnableAsync`, `Executors.*`, `new ThreadPoolExecutor`·`new ScheduledThreadPoolExecutor`·`new ForkJoinPool`, `new Thread`, `Thread.ofPlatform()`·`Thread.ofVirtual()`·`Thread.startVirtualThread`, 실행기를 받지 않는 `CompletableFuture.*Async`, Spring 실행기(`ThreadPoolTaskExecutor`·`SimpleAsyncTaskExecutor` 등), `java.util.Timer`, `parallelStream()`, `ForkJoinPool.commonPool()`. 정규화된 이름과 정적 import도 잡는다. 다른 스레드로 넘어가면 MDC가 없어 요청 ID가 끊긴다. 예외는 MDC 전파 래퍼 `RequestIdExecutors.wrap(ExecutorService)`의 인자 안에서 만든 실행기·스레드다.
+     - S4: `global.logging` 밖에서 MDC 키 `requestId`를 쓰거나 지우는 코드, `MDC.clear()`·`MDC.setContextMap(..)`, 값이 `X-Request-Id`인 문자열 리터럴(HTTP 헤더 이름이므로 대소문자를 가리지 않는다)을 쓰면 실패한다. `org.slf4j.MDC.clear()`처럼 정규화된 이름과, `import static org.slf4j.MDC.clear` 뒤 `clear()`처럼 정적 import로 부른 MDC 호출도 잡는다. MDC가 아닌 같은 이름의 메서드는 대상이 아니다. 설명 문구 안에 헤더 이름이 들어간 문자열(예: `OpenApiConfig` 첫 화면 설명)은 대상이 아니다. 요청 ID와 헤더 이름의 주인은 하나다.
+     - S5: 다른 스레드로 일을 넘기는 코드를 쓰면 실패한다: `@Async`·`@EnableAsync`, `Executors.*`, `new ThreadPoolExecutor`·`new ScheduledThreadPoolExecutor`·`new ForkJoinPool`, `new Thread`, `Thread.ofPlatform()`·`Thread.ofVirtual()`·`Thread.startVirtualThread`, 실행기를 받지 않는 `CompletableFuture.*Async`, Spring 실행기(`ThreadPoolTaskExecutor`·`SimpleAsyncTaskExecutor` 등), `java.util.Timer`, `parallelStream()`, `ForkJoinPool.commonPool()`. 정규화된 이름과 정적 import도 잡는다(`CompletableFuture.runAsync`·`supplyAsync`를 정적 import해 실행기 없이 부르는 것 포함). 다른 스레드로 넘어가면 MDC가 없어 요청 ID가 끊긴다. 예외는 MDC 전파 래퍼 `RequestIdExecutors.wrap(ExecutorService)`의 인자 안에서 만든 실행기·스레드다.
        - 래퍼(`global.logging`, public): `RequestIdExecutors.wrap(delegate)`는 `ExecutorService`를 돌려준다. 일을 넘기는 순간(`execute`·`submit`·`invokeAll`·`invokeAny`) 호출한 스레드의 MDC 전체(`requestId`, `eventId` 등)를 복사해 두고, 작업 스레드에서 그 값을 넣은 채 실행한 뒤 작업 전 상태로 되돌린다. 단, `execute()`로 넘긴 작업이 예외로 끝나면 되돌리지 않는다. 같은 스레드에서 이어서 도는 미처리 예외 처리기가 요청 ID와 함께 그 예외를 남겨야 하기 때문이다(PR #231 Codex 지적). 그 스레드는 미처리 예외로 끝나고(`ThreadPoolExecutor`는 작업자를 새로 만들고, 작업마다 가상 스레드를 쓰는 실행기는 그 스레드가 끝난다), 다음 작업은 시작할 때 자기 MDC를 넣으므로 값이 새지 않는다. `ScheduledThreadPoolExecutor`처럼 `FutureTask`가 예외를 삼켜 스레드가 살아남는 실행기에서는, 다음 작업이 덮어쓸 때까지 던진 작업의 MDC가 그 스레드에 남는다(감싼 작업끼리는 새지 않는다. 코드에 `shortcut:`으로 표시). 종료(`shutdown`·`close`)는 감싼 실행기에 넘긴다.
        - 쓰는 법: `RequestIdExecutors.wrap(Executors.newVirtualThreadPerTaskExecutor())`(NSU-37 표시 정보 병렬 조회), `RequestIdExecutors.wrap(new ThreadPoolExecutor(…, Thread.ofVirtual().name("signup-send-redis-", 0).factory(), new ThreadPoolExecutor.AbortPolicy()))`(#219 `SignupSendPreflight`). 큐 상한·거절 정책·스레드 종류는 감싼 실행기 것을 그대로 쓴다.
        - Spring `TaskDecorator`를 쓰지 않는 이유: Spring `TaskExecutor`(`ThreadPoolTaskExecutor` 등)에만 씌울 수 있다. #219의 두 실행기와 NSU-37의 실행기는 JDK `ExecutorService`이고, Spring 실행기로 바꾸면 큐 상한·거절 정책을 다시 맞춰야 한다.
        - 나중에 머지하는 쪽이 맞춘다(2026-11-18 지휘 결정): NSU-37이 먼저 머지되면 이 PR이 main을 합칠 때 그 실행기 bean을 래퍼로 바꾸고, 병렬 조회 스레드의 로그 줄에 요청 ID가 붙는지 테스트 사례로 넣는다.
-     - S6: 로그 호출 인자와 예외 생성자 인자에 다음을 넣으면 실패한다. (a) 예외(catch 변수, `Throwable` 형 변수)의 `getMessage()`·`getLocalizedMessage()`·`toString()` 호출, (b) 예외를 문자열로 바꾸기(`"…" + e`, `String.valueOf(e)`, `String.format(.., e)`, `"…".formatted(e)`), (c) 응답 본문 읽기(`getResponseBodyAsString()`, `getResponseBodyAs(..)`), (d) 예외를 SLF4J 호출의 마지막이 아닌 인자로 넘기기(`{}` 자리에 들어가 `toString()`이 된다). 예외는 SLF4J 호출의 마지막 인자로 통째로 넘긴다(스택 트레이스로 가서 7-4 출력기를 거친다). 로그 문장(`message` 필드)은 출력기를 거치지 않기 때문이다(설계 리뷰 12회차 지적).
+     - S6: 로그 호출 인자와 예외 생성자 인자에 다음을 넣으면 실패한다. (a) 예외(catch 변수, `Throwable` 형 변수)의 `getMessage()`·`getLocalizedMessage()`·`toString()` 호출, (b) 예외를 문자열로 바꾸기(`"…" + e`, `String.valueOf(e)`, `String.format(.., e)`, `"…".formatted(e)`), (c) 응답 본문 읽기(`getResponseBodyAsString()`, `getResponseBodyAs(..)`), (d) 예외를 SLF4J 호출의 마지막이 아닌 인자로 넘기기(`{}` 자리에 들어가 `toString()`이 된다). 괄호로 감싼 예외(`"…" + (e)`, 호출 체인 중간의 `(e.getCause()).getMessage()`)도 같은 예외로 본다. 예외는 SLF4J 호출의 마지막 인자로 통째로 넘긴다(스택 트레이스로 가서 7-4 출력기를 거친다). 로그 문장(`message` 필드)은 출력기를 거치지 않기 때문이다(설계 리뷰 12회차 지적).
    - 실제 흐름 테스트 `LogPrivacyIntegrationTest`(Testcontainers): 가짜 값(이메일, 전화번호, 비밀번호, 인증번호, JWT)을 중복 가입·NOT NULL 위반·가입·인증·로그인 흐름에 넣고, 잡힌 모든 로그 줄에 그 값이 없는지 본다. 검사 대상은 로그 이벤트의 필드가 아니라 **실제 출력 바이트**다. 배포 설정(logstash 형식과 7-4 출력기)으로 만든 Boot 인코더가 인코딩한 줄을 검사한다. 출력기는 인코딩할 때만 메시지를 빼므로, 이벤트를 검사하면 엉뚱한 층을 검증하게 된다. 그리고 오류 진단 줄이 실제로 남았는지도 본다(양성 대조). 처음에는 Hibernate의 제약 위반 줄(`uk_users_email`)이었으나, 그 로거를 OFF로 고정한 뒤로는 `GlobalExceptionHandler` ERROR 줄의 예외 클래스로 본다. 유출 경로가 조용히 사라져 테스트가 헛돌지 않게 한다.
    - 그 밖의 테스트 목록과 순서는 아래 [테스트](#테스트)에 있다.
 9. **CI와 배포 요구사항**(사람 결정).
@@ -129,7 +129,7 @@
      - 오류 로그: 위 두 경로의 요청이 처리되는 동안 거치는 **모든 location**은 `error_log /dev/null;`로 오류 로그를 아무 데도 저장하지 않는다. 처음 고른 location만이 아니라 내부 리다이렉트로 다시 고른 location(`try_files`의 SPA fallback `/index.html`, `error_page` 대상, `rewrite … last`)도 포함한다. nginx는 내부 리다이렉트 뒤에도 원래 요청 줄(쿼리 포함)을 오류 로그에 붙인다(PR #231 리뷰 지적). nginx는 오류(upstream 시간 초과·연결 끊김은 `error`, 소켓을 만들지 못하는 자원 고갈은 `alert`)를 남기면서 쿼리가 든 원래 요청 줄을 붙이고, 그 줄은 가릴 수 없다. 레벨을 올리는 방식(`crit`)은 하한이라 `alert`·`emerg`가 남는다(설계 리뷰 6회차 지적). 이 두 경로의 장애는 접근 로그의 상태(502·504), `$upstream_status`, `$request_time`과 앱 로그로 본다. nginx 전체의 자원 고갈은 다른 경로의 오류 로그에도 같이 남으므로 알아챌 수 있다.
      - 확인(시연 서버를 열기 전): 두 location의 `error_log`가 `/dev/null`인지 설정에서 본다. 콜백을 처리하는 중에 upstream을 멈추거나 끊어 502·504를 내고, 콜백 location에서 upstream 소켓을 만들지 못하게(예: 낮은 `worker_rlimit_nofile`) 한 뒤, 가짜 `code`·`state`·결과 코드가 접근 로그와 오류 로그 어디에도 없는지 본다. 가짜 결과 코드로 결과 화면에 들어가 JS·CSS 요청을 실패시킨(파일을 빼거나 권한을 막은) 뒤에도 nginx 로그 전체에 그 코드가 없는지 본다. SPA fallback 파일(`/index.html`)을 읽지 못하게 한 상태로 가짜 결과 코드를 담아 결과 화면에 들어간 뒤에도 같다.
 10. **AI 서버 호출(NSU-63)은 `RequestIdInterceptor`를 AI client에만 붙인다.**
-    - `RequestIdInterceptor`(이 모듈의 public 타입은 이것과 S5의 `RequestIdExecutors` 둘이다)는 지금 요청의 ID를 `X-Request-Id`로 보낸다. 요청 스레드 밖에서는 헤더를 보내지 않는다.
+    - `RequestIdInterceptor`(이 모듈의 public 타입은 이것과 S5의 `RequestIdExecutors`, 지금 요청의 값만 `current()`로 내주는 `RequestId` 셋이다. `RequestId`는 NSU-160에서 OAuth 결과 화면 리다이렉트를 위해 공개했고, 헤더 이름과 MDC 키는 package-private로 남는다)는 지금 요청의 ID를 `X-Request-Id`로 보낸다. 요청 스레드 밖에서는 헤더를 보내지 않는다.
     - 전역 `RestClientCustomizer`로 붙이지 않는다. 그러면 자동 구성 builder를 쓰는 Resend 등 외부 업체에도 내부 ID가 간다.
     - 헤더가 없을 때 AI 서버의 동작(017 미결정 9번)과 017 문서의 상태 표기 불일치는 NSU-63이 AI 담당에게 확인한다.
 
@@ -172,12 +172,12 @@ AiRecommendClient aiRecommendClient(RestClient.Builder builder, AiServerProperti
 ### 타입 스케치
 
 ```java
-// global/logging/RequestId.java — package-private. 이름과 값의 주인
-final class RequestId {
+// global/logging/RequestId.java — public 클래스지만 공개 멤버는 current() 하나(NSU-160). 이름과 값의 주인
+public final class RequestId {
     static final String HEADER = "X-Request-Id";   // 서버 협의 017
     static final String MDC_KEY = "requestId";
     static String generate();                       // UUID.randomUUID().toString()
-    static Optional<String> current();              // MDC에서 읽음. 요청 스레드 밖이면 empty
+    public static Optional<String> current();       // MDC에서 읽음. 요청 스레드 밖이면 empty
 }
 
 // global/logging/RequestIdFilter.java — package-private @Component @Order(HIGHEST_PRECEDENCE)
@@ -357,10 +357,10 @@ architect가 구조가 다른 후보 두 개를 만들고 채점 기준(AC 증�
 - 로컬에서 평문을 보려면 `.env`에 `LOG_LOCAL_MODE=true`와 `LOG_FORMAT=` 두 줄이 필요하다. 로컬 모드를 켜면 보호 장치가 꺼진다는 WARN이 시작할 때 한 줄 나온다.
 - Tomcat이 클라이언트 오류로 분류하는 예외(잘못된 쿼리 인코딩 등)는 필터가 남기지 않는다. 배포에서는 Tomcat의 DEBUG 줄도 하한에 막혀, 완료 줄만 남는다(REQUEST 디스패치의 400과, 익명이면 `/error` 디스패치의 401).
 - `GlobalExceptionHandler`와 #219의 두 실행기(강석윤 님 파일)를 이 PR에서 고친다. PR 설명에 고친 곳을 적어 알린다.
-- 정적 검사(S1~S6)는 이름·형태 기반 보조 장치라 우회 형태가 남는다. PR #231 리뷰가 회차마다 같은 종류의 우회 형태와 테스트 위생 지적을 냈고, 4차 지적 10건(정적 import 비동기 제출·MDC 변경, record 문자열 연결, 괄호로 감싼 예외 연결, 테스트 위생)은 후속 NSU-162에서 고친다. 금지 값의 보장은 개인정보 테스트와 출력 장치 자기 검사다.
+- 정적 검사(S1~S6)는 이름·형태 기반 보조 장치라 우회 형태가 남는다. PR #231 리뷰가 회차마다 같은 종류의 우회 형태와 테스트 위생 지적을 냈고, 4차 지적 10건(정적 import 비동기 제출·MDC 변경, record 문자열 연결, 괄호로 감싼 예외 연결, 테스트 위생)은 후속 NSU-162에서 고쳤다. 금지 값의 보장은 개인정보 테스트와 출력 장치 자기 검사다.
 - 응답을 이미 보낸 뒤 컨트롤러에서 예외가 나면, 필터 ERROR가 같은 요청 ID로 두 줄 남는다. 하나는 그 예외이고, 다른 하나는 이어지는 `/error` 디스패치가 이미 쓰인 응답에 다시 쓰려다 난 `IllegalStateException`이다. 서로 다른 예외라 둘 다 남긴다(Decision 6). 실제 Tomcat 테스트가 이 동작을 기록한다.
 - SQL 오류의 본 메시지(제약 이름, SQLState 설명)는 로그 문장에 남지 않는다(Hibernate 로거 OFF, 7-3). 제약 위반은 `GlobalExceptionHandler` ERROR의 예외 클래스와 스택 위치로 좁힌다.
-- Spring 표준 예외 중 서버 오류로 처리되는 것(`HttpMessageNotWritableException`, `ConversionNotSupportedException`, `MissingPathVariableException`의 500, `AsyncRequestTimeoutException`의 503)은 지금처럼 예외 로그가 없고 완료 줄(`-> 500`)만 남는다. 5xx면 `handleExceptionInternal`에서 ERROR와 스택을 남길지는 ERROR 경보의 뜻이 바뀌는 결정이라 후속 이슈 NSU-156으로 둔다.
+- Spring 표준 예외 중 서버 오류로 처리되는 것(`HttpMessageNotWritableException`, `ConversionNotSupportedException`, `MissingPathVariableException`의 500, `AsyncRequestTimeoutException`의 503)은 이 ADR 시점에는 예외 로그가 없고 완료 줄(`-> 500`)만 남았다. ERROR 경보의 뜻이 바뀌는 결정이라 NSU-156으로 넘겼고, [logging/01](01_server_error_exception_log.md)에서 5xx이면 `handleExceptionInternal`이 ERROR와 스택을 남기기로 정했다(2026-11-24).
 - 익명 요청의 `/error` 디스패치가 막혀, Tomcat·방화벽이 400으로 정한 요청도 클라이언트는 401을 받는다(지금 동작, Decision 6). 로그 보호와는 상관없어 이 이슈에서 고치지 않고 NSU-147에서 다룬다(같은 `SecurityConfig` 영역). 고칠 때 완료 줄과 실제 Tomcat 테스트의 기대 상태를 함께 바꾼다.
 - 같은 김에 `SignupSendPreflight`의 WARN `가입 인증 미발송 예약 보상 실패`를 "보상 결과를 확인하지 못했다(Redis가 재개되면 적용될 수 있다)"는 뜻으로 바꾼다. 이 줄은 클라이언트 쪽 timeout만 보고 남아서, Redis가 재개된 뒤 보상이 실제로 적용돼도 "환불 안 됨"으로 읽힌다(design-nsu-123의 #219 머지 뒤 확인, 2026-11-18). 문구만 바꾸고 동작은 그대로다.
 - 새 종류의 개인정보(예: NSU-105 PortOne의 이름·생년월일·CI·DI)를 다루는 이슈는 S2 이름 목록과 가짜 값 테스트를 늘린다.

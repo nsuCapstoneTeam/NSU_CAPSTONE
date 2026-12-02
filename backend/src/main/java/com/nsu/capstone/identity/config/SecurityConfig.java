@@ -58,10 +58,28 @@ public class SecurityConfig {
     private static final RequestMatcher EVENT_PARTNER_PROFILE_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/event-partner-profile");
 
+    // 실명 본인확인 세 경로는 ARTIST 전용이다. 역할 검사를 경로 값 검사와 요청 제한보다 먼저 한다(08 §3 2번)
+    private static final RequestMatcher IDENTITY_VERIFICATION_ENDPOINTS =
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/identity-verification/**");
+
+    // 09 §4.1 검사 순서도 같다. 역할(403)이 본문 검증(400)보다 앞이어야 한다
+    private static final RequestMatcher ARTIST_PROFILE_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-profile");
+
+    // 11 §4 검사 순서도 같다. 역할(403)이 본문 검증(400)보다 앞이어야 한다
+    private static final RequestMatcher ARTIST_SCHEDULE_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-schedules"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-schedules/**"));
+
     // shortcut: API 문서 경로를 로그인 없이 연다(배포 서버 없음), 배포 설계(ADR-006) 때 막거나 끈다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/scalar/**"));
+
+    // 배포 환경의 헬스 체크(로드밸런서·컨테이너)는 토큰 없이 부른다. 정확한 경로의 GET만 연다.
+    // 하위 경로(liveness·readiness·구성 요소)와 다른 actuator 주소는 배포 설계(NSU-150·152) 때 정한다
+    private static final RequestMatcher HEALTH_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/actuator/health");
 
     private static final RequestMatcher PRE_LOGIN_SIGNUP_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/signup/artist/oauth/session"),
@@ -98,10 +116,17 @@ public class SecurityConfig {
                                 TOKEN_ENDPOINTS,
                                 OAUTH_PUBLIC_ENDPOINTS,
                                 EXTERNAL_ACCOUNT_CALLBACK_ENDPOINT,
-                                API_DOCS_ENDPOINTS)
+                                API_DOCS_ENDPOINTS,
+                                HEALTH_ENDPOINT)
                         .permitAll()
                         .requestMatchers(EVENT_PARTNER_PROFILE_ENDPOINT)
                         .hasRole("EVENT_PARTNER")
+                        .requestMatchers(ARTIST_PROFILE_ENDPOINT)
+                        .hasRole("ARTIST")
+                        .requestMatchers(ARTIST_SCHEDULE_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(IDENTITY_VERIFICATION_ENDPOINTS)
+                        .hasRole("ARTIST")
                         .anyRequest()
                         .authenticated())
                 // CSRF는 브라우저가 쿠키·세션 같은 자격 증명을 자동으로 붙일 때만 의미가 있다.
