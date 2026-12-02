@@ -28,7 +28,7 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
     }
 
     Decision afterFailure(Failure failure, int attempt, Duration elapsed) {
-        if (failure instanceof Failure.ReadTimedOut) {
+        if (failure instanceof Failure.ReadTimedOut || elapsed.compareTo(totalTimeout) > 0) {
             return new Decision.TimedOut();
         }
         if (attempt > 1 || !mayResend(failure)) {

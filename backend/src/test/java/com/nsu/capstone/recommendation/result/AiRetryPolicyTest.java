@@ -94,6 +94,16 @@ class AiRetryPolicyTest {
                 .isEqualTo(unavailable);
     }
 
+    @Test
+    void reportsATimeoutOnlyAfterTheWholeDeadlineHasPassed() {
+        assertThat(policy.afterFailure(http(503, true, null), 1, seconds(25)))
+                .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
+        assertThat(policy.afterFailure(http(503, true, null), 1, seconds(25).plusMillis(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.TimedOut());
+        assertThat(policy.afterFailure(http(400, null, null), 1, seconds(26)))
+                .isEqualTo(new AiRetryPolicy.Decision.TimedOut());
+    }
+
     private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
         return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
     }
