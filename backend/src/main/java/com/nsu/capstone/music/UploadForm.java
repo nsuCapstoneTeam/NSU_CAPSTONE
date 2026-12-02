@@ -66,6 +66,9 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
         if (rights.isCover()) {
             throw new BusinessException(ErrorCode.COVER_MUSIC_NOT_ACCEPTED);
         }
+        if (!rights.isOwnComposition()) {
+            throw new BusinessException(ErrorCode.THIRD_PARTY_COMPOSITION_NOT_ACCEPTED);
+        }
         return new UploadForm(file, title, rights, List.copyOf(licenses));
     }
 
