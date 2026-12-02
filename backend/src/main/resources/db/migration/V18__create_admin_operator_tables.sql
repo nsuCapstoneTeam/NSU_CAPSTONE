@@ -24,3 +24,16 @@ CREATE TABLE admin_api_keys (
         expires_at > created_at AND expires_at <= created_at + INTERVAL '90 days')
 );
 CREATE INDEX ix_admin_api_keys_operator ON admin_api_keys (operator_login);
+
+CREATE TABLE admin_access_records (
+    id UUID PRIMARY KEY,
+    operator_login VARCHAR(39) NOT NULL REFERENCES admin_operators (login),
+    api_key_id UUID NOT NULL REFERENCES admin_api_keys (id),
+    request_id UUID NOT NULL,
+    route VARCHAR(200) NOT NULL,                         -- 예: GET /api/admin/v1/artists/{artistId}
+    subject_user_id UUID,                                -- 대상 아티스트. 계정 파기 뒤에도 기록을 남기려고 FK를 두지 않는다
+    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
+CREATE INDEX ix_admin_access_records_subject ON admin_access_records (subject_user_id, occurred_at);
+CREATE INDEX ix_admin_access_records_operator ON admin_access_records (operator_login, occurred_at);
+CREATE INDEX ix_admin_access_records_api_key ON admin_access_records (api_key_id);

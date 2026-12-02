@@ -14,6 +14,7 @@ public abstract class AdminIntegrationTestBase extends EventIntegrationTestBase 
     /** 관리자 표는 서로를 참조한다. 참조하는 쪽부터 지운다. */
     @AfterEach
     void deleteAdminRows() {
+        jdbcTemplate.update("DELETE FROM admin_access_records");
         jdbcTemplate.update("DELETE FROM admin_api_keys");
         jdbcTemplate.update("DELETE FROM admin_operators");
     }

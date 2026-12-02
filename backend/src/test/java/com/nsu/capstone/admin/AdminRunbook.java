@@ -47,6 +47,20 @@ final class AdminRunbook {
         }
     }
 
+    /** 첫 줄이 `firstLine`인 sql 블록이다. 한 제목 아래 블록이 여럿일 때 쓴다. */
+    static String blockStartingWith(String firstLine) {
+        try {
+            Matcher matcher = Pattern.compile("(?s)```sql\\n(" + Pattern.quote(firstLine) + "\\n.*?)```")
+                    .matcher(Files.readString(RUNBOOK));
+            assertThat(matcher.find())
+                    .as("runbook에 '%s'로 시작하는 sql 블록이 있다", firstLine)
+                    .isTrue();
+            return matcher.group(1);
+        } catch (IOException e) {
+            throw new UncheckedIOException("runbook을 읽지 못했다: " + RUNBOOK, e);
+        }
+    }
+
     /** `## heading`의 SQL을 `values`의 변수만 바꿔 실행한다. */
     Output run(String heading, Map<String, String> values) {
         return runSql(withValues(block(heading), values));

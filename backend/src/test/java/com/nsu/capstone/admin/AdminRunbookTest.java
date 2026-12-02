@@ -82,6 +82,14 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
     }
 
     @Test
+    void 접속기록_점검_SQL은_기록이_없는_기간에_오류_없이_돈다() {
+        AdminRunbook.Output output = runbook.run("접속기록 점검 (월 1회)", Map.of());
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stderr()).isEmpty();
+    }
+
+    @Test
     void 운영자_등록_SQL은_운영자를_등록한다() {
         AdminRunbook.Output output = runbook.run("운영자 등록 SQL", Map.of("login", quoted("octocat")));
 
