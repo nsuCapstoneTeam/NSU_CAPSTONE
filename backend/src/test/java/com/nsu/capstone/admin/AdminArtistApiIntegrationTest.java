@@ -168,8 +168,9 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
         UUID connect = UUID.fromString("0193a1b2-0000-7000-8000-000000000011");
         UUID takedown = UUID.fromString("0193a1b2-0000-7000-8000-000000000012");
         UUID account = UUID.fromString("0193a1b2-0000-7000-8000-0000000000b1");
-        insertAccountEvent(connect, account, "CONNECTED", "ARTIST", null, "2026-11-20T01:00:00Z");
-        insertAccountEvent(takedown, account, "DISCONNECTED", "OPERATOR", "TAKEDOWN_RIGHTS", "2026-11-29T02:00:00Z");
+        insertAccountEvent(connect, artist, account, "CONNECTED", "ARTIST", null, "2026-11-20T01:00:00Z");
+        insertAccountEvent(
+                takedown, artist, account, "DISCONNECTED", "OPERATOR", "TAKEDOWN_RIGHTS", "2026-11-29T02:00:00Z");
 
         adminGet(SUMMARY + "/external-account-events", artist.getId())
                 .andExpect(status().isOk())
@@ -184,14 +185,61 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                         """.formatted(connect, takedown, account), JsonCompareMode.STRICT));
     }
 
+    @Test
+    void 이력은_page와_size로_나뉘고_범위를_넘은_page는_빈_목록이다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "other@example.com");
+        UUID account = uuidV7Generator.generate();
+        for (int number = 1; number <= 25; number++) {
+            insertAccountEvent(eventId(number), artist, account, "CONNECTED", "ARTIST", null, "2026-11-20T01:00:00Z");
+        }
+        insertAccountEvent(eventId(99), other, account, "CONNECTED", "ARTIST", null, "2026-11-20T01:00:00Z");
+        String path = SUMMARY + "/external-account-events";
+
+        adminGet(path, artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(20))
+                .andExpect(jsonPath("$.items[0].eventId").value(eventId(25).toString()))
+                .andExpect(jsonPath("$.items[19].eventId").value(eventId(6).toString()))
+                .andExpect(jsonPath("$.totalElements").value(25))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        adminGet(path + "?page=1", artist.getId())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.items.length()").value(5))
+                .andExpect(jsonPath("$.items[4].eventId").value(eventId(1).toString()));
+        adminGet(path + "?page=2147483647&size=100", artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.totalElements").value(25))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void 사건이_없는_이력은_빈_페이지이고_요약은_page와_size를_보지_않는다() throws Exception {
+        adminGet(EVIDENCE_EVENTS, artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"items":[],"page":0,"size":20,"totalElements":0,"totalPages":0}""", JsonCompareMode.STRICT));
+        adminGet(SUMMARY + "?page=-1&size=abc", artist.getId()).andExpect(status().isOk());
+    }
+
+    private static UUID eventId(int number) {
+        return UUID.fromString("0193a1b2-0000-7000-8000-%012d".formatted(number));
+    }
+
     private void insertAccountEvent(
-            UUID eventId, UUID accountId, String eventType, String actor, String reason, String occurredAt) {
+            UUID eventId,
+            User owner,
+            UUID accountId,
+            String eventType,
+            String actor,
+            String reason,
+            String occurredAt) {
         jdbcTemplate.update(
                 "INSERT INTO external_account_audit_events (id, artist_id, external_account_id, provider,"
                         + " event_type, actor, reason, occurred_at)"
                         + " VALUES (?, ?, ?, 'YOUTUBE', ?, ?, ?, ?::timestamptz)",
                 eventId,
-                artist.getId(),
+                owner.getId(),
                 accountId,
                 eventType,
                 actor,

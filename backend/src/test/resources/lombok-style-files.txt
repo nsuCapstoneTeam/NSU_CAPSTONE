@@ -19,6 +19,11 @@ src/main/java/com/nsu/capstone/admin/artist/domain/EvidenceRevokeReason.java
 src/main/java/com/nsu/capstone/admin/artist/domain/EvidenceEvent.java
 src/main/java/com/nsu/capstone/admin/artist/presentation/dto/EvidenceEventResponse.java
 src/main/java/com/nsu/capstone/admin/artist/presentation/dto/SeoulTime.java
+src/main/java/com/nsu/capstone/admin/artist/domain/ExternalAccountEventType.java
+src/main/java/com/nsu/capstone/admin/artist/domain/ExternalAccountActor.java
+src/main/java/com/nsu/capstone/admin/artist/domain/ExternalAccountRemovalReason.java
+src/main/java/com/nsu/capstone/admin/artist/domain/ExternalAccountEvent.java
+src/main/java/com/nsu/capstone/admin/artist/presentation/dto/ExternalAccountEventResponse.java
 src/main/java/com/nsu/capstone/admin/artist/application/EvidenceLedgerSource.java
 src/main/java/com/nsu/capstone/admin/artist/application/ExternalAccountLedgerSource.java
 src/main/java/com/nsu/capstone/admin/artist/domain/AdminArtistView.java
