@@ -90,6 +90,35 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         insert("music", registeredSong());
     }
 
+    @Test
+    void 한_아티스트의_남아_있는_곡끼리는_같은_파일과_같은_등록번호를_쓸_수_없다() {
+        Map<String, Object> first = registeredSong();
+        insert("music", first);
+
+        assertRejectedBy(
+                "uk_music_artist_upload_sha256",
+                "music",
+                with(declaredSong(), "upload_sha256", first.get("upload_sha256")));
+        assertRejectedBy(
+                "uk_music_artist_registration_number",
+                "music",
+                with(registeredSong(), "registration_number", first.get("registration_number")));
+
+        User other = newUser(UserRole.ARTIST, "music-schema-other@example.com");
+        Map<String, Object> others = with(registeredSong(), "artist_id", other.getId());
+        others.put("registration_identity_verification_id", identityVerification(other));
+        insert("music", sameFileAndNumber(others, first));
+
+        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", first.get("id"));
+        insert("music", sameFileAndNumber(registeredSong(), first));
+    }
+
+    private static Map<String, Object> sameFileAndNumber(Map<String, Object> row, Map<String, Object> source) {
+        row.put("upload_sha256", source.get("upload_sha256"));
+        row.put("registration_number", source.get("registration_number"));
+        return row;
+    }
+
     private Map<String, Object> registeredSong() {
         Map<String, Object> row = declaredSong();
         row.put("registration_number", "DEMO-" + UUID.randomUUID().toString().substring(0, 20));

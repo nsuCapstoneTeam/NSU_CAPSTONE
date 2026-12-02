@@ -52,6 +52,14 @@ CREATE TABLE music (
     CONSTRAINT uk_music_registration_certificate_key UNIQUE (registration_certificate_key)
 );
 
+-- 같은 파일 재업로드의 최종 방어선. 곡 수 세기도 이 인덱스를 탄다
+CREATE UNIQUE INDEX uk_music_artist_upload_sha256 ON music (artist_id, upload_sha256) WHERE deleted_at IS NULL;
+
+-- 한 아티스트의 곡 둘이 같은 등록번호를 쓰지 못한다
+CREATE UNIQUE INDEX uk_music_artist_registration_number
+    ON music (artist_id, registration_number)
+    WHERE deleted_at IS NULL AND registration_number IS NOT NULL;
+
 CREATE TABLE music_audio_revisions (
     music_id          UUID                     NOT NULL,
     artist_id         UUID                     NOT NULL,
