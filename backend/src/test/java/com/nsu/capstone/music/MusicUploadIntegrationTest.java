@@ -351,6 +351,21 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(musicId(again)).isNotEqualTo(musicId(first));
     }
 
+    /** 412를 받은 키도 지우므로(ADR §6) 키는 요청과 파일마다 달라야 한다. */
+    @Test
+    void 객체_키는_한_요청의_파일마다_다르고_같은_내용의_두_요청에서도_다르다() throws Exception {
+        MultipartFormPartsTomcatIntegrationTest.Body sameContent = uploadText("true")
+                .file("file", "spring.mp3", "audio/mpeg", SONG)
+                .file("licenseFiles", "a.pdf", "application/pdf", PDF)
+                .file("licenseFiles", "b.pdf", "application/pdf", PDF);
+        assertThat(upload(artist, sameContent).statusCode()).isEqualTo(201);
+        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+
+        assertThat(upload(artist, sameContent).statusCode()).isEqualTo(201);
+
+        assertThat(store.puts).hasSize(6).doesNotHaveDuplicates();
+    }
+
     @Test
     void 다른_아티스트는_같은_파일을_올릴_수_있다() throws Exception {
         assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
