@@ -112,6 +112,8 @@ public final class DemoMusicSeed {
             return 3;
         }
         log.info("시연 시드 곡을 만들었다. musicId: {}", musicId);
+        // 콘솔 로그는 JSON이라, 시연 준비 스크립트가 `grep '^musicId='`로 고를 줄을 따로 찍는다(ADR music_upload/04 §9)
+        System.out.println("musicId=" + musicId);
         return 0;
     }
 

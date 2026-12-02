@@ -14,7 +14,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
@@ -95,6 +97,9 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(run.exitCode()).as(run.output()).isZero();
         assertThat(run.output()).contains("HTTP 포트를 열지 않았다");
+        UUID created =
+                jdbcTemplate.queryForObject("SELECT id FROM music WHERE artist_id = ?", UUID.class, artist.getId());
+        assertThat(run.musicIdLines()).containsExactly("musicId=" + created);
         Map<String, Object> song = jdbcTemplate.queryForMap("SELECT * FROM music WHERE artist_id = ?", artist.getId());
         assertThat(song)
                 .containsEntry("title", "시연용 곡")
@@ -134,6 +139,7 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(again.exitCode()).as(again.output()).isEqualTo(3);
         assertThat(again.output()).contains("MUSIC_ALREADY_UPLOADED");
+        assertThat(again.musicIdLines()).isEmpty();
         assertThat(songCount()).isOne();
         assertThat(objectCount()).isEqualTo(objects);
     }
@@ -160,7 +166,8 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
                 System.getProperty("seed.jar.path"),
                 "org.springframework.boot.loader.launch.PropertiesLauncher");
         builder.environment().putAll(environment());
-        builder.redirectErrorStream(true);
+        Path errors = directory.resolve("stderr.log");
+        builder.redirectError(errors.toFile());
         Process process = builder.start();
         try {
             CompletableFuture<byte[]> output = CompletableFuture.supplyAsync(() -> readAll(process));
@@ -168,7 +175,8 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
                 input.write((email + "\n" + title + "\n" + audio + "\n").getBytes(StandardCharsets.UTF_8));
             }
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("시드가 끝나지 않았다").isTrue();
-            return new SeedRun(process.exitValue(), new String(output.join(), StandardCharsets.UTF_8));
+            return new SeedRun(
+                    process.exitValue(), new String(output.join(), StandardCharsets.UTF_8), Files.readString(errors));
         } finally {
             process.destroyForcibly();
         }
@@ -214,5 +222,15 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
-    private record SeedRun(int exitCode, String output) {}
+    private record SeedRun(int exitCode, String stdout, String stderr) {
+
+        String output() {
+            return stdout + stderr;
+        }
+
+        /** 시연 준비 스크립트가 `grep '^musicId='`로 고르는 줄 */
+        List<String> musicIdLines() {
+            return stdout.lines().filter(line -> line.startsWith("musicId=")).toList();
+        }
+    }
 }
