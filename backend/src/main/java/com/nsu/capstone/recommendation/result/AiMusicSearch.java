@@ -6,6 +6,7 @@ import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.global.logging.RequestIdInterceptor;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
@@ -136,6 +137,9 @@ class AiMusicSearch implements AutoCloseable {
 
     private static AiRetryPolicy.Failure classify(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectException) {
+                return new AiRetryPolicy.Failure.ConnectFailed();
+            }
             if (cause instanceof HttpTimeoutException) {
                 return new AiRetryPolicy.Failure.ReadTimedOut();
             }

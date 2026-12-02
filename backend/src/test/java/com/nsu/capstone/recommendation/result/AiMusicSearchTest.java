@@ -214,6 +214,16 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    @Test
+    void triesOnceMoreWhenTheConnectionIsRefused() {
+        ai.close();
+        List<Duration> rechecks = new ArrayList<>();
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> rechecks.add(limit));
+
+        assertThat(rechecks).hasSize(1);
+    }
+
     private void useShortReadTimeout() {
         search.close();
         search = AiMusicSearch.create(new AiSearchProperties(
