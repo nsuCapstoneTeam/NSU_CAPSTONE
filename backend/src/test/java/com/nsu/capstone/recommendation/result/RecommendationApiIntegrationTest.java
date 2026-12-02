@@ -36,6 +36,7 @@ import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -48,6 +49,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -378,6 +380,35 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 Ranking.empty());
         new TransactionTemplate(transactionManager)
                 .executeWithoutResult(status -> results.insert(draft, createdAt));
+    }
+
+    /** 저장 INSERT의 FK 검사는 행사 행의 {@code FOR UPDATE}를 기다린다. 3초를 넘기면 저장하지 않는다. */
+    @Test
+    void givesUpSavingWhenARowLockIsNotReleasedWithinThreeSeconds() throws Exception {
+        String eventId = registeredId(validBody());
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<MockHttpServletResponse> response = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.queryForList("SELECT id FROM events WHERE id = CAST(? AS uuid) FOR UPDATE", eventId);
+                Future<MockHttpServletResponse> request =
+                        requests.submit(() -> generate(eventId).andReturn().getResponse());
+                waitAtMost(request, Duration.ofSeconds(6));
+                return request;
+            });
+
+            assertThat(response.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(503);
+            assertThat(response.get().getContentAsString()).contains("RECOMMENDATION_UNAVAILABLE");
+        }
+        assertThat(savedResults()).isZero();
+    }
+
+    private static void waitAtMost(Future<?> request, Duration limit) {
+        try {
+            request.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException stillWaiting) {
+            // 잠금을 풀어 요청이 끝나게 한다.
+        } catch (InterruptedException | ExecutionException failed) {
+            throw new IllegalStateException(failed);
+        }
     }
 
     private ResultActions generate(String eventId) throws Exception {

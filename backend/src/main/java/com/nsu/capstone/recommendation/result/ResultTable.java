@@ -45,6 +45,12 @@ class ResultTable {
                 items);
     }
 
+    /** 이 트랜잭션 안의 잠금 대기를 3초로 묶는다. 트랜잭션이 끝나면 원래 값으로 돌아간다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void limitLockWait() {
+        jdbc.sql("SELECT set_config('lock_timeout', '3s', true)").query().singleRow();
+    }
+
     /** 같은 요청자의 저장을 한 줄로 세운다. 트랜잭션이 끝나면 풀린다. */
     @Transactional(propagation = Propagation.MANDATORY)
     void lockRequester(UUID requester) {

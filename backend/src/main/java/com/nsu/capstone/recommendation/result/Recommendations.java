@@ -8,6 +8,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Collection;
@@ -15,15 +16,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 결과 모듈의 유일한 진입점. 트랜잭션 경계가 이 파일에 보인다. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 class Recommendations {
+
+    /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private final EventRecommendationInputService eventInputs;
     private final GenerationQuota quota;
@@ -92,6 +99,15 @@ class Recommendations {
                 == expected;
     }
 
+    private static boolean isLockTimeout(DataAccessException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private TransactionTemplate readOnlySnapshot() {
         TransactionTemplate template = new TransactionTemplate(transactions);
         template.setReadOnly(true);
@@ -107,7 +123,20 @@ class Recommendations {
     }
 
     private StoredResult save(ResultDraft draft) {
+        try {
+            return saveInTransaction(draft);
+        } catch (DataAccessException failure) {
+            if (!isLockTimeout(failure)) {
+                throw failure;
+            }
+            log.warn("추천 결과를 저장할 잠금을 3초 안에 잡지 못했다: 행사 {}", draft.eventId());
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
+    }
+
+    private StoredResult saveInTransaction(ResultDraft draft) {
         return new TransactionTemplate(transactions).execute(status -> {
+            results.limitLockWait();
             quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
             // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
             Ranking ranking = draft.ranking();
