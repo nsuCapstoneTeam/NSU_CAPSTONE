@@ -54,7 +54,7 @@
 | `key_id` | UUID(`8-4-4-4-12`자리, 영문자·숫자·`-`만) |
 | `days` | 1~90 숫자 |
 | `from`, `to` | 날짜 `YYYY-MM-DD` |
-| `overlap_from`, `overlap_to` | 시각 `YYYY-MM-DD HH:MM:SS`(Asia/Seoul) |
+| `overlap_from`, `overlap_to` | 시각 `YYYY-MM-DD HH:MM:SS`(Asia/Seoul). SSH 기록의 초를 그대로 넣는다. SQL이 `overlap_to`의 그 초 끝까지 포함한다 |
 
 - `\set` 줄은 psql 슬래시 명령이라 값에 작은따옴표(`'`)나 역슬래시(`\`)가 있으면 따옴표가 닫히고 뒤의 `\`가 새 명령(셸 실행 `\!` 포함)이 된다. 그런 문자가 하나라도 보이면 붙이지 않는다.
 - `\set` 줄 끝에는 주석을 달 수 없다. psql 슬래시 명령은 `--`를 주석으로 보지 않아 값에 그대로 붙는다.
@@ -284,7 +284,7 @@ SELECT request_id, occurred_at, api_key_id, route, subject_user_id
 FROM admin_access_records
 WHERE operator_login = :'login'
   AND occurred_at >= (:'overlap_from')::timestamp AT TIME ZONE 'Asia/Seoul'
-  AND occurred_at <= (:'overlap_to')::timestamp AT TIME ZONE 'Asia/Seoul'
+  AND occurred_at <  (:'overlap_to')::timestamp AT TIME ZONE 'Asia/Seoul' + INTERVAL '1 second'
 ORDER BY occurred_at, id;
 ```
 - 점검 결과 한 줄(날짜, 점검자, 이상 유무)을 남긴다. 남길 곳과 보관 기간은 NSU-203이 접속기록 보관과 함께 정한다.
