@@ -3,6 +3,8 @@ package com.nsu.capstone.recommendation.result;
 import com.nsu.capstone.event.domain.Keyphrase;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
 import com.nsu.capstone.event.recommendation.EventSnapshot;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
@@ -54,7 +56,9 @@ class Recommendations {
         if (eligible.isEmpty()) {
             return Ranking.empty();
         }
-        SearchQuery query = mappingGate.admit(keyphrase).orElseThrow();
+        SearchQuery query = mappingGate
+                .admit(keyphrase)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
         return aiSearch.search(query, eligible, limit -> true);
     }
 

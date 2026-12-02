@@ -172,6 +172,19 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(savedResults()).isEqualTo(1);
     }
 
+    @Test
+    void refusesWithoutCallingTheAiWhileTheKeyphraseMappingIsUnverified() throws Exception {
+        String eventId = registeredId(validBody());
+        song(eligibleArtist("노을밴드"), "첫 곡");
+
+        generate(eventId)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).isEmpty();
+        assertThat(savedResults()).isZero();
+    }
+
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(partner)));
