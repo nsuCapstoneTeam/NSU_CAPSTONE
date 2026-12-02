@@ -21,6 +21,9 @@ import org.springframework.context.annotation.Configuration;
 @RequiredArgsConstructor
 public class DatabaseTimeoutValidation implements InitializingBean {
 
+    /** 코드·마이그레이션·런북의 가장 긴 잠금 대기 상한(런북 5초). 순서 검사 테스트가 실제 값과 맞춘다. */
+    static final Duration MAX_LOCK_TIMEOUT = Duration.ofSeconds(5);
+
     private static final Duration STATEMENT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration SOCKET_TIMEOUT = Duration.ofSeconds(30);
 

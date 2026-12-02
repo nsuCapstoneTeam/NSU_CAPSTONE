@@ -1,0 +1,28 @@
+package com.nsu.capstone.global.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/** DB 상한의 순서를 파일로 고정한다(docs/adr/db_timeouts/00 Decision 2·7). */
+class DatabaseTimeoutOrderTest {
+
+    private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "V99__a.sql | SET LOCAL lock_timeout = '6s'; | 6s",
+                "runbook.md | SET LOCAL lock_timeout = '5001ms'; | 5001ms",
+                "Repo.java | jdbc.sql(\"SET LOCAL lock_timeout = '0s'\") | 0s"
+            })
+    void 잠금_대기_상한은_1ms_이상_5초_이하다(String file, String content, String value) {
+        assertThat(DatabaseTimeoutRules.violations(file, content))
+                .singleElement()
+                .asString()
+                .contains(file, value, ADR);
+    }
+}

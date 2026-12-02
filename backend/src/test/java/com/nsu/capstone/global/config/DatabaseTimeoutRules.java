@@ -1,0 +1,42 @@
+package com.nsu.capstone.global.config;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** 코드·마이그레이션·런북의 DB 상한 문장이 지켜야 하는 규칙(docs/adr/db_timeouts/00 테스트 기준 8). */
+final class DatabaseTimeoutRules {
+
+    private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
+
+    private static final Pattern LOCAL_SET =
+            Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout)\\s*=\\s*'([^']*)'");
+
+    private static final Pattern VALUE = Pattern.compile("(\\d+)(ms|s)");
+
+    private DatabaseTimeoutRules() {}
+
+    /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file은 확장자(.java, .sql, .md)로 규칙을 고른다. */
+    static List<String> violations(String file, String content) {
+        List<String> violations = new ArrayList<>();
+        Matcher set = LOCAL_SET.matcher(content);
+        while (set.find()) {
+            requireRange(violations, file, set.group(1), set.group(2), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT);
+        }
+        return violations;
+    }
+
+    static void requireRange(List<String> violations, String file, String setting, String value, Duration max) {
+        Matcher parsed = VALUE.matcher(value);
+        if (!parsed.matches()) {
+            return;
+        }
+        long amount = Long.parseLong(parsed.group(1));
+        Duration duration = parsed.group(2).equals("s") ? Duration.ofSeconds(amount) : Duration.ofMillis(amount);
+        if (duration.compareTo(Duration.ofMillis(1)) < 0 || duration.compareTo(max) > 0) {
+            violations.add(file + ": " + setting + " " + value + "은 1ms 이상 " + max.toMillis() + "ms 이하여야 한다. " + ADR);
+        }
+    }
+}
