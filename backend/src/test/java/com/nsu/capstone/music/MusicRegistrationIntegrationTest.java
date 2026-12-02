@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -309,6 +310,24 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
 
         assertRejected(response, 409, "COPYRIGHT_REGISTRATION_ALREADY_USED");
+    }
+
+    @Test
+    void 저장_중에_다른_곡이_같은_번호를_쓰면_409이고_올린_등록증을_지운다() throws Exception {
+        String otherSong = uploadSong(artist, "mpeg1-mono-60s");
+        store.reset();
+        // 같은 스레드에서 쓰면 요청의 트랜잭션에 참여하므로 다른 스레드에서 쓴다
+        store.beforePut =
+                () -> CompletableFuture.runAsync(() -> giveNumber(otherSong)).join();
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(response.body()).path("code").asString())
+                .isEqualTo("COPYRIGHT_REGISTRATION_ALREADY_USED");
+        assertThat(registrationRow(musicId)).containsEntry("registration_number", null);
+        assertThat(store.puts).hasSize(1);
+        assertThat(store.deletes).containsExactlyElementsOf(store.puts);
     }
 
     /** 곡 쓰기 잠금을 거치지 않고 그 곡에 등록번호를 남긴다. */

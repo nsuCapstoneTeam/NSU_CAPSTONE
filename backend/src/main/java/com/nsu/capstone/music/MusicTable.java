@@ -23,6 +23,8 @@ class MusicTable {
 
     private static final String SAME_FILE_UNIQUE_INDEX = "uk_music_artist_upload_sha256";
 
+    private static final String REGISTRATION_NUMBER_UNIQUE_INDEX = "uk_music_artist_registration_number";
+
     /** 곡 응답을 만드는 칸. 음원 상태는 revision 1의 것이다. */
     private static final String SELECT_SONG = """
             SELECT m.id, m.title, m.is_cover, m.is_own_composition, m.has_third_party_rights,
@@ -144,11 +146,19 @@ class MusicTable {
 
     /** 같은 아티스트가 같은 파일로 만든 곡이 이미 있어 넣지 못했는지. 오류 메시지가 아니라 제약 이름으로 가른다. */
     static boolean isSameFileConflict(DuplicateKeyException e) {
+        return violates(e, SAME_FILE_UNIQUE_INDEX);
+    }
+
+    /** 같은 아티스트의 다른 곡이 이미 그 등록번호를 써서 남기지 못했는지 */
+    static boolean isRegistrationNumberConflict(DuplicateKeyException e) {
+        return violates(e, REGISTRATION_NUMBER_UNIQUE_INDEX);
+    }
+
+    private static boolean violates(DuplicateKeyException e, String constraint) {
         return Stream.iterate((Throwable) e, Objects::nonNull, Throwable::getCause)
                 .anyMatch(cause -> cause instanceof PSQLException postgres
                         && postgres.getServerErrorMessage() != null
-                        && SAME_FILE_UNIQUE_INDEX.equals(
-                                postgres.getServerErrorMessage().getConstraint()));
+                        && constraint.equals(postgres.getServerErrorMessage().getConstraint()));
     }
 
     /** 곡 하나와 그 음원의 첫 revision을 넣는다. */

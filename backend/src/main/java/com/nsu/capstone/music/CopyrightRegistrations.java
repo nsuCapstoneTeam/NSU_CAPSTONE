@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 
 /** 저작권 등록 정보 제출(04 §3). 검사 순서는 ADR music_upload/04 §8을 따른다. */
 @RequiredArgsConstructor
@@ -64,6 +65,12 @@ class CopyrightRegistrations {
         Deadline deadline = Deadline.in(writeWait);
         try (MusicRequestSlots.Slot _ = slots.writePermit(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY)) {
             return save(artistId, songId, form, format, identity, found.source(), deadline);
+        } catch (DuplicateKeyException e) {
+            // 잠금을 거치지 않은 쓰기가 같은 번호를 먼저 남겼다
+            if (MusicTable.isRegistrationNumberConflict(e)) {
+                throw new BusinessException(ErrorCode.COPYRIGHT_REGISTRATION_ALREADY_USED);
+            }
+            throw e;
         }
     }
 
