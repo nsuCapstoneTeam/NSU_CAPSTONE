@@ -1,0 +1,11 @@
+package com.nsu.capstone.music;
+
+/** 비공개 저장소. 읽는 메서드는 두지 않는다(ADR music_upload/04 §3). */
+interface PrivateObjectStore {
+
+    /** 새 객체만 만든다. 같은 키의 객체가 이미 있으면 덮어쓰지 않고 false다. */
+    boolean put(ObjectKey key, IncomingFile content, String contentType);
+
+    /** 없는 키를 지워도 성공이다. */
+    void delete(ObjectKey key);
+}

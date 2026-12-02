@@ -272,3 +272,6 @@ src/main/java/com/nsu/capstone/global/web/MultipartEndpoint.java
 src/main/java/com/nsu/capstone/global/web/MultipartEndpoints.java
 src/main/java/com/nsu/capstone/music/FormParts.java
 src/main/java/com/nsu/capstone/music/MultipartFormParts.java
+src/main/java/com/nsu/capstone/music/ObjectKey.java
+src/main/java/com/nsu/capstone/music/PrivateObjectStore.java
+src/main/java/com/nsu/capstone/music/S3PrivateObjectStore.java

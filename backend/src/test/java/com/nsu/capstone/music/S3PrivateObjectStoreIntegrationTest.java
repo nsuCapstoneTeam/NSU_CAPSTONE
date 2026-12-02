@@ -1,0 +1,82 @@
+package com.nsu.capstone.music;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayInputStream;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.localstack.LocalStackContainer;
+import org.testcontainers.utility.DockerImageName;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Object;
+
+/** S3 키와 조건부 저장은 LocalStack으로 확인한다(ADR music_upload/04 §6, §13). */
+@Testcontainers
+class S3PrivateObjectStoreIntegrationTest {
+
+    private static final String BUCKET = "nsu89-private";
+
+    // 2026-03부터 최신 이미지는 인증 토큰을 요구한다. 토큰 없이 도는 마지막 4.x 고정 버전을 쓴다
+    @Container
+    static final LocalStackContainer LOCALSTACK =
+            new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.12.0")).withServices("s3");
+
+    private static S3Client s3;
+
+    private static S3PrivateObjectStore store;
+
+    @BeforeAll
+    static void createBucket() {
+        s3 = S3Client.builder()
+                .endpointOverride(LOCALSTACK.getEndpoint())
+                .region(Region.of(LOCALSTACK.getRegion()))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
+                .forcePathStyle(true)
+                .build();
+        s3.createBucket(bucket -> bucket.bucket(BUCKET));
+        store = new S3PrivateObjectStore(s3, BUCKET);
+    }
+
+    @AfterAll
+    static void closeClient() {
+        s3.close();
+    }
+
+    @Test
+    void 새_키에_내용과_Content_Type으로_저장한다() {
+        byte[] content = "original".getBytes(UTF_8);
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+
+        boolean created = store.put(key, file(content), "audio/mpeg");
+
+        assertThat(created).isTrue();
+        ResponseBytes<GetObjectResponse> stored = read(key);
+        assertThat(stored.asByteArray()).isEqualTo(content);
+        assertThat(stored.response().contentType()).isEqualTo("audio/mpeg");
+    }
+
+    private static ResponseBytes<GetObjectResponse> read(ObjectKey key) {
+        return s3.getObjectAsBytes(request -> request.bucket(BUCKET).key(key.getValue()));
+    }
+
+    private static boolean exists(ObjectKey key) {
+        return s3.listObjectsV2(request -> request.bucket(BUCKET)).contents().stream()
+                .map(S3Object::key)
+                .anyMatch(key.getValue()::equals);
+    }
+
+    private static IncomingFile file(byte[] content) {
+        return new IncomingFile(content.length, () -> new ByteArrayInputStream(content));
+    }
+}
