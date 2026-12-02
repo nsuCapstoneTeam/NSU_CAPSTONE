@@ -2,6 +2,7 @@ package com.nsu.capstone.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -73,6 +74,15 @@ class DatabaseTimeoutOrderTest {
             })
     void set_config로_상한을_거는_파일은_정해진_두_곳뿐이다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
+    }
+
+    @Test
+    void 마이그레이션에는_CONCURRENTLY를_쓰지_않고_주석_줄은_보지_않는다() {
+        assertThat(DatabaseTimeoutRules.violations(
+                        "V99__a.sql", "-- CONCURRENTLY는 런북으로\nCREATE INDEX CONCURRENTLY i ON t (c);"))
+                .singleElement()
+                .asString()
+                .contains("V99__a.sql", "CONCURRENTLY", ADR);
     }
 
     private static void assertSingleViolation(String file, String content, String value) {

@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -64,6 +65,12 @@ final class DatabaseTimeoutRules {
         Matcher setConfig = SET_CONFIG.matcher(content);
         if (!SET_CONFIG_FILES.contains(Path.of(file).getFileName().toString()) && setConfig.find()) {
             violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
+        }
+        if (file.endsWith(".sql")
+                && content.lines()
+                        .filter(line -> !line.strip().startsWith("--"))
+                        .anyMatch(line -> line.toUpperCase(Locale.ROOT).contains("CONCURRENTLY"))) {
+            violations.add(file + ": CONCURRENTLY 문장은 마이그레이션에 넣지 않고 런북으로 한다. " + ADR);
         }
         return violations;
     }
