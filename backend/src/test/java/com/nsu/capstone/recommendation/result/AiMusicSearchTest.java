@@ -85,6 +85,18 @@ class AiMusicSearchTest {
         });
     }
 
+    /** AI 서버는 HTTP/2를 받지 않는다. JDK 기본값은 http 주소에 `Upgrade: h2c`를 붙인다(ADR recommendation_generation/00 §7). */
+    @Test
+    void speaksHttp11WithoutOfferingAnUpgrade() {
+        ai.respond(200, ranking(first, second));
+
+        search.search(QUERY, List.of(first, second), limit -> true);
+
+        assertThat(ai.requests())
+                .singleElement()
+                .satisfies(request -> assertThat(request.upgrade()).isNull());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {400, 401, 403, 413, 415, 422})
     void reportsARejectedRequestAsUnavailableWithoutResending(int status) {

@@ -18,7 +18,8 @@ import java.util.concurrent.Executors;
 /** AI 서버 대신 127.0.0.1에서 응답하는 시험용 서버. 응답은 넣은 순서대로 쓰고, 마지막 하나는 계속 쓴다. */
 final class FakeAiServer implements AutoCloseable {
 
-    record RecordedRequest(String method, String path, String contentType, String requestId, String body) {}
+    record RecordedRequest(
+            String method, String path, String contentType, String requestId, String upgrade, String body) {}
 
     interface Reply {
         void send(HttpExchange exchange) throws IOException, InterruptedException;
@@ -91,6 +92,7 @@ final class FakeAiServer implements AutoCloseable {
                 exchange.getRequestURI().getRawPath(),
                 exchange.getRequestHeaders().getFirst("Content-Type"),
                 exchange.getRequestHeaders().getFirst("X-Request-Id"),
+                exchange.getRequestHeaders().getFirst("Upgrade"),
                 new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
         Reply reply = replies.size() > 1 ? replies.poll() : replies.peek();
         try {
