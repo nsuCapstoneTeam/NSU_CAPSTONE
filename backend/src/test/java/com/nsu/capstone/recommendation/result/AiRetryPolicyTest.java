@@ -70,6 +70,12 @@ class AiRetryPolicyTest {
                 .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
     }
 
+    @Test
+    void waitsForRetryAfterBeforeResending() {
+        assertThat(policy.afterFailure(http(429, true, seconds(8)), 1, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Resend(seconds(8)));
+    }
+
     private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
         return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
     }

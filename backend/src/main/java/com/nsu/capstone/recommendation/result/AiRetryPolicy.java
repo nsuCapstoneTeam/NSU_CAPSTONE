@@ -34,7 +34,13 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
         if (attempt > 1 || !mayResend(failure)) {
             return new Decision.Unavailable();
         }
-        return new Decision.Resend(Duration.ZERO);
+        return new Decision.Resend(requestedWait(failure));
+    }
+
+    private static Duration requestedWait(Failure failure) {
+        return failure instanceof Failure.HttpError error && error.retryAfter() != null
+                ? error.retryAfter()
+                : Duration.ZERO;
     }
 
     private static boolean mayResend(Failure failure) {
