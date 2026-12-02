@@ -56,6 +56,8 @@ class DatabaseTimeoutIntegrationTest {
                         .issue(UUID.randomUUID(), UserRole.ARTIST)
                         .value();
         HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+        // 첫 요청의 클래스 로딩과 쿼리 번역은 부하가 크면 몇 초가 걸린다. 아래 시간 측정에 섞이지 않게 먼저 한 번 부른다.
+        mockMvc.perform(get("/api/v1/regions").header("Authorization", bearer)).andExpect(status().isOk());
         try (Connection holder =
                         DriverManager.getConnection(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword());
                 LogCapture logs = LogCapture.start(environment)) {
