@@ -13,14 +13,22 @@ class MusicRequestSlots {
 
     private final Duration parseSlotWait;
 
-    MusicRequestSlots(int parseSlots, Duration parseSlotWait) {
+    private final Semaphore writePermits;
+
+    MusicRequestSlots(int parseSlots, Duration parseSlotWait, int writePermits) {
         this.parseSlots = new Semaphore(parseSlots, true);
         this.parseSlotWait = parseSlotWait;
+        this.writePermits = new Semaphore(writePermits, true);
     }
 
     /** 첫 파트를 읽기 전에 잡는다. Tomcat 임시 파일 합계를 자리 수로 묶는다. */
     Slot parseSlot(ErrorCode unavailable) {
         return acquire(parseSlots, parseSlotWait, unavailable);
+    }
+
+    /** 곡 쓰기 트랜잭션 앞에서 잡는다. 곡 쓰기가 동시에 잡는 DB 연결 수를 묶는다. */
+    Slot writePermit(Deadline deadline, ErrorCode busy) {
+        return acquire(writePermits, Duration.ofMillis(deadline.remainingMillis()), busy);
     }
 
     private static Slot acquire(Semaphore semaphore, Duration wait, ErrorCode unavailable) {

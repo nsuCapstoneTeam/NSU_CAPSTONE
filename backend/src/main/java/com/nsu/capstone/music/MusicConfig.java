@@ -58,7 +58,7 @@ class MusicConfig {
 
     @Bean
     MusicRequestSlots musicRequestSlots(MusicProperties properties) {
-        return new MusicRequestSlots(properties.parseSlots(), properties.parseSlotWait());
+        return new MusicRequestSlots(properties.parseSlots(), properties.parseSlotWait(), properties.writePermits());
     }
 
     @Bean

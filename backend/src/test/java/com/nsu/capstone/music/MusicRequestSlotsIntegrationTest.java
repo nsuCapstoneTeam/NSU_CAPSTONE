@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import static com.nsu.capstone.music.MusicFixtures.lameMp3;
 import static com.nsu.capstone.music.MusicRequests.brokenUpload;
+import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,6 +15,12 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +92,51 @@ class MusicRequestSlotsIntegrationTest extends EventIntegrationTestBase {
         }
 
         assertThat(code(awaitStatus(400))).isEqualTo("VALIDATION_ERROR");
+    }
+
+    @Test
+    void 쓰기_허가가_다_차면_저장소에_올리지_않고_503이고_끝나면_허가가_돌아온다() throws Exception {
+        User other = verifiedArtist("slots-other@example.com");
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        store.beforePut = () -> {
+            if (first.getAndSet(false)) {
+                writing.countDown();
+                await(release);
+            }
+        };
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<HttpResponse<String>> holding = executor.submit(() -> upload(artist));
+            try {
+                assertThat(writing.await(20, TimeUnit.SECONDS)).isTrue();
+
+                HttpResponse<String> refused = upload(other);
+
+                assertThat(refused.statusCode()).isEqualTo(503);
+                assertThat(code(refused)).isEqualTo("MUSIC_UPLOAD_UNAVAILABLE");
+                assertThat(store.puts).isEmpty();
+            } finally {
+                release.countDown();
+            }
+            assertThat(holding.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(201);
+        }
+        assertThat(upload(other).statusCode()).isEqualTo(201);
+    }
+
+    private HttpResponse<String> upload(User caller) throws IOException, InterruptedException {
+        return MusicRequests.upload(port, bearer(caller), validUpload(SONG));
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("시험이 저장 중인 요청을 풀어 주지 않았다");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("저장 중인 요청의 대기가 끊겼다", e);
+        }
     }
 
     private User verifiedArtist(String email) {

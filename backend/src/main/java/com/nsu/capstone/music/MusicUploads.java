@@ -56,7 +56,14 @@ class MusicUploads {
     private MusicView receive(UUID artistId, FormParts parts) {
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
-        return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+        Deadline deadline = Deadline.in(writeWait);
+        try (MusicRequestSlots.Slot _ = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
+            return store(artistId, form, measured, deadline);
+        }
+    }
+
+    private MusicView store(UUID artistId, UploadForm form, Measured measured, Deadline deadline) {
+        return transactions.write(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
             Optional<MusicTable.LiveUpload> sameFile = table.findLiveUpload(artist, measured.sha256());
             UploadDecision decision = policy.decide(
