@@ -22,6 +22,7 @@ import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
+import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
@@ -93,6 +94,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private EventRepository events;
 
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
@@ -552,6 +556,25 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         generate(eventId).andExpect(status().isCreated());
 
         assertThat(whileWaiting.get()).isEqualTo(before);
+    }
+
+
+    /** 행사 수정·취소가 잡는 잠금이다. 결과 INSERT의 외래 키 검사가 이를 기다리면 그동안의 생성이 503이 된다. */
+    @Test
+    void savesWhileAnotherTransactionHoldsTheEventWriteLock() throws Exception {
+        String eventId = registeredId(validBody());
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                events.findWithLockByIdAndDeletedAtIsNull(UUID.fromString(eventId))
+                        .orElseThrow();
+                Future<MockHttpServletResponse> request =
+                        requests.submit(() -> generate(eventId).andReturn().getResponse());
+                waitAtMost(request, Duration.ofSeconds(10));
+                assertThat(request.state()).isEqualTo(Future.State.SUCCESS);
+                assertThat(request.resultNow().getStatus()).isEqualTo(201);
+            });
+        }
+        assertThat(savedResults()).isEqualTo(1);
     }
 
 
