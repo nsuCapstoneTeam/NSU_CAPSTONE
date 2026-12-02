@@ -27,7 +27,8 @@ class ProfileAuthorNames implements AuthorNames {
     public Map<UUID, AuthorName> find(Collection<UUID> authorIds) {
         List<UserAccountRow> accounts = users.findAllByIdIn(authorIds);
         // 탈퇴한 작성자는 프로필이 남아 있어도 이름을 보이지 않는다(10 계약 §4.1)
-        Map<UUID, String> profileNames = new HashMap<>(partnerProfiles.displayNames(ids(accounts, UserRole.EVENT_PARTNER)));
+        Map<UUID, String> profileNames =
+                new HashMap<>(partnerProfiles.displayNames(ids(accounts, UserRole.EVENT_PARTNER)));
         artistProfiles
                 .findByArtistIds(ids(accounts, UserRole.ARTIST))
                 .forEach((id, profile) -> profileNames.put(id, profile.name()));

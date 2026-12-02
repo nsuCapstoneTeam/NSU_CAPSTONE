@@ -17,6 +17,21 @@ import tools.jackson.databind.JsonNode;
 class CommentReplyListApiIntegrationTest extends CommentIntegrationTestBase {
 
     @Test
+    void 지운_답글_id와_남은_답글이_없는_지운_최상위_댓글_id도_200과_빈_목록이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String rootId = createdId(postComment(partner, publicEventId(), "지울 댓글"));
+        String replyId = createdId(postReply(partner, rootId, "지울 답글"));
+        deleteComment(partner, replyId).andExpect(status().isNoContent());
+        deleteComment(partner, rootId).andExpect(status().isNoContent());
+
+        for (String id : new String[] {replyId, rootId}) {
+            JsonNode page = json(getReplies(partner, id).andExpect(status().isOk()));
+            assertThat(page.get("items")).isEmpty();
+            assertThat(page.get("nextCursor").isNull()).isTrue();
+        }
+    }
+
+    @Test
     void 최상위_댓글을_지웠어도_그_답글은_읽는다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         String rootId = createdId(postComment(partner, publicEventId(), "지울 댓글"));

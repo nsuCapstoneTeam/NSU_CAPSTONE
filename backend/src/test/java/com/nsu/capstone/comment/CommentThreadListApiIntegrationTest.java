@@ -279,6 +279,21 @@ class CommentThreadListApiIntegrationTest extends CommentIntegrationTestBase {
         getThreads(partner, eventId, "size=" + size).andExpect(status().isOk());
     }
 
+    @Test
+    void size가_없으면_20개를_주고_다음_쪽_cursor가_있다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        for (int i = 1; i <= 21; i++) {
+            insertRoot(
+                    String.format("0192f3a4-0000-7000-8000-%012d", i), eventId, partner, "댓글 " + i, NOW.plusSeconds(i));
+        }
+
+        JsonNode page = json(getThreads(partner, eventId).andExpect(status().isOk()));
+
+        assertThat(page.get("items")).hasSize(20);
+        assertThat(page.get("nextCursor").isNull()).isFalse();
+    }
+
     private static List<String> bodies(JsonNode page) {
         List<String> bodies = new ArrayList<>();
         page.get("items").forEach(item -> bodies.add(item.get("body").asString()));
