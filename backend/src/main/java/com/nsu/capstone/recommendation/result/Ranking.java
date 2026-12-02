@@ -25,6 +25,11 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
         List<RankedMusic> entries = wire.results().stream()
                 .map(result -> new RankedMusic(requireSent(sentById, result), result.musicSimilarity()))
                 .toList();
+        for (int index = 0; index < entries.size(); index++) {
+            if (!Objects.equals(wire.results().get(index).rank(), index + 1)) {
+                throw new InvalidAiResponseException("AI 응답의 rank가 1부터 배열 순서와 같지 않다");
+            }
+        }
         if (entries.stream().map(entry -> entry.music().musicId()).distinct().count() != entries.size()) {
             throw new InvalidAiResponseException("AI 응답에 같은 곡이 두 번 있다");
         }

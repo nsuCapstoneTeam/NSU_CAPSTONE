@@ -76,6 +76,16 @@ class RankingTest {
                 .isInstanceOf(InvalidAiResponseException.class);
     }
 
+    @Test
+    void rejectsRanksThatSkipANumber() {
+        assertRejected(List.of(first, second), response(result(first, 1, 50), result(second, 3, 40)));
+    }
+
+    @Test
+    void rejectsRanksThatDisagreeWithTheArrayOrder() {
+        assertRejected(List.of(first, second), response(result(first, 2, 50), result(second, 1, 40)));
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }
