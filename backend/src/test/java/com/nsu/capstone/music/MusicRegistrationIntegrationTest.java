@@ -134,6 +134,17 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 403, "ACCESS_DENIED");
     }
 
+    @Test
+    void SANDBOX_본인확인은_이름이_없어_403_IDENTITY_NAME_UNAVAILABLE이다() throws Exception {
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, artist.getId());
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 403, "IDENTITY_NAME_UNAVAILABLE");
+    }
+
     private void assertRejected(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
