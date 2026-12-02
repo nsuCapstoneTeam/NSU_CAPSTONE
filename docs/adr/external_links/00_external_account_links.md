@@ -465,7 +465,7 @@ A로 정했다(2026-11-16 사용자 결정).
 | 사용자 경험 | 정상 연결이 잘못 지워지지 않는다 | API가 바뀌면 연결이 한꺼번에 사라질 수 있다 | 같음 |
 | 구현량 | 검사 함수와 상한 비교 | 검사 함수 | 작업 구조를 두 단계로 바꾼다 |
 
-- **작업 실패를 드러낸다**(설계 리뷰 5회차 지적). 이 설계를 쓸 때 이 저장소에는 알림 수단이 없었다. 2026-11-18 #219가 가입 인증용 Slack Webhook(`identity.verification.SlackWebhookClient`)을 들였지만, 가입 인증 전용 설정·채널이고 이 모듈이 `identity`에 기대게 된다. 그래서 NSU-37에서는 잇지 않고, 공용 알림 포트로 옮겨 잇는 일을 후속 이슈(NSU-154)로 두었다. NSU-154에서 [operator_alert/00](../operator_alert/00_shared_operator_alert_port.md)이 포트를 정했고, 아래 세 경우에는 `ERROR` 로그와 함께 운영자 알림도 보낸다. 작업은 Redis에 마지막 성공 시각(`extacct:refresh-job:last-success`)을 남기고, 다음 세 경우마다 매일 `ERROR` 로그를 한 줄 남긴다. 30일 삭제까지 10일 이상 남았을 때 알아채게 하기 위해서다.
+- **작업 실패를 드러낸다**(설계 리뷰 5회차 지적). 이 설계를 쓸 때 이 저장소에는 알림 수단이 없었다. 2026-11-18 #219가 가입 인증용 Slack Webhook(`identity.verification.SlackWebhookClient`)을 들였지만, 그때는 가입 인증 전용 설정·채널이었고, 그대로 쓰면 이 모듈이 `identity`에 기대게 됐다. 그래서 NSU-37에서는 잇지 않고, 공용 알림 포트로 옮겨 잇는 일을 후속 이슈(NSU-154)로 두었다. NSU-154에서 [operator_alert/00](../operator_alert/00_shared_operator_alert_port.md)이 포트를 정했고, 아래 세 경우에는 `ERROR` 로그와 함께 운영자 알림도 보낸다. 작업은 Redis에 마지막 성공 시각(`extacct:refresh-job:last-success`)을 남기고, 다음 세 경우마다 매일 `ERROR` 로그를 한 줄 남긴다. 30일 삭제까지 10일 이상 남았을 때 알아채게 하기 위해서다.
   1. 마지막 성공이 3일을 넘었다.
   2. 마지막 성공 기록이 없는데(첫 실행, Redis 초기화) 가장 오래된 `refreshed_at`이 10일(확인 주기 7일 + 3일)을 넘었다. 처음에는 기록이 없으면 1번 검사를 건너뛰어, Redis를 비운 뒤에는 20일 경고만 남았다(PR #232 대체 리뷰 지적).
   3. 가장 오래된 `refreshed_at`이 20일을 넘었다.
