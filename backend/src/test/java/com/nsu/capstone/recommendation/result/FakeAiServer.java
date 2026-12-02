@@ -64,6 +64,12 @@ final class FakeAiServer implements AutoCloseable {
         Thread.sleep(Duration.ofSeconds(30));
     }
 
+    /** 여러 시험이 서버 하나를 같이 쓸 때 앞 시험의 응답과 요청 기록을 지운다. */
+    void reset() {
+        replies.clear();
+        requests.clear();
+    }
+
     List<RecordedRequest> requests() {
         return List.copyOf(requests);
     }

@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.music.domain.RightsBasis;
+import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.time.Instant;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -15,4 +16,10 @@ record MusicFacts(
         RightsBasis rightsBasis,
         boolean suspended,
         boolean artistRecommendationEnabled,
-        Instant artistActivatedAt) {}
+        Instant artistActivatedAt) {
+
+    /** 계정·저작권 조건 판정에 넘기는 모양이다. 그 판정은 revision을 보지 않아, ACTIVE revision이 없으면 0을 넣는다. */
+    MusicCandidate asCandidate() {
+        return new MusicCandidate(musicId, activeRevision.orElse(0), artistId, rightsBasis, suspended);
+    }
+}

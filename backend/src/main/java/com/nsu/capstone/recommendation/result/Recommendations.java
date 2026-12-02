@@ -4,7 +4,10 @@ import com.nsu.capstone.event.domain.Keyphrase;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
 import com.nsu.capstone.event.recommendation.EventSnapshot;
 import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
+import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -18,6 +21,10 @@ class Recommendations {
 
     private final EventRecommendationInputService eventInputs;
     private final GenerationQuota quota;
+    private final MusicCatalog catalog;
+    private final EligibilityFilter eligibility;
+    private final MappingGate mappingGate;
+    private final AiMusicSearch aiSearch;
     private final ResultTable results;
     private final RecommendationViews views;
     private final UuidV7Generator ids;
@@ -28,6 +35,7 @@ class Recommendations {
     RecommendationView generate(UUID eventId, UUID callerId) {
         EventSnapshot snapshot = eventInputs.snapshotForRecommendation(eventId, callerId);
         quota.check(callerId, eventId);
+        List<EligibleMusic> eligible = eligibility.filter(snapshot.eligibility(), catalog.activeCandidates());
         Keyphrase keyphrase = Keyphrase.of(snapshot.conditions());
         ResultDraft draft = new ResultDraft(
                 ids.generate(),
@@ -37,8 +45,17 @@ class Recommendations {
                 keyphrase.text(),
                 keyphrase.mappingVersion(),
                 snapshot.fingerprint(),
-                Ranking.empty());
+                rank(keyphrase, eligible));
         return views.assemble(save(draft), callerId);
+    }
+
+    /** 통과한 곡이 없으면 AI를 부르지 않는다. */
+    private Ranking rank(Keyphrase keyphrase, List<EligibleMusic> eligible) {
+        if (eligible.isEmpty()) {
+            return Ranking.empty();
+        }
+        SearchQuery query = mappingGate.admit(keyphrase).orElseThrow();
+        return aiSearch.search(query, eligible, limit -> true);
     }
 
     private StoredResult save(ResultDraft draft) {
