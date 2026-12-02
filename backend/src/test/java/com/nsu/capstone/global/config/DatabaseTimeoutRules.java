@@ -9,20 +9,21 @@ import java.util.regex.Pattern;
 /** 코드·마이그레이션·런북의 DB 상한 문장이 지켜야 하는 규칙(docs/adr/db_timeouts/00 테스트 기준 8). */
 final class DatabaseTimeoutRules {
 
-    private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
-
     /** 마이그레이션과 코드가 올릴 수 있는 가장 긴 문장 상한. 응답 대기 상한(30초)의 절반이다. */
     static final Duration MAX_STATEMENT_TIMEOUT = Duration.ofSeconds(15);
 
+    private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
+
     private static final Pattern LOCAL_SET =
-            Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout|statement_timeout)\\s*=\\s*'([^']*)'");
+            Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout|statement_timeout)\\b");
+
+    /** 읽을 수 있는 형식은 {@code = '<n>s'}와 {@code = '<n>ms'}뿐이다. */
+    private static final Pattern ASSIGNED_VALUE = Pattern.compile("\\s*=\\s*'((\\d+)(ms|s))'");
 
     /** LOCAL 없는 SET(ALTER ... SET 포함)과 set_config의 false는 풀 연결에 남아 다음 요청에 걸린다. */
     private static final Pattern SESSION_LEVEL = Pattern.compile(
             "(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b"
                     + "|set_config\\(\\s*'(?:lock_timeout|statement_timeout)'\\s*,[^,()]+,\\s*false\\s*\\)");
-
-    private static final Pattern VALUE = Pattern.compile("(\\d+)(ms|s)");
 
     private DatabaseTimeoutRules() {}
 
@@ -31,27 +32,26 @@ final class DatabaseTimeoutRules {
         List<String> violations = new ArrayList<>();
         Matcher set = LOCAL_SET.matcher(content);
         while (set.find()) {
+            Matcher assigned = ASSIGNED_VALUE.matcher(content).region(set.end(), content.length());
+            if (!assigned.lookingAt()) {
+                String rest = content.substring(set.start()).lines().findFirst().orElseThrow();
+                violations.add(file + ": " + rest + " 값을 읽을 수 없다. '<n>s'나 '<n>ms'로 쓴다. " + ADR);
+                continue;
+            }
             Duration max = set.group(1).equalsIgnoreCase("lock_timeout")
                     ? DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT
                     : MAX_STATEMENT_TIMEOUT;
-            requireRange(violations, file, set.group(1), set.group(2), max);
+            long amount = Long.parseLong(assigned.group(2));
+            Duration value = assigned.group(3).equals("s") ? Duration.ofSeconds(amount) : Duration.ofMillis(amount);
+            if (value.isZero() || value.compareTo(max) > 0) {
+                violations.add(file + ": " + set.group(1) + " " + assigned.group(1) + "은 1ms 이상 " + max.toMillis()
+                        + "ms 이하여야 한다. " + ADR);
+            }
         }
         Matcher session = SESSION_LEVEL.matcher(content);
         while (session.find()) {
             violations.add(file + ": " + session.group() + "는 세션 수준 설정이라 쓸 수 없다. " + ADR);
         }
         return violations;
-    }
-
-    static void requireRange(List<String> violations, String file, String setting, String value, Duration max) {
-        Matcher parsed = VALUE.matcher(value);
-        if (!parsed.matches()) {
-            return;
-        }
-        long amount = Long.parseLong(parsed.group(1));
-        Duration duration = parsed.group(2).equals("s") ? Duration.ofSeconds(amount) : Duration.ofMillis(amount);
-        if (duration.compareTo(Duration.ofMillis(1)) < 0 || duration.compareTo(max) > 0) {
-            violations.add(file + ": " + setting + " " + value + "은 1ms 이상 " + max.toMillis() + "ms 이하여야 한다. " + ADR);
-        }
     }
 }

@@ -49,6 +49,20 @@ class DatabaseTimeoutOrderTest {
         assertSingleViolation(file, content, value);
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "V99__a.sql | SET LOCAL lock_timeout = '1min'; | 1min",
+                "V99__a.sql | SET LOCAL lock_timeout = 3000; | SET LOCAL lock_timeout",
+                "V99__a.sql | SET LOCAL statement_timeout TO '60s'; | SET LOCAL statement_timeout",
+                "Repo.java | jdbc.sql(\"SET LOCAL lock_timeout = '\" + limit + \"'\") | SET LOCAL lock_timeout"
+            })
+    void 값을_읽을_수_없는_형식은_통과시키지_않는다(String file, String content, String value) {
+        assertSingleViolation(file, content, value);
+    }
+
     private static void assertSingleViolation(String file, String content, String value) {
         assertThat(DatabaseTimeoutRules.violations(file, content))
                 .singleElement()
