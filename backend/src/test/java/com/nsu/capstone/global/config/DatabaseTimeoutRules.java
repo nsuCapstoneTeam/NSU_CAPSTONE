@@ -26,8 +26,8 @@ final class DatabaseTimeoutRules {
 
     private static final Pattern LOCAL_SET = Pattern.compile("(?i)\\bSET LOCAL (lock_timeout|statement_timeout)\\b");
 
-    /** 읽을 수 있는 형식은 {@code = '<n>s'}와 {@code = '<n>ms'}뿐이다. */
-    private static final Pattern ASSIGNED_VALUE = Pattern.compile("='((\\d+)(ms|s))'");
+    /** 읽을 수 있는 형식은 {@code = '<n>s'}와 {@code = '<n>ms'}뿐이다. n은 9자리까지라 long 범위를 넘지 않는다. */
+    private static final Pattern ASSIGNED_VALUE = Pattern.compile("='((\\d{1,9})(ms|s))'");
 
     /** LOCAL 없는 SET(ALTER ... SET 포함)은 풀 연결에 남아 다음 요청에 걸린다. */
     private static final Pattern SESSION_LEVEL =

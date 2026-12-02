@@ -93,6 +93,12 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
+    void 읽을_수_없을_만큼_큰_값은_그_문장의_위반으로_남긴다() {
+        assertSingleViolation(
+                "V99__a.sql", "SET LOCAL lock_timeout = '9223372036854775808ms';", "9223372036854775808ms");
+    }
+
+    @Test
     void 이름이_같아도_경로가_다른_파일은_set_config를_쓸_수_없다() {
         assertSingleViolation(
                 "src/main/java/com/nsu/capstone/other/EventRegistrationService.java",
