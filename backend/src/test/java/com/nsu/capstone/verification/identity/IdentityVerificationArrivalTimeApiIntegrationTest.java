@@ -3,6 +3,7 @@ package com.nsu.capstone.verification.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -49,6 +50,20 @@ class IdentityVerificationArrivalTimeApiIntegrationTest extends IdentityVerifica
         assertThat(clock.instant()).isEqualTo(expiresAt.plusSeconds(5));
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM identity_verifications", Long.class))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void 요청_파라미터로_보낸_도착_시각은_무시돼_만료된_시도의_완료는_409다() throws Exception {
+        String id = startedId(artist);
+        mock().script(IdentityVerificationId.parse(id), new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
+        clock.set(NOW.plus(ATTEMPT_LIFETIME).plusSeconds(1));
+
+        assertError(
+                mockMvc.perform(put(BASE + "/attempts/" + id + "/completion")
+                        .queryParam("arrivedAt", NOW.toString())
+                        .header("Authorization", bearer(artist))),
+                409,
+                "IDENTITY_VERIFICATION_ATTEMPT_EXPIRED");
     }
 
     @Test
