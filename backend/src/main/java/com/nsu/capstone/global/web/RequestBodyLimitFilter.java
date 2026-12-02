@@ -22,7 +22,7 @@ import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 모든 요청의 본문을 64KiB로 제한한다(ADR request_body_limit/00). 순서는 요청 ID 필터와 HTTP 관측 필터 다음이고, Spring
+ * 업로드 매핑의 multipart를 뺀 모든 요청의 본문을 64KiB로 제한한다(ADR request_body_limit/00, music_upload/04 §7.2). 순서는 요청 ID 필터와 HTTP 관측 필터 다음이고, Spring
  * FormContentFilter와 Spring Security보다 앞이다.
  */
 @Component
@@ -39,12 +39,18 @@ class RequestBodyLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        boolean isMultipart = StringUtils.startsWithIgnoreCase(request.getContentType(), "multipart/");
+        // 업로드 본문의 크기는 multipart 상한이 맡는다
+        if (isMultipart && multipartEndpoints.accepts(request)) {
+            chain.doFilter(request, response);
+            return;
+        }
         if (request.getContentLengthLong() > MAX_BODY_BYTES) {
             writeTooLarge(response);
             return;
         }
         // multipart를 켜면 Tomcat은 어느 경로든 getParameter*에서 본문을 파싱한다. 본문을 읽기 전에, 인증보다 먼저 거절한다
-        if (StringUtils.startsWithIgnoreCase(request.getContentType(), "multipart/")) {
+        if (isMultipart) {
             writeUnsupportedMultipart(request, response);
             return;
         }

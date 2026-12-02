@@ -8,14 +8,18 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.ServletRequest;
 import java.io.PrintWriter;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -52,6 +56,37 @@ class RequestBodyLimitFilterTest {
         assertThat(body.get("title").asString()).isEqualTo("Unsupported Media Type");
         assertThat(body.get("detail").asString()).isEqualTo("이 경로는 multipart 본문을 받지 않습니다.");
         assertThat(body.get("instance").asString()).isEqualTo("/api/v1/events");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST, /api/v1/test/songs", "PUT, /api/v1/test/songs/42/certificate"})
+    void 업로드_매핑의_multipart는_상한보다_커도_감싸지_않고_체인에_넘긴다(String method, String path) throws Exception {
+        MockHttpServletRequest request = multipart(method, path);
+        request.setContent(new byte[LIMIT + 1]);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<ServletRequest> passed = new AtomicReference<>();
+
+        filter.doFilter(request, response, (req, res) -> passed.set(req));
+
+        assertThat(passed.get()).isSameAs(request);
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "GET, /api/v1/test/songs",
+        "POST, /api/v1/test/songs/42/certificate",
+        "POST, /api/v1/test/notes",
+        "POST, /api/v1/test/songs/"
+    })
+    void 업로드_매핑과_메서드나_경로가_다른_multipart는_415다(String method, String path) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(multipart(method, path), response, (req, res) -> {
+            throw new AssertionError("체인을 부르면 안 된다");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(415);
     }
 
     private static MockHttpServletRequest multipart(String method, String path) {
