@@ -1,12 +1,16 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 class RankingTest {
@@ -23,6 +27,25 @@ class RankingTest {
         assertThat(ranking.resultVersion()).isEqualTo("clap-v1");
         assertThat(ranking.entries())
                 .containsExactly(new RankedMusic(second, 91.2), new RankedMusic(first, 80.0));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "has space", "한글", "v1/2"})
+    void rejectsAResultVersionOutsideTheAgreedForm(String version) {
+        assertRejected(List.of(first), new AiMusicSearch.WireResponse(version, List.of(result(first, 1, 50))));
+    }
+
+    @Test
+    void acceptsAResultVersionOfSixtyFourCharactersAndRejectsSixtyFive() {
+        Ranking.fromAi(
+                List.of(first), new AiMusicSearch.WireResponse("a".repeat(64), List.of(result(first, 1, 50))), LIMIT);
+        assertRejected(
+                List.of(first), new AiMusicSearch.WireResponse("a".repeat(65), List.of(result(first, 1, 50))));
+    }
+
+    private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
+        assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }
 
     private static EligibleMusic music(long revision) {
