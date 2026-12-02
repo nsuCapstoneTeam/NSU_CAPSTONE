@@ -23,10 +23,9 @@ final class DatabaseTimeoutRules {
     /** 읽을 수 있는 형식은 {@code = '<n>s'}와 {@code = '<n>ms'}뿐이다. */
     private static final Pattern ASSIGNED_VALUE = Pattern.compile("\\s*=\\s*'((\\d+)(ms|s))'");
 
-    /** LOCAL 없는 SET(ALTER ... SET 포함)과 set_config의 false는 풀 연결에 남아 다음 요청에 걸린다. */
+    /** LOCAL 없는 SET(ALTER ... SET 포함)은 풀 연결에 남아 다음 요청에 걸린다. */
     private static final Pattern SESSION_LEVEL =
-            Pattern.compile("(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b"
-                    + "|set_config\\(\\s*'(?:lock_timeout|statement_timeout)'\\s*,[^,()]+,\\s*false\\s*\\)");
+            Pattern.compile("(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b");
 
     private static final Pattern SET_CONFIG =
             Pattern.compile("(?i)set_config\\(\\s*'(?:lock_timeout|statement_timeout)'");
@@ -34,6 +33,9 @@ final class DatabaseTimeoutRules {
     /** set_config로 상한을 거는 운영 파일. 새 파일을 더하려면 값의 순서를 리뷰에서 확인한다. */
     static final Set<String> SET_CONFIG_FILES =
             Set.of("EventRegistrationService.java", "IdentityVerificationRepository.java");
+
+    /** 두 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */
+    private static final Pattern BOUND_LOCAL = Pattern.compile("(?i)\\s*,\\s*(?:\\?\\d*|:\\w+)\\s*,\\s*true\\s*\\)");
 
     private DatabaseTimeoutRules() {}
 
@@ -63,8 +65,17 @@ final class DatabaseTimeoutRules {
             violations.add(file + ": " + session.group() + "는 세션 수준 설정이라 쓸 수 없다. " + ADR);
         }
         Matcher setConfig = SET_CONFIG.matcher(content);
-        if (!SET_CONFIG_FILES.contains(Path.of(file).getFileName().toString()) && setConfig.find()) {
-            violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
+        boolean allowed = SET_CONFIG_FILES.contains(Path.of(file).getFileName().toString());
+        while (setConfig.find()) {
+            if (!allowed) {
+                violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
+            } else if (!BOUND_LOCAL
+                    .matcher(content)
+                    .region(setConfig.end(), content.length())
+                    .lookingAt()) {
+                String rest = content.substring(setConfig.start()).lines().findFirst().orElseThrow();
+                violations.add(file + ": " + rest + "는 바인드 값과 리터럴 true로만 쓴다(false는 세션 수준 설정이다). " + ADR);
+            }
         }
         if (file.endsWith(".sql")
                 && content.lines()

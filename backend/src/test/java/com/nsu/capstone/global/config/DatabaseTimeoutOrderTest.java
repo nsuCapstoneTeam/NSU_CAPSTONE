@@ -91,6 +91,19 @@ class DatabaseTimeoutOrderTest {
         assertSingleViolation(file, content, value);
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "EventRegistrationService.java | set_config('statement_timeout', '60s', true) | '60s'",
+                "EventRegistrationService.java | set_config('statement_timeout', ?1, 'false') | 'false'",
+                "IdentityVerificationRepository.java | set_config('lock_timeout', :limit, ?2) | ?2"
+            })
+    void 정해진_두_파일의_set_config도_바인드_값과_리터럴_true만_쓴다(String file, String content, String value) {
+        assertSingleViolation(file, content, value);
+    }
+
     @Test
     void 마이그레이션에는_CONCURRENTLY를_쓰지_않고_주석_줄은_보지_않는다() {
         assertThat(DatabaseTimeoutRules.violations(
