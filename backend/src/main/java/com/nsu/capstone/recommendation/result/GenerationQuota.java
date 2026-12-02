@@ -10,6 +10,8 @@ import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 같은 행사의 재생성 간격과 사용자당 하루 생성 횟수(02 §5.2). 저장한 결과로 센다. */
 @Component
@@ -28,6 +30,12 @@ class GenerationQuota {
             // 남은 시간을 올림한 초다. 그만큼 기다리면 다시 시도할 수 있다.
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, wait.plusNanos(999_999_999).toSeconds());
         }
+    }
+
+    /** 저장 트랜잭션 안의 재확인. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void recheckInTransaction(UUID requester, UUID eventId) {
+        check(requester, eventId);
     }
 
     private Duration untilTheRequesterHasATurn(UUID requester, Instant now) {

@@ -50,6 +50,17 @@ class GenerationQuotaIntegrationTest extends EventIntegrationTestBase {
         assertRefused(eventId, Duration.ofHours(14).toSeconds());
     }
 
+    @Test
+    void refusesAgainInsideTheSaveTransaction() throws Exception {
+        UUID eventId = event();
+        stored(eventId, NOW);
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager)
+                        .executeWithoutResult(status -> quota.recheckInTransaction(partner.getId(), eventId)))
+                .isInstanceOfSatisfying(BusinessException.class, refused -> assertThat(refused.getRetryAfterSeconds())
+                        .isEqualTo(60));
+    }
+
     private void assertRefused(UUID eventId, long retryAfterSeconds) {
         assertThatThrownBy(() -> quota.check(partner.getId(), eventId))
                 .isInstanceOfSatisfying(BusinessException.class, refused -> {
