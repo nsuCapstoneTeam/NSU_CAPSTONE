@@ -4,7 +4,7 @@
 - 결정일: **2026-11-28** (NSU-100 설계 세션, 김동엽). 기본 숫자, Redis 장애 때의 동작, 본인확인 한도의 이전은 사용자가 정했다(2026-11-28, 지휘 세션 경유). 나머지는 architect 결과("Synthesis decision")와 근거 문서로 설계 세션이 정했다
 - 요구사항: SSOT 최종 승인 v1.17.1의 `SEC-118`(Rate Limiting). SSOT는 대상 API, 숫자, 장애 동작을 정하지 않았다. 이 ADR이 정한다. 현재 리비전(v1.24 초안)의 `SEC-118` 아래 v1.21 초안 문단은 가입 인증 확인이 Redis 장애 때 막는다는 규칙이고, 로그인 사용자 쓰기에는 해당하지 않는다
 - 관련: [00 공통 규칙 §8·§10.1](../../api/00_conventions.md#8-에러-형식), [03 행사 API §5.7·§9](../../api/03_events.md#57-요청-한도), [05 EVENT_PARTNER 프로필 §4](../../api/05_event_partner_profile.md#4-응답-상태와-오류), [06 외부 계정 §2·§11.2](../../api/06_external_accounts.md#112-요청-제한과-youtube-하루-예산), [가입 약관·발송 한도 §1.6](../../api/signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때), [ADR event_management/03](../event_management/03_event_registration_idempotency_key.md), [ADR external_links/00](../external_links/00_external_account_links.md) 15번, [ADR authentication/00](../authentication/00_csrf_protection_for_bearer_api.md), NSU-100, NSU-101(Redis timeout), NSU-105(본인확인, PR #245), NSU-119(아티스트 프로필, PR #254), NSU-128(행사 댓글), NSU-129(시연 공개), NSU-158(시연 공개 쓰기 거절), NSU-163(Redis 메모리)
-- 다른 브랜치에만 있는 문서: 10 행사 댓글(NSU-128). 이 ADR은 그 문서를 번호로만 가리킨다
+- 10 행사 댓글(NSU-128)은 PR #301로 main에 들어왔다. 이 ADR은 그 문서를 번호로만 가리킨다
 - architect 산출물 사본: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-100/arena/`(후보 2개, Codex 교차 심판, 조사). 저장소 밖 로컬 사본이다
 
 ---
@@ -461,7 +461,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 
 | 브랜치 | 할 일 |
 |---|---|
-| NSU-128 댓글 | `COMMENT(MEMORY_FALLBACK)` 상수와 설정(10, `PT1M`), 작성·답글·수정·삭제 4개 핸들러에 애너테이션, 10 §7.1 순서에 `429`, §1.6 표의 메모리 대체 행에 댓글이 이미 들어 있는지 확인. 128 ADR의 인계 문구는 작성·답글·수정이지만 삭제도 쓰기라 커버리지가 요구한다. `RequestBudget`의 같은 줄을 NSU-177도 고친다. 늦게 머지하는 쪽이 `COMMENT(MEMORY_FALLBACK)`과 `IDENTITY_VERIFICATION(REJECT)`를 모두 남기고 안내 주석을 지운다 |
+| NSU-128 댓글 | `COMMENT(MEMORY_FALLBACK)` 상수와 설정(10, `PT1M`), 작성·답글·수정·삭제 4개 핸들러에 애너테이션, 10 §7.1 순서에 `429`, §1.6 표의 메모리 대체 행에 댓글이 이미 들어 있는지 확인. 128 ADR의 인계 문구는 작성·답글·수정이지만 삭제도 쓰기라 커버리지가 요구한다. `RequestBudget`의 같은 줄을 NSU-177도 고친다. 늦게 머지하는 쪽이 `COMMENT(MEMORY_FALLBACK)`과 `IDENTITY_VERIFICATION(REJECT)`를 모두 남기고 안내 주석을 지운다. #301이 먼저 머지되어 NSU-177이 main을 합치며 두 상수를 남기고 주석을 지웠다 |
 | NSU-120 아티스트 일정 | #282가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다. 새 상수 `ARTIST_SCHEDULE`(5번)을 추가·수정·삭제 3개 핸들러에 단다(11 §4·§9). 조회(`GET`)는 달지 않는다. 일정 개수 상한은 요청 빈도가 아니라 저장 개수의 상한이라 이 ADR이 정하지 않는다 |
 | NSU-119 아티스트 프로필 | #254가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다(`PUT`·`DELETE /api/v1/me/artist-profile`에 `PROFILE`, 09 §4.1·§8·§9) |
 | NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣었다. 08 계약·Linear AC·자체 한도 코드는 NSU-177이 옮기고 예외 목록을 비웠다(9번) |

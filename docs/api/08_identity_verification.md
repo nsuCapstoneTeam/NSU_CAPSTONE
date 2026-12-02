@@ -331,7 +331,7 @@ Content-Type: application/json
 | [가입 약관·발송 한도](./signup-terms-and-send-limits.md) §1.1·§3(PR #219 판) | "기본 환경은 2종, `demo` 프로필은 4종" 문장과 그 테스트 기준 두 행. 환경 값을 `app.environment`(`DEMO`만) 하나로 모으므로 모든 서버에서 4종이 필수다(ADR 01 "환경"). NSU-105 PR에서 고쳤다 |
 | `backend/README.md`(PR #219 판) | `SIGNUP_REQUIRED_TERMS` 설명과 `SPRING_PROFILES_ACTIVE=demo` 안내를 4종 필수로 고치고, 새 설정(`APP_ENVIRONMENT` 등) 설명을 더했다(NSU-105 PR) |
 | SSOT·용어집 | 새 용어 "인증 시도"·"본인확인 기록"을 용어집에 더했다(Linear, 2026-11-17) |
-| [00 공통 규칙](./00_conventions.md) §8 | "본인확인 시작·완료(PR #245)는 그 PR이 머지된 뒤 이 장치로 옮긴다" 줄을 지운다. PR #301(NSU-128)도 이 파일을 고쳐, #301이 머지된 뒤 main을 합치고 고친다(NSU-177) |
+| [00 공통 규칙](./00_conventions.md) §8 | "본인확인 시작·완료(PR #245)는 그 PR이 머지된 뒤 이 장치로 옮긴다" 줄을 지웠다. PR #301(NSU-128)도 이 파일을 고쳐, #301이 머지된 뒤 main을 합치고 지웠다(NSU-177) |
 | [가입 약관·발송 한도](./signup-terms-and-send-limits.md) §1.6 | 본인확인 행의 근거를 계정별 요청 한도로 바꾸고, 탐침 동안 `503`일 수 있는 막는 한도에 본인확인을 더했다(NSU-177) |
 | `backend/README.md` | 본인확인 한도 설정 안내를 새 설정 키로, 한도 카운터 초기화 안내를 새 키(시간 창 없음, `--account` 또는 `--all-accounts`)로 바꾼다(NSU-177) |
 | [로컬 본인확인 테스트 방법](../portone/테스트하는법.md) §5 | `429` 행의 한도와 카운터를 푸는 방법(NSU-177) |
