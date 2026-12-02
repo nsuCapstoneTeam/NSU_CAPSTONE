@@ -170,7 +170,7 @@ upload_a                                                      # 201, rights.basi
 read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL" && B_TOKEN=$TOKEN && B_ID=$USER_ID
 ```
 
-5단계는 위 줄의 `B_ID`를 쓴다. 아래는 곡마다 한 번만 실행한다.
+5단계는 위 줄의 `B_ID`를 쓴다. 아래는 곡마다 한 번만 실행한다. 모의 등록증 경로에도 음원 경로처럼 `;`와 `,`를 넣지 않는다.
 
 ```bash
 read -r -p 'B의 불일치용 곡 ID: ' B_MISMATCH_ID
