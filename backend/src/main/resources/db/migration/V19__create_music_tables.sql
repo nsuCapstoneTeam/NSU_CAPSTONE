@@ -1,0 +1,59 @@
+-- 곡 업로드와 저작권 등록 정보 (API 04, ADR music_upload/04 §4, NSU-89)
+-- users를 참조하는 FK는 users에 SHARE ROW EXCLUSIVE 잠금을 잡는다.
+-- 가입을 오래 막지 않도록 잠금 대기를 3초로 둔다(V7·V15와 같은 이유).
+SET LOCAL lock_timeout = '3s';
+
+CREATE TABLE music (
+    id                                    UUID                     PRIMARY KEY,
+    artist_id                             UUID                     NOT NULL,
+    title                                 VARCHAR(100)             NOT NULL,
+    is_cover                              BOOLEAN,
+    is_own_composition                    BOOLEAN,
+    has_third_party_rights                BOOLEAN,
+    is_collectively_managed               BOOLEAN,
+    rights_basis                          VARCHAR(32)              NOT NULL,
+    rights_warranty_version               VARCHAR(64),
+    rights_warranted_at                   TIMESTAMP WITH TIME ZONE,
+    upload_sha256                         BYTEA                    NOT NULL,
+    audio_revision                        BIGINT                   NOT NULL,
+    registration_number                   VARCHAR(30),
+    registration_matched_at               TIMESTAMP WITH TIME ZONE,
+    registration_identity_verification_id UUID,
+    registration_certificate_key          VARCHAR(255),
+    registration_registry                 VARCHAR(32),
+    suspended_at                          TIMESTAMP WITH TIME ZONE,
+    deleted_at                            TIMESTAMP WITH TIME ZONE,
+    created_at                            TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT ck_music_rights_basis CHECK (rights_basis IN ('DECLARED', 'VERIFIED', 'DEMO_SEED')),
+    -- 시연 시드 곡은 아무도 하지 않은 신고·동의를 남기지 않는다(ADR §9)
+    CONSTRAINT ck_music_declarations_by_basis CHECK (
+        num_nonnulls(is_cover, is_own_composition, has_third_party_rights, is_collectively_managed,
+                     rights_warranty_version, rights_warranted_at)
+            = CASE WHEN rights_basis = 'DEMO_SEED' THEN 0 ELSE 6 END
+    )
+);
+
+CREATE TABLE music_audio_revisions (
+    music_id          UUID                     NOT NULL,
+    artist_id         UUID                     NOT NULL,
+    audio_revision    BIGINT                   NOT NULL,
+    object_key        VARCHAR(255)             NOT NULL,
+    audio_format      VARCHAR(8)               NOT NULL,
+    size_bytes        BIGINT                   NOT NULL,
+    sha256            BYTEA                    NOT NULL,
+    duration_micros   BIGINT                   NOT NULL,
+    processing_status VARCHAR(16)              NOT NULL,
+    created_at        TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT pk_music_audio_revisions PRIMARY KEY (music_id, audio_revision)
+);
+
+CREATE TABLE music_rights_licenses (
+    id         UUID                     PRIMARY KEY,
+    music_id   UUID                     NOT NULL,
+    artist_id  UUID                     NOT NULL,
+    object_key VARCHAR(255)             NOT NULL,
+    format     VARCHAR(8)               NOT NULL,
+    size_bytes BIGINT                   NOT NULL,
+    sha256     BYTEA                    NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
+);
