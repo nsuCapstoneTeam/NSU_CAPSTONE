@@ -135,9 +135,11 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
-    void 레포의_코드와_마이그레이션과_런북은_상한_규칙을_지킨다() throws IOException {
+    void 레포의_코드와_설정과_마이그레이션과_런북은_상한_규칙을_지킨다() throws IOException {
         List<Path> files = new ArrayList<>();
         files.addAll(filesUnder("src/main/java", ".java"));
+        // spring.flyway.init-sqls나 connection-init-sql로 거는 상한은 풀 연결에 남는다.
+        files.addAll(filesUnder("src/main/resources", ".properties"));
         files.addAll(filesUnder("src/main/resources/db/migration", ".sql"));
         files.addAll(filesUnder("../docs/runbook", ".md"));
 

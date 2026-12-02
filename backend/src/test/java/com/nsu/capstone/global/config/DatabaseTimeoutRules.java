@@ -9,7 +9,9 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 코드·마이그레이션·런북의 DB 상한 문장이 지켜야 하는 규칙(docs/adr/db_timeouts/00 테스트 기준 8). */
+/** 코드·설정·마이그레이션·런북의 DB 상한 문장이 지켜야 하는 규칙(docs/adr/db_timeouts/00 테스트 기준 8). */
+// shortcut: 정규식 검사라 따옴표 친 식별자, 문장 속 SQL 주석, 문자열 연결, 설정 이름을 바인드로 넘긴 set_config,
+// src/seed는 보지 않는다. 새 경로별 상한 코드나 seed 코드가 상한을 쓸 때 다시 본다
 final class DatabaseTimeoutRules {
 
     /** 마이그레이션과 코드가 올릴 수 있는 가장 긴 문장 상한. 응답 대기 상한(30초)의 절반이다. */
@@ -73,7 +75,8 @@ final class DatabaseTimeoutRules {
                     .matcher(content)
                     .region(setConfig.end(), content.length())
                     .lookingAt()) {
-                String rest = content.substring(setConfig.start()).lines().findFirst().orElseThrow();
+                String rest =
+                        content.substring(setConfig.start()).lines().findFirst().orElseThrow();
                 violations.add(file + ": " + rest + "는 바인드 값과 리터럴 true로만 쓴다(false는 세션 수준 설정이다). " + ADR);
             }
         }
