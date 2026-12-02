@@ -40,9 +40,9 @@ class MusicUploads {
         requireVerifiedArtist(artistId);
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
-        ContentVerdict.Accepted content = (ContentVerdict.Accepted) measured.content();
         return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
+            ContentVerdict.Accepted content = accepted(measured.content());
             Instant now = clock.instant();
             MusicTable.NewSong song = new MusicTable.NewSong(
                     ids.generate(),
@@ -82,6 +82,13 @@ class MusicUploads {
         } catch (IOException e) {
             throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
         }
+    }
+
+    private static ContentVerdict.Accepted accepted(ContentVerdict verdict) {
+        return switch (verdict) {
+            case ContentVerdict.Accepted accepted -> accepted;
+            case ContentVerdict.Rejected rejected -> throw new BusinessException(rejected.error());
+        };
     }
 
     private static MusicView created(MusicTable.NewSong song) {

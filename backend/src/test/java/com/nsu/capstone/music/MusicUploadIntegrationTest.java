@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import static com.nsu.capstone.music.MusicFixtures.lameMp3;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -141,6 +142,13 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
         assertError(response, 429, "TOO_MANY_REQUESTS");
         assertThat(response.headers().firstValue("Retry-After")).isPresent();
+    }
+
+    @Test
+    void 지원하지_않는_음원이면_400이고_아무것도_남지_않는다() throws Exception {
+        HttpResponse<String> response = upload(artist, validUpload("음원이 아닌 글".getBytes(UTF_8)));
+
+        assertError(response, 400, "UNSUPPORTED_AUDIO_FORMAT");
     }
 
     /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
