@@ -31,6 +31,8 @@ class MusicUploads {
 
     private final MusicTable table;
 
+    private final RightsSuspensionRecords suspensions;
+
     private final UuidV7Generator ids;
 
     private final Clock clock;
@@ -46,7 +48,7 @@ class MusicUploads {
             Optional<MusicTable.LiveUpload> sameFile = table.findLiveUpload(artist, measured.sha256());
             UploadDecision decision = policy.decide(
                     sameFile.map(MusicTable.LiveUpload::upload),
-                    false,
+                    suspensions.isRecorded(artistId, measured.sha256()),
                     table.countLiveSongs(artist),
                     measured.fingerprint(),
                     measured.content());

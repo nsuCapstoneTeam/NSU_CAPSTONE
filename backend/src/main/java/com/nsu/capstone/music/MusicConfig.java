@@ -37,6 +37,11 @@ class MusicConfig {
     }
 
     @Bean
+    RightsSuspensionRecords rightsSuspensionRecords() {
+        return new NoRightsSuspensionRecords();
+    }
+
+    @Bean
     MusicTable musicTable(JdbcClient jdbc) {
         return new MusicTable(jdbc);
     }
@@ -56,6 +61,7 @@ class MusicConfig {
             IdentityVerifications identities,
             MusicTransactions transactions,
             MusicTable table,
+            RightsSuspensionRecords suspensions,
             UuidV7Generator ids,
             Clock clock,
             MusicProperties properties) {
@@ -71,6 +77,15 @@ class MusicConfig {
         AudioInspector inspector = new AudioInspector(
                 new Mp3FrameMeter(Math.toIntExact(audio.maxId3v2Size().toBytes())));
         return new MusicUploads(
-                identities, rules, policy, inspector, transactions, table, ids, clock, properties.writeWait());
+                identities,
+                rules,
+                policy,
+                inspector,
+                transactions,
+                table,
+                suspensions,
+                ids,
+                clock,
+                properties.writeWait());
     }
 }

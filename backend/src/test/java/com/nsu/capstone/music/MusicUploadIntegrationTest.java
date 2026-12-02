@@ -19,7 +19,9 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +57,27 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         RecordingObjectStore recordingObjectStore() {
             return new RecordingObjectStore();
         }
+
+        @Bean
+        @Primary
+        SuspendedFiles suspendedFiles() {
+            return new SuspendedFiles();
+        }
     }
+
+    /** 중단 기록 대역 */
+    static class SuspendedFiles implements RightsSuspensionRecords {
+
+        private final Set<String> recorded = ConcurrentHashMap.newKeySet();
+
+        @Override
+        public boolean isRecorded(UUID artistId, Sha256 sha256) {
+            return recorded.contains(artistId + ":" + sha256.hex());
+        }
+    }
+
+    @Autowired
+    private SuspendedFiles suspendedFiles;
 
     @LocalServerPort
     int port;
@@ -254,6 +276,15 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 "UPDATE music SET deleted_at = now() WHERE id = (SELECT id FROM music ORDER BY id LIMIT 1)");
 
         assertThat(upload(artist, validUpload(fourth)).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 중단_기록이_있는_파일은_다시_올리면_409다() throws Exception {
+        suspendedFiles.recorded.add(artist.getId() + ":" + sha256(SONG));
+
+        HttpResponse<String> response = upload(artist, validUpload(SONG));
+
+        assertError(response, 409, "MUSIC_RIGHTS_SUSPENDED");
     }
 
     private static String sha256(byte[] content) throws NoSuchAlgorithmException {
