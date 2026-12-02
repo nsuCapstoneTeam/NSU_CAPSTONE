@@ -105,6 +105,14 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
+    void 설정_파일은_줄_이어쓰기를_합친_값으로_본다() {
+        assertSingleViolation(
+                "application.properties",
+                "spring.flyway.init-sqls=SET \\\n  statement_timeout = '0'",
+                "SET statement_timeout");
+    }
+
+    @Test
     void 런북이_하나만_바뀌어도_test가_다시_실행된다() throws IOException {
         assertThat(Files.readString(Path.of("build.gradle"))).contains("inputs.dir('../docs/runbook')");
     }

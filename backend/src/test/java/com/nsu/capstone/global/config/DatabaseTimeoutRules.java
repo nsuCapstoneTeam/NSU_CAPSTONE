@@ -1,17 +1,23 @@
 package com.nsu.capstone.global.config;
 
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** 코드·설정·마이그레이션·런북의 DB 상한 문장이 지켜야 하는 규칙(docs/adr/db_timeouts/00 테스트 기준 8). */
 // shortcut: 정규식 검사라 따옴표 친 식별자, 문장 속 SQL 주석, 문자열 연결, 설정 이름을 바인드로 넘긴 set_config,
-// src/seed는 보지 않는다. 새 경로별 상한 코드나 seed 코드가 상한을 쓸 때 다시 본다
+// .properties의 여러 문서(#---) 사이에 겹친 키, src/seed는 보지 않는다. 새 경로별 상한 코드, seed 코드, 여러 문서 설정이
+// 상한을 쓸 때 다시 본다
 final class DatabaseTimeoutRules {
 
     /** 마이그레이션과 코드가 올릴 수 있는 가장 긴 문장 상한. 응답 대기 상한(30초)의 절반이다. */
@@ -41,8 +47,9 @@ final class DatabaseTimeoutRules {
 
     private DatabaseTimeoutRules() {}
 
-    /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file은 확장자(.java, .sql, .md)로 규칙을 고른다. */
-    static List<String> violations(String file, String content) {
+    /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file은 확장자(.java, .properties, .sql, .md)로 규칙을 고른다. */
+    static List<String> violations(String file, String source) {
+        String content = file.endsWith(".properties") ? propertyValues(source) : source;
         List<String> violations = new ArrayList<>();
         Matcher set = LOCAL_SET.matcher(content);
         while (set.find()) {
@@ -87,5 +94,18 @@ final class DatabaseTimeoutRules {
             violations.add(file + ": CONCURRENTLY 문장은 마이그레이션에 넣지 않고 런북으로 한다. " + ADR);
         }
         return violations;
+    }
+
+    /** Spring처럼 줄 이어쓰기와 이스케이프를 푼 값. ';'로 나눠 서로 다른 값이 한 문장으로 읽히지 않게 한다. */
+    private static String propertyValues(String source) {
+        Properties properties = new Properties();
+        try {
+            properties.load(new StringReader(source));
+        } catch (IOException exception) {
+            throw new UncheckedIOException("설정 파일 내용을 읽지 못했다", exception);
+        }
+        return properties.stringPropertyNames().stream()
+                .map(properties::getProperty)
+                .collect(Collectors.joining(";\n"));
     }
 }
