@@ -275,3 +275,4 @@ src/main/java/com/nsu/capstone/music/MultipartFormParts.java
 src/main/java/com/nsu/capstone/music/ObjectKey.java
 src/main/java/com/nsu/capstone/music/PrivateObjectStore.java
 src/main/java/com/nsu/capstone/music/S3PrivateObjectStore.java
+src/main/java/com/nsu/capstone/music/CommitOutcome.java
