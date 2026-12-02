@@ -247,6 +247,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
   - `backend/scripts/tests/test_reset_signup_limits.py`: 정각 창 키를 단정하는 본인확인 시험을 새 키, `--window-start` 거절, `--account`, `--all-accounts` 시험으로 바꾼다(설계 리뷰 3회차 지적).
 - 설정·배포 영향(PR 특이사항): #245의 설정 `identity-verification.request-limit-per-hour`가 남아 있으면 기동에 실패하고 새 설정(`user-request-limit.budgets.identity-verification.*`)으로 옮기라고 알린다. 운영자가 낮춘 값이 조용히 기본값으로 풀리지 않게 하기 위해서다(설계 리뷰 지적).
 - 2026-12-02 NSU-177에서 옮겼다(08 §3·§9, ADR identity_verification/00·01). Redis 키가 `signup:limit:v2:identity-verification:{창 시작}:{계정}`에서 `user-request-limit:IDENTITY_VERIFICATION:{계정}`으로 바뀐다. 배포 때 남은 옛 키는 아무도 읽지 않고, 그 창이 끝나고 10분 뒤(배포 뒤 최대 1시간 10분) 사라진다. 배포 직후 한 번은 새 키로 다시 10회를 받을 수 있다.
+- 되돌리기(NSU-177): 외부 설정(환경 변수 등)에 `user-request-limit.budgets.identity-verification.*`를 넣었다면 앱을 되돌릴 때 그 값도 함께 지운다. 이전 버전의 `RequestBudget`에는 `IDENTITY_VERIFICATION`이 없어 바인딩이 실패하고 서버 전체가 뜨지 않는다. 기본값은 앱 안의 `backend/src/main/resources/config/user-request-limit.properties`에 있어 앱과 함께 되돌아간다. 이전 버전의 `identity-verification.request-limit-per-hour`는 기본값 10이 있어 다시 넣지 않아도 뜬다(낮춘 값을 썼다면 다시 넣는다). PR 설명의 롤백 계획에 적는다(설계 리뷰 지적).
 
 ### 10. API 문서(OpenAPI)
 

@@ -102,8 +102,9 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 | 9 | (완료) 요청이 `expiresAt` 전에 도착함 | `409 IDENTITY_VERIFICATION_ATTEMPT_EXPIRED`(PortOne을 부르지 않음) | - | O | - |
 | 10 | (완료) PortOne 재조회와 채널 판정 | §4.2 | - | O | - |
 
-- 3번은 시도를 만들거나 PortOne을 부르는 모든 일보다 먼저다. 1~2번을 통과한 시작·완료 요청은 모두 1회로 센다(재전송 포함). 3번에서 거절된 요청(`429`, `503 RATE_LIMIT_UNAVAILABLE`)은 세지 않는다.
+- 3번은 시도를 만들거나 PortOne을 부르는 모든 일보다 먼저다. 1~2번을 통과한 시작·완료 요청은 모두 1회로 센다(재전송 포함). 3번에서 `429`로 거절된 요청은 세지 않는다. `503 RATE_LIMIT_UNAVAILABLE`은 Redis 응답을 기다리다 기한(1초)을 넘긴 경우라면 Redis가 뒤늦게 1회를 썼을 수 있다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 어느 쪽이든 시도를 만들지 않고 PortOne을 부르지 않는다.
 - 4번 형식 오류는 3번 다음이라 1회로 센다. DB도 PortOne도 건드리지 않는다. 요청 제한은 핸들러보다 먼저 도는 advisor가 세고, 경로 형식은 핸들러 본문이 보기 때문이다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 3·9번). 한도를 다 쓴 계정이 형식이 틀린 값으로 완료하면 `429`다.
+- 완료의 도착 시각(9번 `expiresAt` 비교와 확정 저장에 쓰는 값)은 3번보다 먼저 한 번 읽는다. 요청 제한이 Redis를 기다리는 동안(최대 1초) 만료 시각이 지나도, 그 전에 도착한 완료는 만료로 보지 않는다. 컨트롤러 메서드 인자로 받는다. Spring MVC는 인자를 모두 해석한 뒤에 advisor가 감싼 메서드를 부르기 때문이다. NSU-105에서는 서비스가 한도 예약 직전에 읽었다.
 - 다른 회원의 시도 ID는 `404`다. 존재를 드러내지 않는다(00 §8).
 - 상태 조회는 요청 제한 대상이 아니다. 시도도 외부 호출도 만들지 않는다.
 
@@ -240,7 +241,7 @@ public final class IdentityName { /* Unicode NFC, 앞뒤 공백 제거, 1~50자,
 ## 9. 요청 제한
 
 - 시작과 완료가 계정별 요청 한도 `IDENTITY_VERIFICATION`을 함께 쓴다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 9번). 계정마다 연달아 10회, 그 뒤 6분마다 1회다(설정값). 평균은 1시간 10회이고, 어떤 1시간에도 20회를 넘지 않는다.
-- 넘으면 `429 TOO_MANY_REQUESTS`와 `Retry-After`(1회가 다시 생길 때까지 남은 초, 올림, 1~360)이고, 시도를 만들지 않고 PortOne을 부르지 않는다. 세는 범위는 §3 3번이다.
+- 넘으면 `429 TOO_MANY_REQUESTS`와 `Retry-After`(1회가 다시 생길 때까지 남은 시간을 초로 올림한 양의 정수. 크기는 6분 설정을 따르고, 기본 설정에서 한도를 막 다 쓴 직후는 약 360)이고, 시도를 만들지 않고 PortOne을 부르지 않는다. 세는 범위는 §3 3번이다.
 - 카운터는 Redis에 있다. 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`(`Retry-After` 없음)로 막고 PortOne을 부르지 않는다(fail-closed). Redis가 돌아와도 다음 탐침이 성공할 때까지 `503`일 수 있다. 보통 10초 안이고, 연결이 끊긴 장애는 약 40초까지 갈 수 있다. 서버가 뜬 직후 첫 탐침이 끝날 때까지도 `503`이다([가입 약관·발송 한도 §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
 - 상태 조회(`GET`)는 세지 않는다.
 - NSU-177 전에는 Asia/Seoul 정각 1시간 [시작, 끝) 10회였고, `Retry-After`는 창이 끝날 때까지 남은 초(최대 1시간)였다.
@@ -267,8 +268,9 @@ public final class IdentityName { /* Unicode NFC, 앞뒤 공백 제거, 1~50자,
 | `verifiedCustomer`·`requestedCustomer`·`pgRawResponse`·오류 본문에 고유 문자열을 넣은 응답(받는 TEST, `LIVE`, 채널 값 다름, `FAILED`, `404`·`401`·`500`, 깨진 JSON) 뒤에 그 문자열이 로그(모든 레벨)·예외 메시지와 원인·API 응답·두 테이블·Redis 어디에도 없다 | ADR 00 "테스트 본인확인 결과", Linear AC |
 | 실명·CI·DI 등 이 이슈의 개인정보 이름을 로그 인자로 넘기는 코드는 NSU-146 정적 검사(S2)가 거절하고, 가짜 실명·CI 값이 배포 인코더의 로그 출력 바이트에 없다 | NSU-146 ADR logging/00, ADR 01 Consequences |
 | `SANDBOX` 기록에 이름이 없고, DB가 `SANDBOX` + 이름, 이름 없는 `MOCK`, 같은 회원의 두 번째 기록, 남의 시도를 가리키는 기록을 거절한다 | §8, ADR 01 |
-| 한 계정의 시작·완료를 합쳐 연달아 11번째 요청은 `429`와 `Retry-After`(고정 시계에서 `360`)이고, 시도가 생기지 않고 PortOne을 부르지 않는다 | §9, Linear AC |
+| 한 계정의 시작·완료를 합쳐 연달아 11번째 요청은 `429`와 `Retry-After`(기본 설정·고정 시계에서 `360`)이고, 시도가 생기지 않고 PortOne을 부르지 않는다 | §9, Linear AC |
 | Redis를 멈추면 시작·완료가 `503 RATE_LIMIT_UNAVAILABLE`(`Retry-After` 없음)이고 PortOne을 부르지 않는다 | §9 |
+| `expiresAt` 직전에 도착한 완료가 요청 제한 확인 동안 만료 시각을 넘겨도(시험이 한도 확인 안에서 시계를 앞으로 돌린다) `200`이고 기록이 생긴다 | §3 |
 | 옛 설정 `identity-verification.request-limit-per-hour`가 속성 파일·환경 변수 어느 쪽에 남아 있어도 서버가 뜨지 않고, 실패 출력이 새 설정 `user-request-limit.budgets.identity-verification.*`를 알려 준다 | §9, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 9번, Linear AC |
 | EVENT_PARTNER는 세 경로 모두 `403 ACCESS_DENIED`, 토큰 없음은 `401`, `ACTIVE`가 아닌 ARTIST의 시작·완료는 `403` | §1·§3 |
 | 형식이 아닌 경로 값(하이픈 UUID, 대문자, 31·33자, 16진수가 아닌 글자)은 `400 INVALID_IDENTITY_VERIFICATION_ID`이고 요청 제한을 1회 쓴다. 한도를 다 쓴 계정이면 `429`다 | §1·§3 |
