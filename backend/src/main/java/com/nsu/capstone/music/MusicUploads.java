@@ -41,11 +41,19 @@ class MusicUploads {
 
     private final boolean storageEnabled;
 
+    private final MusicRequestSlots slots;
+
     MusicView upload(UUID artistId, FormParts parts) {
         requireVerifiedArtist(artistId);
         if (!storageEnabled) {
             throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
         }
+        try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
+            return receive(artistId, parts);
+        }
+    }
+
+    private MusicView receive(UUID artistId, FormParts parts) {
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
         return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {

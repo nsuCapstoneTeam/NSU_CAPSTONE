@@ -1,6 +1,9 @@
 package com.nsu.capstone.music;
 
 import static com.nsu.capstone.music.MusicFixtures.lameMp3;
+import static com.nsu.capstone.music.MusicRequests.brokenUpload;
+import static com.nsu.capstone.music.MusicRequests.uploadText;
+import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -9,9 +12,6 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -291,11 +291,6 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
     }
 
-    /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
-    private static MultipartFormPartsTomcatIntegrationTest.Body brokenUpload() {
-        return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
-    }
-
     private void assertError(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
@@ -304,32 +299,8 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 .isZero();
     }
 
-    private static MultipartFormPartsTomcatIntegrationTest.Body validUpload(byte[] audio) {
-        return uploadText("false").file("file", "spring.mp3", "audio/mpeg", audio);
-    }
-
-    private static MultipartFormPartsTomcatIntegrationTest.Body uploadText(String hasThirdPartyRights) {
-        return new MultipartFormPartsTomcatIntegrationTest.Body()
-                .text("title", "  봄비 ")
-                .text("isCover", "false")
-                .text("isOwnComposition", "true")
-                .text("hasThirdPartyRights", hasThirdPartyRights)
-                .text("isCollectivelyManaged", "false")
-                .text("isRightsWarranted", "true")
-                .text("rightsWarrantyVersion", "v1");
-    }
-
     private HttpResponse<String> upload(User caller, MultipartFormPartsTomcatIntegrationTest.Body body)
             throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/music"))
-                .header("Authorization", bearer(caller))
-                .header(
-                        "Content-Type",
-                        "multipart/form-data; boundary=" + MultipartFormPartsTomcatIntegrationTest.Body.BOUNDARY)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body.bytes()))
-                .build();
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
-        }
+        return MusicRequests.upload(port, bearer(caller), body);
     }
 }

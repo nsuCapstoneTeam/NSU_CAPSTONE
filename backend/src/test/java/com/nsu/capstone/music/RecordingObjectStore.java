@@ -22,8 +22,12 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     final Set<String> deleteFailures = ConcurrentHashMap.newKeySet();
 
+    /** 올리기 전에 부른다. 요청을 저장 중에 멈춰 둘 때 쓴다. */
+    volatile Runnable beforePut = () -> {};
+
     @Override
     public boolean put(ObjectKey key, IncomingFile content, String contentType) {
+        beforePut.run();
         puts.add(key.getValue());
         contentTypes.put(key.getValue(), contentType);
         if (failures.containsKey(key.getValue())) {
@@ -41,6 +45,7 @@ class RecordingObjectStore implements PrivateObjectStore {
     }
 
     void reset() {
+        beforePut = () -> {};
         puts.clear();
         contentTypes.clear();
         deletes.clear();

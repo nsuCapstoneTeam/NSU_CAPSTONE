@@ -57,6 +57,11 @@ class MusicConfig {
     }
 
     @Bean
+    MusicRequestSlots musicRequestSlots(MusicProperties properties) {
+        return new MusicRequestSlots(properties.parseSlots(), properties.parseSlotWait());
+    }
+
+    @Bean
     MusicUploads musicUploads(
             IdentityVerifications identities,
             MusicTransactions transactions,
@@ -64,6 +69,7 @@ class MusicConfig {
             RightsSuspensionRecords suspensions,
             UuidV7Generator ids,
             Clock clock,
+            MusicRequestSlots slots,
             MusicProperties properties) {
         MusicProperties.Audio audio = properties.audio();
         UploadForm.Rules rules = new UploadForm.Rules(
@@ -87,6 +93,7 @@ class MusicConfig {
                 ids,
                 clock,
                 properties.writeWait(),
-                properties.storage().enabled());
+                properties.storage().enabled(),
+                slots);
     }
 }

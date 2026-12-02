@@ -13,7 +13,9 @@ record MusicProperties(
         License license,
         Audio audio,
         Duration transactionTimeout,
-        Duration writeWait) {
+        Duration writeWait,
+        int parseSlots,
+        Duration parseSlotWait) {
 
     record Storage(boolean enabled, String bucket, String region, String endpoint) {}
 
