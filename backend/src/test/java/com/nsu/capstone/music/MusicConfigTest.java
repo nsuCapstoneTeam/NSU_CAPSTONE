@@ -8,6 +8,7 @@ import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Properties;
@@ -101,6 +102,21 @@ class MusicConfigTest {
                         .getFailure()
                         .rootCause()
                         .hasMessageContaining("music.registry.demo.registration-number"));
+    }
+
+    @Test
+    void 가상_분류가_음악이_아니면_뜨지_않고_공백과_정규화_차이는_받는다() {
+        String decomposed = Normalizer.normalize(" 음악 ", Normalizer.Form.NFD);
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo.classification=" + decomposed)
+                .run(context -> assertThat(context).hasNotFailed());
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo.classification=어문")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo.classification"));
     }
 
     private static ApplicationContextRunner demoRegistryRunner() {

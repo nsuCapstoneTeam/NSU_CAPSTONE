@@ -14,10 +14,15 @@ final class RegistryMatch {
 
     static boolean isMatched(RegistryRecord record, MusicTitle title, IdentityName name) {
         String realName = comparableName(name.value());
-        return comparableText(record.classification()).equals(MUSIC)
+        return isMusic(record.classification())
                 && comparableTitle(record.title()).equals(comparableTitle(title.value()))
                 && record.holderNames().stream()
                         .anyMatch(holder -> comparableName(holder).equals(realName));
+    }
+
+    /** 음악 저작물의 분류 값인지. 앞뒤 공백과 정규화 형식 차이는 보지 않는다. */
+    static boolean isMusic(String classification) {
+        return comparableText(classification).equals(MUSIC);
     }
 
     private static String comparableTitle(String title) {

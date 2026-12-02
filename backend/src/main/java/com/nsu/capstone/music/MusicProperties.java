@@ -81,6 +81,9 @@ record MusicProperties(
             requireValue("classification", classification);
             requireValue("title", title);
             requireValue("holder-name", holderName);
+            if (!RegistryMatch.isMusic(classification)) {
+                throw new IllegalStateException("music.registry.demo.classification은 음악 저작물의 분류 값이어야 한다");
+            }
             if (!registrationNumber.startsWith(NUMBER_PREFIX)
                     || registrationNumber.length() > RegistrationNumber.MAX_LENGTH) {
                 throw new IllegalStateException("music.registry.demo.registration-number는 " + NUMBER_PREFIX + "로 시작하고 "
