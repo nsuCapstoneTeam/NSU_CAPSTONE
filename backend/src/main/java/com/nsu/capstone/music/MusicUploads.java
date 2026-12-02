@@ -45,7 +45,11 @@ class MusicUploads {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
             Optional<MusicTable.LiveUpload> sameFile = table.findLiveUpload(artist, measured.sha256());
             UploadDecision decision = policy.decide(
-                    sameFile.map(MusicTable.LiveUpload::upload), false, 0, measured.fingerprint(), measured.content());
+                    sameFile.map(MusicTable.LiveUpload::upload),
+                    false,
+                    table.countLiveSongs(artist),
+                    measured.fingerprint(),
+                    measured.content());
             return switch (decision) {
                 case UploadDecision.ReturnExisting existing ->
                     sameFile.orElseThrow().view();

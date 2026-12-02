@@ -80,6 +80,13 @@ class MusicTable {
                 .list();
     }
 
+    int countLiveSongs(MusicTransactions.LockedMusicArtist artist) {
+        return jdbc.sql("SELECT count(*) FROM music WHERE artist_id = :artistId AND deleted_at IS NULL")
+                .param("artistId", artist.getArtistId())
+                .query(Integer.class)
+                .single();
+    }
+
     /** 곡 하나와 그 음원의 첫 revision을 넣는다. */
     void insertUpload(MusicTransactions.LockedMusicArtist artist, NewSong song) {
         jdbc.sql("""

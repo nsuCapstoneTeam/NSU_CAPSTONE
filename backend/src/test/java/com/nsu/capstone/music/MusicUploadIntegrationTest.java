@@ -215,6 +215,47 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 .isEqualTo(1);
     }
 
+    @Test
+    void 같은_파일을_다른_내용으로_다시_올리면_409다() throws Exception {
+        assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
+        store.reset();
+        MultipartFormPartsTomcatIntegrationTest.Body retitled = new MultipartFormPartsTomcatIntegrationTest.Body()
+                .file("file", "spring.mp3", "audio/mpeg", SONG)
+                .text("title", "여름비")
+                .text("isCover", "false")
+                .text("isOwnComposition", "true")
+                .text("hasThirdPartyRights", "false")
+                .text("isCollectivelyManaged", "false")
+                .text("isRightsWarranted", "true")
+                .text("rightsWarrantyVersion", "v1");
+
+        HttpResponse<String> response = upload(artist, retitled);
+
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo("MUSIC_ALREADY_UPLOADED");
+        assertThat(store.puts).isEmpty();
+    }
+
+    @Test
+    void 삭제하지_않은_곡이_셋이면_새_곡은_409이고_삭제한_곡은_세지_않는다() throws Exception {
+        for (String name : List.of("mpeg1-stereo-60s", "mpeg1-mono-60s", "mpeg1-stereo-56s")) {
+            assertThat(upload(artist, validUpload(lameMp3(name))).statusCode()).isEqualTo(201);
+        }
+        store.reset();
+        byte[] fourth = lameMp3("mpeg1-mono-56s");
+
+        HttpResponse<String> rejected = upload(artist, validUpload(fourth));
+
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(rejected.body()).path("code").asString()).isEqualTo("MUSIC_LIMIT_EXCEEDED");
+        assertThat(store.puts).isEmpty();
+
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now() WHERE id = (SELECT id FROM music ORDER BY id LIMIT 1)");
+
+        assertThat(upload(artist, validUpload(fourth)).statusCode()).isEqualTo(201);
+    }
+
     private static String sha256(byte[] content) throws NoSuchAlgorithmException {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
     }
