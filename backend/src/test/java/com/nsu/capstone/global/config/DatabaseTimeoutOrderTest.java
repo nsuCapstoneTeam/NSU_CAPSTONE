@@ -2,9 +2,24 @@ package com.nsu.capstone.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.event.config.EventRegistrationProperties;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.boot.convert.DurationStyle;
 
 /** DB 상한의 순서를 파일로 고정한다(docs/adr/db_timeouts/00 Decision 2·7). */
 class DatabaseTimeoutOrderTest {
@@ -83,6 +98,82 @@ class DatabaseTimeoutOrderTest {
                 .singleElement()
                 .asString()
                 .contains("V99__a.sql", "CONCURRENTLY", ADR);
+    }
+
+    @Test
+    void 설정_파일의_문장_상한과_응답_대기_상한이_순서를_지킨다() throws IOException {
+        Properties database = properties(Path.of("src/main/resources/config/database.properties"));
+        String options = database.getProperty("spring.datasource.hikari.data-source-properties.options", "");
+        Matcher statement = Pattern.compile("-c statement_timeout=(\\d+m?s)").matcher(options);
+        assertThat(statement.find()).as("options에 statement_timeout이 있어야 한다. %s", ADR).isTrue();
+        Duration statementTimeout = DurationStyle.detectAndParse(statement.group(1));
+        Duration socketTimeout = Duration.ofSeconds(Long.parseLong(
+                database.getProperty("spring.datasource.hikari.data-source-properties.socketTimeout", "0")));
+
+        assertThat(statementTimeout)
+                .as("잠금 대기 상한 < 문장 상한. %s", ADR)
+                .isGreaterThan(DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT);
+        assertThat(socketTimeout)
+                .as("문장 상한 x 2 <= 응답 대기 상한. %s", ADR)
+                .isGreaterThanOrEqualTo(statementTimeout.multipliedBy(2))
+                .isGreaterThanOrEqualTo(DatabaseTimeoutRules.MAX_STATEMENT_TIMEOUT.multipliedBy(2));
+    }
+
+    @Test
+    void 레포의_코드와_마이그레이션과_런북은_상한_규칙을_지킨다() throws IOException {
+        List<Path> files = new ArrayList<>();
+        files.addAll(filesUnder("src/main/java", ".java"));
+        files.addAll(filesUnder("src/main/resources/db/migration", ".sql"));
+        files.addAll(filesUnder("../docs/runbook", ".md"));
+
+        List<String> violations = new ArrayList<>();
+        for (Path file : files) {
+            violations.addAll(DatabaseTimeoutRules.violations(file.toString(), Files.readString(file)));
+        }
+
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    void set_config로_상한을_거는_두_파일의_값은_5초_이하다() throws IOException {
+        List<Duration> limits = new ArrayList<>();
+        limits.add(new Binder(new MapConfigurationPropertySource())
+                .bindOrCreate("event.registration", EventRegistrationProperties.class)
+                .dbTimeout());
+        for (Path file : filesUnder("src/main/resources", ".properties")) {
+            String configured = properties(file).getProperty("event.registration.db-timeout");
+            if (configured != null) {
+                limits.add(DurationStyle.detectAndParse(configured));
+            }
+        }
+        Matcher identity = Pattern.compile("DB_TIME_LIMIT = \"(\\d+m?s)\"")
+                .matcher(Files.readString(Path.of(
+                        "src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java")));
+        assertThat(identity.find()).as("IdentityVerificationRepository의 DB_TIME_LIMIT을 읽는다. %s", ADR).isTrue();
+        limits.add(DurationStyle.detectAndParse(identity.group(1)));
+
+        assertThat(limits)
+                .as("set_config로 거는 상한. %s", ADR)
+                .allSatisfy(limit -> assertThat(limit)
+                        .isBetween(Duration.ofMillis(1), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT));
+    }
+
+    private static Properties properties(Path file) throws IOException {
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(file)) {
+            properties.load(reader);
+        }
+        return properties;
+    }
+
+    /** 검사 대상이 없으면 규칙이 아무것도 보지 않고 통과하므로 실패한다. */
+    private static List<Path> filesUnder(String directory, String extension) throws IOException {
+        try (Stream<Path> paths = Files.walk(Path.of(directory))) {
+            List<Path> files =
+                    paths.filter(path -> path.toString().endsWith(extension)).toList();
+            assertThat(files).as(directory).isNotEmpty();
+            return files;
+        }
     }
 
     private static void assertSingleViolation(String file, String content, String value) {
