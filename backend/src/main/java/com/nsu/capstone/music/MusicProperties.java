@@ -72,12 +72,20 @@ record MusicProperties(
     /** 가상 등록부의 레코드 한 건 */
     record Demo(String registrationNumber, String classification, String title, String holderName) {
 
+        /** 실제 등록번호와 겹칠 수 없게 하는 접두어 */
+        private static final String NUMBER_PREFIX = "DEMO-";
+
         /** 시연이 늘 실패하거나 실제 번호와 겹칠 수 있는 레코드로는 서버를 띄우지 않는다(ADR §9). */
         private void requireUsable() {
             requireValue("registration-number", registrationNumber);
             requireValue("classification", classification);
             requireValue("title", title);
             requireValue("holder-name", holderName);
+            if (!registrationNumber.startsWith(NUMBER_PREFIX)
+                    || registrationNumber.length() > RegistrationNumber.MAX_LENGTH) {
+                throw new IllegalStateException("music.registry.demo.registration-number는 " + NUMBER_PREFIX + "로 시작하고 "
+                        + RegistrationNumber.MAX_LENGTH + "자 이내여야 한다");
+            }
         }
 
         private static void requireValue(String key, String value) {

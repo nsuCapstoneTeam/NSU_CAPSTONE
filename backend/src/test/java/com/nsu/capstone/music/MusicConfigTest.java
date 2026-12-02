@@ -91,6 +91,18 @@ class MusicConfigTest {
                         .hasMessageContaining("music.registry.demo." + key));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"C-2026-000001", "demo-C-2026-000001", "DEMO-12345678901234567890123456"})
+    void 가상_등록번호가_DEMO_접두어가_아니거나_30자를_넘으면_뜨지_않는다(String number) {
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo.registration-number=" + number)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo.registration-number"));
+    }
+
     private static ApplicationContextRunner demoRegistryRunner() {
         return moduleRunner(10)
                 .withPropertyValues(
