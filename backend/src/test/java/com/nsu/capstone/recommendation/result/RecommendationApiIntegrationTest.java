@@ -27,6 +27,8 @@ import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -47,8 +49,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -86,6 +90,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private DataSource dataSource;
 
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
@@ -526,6 +533,27 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .allSatisfy(line -> assertThat(line.getMDCPropertyMap()).containsEntry("eventId", eventId));
         assertThat(MDC.get("eventId")).isNull();
     }
+
+    /** AI 응답은 수십 초가 걸릴 수 있다. 그동안 연결을 잡으면 몇 건의 생성만으로 풀이 바닥난다. */
+    @Test
+    void holdsNoDbConnectionWhileWaitingForTheAi() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        int before = pool.getActiveConnections();
+        AtomicInteger whileWaiting = new AtomicInteger(-1);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            whileWaiting.set(pool.getActiveConnections());
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        generate(eventId).andExpect(status().isCreated());
+
+        assertThat(whileWaiting.get()).isEqualTo(before);
+    }
+
 
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
