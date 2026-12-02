@@ -146,6 +146,31 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(errorLines(output)).hasSize(1);
     }
 
+    @Test
+    void 커밋에서_제약_위반이_나면_올린_객체를_지우고_원래_예외를_던진다() {
+        ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey previous = ObjectKey.rightsEvidence(UUID.randomUUID());
+
+        assertThatThrownBy(() -> write(scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(uploaded, file(), "audio/mpeg");
+                    scope.deleteAfterCommit(previous);
+                    violateConstraintAtCommit();
+                    return "unreachable";
+                }))
+                .isNotInstanceOf(BusinessException.class)
+                .hasStackTraceContaining("duplicate key");
+
+        assertThat(store.deletes).containsExactly(uploaded.getValue());
+    }
+
+    /** 커밋할 때에야 23505가 나는 지연 제약을 만든다. 임시 테이블은 롤백과 함께 없어진다. */
+    private void violateConstraintAtCommit() {
+        jdbc.sql("CREATE TEMP TABLE deferred_check (id int UNIQUE DEFERRABLE INITIALLY DEFERRED) ON COMMIT DROP")
+                .update();
+        jdbc.sql("INSERT INTO deferred_check VALUES (1), (1)").update();
+    }
+
     private static List<String> errorLines(CapturedOutput output) {
         return output.getAll()
                 .lines()

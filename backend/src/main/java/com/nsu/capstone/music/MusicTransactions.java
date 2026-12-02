@@ -54,6 +54,10 @@ class MusicTransactions {
         try {
             transactionManager.commit(status);
         } catch (RuntimeException e) {
+            if (CommitOutcome.ofFailedCommit(e) == CommitOutcome.ROLLED_BACK) {
+                scope.created.forEach(store::delete);
+                throw e;
+            }
             // 커밋됐을 수 있으면 지우지 않는다. 남은 객체는 정리 작업이 유예 뒤에 지운다
             log.error("곡 쓰기의 커밋 결과를 알 수 없어 올린 객체를 남긴다", e);
             throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
