@@ -18,7 +18,10 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.TestSocketUtils;
 
 /** 실제 Tomcat의 두 커넥터로 확인한다(ADR admin_system/00 4번). MockMvc는 커넥터와 `/error` 재전송이 없다. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        // 배포 설정(NSU-129)이다. 전달 헤더를 해석하는 필터가 보안 체인 앞에 선다
+        properties = "server.forward-headers-strategy=framework")
 class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
     private static final int REAL_ADMIN_PORT = TestSocketUtils.findAvailableTcpPort();
@@ -68,6 +71,19 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.body()).isEmpty();
+    }
+
+    /** `ForwardedHeaderFilter`는 `Forwarded: by=`로 `getLocalPort()`를 바꾼다. 체인은 소켓의 포트로 고른다(계약 12 §1.1). */
+    @Test
+    void 공개_포트에서_Forwarded_by로_관리자_포트를_흉내_내도_404이고_기록이_없다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        HttpResponse<String> response =
+                send("GET", publicPort, SUMMARY, key.bearer(), "Forwarded", "by=\"_x:" + REAL_ADMIN_PORT + "\"");
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).isEmpty();
+        assertThat(accessRecordCount()).isZero();
     }
 
     /** 컨테이너 수준 오류가 `/error` 재전송에서 401·403으로 바뀌지 않는다(계약 12 §1.4). */
