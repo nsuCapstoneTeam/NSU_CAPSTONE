@@ -19,7 +19,7 @@
    - `socketTimeout` 30초(단위는 초): 드라이버가 DB 응답을 30초 넘게 받지 못하면 그 연결을 닫는다. Hikari는 닫힌 연결을 버리고 새로 만든다.
    - URL에 붙이지 않고 연결 속성으로 건다. 테스트(Testcontainers `@ServiceConnection`)와 로컬(Docker Compose)은 URL을 자기 값으로 바꾸지만, 연결 속성은 그대로 적용된다. 이미 `logServerErrorDetail`을 같은 자리에 두었다(ADR logging/00).
    - `options`의 `-c` 값은 세션의 시작 값이 된다(`pg_settings.source = client`). 그래서 `SET LOCAL`과 `set_config(..., true)`는 그 트랜잭션에서만 덮고, `RESET statement_timeout`과 `DISCARD ALL` 뒤에도 10초로 돌아온다. 로컬 PostgreSQL 18에서 `PGOPTIONS='-c statement_timeout=10s'`로 확인했다(SET 1s → RESET 10s, SET LOCAL 3s → COMMIT 10s, DISCARD ALL 10s).
-   - 값에 환경 변수 자리(`${...}`)를 두지 않는다. 바꾸려면 이 파일을 고치고 테스트(테스트 기준 1·2)를 함께 고친다.
+   - 값에 환경 변수 자리(`${...}`)를 두지 않는다. 바꾸려면 이 파일, 시작 검증의 상수(Decision 6), 테스트(테스트 기준 1·2·7)를 함께 고친다.
    - 적용 범위: 모든 API 요청, 스케줄 작업(외부 계정 확인), 운영 배포의 마이그레이션(Decision 4), 시드 jar(같은 앱 설정으로 뜬다). 운영자가 psql로 실행하는 런북에는 걸리지 않는다.
 
 2. **기존 경로별 상한은 그대로 두고, 모든 상한이 다음 순서를 지킨다.**
@@ -48,21 +48,23 @@
 4. **운영 마이그레이션(Flyway)도 같은 상한 아래에서 돈다. 10초가 모자란 파일은 `SET LOCAL`로 15초까지만 올린다.**
    - 레포 설정(`application.properties`, `config/*.properties`)에는 `spring.flyway.url`·`user`가 없다. 그래서 운영에서는 Spring Boot가 Flyway에 앱 연결 풀을 준다(`FlywayAutoConfiguration.FlywayConfiguration.getMigrationDataSource`). 마이그레이션 문장도 10초, 응답 대기 30초 상한을 받는다.
    - 10초보다 오래 걸릴 파일은 맨 위에 `SET LOCAL statement_timeout = '<n>s'`를 둔다. n은 15초(소켓 상한 30초의 절반) 이하다. Flyway는 마이그레이션 파일마다 트랜잭션 하나로 돌리므로 그 파일에서만 바뀐다. 지금 V6~V15가 `SET LOCAL lock_timeout`을 쓰는 것과 같은 방식이다.
+   - 이 상한은 문장 하나의 상한이다. 마이그레이션 파일 전체가 잠금을 쥐는 시간은 묶지 않는다. 첫 `ALTER TABLE`이 잡은 `ACCESS EXCLUSIVE` 잠금은 커밋까지 남으므로(예: V14는 `ALTER TABLE events` 뒤 `UPDATE`와 제약 검사까지 쥔다), 문장마다 10초 안에 끝나도 그 표의 요청은 문장 시간의 합만큼 막힌다. 막힌 요청은 자기 10초 상한에 걸려 `500`이 될 수 있다.
    - 15초가 위 끝인 이유: 앱 풀에서는 30초를 넘는 문장을 실행할 수 없다. DB가 답하기 전에 응답 대기 상한이 연결을 닫는다. 15초는 순서 규칙(문장 상한 × 2 ≤ 응답 대기 상한)을 지키는 가장 큰 값이다.
    - 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음)과 `set_config(..., false)`는 마이그레이션에 쓰지 않는다. 앱 풀 연결에 남아 그 연결을 받는 요청에 걸린다. 같은 이유로 `spring.flyway.init-sqls`로도 걸지 않는다.
    - 트랜잭션 밖에서 도는 문장(`CREATE INDEX CONCURRENTLY` 등)에는 `SET LOCAL`이 듣지 않는다. 이런 문장에는 10초가 그대로 걸린다.
-   - 15초를 넘을 작업(큰 표의 `VALIDATE CONSTRAINT`, 인덱스 생성, backfill)은 앱 시작 마이그레이션에 넣지 않는다. 런북 단계(운영자 psql)로 나눠 배포 전에 실행한다. V6 머리말이 정한 나누기(`NOT VALID` 뒤 별도 `VALIDATE`, 별도 파일의 `CONCURRENTLY` 인덱스)와 같은 방향이다.
+   - 런북으로 나누는 기준은 문장 하나가 아니라 **다른 요청과 부딪히는 첫 잠금부터 커밋까지의 예상 누적 시간**이다. 이것이 10초(요청의 문장 상한)를 넘을 것 같은 작업(큰 표의 `VALIDATE CONSTRAINT`, 인덱스 생성, backfill)은 앱 시작 마이그레이션에 넣지 않는다. 런북 단계(운영자 psql)로 나눠 배포 전에 실행한다. V6 머리말이 정한 나누기(`NOT VALID` 뒤 별도 `VALIDATE`, 별도 파일의 `CONCURRENTLY` 인덱스)와 같은 방향이다.
    - 트랜잭션 안의 마이그레이션이 상한을 넘으면 그 파일은 통째로 되돌아가고(PostgreSQL의 트랜잭션 DDL) 앱 시작이 실패한다. 트랜잭션 밖 문장은 되돌아가지 않으므로(끊긴 `CONCURRENTLY` 인덱스는 `INVALID`로 남는다), 10초를 넘을 수 있는 것은 처음부터 런북으로 한다.
-   - 테스트도 운영처럼 앱 풀로 마이그레이션한다. 지금은 Testcontainers의 `@ServiceConnection`이 Flyway에 따로 연결 정보(`FlywayContainerConnectionDetailsFactory`)를 줘서, Flyway가 상한 없는 별도 연결을 쓴다. `TestcontainersConfiguration`의 PostgreSQL을 `@ServiceConnection(type = JdbcConnectionDetails.class)`로 좁혀 이 연결 정보를 만들지 않게 한다.
+   - 운영과 같은 경로(Flyway가 앱 풀로 마이그레이션)는 전용 테스트 컨텍스트 하나에서 확인한다. 이 컨텍스트만 PostgreSQL을 `@ServiceConnection(type = JdbcConnectionDetails.class)`로 등록해 Flyway 연결 정보(`FlywayContainerConnectionDetailsFactory`)를 만들지 않는다. 새 컨테이너에서 모든 마이그레이션이 두 상한 아래에서 돌고 끝나야 컨텍스트가 뜬다.
+   - 공통 `TestcontainersConfiguration`은 바꾸지 않는다. Flyway 12.4.0은 PostgreSQL 트랜잭션 잠금(기본값)에서 연결을 두 개 쓴다(`PostgreSQLDatabase.useSingleConnection()`이 `false`, `getMigrationConnection()`이 두 번째 연결을 연다). 공통 설정을 바꾸면 풀을 1개로 줄인 `ExternalAccountConnectTransactionIntegrationTest`가 시작하지 못한다(설계 리뷰 지적). 운영 풀(10개)에서는 시작 때 두 개를 잠깐 쓰므로 문제없다.
    - 로컬 bootRun(Docker Compose)은 Compose 연결 정보가 Flyway에 따로 연결을 준다(`JdbcAdaptingFlywayConnectionDetailsFactory`). 개발용이라 그대로 두고, 로컬 마이그레이션에는 상한이 없다.
 
 5. **스케줄 작업도 같은 상한 아래에서 돈다.** 외부 계정 확인 작업은 아티스트마다 트랜잭션을 따로 열고, 실패한 아티스트를 확인 실패로 두고 다음 아티스트로 넘어간다(external_links/00). 이제 DB가 멈춰도 한 아티스트에 걸리는 시간이 문장 10초, 응답 대기 30초로 묶인다. DB가 연속으로 실패할 때 작업을 멈추는 일은 커넥션 대기 문제라 NSU-175로 넘긴다.
 
 6. **앱이 시작할 때 실제 연결의 값을 확인하고, 순서가 어긋나면 시작하지 않는다.** `global/config/DatabaseTimeoutValidation`이 맡는다. `RedisTimeoutValidation`과 같은 형태(`@Configuration(proxyBeanMethods = false)` + `InitializingBean`)라 웹 서버가 요청을 받기 전에 실패한다.
    - 풀에서 연결 하나를 빌려 `pg_settings`의 `statement_timeout`(ms 정수)과 `Connection.getNetworkTimeout()`(ms)을 읽는다.
-   - 조건: `statement_timeout`이 5초(가장 긴 잠금 대기 상한, 런북)보다 길다. `socketTimeout`이 `statement_timeout`의 2배 이상이다. 어느 하나라도 0(꺼짐)이면 실패다.
+   - 조건: 두 값이 채택한 값과 정확히 같다(`statement_timeout` 10초, `socketTimeout` 30초). 값을 고정했으므로 순서만 보지 않는다. 순서만 보면 문장 6초·소켓 12초처럼 순서는 맞지만 마이그레이션의 `SET LOCAL` 15초보다 소켓이 짧은 값이나, `socketTimeout=30000`(초 단위를 ms로 착각, 8시간 넘음)이 통과한다(설계 리뷰 지적). 순서(Decision 2)는 이 두 상수에 대해 순서 검사 테스트가 확인한다.
    - 설정 파일이 아니라 실제 연결을 보는 이유: pgjdbc는 같은 속성이 URL과 연결 속성에 모두 있으면 연결 속성을 무시한다(pgjdbc 문서). URL 파라미터나 환경 변수가 값을 덮어도 실제로 적용된 값을 본다.
-   - 실패 메시지는 한국어로 실제 값과 조건을 쓴다. 예: `DB 시간 상한 순서가 맞지 않다: statement_timeout(3000ms)은 가장 긴 잠금 대기 상한(5000ms)보다 길어야 한다`.
+   - 실패 메시지는 한국어로 실제 값과 조건을 쓴다. 예: `DB 시간 상한이 설정과 다르다: socketTimeout은 30000ms여야 한다(현재 30000000ms)`.
    - 시작 때 DB에 한 번 접속한다. Flyway가 이미 시작 때 접속하므로 새 의존이 아니다.
 
 7. **이 순서와 값은 테스트로 고정한다**(테스트 기준). 문서만으로 지키지 않는다.
@@ -161,11 +163,11 @@
 |---|---|---|
 | 정확성 | 기본 10초. 넘으면 앱 시작이 실패하고 그 파일은 통째로 되돌아간다 | 기본 10초, 파일에서 최대 10분. 앱 시작 안에서 긴 작업을 할 수 있다 |
 | 보안 | 차이 없음 | 차이 없음 |
-| 성능(잠금) | 마이그레이션 문장이 테이블 잠금을 쥐는 최대 시간 15초 | 최대 10분. 그동안 그 테이블을 쓰는 요청이 멈출 수 있다 |
+| 성능(잠금) | 문장 하나는 최대 15초. 파일 전체의 잠금 보유는 문장 시간의 합이라 상한이 묶지 않는다. 누적 10초를 넘을 작업은 런북으로 나누는 규칙으로 막는다 | 문장 하나 최대 10분. 파일 전체의 잠금 보유는 그 합이다. 그동안 그 테이블을 쓰는 요청이 멈출 수 있다 |
 | 메모리 | 차이 없음 | 차이 없음 |
 | 확장성(데이터 증가) | 15초를 넘는 작업은 런북 단계로 나눠야 한다. V6 머리말이 이미 큰 표는 나누라고 정해 두었다 | 더 큰 작업도 앱 시작 안에서 된다. 대신 배포(시작)가 그만큼 길어진다 |
 | 운영 부담 | 긴 작업은 운영자가 런북으로 따로 실행한다 | 연결 설정 한 벌을 더 관리한다 |
-| 사용자 경험 | 배포 중 멈춤 최대 15초 | 배포 중 멈춤·지연 최대 10분 |
+| 사용자 경험 | 배포 중 한 표의 요청이 막히는 시간은 그 파일의 누적 잠금 시간이다. 문장마다 15초를 넘지 않고, 누적이 길 작업은 런북으로 뺀다 | 문장마다 최대 10분까지 막힐 수 있다 |
 | 구현량 | 검사 테스트 1개 + 테스트 설정 1줄 | 설정 클래스 1개(`FlywayConfigurationCustomizer`로 연결 교체) + 테스트 |
 
 - 측정한 마이그레이션은 빈 DB에서 합계 48ms다. 설계 중인 V17(CHECK 교체, 잠금 대기 3초)도 두 안 모두에서 문제없다.
@@ -193,7 +195,8 @@
 | `backend/src/main/resources/config/database.properties` | 두 줄과 주석(이 ADR 링크, 순서 규칙) | 강석윤 님 파일 → PR 특이사항 |
 | `backend/src/main/java/com/nsu/capstone/global/config/DatabaseTimeoutValidation.java` | 새 파일. 시작 검증(Decision 6) | Lombok 권장 4개 |
 | `backend/src/test/resources/lombok-style-files.txt` | 위 새 파일 한 줄을 끝에 더한다 | 공유 파일. 다른 브랜치도 줄을 더하므로 merge 때 확인 |
-| `backend/src/test/java/com/nsu/capstone/TestcontainersConfiguration.java` | `@ServiceConnection(type = JdbcConnectionDetails.class)` | 강석윤 님 파일 → PR 특이사항 |
+| 새 테스트 설정(전용 컨텍스트) | PostgreSQL을 `@ServiceConnection(type = JdbcConnectionDetails.class)`로 등록 | 공통 `TestcontainersConfiguration`은 바꾸지 않는다 |
+| `backend/src/main/java/com/nsu/capstone/event/config/EventRegistrationProperties.java` | `db-timeout`이 1ms 미만이면 거절(지금은 0.5ms가 통과해 `toMillis()`가 `0ms`, 상한 해제가 된다) | event/ 파일(design-nsu-127 작업 중). 지휘 세션 확인 뒤 고친다 |
 | 새 테스트 | 아래 테스트 기준 | |
 | `docs/adr/external_links/00_external_account_links.md` | "일부러 고치지 않은 것" 표의 두 행을 이 ADR과 NSU-175로 잇는다 | |
 
@@ -229,18 +232,30 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 2. 풀에서 빌린 연결의 `getNetworkTimeout()`이 `30000`(ms)이다. `socketTimeout`을 ms로 착각해 `30000`을 넣으면(8시간 넘게) 이 테스트가 잡는다.
 3. 한 연결에서 트랜잭션 안에 `set_config('statement_timeout', '3000ms', true)`를 쓰고 커밋하면 값이 다시 `10s`다. `RESET statement_timeout` 뒤에도 `10s`다. 경로별 상한이 풀 연결에 남지 않는다는 뜻이다.
 4. 경로별 상한이 없는 API가 테이블 잠금을 기다리면 약 10초(9.5초 이상 13초 미만) 뒤 `500 INTERNAL_SERVER_ERROR`로 끝나고 ERROR 로그가 남는다. 잠금을 푼 뒤 같은 API는 `200`이다. 예: 풀 밖의 연결이 `LOCK TABLE regions IN ACCESS EXCLUSIVE MODE`를 쥔 채 `GET /api/v1/regions`.
-5. 경로별 `503`은 그대로다. 행사 등록·본인확인·외부 계정·프로필·일정의 기존 잠금 대기 테스트가 바뀌지 않고 통과한다. 기존 테스트 전체(런북 테스트, `@WebMvcTest` 슬라이스 포함)도 고치지 않고 통과한다. 웹 슬라이스는 일반 `@Component`를 검사하지 않아 시작 검증이 들어가지 않는다.
-6. Flyway가 마이그레이션에 쓰는 DataSource에서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 테스트 컨텍스트에서 Flyway가 앱 풀을 쓴다는 뜻이고, 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다.
-7. 시작 검증(단위): `10s`·`30s`는 통과한다. `statement_timeout` 0, 5초(잠금 대기 상한과 같음), `socketTimeout` 0, 19초(문장의 2배 미만)는 각각 실패하고, 20초(정확히 2배)는 통과한다. 실패 메시지는 실제 값과 조건을 담는다.
+   - 남는 ERROR 로그는 배포용 형식(`MessagelessStackTracePrinter`, 예외 메시지 없이 클래스 이름 체인)에서도 `QueryTimeoutException`을 담는다. 운영자는 이 클래스 이름으로 문장 상한 초과를 다른 DB 오류와 구분한다. 응답 대기 상한은 원인 체인의 `SocketTimeoutException`으로 구분한다. SQL 본문과 예외 메시지는 남기지 않는다(logging/00).
+5. 경로별 `503`은 그대로다. 행사 등록·본인확인·외부 계정·프로필·일정의 기존 잠금 대기 테스트가 바뀌지 않고 통과한다. 기존 테스트 전체(런북 테스트, `@WebMvcTest` 슬라이스, 풀 1개인 `ExternalAccountConnectTransactionIntegrationTest` 포함)도 고치지 않고 통과한다. 웹 슬라이스는 일반 `@Component`를 검사하지 않아 시작 검증이 들어가지 않는다.
+6. 전용 컨텍스트(Decision 4)에서 Flyway의 DataSource가 앱 DataSource와 같은 객체이고, 거기서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 새 컨테이너의 모든 마이그레이션이 이 연결로 끝난다. 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다.
+7. 시작 검증(단위): `10s`·`30s`만 통과한다. 0, 문장 6초·소켓 12초(순서는 맞지만 다른 값), 소켓 30,000초(단위 착각)는 각각 실패한다. 실패 메시지는 실제 값과 기대 값을 담는다.
 8. 순서 검사(파일을 읽는 테스트)
    1. `database.properties`의 `options`에서 `statement_timeout`을, `socketTimeout`을 읽어 Decision 2의 순서를 확인한다.
    2. `src/main/java`, `src/main/resources/db/migration`, `docs/runbook`에서 `lock_timeout`을 정하는 문장(`SET LOCAL lock_timeout = '<값>'`)의 값은 모두 `MAX_LOCK_TIMEOUT`(5초) 이하다.
    3. `src/main/java`와 마이그레이션에서 `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
    4. `src/main/java`와 마이그레이션에 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
    5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository` 두 개다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 두 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`)은 5초 이하다.
+   - 모든 값은 1ms 이상이어야 한다. PostgreSQL에서 `0`은 상한을 끈다는 뜻이라, `SET LOCAL statement_timeout = '0s'`는 전역 10초까지 없앤다(설계 리뷰 지적).
    - 값을 읽을 수 없는 형식이 나오면 통과시키지 않고 실패한다. 새 형식을 쓰려면 테스트를 함께 고친다.
    - 실패 메시지는 어긴 파일과 값, 이 ADR 경로를 쓴다.
 9. 두지 않는 테스트: 컨테이너를 멈춰 응답 대기 상한이 실제로 연결을 끊는지 보는 테스트는 두지 않는다. 같은 컨테이너를 쓰는 다른 테스트를 흔들고, 끊는 동작은 pgjdbc 문서가 정한다. 값이 연결에 들어갔는지(기준 2)로 대신한다.
+
+### 설계 리뷰 반영 (grill 20261202T113839Z-82956d98, 1차)
+
+| 지적 | 확인 | 반영 |
+|---|---|---|
+| 공통 Testcontainers 설정을 바꾸면 풀 1개 테스트가 시작하지 못한다 | 맞다. Flyway 12.4.0 `PostgreSQLDatabase.useSingleConnection()`이 트랜잭션 잠금(기본값)에서 `false`다 | 공통 설정은 그대로 두고 전용 컨텍스트에서 앱 풀 마이그레이션을 확인한다(Decision 4, 테스트 기준 6). `TestcontainersConfiguration`은 바뀌는 파일에서 빠진다 |
+| 순서만 보는 시작 검증은 소켓 12초나 30,000초를 통과시킨다 | 맞다 | 실제 값이 채택 값과 정확히 같은지 본다(Decision 6, 테스트 기준 7) |
+| 문장별 15초로는 파일 전체의 잠금 보유를 묶지 못한다 | 맞다(V14처럼 첫 `ALTER`의 잠금이 커밋까지 남는다) | 문장 상한과 잠금 보유를 나눠 적고, 런북 분리 기준을 첫 충돌 잠금부터 커밋까지의 누적 시간으로 바꿨다(Decision 4, 마이그레이션 표). 누적 시간은 테스트로 강제하지 못해 리뷰 규칙으로 둔다(Consequences) |
+| `0`이 순서 검사를 통과하고, 행사 등록 0.5ms가 `0ms`(상한 해제)가 된다 | 맞다(`toMillis()`가 0) | 파일 검사는 1ms 이상만 받는다. `EventRegistrationProperties`가 1ms 미만을 거절한다(event/ 파일이라 지휘 세션 확인 뒤) |
+| 운영 로그에서 `57014`를 구분할 수 없다 | 일부 맞다. 메시지는 빠지지만 `MessagelessStackTracePrinter`가 예외 클래스 체인을 남긴다 | 새 로그 필드 없이 `QueryTimeoutException`·`SocketTimeoutException` 클래스 이름으로 구분한다. 테스트 기준 4가 배포용 형식 로그에 클래스 이름이 남는지 확인한다 |
 
 ## Consequences
 
@@ -251,7 +266,8 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 - 로컬 bootRun의 마이그레이션에는 상한이 없다(Docker Compose 연결). 테스트와 운영에는 있다.
 - 런북(운영자 psql)의 문장에는 이 상한이 없다. 운영자가 직접 보고 끊는다. 런북은 이미 잠금 대기 5초를 건다.
 - 운영 배포 환경에 `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두면 Flyway가 상한 없는 별도 연결을 쓴다(`getMigrationDataSource`). 그때는 Decision 4를 다시 정한다. 레포의 배포 설정(`backend/deploy`)에는 nginx 설정만 있다.
-- `event.registration.db-timeout`은 설정으로 바꿀 수 있는 값이라, 순서 검사 테스트는 레포의 값(기본 3초)만 본다. 운영에서 이 값을 바꾸려면 이 ADR의 순서(5초 이하)를 함께 지킨다.
+- `event.registration.db-timeout`은 설정으로 바꿀 수 있는 값이라, 순서 검사 테스트는 레포의 값(기본 3초)만 본다. 아래 끝(1ms 이상)은 `EventRegistrationProperties`가 시작 때 막는다. 위 끝(5초 이하)은 운영에서 이 값을 바꿀 때 함께 지킨다.
+- 마이그레이션 파일 전체의 잠금 보유 시간은 테스트로 강제하지 못한다. 운영 데이터 크기에 달려 있기 때문이다. 문장 하나는 DB가 15초로 끊고, 누적 시간은 Decision 4의 런북 분리 기준(V6 머리말의 행 수 확인과 같은 리뷰 규칙)으로 다룬다.
 - OAuth 콜백(authentication/01 남은 위험)의 DB 문장도 문장마다 10초 상한을 받는다. 콜백 전체의 기한은 이 결정이 정하지 않는다.
 
 ### 넘기는 것
@@ -279,7 +295,8 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 - `RedisTimeoutValidation`의 시작 검증 방식(`InitializingBean`, 어기면 시작 실패).
 - `GlobalExceptionHandler`의 `500` 처리와 기존 `ErrorCode`. 새 오류 코드를 만들지 않는다.
 - 경로별 `set_config`·`SET LOCAL lock_timeout` 코드와 그 `503` 처리.
-- Spring Boot `@ServiceConnection(type = ...)`: 테스트가 운영과 같은 Flyway 연결을 쓰게 한다.
+- Spring Boot `@ServiceConnection(type = ...)`: 전용 테스트 컨텍스트가 운영과 같은 Flyway 연결을 쓰게 한다.
+- `MessagelessStackTracePrinter`의 클래스 이름 체인: 문장 상한 초과를 로그에서 구분하는 데 새 로그 필드를 만들지 않는다.
 - Spring의 예외 변환(`57014` → `QueryTimeoutException`).
 - 런북 문서의 SQL을 읽는 기존 테스트(`ExternalAccountTakedownRunbookTest`)처럼, 순서 검사 테스트도 `docs/runbook`을 읽는다.
 
