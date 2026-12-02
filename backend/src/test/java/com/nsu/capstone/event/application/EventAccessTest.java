@@ -215,14 +215,16 @@ class EventAccessTest {
         EventAccess access = new EventAccess(repository, (e, v) -> false, BEFORE_START);
         Event event = event(PUBLIC, false);
         when(repository.findByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
-        when(repository.findWithLockByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
+        when(repository.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER))
+            .thenReturn(Optional.of(event));
 
         for (Operation operation : Operation.values()) {
             assertThat(access.load(event.getId(), OWNER, operation)).isSameAs(event);
         }
 
         verify(repository, times(2)).findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND
-        verify(repository, times(3)).findWithLockByIdAndDeletedAtIsNull(event.getId()); // UPDATE, CANCEL, DELETE
+        verify(repository, times(3)) // UPDATE, CANCEL, DELETE
+            .findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER);
         verifyNoMoreInteractions(repository);
     }
 
@@ -231,7 +233,8 @@ class EventAccessTest {
     void missingEventIsNotFoundForEveryOperation() {
         EventRepository repository = mock(EventRepository.class);
         when(repository.findByIdAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
-        when(repository.findWithLockByIdAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+        when(repository.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(any(), any()))
+            .thenReturn(Optional.empty());
         EventAccess access = new EventAccess(repository, (e, v) -> true, BEFORE_START);
 
         for (Operation operation : Operation.values()) {

@@ -121,14 +121,16 @@ public class EventAccess {
 
     /**
      * 행사를 읽어 {@code operation}이 허용되는지 판정하고 돌려준다. 없거나 삭제됐으면 404다. UPDATE·CANCEL·
-     * DELETE는 행을 잠그고 읽는다(잠금은 트랜잭션이 필요하다). 잠금은 판정 전에 잡히므로 등록자가 아닌 사람의
-     * 요청도 잠깐 잠금을 잡았다가 404·403으로 끝난다. 트랜잭션은 열지 않고 부르는 쪽의 것을 쓴다.
+     * DELETE는 등록자면 행을 잠그고 읽는다(잠금은 트랜잭션이 필요하다). 등록자가 아닌 사람은 잠금 조회에서 행을
+     * 찾지 못해 잠그지 않고 읽은 뒤 404·403으로 끝난다. 잠그는 연산은 모두 등록자만 하는 일이어야 한다
+     * (ADR event_management/06 결정 7). 트랜잭션은 열지 않고 부르는 쪽의 것을 쓴다.
      */
     public Event load(UUID eventId, UUID userId, Operation operation) {
-        Optional<Event> found = operation.locksRow()
-                ? events.findWithLockByIdAndDeletedAtIsNull(eventId)
-                : events.findByIdAndDeletedAtIsNull(eventId);
-        Event event = found.orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+        Optional<Event> owned = operation.locksRow()
+                ? events.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(eventId, userId)
+                : Optional.empty();
+        Event event = owned.or(() -> events.findByIdAndDeletedAtIsNull(eventId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
         operation.admit(event, userId, seat, clock);
         return event;
     }

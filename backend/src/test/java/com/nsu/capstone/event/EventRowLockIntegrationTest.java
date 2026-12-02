@@ -1,6 +1,7 @@
 package com.nsu.capstone.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,6 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.nsu.capstone.event.application.EventService;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -17,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -48,16 +53,17 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
-    private MockHttpServletRequestBuilder request(LockingOperation operation, UUID eventId) throws Exception {
+    private MockHttpServletRequestBuilder request(LockingOperation operation, UUID eventId, User caller)
+            throws Exception {
         return switch (operation) {
             case UPDATE -> put("/api/v1/events/" + eventId)
-                .header("Authorization", bearer(partner))
+                .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(validBody()));
             case CANCEL -> put("/api/v1/events/" + eventId + "/cancellation")
-                .header("Authorization", bearer(partner));
+                .header("Authorization", bearer(caller));
             case DELETE -> delete("/api/v1/events/" + eventId)
-                .header("Authorization", bearer(partner));
+                .header("Authorization", bearer(caller));
         };
     }
 
@@ -88,7 +94,7 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
             Future<Integer> waiting = pool.submit(() ->
-                mockMvc.perform(request(operation, id)).andReturn().getResponse().getStatus());
+                mockMvc.perform(request(operation, id, partner)).andReturn().getResponse().getStatus());
             Thread.sleep(500);
             assertThat(waiting.isDone()).as("행 잠금이 풀리기 전에는 " + operation + "이 끝나지 않는다").isFalse();
 
@@ -96,6 +102,40 @@ class EventRowLockIntegrationTest extends EventIntegrationTestBase {
             holder.get(10, TimeUnit.SECONDS);
 
             assertThat(waiting.get(10, TimeUnit.SECONDS)).isEqualTo(operation.statusAfterCancellation);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+        "UPDATE, PUBLIC, 403", "CANCEL, PUBLIC, 403", "DELETE, PUBLIC, 403",
+        "UPDATE, PRIVATE, 404", "CANCEL, PRIVATE, 404", "DELETE, PRIVATE, 404"
+    })
+    @DisplayName("등록자가 아닌 사람의 수정·취소·삭제는 행 잠금을 기다리지 않고 거절된다")
+    void nonOwnerIsRejectedWithoutWaitingForTheRowLock(LockingOperation operation, String visibility, int expected)
+            throws Exception {
+        Map<String, Object> body = validBody();
+        body.put("visibility", visibility);
+        UUID id = UUID.fromString(registeredId(body));
+        User stranger = newUser(UserRole.EVENT_PARTNER, "stranger@example.com");
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> holder = holdRowLockViaCancellation(pool, id, locked, release);
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+            Future<Integer> rejected = pool.submit(() ->
+                mockMvc.perform(request(operation, id, stranger)).andReturn().getResponse().getStatus());
+
+            assertThatCode(() -> rejected.get(3, TimeUnit.SECONDS))
+                .as("행 잠금이 풀리기 전에 끝난다")
+                .doesNotThrowAnyException();
+            assertThat(rejected.get()).isEqualTo(expected);
+            release.countDown();
+            holder.get(10, TimeUnit.SECONDS);
         } finally {
             release.countDown();
             pool.shutdownNow();
