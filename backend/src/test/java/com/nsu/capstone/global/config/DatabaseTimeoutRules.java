@@ -24,8 +24,8 @@ final class DatabaseTimeoutRules {
     private static final Pattern ASSIGNED_VALUE = Pattern.compile("\\s*=\\s*'((\\d+)(ms|s))'");
 
     /** LOCAL 없는 SET(ALTER ... SET 포함)과 set_config의 false는 풀 연결에 남아 다음 요청에 걸린다. */
-    private static final Pattern SESSION_LEVEL = Pattern.compile(
-            "(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b"
+    private static final Pattern SESSION_LEVEL =
+            Pattern.compile("(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b"
                     + "|set_config\\(\\s*'(?:lock_timeout|statement_timeout)'\\s*,[^,()]+,\\s*false\\s*\\)");
 
     private static final Pattern SET_CONFIG =

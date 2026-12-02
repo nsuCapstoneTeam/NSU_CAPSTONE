@@ -105,7 +105,9 @@ class DatabaseTimeoutOrderTest {
         Properties database = properties(Path.of("src/main/resources/config/database.properties"));
         String options = database.getProperty("spring.datasource.hikari.data-source-properties.options", "");
         Matcher statement = Pattern.compile("-c statement_timeout=(\\d+m?s)").matcher(options);
-        assertThat(statement.find()).as("options에 statement_timeout이 있어야 한다. %s", ADR).isTrue();
+        assertThat(statement.find())
+                .as("options에 statement_timeout이 있어야 한다. %s", ADR)
+                .isTrue();
         Duration statementTimeout = DurationStyle.detectAndParse(statement.group(1));
         Duration socketTimeout = Duration.ofSeconds(Long.parseLong(
                 database.getProperty("spring.datasource.hikari.data-source-properties.socketTimeout", "0")));
@@ -149,13 +151,15 @@ class DatabaseTimeoutOrderTest {
         Matcher identity = Pattern.compile("DB_TIME_LIMIT = \"(\\d+m?s)\"")
                 .matcher(Files.readString(Path.of(
                         "src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java")));
-        assertThat(identity.find()).as("IdentityVerificationRepository의 DB_TIME_LIMIT을 읽는다. %s", ADR).isTrue();
+        assertThat(identity.find())
+                .as("IdentityVerificationRepository의 DB_TIME_LIMIT을 읽는다. %s", ADR)
+                .isTrue();
         limits.add(DurationStyle.detectAndParse(identity.group(1)));
 
         assertThat(limits)
                 .as("set_config로 거는 상한. %s", ADR)
-                .allSatisfy(limit -> assertThat(limit)
-                        .isBetween(Duration.ofMillis(1), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT));
+                .allSatisfy(limit ->
+                        assertThat(limit).isBetween(Duration.ofMillis(1), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT));
     }
 
     private static Properties properties(Path file) throws IOException {

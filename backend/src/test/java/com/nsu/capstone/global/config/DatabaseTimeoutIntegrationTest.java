@@ -1,7 +1,6 @@
 package com.nsu.capstone.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,15 +34,24 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(TestcontainersConfiguration.class)
 class DatabaseTimeoutIntegrationTest {
 
-    @Autowired DataSource dataSource;
-    @Autowired MockMvc mockMvc;
-    @Autowired JwtAccessTokenService jwtAccessTokenService;
-    @Autowired Environment environment;
+    @Autowired
+    DataSource dataSource;
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    JwtAccessTokenService jwtAccessTokenService;
+
+    @Autowired
+    Environment environment;
 
     @Test
     void 경로별_상한이_없는_API가_테이블_잠금을_기다리면_10초_뒤_500으로_끝난다() throws Exception {
         String bearer = "Bearer "
-                + jwtAccessTokenService.issue(UUID.randomUUID(), UserRole.ARTIST).value();
+                + jwtAccessTokenService
+                        .issue(UUID.randomUUID(), UserRole.ARTIST)
+                        .value();
         HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
         try (Connection holder =
                         DriverManager.getConnection(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword());
@@ -62,8 +70,8 @@ class DatabaseTimeoutIntegrationTest {
             assertThat(Duration.ofNanos(System.nanoTime() - startedAt))
                     .isBetween(Duration.ofMillis(9_500), Duration.ofSeconds(13));
             assertThat(logs.lines())
-                    .filteredOn(line ->
-                            line.contains("Unexpected server error") && line.contains("\"level\":\"ERROR\""))
+                    .filteredOn(
+                            line -> line.contains("Unexpected server error") && line.contains("\"level\":\"ERROR\""))
                     .singleElement()
                     .asString()
                     .contains("QueryTimeoutException")

@@ -19,8 +19,11 @@ import org.springframework.context.annotation.Import;
 @Import(FlywayOnApplicationPoolConfiguration.class)
 class FlywayApplicationPoolIntegrationTest {
 
-    @Autowired DataSource dataSource;
-    @Autowired Flyway flyway;
+    @Autowired
+    DataSource dataSource;
+
+    @Autowired
+    Flyway flyway;
 
     @Test
     void 마이그레이션은_시간_상한이_걸린_앱_연결_풀로_모두_끝난다() throws SQLException {
