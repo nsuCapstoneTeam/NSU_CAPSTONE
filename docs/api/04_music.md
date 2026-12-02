@@ -423,7 +423,7 @@ Content-Type: multipart/form-data; boundary=...
 | 본문 전 거절 | 본인확인 전 아티스트의 업로드는 `403 IDENTITY_VERIFICATION_REQUIRED`이고 임시 파일이 생기지 않는다. 토큰 없는 업로드(`401`)와 한도를 넘은 업로드(`429`)도 같다 |
 | 파트 종류 | `title`을 파일로, `file`을 텍스트로 보냄, `title` 두 번, 계약에 없는 파트는 `400 VALIDATION_ERROR`이고 `500`이 아니다. 쿼리 문자열 `?title=x`는 무시된다 |
 | multipart 상한 | 파트 21개, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과는 각각 `400 VALIDATION_ERROR`. `filename*`이 잘못 인코딩된 `Content-Disposition`은 `400 VALIDATION_ERROR`. 요청 전체 36MiB 초과는 `413`. 파일 이름에 NUL과 가짜 이메일이 든 파트는 `400`이고 어떤 로그 줄에도 그 이메일이 없다. 임시 디렉터리를 쓸 수 없거나 서버가 저장한 텍스트 파트를 다시 읽지 못하면 `500`이고 메시지 없는 ERROR 한 줄이다 |
-| MP3 측정 | 44.1kHz 원본을 정확히 56초·60초로 잘라 LAME으로 인코딩한 MP3는 통과하고(인코더 지연·끝 패딩을 뺀 길이), 원본이 한 프레임 짧거나 길면 `AUDIO_DURATION_OUT_OF_RANGE`. 모노·스테레오, MPEG-1·MPEG-2가 모두 같다. 중간에 샘플레이트가 바뀌는 MP3, 프레임 사이에 데이터를 끼운 MP3, MPEG Layer II 파일은 `UNSUPPORTED_AUDIO_FORMAT`. 정상 AAC-LC M4A도 NSU-190 전까지 `UNSUPPORTED_AUDIO_FORMAT` |
+| MP3 측정 | 44.1kHz 원본을 정확히 56초·60초로 잘라 LAME으로 인코딩한 MP3는 통과하고(인코더 지연·끝 패딩을 뺀 길이), 원본이 한 프레임 짧거나 길면 `AUDIO_DURATION_OUT_OF_RANGE`. 모노·스테레오, MPEG-1·MPEG-2, CRC 보호를 켠 파일이 모두 같다. 중간에 샘플레이트가 바뀌는 MP3, 프레임 사이에 데이터를 끼운 MP3, MPEG Layer II 파일은 `UNSUPPORTED_AUDIO_FORMAT`. 정상 AAC-LC M4A도 NSU-190 전까지 `UNSUPPORTED_AUDIO_FORMAT` |
 | 동시 처리 자리 | 자리가 모두 찬 상태의 업로드는 상한 안에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출은 `503 COPYRIGHT_REGISTRATION_BUSY`이고 본문을 파싱하지 않는다 |
 | 여러 파일 저장 | 이용허락서 3개 중 두 번째 저장이 실패하면 그 요청이 저장한 파일이 모두 지워지고 곡이 없다. 이미 있는 키로의 저장 거절(`If-None-Match`)은 그 키의 객체를 지우지 않는다 |
 | 커밋 결과 분류 | DB가 `57P01`·`25P04`·`40003`으로 답한 커밋은 결과를 모르는 것으로 보고 원본을 남긴다. `23505`·`40001`·`40P01`은 지운다 |
