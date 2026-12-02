@@ -124,6 +124,31 @@ class MusicRequestSlotsIntegrationTest extends EventIntegrationTestBase {
         assertThat(upload(other).statusCode()).isEqualTo(201);
     }
 
+    @Test
+    void 파싱_자리가_다_차면_등록_정보_제출도_본문을_해석하기_전에_503이다() throws Exception {
+        String musicId = JSON.readTree(upload(artist).body()).path("musicId").asString();
+        List<Socket> stalled = new ArrayList<>();
+        try {
+            stalled.add(stalledUpload(artist));
+            stalled.add(stalledUpload(artist));
+            awaitStatus(503);
+
+            HttpResponse<String> refused =
+                    MusicRequests.submitRegistration(port, bearer(artist), musicId, brokenUpload());
+
+            assertThat(refused.statusCode()).isEqualTo(503);
+            assertThat(code(refused)).isEqualTo("COPYRIGHT_REGISTRATION_BUSY");
+        } finally {
+            for (Socket socket : stalled) {
+                socket.close();
+            }
+        }
+
+        awaitStatus(400);
+        assertThat(code(MusicRequests.submitRegistration(port, bearer(artist), musicId, brokenUpload())))
+                .isEqualTo("VALIDATION_ERROR");
+    }
+
     private HttpResponse<String> upload(User caller) throws IOException, InterruptedException {
         return MusicRequests.upload(port, bearer(caller), validUpload(SONG));
     }

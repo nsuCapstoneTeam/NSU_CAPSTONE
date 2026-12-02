@@ -31,11 +31,20 @@ class CopyrightRegistrations {
 
     private final Duration writeWait;
 
+    private final MusicRequestSlots slots;
+
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
         MusicTable.OwnSong song =
                 table.findOwnSong(artistId, songId).orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
+        try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.COPYRIGHT_REGISTRATION_BUSY)) {
+            return receive(artistId, song, parts);
+        }
+    }
+
+    private MusicView receive(UUID artistId, MusicTable.OwnSong song, FormParts parts) {
+        UUID songId = song.view().musicId();
         RegistrationForm form = RegistrationForm.parse(parts.read());
         RegistryMatchIdentity.Named identity = namedIdentity(artistId);
         EvidenceFormat format = certificateFormat(form.certificate());

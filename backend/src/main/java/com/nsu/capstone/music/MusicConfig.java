@@ -103,8 +103,10 @@ class MusicConfig {
             MusicTransactions transactions,
             MusicTable table,
             Clock clock,
+            MusicRequestSlots slots,
             MusicProperties properties) {
-        return new CopyrightRegistrations(identities, registry, transactions, table, clock, properties.writeWait());
+        return new CopyrightRegistrations(
+                identities, registry, transactions, table, clock, properties.writeWait(), slots);
     }
 
     @Bean
