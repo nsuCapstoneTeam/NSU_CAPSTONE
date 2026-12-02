@@ -24,7 +24,11 @@ class MusicConfig {
     @Bean
     S3Client musicS3Client(MusicProperties properties) {
         MusicProperties.Storage storage = properties.storage();
-        S3ClientBuilder builder = S3Client.builder().region(Region.of(storage.region()));
+        S3ClientBuilder builder = S3Client.builder()
+                .region(Region.of(storage.region()))
+                // 곡 쓰기 트랜잭션 안에서 부르므로 SDK 재시도를 합친 시간까지 묶는다(ADR §5)
+                .overrideConfiguration(limits -> limits.apiCallAttemptTimeout(storage.apiCallAttemptTimeout())
+                        .apiCallTimeout(storage.apiCallTimeout()));
         if (!storage.endpoint().isBlank()) {
             builder.endpointOverride(URI.create(storage.endpoint())).forcePathStyle(true);
         }

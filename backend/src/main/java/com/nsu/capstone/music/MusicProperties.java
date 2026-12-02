@@ -18,7 +18,13 @@ record MusicProperties(
         Duration parseSlotWait,
         int writePermits) {
 
-    record Storage(boolean enabled, String bucket, String region, String endpoint) {}
+    record Storage(
+            boolean enabled,
+            String bucket,
+            String region,
+            String endpoint,
+            Duration apiCallAttemptTimeout,
+            Duration apiCallTimeout) {}
 
     /** {@code 문구 ID:버전} */
     record RightsWarranty(String version) {
