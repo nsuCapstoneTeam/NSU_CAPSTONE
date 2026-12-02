@@ -29,7 +29,12 @@ import org.springframework.core.env.Environment;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** 앱 연결 풀의 DB 시간 상한(docs/adr/db_timeouts/00_statement_and_socket_timeout.md). */
-@SpringBootTest
+@SpringBootTest(
+        properties = {
+            // 개발자 셸이 LOG_LOCAL_MODE=true와 LOG_FORMAT=을 내보내도 배포 로그 형식으로 확인한다
+            "nsu.logging.local-mode=false",
+            "logging.structured.format.console=logstash"
+        })
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class DatabaseTimeoutIntegrationTest {
