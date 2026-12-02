@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class Recommendations {
 
     private final EventRecommendationInputService eventInputs;
+    private final GenerationQuota quota;
     private final ResultTable results;
     private final RecommendationViews views;
     private final UuidV7Generator ids;
@@ -26,6 +27,7 @@ class Recommendations {
     /** 추천을 만들어 저장하고 응답 시점의 값으로 돌려준다(02 §1). */
     RecommendationView generate(UUID eventId, UUID callerId) {
         EventSnapshot snapshot = eventInputs.snapshotForRecommendation(eventId, callerId);
+        quota.check(callerId, eventId);
         Keyphrase keyphrase = Keyphrase.of(snapshot.conditions());
         ResultDraft draft = new ResultDraft(
                 ids.generate(),

@@ -58,6 +58,19 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(header().string("Retry-After", "180"));
     }
 
+    @Test
+    void refusesToGenerateTheSameEventAgainWithinAMinute() throws Exception {
+        String eventId = registeredId(validBody());
+        generate(eventId).andExpect(status().isCreated());
+
+        generate(eventId)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(header().string("Retry-After", "60"));
+
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(partner)));
