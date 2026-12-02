@@ -120,14 +120,14 @@ Authorization: Bearer {accessToken}
 - `SOUNDCLOUD`는 지금 나오지 않는다. SoundCloud 약관이 아티스트 전용 프로필에 API 사용을 금지해 SoundCloud 연결을 만들지 않았다([external_links/00](../adr/external_links/00_external_account_links.md) 13번). 값은 계약에 남긴다(enum 삭제는 깨지는 변경, 00 §3). 클라이언트는 이 값을 받아도 처리할 수 있어야 한다.
 - 제어권 확인 기준과 한계(관리 권한만 있는 사람, 진짜 채널인지는 확인하지 못함)는 [external_links/00](../adr/external_links/00_external_account_links.md) 5번에 있다. 화면은 "채널 제어권 확인"으로 표시하고 "인증"이라고 쓰지 않는다. `EXTERNAL_ACCOUNT`만으로는 확인 배지를 켜지 않는다(같은 ADR 5-2번).
 - `COPYRIGHT`는 곡의 권리 정보(04, NSU-89)로 계산한다. 2026-10-20 설계에서 권리 검증 단위가 Work에서 곡으로 바뀌었다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)). 시연용 Mock 본인확인으로 받은 등록정보 일치도 들어간다. 이 일치는 시연 DB에만 있고 운영으로 옮기지 않는다(NSU-105).
-- `COPYRIGHT`의 `provider`는 대조한 등록부다(04 §1.1 `rights.registrySource`). `DEMO`는 시연용 가상 등록부, `COPYRIGHT_COMMISSION`은 한국저작권위원회 등록부다(NSU-195 뒤). 두 등록부의 곡이 모두 있으면 `EXTERNAL_ACCOUNT`처럼 provider마다 한 항목이다. 화면은 `DEMO`를 "시연용 가상 등록부와 일치"로 표시한다. 본인확인은 기록마다 표시하지 않고 시연 배너로 알리지만(위), 등록부는 같은 시연 DB에 가상·실제 대조 결과가 함께 남을 수 있어 기록마다 알린다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §9). 2026-12-02 NSU-89에서 `null`을 바꿨다. `COPYRIGHT`는 그 전에 구현되지 않아 기존 클라이언트 영향이 없다.
+- `COPYRIGHT`의 `provider`는 대조한 등록부다(04 §1.1 `rights.registrySource`). `DEMO`는 시연용 가상 등록부, `COPYRIGHT_COMMISSION`은 한국저작권위원회 등록부다(NSU-195 뒤). 두 등록부의 곡이 모두 있으면 `EXTERNAL_ACCOUNT`처럼 provider마다 한 항목이다. 화면은 `DEMO`를 "시연용 가상 등록부와 일치"로 표시한다. 본인확인은 기록마다 표시하지 않고 시연 배너로 알리지만(위), 등록부는 같은 시연 DB에 가상·실제 대조 결과가 함께 남을 수 있어 기록마다 알린다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §9). 2026-12-02 NSU-89에서 `null`을 바꿨다. 서버는 그 전에 `COPYRIGHT`를 내지 않았지만, 웹 화면(`describeVerifications`)은 이미 `COPYRIGHT`를 `provider`와 상관없이 "등록부 저작자·권리자와 실명 일치"로 그린다. 그래서 NSU-89가 같은 PR에서 화면을 `provider`로 가른다. `COPYRIGHT_COMMISSION`은 그 이름 그대로, `DEMO`는 "시연용 가상 등록부와 일치", 모르는 값은 "저작권 등록부와 일치"이고 배지 색을 켜지 않는다. 다른 클라이언트도 모르는 `provider`를 실제 등록부로 표시하지 않는다.
 - 화면은 `COPYRIGHT`를 "저작권 검증 완료"가 아니라 "등록부 저작자·권리자와 실명 일치"로 표시한다. 이름이 같은 다른 사람도 대조를 통과하고, 등록 저작자가 자기 등록번호를 남의 음원에 붙여도 통과하기 때문이다(2026-10-21 설계 리뷰 1·2차). SSOT `ADMIN-096`의 표시 문구는 v1.17에서 고친다.
 - `COPYRIGHT`는 EVENT_PARTNER가 참고할 정보다. PRIVATE 행사 열람·댓글 권한(`VERIFIED_ARTIST`)의 근거가 아니다. 그 권한은 실명 본인확인(NSU-105)으로 정한다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)).
 - 제어권 확인 결과는 연결이 유지되는 동안 유효하다. 제어권을 자동으로 다시 확인하지 않는다(07 D45). 예외: YouTube 정책(30일 안에 갱신 또는 삭제) 때문에, 채널이 없어지거나 비공개가 되면, 또는 30일 동안 공개 채널임을 확인하지 못하면 연결을 지운다([external_links/00](../adr/external_links/00_external_account_links.md) 14번, [06 §11.1](./06_external_accounts.md)). 그러면 다음 조회부터 `EXTERNAL_ACCOUNT`가 빠진다.
 - 연결을 해제하면 다음 조회부터 빠지고, 관리자가 검증을 취소하면 즉시 빠진다. 취소 사실과 사유는 내보내지 않는다. 다시 연결하면 OAuth로 다시 확인한 뒤에만 넣는다(07 D45).
 - Spotify는 계정 연동은 허용하지만 Verification 항목이 아니다. Artist URL/ID 입력이나 Spotify 사용자 계정 OAuth는 아티스트 프로필 소유를 증명하지 않으므로(07 §7), 아티스트 프로필에 Spotify 링크를 보여 주고 EVENT_PARTNER가 직접 링크로 확인한다. 소유 확인 수단이 생기면 `provider`에 `SPOTIFY`를 추가한다(enum 값 추가는 non-breaking).
 - 로그인용 간편가입(Google, Kakao, Naver)과 가입 필수 인증(이메일, 휴대폰)은 Verification 항목이 아니다.
-- 정렬: 위 표의 순서, `EXTERNAL_ACCOUNT`끼리는 `provider` 사전순.
+- 정렬: 위 표의 순서, 같은 `type`끼리(`EXTERNAL_ACCOUNT`, `COPYRIGHT`)는 `provider` 사전순.
 - 같은 (`type`, `provider`) 항목은 한 번만 넣는다. 예를 들어 확인된 YouTube 계정이 2개여도 `EXTERNAL_ACCOUNT`·`YOUTUBE`는 1개다.
 - Verification은 표시만 하며 Reliability에 더하지 않는다(`TRUST-152`).
 
