@@ -89,6 +89,8 @@ final class RedisFixture {
                         new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(2)),
                         RequestBudget.ARTIST_SCHEDULE,
                         new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(30)),
+                        RequestBudget.COMMENT,
+                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1)),
                         RequestBudget.EXTERNAL_ACCOUNT,
                         new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20)),
                         RequestBudget.IDENTITY_VERIFICATION,

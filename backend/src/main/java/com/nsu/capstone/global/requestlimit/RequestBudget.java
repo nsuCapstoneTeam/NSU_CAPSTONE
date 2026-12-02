@@ -14,9 +14,9 @@ public enum RequestBudget {
     EVENT_CHANGE(OutagePolicy.MEMORY_FALLBACK),
     PROFILE(OutagePolicy.MEMORY_FALLBACK),
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
+    COMMENT(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
     IDENTITY_VERIFICATION(OutagePolicy.REJECT);
-    // COMMENT(MEMORY_FALLBACK)는 그 API가 main에 들어올 때 더한다
 
     private final OutagePolicy outagePolicy;
 }

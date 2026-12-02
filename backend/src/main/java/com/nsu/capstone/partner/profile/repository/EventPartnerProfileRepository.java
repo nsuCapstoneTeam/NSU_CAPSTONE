@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +36,15 @@ public class EventPartnerProfileRepository {
                 .param("userId", userId)
                 .query(MAPPER)
                 .optional();
+    }
+
+    /** 사용자 여러 명의 이름과 소속을 한 번에 읽는다. 프로필이 없는 사용자는 결과에 없다. */
+    public List<ProfileNames> findNames(Collection<UUID> userIds) {
+        return jdbc.sql("SELECT user_id, name, organization FROM event_partner_profiles WHERE user_id = ANY (:userIds)")
+                .param("userIds", userIds.toArray(UUID[]::new))
+                .query((rs, rowNum) -> new ProfileNames(
+                        rs.getObject("user_id", UUID.class), rs.getString("name"), rs.getString("organization")))
+                .list();
     }
 
     /** 첫 저장이 동시에 와도 PK 충돌 없이 나중에 실행된 문장의 값이 남도록 한 문장으로 쓴다(05 §5). */
