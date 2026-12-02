@@ -1,13 +1,27 @@
 package com.nsu.capstone.event;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.event.application.CanViewPrivateEvent;
+import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
+import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,10 +29,27 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.util.ClassUtils;
 
 @DisplayName("PRIVATE 행사 열람: 조건에 맞는 아티스트만 본다(03 행사 API §4)")
 class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
+
+    @Autowired
+    ApplicationContext context;
+
+    @Autowired
+    EventRecommendationInputService recommendationInput;
+
+    @MockitoSpyBean
+    IdentityVerifications identityVerifications;
+
+    @MockitoSpyBean
+    EventRepository eventRepository;
 
     /** 본인확인 행은 users를 참조한다. 다음 테스트의 준비가 users를 지울 수 있게 여기서 지운다. */
     @AfterEach
@@ -40,6 +71,127 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
         verifyIdentity(artist);
 
         view(artist, eventId).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(eventId));
+    }
+
+    @Test
+    @DisplayName("CanViewPrivateEvent 빈은 하나이고 조건 판정 구현이다")
+    void theOnlyPrivateViewJudgementIsTheMatchingArtistOne() {
+        assertThat(context.getBeansOfType(CanViewPrivateEvent.class).values())
+                .singleElement()
+                .satisfies(bean -> assertThat(ClassUtils.getUserClass(bean).getSimpleName())
+                        .isEqualTo("MatchingArtistCanViewPrivateEvent"));
+    }
+
+    @Test
+    @DisplayName("거부한 404의 본문은 없는 행사의 404와 같다. EVENT_PARTNER, 정지된 ARTIST, 장르가 안 맞는 ARTIST")
+    void rejectionLooksExactlyLikeAMissingEvent() throws Exception {
+        String eventId = registeredId(privateBody());
+        User stranger = newUser(UserRole.EVENT_PARTNER, "stranger@example.com");
+        User suspended = matchingArtist("suspended@example.com");
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", suspended.getId());
+        User otherGenre = matchingArtist("ballad@example.com");
+        saveProfile(otherGenre, List.of("BALLAD"));
+
+        for (User viewer : List.of(stranger, suspended, otherGenre)) {
+            String missing = notFoundBody(viewer, UUID.randomUUID().toString());
+
+            assertThat(notFoundBody(viewer, eventId)).as(viewer.getEmail()).isEqualTo(missing);
+        }
+    }
+
+    @Test
+    @DisplayName("조건에 맞는 아티스트는 시작한 행사도 취소한 행사도 본다")
+    void matchingArtistStillSeesStartedAndCancelledEvents() throws Exception {
+        String started = registeredId(privateBody());
+        String cancelled = registeredId(privateBody());
+        User artist = matchingArtist("artist@example.com");
+        mockMvc.perform(put("/api/v1/events/" + cancelled + "/cancellation").header("Authorization", bearer(partner)))
+                .andExpect(status().isOk());
+        clock.set(Instant.parse("2026-11-06T09:30:00Z")); // 18:30 (Asia/Seoul), 행사 중
+
+        view(artist, started).andExpect(status().isOk());
+        view(artist, cancelled).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    @DisplayName("PRIVATE 행사의 수정·취소·삭제·추천 입력은 조건에 맞든 아니든 404이고 판정 조회가 돌지 않는다")
+    void nonOwnerWritesAreNotFoundWithoutAnyJudgementQuery() throws Exception {
+        String eventId = registeredId(privateBody());
+        User matching = matchingArtist("artist@example.com");
+        User otherGenre = matchingArtist("ballad@example.com");
+        saveProfile(otherGenre, List.of("BALLAD"));
+        clearInvocations(identityVerifications);
+
+        for (User artist : List.of(matching, otherGenre)) {
+            update(artist, eventId, privateBody()).andExpect(status().isNotFound());
+            mockMvc.perform(put("/api/v1/events/" + eventId + "/cancellation").header("Authorization", bearer(artist)))
+                    .andExpect(status().isNotFound());
+            mockMvc.perform(delete("/api/v1/events/" + eventId).header("Authorization", bearer(artist)))
+                    .andExpect(status().isNotFound());
+            assertThatThrownBy(() ->
+                            recommendationInput.snapshotForRecommendation(UUID.fromString(eventId), artist.getId()))
+                    .isInstanceOfSatisfying(BusinessException.class, rejected -> assertThat(rejected.getErrorCode())
+                            .isEqualTo(ErrorCode.EVENT_NOT_FOUND));
+        }
+
+        verifyNoInteractions(identityVerifications);
+    }
+
+    @Test
+    @DisplayName("PUBLIC 행사를 조건에 맞는 아티스트가 고치려 하면 403이다")
+    void matchingArtistCannotUpdateAPublicEvent() throws Exception {
+        String eventId = registeredId(validBody());
+        User artist = matchingArtist("artist@example.com");
+
+        update(artist, eventId, validBody()).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("판정 조회만 실패해도 없는 행사와 같은 404와 본문이다")
+    void failingJudgementLooksExactlyLikeAMissingEvent() throws Exception {
+        String eventId = registeredId(privateBody());
+        User artist = matchingArtist("artist@example.com");
+        doThrow(new QueryTimeoutException("본인확인 조회 시간 초과"))
+                .when(identityVerifications)
+                .isVerifiedArtist(artist.getId());
+        String missing = notFoundBody(artist, UUID.randomUUID().toString());
+
+        assertThat(notFoundBody(artist, eventId)).isEqualTo(missing);
+    }
+
+    @Test
+    @DisplayName("행사 조회가 실패하면 판정 실패와 달리 500이다")
+    void failingEventReadIsAServerError() throws Exception {
+        String eventId = registeredId(privateBody());
+        User artist = matchingArtist("artist@example.com");
+        doThrow(new QueryTimeoutException("행사 조회 시간 초과"))
+                .when(eventRepository)
+                .findByIdAndDeletedAtIsNull(any());
+
+        view(artist, eventId).andExpect(status().isInternalServerError());
+    }
+
+    private User matchingArtist(String email) throws Exception {
+        User artist = newUser(UserRole.ARTIST, email);
+        saveMatchingProfile(artist);
+        addAvailableSchedule(artist);
+        verifyIdentity(artist);
+        return artist;
+    }
+
+    private String notFoundBody(User viewer, String eventId) throws Exception {
+        return view(viewer, eventId)
+                .andExpect(status().isNotFound())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+    }
+
+    private ResultActions update(User caller, String eventId, Map<String, Object> body) throws Exception {
+        return mockMvc.perform(put("/api/v1/events/" + eventId)
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
     }
 
     private Map<String, Object> privateBody() {
