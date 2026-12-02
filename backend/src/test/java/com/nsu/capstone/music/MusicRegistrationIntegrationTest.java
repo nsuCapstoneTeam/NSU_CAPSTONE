@@ -290,6 +290,16 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 404, "MUSIC_NOT_FOUND");
     }
 
+    @Test
+    void 등록부를_조회하는_사이_중단된_곡은_저장_전에_409이고_등록증을_올리지_않는다() throws Exception {
+        duringLookup(() ->
+                jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", UUID.fromString(musicId)));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 409, "MUSIC_RIGHTS_SUSPENDED");
+    }
+
     /** 등록부 조회는 트랜잭션과 잠금 밖이라, 그사이에 다른 쓰기가 끼어든다. */
     private void duringLookup(Runnable interference) {
         doAnswer(call -> {
