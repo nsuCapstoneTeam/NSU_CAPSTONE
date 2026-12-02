@@ -208,6 +208,22 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
         deleteComment(partner, id).andExpect(status().isNoContent());
     }
 
+    @Test
+    void 숨은_행사의_댓글_행을_다른_연결이_쥐고_있어도_수정은_기다리지_않고_404다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String id = createdId(postComment(partner, eventId, "처음"));
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?::uuid", eventId);
+        Timed hidden;
+        try (Connection other = dataSource.getConnection()) {
+            lockComment(other, id);
+            hidden = timed(() -> putComment(partner, id, "고침").andReturn());
+        }
+
+        assertRejectedWithoutWaiting(hidden, 404, "COMMENT_NOT_FOUND");
+        assertThat(bodyOf(id)).isEqualTo("처음");
+    }
+
     private static final String DELETE_SQL = "UPDATE event_comments SET body = NULL, edited_at = NULL,"
             + " deleted_at = '2026-10-18 02:00:00+00' WHERE id = ?::uuid";
 
@@ -411,6 +427,17 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
                 .isEqualTo("COMMENT_BUSY");
         assertThat(result.getResponse().getHeader("Retry-After")).isNull();
         assertThat(busy.millis()).as("잠금 하나를 약 3초 기다린다").isBetween(2_500L, 6_000L);
+    }
+
+    private void assertRejectedWithoutWaiting(Timed rejected, int status, String code) throws Exception {
+        MvcResult result = rejected.result();
+        assertThat(result.getResponse().getStatus()).isEqualTo(status);
+        assertThat(objectMapper
+                        .readTree(result.getResponse().getContentAsString())
+                        .get("code")
+                        .asString())
+                .isEqualTo(code);
+        assertThat(rejected.millis()).as("잠금 상한(3초)을 기다리지 않는다").isLessThan(2_500L);
     }
 
     private void lockUser(Connection other) throws SQLException {

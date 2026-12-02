@@ -77,10 +77,13 @@ public class EventComments {
     private CommentView doEdit(UUID callerId, UUID commentId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
-        // 잠그고 읽는다. 겹친 수정·삭제가 끝난 뒤의 값과 비교해야 한다(10 계약 §8.2)
+        // 숨은 댓글에 걸린 잠금이 503으로 드러나지 않도록 잠그기 전에 거절한다(10 계약 §7.1)
+        EventComment found =
+                store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
+        Event event = publicEvent(found.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
+        // 잠그고 다시 읽는다. 겹친 수정·삭제가 끝난 뒤의 값과 비교해야 한다(10 계약 §8.2)
         EventComment comment =
                 store.findForEdit(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
-        Event event = publicEvent(comment.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
         if (comment.deletedAt() != null) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
