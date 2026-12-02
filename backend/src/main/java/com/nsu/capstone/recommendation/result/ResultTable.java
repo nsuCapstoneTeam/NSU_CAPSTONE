@@ -48,7 +48,7 @@ class ResultTable {
     /** 이 트랜잭션 안의 잠금 대기를 3초로 묶는다. 트랜잭션이 끝나면 원래 값으로 돌아간다. */
     @Transactional(propagation = Propagation.MANDATORY)
     void limitLockWait() {
-        jdbc.sql("SELECT set_config('lock_timeout', '3s', true)").query().singleRow();
+        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
     }
 
     /** 같은 요청자의 저장을 한 줄로 세운다. 트랜잭션이 끝나면 풀린다. */
