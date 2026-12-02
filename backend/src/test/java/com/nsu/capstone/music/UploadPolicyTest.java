@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -22,5 +23,12 @@ class UploadPolicyTest {
 
         assertThat(policy.contentVerdict(Optional.of(audio), List.of()))
                 .isEqualTo(new ContentVerdict.Accepted(audio, List.of()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, 55_999_999, 60_000_001, 180_000_000})
+    void 길이가_범위_밖이면_거절한다(long micros) {
+        assertThat(policy.contentVerdict(Optional.of(new AudioFacts(AudioFormat.MP3, micros)), List.of()))
+                .isEqualTo(new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE));
     }
 }
