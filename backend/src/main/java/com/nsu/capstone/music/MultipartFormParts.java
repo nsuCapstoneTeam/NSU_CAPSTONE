@@ -32,6 +32,9 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 @Slf4j
 record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigElement limits) implements FormParts {
 
+    /** 텍스트 칸 하나의 상한. 가장 긴 칸(곡명 100자)보다 넉넉하다 */
+    private static final int MAX_TEXT_BYTES = 4 * 1024;
+
     /** 본문이 중간에 끊기거나 늦어서 난 원인. MalformedStreamException은 본문이 중간에 끝났을 때 난다 */
     private static final List<Class<? extends Throwable>> CLIENT_CAUSES = List.of(
             ClientAbortException.class,
@@ -120,7 +123,11 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
             return new FormPart.Attachment(part.getName(), new IncomingFile(part.getSize(), part::getInputStream));
         }
         try (InputStream in = part.getInputStream()) {
-            return new FormPart.Text(part.getName(), new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            byte[] value = in.readNBytes(MAX_TEXT_BYTES + 1);
+            if (value.length > MAX_TEXT_BYTES) {
+                throw FormFields.invalid();
+            }
+            return new FormPart.Text(part.getName(), new String(value, StandardCharsets.UTF_8));
         }
     }
 }

@@ -163,6 +163,17 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 텍스트_칸_하나가_4KiB를_넘으면_400_VALIDATION_ERROR다() throws Exception {
+        Body atLimit = new Body()
+                .part("form-data; name=\"title\"", null, "v".repeat(4096).getBytes(UTF_8));
+        Body overLimit = new Body()
+                .part("form-data; name=\"title\"", null, "v".repeat(4097).getBytes(UTF_8));
+
+        assertThat(send(PROBE, atLimit).statusCode()).isEqualTo(200);
+        assertInputError(send(PROBE, overLimit));
+    }
+
     private String sendThenHalfClose(byte[] body, int declaredLength) throws IOException {
         String head = "POST " + PROBE + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + bearer(artist())
                 + "\r\nContent-Type: multipart/form-data; boundary=" + Body.BOUNDARY
