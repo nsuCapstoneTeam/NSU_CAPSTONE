@@ -43,6 +43,18 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                                 {"artistId":"%s","accountStatus":"ACTIVE","evidence":[],"externalAccounts":[]}""".formatted(id), JsonCompareMode.STRICT));
     }
 
+    /** 공개 조회와 달리 SUSPENDED·WITHDRAWN을 404로 숨기지 않는다(계약 12 §2). */
+    @ParameterizedTest
+    @ValueSource(strings = {"ACTIVE", "SUSPENDED", "WITHDRAWN"})
+    void 계정_상태와_상관없이_조회하고_accountStatus를_준다(String accountStatus) throws Exception {
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", accountStatus, artist.getId());
+
+        for (String path : List.of(SUMMARY, EVIDENCE_EVENTS, SUMMARY + "/external-account-events")) {
+            adminGet(path, artist.getId()).andExpect(status().isOk());
+        }
+        adminGet(SUMMARY, artist.getId()).andExpect(jsonPath("$.accountStatus").value(accountStatus));
+    }
+
     @Test
     void 없는_ID와_EVENT_PARTNER의_ID는_ARTIST_NOT_FOUND다() throws Exception {
         for (UUID id : List.of(uuidV7Generator.generate(), partner.getId())) {

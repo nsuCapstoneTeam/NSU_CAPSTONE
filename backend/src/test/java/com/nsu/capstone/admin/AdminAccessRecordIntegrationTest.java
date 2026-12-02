@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -80,6 +81,24 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_ARTIST_ID"));
 
         assertThat(records()).singleElement().satisfies(row -> assertThat(row).containsEntry("subject_user_id", null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/evidence-events", "/external-account-events"})
+    void 없는_아티스트의_404는_대상과_경로_패턴이_있는_행을_남긴다(String suffix) throws Exception {
+        UUID unknown = uuidV7Generator.generate();
+
+        mockMvc.perform(get(SUMMARY + suffix, unknown)
+                        .with(adminPort())
+                        .header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ARTIST_NOT_FOUND"));
+
+        assertThat(records())
+                .singleElement()
+                .satisfies(row -> assertThat(row)
+                        .containsEntry("route", "GET " + SUMMARY + suffix)
+                        .containsEntry("subject_user_id", unknown));
     }
 
     @Test
