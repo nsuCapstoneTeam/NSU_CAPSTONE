@@ -238,7 +238,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
 
 - `ArtistWriteAccess`(NSU-119)는 ARTIST만 받으므로 EVENT_PARTNER에 쓸 수 없다. 그래서 역할과 관계없는 `AccountWriteAccess.requireActive(userId)`를 `identity.application`에 새 파일로 둔다. 기존 파일은 고치지 않는다.
 - 잠금 순서는 `users` → `event_comments`다. 탈퇴 처리(NSU-167)도 `users`를 먼저 잠그고(상태 UPDATE) 댓글을 고쳐야 교착이 없다. 탈퇴 트랜잭션은 `READ COMMITTED`여야 기다린 뒤 커밋된 댓글을 본다(09 §5와 같은 조건).
-- **잠금 대기 상한**: 쓰기·답글·수정·삭제 트랜잭션은 첫 문장 전에 `SET LOCAL lock_timeout = '3s'`를 두고, SQLSTATE `55P03`을 댓글 모듈에서 `503 COMMENT_BUSY`로 바꾼다(`Retry-After` 없음). `GlobalExceptionHandler`는 바꾸지 않는다. 외부 계정(06 §11.3), 아티스트 프로필(09 §5)과 같은 방식이다. 운영자 `psql`이나 탈퇴 트랜잭션이 행을 쥔 채 끝나지 않아도 요청이 연결(풀 10개)과 스레드를 무한정 쥐지 않게 하기 위해서다. 잠금 대기는 잠금마다 따로 3초까지이고, 한 요청이 여러 번 기다릴 수 있다. 기다릴 수 있는 잠금은 작성·답글이 `users` 행과 FK 검사 대상 행(행사, 답글이면 부모 댓글)으로 최대 3번(약 9초), 수정이 `users` 행과 댓글 행으로 2번, 삭제가 댓글 행 1번이다. 계약이 보장하는 것은 잠금 하나당 3초다. 요청 전체의 상한은 두지 않는다. 클라이언트가 먼저 시간 초과를 내면 서버에서는 그 뒤에 저장될 수 있으므로, 화면은 시간 초과를 실패로 보지 않고 목록을 새로 불러 확인한다(10 §6). 요청 전체 기한(`transaction_timeout`)은 넘으면 세션을 끊어 풀의 연결을 버리므로 쓰지 않는다.
+- **잠금 대기 상한**: 쓰기·답글·수정·삭제 트랜잭션은 첫 문장 전에 `SET LOCAL lock_timeout = '3s'`를 두고, SQLSTATE `55P03`을 댓글 모듈에서 `503 COMMENT_BUSY`로 바꾼다(`Retry-After` 없음). `GlobalExceptionHandler`는 바꾸지 않는다. 외부 계정(06 §11.3), 아티스트 프로필(09 §5)과 같은 방식이다. 운영자 `psql`이나 탈퇴 트랜잭션이 행을 쥔 채 끝나지 않아도 요청이 연결(풀 10개)과 스레드를 무한정 쥐지 않게 하기 위해서다. 잠금 대기는 잠금마다 따로 3초까지이고, 한 요청이 여러 번 기다릴 수 있다. 기다릴 수 있는 잠금은 작성·답글이 `users` 행과 FK 검사 대상 행(행사, 답글이면 부모 댓글. 그 행을 `FOR UPDATE`로 잡거나 지우는 트랜잭션이 있을 때만 기다린다)으로 최대 3번(약 9초), 수정이 `users` 행과 댓글 행으로 2번, 삭제가 댓글 행 1번이다. 계약이 보장하는 것은 잠금 하나당 3초다. 요청 전체의 상한은 두지 않는다. 클라이언트가 먼저 시간 초과를 내면 서버에서는 그 뒤에 저장될 수 있으므로, 화면은 시간 초과를 실패로 보지 않고 목록을 새로 불러 확인한다(10 §6). 요청 전체 기한(`transaction_timeout`)은 넘으면 세션을 끊어 풀의 연결을 버리므로 쓰지 않는다.
 - 프로필 삭제는 `users` 행을 잠그지 않는다(05 §4, 09 §4.1). 그래서 자격 확인 뒤 저장 전에 프로필이 지워지면 댓글이 이름 없이 남는다. 받아들인 위험이다.
 
 ### 행사 판정 위치
@@ -257,6 +257,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
 
 - 댓글은 모든 행사 상태를 허용하므로 모을 상태 정책이 아직 없다. PUBLIC 확인 하나만 댓글 모듈에 둔다.
 - `VIEW`는 행을 잠그지 않는다. 그래서 행사가 PRIVATE이 되거나 삭제되는 순간과 겹친 댓글이 저장될 수 있다. 그 댓글은 숨은 상태라 받아들인다. 추천 생성(ADR event_management/04)과 같은 선례다.
+- 행사 수정·취소·삭제도 댓글 쓰기를 기다리게 하지 않는다. 그 잠금(JPA `PESSIMISTIC_WRITE`)은 PostgreSQL에서 `FOR NO KEY UPDATE`이고, 댓글 INSERT의 FK 검사는 `FOR KEY SHARE`라 서로 충돌하지 않는다(2026-12-02 구현 세션 실측, 처음 설계는 기다린다고 잘못 적었다). 댓글 쓰기가 행사 행을 `FOR SHARE`로 잠가 겹침을 막는 안은 `VIEW`가 잠그지 않는다는 위 결정을 뒤집고 `event` 모듈에 공개 메서드가 필요해 택하지 않았다. 겹친 댓글은 바로 위와 같이 숨은 상태로 받아들인다.
 - 읽기 쪽은 기본 `READ COMMITTED`로 두면 문장마다 새 시점을 본다. 목록이 행사를 PUBLIC으로 판정한 뒤 PRIVATE 전환과 그 뒤에 커밋된 댓글을 다음 문장에서 읽어, PUBLIC이던 어느 시점에도 없던 댓글을 제3자에게 줄 수 있다. 그래서 두 목록은 `@Transactional(readOnly = true, isolation = REPEATABLE_READ)` 하나로 읽는다. PostgreSQL에서 읽기만 하는 `REPEATABLE READ` 트랜잭션은 직렬화 실패가 나지 않고, 잠금을 잡지 않는다. `EventAccess`는 자기 트랜잭션을 열지 않아 이 트랜잭션에 들어온다.
 
 ### 삭제의 검사 순서
@@ -419,7 +420,7 @@ comment/
   presentation/  EventCommentController, dto/{CommentBodyRequest, CommentResponse, CommentSliceResponse}
 partner/profile/application/EventPartnerProfiles   (새 파일, public 읽기 입구)
 identity/application/AccountWriteAccess            (새 파일, public. 계정 상태 확인 + users 행 FOR SHARE)
-db/migration/V14__create_event_comments.sql
+db/migration/V16__create_event_comments.sql
 ```
 
 - 어댑터를 포트와 같은 패키지에 두는 것은 `verification/identity`(#245)와 `artist/profile`(NSU-119)의 선례다.
