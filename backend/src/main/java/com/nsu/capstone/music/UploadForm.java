@@ -38,7 +38,9 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
                 flag(texts, "hasThirdPartyRights"),
                 flag(texts, "isCollectivelyManaged"),
                 required(texts, "rightsWarrantyVersion"));
-        flag(texts, "isRightsWarranted");
+        if (!flag(texts, "isRightsWarranted")) {
+            throw invalid();
+        }
         return new UploadForm(file, MusicTitle.of(texts.get("title")), rights, List.copyOf(licenses));
     }
 

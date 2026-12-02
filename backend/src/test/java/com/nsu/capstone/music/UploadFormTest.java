@@ -73,6 +73,14 @@ class UploadFormTest {
         assertRejected(parts(texts), ErrorCode.VALIDATION_ERROR);
     }
 
+    @Test
+    void 권리_확인_동의를_하지_않으면_VALIDATION_ERROR다() {
+        Map<String, String> texts = texts();
+        texts.put("isRightsWarranted", "false");
+
+        assertRejected(parts(texts), ErrorCode.VALIDATION_ERROR);
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(
