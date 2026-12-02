@@ -27,6 +27,13 @@ class DatabaseTimeoutIntegrationTest {
         }
     }
 
+    @Test
+    void 풀에서_빌린_연결의_응답_대기_상한은_30초다() throws SQLException {
+        try (Connection connection = dataSource.getConnection()) {
+            assertThat(connection.getNetworkTimeout()).isEqualTo(30_000);
+        }
+    }
+
     private static String show(Connection connection, String setting) throws SQLException {
         try (Statement statement = connection.createStatement();
                 ResultSet result = statement.executeQuery("SHOW " + setting)) {
