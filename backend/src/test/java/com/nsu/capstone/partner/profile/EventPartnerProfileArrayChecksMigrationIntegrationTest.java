@@ -77,6 +77,59 @@ class EventPartnerProfileArrayChecksMigrationIntegrationTest extends EventPartne
         assertThat(snapshot(jdbc)).isEqualTo(before);
     }
 
+    @Test
+    @DisplayName("정상 행은 그대로 남고 이 표의 CHECK는 모두 검증된 상태가 된다")
+    void keepsValidRowsAndValidatesEveryCheck() {
+        DataSource target = databaseDataSource();
+        migrate(target, versionBeforeHardening(target));
+        JdbcTemplate jdbc = new JdbcTemplate(target);
+        insertProfile(jdbc, "ARRAY['CONCERT','WEDDING','OTHER']", "ARRAY['11','11680','36']");
+        insertProfile(jdbc, "ARRAY[]::varchar[]", "ARRAY[]::varchar[]");
+        List<Map<String, Object>> before = snapshot(jdbc).profiles();
+
+        migrate(target, null);
+
+        Snapshot after = snapshot(jdbc);
+        assertThat(after.profiles()).isEqualTo(before);
+        assertThat(after.constraints())
+                .extracting(constraint -> constraint.get("conname"))
+                .contains("ck_event_partner_profiles_event_types_distinct");
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM pg_constraint "
+                                + "WHERE conrelid = 'event_partner_profiles'::regclass AND contype = 'c' "
+                                + "AND NOT convalidated",
+                        Integer.class))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("지역 null 원소 행이 있으면 실패하고 아무것도 바뀌지 않는다")
+    void failsAndChangesNothingWhenARowHasANullRegion() {
+        assertFailsUnchanged("ARRAY['CONCERT']", "ARRAY['11,26',NULL]", "ck_event_partner_profiles_region_codes");
+    }
+
+    @Test
+    @DisplayName("행사 종류 중복 행이 있으면 실패하고 아무것도 바뀌지 않는다")
+    void failsAndChangesNothingWhenARowHasDuplicateEventTypes() {
+        assertFailsUnchanged(
+                "ARRAY['CONCERT','CONCERT']", "ARRAY['11']", "ck_event_partner_profiles_event_types_distinct");
+    }
+
+    private void assertFailsUnchanged(String eventTypes, String regionCodes, String constraint) {
+        DataSource target = databaseDataSource();
+        migrate(target, versionBeforeHardening(target));
+        JdbcTemplate jdbc = new JdbcTemplate(target);
+        insertProfile(jdbc, "ARRAY['WEDDING']", "ARRAY['26']");
+        insertProfile(jdbc, eventTypes, regionCodes);
+        Snapshot before = snapshot(jdbc);
+
+        assertThatThrownBy(() -> migrate(target, null))
+                .hasMessageContaining("\"" + constraint + "\"")
+                .hasMessageContaining("is violated by some row");
+
+        assertThat(snapshot(jdbc)).isEqualTo(before);
+    }
+
     /** 제약 정의, 프로필 행, Flyway 이력. 실패한 마이그레이션 앞뒤가 같아야 한다. */
     private record Snapshot(
             List<Map<String, Object>> constraints,
