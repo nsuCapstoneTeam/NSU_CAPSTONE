@@ -2,8 +2,15 @@ package com.nsu.capstone.global.config;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -31,6 +38,20 @@ class DatabaseTimeoutValidationTest {
                 .hasMessageContaining("socketTimeout")
                 .hasMessageContaining("30000ms")
                 .hasMessageContaining("현재 " + socketMillis + "ms");
+    }
+
+    @Test
+    void 응답_대기_상한이_없는_연결은_DB에_묻기_전에_거절한다() throws SQLException {
+        Connection connection = mock(Connection.class, RETURNS_DEEP_STUBS);
+        when(connection.getNetworkTimeout()).thenReturn(0);
+        // 응답 대기 상한이 없으면 이 조회는 돌아오지 않을 수 있다.
+        when(connection.createStatement().executeQuery(anyString())).thenThrow(new SQLException("응답 없는 DB"));
+        DataSource dataSource = mock(DataSource.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+
+        assertThatThrownBy(() -> new DatabaseTimeoutValidation(dataSource).afterPropertiesSet())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("socketTimeout은 30000ms여야 한다(현재 0ms)");
     }
 
     @Test

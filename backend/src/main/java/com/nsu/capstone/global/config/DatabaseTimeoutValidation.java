@@ -31,12 +31,16 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() throws SQLException {
-        try (Connection connection = dataSource.getConnection();
-                Statement statement = connection.createStatement();
-                ResultSet result = statement.executeQuery(
-                        "SELECT setting::bigint FROM pg_settings WHERE name = 'statement_timeout'")) {
-            result.next();
-            check(Duration.ofMillis(result.getLong(1)), Duration.ofMillis(connection.getNetworkTimeout()));
+        try (Connection connection = dataSource.getConnection()) {
+            // 응답 대기 상한이 없으면 아래 조회가 돌아오지 않을 수 있어 DB 왕복이 없는 값부터 본다.
+            Duration socketTimeout = Duration.ofMillis(connection.getNetworkTimeout());
+            requireValue("socketTimeout", SOCKET_TIMEOUT, socketTimeout);
+            try (Statement statement = connection.createStatement();
+                    ResultSet result = statement.executeQuery(
+                            "SELECT setting::bigint FROM pg_settings WHERE name = 'statement_timeout'")) {
+                result.next();
+                check(Duration.ofMillis(result.getLong(1)), socketTimeout);
+            }
         }
     }
 
