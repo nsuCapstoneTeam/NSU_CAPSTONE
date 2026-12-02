@@ -72,6 +72,9 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
         if (rights.isCollectivelyManaged() && rules.rejectsCollectivelyManaged()) {
             throw new BusinessException(ErrorCode.COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED);
         }
+        if (rights.hasThirdPartyRights() && licenses.isEmpty()) {
+            throw new BusinessException(ErrorCode.RIGHTS_LICENSE_REQUIRED);
+        }
         return new UploadForm(file, title, rights, List.copyOf(licenses));
     }
 

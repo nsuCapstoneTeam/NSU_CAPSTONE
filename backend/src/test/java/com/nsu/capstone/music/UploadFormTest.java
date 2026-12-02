@@ -176,6 +176,14 @@ class UploadFormTest {
         assertThat(form.rights().isCollectivelyManaged()).isTrue();
     }
 
+    @Test
+    void 제3자_권리가_있는데_이용허락서가_없으면_거절한다() {
+        Map<String, String> texts = texts();
+        texts.put("hasThirdPartyRights", "true");
+
+        assertRejected(parts(texts), ErrorCode.RIGHTS_LICENSE_REQUIRED);
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(
