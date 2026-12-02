@@ -222,6 +222,25 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 계정_행_잠금을_마감까지_못_잡아도_호출자가_정한_503이다() throws Exception {
+        try (HeldLock held =
+                hold("SELECT 1 FROM users WHERE id = '" + artist.getId() + "' FOR UPDATE", Duration.ofSeconds(8))) {
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> transactions(CAP)
+                            .write(Deadline.in(Duration.ofSeconds(1)), ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {
+                                scope.lockArtist(artist.getId());
+                                return "unreachable";
+                            }))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.COPYRIGHT_REGISTRATION_BUSY));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+        }
+    }
+
     /** 다른 연결에서 잠금을 잡는다. 실패한 테스트가 멈추지 않게 시간이 지나면 스스로 놓는다. */
     private HeldLock hold(String lockingSql, Duration holdFor) throws SQLException {
         Connection connection = dataSource.getConnection();

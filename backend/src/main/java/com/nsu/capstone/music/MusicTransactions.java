@@ -102,6 +102,7 @@ class MusicTransactions {
         private final List<ObjectKey> deleteAfterCommit = new ArrayList<>();
 
         LockedMusicArtist lockArtist(UUID artistId) {
+            limitLockWait();
             artistAccess.require(artistId);
             limitLockWait();
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))")
