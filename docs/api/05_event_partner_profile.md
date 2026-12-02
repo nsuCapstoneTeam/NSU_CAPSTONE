@@ -4,12 +4,12 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 
 - 구현 이슈: NSU-50
 - 요구사항: SSOT v1.17.1(최종 승인) `MVP-125`(마이페이지 EVENT_PARTNER 프로필 관리), `AUTH-160`(EventPartnerProfile은 Auth/User와 다른 도메인), `SEC-120`, `EVT-041`
-- 결정 기록: [event_partner_profile/00 EVENT_PARTNER 프로필 API](../adr/event_partner_profile/00_event_partner_profile_api.md)
+- 결정 기록: [event_partner_profile/00 EVENT_PARTNER 프로필 API](../adr/event_partner_profile/00_event_partner_profile_api.md), [event_partner_profile/01 배열 CHECK 보강](../adr/event_partner_profile/01_array_check_hardening.md)
 - 관련 계약: [03 행사 API](./03_events.md) §3.3 분류 값, §7 지역 목록
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
-> 상태: 2026-11-05 NSU-50 설계 세션에서 정했다. 같은 날 설계 리뷰(Claude 적대적 리뷰) 지적을 반영해 삭제(§1), 지역 정규화(§2), 개편 때 배열 이전(§5), 테스트 기준(§6)을 더했다.
+> 상태: 2026-11-05 NSU-50 설계 세션에서 정했다. 같은 날 설계 리뷰(Claude 적대적 리뷰) 지적을 반영해 삭제(§1), 지역 정규화(§2), 개편 때 배열 이전(§5), 테스트 기준(§6)을 더했다. 2026-12-02 NSU-166에서 배열 `CHECK` 보강(§5·§6, ADR event_partner_profile/01)을 더했다.
 
 ---
 
@@ -112,8 +112,8 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 ## 5. 저장과 동시성
 
 - 저장은 `event_partner_profiles` 테이블 한 행이다. `user_id`가 PK이면서 `users.id`를 참조한다. 목록은 `VARCHAR[]` 배열이다(ADR event_partner_profile/00).
-- `eventTypes`의 개수·허용 값과 `regionCodes`의 개수·형식(2자리 또는 5자리 숫자)은 DB `CHECK`로도 막는다. 두 배열은 1차원(또는 빈 배열)만 저장할 수 있다. 지역이 목록에 있는지와 정규화는 서버가 한다(배열에는 FK를 걸 수 없다).
-- 행사 종류 허용 값은 `events`와 이 테이블의 `CHECK` 두 곳에 있다. 값을 더할 때는 두 `CHECK`를 같은 마이그레이션에서 고친다(00 §3: enum 값 추가는 하위 호환).
+- `eventTypes`의 개수·허용 값·중복과 `regionCodes`의 개수·형식(2자리 또는 5자리 숫자)은 DB `CHECK`로도 막는다. 두 배열은 1차원(또는 빈 배열)이고 하한이 1이며 `null` 원소가 없어야 저장된다. 지역의 하한·`null` 원소 검사와 행사 종류의 하한·중복 검사는 [ADR event_partner_profile/01](../adr/event_partner_profile/01_array_check_hardening.md)의 마이그레이션이 더했다. 지역이 목록에 있는지와 정규화(원소 중복·정렬 포함)는 서버가 한다(배열에는 FK를 걸 수 없다).
+- 행사 종류 허용 값은 `events`와 이 테이블의 `CHECK` 두 곳에 있다. 값을 더할 때는 두 `CHECK`를 같은 마이그레이션에서 고친다(00 §3: enum 값 추가는 하위 호환). 이 테이블에서 고칠 것은 허용 값 `CHECK`(`ck_event_partner_profiles_event_types`)뿐이다. 중복 `CHECK`(`ck_event_partner_profiles_event_types_distinct`)는 값과 무관하다.
 - 수정은 `INSERT … ON CONFLICT (user_id) DO UPDATE` 한 문장이다. "조회한 뒤 없으면 INSERT"로 나누지 않는다. 첫 저장이 동시에 두 번 들어와도 PK 충돌 없이 둘 다 `200`이고, 나중에 실행된 문장의 값이 남는다.
 - 삭제는 `DELETE … WHERE user_id = ?` 한 문장이다. 수정과 삭제가 동시에 오면 나중에 실행된 문장의 결과가 남는다.
 - 버전 비교는 두지 않는다. 같은 사용자가 두 화면에서 고치면 나중 저장이 이긴다(03 §5.4와 같은 방침). 필드를 더하면, 그 필드를 모르는 이전 화면이 저장할 때 새 필드가 지워질 수 있다. 화면과 서버를 함께 배포한다. 필요해지면 버전 비교를 선택 필드로 더한다.
@@ -146,12 +146,13 @@ DB가 관여하는 경우(upsert, `CHECK`, 동시 요청, 배열)는 실제 Post
 | 무시하는 필드 | 본문의 `updatedAt`과 모르는 필드는 저장 결과에 영향이 없다 |
 | 동시 첫 저장 | 프로필이 없는 사용자에 대해 서로 다른 본문의 `PUT` 두 개를 배리어(`CountDownLatch` 등)로 같은 순간에 출발시키고, 이를 여러 번(예: 20회, 매번 행을 지우고) 되풀이한다. 매번 둘 다 `200`이고 행은 1개이며, 남은 값은 두 본문 가운데 하나와 정확히 같다(필드가 섞이지 않는다). `500`이 아니다 |
 | upsert 경로 | 다른 연결이 같은 `user_id` 행을 먼저 INSERT해 커밋하고, 저장소의 조회(`find`)는 "행이 없다"고 답하게 고정한 뒤 저장해도 `200`이다. 조회 결과를 보고 INSERT를 고르는 구현이면 PK 충돌로 실패한다. 다른 방법(`exists` 등)으로 확인한 뒤 INSERT하는 구현은 이 테스트가 결정적으로 잡지 못한다. "동시 첫 저장" 테스트가 두 요청을 같은 순간에 출발시켜 20번 되풀이하므로 잡을 가능성이 높지만, 두 문장이 DB에서 실제로 겹치는지는 보장하지 않는다(확률적 확인) |
-| DB 제약 | 마이그레이션 뒤 `CHECK`가 4개짜리 배열, 허용 밖 행사 종류, 형식이 틀린 지역 코드, 2차원 배열(두 컬럼 모두)을 거절한다 |
-| 허용 값 일치 | `events`와 `event_partner_profiles`의 행사 종류 `CHECK`가 허용하는 값이 `EventType` 값 전체와 같다(각 값으로 INSERT가 성공하고, 목록 밖 값은 거절된다) |
+| DB 제약 | 마이그레이션 뒤 `CHECK`가 4개짜리 배열, 허용 밖 행사 종류, 형식이 틀린 지역 코드, 2차원 배열(두 컬럼 모두)을 거절한다. 다음 값도 거절한다: 지역 `null` 원소(`ARRAY['11,26', NULL]`, `ARRAY['11', '22,33', NULL]`), 지역 하한이 1이 아닌 배열(`'[0:1]={11,26}'`, `'[2:2]={11}'`), 행사 종류 `null` 원소(`ARRAY['CONCERT', NULL]`), 행사 종류 하한이 1이 아닌 배열(`'[0:0]={CONCERT}'`), 행사 종류 중복(`{CONCERT,CONCERT}`, `{CONCERT,WEDDING,CONCERT}`, `{WEDDING,CONCERT,CONCERT}`). 이 값들은 거절한 제약 이름까지 확인한다(지역은 `ck_event_partner_profiles_region_codes`, 행사 종류의 `null`은 `ck_event_partner_profiles_event_types`, 행사 종류의 하한·중복은 `ck_event_partner_profiles_event_types_distinct`). `VARCHAR(5)` 초과(`22001`)도 같은 예외가 되기 때문이다. 서로 다른 행사 종류 3개와 지역 `["11", "11680", "36"]`은 통과한다 |
+| 허용 값 일치 | `events`의 행사 종류 `CHECK`와 `event_partner_profiles`의 허용 값 `CHECK`(`ck_event_partner_profiles_event_types`)가 허용하는 값이 `EventType` 값 전체와 같다(각 값으로 INSERT가 성공하고, 목록 밖 값은 거절된다) |
 | 지역 점검 쿼리 | §5의 점검 함수가 목록에 없는 코드를 담은 행, 정규형이 아닌 행(`["26","11"]`, `["11","11680"]`, `["36110"]`, `["11","11"]`)이 있으면 실패하고, 정상 데이터에서는 통과한다 |
 | 보이지 않는 글자 | `name`이 NBSP·폭 없는 공백·단어 결합자, 한글 채움 문자, 점자 빈칸, 변형 선택자·결합 자소 결합자로만 되어 있으면 `VALIDATION_ERROR`. 소속·소개가 그러면(길이를 넘어도) `null`로 저장된다. 이모지·숫자·문장부호 하나짜리 이름은 저장된다 |
 | 개편 마이그레이션 | 같은 컨테이너의 별도 데이터베이스를 두 프로필 표가 모두 있는 V11까지 만들고(2026-11-22부터, 09 §9), V11 뒤의 버전마다 두 표에 그 시점의 정규형 지역 조합(코드 하나, 시·도 쌍, 같은 시·도의 이웃 시·군·구 쌍, 시·도와 다른 시·도의 시·군·구)으로 두 표의 프로필을 함께 다시 넣고 한 버전을 적용한 뒤 점검 함수를 부르면 모두 통과한다. 코드 보존 검사(원소를 떨어뜨린 이전)와 표별 연결 검사는 09 §9를 따른다. regions만 바꾸는 픽스처, 배열 코드는 바꿨지만 다시 정규화하지 않는 픽스처, 앞선 개편이 만든 코드를 다음 개편이 이전 없이 바꾸는 픽스처, 이전을 빠뜨린 개편 뒤에 다른 마이그레이션이 이어지는 픽스처를 더하면 실패한다 |
-| 마이그레이션 락 | 다른 연결이 `users`를 잡고 있으면 V7은 무기한 기다리지 않고 `lock timeout`으로 실패한다 |
+| 마이그레이션 락 | 다른 연결이 `users`를 잡고 있으면 V7은 무기한 기다리지 않고 `lock timeout`으로 실패한다. 배열 `CHECK` 보강 마이그레이션(ADR event_partner_profile/01)도 다른 연결이 `event_partner_profiles`를 잡고 있으면 `lock timeout`으로 실패하고 아무것도 바꾸지 않는다. 실패까지 걸린 시간을 재어 3초 설정을 확인한다(설정이 늘면 실패) |
+| 배열 `CHECK` 보강 마이그레이션 | 같은 컨테이너의 별도 데이터베이스를 이 마이그레이션 바로 앞 버전까지 만든다(버전은 번호가 아니라 설명으로 찾는다). 정상 행을 넣고 적용하면 행이 그대로이고 이 표의 `CHECK`가 모두 검증된 상태(`convalidated`)다. 지역 `null` 원소 행 또는 행사 종류 중복 행을 넣고(경우마다 따로) 적용하면 실패하고, 제약 정의·행·`flyway_schema_history`가 그대로다 |
 | 운영 관측 | 형식은 맞지만 목록에 없는 지역 코드(`29`)를 보내면 `400`이고 WARN 로그에 그 코드가 남는다 |
 | 문자열 앞뒤·인코딩 | 앞뒤의 BOM·폭 없는 공백·NBSP를 지워 40자 이름이 통과하고, 끝의 결합 표식은 남는다. 짝 없는 서로게이트는 `VALIDATION_ERROR` |
 | 요청 한도 | 수정·삭제를 섞은 11번째는 `429`이고 `Retry-After`는 남은 초(120 이하)다. 시각을 고정한 테스트에서만 `Retry-After: 120`을 기대한다. ARTIST의 요청과 JSON 문법·타입 오류는 한도를 쓰지 않고, 본문 검증 `400`은 1회를 쓴다 |
