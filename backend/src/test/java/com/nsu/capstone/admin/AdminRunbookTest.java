@@ -55,6 +55,15 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
                 "SELECT revoked_at::text FROM admin_api_keys WHERE id = ?", String.class, keyId);
     }
 
+    private AdminRunbook.Output disable(String login) {
+        return runbook.run("운영자 비활성화 SQL", Map.of("login", quoted(login)));
+    }
+
+    private Integer unrevokedKeys() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM admin_api_keys WHERE revoked_at IS NULL", Integer.class);
+    }
+
     @Test
     void 키_발급_SQL은_해시만_저장하고_지정한_일수_뒤에_만료한다() {
         register("octocat");
@@ -162,6 +171,22 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
         assertThat(revokedAt).isNotNull();
         assertThat(second.stdout()).contains("UPDATE 0");
         assertThat(revokedAt(keyId)).isEqualTo(revokedAt);
+    }
+
+    @Test
+    void 운영자_비활성화_SQL은_그_운영자의_모든_키를_폐기하고_발급을_막는다() {
+        register("octocat");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+
+        AdminRunbook.Output disabled = disable("octocat");
+        AdminRunbook.Output issuedAfter =
+                issue("octocat", AdminTestKey.generate().digestHex(), "30");
+
+        assertThat(disabled.stdout()).contains("UPDATE 1", "UPDATE 2");
+        assertThat(issuedAfter.stdout()).contains("INSERT 0 0");
+        assertThat(unrevokedKeys()).isZero();
+        assertThat(disable("octocat").stdout()).contains("UPDATE 0").doesNotContain("UPDATE 1");
     }
 
     @Test
