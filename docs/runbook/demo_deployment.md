@@ -50,9 +50,11 @@
 
 | # | 요구 | 근거 | 설정 | 확인 | 결과 |
 |---|---|---|---|---|---|
-| D1 | Redis `maxmemory 256mb`(`REDIS_MAXMEMORY`), `noeviction`. 영속화를 끈다: `--save ''`, `--appendonly no`, 데이터를 남기는 볼륨·자동 백업 없음. 저장소의 `backend/compose.yaml`은 로컬용이라 영속화를 끄지 않는다 | [가입 계약 §1.4](../api/signup-terms-and-send-limits.md), [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | `CONFIG GET`으로 `maxmemory`, `maxmemory-policy`, `save`(빈 값), `appendonly`(`no`)를 본다. 데이터 폴더에 `dump.rdb`·`appendonlydir`이 없다. 시드를 넣기 전에 backend를 멈추고 확인용 키를 하나 넣은 뒤 Redis를 다시 시작하면 그 키가 없다 | |
+| D1 | Redis `maxmemory 256mb`(`REDIS_MAXMEMORY`), `noeviction`. 영속화를 끈다: `--save ''`, `--appendonly no`, 데이터를 남기는 볼륨·자동 백업 없음. 저장소의 `backend/compose.yaml`은 로컬용이라 영속화를 끄지 않는다 | [가입 계약 §1.4](../api/signup-terms-and-send-limits.md), [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | `CONFIG GET`으로 `maxmemory`, `maxmemory-policy`, `save`(빈 값), `appendonly`(`no`)를 본다. 데이터 폴더에 `dump.rdb`·`appendonlydir`이 없다. 시드를 넣기 전에 backend를 멈추고 영속 확인용 키를 하나 넣은 뒤 Redis를 다시 시작하면 그 키가 없다 | |
 | D2 | S3 비공개 버킷과 IAM(`private/ai-samples/`·`private/rights-evidence/`에 `PutObject`·`DeleteObject`, 서류 읽기 권한 없음). `storage.enabled=true`. **버킷·IAM·비용은 만들기 전에 사람 승인** | NSU-89 설계 ADR `music_upload/04` Consequences(미머지). 설정 이름은 NSU-89 PR의 backend README를 따른다 | NSU-151 | 리허설: 3단계 업로드 `201` 뒤 객체가 있다 | |
 | D3 | Redis는 backend만 접속한다. 인터넷에 여는 포트를 두지 않고(같은 호스트 안 네트워크나 사설 네트워크·보안 그룹) 비밀번호를 둔다(backend `SPRING_DATA_REDIS_PASSWORD`, 값은 S3처럼 보관). Redis에 컨테이너 재시작 정책을 두지 않는다 | [로그인 토큰 계약](../api/07_auth_tokens.md) 2절, [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | 서버 밖에서 Redis 포트에 연결되지 않는다. 비밀번호 없이 보낸 `PING`이 `NOAUTH`로 거절된다. 로그인 응답에 Refresh Token이 있다. Redis 프로세스를 멈추면 저절로 다시 뜨지 않는다 | |
+
+D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다.
 
 ### 2.4 설정과 비밀 값
 
@@ -61,7 +63,7 @@
 | S1 | `APP_ENVIRONMENT=DEMO`, `SPRING_PROFILES_ACTIVE=demo`(이전 버전 롤백용) | [backend README "실명 본인확인 설정"](../../backend/README.md#실명-본인확인-설정-nsu-105), NSU-129 본문 | NSU-151 | 서버가 뜬다 | |
 | S2 | `IDENTITY_VERIFICATION_PROVIDER=PORTONE_TEST`, `PORTONE_*` 다섯 값, `IDENTITY_NAME_ENCRYPTION_KEY`. 채널 검사에 쓰는 값(`pgProvider`·`pgMerchantId`)은 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "출처 결정" | 같은 README 절 | NSU-151 | 아래 PortOne 조회가 `404`. 리허설: KCP 테스트 본인확인 한 건 | |
 | S3 | 비밀 값은 AWS Systems Manager Parameter Store 표준 SecureString에 둔다. 저장소·문서·Slack·로그·이미지에 남기지 않는다 | [ADR 01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "이름 암호화 키" | NSU-151 | NSU-151 AC | |
-| S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 값은 배포 커밋의 `frontend/src/features/auth/signup-terms.js`에 있는 `id:버전` 네 쌍이다(처음 값 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 약관 본문이 바뀐 커밋은 버전이 올라가므로 화면과 이 값을 **같은 배포**로 낸다 | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md), [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
+| S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 값은 배포 커밋의 `frontend/src/features/auth/signup-terms.js`에 있는 `id:버전` 네 쌍이다(처음 값 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 약관 글자가 바뀐 커밋은 버전이 올라가므로 화면과 이 값을 **같은 배포**로 낸다 | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md), [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
 | S5 | `music.registry.provider=DEMO`와 가상 값 속성 4개(`music.registry.demo.registration-number`·`.classification`·`.title`·`.holder-name`). 환경 변수 이름은 NSU-129 본문의 `MUSIC_REGISTRY_DEMO_*`이고, NSU-89 PR의 backend README로 다시 확인한다. 번호는 `DEMO-`로 시작, `.classification`은 문자열 `음악` 하나(앞뒤 공백을 지우고 NFC로 맞춰 비교한다. 다른 값이면 서버가 시작하지 않는다), 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-151 | 서버가 뜬다. 리허설: 대본 4단계가 통과한다 | |
 | S6 | `VERIFICATION_SLACK_WEBHOOK_URL` | [backend README "가입 인증 알림과 시간 설정"](../../backend/README.md#가입-인증-알림과-시간-설정) | NSU-151 | 설정 값이 들어 있다. 리허설: 80% 알림이 `#dev`에 한 번 온다(§3.2) | |
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
@@ -126,7 +128,7 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 
 ### 3.2 리허설 순서
 
-1. 시드로 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다.
+1. Redis 재가동 표지 키가 있는지 본다(없으면 §3.4 "Redis 재가동 절차"부터). 시드로 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다.
 2. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인(S2), 3단계 업로드 뒤 S3 객체(D2), 4단계(S5)가 배포 설정의 확인이다. 이어서 새 시드와 새 터미널로, 2단계를 할 수 없다고 보고 0 → 1 → "예비 계정 A'로 바꾸기" → 3 → 4 → 5를 한 번 해 본다.
 3. 80% Slack 알림(S6)을 확인한다. `auth.signup-verification.email-daily-limit`을 잠시 낮추고 backend를 재시작해 팀 메일로 코드를 보낸 뒤, 값을 되돌리고 다시 재시작한다.
 4. 대본의 "리허설 완료 기준"을 확인하고, §2의 결과 칸을 채워 NSU-129에 남긴다.
@@ -136,7 +138,7 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 - A·A'·B를 새로 만든다. 리허설에서 본인확인한 A와 일치를 마친 B는 다시 쓰지 않는다.
 - 새 터미널에서 시작한다.
 - 발표장 네트워크에서 N5의 (1)·(3)을 다시 보고, 발표자 기기에서 본인확인 창이 열리는지 본다.
-- Redis 확인용 키가 있는지 본다(§3.4 "Redis 재가동 절차"). 없으면 그 절차부터 한다.
+- Redis 재가동 표지 키가 있는지 본다(§3.4 "Redis 재가동 절차"). 없으면 그 절차부터 한다.
 - 한 IP에서 여러 명이 가입하면(서버를 외부에 연 경우) 한도를 올리고 서버를 다시 시작한다. 괄호는 시간당 기본값이다: `SIGNUP_SESSION_HOURLY_LIMIT`(30), `auth.signup-verification.ip-hourly-limit`(20), `auth.signup-verification.ip-email-hourly-limit`(10), `LOGIN_HOURLY_LIMIT`(30), `OAUTH_HOURLY_LIMIT`(30).
 - 서버 전체 이메일은 하루 80회다(Resend Free 하루 100통보다 작게 둔 값). 더 필요하면 요금제를 먼저 바꿔야 하고, 유료라 사람 승인이 필요하다.
 
@@ -155,7 +157,7 @@ Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송
 Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서를 따른다. 서버의 하루 발송 카운터가 0부터 다시 시작하기 때문이다. 아직 실행해 보지 않았다.
 
 1. backend를 멈춘다. 절차가 끝날 때까지 서비스가 멈춘다.
-2. Redis를 켜고 확인용 키를 만료 없이 넣는다(`SET ops:restart-marker 1`).
+2. Redis를 켜고 재가동 표지 키를 만료 없이 넣는다(`SET ops:restart-marker 1`).
 3. Resend와 CoolSMS 대시보드에서 지금 창의 발송 수를 센다. 이메일 창은 09:00(KST)부터, 문자 창은 0시(KST)부터다. 그 창에 보낸 적이 없는 첫 배포면 0이다.
 4. 남은 수(이메일 80, 문자 300에서 센 값을 뺀다)가 1 이상인 채널은 `auth.signup-verification.email-daily-limit`·`sms-daily-limit`을 남은 수로 두고 켠다. 남은 수가 0 이하이거나 셀 수 없는 채널은 끈다(`RESEND_ENABLED=false`, `SOLAPI_ENABLED=false`. 발송이 `503`이다). 한도에는 0을 넣을 수 없다.
 5. 4의 설정으로 backend를 켠다.
