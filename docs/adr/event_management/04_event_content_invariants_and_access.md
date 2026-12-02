@@ -215,8 +215,8 @@ NSU-138 AC의 "행사 취소도 같은 순서를 따른다"는 03 §9 취소 행
 ## Reused
 
 - 오류 응답: `BusinessException`·`ErrorCode.VALIDATION_ERROR`·`GlobalExceptionHandler`(ADR-007). 새 code 없음
-- 열람 판정: `CanViewPrivateEvent`·`DenyingCanViewPrivateEvent`(그대로, `EventAccess`가 주입받음)
-- 조회와 잠금: `EventRepository.findByIdAndDeletedAtIsNull`·`findWithLockByIdAndDeletedAtIsNull`(그대로)
+- 열람 판정: `CanViewPrivateEvent`·`DenyingCanViewPrivateEvent`(그대로, `EventAccess`가 주입받음). NSU-127에서 `DenyingCanViewPrivateEvent`를 지우고 `MatchingArtistCanViewPrivateEvent`로 바꿨다([ADR 06](./06_private_event_access_policy.md) 결정 5)
+- 조회와 잠금: `EventRepository.findByIdAndDeletedAtIsNull`·`findWithLockByIdAndDeletedAtIsNull`(그대로). NSU-127에서 잠금 조회를 `findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull`로 바꿨다(ADR 06 결정 7)
 - 상태: `Event.isCancelled`·`hasStarted`·`replace`·`cancel`·`delete`(그대로)
 - 해시: JDK `MessageDigest`·`HexFormat`. 새 의존성 없음
 - 누락 검출: JDK record 리플렉션(테스트에서만). ArchUnit 같은 의존성은 더하지 않는다
