@@ -323,11 +323,12 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     void 설정한_상한이_지나면_DB가_세션을_끝내고_올린_객체를_지운다() {
         ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
 
-        assertThatThrownBy(() -> transactions(Duration.ofSeconds(1))
+        // 상한은 잠금과 올리기가 끝날 만큼 길어야 한다. 1초면 부하가 높을 때 올리기 전에 끊긴다
+        assertThatThrownBy(() -> transactions(Duration.ofSeconds(3))
                         .write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
                             scope.lockArtist(artist.getId());
                             scope.put(uploaded, file(), "audio/mpeg");
-                            return jdbc.sql("SELECT pg_sleep(5)").query().singleRow();
+                            return jdbc.sql("SELECT pg_sleep(10)").query().singleRow();
                         }))
                 .isNotInstanceOf(BusinessException.class);
 
