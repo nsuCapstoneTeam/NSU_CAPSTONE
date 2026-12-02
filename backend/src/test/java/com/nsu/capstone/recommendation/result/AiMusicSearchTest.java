@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +44,7 @@ class AiMusicSearchTest {
     @AfterEach
     void stop() {
         MDC.clear();
+        search.close();
         ai.close();
     }
 
@@ -123,6 +126,56 @@ class AiMusicSearchTest {
 
         assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(4));
         assertThat(ai.requests()).hasSize(1);
+    }
+
+    @Test
+    void waitsForRetryAfterAndStillResendsWhenTheRestFitsTheDeadline() {
+        FakeTicker clock = new FakeTicker();
+        ai.reply(exchange -> {
+            clock.advance(Duration.ofSeconds(1));
+            exchange.getResponseHeaders().add("Retry-After", "8");
+            FakeAiServer.write(exchange, 429, error(true));
+        });
+        ai.respond(200, ranking(first, second));
+        AiSearchProperties properties = new AiSearchProperties(
+                ai.baseUrl(),
+                Duration.ofSeconds(2),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(25),
+                Duration.ofSeconds(2),
+                100);
+
+        try (AiMusicSearch timed = AiMusicSearch.create(properties, clock)) {
+            timed.search(QUERY, List.of(first, second), limit -> {
+                clock.advance(Duration.ofSeconds(2));
+                return true;
+            });
+        }
+
+        assertThat(clock.sleeps).containsExactly(Duration.ofSeconds(8));
+        assertThat(ai.requests()).hasSize(2);
+    }
+
+    /** 기다리는 대신 시간을 앞으로 옮긴다. */
+    private static final class FakeTicker implements AiMusicSearch.Ticker {
+
+        private final AtomicLong nanos = new AtomicLong();
+        private final List<Duration> sleeps = new CopyOnWriteArrayList<>();
+
+        @Override
+        public long nanoTime() {
+            return nanos.get();
+        }
+
+        @Override
+        public void sleep(Duration duration) {
+            sleeps.add(duration);
+            advance(duration);
+        }
+
+        void advance(Duration duration) {
+            nanos.addAndGet(duration.toNanos());
+        }
     }
 
     private static void sleepUnlessCancelled(Duration duration) {

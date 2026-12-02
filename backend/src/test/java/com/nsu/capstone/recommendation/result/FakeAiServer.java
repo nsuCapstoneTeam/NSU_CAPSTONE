@@ -43,6 +43,10 @@ final class FakeAiServer implements AutoCloseable {
         replies.add(exchange -> write(exchange, status, body));
     }
 
+    void reply(Reply reply) {
+        replies.add(reply);
+    }
+
     List<RecordedRequest> requests() {
         return List.copyOf(requests);
     }

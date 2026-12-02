@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -35,13 +36,39 @@ class AiMusicSearch implements AutoCloseable {
     private final AiRetryPolicy retryPolicy;
     private final int resultLimit;
     private final ExecutorService recheckExecutor;
+    private final Ticker ticker;
 
     /** 다시 보내기 직전에, 보낸 곡이 지금도 모두 추천에 들어갈 수 있는지 확인한다(02 §5.4). */
     interface SendRecheck {
         boolean stillSendable(Duration limit);
     }
 
+    /** 경과 시간을 재고 기다리는 창구다. 테스트가 시간을 직접 흘린다. */
+    interface Ticker {
+        long nanoTime();
+
+        void sleep(Duration duration) throws InterruptedException;
+
+        static Ticker system() {
+            return new Ticker() {
+                @Override
+                public long nanoTime() {
+                    return System.nanoTime();
+                }
+
+                @Override
+                public void sleep(Duration duration) throws InterruptedException {
+                    Thread.sleep(duration);
+                }
+            };
+        }
+    }
+
     static AiMusicSearch create(AiSearchProperties properties) {
+        return create(properties, Ticker.system());
+    }
+
+    static AiMusicSearch create(AiSearchProperties properties, Ticker ticker) {
         AiRetryPolicy retryPolicy = new AiRetryPolicy(
                 properties.connectTimeout(),
                 properties.readTimeout(),
@@ -51,7 +78,8 @@ class AiMusicSearch implements AutoCloseable {
                 restClient(properties),
                 retryPolicy,
                 properties.resultLimit(),
-                RequestIdExecutors.wrap(Executors.newVirtualThreadPerTaskExecutor()));
+                RequestIdExecutors.wrap(Executors.newVirtualThreadPerTaskExecutor()),
+                ticker);
     }
 
     /** 공유 RestClient.Builder 빈을 주입받지 않는다. 다른 모듈의 설정을 AI 호출이 물려받으면 안 된다. */
@@ -71,7 +99,7 @@ class AiMusicSearch implements AutoCloseable {
     /** 같은 요청을 최대 한 번 더 보낸다. 실패는 모두 BusinessException(503·504)이다. */
     Ranking search(SearchQuery query, List<EligibleMusic> sent, SendRecheck recheck) {
         WireRequest body = WireRequest.of(query, sent);
-        long startedAt = System.nanoTime();
+        long startedAt = ticker.nanoTime();
         for (int attempt = 1; ; attempt++) {
             switch (send(body, sent)) {
                 case Attempt.Ranked ranked -> {
@@ -91,7 +119,7 @@ class AiMusicSearch implements AutoCloseable {
                 .exchange((request, response) -> {
                     if (!response.getStatusCode().is2xxSuccessful()) {
                         return new Attempt.Failed(new AiRetryPolicy.Failure.HttpError(
-                                response.getStatusCode().value(), null, null));
+                                response.getStatusCode().value(), null, retryAfter(response.getHeaders())));
                     }
                     return new Attempt.Ranked(
                             Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit));
@@ -101,9 +129,10 @@ class AiMusicSearch implements AutoCloseable {
     /** 다시 보낼 수 있으면 돌아오고, 아니면 던진다. */
     private void awaitResend(AiRetryPolicy.Failure failure, int attempt, long startedAt, SendRecheck recheck) {
         if (!(retryPolicy.afterFailure(failure, attempt, elapsedSince(startedAt))
-                instanceof AiRetryPolicy.Decision.Resend)) {
+                instanceof AiRetryPolicy.Decision.Resend resend)) {
             throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
         }
+        pause(resend.waitBefore());
         Duration limit = retryPolicy
                 .recheckLimit(elapsedSince(startedAt))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
@@ -135,8 +164,26 @@ class AiMusicSearch implements AutoCloseable {
         recheckExecutor.shutdownNow();
     }
 
-    private static Duration elapsedSince(long startedAt) {
-        return Duration.ofNanos(System.nanoTime() - startedAt);
+    private void pause(Duration wait) {
+        if (!wait.isPositive()) {
+            return;
+        }
+        try {
+            ticker.sleep(wait);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
+    }
+
+    private Duration elapsedSince(long startedAt) {
+        return Duration.ofNanos(ticker.nanoTime() - startedAt);
+    }
+
+    /** Retry-After의 초 값. 헤더가 없으면 null이다. */
+    private static Duration retryAfter(HttpHeaders headers) {
+        String value = headers.getFirst(HttpHeaders.RETRY_AFTER);
+        return value == null ? null : Duration.ofSeconds(Long.parseLong(value.strip()));
     }
 
     private sealed interface Attempt {
