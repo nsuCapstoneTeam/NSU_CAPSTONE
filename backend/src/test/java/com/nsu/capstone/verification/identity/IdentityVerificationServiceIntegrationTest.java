@@ -3,23 +3,15 @@ package com.nsu.capstone.verification.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import com.nsu.capstone.global.exception.BusinessException;
-import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
-import com.nsu.capstone.identity.signup.OtpDigestService;
-import com.nsu.capstone.identity.signup.PublicRequestLimitProperties;
-import com.nsu.capstone.identity.signup.RedisPublicRequestLimitStore;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -41,8 +33,6 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.RedisScript;
 
 class IdentityVerificationServiceIntegrationTest extends IdentityVerificationIntegrationTestBase {
 
@@ -53,34 +43,23 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     @Autowired
     IdentityVerificationRepository repository;
 
-    @Autowired
-    RedisPublicRequestLimitStore limits;
-
-    @Autowired
-    StringRedisTemplate redis;
-
     MockIdentityVerificationProvider provider;
     IdentityVerificationService service;
 
     @BeforeEach
     void assembleService() {
-        Set<String> keys = redis.keys("signup:limit:v2:identity-verification:*");
-        if (keys != null && !keys.isEmpty()) {
-            redis.delete(keys);
-        }
         provider = MockIdentityVerificationProvider.notCompletedUnlessScripted();
-        service = serviceWith(provider, 10);
+        service = serviceWith(provider);
     }
 
-    IdentityVerificationService serviceWith(IdentityVerificationProvider provider, int hourlyLimit) {
+    IdentityVerificationService serviceWith(IdentityVerificationProvider provider) {
         return new IdentityVerificationService(
                 repository,
                 provider,
-                limits,
                 new NameCipher(NAME_KEY),
                 clock,
                 uuidV7Generator,
-                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15), hourlyLimit));
+                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15)));
     }
 
     @Test
@@ -279,71 +258,6 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         assertThat(service.status(artist.getId())).isEqualTo(IdentityStatus.verifiedAt(NOW.plusSeconds(30)));
     }
 
-    @Test
-    void 시작과_완료를_합쳐_11번째_요청은_한도_초과이고_시도도_제공자_호출도_만들지_않는다() {
-        IdentityVerificationId id = start();
-        for (int count = 2; count <= 10; count++) {
-            assertCompletionFails(id, IdentityVerificationReason.IDENTITY_VERIFICATION_NOT_COMPLETED);
-        }
-
-        assertThatThrownBy(() -> service.complete(artist.getId(), id))
-                .isInstanceOf(BusinessException.class)
-                .satisfies(exception -> {
-                    BusinessException limited = (BusinessException) exception;
-                    assertThat(limited.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS);
-                    assertThat(limited.getRetryAfterSeconds()).isEqualTo(3600L);
-                });
-        assertThatThrownBy(() -> service.start(artist.getId()))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
-
-        assertThat(attemptCount()).isEqualTo(1);
-        assertThat(provider.lookupCount(id)).isEqualTo(9);
-    }
-
-    @Test
-    void 한도_검사는_계정_상태와_시도_조회보다_먼저다() {
-        IdentityVerificationService tight = serviceWith(provider, 1);
-        tight.start(artist.getId());
-        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
-        IdentityVerificationId unknown = new IdentityVerificationId(uuidV7Generator.generate());
-
-        assertThatThrownBy(() -> tight.complete(artist.getId(), unknown))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
-    }
-
-    @Test
-    void Redis를_쓸_수_없으면_RATE_LIMIT_UNAVAILABLE이고_시도도_제공자_호출도_만들지_않는다() {
-        StringRedisTemplate brokenRedis = mock(StringRedisTemplate.class);
-        when(brokenRedis.execute(any(RedisScript.class), anyList(), any(Object[].class)))
-                .thenThrow(new QueryTimeoutException("unavailable"));
-        RedisPublicRequestLimitStore brokenLimits = new RedisPublicRequestLimitStore(
-                brokenRedis, mock(OtpDigestService.class), new PublicRequestLimitProperties(30, 30, 30, 10), clock);
-        IdentityVerificationId id = start();
-        IdentityVerificationService withBrokenRedis = new IdentityVerificationService(
-                repository,
-                provider,
-                brokenLimits,
-                new NameCipher(NAME_KEY),
-                clock,
-                uuidV7Generator,
-                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15), 10));
-
-        for (Runnable request : java.util.List.<Runnable>of(
-                () -> withBrokenRedis.start(artist.getId()), () -> withBrokenRedis.complete(artist.getId(), id))) {
-            assertThatThrownBy(request::run).isInstanceOfSatisfying(BusinessException.class, exception -> {
-                assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.RATE_LIMIT_UNAVAILABLE);
-                assertThat(exception.getRetryAfterSeconds()).isNull();
-            });
-        }
-
-        assertThat(attemptCount()).isEqualTo(1);
-        assertThat(provider.totalLookups()).isZero();
-    }
-
     static Stream<DataAccessException> storageTimeouts() {
         return Stream.of(
                 new CannotAcquireLockException("lock timeout"), new QueryTimeoutException("statement timeout"));
@@ -358,11 +272,10 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationService withFailingRepository = new IdentityVerificationService(
                 failingRepository,
                 provider,
-                limits,
                 new NameCipher(NAME_KEY),
                 clock,
                 uuidV7Generator,
-                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15), 10));
+                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15)));
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
@@ -385,11 +298,10 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationService withFailingRepository = new IdentityVerificationService(
                 failingRepository,
                 provider,
-                limits,
                 new NameCipher(NAME_KEY),
                 clock,
                 uuidV7Generator,
-                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15), 10));
+                new IdentityVerificationSettings(STORE_ID, CHANNEL_KEY, Duration.ofMinutes(15)));
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
@@ -425,13 +337,11 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     }
 
     @Test
-    void 한도를_높이면_같은_시도의_완료_20건이_동시에_와도_모두_성공하고_기록은_하나다() throws Exception {
-        IdentityVerificationService roomy = serviceWith(provider, 100);
-        IdentityVerificationId id =
-                IdentityVerificationId.parse(roomy.start(artist.getId()).identityVerificationId());
+    void 같은_시도의_완료_20건이_동시에_와도_모두_성공하고_기록은_하나다() throws Exception {
+        IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
-        List<Object> results = runConcurrently(20, () -> roomy.complete(artist.getId(), id));
+        List<Object> results = runConcurrently(20, () -> service.complete(artist.getId(), id));
 
         assertThat(results).hasSize(20).allSatisfy(result -> assertThat(result).isInstanceOf(IdentityStatus.class));
         assertThat(results.stream()
@@ -443,45 +353,22 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     }
 
     @Test
-    void 기본_한도에서_시작_1건_뒤_완료_20건이_동시에_오면_9건만_성공하고_11건은_제한되며_기록은_하나다() throws Exception {
-        IdentityVerificationId id = start();
-        provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
-
-        List<Object> results = runConcurrently(20, () -> service.complete(artist.getId(), id));
-
-        assertThat(results.stream().filter(IdentityStatus.class::isInstance)).hasSize(9);
-        List<Object> limited =
-                results.stream().filter(BusinessException.class::isInstance).toList();
-        assertThat(limited).hasSize(11).allSatisfy(result -> {
-            BusinessException exception = (BusinessException) result;
-            assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS);
-            assertThat(exception.getRetryAfterSeconds()).isEqualTo(3600L);
-        });
-        assertThat(verificationCount()).isEqualTo(1);
-        assertThat(attemptCount()).isEqualTo(1);
-        assertThat(provider.lookupCount(id)).isBetween(1, 9);
-    }
-
-    @Test
     void 한_회원의_두_시도를_동시에_완료하면_둘_다_성공하고_기록은_하나다() throws Exception {
-        IdentityVerificationService roomy = serviceWith(provider, 100);
-        IdentityVerificationId first =
-                IdentityVerificationId.parse(roomy.start(artist.getId()).identityVerificationId());
-        IdentityVerificationId second =
-                IdentityVerificationId.parse(roomy.start(artist.getId()).identityVerificationId());
+        IdentityVerificationId first = start();
+        IdentityVerificationId second = start();
         provider.script(first, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
         provider.script(second, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
         AtomicInteger turn = new AtomicInteger();
-        List<Object> results =
-                runConcurrently(2, () -> roomy.complete(artist.getId(), turn.getAndIncrement() == 0 ? first : second));
+        List<Object> results = runConcurrently(
+                2, () -> service.complete(artist.getId(), turn.getAndIncrement() == 0 ? first : second));
 
         assertThat(results).hasSize(2).allSatisfy(result -> assertThat(result).isInstanceOf(IdentityStatus.class));
         assertThat(verificationCount()).isEqualTo(1);
     }
 
     /**
-     * 계약 08 §3·§10의 판정 순서 조합 표. 여섯 조건의 모든 조합에서 가장 앞에 걸리는 순서의 응답이 나오고, 그 뒤 순서의 일(제공자 호출, 시도·기록 변경)은
+     * 계약 08 §3·§10의 판정 순서 조합 표. 다섯 조건의 모든 조합에서 가장 앞에 걸리는 순서의 응답이 나오고, 그 뒤 순서의 일(제공자 호출, 시도·기록 변경)은
      * 일어나지 않는다.
      */
     @ParameterizedTest(name = "{0}")
@@ -510,11 +397,6 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         if (conditions.attemptIsExpired()) {
             clock.set(Instant.now().plus(Duration.ofDays(1)));
         }
-        if (conditions.limitExceeded()) {
-            for (int count = 0; count < 10; count++) {
-                limits.identityVerification(artist.getId(), 10);
-            }
-        }
         provider.script(target, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
         int attemptsBefore = attemptCount();
         int recordsBefore = verificationCount();
@@ -526,12 +408,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
             outcome = failure;
         }
 
-        if (conditions.limitExceeded()) {
-            assertThat(outcome)
-                    .isInstanceOfSatisfying(
-                            BusinessException.class,
-                            exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
-        } else if (conditions.accountIsInactive()) {
+        if (conditions.accountIsInactive()) {
             assertFailureReason(outcome, IdentityVerificationReason.ACCOUNT_NOT_ACTIVE);
         } else if (conditions.attemptIsOthers()) {
             assertFailureReason(outcome, IdentityVerificationReason.IDENTITY_VERIFICATION_ATTEMPT_NOT_FOUND);
@@ -544,8 +421,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         } else {
             assertThat(outcome).isInstanceOf(IdentityStatus.class);
         }
-        boolean reachesProvider = !conditions.limitExceeded()
-                && !conditions.accountIsInactive()
+        boolean reachesProvider = !conditions.accountIsInactive()
                 && !conditions.attemptIsOthers()
                 && !conditions.accountAlreadyVerified()
                 && !conditions.attemptIsClosed()
@@ -563,7 +439,6 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     }
 
     record Conditions(
-            boolean limitExceeded,
             boolean accountIsInactive,
             boolean attemptIsOthers,
             boolean accountAlreadyVerified,
@@ -572,9 +447,8 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
 
         @Override
         public String toString() {
-            return "한도초과=%s 비활성=%s 남의시도=%s 이미확인=%s 닫힘=%s 만료=%s"
+            return "비활성=%s 남의시도=%s 이미확인=%s 닫힘=%s 만료=%s"
                     .formatted(
-                            limitExceeded,
                             accountIsInactive,
                             attemptIsOthers,
                             accountAlreadyVerified,
@@ -584,14 +458,9 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     }
 
     static Stream<Conditions> orderCombinations() {
-        return IntStream.range(0, 64)
+        return IntStream.range(0, 32)
                 .mapToObj(bits -> new Conditions(
-                        (bits & 1) != 0,
-                        (bits & 2) != 0,
-                        (bits & 4) != 0,
-                        (bits & 8) != 0,
-                        (bits & 16) != 0,
-                        (bits & 32) != 0));
+                        (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0, (bits & 16) != 0));
     }
 
     /** 모든 작업이 문 앞에 모인 뒤 한꺼번에 출발한다. 성공은 값으로, 실패는 예외 객체로 모은다. */

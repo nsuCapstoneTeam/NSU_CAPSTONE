@@ -5,7 +5,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -50,6 +57,36 @@ class IdentityVerificationRequestLimitApiIntegrationTest extends IdentityVerific
 
         assertError(limited, 429, "TOO_MANY_REQUESTS");
         limited.andExpect(header().string("Retry-After", "360"));
+    }
+
+    @Test
+    void 기본_한도에서_시작_1건_뒤_완료_20건이_동시에_오면_9건만_200이고_11건은_429이며_기록은_하나다() throws Exception {
+        String id = startedId(artist);
+        mock().script(IdentityVerificationId.parse(id), new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
+
+        List<MockHttpServletResponse> responses = new ArrayList<>();
+        try (ExecutorService callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<MockHttpServletResponse>> futures = new ArrayList<>();
+            for (int count = 0; count < 20; count++) {
+                futures.add(
+                        callers.submit(() -> complete(artist, id).andReturn().getResponse()));
+            }
+            for (Future<MockHttpServletResponse> future : futures) {
+                responses.add(future.get(30, TimeUnit.SECONDS));
+            }
+        }
+
+        assertThat(responses)
+                .filteredOn(response -> response.getStatus() == 200)
+                .hasSize(9);
+        assertThat(responses)
+                .filteredOn(response -> response.getStatus() == 429)
+                .hasSize(11)
+                .allSatisfy(response ->
+                        assertThat(response.getHeader("Retry-After")).isEqualTo("360"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM identity_verifications", Long.class))
+                .isEqualTo(1);
+        assertThat(attemptCount()).isEqualTo(1);
     }
 
     @Test

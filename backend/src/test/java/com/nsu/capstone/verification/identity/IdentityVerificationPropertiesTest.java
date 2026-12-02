@@ -37,7 +37,6 @@ class IdentityVerificationPropertiesTest {
             assertThat(properties.portone().channelKey()).isEqualTo("channel-key-1");
             assertThat(properties.portone().testChannel().pgProvider()).isEqualTo("kcp");
             assertThat(properties.portone().testChannel().pgMerchantId()).isEqualTo("AO6R1");
-            assertThat(properties.requestLimitPerHour()).isEqualTo(10);
             assertThat(properties.attemptLifetime()).isEqualTo(Duration.ofMinutes(15));
             assertThat(properties.portone().baseUrl()).isEqualTo("https://api.portone.io");
             assertThat(properties.portone().connectTimeout()).isEqualTo(Duration.ofSeconds(3));

@@ -1,6 +1,5 @@
 package com.nsu.capstone.verification.identity;
 
-import com.nsu.capstone.identity.signup.RedisPublicRequestLimitStore;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.trust.profile.application.VerificationSource;
 import java.time.Clock;
@@ -39,17 +38,13 @@ class IdentityVerificationConfig {
     IdentityVerificationService identityVerificationService(
             IdentityVerificationRepository repository,
             IdentityVerificationProvider provider,
-            RedisPublicRequestLimitStore limits,
             NameCipher nameCipher,
             Clock clock,
             UuidV7Generator ids,
             IdentityVerificationProperties properties) {
         IdentityVerificationSettings settings = new IdentityVerificationSettings(
-                properties.portone().storeId(),
-                properties.portone().channelKey(),
-                properties.attemptLifetime(),
-                properties.requestLimitPerHour());
-        return new IdentityVerificationService(repository, provider, limits, nameCipher, clock, ids, settings);
+                properties.portone().storeId(), properties.portone().channelKey(), properties.attemptLifetime());
+        return new IdentityVerificationService(repository, provider, nameCipher, clock, ids, settings);
     }
 
     /** Trust Profile의 CompositeVerificationReader가 모으는 source 중 IDENTITY를 주는 것(08 §7). */
