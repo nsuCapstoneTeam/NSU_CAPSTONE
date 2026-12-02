@@ -19,7 +19,7 @@
 | 3 | 경로 | `/api/admin/v1/**`. 사용자 API(`/api/v1`)와 버전을 따로 올린다 | 설계 세션(architect 수렴) |
 | 4 | 네트워크 경계 | 관리자 API는 앱의 별도 포트(관리자 포트)로만 받는다. 관리자 포트는 서버 루프백에만 열고 nginx가 넘기지 않는다. 운영자는 SSH 터널로 부른다. 공개 포트로 온 `/api/admin/**`는 키를 읽지 않고 404다. 관리자 포트를 설정하지 않으면 관리자 API가 닫힌다 | 사용자(질문 02-1 가) |
 | 5 | 자격 증명 | 운영자마다 opaque 키 `nsuadm_` + 43자. 서버는 SHA-256만 저장한다. 수명은 최대 90일(runbook 기본 30일). 폐기는 다음 요청부터 걸린다 | 형식·수명은 설계 세션. 저장 위치(DB 표)는 사용자(질문 02-2 가) |
-| 6 | 인증 방식 | `Authorization: Bearer` 헤더만 받는다. CSRF·세션·폼 로그인·Basic·쿼리 토큰이 없다. 사용자 JWT는 관리자 포트에서, 관리자 키는 인증이 필요한 사용자 API에서 401이다 | 설계 세션(authentication/00 6번 재검토, 유지) |
+| 6 | 인증 방식 | `Authorization: Bearer` 헤더만 받는다. CSRF·폼 로그인·Basic·쿼리 토큰이 없고 세션을 만들지 않는다(STATELESS). 사용자 JWT는 관리자 포트에서, 관리자 키는 인증이 필요한 사용자 API에서 401이다 | 설계 세션(authentication/00 6번 재검토, 유지) |
 | 7 | 권한 | 권한은 `OPERATOR` 하나다. 관리자 체인의 URL 규칙이 막고, `@AdminApi`의 `@PreAuthorize`가 백스톱이다 | 설계 세션(architect 수렴) |
 | 8 | 접속기록 | 관리자 핸들러를 실행하기 전에 접속기록(운영자, 키 ID, 요청 ID, 시각, 수행 업무, 대상 아티스트)을 DB에 커밋한다. 기록하지 못하면 조회하지 않고 500이다. 앱에는 기록을 고치거나 지우는 코드가 없다 | 사용자(질문 02-1 가) |
 | 9 | 응답 모양 | 요약 1개(고정 크기)와 감사 표마다 이력 1개(00 §5 페이지). 한 응답은 한 스냅샷에서 읽는다 | 설계 세션(Codex 심판, 계약 4:2) |
@@ -596,7 +596,7 @@ API가 돌려주는 값과 순서는 계약 [12 §6](../../api/12_admin_artist_v
 | 관리자 포트를 설정하지 않으면 커넥터가 없고 관리자 경로는 404다. 공개 포트와 같거나 1~65535 밖이면 앱이 시작하지 않는다 | 4번 |
 | 실제 서버(`RANDOM_PORT` + `TestSocketUtils.findAvailableTcpPort()`로 잡은 관리자 포트)에서 두 포트로 요청해도 위 기준이 성립한다. MockMvc 테스트는 `localPort`를 관리자 포트로 바꿔 보낸다 | 4번 |
 | 관리자 포트에서 `/api/admin/**` 밖 경로(사용자 API, `/actuator/health`, `/v3/api-docs`)는 401 또는 403이다 | 4번 |
-| `FilterChainProxy`의 순서가 관리자 체인, 공개 포트 차단 체인, 기존 `securityFilterChain`이다. 관리자 체인에 CSRF·로그아웃·세션·폼·Basic 필터가 없고 Bearer 필터가 있다. 차단 체인에는 Bearer 필터가 없다 | 4·6번 |
+| `FilterChainProxy`의 순서가 관리자 체인, 공개 포트 차단 체인, 기존 `securityFilterChain`이다. 관리자 체인에 CSRF·로그아웃·폼 로그인·Basic 필터가 없고 Bearer 필터가 있다. 세션은 만들지 않는다: `STATELESS` 정책이라 `SessionManagementFilter`는 체인에 있지만, 관리자 요청 뒤 `HttpSession`이 없고 응답에 `Set-Cookie`가 없다. 차단 체인에는 Bearer 필터가 없다 | 4·6번 |
 | `WebInvocationPrivilegeEvaluator`의 가짜 요청(소켓 없음)으로 관리자 체인 매처를 불러도 예외가 나지 않고 관리자 포트가 아니라고 답한다. `UserRequestLimitCoverageIntegrationTest`가 고치지 않고 통과한다 | 4·12번 |
 | 사용자 JWT는 관리자 포트에서 401이고 관리자 키는 인증이 필요한 사용자 API에서 401이다. 쿼리·폼으로 보낸 키는 401이다. 응답에 `Set-Cookie`가 없다 | 6번 |
 | 만료·폐기 키와 비활성 운영자의 키는 401이다. UPDATE 바로 다음 요청부터 걸린다(`Clock`을 옮겨 확인) | 5번 |
