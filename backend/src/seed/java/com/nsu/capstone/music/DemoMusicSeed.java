@@ -127,21 +127,21 @@ public final class DemoMusicSeed {
         MusicProperties properties = context.getBean(MusicProperties.class);
         AudioInspector inspector = new AudioInspector(new Mp3FrameMeter(
                 Math.toIntExact(properties.audio().maxId3v2Size().toBytes())));
-        IncomingFile file;
-        AudioFacts audio;
-        Sha256 sha256;
-        try {
-            file = new IncomingFile(Files.size(path), new FileSystemResource(path));
-            audio = inspector.inspect(file).orElseThrow();
-            sha256 = Sha256.of(file);
-        } catch (IOException e) {
-            throw new UncheckedIOException("MP3 파일을 읽지 못했다", e);
-        }
         UploadPolicy policy = new UploadPolicy(
                 properties.audio().minDuration(),
                 properties.audio().maxDuration(),
                 properties.license().maxSize().toBytes());
         RightsSuspensionRecords suspensions = context.getBean(RightsSuspensionRecords.class);
+        IncomingFile file;
+        ContentVerdict content;
+        Sha256 sha256;
+        try {
+            file = new IncomingFile(Files.size(path), new FileSystemResource(path));
+            content = policy.contentVerdict(inspector.inspect(file), List.of());
+            sha256 = Sha256.of(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException("MP3 파일을 읽지 못했다", e);
+        }
         JdbcClient jdbc = context.getBean(JdbcClient.class);
         MusicTable table = context.getBean(MusicTable.class);
         UUID musicId = context.getBean(UuidV7Generator.class).generate();
@@ -156,10 +156,13 @@ public final class DemoMusicSeed {
                             suspensions.isRecorded(artistId, sha256),
                             table.countLiveSongs(artist),
                             new UploadFingerprint(title, null, List.of()),
-                            new ContentVerdict.Accepted(audio, List.of()));
-                    if (decision instanceof UploadDecision.Reject rejected) {
-                        throw new BusinessException(rejected.error());
-                    }
+                            content);
+                    AudioFacts audio = switch (decision) {
+                        case UploadDecision.Create create -> create.content().audio();
+                        case UploadDecision.Reject rejected -> throw new BusinessException(rejected.error());
+                        case UploadDecision.ReturnExisting _ ->
+                            throw new BusinessException(ErrorCode.MUSIC_ALREADY_UPLOADED);
+                    };
                     UUID owner = artist.getArtistId();
                     ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
                     scope.put(key, file, audio.format().getContentType());

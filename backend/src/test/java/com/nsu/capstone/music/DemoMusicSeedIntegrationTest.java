@@ -7,6 +7,7 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
@@ -56,6 +57,18 @@ class DemoMusicSeedIntegrationTest extends EventIntegrationTestBase {
         int exitCode = seed("mpeg2-mono-60s");
 
         assertRejected(exitCode, 3, 3);
+    }
+
+    @Test
+    void 길이가_범위를_벗어난_MP3는_만들지_않는다() throws Exception {
+        assertRejected(seed("mpeg1-stereo-over-60s"), 3, 0);
+    }
+
+    @Test
+    void MP3가_아닌_파일은_만들지_않는다() throws Exception {
+        int exitCode = seed(artist.getEmail(), "시연용 곡", audioFile("%PDF-1.7".getBytes(StandardCharsets.US_ASCII)));
+
+        assertRejected(exitCode, 3, 0);
     }
 
     private int seed(String fixture) throws IOException {
