@@ -100,6 +100,21 @@ class RankingTest {
                         first.musicId(), first.audioRevision(), 1, null, JsonNodeFactory.instance.nullNode())));
     }
 
+    @Test
+    void rejectsSimilaritiesThatRise() {
+        assertRejected(List.of(first, second), response(result(first, 1, 40), result(second, 2, 40.001)));
+    }
+
+    @Test
+    void acceptsEqualSimilaritiesAndTheBounds() {
+        Ranking ranking = Ranking.fromAi(
+                List.of(first, second), response(result(second, 1, 100), result(first, 2, 100)), LIMIT);
+
+        assertThat(ranking.entries()).extracting(RankedMusic::music).containsExactly(second, first);
+        assertThat(Ranking.fromAi(List.of(first), response(result(first, 1, 0)), LIMIT).entries())
+                .hasSize(1);
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }

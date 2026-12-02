@@ -30,6 +30,11 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
                 throw new InvalidAiResponseException("AI 응답의 rank가 1부터 배열 순서와 같지 않다");
             }
         }
+        for (int index = 1; index < entries.size(); index++) {
+            if (entries.get(index).similarity() > entries.get(index - 1).similarity()) {
+                throw new InvalidAiResponseException("AI 응답의 musicSimilarity가 내림차순이 아니다");
+            }
+        }
         if (entries.stream().map(entry -> entry.music().musicId()).distinct().count() != entries.size()) {
             throw new InvalidAiResponseException("AI 응답에 같은 곡이 두 번 있다");
         }
