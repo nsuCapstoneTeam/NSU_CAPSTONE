@@ -167,6 +167,7 @@ trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST�
     "$BASE/api/v1/artists/$2/trust-profile" | jq .verifications
 }
 
+trust "$B_TOKEN" "$B_ID"    # 제출 전: IDENTITY만 있고 COPYRIGHT가 없다
 register "$B_MISMATCH_ID"   # 400 COPYRIGHT_REGISTRATION_MISMATCH (제호가 다름)
 trust "$B_TOKEN" "$B_ID"    # IDENTITY만 있고 COPYRIGHT가 없다. 실패한 시도는 일치를 만들지 않는다
 register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.registrySource "DEMO"
@@ -179,7 +180,7 @@ register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.reg
 ```bash
 read -r -p 'EVENT_PARTNER 이메일: ' EP_EMAIL; login "$EP_EMAIL" && EP_TOKEN=$TOKEN
 trust "$EP_TOKEN" "$A_ID"   # IDENTITY
-trust "$EP_TOKEN" "$B_ID"   # IDENTITY, COPYRIGHT(provider DEMO) = "시연용 가상 등록부와 일치"
+trust "$EP_TOKEN" "$B_ID"   # IDENTITY와 COPYRIGHT(provider DEMO) 한 항목씩. COPYRIGHT는 "시연용 가상 등록부와 일치"
 ```
 
 ## 예비 경로
@@ -199,7 +200,7 @@ trust "$EP_TOKEN" "$B_ID"   # IDENTITY, COPYRIGHT(provider DEMO) = "시연용 �
 
 ## 리허설 완료 기준 (가상 등록부, 2026-12-02)
 
-- [ ] B로 준비한 가상 등록번호와 모의 등록증을 제출해 네 항목이 맞으면, 대조 결과와 행사 담당자가 보는 프로필에 시연용 일치 표시가 보인다.
+- [ ] B로 준비한 가상 등록번호와 모의 등록증을 제출해 네 항목이 맞으면, 대조 결과와 행사 담당자가 보는 프로필에 시연용 일치 표시가 보인다. 제출 전에는 `COPYRIGHT`가 없고, 일치한 뒤에는 `COPYRIGHT`(`DEMO`)가 한 항목이다.
 - [ ] 새 대조 시도에서 같은 번호에 다른 제호를 제출하면 불일치가 나온다. 실패한 시도로 새 일치 표시가 생기지 않는다(4단계의 불일치 호출 직후 `trust` 응답에 `COPYRIGHT`가 없다).
 - [ ] 발표자는 가상 조회로 검증한 범위를 설명할 수 있다. 실제 위원회 등록·실명 일치·외부 API 연동 성공으로 기록하지 않는다.
 

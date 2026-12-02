@@ -12,7 +12,7 @@
 | 관문 | 지나려면 | 2026-12-02 상태 |
 |---|---|---|
 | A. 외부에서 접속할 수 있는 서버에 배포 | 시연 쓰기 차단 필터(NSU-158). 업로드([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절, [04 §2.2](../api/04_music.md)), 아티스트 프로필([09](../api/09_artist_profile.md)), 일정([11](../api/11_artist_schedules.md)) 쓰기 API는 그 전에는 그런 서버에 배포하지 않는다 | NSU-158 Todo. **그 전에 배포하려면 서버가 외부에서 접속되지 않아야 한다** |
-| B. 리허설 시작(12-11) | §3.1 시작 조건 | NSU-127·89·128 미머지(128은 PR #301 열림), 시연 서버(NSU-150~152) Todo, 시드 미작성 |
+| B. 리허설 시작(12-11) | §3.1 시작 조건 | NSU-127·89·128 미머지(128은 PR #301 열림), 시연 서버(NSU-150~152) Todo, 시드 미작성, 가입 화면이 가입 계약과 다름 |
 | C. 시연 서버 주소를 외부에 알림 | §4 공개 시작 조건 전부 | NSU-158·NSU-122 Todo, 배너·약관 화면·처리방침 미구현, 평가 날짜 미정 |
 
 관문 A에서 업로드 문서(music_upload/02, 04 §2.2)는 "NSU-129가 끝나기 전"이라고 적었다. 그 문장이 가리키는 필터는 2026-11-18에 NSU-158로 나뉘었다.
@@ -54,7 +54,7 @@
 | S2 | `IDENTITY_VERIFICATION_PROVIDER=PORTONE_TEST`, `PORTONE_*` 다섯 값, `IDENTITY_NAME_ENCRYPTION_KEY`. 채널 검사 값은 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "채널 검사" | 같은 README 절 | NSU-151 | 아래 PortOne 조회가 `404`. 리허설에서 KCP 테스트 본인확인 한 건 | |
 | S3 | 비밀 값은 AWS Systems Manager Parameter Store 표준 SecureString에 둔다. 저장소·문서·Slack·로그·이미지에 남기지 않는다 | [ADR 01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "이름 암호화 키" | NSU-151 | NSU-151 AC | |
 | S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 가입 화면의 `REQUIRED_TERM_VERSIONS`와 **같은 배포**로 낸다 | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md) | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
-| S5 | `music.registry.provider=DEMO`와 `MUSIC_REGISTRY_DEMO_REGISTRATION_NUMBER`·`_CLASSIFICATION`·`_TITLE`·`_HOLDER_NAME`. 번호는 `DEMO-`로 시작, 분류는 음악, 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-151 | 서버가 뜨고 대본 4단계가 통과한다 | |
+| S5 | `music.registry.provider=DEMO`와 가상 값 속성 4개(`music.registry.demo.registration-number`·`.classification`·`.title`·`.holder-name`). 환경 변수 이름은 NSU-129 본문의 `MUSIC_REGISTRY_DEMO_*`이고, NSU-89 PR의 backend README로 다시 확인한다. 번호는 `DEMO-`로 시작, 분류는 음악, 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-151 | 서버가 뜨고 대본 4단계가 통과한다 | |
 | S6 | `VERIFICATION_SLACK_WEBHOOK_URL` | [backend README "가입 인증 알림과 시간 설정"](../../backend/README.md#가입-인증-알림과-시간-설정) | NSU-151 | 80% 알림이 `#dev`에 한 번 온다(§3.2) | |
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
 | S8 | 서버에는 `app.scheduling.enabled`를 두지 않는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-152 | 설정 확인 | |
@@ -76,6 +76,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 | A1 | 허용 목록에 넣을 주소: `<팀 메일>+demo-artist-01`~`10`(A와 예비 A'), `<팀 메일>+demo-artist-b-01`~`10`(B), EVENT_PARTNER 시드 계정. 설정 이름은 NSU-158이 정한다. 비밀번호가 있는(이메일 가입 형태) 계정만 허용 목록으로 판정된다 | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 쓰기"·"리허설", NSU-129 | NSU-158(필터), NSU-129(주소·시드) | |
 | A2 | 시드 계정 비밀번호는 저장소 밖의 무작위 시크릿으로 둔다. 스크립트·문서·로그에 적지 않는다 | ADR 00 "리허설" | NSU-129 | |
 | A3 | 시드는 시연 서버 안에서, 서버와 같은 빌드의 시드 jar로 돌린다(실행자 NSU-129 담당). 같은 버전의 서버를 먼저 배포한다. 이메일과 이름은 표준입력으로만 넣는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-129 | |
+| A4 | B의 곡은 일반 업로드가 아니라 시드가 넣는다. MP3 56~60초, `rights_basis = DEMO_SEED`(신고·동의 칸 비움), 저작권 등록 칸 5개는 모두 비움. 가상 등록번호가 하나라 **리허설마다 새 B**를 만든다 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-129(NSU-89 머지 뒤) | |
 
 A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. 곡·행사·프로필까지 만드는 시드의 범위와 회차 수는 시드 설계에서 정한다.
 
@@ -84,7 +85,7 @@ A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. �
 | 날짜 | 필요한 것 |
 |---|---|
 | 12-09(수) | 화면 NSU-149(본인확인), NSU-198(Trust Profile), NSU-197(행사 상세) 요청 필요일 |
-| 12-10(목) | 화면 NSU-199(등록 정보), NSU-192(댓글) 요청 필요일. 12-11 리허설을 하려면 이날까지 서버 배포가 끝나야 한다 |
+| 12-10(목) | 화면 NSU-199(등록 정보), NSU-192(댓글) 요청 필요일. 서버 배포 날짜는 **정해지지 않았다**. 12-11 리허설을 하려면 그 전에 배포돼 있어야 한다 |
 | 12-11(금) | 리허설 |
 | 12-12(토) | 시연 |
 
@@ -95,6 +96,7 @@ A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. �
 - [ ] NSU-127, NSU-89, NSU-128이 `main`에 머지됐다.
 - [ ] 그 `main`이 시연 서버에 배포됐고 §2를 확인했다.
 - [ ] 서버가 외부에서 접속되면 NSU-158이 배포됐다(§1 관문 A).
+- [ ] 배포하는 `main`의 가입 화면이 [가입 계약](../api/signup-terms-and-send-limits.md)을 따른다. 2026-12-02 `main`의 화면은 없어진 약관 `PUT`을 부르고 세션 생성에 `agreements`를 보내지 않아, 화면 이메일 가입이 `400`이 된다(코드로 확인, 실행하지 않음). NSU-129가 고친다.
 - [ ] 시드가 A, 예비 A', B(곡 두 개), EVENT_PARTNER, PRIVATE·PUBLIC 행사를 만든다(NSU-129, NSU-89 머지 뒤 작성).
 - [ ] 발표자 준비물이 있다([시연 대본](./demo_script.md) "준비물").
 
@@ -134,7 +136,7 @@ Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인�
 | Redis `maxmemory`·`noeviction` | D1 | 확인 전 |
 | 신뢰 프록시의 클라이언트 IP, 직접 접근 차단, OAuth HTTPS redirect | N2·N3 | 확인 전 |
 | 시드 계정의 무작위 비밀번호 | A2 | 시드 미작성 |
-| 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구와 가입 화면은 NSU-129 | 문구·화면 미구현 |
+| 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구와 가입 화면은 NSU-129 | 문구·화면 미구현(§3.1) |
 | 열람·정정·삭제 요청 창구(처리방침) | NSU-129 | 미작성 |
 | 초기화 날짜 | NSU-129 | 평가 일정 미정. `<초기화 날짜>`를 채워야 알릴 수 있다 |
 | [초기화 runbook](./demo_reset.md) | NSU-129 | 초안 |
