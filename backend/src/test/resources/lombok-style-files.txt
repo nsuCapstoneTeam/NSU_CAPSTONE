@@ -252,3 +252,4 @@ src/main/java/com/nsu/capstone/music/AudioFacts.java
 src/main/java/com/nsu/capstone/music/AudioInspector.java
 src/main/java/com/nsu/capstone/music/FileSignature.java
 src/main/java/com/nsu/capstone/music/EvidenceFormat.java
+src/main/java/com/nsu/capstone/music/Sha256.java
