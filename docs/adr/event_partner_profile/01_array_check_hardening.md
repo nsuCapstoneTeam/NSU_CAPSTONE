@@ -18,7 +18,7 @@
 3. **한 문장, 바로 검증**: `SET LOCAL lock_timeout = '3s'` 뒤 `ALTER TABLE` 한 문장으로 지역 `CHECK`를 지우고 다시 만들며 중복 `CHECK`를 더한다. `NOT VALID`는 쓰지 않는다. 기존 행은 이 문장 안에서 한 번 훑어 검사한다.
 4. **기존 행은 고치지 않는다**: 새 조건을 어기는 행이 있으면 마이그레이션이 실패하고 아무것도 바뀌지 않는다. 데이터가 있는 DB(시연 서버 등)에 배포하기 전에 확인 쿼리(Consequences)로 어기는 행이 없는지 본다.
 5. **지역 원소의 중복·정렬은 `CHECK`로 보지 않는다**: 정규형은 지금처럼 서버 정규화와 점검 함수 `check_event_partner_profile_regions()`가 맡는다. V11도 같다.
-6. **파일**: 작성 시점 이름은 `V17__harden_event_partner_profile_array_checks.sql`이다. 번호는 미리 예약하지 않고 머지 직전에 main 최대 번호 + 1로 맞춘다(ADR event_management/05와 같은 규칙). 테스트는 번호가 아니라 설명(`harden event partner profile array checks`)으로 이 마이그레이션을 찾는다.
+6. **파일**: 작성 시점 이름은 `V17__harden_event_partner_profile_array_checks.sql`이다. 작성 시점 main의 최대 번호는 V15이고, V16은 열린 PR #301(NSU-128)이 쓰고 있어 V17로 썼다. 번호는 미리 예약하지 않고 머지 직전에 main 최대 번호 + 1로 맞춘다(ADR event_management/05와 같은 규칙). 테스트는 번호가 아니라 설명(`harden event partner profile array checks`)으로 이 마이그레이션을 찾는다.
 
 ```sql
 SET LOCAL lock_timeout = '3s';
