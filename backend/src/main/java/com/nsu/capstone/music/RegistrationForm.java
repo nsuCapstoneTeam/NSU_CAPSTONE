@@ -11,7 +11,6 @@ record RegistrationForm(RegistrationNumber number, IncomingFile certificate) {
 
     static RegistrationForm parse(List<FormPart> parts) {
         FormFields fields = FormFields.collect(parts, Set.of(REGISTRATION_NUMBER), Set.of(CERTIFICATE));
-        return new RegistrationForm(
-                RegistrationNumber.of(fields.text(REGISTRATION_NUMBER)), fields.file(CERTIFICATE));
+        return new RegistrationForm(RegistrationNumber.of(fields.text(REGISTRATION_NUMBER)), fields.file(CERTIFICATE));
     }
 }

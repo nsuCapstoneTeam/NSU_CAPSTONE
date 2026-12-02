@@ -21,8 +21,8 @@ class RegistrationFormTest {
 
     @Test
     void 앞뒤_공백을_지운_등록번호와_등록증으로_바꾼다() {
-        RegistrationForm form = RegistrationForm.parse(
-                List.of(new FormPart.Text("registrationNumber", "  C-2026-000001  "), FILE));
+        RegistrationForm form =
+                RegistrationForm.parse(List.of(new FormPart.Text("registrationNumber", "  C-2026-000001  "), FILE));
 
         assertThat(form).isEqualTo(new RegistrationForm(new RegistrationNumber("C-2026-000001"), CERTIFICATE));
     }

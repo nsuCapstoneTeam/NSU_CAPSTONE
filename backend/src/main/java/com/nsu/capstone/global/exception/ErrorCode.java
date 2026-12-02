@@ -108,21 +108,16 @@ public enum ErrorCode {
     RIGHTS_LICENSE_REQUIRED("RIGHTS_LICENSE_REQUIRED", HttpStatus.BAD_REQUEST, "다른 권리자가 있는 곡은 이용허락서를 함께 올려 주세요."),
     COVER_MUSIC_NOT_ACCEPTED("COVER_MUSIC_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "커버곡은 아직 올릴 수 없습니다."),
     THIRD_PARTY_COMPOSITION_NOT_ACCEPTED(
-            "THIRD_PARTY_COMPOSITION_NOT_ACCEPTED",
-            HttpStatus.BAD_REQUEST,
-            "작사·작곡·편곡을 직접 했고 그 권리를 가진 곡만 올릴 수 있습니다."),
+            "THIRD_PARTY_COMPOSITION_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "작사·작곡·편곡을 직접 했고 그 권리를 가진 곡만 올릴 수 있습니다."),
     COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED(
             "COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "신탁관리단체에 맡긴 곡은 아직 올릴 수 없습니다."),
     UNSUPPORTED_LICENSE_FORMAT(
             "UNSUPPORTED_LICENSE_FORMAT", HttpStatus.BAD_REQUEST, "이용허락서는 PDF, JPEG, PNG 파일만 올릴 수 있습니다."),
-    AUDIO_DURATION_OUT_OF_RANGE(
-            "AUDIO_DURATION_OUT_OF_RANGE", HttpStatus.BAD_REQUEST, "음원 길이는 56초 이상 60초 이하여야 합니다."),
+    AUDIO_DURATION_OUT_OF_RANGE("AUDIO_DURATION_OUT_OF_RANGE", HttpStatus.BAD_REQUEST, "음원 길이는 56초 이상 60초 이하여야 합니다."),
     UNSUPPORTED_CERTIFICATE_FORMAT(
             "UNSUPPORTED_CERTIFICATE_FORMAT", HttpStatus.BAD_REQUEST, "등록증은 PDF, JPEG, PNG 파일만 올릴 수 있습니다."),
-    COPYRIGHT_REGISTRATION_MISMATCH(
-            "COPYRIGHT_REGISTRATION_MISMATCH", HttpStatus.BAD_REQUEST, "저작권 등록부와 일치하지 않습니다."),
-    IDENTITY_NAME_UNAVAILABLE(
-            "IDENTITY_NAME_UNAVAILABLE", HttpStatus.FORBIDDEN, "본인확인 이름이 없어 저작권 등록 정보를 낼 수 없습니다."),
+    COPYRIGHT_REGISTRATION_MISMATCH("COPYRIGHT_REGISTRATION_MISMATCH", HttpStatus.BAD_REQUEST, "저작권 등록부와 일치하지 않습니다."),
+    IDENTITY_NAME_UNAVAILABLE("IDENTITY_NAME_UNAVAILABLE", HttpStatus.FORBIDDEN, "본인확인 이름이 없어 저작권 등록 정보를 낼 수 없습니다."),
     MUSIC_NOT_FOUND("MUSIC_NOT_FOUND", HttpStatus.NOT_FOUND, "곡을 찾을 수 없습니다."),
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),

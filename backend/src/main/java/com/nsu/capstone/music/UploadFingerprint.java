@@ -7,8 +7,7 @@ import java.util.List;
 record UploadFingerprint(MusicTitle title, RightsDeclaration rights, List<Sha256> licenseHashes) {
 
     UploadFingerprint {
-        licenseHashes = licenseHashes.stream()
-                .sorted(Comparator.comparing(Sha256::hex))
-                .toList();
+        licenseHashes =
+                licenseHashes.stream().sorted(Comparator.comparing(Sha256::hex)).toList();
     }
 }

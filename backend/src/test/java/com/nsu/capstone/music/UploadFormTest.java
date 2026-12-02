@@ -116,8 +116,7 @@ class UploadFormTest {
         IncomingFile[] five = {license, license, license, license, license};
 
         assertThat(UploadForm.parse(parts(texts, five), RULES).licenseFiles()).hasSize(5);
-        assertRejected(
-                parts(texts, license, license, license, license, license, license), ErrorCode.VALIDATION_ERROR);
+        assertRejected(parts(texts, license, license, license, license, license, license), ErrorCode.VALIDATION_ERROR);
     }
 
     @ParameterizedTest
@@ -187,7 +186,8 @@ class UploadFormTest {
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(
-                        BusinessException.class, e -> assertThat(e.getErrorCode()).isEqualTo(error));
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(error));
     }
 
     /** 곡을 올릴 수 있는 텍스트 파트 */
