@@ -28,10 +28,17 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
     }
 
     Decision afterFailure(Failure failure, int attempt, Duration elapsed) {
-        if (failure instanceof Failure.HttpError error
-                && (NEVER_RESENT.contains(error.status()) || Boolean.FALSE.equals(error.retryable()))) {
+        if (failure instanceof Failure.HttpError error && !mayResend(error)) {
             return new Decision.Unavailable();
         }
         return new Decision.Resend(Duration.ZERO);
+    }
+
+    /** 429와 503은 보낸다. 그 밖의 상태는 AI가 retryable을 true로 준 때만 보낸다. */
+    private static boolean mayResend(Failure.HttpError error) {
+        if (NEVER_RESENT.contains(error.status()) || Boolean.FALSE.equals(error.retryable())) {
+            return false;
+        }
+        return error.status() == 429 || error.status() == 503 || Boolean.TRUE.equals(error.retryable());
     }
 }
