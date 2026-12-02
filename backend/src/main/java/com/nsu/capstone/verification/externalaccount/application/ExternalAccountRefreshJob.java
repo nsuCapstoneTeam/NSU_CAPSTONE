@@ -138,16 +138,12 @@ public class ExternalAccountRefreshJob {
                 lastSuccess.isEmpty() && oldest.isPresent() && oldest.get().isBefore(now.minus(NO_RECORD_STALE_AFTER));
         boolean oldestTooOld = oldest.isPresent() && oldest.get().isBefore(now.minus(OLDEST_STALE_AFTER));
         if (noRecentSuccess || noRecordAndOverdue || oldestTooOld) {
-            String lastSuccessText = lastSuccess.map(Instant::toString).orElse("없음");
-            String oldestText = oldest.map(Instant::toString).orElse("없음");
-            log.error(
-                    "ExternalAccountRefreshJob이 멈춘 것으로 보인다: 마지막 성공 {}, 가장 오래된 refreshed_at {}, 대상 행 수 {}",
-                    lastSuccessText,
-                    oldestText,
-                    backlog.dueRows());
+            // 로그와 알림은 같은 값을 쓴다(06 §11.1)
+            String values = "마지막 성공 " + lastSuccess.map(Instant::toString).orElse("없음") + ", 가장 오래된 refreshed_at "
+                    + oldest.map(Instant::toString).orElse("없음") + ", 대상 행 수 " + backlog.dueRows();
+            log.error("ExternalAccountRefreshJob이 멈춘 것으로 보인다: {}", values);
             // 본문에는 시각과 행 수만 넣는다. 채널·영상·아티스트 ID는 넣지 않는다(06 §11.1)
-            alertOperator("[NSU] 외부 계정 ID 확인 작업이 멈춘 것으로 보인다: 마지막 성공 " + lastSuccessText + ", 가장 오래된 refreshed_at "
-                    + oldestText + ", 대상 행 수 " + backlog.dueRows());
+            alertOperator("[NSU] 외부 계정 ID 확인 작업이 멈춘 것으로 보인다: " + values);
         }
     }
 

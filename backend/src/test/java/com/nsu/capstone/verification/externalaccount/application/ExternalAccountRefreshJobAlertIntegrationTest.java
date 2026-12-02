@@ -42,6 +42,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** 06 §11.1 "운영자 알림"과 ADR operator_alert/00 원칙 테스트 1·3·8. */
+// 반영 오류 테스트와 같은 선언을 써서 Spring 테스트 컨텍스트를 함께 쓴다. 주입되는 repository가 spy다
+@MockitoSpyBean(types = ExternalAccountRepository.class)
 class ExternalAccountRefreshJobAlertIntegrationTest extends ExternalAccountServiceTestBase {
 
     private static final String LAST_SUCCESS_KEY = "extacct:refresh-job:last-success";
@@ -49,9 +51,6 @@ class ExternalAccountRefreshJobAlertIntegrationTest extends ExternalAccountServi
 
     @Autowired
     ExternalAccountRefreshJob job;
-
-    @MockitoSpyBean
-    ExternalAccountRepository spiedRepository;
 
     private final Logger jobLogger = (Logger) LoggerFactory.getLogger(ExternalAccountRefreshJob.class);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -195,6 +194,7 @@ class ExternalAccountRefreshJobAlertIntegrationTest extends ExternalAccountServi
         verify(alertSender, timeout(3000))
                 .send(BODY_PREFIX + "마지막 성공 " + daysAgo(4) + ", 가장 오래된 refreshed_at 없음, 대상 행 수 0");
         verify(alertSender).send(anyString());
+        assertThat(logged(Level.ERROR)).singleElement().asString().contains("가장 오래된 refreshed_at 없음, 대상 행 수 0");
         assertThat(redis.opsForValue().get(LAST_SUCCESS_KEY)).isEqualTo(NOW.toString());
     }
 
@@ -215,8 +215,8 @@ class ExternalAccountRefreshJobAlertIntegrationTest extends ExternalAccountServi
             release.await(30, TimeUnit.SECONDS);
             return List.of();
         };
-        doAnswer(stalled).when(spiedRepository).findYoutubeAccountsRefreshedBefore(any());
-        doAnswer(stalled).when(spiedRepository).findWorksRefreshedBefore(any());
+        doAnswer(stalled).when(repository).findYoutubeAccountsRefreshedBefore(any());
+        doAnswer(stalled).when(repository).findWorksRefreshedBefore(any());
         doAnswer(stalled).when(youtubeGateway).findPublicChannelIds(anyList());
         ExecutorService runner = Executors.newSingleThreadExecutor();
         try {

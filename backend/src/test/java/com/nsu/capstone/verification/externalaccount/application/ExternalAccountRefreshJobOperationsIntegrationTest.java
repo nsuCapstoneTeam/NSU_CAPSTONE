@@ -207,29 +207,6 @@ class ExternalAccountRefreshJobOperationsIntegrationTest extends ExternalAccount
         }
     }
 
-    @Test
-    void YouTube_행이_하나도_없고_마지막_성공이_3일을_넘었으면_없음과_0으로_ERROR_로그를_남기고_성공을_기록한다() {
-        Logger logger = (Logger) LoggerFactory.getLogger(ExternalAccountRefreshJob.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
-            redis.opsForValue()
-                    .set(LAST_SUCCESS_KEY, NOW.minusSeconds(4 * 86_400L).toString());
-
-            job.run();
-
-            assertThat(errors(appender))
-                    .singleElement()
-                    .extracting(ILoggingEvent::getFormattedMessage)
-                    .asString()
-                    .contains("가장 오래된 refreshed_at 없음, 대상 행 수 0");
-            assertThat(redis.opsForValue().get(LAST_SUCCESS_KEY)).isEqualTo(NOW.toString());
-        } finally {
-            logger.detachAppender(appender);
-        }
-    }
-
     /** 06 §11.3: 잠금을 3초 안에 잡지 못한 아티스트는 확인 실패로 두고(성공 기록 없음) 다음 아티스트를 계속 처리한다. */
     @Test
     void 잠금을_잡지_못한_아티스트는_건너뛰고_다음_아티스트를_처리하며_그_실행은_성공으로_기록하지_않는다() throws Exception {
