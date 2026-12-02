@@ -105,6 +105,7 @@ src/main/java/com/nsu/capstone/partner/profile/presentation/dto/EventPartnerProf
 src/main/java/com/nsu/capstone/partner/profile/repository/EventPartnerProfileRepository.java
 src/main/java/com/nsu/capstone/partner/profile/repository/StoredProfile.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistAccountReader.java
+src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistConditions.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistProfileReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistScheduleReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/EligibilityFilter.java
