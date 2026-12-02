@@ -6,9 +6,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 계약 08 §9, §10 "11번째 요청" 행. */
+/** 계약 08 §9, §10 "11번째 요청" 행. 통합 테스트의 기본 한도는 넉넉하므로 이 클래스만 출시 기본값을 다시 적는다. */
+@TestPropertySource(
+        properties = {
+            "user-request-limit.budgets.identity-verification.capacity=10",
+            "user-request-limit.budgets.identity-verification.refill-every=PT6M"
+        })
 class IdentityVerificationRequestLimitApiIntegrationTest extends IdentityVerificationApiIntegrationTestBase {
 
     private long attemptCount() {
@@ -27,21 +33,23 @@ class IdentityVerificationRequestLimitApiIntegrationTest extends IdentityVerific
         ResultActions limitedStart = start(artist);
 
         assertError(limitedCompletion, 429, "TOO_MANY_REQUESTS");
-        limitedCompletion.andExpect(header().string("Retry-After", "3600"));
+        limitedCompletion.andExpect(header().string("Retry-After", "360"));
         assertError(limitedStart, 429, "TOO_MANY_REQUESTS");
-        limitedStart.andExpect(header().string("Retry-After", "3600"));
+        limitedStart.andExpect(header().string("Retry-After", "360"));
         assertThat(attemptCount()).isEqualTo(1);
         assertThat(lookupsInThisTest()).isEqualTo(lookupsAtLimit);
     }
 
     @Test
-    void 정각_창이_끝날_때까지_남은_초를_올림해서_Retry_After로_준다() throws Exception {
-        clock.set(NOW.plusSeconds(25 * 60 + 30));
+    void 형식이_틀린_경로_값은_400이면서_한도를_1회_쓰고_다_쓴_계정이면_429다() throws Exception {
         for (int count = 1; count <= 10; count++) {
-            start(artist).andExpect(status().isCreated());
+            assertError(complete(artist, "not-an-id"), 400, "INVALID_IDENTITY_VERIFICATION_ID");
         }
 
-        start(artist).andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "2070"));
+        ResultActions limited = complete(artist, "not-an-id");
+
+        assertError(limited, 429, "TOO_MANY_REQUESTS");
+        limited.andExpect(header().string("Retry-After", "360"));
     }
 
     @Test

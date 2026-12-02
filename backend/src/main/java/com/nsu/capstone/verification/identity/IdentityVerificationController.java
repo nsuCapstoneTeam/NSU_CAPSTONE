@@ -2,6 +2,8 @@ package com.nsu.capstone.verification.identity;
 
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -51,6 +53,7 @@ class IdentityVerificationController {
 
     @PostMapping("/attempts")
     @ResponseStatus(HttpStatus.CREATED)
+    @UserRequestLimit(RequestBudget.IDENTITY_VERIFICATION)
     @ApiResponse(responseCode = "201")
     @ApiResponse(
             responseCode = "403",
@@ -78,6 +81,7 @@ class IdentityVerificationController {
     }
 
     @PutMapping("/attempts/{identityVerificationId}/completion")
+    @UserRequestLimit(RequestBudget.IDENTITY_VERIFICATION)
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
