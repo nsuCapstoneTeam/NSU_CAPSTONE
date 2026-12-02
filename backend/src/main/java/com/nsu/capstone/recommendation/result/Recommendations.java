@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -44,8 +45,14 @@ class Recommendations {
     private final PlatformTransactionManager transactions;
     private final Clock clock;
 
-    /** 추천을 만들어 저장하고 응답 시점의 값으로 돌려준다(02 §1). */
+    /** 추천을 만들어 저장하고 응답 시점의 값으로 돌려준다(02 §1). 그동안의 로그에는 eventId가 붙는다. */
     RecommendationView generate(UUID eventId, UUID callerId) {
+        try (MDC.MDCCloseable tagged = MDC.putCloseable("eventId", eventId.toString())) {
+            return createAndShow(eventId, callerId);
+        }
+    }
+
+    private RecommendationView createAndShow(UUID eventId, UUID callerId) {
         EventSnapshot snapshot = eventInputs.snapshotForRecommendation(eventId, callerId);
         quota.check(callerId, eventId);
         List<EligibleMusic> eligible = collectEligible(snapshot);

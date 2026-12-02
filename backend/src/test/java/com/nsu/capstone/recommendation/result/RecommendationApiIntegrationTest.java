@@ -14,6 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
@@ -22,6 +25,7 @@ import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
+import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -49,6 +53,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -492,6 +498,33 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.excludedCount").value(1))
                 .andExpect(jsonPath("$.recommendations").isEmpty());
+    }
+
+    /** Eligibility 필터의 로그는 개수만 남겨, 이 값이 없으면 어느 요청의 것인지 알 수 없다. */
+    @Test
+    void tagsTheLogsOfAGenerationWithTheEventId() throws Exception {
+        String eventId = registeredId(validBody());
+        ListAppender<ILoggingEvent> logged = new ListAppender<>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                // MDC는 처음 읽을 때 담기므로 남기는 시점에 고정한다.
+                event.prepareForDeferredProcessing();
+                super.append(event);
+            }
+        };
+        logged.start();
+        Logger filterLog = (Logger) LoggerFactory.getLogger(EligibilityFilter.class);
+        filterLog.addAppender(logged);
+        try {
+            generate(eventId).andExpect(status().isCreated());
+        } finally {
+            filterLog.detachAppender(logged);
+        }
+
+        assertThat(logged.list)
+                .isNotEmpty()
+                .allSatisfy(line -> assertThat(line.getMDCPropertyMap()).containsEntry("eventId", eventId));
+        assertThat(MDC.get("eventId")).isNull();
     }
 
     private ResultActions generate(String eventId) throws Exception {
