@@ -18,5 +18,9 @@ public record EventRegistrationProperties(@DefaultValue("3s") Duration dbTimeout
         if (dbTimeout.compareTo(Duration.ofMillis(1)) < 0) {
             throw new IllegalArgumentException("event.registration.db-timeout은 1ms 이상이어야 한다(현재 " + dbTimeout + ")");
         }
+        // 이 값은 잠금 대기 상한이기도 해서 전역 문장 상한보다 짧아야 한다(docs/adr/db_timeouts/00 Decision 2).
+        if (dbTimeout.compareTo(Duration.ofSeconds(5)) > 0) {
+            throw new IllegalArgumentException("event.registration.db-timeout은 5초 이하여야 한다(현재 " + dbTimeout + ")");
+        }
     }
 }

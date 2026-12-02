@@ -18,9 +18,18 @@ class EventRegistrationPropertiesTest {
                 .hasMessageContaining("event.registration.db-timeout");
     }
 
-    @Test
-    void 상한_1ms는_통과한다() {
-        assertThatCode(() -> new EventRegistrationProperties(Duration.ofMillis(1)))
+    @ParameterizedTest
+    @ValueSource(longs = {5_001, 60_000})
+    void 상한이_5초보다_길면_거절한다(long millis) {
+        assertThatThrownBy(() -> new EventRegistrationProperties(Duration.ofMillis(millis)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("event.registration.db-timeout");
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1, 5_000})
+    void 범위의_양_끝은_통과한다(long millis) {
+        assertThatCode(() -> new EventRegistrationProperties(Duration.ofMillis(millis)))
                 .doesNotThrowAnyException();
     }
 }
