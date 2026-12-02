@@ -22,6 +22,8 @@ src/main/java/com/nsu/capstone/admin/artist/domain/ExternalPlatform.java
 src/main/java/com/nsu/capstone/admin/artist/presentation/AdminArtistController.java
 src/main/java/com/nsu/capstone/admin/artist/presentation/dto/AdminArtistResponse.java
 src/main/java/com/nsu/capstone/admin/auth/AdminApi.java
+src/main/java/com/nsu/capstone/admin/auth/AdminAccessRecorder.java
+src/main/java/com/nsu/capstone/admin/auth/AdminAccessRecordRepository.java
 src/main/java/com/nsu/capstone/verification/evidence/AdminEvidenceLedger.java
 src/main/java/com/nsu/capstone/verification/externalaccount/application/AdminExternalAccountLedger.java
 src/main/java/com/nsu/capstone/artist/profile/ArtistProfileController.java

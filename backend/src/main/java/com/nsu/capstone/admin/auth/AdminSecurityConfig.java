@@ -2,6 +2,7 @@ package com.nsu.capstone.admin.auth;
 
 import com.nsu.capstone.identity.config.JsonAccessDeniedHandler;
 import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
+import com.nsu.capstone.identity.support.UuidV7Generator;
 import jakarta.servlet.DispatcherType;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /** 관리자 API의 보안 체인(ADR admin_system/00 4번). 사용자 체인 {@code securityFilterChain}은 바꾸지 않는다. */
 @Configuration(proxyBeanMethods = false)
@@ -66,6 +71,23 @@ public class AdminSecurityConfig {
                         .opaqueToken(
                                 opaque -> opaque.introspector(introspector).authenticationConverter(introspector)));
         return http.build();
+    }
+
+    /** `@Component`로 두면 `@WebMvcTest` 슬라이스가 스캔해 깨진다. 설정 클래스의 `@Bean`으로만 등록한다. */
+    @Bean
+    WebMvcConfigurer adminAccessRecordConfigurer(
+            AdminAccessRecordRepository records,
+            PlatformTransactionManager transactionManager,
+            UuidV7Generator ids,
+            Clock clock) {
+        AdminAccessRecorder recorder =
+                new AdminAccessRecorder(records, new TransactionTemplate(transactionManager), ids, clock);
+        return new WebMvcConfigurer() {
+            @Override
+            public void addInterceptors(InterceptorRegistry registry) {
+                registry.addInterceptor(recorder);
+            }
+        };
     }
 
     /** 공개 포트로 온 관리자 경로. Bearer 필터가 없어 키를 읽지 않고, 본문 없는 404만 돌려준다. */
