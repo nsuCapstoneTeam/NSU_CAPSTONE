@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.logging.LogCapture;
 import com.nsu.capstone.global.web.MultipartEndpoint;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -112,6 +113,17 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         assertThat(send(PROBE, textParts(20)).statusCode()).isEqualTo(200);
         assertInputError(send(PROBE, textParts(21)));
         assertInputError(send(PROBE, longHeader));
+    }
+
+    @Test
+    void 파일_이름에_든_가짜_이메일과_NUL은_400이고_어떤_로그_줄에도_남지_않는다() throws Exception {
+        String email = "multipart-name-probe@example.com";
+        Body body = new Body().file("file", email + (char) 0 + ".txt", "text/plain", "data".getBytes(UTF_8));
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            assertInputError(send(PROBE, body));
+            assertThat(capture.lines()).noneMatch(line -> line.contains(email));
+        }
     }
 
     private static Body textParts(int count) {

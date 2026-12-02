@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
 import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
 import org.apache.tomcat.util.http.fileupload.impl.FileSizeLimitExceededException;
 import org.apache.tomcat.util.http.fileupload.impl.SizeLimitExceededException;
@@ -58,7 +59,9 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
                     ? new MaxUploadSizeExceededException(maxRequestSize)
                     : FormFields.invalid();
         }
-        if (cause(thrown, FileCountLimitExceededException.class).isPresent()) {
+        // InvalidFileNameException은 메시지에 파일 이름 원문을 담는다. 원인으로 남기지 않는다
+        if (cause(thrown, FileCountLimitExceededException.class).isPresent()
+                || cause(thrown, InvalidFileNameException.class).isPresent()) {
             return FormFields.invalid();
         }
         return thrown;
