@@ -21,7 +21,6 @@ src/main/java/com/nsu/capstone/artist/schedule/JsonStringOnlyDeserializer.java
 src/main/java/com/nsu/capstone/artist/schedule/MyArtistSchedule.java
 src/main/java/com/nsu/capstone/artist/schedule/SavedArtistSchedule.java
 src/main/java/com/nsu/capstone/event/application/CanViewPrivateEvent.java
-src/main/java/com/nsu/capstone/event/application/DenyingCanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/event/application/EventAccess.java
 src/main/java/com/nsu/capstone/event/application/EventPeriod.java
 src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java
@@ -109,6 +108,7 @@ src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistCond
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistProfileReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistScheduleReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/EligibilityFilter.java
+src/main/java/com/nsu/capstone/recommendation/eligibility/application/MatchingArtistCanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/domain/ArtistAccount.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/domain/ArtistProfile.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/domain/EligibilityCondition.java

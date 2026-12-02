@@ -10,14 +10,17 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
 
 /**
  * 등록자가 아닌 사용자는 실명 본인확인 아티스트이고 행사 조건에 맞아야 PRIVATE 행사를 본다(03 행사 API §4,
  * ADR event_management/06). 아티스트 조건은 추천 Eligibility와 같은 {@link ArtistConditions}로 판정한다.
  */
-@RequiredArgsConstructor
+@Component
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 @Slf4j
 class MatchingArtistCanViewPrivateEvent implements CanViewPrivateEvent {
 
