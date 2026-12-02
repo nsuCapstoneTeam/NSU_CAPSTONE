@@ -44,6 +44,32 @@ class AiRetryPolicyTest {
                 .isEqualTo(new AiRetryPolicy.Decision.Resend(Duration.ZERO));
     }
 
+    @Test
+    void neverResendsASecondTime() {
+        assertThat(policy.afterFailure(http(503, true, null), 2, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
+        assertThat(policy.afterFailure(new AiRetryPolicy.Failure.ConnectFailed(), 2, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
+    }
+
+    @Test
+    void resendsAfterAFailedConnection() {
+        assertThat(policy.afterFailure(new AiRetryPolicy.Failure.ConnectFailed(), 1, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Resend(Duration.ZERO));
+    }
+
+    @Test
+    void reportsAReadTimeoutWithoutResending() {
+        assertThat(policy.afterFailure(new AiRetryPolicy.Failure.ReadTimedOut(), 1, seconds(11)))
+                .isEqualTo(new AiRetryPolicy.Decision.TimedOut());
+    }
+
+    @Test
+    void neverResendsAnInvalidResponse() {
+        assertThat(policy.afterFailure(new AiRetryPolicy.Failure.InvalidResponse(), 1, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
+    }
+
     private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
         return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
     }

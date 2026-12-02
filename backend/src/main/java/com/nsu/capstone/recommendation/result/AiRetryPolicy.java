@@ -28,10 +28,23 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
     }
 
     Decision afterFailure(Failure failure, int attempt, Duration elapsed) {
-        if (failure instanceof Failure.HttpError error && !mayResend(error)) {
+        if (failure instanceof Failure.ReadTimedOut) {
+            return new Decision.TimedOut();
+        }
+        if (attempt > 1 || !mayResend(failure)) {
             return new Decision.Unavailable();
         }
         return new Decision.Resend(Duration.ZERO);
+    }
+
+    private static boolean mayResend(Failure failure) {
+        return switch (failure) {
+            case Failure.HttpError error -> mayResend(error);
+            // 요청이 AI에 닿지 않았으므로 다시 보내도 같은 요청을 두 번 처리하지 않는다.
+            case Failure.ConnectFailed _ -> true;
+            // 읽기 timeout 뒤에는 AI가 아직 추론 중일 수 있다.
+            case Failure.ReadTimedOut _, Failure.InvalidResponse _ -> false;
+        };
     }
 
     /** 429와 503은 보낸다. 그 밖의 상태는 AI가 retryable을 true로 준 때만 보낸다. */
