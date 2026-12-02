@@ -24,12 +24,14 @@ import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -145,6 +147,8 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                         String.class,
                         UUID.fromString(music.path("musicId").asString())))
                 .isEqualTo(store.puts.getFirst());
+        assertThat(jdbcTemplate.queryForObject("SELECT rights_warranty_version FROM music", String.class))
+                .isEqualTo("v1");
     }
 
     @Test
@@ -301,9 +305,9 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         jdbcTemplate.update("UPDATE music SET deleted_at = now()");
         store.reset();
         // 잠금을 거치지 않는 쓰기. 같은 파일 조회와 저장 사이에 곡을 되살린다. 다른 스레드라 업로드 트랜잭션에 섞이지 않는다
-        store.beforePut = () -> CompletableFuture.runAsync(
-                        () -> jdbcTemplate.update("UPDATE music SET deleted_at = NULL"))
-                .join();
+        store.beforePut =
+                () -> CompletableFuture.runAsync(() -> jdbcTemplate.update("UPDATE music SET deleted_at = NULL"))
+                        .join();
 
         HttpResponse<String> response = upload(artist, validUpload(SONG));
 
@@ -318,7 +322,8 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 같은_아티스트의_업로드가_겹쳐도_곡은_셋을_넘지_않는다() throws Exception {
         assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
-        assertThat(upload(artist, validUpload(lameMp3("mpeg1-mono-60s"))).statusCode()).isEqualTo(201);
+        assertThat(upload(artist, validUpload(lameMp3("mpeg1-mono-60s"))).statusCode())
+                .isEqualTo(201);
 
         List<Integer> statuses = uploadTogether(lameMp3("mpeg1-stereo-56s"), lameMp3("mpeg1-mono-56s"));
 
@@ -333,6 +338,79 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(statuses).containsExactly(201, 201);
         assertThat(songCount()).isEqualTo(1L);
         assertThat(store.puts).hasSize(1);
+    }
+
+    @Test
+    void 삭제한_곡과_같은_파일은_새_곡으로_201이다() throws Exception {
+        HttpResponse<String> first = upload(artist, validUpload(SONG));
+        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+
+        HttpResponse<String> again = upload(artist, validUpload(SONG));
+
+        assertThat(again.statusCode()).isEqualTo(201);
+        assertThat(musicId(again)).isNotEqualTo(musicId(first));
+    }
+
+    @Test
+    void 다른_아티스트는_같은_파일을_올릴_수_있다() throws Exception {
+        assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
+        User other = newUser(UserRole.ARTIST, "upload-other@example.com");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, other.getId());
+
+        assertThat(upload(other, validUpload(SONG)).statusCode()).isEqualTo(201);
+        assertThat(songCount()).isEqualTo(2L);
+    }
+
+    @Test
+    void 아티스트가_아닌_요청은_한도를_넘게_보내도_403이다() throws Exception {
+        for (int attempt = 0; attempt < 11; attempt++) {
+            assertThat(upload(partner, brokenUpload()).statusCode()).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void 같은_아티스트의_앞_업로드가_잠금을_오래_잡으면_뒤_업로드는_저장_없이_503이다() throws Exception {
+        CountDownLatch storing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        store.beforePut = () -> {
+            if (first.getAndSet(false)) {
+                storing.countDown();
+                awaitRelease(release);
+            }
+        };
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<HttpResponse<String>> holding = executor.submit(() -> upload(artist, validUpload(SONG)));
+            try {
+                assertThat(storing.await(20, TimeUnit.SECONDS)).isTrue();
+
+                HttpResponse<String> refused = upload(artist, validUpload(lameMp3("mpeg1-mono-60s")));
+
+                assertThat(refused.statusCode()).isEqualTo(503);
+                assertThat(JSON.readTree(refused.body()).path("code").asString())
+                        .isEqualTo("MUSIC_UPLOAD_UNAVAILABLE");
+                assertThat(store.puts).isEmpty();
+            } finally {
+                release.countDown();
+            }
+            assertThat(holding.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(201);
+        }
+        assertThat(songCount()).isEqualTo(1L);
+    }
+
+    private static void awaitRelease(CountDownLatch release) {
+        try {
+            if (!release.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("시험이 저장 중인 업로드를 풀어 주지 않았다");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("저장 중인 업로드의 대기가 끊겼다", e);
+        }
+    }
+
+    private static String musicId(HttpResponse<String> response) {
+        return JSON.readTree(response.body()).path("musicId").asString();
     }
 
     /** 두 업로드를 동시에 보낸다. 둘 다 저장까지 오면 함께 지나가게 해, 잠금이 없으면 겹침이 드러난다. */
