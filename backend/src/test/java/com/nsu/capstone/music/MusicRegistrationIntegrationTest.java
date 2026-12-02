@@ -103,6 +103,22 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.contentTypes).containsEntry(certificateKey, "application/pdf");
     }
 
+    @Test
+    void 본인확인이_없는_아티스트의_등록_정보_제출은_403_IDENTITY_VERIFICATION_REQUIRED다() throws Exception {
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 403, "IDENTITY_VERIFICATION_REQUIRED");
+    }
+
+    private void assertRejected(HttpResponse<String> response, int status, String code) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
+        assertThat(registrationRow(musicId)).containsEntry("registration_number", null);
+        assertThat(store.puts).isEmpty();
+    }
+
     private HttpResponse<String> submit(User caller, String song, MultipartFormPartsTomcatIntegrationTest.Body body)
             throws IOException, InterruptedException {
         return submitRegistration(port, bearer(caller), song, body);

@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import com.nsu.capstone.verification.identity.RegistryMatchIdentity;
@@ -52,7 +53,11 @@ class CopyrightRegistrations {
     }
 
     private RegistryMatchIdentity.Named namedIdentity(UUID artistId) {
-        if (identities.registryMatchIdentity(artistId) instanceof RegistryMatchIdentity.Named named) {
+        RegistryMatchIdentity identity = identities.registryMatchIdentity(artistId);
+        if (identity instanceof RegistryMatchIdentity.NotVerified) {
+            throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
+        }
+        if (identity instanceof RegistryMatchIdentity.Named named) {
             return named;
         }
         throw new IllegalStateException("이름이 있는 본인확인이 없다");
