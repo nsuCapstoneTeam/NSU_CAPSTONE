@@ -13,6 +13,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import software.amazon.awssdk.regions.Region;
@@ -97,6 +98,11 @@ class MusicConfig {
     }
 
     @Bean
+    RegistryLookupQuota registryLookupQuota(StringRedisTemplate redis, Clock clock, MusicProperties properties) {
+        return new RegistryLookupQuota(redis, clock, properties.registry().hourlyLookupLimit());
+    }
+
+    @Bean
     CopyrightRegistrations copyrightRegistrations(
             IdentityVerifications identities,
             CopyrightRegistry registry,
@@ -104,6 +110,7 @@ class MusicConfig {
             MusicTable table,
             Clock clock,
             MusicRequestSlots slots,
+            RegistryLookupQuota lookups,
             MusicProperties properties) {
         // 등록증 상한은 이용허락서와 같은 서류 상한이다(04 §2.1·§3.1 모두 5MiB)
         return new CopyrightRegistrations(
@@ -114,7 +121,8 @@ class MusicConfig {
                 clock,
                 properties.writeWait(),
                 slots,
-                properties.license().maxSize().toBytes());
+                properties.license().maxSize().toBytes(),
+                lookups);
     }
 
     @Bean

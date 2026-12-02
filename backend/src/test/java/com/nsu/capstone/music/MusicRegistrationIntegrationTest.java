@@ -46,7 +46,9 @@ import tools.jackson.databind.json.JsonMapper;
             "music.registry.demo.registration-number=DEMO-C-2026-000001",
             "music.registry.demo.classification=음악",
             "music.registry.demo.title=봄비",
-            "music.registry.demo.holder-name=가상작곡가"
+            "music.registry.demo.holder-name=가상작곡가",
+            "user-request-limit.budgets.music.capacity=1000",
+            "user-request-limit.budgets.music.refill-every=PT1S"
         })
 class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
 
@@ -219,6 +221,20 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration("DEMO-C-2026-999999", PDF));
 
         assertRejected(response, 400, "COPYRIGHT_REGISTRATION_MISMATCH");
+    }
+
+    @Test
+    void 등록부_조회는_사용자당_1시간_10회이고_넘으면_Retry_After와_함께_429다() throws Exception {
+        var unknown = registration("DEMO-C-2026-999999", PDF);
+        for (int i = 0; i < 10; i++) {
+            assertThat(submit(artist, musicId, unknown).statusCode()).isEqualTo(400);
+        }
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 429, "TOO_MANY_REQUESTS");
+        // 시험 시계는 정각이라 창이 끝날 때까지 한 시간이 남았다
+        assertThat(response.headers().firstValue("Retry-After")).hasValue("3600");
     }
 
     private void assertRejected(HttpResponse<String> response, int status, String code) {

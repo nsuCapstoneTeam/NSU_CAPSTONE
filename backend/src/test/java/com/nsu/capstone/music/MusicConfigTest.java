@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
@@ -87,7 +88,8 @@ class MusicConfigTest {
                 .withBean(ArtistWriteAccess.class, () -> mock(ArtistWriteAccess.class))
                 .withBean(IdentityVerifications.class, () -> mock(IdentityVerifications.class))
                 .withBean(UuidV7Generator.class, () -> mock(UuidV7Generator.class))
-                .withBean(Clock.class, Clock::systemUTC);
+                .withBean(Clock.class, Clock::systemUTC)
+                .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class));
     }
 
     /** 설정 파일의 출시 기본값 그대로. */

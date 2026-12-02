@@ -35,6 +35,8 @@ class CopyrightRegistrations {
 
     private final long maxCertificateBytes;
 
+    private final RegistryLookupQuota lookups;
+
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
@@ -52,6 +54,8 @@ class CopyrightRegistrations {
         requireNotSuspended(song);
         EvidenceFormat format = certificateFormat(form.certificate());
         requireNumberUnused(artistId, songId, form.number());
+        // 형식이 틀리거나 앞 검사에 걸린 요청은 세지 않도록 조회 바로 앞에서 센다
+        lookups.count(artistId);
         RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
         Deadline deadline = Deadline.in(writeWait);
         return transactions.write(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {

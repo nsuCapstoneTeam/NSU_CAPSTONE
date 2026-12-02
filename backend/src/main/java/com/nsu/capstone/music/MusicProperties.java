@@ -53,7 +53,7 @@ record MusicProperties(
         }
     }
 
-    record Registry(Provider provider, Demo demo) {
+    record Registry(Provider provider, Demo demo, int hourlyLookupLimit) {
 
         enum Provider {
             /** 조회하지 않는다. */
