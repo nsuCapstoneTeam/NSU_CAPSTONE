@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.nsu.capstone.artist.profile.SavedArtistProfile;
@@ -148,6 +149,14 @@ class RecommendationViewTest {
         assertThat(shown.get(1).reasons())
                 .extracting(RecommendationView.Reason::text)
                 .contains("일정·지역·예산·공연 형태 조건을 모두 통과했습니다.");
+    }
+
+    @Test
+    void refusesToBuildAPartialResponseWhenAShownSongHasNoTrustProfile() {
+        StoredItem item = song("곡", 90);
+        trust.remove(artistOf(item));
+
+        assertThatThrownBy(this::view).isInstanceOf(IllegalStateException.class);
     }
 
     private RecommendationView view() {

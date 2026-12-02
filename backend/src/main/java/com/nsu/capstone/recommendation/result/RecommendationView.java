@@ -78,6 +78,10 @@ record RecommendationView(
 
     private static Item item(int rank, StoredItem stored, CurrentFacts now) {
         MusicFacts music = now.music().get(stored.revision().musicId());
+        TrustProfile trust = now.trust().get(music.artistId());
+        if (trust == null) {
+            throw new IllegalStateException("Trust Profile이 없는 아티스트의 곡이 있다: artistId " + music.artistId());
+        }
         return new Item(
                 rank,
                 music.musicId(),
@@ -89,6 +93,6 @@ record RecommendationView(
                 stored.similarity(),
                 ReasonTemplates.reasons(stored.passedConditions()),
                 stored.passedConditions(),
-                now.trust().get(music.artistId()));
+                trust);
     }
 }

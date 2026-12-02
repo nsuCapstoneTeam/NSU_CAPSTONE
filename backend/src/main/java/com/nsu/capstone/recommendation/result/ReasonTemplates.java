@@ -17,8 +17,6 @@ final class ReasonTemplates {
             EligibilityCondition.BUDGET_WITHIN_RANGE, "예산",
             EligibilityCondition.PERFORMANCE_TYPE_MATCHED, "공연 형태");
 
-    private ReasonTemplates() {}
-
     static List<RecommendationView.Reason> reasons(List<EligibilityCondition> passedConditions) {
         String passed = passedConditions.stream()
                 .filter(SPOKEN::containsKey)
