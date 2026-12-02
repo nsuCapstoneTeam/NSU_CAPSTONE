@@ -8,6 +8,8 @@ import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
@@ -19,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -37,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
@@ -418,6 +422,34 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, largest));
 
         assertThat(response.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void 가상_등록부와_일치하기_전에는_없던_COPYRIGHT_DEMO가_Trust_Profile에_생긴다() throws Exception {
+        assertThat(verificationsOf(artist)).noneMatch(item -> item.startsWith("COPYRIGHT"));
+
+        assertThat(submit(artist, musicId, registration(NUMBER, PDF)).statusCode())
+                .isEqualTo(200);
+
+        assertThat(verificationsOf(artist)).containsExactly("IDENTITY:null", "COPYRIGHT:DEMO");
+    }
+
+    /** 본인이 보는 Trust Profile의 verifications를 "type:provider"로 편 것 */
+    private List<String> verificationsOf(User owner) throws Exception {
+        String body = mockMvc.perform(get("/api/v1/artists/{artistId}/trust-profile", owner.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return JSON.readTree(body)
+                .path("verifications")
+                .valueStream()
+                .map(item -> item.path("type").asString() + ":"
+                        + (item.path("provider").isNull()
+                                ? "null"
+                                : item.path("provider").asString()))
+                .toList();
     }
 
     /** 곡 쓰기 잠금을 거치지 않고 그 곡에 등록번호를 남긴다. */

@@ -316,3 +316,4 @@ src/main/java/com/nsu/capstone/music/DemoCopyrightRegistry.java
 src/main/java/com/nsu/capstone/music/RegistryLookup.java
 src/main/java/com/nsu/capstone/music/RegistryLookupQuota.java
 src/main/java/com/nsu/capstone/music/RegistrySource.java
+src/main/java/com/nsu/capstone/music/MusicCopyrightVerificationSource.java

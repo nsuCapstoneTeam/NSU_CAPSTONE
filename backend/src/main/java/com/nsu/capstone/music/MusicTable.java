@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -91,6 +92,20 @@ class MusicTable {
                 .query(String.class)
                 .optional()
                 .map(ObjectKey::stored);
+    }
+
+    /** 아티스트마다 등록정보 일치가 남은 곡의 등록부. 중단하거나 삭제한 곡은 뺀다. 한 번의 조회로 읽는다. */
+    List<MatchedRegistry> findMatchedRegistries(Collection<UUID> artistIds) {
+        return jdbc.sql("""
+                        SELECT DISTINCT artist_id, registration_registry FROM music
+                        WHERE artist_id IN (:artistIds) AND registration_number IS NOT NULL
+                            AND suspended_at IS NULL AND deleted_at IS NULL
+                        """)
+                .param("artistIds", artistIds)
+                .query((rs, rowNum) -> new MatchedRegistry(
+                        rs.getObject("artist_id", UUID.class),
+                        RegistrySource.valueOf(rs.getString("registration_registry"))))
+                .list();
     }
 
     void recordRegistration(MusicTransactions.LockedMusicArtist artist, Registration registration) {
@@ -258,6 +273,9 @@ class MusicTable {
             UUID identityVerificationId,
             ObjectKey certificateKey,
             RegistrySource source) {}
+
+    /** 아티스트와, 그 아티스트의 곡이 일치한 등록부 하나 */
+    record MatchedRegistry(UUID artistId, RegistrySource source) {}
 
     /** 곡과 함께 올리는 이용허락서 하나 */
     record NewLicense(UUID id, ObjectKey key, ContentVerdict.License content) {}
