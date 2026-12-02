@@ -1,12 +1,17 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class UploadFormTest {
 
@@ -30,6 +35,32 @@ class UploadFormTest {
                         new MusicTitle("봄비"),
                         new RightsDeclaration(false, true, true, false, "v1"),
                         List.of(license)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "file",
+                "title",
+                "isCover",
+                "isOwnComposition",
+                "hasThirdPartyRights",
+                "isCollectivelyManaged",
+                "isRightsWarranted",
+                "rightsWarrantyVersion"
+            })
+    void 필수_파트가_빠지면_VALIDATION_ERROR다(String name) {
+        List<FormPart> parts = parts(texts()).stream()
+                .filter(part -> !part.name().equals(name))
+                .toList();
+
+        assertRejected(parts, ErrorCode.VALIDATION_ERROR);
+    }
+
+    private static void assertRejected(List<FormPart> parts, ErrorCode error) {
+        assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
+                .isInstanceOfSatisfying(
+                        BusinessException.class, e -> assertThat(e.getErrorCode()).isEqualTo(error));
     }
 
     /** 곡을 올릴 수 있는 텍스트 파트 */

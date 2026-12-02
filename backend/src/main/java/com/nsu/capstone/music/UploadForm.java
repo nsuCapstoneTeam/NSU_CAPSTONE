@@ -1,5 +1,7 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,13 +29,29 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
                 }
             }
         }
+        if (file == null) {
+            throw invalid();
+        }
         RightsDeclaration rights = new RightsDeclaration(
-                Boolean.parseBoolean(texts.get("isCover")),
-                Boolean.parseBoolean(texts.get("isOwnComposition")),
-                Boolean.parseBoolean(texts.get("hasThirdPartyRights")),
-                Boolean.parseBoolean(texts.get("isCollectivelyManaged")),
-                texts.get("rightsWarrantyVersion"));
+                Boolean.parseBoolean(required(texts, "isCover")),
+                Boolean.parseBoolean(required(texts, "isOwnComposition")),
+                Boolean.parseBoolean(required(texts, "hasThirdPartyRights")),
+                Boolean.parseBoolean(required(texts, "isCollectivelyManaged")),
+                required(texts, "rightsWarrantyVersion"));
+        required(texts, "isRightsWarranted");
         return new UploadForm(file, MusicTitle.of(texts.get("title")), rights, List.copyOf(licenses));
+    }
+
+    private static String required(Map<String, String> texts, String name) {
+        String value = texts.get(name);
+        if (value == null) {
+            throw invalid();
+        }
+        return value;
+    }
+
+    private static BusinessException invalid() {
+        return new BusinessException(ErrorCode.VALIDATION_ERROR);
     }
 
     /** 설정에서 오는 검사 기준 */
