@@ -3,10 +3,13 @@ package com.nsu.capstone.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,6 +18,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -118,21 +122,64 @@ class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
     }
 
     @Test
-    void 사용자_JWT는_관리자_포트에서_401이다() throws Exception {
-        mockMvc.perform(get(SUMMARY).with(adminPort()).header(HttpHeaders.AUTHORIZATION, bearer(partner)))
-                .andExpect(status().isUnauthorized());
+    void 사용자_JWT는_역할과_상관없이_관리자_포트에서_401이다() throws Exception {
+        for (User user : List.of(partner, newUser(UserRole.ARTIST, "artist@example.com"))) {
+            mockMvc.perform(get(SUMMARY).with(adminPort()).header(HttpHeaders.AUTHORIZATION, bearer(user)))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        }
     }
 
-    @Test
-    void 관리자_키는_인증이_필요한_사용자_API에서_401이다() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/me/event-partner-profile", "/api/v1/me/events"})
+    void 관리자_키는_인증이_필요한_사용자_API에서_401이다(String path) throws Exception {
         AdminTestKey key = issueKeyTo("octocat");
 
-        mockMvc.perform(get("/api/v1/me/event-partner-profile").header(HttpHeaders.AUTHORIZATION, key.bearer()))
+        mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, key.bearer()))
                 .andExpect(status().isUnauthorized());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Basic b2N0b2NhdDpzZWNyZXQ=", "Bearer ", "Bearer", "nsuadm_without_scheme"})
+    @ValueSource(strings = {"", "/evidence-events", "/external-account-events"})
+    void 공개_포트의_세_경로는_누가_불러도_본문_없는_404이고_접속기록이_없다(String suffix) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        mockMvc.perform(get(SUMMARY + suffix))
+                .andExpect(status().isNotFound())
+                .andExpect(content().string(""));
+        for (String authorization : List.of(key.bearer(), bearer(partner))) {
+            mockMvc.perform(get(SUMMARY + suffix).header(HttpHeaders.AUTHORIZATION, authorization))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().string(""));
+        }
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM admin_access_records", Long.class))
+                .isZero();
+    }
+
+    /** 검사 순서에서 키 인증이 경로, 메서드, 경로 변수보다 앞이다(계약 12 §1.4). */
+    @ParameterizedTest
+    @CsvSource({
+        "GET, /api/admin/v1/unknown",
+        "POST, /api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60",
+        "GET, /api/admin/v1/artists/1-2-3-4-5"
+    })
+    void 키_없는_요청은_없는_경로와_메서드와_틀린_ID에서도_401이다(String method, String path) throws Exception {
+        mockMvc.perform(request(HttpMethod.valueOf(method), path).with(adminPort()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Basic b2N0b2NhdDpzZWNyZXQ=",
+                "Bearer ",
+                "Bearer",
+                "nsuadm_without_scheme",
+                "Bearer without-prefix-0123456789012345678901234567890",
+                "Bearer nsuadm_012345678901234567890123456789012345678901"
+            })
     void Bearer_키가_아닌_Authorization_값은_401이다(String authorization) throws Exception {
         mockMvc.perform(get(SUMMARY).with(adminPort()).header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isUnauthorized())
@@ -169,19 +216,18 @@ class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/users/me", "/actuator/health", "/v3/api-docs"})
+    @ValueSource(
+            strings = {
+                "/api/v1/users/me",
+                "/api/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60/trust-profile",
+                "/actuator/health",
+                "/v3/api-docs"
+            })
     void 관리자_포트의_관리자_경로_밖은_키가_있으면_403이고_없으면_401이다(String path) throws Exception {
         AdminTestKey key = issueKeyTo("octocat");
 
         mockMvc.perform(get(path).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get(path).with(adminPort())).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void 공개_포트로_온_관리자_경로는_본문_없는_404다() throws Exception {
-        mockMvc.perform(get(SUMMARY))
-                .andExpect(status().isNotFound())
-                .andExpect(content().string(""));
     }
 }
