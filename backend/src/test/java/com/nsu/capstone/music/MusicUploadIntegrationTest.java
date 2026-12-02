@@ -173,8 +173,7 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
         HttpResponse<String> response = upload(unverified, brokenUpload());
 
-        // shortcut: IDENTITY_VERIFICATION_REQUIRED는 NSU-128이 ErrorCode에 넣는다. 그 머지 뒤 이 코드로 바꾼다
-        assertError(response, 403, "ACCESS_DENIED");
+        assertError(response, 403, "IDENTITY_VERIFICATION_REQUIRED");
     }
 
     @Test

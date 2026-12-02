@@ -74,7 +74,9 @@ class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationT
     void 본인확인_전_아티스트의_30MiB_업로드는_403을_받고_한도를_넘으면_429를_받는다() throws Exception {
         User unverified = newUser(UserRole.ARTIST, "prebody-unverified@example.com");
 
-        assertThat(upload(unverified).statusCode()).isEqualTo(403);
+        HttpResponse<String> first = upload(unverified);
+        assertThat(first.statusCode()).isEqualTo(403);
+        assertThat(first.body()).contains("\"IDENTITY_VERIFICATION_REQUIRED\"");
         assertThat(upload(unverified).statusCode()).isEqualTo(429);
     }
 

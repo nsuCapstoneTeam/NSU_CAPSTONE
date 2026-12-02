@@ -148,9 +148,8 @@ class MusicUploads {
     /** 본문을 읽기 전에 확인해, 올릴 수 없는 계정은 임시 파일을 만들지 않는다. */
     private void requireVerifiedArtist(UUID artistId) {
         requireActiveArtist(artistId);
-        // shortcut: 본인확인이 없어도 ACCESS_DENIED로 닫아 둔다, NSU-128이 IDENTITY_VERIFICATION_REQUIRED를 넣으면 바꾼다
         if (!identities.isVerifiedArtist(artistId)) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+            throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
         }
     }
 
