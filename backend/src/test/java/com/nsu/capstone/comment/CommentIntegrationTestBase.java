@@ -19,10 +19,17 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
 /** 행사 댓글(10 행사 댓글 API) 통합 테스트의 공통 도구. 댓글이 사용자와 행사를 참조하므로 끝날 때마다 지운다. */
+@TestPropertySource(
+        properties = {
+            // 한 계정으로 댓글을 많이 쓰는 테스트가 요청 한도에 걸리지 않게 넉넉히 둔다
+            "user-request-limit.budgets.comment.capacity=1000",
+            "user-request-limit.budgets.comment.refill-every=PT1S"
+        })
 abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
 
     @Autowired
