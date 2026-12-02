@@ -168,6 +168,16 @@ class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/users/me", "/actuator/health", "/v3/api-docs"})
+    void 관리자_포트의_관리자_경로_밖은_키가_있으면_403이고_없으면_401이다(String path) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        mockMvc.perform(get(path).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(path).with(adminPort())).andExpect(status().isUnauthorized());
+    }
+
     @Test
     void 공개_포트로_온_관리자_경로는_본문_없는_404다() throws Exception {
         mockMvc.perform(get(SUMMARY))
