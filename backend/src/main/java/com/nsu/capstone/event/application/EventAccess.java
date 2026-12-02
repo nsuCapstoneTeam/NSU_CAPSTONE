@@ -131,6 +131,10 @@ public class EventAccess {
                 : Optional.empty();
         Event event = owned.or(() -> events.findByIdAndDeletedAtIsNull(eventId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+        // 두 조회 사이에 커밋된 자기 행사다. 잠그지 않은 행으로는 쓰지 않는다
+        if (operation.locksRow() && owned.isEmpty() && event.getEventPartnerId().equals(userId)) {
+            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
+        }
         operation.admit(event, userId, seat, clock);
         return event;
     }

@@ -239,6 +239,26 @@ class EventAccessTest {
     }
 
     @Test
+    @DisplayName("잠금 조회가 놓친 등록자의 수정·취소·삭제는 잠그지 않은 행으로 진행하지 않고 404다")
+    void ownerWhoseLockingQueryMissedTheEventIsNotFound() {
+        EventRepository repository = mock(EventRepository.class);
+        Event event = event(PUBLIC, false);
+        // 두 조회 사이에 행사가 커밋된 경우다
+        when(repository.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER))
+                .thenReturn(Optional.empty());
+        when(repository.findByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
+        EventAccess access = new EventAccess(repository, (e, v) -> false, BEFORE_START);
+
+        for (Operation operation : new Operation[] {UPDATE, CANCEL, DELETE}) {
+            assertThatThrownBy(() -> access.load(event.getId(), OWNER, operation))
+                    .as("%s", operation)
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(EVENT_NOT_FOUND));
+        }
+    }
+
+    @Test
     @DisplayName("없거나 삭제한 행사는 어느 연산이든 404다")
     void missingEventIsNotFoundForEveryOperation() {
         EventRepository repository = mock(EventRepository.class);
