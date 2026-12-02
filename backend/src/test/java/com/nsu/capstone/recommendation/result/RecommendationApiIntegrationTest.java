@@ -14,6 +14,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.event.domain.EventType;
+import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.event.domain.MusicConditions;
+import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
@@ -30,16 +34,26 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(02 §1~§5). 곡 표는 NSU-89 전이라 대역을 둔다. */
 class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
@@ -57,6 +71,12 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     /** 매핑 버전이 검증되기 전이라 AI까지 가는 시험만 관문을 연다. */
     @MockitoSpyBean
     private MappingGate mappingGate;
+
+    @Autowired
+    private ResultTable results;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
@@ -303,6 +323,61 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT music_id::text || ':' || rank FROM recommendation_result_items", String.class))
                 .containsExactly(kept + ":1");
+    }
+
+    /** 두 요청이 모두 AI 전 검사를 지난 뒤 저장한다(ADR recommendation_generation/00 §13.1). */
+    @Test
+    void letsOnlyOneOfTwoRequestsRankingTogetherTakeTheLastTurnOfTheDay() throws Exception {
+        String first = registeredId(validBody());
+        String second = registeredId(validBody());
+        UUID earlier = UUID.fromString(registeredId(validBody()));
+        for (int hoursAgo = 4; hoursAgo >= 1; hoursAgo--) {
+            seedResult(earlier, NOW.minus(Duration.ofHours(hoursAgo)));
+        }
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        CyclicBarrier bothRanking = new CyclicBarrier(2);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            meet(bothRanking);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
+            Future<Integer> one = requests.submit(() -> statusOfGenerating(first));
+            Future<Integer> other = requests.submit(() -> statusOfGenerating(second));
+
+            assertThat(List.of(one.get(30, TimeUnit.SECONDS), other.get(30, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 429);
+        }
+        assertThat(savedResults()).isEqualTo(5);
+    }
+
+    private int statusOfGenerating(String eventId) throws Exception {
+        return generate(eventId).andReturn().getResponse().getStatus();
+    }
+
+    private static void meet(CyclicBarrier barrier) throws IOException, InterruptedException {
+        try {
+            barrier.await(10, TimeUnit.SECONDS);
+        } catch (BrokenBarrierException | TimeoutException missed) {
+            throw new IOException("두 요청이 AI 호출에서 만나지 못했다", missed);
+        }
+    }
+
+    /** 곡이 없는 결과 한 건을 그 시각에 만든 것으로 저장한다. */
+    private void seedResult(UUID eventId, Instant createdAt) {
+        ResultDraft draft = new ResultDraft(
+                uuidV7Generator.generate(),
+                eventId,
+                partner.getId(),
+                new MusicConditions(EventType.CONCERT, List.of(Genre.POP), null, null, null),
+                "a concert song",
+                1,
+                new EventFingerprint("a".repeat(64)),
+                Ranking.empty());
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> results.insert(draft, createdAt));
     }
 
     private ResultActions generate(String eventId) throws Exception {

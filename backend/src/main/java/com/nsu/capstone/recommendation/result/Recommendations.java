@@ -108,6 +108,7 @@ class Recommendations {
 
     private StoredResult save(ResultDraft draft) {
         return new TransactionTemplate(transactions).execute(status -> {
+            quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
             // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
             Ranking ranking = draft.ranking();
             Ranking stillActive = ranking.retainActive(catalog.facts(ranking.musicIds()));
