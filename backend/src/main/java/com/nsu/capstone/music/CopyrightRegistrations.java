@@ -126,11 +126,13 @@ class CopyrightRegistrations {
     /** 등록부를 조회해, 곡과 본인확인 이름에 맞는 레코드를 돌려준다. */
     private RegistryLookup.Found matchedRecord(
             RegistrationNumber number, MusicTable.OwnSong song, RegistryMatchIdentity.Named identity) {
-        if (registry.lookup(number) instanceof RegistryLookup.Found found
-                && RegistryMatch.isMatched(
-                        found.record(), new MusicTitle(song.view().title()), identity.name())) {
-            return found;
-        }
-        throw new BusinessException(ErrorCode.COPYRIGHT_REGISTRATION_MISMATCH);
+        return switch (registry.lookup(number)) {
+            case RegistryLookup.Found found
+            when RegistryMatch.isMatched(
+                    found.record(), new MusicTitle(song.view().title()), identity.name()) -> found;
+            case RegistryLookup.Found _, RegistryLookup.NotFound _ ->
+                throw new BusinessException(ErrorCode.COPYRIGHT_REGISTRATION_MISMATCH);
+            case RegistryLookup.Unavailable _ -> throw new BusinessException(ErrorCode.COPYRIGHT_REGISTRY_UNAVAILABLE);
+        };
     }
 }

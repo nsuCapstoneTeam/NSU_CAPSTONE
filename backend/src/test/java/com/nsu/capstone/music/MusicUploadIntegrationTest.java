@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.verification.identity.IdentityFixtures;
 import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.security.MessageDigest;
@@ -451,6 +452,23 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
                 .isZero();
+    }
+
+    @Test
+    void 등록부를_설정하지_않은_서버의_등록_정보_제출은_503이고_등록증을_올리지_않는다() throws Exception {
+        User named = newUser(UserRole.ARTIST, "upload-registry-none@example.com");
+        IdentityFixtures.recordMockVerification(jdbcTemplate, uuidV7Generator, named.getId(), "가상작곡가");
+        String musicId = JSON.readTree(upload(named, validUpload(SONG)).body())
+                .path("musicId")
+                .asString();
+        store.reset();
+
+        HttpResponse<String> response = MusicRequests.submitRegistration(
+                port, bearer(named), musicId, MusicRequests.registration("DEMO-C-2026-000001", PDF));
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo("COPYRIGHT_REGISTRY_UNAVAILABLE");
+        assertThat(store.puts).isEmpty();
     }
 
     private HttpResponse<String> upload(User caller, MultipartFormPartsTomcatIntegrationTest.Body body)
