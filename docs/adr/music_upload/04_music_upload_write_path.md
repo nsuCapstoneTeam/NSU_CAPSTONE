@@ -25,7 +25,7 @@
 | MP3 길이 | 프레임 머리와 ID3v2 태그 머리를 직접 읽고 프레임을 하나씩 따라가며 샘플 수를 정수로 더한다. Tika는 형식 판별(`tika-core`)에만 쓴다. ADR 00의 "Tika `Mp3Parser`" 구현 방법을 보정한다(§10) |
 | 요청 한도 | 두 엔드포인트에 `@UserRequestLimit(RequestBudget.MUSIC)`(Redis 장애 때 메모리 카운터). 등록부 조회 1시간 10회는 그와 별도다 |
 | 계약에 더한 오류 코드 | 등록 정보 제출의 대기 상한 초과 `503 COPYRIGHT_REGISTRATION_BUSY` 하나. 계약 04가 이미 정한 곡 오류 코드와 함께 `ErrorCode`에 넣는다(Consequences). 업로드의 `MUSIC_UPLOAD_UNAVAILABLE`과 나눈 이유는 화면 처리가 달라서다. 업로드 `503`은 화면이 자동으로 다시 보내고(04 §2.3), 등록 정보 제출은 다시 낼 때마다 등록부 조회 횟수를 써서 자동으로 다시 보내지 않는다. 이름은 기존 `EXTERNAL_ACCOUNT_BUSY`·`ARTIST_PROFILE_BUSY`·`ARTIST_SCHEDULE_BUSY`를 따른다 |
-| 사람 판단 | Malware Scan 범위, 본문을 읽기 전 거절의 응답 전달(§11, 결정 대기) |
+| 사람 판단 | Malware Scan은 후속 이슈로 붙인다(§11.1). 본문을 읽기 전 거절의 응답은 `max-swallow-size` 40MB로 전달한다(§11.2). 둘 다 2026-12-02 사용자 결정 |
 
 ## 2. 사용 예시 (호출자 시점)
 
@@ -204,6 +204,7 @@ MusicView view = transactions.write(scope -> {
 | `spring.servlet.multipart.file-size-threshold` | `0B`(기본값) | 파일을 힙에 올리지 않는다 |
 | `server.tomcat.max-part-count` | `20`(기본 50) | 정상 요청은 이용허락서를 뺀 파트 8개 + 이용허락서 최대 5개다. 이용허락서 상한(설정값)을 올리면 이 값과 요청 상한 36MiB도 함께 고친다 |
 | `server.tomcat.max-part-header-size` | `2KB`(기본 512B) | 긴 한글 파일 이름(UTF-8 3바이트)이 기본값에 걸리지 않게 한다 |
+| `server.tomcat.max-swallow-size` | `40MB`(기본 2MB. Boot의 MB는 MiB) | 요청 상한 36MiB보다 크다. 본문을 읽기 전에 거절해도 Tomcat이 남은 본문을 읽어 버린 뒤 닫아 응답이 전달된다(§11.2) |
 | `server.tomcat.max-http-form-post-size` | `64KB`(그대로) | Tomcat은 multipart의 텍스트 파트 합계에도 이 값을 쓴다. 넘으면 `400 VALIDATION_ERROR`(§7.4) |
 | 앞단 nginx(NSU-129) | 업로드 두 경로만 별도 location에서 `client_max_body_size 37m`. 그 밖 `/api/`는 `1m` 그대로(request_body_limit/00 Decision 9) | `1m`이면 1MiB가 넘는 음원이 nginx의 HTML `413`으로 막힌다. `37m`이면 36MiB 초과도 앱이 `413`으로 답한다 |
 
@@ -300,7 +301,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 11 조회, 12 대조 | `CopyrightRegistry`, `RegistryMatch` | 후 | `503`, `400` |
 | 13 쓰기 허가, 트랜잭션 | 잠금 → 4·7·9 다시 읽기 → put → UPDATE | 후 | `404`·`409`·`503 COPYRIGHT_REGISTRATION_BUSY` |
 
-- 본문을 읽기 전의 거절(`401`·`403`·`429`·`503`)은 응답이 브라우저에 닿지 않을 수 있다. §11.2에서 정한다.
+- 본문을 읽기 전의 거절(`401`·`403`·`429`·`503`)도 Tomcat이 남은 본문을 40MB까지 읽어 버린 뒤 연결을 닫으므로 응답이 브라우저에 닿는다(§11.2). 응답은 업로드를 다 보낸 뒤에 나온다.
 - 업로드의 2-1이 파싱보다 먼저라, 본인확인을 하지 않은 계정은 임시 파일을 만들지 않는다. 등록 정보 제출은 계약이 파트 검증(5)을 본인확인(6)보다 먼저 두어서 파싱한 뒤 본다.
 
 ## 9. 등록부 조회와 요청 한도
@@ -349,9 +350,11 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 ## 11. 사람 판단 두 가지
 
-2026-12-02 18:49 지휘 세션(nsu-command)에 물었다. 답이 오면 이 절을 고친다.
+2026-12-02 18:49 지휘 세션(nsu-command)에 물었고, 20:18 사용자가 두 가지 모두 권장안으로 정했다.
 
-### 11.1 Malware Scan(SSOT `SEC-118`)의 MVP 범위 — 결정 대기
+### 11.1 Malware Scan(SSOT `SEC-118`)의 MVP 범위 — (가) 후속 이슈
+
+**결정**: NSU-89는 바이러스 검사를 하지 않는다. 아래 "지금 방어"로 시연하고, 바이러스 검사는 후속 Linear 이슈로 붙인다. 붙이는 시점은 "허용 목록 밖 사용자가 올릴 수 있게 되기 전"과 "사람이 서류 원본을 여는 기능(`ADMIN-096`·NSU-104)을 열기 전" 중 먼저 오는 때다. 둘 다 그 전에는 열지 않는다(필수 선행). 후속 이슈와 SSOT `SEC-118` 초안 리비전은 지휘 세션이 올린다. 방식((나) ClamAV, (다) GuardDuty)은 배포 환경(NSU-129)이 정해진 뒤 후속 이슈에서 고른다.
 
 계약 04 §2.1은 "Malware Scan의 방식과 MVP 적용 범위는 NSU-89 구현 때 정한다"고 넘겼다.
 
@@ -362,7 +365,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | (다) GuardDuty Malware Protection for S3 | 배포 때. 비동기 검사, 유료(미국 동부 GB당 $0.09, 계정·리전당 월 1,000건·1GB 무료) |
 | (라) 외부 검사 API | 제외(아래 표) |
 
-- (가)는 승인된 SSOT `SEC-118`(최종 승인 v1.17.1)이 "최소 적용"으로 정한 Malware Scan의 시점을 늦춘다. (가)로 정하면 SSOT에 초안 리비전으로 기록하고 Human Confirm을 받는다.
+- (가)는 승인된 SSOT `SEC-118`(최종 승인 v1.17.1)이 "최소 적용"으로 정한 Malware Scan의 시점을 늦춘다. 그래서 SSOT에 초안 리비전으로 적용 시점을 기록하고 Human Confirm을 받는다.
 
 **검사를 끼울 자리**: 어느 안이든 측정 단계(§8, 잠금 밖, 쓰기 허가 전)다. `ContentVerdict`에 결과를 더하고, 보고 순서는 계약을 고칠 때 정한다. 이 자리에 두면 검사가 DB 연결과 잠금을 잡지 않는다.
 
@@ -375,12 +378,16 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | Hybrid Analysis | 제외 | 샌드박스 행위 분석용이다. 공유 약관을 확인하지 못했다 |
 | Virushee | 제외 | 도메인이 응답하지 않는다 |
 
-### 11.2 본문을 읽기 전 거절의 응답 전달 — 결정 대기
+### 11.2 본문을 읽기 전 거절의 응답 전달 — (나) `max-swallow-size` 상향
 
 - 사실: Tomcat은 읽지 않은 본문을 `max-swallow-size`(기본 2MiB)까지만 읽어 버리고 연결을 닫는다. Tomcat 문서는 이때 클라이언트가 응답을 보기 어렵다고 적고, RFC 9112 §9.6도 연결을 닫을 때 클라이언트가 응답을 읽기 전에 지워질 수 있다고 적는다.
 - 그래서 2MiB가 넘는 업로드가 §8의 "본문 전" 단계에서 거절되면, 브라우저는 `401`·`403`·`429`·`503` 대신 네트워크 오류를 볼 수 있다. 가장 흔한 경우는 Access Token 만료(30분, 07 계약)다. 10MiB·36MiB 상한 초과의 `413`도 같은 이유로 끊길 수 있다.
 - 선택지: (가) 서버는 그대로, 프론트가 사전 확인 (나) `server.tomcat.max-swallow-size`를 업로드 최대 크기 이상(예: 40MB)으로 올림 + 프론트 사전 확인 권장 (다) 음악 경로에서만 앱이 본문을 읽어 버림 (라) eager 파싱(이미 버림, 아래 Rejected).
-- 권장은 (나)다. 설정 한 줄로 Spring Security의 `401`을 포함한 모든 거절이 전달되고, 프론트의 기존 `401` 재발급 흐름이 업로드에도 작동한다. nginx 뒤에서는 그 밖 `/api/`의 1MiB 상한이 먼저 막으므로, 2MiB가 넘는 본문이 Tomcat에 닿는 곳은 업로드 두 경로(§7.1의 별도 location)뿐이다. (나)로 정해지면 request_body_limit/00의 "2MiB 기본값 유지"를 고치고 프론트 공지를 보낸다.
+- **결정 (나)**: `server.tomcat.max-swallow-size`를 `40MB`로 올린다(`config/web.properties`, §7.1). 설정 한 줄로 Spring Security의 `401`을 포함한 모든 거절이 전달되고, 프론트의 기존 `401` 재발급 흐름이 업로드에도 작동한다.
+- 영향 범위: nginx 뒤에서는 그 밖 `/api/`의 1MiB 상한이 먼저 막으므로, 2MiB가 넘는 본문이 Tomcat에 닿는 곳은 업로드 두 경로(§7.1의 별도 location)뿐이다. 버리는 바이트는 힙에 쌓이지 않는다. 거절된 업로드 하나는 본문을 다 받을 때까지 워커 스레드 하나를 쓴다. nginx가 본문을 먼저 받아 두므로 서버 안 전송이라 짧다.
+- 프론트의 사전 확인(본인확인 상태로 [올리기] 버튼 막기, 업로드 직전 토큰 갱신)은 권장이다. 거절될 업로드를 보내지 않아 사용자 시간을 아낀다(계약 04 §2.3 "화면이 할 일"). 프론트 공지는 지휘 세션이 올린다.
+- request_body_limit/00 Decision 4의 "2MiB 기본값 유지"를 고쳤다.
+- 테스트(§13): 실제 Tomcat에서 토큰 없는 30MiB 업로드가 연결 끊김이 아니라 `401` 응답을 받는다. 본인확인 전 아티스트의 30MiB 업로드도 `403`을 받는다.
 
 ## 12. 후속 이슈가 따를 규칙
 
@@ -397,7 +404,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 | 대상 | 경우 |
 |---|---|
-| 본문 전 거절 | 실제 Tomcat에서 본인확인 전 아티스트가 업로드하면 `403`이고 임시 디렉터리에 파일이 생기지 않는다. `401`·`429`도 같다 |
+| 본문 전 거절 | 실제 Tomcat에서 본인확인 전 아티스트가 업로드하면 `403`이고 임시 디렉터리에 파일이 생기지 않는다. `401`·`429`도 같다. 본문이 30MiB여도 클라이언트가 연결 끊김이 아니라 그 응답을 받는다(§11.2) |
 | 업로드 밖 multipart | 업로드가 아닌 경로(공개 `GET`, OAuth 콜백 포함)에 chunked multipart를 보내면 인증보다 먼저 `415`이고, 임시 파일이 생기지 않고 파트로 파싱하지 않는다(request_body_limit/00 인계 기준) |
 | 매핑 대조 | multipart를 받는 매핑과 `@MultipartEndpoint`가 다르면 실패한다. 하나를 지우면 빨간불인지 변이로 확인한다 |
 | 필터 전제 | 업로드 요청이 컨트롤러에 닿기 전에 어느 필터도 `getParameter*`를 부르지 않는다(실제 Tomcat, 파싱 횟수 확인) |
@@ -429,7 +436,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 01 §4.3 | `COPYRIGHT`의 곡 조건에 "삭제하지 않은" |
 | 02 §2.5 | 원본 형식 문장에 "지금은 MP3만, M4A는 NSU-190 뒤" |
 | music_upload/00·01 | 00은 머리말에 적은 보정. 01 표의 `COPYRIGHT` 조건에 "삭제하지 않은" |
-| request_body_limit/00 | 업로드 두 경로의 예외(Decision 5), nginx 별도 location(Decision 9), multipart 켬(현재 상태 표) |
+| request_body_limit/00 | `max-swallow-size` 40MB(Decision 4), 업로드 두 경로의 예외(Decision 5), nginx 별도 location(Decision 9), multipart 켬(현재 상태 표) |
 | logging/00 | multipart를 켠 이행 기록과 AC3 테스트 대체 |
 | user_request_limit/00 | 한도 표에 `MUSIC` |
 
@@ -437,6 +444,9 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 | 대상 | 고칠 것 |
 |---|---|
+| SSOT `SEC-118` | 초안 리비전으로 Malware Scan 적용 시점을 적는다(§11.1). Human Confirm 대상 |
+| Linear 후속 이슈 | 업로드 파일 Malware Scan(§11.1) |
+| Slack `#dev` 프론트 공지 | 업로드 전 사전 확인 권장(§11.2) |
 | SSOT `AI-034`·`STORAGE-103` | 고치지 않는다. 요구사항(MP3·M4A)은 그대로이고 구현을 NSU-89(MP3)와 NSU-190(M4A)으로 나눴다(2026-12-02 사용자 결정). 그 사이 M4A는 `400 UNSUPPORTED_AUDIO_FORMAT`이다 |
 | Linear NSU-89 | 범위·AC: "MP3만(M4A는 NSU-190)", "통과한 파일은 revision 1을 `PROCESSING`으로 저장한다. AI 임베딩 요청은 NSU-63" |
 | Linear NSU-63 | AC: "NSU-89가 저장한 `PROCESSING` revision을 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다", "원본 읽기 메서드와 `GetObject` 권한을 더한다". revision 저장은 NSU-89가 한다 |
@@ -477,7 +487,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 메모리·디스크 | 임시 파일 ≤ 파싱 자리 × 36MiB | 동시 요청 수 × 36MiB | 채택안과 같다 |
 | 확장성 | 새 업로드 API는 애너테이션 하나 | 차이 없음 | 서블릿 매핑을 손으로 늘린다 |
 | 운영 부담 | 필터 한 곳 | 파싱 실패 분류를 `GlobalExceptionHandler`(강석윤 님 파일)에 넣어야 한다 | Security·로그 필터·OpenAPI가 두 서블릿을 함께 다뤄야 한다 |
-| 사용자 경험 | 본문 전 거절은 연결이 끊길 수 있다(§11.2) | 본인확인 `403`은 업로드 뒤 전달된다. `401`·역할 `403`·`429`는 그대로 끊긴다 | 채택안과 같다 |
+| 사용자 경험 | 본문 전 거절도 `max-swallow-size` 40MB로 응답이 전달된다(§11.2) | 본인확인 `403`은 업로드 뒤 전달된다. `401`·역할 `403`·`429`는 그대로 끊긴다 | 채택안과 같다 |
 | 구현량 | 필터 분기, 어댑터 | 가장 적다 | 서블릿 등록, 보안·문서 설정 |
 
 ### 커밋 결과는 허용 목록으로 가른다

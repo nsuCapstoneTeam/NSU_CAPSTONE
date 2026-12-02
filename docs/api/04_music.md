@@ -133,7 +133,7 @@ Content-Type: multipart/form-data; boundary=...
 - 이용허락서는 `licenseFiles` 이름의 파트를 파일 수만큼 반복해 보낸다.
 - 서버는 이용허락서에 적힌 이용 기간을 읽거나 저장하지 않는다. 허락 만료·철회는 권리자나 아티스트가 알려 오면 NSU-104의 즉시 중단 절차로 멈춘다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 6절).
 - **서버는 검증만 한다.** 서버는 동의 문구 버전, 아티스트가 고른 커버곡·직접 작사·작곡·신탁곡 여부(MVP에서 거절, SSOT v1.18 초안, 팀 확인 전), 이용허락서 첨부 여부·개수, 파일 형식·크기만 확인한다. 서류의 진위, 서명한 사람의 권한, 허락 범위는 판단하지 않고 사람이 심사하지도 않는다. 권리 문제는 신고가 오면 NSU-104 절차로 처리한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md)).
-- 위 "만"은 권리 검증의 범위다. 이용허락서·등록증 파일에도 SSOT `SEC-118`의 보안 검사(File Type Validation, Malware Scan 등)를 적용한다. Malware Scan의 방식과 MVP 적용 범위는 NSU-89 구현 때 정한다.
+- 위 "만"은 권리 검증의 범위다. 이용허락서·등록증 파일에도 SSOT `SEC-118`의 보안 검사(File Type Validation, Malware Scan 등)를 적용한다. Malware Scan은 NSU-89에서 하지 않고 후속 이슈로 붙인다(2026-12-02 사용자 결정, SSOT `SEC-118` 초안 리비전). 붙이는 시점은 허용 목록 밖 사용자가 올릴 수 있게 되기 전과 사람이 서류 원본을 여는 기능을 열기 전 중 먼저 오는 때다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §11.1).
 - **곡은 실명 본인확인을 마친 아티스트(`VERIFIED_ARTIST`)만 올린다(2026-11-05 결정).** 침해 신고가 왔을 때 책임을 물을 실명이 남게 하기 위해서다. 본인확인은 NSU-105가 만든다. 시연에서는 PortOne + NHN KCP 테스트 채널로 본인확인한 계정(출처 `SANDBOX`)과, 팀이 시드 스크립트로만 만든 Mock 본인확인 계정이 통과한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절).
 - 파일 이름과 `Content-Type`은 판정에 쓰지 않는다. 형식은 파일 내용으로 판별한다(§2.2).
 
@@ -209,6 +209,8 @@ Content-Type: multipart/form-data; boundary=...
 - 메타데이터 1바이트만 바꾸거나 다시 인코딩해 SHA-256이 바뀐 파일은 이 기록으로 막지 못한다. 상용화 전 1순위인 오디오 지문 검사로 막는다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)).
 
 **화면이 할 일**
+- (권장) 올리기 전에 본인확인 상태(`GET /api/v1/me/identity-verification`)를 보고, 본인확인 전이면 [올리기] 버튼을 막는다. Access Token 만료가 가까우면 올리기 직전에 먼저 다시 받는다. 거절될 업로드를 보내지 않아 사용자 시간을 아낀다. 서버는 파일을 읽기 전에 거절해도(`401`·`403`·`429`·`503`) 응답을 전달하지만, 그 응답은 업로드를 다 보낸 뒤에 나온다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §11.2).
+- `401`은 기존 흐름대로 토큰을 다시 받은 뒤 같은 입력으로 다시 보낸다.
 - 응답을 받기 전에는 다시 보내지 않는다. [올리기] 버튼을 막는다.
 - 응답을 받지 못했거나 `5xx`(`503 MUSIC_UPLOAD_UNAVAILABLE` 포함)를 받으면 같은 파일과 같은 입력으로 다시 보낸다. 간격을 늘려 가며(1초, 2초, 4초) 3번까지만 보낸다.
 - `429 TOO_MANY_REQUESTS`는 `Retry-After`가 지난 뒤 같은 입력으로 다시 보낸다.
