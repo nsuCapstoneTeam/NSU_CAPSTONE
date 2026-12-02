@@ -102,6 +102,16 @@ class UploadPolicyTest {
         assertThat(decision).isEqualTo(new UploadDecision.ReturnExisting(existing.musicId()));
     }
 
+    @Test
+    void 이용허락서는_보낸_순서가_달라도_같은_입력이다() {
+        ExistingUpload existing = new ExistingUpload(UUID.randomUUID(), fingerprint("봄비", "aa", "bb"));
+
+        UploadDecision decision =
+                policy.decide(Optional.of(existing), false, 1, fingerprint("봄비", "bb", "aa"), ACCEPTED);
+
+        assertThat(decision).isEqualTo(new UploadDecision.ReturnExisting(existing.musicId()));
+    }
+
     static Stream<UploadFingerprint> 다른_입력() {
         MusicTitle title = new MusicTitle("봄비");
         RightsDeclaration rights = new RightsDeclaration(false, true, true, false, "v1");
