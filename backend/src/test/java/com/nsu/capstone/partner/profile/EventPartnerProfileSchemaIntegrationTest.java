@@ -30,6 +30,12 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
     }
 
     @Test
+    void 지역_코드_CHECK는_하한이_1이_아닌_배열을_거절한다() {
+        assertRejectedBy("ck_event_partner_profiles_region_codes", "ARRAY[]::varchar[]", "'[0:1]={11,26}'::varchar[]");
+        assertRejectedBy("ck_event_partner_profiles_region_codes", "ARRAY[]::varchar[]", "'[2:2]={11}'::varchar[]");
+    }
+
+    @Test
     void 행사_종류_CHECK는_2차원_배열을_거절한다() {
         assertRejected("ARRAY[['CONCERT','WEDDING']]", "ARRAY[]::varchar[]");
     }
