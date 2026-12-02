@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Part;
 import java.io.IOException;
@@ -8,15 +9,27 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Stream;
+import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.FileSizeLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.SizeLimitExceededException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 /** multipart 요청의 파트를 읽는다(ADR music_upload/04 §7.3). 파일 이름과 파트의 Content-Type은 넘기지 않는다. */
-record MultipartFormParts(MultipartHttpServletRequest request) implements FormParts {
+record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigElement limits) implements FormParts {
 
     @Override
     public List<FormPart> read() {
         // 파싱은 Spring 래퍼의 파싱 메서드로 시작한다. getParameter*는 Tomcat이 직접 파싱하고 쿼리 문자열이 섞인다
-        request.getMultiFileMap();
+        try {
+            request.getMultiFileMap();
+        } catch (MultipartException e) {
+            throw failure(e, limits.getMaxRequestSize());
+        }
         try {
             List<FormPart> parts = new ArrayList<>();
             for (Part part : request.getParts()) {
@@ -28,6 +41,34 @@ record MultipartFormParts(MultipartHttpServletRequest request) implements FormPa
         } catch (ServletException e) {
             throw new IllegalStateException("파싱한 파트를 읽지 못했다", e);
         }
+    }
+
+    /**
+     * 파싱 실패를 원인 사슬의 타입으로 가른다(ADR music_upload/04 §7.4). 메시지는 보지 않는다. Spring은 Tomcat이 파트 수 초과에 단
+     * 413까지 크기 초과로 감싸므로 Spring 예외 타입도 믿지 않는다.
+     */
+    static RuntimeException failure(RuntimeException thrown, long maxRequestSize) {
+        if (cause(thrown, FileSizeLimitExceededException.class).isPresent()) {
+            return new MaxUploadSizeExceededException(maxRequestSize);
+        }
+        // Tomcat은 파트 머리말 상한 초과에도 같은 타입을 던진다. 담긴 허용 크기로 가른다
+        Optional<SizeLimitExceededException> size = cause(thrown, SizeLimitExceededException.class);
+        if (size.isPresent()) {
+            return size.get().getPermittedSize() == maxRequestSize
+                    ? new MaxUploadSizeExceededException(maxRequestSize)
+                    : FormFields.invalid();
+        }
+        if (cause(thrown, FileCountLimitExceededException.class).isPresent()) {
+            return FormFields.invalid();
+        }
+        return thrown;
+    }
+
+    private static <T extends Throwable> Optional<T> cause(Throwable thrown, Class<T> type) {
+        return Stream.iterate(thrown, Objects::nonNull, Throwable::getCause)
+                .filter(type::isInstance)
+                .map(type::cast)
+                .findFirst();
     }
 
     private static FormPart formPart(Part part) throws IOException {

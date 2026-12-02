@@ -8,6 +8,7 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.global.web.MultipartEndpoint;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import jakarta.servlet.MultipartConfigElement;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -104,6 +105,28 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 파트_수와_파트_머리말_상한_초과는_413이_아니라_400_VALIDATION_ERROR다() throws Exception {
+        Body longHeader = new Body().file("file", "a".repeat(2100), "audio/mpeg", new byte[1]);
+
+        assertThat(send(PROBE, textParts(20)).statusCode()).isEqualTo(200);
+        assertInputError(send(PROBE, textParts(21)));
+        assertInputError(send(PROBE, longHeader));
+    }
+
+    private static Body textParts(int count) {
+        Body body = new Body();
+        for (int i = 0; i < count; i++) {
+            body.text("name" + i, "v");
+        }
+        return body;
+    }
+
+    private static void assertInputError(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo("VALIDATION_ERROR");
+    }
+
     private HttpResponse<String> send(String path, Body body) throws IOException, InterruptedException {
         if (artist == null) {
             artist = newUser(UserRole.ARTIST, "form-parts@example.com");
@@ -130,11 +153,14 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
     @RestController
     static class ProbeController {
 
+        @Autowired
+        MultipartConfigElement limits;
+
         @MultipartEndpoint
         @PostMapping(path = PROBE, consumes = MULTIPART_FORM_DATA_VALUE)
         List<String> read(MultipartHttpServletRequest request) throws IOException {
             List<String> seen = new ArrayList<>();
-            for (FormPart part : new MultipartFormParts(request).read()) {
+            for (FormPart part : new MultipartFormParts(request, limits).read()) {
                 seen.add(describe(part));
             }
             return seen;
