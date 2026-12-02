@@ -263,6 +263,48 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 before.artistActivatedAt());
     }
 
+    @Test
+    void resendsTheSameSongsWhenTheyAreStillEligible() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(503, RETRYABLE_ERROR);
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recommendations.length()").value(1));
+
+        assertThat(AI.requests()).hasSize(2);
+        assertThat(AI.requests().get(1).body()).isEqualTo(AI.requests().get(0).body());
+    }
+
+    /** AI를 기다리는 동안 바뀐 곡은 저장하지 않는다(02 §1.2). 응답에서 빼는 것과 달리 excludedCount에 들지 않는다. */
+    @Test
+    void doesNotSaveASongThatChangedWhileTheAiWasRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        User artist = eligibleArtist("노을밴드");
+        UUID revised = song(artist, "바뀌는 곡");
+        UUID kept = song(artist, "남는 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(revised, 91.5), Map.entry(kept, 80.0));
+        AI.reply(exchange -> {
+            apply(SentSongChange.REVISED, revised, artist);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.excludedCount").value(0))
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].rank").value(1))
+                .andExpect(jsonPath("$.recommendations[0].musicId").value(kept.toString()));
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT music_id::text || ':' || rank FROM recommendation_result_items", String.class))
+                .containsExactly(kept + ":1");
+    }
+
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(partner)));

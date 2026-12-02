@@ -13,4 +13,9 @@ record ResultDraft(
         String keyphrase,
         int mappingVersion,
         EventFingerprint fingerprint,
-        Ranking ranking) {}
+        Ranking ranking) {
+
+    ResultDraft withRanking(Ranking replaced) {
+        return new ResultDraft(id, eventId, requestedBy, conditions, keyphrase, mappingVersion, fingerprint, replaced);
+    }
+}

@@ -19,6 +19,10 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
         return new Ranking(null, List.of());
     }
 
+    List<UUID> musicIds() {
+        return entries.stream().map(entry -> entry.music().musicId()).toList();
+    }
+
     /** 삭제됐거나 현재 ACTIVE revision이 보낸 것과 다른 곡을 뺀다. 남은 곡의 순서가 새 rank다(02 §1.2). */
     Ranking retainActive(Map<UUID, MusicFacts> current) {
         List<RankedMusic> kept = entries.stream()

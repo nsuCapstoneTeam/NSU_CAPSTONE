@@ -107,6 +107,11 @@ class Recommendations {
     }
 
     private StoredResult save(ResultDraft draft) {
-        return new TransactionTemplate(transactions).execute(status -> results.insert(draft, clock.instant()));
+        return new TransactionTemplate(transactions).execute(status -> {
+            // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
+            Ranking ranking = draft.ranking();
+            Ranking stillActive = ranking.retainActive(catalog.facts(ranking.musicIds()));
+            return results.insert(draft.withRanking(stillActive), clock.instant());
+        });
     }
 }
