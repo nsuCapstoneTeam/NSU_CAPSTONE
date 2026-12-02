@@ -22,6 +22,9 @@ final class UploadPolicy {
             int liveSongCount,
             UploadFingerprint requested,
             ContentVerdict content) {
+        if (sameFile.isPresent()) {
+            return new UploadDecision.ReturnExisting(sameFile.get().musicId());
+        }
         return new UploadDecision.Create((ContentVerdict.Accepted) content);
     }
 

@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -83,6 +84,20 @@ class UploadPolicyTest {
     void 같은_파일도_중단_기록도_없고_곡이_3개_미만이면_새로_만든다() {
         assertThat(policy.decide(Optional.empty(), false, 2, REQUESTED, ACCEPTED))
                 .isEqualTo(new UploadDecision.Create(ACCEPTED));
+    }
+
+    @Test
+    void 같은_파일을_같은_입력으로_다시_올리면_다른_검사보다_먼저_기존_곡을_돌려준다() {
+        ExistingUpload existing = new ExistingUpload(UUID.randomUUID(), fingerprint("봄비", "aa"));
+
+        UploadDecision decision = policy.decide(
+                Optional.of(existing),
+                true,
+                3,
+                fingerprint("봄비", "aa"),
+                new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE));
+
+        assertThat(decision).isEqualTo(new UploadDecision.ReturnExisting(existing.musicId()));
     }
 
     private static UploadFingerprint fingerprint(String title, String... licenseHashes) {
