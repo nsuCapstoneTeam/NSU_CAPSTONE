@@ -126,6 +126,28 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 텍스트_합계_초과와_잘못_인코딩한_파일_이름은_400이고_예외_클래스_이름만_WARN으로_남는다() throws Exception {
+        String email = "multipart-encoding-probe@example.com";
+        byte[] half = "v".repeat(33 * 1024).getBytes(UTF_8);
+        Body bigText = new Body()
+                .part("form-data; name=\"title\"", null, half)
+                .part("form-data; name=\"memo\"", null, half);
+        Body badEncoding = new Body()
+                .part("form-data; name=\"file\"; filename*=UTF-8''" + email + "%zz", "audio/mpeg", new byte[1]);
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            assertInputError(send(PROBE, bigText));
+            assertInputError(send(PROBE, badEncoding));
+
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"logger_name\":\"com.nsu.capstone.music.MultipartFormParts\""))
+                    .hasSize(2)
+                    .allMatch(line -> line.contains("\"level\":\"WARN\"") && line.contains("Exception"));
+            assertThat(capture.lines()).noneMatch(line -> line.contains(email));
+        }
+    }
+
     private static Body textParts(int count) {
         Body body = new Body();
         for (int i = 0; i < count; i++) {

@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Part;
+import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -16,11 +17,13 @@ import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
 import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
 import org.apache.tomcat.util.http.fileupload.impl.FileSizeLimitExceededException;
 import org.apache.tomcat.util.http.fileupload.impl.SizeLimitExceededException;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 /** multipart 요청의 파트를 읽는다(ADR music_upload/04 §7.3). 파일 이름과 파트의 Content-Type은 넘기지 않는다. */
+@Slf4j
 record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigElement limits) implements FormParts {
 
     @Override
@@ -62,6 +65,14 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
         // InvalidFileNameException은 메시지에 파일 이름 원문을 담는다. 원인으로 남기지 않는다
         if (cause(thrown, FileCountLimitExceededException.class).isPresent()
                 || cause(thrown, InvalidFileNameException.class).isPresent()) {
+            return FormFields.invalid();
+        }
+        // 서버 자원은 I/O로만 실패한다. I/O 원인이 없는 실행 예외는 파싱 중인 본문, 곧 입력이 만든 것이다
+        if (cause(thrown, IOException.class).isEmpty() && cause(thrown, Error.class).isEmpty()) {
+            // Tomcat·Spring의 버그가 400에 묻히지 않게 남긴다. 메시지에는 요청 값이 섞이므로 클래스 이름만 쓴다
+            log.warn(
+                    "multipart 본문을 해석하지 못해 입력 오류로 답한다: {}",
+                    NestedExceptionUtils.getMostSpecificCause(thrown).getClass().getName());
             return FormFields.invalid();
         }
         return thrown;
