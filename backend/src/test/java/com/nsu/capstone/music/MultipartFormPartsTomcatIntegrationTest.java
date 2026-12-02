@@ -12,6 +12,7 @@ import com.nsu.capstone.identity.domain.UserRole;
 import jakarta.servlet.MultipartConfigElement;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -148,6 +149,35 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 경계가_없거나_중간에_끝난_본문은_400이고_ERROR가_남지_않는다() throws Exception {
+        byte[] unfinished = ("--" + Body.BOUNDARY + "\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nv")
+                .getBytes(UTF_8);
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            assertInputError(send(PROBE, "multipart/form-data", unfinished));
+            assertInputError(send(PROBE, "multipart/form-data; boundary=" + Body.BOUNDARY, unfinished));
+            // 알린 길이보다 적게 보내고 보내는 쪽만 닫는다. 연결에서 읽기가 실패하면 Tomcat이 자기 400 본문으로 답한다
+            assertThat(sendThenHalfClose(unfinished, unfinished.length + 5000)).startsWith("HTTP/1.1 400");
+
+            assertThat(capture.lines()).noneMatch(line -> line.contains("\"level\":\"ERROR\""));
+        }
+    }
+
+    private String sendThenHalfClose(byte[] body, int declaredLength) throws IOException {
+        String head = "POST " + PROBE + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + bearer(artist())
+                + "\r\nContent-Type: multipart/form-data; boundary=" + Body.BOUNDARY
+                + "\r\nContent-Length: " + declaredLength + "\r\nConnection: close\r\n\r\n";
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(head.getBytes(UTF_8));
+            socket.getOutputStream().write(body);
+            socket.getOutputStream().flush();
+            socket.shutdownOutput();
+            return new String(socket.getInputStream().readAllBytes(), UTF_8);
+        }
+    }
+
     private static Body textParts(int count) {
         Body body = new Body();
         for (int i = 0; i < count; i++) {
@@ -162,17 +192,26 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
     }
 
     private HttpResponse<String> send(String path, Body body) throws IOException, InterruptedException {
-        if (artist == null) {
-            artist = newUser(UserRole.ARTIST, "form-parts@example.com");
-        }
+        return send(path, "multipart/form-data; boundary=" + Body.BOUNDARY, body.bytes());
+    }
+
+    private HttpResponse<String> send(String path, String contentType, byte[] body)
+            throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .header("Authorization", bearer(artist))
-                .header("Content-Type", "multipart/form-data; boundary=" + Body.BOUNDARY)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body.bytes()))
+                .header("Authorization", bearer(artist()))
+                .header("Content-Type", contentType)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
         try (HttpClient client = HttpClient.newHttpClient()) {
             return client.send(request, HttpResponse.BodyHandlers.ofString());
         }
+    }
+
+    private User artist() {
+        if (artist == null) {
+            artist = newUser(UserRole.ARTIST, "form-parts@example.com");
+        }
+        return artist;
     }
 
     private static String sha256Hex(byte[] bytes) {

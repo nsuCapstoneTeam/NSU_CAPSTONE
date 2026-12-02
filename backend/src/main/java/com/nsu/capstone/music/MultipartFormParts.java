@@ -4,18 +4,24 @@ import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Part;
 import lombok.extern.slf4j.Slf4j;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.apache.catalina.connector.ClientAbortException;
+import org.apache.tomcat.util.http.fileupload.FileUploadException;
 import org.apache.tomcat.util.http.fileupload.InvalidFileNameException;
+import org.apache.tomcat.util.http.fileupload.MultipartStream;
 import org.apache.tomcat.util.http.fileupload.impl.FileCountLimitExceededException;
 import org.apache.tomcat.util.http.fileupload.impl.FileSizeLimitExceededException;
+import org.apache.tomcat.util.http.fileupload.impl.IOFileUploadException;
 import org.apache.tomcat.util.http.fileupload.impl.SizeLimitExceededException;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -25,6 +31,13 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 /** multipart 요청의 파트를 읽는다(ADR music_upload/04 §7.3). 파일 이름과 파트의 Content-Type은 넘기지 않는다. */
 @Slf4j
 record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigElement limits) implements FormParts {
+
+    /** 본문이 중간에 끊기거나 늦어서 난 원인. MalformedStreamException은 본문이 중간에 끝났을 때 난다 */
+    private static final List<Class<? extends Throwable>> CLIENT_CAUSES = List.of(
+            ClientAbortException.class,
+            EOFException.class,
+            SocketTimeoutException.class,
+            MultipartStream.MalformedStreamException.class);
 
     @Override
     public List<FormPart> read() {
@@ -65,6 +78,17 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
         // InvalidFileNameException은 메시지에 파일 이름 원문을 담는다. 원인으로 남기지 않는다
         if (cause(thrown, FileCountLimitExceededException.class).isPresent()
                 || cause(thrown, InvalidFileNameException.class).isPresent()) {
+            return FormFields.invalid();
+        }
+        // 클라이언트 쪽 원인은 감싼 타입과 상관없이 입력 오류다. 목록에 없는 원인은 서버 오류로 남아 ERROR 로그가 남는다
+        if (CLIENT_CAUSES.stream().anyMatch(type -> cause(thrown, type).isPresent())) {
+            return FormFields.invalid();
+        }
+        // Tomcat은 파트를 임시 파일로 복사하다 난 모든 IOException을 IOFileUploadException으로 감싼다. 디스크 쓰기 실패도 든다
+        if (cause(thrown, IOFileUploadException.class).isPresent()) {
+            return thrown;
+        }
+        if (cause(thrown, FileUploadException.class).isPresent()) {
             return FormFields.invalid();
         }
         // 서버 자원은 I/O로만 실패한다. I/O 원인이 없는 실행 예외는 파싱 중인 본문, 곧 입력이 만든 것이다
