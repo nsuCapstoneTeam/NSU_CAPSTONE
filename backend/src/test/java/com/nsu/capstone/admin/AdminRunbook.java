@@ -35,26 +35,22 @@ final class AdminRunbook {
 
     /** `## heading` 아래 첫 sql 블록이다. */
     static String block(String heading) {
-        try {
-            Matcher matcher = Pattern.compile("(?s)\n## " + Pattern.quote(heading) + "\\n.*?```sql\\n(.*?)```")
-                    .matcher(Files.readString(RUNBOOK));
-            assertThat(matcher.find())
-                    .as("runbook에 '## %s' 아래 sql 블록이 있다", heading)
-                    .isTrue();
-            return matcher.group(1);
-        } catch (IOException e) {
-            throw new UncheckedIOException("runbook을 읽지 못했다: " + RUNBOOK, e);
-        }
+        return firstGroup(
+                "(?s)\n## " + Pattern.quote(heading) + "\\n.*?```sql\\n(.*?)```",
+                "runbook에 '## " + heading + "' 아래 sql 블록이 있다");
     }
 
     /** 첫 줄이 `firstLine`인 sql 블록이다. 한 제목 아래 블록이 여럿일 때 쓴다. */
     static String blockStartingWith(String firstLine) {
+        return firstGroup(
+                "(?s)```sql\\n(" + Pattern.quote(firstLine) + "\\n.*?)```",
+                "runbook에 '" + firstLine + "'로 시작하는 sql 블록이 있다");
+    }
+
+    private static String firstGroup(String regex, String description) {
         try {
-            Matcher matcher = Pattern.compile("(?s)```sql\\n(" + Pattern.quote(firstLine) + "\\n.*?)```")
-                    .matcher(Files.readString(RUNBOOK));
-            assertThat(matcher.find())
-                    .as("runbook에 '%s'로 시작하는 sql 블록이 있다", firstLine)
-                    .isTrue();
+            Matcher matcher = Pattern.compile(regex).matcher(Files.readString(RUNBOOK));
+            assertThat(matcher.find()).as(description).isTrue();
             return matcher.group(1);
         } catch (IOException e) {
             throw new UncheckedIOException("runbook을 읽지 못했다: " + RUNBOOK, e);

@@ -1,12 +1,16 @@
 package com.nsu.capstone.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -19,10 +23,14 @@ public abstract class AdminIntegrationTestBase extends EventIntegrationTestBase 
     @Autowired
     private PostgreSQLContainer postgres;
 
+    AdminRunbook runbook() {
+        return new AdminRunbook(postgres);
+    }
+
     /** runbook의 등록·발급 SQL로 운영자와 키를 만든다. 발급 시각은 DB의 현재 시각이다. */
     AdminTestKey issueKeyTo(String login) {
         AdminTestKey key = AdminTestKey.generate();
-        AdminRunbook runbook = new AdminRunbook(postgres);
+        AdminRunbook runbook = runbook();
         runbook.run("운영자 등록 SQL", Map.of("login", AdminRunbook.quoted(login)));
         AdminRunbook.Output issued = runbook.run(
                 "키 발급 SQL",
@@ -56,5 +64,20 @@ public abstract class AdminIntegrationTestBase extends EventIntegrationTestBase 
             request.setLocalPort(ADMIN_PORT);
             return request;
         };
+    }
+
+    /** 관리자 포트에 운영자 키로 GET을 보낸다. */
+    ResultActions adminGet(AdminTestKey key, String path, Object... variables) throws Exception {
+        return mockMvc.perform(get(path, variables).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()));
+    }
+
+    /** 접속기록 INSERT가 실패하는 상태에서 `body`를 실행한다. 컨테이너를 다음 테스트가 같이 써서 제약은 항상 되돌린다. */
+    void withAccessRecordWritesBlocked(Executable body) throws Throwable {
+        jdbcTemplate.execute("ALTER TABLE admin_access_records ADD CONSTRAINT ck_test_block CHECK (false) NOT VALID");
+        try {
+            body.execute();
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE admin_access_records DROP CONSTRAINT ck_test_block");
+        }
     }
 }

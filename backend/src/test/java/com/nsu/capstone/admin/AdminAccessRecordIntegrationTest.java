@@ -116,15 +116,10 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
     }
 
     @Test
-    void 접속기록을_저장하지_못하면_500이고_조회하지_않는다() throws Exception {
-        jdbcTemplate.execute("ALTER TABLE admin_access_records ADD CONSTRAINT ck_test_block CHECK (false) NOT VALID");
-        try {
-            adminGet(artist.getId().toString())
-                    .andExpect(status().isInternalServerError())
-                    .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
-        } finally {
-            jdbcTemplate.execute("ALTER TABLE admin_access_records DROP CONSTRAINT ck_test_block");
-        }
+    void 접속기록을_저장하지_못하면_500이고_조회하지_않는다() throws Throwable {
+        withAccessRecordWritesBlocked(() -> adminGet(artist.getId().toString())
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR")));
 
         verify(queryService, never()).view(any());
     }
@@ -163,8 +158,7 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
     }
 
     private ResultActions adminGet(String artistId) throws Exception {
-        return mockMvc.perform(
-                get(SUMMARY, artistId).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()));
+        return adminGet(key, SUMMARY, artistId);
     }
 
     private List<Map<String, Object>> records() {

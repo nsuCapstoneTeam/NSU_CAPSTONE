@@ -2,7 +2,6 @@ package com.nsu.capstone.admin;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,7 +14,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.invocation.InvocationOnMock;
-import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -78,7 +76,6 @@ class AdminSnapshotIntegrationTest extends AdminIntegrationTestBase {
     }
 
     private ResultActions adminGet(String path) throws Exception {
-        return mockMvc.perform(
-                get(path, artist.getId()).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()));
+        return adminGet(key, path, artist.getId());
     }
 }

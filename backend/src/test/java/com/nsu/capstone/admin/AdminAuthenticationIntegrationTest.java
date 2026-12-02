@@ -15,7 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.ResultActions;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** 관리자 포트의 운영자 키 인증(계약 12 §1.2·§1.3, ADR admin_system/00 5·6번). */
 class AdminAuthenticationIntegrationTest extends AdminIntegrationTestBase {
@@ -23,14 +22,11 @@ class AdminAuthenticationIntegrationTest extends AdminIntegrationTestBase {
     private static final String OUTSIDE_ADMIN = "/api/v1/users/me";
 
     @Autowired
-    private PostgreSQLContainer postgres;
-
-    @Autowired
     private Environment environment;
 
     /** 인증되면 관리자 경로 밖이라 403이고, 인증되지 않으면 401이다. */
     private ResultActions callWith(AdminTestKey key) throws Exception {
-        return mockMvc.perform(get(OUTSIDE_ADMIN).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()));
+        return adminGet(key, OUTSIDE_ADMIN);
     }
 
     private UUID keyId() {
@@ -42,7 +38,7 @@ class AdminAuthenticationIntegrationTest extends AdminIntegrationTestBase {
         AdminTestKey key = issueKeyTo("octocat");
         callWith(key).andExpect(status().isForbidden());
 
-        new AdminRunbook(postgres).run("키 폐기 SQL", Map.of("key_id", AdminRunbook.quoted(keyId())));
+        runbook().run("키 폐기 SQL", Map.of("key_id", AdminRunbook.quoted(keyId())));
 
         callWith(key)
                 .andExpect(status().isUnauthorized())

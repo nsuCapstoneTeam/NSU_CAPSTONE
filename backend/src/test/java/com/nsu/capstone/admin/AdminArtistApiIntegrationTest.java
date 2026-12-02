@@ -332,6 +332,6 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
     }
 
     private ResultActions adminGet(String path, Object... variables) throws Exception {
-        return mockMvc.perform(get(path, variables).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()));
+        return adminGet(key, path, variables);
     }
 }

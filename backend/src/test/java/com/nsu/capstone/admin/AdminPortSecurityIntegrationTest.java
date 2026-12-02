@@ -94,15 +94,6 @@ class AdminPortSecurityIntegrationTest extends AdminIntegrationTestBase {
         return chain.getFilters().stream().<Class<?>>map(Object::getClass).toList();
     }
 
-    @Test
-    void 공개_포트로_온_요청은_유효한_키가_있어도_본문_없는_404다() throws Exception {
-        AdminTestKey key = issueKeyTo("octocat");
-
-        mockMvc.perform(get(SUMMARY).header(HttpHeaders.AUTHORIZATION, key.bearer()))
-                .andExpect(status().isNotFound())
-                .andExpect(content().string(""));
-    }
-
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',

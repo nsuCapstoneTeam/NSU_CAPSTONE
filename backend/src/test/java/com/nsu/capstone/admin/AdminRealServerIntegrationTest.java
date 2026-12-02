@@ -80,17 +80,7 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(response.statusCode()).isEqualTo(404);
     }
 
-    /** Tomcat이 서블릿 전에 거절하는 요청은 `sendError`를 타고 `/error`로 다시 온다. */
-    @Test
-    void 유효한_키의_TRACE는_405다() throws Exception {
-        AdminTestKey key = issueKeyTo("octocat");
-
-        HttpResponse<String> response = send("TRACE", REAL_ADMIN_PORT, "/api/admin/v1/unknown", key.bearer());
-
-        assertThat(response.statusCode()).isEqualTo(405);
-    }
-
-    /** Tomcat과 방화벽이 보안 검사 전에 거절하는 요청은 계약 밖이고, 접속기록을 남기지 않는다(계약 12 §1.4). */
+    /** Tomcat과 방화벽이 보안 검사 전에 거절하는 요청은 `sendError`를 타고 `/error`로 다시 온다. 계약 밖이고 접속기록을 남기지 않는다(계약 12 §1.4). */
     @ParameterizedTest
     @CsvSource({"TRACE, /api/admin/v1/unknown, 405", "GET, /api/admin/v1/unknown;x=1, 400"})
     void 컨테이너가_거절한_관리자_포트_요청은_키와_상관없이_같은_상태이고_기록이_없다(String method, String path, int expected) throws Exception {
