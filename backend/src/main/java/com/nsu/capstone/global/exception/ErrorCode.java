@@ -100,6 +100,11 @@ public enum ErrorCode {
     ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED(
             "ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "하루에 시작할 수 있는 일정 수를 넘었습니다."),
     ARTIST_SCHEDULE_BUSY("ARTIST_SCHEDULE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    // 추천 생성(API 02 §5). 응답 문구는 고정이고 AI 서버의 원문을 담지 않는다
+    RECOMMENDATION_UNAVAILABLE(
+            "RECOMMENDATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 추천을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    RECOMMENDATION_TIMEOUT(
+            "RECOMMENDATION_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "추천을 만드는 데 시간이 너무 오래 걸렸습니다. 잠시 후 다시 시도해 주세요."),
     // 요청 본문 크기 상한(API 00 §12). RFC 9110 이름인 CONTENT_TOO_LARGE를 쓴다(PAYLOAD_TOO_LARGE는 옛 이름)
     REQUEST_BODY_TOO_LARGE("REQUEST_BODY_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 허용 크기를 넘었습니다."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");

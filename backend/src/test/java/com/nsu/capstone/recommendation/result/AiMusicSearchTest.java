@@ -1,8 +1,11 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
@@ -14,6 +17,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -65,6 +70,29 @@ class AiMusicSearchTest {
                                     """
                                             .formatted(first.musicId(), second.musicId())));
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 413, 415, 422})
+    void reportsARejectedRequestAsUnavailableWithoutResending(int status) {
+        ai.respond(status, error(false));
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
+    private void assertFails(ErrorCode expected) {
+        assertThatThrownBy(() -> search.search(QUERY, List.of(first, second), limit -> true))
+                .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                        .isEqualTo(expected));
+    }
+
+    /** 서버 협의 017의 AI 오류 본문 모양 */
+    private static String error(boolean retryable) {
+        return """
+                {"code":"INVALID_REQUEST","message":"Request validation failed.","retryable":%s,"requestId":"req-example"}"""
+                .formatted(retryable);
     }
 
     private static AiSearchProperties properties(String baseUrl) {

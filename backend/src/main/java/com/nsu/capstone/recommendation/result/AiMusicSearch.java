@@ -1,5 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.logging.RequestIdInterceptor;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
@@ -54,8 +56,12 @@ class AiMusicSearch {
                 .uri(PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(WireRequest.of(query, sent))
-                .exchange((request, response) ->
-                        Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit));
+                .exchange((request, response) -> {
+                    if (!response.getStatusCode().is2xxSuccessful()) {
+                        throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+                    }
+                    return Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit);
+                });
     }
 
     private static WireResponse parse(byte[] body) throws IOException {
