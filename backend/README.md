@@ -287,7 +287,7 @@ SMS·이메일 전체 한도 80%에서 WARN·Slack 알림을 보낸다. 제공�
 
 `python3 scripts/reset_signup_limits.py`는 Python 표준 라이브러리와 Redis 컨테이너의 `redis-cli`를 사용한다. 기본 대상은 이 저장소 Compose의 `redis`이고 `--container <ID/이름>`으로 특정 Redis 컨테이너를 지정할 수 있다. 새 패키지나 호스트 `redis-cli` 설치는 필요 없다.
 
-카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
+`identity-verification`을 뺀 종류의 카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
 
 기본은 조회다. 예를 들어 서버 전체 SMS 하루 창을 확인하려면 다음을 실행한다.
 
@@ -303,7 +303,7 @@ python3 scripts/reset_signup_limits.py --kind destination --window-start 2026-11
 
 한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`, `identity-verification`이다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. `identity-verification`(실명 본인확인의 시작·완료 합계)은 아래 문단을 따른다. `--account`·`--all-accounts`를 다른 종류(`total-phone`·`total-email` 포함)에 붙이면 스크립트가 거절한다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
 
-`identity-verification`은 계정별 요청 한도라서 키가 `user-request-limit:IDENTITY_VERIFICATION:{계정 UUID}`이고 시간 창이 없다. `--window-start`를 붙이면 거절한다. 한 계정은 `--account <하이픈 있는 계정 UUID>`, 모든 계정은 `--all-accounts`로 지정하며 둘 중 하나가 필요하다.
+`identity-verification`은 계정별 요청 한도라서 키가 `user-request-limit:IDENTITY_VERIFICATION:{계정 UUID}`이고 시간 창이 없다. `--window-start`를 붙이면 거절한다. 한 계정은 `--account <하이픈 있는 계정 UUID>`, 모든 계정은 `--all-accounts`로 지정하며 둘 중 하나가 필요하다. 옵션이 틀려 거절할 때는 Redis에 닿지 않고 아무 키도 지우지 않는다. 아래 명령은 조회이고, 지우려면 "실제 초기화 절차"대로 `--apply --quiesced`를 붙인다.
 
 ```bash
 python3 scripts/reset_signup_limits.py --kind identity-verification --account <계정 UUID>

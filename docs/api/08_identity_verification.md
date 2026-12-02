@@ -104,7 +104,7 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 
 - 3번은 시도를 만들거나 PortOne을 부르는 모든 일보다 먼저다. 1~2번을 통과한 시작·완료 요청은 모두 1회로 센다(재전송 포함). 3번에서 `429`로 거절된 요청은 세지 않는다. `503 RATE_LIMIT_UNAVAILABLE`은 Redis 응답을 기다리다 기한(1초)을 넘긴 경우라면 Redis가 뒤늦게 1회를 썼을 수 있다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 어느 쪽이든 시도를 만들지 않고 PortOne을 부르지 않는다.
 - 4번 형식 오류는 3번 다음이라 1회로 센다. DB도 PortOne도 건드리지 않는다. 요청 제한은 핸들러보다 먼저 도는 advisor가 세고, 경로 형식은 핸들러 본문이 보기 때문이다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 3·9번). 한도를 다 쓴 계정이 형식이 틀린 값으로 완료하면 `429`다.
-- 완료의 도착 시각(9번 `expiresAt` 비교와 확정 저장에 쓰는 값)은 3번보다 먼저 한 번 읽는다. 요청 제한이 Redis를 기다리는 동안(최대 1초) 만료 시각이 지나도, 그 전에 도착한 완료는 만료로 보지 않는다. 컨트롤러 메서드 인자로 받는다. Spring MVC는 인자를 모두 해석한 뒤에 advisor가 감싼 메서드를 부르기 때문이다. NSU-105에서는 서비스가 한도 예약 직전에 읽었다.
+- 완료의 도착 시각(9번 `expiresAt` 비교와 확정 저장에 쓰는 값)은 3번보다 먼저 한 번 읽는다. 요청 제한이 Redis를 기다리는 동안(최대 1초) 만료 시각이 지나도, 그 전에 도착한 완료는 만료로 보지 않는다. 컨트롤러 메서드 인자로 받는다. Spring MVC는 인자를 모두 해석한 뒤에 advisor가 감싼 메서드를 부르기 때문이다. NSU-105에서는 서비스가 한도 예약 직전에 읽었다. 클라이언트는 도착 시각을 정할 수 없다. 요청 파라미터(예: `arrivedAt`)로 보낸 값은 무시하고 서버 시계를 쓰며, API 문서의 완료 인자에도 나오지 않는다.
 - 다른 회원의 시도 ID는 `404`다. 존재를 드러내지 않는다(00 §8).
 - 상태 조회는 요청 제한 대상이 아니다. 시도도 외부 호출도 만들지 않는다.
 
@@ -152,6 +152,7 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 
 - **§3의 판정 순서가 이 절과 §10의 모든 보장보다 앞선다.** 아래 보장은 그 보장을 정하는 순서까지 도착한 요청에만 성립한다. 앞 순서에서 끝난 요청은 시도 상태와 관계없이 그 순서의 응답을 받고, 시도와 기록을 바꾸지 않는다.
   - 3번 요청 제한: `429 TOO_MANY_REQUESTS`(또는 `503 RATE_LIMIT_UNAVAILABLE`). 재전송도 1회로 센다. `Retry-After` 뒤 같은 ID로 다시 보내면 아래 결과를 받는다.
+  - 4번 경로 형식: `400 INVALID_IDENTITY_VERIFICATION_ID`. 1회로 센다.
   - 5번 계정 상태: `403 ACCESS_DENIED`.
   - 6번 시도 없음·다른 회원의 시도: `404`.
   - 7번 계정이 이미 본인확인을 마침: 어느 시도의 완료든 `200`이다. 그 시도가 실패·거절로 닫혔거나 만료됐어도 같다.
@@ -271,6 +272,7 @@ public final class IdentityName { /* Unicode NFC, 앞뒤 공백 제거, 1~50자,
 | 한 계정의 시작·완료를 합쳐 연달아 11번째 요청은 `429`와 `Retry-After`(기본 설정·고정 시계에서 `360`)이고, 시도가 생기지 않고 PortOne을 부르지 않는다 | §9, Linear AC |
 | Redis를 멈추면 시작·완료가 `503 RATE_LIMIT_UNAVAILABLE`(`Retry-After` 없음)이고 PortOne을 부르지 않는다 | §9 |
 | `expiresAt` 직전에 도착한 완료가 요청 제한 확인 동안 만료 시각을 넘겨도(시험이 한도 확인 안에서 시계를 앞으로 돌린다) `200`이고 기록이 생긴다 | §3 |
+| 요청 파라미터로 보낸 도착 시각(`arrivedAt`)은 무시되어 만료된 시도의 완료는 `409 IDENTITY_VERIFICATION_ATTEMPT_EXPIRED`이고, 완료의 API 문서 인자에 도착 시각이 없다 | §3 |
 | 옛 설정 `identity-verification.request-limit-per-hour`가 속성 파일·환경 변수 어느 쪽에 남아 있어도 서버가 뜨지 않고, 실패 출력이 새 설정 `user-request-limit.budgets.identity-verification.*`를 알려 준다 | §9, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 9번, Linear AC |
 | EVENT_PARTNER는 세 경로 모두 `403 ACCESS_DENIED`, 토큰 없음은 `401`, `ACTIVE`가 아닌 ARTIST의 시작·완료는 `403` | §1·§3 |
 | 형식이 아닌 경로 값(하이픈 UUID, 대문자, 31·33자, 16진수가 아닌 글자)은 `400 INVALID_IDENTITY_VERIFICATION_ID`이고 요청 제한을 1회 쓴다. 한도를 다 쓴 계정이면 `429`다 | §1·§3 |
