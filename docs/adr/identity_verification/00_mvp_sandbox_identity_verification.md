@@ -64,6 +64,7 @@
 담당은 NSU-129 담당자다. 끝나면 단계마다 결과를 NSU-129에 남긴다.
 
 1. 시연 서버를 내려 새 가입을 막는다.
+   - 2단계 전에 접속 기록(SSH 접속 기록, NSU-80이 배포됐으면 관리자 접속기록 `admin_access_records`)의 처분을 확인한다. 보관하기로 한 기록은 사본을 서버 밖으로 옮겨 확인한 뒤에 지운다([초기화 runbook](../../runbook/demo_reset.md) 1-1단계).
 2. DB와 Redis를 지운다. DB 백업과 스냅샷도 지운다.
    - 시연 서버의 `IDENTITY_NAME_ENCRYPTION_KEY`(Parameter Store)와 다른 곳에 둔 사본을 지운다. 키가 없으면 어딘가 남은 백업의 이름 암호문도 읽을 수 없다([ADR 01](./01_identity_verification_attempt_and_record.md)).
 3. 업로드 버킷의 객체와 이전 버전을 모두 지운다.

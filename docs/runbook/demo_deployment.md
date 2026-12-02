@@ -43,7 +43,7 @@
 | # | 요구 | 설정 | 확인 | 결과 |
 |---|---|---|---|---|
 | L1 | PostgreSQL `log_error_verbosity=terse`, `log_statement=none` 또는 `ddl`, `log_min_duration_statement=-1`(느린 쿼리 기록이 필요하면 Decision 9의 대안. 켤 때는 기간을 정하고 끝나면 그 로그를 지운다. 운영자가 직접 친 SQL의 리터럴은 남기 때문이다) | NSU-151 | `SHOW`로 세 값 확인 | |
-| L2 | nginx 접근 로그는 쿼리와 `$http_referer` 없이 경로와 `$upstream_http_x_request_id`만. nginx 자체 `X-Request-Id`를 더하지 않는다 | NSU-152 | 접근 로그 한 줄에 쿼리·Referer가 없고, 응답의 `X-Request-Id`가 하나 | |
+| L2 | nginx 접근 로그는 모든 요청에 `$time_iso8601`, `$request_method`, 쿼리 없는 경로 `$uri`, `$status`, `$upstream_status`, `$request_time`, `$upstream_http_x_request_id`를 남긴다. 쿼리가 담기는 `$request`·`$request_uri`와 `$http_referer`는 넣지 않는다(기본 형식 `combined`에는 `$request`와 `$http_referer`가 있다). nginx 자체 `X-Request-Id`를 더하지 않는다 | NSU-152 | 접근 로그 한 줄에 상태·upstream 상태·처리 시간·요청 ID가 있고 쿼리·Referer가 없다. L3 확인에서 낸 502·504 줄에도 같은 값이 남는다. 응답의 `X-Request-Id`가 하나 | |
 | L3 | OAuth 콜백·결과 화면이 거치는 모든 location은 `error_log /dev/null`, 상위 `error_log`는 `error` 이상, 프론트 HTML에 `Referrer-Policy: no-referrer` | NSU-152 | Decision 9의 "확인(시연 서버를 열기 전)" 시나리오 전부. 가짜 `code`·`state`·결과 코드가 nginx 접근·오류 로그에 없다 | |
 | L4 | 로그 형식·파일·레벨 변수, 로컬 모드 변수, JVM 디버그 옵션을 두지 않는다. 비밀 값을 `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`-D`에 넣지 않는다(목록은 Decision 9) | NSU-152 | 시작 로그에 `로그 보호 장치 확인 완료` INFO 줄이 있다 | |
 | L5 | Docker 로그 드라이버(json-file)에 `max-size`·`max-file`을 둔다(예: 10m × 5). 로그에 내부 UUID 접속 기록이 남으므로 보관 범위를 [초기화 runbook](./demo_reset.md)과 맞춘다(NSU-129의 2026-11-18 NSU-146 배포 요구사항 댓글) | NSU-152 | 컨테이너의 로그 설정에 두 값이 있다 | |
@@ -70,7 +70,7 @@ D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 
 | S6 | `VERIFICATION_SLACK_WEBHOOK_URL` | [backend README "가입 인증 알림과 시간 설정"](../../backend/README.md#가입-인증-알림과-시간-설정) | NSU-151 | 설정 값이 들어 있다. 리허설: 80% 알림이 `#dev`에 한 번 온다(§3.2) | |
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
 | S8 | 서버에는 `app.scheduling.enabled`를 두지 않는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-152 | 설정 확인 | |
-| S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도" | NSU-151 | 팀 번호·팀 메일로 한 번씩 보낸다 | |
+| S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). Resend는 시연 전용 계정을 쓰고 받는 메일(inbound)을 설정하지 않는다. 하루 할당량이 계정 단위이고 받은 메일도 세기 때문이다. **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도", [가입 계약 §1.2](../api/signup-terms-and-send-limits.md) | NSU-151 | Resend 계정에 다른 서비스의 발송과 받는 메일 설정이 없다. 팀 번호·팀 메일로 한 번씩 보낸다 | |
 | S10 | NSU-63(AI 추천 연동)이 배포에 들어가면: `RECOMMENDATION_AI_BASE_URL`(경로·쿼리 없는 `http`·`https` 주소). 기본값이 없어 비면 서버가 시작하지 않는다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지 뒤다 | NSU-63 설계 ADR `recommendation_generation/00`(미머지) | NSU-151 | 서버가 뜬다 | |
 
 S2의 PortOne 조회는 시연 서버 안에서, 서버와 같은 환경 변수를 가진 `bash`로 한다. 아직 실행해 보지 않았다. 비밀 값을 명령 인수에 남기지 않는다.
@@ -158,7 +158,7 @@ NSU-129 화면 요청(이성범 님, [#dev 글](https://nsu-capstone.slack.com/a
 ### 3.4 장애가 나면
 
 1. 제공자 장애 Slack 알림이 오면 제공자 상태와 설정을 확인한다.
-2. 고친 뒤 장애 창의 카운터를 지운다([backend README "가입 한도 카운터 관리"](../../backend/README.md#가입-한도-카운터-관리)).
+2. 고친 뒤 장애 동안의 창에 쌓인 받는 곳·IP 카운터만 지운다([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "인증 메시지 발송 한도", 스크립트의 `destination`·`ip`·`ip-email` 종류). 서버 전체 카운터(`total-phone`·`total-email`)는 지우지 않는다. 이미 부른 발송을 센 값이라, 지우면 SMS 하루 상한과 Resend 하루 할당량을 넘길 수 있다. 명령은 [backend README "가입 한도 카운터 관리"](../../backend/README.md#가입-한도-카운터-관리)를 따른다.
 3. 시연 중이면 미리 가입해 둔 팀 계정으로 넘어간다. 그 밖의 상황은 대본의 "예비 경로"를 따른다.
 
 Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인은 된다.
