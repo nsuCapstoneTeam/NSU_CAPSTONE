@@ -17,6 +17,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.nsu.capstone.StatementCountingConfiguration;
+import com.nsu.capstone.StatementLog;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
@@ -64,6 +66,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -73,6 +76,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(02 §1~§5). 곡 표는 NSU-89 전이라 대역을 둔다. */
+@Import(StatementCountingConfiguration.class)
 class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
@@ -100,6 +104,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private EventRepository events;
+
+    @Autowired
+    private StatementLog statements;
 
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
@@ -620,6 +627,39 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         } catch (SQLException failed) {
             throw new IOException("연결 풀을 비우지 못했다", failed);
         }
+    }
+
+
+    /** 곡이 늘어도 아티스트마다 조회를 늘리지 않는다(ADR recommendation_generation/00 §13.1). */
+    @Test
+    void usesTheSameNumberOfStatementsForOneArtistAndForTwenty() throws Exception {
+        openTheMappingGate();
+
+        long forOne = statementsOfGenerating(1);
+        candidates.clear();
+        facts.clear();
+        long forTwenty = statementsOfGenerating(20);
+
+        assertThat(forTwenty).isEqualTo(forOne);
+    }
+
+    /** 아티스트마다 곡 하나를 두고 새 행사로 생성해, 모두 응답에 담긴 요청의 SQL 문장 수를 돌려준다. */
+    private long statementsOfGenerating(int artists) throws Exception {
+        String eventId = registeredId(validBody());
+        List<Map.Entry<UUID, Double>> ranked = IntStream.range(0, artists)
+                .mapToObj(index -> Map.entry(song(eligibleArtist("밴드 " + index), "곡 " + index), 90.0 - index))
+                .toList();
+        AI.reset();
+        @SuppressWarnings("unchecked")
+        Map.Entry<UUID, Double>[] entries = ranked.toArray(Map.Entry[]::new);
+        AI.respond(200, ranking(entries));
+        statements.clear();
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recommendations.length()").value(artists));
+
+        return statements.count();
     }
 
 
