@@ -79,6 +79,7 @@ class CopyrightRegistrations {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
             // 조회하는 사이 바뀌었을 수 있어 잠금 안에서 다시 확인한다
             requireNotSuspended(requireOwnSong(artistId, songId));
+            requireNumberUnused(artistId, songId, form.number());
             ObjectKey certificate = ObjectKey.rightsEvidence(UUID.randomUUID());
             scope.put(certificate, form.certificate(), format.getContentType());
             table.recordRegistration(

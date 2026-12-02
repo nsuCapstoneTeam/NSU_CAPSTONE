@@ -300,6 +300,29 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 409, "MUSIC_RIGHTS_SUSPENDED");
     }
 
+    @Test
+    void 등록부를_조회하는_사이_내_다른_곡이_쓴_번호는_저장_전에_409이고_등록증을_올리지_않는다() throws Exception {
+        String otherSong = uploadSong(artist, "mpeg1-mono-60s");
+        store.reset();
+        duringLookup(() -> giveNumber(otherSong));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 409, "COPYRIGHT_REGISTRATION_ALREADY_USED");
+    }
+
+    /** 곡 쓰기 잠금을 거치지 않고 그 곡에 등록번호를 남긴다. */
+    private void giveNumber(String song) {
+        jdbcTemplate.update(
+                "UPDATE music SET registration_number = ?, registration_matched_at = now(),"
+                        + " registration_identity_verification_id = ?, registration_certificate_key = ?,"
+                        + " registration_registry = 'DEMO' WHERE id = ?",
+                NUMBER,
+                verificationId,
+                "private/rights-evidence/" + UUID.randomUUID(),
+                UUID.fromString(song));
+    }
+
     /** 등록부 조회는 트랜잭션과 잠금 밖이라, 그사이에 다른 쓰기가 끼어든다. */
     private void duringLookup(Runnable interference) {
         doAnswer(call -> {
