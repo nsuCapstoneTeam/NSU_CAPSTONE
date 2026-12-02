@@ -91,7 +91,7 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     void verifiedArtist() {
         store.reset();
         artist = newUser(UserRole.ARTIST, "upload-artist@example.com");
-        verify(artist);
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, artist.getId());
     }
 
     /** 곡과 본인확인 표가 users를 참조하므로 다른 테스트의 사용자 정리가 막히지 않게 지운다. */
@@ -302,20 +302,6 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
                 .isZero();
-    }
-
-    private void verify(User user) {
-        UUID attemptId = uuidV7Generator.generate();
-        jdbcTemplate.update("""
-                INSERT INTO identity_verification_attempts
-                    (id, user_id, status, rejection_reason, created_at, expires_at, closed_at)
-                VALUES (?, ?, 'VERIFIED', NULL, now(), now() + interval '15 minutes', now())
-                """, attemptId, user.getId());
-        jdbcTemplate.update("""
-                INSERT INTO identity_verifications
-                    (id, user_id, attempt_id, source, mock_name_ciphertext, verified_at)
-                VALUES (?, ?, ?, 'SANDBOX', NULL, now())
-                """, uuidV7Generator.generate(), user.getId(), attemptId);
     }
 
     private static MultipartFormPartsTomcatIntegrationTest.Body validUpload(byte[] audio) {

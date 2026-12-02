@@ -86,6 +86,7 @@ class MusicConfig {
                 suspensions,
                 ids,
                 clock,
-                properties.writeWait());
+                properties.writeWait(),
+                properties.storage().enabled());
     }
 }

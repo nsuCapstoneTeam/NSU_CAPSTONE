@@ -39,8 +39,13 @@ class MusicUploads {
 
     private final Duration writeWait;
 
+    private final boolean storageEnabled;
+
     MusicView upload(UUID artistId, FormParts parts) {
         requireVerifiedArtist(artistId);
+        if (!storageEnabled) {
+            throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
+        }
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
         return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
