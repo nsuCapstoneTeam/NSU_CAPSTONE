@@ -156,6 +156,20 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(2);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"Wed, 21 Oct 2026 07:28:00 GMT", "soon", "-1", "99999999999999999999"})
+    void doesNotResendWhenItCannotTellHowLongToWait(String retryAfter) {
+        ai.reply(exchange -> {
+            exchange.getResponseHeaders().add("Retry-After", retryAfter);
+            FakeAiServer.write(exchange, 429, error(true));
+        });
+        ai.respond(200, ranking(first, second));
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     /** 기다리는 대신 시간을 앞으로 옮긴다. */
     private static final class FakeTicker implements AiMusicSearch.Ticker {
 

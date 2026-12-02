@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -31,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 class AiMusicSearch implements AutoCloseable {
 
     private static final String PATH = "/internal/v1/recommendations/search";
+    private static final Pattern DELAY_SECONDS = Pattern.compile("[0-9]{1,9}");
+    private static final Duration UNKNOWN_WAIT = Duration.ofSeconds(Long.MAX_VALUE);
 
     private final RestClient restClient;
     private final AiRetryPolicy retryPolicy;
@@ -180,10 +183,15 @@ class AiMusicSearch implements AutoCloseable {
         return Duration.ofNanos(ticker.nanoTime() - startedAt);
     }
 
-    /** Retry-After의 초 값. 헤더가 없으면 null이다. */
+    /** Retry-After의 초 값. 헤더가 없으면 null이다. 초 수로 읽을 수 없으면 얼마나 기다려야 하는지 모르므로 마감 안에 들 수 없는 값을 준다. */
     private static Duration retryAfter(HttpHeaders headers) {
         String value = headers.getFirst(HttpHeaders.RETRY_AFTER);
-        return value == null ? null : Duration.ofSeconds(Long.parseLong(value.strip()));
+        if (value == null) {
+            return null;
+        }
+        return DELAY_SECONDS.matcher(value.strip()).matches()
+                ? Duration.ofSeconds(Long.parseLong(value.strip()))
+                : UNKNOWN_WAIT;
     }
 
     private sealed interface Attempt {
