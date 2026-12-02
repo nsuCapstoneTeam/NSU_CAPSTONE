@@ -202,6 +202,8 @@
 | `backend/src/main/java/com/nsu/capstone/event/config/EventRegistrationProperties.java` | `db-timeout`이 1ms 이상 5초 이하가 아니면 시작 때 거절. 지금은 0.5ms가 통과해 `toMillis()`가 `0ms`(상한 해제)가 되고, 60초는 소켓 30초보다 길어 잠금 경합이 `503` 대신 연결 실패 `500`이 된다 | event/ 파일. 지휘 세션이 NSU-155에서 고치도록 정했다(2026-12-02). 127 브랜치는 이 파일을 고치지 않았고, PR 전에 충돌을 다시 확인한다 |
 | 새 테스트 | 아래 테스트 기준 | |
 | `docs/adr/external_links/00_external_account_links.md` | "일부러 고치지 않은 것" 표의 두 행을 이 ADR과 NSU-175로 잇는다 | |
+| `backend/build.gradle` | test 입력에 `docs/runbook` 전체, 테스트 JVM에서 `SPRING_FLYWAY_*` 환경 변수 제거 | 강석윤 님 파일 → PR 특이사항 |
+| `.github/workflows/ci.yml` | `backend-lint`의 테스트에 `DatabaseTimeoutOrderTest`를 더한다 | PR 리뷰 반영 |
 
 - 경로별 상한 코드(`EventRegistrationService`, `IdentityVerificationRepository`, 저장소들의 `SET LOCAL lock_timeout`)와 기존 마이그레이션은 고치지 않는다. 기존 마이그레이션은 주석만 바꿔도 Flyway 체크섬이 바뀐다.
 
@@ -248,21 +250,22 @@ public class DatabaseTimeoutValidation implements InitializingBean {
    - 남는 ERROR 로그는 배포용 형식(`MessagelessStackTracePrinter`, 예외 메시지 없이 클래스 이름 체인)에서도 `QueryTimeoutException`을 담는다. 운영자는 이 클래스 이름으로 문장 상한 초과를 다른 DB 오류와 구분한다. 응답 대기 상한은 원인 체인의 `SocketTimeoutException`으로 구분한다. SQL 본문과 예외 메시지는 남기지 않는다(logging/00).
 5. 경로별 `503`은 그대로다. 행사 등록·본인확인·외부 계정·프로필·일정의 기존 잠금 대기 테스트가 바뀌지 않고 통과한다. 기존 테스트 전체(런북 테스트, `@WebMvcTest` 슬라이스, 풀 1개인 `ExternalAccountConnectTransactionIntegrationTest` 포함)도 고치지 않고 통과한다. 웹 슬라이스는 일반 `@Component`를 검사하지 않아 시작 검증이 들어가지 않는다.
 6. 전용 컨텍스트에 잘못된 상한(예: `socketTimeout` 0)을 주면 시작이 실패하고, 그 DB에는 `flyway_schema_history`도 첫 마이그레이션의 표도 생기지 않는다.
-6-1. 전용 컨텍스트(Decision 4)에서 Flyway의 DataSource가 앱 DataSource와 같은 객체이고, 거기서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 새 컨테이너의 모든 마이그레이션이 이 연결로 끝난다. 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다. Gradle `test` 작업은 `SPRING_FLYWAY_`로 시작하는 환경 변수를 테스트 JVM에 넘기지 않는다(`build.gradle`, 파일 검사로 고정). 그래서 그 변수가 있는 장비에서도 모든 테스트의 Flyway는 테스트 컨테이너만 본다. `{vendor}`가 든 `spring.flyway.locations`가 함께 있을 때 Spring Boot가 커스터마이저보다 먼저 외부 DB 메타데이터를 읽는 길도 이것으로 막힌다. 전용 설정의 `FlywayConfigurationCustomizer`(Flyway의 DataSource가 앱 풀이 아니면 `migrate()` 전에 거절, `FlywayOnApplicationPoolGuardTest`)는 Gradle 밖(IDE 직접 실행)을 위한 두 번째 막이고, 이때 `{vendor}` 조합은 막지 못한다. 접두어 필터라 `SPRING_APPLICATION_JSON` 같은 다른 표기는 거르지 않는다. 속성을 빈 값으로 덮는 방식은 쓰지 않는다. Spring Boot 4.1.1은 URL이 `null`이 아니면 새 DataSource를 만든다.
+6-1. 전용 컨텍스트(Decision 4)에서 Flyway의 DataSource가 앱 DataSource와 같은 객체이고, 거기서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 새 컨테이너의 모든 마이그레이션이 이 연결로 끝난다. 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다. Gradle `test` 작업은 `SPRING_FLYWAY_`로 시작하는 환경 변수를 테스트 JVM에 넘기지 않는다(`build.gradle`, 파일 검사로 고정). 그래서 그 변수가 있는 장비에서도 모든 테스트의 Flyway는 테스트 컨테이너만 본다. `{vendor}`가 든 `spring.flyway.locations`가 함께 있을 때 Spring Boot가 커스터마이저보다 먼저 외부 DB 메타데이터를 읽는 길도 이것으로 막힌다. 전용 설정의 `FlywayConfigurationCustomizer`(Flyway의 DataSource가 앱 풀이 아니면 `migrate()` 전에 거절, `FlywayOnApplicationPoolGuardTest`)는 Gradle 밖(IDE 직접 실행)을 위한 두 번째 막이고, 이때 `{vendor}` 조합은 막지 못한다. 접두어 필터라 `SPRING_APPLICATION_JSON` 같은 다른 표기는 거르지 않는다. 작업 디렉터리의 로컬 설정 파일(`config/*.properties` 등)에 `spring.flyway.url`을 둔 경우도 막지 않는다. 테스트의 Flyway가 외부 DB를 고를 수 있다는 지적이 세 번째(PR 대체 리뷰 2회)라, 더 막지 않고 이 경계로 둔다. 접속 정보는 환경 변수로만 넣는 레포 규칙(AGENTS.md)이 전제다. 속성을 빈 값으로 덮는 방식은 쓰지 않는다. Spring Boot 4.1.1은 URL이 `null`이 아니면 새 DataSource를 만든다.
 7. 시작 검증(단위): `10s`·`30s`만 통과한다. 0, 문장 6초·소켓 12초(순서는 맞지만 다른 값), 소켓 30,000초(단위 착각)는 각각 실패한다. 실패 메시지는 실제 값과 기대 값을 담는다.
 8. 순서 검사(파일을 읽는 테스트)
    1. `database.properties`의 `options`에서 `statement_timeout`을, `socketTimeout`을 읽어 Decision 2의 순서를 확인한다. `options` 안에 `statement_timeout` 지정이 둘 이상이면 실패한다(PostgreSQL은 마지막 값을 쓴다).
-   2. `src/main/java`, `src/main/resources/db/migration`, `docs/runbook`(`.md`·`.sql`)에서 `lock_timeout`을 정하는 문장(`SET LOCAL lock_timeout = '<값>'`)의 값은 모두 `MAX_LOCK_TIMEOUT`(5초) 이하다.
-   3. `src/main/java`와 마이그레이션에서 `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
-   4. `src/main/java`와 마이그레이션에 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
+   2. `src/main/java`, `src/main/resources/db/migration`, `docs/runbook`(`.md`·`.sql`)에서 `lock_timeout`을 정하는 문장(`SET LOCAL lock_timeout = '<값>'`)의 값은 모두 `MAX_LOCK_TIMEOUT`(5초) 이하다. 런북은 psql 세션 수준 `SET lock_timeout`도 받고 같은 범위로 검사한다. `CREATE INDEX CONCURRENTLY`는 트랜잭션 밖에서 돌아 `SET LOCAL`이 듣지 않기 때문이다.
+   3. `src/main/java`와 마이그레이션에서(런북은 제외한다. 런북은 운영자 전용 psql 세션이고 15초를 넘는 작업을 맡는다) `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
+   4. `src/main/java`와 마이그레이션에(런북은 제외한다) 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
    5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository` 두 개다(파일 이름이 아니라 `backend` 기준 상대 경로로 비교한다). 두 파일의 호출은 값을 바인드 변수로 넘기고 세 번째 인자가 `true`(트랜잭션 안에서만)인 형식만 받는다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 두 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`)은 5초 이하다. 본인확인은 `set_config`의 `:limit`에 `DB_TIME_LIMIT`을 바인딩하는지도 확인한다.
    6. `src/main/resources`의 `.properties` 파일도 읽는다. 원문 줄이 아니라 `java.util.Properties`로 파싱한 값을 검사해 `\` 줄 이어쓰기도 한 문장으로 본다. 한 파일 안의 여러 문서(`#---`)에서 겹친 키는 마지막 값만 보인다(지금 해당 파일 없음, `shortcut` 주석). 연결 초기화 SQL(`connection-init-sql`, `init-sqls` 등)로 세션 수준 상한을 거는 설정은 4번과 같이 실패한다.
    - 마이그레이션에 `CONCURRENTLY`가 없다(SQL 주석 줄은 빼고, 단어 단위로 본다. `concurrently_processed` 같은 식별자는 걸리지 않는다. V6·V13 주석에 이 단어가 있다). 런북의 `CREATE INDEX CONCURRENTLY`는 허용한다.
    - 검사 전에 공백을 정규화한다(연속 공백·줄바꿈은 한 칸, 괄호·쉼표·`=` 둘레 공백 제거). `set_config (`나 줄이 나뉜 `SET` 같은 서식 차이는 이 단계가 덮는다. 서식 누락 지적이 review-pass와 PR 전 리뷰에서 두 번 나와, 경우를 하나씩 더하지 않고 정규화로 일반화했다.
    - 정규식 검사라 따옴표 식별자, SQL 중간 주석, Java 문자열 연결, 설정 이름을 바인드로 넘기는 `set_config`, `src/seed/java`는 보지 않는다. 실수를 막는 검사이고 일부러 피하는 것까지 막으려면 SQL 파서가 필요하다. 지금 레포에는 그런 문장이 없다(`DatabaseTimeoutRules`의 `shortcut` 주석). 파일 검사 빈틈 지적이 PR 봇 리뷰에서 세 번째로 나와(CodeRabbit Minor 7건), 바로 고칠 수 있는 것만 고쳤다. 이후 같은 종류는 고치지 않고 이 경계로 답한다. `build.gradle`의 test 입력 선언도 문자열로만 확인한다(Gradle이 런북 변경으로 `test`를 다시 도는지는 실행으로 보지 않는다).
    - 모든 값은 1ms 이상이어야 한다. PostgreSQL에서 `0`은 상한을 끈다는 뜻이라, `SET LOCAL statement_timeout = '0s'`는 전역 10초까지 없앤다(설계 리뷰 지적).
-   - 값을 읽을 수 없는 형식이 나오면 통과시키지 않고 실패한다. 숫자는 9자리까지 읽고, 더 길면 그 문장의 위반으로 남긴 채 다음 파일을 계속 검사한다. 새 형식을 쓰려면 테스트를 함께 고친다.
+   - 값을 읽을 수 없는 형식이 나오면 통과시키지 않고 실패한다. 숫자는 9자리까지 읽고, 더 길면 그 문장의 위반으로 남긴 채 다음 파일을 계속 검사한다. 값 뒤에 문자가 붙은 단위 오타(`10ss`)는 파일 검사가 놓친다. PostgreSQL이 연결 때 그 값을 거절하므로 시작 검증과 앱 풀을 쓰는 통합 테스트가 잡는다(파일 검사 빈틈의 경계). 새 형식을 쓰려면 테스트를 함께 고친다.
    - 실패 메시지는 어긴 파일과 값, 이 ADR 경로를 쓴다.
+   - 이 검사(`DatabaseTimeoutOrderTest`)는 Docker 없이 도는 파일 검사라 PR CI(`backend-lint`)에서도 돈다. 마이그레이션에 금지 문장이 들어가면 머지 전에 실패한다.
 8-1. `EventRegistrationProperties`: 1ms·5초는 통과, 0.5ms·5.001초·60초는 시작 실패.
 9. 두지 않는 테스트: 컨테이너를 멈춰 응답 대기 상한이 실제로 연결을 끊는지 보는 테스트는 두지 않는다. 같은 컨테이너를 쓰는 다른 테스트를 흔들고, 끊는 동작은 pgjdbc 문서가 정한다. 값이 연결에 들어갔는지(기준 2)로 대신한다.
 
