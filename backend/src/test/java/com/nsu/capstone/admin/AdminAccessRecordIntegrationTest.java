@@ -1,10 +1,15 @@
 package com.nsu.capstone.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.admin.artist.application.AdminArtistQueryService;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.time.OffsetDateTime;
@@ -13,8 +18,12 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -27,6 +36,9 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @MockitoSpyBean
+    private AdminArtistQueryService queryService;
 
     private AdminTestKey key;
     private User artist;
@@ -82,6 +94,53 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
         });
 
         assertThat(records()).hasSize(1);
+    }
+
+    @Test
+    void 접속기록을_저장하지_못하면_500이고_조회하지_않는다() throws Exception {
+        jdbcTemplate.execute("ALTER TABLE admin_access_records ADD CONSTRAINT ck_test_block CHECK (false) NOT VALID");
+        try {
+            adminGet(artist.getId().toString())
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE admin_access_records DROP CONSTRAINT ck_test_block");
+        }
+
+        verify(queryService, never()).view(any());
+    }
+
+    @Test
+    void 인증_실패와_공개_포트와_없는_경로는_행을_만들지_않는다() throws Exception {
+        mockMvc.perform(get(SUMMARY, artist.getId()).with(adminPort())).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(SUMMARY, artist.getId()).header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/admin/v1/unknown").with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().isNotFound());
+
+        assertThat(records()).isEmpty();
+    }
+
+    /** 핸들러에 닿는 메서드는 행을 남기고, 닿지 않는 메서드는 남기지 않는다. 어느 것도 500이 아니다(계약 12 §6). */
+    @ParameterizedTest
+    @CsvSource({
+        "GET, 200, GET /api/admin/v1/artists/{artistId}",
+        "HEAD, 200, HEAD /api/admin/v1/artists/{artistId}",
+        "POST, 405,",
+        "PUT, 405,",
+        "PATCH, 405,",
+        "DELETE, 405,",
+        "OPTIONS, 200,"
+    })
+    void 요청_메서드별_상태와_접속기록(String method, int expectedStatus, String expectedRoute) throws Exception {
+        mockMvc.perform(request(HttpMethod.valueOf(method), SUMMARY, artist.getId())
+                        .with(adminPort())
+                        .header(HttpHeaders.AUTHORIZATION, key.bearer()))
+                .andExpect(status().is(expectedStatus));
+
+        assertThat(records())
+                .extracting(row -> row.get("route"))
+                .containsExactlyElementsOf(expectedRoute == null ? List.of() : List.of(expectedRoute));
     }
 
     private ResultActions adminGet(String artistId) throws Exception {

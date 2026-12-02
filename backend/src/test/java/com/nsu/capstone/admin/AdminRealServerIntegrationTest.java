@@ -9,6 +9,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -86,6 +88,42 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         HttpResponse<String> response = send("TRACE", REAL_ADMIN_PORT, "/api/admin/v1/unknown", key.bearer());
 
         assertThat(response.statusCode()).isEqualTo(405);
+    }
+
+    /** Tomcat과 방화벽이 보안 검사 전에 거절하는 요청은 계약 밖이고, 접속기록을 남기지 않는다(계약 12 §1.4). */
+    @ParameterizedTest
+    @CsvSource({"TRACE, /api/admin/v1/unknown, 405", "GET, /api/admin/v1/unknown;x=1, 400"})
+    void 컨테이너가_거절한_관리자_포트_요청은_키와_상관없이_같은_상태이고_기록이_없다(String method, String path, int expected) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        assertThat(send(method, REAL_ADMIN_PORT, path, null).statusCode()).isEqualTo(expected);
+        assertThat(send(method, REAL_ADMIN_PORT, path, key.bearer()).statusCode())
+                .isEqualTo(expected);
+        assertThat(accessRecordCount()).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"TRACE, /api/admin/v1/unknown, /api/v1/unknown", "GET, /api/admin/v1/unknown;x=1, /api/v1/unknown;x=1"})
+    void 공개_포트의_컨테이너_거절_응답은_관리자가_아닌_같은_요청과_같다(String method, String adminPath, String otherPath) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        for (String authorization : new String[] {null, key.bearer()}) {
+            HttpResponse<String> admin = send(method, publicPort, adminPath, authorization);
+            HttpResponse<String> other = send(method, publicPort, otherPath, authorization);
+
+            assertThat(admin.statusCode()).isEqualTo(other.statusCode());
+            assertThat(withoutRequestDetails(admin.body())).isEqualTo(withoutRequestDetails(other.body()));
+        }
+        assertThat(accessRecordCount()).isZero();
+    }
+
+    /** Boot 기본 오류 본문의 시각과 경로는 요청마다 다르다. */
+    private static String withoutRequestDetails(String body) {
+        return body.replaceAll("\"(timestamp|path)\":\"[^\"]*\"", "");
+    }
+
+    private Integer accessRecordCount() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM admin_access_records", Integer.class);
     }
 
     private HttpResponse<String> send(String method, int port, String path, String authorization, String... headers)
