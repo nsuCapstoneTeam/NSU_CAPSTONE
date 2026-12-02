@@ -23,7 +23,10 @@ final class UploadPolicy {
             UploadFingerprint requested,
             ContentVerdict content) {
         if (sameFile.isPresent()) {
-            return new UploadDecision.ReturnExisting(sameFile.get().musicId());
+            ExistingUpload existing = sameFile.get();
+            return existing.fingerprint().equals(requested)
+                    ? new UploadDecision.ReturnExisting(existing.musicId())
+                    : new UploadDecision.Reject(ErrorCode.MUSIC_ALREADY_UPLOADED);
         }
         return new UploadDecision.Create((ContentVerdict.Accepted) content);
     }

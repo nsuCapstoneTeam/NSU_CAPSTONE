@@ -9,8 +9,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class UploadPolicyTest {
@@ -98,6 +100,28 @@ class UploadPolicyTest {
                 new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE));
 
         assertThat(decision).isEqualTo(new UploadDecision.ReturnExisting(existing.musicId()));
+    }
+
+    static Stream<UploadFingerprint> 다른_입력() {
+        MusicTitle title = new MusicTitle("봄비");
+        RightsDeclaration rights = new RightsDeclaration(false, true, true, false, "v1");
+        List<Sha256> licenses = List.of(new Sha256("aa"));
+        return Stream.of(
+                new UploadFingerprint(new MusicTitle("여름비"), rights, licenses),
+                new UploadFingerprint(title, new RightsDeclaration(false, true, false, false, "v1"), licenses),
+                new UploadFingerprint(title, new RightsDeclaration(false, true, true, false, "v2"), licenses),
+                new UploadFingerprint(title, rights, List.of(new Sha256("bb"))),
+                new UploadFingerprint(title, rights, List.of(new Sha256("aa"), new Sha256("aa"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("다른_입력")
+    void 같은_파일에_다른_입력을_보내면_거절한다(UploadFingerprint requested) {
+        ExistingUpload existing = new ExistingUpload(UUID.randomUUID(), fingerprint("봄비", "aa"));
+
+        UploadDecision decision = policy.decide(Optional.of(existing), false, 1, requested, ACCEPTED);
+
+        assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_ALREADY_UPLOADED));
     }
 
     private static UploadFingerprint fingerprint(String title, String... licenseHashes) {
