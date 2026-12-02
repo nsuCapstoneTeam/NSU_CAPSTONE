@@ -8,6 +8,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -137,7 +138,8 @@ class AiMusicSearch implements AutoCloseable {
 
     private static AiRetryPolicy.Failure classify(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ConnectException) {
+            // HttpConnectTimeoutException은 HttpTimeoutException의 하위 타입이라 먼저 본다.
+            if (cause instanceof ConnectException || cause instanceof HttpConnectTimeoutException) {
                 return new AiRetryPolicy.Failure.ConnectFailed();
             }
             if (cause instanceof HttpTimeoutException) {

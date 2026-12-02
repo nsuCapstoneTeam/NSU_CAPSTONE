@@ -10,11 +10,13 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
+import java.net.http.HttpConnectTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -25,6 +27,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 class AiMusicSearchTest {
@@ -217,6 +221,27 @@ class AiMusicSearchTest {
     @Test
     void triesOnceMoreWhenTheConnectionIsRefused() {
         ai.close();
+        List<Duration> rechecks = new ArrayList<>();
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> rechecks.add(limit));
+
+        assertThat(rechecks).hasSize(1);
+    }
+
+    @Test
+    void treatsAConnectTimeoutAsAFailedConnectionNotAReadTimeout() {
+        ClientHttpRequestFactory unreachable = (uri, method) -> {
+            throw new HttpConnectTimeoutException("connect timed out");
+        };
+        AiRetryPolicy policy = new AiRetryPolicy(
+                Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(25), Duration.ofSeconds(2));
+        search.close();
+        search = new AiMusicSearch(
+                RestClient.builder().requestFactory(unreachable).build(),
+                policy,
+                100,
+                Executors.newVirtualThreadPerTaskExecutor(),
+                AiMusicSearch.Ticker.system());
         List<Duration> rechecks = new ArrayList<>();
 
         assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> rechecks.add(limit));
