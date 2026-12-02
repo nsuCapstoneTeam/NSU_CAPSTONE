@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 
 /** 곡 업로드(04 §2). 검사 순서는 ADR music_upload/04 §8을 따른다. */
 @RequiredArgsConstructor
@@ -83,6 +84,18 @@ class MusicUploads {
     }
 
     private MusicView store(UUID artistId, UploadForm form, Measured measured, Deadline deadline) {
+        try {
+            return judgeAndSave(artistId, form, measured, deadline);
+        } catch (DuplicateKeyException e) {
+            if (!MusicTable.isSameFileConflict(e)) {
+                throw e;
+            }
+            // 잠금을 거치지 않은 쓰기가 같은 파일을 먼저 넣었다. 남은 시간 안에서 한 번만 다시 판정한다
+            return judgeAndSave(artistId, form, measured, deadline);
+        }
+    }
+
+    private MusicView judgeAndSave(UUID artistId, UploadForm form, Measured measured, Deadline deadline) {
         return transactions.write(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
             Optional<MusicTable.LiveUpload> sameFile = table.findLiveUpload(artist, measured.sha256());

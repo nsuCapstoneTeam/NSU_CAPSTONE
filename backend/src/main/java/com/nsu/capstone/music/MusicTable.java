@@ -8,14 +8,20 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** 곡 표의 SQL은 여기에만 둔다. 쓰기는 아티스트의 곡 쓰기 잠금을 잡은 증표를 받는다. */
 @RequiredArgsConstructor
 class MusicTable {
+
+    private static final String SAME_FILE_UNIQUE_INDEX = "uk_music_artist_upload_sha256";
 
     private final JdbcClient jdbc;
 
@@ -85,6 +91,15 @@ class MusicTable {
                 .param("artistId", artist.getArtistId())
                 .query(Integer.class)
                 .single();
+    }
+
+    /** 같은 아티스트가 같은 파일로 만든 곡이 이미 있어 넣지 못했는지. 오류 메시지가 아니라 제약 이름으로 가른다. */
+    static boolean isSameFileConflict(DuplicateKeyException e) {
+        return Stream.iterate((Throwable) e, Objects::nonNull, Throwable::getCause)
+                .anyMatch(cause -> cause instanceof PSQLException postgres
+                        && postgres.getServerErrorMessage() != null
+                        && SAME_FILE_UNIQUE_INDEX.equals(
+                                postgres.getServerErrorMessage().getConstraint()));
     }
 
     /** 곡 하나와 그 음원의 첫 revision을 넣는다. */
