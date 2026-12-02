@@ -153,7 +153,7 @@ A를 고른다. 처리방침은 가입한 뒤에도 언제든 볼 수 있어야 
 `frontend/src/app.css`는 글꼴 6종을 Google Fonts에서 불러온다. 화면을 여는 순간 방문자의 IP와 브라우저 정보가 Google로 가는데, 약관에 동의하기 전이고 처리방침에도 없다.
 
 - `app.css`의 Google Fonts `@import`를 지우고 `@fontsource` 패키지 6개(`noto-sans-kr` 400~900, `fredoka` 500·600, `gowun-dodum`, `jua`, `pacifico`, `gasoek-one`. 2026-12-03 npm에서 모두 OFL-1.1 확인)를 빌드에 넣는다. 글꼴 이름이 지금 CSS와 같은지와 첫 화면에서 받는 글꼴 크기는 구현에서 확인한다.
-- 같은 출처 규칙은 테스트 하나로 지킨다. `frontend/index.html`과 `frontend/src/**/*.css`에 외부 주소(`http://`, `https://`, `//`)를 불러오는 `url()`·`@import`·`href`·`src`가 없어야 한다.
+- 같은 출처 규칙은 테스트 하나로 지킨다. `frontend/index.html`과 `frontend/src/**/*.css`에 외부 주소(`http://`, `https://`, `//`)를 불러오는 `url()`·`@import`·`href`·`src`가 없어야 한다. 스크립트나 서버 응답이 만드는 요청은 이 테스트가 보지 못해, 배포한 화면을 [배포 요구사항](../../runbook/demo_deployment.md) F4의 브라우저 확인으로 본다.
 - 경계: 사용자가 무언가를 한 뒤에 생기는 외부 요청은 이 규칙 밖이다. 본인확인 창(PortOne SDK), 사용자가 넣은 영상의 임베드, 로그인 뒤의 외부 계정 썸네일이 그렇다.
 
 | 관점 | A. 빌드에 넣어 같은 출처에서 냄 (채택) | B. 시스템 글꼴 | C. Google Fonts를 두고 처리방침에 고지 |
