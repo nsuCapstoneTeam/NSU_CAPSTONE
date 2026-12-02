@@ -55,6 +55,12 @@ record MusicProperties(
 
     record Registry(Provider provider, Demo demo, int hourlyLookupLimit) {
 
+        Registry {
+            if (provider == Provider.DEMO) {
+                demo.requireUsable();
+            }
+        }
+
         enum Provider {
             /** 조회하지 않는다. */
             NONE,
@@ -64,7 +70,23 @@ record MusicProperties(
     }
 
     /** 가상 등록부의 레코드 한 건 */
-    record Demo(String registrationNumber, String classification, String title, String holderName) {}
+    record Demo(String registrationNumber, String classification, String title, String holderName) {
+
+        /** 시연이 늘 실패하거나 실제 번호와 겹칠 수 있는 레코드로는 서버를 띄우지 않는다(ADR §9). */
+        private void requireUsable() {
+            requireValue("registration-number", registrationNumber);
+            requireValue("classification", classification);
+            requireValue("title", title);
+            requireValue("holder-name", holderName);
+        }
+
+        private static void requireValue(String key, String value) {
+            if (!StringUtils.hasText(value)) {
+                throw new IllegalStateException(
+                        "music.registry.provider=DEMO면 music.registry.demo." + key + "를 채워야 한다");
+            }
+        }
+    }
 
     record License(int maxFiles, DataSize maxSize) {}
 

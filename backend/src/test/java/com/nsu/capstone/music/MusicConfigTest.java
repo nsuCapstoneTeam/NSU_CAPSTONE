@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.util.Properties;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
@@ -74,6 +76,31 @@ class MusicConfigTest {
                 .withPropertyValues("music.write-permits=10")
                 .run(context ->
                         assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"registration-number", "classification", "title", "holder-name"})
+    void 가상_등록부를_켜고_레코드_값을_비우면_뜨지_않는다(String key) {
+        demoRegistryRunner().run(context -> assertThat(context).hasNotFailed());
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo." + key + "= ")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo." + key));
+    }
+
+    private static ApplicationContextRunner demoRegistryRunner() {
+        return moduleRunner(10)
+                .withPropertyValues(
+                        "music.storage.enabled=true",
+                        "music.storage.bucket=nsu89-test",
+                        "music.registry.provider=DEMO",
+                        "music.registry.demo.registration-number=DEMO-C-2026-000001",
+                        "music.registry.demo.classification=음악",
+                        "music.registry.demo.title=봄비",
+                        "music.registry.demo.holder-name=가상작곡가");
     }
 
     /** 곡 모듈 전체. 다른 모듈의 빈은 대역이고, 연결 풀은 크기만 정한다. */
