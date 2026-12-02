@@ -11,6 +11,10 @@ public record AdminServerProperties(Integer port, String address) {
         if (port != null && (port < 1 || port > 65535)) {
             throw new IllegalArgumentException("admin.server.port는 1~65535여야 한다: " + port);
         }
+        // 빈 환경변수가 주소를 비우면 Tomcat이 모든 인터페이스에 연다
+        if (address == null || address.isBlank()) {
+            address = "127.0.0.1";
+        }
     }
 
     public boolean isAdminPort(int localPort) {

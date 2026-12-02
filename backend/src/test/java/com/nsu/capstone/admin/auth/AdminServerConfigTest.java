@@ -13,6 +13,16 @@ class AdminServerConfigTest {
     private final ApplicationContextRunner runner =
             new ApplicationContextRunner().withUserConfiguration(AdminServerConfig.class);
 
+    /** 빈 환경변수가 주소를 비워도 모든 인터페이스에 열리면 안 된다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void 관리자_주소가_비어_있으면_루프백이다(String address) {
+        runner.withPropertyValues("admin.server.port=18081", "admin.server.address=" + address)
+                .run(context -> assertThat(
+                                context.getBean(AdminServerProperties.class).address())
+                        .isEqualTo("127.0.0.1"));
+    }
+
     @ParameterizedTest
     @CsvSource({"9000, 9000", "'', 8080"})
     void 공개_포트와_같은_관리자_포트면_앱이_시작하지_않는다(String serverPort, String adminPort) {
