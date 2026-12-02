@@ -1,0 +1,182 @@
+# MVP 시연 대본: API 호출 (초안)
+
+화면이 없는 시연 단계를 서버 API 호출로 보여 준다. 시연 순서와 결과는 ADR [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "시연 흐름"을 따른다. 화면이 생긴 단계는 화면으로 바꾼다.
+
+> 상태: 초안(2026-12-02). 실제 서버에서 한 번도 실행하지 않았다. 아래 선행 작업이 머지·배포된 뒤 리허설에서 확인한다.
+>
+> | 선행 | 이 대본에서 필요한 것 |
+> |---|---|
+> | NSU-127 | PRIVATE 행사 열람 판정(1·3단계) |
+> | NSU-128 | PUBLIC 행사 댓글(3단계) |
+> | NSU-89 | 곡 업로드, 등록 정보 제출, 가상 등록부(3·4단계) |
+> | NSU-158 | 시연 서버 쓰기 차단 필터. 아래 계정은 모두 허용 목록에 있어야 한다 |
+> | NSU-129 시드 | 아래 "준비물"의 계정·행사·곡 |
+
+## 준비물
+
+시드가 만들고 출력하는 값이다. 시드 설계는 NSU-129에서 따로 정한다.
+
+| 값 | 뜻 |
+|---|---|
+| 아티스트 A | 본인확인 전의 새 계정. 프로필과 일정이 PRIVATE 행사 조건에 맞는다. 리허설마다 새로 만든다 |
+| 아티스트 B | 가상 이름으로 Mock 본인확인한 새 계정. 일치용 곡과 불일치용 곡을 미리 가진다. 리허설마다 새로 만든다 |
+| EVENT_PARTNER | 두 행사의 등록자 |
+| PRIVATE 행사, PUBLIC 행사 | A의 프로필·일정이 조건에 맞는 행사 |
+| 예비 계정 A' | A와 같은 준비에 Mock 본인확인까지 마친 계정. KCP 창이 열리지 않을 때만 쓴다 |
+
+발표자 준비물:
+
+- 계정 비밀번호: 저장소 밖에 둔다. 이 문서·터미널 기록·화면에 적지 않는다.
+- 가상 등록번호: NSU-129 본문의 값. 저장소에는 두지 않는다.
+- 모의 등록증 PNG("시연용" 표시)
+- 3단계 업로드 음원: 팀원이 직접 만들어 녹음한 56~60초 MP3. AI 생성 음원을 올리지 않는다. 업로드 요청은 "직접 작사·작곡·편곡했고 권리를 가졌다"는 선언이기 때문이다.
+- `bash`, `curl` 7.76 이상, `jq`
+
+## 0. 터미널 준비
+
+발표 터미널에는 토큰과 비밀번호를 출력하지 않는다. `set -x`를 켜지 않는다.
+
+```bash
+set +x
+read -r -p '시연 서버 주소(https://…): ' BASE
+read -r -p 'PRIVATE 행사 ID: ' PRIVATE_EVENT_ID
+read -r -p 'PUBLIC 행사 ID: ' PUBLIC_EVENT_ID
+read -r -p 'A의 3단계 업로드 음원 경로: ' A_SONG
+read -r -p '업로드 동의 문구 버전(NSU-89 설정값): ' WARRANTY_VERSION
+
+# 로그인: login <이메일> 은 비밀번호를 묻고 TOKEN, USER_ID 를 채운다. 응답은 출력하지 않는다.
+login() {
+  local email=$1 password response
+  read -r -s -p "$email 비밀번호: " password; echo
+  response=$(E="$email" P="$password" jq -n '{email: env.E, password: env.P}' |
+    curl -sS --fail-with-body -H 'Content-Type: application/json' --data-binary @- "$BASE/api/v1/auth/login") || return 1
+  TOKEN=$(jq -er .accessToken <<<"$response") || return 1
+  USER_ID=$(jq -er .userId <<<"$response")
+}
+
+# api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
+api() {
+  local token=$1; shift
+  curl -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
+}
+```
+
+## 1. 본인확인 전: A는 PRIVATE 행사를 못 보고 곡을 못 올린다
+
+```bash
+read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL"; A_TOKEN=$TOKEN; A_ID=$USER_ID
+
+api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 404 EVENT_NOT_FOUND
+
+upload_a() {
+  api "$A_TOKEN" -X POST "$BASE/api/v1/me/music" \
+    -F "file=@$A_SONG;type=audio/mpeg" \
+    --form-string 'title=시연 업로드 곡' \
+    --form-string 'isCover=false' \
+    --form-string 'isOwnComposition=true' \
+    --form-string 'hasThirdPartyRights=false' \
+    --form-string 'isCollectivelyManaged=false' \
+    --form-string 'isRightsWarranted=true' \
+    --form-string "rightsWarrantyVersion=$WARRANTY_VERSION"
+}
+upload_a                                                      # 403 IDENTITY_VERIFICATION_REQUIRED, 곡은 생기지 않는다
+```
+
+- 음원 경로에는 `;`와 `,`를 넣지 않는다. `curl -F`가 구분자로 읽는다.
+- 음원이 준비되지 않았으면 "예비: 업로드 음원이 없을 때"를 쓴다.
+
+## 2. 본인확인: PortOne 테스트 창(NHN KCP)
+
+화면(NSU-149)이 있으면 마이페이지에서 한다. 화면이 없으면 아래처럼 브라우저 콘솔에서 창을 연다. **이 방식은 아직 실행해 보지 않았다.**
+
+1. 브라우저에서 시연 서버 주소를 연다. 위쪽 시연 배너가 보이는지 확인한다.
+2. 인증 시도를 만들고, 창을 여는 코드를 클립보드에 담는다(macOS `pbcopy`). 상점·채널 값은 응답에서 받아 코드에 넣으며, 터미널에는 출력하지 않는다.
+
+```bash
+ATTEMPT=$(curl -sS --fail-with-body -X POST -H @<(printf 'Authorization: Bearer %s\n' "$A_TOKEN") \
+  "$BASE/api/v1/me/identity-verification/attempts")
+IV_ID=$(jq -er .identityVerificationId <<<"$ATTEMPT")
+jq -r '"const s=document.createElement(\"script\");s.src=\"https://cdn.portone.io/v2/browser-sdk.js\";" +
+  "s.onload=()=>PortOne.requestIdentityVerification(" + ({storeId, identityVerificationId, channelKey} | tojson) + ")" +
+  ".then(r=>console.log(r?.code??\"창 인증 끝\"));document.head.append(s)"' <<<"$ATTEMPT" | pbcopy
+```
+
+3. 발표자가 말한다: **"테스트 창입니다. 실제 이름·생년월일·휴대폰 번호를 넣지 않습니다."**
+4. 브라우저 개발자 도구 콘솔에 붙여 넣어 창을 연다. 가짜 정보를 넣고, 휴대폰 인증 번호는 아무 6자리를 넣는다. 팝업이 막히면 그 사이트의 팝업을 허용하고 2번부터 다시 한다.
+5. 창이 끝나면 서버에 완료를 요청한다.
+
+```bash
+api "$A_TOKEN" -X PUT "$BASE/api/v1/me/identity-verification/attempts/$IV_ID/completion"   # 200 {"isVerified":true,…}
+```
+
+- `409 IDENTITY_VERIFICATION_NOT_COMPLETED`이면 창에서 인증을 마친 뒤 완료만 다시 부른다.
+- 시도는 15분 뒤 만료된다. 만료되면 2번부터 다시 한다.
+
+## 3. 열린 권한
+
+```bash
+api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 200
+api "$A_TOKEN" -X POST "$BASE/api/v1/events/$PUBLIC_EVENT_ID/comments" \
+  -H 'Content-Type: application/json' --data-binary '{"body":"리허설은 몇 시부터인가요?"}'   # 201
+upload_a                                                      # 201, rights.basis DECLARED, audioStatus PROCESSING
+```
+
+- 곡은 `PROCESSING`으로 보인다. AI 처리와 `ACTIVE` 전환은 NSU-63이다.
+
+## 4. 등록부 대조: B (시연용 가상 등록부)
+
+**불일치를 먼저 보이고 일치를 나중에 보인다.** 순서를 바꾸면 일치를 마친 번호를 다른 곡에 낸 것이 되어 불일치(`400`)가 아니라 `409 COPYRIGHT_REGISTRATION_ALREADY_USED`가 난다.
+
+```bash
+read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL"; B_TOKEN=$TOKEN; B_ID=$USER_ID
+read -r -p 'B의 불일치용 곡 ID: ' B_MISMATCH_ID
+read -r -p 'B의 일치용 곡 ID: ' B_MATCH_ID
+read -r -p '가상 등록번호(NSU-129): ' REG_NO
+read -r -p '모의 등록증 PNG 경로: ' CERT
+
+register() { # register <musicId>
+  api "$B_TOKEN" -X PUT "$BASE/api/v1/me/music/$1/copyright-registration" \
+    --form-string "registrationNumber=$REG_NO" -F "certificate=@$CERT;type=image/png"
+}
+trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST는 자기 것만 볼 수 있다
+  curl -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$1") \
+    "$BASE/api/v1/artists/$2/trust-profile" | jq .verifications
+}
+
+register "$B_MISMATCH_ID"   # 400 COPYRIGHT_REGISTRATION_MISMATCH (제호가 다름)
+trust "$B_TOKEN" "$B_ID"    # IDENTITY만 있고 COPYRIGHT가 없다. 실패한 시도는 일치를 만들지 않는다
+register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.registrySource "DEMO"
+```
+
+발표자가 말한다: **"시연용 가상 등록부와 일치입니다. 번호·분류·제호·이름을 비교하는 판정을 보인 것이고, 실제 저작권 등록이나 실명 일치를 확인한 것이 아닙니다."**
+
+## 5. EVENT_PARTNER가 보는 Trust Profile
+
+```bash
+read -r -p 'EVENT_PARTNER 이메일: ' EP_EMAIL; login "$EP_EMAIL"; EP_TOKEN=$TOKEN
+trust "$EP_TOKEN" "$A_ID"   # IDENTITY
+trust "$EP_TOKEN" "$B_ID"   # IDENTITY, COPYRIGHT(provider DEMO) = "시연용 가상 등록부와 일치"
+```
+
+## 예비 경로
+
+| 상황 | 대신 하는 것 | 말해야 하는 것 |
+|---|---|---|
+| KCP 창이 열리지 않음 | 2단계를 건너뛰고 예비 계정 A'로 로그인해 3·5단계를 한다 | "미리 만든 Mock 본인확인 계정입니다. 테스트 채널(`SANDBOX`) 확인은 이번에 보이지 못했습니다" |
+| 3단계 업로드 음원이 없음 | 1·3단계의 `upload_a`에서 `isRightsWarranted=false`로 바꿔 부른다. 본인확인 전에는 `403`, 뒤에는 `400 VALIDATION_ERROR`다 | "권리 선언을 하지 않은 요청입니다. 본인확인 문(403)을 지난 뒤 입력 검사(400)에서 멈추는 것을 보입니다. 곡은 생기지 않습니다" |
+| 인증 제공자 장애(Slack 알림) | 제공자 상태와 설정을 확인한다. 시연 중이면 미리 가입해 둔 팀 계정으로 넘어간다 | 장애 사실 |
+| Redis 장애 | 가입·인증 발송·본인확인이 `503`이고 로그인은 된다. 3·5단계는 예비 계정 A'로 한다 | 장애 사실. 본인확인 창은 이번에 보이지 못했습니다 |
+
+## 이 대본이 검증하지 않는 것
+
+- 실제 한국저작권위원회 등록, 실명 일치, 외부 API 연동(NSU-195)
+- 실제 이름의 본인확인. 시연의 본인확인은 테스트 채널이다
+- 화면의 표시. 화면이 생기기 전에는 응답 값(`registrySource`, `provider`)으로 보인다
+
+## 리허설 완료 기준 (가상 등록부, 2026-12-02)
+
+- [ ] B로 준비한 가상 등록번호와 모의 등록증을 제출해 네 항목이 맞으면, 대조 결과와 행사 담당자가 보는 프로필에 시연용 일치 표시가 보인다.
+- [ ] 새 대조 시도에서 같은 번호에 다른 제호를 제출하면 불일치가 나온다. 실패한 시도로 새 일치 표시가 생기지 않는다(4단계의 불일치 호출 직후 `trust` 응답에 `COPYRIGHT`가 없다).
+- [ ] 발표자는 가상 조회로 검증한 범위를 설명할 수 있다. 실제 위원회 등록·실명 일치·외부 API 연동 성공으로 기록하지 않는다.
+
+리허설 결과(날짜, 실행한 사람, 단계별 응답 코드, 막힌 것)는 NSU-129에 남긴다. 토큰·비밀번호·이메일·PortOne 값은 남기지 않는다.
