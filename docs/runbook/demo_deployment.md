@@ -17,7 +17,7 @@
 
 관문 A에서 업로드 문서(music_upload/02, 04 §2.2)는 "NSU-129가 끝나기 전"이라고 적었다. 그 문장이 가리키는 필터는 2026-11-18에 NSU-158로 나뉘었다.
 
-서버의 날짜와 형태는 사용자 결정을 기다린다. 그때까지 **AWS 서버를 외부에서 접속할 수 없게 띄우는 것으로 가정한다**(2026-12-02). 이 가정이면 12-11 리허설과 12-12 시연에 NSU-158이 필요하지 않고, 청중은 발표 화면으로 본다. 발표장 IP만 허용하는 방식이 "외부에서 접속할 수 없는 서버"에 해당하는지는 어느 문서도 정하지 않았다.
+시연 서버는 **AWS 서버를 외부에서 접속할 수 없게 띄운다**(2026-12-02 사용자 결정, 지휘 세션 전달). 이 형태면 12-11 리허설과 12-12 시연에 NSU-158이 필요하지 않고, 청중은 발표 화면으로 본다. NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다. 발표장 IP만 허용하는 방식이 "외부에서 접속할 수 없는 서버"에 해당하는지는 어느 문서도 정하지 않았다.
 
 ## 2. 배포 요구사항
 
@@ -27,7 +27,7 @@
 |---|---|---|---|---|---|
 | N1 | nginx 한 곳에서 화면과 `/api`를 같은 출처로 낸다. HTTPS, HTTP→HTTPS 전환, HSTS | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 시작 조건" | NSU-151 | HTTP 접속이 HTTPS로 바뀌고 HSTS 헤더가 있다 | |
 | N2 | `SERVER_FORWARD_HEADERS_STRATEGY=framework`와 [forwarded-headers.conf](../../backend/deploy/nginx/forwarded-headers.conf). 알 수 없는 Host 거절, backend 직접 접근 차단 | [backend README "프록시 IP 신뢰 경계"](../../backend/README.md#프록시-ip-신뢰-경계) | NSU-152 | README의 "배포 전" 확인 전부. 한 항목이라도 미확인이면 공개 가입을 열지 않는다 | |
-| N3 | `OAUTH_BINDING_COOKIE_SECURE=true`. OAuth redirect URI와 `OAUTH_FRONTEND_REDIRECT_URI`는 시연 서버 HTTPS 주소 | ADR 00 "공개 시작 조건" | NSU-151·152 | 켠 OAuth 제공자마다 가입·로그인 한 번 | |
+| N3 | `OAUTH_BINDING_COOKIE_SECURE=true`. OAuth redirect URI와 `OAUTH_FRONTEND_REDIRECT_URI`는 시연 서버 HTTPS 주소 | ADR 00 "공개 시작 조건" | NSU-151·152 | 제공자를 켰으면 `GET /api/v1/auth/oauth/authorization/{provider}`를 브라우저로 열고 제공자 로그인 뒤 돌아온 결과 주소가 시연 서버의 HTTPS 주소인지 본다. 서버 모드 화면에는 OAuth 가입·로그인이 없어(`startOAuth`가 `OAUTH_NOT_READY`) 가입·로그인 완료는 보지 않는다. 켜지 않았으면 해당 없음 | |
 | N4 | `/api/`는 `client_max_body_size 1m`, `client_body_timeout 10s`(권장). 업로드 두 경로만 별도 location에서 `37m` | [backend README "요청 본문 크기 상한"](../../backend/README.md#요청-본문-크기-상한-nsu-174), NSU-89 설계 ADR `music_upload/04` §7.1(미머지, 머지 뒤 다시 확인) | NSU-152 | 1MiB가 넘는 MP3 업로드에 앱의 JSON 응답이 온다(nginx HTML `413`이 아니다) | |
 
 ### 2.2 로그
@@ -36,10 +36,11 @@
 
 | # | 요구 | 설정 | 확인 | 결과 |
 |---|---|---|---|---|
-| L1 | PostgreSQL `log_error_verbosity=terse`, `log_statement=none` 또는 `ddl`, `log_min_duration_statement=-1`(느린 쿼리 기록이 필요하면 Decision 9의 대안) | NSU-151 | `SHOW`로 세 값 확인 | |
+| L1 | PostgreSQL `log_error_verbosity=terse`, `log_statement=none` 또는 `ddl`, `log_min_duration_statement=-1`(느린 쿼리 기록이 필요하면 Decision 9의 대안. 켤 때는 기간을 정하고 끝나면 그 로그를 지운다. 운영자가 직접 친 SQL의 리터럴은 남기 때문이다) | NSU-151 | `SHOW`로 세 값 확인 | |
 | L2 | nginx 접근 로그는 쿼리와 `$http_referer` 없이 경로와 `$upstream_http_x_request_id`만. nginx 자체 `X-Request-Id`를 더하지 않는다 | NSU-152 | 접근 로그 한 줄에 쿼리·Referer가 없고, 응답의 `X-Request-Id`가 하나 | |
 | L3 | OAuth 콜백·결과 화면이 거치는 모든 location은 `error_log /dev/null`, 상위 `error_log`는 `error` 이상, 프론트 HTML에 `Referrer-Policy: no-referrer` | NSU-152 | Decision 9의 "확인(시연 서버를 열기 전)" 시나리오 전부. 가짜 `code`·`state`·결과 코드가 nginx 접근·오류 로그에 없다 | |
 | L4 | 로그 형식·파일·레벨 변수, 로컬 모드 변수, JVM 디버그 옵션을 두지 않는다. 비밀 값을 `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`-D`에 넣지 않는다(목록은 Decision 9) | NSU-152 | 시작 로그에 `로그 보호 장치 확인 완료` INFO 줄이 있다 | |
+| L5 | Docker 로그 드라이버(json-file)에 `max-size`·`max-file`을 둔다(예: 10m × 5). 로그에 내부 UUID 접속 기록이 남으므로 보관 범위를 [초기화 runbook](./demo_reset.md)과 맞춘다(NSU-129의 2026-11-18 NSU-146 배포 요구사항 댓글) | NSU-152 | 컨테이너의 로그 설정에 두 값이 있다 | |
 
 ### 2.3 데이터 저장소
 
@@ -53,7 +54,7 @@
 | # | 요구 | 근거 | 설정 | 확인 | 결과 |
 |---|---|---|---|---|---|
 | S1 | `APP_ENVIRONMENT=DEMO`, `SPRING_PROFILES_ACTIVE=demo`(이전 버전 롤백용) | [backend README "실명 본인확인 설정"](../../backend/README.md#실명-본인확인-설정-nsu-105), NSU-129 본문 | NSU-151 | 서버가 뜬다 | |
-| S2 | `IDENTITY_VERIFICATION_PROVIDER=PORTONE_TEST`, `PORTONE_*` 다섯 값, `IDENTITY_NAME_ENCRYPTION_KEY`. 채널 검사 값은 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "채널 검사" | 같은 README 절 | NSU-151 | 아래 PortOne 조회가 `404`. 리허설에서 KCP 테스트 본인확인 한 건 | |
+| S2 | `IDENTITY_VERIFICATION_PROVIDER=PORTONE_TEST`, `PORTONE_*` 다섯 값, `IDENTITY_NAME_ENCRYPTION_KEY`. 채널 검사에 쓰는 값(`pgProvider`·`pgMerchantId`)은 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "출처 결정" | 같은 README 절 | NSU-151 | 아래 PortOne 조회가 `404`. 리허설에서 KCP 테스트 본인확인 한 건 | |
 | S3 | 비밀 값은 AWS Systems Manager Parameter Store 표준 SecureString에 둔다. 저장소·문서·Slack·로그·이미지에 남기지 않는다 | [ADR 01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "이름 암호화 키" | NSU-151 | NSU-151 AC | |
 | S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 가입 화면의 `REQUIRED_TERM_VERSIONS`와 **같은 배포**로 낸다. 값 형식은 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1` | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md) | NSU-152(화면 상수는 NSU-129) | 화면에서 가입 한 번 | |
 | S5 | `music.registry.provider=DEMO`와 가상 값 속성 4개(`music.registry.demo.registration-number`·`.classification`·`.title`·`.holder-name`). 환경 변수 이름은 NSU-129 본문의 `MUSIC_REGISTRY_DEMO_*`이고, NSU-89 PR의 backend README로 다시 확인한다. 번호는 `DEMO-`로 시작, 분류는 음악, 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문 | NSU-89 설계 ADR `music_upload/04` §9(미머지) | NSU-151 | 서버가 뜨고 대본 4단계가 통과한다 | |
@@ -94,7 +95,7 @@ F3 확인 명령. 첫 줄이 실패하면 가입 화면이 아직 계약을 따�
 
 ```bash
 git cat-file -e <배포 커밋>:frontend/src/features/auth/signup-terms.js
-git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정보 보호책임자|SMS 업체 법인명|AWS 리전|서버 호스팅 업체)>' <배포 커밋> -- frontend/src/features/auth/signup-terms.js
+git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정보 보호책임자|SMS 업체 법인명|AWS 리전|서버 호스팅 업체|외부 서비스 보존 기간)>' <배포 커밋> -- frontend/src/features/auth/signup-terms.js
 ```
 
 ## 3. 리허설 계획
@@ -102,7 +103,7 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 | 날짜 | 필요한 것 |
 |---|---|
 | 12-09(수) | 화면 NSU-149(본인확인), NSU-198(Trust Profile), NSU-197(행사 상세) 요청 필요일 |
-| 12-10(목) | 화면 NSU-199(등록 정보), NSU-192(댓글) 요청 필요일. 서버 배포 날짜는 **정해지지 않았다**. 12-11 리허설을 하려면 그 전에 배포돼 있어야 한다 |
+| 12-10(목) | 화면 NSU-199(등록 정보), NSU-192(댓글) 요청 필요일. 시연 서버(NSU-150~152)가 이날까지 떠 있어야 12-11 리허설을 할 수 있다. 3단계 업로드 음원 녹음 마감 |
 | 12-11(금) | 리허설 |
 | 12-12(토) | 시연 |
 
@@ -121,13 +122,13 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 
 1. §2의 결과 칸을 채운다. PortOne 조회가 `404`인지 본다.
 2. 시드로 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다.
-3. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인이 채널 설정의 확인이다.
+3. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인이 채널 설정의 확인이다. 예비 계정 A'로도 로그인해 3·5단계를 한 번 해 본다.
 4. 80% Slack 알림을 확인한다. `auth.signup-verification.email-daily-limit`을 잠시 낮추고 재시작해 팀 메일로 코드를 보낸 뒤, 값을 되돌리고 다시 재시작한다.
 5. 대본의 "리허설 완료 기준"을 확인하고 결과를 NSU-129에 남긴다.
 
 ### 3.3 시연 당일(12-12)
 
-- A와 B를 새로 만든다. 리허설에서 본인확인한 A와 일치를 마친 B는 다시 쓰지 않는다.
+- A·A'·B를 새로 만든다. 리허설에서 본인확인한 A와 일치를 마친 B는 다시 쓰지 않는다.
 - 새 터미널에서 시작한다.
 - 한 IP에서 여러 명이 가입하면(주소를 외부에 알린 경우) 한도를 올리고 서버를 다시 시작한다. 괄호는 시간당 기본값이다: `SIGNUP_SESSION_HOURLY_LIMIT`(30), `auth.signup-verification.ip-hourly-limit`(20), `auth.signup-verification.ip-email-hourly-limit`(10), `LOGIN_HOURLY_LIMIT`(30), `OAUTH_HOURLY_LIMIT`(30).
 - 서버 전체 이메일은 하루 80회다(Resend Free 하루 100통보다 작게 둔 값). 더 필요하면 요금제를 먼저 바꿔야 하고, 유료라 사람 승인이 필요하다.
