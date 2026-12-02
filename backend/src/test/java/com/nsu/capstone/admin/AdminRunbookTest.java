@@ -1,0 +1,58 @@
+package com.nsu.capstone.admin;
+
+import static com.nsu.capstone.admin.AdminRunbook.quoted;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/** runbook의 운영자·키 SQL을 실제 PostgreSQL에서 돌린다(ADR admin_system/00 5번 "테스트 기준"). */
+class AdminRunbookTest extends AdminIntegrationTestBase {
+
+    @Autowired
+    private PostgreSQLContainer postgres;
+
+    private AdminRunbook runbook;
+
+    @BeforeEach
+    void createRunbook() {
+        runbook = new AdminRunbook(postgres);
+    }
+
+    private AdminRunbook.Output register(String login) {
+        return runbook.run("운영자 등록 SQL", Map.of("login", quoted(login)));
+    }
+
+    private AdminRunbook.Output issue(String login, String digestHex, String days) {
+        return runbook.run("키 발급 SQL", Map.of("login", quoted(login), "digest", quoted(digestHex), "days", days));
+    }
+
+    @Test
+    void 키_발급_SQL은_해시만_저장하고_지정한_일수_뒤에_만료한다() {
+        register("octocat");
+        AdminTestKey key = AdminTestKey.generate();
+
+        AdminRunbook.Output output = issue("octocat", key.digestHex(), "30");
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("INSERT 0 1");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT operator_login || ' ' || encode(key_digest, 'hex') || ' ' || (expires_at - created_at)::text"
+                                + " FROM admin_api_keys",
+                        String.class))
+                .isEqualTo("octocat " + key.digestHex() + " 30 days");
+    }
+
+    @Test
+    void 운영자_등록_SQL은_운영자를_등록한다() {
+        AdminRunbook.Output output = runbook.run("운영자 등록 SQL", Map.of("login", quoted("octocat")));
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("INSERT 0 1");
+        assertThat(jdbcTemplate.queryForList("SELECT login FROM admin_operators", String.class))
+                .containsExactly("octocat");
+    }
+}

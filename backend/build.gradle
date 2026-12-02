@@ -80,6 +80,10 @@ tasks.named('test') {
 	inputs.file('../docs/runbook/evidence_verification.md')
 		.withPathSensitivity(PathSensitivity.RELATIVE)
 		.withPropertyName('evidenceVerificationRunbook')
+	// 관리자 키 runbook 테스트가 운영자·키 SQL 원문을 읽는다. 이 파일만 바뀌어도 test가 다시 실행된다.
+	inputs.file('../docs/runbook/admin_operator_keys.md')
+		.withPathSensitivity(PathSensitivity.RELATIVE)
+		.withPropertyName('adminOperatorKeysRunbook')
 }
 
 spotless {
