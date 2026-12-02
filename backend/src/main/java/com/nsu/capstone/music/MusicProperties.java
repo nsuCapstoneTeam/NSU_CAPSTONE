@@ -21,6 +21,10 @@ record MusicProperties(
         Registry registry) {
 
     MusicProperties {
+        // 자리가 없으면 업로드와 등록 정보 제출이 모두 503이다
+        if (parseSlots < 1) {
+            throw new IllegalStateException("music.parse-slots는 1 이상이어야 한다");
+        }
         // 등록 정보 제출은 등록증을 저장해야 끝난다
         if (registry.provider() != Registry.Provider.NONE && !storage.enabled()) {
             throw new IllegalStateException("music.registry.provider를 켜려면 music.storage.enabled=true여야 한다");

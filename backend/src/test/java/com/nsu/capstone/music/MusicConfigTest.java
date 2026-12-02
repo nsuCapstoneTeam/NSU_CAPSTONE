@@ -70,6 +70,17 @@ class MusicConfigTest {
     }
 
     @Test
+    void 파싱_자리가_0이면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.parse-slots=0")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.parse-slots"));
+    }
+
+    @Test
     void 저장소를_끄면_작은_풀에서도_뜬다() {
         moduleRunner(1).run(context -> assertThat(context).hasNotFailed());
     }
