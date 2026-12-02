@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.nsu.capstone.artist.profile.SavedArtistProfile;
 import com.nsu.capstone.event.domain.Genre;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
 class RecommendationViewTest {
@@ -60,9 +62,9 @@ class RecommendationViewTest {
                         RecommendationView.Item::similarity,
                         RecommendationView.Item::availability)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(
+                        tuple(
                                 1, first.revision().musicId(), "첫 곡", 91.5, RecommendationView.Availability.AVAILABLE),
-                        org.assertj.core.groups.Tuple.tuple(
+                        tuple(
                                 2, second.revision().musicId(), "둘째 곡", 80.25, RecommendationView.Availability.AVAILABLE));
         RecommendationView.Item item = view.items().get(0);
         UUID artistId = music.get(first.revision().musicId()).artistId();
@@ -70,6 +72,32 @@ class RecommendationViewTest {
         assertThat(item.artistName()).isEqualTo("첫 곡의 아티스트");
         assertThat(item.passedConditions()).isEqualTo(PASSED);
         assertThat(item.trustProfile()).isSameAs(trust.get(artistId));
+    }
+
+    @Test
+    void dropsSongsThatCanNoLongerBeBookedOrPlayedAndRenumbersTheRest() {
+        StoredItem kept = song("남는 곡", 90);
+        StoredItem deleted = song("삭제한 곡", 80);
+        StoredItem inactive = song("ACTIVE 음원이 없는 곡", 70);
+        StoredItem rowGone = song("행이 없는 곡", 60);
+        StoredItem blocked = song("계정이나 저작권 조건에서 떨어진 곡", 50);
+        StoredItem disabled = song("AI 추천을 끈 아티스트의 곡", 40);
+        StoredItem noProfile = song("프로필이 없는 아티스트의 곡", 30);
+        StoredItem alsoKept = song("또 남는 곡", 20);
+        change(deleted, facts -> copy(facts, true, facts.activeRevision(), true));
+        change(inactive, facts -> copy(facts, false, OptionalLong.empty(), true));
+        change(disabled, facts -> copy(facts, false, facts.activeRevision(), false));
+        profiles.remove(artistOf(noProfile));
+        passed.remove(blocked.revision().musicId());
+        music.remove(rowGone.revision().musicId());
+
+        RecommendationView view = view();
+
+        assertThat(view.items())
+                .extracting(RecommendationView.Item::rank, RecommendationView.Item::musicId)
+                .containsExactly(
+                        tuple(1, kept.revision().musicId()), tuple(2, alsoKept.revision().musicId()));
+        assertThat(view.excludedCount()).isEqualTo(6);
     }
 
     private RecommendationView view() {
@@ -98,6 +126,27 @@ class RecommendationViewTest {
                 new SavedArtistProfile(title + "의 아티스트", null, Set.of(), Set.of(), Set.of(), null, Instant.EPOCH));
         trust.put(artistId, new TrustProfile(artistId, "v1", List.of(), null, null, List.of(), null));
         return item;
+    }
+
+    private UUID artistOf(StoredItem item) {
+        return music.get(item.revision().musicId()).artistId();
+    }
+
+    private void change(StoredItem item, UnaryOperator<MusicFacts> change) {
+        music.computeIfPresent(item.revision().musicId(), (id, facts) -> change.apply(facts));
+    }
+
+    private static MusicFacts copy(MusicFacts facts, boolean deleted, OptionalLong active, boolean enabled) {
+        return new MusicFacts(
+                facts.musicId(),
+                facts.artistId(),
+                facts.title(),
+                deleted,
+                active,
+                facts.rightsBasis(),
+                facts.suspended(),
+                enabled,
+                facts.artistActivatedAt());
     }
 
     private static MusicFacts facts(UUID musicId, UUID artistId, String title, Instant activatedAt) {

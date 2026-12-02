@@ -40,9 +40,23 @@ record RecommendationView(
     static RecommendationView of(StoredResult saved, CurrentFacts now) {
         List<Item> items = new ArrayList<>();
         for (StoredItem stored : saved.items()) {
-            items.add(item(items.size() + 1, stored, now));
+            if (isShowable(stored.revision().musicId(), now)) {
+                items.add(item(items.size() + 1, stored, now));
+            }
         }
-        return new RecommendationView(saved.id(), saved.createdAt(), false, 0, List.copyOf(items));
+        int excludedCount = saved.items().size() - items.size();
+        return new RecommendationView(saved.id(), saved.createdAt(), false, excludedCount, List.copyOf(items));
+    }
+
+    /** 섭외하거나 들을 수 있는 곡만 남긴다(02 §4.2). 계정과 저작권 조건은 EligibilityFilter가 판정해 넘긴다. */
+    private static boolean isShowable(UUID musicId, CurrentFacts now) {
+        MusicFacts music = now.music().get(musicId);
+        return music != null
+                && !music.deleted()
+                && music.activeRevision().isPresent()
+                && music.artistRecommendationEnabled()
+                && now.accountAndCopyrightPassed().contains(musicId)
+                && now.profiles().containsKey(music.artistId());
     }
 
     private static Item item(int rank, StoredItem stored, CurrentFacts now) {
