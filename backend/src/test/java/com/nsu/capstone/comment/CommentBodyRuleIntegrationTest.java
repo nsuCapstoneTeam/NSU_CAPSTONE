@@ -39,6 +39,12 @@ class CommentBodyRuleIntegrationTest extends CommentIntegrationTestBase {
                 .isEqualTo(expected);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"벨\\u0007소리", "\\u000b앞의 세로 탭", "뒤의 폼 피드\\f", "지우기\\u007f문자", "C1\\u0085문자", "\\u001b[31m색"})
+    void LF와_TAB_밖의_제어_문자가_있으면_앞뒤에_있어도_400_VALIDATION_ERROR다(String body) throws Exception {
+        expectRejected(send(body));
+    }
+
     private ResultActions send(String escapedBody) throws Exception {
         return postCommentJson(partner, eventId, "{\"body\":\"" + escapedBody + "\"}");
     }
