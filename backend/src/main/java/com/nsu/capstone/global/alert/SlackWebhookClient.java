@@ -46,13 +46,18 @@ class SlackWebhookClient implements OperatorAlertSender, AutoCloseable {
     @Override
     public boolean send(String text) {
         if (!enabled()) return false;
-        String body = JSON.writeValueAsString(Map.of("text", escapeSlackControlCharacters(text)));
-        HttpRequest request = HttpRequest.newBuilder(endpoint)
-                .timeout(timeout)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        Future<HttpResponse<String>> pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        Future<HttpResponse<String>> pending;
+        try {
+            String body = JSON.writeValueAsString(Map.of("text", escapeSlackControlCharacters(text)));
+            HttpRequest request = HttpRequest.newBuilder(endpoint)
+                    .timeout(timeout)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        } catch (Exception exception) {
+            return false;
+        }
         try {
             HttpResponse<String> response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             return response.statusCode() == 200 && "ok".equals(response.body().strip());

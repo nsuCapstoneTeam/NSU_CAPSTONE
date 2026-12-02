@@ -92,6 +92,30 @@ class SlackWebhookClientTest {
     }
 
     @Test
+    void sendReturnsFalseWithoutLoggingWhenTheTransmissionCannotStart(CapturedOutput output) {
+        String previousHost = System.getProperty("https.proxyHost");
+        String previousPort = System.getProperty("https.proxyPort");
+        System.setProperty("https.proxyHost", "127.0.0.1");
+        System.setProperty("https.proxyPort", "70000");
+        // .invalid는 해석되지 않는 예약 도메인이라, proxy 설정이 무시돼도 밖으로 요청이 나가지 않는다
+        try (var client = new SlackWebhookClient(
+                HttpClient.newHttpClient(),
+                URI.create("https://webhook.invalid/services/test-only/fake"),
+                Duration.ofSeconds(1))) {
+            assertFalse(client.send("[NSU] cannot-start"));
+            assertFalse(output.getAll().contains("webhook.invalid"));
+        } finally {
+            restoreProperty("https.proxyHost", previousHost);
+            restoreProperty("https.proxyPort", previousPort);
+        }
+    }
+
+    private static void restoreProperty(String key, String value) {
+        if (value == null) System.clearProperty(key);
+        else System.setProperty(key, value);
+    }
+
+    @Test
     void sendsSlackControlCharactersAsEscapedPlainText() throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var received = new AtomicReference<String>();
