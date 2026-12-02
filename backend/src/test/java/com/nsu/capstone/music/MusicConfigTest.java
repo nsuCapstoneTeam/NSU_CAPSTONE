@@ -85,6 +85,14 @@ class MusicConfigTest {
                         assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
     }
 
+    @Test
+    void 저장소를_켜고_쓰기_허가가_0이면_뜨지_않는다() {
+        storageRunner(10)
+                .withPropertyValues("music.write-permits=0")
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"registration-number", "classification", "title", "holder-name"})
     void 가상_등록부를_켜고_레코드_값을_비우면_뜨지_않는다(String key) {

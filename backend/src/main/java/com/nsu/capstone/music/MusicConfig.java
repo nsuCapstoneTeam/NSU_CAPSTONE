@@ -80,8 +80,8 @@ class MusicConfig {
                 return;
             }
             int connections = unwrapPool(dataSource).getMaximumPoolSize();
-            if (properties.writePermits() >= connections) {
-                throw new IllegalStateException("music.write-permits는 DB 최대 연결 수 " + connections + "보다 작아야 한다");
+            if (properties.writePermits() < 1 || properties.writePermits() >= connections) {
+                throw new IllegalStateException("music.write-permits는 1 이상이고 DB 최대 연결 수 " + connections + "보다 작아야 한다");
             }
         };
     }
