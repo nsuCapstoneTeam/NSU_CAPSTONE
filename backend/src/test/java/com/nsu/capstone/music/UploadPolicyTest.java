@@ -52,6 +52,17 @@ class UploadPolicyTest {
                                 new ContentVerdict.License(png, new Sha256("bb"), EvidenceFormat.PNG))));
     }
 
+    @Test
+    void 서류_형식이_아닌_이용허락서가_있으면_거절한다() {
+        AudioFacts audio = new AudioFacts(AudioFormat.MP3, 58_000_000);
+
+        ContentVerdict verdict = policy.contentVerdict(
+                Optional.of(audio),
+                List.of(license(sized(100), "aa", EvidenceFormat.PDF), license(sized(100), "bb", null)));
+
+        assertThat(verdict).isEqualTo(new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_LICENSE_FORMAT));
+    }
+
     private static IncomingFile sized(long size) {
         return new IncomingFile(size, InputStream::nullInputStream);
     }

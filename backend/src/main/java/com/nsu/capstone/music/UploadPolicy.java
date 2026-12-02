@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +25,14 @@ final class UploadPolicy {
         if (duration.compareTo(minDuration) < 0 || duration.compareTo(maxDuration) > 0) {
             return new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE);
         }
-        return new ContentVerdict.Accepted(
-                facts,
-                licenses.stream()
-                        .map(license -> new ContentVerdict.License(
-                                license.file(), license.sha256(), license.format().orElseThrow()))
-                        .toList());
+        List<ContentVerdict.License> accepted = new ArrayList<>();
+        for (MeasuredLicense license : licenses) {
+            if (license.format().isEmpty()) {
+                return new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_LICENSE_FORMAT);
+            }
+            accepted.add(new ContentVerdict.License(
+                    license.file(), license.sha256(), license.format().get()));
+        }
+        return new ContentVerdict.Accepted(facts, List.copyOf(accepted));
     }
 }
