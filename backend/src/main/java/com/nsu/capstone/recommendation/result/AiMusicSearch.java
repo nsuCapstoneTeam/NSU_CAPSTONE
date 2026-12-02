@@ -48,7 +48,7 @@ class AiMusicSearch implements AutoCloseable {
     private static final Duration UNKNOWN_WAIT = Duration.ofSeconds(Long.MAX_VALUE);
     private static final Pattern AI_CODE = Pattern.compile("[A-Z0-9_]{1,64}");
 
-    /** shortcut: 100곡 응답은 수십 KB라 넉넉한 상수다, 응답의 details에 값이 생기면 다시 본다. */
+    // shortcut: 100곡 응답은 수십 KB라 넉넉한 상수다, 응답의 details에 값이 생기면 다시 본다.
     private static final int MAX_BODY_BYTES = 1024 * 1024;
 
     private final RestClient restClient;
