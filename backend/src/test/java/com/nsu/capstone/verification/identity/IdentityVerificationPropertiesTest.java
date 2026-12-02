@@ -1,25 +1,33 @@
 package com.nsu.capstone.verification.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import com.nsu.capstone.global.config.FailureText;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 class IdentityVerificationPropertiesTest {
 
     private static final String VALID_KEY = Base64.getEncoder().encodeToString(new byte[32]);
     private static final String SECRET_MARKER = "SECRET-MARKER-5e1c";
+    private static final String OLD_LIMIT_VALUE = "73193";
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(Config.class);
 
@@ -128,6 +136,47 @@ class IdentityVerificationPropertiesTest {
             assertThat(properties.toString()).doesNotContain(SECRET_MARKER).doesNotContain(VALID_KEY);
             assertThat(properties.portone().toString()).doesNotContain(SECRET_MARKER);
         });
+    }
+
+    /** 모듈 설정 클래스까지 띄우는 runner. 저장소·ID 생성기는 시작 여부만 보므로 mock이다. */
+    private final ApplicationContextRunner moduleRunner = new ApplicationContextRunner()
+            .withUserConfiguration(IdentityVerificationConfig.class)
+            .withBean(IdentityVerificationRepository.class, () -> mock(IdentityVerificationRepository.class))
+            .withBean(UuidV7Generator.class, UuidV7Generator::new)
+            .withBean(Clock.class, Clock::systemUTC)
+            .withPropertyValues(validValues().toArray(String[]::new));
+
+    @Test
+    void 모듈_설정은_올바른_값만_있으면_시작한다() {
+        moduleRunner.run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void 옛_요청_한도_설정이_속성_파일에_남아_있으면_시작하지_못하고_새_설정을_알려_준다() {
+        moduleRunner
+                .withPropertyValues("identity-verification.request-limit-per-hour=" + OLD_LIMIT_VALUE)
+                .run(context -> assertRejectedForRemovedLimit(context));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"IDENTITYVERIFICATION_REQUESTLIMITPERHOUR", "IDENTITY_VERIFICATION_REQUEST_LIMIT_PER_HOUR"})
+    void 옛_요청_한도_설정이_환경_변수에_남아_있으면_시작하지_못하고_새_설정을_알려_준다(String variable) {
+        moduleRunner
+                .withInitializer(context -> context.getEnvironment()
+                        .getPropertySources()
+                        .addFirst(new SystemEnvironmentPropertySource(
+                                "test-systemEnvironment", Map.of(variable, OLD_LIMIT_VALUE))))
+                .run(context -> assertRejectedForRemovedLimit(context));
+    }
+
+    private static void assertRejectedForRemovedLimit(AssertableApplicationContext context) {
+        assertThat(context).hasFailed();
+        assertThat(FailureText.of(context.getStartupFailure()))
+                .contains(
+                        "identity-verification.request-limit-per-hour",
+                        "user-request-limit.budgets.identity-verification.capacity",
+                        "user-request-limit.budgets.identity-verification.refill-every")
+                .doesNotContain(OLD_LIMIT_VALUE);
     }
 
     private static List<String> validValues() {

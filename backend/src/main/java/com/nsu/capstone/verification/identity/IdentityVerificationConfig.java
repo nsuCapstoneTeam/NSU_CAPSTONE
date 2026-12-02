@@ -5,9 +5,11 @@ import com.nsu.capstone.trust.profile.application.VerificationSource;
 import java.time.Clock;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
+import org.springframework.core.env.Environment;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -19,6 +21,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @PropertySource("classpath:config/identity-verification.properties")
 @EnableConfigurationProperties(IdentityVerificationProperties.class)
 class IdentityVerificationConfig {
+
+    private static final String REMOVED_REQUEST_LIMIT = "identity-verification.request-limit-per-hour";
+
+    /** 없어진 설정이 남아 있으면 시작하지 않는다. 운영자가 낮춘 한도가 조용히 기본값으로 풀리지 않게 한다(ADR user_request_limit/00 9번). */
+    IdentityVerificationConfig(Environment environment) {
+        if (Binder.get(environment).bind(REMOVED_REQUEST_LIMIT, String.class).isBound()) {
+            throw new IllegalStateException(("%s 설정은 없어졌다. 이 설정(환경 변수 포함)을 지우고 "
+                            + "user-request-limit.budgets.identity-verification.capacity와 "
+                            + "user-request-limit.budgets.identity-verification.refill-every를 쓴다")
+                    .formatted(REMOVED_REQUEST_LIMIT));
+        }
+    }
 
     @Bean
     NameCipher nameCipher(IdentityVerificationProperties properties) {
