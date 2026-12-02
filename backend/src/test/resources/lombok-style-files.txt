@@ -246,3 +246,9 @@ src/main/java/com/nsu/capstone/verification/identity/StartedAttemptResponse.java
 src/main/java/com/nsu/capstone/verification/identity/StoredVerification.java
 src/main/java/com/nsu/capstone/verification/identity/UnavailableCause.java
 src/main/java/com/nsu/capstone/music/Mp3FrameMeter.java
+src/main/java/com/nsu/capstone/music/IncomingFile.java
+src/main/java/com/nsu/capstone/music/AudioFormat.java
+src/main/java/com/nsu/capstone/music/AudioFacts.java
+src/main/java/com/nsu/capstone/music/AudioInspector.java
+src/main/java/com/nsu/capstone/music/FileSignature.java
+src/main/java/com/nsu/capstone/music/EvidenceFormat.java

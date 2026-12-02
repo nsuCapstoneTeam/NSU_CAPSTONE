@@ -34,6 +34,8 @@ dependencies {
 	implementation 'com.fasterxml.uuid:java-uuid-generator:5.2.0'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.1.1'
+	// 업로드 파일의 형식을 앞부분 바이트로 판별한다. 파서 모듈은 넣지 않는다(ADR music_upload/04 §10).
+	implementation 'org.apache.tika:tika-core:3.4.0'
 	compileOnly 'org.projectlombok:lombok'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
