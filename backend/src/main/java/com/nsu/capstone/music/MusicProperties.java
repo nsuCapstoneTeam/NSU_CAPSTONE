@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 
 /** 곡 기능 설정({@code config/music.properties}) */
@@ -24,7 +25,14 @@ record MusicProperties(
             String region,
             String endpoint,
             Duration apiCallAttemptTimeout,
-            Duration apiCallTimeout) {}
+            Duration apiCallTimeout) {
+
+        Storage {
+            if (enabled && !StringUtils.hasText(bucket)) {
+                throw new IllegalStateException("music.storage.enabled=true면 music.storage.bucket을 채워야 한다");
+            }
+        }
+    }
 
     /** {@code 문구 ID:버전} */
     record RightsWarranty(String version) {

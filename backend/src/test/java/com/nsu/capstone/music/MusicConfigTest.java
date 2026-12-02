@@ -33,6 +33,17 @@ class MusicConfigTest {
         });
     }
 
+    @Test
+    void 저장소를_켜고_버킷을_비우면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.storage.enabled=true", "music.storage.bucket= ")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.storage.bucket"));
+    }
+
     /** 설정 파일의 출시 기본값 그대로. */
     private static ApplicationContextRunner releaseRunner() throws IOException {
         Properties file = PropertiesLoaderUtils.loadAllProperties("config/music.properties");
