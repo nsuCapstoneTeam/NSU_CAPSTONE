@@ -261,6 +261,19 @@ class DatabaseTimeoutOrderTest {
                         assertThat(limit).isBetween(Duration.ofMillis(1), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT));
     }
 
+    /** 위 검사는 DB_TIME_LIMIT 선언만 읽으므로, set_config의 :limit에 그 상수를 넘기는지도 본다. */
+    @Test
+    void 본인확인의_set_config에는_검사한_상수를_바인딩한다() throws IOException {
+        String source = Files.readString(
+                Path.of("src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java"));
+
+        assertThat(Pattern.compile("\\.param\\(\\s*\"limit\",\\s*([^)]*)\\)")
+                        .matcher(source)
+                        .results()
+                        .map(result -> result.group(1)))
+                .containsExactly("DB_TIME_LIMIT");
+    }
+
     private static List<Path> runbookFiles(Path directory) throws IOException {
         return filesUnder(directory.toString(), ".md", ".sql");
     }
