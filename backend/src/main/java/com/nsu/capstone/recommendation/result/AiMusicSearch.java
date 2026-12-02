@@ -44,6 +44,9 @@ class AiMusicSearch implements AutoCloseable {
     private static final Duration UNKNOWN_WAIT = Duration.ofSeconds(Long.MAX_VALUE);
     private static final Pattern AI_CODE = Pattern.compile("[A-Z0-9_]{1,64}");
 
+    /** shortcut: 100곡 응답은 수십 KB라 넉넉한 상수다, 응답의 details에 값이 생기면 다시 본다. */
+    private static final int MAX_BODY_BYTES = 1024 * 1024;
+
     private final RestClient restClient;
     private final AiRetryPolicy retryPolicy;
     private final int resultLimit;
@@ -202,8 +205,13 @@ class AiMusicSearch implements AutoCloseable {
                                 error.code(),
                                 null);
                     }
-                    return new Attempt.Ranked(
-                            Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit));
+                    byte[] received = response.getBody().readNBytes(MAX_BODY_BYTES + 1);
+                    if (received.length > MAX_BODY_BYTES) {
+                        // 닫지 않으면 응답을 닫을 때 남은 본문을 끝까지 읽는다.
+                        response.getBody().close();
+                        throw new InvalidAiResponseException("AI 응답 본문이 1 MiB를 넘는다");
+                    }
+                    return new Attempt.Ranked(Ranking.fromAi(sent, parse(received), resultLimit));
                 });
     }
 

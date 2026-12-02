@@ -291,6 +291,16 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    /** 상한 없이 읽으면 AI의 결함 하나가 heap을 고갈시킨다(ADR recommendation_generation/00 §7). */
+    @Test
+    void reportsAnOversizedRankingAsUnavailableWithoutResending() {
+        ai.respond(200, ranking(first, second) + " ".repeat(1024 * 1024));
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     @Test
     void logsEveryFailedAttemptAndOneErrorWithoutAnythingTheAiSent() {
         ai.respond(503, "{\"code\":\"MODEL_BUSY\",\"message\":\"MARKER-message\",\"retryable\":true}");
