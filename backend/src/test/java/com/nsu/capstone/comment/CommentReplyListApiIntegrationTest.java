@@ -90,6 +90,26 @@ class CommentReplyListApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @Test
+    void 정지된_사용자도_답글이_있는_두_목록을_읽는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User suspended = partnerWithProfile("suspended@example.com", "박담당", "다른재단");
+        String eventId = publicEventId();
+        String rootId = createdId(postComment(partner, eventId, "주차 가능한가요?"));
+        postReply(partner, rootId, "네, 가능합니다.").andExpect(status().isCreated());
+        setStatus(suspended, "SUSPENDED");
+
+        JsonNode threads =
+                json(getThreads(suspended, eventId).andExpect(status().isOk())).get("items");
+        JsonNode replies =
+                json(getReplies(suspended, rootId).andExpect(status().isOk())).get("items");
+
+        assertThat(threads).hasSize(1);
+        assertThat(threads.get(0).get("replyCount").asInt()).isEqualTo(1);
+        assertThat(replies).hasSize(1);
+        assertThat(replies.get(0).get("body").asString()).isEqualTo("네, 가능합니다.");
+    }
+
+    @Test
     void size만큼_끊어_오래된순으로_주고_nextCursor를_그대로_넘기면_다음_쪽을_준다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         String rootId = createdId(postComment(partner, publicEventId(), "주차 가능한가요?"));
