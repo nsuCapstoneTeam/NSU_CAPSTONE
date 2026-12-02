@@ -8,7 +8,7 @@
 
 시연 서버의 가입 화면을 NSU-123 계약에 맞추고, 필수 약관 4종·개인정보 처리방침·시연 환경 배너를 화면에 넣는다. API는 바꾸지 않는다.
 
-화면 코드(`frontend/`)는 이 설계의 세션이 고치지 않고 이성범 님에게 요청한다(NSU-129 요청, 필요일 12-10). 늦어질 때 대신 하는 것은 [배포 요구사항](../../runbook/demo_deployment.md) §3에 있다.
+화면 코드(`frontend/`)는 이 설계의 세션이 고치지 않고 이성범 님에게 요청한다([NSU-129 요청 글](https://nsu-capstone.slack.com/archives/C0BUSGZSA0P/p1796229090561429), 필요일 12-10). 늦어질 때 대신 하는 것은 [배포 요구사항](../../runbook/demo_deployment.md) §3에 있다.
 
 | 항목 | 결정 |
 |---|---|
@@ -275,8 +275,9 @@ A를 고른다. 표시 이름만 가리면 같은 저장값의 다른 칸이 그
 | 약관 본문을 서버가 주는 API | 계약을 바꿔야 한다. 약관을 서버에서 관리해야 할 때 |
 | Markdown 파일에서 본문 읽기 | Vite의 `?raw` import는 `node --test`에서 읽지 못한다 |
 | OAuth 리다이렉트의 `error` 처리(계약 §2의 OAuth 행) | 서버 모드 OAuth 화면이 없다. OAuth 화면을 연결할 때 |
-| 추천 결과 화면의 조건 이름과 문구(`song-results.js`, NSU-129 작업 범위 5) | [02 §2.3](../../api/02_recommendation_trust_and_new_artist.md#23-eligibilitypassedconditions)을 따르는 수정이라 이 ADR에서 정하지 않는다. 이성범 님에게 요청한다(NSU-129 요청) |
+| 추천 결과 화면의 조건 이름(`song-results.js`)과 체험판의 "아티스트 인증"·"작업물 권리 확인" 문구(`song-results.js`, `song-row.jsx`, `matching.js`, `matching-sample.js`, `saved-artists.js`). NSU-129 작업 범위 5 | 조건 값은 [02 §2.3](../../api/02_recommendation_trust_and_new_artist.md#23-eligibilitypassedconditions)을 따르고 문구는 용어집이 피하라고 한 표현을 쓰지 않는다. 화면 설계가 아니라서 이 ADR에서 정하지 않고 이성범 님에게 요청한다(NSU-129 요청) |
 | 본인확인 배지(`verification-badge.js`) | NSU-89 설계가 이성범 님에게 요청했다([#dev 글](https://nsu-capstone.slack.com/archives/C0BUSGZSA0P/p1796227451348549)) |
+| 배너의 증빙 확인 기록 안내 | 시연 시드는 지어낸 증빙 사실(예: 사업자등록)을 기록하지 않는다. 기록하려면 배너가 증빙 확인 기록도 시연 데이터임을 먼저 알려야 한다([artist_trust_architecture/10](../artist_trust_architecture/10_evidence_verification_records.md) 6번) |
 | 회원 탈퇴 | 요청 창구와 수동 삭제로 대신한다(ADR 00). 탈퇴 기능은 NSU-167이 만든다 |
 | 아티스트·EVENT_PARTNER 프로필과 외부 음악 계정 연결의 수집 항목(NSU-133·NSU-165, SSOT v1.22 초안) | 시연 서버에서 이 쓰기는 팀 시드 계정만 한다(ADR 00 "공개 쓰기"). 실제 사용자에게 열기 전에 처리방침에 더한다 |
 
