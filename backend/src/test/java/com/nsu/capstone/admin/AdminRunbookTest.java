@@ -47,6 +47,41 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
     }
 
     @Test
+    void 키_발급_SQL은_90일을_넘는_수명을_DB가_거절한다() {
+        register("octocat");
+
+        AdminRunbook.Output output = issue("octocat", AdminTestKey.generate().digestHex(), "91");
+
+        assertThat(output.exitCode()).as(output.stdout()).isNotZero();
+        assertThat(output.stderr()).contains("ck_admin_api_keys_lifetime");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM admin_api_keys", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void 키_발급_SQL은_32바이트가_아닌_해시를_DB가_거절한다() {
+        register("octocat");
+
+        AdminRunbook.Output output =
+                issue("octocat", AdminTestKey.generate().digestHex().substring(2), "30");
+
+        assertThat(output.exitCode()).as(output.stdout()).isNotZero();
+        assertThat(output.stderr()).contains("ck_admin_api_keys_digest_length");
+    }
+
+    @Test
+    void 키_발급_SQL은_이미_있는_해시를_DB가_거절한다() {
+        register("octocat");
+        AdminTestKey key = AdminTestKey.generate();
+        issue("octocat", key.digestHex(), "30");
+
+        AdminRunbook.Output output = issue("octocat", key.digestHex(), "30");
+
+        assertThat(output.exitCode()).as(output.stdout()).isNotZero();
+        assertThat(output.stderr()).contains("uk_admin_api_keys_digest");
+    }
+
+    @Test
     void 운영자_등록_SQL은_운영자를_등록한다() {
         AdminRunbook.Output output = runbook.run("운영자 등록 SQL", Map.of("login", quoted("octocat")));
 

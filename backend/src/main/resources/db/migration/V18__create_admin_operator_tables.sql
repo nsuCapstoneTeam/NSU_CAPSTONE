@@ -17,6 +17,10 @@ CREATE TABLE admin_api_keys (
     key_digest BYTEA NOT NULL,                           -- SHA-256(키). 키 원문은 저장하지 않는다
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    revoked_at TIMESTAMP WITH TIME ZONE
+    revoked_at TIMESTAMP WITH TIME ZONE,
+    CONSTRAINT uk_admin_api_keys_digest UNIQUE (key_digest),      -- 요청마다 쓰는 조회 인덱스이기도 하다
+    CONSTRAINT ck_admin_api_keys_digest_length CHECK (octet_length(key_digest) = 32),
+    CONSTRAINT ck_admin_api_keys_lifetime CHECK (
+        expires_at > created_at AND expires_at <= created_at + INTERVAL '90 days')
 );
 CREATE INDEX ix_admin_api_keys_operator ON admin_api_keys (operator_login);
