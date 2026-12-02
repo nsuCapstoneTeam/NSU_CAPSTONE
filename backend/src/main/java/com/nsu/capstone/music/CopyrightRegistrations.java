@@ -45,8 +45,7 @@ class CopyrightRegistrations {
     private MusicView checkAndRegister(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
-        MusicTable.OwnSong song =
-                table.findOwnSong(artistId, songId).orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
+        MusicTable.OwnSong song = requireOwnSong(artistId, songId);
         try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.COPYRIGHT_REGISTRATION_BUSY)) {
             return receive(artistId, song, parts);
         }
@@ -78,6 +77,8 @@ class CopyrightRegistrations {
             Deadline deadline) {
         return transactions.write(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
+            // 조회하는 사이 바뀌었을 수 있어 잠금 안에서 다시 확인한다
+            requireOwnSong(artistId, songId);
             ObjectKey certificate = ObjectKey.rightsEvidence(UUID.randomUUID());
             scope.put(certificate, form.certificate(), format.getContentType());
             table.recordRegistration(
@@ -89,7 +90,7 @@ class CopyrightRegistrations {
                             identity.ref().verificationId(),
                             certificate,
                             source));
-            return table.findOwnSong(artistId, songId).orElseThrow().view();
+            return requireOwnSong(artistId, songId).view();
         });
     }
 
@@ -112,6 +113,10 @@ class CopyrightRegistrations {
                 throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
             }
         };
+    }
+
+    private MusicTable.OwnSong requireOwnSong(UUID artistId, UUID songId) {
+        return table.findOwnSong(artistId, songId).orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
     }
 
     private static void requireNotSuspended(MusicTable.OwnSong song) {

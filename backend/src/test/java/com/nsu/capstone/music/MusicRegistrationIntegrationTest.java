@@ -76,6 +76,9 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
     @MockitoSpyBean
     private IdentityVerifications identities;
 
+    @MockitoSpyBean
+    private CopyrightRegistry registry;
+
     private User artist;
 
     private UUID verificationId;
@@ -275,6 +278,26 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
             }
             assertThat(holding.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
         }
+    }
+
+    @Test
+    void 등록부를_조회하는_사이_지운_곡은_저장_전에_404이고_등록증을_올리지_않는다() throws Exception {
+        duringLookup(() ->
+                jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", UUID.fromString(musicId)));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 404, "MUSIC_NOT_FOUND");
+    }
+
+    /** 등록부 조회는 트랜잭션과 잠금 밖이라, 그사이에 다른 쓰기가 끼어든다. */
+    private void duringLookup(Runnable interference) {
+        doAnswer(call -> {
+                    interference.run();
+                    return call.callRealMethod();
+                })
+                .when(registry)
+                .lookup(any());
     }
 
     private User namedArtist(String email) {
