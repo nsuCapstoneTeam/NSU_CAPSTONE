@@ -1,5 +1,6 @@
 package com.nsu.capstone.admin.artist.application;
 
+import com.nsu.capstone.admin.artist.domain.ExternalAccountEvent;
 import com.nsu.capstone.admin.artist.domain.ExternalAccountStanding;
 import java.util.List;
 import java.util.UUID;
@@ -9,4 +10,7 @@ public interface ExternalAccountLedgerSource {
 
     /** 지금 있는 연결. 없으면 빈 목록이다. */
     List<ExternalAccountStanding> standing(UUID artistId);
+
+    /** 감사 기록을 최근 것부터, 같은 시각이면 `eventId` 역순으로 준다. */
+    HistoryPage<ExternalAccountEvent> history(UUID artistId, HistoryWindow window);
 }

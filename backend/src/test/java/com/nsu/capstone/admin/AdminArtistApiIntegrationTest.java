@@ -163,6 +163,42 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                 occurredAt);
     }
 
+    @Test
+    void 외부_계정_이력은_행위자와_사유를_주고_운영자_필드가_없다() throws Exception {
+        UUID connect = UUID.fromString("0193a1b2-0000-7000-8000-000000000011");
+        UUID takedown = UUID.fromString("0193a1b2-0000-7000-8000-000000000012");
+        UUID account = UUID.fromString("0193a1b2-0000-7000-8000-0000000000b1");
+        insertAccountEvent(connect, account, "CONNECTED", "ARTIST", null, "2026-11-20T01:00:00Z");
+        insertAccountEvent(takedown, account, "DISCONNECTED", "OPERATOR", "TAKEDOWN_RIGHTS", "2026-11-29T02:00:00Z");
+
+        adminGet(SUMMARY + "/external-account-events", artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"page":0,"size":20,"totalElements":2,"totalPages":1,"items":[
+                          {"eventId":"%2$s","externalAccountId":"%3$s","platform":"YOUTUBE",
+                           "eventType":"DISCONNECTED","actor":"OPERATOR","reason":"TAKEDOWN_RIGHTS",
+                           "occurredAt":"2026-11-29T11:00:00+09:00"},
+                          {"eventId":"%1$s","externalAccountId":"%3$s","platform":"YOUTUBE",
+                           "eventType":"CONNECTED","actor":"ARTIST","reason":null,
+                           "occurredAt":"2026-11-20T10:00:00+09:00"}]}
+                        """.formatted(connect, takedown, account), JsonCompareMode.STRICT));
+    }
+
+    private void insertAccountEvent(
+            UUID eventId, UUID accountId, String eventType, String actor, String reason, String occurredAt) {
+        jdbcTemplate.update(
+                "INSERT INTO external_account_audit_events (id, artist_id, external_account_id, provider,"
+                        + " event_type, actor, reason, occurred_at)"
+                        + " VALUES (?, ?, ?, 'YOUTUBE', ?, ?, ?, ?::timestamptz)",
+                eventId,
+                artist.getId(),
+                accountId,
+                eventType,
+                actor,
+                reason,
+                occurredAt);
+    }
+
     private void insertAccount(String provider, String providerAccountId, String connectedAt, String refreshedAt) {
         jdbcTemplate.update(
                 "INSERT INTO external_accounts (id, artist_id, provider, provider_account_id, connected_at,"

@@ -5,6 +5,7 @@ import com.nsu.capstone.admin.artist.application.HistoryPage;
 import com.nsu.capstone.admin.artist.application.HistoryWindow;
 import com.nsu.capstone.admin.artist.presentation.dto.AdminArtistResponse;
 import com.nsu.capstone.admin.artist.presentation.dto.EvidenceEventResponse;
+import com.nsu.capstone.admin.artist.presentation.dto.ExternalAccountEventResponse;
 import com.nsu.capstone.admin.auth.AdminApi;
 import com.nsu.capstone.event.presentation.dto.PageResponse;
 import com.nsu.capstone.identity.application.ArtistReadAccess;
@@ -37,6 +38,17 @@ public class AdminArtistController {
             @RequestParam(required = false) String size) {
         UUID target = ArtistReadAccess.parseArtistId(artistId);
         return page(queryService.evidenceHistory(target, HistoryWindow.of(page, size)), EvidenceEventResponse::from);
+    }
+
+    @GetMapping("/external-account-events")
+    public PageResponse<ExternalAccountEventResponse> externalAccountEvents(
+            @PathVariable String artistId,
+            @RequestParam(required = false) String page,
+            @RequestParam(required = false) String size) {
+        UUID target = ArtistReadAccess.parseArtistId(artistId);
+        return page(
+                queryService.externalAccountHistory(target, HistoryWindow.of(page, size)),
+                ExternalAccountEventResponse::from);
     }
 
     private static <S, T> PageResponse<T> page(HistoryPage<S> history, Function<S, T> mapper) {
