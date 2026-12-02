@@ -113,6 +113,55 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         insert("music", sameFileAndNumber(registeredSong(), first));
     }
 
+    @Test
+    void 음원_revision은_곡_소유자의_MP3_파일이고_ACTIVE는_곡마다_하나다() {
+        assertRejectedBy("ck_music_upload_sha256", "music", with(declaredSong(), "upload_sha256", new byte[31]));
+        assertRejectedBy("ck_music_audio_revision", "music", with(declaredSong(), "audio_revision", 0L));
+        Map<String, Object> song = declaredSong();
+        insert("music", song);
+        Object otherArtist = newUser(UserRole.ARTIST, "music-schema-other@example.com").getId();
+
+        String table = "music_audio_revisions";
+        assertRejectedBy("fk_music_audio_revisions_music_owner", table, with(revision(song, 1), "artist_id", otherArtist));
+        assertRejectedBy(
+                "ck_music_audio_revisions_object_key",
+                table,
+                with(revision(song, 1), "object_key", "private/rights-evidence/" + UUID.randomUUID()));
+        assertRejectedBy("ck_music_audio_revisions_format", table, with(revision(song, 1), "audio_format", "WAV"));
+        assertRejectedBy("ck_music_audio_revisions_size", table, with(revision(song, 1), "size_bytes", 0L));
+        assertRejectedBy("ck_music_audio_revisions_size", table, with(revision(song, 1), "size_bytes", 10_485_761L));
+        assertRejectedBy("ck_music_audio_revisions_sha256", table, with(revision(song, 1), "sha256", new byte[33]));
+        assertRejectedBy("ck_music_audio_revisions_revision", table, revision(song, 0));
+        assertRejectedBy("ck_music_audio_revisions_duration", table, with(revision(song, 1), "duration_micros", 0L));
+        assertRejectedBy("ck_music_audio_revisions_status", table, with(revision(song, 1), "processing_status", "READY"));
+
+        Map<String, Object> active = with(revision(song, 1), "processing_status", "ACTIVE");
+        active.put("size_bytes", 10_485_760L);
+        insert(table, active);
+        assertRejectedBy("pk_music_audio_revisions", table, revision(song, 1));
+        assertRejectedBy("uk_music_audio_revisions_active", table, with(revision(song, 2), "processing_status", "ACTIVE"));
+        assertRejectedBy(
+                "uk_music_audio_revisions_object_key",
+                table,
+                with(revision(song, 2), "object_key", active.get("object_key")));
+        insert(table, with(revision(song, 2), "processing_status", "FAILED"));
+    }
+
+    private Map<String, Object> revision(Map<String, Object> song, long number) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("music_id", song.get("id"));
+        row.put("artist_id", song.get("artist_id"));
+        row.put("audio_revision", number);
+        row.put("object_key", "private/ai-samples/" + UUID.randomUUID());
+        row.put("audio_format", "MP3");
+        row.put("size_bytes", 1L);
+        row.put("sha256", sha256());
+        row.put("duration_micros", 58_000_000L);
+        row.put("processing_status", "PROCESSING");
+        row.put("created_at", Timestamp.from(NOW));
+        return row;
+    }
+
     private static Map<String, Object> sameFileAndNumber(Map<String, Object> row, Map<String, Object> source) {
         row.put("upload_sha256", source.get("upload_sha256"));
         row.put("registration_number", source.get("registration_number"));

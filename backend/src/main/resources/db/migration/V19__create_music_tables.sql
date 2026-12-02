@@ -49,7 +49,9 @@ CREATE TABLE music (
     CONSTRAINT ck_music_registration_registry CHECK (registration_registry IN ('DEMO', 'COPYRIGHT_COMMISSION')),
     CONSTRAINT ck_music_registration_certificate_key
         CHECK (registration_certificate_key LIKE 'private/rights-evidence/%'),
-    CONSTRAINT uk_music_registration_certificate_key UNIQUE (registration_certificate_key)
+    CONSTRAINT uk_music_registration_certificate_key UNIQUE (registration_certificate_key),
+    CONSTRAINT ck_music_upload_sha256 CHECK (octet_length(upload_sha256) = 32),
+    CONSTRAINT ck_music_audio_revision CHECK (audio_revision >= 1)
 );
 
 -- 같은 파일 재업로드의 최종 방어선. 곡 수 세기도 이 인덱스를 탄다
@@ -71,8 +73,21 @@ CREATE TABLE music_audio_revisions (
     duration_micros   BIGINT                   NOT NULL,
     processing_status VARCHAR(16)              NOT NULL,
     created_at        TIMESTAMP WITH TIME ZONE NOT NULL,
-    CONSTRAINT pk_music_audio_revisions PRIMARY KEY (music_id, audio_revision)
+    CONSTRAINT pk_music_audio_revisions PRIMARY KEY (music_id, audio_revision),
+    CONSTRAINT fk_music_audio_revisions_music_owner FOREIGN KEY (music_id, artist_id) REFERENCES music (id, artist_id),
+    CONSTRAINT uk_music_audio_revisions_object_key UNIQUE (object_key),
+    CONSTRAINT ck_music_audio_revisions_object_key CHECK (object_key LIKE 'private/ai-samples/%'),
+    CONSTRAINT ck_music_audio_revisions_format CHECK (audio_format IN ('MP3')),
+    CONSTRAINT ck_music_audio_revisions_size CHECK (size_bytes BETWEEN 1 AND 10485760),
+    CONSTRAINT ck_music_audio_revisions_sha256 CHECK (octet_length(sha256) = 32),
+    CONSTRAINT ck_music_audio_revisions_revision CHECK (audio_revision >= 1),
+    CONSTRAINT ck_music_audio_revisions_duration CHECK (duration_micros >= 1),
+    CONSTRAINT ck_music_audio_revisions_status CHECK (processing_status IN ('PROCESSING', 'ACTIVE', 'FAILED'))
 );
+
+-- 추천 후보와 재생이 쓰는 ACTIVE revision은 곡마다 하나다(서버 협의 015 결정 3-9)
+CREATE UNIQUE INDEX uk_music_audio_revisions_active ON music_audio_revisions (music_id)
+    WHERE processing_status = 'ACTIVE';
 
 CREATE TABLE music_rights_licenses (
     id         UUID                     PRIMARY KEY,
