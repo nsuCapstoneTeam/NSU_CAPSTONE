@@ -82,6 +82,13 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 
 A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. 곡·행사·프로필까지 만드는 시드의 범위와 회차 수는 시드 설계에서 정한다.
 
+### 2.6 화면 빌드·배포
+
+| # | 요구 | 근거 | 설정 | 확인 | 결과 |
+|---|---|---|---|---|---|
+| F1 | 시연 서버 화면은 `VITE_AUTH_API=server`로 빌드한다. 설정이 없거나 `demo`면 화면이 API를 부르지 않는 체험 모드로 돈다 | [frontend/.env.example](../../frontend/.env.example), `auth-api.js`의 `AUTH_API_MODE` | NSU-152 | 가입 화면에 "체험 모드예요" 안내가 없고 가입 요청이 `/api`로 나간다 | |
+| F2 | 빌드한 화면(`frontend/dist`)은 nginx가 `/api`와 같은 출처로 내보내고, 모든 화면 주소에 `index.html`을 돌려준다. 다른 출처에서 내보내지 않는다(`routes.js` 주석이 적은 `frontend/vercel.json`은 저장소에 없다) | [routes.js](../../frontend/src/routes.js) 주석, ADR 00 "공개 시작 조건" | NSU-152 | `/signup/artist`에서 새로고침해도 화면이 보인다 | |
+
 ## 3. 리허설 계획
 
 | 날짜 | 필요한 것 |
