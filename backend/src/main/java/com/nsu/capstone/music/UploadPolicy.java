@@ -16,7 +16,10 @@ final class UploadPolicy {
     private final long maxLicenseBytes;
 
     ContentVerdict contentVerdict(Optional<AudioFacts> audio, List<MeasuredLicense> licenses) {
-        AudioFacts facts = audio.orElseThrow();
+        if (audio.isEmpty()) {
+            return new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT);
+        }
+        AudioFacts facts = audio.get();
         Duration duration = Duration.of(facts.durationMicros(), ChronoUnit.MICROS);
         if (duration.compareTo(minDuration) < 0 || duration.compareTo(maxDuration) > 0) {
             return new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE);
