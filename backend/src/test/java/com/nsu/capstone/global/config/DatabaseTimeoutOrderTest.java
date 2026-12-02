@@ -146,6 +146,13 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
+    void CONCURRENTLY가_든_식별자는_거절하지_않는다() {
+        assertThat(DatabaseTimeoutRules.violations(
+                        "V99__a.sql", "CREATE TABLE sample (concurrently_processed boolean);"))
+                .isEmpty();
+    }
+
+    @Test
     void 주석_줄의_CONCURRENTLY는_보지_않는다() {
         assertThat(DatabaseTimeoutRules.violations("V99__a.sql", "-- CONCURRENTLY는 런북으로\nSELECT 1;"))
                 .isEmpty();
