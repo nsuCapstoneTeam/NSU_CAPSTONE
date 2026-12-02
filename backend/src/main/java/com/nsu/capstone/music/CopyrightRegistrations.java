@@ -51,6 +51,7 @@ class CopyrightRegistrations {
         RegistryMatchIdentity.Named identity = namedIdentity(artistId);
         requireNotSuspended(song);
         EvidenceFormat format = certificateFormat(form.certificate());
+        requireNumberUnused(artistId, songId, form.number());
         RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
         Deadline deadline = Deadline.in(writeWait);
         return transactions.write(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {
@@ -94,6 +95,12 @@ class CopyrightRegistrations {
     private static void requireNotSuspended(MusicTable.OwnSong song) {
         if (song.view().rights().isSuspended()) {
             throw new BusinessException(ErrorCode.MUSIC_RIGHTS_SUSPENDED);
+        }
+    }
+
+    private void requireNumberUnused(UUID artistId, UUID songId, RegistrationNumber number) {
+        if (table.isRegistrationNumberUsed(artistId, songId, number)) {
+            throw new BusinessException(ErrorCode.COPYRIGHT_REGISTRATION_ALREADY_USED);
         }
     }
 

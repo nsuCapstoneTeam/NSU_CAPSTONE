@@ -63,6 +63,21 @@ class MusicTable {
                 .optional();
     }
 
+    /** 이 아티스트의 삭제하지 않은 다른 곡이 그 등록번호를 쓰는지. 잠금 없이도 읽는다. */
+    boolean isRegistrationNumberUsed(UUID artistId, UUID exceptMusicId, RegistrationNumber number) {
+        return jdbc.sql("""
+                        SELECT 1 FROM music
+                        WHERE artist_id = :artistId AND registration_number = :number AND deleted_at IS NULL
+                            AND id <> :musicId
+                        """)
+                .param("artistId", artistId)
+                .param("number", number.value())
+                .param("musicId", exceptMusicId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
     void recordRegistration(MusicTransactions.LockedMusicArtist artist, Registration registration) {
         jdbc.sql("""
                         UPDATE music

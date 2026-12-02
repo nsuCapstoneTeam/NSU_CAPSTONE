@@ -202,6 +202,18 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 413, "CERTIFICATE_TOO_LARGE");
     }
 
+    @Test
+    void 내_다른_곡이_쓴_등록번호는_등록부를_보기_전에_409_COPYRIGHT_REGISTRATION_ALREADY_USED다() throws Exception {
+        assertThat(submit(artist, musicId, registration(NUMBER, PDF)).statusCode())
+                .isEqualTo(200);
+        musicId = uploadSong(artist, "mpeg1-mono-60s");
+        store.reset();
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 409, "COPYRIGHT_REGISTRATION_ALREADY_USED");
+    }
+
     private void assertRejected(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);
