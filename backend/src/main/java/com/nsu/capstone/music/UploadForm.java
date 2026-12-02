@@ -33,13 +33,21 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
             throw invalid();
         }
         RightsDeclaration rights = new RightsDeclaration(
-                Boolean.parseBoolean(required(texts, "isCover")),
-                Boolean.parseBoolean(required(texts, "isOwnComposition")),
-                Boolean.parseBoolean(required(texts, "hasThirdPartyRights")),
-                Boolean.parseBoolean(required(texts, "isCollectivelyManaged")),
+                flag(texts, "isCover"),
+                flag(texts, "isOwnComposition"),
+                flag(texts, "hasThirdPartyRights"),
+                flag(texts, "isCollectivelyManaged"),
                 required(texts, "rightsWarrantyVersion"));
-        required(texts, "isRightsWarranted");
+        flag(texts, "isRightsWarranted");
         return new UploadForm(file, MusicTitle.of(texts.get("title")), rights, List.copyOf(licenses));
+    }
+
+    private static boolean flag(Map<String, String> texts, String name) {
+        return switch (required(texts, name)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw invalid();
+        };
     }
 
     private static String required(Map<String, String> texts, String name) {

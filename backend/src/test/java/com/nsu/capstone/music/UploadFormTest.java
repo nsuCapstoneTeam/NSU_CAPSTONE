@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class UploadFormTest {
@@ -55,6 +56,21 @@ class UploadFormTest {
                 .toList();
 
         assertRejected(parts, ErrorCode.VALIDATION_ERROR);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "isCover, yes",
+        "isOwnComposition, TRUE",
+        "hasThirdPartyRights, 1",
+        "isCollectivelyManaged, ''",
+        "isRightsWarranted, True"
+    })
+    void 불리언_파트는_true와_false만_받는다(String name, String value) {
+        Map<String, String> texts = texts();
+        texts.put(name, value);
+
+        assertRejected(parts(texts), ErrorCode.VALIDATION_ERROR);
     }
 
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
