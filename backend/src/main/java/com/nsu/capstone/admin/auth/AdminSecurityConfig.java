@@ -4,6 +4,7 @@ import com.nsu.capstone.identity.config.JsonAccessDeniedHandler;
 import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
 import java.time.Clock;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.savedrequest.NullRequestCache;
@@ -23,6 +25,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 @EnableConfigurationProperties(AdminServerProperties.class)
 @PropertySource("classpath:config/admin.properties")
 @RequiredArgsConstructor
+@Slf4j
 public class AdminSecurityConfig {
 
     private final AdminServerProperties server;
@@ -38,6 +41,11 @@ public class AdminSecurityConfig {
             JsonAccessDeniedHandler deniedHandler)
             throws Exception {
         AdminKeyIntrospector introspector = new AdminKeyIntrospector(keys, clock);
+        // 인증 실패는 접속기록 표에 남기지 않고 로그 한 줄을 남긴다. 키 값은 적지 않는다. 요청 ID는 로그 형식이 붙인다
+        AuthenticationEntryPoint unauthorized = (request, response, failure) -> {
+            log.warn("관리자 API 인증에 실패했다");
+            entryPoint.commence(request, response, failure);
+        };
         http.securityMatcher(new AdminPortRequestMatcher(server))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().denyAll())
                 .csrf(AbstractHttpConfigurer::disable)
@@ -45,9 +53,9 @@ public class AdminSecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .exceptionHandling(exceptions ->
-                        exceptions.authenticationEntryPoint(entryPoint).accessDeniedHandler(deniedHandler))
+                        exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(deniedHandler))
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .authenticationEntryPoint(entryPoint)
+                        .authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler(deniedHandler)
                         .opaqueToken(
                                 opaque -> opaque.introspector(introspector).authenticationConverter(introspector)));
