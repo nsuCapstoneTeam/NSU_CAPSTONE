@@ -21,6 +21,12 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +53,7 @@ import tools.jackson.databind.json.JsonMapper;
             "music.registry.demo.classification=음악",
             "music.registry.demo.title=봄비",
             "music.registry.demo.holder-name=가상작곡가",
+            "music.write-permits=1",
             "user-request-limit.budgets.music.capacity=1000",
             "user-request-limit.budgets.music.refill-every=PT1S"
         })
@@ -235,6 +242,56 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 429, "TOO_MANY_REQUESTS");
         // 시험 시계는 정각이라 창이 끝날 때까지 한 시간이 남았다
         assertThat(response.headers().firstValue("Retry-After")).hasValue("3600");
+    }
+
+    @Test
+    void 쓰기_허가가_다_차면_등록증을_올리지_않고_503_COPYRIGHT_REGISTRATION_BUSY다() throws Exception {
+        User other = namedArtist("registration-waiting@example.com");
+        String otherSong = uploadSong(other, "mpeg1-stereo-60s");
+        store.reset();
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        store.beforePut = () -> {
+            if (first.getAndSet(false)) {
+                writing.countDown();
+                await(release);
+            }
+        };
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<HttpResponse<String>> holding =
+                    executor.submit(() -> submit(artist, musicId, registration(NUMBER, PDF)));
+            try {
+                assertThat(writing.await(20, TimeUnit.SECONDS)).isTrue();
+
+                HttpResponse<String> refused = submit(other, otherSong, registration(NUMBER, PDF));
+
+                assertThat(refused.statusCode()).isEqualTo(503);
+                assertThat(JSON.readTree(refused.body()).path("code").asString())
+                        .isEqualTo("COPYRIGHT_REGISTRATION_BUSY");
+                assertThat(store.puts).isEmpty();
+            } finally {
+                release.countDown();
+            }
+            assertThat(holding.get(20, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        }
+    }
+
+    private User namedArtist(String email) {
+        User user = newUser(UserRole.ARTIST, email);
+        IdentityFixtures.recordMockVerification(jdbcTemplate, uuidV7Generator, user.getId(), HOLDER);
+        return user;
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("시험이 저장 중인 요청을 풀어 주지 않았다");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("저장 중인 요청의 대기가 끊겼다", e);
+        }
     }
 
     private void assertRejected(HttpResponse<String> response, int status, String code) {

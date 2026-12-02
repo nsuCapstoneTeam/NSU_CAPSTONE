@@ -58,6 +58,19 @@ class CopyrightRegistrations {
         lookups.count(artistId);
         RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
         Deadline deadline = Deadline.in(writeWait);
+        try (MusicRequestSlots.Slot _ = slots.writePermit(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY)) {
+            return save(artistId, songId, form, format, identity, found.source(), deadline);
+        }
+    }
+
+    private MusicView save(
+            UUID artistId,
+            UUID songId,
+            RegistrationForm form,
+            EvidenceFormat format,
+            RegistryMatchIdentity.Named identity,
+            RegistrySource source,
+            Deadline deadline) {
         return transactions.write(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
             ObjectKey certificate = ObjectKey.rightsEvidence(UUID.randomUUID());
@@ -70,7 +83,7 @@ class CopyrightRegistrations {
                             clock.instant(),
                             identity.ref().verificationId(),
                             certificate,
-                            found.source()));
+                            source));
             return table.findOwnSong(artistId, songId).orElseThrow().view();
         });
     }
