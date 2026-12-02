@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
@@ -130,6 +131,14 @@ class MusicConfigTest {
                         .hasMessageContaining("music.storage.enabled"));
     }
 
+    @Test
+    void 목록에_없는_등록부_제공자면_뜨지_않는다() {
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.provider=ODCLOUD")
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().rootCause().hasMessageContaining("ODCLOUD"));
+    }
+
     private static ApplicationContextRunner demoRegistryRunner() {
         return moduleRunner(10)
                 .withPropertyValues(
@@ -155,7 +164,8 @@ class MusicConfigTest {
                 .withBean(IdentityVerifications.class, () -> mock(IdentityVerifications.class))
                 .withBean(UuidV7Generator.class, () -> mock(UuidV7Generator.class))
                 .withBean(Clock.class, Clock::systemUTC)
-                .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class));
+                .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
+                .withBean(AppEnvironment.class, () -> AppEnvironment.DEMO);
     }
 
     /** 설정 파일의 출시 기본값 그대로. */
