@@ -59,7 +59,7 @@
    - 공통 `TestcontainersConfiguration`은 바꾸지 않는다. Flyway 12.4.0은 PostgreSQL 트랜잭션 잠금(기본값)에서 연결을 두 개 쓴다(`PostgreSQLDatabase.useSingleConnection()`이 `false`, `getMigrationConnection()`이 두 번째 연결을 연다). 공통 설정을 바꾸면 풀을 1개로 줄인 `ExternalAccountConnectTransactionIntegrationTest`가 시작하지 못한다(설계 리뷰 지적). 운영 풀(10개)에서는 시작 때 두 개를 잠깐 쓰므로 문제없다.
    - 로컬 bootRun(Docker Compose)은 Compose 연결 정보가 Flyway에 따로 연결을 준다(`JdbcAdaptingFlywayConnectionDetailsFactory`). 개발용이라 그대로 두고, 로컬 마이그레이션에는 상한이 없다.
 
-5. **스케줄 작업도 같은 상한 아래에서 돈다.** 외부 계정 확인 작업은 아티스트마다 트랜잭션을 따로 열고, 실패한 아티스트를 확인 실패로 두고 다음 아티스트로 넘어간다(external_links/00). 이제 DB가 멈춰도 한 아티스트에 걸리는 시간이 문장 10초, 응답 대기 30초로 묶인다. DB가 연속으로 실패할 때 작업을 멈추는 일은 커넥션 대기 문제라 NSU-175로 넘긴다.
+5. **스케줄 작업도 같은 상한 아래에서 돈다.** 외부 계정 확인 작업은 아티스트마다 트랜잭션을 따로 열고, 실패한 아티스트를 확인 실패로 두고 다음 아티스트로 넘어간다(external_links/00). 이제 DB가 멈춰도 문장 하나는 10초, 응답 대기 하나는 30초로 묶인다. 이 둘은 문장별 상한이고 아티스트 한 명의 처리 기한이 아니다. 예: `deleteChannel()`은 한 트랜잭션에서 잠금, 계정 삭제, 감사 기록 저장을 따로 실행하므로 문장마다 10초 안에 끝나도 합은 10초를 넘을 수 있다. DB가 연속으로 실패할 때 작업을 멈추는 일은 이 누적 대기와 커넥션 대기를 함께 다뤄야 해 NSU-175로 넘긴다.
 
 6. **앱이 시작할 때 실제 연결의 값을 확인하고, 순서가 어긋나면 시작하지 않는다.** `global/config/DatabaseTimeoutValidation`이 맡는다. `RedisTimeoutValidation`과 같은 형태(`@Configuration(proxyBeanMethods = false)` + `InitializingBean`)라 웹 서버가 요청을 받기 전에 실패한다.
    - 풀에서 연결 하나를 빌려 `pg_settings`의 `statement_timeout`(ms 정수)과 `Connection.getNetworkTimeout()`(ms)을 읽는다.
@@ -303,7 +303,7 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 
 | 항목 | 넘기는 곳 | 이유 |
 |---|---|---|
-| DB가 연속으로 실패할 때 외부 계정 확인 작업을 멈추기(external_links/00 "일부러 고치지 않은 것" 표) | NSU-175 | 이 결정으로 한 아티스트에 걸리는 시간은 묶였다. 남은 비용은 행마다 겪는 커넥션 대기(Hikari `connectionTimeout`)이고, 그 값과 풀 크기가 NSU-175 범위다. 작업 파일은 다른 이슈(NSU-154)가 고치는 중이다 |
+| DB가 연속으로 실패할 때 외부 계정 확인 작업을 멈추기(external_links/00 "일부러 고치지 않은 것" 표) | NSU-175 | 이 결정은 문장 하나와 응답 대기 하나를 묶을 뿐, 아티스트 한 명의 처리 기한은 정하지 않는다. 남은 비용은 두 가지다. 한 아티스트의 트랜잭션 안에서 문장별 대기가 누적되는 것(예: `deleteChannel()`의 잠금·삭제·감사 기록, 문장마다 최대 10초)과 행마다 겪는 커넥션 대기(Hikari `connectionTimeout`)다. 중단 기준은 둘을 함께 세야 하고, 커넥션 대기 값과 풀 크기가 NSU-175 범위다. 작업 파일은 다른 이슈(NSU-154)가 고치는 중이다 |
 
 ## Excluded
 
