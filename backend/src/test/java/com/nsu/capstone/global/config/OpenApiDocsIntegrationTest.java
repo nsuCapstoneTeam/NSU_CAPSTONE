@@ -213,7 +213,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(28);
+        assertThat(otherApis).hasSize(34);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -270,6 +270,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
         }
+        if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
+            return "댓글";
+        }
         return "행사";
     }
 
@@ -300,8 +303,14 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules            | 201 | ArtistScheduleListResponse
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 200 | ArtistScheduleResponse
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 204 | ''
+        post   | /api/v1/events/{eventId}/comments      | 201 | CommentResponse
+        get    | /api/v1/events/{eventId}/comments      | 200 | CommentSliceResponse
+        get    | /api/v1/comments/{commentId}/replies   | 200 | CommentSliceResponse
+        post   | /api/v1/comments/{commentId}/replies   | 201 | CommentResponse
+        put    | /api/v1/comments/{commentId}           | 200 | CommentResponse
+        delete | /api/v1/comments/{commentId}           | 204 | ''
         """)
-    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -337,6 +346,12 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules
         put    | /api/v1/me/artist-schedules/{artistScheduleId}
         delete | /api/v1/me/artist-schedules/{artistScheduleId}
+        post   | /api/v1/events/{eventId}/comments
+        get    | /api/v1/events/{eventId}/comments
+        get    | /api/v1/comments/{commentId}/replies
+        post   | /api/v1/comments/{commentId}/replies
+        put    | /api/v1/comments/{commentId}
+        delete | /api/v1/comments/{commentId}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -373,9 +388,15 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;404=ARTIST_SCHEDULE_NOT_FOUND;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
+        post   | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        get    | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR;404=EVENT_NOT_FOUND
+        get    | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR;404=COMMENT_NOT_FOUND
+        post   | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;409=COMMENT_NOT_REPLYABLE;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        put    | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        delete | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID;403=ACCESS_DENIED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         """)
     @DisplayName(
-            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정 쓰기 API의 오류 상태와 code를 계약(03 §9, 06 §10, 08 §4, 09 §4.1, 11 §4)대로 적는다")
+            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글 API의 오류 상태와 code를 계약(03 §9, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {
@@ -684,6 +705,75 @@ class OpenApiDocsIntegrationTest {
         assertThat(allowsNull(property)).as(property.toString()).isFalse();
     }
 
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "CommentResponse, parentId, string",
+        "CommentResponse, body, string",
+        "CommentResponse, editedAt, string",
+        "CommentResponse, replyCount, integer",
+        "Author, name, string",
+        "CommentSliceResponse, nextCursor, string"
+    })
+    @DisplayName("null일 수 있는 댓글 응답 필드는 스키마 type에 null을 함께 적는다(10 §4·§5)")
+    void documentsNullableCommentFields(String schemaName, String field, String type) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
+    }
+
+    @Test
+    @DisplayName("지운 댓글의 author는 문서에서 null을 허용한다(10 §4)")
+    void documentsNullableCommentAuthor() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode property = docs.path("components")
+                .path("schemas")
+                .path("CommentResponse")
+                .path("properties")
+                .path("author");
+
+        assertThat(acceptsNull(docs, property))
+                .as("%s → %s", property, docs.path("components").path("schemas").path("Author"))
+                .isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "CommentResponse, id",
+        "CommentResponse, isMine",
+        "CommentResponse, isDeleted",
+        "CommentResponse, createdAt",
+        "CommentSliceResponse, items",
+        "Author, role",
+        "Author, isEventOwner"
+    })
+    @DisplayName("null이 될 수 없는 댓글 응답 필드의 스키마에는 null을 적지 않는다(10 §4·§5)")
+    void doesNotDocumentNullForNonNullableCommentFields(String schemaName, String field) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).isNotEmpty().doesNotContain("null");
+    }
+
+    /**
+     * 이 속성 자리에 null을 넣을 수 있는지. {@code $ref}가 있으면 가리키는 스키마도 null을 받아야 한다. JSON Schema는 {@code
+     * $ref}와 옆의 {@code type}을 함께 검사하기 때문이다.
+     */
+    private static boolean acceptsNull(JsonNode docs, JsonNode property) {
+        String ref = property.path("$ref").asString("");
+        if (ref.isEmpty()) {
+            for (String combinator : List.of("anyOf", "oneOf")) {
+                for (JsonNode branch : property.path(combinator)) {
+                    if (acceptsNull(docs, branch)) {
+                        return true;
+                    }
+                }
+            }
+            return typeNames(property).contains("null");
+        }
+        JsonNode target = docs.path("components").path("schemas").path(ref.substring(ref.lastIndexOf('/') + 1));
+        boolean siblingAccepts = !property.has("type") || typeNames(property).contains("null");
+        return siblingAccepts && acceptsNull(docs, target);
+    }
+
     @Test
     @DisplayName("행사 본문의 장르 배열 원소에 허용 값을 적는다")
     void documentsAllowedValuesOfGenres() throws Exception {
@@ -708,6 +798,19 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, period)).as(period.toString()).isEqualTo(names(EventPeriod.class));
         assertThat(type(parameter(operation, "page").path("schema"))).isEqualTo("integer");
         assertThat(type(parameter(operation, "size").path("schema"))).isEqualTo("integer");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/comments", "/api/v1/comments/{commentId}/replies"})
+    @DisplayName("댓글 두 목록의 size를 1~100, 기본 20인 정수로 적는다(10 §5)")
+    void documentsCommentPageSize(String path) throws Exception {
+        JsonNode size = parameter(operation("get", path), "size").path("schema");
+
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").isNumber()).as(size.toString()).isTrue();
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
     }
 
     @ParameterizedTest(name = "{0} {1}")
