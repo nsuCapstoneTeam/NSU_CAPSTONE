@@ -11,7 +11,6 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /** 코드·설정·마이그레이션·런북의 DB 상한 문장이 지켜야 하는 규칙(docs/adr/db_timeouts/00 테스트 기준 8). */
 // shortcut: 정규식 검사라 따옴표 친 식별자, 문장 속 SQL 주석, 문자열 연결, 설정 이름을 바인드로 넘긴 set_config,
@@ -45,12 +44,25 @@ final class DatabaseTimeoutRules {
 
     private static final Pattern CONCURRENTLY = Pattern.compile("(?i)\\bCONCURRENTLY\\b");
 
+    private static final Pattern STATEMENT_TIMEOUT_OPTION = Pattern.compile("(?i)\\bstatement_timeout\\s*=");
+
     private DatabaseTimeoutRules() {}
 
     /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file은 확장자(.java, .properties, .sql, .md)로 규칙을 고른다. */
     static List<String> violations(String file, String source) {
-        String content = normalized(file.endsWith(".properties") ? propertyValues(source) : source);
         List<String> violations = new ArrayList<>();
+        String text = source;
+        if (file.endsWith(".properties")) {
+            List<String> values = propertyValues(source);
+            // 연결 options에서 같은 설정을 두 번 쓰면 PostgreSQL은 뒤의 값을 쓰고, 순서 검사는 앞의 값만 읽는다.
+            values.stream()
+                    .filter(value ->
+                            STATEMENT_TIMEOUT_OPTION.matcher(value).results().count() > 1)
+                    .forEach(value -> violations.add(file + ": statement_timeout을 두 번 이상 설정했다: " + value + ". " + ADR));
+            // ';'로 나눠 서로 다른 값이 한 문장으로 읽히지 않게 한다.
+            text = String.join(";\n", values);
+        }
+        String content = normalized(text);
         Matcher set = LOCAL_SET.matcher(content);
         while (set.find()) {
             Matcher assigned = ASSIGNED_VALUE.matcher(content).region(set.end(), content.length());
@@ -106,8 +118,8 @@ final class DatabaseTimeoutRules {
         return content.substring(start, Math.min(end < 0 ? content.length() : end, start + 80));
     }
 
-    /** Spring처럼 줄 이어쓰기와 이스케이프를 푼 값. ';'로 나눠 서로 다른 값이 한 문장으로 읽히지 않게 한다. */
-    private static String propertyValues(String source) {
+    /** Spring처럼 줄 이어쓰기와 이스케이프를 푼 값. */
+    private static List<String> propertyValues(String source) {
         Properties properties = new Properties();
         try {
             properties.load(new StringReader(source));
@@ -116,6 +128,6 @@ final class DatabaseTimeoutRules {
         }
         return properties.stringPropertyNames().stream()
                 .map(properties::getProperty)
-                .collect(Collectors.joining(";\n"));
+                .toList();
     }
 }

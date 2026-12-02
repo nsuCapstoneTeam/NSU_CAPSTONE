@@ -92,6 +92,15 @@ class DatabaseTimeoutOrderTest {
         assertSingleViolation(file, content, value);
     }
 
+    /** PostgreSQL은 뒤의 값을 쓰는데 순서 검사는 앞의 값을 읽는다. */
+    @Test
+    void 연결_옵션에_statement_timeout을_두_번_쓰면_거절한다() {
+        assertSingleViolation(
+                "database.properties",
+                "spring.datasource.hikari.data-source-properties.options=-c statement_timeout=10s -c statement_timeout=20s",
+                "statement_timeout=20s");
+    }
+
     @Test
     void 읽을_수_없을_만큼_큰_값은_그_문장의_위반으로_남긴다() {
         assertSingleViolation(
