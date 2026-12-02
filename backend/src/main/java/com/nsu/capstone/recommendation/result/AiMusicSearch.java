@@ -25,6 +25,7 @@ class AiMusicSearch {
     private static final String PATH = "/internal/v1/recommendations/search";
 
     private final RestClient restClient;
+    private final AiRetryPolicy retryPolicy;
     private final int resultLimit;
 
     /** 다시 보내기 직전에, 보낸 곡이 지금도 모두 추천에 들어갈 수 있는지 확인한다(02 §5.4). */
@@ -33,7 +34,12 @@ class AiMusicSearch {
     }
 
     static AiMusicSearch create(AiSearchProperties properties) {
-        return new AiMusicSearch(restClient(properties), properties.resultLimit());
+        AiRetryPolicy retryPolicy = new AiRetryPolicy(
+                properties.connectTimeout(),
+                properties.readTimeout(),
+                properties.totalTimeout(),
+                properties.recheckTimeout());
+        return new AiMusicSearch(restClient(properties), retryPolicy, properties.resultLimit());
     }
 
     /** 공유 RestClient.Builder 빈을 주입받지 않는다. 다른 모듈의 설정을 AI 호출이 물려받으면 안 된다. */
@@ -50,18 +56,56 @@ class AiMusicSearch {
                 .build();
     }
 
+    /** 같은 요청을 최대 한 번 더 보낸다. 실패는 모두 BusinessException(503·504)이다. */
     Ranking search(SearchQuery query, List<EligibleMusic> sent, SendRecheck recheck) {
+        WireRequest body = WireRequest.of(query, sent);
+        long startedAt = System.nanoTime();
+        for (int attempt = 1; ; attempt++) {
+            switch (send(body, sent)) {
+                case Attempt.Ranked ranked -> {
+                    return ranked.ranking();
+                }
+                case Attempt.Failed failed -> awaitResend(failed.failure(), attempt, startedAt, recheck);
+            }
+        }
+    }
+
+    private Attempt send(WireRequest body, List<EligibleMusic> sent) {
         return restClient
                 .post()
                 .uri(PATH)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(WireRequest.of(query, sent))
+                .body(body)
                 .exchange((request, response) -> {
                     if (!response.getStatusCode().is2xxSuccessful()) {
-                        throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+                        return new Attempt.Failed(new AiRetryPolicy.Failure.HttpError(
+                                response.getStatusCode().value(), null, null));
                     }
-                    return Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit);
+                    return new Attempt.Ranked(
+                            Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit));
                 });
+    }
+
+    /** 다시 보낼 수 있으면 돌아오고, 아니면 던진다. */
+    private void awaitResend(AiRetryPolicy.Failure failure, int attempt, long startedAt, SendRecheck recheck) {
+        if (!(retryPolicy.afterFailure(failure, attempt, elapsedSince(startedAt))
+                instanceof AiRetryPolicy.Decision.Resend)) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
+        Duration limit = retryPolicy
+                .recheckLimit(elapsedSince(startedAt))
+                .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+        recheck.stillSendable(limit);
+    }
+
+    private static Duration elapsedSince(long startedAt) {
+        return Duration.ofNanos(System.nanoTime() - startedAt);
+    }
+
+    private sealed interface Attempt {
+        record Ranked(Ranking ranking) implements Attempt {}
+
+        record Failed(AiRetryPolicy.Failure failure) implements Attempt {}
     }
 
     private static WireResponse parse(byte[] body) throws IOException {

@@ -10,6 +10,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -80,6 +81,23 @@ class AiMusicSearchTest {
         assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE);
 
         assertThat(ai.requests()).hasSize(1);
+    }
+
+    @Test
+    void resendsTheSameRequestOnceAfterA503AndChecksTheSongsBeforeResending() {
+        ai.respond(503, error(true));
+        ai.respond(200, ranking(first, second));
+        List<Integer> requestsSeenByRecheck = new ArrayList<>();
+
+        Ranking ranking = search.search(QUERY, List.of(first, second), limit -> {
+            requestsSeenByRecheck.add(ai.requests().size());
+            return true;
+        });
+
+        assertThat(ranking.entries()).hasSize(2);
+        assertThat(requestsSeenByRecheck).containsExactly(1);
+        assertThat(ai.requests()).hasSize(2);
+        assertThat(ai.requests().get(1).body()).isEqualTo(ai.requests().get(0).body());
     }
 
     private void assertFails(ErrorCode expected) {
