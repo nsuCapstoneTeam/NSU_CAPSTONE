@@ -14,6 +14,26 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
 
     private static final Pattern RESULT_VERSION = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
+    /** AI를 부르지 않은 결과다. */
+    static Ranking empty() {
+        return new Ranking(null, List.of());
+    }
+
+    /** 삭제됐거나 현재 ACTIVE revision이 보낸 것과 다른 곡을 뺀다. 남은 곡의 순서가 새 rank다(02 §1.2). */
+    Ranking retainActive(Map<UUID, MusicFacts> current) {
+        List<RankedMusic> kept = entries.stream()
+                .filter(entry -> isStillActive(entry.revision(), current.get(entry.music().musicId())))
+                .toList();
+        return new Ranking(resultVersion, kept);
+    }
+
+    private static boolean isStillActive(MusicRevision sent, MusicFacts now) {
+        return now != null
+                && !now.deleted()
+                && now.activeRevision().isPresent()
+                && now.activeRevision().getAsLong() == sent.audioRevision();
+    }
+
     static Ranking fromAi(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire, int resultLimit) {
         requireResultVersion(wire.resultVersion());
         int expected = Math.min(sent.size(), resultLimit);

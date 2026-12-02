@@ -4,9 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
+import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import java.time.Instant;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalLong;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -138,8 +143,56 @@ class RankingTest {
                 List.of(first), new AiMusicSearch.WireResponse("clap-v1", Collections.singletonList(null)));
     }
 
+    @Test
+    void anEmptyRankingHasNoSongsAndNoResultVersion() {
+        Ranking empty = Ranking.empty();
+
+        assertThat(empty.resultVersion()).isNull();
+        assertThat(empty.entries()).isEmpty();
+    }
+
+    @Test
+    void retainsOnlySongsStillActiveAtTheSentRevisionInTheSameOrder() {
+        EligibleMusic deleted = music(1);
+        EligibleMusic revised = music(1);
+        EligibleMusic inactive = music(1);
+        EligibleMusic gone = music(1);
+        EligibleMusic suspended = music(1);
+        List<EligibleMusic> sent = List.of(first, deleted, revised, inactive, gone, suspended, second);
+        AiMusicSearch.WireResult[] results = new AiMusicSearch.WireResult[sent.size()];
+        for (int i = 0; i < results.length; i++) {
+            results[i] = result(sent.get(i), i + 1, 90 - i);
+        }
+        Map<UUID, MusicFacts> now = new HashMap<>();
+        now.put(first.musicId(), facts(first, false, OptionalLong.of(1), false));
+        now.put(deleted.musicId(), facts(deleted, true, OptionalLong.of(1), false));
+        now.put(revised.musicId(), facts(revised, false, OptionalLong.of(2), false));
+        now.put(inactive.musicId(), facts(inactive, false, OptionalLong.empty(), false));
+        // 정지와 AI 추천 끄기는 저장에서 빼지 않는다. 응답 조립이 뺀다(ADR §4.2).
+        now.put(suspended.musicId(), facts(suspended, false, OptionalLong.of(1), true));
+        now.put(second.musicId(), facts(second, false, OptionalLong.of(2), false));
+
+        Ranking kept = Ranking.fromAi(sent, response(results), LIMIT).retainActive(now);
+
+        assertThat(kept.entries()).extracting(RankedMusic::music).containsExactly(first, suspended, second);
+        assertThat(kept.resultVersion()).isEqualTo("clap-v1");
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
+    }
+
+    private static MusicFacts facts(EligibleMusic music, boolean deleted, OptionalLong active, boolean suspended) {
+        return new MusicFacts(
+                music.musicId(),
+                music.artistId(),
+                "곡",
+                deleted,
+                active,
+                RightsBasis.DECLARED,
+                suspended,
+                !suspended,
+                Instant.EPOCH);
     }
 
     private static EligibleMusic music(long revision) {
