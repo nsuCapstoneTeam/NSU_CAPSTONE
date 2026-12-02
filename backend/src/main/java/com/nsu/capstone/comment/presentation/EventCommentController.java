@@ -7,6 +7,8 @@ import com.nsu.capstone.comment.presentation.dto.CommentSliceResponse;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -44,6 +46,7 @@ public class EventCommentController {
     private final EventComments comments;
 
     @PostMapping("/events/{eventId}/comments")
+    @UserRequestLimit(RequestBudget.COMMENT)
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(responseCode = "201")
     @ApiResponse(
@@ -86,6 +89,7 @@ public class EventCommentController {
     }
 
     @PostMapping("/comments/{commentId}/replies")
+    @UserRequestLimit(RequestBudget.COMMENT)
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(responseCode = "201")
     @ApiResponse(
@@ -132,6 +136,7 @@ public class EventCommentController {
     }
 
     @PutMapping("/comments/{commentId}")
+    @UserRequestLimit(RequestBudget.COMMENT)
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
@@ -155,6 +160,7 @@ public class EventCommentController {
     }
 
     @DeleteMapping("/comments/{commentId}")
+    @UserRequestLimit(RequestBudget.COMMENT)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @ApiResponse(responseCode = "204")
     @ApiResponse(
