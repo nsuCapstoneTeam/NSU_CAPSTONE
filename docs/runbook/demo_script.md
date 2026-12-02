@@ -31,6 +31,8 @@
 - 모의 등록증 PNG("시연용" 표시)
 - 3단계 업로드 음원: 팀원이 직접 만들어 녹음한 56~60초 MP3. AI 생성 음원을 올리지 않는다. 업로드 요청은 "직접 작사·작곡·편곡했고 권리를 가졌다"는 선언이기 때문이다.
 - `bash`, `curl` 7.76 이상, `jq`
+- 2단계를 브라우저 콘솔로 할 때: 시연 전에 시연 서버 주소의 팝업을 허용한다. 개발자 도구 콘솔이 붙여 넣기를 막으면 안내대로 `allow pasting`을 입력해 둔다. 둘 다 리허설에서 확인한다.
+- 리허설과 시연은 매번 새 터미널에서 시작한다. 앞 회차의 계정 값이 남지 않게 하기 위해서다.
 
 ## 0. 터미널 준비
 
@@ -47,11 +49,16 @@ read -r -p '업로드 동의 문구 버전(NSU-89 설정값): ' WARRANTY_VERSION
 # 로그인: login <이메일> 은 비밀번호를 묻고 TOKEN, USER_ID 를 채운다. 응답은 출력하지 않는다.
 login() {
   local email=$1 password response
+  unset TOKEN USER_ID # 실패하면 앞 계정의 값이 남지 않게 먼저 지운다
   read -r -s -p "$email 비밀번호: " password; echo
-  response=$(E="$email" P="$password" jq -n '{email: env.E, password: env.P}' |
-    curl -sS --fail-with-body -H 'Content-Type: application/json' --data-binary @- "$BASE/api/v1/auth/login") || return 1
-  TOKEN=$(jq -er .accessToken <<<"$response") || return 1
-  USER_ID=$(jq -er .userId <<<"$response")
+  if response=$(E="$email" P="$password" jq -n '{email: env.E, password: env.P}' |
+      curl -sS --fail-with-body -H 'Content-Type: application/json' --data-binary @- "$BASE/api/v1/auth/login") &&
+    TOKEN=$(jq -er .accessToken <<<"$response") &&
+    USER_ID=$(jq -er .userId <<<"$response"); then
+    return 0
+  fi
+  echo '로그인 실패. 이 로그인 줄부터 다시 한다.' >&2
+  return 1
 }
 
 # api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
@@ -64,7 +71,7 @@ api() {
 ## 1. 본인확인 전: A는 PRIVATE 행사를 못 보고 곡을 못 올린다
 
 ```bash
-read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL"; A_TOKEN=$TOKEN; A_ID=$USER_ID
+read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
 
 api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 404 EVENT_NOT_FOUND
 
@@ -128,7 +135,7 @@ upload_a                                                      # 201, rights.basi
 **불일치를 먼저 보이고 일치를 나중에 보인다.** 순서를 바꾸면 일치를 마친 번호를 다른 곡에 낸 것이 되어 불일치(`400`)가 아니라 `409 COPYRIGHT_REGISTRATION_ALREADY_USED`가 난다.
 
 ```bash
-read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL"; B_TOKEN=$TOKEN; B_ID=$USER_ID
+read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL" && B_TOKEN=$TOKEN && B_ID=$USER_ID
 read -r -p 'B의 불일치용 곡 ID: ' B_MISMATCH_ID
 read -r -p 'B의 일치용 곡 ID: ' B_MATCH_ID
 read -r -p '가상 등록번호(NSU-129): ' REG_NO
@@ -153,7 +160,7 @@ register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.reg
 ## 5. EVENT_PARTNER가 보는 Trust Profile
 
 ```bash
-read -r -p 'EVENT_PARTNER 이메일: ' EP_EMAIL; login "$EP_EMAIL"; EP_TOKEN=$TOKEN
+read -r -p 'EVENT_PARTNER 이메일: ' EP_EMAIL; login "$EP_EMAIL" && EP_TOKEN=$TOKEN
 trust "$EP_TOKEN" "$A_ID"   # IDENTITY
 trust "$EP_TOKEN" "$B_ID"   # IDENTITY, COPYRIGHT(provider DEMO) = "시연용 가상 등록부와 일치"
 ```
