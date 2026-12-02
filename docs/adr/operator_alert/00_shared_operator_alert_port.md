@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-12-02** (NSU-154 설계 세션). 제품·정책·법 판단이 필요한 항목이 없어 설계 세션이 권장안으로 정했다.
-- 관련: NSU-154(GitHub #233), [external_links/00](../external_links/00_external_account_links.md) 14번 "작업 실패를 드러낸다", [06 외부 계정 API §11.1](../../api/06_external_accounts.md), PR #219(가입 인증 Slack Webhook)
+- 관련: NSU-154(GitHub #233), [external_links/00](../external_links/00_external_account_links.md) 14번 "작업 실패를 드러낸다", [06 외부 계정 API §11.1](../../api/06_external_accounts.md), SSOT `AUTH-011`(v1.22 초안)의 30일 삭제, PR #219(가입 인증 Slack Webhook)
 
 ---
 
@@ -22,7 +22,7 @@
 
 ### 범위 밖
 
-포트에 비동기·중복 제거·재시도 두기, 불완전 응답 보류와 DB 반영 오류의 `ERROR`를 알림으로 보내기, 용도별 Webhook(채널 나누기), 환경 변수 이름 바꾸기, 본문에 서버 환경 이름 넣기, 다른 장애의 알림. PortOne 확인 실패([identity_verification/01](../identity_verification/01_identity_verification_attempt_and_record.md))와 요청 한도의 Redis 장애([user_request_limit/00](../user_request_limit/00_per_account_request_limits.md)) 알림은 그 문서가 필요하다고 정할 때 이 포트를 쓴다.
+포트에 비동기·중복 제거·재시도 두기, 불완전 응답 보류와 DB 반영 오류의 `ERROR`를 알림으로 보내기, 용도별 Webhook(채널 나누기), 환경 변수 이름 바꾸기, 본문에 서버 환경 이름 넣기, 다른 장애의 알림. PortOne 인증 실패([identity_verification/01](../identity_verification/01_identity_verification_attempt_and_record.md))와 요청 한도의 Redis 장애([user_request_limit/00](../user_request_limit/00_per_account_request_limits.md)) 알림은 그 문서가 필요하다고 정할 때 이 포트를 쓴다. identity_verification/01이 PortOne 알림을 뺀 이유 가운데 "알림이 가입 OTP 패키지 안에 있다"는 이 이동으로 사라진다.
 
 ## Context
 
@@ -108,7 +108,7 @@ operator-alert.timeout=${VERIFICATION_ALERT_TIMEOUT:3s}
 | 확장성 | 이름이 중립이다 | 이름에 `VERIFICATION`이 남는다 | 중립 이름이지만 이름이 둘이다 |
 | 운영 부담 | 모든 배포 설정을 바꿔야 한다 | 배포 설정 변경이 없다 | 두 이름의 우선순위를 설명하고 나중에 정리해야 한다 |
 | 사용자 경험(팀) | 이름이 명확하다 | 이름이 용도를 좁게 말한다 | 어느 이름을 써야 할지 헷갈린다 |
-| 구현량 | `backend/README.md`와 `.env.example`을 고쳐야 한다 | 가장 적다 | `backend/README.md`와 `.env.example`을 고쳐야 한다 |
+| 구현량 | `backend/README.md`와 `.env.example`을 고쳐야 한다 | 가장 적다(`backend/README.md` 설명 한 줄) | `backend/README.md`와 `.env.example`을 고쳐야 한다 |
 
 **전송 제한 시간의 소유(4번)**
 
@@ -127,7 +127,7 @@ operator-alert.timeout=${VERIFICATION_ALERT_TIMEOUT:3s}
 
 | 관점 | A. 멈춤 조건 세 가지만 (선택) | B. 모든 `ERROR`(불완전 응답 보류, 반영 오류 포함) |
 |---|---|---|
-| 정확성 | 나머지 두 오류는 그 실행을 성공으로 기록하지 않아 3일 조건으로 드러난다 | 바로 알지만 한 번의 일시 오류도 알린다 |
+| 정확성 | 나머지 두 오류는 그 실행을 성공으로 기록하지 않아 마지막 성공 3일 조건(성공 기록이 없으면 10일 조건)으로 드러난다 | 바로 알지만 한 번의 일시 오류도 알린다 |
 | 보안 | 본문에 식별자가 없다 | 반영 오류 로그에는 아티스트 ID가 있어 본문을 따로 설계해야 한다 |
 | 성능 | 실행마다 전송은 많아야 1건이다 | 배치·행마다 보내 장애 때 전송이 쌓이고 Slack 제한에 걸릴 수 있다 |
 | 메모리 | 차이 없음 | 차이 없음 |
@@ -171,6 +171,7 @@ ID 확인 작업의 통합 테스트는 가짜 전송기를 쓴다. 실행 환�
 
 - 작업이 멈춘 것으로 보이면 알림이 하루 한 건씩 온다. 조건이 남아 있는 동안 계속 온다. YouTube를 꺼 두었어도 확인하지 못한 행이 있으면 온다.
 - 가입 발송 알림의 동작은 같다. 본문의 `&`, `<`, `>`를 escape하는 것만 새롭고, 지금 본문에는 그 문자가 없다.
+- `backend/README.md`의 `VERIFICATION_SLACK_WEBHOOK_URL` 설명에 확인 작업 경고에도 쓴다는 말을 구현할 때 더한다.
 - 설정 키가 바뀐다. 환경 변수로 설정하는 서버는 바꿀 것이 없다. 옛 키를 직접 지정한 곳은 새 키로 바꿔야 한다.
 - 알려진 한계
   - Redis·DB 장애나 서버 정지로 작업이 판정까지 가지 못하면 알림도 없다. 작업 자체를 밖에서 감시하는 일은 이 ADR 밖이다.
