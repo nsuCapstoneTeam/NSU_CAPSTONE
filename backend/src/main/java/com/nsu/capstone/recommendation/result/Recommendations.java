@@ -94,8 +94,8 @@ class Recommendations {
         // 호출하는 쪽이 한도에서 포기한 뒤에도 이 트랜잭션이 연결을 오래 잡지 않게 한다. 초 단위로 올림한다.
         snapshot.setTimeout(Math.toIntExact(limit.plusNanos(999_999_999).toSeconds()));
         return snapshot.execute(status -> {
-            Map<UUID, MusicFacts> now = catalog.facts(
-                    sent.stream().map(EligibleMusic::musicId).toList());
+            Map<UUID, MusicFacts> now =
+                    catalog.facts(sent.stream().map(EligibleMusic::musicId).toList());
             return sent.stream().allMatch(music -> isRecommendable(music, now.get(music.musicId())))
                     && passesAccountAndCopyright(now.values(), sent.size());
         });

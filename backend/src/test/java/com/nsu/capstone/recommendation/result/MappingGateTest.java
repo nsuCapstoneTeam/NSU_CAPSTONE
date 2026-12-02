@@ -62,7 +62,8 @@ class MappingGateTest {
         List<String> creators = new ArrayList<>();
         for (Path root : List.of(Path.of("src/main/java"), Path.of("src/seed/java"))) {
             try (Stream<Path> files = Files.walk(root)) {
-                for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
+                for (Path file :
+                        files.filter(path -> path.toString().endsWith(".java")).toList()) {
                     if (creation.matcher(Files.readString(file)).find()) {
                         creators.add(file.getFileName().toString());
                     }

@@ -42,16 +42,12 @@ class ResultSchemaIntegrationTest extends EventIntegrationTestBase {
     @ParameterizedTest(name = "{0}.{1}")
     @MethodSource("enumColumns")
     void allowsExactlyTheValuesOfTheEnum(String table, String column, List<String> values) {
-        List<String> definitions = jdbcTemplate.queryForList(
-                """
+        List<String> definitions = jdbcTemplate.queryForList("""
                 SELECT pg_get_constraintdef(c.oid)
                 FROM pg_constraint c
                 JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
                 WHERE c.conrelid = CAST(? AS regclass) AND c.contype = 'c' AND a.attname = ?
-                """,
-                String.class,
-                table,
-                column);
+                """, String.class, table, column);
 
         Set<String> allowed = new TreeSet<>();
         for (String definition : definitions) {
@@ -92,31 +88,23 @@ class ResultSchemaIntegrationTest extends EventIntegrationTestBase {
     void rejectsASimilarityOutsideZeroToOneHundred(String similarity) throws Exception {
         UUID resultId = insertHead(UUID.fromString(registeredId(validBody())));
 
-        assertThatThrownBy(() -> jdbcTemplate.update(
-                        """
+        assertThatThrownBy(() -> jdbcTemplate.update("""
                         INSERT INTO recommendation_result_items
                             (result_id, rank, music_id, audio_revision, music_similarity, passed_conditions)
                         VALUES (?, 1, ?, 1, CAST(? AS double precision), '{}')
-                        """,
-                        resultId,
-                        uuidV7Generator.generate(),
-                        similarity))
+                        """, resultId, uuidV7Generator.generate(), similarity))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_recommendation_result_items_music_similarity");
     }
 
     private UUID insertHead(UUID eventId) {
         UUID id = uuidV7Generator.generate();
-        jdbcTemplate.update(
-                """
+        jdbcTemplate.update("""
                 INSERT INTO recommendation_results
                     (id, event_id, requested_by, created_at, event_type, genres, keyphrase, mapping_version,
                      event_fingerprint, fingerprint_version)
                 VALUES (?, ?, ?, now(), 'CONCERT', '{POP}', 'a pop song', 1, repeat('a', 64), 1)
-                """,
-                id,
-                eventId,
-                partner.getId());
+                """, id, eventId, partner.getId());
         return id;
     }
 

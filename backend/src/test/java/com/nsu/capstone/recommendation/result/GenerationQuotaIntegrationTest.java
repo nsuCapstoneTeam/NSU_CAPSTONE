@@ -1,7 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.event.domain.EventType;
@@ -62,8 +62,9 @@ class GenerationQuotaIntegrationTest extends EventIntegrationTestBase {
 
         assertThatThrownBy(() -> new TransactionTemplate(transactionManager)
                         .executeWithoutResult(status -> quota.recheckInTransaction(partner.getId(), eventId)))
-                .isInstanceOfSatisfying(BusinessException.class, refused -> assertThat(refused.getRetryAfterSeconds())
-                        .isEqualTo(60));
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        refused -> assertThat(refused.getRetryAfterSeconds()).isEqualTo(60));
     }
 
     /** 서로 다른 행사의 두 저장이 같은 순간에 횟수를 세면 둘 다 통과한다. 같은 요청자의 재확인은 줄을 선다. */
@@ -89,8 +90,9 @@ class GenerationQuotaIntegrationTest extends EventIntegrationTestBase {
             winner.get(10, TimeUnit.SECONDS);
             assertThatThrownBy(() -> loser.get(10, TimeUnit.SECONDS))
                     .cause()
-                    .isInstanceOfSatisfying(BusinessException.class, refused -> assertThat(refused.getErrorCode())
-                            .isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            refused -> assertThat(refused.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
         }
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM recommendation_results", Integer.class))
                 .isEqualTo(5);

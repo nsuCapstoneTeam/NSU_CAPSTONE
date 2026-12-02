@@ -77,14 +77,11 @@ class AiMusicSearchTest {
             assertThat(request.contentType()).startsWith("application/json");
             assertThat(request.requestId()).isEqualTo("req-1");
             assertThat(JsonMapper.shared().readTree(request.body()))
-                    .isEqualTo(JsonMapper.shared()
-                            .readTree(
-                                    """
+                    .isEqualTo(JsonMapper.shared().readTree("""
                                     {"canonicalText":"대학 축제에 어울리는 곡",
                                      "candidates":[{"musicId":"%s","audioRevision":3},
                                                    {"musicId":"%s","audioRevision":1}]}
-                                    """
-                                            .formatted(first.musicId(), second.musicId())));
+                                    """.formatted(first.musicId(), second.musicId())));
         });
     }
 
@@ -183,10 +180,7 @@ class AiMusicSearchTest {
     }
 
     @ParameterizedTest
-    @CsvSource(
-            delimiter = '|',
-            textBlock =
-                    """
+    @CsvSource(delimiter = '|', textBlock = """
                     503 | {"retryable":false}   | 1
                     429 | {"retryable":false}   | 1
                     503 | {"retryable":true}    | 2
@@ -290,8 +284,9 @@ class AiMusicSearchTest {
         ai.respond(200, body.formatted(first.musicId()));
 
         assertThatThrownBy(() -> search.search(QUERY, List.of(first), limit -> true))
-                .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
-                        .isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
 
         assertThat(ai.requests()).hasSize(1);
     }
@@ -310,8 +305,7 @@ class AiMusicSearchTest {
                         tuple(Level.WARN, "AI 곡 검색 시도에 실패했다: 시도 2, 결과 HTTP 500, AI code UNKNOWN"),
                         tuple(Level.ERROR, "AI 곡 검색에 실패했다: 응답 RECOMMENDATION_UNAVAILABLE, 시도 2회, 후보 2곡"));
         assertThat(events.get(2).getThrowableProxy()).isNotNull();
-        assertThat(everything(events))
-                .doesNotContain("MARKER", first.musicId().toString(), QUERY.text());
+        assertThat(everything(events)).doesNotContain("MARKER", first.musicId().toString(), QUERY.text());
     }
 
     @ParameterizedTest
@@ -375,8 +369,9 @@ class AiMusicSearchTest {
 
         try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
             assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> true))
-                    .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
-                            .isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
         }
 
         assertThat(ai.requests()).hasSize(1);
@@ -392,8 +387,9 @@ class AiMusicSearchTest {
 
         try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
             assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> true))
-                    .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
-                            .isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
         }
     }
 
@@ -409,8 +405,10 @@ class AiMusicSearchTest {
                         clock.advance(Duration.ofSeconds(14));
                         return true;
                     }))
-                    .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
-                            .isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            failure ->
+                                    assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
         }
 
         assertThat(ai.requests()).hasSize(1);
@@ -477,15 +475,15 @@ class AiMusicSearchTest {
 
     private void assertFails(ErrorCode expected, AiMusicSearch.SendRecheck recheck) {
         assertThatThrownBy(() -> search.search(QUERY, List.of(first, second), recheck))
-                .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
-                        .isEqualTo(expected));
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(expected));
     }
 
     /** 서버 협의 017의 AI 오류 본문 모양 */
     private static String error(boolean retryable) {
         return """
-                {"code":"INVALID_REQUEST","message":"Request validation failed.","retryable":%s,"requestId":"req-example"}"""
-                .formatted(retryable);
+                {"code":"INVALID_REQUEST","message":"Request validation failed.","retryable":%s,"requestId":"req-example"}""".formatted(retryable);
     }
 
     /** 시간 초과를 보지 않는 시험은 부하가 커도 시간에 걸리지 않게 넉넉히 둔다. */
@@ -509,12 +507,7 @@ class AiMusicSearchTest {
         String results = IntStream.range(0, ranked.length)
                 .mapToObj(index ->
                         """
-                        {"musicId":"%s","audioRevision":%d,"rank":%d,"musicSimilarity":%d,"details":null}"""
-                                .formatted(
-                                        ranked[index].musicId(),
-                                        ranked[index].audioRevision(),
-                                        index + 1,
-                                        90 - index))
+                        {"musicId":"%s","audioRevision":%d,"rank":%d,"musicSimilarity":%d,"details":null}""".formatted(ranked[index].musicId(), ranked[index].audioRevision(), index + 1, 90 - index))
                 .collect(Collectors.joining(","));
         return "{\"resultVersion\":\"v1\",\"results\":[" + results + "]}";
     }

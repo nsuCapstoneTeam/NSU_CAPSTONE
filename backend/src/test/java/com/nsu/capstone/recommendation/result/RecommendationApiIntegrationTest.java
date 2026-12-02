@@ -88,8 +88,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private static final FakeAiServer AI = startAi();
 
     /** 서버 협의 017의 AI 오류 본문 모양이다. */
-    private static final String RETRYABLE_ERROR =
-            """
+    private static final String RETRYABLE_ERROR = """
             {"code":"MODEL_UNAVAILABLE","message":"Model is loading.","retryable":true,"requestId":"req-example"}""";
 
     @MockitoBean
@@ -168,12 +167,15 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.recommendations[0].rank").value(1))
                 .andExpect(jsonPath("$.recommendations[0].musicId").value(second.toString()))
                 .andExpect(jsonPath("$.recommendations[0].music.title").value("둘째 곡"))
-                .andExpect(jsonPath("$.recommendations[0].artistId").value(artist.getId().toString()))
+                .andExpect(jsonPath("$.recommendations[0].artistId")
+                        .value(artist.getId().toString()))
                 .andExpect(jsonPath("$.recommendations[0].artist.name").value("노을밴드"))
-                .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl").value(nullValue()))
+                .andExpect(
+                        jsonPath("$.recommendations[0].artist.profileImageUrl").value(nullValue()))
                 .andExpect(jsonPath("$.recommendations[0].isNewArtist").value(true))
                 .andExpect(jsonPath("$.recommendations[0].availability").value("AVAILABLE"))
-                .andExpect(jsonPath("$.recommendations[0].matching.musicSimilarity").value(92))
+                .andExpect(jsonPath("$.recommendations[0].matching.musicSimilarity")
+                        .value(92))
                 .andExpect(jsonPath("$.recommendations[0].matching.details").value(anEmptyMap()))
                 .andExpect(jsonPath("$.recommendations[0].matching.reasons[*].item")
                         .value(contains("MUSIC_SIMILARITY", "ELIGIBILITY")))
@@ -421,8 +423,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 1,
                 new EventFingerprint("a".repeat(64)),
                 Ranking.empty());
-        new TransactionTemplate(transactionManager)
-                .executeWithoutResult(status -> results.insert(draft, createdAt));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> results.insert(draft, createdAt));
     }
 
     /** 저장 INSERT의 FK 검사는 행사 행의 {@code FOR UPDATE}를 기다린다. 3초를 넘기면 저장하지 않는다. */
@@ -466,7 +467,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             FakeAiServer.write(exchange, 200, body);
         });
 
-        generate(eventId).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        generate(eventId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
 
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isEqualTo(1);
@@ -583,7 +586,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(whileWaiting.get()).isEqualTo(before);
     }
 
-
     /** 행사 수정·취소가 잡는 잠금이다. 결과 INSERT의 외래 키 검사가 이를 기다리면 그동안의 생성이 503이 된다. */
     @Test
     void savesWhileAnotherTransactionHoldsTheEventWriteLock() throws Exception {
@@ -601,7 +603,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
         assertThat(savedResults()).isEqualTo(1);
     }
-
 
     /** 연결 풀이 바닥나면 재확인은 연결을 기다린다. 그 대기가 재확인 한도를 넘으면 생성의 전체 마감을 지킬 수 없다. */
     @Test
@@ -644,7 +645,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
-
     /** 곡이 늘어도 아티스트마다 조회를 늘리지 않는다(ADR recommendation_generation/00 §13.1). */
     @Test
     void usesTheSameNumberOfStatementsForOneArtistAndForTwenty() throws Exception {
@@ -677,7 +677,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         return statements.count();
     }
 
-
     @Test
     void answersUnavailableAndSavesNothingWhenTheAiFailsTwice() throws Exception {
         String eventId = registeredId(validBody());
@@ -692,7 +691,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(AI.requests()).hasSize(2);
         assertThat(savedResults()).isZero();
     }
-
 
     @Test
     void answersTimeoutAndSavesNothingWhenTheAiDoesNotAnswer() throws Exception {
@@ -713,12 +711,10 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(savedResults()).isZero();
     }
 
-
     @Test
     void answersTimeoutAndSavesNothingWhenTheAiStopsInTheMiddleOfTheBody() throws Exception {
         assertTimesOutWithoutSaving(exchange -> FakeAiServer.writeThenStall(exchange, 200, "{\"resultVersion\":"));
     }
-
 
     /** 계정별 한도는 권한 판정보다 먼저 센다(02 §5). */
     @Test
@@ -746,13 +742,14 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(caller)));
     }
 
-
     @Test
     void refusesToGenerateForACancelledEvent() throws Exception {
         String eventId = registeredId(validBody());
         cancelEvent(eventId);
 
-        generate(eventId).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("EVENT_CANCELLED"));
+        generate(eventId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_CANCELLED"));
 
         assertThat(savedResults()).isZero();
     }
@@ -767,7 +764,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
-
     @Test
     void refusesToGenerateForAStartedEvent() throws Exception {
         String eventId = registeredId(validBody());
@@ -780,7 +776,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(savedResults()).isZero();
     }
-
 
     /** 한도 키의 자료형을 바꿔 Redis가 한도 확인에 오류로 답하게 한다. */
     @Test
@@ -805,7 +800,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(savedResults()).isZero();
     }
 
-
     @Test
     void savesAndAnswersWhenTheEventIsCancelledWhileTheAiIsRanking() throws Exception {
         String eventId = registeredId(validBody());
@@ -824,7 +818,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(savedResults()).isEqualTo(1);
     }
 
-
     @Test
     void marksTheResultAsChangedWhenTheEventConditionsChangeWhileTheAiIsRanking() throws Exception {
         String eventId = registeredId(validBody());
@@ -838,7 +831,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             FakeAiServer.write(exchange, 200, body);
         });
 
-        generate(eventId).andExpect(status().isCreated()).andExpect(jsonPath("$.isEventChanged").value(true));
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isEventChanged").value(true));
     }
 
     private void updateEvent(String eventId, Map<String, Object> body) throws IOException {
@@ -852,7 +847,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             throw new IOException("행사를 수정하지 못했다", failed);
         }
     }
-
 
     @Test
     void answersWithAChangedMarkWhenTheEventIsDeletedRightAfterTheResultIsSaved() throws Exception {
@@ -871,11 +865,12 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .when(views)
                 .assemble(any(), any());
 
-        generate(eventId).andExpect(status().isCreated()).andExpect(jsonPath("$.isEventChanged").value(true));
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isEventChanged").value(true));
 
         assertThat(savedResults()).isEqualTo(1);
     }
-
 
     @Test
     void keepsButHidesASongWhoseArtistIsSuspendedWhileTheAiIsRanking() throws Exception {
@@ -897,7 +892,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(savedSimilarities()).containsExactly(90.0);
     }
 
-
     /** 부분 응답을 만들지 않는다. 저장은 이미 커밋돼 생성 횟수에 든다(02 §1). */
     @Test
     void keepsTheSavedResultWhenTheTrustProfilesCannotBeBuilt() throws Exception {
@@ -912,7 +906,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(savedResults()).isEqualTo(1);
     }
-
 
     /** 저장 직전의 곡 읽기와 INSERT 사이에 바뀐 곡은 옛 revision으로 남고, 응답이 그 사실을 알린다. */
     @Test
@@ -933,7 +926,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.recommendations[0].availability").value("MUSIC_REVISED"));
     }
-
 
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
@@ -998,8 +990,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private static String ranking(Map.Entry<UUID, Double>... ranked) {
         String results = IntStream.range(0, ranked.length)
                 .mapToObj(index -> """
-                        {"musicId":"%s","audioRevision":1,"rank":%d,"musicSimilarity":%s,"details":null}"""
-                        .formatted(ranked[index].getKey(), index + 1, ranked[index].getValue()))
+                        {"musicId":"%s","audioRevision":1,"rank":%d,"musicSimilarity":%s,"details":null}""".formatted(ranked[index].getKey(), index + 1, ranked[index].getValue()))
                 .collect(Collectors.joining(","));
         return "{\"resultVersion\":\"v1\",\"results\":[" + results + "]}";
     }

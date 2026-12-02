@@ -73,8 +73,11 @@ class ResultTableIntegrationTest extends EventIntegrationTestBase {
                 .containsEntry("result_version", "clap-2026.11")
                 .containsEntry("event_fingerprint", FINGERPRINT.value())
                 .containsEntry("fingerprint_version", 1);
-        assertThat(jdbcTemplate.queryForObject(
-                        "SELECT created_at FROM recommendation_results WHERE id = ?", OffsetDateTime.class, draft.id())
+        assertThat(jdbcTemplate
+                        .queryForObject(
+                                "SELECT created_at FROM recommendation_results WHERE id = ?",
+                                OffsetDateTime.class,
+                                draft.id())
                         .toInstant())
                 .isEqualTo(createdAt);
         assertThat(jdbcTemplate.query(

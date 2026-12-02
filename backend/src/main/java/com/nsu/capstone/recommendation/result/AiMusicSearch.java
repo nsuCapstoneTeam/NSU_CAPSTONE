@@ -5,7 +5,6 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.global.logging.RequestIdInterceptor;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
-import java.io.IOException;
 import java.net.ConnectException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
@@ -135,12 +134,7 @@ class AiMusicSearch implements AutoCloseable {
                 }
             }
         } catch (BusinessException failure) {
-            log.error(
-                    "AI 곡 검색에 실패했다: 응답 {}, 시도 {}회, 후보 {}곡",
-                    failure.getErrorCode(),
-                    attempt,
-                    sent.size(),
-                    failure);
+            log.error("AI 곡 검색에 실패했다: 응답 {}, 시도 {}회, 후보 {}곡", failure.getErrorCode(), attempt, sent.size(), failure);
             throw failure;
         }
     }
@@ -167,7 +161,9 @@ class AiMusicSearch implements AutoCloseable {
                     readDeadlinePassed(attemptStartedAt) ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure),
                     NO_AI_CODE,
                     // Jackson 예외의 메시지에는 AI가 보낸 본문 조각이 들어 있어 로그로 넘기지 않는다.
-                    failure instanceof JacksonException ? new InvalidAiResponseException("AI 응답을 JSON으로 읽을 수 없다") : failure);
+                    failure instanceof JacksonException
+                            ? new InvalidAiResponseException("AI 응답을 JSON으로 읽을 수 없다")
+                            : failure);
         }
     }
 
@@ -213,14 +209,12 @@ class AiMusicSearch implements AutoCloseable {
 
     /** 다시 보낼 수 있으면 돌아오고, 아니면 던진다. */
     private void awaitResend(Attempt.Failed failed, int attempt, long startedAt, SendRecheck recheck) {
-        Duration wait =
-                switch (retryPolicy.afterFailure(failed.failure(), attempt, elapsedSince(startedAt))) {
-                    case AiRetryPolicy.Decision.Resend resend -> resend.waitBefore();
-                    case AiRetryPolicy.Decision.Unavailable _ ->
-                        throw failure(ErrorCode.RECOMMENDATION_UNAVAILABLE, failed.cause());
-                    case AiRetryPolicy.Decision.TimedOut _ ->
-                        throw failure(ErrorCode.RECOMMENDATION_TIMEOUT, failed.cause());
-                };
+        Duration wait = switch (retryPolicy.afterFailure(failed.failure(), attempt, elapsedSince(startedAt))) {
+            case AiRetryPolicy.Decision.Resend resend -> resend.waitBefore();
+            case AiRetryPolicy.Decision.Unavailable _ ->
+                throw failure(ErrorCode.RECOMMENDATION_UNAVAILABLE, failed.cause());
+            case AiRetryPolicy.Decision.TimedOut _ -> throw failure(ErrorCode.RECOMMENDATION_TIMEOUT, failed.cause());
+        };
         pause(wait);
         Duration limit = retryPolicy
                 .recheckLimit(elapsedSince(startedAt))
@@ -295,7 +289,9 @@ class AiMusicSearch implements AutoCloseable {
             JsonNode code = root.get("code");
             return new ErrorBody(
                     retryable != null && retryable.isBoolean() ? retryable.asBoolean() : null,
-                    code != null && code.isString() && AI_CODE.matcher(code.asString()).matches()
+                    code != null
+                                    && code.isString()
+                                    && AI_CODE.matcher(code.asString()).matches()
                             ? code.asString()
                             : "UNKNOWN");
         } catch (JacksonException unreadable) {

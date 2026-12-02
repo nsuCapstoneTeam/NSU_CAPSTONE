@@ -67,7 +67,8 @@ class ResultTable {
                         WHERE event_id = :eventId ORDER BY created_at DESC, id DESC LIMIT 1
                         """)
                 .param("eventId", eventId)
-                .query((rs, row) -> rs.getObject("created_at", OffsetDateTime.class).toInstant())
+                .query((rs, row) ->
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant())
                 .optional();
     }
 

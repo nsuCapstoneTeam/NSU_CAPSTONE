@@ -13,9 +13,7 @@ class RecommendationAiConfigTest {
 
     @Test
     void refusesToStartWithoutTheAiServerAddress() {
-        context.run(started -> assertThat(started)
-                .getFailure()
-                .hasStackTraceContaining("recommendation.ai.base-url"));
+        context.run(started -> assertThat(started).getFailure().hasStackTraceContaining("recommendation.ai.base-url"));
     }
 
     @Test

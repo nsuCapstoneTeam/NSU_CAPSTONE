@@ -47,8 +47,7 @@ class RecommendationViews {
     private CurrentFacts currentFacts(StoredResult saved, UUID callerId) {
         Map<UUID, MusicFacts> music = catalog.facts(
                 saved.items().stream().map(item -> item.revision().musicId()).toList());
-        Set<UUID> artistIds =
-                music.values().stream().map(MusicFacts::artistId).collect(Collectors.toSet());
+        Set<UUID> artistIds = music.values().stream().map(MusicFacts::artistId).collect(Collectors.toSet());
         return new CurrentFacts(
                 eventInputs.currentFingerprint(saved.eventId(), callerId),
                 music,

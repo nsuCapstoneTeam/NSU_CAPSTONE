@@ -28,7 +28,8 @@ class GenerationQuota {
         Duration wait = longer(untilTheEventAllowsAnother(eventId, now), untilTheRequesterHasATurn(requester, now));
         if (wait.isPositive()) {
             // 남은 시간을 올림한 초다. 그만큼 기다리면 다시 시도할 수 있다.
-            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, wait.plusNanos(999_999_999).toSeconds());
+            throw new BusinessException(
+                    ErrorCode.TOO_MANY_REQUESTS, wait.plusNanos(999_999_999).toSeconds());
         }
     }
 
