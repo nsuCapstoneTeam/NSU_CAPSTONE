@@ -3,11 +3,14 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +24,9 @@ import org.springframework.transaction.support.DefaultTransactionDefinition;
 @Slf4j
 @RequiredArgsConstructor
 class MusicTransactions {
+
+    /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private final PlatformTransactionManager transactionManager;
 
@@ -38,7 +44,7 @@ class MusicTransactions {
             // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
             throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
         }
-        Scope scope = new Scope();
+        Scope scope = new Scope(deadline);
         T result;
         try {
             result = body.apply(scope);
@@ -48,6 +54,9 @@ class MusicTransactions {
                 transactionManager.rollback(status);
             } finally {
                 deleteObjects(scope.created);
+            }
+            if (isLockTimeout(e)) {
+                throw new BusinessException(busy);
             }
             throw e;
         }
@@ -77,7 +86,15 @@ class MusicTransactions {
         }
     }
 
+    private static boolean isLockTimeout(Throwable thrown) {
+        return Stream.iterate(thrown, Objects::nonNull, Throwable::getCause)
+                .anyMatch(cause -> cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState()));
+    }
+
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     final class Scope {
+
+        private final Deadline deadline;
 
         /** 이 트랜잭션이 올린 객체. 응답을 잃은 PUT도 객체가 생겼을 수 있어 올리기 전에 기록한다. */
         private final List<ObjectKey> created = new ArrayList<>();
@@ -86,6 +103,7 @@ class MusicTransactions {
 
         LockedMusicArtist lockArtist(UUID artistId) {
             artistAccess.require(artistId);
+            limitLockWait();
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))")
                     .param("artistId", artistId.toString())
                     .query((row, number) -> 0)
@@ -104,6 +122,14 @@ class MusicTransactions {
 
         void deleteAfterCommit(ObjectKey key) {
             deleteAfterCommit.add(key);
+        }
+
+        /** lock_timeout은 잠금 시도마다 새로 재므로, 시도마다 마감까지 남은 시간만 준다. */
+        private void limitLockWait() {
+            jdbc.sql("SELECT set_config('lock_timeout', :limit, true)")
+                    .param("limit", deadline.remainingMillis() + "ms")
+                    .query(String.class)
+                    .single();
         }
     }
 

@@ -10,6 +10,9 @@ import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.ByteArrayInputStream;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,6 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +54,9 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private ArtistWriteAccess artistAccess;
+
+    @Autowired
+    private DataSource dataSource;
 
     private final RecordingStore store = new RecordingStore();
 
@@ -188,6 +198,70 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).containsExactly(previous.getValue(), older.getValue());
         assertThat(output.getAll().lines().filter(line -> line.contains("\"level\":\"WARN\"")))
                 .anyMatch(line -> line.contains(previous.getValue()));
+    }
+
+    @Test
+    void 같은_아티스트의_곡_쓰기_잠금을_마감까지_못_잡으면_호출자가_정한_503이다() throws Exception {
+        try (HeldLock held = hold(
+                "SELECT pg_advisory_xact_lock(hashtextextended('music:" + artist.getId() + "', 0))",
+                Duration.ofSeconds(8))) {
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> transactions(CAP)
+                            .write(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                                scope.lockArtist(artist.getId());
+                                scope.put(ObjectKey.aiSample(UUID.randomUUID()), file(), "audio/mpeg");
+                                return "unreachable";
+                            }))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+            assertThat(store.puts).isEmpty();
+        }
+    }
+
+    /** 다른 연결에서 잠금을 잡는다. 실패한 테스트가 멈추지 않게 시간이 지나면 스스로 놓는다. */
+    private HeldLock hold(String lockingSql, Duration holdFor) throws SQLException {
+        Connection connection = dataSource.getConnection();
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(lockingSql);
+        }
+        return new HeldLock(connection, holdFor);
+    }
+
+    private static final class HeldLock implements AutoCloseable {
+
+        private final Connection connection;
+
+        private final ScheduledExecutorService releaser = Executors.newSingleThreadScheduledExecutor();
+
+        private boolean released;
+
+        private HeldLock(Connection connection, Duration holdFor) {
+            this.connection = connection;
+            releaser.schedule(this::release, holdFor.toMillis(), TimeUnit.MILLISECONDS);
+        }
+
+        private synchronized void release() {
+            if (released) {
+                return;
+            }
+            released = true;
+            try (connection) {
+                connection.rollback();
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @Override
+        public void close() {
+            releaser.shutdownNow();
+            release();
+        }
     }
 
     private static List<String> errorLines(CapturedOutput output) {
