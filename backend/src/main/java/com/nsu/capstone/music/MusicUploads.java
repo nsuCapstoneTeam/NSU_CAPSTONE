@@ -9,9 +9,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 
@@ -43,32 +43,47 @@ class MusicUploads {
         Measured measured = measure(form);
         return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
-            ContentVerdict.Accepted content = accepted(measured.content());
-            Instant now = clock.instant();
-            List<MusicTable.NewLicense> licenses = content.licenses().stream()
-                    .map(license -> new MusicTable.NewLicense(
-                            ids.generate(), ObjectKey.rightsEvidence(UUID.randomUUID()), license))
-                    .toList();
-            MusicTable.NewSong song = new MusicTable.NewSong(
-                    ids.generate(),
-                    form.title(),
-                    form.rights(),
-                    ObjectKey.aiSample(UUID.randomUUID()),
-                    content.audio(),
-                    form.file().size(),
-                    measured.sha256(),
-                    now,
-                    licenses);
-            scope.put(song.audioKey(), form.file(), content.audio().format().getContentType());
-            for (MusicTable.NewLicense license : licenses) {
-                scope.put(
-                        license.key(),
-                        license.content().file(),
-                        license.content().format().getContentType());
-            }
-            table.insertUpload(artist, song);
-            return created(song);
+            Optional<MusicTable.LiveUpload> sameFile = table.findLiveUpload(artist, measured.sha256());
+            UploadDecision decision = policy.decide(
+                    sameFile.map(MusicTable.LiveUpload::upload), false, 0, measured.fingerprint(), measured.content());
+            return switch (decision) {
+                case UploadDecision.ReturnExisting existing ->
+                    sameFile.orElseThrow().view();
+                case UploadDecision.Reject rejected -> throw new BusinessException(rejected.error());
+                case UploadDecision.Create create -> save(scope, artist, form, measured.sha256(), create.content());
+            };
         });
+    }
+
+    private MusicView save(
+            MusicTransactions.Scope scope,
+            MusicTransactions.LockedMusicArtist artist,
+            UploadForm form,
+            Sha256 sha256,
+            ContentVerdict.Accepted content) {
+        List<MusicTable.NewLicense> licenses = content.licenses().stream()
+                .map(license ->
+                        new MusicTable.NewLicense(ids.generate(), ObjectKey.rightsEvidence(UUID.randomUUID()), license))
+                .toList();
+        MusicTable.NewSong song = new MusicTable.NewSong(
+                ids.generate(),
+                form.title(),
+                form.rights(),
+                ObjectKey.aiSample(UUID.randomUUID()),
+                content.audio(),
+                form.file().size(),
+                sha256,
+                clock.instant(),
+                licenses);
+        scope.put(song.audioKey(), form.file(), content.audio().format().getContentType());
+        for (MusicTable.NewLicense license : licenses) {
+            scope.put(
+                    license.key(),
+                    license.content().file(),
+                    license.content().format().getContentType());
+        }
+        table.insertUpload(artist, song);
+        return created(song);
     }
 
     /** 본문을 읽기 전에 확인해, 올릴 수 없는 계정은 임시 파일을 만들지 않는다. */
@@ -93,18 +108,17 @@ class MusicUploads {
             for (IncomingFile license : form.licenseFiles()) {
                 licenses.add(new MeasuredLicense(license, Sha256.of(license), EvidenceFormat.detect(license)));
             }
+            UploadFingerprint fingerprint = new UploadFingerprint(
+                    form.title(),
+                    form.rights(),
+                    licenses.stream().map(MeasuredLicense::sha256).toList());
             return new Measured(
-                    Sha256.of(form.file()), policy.contentVerdict(inspector.inspect(form.file()), licenses));
+                    Sha256.of(form.file()),
+                    fingerprint,
+                    policy.contentVerdict(inspector.inspect(form.file()), licenses));
         } catch (IOException e) {
             throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
         }
-    }
-
-    private static ContentVerdict.Accepted accepted(ContentVerdict verdict) {
-        return switch (verdict) {
-            case ContentVerdict.Accepted accepted -> accepted;
-            case ContentVerdict.Rejected rejected -> throw new BusinessException(rejected.error());
-        };
     }
 
     private static MusicView created(MusicTable.NewSong song) {
@@ -121,5 +135,5 @@ class MusicUploads {
                 MusicView.timestamp(song.createdAt()));
     }
 
-    private record Measured(Sha256 sha256, ContentVerdict content) {}
+    private record Measured(Sha256 sha256, UploadFingerprint fingerprint, ContentVerdict content) {}
 }

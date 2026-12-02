@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -186,6 +187,32 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 .containsEntry((String) licenses.get(1).get("object_key"), "application/pdf")
                 .containsValue("audio/mpeg")
                 .hasSize(3);
+    }
+
+    @Test
+    void 같은_파일을_같은_내용으로_다시_올리면_저장소에_쓰지_않고_처음_곡을_201로_준다() throws Exception {
+        HttpResponse<String> first = upload(
+                artist,
+                uploadText("true")
+                        .file("file", "spring.mp3", "audio/mpeg", SONG)
+                        .file("licenseFiles", "a.pdf", "application/pdf", PDF)
+                        .file("licenseFiles", "b.png", "image/png", PNG));
+        assertThat(first.statusCode()).isEqualTo(201);
+        store.reset();
+        clock.set(clock.instant().plus(Duration.ofMinutes(5)));
+
+        HttpResponse<String> again = upload(
+                artist,
+                uploadText("true")
+                        .file("file", "again.mp3", "audio/mpeg", SONG)
+                        .file("licenseFiles", "b.png", "image/png", PNG)
+                        .file("licenseFiles", "a.pdf", "application/pdf", PDF));
+
+        assertThat(again.statusCode()).isEqualTo(201);
+        assertThat(JSON.readTree(again.body())).isEqualTo(JSON.readTree(first.body()));
+        assertThat(store.puts).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
+                .isEqualTo(1);
     }
 
     private static String sha256(byte[] content) throws NoSuchAlgorithmException {

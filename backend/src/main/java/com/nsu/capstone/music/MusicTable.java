@@ -1,10 +1,14 @@
 package com.nsu.capstone.music;
 
 import com.nsu.capstone.music.domain.RightsBasis;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,6 +26,58 @@ class MusicTable {
                 .query(Integer.class)
                 .optional()
                 .isPresent();
+    }
+
+    /** 이 아티스트가 같은 파일로 만든, 삭제하지 않은 곡 */
+    Optional<LiveUpload> findLiveUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256) {
+        return jdbc.sql("""
+                        SELECT m.id, m.title, m.is_cover, m.is_own_composition, m.has_third_party_rights,
+                            m.is_collectively_managed, m.rights_basis, m.rights_warranty_version,
+                            m.registration_number IS NOT NULL AS is_registration_matched, m.registration_registry,
+                            m.suspended_at IS NOT NULL AS is_suspended, m.created_at, r.processing_status
+                        FROM music m
+                        JOIN music_audio_revisions r ON r.music_id = m.id AND r.audio_revision = 1
+                        WHERE m.artist_id = :artistId AND m.upload_sha256 = :sha256 AND m.deleted_at IS NULL
+                        """)
+                .param("artistId", artist.getArtistId())
+                .param("sha256", bytes(sha256))
+                .query((rs, rowNum) -> liveUpload(rs))
+                .optional();
+    }
+
+    private LiveUpload liveUpload(ResultSet rs) throws SQLException {
+        MusicView view = new MusicView(
+                rs.getObject("id", UUID.class),
+                rs.getString("title"),
+                rs.getObject("is_cover", Boolean.class),
+                rs.getObject("is_own_composition", Boolean.class),
+                rs.getObject("has_third_party_rights", Boolean.class),
+                rs.getObject("is_collectively_managed", Boolean.class),
+                new MusicView.Rights(
+                        RightsBasis.valueOf(rs.getString("rights_basis")),
+                        rs.getBoolean("is_registration_matched"),
+                        rs.getString("registration_registry"),
+                        rs.getBoolean("is_suspended")),
+                MusicView.AudioStatus.valueOf(rs.getString("processing_status")),
+                MusicView.timestamp(
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant()));
+        // 신고가 없는 곡(DEMO_SEED)은 동의 버전이 비어 있어 어떤 요청과도 같지 않다
+        RightsDeclaration rights = new RightsDeclaration(
+                rs.getBoolean("is_cover"),
+                rs.getBoolean("is_own_composition"),
+                rs.getBoolean("has_third_party_rights"),
+                rs.getBoolean("is_collectively_managed"),
+                rs.getString("rights_warranty_version"));
+        UploadFingerprint fingerprint =
+                new UploadFingerprint(new MusicTitle(view.title()), rights, licenseHashes(view.musicId()));
+        return new LiveUpload(new ExistingUpload(view.musicId(), fingerprint), view);
+    }
+
+    private List<Sha256> licenseHashes(UUID musicId) {
+        return jdbc.sql("SELECT encode(sha256, 'hex') FROM music_rights_licenses WHERE music_id = :musicId")
+                .param("musicId", musicId)
+                .query((rs, rowNum) -> new Sha256(rs.getString(1)))
+                .list();
     }
 
     /** 곡 하나와 그 음원의 첫 revision을 넣는다. */
@@ -81,6 +137,9 @@ class MusicTable {
     private static byte[] bytes(Sha256 sha256) {
         return HexFormat.of().parseHex(sha256.hex());
     }
+
+    /** 이미 있는 곡. 같은 요청인지 비교할 값과 응답을 함께 든다. */
+    record LiveUpload(ExistingUpload upload, MusicView view) {}
 
     /** 새로 올리는 곡 */
     record NewSong(
