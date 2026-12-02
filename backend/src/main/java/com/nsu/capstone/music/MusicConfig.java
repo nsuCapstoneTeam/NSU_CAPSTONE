@@ -75,6 +75,10 @@ class MusicConfig {
     @Bean
     SmartInitializingSingleton musicWritePermitsFitConnectionPool(MusicProperties properties, DataSource dataSource) {
         return () -> {
+            // 저장소가 꺼져 있으면 업로드와 등록 정보 제출이 쓰기 허가 전에 503으로 끝난다(ADR §5)
+            if (!properties.storage().enabled()) {
+                return;
+            }
             int connections = unwrapPool(dataSource).getMaximumPoolSize();
             if (properties.writePermits() >= connections) {
                 throw new IllegalStateException("music.write-permits는 DB 최대 연결 수 " + connections + "보다 작아야 한다");

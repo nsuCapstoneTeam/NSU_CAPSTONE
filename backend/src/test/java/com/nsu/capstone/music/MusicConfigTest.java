@@ -70,11 +70,16 @@ class MusicConfigTest {
     }
 
     @Test
+    void 저장소를_끄면_작은_풀에서도_뜬다() {
+        moduleRunner(1).run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
     void 쓰기_허가가_DB_최대_연결_수보다_작지_않으면_뜨지_않는다() {
-        moduleRunner(10)
+        storageRunner(10)
                 .withPropertyValues("music.write-permits=9")
                 .run(context -> assertThat(context).hasNotFailed());
-        moduleRunner(10)
+        storageRunner(10)
                 .withPropertyValues("music.write-permits=10")
                 .run(context ->
                         assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
@@ -149,6 +154,11 @@ class MusicConfigTest {
                         "music.registry.demo.classification=음악",
                         "music.registry.demo.title=봄비",
                         "music.registry.demo.holder-name=가상작곡가");
+    }
+
+    private static ApplicationContextRunner storageRunner(int maximumPoolSize) {
+        return moduleRunner(maximumPoolSize)
+                .withPropertyValues("music.storage.enabled=true", "music.storage.bucket=nsu89-test");
     }
 
     /** 곡 모듈 전체. 다른 모듈의 빈은 대역이고, 연결 풀은 크기만 정한다. */
