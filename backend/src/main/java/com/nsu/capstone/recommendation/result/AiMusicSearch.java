@@ -2,6 +2,7 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.global.logging.RequestIdInterceptor;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
@@ -10,6 +11,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -20,13 +27,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** AI 곡 검색(서버 협의 017). wire 타입은 이 패키지 밖에 보이지 않는다. */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-class AiMusicSearch {
+class AiMusicSearch implements AutoCloseable {
 
     private static final String PATH = "/internal/v1/recommendations/search";
 
     private final RestClient restClient;
     private final AiRetryPolicy retryPolicy;
     private final int resultLimit;
+    private final ExecutorService recheckExecutor;
 
     /** 다시 보내기 직전에, 보낸 곡이 지금도 모두 추천에 들어갈 수 있는지 확인한다(02 §5.4). */
     interface SendRecheck {
@@ -39,7 +47,11 @@ class AiMusicSearch {
                 properties.readTimeout(),
                 properties.totalTimeout(),
                 properties.recheckTimeout());
-        return new AiMusicSearch(restClient(properties), retryPolicy, properties.resultLimit());
+        return new AiMusicSearch(
+                restClient(properties),
+                retryPolicy,
+                properties.resultLimit(),
+                RequestIdExecutors.wrap(Executors.newVirtualThreadPerTaskExecutor()));
     }
 
     /** 공유 RestClient.Builder 빈을 주입받지 않는다. 다른 모듈의 설정을 AI 호출이 물려받으면 안 된다. */
@@ -95,9 +107,32 @@ class AiMusicSearch {
         Duration limit = retryPolicy
                 .recheckLimit(elapsedSince(startedAt))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
-        if (!recheck.stillSendable(limit)) {
-            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        requireStillSendable(recheck, limit);
+    }
+
+    /**
+     * 확인은 다른 스레드에서 돌리고 한도까지만 기다린다. 연결 풀 대기나 조회가 얼마나 걸리든 전체 마감을 넘기지 않기 위해서다. 버린 확인은 읽기만 하므로 남는
+     * 쓰기가 없다.
+     */
+    private void requireStillSendable(SendRecheck recheck, Duration limit) {
+        Future<Boolean> check = recheckExecutor.submit(() -> recheck.stillSendable(limit));
+        try {
+            if (check.get(limit.toNanos(), TimeUnit.NANOSECONDS)) {
+                return;
+            }
+        } catch (TimeoutException | ExecutionException failure) {
+            check.cancel(true);
+        } catch (InterruptedException interrupted) {
+            check.cancel(true);
+            Thread.currentThread().interrupt();
         }
+        throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+    }
+
+    /** 끝나지 않은 확인은 기다리지 않는다. */
+    @Override
+    public void close() {
+        recheckExecutor.shutdownNow();
     }
 
     private static Duration elapsedSince(long startedAt) {

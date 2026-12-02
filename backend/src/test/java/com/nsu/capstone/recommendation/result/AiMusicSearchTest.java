@@ -110,6 +110,29 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    @Test
+    void givesUpOnARecheckThatOutlastsItsLimitWithoutWaitingForIt() {
+        ai.respond(503, error(true));
+        ai.respond(200, ranking(first, second));
+        long startedAt = System.nanoTime();
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> {
+            sleepUnlessCancelled(Duration.ofSeconds(8));
+            return true;
+        });
+
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(4));
+        assertThat(ai.requests()).hasSize(1);
+    }
+
+    private static void sleepUnlessCancelled(Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException cancelled) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void assertFails(ErrorCode expected) {
         assertFails(expected, limit -> true);
     }
