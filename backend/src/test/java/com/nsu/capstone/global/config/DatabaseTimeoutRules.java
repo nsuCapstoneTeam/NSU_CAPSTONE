@@ -36,8 +36,9 @@ final class DatabaseTimeoutRules {
     private static final Pattern SET_CONFIG = Pattern.compile("(?i)set_config\\('(?:lock_timeout|statement_timeout)'");
 
     /** set_config로 상한을 거는 운영 파일. 새 파일을 더하려면 값의 순서를 리뷰에서 확인한다. */
-    static final Set<String> SET_CONFIG_FILES =
-            Set.of("EventRegistrationService.java", "IdentityVerificationRepository.java");
+    static final Set<Path> SET_CONFIG_FILES = Set.of(
+            Path.of("src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java"),
+            Path.of("src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java"));
 
     /** 두 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */
     private static final Pattern BOUND_LOCAL = Pattern.compile("(?i),(?:\\?\\d*|:\\w+),true\\)");
@@ -73,7 +74,7 @@ final class DatabaseTimeoutRules {
             violations.add(file + ": " + session.group() + "는 세션 수준 설정이라 쓸 수 없다. " + ADR);
         }
         Matcher setConfig = SET_CONFIG.matcher(content);
-        boolean allowed = SET_CONFIG_FILES.contains(Path.of(file).getFileName().toString());
+        boolean allowed = SET_CONFIG_FILES.contains(Path.of(file).normalize());
         while (setConfig.find()) {
             if (!allowed) {
                 violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);

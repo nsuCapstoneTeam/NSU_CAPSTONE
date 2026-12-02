@@ -60,7 +60,7 @@ class DatabaseTimeoutOrderTest {
                 "V99__a.sql | SET statement_timeout = '5s'; | SET statement_timeout",
                 "V99__a.sql | SET SESSION lock_timeout TO '3s'; | SET SESSION lock_timeout",
                 "V99__a.sql | ALTER ROLE app SET statement_timeout = '5s'; | SET statement_timeout",
-                "EventRegistrationService.java | set_config('statement_timeout', '3s', false) | false"
+                "src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java | set_config('statement_timeout', '3s', false) | false"
             })
     void 풀_연결에_남는_세션_수준_설정은_쓸_수_없다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
@@ -92,14 +92,22 @@ class DatabaseTimeoutOrderTest {
         assertSingleViolation(file, content, value);
     }
 
+    @Test
+    void 이름이_같아도_경로가_다른_파일은_set_config를_쓸_수_없다() {
+        assertSingleViolation(
+                "src/main/java/com/nsu/capstone/other/EventRegistrationService.java",
+                "set_config('lock_timeout', ?1, true)",
+                "set_config('lock_timeout'");
+    }
+
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
             quoteCharacter = '"',
             value = {
-                "EventRegistrationService.java | set_config('statement_timeout', '60s', true) | '60s'",
-                "EventRegistrationService.java | set_config('statement_timeout', ?1, 'false') | 'false'",
-                "IdentityVerificationRepository.java | set_config('lock_timeout', :limit, ?2) | ?2"
+                "src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java | set_config('statement_timeout', '60s', true) | '60s'",
+                "src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java | set_config('statement_timeout', ?1, 'false') | 'false'",
+                "src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java | set_config('lock_timeout', :limit, ?2) | ?2"
             })
     void 정해진_두_파일의_set_config도_바인드_값과_리터럴_true만_쓴다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
