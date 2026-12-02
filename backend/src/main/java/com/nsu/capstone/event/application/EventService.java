@@ -3,6 +3,7 @@ package com.nsu.capstone.event.application;
 import com.nsu.capstone.event.application.EventAccess.Operation;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.domain.EventContent;
+import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.event.region.RegionRepository;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -24,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class EventService {
 
     private final EventRepository eventRepository;
@@ -38,7 +41,12 @@ public class EventService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Event get(UUID eventId, UUID viewerId) {
-        return access.load(eventId, viewerId, Operation.VIEW);
+        Event event = access.load(eventId, viewerId, Operation.VIEW);
+        if (event.getVisibility() == Visibility.PRIVATE && !event.getEventPartnerId().equals(viewerId)) {
+            // 비공개 행사를 누가 열었는지 남긴다. 뜻은 열람 허가이고 응답 전송 성공은 아니다(ADR event_management/06 결정 8)
+            log.info("PRIVATE 행사 열람을 허용했다: eventId={}, viewerId={}", event.getId(), viewerId);
+        }
+        return event;
     }
 
     /** 내 행사 목록. UPCOMING은 시작이 빠른 순, PAST는 늦은 순이고 시작이 같으면 id 순이다(03 §6). */
