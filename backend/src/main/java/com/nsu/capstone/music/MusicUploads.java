@@ -10,6 +10,7 @@ import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,10 @@ class MusicUploads {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
             ContentVerdict.Accepted content = accepted(measured.content());
             Instant now = clock.instant();
+            List<MusicTable.NewLicense> licenses = content.licenses().stream()
+                    .map(license -> new MusicTable.NewLicense(
+                            ids.generate(), ObjectKey.rightsEvidence(UUID.randomUUID()), license))
+                    .toList();
             MusicTable.NewSong song = new MusicTable.NewSong(
                     ids.generate(),
                     form.title(),
@@ -52,8 +57,15 @@ class MusicUploads {
                     content.audio(),
                     form.file().size(),
                     measured.sha256(),
-                    now);
+                    now,
+                    licenses);
             scope.put(song.audioKey(), form.file(), content.audio().format().getContentType());
+            for (MusicTable.NewLicense license : licenses) {
+                scope.put(
+                        license.key(),
+                        license.content().file(),
+                        license.content().format().getContentType());
+            }
             table.insertUpload(artist, song);
             return created(song);
         });
@@ -77,8 +89,12 @@ class MusicUploads {
     /** 파일을 다시 읽는 측정은 잠금 밖에서 한다. */
     private Measured measure(UploadForm form) {
         try {
+            List<MeasuredLicense> licenses = new ArrayList<>();
+            for (IncomingFile license : form.licenseFiles()) {
+                licenses.add(new MeasuredLicense(license, Sha256.of(license), EvidenceFormat.detect(license)));
+            }
             return new Measured(
-                    Sha256.of(form.file()), policy.contentVerdict(inspector.inspect(form.file()), List.of()));
+                    Sha256.of(form.file()), policy.contentVerdict(inspector.inspect(form.file()), licenses));
         } catch (IOException e) {
             throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
         }

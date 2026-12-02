@@ -4,6 +4,7 @@ import com.nsu.capstone.music.domain.RightsBasis;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -59,6 +60,22 @@ class MusicTable {
                 .param("status", MusicView.AudioStatus.PROCESSING.name())
                 .param("createdAt", song.createdAt().atOffset(ZoneOffset.UTC))
                 .update();
+        for (NewLicense license : song.licenses()) {
+            jdbc.sql("""
+                            INSERT INTO music_rights_licenses (id, music_id, artist_id, object_key, format, size_bytes,
+                                sha256, created_at)
+                            VALUES (:id, :musicId, :artistId, :objectKey, :format, :size, :sha256, :createdAt)
+                            """)
+                    .param("id", license.id())
+                    .param("musicId", song.musicId())
+                    .param("artistId", artist.getArtistId())
+                    .param("objectKey", license.key().getValue())
+                    .param("format", license.content().format().name())
+                    .param("size", license.content().file().size())
+                    .param("sha256", bytes(license.content().sha256()))
+                    .param("createdAt", song.createdAt().atOffset(ZoneOffset.UTC))
+                    .update();
+        }
     }
 
     private static byte[] bytes(Sha256 sha256) {
@@ -74,5 +91,9 @@ class MusicTable {
             AudioFacts audio,
             long audioSize,
             Sha256 sha256,
-            Instant createdAt) {}
+            Instant createdAt,
+            List<NewLicense> licenses) {}
+
+    /** 곡과 함께 올리는 이용허락서 하나 */
+    record NewLicense(UUID id, ObjectKey key, ContentVerdict.License content) {}
 }

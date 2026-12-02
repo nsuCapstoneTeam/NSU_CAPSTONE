@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import static com.nsu.capstone.music.MusicFixtures.lameMp3;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
@@ -12,6 +13,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +42,10 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final byte[] SONG = lameMp3("mpeg1-stereo-60s");
+
+    private static final byte[] PDF = HexFormat.of().parseHex("255044462d312e370a25e2e3cfd30a");
+
+    private static final byte[] PNG = HexFormat.of().parseHex("89504e470d0a1a0a0000000d4948445200000001");
 
     @TestConfiguration(proxyBeanMethods = false)
     static class StoreDouble {
@@ -151,6 +161,37 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertError(response, 400, "UNSUPPORTED_AUDIO_FORMAT");
     }
 
+    @Test
+    void 이용허락서는_내용으로_판별한_형식으로_비공개_저장소에_올리고_곡과_함께_저장한다() throws Exception {
+        MultipartFormPartsTomcatIntegrationTest.Body body = uploadText("true")
+                .file("file", "spring.mp3", "audio/mpeg", SONG)
+                .file("licenseFiles", "a.txt", "text/plain", PDF)
+                .file("licenseFiles", "b.txt", "text/plain", PNG);
+
+        HttpResponse<String> response = upload(artist, body);
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(JSON.readTree(response.body()).path("hasThirdPartyRights").asBoolean())
+                .isTrue();
+        List<Map<String, Object>> licenses = jdbcTemplate.queryForList(
+                "SELECT object_key, format, size_bytes, encode(sha256, 'hex') AS sha256 FROM music_rights_licenses ORDER BY format DESC");
+        assertThat(licenses)
+                .extracting(row -> row.get("format"), row -> row.get("size_bytes"), row -> row.get("sha256"))
+                .containsExactly(
+                        tuple("PNG", (long) PNG.length, sha256(PNG)), tuple("PDF", (long) PDF.length, sha256(PDF)));
+        assertThat(licenses)
+                .allSatisfy(row -> assertThat((String) row.get("object_key")).startsWith("private/rights-evidence/"));
+        assertThat(store.contentTypes)
+                .containsEntry((String) licenses.get(0).get("object_key"), "image/png")
+                .containsEntry((String) licenses.get(1).get("object_key"), "application/pdf")
+                .containsValue("audio/mpeg")
+                .hasSize(3);
+    }
+
+    private static String sha256(byte[] content) throws NoSuchAlgorithmException {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+    }
+
     /** 필수 파트가 빠져, 본문을 해석하면 400이 되는 요청 */
     private static MultipartFormPartsTomcatIntegrationTest.Body brokenUpload() {
         return new MultipartFormPartsTomcatIntegrationTest.Body().text("title", "봄비");
@@ -179,12 +220,15 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     }
 
     private static MultipartFormPartsTomcatIntegrationTest.Body validUpload(byte[] audio) {
+        return uploadText("false").file("file", "spring.mp3", "audio/mpeg", audio);
+    }
+
+    private static MultipartFormPartsTomcatIntegrationTest.Body uploadText(String hasThirdPartyRights) {
         return new MultipartFormPartsTomcatIntegrationTest.Body()
-                .file("file", "spring.mp3", "audio/mpeg", audio)
                 .text("title", "  봄비 ")
                 .text("isCover", "false")
                 .text("isOwnComposition", "true")
-                .text("hasThirdPartyRights", "false")
+                .text("hasThirdPartyRights", hasThirdPartyRights)
                 .text("isCollectivelyManaged", "false")
                 .text("isRightsWarranted", "true")
                 .text("rightsWarrantyVersion", "v1");

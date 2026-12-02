@@ -12,6 +12,8 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     final List<String> puts = Collections.synchronizedList(new ArrayList<>());
 
+    final Map<String, String> contentTypes = new ConcurrentHashMap<>();
+
     final List<String> deletes = Collections.synchronizedList(new ArrayList<>());
 
     final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
@@ -23,6 +25,7 @@ class RecordingObjectStore implements PrivateObjectStore {
     @Override
     public boolean put(ObjectKey key, IncomingFile content, String contentType) {
         puts.add(key.getValue());
+        contentTypes.put(key.getValue(), contentType);
         if (failures.containsKey(key.getValue())) {
             throw failures.get(key.getValue());
         }
@@ -39,6 +42,7 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     void reset() {
         puts.clear();
+        contentTypes.clear();
         deletes.clear();
         failures.clear();
         existing.clear();
