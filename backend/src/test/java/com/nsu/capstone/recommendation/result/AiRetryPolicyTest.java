@@ -1,0 +1,31 @@
+package com.nsu.capstone.recommendation.result;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class AiRetryPolicyTest {
+
+    /** 마감 25초, 연결 2초, 읽기 10초, 재확인 2초. */
+    private final AiRetryPolicy policy = new AiRetryPolicy(seconds(2), seconds(10), seconds(25), seconds(2));
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = true)
+    void resendsA503UnlessItSaysItIsNotRetryable(Boolean retryable) {
+        assertThat(policy.afterFailure(http(503, retryable, null), 1, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Resend(Duration.ZERO));
+    }
+
+    private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
+        return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
+    }
+
+    private static Duration seconds(long seconds) {
+        return Duration.ofSeconds(seconds);
+    }
+}
