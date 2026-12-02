@@ -1,15 +1,24 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Properties;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.services.s3.S3Client;
 
@@ -53,6 +62,34 @@ class MusicConfigTest {
                         .getFailure()
                         .rootCause()
                         .hasMessageContaining("music.storage.api-call-timeout"));
+    }
+
+    @Test
+    void 쓰기_허가가_DB_최대_연결_수보다_작지_않으면_뜨지_않는다() {
+        moduleRunner(10)
+                .withPropertyValues("music.write-permits=9")
+                .run(context -> assertThat(context).hasNotFailed());
+        moduleRunner(10)
+                .withPropertyValues("music.write-permits=10")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .hasMessageContaining("music.write-permits"));
+    }
+
+    /** 곡 모듈 전체. 다른 모듈의 빈은 대역이고, 연결 풀은 크기만 정한다. */
+    private static ApplicationContextRunner moduleRunner(int maximumPoolSize) {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setMaximumPoolSize(maximumPoolSize);
+        return new ApplicationContextRunner()
+                .withUserConfiguration(MusicConfig.class)
+                .withBean(DataSource.class, () -> pool)
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
+                .withBean(ArtistWriteAccess.class, () -> mock(ArtistWriteAccess.class))
+                .withBean(IdentityVerifications.class, () -> mock(IdentityVerifications.class))
+                .withBean(UuidV7Generator.class, () -> mock(UuidV7Generator.class))
+                .withBean(Clock.class, Clock::systemUTC);
     }
 
     /** 설정 파일의 출시 기본값 그대로. */

@@ -3,8 +3,12 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
+import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
+import java.sql.SQLException;
 import java.time.Clock;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -63,6 +67,25 @@ class MusicConfig {
     @Bean
     MusicRequestSlots musicRequestSlots(MusicProperties properties) {
         return new MusicRequestSlots(properties.parseSlots(), properties.parseSlotWait(), properties.writePermits());
+    }
+
+    /** 곡 쓰기가 DB 연결을 모두 잡아 다른 API가 멈추지 않게 한다. 풀 크기가 확정되도록 모든 빈을 만든 뒤에 본다. */
+    @Bean
+    SmartInitializingSingleton musicWritePermitsFitConnectionPool(MusicProperties properties, DataSource dataSource) {
+        return () -> {
+            int connections = unwrapPool(dataSource).getMaximumPoolSize();
+            if (properties.writePermits() >= connections) {
+                throw new IllegalStateException("music.write-permits는 DB 최대 연결 수 " + connections + "보다 작아야 한다");
+            }
+        };
+    }
+
+    private static HikariDataSource unwrapPool(DataSource dataSource) {
+        try {
+            return dataSource.unwrap(HikariDataSource.class);
+        } catch (SQLException e) {
+            throw new IllegalStateException("DB 연결 풀의 크기를 읽지 못했다", e);
+        }
     }
 
     @Bean
