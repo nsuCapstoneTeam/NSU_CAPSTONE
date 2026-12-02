@@ -396,7 +396,7 @@ Authorization: Bearer {accessToken}
 | 생성하는 동안 행사가 삭제됨 | 결과는 저장하고 `404`, `code: EVENT_NOT_FOUND` ([03 §8.4](./03_events.md#84-생성하는-동안-행사가-바뀔-때)). 단, 저장 직전 횟수 재확인에서 한도를 넘으면 저장하지 않고 `429`가 먼저다 |
 | 추천을 한 번도 받지 않은 행사를 다시 보기 | `404`, `code: RECOMMENDATION_NOT_FOUND` |
 
-- 행사를 볼 수 있는지는 행사 열람 권한(SSOT `EVT-043` PUBLIC/PRIVATE, `EVT-044` 백엔드 인가 검증)과 같은 규칙으로 판단한다. 볼 수 있는 행사(PUBLIC, 03 §4의 조건에 맞는 사용자의 PRIVATE)는 존재를 숨기지 않고 `403`, 볼 수 없는 PRIVATE 행사는 존재를 드러내지 않도록 `404`를 준다(00 §8). ARTIST가 부른 경우도 같다. 구체적인 규칙은 [03 §4](./03_events.md#4-열람-권한)에 있다.
+- 행사를 볼 수 있는지는 행사 열람 권한(SSOT `EVT-043` PUBLIC/PRIVATE, `EVT-044` 백엔드 인가 검증)과 같은 규칙으로 판단한다. PUBLIC 행사는 누구나 보므로 존재를 숨기지 않고 `403`, PRIVATE 행사는 존재를 드러내지 않도록 `404`를 준다(00 §8). 03 §4의 조건에 맞아 PRIVATE 행사의 상세를 볼 수 있는 사용자도 추천 API에서는 `404`다(ADR event_management/06 결정 15). ARTIST가 부른 경우도 같다. 구체적인 규칙은 [03 §4](./03_events.md#4-열람-권한)에 있다.
 - 검사 순서는 권한(`404`·`403`) → 행사 상태(`409`) → 동시 생성 잠금(§5.1) → 생성 횟수(§5.2)다. 시연 서버(`DEMO`)에서는 이 모두보다 먼저, 인증 바로 다음에 `403 DEMO_WRITE_NOT_ALLOWED`(허용 목록 밖 계정)를 검사한다([00 §8](./00_conventions.md#8-에러-형식)). 권한과 행사 상태는 AI 호출과 잠금보다 먼저 검사한다([03 §8.1](./03_events.md#81-추천을-만들-수-있는-조건)).
 
 - 검색 실패를 "추천 0건"(`recommendations: []`)으로 돌려주지 않는다. 빈 목록은 조건에 맞는 곡이 없을 때만 쓴다.
@@ -474,7 +474,7 @@ Authorization: Bearer {accessToken}
 | `retryable = false`인 AI 오류는 재시도하지 않고, 재시도는 최대 1회다 | §5, 서버 협의 010 |
 | AI 검색 최종 실패는 `503 RECOMMENDATION_UNAVAILABLE`, AI 응답 시간 초과는 `504 RECOMMENDATION_TIMEOUT`이며 빈 추천 목록으로 응답하지 않는다 | §5, 서버 협의 010 |
 | `503`·`504` 응답의 `message`에 AI 서버의 오류 원문이 없다 | §5 |
-| 그 행사를 등록하지 않은 사용자는 추천을 만들거나 다시 볼 수 없다. 볼 수 있는 행사(PUBLIC, 03 §4의 조건에 맞는 PRIVATE)면 `403 ACCESS_DENIED`, 볼 수 없는 PRIVATE 행사면 `404 EVENT_NOT_FOUND`, 로그인하지 않았으면 `401`이다 | §0.1, §5 |
+| 그 행사를 등록하지 않은 사용자는 추천을 만들거나 다시 볼 수 없다. PUBLIC 행사면 `403 ACCESS_DENIED`, PRIVATE 행사면 03 §4의 조건에 맞아도 `404 EVENT_NOT_FOUND`, 로그인하지 않았으면 `401`이다 | §0.1, §5 |
 | 같은 사용자의 추천을 생성하는 중에 들어온 요청은 행사가 달라도 `409 RECOMMENDATION_IN_PROGRESS`이고 AI를 호출하지 않는다 | §5.1 |
 | Redis에 접속할 수 없으면 생성은 `503 RECOMMENDATION_UNAVAILABLE`이고 AI를 호출하지 않는다. 다시 보기는 정상 응답한다 | §5.1 |
 | 다시 볼 때 AI를 호출하지 않고, `rank`·`musicSimilarity`·`passedConditions`는 저장 값, `trustProfile`·`isNewArtist`는 현재 값이다 | §4.1 |
