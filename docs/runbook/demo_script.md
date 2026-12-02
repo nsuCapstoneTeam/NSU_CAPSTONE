@@ -1,5 +1,7 @@
 # MVP 시연 대본: API 호출 (초안)
 
+배포 요구사항과 리허설 계획은 [demo_deployment.md](./demo_deployment.md), 평가 뒤 삭제는 [demo_reset.md](./demo_reset.md)에 있다.
+
 화면이 없는 시연 단계를 서버 API 호출로 보여 준다. 시연 순서와 결과는 ADR [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "시연 흐름"을 따른다. 화면이 생긴 단계는 화면으로 바꾼다.
 
 > 상태: 초안(2026-12-02). 실제 서버에서 한 번도 실행하지 않았다. 아래 선행 작업이 머지·배포된 뒤 리허설에서 확인한다.
