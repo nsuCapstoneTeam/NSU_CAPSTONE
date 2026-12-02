@@ -1,5 +1,6 @@
 package com.nsu.capstone.comment.application;
 
+import com.nsu.capstone.artist.profile.ArtistProfiles;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.domain.UserStatus;
 import com.nsu.capstone.identity.repository.UserAccountRow;
@@ -20,19 +21,26 @@ class ProfileAuthorNames implements AuthorNames {
 
     private final UserRepository users;
     private final EventPartnerProfiles partnerProfiles;
+    private final ArtistProfiles artistProfiles;
 
     @Override
     public Map<UUID, AuthorName> find(Collection<UUID> authorIds) {
         List<UserAccountRow> accounts = users.findAllByIdIn(authorIds);
         // 탈퇴한 작성자는 프로필이 남아 있어도 이름을 보이지 않는다(10 계약 §4.1)
-        List<UUID> partnerIds = accounts.stream()
-                .filter(account -> account.role() == UserRole.EVENT_PARTNER && account.status() != UserStatus.WITHDRAWN)
-                .map(UserAccountRow::id)
-                .toList();
-        Map<UUID, String> partnerNames = partnerProfiles.displayNames(partnerIds);
+        Map<UUID, String> profileNames = new HashMap<>(partnerProfiles.displayNames(ids(accounts, UserRole.EVENT_PARTNER)));
+        artistProfiles
+                .findByArtistIds(ids(accounts, UserRole.ARTIST))
+                .forEach((id, profile) -> profileNames.put(id, profile.name()));
         Map<UUID, AuthorName> names = new HashMap<>();
         accounts.forEach(
-                account -> names.put(account.id(), new AuthorName(account.role(), partnerNames.get(account.id()))));
+                account -> names.put(account.id(), new AuthorName(account.role(), profileNames.get(account.id()))));
         return names;
+    }
+
+    private static List<UUID> ids(List<UserAccountRow> accounts, UserRole role) {
+        return accounts.stream()
+                .filter(account -> account.role() == role && account.status() != UserStatus.WITHDRAWN)
+                .map(UserAccountRow::id)
+                .toList();
     }
 }

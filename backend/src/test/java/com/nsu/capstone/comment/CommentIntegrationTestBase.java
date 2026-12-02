@@ -16,6 +16,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
@@ -31,6 +32,31 @@ abstract class CommentIntegrationTestBase extends EventIntegrationTestBase {
     void deleteComments() {
         jdbcTemplate.update("DELETE FROM event_comments");
         jdbcTemplate.update("DELETE FROM event_partner_profiles");
+        jdbcTemplate.update("DELETE FROM artist_profiles");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    /** 이 아티스트에게 SANDBOX 실명 본인확인 기록을 직접 만든다. */
+    void verifyIdentity(User artist) {
+        UUID attemptId = uuidV7Generator.generate();
+        jdbcTemplate.update("""
+                INSERT INTO identity_verification_attempts (id, user_id, status, created_at, expires_at, closed_at)
+                VALUES (?, ?, 'VERIFIED', now(), now() + interval '15 minutes', now())
+                """, attemptId, artist.getId());
+        jdbcTemplate.update("""
+                INSERT INTO identity_verifications (id, user_id, attempt_id, source, verified_at)
+                VALUES (?, ?, ?, 'SANDBOX', now())
+                """, uuidV7Generator.generate(), artist.getId(), attemptId);
+    }
+
+    /** 활동명만 채운 아티스트 프로필을 저장한다. 이미 있으면 활동명을 바꾼다. */
+    void giveArtistProfile(User artist, String name) {
+        jdbcTemplate.update("""
+                INSERT INTO artist_profiles (user_id, name, artist_types, genres, region_codes, updated_at)
+                VALUES (?, ?, '{}', '{}', '{}', now())
+                ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name
+                """, artist.getId(), name);
     }
 
     void giveProfile(User user, String name, String organization) {
