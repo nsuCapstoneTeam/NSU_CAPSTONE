@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.event.repository.EventRepository;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -20,12 +22,20 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 쓰기와 다른 트랜잭션이 겹칠 때(10 행사 댓글 API §8). 연결 두 개로 잠금 순서를 직접 만든다. */
 class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
 
     @Autowired
     DataSource dataSource;
+
+    @Autowired
+    EventRepository events;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -99,7 +109,7 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @Test
-    void 행사_행을_다른_연결이_쥐고_있으면_쓰기는_3초_뒤_503이고_행이_생기지_않는다() throws Exception {
+    void 행사_행을_다른_연결이_FOR_UPDATE로_잡으면_쓰기는_3초_뒤_503이고_행이_생기지_않는다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
         String eventId = publicEventId();
         Timed busy;
@@ -111,6 +121,25 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
 
         assertBusy(busy);
         assertThat(commentCount()).isZero();
+    }
+
+    @Test
+    void 행사_수정이_행사_행을_잠근_동안에도_쓰기는_201이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+
+        // 앱의 PESSIMISTIC_WRITE는 PostgreSQL에서 FOR NO KEY UPDATE라 댓글의 FK 검사(FOR KEY SHARE)를 막지 않는다
+        MvcResult write = new TransactionTemplate(transactionManager).execute(tx -> {
+            events.findWithLockByIdAndDeletedAtIsNull(UUID.fromString(eventId)).orElseThrow();
+            try {
+                return timed(postCommentCall(eventId, "본문")).result();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
+        assertThat(write.getResponse().getStatus()).isEqualTo(201);
+        assertThat(commentCount()).isEqualTo(1);
     }
 
     @Test
