@@ -41,6 +41,13 @@ class MappingGateTest {
                 .containsExactly(tuple(Level.WARN, "검증되지 않은 검색 문구 매핑이라 AI를 부르지 않았다: mappingVersion 7"));
     }
 
+    @Test
+    void opensTheGateForASentenceOfAVerifiedMapping() {
+        assertThat(gate.admit(keyphrase(true))).contains(new SearchQuery("a bright dance song", 7));
+
+        assertThat(logs.list).isEmpty();
+    }
+
     /** 검증된 버전은 상수라 실제 {@link Keyphrase}로는 두 경우를 다 만들 수 없다. */
     private static Keyphrase keyphrase(boolean verified) {
         Keyphrase keyphrase = mock(Keyphrase.class);

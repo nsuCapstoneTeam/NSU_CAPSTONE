@@ -11,7 +11,10 @@ import org.springframework.stereotype.Component;
 class MappingGate {
 
     Optional<SearchQuery> admit(Keyphrase keyphrase) {
-        log.warn("검증되지 않은 검색 문구 매핑이라 AI를 부르지 않았다: mappingVersion {}", keyphrase.mappingVersion());
-        return Optional.empty();
+        if (!keyphrase.mappingVerified()) {
+            log.warn("검증되지 않은 검색 문구 매핑이라 AI를 부르지 않았다: mappingVersion {}", keyphrase.mappingVersion());
+            return Optional.empty();
+        }
+        return Optional.of(new SearchQuery(keyphrase.text(), keyphrase.mappingVersion()));
     }
 }
