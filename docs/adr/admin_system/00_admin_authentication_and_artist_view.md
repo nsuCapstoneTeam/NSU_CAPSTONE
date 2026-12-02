@@ -95,7 +95,7 @@
 
 - 경로를 `/api/admin/v1`로 둔다. 사용자 API 접두사 안(`/api/v1/admin`)에 두면 사용자 체인의 `/api/v1/**` 규칙이 나중에 관리자 경로까지 덮을 수 있고, 버전도 사용자 API와 묶인다.
 - 관리자 체인은 별도 `@Configuration`에 둔다. 빈 이름이 `securityFilterChain`이 아니고 `@Primary`가 아니다. 그래서 필드 이름으로 사용자 체인을 주입받는 기존 테스트(`LoginFlowIntegrationTest` 등)와 `@WebMvcTest` 슬라이스가 그대로 돈다.
-- 키는 Spring Security의 opaque token 지원(`oauth2ResourceServer().opaqueToken()`)에 직접 만든 introspector 하나를 붙여 읽는다. introspector는 빈으로 등록하지 않고 체인 설정 안에서 만든다. 그래서 다른 체인이 주입받을 `OpaqueTokenIntrospector`·`JwtDecoder` 빈이 늘지 않는다.
+- 키는 Spring Security의 opaque token 인증(`BearerTokenAuthenticationFilter`와 `OpaqueTokenAuthenticationProvider`)에 직접 만든 introspector 하나를 붙여 읽는다. 관리자 체인은 `oauth2ResourceServer()` DSL을 쓰지 않고 이 필터를 직접 등록한다. DSL은 `OAuth2ProtectedResourceMetadataFilter`를 인가 검사 앞에 항상 더해 `GET /.well-known/oauth-protected-resource`가 키 없이 응답하고, 이 필터를 끄는 설정이 없다(Spring Security 7.1.1). introspector는 빈으로 등록하지 않고 체인 설정 안에서 만든다. 그래서 다른 체인이 주입받을 `OpaqueTokenIntrospector`·`JwtDecoder` 빈이 늘지 않는다.
 - 사용자 JWT는 `nsuadm_` 접두사가 없어 DB를 보지 않고 401이다. 관리자 키는 사용자 체인의 `JwtDecoder`가 읽지 못해 401이다. 관리자 영역은 사용자 토큰을 인증하지 않으므로 403이 아니라 401이 맞다.
 - Bearer 헤더만 받으므로 브라우저가 자동으로 보내는 자격 증명이 없다. authentication/00 6번(CSRF를 켜지 않는 근거)이 그대로 성립한다.
 - `@AdminApi`는 `@RestController`와 `@PreAuthorize("hasAuthority('OPERATOR')")`를 합친 메타 어노테이션이다. 관리자 체인이 빠지거나 순서가 틀려 사용자 체인이 관리자 경로를 받아도, 사용자 JWT는 서비스 호출 전에 403으로 끝난다. 권한 문자열은 `AdminAuthority.OPERATOR` 하나에서 나오고, 테스트가 둘이 같은지 확인한다.
@@ -112,7 +112,7 @@
 | 사용자 체인 `securityFilterChain` | 마지막(바꾸지 않음) | 나머지 | 지금 그대로 |
 
 - 관리자 포트는 Tomcat 커넥터를 하나 더 붙여 연다. 주소는 `127.0.0.1`이 기본이다. nginx는 공개 포트만 넘긴다(NSU-129 N2 "backend 직접 접근 차단"과 같은 방향). 그래서 관리자 API에 닿으려면 서버에 SSH로 들어와야 한다.
-- 체인은 요청이 들어온 포트(`ServletRequest.getLocalPort()`)로 고른다. 이 값은 소켓이 받은 포트라 `X-Forwarded-Port` 헤더로 바뀌지 않는다. 배포는 `SERVER_FORWARD_HEADERS_STRATEGY=framework`(NSU-129 N2)이고, `ForwardedHeaderFilter`는 `getServerPort()`만 바꾼다. 테스트로 확인한다.
+- 체인은 요청이 들어온 소켓의 포트로 고른다. 배포는 `SERVER_FORWARD_HEADERS_STRATEGY=framework`(NSU-129 N2)이고, 이때 `ForwardedHeaderFilter`가 감싼 요청은 `Forwarded: by="_x:<포트>"` 같은 헤더로 `getLocalPort()`까지 바뀐다. 그래서 매처는 요청 래퍼(`ServletRequestWrapper`)를 모두 벗겨 컨테이너가 만든 요청의 `getLocalPort()`를 읽는다. 이 값은 소켓이 받은 포트라 `X-Forwarded-Port`·`Forwarded` 헤더로 바뀌지 않는다. 테스트로 확인한다.
 - 경로만으로 체인을 고르면 공개 포트에서도 키를 검사해 401과 200을 나눠 돌려준다. 그러면 인터넷에서 키를 시험해 볼 수 있다. 공개 포트 차단 체인이 이 길을 닫는다.
 - 관리자 포트를 설정하지 않으면 커넥터를 만들지 않는다. 관리자 체인은 아무 요청도 받지 않고, 공개 포트의 관리자 경로는 404다. 설정을 빠뜨리면 닫힌 쪽으로 실패한다.
 - 관리자 포트가 1~65535 밖이거나 공개 포트(`server.port`)와 같으면 앱이 시작하지 않는다. 주소가 루프백이 아니면 시작할 때 WARN 한 줄을 남긴다. 컨테이너 안에서는 `0.0.0.0`이 필요하고, 그때는 컨테이너 포트 게시를 호스트 루프백으로만 한다(NSU-129).
@@ -434,11 +434,19 @@ public class AdminSecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(c -> c.requestCache(new NullRequestCache()))
             .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint).accessDeniedHandler(deniedHandler))
-            .oauth2ResourceServer(rs -> rs
-                .authenticationEntryPoint(entryPoint)
-                .accessDeniedHandler(deniedHandler)
-                .opaqueToken(o -> o.introspector(introspector).authenticationConverter(introspector)));
+            .addFilterAt(adminBearerFilter(introspector, entryPoint), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** oauth2ResourceServer() DSL 대신 직접 등록한다. DSL은 OAuth2ProtectedResourceMetadataFilter를 인가 앞에 항상 더한다(끄는 설정 없음) */
+    private static BearerTokenAuthenticationFilter adminBearerFilter(AdminKeyIntrospector introspector,
+            JsonAuthenticationEntryPoint entryPoint) {
+        OpaqueTokenAuthenticationProvider provider = new OpaqueTokenAuthenticationProvider(introspector);
+        provider.setAuthenticationConverter(introspector);
+        BearerTokenAuthenticationFilter filter = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
+        filter.setAuthenticationEntryPoint(entryPoint);   // 기본 BearerTokenResolver: Authorization 헤더만 읽는다
+        filter.setAuthenticationFailureHandler(new AuthenticationEntryPointFailureHandler(entryPoint));
+        return filter;
     }
 
     /** 공개 포트로 온 관리자 경로. Bearer 필터가 없어 키를 읽지 않고, 본문 없는 404만 돌려준다. */
@@ -460,16 +468,24 @@ public class AdminSecurityConfig {
     // 위 인터셉터의 트랜잭션: 전용 new TransactionTemplate(tm) + PROPAGATION_REQUIRES_NEW. 공유 TransactionTemplate 빈(REQUIRED)은 쓰지 않는다
 }
 
-/** 요청이 들어온 소켓의 포트로 고른다. 헤더(X-Forwarded-Port 등)는 보지 않는다. */
+/** 요청이 들어온 소켓의 포트로 고른다. 헤더(X-Forwarded-Port, Forwarded 등)는 보지 않는다. */
 final class AdminPortRequestMatcher implements RequestMatcher {
     private final AdminServerProperties server;
     @Override
     public boolean matches(HttpServletRequest request) {
         try {
-            return server.isAdminPort(request.getLocalPort());
+            return server.isAdminPort(containerRequest(request).getLocalPort());
         } catch (UnsupportedOperationException e) {
             return false;   // WebInvocationPrivilegeEvaluator의 가짜 요청(소켓 없음)은 관리자 포트가 아니다
         }
+    }
+
+    /** ForwardedHeaderFilter(framework)는 Forwarded: by= 헤더로 래퍼의 getLocalPort()까지 바꾼다. 래퍼를 벗긴다. */
+    private static ServletRequest containerRequest(ServletRequest request) {
+        while (request instanceof ServletRequestWrapper wrapper) {
+            request = wrapper.getRequest();
+        }
+        return request;
     }
 }
 ```
@@ -592,11 +608,11 @@ API가 돌려주는 값과 순서는 계약 [12 §6](../../api/12_admin_artist_v
 
 | 기준 | 근거 |
 |---|---|
-| 공개 포트로 온 `/api/admin/**`는 유효한 키가 있어도 본문 없는 404다. 키 조회와 접속기록이 일어나지 않는다. `X-Forwarded-Port`·`X-Forwarded-Host`·`Forwarded` 헤더로 관리자 포트를 흉내 내도 같다. 컨테이너·firewall이 거절하는 요청(`TRACE`, `;` 경로)은 관리자 경로가 아닌 같은 요청과 상태·본문이 같고 접속기록이 없다 | 4번 |
+| 공개 포트로 온 `/api/admin/**`는 유효한 키가 있어도 본문 없는 404다. 키 조회와 접속기록이 일어나지 않는다. `X-Forwarded-Port`·`X-Forwarded-Host`·`Forwarded`(`by="_x:<관리자 포트>"` 포함) 헤더로 관리자 포트를 흉내 내도 같다. 컨테이너·firewall이 거절하는 요청(`TRACE`, `;` 경로)은 관리자 경로가 아닌 같은 요청과 상태·본문이 같고 접속기록이 없다 | 4번 |
 | 관리자 포트를 설정하지 않으면 커넥터가 없고 관리자 경로는 404다. 공개 포트와 같거나 1~65535 밖이면 앱이 시작하지 않는다 | 4번 |
 | 실제 서버(`RANDOM_PORT` + `TestSocketUtils.findAvailableTcpPort()`로 잡은 관리자 포트)에서 두 포트로 요청해도 위 기준이 성립한다. MockMvc 테스트는 `localPort`를 관리자 포트로 바꿔 보낸다 | 4번 |
-| 관리자 포트에서 `/api/admin/**` 밖 경로(사용자 API, `/actuator/health`, `/v3/api-docs`)는 401 또는 403이다 | 4번 |
-| `FilterChainProxy`의 순서가 관리자 체인, 공개 포트 차단 체인, 기존 `securityFilterChain`이다. 관리자 체인에 CSRF·로그아웃·폼 로그인·Basic 필터가 없고 Bearer 필터가 있다. 세션은 만들지 않는다: `STATELESS` 정책이라 `SessionManagementFilter`는 체인에 있지만, 관리자 요청 뒤 `HttpSession`이 없고 응답에 `Set-Cookie`가 없다. 차단 체인에는 Bearer 필터가 없다 | 4·6번 |
+| 관리자 포트에서 `/api/admin/**` 밖 경로(사용자 API, `/actuator/health`, `/v3/api-docs`, `/.well-known/oauth-protected-resource`)는 키 없이 401, 유효한 키로 403이다 | 4번 |
+| `FilterChainProxy`의 순서가 관리자 체인, 공개 포트 차단 체인, 기존 `securityFilterChain`이다. 관리자 체인에 CSRF·로그아웃·폼 로그인·Basic·`OAuth2ProtectedResourceMetadataFilter`가 없고 Bearer 필터가 있다. 세션은 만들지 않는다: `STATELESS` 정책이라 `SessionManagementFilter`는 체인에 있지만, 관리자 요청 뒤 `HttpSession`이 없고 응답에 `Set-Cookie`가 없다. 차단 체인에는 Bearer 필터가 없다 | 4·6번 |
 | `WebInvocationPrivilegeEvaluator`의 가짜 요청(소켓 없음)으로 관리자 체인 매처를 불러도 예외가 나지 않고 관리자 포트가 아니라고 답한다. `UserRequestLimitCoverageIntegrationTest`가 고치지 않고 통과한다 | 4·12번 |
 | 사용자 JWT는 관리자 포트에서 401이고 관리자 키는 인증이 필요한 사용자 API에서 401이다. 쿼리·폼으로 보낸 키는 401이다. 응답에 `Set-Cookie`가 없다 | 6번 |
 | 만료·폐기 키와 비활성 운영자의 키는 401이다. UPDATE 바로 다음 요청부터 걸린다(`Clock`을 옮겨 확인) | 5번 |
