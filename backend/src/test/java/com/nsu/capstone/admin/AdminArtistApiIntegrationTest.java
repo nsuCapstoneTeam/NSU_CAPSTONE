@@ -2,10 +2,12 @@ package com.nsu.capstone.admin;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,15 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
                                 {"artistId":"%s","accountStatus":"ACTIVE","evidence":[],"externalAccounts":[]}""".formatted(id), JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void 없는_ID와_EVENT_PARTNER의_ID는_ARTIST_NOT_FOUND다() throws Exception {
+        for (UUID id : List.of(uuidV7Generator.generate(), partner.getId())) {
+            adminGet(SUMMARY, id)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("ARTIST_NOT_FOUND"));
+        }
     }
 
     private ResultActions adminGet(String path, Object... variables) throws Exception {
