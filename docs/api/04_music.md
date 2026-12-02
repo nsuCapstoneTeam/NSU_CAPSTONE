@@ -49,6 +49,7 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
   "rights": {
     "basis": "DECLARED",
     "isRegistrationMatched": false,
+    "registrySource": null,
     "isSuspended": false
   },
   "audioStatus": "PROCESSING",
@@ -66,11 +67,12 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 | `isCollectivelyManaged` | 불리언 | 이 곡의 저작권을 KOMCA·KOSCAP 같은 신탁관리단체에 맡겼는지. 올릴 때 아티스트가 신고한다 |
 | `rights.basis` | enum | 권리의 근거. `DECLARED`(아티스트가 권리 확인·이용 동의를 했고, 제3자 권리가 있으면 이용허락서를 냈음. 서버는 서류 내용을 판단하지 않는다), `VERIFIED`(올린 음원이 등록 저작물임을 확인함). 지금은 `VERIFIED`를 주는 경로가 없다. 오디오 지문 검사처럼 음원과 등록 저작물을 잇는 검사를 넣을 때 정한다 |
 | `rights.isRegistrationMatched` | 불리언 | 저작권 등록부와 대조를 통과했는지(§3). 본인확인 이름이 등록부의 저작자·권리자 중 한 명의 이름과 같고, 그 제호로 등록된 번호를 냈다는 뜻이다. 이름이 같은 다른 사람일 수 있고, 올린 음원이 그 저작물인지도 모른다. 그래서 `basis`도 권한(`VERIFIED_ARTIST`)도 바꾸지 않는 정보다 |
+| `rights.registrySource` | enum 또는 `null` | 대조를 통과한 등록부. `DEMO`(시연용 가상 등록부), `COPYRIGHT_COMMISSION`(한국저작권위원회 등록부). `isRegistrationMatched = false`면 `null`이다. 지금 시연 서버에서 나오는 값은 `DEMO`뿐이다(`COPYRIGHT_COMMISSION`은 NSU-195 뒤). 화면은 `DEMO`를 "시연용 가상 등록부와 일치"로 표시한다. 클라이언트는 모르는 값도 처리할 수 있어야 한다 |
 | `rights.isSuspended` | 불리언 | 권리 신고로 재생이 중단됐는지(NSU-104) |
 | `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패) |
 | `createdAt` | 시각 문자열 (00 §4) | 올린 시각 |
 
-- 새 곡은 `rights.basis = DECLARED`, `rights.isRegistrationMatched = false`, `rights.isSuspended = false`, `audioStatus = PROCESSING`으로 시작한다.
+- 새 곡은 `rights.basis = DECLARED`, `rights.isRegistrationMatched = false`, `rights.registrySource = null`, `rights.isSuspended = false`, `audioStatus = PROCESSING`으로 시작한다.
 - 곡이 추천 후보가 되려면 넷을 모두 만족해야 한다. 이 문서는 앞의 셋을 정하고, 넷째는 SSOT `AI-031`을 따른다.
   1. `rights.basis`가 `DECLARED` 또는 `VERIFIED`다.
   2. `rights.isSuspended = false`다.
@@ -133,7 +135,7 @@ Content-Type: multipart/form-data; boundary=...
 - 이용허락서는 `licenseFiles` 이름의 파트를 파일 수만큼 반복해 보낸다.
 - 서버는 이용허락서에 적힌 이용 기간을 읽거나 저장하지 않는다. 허락 만료·철회는 권리자나 아티스트가 알려 오면 NSU-104의 즉시 중단 절차로 멈춘다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 6절).
 - **서버는 검증만 한다.** 서버는 동의 문구 버전, 아티스트가 고른 커버곡·직접 작사·작곡·신탁곡 여부(MVP에서 거절, SSOT v1.18 초안, 팀 확인 전), 이용허락서 첨부 여부·개수, 파일 형식·크기만 확인한다. 서류의 진위, 서명한 사람의 권한, 허락 범위는 판단하지 않고 사람이 심사하지도 않는다. 권리 문제는 신고가 오면 NSU-104 절차로 처리한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md)).
-- 위 "만"은 권리 검증의 범위다. 이용허락서·등록증 파일에도 SSOT `SEC-118`의 보안 검사(File Type Validation, Malware Scan 등)를 적용한다. Malware Scan은 NSU-89에서 하지 않고 후속 이슈로 붙인다(2026-12-02 사용자 결정, SSOT `SEC-118` 초안 리비전). 붙이는 시점은 허용 목록 밖 사용자가 올릴 수 있게 되기 전과 사람이 서류 원본을 여는 기능을 열기 전 중 먼저 오는 때다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §11.1).
+- 위 "만"은 권리 검증의 범위다. 이용허락서·등록증 파일에도 SSOT `SEC-118`의 보안 검사(File Type Validation, Malware Scan 등)를 적용한다. Malware Scan은 NSU-89에서 하지 않고 후속 이슈 NSU-194로 붙인다(2026-12-02 사용자 결정, SSOT `SEC-118` v1.28 초안). 붙이는 시점은 허용 목록 밖 사용자가 올릴 수 있게 되기 전과 사람이 서류 원본을 여는 기능을 열기 전 중 먼저 오는 때다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §11.1).
 - **곡은 실명 본인확인을 마친 아티스트(`VERIFIED_ARTIST`)만 올린다(2026-11-05 결정).** 침해 신고가 왔을 때 책임을 물을 실명이 남게 하기 위해서다. 본인확인은 NSU-105가 만든다. 시연에서는 PortOne + NHN KCP 테스트 채널로 본인확인한 계정(출처 `SANDBOX`)과, 팀이 시드 스크립트로만 만든 Mock 본인확인 계정이 통과한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절).
 - 파일 이름과 `Content-Type`은 판정에 쓰지 않는다. 형식은 파일 내용으로 판별한다(§2.2).
 
@@ -170,7 +172,7 @@ Content-Type: multipart/form-data; boundary=...
   - 중간에 샘플레이트가 바뀌는 MP3
   - MPEG Layer III가 아닌 MPEG 오디오(MP2 등), 프레임 사이에 프레임이 아닌 데이터가 있는 MP3(앞의 ID3v2 태그와 끝의 ID3v1 태그만 허용), ID3v2 태그가 상한(설정값)을 넘는 MP3
 - **길이**: 파일 머리말에 적힌 길이를 믿지 않고, 실제 오디오 프레임으로 잰다([music_upload/00](../adr/music_upload/00_music_upload_validation.md)).
-  - MP3: 모든 프레임의 샘플 수를 정수로 더해 샘플레이트로 나눈다. 첫 Xing·Info·VBRI 머리말 프레임은 세지 않는다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §10).
+  - MP3: 모든 프레임의 샘플 수를 정수로 더하고, 첫 Info·Xing 프레임의 LAME 확장 머리말이 온전하면(CRC 일치) 거기 적힌 인코더 지연·끝 패딩(합계 최대 8,190샘플)을 뺀 뒤 샘플레이트로 나눈다. 디코더가 돌려주는 길이와 같게 하기 위해서다. 첫 Xing·Info·VBRI 머리말 프레임은 세지 않는다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §10).
   - M4A(NSU-190): AAC 프레임 수 × 1024 ÷ 코어 샘플레이트로 잰다. 1024샘플 구성(`frameLengthFlag = 0`)만 받고, 코어 샘플레이트는 AudioSpecificConfig에서 읽는다. `mp4a` 상자의 샘플레이트 칸은 쓰지 않는다.
   - M4A의 일관성 검사: 시간 표(`stts` 합 ÷ `mdhd` 시간 단위)로 잰 길이가 프레임으로 잰 길이와 허용 오차(설정값, 기본 1초) 넘게 다르면 형식 오류다. 재생 구간 표가 있으면 항목 1개, 일반 재생만 받고, 그 구간 길이(`segment_duration` ÷ `mvhd` 시간 단위)도 프레임으로 잰 길이와 허용 오차 안이어야 한다. 인코더가 앞쪽 무음 샘플(priming)을 잘라 내려고 넣는 항목이 이 경우다. 플레이어는 재생 구간 표대로 재생해서, 구간을 반복하거나 잘라 내면 프레임 길이와 실제 재생 길이가 달라지기 때문이다.
   - 재생 구간의 시작 위치(`media_time`)는 앞쪽 무음 범위(설정값, 기본 4096샘플) 이하여야 한다. 시작 위치에 구간 길이(미디어 시간 단위로 바꾼 값)를 더한 끝 위치는 샘플 범위(`stts` 합) 안이어야 한다. 70초 파일의 시작 위치를 60초로 옮기고 구간 길이를 70초로 두면, 길이 비교는 통과해도 실제로는 마지막 10초만 재생되기 때문이다.
@@ -197,7 +199,7 @@ Content-Type: multipart/form-data; boundary=...
 - 이미 올린 곡의 이용허락서를 바꾸는 경로는 이 문서에 없다. 원본·서류 교체와 함께 NSU-103에서 정한다.
 - 같은 파일을 동시에 두 번 올려도 곡은 하나다. DB가 (아티스트, 파일 SHA-256)의 중복을 막는다. 늦게 온 요청은 먼저 온 요청이 커밋할 때까지 아티스트 단위 잠금에서 기다린 뒤 위 표대로 응답한다. S3에는 잠금 안에서 판정을 마친 뒤에만 저장하므로, 늦게 온 요청은 원본을 저장하지 않는다. 그래도 저장할 때 DB 제약에 걸리면 자기 S3 원본을 지우고 다시 판정한다. 지우지 못한 파일은 NSU-103의 정리 작업이 지운다.
 - 곡 수 검사(검사 6)는 아티스트 단위 잠금 안에서 센다. 동시에 올려도 4곡이 되지 않는다.
-- 잠금과 중복 확인의 기다림에는 요청마다 상한(설정값, 기본 3초)이 있다. DB에 쓰는 자리(검사 3-1)와 잠금 여러 개를 기다리는 시간, 다시 판정하는 시간을 합친 값이다. 파일을 받는 자리(검사 2-2)는 본문을 읽기 전에 따로 같은 상한까지 기다린다. 넘으면 곡을 저장하지 않고 `503 MUSIC_UPLOAD_UNAVAILABLE`이다. 먼저 온 요청이 멈춰도 기다리는 요청들이 DB 연결을 붙잡고 있지 않게 하기 위해서다(03 §5.3.1과 같은 방식). `Retry-After`는 붙이지 않는다.
+- 잠금과 중복 확인의 기다림에는 요청마다 상한(설정값, 기본 3초)이 있다. DB에 쓰는 자리(검사 3-1)와 잠금 여러 개를 기다리는 시간, 다시 판정하는 시간을 합친 값이다. 파일을 받는 자리(검사 2-2)는 본문을 읽기 전에 따로 같은 상한까지 기다린다. 넘으면 곡을 저장하지 않고 `503 MUSIC_UPLOAD_UNAVAILABLE`이다. DB 연결을 빌리는 대기는 이 상한에 들지 않고 서버 전체의 연결 대기 상한을 따른다. 그 상한을 넘어도 같은 `503`이다(등록 정보 제출은 `COPYRIGHT_REGISTRATION_BUSY`). 먼저 온 요청이 멈춰도 기다리는 요청들이 DB 연결을 붙잡고 있지 않게 하기 위해서다(03 §5.3.1과 같은 방식). `Retry-After`는 붙이지 않는다.
 
 **권리 중단 기록이 남은 파일은 다시 올릴 수 없다.** 중단된 곡을 지우고 같은 파일을 새 곡으로 올리면, 새 곡은 `DECLARED`·중단 아님으로 시작한다. 그러면 정식 재개 절차(NSU-104) 없이 다시 추천·재생된다. 이를 막는다.
 
@@ -242,7 +244,7 @@ Content-Type: multipart/form-data; boundary=...
 
 ## 3. 저작권 등록 정보 제출
 
-**한국저작권위원회 등록부와 대조해 통과하면 곡에 "등록정보 일치"(`rights.isRegistrationMatched = true`)를 기록한다. 권리 근거는 `DECLARED` 그대로다.** 등록부에는 음원이 없어서, 올린 파일이 그 등록 저작물인지는 이 대조로 알 수 없기 때문이다. 대조는 서버가 등록정보 OpenAPI로 한다. 사람이 서류를 심사하지 않는다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)).
+**한국저작권위원회 등록부와 대조해 통과하면 곡에 "등록정보 일치"(`rights.isRegistrationMatched = true`)를 기록한다. 권리 근거는 `DECLARED` 그대로다.** 등록부에는 음원이 없어서, 올린 파일이 그 등록 저작물인지는 이 대조로 알 수 없기 때문이다. 대조는 서버가 등록부를 조회해 한다. 시연 서버는 서버 설정에 적힌 시연용 가상 등록부(등록번호 1건)를 조회하고, 한국저작권위원회 등록정보 OpenAPI 실연동은 NSU-195다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §9). 사람이 서류를 심사하지 않는다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)).
 
 ```mermaid
 sequenceDiagram
@@ -250,7 +252,7 @@ sequenceDiagram
     actor A as ARTIST 화면
     participant S as Spring (곡 API)
     participant I as 본인확인 기록 (NSU-105)
-    participant R as 한국저작권위원회 등록정보 OpenAPI
+    participant R as 등록부 (시연: 가상 등록부, NSU-195 뒤: 등록정보 OpenAPI)
     participant B as S3 비공개 버킷
     participant D as DB
 
@@ -300,7 +302,7 @@ Content-Type: multipart/form-data; boundary=...
 | 8 | 등록증이 PDF·JPEG·PNG이고 5MiB 이하 | `400 UNSUPPORTED_CERTIFICATE_FORMAT`, `413 CERTIFICATE_TOO_LARGE` |
 | 9 | 그 등록번호를 내 다른 곡이 쓰지 않음 | `409 COPYRIGHT_REGISTRATION_ALREADY_USED` |
 | 10 | 요청 제한(사용자당 1시간 10회, 설정값) | `429 TOO_MANY_REQUESTS`, `Retry-After` |
-| 11 | 등록정보 OpenAPI 조회 | `503 COPYRIGHT_REGISTRY_UNAVAILABLE` |
+| 11 | 등록부 조회(시연 서버는 가상 등록부. 등록부가 설정되지 않은 서버는 조회하지 않음) | `503 COPYRIGHT_REGISTRY_UNAVAILABLE` |
 | 12 | 등록부와 대조 | `400 COPYRIGHT_REGISTRATION_MISMATCH` |
 | 13 | 서버에 DB에 쓰는 자리가 있음(설정값). 저장할 때 4·7·9를 다시 확인한다 | `503 COPYRIGHT_REGISTRATION_BUSY`. 다시 확인에서 걸리면 그 검사의 오류 |
 
@@ -314,18 +316,19 @@ Content-Type: multipart/form-data; boundary=...
 | 저작자·권리자 | 그중 한 명의 이름이 아티스트의 본인확인 이름과 같다. 공백은 무시한다 |
 
 - **대조가 확인하는 범위**: "본인확인 이름이 등록부의 저작자·권리자 중 한 명의 이름과 같고, 그 제호로 등록된 번호를 냈다"까지다. 이름이 같은 다른 사람이 등록부를 이름으로 검색해 남의 등록번호를 내도 통과하고, 등록 저작자가 자기 번호를 남의 음원에 붙여도 통과한다. 그래서 통과해도 `rights.basis`와 `VERIFIED_ARTIST`를 바꾸지 않는다. Trust Profile의 `COPYRIGHT`는 "등록부 저작자·권리자와 실명 일치"라는 정보로만 쓴다(01 §4.3). 음원과 등록 저작물을 잇는 확인 방법은 상용화 전에 정한다(오디오 지문 검사 등).
-- 시연의 대조에는 Mock 본인확인 이름만 쓴다(팀원의 실명으로 시드 스크립트가 만든 계정, 2026-11-05 결정). `SANDBOX` 본인확인은 이름을 저장하지 않으므로 등록 정보를 내면 `403 IDENTITY_NAME_UNAVAILABLE`이다. 본인확인을 다시 해도 풀리지 않으므로 `IDENTITY_VERIFICATION_REQUIRED`와 구분한다(NSU-105 ADR `identity_verification/00`). 대조에 쓴 본인확인 기록을 가리켜 남긴다. 출처(`MOCK`·`SANDBOX`)는 그 기록에 있고, 그 기록은 탈퇴 파기(NSU-167) 말고는 고치거나 지우지 않는다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §4). 시연 데이터(테스트 본인확인으로 받은 등록정보 일치와 등록증)는 운영으로 옮기지 않는다(NSU-105, [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "운영 단계").
+- 시연 서버의 대조는 시연용 가상 등록부(등록번호 1건, 서버 설정)와 가상 이름으로 만든 Mock 본인확인 시드 계정으로 한다(2026-12-02 사용자 결정. 2026-11-05의 "팀원 실명과 팀원 등록곡"을 대체한다). 팀원의 실명이나 실제 등록증을 쓰지 않는다. 가상 등록부는 서버 설정으로만 켜고, 임의의 이름이나 등록부 값을 요청으로 받는 경로는 없다. 대조 결과는 곡의 `rights.registrySource = DEMO`와 Trust Profile `COPYRIGHT`의 `provider = DEMO`로 알린다. 가상 등록번호는 `DEMO-`로 시작해 실제 등록번호와 겹치지 않는다. `SANDBOX` 본인확인은 이름을 저장하지 않으므로 등록 정보를 내면 `403 IDENTITY_NAME_UNAVAILABLE`이다. 본인확인을 다시 해도 풀리지 않으므로 `IDENTITY_VERIFICATION_REQUIRED`와 구분한다(NSU-105 ADR `identity_verification/00`). 대조에 쓴 본인확인 기록을 가리켜 남긴다. 출처(`MOCK`·`SANDBOX`)는 그 기록에 있고, 그 기록은 탈퇴 파기(NSU-167) 말고는 고치거나 지우지 않는다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §4). 시연 데이터(테스트 본인확인으로 받은 등록정보 일치와 등록증)는 운영으로 옮기지 않는다(NSU-105, [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "운영 단계").
 - 예명으로 등록한 곡은 본인확인 이름과 달라 통과하지 못한다. 그 곡은 등록정보 일치를 받지 못한다.
 - **공동 저작자·권리자**: 같은 등록번호를 여러 아티스트가 각자 낼 수 있다. 제출자마다 따로 대조하고, 등록부의 저작자·권리자 중에 자기 본인확인 이름이 있어야 통과한다. 등록번호를 플랫폼 전체에서 한 곡에만 쓰게 하면 공동 권리자가 막히고, 먼저 낸 사람이 번호를 차지할 수 있기 때문이다. 한 아티스트는 한 등록번호를 곡 하나에만 쓴다(검사 9).
 - 커버곡은 MVP에서 업로드를 받지 않는다(§2.1 `isCover`). 출시 전 신탁단체 협의 뒤 다시 정한다.
-- **OpenAPI 응답은 신뢰하지 않는 입력으로 다룬다.** 필드가 빠졌거나 형식이 다르면 대조하지 않고 `503`으로 응답하며 서버 로그를 남긴다. `503`의 `message`에 외부 응답 원문을 넣지 않는다(02 §5와 같다).
+- **OpenAPI 응답은 신뢰하지 않는 입력으로 다룬다(NSU-195에서 실연동할 때).** 필드가 빠졌거나 형식이 다르면 대조하지 않고 `503`으로 응답하며 서버 로그를 남긴다. `503`의 `message`에 외부 응답 원문을 넣지 않는다(02 §5와 같다).
 - 요청 제한은 외부 API를 부르기 직전에 센다(검사 10). 형식이 틀린 요청은 세지 않는다. 카운터는 02 §2.5와 같은 방식이다(Redis 1분 고정 창 대신 1시간 고정 창, Redis에 접속할 수 없으면 서버 메모리 카운터). 이 한도는 검사 1-2의 곡 API 요청 한도와 따로 센다.
+  - 10회는 Redis가 정상일 때의 한도다. Redis 장애가 있는 창에서는 서버 프로세스마다 메모리 10회가 더 허용되고, 장애 중 서버를 다시 시작하면 시작할 때마다 10회가 더 생긴다(서버 1대, 재시작 없음이면 최대 20회). 받아들인 이유는 [music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §9에 있다.
 
 **결과**
 
-- 통과하면 등록증을 S3 비공개 버킷의 `private/rights-evidence/` 아래에, 서버가 요청마다 새로 만든 키로 저장한다(`STORAGE-102`). 덮어쓰지 않는다. `Content-Type`은 판별한 형식(`application/pdf`·`image/jpeg`·`image/png`)으로 서버가 정한다. 그리고 `rights.isRegistrationMatched`를 `true`로 바꾼다. `rights.basis`는 바꾸지 않는다. 등록번호, 대조 시각, 대조에 쓴 본인확인 기록(출처 포함)을 함께 남긴다. 응답은 `200`과 곡(§1.1)이다.
+- 통과하면 등록증을 S3 비공개 버킷의 `private/rights-evidence/` 아래에, 서버가 요청마다 새로 만든 키로 저장한다(`STORAGE-102`). 덮어쓰지 않는다. `Content-Type`은 판별한 형식(`application/pdf`·`image/jpeg`·`image/png`)으로 서버가 정한다. 그리고 `rights.isRegistrationMatched`를 `true`로 바꾼다. `rights.basis`는 바꾸지 않는다. 등록번호, 대조 시각, 대조에 쓴 본인확인 기록(출처 포함), 대조한 등록부(`rights.registrySource`)를 함께 남긴다. 응답은 `200`과 곡(§1.1)이다.
 - 실패하면 곡은 바뀌지 않는다. 등록증도 저장하지 않는다.
-- **등록증 저장도 §2.4와 같은 규칙을 따른다.** 트랜잭션은 OpenAPI 조회가 끝난 뒤 시작한다. 외부 응답을 기다리는 동안 DB 연결을 잡지 않기 위해서다. 이 트랜잭션에도 `transaction_timeout`을 걸고, 등록증은 그 안에서 저장한다. 커밋을 요청하기 전에 실패했거나 DB가 커밋을 거절하면 등록증을 바로 지운다. 결과를 모르면 남기고 정리 작업이 지운다.
+- **등록증 저장도 §2.4와 같은 규칙을 따른다.** 트랜잭션은 등록부 조회가 끝난 뒤 시작한다. 외부 응답을 기다리는 동안 DB 연결을 잡지 않기 위해서다. 이 트랜잭션에도 `transaction_timeout`을 걸고, 등록증은 그 안에서 저장한다. 커밋을 요청하기 전에 실패했거나 DB가 커밋을 거절하면 등록증을 바로 지운다. 결과를 모르면 남기고 정리 작업이 지운다.
 - **저장할 때 검사 4·7·9를 다시 본다.** 조회하는 동안 곡이 삭제·중단되거나 등록번호가 쓰였을 수 있기 때문이다. 저장은 업로드와 같은 아티스트 단위 잠금 안에서 한다. 잠금 대기가 상한(설정값, 기본 3초)을 넘으면 등록 정보를 저장하지 않고 `503 COPYRIGHT_REGISTRATION_BUSY`다. `Retry-After`는 붙이지 않는다.
 - **등록번호 중복은 저장할 때 DB가 막는다.** 검사 9는 외부 API를 부르기 전에 빨리 거절하려는 사전 검사다. 같은 아티스트가 제목이 같은 두 곡에 같은 등록번호를 동시에 내면 둘 다 검사 9를 통과할 수 있다. 그래서 (아티스트, 등록번호)에 삭제하지 않은 곡만 대상으로 하는 부분 유니크 인덱스를 둔다. 저장할 때 이 제약에 걸리면 `409 COPYRIGHT_REGISTRATION_ALREADY_USED`이고, 롤백이 확실하므로 저장한 등록증을 바로 지운다.
 - 이미 등록정보가 일치한 곡에 다른 등록번호를 내면 새로 대조한다. 통과하면 새 등록 정보로 바꾸고, 커밋이 끝난 뒤 이전 등록증을 지운다. 커밋 전에 지우면 커밋이 실패했을 때 DB가 지워진 등록증을 가리키기 때문이다. 지우지 못하면 정리 작업이 지운다. 대조에 실패하면 이전 등록 정보가 그대로 남는다.
@@ -344,7 +347,7 @@ Content-Type: multipart/form-data; boundary=...
 | 토큰 없음·만료·서명 오류 | 401 | `AUTHENTICATION_REQUIRED` |
 | EVENT_PARTNER가 호출함. 계정이 `ACTIVE`가 아님 | 403 | `ACCESS_DENIED` |
 | `musicId`가 UUID 형식이 아님 | 400 | `INVALID_MUSIC_ID` |
-| 파트가 빠짐, 불리언이 아닌 값, 제목 길이, `isRightsWarranted = false`, 등록번호 길이, `hasThirdPartyRights = false`인데 이용허락서를 보냄, 이용허락서 6개 이상. 파트 종류가 틀림(파일 파트를 텍스트로 보내거나 그 반대), 반복할 수 없는 파트를 두 번 보냄, 계약에 없는 파트. 파트 21개 이상, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, multipart 본문을 읽을 수 없음(경계 오류, 파일 이름의 제어 문자 등) | 400 | `VALIDATION_ERROR` |
+| 파트가 빠짐, 불리언이 아닌 값, 제목 길이, `isRightsWarranted = false`, 등록번호 길이, `hasThirdPartyRights = false`인데 이용허락서를 보냄, 이용허락서 6개 이상. 파트 종류가 틀림(파일 파트를 텍스트로 보내거나 그 반대), 반복할 수 없는 파트를 두 번 보냄, 계약에 없는 파트. 파트 21개 이상, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, multipart 본문을 읽을 수 없음(경계 오류, 파일 이름의 제어 문자, 잘못 인코딩된 `Content-Disposition` 등) | 400 | `VALIDATION_ERROR` |
 | MP3가 아님(M4A는 NSU-190 전까지 이 오류). MPEG Layer III가 아님, 샘플레이트가 바뀌는 MP3, 프레임 사이에 프레임이 아닌 데이터가 있는 MP3. NSU-190 뒤의 M4A: 조각난 MP4, 오디오 트랙 2개 이상, AAC-LC 코어가 아니거나 1024샘플 프레임이 아닌 AAC, 지원하지 않는 재생 구간 표(edit list), 개수 칸이 상한을 넘거나 서로 맞지 않음, 샘플 표가 가리키지 않는 데이터, 프레임으로 잰 길이와 시간 표·재생 구간이 허용 오차 넘게 다름 | 400 | `UNSUPPORTED_AUDIO_FORMAT` |
 | 권리 확인·이용 동의 문구 버전이 지금 버전이 아님 | 400 | `REQUIRED_TERMS_NOT_AGREED` |
 | `hasThirdPartyRights = true`인데 이용허락서가 없음 | 400 | `RIGHTS_LICENSE_REQUIRED` |
@@ -409,17 +412,18 @@ Content-Type: multipart/form-data; boundary=...
 | 동시 등록번호 제출 | 같은 아티스트가 제목이 같은 두 곡에 같은 등록번호를 동시에 내면, 하나만 `200`이고 다른 하나는 `409 COPYRIGHT_REGISTRATION_ALREADY_USED`다. 진 요청의 등록증은 남지 않는다. 두 요청 모두 외부 API 대조를 통과한 경우로 확인한다 |
 | 대조 | 번호 없음, 분류가 음악이 아님, 제호 다름, 저작자·권리자에 본인확인 이름이 없음은 각각 `COPYRIGHT_REGISTRATION_MISMATCH`이고 곡은 `isRegistrationMatched = false`로 남는다. 제호의 앞뒤 공백·대소문자만 다르면 통과 |
 | 통과 결과 | 통과하면 `200`이고 `rights.isRegistrationMatched = true`, `rights.basis = DECLARED`다. `VERIFIED`가 되지 않는다 |
-| 외부 API | 시간 초과·`5xx`·필드가 빠진 응답은 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`이고, `message`에 외부 응답 원문이 없다. 등록증은 저장되지 않는다 |
+| 가상 등록부 | 시연용 가상 등록부를 켠 서버에서 가상 레코드와 네 항목이 맞으면 `200`이고 `rights.registrySource = "DEMO"`다. 같은 번호에 다른 제호는 `400 COPYRIGHT_REGISTRATION_MISMATCH`이고 곡은 바뀌지 않는다. 가상 번호가 아닌 번호는 `400 COPYRIGHT_REGISTRATION_MISMATCH`다 |
+| 등록부 없음 | 등록부를 설정하지 않은 서버에서는 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`이고 등록증이 저장되지 않는다. 외부 API의 시간 초과·`5xx`·필드가 빠진 응답(NSU-195)도 같고, `message`에 외부 응답 원문이 없다 |
 | 요청 제한 | 1시간에 11번째 제출은 `429`와 `Retry-After`. 형식이 틀린 요청(`400`)은 횟수에 들어가지 않는다 |
 | 재제출 | 등록정보가 일치한 곡에 다른 등록번호를 내 실패하면 이전 등록 정보가 남는다. 통과하면 새 등록 정보로 바뀌고, 커밋 뒤 이전 등록증이 지워진다 |
 | 등록증 저장 실패 | 등록증을 S3에 저장한 뒤 커밋 전에 DB 오류가 나면 등록증이 남지 않는다. 커밋 결과를 모르면 등록증이 남고, 정리 유예가 지나면 정리 작업이 지운다. 재제출에서 이전 등록증 삭제가 실패해도 정리 작업이 지운다 |
-| 본인확인 출처 | Mock 본인확인으로 통과한 곡은 대조에 쓴 본인확인 기록을 가리키고, 그 기록의 출처가 `MOCK`이다. 다른 아티스트의 본인확인 기록은 가리킬 수 없다(DB가 거절) |
+| 본인확인 출처 | Mock 본인확인으로 통과한 곡은 대조에 쓴 본인확인 기록을 가리키고, 그 기록의 출처가 `MOCK`이며, 곡의 `rights.registrySource`는 대조한 등록부다. 다른 아티스트의 본인확인 기록은 가리킬 수 없다(DB가 거절) |
 | 곡 API 요청 한도 | 업로드·등록 정보 제출이 `MUSIC` 한도를 넘으면 `429`와 `Retry-After`. EVENT_PARTNER의 요청(`403`)은 세지 않는다 |
 | 업로드 밖 multipart | 업로드가 아닌 경로(공개 `GET`, OAuth 콜백 포함)에 chunked multipart를 보내면 인증보다 먼저 `415`이고, 임시 파일이 생기지 않으며 파트로 파싱하지 않는다 |
 | 본문 전 거절 | 본인확인 전 아티스트의 업로드는 `403 IDENTITY_VERIFICATION_REQUIRED`이고 임시 파일이 생기지 않는다. 토큰 없는 업로드(`401`)와 한도를 넘은 업로드(`429`)도 같다 |
 | 파트 종류 | `title`을 파일로, `file`을 텍스트로 보냄, `title` 두 번, 계약에 없는 파트는 `400 VALIDATION_ERROR`이고 `500`이 아니다. 쿼리 문자열 `?title=x`는 무시된다 |
-| multipart 상한 | 파트 21개, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과는 각각 `400 VALIDATION_ERROR`. 파일 이름에 NUL과 가짜 이메일이 든 파트는 `400`이고 어떤 로그 줄에도 그 이메일이 없다. 임시 디렉터리를 쓸 수 없으면 `500`이고 메시지 없는 ERROR 한 줄이다 |
-| MP3 측정 | 정확히 56초·60초인 MP3는 통과하고, 한 프레임 짧거나 길면 `AUDIO_DURATION_OUT_OF_RANGE`. 중간에 샘플레이트가 바뀌는 MP3, 프레임 사이에 데이터를 끼운 MP3, MPEG Layer II 파일은 `UNSUPPORTED_AUDIO_FORMAT`. 정상 AAC-LC M4A도 NSU-190 전까지 `UNSUPPORTED_AUDIO_FORMAT` |
+| multipart 상한 | 파트 21개, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과는 각각 `400 VALIDATION_ERROR`. `filename*`이 잘못 인코딩된 `Content-Disposition`은 `400 VALIDATION_ERROR`. 요청 전체 36MiB 초과는 `413`. 파일 이름에 NUL과 가짜 이메일이 든 파트는 `400`이고 어떤 로그 줄에도 그 이메일이 없다. 임시 디렉터리를 쓸 수 없으면 `500`이고 메시지 없는 ERROR 한 줄이다 |
+| MP3 측정 | 44.1kHz 원본을 정확히 56초·60초로 잘라 LAME으로 인코딩한 MP3는 통과하고(인코더 지연·끝 패딩을 뺀 길이), 원본이 한 프레임 짧거나 길면 `AUDIO_DURATION_OUT_OF_RANGE`. 중간에 샘플레이트가 바뀌는 MP3, 프레임 사이에 데이터를 끼운 MP3, MPEG Layer II 파일은 `UNSUPPORTED_AUDIO_FORMAT`. 정상 AAC-LC M4A도 NSU-190 전까지 `UNSUPPORTED_AUDIO_FORMAT` |
 | 동시 처리 자리 | 자리가 모두 찬 상태의 업로드는 상한 안에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출은 `503 COPYRIGHT_REGISTRATION_BUSY`이고 본문을 파싱하지 않는다 |
 | 여러 파일 저장 | 이용허락서 3개 중 두 번째 저장이 실패하면 그 요청이 저장한 파일이 모두 지워지고 곡이 없다. 이미 있는 키로의 저장 거절(`If-None-Match`)은 그 키의 객체를 지우지 않는다 |
 | 커밋 결과 분류 | DB가 `57P01`·`25P04`·`40003`으로 답한 커밋은 결과를 모르는 것으로 보고 원본을 남긴다. `23505`·`40001`·`40P01`은 지운다 |

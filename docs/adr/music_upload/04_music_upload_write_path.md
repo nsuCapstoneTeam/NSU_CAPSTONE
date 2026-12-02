@@ -14,16 +14,17 @@
 
 | 항목 | 결정 |
 |---|---|
-| 범위 | MP3 업로드(이용허락서 포함), 저작권 등록 정보 제출(odcloud 조회, Mock 본인확인 이름 대조), Trust Profile `COPYRIGHT` source(2026-12-02 사용자 결정 A). M4A는 NSU-190이다. 그 전까지 M4A는 `400 UNSUPPORTED_AUDIO_FORMAT`이다 |
+| 범위 | MP3 업로드(이용허락서 포함), 저작권 등록 정보 제출(시연용 가상 등록부 조회, 가상 이름 Mock 본인확인 대조), Trust Profile `COPYRIGHT` source(2026-12-02 사용자 결정 A, 가상 등록부는 같은 날 사용자 결정). 등록정보 OpenAPI 실연동(`OdcloudCopyrightRegistry`)은 NSU-195다(§9). M4A는 NSU-190이다. 그 전까지 M4A는 `400 UNSUPPORTED_AUDIO_FORMAT`이다 |
 | 모듈 경계 | 새 곡 코드는 `com.nsu.capstone.music` 한 패키지에 두고 모든 타입을 package-private으로 한다. 다른 모듈이 import하는 새 곡 타입은 없다. 전역에 새로 여는 public 타입은 `global.web.MultipartEndpoint`(애너테이션) 하나다 |
 | multipart 수신 | `spring.servlet.multipart.resolve-lazily=true`. 컨트롤러는 요청을 `FormParts` 어댑터로 감싸 넘기고, 파싱은 첫 파트를 읽을 때 시작한다. 업로드 경로 밖의 multipart 요청은 본문을 읽기 전에 `415`다 |
 | 데이터 | 마이그레이션 1개. 표 3개(`music`, `music_audio_revisions`, `music_rights_licenses`)와 `identity_verifications`의 `UNIQUE (id, user_id)` |
 | 잠금 | 곡을 바꾸는 모든 쓰기는 `users` FOR SHARE → `pg_advisory_xact_lock(hashtextextended('music:' \|\| artist_id, 0))` 순서다. NSU-103(삭제·교체)과 NSU-104(중단)도 같다 |
-| 대기 상한 | 요청마다 마감 시각 하나(기본 3초)를 쓰기 허가를 기다릴 때 정하고, 모든 잠금 대기와 재판정이 남은 시간만 쓴다. 파싱 자리를 기다리는 상한(기본 3초)은 따로다 |
+| 대기 상한 | 요청마다 마감 시각 하나(기본 3초)를 쓰기 허가를 기다릴 때 정하고, 모든 잠금 대기와 재판정이 남은 시간만 쓴다. 파싱 자리를 기다리는 상한(기본 3초)과 DB 연결을 빌리는 상한(Hikari `connectionTimeout`)은 따로다(§5) |
 | 동시 처리 | 서버마다 파싱 자리(기본 8)와 쓰기 허가(기본 4). 임시 디스크는 "파싱 자리 × 36MiB" 이하, DB 연결은 "쓰기 허가 수" 이하로 묶인다 |
 | 커밋 결과 | DB가 롤백했다고 답한 경우만 S3 객체를 지운다(허용 목록). 나머지는 결과를 모르는 것으로 보고 남긴다 |
 | MP3 길이 | 프레임 머리와 ID3v2 태그 머리를 직접 읽고 프레임을 하나씩 따라가며 샘플 수를 정수로 더한다. Tika는 형식 판별(`tika-core`)에만 쓴다. ADR 00의 "Tika `Mp3Parser`" 구현 방법을 보정한다(§10) |
 | 요청 한도 | 두 엔드포인트에 `@UserRequestLimit(RequestBudget.MUSIC)`(Redis 장애 때 메모리 카운터). 등록부 조회 1시간 10회는 그와 별도다 |
+| 등록부 | `music.registry.provider` 설정 하나로 고른다. 기본 `NONE`(조회 없이 `503`), 시연 서버 `DEMO`(시연용 가상 등록부 1건). 대조한 등록부는 곡마다 기록하고 응답 `rights.registrySource`와 Trust Profile `COPYRIGHT`의 `provider`로 알린다(§9) |
 | 계약에 더한 오류 코드 | 등록 정보 제출의 대기 상한 초과 `503 COPYRIGHT_REGISTRATION_BUSY` 하나. 계약 04가 이미 정한 곡 오류 코드와 함께 `ErrorCode`에 넣는다(Consequences). 업로드의 `MUSIC_UPLOAD_UNAVAILABLE`과 나눈 이유는 화면 처리가 달라서다. 업로드 `503`은 화면이 자동으로 다시 보내고(04 §2.3), 등록 정보 제출은 다시 낼 때마다 등록부 조회 횟수를 써서 자동으로 다시 보내지 않는다. 이름은 기존 `EXTERNAL_ACCOUNT_BUSY`·`ARTIST_PROFILE_BUSY`·`ARTIST_SCHEDULE_BUSY`를 따른다 |
 | 사람 판단 | Malware Scan은 후속 이슈로 붙인다(§11.1). 본문을 읽기 전 거절의 응답은 `max-swallow-size` 40MB로 전달한다(§11.2). 둘 다 2026-12-02 사용자 결정 |
 
@@ -85,7 +86,7 @@ MusicView view = transactions.write(scope -> {
 | 파일 | `IncomingFile`, `Sha256`, `EvidenceFormat`, `AudioInspector`, `Mp3FrameMeter`, `AudioFormat`, `AudioFacts` | `IncomingFile`은 크기와 "다시 열 수 있는 스트림"만 준다. 파일 이름·`Content-Type` 메서드가 없다 |
 | 쓰기 | `MusicTransactions`(+`Scope`), `CommitOutcome`, `LockedMusicArtist`, `MusicTable`, `MusicRequestSlots` | §5·§6 |
 | 저장소 | `PrivateObjectStore`(put·delete만), `S3PrivateObjectStore`, `ObjectKey`(`aiSample(UUID)`·`rightsEvidence(UUID)`만) | 읽기(`GetObject`) 메서드가 없다 |
-| 외부 | `CopyrightRegistry`, `RegistryLookup`(`Found \| NotFound \| Unavailable`), `RegistryRecord`, `OdcloudCopyrightRegistry`, `RegistryLookupQuota` | §9 |
+| 외부 | `CopyrightRegistry`, `RegistryLookup`(`Found \| NotFound \| Unavailable`), `RegistryRecord`, `RegistrySource`, `DemoCopyrightRegistry`, `RegistryLookupQuota` | §9. `OdcloudCopyrightRegistry`는 NSU-195 |
 | 후속 창구 | `RightsSuspensionRecords` + `NoRightsSuspensionRecords` | NSU-104 전에는 항상 "기록 없음"(04 §2.3) |
 | 기타 | `MusicCopyrightVerificationSource`, `MusicProperties`, `MusicConfig`, `MusicView` | |
 
@@ -99,16 +100,17 @@ MusicView view = transactions.write(scope -> {
 
 | 표 | 행의 뜻 | 주요 칸과 제약 |
 |---|---|---|
-| `music` | 곡 하나 | `id`(UUIDv7), `artist_id` → `users(id)`, `title`, 신고 4개(`is_cover`·`is_own_composition`·`has_third_party_rights`·`is_collectively_managed`), `rights_basis`(`DECLARED`·`VERIFIED`), `rights_warranty_version`, `rights_warranted_at`, `upload_sha256`(32바이트), `audio_revision`(이 곡에 마지막으로 발급한 revision 번호, `BIGINT`, 1 이상), 등록 칸 4개, `suspended_at`, `deleted_at`, `created_at`. `UNIQUE (id, artist_id)` |
+| `music` | 곡 하나 | `id`(UUIDv7), `artist_id` → `users(id)`, `title`, 신고 4개(`is_cover`·`is_own_composition`·`has_third_party_rights`·`is_collectively_managed`), `rights_basis`(`DECLARED`·`VERIFIED`), `rights_warranty_version`, `rights_warranted_at`, `upload_sha256`(32바이트), `audio_revision`(이 곡에 마지막으로 발급한 revision 번호, `BIGINT`, 1 이상), 등록 칸 5개, `suspended_at`, `deleted_at`, `created_at`. `UNIQUE (id, artist_id)` |
 | `music_audio_revisions` | 음원 파일 하나(ADR 00 "행 하나 = 파일 하나") | `(music_id, artist_id)` → `music(id, artist_id)`, `audio_revision`(1부터, `music.audio_revision` 이하), `object_key`(UNIQUE, 접두어 `private/ai-samples/` CHECK), `audio_format`(**`CHECK (audio_format IN ('MP3'))`**), `size_bytes`(1~10,485,760), `sha256`, `duration_micros`, `processing_status`(`PROCESSING`·`ACTIVE`·`FAILED`), `created_at`. PK `(music_id, audio_revision)`. 곡마다 `ACTIVE` 하나(아래 데이터 규칙) |
 | `music_rights_licenses` | 이용허락서 파일 하나 | `id`, `(music_id, artist_id)` → `music(id, artist_id)`, `object_key`(UNIQUE, 접두어 `private/rights-evidence/` CHECK), `format`(`PDF`·`JPEG`·`PNG`), `size_bytes`(1~5,242,880), `sha256`, `created_at` |
 
-**등록 칸 4개**: `registration_number`, `registration_matched_at`, `registration_identity_verification_id`, `registration_certificate_key`.
+**등록 칸 5개**: `registration_number`, `registration_matched_at`, `registration_identity_verification_id`, `registration_certificate_key`, `registration_registry`.
 
-- CHECK로 "넷 모두 있거나 모두 없음"이다. `rights.isRegistrationMatched`는 저장하지 않고 `registration_number IS NOT NULL`에서 끌어낸다. 불리언과 번호가 어긋나는 상태가 생기지 않는다.
+- CHECK로 "다섯 모두 있거나 모두 없음"이다. `rights.isRegistrationMatched`는 저장하지 않고 `registration_number IS NOT NULL`에서 끌어낸다. 불리언과 번호가 어긋나는 상태가 생기지 않는다.
 - `registration_certificate_key`는 UNIQUE이고 접두어 `private/rights-evidence/` CHECK를 둔다. 등록증은 곡마다 하나라 `music`의 칸으로 둔다. 이용허락서와 한 표에 두면 "등록증 칸이 이용허락서 행을 가리키는" 상태를 FK로 막지 못한다.
+- `registration_registry`는 대조한 등록부다. `CHECK (registration_registry IN ('DEMO', 'COPYRIGHT_COMMISSION'))`. `DEMO`는 시연용 가상 등록부, `COPYRIGHT_COMMISSION`은 한국저작권위원회 등록부(NSU-195)다. 응답 `rights.registrySource`와 Trust Profile `COPYRIGHT`의 `provider`가 이 칸을 그대로 쓴다(§9). 같은 DB에 두 등록부의 대조 결과가 함께 남을 수 있어 설정이 아니라 곡마다 기록한다.
 - `(registration_identity_verification_id, artist_id)` → `identity_verifications(id, user_id)` 복합 FK. 다른 사람의 본인확인 행을 가리킬 수 없다. 이 FK를 위해 `identity_verifications`에 `UNIQUE (id, user_id)`를 더한다(V15와 같은 패턴. V15는 김동엽 파일이고, 새 마이그레이션이 `ALTER TABLE`로 더한다). 등록 칸이 모두 NULL이면 FK를 검사하지 않는다(PostgreSQL 기본 `MATCH SIMPLE`).
-- **대조에 쓴 본인확인 출처는 이 FK로 기록한다.** 출처(`MOCK`·`SANDBOX`)는 그 본인확인 행의 `source`에 있다. 그 행은 INSERT만 하고 고치거나 지우는 코드가 없다(V15, `IdentityVerificationRepository`의 `ON CONFLICT (user_id) DO NOTHING`). FK가 있는 동안 지울 수도 없다. 예외는 탈퇴 파기다(SSOT `AUTH-162`, [authentication/02](../authentication/02_account_withdrawal.md)). 그때는 곡의 등록 칸 4개를 먼저 비운 뒤 지운다(§12 NSU-167). 그래서 출처를 `music`에 복사하지 않는다(music_upload/01 본인확인 출처 안전장치 1, 04 §3.2).
+- **대조에 쓴 본인확인 출처는 이 FK로 기록한다.** 출처(`MOCK`·`SANDBOX`)는 그 본인확인 행의 `source`에 있다. 그 행은 INSERT만 하고 고치거나 지우는 코드가 없다(V15, `IdentityVerificationRepository`의 `ON CONFLICT (user_id) DO NOTHING`). FK가 있는 동안 지울 수도 없다. 예외는 탈퇴 파기다(SSOT `AUTH-162`, [authentication/02](../authentication/02_account_withdrawal.md)). 그때는 곡의 등록 칸 5개를 먼저 비운 뒤 지운다(§12 NSU-167). 그래서 출처를 `music`에 복사하지 않는다(music_upload/01 본인확인 출처 안전장치 1, 04 §3.2).
 
 **부분 유니크 인덱스 둘**
 
@@ -131,7 +133,7 @@ MusicView view = transactions.write(scope -> {
 | 칸 | 쓰는 쪽 | 읽는 쪽 |
 |---|---|---|
 | `music` 행 추가(`audio_revision` = 1), 신고·동의·`upload_sha256`, revision 1 행 | NSU-89 업로드 | 재업로드 판정, 응답, NSU-63 후보 |
-| 등록 칸 4개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
+| 등록 칸 5개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
 | `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63 |
 | `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103 | 모든 "삭제하지 않은 곡" 조건 |
 | `processing_status` | NSU-63 | 응답 `audioStatus` |
@@ -153,9 +155,17 @@ MusicView view = transactions.write(scope -> {
 - 쓰기 허가를 기다리기 시작할 때 마감 시각(지금 + 3초, 설정값)을 정한다.
 - 잠금 문장마다 바로 앞에서 `set_config('lock_timeout', <남은 ms>, true)`를 건다. PostgreSQL의 `lock_timeout`은 잠금 시도마다 따로 적용되므로, 시도마다 남은 시간만 준다.
 - 남은 시간이 0 이하이거나 `55P03`(lock_not_available)이 나면 곡을 저장하지 않고 `503`이다. 업로드는 `MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출은 `COPYRIGHT_REGISTRATION_BUSY`다. `Retry-After`는 붙이지 않는다(04 §2.3과 같다).
+- **DB 연결을 빌리는 대기는 이 마감 시각 밖이다.** 쓰기 허가는 Hikari 연결을 예약하지 않는다. 쓰기 허가 수가 최대 연결 수보다 작으므로(아래) 곡 쓰기끼리는 연결을 다 쓰지 않지만, 다른 API가 풀을 다 잡으면 허가를 받은 요청도 연결을 기다린다. 그 상한은 Hikari `connectionTimeout`(전역, 지금 기본 30초)이다. Hikari는 호출마다 대기 시간을 줄 수 없고, 곡 쓰기 전용 풀을 따로 두면 다른 모듈의 저장소(`ArtistWriteAccess` 등)를 같은 트랜잭션에서 쓸 수 없어 전역 값을 따른다. 대신 다음을 지킨다.
+  - 연결 대기 시간 초과(Spring `CannotCreateTransactionException` 아래 `SQLTransientConnectionException`)는 `500`이 아니라 위와 같은 `503`(경로별 코드)이다.
+  - 연결을 받은 직후 마감 시각이 지났으면 잠금을 걸거나 S3에 올리지 않고 `503`이다.
+  - 최악의 경우 한 요청이 파싱 자리와 쓰기 허가를 "3초 + `connectionTimeout`" 동안 잡는다. 풀이 다 찬 것은 이미 서버 전체의 장애이고, 그동안 다른 곡 요청은 자리 대기 3초 뒤 `503`으로 빨리 끝난다. 전역 `connectionTimeout`을 줄이는 것은 모든 API의 동작을 바꾸므로 이 PR에서 하지 않는다.
 - 잠금 밖 쓰기와 경합해 `23505`(`uk_music_artist_upload_sha256`)가 나면 RolledBack이다(§6). 새 트랜잭션에서 한 번 더 판정하고, 이 재판정도 남은 시간만 쓴다. 같은 잠금을 쓰는 한 이 경로는 생기지 않지만, 인덱스가 최종 방어선이다.
 
-**트랜잭션 수명은 DB가 강제한다(ADR 00).** 트랜잭션의 첫 문장에서 `set_config('transaction_timeout', '2min', true)`(설정값)를 건다. PostgreSQL은 타이머가 꺼져 있으면 이 설정을 적용하는 시점에 타이머를 시작한다. 첫 문장이므로 사실상 트랜잭션 시작부터 잰다. S3 객체는 이 문장 뒤에 올리므로, 정리 유예(1시간)가 지난 객체를 만든 트랜잭션은 이미 끝났다(04 §2.4).
+**트랜잭션 수명은 DB가 강제한다(ADR 00).** 상한은 2분(설정값, `music.transaction-timeout`)이다.
+
+- PostgreSQL은 트랜잭션 안에서 `transaction_timeout`을 양수로 바꿀 때 타이머가 꺼져 있을 때만 새 타이머를 시작한다. 이미 도는 타이머(역할·DB·연결 설정에서 물려받은 값)는 줄이지 않는다(PostgreSQL 18 `assign_transaction_timeout`).
+- 그래서 트랜잭션의 첫 문장은 물려받은 값을 읽는다(`SELECT current_setting('transaction_timeout')`). 물려받은 값이 0이면 둘째 문장에서 `set_config('transaction_timeout', <상한>, true)`로 타이머를 시작한다. 0보다 크고 상한 이하이면 이미 그 값으로 타이머가 돌고 있으므로 그대로 둔다. 상한보다 크면 S3에 아무것도 올리지 않고 롤백한 뒤 `500`과 메시지 없는 ERROR 한 줄("상속된 transaction_timeout이 상한보다 길다")이다. 이 검사를 통과하지 않은 트랜잭션은 S3 키를 만들 수 없다(§6의 `put`은 이 검사 뒤에만 부른다).
+- 두 문장은 트랜잭션 시작 직후 차례로 실행되므로, 타이머는 사실상 트랜잭션 시작부터 잰다. S3 객체는 이 뒤에 올리므로, 정리 유예(1시간)가 지난 객체를 만든 트랜잭션은 이미 끝났다(04 §2.4).
 
 **동시 처리 자리** (`MusicRequestSlots`, 서버마다, 설정값)
 
@@ -165,7 +175,7 @@ MusicView view = transactions.write(scope -> {
 | 쓰기 허가 | 트랜잭션 직전에 잡고, 트랜잭션이 끝나면 놓는다 | 곡 쓰기가 동시에 잡는 DB 연결 수 | 4 |
 
 - 업로드와 등록 정보 제출이 같은 자리를 쓴다.
-- 파싱 자리는 본문을 읽기 전에 따로 최대 3초(설정값) 기다린다. 쓰기 허가는 위 마감 시각을 쓴다. 그래서 허가 대기, 잠금 대기, 재판정을 합쳐 요청마다 3초다. 넘으면 위와 같은 `503`이다.
+- 파싱 자리는 본문을 읽기 전에 따로 최대 3초(설정값) 기다린다. 쓰기 허가는 위 마감 시각을 쓴다. 그래서 허가 대기, 잠금 대기, 재판정을 합쳐 요청마다 3초다. 넘으면 위와 같은 `503`이다. DB 연결 대기는 위 "DB 연결을 빌리는 대기"를 따른다.
 - 쓰기 허가 수가 Hikari 최대 연결 수보다 작지 않으면 설정 오류로 서버 시작을 막는다. 곡 쓰기가 연결을 다 잡아 다른 API가 멈추지 않게 하기 위해서다.
 - 앱은 파일을 따로 복사하지 않는다. SHA-256 계산, 형식 판별, 길이 측정, S3 전송 모두 Tomcat이 쓴 파트 파일을 다시 열어 읽는다. 복사본을 두면 디스크 사용이 두 배가 되고, 복사 중 실패한 파일을 지우는 일이 생긴다.
 
@@ -245,19 +255,28 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 | 순서 | 원인 사슬에 있는 타입 | 분류 |
 |---|---|---|
-| 1 | `FileSizeLimitExceededException`(파일 하나 10MiB 초과), `SizeLimitExceededException`(요청 36MiB 초과) | TOO_LARGE |
-| 2 | `FileCountLimitExceededException`(파트 21개 이상). Tomcat이 `InvalidParameterException`에 `413`을 달아도 따르지 않는다(계약 04 §5는 `400`) | INPUT |
-| 3 | `InvalidFileNameException`(NUL 등. `RuntimeException` 직속) | INPUT |
-| 4 | `IOFileUploadException`이고 그 원인이 클라이언트 쪽 오류(`ClientAbortException`, `EOFException`, `SocketTimeoutException`, 본문이 중간에 끝난 `MalformedStreamException`) | INPUT |
-| 5 | 그 밖의 `IOFileUploadException`. Tomcat은 파트를 임시 파일로 복사하다 난 모든 `IOException`을 이 타입으로 감싸므로 디스크 쓰기 실패도 여기 든다 | SERVER |
-| 6 | 그 밖의 `FileUploadException`(깨진 스트림, 잘못된 `Content-Type`·경계, 파트 머리말 상한 초과) | INPUT |
-| 7 | `InvalidParameterException`이 아닌 `IllegalStateException`(Tomcat이 텍스트 파트 합계 64KiB 초과에 던진다) | INPUT |
-| 8 | 그 밖 전부(임시 디렉터리 없음 같은 일반 `IOException` 포함) | SERVER |
+| 1 | `FileSizeLimitExceededException`(파일 하나 10MiB 초과) | TOO_LARGE |
+| 2 | `SizeLimitExceededException`이고 `getPermittedSize()`가 설정한 요청 상한(`max-request-size`, 36MiB)과 같음 | TOO_LARGE |
+| 3 | 그 밖의 `SizeLimitExceededException`. Tomcat은 파트 머리말이 `max-part-header-size`(2KiB)를 넘어도 이 타입을 던진다(`MultipartStream.readHeaders`) | INPUT |
+| 4 | `FileCountLimitExceededException`(파트 21개 이상). Tomcat이 `InvalidParameterException`에 `413`을 달아도 따르지 않는다(계약 04 §5는 `400`) | INPUT |
+| 5 | `InvalidFileNameException`(NUL 등. `RuntimeException` 직속) | INPUT |
+| 6 | 원인 사슬 어디에든 클라이언트 쪽 오류가 있음(`ClientAbortException`, `EOFException`, `SocketTimeoutException`, 본문이 중간에 끝난 `MalformedStreamException`). 감싼 타입은 보지 않는다 | INPUT |
+| 7 | 그 밖의 `IOFileUploadException`. Tomcat은 파트를 임시 파일로 복사하다 난 모든 `IOException`을 이 타입으로 감싸므로 디스크 쓰기 실패도 여기 든다 | SERVER |
+| 8 | 그 밖의 `FileUploadException`(깨진 스트림, 잘못된 `Content-Type`·경계) | INPUT |
+| 9 | 그 밖의 `RuntimeException`. 예: Tomcat이 텍스트 파트 합계 64KiB 초과에 던지는 `IllegalStateException`, Spring이 파트의 `Content-Disposition`(잘못 인코딩된 `filename*` 등)을 해석하다 던지는 `IllegalArgumentException` | INPUT |
+| 10 | 그 밖 전부(임시 디렉터리 없음 같은 일반 `IOException`, `Error`) | SERVER |
+
+**분류 기본값은 "파싱 호출 안의 예외는 입력 오류"다(2026-12-02 설계 리뷰 반영).** 리뷰가 표에 없던 입력 오류 경로 두 개(파트 머리말 2KiB 초과가 `413`, `Content-Disposition` 해석 오류가 `500`)를 찾았다. 경로를 하나씩 더하는 대신 기본값을 바꿨다.
+
+- 이 분류는 `MultipartFormParts`의 파싱 호출(첫 파트 접근) 안에서 난 예외에만 쓴다. 그 호출이 읽는 것은 모두 클라이언트가 보낸 본문이라, 그 안의 `RuntimeException`은 입력이 만든 것으로 본다. 파싱 뒤의 코드(판정, DB, S3)에서 난 예외는 평소처럼 `500`이다.
+- `500`으로 남는 것은 서버 자원에서 나는 `IOException` 계열(임시 파일 쓰기, 임시 디렉터리)과 `Error`뿐이다.
+- 크기 초과는 타입이 같아도 Tomcat 예외가 담은 허용 크기를 설정값과 비교해 `413`(요청 전체)과 `400`(파트 머리말)을 가른다. 메시지는 보지 않는다.
+- 9번 줄로 `400`이 된 경우는 예외 클래스 이름만 담은 WARN 한 줄을 남긴다. Tomcat·Spring의 버그가 `400`에 묻히지 않게 하기 위해서다. 메시지와 파일 이름은 남기지 않는다.
 
 | 분류 | 응답과 로그 |
 |---|---|
 | TOO_LARGE | `MaxUploadSizeExceededException`으로 던져 Spring 표준 `413` `ProblemDetail`(04 §2.2). 로그 없음 |
-| INPUT | `400 VALIDATION_ERROR`(`{code, message}`). 로그 없음 |
+| INPUT | `400 VALIDATION_ERROR`(`{code, message}`). 로그 없음(9번 줄만 예외 클래스 이름 WARN 한 줄) |
 | SERVER | multipart가 아닌 예외로 감싸 `500`. 메시지 없는 ERROR 한 줄 |
 
 - 4번 줄의 원인 목록은 허용 목록이다. 목록에 없는 원인은 SERVER로 남아 ERROR 로그가 남는다. 모르는 실패를 입력 오류로 숨기지 않기 위해서다.
@@ -306,21 +325,40 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 ## 9. 등록부 조회와 요청 한도
 
-**`OdcloudCopyrightRegistry`** (한국저작권위원회 등록정보, 공공데이터포털 odcloud)
+**등록부 제공자** (`CopyrightRegistry`, 설정 `music.registry.provider`)
+
+| 값 | 동작 |
+|---|---|
+| `NONE`(기본) | 조회하지 않고 검사 11에서 `503 COPYRIGHT_REGISTRY_UNAVAILABLE` |
+| `DEMO` | 시연용 가상 등록부(`DemoCopyrightRegistry`). 설정에 적힌 레코드 1건만 `Found`이고, 다른 번호는 모두 `NotFound` → `400 COPYRIGHT_REGISTRATION_MISMATCH` |
+
+- 2026-12-02 사용자 결정: 12-12 시연은 실제 등록곡 없이 가상 등록부로 대조 장면을 보인다. 팀원 전원이 조건에 맞는 곡이 없다고 답해 identity_verification/00 Rejected "시연 서버에서 등록부 조회도 Mock"의 재검토 조건이 충족됐다.
+- 바꾸는 것은 조회 결과의 출처뿐이다. 검사 10(조회 한도)과 검사 12(번호·분류·제호·이름 비교, `RegistryMatch`)는 실제 등록부와 같은 코드를 탄다. 비교할 이름은 제출자의 본인확인 이름뿐이고, 이름을 입력받는 칸은 없다. 대조용 아티스트 B는 가상 이름으로 만든 Mock 본인확인 시드 계정이다(NSU-129). Mock 본인확인은 시드 스크립트로만 만든다(identity_verification/00).
+- 가상 레코드 값 4개는 `config/music.properties`에 키만 두고 시연 서버 환경 변수로 넣는다: `music.registry.demo.registration-number`, `.classification`, `.title`, `.holder-name`(저작자·권리자 이름 1명). 값은 NSU-129가 정한다. 실제 사람의 이름이나 등록증을 쓰지 않는다.
+- 다음이면 서버 시작을 막는다(fail-closed). HTTP로 제공자를 고르거나 실행 중에 바꾸는 경로는 없다.
+  - `provider`가 목록에 없는 값
+  - `DEMO`인데 `app.environment`가 `DEMO`가 아님(지금 환경은 `DEMO`뿐이다. 운영 환경이 생길 때 가상 등록부가 따라가지 않게 한다)
+  - `DEMO`인데 값 4개 중 빈 것이 있음
+  - 가상 등록번호가 `DEMO-`로 시작하지 않거나 계약의 등록번호 길이(30자)를 넘음. 실제 등록번호와 겹칠 수 없게 해, 실제 번호를 낸 사람이 가상 레코드와 일치하는 일을 막는다
+  - 가상 분류가 `RegistryMatch`가 음악으로 받는 값이 아님(시연이 늘 불일치로 끝나는 설정을 막는다)
+  - `NONE`이 아닌데 `storage.enabled=false`
+- 일치하면 곡에 `registration_registry`(§4)를 남긴다. `DEMO`로 일치한 곡은 응답 `rights.registrySource = "DEMO"`, Trust Profile `COPYRIGHT`의 `provider = "DEMO"`이고, 화면은 "시연용 가상 등록부와 일치"로 표시한다(04 §1.1, 01 §4.3).
+- identity_verification/00이 "기록마다 (테스트) 표시"를 버린 결정은 본인확인에 대해 그대로다. 그 결정의 전제는 "`DEMO`의 본인확인은 모두 테스트라 배너 하나로 정확하다"였다. 등록부 출처에는 이 전제가 맞지 않는다. 같은 시연 DB에 가상 등록부 대조 결과와 (NSU-195 뒤) 실제 등록부 대조 결과가 함께 남을 수 있어, 배너로는 어느 곡이 어느 쪽인지 구분하지 못한다. 그래서 등록부 출처만 곡마다 남긴다.
+
+**`OdcloudCopyrightRegistry`는 이 PR에서 만들지 않는다(NSU-195).** 한국저작권위원회 등록정보 OpenAPI(공공데이터포털 odcloud)의 필드 뜻(저작자·권리자 칸, 음악 분류 값, 등록번호 표기)은 서비스 키를 받은 뒤 실제 응답으로만 확인할 수 있다. 추측한 필드로 만들면 테스트가 추측을 굳힌다. NSU-195가 `provider = ODCLOUD`로 더할 때 따를 규칙은 다음과 같다.
 
 - `RestClient.builder()`로 직접 만든다. 다른 곳에 주입되는 `RestClient` 빈을 등록하지 않는다(NSU-161).
 - 연결 2초, 응답 5초(설정값). 재시도하지 않는다. 화면이 `503` 뒤 사용자 판단으로 다시 낸다.
 - 서비스 키는 환경 변수로만 받는다. 키가 쿼리 문자열에 들어가므로 요청 URL을 로그에 남기지 않는다. `RegistryRecord`의 `toString`에 이름·제호가 나오지 않게 한다.
-- 응답을 신뢰하지 않는다. 다음을 구분한다.
-  - 정상 응답이고 그 번호의 행이 없음 → `NotFound` → `400 COPYRIGHT_REGISTRATION_MISMATCH`
-  - 필수 칸이 없거나 타입이 틀린 행이 하나라도 있음, 응답 형식 오류, 시간 초과, `5xx` → `Unavailable` → `503 COPYRIGHT_REGISTRY_UNAVAILABLE`과 서버 로그(응답 원문 없음)
-  - 번호로 행을 거르기 전에 필수 칸부터 검사한다. 깨진 행을 건너뛰면 깨진 응답이 `503` 대신 `400`이 되기 때문이다.
-- `registry-enabled=false`(기본)이면 조회하지 않고 `503`이다. 필드 뜻(저작자·권리자 칸, 음악 분류 값, 등록번호 표기)은 서비스 키를 발급받은 뒤 실제 응답으로 확인하고 켠다. 서비스 키 발급(NSU-129 3번)과 시연용 등록곡 준비(13번)는 사용자가 따로 한다.
+- 응답을 신뢰하지 않는다. 정상 응답이고 그 번호의 행이 없으면 `NotFound`(`400 MISMATCH`). 필수 칸이 없거나 타입이 틀린 행이 하나라도 있음, 응답 형식 오류, 시간 초과, `5xx`는 `Unavailable`(`503 COPYRIGHT_REGISTRY_UNAVAILABLE`)과 서버 로그(응답 원문 없음). 번호로 행을 거르기 전에 필수 칸부터 검사한다. 깨진 행을 건너뛰면 깨진 응답이 `503` 대신 `400`이 되기 때문이다.
+- 일치한 곡의 `registration_registry`는 `COPYRIGHT_COMMISSION`이다.
 
 **`RegistryLookupQuota`** (04 §3.2 검사 10, 사용자당 1시간 10회)
 
 - Redis 1시간 고정 창(서울 시간 정각). `INCR`과 `EXPIRE`를 Lua 스크립트 하나로 실행한다. 따로 실행하면 그 사이 실패로 만료 없는 키가 남는다(`RedisPublicRequestLimitStore` 선례).
-- Redis 오류면 서버 메모리 카운터로 센다(04 §3.2). Redis가 같은 창 안에 돌아오면 Redis 카운터로 돌아가고, 메모리에서 센 횟수는 합치지 않는다. 그 창에서 한도보다 최대 두 배까지 허용될 수 있음을 받아들인다(창 1시간, 사용자당).
+- Redis 오류면 서버 메모리 카운터로 센다(04 §3.2). Redis가 같은 창 안에 돌아오면 Redis 카운터로 돌아가고, 메모리에서 센 횟수는 합치지 않는다.
+- 그래서 이 한도는 Redis가 정상일 때만 정확히 10회다. Redis 장애가 있는 창에서는 Redis 10회에 더해 **서버 프로세스마다** 메모리 10회가 더 허용된다. 메모리 카운터는 프로세스와 함께 사라지므로, 장애 중에 서버를 다시 시작하면 시작할 때마다 10회가 더 생기고, 서버가 여러 대면 대마다 10회다(서버 1대, 재시작 없음이면 최대 20회).
+- 이 상한을 받아들이는 이유: 이 한도의 목적은 외부 등록부 API의 호출량 보호와 남용 억제이고, 남은 예산을 장애 중 재시작까지 지키려면 Redis 밖의 저장소가 또 필요하다. 지금 제공자 `DEMO`는 외부를 부르지 않는다. Redis 장애 중 재시작은 운영자가 하는 드문 일이다. NSU-195가 외부 API를 켤 때 공공데이터포털의 일일 호출 한도와 이 상한을 비교해 다시 본다(§12).
 - 외부 조회 직전에만 센다. 형식이 틀린 요청은 세지 않는다.
 - `shortcut: 등록부 조회 전용 고정 창 카운터, 메모리 대체 정책이 같은 공용 고정 창 장치가 생기면 옮긴다`. 재사용을 검토한 것: `@UserRequestLimit`(GCRA)은 "1시간 정확히 10회"를 맞추지 못하고 메서드 앞에서 센다. `BudgetLedger`는 package-private이다. `RedisPublicRequestLimitStore`는 Redis 장애 때 `503`이다.
 
@@ -344,8 +382,14 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
   - 첫 프레임이 Xing·Info·VBRI 머리말 프레임이면 세지 않는다.
   - 프레임 사이에 프레임이 아닌 바이트가 있으면 거절한다. 끝의 ID3v1 태그(128바이트)만 허용한다.
   - 길이는 프레임마다 샘플 수(MPEG-1 1152, MPEG-2·2.5 576)를 `long`으로 더하고, 끝에 `샘플 수 × 1,000,000 ÷ 샘플레이트`로 마이크로초를 구한다. 프레임마다 밀리초 `float`를 더하면 56·60초 경계에서 판정이 흔들릴 수 있어 그렇게 하지 않는다.
+  - **인코더 지연과 끝 패딩을 뺀다(2026-12-02 설계 리뷰 반영).** MP3는 프레임 단위로만 끝나서, 정확히 60초(44.1kHz에서 2,646,000샘플)인 원본도 프레임으로 세면 60초를 넘는다(MPEG-1이면 최소 2,297프레임 = 60.003초). 인코더는 앞에 지연 샘플, 끝에 패딩 샘플을 넣고 그 수를 첫 Info·Xing 프레임의 LAME 확장 머리말에 적는다(각 12비트, 최대 4,095). 디코더(FFmpeg 등)는 이 값으로 앞뒤를 잘라 원본 길이를 돌려준다. 그래서 측정 길이는 "센 샘플 수 − 지연 − 패딩"이다. 단, 다음을 모두 만족할 때만 뺀다.
+    - 첫 프레임이 Info·Xing 프레임이고 LAME 확장 머리말이 있다.
+    - LAME 확장 머리말의 CRC-16(그 프레임 앞 190바이트)이 맞는다. 맞지 않으면 빼지 않고 센 그대로 잰다.
+    - 지연 + 패딩이 센 샘플 수보다 작다.
+  - 빼는 양은 최대 8,190샘플(44.1kHz에서 약 0.19초)이다. 그래서 이 칸을 고쳐도 긴 파일을 허용 범위 안으로 줄일 수 없다. 이 칸 말고 Xing 프레임의 프레임 수·바이트 수 칸은 여전히 쓰지 않는다.
+  - LAME 확장 머리말이 없는 인코더로 만든 파일은 센 그대로 잰다. 그런 파일은 원본이 정확히 60초여도 마지막 프레임만큼 넘어 거절될 수 있다. 경계 허용 오차 0의 알려진 한계이고, 서버 협의 013 질문 2의 답(허용 오차)으로 다시 본다.
 - 경계 허용 오차는 AI 담당 답(서버 협의 013 질문 2) 전까지 0이다. 56.000~60.000초, 경계 포함, 설정값.
-- 테스트(§13): MPEG-1·2·2.5 각각의 CBR·VBR 파일 길이가 인코더가 적은 샘플 수와 같음, ID3v2.3·v2.4(footer 포함) 태그 건너뛰기, 상한을 넘는 ID3v2 태그 거절, free format 거절, 샘플레이트가 바뀌는 MP3 거절, 56·60초 경계(정확히 같은 길이는 통과, 1프레임 넘으면 거절), Xing 길이를 고친 3분 MP3 거절, 프레임 사이에 데이터를 끼운 MP3 거절.
+- 테스트(§13): MPEG-1·2·2.5 각각의 CBR·VBR 파일 길이가 인코더가 적은 샘플 수와 같음, ID3v2.3·v2.4(footer 포함) 태그 건너뛰기, 상한을 넘는 ID3v2 태그 거절, free format 거절, 샘플레이트가 바뀌는 MP3 거절, 56·60초 경계(44.1kHz 원본을 정확히 56초·60초로 잘라 LAME으로 인코딩한 파일은 통과하고 FFmpeg로 디코딩한 샘플 수와 서버가 잰 샘플 수가 같음, 원본이 1프레임 길면 거절), LAME 확장 머리말의 CRC가 틀린 파일은 지연·패딩을 빼지 않음, 지연·패딩을 최대값으로 고친 70초 파일 거절, Xing 길이를 고친 3분 MP3 거절, 프레임 사이에 데이터를 끼운 MP3 거절.
 - 의존성은 `tika-core`(형식 판별, 버전 고정) 하나다. ADR 00이 적은 오디오 파서 모듈은 넣지 않는다(ADR 00 보정). `AutoDetectParser`를 쓰지 않는다.
 
 ## 11. 사람 판단 두 가지
@@ -354,7 +398,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 ### 11.1 Malware Scan(SSOT `SEC-118`)의 MVP 범위 — (가) 후속 이슈
 
-**결정**: NSU-89는 바이러스 검사를 하지 않는다. 아래 "지금 방어"로 시연하고, 바이러스 검사는 후속 Linear 이슈로 붙인다. 붙이는 시점은 "허용 목록 밖 사용자가 올릴 수 있게 되기 전"과 "사람이 서류 원본을 여는 기능(`ADMIN-096`·NSU-104)을 열기 전" 중 먼저 오는 때다. 둘 다 그 전에는 열지 않는다(필수 선행). 후속 이슈와 SSOT `SEC-118` 초안 리비전은 지휘 세션이 올린다. 방식((나) ClamAV, (다) GuardDuty)은 배포 환경(NSU-129)이 정해진 뒤 후속 이슈에서 고른다.
+**결정**: NSU-89는 바이러스 검사를 하지 않는다. 아래 "지금 방어"로 시연하고, 바이러스 검사는 후속 Linear 이슈로 붙인다. 붙이는 시점은 "허용 목록 밖 사용자가 올릴 수 있게 되기 전"과 "사람이 서류 원본을 여는 기능(`ADMIN-096`·NSU-104)을 열기 전" 중 먼저 오는 때다. 둘 다 그 전에는 열지 않는다(필수 선행). 후속 이슈는 NSU-194이고, SSOT `SEC-118` 초안 리비전은 v1.28이다(둘 다 2026-12-02 지휘 세션이 올렸다). 방식((나) ClamAV, (다) GuardDuty)은 배포 환경(NSU-129)이 정해진 뒤 후속 이슈에서 고른다.
 
 계약 04 §2.1은 "Malware Scan의 방식과 MVP 적용 범위는 NSU-89 구현 때 정한다"고 넘겼다.
 
@@ -396,9 +440,11 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸만 본다. 커밋 결과 분류(§6)를 재사용한다 |
 | NSU-104(중단) | §5의 잠금 순서. `suspended_at`과 중단 기록 표는 NSU-104가 만든다. `RightsSuspensionRecords`의 빈 구현을 실제 구현으로 바꾼다 |
 | NSU-63(AI 처리) | 인계 포트가 없다. `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본을 읽어 AI에 보내려면 저장소 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한을 더한다 |
-| NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 4개를 함께 비운다(CHECK가 넷을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
+| NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
 | NSU-190(M4A) | ADR 00의 M4A 측정기, `ck_music_audio_revisions_format`에 `'M4A'`를 더하는 마이그레이션, 04 §2.1·§2.2의 M4A 문장 복원을 함께 한다. 서버 협의 013 확정과 AI decoder 변경이 먼저다 |
-| NSU-129(시연 공개) | 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터. 그 전에는 업로드 API를 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2) |
+| NSU-129(시연 공개) | 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터. 그 전에는 업로드 API를 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자)와 `music.registry.provider=DEMO` |
+| NSU-194(Malware Scan) | §11.1. 검사는 측정 단계(§8, 잠금 밖, 쓰기 허가 전)에 끼운다 |
+| NSU-195(등록부 실연동) | §9의 `OdcloudCopyrightRegistry` 규칙. `provider = ODCLOUD`를 더하고 일치한 곡은 `COPYRIGHT_COMMISSION`. 공공데이터포털 일일 호출 한도와 등록부 조회 한도의 Redis 장애 상한(§9)을 비교한다 |
 
 ## 13. 테스트 기준 (04 §5에 더하는 것)
 
@@ -408,34 +454,35 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 업로드 밖 multipart | 업로드가 아닌 경로(공개 `GET`, OAuth 콜백 포함)에 chunked multipart를 보내면 인증보다 먼저 `415`이고, 임시 파일이 생기지 않고 파트로 파싱하지 않는다(request_body_limit/00 인계 기준) |
 | 매핑 대조 | multipart를 받는 매핑과 `@MultipartEndpoint`가 다르면 실패한다. 하나를 지우면 빨간불인지 변이로 확인한다 |
 | 필터 전제 | 업로드 요청이 컨트롤러에 닿기 전에 어느 필터도 `getParameter*`를 부르지 않는다(실제 Tomcat, 파싱 횟수 확인) |
-| 파싱 분류 | 실제 Tomcat에서: 파일 이름에 가짜 이메일과 NUL → `400`이고 어떤 로그 줄에도 가짜 이메일이 없음. 임시 디렉터리 없음, 임시 디렉터리 쓰기 금지(파트 복사 중 쓰기 실패) → 각각 `500`과 메시지 없는 ERROR 한 줄. 클라이언트가 본문 중간에 연결을 끊음 → ERROR 로그 없음. 실제 Tomcat에서 만들기 어려운 원인은 §7.4 분류기의 단위 테스트(원인 사슬을 만든 예외)로 고정한다. 10MiB + 1바이트 → `413` `ProblemDetail`. 파트 21개, 파트 헤더 2KB 초과, 텍스트 파트 합계 64KiB 초과 → 각각 `400 VALIDATION_ERROR` |
+| 파싱 분류 | 실제 Tomcat에서: 파일 이름에 가짜 이메일과 NUL → `400`이고 어떤 로그 줄에도 가짜 이메일이 없음. 임시 디렉터리 없음, 임시 디렉터리 쓰기 금지(파트 복사 중 쓰기 실패) → 각각 `500`과 메시지 없는 ERROR 한 줄. 클라이언트가 본문 중간에 연결을 끊음 → ERROR 로그 없음. 실제 Tomcat에서 만들기 어려운 원인은 §7.4 분류기의 단위 테스트(원인 사슬을 만든 예외)로 고정한다. 10MiB + 1바이트, 요청 36MiB 초과 → 각각 `413` `ProblemDetail`. 파트 21개, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, `filename*`이 잘못 인코딩된 `Content-Disposition` → 각각 `400 VALIDATION_ERROR`(마지막 것은 예외 클래스 이름만 담은 WARN 한 줄) |
 | 파트 종류 | `title`을 파일로, `file`을 텍스트로, `title` 두 번, 계약에 없는 파트 → `400 VALIDATION_ERROR`(`500` 아님). 쿼리 문자열 `?title=x`는 무시된다 |
-| 대기 상한 | 한 요청이 `users` FOR SHARE와 advisory 잠금을 차례로 기다려도 전체 대기가 3초와 여유 안에 끝난다. `23505` 재판정도 남은 시간만 쓴다 |
+| 대기 상한 | 한 요청이 `users` FOR SHARE와 advisory 잠금을 차례로 기다려도 전체 대기가 3초와 여유 안에 끝난다. `23505` 재판정도 남은 시간만 쓴다. 다른 스레드가 Hikari 연결을 모두 잡은 상태(테스트는 `connectionTimeout`을 짧게)에서 업로드·등록 정보 제출은 `500`이 아니라 경로별 `503`이고, 끝난 뒤 파싱 자리와 쓰기 허가가 모두 돌아온다 |
+| 상속된 트랜잭션 수명 | 쓰기 역할에 `ALTER ROLE ... SET transaction_timeout = '2h'`를 건 DB에서 업로드는 `500`이고 S3 객체가 생기지 않는다. 상속값이 0이면 설정한 상한(테스트는 짧게)이 지나면 세션이 끝난다. 상속값이 상한보다 짧으면 그 값으로 끝난다 |
 | 자리 | 파싱 자리가 다 찬 상태의 업로드는 3초 안에 `503`이고 본문을 파싱하지 않는다. 쓰기 허가 수가 Hikari 최대 연결 수 이상이면 시작이 멈춘다 |
 | 커밋 결과 | `CommitOutcome` 단위 테스트: `23505`·`40001`·`40P01`(서버 응답 있음)만 RolledBack. `08006`·`25P04`·`40003`·`57P01`·서버 응답 없음은 Unknown. 바깥 트랜잭션 안에서 `write`를 부르면 `IllegalStateException` |
 | S3 키 | 파일 3개 중 두 번째 PUT 실패 → 기록한 키 모두 삭제. `If-None-Match` 거절(`412`) → 그 키는 지우지 않음. 실제 DB 커밋 뒤 연결 예외(대역) → 원본 남음 |
-| 등록부 응답 | 필수 칸이 빠진 행이 섞인 응답은 `503`(번호가 맞는 행이 없어도 `400`이 아님). 정상 응답에 행이 없으면 `400 MISMATCH`. 요청 URL과 서비스 키가 로그에 없음 |
-| 조회 한도 | Lua 스크립트 하나로 `INCR`·`EXPIRE`. Redis를 멈추면 메모리 카운터로 세고, 같은 창에 돌아오면 Redis 카운터로 센다 |
+| 가상 등록부 | `provider=DEMO`에서 가상 레코드와 네 항목이 맞으면 `200`이고 `rights.registrySource = "DEMO"`, Trust Profile `COPYRIGHT`의 `provider = "DEMO"`. 같은 번호에 다른 제호는 `400 MISMATCH`이고 곡은 바뀌지 않음. 다른 번호는 `400 MISMATCH`. `provider=NONE`이면 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`. 시작 실패: 값 빈칸, `DEMO-` 접두어 없음, 분류가 음악 아님, 목록에 없는 `provider`, 저장소 꺼짐 |
+| 조회 한도 | Lua 스크립트 하나로 `INCR`·`EXPIRE`. Redis를 멈추면 메모리 카운터로 세고, 같은 창에 돌아오면 Redis 카운터로 센다. Redis가 멈춘 창에서 프로세스를 다시 시작하면 메모리 10회가 새로 생긴다(§9가 받아들인 상한, 문서와 같은지 확인) |
 | 계정 상태 경합 | 검사 2 뒤 정지된 아티스트는 `IDENTITY_VERIFICATION_REQUIRED`가 아니라 `ACCESS_DENIED`다 |
 | 재제출 | 같은 등록번호·등록증으로 다시 내면 `200`이고, 대조를 다시 하며 등록부 조회 한도를 쓰고, 등록증 키가 새로 바뀌고 이전 키는 커밋 뒤 지워진다 |
 | MP3 측정 | §10의 경우들 |
-| `COPYRIGHT` source | 등록정보가 일치하고 중단·삭제되지 않은 곡이 있는 아티스트만 `COPYRIGHT`. 아티스트 여러 명을 SQL 1번으로 읽는다 |
-| DB 제약 | 등록 칸 4개 중 일부만 채운 행, 다른 사람의 본인확인 행을 가리키는 행, `'M4A'` revision, 한 곡의 두 번째 `ACTIVE` revision, `audio_revision`이 1보다 작은 곡, 접두어가 다른 키는 DB가 거절한다 |
+| `COPYRIGHT` source | 등록정보가 일치하고 중단·삭제되지 않은 곡이 있는 아티스트만 `COPYRIGHT`. `provider`는 그 곡의 `registration_registry`이고, 두 등록부의 곡이 모두 있으면 provider마다 한 항목. 아티스트 여러 명을 SQL 1번으로 읽는다 |
+| DB 제약 | 등록 칸 5개 중 일부만 채운 행, 다른 사람의 본인확인 행을 가리키는 행, `'M4A'` revision, 한 곡의 두 번째 `ACTIVE` revision, `audio_revision`이 1보다 작은 곡, 접두어가 다른 키는 DB가 거절한다 |
 
 ## 14. 계약에 반영한 것
 
 | 문서 | 바꾼 것 |
 |---|---|
-| 04 §1 | 같은 등록 요청의 재시도는 결과(곡 상태)가 같고 내부 기록은 새로 쓴다는 한 줄 |
+| 04 §1 | 같은 등록 요청의 재시도는 결과(곡 상태)가 같고 내부 기록은 새로 쓴다는 한 줄. §1.1에 `rights.registrySource` |
 | 04 §2.1·§2.2 | M4A는 서버 협의 013 확정과 AI decoder 변경 뒤(NSU-190). 이번에는 MP3만. 요청 한도·파싱 자리 행. SHA-256은 받은 임시 파일을 다시 읽어 계산 |
-| 04 §3.2 | 요청 한도·파싱 자리 행. 같은 요청 재시도는 새 제출. 본인확인 출처는 대조에 쓴 본인확인 기록을 가리켜 남김 |
+| 04 §3·§3.2 | 요청 한도·파싱 자리 행. 같은 요청 재시도는 새 제출. 본인확인 출처는 대조에 쓴 본인확인 기록을 가리켜 남김. 시연 서버의 대조는 가상 등록부와 가상 이름 Mock 계정. 등록부 조회 한도의 Redis 장애 상한 |
 | 04 §4 | `429`가 업로드에도 남. 파트 수·파트 헤더·텍스트 64KiB 초과와 파트 종류 오류는 `400 VALIDATION_ERROR`. 대기·자리 초과 `503`(업로드 `MUSIC_UPLOAD_UNAVAILABLE`, 등록 `COPYRIGHT_REGISTRATION_BUSY`) |
 | 04 §5 | 위 §13 가운데 계약에서 보이는 동작 |
 | 00 §8 | `VALIDATION_ERROR`에 "multipart 본문을 읽을 수 없는 경우" |
 | 00 §12 | 업로드 경로 밖의 multipart는 본문을 읽기 전 `415` |
-| 01 §4.3 | `COPYRIGHT`의 곡 조건에 "삭제하지 않은" |
+| 01 §4.3 | `COPYRIGHT`의 곡 조건에 "삭제하지 않은". `COPYRIGHT`의 `provider`(`DEMO`·`COPYRIGHT_COMMISSION`) |
 | 02 §2.5 | 원본 형식 문장에 "지금은 MP3만, M4A는 NSU-190 뒤" |
-| music_upload/00·01 | 00은 머리말에 적은 보정. 01 표의 `COPYRIGHT` 조건에 "삭제하지 않은" |
+| music_upload/00·01·02 | 00은 머리말에 적은 보정. 01 표의 `COPYRIGHT` 조건에 "삭제하지 않은". 02 §7 "MVP 시연" 행의 등록부 대조 시연 |
 | request_body_limit/00 | `max-swallow-size` 40MB(Decision 4), 업로드 두 경로의 예외(Decision 5), nginx 별도 location(Decision 9), multipart 켬(현재 상태 표) |
 | logging/00 | multipart를 켠 이행 기록과 AC3 테스트 대체 |
 | user_request_limit/00 | 한도 표에 `MUSIC` |
@@ -445,12 +492,13 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 대상 | 고칠 것 |
 |---|---|
 | SSOT `SEC-118` | 초안 리비전으로 Malware Scan 적용 시점을 적는다(§11.1). Human Confirm 대상 |
-| Linear 후속 이슈 | 업로드 파일 Malware Scan(§11.1) |
+| Linear 후속 이슈 | NSU-194 업로드 파일 Malware Scan(§11.1), NSU-195 등록부 실연동(§9). 둘 다 2026-12-02에 만들었다 |
+| ADR identity_verification/00 | 등록부 대조 시연을 가상 등록부·가상 이름으로(NSU-129 담당 설계 세션이 고친다) |
 | Slack `#dev` 프론트 공지 | 업로드 전 사전 확인 권장(§11.2) |
 | SSOT `AI-034`·`STORAGE-103` | 고치지 않는다. 요구사항(MP3·M4A)은 그대로이고 구현을 NSU-89(MP3)와 NSU-190(M4A)으로 나눴다(2026-12-02 사용자 결정). 그 사이 M4A는 `400 UNSUPPORTED_AUDIO_FORMAT`이다 |
 | Linear NSU-89 | 범위·AC: "MP3만(M4A는 NSU-190)", "통과한 파일은 revision 1을 `PROCESSING`으로 저장한다. AI 임베딩 요청은 NSU-63" |
 | Linear NSU-63 | AC: "NSU-89가 저장한 `PROCESSING` revision을 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다", "원본 읽기 메서드와 `GetObject` 권한을 더한다". revision 저장은 NSU-89가 한다 |
-| Linear NSU-129 | S3 버킷·IAM(Consequences), `storage.enabled`·`registry-enabled`와 서비스 키 환경 변수, nginx 업로드 두 경로 location(§7.1), 시드 아티스트 B의 곡은 MP3 56~60초이고 등록 칸 4개를 함께 채움 |
+| Linear NSU-129 | S3 버킷·IAM(Consequences), `storage.enabled`·`music.registry.provider=DEMO`와 가상 레코드 값 4개 환경 변수, nginx 업로드 두 경로 location(§7.1), 시드 아티스트 B의 곡은 MP3 56~60초이고 등록 칸 5개를 함께 채움 |
 
 ## Context
 
@@ -536,7 +584,7 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 - 공유 파일 최소 변경: `ErrorCode`(`COPYRIGHT_REGISTRATION_BUSY`와 곡 코드들. NSU-128이 더하는 `IDENTITY_VERIFICATION_REQUIRED`는 NSU-128 머지 뒤 main을 merge해 쓰고 다시 더하지 않는다), `SecurityConfig`(업로드 두 경로의 ARTIST 규칙), `RequestBodyLimitFilter`(§7.2), `RequestBudget`·`config/user-request-limit.properties`(`MUSIC`), `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, `config/web.properties`·`config/logging.properties`(§7.1), `00_conventions.md`. 바뀐 파일마다 최초 작성자를 PR 요청 때 확인한다.
 - 업로드 경로 밖의 multipart가 `415`로 바뀐다(§7.2). 정상 클라이언트에는 영향이 없다.
 - 배포 설정: S3 버킷·IAM과 비용은 배포 전 사람 승인이다. NSU-89가 쓰는 권한은 두 접두어의 `PutObject`·`DeleteObject`다. `private/ai-samples/`의 `GetObject`는 재생 주소 서명(02 §2.5)과 AI 전달(NSU-63)을 구현하는 쪽이 더한다. `private/rights-evidence/`에는 읽기를 주지 않는다(04 §2.4). 앞단 nginx는 업로드 두 경로만 별도 location에서 `37m`이다(§7.1). 이번 PR은 비용이 없다(테스트는 LocalStack, 기본 `storage.enabled=false`).
-- 기본 설정(`registry-enabled=false`, `storage.enabled=false`)에서는 업로드가 본문을 읽기 전에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출이 검사 11에서 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`로 끝난다. `registry-enabled=true`인데 `storage.enabled=false`면 설정 오류로 서버 시작을 막는다. 켜는 것은 NSU-129 배포 준비다.
+- 기본 설정(`music.registry.provider=NONE`, `storage.enabled=false`)에서는 업로드가 본문을 읽기 전에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출이 검사 11에서 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`로 끝난다. `provider`가 `NONE`이 아닌데 `storage.enabled=false`면 설정 오류로 서버 시작을 막는다. 켜는 것은 NSU-129 배포 준비다.
 - request_body_limit/00의 예외 경로 장치("NSU-89가 업로드 경로를 뺄 때 만든다")는 `@MultipartEndpoint`로 이행한다.
 
 ## Excluded
@@ -586,3 +634,10 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 | 프레임 길이를 밀리초 `float`로 더하기(`AudioFrame.getDuration()`) | 56·60초 경계에서 누적 오차가 판정을 흔들 수 있다 |
 | Tika `AudioFrame`·`ID3v2Frame`으로 프레임·태그 머리 해석 | 머리를 해석하는 `AudioFrame` 생성자 둘이 3.2.3에서 deprecated다. 권장 생성자는 해석한 값을 받으므로 표 해석은 어차피 직접 한다. 남는 기능이 몇 줄이라 파서 모듈을 넣지 않는다(§10) |
 | 외부 파일 검사 API(VirusTotal, Scanii 등) | §11.1 표 |
+| 이 PR에서 `OdcloudCopyrightRegistry`까지 만들기 | 응답 필드 뜻을 서비스 키 발급 뒤에야 확인할 수 있다. 추측한 필드로 만들면 테스트가 추측을 굳히고 다시 고쳐야 한다(§9, NSU-195) |
+| 등록부 출처를 시연 배너로만 알리기 | 같은 DB에 가상·실제 등록부 대조 결과가 함께 남을 수 있어 배너로 구분하지 못한다(§9) |
+| 가상 등록부를 HTTP 요청이나 관리자 API로 켜기, 가상 레코드 값을 요청으로 받기 | 외부에 열린 시연 서버에서 누구나 원하는 이름·번호로 일치를 만들 수 있다. 설정과 시작 검사로만 켠다 |
+| 가상 번호 형식을 제한하지 않기 | 실제 등록번호와 같은 값을 넣으면 실제 번호를 낸 사람이 가상 레코드와 일치한다. `DEMO-` 접두어를 시작 검사로 강제한다 |
+| 상속된 `transaction_timeout`을 믿고 `set_config`만 걸기 | 이미 도는 더 긴 타이머를 PostgreSQL이 줄이지 않는다(§5) |
+| 곡 쓰기 전용 Hikari 풀로 연결 대기를 3초 안에 넣기 | 다른 모듈의 저장소(`ArtistWriteAccess` 등)를 같은 트랜잭션에서 쓸 수 없다(§5) |
+| MP3 길이를 센 프레임 그대로 쓰기 | 정확히 60초인 원본이 프레임 단위 올림과 인코더 패딩 때문에 거절된다(§10) |
