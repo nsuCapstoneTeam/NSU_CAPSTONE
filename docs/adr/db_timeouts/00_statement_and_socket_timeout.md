@@ -219,7 +219,8 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() throws SQLException {
-        // 풀에서 연결 하나를 빌려 pg_settings의 statement_timeout(ms)과 getNetworkTimeout()(ms)을 읽고 check에 넘긴다.
+        // 풀에서 연결 하나를 빌려 getNetworkTimeout()(ms, DB 왕복 없음)을 먼저 확인하고, 그다음 pg_settings의 statement_timeout(ms)을 읽는다.
+        // 순서가 반대면 socketTimeout=0인 연결에서 DB가 멈출 때 조회가 끝없이 기다린다(PR 전 Codex 리뷰 지적).
     }
 
     /** 채택 값과 다르면 IllegalStateException. 메시지는 한국어로 실제 값과 기대 값을 쓴다. */
@@ -241,10 +242,11 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 2. 풀에서 빌린 연결의 `getNetworkTimeout()`이 `30000`(ms)이다. `socketTimeout`을 ms로 착각해 `30000`을 넣으면(8시간 넘게) 이 테스트가 잡는다.
 3. 한 연결에서 트랜잭션 안에 `set_config('statement_timeout', '3000ms', true)`를 쓰고 커밋하면 값이 다시 `10s`다. `RESET statement_timeout` 뒤에도 `10s`다. 경로별 상한이 풀 연결에 남지 않는다는 뜻이다.
 4. 경로별 상한이 없는 API가 테이블 잠금을 기다리면 약 10초(9.5초 이상 13초 미만) 뒤 `500 INTERNAL_SERVER_ERROR`로 끝나고 ERROR 로그가 남는다. 잠금을 푼 뒤 같은 API는 `200`이다. 예: 풀 밖의 연결이 `LOCK TABLE regions IN ACCESS EXCLUSIVE MODE`를 쥔 채 `GET /api/v1/regions`.
+   - 이 테스트는 로컬 평문 로그 설정(`LOG_LOCAL_MODE=true`)에서도 같은 결과를 내도록 테스트 속성으로 로컬 모드를 끄고 `logstash` 형식을 고정한다(`LogLevelFloorTest`와 같은 방식).
    - 남는 ERROR 로그는 배포용 형식(`MessagelessStackTracePrinter`, 예외 메시지 없이 클래스 이름 체인)에서도 `QueryTimeoutException`을 담는다. 운영자는 이 클래스 이름으로 문장 상한 초과를 다른 DB 오류와 구분한다. 응답 대기 상한은 원인 체인의 `SocketTimeoutException`으로 구분한다. SQL 본문과 예외 메시지는 남기지 않는다(logging/00).
 5. 경로별 `503`은 그대로다. 행사 등록·본인확인·외부 계정·프로필·일정의 기존 잠금 대기 테스트가 바뀌지 않고 통과한다. 기존 테스트 전체(런북 테스트, `@WebMvcTest` 슬라이스, 풀 1개인 `ExternalAccountConnectTransactionIntegrationTest` 포함)도 고치지 않고 통과한다. 웹 슬라이스는 일반 `@Component`를 검사하지 않아 시작 검증이 들어가지 않는다.
 6. 전용 컨텍스트에 잘못된 상한(예: `socketTimeout` 0)을 주면 시작이 실패하고, 그 DB에는 `flyway_schema_history`도 첫 마이그레이션의 표도 생기지 않는다.
-6-1. 전용 컨텍스트(Decision 4)에서 Flyway의 DataSource가 앱 DataSource와 같은 객체이고, 거기서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 새 컨테이너의 모든 마이그레이션이 이 연결로 끝난다. 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다.
+6-1. 전용 컨텍스트(Decision 4)에서 Flyway의 DataSource가 앱 DataSource와 같은 객체이고, 거기서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 새 컨테이너의 모든 마이그레이션이 이 연결로 끝난다. 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다. 전용 설정의 `FlywayConfigurationCustomizer`가 Flyway의 DataSource가 앱 풀이 아니면 `migrate()` 전에 거절하므로, 환경 변수 `SPRING_FLYWAY_URL`이 있는 곳에서 돌려도 외부 DB에 마이그레이션하지 않고 접속 전에 실패한다(`FlywayOnApplicationPoolGuardTest`). 속성을 빈 값으로 덮는 방식은 쓰지 않는다. Spring Boot 4.1.1은 URL이 `null`이 아니면 새 DataSource를 만든다.
 7. 시작 검증(단위): `10s`·`30s`만 통과한다. 0, 문장 6초·소켓 12초(순서는 맞지만 다른 값), 소켓 30,000초(단위 착각)는 각각 실패한다. 실패 메시지는 실제 값과 기대 값을 담는다.
 8. 순서 검사(파일을 읽는 테스트)
    1. `database.properties`의 `options`에서 `statement_timeout`을, `socketTimeout`을 읽어 Decision 2의 순서를 확인한다.
@@ -252,8 +254,9 @@ public class DatabaseTimeoutValidation implements InitializingBean {
    3. `src/main/java`와 마이그레이션에서 `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
    4. `src/main/java`와 마이그레이션에 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
    5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository` 두 개다. 두 파일의 호출은 값을 바인드 변수로 넘기고 세 번째 인자가 `true`(트랜잭션 안에서만)인 형식만 받는다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 두 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`)은 5초 이하다.
-   6. `src/main/resources`의 `.properties` 파일도 읽는다. 연결 초기화 SQL(`connection-init-sql`, `init-sqls` 등)로 세션 수준 상한을 거는 설정은 4번과 같이 실패한다.
+   6. `src/main/resources`의 `.properties` 파일도 읽는다. 원문 줄이 아니라 `java.util.Properties`로 파싱한 값을 검사해 `\` 줄 이어쓰기도 한 문장으로 본다. 한 파일 안의 여러 문서(`#---`)에서 겹친 키는 마지막 값만 보인다(지금 해당 파일 없음, `shortcut` 주석). 연결 초기화 SQL(`connection-init-sql`, `init-sqls` 등)로 세션 수준 상한을 거는 설정은 4번과 같이 실패한다.
    - 마이그레이션에 `CONCURRENTLY`가 없다(SQL 주석 줄은 빼고 본다. V6·V13 주석에 이 단어가 있다).
+   - 검사 전에 공백을 정규화한다(연속 공백·줄바꿈은 한 칸, 괄호·쉼표·`=` 둘레 공백 제거). `set_config (`나 줄이 나뉜 `SET` 같은 서식 차이는 이 단계가 덮는다. 서식 누락 지적이 review-pass와 PR 전 리뷰에서 두 번 나와, 경우를 하나씩 더하지 않고 정규화로 일반화했다.
    - 정규식 검사라 따옴표 식별자, SQL 중간 주석, Java 문자열 연결, 설정 이름을 바인드로 넘기는 `set_config`, `src/seed/java`는 보지 않는다. 실수를 막는 검사이고 일부러 피하는 것까지 막으려면 SQL 파서가 필요하다. 지금 레포에는 그런 문장이 없다(`DatabaseTimeoutRules`의 `shortcut` 주석).
    - 모든 값은 1ms 이상이어야 한다. PostgreSQL에서 `0`은 상한을 끈다는 뜻이라, `SET LOCAL statement_timeout = '0s'`는 전역 10초까지 없앤다(설계 리뷰 지적).
    - 값을 읽을 수 없는 형식이 나오면 통과시키지 않고 실패한다. 새 형식을 쓰려면 테스트를 함께 고친다.
