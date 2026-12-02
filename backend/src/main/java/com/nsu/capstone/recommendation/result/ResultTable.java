@@ -45,6 +45,15 @@ class ResultTable {
                 items);
     }
 
+    /** 같은 요청자의 저장을 한 줄로 세운다. 트랜잭션이 끝나면 풀린다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockRequester(UUID requester) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('recommendation_quota:' || :requester, 0))")
+                .param("requester", requester)
+                .query()
+                .singleRow();
+    }
+
     /** 그 행사에서 마지막으로 저장한 결과의 만든 시각. */
     Optional<Instant> latestCreatedAt(UUID eventId) {
         return jdbc.sql("""

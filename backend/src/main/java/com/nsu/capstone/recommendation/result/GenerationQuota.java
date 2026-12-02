@@ -32,9 +32,10 @@ class GenerationQuota {
         }
     }
 
-    /** 저장 트랜잭션 안의 재확인. */
+    /** 저장 트랜잭션 안의 재확인. 같은 요청자의 저장이 커밋할 때까지 기다린 뒤 다시 센다. */
     @Transactional(propagation = Propagation.MANDATORY)
     void recheckInTransaction(UUID requester, UUID eventId) {
+        results.lockRequester(requester);
         check(requester, eventId);
     }
 
