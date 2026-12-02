@@ -119,6 +119,17 @@ class MusicConfigTest {
                         .hasMessageContaining("music.registry.demo.classification"));
     }
 
+    @Test
+    void 등록부를_켜고_저장소를_끄면_뜨지_않는다() {
+        demoRegistryRunner()
+                .withPropertyValues("music.storage.enabled=false")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.storage.enabled"));
+    }
+
     private static ApplicationContextRunner demoRegistryRunner() {
         return moduleRunner(10)
                 .withPropertyValues(

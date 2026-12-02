@@ -21,6 +21,10 @@ record MusicProperties(
         Registry registry) {
 
     MusicProperties {
+        // 등록 정보 제출은 등록증을 저장해야 끝난다
+        if (registry.provider() != Registry.Provider.NONE && !storage.enabled()) {
+            throw new IllegalStateException("music.registry.provider를 켜려면 music.storage.enabled=true여야 한다");
+        }
         // 한 트랜잭션은 음원 1개와 이용허락서를 올린다. 저장이 모두 느려도 트랜잭션 수명 안에서 실패로 끝나야 한다(ADR §5)
         int filesPerUpload = 1 + license.maxFiles();
         if (storage.apiCallTimeout().multipliedBy(filesPerUpload).compareTo(transactionTimeout) >= 0) {
