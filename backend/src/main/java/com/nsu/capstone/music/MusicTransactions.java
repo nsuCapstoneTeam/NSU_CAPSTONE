@@ -47,6 +47,7 @@ class MusicTransactions {
         Scope scope = new Scope(deadline, busy);
         T result;
         try {
+            limitLifetime();
             result = body.apply(scope);
         } catch (RuntimeException | Error e) {
             // COMMIT을 보낸 적이 없으니 롤백이 확실하다. 롤백이 실패해도 올린 객체는 지운다
@@ -83,6 +84,23 @@ class MusicTransactions {
             } catch (RuntimeException e) {
                 log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue(), e);
             }
+        }
+    }
+
+    /**
+     * 이 트랜잭션의 수명 상한을 DB에 맡긴다. PostgreSQL은 이미 도는 타이머를 줄이지 않으므로, 물려받은 값이 없을 때만 새로
+     * 건다(ADR music_upload/04 §5).
+     */
+    private void limitLifetime() {
+        long inherited = jdbc.sql(
+                        "SELECT (EXTRACT(EPOCH FROM current_setting('transaction_timeout')::interval) * 1000)::bigint")
+                .query(Long.class)
+                .single();
+        if (inherited == 0) {
+            jdbc.sql("SELECT set_config('transaction_timeout', :limit, true)")
+                    .param("limit", transactionTimeout.toMillis() + "ms")
+                    .query(String.class)
+                    .single();
         }
     }
 

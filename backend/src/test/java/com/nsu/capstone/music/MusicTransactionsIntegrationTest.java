@@ -256,6 +256,39 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).isEmpty();
     }
 
+    @Test
+    void 계정_행과_곡_잠금을_차례로_기다려도_대기는_마감_하나를_나눠_쓴다() throws Exception {
+        try (HeldLock account = hold(
+                        "SELECT 1 FROM users WHERE id = '" + artist.getId() + "' FOR UPDATE", Duration.ofSeconds(2));
+                HeldLock songs = hold(
+                        "SELECT pg_advisory_xact_lock(hashtextextended('music:" + artist.getId() + "', 0))",
+                        Duration.ofSeconds(12))) {
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> write(scope -> {
+                        scope.lockArtist(artist.getId());
+                        return "unreachable";
+                    }))
+                    .isInstanceOf(BusinessException.class);
+
+            // 시도마다 3초를 새로 주면 2초 + 3초로 5초를 넘는다
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(4500));
+        }
+    }
+
+    @Test
+    void 상속한_트랜잭션_수명이_없으면_설정한_상한을_건다() {
+        String inside = write(scope -> currentTransactionTimeout());
+
+        assertThat(inside).isEqualTo("2min");
+    }
+
+    private String currentTransactionTimeout() {
+        return jdbc.sql("SELECT current_setting('transaction_timeout')")
+                .query(String.class)
+                .single();
+    }
+
     /** 다른 연결에서 잠금을 잡는다. 실패한 테스트가 멈추지 않게 시간이 지나면 스스로 놓는다. */
     private HeldLock hold(String lockingSql, Duration holdFor) throws SQLException {
         Connection connection = dataSource.getConnection();
