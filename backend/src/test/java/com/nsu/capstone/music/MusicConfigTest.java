@@ -44,6 +44,17 @@ class MusicConfigTest {
                         .hasMessageContaining("music.storage.bucket"));
     }
 
+    @Test
+    void 파일_여섯_개의_저장_시간이_트랜잭션_수명에_닿으면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.storage.api-call-timeout=PT20S", "music.transaction-timeout=PT2M")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.storage.api-call-timeout"));
+    }
+
     /** 설정 파일의 출시 기본값 그대로. */
     private static ApplicationContextRunner releaseRunner() throws IOException {
         Properties file = PropertiesLoaderUtils.loadAllProperties("config/music.properties");

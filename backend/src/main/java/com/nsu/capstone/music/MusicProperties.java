@@ -19,6 +19,15 @@ record MusicProperties(
         Duration parseSlotWait,
         int writePermits) {
 
+    MusicProperties {
+        // 한 트랜잭션은 음원 1개와 이용허락서를 올린다. 저장이 모두 느려도 트랜잭션 수명 안에서 실패로 끝나야 한다(ADR §5)
+        int filesPerUpload = 1 + license.maxFiles();
+        if (storage.apiCallTimeout().multipliedBy(filesPerUpload).compareTo(transactionTimeout) >= 0) {
+            throw new IllegalStateException(
+                    filesPerUpload + " × music.storage.api-call-timeout은 " + "music.transaction-timeout보다 짧아야 한다");
+        }
+    }
+
     record Storage(
             boolean enabled,
             String bucket,
