@@ -38,6 +38,40 @@ class CommentRequestLimitIntegrationTest extends CommentIntegrationTestBase {
         expectTooManyRequests(deleteComment(partner, rootId));
     }
 
+    @Test
+    void 깨진_JSON은_한도를_쓰지_않고_본문_검증_400은_1회를_쓴다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        for (int i = 0; i < 12; i++) {
+            postCommentJson(partner, eventId, "{깨진 JSON").andExpect(status().isBadRequest());
+        }
+        for (int i = 0; i < 10; i++) {
+            postCommentJson(partner, eventId, "{}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+
+        expectTooManyRequests(postComment(partner, eventId, "열한 번째"));
+    }
+
+    @Test
+    void 두_목록은_한도를_쓰지_않고_한도를_다_쓴_뒤에도_읽는다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        String eventId = publicEventId();
+        String rootId = createdId(postComment(partner, eventId, "첫 댓글"));
+        for (int i = 0; i < 12; i++) {
+            getThreads(partner, eventId).andExpect(status().isOk());
+            getReplies(partner, rootId).andExpect(status().isOk());
+        }
+        for (int i = 0; i < 9; i++) {
+            createdId(postReply(partner, rootId, "답글 " + i));
+        }
+
+        expectTooManyRequests(postReply(partner, rootId, "열한 번째"));
+        getThreads(partner, eventId).andExpect(status().isOk());
+        getReplies(partner, rootId).andExpect(status().isOk());
+    }
+
     private static void expectTooManyRequests(ResultActions result) throws Exception {
         result.andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "60"))
