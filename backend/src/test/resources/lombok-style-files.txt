@@ -266,3 +266,5 @@ src/main/java/com/nsu/capstone/recommendation/result/ResultDraft.java
 src/main/java/com/nsu/capstone/recommendation/result/ResultTable.java
 src/main/java/com/nsu/capstone/recommendation/result/GenerationQuota.java
 src/main/java/com/nsu/capstone/recommendation/result/GenerationQuotaProperties.java
+src/main/java/com/nsu/capstone/recommendation/result/MusicCatalog.java
+src/main/java/com/nsu/capstone/recommendation/result/JdbcMusicCatalog.java
