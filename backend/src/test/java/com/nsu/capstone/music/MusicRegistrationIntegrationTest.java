@@ -452,6 +452,10 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
                 .allSatisfy(
                         field -> assertThat(song.get(field).isNull()).as(field).isTrue());
         assertThat(verificationsOf(artist)).containsExactly("IDENTITY:null", "COPYRIGHT:DEMO");
+
+        HttpResponse<String> sameFile = upload(port, bearer(artist), validUpload(lameMp3("mpeg1-stereo-60s")));
+        assertThat(sameFile.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(sameFile.body()).path("code").asString()).isEqualTo("MUSIC_ALREADY_UPLOADED");
     }
 
     /** 본인이 보는 Trust Profile의 verifications를 "type:provider"로 편 것 */
