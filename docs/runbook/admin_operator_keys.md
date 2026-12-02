@@ -54,6 +54,7 @@
 | `key_id` | UUID(`8-4-4-4-12`자리, 영문자·숫자·`-`만) |
 | `days` | 1~90 숫자 |
 | `from`, `to` | 날짜 `YYYY-MM-DD` |
+| `overlap_from`, `overlap_to` | 시각 `YYYY-MM-DD HH:MM:SS`(Asia/Seoul) |
 
 - `\set` 줄은 psql 슬래시 명령이라 값에 작은따옴표(`'`)나 역슬래시(`\`)가 있으면 따옴표가 닫히고 뒤의 `\`가 새 명령(셸 실행 `\!` 포함)이 된다. 그런 문자가 하나라도 보이면 붙이지 않는다.
 - `\set` 줄 끝에는 주석을 달 수 없다. psql 슬래시 명령은 `--`를 주석으로 보지 않아 값에 그대로 붙는다.
@@ -156,7 +157,7 @@ COMMIT;
 ```
 
 - `UPDATE 1`이면 폐기한 것이다. 다음 요청부터 401이다.
-- `UPDATE 0`이면 이미 폐기됐거나 없는 키다. 같은 SQL을 두 번 실행해도 바뀌는 것이 없다.
+- `UPDATE 0`이면 이미 폐기됐거나 없는 키다. 같은 SQL을 두 번 실행해도 바뀌는 것이 없다. `UPDATE 0`은 폐기 완료가 아니다. "키 조회"로 그 키 ID 행이 있고 `revoked_at`이 채워졌는지 확인한다. 행이 없으면 키 ID를 잘못 넣은 것이다. 바른 ID로 다시 한다.
 
 ## 운영자 비활성화 SQL
 
@@ -188,15 +189,19 @@ ssh -N -L 18081:127.0.0.1:<관리자 포트> <내 SSH 계정>@<서버>
 
 # 다른 창: 확인할 키의 키체인 항목으로 없는 아티스트 ID를 부른다. 키는 표준 입력으로 curl에 넘긴다
 ITEM='<내 GitHub 아이디>/<키 ID>'
-security find-generic-password -s nsu-admin-key -a "$ITEM" -w \
-  | sed 's/^/Authorization: Bearer /' \
-  | curl -s -H @- -w '\n%{http_code}\n' \
+if K=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w); then
+  printf 'Authorization: Bearer %s\n' "$K" | curl -s -H @- -w '\n%{http_code}\n' \
     http://127.0.0.1:18081/api/admin/v1/artists/00000000-0000-0000-0000-000000000000
+else
+  echo "키체인 항목이 없다: $ITEM (판정하지 않는다)"
+fi
+unset K
 ```
 
+- 판정 규칙: 앞 단계가 실패하면(키체인 항목 없음, 폐기 SQL의 `UPDATE 0`) 뒤의 응답으로 판정하지 않는다. 기대한 신호가 모두 있을 때만 성공이다. 빈 입력·빈 본문으로도 나오는 응답(401, 본문 없는 404)만으로는 성공으로 보지 않는다.
 - 성공은 하나뿐이다: 마지막 줄이 `404`이고 그 위 본문의 `code`가 `ARTIST_NOT_FOUND`다. 이 확인도 접속기록 한 행을 남긴다.
 - `404`인데 본문이 비었으면 공개 포트에 닿은 것이다. 터널의 서버 쪽 포트를 확인한다. 성공이 아니다.
-- `401`이면 키가 인증되지 않았다. 해시를 잘못 넘겼거나, 키가 폐기·만료됐거나, 운영자가 비활성화됐다.
+- `401`이면 키가 인증되지 않았다. 해시를 잘못 넘겼거나, 키가 폐기·만료됐거나, 운영자가 비활성화됐다. 폐기 확인에서는 키체인에서 그 키를 읽은 뒤의 `401`이고, 폐기 SQL이 `UPDATE 1`이었거나 "키 조회"에서 그 키 ID 행의 `revoked_at`이 채워져 있을 때만 폐기 확인으로 본다.
 - 연결이 안 되면 터널과 관리자 포트 설정을 확인한다. 공개 주소(nginx)로는 관리자 API에 닿지 않는다.
 - 터널은 동시에 하나만 연다. 다른 노트북이나 다른 장소에서 새로 열 때는 앞의 터널을 먼저 닫는다. 조회의 접속지를 SSH 접속 기록 하나로 정하기 위해서다(ADR 질문 03).
 
@@ -267,5 +272,19 @@ ORDER BY expires_at;
 - 1)·2)에서 그 운영자가 한 일로 설명되지 않는 요청이 있으면 그 운영자에게 확인한다. 설명되지 않으면 "키가 샜을 때"를 한다.
 - 3)은 정상이면 0행이다. 폐기 시각과 몇 초 차이 나는 행은 앱과 DB의 시계 차이일 수 있다. 그보다 크면 팀에 알리고 원인을 찾는다.
 - 접속지는 SSH 접속 기록(운영자별 계정, 출발 IP, 접속·종료 시각, NSU-129)에서 같은 시각의 세션으로 확인한다.
-- 운영자마다 지난 달 SSH 세션을 보고, 출발 IP가 다른 세션이 겹친 시간을 찾는다. 겹친 시간이 있으면 1)의 SQL 조건에 `operator_login`과 그 시간을 넣어 그 시간의 요청을 뽑는다. 운영자에게 어느 기기·장소에서 한 요청인지 확인한다. 점검 결과에 요청 ID, 후보 IP, 확인 결과를 남긴다. 확인되지 않으면 "키가 샜을 때"를 한다.
+- 운영자마다 지난 달 SSH 세션을 보고, 출발 IP가 다른 세션이 겹친 시간을 찾는다. 겹친 구간마다 아래 "겹친 시간의 요청" SQL로 요청을 한 행씩 뽑는다. 요청마다 운영자에게 어느 기기·장소에서 한 요청인지 확인한다. 점검 결과에 요청 ID, 후보 IP, 확인 결과를 요청마다 남긴다. 확인되지 않은 요청이 있으면 "키가 샜을 때"를 한다.
+
+```sql
+-- 겹친 시간의 요청(겹친 구간마다 실행)
+\set login 'CHANGE_ME'
+\set overlap_from '2026-12-01 00:00:00'
+\set overlap_to '2026-12-01 00:00:00'
+
+SELECT request_id, occurred_at, api_key_id, route, subject_user_id
+FROM admin_access_records
+WHERE operator_login = :'login'
+  AND occurred_at >= (:'overlap_from')::timestamp AT TIME ZONE 'Asia/Seoul'
+  AND occurred_at <= (:'overlap_to')::timestamp AT TIME ZONE 'Asia/Seoul'
+ORDER BY occurred_at, id;
+```
 - 점검 결과 한 줄(날짜, 점검자, 이상 유무)을 남긴다. 남길 곳과 보관 기간은 NSU-203이 접속기록 보관과 함께 정한다.

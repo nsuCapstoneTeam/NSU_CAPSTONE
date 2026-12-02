@@ -210,8 +210,10 @@ DB가 관여하는 경우(접속기록, 키 상태, 정렬, 페이지, 스냅샷
 
 ```bash
 ITEM='<내 GitHub 아이디>/<키 ID>'   # 키체인 항목 이름(runbook "키체인에 저장")
-admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다
-  security find-generic-password -s nsu-admin-key -a "$ITEM" -w | sed 's/^/Authorization: Bearer /' | curl -s -H @- "$1"
+admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다. 키체인에서 못 읽으면 부르지 않는다
+  local k
+  k=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w) || { echo "키체인 항목이 없다: $ITEM" >&2; return 1; }
+  printf 'Authorization: Bearer %s\n' "$k" | curl -s -H @- "$1"
 }
 admin_get http://127.0.0.1:18081/api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60
 ```

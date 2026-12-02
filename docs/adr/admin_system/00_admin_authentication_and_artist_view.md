@@ -60,6 +60,7 @@
 - 설계 리뷰 전이다.
 - 설계 리뷰 전 계약 검토(`api-and-interface-design`, 2026-12-02): 이력 필드 `recordId`를 `evidenceVerificationId`로 바꿨다(외부 계정 이력의 `externalAccountId`와 같은 이름 규칙). `artistId` 정규형 검사, enum 값이 늘어나는 규칙, 없는 경로·메서드, 재시도와 접속기록, 포트 시작 검사를 계약에 적었다.
 - 문서 정합성 검사(Sonnet 4축, 2026-12-02) 지적 35건(High 1, Medium 9, Low 25)을 반영했다. 큰 것은 다섯이다. 관리자 포트 매처가 권한 평가용 가짜 요청에서 예외를 내 `UserRequestLimitCoverageIntegrationTest`를 깨는 문제는 전용 매처로 막았다. 접속기록 보관·시연 초기화는 NSU-185가 아니라 NSU-203에 넘겼다. NSU-167·NSU-129에 넘길 일을 더했다. 00 §1에 관리자 예외 안내를 달았다. 증빙 종류를 거울 enum으로 두고 접속기록용 `TransactionTemplate`을 REQUIRES_NEW 전용 인스턴스로 바꿨다.
+- Codex 설계 리뷰 1회차 지적 7건(구조 1건은 질문 03), 2회차 지적 2건을 반영했다. 2회차의 "폐기 확인 오판"은 1회차 "빈 404 성공 오판"과 같은 종류(빈 입력에도 나오는 응답을 성공 신호로 읽음)라, 사례 하나를 막지 않고 runbook에 판정 규칙을 일반화했다: 앞 단계가 실패하면(키체인 항목 없음, `UPDATE 0`) 뒤 응답으로 판정하지 않고, 기대한 신호가 모두 있을 때만 성공이다. 호출 함수 `admin_get`도 키체인에서 못 읽으면 부르지 않는다.
 
 ### 범위 밖
 
@@ -214,8 +215,10 @@ ssh -N -L 18081:127.0.0.1:8081 <서버>
 
 # 2) 다른 창에서 부른다. 키는 노트북 키체인에만 있고, 명령행 인자가 아니라 표준 입력으로 curl에 간다
 ITEM='<내 GitHub 아이디>/<키 ID>'   # 키체인 항목 이름(runbook "키체인에 저장")
-admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다
-  security find-generic-password -s nsu-admin-key -a "$ITEM" -w | sed 's/^/Authorization: Bearer /' | curl -s -H @- "$1"
+admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다. 키체인에서 못 읽으면 부르지 않는다
+  local k
+  k=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w) || { echo "키체인 항목이 없다: $ITEM" >&2; return 1; }
+  printf 'Authorization: Bearer %s\n' "$k" | curl -s -H @- "$1"
 }
 admin_get http://127.0.0.1:18081/api/admin/v1/artists/<artistId>
 admin_get "http://127.0.0.1:18081/api/admin/v1/artists/<artistId>/evidence-events?page=0&size=20"
