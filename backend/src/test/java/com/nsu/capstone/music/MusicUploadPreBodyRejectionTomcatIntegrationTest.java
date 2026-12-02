@@ -1,0 +1,103 @@
+package com.nsu.capstone.music;
+
+import static com.nsu.capstone.music.MusicRequests.validUpload;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
+
+/**
+ * 본문을 읽기 전의 거절(ADR music_upload/04 §8·§11.2). 임시 디렉터리 자리에 파일을 두어, 본문을 파싱한 요청은 500이 되게 한다. 그래서 다른
+ * 응답은 파싱하지 않았다는 뜻이다.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(MusicUploadIntegrationTest.StoreDouble.class)
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu89-test",
+            "user-request-limit.budgets.music.capacity=1",
+            "user-request-limit.budgets.music.refill-every=PT1H"
+        })
+class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationTestBase {
+
+    private static final Path LOCATION =
+            Path.of(System.getProperty("java.io.tmpdir"), "nsu89-prebody-" + UUID.randomUUID());
+
+    /** max-swallow-size 기본값(2MiB)보다 크고 요청 상한(36MiB)보다 작다 */
+    private static final byte[] LARGE = new byte[30 * 1024 * 1024];
+
+    @LocalServerPort
+    int port;
+
+    @DynamicPropertySource
+    static void multipartLocation(DynamicPropertyRegistry registry) {
+        registry.add("spring.servlet.multipart.location", LOCATION::toString);
+    }
+
+    @BeforeEach
+    void blockLocation() throws IOException {
+        Files.createFile(LOCATION);
+    }
+
+    @AfterEach
+    void removeLocation() throws IOException {
+        Files.delete(LOCATION);
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    @Test
+    void 토큰_없는_30MiB_업로드는_연결이_끊기지_않고_401을_받는다() throws Exception {
+        assertThat(upload(null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void 본인확인_전_아티스트의_30MiB_업로드는_403을_받고_한도를_넘으면_429를_받는다() throws Exception {
+        User unverified = newUser(UserRole.ARTIST, "prebody-unverified@example.com");
+
+        assertThat(upload(unverified).statusCode()).isEqualTo(403);
+        assertThat(upload(unverified).statusCode()).isEqualTo(429);
+    }
+
+    @Test
+    void 본문을_파싱하는_업로드는_이_설정에서_500이다() throws Exception {
+        User verified = newUser(UserRole.ARTIST, "prebody-verified@example.com");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, verified.getId());
+
+        assertThat(upload(verified).statusCode()).isEqualTo(500);
+    }
+
+    private HttpResponse<String> upload(User caller) throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/me/music"))
+                .header(
+                        "Content-Type",
+                        "multipart/form-data; boundary=" + MultipartFormPartsTomcatIntegrationTest.Body.BOUNDARY)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(validUpload(LARGE).bytes()));
+        if (caller != null) {
+            request.header("Authorization", bearer(caller));
+        }
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+    }
+}
