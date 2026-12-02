@@ -208,6 +208,17 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
         view(artist, eventId).andExpect(status().isNotFound());
 
         verify(identityVerifications).isVerifiedArtist(artist.getId());
+        // 콜백이 예외로 끝나도 404가 되므로, 두 변경이 실제로 커밋됐는지 따로 확인한다
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM events WHERE id = ? AND deleted_at IS NOT NULL",
+                        Integer.class,
+                        UUID.fromString(eventId)))
+                .as("행사 삭제 커밋")
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM identity_verifications WHERE user_id = ?", Integer.class, artist.getId()))
+                .as("본인확인 기록 커밋")
+                .isEqualTo(1);
     }
 
     private User matchingArtist(String email) throws Exception {
