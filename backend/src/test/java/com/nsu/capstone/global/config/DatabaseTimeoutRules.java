@@ -25,38 +25,36 @@ final class DatabaseTimeoutRules {
 
     private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
 
-    private static final Pattern LOCAL_SET =
-            Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout|statement_timeout)\\b");
+    private static final Pattern LOCAL_SET = Pattern.compile("(?i)\\bSET LOCAL (lock_timeout|statement_timeout)\\b");
 
     /** 읽을 수 있는 형식은 {@code = '<n>s'}와 {@code = '<n>ms'}뿐이다. */
-    private static final Pattern ASSIGNED_VALUE = Pattern.compile("\\s*=\\s*'((\\d+)(ms|s))'");
+    private static final Pattern ASSIGNED_VALUE = Pattern.compile("='((\\d+)(ms|s))'");
 
     /** LOCAL 없는 SET(ALTER ... SET 포함)은 풀 연결에 남아 다음 요청에 걸린다. */
     private static final Pattern SESSION_LEVEL =
-            Pattern.compile("(?i)\\bSET\\s+(?:SESSION\\s+)?(?:lock_timeout|statement_timeout)\\b");
+            Pattern.compile("(?i)\\bSET (?:SESSION )?(?:lock_timeout|statement_timeout)\\b");
 
-    private static final Pattern SET_CONFIG =
-            Pattern.compile("(?i)set_config\\(\\s*'(?:lock_timeout|statement_timeout)'");
+    private static final Pattern SET_CONFIG = Pattern.compile("(?i)set_config\\('(?:lock_timeout|statement_timeout)'");
 
     /** set_config로 상한을 거는 운영 파일. 새 파일을 더하려면 값의 순서를 리뷰에서 확인한다. */
     static final Set<String> SET_CONFIG_FILES =
             Set.of("EventRegistrationService.java", "IdentityVerificationRepository.java");
 
     /** 두 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */
-    private static final Pattern BOUND_LOCAL = Pattern.compile("(?i)\\s*,\\s*(?:\\?\\d*|:\\w+)\\s*,\\s*true\\s*\\)");
+    private static final Pattern BOUND_LOCAL = Pattern.compile("(?i),(?:\\?\\d*|:\\w+),true\\)");
 
     private DatabaseTimeoutRules() {}
 
     /** 어긴 곳마다 파일과 값, ADR 경로를 담은 설명 하나. file은 확장자(.java, .properties, .sql, .md)로 규칙을 고른다. */
     static List<String> violations(String file, String source) {
-        String content = file.endsWith(".properties") ? propertyValues(source) : source;
+        String content = normalized(file.endsWith(".properties") ? propertyValues(source) : source);
         List<String> violations = new ArrayList<>();
         Matcher set = LOCAL_SET.matcher(content);
         while (set.find()) {
             Matcher assigned = ASSIGNED_VALUE.matcher(content).region(set.end(), content.length());
             if (!assigned.lookingAt()) {
-                String rest = content.substring(set.start()).lines().findFirst().orElseThrow();
-                violations.add(file + ": " + rest + " 값을 읽을 수 없다. '<n>s'나 '<n>ms'로 쓴다. " + ADR);
+                violations.add(
+                        file + ": " + statementFrom(content, set.start()) + " 값을 읽을 수 없다. '<n>s'나 '<n>ms'로 쓴다. " + ADR);
                 continue;
             }
             Duration max = set.group(1).equalsIgnoreCase("lock_timeout")
@@ -82,18 +80,28 @@ final class DatabaseTimeoutRules {
                     .matcher(content)
                     .region(setConfig.end(), content.length())
                     .lookingAt()) {
-                String rest =
-                        content.substring(setConfig.start()).lines().findFirst().orElseThrow();
-                violations.add(file + ": " + rest + "는 바인드 값과 리터럴 true로만 쓴다(false는 세션 수준 설정이다). " + ADR);
+                violations.add(file + ": " + statementFrom(content, setConfig.start())
+                        + "는 바인드 값과 리터럴 true로만 쓴다(false는 세션 수준 설정이다). " + ADR);
             }
         }
         if (file.endsWith(".sql")
-                && content.lines()
+                && source.lines()
                         .filter(line -> !line.strip().startsWith("--"))
                         .anyMatch(line -> line.toUpperCase(Locale.ROOT).contains("CONCURRENTLY"))) {
             violations.add(file + ": CONCURRENTLY 문장은 마이그레이션에 넣지 않고 런북으로 한다. " + ADR);
         }
         return violations;
+    }
+
+    /** 연속 공백과 줄바꿈을 한 칸으로, '(' ')' ',' '=' 둘레는 빈칸 없이 맞춘다. 서식 차이가 아래 정규식을 비켜 가지 않게 한다. */
+    private static String normalized(String text) {
+        return text.replaceAll("\\s+", " ").replaceAll(" ?([(),=]) ?", "$1");
+    }
+
+    /** 위반 위치부터 ';' 앞까지. 맞춘 내용은 한 줄이라 길이도 자른다. */
+    private static String statementFrom(String content, int start) {
+        int end = content.indexOf(';', start);
+        return content.substring(start, Math.min(end < 0 ? content.length() : end, start + 80));
     }
 
     /** Spring처럼 줄 이어쓰기와 이스케이프를 푼 값. ';'로 나눠 서로 다른 값이 한 문장으로 읽히지 않게 한다. */

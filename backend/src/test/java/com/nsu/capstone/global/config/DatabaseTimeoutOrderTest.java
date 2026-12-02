@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.convert.DurationStyle;
@@ -102,6 +103,21 @@ class DatabaseTimeoutOrderTest {
             })
     void 정해진_두_파일의_set_config도_바인드_값과_리터럴_true만_쓴다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SELECT set_config ('statement_timeout', '0', false);",
+                "SELECT set_config\n(\n  'statement_timeout' , '0', false);",
+                "SET\n  statement_timeout = '0';",
+                "SET LOCAL  lock_timeout\n=\n'6s';"
+            })
+    void 공백과_줄바꿈이_달라도_같은_문장으로_본다(String sql) {
+        assertThat(DatabaseTimeoutRules.violations("V99__a.sql", sql))
+                .singleElement()
+                .asString()
+                .contains("V99__a.sql", ADR);
     }
 
     @Test
