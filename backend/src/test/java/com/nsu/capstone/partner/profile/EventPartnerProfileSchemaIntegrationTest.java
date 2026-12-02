@@ -47,6 +47,17 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
     }
 
     @Test
+    void 행사_종류_CHECK는_중복_원소가_있는_배열을_거절한다() {
+        for (String eventTypes : java.util.List.of(
+            "ARRAY['CONCERT','CONCERT']",
+            "ARRAY['CONCERT','WEDDING','CONCERT']",
+            "ARRAY['WEDDING','CONCERT','CONCERT']"
+        )) {
+            assertRejectedBy("ck_event_partner_profiles_event_types_distinct", eventTypes, "ARRAY[]::varchar[]");
+        }
+    }
+
+    @Test
     void 행사_종류_CHECK는_2차원_배열을_거절한다() {
         assertRejected("ARRAY[['CONCERT','WEDDING']]", "ARRAY[]::varchar[]");
     }

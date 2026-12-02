@@ -11,4 +11,7 @@ ALTER TABLE event_partner_profiles
     ),
     ADD CONSTRAINT ck_event_partner_profiles_event_types_distinct CHECK (
         COALESCE(array_lower(event_types, 1), 1) = 1
+        AND (cardinality(event_types) < 2 OR event_types[1] <> event_types[2])
+        AND (cardinality(event_types) < 3 OR (event_types[1] <> event_types[3]
+                                               AND event_types[2] <> event_types[3]))
     );
