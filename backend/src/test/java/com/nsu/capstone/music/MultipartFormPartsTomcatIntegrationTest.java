@@ -40,6 +40,8 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    private static final int MIB = 1024 * 1024;
+
     @LocalServerPort
     int port;
 
@@ -67,6 +69,39 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JSON.readValue(response.body(), String[].class))
                 .containsExactlyInAnyOrder("text title 봄 노래", "file file " + audio.length + " " + sha256Hex(audio));
+    }
+
+    @Test
+    void 파일은_10MiB_요청은_30MiB까지_받고_긴_한글_파일_이름도_받는다() throws Exception {
+        byte[] tenMiB = new byte[10 * MIB];
+        Body body = new Body()
+                .file("file", "가".repeat(500) + ".mp3", "audio/mpeg", tenMiB)
+                .file("licenseFiles", "a.pdf", "application/pdf", tenMiB)
+                .file("licenseFiles", "b.pdf", "application/pdf", tenMiB);
+
+        HttpResponse<String> response = send(PROBE, body);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JSON.readValue(response.body(), String[].class)).hasSize(3);
+    }
+
+    @Test
+    void 파일_하나가_10MiB를_넘거나_요청이_36MiB를_넘으면_413_ProblemDetail이다() throws Exception {
+        byte[] nine = new byte[9 * MIB + MIB / 2];
+        Body overFile = new Body().file("file", "a.mp3", "audio/mpeg", new byte[10 * MIB + 1]);
+        Body overRequest = new Body()
+                .file("file", "a.mp3", "audio/mpeg", nine)
+                .file("licenseFiles", "b.pdf", "application/pdf", nine)
+                .file("licenseFiles", "c.pdf", "application/pdf", nine)
+                .file("licenseFiles", "d.pdf", "application/pdf", nine);
+
+        for (Body body : List.of(overFile, overRequest)) {
+            HttpResponse<String> response = send(PROBE, body);
+
+            assertThat(response.statusCode()).isEqualTo(413);
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+                    .startsWith("application/problem+json");
+        }
     }
 
     private HttpResponse<String> send(String path, Body body) throws IOException, InterruptedException {
