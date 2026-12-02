@@ -164,6 +164,15 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 400, "INVALID_MUSIC_ID");
     }
 
+    @Test
+    void 남의_곡은_본인확인을_보기_전에_404_MUSIC_NOT_FOUND다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "registration-other@example.com");
+
+        HttpResponse<String> response = submit(other, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 404, "MUSIC_NOT_FOUND");
+    }
+
     private void assertRejected(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);

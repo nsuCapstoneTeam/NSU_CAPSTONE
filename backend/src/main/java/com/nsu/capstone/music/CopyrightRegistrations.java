@@ -34,10 +34,11 @@ class CopyrightRegistrations {
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
+        MusicTable.OwnSong song =
+                table.findOwnSong(artistId, songId).orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
         RegistrationForm form = RegistrationForm.parse(parts.read());
         RegistryMatchIdentity.Named identity = namedIdentity(artistId);
         EvidenceFormat format = certificateFormat(form.certificate());
-        MusicTable.OwnSong song = table.findOwnSong(artistId, songId).orElseThrow();
         RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
         Deadline deadline = Deadline.in(writeWait);
         return transactions.write(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY, scope -> {
