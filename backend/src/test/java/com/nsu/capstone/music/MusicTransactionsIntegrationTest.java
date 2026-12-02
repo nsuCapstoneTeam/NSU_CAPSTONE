@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,20 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(result).isEqualTo("saved");
         assertThat(store.puts).containsExactly(uploaded.getValue());
         assertThat(store.deletes).containsExactly(replaced.getValue());
+    }
+
+    @Test
+    void 잠금_증표는_커밋이든_롤백이든_쓰기가_끝나면_쓸_수_없다() {
+        MusicTransactions.LockedMusicArtist committed = write(scope -> scope.lockArtist(artist.getId()));
+        AtomicReference<MusicTransactions.LockedMusicArtist> rolledBack = new AtomicReference<>();
+        assertThatThrownBy(() -> write(scope -> {
+                    rolledBack.set(scope.lockArtist(artist.getId()));
+                    throw new IllegalStateException("롤백");
+                }))
+                .hasMessage("롤백");
+
+        assertThatThrownBy(committed::getArtistId).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(rolledBack.get()::getArtistId).isInstanceOf(IllegalStateException.class);
     }
 
     @Test

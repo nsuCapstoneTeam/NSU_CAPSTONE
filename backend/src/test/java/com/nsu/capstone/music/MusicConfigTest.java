@@ -71,10 +71,8 @@ class MusicConfigTest {
                 .run(context -> assertThat(context).hasNotFailed());
         moduleRunner(10)
                 .withPropertyValues("music.write-permits=10")
-                .run(context -> assertThat(context)
-                        .hasFailed()
-                        .getFailure()
-                        .hasMessageContaining("music.write-permits"));
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
     }
 
     /** 곡 모듈 전체. 다른 모듈의 빈은 대역이고, 연결 풀은 크기만 정한다. */

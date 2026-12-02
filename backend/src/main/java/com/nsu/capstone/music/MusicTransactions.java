@@ -12,7 +12,6 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -45,6 +44,14 @@ class MusicTransactions {
             throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
         }
         Scope scope = new Scope(deadline, busy);
+        try {
+            return finish(status, scope, body);
+        } finally {
+            scope.expireLocks();
+        }
+    }
+
+    private <T> T finish(TransactionStatus status, Scope scope, Function<Scope, T> body) {
         T result;
         try {
             limitLifetime();
@@ -57,7 +64,7 @@ class MusicTransactions {
                 deleteObjects(scope.created);
             }
             if (isLockTimeout(e)) {
-                throw new BusinessException(busy);
+                throw new BusinessException(scope.busy);
             }
             throw e;
         }
@@ -125,6 +132,8 @@ class MusicTransactions {
 
         private final List<ObjectKey> deleteAfterCommit = new ArrayList<>();
 
+        private final List<LockedMusicArtist> locks = new ArrayList<>();
+
         LockedMusicArtist lockArtist(UUID artistId) {
             limitLockWait();
             artistAccess.require(artistId);
@@ -133,7 +142,13 @@ class MusicTransactions {
                     .param("artistId", artistId.toString())
                     .query((row, number) -> 0)
                     .single();
-            return new LockedMusicArtist(artistId);
+            LockedMusicArtist locked = new LockedMusicArtist(artistId);
+            locks.add(locked);
+            return locked;
+        }
+
+        private void expireLocks() {
+            locks.forEach(locked -> locked.expired = true);
         }
 
         void put(ObjectKey key, IncomingFile content, String contentType) {
@@ -164,10 +179,19 @@ class MusicTransactions {
     }
 
     /** 아티스트의 곡 쓰기 잠금을 잡았다는 증표. {@link Scope#lockArtist}만 만든다. */
-    @Getter
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static final class LockedMusicArtist {
 
         private final UUID artistId;
+
+        /** 트랜잭션이 끝나면 잠금도 풀리므로 증표도 못 쓰게 한다 */
+        private boolean expired;
+
+        UUID getArtistId() {
+            if (expired) {
+                throw new IllegalStateException("끝난 곡 쓰기의 잠금 증표는 쓸 수 없다");
+            }
+            return artistId;
+        }
     }
 }
