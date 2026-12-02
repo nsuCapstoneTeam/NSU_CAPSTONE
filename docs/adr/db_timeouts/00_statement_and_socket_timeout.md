@@ -186,7 +186,7 @@
 - `statement_timeout`(10초)이 `socketTimeout`(30초)보다 짧으므로, DB가 살아 있으면 DB가 먼저 문장을 끊고 응답한다. 응답 대기 상한이 걸리는 것은 DB 프로세스가 멈췄거나 네트워크가 끊긴 경우뿐이다.
 - `COMMIT`을 보낸 뒤 응답 대기 상한이 걸리면 앱은 커밋 결과를 모른다. DB에서는 커밋됐을 수도, 아닐 수도 있다. 앱은 `500`을 돌려준다.
 - 결과를 모르는 쓰기는 `socketTimeout`이 새로 만드는 것이 아니다. 지금도 네트워크가 끊기면 같은 일이 생기고, 그때 앱은 끝없이 기다린다. `socketTimeout`은 그 대기를 30초로 줄인다.
-- 새로 생기는 경우가 하나 있다. DB가 30초 넘게 멈췄다가 회복하면, 전에는 기다린 끝에 성공했을 요청이 이제 `500`으로 끝난다. 커밋은 됐는데 앱은 실패로 처리하므로, 커밋 뒤에 하던 일이 빠진다. 예: 외부 계정 해제(`ExternalAccountService`)는 커밋 뒤 Redis 캐시(`DisplayCache`·`CandidateCache`·`ProfileCache`)를 비우는데, 이 경우 비우지 않아 캐시가 만료될 때까지 해제 전 값을 보여 줄 수 있다. 다시 보내면 이미 해제돼 `404`다. 30초 넘는 DB 멈춤은 장애이고 캐시는 만료로 사라지므로 코드는 바꾸지 않는다(review-pass 보안 리뷰 낮음, 2026-12-02).
+- 새로 생기는 경우가 하나 있다. DB가 30초 넘게 멈췄다가 회복하면, 전에는 기다린 끝에 성공했을 요청이 이제 `500`으로 끝난다. 커밋은 됐는데 앱은 실패로 처리하므로, 커밋 뒤에 하던 일이 빠진다. 예: 외부 계정 해제(`ExternalAccountService`)는 커밋 뒤 Redis 캐시(`DisplayCache`·`CandidateCache`·`ProfileCache`)를 비우는데, 이 경우 비우지 않아 해제된 계정의 캐시 항목이 만료(후보 10분, 표시·프로필 1시간)까지 남는다. 읽는 쪽은 DB에서 읽은 계정으로 캐시를 찾으므로 해제된 계정이 다시 보이지는 않는다. 남은 프로필 캐시는 Spotify 아티스트 id로 찾으므로, 1시간 안에 같은 아티스트를 다시 연결하면 그 값을 다시 쓸 수 있다. 다시 보내면 이미 해제돼 `404`다. 30초 넘는 DB 멈춤은 장애이고 캐시는 만료로 사라지므로 코드는 바꾸지 않는다(review-pass 보안 리뷰 낮음, 2026-12-02).
 - 다시 보내도 한 번만 처리되는 쓰기: 행사 등록은 멱등 키로 같은 행사를 두 번 만들지 않는다(event_management/03). 그 밖의 쓰기는 지금의 네트워크 장애 때와 같고, 이 결정이 바꾸지 않는다.
 
 ## 설계 상세
@@ -251,8 +251,10 @@ public class DatabaseTimeoutValidation implements InitializingBean {
    2. `src/main/java`, `src/main/resources/db/migration`, `docs/runbook`에서 `lock_timeout`을 정하는 문장(`SET LOCAL lock_timeout = '<값>'`)의 값은 모두 `MAX_LOCK_TIMEOUT`(5초) 이하다.
    3. `src/main/java`와 마이그레이션에서 `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
    4. `src/main/java`와 마이그레이션에 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
-   5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository` 두 개다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 두 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`)은 5초 이하다.
+   5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository` 두 개다. 두 파일의 호출은 값을 바인드 변수로 넘기고 세 번째 인자가 `true`(트랜잭션 안에서만)인 형식만 받는다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 두 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`)은 5초 이하다.
+   6. `src/main/resources`의 `.properties` 파일도 읽는다. 연결 초기화 SQL(`connection-init-sql`, `init-sqls` 등)로 세션 수준 상한을 거는 설정은 4번과 같이 실패한다.
    - 마이그레이션에 `CONCURRENTLY`가 없다(SQL 주석 줄은 빼고 본다. V6·V13 주석에 이 단어가 있다).
+   - 정규식 검사라 따옴표 식별자, SQL 중간 주석, Java 문자열 연결, 설정 이름을 바인드로 넘기는 `set_config`, `src/seed/java`는 보지 않는다. 실수를 막는 검사이고 일부러 피하는 것까지 막으려면 SQL 파서가 필요하다. 지금 레포에는 그런 문장이 없다(`DatabaseTimeoutRules`의 `shortcut` 주석).
    - 모든 값은 1ms 이상이어야 한다. PostgreSQL에서 `0`은 상한을 끈다는 뜻이라, `SET LOCAL statement_timeout = '0s'`는 전역 10초까지 없앤다(설계 리뷰 지적).
    - 값을 읽을 수 없는 형식이 나오면 통과시키지 않고 실패한다. 새 형식을 쓰려면 테스트를 함께 고친다.
    - 실패 메시지는 어긴 파일과 값, 이 ADR 경로를 쓴다.
