@@ -3,6 +3,7 @@ package com.nsu.capstone.admin.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -11,6 +12,18 @@ class AdminServerConfigTest {
 
     private final ApplicationContextRunner runner =
             new ApplicationContextRunner().withUserConfiguration(AdminServerConfig.class);
+
+    @ParameterizedTest
+    @CsvSource({"9000, 9000", "'', 8080"})
+    void 공개_포트와_같은_관리자_포트면_앱이_시작하지_않는다(String serverPort, String adminPort) {
+        ApplicationContextRunner configured = runner.withPropertyValues("admin.server.port=" + adminPort);
+        if (!serverPort.isEmpty()) {
+            configured = configured.withPropertyValues("server.port=" + serverPort);
+        }
+
+        configured.run(context ->
+                assertThat(context).getFailure().hasStackTraceContaining("admin.server.port는 server.port와 달라야 한다"));
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"0", "-1", "65536"})

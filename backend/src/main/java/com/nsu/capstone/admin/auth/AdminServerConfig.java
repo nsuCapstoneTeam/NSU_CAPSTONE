@@ -6,15 +6,20 @@ import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 
 /** 관리자 포트의 Tomcat 커넥터(ADR admin_system/00 4번). */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AdminServerProperties.class)
 public class AdminServerConfig {
 
-    /** `admin.server.port`가 있을 때만 커넥터를 하나 더한다. */
+    /** `admin.server.port`가 있을 때만 커넥터를 하나 더한다. `server.port`와 같으면 시작하지 않는다. */
     @Bean
-    WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminConnector(AdminServerProperties admin) {
+    WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminConnector(
+            AdminServerProperties admin, Environment environment) {
+        if (admin.port() != null && admin.port().equals(environment.getProperty("server.port", Integer.class, 8080))) {
+            throw new IllegalStateException("admin.server.port는 server.port와 달라야 한다: " + admin.port());
+        }
         return factory -> {
             if (admin.port() == null) {
                 return;
