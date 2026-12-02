@@ -16,6 +16,10 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
 
     static Ranking fromAi(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire, int resultLimit) {
         requireResultVersion(wire.resultVersion());
+        int expected = Math.min(sent.size(), resultLimit);
+        if (wire.results() == null || wire.results().size() != expected) {
+            throw new InvalidAiResponseException("AI 응답의 곡 수가 다르다: 기대 " + expected);
+        }
         Map<UUID, EligibleMusic> sentById =
                 sent.stream().collect(Collectors.toMap(EligibleMusic::musicId, Function.identity()));
         List<RankedMusic> entries = wire.results().stream()

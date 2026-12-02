@@ -61,6 +61,21 @@ class RankingTest {
         assertRejected(List.of(first, second), response(result(first, 1, 50), result(first, 2, 40)));
     }
 
+    @Test
+    void rejectsFewerSongsThanWereSent() {
+        assertRejected(List.of(first, second), response(result(first, 1, 50)));
+    }
+
+    @Test
+    void expectsExactlyTheResultLimitWhenMoreSongsWereSent() {
+        AiMusicSearch.WireResponse one = response(result(first, 1, 50));
+        AiMusicSearch.WireResponse two = response(result(first, 1, 50), result(second, 2, 40));
+
+        assertThat(Ranking.fromAi(List.of(first, second), one, 1).entries()).hasSize(1);
+        assertThatThrownBy(() -> Ranking.fromAi(List.of(first, second), two, 1))
+                .isInstanceOf(InvalidAiResponseException.class);
+    }
+
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
         assertThatThrownBy(() -> Ranking.fromAi(sent, wire, LIMIT)).isInstanceOf(InvalidAiResponseException.class);
     }
