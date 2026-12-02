@@ -705,6 +705,75 @@ class OpenApiDocsIntegrationTest {
         assertThat(allowsNull(property)).as(property.toString()).isFalse();
     }
 
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "CommentResponse, parentId, string",
+        "CommentResponse, body, string",
+        "CommentResponse, editedAt, string",
+        "CommentResponse, replyCount, integer",
+        "Author, name, string",
+        "CommentSliceResponse, nextCursor, string"
+    })
+    @DisplayName("null일 수 있는 댓글 응답 필드는 스키마 type에 null을 함께 적는다(10 §4·§5)")
+    void documentsNullableCommentFields(String schemaName, String field, String type) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
+    }
+
+    @Test
+    @DisplayName("지운 댓글의 author는 문서에서 null을 허용한다(10 §4)")
+    void documentsNullableCommentAuthor() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode property = docs.path("components")
+                .path("schemas")
+                .path("CommentResponse")
+                .path("properties")
+                .path("author");
+
+        assertThat(acceptsNull(docs, property))
+                .as("%s → %s", property, docs.path("components").path("schemas").path("Author"))
+                .isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "CommentResponse, id",
+        "CommentResponse, isMine",
+        "CommentResponse, isDeleted",
+        "CommentResponse, createdAt",
+        "CommentSliceResponse, items",
+        "Author, role",
+        "Author, isEventOwner"
+    })
+    @DisplayName("null이 될 수 없는 댓글 응답 필드의 스키마에는 null을 적지 않는다(10 §4·§5)")
+    void doesNotDocumentNullForNonNullableCommentFields(String schemaName, String field) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).isNotEmpty().doesNotContain("null");
+    }
+
+    /**
+     * 이 속성 자리에 null을 넣을 수 있는지. {@code $ref}가 있으면 가리키는 스키마도 null을 받아야 한다. JSON Schema는 {@code
+     * $ref}와 옆의 {@code type}을 함께 검사하기 때문이다.
+     */
+    private static boolean acceptsNull(JsonNode docs, JsonNode property) {
+        String ref = property.path("$ref").asString("");
+        if (ref.isEmpty()) {
+            for (String combinator : List.of("anyOf", "oneOf")) {
+                for (JsonNode branch : property.path(combinator)) {
+                    if (acceptsNull(docs, branch)) {
+                        return true;
+                    }
+                }
+            }
+            return typeNames(property).contains("null");
+        }
+        JsonNode target = docs.path("components").path("schemas").path(ref.substring(ref.lastIndexOf('/') + 1));
+        boolean siblingAccepts = !property.has("type") || typeNames(property).contains("null");
+        return siblingAccepts && acceptsNull(docs, target);
+    }
+
     @Test
     @DisplayName("행사 본문의 장르 배열 원소에 허용 값을 적는다")
     void documentsAllowedValuesOfGenres() throws Exception {

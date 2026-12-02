@@ -35,6 +35,7 @@ src/main/java/com/nsu/capstone/comment/application/EventComments.java
 src/main/java/com/nsu/capstone/comment/application/PageSize.java
 src/main/java/com/nsu/capstone/comment/application/ProfileAuthorNames.java
 src/main/java/com/nsu/capstone/comment/application/Writer.java
+src/main/java/com/nsu/capstone/comment/presentation/CommentOpenApiConfig.java
 src/main/java/com/nsu/capstone/comment/presentation/EventCommentController.java
 src/main/java/com/nsu/capstone/comment/presentation/dto/CommentBodyRequest.java
 src/main/java/com/nsu/capstone/comment/presentation/dto/CommentResponse.java
