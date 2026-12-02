@@ -2,6 +2,8 @@ package com.nsu.capstone.event.recommendation;
 
 import com.nsu.capstone.event.application.EventAccess;
 import com.nsu.capstone.event.application.EventAccess.Operation;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -28,9 +30,16 @@ public class EventRecommendationInputService {
         return EventSnapshot.of(access.load(eventId, userId, Operation.RECOMMEND));
     }
 
-    /** 저장한 추천 결과와 견줄 지금의 지문(03 §8.3). */
+    /** 저장한 추천 결과와 견줄 지금의 지문(03 §8.3). 취소·시작은 보지 않고, 삭제한 행사면 빈 값이다. */
     @Transactional(readOnly = true)
     public Optional<EventFingerprint> currentFingerprint(UUID eventId, UUID userId) {
-        return Optional.of(EventFingerprint.of(access.load(eventId, userId, Operation.VIEW)));
+        try {
+            return Optional.of(EventFingerprint.of(access.load(eventId, userId, Operation.VIEW)));
+        } catch (BusinessException rejected) {
+            if (rejected.getErrorCode() != ErrorCode.EVENT_NOT_FOUND) {
+                throw rejected;
+            }
+            return Optional.empty();
+        }
     }
 }

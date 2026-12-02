@@ -162,6 +162,16 @@ class EventRecommendationInputIntegrationTest extends EventIntegrationTestBase {
         assertThat(inputService.currentFingerprint(idOf(id), partner.getId())).contains(saved);
     }
 
+    @Test
+    @DisplayName("삭제한 행사의 현재 지문은 빈 값이다")
+    void currentFingerprintOfADeletedEventIsEmpty() throws Exception {
+        String id = registeredId(validBody());
+        mockMvc.perform(delete("/api/v1/events/" + id).header("Authorization", bearer(partner)))
+                .andExpect(status().is2xxSuccessful());
+
+        assertThat(inputService.currentFingerprint(idOf(id), partner.getId())).isEmpty();
+    }
+
     void replace(String id, Map<String, Object> body) throws Exception {
         mockMvc.perform(put("/api/v1/events/" + id)
                         .header("Authorization", bearer(partner))
