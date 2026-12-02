@@ -41,7 +41,7 @@ class ExternalAccountRepositoryRefreshIntegrationTest extends ExternalAccountInt
         assertThat(repository.findYoutubeAccountsRefreshedBefore(CUTOFF)).containsExactly(stale);
         assertThat(repository.findWorksRefreshedBefore(CUTOFF))
                 .containsExactly(new StaleWork(stale.id(), artist.getId(), "old-video", OLD));
-        assertThat(repository.readYoutubeRefreshBacklog(CUTOFF))
+        assertThat(repository.findYoutubeRefreshBacklog(CUTOFF))
                 .isEqualTo(new YoutubeRefreshBacklog(Optional.of(OLD), 2));
     }
 

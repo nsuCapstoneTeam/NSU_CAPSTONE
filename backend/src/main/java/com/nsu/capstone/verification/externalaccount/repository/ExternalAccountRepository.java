@@ -245,7 +245,7 @@ public class ExternalAccountRepository {
      * 실패 감시(06 §11.1)가 쓰는 값을 SQL 한 번으로 읽는다: 가장 오래된 YouTube 채널·영상 행의 확인 시각과, {@code cutoff}보다
      * 오래된 행의 수(감시 로그의 "대상 행 수").
      */
-    public YoutubeRefreshBacklog readYoutubeRefreshBacklog(Instant cutoff) {
+    public YoutubeRefreshBacklog findYoutubeRefreshBacklog(Instant cutoff) {
         return jdbc.sql("""
                         SELECT min(refreshed_at) AS oldest, count(*) FILTER (WHERE refreshed_at < :cutoff) AS due FROM (
                             SELECT refreshed_at FROM external_accounts WHERE provider = 'YOUTUBE'
