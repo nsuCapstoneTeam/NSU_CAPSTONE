@@ -55,12 +55,20 @@ class CopyrightRegistrations {
     private RegistryMatchIdentity.Named namedIdentity(UUID artistId) {
         RegistryMatchIdentity identity = identities.registryMatchIdentity(artistId);
         if (identity instanceof RegistryMatchIdentity.NotVerified) {
+            // 검사 2 뒤에 정지됐으면 본인확인이 아니라 접근 거절이다(ADR music_upload/04 §8)
+            requireActiveArtist(artistId);
             throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
         }
         if (identity instanceof RegistryMatchIdentity.Named named) {
             return named;
         }
         throw new IllegalStateException("이름이 있는 본인확인이 없다");
+    }
+
+    private void requireActiveArtist(UUID artistId) {
+        if (!table.isActiveArtist(artistId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
     }
 
     private static EvidenceFormat certificateFormat(IncomingFile certificate) {

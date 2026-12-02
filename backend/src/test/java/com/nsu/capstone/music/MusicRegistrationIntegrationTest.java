@@ -6,11 +6,14 @@ import static com.nsu.capstone.music.MusicRequests.submitRegistration;
 import static com.nsu.capstone.music.MusicRequests.upload;
 import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.verification.identity.IdentityFixtures;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.util.HexFormat;
@@ -24,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,6 +59,9 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @MockitoSpyBean
+    private IdentityVerifications identities;
 
     private User artist;
 
@@ -110,6 +117,21 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
 
         assertRejected(response, 403, "IDENTITY_VERIFICATION_REQUIRED");
+    }
+
+    @Test
+    void 검사_뒤에_정지된_아티스트의_등록_정보_제출은_본인확인이_아니라_ACCESS_DENIED다() throws Exception {
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        doAnswer(call -> {
+                    jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+                    return call.callRealMethod();
+                })
+                .when(identities)
+                .registryMatchIdentity(any());
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 403, "ACCESS_DENIED");
     }
 
     private void assertRejected(HttpResponse<String> response, int status, String code) {
