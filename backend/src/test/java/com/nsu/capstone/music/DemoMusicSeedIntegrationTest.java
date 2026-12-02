@@ -71,6 +71,15 @@ class DemoMusicSeedIntegrationTest extends EventIntegrationTestBase {
         assertRejected(exitCode, 3, 0);
     }
 
+    @Test
+    void 아티스트_계정이_아닌_이메일은_만들지_않는다() throws Exception {
+        User partner = newUser(UserRole.EVENT_PARTNER, "seed-partner@example.com");
+
+        int exitCode = seed(partner.getEmail(), "시연용 곡", audioFile(lameMp3("mpeg1-stereo-60s")));
+
+        assertRejected(exitCode, 3, 0);
+    }
+
     private int seed(String fixture) throws IOException {
         return seed(artist.getEmail(), "시연용 곡", audioFile(lameMp3(fixture)));
     }

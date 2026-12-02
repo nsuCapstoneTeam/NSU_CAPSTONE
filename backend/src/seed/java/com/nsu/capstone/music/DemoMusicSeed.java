@@ -109,7 +109,12 @@ public final class DemoMusicSeed {
                 .sql("SELECT id FROM users WHERE email = :email AND role = 'ARTIST'")
                 .param("email", email.strip().toLowerCase(Locale.ROOT))
                 .query(UUID.class)
-                .single();
+                .optional()
+                .orElse(null);
+        if (artistId == null) {
+            log.error("시드 대상 아티스트를 찾을 수 없다");
+            return 3;
+        }
         UUID musicId;
         try {
             musicId = createSong(context, artistId, MusicTitle.of(title), audio);
