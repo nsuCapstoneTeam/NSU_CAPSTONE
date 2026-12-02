@@ -107,7 +107,18 @@ record MusicProperties(
         }
     }
 
-    record License(int maxFiles, DataSize maxSize) {}
+    record License(int maxFiles, DataSize maxSize) {
+
+        /** DB가 받는 서류 크기의 상한(V19 {@code ck_music_rights_licenses_size}) */
+        private static final DataSize STORABLE = DataSize.ofMegabytes(5);
+
+        License {
+            // 넘는 서류는 S3에 올린 뒤 저장에서 실패한다
+            if (maxSize.compareTo(STORABLE) > 0) {
+                throw new IllegalStateException("music.license.max-size는 " + STORABLE.toMegabytes() + "MB 이하여야 한다");
+            }
+        }
+    }
 
     record Audio(Duration minDuration, Duration maxDuration, DataSize maxId3v2Size) {}
 }

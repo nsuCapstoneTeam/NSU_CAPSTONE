@@ -81,6 +81,17 @@ class MusicConfigTest {
     }
 
     @Test
+    void 이용허락서_크기_상한이_DB가_받는_5MiB를_넘으면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.license.max-size=5242881B")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.license.max-size"));
+    }
+
+    @Test
     void 저장소를_끄면_작은_풀에서도_뜬다() {
         moduleRunner(1).run(context -> assertThat(context).hasNotFailed());
     }
