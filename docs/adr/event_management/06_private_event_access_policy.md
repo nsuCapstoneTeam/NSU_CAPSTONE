@@ -86,7 +86,7 @@
     - 지금 문구("지금은 아티스트 정보가 없어 등록한 사람만 볼 수 있어요. …")를 두면 머지 뒤 등록자가 노출 범위를 잘못 알고 PRIVATE을 고른다.
     - 이미 PRIVATE으로 등록한 등록자에게 따로 알리지 않는다. 배포 환경이 없어(`.github/workflows`는 CI와 리뷰뿐) 실제 등록자가 없다. 머지 공지(`#dev`)에 한 줄 넣는다.
 
-11. **공유 파일은 `lombok-style-files.txt`만 바꾼다.** 문서는 03(머리말, §0·§4·§5.4·§9·§11·§12), 09(머리말, §3·§8), 02(§5·§7의 한 줄씩), ADR 04(이 ADR을 가리키는 문장 두 개)를 고친다. 모두 김동엽 님이 만든 파일이다. 새 운영 파일 두 개(`ArtistConditions`, `MatchingArtistCanViewPrivateEvent`)를 목록에 더한다. `ErrorCode`, `SecurityConfig`, `OpenApiDocsIntegrationTest`, `docs/api/00_conventions.md`는 바꾸지 않는다. 새 오류 코드, 새 경로, 응답 모양 변경이 없기 때문이다. 다른 세션의 파일(`comment/`, `docs/api/04`·`05`·`10`, music_upload ADR)도 고치지 않는다.
+11. **공유 파일은 `lombok-style-files.txt`만 바꾼다.** 문서는 03(머리말, §0·§4·§5.4·§9·§11·§12), 09(머리말, §3·§8), 02(§5·§7의 한 줄씩), ADR 04(이 ADR을 가리키는 문장 두 개)를 고친다. 모두 김동엽 님이 만든 파일이다. 새 운영 파일 두 개(`ArtistConditions`, `MatchingArtistCanViewPrivateEvent`)를 목록에 더한다. `ErrorCode`, `SecurityConfig`, `OpenApiDocsIntegrationTest`, `docs/api/00_conventions.md`는 바꾸지 않는다. 새 오류 코드, 새 경로, 응답 모양 변경이 없기 때문이다. 다른 세션의 파일(`comment/`, `docs/api/04`·`05`·`10`, music_upload ADR)도 고치지 않는다. 예외는 하나다. NSU-128(PR #301)이 먼저 머지되어 main을 병합할 때, 이 ADR이 지운 옛 잠금 조회를 쓰던 `CommentConcurrencyIntegrationTest` 한 줄을 등록자 조건 잠금 조회로 바꿨다. 테스트가 보는 동작(행사 수정이 잡은 잠금이 댓글 쓰기를 막지 않음)은 그대로다.
 
 12. **외부 공개 API 조사(public-api-scout)는 하지 않는다.** 판정에 쓰는 데이터(본인확인, 프로필, 일정)가 모두 우리 DB에 있다.
 
@@ -330,7 +330,7 @@ V1의 근거는 확인한 사실이다. 03 §5.4가 위험을 받아들인 이�
 - 프로필 값은 아티스트가 스스로 적는다. 프로필과 일정을 넓게 적으면 조건을 맞출 수 있다. 막는 장치는 실명 본인확인과 추측할 수 없는 행사 ID다. 누가 어느 PRIVATE 행사를 봤는지는 허용 로그(결정 8)에 남는다. NSU-191 목록이 생기면 노출 범위가 실제가 되므로, NSU-191 설계에서 이 위험을 다시 본다.
 - 일정이 `HOLD`·`BOOKED`가 되면 그 아티스트는 그 행사를 더 보지 못한다. Offer나 섭외가 성사돼 일정이 바뀌면 정작 당사자가 행사를 못 보는 셈이다. Offer 설계가 당사자 열람 규칙을 정해야 한다(03 §4에 남긴다).
 - 볼 수 없는 PRIVATE 행사와 없는 행사는 응답 시간이 조금 다르다(조회 1~3번 차이). 행사 ID를 모르면 이 차이를 쓸 수 없으므로 받아들인다.
-- 댓글(NSU-128, 머지 전 브랜치 기준)은 `EventAccess.load(VIEW)` 뒤에 PUBLIC만 허용한다(`CMT-045` Public Event 댓글). PRIVATE 행사의 댓글 요청은 이제 열람 판정 조회가 먼저 돈다. 결과(`404`)는 같다. 조건에 맞아 PRIVATE 행사를 보는 아티스트도 댓글 API는 `404`다.
+- 댓글(NSU-128, PR #301로 머지)은 `EventAccess.load(VIEW)` 뒤에 PUBLIC만 허용한다(`CMT-045` Public Event 댓글). PRIVATE 행사의 댓글 요청은 이제 열람 판정 조회가 먼저 돈다. 결과(`404`)는 같다. 조건에 맞아 PRIVATE 행사를 보는 아티스트도 댓글 API는 `404`다.
 - 아티스트 프로필에 장르가 없으면 PRIVATE 행사를 볼 수 없다. 프로필 화면(체험판, 09 §8)을 서버에 연결할 때 장르 안내를 넣는다.
 - NSU-129 시연 seed의 아티스트에게 프로필(행사 지역이나 그 시·도, 출연료 최소 ≤ 예산 최대, 행사가 정했으면 그 공연 형태, 행사 장르와 겹치는 장르)과 행사 시간대를 덮는 `AVAILABLE` 일정이 있어야 한다. 겹치는 막힌 일정이 없어야 한다. 지휘 세션이 NSU-129에 전한다.
 - `ArtistProfile`의 생성자 인자가 늘어 호출하는 곳(운영 1곳, 테스트 3곳)이 바뀐다. 테스트의 기대값은 그대로다.
