@@ -17,8 +17,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,10 +60,9 @@ class DatabaseTimeoutIntegrationTest {
                         DriverManager.getConnection(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword());
                 LogCapture logs = LogCapture.start(environment)) {
             holder.setAutoCommit(false);
+            // 상한이 없으면 요청이 끝나지 않으므로 20초 뒤에는 DB가 이 세션을 끊어 잠금을 푼다. 이 연결은 테스트 스레드만 쓴다.
+            execute(holder, "SET idle_in_transaction_session_timeout = '20s'");
             execute(holder, "LOCK TABLE regions IN ACCESS EXCLUSIVE MODE");
-            // 상한이 없으면 요청이 끝나지 않으므로 20초 뒤에는 잠금을 푼다.
-            CompletableFuture<Void> safetyRelease = CompletableFuture.runAsync(
-                    () -> rollback(holder), CompletableFuture.delayedExecutor(20, TimeUnit.SECONDS));
             long startedAt = System.nanoTime();
 
             mockMvc.perform(get("/api/v1/regions").header("Authorization", bearer))
@@ -81,18 +78,9 @@ class DatabaseTimeoutIntegrationTest {
                     .asString()
                     .contains("QueryTimeoutException")
                     .doesNotContain("canceling statement");
-            safetyRelease.cancel(false);
-            rollback(holder);
+            holder.rollback();
         }
         mockMvc.perform(get("/api/v1/regions").header("Authorization", bearer)).andExpect(status().isOk());
-    }
-
-    private static void rollback(Connection connection) {
-        try {
-            connection.rollback();
-        } catch (SQLException exception) {
-            throw new IllegalStateException("잠금 연결을 롤백하지 못했다", exception);
-        }
     }
 
     @Test
