@@ -87,7 +87,8 @@ class EventPartnerProfileArrayChecksMigrationIntegrationTest extends EventPartne
         insertProfile(jdbc, "ARRAY[]::varchar[]", "ARRAY[]::varchar[]");
         List<Map<String, Object>> before = snapshot(jdbc).profiles();
 
-        migrate(target, null);
+        // 최신까지 올리면 뒤 버전이 이 표에 열을 더할 때 보강과 무관하게 행 비교가 깨진다
+        migrate(target, hardeningVersion(target));
 
         Snapshot after = snapshot(jdbc);
         assertThat(after.profiles()).isEqualTo(before);
@@ -157,24 +158,31 @@ class EventPartnerProfileArrayChecksMigrationIntegrationTest extends EventPartne
         configuration.load().migrate();
     }
 
+    private static MigrationVersion hardeningVersion(DataSource target) {
+        return Arrays.stream(allMigrations(target))
+                .filter(info -> MIGRATION_DESCRIPTION.equals(info.getDescription()))
+                .map(MigrationInfo::getVersion)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("마이그레이션을 찾지 못했다: " + MIGRATION_DESCRIPTION));
+    }
+
     /** 보강 마이그레이션 바로 앞 버전. 번호를 적지 않아 번호가 바뀌어도, 중간 번호가 비어 있어도 맞다. */
     private static MigrationVersion versionBeforeHardening(DataSource target) {
-        MigrationInfo[] migrations = Flyway.configure()
+        MigrationVersion hardening = hardeningVersion(target);
+        return Arrays.stream(allMigrations(target))
+                .map(MigrationInfo::getVersion)
+                .filter(version -> version != null && version.compareTo(hardening) < 0)
+                .max(Comparator.naturalOrder())
+                .orElseThrow();
+    }
+
+    private static MigrationInfo[] allMigrations(DataSource target) {
+        return Flyway.configure()
                 .dataSource(target)
                 .locations("classpath:db/migration")
                 .load()
                 .info()
                 .all();
-        MigrationVersion hardening = Arrays.stream(migrations)
-                .filter(info -> MIGRATION_DESCRIPTION.equals(info.getDescription()))
-                .map(MigrationInfo::getVersion)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("마이그레이션을 찾지 못했다: " + MIGRATION_DESCRIPTION));
-        return Arrays.stream(migrations)
-                .map(MigrationInfo::getVersion)
-                .filter(version -> version != null && version.compareTo(hardening) < 0)
-                .max(Comparator.naturalOrder())
-                .orElseThrow();
     }
 
     private static void insertProfile(JdbcTemplate jdbc, String eventTypes, String regionCodes) {
