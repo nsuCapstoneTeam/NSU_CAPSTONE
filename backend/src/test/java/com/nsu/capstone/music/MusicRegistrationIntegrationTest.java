@@ -330,6 +330,22 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).containsExactlyElementsOf(store.puts);
     }
 
+    @Test
+    void 다시_제출하면_새_등록증으로_바꾸고_이전_등록증을_지운다() throws Exception {
+        assertThat(submit(artist, musicId, registration(NUMBER, PDF)).statusCode())
+                .isEqualTo(200);
+        Object previous = registrationRow(musicId).get("registration_certificate_key");
+        store.reset();
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        Object current = registrationRow(musicId).get("registration_certificate_key");
+        assertThat(current).isNotEqualTo(previous);
+        assertThat(store.puts).containsExactly((String) current);
+        assertThat(store.deletes).containsExactly((String) previous);
+    }
+
     /** 곡 쓰기 잠금을 거치지 않고 그 곡에 등록번호를 남긴다. */
     private void giveNumber(String song) {
         jdbcTemplate.update(

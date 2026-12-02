@@ -80,6 +80,19 @@ class MusicTable {
                 .isPresent();
     }
 
+    /** 그 곡의 지금 등록증 객체 키 */
+    Optional<ObjectKey> findCertificateKey(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT registration_certificate_key FROM music
+                        WHERE id = :musicId AND artist_id = :artistId AND registration_certificate_key IS NOT NULL
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .query(String.class)
+                .optional()
+                .map(ObjectKey::stored);
+    }
+
     void recordRegistration(MusicTransactions.LockedMusicArtist artist, Registration registration) {
         jdbc.sql("""
                         UPDATE music

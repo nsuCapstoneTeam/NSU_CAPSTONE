@@ -19,4 +19,9 @@ final class ObjectKey {
     static ObjectKey rightsEvidence(UUID id) {
         return new ObjectKey("private/rights-evidence/" + id);
     }
+
+    /** 이 서버가 만들어 DB에 남긴 키 */
+    static ObjectKey stored(String value) {
+        return new ObjectKey(value);
+    }
 }
