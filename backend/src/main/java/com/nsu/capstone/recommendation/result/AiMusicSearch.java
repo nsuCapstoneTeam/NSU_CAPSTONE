@@ -116,11 +116,17 @@ class AiMusicSearch implements AutoCloseable {
         }
     }
 
+    /**
+     * 응답 헤더를 받은 뒤의 읽기 timeout은 본문 스트림이 닫혀 I/O 오류나 파싱 실패로 보인다. 그래서 읽기 기한이 지난 뒤의 실패는 읽기
+     * timeout이다.
+     */
     private Attempt send(WireRequest body, List<EligibleMusic> sent) {
+        long attemptStartedAt = ticker.nanoTime();
         try {
             return exchange(body, sent);
-        } catch (ResourceAccessException failure) {
-            return new Attempt.Failed(classify(failure));
+        } catch (ResourceAccessException | JacksonException failure) {
+            boolean readDeadlinePassed = elapsedSince(attemptStartedAt).compareTo(retryPolicy.readTimeout()) >= 0;
+            return new Attempt.Failed(readDeadlinePassed ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure));
         }
     }
 

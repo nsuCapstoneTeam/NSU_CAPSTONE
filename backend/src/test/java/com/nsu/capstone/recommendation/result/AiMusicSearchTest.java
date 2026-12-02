@@ -210,6 +210,18 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {200, 503})
+    void reportsATimeoutWithoutResendingWhenTheBodyStopsHalfway(int status) {
+        ai.reply(exchange -> FakeAiServer.writeThenStall(exchange, status, "{\"resultVersion\":\"v1\",\"res"));
+        ai.respond(200, ranking(first, second));
+        useShortReadTimeout();
+
+        assertFails(ErrorCode.RECOMMENDATION_TIMEOUT);
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     private void useShortReadTimeout() {
         search.close();
         search = AiMusicSearch.create(new AiSearchProperties(

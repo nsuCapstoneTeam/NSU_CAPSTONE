@@ -48,6 +48,17 @@ final class FakeAiServer implements AutoCloseable {
         replies.add(reply);
     }
 
+    /** 헤더와 본문 앞부분만 보낸 뒤 멈춘다. */
+    static void writeThenStall(HttpExchange exchange, int status, String bodyStart)
+            throws IOException, InterruptedException {
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, 0);
+        OutputStream out = exchange.getResponseBody();
+        out.write(bodyStart.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+        stall();
+    }
+
     /** 시험이 끝나 서버를 닫을 때까지 아무것도 더 보내지 않는다. */
     static void stall() throws InterruptedException {
         Thread.sleep(Duration.ofSeconds(30));
