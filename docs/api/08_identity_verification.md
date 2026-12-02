@@ -2,14 +2,16 @@
 
 ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확인 상태를 보는 API다. 시연 서버에서는 PortOne V2 + NHN KCP 테스트 채널로 테스트 본인확인을 한다.
 
-- 구현 이슈: NSU-105
+- 구현 이슈: NSU-105, NSU-177(요청 제한을 계정별 요청 한도로 옮김)
 - 요구사항: SSOT `AUTH-009`(실명 본인확인은 가입 후 Trust/Verification 책임, 가입·로그인 조건이 아님), `TRUST-142`(v1.18 초안 ③, 팀 확인 전). 시연 서버가 `SANDBOX` 결과의 이름·생년월일·CI를 저장하지 않는 것(§8)은 승인본 `AUTH-009`와 달라 v1.18 초안 ④(팀 확인 전)에 기댄다(ADR 00 "곡 업로드")
-- 결정 기록: [identity_verification/00 MVP 시연 본인확인](../adr/identity_verification/00_mvp_sandbox_identity_verification.md), [identity_verification/01 인증 시도와 본인확인 기록](../adr/identity_verification/01_identity_verification_attempt_and_record.md)
+- 결정 기록: [identity_verification/00 MVP 시연 본인확인](../adr/identity_verification/00_mvp_sandbox_identity_verification.md), [identity_verification/01 인증 시도와 본인확인 기록](../adr/identity_verification/01_identity_verification_attempt_and_record.md), [user_request_limit/00 계정별 요청 한도](../adr/user_request_limit/00_per_account_request_limits.md) 9번(요청 제한)
 - 관련 계약: [01 Trust Profile](./01_trust_profile.md) §4.3 `IDENTITY`·§7, [04 곡 API](./04_music.md) §2.2 검사 2-1·§3.2 검사 6·6-1, [가입 약관·발송 한도](./signup-terms-and-send-limits.md) §1.6
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105). 이 문서의 "실명 본인확인"은 용어집의 실명 본인확인이고, 시연 서버에서는 모두 테스트 본인확인이다. PortOne 문서는 같은 일을 "본인인증"이라 부른다
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
 > 상태: 2026-11-17 NSU-105 설계 세션에서 정했다(설계 리뷰 5회차 approve, ADR 01 "설계 리뷰 회차"). NSU-105는 백엔드만 하고, 화면(§6)은 NSU-149(이성범 님)가 만든다.
+>
+> 2026-12-02 NSU-177: 요청 제한(§3·§9)을 계정별 요청 한도 `IDENTITY_VERIFICATION`으로 옮겼다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 9번). 한도는 연달아 10회, 그 뒤 6분마다 1회이고, 형식이 틀린 경로 값도 1회로 센다. 상태 코드·`code`·`Retry-After` 형식은 그대로라 화면(NSU-149)이 바꿀 것은 없다.
 
 ---
 
@@ -39,7 +41,7 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 - 호출 주체는 ARTIST만이다. EVENT_PARTNER는 세 경로 모두 `403 ACCESS_DENIED`다. 역할은 본문·경로 값을 보기 전에 검사한다.
 - 시연 서버의 공개 쓰기 거절(`403 DEMO_WRITE_NOT_ALLOWED`, 00 §8)에서 시작과 완료는 허용 경로다. 허용 목록 밖 계정도 본인확인을 받을 수 있다(ADR 00 "공개 쓰기").
 - Mock 본인확인을 고르는 경로, 출처를 받는 필드, 환경 값을 알려 주는 경로는 없다.
-- OpenAPI 태그는 "실명 본인확인"이다(00 §10.1). `429` `@ApiResponse`에는 `headers = @Header(name = "Retry-After", …)`로 `Retry-After`(정수, 초)를 적는다. 응답 헤더를 문서에 적는 첫 사례다.
+- OpenAPI 태그는 "실명 본인확인"이다(00 §10.1). `429`(`Retry-After` 헤더, 정수 초)와 `503`의 `RATE_LIMIT_UNAVAILABLE`은 컨트롤러에 손으로 달지 않는다. 요청 한도 애너테이션을 읽는 OpenAPI customizer가 붙인다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 10번). 완료의 `503` 설명에는 `IDENTITY_VERIFICATION_UNAVAILABLE`과 `RATE_LIMIT_UNAVAILABLE`이 함께 있다.
 
 ## 2. 응답 본문
 
@@ -90,8 +92,8 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 | 1 | 토큰 | `401 AUTHENTICATION_REQUIRED` | O | O | O |
 | 1-1 | 시연 공개 쓰기(NSU-158) | 허용 경로라 걸리지 않음 | O | O | - |
 | 2 | 역할 ARTIST | `403 ACCESS_DENIED` | O | O | O |
-| 3 | 경로 `identityVerificationId`가 소문자 16진수 32자(§1). 하이픈 UUID·대문자는 받지 않는다 | `400 INVALID_IDENTITY_VERIFICATION_ID` | - | O | - |
-| 4 | 요청 제한(§9) | `429 TOO_MANY_REQUESTS` + `Retry-After`, Redis 불가면 `503 RATE_LIMIT_UNAVAILABLE` | O | O | - |
+| 3 | 요청 제한(§9) | `429 TOO_MANY_REQUESTS` + `Retry-After`, Redis 불가면 `503 RATE_LIMIT_UNAVAILABLE` | O | O | - |
+| 4 | 경로 `identityVerificationId`가 소문자 16진수 32자(§1). 하이픈 UUID·대문자는 받지 않는다 | `400 INVALID_IDENTITY_VERIFICATION_ID` | - | O | - |
 | 5 | 계정 `ACTIVE` | `403 ACCESS_DENIED` | O | O | - |
 | 6 | (시작) 본인확인을 마친 계정이 아님 | `409 IDENTITY_ALREADY_VERIFIED` | O | - | - |
 | 6 | (완료) 호출자의 시도가 있음 | `404 IDENTITY_VERIFICATION_ATTEMPT_NOT_FOUND` | - | O | - |
@@ -100,8 +102,8 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 | 9 | (완료) 요청이 `expiresAt` 전에 도착함 | `409 IDENTITY_VERIFICATION_ATTEMPT_EXPIRED`(PortOne을 부르지 않음) | - | O | - |
 | 10 | (완료) PortOne 재조회와 채널 판정 | §4.2 | - | O | - |
 
-- 4번은 시도를 만들거나 PortOne을 부르는 모든 일보다 먼저다. 1~3번을 통과한 시작·완료 요청은 모두 1회로 센다(재전송 포함). 거절된 요청(429)은 세지 않는다.
-- 3번 형식 오류는 4번보다 먼저라 세지 않는다. DB도 PortOne도 건드리지 않는다.
+- 3번은 시도를 만들거나 PortOne을 부르는 모든 일보다 먼저다. 1~2번을 통과한 시작·완료 요청은 모두 1회로 센다(재전송 포함). 3번에서 거절된 요청(`429`, `503 RATE_LIMIT_UNAVAILABLE`)은 세지 않는다.
+- 4번 형식 오류는 3번 다음이라 1회로 센다. DB도 PortOne도 건드리지 않는다. 요청 제한은 핸들러보다 먼저 도는 advisor가 세고, 경로 형식은 핸들러 본문이 보기 때문이다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 3·9번). 한도를 다 쓴 계정이 형식이 틀린 값으로 완료하면 `429`다.
 - 다른 회원의 시도 ID는 `404`다. 존재를 드러내지 않는다(00 §8).
 - 상태 조회는 요청 제한 대상이 아니다. 시도도 외부 호출도 만들지 않는다.
 
@@ -120,7 +122,7 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 | 409 | `IDENTITY_VERIFICATION_NOT_COMPLETED` | PortOne에서 아직 끝나지 않음(창을 닫음, 인증 중) | 창에서 마쳤다면 같은 ID로 다시 완료, 아니면 새로 시작 |
 | 422 | `IDENTITY_VERIFICATION_FAILED` | PortOne이 실패로 끝남 | 새로 시작 |
 | 422 | `IDENTITY_VERIFICATION_REJECTED` | PortOne은 확인했지만 설정한 테스트 채널의 결과가 아님 | 다시 해도 같다. "지금은 본인확인을 받을 수 없어요"와 문의 안내 |
-| 429 | `TOO_MANY_REQUESTS` | 계정당 1시간 10회를 넘음 | `Retry-After` 초 뒤 다시 |
+| 429 | `TOO_MANY_REQUESTS` | 시작·완료를 합쳐 계정당 연달아 10회를 넘음. 그 뒤 6분마다 1회가 다시 생긴다(§9) | `Retry-After` 초 뒤 다시 |
 | 503 | `IDENTITY_VERIFICATION_UNAVAILABLE` | PortOne 시간 초과·연결 실패·`5xx`·인증 실패, 읽을 수 없는 응답, 확정 저장의 잠금 대기·문장 실행 시간 초과(3초) | 잠시 뒤 **같은 ID로** 완료를 다시 부름(시도는 그대로 열려 있음) |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | 요청 제한 카운터(Redis)를 쓸 수 없음 | 잠시 뒤 다시. `Retry-After` 없음 |
 
@@ -148,12 +150,12 @@ ARTIST가 마이페이지에서 실명 본인확인을 받고, 자기 본인확�
 ## 5. 멱등·동시성·만료
 
 - **§3의 판정 순서가 이 절과 §10의 모든 보장보다 앞선다.** 아래 보장은 그 보장을 정하는 순서까지 도착한 요청에만 성립한다. 앞 순서에서 끝난 요청은 시도 상태와 관계없이 그 순서의 응답을 받고, 시도와 기록을 바꾸지 않는다.
-  - 4번 요청 제한: `429 TOO_MANY_REQUESTS`(또는 `503 RATE_LIMIT_UNAVAILABLE`). 재전송도 1회로 센다. `Retry-After` 뒤 같은 ID로 다시 보내면 아래 결과를 받는다.
+  - 3번 요청 제한: `429 TOO_MANY_REQUESTS`(또는 `503 RATE_LIMIT_UNAVAILABLE`). 재전송도 1회로 센다. `Retry-After` 뒤 같은 ID로 다시 보내면 아래 결과를 받는다.
   - 5번 계정 상태: `403 ACCESS_DENIED`.
   - 6번 시도 없음·다른 회원의 시도: `404`.
   - 7번 계정이 이미 본인확인을 마침: 어느 시도의 완료든 `200`이다. 그 시도가 실패·거절로 닫혔거나 만료됐어도 같다.
 - 계정이 아직 본인확인을 마치지 않았으면, 같은 시도의 완료를 다시 보낼 때 같은 결과다. 실패·거절한 시도는 같은 `422`, 만료는 같은 `409`이고 PortOne을 다시 부르지 않는다.
-- 같은 시도의 완료가 동시에 여러 번 오면, 4번을 통과한 요청은 모두 `200`이고 기록은 하나다. 동시 요청이 PortOne을 각각 부를 수는 있다(조회는 멱등이다).
+- 같은 시도의 완료가 동시에 여러 번 오면, 3번을 통과한 요청은 모두 `200`이고 기록은 하나다. 동시 요청이 PortOne을 각각 부를 수는 있다(조회는 멱등이다).
 - 한 회원이 시도를 여러 개 열 수 있다(두 번 누름, 창을 닫고 다시 시작). 먼저 확정된 시도 하나만 기록이 된다. 그 뒤 다른 시도의 완료는 판정 7번에서 `200`이다.
 - 만료는 완료 요청이 도착한 시각으로 판정한다. `expiresAt` 전에 도착한 요청은 PortOne 응답이 늦어도 받는다.
 - 기록은 회원당 하나이고 바뀌지 않는다. 본인확인을 무효로 하는 경로는 없다(ADR 00 "운영 단계", Linear "Eligibility와의 전제").
@@ -237,9 +239,11 @@ public final class IdentityName { /* Unicode NFC, 앞뒤 공백 제거, 1~50자,
 
 ## 9. 요청 제한
 
-- 시작과 완료를 합쳐 계정마다 Asia/Seoul 정각 1시간 [시작, 끝) 10회다(ADR 00, 설정값). 넘으면 `429 TOO_MANY_REQUESTS`와 `Retry-After`(창이 끝날 때까지 남은 초, 올림)이고, 시도를 만들지 않고 PortOne을 부르지 않는다.
-- 카운터는 Redis에 있다. 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`로 막고 PortOne을 부르지 않는다(fail-closed, [가입 약관·발송 한도 §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
+- 시작과 완료가 계정별 요청 한도 `IDENTITY_VERIFICATION`을 함께 쓴다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 9번). 계정마다 연달아 10회, 그 뒤 6분마다 1회다(설정값). 평균은 1시간 10회이고, 어떤 1시간에도 20회를 넘지 않는다.
+- 넘으면 `429 TOO_MANY_REQUESTS`와 `Retry-After`(1회가 다시 생길 때까지 남은 초, 올림, 1~360)이고, 시도를 만들지 않고 PortOne을 부르지 않는다. 세는 범위는 §3 3번이다.
+- 카운터는 Redis에 있다. 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`(`Retry-After` 없음)로 막고 PortOne을 부르지 않는다(fail-closed). Redis가 돌아와도 다음 탐침이 성공할 때까지 `503`일 수 있다. 보통 10초 안이고, 연결이 끊긴 장애는 약 40초까지 갈 수 있다. 서버가 뜬 직후 첫 탐침이 끝날 때까지도 `503`이다([가입 약관·발송 한도 §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
 - 상태 조회(`GET`)는 세지 않는다.
+- NSU-177 전에는 Asia/Seoul 정각 1시간 [시작, 끝) 10회였고, `Retry-After`는 창이 끝날 때까지 남은 초(최대 1시간)였다.
 
 ## 10. 테스트 기준
 
@@ -251,8 +255,8 @@ public final class IdentityName { /* Unicode NFC, 앞뒤 공백 제거, 1~50자,
 | PortOne 재조회 요청 경로의 ID가 시작 응답의 32자 값과 같다(하이픈 없음, 40자 이하, 영문·숫자만) | §1, PortOne KCP V2 제약 |
 | Mock 제공자로 성공·실패·취소·만료를 각각 끝까지 확인한다(성공 `200`, 실패 `422 FAILED`, 취소 `409 NOT_COMPLETED` 뒤 같은 ID로 성공, 만료 `409 EXPIRED`) | Linear AC |
 | 다른 회원의 시도 ID, 만료된 시도, 실패·거절로 닫힌 시도로는 기록이 생기지 않고, PortOne을 부르지 않는다 | Linear AC, §3 |
-| 요청 제한 한도를 테스트 설정으로 높이고(예: 시간당 100) 같은 시도의 완료 20건을 동시에 보내면 모두 `200`, 기록 하나다. 한 회원의 두 시도 동시 완료 → 기록 하나 | §5 |
-| 기본 한도(시간당 10)에서 시작 1건 뒤 같은 시도의 완료 20건을 동시에 보내면 정확히 9건이 `200`, 11건이 `429`와 `Retry-After`이고 기록은 하나다. `429`를 받은 요청은 시도·기록을 바꾸지 않는다 | §3·§5·§9 |
+| 요청 제한 한도를 테스트 설정으로 높이고(예: 연달아 100회) 같은 시도의 완료 20건을 동시에 보내면 모두 `200`, 기록 하나다. 한 회원의 두 시도 동시 완료 → 기록 하나 | §5 |
+| 기본 한도(연달아 10회, 6분마다 1회)에서 시작 1건 뒤 같은 시도의 완료 20건을 동시에 보내면 정확히 9건이 `200`, 11건이 `429`와 `Retry-After`이고 기록은 하나다. `429`를 받은 요청은 시도·기록을 바꾸지 않는다 | §3·§5·§9 |
 | 만료 1초 전에 도착한 완료 요청은 PortOne 응답이 2초 걸려도 `200`이다 | §5 |
 | 이미 성공한 시도의 재전송은 같은 `200`이고 PortOne을 다시 부르지 않는다. 본인확인을 마친 계정의 시작은 `409 IDENTITY_ALREADY_VERIFIED`이고 시도가 생기지 않는다 | §3·§5 |
 | 판정 순서 조합 시험: 요청 제한 초과, 계정 `ACTIVE` 아님, 시도 없음·남의 시도, 계정이 이미 확인됨, 시도가 실패·거절로 닫힘, 시도 만료를 조합한 표의 모든 행에서 응답이 §3에서 가장 앞에 걸리는 순서의 응답과 같고, 그 순서보다 뒤의 일(시도·기록 변경, PortOne 호출)이 일어나지 않는다. 예: 실패한 시도 A 뒤 시도 B로 성공한 계정의 A 재전송은 `200` | §3·§5 |
@@ -263,10 +267,11 @@ public final class IdentityName { /* Unicode NFC, 앞뒤 공백 제거, 1~50자,
 | `verifiedCustomer`·`requestedCustomer`·`pgRawResponse`·오류 본문에 고유 문자열을 넣은 응답(받는 TEST, `LIVE`, 채널 값 다름, `FAILED`, `404`·`401`·`500`, 깨진 JSON) 뒤에 그 문자열이 로그(모든 레벨)·예외 메시지와 원인·API 응답·두 테이블·Redis 어디에도 없다 | ADR 00 "테스트 본인확인 결과", Linear AC |
 | 실명·CI·DI 등 이 이슈의 개인정보 이름을 로그 인자로 넘기는 코드는 NSU-146 정적 검사(S2)가 거절하고, 가짜 실명·CI 값이 배포 인코더의 로그 출력 바이트에 없다 | NSU-146 ADR logging/00, ADR 01 Consequences |
 | `SANDBOX` 기록에 이름이 없고, DB가 `SANDBOX` + 이름, 이름 없는 `MOCK`, 같은 회원의 두 번째 기록, 남의 시도를 가리키는 기록을 거절한다 | §8, ADR 01 |
-| 한 계정의 시작·완료를 합친 11번째 요청은 `429`와 `Retry-After`이고, 시도가 생기지 않고 PortOne을 부르지 않는다 | §9, Linear AC |
+| 한 계정의 시작·완료를 합쳐 연달아 11번째 요청은 `429`와 `Retry-After`(고정 시계에서 `360`)이고, 시도가 생기지 않고 PortOne을 부르지 않는다 | §9, Linear AC |
 | Redis를 멈추면 시작·완료가 `503 RATE_LIMIT_UNAVAILABLE`(`Retry-After` 없음)이고 PortOne을 부르지 않는다 | §9 |
+| 옛 설정 `identity-verification.request-limit-per-hour`가 속성 파일·환경 변수 어느 쪽에 남아 있어도 서버가 뜨지 않고, 실패 출력이 새 설정 `user-request-limit.budgets.identity-verification.*`를 알려 준다 | §9, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 9번, Linear AC |
 | EVENT_PARTNER는 세 경로 모두 `403 ACCESS_DENIED`, 토큰 없음은 `401`, `ACTIVE`가 아닌 ARTIST의 시작·완료는 `403` | §1·§3 |
-| 형식이 아닌 경로 값(하이픈 UUID, 대문자, 31·33자, 16진수가 아닌 글자)은 `400 INVALID_IDENTITY_VERIFICATION_ID`이고 요청 제한 카운터가 늘지 않는다 | §1·§3 |
+| 형식이 아닌 경로 값(하이픈 UUID, 대문자, 31·33자, 16진수가 아닌 글자)은 `400 INVALID_IDENTITY_VERIFICATION_ID`이고 요청 제한을 1회 쓴다. 한도를 다 쓴 계정이면 `429`다 | §1·§3 |
 | 상태 조회는 확인 전 `{isVerified: false, verifiedAt: null}`(키 생략 없음), 확인 뒤 `true`와 `+09:00` 시각이다 | §2.1 |
 | `/api/v1/me/identity-verification` 아래 매핑은 이 문서의 세 개뿐이다(Mock을 고르는 경로 없음) | Linear AC |
 | `isVerifiedArtist`는 기록 있는 `ACTIVE` ARTIST만 `true`다. `verifiedArtistsAmong`은 단건 결과의 모음과 같고 빈 입력에는 쿼리를 내지 않는다 | §7 |
@@ -307,7 +312,7 @@ Content-Type: application/json
 
 ```http
 HTTP/1.1 429 Too Many Requests
-Retry-After: 1312
+Retry-After: 312
 Content-Type: application/json
 
 {"code":"TOO_MANY_REQUESTS","message":"요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요."}
@@ -322,3 +327,7 @@ Content-Type: application/json
 | [가입 약관·발송 한도](./signup-terms-and-send-limits.md) §1.1·§3(PR #219 판) | "기본 환경은 2종, `demo` 프로필은 4종" 문장과 그 테스트 기준 두 행. 환경 값을 `app.environment`(`DEMO`만) 하나로 모으므로 모든 서버에서 4종이 필수다(ADR 01 "환경"). NSU-105 PR에서 고쳤다 |
 | `backend/README.md`(PR #219 판) | `SIGNUP_REQUIRED_TERMS` 설명과 `SPRING_PROFILES_ACTIVE=demo` 안내를 4종 필수로 고치고, 새 설정(`APP_ENVIRONMENT` 등) 설명을 더했다(NSU-105 PR) |
 | SSOT·용어집 | 새 용어 "인증 시도"·"본인확인 기록"을 용어집에 더했다(Linear, 2026-11-17) |
+| [00 공통 규칙](./00_conventions.md) §8 | "본인확인 시작·완료(PR #245)는 그 PR이 머지된 뒤 이 장치로 옮긴다" 줄을 지운다. PR #301(NSU-128)도 이 파일을 고쳐, #301이 머지된 뒤 main을 합치고 고친다(NSU-177) |
+| [가입 약관·발송 한도](./signup-terms-and-send-limits.md) §1.6 | 본인확인 행의 근거를 계정별 요청 한도로 바꾸고, 탐침 동안 `503`일 수 있는 막는 한도에 본인확인을 더했다(NSU-177) |
+| `backend/README.md` | 본인확인 한도 설정 안내를 새 설정 키로, 한도 카운터 초기화 안내를 새 키(시간 창 없음, `--account` 또는 `--all-accounts`)로 바꾼다(NSU-177) |
+| [로컬 본인확인 테스트 방법](../portone/테스트하는법.md) §5 | `429` 행의 한도와 카운터를 푸는 방법(NSU-177) |
