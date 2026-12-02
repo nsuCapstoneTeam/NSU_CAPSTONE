@@ -301,6 +301,29 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(errorLines(output)).singleElement().asString().contains("상속된 transaction_timeout이 상한보다 길다");
     }
 
+    @Test
+    void 상속한_트랜잭션_수명이_상한보다_짧으면_그_값을_그대로_둔다() {
+        withRoleTimeout(
+                "30s",
+                () -> assertThat((String) write(scope -> currentTransactionTimeout()))
+                        .isEqualTo("30s"));
+    }
+
+    @Test
+    void 설정한_상한이_지나면_DB가_세션을_끝내고_올린_객체를_지운다() {
+        ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
+
+        assertThatThrownBy(() -> transactions(Duration.ofSeconds(1))
+                        .write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                            scope.lockArtist(artist.getId());
+                            scope.put(uploaded, file(), "audio/mpeg");
+                            return jdbc.sql("SELECT pg_sleep(5)").query().singleRow();
+                        }))
+                .isNotInstanceOf(BusinessException.class);
+
+        assertThat(store.deletes).containsExactly(uploaded.getValue());
+    }
+
     /** 역할 설정은 새 연결에만 적용되므로, 앞뒤로 풀의 연결을 새로 만들게 한다. */
     private void withRoleTimeout(String timeout, Runnable assertion) {
         jdbc.sql("ALTER ROLE CURRENT_USER SET transaction_timeout = '" + timeout + "'")
