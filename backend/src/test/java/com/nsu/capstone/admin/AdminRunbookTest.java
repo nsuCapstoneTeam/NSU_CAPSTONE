@@ -2,8 +2,10 @@ package com.nsu.capstone.admin;
 
 import static com.nsu.capstone.admin.AdminRunbook.quoted;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +30,16 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
 
     private AdminRunbook.Output issue(String login, String digestHex, String days) {
         return runbook.run("키 발급 SQL", Map.of("login", quoted(login), "digest", quoted(digestHex), "days", days));
+    }
+
+    private void insertRecord(String route, UUID requestId, String occurredAt) {
+        jdbcTemplate.update(
+                "INSERT INTO admin_access_records"
+                        + " (id, operator_login, api_key_id, request_id, route, subject_user_id, occurred_at)"
+                        + " SELECT uuidv7(), operator_login, id, ?, ?, NULL, ?::timestamptz FROM admin_api_keys",
+                requestId,
+                route,
+                occurredAt);
     }
 
     @Test
@@ -87,6 +99,15 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
 
         assertThat(output.exitCode()).as(output.stderr()).isZero();
         assertThat(output.stderr()).isEmpty();
+    }
+
+    @Test
+    void 관리자_경로가_아닌_접속기록은_DB가_거절한다() {
+        register("octocat");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+
+        assertThatThrownBy(() -> insertRecord("GET /api/v1/users/me", UUID.randomUUID(), "2026-12-01T10:00:00+09:00"))
+                .hasMessageContaining("ck_admin_access_records_route");
     }
 
     @Test

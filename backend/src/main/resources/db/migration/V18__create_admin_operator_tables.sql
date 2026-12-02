@@ -32,7 +32,8 @@ CREATE TABLE admin_access_records (
     request_id UUID NOT NULL,
     route VARCHAR(200) NOT NULL,                         -- 예: GET /api/admin/v1/artists/{artistId}
     subject_user_id UUID,                                -- 대상 아티스트. 계정 파기 뒤에도 기록을 남기려고 FK를 두지 않는다
-    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL
+    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    CONSTRAINT ck_admin_access_records_route CHECK (route ~ '^(GET|HEAD|POST|PUT|PATCH|DELETE) /api/admin/')
 );
 CREATE INDEX ix_admin_access_records_subject ON admin_access_records (subject_user_id, occurred_at);
 CREATE INDEX ix_admin_access_records_operator ON admin_access_records (operator_login, occurred_at);
