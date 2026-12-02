@@ -2,8 +2,13 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -18,6 +23,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** 추천 API(02). 역할과 소유자는 행사 snapshot이 판정해서 `@PreAuthorize`를 달지 않는다. */
 @RestController
+@ApiResponse(
+        responseCode = "401",
+        description = "AUTHENTICATION_REQUIRED",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+@Tag(name = "추천")
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class RecommendationController {
 
@@ -30,6 +40,31 @@ class RecommendationController {
     @PostMapping("/api/v1/events/{eventId}/recommendations")
     @UserRequestLimit(RequestBudget.RECOMMENDATION)
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "EVENT_ALREADY_STARTED, EVENT_CANCELLED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "RECOMMENDATION_UNAVAILABLE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "504",
+            description = "RECOMMENDATION_TIMEOUT",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public RecommendationResponse generate(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
         return RecommendationResponse.of(
                 recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())));

@@ -213,7 +213,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(28);
+        assertThat(otherApis).hasSize(29);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -270,6 +270,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
         }
+        if (path.endsWith("/recommendations")) {
+            return "추천";
+        }
         return "행사";
     }
 
@@ -300,6 +303,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules            | 201 | ArtistScheduleListResponse
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 200 | ArtistScheduleResponse
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 204 | ''
+        post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
         """)
     @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
@@ -337,6 +341,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules
         put    | /api/v1/me/artist-schedules/{artistScheduleId}
         delete | /api/v1/me/artist-schedules/{artistScheduleId}
+        post   | /api/v1/events/{eventId}/recommendations
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -373,6 +378,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;404=ARTIST_SCHEDULE_NOT_FOUND;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
+        post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
         """)
     @DisplayName(
             "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정 쓰기 API의 오류 상태와 code를 계약(03 §9, 06 §10, 08 §4, 09 §4.1, 11 §4)대로 적는다")
@@ -715,6 +721,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events
         put    | /api/v1/me/event-partner-profile
         delete | /api/v1/me/external-accounts/{externalAccountId}
+        post   | /api/v1/events/{eventId}/recommendations
         """)
     @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
     void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {
