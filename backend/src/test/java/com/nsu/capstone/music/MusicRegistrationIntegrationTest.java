@@ -173,6 +173,15 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertRejected(response, 404, "MUSIC_NOT_FOUND");
     }
 
+    @Test
+    void 중단된_곡의_등록_정보_제출은_409_MUSIC_RIGHTS_SUSPENDED다() throws Exception {
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", UUID.fromString(musicId));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 409, "MUSIC_RIGHTS_SUSPENDED");
+    }
+
     private void assertRejected(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo(code);

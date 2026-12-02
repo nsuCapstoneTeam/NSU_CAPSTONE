@@ -47,6 +47,7 @@ class CopyrightRegistrations {
         UUID songId = song.view().musicId();
         RegistrationForm form = RegistrationForm.parse(parts.read());
         RegistryMatchIdentity.Named identity = namedIdentity(artistId);
+        requireNotSuspended(song);
         EvidenceFormat format = certificateFormat(form.certificate());
         RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
         Deadline deadline = Deadline.in(writeWait);
@@ -86,6 +87,12 @@ class CopyrightRegistrations {
                 throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
             }
         };
+    }
+
+    private static void requireNotSuspended(MusicTable.OwnSong song) {
+        if (song.view().rights().isSuspended()) {
+            throw new BusinessException(ErrorCode.MUSIC_RIGHTS_SUSPENDED);
+        }
     }
 
     private void requireActiveArtist(UUID artistId) {
