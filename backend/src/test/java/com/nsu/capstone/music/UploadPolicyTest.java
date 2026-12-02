@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.global.exception.ErrorCode;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +32,32 @@ class UploadPolicyTest {
     void 길이가_범위_밖이면_거절한다(long micros) {
         assertThat(policy.contentVerdict(Optional.of(new AudioFacts(AudioFormat.MP3, micros)), List.of()))
                 .isEqualTo(new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE));
+    }
+
+    @Test
+    void 통과한_이용허락서를_저장할_값으로_담는다() {
+        AudioFacts audio = new AudioFacts(AudioFormat.MP3, 58_000_000);
+        IncomingFile pdf = sized(100);
+        IncomingFile png = sized(MAX_LICENSE_BYTES);
+
+        ContentVerdict verdict = policy.contentVerdict(
+                Optional.of(audio),
+                List.of(license(pdf, "aa", EvidenceFormat.PDF), license(png, "bb", EvidenceFormat.PNG)));
+
+        assertThat(verdict)
+                .isEqualTo(new ContentVerdict.Accepted(
+                        audio,
+                        List.of(
+                                new ContentVerdict.License(pdf, new Sha256("aa"), EvidenceFormat.PDF),
+                                new ContentVerdict.License(png, new Sha256("bb"), EvidenceFormat.PNG))));
+    }
+
+    private static IncomingFile sized(long size) {
+        return new IncomingFile(size, InputStream::nullInputStream);
+    }
+
+    private static MeasuredLicense license(IncomingFile file, String hash, EvidenceFormat format) {
+        return new MeasuredLicense(file, new Sha256(hash), Optional.ofNullable(format));
     }
 
     @Test

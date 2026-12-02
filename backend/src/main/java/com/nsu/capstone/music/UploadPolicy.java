@@ -24,6 +24,11 @@ final class UploadPolicy {
         if (duration.compareTo(minDuration) < 0 || duration.compareTo(maxDuration) > 0) {
             return new ContentVerdict.Rejected(ErrorCode.AUDIO_DURATION_OUT_OF_RANGE);
         }
-        return new ContentVerdict.Accepted(facts, List.of());
+        return new ContentVerdict.Accepted(
+                facts,
+                licenses.stream()
+                        .map(license -> new ContentVerdict.License(
+                                license.file(), license.sha256(), license.format().orElseThrow()))
+                        .toList());
     }
 }
