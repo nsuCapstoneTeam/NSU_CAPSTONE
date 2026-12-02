@@ -32,6 +32,8 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -43,6 +45,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -111,7 +114,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 Duration.ofSeconds(10),
                 Duration.ofSeconds(60),
                 Duration.ofSeconds(180),
-                Duration.ofSeconds(30),
+                Duration.ofSeconds(5),
                 100));
     }
 
@@ -575,6 +578,48 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             });
         }
         assertThat(savedResults()).isEqualTo(1);
+    }
+
+
+    /** 연결 풀이 바닥나면 재확인은 연결을 기다린다. 그 대기가 재확인 한도를 넘으면 생성의 전체 마감을 지킬 수 없다. */
+    @Test
+    void answersWithinTheRecheckLimitWhenTheConnectionPoolIsExhausted() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+        List<Connection> borrowed = new CopyOnWriteArrayList<>();
+        AI.reply(exchange -> {
+            borrowAll(pool, borrowed);
+            FakeAiServer.write(exchange, 503, RETRYABLE_ERROR);
+        });
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        long startedAt = System.nanoTime();
+        try {
+            generate(eventId)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+        } finally {
+            for (Connection connection : borrowed) {
+                connection.close();
+            }
+        }
+
+        // 재확인 한도 5초보다 길고, 연결 대기 상한(Hikari 기본 30초)보다 짧다.
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(20));
+        assertThat(AI.requests()).hasSize(1);
+        assertThat(savedResults()).isZero();
+    }
+
+    private static void borrowAll(HikariDataSource pool, List<Connection> borrowed) throws IOException {
+        try {
+            while (borrowed.size() < pool.getMaximumPoolSize()) {
+                borrowed.add(pool.getConnection());
+            }
+        } catch (SQLException failed) {
+            throw new IOException("연결 풀을 비우지 못했다", failed);
+        }
     }
 
 
