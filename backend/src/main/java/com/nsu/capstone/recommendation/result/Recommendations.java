@@ -56,10 +56,18 @@ class Recommendations {
         if (eligible.isEmpty()) {
             return Ranking.empty();
         }
+        requireDistinctSongs(eligible);
         SearchQuery query = mappingGate
                 .admit(keyphrase)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
         return aiSearch.search(query, eligible, limit -> true);
+    }
+
+    /** 곡 읽기의 결함이다. 그대로 보내면 AI 응답 검사가 엉뚱한 원인으로 실패한다. */
+    private static void requireDistinctSongs(List<EligibleMusic> eligible) {
+        if (eligible.stream().map(EligibleMusic::musicId).distinct().count() != eligible.size()) {
+            throw new IllegalStateException("추천 후보에 같은 곡이 두 번 있다");
+        }
     }
 
     private StoredResult save(ResultDraft draft) {

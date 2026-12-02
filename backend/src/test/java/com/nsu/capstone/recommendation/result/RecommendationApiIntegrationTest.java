@@ -185,6 +185,22 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(savedResults()).isZero();
     }
 
+    @Test
+    void failsWithoutCallingTheAiWhenTheCatalogReturnsASongTwice() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        when(catalog.activeCandidates()).thenReturn(List.of(candidates.get(musicId), candidates.get(musicId)));
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        generate(eventId)
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+
+        assertThat(AI.requests()).isEmpty();
+        assertThat(savedResults()).isZero();
+    }
+
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(partner)));
