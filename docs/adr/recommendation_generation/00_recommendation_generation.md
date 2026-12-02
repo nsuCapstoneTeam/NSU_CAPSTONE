@@ -21,7 +21,7 @@
 | 2 | 모듈 경계 | `com.nsu.capstone.recommendation.result` 한 패키지, public 타입 0개. 진입점은 `Recommendations.generate(eventId, callerId)` 하나다. NSU-86·87은 같은 클래스에 메서드를 하나씩 더한다 | architect 합성(교차 심판 Codex), §3 |
 | 3 | 경로와 검사 순서 | `@PreAuthorize`를 달지 않는다. `404`·`403`·`409`는 행사 snapshot이 판정한다. `eventId`는 문자열로 받아 소문자 UUID만 받는다(`400 INVALID_EVENT_ID`) | 02 §5(ARTIST도 PUBLIC `403`·PRIVATE `404`), 00 §8, `EventController`의 PUT·DELETE 선례 |
 | 4 | 계정별 요청 한도 | 새 한도 `RECOMMENDATION`: 연달아 5건, 3분마다 1건, 어떤 1시간에도 25건. Redis를 쓸 수 없으면 `REJECT`(`503 RATE_LIMIT_UNAVAILABLE`). 생성 횟수(02 §5.2, 이 PR)보다 먼저 본다 | user_request_limit/00 Decision("`REJECT`: 요청마다 외부 비용이 들거나 어차피 Redis가 필요한 요청"), 같은 ADR "구현 범위와 순서"의 추천 생성 줄, §5 |
-| 5 | 흐름과 트랜잭션 | 바깥 트랜잭션이 없다. AI는 트랜잭션 밖에서 요청 스레드로 부른다. 저장만 `TransactionTemplate` 하나(첫 문장 `lock_timeout` 3초)이고, 응답 조립은 커밋 뒤다 | `EligibilityFilter` Javadoc, `EventRowLockIntegrationTest`, `EventRegistrationService` 선례, §4 |
+| 5 | 흐름과 트랜잭션 | 바깥 트랜잭션이 없다. AI는 트랜잭션 밖에서 요청 스레드로 부른다. 저장만 `TransactionTemplate` 하나(첫 문장 `SET LOCAL lock_timeout = '3s'`)이고, 응답 조립은 커밋 뒤다 | `EligibilityFilter` Javadoc, `EventRowLockIntegrationTest`, `EventRegistrationService` 선례, §4 |
 | 6 | 매핑 미검증 | Eligibility를 통과한 곡이 있을 때만 관문을 본다. 미검증이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다. 저장하지 않고 횟수에 넣지 않으며 `WARN` 한 줄을 남긴다. 통과 0곡이면 매핑과 관계없이 `201 []`을 저장한다 | recommendation_search_input/00 결정 6, 02 §1.0·§5, 010, §6 |
 | 7 | AI client | `RestClient.builder()`를 직접 쓰고 `JdkClientHttpRequestFactory`와 `RequestIdInterceptor`만 붙인다. 주소는 환경변수 `RECOMMENDATION_AI_BASE_URL`(기본값 없음)이고, timeout은 임시 설정값(`shortcut:`)이다 | logging/00 Decision 10, NSU-161 선례, 010 Contract, §7 |
 | 8 | 재시도 | 최대 1회다. 오류 본문의 `retryable`이 1차 기준이다. 첫 전송부터 재는 전체 마감 하나 안에서만 다시 보낸다. 읽기 timeout은 다시 보내지 않고 `504`다 | 010(최대 1회, `retryable` 1차 기준, 전체 마감), §7.2(읽기 timeout·연결 실패·본문 없는 `502`·`504`는 010에 없어 Spring이 정했다) |
@@ -256,13 +256,13 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 
 ### 4.2 저장 트랜잭션
 
-1. `SELECT set_config('lock_timeout', '3s', true)`: 이 트랜잭션 안에서만 걸린다(`SET LOCAL`과 같다). NSU-155 규칙(`SET LOCAL`만, 5초 이하)을 따른다.
+1. `SET LOCAL lock_timeout = '3s'`: 이 트랜잭션 안에서만 걸린다. NSU-155 규칙(`SET LOCAL`만, 5초 이하)을 따른다. `set_config('lock_timeout', …)`은 쓰지 않는다. #316(NSU-155)의 `DatabaseTimeoutRules`가 그 호출을 정해진 파일에만 허용하기 때문이다(impl-nsu-63, 2026-12-03).
 2. 횟수 재확인(이 PR): 같은 사용자의 advisory xact lock을 잡고 1분·5회를 다시 센다. 넘으면 `429`이고 저장하지 않는다(03 §8.4: 행사가 취소·삭제됐어도 이 응답이 먼저다). 이 잠금 대기에도 3초가 걸린다.
 3. 재확인(G6): `catalog.facts(ranking.musicIds())`를 한 번 읽고 `ranking.retainActive(facts)`로 삭제됐거나 현재 ACTIVE revision이 보낸 것과 다른 곡을 뺀다. 순서를 지킨 채 rank를 다시 매긴다(02 §1.2). 02 §1.2의 "호출 중 바뀐 곡"은 이 읽기 기준이다.
 4. `created_at = clock.instant()`(G1). AI 대기 시간이 1분 간격 계산에 섞이지 않는다.
 5. 머리 1행과 곡 행을 INSERT한다.
 6. 같은 트랜잭션에서 `currentFingerprint(eventId, callerId)`로 행사의 삭제 여부를 한 번 읽는다(`EventAccess.load(…, VIEW)`, 잠금 없음). 삭제됐으면 커밋한 뒤 `404 EVENT_NOT_FOUND`다. 02 §1과 03 §8.4의 "저장 시점의 행사 상태"는 이 읽기다. 커밋 뒤에 행사가 삭제되면 생성 응답은 `201`이다.
-6. 커밋한다. `55P03`(잠금 대기 초과)이면 `503 RECOMMENDATION_UNAVAILABLE`이고 저장하지 않는다.
+7. 커밋한다. `55P03`(잠금 대기 초과)이면 `503 RECOMMENDATION_UNAVAILABLE`이고 저장하지 않는다.
 
 - 행사 상태는 다시 검사하지 않는다. 03 §8.4는 "결과는 저장하고, 응답만 저장 시점의 행사 상태에 맞춘다"고 정했다. 결과를 버리면 생성 중 삭제를 되풀이해 하루 5회를 피할 수 있기 때문이다.
 - 3번의 읽기 뒤 커밋 전에 바뀐 곡은 저장 행에 옛 revision으로 남는다. 잠금 없는 `READ COMMITTED`에서 완전한 원자성은 없고, 곡 쪽 잠금에 참여하면 업로드와 추천이 서로 기다린다. 이 경우는 응답 조립의 제외·`MUSIC_REVISED` 규칙(02 §4.2)이 처리한다(교차 심판 지적, G6).
@@ -333,6 +333,8 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 헤더 | `X-Request-Id`(`RequestIdInterceptor`) | logging/00. 017의 요청 ID 항목은 미합의다 |
 | client 생성 | 모듈 설정에서 `RestClient.builder()`로 만든다. `RestClient.Builder` 빈을 등록하지도 주입받지도 않는다 | `IdentityVerificationConfig` 선례. 빌더 빈이 기본 후보가 되면 Boot의 기본 빌더가 빠진다(NSU-161, `ExternalAccountConfig` 주석) |
 | 요청 팩토리 | `JdkClientHttpRequestFactory`. 연결 timeout은 `HttpClient`에, 읽기 timeout은 팩토리에 둔다 | Spring Framework 7(Context7 확인) |
+| HTTP 버전 | `HttpClient`를 `HTTP_1_1`로 고정한다 | JDK 기본값(`HTTP_2`)은 `http` 주소에 `Upgrade: h2c`를 붙인다. AI 서버(uvicorn)는 HTTP/2를 받지 않고, 업그레이드 요청을 실서버로 확인하지 않았다. 가짜 서버 테스트로는 드러나지 않는다. 호출량이 적어 `https`의 HTTP/2 다중화를 잃어도 영향이 작다(backend-verify, 2026-12-03) |
+| 응답 본문 상한 | 1 MiB(코드 상수, `shortcut:`). 상한 + 1바이트까지만 읽는다. 넘으면 성공 응답은 §8 위반(`503` + `ERROR`), 오류 응답은 `code = UNKNOWN`·`retryable` 없음으로 분류한다(§7.2 표의 그 줄을 따른다) | 100곡 응답은 수십 KB이고 `details`는 `null`만 받는다(§8 8번). 상한 없는 `readAllBytes()`는 힙을 고갈시킬 수 있다(backend-verify, 보안 리뷰 L1). `details`에 값이 생기면 다시 본다 |
 | 스레드 | 요청 스레드에서 동기로 부른다. 별도 실행기를 두지 않는다 | 010 "Spring은 AI를 동기로 호출하고 timeout을 두며" |
 | 설정 | `AiSearchProperties`(`@ConfigurationProperties("recommendation.ai")`). `config/recommendation-ai.properties`를 모듈 설정의 `@PropertySource`로 읽는다 | `IdentityVerificationConfig` 선례 |
 | 주소 | `recommendation.ai.base-url=${RECOMMENDATION_AI_BASE_URL}`, 기본값 없음. 절대 `http`·`https` URI이고 경로·쿼리가 없어야 서버가 뜬다. `https` 강제는 017 C12(서비스 인증·네트워크) 뒤로 미룬다(`shortcut:`) | `identity-verification.properties`의 기본값 없는 환경변수 선례, 017 C12 |
@@ -925,6 +927,9 @@ NSU-63은 Spring과 AI 서버의 추천 연동이다. 접수에서 지휘 세션
 - 한 경로에 한도가 둘이라 `429`가 연달아 날 수 있다. 화면 동작은 같다(user_request_limit/00 Rationale 7).
 - `artist.profileImageUrl`은 프로필 이미지 저장소가 생길 때까지 `null`이다.
 - PR-A는 NSU-89 머지 뒤에 머지한다.
+- DB 문장 timeout이 없고(#316에서 다룬다), 연결 획득 대기가 Hikari 기본 30초라(NSU-175) 수집 스냅숏과 저장 트랜잭션은 AI 전체 마감보다 오래 걸릴 수 있다. 마감 예산은 첫 전송 뒤의 대기만 자르고, 재확인만 `Future.get`으로 자른다(§7.2). 기존 DB 설정이라 이 PR에서 바꾸지 않는다.
+- AI 호출에 서버 전체의 재시도 예산과 동시 호출 상한이 없다. AI가 느려지면 요청 스레드가 읽기 timeout만큼 묶인다. 호출 수는 사용자별 한도(공용 한도, 같은 행사 1분, 하루 5회)와 NSU-88 잠금만 줄인다. 호출량을 측정하면 다시 본다.
+- 연결이 거부되면 JDK `HttpClient`가 한 시도 안에서 연결을 한 번 더 시도할 수 있다. 요청이 AI에 닿지 않은 실패라 같은 요청을 두 번 처리하지 않는다.
 
 ## Excluded
 
@@ -939,6 +944,7 @@ NSU-63은 Spring과 AI 서버의 추천 연동이다. 접수에서 지휘 세션
 | 남은 시간 기반 timeout | 017 C2 미합의 |
 | 공유 `RestClient.Builder` 빈 | NSU-161 |
 | Redis 하루 횟수 카운터 | 02 §5.2: 저장한 결과로 센다 |
+| `Retry-After` 없는 `503` 재전송의 jitter | 재전송은 최대 1회이고, 사용자별 한도와 NSU-88 잠금이 동시 재전송을 줄인다. 넣으면 02 §5.4의 대기 식과 마감 판정 테스트가 무작위 값에 묶인다. 호출량을 측정한 뒤 다시 본다(backend-verify 질문, 2026-12-03) |
 
 ## Reused
 
