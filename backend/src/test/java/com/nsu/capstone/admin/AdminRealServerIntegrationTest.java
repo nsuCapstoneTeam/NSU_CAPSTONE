@@ -8,11 +8,15 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import org.apache.catalina.connector.Connector;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.tomcat.TomcatWebServer;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.TestSocketUtils;
@@ -35,6 +39,9 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
     @LocalServerPort
     private int publicPort;
+
+    @Autowired
+    private ServletWebServerApplicationContext serverContext;
 
     // 서버가 응답하지 않을 때 CI job 제한까지 매달리지 않게 시간 제한을 둔다
     private final HttpClient http =
@@ -100,6 +107,19 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.body()).contains("\"code\":\"INTERNAL_SERVER_ERROR\"");
+    }
+
+    /** Boot는 폼 파싱 상한을 주 커넥터에만 건다. 관리자 커넥터도 00 §12의 상한을 쓴다. */
+    @Test
+    void 두_커넥터의_폼_본문_상한은_64KiB다() {
+        Connector[] connectors = ((TomcatWebServer) serverContext.getWebServer())
+                .getTomcat()
+                .getService()
+                .findConnectors();
+
+        assertThat(connectors)
+                .hasSize(2)
+                .allSatisfy(connector -> assertThat(connector.getMaxPostSize()).isEqualTo(64 * 1024));
     }
 
     /** 컨테이너 수준 오류가 `/error` 재전송에서 401·403으로 바뀌지 않는다(계약 12 §1.4). */

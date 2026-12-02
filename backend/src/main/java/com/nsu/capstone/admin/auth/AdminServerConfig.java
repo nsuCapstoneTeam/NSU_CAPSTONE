@@ -5,6 +5,7 @@ import java.net.UnknownHostException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.catalina.connector.Connector;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.tomcat.autoconfigure.TomcatServerProperties;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -13,14 +14,14 @@ import org.springframework.core.env.Environment;
 
 /** 관리자 포트의 Tomcat 커넥터(ADR admin_system/00 4번). */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AdminServerProperties.class)
+@EnableConfigurationProperties({AdminServerProperties.class, TomcatServerProperties.class})
 @Slf4j
 public class AdminServerConfig {
 
     /** `admin.server.port`가 있을 때만 커넥터를 하나 더한다. `server.port`와 같으면 시작하지 않는다. */
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminConnector(
-            AdminServerProperties admin, Environment environment) {
+            AdminServerProperties admin, TomcatServerProperties tomcat, Environment environment) {
         if (admin.port() == null) {
             return factory -> {};
         }
@@ -35,6 +36,9 @@ public class AdminServerConfig {
             Connector connector = new Connector(TomcatServletWebServerFactory.DEFAULT_PROTOCOL);
             connector.setPort(admin.port());
             connector.setProperty("address", admin.address());
+            // Boot는 폼 파싱 상한을 주 커넥터에만 건다(00 §12, ADR request_body_limit/00 Decision 8)
+            connector.setMaxPostSize(
+                    Math.toIntExact(tomcat.getMaxHttpFormPostSize().toBytes()));
             factory.addAdditionalConnectors(connector);
         };
     }
