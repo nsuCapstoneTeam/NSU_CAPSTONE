@@ -77,19 +77,20 @@ public class EventComments {
     private CommentView doEdit(UUID callerId, UUID commentId, @Nullable String rawBody) {
         writers.require(callerId);
         CommentBody body = CommentBody.parse(rawBody);
-        // 숨은 댓글에 걸린 잠금이 503으로 드러나지 않도록 잠그기 전에 거절한다(10 계약 §7.1)
+        // 숨은 댓글과 남의 댓글에 걸린 잠금이 503으로 드러나지 않도록 잠그기 전에 거절한다(10 계약 §7.1)
         EventComment found =
                 store.find(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         Event event = publicEvent(found.eventId(), callerId, ErrorCode.COMMENT_NOT_FOUND);
-        // 잠그고 다시 읽는다. 겹친 수정·삭제가 끝난 뒤의 값과 비교해야 한다(10 계약 §8.2)
-        EventComment comment =
-                store.findForEdit(commentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
-        if (comment.deletedAt() != null) {
+        if (found.deletedAt() != null) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
-        if (!comment.authorId().equals(callerId)) {
+        if (!found.authorId().equals(callerId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
+        // 잠그고 다시 읽는다. 그 사이 겹친 삭제·수정이 끝난 뒤의 값을 봐야 한다(10 계약 §8.2)
+        EventComment comment = store.findForEdit(commentId)
+                .filter(locked -> locked.deletedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
         EventComment result = comment;
         // 같은 본문이면 아무것도 바꾸지 않는다. editedAt도 그대로다(10 계약 §6)
         if (!body.value().equals(comment.body())) {

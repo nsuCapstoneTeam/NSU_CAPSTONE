@@ -6,8 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.nsu.capstone.event.application.EventAccess;
+import com.nsu.capstone.artist.profile.ArtistProfiles;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.identity.domain.User;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -44,7 +45,7 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
     PlatformTransactionManager transactionManager;
 
     @MockitoSpyBean
-    EventAccess eventAccess;
+    ArtistProfiles artistProfileReader;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -224,6 +225,21 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
         assertThat(bodyOf(id)).isEqualTo("처음");
     }
 
+    @Test
+    void 남의_댓글_행을_다른_연결이_쥐고_있어도_수정은_기다리지_않고_403이다() throws Exception {
+        giveProfile(partner, "김담당", "남서울문화재단");
+        User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
+        String id = createdId(postComment(partner, publicEventId(), "처음"));
+        Timed denied;
+        try (Connection lock = dataSource.getConnection()) {
+            lockComment(lock, id);
+            denied = timed(() -> putComment(other, id, "고침").andReturn());
+        }
+
+        assertRejectedWithoutWaiting(denied, 403, "ACCESS_DENIED");
+        assertThat(bodyOf(id)).isEqualTo("처음");
+    }
+
     private static final String DELETE_SQL = "UPDATE event_comments SET body = NULL, edited_at = NULL,"
             + " deleted_at = '2026-10-18 02:00:00+00' WHERE id = ?::uuid";
 
@@ -308,21 +324,31 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);
         AtomicBoolean first = new AtomicBoolean(true);
-        // 수정은 댓글 행을 잠근 뒤 행사를 읽는다. 첫 호출(수정)만 거기서 멈춘다
+        // 수정은 댓글 행을 잠그고 고친 뒤 작성자 이름을 읽는다. 첫 호출(수정)만 거기서 멈춘다.
+        // 행사 담당자의 쓰기 자격 확인은 아티스트 프로필을 읽지 않아, 이 호출은 잠금 뒤에만 온다
         doAnswer(invocation -> {
-                    Object event = invocation.callRealMethod();
+                    Object names = invocation.callRealMethod();
                     if (first.getAndSet(false)) {
                         locked.countDown();
                         assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
                     }
-                    return event;
+                    return names;
                 })
-                .when(eventAccess)
-                .load(any(), any(), any());
+                .when(artistProfileReader)
+                .findByArtistIds(any());
 
         Future<MvcResult> edit =
                 executor.submit(() -> putComment(partner, rootId, "고침").andReturn());
         assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+        // 수정이 댓글 행을 쥔 자리에서 멈췄는지 먼저 확인한다. 아니면 아래 201은 아무것도 보이지 않는다
+        try (Connection probe = dataSource.getConnection()) {
+            probe.setAutoCommit(false);
+            assertThatThrownBy(() ->
+                            update(probe, "SELECT id FROM event_comments WHERE id = ?::uuid FOR UPDATE NOWAIT", rootId))
+                    .isInstanceOfSatisfying(
+                            SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("55P03"));
+            probe.rollback();
+        }
         Timed reply = timed(() -> postReply(partner, rootId, "답글").andReturn());
         resume.countDown();
 
