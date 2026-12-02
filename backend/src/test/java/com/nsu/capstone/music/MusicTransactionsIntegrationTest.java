@@ -12,8 +12,10 @@ import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,6 +86,23 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(advisoryLockIsFree()).isTrue();
     }
 
+    @Test
+    void 이미_있는_객체라서_저장되지_않은_키는_지우지_않고_실패한다() {
+        ObjectKey first = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey existing = ObjectKey.rightsEvidence(UUID.randomUUID());
+        store.existing.add(existing.getValue());
+
+        assertThatThrownBy(() -> write(scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(first, file(), "audio/mpeg");
+                    scope.put(existing, file(), "application/pdf");
+                    return "unreachable";
+                }))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(store.deletes).containsExactly(first.getValue());
+    }
+
     private boolean advisoryLockIsFree() {
         return jdbc.sql("SELECT pg_try_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))")
                 .param("artistId", artist.getId().toString())
@@ -111,13 +130,15 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
         private final Map<String, RuntimeException> failures = new HashMap<>();
 
+        private final Set<String> existing = new HashSet<>();
+
         @Override
         public boolean put(ObjectKey key, IncomingFile content, String contentType) {
             puts.add(key.getValue());
             if (failures.containsKey(key.getValue())) {
                 throw failures.get(key.getValue());
             }
-            return true;
+            return !existing.contains(key.getValue());
         }
 
         @Override

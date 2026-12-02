@@ -67,7 +67,11 @@ class MusicTransactions {
 
         void put(ObjectKey key, IncomingFile content, String contentType) {
             created.add(key);
-            store.put(key, content, contentType);
+            if (!store.put(key, content, contentType)) {
+                // 이 요청이 만든 객체가 아니므로 롤백 때 지우지 않는다
+                created.remove(key);
+                throw new IllegalStateException("저장하려는 키의 객체가 이미 있다");
+            }
         }
 
         void deleteAfterCommit(ObjectKey key) {
