@@ -1,4 +1,4 @@
-package com.nsu.capstone.identity.verification;
+package com.nsu.capstone.global.alert;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -11,11 +11,15 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.ObjectMapper;
 
+@ExtendWith(OutputCaptureExtension.class)
 class SlackWebhookClientTest {
     @Test
-    void acceptsOnlySuccessfulSlackAcknowledgementAndNeverFollowsRedirects() throws Exception {
+    void acceptsOnlySuccessfulSlackAcknowledgementAndNeverFollowsRedirects(CapturedOutput output) throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var received = new AtomicReference<String>();
         server.createContext("/ok", exchange -> {
@@ -47,7 +51,35 @@ class SlackWebhookClientTest {
                 }
             }
             assertEquals("{\"text\":\"[NSU] count=240 limit=300\"}", received.get());
+            assertFalse(
+                    output.getAll().contains("127.0.0.1:" + server.getAddress().getPort()));
         } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void interruptedSendReturnsFalseAndKeepsTheInterruptStatus() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var release = new CountDownLatch(1);
+        server.createContext("/stalled", exchange -> {
+            try (exchange) {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        try (var client = new SlackWebhookClient(
+                HttpClient.newHttpClient(),
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/stalled"),
+                Duration.ofSeconds(3))) {
+            Thread.currentThread().interrupt();
+            assertFalse(client.send("[NSU] interrupt-test"));
+            assertTrue(Thread.interrupted());
+        } finally {
+            Thread.interrupted();
+            release.countDown();
             server.stop(0);
         }
     }
@@ -85,7 +117,7 @@ class SlackWebhookClientTest {
     }
 
     @Test
-    void totalTimeoutCoversStalledResponseBody() throws Exception {
+    void totalTimeoutCoversStalledResponseBody(CapturedOutput output) throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var received = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -109,6 +141,8 @@ class SlackWebhookClientTest {
             assertFalse(client.send("[NSU] timeout-test"));
             assertEquals(0, received.getCount());
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 2000);
+            assertFalse(
+                    output.getAll().contains("127.0.0.1:" + server.getAddress().getPort()));
         } finally {
             release.countDown();
             server.stop(0);

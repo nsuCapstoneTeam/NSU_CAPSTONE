@@ -1,7 +1,5 @@
-package com.nsu.capstone.identity.verification;
+package com.nsu.capstone.global.alert;
 
-import com.nsu.capstone.identity.verification.config.VerificationAlertProperties;
-import com.nsu.capstone.identity.verification.config.VerificationTimingProperties;
 import jakarta.annotation.PreDestroy;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -18,7 +16,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
-public class SlackWebhookClient implements AutoCloseable {
+class SlackWebhookClient implements OperatorAlertSender, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(SlackWebhookClient.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private final HttpClient client;
@@ -26,12 +24,12 @@ public class SlackWebhookClient implements AutoCloseable {
     private final Duration timeout;
 
     @Autowired
-    public SlackWebhookClient(VerificationAlertProperties properties, VerificationTimingProperties timing) {
+    SlackWebhookClient(OperatorAlertProperties properties) {
         this(
-                HttpClient.newBuilder().connectTimeout(timing.alertTimeout()).build(),
-                properties.webhookUrl().isEmpty() ? null : URI.create(properties.webhookUrl()),
-                timing.alertTimeout());
-        if (!enabled()) log.warn("인증 Slack Webhook이 없어 외부 알림을 보내지 않습니다.");
+                HttpClient.newBuilder().connectTimeout(properties.timeout()).build(),
+                properties.slackWebhookUrl().isEmpty() ? null : URI.create(properties.slackWebhookUrl()),
+                properties.timeout());
+        if (!enabled()) log.warn("운영자 알림 Slack Webhook이 없어 외부 알림을 보내지 않습니다.");
     }
 
     SlackWebhookClient(HttpClient client, URI endpoint, Duration timeout) {
@@ -40,10 +38,12 @@ public class SlackWebhookClient implements AutoCloseable {
         this.timeout = timeout;
     }
 
+    @Override
     public boolean enabled() {
         return endpoint != null;
     }
 
+    @Override
     public boolean send(String text) {
         if (!enabled()) return false;
         String body = JSON.writeValueAsString(Map.of("text", escapeSlackControlCharacters(text)));
@@ -64,6 +64,11 @@ public class SlackWebhookClient implements AutoCloseable {
             pending.cancel(true);
             return false;
         }
+    }
+
+    @Override
+    public Duration timeout() {
+        return timeout;
     }
 
     /** Slack은 평문의 <, >를 멘션·링크 문법으로, &를 entity의 시작으로 읽는다. &를 먼저 바꿔야 두 번 escape하지 않는다. */
