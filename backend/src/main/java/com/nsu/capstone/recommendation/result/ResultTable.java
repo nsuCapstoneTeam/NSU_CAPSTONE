@@ -56,6 +56,18 @@ class ResultTable {
                 .optional();
     }
 
+    /** 그 사용자가 요청해 {@code from}부터 저장된 결과의 수. */
+    int countRequestedSince(UUID requester, Instant from) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM recommendation_results
+                        WHERE requested_by = :requester AND created_at >= :from
+                        """)
+                .param("requester", requester)
+                .param("from", OffsetDateTime.ofInstant(from, ZoneOffset.UTC))
+                .query(Integer.class)
+                .single();
+    }
+
     private void insertHead(ResultDraft draft, Instant createdAt) {
         MusicConditions conditions = draft.conditions();
         jdbc.sql("""

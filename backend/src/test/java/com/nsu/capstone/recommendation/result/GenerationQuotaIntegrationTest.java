@@ -40,6 +40,16 @@ class GenerationQuotaIntegrationTest extends EventIntegrationTestBase {
         assertRefused(eventId, 40);
     }
 
+    @Test
+    void refusesTheSixthResultOfASeoulDayUntilMidnight() throws Exception {
+        UUID eventId = event();
+        for (int hoursAgo = 5; hoursAgo >= 1; hoursAgo--) {
+            stored(eventId, NOW.minus(Duration.ofHours(hoursAgo)));
+        }
+
+        assertRefused(eventId, Duration.ofHours(14).toSeconds());
+    }
+
     private void assertRefused(UUID eventId, long retryAfterSeconds) {
         assertThatThrownBy(() -> quota.check(partner.getId(), eventId))
                 .isInstanceOfSatisfying(BusinessException.class, refused -> {

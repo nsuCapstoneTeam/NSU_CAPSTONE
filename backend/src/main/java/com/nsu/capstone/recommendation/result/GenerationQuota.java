@@ -1,10 +1,12 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,11 +23,24 @@ class GenerationQuota {
     /** AI를 부르기 전의 검사. */
     void check(UUID requester, UUID eventId) {
         Instant now = clock.instant();
-        Duration wait = untilTheEventAllowsAnother(eventId, now);
+        Duration wait = longer(untilTheEventAllowsAnother(eventId, now), untilTheRequesterHasATurn(requester, now));
         if (wait.isPositive()) {
             // 남은 시간을 올림한 초다. 그만큼 기다리면 다시 시도할 수 있다.
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, wait.plusNanos(999_999_999).toSeconds());
         }
+    }
+
+    private Duration untilTheRequesterHasATurn(UUID requester, Instant now) {
+        LocalDate today = LocalDate.ofInstant(now, Event.ZONE);
+        Instant midnight = today.atStartOfDay(Event.ZONE).toInstant();
+        if (results.countRequestedSince(requester, midnight) < limits.dailyLimit()) {
+            return Duration.ZERO;
+        }
+        return Duration.between(now, today.plusDays(1).atStartOfDay(Event.ZONE));
+    }
+
+    private static Duration longer(Duration first, Duration second) {
+        return first.compareTo(second) >= 0 ? first : second;
     }
 
     private Duration untilTheEventAllowsAnother(UUID eventId, Instant now) {
