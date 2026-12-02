@@ -28,7 +28,8 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
     }
 
     Decision afterFailure(Failure failure, int attempt, Duration elapsed) {
-        if (failure instanceof Failure.HttpError error && NEVER_RESENT.contains(error.status())) {
+        if (failure instanceof Failure.HttpError error
+                && (NEVER_RESENT.contains(error.status()) || Boolean.FALSE.equals(error.retryable()))) {
             return new Decision.Unavailable();
         }
         return new Decision.Resend(Duration.ZERO);

@@ -28,6 +28,13 @@ class AiRetryPolicyTest {
                 .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {429, 500, 502, 503})
+    void neverResendsAnErrorMarkedNotRetryable(int status) {
+        assertThat(policy.afterFailure(http(status, false, null), 1, seconds(1)))
+                .isEqualTo(new AiRetryPolicy.Decision.Unavailable());
+    }
+
     private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
         return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
     }
