@@ -11,6 +11,7 @@ import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountExcep
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountFailure;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountProvider;
 import com.nsu.capstone.verification.externalaccount.domain.StaleWork;
+import com.nsu.capstone.verification.externalaccount.domain.YoutubeRefreshBacklog;
 import com.nsu.capstone.verification.externalaccount.provider.PublicIdCheck;
 import com.nsu.capstone.verification.externalaccount.provider.YoutubeGateway;
 import com.nsu.capstone.verification.externalaccount.redis.CandidateCache;
@@ -108,7 +109,8 @@ public class ExternalAccountRefreshJob {
      */
     private void warnIfStalled(Instant now) {
         Optional<Instant> lastSuccess = jobState.lastSuccess();
-        Optional<Instant> oldest = repository.findOldestYoutubeRefreshedAt();
+        YoutubeRefreshBacklog backlog = repository.readYoutubeRefreshBacklog(now.minus(RECHECK_AFTER));
+        Optional<Instant> oldest = backlog.oldestRefreshedAt();
         boolean noRecentSuccess = lastSuccess.isPresent() && lastSuccess.get().isBefore(now.minus(SUCCESS_STALE_AFTER));
         // Redis를 비우면 마지막 성공 기록이 사라져 3일 검사가 꺼진다. 그때는 확인 주기(7일) + 3일을 넘긴 행으로 대신 잡는다
         boolean noRecordAndOverdue =
@@ -119,7 +121,7 @@ public class ExternalAccountRefreshJob {
                     "ExternalAccountRefreshJob이 멈춘 것으로 보인다: 마지막 성공 {}, 가장 오래된 refreshed_at {}, 대상 행 수 {}",
                     lastSuccess.map(Instant::toString).orElse("없음"),
                     oldest.map(Instant::toString).orElse("없음"),
-                    repository.countYoutubeRowsRefreshedBefore(now.minus(RECHECK_AFTER)));
+                    backlog.dueRows());
         }
     }
 
