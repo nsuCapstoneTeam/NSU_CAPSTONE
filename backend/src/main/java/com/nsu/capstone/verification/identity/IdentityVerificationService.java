@@ -55,8 +55,8 @@ class IdentityVerificationService {
                 .orElseGet(IdentityStatus::notVerified);
     }
 
-    IdentityStatus complete(UUID userId, IdentityVerificationId id) {
-        Instant arrivedAt = clock.instant();
+    /** @param arrivedAt 완료 요청이 도착한 시각. 만료 판정과 확정 저장에 쓴다. 요청 한도를 확인하기 전에 읽은 값이어야 한다(계약 08 §3). */
+    IdentityStatus complete(UUID userId, IdentityVerificationId id, Instant arrivedAt) {
         requireActiveAccount(userId);
         IdentityVerificationAttempt attempt = repository
                 .findAttempt(id)

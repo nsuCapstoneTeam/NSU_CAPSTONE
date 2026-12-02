@@ -3,11 +3,14 @@ package com.nsu.capstone.verification.identity;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.trust.profile.application.VerificationSource;
 import java.time.Clock;
+import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
  * 실명 본인확인 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). 컨텍스트의 제공자 빈은 PortOne 구현 하나다.
@@ -45,6 +48,17 @@ class IdentityVerificationConfig {
         IdentityVerificationSettings settings = new IdentityVerificationSettings(
                 properties.portone().storeId(), properties.portone().channelKey(), properties.attemptLifetime());
         return new IdentityVerificationService(repository, provider, nameCipher, clock, ids, settings);
+    }
+
+    /** 완료 요청의 도착 시각을 컨트롤러 인자로 넣는다. 설정 클래스 안의 {@code @Bean}이라 {@code @WebMvcTest} 슬라이스에는 읽히지 않는다. */
+    @Bean
+    WebMvcConfigurer identityVerificationWebMvcConfigurer(Clock clock) {
+        return new WebMvcConfigurer() {
+            @Override
+            public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
+                resolvers.add(new ArrivalTimeArgumentResolver(clock));
+            }
+        };
     }
 
     /** Trust Profile의 CompositeVerificationReader가 모으는 source 중 IDENTITY를 주는 것(08 §7). */

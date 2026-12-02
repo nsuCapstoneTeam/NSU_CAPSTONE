@@ -68,7 +68,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
         clock.set(NOW.plusSeconds(120));
 
-        IdentityStatus status = service.complete(artist.getId(), id);
+        IdentityStatus status = service.complete(artist.getId(), id, clock.instant());
 
         assertThat(status).isEqualTo(IdentityStatus.verifiedAt(NOW.plusSeconds(120)));
         assertThat(provider.lookupCount(id)).isEqualTo(1);
@@ -89,7 +89,8 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         assertThat(repository.findAttempt(id).orElseThrow().status()).isEqualTo(AttemptStatus.PENDING);
         assertThat(repository.findVerification(artist.getId())).isEmpty();
 
-        assertThat(service.complete(artist.getId(), id).isVerified()).isTrue();
+        assertThat(service.complete(artist.getId(), id, clock.instant()).isVerified())
+                .isTrue();
     }
 
     @Test
@@ -132,7 +133,8 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         assertCompletionFails(id, IdentityVerificationReason.IDENTITY_VERIFICATION_UNAVAILABLE);
         assertThat(repository.findAttempt(id).orElseThrow().status()).isEqualTo(AttemptStatus.PENDING);
 
-        assertThat(service.complete(artist.getId(), id).isVerified()).isTrue();
+        assertThat(service.complete(artist.getId(), id, clock.instant()).isVerified())
+                .isTrue();
     }
 
     @Test
@@ -175,7 +177,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         clock.set(arrivedAt);
         provider.onLookup(() -> clock.set(arrivedAt.plusSeconds(2)));
 
-        IdentityStatus status = service.complete(artist.getId(), id);
+        IdentityStatus status = service.complete(artist.getId(), id, clock.instant());
 
         assertThat(status).isEqualTo(IdentityStatus.verifiedAt(arrivedAt.plusSeconds(2)));
         assertThat(repository.findAttempt(id).orElseThrow().status()).isEqualTo(AttemptStatus.VERIFIED);
@@ -185,10 +187,10 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     void 이미_성공한_시도를_다시_보내면_같은_결과를_주고_제공자를_다시_부르지_않는다() {
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
-        IdentityStatus first = service.complete(artist.getId(), id);
+        IdentityStatus first = service.complete(artist.getId(), id, clock.instant());
         clock.set(NOW.plusSeconds(60));
 
-        IdentityStatus again = service.complete(artist.getId(), id);
+        IdentityStatus again = service.complete(artist.getId(), id, clock.instant());
 
         assertThat(again).isEqualTo(first);
         assertThat(provider.lookupCount(id)).isEqualTo(1);
@@ -199,14 +201,14 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationId done = start();
         IdentityVerificationId expired = start();
         provider.script(done, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
-        IdentityStatus verified = service.complete(artist.getId(), done);
+        IdentityStatus verified = service.complete(artist.getId(), done, clock.instant());
         IdentityVerificationId failed = new IdentityVerificationId(insertAttempt(artist, "FAILED"));
         IdentityVerificationId rejected = new IdentityVerificationId(uuidV7Generator.generate());
         insertRawAttempt(rejected, "REJECTED", "CHANNEL_NOT_TEST");
         clock.set(NOW.plus(Duration.ofMinutes(20)));
 
         for (IdentityVerificationId id : java.util.List.of(failed, rejected, expired)) {
-            assertThat(service.complete(artist.getId(), id)).isEqualTo(verified);
+            assertThat(service.complete(artist.getId(), id, clock.instant())).isEqualTo(verified);
             assertThat(provider.lookupCount(id)).isZero();
         }
     }
@@ -215,7 +217,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     void 본인확인을_마친_계정의_시작은_이미_확인됐다고_거절하고_시도를_만들지_않는다() {
         IdentityVerificationId done = start();
         provider.script(done, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
-        service.complete(artist.getId(), done);
+        service.complete(artist.getId(), done, clock.instant());
 
         assertThatThrownBy(() -> service.start(artist.getId()))
                 .isInstanceOfSatisfying(
@@ -252,7 +254,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
         clock.set(NOW.plusSeconds(30));
-        service.complete(artist.getId(), id);
+        service.complete(artist.getId(), id, clock.instant());
         jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
 
         assertThat(service.status(artist.getId())).isEqualTo(IdentityStatus.verifiedAt(NOW.plusSeconds(30)));
@@ -279,7 +281,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
-        assertThatThrownBy(() -> withFailingRepository.complete(artist.getId(), id))
+        assertThatThrownBy(() -> withFailingRepository.complete(artist.getId(), id, clock.instant()))
                 .isInstanceOfSatisfying(
                         IdentityVerificationException.class,
                         exception -> assertThat(exception.getReason())
@@ -305,7 +307,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
-        assertThatThrownBy(() -> withFailingRepository.complete(artist.getId(), id))
+        assertThatThrownBy(() -> withFailingRepository.complete(artist.getId(), id, clock.instant()))
                 .isSameAs(integrity);
     }
 
@@ -326,7 +328,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityName name = IdentityName.of("김동엽");
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.MOCK, name));
 
-        service.complete(artist.getId(), id);
+        service.complete(artist.getId(), id, clock.instant());
 
         StoredVerification stored = repository.findVerification(artist.getId()).orElseThrow();
         assertThat(stored.source()).isEqualTo(IdentitySource.MOCK);
@@ -341,7 +343,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         IdentityVerificationId id = start();
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
 
-        List<Object> results = runConcurrently(20, () -> service.complete(artist.getId(), id));
+        List<Object> results = runConcurrently(20, () -> service.complete(artist.getId(), id, clock.instant()));
 
         assertThat(results).hasSize(20).allSatisfy(result -> assertThat(result).isInstanceOf(IdentityStatus.class));
         assertThat(results.stream()
@@ -361,7 +363,8 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
 
         AtomicInteger turn = new AtomicInteger();
         List<Object> results = runConcurrently(
-                2, () -> service.complete(artist.getId(), turn.getAndIncrement() == 0 ? first : second));
+                2,
+                () -> service.complete(artist.getId(), turn.getAndIncrement() == 0 ? first : second, clock.instant()));
 
         assertThat(results).hasSize(2).allSatisfy(result -> assertThat(result).isInstanceOf(IdentityStatus.class));
         assertThat(verificationCount()).isEqualTo(1);
@@ -403,7 +406,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
 
         Object outcome;
         try {
-            outcome = service.complete(artist.getId(), target);
+            outcome = service.complete(artist.getId(), target, clock.instant());
         } catch (RuntimeException failure) {
             outcome = failure;
         }
@@ -504,7 +507,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
         provider.script(id, new ProviderOutcome.Verified(IdentitySource.MOCK, IdentityName.of("김동엽")));
 
         try (LogCapture logs = new LogCapture()) {
-            service.complete(artist.getId(), id);
+            service.complete(artist.getId(), id, clock.instant());
 
             assertThat(logs.events()).anySatisfy(event -> {
                 assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.INFO);
@@ -528,7 +531,7 @@ class IdentityVerificationServiceIntegrationTest extends IdentityVerificationInt
     }
 
     private void assertCompletionFails(IdentityVerificationId id, IdentityVerificationReason reason) {
-        assertThatThrownBy(() -> service.complete(artist.getId(), id))
+        assertThatThrownBy(() -> service.complete(artist.getId(), id, clock.instant()))
                 .isInstanceOfSatisfying(
                         IdentityVerificationException.class,
                         exception -> assertThat(exception.getReason()).isEqualTo(reason));

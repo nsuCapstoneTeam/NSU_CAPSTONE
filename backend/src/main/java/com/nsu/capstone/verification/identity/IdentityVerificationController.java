@@ -4,11 +4,13 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -117,9 +119,12 @@ class IdentityVerificationController {
             description =
                     "IDENTITY_VERIFICATION_UNAVAILABLE, RATE_LIMIT_UNAVAILABLE. RATE_LIMIT_UNAVAILABLE에는 Retry-After가 없다",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    IdentityStatusResponse complete(@PathVariable String identityVerificationId, @AuthenticationPrincipal Jwt caller) {
+    IdentityStatusResponse complete(
+            @PathVariable String identityVerificationId,
+            @Parameter(hidden = true) @ArrivalTime Instant arrivedAt,
+            @AuthenticationPrincipal Jwt caller) {
         return IdentityStatusResponse.from(service.complete(
-                UUID.fromString(caller.getSubject()), IdentityVerificationId.parse(identityVerificationId)));
+                UUID.fromString(caller.getSubject()), IdentityVerificationId.parse(identityVerificationId), arrivedAt));
     }
 
     /** 서비스가 던진 사유를 계약 08 §4.1의 상태 코드와 code로 바꾼다. 응답 본문은 GlobalExceptionHandler와 같은 모양이다. */

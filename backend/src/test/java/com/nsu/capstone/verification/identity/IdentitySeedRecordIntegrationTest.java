@@ -40,7 +40,7 @@ class IdentitySeedRecordIntegrationTest extends IdentityVerificationApiIntegrati
 
     @Test
     void 아무도_끼어들지_않으면_이번_시도로_만든_MOCK_기록이_남고_0으로_끝난다() {
-        int exitCode = IdentitySeed.createMock(serviceRunning(started -> {}), repository, artist.getId());
+        int exitCode = IdentitySeed.createMock(serviceRunning(started -> {}), repository, clock, artist.getId());
 
         StoredVerification stored = repository.findVerification(artist.getId()).orElseThrow();
         assertThat(exitCode).isZero();
@@ -57,7 +57,7 @@ class IdentitySeedRecordIntegrationTest extends IdentityVerificationApiIntegrati
         int exitCode;
         String logged;
         try (LogCapture logs = new LogCapture()) {
-            exitCode = IdentitySeed.createMock(racing, repository, artist.getId());
+            exitCode = IdentitySeed.createMock(racing, repository, clock, artist.getId());
             logged = logs.everything();
         }
 
@@ -76,7 +76,7 @@ class IdentitySeedRecordIntegrationTest extends IdentityVerificationApiIntegrati
             insertRecord(artist, earlierAttempt[0], "MOCK", new byte[28]);
         });
 
-        int exitCode = IdentitySeed.createMock(racing, repository, artist.getId());
+        int exitCode = IdentitySeed.createMock(racing, repository, clock, artist.getId());
 
         StoredVerification stored = repository.findVerification(artist.getId()).orElseThrow();
         assertThat(exitCode).isEqualTo(3);
@@ -88,7 +88,7 @@ class IdentitySeedRecordIntegrationTest extends IdentityVerificationApiIntegrati
         IdentityVerificationService racing =
                 serviceRunning(started -> insertRecord(artist, started.value(), "SANDBOX", null));
 
-        int exitCode = IdentitySeed.createMock(racing, repository, artist.getId());
+        int exitCode = IdentitySeed.createMock(racing, repository, clock, artist.getId());
 
         StoredVerification stored = repository.findVerification(artist.getId()).orElseThrow();
         assertThat(exitCode).isEqualTo(3);
