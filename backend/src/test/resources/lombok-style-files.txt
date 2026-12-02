@@ -252,3 +252,9 @@ src/main/java/com/nsu/capstone/recommendation/result/Ranking.java
 src/main/java/com/nsu/capstone/recommendation/result/InvalidAiResponseException.java
 src/main/java/com/nsu/capstone/recommendation/result/MusicFacts.java
 src/main/java/com/nsu/capstone/recommendation/result/AiRetryPolicy.java
+src/main/java/com/nsu/capstone/recommendation/result/StoredItem.java
+src/main/java/com/nsu/capstone/recommendation/result/StoredResult.java
+src/main/java/com/nsu/capstone/recommendation/result/CurrentFacts.java
+src/main/java/com/nsu/capstone/recommendation/result/RecommendationView.java
+src/main/java/com/nsu/capstone/recommendation/result/ReasonTemplates.java
+src/main/java/com/nsu/capstone/recommendation/result/AiSearchProperties.java
