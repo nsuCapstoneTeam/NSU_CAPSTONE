@@ -20,6 +20,22 @@ class DatabaseTimeoutOrderTest {
                 "Repo.java | jdbc.sql(\"SET LOCAL lock_timeout = '0s'\") | 0s"
             })
     void 잠금_대기_상한은_1ms_이상_5초_이하다(String file, String content, String value) {
+        assertSingleViolation(file, content, value);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "V99__a.sql | SET LOCAL statement_timeout = '16s'; | 16s",
+                "V99__a.sql | SET LOCAL statement_timeout = '0s'; | 0s"
+            })
+    void 문장_상한은_1ms_이상_응답_대기_상한의_절반_이하다(String file, String content, String value) {
+        assertSingleViolation(file, content, value);
+    }
+
+    private static void assertSingleViolation(String file, String content, String value) {
         assertThat(DatabaseTimeoutRules.violations(file, content))
                 .singleElement()
                 .asString()

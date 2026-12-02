@@ -11,8 +11,11 @@ final class DatabaseTimeoutRules {
 
     private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
 
+    /** 마이그레이션과 코드가 올릴 수 있는 가장 긴 문장 상한. 응답 대기 상한(30초)의 절반이다. */
+    static final Duration MAX_STATEMENT_TIMEOUT = Duration.ofSeconds(15);
+
     private static final Pattern LOCAL_SET =
-            Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout)\\s*=\\s*'([^']*)'");
+            Pattern.compile("(?i)\\bSET\\s+LOCAL\\s+(lock_timeout|statement_timeout)\\s*=\\s*'([^']*)'");
 
     private static final Pattern VALUE = Pattern.compile("(\\d+)(ms|s)");
 
@@ -23,7 +26,10 @@ final class DatabaseTimeoutRules {
         List<String> violations = new ArrayList<>();
         Matcher set = LOCAL_SET.matcher(content);
         while (set.find()) {
-            requireRange(violations, file, set.group(1), set.group(2), DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT);
+            Duration max = set.group(1).equalsIgnoreCase("lock_timeout")
+                    ? DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT
+                    : MAX_STATEMENT_TIMEOUT;
+            requireRange(violations, file, set.group(1), set.group(2), max);
         }
         return violations;
     }
