@@ -129,6 +129,15 @@ class UploadFormTest {
         assertRejected(parts(texts), ErrorCode.VALIDATION_ERROR);
     }
 
+    @Test
+    void 지금_버전이_아닌_동의_문구는_다른_신고보다_먼저_거절한다() {
+        Map<String, String> texts = texts();
+        texts.put("rightsWarrantyVersion", "v2");
+        texts.put("isCover", "true");
+
+        assertRejected(parts(texts), ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+    }
+
     private static void assertRejected(List<FormPart> parts, ErrorCode error) {
         assertThatThrownBy(() -> UploadForm.parse(parts, RULES))
                 .isInstanceOfSatisfying(

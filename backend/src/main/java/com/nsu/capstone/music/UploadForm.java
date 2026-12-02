@@ -59,7 +59,11 @@ record UploadForm(IncomingFile file, MusicTitle title, RightsDeclaration rights,
         if ((!rights.hasThirdPartyRights() && !licenses.isEmpty()) || licenses.size() > rules.maxLicenseFiles()) {
             throw invalid();
         }
-        return new UploadForm(file, MusicTitle.of(texts.get("title")), rights, List.copyOf(licenses));
+        MusicTitle title = MusicTitle.of(texts.get("title"));
+        if (!rights.rightsWarrantyVersion().equals(rules.warrantyVersion())) {
+            throw new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+        }
+        return new UploadForm(file, title, rights, List.copyOf(licenses));
     }
 
     private static boolean flag(Map<String, String> texts, String name) {
