@@ -434,6 +434,26 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         assertThat(verificationsOf(artist)).containsExactly("IDENTITY:null", "COPYRIGHT:DEMO");
     }
 
+    @Test
+    void 신고가_없는_시연_시드_곡도_등록하면_COPYRIGHT_DEMO가_생기고_신고_칸은_null이다() throws Exception {
+        jdbcTemplate.update(
+                "UPDATE music SET rights_basis = 'DEMO_SEED', is_cover = NULL, is_own_composition = NULL,"
+                        + " has_third_party_rights = NULL, is_collectively_managed = NULL,"
+                        + " rights_warranty_version = NULL, rights_warranted_at = NULL WHERE id = ?",
+                UUID.fromString(musicId));
+        assertThat(verificationsOf(artist)).noneMatch(item -> item.startsWith("COPYRIGHT"));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode song = JSON.readTree(response.body());
+        assertThat(song.path("rights").path("basis").asString()).isEqualTo("DEMO_SEED");
+        assertThat(List.of("isCover", "isOwnComposition", "hasThirdPartyRights", "isCollectivelyManaged"))
+                .allSatisfy(
+                        field -> assertThat(song.get(field).isNull()).as(field).isTrue());
+        assertThat(verificationsOf(artist)).containsExactly("IDENTITY:null", "COPYRIGHT:DEMO");
+    }
+
     /** 본인이 보는 Trust Profile의 verifications를 "type:provider"로 편 것 */
     private List<String> verificationsOf(User owner) throws Exception {
         String body = mockMvc.perform(get("/api/v1/artists/{artistId}/trust-profile", owner.getId())
