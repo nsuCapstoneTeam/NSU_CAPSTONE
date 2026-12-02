@@ -34,13 +34,23 @@ record AiRetryPolicy(Duration connectTimeout, Duration readTimeout, Duration tot
         if (attempt > 1 || !mayResend(failure)) {
             return new Decision.Unavailable();
         }
-        return new Decision.Resend(requestedWait(failure));
+        Duration wait = requestedWait(failure);
+        // 남은 시간에서 빼고 비교한다. Retry-After는 AI가 준 값이라 더하면 넘칠 수 있다.
+        Duration spare = totalTimeout.minus(elapsed).minus(recheckTimeout).minus(attemptTimeout());
+        if (wait.compareTo(spare) > 0) {
+            return new Decision.Unavailable();
+        }
+        return new Decision.Resend(wait);
     }
 
     private static Duration requestedWait(Failure failure) {
         return failure instanceof Failure.HttpError error && error.retryAfter() != null
                 ? error.retryAfter()
                 : Duration.ZERO;
+    }
+
+    private Duration attemptTimeout() {
+        return connectTimeout.plus(readTimeout);
     }
 
     private static boolean mayResend(Failure failure) {

@@ -76,6 +76,24 @@ class AiRetryPolicyTest {
                 .isEqualTo(new AiRetryPolicy.Decision.Resend(seconds(8)));
     }
 
+    @Test
+    void resendsOnlyWhenWaitingRecheckingAndSendingStillFitTheDeadline() {
+        AiRetryPolicy.Decision unavailable = new AiRetryPolicy.Decision.Unavailable();
+
+        assertThat(policy.afterFailure(http(503, true, null), 1, seconds(11)))
+                .isEqualTo(new AiRetryPolicy.Decision.Resend(Duration.ZERO));
+        assertThat(policy.afterFailure(http(503, true, null), 1, seconds(11).plusMillis(1)))
+                .isEqualTo(unavailable);
+        assertThat(policy.afterFailure(new AiRetryPolicy.Failure.ConnectFailed(), 1, seconds(11).plusMillis(1)))
+                .isEqualTo(unavailable);
+        assertThat(policy.afterFailure(http(429, true, seconds(8)), 1, seconds(3)))
+                .isEqualTo(new AiRetryPolicy.Decision.Resend(seconds(8)));
+        assertThat(policy.afterFailure(http(429, true, seconds(8)), 1, seconds(3).plusMillis(1)))
+                .isEqualTo(unavailable);
+        assertThat(policy.afterFailure(http(429, true, Duration.ofSeconds(Long.MAX_VALUE)), 1, seconds(1)))
+                .isEqualTo(unavailable);
+    }
+
     private static AiRetryPolicy.Failure http(int status, Boolean retryable, Duration retryAfter) {
         return new AiRetryPolicy.Failure.HttpError(status, retryable, retryAfter);
     }
