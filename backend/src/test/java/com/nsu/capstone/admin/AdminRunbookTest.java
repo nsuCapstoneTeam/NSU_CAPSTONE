@@ -262,6 +262,29 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
     }
 
     @Test
+    void 예시_값을_바꾸지_않고_실행하면_DB가_거절하거나_아무것도_바꾸지_않는다() {
+        register("octocat");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+        String before = operatorAndKeyRows();
+
+        runbook.run("운영자 등록 SQL", Map.of());
+        runbook.run("키 발급 SQL", Map.of());
+        AdminRunbook.Output exampleDigest = runbook.run("키 발급 SQL", Map.of("login", quoted("octocat")));
+        runbook.run("키 폐기 SQL", Map.of());
+        runbook.run("운영자 비활성화 SQL", Map.of());
+
+        assertThat(operatorAndKeyRows()).isEqualTo(before);
+        assertThat(exampleDigest.exitCode()).as(exampleDigest.stdout()).isNotZero();
+    }
+
+    private String operatorAndKeyRows() {
+        return jdbcTemplate.queryForObject(
+                "SELECT (SELECT string_agg(o::text, ';' ORDER BY o.login) FROM admin_operators o) || ' | '"
+                        + " || (SELECT string_agg(k::text, ';' ORDER BY k.id) FROM admin_api_keys k)",
+                String.class);
+    }
+
+    @Test
     void 운영자_등록_SQL은_운영자를_등록한다() {
         AdminRunbook.Output output = runbook.run("운영자 등록 SQL", Map.of("login", quoted("octocat")));
 
