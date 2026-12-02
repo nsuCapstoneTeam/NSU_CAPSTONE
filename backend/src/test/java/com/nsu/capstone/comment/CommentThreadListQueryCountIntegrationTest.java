@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -25,13 +26,16 @@ class CommentThreadListQueryCountIntegrationTest extends CommentIntegrationTestB
     private static final Set<String> STATEMENT_METHODS = Set.of("prepareStatement", "prepareCall", "createStatement");
 
     @Test
-    void 스레드_목록_한_쪽의_SQL_수는_항목_하나일_때와_스무_개_작성자_스무_명일_때가_같다() throws Exception {
+    void 스레드_목록_한_쪽의_SQL_수는_두_역할_작성자가_한_명씩일_때와_스무_명일_때가_같다() throws Exception {
         giveProfile(partner, "김담당", "남서울문화재단");
-        String oneItemEventId = publicEventId();
-        postComment(partner, oneItemEventId, "하나뿐인 댓글").andExpect(status().isCreated());
+        String twoItemsEventId = publicEventId();
+        postComment(partner, twoItemsEventId, "담당자 댓글").andExpect(status().isCreated());
+        insertRoot("0192f3a4-0000-7000-8000-000000000100", twoItemsEventId, artistWithProfile(0), "아티스트 댓글", NOW);
         String twentyItemsEventId = publicEventId();
         for (int i = 1; i <= 20; i++) {
-            User author = partnerWithProfile("author" + i + "@example.com", "담당" + i, "재단" + i);
+            User author = i % 2 == 0
+                    ? artistWithProfile(i)
+                    : partnerWithProfile("author" + i + "@example.com", "담당" + i, "재단" + i);
             insertRoot(
                     String.format("0192f3a4-0000-7000-8000-%012d", i),
                     twentyItemsEventId,
@@ -40,13 +44,19 @@ class CommentThreadListQueryCountIntegrationTest extends CommentIntegrationTestB
                     NOW.plusSeconds(i));
         }
         // 첫 요청에서만 생기는 준비 작업이 세는 값에 섞이지 않게 한 번 불러 둔다
-        getThreads(partner, oneItemEventId).andExpect(status().isOk());
+        getThreads(partner, twoItemsEventId).andExpect(status().isOk());
 
-        int oneItem = countStatements(() -> getThreads(partner, oneItemEventId));
+        int twoItems = countStatements(() -> getThreads(partner, twoItemsEventId));
         int twentyItems = countStatements(() -> getThreads(partner, twentyItemsEventId, "size=20"));
 
-        assertThat(oneItem).as("항목 하나일 때 SQL 수").isPositive();
-        assertThat(twentyItems).as("항목 스무 개·작성자 스무 명일 때 SQL 수").isEqualTo(oneItem);
+        assertThat(twoItems).as("항목 둘(두 역할)일 때 SQL 수").isPositive();
+        assertThat(twentyItems).as("항목 스무 개·작성자 스무 명일 때 SQL 수").isEqualTo(twoItems);
+    }
+
+    private User artistWithProfile(int number) {
+        User artist = newUser(UserRole.ARTIST, "artist" + number + "@example.com");
+        giveArtistProfile(artist, "밴드" + number);
+        return artist;
     }
 
     private int countStatements(Request request) throws Exception {
