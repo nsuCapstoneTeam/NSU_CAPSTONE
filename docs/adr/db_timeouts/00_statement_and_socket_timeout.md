@@ -290,6 +290,7 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 - 런북(운영자 psql)의 문장에는 이 상한이 없다. 운영자가 직접 보고 끊는다. 런북은 이미 잠금 대기 5초를 건다.
 - 운영 배포 환경에 `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두면 Flyway가 상한 없는 별도 연결을 쓴다(`getMigrationDataSource`). 그때는 Decision 4를 다시 정한다. 레포의 배포 설정(`backend/deploy`)에는 nginx 설정만 있다.
 - `event.registration.db-timeout`은 설정으로 바꿀 수 있는 값이라, 순서 검사 테스트는 레포의 값(기본 3초)만 본다. `EventRegistrationProperties`가 바인딩된 값을 1ms 이상 5초 이하로 시작 때 검증하므로, 환경별로 값을 바꿔도 같은 규칙이 걸린다.
+- 경로별 상한이 없는 문장도 전역 상한을 받는다. 예: 본인확인 저장소(`IdentityVerificationRepository`)는 확정 저장(`confirm`)에만 3초 상한을 걸고, `insertAttempt`·`findAttempt`·`close`·`findAccountStatus`·`findVerification`에는 걸지 않는다(NSU-177 backend-verify 지적, 기존 문제). 이 다섯 문장은 앱 DataSource의 `JdbcClient`를 쓰므로 이 결정 뒤 문장 10초·응답 대기 30초로 묶인다. 넘으면 그 서비스의 기존 예외 처리대로 끝난다. 경로별 3초 상한과 `503`을 더할지는 이 ADR의 범위 밖이다.
 - 마이그레이션 파일 전체의 잠금 보유 시간은 테스트로 강제하지 못한다. 운영 데이터 크기에 달려 있기 때문이다. 문장 하나는 DB가 15초로 끊고, 누적 시간은 Decision 4의 런북 분리 기준(V6 머리말의 행 수 확인과 같은 리뷰 규칙)으로 다룬다.
 - OAuth 콜백(authentication/01 남은 위험)의 DB 문장도 문장마다 10초 상한을 받는다. 콜백 전체의 기한은 이 결정이 정하지 않는다.
 
