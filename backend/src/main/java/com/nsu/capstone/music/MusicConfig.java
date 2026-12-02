@@ -1,0 +1,73 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import java.net.URI;
+import java.time.Clock;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
+
+/** 곡 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). */
+@Configuration(proxyBeanMethods = false)
+@PropertySource("classpath:config/music.properties")
+@EnableConfigurationProperties(MusicProperties.class)
+class MusicConfig {
+
+    @Bean
+    S3Client musicS3Client(MusicProperties properties) {
+        MusicProperties.Storage storage = properties.storage();
+        S3ClientBuilder builder = S3Client.builder().region(Region.of(storage.region()));
+        if (!storage.endpoint().isBlank()) {
+            builder.endpointOverride(URI.create(storage.endpoint())).forcePathStyle(true);
+        }
+        return builder.build();
+    }
+
+    @Bean
+    PrivateObjectStore privateObjectStore(S3Client musicS3Client, MusicProperties properties) {
+        return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket());
+    }
+
+    @Bean
+    MusicTable musicTable(JdbcClient jdbc) {
+        return new MusicTable(jdbc);
+    }
+
+    @Bean
+    MusicTransactions musicTransactions(
+            PlatformTransactionManager transactionManager,
+            JdbcClient jdbc,
+            ArtistWriteAccess artistAccess,
+            PrivateObjectStore store,
+            MusicProperties properties) {
+        return new MusicTransactions(transactionManager, jdbc, artistAccess, store, properties.transactionTimeout());
+    }
+
+    @Bean
+    MusicUploads musicUploads(
+            MusicTransactions transactions,
+            MusicTable table,
+            UuidV7Generator ids,
+            Clock clock,
+            MusicProperties properties) {
+        MusicProperties.Audio audio = properties.audio();
+        UploadForm.Rules rules = new UploadForm.Rules(
+                properties.rightsWarranty().requestVersion(),
+                properties.license().maxFiles(),
+                properties.rejectsCollectivelyManaged());
+        UploadPolicy policy = new UploadPolicy(
+                audio.minDuration(),
+                audio.maxDuration(),
+                properties.license().maxSize().toBytes());
+        AudioInspector inspector = new AudioInspector(
+                new Mp3FrameMeter(Math.toIntExact(audio.maxId3v2Size().toBytes())));
+        return new MusicUploads(rules, policy, inspector, transactions, table, ids, clock, properties.writeWait());
+    }
+}

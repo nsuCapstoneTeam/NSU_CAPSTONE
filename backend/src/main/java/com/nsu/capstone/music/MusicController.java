@@ -1,0 +1,30 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.global.web.MultipartEndpoint;
+import jakarta.servlet.MultipartConfigElement;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartHttpServletRequest;
+
+@RestController
+@RequiredArgsConstructor
+class MusicController {
+
+    private final MusicUploads uploads;
+
+    private final MultipartConfigElement multipartLimits;
+
+    @PostMapping(path = "/api/v1/me/music", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @MultipartEndpoint
+    @ResponseStatus(HttpStatus.CREATED)
+    MusicView upload(@AuthenticationPrincipal Jwt caller, MultipartHttpServletRequest request) {
+        return uploads.upload(UUID.fromString(caller.getSubject()), new MultipartFormParts(request, multipartLimits));
+    }
+}

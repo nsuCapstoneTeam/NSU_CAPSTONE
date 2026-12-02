@@ -15,12 +15,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -59,7 +54,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     @Autowired
     private DataSource dataSource;
 
-    private final RecordingStore store = new RecordingStore();
+    private final RecordingObjectStore store = new RecordingObjectStore();
 
     private User artist;
 
@@ -434,35 +429,5 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
     private static IncomingFile file() {
         return new IncomingFile(1, () -> new ByteArrayInputStream(new byte[] {1}));
-    }
-
-    private static final class RecordingStore implements PrivateObjectStore {
-
-        private final List<String> puts = new ArrayList<>();
-
-        private final List<String> deletes = new ArrayList<>();
-
-        private final Map<String, RuntimeException> failures = new HashMap<>();
-
-        private final Set<String> existing = new HashSet<>();
-
-        private final Set<String> deleteFailures = new HashSet<>();
-
-        @Override
-        public boolean put(ObjectKey key, IncomingFile content, String contentType) {
-            puts.add(key.getValue());
-            if (failures.containsKey(key.getValue())) {
-                throw failures.get(key.getValue());
-            }
-            return !existing.contains(key.getValue());
-        }
-
-        @Override
-        public void delete(ObjectKey key) {
-            deletes.add(key.getValue());
-            if (deleteFailures.contains(key.getValue())) {
-                throw new IllegalStateException("delete failed");
-            }
-        }
     }
 }

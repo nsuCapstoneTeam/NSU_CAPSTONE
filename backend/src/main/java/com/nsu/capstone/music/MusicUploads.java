@@ -1,0 +1,82 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.music.domain.RightsBasis;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+
+/** 곡 업로드(04 §2). 검사 순서는 ADR music_upload/04 §8을 따른다. */
+@RequiredArgsConstructor
+class MusicUploads {
+
+    private final UploadForm.Rules rules;
+
+    private final UploadPolicy policy;
+
+    private final AudioInspector inspector;
+
+    private final MusicTransactions transactions;
+
+    private final MusicTable table;
+
+    private final UuidV7Generator ids;
+
+    private final Clock clock;
+
+    private final Duration writeWait;
+
+    MusicView upload(UUID artistId, FormParts parts) {
+        UploadForm form = UploadForm.parse(parts.read(), rules);
+        Measured measured = measure(form);
+        ContentVerdict.Accepted content = (ContentVerdict.Accepted) measured.content();
+        return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+            MusicTransactions.LockedMusicArtist artist = scope.lockArtist(artistId);
+            Instant now = clock.instant();
+            MusicTable.NewSong song = new MusicTable.NewSong(
+                    ids.generate(),
+                    form.title(),
+                    form.rights(),
+                    ObjectKey.aiSample(UUID.randomUUID()),
+                    content.audio(),
+                    form.file().size(),
+                    measured.sha256(),
+                    now);
+            scope.put(song.audioKey(), form.file(), content.audio().format().getContentType());
+            table.insertUpload(artist, song);
+            return created(song);
+        });
+    }
+
+    /** 파일을 다시 읽는 측정은 잠금 밖에서 한다. */
+    private Measured measure(UploadForm form) {
+        try {
+            return new Measured(
+                    Sha256.of(form.file()), policy.contentVerdict(inspector.inspect(form.file()), List.of()));
+        } catch (IOException e) {
+            throw new UncheckedIOException("받은 파일을 읽지 못했다", e);
+        }
+    }
+
+    private static MusicView created(MusicTable.NewSong song) {
+        RightsDeclaration rights = song.rights();
+        return new MusicView(
+                song.musicId(),
+                song.title().value(),
+                rights.isCover(),
+                rights.isOwnComposition(),
+                rights.hasThirdPartyRights(),
+                rights.isCollectivelyManaged(),
+                new MusicView.Rights(RightsBasis.DECLARED, false, null, false),
+                MusicView.AudioStatus.PROCESSING,
+                MusicView.timestamp(song.createdAt()));
+    }
+
+    private record Measured(Sha256 sha256, ContentVerdict content) {}
+}

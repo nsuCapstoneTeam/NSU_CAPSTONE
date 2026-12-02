@@ -1,0 +1,147 @@
+package com.nsu.capstone.music;
+
+import static com.nsu.capstone.music.MusicFixtures.lameMp3;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 곡 업로드 API(04 §2). 실제 Tomcat과 PostgreSQL을 쓰고 저장소만 대역이다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(MusicUploadIntegrationTest.StoreDouble.class)
+@TestPropertySource(properties = {"music.storage.enabled=true", "music.storage.bucket=nsu89-test"})
+class MusicUploadIntegrationTest extends EventIntegrationTestBase {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final byte[] SONG = lameMp3("mpeg1-stereo-60s");
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class StoreDouble {
+        @Bean
+        @Primary
+        RecordingObjectStore recordingObjectStore() {
+            return new RecordingObjectStore();
+        }
+    }
+
+    @LocalServerPort
+    int port;
+
+    @Autowired
+    private RecordingObjectStore store;
+
+    private User artist;
+
+    @BeforeEach
+    void verifiedArtist() {
+        store.reset();
+        artist = newUser(UserRole.ARTIST, "upload-artist@example.com");
+        verify(artist);
+    }
+
+    /** 곡과 본인확인 표가 users를 참조하므로 다른 테스트의 사용자 정리가 막히지 않게 지운다. */
+    @AfterEach
+    void deleteRows() {
+        jdbcTemplate.update("DELETE FROM music_rights_licenses");
+        jdbcTemplate.update("DELETE FROM music_audio_revisions");
+        jdbcTemplate.update("DELETE FROM music");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    @Test
+    void 본인확인한_아티스트가_MP3를_올리면_201이고_처리_중인_DECLARED_곡이다() throws Exception {
+        HttpResponse<String> response = upload(artist, validUpload(SONG));
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        JsonNode music = JSON.readTree(response.body());
+        assertThat(music.propertyNames())
+                .containsExactlyInAnyOrder(
+                        "musicId",
+                        "title",
+                        "isCover",
+                        "isOwnComposition",
+                        "hasThirdPartyRights",
+                        "isCollectivelyManaged",
+                        "rights",
+                        "audioStatus",
+                        "createdAt");
+        assertThat(music.path("title").asString()).isEqualTo("봄비");
+        assertThat(music.path("isCover").asBoolean()).isFalse();
+        assertThat(music.path("isOwnComposition").asBoolean()).isTrue();
+        assertThat(music.path("hasThirdPartyRights").asBoolean()).isFalse();
+        assertThat(music.path("isCollectivelyManaged").asBoolean()).isFalse();
+        assertThat(JSON.writeValueAsString(music.path("rights")))
+                .isEqualTo(
+                        "{\"basis\":\"DECLARED\",\"isRegistrationMatched\":false,\"registrySource\":null,\"isSuspended\":false}");
+        assertThat(music.path("audioStatus").asString()).isEqualTo("PROCESSING");
+        assertThat(music.path("createdAt").asString()).isEqualTo("2026-10-18T10:00:00+09:00");
+        assertThat(store.puts).singleElement().asString().startsWith("private/ai-samples/");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT object_key FROM music_audio_revisions WHERE music_id = ? AND processing_status = 'PROCESSING'",
+                        String.class,
+                        UUID.fromString(music.path("musicId").asString())))
+                .isEqualTo(store.puts.getFirst());
+    }
+
+    private void verify(User user) {
+        UUID attemptId = uuidV7Generator.generate();
+        jdbcTemplate.update("""
+                INSERT INTO identity_verification_attempts
+                    (id, user_id, status, rejection_reason, created_at, expires_at, closed_at)
+                VALUES (?, ?, 'VERIFIED', NULL, now(), now() + interval '15 minutes', now())
+                """, attemptId, user.getId());
+        jdbcTemplate.update("""
+                INSERT INTO identity_verifications
+                    (id, user_id, attempt_id, source, mock_name_ciphertext, verified_at)
+                VALUES (?, ?, ?, 'SANDBOX', NULL, now())
+                """, uuidV7Generator.generate(), user.getId(), attemptId);
+    }
+
+    private static MultipartFormPartsTomcatIntegrationTest.Body validUpload(byte[] audio) {
+        return new MultipartFormPartsTomcatIntegrationTest.Body()
+                .file("file", "spring.mp3", "audio/mpeg", audio)
+                .text("title", "  봄비 ")
+                .text("isCover", "false")
+                .text("isOwnComposition", "true")
+                .text("hasThirdPartyRights", "false")
+                .text("isCollectivelyManaged", "false")
+                .text("isRightsWarranted", "true")
+                .text("rightsWarrantyVersion", "v1");
+    }
+
+    private HttpResponse<String> upload(User caller, MultipartFormPartsTomcatIntegrationTest.Body body)
+            throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/music"))
+                .header("Authorization", bearer(caller))
+                .header(
+                        "Content-Type",
+                        "multipart/form-data; boundary=" + MultipartFormPartsTomcatIntegrationTest.Body.BOUNDARY)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.bytes()))
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+}
