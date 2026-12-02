@@ -145,8 +145,7 @@ class EventPartnerProfileArrayChecksMigrationIntegrationTest extends EventPartne
                         ORDER BY conname
                         """),
                 jdbc.queryForList("SELECT p::text AS profile FROM event_partner_profiles p ORDER BY user_id"),
-                jdbc.queryForList(
-                        "SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"));
+                jdbc.queryForList("SELECT version, success FROM flyway_schema_history ORDER BY installed_rank"));
     }
 
     private static void migrate(DataSource target, MigrationVersion untilVersion) {
