@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
@@ -26,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -123,14 +129,22 @@ class AiMusicSearchTest {
     void givesUpOnARecheckThatOutlastsItsLimitWithoutWaitingForIt() {
         ai.respond(503, error(true));
         ai.respond(200, ranking(first, second));
+        search.close();
+        search = AiMusicSearch.create(new AiSearchProperties(
+                ai.baseUrl(),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(180),
+                Duration.ofSeconds(1),
+                100));
         long startedAt = System.nanoTime();
 
         assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> {
-            sleepUnlessCancelled(Duration.ofSeconds(8));
+            sleepUnlessCancelled(Duration.ofSeconds(60));
             return true;
         });
 
-        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(4));
+        assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(40));
         assertThat(ai.requests()).hasSize(1);
     }
 
@@ -282,6 +296,47 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(1);
     }
 
+    @Test
+    void logsEveryFailedAttemptAndOneErrorWithoutAnythingTheAiSent() {
+        ai.respond(503, "{\"code\":\"MODEL_BUSY\",\"message\":\"MARKER-message\",\"retryable\":true}");
+        ai.respond(500, "{\"code\":\"MARKER-not-a-code\",\"retryable\":false}");
+
+        List<ILoggingEvent> events = logsOf(() -> assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+
+        assertThat(events)
+                .extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
+                .containsExactly(
+                        tuple(Level.WARN, "AI 곡 검색 시도에 실패했다: 시도 1, 결과 HTTP 503, AI code MODEL_BUSY"),
+                        tuple(Level.WARN, "AI 곡 검색 시도에 실패했다: 시도 2, 결과 HTTP 500, AI code UNKNOWN"),
+                        tuple(Level.ERROR, "AI 곡 검색에 실패했다: 응답 RECOMMENDATION_UNAVAILABLE, 시도 2회, 후보 2곡"));
+        assertThat(events.get(2).getThrowableProxy()).isNotNull();
+        assertThat(everything(events))
+                .doesNotContain("MARKER", first.musicId().toString(), QUERY.text());
+    }
+
+    private static List<ILoggingEvent> logsOf(Runnable work) {
+        Logger logger = (Logger) LoggerFactory.getLogger(AiMusicSearch.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            work.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list;
+    }
+
+    /** 메시지와 예외의 원인 사슬 전체. 값이 어디에든 남았는지 찾는다. */
+    private static String everything(List<ILoggingEvent> events) {
+        return events.stream()
+                .map(event -> event.getFormattedMessage()
+                        + (event.getThrowableProxy() == null
+                                ? ""
+                                : ThrowableProxyUtil.asString(event.getThrowableProxy())))
+                .collect(Collectors.joining("\n"));
+    }
+
     private void useShortReadTimeout() {
         search.close();
         search = AiMusicSearch.create(new AiSearchProperties(
@@ -386,13 +441,14 @@ class AiMusicSearchTest {
                 .formatted(retryable);
     }
 
+    /** 시간 초과를 보지 않는 시험은 부하가 커도 시간에 걸리지 않게 넉넉히 둔다. */
     private static AiSearchProperties properties(String baseUrl) {
         return new AiSearchProperties(
                 baseUrl,
-                Duration.ofSeconds(2),
-                Duration.ofSeconds(5),
-                Duration.ofSeconds(20),
-                Duration.ofSeconds(1),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(60),
+                Duration.ofSeconds(180),
+                Duration.ofSeconds(30),
                 100);
     }
 

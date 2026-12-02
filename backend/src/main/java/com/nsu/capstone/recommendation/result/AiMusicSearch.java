@@ -24,6 +24,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -34,12 +35,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** AI 곡 검색(서버 협의 017). wire 타입은 이 패키지 밖에 보이지 않는다. */
+@Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class AiMusicSearch implements AutoCloseable {
 
     private static final String PATH = "/internal/v1/recommendations/search";
+    private static final String NO_AI_CODE = "-";
     private static final Pattern DELAY_SECONDS = Pattern.compile("[0-9]{1,9}");
     private static final Duration UNKNOWN_WAIT = Duration.ofSeconds(Long.MAX_VALUE);
+    private static final Pattern AI_CODE = Pattern.compile("[A-Z0-9_]{1,64}");
 
     private final RestClient restClient;
     private final AiRetryPolicy retryPolicy;
@@ -109,17 +113,45 @@ class AiMusicSearch implements AutoCloseable {
     Ranking search(SearchQuery query, List<EligibleMusic> sent, SendRecheck recheck) {
         WireRequest body = WireRequest.of(query, sent);
         long startedAt = ticker.nanoTime();
-        for (int attempt = 1; ; attempt++) {
-            switch (send(body, sent)) {
-                case Attempt.Ranked ranked -> {
-                    if (elapsedSince(startedAt).compareTo(retryPolicy.totalTimeout()) > 0) {
-                        throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
+        int attempt = 1;
+        try {
+            while (true) {
+                switch (send(body, sent)) {
+                    case Attempt.Ranked ranked -> {
+                        if (elapsedSince(startedAt).compareTo(retryPolicy.totalTimeout()) > 0) {
+                            throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
+                        }
+                        return ranked.ranking();
                     }
-                    return ranked.ranking();
+                    case Attempt.Failed failed -> {
+                        log.warn(
+                                "AI 곡 검색 시도에 실패했다: 시도 {}, 결과 {}, AI code {}",
+                                attempt,
+                                describe(failed.failure()),
+                                failed.aiCode());
+                        awaitResend(failed, attempt, startedAt, recheck);
+                        attempt++;
+                    }
                 }
-                case Attempt.Failed failed -> awaitResend(failed.failure(), attempt, startedAt, recheck);
             }
+        } catch (BusinessException failure) {
+            log.error(
+                    "AI 곡 검색에 실패했다: 응답 {}, 시도 {}회, 후보 {}곡",
+                    failure.getErrorCode(),
+                    attempt,
+                    sent.size(),
+                    failure);
+            throw failure;
         }
+    }
+
+    private static String describe(AiRetryPolicy.Failure failure) {
+        return switch (failure) {
+            case AiRetryPolicy.Failure.HttpError error -> "HTTP " + error.status();
+            case AiRetryPolicy.Failure.ConnectFailed _ -> "연결 실패";
+            case AiRetryPolicy.Failure.ReadTimedOut _ -> "응답 대기 시간 초과";
+            case AiRetryPolicy.Failure.InvalidResponse _ -> "읽을 수 없는 응답";
+        };
     }
 
     /**
@@ -132,7 +164,10 @@ class AiMusicSearch implements AutoCloseable {
             return exchange(body, sent, attemptStartedAt);
         } catch (ResourceAccessException | JacksonException | InvalidAiResponseException failure) {
             return new Attempt.Failed(
-                    readDeadlinePassed(attemptStartedAt) ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure));
+                    readDeadlinePassed(attemptStartedAt) ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure),
+                    NO_AI_CODE,
+                    // Jackson 예외의 메시지에는 AI가 보낸 본문 조각이 들어 있어 로그로 넘기지 않는다.
+                    failure instanceof JacksonException ? new InvalidAiResponseException("AI 응답을 JSON으로 읽을 수 없다") : failure);
         }
     }
 
@@ -162,10 +197,14 @@ class AiMusicSearch implements AutoCloseable {
                 .body(body)
                 .exchange((request, response) -> {
                     if (!response.getStatusCode().is2xxSuccessful()) {
-                        return new Attempt.Failed(new AiRetryPolicy.Failure.HttpError(
-                                response.getStatusCode().value(),
-                                retryable(response.getBody().readAllBytes(), attemptStartedAt),
-                                retryAfter(response.getHeaders())));
+                        ErrorBody error = errorBody(response.getBody().readAllBytes(), attemptStartedAt);
+                        return new Attempt.Failed(
+                                new AiRetryPolicy.Failure.HttpError(
+                                        response.getStatusCode().value(),
+                                        error.retryable(),
+                                        retryAfter(response.getHeaders())),
+                                error.code(),
+                                null);
                     }
                     return new Attempt.Ranked(
                             Ranking.fromAi(sent, parse(response.getBody().readAllBytes()), resultLimit));
@@ -173,14 +212,14 @@ class AiMusicSearch implements AutoCloseable {
     }
 
     /** 다시 보낼 수 있으면 돌아오고, 아니면 던진다. */
-    private void awaitResend(AiRetryPolicy.Failure failure, int attempt, long startedAt, SendRecheck recheck) {
+    private void awaitResend(Attempt.Failed failed, int attempt, long startedAt, SendRecheck recheck) {
         Duration wait =
-                switch (retryPolicy.afterFailure(failure, attempt, elapsedSince(startedAt))) {
+                switch (retryPolicy.afterFailure(failed.failure(), attempt, elapsedSince(startedAt))) {
                     case AiRetryPolicy.Decision.Resend resend -> resend.waitBefore();
                     case AiRetryPolicy.Decision.Unavailable _ ->
-                        throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+                        throw failure(ErrorCode.RECOMMENDATION_UNAVAILABLE, failed.cause());
                     case AiRetryPolicy.Decision.TimedOut _ ->
-                        throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
+                        throw failure(ErrorCode.RECOMMENDATION_TIMEOUT, failed.cause());
                 };
         pause(wait);
         Duration limit = retryPolicy
@@ -189,23 +228,35 @@ class AiMusicSearch implements AutoCloseable {
         requireStillSendable(recheck, limit);
     }
 
+    /** cause는 서버 로그의 스택에만 남는다. 없으면 null이다. */
+    private static BusinessException failure(ErrorCode errorCode, Throwable cause) {
+        BusinessException failure = new BusinessException(errorCode);
+        if (cause != null) {
+            failure.initCause(cause);
+        }
+        return failure;
+    }
+
     /**
      * 확인은 다른 스레드에서 돌리고 한도까지만 기다린다. 연결 풀 대기나 조회가 얼마나 걸리든 전체 마감을 넘기지 않기 위해서다. 버린 확인은 읽기만 하므로 남는
      * 쓰기가 없다.
      */
     private void requireStillSendable(SendRecheck recheck, Duration limit) {
         Future<Boolean> check = recheckExecutor.submit(() -> recheck.stillSendable(limit));
+        Throwable cause = null;
         try {
             if (check.get(limit.toNanos(), TimeUnit.NANOSECONDS)) {
                 return;
             }
-        } catch (TimeoutException | ExecutionException failure) {
+        } catch (TimeoutException | ExecutionException failed) {
             check.cancel(true);
+            cause = failed;
         } catch (InterruptedException interrupted) {
             check.cancel(true);
             Thread.currentThread().interrupt();
+            cause = interrupted;
         }
-        throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        throw failure(ErrorCode.RECOMMENDATION_UNAVAILABLE, cause);
     }
 
     /** 끝나지 않은 확인은 기다리지 않는다. */
@@ -230,18 +281,29 @@ class AiMusicSearch implements AutoCloseable {
         return Duration.ofNanos(ticker.nanoTime() - startedAt);
     }
 
-    /** 오류 본문의 retryable. 본문을 읽을 수 없거나 boolean이 아니면 없는 것(null)으로 본다. 읽기 기한이 지난 뒤라면 읽기 timeout이다. */
-    private Boolean retryable(byte[] errorBody, long attemptStartedAt) {
+    /**
+     * 오류 본문에서 retryable과 code만 읽는다. 본문을 읽을 수 없거나 retryable이 boolean이 아니면 retryable은 없는 것(null)이다. 읽기 기한이
+     * 지난 뒤에 읽을 수 없으면 읽기 timeout이다. code는 로그에 남기므로 정해진 모양만 받는다.
+     */
+    private ErrorBody errorBody(byte[] body, long attemptStartedAt) {
         try {
-            JsonNode value = JsonMapper.shared().readTree(errorBody).get("retryable");
-            return value != null && value.isBoolean() ? value.asBoolean() : null;
+            JsonNode root = JsonMapper.shared().readTree(body);
+            JsonNode retryable = root.get("retryable");
+            JsonNode code = root.get("code");
+            return new ErrorBody(
+                    retryable != null && retryable.isBoolean() ? retryable.asBoolean() : null,
+                    code != null && code.isString() && AI_CODE.matcher(code.asString()).matches()
+                            ? code.asString()
+                            : "UNKNOWN");
         } catch (JacksonException unreadable) {
             if (readDeadlinePassed(attemptStartedAt)) {
                 throw unreadable;
             }
-            return null;
+            return new ErrorBody(null, "UNKNOWN");
         }
     }
+
+    private record ErrorBody(Boolean retryable, String code) {}
 
     /** Retry-After의 초 값. 헤더가 없으면 null이다. 초 수로 읽을 수 없으면 얼마나 기다려야 하는지 모르므로 마감 안에 들 수 없는 값을 준다. */
     private static Duration retryAfter(HttpHeaders headers) {
@@ -257,7 +319,7 @@ class AiMusicSearch implements AutoCloseable {
     private sealed interface Attempt {
         record Ranked(Ranking ranking) implements Attempt {}
 
-        record Failed(AiRetryPolicy.Failure failure) implements Attempt {}
+        record Failed(AiRetryPolicy.Failure failure, String aiCode, Throwable cause) implements Attempt {}
     }
 
     /** 필수 키가 없거나 타입이 다르면 계약 위반이다. Jackson의 기본 변환은 문자열 "3"도 숫자로 읽으므로 타입을 직접 확인한다. */
