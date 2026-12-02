@@ -29,7 +29,7 @@
 - 공개 포트(`server.port`)로 온 `/api/admin/**` 요청은 모두 **본문 없는 404**다. `Authorization` 헤더를 읽지 않는다. 그래서 유효한 관리자 키를 보내도 404이고 접속기록이 남지 않는다. 컨테이너가 보안 필터 전에 거절하는 요청은 예외다(§1.4).
 - 포트는 요청이 들어온 소켓의 포트로 가린다. `X-Forwarded-Port`, `X-Forwarded-Host`, `Forwarded` 헤더로 바꿀 수 없다.
 - 관리자 포트를 설정하지 않으면 관리자 API가 닫힌다. 공개 포트의 관리자 경로는 그대로 404다.
-- 관리자 포트가 1~65535 밖이거나 공개 포트와 같으면 앱이 시작하지 않는다.
+- 관리자 포트가 1~65535 밖이거나 공개 포트와 같으면 앱이 시작하지 않는다. 관리자 주소를 IP 주소로 해석할 수 없어도 앱이 시작하지 않는다(모든 인터페이스에 열리지 않게).
 - 관리자 포트로 온 `/api/admin/**` 밖의 요청(사용자 API, `/actuator/**`, `/v3/api-docs`, `/.well-known/**` 등)은 받지 않는다. 키가 없으면 401, 유효한 키가 있으면 403이다.
 
 ### 1.2 경로와 버전
@@ -196,7 +196,7 @@ DB가 관여하는 경우(접속기록, 키 상태, 정렬, 페이지, 스냅샷
 | 접속기록 | 200 응답 하나에 행 하나가 생기고 운영자, 키 ID, 요청 ID, 경로 패턴, 대상, 시각이 맞다. 응답의 `X-Request-Id`가 행의 요청 ID와 같다. 형식이 틀린 `artistId`(400)는 대상이 `null`인 행, 없는 아티스트(404)는 대상이 있는 행을 남긴다. 401은 행을 남기지 않는다. 저장이 실패하면 500이고 조회가 일어나지 않는다 |
 | 검사 순서 | 형식이 틀린 `artistId`는 키가 없으면 401, 있으면 `INVALID_ARTIST_ID`다. 형식이 틀린 `artistId`와 `size=0`을 함께 보내면 `INVALID_ARTIST_ID`다. `size=abc`는 `ProblemDetail`이 아니라 `VALIDATION_ERROR`다. `page=-1`, `size=0`, `size=101`은 `VALIDATION_ERROR`, `size=100`은 통과다. 없는 ID와 EVENT_PARTNER의 ID는 `ARTIST_NOT_FOUND`다. 축약형 `1-2-3-4-5`는 `INVALID_ARTIST_ID`이고 접속기록의 대상이 `null`이다 |
 | 없는 경로·메서드 | 관리자 키로 부른 `/api/admin/v1/unknown`은 404, `POST /api/admin/v1/artists/{artistId}`는 405이고 둘 다 접속기록이 없다. 키 없이 부르면 401이다 관리자 키로 보낸 `HEAD /api/admin/v1/artists/{artistId}`는 `GET`과 같은 상태이고 `HEAD` 접속기록 한 행을 남긴다. `OPTIONS`는 `200`이고 기록이 없다. GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS·TRACE 어느 메서드도 `500`이 아니다 |
-| 시작 검사 | 관리자 포트가 공개 포트와 같거나 1~65535 밖이면 컨텍스트가 시작하지 않는다 |
+| 시작 검사 | 관리자 포트가 공개 포트와 같거나 1~65535 밖이면 컨텍스트가 시작하지 않는다. 관리자 주소를 해석할 수 없으면(뒤 공백, 따옴표, 없는 호스트 이름) 컨텍스트가 시작하지 않는다 |
 | 계정 상태 | `ACTIVE`, `SUSPENDED`, `WITHDRAWN` 아티스트가 모두 200이고 `accountStatus`가 그 값이다 |
 | 요약 | 필드 이름과 모양이 §3과 정확히 같다. 증빙을 `OFFICIAL_ACTIVITY`, `BUSINESS_REGISTRATION` 순서로 넣어도 응답은 §3 순서다. 연결이 YouTube·Spotify 둘이면 그 순서다. 없으면 `[]`다. `lastConfirmedAt`이 마지막 확인 시각이다. 시각은 `+09:00` 초 단위다. 대문자로 보낸 `artistId`가 소문자로 나온다 |
 | 이력 | `occurredAt` 내림차순이고, 같은 시각이면 `eventId` 내림차순이다. 다른 아티스트의 사건이 나오지 않는다. 25건을 `size=20`으로 읽으면 0쪽 20건·1쪽 5건, `totalElements` 25, `totalPages` 2다. 2쪽은 200, `[]`다. `GRANTED`·`ARTIST` 사건의 `reason`은 `null`이다. 외부 계정 사건에 `operator` 필드가 없다 |
