@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.global.exception.ErrorCode;
@@ -10,7 +11,9 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +63,34 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).containsExactly(replaced.getValue());
     }
 
+    @Test
+    void 가운데_PUT이_실패하면_롤백하고_기록한_키를_모두_지운다() {
+        ObjectKey first = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey second = ObjectKey.rightsEvidence(UUID.randomUUID());
+        ObjectKey previous = ObjectKey.rightsEvidence(UUID.randomUUID());
+        IllegalStateException failure = new IllegalStateException("put failed");
+        store.failures.put(second.getValue(), failure);
+
+        assertThatThrownBy(() -> write(scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.deleteAfterCommit(previous);
+                    scope.put(first, file(), "audio/mpeg");
+                    scope.put(second, file(), "application/pdf");
+                    return "unreachable";
+                }))
+                .isSameAs(failure);
+
+        assertThat(store.deletes).containsExactly(first.getValue(), second.getValue());
+        assertThat(advisoryLockIsFree()).isTrue();
+    }
+
+    private boolean advisoryLockIsFree() {
+        return jdbc.sql("SELECT pg_try_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))")
+                .param("artistId", artist.getId().toString())
+                .query(Boolean.class)
+                .single();
+    }
+
     private <T> T write(java.util.function.Function<MusicTransactions.Scope, T> body) {
         return transactions(CAP).write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, body);
     }
@@ -78,9 +109,14 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
         private final List<String> deletes = new ArrayList<>();
 
+        private final Map<String, RuntimeException> failures = new HashMap<>();
+
         @Override
         public boolean put(ObjectKey key, IncomingFile content, String contentType) {
             puts.add(key.getValue());
+            if (failures.containsKey(key.getValue())) {
+                throw failures.get(key.getValue());
+            }
             return true;
         }
 

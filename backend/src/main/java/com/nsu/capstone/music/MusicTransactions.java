@@ -32,13 +32,27 @@ class MusicTransactions {
     <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
         TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
         Scope scope = new Scope();
-        T result = body.apply(scope);
+        T result;
+        try {
+            result = body.apply(scope);
+        } catch (RuntimeException | Error e) {
+            // COMMIT을 보낸 적이 없으니 롤백이 확실하다. 롤백이 실패해도 올린 객체는 지운다
+            try {
+                transactionManager.rollback(status);
+            } finally {
+                scope.created.forEach(store::delete);
+            }
+            throw e;
+        }
         transactionManager.commit(status);
         scope.deleteAfterCommit.forEach(store::delete);
         return result;
     }
 
     final class Scope {
+
+        /** 이 트랜잭션이 올린 객체. 응답을 잃은 PUT도 객체가 생겼을 수 있어 올리기 전에 기록한다. */
+        private final List<ObjectKey> created = new ArrayList<>();
 
         private final List<ObjectKey> deleteAfterCommit = new ArrayList<>();
 
@@ -52,6 +66,7 @@ class MusicTransactions {
         }
 
         void put(ObjectKey key, IncomingFile content, String contentType) {
+            created.add(key);
             store.put(key, content, contentType);
         }
 
