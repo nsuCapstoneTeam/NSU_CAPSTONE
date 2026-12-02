@@ -42,6 +42,15 @@ public abstract class AdminIntegrationTestBase extends EventIntegrationTestBase 
         jdbcTemplate.update("DELETE FROM admin_operators");
     }
 
+    /** 증빙과 외부 계정 행은 users를 참조한다. 다음 테스트의 users 삭제를 막지 않게 지운다. */
+    @AfterEach
+    void deleteLedgerRows() {
+        jdbcTemplate.update("DELETE FROM evidence_verification_audit_events");
+        jdbcTemplate.update("DELETE FROM evidence_verifications");
+        jdbcTemplate.update("DELETE FROM external_account_audit_events");
+        jdbcTemplate.update("DELETE FROM external_accounts");
+    }
+
     static RequestPostProcessor adminPort() {
         return request -> {
             request.setLocalPort(ADMIN_PORT);

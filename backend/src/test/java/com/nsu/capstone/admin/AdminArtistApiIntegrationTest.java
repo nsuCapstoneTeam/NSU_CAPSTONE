@@ -49,6 +49,32 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
         }
     }
 
+    @Test
+    void 증빙은_확인_항목_순서이고_시각은_서울_초_단위다() throws Exception {
+        insertEvidence(artist, "OFFICIAL_ACTIVITY", "2026-11-25T05:03:00.123456Z");
+        insertEvidence(artist, "BUSINESS_REGISTRATION", "2026-11-20T01:00:05Z");
+        insertEvidence(
+                newUser(UserRole.ARTIST, "other@example.com"), "PERFORMANCE_PARTICIPATION", "2026-11-21T01:00:00Z");
+
+        adminGet(SUMMARY, artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"artistId":"%s","accountStatus":"ACTIVE","externalAccounts":[],"evidence":[
+                          {"verificationType":"BUSINESS_REGISTRATION","verifiedAt":"2026-11-20T10:00:05+09:00"},
+                          {"verificationType":"OFFICIAL_ACTIVITY","verifiedAt":"2026-11-25T14:03:00+09:00"}]}
+                        """.formatted(artist.getId()), JsonCompareMode.STRICT));
+    }
+
+    private void insertEvidence(User owner, String type, String verifiedAt) {
+        jdbcTemplate.update(
+                "INSERT INTO evidence_verifications (id, artist_id, verification_type, verified_at)"
+                        + " VALUES (?, ?, ?, ?::timestamptz)",
+                uuidV7Generator.generate(),
+                owner.getId(),
+                type,
+                verifiedAt);
+    }
+
     private ResultActions adminGet(String path, Object... variables) throws Exception {
         return mockMvc.perform(get(path, variables).with(adminPort()).header(HttpHeaders.AUTHORIZATION, key.bearer()));
     }
