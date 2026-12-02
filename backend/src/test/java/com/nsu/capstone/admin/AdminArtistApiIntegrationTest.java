@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.ResultActions;
 class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
 
     private static final String SUMMARY = "/api/admin/v1/artists/{artistId}";
+    private static final String EVIDENCE_EVENTS = SUMMARY + "/evidence-events";
 
     private AdminTestKey key;
     private User artist;
@@ -79,6 +80,59 @@ class AdminArtistApiIntegrationTest extends AdminIntegrationTestBase {
                           {"platform":"SPOTIFY","connectedAt":"2026-11-21T10:00:00+09:00",
                            "lastConfirmedAt":"2026-11-21T10:00:00+09:00"}]}
                         """.formatted(artist.getId()), JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void 증빙_이력은_최근_사건부터이고_같은_시각이면_eventId_역순이다() throws Exception {
+        UUID first = UUID.fromString("0193a1b2-0000-7000-8000-000000000001");
+        UUID revoke = UUID.fromString("0193a1b2-0000-7000-8000-000000000002");
+        UUID sameTime = UUID.fromString("0193a1b2-0000-7000-8000-000000000003");
+        UUID official = UUID.fromString("0193a1b2-0000-7000-8000-0000000000a1");
+        UUID business = UUID.fromString("0193a1b2-0000-7000-8000-0000000000a2");
+        insertEvidenceEvent(first, artist, official, "OFFICIAL_ACTIVITY", "GRANTED", null, "2026-11-25T05:03:00Z");
+        insertEvidenceEvent(
+                revoke, artist, official, "OFFICIAL_ACTIVITY", "REVOKED", "FACT_CHANGED", "2026-11-28T00:10:00Z");
+        insertEvidenceEvent(
+                sameTime, artist, business, "BUSINESS_REGISTRATION", "GRANTED", null, "2026-11-25T05:03:00Z");
+        insertEvidenceEvent(
+                uuidV7Generator.generate(),
+                newUser(UserRole.ARTIST, "other@example.com"),
+                uuidV7Generator.generate(),
+                "OFFICIAL_ACTIVITY",
+                "GRANTED",
+                null,
+                "2026-11-29T00:00:00Z");
+
+        adminGet(EVIDENCE_EVENTS, artist.getId())
+                .andExpect(status().isOk())
+                .andExpect(content()
+                        .json("""
+                        {"page":0,"size":20,"totalElements":3,"totalPages":1,"items":[
+                          {"eventId":"%2$s","evidenceVerificationId":"%4$s","verificationType":"OFFICIAL_ACTIVITY",
+                           "eventType":"REVOKED","operator":"octocat","reason":"FACT_CHANGED",
+                           "occurredAt":"2026-11-28T09:10:00+09:00"},
+                          {"eventId":"%3$s","evidenceVerificationId":"%5$s","verificationType":"BUSINESS_REGISTRATION",
+                           "eventType":"GRANTED","operator":"octocat","reason":null,
+                           "occurredAt":"2026-11-25T14:03:00+09:00"},
+                          {"eventId":"%1$s","evidenceVerificationId":"%4$s","verificationType":"OFFICIAL_ACTIVITY",
+                           "eventType":"GRANTED","operator":"octocat","reason":null,
+                           "occurredAt":"2026-11-25T14:03:00+09:00"}]}
+                        """.formatted(first, revoke, sameTime, official, business), JsonCompareMode.STRICT));
+    }
+
+    private void insertEvidenceEvent(
+            UUID eventId, User owner, UUID recordId, String type, String eventType, String reason, String occurredAt) {
+        jdbcTemplate.update(
+                "INSERT INTO evidence_verification_audit_events (id, artist_id, evidence_verification_id,"
+                        + " verification_type, event_type, operator, reason, occurred_at)"
+                        + " VALUES (?, ?, ?, ?, ?, 'octocat', ?, ?::timestamptz)",
+                eventId,
+                owner.getId(),
+                recordId,
+                type,
+                eventType,
+                reason,
+                occurredAt);
     }
 
     private void insertAccount(String provider, String providerAccountId, String connectedAt, String refreshedAt) {

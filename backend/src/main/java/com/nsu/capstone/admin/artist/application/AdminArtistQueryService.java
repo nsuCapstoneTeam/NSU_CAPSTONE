@@ -1,6 +1,7 @@
 package com.nsu.capstone.admin.artist.application;
 
 import com.nsu.capstone.admin.artist.domain.AdminArtistView;
+import com.nsu.capstone.admin.artist.domain.EvidenceEvent;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -27,6 +28,12 @@ public class AdminArtistQueryService {
         UserAccountRow account = requireArtist(artistId);
         return new AdminArtistView(
                 artistId, account.status(), evidence.standing(artistId), externalAccounts.standing(artistId));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public HistoryPage<EvidenceEvent> evidenceHistory(UUID artistId, HistoryWindow window) {
+        requireArtist(artistId);
+        return evidence.history(artistId, window);
     }
 
     /** 대상은 역할이 ARTIST인 계정이다. 계정 상태는 보지 않는다(계약 12 §2). */

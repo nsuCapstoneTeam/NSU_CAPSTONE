@@ -12,6 +12,13 @@ src/main/java/com/nsu/capstone/admin/auth/AdminServerConfig.java
 src/main/java/com/nsu/capstone/admin/auth/AdminServerProperties.java
 src/main/java/com/nsu/capstone/admin/auth/OperatorLogin.java
 src/main/java/com/nsu/capstone/admin/artist/application/AdminArtistQueryService.java
+src/main/java/com/nsu/capstone/admin/artist/application/HistoryWindow.java
+src/main/java/com/nsu/capstone/admin/artist/application/HistoryPage.java
+src/main/java/com/nsu/capstone/admin/artist/domain/EvidenceEventType.java
+src/main/java/com/nsu/capstone/admin/artist/domain/EvidenceRevokeReason.java
+src/main/java/com/nsu/capstone/admin/artist/domain/EvidenceEvent.java
+src/main/java/com/nsu/capstone/admin/artist/presentation/dto/EvidenceEventResponse.java
+src/main/java/com/nsu/capstone/admin/artist/presentation/dto/SeoulTime.java
 src/main/java/com/nsu/capstone/admin/artist/application/EvidenceLedgerSource.java
 src/main/java/com/nsu/capstone/admin/artist/application/ExternalAccountLedgerSource.java
 src/main/java/com/nsu/capstone/admin/artist/domain/AdminArtistView.java
