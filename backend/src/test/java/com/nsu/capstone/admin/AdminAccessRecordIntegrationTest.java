@@ -13,14 +13,20 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 관리자 API 접속기록(계약 12 §1.5, ADR admin_system/00 8번). */
 class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
 
     private static final String SUMMARY = "/api/admin/v1/artists/{artistId}";
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private AdminTestKey key;
     private User artist;
@@ -62,6 +68,20 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("INVALID_ARTIST_ID"));
 
         assertThat(records()).singleElement().satisfies(row -> assertThat(row).containsEntry("subject_user_id", null));
+    }
+
+    @Test
+    void 바깥_트랜잭션이_롤백돼도_접속기록은_남는다() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(outer -> {
+            try {
+                adminGet(artist.getId().toString()).andExpect(status().isOk());
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+            outer.setRollbackOnly();
+        });
+
+        assertThat(records()).hasSize(1);
     }
 
     private ResultActions adminGet(String artistId) throws Exception {

@@ -21,6 +21,7 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -80,8 +81,10 @@ public class AdminSecurityConfig {
             PlatformTransactionManager transactionManager,
             UuidV7Generator ids,
             Clock clock) {
-        AdminAccessRecorder recorder =
-                new AdminAccessRecorder(records, new TransactionTemplate(transactionManager), ids, clock);
+        // 바깥 트랜잭션이 있어도 접속기록은 따로 커밋한다. 공유 TransactionTemplate 빈(REQUIRED)은 쓰지 않는다
+        TransactionTemplate own = new TransactionTemplate(transactionManager);
+        own.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        AdminAccessRecorder recorder = new AdminAccessRecorder(records, own, ids, clock);
         return new WebMvcConfigurer() {
             @Override
             public void addInterceptors(InterceptorRegistry registry) {
