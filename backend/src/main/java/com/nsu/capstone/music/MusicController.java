@@ -1,8 +1,12 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.global.web.MultipartEndpoint;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.MultipartConfigElement;
 import java.util.UUID;
@@ -21,6 +25,10 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 @RestController
 @RequiredArgsConstructor
+@ApiResponse(
+        responseCode = "401",
+        description = "AUTHENTICATION_REQUIRED",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
 @Tag(name = "곡")
 class MusicController {
 
@@ -35,6 +43,28 @@ class MusicController {
     @MultipartEndpoint
     @UserRequestLimit(RequestBudget.MUSIC)
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description =
+                    "VALIDATION_ERROR, UNSUPPORTED_AUDIO_FORMAT, REQUIRED_TERMS_NOT_AGREED, RIGHTS_LICENSE_REQUIRED, COVER_MUSIC_NOT_ACCEPTED, THIRD_PARTY_COMPOSITION_NOT_ACCEPTED, COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED, UNSUPPORTED_LICENSE_FORMAT, AUDIO_DURATION_OUT_OF_RANGE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED, IDENTITY_VERIFICATION_REQUIRED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "MUSIC_ALREADY_UPLOADED, MUSIC_LIMIT_EXCEEDED, MUSIC_RIGHTS_SUSPENDED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "413",
+            description = "LICENSE_TOO_LARGE, ProblemDetail(파일 10MiB 또는 요청 36MiB 초과)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "MUSIC_UPLOAD_UNAVAILABLE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     MusicView upload(@AuthenticationPrincipal Jwt caller, MultipartHttpServletRequest request) {
         return uploads.upload(UUID.fromString(caller.getSubject()), new MultipartFormParts(request, multipartLimits));
     }
@@ -45,6 +75,32 @@ class MusicController {
     @PreAuthorize("hasRole('ARTIST')")
     @MultipartEndpoint
     @UserRequestLimit(RequestBudget.MUSIC)
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description =
+                    "INVALID_MUSIC_ID, VALIDATION_ERROR, UNSUPPORTED_CERTIFICATE_FORMAT, COPYRIGHT_REGISTRATION_MISMATCH",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED, IDENTITY_VERIFICATION_REQUIRED, IDENTITY_NAME_UNAVAILABLE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "MUSIC_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "MUSIC_RIGHTS_SUSPENDED, COPYRIGHT_REGISTRATION_ALREADY_USED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "413",
+            description = "CERTIFICATE_TOO_LARGE, ProblemDetail(파일 10MiB 또는 요청 36MiB 초과)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "COPYRIGHT_REGISTRY_UNAVAILABLE, COPYRIGHT_REGISTRATION_BUSY",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     MusicView submitCopyrightRegistration(
             @AuthenticationPrincipal Jwt caller, @PathVariable String musicId, MultipartHttpServletRequest request) {
         return registrations.submit(
