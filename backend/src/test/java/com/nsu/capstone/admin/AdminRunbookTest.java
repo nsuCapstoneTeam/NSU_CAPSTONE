@@ -111,6 +111,31 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
     }
 
     @Test
+    void 겹친_시간의_요청_SQL은_끝_시각의_그_초까지_돌려준다() {
+        register("octocat");
+        issue("octocat", AdminTestKey.generate().digestHex(), "30");
+        UUID early = UUID.randomUUID();
+        UUID late = UUID.randomUUID();
+        UUID nextSecond = UUID.randomUUID();
+        insertRecord("GET /api/admin/v1/artists/{artistId}", early, "2026-12-01T10:30:00.300+09:00");
+        insertRecord("GET /api/admin/v1/artists/{artistId}", late, "2026-12-01T10:30:00.900+09:00");
+        insertRecord("GET /api/admin/v1/artists/{artistId}", nextSecond, "2026-12-01T10:30:01+09:00");
+
+        AdminRunbook.Output output = runbook.runSql(AdminRunbook.withValues(
+                AdminRunbook.blockStartingWith("-- 겹친 시간의 요청(겹친 구간마다 실행)"),
+                Map.of(
+                        "login", quoted("octocat"),
+                        "overlap_from", quoted("2026-12-01 10:00:00"),
+                        "overlap_to", quoted("2026-12-01 10:30:00"))));
+
+        assertThat(output.stderr()).isEmpty();
+        assertThat(output.stdout())
+                .contains("(2 rows)")
+                .contains(early.toString(), late.toString())
+                .doesNotContain(nextSecond.toString());
+    }
+
+    @Test
     void 운영자_등록_SQL은_운영자를_등록한다() {
         AdminRunbook.Output output = runbook.run("운영자 등록 SQL", Map.of("login", quoted("octocat")));
 
