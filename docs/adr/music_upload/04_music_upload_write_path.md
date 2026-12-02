@@ -201,7 +201,7 @@ MusicView view = transactions.write(scope -> {
 - 허용 목록 방식이다. "롤백이 확실하다"는 서버 응답이 있는 경우만 지우고, 모르는 경우는 모두 남긴다. `57P01`(관리자 종료)·`40003`(완료 상태 모름)·`25P04`(트랜잭션 시간 초과)처럼 커밋됐을 수 있는 경우에 원본을 지우면, 커밋된 곡이 없는 파일을 가리킨다(04 §2.4).
 - 바깥 트랜잭션에 참여하지 않는다. `status.isNewTransaction()`이 아니면 `IllegalStateException`이다. 바깥 트랜잭션에 섞이면 커밋 시점을 이 메서드가 모른다.
 - 이 트랜잭션에는 `TransactionSynchronization`을 등록하지 않는다. Spring `commit()`은 물리 커밋 뒤 `afterCommit` 콜백의 예외도 던질 수 있어서, 등록하면 "커밋 성공"이 "커밋 실패"로 보인다.
-- **키를 소유하는 규칙**: 키는 서버가 만든 UUID로 만들고, PUT하기 전에 기록한다. PUT에는 `If-None-Match: *`를 붙인다. `412`(이미 있는 객체)면 그 키는 이 요청이 만든 객체가 아니므로 기록에서 빼고 실패로 처리한다. 응답을 잃은 PUT은 객체가 생겼을 수 있으므로 기록에 남겨 롤백 때 지운다. 없는 키의 `DeleteObject`는 성공으로 끝나 해가 없다. LocalStack이 `If-None-Match`를 지원하는지는 구현 때 확인하고, 지원하지 않으면 그 분기는 저장소 대역으로 테스트한다(확인 필요).
+- **키를 소유하는 규칙**: 키는 서버가 만든 UUID로 만들고, PUT하기 전에 기록한다. PUT에는 `If-None-Match: *`를 붙인다. `412`(이미 있는 객체)면 실패로 처리하되 키는 기록에 남겨 롤백 때 지운다(2026-12-03, 구현 리뷰 backend-verify 지적 반영). SDK 재시도가 켜져 있어(§5), 첫 PUT이 저장된 뒤 응답을 잃으면 재시도가 `412`를 받는다. 그 객체는 이 요청이 올린 것이므로 기록에서 빼면 실명 서류가 남는다(04 §2.4 위반). 키는 요청·파일마다 새로 만든 UUID라 다른 요청의 객체와 겹치지 않는다. 그래서 `412`를 "남의 객체"로 보지 않고, 대신 키가 요청마다·파일마다 다름을 테스트로 고정한다. PutObject의 SDK 재시도를 끄는 안은 일시적인 S3 `5xx`에 업로드가 바로 실패하고 §5의 재시도 시간 계산을 바꿔서, 그대로 두고 NSU-103에 맡기는 안은 그 전까지 서류가 남아서 쓰지 않는다. 응답을 잃은 PUT도 객체가 생겼을 수 있으므로 기록에 남겨 롤백 때 지운다. 없는 키의 `DeleteObject`는 성공으로 끝나 해가 없다. LocalStack이 `If-None-Match`를 지원하는지는 구현 때 확인하고, 지원하지 않으면 그 분기는 저장소 대역으로 테스트한다(확인 필요).
 - 파일 여러 개 중 가운데 PUT이 실패하면 body가 던지므로 RolledBack이고, 기록한 키(올린 것과 실패한 것)를 모두 지운다.
 
 ## 7. multipart 경계
@@ -479,7 +479,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 상속된 트랜잭션 수명 | 쓰기 역할에 `ALTER ROLE ... SET transaction_timeout = '2h'`를 건 DB에서 업로드는 `500`이고 S3 객체가 생기지 않는다. 상속값이 0이면 설정한 상한(테스트는 짧게)이 지나면 세션이 끝난다. 상속값이 상한보다 짧으면 그 값으로 끝난다 |
 | 자리 | 파싱 자리가 다 찬 상태의 업로드는 3초 안에 `503`이고 본문을 파싱하지 않는다. 저장소가 켜졌을 때 쓰기 허가 수가 0 이하이거나 Hikari 최대 연결 수 이상이면 시작이 멈춘다. 저장소가 꺼져 있으면 작은 풀에서도 시작한다 |
 | 커밋 결과 | `CommitOutcome` 단위 테스트: `23505`·`40001`·`40P01`(서버 응답 있음)만 RolledBack. `08006`·`25P04`·`40003`·`57P01`·서버 응답 없음은 Unknown. 바깥 트랜잭션 안에서 `write`를 부르면 `IllegalStateException` |
-| S3 키 | 파일 3개 중 두 번째 PUT 실패 → 기록한 키 모두 삭제. `If-None-Match` 거절(`412`) → 그 키는 지우지 않음. 실제 DB 커밋 뒤 연결 예외(대역) → 원본 남음 |
+| S3 키 | 파일 3개 중 두 번째 PUT 실패 → 기록한 키 모두 삭제. `If-None-Match` 거절(`412`, 첫 PUT 저장 뒤 재시도) → 요청은 실패하고 그 키도 지움. 한 요청의 키들과 두 요청의 키가 서로 다름. 실제 DB 커밋 뒤 연결 예외(대역) → 원본 남음 |
 | 가상 등록부 | `provider=DEMO`에서 가상 레코드와 네 항목이 맞으면 `200`이고 `rights.registrySource = "DEMO"`, Trust Profile API 응답의 `COPYRIGHT` `provider = "DEMO"`. 가상 레코드 이름을 NFD로 넣어도 NFC 본인확인 이름과 일치. `DEMO_SEED` 시드 곡은 제출 전 `COPYRIGHT` 없음, 제출 뒤 `DEMO` 한 항목이고, `EligibilityFilter`가 후보에서 뺀다. DB CHECK: `DEMO_SEED`인데 신고 칸이 있거나 `DECLARED`인데 신고 칸이 `NULL`인 행 거절. 서버 jar에 시드 곡 클래스 없음. 화면(`verification-badge.test.js`, 프론트 담당 요청 범위): `DEMO`와 `COPYRIGHT_COMMISSION`을 함께 받으면 서로 다른 이름이고, 모르는 `provider`는 배지 색을 켜지 않음. 같은 번호에 다른 제호는 `400 MISMATCH`이고 곡은 바뀌지 않음. 다른 번호는 `400 MISMATCH`. `provider=NONE`이면 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`. 시작 실패: 값 빈칸, `DEMO-` 접두어 없음, 분류가 음악 아님, 목록에 없는 `provider`, 저장소 꺼짐 |
 | 조회 한도 | Lua 스크립트 하나로 `INCR`·`EXPIRE`. Redis를 멈추면 메모리 카운터로 세고, 같은 창에 돌아오면 Redis 카운터로 센다. Redis가 멈춘 창에서 프로세스를 다시 시작하면 메모리 10회가 새로 생긴다(§9가 받아들인 상한, 문서와 같은지 확인) |
 | 계정 상태 경합 | 검사 2 뒤 정지된 아티스트는 `IDENTITY_VERIFICATION_REQUIRED`가 아니라 `ACCESS_DENIED`다 |
