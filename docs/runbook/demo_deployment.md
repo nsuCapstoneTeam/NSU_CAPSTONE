@@ -22,7 +22,7 @@
 
 ## 2. 배포 요구사항
 
-"확인" 칸에서 "리허설:" 뒤의 항목은 첫 리허설에서 본다. 본인확인을 마친 계정이나 대본 실행이 필요해서다. 그 밖의 확인은 배포 직후에 보고, 리허설 시작 조건이다(§3.1).
+"확인" 칸에서 "리허설:" 뒤의 항목은 첫 리허설에서 본다. 본인확인을 마친 계정이나 대본 실행이 필요해서다. "공개 전:" 뒤의 항목은 서버를 외부에 열기 전에 본다. 그 밖의 확인은 배포 직후에 보고, 리허설 시작 조건이다(§3.1).
 
 ### 2.1 네트워크·HTTPS·nginx
 
@@ -93,10 +93,10 @@ A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. �
 |---|---|---|---|---|---|
 | F1 | 시연 서버 화면은 `VITE_AUTH_API=server`로 빌드한다. 설정이 없거나 `demo`면 화면이 API를 부르지 않는 체험 모드로 돈다 | [frontend/.env.example](../../frontend/.env.example), `auth-api.js`의 `AUTH_API_MODE` | NSU-152 | 가입 화면에 "체험 모드예요" 안내가 없고 가입 요청이 `/api`로 나간다 | |
 | F2 | 빌드한 화면(`frontend/dist`)은 nginx가 `/api`와 같은 출처로 내보내고, 모든 화면 주소에 `index.html`을 돌려준다. 다른 출처에서 내보내지 않는다(`routes.js` 주석이 적은 `frontend/vercel.json`은 저장소에 없다) | [routes.js](../../frontend/src/routes.js) 주석, ADR 00 "공개 시작 조건" | NSU-152 | `/signup/artist`에서 새로고침해도 화면이 보인다 | |
-| F3 | 약관·처리방침의 자리표시자가 모두 채워진 커밋을 배포한다. AWS 리전이 국외면 `overseas-transfer` 약관과 처리방침에 더한다 | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-129(값), NSU-152(배포) | 아래 명령 | |
+| F3 | 서버를 외부에 열 때는 약관·처리방침의 자리표시자를 모두 채운 커밋이 배포돼 있어야 한다. 팀만 접속하는 동안에는 남아 있어도 된다. AWS 리전이 국외면 `overseas-transfer` 약관과 처리방침에 더한다 | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-129(값), NSU-152(배포) | 아래 첫 명령이 성공한다. 공개 전: 둘째 명령의 결과가 0줄이다 | |
 | F4 | 화면은 사용자가 아무것도 하기 전에 시연 서버 밖으로 요청하지 않는다(글꼴을 같은 출처에서 낸다) | [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 7번 | NSU-129(화면), NSU-152(배포) | 새 브라우저에서 첫 화면, `/signup/artist`, `/privacy`를 열 때 개발자 도구 Network에 시연 서버가 아닌 주소가 없다 | |
 
-F3 확인 명령. 첫 줄이 실패하면 가입 화면이 아직 계약을 따르지 않는 커밋이다. 둘째 줄은 결과가 0줄이어야 한다.
+F3 확인 명령. 첫 줄이 실패하면 가입 화면이 아직 계약을 따르지 않는 커밋이다. 둘째 줄은 서버를 외부에 열기 전에 결과가 0줄이어야 한다.
 
 ```bash
 git cat-file -e <배포 커밋>:frontend/src/features/auth/signup-terms.js
@@ -117,7 +117,7 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 ### 3.1 시작 조건
 
 - [ ] NSU-127, NSU-89, NSU-128이 `main`에 머지됐다.
-- [ ] 그 `main`이 시연 서버에 배포됐고, §2의 "확인" 칸에서 "리허설:" 뒤에 적은 것을 뺀 나머지를 마쳤다.
+- [ ] 그 `main`이 시연 서버에 배포됐고, §2의 "확인" 칸에서 "리허설:"과 "공개 전:" 뒤에 적은 것을 뺀 나머지를 마쳤다.
 - [ ] 서버를 팀 밖에서 접속할 수 있게 열었다면 §4를 모두 채웠다(§1 관문 A).
 - [ ] 배포하는 `main`의 가입 화면이 [가입 계약](../api/signup-terms-and-send-limits.md)을 따른다. 2026-12-02 `main`의 화면은 없어진 약관 `PUT`을 부르고 세션 생성에 `agreements`를 보내지 않아, 화면 이메일 가입이 `400`이 된다(코드로 확인, 실행하지 않음). NSU-129가 고친다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)).
 - [ ] 시드 스크립트가 있어 A, 예비 A', B(곡 두 개), EVENT_PARTNER, PRIVATE·PUBLIC 행사를 만들 수 있다(NSU-129, NSU-89 머지 뒤 작성).
