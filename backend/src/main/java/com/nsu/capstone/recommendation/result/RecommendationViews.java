@@ -13,6 +13,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 응답에 필요한 현재 값을 읽어 {@link RecommendationView#of}에 넘긴다. 생성과 다시 보기가 같이 쓴다. */
 @Component
@@ -24,21 +27,35 @@ class RecommendationViews {
     private final EligibilityFilter eligibility;
     private final ArtistProfiles artistProfiles;
     private final TrustProfileQueryService trustProfiles;
+    private final PlatformTransactionManager transactions;
     private final Clock clock;
 
+    /** 여러 번의 읽기가 같은 시점을 보는 읽기 전용 트랜잭션. */
+    static TransactionTemplate readOnlySnapshot(PlatformTransactionManager transactions) {
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        template.setReadOnly(true);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return template;
+    }
+
+    /** 현재 값을 한 스냅숏에서 읽는다. 따로 읽으면 어느 시점에도 보여 줄 수 없던 곡이 남을 수 있다. */
     RecommendationView assemble(StoredResult saved, UUID callerId) {
+        return readOnlySnapshot(transactions)
+                .execute(status -> RecommendationView.of(saved, currentFacts(saved, callerId)));
+    }
+
+    private CurrentFacts currentFacts(StoredResult saved, UUID callerId) {
         Map<UUID, MusicFacts> music = catalog.facts(
                 saved.items().stream().map(item -> item.revision().musicId()).toList());
         Set<UUID> artistIds =
                 music.values().stream().map(MusicFacts::artistId).collect(Collectors.toSet());
-        CurrentFacts now = new CurrentFacts(
+        return new CurrentFacts(
                 eventInputs.currentFingerprint(saved.eventId(), callerId),
                 music,
                 accountAndCopyrightPassed(music.values()),
                 artistProfiles.findByArtistIds(artistIds),
                 trustProfiles.findByArtistIds(artistIds),
                 clock.instant());
-        return RecommendationView.of(saved, now);
     }
 
     private Set<UUID> accountAndCopyrightPassed(Collection<MusicFacts> music) {

@@ -468,6 +468,32 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(other.isAlive()).isFalse();
     }
 
+    /** 곡 읽기와 프로필 읽기 사이에 커밋된 변경은 보지 않는다(ADR recommendation_generation/00 §10.2). */
+    @Test
+    void assemblesTheResponseFromOneSnapshot() throws Exception {
+        String eventId = registeredId(validBody());
+        User artist = eligibleArtist("노을밴드");
+        UUID musicId = song(artist, "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            jdbcTemplate.update("DELETE FROM artist_profiles WHERE user_id = ?", artist.getId());
+            FakeAiServer.write(exchange, 200, body);
+        });
+        when(catalog.facts(anyCollection())).thenAnswer(invocation -> {
+            // 결과가 저장된 뒤의 곡 읽기는 응답 조립이다. 이 조회가 조립 트랜잭션의 스냅숏을 정한다.
+            if (savedResults() == 1) {
+                commitOnAnotherConnection(() -> addProfile(artist, "노을밴드"));
+            }
+            return Map.of(musicId, facts.get(musicId));
+        });
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.excludedCount").value(1))
+                .andExpect(jsonPath("$.recommendations").isEmpty());
+    }
+
     private ResultActions generate(String eventId) throws Exception {
         return mockMvc.perform(
                 post("/api/v1/events/{eventId}/recommendations", eventId).header("Authorization", bearer(partner)));
@@ -481,13 +507,17 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     /** 행사(11-06 18:00~19:00, 강남구, 30만~50만 원, 밴드)의 필수 조건을 모두 채운 아티스트. */
     private User eligibleArtist(String name) {
         User artist = newUser(UserRole.ARTIST, UUID.randomUUID() + "@example.com");
+        addProfile(artist, name);
+        addAvailableSchedule(artist);
+        return artist;
+    }
+
+    private void addProfile(User artist, String name) {
         jdbcTemplate.update("""
                 INSERT INTO artist_profiles
                     (user_id, name, bio, artist_types, genres, region_codes, fee_min, fee_max, updated_at)
                 VALUES (?, ?, NULL, ARRAY['BAND'], ARRAY[]::varchar[], ARRAY['11680'], 300000, 500000, now())
                 """, artist.getId(), name);
-        addAvailableSchedule(artist);
-        return artist;
     }
 
     private void addAvailableSchedule(User artist) {
