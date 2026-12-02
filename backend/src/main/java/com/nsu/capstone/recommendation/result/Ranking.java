@@ -22,6 +22,7 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
         }
         Map<UUID, EligibleMusic> sentById =
                 sent.stream().collect(Collectors.toMap(EligibleMusic::musicId, Function.identity()));
+        wire.results().forEach(Ranking::requireNullDetails);
         List<RankedMusic> entries = wire.results().stream()
                 .map(result -> new RankedMusic(requireSent(sentById, result), requireSimilarity(result)))
                 .toList();
@@ -39,6 +40,13 @@ record Ranking(String resultVersion, List<RankedMusic> entries) {
             throw new InvalidAiResponseException("AI 응답에 같은 곡이 두 번 있다");
         }
         return new Ranking(wire.resultVersion(), entries);
+    }
+
+    /** 상세 정보 형식이 정해지기 전에는 details 키가 있고 값이 null이어야 한다(017 2026-12-01 확정 3). */
+    private static void requireNullDetails(AiMusicSearch.WireResult result) {
+        if (result == null || result.details() == null || !result.details().isNull()) {
+            throw new InvalidAiResponseException("AI 응답의 details가 null이 아니거나 없다");
+        }
     }
 
     private static EligibleMusic requireSent(Map<UUID, EligibleMusic> sentById, AiMusicSearch.WireResult result) {

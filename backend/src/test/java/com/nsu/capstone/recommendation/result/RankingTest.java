@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -113,6 +114,28 @@ class RankingTest {
         assertThat(ranking.entries()).extracting(RankedMusic::music).containsExactly(second, first);
         assertThat(Ranking.fromAi(List.of(first), response(result(first, 1, 0)), LIMIT).entries())
                 .hasSize(1);
+    }
+
+    @Test
+    void rejectsAMissingDetailsKey() {
+        assertRejected(
+                List.of(first),
+                response(new AiMusicSearch.WireResult(first.musicId(), first.audioRevision(), 1, 50.0, null)));
+    }
+
+    @Test
+    void rejectsDetailsThatAreNotNull() {
+        assertRejected(
+                List.of(first),
+                response(new AiMusicSearch.WireResult(
+                        first.musicId(), first.audioRevision(), 1, 50.0, JsonNodeFactory.instance.objectNode())));
+    }
+
+    @Test
+    void rejectsAMissingResultListOrEntry() {
+        assertRejected(List.of(first), new AiMusicSearch.WireResponse("clap-v1", null));
+        assertRejected(
+                List.of(first), new AiMusicSearch.WireResponse("clap-v1", Collections.singletonList(null)));
     }
 
     private static void assertRejected(List<EligibleMusic> sent, AiMusicSearch.WireResponse wire) {
