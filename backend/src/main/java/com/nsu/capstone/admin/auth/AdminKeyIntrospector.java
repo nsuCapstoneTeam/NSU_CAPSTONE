@@ -1,5 +1,6 @@
 package com.nsu.capstone.admin.auth;
 
+import java.time.Clock;
 import java.util.Collection;
 import java.util.Map;
 import lombok.AccessLevel;
@@ -19,11 +20,12 @@ import org.springframework.security.oauth2.server.resource.introspection.OpaqueT
 final class AdminKeyIntrospector implements OpaqueTokenIntrospector, OpaqueTokenAuthenticationConverter {
 
     private final AdminKeyRepository keys;
+    private final Clock clock;
 
     @Override
     public OAuth2AuthenticatedPrincipal introspect(String token) {
         return AdminKeyDigest.digestOf(token)
-                .flatMap(keys::findActive)
+                .flatMap(digest -> keys.findActive(digest, clock.instant()))
                 .map(KeyPrincipal::new)
                 .orElseThrow(() -> new BadOpaqueTokenException("관리자 키를 인증할 수 없다"));
     }

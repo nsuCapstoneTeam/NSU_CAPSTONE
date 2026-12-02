@@ -4,6 +4,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,19 @@ class AdminAuthenticationIntegrationTest extends AdminIntegrationTestBase {
         callWith(key)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    @Test
+    void 키는_만료_시각부터_401이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+        Instant expiresAt = jdbcTemplate
+                .queryForObject("SELECT expires_at FROM admin_api_keys", OffsetDateTime.class)
+                .toInstant();
+
+        clock.set(expiresAt.minusSeconds(1));
+        callWith(key).andExpect(status().isForbidden());
+        clock.set(expiresAt);
+        callWith(key).andExpect(status().isUnauthorized());
     }
 
     @Test

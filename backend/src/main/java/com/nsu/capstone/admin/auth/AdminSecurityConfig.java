@@ -2,6 +2,7 @@ package com.nsu.capstone.admin.auth;
 
 import com.nsu.capstone.identity.config.JsonAccessDeniedHandler;
 import com.nsu.capstone.identity.config.JsonAuthenticationEntryPoint;
+import java.time.Clock;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -32,10 +33,11 @@ public class AdminSecurityConfig {
     SecurityFilterChain adminSecurityFilterChain(
             HttpSecurity http,
             AdminKeyRepository keys,
+            Clock clock,
             JsonAuthenticationEntryPoint entryPoint,
             JsonAccessDeniedHandler deniedHandler)
             throws Exception {
-        AdminKeyIntrospector introspector = new AdminKeyIntrospector(keys);
+        AdminKeyIntrospector introspector = new AdminKeyIntrospector(keys, clock);
         http.securityMatcher(new AdminPortRequestMatcher(server))
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().denyAll())
                 .csrf(AbstractHttpConfigurer::disable)
