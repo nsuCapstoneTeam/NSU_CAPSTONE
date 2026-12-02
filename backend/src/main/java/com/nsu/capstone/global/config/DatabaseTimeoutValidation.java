@@ -1,11 +1,50 @@
 package com.nsu.capstone.global.config;
 
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
+import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
+import org.flywaydb.core.Flyway;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
-public class DatabaseTimeoutValidation {
+/**
+ * 앱 연결의 DB 시간 상한을 시작할 때 확인한다(docs/adr/db_timeouts/00_statement_and_socket_timeout.md Decision 6).
+ * URL 파라미터나 환경 변수가 덮은 값도 잡도록 설정 파일이 아니라 풀에서 빌린 실제 연결을 본다.
+ */
+@Configuration(proxyBeanMethods = false)
+@RequiredArgsConstructor
+public class DatabaseTimeoutValidation implements InitializingBean {
 
     private static final Duration STATEMENT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration SOCKET_TIMEOUT = Duration.ofSeconds(30);
+
+    private final DataSource dataSource;
+
+    @Override
+    public void afterPropertiesSet() throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement();
+                ResultSet result = statement.executeQuery(
+                        "SELECT setting::bigint FROM pg_settings WHERE name = 'statement_timeout'")) {
+            result.next();
+            check(Duration.ofMillis(result.getLong(1)), Duration.ofMillis(connection.getNetworkTimeout()));
+        }
+    }
+
+    /**
+     * {@code FlywayMigrationInitializer}도 {@code afterPropertiesSet()}에서 마이그레이션하므로 빈 순서로는 검증이 먼저라는
+     * 보장이 없다. 이 빈은 설정 빈이 검증을 마친 뒤에 만들어지고, Boot는 마이그레이션 전에 이 빈을 가져온다.
+     */
+    @Bean
+    FlywayMigrationStrategy timeoutCheckedMigration() {
+        return Flyway::migrate;
+    }
 
     /** 채택 값과 다르면 IllegalStateException. */
     static void check(Duration statementTimeout, Duration socketTimeout) {
