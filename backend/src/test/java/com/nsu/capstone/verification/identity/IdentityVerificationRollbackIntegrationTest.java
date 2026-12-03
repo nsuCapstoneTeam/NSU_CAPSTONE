@@ -32,6 +32,7 @@ class IdentityVerificationRollbackIntegrationTest {
         Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/migration")
+                .target("15")
                 .load()
                 .migrate();
     }
@@ -60,7 +61,8 @@ class IdentityVerificationRollbackIntegrationTest {
                         .ignoreMigrationPatterns(new String[0])
                         .load()
                         .migrate())
-                .isInstanceOf(FlywayValidateException.class);
+                .isInstanceOf(FlywayValidateException.class)
+                .hasMessageContaining("resolved locally: 15.");
     }
 
     /** 이전 앱은 V15도 그 뒤 버전도 모른다. 뒤 버전을 남기면 V15만 중간에 빠진 앱이 되어 롤백한 앱과 다르다. */
