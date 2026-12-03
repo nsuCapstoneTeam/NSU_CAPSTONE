@@ -592,7 +592,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         String eventId = registeredId(validBody());
         try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-                events.findWithLockByIdAndDeletedAtIsNull(UUID.fromString(eventId))
+                events.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(UUID.fromString(eventId), partner.getId())
                         .orElseThrow();
                 Future<MockHttpServletResponse> request =
                         requests.submit(() -> generate(eventId).andReturn().getResponse());
