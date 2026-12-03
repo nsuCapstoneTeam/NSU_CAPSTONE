@@ -43,6 +43,7 @@ class Recommendations {
     private final AiMusicSearch aiSearch;
     private final ResultTable results;
     private final RecommendationViews views;
+    private final InstantSearchGuard instantSearches;
     private final UuidV7Generator ids;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -55,10 +56,12 @@ class Recommendations {
     }
 
     /** 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. */
-    List<RecommendationView.Item> search(MusicConditions conditions) {
-        List<EligibleMusic> eligible = RecommendationViews.readOnlySnapshot(transactions)
-                .execute(status -> eligibility.filterWithoutEvent(catalog.activeCandidates()));
-        return views.showNow(rank(Keyphrase.of(conditions), eligible));
+    List<RecommendationView.Item> search(MusicConditions conditions, UUID callerId) {
+        try (InstantSearchGuard.Pass pass = instantSearches.enter(callerId)) {
+            List<EligibleMusic> eligible = RecommendationViews.readOnlySnapshot(transactions)
+                    .execute(status -> eligibility.filterWithoutEvent(catalog.activeCandidates()));
+            return views.showNow(rank(Keyphrase.of(conditions), eligible));
+        }
     }
 
     private RecommendationView createAndShow(UUID eventId, UUID callerId) {

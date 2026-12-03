@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +30,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,6 +148,36 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .getResponse()
                 .getHeader("Retry-After");
         assertThat(Long.parseLong(retryAfter)).isBetween(1L, 1800L);
+    }
+
+    @Test
+    void refusesASecondSearchOfTheSameAccountWhileTheFirstIsWaitingForTheAi() throws Exception {
+        UUID musicId = song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        CountDownLatch aiAsked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            aiAsked.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<Integer> first = requests.submit(
+                    () -> search(CHOSEN).andReturn().getResponse().getStatus());
+            assertThat(aiAsked.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                search(CHOSEN)
+                        .andExpect(status().isTooManyRequests())
+                        .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                        .andExpect(header().string("Retry-After", "1"));
+            } finally {
+                release.countDown();
+            }
+            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+        }
+        assertThat(AI.requests()).hasSize(1);
     }
 
     private static String limitKey(User user) {
