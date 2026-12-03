@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Properties;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -150,6 +152,25 @@ class MusicConfigTest {
     void 가상_등록번호가_DEMO_접두어가_아니거나_30자를_넘으면_뜨지_않는다(String number) {
         demoRegistryRunner()
                 .withPropertyValues("music.registry.demo.registration-number=" + number)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo.registration-number"));
+    }
+
+    /** 뒤에 붙인 것은 차례로 공백, 줄바꿈 없는 공백(NBSP), 폭 없는 공백이다. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"DEMO-C-2026-000001 ", "DEMO-C-2026-000001" + (char) 0x00A0, "DEMO-C-2026-000001" + (char) 0x200B
+            })
+    void 가상_등록번호가_제출_값처럼_정리하면_달라지면_뜨지_않는다(String number) {
+        // withPropertyValues는 값의 뒤 공백을 지우므로 property source를 직접 넣는다
+        demoRegistryRunner()
+                .withInitializer(context -> context.getEnvironment()
+                        .getPropertySources()
+                        .addFirst(new MapPropertySource(
+                                "number", Map.of("music.registry.demo.registration-number", number))))
                 .run(context -> assertThat(context)
                         .hasFailed()
                         .getFailure()

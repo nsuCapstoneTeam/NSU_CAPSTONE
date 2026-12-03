@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.BusinessException;
 import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
@@ -104,10 +105,18 @@ record MusicProperties(
             if (!RegistryMatch.isMusic(classification)) {
                 throw new IllegalStateException("music.registry.demo.classification은 음악 저작물의 분류 값이어야 한다");
             }
-            if (!registrationNumber.startsWith(NUMBER_PREFIX)
-                    || registrationNumber.length() > RegistrationNumber.MAX_LENGTH) {
+            if (!registrationNumber.startsWith(NUMBER_PREFIX) || !isAsSubmitted(registrationNumber)) {
                 throw new IllegalStateException("music.registry.demo.registration-number는 " + NUMBER_PREFIX + "로 시작하고 "
-                        + RegistrationNumber.MAX_LENGTH + "자 이내여야 한다");
+                        + RegistrationNumber.MAX_LENGTH + "자 이내이며 앞뒤에 공백이나 보이지 않는 글자가 없어야 한다");
+            }
+        }
+
+        /** 조회는 제출 값을 정리한 뒤 비교한다. 정리하면 달라지는 번호는 어떤 제출과도 일치하지 않는다. */
+        private static boolean isAsSubmitted(String number) {
+            try {
+                return RegistrationNumber.of(number).value().equals(number);
+            } catch (BusinessException e) {
+                return false;
             }
         }
 
