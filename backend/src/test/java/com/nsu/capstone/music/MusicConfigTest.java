@@ -112,10 +112,10 @@ class MusicConfigTest {
                         .isEqualTo(new MusicProperties.AiRejection(false, Duration.ofDays(7))));
     }
 
-    /** 0 이하면 AI가 거절한 파일의 재업로드를 막지 못한다(ADR music_upload/05 §7). */
+    /** 단위를 빠뜨린 값({@code 7}은 7ms)이면 AI가 거절한 파일의 재업로드를 막지 못한다(ADR music_upload/05 §7). */
     @ParameterizedTest
-    @ValueSource(strings = {"PT0S", "-PT1S"})
-    void AI_거절_기간이_0_이하면_뜨지_않는다(String period) throws Exception {
+    @ValueSource(strings = {"PT0S", "-PT1S", "7", "PT0.0000001S", "PT23H59M59S"})
+    void AI_거절_기간이_1일보다_짧으면_뜨지_않는다(String period) throws Exception {
         releaseRunner()
                 .withPropertyValues("music.ai-rejection.period=" + period)
                 .run(context -> assertThat(context)
@@ -123,6 +123,13 @@ class MusicConfigTest {
                         .getFailure()
                         .rootCause()
                         .hasMessageContaining("music.ai-rejection.period"));
+    }
+
+    @Test
+    void AI_거절_기간이_1일이면_뜬다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.period=P1D")
+                .run(context -> assertThat(context).hasNotFailed());
     }
 
     @Test
