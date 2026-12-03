@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -34,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +55,13 @@ import tools.jackson.databind.json.JsonMapper;
 /** 곡 업로드 API(04 §2). 실제 Tomcat과 PostgreSQL을 쓰고 저장소만 대역이다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(MusicUploadIntegrationTest.StoreDouble.class)
-@TestPropertySource(properties = {"music.storage.enabled=true", "music.storage.bucket=nsu89-test"})
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu89-test",
+            "music.ai-rejection.delete-enabled=true",
+            "music.ai-rejection.period=P2D"
+        })
 class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -98,6 +106,12 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @Autowired
+    private AiInputRejections rejections;
+
+    @Autowired
+    private DataSource dataSource;
 
     private User artist;
 
@@ -312,8 +326,8 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(JSON.readTree(rejected.body()).path("code").asString()).isEqualTo("MUSIC_LIMIT_EXCEEDED");
         assertThat(store.puts).isEmpty();
 
-        jdbcTemplate.update(
-                "UPDATE music SET deleted_at = now() WHERE id = (SELECT id FROM music ORDER BY id LIMIT 1)");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'"
+                + " WHERE id = (SELECT id FROM music ORDER BY id LIMIT 1)");
 
         assertThat(upload(artist, validUpload(fourth)).statusCode()).isEqualTo(201);
     }
@@ -328,14 +342,105 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void AI가_거절해_지운_파일을_다시_올리면_409이고_곡과_원본이_생기지_않는다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        store.reset();
+
+        HttpResponse<String> again = upload(artist, validUpload(SONG));
+
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(again.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
+        assertThat(store.puts).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void 설정한_거절_기간이_지나면_AI가_거절한_파일도_다시_올릴_수_있다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        // 이 테스트의 거절 기간은 2일이다. 기본값 7일로 판정하면 아직 막힌다
+        jdbcTemplate.update("UPDATE music SET deleted_at = now() - interval '2 days 1 minute'");
+
+        assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 원본을_바꾼_뒤_새_파일이_거절되면_그_파일만_막고_처음_파일은_받는다() throws Exception {
+        byte[] replacement = lameMp3("mpeg1-mono-60s");
+        HttpResponse<String> first = upload(artist, validUpload(SONG));
+        replaceFailedOriginal(UUID.fromString(musicId(first)), replacement);
+        rejectByAi(first, 2);
+
+        HttpResponse<String> rejected = upload(artist, validUpload(replacement));
+        HttpResponse<String> original = upload(artist, validUpload(SONG));
+
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(rejected.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
+        assertThat(original.statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 다른_아티스트는_AI가_거절한_파일도_올릴_수_있다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        User other = newUser(UserRole.ARTIST, "upload-other@example.com");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, other.getId());
+
+        assertThat(upload(other, validUpload(SONG)).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 중단_기록도_남은_AI_거절_파일은_MUSIC_RIGHTS_SUSPENDED다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        suspendedFiles.recorded.add(artist.getId() + ":" + sha256(SONG));
+
+        HttpResponse<String> again = upload(artist, validUpload(SONG));
+
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(again.body()).path("code").asString()).isEqualTo("MUSIC_RIGHTS_SUSPENDED");
+    }
+
+    @Test
+    void AI가_거절해_지운_곡은_곡_수에_세지_않는다() throws Exception {
+        HttpResponse<String> first = upload(artist, validUpload(SONG));
+        for (String name : List.of("mpeg1-mono-60s", "mpeg1-stereo-56s")) {
+            assertThat(upload(artist, validUpload(lameMp3(name))).statusCode()).isEqualTo(201);
+        }
+        rejectByAi(first, 1);
+
+        assertThat(upload(artist, validUpload(lameMp3("mpeg1-mono-56s"))).statusCode())
+                .isEqualTo(201);
+        assertThat(songCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void AI_거절_처리와_같은_파일의_업로드가_겹쳐도_둘_다_끝나고_새_곡은_생기지_않는다() throws Exception {
+        UUID song = UUID.fromString(musicId(upload(artist, validUpload(SONG))));
+
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+                Connection other = MusicFixtures.holdSongLock(dataSource, artist.getId())) {
+            Future<AiInputRejections.Outcome> rejection = executor.submit(() -> rejections.reject(song, 1));
+            Future<HttpResponse<String>> again = executor.submit(() -> upload(artist, validUpload(SONG)));
+            // 둘 다 잠금에서 기다리게 한 뒤 함께 풀어, 실제로 겹치게 한다
+            MusicFixtures.awaitSongLockWaiters(jdbcTemplate, 2);
+            other.rollback();
+
+            assertThat(rejection.get(30, TimeUnit.SECONDS)).isEqualTo(AiInputRejections.Outcome.DELETED);
+            // 업로드가 먼저면 살아 있는 곡을 돌려주고(201), 거절 처리가 먼저면 막는다(409)
+            assertThat(again.get(30, TimeUnit.SECONDS).statusCode()).isIn(201, 409);
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
     void 올리는_사이에_같은_파일의_곡이_생기면_다시_판정해_그_곡을_201로_준다() throws Exception {
         HttpResponse<String> first = upload(artist, validUpload(SONG));
-        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
         store.reset();
         // 잠금을 거치지 않는 쓰기. 같은 파일 조회와 저장 사이에 곡을 되살린다. 다른 스레드라 업로드 트랜잭션에 섞이지 않는다
-        store.beforePut =
-                () -> CompletableFuture.runAsync(() -> jdbcTemplate.update("UPDATE music SET deleted_at = NULL"))
-                        .join();
+        store.beforePut = () -> CompletableFuture.runAsync(
+                        () -> jdbcTemplate.update("UPDATE music SET deleted_at = NULL, deleted_reason = NULL"))
+                .join();
 
         HttpResponse<String> response = upload(artist, validUpload(SONG));
 
@@ -371,7 +476,7 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 삭제한_곡과_같은_파일은_새_곡으로_201이다() throws Exception {
         HttpResponse<String> first = upload(artist, validUpload(SONG));
-        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
 
         HttpResponse<String> again = upload(artist, validUpload(SONG));
 
@@ -387,7 +492,7 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 .file("licenseFiles", "a.pdf", "application/pdf", PDF)
                 .file("licenseFiles", "b.pdf", "application/pdf", PDF);
         assertThat(upload(artist, sameContent).statusCode()).isEqualTo(201);
-        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
 
         assertThat(upload(artist, sameContent).statusCode()).isEqualTo(201);
 
@@ -474,6 +579,26 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("저장 중인 업로드의 대기가 끊겼다", e);
         }
+    }
+
+    private void rejectByAi(HttpResponse<String> uploaded, long audioRevision) {
+        assertThat(rejections.reject(UUID.fromString(musicId(uploaded)), audioRevision))
+                .isEqualTo(AiInputRejections.Outcome.DELETED);
+    }
+
+    /** 입력 거절이 아닌 이유로 처음 파일이 FAILED가 되고 원본을 바꾼 상태. 원본 교체(NSU-103)가 아직 없어 행을 직접 바꾼다. */
+    private void replaceFailedOriginal(UUID musicId, byte[] replacement) throws NoSuchAlgorithmException {
+        jdbcTemplate.update(
+                "UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", musicId);
+        jdbcTemplate.update(
+                "INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,"
+                        + " size_bytes, sha256, duration_micros, processing_status, created_at)"
+                        + " VALUES (?, ?, 2, ?, 'MP3', 1, decode(?, 'hex'), 60000000, 'PROCESSING', now())",
+                musicId,
+                artist.getId(),
+                ObjectKey.aiSample(UUID.randomUUID()).getValue(),
+                sha256(replacement));
+        jdbcTemplate.update("UPDATE music SET audio_revision = 2 WHERE id = ?", musicId);
     }
 
     private static String musicId(HttpResponse<String> response) {

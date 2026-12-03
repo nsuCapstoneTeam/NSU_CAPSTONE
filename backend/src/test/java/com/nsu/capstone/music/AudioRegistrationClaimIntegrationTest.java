@@ -89,7 +89,8 @@ class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 자격이_없는_곡과_동의를_켜지_않은_아티스트의_곡은_점유하지_않는다() {
         UUID eligible = song();
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", song());
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", song());
         jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", song());
         jdbcTemplate.update("""
                 UPDATE music SET rights_basis = 'DEMO_SEED', is_cover = NULL, is_own_composition = NULL,

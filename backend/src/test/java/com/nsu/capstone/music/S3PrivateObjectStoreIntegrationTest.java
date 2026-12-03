@@ -4,14 +4,25 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.localstack.LocalStackContainer;
@@ -19,14 +30,21 @@ import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /** S3 키와 조건부 저장은 LocalStack으로 확인한다(ADR music_upload/04 §6, §13). */
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class S3PrivateObjectStoreIntegrationTest {
 
     private static final String BUCKET = "nsu89-private";
@@ -42,13 +60,7 @@ class S3PrivateObjectStoreIntegrationTest {
 
     @BeforeAll
     static void createBucket() {
-        s3 = S3Client.builder()
-                .endpointOverride(LOCALSTACK.getEndpoint())
-                .region(Region.of(LOCALSTACK.getRegion()))
-                .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
-                .forcePathStyle(true)
-                .build();
+        s3 = localStackClient().build();
         s3.createBucket(bucket -> bucket.bucket(BUCKET));
         store = new S3PrivateObjectStore(s3, BUCKET, Duration.ofSeconds(30));
     }
@@ -176,6 +188,126 @@ class S3PrivateObjectStoreIntegrationTest {
     void 없는_키는_Unavailable이다() {
         assertThat(store.read(ObjectKey.aiSample(UUID.randomUUID()), 1))
                 .isEqualTo(new SourceRead.Unavailable("NoSuchKey"));
+    }
+
+    /** S3의 DeleteObjects는 한 요청에 키를 1,000개까지 받는다. */
+    @Test
+    void 키가_1001개면_1000개와_1개로_나눠_모두_지운다() {
+        String bucket = newBucket();
+        List<ObjectKey> keys = putObjects(bucket, 1001);
+        List<Integer> requestSizes = new ArrayList<>();
+
+        try (S3Client recording = clientBeforeDelete(
+                request -> requestSizes.add(request.delete().objects().size()))) {
+            new S3PrivateObjectStore(recording, bucket, Duration.ofSeconds(30)).delete(keys);
+        }
+
+        assertThat(requestSizes).containsExactly(1000, 1);
+        assertThat(s3.listObjectsV2(request -> request.bucket(bucket)).contents())
+                .isEmpty();
+    }
+
+    /** 커밋 뒤 삭제라, 한 묶음이 실패해도 남는 객체를 줄인다. */
+    @Test
+    void 한_묶음이_실패해도_던지지_않고_나머지_묶음을_지우며_실패한_묶음의_키만_WARN에_남긴다(CapturedOutput output) {
+        String bucket = newBucket();
+        List<ObjectKey> keys = putObjects(bucket, 1001);
+
+        try (S3Client failing = clientBeforeDelete(request -> {
+            if (request.delete().objects().size() == 1000) {
+                throw SdkClientException.create("첫 묶음 실패");
+            }
+        })) {
+            assertThatCode(() -> new S3PrivateObjectStore(failing, bucket, Duration.ofSeconds(30)).delete(keys))
+                    .doesNotThrowAnyException();
+        }
+
+        String lastKey = keys.getLast().getValue();
+        assertThat(s3.listObjectsV2(request -> request.bucket(bucket).prefix(lastKey))
+                        .contents())
+                .isEmpty();
+        // Spring 없이 도는 테스트라 로그 형식이 실행 순서에 따라 달라, 문구로 고른다
+        List<String> leftovers = output.getAll()
+                .lines()
+                .filter(line -> line.contains("객체를 지우지 못해 정리 작업에 맡긴다"))
+                .toList();
+        assertThat(leftovers).hasSize(1000).allMatch(line -> line.contains("WARN"));
+        assertThat(leftovers)
+                .filteredOn(line -> line.contains(keys.getFirst().getValue()))
+                .hasSize(1);
+        assertThat(leftovers).noneMatch(line -> line.contains(lastKey));
+        // JSON 로그는 예외 메시지를 빼므로 타입으로 본다
+        assertThat(output.getAll()).contains("software.amazon.awssdk.core.exception.SdkClientException");
+    }
+
+    /** 키마다 예외를 붙이면 1,000개 묶음 하나가 같은 스택을 1,000번 남긴다. */
+    @Test
+    void 실패한_묶음의_예외는_묶음당_WARN_한_번에만_붙고_키마다_남기는_WARN에는_없다() {
+        List<ObjectKey> keys = Stream.generate(() -> ObjectKey.aiSample(UUID.randomUUID()))
+                .limit(1001)
+                .toList();
+        Logger logger = (Logger) LoggerFactory.getLogger(S3PrivateObjectStore.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try (S3Client failing = clientBeforeDelete(request -> {
+            throw SdkClientException.create("묶음 실패");
+        })) {
+            new S3PrivateObjectStore(failing, BUCKET, Duration.ofSeconds(30)).delete(keys);
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).allMatch(event -> event.getLevel() == Level.WARN);
+        assertThat(appender.list)
+                .filteredOn(event -> event.getThrowableProxy() != null)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("S3 객체 삭제 요청이 실패했다. 키 1000개", "S3 객체 삭제 요청이 실패했다. 키 1개");
+        assertThat(appender.list)
+                .filteredOn(event -> event.getThrowableProxy() == null)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactlyElementsOf(keys.stream()
+                        .map(key -> "객체를 지우지 못해 정리 작업에 맡긴다: " + key.getValue())
+                        .toList());
+    }
+
+    /** DeleteObjects를 보내기 직전에 hook을 부르는 클라이언트 */
+    private static S3Client clientBeforeDelete(Consumer<DeleteObjectsRequest> hook) {
+        return localStackClient()
+                .overrideConfiguration(config -> config.addExecutionInterceptor(new ExecutionInterceptor() {
+                    @Override
+                    public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes attributes) {
+                        if (context.request() instanceof DeleteObjectsRequest request) {
+                            hook.accept(request);
+                        }
+                    }
+                }))
+                .build();
+    }
+
+    private static S3ClientBuilder localStackClient() {
+        return S3Client.builder()
+                .endpointOverride(LOCALSTACK.getEndpoint())
+                .region(Region.of(LOCALSTACK.getRegion()))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
+                .forcePathStyle(true);
+    }
+
+    private static String newBucket() {
+        String bucket = "nsu205-" + UUID.randomUUID();
+        s3.createBucket(request -> request.bucket(bucket));
+        return bucket;
+    }
+
+    private static List<ObjectKey> putObjects(String bucket, int count) {
+        S3PrivateObjectStore target = new S3PrivateObjectStore(s3, bucket, Duration.ofSeconds(30));
+        List<ObjectKey> keys = Stream.generate(() -> ObjectKey.aiSample(UUID.randomUUID()))
+                .limit(count)
+                .toList();
+        keys.parallelStream().forEach(key -> target.put(key, file("x".getBytes(UTF_8)), "audio/mpeg"));
+        return keys;
     }
 
     private static String bucketWithVersioning(BucketVersioningStatus status) {

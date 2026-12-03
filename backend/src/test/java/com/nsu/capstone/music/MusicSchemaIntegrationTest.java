@@ -108,7 +108,9 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         others.put("registration_identity_verification_id", identityVerification(other));
         insert("music", sameFileAndNumber(others, first));
 
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", first.get("id"));
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?",
+                first.get("id"));
         insert("music", sameFileAndNumber(registeredSong(), first));
     }
 
@@ -191,6 +193,25 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
                 with(license(song), "object_key", first.get("object_key")));
         insert(table, with(license(song), "format", "JPEG"));
         insert(table, with(license(song), "format", "PNG"));
+    }
+
+    @Test
+    void 삭제_시각과_삭제_사유는_함께_있거나_함께_없어야_한다() {
+        assertRejectedBy(
+                "ck_music_deleted_reason_pair", "music", with(declaredSong(), "deleted_at", Timestamp.from(NOW)));
+        assertRejectedBy(
+                "ck_music_deleted_reason_pair", "music", with(declaredSong(), "deleted_reason", "AI_INPUT_REJECTED"));
+
+        insert("music", with(deletedSong(), "deleted_reason", "AI_INPUT_REJECTED"));
+    }
+
+    private Map<String, Object> deletedSong() {
+        return with(declaredSong(), "deleted_at", Timestamp.from(NOW));
+    }
+
+    @Test
+    void 목록에_없는_삭제_사유는_거절한다() {
+        assertRejectedBy("ck_music_deleted_reason", "music", with(deletedSong(), "deleted_reason", "USER_REQUEST"));
     }
 
     private Map<String, Object> license(Map<String, Object> song) {

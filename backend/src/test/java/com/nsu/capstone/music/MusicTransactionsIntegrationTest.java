@@ -22,6 +22,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -283,6 +284,31 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(warnLines(output))
                 .filteredOn(line -> line.contains(previous.getValue()))
                 .hasSize(1);
+    }
+
+    @Test
+    void 삭제_묶음_하나가_실패하면_지운_묶음의_키는_WARN에_남기지_않는다(CapturedOutput output) {
+        List<ObjectKey> keys = Stream.generate(() -> ObjectKey.aiSample(UUID.randomUUID()))
+                .limit(1001)
+                .toList();
+        MusicTransactions transactions = transactions(s3Store(request -> {
+            if (request.delete().objects().size() == 1000) {
+                throw SdkClientException.create("첫 묶음 실패");
+            }
+            return DeleteObjectsResponse.builder().build();
+        }));
+
+        String result = transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+            keys.forEach(scope::deleteAfterCommit);
+            return "saved";
+        });
+
+        assertThat(result).isEqualTo("saved");
+        assertThat(warnLines(output))
+                .filteredOn(line -> line.contains(keys.getFirst().getValue()))
+                .hasSize(1);
+        assertThat(warnLines(output))
+                .noneMatch(line -> line.contains(keys.getLast().getValue()));
     }
 
     @Test

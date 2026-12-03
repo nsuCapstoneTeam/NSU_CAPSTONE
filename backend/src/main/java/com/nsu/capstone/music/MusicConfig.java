@@ -229,6 +229,17 @@ class MusicConfig {
     }
 
     @Bean
+    AiInputRejections aiInputRejections(
+            MusicTransactions transactions, MusicTable table, MusicRequestSlots slots, MusicProperties properties) {
+        return new AiInputRejections(
+                transactions,
+                table,
+                slots,
+                properties.writeWait(),
+                properties.aiRejection().deleteEnabled());
+    }
+
+    @Bean
     CopyrightRegistry copyrightRegistry(MusicProperties properties, AppEnvironment environment) {
         return switch (properties.registry().provider()) {
             case NONE -> number -> new RegistryLookup.Unavailable();
@@ -301,6 +312,7 @@ class MusicConfig {
                 clock,
                 properties.writeWait(),
                 properties.storage().enabled(),
-                slots);
+                slots,
+                properties.aiRejection().period());
     }
 }

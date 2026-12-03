@@ -166,7 +166,8 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
     void 지운_곡의_전이는_상태를_두고_점유만_푼다() {
         ClaimedRevision claimed = claim();
         setAttempt("attempts = 2");
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", musicId);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", musicId);
 
         assertThat(transitions.activate(claimed, Optional.of(PROFILE)))
                 .isEqualTo(RevisionTransitions.Outcome.NOT_APPLICABLE);

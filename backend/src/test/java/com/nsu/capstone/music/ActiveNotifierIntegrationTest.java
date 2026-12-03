@@ -57,7 +57,8 @@ class ActiveNotifierIntegrationTest extends EventIntegrationTestBase {
         UUID waiting = activeSong(PROFILE);
         activeSong(null);
         UUID deleted = activeSong(PROFILE);
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", deleted);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", deleted);
         ai.answer(204, "");
         ActiveNotifier notifier = notifier(true);
 
@@ -79,7 +80,8 @@ class ActiveNotifierIntegrationTest extends EventIntegrationTestBase {
         ai.answer(204, "");
         ActiveNotifier notifier = notifier(true);
         ActiveNotifier.ActiveRevision claimed = notifier.claimDue(10).getFirst();
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", musicId);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", musicId);
 
         notifier.send(claimed);
 

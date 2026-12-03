@@ -236,7 +236,8 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
                 VALUES (?, 1, 0, now(), decode(?, 'hex'), now(), now())
                 """, only, PROFILE);
         ai.answer(exchange -> {
-            jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", only);
+            jdbcTemplate.update(
+                    "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", only);
             exchange.sendResponseHeaders(404, -1);
         });
 

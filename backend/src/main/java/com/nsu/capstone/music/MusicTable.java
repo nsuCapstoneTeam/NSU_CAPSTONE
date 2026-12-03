@@ -3,9 +3,11 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.music.domain.RightsBasis;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
@@ -81,6 +83,82 @@ class MusicTable {
                 .isPresent();
     }
 
+    /** AI가 입력을 거절해 거절 기간 안에 지운 이 아티스트의 곡에서, 거절한 파일이 이 파일인지 */
+    boolean isRejectedUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256, Duration period) {
+        return jdbc.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM music_audio_revisions r
+                            -- 거절한 revision은 삭제하며 올린 번호의 바로 앞이다
+                            JOIN music m ON m.id = r.music_id AND r.audio_revision = m.audio_revision - 1
+                            WHERE r.artist_id = :artistId AND r.sha256 = :sha256 AND r.processing_status = 'FAILED'
+                                AND m.deleted_reason = 'AI_INPUT_REJECTED'
+                                AND m.deleted_at > now() - CAST(:period AS interval))
+                        """)
+                .param("artistId", artist.getArtistId())
+                .param("sha256", bytes(sha256))
+                .param("period", period.toMillis() + " milliseconds")
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** 곡의 아티스트. 어느 아티스트의 잠금을 잡을지 정하려고 잠금 없이 읽는다. 바뀌지 않는 값이다. */
+    Optional<UUID> findArtistId(UUID musicId) {
+        return jdbc.sql("SELECT artist_id FROM music WHERE id = :musicId")
+                .param("musicId", musicId)
+                .query(UUID.class)
+                .optional();
+    }
+
+    /** 처리 중인 revision만 FAILED로 바꾼다. 바꿨으면 true다. */
+    boolean markRevisionFailed(MusicTransactions.LockedMusicArtist artist, UUID musicId, long audioRevision) {
+        return jdbc.sql("""
+                        UPDATE music_audio_revisions SET processing_status = 'FAILED'
+                        WHERE music_id = :musicId AND artist_id = :artistId AND audio_revision = :revision
+                            AND processing_status = 'PROCESSING'
+                        """)
+                        .param("musicId", musicId)
+                        .param("artistId", artist.getArtistId())
+                        .param("revision", audioRevision)
+                        .update()
+                == 1;
+    }
+
+    /** AI 입력 거절을 처리할 때 곡을 지울지 가르는 값 */
+    RejectedSong findRejectedSong(MusicTransactions.LockedMusicArtist artist, UUID musicId, long audioRevision) {
+        return jdbc.sql("""
+                        SELECT m.deleted_at IS NOT NULL AS is_deleted, m.suspended_at IS NOT NULL AS is_suspended,
+                            m.rights_basis, m.audio_revision,
+                            EXISTS (SELECT 1 FROM music_audio_revisions r
+                                    WHERE r.music_id = m.id AND r.processing_status = 'ACTIVE') AS has_active,
+                            (SELECT r.duration_micros FROM music_audio_revisions r
+                                    WHERE r.music_id = m.id AND r.audio_revision = :audioRevision) AS rejected_duration_micros
+                        FROM music m WHERE m.id = :musicId AND m.artist_id = :artistId
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .param("audioRevision", audioRevision)
+                .query((rs, rowNum) -> new RejectedSong(
+                        rs.getBoolean("is_deleted"),
+                        rs.getBoolean("is_suspended"),
+                        RightsBasis.valueOf(rs.getString("rights_basis")),
+                        rs.getBoolean("has_active"),
+                        rs.getLong("audio_revision"),
+                        Duration.of(rs.getLong("rejected_duration_micros"), ChronoUnit.MICROS)))
+                .single();
+    }
+
+    /** AI 입력 거절로 곡을 삭제한다. 삭제로 올린 revision 번호에는 revision 행을 만들지 않는다. */
+    void deleteForRejectedInput(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        jdbc.sql("""
+                        UPDATE music
+                        SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED', audio_revision = audio_revision + 1
+                        WHERE id = :musicId AND artist_id = :artistId
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .update();
+    }
+
     /** 그 곡의 지금 등록증 객체 키 */
     Optional<ObjectKey> findCertificateKey(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
         return jdbc.sql("""
@@ -92,6 +170,26 @@ class MusicTable {
                 .query(String.class)
                 .optional()
                 .map(ObjectKey::stored);
+    }
+
+    /** 그 곡이 가리키는 객체 키 전부: 모든 revision의 원본, 이용허락서, 등록증 */
+    List<ObjectKey> findObjectKeys(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc
+                .sql("""
+                        SELECT object_key FROM music_audio_revisions WHERE music_id = :musicId AND artist_id = :artistId
+                        UNION ALL
+                        SELECT object_key FROM music_rights_licenses WHERE music_id = :musicId AND artist_id = :artistId
+                        UNION ALL
+                        SELECT registration_certificate_key FROM music
+                        WHERE id = :musicId AND artist_id = :artistId AND registration_certificate_key IS NOT NULL
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .query(String.class)
+                .list()
+                .stream()
+                .map(ObjectKey::stored)
+                .toList();
     }
 
     /** 아티스트마다 등록정보 일치가 남은 곡의 등록부. 중단하거나 삭제한 곡은 뺀다. 한 번의 조회로 읽는다. */
@@ -291,6 +389,14 @@ class MusicTable {
 
     /** 호출자의 삭제하지 않은 곡 */
     record OwnSong(MusicView view) {}
+
+    record RejectedSong(
+            boolean isDeleted,
+            boolean isSuspended,
+            RightsBasis basis,
+            boolean hasActiveRevision,
+            long latestRevision,
+            Duration rejectedDuration) {}
 
     /** 대조를 통과한 곡에 남기는 등록 칸 다섯 */
     record Registration(

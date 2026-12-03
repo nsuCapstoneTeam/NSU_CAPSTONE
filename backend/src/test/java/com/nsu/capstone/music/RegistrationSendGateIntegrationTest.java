@@ -92,7 +92,8 @@ class RegistrationSendGateIntegrationTest extends EventIntegrationTestBase {
         assertThat(putMark()).isEqualTo(new RegistrationSendGate.BusyMark(Optional.of(longer), longer));
 
         setAttempt("ai_busy_until = NULL");
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", musicId);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", musicId);
         assertThat(gate().checkRegister(claimed, RegistrationSendGate.Call.PUT)).isEqualTo(BLOCKED);
         assertThat(busyUntil()).isNull();
     }

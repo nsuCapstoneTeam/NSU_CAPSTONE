@@ -63,7 +63,7 @@ class MusicController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "409",
-            description = "MUSIC_ALREADY_UPLOADED, MUSIC_LIMIT_EXCEEDED, MUSIC_RIGHTS_SUSPENDED",
+            description = "MUSIC_ALREADY_UPLOADED, MUSIC_LIMIT_EXCEEDED, MUSIC_RIGHTS_SUSPENDED, MUSIC_AUDIO_REJECTED",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "413",
