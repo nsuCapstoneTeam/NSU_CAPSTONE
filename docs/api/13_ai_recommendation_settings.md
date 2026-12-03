@@ -249,4 +249,4 @@ Content-Type: application/json
 
 - [00 §10.1](./00_conventions.md) 태그 목록에 `AI 추천 설정` 한 줄
 - [02](./02_recommendation_trust_and_new_artist.md) §1·§2.5·§4.2: 판정 정의를 이 문서 §6으로 잇는 링크(#321 머지 뒤. 초안은 [drafts/02-nsu-201-section-draft.md](./drafts/02-nsu-201-section-draft.md))
-- [04](./04_music.md) §1.1 조건 4와 ADR `music_upload/04` §4 "칸의 소유자": 판정 뷰가 `rights_basis`·`suspended_at`·`deleted_at`을 읽는다는 한 줄(#323 머지 뒤)
+- [04](./04_music.md) §1.1 조건 4와 ADR `music_upload/04` §4 "칸의 소유자": 판정 뷰가 `rights_basis`·`suspended_at`·`deleted_at`을 읽는다는 한 줄

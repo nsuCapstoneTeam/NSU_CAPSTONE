@@ -4,7 +4,7 @@
 - 요구사항: SSOT `AI-030`, `AI-031` v1.12·v1.14·v1.17, `AI-035`, `AI-038`
 - 관련: [NSU-201](https://linear.app/nsu-capstone/issue/NSU-201)(GitHub #312), [NSU-206 끈 뒤 원본·임베딩 처리](https://linear.app/nsu-capstone/issue/NSU-206)(GitHub #325), [NSU-63 추천 생성](https://linear.app/nsu-capstone/issue/NSU-63), [NSU-89 곡 업로드](https://linear.app/nsu-capstone/issue/NSU-89), [NSU-122 즉시 추천](https://linear.app/nsu-capstone/issue/NSU-122), [NSU-167 회원 탈퇴](https://linear.app/nsu-capstone/issue/NSU-167), 서버 협의 [014](https://linear.app/nsu-capstone/document/014-추천-생성-잠금재생-동의-확인행사-snapshot-f9e2dfcf426f) 결정 3
 - 계약: [13 AI 추천 설정 API](../../api/13_ai_recommendation_settings.md)
-- 관련 ADR: [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §9.3·§11(#321, 머지 전에는 깨진 링크), [music_upload/04](../music_upload/04_music_upload_write_path.md)(#323, 머지 전에는 깨진 링크), [authentication/02](../authentication/02_account_withdrawal.md) D4·D7, [artist_profile/00](../artist_profile/00_artist_profile_api.md) 결정 13
+- 관련 ADR: [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §9.3·§11(#321, 머지 전에는 깨진 링크), [music_upload/04](../music_upload/04_music_upload_write_path.md), [authentication/02](../authentication/02_account_withdrawal.md) D4·D7, [artist_profile/00](../artist_profile/00_artist_profile_api.md) 결정 13
 
 ---
 
@@ -271,9 +271,9 @@ NSU-122는 "판정을 `MusicCatalog` 뒤 한 곳에 두고, 호출자용 판정 
 ## Consequences
 
 - 저장소의 첫 DB 뷰다. 조건을 바꾸려면 새 마이그레이션(`CREATE OR REPLACE VIEW`)이 필요하다. 칸 순서·타입을 바꾸는 변경은 새 이름의 뷰로 한다.
-- `music`의 `rights_basis`·`suspended_at`·`deleted_at`을 지우거나 이름을 바꾸는 마이그레이션은 뷰 의존성 때문에 실패한다. 판정을 조용히 깨는 변경이 막힌다. `music_upload/04` §4 "칸의 소유자"에 "읽는 쪽: NSU-201 판정 뷰"를 더한다(#323 머지 뒤).
+- `music`의 `rights_basis`·`suspended_at`·`deleted_at`을 지우거나 이름을 바꾸는 마이그레이션은 뷰 의존성 때문에 실패한다. 판정을 조용히 깨는 변경이 막힌다. `music_upload/04` §4 "칸의 소유자"에 "읽는 쪽: NSU-201 판정 뷰"를 더했다.
 - 후보 조회는 켜진 아티스트마다 곡 `EXISTS`를 한 번 부른다. MVP 규모(아티스트 수백, 곡 3개 이하)에서는 작다. 첫 PR 통합 테스트에서 `EXPLAIN`을 남긴다. `shortcut: 아티스트 전체를 훑는 판정, 아티스트 1만 명 또는 재확인 한도에 근접하면 다시 본다`.
-- 12-12 공개 조건이다(2026-12-03 사용자 결정: 즉시 추천 "배포됨" = 곡이 실제로 나옴). 첫 PR은 #323 머지를 기다린다. 쓰기 API의 외부 공개는 NSU-158(시연 쓰기 차단) 뒤다(09 §4.1과 같다).
+- 12-12 공개 조건이다(2026-12-03 사용자 결정: 즉시 추천 "배포됨" = 곡이 실제로 나옴). 첫 PR은 #321 머지를 기다린다(#323은 2026-12-03 머지). 쓰기 API의 외부 공개는 NSU-158(시연 쓰기 차단) 뒤다(09 §4.1과 같다).
 
 ---
 

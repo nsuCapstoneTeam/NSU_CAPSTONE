@@ -135,10 +135,12 @@ MusicView view = transactions.write(scope -> {
 |---|---|---|
 | `music` 행 추가(`audio_revision` = 1), 신고·동의·`upload_sha256`, revision 1 행 | NSU-89 업로드 | 재업로드 판정, 응답, NSU-63 후보 |
 | 등록 칸 5개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
-| `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63 |
-| `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103 | 모든 "삭제하지 않은 곡" 조건 |
+| `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63, NSU-201 판정 뷰 |
+| `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103 | 모든 "삭제하지 않은 곡" 조건(NSU-201 판정 뷰 포함) |
 | `processing_status` | NSU-63 | 응답 `audioStatus` |
-| `rights_basis = 'VERIFIED'` | 미래 검사(지금은 없음) | 응답, NSU-48 `EligibilityFilter` |
+| `rights_basis = 'VERIFIED'` | 미래 검사(지금은 없음) | 응답, NSU-48 `EligibilityFilter`, NSU-201 판정 뷰 |
+
+NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`·`deleted_at`을 읽는다. 이 칸을 지우거나 이름을 바꾸는 마이그레이션은 뷰 의존성 때문에 실패한다([ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md)).
 
 ## 5. 쓰기와 동시성
 

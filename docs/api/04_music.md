@@ -77,7 +77,7 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
   1. `rights.basis`가 `DECLARED` 또는 `VERIFIED`다.
   2. `rights.isSuspended = false`다.
   3. `audioStatus = ACTIVE`다.
-  4. 곡 아티스트가 `AI_RECOMMENDATION_ENABLED`다. 그 조건은 계정이 `ACTIVE`인 ARTIST, AI 분석 동의, 1·2를 만족하는 곡 1개 이상이다. 등록정보가 일치한 곡이 없어도 된다(2026-10-20 결정, SSOT v1.17 `AI-031`).
+  4. 곡 아티스트가 `AI_RECOMMENDATION_ENABLED`다. 그 조건은 계정이 `ACTIVE`인 ARTIST, AI 분석 동의, 1·2를 만족하는 곡 1개 이상이다. 등록정보가 일치한 곡이 없어도 된다(2026-10-20 결정, SSOT v1.17 `AI-031`). 판정은 DB 뷰 `ai_recommendation_enabled_artists` 하나가 정하고, 그 뷰가 이 곡 표의 `rights_basis`·`suspended_at`·`deleted_at`을 읽는다([13](./13_ai_recommendation_settings.md) §6).
 - 1·2는 Eligibility의 저작권 조건(`COPYRIGHT_SATISFIED`)이다(02 §2.3). 3·4는 후보 곡을 모을 때 거른다(02 §1).
 - `audioRevision`은 서버 사이에서만 쓰고 이 응답에 내보내지 않는다(02 §2.1과 같다).
 - enum 값은 v1 안에서 추가될 수 있다(00 §3).
