@@ -54,6 +54,8 @@
 
 A를 고른다. 시연 서버는 팀만 켜고 끄며, 코드를 바꾸지 않고 한도를 지킬 수 있다. 시연 계정은 시드가 만들어 [시연 대본](../../runbook/demo_script.md)에는 인증 코드를 보내는 단계가 없다. D는 운영 설계에서 다시 본다. 자동 재시작을 두고 절차 없이 켜는 안은 한도만큼 다시 나갈 수 있어 뺐다.
 
+2026-12-12부터 12-25까지는 서버를 외부에 열어 외부 방문자가 가입한다([ADR 00](../identity_verification/00_mvp_sandbox_identity_verification.md) "공개 기간"). 그동안 Redis가 멈추면 사람이 위 절차로 켜고, 다음 창이 올 때까지 새 인증 코드를 보내지 못한다. 알림을 볼 사람은 [배포 요구사항](../../runbook/demo_deployment.md) §3.5에서 정한다.
+
 ## 비교
 
 | 관점 | A. 영속화 끔 (채택) | B. AOF(`appendfsync everysec`)와 RDB | C. 지금 compose처럼 RDB 스냅샷만 |
