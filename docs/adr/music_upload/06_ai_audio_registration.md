@@ -84,7 +84,7 @@ void tick() {
 void process(ClaimedRevision claimed) {
     AttemptResult result = attempt(claimed);   // 보내기 전 확인 → GET/PUT → 필요하면 S3 읽기(AttemptPolicy가 다음 행동을 정한다)
     switch (result) {
-        case AttemptResult.Activate a    -> transitions.activate(claimed, a.profile()).ifPresent(notifier::notifyNow);
+        case AttemptResult.Activate a    -> { if (transitions.activate(claimed, a.profile()) == APPLIED) notifier.notifyNow(claimed); }
         case AttemptResult.RejectInput r -> alerts.inputRejected(inputRejections.reject(claimed.ref()), r.facts());
         case AttemptResult.Fail f        -> alerts.failed(transitions.fail(claimed), f.cause());
         case AttemptResult.Defer d       -> table.release(claimed, d);   // 다음 시각과 알림 종류를 담는다
@@ -97,7 +97,11 @@ void process(ClaimedRevision claimed) {
 ```java
 @Bean   // NSU-205가 먼저 머지됐으면 PR-B가 처음부터 이 본문을 쓴다. 나중이면 그 PR이 이 본문으로 바꾼다
 InputRejections inputRejections(AiInputRejections window) {
-    return ref -> InputRejections.Outcome.valueOf(window.reject(ref.musicId(), ref.audioRevision()).name());
+    return ref -> switch (window.reject(ref.musicId(), ref.audioRevision())) {
+        case DELETED -> InputRejections.Outcome.DELETED;
+        case KEPT -> InputRejections.Outcome.KEPT;
+        case NOT_APPLICABLE -> InputRejections.Outcome.NOT_APPLICABLE;
+    };
 }
 // NSU-205 전: return new FailOnlyInputRejections(transitions);   // revision만 FAILED. 결과는 KEPT 또는 NOT_APPLICABLE
 ```
@@ -125,7 +129,7 @@ InputRejections inputRejections(AiInputRejections window) {
 | `VerifiedAudio` | S3에서 읽은 바이트를 기록된 크기·SHA-256과 대조한 뒤에만 만들 수 있다. AI client는 이 타입만 받는다 |
 | `AudioRegistrationTable` | `music_audio_registrations`의 SQL(점유, 연기·해제, stuck, 통지 대기) |
 | `RegistrationSendGate` | 보내기 전 확인 SELECT(§6). 동의 조각 상수 `ENABLED_ARTISTS`를 가진다 |
-| `RevisionTransitions` | `activate`·`fail`. 트랜잭션과 잠금을 열고 `MusicTable`의 조건부 UPDATE를 부른다 |
+| `RevisionTransitions` | `activate`·`fail`. 트랜잭션과 잠금을 열고 `MusicTable`의 조건부 UPDATE를 부른다(아래 계약) |
 | `InputRejections` / `FailOnlyInputRejections` | NSU-205 창구로 가는 빈 하나(§11) |
 | `ActiveNotifier` | 020 통지. 커밋 직후 한 번과 sweep |
 | `RegistrationAlerts` | 알림 종류마다 서버당 간격과 건수 세기(§14) |
@@ -134,6 +138,20 @@ InputRejections inputRejections(AiInputRejections window) {
 
 - `com.nsu.capstone.music`의 public 최상위 타입은 그대로 `domain.RightsBasis`와 `AiInputRejections`(NSU-205)뿐이다. music_upload/05 §14의 공개 타입 테스트를 고치지 않는다.
 - AI client는 `VerifiedAudio`만 받는다. 대조하지 않은 바이트를 보내는 코드는 컴파일되지 않는다.
+
+**인터페이스 계약** (`api-and-interface-design` 검토로 정했다)
+
+| 타입·메서드 | 계약 |
+|---|---|
+| 관찰·결과 타입 | 모두 `sealed interface` + `record`다. `AttemptPolicy`와 `AudioRegistrationRun`은 `switch`로 모든 경우를 다루고 `default`를 두지 않는다. 경우가 늘면 컴파일이 실패한다 |
+| `AiAudioWire` | AI 응답은 신뢰하지 않는 입력이다. 본문 상한, JSON 형식, `retryable`이 boolean인지, profile·`sourceSha256`이 소문자 64자 hex인지, `code`·`reason`·`requestId` 패턴을 여기서만 검사한다. 검사를 통과하지 못한 값은 "없음"으로 바꾼다. 그 뒤의 코드는 다시 검사하지 않는다 |
+| `ClaimedRevision` | `musicId`, `audioRevision`, `artistId`, `ObjectKey`, `sha256`, `sizeBytes`, 저장된 profile(없을 수 있음), `leaseToken`. 점유 트랜잭션에서 읽은 값이고 시도 동안 바뀌지 않는다 |
+| `AttemptResult.Defer` | `Defer(kind, retryAfter?, alert?)`. `kind`는 `BACKOFF`(`attempts + 1`, backoff 시각)와 `NOT_COUNTED`(`attempts` 그대로, `now()`) 둘이다(§9). `alert`는 설정 오류 라벨이고 없을 수 있다 |
+| `RegistrationSendGate` | `GateResult checkRegister(ClaimedRevision)`, `GateResult checkNotify(musicId, audioRevision)`. `GateResult`는 `ALLOWED`·`BLOCKED`·`UNKNOWN`(SELECT 실패)이다. `ALLOWED`일 때만 호출한다. `BLOCKED`는 `NOT_COUNTED` 해제, `UNKNOWN`은 `BACKOFF` 연기다(§6) |
+| `RevisionTransitions` | `activate`·`fail`은 `APPLIED`·`NOT_APPLICABLE`(revision이 조건에 맞지 않음)·`LEASE_LOST`(토큰이 다름)를 돌려준다. 쓰기 허가·잠금 대기 초과, `ACCESS_DENIED`, 커밋 결과 미상은 예외로 오고, `AudioRegistrationRun`이 `NOT_COUNTED` 해제로 바꾼다. `LEASE_LOST`면 시도 행을 건드리지 않는다(새 작업자의 점유다) |
+| `PrivateObjectStore.read(ObjectKey, long expectedSize)` | 결과는 `SourceRead`(`Bytes`·`Oversized`·`Unavailable(label)`·`TimedOut`·`Failed(label)`)다. S3 예외의 분류(키 없음, `403`, timeout)는 `S3PrivateObjectStore` 안에 둔다. `expectedSize`보다 1바이트라도 더 오면 읽기를 멈추고 `Oversized`다. 기존 `put`·`delete`는 바꾸지 않는다 |
+| `InputRejections` | `Outcome reject(RevisionRef)`. `Outcome`은 `DELETED`·`KEPT`·`NOT_APPLICABLE`이다. 창구 결과로 바꿀 때 이름 문자열(`valueOf(name())`)을 쓰지 않고 `switch`로 하나씩 옮긴다. 창구에 값이 늘면 컴파일이 실패한다. 예외는 "다시 불러도 된다"는 뜻이다(music_upload/05 §6) |
+| 멱등성 | 점유는 PK와 `ON CONFLICT … WHERE` 한 문장이 승자를 정한다. 전이는 조건부 UPDATE라 같은 결과를 두 번 써도 두 번째는 `NOT_APPLICABLE`이다. AI 등록 PUT은 같은 `(musicId, audioRevision, sourceSha256)`에 재사용(`200`)이나 처리 중(`409`)을 준다(019 §1·§2). 결과를 모르는 호출(timeout)은 §7 5가 GET이나 같은 PUT으로 푼다 |
 
 ## 4. 데이터 모델
 
@@ -349,12 +367,12 @@ activate(claimed, profile):
     scope.lockArtist(claimed.artistId())          // 기존 그대로: users FOR SHARE(ACTIVE 계정만) → advisory
     SELECT 1 FROM music_audio_registrations
      WHERE music_id = :musicId AND audio_revision = :rev AND lease_token = :token
-       FOR UPDATE                                  // 0행이면 다른 작업자가 넘겨받았다 → 아무것도 바꾸지 않고 끝낸다
+       FOR UPDATE                                  // 0행이면 LEASE_LOST: 다른 작업자가 넘겨받았다 → 아무것도 바꾸지 않고 끝낸다
     MusicTable.activateRevision(musicId, rev)      // UPDATE … SET processing_status = 'ACTIVE'
                                                    //  WHERE PROCESSING ∧ 최신 revision ∧ 곡 미삭제
     1행 → UPDATE music_audio_registrations SET generation_profile_sha256 = :profile, attempts = 0,
               lease_token = NULL, lease_until = NULL, next_attempt_at = <§12>, updated_at = now()
-    0행 → 시도 행의 점유만 푼다(이미 처리됐거나 새 revision이 있다). 알림 없음
+    0행 → NOT_APPLICABLE: 시도 행의 점유만 푼다(이미 처리됐거나 새 revision이 있다). 알림 없음
   })
 fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', 같은 조건) 뒤 점유를 푼다
 ```
