@@ -46,6 +46,21 @@ class AdminServerConfigTest {
         });
     }
 
+    /** `server.port=-1`로 HTTP를 끈 프로세스(시드)가 서버가 쓰는 관리자 포트를 열면 포트 충돌로 시작하지 못한다. */
+    @Test
+    void HTTP를_끈_프로세스는_관리자_커넥터를_더하지_않는다() {
+        runner.withPropertyValues("server.port=-1", "admin.server.port=18081").run(context -> {
+            TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory();
+            @SuppressWarnings("unchecked")
+            WebServerFactoryCustomizer<TomcatServletWebServerFactory> customizer =
+                    context.getBean("adminConnector", WebServerFactoryCustomizer.class);
+
+            customizer.customize(factory);
+
+            assertThat(factory.getAdditionalConnectors()).isEmpty();
+        });
+    }
+
     /** 빈 환경변수가 주소를 비워도 모든 인터페이스에 열리면 안 된다. */
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})

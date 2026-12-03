@@ -18,14 +18,16 @@ import org.springframework.core.env.Environment;
 @Slf4j
 public class AdminServerConfig {
 
-    /** `admin.server.port`가 있을 때만 커넥터를 하나 더한다. `server.port`와 같으면 시작하지 않는다. */
+    /** `admin.server.port`가 있고 HTTP가 켜져 있을 때만 커넥터를 하나 더한다. `server.port`와 같으면 시작하지 않는다. */
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> adminConnector(
             AdminServerProperties admin, TomcatServerProperties tomcat, Environment environment) {
-        if (admin.port() == null) {
+        int serverPort = environment.getProperty("server.port", Integer.class, 8080);
+        // 음수 `server.port`는 HTTP를 끈 프로세스(시드)다. 서버와 같은 환경을 받아도 관리자 포트를 열지 않는다
+        if (admin.port() == null || serverPort < 0) {
             return factory -> {};
         }
-        if (admin.port().equals(environment.getProperty("server.port", Integer.class, 8080))) {
+        if (admin.port() == serverPort) {
             throw new IllegalStateException("admin.server.port는 server.port와 달라야 한다: " + admin.port());
         }
         // 컨테이너 안에서는 0.0.0.0이 필요할 수 있어 거절하지 않는다. 게시 범위는 배포 설정이 지킨다
