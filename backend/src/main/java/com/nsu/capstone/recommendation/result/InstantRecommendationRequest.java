@@ -21,7 +21,8 @@ record InstantRecommendationRequest(
                 types = {"string", "null"})
         String eventType,
 
-        @ArraySchema(schema = @Schema(implementation = Genre.class))
+        @Schema(types = {"array", "null"})
+        @ArraySchema(maxItems = 3, uniqueItems = true, schema = @Schema(implementation = Genre.class))
         List<String> genres,
 
         @Schema(

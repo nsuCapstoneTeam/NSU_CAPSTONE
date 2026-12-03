@@ -733,6 +733,17 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, properties.path("vocal"))).isEqualTo(names(Vocal.class));
     }
 
+    @Test
+    @DisplayName("즉시 추천 본문의 genres는 null을 허용하고 3개 이하의 중복 없는 배열이다(02 §8.2)")
+    void documentsOptionalGenresOfInstantRecommendation() throws Exception {
+        JsonNode genres =
+                schema("InstantRecommendationRequest").path("properties").path("genres");
+
+        assertThat(types(genres)).as(genres.toString()).containsExactlyInAnyOrder("array", "null");
+        assertThat(genres.path("maxItems").asInt()).as(genres.toString()).isEqualTo(3);
+        assertThat(genres.path("uniqueItems").asBoolean()).as(genres.toString()).isTrue();
+    }
+
     /**
      * 스키마가 null을 허용하는지. 기준(ADR event_management/05): type에 "null"이 있고 enum이 있으면 enum에도 null이
      * 있거나, anyOf·oneOf에 {"type": "null"}이 있다. $ref만 있는 속성은 null을 적을 수 없어 허용하지 않는 것으로 본다.
