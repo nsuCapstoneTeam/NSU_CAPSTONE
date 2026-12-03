@@ -32,7 +32,8 @@ class JdbcMusicCatalog implements MusicCatalog {
     public Map<UUID, MusicFacts> facts(Collection<UUID> musicIds) {
         String[] ids = musicIds.stream().distinct().map(UUID::toString).toArray(String[]::new);
         return jdbc.sql("""
-                        SELECT m.id, m.artist_id, m.title, r.audio_revision, m.rights_basis, u.created_at
+                        SELECT m.id, m.artist_id, m.title, m.deleted_at IS NOT NULL AS deleted, r.audio_revision,
+                               m.rights_basis, m.suspended_at IS NOT NULL AS suspended, u.created_at
                         FROM music m
                         JOIN users u ON u.id = m.artist_id
                         LEFT JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
@@ -47,10 +48,10 @@ class JdbcMusicCatalog implements MusicCatalog {
                 rs.getObject("id", UUID.class),
                 rs.getObject("artist_id", UUID.class),
                 rs.getString("title"),
-                false,
+                rs.getBoolean("deleted"),
                 activeRevision == null ? OptionalLong.empty() : OptionalLong.of(activeRevision),
                 RightsBasis.valueOf(rs.getString("rights_basis")),
-                false,
+                rs.getBoolean("suspended"),
                 false,
                 rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
