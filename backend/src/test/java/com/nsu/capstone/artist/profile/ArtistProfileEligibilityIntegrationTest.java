@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import com.nsu.capstone.StatementCountingConfiguration;
 import com.nsu.capstone.StatementLog;
 import com.nsu.capstone.event.domain.ArtistType;
+import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.recommendation.EligibilityInput;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -82,7 +83,20 @@ class ArtistProfileEligibilityIntegrationTest extends ArtistProfileIntegrationTe
         assertThat(found)
                 .containsOnly(Map.entry(
                         artist.getId(),
-                        new ArtistProfile(Set.of("11", "44"), 500_000L, Set.of(ArtistType.BAND, ArtistType.DJ))));
+                        new ArtistProfile(
+                                Set.of("11", "44"), 500_000L, Set.of(ArtistType.BAND, ArtistType.DJ), Set.of())));
+    }
+
+    @Test
+    void 저장한_장르를_판정에_쓰는_값에_그대로_옮긴다() {
+        profiles.save(
+                artist.getId(),
+                new ArtistProfileRequest("이름", null, List.of(), List.of("ROCK", "BALLAD"), List.of(), null, null));
+
+        assertThat(reader.findByArtistIds(List.of(artist.getId()))
+                        .get(artist.getId())
+                        .genres())
+                .containsExactlyInAnyOrder(Genre.ROCK, Genre.BALLAD);
     }
 
     @Test

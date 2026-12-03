@@ -30,6 +30,6 @@ public class SavedArtistProfileReader implements ArtistProfileReader {
 
     private static ArtistProfile toEligibilityProfile(SavedArtistProfile saved) {
         Long feeMin = saved.fee() == null ? null : saved.fee().min();
-        return new ArtistProfile(saved.regionCodes(), feeMin, saved.artistTypes());
+        return new ArtistProfile(saved.regionCodes(), feeMin, saved.artistTypes(), saved.genres());
     }
 }
