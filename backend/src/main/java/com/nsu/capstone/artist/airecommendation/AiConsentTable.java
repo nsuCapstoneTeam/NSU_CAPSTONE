@@ -41,13 +41,23 @@ class AiConsentTable {
             SELECT id, 1 FROM account
             ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
 
+    /** 운영자 접속의 기본 격리 수준이 REPEATABLE READ면 잠금을 기다리기 전의 스냅숏 때문에 40001로 롤백된다. */
+    private static final String OPERATOR_ISOLATION_SQL = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
+
     /**
-     * 끄기 트랜잭션이 실행하는 문장을 같은 순서로 이은 것. AiRecommendationSettings.turnOff의 순서를 바꾸면 함께 바꾼다.
-     * 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11).
+     * 격리 수준을 정한 뒤 끄기 트랜잭션이 실행하는 문장을 같은 순서로 이은 것. AiRecommendationSettings.turnOff의 순서를 바꾸면 함께
+     * 바꾼다. 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11).
      */
-    static final String WITHDRAWAL_SCRIPT =
-            String.join(";\n", "BEGIN", LOCK_WAIT_SQL, LOCK_ACCOUNT_SQL, LOCK_SETTING_SQL, WITHDRAW_SQL, "COMMIT")
-                    + ";";
+    static final String WITHDRAWAL_SCRIPT = String.join(
+                    ";\n",
+                    "BEGIN",
+                    OPERATOR_ISOLATION_SQL,
+                    LOCK_WAIT_SQL,
+                    LOCK_ACCOUNT_SQL,
+                    LOCK_SETTING_SQL,
+                    WITHDRAW_SQL,
+                    "COMMIT")
+            + ";";
 
     private static final String SUPERSEDE_SQL = """
             UPDATE ai_analysis_consents

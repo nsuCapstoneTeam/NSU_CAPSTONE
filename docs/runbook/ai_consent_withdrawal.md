@@ -52,6 +52,7 @@ SELECT revision FROM ai_recommendation_revisions WHERE artist_id = :artistId;
 
 ```sql
 BEGIN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '3s';
 SELECT id FROM users WHERE id = :artistId FOR SHARE;
 SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || CAST(:artistId AS uuid), 0));

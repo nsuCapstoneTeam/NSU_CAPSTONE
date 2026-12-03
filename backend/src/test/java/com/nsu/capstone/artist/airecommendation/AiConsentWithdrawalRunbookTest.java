@@ -9,8 +9,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.testcontainers.containers.Container.ExecResult;
@@ -27,6 +34,9 @@ class AiConsentWithdrawalRunbookTest extends AiRecommendationIntegrationTestBase
 
     @Autowired
     PostgreSQLContainer postgres;
+
+    @Autowired
+    DataSource dataSource;
 
     /** 운영자의 철회와 앱의 끄기가 다른 문장이 되지 않게 한다. */
     @Test
@@ -56,6 +66,64 @@ class AiConsentWithdrawalRunbookTest extends AiRecommendationIntegrationTestBase
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AI_RECOMMENDATION_STATE_CHANGED"));
         assertThat(consentRows(artist)).isEqualTo(1);
+    }
+
+    /**
+     * 운영자 접속의 기본 격리 수준이 `REPEATABLE READ`여도 철회는 성공해야 한다. 잠금을 기다리기 전의 스냅숏을 쓰면 먼저 잠금을 잡은
+     * 앱 쓰기가 올린 revision과 부딪혀 `40001`로 롤백된다.
+     */
+    @Test
+    void aWithdrawalSucceedsAfterWaitingOnAnAppWriteEvenOnARepeatableReadConnection() throws Exception {
+        insertOpenConsent(artist, "v0", NOW.minusSeconds(60));
+        String script = "SET default_transaction_isolation = 'repeatable read';\n"
+                + variables().replace("<아티스트 UUID>", artist.getId().toString())
+                + withdrawalSql();
+
+        try (ExecutorService operator = Executors.newSingleThreadExecutor();
+                Connection appWrite = dataSource.getConnection()) {
+            appWrite.setAutoCommit(false);
+            try (Statement statement = appWrite.createStatement()) {
+                statement.execute("SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || '"
+                        + artist.getId() + "'::uuid, 0))");
+                statement.execute("INSERT INTO ai_recommendation_revisions (artist_id, revision) VALUES ('"
+                        + artist.getId() + "', 1)");
+            }
+            Future<?> withdrawal = operator.submit(() -> {
+                runWithPsql(script);
+                return null;
+            });
+            awaitAdvisoryLockWait();
+
+            appWrite.commit();
+
+            withdrawal.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT revision FROM ai_recommendation_revisions WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT end_reason FROM ai_analysis_consents WHERE artist_id = ?",
+                        String.class,
+                        artist.getId()))
+                .isEqualTo("WITHDRAWN");
+    }
+
+    private void awaitAdvisoryLockWait() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%pg_advisory_xact_lock%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("advisory 잠금을 기다리는 철회가 없다");
     }
 
     private static String withdrawalSql() throws IOException {
