@@ -34,9 +34,9 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
         try {
             return put(ref, audio);
         } catch (ResourceAccessException e) {
-            RegisterObservation failed =
-                    neverReached(e) ? new RegisterObservation.Unreachable() : new RegisterObservation.TimedOut();
-            return new RegisterReply(failed, false);
+            return neverReached(e)
+                    ? new RegisterReply(new RegisterObservation.Unreachable(), true)
+                    : new RegisterReply(new RegisterObservation.TimedOut(), false);
         }
     }
 

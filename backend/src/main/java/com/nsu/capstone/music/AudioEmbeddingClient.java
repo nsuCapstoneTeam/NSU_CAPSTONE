@@ -19,6 +19,6 @@ interface AudioEmbeddingClient {
         REJECTED
     }
 
-    /** {@code refusedUnprocessed}는 이번 PUT이 AI가 처리를 시작하기 전에 거절됐다는 답이다(§5). */
+    /** {@code refusedUnprocessed}는 이번 PUT을 AI가 처리하지 않는 것이 확실하다는 뜻이다. 처리 시작 전에 거절됐거나 닿지 않았다(§5). */
     record RegisterReply(RegisterObservation observation, boolean refusedUnprocessed) {}
 }

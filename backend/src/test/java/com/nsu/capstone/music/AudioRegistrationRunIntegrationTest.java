@@ -365,6 +365,15 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void AI에_닿지_않은_PUT은_AI_처리_중_기한을_보내기_전_값으로_되돌린다() {
+        ai.close();
+
+        run.process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("ai_busy_until", null);
+    }
+
+    @Test
     void 상태가_processing이면_AI_처리_중_기한을_hold만큼_늘린다() {
         ai.answer(200, statusOf("processing"));
         ai.answer(500, "{}");
