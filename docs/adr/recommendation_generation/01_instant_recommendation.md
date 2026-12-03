@@ -144,7 +144,7 @@ List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates);  // pas
 | `InstantRecommendationController` | `POST /api/v1/instant-recommendations` 핸들러 하나. `@PreAuthorize("hasRole('EVENT_PARTNER')")`, `@UserRequestLimit(RequestBudget.INSTANT_RECOMMENDATION)`, `@Tag(name = "추천")`, `@ApiResponse` 200·400·403·429·503·504(401은 클래스에 둔다, #321 컨트롤러와 같다). 핸들러 메서드는 public이다. 한도 advice가 CGLIB 프록시로 가로채기 때문이다(#321 ADR §5) |
 | `InstantRecommendationRequest` | 본문 record(문자열 다섯 필드). `toConditions()`가 `MusicChoice.parse`·`parseAll`과 `MusicConditions` 생성자로 바꾼다. 허용 값과 `null` 허용은 `@Schema`로 문서에 보정한다(`EventRequest`와 같은 방식). package-private 요청 record는 `ArtistProfileRequest` 선례가 있다 |
 | `InstantRecommendationResponse` | `recommendations` 하나만 가진 응답 record. 원소는 #321의 `RecommendationResponse.Item`이다 |
-| `InstantSearchGuard` | 같은 계정 동시 1건(`ConcurrentHashMap.newKeySet()`)과 서버 전체 동시 N건(`Semaphore.tryAcquire()`). `enter(callerId)`가 `Pass`(`AutoCloseable`)를 돌려주고, `close()`가 둘을 함께 푼다. `shortcut:` 주석으로 서버 1대 전제를 적는다 |
+| `InstantSearchGuard` | 같은 계정 동시 1건과 서버 전체 동시 N건. 검색 중인 계정을 담는 `HashSet` 하나를 `synchronized` 구간에서 검사·갱신한다. 같은 계정이 이미 있으면 `429`, 집합 크기가 N이면 `503`이고, 둘 다 아니면 계정을 넣어 자리를 잡는다. 거절된 요청은 계정 표시를 남기지 않으므로, 자리가 찬 동안 겹친 같은 계정 요청은 모두 `503`이다(PR #332 리뷰). `enter(callerId)`가 `Pass`(`AutoCloseable`)를 돌려주고, `close()`가 같은 잠금 안에서 계정을 뺀다. `shortcut:` 주석으로 서버 1대 전제를 적는다 |
 | `InstantSearchProperties` | `@ConfigurationProperties("recommendation.instant")` record. `maxConcurrent`가 1 미만이면 기동할 때 거절한다(`GenerationQuotaProperties`와 같은 방식) |
 
 ```java
@@ -672,7 +672,7 @@ grill에서 바꾼 것:
 | `filterAccountAndCopyright` | main `EligibilityFilter` | 후보 판정 |
 | `@UserRequestLimit`, `RequestBudget` | main `global.requestlimit` | 계정별 한도 |
 | `BusinessException(ErrorCode, Long)`과 `Retry-After` 처리 | main `global.exception` | 같은 계정 `429` |
-| `ConcurrentHashMap.newKeySet()`, `Semaphore` | JDK | 동시 장치 |
+| `HashSet`, `synchronized` | JDK | 동시 장치. 계정 확인과 자리 확보를 한 전이로 묶으려고 `ConcurrentHashMap.newKeySet()`과 `Semaphore`를 따로 쓰지 않는다 |
 
 - 새로 만든 것: `InstantSearchGuard`. 레포에는 프로세스 안 동시 상한이 없다. NSU-88의 잠금 장치는 Redis를 쓰고, 머지 전이며, 범위가 행사 생성이다. JDK 타입 두 개로 만든다.
 - `InstantSearchProperties`는 같은 패키지의 설정 record 패턴(`GenerationQuotaProperties`)을 따른다.
