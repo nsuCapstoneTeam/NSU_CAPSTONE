@@ -2,20 +2,33 @@ package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +43,11 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** AI 입력 거절 창구(ADR music_upload/05 §5·§6). PostgreSQL을 쓰고 저장소만 대역이다. */
 @Import(AiInputRejectionsIntegrationTest.StoreDouble.class)
@@ -69,6 +86,18 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private MusicProperties properties;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private ArtistWriteAccess artistAccess;
+
+    @Autowired
+    private DataSource dataSource;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -277,6 +306,137 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         } finally {
             held.forEach(MusicRequestSlots.Slot::close);
         }
+        assertUntouched(song);
+    }
+
+    @Test
+    void 아티스트_잠금을_상한_안에_못_잡으면_예외로_끝나고_허가를_돌려준다() throws SQLException {
+        MusicTable.NewSong song = uploadedSong();
+
+        try (Connection other = lockSongsOfArtist()) {
+            assertUnavailableWithinLimit(() -> rejections.reject(song.musicId(), 1));
+            other.rollback();
+        }
+
+        assertUntouched(song);
+        takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
+    }
+
+    @Test
+    void 다른_트랜잭션_안에서_부르면_IllegalStateException이고_아무것도_바꾸지_않는다() {
+        MusicTable.NewSong song = uploadedSong();
+        TransactionTemplate outer = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> outer.execute(status -> rejections.reject(song.musicId(), 1)))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertUntouched(song);
+    }
+
+    @Test
+    void 같은_거절을_동시에_두_번_부르면_하나만_곡을_삭제한다() throws Exception {
+        MusicTable.NewSong song = uploadedSong();
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+
+        try (Connection other = lockSongsOfArtist()) {
+            Future<AiInputRejections.Outcome> first = threads.submit(() -> rejections.reject(song.musicId(), 1));
+            Future<AiInputRejections.Outcome> second = threads.submit(() -> rejections.reject(song.musicId(), 1));
+            // 둘 다 잠금에서 기다리게 한 뒤 함께 풀어, 실제로 겹치게 한다
+            awaitAdvisoryLockWaiters(2);
+            other.rollback();
+
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(
+                            AiInputRejections.Outcome.DELETED, AiInputRejections.Outcome.NOT_APPLICABLE);
+        } finally {
+            threads.shutdownNow();
+        }
+        assertThat(songRow(song.musicId())).containsEntry("audio_revision", 2L);
+    }
+
+    @Test
+    void 커밋_뒤_객체를_지우지_못해도_DELETED이고_지우지_못한_키마다_WARN_한_줄을_남긴다(CapturedOutput output) {
+        MusicTable.NewSong song = uploadedSong();
+        store.deleteFailures.add(song.audioKey().getValue());
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 1);
+
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.DELETED);
+        for (ObjectKey key : List.of(song.audioKey(), song.licenses().getFirst().key())) {
+            assertThat(output.getAll()
+                            .lines()
+                            .filter(line -> line.contains("\"level\":\"WARN\"") && line.contains(key.getValue())))
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void 커밋하지_못하고_롤백하면_객체를_지우지_않는다() {
+        MusicTable.NewSong song = uploadedSong();
+        // 커밋할 때에야 실패하게 해, 삭제할 키를 이미 모은 뒤의 롤백을 만든다
+        jdbcTemplate.execute("CREATE FUNCTION nsu205_reject_commit() RETURNS trigger LANGUAGE plpgsql AS "
+                + "$$ BEGIN RAISE EXCEPTION 'rejected at commit' USING ERRCODE = '23514'; END $$");
+        jdbcTemplate.execute("CREATE CONSTRAINT TRIGGER nsu205_reject_commit AFTER UPDATE OF deleted_at ON music"
+                + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION nsu205_reject_commit()");
+        try {
+            assertThatThrownBy(() -> rejections.reject(song.musicId(), 1))
+                    .hasStackTraceContaining("rejected at commit");
+        } finally {
+            jdbcTemplate.execute("DROP FUNCTION nsu205_reject_commit() CASCADE");
+        }
+
+        assertUntouched(song);
+    }
+
+    @Test
+    void 커밋_결과를_모르면_예외를_던지고_객체를_남기며_다시_부르면_NOT_APPLICABLE이다(CapturedOutput output) {
+        MusicTable.NewSong song = uploadedSong();
+        PlatformTransactionManager losingResponse =
+                mock(PlatformTransactionManager.class, delegatesTo(transactionManager));
+        doAnswer(commit -> {
+                    transactionManager.commit(commit.getArgument(0));
+                    throw new TransactionSystemException("커밋 응답을 잃었다");
+                })
+                .when(losingResponse)
+                .commit(any());
+        AiInputRejections unsure = new AiInputRejections(
+                new MusicTransactions(losingResponse, jdbc, artistAccess, store, Duration.ofMinutes(2)),
+                table,
+                slots,
+                Duration.ofSeconds(3),
+                true);
+
+        assertThatThrownBy(() -> unsure.reject(song.musicId(), 1))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR));
+
+        assertThat(store.deletes).isEmpty();
+        assertThat(output.getAll()).doesNotContain("musicId=" + song.musicId() + ", audioRevision=1, result=");
+        takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
+        assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
+    }
+
+    private Connection lockSongsOfArtist() throws SQLException {
+        Connection connection = dataSource.getConnection();
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SELECT pg_advisory_xact_lock(hashtextextended('music:" + artist.getId() + "', 0))");
+        }
+        return connection;
+    }
+
+    private void awaitAdvisoryLockWaiters(int count) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        while (jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Integer.class)
+                < count) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            Thread.sleep(20);
+        }
+    }
+
+    private void assertUntouched(MusicTable.NewSong song) {
         assertThat(revisionStatuses(song.musicId())).containsExactly("1:PROCESSING");
         assertNotDeleted(song.musicId());
     }
