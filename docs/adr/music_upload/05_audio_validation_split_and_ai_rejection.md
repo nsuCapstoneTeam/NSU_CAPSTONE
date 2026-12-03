@@ -1,6 +1,6 @@
 # ADR: 곡 음원 검사의 Spring·AI 분담과 AI가 거절한 곡의 자동 삭제
 
-- 상태: **Proposed** (설계 리뷰와 사람 승인 전)
+- 상태: **Proposed** (설계 리뷰 3회 완료, 2026-12-03 사용자 설계 승인. PR 리뷰에서 확정)
 - 결정일: **2026-12-03** (김동엽, NSU-205 설계 세션 design-nsu-205. AI가 거절한 곡의 자동 삭제와 곡 목록 표시는 2026-12-03 사용자 결정)
 - 관련: [04 곡 API](../../api/04_music.md) §1.1·§2.2·§2.3·§4·§5, [music_upload/00](./00_music_upload_validation.md)·[04](./04_music_upload_write_path.md)(PR #323), [operator_alert/00](../operator_alert/00_shared_operator_alert_port.md), [logging/00](../logging/00_structured_logs_and_request_id.md), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), `recommendation_generation/00`(PR #321) §7.3·§11, 서버 협의 002·010·013·015·019, SSOT `AI-032`·`AI-033`·`AI-038`·`AI-040`, NSU-205·63·89·103·104·129·167·190
 
