@@ -3,6 +3,10 @@ package com.nsu.capstone.recommendation.result;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.StatementCountingConfiguration;
 import com.nsu.capstone.StatementLog;
@@ -15,6 +19,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,8 +38,17 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
     @Autowired
     private JdbcClient jdbc;
 
+    private static final String AI_RECOMMENDATION = "/api/v1/me/ai-recommendation";
+
     private SongRows songs;
     private User artist;
+
+    /** 동의와 revision이 users를 참조하므로 부모 클래스의 사용자 정리보다 먼저 지운다. */
+    @AfterEach
+    void deleteAiRecommendationRows() {
+        jdbcTemplate.update("DELETE FROM ai_analysis_consents");
+        jdbcTemplate.update("DELETE FROM ai_recommendation_revisions");
+    }
 
     @BeforeEach
     void prepareArtist() {
@@ -146,15 +160,41 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
                 .containsExactlyInAnyOrder(tuple(enabled, true), tuple(disabled, false));
     }
 
-    /** 동의를 기록할 곳(NSU-201)이 생기기 전에는 AI로 보낼 수 있는 곡이 없다(SSOT AI-031). */
+    /** 켠 아티스트의 곡만 AI로 보낼 수 있고, 끈 커밋 뒤에 시작한 읽기에서 바로 빠진다(SSOT AI-031, API 13 §10). */
     @Test
-    void offersNothingInProductionWhileNoArtistCanTurnRecommendationOn() {
-        activeSong("첫 곡");
+    void offersAnArtistsSongsOnlyWhileRecommendationIsTurnedOn() throws Exception {
+        UUID musicId = activeSong("첫 곡");
+        assertThat(catalog.activeCandidates()).isEmpty();
+
+        turnOnRecommendation(artist);
+
+        assertThat(catalog.activeCandidates())
+                .extracting(MusicCandidate::musicId)
+                .containsExactly(musicId);
+        assertThat(catalog.facts(List.of(musicId)).get(musicId).artistRecommendationEnabled())
+                .isTrue();
+
+        turnOffRecommendation(artist);
 
         assertThat(catalog.activeCandidates()).isEmpty();
+        assertThat(catalog.facts(List.of(musicId)).get(musicId).artistRecommendationEnabled())
+                .isFalse();
     }
 
-    /** 운영 조각은 NSU-201 전에는 아무도 고르지 않는다. 켠 아티스트를 정하는 조각을 갈아 끼운다. */
+    private void turnOnRecommendation(User user) throws Exception {
+        mockMvc.perform(put(AI_RECOMMENDATION)
+                        .header("Authorization", bearer(user))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                .andExpect(status().isOk());
+    }
+
+    private void turnOffRecommendation(User user) throws Exception {
+        mockMvc.perform(delete(AI_RECOMMENDATION).header("Authorization", bearer(user)))
+                .andExpect(status().isNoContent());
+    }
+
+    /** 동의를 만들지 않고 곡 조건만 본다. 켠 아티스트를 정하는 조각을 갈아 끼운다. */
     private JdbcMusicCatalog catalogRecommending(User enabled) {
         return new JdbcMusicCatalog(jdbc, "SELECT id FROM users WHERE id = '%s'".formatted(enabled.getId()));
     }
