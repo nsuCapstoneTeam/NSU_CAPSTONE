@@ -23,6 +23,31 @@ CREATE TABLE ai_analysis_consents (
 CREATE UNIQUE INDEX uk_ai_analysis_consents_open ON ai_analysis_consents (artist_id) WHERE ended_at IS NULL;
 CREATE INDEX idx_ai_analysis_consents_artist_seq ON ai_analysis_consents (artist_id, seq DESC);
 
+-- 활성 아티스트에게만 새 동의가 생긴다. API 밖의 쓰기(운영자 SQL)도 막는다.
+-- 조건과 잠금(FOR SHARE), 고정 search_path는 V11 require_active_artist_for_profile과 같다.
+CREATE FUNCTION require_active_artist_for_ai_consent() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    active_artist BOOLEAN;
+BEGIN
+    EXECUTE format('SELECT true FROM %I.users WHERE id = $1 AND role = ''ARTIST'' AND status = ''ACTIVE'' FOR SHARE',
+                   TG_TABLE_SCHEMA)
+        INTO active_artist USING NEW.artist_id;
+    IF active_artist IS NULL THEN
+        RAISE EXCEPTION '활성 아티스트가 아닌 사용자의 AI 분석 동의는 저장할 수 없다: %', NEW.artist_id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_ai_analysis_consents_require_active_artist
+    BEFORE INSERT ON ai_analysis_consents
+    FOR EACH ROW
+    EXECUTE FUNCTION require_active_artist_for_ai_consent();
+
 -- 아티스트 설정의 성공한 쓰기 횟수. 행이 없으면 0이고 줄지 않는다.
 CREATE TABLE ai_recommendation_revisions (
     artist_id UUID   PRIMARY KEY REFERENCES users (id),
