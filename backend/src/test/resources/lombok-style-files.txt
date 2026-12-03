@@ -402,3 +402,6 @@ src/main/java/com/nsu/capstone/music/RevisionTransitions.java
 src/main/java/com/nsu/capstone/music/AiRegistrationProperties.java
 src/main/java/com/nsu/capstone/music/SourceRead.java
 src/main/java/com/nsu/capstone/music/VerifiedAudio.java
+src/main/java/com/nsu/capstone/music/AiAudioWire.java
+src/main/java/com/nsu/capstone/music/AudioEmbeddingClient.java
+src/main/java/com/nsu/capstone/music/HttpAudioEmbeddingClient.java

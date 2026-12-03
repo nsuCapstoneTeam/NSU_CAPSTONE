@@ -12,9 +12,11 @@ final class VerifiedAudio {
 
     private final byte[] content;
 
+    private final Sha256 sha256;
+
     /** 크기와 SHA-256이 모두 같을 때만 값이 있다. */
     static Optional<VerifiedAudio> verify(byte[] content, long sizeBytes, Sha256 sha256) {
         boolean matches = content.length == sizeBytes && Sha256.of(content).equals(sha256);
-        return matches ? Optional.of(new VerifiedAudio(content)) : Optional.empty();
+        return matches ? Optional.of(new VerifiedAudio(content, sha256)) : Optional.empty();
     }
 }
