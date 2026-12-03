@@ -31,6 +31,25 @@ class InstantSearchGuardTest {
         assertRefused(() -> guard.enter(other), ErrorCode.RECOMMENDATION_UNAVAILABLE, null);
     }
 
+    @Test
+    void releasesTheAccountAndThePlaceWhenASearchEndsWithAnException() {
+        InstantSearchGuard guard = guard(1);
+
+        assertThatThrownBy(() -> {
+                    try (InstantSearchGuard.Pass pass = guard.enter(caller)) {
+                        throw new IllegalStateException("검색 실패");
+                    }
+                })
+                .isInstanceOf(IllegalStateException.class);
+
+        try (InstantSearchGuard.Pass pass = guard.enter(caller)) {
+            assertThat(pass).isNotNull();
+        }
+        try (InstantSearchGuard.Pass pass = guard.enter(UUID.randomUUID())) {
+            assertThat(pass).isNotNull();
+        }
+    }
+
     private static InstantSearchGuard guard(int maxConcurrent) {
         return new InstantSearchGuard(new InstantSearchProperties(maxConcurrent));
     }
