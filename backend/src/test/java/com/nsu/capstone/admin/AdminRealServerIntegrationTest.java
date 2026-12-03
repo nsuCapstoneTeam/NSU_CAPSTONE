@@ -147,6 +147,29 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(response.body()).contains("\"accountStatus\":\"ACTIVE\"");
     }
 
+    /** `FormContentFilter`가 인증 전에 폼을 읽으면 잘못 인코딩된 본문이 500이 된다. 어느 메서드도 500이 아니다(계약 12 §6). */
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+    void 잘못_인코딩된_폼_본문은_키가_없으면_401이고_관리자_키면_405다(String method) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        assertThat(sendForm(method, null, "a=%zz").statusCode()).isEqualTo(401);
+        assertThat(sendForm(method, key.bearer(), "a=%zz").statusCode()).isEqualTo(405);
+    }
+
+    private HttpResponse<String> sendForm(String method, String authorization, String body)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + REAL_ADMIN_PORT + SUMMARY))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .method(method, HttpRequest.BodyPublishers.ofString(body));
+        if (authorization != null) {
+            request.header("Authorization", authorization);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     private static void assertJsonError(HttpResponse<String> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type"))
