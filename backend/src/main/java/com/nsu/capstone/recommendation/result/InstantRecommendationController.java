@@ -12,6 +12,7 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -46,7 +47,10 @@ class InstantRecommendationController {
     @ApiResponse(
             responseCode = "415",
             description = "본문이 application/json이 아니면 code 없는 ProblemDetail",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+            content =
+                    @Content(
+                            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                            schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(
             responseCode = "429",
             description = "TOO_MANY_REQUESTS. 같은 계정의 즉시 추천이 진행 중일 때도 이 응답이다",

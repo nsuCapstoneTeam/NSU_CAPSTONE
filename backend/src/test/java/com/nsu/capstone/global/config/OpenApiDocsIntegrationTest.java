@@ -471,7 +471,9 @@ class OpenApiDocsIntegrationTest {
         expected.forEach((status, words) -> {
             JsonNode response = responses.path(status);
             assertThat(response.path("description").asString("")).as(status).contains(words);
-            assertThat(schemaName(response)).as(status).isEqualTo("ErrorResponse");
+            // 설명에 낱말이 ProblemDetail뿐인 상태는 code 있는 오류가 없다
+            String body = words.equals(List.of("ProblemDetail")) ? "ProblemDetail" : "ErrorResponse";
+            assertThat(schemaName(response)).as(status).isEqualTo(body);
         });
     }
 
@@ -731,6 +733,18 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, properties.path("mood"))).isEqualTo(names(Mood.class));
         assertThat(enumValues(docs, properties.path("tempo"))).isEqualTo(names(Tempo.class));
         assertThat(enumValues(docs, properties.path("vocal"))).isEqualTo(names(Vocal.class));
+    }
+
+    @Test
+    @DisplayName("즉시 추천의 415는 code 없는 ProblemDetail 본문임을 적는다(02 §8.4)")
+    void documentsInstantRecommendationUnsupportedMediaTypeAsProblemDetail() throws Exception {
+        JsonNode response = operation("post", "/api/v1/instant-recommendations")
+                .path("responses")
+                .path("415");
+
+        assertThat(response.path("description").asString("")).contains("code 없는 ProblemDetail");
+        assertThat(response.path("content").propertyNames()).containsExactly("application/problem+json");
+        assertThat(schemaName(response)).isEqualTo("ProblemDetail");
     }
 
     @Test
