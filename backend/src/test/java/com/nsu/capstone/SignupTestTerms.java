@@ -36,8 +36,6 @@ public final class SignupTestTerms {
     }
 
     public static VerificationTimingProperties timing() {
-        return new VerificationTimingProperties(
-                Duration.ofSeconds(3), Duration.ofSeconds(10),
-                Duration.ofSeconds(15), Duration.ofSeconds(3));
+        return new VerificationTimingProperties(Duration.ofSeconds(3), Duration.ofSeconds(10), Duration.ofSeconds(15));
     }
 }
