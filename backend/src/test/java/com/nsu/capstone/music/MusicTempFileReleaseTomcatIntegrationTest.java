@@ -135,6 +135,17 @@ class MusicTempFileReleaseTomcatIntegrationTest extends EventIntegrationTestBase
         assertThat(filesAtRelease).containsExactly(0L);
     }
 
+    @Test
+    void Tomcat_파싱_뒤에_파일_이름_해석이_실패해도_임시_파일을_지운_뒤에_파싱_자리를_놓는다() throws Exception {
+        var badFileName = MusicRequests.brokenUpload()
+                .part("form-data; name=\"file\"; filename*=UTF-8''x%zz", "audio/mpeg", new byte[1]);
+
+        HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), badFileName);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(filesAtRelease).containsExactly(0L);
+    }
+
     private static long temporaryFiles() {
         try (Stream<Path> files = Files.list(LOCATION)) {
             return files.count();

@@ -49,10 +49,11 @@ class MultipartFormParts implements FormParts {
 
     private final MultipartConfigElement limits;
 
-    private Collection<Part> received = List.of();
+    private boolean parsingStarted;
 
     @Override
     public List<FormPart> read() {
+        parsingStarted = true;
         // 파싱은 Spring 래퍼의 파싱 메서드로 시작한다. getParameter*는 Tomcat이 직접 파싱하고 쿼리 문자열이 섞인다
         try {
             request.getMultiFileMap();
@@ -60,9 +61,8 @@ class MultipartFormParts implements FormParts {
             throw failure(e, limits.getMaxRequestSize());
         }
         try {
-            received = request.getParts();
             List<FormPart> parts = new ArrayList<>();
-            for (Part part : received) {
+            for (Part part : request.getParts()) {
                 parts.add(formPart(part));
             }
             return List.copyOf(parts);
@@ -75,13 +75,27 @@ class MultipartFormParts implements FormParts {
 
     @Override
     public void close() {
-        for (Part part : received) {
+        for (Part part : receivedParts()) {
             try {
                 part.delete();
             } catch (IOException e) {
                 // 응답은 바꾸지 않는다. 남은 파일은 Spring의 정리가 한 번 더 지운다. 메시지에는 경로가 섞이므로 클래스 이름만 쓴다
                 log.warn("multipart 임시 파일을 지우지 못했다: {}", e.getClass().getName());
             }
+        }
+    }
+
+    /** Tomcat 파싱이 끝난 뒤 Spring 래퍼의 해석에서 실패할 수 있어, 읽기 성공 여부를 보지 않고 Tomcat에 다시 묻는다. */
+    private Collection<Part> receivedParts() {
+        // 읽은 적이 없으면 지우려고 본문을 파싱하지 않는다
+        if (!parsingStarted) {
+            return List.of();
+        }
+        try {
+            return request.getParts();
+        } catch (IOException | ServletException | RuntimeException e) {
+            // Tomcat 파싱이 실패한 요청은 다시 파싱하지 않고 같은 실패를 던진다. 그때까지 만든 파일은 Tomcat이 이미 지웠다
+            return List.of();
         }
     }
 
