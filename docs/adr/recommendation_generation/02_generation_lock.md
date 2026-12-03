@@ -20,13 +20,13 @@
 |---|---|---|---|
 | D1 | 잠그는 범위 | 호출자(`users.id`) 단위다. `snapshotForRecommendation`(`404`·`403`·`409 EVENT_*`) 다음, `quota.check` 앞에서 잡는다. 저장이 커밋되어 `save`가 돌아온 뒤, `views.assemble` 전에 푼다. 그 사이의 모든 실패(`429`, AI `503`·`504`, 매핑 `503`, 저장 단계 `429`·`503`, 커밋 뒤 `404`)에서도 푼다 | 02 §5.1·§5.2(확인 순서), 03 §8.1, ADR 00 §2.4 스케치, 014 결정 1 |
 | D2 | 저장 커밋의 결과를 모를 때 | 저장 콜백이 정상으로 끝난 뒤 `TransactionTemplate.execute`가 예외를 던지면 커밋 결과를 모르는 것으로 본다. 잠금을 풀지 않고(`keepUntilExpiry`) `WARN`을 남긴 뒤 예외를 그대로 던진다. 응답은 #321 그대로 `500`이다. 콜백 안에서 난 실패는 롤백이 확정이므로 푼다 | Spring 7.0.9 커밋 경로(Rationale D2). 서버가 죽은 경우와 같은 복구 경로 |
-| D3 | 잠금 명령(`SET NX`)이 실패할 때 | 시간 초과를 포함한 모든 Redis 오류(`DataAccessException`)는 `ERROR` 로그와 `503 RECOMMENDATION_UNAVAILABLE`이다. 던지기 전에 자기 토큰의 비교 후 삭제를 한 번 보낸다. 그것도 실패하면 `WARN`을 남기고 만료에 맡긴다. 응답이 `true`가 아니면(키가 이미 있음) `409 RECOMMENDATION_IN_PROGRESS`다 | 02 §5.1, 014 결정 1 |
-| D4 | Redis 연결과 시간 상한 | 공유 `StringRedisTemplate`(NSU-101: 명령·연결 timeout 1초)을 쓴다. 전용 연결과 전체 기한은 두지 않는다(`shortcut:`) | 계정별 한도 `RECOMMENDATION`(`REJECT`)이 앞에서 Redis 장애를 거른다(user_request_limit/00 Decision 6) |
-| D5 | 만료 시간 | `recommendation.generation-lock.ttl=60s`. 기동할 때 `ttl`이 `recommendation.ai.total-timeout` + 30초 이상인지 검사하고, 어기면 서버가 뜨지 않는다. 응답 조립은 잠금을 푼 뒤라 넣지 않는다. ADR 00 §7.1 마지막 줄의 "응답 조립" 기준은 이 결정이 대신한다 | 02 §5.1, ADR 00 §2.4·§7.1 |
+| D3 | 잠금 명령(`SET NX`)이 실패할 때 | 시간 초과를 포함한 모든 Redis 오류(`DataAccessException`)는 `ERROR` 로그와 `503 RECOMMENDATION_UNAVAILABLE`이다. 던지기 전에 자기 토큰의 비교 후 삭제를 한 번 보낸다. 그것도 실패하면 `WARN`을 남기고 만료에 맡긴다. 잠금은 Lua 스크립트 하나로 건다. `SET NX PX`가 실패해도 키의 값이 자기 토큰이면 잡은 것으로 본다(재연결 뒤 명령이 재전송되어 두 번 실행된 경우). 값이 다르면 `409 RECOMMENDATION_IN_PROGRESS`다 | 02 §5.1, 014 결정 1, Lettuce 재연결 뒤 재전송(at-least-once) |
+| D4 | Redis 연결과 시간 상한 | 공유 `StringRedisTemplate`(NSU-101: 명령·연결 timeout 1초)을 쓴다. 전용 연결과 전체 기한은 두지 않는다(`shortcut:`). 잠금 단계의 응답 시간 상한은 공유 연결이 살아 있을 때만 보장하고, 연결을 새로 만들어야 하는 부분 장애는 경계로 둔다(Rationale D4) | 계정별 한도 `RECOMMENDATION`(`REJECT`)이 앞에서 Redis 장애를 거른다(user_request_limit/00 Decision 6) |
+| D5 | 만료 시간 | `recommendation.generation-lock.ttl=60s`. 기준은 서버 협의 014 결정 1.3 그대로다(재시도 포함 전체 시간 + 결과 저장·조립 시간보다 길게). 응답 조립은 잠금을 푼 뒤에 하지만 기준에서 빼지 않는다. 기동할 때 `ttl`이 `recommendation.ai.total-timeout` + 30초 이상인지 검사하고, 어기면 서버가 뜨지 않는다. 30초는 저장과 조립의 여유다 | 014 결정 1.3, 02 §5.1, ADR 00 §7.1 |
 | D6 | 서버 경보 | `ERROR` 로그 한 줄이다. 예외는 마지막 인자로 넘기고 사용자 ID는 남기지 않는다. Slack 운영자 알림은 뒤로 미룬다 | logging/01, ADR 00의 `AiMusicSearch` 선례 |
 | D7 | 해제 실패 | `close()`는 Redis 오류를 던지지 않는다. `WARN`(예외 클래스 이름만)을 남기고 응답은 그대로 준다. 잠금은 만료 시간 뒤에 풀린다 | 커밋 뒤라 응답을 바꾸면 저장된 결과를 실패로 알린다 |
 | D8 | 인터페이스 | `recommendation.result` 패키지 안의 `GenerationLocks.acquire(userId)`가 `GenerationLock`(`AutoCloseable`, `keepUntilExpiry()`)을 돌려준다. public 타입을 더하지 않는다 | ADR 00 §1 2번(public 타입 0개)·§2.4 |
-| D9 | 키와 값 | 키는 `recommendation-lock:EVENT_GENERATION:<userId>`, 값은 요청마다 만드는 `UUID` 토큰이다. 만료는 같은 `SET` 명령에 건다. 해시 태그는 두지 않는다 | NSU-122 architect 합성(키에 범위), `BudgetLedger`·`RefreshJobState` 선례 |
+| D9 | 키와 값 | 키는 `recommendation-lock:EVENT_GENERATION:<userId>`, 값은 요청마다 만드는 `UUID` 토큰이다. 만료는 잠금 스크립트 안의 같은 `SET` 명령에 건다. 해시 태그는 두지 않는다 | NSU-122 architect 합성(키에 범위), `BudgetLedger`·`RefreshJobState` 선례 |
 | D10 | 테스트 | Testcontainers(PostgreSQL·Redis) 통합 테스트로 동작마다 하나씩 쓴다. #321의 동시 저장 테스트는 "잠금이 만료된 뒤 들어온 요청"(AI 호출 중 키 삭제)으로 바꾼다 | 위험도 HIGH, 아래 "테스트 기준" |
 
 ### 12-12 시연 범위
@@ -58,7 +58,7 @@
 
 - `Recommendations.createAndShow`(#321)의 흐름은 snapshot → `quota.check` → 후보 수집·Eligibility → 매핑 관문 → AI 곡 검색(전체 25초) → 저장 트랜잭션 → 응답 조립이다.
 - 저장 트랜잭션은 `TransactionTemplate` 하나다. `SET LOCAL lock_timeout = '3s'`, advisory lock과 재확인, 삽입, 행사 삭제 확인 순이다. 삽입은 `JdbcClient`라 콜백 안에서 바로 실행된다. 그래서 콜백이 끝난 뒤 남는 DB 작업은 커밋뿐이다.
-- ADR 00 §2.4는 잠금 자리를 snapshot 다음, `quota.check` 앞으로 두고 "저장 커밋 뒤에 잠금을 푼다"고 적었다. §7.1 마지막 줄은 만료 시간을 "전체 timeout + 저장 + 응답 조립보다 길게"로 적었다. 그러나 같은 §2.4 스케치는 응답 조립을 잠금 밖에 둔다. 이 ADR은 스케치를 따른다(D5).
+- ADR 00 §2.4는 잠금 자리를 snapshot 다음, `quota.check` 앞으로 두고 "저장 커밋 뒤에 잠금을 푼다"고 적었다. §7.1 마지막 줄은 만료 시간을 "전체 timeout + 저장 + 응답 조립보다 길게"로 적었다. 같은 §2.4 스케치는 응답 조립을 잠금 밖에 둔다. 이 ADR은 푸는 자리는 스케치를 따르고(D1), 만료 시간 기준은 014 결정 1.3과 §7.1을 그대로 따른다(D5). 조립 시간을 기준에 남겨도 여유가 늘 뿐 어긋나는 동작이 없다.
 
 ### Redis 환경
 
@@ -84,7 +84,7 @@
 | 보안 | 차이 없음 | 차이 없음 |
 | 성능 | 해제 명령 1번이 응답 시간에 더해진다 | 같다 |
 | 메모리 | 차이 없음 | 차이 없음 |
-| 확장성 | 만료 시간에 조립 시간을 넣지 않아도 된다 | 만료 시간에 조립 시간(Trust Profile 일괄 조회)을 넣어야 하고, 곡 수(최대 100)에 따라 늘어난다 |
+| 확장성 | 조립이 길어져도 잠금을 쥐는 시간은 늘지 않는다 | 만료 시간에 조립 시간(Trust Profile 일괄 조회)을 넣어야 하고, 곡 수(최대 100)에 따라 늘어난다 |
 | 운영 부담 | 차이 없음 | 차이 없음 |
 | 사용자 경험 | 조립하는 동안 같은 사용자의 다음 요청이 진행된다 | 조립이 끝날 때까지 `409`다 |
 | 구현량 | ADR 00 §2.4 스케치 그대로 | 같다 |
@@ -115,13 +115,14 @@
 |---|---|---|---|
 | 정확성 | `SET`이 늦게 실행됐어도 같은 연결에서 뒤에 보낸 삭제가 그 뒤에 실행된다. 공유 연결은 연결 하나로 보낸 순서대로 전달하기 때문이다. 삭제도 실패하면 만료까지 남는다 | timeout 뒤 `SET`이 실행됐으면 아무도 생성하지 않는데 키가 만료까지 남는다 | 장애 중인 Redis를 믿고 진행한다. 계약(02 §5.1)이 Redis 장애 때 생성하지 않는다고 정해 계약 밖이다 |
 | 보안 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 성능 | 실패 경로 최대 약 2초(명령 2번 × 1초) | 최대 1초 | 최대 2초에 생성 시간이 더해진다 |
+| 성능 | 공유 연결이 살아 있으면 실패 경로 최대 약 2초(명령 2번 × 1초). 연결을 새로 만들어야 하면 D4 경계 | 최대 1초 | 최대 2초에 생성 시간이 더해진다 |
 | 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
 | 확장성 | 차이 없음 | 차이 없음 | 차이 없음 |
 | 운영 부담 | 남은 키를 `WARN`으로 알 수 있다 | 남은 키를 알 수 없다 | 장애 중 생성이 이어져 원인을 가리기 어렵다 |
 | 사용자 경험 | Redis가 돌아오면 바로 다시 만들 수 있다 | Redis가 돌아와도 만료 시간까지 `409`일 수 있다 | 장애 중에도 생성될 수 있다 |
 | 구현량 | 스크립트 호출 1번 | 가장 적다 | 분기가 늘어난다 |
 
+- 잠금은 `SET NX PX`와 값 확인을 한 Lua 스크립트로 건다. Lettuce는 응답을 받지 못한 채 연결이 끊긴 명령을 재연결 뒤 다시 보낼 수 있다(at-least-once). 첫 `SET`이 적용된 뒤 재전송된 `SET NX`는 자기 토큰 때문에 실패하므로, 값이 자기 토큰이면 잡은 것으로 본다. 스크립트도 재전송될 수 있지만 두 번 실행해도 결과가 같다. 해제 스크립트도 두 번 실행해도 결과가 같다. 그래서 재전송은 잠금의 결과를 바꾸지 않는다.
 - 오류의 종류는 가르지 않는다. 연결 실패(`RedisConnectionFailureException`), 응답 시간 초과(`QueryTimeoutException`), 메모리 초과 같은 Redis 오류(`RedisSystemException`)가 모두 `DataAccessException`이고, 어느 쪽이든 잠금을 확인할 수 없다.
 
 ### D4 Redis 연결과 시간 상한
@@ -130,14 +131,15 @@
 |---|---|---|
 | 정확성 | 차이 없음(실패는 모두 `503`) | 차이 없음 |
 | 보안 | 차이 없음 | 차이 없음 |
-| 성능 | 연결이 있으면 명령마다 최대 1초다. 공유 연결이 아직 없으면 연결 생성 잠금 줄에 서서 더 길 수 있다(user_request_limit/00 Decision 6의 SDR `SharedConnection` 분석). 계정별 한도가 첫 실패 뒤 생성 요청을 먼저 막으므로, 이 대기는 장애가 시작될 때 이미 한도를 통과한 요청에만 생긴다 | 요청마다 전체 기한 안이다. 연결 생성도 묶인다 |
+| 성능 | 연결이 있으면 명령마다 최대 1초다. 공유 연결이 없으면 요청들이 연결 생성 잠금 줄에 서서 차례로 연결 timeout(1초)을 기다린다(user_request_limit/00 Decision 6의 SDR `SharedConnection` 분석). Redis 전체 장애는 계정별 한도가 첫 실패 뒤 막는다. 그러나 새 TCP 연결만 실패하고 기존 연결은 정상인 부분 장애(예: `maxclients` 도달)에서는 한도의 전용 연결이 정상이라 요청이 계속 들어오고, 대기가 앞선 요청 수 × 1초까지 쌓여 요청 스레드를 잡는다 | 요청마다 전체 기한 안이다. 연결 생성도 묶인다 |
 | 메모리 | 차이 없음 | 연결 1개, 실행기, 세마포어 |
-| 확장성 | 생성 요청이 많아지면 장애 시작 순간의 대기가 요청 수만큼 늘 수 있다 | 요청 수와 관계없이 묶인다 |
+| 확장성 | 부분 장애에서 대기가 요청 수만큼 늘고, 상한은 요청 스레드 수다 | 요청 수와 관계없이 묶인다 |
 | 운영 부담 | 새 설정 없음 | 설정 4개(연결·명령 timeout, 전체 기한, 동시 호출 상한)와 탐침 상태 |
-| 사용자 경험 | 장애 시작 순간 몇 요청이 1~2초 늦게 `503`을 받는다 | 기한 안에 `503`을 받는다 |
+| 사용자 경험 | 전체 장애 시작 순간 몇 요청이 1~2초 늦게 `503`을 받는다. 부분 장애에서는 더 늦을 수 있다 | 기한 안에 `503`을 받는다 |
 | 구현량 | 가장 적다 | `DedicatedRedis`를 재사용해도 상태와 테스트가 늘어난다 |
 
-- `shortcut:` 주석: "공유 연결(명령 1초)을 쓴다. Redis 장애 첫 순간 요청마다 최대 1초 기다린다. 장애가 잦아지거나 생성 요청이 늘면 전용 연결로 바꾼다."
+- 경계: 잠금 단계의 응답 시간 상한(약 2초)은 공유 연결이 살아 있을 때만 보장한다. 공유 연결을 새로 만들어야 하는 동안의 대기는 이 ADR이 묶지 않는다. 같은 공유 연결을 쓰는 다른 기능(`RefreshJobState` 등, NSU-101)도 같은 노출이라, 잠금만 전용 연결로 바꿔도 부분 장애의 스레드 점유는 남는다. 연결 생성 대기의 전체 기한은 공유 연결 정책(NSU-101)에서 함께 정한다.
+- `shortcut:` 주석: "공유 연결(명령 1초)을 쓴다. 공유 연결을 새로 만드는 동안의 대기는 묶지 않는다. 부분 연결 장애를 관측하거나 생성 요청이 늘면 전용 연결 + 전체 기한으로 바꾼다."
 
 ### D5 만료 시간
 
@@ -149,7 +151,7 @@
 | AI 곡 검색(재시도, `Retry-After` 대기, 곡 상태 재확인 포함) | 전체 25초 이하(`recommendation.ai.total-timeout`) |
 | 저장 트랜잭션 | 저장 잠금 대기 3초 이하와 문장 몇 개, 커밋 |
 
-- 30초 여유는 저장 잠금 대기 3초와 느린 문장 몇 개를 덮는다. 30초는 코드 상수다.
+- 30초 여유는 저장 잠금 대기 3초와 느린 문장 몇 개, 응답 조립(Trust Profile 일괄 조회)을 덮는다. 조립은 잠금을 푼 뒤에 하지만 014 결정 1.3의 기준대로 여유에 넣는다. 30초는 코드 상수다.
 - 덮지 못하는 최악 경로가 있다. 연결 대기 30초, 문장마다 10초씩 여러 번, 응답 대기 30초다. 이때 잠금이 저장 전에 만료되어 다음 요청이 들어올 수 있다. 한도는 저장 재확인이 지키고, 해제는 토큰을 비교해 남의 잠금을 지우지 않는다. 비용은 AI 호출 1번이 더 생길 수 있는 것이다.
 
 | 관점 | 가. 60초 (채택) | 나. 5분 | 다. 30초(AI 전체 + 5초) |
@@ -221,7 +223,7 @@
 | 사용자 경험 | 차이 없음 | 차이 없음 |
 | 구현량 | 차이 없음(상수 하나) | 차이 없음 |
 
-- 값은 `UUID.randomUUID()` 문자열이다. 만료는 `setIfAbsent(key, token, ttl)`로 같은 `SET` 명령에 건다. 따로 `EXPIRE`를 보내지 않으므로 만료 없는 키가 생기지 않는다.
+- 값은 `UUID.randomUUID()` 문자열이다. 만료는 잠금 스크립트 안의 `SET key token NX PX ttl`로 같은 명령에 건다. 따로 `EXPIRE`를 보내지 않으므로 만료 없는 키가 생기지 않는다.
 - 명령은 키 하나만 다룬다. 해제 스크립트도 키를 `KEYS[1]`로 넘긴다. Redis Cluster로 바꿔도 해시 태그가 필요 없다.
 - 시연 Redis를 재시작하면 잠금이 사라진다. 진행 중이던 생성과 새 요청이 겹칠 수 있고, 한도는 재확인이 지킨다.
 - `noeviction`이라 잠금이 메모리 압박으로 사라지지 않는다. 메모리가 차면 `SET`이 OOM 오류이고 D3 경로(`503`)다.
@@ -277,6 +279,12 @@ class GenerationLocks {
     private static final String KEY_PREFIX = "recommendation-lock:EVENT_GENERATION:";
 
     private final StringRedisTemplate redis;
+    /** SET NX PX가 실패해도 값이 자기 토큰이면 1(재전송된 명령). 두 번 실행해도 결과가 같다. */
+    private static final DefaultRedisScript<Long> ACQUIRE = new DefaultRedisScript<>(
+            "if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 1 end\n"
+                    + "if redis.call('GET', KEYS[1]) == ARGV[1] then return 1 end\nreturn 0",
+            Long.class);
+
     private final Duration ttl;
 
     // 로직이 있는 생성자라 손으로 쓴다. ttl < ai.totalTimeout() + MARGIN_OVER_AI 이면
@@ -284,7 +292,7 @@ class GenerationLocks {
     GenerationLocks(StringRedisTemplate redis, GenerationLockProperties lock, AiSearchProperties ai) { ... }
 
     /**
-     * 잠금을 잡는다. 키가 이미 있으면 409 RECOMMENDATION_IN_PROGRESS, Redis 오류면 ERROR 로그와
+     * 잠금을 잡는다(ACQUIRE 스크립트). 키가 다른 토큰으로 있으면 409 RECOMMENDATION_IN_PROGRESS, Redis 오류면 ERROR 로그와
      * 503 RECOMMENDATION_UNAVAILABLE(던지기 전에 자기 토큰의 비교 후 삭제를 한 번 보낸다).
      */
     GenerationLock acquire(UUID userId) { ... }
@@ -363,6 +371,7 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 | A6 | 잠금 `409`와 `503` | 저장 결과 수가 그대로다 |
 | A7 | `GenerationLocks.acquire`가 `503`을 던진다(`@MockitoSpyBean`) | `503 RECOMMENDATION_UNAVAILABLE`, AI 요청 0건, 저장 0건 |
 | A8 | #321 테스트 수정: 하루 4회 결과가 있고, 첫 요청이 AI 응답을 기다리는 동안 잠금 키를 지운 뒤 두 번째 요청을 보낸다 | 두 요청 모두 AI를 부르고 응답은 `201`과 `429` 하나씩, 저장 결과 5건 |
+| A9 | A8과 같은 순서에서 하루 3회 결과가 있고, 두 요청이 서로 다른 행사다 | 두 요청 모두 `201`, 저장 결과 5건(각각 횟수에 든다). 다음 요청은 `429` |
 
 잠금 통합 테스트(`GenerationLocksIntegrationTest`, 실제 Redis):
 
@@ -377,6 +386,7 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 | L7 | Redis가 멈춘 동안 `close()` | 던지지 않고 `WARN` 1줄(사용자 ID·토큰 없음) |
 | L8 | 기동 검사: `ttl`이 없다 / AI 전체 + 30초보다 1ms 짧다 / 같다 | 앞의 둘은 생성자가 `IllegalArgumentException`이고 메시지에 속성 이름만 있다 / 통과 |
 | L9 | `close()`를 두 번 부른다 | 두 번째는 Redis에 명령을 보내지 않는다 |
+| L10 | 같은 토큰으로 잠금 스크립트를 두 번 실행한다(재전송) / 다른 토큰으로 실행한다 | 둘 다 1이고 `PTTL`은 첫 실행의 만료를 따른다 / 0 |
 
 - 시간 단정에는 여유를 둔다(최악 2초 경로를 3초로 본다).
 - L5는 `CLIENT PAUSE`와 키 확인을 앱의 공유 연결이 아닌 별도 연결로 보낸다. 같은 연결이면 멈춘 `SET` 뒤에 줄을 서기 때문이다.
@@ -393,6 +403,15 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 | 4 | 오류 형식과 코드 | 확인만 했다. `{code, message}` 그대로이고 새 `code`가 없다. 잠금 `503`이 AI 장애와 같은 `RECOMMENDATION_UNAVAILABLE`인 것은 014가 정했고, 클라이언트의 처리(잠시 뒤 다시 시도)가 같다 |
 | 5 | 진행 중인 중복 요청의 응답 | 확인만 했다. 계약이 정한 거절(`409`)이다. 기다리기나 `202`는 쓰지 않는다. `Retry-After`는 00 공통 규칙대로 `429`에만 붙인다 |
 | 6 | 하위 호환 | 확인만 했다. 응답 형식과 코드가 그대로라 breaking change가 아니다. OpenAPI의 `409` 목록에 이미 계약에 있던 코드를 더할 뿐이다 |
+
+### 설계 리뷰 반영 (grill 20261203T021554Z-291eab79, 1회차)
+
+| # | 지적 | 처리 |
+|---|---|---|
+| 1 | 재전송된 `SET NX`가 자기 잠금을 남의 잠금으로 본다 | 장치를 일반화했다. 잠금을 Lua 스크립트(`SET NX PX` + 자기 토큰 확인) 하나로 걸어, 명령이 몇 번 실행돼도 결과가 같다(D3, L10). 해제 스크립트도 같은 성질이다 |
+| 2 | 잠금이 사라지면 같은 사용자의 두 생성이 모두 저장된다 | 경계로 적었다. 한도는 저장 재확인이 지키고, 한도 안의 두 요청은 각각 횟수에 든다. 잠금은 "한 번에 하나만 저장"을 보장하지 않는다(Consequences, A9, 계약 초안 §3.3) |
+| 3 | 만료 시간 기준에서 응답 조립을 빼 014 결정 1.3과 어긋난다 | 고쳤다. 014 기준을 그대로 따르고, 30초 여유가 저장과 조립을 덮는다(D5). 계약 426행 문장은 바꾸지 않고 값만 더한다 |
+| 4 | 부분 연결 장애에서 공유 연결 생성 대기가 쌓인다 | 경계로 적었다. 응답 시간 상한은 공유 연결이 살아 있을 때만 보장하고, 연결 생성 대기의 기한은 공유 연결 정책(NSU-101)으로 넘긴다(D4) |
 
 ## 원칙을 지키는 테스트
 
@@ -422,8 +441,8 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 - 실제 생성 없이 `409`가 이어질 수 있다. 서버가 생성 중에 죽거나 재시작했을 때, 커밋 결과를 모를 때, 해제 명령이 실패했을 때, 잠금 명령의 결과를 모르는데 삭제도 실패했을 때다. 길어야 만료 시간(60초)이다. 계약 초안이 이 안내를 02 §5.1에 넣는다.
 - Redis 장애 때 생성은 `503`이다. 대부분은 계정별 한도의 `503 RATE_LIMIT_UNAVAILABLE`이다. 장애가 시작될 때 이미 한도를 통과한 요청만 잠금의 `503 RECOMMENDATION_UNAVAILABLE`과 `ERROR` 로그를 받는다.
 - Redis가 돌아온 뒤에도 공유 연결이 다시 연결될 때까지(Lettuce 재연결 지연, 최대 약 30초) 잠금의 `503`이 이어질 수 있다. 계정별 한도의 전용 연결이 먼저 회복하면 그 사이 생성 요청이 잠금에서 `503`을 받는다.
-- 시연 Redis를 재시작하거나 최악의 DB 대기로 잠금이 저장 전에 만료되면, 같은 사용자의 요청이 AI를 한 번 더 부를 수 있다. 한도는 저장 재확인이 지킨다.
-- 응답 시간: 성공한 생성은 Redis 명령 2번(잠금, 해제)이 늘어난다. 잠금 단계의 실패 경로는 최대 약 2초다(D3).
+- 시연 Redis를 재시작하거나 최악의 DB 대기로 잠금이 저장 전에 만료되면, 같은 사용자의 동시 요청이 모두 진행될 수 있다. 하루 한도와 1분 간격은 저장 재확인이 지킨다. 한도 안이면 두 요청 모두 `201`이고 각각 생성 횟수에 든다(A9). 사용자가 보낸 요청마다 결과가 하나씩이라 한도를 넘지 않는다. 잠금은 AI 호출이 겹치는 것을 줄이는 장치이고, "같은 사용자는 한 번에 하나만 저장"을 보장하지 않는다(펜싱은 Excluded). 계약 초안이 이 경계를 02 §5.1에 넣는다.
+- 응답 시간: 성공한 생성은 Redis 명령 2번(잠금, 해제)이 늘어난다. 잠금 단계의 실패 경로는 공유 연결이 살아 있으면 최대 약 2초다(D3). 공유 연결을 새로 만들어야 하는 부분 장애에서는 묶지 않는다(D4 경계).
 
 ### 넘기는 것
 
@@ -431,7 +450,7 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 - 전용 연결: D4 `shortcut:`의 조건이 오면 바꾼다.
 - NSU-122: 즉시 추천에 같은 잠금을 쓰려면 그 이슈가 `GenerationLocks`를 패키지 밖에 열고 범위 타입을 만든다. 키 형식 `recommendation-lock:<범위>:<userId>`는 이 ADR이 정했다.
 - NSU-86: 다시 보기는 잠금을 쓰지 않는다. "Redis 장애에도 다시 보기 정상"은 NSU-86 테스트가 확인한다.
-- ADR 00 §7.1 마지막 줄의 만료 시간 기준(응답 조립 포함)은 이 ADR D5가 대신한다. 00은 고치지 않는다.
+- NSU-101(공유 연결 정책): 공유 연결을 새로 만드는 동안의 전체 기한. 잠금과 다른 공유 연결 사용자가 함께 쓴다(D4 경계).
 
 ## Excluded
 
@@ -447,7 +466,7 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 ## Reused
 
 - `StringRedisTemplate` 공유 연결과 timeout(NSU-101).
-- `RefreshJobState`의 `setIfAbsent(key, token, ttl)`와 비교 후 삭제 Lua. 같은 스크립트를 상수로 둔다. 공용 유틸로 빼지 않은 이유는 쓰는 곳이 둘이고 스크립트가 세 줄이며, 빼면 모듈 사이에 public 타입이 생기기 때문이다.
+- `RefreshJobState`의 비교 후 삭제 Lua. 같은 스크립트를 상수로 둔다. 잠금은 `setIfAbsent` 대신 재전송에 안전한 스크립트(D3)로 건다. 공용 유틸로 빼지 않은 이유는 쓰는 곳이 둘이고 스크립트가 세 줄이며, 빼면 모듈 사이에 public 타입이 생기기 때문이다.
 - `BudgetLedger`의 키 형식(`<접두어>:<범위>:<id>`)과 `WARN`(예외 클래스 이름만) 규칙.
 - `AiSearchProperties`의 기동 검사 방식(오류에 속성 이름만)과 `GenerationQuotaProperties`의 설정 record·`@PropertySource`.
 - Spring `TransactionExecutionListener`. Boot 4.1.1이 이 빈을 트랜잭션 관리자에 붙이므로 커밋 시점과 커밋 실패를 테스트로 만든다.
