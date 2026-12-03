@@ -796,6 +796,18 @@ class EligibilityFilterTest {
     }
 
     @Test
+    void withoutAnEventDropsMusicOfAnArtistWithoutAProfile() {
+        UUID withProfile = readyArtist();
+        UUID withoutProfile = readyArtist();
+        profiles.remove(withoutProfile);
+        MusicCandidate shown = candidate(withProfile);
+
+        List<EligibleMusic> result = filter.filterWithoutEvent(List.of(candidate(withoutProfile), shown));
+
+        assertThat(result).extracting(EligibleMusic::musicId).containsExactly(shown.musicId());
+    }
+
+    @Test
     void registersEveryCounterAtZeroWhenCreated() {
         SimpleMeterRegistry fresh = new SimpleMeterRegistry();
 
