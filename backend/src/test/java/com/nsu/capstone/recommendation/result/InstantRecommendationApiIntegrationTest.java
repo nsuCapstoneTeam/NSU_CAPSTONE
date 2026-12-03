@@ -312,6 +312,30 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(AI.requests()).hasSize(2);
     }
 
+    /** 응답에 담을 수 없게 된 곡을 다시 보내면 순위 자리만 차지한다(02 §5.4·§8.3). */
+    @Test
+    void doesNotResendWhenTheArtistProfileIsDeletedBeforeTheRetry() throws Exception {
+        User artist = artistWithProfile("노을밴드");
+        UUID musicId = song(artist, "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AtomicInteger calls = new AtomicInteger();
+        AI.reply(exchange -> {
+            if (calls.getAndIncrement() > 0) {
+                FakeAiServer.write(exchange, 200, body);
+                return;
+            }
+            jdbcTemplate.update("DELETE FROM artist_profiles WHERE user_id = ?", artist.getId());
+            FakeAiServer.write(exchange, 503, RETRYABLE_ERROR);
+        });
+
+        search(CHOSEN)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).hasSize(1);
+    }
+
     @Test
     void answersTimeoutWhenTheAiDoesNotAnswer() throws Exception {
         song(artistWithProfile("노을밴드"), "첫 곡");

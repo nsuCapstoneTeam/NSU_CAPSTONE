@@ -9,6 +9,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -60,7 +61,7 @@ class Recommendations {
         try (InstantSearchGuard.Pass pass = instantSearches.enter(callerId)) {
             List<EligibleMusic> eligible = RecommendationViews.readOnlySnapshot(transactions)
                     .execute(status -> eligibility.filterWithoutEvent(catalog.activeCandidates()));
-            return views.showNow(rank(Keyphrase.of(conditions), eligible));
+            return views.showNow(rank(Keyphrase.of(conditions), eligible, eligibility::filterWithoutEvent));
         }
     }
 
@@ -90,6 +91,10 @@ class Recommendations {
 
     /** 통과한 곡이 없으면 AI를 부르지 않는다. */
     private Ranking rank(Keyphrase keyphrase, List<EligibleMusic> eligible) {
+        return rank(keyphrase, eligible, eligibility::filterAccountAndCopyright);
+    }
+
+    private Ranking rank(Keyphrase keyphrase, List<EligibleMusic> eligible, CandidateRule candidateRule) {
         if (eligible.isEmpty()) {
             return Ranking.empty();
         }
@@ -97,11 +102,16 @@ class Recommendations {
         SearchQuery query = mappingGate
                 .admit(keyphrase)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
-        return aiSearch.search(query, eligible, limit -> isStillSendable(eligible, limit));
+        return aiSearch.search(query, eligible, limit -> isStillSendable(eligible, candidateRule, limit));
+    }
+
+    /** 후보를 모을 때의 조건 가운데 다시 보내기 전에 새로 확인할 것. 통과한 것만 돌려준다. */
+    private interface CandidateRule {
+        List<?> passing(List<MusicCandidate> candidates);
     }
 
     /** 보낸 곡을 새 스냅숏에서 다시 읽는다. 하나라도 달라졌으면 후보를 바꾸지 않고 다시 보내지 않는다(02 §5). */
-    private boolean isStillSendable(List<EligibleMusic> sent, Duration limit) {
+    private boolean isStillSendable(List<EligibleMusic> sent, CandidateRule candidateRule, Duration limit) {
         TransactionTemplate snapshot = RecommendationViews.readOnlySnapshot(transactions);
         // 호출하는 쪽이 한도에서 포기한 뒤에도 이 트랜잭션이 연결을 오래 잡지 않게 한다. 초 단위로 올림한다.
         snapshot.setTimeout(Math.toIntExact(limit.plusNanos(999_999_999).toSeconds()));
@@ -109,7 +119,7 @@ class Recommendations {
             Map<UUID, MusicFacts> now =
                     catalog.facts(sent.stream().map(EligibleMusic::musicId).toList());
             return sent.stream().allMatch(music -> isRecommendable(music, now.get(music.musicId())))
-                    && passesAccountAndCopyright(now.values(), sent.size());
+                    && passesAll(candidateRule, now.values(), sent.size());
         });
     }
 
@@ -117,10 +127,9 @@ class Recommendations {
         return now != null && now.isActiveAt(sent.audioRevision()) && now.artistRecommendationEnabled();
     }
 
-    private boolean passesAccountAndCopyright(Collection<MusicFacts> music, int expected) {
-        return eligibility
-                        .filterAccountAndCopyright(
-                                music.stream().map(MusicFacts::asCandidate).toList())
+    private static boolean passesAll(CandidateRule candidateRule, Collection<MusicFacts> music, int expected) {
+        return candidateRule
+                        .passing(music.stream().map(MusicFacts::asCandidate).toList())
                         .size()
                 == expected;
     }
