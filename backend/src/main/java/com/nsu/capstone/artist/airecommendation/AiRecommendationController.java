@@ -1,0 +1,39 @@
+package com.nsu.capstone.artist.airecommendation;
+
+import com.nsu.capstone.global.exception.ErrorResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@PreAuthorize("hasRole('ARTIST')")
+@ApiResponse(
+        responseCode = "401",
+        description = "AUTHENTICATION_REQUIRED",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+@ApiResponse(
+        responseCode = "403",
+        description = "ACCESS_DENIED",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+@Tag(name = "AI 추천 설정")
+@RequiredArgsConstructor
+public class AiRecommendationController {
+
+    private static final String PATH = "/api/v1/me/ai-recommendation";
+
+    private final AiRecommendationSettings settings;
+
+    @GetMapping(PATH)
+    @ApiResponse(responseCode = "200")
+    public AiRecommendationResponse get(@AuthenticationPrincipal Jwt jwt) {
+        return AiRecommendationResponse.of(settings.get(UUID.fromString(jwt.getSubject())));
+    }
+}
