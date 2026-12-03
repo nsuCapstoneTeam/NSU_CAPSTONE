@@ -33,22 +33,23 @@ class AiRecommendationSettings {
     AiRecommendationState turnOn(UUID artistId, AiRecommendationRequest request) {
         table.limitLockWait();
         writeAccess.require(artistId);
-        if (!consentTerm.isCurrent(request.consentVersion())) {
+        AiRecommendationRequest.TurnOn turnOn = request.toTurnOn();
+        if (!consentTerm.isCurrent(turnOn.consentVersion())) {
             // 화면이 보여 준 문구가 지금 문구가 아니다. 최신 문구를 다시 보여 주고 동의를 받아야 한다
             throw new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
         }
         table.lockSetting(artistId);
         AiRecommendationState current = table.read(artistId);
-        if (current.isConsentedTo(request.consentVersion())) {
+        if (current.isConsentedTo(turnOn.consentVersion())) {
             // 응답을 잃은 재전송이다. revision을 보지 않고 아무것도 바꾸지 않는다(API 13 §2)
             return current;
         }
-        if (request.revision() != current.revision()) {
+        if (turnOn.seenRevision() != current.revision()) {
             throw new BusinessException(ErrorCode.AI_RECOMMENDATION_STATE_CHANGED);
         }
         Instant now = clock.instant();
         table.supersedeOpenConsent(artistId, now);
-        table.openConsent(ids.generate(), artistId, request.consentVersion(), now);
+        table.openConsent(ids.generate(), artistId, turnOn.consentVersion(), now);
         table.raiseRevision(artistId);
         return table.read(artistId);
     }

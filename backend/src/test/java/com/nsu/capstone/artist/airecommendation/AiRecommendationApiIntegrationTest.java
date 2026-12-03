@@ -10,6 +10,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.json.JsonCompareMode;
 
 class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTestBase {
@@ -62,6 +64,26 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
         turnOn(artist, "v0", 0)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("REQUIRED_TERMS_NOT_AGREED"));
+
+        assertThat(consentRows(artist)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"revision\": 0}",
+                "{\"consentVersion\": null, \"revision\": 0}",
+                "{\"consentVersion\": \"\", \"revision\": 0}",
+                "{\"consentVersion\": \"  \", \"revision\": 0}",
+                "{\"consentVersion\": \"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\", \"revision\": 0}",
+                "{\"consentVersion\": \"v1\"}",
+                "{\"consentVersion\": \"v1\", \"revision\": null}",
+                "{\"consentVersion\": \"v1\", \"revision\": -1}"
+            })
+    void refusesABodyThatBreaksTheFieldRules(String body) throws Exception {
+        putRaw(artist, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
         assertThat(consentRows(artist)).isZero();
     }
