@@ -11,9 +11,12 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -103,8 +106,12 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     private AudioRegistrationRun runWith(RegistrationSendGate gate, boolean notifyActive) {
+        return runWith(gate, notifyActive, Duration.ofSeconds(2));
+    }
+
+    private AudioRegistrationRun runWith(RegistrationSendGate gate, boolean notifyActive, Duration readTimeout) {
         HttpAudioEmbeddingClient.Timeouts timeouts =
-                new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2));
+                new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), readTimeout);
         RevisionTransitions transitions =
                 new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3), notifyActive);
         HttpAudioEmbeddingClient client = new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts);
@@ -597,41 +604,70 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
         ai.answer(429, Map.of("Retry-After", "30"), "{\"retryable\":true}");
         ClaimedRevision claimed = claim();
         Thread worker = Thread.ofPlatform().start(() -> run.process(claimed));
-        for (int i = 0; i < 100 && ai.requests.isEmpty(); i++) {
-            Thread.sleep(50);
+        try {
+            awaitResendWait(worker);
+
+            worker.interrupt();
+            worker.join(Duration.ofSeconds(5));
+
+            assertThat(worker.isAlive()).isFalse();
+            assertThat(ai.requests).hasSize(1);
+            assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        } finally {
+            stop(worker);
         }
-        // 응답을 받은 뒤 Retry-After를 기다리는 중에 끊는다
-        Thread.sleep(500);
-
-        worker.interrupt();
-        worker.join(Duration.ofSeconds(5));
-
-        assertThat(worker.isAlive()).isFalse();
-        assertThat(ai.requests).hasSize(1);
-        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
     }
 
     @Test
     void 상태_조회의_답을_기다리다_중단돼도_실패로_세지_않고_점유는_만료에_맡긴다() throws InterruptedException {
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(1);
         ai.answer(exchange -> {
+            asked.countDown();
             try {
-                Thread.sleep(3_000);
+                done.await(30, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         });
+        // 읽기 timeout이 아니라 interrupt가 호출을 끝냈음을 가리려고, 읽기 상한을 아래 join 대기보다 길게 둔다
+        run = runWith(gate("SELECT id FROM users"), false, Duration.ofSeconds(30));
         ClaimedRevision claimed = claimKnowingProfile();
         Thread worker = Thread.ofPlatform().start(() -> run.process(claimed));
-        for (int i = 0; i < 100 && ai.requests.isEmpty(); i++) {
-            Thread.sleep(50);
-        }
+        try {
+            assertThat(asked.await(5, TimeUnit.SECONDS)).as("상태 조회가 AI에 닿지 않았다").isTrue();
 
+            worker.interrupt();
+            worker.join(Duration.ofSeconds(5));
+
+            assertThat(worker.isAlive()).isFalse();
+            assertThat(ai.requests).hasSize(1);
+            assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        } finally {
+            done.countDown();
+            stop(worker);
+        }
+    }
+
+    /** 응답을 받은 작업자가 재전송까지의 대기에 들어갈 때까지 기다린다. */
+    private void awaitResendWait(Thread worker) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (ai.requests.isEmpty() || !pausing(worker)) {
+            assertThat(System.nanoTime()).as("작업자가 재전송 대기에 들어가지 않았다").isLessThan(deadline);
+            Thread.sleep(10);
+        }
+    }
+
+    private static boolean pausing(Thread worker) {
+        return worker.getState() == Thread.State.TIMED_WAITING
+                && Arrays.stream(worker.getStackTrace())
+                        .anyMatch(frame -> frame.getClassName().equals(AudioRegistrationRun.class.getName())
+                                && frame.getMethodName().equals("pause"));
+    }
+
+    private static void stop(Thread worker) throws InterruptedException {
         worker.interrupt();
         worker.join(Duration.ofSeconds(5));
-
-        assertThat(worker.isAlive()).isFalse();
-        assertThat(ai.requests).hasSize(1);
-        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
     }
 
     @Test
