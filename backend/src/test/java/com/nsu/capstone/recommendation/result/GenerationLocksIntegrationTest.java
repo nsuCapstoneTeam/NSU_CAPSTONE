@@ -1,0 +1,90 @@
+package com.nsu.capstone.recommendation.result;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/** 실제 Redis로 생성 잠금만 시험한다(ADR recommendation_generation/02 L1~L11). 이 클래스만 쓰는 컨테이너를 쓴다. */
+class GenerationLocksIntegrationTest {
+
+    private static final Duration TTL = Duration.ofSeconds(60);
+
+    private static final GenericContainer<?> CONTAINER =
+            new GenericContainer<>(DockerImageName.parse("redis:8.10.2")).withExposedPorts(6379);
+
+    private static LettuceConnectionFactory factory;
+    private static StringRedisTemplate redis;
+
+    private final UUID userId = UUID.randomUUID();
+
+    @BeforeAll
+    static void startRedis() {
+        CONTAINER.start();
+        factory = factory(CONTAINER.getHost(), CONTAINER.getMappedPort(6379));
+        redis = new StringRedisTemplate(factory);
+        redis.afterPropertiesSet();
+    }
+
+    @AfterAll
+    static void stopRedis() {
+        factory.destroy();
+        CONTAINER.stop();
+    }
+
+    @BeforeEach
+    void clear() {
+        redis.execute((RedisCallback<Object>) connection -> {
+            connection.serverCommands().flushAll();
+            return null;
+        });
+    }
+
+    @Test
+    void holdsTheCallersKeyWithAnExpiryWhileLocked() {
+        locks().acquire(userId);
+
+        assertThat(redis.opsForValue().get(key(userId))).isNotBlank();
+        assertThat(redis.getExpire(key(userId), TimeUnit.MILLISECONDS)).isBetween(1L, TTL.toMillis());
+    }
+
+    private static GenerationLocks locks() {
+        return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
+    }
+
+    private static AiSearchProperties ai(Duration totalTimeout) {
+        return new AiSearchProperties(
+                "http://127.0.0.1:1",
+                Duration.ofSeconds(1),
+                Duration.ofSeconds(10),
+                totalTimeout,
+                Duration.ofSeconds(2),
+                100);
+    }
+
+    private static LettuceConnectionFactory factory(String host, int port) {
+        LettuceConnectionFactory created = new LettuceConnectionFactory(
+                new RedisStandaloneConfiguration(host, port),
+                LettuceClientConfiguration.builder()
+                        .commandTimeout(Duration.ofSeconds(1))
+                        .build());
+        created.afterPropertiesSet();
+        return created;
+    }
+
+    private static String key(UUID userId) {
+        return "recommendation-lock:EVENT_GENERATION:" + userId;
+    }
+}
