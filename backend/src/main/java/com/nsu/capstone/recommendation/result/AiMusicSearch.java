@@ -131,7 +131,7 @@ class AiMusicSearch implements AutoCloseable {
             while (true) {
                 switch (send(body, sent)) {
                     case Attempt.Ranked ranked -> {
-                        if (elapsedSince(startedAt).compareTo(retryPolicy.totalTimeout()) > 0) {
+                        if (deadlinePassed(startedAt)) {
                             throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
                         }
                         return ranked.ranking();
@@ -179,6 +179,10 @@ class AiMusicSearch implements AutoCloseable {
                             ? new InvalidAiResponseException("AI 응답을 JSON으로 읽을 수 없다")
                             : failure);
         }
+    }
+
+    private boolean deadlinePassed(long startedAt) {
+        return elapsedSince(startedAt).compareTo(retryPolicy.totalTimeout()) > 0;
     }
 
     private boolean readDeadlinePassed(long attemptStartedAt) {
@@ -247,6 +251,10 @@ class AiMusicSearch implements AutoCloseable {
             case AiRetryPolicy.Decision.TimedOut _ -> throw failure(ErrorCode.RECOMMENDATION_TIMEOUT, failed.cause());
         };
         pause(wait);
+        // 대기가 늦게 끝나 마감을 넘겼으면 확인할 시간이 남지 않은 503이 아니라 시간 초과다.
+        if (deadlinePassed(startedAt)) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_TIMEOUT);
+        }
         Duration limit = retryPolicy
                 .recheckLimit(elapsedSince(startedAt))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));

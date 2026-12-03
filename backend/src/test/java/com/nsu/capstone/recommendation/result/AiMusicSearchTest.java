@@ -177,6 +177,51 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(2);
     }
 
+    @Test
+    void reportsATimeoutWhenTheRetryAfterWaitEndsPastTheWholeDeadline() {
+        FakeTicker clock = new FakeTicker();
+        // 1초 + 대기 8초 + 지각 16초 + 1ms라 마감 25초를 1ms 넘긴다.
+        clock.oversleep = Duration.ofSeconds(16).plusMillis(1);
+        ai.reply(exchange -> {
+            clock.advance(Duration.ofSeconds(1));
+            exchange.getResponseHeaders().add("Retry-After", "8");
+            FakeAiServer.write(exchange, 429, error(true));
+        });
+        ai.respond(200, ranking(first, second));
+
+        try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
+            assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> true))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_TIMEOUT));
+        }
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
+    @Test
+    void reportsUnavailableWhenTheRetryAfterWaitEndsLateButStillWithinTheWholeDeadline() {
+        FakeTicker clock = new FakeTicker();
+        // 1초 + 대기 8초 + 지각 16초 = 25초라 마감을 넘지 않았고 재확인할 시간도 없다.
+        clock.oversleep = Duration.ofSeconds(16);
+        ai.reply(exchange -> {
+            clock.advance(Duration.ofSeconds(1));
+            exchange.getResponseHeaders().add("Retry-After", "8");
+            FakeAiServer.write(exchange, 429, error(true));
+        });
+        ai.respond(200, ranking(first, second));
+
+        try (AiMusicSearch timed = searchWithMeasuredTimeouts(clock)) {
+            assertThatThrownBy(() -> timed.search(QUERY, List.of(first, second), limit -> true))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            failure ->
+                                    assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+        }
+
+        assertThat(ai.requests()).hasSize(1);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"Wed, 21 Oct 2026 07:28:00 GMT", "soon", "-1", "99999999999999999999"})
     void doesNotResendWhenItCannotTellHowLongToWait(String retryAfter) {
@@ -524,6 +569,8 @@ class AiMusicSearchTest {
 
         private final AtomicLong nanos = new AtomicLong();
         private final List<Duration> sleeps = new CopyOnWriteArrayList<>();
+        /** 대기가 요청보다 늦게 끝나는 시간 */
+        private volatile Duration oversleep = Duration.ZERO;
 
         @Override
         public long nanoTime() {
@@ -533,7 +580,7 @@ class AiMusicSearchTest {
         @Override
         public void sleep(Duration duration) {
             sleeps.add(duration);
-            advance(duration);
+            advance(duration.plus(oversleep));
         }
 
         void advance(Duration duration) {
