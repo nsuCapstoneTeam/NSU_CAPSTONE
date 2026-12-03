@@ -133,6 +133,34 @@ class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 후보로_읽은_뒤_다른_작업자가_연기한_곡은_점유하지_않는다() {
+        UUID musicId = song();
+        AudioRegistrationTable table = table(10);
+        ClaimedRevision first = table.claim(10).getFirst();
+        setAttempt(musicId, "lease_until = now() - interval '1 second'");
+
+        CompletableFuture<List<ClaimedRevision>> successor =
+                new TransactionTemplate(transactionManager).execute(status -> {
+                    // 커밋 전의 연기라 다음 점유는 옛 값으로 후보를 읽고, 갱신에서 이 행의 잠금을 기다린다
+                    table.backOff(first, Duration.ZERO);
+                    CompletableFuture<List<ClaimedRevision>> claiming =
+                            CompletableFuture.supplyAsync(() -> table.claim(10));
+                    awaitLockWait();
+                    return claiming;
+                });
+
+        assertThat(successor.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
+    }
+
+    private void awaitLockWait() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (jdbcTemplate.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) == 0) {
+            assertThat(System.nanoTime()).as("점유가 행 잠금을 기다리지 않는다").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
     void 시도_행이_없는_곡은_업로드_시각_있는_곡은_다음_시도_시각이_빠른_순서로_점유한다() {
         UUID returned = song();
         AudioRegistrationTable table = table(10);

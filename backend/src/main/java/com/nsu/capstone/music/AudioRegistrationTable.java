@@ -318,7 +318,7 @@ class AudioRegistrationTable {
                 UUID.randomUUID());
     }
 
-    /** 점유가 없거나 만료된 행만 가져간다. 승자는 이 문장 하나가 정한다. */
+    /** 점유가 없거나 만료됐고 다음 시각이 된 행만 가져간다. 후보를 읽은 뒤 연기됐을 수 있어 둘 다 여기서 다시 본다. 승자는 이 문장 하나가 정한다. */
     private boolean take(ClaimedRevision revision) {
         return jdbc.sql("""
                 INSERT INTO music_audio_registrations (music_id, audio_revision, attempts, next_attempt_at,
@@ -327,8 +327,9 @@ class AudioRegistrationTable {
                     now(), now())
                 ON CONFLICT (music_id, audio_revision) DO UPDATE
                 SET lease_token = excluded.lease_token, lease_until = excluded.lease_until, updated_at = now()
-                WHERE music_audio_registrations.lease_until IS NULL
-                    OR music_audio_registrations.lease_until < now()
+                WHERE (music_audio_registrations.lease_until IS NULL
+                        OR music_audio_registrations.lease_until < now())
+                    AND music_audio_registrations.next_attempt_at <= now()
                 """)
                         .param("musicId", revision.ref().musicId())
                         .param("audioRevision", revision.ref().audioRevision())
