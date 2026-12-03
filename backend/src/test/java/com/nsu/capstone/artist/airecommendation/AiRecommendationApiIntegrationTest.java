@@ -13,6 +13,18 @@ import org.springframework.test.json.JsonCompareMode;
 class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTestBase {
 
     @Test
+    void resendingTheSameVersionKeepsTheFirstConsentEvenWithAnOldRevision() throws Exception {
+        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        clock.set(NOW.plusSeconds(60));
+
+        turnOn(artist, "v1", 0).andExpect(status().isOk()).andExpect(content().json("""
+                {"consent": {"version": "v1", "consentedAt": "2026-10-18T10:00:00+09:00"}, "revision": 1}
+                """));
+
+        assertThat(consentRows(artist)).isEqualTo(1);
+    }
+
+    @Test
     void turningOffClosesTheConsentAsWithdrawnAndKeepsTheRow() throws Exception {
         turnOn(artist, "v1", 0).andExpect(status().isOk());
         clock.set(NOW.plusSeconds(60));

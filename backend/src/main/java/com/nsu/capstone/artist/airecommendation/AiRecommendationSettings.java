@@ -30,6 +30,11 @@ class AiRecommendationSettings {
         table.limitLockWait();
         writeAccess.require(artistId);
         table.lockSetting(artistId);
+        AiRecommendationState current = table.read(artistId);
+        if (current.isConsentedTo(request.consentVersion())) {
+            // 응답을 잃은 재전송이다. revision을 보지 않고 아무것도 바꾸지 않는다(API 13 §2)
+            return current;
+        }
         table.openConsent(ids.generate(), artistId, request.consentVersion(), clock.instant());
         table.raiseRevision(artistId);
         return table.read(artistId);

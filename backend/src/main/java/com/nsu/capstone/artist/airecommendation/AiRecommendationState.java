@@ -18,6 +18,10 @@ record AiRecommendationState(
 
     record Consent(String version, Instant consentedAt) {}
 
+    boolean isConsentedTo(String version) {
+        return consent != null && consent.version().equals(version);
+    }
+
     /** 판정이 참이면 이유가 없고 거짓이면 있다. 어긋나면 판정 뷰와 상태 뷰의 정의가 갈라진 것이다. */
     static AiRecommendationState of(
             Consent consent,
