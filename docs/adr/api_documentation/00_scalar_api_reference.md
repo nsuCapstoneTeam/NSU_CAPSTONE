@@ -79,6 +79,8 @@
 
 배포 서버가 없는 지금은 위험이 생기지 않는다. 배포 때 끄는 방법은 springdoc 기본 프로퍼티(`springdoc.api-docs.enabled=false`, `scalar.enabled=false`)다. `shortcut:` 주석이 PR 설명의 shortcut 목록에 남아 배포 설계 때 다시 보게 된다.
 
+배포 서버에서 끄는 값, 공개 전 확인, 프론트 링크는 [01 배포 서버의 API 문서 끄기](01_disable_api_docs_on_deploy.md)가 정한다. 위의 `scalar.enabled=false`는 필요 없다.
+
 ### 인증 표시는 전역으로 걸고 공개 API만 뺀다
 
 | 기준 | 전역 + 공개 7개 제외 | 인증 API 3개에만 표시 |

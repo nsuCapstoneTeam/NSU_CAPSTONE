@@ -178,7 +178,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | Scalar(`/scalar`) | 구현된 API의 실제 요청·응답 모양과 직접 호출해 보는 화면 |
 
 - Scalar에 보이는 내용이 md와 다르면 계약 위반이다. 구현을 고치거나, 계약을 바꾸는 PR에서 md와 코드를 함께 고친다.
-- 화면은 `/scalar`, OpenAPI JSON은 `/v3/api-docs`다. 하위 경로(`/scalar/**`, `/v3/api-docs/**`)까지 로그인 없이 열린다. 배포 서버가 없는 동안 링크는 `http://localhost:8080/scalar`다.
+- 화면은 `/scalar`, OpenAPI JSON은 `/v3/api-docs`다. 로컬 기본 설정에서는 하위 경로(`/scalar/**`, `/v3/api-docs/**`)까지 로그인 없이 열린다. 링크는 `http://localhost:8080/scalar`다. 시연 배포 서버는 `SPRINGDOC_API_DOCS_ENABLED=false`로 문서를 끈다([ADR api_documentation/01](../adr/api_documentation/01_disable_api_docs_on_deploy.md)).
 
 ### 10.1 컨트롤러에 다는 것
 
