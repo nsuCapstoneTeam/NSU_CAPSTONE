@@ -152,9 +152,27 @@ class MusicTransactions {
 
         private final List<LockedMusicArtist> locks = new ArrayList<>();
 
+        /** 아티스트가 자기 곡을 바꿀 때 쓴다. ACTIVE가 아니면 ACCESS_DENIED다. */
         LockedMusicArtist lockArtist(UUID artistId) {
             limitLockWait();
             artistAccess.require(artistId);
+            return lockSongs(artistId);
+        }
+
+        /**
+         * 서버가 스스로 곡을 바꿀 때 쓴다. 정지·탈퇴한 계정의 곡도 처리하므로 계정 상태를 보지 않는다(ADR music_upload/05 §6).
+         * 잠금 순서는 {@link #lockArtist}와 같다.
+         */
+        LockedMusicArtist lockArtistOfAnyStatus(UUID artistId) {
+            limitLockWait();
+            jdbc.sql("SELECT 1 FROM users WHERE id = :id FOR SHARE")
+                    .param("id", artistId)
+                    .query(Integer.class)
+                    .single();
+            return lockSongs(artistId);
+        }
+
+        private LockedMusicArtist lockSongs(UUID artistId) {
             limitLockWait();
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))")
                     .param("artistId", artistId.toString())
@@ -195,7 +213,7 @@ class MusicTransactions {
         }
     }
 
-    /** 아티스트의 곡 쓰기 잠금을 잡았다는 증표. {@link Scope#lockArtist}만 만든다. */
+    /** 아티스트의 곡 쓰기 잠금을 잡았다는 증표. {@link Scope}의 잠금 메서드만 만든다. */
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static final class LockedMusicArtist {
 

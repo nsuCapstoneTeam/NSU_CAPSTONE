@@ -139,6 +139,15 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
+    void ACTIVE가_아닌_계정의_곡도_삭제한다(String accountStatus) {
+        MusicTable.NewSong song = uploadedSong();
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", accountStatus, artist.getId());
+
+        assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.DELETED);
+    }
+
     private void setRevisionStatus(MusicTable.NewSong song, long number, String status) {
         jdbcTemplate.update(
                 "UPDATE music_audio_revisions SET processing_status = ? WHERE music_id = ? AND audio_revision = ?",

@@ -29,7 +29,7 @@ class AiInputRejections {
             if (owner.isEmpty()) {
                 return Outcome.NOT_APPLICABLE;
             }
-            MusicTransactions.LockedMusicArtist artist = scope.lockArtist(owner.get());
+            MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(owner.get());
             if (!table.markRevisionFailed(artist, musicId, audioRevision) || table.isDeleted(artist, musicId)) {
                 return Outcome.NOT_APPLICABLE;
             }
