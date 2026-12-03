@@ -2,6 +2,8 @@ package com.nsu.capstone;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -24,9 +26,35 @@ public class TestcontainersConfiguration {
     private static final DockerImageName REDIS_IMAGE = DockerImageName.parse("redis:8.10.2");
 
     @Bean
-    @ServiceConnection
+    @ServiceConnection(type = JdbcConnectionDetails.class)
     PostgreSQLContainer postgresContainer() {
         return new PostgreSQLContainer(POSTGRES_IMAGE);
+    }
+
+    @Bean
+    FlywayConnectionDetails flywayConnectionDetails(PostgreSQLContainer postgres) {
+        return new FlywayConnectionDetails() {
+            @Override
+            public String getUsername() {
+                return postgres.getUsername();
+            }
+
+            @Override
+            public String getPassword() {
+                return postgres.getPassword();
+            }
+
+            @Override
+            public String getJdbcUrl() {
+                return flywayJdbcUrl(postgres);
+            }
+        };
+    }
+
+    /** Flyway는 앱 풀의 연결 속성을 받지 않는 별도 연결이라, 시작 검증이 요구하는 두 상한을 URL 파라미터로 준다. */
+    public static String flywayJdbcUrl(PostgreSQLContainer postgres) {
+        String url = postgres.getJdbcUrl();
+        return url + (url.contains("?") ? "&" : "?") + "options=-c%20statement_timeout%3D10s&socketTimeout=30";
     }
 
     @Bean

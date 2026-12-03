@@ -2,6 +2,7 @@ package com.nsu.capstone.global.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.TestcontainersConfiguration;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
@@ -149,7 +150,7 @@ class LogStartupPrivacyTest {
             "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
             "--spring.datasource.username=" + POSTGRES.getUsername(),
             "--spring.datasource.password=" + POSTGRES.getPassword(),
-            "--spring.flyway.url=" + POSTGRES.getJdbcUrl(),
+            "--spring.flyway.url=" + TestcontainersConfiguration.flywayJdbcUrl(POSTGRES),
             "--spring.flyway.user=" + POSTGRES.getUsername(),
             "--spring.flyway.password=" + POSTGRES.getPassword(),
             "--debug=true",
