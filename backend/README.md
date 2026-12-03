@@ -207,6 +207,21 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 요청 제한, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
 - 이름의 주인인 팀원에게 "실명을 암호화해 시연 DB에 초기화 날짜까지 저장"하는 동의를 받고(NSU-129) 초기화 때 기록과 이름 키를 폐기한다.
 
+## 추천 AI 검색 설정 (NSU-63)
+
+행사 추천 생성(`POST /api/v1/events/{eventId}/recommendations`)이 부르는 AI 서버 주소다. 기본값이 없어서, 추천 API를 쓰지 않는 로컬 실행에서도 값을 넣어야 앱이 뜬다.
+
+| 환경 변수 | 뜻과 허용 값 |
+|---|---|
+| `RECOMMENDATION_AI_BASE_URL` | AI 서버 주소. scheme, host, port만 쓴다(예: `http://localhost:8000`). 경로·쿼리·fragment·사용자 정보를 넣거나 포트가 1~65535 밖이면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 주소 값은 없다 |
+
+- 넣는 방법: `.env`는 Docker Compose만 읽는다(위 "로컬 환경변수 설정"). 앱에는 실행 환경 변수로 넘긴다.
+  - 셸: `set -a; source .env; set +a; ./gradlew bootRun` 또는 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000 ./gradlew bootRun`
+  - IntelliJ: Run Configuration의 Environment variables에 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000`을 더한다.
+  - 시드 jar: 서버와 같은 애플리케이션 설정으로 뜨므로 이 값도 함께 넘긴다. 없으면 시드도 뜨지 않는다.
+- AI 검색을 쓰지 않는 로컬 실행: `http://localhost:8000`(AI 서버 로컬 기본 포트)을 넣는다. AI 서버가 떠 있지 않아도 앱은 정상으로 뜬다. 추천 생성이 AI를 불러야 하는 경우에만 `503 RECOMMENDATION_UNAVAILABLE`이다. 추천 대상 곡이 없으면 AI를 부르지 않고 `201 []`이다.
+- AI 서버를 함께 띄우는 방법은 AI 저장소(NSU_CAPSTONE_AI) README를 따른다.
+
 ## 운영 환경 데이터베이스 설정
 
 운영 환경의 데이터베이스 접속 정보는 Spring Boot의 Externalized Configuration 원칙에 따라 애플리케이션 코드, JAR 및 컨테이너 이미지에 포함하지 않고 실행 환경에서 주입한다.

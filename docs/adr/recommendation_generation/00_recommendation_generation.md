@@ -264,6 +264,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 6. 같은 트랜잭션에서 `currentFingerprint(eventId, callerId)`로 행사의 삭제 여부를 한 번 읽는다(`EventAccess.load(…, VIEW)`, 잠금 없음). 삭제됐으면 커밋한 뒤 `404 EVENT_NOT_FOUND`다. 02 §1과 03 §8.4의 "저장 시점의 행사 상태"는 이 읽기다. 커밋 뒤에 행사가 삭제되면 생성 응답은 `201`이다.
 7. 커밋한다. `55P03`(잠금 대기 초과)이면 `503 RECOMMENDATION_UNAVAILABLE`이고 저장하지 않는다.
 
+- 격리 수준: 저장 트랜잭션은 `READ COMMITTED`를 명시한다(`TransactionTemplate.setIsolationLevel`). DB나 연결의 기본 격리 수준이 `REPEATABLE READ`면, 2번의 advisory lock을 기다리는 문장이 대기 전에 스냅숏을 잡는다. 그러면 잠금을 얻은 뒤에도 앞 요청이 커밋한 결과를 세지 못해, 오늘 4건에서 동시에 들어온 두 요청이 모두 저장된다(6건). 테스트는 기본 격리 수준을 `REPEATABLE READ`로 바꾼 DB에서 결과가 5건에서 멈추고 뒤 요청이 `429`인지 본다(강석윤 님 PR 리뷰, 2026-12-03).
 - 행사 상태는 다시 검사하지 않는다. 03 §8.4는 "결과는 저장하고, 응답만 저장 시점의 행사 상태에 맞춘다"고 정했다. 결과를 버리면 생성 중 삭제를 되풀이해 하루 5회를 피할 수 있기 때문이다.
 - 3번의 읽기 뒤 커밋 전에 바뀐 곡은 저장 행에 옛 revision으로 남는다. 잠금 없는 `READ COMMITTED`에서 완전한 원자성은 없고, 곡 쪽 잠금에 참여하면 업로드와 추천이 서로 기다린다. 이 경우는 응답 조립의 제외·`MUSIC_REVISED` 규칙(02 §4.2)이 처리한다(교차 심판 지적, G6).
 - 생성 중 아티스트가 정지되거나 AI 추천을 끈 곡은 저장에서 빼지 않는다. 응답 조립에서 빠지고 `excludedCount`에 든다(02 §7).
@@ -354,6 +355,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 2xx, 파싱 실패 또는 §8 위반 | 안 함 | `503` + `ERROR` |
 | `400`·`401`·`403`·`413`·`415`·`422` | 안 함 | `503`. `413`·`422`는 후보 상한·입력 거절 경보 |
 | 오류 본문 `retryable = false`(상태와 무관) | 안 함 | `503` |
+| 오류 본문의 한 객체에 같은 키가 두 번 있음(키 이름·값과 무관) | 안 함 | `503`. `code`는 `UNKNOWN`이다. 뒤 값이 앞 값을 덮으면 `retryable = false`가 사라질 수 있어 다시 보낼지 정할 수 없다(강석윤 님 PR 리뷰, 2026-12-03) |
 | `429` | 함. `Retry-After`를 따르되 다음 시도가 마감 안에 끝날 수 있을 때만 | `503` |
 | `503`(`retryable`이 true이거나 없음) | 함 | `503` |
 | `500`과 그 밖의 상태 | `retryable == true`일 때만 | `503` |
@@ -407,7 +409,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 8 | 결과마다 `details` 키가 있고 값이 `null`이다 | 017 2026-12-01 확정 3, G8 |
 
 - 리스트 순서가 rank다. Spring은 다시 정렬하지 않는다(02 §1.1).
-- 필수 키가 없거나 타입이 맞지 않는 파싱 실패도 `503`이다. 한 객체에 같은 키가 두 번 있는 응답도 파싱 실패다. 어느 값으로 판정했는지 모호해지기 때문이다(PR #321 Codex).
+- 필수 키가 없거나 타입이 맞지 않는 파싱 실패도 `503`이다. 한 객체에 같은 키가 두 번 있는 응답도 파싱 실패다. 어느 값으로 판정했는지 모호해지기 때문이다(PR #321 Codex). 오류 응답의 중복 키는 §7.2 표대로 다시 보내지 않는 `503`이다.
 - 8번: 상세 분석을 제공하기 전의 `details`는 `null`이다(017). 기능이 생기면 017이 객체 schema를 정하고(017 미결정 10), 그 기능을 붙이는 이슈가 이 검사와 저장 칸을 함께 바꾼다.
 
 ## 9. 저장
