@@ -16,7 +16,6 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
@@ -313,7 +312,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     void 아티스트_잠금을_상한_안에_못_잡으면_예외로_끝나고_허가를_돌려준다() throws SQLException {
         MusicTable.NewSong song = uploadedSong();
 
-        try (Connection other = lockSongsOfArtist()) {
+        try (Connection other = MusicFixtures.holdSongLock(dataSource, artist.getId())) {
             assertUnavailableWithinLimit(() -> rejections.reject(song.musicId(), 1));
             other.rollback();
         }
@@ -338,11 +337,11 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         MusicTable.NewSong song = uploadedSong();
         ExecutorService threads = Executors.newFixedThreadPool(2);
 
-        try (Connection other = lockSongsOfArtist()) {
+        try (Connection other = MusicFixtures.holdSongLock(dataSource, artist.getId())) {
             Future<AiInputRejections.Outcome> first = threads.submit(() -> rejections.reject(song.musicId(), 1));
             Future<AiInputRejections.Outcome> second = threads.submit(() -> rejections.reject(song.musicId(), 1));
             // 둘 다 잠금에서 기다리게 한 뒤 함께 풀어, 실제로 겹치게 한다
-            awaitAdvisoryLockWaiters(2);
+            MusicFixtures.awaitSongLockWaiters(jdbcTemplate, 2);
             other.rollback();
 
             assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
@@ -415,25 +414,6 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(output.getAll()).doesNotContain("musicId=" + song.musicId() + ", audioRevision=1, result=");
         takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
         assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
-    }
-
-    private Connection lockSongsOfArtist() throws SQLException {
-        Connection connection = dataSource.getConnection();
-        connection.setAutoCommit(false);
-        try (Statement statement = connection.createStatement()) {
-            statement.execute("SELECT pg_advisory_xact_lock(hashtextextended('music:" + artist.getId() + "', 0))");
-        }
-        return connection;
-    }
-
-    private void awaitAdvisoryLockWaiters(int count) throws InterruptedException {
-        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
-        while (jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Integer.class)
-                < count) {
-            assertThat(System.nanoTime()).isLessThan(deadline);
-            Thread.sleep(20);
-        }
     }
 
     private void assertUntouched(MusicTable.NewSong song) {

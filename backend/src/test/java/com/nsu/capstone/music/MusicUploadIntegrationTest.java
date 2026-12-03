@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -34,6 +35,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,6 +109,9 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private AiInputRejections rejections;
+
+    @Autowired
+    private DataSource dataSource;
 
     private User artist;
 
@@ -372,6 +377,59 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(rejected.statusCode()).isEqualTo(409);
         assertThat(JSON.readTree(rejected.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
         assertThat(original.statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 다른_아티스트는_AI가_거절한_파일도_올릴_수_있다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        User other = newUser(UserRole.ARTIST, "upload-other@example.com");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, other.getId());
+
+        assertThat(upload(other, validUpload(SONG)).statusCode()).isEqualTo(201);
+    }
+
+    @Test
+    void 중단_기록도_남은_AI_거절_파일은_MUSIC_RIGHTS_SUSPENDED다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        suspendedFiles.recorded.add(artist.getId() + ":" + sha256(SONG));
+
+        HttpResponse<String> again = upload(artist, validUpload(SONG));
+
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(again.body()).path("code").asString()).isEqualTo("MUSIC_RIGHTS_SUSPENDED");
+    }
+
+    @Test
+    void AI가_거절해_지운_곡은_곡_수에_세지_않는다() throws Exception {
+        HttpResponse<String> first = upload(artist, validUpload(SONG));
+        for (String name : List.of("mpeg1-mono-60s", "mpeg1-stereo-56s")) {
+            assertThat(upload(artist, validUpload(lameMp3(name))).statusCode()).isEqualTo(201);
+        }
+        rejectByAi(first, 1);
+
+        assertThat(upload(artist, validUpload(lameMp3("mpeg1-mono-56s"))).statusCode())
+                .isEqualTo(201);
+        assertThat(songCount()).isEqualTo(3L);
+    }
+
+    @Test
+    void AI_거절_처리와_같은_파일의_업로드가_겹쳐도_둘_다_끝나고_새_곡은_생기지_않는다() throws Exception {
+        UUID song = UUID.fromString(musicId(upload(artist, validUpload(SONG))));
+
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+                Connection other = MusicFixtures.holdSongLock(dataSource, artist.getId())) {
+            Future<AiInputRejections.Outcome> rejection = executor.submit(() -> rejections.reject(song, 1));
+            Future<HttpResponse<String>> again = executor.submit(() -> upload(artist, validUpload(SONG)));
+            // 둘 다 잠금에서 기다리게 한 뒤 함께 풀어, 실제로 겹치게 한다
+            MusicFixtures.awaitSongLockWaiters(jdbcTemplate, 2);
+            other.rollback();
+
+            assertThat(rejection.get(30, TimeUnit.SECONDS)).isEqualTo(AiInputRejections.Outcome.DELETED);
+            // 업로드가 먼저면 살아 있는 곡을 돌려주고(201), 거절 처리가 먼저면 막는다(409)
+            assertThat(again.get(30, TimeUnit.SECONDS).statusCode()).isIn(201, 409);
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
+                .isEqualTo(1L);
     }
 
     @Test
