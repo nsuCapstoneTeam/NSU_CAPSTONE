@@ -15,7 +15,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
 2. **저장**: 최상위 댓글과 답글을 한 테이블에 둔다. "답글은 1단계"와 "부모는 같은 행사"를 복합 FK 하나로 DB가 강제한다. 삭제는 행을 남기고 `deleted_at`을 채우며 본문과 `edited_at`을 바로 비운다(본문을 바로 비우는 것은 2026-11-22 지휘 세션 결정).
 3. **목록**: 스레드 목록(최상위 댓글, 최신순)과 답글 목록(한 스레드, 오래된순) 두 개다. 둘 다 keyset cursor이고 응답은 `{items, nextCursor}`다. 전체 수는 주지 않는다. 지운 최상위 댓글은 지우지 않은 답글이 있을 때만 자리로 남는다.
 4. **쓰기 자격**: 쓰기·답글·수정마다 DB로 확인한다. 계정이 `ACTIVE`이고, ARTIST면 `VERIFIED_ARTIST`이고, 자기 프로필이 있어야 한다. 실패하면 `403 ACCESS_DENIED`·`403 IDENTITY_VERIFICATION_REQUIRED`·`403 PROFILE_REQUIRED`다. 계정 상태 확인은 저장과 같은 트랜잭션에서 `users` 행을 `FOR SHARE`로 잠그며 한다(ADR artist_profile/00 결정 13과 같다). 쓰기·답글·수정·삭제 트랜잭션은 잠금 하나를 3초까지만 기다리고, 넘으면 `503 COMMENT_BUSY`다. 읽기는 로그인한 모두가 하며 호출자의 계정 상태를 보지 않는다.
-5. **행사 판정**: `EventAccess.load(eventId, userId, VIEW)` 뒤에 `PUBLIC`인지 직접 본다. 아니면 `404`다. 취소·시작한 행사도 PUBLIC이면 허용한다. PRIVATE 전환·삭제 뒤의 댓글은 지우지 않고 숨긴다. 두 목록은 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 행사 판정부터 작성자 이름까지 같은 시점을 읽는다.
+5. **행사 판정**: `EventAccess.load(eventId, userId, COMMENT)`로 읽는다. PUBLIC 행사만 통과하고, 아니면 등록자도 `404`다. PRIVATE 열람 판정(ADR event_management/06)은 부르지 않는다. 취소·시작한 행사도 PUBLIC이면 허용한다. PRIVATE 전환·삭제 뒤의 댓글은 지우지 않고 숨긴다. 두 목록은 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 행사 판정부터 작성자 이름까지 같은 시점을 읽는다.
 6. **작성자 표시**: 이름을 댓글에 복사하지 않고, 읽을 때 프로필 주인에게 배치로 묻는다. ARTIST는 활동명, EVENT_PARTNER는 소속이 있으면 소속, 없으면 담당자 이름이다(2026-11-22 지휘 세션 결정). 프로필이 없어졌거나 탈퇴한 작성자는 `name: null`이다. 행사 등록자의 댓글에는 `author.isEventOwner: true`를 붙인다.
 7. **답글**: 대상이 답글이거나 지운 댓글이면 `409 COMMENT_NOT_REPLYABLE`이다. 다른 곳에 다시 붙이지 않는다.
 8. **수정·삭제**: 수정은 이력 없이 `editedAt`만 남긴다. 삭제는 작성자가 행사·계정 상태와 관계없이 댓글 id만 있으면 언제든 하고, 다시 해도 `204`다. 작성자가 아닌 사람에게는 숨은 댓글이 있는지 드러내지 않는다.
@@ -243,7 +243,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
 
 ### 행사 판정 위치
 
-| 관점 | 채택: `EventAccess.load(VIEW)` 뒤 `PUBLIC` 확인 | `EventAccess`에 `Operation.COMMENT`를 더한다 |
+| 관점 | 처음 채택(2026-11-22): `EventAccess.load(VIEW)` 뒤 `PUBLIC` 확인 | 지금 채택(2026-12-03): `EventAccess`에 `Operation.COMMENT`를 더한다 |
 |---|---|---|
 | 정확성 | 같다. `VIEW` 통과는 PUBLIC이 아니므로(등록자는 PRIVATE도 본다) 직접 확인한다 | 같다 |
 | 보안 | 차이 없음 | 차이 없음 |
@@ -255,9 +255,9 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
 | 구현량 | 댓글 모듈 안의 확인 몇 줄 | `event` 모듈 수정(이 작업에서 하지 않기로 함) |
 | 개인정보·법 | 차이 없음 | 차이 없음 |
 
-- 댓글은 모든 행사 상태를 허용하므로 모을 상태 정책이 아직 없다. PUBLIC 확인 하나만 댓글 모듈에 둔다.
-- `VIEW`는 행을 잠그지 않는다. 그래서 행사가 PRIVATE이 되거나 삭제되는 순간과 겹친 댓글이 저장되거나, 겹친 수정의 본문이 바뀔 수 있다(수정은 공개 여부를 댓글 행 잠금을 기다리기 전에 본다). 그 댓글은 숨은 상태라 받아들인다. 추천 생성(ADR event_management/04)과 같은 선례다.
-- 행사 수정·취소·삭제도 댓글 쓰기를 기다리게 하지 않는다. 그 잠금(JPA `PESSIMISTIC_WRITE`)은 PostgreSQL에서 `FOR NO KEY UPDATE`이고, 댓글 INSERT의 FK 검사는 `FOR KEY SHARE`라 서로 충돌하지 않는다(2026-12-02 구현 세션 실측, 처음 설계는 기다린다고 잘못 적었다). 댓글 쓰기가 행사 행을 `FOR SHARE`로 잠가 겹침을 막는 안은 `VIEW`가 잠그지 않는다는 위 결정을 뒤집고 `event` 모듈에 공개 메서드가 필요해 택하지 않았다. 겹친 댓글은 바로 위와 같이 숨은 상태로 받아들인다.
+- 2026-12-03 바뀜: NSU-127(ADR event_management/06)이 `VIEW`에 PRIVATE 열람 판정을 더했다. 그래서 `VIEW`를 쓰면 PRIVATE 행사의 댓글 요청도 `404` 전에 본인확인·프로필·일정을 읽는다. 위 표의 "보안·성능 차이 없음"은 그 전의 전제다. PR #311 리뷰(강석윤 님)에 따라 `Operation.COMMENT`로 옮겼다. `COMMENT`는 잠그지 않고, 행사 상태를 보지 않고(취소·시작한 행사도 허용), PUBLIC만 통과시킨다. 댓글 모듈의 PUBLIC 확인은 지운다.
+- `COMMENT`는 행을 잠그지 않는다. 그래서 행사가 PRIVATE이 되거나 삭제되는 순간과 겹친 댓글이 저장되거나, 겹친 수정의 본문이 바뀔 수 있다(수정은 공개 여부를 댓글 행 잠금을 기다리기 전에 본다). 그 댓글은 숨은 상태라 받아들인다. 추천 생성(ADR event_management/04)과 같은 선례다.
+- 행사 수정·취소·삭제도 댓글 쓰기를 기다리게 하지 않는다. 그 잠금(JPA `PESSIMISTIC_WRITE`)은 PostgreSQL에서 `FOR NO KEY UPDATE`이고, 댓글 INSERT의 FK 검사는 `FOR KEY SHARE`라 서로 충돌하지 않는다(2026-12-02 구현 세션 실측, 처음 설계는 기다린다고 잘못 적었다). 댓글 쓰기가 행사 행을 `FOR SHARE`로 잠가 겹침을 막는 안은 `COMMENT`가 잠그지 않는다는 위 결정을 뒤집고 `event` 모듈에 공개 메서드가 필요해 택하지 않았다. 겹친 댓글은 바로 위와 같이 숨은 상태로 받아들인다.
 - 읽기 쪽은 기본 `READ COMMITTED`로 두면 문장마다 새 시점을 본다. 목록이 행사를 PUBLIC으로 판정한 뒤 PRIVATE 전환과 그 뒤에 커밋된 댓글을 다음 문장에서 읽어, PUBLIC이던 어느 시점에도 없던 댓글을 제3자에게 줄 수 있다. 그래서 두 목록은 `@Transactional(readOnly = true, isolation = REPEATABLE_READ)` 하나로 읽는다. PostgreSQL에서 읽기만 하는 `REPEATABLE READ` 트랜잭션은 직렬화 실패가 나지 않고, 잠금을 잡지 않는다. `EventAccess`는 자기 트랜잭션을 열지 않아 이 트랜잭션에 들어온다.
 
 ### 삭제의 검사 순서
@@ -532,7 +532,6 @@ LIMIT :size + 1;
 | 신고, 관리자 삭제, 사용자 차단 | 2026-11-22 범위 결정 | 후속 관리 이슈(운영 공개 전 필수) |
 | 알림 | 범위 밖 | 알림 기능 설계 |
 | 댓글 화면 | 프론트 이슈로 나눈다 | 프론트 새 이슈 |
-| `Operation.COMMENT` | `event` 모듈을 고치지 않는다. 모을 상태 정책이 없다 | 댓글에 행사 상태 규칙이 생길 때 |
 | 수정 이력 | 쓰는 기능이 없다 | 신고 기능이 필요로 하면 |
 | `POST` 멱등 키 | 중복 댓글은 작성자가 지울 수 있다 | 중복이 문제가 되면 |
 | 전체 수(`totalElements`) | 페이지마다 `COUNT`가 들고 무한 스크롤에 필요 없다 | 화면이 요구하면 |
@@ -545,7 +544,7 @@ LIMIT :size + 1;
 
 | 쓴 것 | 쓰는 곳 |
 |---|---|
-| `EventAccess.load(eventId, userId, Operation.VIEW)` | 행사의 존재·삭제·볼 수 있음 판정(ADR event_management/04의 "id로 행사를 읽는 길은 하나") |
+| `EventAccess.load(eventId, userId, Operation.COMMENT)` | 행사의 존재·삭제·PUBLIC 판정(ADR event_management/04의 "id로 행사를 읽는 길은 하나", 2026-12-03 `VIEW`에서 바꿈) |
 | `Event.getVisibility()`, `Event.getEventPartnerId()` | PUBLIC 확인, `isEventOwner` |
 | `UserRepository.findAllByIdIn` → `UserAccountRow(id, role, status)` | 이름 조회의 역할·탈퇴 판정(추천 자격 판정의 `UserArtistAccountReader`가 이미 쓰는 메서드) |
 | `IdentityVerifications.isVerifiedArtist` (#245) | `VERIFIED_ARTIST` 판정 |
@@ -571,5 +570,4 @@ LIMIT :size + 1;
 - **평평한 스레드 순서 스트림**: 위 "목록 모양과 cursor"와 "Synthesis decision".
 - **깊이 트리거, 앱만의 깊이 확인**: 위 "답글 1단계를 강제하는 방법".
 - **저장한 답글 수 카운터**: 동시 답글이 카운터 행을 두고 다투고, 지우기·숨기기와 어긋날 수 있다. 계산하는 값이 인덱스 하나로 충분하다.
-- **`Operation.COMMENT`**: 위 "행사 판정 위치".
 - **쓰기 자격 확인에 잠금을 두지 않음**: 위 "탈퇴·정지와 쓰기의 겹침".
