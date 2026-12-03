@@ -20,6 +20,8 @@ import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
+import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -36,18 +38,22 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** 검색창 즉시 추천 `POST /api/v1/instant-recommendations`(02 §8). 곡 표는 NSU-89 전이라 대역을 둔다. */
+@TestPropertySource(properties = "recommendation.instant.max-concurrent=1")
 class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
@@ -68,6 +74,9 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    private DataSource dataSource;
 
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
@@ -333,6 +342,105 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
         search(CHOSEN)
                 .andExpect(status().isGatewayTimeout())
                 .andExpect(jsonPath("$.code").value("RECOMMENDATION_TIMEOUT"));
+    }
+
+    /** 한도 키의 자료형을 바꿔 Redis가 한도 확인에 오류로 답하게 한다. */
+    @Test
+    void refusesWithoutCallingTheAiWhenTheAccountLimitCannotBeChecked() throws Exception {
+        song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        redis.opsForList().leftPush(limitKey(partner), "broken");
+        try {
+            search(CHOSEN)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("RATE_LIMIT_UNAVAILABLE"));
+        } finally {
+            redis.delete(limitKey(partner));
+            // 원장은 시계가 다음 확인 시각을 지나야 Redis를 다시 부른다. 뒤의 테스트를 위해 여기서 되돌린다.
+            clock.set(NOW.plus(Duration.ofHours(1)));
+            search("{}").andExpect(status().isBadRequest());
+        }
+
+        assertThat(AI.requests()).isEmpty();
+    }
+
+    @Test
+    void savesNoRecommendationResult() throws Exception {
+        UUID musicId = song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        search(CHOSEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM recommendation_results", Integer.class))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM recommendation_result_items", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void leavesTheEventRecommendationLimitUntouched() throws Exception {
+        String eventId = registeredId(validBody());
+        for (int spent = 0; spent < 10; spent++) {
+            search(CHOSEN).andExpect(status().isOk());
+        }
+
+        mockMvc.perform(post("/api/v1/events/{eventId}/recommendations", eventId)
+                        .header("Authorization", bearer(partner)))
+                .andExpect(status().isCreated());
+        assertThat(redis.hasKey("user-request-limit:RECOMMENDATION:" + partner.getId()))
+                .isTrue();
+    }
+
+    /** AI 응답은 수십 초가 걸릴 수 있다. 그동안 연결을 잡으면 몇 건의 검색만으로 풀이 바닥난다. */
+    @Test
+    void holdsNoDbConnectionWhileWaitingForTheAi() throws Exception {
+        UUID musicId = song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        HikariPoolMXBean pool = dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean();
+        int before = pool.getActiveConnections();
+        AtomicInteger whileWaiting = new AtomicInteger(-1);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            whileWaiting.set(pool.getActiveConnections());
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        search(CHOSEN).andExpect(status().isOk());
+
+        assertThat(whileWaiting.get()).isEqualTo(before);
+    }
+
+    @Test
+    void refusesAnotherAccountWithoutCallingTheAiWhenTheServerIsSearchingAtItsLimit() throws Exception {
+        UUID musicId = song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        User otherPartner = newUser(UserRole.EVENT_PARTNER, "other-partner@example.com");
+        CountDownLatch aiAsked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            aiAsked.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<Integer> first = requests.submit(
+                    () -> search(CHOSEN).andReturn().getResponse().getStatus());
+            assertThat(aiAsked.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                searchAs(otherPartner, CHOSEN)
+                        .andExpect(status().isServiceUnavailable())
+                        .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+            } finally {
+                release.countDown();
+            }
+            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(200);
+        }
+        assertThat(AI.requests()).hasSize(1);
     }
 
     private static String limitKey(User user) {
