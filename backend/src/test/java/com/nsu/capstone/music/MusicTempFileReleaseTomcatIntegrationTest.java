@@ -12,9 +12,13 @@ import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.verification.identity.IdentityFixtures;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -143,6 +147,51 @@ class MusicTempFileReleaseTomcatIntegrationTest extends EventIntegrationTestBase
         HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), badFileName);
 
         assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(filesAtRelease).containsExactly(0L);
+    }
+
+    @Test
+    void 검증에_실패한_업로드도_임시_파일을_지운_뒤에_파싱_자리를_놓는다() throws Exception {
+        HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), MusicRequests.brokenUpload());
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(filesAtRelease).containsExactly(0L);
+    }
+
+    @Test
+    void 서버_오류로_끝난_업로드도_임시_파일을_지운_뒤에_파싱_자리를_놓는다() throws Exception {
+        store.beforePut = () -> {
+            throw new IllegalStateException("시험용 저장 실패");
+        };
+
+        HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), validUpload(SONG));
+
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(filesAtRelease).containsExactly(0L);
+    }
+
+    /** 파싱이 중간에 실패하면 지우는 것은 Tomcat이다. 앱이 기대는 이 전제를 고정한다. */
+    @Test
+    void 파싱이_중간에_실패한_업로드는_파싱_자리를_놓을_때_임시_파일이_없다() throws Exception {
+        byte[] whole = MusicRequests.brokenUpload()
+                .file("file", "a.mp3", "audio/mpeg", new byte[64 * 1024])
+                .file("licenseFiles", "b.pdf", "application/pdf", new byte[64 * 1024])
+                .bytes();
+        // 두 번째 파일의 가운데에서 본문이 끝난다
+        byte[] cut = Arrays.copyOf(whole, whole.length - 32 * 1024);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/music"))
+                .header("Authorization", bearer(artist))
+                .header(
+                        "Content-Type",
+                        "multipart/form-data; boundary=" + MultipartFormPartsTomcatIntegrationTest.Body.BOUNDARY)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(cut))
+                .build();
+
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString())
+                            .statusCode())
+                    .isEqualTo(400);
+        }
         assertThat(filesAtRelease).containsExactly(0L);
     }
 
