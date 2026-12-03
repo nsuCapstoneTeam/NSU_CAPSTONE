@@ -35,6 +35,7 @@ class Recommendations {
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private final EventRecommendationInputService eventInputs;
+    private final GenerationLocks locks;
     private final GenerationQuota quota;
     private final MusicCatalog catalog;
     private final EligibilityFilter eligibility;
@@ -55,20 +56,22 @@ class Recommendations {
 
     private RecommendationView createAndShow(UUID eventId, UUID callerId) {
         EventSnapshot snapshot = eventInputs.snapshotForRecommendation(eventId, callerId);
-        quota.check(callerId, eventId);
-        List<EligibleMusic> eligible = collectEligible(snapshot);
-        Keyphrase keyphrase = Keyphrase.of(snapshot.conditions());
-        ResultDraft draft = new ResultDraft(
-                ids.generate(),
-                eventId,
-                callerId,
-                snapshot.conditions(),
-                keyphrase.text(),
-                keyphrase.mappingVersion(),
-                snapshot.fingerprint(),
-                rank(keyphrase, eligible));
-        StoredResult saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
-        return views.assemble(saved, callerId);
+        try (GenerationLock lock = locks.acquire(callerId)) {
+            quota.check(callerId, eventId);
+            List<EligibleMusic> eligible = collectEligible(snapshot);
+            Keyphrase keyphrase = Keyphrase.of(snapshot.conditions());
+            ResultDraft draft = new ResultDraft(
+                    ids.generate(),
+                    eventId,
+                    callerId,
+                    snapshot.conditions(),
+                    keyphrase.text(),
+                    keyphrase.mappingVersion(),
+                    snapshot.fingerprint(),
+                    rank(keyphrase, eligible));
+            StoredResult saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+            return views.assemble(saved, callerId);
+        }
     }
 
     /** 후보와 계정·프로필·일정을 한 스냅숏에서 읽는다. 동시에 참인 적 없는 조건의 조합으로 곡이 통과하지 않는다. AI를 부르기 전에 닫는다. */
