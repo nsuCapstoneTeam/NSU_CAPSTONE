@@ -225,7 +225,7 @@ WHERE is_account_active AND is_turned_on AND has_recommendable_music;
 
 - 새 패키지 `com.nsu.capstone.artist.airecommendation`: 컨트롤러, 서비스(`AiRecommendationSettings`), 표 클래스(`AiConsentTable`, 이 모듈의 유일한 SQL 파일), 문구 버전(`AiAnalysisConsentTerm`), 상태 record와 이유 enum, 요청·응답 DTO. 컨트롤러 말고는 package-private이다.
 - 상태 record의 "판정 참 ⇔ 이유 없음" 검사는 정적 팩터리에서 한다(compact constructor에서 인스턴스 메서드를 부르지 않는다).
-- 공유 파일 변경: `SecurityConfig` 규칙 1줄, `ErrorCode` 1줄, `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, 00 §10.1 태그 1줄.
+- 공유 파일 변경: `SecurityConfig` 규칙 1줄, `ErrorCode` 2줄(계약 13 §4의 `AI_RECOMMENDATION_STATE_CHANGED`·`AI_RECOMMENDATION_BUSY`), `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, 00 §10.1 태그 1줄.
 
 ### Synthesis decision
 
