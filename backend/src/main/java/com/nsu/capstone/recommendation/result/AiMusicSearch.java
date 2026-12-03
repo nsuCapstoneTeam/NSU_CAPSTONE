@@ -372,13 +372,17 @@ class AiMusicSearch implements AutoCloseable {
         return value;
     }
 
+    /** 보낸 값과 같은 소문자 하이픈 표기만 받는다. UUID.fromString은 대문자나 자리를 줄인 표기도 읽는다. */
     private static UUID musicId(String value) {
         try {
-            return UUID.fromString(value);
+            UUID musicId = UUID.fromString(value);
+            if (musicId.toString().equals(value)) {
+                return musicId;
+            }
         } catch (IllegalArgumentException notUuid) {
             // 원인 예외의 메시지에는 AI가 보낸 값이 들어 있어 잇지 않는다.
-            throw new InvalidAiResponseException("AI 응답의 musicId가 UUID가 아니다");
         }
+        throw new InvalidAiResponseException("AI 응답의 musicId가 소문자 UUID 표기가 아니다");
     }
 
     record WireRequest(String canonicalText, List<WireCandidate> candidates) {
