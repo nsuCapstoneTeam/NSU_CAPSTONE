@@ -146,6 +146,22 @@ class GenerationLocksIntegrationTest {
         assertThat(redis.getExpire(key(userId), TimeUnit.MILLISECONDS)).isBetween(1L, TTL.toMillis());
     }
 
+    @Test
+    void refusesToStartUnlessTheTtlOutlivesTheAiBudgetByThirtySeconds() {
+        AiSearchProperties ai = ai(Duration.ofSeconds(25));
+
+        assertThatThrownBy(() -> new GenerationLocks(redis, new GenerationLockProperties(null), ai))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("recommendation.generation-lock.ttl");
+        assertThatThrownBy(
+                        () -> new GenerationLocks(redis, new GenerationLockProperties(Duration.ofMillis(54_999)), ai))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("recommendation.generation-lock.ttl")
+                .hasMessageNotContaining("54");
+        assertThatCode(() -> new GenerationLocks(redis, new GenerationLockProperties(Duration.ofSeconds(55)), ai))
+                .doesNotThrowAnyException();
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }
