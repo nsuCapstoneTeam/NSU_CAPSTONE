@@ -25,7 +25,7 @@
 | 켜는 조건 | AI의 입력 거절 규칙·공유 fixture 통과, AI 삭제 전달 경로, 곡 목록 표시가 갖춰진 뒤 사람이 승인해 켠다 | §12 |
 
 - 마이그레이션, 창구, 업로드 검사 5-1은 NSU-205 PR이 구현한다. #323(NSU-89) 머지 뒤 시작한다.
-- 계약(04)과 ADR 04에 넣을 문장은 §13에 모았다. #323 머지 전에는 두 문서를 고치지 않는다.
+- 계약(04)과 ADR 04에 넣을 문장은 §13에 모았고, #323 머지 뒤 반영했다.
 - 12-12 시연 서버는 `delete-enabled=false`로 둔다(§11 NSU-129 행). PR-B가 시연 서버에 배포된 뒤 AI가 거절한 곡은 `FAILED`로 남아 그 계정의 3곡 자리를 차지한다(§12). 시연 서버의 업로드는 허용 목록의 팀 계정만 하므로, 그 자리는 시연 서버 초기화로 비운다. PR-B가 배포되기 전에는 거절 경로가 없다.
 
 ## 2. 검사 분담 (MP3)
@@ -139,7 +139,7 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 | `KEPT` | revision만 `FAILED`로 바꾸고 곡은 남겼다(설정 꺼짐, 지우지 않는 곡) | "곡 유지"로 센다 |
 | `NOT_APPLICABLE` | 이미 처리됐거나 곡이 이미 삭제됐다 | 보내지 않는다 |
 
-- 창구가 예외를 던지면(잠금 대기 상한, DB 오류) 트랜잭션은 롤백되고 revision은 `PROCESSING`으로 남는다. PR-B는 다음 처리 주기에 그 revision을 다시 다룬다. 2의 조건부 쓰기 덕분에 같은 거절을 두 번 처리해도 결과가 같다.
+- 창구가 예외를 던지면(잠금 대기 상한, DB 오류) 트랜잭션은 롤백되고 revision은 `PROCESSING`으로 남는다. PR-B는 다음 처리 주기에 그 revision을 다시 다룬다. 2의 조건부 쓰기 덕분에 같은 거절을 두 번 처리해도 DB 상태가 같다.
 - 커밋 결과를 모르면(ADR 04 §6 Unknown) 창구는 예외를 던지고 S3 객체를 남긴다. 실제로 커밋됐다면 다음 호출은 2에서 `NOT_APPLICABLE`이다. 그 건의 운영 알림은 빠진다. 드문 경우라 받아들인다. 남은 객체는 NSU-103 정리 작업이 지운다(§11).
 
 ## 6. 삭제 창구
@@ -154,7 +154,7 @@ public class AiInputRejections {
 
     /**
      * 그 revision을 FAILED로 바꾸고, 조건이 맞으면 곡을 삭제한다(§5). 트랜잭션 밖에서 불러야 한다.
-     * 같은 (musicId, audioRevision)로 다시 불러도 결과가 같다. 두 번째부터는 NOT_APPLICABLE이다.
+     * 같은 (musicId, audioRevision)로 다시 불러도 DB 상태가 같다. 두 번째부터는 NOT_APPLICABLE을 돌려준다.
      *
      * @throws IllegalStateException 다른 트랜잭션 안에서 불렀다(호출자 버그)
      */
@@ -182,13 +182,13 @@ if (signal.deletesSong()) {
 - 결과는 enum 세 값이다. `KEPT`의 이유(설정 꺼짐, 권리 중단 등)는 창구 로그에만 남기고 돌려주지 않는다. PR-B가 이유에 따라 다르게 할 일이 없다.
 - 트랜잭션은 `MusicTransactions.write`를 재사용한다. 다른 트랜잭션 안에서 부르면 `IllegalStateException`이다(ADR 04 §6). 커밋 결과를 알아야 S3 객체를 지울지 정할 수 있기 때문이다.
 - 업로드처럼 트랜잭션 직전에 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
-- `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다.
+- `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다. 이 메서드도 잠금 증표 `LockedMusicArtist`를 돌려준다. `MusicTable`의 쓰기와 잠금 안 조회가 증표를 받기 때문이다(ADR 04 §5).
 - 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`). 제목과 아티스트 정보는 넣지 않는다.
 - 공개 타입 목록은 테스트로 고정한다(§14).
 
 ## 7. 같은 파일 재업로드 (업로드 검사 5-1)
 
-**AI가 거절해 지운 파일은 같은 아티스트가 7일 동안 다시 올릴 수 없다.** 같은 파일을 올리면 다시 거절되고 지워지기를 되풀이하기 때문이다.
+**AI가 거절해 지운 파일은 같은 아티스트가 거절 기간(서버 설정, 기본 7일) 동안 다시 올릴 수 없다.** 같은 파일을 올리면 다시 거절되고 지워지기를 되풀이하기 때문이다.
 
 | 항목 | 내용 |
 |---|---|
@@ -299,7 +299,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 04 §1.1 | `audioStatus` | `FAILED` 설명 끝에 "AI가 파일을 분석할 수 없다고 거절하면 곡이 삭제된다(music_upload/05)"를 더한다 |
 | 04 §2.2 | 검사 표 | 5-1 행: "AI가 분석하지 못해 지운 같은 파일(SHA-256)의 곡이 7일(설정값) 안에 있음(§2.3)" → `409 MUSIC_AUDIO_REJECTED` |
 | 04 §2.2 | 길이 | "경계 근처의 허용 오차는 AI 담당의 답(같은 Slack 제안의 질문 2)을 받아 정한다." → "Spring의 허용 오차는 0이다. AI가 경계에 두는 여유는 music_upload/05 §3(서버 협의 013 보강, 임시)이다." |
-| 04 §2.3 | "삭제한 곡과 같은 파일은 새 곡으로 올릴 수 있다" | 뒤에 "AI가 분석하지 못해 지운 파일은 7일 동안 올릴 수 없다(아래)"를 더하고, 새 단락 "AI가 분석하지 못해 지운 파일"을 둔다 |
+| 04 §2.3 | "삭제한 곡과 같은 파일은 새 곡으로 올릴 수 있다" | 뒤에 "AI가 분석하지 못해 지운 파일은 7일 동안 올릴 수 없다(아래)"를 더하고, 그 내용의 새 단락(굵은 첫 문장)을 둔다 |
 | 04 §2.3 | 화면이 할 일 | "`409 MUSIC_AUDIO_REJECTED`는 원본에서 다시 내보내거나 다른 파일을 올리라고 안내하고 같은 파일을 다시 보내지 않는다. 차단 기간은 서버 설정이라 화면이 기간을 가정하지 않는다" |
 | 04 §4 | 오류 표 | `409 MUSIC_AUDIO_REJECTED` 행 |
 | 04 §5 | 테스트 | 5-1 행(7일 안 `409`, 7일 뒤 `201`, 다른 아티스트 `201`, 중단 기록 우선, 교체 뒤 거절이면 거절한 파일만 `409`). 곡 수 행에 "AI 거절로 삭제된 곡은 세지 않는다" |
@@ -308,7 +308,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | ADR 04 §4 | 칸 소유자 | `deleted_at`·`audio_revision` 증가 행에 "AI 입력 거절 삭제는 NSU-205 창구", `processing_status` 행에 "입력 거절의 `FAILED`는 NSU-205 창구", 새 행 `deleted_reason` |
 | ADR 04 §8 | 업로드 트랜잭션 | "5 중단 기록 → 6 곡 수" → "5 중단 기록 → 5-1 AI 거절 기록 → 6 곡 수" |
 | ADR 04 §12 | NSU-63 행 | 끝에 "AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다(music_upload/05)."를 더한다. PR-B 설계가 이 행을 먼저 고쳤으면 그 문장에 맞춘다 |
-| ADR 04 §12 | NSU-103 행 | "정리 작업은 §4의 세 키 칸만 본다." 뒤에 "삭제한 곡의 객체는 사유와 상관없이 7일 안에 지운다(music_upload/05 §11)." |
+| ADR 04 §4·§12 | 정리 작업, NSU-103 행 | 정리 작업이 지우는 키는 "세 키 칸 어디도 가리키지 않는 키"와 "삭제한 곡이 가리키는 키(사유와 상관없이 7일 안, music_upload/05 §11)" 둘이다. 04 §2.4와 §6의 NSU-103 행에도 같은 구절을 더한다 |
 
 - 새 `code` 추가다. 이 응답은 AI가 거절해 지운 곡이 있을 때만 나오고, 그런 곡은 이 ADR 전에는 생기지 않았다. 기존 요청의 응답은 바뀌지 않으므로 breaking change가 아니다.
 - `ErrorCode`(공유 파일)에 `MUSIC_AUDIO_REJECTED`를 더하고, 업로드의 OpenAPI `409` 설명에 넣는다.
@@ -325,7 +325,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 창구: 트랜잭션 | 다른 트랜잭션 안에서 부르면 `IllegalStateException`이고 아무것도 바뀌지 않음 |
 | 창구: 동시성 | 같은 거절을 두 스레드가 동시에 부르면 하나는 `DELETED`, 하나는 `NOT_APPLICABLE`이고 `audio_revision`은 1만 오른다. 같은 아티스트의 업로드와 동시에 불러도 어느 쪽도 `500`이 아니고 곡 수가 3을 넘지 않는다 |
 | 창구: S3 | 커밋 뒤 삭제 실패 → `WARN` 한 줄, 결과는 `DELETED`. 커밋 전 실패(롤백) → S3 삭제 호출 없음. 커밋 결과 미상 → 객체를 남긴다 |
-| 창구: 잠금 대기 | 같은 아티스트의 잠금을 상한보다 오래 잡아 두면 창구는 상한 안에 예외로 끝나고 revision은 `PROCESSING`으로 남는다 |
+| 창구: 잠금 대기 | 같은 아티스트의 잠금을 상한보다 오래 잡아 두면 창구는 상한 안에 예외로 끝나고 revision은 `PROCESSING`으로 남는다. 쓰기 허가를 모두 잡아 둔 경우도 같고, 끝난 뒤 허가가 돌아온다 |
 | 창구: 로그 | 결과마다 한 줄. 곡 제목이 어떤 로그 줄에도 없다 |
 | 업로드 5-1 | 7일 안 같은 파일 → `409 MUSIC_AUDIO_REJECTED`, 곡과 S3 원본이 생기지 않음. 7일 지남(설정을 짧게) → `201`. 다른 아티스트 → `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 곡 3개 중 1곡이 거절 삭제되면 다른 파일 업로드가 `201`. revision 1(A, `FAILED`)과 revision 2(B)가 있는 곡에서 revision 2가 거절 삭제되면 A는 `201`, B는 `409`(테스트가 revision 2 행을 직접 넣는다). 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | DB 제약 | 사유만 있는 행, 삭제 시각만 있는 행, 목록에 없는 사유는 DB가 거절한다 |
@@ -478,7 +478,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 - `recommendation_generation/00` §7.3의 로그 방식: PR-B 로그.
 - AI 오류 본문(`code`, `message`, `retryable`)과 상태 조회의 `failure{kind, reason}`(서버 협의 019), 010의 오류 원칙.
 - `Mp3FrameMeter`: Spring 길이 측정. 바꾸지 않는다.
-- 찾았지만 쓰지 못한 것: ArchUnit은 `backend/build.gradle`에 없다. #323과 #321에 공개 타입을 검사하는 테스트가 없다. 그래서 공개 타입 테스트는 리플렉션 테스트 하나로 새로 쓴다.
+- 찾았지만 쓰지 못한 것: ArchUnit은 `backend/build.gradle`에 없다. #323과 #321에 공개 타입을 검사하는 테스트가 없다. 그래서 공개 타입 테스트는 `verification.identity.PublicSurfaceTest`(컴파일된 패키지 디렉터리의 최상위 클래스를 리플렉션으로 센다)와 같은 방식으로 music에 하나 쓴다. 하위 패키지(`music.domain`)까지 센다는 점만 다르다.
 
 ## Rejected Alternatives
 

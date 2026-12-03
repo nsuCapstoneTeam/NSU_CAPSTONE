@@ -126,7 +126,7 @@ MusicView view = transactions.write(scope -> {
 - 015 Consequences의 "곡 행을 잠근 뒤 1 올린다"는 §5의 아티스트 잠금이 맡는다. 같은 아티스트의 곡 쓰기를 모두 한 줄로 세우므로 곡 행 잠금보다 넓다.
 - 곡마다 `ACTIVE` revision은 하나다(015 결정 3-9). `uk_music_audio_revisions_active (music_id) WHERE processing_status = 'ACTIVE'`가 최종 방어선이다. NSU-89는 `ACTIVE`를 쓰지 않지만, 표를 만들 때 규칙을 함께 둔다.
 - 추천 후보(NSU-48 `MusicCandidate.audioRevision`)와 재생은 `ACTIVE` revision을 쓴다. 응답의 `audioStatus`는 NSU-89에서 revision 1 하나뿐이라 그 행의 상태다. 교체 중(새 revision이 `PROCESSING`·`FAILED`)에 어느 행을 보일지는 NSU-103이 ADR music_upload/03 §6 2와 함께 정한다.
-- S3 키는 `music_audio_revisions.object_key`, `music_rights_licenses.object_key`, `music.registration_certificate_key` 세 칸에서만 참조한다. NSU-103 정리 작업은 "두 접두어 아래에서 이 세 칸 어디도 가리키지 않고 정리 유예가 지난 키"만 보면 된다.
+- S3 키는 `music_audio_revisions.object_key`, `music_rights_licenses.object_key`, `music.registration_certificate_key` 세 칸에서만 참조한다. NSU-103 정리 작업은 이 세 칸으로 판정한다. "두 접두어 아래에서 이 세 칸 어디도 가리키지 않고 정리 유예가 지난 키"와 "삭제한 곡(`deleted_at`이 있음)이 이 세 칸으로 가리키는 키"를 지운다. 뒤의 것은 사유와 상관없이 삭제 뒤 7일 안이다(SSOT `AI-038`, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11).
 - 파일 이름은 어디에도 저장하지 않는다.
 
 **칸의 소유자** (쓰는 이슈는 하나다)
@@ -149,7 +149,7 @@ MusicView view = transactions.write(scope -> {
 2. `pg_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))`. 같은 아티스트의 곡 쓰기를 한 줄로 세운다.
 
 - 업로드와 등록 정보 제출이 같은 순서를 쓰므로 교착이 없다. NSU-103(삭제·교체)과 NSU-104(중단)도 이 순서를 따르면 곡 수·재업로드·중단 불변식을 깨지 않는다.
-- 잠금 증표 `LockedMusicArtist`는 `Scope.lockArtist`만 만들고 artistId를 가진다. `write`가 끝나면 무효다. `MusicTable`의 쓰기와 잠금 안 조회(`findLiveUpload`, `countLiveSongs`)는 이 증표를 받는다. 두 조회를 잠금 밖으로 옮기는 실수를 시그니처가 막는다.
+- 잠금 증표 `LockedMusicArtist`는 `Scope`의 잠금 메서드(`lockArtist`, AI 입력 거절 창구용 시스템 잠금 — music_upload/05 §6)만 만들고 artistId를 가진다. `write`가 끝나면 무효다. `MusicTable`의 쓰기와 잠금 안 조회(`findLiveUpload`, `countLiveSongs`)는 이 증표를 받는다. 두 조회를 잠금 밖으로 옮기는 실수를 시그니처가 막는다.
 - 3곡 상한은 설정값이 아니라 상수다(SSOT `AI-032`, 04 §2.2가 3으로 정했다).
 
 **대기 상한은 요청마다 마감 시각 하나다.**
@@ -465,7 +465,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 | 이슈 | 따를 것 |
 |---|---|
-| NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸만 본다. 삭제한 곡의 객체는 사유와 상관없이 7일 안에 지운다([music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11). 커밋 결과 분류(§6)를 재사용한다 |
+| NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸으로 판정해, 어디도 가리키지 않는 키와 삭제한 곡이 가리키는 키(사유와 상관없이 7일 안, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11)를 지운다. 커밋 결과 분류(§6)를 재사용한다 |
 | NSU-104(중단) | §5의 잠금 순서. `suspended_at` 칸은 V19에 있고(NULL이 아니면 중단) 그 칸에 쓰는 기능과 중단 기록 표는 NSU-104가 만든다. NSU-104 전에는 시연 런북의 운영자 SQL이 같은 잠금 순서로 쓴다(NSU-129). `RightsSuspensionRecords`의 빈 구현을 실제 구현으로 바꾼다 |
 | NSU-63(AI 처리) | 인계 포트가 없다. `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본을 읽어 AI에 보내려면 저장소 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한을 더한다. AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다([music_upload/05](05_audio_validation_split_and_ai_rejection.md)) |
 | NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
