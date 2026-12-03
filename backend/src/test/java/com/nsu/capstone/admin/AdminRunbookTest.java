@@ -113,7 +113,8 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
         register("octocat");
 
         AdminRunbook.Output issued = insertKeyInNewYork("2026-10-01 12:00:00+00", "INTERVAL '90 days'");
-        AdminRunbook.Output revoked = runbook.runSql("SET TIME ZONE 'UTC';\nUPDATE admin_api_keys SET revoked_at = now();");
+        AdminRunbook.Output revoked =
+                runbook.runSql("SET TIME ZONE 'UTC';\nUPDATE admin_api_keys SET revoked_at = now();");
 
         assertThat(revoked.stderr()).isEmpty();
         assertThat(issued.stderr()).contains("ck_admin_api_keys_lifetime");

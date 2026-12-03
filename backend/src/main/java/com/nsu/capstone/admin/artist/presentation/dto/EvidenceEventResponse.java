@@ -27,4 +27,11 @@ public record EvidenceEventResponse(
                 event.reason(),
                 SeoulTime.of(event.occurredAt()));
     }
+
+    /** MVC 응답 DEBUG 로그처럼 객체를 문자열로 남기는 곳에 운영자 아이디가 나가지 않게 한다(ADR admin_system/00 13번). JSON에는 그대로 싣는다. */
+    @Override
+    public String toString() {
+        return "EvidenceEventResponse[eventId=%s, evidenceVerificationId=%s, verificationType=%s, eventType=%s, operator=***, reason=%s, occurredAt=%s]"
+                .formatted(eventId, evidenceVerificationId, verificationType, eventType, reason, occurredAt);
+    }
 }
