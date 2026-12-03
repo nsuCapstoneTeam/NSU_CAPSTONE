@@ -35,13 +35,16 @@
 | 경로 | 순서 |
 |---|---|
 | 켜기 | `ArtistWriteAccess.require`(`users` `FOR SHARE`) → advisory `ai_analysis_consent:<id>` → 행 |
-| 끄기 | advisory → 열린 행 닫기. `users`를 잠그지 않는다 |
+| 끄기 | `users` `FOR SHARE`(계정 상태는 거절 조건이 아니다) → advisory → 열린 행 닫기·`revision` 올리기 |
 | 탈퇴 | `users` UPDATE → advisory → 동의 행·`revision` 행 삭제 |
+| 운영자 철회(결정 11) | `users` `FOR SHARE` → advisory → 열린 행 닫기·`revision` 올리기 |
+
+모든 쓰기 경로가 "`users` → advisory → 이 모듈의 행" 한 순서를 따른다. 이 순서가 교착을 막는 단일 장치다. 2차 확인 리뷰에서 "끄기가 advisory를 잡은 뒤 FK 확인(`KEY SHARE`)으로 `users`를 기다리는데, 이메일까지 바꾸는 탈퇴 UPDATE(`FOR UPDATE`)가 그 advisory를 기다린다"는 교착이 나와, 끄기를 예외로 두던 규칙을 없앴다.
 
 - 첫 문장은 `SET LOCAL lock_timeout = '3s'`이고, `55P03`이면 `503 AI_RECOMMENDATION_BUSY`다.
 - 새 행은 삽입 가드 트리거가 `ACTIVE` ARTIST인지 확인한다(V11 패턴). 이 표의 INSERT는 켜기뿐이라 가드가 모든 켜기 경로를 덮는다.
 - **철회 뒤에 도착한 예전 켜기 요청은 동의를 되살리지 못한다.** 켜기는 화면이 본 `revision`을 함께 보낸다. 잠금 안에서 (1) 같은 버전으로 이미 켜져 있으면 `revision`과 상관없이 `200`이다(응답을 잃은 재전송). (2) 그 밖에는 보낸 `revision`이 지금 값과 다르면 `409 AI_RECOMMENDATION_STATE_CHANGED`이고 아무것도 바꾸지 않는다. 그래서 "켜기 커밋 → 응답 유실 → 다른 탭에서 끄기 → 첫 켜기 재전송"과 "켜기 요청 지연 → 이미 꺼진 상태에서 끄기 `204` → 지연된 켜기 도착"은 모두 `409`로 끝나고 꺼진 상태가 남는다. 끄기에는 전제조건을 두지 않는다. 철회는 언제 도착해도 따르고, 언제나 `revision`을 올린다.
-- `revision` 표 쓰기는 advisory 잠금 안에서 한다. 끄기의 쓰기는 `users`가 `WITHDRAWN`이 아닐 때만 행을 만든다(`INSERT … SELECT … FROM users WHERE status <> 'WITHDRAWN' ON CONFLICT DO UPDATE`). 탈퇴는 `users` UPDATE 다음 advisory를 잡고 두 표를 지운다. 끄기는 `users`를 기다리지 않으므로(FK의 `KEY SHARE`는 상태 UPDATE와 겹치지 않는다) 순환이 없다.
+- `revision` 표 쓰기는 advisory 잠금 안에서 한다. 끄기는 먼저 잡은 `users` 행(`FOR SHARE`)이 `WITHDRAWN`이면 아무것도 쓰지 않고 `204`다. 탈퇴가 먼저 커밋되면 끄기는 `users`에서 기다린 뒤 바뀐 행을 보므로 `revision` 행을 만들지 않는다. 끄기가 먼저 `users`를 잡으면 탈퇴 UPDATE가 끄기의 커밋을 기다린 뒤 두 표를 지운다. `SUSPENDED`는 거절하지 않는다(정지 계정의 철회 허용).
 - 끄기는 계정 상태를 보지 않는다. 정지 계정도 철회할 수 있다(개인정보 보호법 §37, 09 §4.1 삭제 선례).
 
 ### 4. API
@@ -99,7 +102,8 @@
 
 정지 계정은 로그인과 토큰 재발급이 막힌다. 그래서 가진 토큰이 만료되면 끄기 API를 부를 수 없다. 이 철회 요구는 처리방침의 개인정보 창구(처리방침 7번)로 받는다(09 §5 "로그인할 수 없는 정지 계정의 삭제 요구"와 같은 선례).
 
-- 운영자는 요청자 본인을 확인한 뒤 runbook의 SQL을 실행한다. 한 트랜잭션에서 `lock_timeout 3s` → 앱과 같은 advisory 키 → 열린 행을 `ended_at = GREATEST(consented_at, now())`, `end_reason = 'WITHDRAWN'`으로 닫는다. 트리거 2가 허용하는 유일한 UPDATE라 다른 칸은 바뀌지 않는다.
+- 운영자는 요청자 본인을 확인한 뒤 runbook의 SQL을 실행한다. 한 트랜잭션에서 `lock_timeout 3s` → `users` 행 `FOR SHARE` → 앱과 같은 advisory 키 → 열린 행을 `ended_at = GREATEST(consented_at, now())`, `end_reason = 'WITHDRAWN'`으로 닫고 → **같은 트랜잭션에서 `revision`을 1 올린다**(앱의 끄기와 같은 upsert). 그래서 철회 전에 화면이 받은 `revision`으로 보낸 켜기는 정지가 풀린 뒤에도 `409`다. 트리거 2가 허용하는 유일한 UPDATE라 다른 칸은 바뀌지 않는다.
+- 이 SQL은 앱의 끄기와 같은 문장을 쓴다. 구현 PR은 끄기의 SQL을 표 클래스의 상수로 두고, runbook은 그 상수를 그대로 옮긴다. 통합 테스트가 runbook 파일의 SQL 블록과 상수가 같은지 비교해, 한쪽만 바뀌면 실패한다.
 - runbook `docs/runbook/ai_consent_withdrawal.md`는 이 이슈의 구현 PR이 더한다(설계 세션이 쓴다).
 - 정지가 풀린 뒤에도 꺼져 있다. 다시 켜려면 본인이 다시 동의한다.
 - 화면 안내: 동의 문구(부록 A)의 "끄기"와 처리방침 추가 문장(부록 B)에 창구를 적는다.

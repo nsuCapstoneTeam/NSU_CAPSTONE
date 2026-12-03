@@ -131,7 +131,7 @@ ARTIST가 자기 AI 추천 참여를 켜고(AI 분석 동의) 끄고(동의 철�
 - 동의 버전과 동의 시각은 한 번 쓰면 바꿀 수 없다. 허용하는 UPDATE는 열린 기간을 한 번 닫는 것뿐이다(DB 트리거로 강제). 켜고 끄고 다시 켠 이력이 모두 남는다.
 - 끈 시각은 따로 저장하지 않고 가장 최근 기간(`seq`가 가장 큰 행)의 `ended_at`에서 구한다.
 - 닫는 시각은 잠금을 얻은 뒤 `GREATEST(consented_at, 지금)`이다. 서버 시계가 어긋나도 철회가 `ended_at >= consented_at` 검사에 걸려 거절되지 않는다.
-- `revision`은 표 `ai_recommendation_revisions`(아티스트마다 한 행)에 두고 advisory 잠금 안에서 올린다. 끄기는 `users`가 `WITHDRAWN`이 아닐 때만 그 행을 만든다.
+- `revision`은 표 `ai_recommendation_revisions`(아티스트마다 한 행)에 두고 advisory 잠금 안에서 올린다. 끄기는 먼저 잡은 `users` 행이 `WITHDRAWN`이면 아무것도 쓰지 않고 `204`다.
 - 새 동의 행은 `ACTIVE` ARTIST에게만 생긴다. 삽입 가드 트리거(V11과 같은 모양)가 `users` 행을 `FOR SHARE`로 잠그고 확인한다. API 밖의 경로(운영자 SQL)도 막힌다(`23514`).
 - 켜기·끄기 트랜잭션은 `READ COMMITTED`이고, 첫 문장에서 잠금 하나를 3초까지만 기다리게 한다(`SET LOCAL lock_timeout = '3s'`, 09 §5와 같다).
 - 같은 아티스트의 켜기·끄기는 아티스트별 DB advisory 잠금으로 한 줄로 선다. 그래서 각 응답은 그 요청 직후의 상태이고, 나중에 처리된 요청의 상태가 남는다.
@@ -141,8 +141,11 @@ ARTIST가 자기 AI 추천 참여를 켜고(AI 분석 동의) 끄고(동의 철�
 | 경로 | 순서 |
 |---|---|
 | 켜기 | `users`(`FOR SHARE`) → advisory `ai_analysis_consent:<artistId>` → 동의 행 |
-| 끄기 | advisory `ai_analysis_consent:<artistId>` → 동의 행. `users`를 잠그지 않는다 |
-| 탈퇴(NSU-167) | `users`(UPDATE) → advisory → 동의 행·`revision` 행 삭제. 끄기는 `users`를 기다리지 않아 순환이 없다 |
+| 끄기 | `users`(`FOR SHARE`, 상태는 거절 조건이 아님) → advisory `ai_analysis_consent:<artistId>` → 동의 행·`revision` 행 |
+| 탈퇴(NSU-167) | `users`(UPDATE) → advisory → 동의 행·`revision` 행 삭제 |
+| 운영자 철회(ADR 결정 11) | `users`(`FOR SHARE`) → advisory → 동의 행 닫기·`revision` +1 |
+
+모든 쓰기 경로가 `users` → advisory 순서를 따른다. 그래서 탈퇴 UPDATE(`FOR UPDATE`)와 첫 끄기가 겹쳐도 교착이 없다.
 | 곡 업로드(04) | `users`(`FOR SHARE`) → advisory `music:<artistId>`. 키가 달라 서로 기다리지 않는다 |
 | 추천 읽기(02) | 잠금 없음. 읽기 전용 `REPEATABLE READ` 스냅숏 |
 
@@ -236,7 +239,8 @@ Content-Type: application/json
 | API(통합) | §4 검사 순서 전부, 정지 계정 끄기 `204`, 정지 계정 켜기 `403`, 한도 `429`와 `Retry-After` |
 | 추천 연결(통합, #321 머지 뒤) | 끈 커밋 뒤에 시작한 후보 조회·재전송 전 재확인·다시 보기에서 그 곡이 빠지고, 새 재생 주소는 `404 MUSIC_NOT_FOUND`(02 §2.5). 진행 중인 스냅숏은 처음 상태를 본다 |
 | 경계(소스 스캔) | `ai_analysis_consents`와 상태 뷰 이름은 이 모듈의 표 클래스와 마이그레이션(운영자 runbook 제외)에만, 공개 뷰 이름은 거기와 `JdbcMusicCatalog`, NSU-63 PR-B의 `com.nsu.capstone.music.RegistrationSendGate`(허용 목록에 이름으로 적는다)에만 나온다 |
-| 운영자 철회(통합) | runbook SQL로 정지 계정의 열린 행을 닫으면 `WITHDRAWN`이고, 정지를 풀어도 판정은 거짓(`NOT_TURNED_ON`)이다 |
+| 운영자 철회(통합) | runbook SQL로 정지 계정의 열린 행을 닫으면 `WITHDRAWN`이고 `revision`이 1 오른다. 정지를 풀어도 판정은 거짓(`NOT_TURNED_ON`)이고, 철회 전 `revision`으로 보낸 버전 갱신 PUT은 `409`·행 없음. runbook의 SQL 블록이 표 클래스의 끄기 SQL 상수와 같다 |
+| 탈퇴와 첫 끄기(통합, 경쟁 트랜잭션) | `revision` 행이 없는 계정에서 이메일까지 바꾸는 탈퇴 UPDATE와 첫 끄기가 겹쳐도 `40P01` 없이 끝난다. 탈퇴가 먼저면 끄기는 `204`이고 `revision` 행이 없다 |
 | 탈퇴 파기(통합, 나중에 머지되는 PR) | 열린 동의와 닫힌 이력, `revision` 행이 모두 있는 계정으로 실제 탈퇴 경로를 부르면 모두 지워진다. 탈퇴 커밋 뒤에 끝난 끄기는 `revision` 행을 만들지 않는다(ADR 결정 7) |
 | 전송 전 확인(NSU-63 PR-B 인수 기준, 나중에 머지되는 PR이 통합 테스트로) | 켜지 않은 아티스트가 올린 곡은 AI 호출 0회, 끈 커밋 뒤에 시작한 전송 시도는 보내지 않음, 곡 A만 자격이 있을 때 철회 뒤 곡 B 중단 해제 → B 호출 0회, 꺼진 동안 올린 `PROCESSING` 곡은 켠 뒤 다음 시도에서 보내짐(ADR 결정 12) |
 | 시각 형식 | `consentedAt`은 초 단위 `+09:00`(00 §4). DB에는 마이크로초까지 저장한다 |
