@@ -138,7 +138,7 @@ MusicView view = transactions.write(scope -> {
 | 등록 칸 5개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
 | `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63 |
 | `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103 | 모든 "삭제하지 않은 곡" 조건 |
-| `processing_status` | NSU-63 PR-B(`RevisionTransitions`: `ACTIVE`와 입력 거절이 아닌 `FAILED`, music_upload/06) | 응답 `audioStatus` |
+| `processing_status` | NSU-63 PR-B(`RevisionTransitions`: `ACTIVE`와 입력 거절이 아닌 `FAILED`, music_upload/06). NSU-205 창구가 연결되기 전에는 입력 거절도 PR-B의 `FailOnlyInputRejections`가 곡을 지우지 않고 `FAILED`로 둔다(music_upload/06 §11) | 응답 `audioStatus` |
 | `rights_basis = 'VERIFIED'` | 미래 검사(지금은 없음) | 응답, NSU-48 `EligibilityFilter` |
 
 ## 5. 쓰기와 동시성

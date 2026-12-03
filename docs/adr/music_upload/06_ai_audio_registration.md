@@ -231,7 +231,7 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 3. 두 묶음으로 고른다. 조건은 둘 다 §6의 `ELIGIBLE` 조각을 그대로 쓰고, 순서는 `COALESCE(g.next_attempt_at, r.created_at)`다. 시도 행이 없는 곡은 업로드 시각, 있는 곡은 다음 시도 시각이 순서다. 그래서 `NOT_COUNTED`(`now()`)로 돌아온 곡은 그보다 먼저 기다린 곡 뒤에 선다. PROCESSING 행이 늘 소수라 이 정렬은 부분 인덱스로 거른 행 위에서 한다.
    - ① `ai_busy_until > now()`이고 점유가 없는 등록 대기 행: 서버 여유만큼 고른다. 이미 전역 사용 수에 들어 있어 새 추론을 더하지 않는다(같은 추론을 다시 확인한다).
    - ② 그 밖의 등록 대기 행: 남은 `min(서버 여유 − ①, 전역 여유)`개를 고른다.
-4. `INSERT … ON CONFLICT (music_id, audio_revision) DO UPDATE … WHERE lease_until IS NULL OR lease_until < now()`로 점유한다. 새 `lease_token`, `lease_until = now() + lease`. 새 행이면 `created_at = now()`, `attempts = 0`이다.
+4. `INSERT … ON CONFLICT (music_id, audio_revision) DO UPDATE … WHERE (lease_until IS NULL OR lease_until < now()) AND next_attempt_at <= now()`로 점유한다. 후보를 읽은 뒤 다른 작업자가 연기하며 점유를 풀면 다음 시각이 미래로 바뀌므로, 갱신 조건에서 다시 본다. 새 `lease_token`, `lease_until = now() + lease`. 새 행이면 `created_at = now()`, `attempts = 0`이다.
 5. 같은 트랜잭션에서 `artist_id`, `object_key`, `sha256`, `size_bytes`, 저장된 profile을 읽어 `ClaimedRevision`으로 돌려준다.
 
 - **전역 AI 동시 처리 = AI가 처리 중일 수 있는 revision 수다.** Spring이 점유를 풀어도 AI는 PUT을 계속 처리할 수 있다(서버 협의 004). 그래서 `ai_busy_until`을 PUT을 **보내기 전에** 쓴다. 규칙은 넷이다.
@@ -239,12 +239,13 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
   | 언제 | `ai_busy_until` |
   |---|---|
   | PUT 게이트(§6, PUT을 보내기 직전의 같은 문장) | `GREATEST(COALESCE(ai_busy_until, now()), now() + register callBudget + ai-busy-hold)`. 갱신 직전 값(`prev`)과 쓴 값(`marked`)을 함께 돌려받아 그 시도의 메모리에 둔다 |
-  | **이번 PUT이 처리 전에 거절됐다는 답**: 이번 PUT의 `4xx` 중 `409 AUDIO_PROCESSING`을 뺀 것(`400`·`401`·`403`·`404`·`413`·`415`·`422`·`429`) | `UPDATE … SET ai_busy_until = :prev WHERE pk AND lease_token = :token AND ai_busy_until = :marked`로 게이트 직전 값까지 되돌린다. 0행이면(그 사이 늘었거나 점유를 잃음) 그대로 둔다 |
-  | GET `processing`, PUT `409 AUDIO_PROCESSING` | `GREATEST(ai_busy_until, now() + ai-busy-hold)`로 늘린다 |
+  | **이번 PUT이 처리 전에 거절됐다는 답**: 이번 PUT의 `4xx` 중 `409 AUDIO_PROCESSING`을 뺀 것(`400`·`401`·`403`·`404`·`413`·`415`·`422`·`429`. `409`는 알려진 거절 코드로 해석한 `Refused`만이고, 코드를 모르거나 본문을 해석할 수 없는 `409`는 그대로 둔다), 그리고 AI에 닿지 않은 PUT(`Unreachable`: 연결 거부·connect timeout) | `UPDATE … SET ai_busy_until = :prev WHERE pk AND lease_token = :token AND ai_busy_until = :marked`로 게이트 직전 값까지 되돌린다. 0행이면(그 사이 늘었거나 점유를 잃음) 그대로 둔다 |
+  | GET `processing`, PUT `409 AUDIO_PROCESSING` | 점유가 유효할 때만(`lease_token = :token AND lease_until > now()`) `GREATEST(ai_busy_until, now() + ai-busy-hold)`로 늘린다 |
   | **그 revision의 처리가 끝났다는 답**: PUT `2xx`(ready), 확인된 GET `ready`·`failed`·`deleted`(profile 지정 + `sourceSha256` 일치), revision이 `PROCESSING`을 떠나는 전이 | `NULL` |
   | 그 밖 모두(timeout, 보낸 뒤 끊김, `5xx`, GET 전송 실패, GET `404`·`4xx`, 게이트 차단, 해제) | 그대로 둔다. 시각이 지나면 저절로 풀린다 |
 
   - **원칙(일반화)**: `ai_busy_until`은 요청이 아니라 revision의 처리 상태를 나타낸다. 그래서 지우는 것은 그 revision의 처리가 끝났다는 답뿐이다. 요청 하나에 대한 거절은 지우지 않고, 그 요청이 더한 몫만 거둔다. 게이트 직전 값(`prev`)으로 되돌리므로, 첫 PUT이 timeout된 뒤 재전송만 `401`이면 첫 PUT이 남긴 기한이 그대로 남고, 첫 PUT이 바로 `413`이면 표시가 게이트 전(`NULL`)으로 돌아가 다른 곡이 다음 tick에 자리를 얻는다. 되돌리기는 `ai_busy_until = :marked`일 때만이라 그 사이 GET `processing`이 늘린 기한을 줄이지 않는다. 되돌리기 전에 서버가 죽으면 표시는 기한까지 남는다(한 번, 기한이 있다). 앞 리뷰에서 같은 종류의 지적(점유를 푼 뒤 추론이 계속됨)이 두 번 나와, 개별 응답을 고치지 않고 이 원칙 하나로 바꿨다. 이어 나온 지적(거절된 곡이 자리를 계속 잡음)은 같은 원칙의 반대쪽("이번 요청이 더한 몫")으로 막았다.
+  - **늘리는 쓰기는 유효한 점유 안에서만 한다(일반화)**: 전역 사용 수(2)에 들지 않은 행이 점유 트랜잭션의 승인 없이 사용 수에 들어오면 상한을 넘는다. 그래서 `ai_busy_until`을 늘리는 두 쓰기(PUT 게이트, GET `processing`·PUT `409 AUDIO_PROCESSING`의 연장)는 모두 `lease_until > now()`를 요구한다. 유효한 점유는 이미 전역 사용 수에 들어 있으므로, 집계 뒤에 커밋되는 연장도 상한을 넘기지 못한다. 점유가 만료된 작업자의 연장은 0행이고, AI가 실제로 처리 중이면 다음 점유의 PUT이 `409`를 받아 그 점유 안에서 다시 늘린다(2026-12-03 PR #335 CodeRabbit 지적. 전역 상한 종류의 세 번째 지적이라 응답별로 고치지 않고 이 규칙으로 막았다). 줄이는 쓰기(되돌리기, 지우기)는 상한을 넘기지 않으므로 토큰만 본다.
   - **시작 시각**: AI는 우리 요청 연결이 열려 있는 동안에만 원본을 받을 수 있다. 연결은 늦어도 게이트 + register `callBudget`에 닫힌다. 그래서 AI가 처리를 시작할 수 있는 마지막 시각에서부터 `ai-busy-hold`를 잰다. 수신이 30초 늦어도 hold는 그만큼 뒤로 밀려 있다.
   - PUT 직후 서버가 죽거나 `shutdownNow`로 끊겨도 이미 `ai_busy_until`이 써 있다. 따로 세는 카운터가 없다.
 - `ai-busy-hold`는 019 §4의 AI stale 판단(5분) 이상이다. 처리 시작 뒤 그보다 오래 걸리는 추론은 AI가 stale로 보고 다음 PUT이 넘겨받는다. **경계**: Spring 쪽 보장은 "AI가 처리를 시작한 뒤 stale 시간 안에서 동시 추론 ≤ `max-in-flight`"다. 그보다 긴 추론과 AI 내부 큐는 AI 자체의 동시 추론 상한이 막아야 하고, 켜기 전에 확인한다(§15 7).
@@ -319,7 +320,7 @@ SELECT 1
 | 결과 | 행동 |
 |---|---|
 | `201`·`200` + profile(64자 hex) | `ACTIVE`로 전이, 그 profile 저장 |
-| `201`·`200`인데 profile 없음·형식 틀림 | `ACTIVE`로 전이. profile 칸을 비운다. 앞 시도의 profile은 이 응답이 확정한 profile이 아닐 수 있다(AI 생성 조건이 바뀌었을 수 있다). 그래서 통지 대기에서 빠진다(§12) |
+| `201`·`200`인데 profile 없음·형식 틀림 | `ACTIVE`로 전이. profile 칸을 비운다. 앞 시도의 profile은 이 응답이 확정한 profile이 아닐 수 있다(AI 생성 조건이 바뀌었을 수 있다). 그래서 통지 대기에서 빠진다(§12). 019 등록 응답 형식이 정해지면 profile·`state`를 필수로 좁힌다(§15 8) |
 | `2xx`인데 본문 상한(1MiB) 초과·JSON 객체 아님 | 연기 + 설정 오류 알림. ready로 보지 않는다 |
 | `2xx`인데 본문에 있는 `musicId`·`audioRevision`·`sourceSha256`·`state`가 보낸 값·`ready`와 다름 | 연기 + 설정 오류 알림. 없는 필드는 검사하지 않는다(019 §2 등록 응답 형식 미정) |
 | `409 AUDIO_PROCESSING` | profile 저장 → 폴링(§7 6). profile이 없으면 연기. 폴링 뒤 PUT(§7 7)의 `409`는 연기 |
@@ -498,6 +499,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 5. AI가 `X-Request-Id` 없는 요청을 거절하지 않는다(017 미결정 9번, Slack 확인 4번). 거절하면 모든 등록이 설정 오류 연기에 머문다.
 6. 파일 크기 상한의 단위(10MB와 10MiB)가 AI와 같다(019 C11·C14). AI가 더 작게 잡으면 그 사이 크기의 파일이 `413` 연기에 머문다.
 7. AI가 실제 추론을 시작할 때 자기 동시 추론 수를 제한하는지, stale 판단 시간이 `ai-busy-hold` 이하인지 확인한다(019 §4·§5). Spring의 `ai_busy_until`은 stale 시간 안의 상한만 보장한다(§5).
+8. 019의 등록 응답 형식(profile·`state` 필수 여부)이 정해졌고 `AiAudioWire`가 그대로 검사한다. 지금은 형식이 미정이라 profile 없는 `2xx`도 `ACTIVE`로 본다(§8). NSU-103이 revision 2 이상을 만들기 전에는 반드시 좁힌다.
 
 **시연 전제: NSU-201 머지.** 시연 아티스트는 AI 추천을 켜고, 시연 곡은 AI 생성 음원을 실제로 업로드해 채운다. `DEMO_SEED` 곡은 등록하지 않는다. 동의 확인을 건너뛰는 설정은 만들지 않는다(2026-12-03 지휘 확인).
 
