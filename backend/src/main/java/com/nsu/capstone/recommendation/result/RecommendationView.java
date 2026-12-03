@@ -56,6 +56,22 @@ record RecommendationView(
         return new RecommendationView(saved.id(), saved.createdAt(), eventChanged, excludedCount, List.copyOf(items));
     }
 
+    /** 저장하지 않은 순위에 현재 값을 입힌다(02 §8.3). 보여 줄 수 없게 된 곡을 빼고 rank를 1부터 다시 매긴다. */
+    static List<Item> shown(Ranking ranking, CurrentFacts now) {
+        List<Item> items = new ArrayList<>();
+        for (RankedMusic ranked : ranking.entries()) {
+            if (isShowable(ranked.music().musicId(), now)) {
+                items.add(item(
+                        items.size() + 1,
+                        ranked.revision(),
+                        ranked.similarity(),
+                        ranked.music().passedConditions(),
+                        now));
+            }
+        }
+        return List.copyOf(items);
+    }
+
     /** 섭외하거나 들을 수 있는 곡만 남긴다(02 §4.2). 계정과 저작권 조건은 EligibilityFilter가 판정해 넘긴다. */
     private static boolean isShowable(UUID musicId, CurrentFacts now) {
         MusicFacts music = now.music().get(musicId);

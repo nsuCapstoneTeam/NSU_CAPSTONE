@@ -10,6 +10,7 @@ import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
+import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import com.nsu.capstone.trust.profile.domain.TrustProfile;
 import java.time.Duration;
 import java.time.Instant;
@@ -165,6 +166,37 @@ class RecommendationViewTest {
         trust.remove(artistOf(item));
 
         assertThatThrownBy(this::view).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void showsAnUnsavedRankingWithoutSongsNoLongerPassingAccountOrCopyrightAndRanksFromOne() {
+        StoredItem first = song("첫 곡", 91.5);
+        StoredItem second = song("둘째 곡", 80.25);
+        StoredItem third = song("셋째 곡", 70.0);
+        passed.remove(first.revision().musicId());
+        Ranking ranking = new Ranking("v1", List.of(ranked(first), ranked(second), ranked(third)));
+
+        List<RecommendationView.Item> shown =
+                RecommendationView.shown(ranking, new CurrentFacts(music, passed, profiles, trust, NOW));
+
+        assertThat(shown)
+                .extracting(
+                        RecommendationView.Item::rank,
+                        RecommendationView.Item::musicId,
+                        RecommendationView.Item::similarity,
+                        RecommendationView.Item::availability,
+                        RecommendationView.Item::passedConditions)
+                .containsExactly(
+                        tuple(1, second.revision().musicId(), 80.25, RecommendationView.Availability.AVAILABLE, PASSED),
+                        tuple(2, third.revision().musicId(), 70.0, RecommendationView.Availability.AVAILABLE, PASSED));
+    }
+
+    private RankedMusic ranked(StoredItem item) {
+        MusicRevision revision = item.revision();
+        return new RankedMusic(
+                new EligibleMusic(
+                        revision.musicId(), revision.audioRevision(), artistOf(item), item.passedConditions()),
+                item.similarity());
     }
 
     private RecommendationView view() {
