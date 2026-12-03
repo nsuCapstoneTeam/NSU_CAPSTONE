@@ -608,7 +608,11 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     private String generationLockKey() {
-        return "recommendation-lock:EVENT_GENERATION:" + partner.getId();
+        return generationLockKey(partner);
+    }
+
+    private static String generationLockKey(User requester) {
+        return "recommendation-lock:EVENT_GENERATION:" + requester.getId();
     }
 
     /** DB 기본 격리 수준이 {@code REPEATABLE READ}여도 잠금을 기다린 저장은 앞 저장이 커밋한 결과를 센다(ADR recommendation_generation/00 §4.2). */
@@ -996,6 +1000,35 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         generate(eventId).andExpect(status().isCreated());
 
         assertThat(AI.requests()).hasSize(2);
+    }
+
+    /** 권한과 행사 상태를 잠금보다 먼저 본다(02 §5.2). 거절은 걸려 있는 잠금을 건드리지 않는다. */
+    @Test
+    void answersWithThePermissionAndEventStateBeforeLookingAtTheLock() throws Exception {
+        String cancelled = registeredId(validBody());
+        cancelEvent(cancelled);
+        String open = registeredId(validBody());
+        User stranger = newUser(UserRole.EVENT_PARTNER, "stranger@example.com");
+        redis.opsForValue().set(generationLockKey(partner), "another-request", Duration.ofMinutes(1));
+        redis.opsForValue().set(generationLockKey(stranger), "another-request", Duration.ofMinutes(1));
+
+        generate(cancelled)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_CANCELLED"));
+        generateAs(stranger, open)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        generate(UUID.randomUUID().toString())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        // 행사 시작(11-06 18:00, Asia/Seoul) 1초 뒤
+        clock.set(Instant.parse("2026-11-06T09:00:01Z"));
+        generate(open)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_ALREADY_STARTED"));
+
+        assertThat(redis.opsForValue().get(generationLockKey(partner))).isEqualTo("another-request");
+        assertThat(redis.opsForValue().get(generationLockKey(stranger))).isEqualTo("another-request");
     }
 
     /** 계정별 한도는 권한 판정보다 먼저 센다(02 §5). */
