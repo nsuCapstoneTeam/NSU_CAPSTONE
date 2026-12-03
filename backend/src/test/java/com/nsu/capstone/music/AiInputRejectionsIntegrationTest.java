@@ -16,6 +16,8 @@ import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -102,6 +104,52 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
                         replacement.getValue(),
                         song.licenses().getFirst().key().getValue(),
                         certificate.getValue());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FAILED", "ACTIVE"})
+    void 처리_중이_아닌_revision을_거절하면_아무것도_바꾸지_않는다(String status) {
+        MusicTable.NewSong song = uploadedSong();
+        setRevisionStatus(song, 1, status);
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 1);
+
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:" + status);
+        assertNotDeleted(song.musicId());
+    }
+
+    @Test
+    void 없는_곡을_거절하면_NOT_APPLICABLE이다() {
+        assertThat(rejections.reject(UUID.randomUUID(), 1)).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
+    }
+
+    @Test
+    void 이미_삭제한_곡은_revision만_FAILED가_되고_NOT_APPLICABLE이다() {
+        MusicTable.NewSong song = uploadedSong();
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?",
+                song.musicId());
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 1);
+
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED");
+        assertThat(songRow(song.musicId())).containsEntry("audio_revision", 1L);
+        assertThat(store.deletes).isEmpty();
+    }
+
+    private void setRevisionStatus(MusicTable.NewSong song, long number, String status) {
+        jdbcTemplate.update(
+                "UPDATE music_audio_revisions SET processing_status = ? WHERE music_id = ? AND audio_revision = ?",
+                status,
+                song.musicId(),
+                number);
+    }
+
+    private void assertNotDeleted(UUID musicId) {
+        assertThat(songRow(musicId)).containsEntry("deleted_at", null).containsEntry("audio_revision", 1L);
+        assertThat(store.deletes).isEmpty();
     }
 
     /** 원본 교체(NSU-103)로 올라온 새 revision. 아직 그 경로가 없어 행을 직접 넣는다. */

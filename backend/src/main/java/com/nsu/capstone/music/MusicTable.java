@@ -89,17 +89,26 @@ class MusicTable {
                 .optional();
     }
 
-    /** 처리 중인 revision만 FAILED로 바꾼다. */
-    void markRevisionFailed(MusicTransactions.LockedMusicArtist artist, UUID musicId, long audioRevision) {
-        jdbc.sql("""
+    /** 처리 중인 revision만 FAILED로 바꾼다. 바꿨으면 true다. */
+    boolean markRevisionFailed(MusicTransactions.LockedMusicArtist artist, UUID musicId, long audioRevision) {
+        return jdbc.sql("""
                         UPDATE music_audio_revisions SET processing_status = 'FAILED'
                         WHERE music_id = :musicId AND artist_id = :artistId AND audio_revision = :revision
                             AND processing_status = 'PROCESSING'
                         """)
+                        .param("musicId", musicId)
+                        .param("artistId", artist.getArtistId())
+                        .param("revision", audioRevision)
+                        .update()
+                == 1;
+    }
+
+    boolean isDeleted(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("SELECT deleted_at IS NOT NULL FROM music WHERE id = :musicId AND artist_id = :artistId")
                 .param("musicId", musicId)
                 .param("artistId", artist.getArtistId())
-                .param("revision", audioRevision)
-                .update();
+                .query(Boolean.class)
+                .single();
     }
 
     /** AI 입력 거절로 곡을 삭제한다. 삭제로 올린 revision 번호에는 revision 행을 만들지 않는다. */

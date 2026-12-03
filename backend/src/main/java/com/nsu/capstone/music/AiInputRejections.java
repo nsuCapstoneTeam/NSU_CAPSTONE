@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +25,14 @@ class AiInputRejections {
 
     Outcome reject(UUID musicId, long audioRevision) {
         return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
-            MusicTransactions.LockedMusicArtist artist =
-                    scope.lockArtist(table.findArtistId(musicId).orElseThrow());
-            table.markRevisionFailed(artist, musicId, audioRevision);
+            Optional<UUID> owner = table.findArtistId(musicId);
+            if (owner.isEmpty()) {
+                return Outcome.NOT_APPLICABLE;
+            }
+            MusicTransactions.LockedMusicArtist artist = scope.lockArtist(owner.get());
+            if (!table.markRevisionFailed(artist, musicId, audioRevision) || table.isDeleted(artist, musicId)) {
+                return Outcome.NOT_APPLICABLE;
+            }
             table.deleteForRejectedInput(artist, musicId);
             table.findObjectKeys(artist, musicId).forEach(scope::deleteAfterCommit);
             return Outcome.DELETED;
