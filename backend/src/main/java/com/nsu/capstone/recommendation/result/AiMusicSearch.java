@@ -34,6 +34,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -50,6 +51,10 @@ class AiMusicSearch implements AutoCloseable {
 
     // shortcut: 100곡 응답은 수십 KB라 넉넉한 상수다, 응답의 details에 값이 생기면 다시 본다.
     private static final int MAX_BODY_BYTES = 1024 * 1024;
+
+    private static final JsonMapper RANKING_MAPPER = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .build();
 
     private final RestClient restClient;
     private final AiRetryPolicy retryPolicy;
@@ -349,7 +354,7 @@ class AiMusicSearch implements AutoCloseable {
 
     /** 필수 키가 없거나 타입이 다르면 계약 위반이다. Jackson의 기본 변환은 문자열 "3"도 숫자로 읽으므로 타입을 직접 확인한다. */
     private static WireResponse parse(byte[] body) {
-        JsonNode root = JsonMapper.shared().readTree(body);
+        JsonNode root = RANKING_MAPPER.readTree(body);
         List<WireResult> results = new ArrayList<>();
         for (JsonNode result : require(root.get("results"), JsonNode::isArray)) {
             results.add(new WireResult(

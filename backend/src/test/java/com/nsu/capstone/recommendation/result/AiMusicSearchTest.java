@@ -306,6 +306,8 @@ class AiMusicSearchTest {
                 "{\"resultVersion\":\"v1\",\"results\":[null]}",
                 "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":7,\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
                 "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"not-a-uuid\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
+                // 중복 키는 어느 값을 읽을지 정할 수 없다. 뒤의 값만 보면 정상인 응답이다.
+                "{\"resultVersion\":\"v0\",\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
                 // 보낸 곡과 같은 UUID라도 대문자 표기는 보낸 값이 아니다.
                 "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$S\",\"audioRevision\":3,\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
                 "{\"resultVersion\":\"v1\",\"results\":[{\"musicId\":\"%1$s\",\"audioRevision\":\"3\",\"rank\":1,\"musicSimilarity\":90,\"details\":null}]}",
