@@ -55,6 +55,10 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private static final String CHOSEN = """
             {"genres":["POP"],"mood":"ENERGETIC"}""";
 
+    /** 서버 협의 017의 AI 오류 본문 모양이다. */
+    private static final String RETRYABLE_ERROR = """
+            {"code":"MODEL_UNAVAILABLE","message":"Model is loading.","retryable":true,"requestId":"req-example"}""";
+
     @MockitoBean
     private MusicCatalog catalog;
 
@@ -294,6 +298,41 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
                     .contains(withProfile.stream().map(UUID::toString).toList());
             assertThat(request.body()).doesNotContain(withoutProfile.toString());
         });
+    }
+
+    @Test
+    void refusesWithoutCallingTheAiWhileTheKeyphraseMappingIsUnverified() throws Exception {
+        song(artistWithProfile("노을밴드"), "첫 곡");
+
+        search(CHOSEN)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).isEmpty();
+    }
+
+    @Test
+    void answersUnavailableWhenTheAiFailsAfterARetry() throws Exception {
+        song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(503, RETRYABLE_ERROR);
+
+        search(CHOSEN)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).hasSize(2);
+    }
+
+    @Test
+    void answersTimeoutWhenTheAiDoesNotAnswer() throws Exception {
+        song(artistWithProfile("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.reply(exchange -> FakeAiServer.stall());
+
+        search(CHOSEN)
+                .andExpect(status().isGatewayTimeout())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_TIMEOUT"));
     }
 
     private static String limitKey(User user) {
