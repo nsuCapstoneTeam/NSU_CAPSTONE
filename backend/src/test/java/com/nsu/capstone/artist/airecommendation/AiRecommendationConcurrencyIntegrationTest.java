@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.airecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -62,6 +63,134 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
         assertThat(revisionRows(artist)).isZero();
     }
 
+    @Test
+    void aTurnOffThatCannotLockTheAccountInThreeSecondsIsBusyAndWritesNothing() throws Exception {
+        try (HeldLock lock = new HeldLock(updateAccount("status = status"))) {
+            Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+            awaitLockWait("FOR SHARE");
+
+            assertThat(delete).succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
+            assertBusy(delete.get());
+        }
+
+        assertThat(revisionRows(artist)).isZero();
+    }
+
+    @Test
+    void aTurnOnWaitingOnAWithdrawalIsRefusedAfterItCommits() throws Exception {
+        try (HeldLock withdrawal = new HeldLock(updateAccount("status = 'WITHDRAWN'"))) {
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            awaitLockWait("FOR SHARE");
+
+            withdrawal.commit();
+
+            put.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        }
+
+        assertThat(consentRows(artist)).isZero();
+    }
+
+    /** 탈퇴는 unique 칸(email)까지 바꾼다. 첫 끄기가 users 행보다 revision 행을 먼저 만들면 교착이나 남는 행이 생긴다. */
+    @Test
+    void aFirstTurnOffWaitingOnAWithdrawalWritesNothing() throws Exception {
+        try (HeldLock withdrawal = new HeldLock(withdrawArtist())) {
+            Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+            awaitLockWait("FOR SHARE");
+
+            withdrawal.commit();
+
+            delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+        }
+
+        assertThat(revisionRows(artist)).isZero();
+    }
+
+    @Test
+    void aWithdrawalWaitingOnAFirstTurnOffFinishesWithoutDeadlock() throws Exception {
+        try (HeldLock setting = new HeldLock(lockSetting())) {
+            Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+            awaitLockWait("pg_advisory_xact_lock");
+            Future<Integer> withdrawal = executor.submit(() -> jdbcTemplate.update(withdrawArtist()));
+            awaitLockWait("WITHDRAWN");
+
+            setting.commit();
+
+            delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+            assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void twoFirstTurnOnsLeaveOneConsent() throws Exception {
+        try (HeldLock setting = new HeldLock(lockSetting())) {
+            Future<ResultActions> first = executor.submit(() -> turnOn(artist, "v1", 0));
+            Future<ResultActions> second = executor.submit(() -> turnOn(artist, "v1", 0));
+            awaitLockWaits("pg_advisory_xact_lock", 2);
+
+            setting.commit();
+
+            first.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isOk());
+            second.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.revision").value(1));
+        }
+
+        assertThat(consentRows(artist)).isEqualTo(1);
+    }
+
+    @Test
+    void aTurnOffQueuedBehindATurnOnLeavesTheSettingOff() throws Exception {
+        try (HeldLock setting = new HeldLock(lockSetting())) {
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            awaitLockWaits("pg_advisory_xact_lock", 1);
+            Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+            awaitLockWaits("pg_advisory_xact_lock", 2);
+
+            setting.commit();
+
+            put.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.isTurnedOn").value(true));
+            delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+        }
+
+        getSetting(artist).andExpect(content().json("""
+                {"isTurnedOn": false, "revision": 2}
+                """));
+        assertThat(consentRows(artist)).isEqualTo(1);
+    }
+
+    /** 꺼진 상태에서 늦게 도착한 켜기가 그 사이의 끄기를 뒤집지 않는다. */
+    @Test
+    void aTurnOnQueuedBehindATurnOffIsRefusedAsStale() throws Exception {
+        try (HeldLock setting = new HeldLock(lockSetting())) {
+            Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+            awaitLockWaits("pg_advisory_xact_lock", 1);
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            awaitLockWaits("pg_advisory_xact_lock", 2);
+
+            setting.commit();
+
+            delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+            put.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("AI_RECOMMENDATION_STATE_CHANGED"));
+        }
+
+        assertThat(consentRows(artist)).isZero();
+    }
+
+    private String lockSetting() {
+        return "SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || '" + artist.getId()
+                + "'::uuid, 0))";
+    }
+
+    private String withdrawArtist() {
+        return updateAccount("status = 'WITHDRAWN', email = 'withdrawn@example.invalid'");
+    }
+
     private String updateAccount(String assignment) {
         return "UPDATE users SET " + assignment + " WHERE id = '" + artist.getId() + "'";
     }
@@ -74,13 +203,17 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
 
     /** 이 문장 조각을 가진 연결이 잠금을 기다리는 상태가 될 때까지 기다린다. 잠깐 자는 것으로 순서를 가정하지 않는다. */
     private void awaitLockWait(String queryFragment) throws InterruptedException {
+        awaitLockWaits(queryFragment, 1);
+    }
+
+    private void awaitLockWaits(String queryFragment, int count) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
         while (System.nanoTime() < deadline) {
             Long waiting = jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
                     Long.class,
                     "%" + queryFragment + "%");
-            if (waiting != null && waiting > 0) {
+            if (waiting != null && waiting >= count) {
                 return;
             }
             Thread.sleep(20);
