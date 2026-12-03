@@ -1,5 +1,6 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.trust.profile.domain.TrustProfile;
 import java.time.Duration;
@@ -40,17 +41,18 @@ record RecommendationView(
         MUSIC_REVISED
     }
 
-    /** 저장 결과에 현재 값을 입힌다(02 §4). */
-    static RecommendationView of(StoredResult saved, CurrentFacts now) {
+    /** 저장 결과에 현재 값을 입힌다(02 §4). currentFingerprint는 행사가 삭제됐으면 비어 있다. */
+    static RecommendationView of(StoredResult saved, Optional<EventFingerprint> currentFingerprint, CurrentFacts now) {
         List<Item> items = new ArrayList<>();
         for (StoredItem stored : saved.items()) {
             if (isShowable(stored.revision().musicId(), now)) {
-                items.add(item(items.size() + 1, stored, now));
+                items.add(
+                        item(items.size() + 1, stored.revision(), stored.similarity(), stored.passedConditions(), now));
             }
         }
         int excludedCount = saved.items().size() - items.size();
         // 삭제된 행사는 현재 지문이 없어 바뀐 것으로 본다.
-        boolean eventChanged = !now.eventFingerprint().equals(Optional.of(saved.fingerprint()));
+        boolean eventChanged = !currentFingerprint.equals(Optional.of(saved.fingerprint()));
         return new RecommendationView(saved.id(), saved.createdAt(), eventChanged, excludedCount, List.copyOf(items));
     }
 
@@ -76,8 +78,13 @@ record RecommendationView(
         return now.isBefore(music.artistActivatedAt().plus(NEW_ARTIST_PERIOD));
     }
 
-    private static Item item(int rank, StoredItem stored, CurrentFacts now) {
-        MusicFacts music = now.music().get(stored.revision().musicId());
+    private static Item item(
+            int rank,
+            MusicRevision revision,
+            double similarity,
+            List<EligibilityCondition> passedConditions,
+            CurrentFacts now) {
+        MusicFacts music = now.music().get(revision.musicId());
         TrustProfile trust = now.trust().get(music.artistId());
         if (trust == null) {
             throw new IllegalStateException("Trust Profile이 없는 아티스트의 곡이 있다: artistId " + music.artistId());
@@ -89,10 +96,10 @@ record RecommendationView(
                 music.artistId(),
                 now.profiles().get(music.artistId()).name(),
                 isNewArtist(music, now.now()),
-                availability(stored.revision(), music),
-                stored.similarity(),
-                ReasonTemplates.reasons(stored.passedConditions()),
-                stored.passedConditions(),
+                availability(revision, music),
+                similarity,
+                ReasonTemplates.reasons(passedConditions),
+                passedConditions,
                 trust);
     }
 }

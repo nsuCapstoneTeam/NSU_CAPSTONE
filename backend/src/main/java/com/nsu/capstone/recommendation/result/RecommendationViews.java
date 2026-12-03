@@ -41,15 +41,18 @@ class RecommendationViews {
     /** 현재 값을 한 스냅숏에서 읽는다. 따로 읽으면 어느 시점에도 보여 줄 수 없던 곡이 남을 수 있다. */
     RecommendationView assemble(StoredResult saved, UUID callerId) {
         return readOnlySnapshot(transactions)
-                .execute(status -> RecommendationView.of(saved, currentFacts(saved, callerId)));
+                .execute(status -> RecommendationView.of(
+                        saved,
+                        eventInputs.currentFingerprint(saved.eventId(), callerId),
+                        currentFacts(saved.items().stream()
+                                .map(item -> item.revision().musicId())
+                                .toList())));
     }
 
-    private CurrentFacts currentFacts(StoredResult saved, UUID callerId) {
-        Map<UUID, MusicFacts> music = catalog.facts(
-                saved.items().stream().map(item -> item.revision().musicId()).toList());
+    private CurrentFacts currentFacts(Collection<UUID> musicIds) {
+        Map<UUID, MusicFacts> music = catalog.facts(musicIds);
         Set<UUID> artistIds = music.values().stream().map(MusicFacts::artistId).collect(Collectors.toSet());
         return new CurrentFacts(
-                eventInputs.currentFingerprint(saved.eventId(), callerId),
                 music,
                 accountAndCopyrightPassed(music.values()),
                 artistProfiles.findByArtistIds(artistIds),

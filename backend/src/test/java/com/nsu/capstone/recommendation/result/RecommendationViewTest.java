@@ -180,7 +180,7 @@ class RecommendationViewTest {
                 FINGERPRINT,
                 1,
                 List.copyOf(items));
-        return RecommendationView.of(saved, new CurrentFacts(current, music, passed, profiles, trust, NOW));
+        return RecommendationView.of(saved, current, new CurrentFacts(music, passed, profiles, trust, NOW));
     }
 
     /** 저장한 곡 하나와, 지금도 그대로 보여 줄 수 있는 현재 값을 만든다. */
