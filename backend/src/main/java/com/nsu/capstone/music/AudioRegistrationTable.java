@@ -89,6 +89,49 @@ class AudioRegistrationTable {
                 .update();
     }
 
+    /** 이 점유가 아직 이 작업자의 것인지 행을 잠그고 본다. 점유 upsert와 줄을 선다. */
+    boolean lockOwned(ClaimedRevision claimed) {
+        return jdbc.sql("""
+                SELECT 1 FROM music_audio_registrations
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                FOR UPDATE
+                """)
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** revision이 ACTIVE가 된 트랜잭션에서 부른다. {@link #lockOwned}로 잠근 행만 바꾼다. */
+    void markActive(ClaimedRevision claimed, Optional<Sha256> profile) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET generation_profile_sha256 = decode(CAST(:profile AS text), 'hex'), attempts = 0,
+                    lease_token = NULL, lease_until = NULL, ai_busy_until = NULL, next_attempt_at = now(),
+                    updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision
+                """)
+                .param("profile", profile.map(Sha256::hex).orElse(null))
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .update();
+    }
+
+    /** revision이 FAILED가 된 트랜잭션에서 부른다. {@link #lockOwned}로 잠근 행만 바꾼다. */
+    void markFailed(ClaimedRevision claimed) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET lease_token = NULL, lease_until = NULL, ai_busy_until = NULL, next_attempt_at = now(),
+                    updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision
+                """)
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .update();
+    }
+
     private int inUse() {
         return jdbc.sql("""
                 SELECT count(*)

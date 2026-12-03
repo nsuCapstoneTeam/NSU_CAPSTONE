@@ -398,3 +398,4 @@ src/main/java/com/nsu/capstone/music/AudioRegistrationTable.java
 src/main/java/com/nsu/capstone/music/ClaimedRevision.java
 src/main/java/com/nsu/capstone/music/RegistrationSendGate.java
 src/main/java/com/nsu/capstone/music/RevisionRef.java
+src/main/java/com/nsu/capstone/music/RevisionTransitions.java

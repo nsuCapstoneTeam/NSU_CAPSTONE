@@ -1,0 +1,139 @@
+package com.nsu.capstone.music;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/** AI 등록의 상태 전이와 점유 토큰 펜싱(ADR music_upload/06 §10) */
+class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
+
+    private static final Sha256 PROFILE = new Sha256("cd".repeat(32));
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private MusicTransactions transactions;
+
+    @Autowired
+    private MusicTable songs;
+
+    @Autowired
+    private MusicRequestSlots slots;
+
+    private UUID artistId;
+
+    private UUID musicId;
+
+    private AudioRegistrationTable attempts;
+
+    private RevisionTransitions transitions;
+
+    @BeforeEach
+    void createSong() {
+        artistId =
+                newUser(UserRole.ARTIST, "registration-transition@example.com").getId();
+        musicId = RegistrationFixtures.processingSong(jdbcTemplate, artistId);
+        String eligible = new RegistrationSendGate(
+                        jdbc,
+                        new RegistrationSendGate.Budgets(
+                                Duration.ofSeconds(1),
+                                Duration.ofSeconds(1),
+                                Duration.ofSeconds(1),
+                                Duration.ofSeconds(1)),
+                        "SELECT id FROM users")
+                .eligibleSql();
+        attempts = new AudioRegistrationTable(
+                jdbc,
+                transactionManager,
+                eligible,
+                1,
+                Duration.ofMinutes(10),
+                Duration.ofMinutes(1),
+                Duration.ofHours(1));
+        transitions = new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3));
+    }
+
+    @Test
+    void activate는_revision을_ACTIVE로_바꾸고_확정한_profile을_남기며_점유와_AI_처리_중_기한을_지운다() {
+        ClaimedRevision claimed = claim();
+        setAttempt("attempts = 3, ai_busy_until = now() + interval '5 minutes', "
+                + "generation_profile_sha256 = decode(repeat('ee', 32), 'hex')");
+
+        RevisionTransitions.Outcome outcome = transitions.activate(claimed, Optional.of(PROFILE));
+
+        assertThat(outcome).isEqualTo(RevisionTransitions.Outcome.APPLIED);
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(attempt())
+                .containsEntry("attempts", 0)
+                .containsEntry("lease_token", null)
+                .containsEntry("ai_busy_until", null)
+                .containsEntry("profile", PROFILE.hex())
+                .containsEntry("due", true);
+    }
+
+    private ClaimedRevision claim() {
+        return attempts.claim(1).getFirst();
+    }
+
+    private String status() {
+        return jdbcTemplate.queryForObject(
+                "SELECT processing_status FROM music_audio_revisions WHERE music_id = ?", String.class, musicId);
+    }
+
+    private Map<String, Object> attempt() {
+        return jdbcTemplate.queryForMap("""
+                SELECT attempts, lease_token, ai_busy_until, encode(generation_profile_sha256, 'hex') AS profile,
+                    next_attempt_at <= now() AS due
+                FROM music_audio_registrations WHERE music_id = ?
+                """, musicId);
+    }
+
+    private void setAttempt(String assignments) {
+        jdbcTemplate.update("UPDATE music_audio_registrations SET " + assignments + " WHERE music_id = ?", musicId);
+    }
+
+    @Test
+    void 만료된_점유를_넘겨받은_뒤_옛_작업자의_fail은_아무것도_바꾸지_않고_새_작업자의_fail만_적용된다() {
+        ClaimedRevision old = claim();
+        setAttempt("lease_until = now() - interval '1 second'");
+        ClaimedRevision current = claim();
+
+        assertThat(transitions.fail(old)).isEqualTo(RevisionTransitions.Outcome.LEASE_LOST);
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("lease_token", current.leaseToken());
+
+        setAttempt("ai_busy_until = now() + interval '5 minutes'");
+        assertThat(transitions.fail(current)).isEqualTo(RevisionTransitions.Outcome.APPLIED);
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(attempt()).containsEntry("lease_token", null).containsEntry("ai_busy_until", null);
+    }
+
+    @Test
+    void 지운_곡의_전이는_상태를_두고_점유만_푼다() {
+        ClaimedRevision claimed = claim();
+        setAttempt("attempts = 2");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", musicId);
+
+        assertThat(transitions.activate(claimed, Optional.of(PROFILE)))
+                .isEqualTo(RevisionTransitions.Outcome.NOT_APPLICABLE);
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt())
+                .containsEntry("lease_token", null)
+                .containsEntry("attempts", 2)
+                .containsEntry("profile", null);
+    }
+}
