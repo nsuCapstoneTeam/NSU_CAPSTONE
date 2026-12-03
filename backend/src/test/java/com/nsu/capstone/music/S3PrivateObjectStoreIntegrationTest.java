@@ -81,6 +81,19 @@ class S3PrivateObjectStoreIntegrationTest {
     }
 
     @Test
+    void 버전_관리를_멈춘_버킷으로_저장소를_켜면_뜨지_않는다() {
+        String bucket = bucketWithVersioning(BucketVersioningStatus.SUSPENDED);
+
+        storageOn(bucket)
+                .run(context -> assertThat(context).hasFailed().getFailure().hasMessageContaining("Suspended"));
+    }
+
+    @Test
+    void 버전_관리를_켠_적이_없는_버킷이면_뜬다() {
+        storageOn(BUCKET).run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
     void 새_키에_내용과_Content_Type으로_저장한다() {
         byte[] content = "original".getBytes(UTF_8);
         ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
