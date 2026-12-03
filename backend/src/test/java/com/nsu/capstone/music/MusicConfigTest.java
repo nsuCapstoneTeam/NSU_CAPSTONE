@@ -192,6 +192,23 @@ class MusicConfigTest {
                         .hasMessageContaining("music.audio.max-duration"));
     }
 
+    /** 하한이 상한보다 길면 모든 업로드가 길이 검사에서 거절된다. */
+    @Test
+    void 길이_하한이_상한보다_길면_뜨지_않고_같으면_뜬다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.audio.min-duration=PT58S", "music.audio.max-duration=PT58S")
+                .run(context -> assertThat(context).hasNotFailed());
+        releaseRunner()
+                .withPropertyValues("music.audio.min-duration=PT60S", "music.audio.max-duration=PT56S")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("music.audio.min-duration")
+                        .hasMessageContaining("music.audio.max-duration"));
+    }
+
     @Test
     void AI_거절_곡의_자동_삭제를_끄면_길이_설정이_AI_범위_밖이어도_뜬다() throws Exception {
         releaseRunner()

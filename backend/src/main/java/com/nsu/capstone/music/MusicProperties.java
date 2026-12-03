@@ -166,7 +166,15 @@ record MusicProperties(
         }
     }
 
-    record Audio(Duration minDuration, Duration maxDuration, DataSize maxId3v2Size) {}
+    record Audio(Duration minDuration, Duration maxDuration, DataSize maxId3v2Size) {
+
+        Audio {
+            // 뒤집힌 범위로 뜨면 모든 업로드가 길이 검사에서 거절된다
+            if (minDuration.compareTo(maxDuration) > 0) {
+                throw new IllegalStateException("music.audio.min-duration은 music.audio.max-duration보다 길 수 없다");
+            }
+        }
+    }
 
     /** AI가 입력을 거절한 곡의 처리(ADR music_upload/05) */
     record AiRejection(boolean deleteEnabled, Duration period) {
