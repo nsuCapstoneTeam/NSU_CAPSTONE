@@ -234,18 +234,17 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 4. `INSERT … ON CONFLICT (music_id, audio_revision) DO UPDATE … WHERE lease_until IS NULL OR lease_until < now()`로 점유한다. 새 `lease_token`, `lease_until = now() + lease`. 새 행이면 `created_at = now()`, `attempts = 0`이다.
 5. 같은 트랜잭션에서 `artist_id`, `object_key`, `sha256`, `size_bytes`, 저장된 profile을 읽어 `ClaimedRevision`으로 돌려준다.
 
-- **전역 AI 동시 처리 = AI가 처리 중일 수 있는 revision 수다.** Spring이 점유를 풀어도 AI는 PUT을 계속 처리할 수 있다(서버 협의 004). 그래서 `ai_busy_until`을 PUT을 **보내기 전에** 쓴다. 규칙은 셋이다.
+- **전역 AI 동시 처리 = AI가 처리 중일 수 있는 revision 수다.** Spring이 점유를 풀어도 AI는 PUT을 계속 처리할 수 있다(서버 협의 004). 그래서 `ai_busy_until`을 PUT을 **보내기 전에** 쓴다. 규칙은 넷이다.
 
   | 언제 | `ai_busy_until` |
   |---|---|
-  | 언제 | `ai_busy_until` |
-  |---|---|
-  | PUT 게이트(§6, PUT을 보내기 직전의 같은 문장) | `GREATEST(COALESCE(ai_busy_until, now()), now() + register callBudget + ai-busy-hold)` |
+  | PUT 게이트(§6, PUT을 보내기 직전의 같은 문장) | `GREATEST(COALESCE(ai_busy_until, now()), now() + register callBudget + ai-busy-hold)`. 갱신 직전 값(`prev`)과 쓴 값(`marked`)을 함께 돌려받아 그 시도의 메모리에 둔다 |
+  | **이번 PUT이 처리 전에 거절됐다는 답**: 이번 PUT의 `4xx` 중 `409 AUDIO_PROCESSING`을 뺀 것(`400`·`401`·`403`·`404`·`413`·`415`·`422`·`429`) | `UPDATE … SET ai_busy_until = :prev WHERE pk AND lease_token = :token AND ai_busy_until = :marked`로 게이트 직전 값까지 되돌린다. 0행이면(그 사이 늘었거나 점유를 잃음) 그대로 둔다 |
   | GET `processing`, PUT `409 AUDIO_PROCESSING` | `GREATEST(ai_busy_until, now() + ai-busy-hold)`로 늘린다 |
   | **그 revision의 처리가 끝났다는 답**: PUT `2xx`(ready), 확인된 GET `ready`·`failed`·`deleted`(profile 지정 + `sourceSha256` 일치), revision이 `PROCESSING`을 떠나는 전이 | `NULL` |
-  | 그 밖 모두(요청 하나만 거절한 `4xx`, `422`, `404`, timeout, 보낸 뒤 끊김, `429`, `5xx`, GET 전송 실패, 게이트 차단, 해제) | 그대로 둔다. 시각이 지나면 저절로 풀린다 |
+  | 그 밖 모두(timeout, 보낸 뒤 끊김, `5xx`, GET 전송 실패, GET `404`·`4xx`, 게이트 차단, 해제) | 그대로 둔다. 시각이 지나면 저절로 풀린다 |
 
-  - **원칙(일반화)**: `ai_busy_until`은 요청이 아니라 revision의 처리 상태를 나타낸다. 그래서 줄이거나 지우는 것은 그 revision의 처리가 끝났다는 답뿐이다. 요청 하나에 대한 거절(예: 첫 PUT이 timeout된 뒤 재전송만 `401`)은 먼저 보낸 PUT의 처리에 대해 아무것도 말하지 않으므로 표시를 바꾸지 않는다. 앞 리뷰에서 같은 종류의 지적(점유를 푼 뒤 추론이 계속됨)이 두 번 나와, 개별 응답을 고치지 않고 이 원칙 하나로 바꿨다.
+  - **원칙(일반화)**: `ai_busy_until`은 요청이 아니라 revision의 처리 상태를 나타낸다. 그래서 지우는 것은 그 revision의 처리가 끝났다는 답뿐이다. 요청 하나에 대한 거절은 지우지 않고, 그 요청이 더한 몫만 거둔다. 게이트 직전 값(`prev`)으로 되돌리므로, 첫 PUT이 timeout된 뒤 재전송만 `401`이면 첫 PUT이 남긴 기한이 그대로 남고, 첫 PUT이 바로 `413`이면 표시가 게이트 전(`NULL`)으로 돌아가 다른 곡이 다음 tick에 자리를 얻는다. 되돌리기는 `ai_busy_until = :marked`일 때만이라 그 사이 GET `processing`이 늘린 기한을 줄이지 않는다. 되돌리기 전에 서버가 죽으면 표시는 기한까지 남는다(한 번, 기한이 있다). 앞 리뷰에서 같은 종류의 지적(점유를 푼 뒤 추론이 계속됨)이 두 번 나와, 개별 응답을 고치지 않고 이 원칙 하나로 바꿨다. 이어 나온 지적(거절된 곡이 자리를 계속 잡음)은 같은 원칙의 반대쪽("이번 요청이 더한 몫")으로 막았다.
   - **시작 시각**: AI는 우리 요청 연결이 열려 있는 동안에만 원본을 받을 수 있다. 연결은 늦어도 게이트 + register `callBudget`에 닫힌다. 그래서 AI가 처리를 시작할 수 있는 마지막 시각에서부터 `ai-busy-hold`를 잰다. 수신이 30초 늦어도 hold는 그만큼 뒤로 밀려 있다.
   - PUT 직후 서버가 죽거나 `shutdownNow`로 끊겨도 이미 `ai_busy_until`이 써 있다. 따로 세는 카운터가 없다.
 - `ai-busy-hold`는 019 §4의 AI stale 판단(5분) 이상이다. 처리 시작 뒤 그보다 오래 걸리는 추론은 AI가 stale로 보고 다음 PUT이 넘겨받는다. **경계**: Spring 쪽 보장은 "AI가 처리를 시작한 뒤 stale 시간 안에서 동시 추론 ≤ `max-in-flight`"다. 그보다 긴 추론과 AI 내부 큐는 AI 자체의 동시 추론 상한이 막아야 하고, 켜기 전에 확인한다(§15 7).
@@ -282,7 +281,7 @@ SELECT 1
    AND m.artist_id IN (<ENABLED_ARTISTS>)
 ```
 
-- PUT 직전에는 같은 조건을 `UPDATE music_audio_registrations g SET ai_busy_until = GREATEST(COALESCE(g.ai_busy_until, now()), now() + :hold) FROM music m JOIN music_audio_revisions r … WHERE <위 조건> RETURNING 1` 한 문장(autocommit)으로 본다. 확인과 "AI가 처리 중일 수 있음" 표시가 한 문장이라, 표시 없이 나간 PUT이 없다. 여전히 문장 하나라 NSU-201 결정 12("두 SELECT로 나누지 않는다")를 지킨다. GET과 창구 직전은 위 SELECT다.
+- PUT 직전에는 같은 조건을 `WITH prev AS (SELECT g.ai_busy_until FROM music_audio_registrations g … WHERE <위 조건> FOR UPDATE OF g) UPDATE music_audio_registrations g SET ai_busy_until = GREATEST(COALESCE(g.ai_busy_until, now()), now() + :registerCallBudget + :hold) FROM prev WHERE g.pk = … RETURNING prev.ai_busy_until AS prev, g.ai_busy_until AS marked` 한 문장(autocommit)으로 본다. 돌려받은 `prev`·`marked`는 PUT이 처리 전에 거절됐을 때 되돌리기에 쓴다(§5). 확인과 "AI가 처리 중일 수 있음" 표시가 한 문장이라, 표시 없이 나간 PUT이 없다. 여전히 문장 하나라 NSU-201 결정 12("두 SELECT로 나누지 않는다")를 지킨다. GET과 창구 직전은 위 SELECT다.
 - 위 WHERE에서 `g.lease_token = :token`, `g.lease_until`, `:musicId`·`:audioRevision` 조건을 뺀 나머지가 자격 조각 `ELIGIBLE`이다. `ELIGIBLE`과 그 안의 동의 조각 `ENABLED_ARTISTS`는 `RegistrationSendGate`의 상수다. 게이트, 점유 SQL(§5), stuck SQL(§14)이 같은 `ELIGIBLE`을 붙여 쓴다. 조건 목록을 손으로 두 번 맞추지 않는다. 그래서 `DEMO_SEED`·삭제·중단 곡은 점유되지 않고, 점유 → 차단 → 해제가 tick마다 되풀이되지 않는다.
 - NSU-201이 먼저 머지됐으면 상수는 `SELECT artist_id FROM ai_recommendation_enabled_artists`다. 뷰가 계정 `ACTIVE`·역할 `ARTIST`·유효한 동의·쓸 수 있는 곡 1개 이상을 본다.
 - PR-B가 먼저 머지되면 상수는 fail-closed 조각 `SELECT NULL::uuid WHERE false`다. 아무것도 보내지 않는다. **두 PR 중 나중에 머지되는 쪽이** 상수를 뷰로 바꾸고 NSU-201 결정 12의 인수 기준 넷을 통합 테스트로 둔다(§19). 그래서 fail-closed 조각이 남은 채 켜지지 않는다.
@@ -559,7 +558,8 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | AI 처리 중 구간 | `max-in-flight=1`: 곡 A의 PUT이 stub에 닿은 뒤 응답만 timeout되고 RECOVERY GET도 실패하면, `ai-busy-hold` 동안 곡 B는 PUT 0회다. A 자신은 그동안에도 다시 점유돼 GET할 수 있다. hold가 지나거나 A가 끝난 답을 받으면 B를 보낸다. PUT을 보낸 직후 작업 스레드를 멈춰(해제 없음) 점유가 만료돼도 hold 동안 B는 PUT 0회다. `max-in-flight=2`: busy인 A와 새 곡 B를 한 tick에 함께 점유하고, 세 번째 곡 C는 고르지 않는다 |
 | 대기 순서 | A의 아티스트 잠금을 테스트가 계속 잡아 A가 `NOT_COUNTED`로 돌아와도, 더 늦게 올린 다른 아티스트의 곡 B가 다음 tick에 점유된다. 한 번도 점유되지 못한 곡도 업로드 30분 뒤 등록 지연에 한 번 센다 |
 | 남은 점유 시간 | `lease_until`이 `callBudget`보다 적게 남으면 그 호출은 0회이고 `NOT_COUNTED` 해제다. `deadline-margin = lease` 같은 설정은 기동에 실패한다 |
-| 재전송 거절 | `max-in-flight=1`: 곡 A의 첫 PUT이 timeout되고 profile 없는 재전송만 `401`이면 `ai_busy_until`이 남아 hold 동안 곡 B의 PUT은 0회다 |
+| 재전송 거절 | `max-in-flight=1`: 곡 A의 첫 PUT이 timeout되고 profile 없는 재전송만 `401`이면 첫 PUT이 남긴 `ai_busy_until`이 남아 그 기한까지 곡 B의 PUT은 0회다 |
+| 거절된 곡이 자리 잡기 | `max-in-flight=1`, `backoff.max=5m`: 곡 A의 PUT이 매번 바로 `413`이면 `ai_busy_until`이 게이트 전 값으로 돌아가고, 곡 B는 A의 첫 거절 뒤 다음 tick에 점유돼 등록된다. GET `processing`이 늘린 뒤의 되돌리기는 0행이다 |
 | 늦은 수신 | stub이 본문을 30초 늦게 받고 응답 전에 timeout, 상태 조회도 실패하면 B의 첫 PUT은 A 게이트 + register `callBudget` + hold 뒤다 |
 | 판정 기록 전 종료 | profile 없는 첫 PUT이 `422 INVALID_AUDIO_INPUT`을 받은 직후 작업을 멈추면, 다음 시도는 같은 원본 PUT 1번 뒤 `FAILED`(창구)이고 그 뒤 PUT은 0회다 |
 | 등록 지연 상한 | 알린 곡 1,000개가 있어도 등록 지연 문장의 입력은 새 곡뿐이고 100건 이하다. 이 문장이 실패해도 같은 tick의 점유는 된다 |
