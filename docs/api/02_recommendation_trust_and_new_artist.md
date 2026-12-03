@@ -2,7 +2,7 @@
 
 추천 API의 경로·권한·저장과 다시 보기, 추천 결과(최대 100곡) 응답의 틀, 곡별 `matching`·`eligibility`·`trustProfile`, 장애·동시 요청 응답의 계약이다.
 
-- 구현 이슈: NSU-48·NSU-63 (Spring↔AI 연동), NSU-70 (Trust Profile 조합), NSU-86·87·88·89 (다시 보기·재생·생성 제한·업로드 검사), NSUAI-28 (옛 NSU-16, AI 팀으로 이동)
+- 구현 이슈: NSU-48·NSU-63 (Spring↔AI 연동), NSU-122 (검색창 즉시 추천), NSU-70 (Trust Profile 조합), NSU-86·87·88·89 (다시 보기·재생·생성 제한·업로드 검사), NSUAI-28 (옛 NSU-16, AI 팀으로 이동)
 - 관련 이슈: NSU-28, NSU-90 (화면), NSU-71 (취소), NSUAI-9, NSUAI-10, NSUAI-12, NSUAI-15, NSUAI-16, NSUAI-25
 - 요구사항: SSOT v1.16(2026-10-18 문서 전체 최종 승인) `AI-MATCH-050`·`051`·`052`·`053`·`054`, `AI-031`·`AI-034`, `STORAGE-103`, `SEC-119`, `TRUST-151`·`153`. `AI-MATCH-155`는 v1.9에서 폐지했다. §2.5의 업로드 길이와 권리 신고 때 재생 차단은 SSOT v1.17(2026-11-05 승인) `AI-033`·`RIGHTS-161`을 따른다. 검색 문구(§1.0)와 지문(§4.3)은 SSOT v1.17 `AI-MATCH-050`·`EVT-042`를 따른다
 - 서버 협의(Linear): [012. CLAP 음악 유사도 기반 곡 추천 흐름](https://linear.app/nsu-capstone/document/012-clap-음악-유사도-기반-곡-추천-흐름-c7c809f92cba)(Accepted, 2026-10-10), [014. 추천 생성 잠금·재생 동의 확인·행사 snapshot](https://linear.app/nsu-capstone/document/014-추천-생성-잠금재생-동의-확인행사-snapshot-f9e2dfcf426f)(Accepted, 2026-10-15), [016. Spring canonical 검색 입력 생성 및 AI 입력 책임 분리](https://linear.app/nsu-capstone/document/016-spring-canonical-검색-입력-생성-및-ai-입력-책임-분리-29ac49c33ada)(Accepted, 2026-11-05), [017. Spring canonical 검색 입력 기반 AI Recommend Server 요청·응답 계약](https://linear.app/nsu-capstone/document/017-spring-canonical-검색-입력-기반-ai-recommend-server-요청응답-계약-f96a57425124)(Accepted, 2026-11-10), [007. 추천 단위는 곡](https://linear.app/nsu-capstone/document/007-추천-단위는-곡-69137a45b2c6), [010. AI 곡 검색 실패·시간 초과 시 추천 API 응답](https://linear.app/nsu-capstone/document/010-ai-곡-검색-실패시간-초과-시-추천-api-응답-46a63dece138)
@@ -22,6 +22,7 @@
 | `recommendations[]` 원소의 틀, `matching`, `eligibility`, `isNewArtist`, `availability`(§2·§3) | `matching.details`의 하위 필드(위 AI 문서가 나온 뒤 정함), `artist.profileImageUrl`의 URL 형식 |
 | 저장하는 값, 다시 볼 때 계산하는 값과 빼는 곡(§4) | |
 | 곡 재생 주소 API와 요청 제한(§2.5) | |
+| 검색창 즉시 추천의 경로·입력·응답·오류·요청 한도(§8) | |
 | 장애·동시 요청 응답(§5) | timeout 값과 재시도를 포함한 전체 시간 한도(서버 협의 010, 측정 뒤 정함), AI가 처리하는 최대 후보 곡 수(AI가 공개) |
 
 > **결정 근거:** 메인 SSOT v1.9·v1.12는 2026-10-07 승인됐다. 2026-10-08 김동엽이 AI 질문 1~8의 답안을 확정했고, 영향받는 요구사항은 v1.13으로 반영했다. [질문 스레드](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1791363821671779)의 답변에 따라 AI 담당이 2026-10-10 서버 협의 012를 Accepted로 동기화했다. 013은 AI 지원 검증 전이라 Proposed이며, 이 문서가 검증 완료를 대신 선언하지 않는다. 2026-10-07 Codex 설계 리뷰의 지적 3건(동시 요청의 한도 우회, 동의 철회 뒤 재생, 생성 중 행사 변경)은 SSOT v1.14, 서버 협의 014(2026-10-15 Accepted), §1·§2.5·§4·§5에 반영했다.
@@ -42,6 +43,7 @@
 | 계정별 요청 한도 | 생성 요청은 계정마다 연달아 5건, 그 뒤 3분마다 1건이다. 넘으면 `429`(§5.3) |
 | 곡 재생 주소 | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url` → `200 OK`, 본문은 §2.5 |
 
+- 행사 없이 음악 조건만으로 받는 검색창 즉시 추천(`POST /api/v1/instant-recommendations`)은 §8이다. 결과를 저장하지 않으며, 이 표의 다시 보기·동시 생성·생성 횟수 제한·재생 주소를 쓰지 않는다.
 - 생성이 끝난 뒤의 재요청은 허용한다. 새 결과가 하나 더 저장된다.
 - 이전 결과도 지우지 않고 저장해 둔다. 이전 결과를 보는 목록 API는 화면에 필요해질 때 추가하며, 그때 페이지네이션 규칙(00 §5)을 정한다. 데이터가 남아 있으므로 하위 호환을 깨지 않고 추가할 수 있다.
 - 다시 보기 경로를 `latest` 하위 경로로 둔 이유: 나중에 이력 목록(`GET .../recommendations`)이나 개별 조회(`GET .../recommendations/{id}`)를 추가해도 경로가 충돌하지 않는다.
@@ -171,6 +173,7 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 | `recommendations` | 배열 | 추천 곡 목록 (§2.1) |
 
 - 생성(`POST`)과 다시 보기(`GET .../latest`)는 같은 본문 형식이다. 응답할 때 계산하는 값(§4.1)도 두 응답이 같은 규칙으로 계산한다.
+- 검색창 즉시 추천(§8.3)의 응답에는 `recommendations`만 있다. 나머지 네 필드는 값이 `null`인 것이 아니라 그 응답의 스키마에 없다.
 
 ### 2.1 `recommendations[]`
 
@@ -229,6 +232,7 @@ SSOT `AI-MATCH-051`의 필수 조건을 따른다. 저작권 조건은 곡에 �
 - 예산 금액, 출연료 등 근거 수치는 `matching`의 추천 이유에서 다룬다.
 - `PERFORMANCE_TYPE_MATCHED`는 행사가 희망 공연 형태(밴드·솔로·DJ 등)를 지정했을 때만 나타난다. "상관없음"이면 평가하지 않으므로 나타나지 않는다(서버 협의 009).
 - 저장 시점의 값이다. 다시 볼 때 Eligibility를 다시 검사하지 않는다(§4).
+- 검색창 즉시 추천(§8.3)은 행사 조건을 평가하지 않으므로 늘 `ACCOUNT_ACTIVE`, `COPYRIGHT_SATISFIED`만 실린다.
 
 ### 2.4 `matching`
 
@@ -250,6 +254,7 @@ SSOT `AI-MATCH-051`의 필수 조건을 따른다. 저작권 조건은 곡에 �
 - 추천 이유는 항목별로 나눠 만든다. 2026-09-17 회의(지도교수 피드백)의 "왜 추천됐는지 항목별로 설명하는 구조"를 따르기 위해서다(2026-10-07 결정).
 - 순서는 `MUSIC_SIMILARITY` → `TEMPO` → `RHYTHM` → `ELIGIBILITY`로 고정하고, 항목마다 최대 1개다.
 - `MUSIC_SIMILARITY`와 `ELIGIBILITY`는 항상 있다. `TEMPO`·`RHYTHM`은 해당 상세 정보가 있을 때만 있다.
+- 검색창 즉시 추천(§8.3)의 `ELIGIBILITY` 문장은 평가한 조건(계정·저작권)만 말하고, 확인하지 않은 행사 조건(일정·지역·예산)을 밝힌다.
 - enum 값은 v1 안에서 추가될 수 있다(00 §3).
 - `reasons[].text`는 바뀔 수 있는 문장이므로 클라이언트가 파싱하지 않는다.
 - 후보 간 비교 설명 필드는 없다. 화면은 `rank`, `musicSimilarity`, `details`로 곡을 비교한다(SSOT `AI-MATCH-054`).
@@ -559,3 +564,108 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | 첫 매칭 성사 또는 활성화 90일 경과 후 `isNewArtist = false`다 | §3 |
 | 신규 판정에 Reliability·Risk Signal을 쓰지 않는다 | §3 |
 | `trustProfile`이 단건 API와 같은 스키마다 | 01_trust_profile |
+| 검색창 즉시 추천은 고른 필드만 보내도 `200`이고, 최상위 키는 `recommendations` 하나이며 원소 키는 §2.1과 같다 | §8.2·§8.3 |
+| 즉시 추천의 `{}`, `eventType = OTHER`만, `"genres": []`만 보낸 요청은 `400 VALIDATION_ERROR`이고 계정별 한도 1건을 쓴다 | §8.2·§8.5 |
+| 즉시 추천의 빈 문자열, 소문자, 목록에 없는 코드, 장르 4개·중복·`null` 원소는 `400 VALIDATION_ERROR`다 | §8.2 |
+| 즉시 추천의 JSON 문법 오류와 `"mood": ["CALM"]`은 Spring 표준 `400`이고 한도를 쓰지 않는다 | §8.2·§8.5 |
+| ARTIST의 즉시 추천은 `403 ACCESS_DENIED`이고 한도를 쓰지 않는다 | §8.4·§8.5 |
+| 즉시 추천의 후보가 0곡이면 AI를 호출하지 않고 `200 {"recommendations": []}`다 | §8.3 |
+| 즉시 추천도 매핑이 검증되지 않았으면 AI를 호출하지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다 | §8.4 |
+| 즉시 추천의 `passedConditions`는 `[ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED]`이고 `ELIGIBILITY` 문장은 §8.3의 문장이다 | §8.3 |
+| 같은 계정의 11번째 연속 즉시 추천은 `429 TOO_MANY_REQUESTS`와 1800초 이하의 `Retry-After`다 | §8.5 |
+| 즉시 추천의 한도를 셀 Redis에 접속할 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이고 AI를 호출하지 않는다 | §8.4·§8.5 |
+| 같은 계정의 즉시 추천 두 건이 동시에 오면 하나는 `200`, 하나는 `429`(`Retry-After: 1`)이고 AI 호출은 1번이다 | §8.5 |
+| 서버 전체의 즉시 추천 동시 처리 수가 상한에 닿으면 `503 RECOMMENDATION_UNAVAILABLE`이고 AI를 호출하지 않는다 | §8.4 |
+| 즉시 추천은 추천 결과 표에 행을 만들지 않고, 행사 기준 추천의 하루 5회에 들지 않는다 | §8.1·§8.5 |
+
+## 8. 검색창 즉시 추천
+
+행사를 등록하지 않고 음악 조건만으로 추천 곡 목록을 받는다(SSOT `AI-MATCH-050`). 행사 기준 추천과 같은 검색 문구(§1.0), AI 검색(§1.1~§1.2), 응답 원소(§2.1)를 쓴다. 결과는 저장하지 않는다.
+
+- 설계: [recommendation_generation/01](../adr/recommendation_generation/01_instant_recommendation.md) (2026-12-03 NSU-122 설계 세션)
+
+### 8.1 API
+
+| 메서드 | 경로 | 호출자 | 성공 |
+|---|---|---|---|
+| `POST` | `/api/v1/instant-recommendations` | EVENT_PARTNER | `200 OK` |
+
+- 요청마다 새로 검색한다. 결과를 저장하지 않아 다시 보기와 추천 ID가 없다.
+- EVENT_PARTNER 프로필을 저장하지 않은 계정도 쓸 수 있다.
+- 멱등 키를 받지 않는다. 다시 보내면 새 검색이고 계정별 한도 1건을 더 쓴다.
+
+### 8.2 요청 본문
+
+```json
+{ "eventType": "UNIVERSITY_FESTIVAL", "genres": ["ELECTRONIC", "POP"], "mood": "ENERGETIC" }
+```
+
+| 필드 | 타입 | 필수 | 값 |
+|---|---|---|---|
+| `eventType` | string | 아니요 | 행사 종류 코드(03 §3.3) |
+| `genres` | string[] | 아니요 | 장르 코드 0~3개, 중복 불가 |
+| `mood` | string | 아니요 | 분위기 코드 |
+| `tempo` | string | 아니요 | 템포 코드 |
+| `vocal` | string | 아니요 | 보컬 코드 |
+
+- 고른 필드만 보낸다. 빼거나 `null`로 보낸 필드와 `"genres": []`는 고르지 않은 것이다.
+- 하나 이상 골라야 한다. `eventType`의 `OTHER`(기타)는 검색 문구에서 빠지므로 고르지 않은 것으로 센다. 그래서 `OTHER`만 고른 본문과 `{}`는 `400 VALIDATION_ERROR`다.
+- 코드는 03 §3.3과 대소문자까지 같아야 한다. 빈 문자열 `""`, 소문자, 앞뒤 공백이 있는 값, 목록에 없는 값, `genres`의 `null` 원소·4개 이상·중복은 `400 VALIDATION_ERROR`다.
+- 모르는 필드는 무시한다(행사 등록과 같다). 철자가 틀린 키(예: `genre`)도 무시되어 그 조건 없이 검색한다. 그래서 남은 필드로 고른 것이 없으면 `400 VALIDATION_ERROR`다.
+- JSON 문법이 깨졌거나 값을 필드 타입으로 바꿀 수 없으면(예: `"mood": ["CALM"]`) Spring 표준 `400`(`ProblemDetail`)이다. 03 §3.1의 역직렬화 규칙과 같다. 본문이 `application/json`이 아니면 Spring 표준 `415`다. 두 응답 모두 계정별 한도를 쓰지 않는다.
+
+### 8.3 응답
+
+```json
+{ "recommendations": [ { "rank": 1, "musicId": "…", "music": { … }, "artistId": "…", "artist": { … }, "isNewArtist": true, "availability": "AVAILABLE", "matching": { … }, "eligibility": { … }, "trustProfile": { … } } ] }
+```
+
+| 필드 | 설명 |
+|---|---|
+| `recommendations` | §2.1 원소의 배열. 0~100개, `rank` 오름차순 |
+
+- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다.
+- 후보는 §1의 후보(삭제되지 않은 곡의 ACTIVE revision, AI 추천을 켠 아티스트의 곡) 가운데 계정·저작권 조건(§2.3)을 통과하고 아티스트 프로필이 있는 곡이다. 일정·지역·예산·공연 형태는 평가하지 않는다.
+- 후보가 0곡이면 AI를 부르지 않고 `200 {"recommendations": []}`다. 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
+- `eligibility.passedConditions`는 늘 `["ACCOUNT_ACTIVE", "COPYRIGHT_SATISFIED"]`다.
+- `matching.reasons`의 `MUSIC_SIMILARITY` 문장은 §2.4와 같다. `ELIGIBILITY` 문장은 "계정·저작권 조건을 통과했습니다. 행사 일정·지역·예산 조건은 확인하지 않았습니다."다.
+- `matching.details`는 §2.2와 같다.
+- `availability`는 늘 `AVAILABLE`이다. AI를 기다리는 동안 음원이 바뀌었거나 추천할 수 없게 된 곡은 응답을 만드는 같은 스냅숏에서 빼고 순위를 1부터 다시 매긴다. 클라이언트는 원소를 §2.1과 같이 읽고 `availability`의 다른 값도 처리한다(00 §3 "문서에 적힌 타입이 계약이다").
+- 곡 재생 주소(§2.5)는 이 응답의 곡에 쓸 수 없다. 즉시 추천의 재생은 NSU-87 때 정한다.
+
+### 8.4 오류
+
+| 상황 | 응답 |
+|---|---|
+| 로그인하지 않음 | `401`, `code: AUTHENTICATION_REQUIRED` |
+| EVENT_PARTNER가 아님 | `403`, `code: ACCESS_DENIED` |
+| 음악 조건이 §8.2 규칙에 맞지 않음 | `400`, `code: VALIDATION_ERROR` |
+| JSON 문법 오류, 필드 타입으로 바꿀 수 없는 값(§8.2) | `400`. Spring 표준 `ProblemDetail`이라 `code`가 없다. 한도를 쓰지 않는다 |
+| 본문이 `application/json`이 아님 | `415`. Spring 표준 `ProblemDetail`이다. 한도를 쓰지 않는다 |
+| 계정별 요청 한도를 넘음(§8.5) | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After` 헤더 |
+| 계정별 요청 한도를 확인할 수 없음(Redis 접속 불가) | `503`, `code: RATE_LIMIT_UNAVAILABLE`. AI를 호출하지 않는다 |
+| 같은 계정의 즉시 추천이 진행 중 | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After: 1`. AI를 호출하지 않는다 |
+| 서버 전체의 즉시 추천 동시 처리 수가 상한(설정값)에 닿음 | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
+| 검색 문구의 매핑이 검증되지 않음(§1.0의 기준) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
+| AI 곡 검색이 재시도 뒤에도 실패, AI 응답이 계약을 어김, 다시 보내기 전에 보낸 곡이 바뀜(§5, §5.4) | `503`, `code: RECOMMENDATION_UNAVAILABLE` |
+| AI 응답 대기 시간 초과, 전체 시간 한도 초과(§5.4) | `504`, `code: RECOMMENDATION_TIMEOUT` |
+| Trust Profile 조합 실패 | `500 INTERNAL_SERVER_ERROR`. 저장하지 않으므로 다시 보내면 새 검색이다 |
+
+- 검사 순서: 인증(`401`) → 본문 읽기(Spring 표준 `400`·`415`) → 역할(`403`) → 계정별 한도(`429`, `503 RATE_LIMIT_UNAVAILABLE`) → 음악 조건(`400 VALIDATION_ERROR`) → 같은 계정 진행 중(`429`) → 서버 전체 상한(`503`) → 후보 0곡(`200 []`) → 매핑 버전(`503`) → AI 검색(`503`, `504`).
+- 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`)은 이 경로를 막지 않는다(00 §8).
+- `413`의 자리는 00 §12가 정한다.
+- `503`·`504`의 `message`는 §5와 같이 `ErrorCode`의 고정 문구다. AI 서버의 오류 원문을 넣지 않는다.
+- `503`·`504`에는 `Retry-After`가 없다. 화면은 `429`·`503`·`504`를 자동으로 다시 보내지 않는다. 사용자가 다시 누를 때만 보내고, 그 요청도 한도 1건을 쓴다.
+
+### 8.5 계정별 요청 한도
+
+| 한도 | 연달아 | 그 뒤 | 어떤 1시간에도 | Redis에 접속할 수 없을 때 |
+|---|---|---|---|---|
+| `INSTANT_RECOMMENDATION` | 10건 | 30분마다 1건 | 12건 이하 | 막는다(`503 RATE_LIMIT_UNAVAILABLE`) |
+
+- 행사 기준 추천의 `RECOMMENDATION`(§5.3)과 따로 센다. 생성 잠금(§5.1)과 생성 횟수 제한(§5.2)은 즉시 추천에 걸지 않는다.
+- 세는 시점은 모든 API와 같다(00 §8). 역할 검사를 통과한 요청은 응답과 관계없이 1건을 쓴다. 이 한도의 `429`·`503`, 본문을 읽지 못한 `400`·`415`, `401`·`403`은 세지 않는다. 예외: Redis에 한도 명령을 보낸 뒤 응답 기한을 넘겨 받은 `503 RATE_LIMIT_UNAVAILABLE`은 Redis에서 1건이 빠졌을 수 있다. AI는 부르지 않는다.
+- 같은 계정의 즉시 추천은 동시에 1건만 처리한다. 화면은 응답이 올 때까지 검색 버튼을 잠근다.
+- 화면은 `Retry-After`로 다시 보낼 수 있는 시각만 안내한다. 값의 크기로 한도 종류를 추측하지 않는다.
+- 응답까지 30초 넘게 걸릴 수 있다. AI 전체 시간 한도(§5.4)는 AI에 처음 보낸 때부터 세고, 후보 조회와 응답 조립 시간은 따로 든다. 화면의 요청 시간 한도는 이보다 넉넉히(예: 60초) 둔다.
+- 화면이 먼저 끊어도 서버는 그 검색을 끝까지 처리하고, 한도 1건도 이미 썼다. 그 검색이 끝나기 전에 다시 보내면 같은 계정 진행 중이라 `429`(`Retry-After: 1`)다.

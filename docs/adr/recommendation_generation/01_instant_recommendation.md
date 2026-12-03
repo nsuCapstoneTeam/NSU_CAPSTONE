@@ -1,13 +1,13 @@
 # ADR: 검색창 즉시 추천 — 행사 없이 음악 조건으로 추천 곡 목록 받기 (NSU-122)
 
-- 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
+- 상태: **Accepted** (2026-12-03 설계 리뷰 approve, 사용자 구현 승인)
 - 결정일: **2026-12-03** (김동엽, NSU-122 설계 세션 design-nsu-122)
 - 요구사항: SSOT 최종 승인 v1.17.1(현재 리비전 v1.29 초안) `AI-MATCH-050`(v1.17 "검색창 즉시 추천", v1.20 "검증된 매핑으로만 호출")·`AI-MATCH-051`·`AI-031`·`MVP-125`·`MVP-126`
 - 관련
   - 이슈: [NSU-122](https://linear.app/nsu-capstone/issue/NSU-122)(GitHub #178). 앞선 이슈: NSU-63(PR #321 추천 생성), NSU-89(PR #323 곡 업로드), NSU-201(AI 추천 켜기), NSU-159(검색 문구 매핑 AI 검증), NSU-158(시연 서버 공개 쓰기). 뒤 이슈: NSU-126(검색창 화면), NSU-90(추천 목록 화면), NSU-87(재생 주소), NSU-88(동시 생성 잠금), NSU-129(시연 준비)
-  - 계약: [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(즉시 추천 절은 이 ADR의 부록 초안이고 #321 머지 뒤 02로 옮긴다), [00 공통 규칙](../../api/00_conventions.md) §8, [03 행사](../../api/03_events.md) §3.3
+  - 계약: [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)§8 검색창 즉시 추천, [00 공통 규칙](../../api/00_conventions.md) §8, [03 행사](../../api/03_events.md) §3.3
   - 서버 협의(Linear P-NSU-3): [010 AI 곡 검색 실패·시간 초과 시 추천 API 응답](https://linear.app/nsu-capstone/document/010-ai-곡-검색-실패시간-초과-시-추천-api-응답-46a63dece138), 016 Spring canonical 검색 입력(Accepted), [017 AI Recommend Server 요청·응답 계약](https://linear.app/nsu-capstone/document/017-spring-canonical-검색-입력-기반-ai-recommend-server-요청응답-계약-f96a57425124)
-  - ADR: [recommendation_generation/00](./00_recommendation_generation.md)(#321, 머지 전, Proposed), [recommendation_eligibility/00](../recommendation_eligibility/00_eligibility_rules.md), [recommendation_search_input/00](../recommendation_search_input/00_canonical_keyphrase.md), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md), [event_management/05](../event_management/05_event_music_conditions.md), [logging/00](../logging/00_structured_logs_and_request_id.md)
+  - ADR: [recommendation_generation/00](./00_recommendation_generation.md)(#321), [recommendation_eligibility/00](../recommendation_eligibility/00_eligibility_rules.md), [recommendation_search_input/00](../recommendation_search_input/00_canonical_keyphrase.md), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md), [event_management/05](../event_management/05_event_music_conditions.md), [logging/00](../logging/00_structured_logs_and_request_id.md)
   - 운영: [runbook demo_deployment](../../runbook/demo_deployment.md) §4
 
 ---
@@ -317,7 +317,7 @@ public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates);
 
 | 선행 | 요구 | 2026-12-03 상태 |
 |---|---|---|
-| #323 → #321 | `JdbcMusicCatalog` 실제 SQL을 넣고 #321을 머지한다(#321 ADR §9.3 "6단계 없이 머지하지 않는다"). `rank(Keyphrase, List<EligibleMusic>)`에 행사 값을 넣지 않는다 | 진행 중. 구현은 #321 머지 뒤에 시작한다 |
+| #323 → #321 | `JdbcMusicCatalog` 실제 SQL을 넣고 #321을 머지한다(#321 ADR §9.3 "6단계 없이 머지하지 않는다"). `rank(Keyphrase, List<EligibleMusic>)`에 행사 값을 넣지 않는다 | 끝남(#323·#321 머지, 2026-12-03 main 972bfada) |
 | NSU-201 | AI 추천 켜짐 판정을 `MusicCatalog` 뒤 한 곳에 둔다. 호출자용 판정 메서드를 만들지 않는다 | 요구대로다. DB 뷰 `ai_recommendation_enabled_artists(artist_id)` 하나이고 `MusicCatalog` 메서드는 2개 그대로다. NSU-122 코드 변경 0줄 |
 | NSU-159 | 판정을 매핑 관문 안쪽(`Keyphrase.mappingVerified()`) 한 곳에 둔다. 경로별 스위치를 만들지 않는다. 지금 `Keyphrase`는 문장과 버전만 가지므로, 범위 판정은 선택 코드를 가진 `Keyphrase.of(conditions)`에서 하고 결과를 `Keyphrase`에 담는다(문장에서 코드를 되살리지 않는다). 실제 `MappingGate`로 같은 버전의 범위 안 조합과, 범위 밖 코드가 하나 섞인 조합을 테스트한다(설계 리뷰 1회차) | 요구대로다. 매핑 버전에 검증 범위(축마다 검증된 코드 목록)를 더해 `KeyphraseVocabulary`에 둔다(2026-12-03 사용자 결정, AI 담당 확인 전). NSU-122 코드 변경 0줄. 범위 값은 12-08 AI 담당 답 뒤 |
 | NSU-88 | 잠금, 하루 5회, `409 RECOMMENDATION_IN_PROGRESS`는 행사 생성에만 건다. 잠금 키에 범위(Scope)를 둔다. 공개 배포 전에 머지된다(8.2) | 받아들임. 설계 초안 ADR recommendation_generation/02의 키는 `recommendation-lock:EVENT_GENERATION:<userId>` |
@@ -332,7 +332,7 @@ public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates);
 
 | PR | 범위 | 시점 |
 |---|---|---|
-| PR-1(이 브랜치) | 5절 전부, 02 즉시 추천 절(부록), Consequences의 문서 | #321 머지 뒤, 12-12 전 |
+| PR-1(이 브랜치) | 5절 전부, 02 §8 검색창 즉시 추천, Consequences의 문서 | #321 머지 뒤, 12-12 전 |
 | PR-2 재생 | 즉시 추천 결과의 재생 주소, identity_verification/00 허용 경로 | NSU-87과 함께 |
 | PR-3 서버 여러 대 | 같은 계정 1건을 NSU-88 잠금의 범위 키로, 서버 전체 상한 나누기 | 서버를 늘릴 때 |
 
@@ -631,7 +631,7 @@ grill에서 바꾼 것:
 
 구현 PR에서 함께 고칠 문서:
 
-1. 02: 즉시 추천 절(부록을 옮긴다), §0 범위 표의 행, §2.0 최상위 필드(즉시 추천 응답은 `recommendations`만), §2.3·§2.4의 즉시 추천 값, §7 테스트 기준 행.
+1. 02: §8 검색창 즉시 추천(이 ADR의 계약 초안을 옮겼다), §0 범위 표의 행, §2.0 최상위 필드(즉시 추천 응답은 `recommendations`만), §2.3·§2.4의 즉시 추천 값, §7 테스트 기준 행.
 2. identity_verification/00 38행: 허용 경로 이름을 `POST /api/v1/instant-recommendations`로 적는다. "결과 저장·곡 재생 방식은 NSU-122가 정한다"를 "저장하지 않는다(recommendation_generation/01), 재생은 NSU-87 때 정한다"로 바꾼다.
 3. user_request_limit/00: 한도 표에 `| INSTANT_RECOMMENDATION | POST /api/v1/instant-recommendations(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | REJECT |` 행을 더한다. 465행 문장을 "NSU-122는 `POST`라 커버리지가 요구하고, 새 상수 `INSTANT_RECOMMENDATION`을 쓴다"로 바꾼다.
 4. runbook demo_deployment: 203행 상태, 14행의 "NSU-122 Todo", 경로를 막는 절차 한 줄(Rationale 4).
@@ -705,116 +705,3 @@ grill에서 바꾼 것:
 해당 없음. 이 기능은 외부 데이터·서비스를 쓰지 않는다. AI 곡 검색은 팀의 AI 서버(내부 서버, 서버 협의 017)다. 그래서 `public-api-scout`를 실행하지 않았다.
 
 ---
-
-## 부록: 02 계약 "8. 검색창 즉시 추천" 초안
-
-> #321 머지 뒤 구현 PR에서 `docs/api/02_recommendation_trust_and_new_artist.md`의 새 §8로 옮긴다. 그때 §0 범위 표와 §7 테스트 기준에 행을 더한다(Consequences 1번). 아래 "§"는 02의 절 번호이고, "00 §"·"03 §"는 그 계약 문서의 절 번호다.
-> 계약 검토: `api-and-interface-design`(2026-12-03). 반영 6건: `"genres": []`의 뜻, 철자가 틀린 키, `ProblemDetail` `400`·`415` 행, 스키마에 없는 필드와 `null`의 구분, 자동 재전송 금지, 화면의 요청 시간 한도.
-
-### 8. 검색창 즉시 추천
-
-행사를 등록하지 않고 음악 조건만으로 추천 곡 목록을 받는다(SSOT `AI-MATCH-050`). 행사 기준 추천과 같은 검색 문구(§1.0), AI 검색(§1.1~§1.2), 응답 원소(§2.1)를 쓴다. 결과는 저장하지 않는다.
-
-#### 8.1 API
-
-| 메서드 | 경로 | 호출자 | 성공 |
-|---|---|---|---|
-| `POST` | `/api/v1/instant-recommendations` | EVENT_PARTNER | `200 OK` |
-
-- 요청마다 새로 검색한다. 결과를 저장하지 않아 다시 보기와 추천 ID가 없다.
-- EVENT_PARTNER 프로필을 저장하지 않은 계정도 쓸 수 있다.
-- 멱등 키를 받지 않는다. 다시 보내면 새 검색이고 계정별 한도 1건을 더 쓴다.
-
-#### 8.2 요청 본문
-
-```json
-{ "eventType": "UNIVERSITY_FESTIVAL", "genres": ["ELECTRONIC", "POP"], "mood": "ENERGETIC" }
-```
-
-| 필드 | 타입 | 필수 | 값 |
-|---|---|---|---|
-| `eventType` | string | 아니요 | 행사 종류 코드(03 §3.3) |
-| `genres` | string[] | 아니요 | 장르 코드 0~3개, 중복 불가 |
-| `mood` | string | 아니요 | 분위기 코드 |
-| `tempo` | string | 아니요 | 템포 코드 |
-| `vocal` | string | 아니요 | 보컬 코드 |
-
-- 고른 필드만 보낸다. 빼거나 `null`로 보낸 필드와 `"genres": []`는 고르지 않은 것이다.
-- 하나 이상 골라야 한다. `eventType`의 `OTHER`(기타)는 검색 문구에서 빠지므로 고르지 않은 것으로 센다. 그래서 `OTHER`만 고른 본문과 `{}`는 `400 VALIDATION_ERROR`다.
-- 코드는 03 §3.3과 대소문자까지 같아야 한다. 빈 문자열 `""`, 소문자, 앞뒤 공백이 있는 값, 목록에 없는 값, `genres`의 `null` 원소·4개 이상·중복은 `400 VALIDATION_ERROR`다.
-- 모르는 필드는 무시한다(행사 등록과 같다). 철자가 틀린 키(예: `genre`)도 무시되어 그 조건 없이 검색한다. 그래서 남은 필드로 고른 것이 없으면 `400 VALIDATION_ERROR`다.
-- JSON 문법이 깨졌거나 값을 필드 타입으로 바꿀 수 없으면(예: `"mood": ["CALM"]`) Spring 표준 `400`(`ProblemDetail`)이다. 03 §3.1의 역직렬화 규칙과 같다. 본문이 `application/json`이 아니면 Spring 표준 `415`다. 두 응답 모두 계정별 한도를 쓰지 않는다.
-
-#### 8.3 응답
-
-```json
-{ "recommendations": [ { "rank": 1, "musicId": "…", "music": { … }, "artistId": "…", "artist": { … }, "isNewArtist": true, "availability": "AVAILABLE", "matching": { … }, "eligibility": { … }, "trustProfile": { … } } ] }
-```
-
-| 필드 | 설명 |
-|---|---|
-| `recommendations` | §2.1 원소의 배열. 0~100개, `rank` 오름차순 |
-
-- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다.
-- 후보는 §1의 후보(삭제되지 않은 곡의 ACTIVE revision, AI 추천을 켠 아티스트의 곡) 가운데 계정·저작권 조건(§2.3)을 통과하고 아티스트 프로필이 있는 곡이다. 일정·지역·예산·공연 형태는 평가하지 않는다.
-- 후보가 0곡이면 AI를 부르지 않고 `200 {"recommendations": []}`다. 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
-- `eligibility.passedConditions`는 늘 `["ACCOUNT_ACTIVE", "COPYRIGHT_SATISFIED"]`다.
-- `matching.reasons`의 `MUSIC_SIMILARITY` 문장은 §2.4와 같다. `ELIGIBILITY` 문장은 "계정·저작권 조건을 통과했습니다. 행사 일정·지역·예산 조건은 확인하지 않았습니다."다.
-- `matching.details`는 §2.2와 같다.
-- `availability`는 늘 `AVAILABLE`이다. AI를 기다리는 동안 음원이 바뀌었거나 추천할 수 없게 된 곡은 응답을 만드는 같은 스냅숏에서 빼고 순위를 1부터 다시 매긴다. 클라이언트는 원소를 §2.1과 같이 읽고 `availability`의 다른 값도 처리한다(00 §3 "문서에 적힌 타입이 계약이다").
-- 곡 재생 주소(§2.5)는 이 응답의 곡에 쓸 수 없다. 즉시 추천의 재생은 NSU-87 때 정한다.
-
-#### 8.4 오류
-
-| 상황 | 응답 |
-|---|---|
-| 로그인하지 않음 | `401`, `code: AUTHENTICATION_REQUIRED` |
-| EVENT_PARTNER가 아님 | `403`, `code: ACCESS_DENIED` |
-| 음악 조건이 §8.2 규칙에 맞지 않음 | `400`, `code: VALIDATION_ERROR` |
-| JSON 문법 오류, 필드 타입으로 바꿀 수 없는 값(§8.2) | `400`. Spring 표준 `ProblemDetail`이라 `code`가 없다. 한도를 쓰지 않는다 |
-| 본문이 `application/json`이 아님 | `415`. Spring 표준 `ProblemDetail`이다. 한도를 쓰지 않는다 |
-| 계정별 요청 한도를 넘음(§8.5) | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After` 헤더 |
-| 계정별 요청 한도를 확인할 수 없음(Redis 접속 불가) | `503`, `code: RATE_LIMIT_UNAVAILABLE`. AI를 호출하지 않는다 |
-| 같은 계정의 즉시 추천이 진행 중 | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After: 1`. AI를 호출하지 않는다 |
-| 서버 전체의 즉시 추천 동시 처리 수가 상한(설정값)에 닿음 | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
-| 검색 문구의 매핑이 검증되지 않음(§1.0의 기준) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
-| AI 곡 검색이 재시도 뒤에도 실패, AI 응답이 계약을 어김, 다시 보내기 전에 보낸 곡이 바뀜(§5, §5.4) | `503`, `code: RECOMMENDATION_UNAVAILABLE` |
-| AI 응답 대기 시간 초과, 전체 시간 한도 초과(§5.4) | `504`, `code: RECOMMENDATION_TIMEOUT` |
-| Trust Profile 조합 실패 | `500 INTERNAL_SERVER_ERROR`. 저장하지 않으므로 다시 보내면 새 검색이다 |
-
-- 검사 순서: 인증(`401`) → 본문 읽기(Spring 표준 `400`·`415`) → 역할(`403`) → 계정별 한도(`429`, `503 RATE_LIMIT_UNAVAILABLE`) → 음악 조건(`400 VALIDATION_ERROR`) → 같은 계정 진행 중(`429`) → 서버 전체 상한(`503`) → 후보 0곡(`200 []`) → 매핑 버전(`503`) → AI 검색(`503`, `504`).
-- 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`)은 이 경로를 막지 않는다(00 §8).
-- `413`의 자리는 00 §12가 정한다.
-- `503`·`504`의 `message`는 §5와 같이 `ErrorCode`의 고정 문구다. AI 서버의 오류 원문을 넣지 않는다.
-- `503`·`504`에는 `Retry-After`가 없다. 화면은 `429`·`503`·`504`를 자동으로 다시 보내지 않는다. 사용자가 다시 누를 때만 보내고, 그 요청도 한도 1건을 쓴다.
-
-#### 8.5 계정별 요청 한도
-
-| 한도 | 연달아 | 그 뒤 | 어떤 1시간에도 | Redis에 접속할 수 없을 때 |
-|---|---|---|---|---|
-| `INSTANT_RECOMMENDATION` | 10건 | 30분마다 1건 | 12건 이하 | 막는다(`503 RATE_LIMIT_UNAVAILABLE`) |
-
-- 행사 기준 추천의 `RECOMMENDATION`(§5.3)과 따로 센다. 생성 잠금(§5.1)과 생성 횟수 제한(§5.2)은 즉시 추천에 걸지 않는다.
-- 세는 시점은 모든 API와 같다(00 §8). 역할 검사를 통과한 요청은 응답과 관계없이 1건을 쓴다. 이 한도의 `429`·`503`, 본문을 읽지 못한 `400`·`415`, `401`·`403`은 세지 않는다. 예외: Redis에 한도 명령을 보낸 뒤 응답 기한을 넘겨 받은 `503 RATE_LIMIT_UNAVAILABLE`은 Redis에서 1건이 빠졌을 수 있다. AI는 부르지 않는다.
-- 같은 계정의 즉시 추천은 동시에 1건만 처리한다. 화면은 응답이 올 때까지 검색 버튼을 잠근다.
-- 화면은 `Retry-After`로 다시 보낼 수 있는 시각만 안내한다. 값의 크기로 한도 종류를 추측하지 않는다.
-- 응답까지 30초 넘게 걸릴 수 있다. AI 전체 시간 한도(§5.4)는 AI에 처음 보낸 때부터 세고, 후보 조회와 응답 조립 시간은 따로 든다. 화면의 요청 시간 한도는 이보다 넉넉히(예: 60초) 둔다.
-- 화면이 먼저 끊어도 서버는 그 검색을 끝까지 처리하고, 한도 1건도 이미 썼다. 그 검색이 끝나기 전에 다시 보내면 같은 계정 진행 중이라 `429`(`Retry-After: 1`)다.
-
-#### 8.6 테스트 기준 (§7에 더할 행)
-
-| 검증 | 기대 결과 |
-|---|---|
-| 고른 필드만 보냄 | `200`. 최상위 키는 `recommendations` 하나이고 원소 키는 §2.1과 같다 |
-| `{}`, `OTHER`만, `"genres": []`만 | `400 VALIDATION_ERROR`, 한도 1건을 쓴다 |
-| 빈 문자열, 소문자, 목록에 없는 코드, 장르 4개·중복·`null` 원소 | `400 VALIDATION_ERROR` |
-| JSON 문법 오류, `"mood": ["CALM"]` | Spring 표준 `400`, 한도를 쓰지 않는다 |
-| ARTIST | `403 ACCESS_DENIED`, 한도를 쓰지 않는다 |
-| 후보 0곡 | AI 호출 없이 `200 []` |
-| 매핑 미검증 | AI 호출 없이 `503 RECOMMENDATION_UNAVAILABLE` |
-| `passedConditions`와 `ELIGIBILITY` 문장 | `[ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED]`와 §8.3의 문장 |
-| 11번째 요청 | `429`, `Retry-After` 1800 이하 |
-| Redis 접속 불가 | `503 RATE_LIMIT_UNAVAILABLE`, AI 호출 없음 |
-| 같은 계정의 동시 두 요청 | 하나는 `200`, 하나는 `429`(`Retry-After: 1`), AI 호출 1번 |
-| 서버 전체 상한 | `503 RECOMMENDATION_UNAVAILABLE`, AI 호출 없음 |
-| 저장 | 추천 결과 표에 행이 생기지 않는다. 행사 기준 추천의 하루 5회에 들지 않는다 |

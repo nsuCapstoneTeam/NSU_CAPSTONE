@@ -36,6 +36,7 @@
 | `COMMENT` | 댓글 작성·답글·수정·삭제(NSU-128) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `IDENTITY_VERIFICATION` | 본인확인 시작·완료(08, NSU-105) | 10 | 6분마다 1 | 20 | `REJECT` |
 | `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
+| `INSTANT_RECOMMENDATION` | `POST /api/v1/instant-recommendations`(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | `REJECT` |
 
 \* 이 서버가 Redis로 세는 동안 어떤 1시간 구간에서도 넘지 않는 수다. `capacity` + 3600초 ÷ `refill-every`로 계산한다. 서버 메모리로 세는 동안(Redis 장애, 기동 직후 첫 탐침 전, 기한 초과 뒤 10초, 동시 호출 상한 거절)의 예외는 6번에 있다.
 
@@ -466,7 +467,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 | NSU-120 아티스트 일정 | #282가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다. 새 상수 `ARTIST_SCHEDULE`(5번)을 추가·수정·삭제 3개 핸들러에 단다(11 §4·§9). 조회(`GET`)는 달지 않는다. 일정 개수 상한은 요청 빈도가 아니라 저장 개수의 상한이라 이 ADR이 정하지 않는다 |
 | NSU-119 아티스트 프로필 | #254가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다(`PUT`·`DELETE /api/v1/me/artist-profile`에 `PROFILE`, 09 §4.1·§8·§9) |
 | NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣었다. 08 계약·Linear AC·자체 한도 코드는 NSU-177이 옮기고 예외 목록을 비웠다(9번) |
-| 앞으로의 쓰기(곡 등록 NSU-89, 추천 생성 NSU-88, 검색창 즉시 추천 NSU-122 등) | 커버리지 테스트가 애너테이션을 요구한다. 기존 한도를 쓸지 새 상수를 만들지는 그 이슈가 정한다. 04·02 §5.2의 자체 한도는 그대로 둔다. 추천 생성은 공용 한도를 먼저 쓰고, 그 뒤 자체 한도(같은 행사 1분, 하루 5회)를 본다. 자체 한도에 걸린 요청도 공용 한도 1회를 쓴다. NSU-122가 `GET`이면 커버리지가 요구하지 않으므로, NSU-129 공개 조건의 요청 제한은 NSU-122가 정한다 |
+| 앞으로의 쓰기(곡 등록 NSU-89, 추천 생성 NSU-88, 검색창 즉시 추천 NSU-122 등) | 커버리지 테스트가 애너테이션을 요구한다. 기존 한도를 쓸지 새 상수를 만들지는 그 이슈가 정한다. 04·02 §5.2의 자체 한도는 그대로 둔다. 추천 생성은 공용 한도를 먼저 쓰고, 그 뒤 자체 한도(같은 행사 1분, 하루 5회)를 본다. 자체 한도에 걸린 요청도 공용 한도 1회를 쓴다. NSU-122는 `POST`라 커버리지가 요구하고, 새 상수 `INSTANT_RECOMMENDATION`을 쓴다([recommendation_generation/01](../recommendation_generation/01_instant_recommendation.md)) |
 
 공유 파일: `OpenApiDocsIntegrationTest`(김동엽, #245·#254·NSU-121·NSU-128도 고친다), `lombok-style-files.txt`, `LogSafetyFiles`(김동엽), `EventIntegrationTestBase`(김동엽, #254·NSU-121도 고친다)는 덧붙이기만 한다. `ExternalAccountConfig`는 #245도 고친다(`@EnableScheduling` 삭제). `SecurityConfig`, `ErrorCode`, `GlobalExceptionHandler`는 고치지 않는다.
 
