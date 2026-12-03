@@ -80,7 +80,8 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
     void tellsWhichSongsAreDeletedOrSuspended() {
         UUID deleted = activeSong("지운 곡");
         UUID suspended = activeSong("중단한 곡");
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", deleted);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", deleted);
         jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", suspended);
 
         assertThat(catalog.facts(List.of(deleted, suspended)).values())
@@ -116,7 +117,8 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
     void doesNotOfferADeletedSong() {
         UUID kept = activeSong("남긴 곡");
         UUID deleted = activeSong("지운 곡");
-        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", deleted);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", deleted);
 
         assertThat(catalogRecommending(artist).activeCandidates())
                 .extracting(MusicCandidate::musicId)

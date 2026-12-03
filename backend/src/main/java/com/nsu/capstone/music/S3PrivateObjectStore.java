@@ -18,6 +18,9 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 @RequiredArgsConstructor
 class S3PrivateObjectStore implements PrivateObjectStore {
 
+    /** S3 DeleteObjects가 한 요청에 받는 키 수의 상한 */
+    private static final int MAX_KEYS_PER_DELETE = 1000;
+
     private final S3Client s3;
 
     private final String bucket;
@@ -43,10 +46,21 @@ class S3PrivateObjectStore implements PrivateObjectStore {
 
     @Override
     public void delete(List<ObjectKey> keys) {
-        // 객체 목록이 빈 DeleteObjects는 S3가 거절한다
-        if (keys.isEmpty()) {
-            return;
+        // 객체 목록이 빈 DeleteObjects는 S3가 거절한다. 키가 없으면 묶음도 없다
+        for (int from = 0; from < keys.size(); from += MAX_KEYS_PER_DELETE) {
+            List<ObjectKey> batch = keys.subList(from, Math.min(from + MAX_KEYS_PER_DELETE, keys.size()));
+            try {
+                deleteBatch(batch);
+            } catch (SdkException e) {
+                // 실패한 묶음의 키는 여기서만 안다. 커밋 뒤 삭제라, 남는 객체를 줄이도록 나머지 묶음도 보낸다
+                // 키마다 예외를 붙이면 같은 스택이 묶음 크기만큼 남는다
+                log.warn("S3 객체 삭제 요청이 실패했다. 키 {}개", batch.size(), e);
+                batch.forEach(key -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue()));
+            }
         }
+    }
+
+    private void deleteBatch(List<ObjectKey> keys) {
         List<ObjectIdentifier> objects = keys.stream()
                 .map(key -> ObjectIdentifier.builder().key(key.getValue()).build())
                 .toList();
