@@ -187,6 +187,8 @@ MusicView view = transactions.write(scope -> {
 
 **S3 호출 시간 상한**: S3 클라이언트에 `apiCallAttemptTimeout` 5초, `apiCallTimeout` 15초(SDK 재시도 포함, 설정값)를 건다. 한 트랜잭션은 파일을 최대 6개(음원 1 + 이용허락서 5) 올린다. "6 × `apiCallTimeout` < `transaction_timeout`"이 아니면 설정 오류로 서버 시작을 막는다. S3가 느려도 트랜잭션 수명 안에서 실패로 끝나게 하기 위해서다.
 
+**응답 시간 상한**(2026-12-03, PR 사람 리뷰 지적 반영): 곡 쓰기 한 요청의 최악 응답 시간은 "파싱 자리 대기 + 쓰기 허가 대기 + `transaction_timeout` + 정리 삭제 호출 1번(`apiCallTimeout`)"이다. 기본값은 3 + 3 + 120 + 15 = 141초다. 이 합이 앞단 nginx `proxy_read_timeout` 150초(§7.1)보다 짧지 않으면 설정 오류로 서버 시작을 막는다. 150초는 앱 상수로 두고 README의 nginx 값과 같은 값임을 테스트로 고정한다. 그래서 정리 삭제는 키 수와 상관없이 S3 호출 1번이다(§6).
+
 ## 6. 커밋 결과와 S3 객체
 
 `MusicTransactions.write(Function<Scope, T>)`가 S3와 DB 순서 규칙을 가진 유일한 곳이다. `@Transactional`·`TransactionTemplate`을 쓰지 않고 `PlatformTransactionManager`를 직접 부른다. 두 방식은 커밋 전 실패와 커밋 실패를 같은 예외로 섞기 때문이다.
@@ -198,6 +200,8 @@ MusicView view = transactions.write(scope -> {
 | `commit()` 예외의 원인에 서버 응답이 있는 `PSQLException`(`getServerErrorMessage() != null`)이 있고 SQLState가 `23xxx`·`40001`·`40P01` | RolledBack | 지운다 |
 | 그 밖 전부(`08xxx`, `25P04`, `40003`, `57P0x`, 서버 응답 없는 예외, `SQLException` 없음) | Unknown | 남긴다. ERROR 한 줄(메시지 없음)과 `500`. NSU-103 정리 작업이 유예 뒤 지운다 |
 | 커밋 성공 | Committed | `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN, 정리 작업이 지운다 |
+
+- **지우는 방법**: 지울 키(최대 6개)를 `DeleteObjects` 한 번으로 지운다(`apiCallTimeout` 15초 한 번). 키마다 `DeleteObject`를 차례로 부르면 마지막 PUT이 실패한 업로드의 정리에만 6 × 15초가 더 걸려, 트랜잭션 수명과 합쳐 nginx 150초를 넘고 앱 응답 전에 `504`가 난다(§5 응답 시간 상한). 응답의 키별 실패(`Errors`)와 호출 자체의 실패는 키마다 WARN을 남기고 정리 작업에 맡긴다(지금과 같은 처리). 권한은 `s3:DeleteObject` 그대로다. 버전 관리를 켜지 않은 버킷이라 `versionId` 없이 지운다.
 
 - 허용 목록 방식이다. "롤백이 확실하다"는 서버 응답이 있는 경우만 지우고, 모르는 경우는 모두 남긴다. `57P01`(관리자 종료)·`40003`(완료 상태 모름)·`25P04`(트랜잭션 시간 초과)처럼 커밋됐을 수 있는 경우에 원본을 지우면, 커밋된 곡이 없는 파일을 가리킨다(04 §2.4).
 - 바깥 트랜잭션에 참여하지 않는다. `status.isNewTransaction()`이 아니면 `IllegalStateException`이다. 바깥 트랜잭션에 섞이면 커밋 시점을 이 메서드가 모른다.
@@ -221,7 +225,7 @@ MusicView view = transactions.write(scope -> {
 | `server.tomcat.max-part-header-size` | `2KB`(기본 512B) | 긴 한글 파일 이름(UTF-8 3바이트)이 기본값에 걸리지 않게 한다 |
 | `server.tomcat.max-swallow-size` | `40MB`(기본 2MB. Boot의 MB는 MiB) | 요청 상한 36MiB보다 크다. 본문을 읽기 전에 거절해도 Tomcat이 남은 본문을 읽어 버린 뒤 닫아 응답이 전달된다(§11.2) |
 | `server.tomcat.max-http-form-post-size` | `64KB`(그대로) | Tomcat은 multipart의 텍스트 파트 합계에도 이 값을 쓴다. 넘으면 `400 VALIDATION_ERROR`(§7.4) |
-| 앞단 nginx(NSU-129) | 업로드 두 경로만 별도 location에서 `client_max_body_size 37m`. 그 밖 `/api/`는 `1m` 그대로(request_body_limit/00 Decision 9) | `1m`이면 1MiB가 넘는 음원이 nginx의 HTML `413`으로 막힌다. `37m`이면 36MiB 초과도 앱이 `413`으로 답한다. 같은 두 location에 `proxy_read_timeout 150s`도 둔다(2026-12-03, 구현 리뷰 발견). 곡 쓰기는 S3 PUT 최대 6번(호출마다 재시도 포함 15초)으로 트랜잭션 수명 `music.transaction-timeout`(2분)까지 걸릴 수 있어, nginx 기본 60초면 nginx가 `504`로 끊은 뒤에도 서버는 커밋할 수 있고 화면은 결과를 모른다. 150초는 2분에 자리·허가 대기(각 3초)와 본문 수신 여유를 더한 값이다. `music.transaction-timeout`을 바꾸면 이 값도 함께 고친다 |
+| 앞단 nginx(NSU-129) | 업로드 두 경로만 별도 location에서 `client_max_body_size 37m`. 그 밖 `/api/`는 `1m` 그대로(request_body_limit/00 Decision 9) | `1m`이면 1MiB가 넘는 음원이 nginx의 HTML `413`으로 막힌다. `37m`이면 36MiB 초과도 앱이 `413`으로 답한다. 같은 두 location에 `proxy_read_timeout 150s`도 둔다(2026-12-03, 구현 리뷰 발견). 곡 쓰기는 S3 PUT 최대 6번(호출마다 재시도 포함 15초)으로 트랜잭션 수명 `music.transaction-timeout`(2분)까지 걸릴 수 있어, nginx 기본 60초면 nginx가 `504`로 끊은 뒤에도 서버는 커밋할 수 있고 화면은 결과를 모른다. 150초는 2분에 자리·허가 대기(각 3초)와 롤백 정리 삭제 호출 1번(15초)을 더한 141초보다 길다(§5 응답 시간 상한, 2026-12-03 PR 사람 리뷰 반영). 합이 150초 이상이면 서버가 시작하지 않으므로, 설정을 늘리려면 이 값과 앱 상수를 함께 고친다 |
 
 - 설정은 `config/web.properties`에 둔다(ADR 00의 "`application.yml`"을 보정한다). `config/logging.properties`의 `spring.servlet.multipart.enabled=false` 줄과 그 주석을 지운다.
 - 곡 기능 설정(대기 상한, 자리 수, 등록부, 저장소)은 새 `config/music.properties`(`MusicProperties`)에 둔다. `MusicConfig`가 `@PropertySource("classpath:config/music.properties")`로 읽는다(`IdentityVerificationConfig`·`UserRequestLimitConfig`와 같은 방식). `application.properties`의 `spring.config.import`는 고치지 않는다.
@@ -488,6 +492,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 텍스트 파트 인코딩 | 올바르지 않은 UTF-8 바이트가 든 `title`·불리언 파트 → `400 VALIDATION_ERROR`이고 곡이 저장되지 않는다 |
 | 415 `instance` | 요청 경로를 `URI`로 만들 수 없는 multipart 요청도 `415` `ProblemDetail`이다(`instance` 없음) |
 | OpenAPI `413` | 생성된 OpenAPI 문서에서 두 경로의 `413`이 `ErrorResponse`(`code` 있음)와 `ProblemDetail`(`application/problem+json`) 두 형식을 함께 선언한다 |
+| 응답 시간 상한 | 파일 6개 중 마지막 PUT이 실패한 업로드의 정리가 S3 삭제 호출 1번이다(키 6개). 삭제 응답에 키별 실패가 있거나 호출이 실패해도 요청의 원래 실패가 그대로 나가고 키마다 WARN이 남는다. 대기 2개 + `transaction-timeout` + `api-call-timeout`이 150초 이상이면 서버 시작 실패, 기본값은 시작. 앱의 150초 상수와 README의 nginx `proxy_read_timeout` 값이 같다 |
 | S3 키 | 파일 3개 중 두 번째 PUT 실패 → 기록한 키 모두 삭제. `If-None-Match` 거절(`412`, 첫 PUT 저장 뒤 재시도) → 요청은 실패하고 그 키도 지움. 한 요청의 키들과 두 요청의 키가 서로 다름. 실제 DB 커밋 뒤 연결 예외(대역) → 원본 남음 |
 | 가상 등록부 | `provider=DEMO`에서 가상 레코드와 네 항목이 맞으면 `200`이고 `rights.registrySource = "DEMO"`, Trust Profile API 응답의 `COPYRIGHT` `provider = "DEMO"`. 가상 레코드 이름을 NFD로 넣어도 NFC 본인확인 이름과 일치. `DEMO_SEED` 시드 곡은 제출 전 `COPYRIGHT` 없음, 제출 뒤 `DEMO` 한 항목이고, `EligibilityFilter`가 후보에서 뺀다. DB CHECK: `DEMO_SEED`인데 신고 칸이 있거나 `DECLARED`인데 신고 칸이 `NULL`인 행 거절. 서버 jar에 시드 곡 클래스 없음. 화면(`verification-badge.test.js`, 프론트 담당 요청 범위): `DEMO`와 `COPYRIGHT_COMMISSION`을 함께 받으면 서로 다른 이름이고, 모르는 `provider`는 배지 색을 켜지 않음. 같은 번호에 다른 제호는 `400 MISMATCH`이고 곡은 바뀌지 않음. 다른 번호는 `400 MISMATCH`. `provider=NONE`이면 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`. 시작 실패: 값 빈칸, `DEMO-` 접두어 없음, 앞뒤 공백이 있는 가상 등록번호, 분류가 음악 아님, 목록에 없는 `provider`, 저장소 꺼짐 |
 | 조회 한도 | Lua 스크립트 하나로 `INCR`·`EXPIRE`. Redis를 멈추면 메모리 카운터로 세고, 같은 창에 돌아오면 Redis 카운터로 센다. Redis가 멈춘 창에서 프로세스를 다시 시작하면 메모리 10회가 새로 생긴다(§9가 받아들인 상한, 문서와 같은지 확인) |
@@ -669,6 +674,8 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 | 버킷 버전 관리 아래에서 `versionId`로 지우기 | 응답을 잃은 PUT은 `versionId`를 모른다. NSU-103 정리 작업에 버전 목록·버전 삭제 권한이 더 필요하다(§6) |
 | 파싱 자리를 Spring `cleanupMultipart`에 맡기기 | 응답 처리 뒤에 돌아, 자리를 놓은 뒤에도 임시 파일이 남는다(§5) |
 | 가상 번호 형식을 제한하지 않기 | 실제 등록번호와 같은 값을 넣으면 실제 번호를 낸 사람이 가상 레코드와 일치한다. `DEMO-` 접두어를 시작 검사로 강제한다 |
+| nginx `proxy_read_timeout`을 정리 시간까지 늘리기(예: 240초) | 키마다 삭제하면 최악 응답이 트랜잭션 2분 + 6 × 15초로 늘어, 실패를 알리는 데 4분 가까이 걸리고 nginx·Tomcat 스레드도 그만큼 잡는다. 키 수가 늘면 값을 다시 고쳐야 한다(§6 지우는 방법) |
+| 키별 삭제를 병렬로 하거나 응답 뒤 비동기로 지우기 | 병렬은 S3 연결·스레드를 키 수만큼 더 쓰고, 비동기는 서버가 멈추면 실명 서류가 남는다. `DeleteObjects` 한 번이 둘보다 단순하다 |
 | 상속된 `transaction_timeout`을 믿고 `set_config`만 걸기 | 이미 도는 더 긴 타이머를 PostgreSQL이 줄이지 않는다(§5) |
 | 곡 쓰기 전용 Hikari 풀로 연결 대기를 3초 안에 넣기 | 다른 모듈의 저장소(`ArtistWriteAccess` 등)를 같은 트랜잭션에서 쓸 수 없다(§5) |
 | 시연 시드 곡을 `DECLARED`로 만들고 신고·동의 칸을 시드가 채우기 | 아무도 하지 않은 "직접 작곡" 신고와 이용 동의가 DB에 남고, 자작곡 확인을 대신 체크하는 경로가 생긴다(§9 `DEMO_SEED`) |
