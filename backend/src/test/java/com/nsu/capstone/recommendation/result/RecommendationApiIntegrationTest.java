@@ -450,7 +450,10 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         while (waiting < expected && System.nanoTime() < deadline) {
             waiting = jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Integer.class);
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+            // 다 모이면 바로 돌아간다. 더 쉬면 먼저 기다린 요청의 lock_timeout이 지날 수 있다.
+            if (waiting < expected) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+            }
         }
         assertThat(waiting).isEqualTo(expected);
     }
