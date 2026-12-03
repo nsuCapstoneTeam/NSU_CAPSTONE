@@ -37,6 +37,10 @@ class AiInputRejections {
         try (MusicRequestSlots.Slot permit = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
             judgement = transactions.write(
                     deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> apply(scope, musicId, audioRevision));
+        } catch (RuntimeException e) {
+            // 커밋 결과를 모르면 곡은 삭제됐는데 객체가 남을 수 있어 어느 곡인지 남긴다
+            log.warn("AI 입력 거절을 끝내지 못했다: musicId={}, audioRevision={}", musicId, audioRevision);
+            throw e;
         }
         // 커밋한 뒤에 남긴다. 롤백했거나 커밋 결과를 모르면 결과 줄이 없다
         log.info(

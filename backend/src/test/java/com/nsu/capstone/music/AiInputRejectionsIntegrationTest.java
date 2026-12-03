@@ -388,7 +388,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 커밋_결과를_모르면_예외를_던지고_객체를_남기며_다시_부르면_NOT_APPLICABLE이다(CapturedOutput output) {
+    void 커밋_결과를_모르면_객체를_남기고_어느_곡인지_WARN을_남기며_다시_부르면_NOT_APPLICABLE이다(CapturedOutput output) {
         MusicTable.NewSong song = uploadedSong();
         PlatformTransactionManager losingResponse =
                 mock(PlatformTransactionManager.class, delegatesTo(transactionManager));
@@ -411,7 +411,12 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR));
 
         assertThat(store.deletes).isEmpty();
-        assertThat(output.getAll()).doesNotContain("musicId=" + song.musicId() + ", audioRevision=1, result=");
+        // 결과 줄은 없고, 남은 객체를 찾을 수 있게 어느 곡인지만 남긴다
+        assertThat(output.getAll().lines().filter(line -> line.contains("musicId=" + song.musicId())))
+                .singleElement()
+                .asString()
+                .contains("\"level\":\"WARN\"", "musicId=" + song.musicId() + ", audioRevision=1")
+                .doesNotContain("result=", "커밋 응답을 잃었다");
         takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
         assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
     }
