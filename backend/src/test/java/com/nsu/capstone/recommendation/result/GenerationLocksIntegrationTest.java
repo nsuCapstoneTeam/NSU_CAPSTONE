@@ -8,6 +8,7 @@ import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.security.CapturedLogs;
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -195,6 +196,28 @@ class GenerationLocksIntegrationTest {
             assertThat(logs.linesStartingWith("추천 생성 잠금을"))
                     .containsExactly("ERROR 추천 생성 잠금을 Redis에 걸지 못해 생성을 거절했다")
                     .noneMatch(line -> line.contains(userId.toString()));
+        }
+    }
+
+    @Test
+    void answersUnavailableWhenRedisCannotBeReached() throws IOException {
+        int closedPort;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closedPort = socket.getLocalPort();
+        }
+        LettuceConnectionFactory unreachable = factory("127.0.0.1", closedPort);
+        try {
+            StringRedisTemplate template = new StringRedisTemplate(unreachable);
+            template.afterPropertiesSet();
+            GenerationLocks locks =
+                    new GenerationLocks(template, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
+            long started = System.nanoTime();
+
+            assertUnavailable(() -> locks.acquire(userId));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+        } finally {
+            unreachable.destroy();
         }
     }
 
