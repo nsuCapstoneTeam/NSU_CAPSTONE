@@ -397,3 +397,4 @@ src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationResponse.
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationController.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationRequest.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiAnalysisConsentTerm.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationRevisionDeserializer.java

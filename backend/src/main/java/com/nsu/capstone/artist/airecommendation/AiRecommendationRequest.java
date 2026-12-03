@@ -5,6 +5,7 @@ import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import io.swagger.v3.oas.annotations.media.Schema;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * 켜기 본문(API 13 §2). 필드 규칙은 계정 상태 다음에 검사해야 하므로 {@link #toTurnOn}이 본다.
@@ -16,7 +17,9 @@ record AiRecommendationRequest(
         @Schema(requiredMode = REQUIRED, maxLength = AiRecommendationRequest.MAX_VERSION_LENGTH)
         String consentVersion,
 
-        @Schema(requiredMode = REQUIRED, minimum = "0") Long revision) {
+        @JsonDeserialize(using = AiRecommendationRevisionDeserializer.class)
+        @Schema(requiredMode = REQUIRED, minimum = "0")
+        Long revision) {
 
     static final int MAX_VERSION_LENGTH = 64;
 

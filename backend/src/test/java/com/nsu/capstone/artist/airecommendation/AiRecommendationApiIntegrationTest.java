@@ -196,6 +196,9 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
                 "{",
                 "{\"consentVersion\": \"v1\", \"revision\": \"abc\"}",
                 "{\"consentVersion\": \"v1\", \"revision\": {}}",
+                "{\"consentVersion\": \"v1\", \"revision\": -0.5}",
+                "{\"consentVersion\": \"v1\", \"revision\": 0.5}",
+                "{\"consentVersion\": \"v1\", \"revision\": 1.0}",
                 "{\"consentVersion\": {}, \"revision\": 0}"
             })
     void refusesAMalformedBodyAsAProblemDetail(String body) throws Exception {
