@@ -16,6 +16,9 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     final List<String> deletes = Collections.synchronizedList(new ArrayList<>());
 
+    /** 삭제 호출 하나가 받은 키들 */
+    final List<List<String>> deleteCalls = Collections.synchronizedList(new ArrayList<>());
+
     final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
 
     final Set<String> existing = ConcurrentHashMap.newKeySet();
@@ -37,9 +40,11 @@ class RecordingObjectStore implements PrivateObjectStore {
     }
 
     @Override
-    public void delete(ObjectKey key) {
-        deletes.add(key.getValue());
-        if (deleteFailures.contains(key.getValue())) {
+    public void delete(List<ObjectKey> keys) {
+        List<String> values = keys.stream().map(ObjectKey::getValue).toList();
+        deleteCalls.add(values);
+        deletes.addAll(values);
+        if (values.stream().anyMatch(deleteFailures::contains)) {
             throw new IllegalStateException("delete failed");
         }
     }
@@ -52,6 +57,7 @@ class RecordingObjectStore implements PrivateObjectStore {
         puts.clear();
         contentTypes.clear();
         deletes.clear();
+        deleteCalls.clear();
         failures.clear();
         existing.clear();
         deleteFailures.clear();

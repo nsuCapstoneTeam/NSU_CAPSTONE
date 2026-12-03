@@ -89,12 +89,10 @@ class MusicTransactions {
 
     /** 남은 객체는 정리 작업이 지우므로, 삭제 실패는 이미 정해진 결과를 바꾸지 않는다. */
     private void deleteObjects(List<ObjectKey> keys) {
-        for (ObjectKey key : keys) {
-            try {
-                store.delete(key);
-            } catch (RuntimeException e) {
-                log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue(), e);
-            }
+        try {
+            store.delete(keys);
+        } catch (RuntimeException e) {
+            keys.forEach(key -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue(), e));
         }
     }
 

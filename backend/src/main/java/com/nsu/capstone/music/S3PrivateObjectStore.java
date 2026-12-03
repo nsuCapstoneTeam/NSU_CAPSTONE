@@ -3,12 +3,14 @@ package com.nsu.capstone.music;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @RequiredArgsConstructor
@@ -38,8 +40,16 @@ class S3PrivateObjectStore implements PrivateObjectStore {
     }
 
     @Override
-    public void delete(ObjectKey key) {
-        s3.deleteObject(request -> request.bucket(bucket).key(key.getValue()));
+    public void delete(List<ObjectKey> keys) {
+        // 객체 목록이 빈 DeleteObjects는 S3가 거절한다
+        if (keys.isEmpty()) {
+            return;
+        }
+        List<ObjectIdentifier> objects = keys.stream()
+                .map(key -> ObjectIdentifier.builder().key(key.getValue()).build())
+                .toList();
+        s3.deleteObjects(request ->
+                request.bucket(bucket).delete(delete -> delete.objects(objects).quiet(true)));
     }
 
     @Override

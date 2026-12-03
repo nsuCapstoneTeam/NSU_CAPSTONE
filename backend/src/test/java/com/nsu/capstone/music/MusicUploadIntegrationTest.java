@@ -394,6 +394,30 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).hasSize(6).doesNotHaveDuplicates();
     }
 
+    /** 키마다 지우면 저장소 시간 상한이 키 수만큼 쌓여 앞단 nginx가 먼저 끊는다(ADR §5·§6). */
+    @Test
+    void 파일_여섯_개_중_마지막_저장이_실패하면_정리_삭제는_키_여섯_개를_담은_호출_한_번이다() throws Exception {
+        MultipartFormPartsTomcatIntegrationTest.Body fiveLicenses =
+                uploadText("true").file("file", "spring.mp3", "audio/mpeg", SONG);
+        for (int license = 1; license <= 5; license++) {
+            fiveLicenses.file("licenseFiles", license + ".pdf", "application/pdf", PDF);
+        }
+        store.beforePut = () -> {
+            if (store.puts.size() == 5) {
+                throw new IllegalStateException("마지막 저장 실패");
+            }
+        };
+
+        HttpResponse<String> response = upload(artist, fiveLicenses);
+
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(store.puts).hasSize(5);
+        assertThat(store.deleteCalls)
+                .singleElement()
+                .satisfies(keys ->
+                        assertThat(keys).hasSize(6).doesNotHaveDuplicates().containsAll(store.puts));
+    }
+
     @Test
     void 다른_아티스트는_같은_파일을_올릴_수_있다() throws Exception {
         assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);

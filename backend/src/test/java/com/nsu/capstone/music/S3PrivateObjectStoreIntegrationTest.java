@@ -2,8 +2,10 @@ package com.nsu.capstone.music;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.io.ByteArrayInputStream;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -122,10 +124,30 @@ class S3PrivateObjectStoreIntegrationTest {
         ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
         store.put(key, file("original".getBytes(UTF_8)), "audio/mpeg");
 
-        store.delete(key);
-        store.delete(ObjectKey.aiSample(UUID.randomUUID()));
+        store.delete(List.of(key));
+        store.delete(List.of(ObjectKey.aiSample(UUID.randomUUID())));
 
         assertThat(exists(key)).isFalse();
+    }
+
+    @Test
+    void 여러_키를_한_번에_지우면_모두_없어지고_없는_키가_섞여도_성공이다() {
+        ObjectKey audio = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey evidence = ObjectKey.rightsEvidence(UUID.randomUUID());
+        store.put(audio, file("original".getBytes(UTF_8)), "audio/mpeg");
+        store.put(evidence, file("license".getBytes(UTF_8)), "application/pdf");
+
+        store.delete(List.of(audio, ObjectKey.rightsEvidence(UUID.randomUUID()), evidence));
+
+        assertThat(exists(audio)).isFalse();
+        assertThat(exists(evidence)).isFalse();
+    }
+
+    @Test
+    void 지울_키가_없으면_S3를_부르지_않는다() {
+        S3PrivateObjectStore missingBucket = new S3PrivateObjectStore(s3, "nsu89-" + UUID.randomUUID());
+
+        assertThatCode(() -> missingBucket.delete(List.of())).doesNotThrowAnyException();
     }
 
     private static String bucketWithVersioning(BucketVersioningStatus status) {
