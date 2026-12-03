@@ -2,10 +2,9 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Semaphore;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,27 +23,33 @@ class InstantSearchGuard {
     /** 앞 요청이 끝나는 시각은 모른다. 곧 다시 보내도 된다는 최솟값이다. */
     private static final long RETRY_AFTER_SECONDS = 1;
 
-    private final Set<UUID> searching = ConcurrentHashMap.newKeySet();
+    /** 검색 중인 계정. 크기가 곧 쓰고 있는 자리 수다. */
+    private final Set<UUID> searching = new HashSet<>();
 
     private final int maxConcurrent;
 
-    private final Semaphore places;
-
     InstantSearchGuard(InstantSearchProperties properties) {
         maxConcurrent = properties.maxConcurrent();
-        places = new Semaphore(maxConcurrent);
     }
 
     Pass enter(UUID callerId) {
-        if (!searching.add(callerId)) {
-            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, RETRY_AFTER_SECONDS);
-        }
-        if (!places.tryAcquire()) {
-            searching.remove(callerId);
+        if (!takePlace(callerId)) {
             log.warn("즉시 추천의 서버 전체 동시 상한이 차서 검색을 거절했다: 상한 {}", maxConcurrent);
             throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
         }
         return new Pass(callerId);
+    }
+
+    /** 자리를 얻은 계정만 표시한다. 거절될 요청의 표시가 겹친 같은 계정 요청에게 429로 보이지 않게 한다. */
+    private synchronized boolean takePlace(UUID callerId) {
+        if (searching.contains(callerId)) {
+            throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, RETRY_AFTER_SECONDS);
+        }
+        return searching.size() < maxConcurrent && searching.add(callerId);
+    }
+
+    private synchronized void leave(UUID callerId) {
+        searching.remove(callerId);
     }
 
     /** 닫으면 계정 표시와 자리를 함께 푼다. try-with-resources로 한 번만 닫는다. */
@@ -55,8 +60,7 @@ class InstantSearchGuard {
 
         @Override
         public void close() {
-            places.release();
-            searching.remove(callerId);
+            leave(callerId);
         }
     }
 }
