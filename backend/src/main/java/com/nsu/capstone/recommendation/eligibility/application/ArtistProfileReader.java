@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 아티스트 프로필(공연 가능지역, 출연료, 공연 형태)을 읽는 창구.
+ * 아티스트 프로필(공연 가능지역, 출연료, 공연 형태, 장르)을 읽는 창구. 장르는 PRIVATE 열람 판정만 쓴다.
  */
 public interface ArtistProfileReader {
 

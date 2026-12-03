@@ -7,13 +7,13 @@ import { GENRE_MAX as GENRE_LIMIT, currentGenres } from '../events/event-codes.j
 
 // 선택지는 행사 API 계약(docs/api/03_events.md §3.3)의 한국어 이름. 서버에는 코드로 보냄 (features/events/event-codes.js)
 export { EVENT_TYPES, ARTIST_TYPES, EVENT_GENRES, GENRE_MAX } from '../events/event-codes.js';
-// EVT-043·행사 API §4: PRIVATE은 지금은 등록한 사람만 봄 (아티스트 조건 판정은 아직 없음)
+// EVT-043·행사 API §4: PRIVATE은 등록한 사람과 조건에 맞는 실명 본인확인 아티스트가 봄
 export const VISIBILITIES = [
   { value: 'PUBLIC', label: '전체 공개', description: '로그인한 아티스트라면 누구나 볼 수 있어요.' },
   {
     value: 'PRIVATE',
     label: '비공개',
-    description: '지금은 아티스트 정보가 없어 등록한 사람만 볼 수 있어요. 조건에 맞는 아티스트에게 보여 주는 기능은 준비 중이에요.',
+    description: '실명 본인확인을 마친 아티스트 중 일정·지역·예산·장르·공연 형태가 이 행사와 맞는 아티스트만 볼 수 있어요.',
   },
 ];
 

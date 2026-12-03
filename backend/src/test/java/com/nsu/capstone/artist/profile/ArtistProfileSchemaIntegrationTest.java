@@ -56,6 +56,7 @@ class ArtistProfileSchemaIntegrationTest extends ArtistProfileIntegrationTestBas
         assertRegionsRejected("ARRAY['']");
         assertRegionsRejected("ARRAY[NULL]::varchar[]");
         assertRegionsRejected("ARRAY['11',NULL]::varchar[]");
+        assertRegionsRejected("ARRAY['11,26',NULL]::varchar[]");
         assertRegionsRejected("ARRAY[['11','26']]");
         assertRegionsRejected("'[0:0]={11}'::varchar[]");
     }
