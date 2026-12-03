@@ -58,6 +58,9 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
     @Autowired
     private MusicRequestSlots slots;
 
+    @Autowired
+    private InputRejections rejections;
+
     private final FakeAudioAi ai = new FakeAudioAi();
 
     private final RecordingObjectStore store = new RecordingObjectStore();
@@ -90,7 +93,7 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
                 store,
                 attempts,
                 transitions,
-                new FailOnlyInputRejections(transitions),
+                rejections,
                 alerts,
                 new ActiveNotifier(false, gate, client, attempts, alerts));
     }

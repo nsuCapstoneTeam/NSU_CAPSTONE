@@ -59,6 +59,9 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     @Autowired
     private MusicRequestSlots slots;
 
+    @Autowired
+    private InputRejections rejections;
+
     private final FakeAudioAi ai = new FakeAudioAi();
 
     private final RecordingObjectStore store = new RecordingObjectStore();
@@ -122,7 +125,7 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                 store,
                 attempts,
                 transitions,
-                new FailOnlyInputRejections(transitions),
+                rejections,
                 alerts,
                 new ActiveNotifier(notifyActive, gate, client, attempts, alerts));
     }
@@ -349,6 +352,10 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
         run.process(claim());
 
         assertThat(status()).isEqualTo("FAILED");
+        // 삭제를 켜지 않은 기본 설정에서 창구는 곡을 지우지 않는다
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT deleted_at IS NULL FROM music WHERE id = ?", Boolean.class, musicId))
+                .isTrue();
         assertThat(attempt())
                 .containsEntry("ai_verdict", "INPUT_REJECTED")
                 .containsEntry("ai_verdict_reason", "audio_decode_failed")
@@ -730,6 +737,7 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     @Test
     void 다른_작업자가_넘겨받은_뒤에_온_옛_작업자의_입력_거절은_아무것도_바꾸지_않는다() {
+        // 창구는 점유 토큰을 보지 않아, 창구 직전 확인이 옛 작업자를 막는다(ADR music_upload/06 §11)
         List<ClaimedRevision> successor = new ArrayList<>();
         ai.answer(exchange -> {
             setAttempt("lease_until = now() - interval '1 second', ai_busy_until = NULL");

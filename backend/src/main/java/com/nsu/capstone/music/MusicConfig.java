@@ -168,10 +168,15 @@ class MusicConfig {
                 registration.notifyActive().enabled());
     }
 
-    /** NSU-205의 입력 거절 창구가 머지되면 이 본문을 창구 호출로 바꾼다(ADR music_upload/06 §2·§11). */
+    /** 창구의 결과가 늘면 여기서 컴파일 오류가 나게 이름 문자열로 옮기지 않는다(ADR music_upload/06 §3·§11). */
     @Bean
-    InputRejections inputRejections(RevisionTransitions transitions) {
-        return new FailOnlyInputRejections(transitions);
+    InputRejections inputRejections(AiInputRejections window) {
+        return claimed -> switch (window.reject(
+                claimed.ref().musicId(), claimed.ref().audioRevision())) {
+            case DELETED -> InputRejections.Outcome.DELETED;
+            case KEPT -> InputRejections.Outcome.KEPT;
+            case NOT_APPLICABLE -> InputRejections.Outcome.NOT_APPLICABLE;
+        };
     }
 
     @Bean
