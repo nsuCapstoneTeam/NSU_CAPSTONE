@@ -5,6 +5,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -40,7 +41,9 @@ class AiRecommendationSettings {
         if (request.revision() != current.revision()) {
             throw new BusinessException(ErrorCode.AI_RECOMMENDATION_STATE_CHANGED);
         }
-        table.openConsent(ids.generate(), artistId, request.consentVersion(), clock.instant());
+        Instant now = clock.instant();
+        table.supersedeOpenConsent(artistId, now);
+        table.openConsent(ids.generate(), artistId, request.consentVersion(), now);
         table.raiseRevision(artistId);
         return table.read(artistId);
     }

@@ -71,7 +71,18 @@ class AiConsentTable {
     void withdraw(UUID artistId, Instant endedAt) {
         jdbc.sql(WITHDRAW_SQL)
                 .param("artistId", artistId)
-                .param("endedAt", OffsetDateTime.ofInstant(endedAt, ZoneOffset.UTC))
+                .param("endedAt", utc(endedAt))
+                .update();
+    }
+
+    /** 예전 버전의 열린 동의가 있으면 닫는다. 닫는 시각 규칙은 끄기와 같다. */
+    void supersedeOpenConsent(UUID artistId, Instant endedAt) {
+        jdbc.sql("""
+                        UPDATE ai_analysis_consents
+                        SET ended_at = GREATEST(consented_at, :endedAt), end_reason = 'SUPERSEDED'
+                        WHERE artist_id = :artistId AND ended_at IS NULL""")
+                .param("artistId", artistId)
+                .param("endedAt", utc(endedAt))
                 .update();
     }
 
@@ -82,7 +93,7 @@ class AiConsentTable {
                 .param("id", consentId)
                 .param("artistId", artistId)
                 .param("version", version)
-                .param("consentedAt", OffsetDateTime.ofInstant(consentedAt, ZoneOffset.UTC))
+                .param("consentedAt", utc(consentedAt))
                 .update();
     }
 
@@ -108,6 +119,10 @@ class AiConsentTable {
                 .param("artistId", artistId)
                 .query((rs, row) -> toState(rs))
                 .single();
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
 
     private static AiRecommendationState toState(ResultSet rs) throws SQLException {

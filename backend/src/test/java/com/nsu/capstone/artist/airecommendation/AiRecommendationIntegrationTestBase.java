@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.web.servlet.ResultActions;
@@ -47,6 +50,16 @@ abstract class AiRecommendationIntegrationTestBase extends EventIntegrationTestB
 
     ResultActions turnOff(User caller) throws Exception {
         return mockMvc.perform(delete(PATH).header("Authorization", bearer(caller)));
+    }
+
+    /** 지금 버전이 아닌 문구로 켜 둔 상태. API로는 만들 수 없어 행을 직접 넣는다. */
+    void insertOpenConsent(User user, String version, Instant consentedAt) {
+        jdbcTemplate.update(
+                "INSERT INTO ai_analysis_consents (id, artist_id, consent_version, consented_at) VALUES (?, ?, ?, ?)",
+                uuidV7Generator.generate(),
+                user.getId(),
+                version,
+                OffsetDateTime.ofInstant(consentedAt, ZoneOffset.UTC));
     }
 
     long consentRows(User user) {

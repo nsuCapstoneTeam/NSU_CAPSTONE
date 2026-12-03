@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.airecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -39,6 +40,21 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
                 {"isTurnedOn": false, "revision": 2}
                 """));
         assertThat(consentRows(artist)).isEqualTo(1);
+    }
+
+    @Test
+    void agreeingToTheCurrentVersionClosesTheOlderConsentAsSuperseded() throws Exception {
+        insertOpenConsent(artist, "v0", NOW.minusSeconds(60));
+
+        turnOn(artist, "v1", 0).andExpect(status().isOk()).andExpect(content().json("""
+                {"consent": {"version": "v1"}, "revision": 1}
+                """));
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT consent_version, end_reason FROM ai_analysis_consents WHERE artist_id = ? ORDER BY seq",
+                        artist.getId()))
+                .extracting(row -> row.get("consent_version"), row -> row.get("end_reason"))
+                .containsExactly(tuple("v0", "SUPERSEDED"), tuple("v1", null));
     }
 
     @Test
