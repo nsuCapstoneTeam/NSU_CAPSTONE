@@ -15,16 +15,23 @@ import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Import(StatementCountingConfiguration.class)
 class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
@@ -37,6 +44,9 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private JdbcClient jdbc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private static final String AI_RECOMMENDATION = "/api/v1/me/ai-recommendation";
 
@@ -179,6 +189,31 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
         assertThat(catalog.activeCandidates()).isEmpty();
         assertThat(catalog.facts(List.of(musicId)).get(musicId).artistRecommendationEnabled())
                 .isFalse();
+    }
+
+    /** 끄기 전에 시작한 스냅숏은 처음 상태를 끝까지 본다(recommendation_generation/00 §7.2 경계). */
+    @Test
+    void aSnapshotStartedBeforeTheTurnOffStillSeesTheSong() throws Exception {
+        UUID musicId = activeSong("첫 곡");
+        turnOnRecommendation(artist);
+        TransactionTemplate snapshot = new TransactionTemplate(transactionManager);
+        snapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+
+        try (ExecutorService otherRequest = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(transaction -> {
+                assertThat(catalog.activeCandidates()).hasSize(1);
+                Future<Void> turnOff = otherRequest.submit(() -> {
+                    turnOffRecommendation(artist);
+                    return null;
+                });
+                assertThat(turnOff).succeedsWithin(Duration.ofSeconds(10));
+
+                assertThat(catalog.facts(List.of(musicId)).get(musicId).artistRecommendationEnabled())
+                        .isTrue();
+            });
+        }
+
+        assertThat(catalog.activeCandidates()).isEmpty();
     }
 
     private void turnOnRecommendation(User user) throws Exception {
