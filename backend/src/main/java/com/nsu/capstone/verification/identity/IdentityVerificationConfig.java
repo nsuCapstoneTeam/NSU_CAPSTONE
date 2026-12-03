@@ -4,6 +4,7 @@ import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.trust.profile.application.VerificationSource;
 import java.time.Clock;
 import java.util.List;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
@@ -17,6 +18,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 /**
  * 실명 본인확인 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). 컨텍스트의 제공자 빈은 PortOne 구현 하나다.
  */
+@Slf4j
 @Configuration(proxyBeanMethods = false)
 @PropertySource("classpath:config/identity-verification.properties")
 @EnableConfigurationProperties(IdentityVerificationProperties.class)
@@ -27,10 +29,13 @@ class IdentityVerificationConfig {
     /** 없어진 설정이 남아 있으면 시작하지 않는다. 운영자가 낮춘 한도가 조용히 기본값으로 풀리지 않게 한다(ADR user_request_limit/00 9번). */
     IdentityVerificationConfig(Environment environment) {
         if (Binder.get(environment).bind(REMOVED_REQUEST_LIMIT, String.class).isBound()) {
-            throw new IllegalStateException(("%s 설정은 없어졌다. 이 설정(환경 변수 포함)을 지우고 "
+            String message = ("%s 설정은 없어졌다. 이 설정(환경 변수 포함)을 지우고 "
                             + "user-request-limit.budgets.identity-verification.capacity와 "
                             + "user-request-limit.budgets.identity-verification.refill-every를 쓴다")
-                    .formatted(REMOVED_REQUEST_LIMIT));
+                    .formatted(REMOVED_REQUEST_LIMIT);
+            // 배포 로그는 예외 메시지를 지우므로(ADR logging/00 Decision 7-4) 로그 문장으로도 남긴다.
+            log.error(message);
+            throw new IllegalStateException(message);
         }
     }
 
