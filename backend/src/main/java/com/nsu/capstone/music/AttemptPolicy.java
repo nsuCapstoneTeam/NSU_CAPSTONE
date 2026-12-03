@@ -12,7 +12,7 @@ class AttemptPolicy {
     private static final int MAX_PUTS = 2;
 
     /** 이보다 긴 {@code Retry-After}는 시도 안에서 기다리지 않는다(§8) */
-    private static final Duration MAX_RETRY_AFTER_IN_ATTEMPT = Duration.ofSeconds(30);
+    static final Duration MAX_RETRY_AFTER_IN_ATTEMPT = Duration.ofSeconds(30);
 
     private final Duration resendWait;
 

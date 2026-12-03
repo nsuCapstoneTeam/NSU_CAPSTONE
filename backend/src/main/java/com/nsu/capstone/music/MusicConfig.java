@@ -8,6 +8,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -93,6 +94,20 @@ class MusicConfig {
             int connections = unwrapPool(dataSource).getMaximumPoolSize();
             if (properties.writePermits() < 1 || properties.writePermits() >= connections) {
                 throw new IllegalStateException("music.write-permits는 1 이상이고 DB 최대 연결 수 " + connections + "보다 작아야 한다");
+            }
+        };
+    }
+
+    @Bean
+    SmartInitializingSingleton musicAiRegistrationSettingsFit(
+            AiRegistrationProperties registration, MusicProperties properties, DataSource dataSource) {
+        return () -> {
+            HikariDataSource pool = unwrapPool(dataSource);
+            registration.requireDeadlineMarginCovers(Duration.ofMillis(pool.getConnectionTimeout()));
+            registration.requireLeaseCovers(properties.writeWait());
+            if (registration.enabled()) {
+                registration.requireRunnable(
+                        properties.storage().enabled(), properties.writePermits(), pool.getMaximumPoolSize());
             }
         };
     }
