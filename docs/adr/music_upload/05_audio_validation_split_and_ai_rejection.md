@@ -113,7 +113,7 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 | 3 | 곡이 이미 삭제됐는지 본다 | 삭제됐으면 `NOT_APPLICABLE` |
 | 4 | 설정 `music.ai-rejection.delete-enabled`를 본다 | 꺼져 있으면 `KEPT` |
 | 5 | 지우지 않는 곡인지 본다(아래 표) | 해당하면 `KEPT` |
-| 6 | 곡을 삭제한다: `deleted_at = now()`, `deleted_reason = 'AI_INPUT_REJECTED'`, `audio_revision + 1`. 그 곡의 S3 키(모든 revision의 원본, 이용허락서, 등록증)를 커밋 뒤 삭제 목록에 넣는다 | `DELETED` |
+| 6 | 곡을 삭제한다: `deleted_at = now()`, `deleted_reason = 'AI_INPUT_REJECTED'`, `audio_revision + 1`. 그 곡의 S3 키(모든 revision의 원본, 이용허락서, 등록증)를 커밋 뒤 삭제 목록에 넣는다. 저장소는 `DeleteObjects` 한 요청의 상한(1,000개)에 맞춰 나눠 보낸다 | `DELETED` |
 | 커밋 뒤 | S3 객체를 지운다(ADR 04 §6). 실패하면 `WARN`만 남긴다 | 결과는 바뀌지 않는다 |
 
 **지우지 않는 곡** (2만 하고 `KEPT`)
@@ -287,6 +287,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 ## 12. 켜는 조건
 
 - `music.ai-rejection.delete-enabled`의 기본값은 `false`다. 꺼져 있으면 창구는 revision을 `FAILED`로만 바꾸고 `KEPT`를 돌려준다. 설정은 music 한 곳에만 있고, PR-B는 설정을 보지 않고 창구만 부른다.
+- `delete-enabled=true`이면 `music.storage.enabled=true`여야 한다. 아니면 서버 시작이 멈춘다. 저장소를 켜야 버킷이 영구 삭제하는지 기동 때 검사하기 때문이다(ADR 04 §6). 이 검사 없이 곡을 지우면 버전 관리 버킷에 원본과 실명 서류가 남는데도 `DELETED`를 돌려준다.
 - 켜기 전에 확인한다.
   1. AI가 §4의 입력 거절 규칙을 구현했다. `INVALID_AUDIO_INPUT`은 파일 탓일 때만 나온다.
   2. AI가 §3의 공유 fixture 테스트를 통과한다. Xing 없는 VBR 58초 통과(§2 요구 3)와 ID3 태그가 붙은 58초 통과가 여기에 들어 있다.
@@ -337,7 +338,8 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 업로드 5-1 | 7일 안 같은 파일 → `409 MUSIC_AUDIO_REJECTED`, 곡과 S3 원본이 생기지 않음. 7일 지남(설정을 짧게) → `201`. 다른 아티스트 → `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 곡 3개 중 1곡이 거절 삭제되면 다른 파일 업로드가 `201`. revision 1(A, `FAILED`)과 revision 2(B)가 있는 곡에서 revision 2가 거절 삭제되면 A는 `201`, B는 `409`(테스트가 revision 2 행을 직접 넣는다). 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | DB 제약 | 사유만 있는 행, 삭제 시각만 있는 행, 목록에 없는 사유는 DB가 거절한다 |
 | 공개 타입 | `com.nsu.capstone.music`(하위 패키지 포함)의 public 최상위 타입은 `domain.RightsBasis`뿐이다. `AiInputRejections`도 package-private이다. public 타입을 하나 더하면 실패하는지 변이로 확인한다 |
-| 설정 | `music.ai-rejection.period`가 1일 미만이거나 30일 초과면 서버 시작이 멈춘다(`7`, `PT0.0000001S`, `P200000000D`로 확인) |
+| 설정 | `music.ai-rejection.period`가 1일 미만이거나 30일 초과면 서버 시작이 멈춘다(`7`, `PT0.0000001S`, `P200000000D`로 확인). `delete-enabled=true`이고 `music.storage.enabled=false`여도 시작이 멈춘다 |
+| S3 삭제 나누기 | 키 1,001개를 지우면 `DeleteObjects`가 1,000개와 1개 두 번 간다. 1,000개 이하는 한 번이다 |
 
 ## Context
 
