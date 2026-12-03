@@ -16,10 +16,13 @@ import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -33,6 +36,7 @@ import org.springframework.test.context.TestPropertySource;
             "music.storage.bucket=nsu205-test",
             "music.ai-rejection.delete-enabled=true"
         })
+@ExtendWith(OutputCaptureExtension.class)
 class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -169,11 +173,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 시연_시드_곡은_지우지_않는다() {
         MusicTable.NewSong song = uploadedSong();
-        jdbcTemplate.update(
-                "UPDATE music SET rights_basis = 'DEMO_SEED', is_cover = NULL, is_own_composition = NULL,"
-                        + " has_third_party_rights = NULL, is_collectively_managed = NULL,"
-                        + " rights_warranty_version = NULL, rights_warranted_at = NULL WHERE id = ?",
-                song.musicId());
+        makeDemoSeed(song);
 
         assertKept(rejections.reject(song.musicId(), 1), song);
     }
@@ -203,6 +203,55 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED", "2:PROCESSING");
         assertThat(songRow(song.musicId())).containsEntry("deleted_at", null).containsEntry("audio_revision", 2L);
         assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void 결과마다_로그_한_줄에_곡과_revision과_결과와_유지_이유를_남기고_제목은_남기지_않는다(CapturedOutput output) {
+        MusicTable.NewSong deleted = uploadedSong();
+        MusicTable.NewSong disabled = uploadedSong();
+        MusicTable.NewSong suspended = uploadedSong();
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", suspended.musicId());
+        MusicTable.NewSong seed = uploadedSong();
+        makeDemoSeed(seed);
+        MusicTable.NewSong active = uploadedSong();
+        setRevisionStatus(active, 1, "ACTIVE");
+        addLatestRevision(active, 2);
+        MusicTable.NewSong replaced = uploadedSong();
+        addLatestRevision(replaced, 2);
+
+        rejections.reject(deleted.musicId(), 1);
+        new AiInputRejections(transactions, table, Duration.ofSeconds(3), false).reject(disabled.musicId(), 1);
+        rejections.reject(suspended.musicId(), 1);
+        rejections.reject(seed.musicId(), 1);
+        rejections.reject(active.musicId(), 2);
+        rejections.reject(replaced.musicId(), 1);
+        UUID missing = UUID.randomUUID();
+        rejections.reject(missing, 7);
+
+        assertResultLine(output, deleted.musicId(), "audioRevision=1, result=DELETED\"");
+        assertResultLine(output, disabled.musicId(), "audioRevision=1, result=KEPT, reason=DISABLED\"");
+        assertResultLine(output, suspended.musicId(), "audioRevision=1, result=KEPT, reason=SUSPENDED\"");
+        assertResultLine(output, seed.musicId(), "audioRevision=1, result=KEPT, reason=DEMO_SEED\"");
+        assertResultLine(output, active.musicId(), "audioRevision=2, result=KEPT, reason=HAS_ACTIVE\"");
+        assertResultLine(output, replaced.musicId(), "audioRevision=1, result=KEPT, reason=NOT_LATEST\"");
+        assertResultLine(output, missing, "audioRevision=7, result=NOT_APPLICABLE\"");
+        assertThat(output.getAll()).doesNotContain("비밀 제목");
+    }
+
+    /** 로그는 한 줄이 JSON 하나다. 메시지가 그 값으로 끝나는지까지 본다. */
+    private static void assertResultLine(CapturedOutput output, UUID musicId, String ending) {
+        assertThat(output.getAll().lines().filter(line -> line.contains("musicId=" + musicId)))
+                .singleElement()
+                .asString()
+                .contains("musicId=" + musicId + ", " + ending);
+    }
+
+    private void makeDemoSeed(MusicTable.NewSong song) {
+        jdbcTemplate.update(
+                "UPDATE music SET rights_basis = 'DEMO_SEED', is_cover = NULL, is_own_composition = NULL,"
+                        + " has_third_party_rights = NULL, is_collectively_managed = NULL,"
+                        + " rights_warranty_version = NULL, rights_warranted_at = NULL WHERE id = ?",
+                song.musicId());
     }
 
     private void assertKept(AiInputRejections.Outcome outcome, MusicTable.NewSong song) {

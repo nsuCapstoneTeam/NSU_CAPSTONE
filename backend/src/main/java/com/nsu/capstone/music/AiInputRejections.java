@@ -7,8 +7,10 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /** AI가 입력을 거절한 음원을 처리한다(ADR music_upload/05). */
+@Slf4j
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class AiInputRejections {
 
@@ -27,29 +29,70 @@ class AiInputRejections {
     }
 
     Outcome reject(UUID musicId, long audioRevision) {
-        return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
-            Optional<UUID> owner = table.findArtistId(musicId);
-            if (owner.isEmpty()) {
-                return Outcome.NOT_APPLICABLE;
-            }
-            MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(owner.get());
-            if (!table.markRevisionFailed(artist, musicId, audioRevision)) {
-                return Outcome.NOT_APPLICABLE;
-            }
-            MusicTable.RejectedSong song = table.findRejectedSong(artist, musicId);
-            if (song.isDeleted()) {
-                return Outcome.NOT_APPLICABLE;
-            }
-            if (!isDeleteEnabled
-                    || song.isSuspended()
-                    || song.basis() == RightsBasis.DEMO_SEED
-                    || song.hasActiveRevision()
-                    || song.latestRevision() != audioRevision) {
-                return Outcome.KEPT;
-            }
-            table.deleteForRejectedInput(artist, musicId);
-            table.findObjectKeys(artist, musicId).forEach(scope::deleteAfterCommit);
-            return Outcome.DELETED;
-        });
+        Judgement judgement = transactions.write(
+                Deadline.in(writeWait),
+                ErrorCode.MUSIC_UPLOAD_UNAVAILABLE,
+                scope -> apply(scope, musicId, audioRevision));
+        // 커밋한 뒤에 남긴다. 롤백했거나 커밋 결과를 모르면 결과 줄이 없다
+        log.info(
+                "AI 입력 거절을 처리했다: musicId={}, audioRevision={}, result={}{}",
+                musicId,
+                audioRevision,
+                judgement.outcome(),
+                judgement.keepReason() == null ? "" : ", reason=" + judgement.keepReason());
+        return judgement.outcome();
+    }
+
+    private Judgement apply(MusicTransactions.Scope scope, UUID musicId, long audioRevision) {
+        Optional<UUID> owner = table.findArtistId(musicId);
+        if (owner.isEmpty()) {
+            return Judgement.NOT_APPLICABLE;
+        }
+        MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(owner.get());
+        if (!table.markRevisionFailed(artist, musicId, audioRevision)) {
+            return Judgement.NOT_APPLICABLE;
+        }
+        MusicTable.RejectedSong song = table.findRejectedSong(artist, musicId);
+        if (song.isDeleted()) {
+            return Judgement.NOT_APPLICABLE;
+        }
+        KeepReason keepReason = keepReason(song, audioRevision);
+        if (keepReason != null) {
+            return new Judgement(Outcome.KEPT, keepReason);
+        }
+        table.deleteForRejectedInput(artist, musicId);
+        // shortcut: 지우지 못한 객체는 WARN만 남는다, NSU-103의 정리 작업이 생기면 다시 본다
+        table.findObjectKeys(artist, musicId).forEach(scope::deleteAfterCommit);
+        return new Judgement(Outcome.DELETED, null);
+    }
+
+    /** 지우지 않는 이유. 지울 곡이면 null이다(ADR §5). */
+    private KeepReason keepReason(MusicTable.RejectedSong song, long audioRevision) {
+        if (!isDeleteEnabled) {
+            return KeepReason.DISABLED;
+        }
+        if (song.isSuspended()) {
+            return KeepReason.SUSPENDED;
+        }
+        if (song.basis() == RightsBasis.DEMO_SEED) {
+            return KeepReason.DEMO_SEED;
+        }
+        if (song.hasActiveRevision()) {
+            return KeepReason.HAS_ACTIVE;
+        }
+        return song.latestRevision() != audioRevision ? KeepReason.NOT_LATEST : null;
+    }
+
+    private enum KeepReason {
+        DISABLED,
+        SUSPENDED,
+        DEMO_SEED,
+        HAS_ACTIVE,
+        NOT_LATEST
+    }
+
+    private record Judgement(Outcome outcome, KeepReason keepReason) {
+
+        private static final Judgement NOT_APPLICABLE = new Judgement(Outcome.NOT_APPLICABLE, null);
     }
 }
