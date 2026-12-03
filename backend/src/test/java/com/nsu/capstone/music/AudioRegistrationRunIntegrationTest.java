@@ -99,19 +99,45 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     private AudioRegistrationRun runWith(RegistrationSendGate gate) {
+        return runWith(gate, false);
+    }
+
+    private AudioRegistrationRun runWith(RegistrationSendGate gate, boolean notifyActive) {
         HttpAudioEmbeddingClient.Timeouts timeouts =
                 new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2));
         RevisionTransitions transitions =
-                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3));
+                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3), notifyActive);
+        HttpAudioEmbeddingClient client = new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts);
         return new AudioRegistrationRun(
                 new AttemptPolicy(Duration.ofMillis(10), Duration.ofMillis(10), 2),
                 gate,
-                new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts),
+                client,
                 store,
                 attempts,
                 transitions,
                 new FailOnlyInputRejections(transitions),
-                alerts);
+                alerts,
+                new ActiveNotifier(notifyActive, gate, client, attempts, alerts));
+    }
+
+    @Test
+    void 통지를_켜면_ACTIVE를_커밋한_작업자가_바로_한_번_통지하고_통지_시각을_남긴다() {
+        run = runWith(gate("SELECT id FROM users"), true);
+        ai.answer(201, ready());
+        ai.answer(204, "");
+
+        run.process(claim());
+
+        assertThat(ai.requests)
+                .extracting(request -> request.uri().getPath())
+                .containsExactly(
+                        "/internal/v1/audio-embeddings/" + musicId,
+                        "/internal/v1/audio-embeddings/" + musicId + "/active");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT active_notified_at IS NOT NULL FROM music_audio_registrations WHERE music_id = ?",
+                        Boolean.class,
+                        musicId))
+                .isTrue();
     }
 
     @AfterEach

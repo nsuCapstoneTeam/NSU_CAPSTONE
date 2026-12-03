@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -43,6 +44,8 @@ class AudioRegistrationJobIntegrationTest extends EventIntegrationTestBase {
 
     private final RegistrationAlerts alerts = new RegistrationAlerts(operator, Duration.ZERO, Clock.systemUTC());
 
+    private final FakeAudioAi ai = new FakeAudioAi();
+
     private AudioRegistrationJob job;
 
     private UUID artistId;
@@ -57,6 +60,7 @@ class AudioRegistrationJobIntegrationTest extends EventIntegrationTestBase {
         finish.countDown();
         job.stop();
         alerts.stop();
+        ai.close();
     }
 
     @Test
@@ -167,6 +171,40 @@ class AudioRegistrationJobIntegrationTest extends EventIntegrationTestBase {
         assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 지연: 새로 센 곡 1건");
     }
 
+    @Test
+    void tick은_점유하고_남은_자리만큼_통지_대기를_작업_스레드에_넘긴다() throws InterruptedException {
+        song();
+        activeSong();
+        activeSong();
+        ai.answer(204, "");
+        ai.answer(204, "");
+        job = job(true, 2, this::holdUntilFinished);
+
+        job.tick();
+
+        assertThat(processing.poll(5, TimeUnit.SECONDS)).isNotNull();
+        await().atMost(Duration.ofSeconds(5)).until(() -> notified() == 1);
+        assertThat(ai.requests)
+                .singleElement()
+                .satisfies(request -> assertThat(request.uri().getPath()).endsWith("/active"));
+    }
+
+    private void activeSong() {
+        UUID musicId = song();
+        jdbcTemplate.update(
+                "UPDATE music_audio_revisions SET processing_status = 'ACTIVE' WHERE music_id = ?", musicId);
+        jdbcTemplate.update("""
+                INSERT INTO music_audio_registrations (music_id, audio_revision, attempts, next_attempt_at,
+                    generation_profile_sha256, created_at, updated_at)
+                VALUES (?, 1, 0, now(), decode(repeat('cd', 32), 'hex'), now(), now())
+                """, musicId);
+    }
+
+    private Integer notified() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM music_audio_registrations WHERE active_notified_at IS NOT NULL", Integer.class);
+    }
+
     private void uploadedAgo(UUID musicId, int minutes) {
         jdbcTemplate.update(
                 "UPDATE music_audio_revisions SET created_at = now() - make_interval(mins => ?) WHERE music_id = ?",
@@ -184,15 +222,21 @@ class AudioRegistrationJobIntegrationTest extends EventIntegrationTestBase {
     }
 
     private AudioRegistrationJob job(boolean enabled, int maxInFlight, Consumer<ClaimedRevision> process) {
+        RegistrationSendGate gate = new RegistrationSendGate(jdbc, BUDGETS, "SELECT id FROM users");
         AudioRegistrationTable table = new AudioRegistrationTable(
                 jdbc,
                 transactionManager,
-                new RegistrationSendGate(jdbc, BUDGETS, "SELECT id FROM users").eligibleSql(),
+                gate.eligibleSql(),
                 10,
                 Duration.ofMinutes(10),
                 Duration.ofMinutes(1),
                 Duration.ofHours(1));
-        return new AudioRegistrationJob(enabled, maxInFlight, table, process, alerts, Duration.ofMinutes(30), 100);
+        HttpAudioEmbeddingClient.Timeouts timeouts =
+                new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2));
+        ActiveNotifier notifier = new ActiveNotifier(
+                true, gate, new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts), table, alerts);
+        return new AudioRegistrationJob(
+                enabled, maxInFlight, table, process, alerts, Duration.ofMinutes(30), 100, notifier);
     }
 
     private UUID song() {

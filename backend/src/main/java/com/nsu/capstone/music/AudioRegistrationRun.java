@@ -32,6 +32,8 @@ class AudioRegistrationRun {
 
     private final RegistrationAlerts alerts;
 
+    private final ActiveNotifier notifier;
+
     /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 결과 한 줄을 남기고 점유를 푼다(§5·§14). */
     void process(ClaimedRevision claimed) {
         try {
@@ -57,11 +59,13 @@ class AudioRegistrationRun {
     private Ending carryOut(ClaimedRevision claimed, AttemptResult result) {
         return switch (result) {
             case AttemptResult.Activate activate ->
-                apply(
-                        claimed,
-                        new Ending(Level.INFO, "ACTIVE", false, ""),
-                        AttemptResult.DeferKind.NOT_COUNTED,
-                        () -> transitions.activate(claimed, activate.profile()));
+                apply(claimed, new Ending(Level.INFO, "ACTIVE", false, ""), AttemptResult.DeferKind.NOT_COUNTED, () -> {
+                    RevisionTransitions.Outcome outcome = transitions.activate(claimed, activate.profile());
+                    if (outcome == RevisionTransitions.Outcome.APPLIED) {
+                        notifier.notifyNow(claimed.ref(), activate.profile());
+                    }
+                    return outcome;
+                });
             case AttemptResult.Defer defer -> {
                 String label = defer.alert().map(alert -> "alert=" + alert).orElse("");
                 Ending postponed = postpone(claimed, defer.kind(), defer.retryAfter(), label);

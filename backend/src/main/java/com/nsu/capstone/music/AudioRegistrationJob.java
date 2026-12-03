@@ -31,6 +31,8 @@ class AudioRegistrationJob {
 
     private final int stuckBatch;
 
+    private final ActiveNotifier notifier;
+
     private final AtomicInteger running = new AtomicInteger();
 
     private final ExecutorService workers;
@@ -42,7 +44,8 @@ class AudioRegistrationJob {
             Consumer<ClaimedRevision> process,
             RegistrationAlerts alerts,
             Duration stuckAfter,
-            int stuckBatch) {
+            int stuckBatch,
+            ActiveNotifier notifier) {
         this.enabled = enabled;
         this.maxInFlight = maxInFlight;
         this.attempts = attempts;
@@ -50,6 +53,7 @@ class AudioRegistrationJob {
         this.alerts = alerts;
         this.stuckAfter = stuckAfter;
         this.stuckBatch = stuckBatch;
+        this.notifier = notifier;
         this.workers = RequestIdExecutors.wrap(new ThreadPoolExecutor(
                 maxInFlight,
                 maxInFlight,
@@ -67,11 +71,25 @@ class AudioRegistrationJob {
         if (!enabled) {
             return;
         }
-        int free = maxInFlight - running.get();
+        int free = freeSlots();
         if (free > 0) {
             attempts.claim(free).forEach(this::submit);
         }
         alertNewlyStuckSafely();
+        sweepNotifications();
+    }
+
+    private int freeSlots() {
+        return maxInFlight - running.get();
+    }
+
+    /** 등록에 쓰고 남은 자리만 통지에 쓴다(§12). */
+    private void sweepNotifications() {
+        int free = freeSlots();
+        if (free > 0) {
+            // 맡기기가 거절되면 잡아 둔 시각이 지난 뒤의 sweep이 보낸다
+            notifier.claimDue(free).forEach(due -> offer(() -> notifier.send(due)));
+        }
     }
 
     /** 점유 뒤에 돈다. 곡 ID는 알림에 넣지 않고 이 로그에만 남긴다(§14). */
@@ -87,18 +105,26 @@ class AudioRegistrationJob {
     }
 
     private void submit(ClaimedRevision claimed) {
+        if (!offer(() -> process.accept(claimed))) {
+            attempts.release(claimed);
+        }
+    }
+
+    /** 작업 스레드가 맡지 않으면 false다. */
+    private boolean offer(Runnable work) {
         running.incrementAndGet();
         try {
             workers.execute(() -> {
                 try {
-                    process.accept(claimed);
+                    work.run();
                 } finally {
                     running.decrementAndGet();
                 }
             });
+            return true;
         } catch (RejectedExecutionException e) {
             running.decrementAndGet();
-            attempts.release(claimed);
+            return false;
         }
     }
 

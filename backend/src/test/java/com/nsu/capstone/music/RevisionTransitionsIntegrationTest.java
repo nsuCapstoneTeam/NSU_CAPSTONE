@@ -64,7 +64,7 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
                 Duration.ofMinutes(10),
                 Duration.ofMinutes(1),
                 Duration.ofHours(1));
-        transitions = new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3));
+        transitions = transitions(false);
     }
 
     @Test
@@ -83,6 +83,24 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
                 .containsEntry("ai_busy_until", null)
                 .containsEntry("profile", PROFILE.hex())
                 .containsEntry("due", true);
+    }
+
+    @Test
+    void 통지를_켜면_activate는_바로_보낼_작업자_몫으로_다음_시각을_lease만큼_뒤에_둔다() {
+        ClaimedRevision claimed = claim();
+
+        transitions(true).activate(claimed, Optional.of(PROFILE));
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT extract(epoch FROM next_attempt_at - now()) FROM music_audio_registrations"
+                                + " WHERE music_id = ?",
+                        Double.class,
+                        musicId))
+                .isBetween(590.0, 600.0);
+    }
+
+    private RevisionTransitions transitions(boolean notifyOnActivate) {
+        return new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3), notifyOnActivate);
     }
 
     private ClaimedRevision claim() {

@@ -20,13 +20,15 @@ class RevisionTransitions {
 
     private final Duration writeWait;
 
+    private final boolean notifyOnActivate;
+
     /** {@code profile}은 ready를 확정한 응답의 값이다. */
     Outcome activate(ClaimedRevision claimed, Optional<Sha256> profile) {
         return underArtistLock(claimed, artist -> {
             if (!songs.activateRevision(artist, claimed.ref())) {
                 return releaseOnly(claimed);
             }
-            attempts.markActive(claimed, profile);
+            attempts.markActive(claimed, profile, notifyOnActivate);
             return Outcome.APPLIED;
         });
     }

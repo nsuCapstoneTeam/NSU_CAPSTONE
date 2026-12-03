@@ -17,6 +17,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 class AudioRegistrationTable {
 
+    /** 지수는 상한을 둔다. 연기가 오래 쌓여도 {@code power}가 넘치지 않는다 */
+    private static final String BACKOFF_SECONDS = "LEAST(:baseSeconds * power(2, LEAST(attempts, 30)), :maxSeconds)";
+
     private final JdbcClient jdbc;
 
     private final PlatformTransactionManager transactionManager;
@@ -125,17 +128,31 @@ class AudioRegistrationTable {
                 .update();
     }
 
-    /** 실패로 세는 연기. 점유를 풀고 다음 시각을 뒤로 민다. */
-    void backOff(ClaimedRevision claimed, Duration retryAfter) {
-        // 지수는 상한을 둔다. 연기가 오래 쌓여도 power가 넘치지 않는다
+    /** 받지 못한 통지는 {@code activate}가 0으로 돌린 {@code attempts}를 다시 세며 뒤로 민다(§12). */
+    void backOffNotification(RevisionRef ref) {
         jdbc.sql("""
                 UPDATE music_audio_registrations
                 SET attempts = attempts + 1,
-                    next_attempt_at = now() + make_interval(secs => GREATEST(
-                        LEAST(:baseSeconds * power(2, LEAST(attempts, 30)), :maxSeconds), :retryAfterSeconds)),
+                    next_attempt_at = now() + make_interval(secs => %s),
+                    updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision
+                """.formatted(BACKOFF_SECONDS))
+                .param("baseSeconds", seconds(backoffBase))
+                .param("maxSeconds", seconds(backoffMax))
+                .param("musicId", ref.musicId())
+                .param("audioRevision", ref.audioRevision())
+                .update();
+    }
+
+    /** 실패로 세는 연기. 점유를 풀고 다음 시각을 뒤로 민다. */
+    void backOff(ClaimedRevision claimed, Duration retryAfter) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET attempts = attempts + 1,
+                    next_attempt_at = now() + make_interval(secs => GREATEST(%s, :retryAfterSeconds)),
                     lease_token = NULL, lease_until = NULL, updated_at = now()
                 WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
-                """)
+                """.formatted(BACKOFF_SECONDS))
                 .param("baseSeconds", seconds(backoffBase))
                 .param("maxSeconds", seconds(backoffMax))
                 .param("retryAfterSeconds", seconds(retryAfter))
@@ -218,15 +235,19 @@ class AudioRegistrationTable {
                 .isPresent();
     }
 
-    /** revision이 ACTIVE가 된 트랜잭션에서 부른다. {@link #lockOwned}로 잠근 행만 바꾼다. */
-    void markActive(ClaimedRevision claimed, Optional<Sha256> profile) {
+    /**
+     * revision이 ACTIVE가 된 트랜잭션에서 부른다. {@link #lockOwned}로 잠근 행만 바꾼다. {@code holdForNotify}면 커밋한 작업자가 바로
+     * 통지하는 동안 sweep이 같은 곡을 잡지 않게 다음 시각을 lease 뒤로 둔다(§12).
+     */
+    void markActive(ClaimedRevision claimed, Optional<Sha256> profile, boolean holdForNotify) {
         jdbc.sql("""
                 UPDATE music_audio_registrations
                 SET generation_profile_sha256 = decode(CAST(:profile AS text), 'hex'), attempts = 0,
-                    lease_token = NULL, lease_until = NULL, ai_busy_until = NULL, next_attempt_at = now(),
-                    updated_at = now()
+                    lease_token = NULL, lease_until = NULL, ai_busy_until = NULL,
+                    next_attempt_at = now() + make_interval(secs => :holdSeconds), updated_at = now()
                 WHERE music_id = :musicId AND audio_revision = :audioRevision
                 """)
+                .param("holdSeconds", holdForNotify ? seconds(lease) : 0.0)
                 .param("profile", profile.map(Sha256::hex).orElse(null))
                 .param("musicId", claimed.ref().musicId())
                 .param("audioRevision", claimed.ref().audioRevision())
