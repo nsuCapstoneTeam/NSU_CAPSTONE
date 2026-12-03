@@ -7,6 +7,7 @@ import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 
 /** 한 시도(점유 한 번)를 실행한다. 다음 행동은 {@link AttemptPolicy}가 정하고 여기서는 그대로 한다(ADR music_upload/06 §7). */
 @Slf4j
@@ -27,9 +28,27 @@ class AudioRegistrationRun {
 
     private final InputRejections rejections;
 
-    /** 트랜잭션 밖의 작업 스레드에서 부른다. */
+    /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 점유를 푼다(§5). */
     void process(ClaimedRevision claimed) {
-        switch (attempt(claimed)) {
+        try {
+            carryOut(claimed, attempt(claimed));
+        } catch (RuntimeException e) {
+            if (Thread.currentThread().isInterrupted()) {
+                // 서버가 내려가며 끊은 시도는 실패로 세지 않고 점유가 만료되게 둔다(§5)
+                return;
+            }
+            // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 종류만 남긴다
+            log.warn(
+                    "AI 음원 등록 시도가 예외로 끝나 연기한다. musicId={} audioRevision={} error={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision(),
+                    e.getClass().getSimpleName());
+            attempts.backOff(claimed, Duration.ZERO);
+        }
+    }
+
+    private void carryOut(ClaimedRevision claimed, AttemptResult result) {
+        switch (result) {
             case AttemptResult.Activate activate ->
                 apply(
                         claimed,
@@ -58,6 +77,13 @@ class AudioRegistrationRun {
                     claimed.ref().audioRevision(),
                     e.getErrorCode());
             postpone(claimed, ifNotApplied, Duration.ZERO);
+        } catch (DuplicateKeyException e) {
+            // 후보에서 빠지는 곡이라 만나지 않아야 한다. uk_music_audio_revisions_active가 최종 방어선이다
+            log.error(
+                    "이미 ACTIVE인 revision이 있어 AI 음원 등록 결과를 적용하지 못했다. musicId={} audioRevision={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision());
+            attempts.release(claimed);
         }
     }
 

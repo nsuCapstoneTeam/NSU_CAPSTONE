@@ -16,14 +16,18 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /** AI 음원 등록 한 시도(ADR music_upload/06 §7·§8·§9). AI는 로컬 HTTP 대역이다. */
+@ExtendWith(OutputCaptureExtension.class)
 class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     private static final byte[] CONTENT = "원본 음원".getBytes(UTF_8);
@@ -491,6 +495,70 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(status()).isEqualTo("PROCESSING");
         assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+    }
+
+    @Test
+    void 이미_ACTIVE인_revision이_있어_바꾸지_못하면_점유를_풀고_ERROR로_남긴다(CapturedOutput output) {
+        ai.answer(exchange -> {
+            insertOtherActiveRevision();
+            byte[] body = ready().getBytes(UTF_8);
+            exchange.sendResponseHeaders(201, body.length);
+            exchange.getResponseBody().write(body);
+        });
+
+        run.process(claim());
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT processing_status FROM music_audio_revisions WHERE music_id = ? AND audio_revision = 1",
+                        String.class,
+                        musicId))
+                .isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("lease_token", null);
+        assertThat(output.getAll().lines().filter(line -> line.contains("\"level\":\"ERROR\"")))
+                .singleElement()
+                .asString()
+                .contains(musicId.toString());
+    }
+
+    /** 확인을 지난 뒤에야 다른 revision이 ACTIVE가 된 상황 */
+    private void insertOtherActiveRevision() {
+        jdbcTemplate.update("""
+                INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,
+                    size_bytes, sha256, duration_micros, processing_status, created_at)
+                SELECT music_id, artist_id, 2, object_key || '-2', audio_format, size_bytes, sha256, duration_micros,
+                    'ACTIVE', created_at
+                FROM music_audio_revisions WHERE music_id = ? AND audio_revision = 1
+                """, musicId);
+    }
+
+    @Test
+    void 예상하지_못한_예외가_나도_점유를_풀고_실패로_세며_메시지는_남기지_않는다(CapturedOutput output) {
+        store.readFailure = new IllegalStateException("저장소 속 비밀 경로");
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+        assertThat(output.getAll()).contains("IllegalStateException").doesNotContain("저장소 속 비밀 경로");
+    }
+
+    @Test
+    void 기다리다_중단되면_더_보내지_않고_실패로_세지_않으며_점유는_만료에_맡긴다() throws InterruptedException {
+        ai.answer(429, Map.of("Retry-After", "30"), "{\"retryable\":true}");
+        ClaimedRevision claimed = claim();
+        Thread worker = Thread.ofPlatform().start(() -> run.process(claimed));
+        for (int i = 0; i < 100 && ai.requests.isEmpty(); i++) {
+            Thread.sleep(50);
+        }
+        // 응답을 받은 뒤 Retry-After를 기다리는 중에 끊는다
+        Thread.sleep(500);
+
+        worker.interrupt();
+        worker.join(Duration.ofSeconds(5));
+
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(ai.requests).hasSize(1);
+        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
     }
 
     private static String ready() {
