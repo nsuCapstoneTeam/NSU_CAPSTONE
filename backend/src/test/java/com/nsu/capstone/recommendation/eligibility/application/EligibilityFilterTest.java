@@ -761,6 +761,23 @@ class EligibilityFilterTest {
     }
 
     @Test
+    void withoutAnEventPassesAnArtistWhoseScheduleRegionAndFeeWouldNotMatch() {
+        UUID artistId = readyArtist();
+        profiles.put(artistId, new ArtistProfile(Set.of("26000"), 9_000_000L, Set.of(ArtistType.SOLO), Set.of()));
+        schedules.remove(artistId);
+        MusicCandidate music = candidate(artistId);
+
+        List<EligibleMusic> result = filter.filterWithoutEvent(List.of(music));
+
+        assertThat(result)
+                .containsExactly(new EligibleMusic(
+                        music.musicId(),
+                        music.audioRevision(),
+                        artistId,
+                        List.of(ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED)));
+    }
+
+    @Test
     void registersEveryCounterAtZeroWhenCreated() {
         SimpleMeterRegistry fresh = new SimpleMeterRegistry();
 

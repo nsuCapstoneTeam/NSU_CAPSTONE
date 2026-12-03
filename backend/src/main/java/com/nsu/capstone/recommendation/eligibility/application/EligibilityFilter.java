@@ -107,6 +107,16 @@ public class EligibilityFilter {
         }
     }
 
+    public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates) {
+        return candidates.stream()
+                .map(music -> new EligibleMusic(
+                        music.musicId(),
+                        music.audioRevision(),
+                        music.artistId(),
+                        List.of(EligibilityCondition.ACCOUNT_ACTIVE, EligibilityCondition.COPYRIGHT_SATISFIED)))
+                .toList();
+    }
+
     /**
      * 다시 보기(API 02 §4.2)처럼 행사 조건 없이 계정 조건과 저작권 조건만 판정한다. 음원 처리 상태,
      * AI_RECOMMENDATION_ENABLED, 곡 삭제는 여기서 보지 않는다.
