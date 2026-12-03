@@ -105,10 +105,12 @@ class MusicConfig {
     }
 
     @Bean
-    AiInputRejections aiInputRejections(MusicTransactions transactions, MusicTable table, MusicProperties properties) {
+    AiInputRejections aiInputRejections(
+            MusicTransactions transactions, MusicTable table, MusicRequestSlots slots, MusicProperties properties) {
         return new AiInputRejections(
                 transactions,
                 table,
+                slots,
                 properties.writeWait(),
                 properties.aiRejection().deleteEnabled());
     }

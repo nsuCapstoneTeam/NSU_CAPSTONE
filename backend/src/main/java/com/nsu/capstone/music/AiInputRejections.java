@@ -18,6 +18,8 @@ class AiInputRejections {
 
     private final MusicTable table;
 
+    private final MusicRequestSlots slots;
+
     private final Duration writeWait;
 
     private final boolean isDeleteEnabled;
@@ -29,10 +31,13 @@ class AiInputRejections {
     }
 
     Outcome reject(UUID musicId, long audioRevision) {
-        Judgement judgement = transactions.write(
-                Deadline.in(writeWait),
-                ErrorCode.MUSIC_UPLOAD_UNAVAILABLE,
-                scope -> apply(scope, musicId, audioRevision));
+        // 쓰기 허가와 잠금이 마감 하나를 나눠 쓴다
+        Deadline deadline = Deadline.in(writeWait);
+        Judgement judgement;
+        try (MusicRequestSlots.Slot permit = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
+            judgement = transactions.write(
+                    deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> apply(scope, musicId, audioRevision));
+        }
         // 커밋한 뒤에 남긴다. 롤백했거나 커밋 결과를 모르면 결과 줄이 없다
         log.info(
                 "AI 입력 거절을 처리했다: musicId={}, audioRevision={}, result={}{}",

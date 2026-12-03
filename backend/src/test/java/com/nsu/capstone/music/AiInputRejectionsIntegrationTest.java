@@ -1,8 +1,10 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -13,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.IntStream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +63,12 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @Autowired
+    private MusicRequestSlots slots;
+
+    @Autowired
+    private MusicProperties properties;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -155,9 +165,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 자동_삭제가_꺼져_있으면_revision만_FAILED가_되고_KEPT다() {
         MusicTable.NewSong song = uploadedSong();
-        AiInputRejections disabled = new AiInputRejections(transactions, table, Duration.ofSeconds(3), false);
-
-        AiInputRejections.Outcome outcome = disabled.reject(song.musicId(), 1);
+        AiInputRejections.Outcome outcome = deletionDisabled().reject(song.musicId(), 1);
 
         assertKept(outcome, song);
     }
@@ -220,7 +228,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         addLatestRevision(replaced, 2);
 
         rejections.reject(deleted.musicId(), 1);
-        new AiInputRejections(transactions, table, Duration.ofSeconds(3), false).reject(disabled.musicId(), 1);
+        deletionDisabled().reject(disabled.musicId(), 1);
         rejections.reject(suspended.musicId(), 1);
         rejections.reject(seed.musicId(), 1);
         rejections.reject(active.musicId(), 2);
@@ -258,6 +266,42 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(outcome).isEqualTo(AiInputRejections.Outcome.KEPT);
         assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED");
         assertNotDeleted(song.musicId());
+    }
+
+    @Test
+    void 쓰기_허가를_모두_잡아_두면_상한_안에_예외로_끝나고_revision은_PROCESSING으로_남는다() {
+        MusicTable.NewSong song = uploadedSong();
+        List<MusicRequestSlots.Slot> held = takeAllWritePermits();
+        try {
+            assertUnavailableWithinLimit(() -> rejections.reject(song.musicId(), 1));
+        } finally {
+            held.forEach(MusicRequestSlots.Slot::close);
+        }
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:PROCESSING");
+        assertNotDeleted(song.musicId());
+    }
+
+    private List<MusicRequestSlots.Slot> takeAllWritePermits() {
+        return IntStream.range(0, properties.writePermits())
+                .mapToObj(number ->
+                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
+                .toList();
+    }
+
+    /** 기본 대기 상한은 3초다. */
+    private static void assertUnavailableWithinLimit(ThrowingCallable call) {
+        long started = System.nanoTime();
+
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(6));
+    }
+
+    private AiInputRejections deletionDisabled() {
+        return new AiInputRejections(transactions, table, slots, Duration.ofSeconds(3), false);
     }
 
     private void setRevisionStatus(MusicTable.NewSong song, long number, String status) {
