@@ -77,6 +77,7 @@ D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 
 | S8 | 서버에는 `app.scheduling.enabled`를 두지 않는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-152 | 설정 확인 | |
 | S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). Resend는 시연 전용 계정을 쓰고 받는 메일(inbound)을 설정하지 않는다. 하루 할당량이 계정 단위이고 받은 메일도 세기 때문이다. **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도", [가입 계약 §1.2](../api/signup-terms-and-send-limits.md) | NSU-151 | Resend 계정에 다른 서비스의 발송과 받는 메일 설정이 없다. 팀 번호·팀 메일로 한 번씩 보낸다 | |
 | S10 | NSU-63(AI 추천 연동)이 배포에 들어가면: `RECOMMENDATION_AI_BASE_URL`(경로·쿼리 없는 `http`·`https` 주소). 기본값이 없어 비면 서버가 시작하지 않는다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지 뒤다 | NSU-63 설계 ADR `recommendation_generation/00`(미머지) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
+| S11 | `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두지 않는다. 마이그레이션 전용 연결을 쓰려면 `SPRING_FLYWAY_URL`에 `options=-c%20statement_timeout%3D10s&socketTimeout=30`을 붙인다. 붙이지 않으면 앱이 마이그레이션 전에 시작하지 않는다(NSU-155, PR #316) | [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md) | NSU-151·152 | 설정 확인 | |
 
 S2의 PortOne 조회는 시연 서버 안에서, 서버와 같은 환경 변수를 가진 `bash`로 한다. 아직 실행해 보지 않았다. 비밀 값을 명령 인수에 남기지 않는다.
 
