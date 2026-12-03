@@ -633,9 +633,9 @@ grill에서 바꾼 것:
 구현 PR에서 함께 고칠 문서:
 
 1. 02: §8 검색창 즉시 추천(이 ADR의 계약 초안을 옮겼다), §0 범위 표의 행, §2.0 최상위 필드(즉시 추천 응답은 `recommendations`만), §2.3·§2.4의 즉시 추천 값, §7 테스트 기준 행.
-2. identity_verification/00 38행: 허용 경로 이름을 `POST /api/v1/instant-recommendations`로 적는다. "결과 저장·곡 재생 방식은 NSU-122가 정한다"를 "저장하지 않는다(recommendation_generation/01), 재생은 NSU-87 때 정한다"로 바꾼다.
+2. identity_verification/00 38행: 허용 경로 이름을 `POST /api/v1/instant-recommendations`로 적는다. "결과 저장·곡 재생 방식은 NSU-122가 정한다"를 "저장하지 않는다(recommendation_generation/01), 재생은 NSU-87 때 정한다"로 바꾼다. PR #328(NSU-129, docs/demo-public-open)이 같은 행을 고치므로 이 PR에서는 고치지 않는다. 남는 차이(설계 "머지 전" 표현 등)는 두 PR 중 늦게 머지하는 쪽이 main 병합 때 맞춘다.
 3. user_request_limit/00: 한도 표에 `| INSTANT_RECOMMENDATION | POST /api/v1/instant-recommendations(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | REJECT |` 행을 더한다. 465행 문장을 "NSU-122는 `POST`라 커버리지가 요구하고, 새 상수 `INSTANT_RECOMMENDATION`을 쓴다"로 바꾼다.
-4. runbook demo_deployment: 203행 상태, 14행의 "NSU-122 Todo", 경로를 막는 절차 한 줄(Rationale 4).
+4. runbook demo_deployment: 203행 상태, 14행의 "NSU-122 Todo", 경로를 막는 절차 한 줄(Rationale 4). 경로를 막는 절차는 PR #328이 §3.5에 넣었다. 14·203행도 #328이 고치므로, 이 PR에서는 고치지 않고 늦게 머지하는 쪽이 상태 문구를 맞춘다.
 5. recommendation_generation/00(#321 머지 뒤): §11 NSU-122 행에 답을 적는다("`AiMusicSearch`를 열지 않고 같은 패키지의 `search`가 `rank()`를 쓴다, ADR 01").
 
 지휘 세션에 알릴 것:

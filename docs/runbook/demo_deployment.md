@@ -11,7 +11,7 @@
 
 | 관문 | 지나려면 | 2026-12-02 상태 |
 |---|---|---|
-| A. 서버를 팀 밖에서 접속할 수 있게 엶 | §4 공개 시작 조건 전부. 주소를 알렸는지는 상관없다 | NSU-158 Todo, 배너·약관 화면·처리방침 미구현, 평가 날짜 미정 |
+| A. 서버를 팀 밖에서 접속할 수 있게 엶 | §4 공개 시작 조건 전부. 주소를 알렸는지는 상관없다 | NSU-158·NSU-122 Todo, 배너·약관 화면·처리방침 미구현, 평가 날짜 미정 |
 | B. 리허설 시작(12-11) | §3.1 시작 조건 | NSU-127·89·128 미머지(128은 PR #301 열림, 2026-12-03 머지), 시연 서버(NSU-150~152) Todo, 시드 미작성, 가입 화면이 가입 계약과 다름 |
 
 기준은 주소를 알리는 때가 아니라 접속이 열리는 때다. 주소를 알리지 않아도 접속할 수 있으면 누구나 가입과 테스트 본인확인을 할 수 있다(NSU-158의 필터도 이 둘은 허용한다). 그래서 관문 A를 지나기 전에는 팀 밖의 사람이 접속할 수 없어야 한다.
@@ -162,8 +162,6 @@ NSU-129 화면 요청(이성범 님, [#dev 글](https://nsu-capstone.slack.com/a
 2. 고친 뒤 장애 동안의 창에 쌓인 받는 곳·IP 카운터만 지운다([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "인증 메시지 발송 한도", 스크립트의 `destination`·`ip`·`ip-email` 종류). 서버 전체 카운터(`total-phone`·`total-email`)는 지우지 않는다. 이미 부른 발송을 센 값이라, 지우면 SMS 하루 상한과 Resend 하루 할당량을 넘길 수 있다. 명령은 [backend README "가입 한도 카운터 관리"](../../backend/README.md#가입-한도-카운터-관리)를 따른다.
 3. 시연 중이면 미리 가입해 둔 팀 계정으로 넘어간다. 그 밖의 상황은 대본의 "예비 경로"를 따른다.
 
-검색창 즉시 추천에는 서비스 전체 사용량 상한이 없다([ADR recommendation_generation/01](../adr/recommendation_generation/01_instant_recommendation.md) Rationale 4). AI 지연·오류나 남용이 시연을 방해하면 nginx에서 `POST /api/v1/instant-recommendations`만 막는다(예: `location = /api/v1/instant-recommendations { return 503; }`). 막는 동안 화면은 `503`을 받고 "지금은 추천을 만들 수 없어요"로 안내한다.
-
 Redis가 멈추면 가입·인증 발송·본인확인이 `503`이고 로그인은 된다.
 
 Redis를 다시 시작하면 Refresh Token, 진행 중인 가입, 요청·발송 한도 카운터가 모두 사라진다(영속화를 끈다, D1. 전체 목록은 [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md)). 사용자는 다시 로그인하고 가입은 처음부터 한다. 새 인증 코드는 그 채널의 다음 창까지 보내지 않는다(아래 절차). 시연 중에는 Redis를 다시 시작하지 않고 대본의 "예비 경로"를 따른다.
@@ -202,5 +200,5 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 | 초기화 날짜 | NSU-129 | 평가 일정 미정. `<초기화 날짜>`를 채워야 열 수 있다 |
 | [초기화 runbook](./demo_reset.md) | NSU-129 | 초안 |
 | 시연 환경 배너 | 이성범 님(NSU-129 요청) | 설계(ADR demo_environment/00 5번), 미구현 |
-| 검색창 즉시 추천의 요청 제한 | NSU-122 | 구현. 계정마다 연달아 10건·30분마다 1건, 서버 전체 동시 4건([ADR recommendation_generation/01](../adr/recommendation_generation/01_instant_recommendation.md)) |
+| 검색창 즉시 추천의 요청 제한 | NSU-122 | Todo |
 | 3단계 AI 음원 예외의 재결정 | NSU-129 | 정하지 않음. 12-12 시연(외부 접속 없음)에는 필요 없다([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#3단계에서-a는-ai-생성-시연-음원을-일반-업로드로-올린다)) |
