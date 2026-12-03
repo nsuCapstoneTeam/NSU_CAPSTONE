@@ -6,15 +6,21 @@ import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import lombok.RequiredArgsConstructor;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 
 /** Scalar(/scalar)에 보이는 OpenAPI 문서 설정(ADR api_documentation/00). */
 @Configuration
-public class OpenApiConfig {
+@RequiredArgsConstructor
+public class OpenApiConfig implements InitializingBean {
 
     private static final String BEARER_AUTH = "bearerAuth";
+
+    private static final String API_DOCS_ENABLED = "springdoc.api-docs.enabled";
 
     /** 500과 413은 API마다 적지 않고 여기에 한 번 적는다(00 공통 규칙 §10.1, §12). */
     private static final String DESCRIPTION = """
@@ -32,6 +38,21 @@ public class OpenApiConfig {
 
         필드 규칙, null 조건, 결정 근거는 GitHub `docs/api`의 계약 문서에 있다.
         """;
+
+    private final Environment environment;
+
+    /**
+     * springdoc은 값이 false일 때만(대소문자 무관) 문서를 끈다. 뒤에 공백이 붙은 값은 조용히 문서를 열므로 true나 false가 아닌
+     * 값은 기동을 막는다(ADR api_documentation/01).
+     */
+    @Override
+    public void afterPropertiesSet() {
+        String enabled = environment.getProperty(API_DOCS_ENABLED);
+        if (enabled != null && !enabled.equalsIgnoreCase("true") && !enabled.equalsIgnoreCase("false")) {
+            throw new IllegalStateException(
+                    API_DOCS_ENABLED + "(SPRINGDOC_API_DOCS_ENABLED)는 true 또는 false여야 한다 (받은 값 '" + enabled + "')");
+        }
+    }
 
     /**
      * type에 "null"을 적은 enum 속성의 enum에도 null을 더한다. JSON Schema는 type과 enum을 따로 검사하므로
