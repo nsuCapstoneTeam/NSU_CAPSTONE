@@ -62,6 +62,15 @@ abstract class AiRecommendationIntegrationTestBase extends EventIntegrationTestB
                 OffsetDateTime.ofInstant(consentedAt, ZoneOffset.UTC));
     }
 
+    void changeStatus(User user, String status) {
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, user.getId());
+    }
+
+    long revisionRows(User user) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM ai_recommendation_revisions WHERE artist_id = ?", Long.class, user.getId());
+    }
+
     long consentRows(User user) {
         return jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM ai_analysis_consents WHERE artist_id = ?", Long.class, user.getId());

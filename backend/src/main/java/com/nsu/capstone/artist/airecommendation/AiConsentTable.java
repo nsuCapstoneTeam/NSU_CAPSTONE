@@ -26,13 +26,19 @@ class AiConsentTable {
     private static final String LOCK_SETTING_SQL =
             "SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || CAST(:artistId AS uuid), 0))";
 
-    /** 열린 동의를 닫고 revision을 올리는 한 문장. 닫는 시각은 서버 시계가 어긋나도 동의 시각보다 이르지 않다. */
+    /**
+     * 열린 동의를 닫고 revision을 올리는 한 문장. 닫는 시각은 서버 시계가 어긋나도 동의 시각보다 이르지 않다. 탈퇴한 계정에는
+     * 아무것도 쓰지 않는다. 탈퇴가 지운 행이 되살아나면 안 된다(API 13 §5). users 행을 잠근 뒤에 실행해야 그 판단이 바뀌지 않는다.
+     */
     private static final String WITHDRAW_SQL = """
-            WITH closed AS (
+            WITH account AS (
+                SELECT id FROM users WHERE id = :artistId AND status <> 'WITHDRAWN'),
+            closed AS (
                 UPDATE ai_analysis_consents
                 SET ended_at = GREATEST(consented_at, :endedAt), end_reason = 'WITHDRAWN'
-                WHERE artist_id = :artistId AND ended_at IS NULL)
-            INSERT INTO ai_recommendation_revisions (artist_id, revision) VALUES (:artistId, 1)
+                WHERE artist_id IN (SELECT id FROM account) AND ended_at IS NULL)
+            INSERT INTO ai_recommendation_revisions (artist_id, revision)
+            SELECT id, 1 FROM account
             ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
 
     /** 끄기 트랜잭션 전체. 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11). */
