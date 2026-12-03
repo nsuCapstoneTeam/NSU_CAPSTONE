@@ -38,11 +38,13 @@
 SELECT id, role, status FROM users WHERE id = :artistId;
 SELECT consent_version, consented_at, ended_at, end_reason
 FROM ai_analysis_consents WHERE artist_id = :artistId ORDER BY seq DESC LIMIT 3;
+SELECT revision FROM ai_recommendation_revisions WHERE artist_id = :artistId;
 ```
 
 - 행이 없거나 `role`이 `ARTIST`가 아니면 멈춘다. 아티스트 ID가 틀렸다.
 - `status = 'WITHDRAWN'`이면 실행하지 않는다. 탈퇴 계정의 동의 기록은 탈퇴할 때 파기된다(ADR 결정 7). 철회 SQL도 이 계정에는 아무것도 쓰지 않는다.
-- `ended_at`이 빈 행이 없으면 이미 꺼져 있다. 그래도 철회 SQL을 실행해도 된다. 앱의 끄기와 같이 `revision`만 1 오른다.
+- `ended_at`이 빈 행이 없으면(동의 이력이 아예 없는 경우 포함) 이미 꺼져 있다. 그래도 철회 SQL을 실행해도 된다. 앱의 끄기와 같이 `revision`만 1 오른다.
+- `revision` 값을 적어 둔다. 사후 확인에서 비교한다. 행이 없으면 `0`으로 적는다.
 
 ## 철회 SQL
 
@@ -73,12 +75,16 @@ COMMIT;
 ## 사후 확인
 
 ```sql
-SELECT consent_version, consented_at, ended_at, end_reason
-FROM ai_analysis_consents WHERE artist_id = :artistId ORDER BY seq DESC LIMIT 1;
+SELECT count(*) AS open_consents
+FROM ai_analysis_consents WHERE artist_id = :artistId AND ended_at IS NULL;
 SELECT revision FROM ai_recommendation_revisions WHERE artist_id = :artistId;
-SELECT EXISTS (SELECT 1 FROM ai_recommendation_enabled_artists WHERE artist_id = :artistId) AS is_recommendation_enabled;
 ```
 
-- 가장 최근 행의 `end_reason`이 `WITHDRAWN`이고, `is_recommendation_enabled`가 `false`면 끝이다.
+성공 조건은 두 가지다. 둘 다 맞으면 끝이다.
+
+- `open_consents`가 `0`이다. 열린 동의가 없다(계약 13 §3의 `isTurnedOn = false`).
+- `revision`이 사전 확인에서 적은 값보다 정확히 1 크다. 철회가 실제로 실행됐다는 증거다. 동의 이력이 없던 계정도 이것으로 확인한다.
+
+`revision`이 그대로면 철회 SQL이 실행되지 않았거나 실패한 것이다. 출력의 오류를 확인하고 다시 실행한다. 2 이상 올랐으면 그 사이 앱에서 다른 쓰기가 있었던 것이므로 `open_consents`만 확인한다. 추천 판정 뷰(`ai_recommendation_enabled_artists`)는 정지 계정이면 철회 전에도 비어 있으므로 성공의 증거로 쓰지 않는다.
 - 이 아티스트의 곡은 바로 새 추천·다시 보기·새 재생 주소에서 빠진다. 이미 발급한 재생 주소는 만료(최대 10분)까지 유효하다.
 - 올린 원본과 분석 결과는 곡을 지우거나 탈퇴할 때까지 남고, 추천에만 쓰지 않는다(ADR 알려진 한계, NSU-206).
