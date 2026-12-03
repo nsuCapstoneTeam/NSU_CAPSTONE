@@ -115,7 +115,8 @@ class AiConsentTable {
     AiRecommendationState read(UUID artistId) {
         return jdbc.sql("""
                         SELECT s.is_account_active, s.has_recommendable_music,
-                               s.artist_id IN (SELECT artist_id FROM ai_recommendation_enabled_artists) AS is_enabled,
+                               EXISTS (SELECT 1 FROM ai_recommendation_enabled_artists e
+                                       WHERE e.artist_id = s.artist_id) AS is_enabled,
                                c.consent_version, c.consented_at, COALESCE(r.revision, 0) AS revision
                         FROM ai_recommendation_status s
                         LEFT JOIN ai_analysis_consents c ON c.artist_id = s.artist_id AND c.ended_at IS NULL
