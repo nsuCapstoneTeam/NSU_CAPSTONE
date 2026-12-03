@@ -76,10 +76,7 @@ class GenerationLocksIntegrationTest {
         GenerationLocks locks = locks();
         locks.acquire(userId);
 
-        assertThatThrownBy(() -> locks.acquire(userId))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        refused -> assertThat(refused.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_IN_PROGRESS));
+        assertRefused(() -> locks.acquire(userId), ErrorCode.RECOMMENDATION_IN_PROGRESS);
         assertThatCode(() -> locks.acquire(UUID.randomUUID())).doesNotThrowAnyException();
     }
 
@@ -155,7 +152,7 @@ class GenerationLocksIntegrationTest {
 
     @Test
     void refusesToStartUnlessTheTtlOutlivesTheAiBudgetByThirtySeconds() {
-        AiSearchProperties ai = ai(Duration.ofSeconds(25));
+        AiSearchProperties ai = ai();
 
         assertThatThrownBy(() -> new GenerationLocks(redis, new GenerationLockProperties(null), ai))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -185,7 +182,7 @@ class GenerationLocksIntegrationTest {
             pauseWrites(Duration.ofSeconds(8));
             long started = System.nanoTime();
             try {
-                assertUnavailable(() -> locks.acquire(userId));
+                assertRefused(() -> locks.acquire(userId), ErrorCode.RECOMMENDATION_UNAVAILABLE);
                 assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
             } finally {
                 resumeWrites();
@@ -209,11 +206,10 @@ class GenerationLocksIntegrationTest {
         try {
             StringRedisTemplate template = new StringRedisTemplate(unreachable);
             template.afterPropertiesSet();
-            GenerationLocks locks =
-                    new GenerationLocks(template, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
+            GenerationLocks locks = locks(template);
             long started = System.nanoTime();
 
-            assertUnavailable(() -> locks.acquire(userId));
+            assertRefused(() -> locks.acquire(userId), ErrorCode.RECOMMENDATION_UNAVAILABLE);
 
             assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
         } finally {
@@ -239,11 +235,11 @@ class GenerationLocksIntegrationTest {
         }
     }
 
-    private static void assertUnavailable(ThrowingCallable acquire) {
+    private static void assertRefused(ThrowingCallable acquire, ErrorCode code) {
         assertThatThrownBy(acquire)
                 .isInstanceOfSatisfying(
                         BusinessException.class,
-                        refused -> assertThat(refused.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+                        refused -> assertThat(refused.getErrorCode()).isEqualTo(code));
     }
 
     /** 앱 연결과 다른 연결로 멈춘다. 같은 연결이면 멈춘 명령 뒤에 줄을 선다. */
@@ -262,15 +258,20 @@ class GenerationLocksIntegrationTest {
     }
 
     private static GenerationLocks locks() {
-        return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
+        return locks(redis);
     }
 
-    private static AiSearchProperties ai(Duration totalTimeout) {
+    private static GenerationLocks locks(StringRedisTemplate template) {
+        return new GenerationLocks(template, new GenerationLockProperties(TTL), ai());
+    }
+
+    /** AI 전체 시간 한도가 25초라 만료 시간은 55초 이상이어야 한다. */
+    private static AiSearchProperties ai() {
         return new AiSearchProperties(
                 "http://127.0.0.1:1",
                 Duration.ofSeconds(1),
                 Duration.ofSeconds(10),
-                totalTimeout,
+                Duration.ofSeconds(25),
                 Duration.ofSeconds(2),
                 100);
     }

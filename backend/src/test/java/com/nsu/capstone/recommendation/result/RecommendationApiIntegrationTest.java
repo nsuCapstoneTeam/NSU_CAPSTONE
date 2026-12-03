@@ -399,19 +399,14 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         seedResultsToday(4);
         HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
 
-        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
-            Future<Integer> one = requests.submit(() -> statusOfGenerating(first));
-            try {
-                held.awaitFirstCall();
-                generate(second)
-                        .andExpect(status().isConflict())
-                        .andExpect(jsonPath("$.code").value("RECOMMENDATION_IN_PROGRESS"));
-                assertThat(savedResults()).isEqualTo(4);
-            } finally {
-                held.answer();
-            }
-            assertThat(one.get(30, TimeUnit.SECONDS)).isEqualTo(201);
-        }
+        int firstStatus = statusOfTheFirstHeldWhile(first, held, () -> {
+            generate(second)
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("RECOMMENDATION_IN_PROGRESS"));
+            assertThat(savedResults()).isEqualTo(4);
+        });
+
+        assertThat(firstStatus).isEqualTo(201);
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isEqualTo(5);
     }
@@ -420,16 +415,32 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private HeldRanking holdTheFirstRanking(UUID musicId) {
         openTheMappingGate();
         HeldRanking held = new HeldRanking(new CountDownLatch(1), new CountDownLatch(1));
-        AtomicInteger calls = new AtomicInteger();
         String body = ranking(Map.entry(musicId, 90.0));
         AI.reply(exchange -> {
-            if (calls.incrementAndGet() == 1) {
-                held.called().countDown();
-                held.released().await(20, TimeUnit.SECONDS);
-            }
+            held.called().countDown();
+            held.released().await(20, TimeUnit.SECONDS);
             FakeAiServer.write(exchange, 200, body);
         });
+        AI.respond(200, body);
         return held;
+    }
+
+    /** 첫 요청을 AI에 붙잡아 둔 채 {@code meanwhile}을 하고, 풀어 준 뒤 첫 요청의 상태를 돌려준다. */
+    private int statusOfTheFirstHeldWhile(String eventId, HeldRanking held, Meanwhile meanwhile) throws Exception {
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<Integer> first = requests.submit(() -> statusOfGenerating(eventId));
+            try {
+                held.awaitFirstCall();
+                meanwhile.run();
+            } finally {
+                held.answer();
+            }
+            return first.get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    private interface Meanwhile {
+        void run() throws Exception;
     }
 
     private record HeldRanking(CountDownLatch called, CountDownLatch released) {
@@ -506,17 +517,12 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         seedResultsToday(4);
         HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
 
-        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
-            Future<Integer> one = requests.submit(() -> statusOfGenerating(first));
-            try {
-                held.awaitFirstCall();
-                expireTheGenerationLock();
-                generate(second).andExpect(status().isCreated());
-            } finally {
-                held.answer();
-            }
-            assertThat(one.get(30, TimeUnit.SECONDS)).isEqualTo(429);
-        }
+        int firstStatus = statusOfTheFirstHeldWhile(first, held, () -> {
+            expireTheGenerationLock();
+            generate(second).andExpect(status().isCreated());
+        });
+
+        assertThat(firstStatus).isEqualTo(429);
         assertThat(AI.requests()).hasSize(2);
         assertThat(savedResults()).isEqualTo(5);
     }
@@ -529,17 +535,12 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         UUID earlier = seedResultsToday(3);
         HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
 
-        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
-            Future<Integer> one = requests.submit(() -> statusOfGenerating(first));
-            try {
-                held.awaitFirstCall();
-                expireTheGenerationLock();
-                generate(second).andExpect(status().isCreated());
-            } finally {
-                held.answer();
-            }
-            assertThat(one.get(30, TimeUnit.SECONDS)).isEqualTo(201);
-        }
+        int firstStatus = statusOfTheFirstHeldWhile(first, held, () -> {
+            expireTheGenerationLock();
+            generate(second).andExpect(status().isCreated());
+        });
+
+        assertThat(firstStatus).isEqualTo(201);
         assertThat(savedResults()).isEqualTo(5);
         generate(earlier.toString()).andExpect(status().isTooManyRequests());
     }
@@ -973,9 +974,10 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private void assertTimesOutWithoutSaving(FakeAiServer.Reply reply) throws Exception {
         String eventId = registeredId(validBody());
-        song(eligibleArtist("노을밴드"), "첫 곡");
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
         openTheMappingGate();
         AI.reply(reply);
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
 
         generate(eventId)
                 .andExpect(status().isGatewayTimeout())
@@ -984,27 +986,14 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isZero();
         assertTheGenerationLockIsReleased();
+        // 504 뒤에는 바로 다음 요청이 AI를 다시 부른다. AI 서버의 첫 추론과 겹칠 수 있는 것은 경계다(ADR recommendation_generation/02).
+        generate(eventId).andExpect(status().isCreated());
+        assertThat(AI.requests()).hasSize(2);
     }
 
     @Test
     void answersTimeoutAndSavesNothingWhenTheAiStopsInTheMiddleOfTheBody() throws Exception {
         assertTimesOutWithoutSaving(exchange -> FakeAiServer.writeThenStall(exchange, 200, "{\"resultVersion\":"));
-    }
-
-    /** 504 뒤에는 잠금을 두지 않는다. AI 서버의 첫 추론과 겹칠 수 있는 것은 경계다(ADR recommendation_generation/02). */
-    @Test
-    void letsTheNextRequestCallTheAiRightAfterATimeout() throws Exception {
-        String eventId = registeredId(validBody());
-        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
-        openTheMappingGate();
-        AI.reply(exchange -> FakeAiServer.stall());
-        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
-
-        generate(eventId).andExpect(status().isGatewayTimeout());
-        assertTheGenerationLockIsReleased();
-        generate(eventId).andExpect(status().isCreated());
-
-        assertThat(AI.requests()).hasSize(2);
     }
 
     /** 잠금을 걸 수 없으면 AI를 부르지 않는다(02 §5.1). Redis가 실패하는 경로는 {@code GenerationLocksIntegrationTest}가 본다. */

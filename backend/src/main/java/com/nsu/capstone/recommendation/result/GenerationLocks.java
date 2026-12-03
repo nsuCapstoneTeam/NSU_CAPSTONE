@@ -11,13 +11,13 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
-/** 추천 생성의 사용자 잠금(02 §5.1, ADR recommendation_generation/02). recommendation-lock:* 키를 읽고 쓰는 유일한 곳. */
+/** 추천 생성의 사용자 잠금(02 §5.1, ADR recommendation_generation/02). recommendation-lock:* 키는 이 클래스와 {@link GenerationLock}만 읽고 쓴다. */
 @Slf4j
 @Component
 class GenerationLocks {
 
     /** 잠금을 잡은 뒤 AI 호출 앞뒤의 DB 작업과 저장(잠금 대기 3초 포함)에 쓰는 여유. */
-    static final Duration MARGIN_OVER_AI = Duration.ofSeconds(30);
+    private static final Duration MARGIN_OVER_AI = Duration.ofSeconds(30);
 
     private static final String KEY_PREFIX = "recommendation-lock:EVENT_GENERATION:";
 
