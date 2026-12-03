@@ -778,6 +778,24 @@ class EligibilityFilterTest {
     }
 
     @Test
+    void withoutAnEventDropsMusicFailingTheAccountOrCopyrightConditions() {
+        UUID passing = readyArtist();
+        MusicCandidate normal = candidate(passing);
+        UUID suspendedAccount = readyArtist();
+        accounts.put(suspendedAccount, new ArtistAccount(UserRole.ARTIST, UserStatus.SUSPENDED));
+        UUID partner = readyArtist();
+        accounts.put(partner, new ArtistAccount(UserRole.EVENT_PARTNER, UserStatus.ACTIVE));
+        MusicCandidate seeded = new MusicCandidate(UUID.randomUUID(), 1L, passing, RightsBasis.DEMO_SEED, false);
+        MusicCandidate unknownRights = new MusicCandidate(UUID.randomUUID(), 1L, passing, null, false);
+        MusicCandidate suspendedMusic = new MusicCandidate(UUID.randomUUID(), 1L, passing, RightsBasis.VERIFIED, true);
+
+        List<EligibleMusic> result = filter.filterWithoutEvent(List.of(
+                candidate(suspendedAccount), candidate(partner), seeded, unknownRights, suspendedMusic, normal));
+
+        assertThat(result).extracting(EligibleMusic::musicId).containsExactly(normal.musicId());
+    }
+
+    @Test
     void registersEveryCounterAtZeroWhenCreated() {
         SimpleMeterRegistry fresh = new SimpleMeterRegistry();
 

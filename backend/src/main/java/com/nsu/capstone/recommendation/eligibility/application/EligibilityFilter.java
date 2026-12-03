@@ -108,7 +108,7 @@ public class EligibilityFilter {
     }
 
     public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates) {
-        return candidates.stream()
+        return filterAccountAndCopyright(candidates).stream()
                 .map(music -> new EligibleMusic(
                         music.musicId(),
                         music.audioRevision(),
