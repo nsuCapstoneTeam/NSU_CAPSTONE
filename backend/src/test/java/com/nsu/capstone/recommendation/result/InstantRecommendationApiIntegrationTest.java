@@ -1,0 +1,175 @@
+package com.nsu.capstone.recommendation.result;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.aMapWithSize;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasKey;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.music.domain.RightsBasis;
+import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.ResultActions;
+
+/** 검색창 즉시 추천 `POST /api/v1/instant-recommendations`(02 §8). 곡 표는 NSU-89 전이라 대역을 둔다. */
+class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
+
+    private static final FakeAiServer AI = startAi();
+
+    private static final String CHOSEN = """
+            {"genres":["POP"],"mood":"ENERGETIC"}""";
+
+    @MockitoBean
+    private MusicCatalog catalog;
+
+    /** 매핑 버전이 검증되기 전이라 AI까지 가는 시험만 관문을 연다. */
+    @MockitoSpyBean
+    private MappingGate mappingGate;
+
+    private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
+    private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
+
+    @TestBean
+    private AiMusicSearch aiSearch;
+
+    static AiMusicSearch aiSearch() {
+        return AiMusicSearch.create(new AiSearchProperties(
+                AI.baseUrl(),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(10),
+                Duration.ofSeconds(180),
+                Duration.ofSeconds(5),
+                100));
+    }
+
+    @BeforeEach
+    void prepareSongs() {
+        AI.reset();
+        when(catalog.activeCandidates()).thenAnswer(invocation -> List.copyOf(candidates.values()));
+        when(catalog.facts(anyCollection())).thenAnswer(invocation -> {
+            Collection<UUID> asked = invocation.getArgument(0);
+            return facts.entrySet().stream()
+                    .filter(entry -> asked.contains(entry.getKey()))
+                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        });
+    }
+
+    /** 일정을 등록하지 않은 아티스트다. 행사 조건을 평가하지 않아 곡이 통과한다. */
+    @Test
+    void answersAnEventPartnerWithOnlyTheRankedSongsAndTheirCurrentValues() throws Exception {
+        User artist = artistWithProfile("노을밴드");
+        UUID first = song(artist, "첫 곡");
+        UUID second = song(artist, "둘째 곡");
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(second, 91.5), Map.entry(first, 80.0)));
+
+        search(CHOSEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value(aMapWithSize(1)))
+                .andExpect(jsonPath("$.recommendations.length()").value(2))
+                .andExpect(jsonPath("$.recommendations[0]").value(aMapWithSize(10)))
+                .andExpect(jsonPath("$.recommendations[0]").value(hasKey("isNewArtist")))
+                .andExpect(jsonPath("$.recommendations[0]").value(hasKey("trustProfile")))
+                .andExpect(jsonPath("$.recommendations[0].rank").value(1))
+                .andExpect(jsonPath("$.recommendations[0].musicId").value(second.toString()))
+                .andExpect(jsonPath("$.recommendations[0].music.title").value("둘째 곡"))
+                .andExpect(jsonPath("$.recommendations[0].artist.name").value("노을밴드"))
+                .andExpect(jsonPath("$.recommendations[0].availability").value("AVAILABLE"))
+                .andExpect(jsonPath("$.recommendations[0].matching.musicSimilarity")
+                        .value(92))
+                .andExpect(jsonPath("$.recommendations[0].matching.reasons[1].text")
+                        .value("계정·저작권 조건을 통과했습니다. 행사 일정·지역·예산 조건은 확인하지 않았습니다."))
+                .andExpect(jsonPath("$.recommendations[0].eligibility.passedConditions")
+                        .value(contains("ACCOUNT_ACTIVE", "COPYRIGHT_SATISFIED")))
+                .andExpect(jsonPath("$.recommendations[1].musicId").value(first.toString()));
+
+        assertThat(AI.requests()).hasSize(1);
+    }
+
+    private ResultActions search(String body) throws Exception {
+        return mockMvc.perform(post("/api/v1/instant-recommendations")
+                .header("Authorization", bearer(partner))
+                .contentType(APPLICATION_JSON)
+                .content(body));
+    }
+
+    private User artistWithProfile(String name) {
+        User artist = newUser(UserRole.ARTIST, UUID.randomUUID() + "@example.com");
+        jdbcTemplate.update("""
+                INSERT INTO artist_profiles
+                    (user_id, name, bio, artist_types, genres, region_codes, fee_min, fee_max, updated_at)
+                VALUES (?, ?, NULL, ARRAY['BAND'], ARRAY[]::varchar[], ARRAY['11680'], 300000, 500000, now())
+                """, artist.getId(), name);
+        return artist;
+    }
+
+    /** 곡 표 대역에 revision 1이 ACTIVE인 곡 하나를 둔다. */
+    private UUID song(User artist, String title) {
+        UUID musicId = new SongRows(jdbcTemplate, uuidV7Generator).song(artist.getId(), title);
+        candidates.put(musicId, new MusicCandidate(musicId, 1, artist.getId(), RightsBasis.DECLARED, false));
+        facts.put(
+                musicId,
+                new MusicFacts(
+                        musicId,
+                        artist.getId(),
+                        title,
+                        false,
+                        OptionalLong.of(1),
+                        RightsBasis.DECLARED,
+                        false,
+                        true,
+                        Instant.parse("2026-09-01T00:00:00Z")));
+        return musicId;
+    }
+
+    private void openTheMappingGate() {
+        doReturn(Optional.of(new SearchQuery("an energetic pop song", 1)))
+                .when(mappingGate)
+                .admit(any());
+    }
+
+    /** 넣은 순서가 rank다. */
+    @SafeVarargs
+    private static String ranking(Map.Entry<UUID, Double>... ranked) {
+        String results = IntStream.range(0, ranked.length)
+                .mapToObj(index -> """
+                        {"musicId":"%s","audioRevision":1,"rank":%d,"musicSimilarity":%s,"details":null}""".formatted(ranked[index].getKey(), index + 1, ranked[index].getValue()))
+                .collect(Collectors.joining(","));
+        return "{\"resultVersion\":\"v1\",\"results\":[" + results + "]}";
+    }
+
+    private static FakeAiServer startAi() {
+        try {
+            return new FakeAiServer();
+        } catch (IOException failed) {
+            throw new UncheckedIOException(failed);
+        }
+    }
+}

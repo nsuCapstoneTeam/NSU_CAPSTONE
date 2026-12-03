@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.event.domain.Keyphrase;
+import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
 import com.nsu.capstone.event.recommendation.EventSnapshot;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -51,6 +52,13 @@ class Recommendations {
         try (MDC.MDCCloseable tagged = MDC.putCloseable("eventId", eventId.toString())) {
             return createAndShow(eventId, callerId);
         }
+    }
+
+    /** 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. */
+    List<RecommendationView.Item> search(MusicConditions conditions) {
+        List<EligibleMusic> eligible = RecommendationViews.readOnlySnapshot(transactions)
+                .execute(status -> eligibility.filterWithoutEvent(catalog.activeCandidates()));
+        return views.showNow(rank(Keyphrase.of(conditions), eligible));
     }
 
     private RecommendationView createAndShow(UUID eventId, UUID callerId) {

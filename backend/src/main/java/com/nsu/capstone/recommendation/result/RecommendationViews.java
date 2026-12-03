@@ -7,6 +7,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import com.nsu.capstone.trust.profile.application.TrustProfileQueryService;
 import java.time.Clock;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -17,7 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 응답에 필요한 현재 값을 읽어 {@link RecommendationView#of}에 넘긴다. 생성과 다시 보기가 같이 쓴다. */
+/** 응답에 필요한 현재 값을 읽어 {@link RecommendationView}에 넘긴다. 생성, 다시 보기, 즉시 추천이 같이 쓴다. */
 @Component
 @RequiredArgsConstructor
 class RecommendationViews {
@@ -47,6 +48,12 @@ class RecommendationViews {
                         currentFacts(saved.items().stream()
                                 .map(item -> item.revision().musicId())
                                 .toList())));
+    }
+
+    /** 저장하지 않은 순위의 응답 원소(02 §8.3). 현재 값을 한 스냅숏에서 읽는다. */
+    List<RecommendationView.Item> showNow(Ranking ranking) {
+        return readOnlySnapshot(transactions)
+                .execute(status -> RecommendationView.shown(ranking, currentFacts(ranking.musicIds())));
     }
 
     private CurrentFacts currentFacts(Collection<UUID> musicIds) {
