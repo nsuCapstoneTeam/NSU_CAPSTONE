@@ -287,8 +287,9 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
 
     @Test
     void 등록부를_조회하는_사이_지운_곡은_저장_전에_404이고_등록증을_올리지_않는다() throws Exception {
-        duringLookup(() ->
-                jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", UUID.fromString(musicId)));
+        duringLookup(() -> jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?",
+                UUID.fromString(musicId)));
 
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
 

@@ -312,8 +312,8 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(JSON.readTree(rejected.body()).path("code").asString()).isEqualTo("MUSIC_LIMIT_EXCEEDED");
         assertThat(store.puts).isEmpty();
 
-        jdbcTemplate.update(
-                "UPDATE music SET deleted_at = now() WHERE id = (SELECT id FROM music ORDER BY id LIMIT 1)");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'"
+                + " WHERE id = (SELECT id FROM music ORDER BY id LIMIT 1)");
 
         assertThat(upload(artist, validUpload(fourth)).statusCode()).isEqualTo(201);
     }
@@ -330,12 +330,12 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 올리는_사이에_같은_파일의_곡이_생기면_다시_판정해_그_곡을_201로_준다() throws Exception {
         HttpResponse<String> first = upload(artist, validUpload(SONG));
-        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
         store.reset();
         // 잠금을 거치지 않는 쓰기. 같은 파일 조회와 저장 사이에 곡을 되살린다. 다른 스레드라 업로드 트랜잭션에 섞이지 않는다
-        store.beforePut =
-                () -> CompletableFuture.runAsync(() -> jdbcTemplate.update("UPDATE music SET deleted_at = NULL"))
-                        .join();
+        store.beforePut = () -> CompletableFuture.runAsync(
+                        () -> jdbcTemplate.update("UPDATE music SET deleted_at = NULL, deleted_reason = NULL"))
+                .join();
 
         HttpResponse<String> response = upload(artist, validUpload(SONG));
 
@@ -371,7 +371,7 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 삭제한_곡과_같은_파일은_새_곡으로_201이다() throws Exception {
         HttpResponse<String> first = upload(artist, validUpload(SONG));
-        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
 
         HttpResponse<String> again = upload(artist, validUpload(SONG));
 
@@ -387,7 +387,7 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
                 .file("licenseFiles", "a.pdf", "application/pdf", PDF)
                 .file("licenseFiles", "b.pdf", "application/pdf", PDF);
         assertThat(upload(artist, sameContent).statusCode()).isEqualTo(201);
-        jdbcTemplate.update("UPDATE music SET deleted_at = now()");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
 
         assertThat(upload(artist, sameContent).statusCode()).isEqualTo(201);
 
