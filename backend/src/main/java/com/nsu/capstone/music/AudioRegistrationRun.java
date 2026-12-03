@@ -4,8 +4,10 @@ import com.nsu.capstone.global.exception.BusinessException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.event.Level;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -28,63 +30,85 @@ class AudioRegistrationRun {
 
     private final InputRejections rejections;
 
-    /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 점유를 푼다(§5). */
+    /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 결과 한 줄을 남기고 점유를 푼다(§5·§14). */
     void process(ClaimedRevision claimed) {
         try {
-            carryOut(claimed, attempt(claimed));
+            logEnding(claimed, carryOut(claimed, attempt(claimed)));
         } catch (RuntimeException e) {
             if (Thread.currentThread().isInterrupted()) {
                 // 서버가 내려가며 끊은 시도는 실패로 세지 않고 점유가 만료되게 둔다(§5)
+                logEnding(claimed, new Ending(Level.INFO, "INTERRUPTED", false, ""));
                 return;
             }
             // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 종류만 남긴다
-            log.warn(
-                    "AI 음원 등록 시도가 예외로 끝나 연기한다. musicId={} audioRevision={} error={}",
-                    claimed.ref().musicId(),
-                    claimed.ref().audioRevision(),
-                    e.getClass().getSimpleName());
+            logEnding(
+                    claimed,
+                    new Ending(
+                            Level.WARN,
+                            "DEFERRED",
+                            true,
+                            "error=" + e.getClass().getSimpleName()));
             attempts.backOff(claimed, Duration.ZERO);
         }
     }
 
-    private void carryOut(ClaimedRevision claimed, AttemptResult result) {
-        switch (result) {
+    private Ending carryOut(ClaimedRevision claimed, AttemptResult result) {
+        return switch (result) {
             case AttemptResult.Activate activate ->
                 apply(
                         claimed,
+                        new Ending(Level.INFO, "ACTIVE", false, ""),
                         AttemptResult.DeferKind.NOT_COUNTED,
                         () -> transitions.activate(claimed, activate.profile()));
-            case AttemptResult.Defer defer -> postpone(claimed, defer.kind(), defer.retryAfter());
+            case AttemptResult.Defer defer -> {
+                String label = defer.alert().map(alert -> "alert=" + alert).orElse("");
+                Ending postponed = postpone(claimed, defer.kind(), defer.retryAfter(), label);
+                yield defer.alert().isPresent() ? postponed.warn("") : postponed;
+            }
             case AttemptResult.Fail fail -> {
                 AttemptResult.DeferKind ifNotApplied = recordVerdict(claimed, verdictOf(fail.cause()));
-                apply(claimed, ifNotApplied, () -> transitions.fail(claimed));
+                Ending failed = new Ending(Level.WARN, "FAILED", false, "cause=" + fail.cause());
+                yield apply(claimed, failed, ifNotApplied, () -> transitions.fail(claimed));
             }
             case AttemptResult.RejectInput rejected -> {
                 recordVerdict(claimed, Optional.of(inputRejected(rejected.facts())));
-                rejectInput(claimed);
+                AiErrorFacts facts = rejected.facts();
+                yield rejectInput(claimed)
+                        .warn("httpStatus=%d code=%s reason=%s requestId=%s"
+                                .formatted(facts.status(), facts.code(), facts.reason(), facts.requestId()));
             }
-        }
+        };
     }
 
     /** 쓰기 허가나 잠금을 기다리다 만 것, 계정이 ACTIVE가 아닌 것, 커밋 결과를 모르는 것은 실패로 세지 않는다(§9·§10). */
-    private void apply(ClaimedRevision claimed, AttemptResult.DeferKind ifNotApplied, Runnable transition) {
+    private Ending apply(
+            ClaimedRevision claimed,
+            Ending applied,
+            AttemptResult.DeferKind ifNotApplied,
+            Supplier<RevisionTransitions.Outcome> transition) {
         try {
-            transition.run();
+            RevisionTransitions.Outcome outcome = transition.get();
+            return outcome == RevisionTransitions.Outcome.APPLIED
+                    ? applied
+                    : new Ending(Level.INFO, outcome.name(), false, "");
         } catch (BusinessException e) {
-            log.info(
-                    "AI 음원 등록 결과를 적용하지 못해 점유를 푼다. musicId={} audioRevision={} code={}",
-                    claimed.ref().musicId(),
-                    claimed.ref().audioRevision(),
-                    e.getErrorCode());
-            postpone(claimed, ifNotApplied, Duration.ZERO);
+            return postpone(claimed, ifNotApplied, Duration.ZERO, "error=" + e.getErrorCode());
         } catch (DuplicateKeyException e) {
             // 후보에서 빠지는 곡이라 만나지 않아야 한다. uk_music_audio_revisions_active가 최종 방어선이다
-            log.error(
-                    "이미 ACTIVE인 revision이 있어 AI 음원 등록 결과를 적용하지 못했다. musicId={} audioRevision={}",
-                    claimed.ref().musicId(),
-                    claimed.ref().audioRevision());
             attempts.release(claimed);
+            return new Ending(Level.ERROR, "ACTIVE_CONFLICT", false, "");
         }
+    }
+
+    private void logEnding(ClaimedRevision claimed, Ending ending) {
+        log.atLevel(ending.level())
+                .log(
+                        "AI 음원 등록 시도가 끝났다. musicId={} audioRevision={} result={} attempts={} {}",
+                        claimed.ref().musicId(),
+                        claimed.ref().audioRevision(),
+                        ending.result(),
+                        claimed.attempts() + (ending.counted() ? 1 : 0),
+                        ending.detail());
     }
 
     /**
@@ -114,28 +138,30 @@ class AudioRegistrationRun {
     }
 
     /** 창구도 확인 뒤에 부르고, 창구는 점유를 풀지 않으므로 여기서 푼다(§11). */
-    private void rejectInput(ClaimedRevision claimed) {
-        switch (gate.checkRegister(claimed, RegistrationSendGate.Call.WINDOW)) {
+    private Ending rejectInput(ClaimedRevision claimed) {
+        return switch (gate.checkRegister(claimed, RegistrationSendGate.Call.WINDOW)) {
             case RegistrationSendGate.GateResult.Allowed _ -> callWindow(claimed);
-            case RegistrationSendGate.GateResult.Blocked _ -> attempts.release(claimed);
-            case RegistrationSendGate.GateResult.Unknown _ -> attempts.backOff(claimed, Duration.ZERO);
-        }
+            case RegistrationSendGate.GateResult.Blocked _ ->
+                postpone(claimed, AttemptResult.DeferKind.NOT_COUNTED, Duration.ZERO, "");
+            case RegistrationSendGate.GateResult.Unknown _ ->
+                postpone(claimed, AttemptResult.DeferKind.BACKOFF, Duration.ZERO, "");
+        };
     }
 
     /** 창구의 예외는 다시 불러도 된다는 뜻이라 실패로 세어 연기한다. 판정이 남아 있어 AI는 다시 부르지 않는다. */
-    private void callWindow(ClaimedRevision claimed) {
+    private Ending callWindow(ClaimedRevision claimed) {
+        InputRejections.Outcome outcome;
         try {
-            rejections.reject(claimed);
+            outcome = rejections.reject(claimed);
         } catch (RuntimeException e) {
-            log.info(
-                    "AI 음원 입력 거절을 곡에 반영하지 못해 연기한다. musicId={} audioRevision={} error={}",
-                    claimed.ref().musicId(),
-                    claimed.ref().audioRevision(),
-                    e.getClass().getSimpleName());
-            attempts.backOff(claimed, Duration.ZERO);
-            return;
+            return postpone(
+                    claimed,
+                    AttemptResult.DeferKind.BACKOFF,
+                    Duration.ZERO,
+                    "error=" + e.getClass().getSimpleName());
         }
         attempts.release(claimed);
+        return new Ending(Level.INFO, "INPUT_REJECTED_" + outcome, false, "");
     }
 
     /** 원본 무결성은 AI의 판정이 아니라 기록하지 않는다. */
@@ -149,11 +175,17 @@ class AudioRegistrationRun {
         return kind.map(recorded -> new AttemptPolicy.AiVerdict(recorded, Optional.empty()));
     }
 
-    private void postpone(ClaimedRevision claimed, AttemptResult.DeferKind kind, Duration retryAfter) {
-        switch (kind) {
-            case BACKOFF -> attempts.backOff(claimed, retryAfter);
-            case NOT_COUNTED -> attempts.release(claimed);
-        }
+    private Ending postpone(ClaimedRevision claimed, AttemptResult.DeferKind kind, Duration retryAfter, String detail) {
+        return switch (kind) {
+            case BACKOFF -> {
+                attempts.backOff(claimed, retryAfter);
+                yield new Ending(Level.INFO, "DEFERRED", true, detail);
+            }
+            case NOT_COUNTED -> {
+                attempts.release(claimed);
+                yield new Ending(Level.INFO, "RELEASED", false, detail);
+            }
+        };
     }
 
     private AttemptResult attempt(ClaimedRevision claimed) {
@@ -270,5 +302,13 @@ class AudioRegistrationRun {
 
     private static AttemptPolicy.Step unsent(AttemptPolicy.State state, AttemptResult.DeferKind kind) {
         return new AttemptPolicy.Step(state, new AttemptPolicy.Finish(deferred(kind, Optional.empty())));
+    }
+
+    /** 시도가 끝날 때 남기는 한 줄의 내용. {@code counted}는 이번 시도를 실패로 셌는지다. */
+    private record Ending(Level level, String result, boolean counted, String detail) {
+
+        private Ending warn(String more) {
+            return new Ending(Level.WARN, result, counted, (detail + " " + more).strip());
+        }
     }
 }

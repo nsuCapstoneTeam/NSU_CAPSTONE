@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -559,6 +560,70 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
         assertThat(worker.isAlive()).isFalse();
         assertThat(ai.requests).hasSize(1);
         assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+    }
+
+    @Test
+    void 시도가_끝나면_곡_ID와_결과와_앞선_실패_수를_담은_한_줄을_남긴다(CapturedOutput output) {
+        ai.answer(413, "{}");
+        ai.answer(201, ready());
+        run.process(claim());
+        setAttempt("next_attempt_at = now()");
+        int before = output.getAll().length();
+
+        run.process(claim());
+
+        assertThat(runLines(output.getAll().substring(before)))
+                .singleElement()
+                .asString()
+                .contains("\"level\":\"INFO\"", "musicId=" + musicId, "audioRevision=1", "result=ACTIVE", "attempts=1")
+                .doesNotContain(objectKey(musicId), "테스트 곡", PROFILE);
+    }
+
+    private static List<String> runLines(String logs) {
+        return logs.lines()
+                .filter(line -> line.contains("\"logger_name\":\"com.nsu.capstone.music.AudioRegistrationRun\""))
+                .toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "409 | {\"code\":\"REVISION_SOURCE_CONFLICT\"} | result=FAILED | cause=SOURCE_CONFLICT",
+                "413 | {} | result=DEFERRED | alert=TOO_LARGE",
+                "422 | {\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\",\"requestId\":\"ai-req-1\",\"message\":\"본문 설명\"} | result=INPUT_REJECTED_KEPT | httpStatus=422 code=INVALID_AUDIO_INPUT reason=audio_decode_failed requestId=ai-req-1"
+            })
+    void FAILED와_설정_오류_연기와_입력_거절은_이유를_담아_WARN으로_남긴다(
+            int status, String body, String result, String detail, CapturedOutput output) {
+        ai.answer(status, body);
+
+        run.process(claim());
+
+        assertThat(runLines(output.getAll()))
+                .singleElement()
+                .asString()
+                .contains("\"level\":\"WARN\"", "musicId=" + musicId, result, detail)
+                .doesNotContain("본문 설명", objectKey(musicId), "테스트 곡");
+    }
+
+    @Test
+    void 다른_작업자가_넘겨받은_뒤에_온_옛_작업자의_입력_거절은_아무것도_바꾸지_않는다() {
+        List<ClaimedRevision> successor = new ArrayList<>();
+        ai.answer(exchange -> {
+            setAttempt("lease_until = now() - interval '1 second', ai_busy_until = NULL");
+            successor.add(claim());
+            byte[] body = "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false}".getBytes(UTF_8);
+            exchange.sendResponseHeaders(422, body.length);
+            exchange.getResponseBody().write(body);
+        });
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt())
+                .containsEntry("ai_verdict", null)
+                .containsEntry("attempts", 0)
+                .containsEntry("lease_token", successor.getFirst().leaseToken());
     }
 
     private static String ready() {

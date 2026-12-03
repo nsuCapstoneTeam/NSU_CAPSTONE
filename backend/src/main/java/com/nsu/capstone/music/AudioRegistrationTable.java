@@ -191,7 +191,8 @@ class AudioRegistrationTable {
         return jdbc.sql("""
                 SELECT m.id AS music_id, r.audio_revision, m.artist_id, r.object_key,
                     encode(r.sha256, 'hex') AS sha256, r.size_bytes,
-                    encode(g.generation_profile_sha256, 'hex') AS profile, g.ai_verdict, g.ai_verdict_reason
+                    encode(g.generation_profile_sha256, 'hex') AS profile, g.ai_verdict, g.ai_verdict_reason,
+                    COALESCE(g.attempts, 0) AS attempts
                 FROM music m
                 JOIN music_audio_revisions r ON r.music_id = m.id
                 LEFT JOIN music_audio_registrations g
@@ -220,6 +221,7 @@ class AudioRegistrationTable {
                 rs.getLong("size_bytes"),
                 Optional.ofNullable(rs.getString("profile")).map(Sha256::new),
                 verdict,
+                rs.getInt("attempts"),
                 UUID.randomUUID());
     }
 
