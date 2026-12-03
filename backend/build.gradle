@@ -84,10 +84,9 @@ tasks.named('test') {
 	inputs.file('../docs/runbook/evidence_verification.md')
 		.withPathSensitivity(PathSensitivity.RELATIVE)
 		.withPropertyName('evidenceVerificationRunbook')
-	// 관리자 키 runbook 테스트가 운영자·키 SQL 원문을 읽는다. 이 파일만 바뀌어도 test가 다시 실행된다.
-	inputs.file('../docs/runbook/admin_operator_keys.md')
-		.withPathSensitivity(PathSensitivity.RELATIVE)
-		.withPropertyName('adminOperatorKeysRunbook')
+	inputs.dir('../docs/runbook').withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName('runbooks')
+	// 개발자 환경의 SPRING_FLYWAY_URL 같은 값이 테스트 컨텍스트의 Flyway를 외부 DB로 보내지 못하게 한다.
+	environment.keySet().removeIf { it.startsWith('SPRING_FLYWAY_') }
 }
 
 spotless {
