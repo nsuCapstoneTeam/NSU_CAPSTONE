@@ -340,7 +340,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 주소 | `recommendation.ai.base-url=${RECOMMENDATION_AI_BASE_URL}`, 기본값 없음. 절대 `http`·`https` URI이고 경로·쿼리가 없어야 서버가 뜬다. `https` 강제는 017 C12(서비스 인증·네트워크) 뒤로 미룬다(`shortcut:`) | `identity-verification.properties`의 기본값 없는 환경변수 선례, 017 C12 |
 | timeout | 연결 2초, 읽기 10초, 전체 25초. 모두 임시값이고 `shortcut:` 주석을 단다 | 010 "timeout 값과 전체 시간 한도는 측정 뒤 정한다", "코드 상수가 아니라 설정값으로 둔다" |
 | 결과 상한 | `recommendation.ai.result-limit=100`. 017 정책값이며 AI와 함께만 바꾼다고 설정 주석에 적는다. DDL CHECK에 넣지 않는다 | 017 "결과 상한은 100곡 정책이며 요청자가 임의 변경하는 필드로 두지 않는다", G7 |
-| 기동 검사 | `connect > 0`, `read > 0`, `recheck > 0`, `total ≥ connect + read`, `result-limit ≥ 1`, 주소에 userinfo·경로·쿼리·fragment가 없음. 어기면 서버가 뜨지 않는다. 오류 메시지에는 속성 이름만 담고 주소 값은 담지 않는다 | 설정 실수를 기동 때 잡는다 |
+| 기동 검사 | `connect > 0`, `read > 0`, `recheck > 0`, `total ≥ connect + read`, `result-limit ≥ 1`, 주소에 userinfo·경로·쿼리·fragment가 없음, 주소에 포트가 있으면 1~65535. 어기면 서버가 뜨지 않는다. 오류 메시지에는 속성 이름만 담고 주소 값은 담지 않는다 | 설정 실수를 기동 때 잡는다 |
 | wire 타입 | `AiMusicSearch` 안의 record(요청, 후보, 응답, 결과, 오류 본문). 패키지 밖에 보이지 않는다 | 후보 1 |
 | NSU-88 잠금 TTL | 전체 timeout + 저장 + 응답 조립보다 길어야 한다. NSU-88이 이 설정을 기준으로 정한다 | 02 §5.1 |
 
@@ -373,7 +373,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 - 근거: 010 오류 표(`429` "`Retry-After`를 따르되 전체 시간 한도 안에서", `503` "제한적으로", `500` "오류 응답의 `retryable`에 따름", `400`·`401`·`403`·`413`·`415`·`422` "안 함"), "Spring은 `retryable`을 재시도 판단의 1차 기준으로 쓴다. 재시도는 최대 1회다", "재시도를 포함한 전체 대기 시간에 한도를 둔다. 한도를 넘으면 `504`로 응답한다". 017 2026-11-10 확정 1(`422`는 재시도하지 않고 `503`). 본문 없는 `502`·`504`를 다시 보낼 근거는 010에 없다(G5). 연결 실패는 010 표에 없다. 요청이 AI에 닿지 않았으므로 다시 보내도 같은 요청을 두 번 처리하지 않는다. 읽기 timeout도 010 표에 없다. 다시 보내지 않는 쪽은 Spring 결정이다(표의 괄호).
 - 분류는 순수 함수(시도 결과 → 다시 보냄·`503`·`504`)로 두고 표의 모든 줄을 단위 테스트한다.
 - 원인 사슬: Spring 7은 I/O 오류를 `ResourceAccessException`으로 감싼다. 원인 사슬에서 `HttpConnectTimeoutException`을 `HttpTimeoutException`보다 먼저 본다. 앞의 것이 뒤의 것의 하위 타입이기 때문이다. `PortOneIdentityVerificationProvider.causeOf`의 원인 사슬 분류와 같은 방식이고, 이 순서를 더한다. 연결 거부(`ConnectException`)도 연결 실패다.
-- 읽기 timeout은 원인 사슬만으로 가르지 않는다. spring-web 7.0.9의 `JdkClientHttpRequest`는 응답 헤더를 받은 뒤 timeout이 나면 `TimeoutHandler`가 본문 스트림을 닫는다(소스 확인). 그래서 본문 읽기는 `HttpTimeoutException`이 아니라 `IOException`이나 파싱 실패로 끝날 수 있다. 시도마다 읽기 기한(시도 시작 + 읽기 timeout)을 재고, 본문 수신·파싱 중 실패가 그 기한이 지난 뒤에 났으면 읽기 timeout(`504`, 다시 보내지 않음)으로 분류한다. 기한 전의 파싱 실패만 §8 위반(`503`)이다.
+- 읽기 timeout은 원인 사슬만으로 가르지 않는다. spring-web 7.0.9의 `JdkClientHttpRequest`는 응답 헤더를 받은 뒤 timeout이 나면 `TimeoutHandler`가 본문 스트림을 닫는다(소스 확인). 그래서 본문 읽기는 `HttpTimeoutException`이 아니라 `IOException`이나 파싱 실패로 끝날 수 있다. 시도마다 읽기 기한(시도 시작 + 읽기 timeout)을 재고, 본문 수신·파싱 중 실패가 그 기한이 지난 뒤에 났으면 읽기 timeout(`504`, 다시 보내지 않음)으로 분류한다. 기한 전의 파싱 실패만 §8 위반(`503`)이다. 다만 원인 사슬에 연결 실패(`ConnectException`, `HttpConnectTimeoutException`)가 있으면 기한과 상관없이 연결 실패다. 경과 시간 규칙은 원인으로 가를 수 없는 본문 수신·파싱 실패에만 쓴다(PR #321 Codex).
 - 상태 코드 오류는 Spring의 기본 오류 처리기를 거치지 않고 `exchange`에서 직접 분류한다. 기본 처리기는 응답 본문 일부를 예외 메시지에 넣는다.
 - 재시도는 같은 요청을 다시 보내는 것이다. 후보를 다시 모으지 않는다(02 §5). 재시도와 재수집의 구분(017 C1)과 남은 시간 기반 timeout(017 C2)은 미합의라 따르지 않는다.
 - 보내는 곡의 자격(2회차에서 일반화): AI에 보내는 곡 집합은 시도마다 하나의 DB 스냅숏에서 판정된 것이고, 그 판정과 전송 사이에는 DB·네트워크 대기가 없다.
@@ -398,7 +398,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 순서 | 검사 | 근거 |
 |---|---|---|
 | 1 | `resultVersion`이 1~64자이고 `[A-Za-z0-9._-]`만 쓴다 | 017 2026-12-01 확정 4 |
-| 2 | `results`의 모든 `(musicId, audioRevision)` 쌍이 보낸 쌍 안에 정확히 있다 | 017 2026-12-01 확정 2, 02 §1.2 |
+| 2 | `results`의 모든 `(musicId, audioRevision)` 쌍이 보낸 쌍 안에 정확히 있다. `musicId`는 보낸 값과 같은 소문자 하이픈 표기여야 한다. 대문자 등 다른 표기는 같은 UUID로 읽혀도 위반이다 | 017 2026-12-01 확정 2, 02 §1.2 |
 | 3 | `musicId`가 중복되지 않는다. 같은 `musicId`에 다른 revision이 있어도 중복이다 | 017 2026-12-01 확정 2 |
 | 4 | 개수가 `min(보낸 쌍 수, result-limit)`과 같다 | 02 §1.1·§1.2, 012 결정 2.2, 017(최대 100곡). 최소 개수는 017 C8이 미합의라 02 §1.2를 따른다 |
 | 5 | `rank`가 1부터 빈틈없고 배열 순서와 같다 | 02 §1.2 |
@@ -407,7 +407,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 | 8 | 결과마다 `details` 키가 있고 값이 `null`이다 | 017 2026-12-01 확정 3, G8 |
 
 - 리스트 순서가 rank다. Spring은 다시 정렬하지 않는다(02 §1.1).
-- 필수 키가 없거나 타입이 맞지 않는 파싱 실패도 `503`이다.
+- 필수 키가 없거나 타입이 맞지 않는 파싱 실패도 `503`이다. 한 객체에 같은 키가 두 번 있는 응답도 파싱 실패다. 어느 값으로 판정했는지 모호해지기 때문이다(PR #321 Codex).
 - 8번: 상세 분석을 제공하기 전의 `details`는 `null`이다(017). 기능이 생기면 017이 객체 schema를 정하고(017 미결정 10), 그 기능을 붙이는 이슈가 이 검사와 저장 칸을 함께 바꾼다.
 
 ## 9. 저장
