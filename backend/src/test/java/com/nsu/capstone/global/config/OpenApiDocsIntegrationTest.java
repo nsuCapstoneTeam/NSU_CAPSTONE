@@ -905,4 +905,20 @@ class OpenApiDocsIntegrationTest {
         assertThat(type(tooManyRequests.path("headers").path("Retry-After").path("schema")))
                 .isEqualTo("integer");
     }
+
+    @Test
+    @DisplayName("AI 추천 설정 응답의 consent는 Consent 객체 또는 null이다(13 §3)")
+    void documentsNullableAiRecommendationConsent() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode property = docs.path("components")
+                .path("schemas")
+                .path("AiRecommendationResponse")
+                .path("properties")
+                .path("consent");
+
+        assertThat(acceptsNull(docs, property))
+                .as("%s → %s", property, docs.path("components").path("schemas").path("Consent"))
+                .isTrue();
+        assertThat(property.path("oneOf").findValuesAsString("$ref")).containsExactly("#/components/schemas/Consent");
+    }
 }

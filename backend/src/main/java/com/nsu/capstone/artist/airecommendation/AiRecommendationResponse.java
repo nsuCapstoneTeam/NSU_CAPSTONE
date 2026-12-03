@@ -1,6 +1,5 @@
 package com.nsu.capstone.artist.airecommendation;
 
-import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -8,7 +7,7 @@ import java.util.List;
 /** 상태 조회와 켜기의 응답(API 13 §3). */
 record AiRecommendationResponse(
         boolean isTurnedOn,
-        @Schema(types = {"object", "null"}) Consent consent,
+        Consent consent,
         boolean isRecommendationEnabled,
         List<NotRecommendableReason> notRecommendableReasons,
         long revision) {
