@@ -11,6 +11,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -35,5 +37,12 @@ public class AiRecommendationController {
     @ApiResponse(responseCode = "200")
     public AiRecommendationResponse get(@AuthenticationPrincipal Jwt jwt) {
         return AiRecommendationResponse.of(settings.get(UUID.fromString(jwt.getSubject())));
+    }
+
+    @PutMapping(PATH)
+    @ApiResponse(responseCode = "200")
+    public AiRecommendationResponse turnOn(
+            @AuthenticationPrincipal Jwt jwt, @RequestBody AiRecommendationRequest request) {
+        return AiRecommendationResponse.of(settings.turnOn(UUID.fromString(jwt.getSubject()), request));
     }
 }

@@ -395,3 +395,4 @@ src/main/java/com/nsu/capstone/artist/airecommendation/AiConsentTable.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationSettings.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationResponse.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationController.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationRequest.java

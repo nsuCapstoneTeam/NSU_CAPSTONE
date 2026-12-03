@@ -2,11 +2,15 @@ package com.nsu.capstone.artist.airecommendation;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** AI 분석 동의 표와 상태 뷰의 SQL은 이 파일에만 둔다(API 13 §10 경계). */
 @Repository
@@ -14,6 +18,44 @@ import org.springframework.stereotype.Repository;
 class AiConsentTable {
 
     private final JdbcClient jdbc;
+
+    /**
+     * 이 트랜잭션이 잠금 하나를 기다리는 시간을 3초로 제한한다. SET LOCAL이라 이 트랜잭션에만 적용된다.
+     * 트랜잭션 밖에서 부르면 아무것도 제한하지 못해 MANDATORY가 거절한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void limitLockWait() {
+        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+    }
+
+    /** 같은 아티스트의 켜기·끄기를 한 줄로 세운다. users 행을 먼저 잠근 뒤에 부른다(API 13 §5 잠금 순서). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockSetting(UUID artistId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || :artistId, 0))")
+                .param("artistId", artistId.toString())
+                .query((rs, row) -> 0)
+                .single();
+    }
+
+    void openConsent(UUID consentId, UUID artistId, String version, Instant consentedAt) {
+        jdbc.sql("""
+                        INSERT INTO ai_analysis_consents (id, artist_id, consent_version, consented_at)
+                        VALUES (:id, :artistId, :version, :consentedAt)""")
+                .param("id", consentId)
+                .param("artistId", artistId)
+                .param("version", version)
+                .param("consentedAt", OffsetDateTime.ofInstant(consentedAt, ZoneOffset.UTC))
+                .update();
+    }
+
+    /** 성공한 쓰기마다 부른다. 행이 없으면 0이었던 것이다. */
+    void raiseRevision(UUID artistId) {
+        jdbc.sql("""
+                        INSERT INTO ai_recommendation_revisions (artist_id, revision) VALUES (:artistId, 1)
+                        ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""")
+                .param("artistId", artistId)
+                .update();
+    }
 
     /** 한 문장이라 동의, 판정, 이유, revision이 같은 순간의 값이다. 아티스트의 users 행이 있어야 한다. */
     AiRecommendationState read(UUID artistId) {
