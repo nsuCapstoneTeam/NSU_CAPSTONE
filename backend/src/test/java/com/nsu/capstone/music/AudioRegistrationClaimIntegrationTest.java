@@ -21,6 +21,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** AI 등록 점유와 해제(ADR music_upload/06 §5) */
 class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
 
+    private static final RegistrationSendGate.Budgets BUDGETS = new RegistrationSendGate.Budgets(
+            Duration.ofSeconds(63), Duration.ofSeconds(125), Duration.ofSeconds(63), Duration.ofMinutes(5));
+
     @Autowired
     private JdbcClient jdbc;
 
@@ -69,7 +72,7 @@ class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
     }
 
     private AudioRegistrationTable table(int maxInFlight) {
-        return table(maxInFlight, new RegistrationSendGate(jdbc, "SELECT id FROM users"));
+        return table(maxInFlight, new RegistrationSendGate(jdbc, BUDGETS, "SELECT id FROM users"));
     }
 
     private AudioRegistrationTable table(int maxInFlight, RegistrationSendGate gate) {
@@ -97,7 +100,7 @@ class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
         jdbcTemplate.update("UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", song());
         jdbcTemplate.update("UPDATE music SET audio_revision = 2 WHERE id = ?", song());
 
-        assertThat(table(10, new RegistrationSendGate(jdbc)).claim(10)).isEmpty();
+        assertThat(table(10, new RegistrationSendGate(jdbc, BUDGETS)).claim(10)).isEmpty();
         assertThat(table(10).claim(10))
                 .extracting(revision -> revision.ref().musicId())
                 .containsExactly(eligible);
