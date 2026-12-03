@@ -666,7 +666,7 @@ CREATE TABLE recommendation_result_items (
 
 - `EligibilityFilter`는 고치지 않는다. 다른 브랜치가 이 파일을 고치므로, 쓰는 메서드(`filter`, `filterAccountAndCopyright`)의 모양이 바뀌면 rebase 때 맞춘다.
 - `build.gradle`은 고치지 않는다. `RestClient`(`spring-web`)와 JDK `HttpClient`는 이미 쓰고 있다.
-- 03 §8.1과 §9의 검사 순서 표에 추천 생성의 계정별 요청 한도 줄을 더하는 일은 03을 고치는 NSU-127이 머지된 뒤 rebase하며 한다. 그 전까지 기준은 02 §5다.
+- 03 §8.1과 §9의 검사 순서 표에 추천 생성의 계정별 요청 한도 줄을 더했다(NSU-127 머지 뒤 main 병합, 2026-12-03). 기준은 02 §5다.
 
 ## 15. 구현 순서
 
