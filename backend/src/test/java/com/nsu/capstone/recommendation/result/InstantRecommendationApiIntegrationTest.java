@@ -180,6 +180,38 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(AI.requests()).hasSize(1);
     }
 
+    @Test
+    void leavesOutASongWhoseAudioChangedWhileTheAiWasRankingAndRanksTheRestFromOne() throws Exception {
+        User artist = artistWithProfile("노을밴드");
+        UUID revised = song(artist, "음원을 바꾼 곡");
+        UUID kept = song(artist, "남는 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(revised, 91.0), Map.entry(kept, 80.0));
+        AI.reply(exchange -> {
+            MusicFacts before = facts.get(revised);
+            facts.put(
+                    revised,
+                    new MusicFacts(
+                            revised,
+                            before.artistId(),
+                            before.title(),
+                            false,
+                            OptionalLong.of(2),
+                            before.rightsBasis(),
+                            false,
+                            true,
+                            before.artistActivatedAt()));
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        search(CHOSEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(1))
+                .andExpect(jsonPath("$.recommendations[0].rank").value(1))
+                .andExpect(jsonPath("$.recommendations[0].musicId").value(kept.toString()))
+                .andExpect(jsonPath("$.recommendations[0].availability").value("AVAILABLE"));
+    }
+
     private static String limitKey(User user) {
         return "user-request-limit:INSTANT_RECOMMENDATION:" + user.getId();
     }

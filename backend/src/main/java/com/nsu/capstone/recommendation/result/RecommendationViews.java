@@ -50,10 +50,12 @@ class RecommendationViews {
                                 .toList())));
     }
 
-    /** 저장하지 않은 순위의 응답 원소(02 §8.3). 현재 값을 한 스냅숏에서 읽는다. */
+    /** 저장하지 않은 순위의 응답 원소(02 §8.3). 현재 값을 한 스냅숏에서 읽고, AI를 기다리는 동안 음원이 바뀐 곡을 뺀다. */
     List<RecommendationView.Item> showNow(Ranking ranking) {
-        return readOnlySnapshot(transactions)
-                .execute(status -> RecommendationView.shown(ranking, currentFacts(ranking.musicIds())));
+        return readOnlySnapshot(transactions).execute(status -> {
+            CurrentFacts now = currentFacts(ranking.musicIds());
+            return RecommendationView.shown(ranking.retainActive(now.music()), now);
+        });
     }
 
     private CurrentFacts currentFacts(Collection<UUID> musicIds) {
