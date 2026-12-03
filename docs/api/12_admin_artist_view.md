@@ -211,8 +211,10 @@ DB가 관여하는 경우(접속기록, 키 상태, 정렬, 페이지, 스냅샷
 
 ```bash
 ITEM='<내 GitHub 아이디>/<키 ID>'   # 키체인 항목 이름(runbook "키체인에 저장")
-admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다. 키체인에서 못 읽으면 부르지 않는다
+admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다. 터널이 아니거나 키체인에서 못 읽으면 부르지 않는다
   local k
+  # 노트북 18081에서 listen하는 프로그램이 ssh 하나일 때만 키를 보낸다. 다른 프로그램이면 키가 그쪽으로 간다
+  [ "$(lsof -nP -iTCP@127.0.0.1:18081 -sTCP:LISTEN -Fc | sed -n 's/^c//p' | sort -u)" = ssh ] || { echo "127.0.0.1:18081이 ssh 터널이 아니다. 키를 보내지 않는다" >&2; return 1; }
   k=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w) || { echo "키체인 항목이 없다: $ITEM" >&2; return 1; }
   printf 'Authorization: Bearer %s\n' "$k" | curl -s -H @- "$1"
 }

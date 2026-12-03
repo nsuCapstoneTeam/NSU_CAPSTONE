@@ -210,13 +210,15 @@
 운영자는 자기 노트북에서 SSH 터널을 열고 부른다. 관리자 포트 번호(아래 `8081`)는 서버의 `ADMIN_SERVER_PORT` 값이다.
 
 ```bash
-# 1) 창 하나에서 터널을 연다. 노트북 18081 → 서버 루프백 8081
-ssh -N -L 18081:127.0.0.1:8081 <서버>
+# 1) 창 하나에서 터널을 연다. 노트북 127.0.0.1:18081 → 서버 루프백 8081. 노트북 18081을 다른 프로그램이 쓰고 있으면 ssh가 바로 끝난다
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18081:127.0.0.1:8081 <서버>
 
 # 2) 다른 창에서 부른다. 키는 노트북 키체인에만 있고, 명령행 인자가 아니라 표준 입력으로 curl에 간다
 ITEM='<내 GitHub 아이디>/<키 ID>'   # 키체인 항목 이름(runbook "키체인에 저장")
-admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다. 키체인에서 못 읽으면 부르지 않는다
+admin_get() {   # 키를 명령행 인자로 넘기지 않고 표준 입력으로 curl에 준다. 터널이 아니거나 키체인에서 못 읽으면 부르지 않는다
   local k
+  # 노트북 18081에서 listen하는 프로그램이 ssh 하나일 때만 키를 보낸다. 다른 프로그램이면 키가 그쪽으로 간다
+  [ "$(lsof -nP -iTCP@127.0.0.1:18081 -sTCP:LISTEN -Fc | sed -n 's/^c//p' | sort -u)" = ssh ] || { echo "127.0.0.1:18081이 ssh 터널이 아니다. 키를 보내지 않는다" >&2; return 1; }
   k=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w) || { echo "키체인 항목이 없다: $ITEM" >&2; return 1; }
   printf 'Authorization: Bearer %s\n' "$k" | curl -s -H @- "$1"
 }
@@ -522,7 +524,7 @@ final class AdminAccessRecorder implements HandlerInterceptor {
 | 표 | 열과 제약 |
 |---|---|
 | `admin_operators` | `login` VARCHAR(39) PK(CHECK `^[A-Za-z0-9-]{1,39}$`), `created_at`, `disabled_at` TIMESTAMPTZ. `lower(login)` 유니크 인덱스 |
-| `admin_api_keys` | `id` UUID PK, `operator_login` → `admin_operators`, `key_digest` BYTEA UNIQUE(CHECK 32바이트), `created_at`, `expires_at`(CHECK `created_at` 뒤, 90일 이내), `revoked_at`. 인덱스 `(operator_login)` |
+| `admin_api_keys` | `id` UUID PK, `operator_login` → `admin_operators`, `key_digest` BYTEA UNIQUE(CHECK 32바이트), `created_at`, `expires_at`(CHECK `created_at` 뒤, 90일(2160시간) 이내. 일이 아니라 시간으로 더해 세션 시간대의 일광절약시간과 상관없이 같은 길이다), `revoked_at`. 인덱스 `(operator_login)` |
 | `admin_access_records` | `id` UUID PK, `operator_login` → `admin_operators`, `api_key_id` → `admin_api_keys`, `request_id` UUID, `route` VARCHAR(200)(CHECK 메서드 + `/api/admin/`), `subject_user_id` UUID(FK 없음), `occurred_at`. 인덱스 `(subject_user_id, occurred_at)`, `(operator_login, occurred_at)`, `(api_key_id)` |
 
 ```sql
@@ -549,7 +551,7 @@ CREATE TABLE admin_api_keys (
     CONSTRAINT uk_admin_api_keys_digest UNIQUE (key_digest),      -- 요청마다 쓰는 조회 인덱스이기도 하다
     CONSTRAINT ck_admin_api_keys_digest_length CHECK (octet_length(key_digest) = 32),
     CONSTRAINT ck_admin_api_keys_lifetime CHECK (
-        expires_at > created_at AND expires_at <= created_at + INTERVAL '90 days')
+        expires_at > created_at AND expires_at <= created_at + INTERVAL '2160 hours')
 );
 CREATE INDEX ix_admin_api_keys_operator ON admin_api_keys (operator_login);
 

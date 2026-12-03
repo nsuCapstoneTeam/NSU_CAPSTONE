@@ -114,7 +114,7 @@ COMMIT;
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 INSERT INTO admin_api_keys (id, operator_login, key_digest, created_at, expires_at)
-SELECT uuidv7(), o.login, decode(:'digest', 'hex'), now(), now() + make_interval(days => (:'days')::int)
+SELECT uuidv7(), o.login, decode(:'digest', 'hex'), now(), now() + make_interval(hours => (:'days')::int * 24)
 FROM admin_operators o
 WHERE o.login = :'login'
   AND o.disabled_at IS NULL
@@ -127,6 +127,7 @@ COMMIT;
 - `INSERT 0 0`이면 그 아이디의 운영자가 없거나 비활성화됐다. 아이디의 대소문자를 확인한다.
 - 해시가 16진수가 아니거나 64자가 아니면, 같은 해시가 이미 있으면, `days`가 90보다 크면 DB가 거절한다.
 - `created_at`과 `expires_at`은 같은 기준 시각(`now()`, 트랜잭션 시작)에서 계산한다. 90일 상한 CHECK를 정확히 맞추려는 것이다.
+- 수명은 일이 아니라 시간(`days` × 24)으로 더한다. 일로 더하면 세션 시간대의 일광절약시간에 따라 실제 길이가 한 시간 달라져, 다른 시간대 세션의 폐기 UPDATE가 CHECK(2160시간)에 걸릴 수 있다.
 - `FOR SHARE OF o`는 운영자 행을 잠근다. 같은 때 "운영자 비활성화 SQL"이 돌면 둘 중 하나가 커밋될 때까지 다른 쪽이 기다린다. 발급이 먼저면 비활성화의 둘째 UPDATE가 새 키도 폐기하고, 비활성화가 먼저면 발급은 `INSERT 0 0`이다. 비활성 운영자에게 폐기되지 않은 키가 남지 않는다.
 
 ## 키 조회
@@ -184,12 +185,16 @@ COMMIT;
 ## 터널로 확인 (운영자 노트북)
 
 ```bash
-# 창 하나: 노트북 18081 → 서버 루프백의 관리자 포트(서버의 ADMIN_SERVER_PORT 값). <내 SSH 계정>은 운영자마다 따로 있는 계정이다
-ssh -N -L 18081:127.0.0.1:<관리자 포트> <내 SSH 계정>@<서버>
+# 창 하나: 노트북 127.0.0.1:18081 → 서버 루프백의 관리자 포트(서버의 ADMIN_SERVER_PORT 값). <내 SSH 계정>은 운영자마다 따로 있는 계정이다
+# 노트북 18081을 다른 프로그램이 쓰고 있으면 ExitOnForwardFailure 때문에 ssh가 바로 끝난다. 그때는 키를 보내지 않는다
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18081:127.0.0.1:<관리자 포트> <내 SSH 계정>@<서버>
 
 # 다른 창: 확인할 키의 키체인 항목으로 없는 아티스트 ID를 부른다. 키는 표준 입력으로 curl에 넘긴다
 ITEM='<내 GitHub 아이디>/<키 ID>'
-if K=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w); then
+# 노트북 18081에서 listen하는 프로그램이 ssh 하나일 때만 키를 보낸다. 다른 프로그램이면 키가 그쪽으로 간다
+if [ "$(lsof -nP -iTCP@127.0.0.1:18081 -sTCP:LISTEN -Fc | sed -n 's/^c//p' | sort -u)" != ssh ]; then
+  echo "127.0.0.1:18081이 ssh 터널이 아니다 (키를 보내지 않는다. 판정하지 않는다)"
+elif K=$(security find-generic-password -s nsu-admin-key -a "$ITEM" -w); then
   printf 'Authorization: Bearer %s\n' "$K" | curl -s -H @- -w '\n%{http_code}\n' \
     http://127.0.0.1:18081/api/admin/v1/artists/00000000-0000-0000-0000-000000000000
 else
@@ -198,7 +203,7 @@ fi
 unset K
 ```
 
-- 판정 규칙: 앞 단계가 실패하면(키체인 항목 없음, 폐기 SQL의 `UPDATE 0`) 뒤의 응답으로 판정하지 않는다. 기대한 신호가 모두 있을 때만 성공이다. 빈 입력·빈 본문으로도 나오는 응답(401, 본문 없는 404)만으로는 성공으로 보지 않는다.
+- 판정 규칙: 앞 단계가 실패하면(ssh 터널이 아님, 키체인 항목 없음, 폐기 SQL의 `UPDATE 0`) 뒤의 응답으로 판정하지 않는다. 기대한 신호가 모두 있을 때만 성공이다. 빈 입력·빈 본문으로도 나오는 응답(401, 본문 없는 404)만으로는 성공으로 보지 않는다.
 - 성공은 하나뿐이다: 마지막 줄이 `404`이고 그 위 본문의 `code`가 `ARTIST_NOT_FOUND`다. 이 확인도 접속기록 한 행을 남긴다.
 - `404`인데 본문이 비었으면 공개 포트에 닿은 것이다. 터널의 서버 쪽 포트를 확인한다. 성공이 아니다.
 - `401`이면 키가 인증되지 않았다. 해시를 잘못 넘겼거나, 키가 폐기·만료됐거나, 운영자가 비활성화됐다. 폐기 확인에서는 키체인에서 그 키를 읽은 뒤의 `401`이고, 폐기 SQL이 `UPDATE 1`이었거나 "키 조회"에서 그 키 ID 행의 `revoked_at`이 채워져 있을 때만 폐기 확인으로 본다.
@@ -265,6 +270,7 @@ WHERE r.occurred_at >= k.expires_at
 SELECT operator_login, id, expires_at
 FROM admin_api_keys
 WHERE revoked_at IS NULL
+  AND expires_at > now()
   AND expires_at < now() + INTERVAL '7 days'
 ORDER BY expires_at;
 ```
