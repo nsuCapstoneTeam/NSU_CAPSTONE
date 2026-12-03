@@ -140,7 +140,8 @@ class CommentConcurrencyIntegrationTest extends CommentIntegrationTestBase {
 
         // 앱의 PESSIMISTIC_WRITE는 PostgreSQL에서 FOR NO KEY UPDATE라 댓글의 FK 검사(FOR KEY SHARE)를 막지 않는다
         MvcResult write = new TransactionTemplate(transactionManager).execute(tx -> {
-            events.findWithLockByIdAndDeletedAtIsNull(UUID.fromString(eventId)).orElseThrow();
+            events.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(UUID.fromString(eventId), partner.getId())
+                    .orElseThrow();
             try {
                 return timed(postCommentCall(eventId, "본문")).result();
             } catch (Exception e) {
