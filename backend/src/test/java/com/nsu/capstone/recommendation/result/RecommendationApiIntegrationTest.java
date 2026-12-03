@@ -28,6 +28,8 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.security.CapturedLogs;
@@ -129,6 +131,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     @MockitoSpyBean
     private TrustProfileQueryService trustProfiles;
+
+    @MockitoSpyBean
+    private GenerationLocks locks;
 
     @Autowired
     private CommitProbe commits;
@@ -1000,6 +1005,25 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         generate(eventId).andExpect(status().isCreated());
 
         assertThat(AI.requests()).hasSize(2);
+    }
+
+    /** 잠금을 걸 수 없으면 AI를 부르지 않는다(02 §5.1). Redis가 실패하는 경로는 {@code GenerationLocksIntegrationTest}가 본다. */
+    @Test
+    void answersUnavailableWithoutCallingTheAiWhenTheLockCannotBeTaken() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+        doThrow(new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE))
+                .when(locks)
+                .acquire(partner.getId());
+
+        generate(eventId)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).isEmpty();
+        assertThat(savedResults()).isZero();
     }
 
     /** 권한과 행사 상태를 잠금보다 먼저 본다(02 §5.2). 거절은 걸려 있는 잠금을 건드리지 않는다. */
