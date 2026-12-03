@@ -49,7 +49,9 @@ import org.springframework.test.web.servlet.ResultActions;
             "user-request-limit.budgets.artist-schedule.capacity=20",
             "user-request-limit.budgets.artist-schedule.refill-every=PT30S",
             "user-request-limit.budgets.external-account.capacity=30",
-            "user-request-limit.budgets.external-account.refill-every=PT20S"
+            "user-request-limit.budgets.external-account.refill-every=PT20S",
+            "user-request-limit.budgets.identity-verification.capacity=10",
+            "user-request-limit.budgets.identity-verification.refill-every=PT6M"
         })
 class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
 
@@ -67,6 +69,7 @@ class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
         jdbcTemplate.update("DELETE FROM event_partner_profiles");
         jdbcTemplate.update("DELETE FROM artist_profiles");
         jdbcTemplate.update("DELETE FROM artist_schedules");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
     }
 
     @Test
@@ -404,6 +407,32 @@ class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
                 .hasSize(5);
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM events", Integer.class))
                 .isEqualTo(1);
+    }
+
+    private ResultActions startIdentityVerification(User caller) throws Exception {
+        return mockMvc.perform(
+                post("/api/v1/me/identity-verification/attempts").header("Authorization", bearer(caller)));
+    }
+
+    private ResultActions completeIdentityVerification(User caller, String externalId) throws Exception {
+        return mockMvc.perform(put("/api/v1/me/identity-verification/attempts/" + externalId + "/completion")
+                .header("Authorization", bearer(caller)));
+    }
+
+    @Test
+    void 실명_본인확인의_시작과_완료는_한도_하나를_나눠_쓰고_11번째는_429와_Retry_After_360이다() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "identity-budget@example.com");
+        for (int i = 0; i < 10; i++) {
+            startIdentityVerification(artist).andExpect(status().isCreated());
+        }
+
+        startIdentityVerification(artist)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "360"))
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+        completeIdentityVerification(artist, "0".repeat(32))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "360"));
     }
 
     @Test

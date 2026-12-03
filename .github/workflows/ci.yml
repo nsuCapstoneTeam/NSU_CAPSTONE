@@ -27,6 +27,8 @@ jobs:
       - name: Spotless 검사
         working-directory: backend
         run: ./gradlew spotlessCheck
+      - name: 한도 초기화 스크립트 시험
+        run: python3 -m unittest discover backend/scripts/tests
       - name: 파일 검사 테스트(Lombok 스타일, 로그 안전 규칙, DB 상한 규칙)
         working-directory: backend
         run: ./gradlew test --tests 'com.nsu.capstone.global.codestyle.*' --tests 'com.nsu.capstone.global.config.DatabaseTimeoutOrderTest'
