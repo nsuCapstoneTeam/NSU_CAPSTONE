@@ -27,6 +27,8 @@ class GenerationLocks {
             if redis.call('GET', KEYS[1]) == ARGV[1] then return 1 end
             return 0""", Long.class);
 
+    // shortcut: 공유 연결(명령 1초)을 써서 그 연결을 새로 만드는 동안의 대기는 묶지 않는다,
+    // 부분 연결 장애를 관측하거나 생성 요청이 늘면 전용 연결 + 전체 기한으로 바꾼다(ADR recommendation_generation/02 D4)
     private final StringRedisTemplate redis;
     private final Duration ttl;
 
