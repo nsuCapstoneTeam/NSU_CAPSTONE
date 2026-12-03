@@ -105,6 +105,27 @@ class MusicConfigTest {
     }
 
     @Test
+    void AI_거절_곡의_자동_삭제는_기본으로_꺼져_있고_거절_기간은_7일이다() throws Exception {
+        releaseRunner()
+                .run(context -> assertThat(
+                                context.getBean(MusicProperties.class).aiRejection())
+                        .isEqualTo(new MusicProperties.AiRejection(false, Duration.ofDays(7))));
+    }
+
+    /** 0 이하면 AI가 거절한 파일의 재업로드를 막지 못한다(ADR music_upload/05 §7). */
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "-PT1S"})
+    void AI_거절_기간이_0_이하면_뜨지_않는다(String period) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.period=" + period)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-rejection.period"));
+    }
+
+    @Test
     void 파싱_자리가_0이면_뜨지_않는다() throws Exception {
         releaseRunner()
                 .withPropertyValues("music.parse-slots=0")

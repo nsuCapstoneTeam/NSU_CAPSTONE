@@ -19,7 +19,8 @@ record MusicProperties(
         int parseSlots,
         Duration parseSlotWait,
         int writePermits,
-        Registry registry) {
+        Registry registry,
+        AiRejection aiRejection) {
 
     /** 앞단 nginx의 곡 업로드 location이 응답을 기다리는 시간. backend/README.md의 proxy_read_timeout과 같은 값이다. */
     static final Duration FRONT_PROXY_READ_TIMEOUT = Duration.ofSeconds(150);
@@ -154,4 +155,15 @@ record MusicProperties(
     }
 
     record Audio(Duration minDuration, Duration maxDuration, DataSize maxId3v2Size) {}
+
+    /** AI가 입력을 거절한 곡의 처리(ADR music_upload/05) */
+    record AiRejection(boolean deleteEnabled, Duration period) {
+
+        AiRejection {
+            // 0 이하면 거절한 파일의 재업로드를 막지 못한다
+            if (!period.isPositive()) {
+                throw new IllegalStateException("music.ai-rejection.period는 0보다 길어야 한다");
+            }
+        }
+    }
 }
