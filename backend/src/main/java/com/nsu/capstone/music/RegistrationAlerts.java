@@ -34,6 +34,8 @@ class RegistrationAlerts {
 
     private final Window failure = new Window("실패");
 
+    private final Window delay = new Window("지연");
+
     private final ExecutorService executor = RequestIdExecutors.wrap(new ThreadPoolExecutor(
             1,
             1,
@@ -63,6 +65,13 @@ class RegistrationAlerts {
             case DELETED -> rejection.report(reasonLabel(reason) + "(곡 삭제)");
             case KEPT -> rejection.report(reasonLabel(reason) + "(곡 유지)");
             case NOT_APPLICABLE -> {}
+        }
+    }
+
+    /** {@code newlyStuck}은 이번에 처음 센 곡 수다. */
+    void stuck(int newlyStuck) {
+        if (newlyStuck > 0) {
+            delay.report("새로 센 곡", newlyStuck, "새로 센 곡 " + newlyStuck + "건");
         }
     }
 
@@ -130,14 +139,18 @@ class RegistrationAlerts {
 
         private Instant lastSent;
 
-        private synchronized void report(String label) {
+        private void report(String label) {
+            report(label, 1, label);
+        }
+
+        private synchronized void report(String label, int events, String headline) {
             Instant now = clock.instant();
             if (lastSent != null && now.isBefore(lastSent.plus(interval))) {
-                unsent.merge(label, 1, Integer::sum);
+                unsent.merge(label, events, Integer::sum);
                 return;
             }
             lastSent = now;
-            send("[NSU] AI 음원 등록 " + title + ": " + label + takeUnsent());
+            send("[NSU] AI 음원 등록 " + title + ": " + headline + takeUnsent());
         }
 
         private String takeUnsent() {

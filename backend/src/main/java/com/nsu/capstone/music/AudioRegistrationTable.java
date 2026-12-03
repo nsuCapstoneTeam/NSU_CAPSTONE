@@ -57,6 +57,35 @@ class AudioRegistrationTable {
                 .single();
     }
 
+    /**
+     * 업로드한 지 {@code after}가 지난 등록 대상 중 아직 세지 않은 곡을 {@code batch}개까지 센 것으로 적고 돌려준다. 한 문장이라 서버가
+     * 여럿이어도 한 곡은 한 번만 돌아온다. 점유한 적 없는 곡의 새 행은 업로드 시각을 다음 시각으로 두어 점유 순서를 바꾸지 않는다(§14).
+     */
+    List<RevisionRef> markStuck(Duration after, int batch) {
+        return jdbc.sql("""
+                INSERT INTO music_audio_registrations (music_id, audio_revision, attempts, next_attempt_at,
+                    stuck_alerted_at, created_at, updated_at)
+                SELECT m.id, r.audio_revision, 0, r.created_at, now(), now(), now()
+                FROM music m
+                JOIN music_audio_revisions r ON r.music_id = m.id
+                WHERE r.created_at < now() - make_interval(secs => :afterSeconds)
+                    AND %s
+                    AND NOT EXISTS (SELECT 1 FROM music_audio_registrations g
+                        WHERE g.music_id = r.music_id AND g.audio_revision = r.audio_revision
+                            AND g.stuck_alerted_at IS NOT NULL)
+                ORDER BY r.created_at
+                LIMIT :batch
+                ON CONFLICT (music_id, audio_revision) DO UPDATE SET stuck_alerted_at = now(), updated_at = now()
+                WHERE music_audio_registrations.stuck_alerted_at IS NULL
+                RETURNING music_id, audio_revision
+                """.formatted(eligible))
+                .param("afterSeconds", seconds(after))
+                .param("batch", batch)
+                .query((rs, rowNum) ->
+                        new RevisionRef(rs.getObject("music_id", UUID.class), rs.getLong("audio_revision")))
+                .list();
+    }
+
     /** 실패로 세는 연기. 점유를 풀고 다음 시각을 뒤로 민다. */
     void backOff(ClaimedRevision claimed, Duration retryAfter) {
         // 지수는 상한을 둔다. 연기가 오래 쌓여도 power가 넘치지 않는다

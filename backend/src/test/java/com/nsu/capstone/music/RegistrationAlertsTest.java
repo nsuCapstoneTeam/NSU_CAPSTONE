@@ -115,6 +115,23 @@ class RegistrationAlertsTest {
         assertThat(sender.nothingMore()).isTrue();
     }
 
+    @Test
+    void 등록_지연은_새로_센_곡_수를_알리고_간격_사이의_수를_넘긴다() throws InterruptedException {
+        alerts.stuck(0);
+        assertThat(sender.nothingMore()).isTrue();
+
+        alerts.stuck(2);
+
+        assertThat(sender.next()).isEqualTo("[NSU] AI 음원 등록 지연: 새로 센 곡 2건");
+
+        alerts.stuck(3);
+        alerts.stuck(1);
+        clock.advance(Duration.ofMinutes(10));
+        alerts.stuck(1);
+
+        assertThat(sender.next()).isEqualTo("[NSU] AI 음원 등록 지연: 새로 센 곡 1건. 앞 알림 뒤 보내지 않은 4건(새로 센 곡 4건)");
+    }
+
     private static final class MovableClock extends Clock {
 
         private volatile Instant now = Instant.parse("2026-12-03T00:00:00Z");
