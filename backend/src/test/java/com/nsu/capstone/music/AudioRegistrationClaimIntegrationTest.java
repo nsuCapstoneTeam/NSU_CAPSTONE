@@ -143,8 +143,8 @@ class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
         ClaimedRevision first = table.claim(10).getFirst();
         setAttempt(musicId, "lease_until = now() - interval '1 second'");
 
-        CompletableFuture<List<ClaimedRevision>> successor =
-                new TransactionTemplate(transactionManager).execute(status -> {
+        CompletableFuture<List<ClaimedRevision>> successor = new TransactionTemplate(transactionManager)
+                .execute(status -> {
                     // 커밋 전의 연기라 다음 점유는 옛 값으로 후보를 읽고, 갱신에서 이 행의 잠금을 기다린다
                     table.backOff(first, Duration.ZERO);
                     CompletableFuture<List<ClaimedRevision>> claiming =
