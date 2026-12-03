@@ -17,7 +17,7 @@
 
 ## Decision
 
-- Redis를 `--save ''`, `--appendonly no`로 띄운다. 데이터를 남기는 볼륨을 두지 않고, 관리형 Redis면 자동 백업을 끈다. [로그인 토큰 계약](../../api/07_auth_tokens.md) 6절이 NSU-129에 맡긴 배포 Redis의 `appendonly yes`·`appendfsync everysec`는 시연 서버에 쓰지 않는다.
+- Redis를 `--save ''`, `--appendonly no`로 띄운다. 데이터를 남기는 볼륨을 두지 않고, 관리형 Redis면 자동 백업을 끈다. [로그인 토큰 계약](../../api/07_auth_tokens.md) 6절이 NSU-129에 맡겼던 배포 Redis의 AOF(`appendonly yes`·`appendfsync everysec`)는 시연 서버에 쓰지 않는다. 계약 6절의 그 문장도 이 결정으로 바꿨다(2026-12-03).
 - 이전 실행이 남긴 `dump.rdb`와 `appendonlydir`이 데이터 폴더에 없어야 한다. 확인은 배포 요구사항 D1이 맡는다.
 - Redis는 저절로 다시 시작하지 않는다. 컨테이너 재시작 정책을 두지 않는다. 관리형 Redis라 끌 수 없으면 NSU-150~152가 알려 주고 다시 정한다. 멈춘 동안 발송은 막힌다(가입 계약 §1.6).
 - Redis를 켤 때는 [배포 요구사항](../../runbook/demo_deployment.md) "Redis 재가동 절차"를 따른다. backend를 멈추고 Redis를 켠 뒤, 두 발송 채널을 끈 설정으로 backend를 켠다. 채널마다 다음 창이 시작되면 다시 연다. 인증 코드를 한 번도 요청한 적이 없는 첫 배포만 예외다. 잃은 카운터를 제공자 대시보드 같은 바깥 기록으로 되살리지 않는다.
