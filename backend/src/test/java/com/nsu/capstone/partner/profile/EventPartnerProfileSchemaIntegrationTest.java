@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.domain.EventType;
+import java.sql.SQLException;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -58,12 +59,12 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
 
     @Test
     void 행사_종류_CHECK는_2차원_배열을_거절한다() {
-        assertRejected("ARRAY[['CONCERT','WEDDING']]", "ARRAY[]::varchar[]");
+        assertRejectedBy("ck_event_partner_profiles_event_types", "ARRAY[['CONCERT','WEDDING']]", "ARRAY[]::varchar[]");
     }
 
     @Test
     void 지역_코드_CHECK는_2차원_배열을_거절한다() {
-        assertRejected("ARRAY[]::varchar[]", "ARRAY[['11','26']]");
+        assertRejectedBy("ck_event_partner_profiles_region_codes", "ARRAY[]::varchar[]", "ARRAY[['11','26']]");
     }
 
     /** AND로 이은 조건은 평가 순서가 보장되지 않아, 다차원 배열에서 0A000을 내는 array_position은 CASE의 차원 검사 뒤 분기에 둔다. */
@@ -170,7 +171,10 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
         assertThatThrownBy(() -> insert(eventTypes, regionCodes))
                 .as("%s / %s", eventTypes, regionCodes)
                 .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("\"" + constraint + "\"");
+                .hasMessageContaining("\"" + constraint + "\"")
+                .rootCause()
+                .isInstanceOfSatisfying(
+                        SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
     }
 
     private void insert(String eventTypes, String regionCodes) {
