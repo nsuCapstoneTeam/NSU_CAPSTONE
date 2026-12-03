@@ -221,6 +221,24 @@ class GenerationLocksIntegrationTest {
         }
     }
 
+    @Test
+    void closesQuietlyWithAWarningWhileRedisStopsTakingWrites() throws Exception {
+        GenerationLock lock = locks().acquire(userId);
+        String token = redis.opsForValue().get(key(userId));
+        try (CapturedLogs logs = CapturedLogs.of(GenerationLock.class)) {
+            pauseWrites(Duration.ofSeconds(4));
+            try {
+                assertThatCode(lock::close).doesNotThrowAnyException();
+            } finally {
+                resumeWrites();
+            }
+
+            assertThat(logs.linesStartingWith("추천 생성 잠금을"))
+                    .containsExactly("WARN 추천 생성 잠금을 풀지 못했다. 만료 시간 뒤에 풀린다. 예외: QueryTimeoutException")
+                    .noneMatch(line -> line.contains(userId.toString()) || line.contains(token));
+        }
+    }
+
     private static void assertUnavailable(ThrowingCallable acquire) {
         assertThatThrownBy(acquire)
                 .isInstanceOfSatisfying(

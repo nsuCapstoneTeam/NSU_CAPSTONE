@@ -2,10 +2,13 @@ package com.nsu.capstone.recommendation.result;
 
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 /** 잡은 잠금 하나. 요청 스레드 하나만 쓴다. */
+@Slf4j
 @RequiredArgsConstructor
 final class GenerationLock implements AutoCloseable {
 
@@ -24,12 +27,18 @@ final class GenerationLock implements AutoCloseable {
         releaseOnClose = false;
     }
 
-    /** 자기 토큰일 때만 지운다. 두 번 불러도 명령은 한 번만 보낸다. */
+    /** 자기 토큰일 때만 지운다. 두 번 불러도 명령은 한 번만 보낸다. 응답을 바꾸지 않도록 Redis 오류는 던지지 않는다. */
     @Override
     public void close() {
-        if (releaseOnClose) {
-            releaseOnClose = false;
+        if (!releaseOnClose) {
+            return;
+        }
+        releaseOnClose = false;
+        try {
             redis.execute(RELEASE, List.of(key), token);
+        } catch (DataAccessException failure) {
+            log.warn(
+                    "추천 생성 잠금을 풀지 못했다. 만료 시간 뒤에 풀린다. 예외: {}", failure.getClass().getSimpleName());
         }
     }
 }
