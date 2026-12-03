@@ -148,6 +148,22 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.DELETED);
     }
 
+    @Test
+    void 자동_삭제가_꺼져_있으면_revision만_FAILED가_되고_KEPT다() {
+        MusicTable.NewSong song = uploadedSong();
+        AiInputRejections disabled = new AiInputRejections(transactions, table, Duration.ofSeconds(3), false);
+
+        AiInputRejections.Outcome outcome = disabled.reject(song.musicId(), 1);
+
+        assertKept(outcome, song);
+    }
+
+    private void assertKept(AiInputRejections.Outcome outcome, MusicTable.NewSong song) {
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.KEPT);
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED");
+        assertNotDeleted(song.musicId());
+    }
+
     private void setRevisionStatus(MusicTable.NewSong song, long number, String status) {
         jdbcTemplate.update(
                 "UPDATE music_audio_revisions SET processing_status = ? WHERE music_id = ? AND audio_revision = ?",

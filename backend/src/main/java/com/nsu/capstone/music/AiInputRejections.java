@@ -17,6 +17,8 @@ class AiInputRejections {
 
     private final Duration writeWait;
 
+    private final boolean isDeleteEnabled;
+
     enum Outcome {
         DELETED,
         KEPT,
@@ -32,6 +34,9 @@ class AiInputRejections {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(owner.get());
             if (!table.markRevisionFailed(artist, musicId, audioRevision) || table.isDeleted(artist, musicId)) {
                 return Outcome.NOT_APPLICABLE;
+            }
+            if (!isDeleteEnabled) {
+                return Outcome.KEPT;
             }
             table.deleteForRejectedInput(artist, musicId);
             table.findObjectKeys(artist, musicId).forEach(scope::deleteAfterCommit);
