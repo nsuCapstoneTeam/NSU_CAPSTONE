@@ -55,7 +55,7 @@ class RecommendationController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "409",
-            description = "EVENT_ALREADY_STARTED, EVENT_CANCELLED",
+            description = "EVENT_ALREADY_STARTED, EVENT_CANCELLED, RECOMMENDATION_IN_PROGRESS",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "503",
