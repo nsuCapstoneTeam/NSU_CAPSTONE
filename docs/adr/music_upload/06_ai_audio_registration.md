@@ -155,7 +155,7 @@ InputRejections inputRejections(AiInputRejections window) {
 | `RevisionTransitions` | `activate`·`fail`은 `APPLIED`·`NOT_APPLICABLE`(revision이 조건에 맞지 않음)·`LEASE_LOST`(토큰이 다름)를 돌려준다. revision UPDATE는 `MusicTable`, 시도 행의 잠금·갱신은 `AudioRegistrationTable`의 메서드를 같은 `Scope` 안에서 부른다. 쓰기 허가·잠금 대기 초과, `ACCESS_DENIED`, 커밋 결과 미상은 예외로 오고, `AudioRegistrationRun`이 `NOT_COUNTED` 해제로 바꾼다. `LEASE_LOST`면 시도 행을 건드리지 않는다(새 작업자의 점유다) |
 | `PrivateObjectStore.read(ObjectKey, long expectedSize)` | 결과는 `SourceRead`(`Bytes`·`Oversized`·`Unavailable(label)`·`TimedOut`·`Failed(label)`)다. S3 예외의 분류(키 없음, `403`, timeout)는 `S3PrivateObjectStore` 안에 둔다. `expectedSize`보다 1바이트라도 더 오면 읽기를 멈추고 `Oversized`다. 기존 `put`·`delete`는 바꾸지 않는다 |
 | `InputRejections` | `Outcome reject(ClaimedRevision)`. 점유 토큰까지 넘겨 임시 구현이 원래 토큰으로 `RevisionTransitions.fail(claimed)`를 부를 수 있게 한다. NSU-205 빈만 `ref()`를 꺼내 창구의 `reject(musicId, audioRevision)`를 부른다. `Outcome`은 `DELETED`·`KEPT`·`NOT_APPLICABLE`이다. 창구 결과로 바꿀 때 이름 문자열(`valueOf(name())`)을 쓰지 않고 `switch`로 하나씩 옮긴다. 창구에 값이 늘면 컴파일이 실패한다. 예외는 "다시 불러도 된다"는 뜻이다(music_upload/05 §6) |
-| 멱등성 | 점유는 PK와 `ON CONFLICT … WHERE` 한 문장이 승자를 정한다. 전이는 조건부 UPDATE라 같은 결과를 두 번 써도 두 번째는 `NOT_APPLICABLE`이다. AI 등록 PUT은 같은 `(musicId, audioRevision, sourceSha256)`에 재사용(`200`, 019 §1 합의)이나 처리 중(`409`, 019 §2 제안)을 준다. 결과를 모르는 호출(timeout)은 §7 5가 GET이나 같은 PUT으로 푼다 |
+| 멱등성 | 점유는 PK와 `ON CONFLICT … WHERE` 한 문장이 승자를 정한다. 전이는 조건부 UPDATE라 같은 결과를 두 번 써도 두 번째는 적용되지 않는다. 같은 점유로 다시 쓰면 첫 전이가 토큰을 지웠으므로 `LEASE_LOST`, revision이 이미 바뀐 다른 점유면 `NOT_APPLICABLE`이다. AI 등록 PUT은 같은 `(musicId, audioRevision, sourceSha256)`에 재사용(`200`, 019 §1 합의)이나 처리 중(`409`, 019 §2 제안)을 준다. 결과를 모르는 호출(timeout)은 §7 5가 GET이나 같은 PUT으로 푼다 |
 
 ## 4. 데이터 모델
 
