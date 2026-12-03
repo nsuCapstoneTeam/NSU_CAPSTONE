@@ -2,6 +2,8 @@ package com.nsu.capstone.admin.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,6 +71,28 @@ class AdminServerConfigTest {
                 .run(context -> assertThat(
                                 context.getBean(AdminServerProperties.class).address())
                         .isEqualTo("127.0.0.1"));
+    }
+
+    /** Tomcat이 호스트 이름을 다시 해석하면 검사한 주소와 다른 곳에 열 수 있고, 해석에 실패하면 모든 인터페이스에 연다. */
+    @Test
+    void 커넥터에는_검사한_IP_주소를_넣는다() throws UnknownHostException {
+        String resolved = InetAddress.getByName("localhost").getHostAddress();
+
+        runner.withPropertyValues("admin.server.port=18081", "admin.server.address=localhost")
+                .run(context -> {
+                    TomcatServletWebServerFactory factory = new TomcatServletWebServerFactory();
+                    @SuppressWarnings("unchecked")
+                    WebServerFactoryCustomizer<TomcatServletWebServerFactory> customizer =
+                            context.getBean("adminConnector", WebServerFactoryCustomizer.class);
+
+                    customizer.customize(factory);
+
+                    // 호스트 이름 없이 `/IP`로 적히면 Tomcat이 받은 값이 IP 주소다
+                    assertThat(factory.getAdditionalConnectors())
+                            .singleElement()
+                            .extracting(connector -> String.valueOf(connector.getProperty("address")))
+                            .isEqualTo("/" + resolved);
+                });
     }
 
     /** 해석할 수 없는 주소는 Tomcat이 버리고 모든 인터페이스에 연다. 값을 다듬지 않고 시작을 거절한다(계약 12 §1.1). */
