@@ -94,9 +94,12 @@ final class AiAudioWire {
                 .orElseGet(() -> new RegisterObservation.SetupFault(AttemptResult.SetupAlert.CONTRACT));
     }
 
-    /** 이번 PUT이 처리 전에 거절됐다는 답은 {@code 409 AUDIO_PROCESSING}을 뺀 {@code 4xx}다. */
+    /** 이번 PUT이 처리 전에 거절됐다는 답은 {@code 4xx}다. {@code 409}는 아는 거절 code로 해석한 것만 그렇게 본다. */
     static boolean refusedUnprocessed(int status, RegisterObservation observation) {
-        return status >= 400 && status < 500 && !(observation instanceof RegisterObservation.Processing);
+        if (status == 409) {
+            return observation instanceof RegisterObservation.Refused;
+        }
+        return status >= 400 && status < 500;
     }
 
     private static RegisterObservation refusal(int status, HttpHeaders headers, JsonNode error) {

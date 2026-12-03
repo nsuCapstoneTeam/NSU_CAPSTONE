@@ -203,9 +203,10 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
         assertThat(attempt()).containsEntry("ai_busy_until", null);
     }
 
-    @Test
-    void AI가_처리했는지_모르는_답은_AI_처리_중_기한을_남긴다() {
-        ai.answer(500, "{}");
+    @ParameterizedTest
+    @CsvSource({"500, '{}'", "409, '{\"code\":\"SOMETHING_ELSE\"}'", "409, '<html></html>'"})
+    void AI가_처리했는지_모르는_답은_AI_처리_중_기한을_남긴다(int status, String body) {
+        ai.answer(status, body);
 
         run.process(claim());
 
