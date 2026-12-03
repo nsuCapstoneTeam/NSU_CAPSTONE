@@ -24,7 +24,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * ADR logging/00 Decision 8, S5: 알림 서비스는 요청 스레드가 넘긴 작업을 전용 스레드 하나에서 처리한다. 그 스레드에서 남기는 임계값 WARN
  * 줄에도 요청 ID가 있어야 한다(래퍼를 거쳐 호출 스레드의 MDC가 옮겨져야 한다).
  */
-@SpringBootTest(properties = "auth.verification.alert.webhook-url=")
+@SpringBootTest(properties = "operator-alert.slack-webhook-url=")
 @Import(TestcontainersConfiguration.class)
 class VerificationAlertRequestIdIntegrationTest {
 

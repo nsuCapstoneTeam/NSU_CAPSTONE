@@ -271,3 +271,6 @@ src/main/java/com/nsu/capstone/verification/identity/StartedAttempt.java
 src/main/java/com/nsu/capstone/verification/identity/StartedAttemptResponse.java
 src/main/java/com/nsu/capstone/verification/identity/StoredVerification.java
 src/main/java/com/nsu/capstone/verification/identity/UnavailableCause.java
+src/main/java/com/nsu/capstone/global/alert/OperatorAlertSender.java
+src/main/java/com/nsu/capstone/global/alert/OperatorAlertConfig.java
+src/main/java/com/nsu/capstone/verification/externalaccount/domain/YoutubeRefreshBacklog.java

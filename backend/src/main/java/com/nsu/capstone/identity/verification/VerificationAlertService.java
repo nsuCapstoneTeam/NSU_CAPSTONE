@@ -1,8 +1,8 @@
 package com.nsu.capstone.identity.verification;
 
+import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.identity.signup.SignupVerificationProperties;
-import com.nsu.capstone.identity.verification.config.VerificationTimingProperties;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
@@ -50,9 +50,8 @@ public class VerificationAlertService implements AutoCloseable {
         """, Long.class);
 
     private final StringRedisTemplate redis;
-    private final SlackWebhookClient slack;
+    private final OperatorAlertSender slack;
     private final SignupVerificationProperties limits;
-    private final VerificationTimingProperties timing;
     private final Clock clock;
     private final ExecutorService executor;
     private final String instanceId = UUID.randomUUID().toString();
@@ -60,16 +59,11 @@ public class VerificationAlertService implements AutoCloseable {
 
     @Autowired
     public VerificationAlertService(
-            StringRedisTemplate redis,
-            SlackWebhookClient slack,
-            SignupVerificationProperties limits,
-            VerificationTimingProperties timing,
-            Clock clock) {
+            StringRedisTemplate redis, OperatorAlertSender slack, SignupVerificationProperties limits, Clock clock) {
         this(
                 redis,
                 slack,
                 limits,
-                timing,
                 clock,
                 // 요청 스레드의 MDC(요청 ID)를 알림 스레드 작업으로 옮기는 래퍼 안에서 만든다(NSU-146). 큐 상한·거절 정책·스레드 종류는 그대로다.
                 RequestIdExecutors.wrap(new ThreadPoolExecutor(
@@ -87,15 +81,13 @@ public class VerificationAlertService implements AutoCloseable {
 
     VerificationAlertService(
             StringRedisTemplate redis,
-            SlackWebhookClient slack,
+            OperatorAlertSender slack,
             SignupVerificationProperties limits,
-            VerificationTimingProperties timing,
             Clock clock,
             ExecutorService executor) {
         this.redis = redis;
         this.slack = slack;
         this.limits = limits;
-        this.timing = timing;
         this.clock = clock;
         this.executor = executor;
     }
@@ -156,7 +148,7 @@ public class VerificationAlertService implements AutoCloseable {
                 Long.toString(threshold),
                 Long.toString(ttl),
                 token,
-                Long.toString(timing.alertTimeout().toMillis() + 3000),
+                Long.toString(slack.timeout().toMillis() + 3000),
                 Boolean.toString(slack.enabled()));
         if (result == null) return;
         long count = ((Number) result.get(2)).longValue();
