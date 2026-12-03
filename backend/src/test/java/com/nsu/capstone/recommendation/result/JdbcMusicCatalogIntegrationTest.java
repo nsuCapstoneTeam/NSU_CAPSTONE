@@ -123,6 +123,17 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly(kept);
     }
 
+    /** 권리 중단(NSU-129)은 운영자가 이 칸을 채운다. 제외는 Eligibility의 저작권 조건이 한다. */
+    @Test
+    void marksASuspendedSongSoThatEligibilityRejectsIt() {
+        UUID suspended = activeSong("중단한 곡");
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", suspended);
+
+        assertThat(catalogRecommending(artist).activeCandidates())
+                .extracting(MusicCandidate::musicId, MusicCandidate::isSuspended)
+                .containsExactly(tuple(suspended, true));
+    }
+
     /** 동의를 기록할 곳(NSU-201)이 생기기 전에는 AI로 보낼 수 있는 곡이 없다(SSOT AI-031). */
     @Test
     void offersNothingInProductionWhileNoArtistCanTurnRecommendationOn() {

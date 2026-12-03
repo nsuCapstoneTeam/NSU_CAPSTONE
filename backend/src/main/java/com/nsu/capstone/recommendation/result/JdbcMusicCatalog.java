@@ -39,7 +39,8 @@ class JdbcMusicCatalog implements MusicCatalog {
     @Override
     public List<MusicCandidate> activeCandidates() {
         return jdbc.sql("""
-                        SELECT m.id, r.audio_revision, m.artist_id, m.rights_basis
+                        SELECT m.id, r.audio_revision, m.artist_id, m.rights_basis,
+                               m.suspended_at IS NOT NULL AS suspended
                         FROM music m
                         JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
                         WHERE m.deleted_at IS NULL AND m.artist_id IN (%s)
@@ -49,7 +50,7 @@ class JdbcMusicCatalog implements MusicCatalog {
                         rs.getLong("audio_revision"),
                         rs.getObject("artist_id", UUID.class),
                         RightsBasis.valueOf(rs.getString("rights_basis")),
-                        false))
+                        rs.getBoolean("suspended")))
                 .list();
     }
 
