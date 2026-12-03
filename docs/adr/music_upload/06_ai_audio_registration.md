@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-12-03** (김동엽, NSU-63 PR-B 설계 세션 design-nsu-63-prb. 포기 기준(J1)과 설정 오류 응답 처리(J2)는 2026-12-03 사용자 결정)
-- 관련: [04 곡 API](../../api/04_music.md) §1.1(`audioStatus`), [music_upload/04](./04_music_upload_write_path.md)(PR #323, 머지 전에는 깨진 링크) §3·§4·§5·§6·§12, [music_upload/05](./05_audio_validation_split_and_ai_rejection.md)(NSU-205, 머지 전에는 깨진 링크) §5·§6·§10·§11·§14, `recommendation_generation/00`(PR #321) §7.3, [ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md)(NSU-201, 머지 전에는 깨진 링크) 결정 6·12, [logging/00](../logging/00_structured_logs_and_request_id.md) S5·S6·결정 10, [operator_alert/00](../operator_alert/00_shared_operator_alert_port.md), 서버 협의 002·003·004·010·015·017·019·020·021, NSU-63(GitHub #68)·89·103·129·201·205·207
+- 관련: [04 곡 API](../../api/04_music.md) §1.1(`audioStatus`), [music_upload/04](./04_music_upload_write_path.md)(PR #323) §3·§4·§5·§6·§12, [music_upload/05](./05_audio_validation_split_and_ai_rejection.md)(NSU-205, 머지 전에는 깨진 링크) §5·§6·§10·§11·§14, `recommendation_generation/00`(PR #321) §7.3, [ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md)(NSU-201, 머지 전에는 깨진 링크) 결정 6·12, [logging/00](../logging/00_structured_logs_and_request_id.md) S5·S6·결정 10, [operator_alert/00](../operator_alert/00_shared_operator_alert_port.md), 서버 협의 002·003·004·010·015·017·019·020·021, NSU-63(GitHub #68)·89·103·129·201·205·207
 
 ---
 
@@ -170,7 +170,7 @@ InputRejections inputRejections(AiInputRejections window) {
 - 통지 대기 = `ACTIVE` ∧ 최신 revision ∧ 곡 미삭제 ∧ profile 있음 ∧ `active_notified_at IS NULL` ∧ `next_attempt_at <= now()`.
 - 시도 표는 곡 상태가 아니다. 그래서 점유와 해제는 아티스트 잠금 없이 한 문장 UPDATE로 한다. `processing_status`를 바꾸는 쓰기만 ADR 04 §5 잠금을 탄다.
 
-**마이그레이션 SQL 초안** (파일 이름 `V<번호>__create_music_audio_registrations.sql`. 번호는 머지 직전 main 최대 + 1이고, 쓰기 전에 지휘 세션에 확인한다. 마이그레이션 테스트는 설명으로 파일을 찾는다)
+**마이그레이션 SQL 초안** (파일 이름 `V<번호>__create_music_audio_registrations.sql`. 번호는 V22다(2026-12-03 지휘 세션 예약: main 최대 V20, NSU-205 V21). 머지 직전 main 최대와 다시 맞추고, 바꿀 때는 지휘 세션에 확인한다. 마이그레이션 테스트는 설명으로 파일을 찾는다)
 
 ```sql
 -- AI 등록 시도 기록 표와 PROCESSING 찾기용 부분 인덱스(NSU-63 PR-B). V19 표의 칸·CHECK는 바꾸지 않는다
@@ -531,15 +531,15 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 
 | 이슈 | 따를 것 |
 |---|---|
-| NSU-201 | 나중에 머지되는 쪽이 `RegistrationSendGate.ENABLED_ARTISTS`를 뷰로 바꾸고 인수 기준 넷을 통합 테스트로 둔다(§6, §19) |
+| NSU-201 | 나중에 머지되는 쪽이 `RegistrationSendGate.ENABLED_ARTISTS`를 뷰로 바꾸고 인수 기준 넷을 통합 테스트로 둔다(§6, §19). PR #321(머지됨)의 `JdbcMusicCatalog.AI_RECOMMENDATION_ENABLED_ARTISTS`도 같은 fail-closed 조각(`SELECT NULL::uuid WHERE FALSE`)이라 함께 바꾼다 |
 | NSU-205 | 나중에 머지되는 쪽이 `inputRejections` 빈을 창구 호출로 바꾼다(§11). 창구 SQL과 PR-B 전이 SQL은 `MusicTable`에 따로 둔다 |
 | NSU-103(삭제·교체) | 후보·게이트의 "이전 `ACTIVE`가 없는 곡" 줄을 풀고 `activate`에 이전 `ACTIVE` 처리를 넣는다. 삭제를 AI에 전하는 경로를 만든다. 머지 뒤 J1·J2를 다시 본다(§9) |
 | NSU-207(곡 목록 API) | `PROCESSING`이 오래 남을 수 있다. 화면 문구는 "분석 중"이고 실패로 보이지 않는다 |
 | NSU-129(시연) | 시연 서버는 NSU-201 머지 뒤 `enabled=true`로 켤지 사람이 정한다. `DEMO_SEED` 곡은 등록 대상이 아니다 |
 
-## 18. ADR 04에 넣을 문장 (#323 머지 뒤)
+## 18. ADR 04에 넣은 문장
 
-#323이 머지되기 전에는 ADR 04와 계약 04를 고치지 않는다. 머지 뒤 이 PR에서 반영한다.
+#323 머지(2026-12-03) 뒤 아래 네 곳을 이 PR에서 ADR 04에 반영했다. 계약 04는 바꾸지 않는다.
 
 | 바꿀 곳 | 내용 |
 |---|---|
