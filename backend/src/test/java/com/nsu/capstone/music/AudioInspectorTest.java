@@ -34,6 +34,23 @@ class AudioInspectorTest {
         assertThat(inspect(content)).isEmpty();
     }
 
+    /** Layer III 프레임 머리의 둘째 바이트는 MPEG 버전 셋과 CRC 유무로 여섯 가지다. 짝수가 CRC 있음이다. */
+    @ParameterizedTest
+    @CsvSource({
+        "fffa9000, 417, 1152, 44100",
+        "fffb9000, 417, 1152, 44100",
+        "fff280c0, 208, 576, 22050",
+        "fff380c0, 208, 576, 22050",
+        "ffe280c0, 417, 576, 11025",
+        "ffe380c0, 417, 576, 11025"
+    })
+    void ID3_태그_없이_Layer_III_프레임으로_시작하면_MP3로_잰다(String header, int length, long samples, int sampleRate)
+            throws IOException {
+        byte[] audio = Mp3Frames.repeat(Mp3Frames.frame(HexFormat.of().parseHex(header), length), 20);
+
+        assertThat(inspect(audio)).contains(new AudioFacts(AudioFormat.MP3, 20 * samples * 1_000_000 / sampleRate));
+    }
+
     private Optional<AudioFacts> inspect(byte[] content) throws IOException {
         return inspector.inspect(MusicFixtures.file(content));
     }

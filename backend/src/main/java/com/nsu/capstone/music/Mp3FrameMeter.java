@@ -166,11 +166,15 @@ class Mp3FrameMeter {
         return in.readNBytes(rest).length == rest && in.read() == -1;
     }
 
+    /** 동기 11비트와 Layer III. MPEG 버전과 CRC 유무는 가리지 않는다. */
+    static boolean startsLayer3Frame(byte[] head) {
+        return head.length >= 2 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xE6) == 0xE2;
+    }
+
     private record Frame(int length, int samples, int sampleRate) {
 
         static Frame parse(byte[] header) {
-            // 동기 11비트와 Layer III
-            if (header.length < HEADER_BYTES || (header[0] & 0xFF) != 0xFF || (header[1] & 0xE6) != 0xE2) {
+            if (header.length < HEADER_BYTES || !startsLayer3Frame(header)) {
                 return null;
             }
             int version = (header[1] & 0x18) >>> 3;

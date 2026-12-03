@@ -14,7 +14,7 @@ class AudioInspector {
 
     /** 받는 음원이 아니면 비어 있다. */
     Optional<AudioFacts> inspect(IncomingFile file) throws IOException {
-        if (!"audio/mpeg".equals(FileSignature.mediaType(file))) {
+        if (!"audio/mpeg".equals(FileSignature.mediaType(file)) && !startsLayer3Frame(file)) {
             return Optional.empty();
         }
         try (InputStream audio = file.content().getInputStream()) {
@@ -22,6 +22,13 @@ class AudioInspector {
             return duration.isPresent()
                     ? Optional.of(new AudioFacts(AudioFormat.MP3, duration.getAsLong()))
                     : Optional.empty();
+        }
+    }
+
+    /** Tika의 audio/mpeg 시그니처는 CRC가 있는 MPEG-2.5(FF E2)를 빠뜨린다. */
+    private static boolean startsLayer3Frame(IncomingFile file) throws IOException {
+        try (InputStream audio = file.content().getInputStream()) {
+            return Mp3FrameMeter.startsLayer3Frame(audio.readNBytes(2));
         }
     }
 }
