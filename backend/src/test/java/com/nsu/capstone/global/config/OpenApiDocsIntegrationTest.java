@@ -12,7 +12,11 @@ import com.nsu.capstone.TestcontainersConfiguration;
 import com.nsu.capstone.artist.schedule.ArtistScheduleStatus;
 import com.nsu.capstone.event.application.EventPeriod;
 import com.nsu.capstone.event.domain.EventContent;
+import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.event.domain.Mood;
+import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.Vocal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -713,6 +717,22 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, property)).as(property.toString()).isEqualTo(names(type));
     }
 
+    @Test
+    @DisplayName("즉시 추천 본문의 코드값 필드에 허용 값을 적는다(02 §8.2)")
+    void documentsAllowedValuesOfInstantRecommendationCodes() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode properties = docs.path("components")
+                .path("schemas")
+                .path("InstantRecommendationRequest")
+                .path("properties");
+
+        assertThat(enumValues(docs, properties.path("eventType"))).isEqualTo(names(EventType.class));
+        assertThat(enumValues(docs, properties.path("genres").path("items"))).isEqualTo(names(Genre.class));
+        assertThat(enumValues(docs, properties.path("mood"))).isEqualTo(names(Mood.class));
+        assertThat(enumValues(docs, properties.path("tempo"))).isEqualTo(names(Tempo.class));
+        assertThat(enumValues(docs, properties.path("vocal"))).isEqualTo(names(Vocal.class));
+    }
+
     /**
      * 스키마가 null을 허용하는지. 기준(ADR event_management/05): type에 "null"이 있고 enum이 있으면 enum에도 null이
      * 있거나, anyOf·oneOf에 {"type": "null"}이 있다. $ref만 있는 속성은 null을 적을 수 없어 허용하지 않는 것으로 본다.
@@ -750,8 +770,18 @@ class OpenApiDocsIntegrationTest {
 
     @ParameterizedTest(name = "{0}.{1}")
     @CsvSource({
-        "EventRequest,artistType", "EventRequest,mood", "EventRequest,tempo", "EventRequest,vocal",
-        "EventResponse,artistType", "EventResponse,mood", "EventResponse,tempo", "EventResponse,vocal"
+        "EventRequest,artistType",
+        "EventRequest,mood",
+        "EventRequest,tempo",
+        "EventRequest,vocal",
+        "EventResponse,artistType",
+        "EventResponse,mood",
+        "EventResponse,tempo",
+        "EventResponse,vocal",
+        "InstantRecommendationRequest,eventType",
+        "InstantRecommendationRequest,mood",
+        "InstantRecommendationRequest,tempo",
+        "InstantRecommendationRequest,vocal"
     })
     @DisplayName("고르지 않을 수 있는 코드값 필드는 문서에서 null을 허용한다")
     void nullableCodeFieldsAcceptNull(String schemaName, String field) throws Exception {
