@@ -10,10 +10,12 @@ import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.catalina.connector.ClientAbortException;
 import org.apache.tomcat.util.http.fileupload.FileUploadException;
@@ -30,7 +32,8 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 
 /** multipart 요청의 파트를 읽는다(ADR music_upload/04 §7.3). 파일 이름과 파트의 Content-Type은 넘기지 않는다. */
 @Slf4j
-record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigElement limits) implements FormParts {
+@RequiredArgsConstructor
+class MultipartFormParts implements FormParts {
 
     /** 텍스트 칸 하나의 상한. 가장 긴 칸(곡명 100자)보다 넉넉하다 */
     private static final int MAX_TEXT_BYTES = 4 * 1024;
@@ -42,6 +45,12 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
             SocketTimeoutException.class,
             MultipartStream.MalformedStreamException.class);
 
+    private final MultipartHttpServletRequest request;
+
+    private final MultipartConfigElement limits;
+
+    private Collection<Part> received = List.of();
+
     @Override
     public List<FormPart> read() {
         // 파싱은 Spring 래퍼의 파싱 메서드로 시작한다. getParameter*는 Tomcat이 직접 파싱하고 쿼리 문자열이 섞인다
@@ -51,8 +60,9 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
             throw failure(e, limits.getMaxRequestSize());
         }
         try {
+            received = request.getParts();
             List<FormPart> parts = new ArrayList<>();
-            for (Part part : request.getParts()) {
+            for (Part part : received) {
                 parts.add(formPart(part));
             }
             return List.copyOf(parts);
@@ -60,6 +70,18 @@ record MultipartFormParts(MultipartHttpServletRequest request, MultipartConfigEl
             throw new UncheckedIOException("파싱한 파트를 읽지 못했다", e);
         } catch (ServletException e) {
             throw new IllegalStateException("파싱한 파트를 읽지 못했다", e);
+        }
+    }
+
+    @Override
+    public void close() {
+        for (Part part : received) {
+            try {
+                part.delete();
+            } catch (IOException e) {
+                // 응답은 바꾸지 않는다. 남은 파일은 Spring의 정리가 한 번 더 지운다. 메시지에는 경로가 섞이므로 클래스 이름만 쓴다
+                log.warn("multipart 임시 파일을 지우지 못했다: {}", e.getClass().getName());
+            }
         }
     }
 

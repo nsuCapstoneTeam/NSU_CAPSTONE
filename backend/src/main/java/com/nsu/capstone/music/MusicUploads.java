@@ -54,7 +54,9 @@ class MusicUploads {
         if (!storageEnabled) {
             throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
         }
-        try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
+        // 닫는 순서가 반대라, 임시 파일을 지운 뒤에 파싱 자리를 놓는다
+        try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);
+                parts) {
             return receive(artistId, parts);
         }
     }
