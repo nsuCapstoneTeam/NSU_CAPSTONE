@@ -68,6 +68,7 @@ ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.rev
 COMMIT;
 ```
 
+- `BEGIN` 바로 뒤에서 이 트랜잭션의 격리 수준을 `READ COMMITTED`로 정한다. 잠금을 기다린 뒤의 문장이 새 스냅숏을 받아야, 먼저 잠금을 잡은 앱 요청이 커밋한 `revision`을 보고 1을 더한다. 접속의 기본 격리 수준(`default_transaction_isolation`)이 `REPEATABLE READ`여도 이 트랜잭션은 `READ COMMITTED`로 돌고 직렬화 오류(`40001`)로 실패하지 않는다([증빙 확인 runbook](./evidence_verification.md)과 같은 방식).
 - 잠금 순서는 앱의 모든 쓰기 경로와 같다: `users` 행(`FOR SHARE`) → advisory 잠금 `ai_analysis_consent:<artistId>` → 동의 행·`revision` 행(계약 13 §5). 그래서 같은 순간의 켜기·끄기·탈퇴와 교착하지 않는다.
 - 잠금을 3초 안에 얻지 못하면 `lock_timeout` 오류(`55P03`)로 끝나고 아무것도 바뀌지 않는다. 잠시 뒤 다시 실행한다.
 - 닫는 시각은 잠금을 얻은 뒤의 시각(`clock_timestamp()`)과 `consented_at` 중 늦은 쪽이다(계약 13 §5). `now()`는 트랜잭션 시작 시각이라 쓰지 않는다. 서버 시계가 어긋나도 `ended_at >= consented_at` 검사에 걸리지 않는다.
