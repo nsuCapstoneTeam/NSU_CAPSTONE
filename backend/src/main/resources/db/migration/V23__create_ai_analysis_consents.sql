@@ -48,6 +48,30 @@ CREATE TRIGGER trg_ai_analysis_consents_require_active_artist
     FOR EACH ROW
     EXECUTE FUNCTION require_active_artist_for_ai_consent();
 
+-- 동의 버전과 시각은 한 번 쓰면 바꾸지 못한다. 허용하는 UPDATE는 열린 기간을 한 번 닫는 것뿐이다.
+-- users를 읽거나 잠그지 않는다. UPDATE는 이 표의 행을 먼저 잠그므로 여기서 users를 잠그면 잠금 순서가 뒤집힌다.
+CREATE FUNCTION allow_only_closing_ai_consent() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF OLD.ended_at IS NOT NULL
+        OR NEW.ended_at IS NULL
+        OR ROW(NEW.id, NEW.seq, NEW.artist_id, NEW.consent_version, NEW.consented_at)
+            IS DISTINCT FROM ROW(OLD.id, OLD.seq, OLD.artist_id, OLD.consent_version, OLD.consented_at)
+    THEN
+        RAISE EXCEPTION 'AI 분석 동의는 열린 기간을 한 번 닫는 것만 바꿀 수 있다: %', OLD.id
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_ai_analysis_consents_only_closing
+    BEFORE UPDATE ON ai_analysis_consents
+    FOR EACH ROW
+    EXECUTE FUNCTION allow_only_closing_ai_consent();
+
 -- 아티스트 설정의 성공한 쓰기 횟수. 행이 없으면 0이고 줄지 않는다.
 CREATE TABLE ai_recommendation_revisions (
     artist_id UUID   PRIMARY KEY REFERENCES users (id),

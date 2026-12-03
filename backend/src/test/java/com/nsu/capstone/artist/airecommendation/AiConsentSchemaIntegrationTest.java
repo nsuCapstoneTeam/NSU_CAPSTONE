@@ -21,6 +21,26 @@ class AiConsentSchemaIntegrationTest extends AiRecommendationIntegrationTestBase
         assertRejectedAsCheckViolation(() -> insertOpenConsent(artist, "v1", NOW));
     }
 
+    /** 허용하는 UPDATE는 열린 기간을 한 번 닫는 것뿐이다. */
+    @Test
+    void aConsentCanOnlyBeClosedOnce() {
+        insertOpenConsent(artist, "v1", NOW);
+        assertRejectedAsCheckViolation(() -> updateConsent("consent_version = 'v2'"));
+        assertRejectedAsCheckViolation(() -> updateConsent("consented_at = consented_at - INTERVAL '1 day'"));
+        assertRejectedAsCheckViolation(() -> updateConsent("artist_id = '" + partner.getId() + "'"));
+        assertRejectedAsCheckViolation(
+                () -> updateConsent("consent_version = 'v2', ended_at = consented_at, end_reason = 'SUPERSEDED'"));
+
+        updateConsent("ended_at = consented_at, end_reason = 'WITHDRAWN'");
+
+        assertRejectedAsCheckViolation(() -> updateConsent("ended_at = consented_at + INTERVAL '1 day'"));
+        assertRejectedAsCheckViolation(() -> updateConsent("ended_at = NULL, end_reason = NULL"));
+    }
+
+    private void updateConsent(String assignment) {
+        jdbcTemplate.update("UPDATE ai_analysis_consents SET " + assignment + " WHERE artist_id = ?", artist.getId());
+    }
+
     private static void assertRejectedAsCheckViolation(ThrowingCallable write) {
         assertThatThrownBy(write)
                 .rootCause()
