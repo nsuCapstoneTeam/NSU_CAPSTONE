@@ -69,7 +69,7 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 | `rights.isRegistrationMatched` | 불리언 | 저작권 등록부와 대조를 통과했는지(§3). 본인확인 이름이 등록부의 저작자·권리자 중 한 명의 이름과 같고, 그 제호로 등록된 번호를 냈다는 뜻이다. 이름이 같은 다른 사람일 수 있고, 올린 음원이 그 저작물인지도 모른다. 그래서 `basis`도 권한(`VERIFIED_ARTIST`)도 바꾸지 않는 정보다 |
 | `rights.registrySource` | enum 또는 `null` | 대조를 통과한 등록부. `DEMO`(시연용 가상 등록부), `COPYRIGHT_COMMISSION`(한국저작권위원회 등록부). `isRegistrationMatched = false`면 `null`이다. 지금 시연 서버에서 나오는 값은 `DEMO`뿐이다(`COPYRIGHT_COMMISSION`은 NSU-195 뒤). 화면은 `DEMO`를 "시연용 가상 등록부와 일치"로 표시한다. 클라이언트는 모르는 값도 처리할 수 있어야 한다 |
 | `rights.isSuspended` | 불리언 | 권리 신고로 재생이 중단됐는지(NSU-104) |
-| `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패). AI가 파일을 분석할 수 없다고 거절하면 곡이 삭제된다(삭제를 켠 서버, [music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md)) |
+| `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패). AI가 파일을 분석할 수 없다고 거절하면 그 revision은 `FAILED`가 되고, 삭제를 켠 서버는 곡도 지운다. 권리 중단 중인 곡, 시연용 곡, 추천에 쓰는 음원이 이미 있는 곡, 최신이 아닌 revision이 거절된 곡은 지우지 않고 남긴다([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §5). 남은 곡의 파일을 다시 올리면 §2.3대로 처리한다(곡을 처음 만든 파일이면 그 곡이 `201`로 돌아온다) |
 | `createdAt` | 시각 문자열 (00 §4) | 올린 시각 |
 
 - 새 곡은 `rights.basis = DECLARED`, `rights.isRegistrationMatched = false`, `rights.registrySource = null`, `rights.isSuspended = false`, `audioStatus = PROCESSING`으로 시작한다.
@@ -214,7 +214,8 @@ Content-Type: multipart/form-data; boundary=...
 
 **AI가 분석하지 못해 지운 파일은 같은 아티스트가 거절 기간(서버 설정, 기본 7일) 동안 다시 올릴 수 없다.** 같은 파일을 올리면 다시 거절되고 지워지기를 되풀이하기 때문이다([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §7).
 
-- AI가 파일을 분석할 수 없다고 거절하면 서버가 그 곡을 지운다(삭제를 켠 서버). 지운 곡은 곡 수(검사 6)에 들지 않는다.
+- AI가 파일을 분석할 수 없다고 거절하면 삭제를 켠 서버는 그 곡을 지운다. 지운 곡은 곡 수(검사 6)에 들지 않는다.
+- 거절돼도 지우지 않는 곡이 있다: 권리 중단 중인 곡, 시연용 곡, 추천에 쓰는 음원이 이미 있는 곡, 최신이 아닌 revision이 거절된 곡([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §5). 이 곡은 남아 있으므로 검사 5-1은 걸리지 않고, 다시 올린 파일은 §2.3대로 처리한다(곡을 처음 만든 파일이면 검사 4가 그 곡을 `201`로 돌려준다). 화면은 거절을 곧 삭제로 가정하지 않는다.
 - 업로드는 그 아티스트가 7일(설정값) 안에 이 이유로 지운 곡을 확인한다(검사 5-1). AI가 거절한 파일과 SHA-256이 같으면 `409 MUSIC_AUDIO_REJECTED`이고 곡을 만들지 않는다.
 - 비교하는 파일은 AI가 거절한 파일이다. 곡을 처음 만든 파일이 아니다. 원본을 교체(NSU-103)한 뒤 새 파일이 거절되면 새 파일만 막는다.
 - 7일이 지나면 풀린다. 다시 올려 또 거절되면 그때부터 다시 7일이다. 기간은 서버 설정이고 계약 값이 아니다. 응답에 기간을 넣지 않는다.
