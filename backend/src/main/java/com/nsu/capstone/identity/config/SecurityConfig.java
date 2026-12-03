@@ -71,6 +71,11 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-schedules"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-schedules/**"));
 
+    /** 곡 API. 아티스트가 아닌 요청은 multipart 본문을 해석하기 전에 거절한다(ADR music_upload/04 §8) */
+    private static final RequestMatcher MUSIC_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/music"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/music/**"));
+
     // shortcut: API 문서 경로를 로그인 없이 연다(배포 서버 없음), 배포 설계(ADR-006) 때 막거나 끈다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"),
@@ -126,6 +131,8 @@ public class SecurityConfig {
                         .requestMatchers(ARTIST_SCHEDULE_ENDPOINTS)
                         .hasRole("ARTIST")
                         .requestMatchers(IDENTITY_VERIFICATION_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(MUSIC_ENDPOINTS)
                         .hasRole("ARTIST")
                         .anyRequest()
                         .authenticated())

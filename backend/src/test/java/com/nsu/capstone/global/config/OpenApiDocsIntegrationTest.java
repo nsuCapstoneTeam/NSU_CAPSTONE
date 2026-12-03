@@ -213,7 +213,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(34);
+        assertThat(otherApis).hasSize(37);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -252,6 +252,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/regions")) {
             return "지역";
         }
+        if (path.startsWith("/api/v1/me/music")) {
+            return "곡";
+        }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
         }
@@ -269,6 +272,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
+        }
+        if (path.endsWith("/recommendations")) {
+            return "추천";
         }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
@@ -309,8 +315,11 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/comments/{commentId}/replies   | 201 | CommentResponse
         put    | /api/v1/comments/{commentId}           | 200 | CommentResponse
         delete | /api/v1/comments/{commentId}           | 204 | ''
+        post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
+        post   | /api/v1/me/music | 201 | MusicView
+        put    | /api/v1/me/music/{musicId}/copyright-registration | 200 | MusicView
         """)
-    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -318,6 +327,38 @@ class OpenApiDocsIntegrationTest {
                 .as("응답 상태 목록 %s", responses.propertyNames())
                 .isTrue();
         assertThat(schemaName(responses.path(status))).isEqualTo(schema);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post | /api/v1/me/music | file:binary,title:string,isCover:boolean,isOwnComposition:boolean,hasThirdPartyRights:boolean,isCollectivelyManaged:boolean,isRightsWarranted:boolean,rightsWarrantyVersion:string,licenseFiles:binary[] | file,title,isCover,isOwnComposition,hasThirdPartyRights,isCollectivelyManaged,isRightsWarranted,rightsWarrantyVersion
+        put  | /api/v1/me/music/{musicId}/copyright-registration | registrationNumber:string,certificate:binary | registrationNumber,certificate
+        """)
+    @DisplayName("곡 API의 multipart 파트 이름·타입·필수 여부를 계약(04 §2.1·§3.1)대로 적는다")
+    void documentsMusicMultipartParts(String method, String path, String parts, String required) throws Exception {
+        JsonNode body = operation(method, path).path("requestBody");
+        JsonNode media = body.path("content").path("multipart/form-data");
+        assertThat(media.isMissingNode()).as("requestBody %s", body).isFalse();
+        assertThat(body.path("required").asBoolean(false)).isTrue();
+        String ref = media.path("schema").path("$ref").asString("");
+        JsonNode form = ref.isEmpty() ? media.path("schema") : schema(ref.substring(ref.lastIndexOf('/') + 1));
+
+        Set<String> actualParts = new TreeSet<>();
+        for (Map.Entry<String, JsonNode> property : form.path("properties").properties()) {
+            actualParts.add(property.getKey() + ":" + partType(property.getValue()));
+        }
+        Set<String> actualRequired = new TreeSet<>();
+        form.path("required").forEach(name -> actualRequired.add(name.asString()));
+
+        assertThat(actualParts).containsExactlyInAnyOrder(parts.split(","));
+        assertThat(actualRequired).containsExactlyInAnyOrder(required.split(","));
+    }
+
+    private static String partType(JsonNode schema) {
+        if (type(schema).equals("array")) {
+            return partType(schema.path("items")) + "[]";
+        }
+        return schema.path("format").asString("").equals("binary") ? "binary" : type(schema);
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -352,6 +393,9 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/comments/{commentId}/replies
         put    | /api/v1/comments/{commentId}
         delete | /api/v1/comments/{commentId}
+        post   | /api/v1/events/{eventId}/recommendations
+        post   | /api/v1/me/music
+        put    | /api/v1/me/music/{musicId}/copyright-registration
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -394,9 +438,12 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;409=COMMENT_NOT_REPLYABLE;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         put    | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         delete | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID;403=ACCESS_DENIED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
+        put    | /api/v1/me/music/{musicId}/copyright-registration | 400=INVALID_MUSIC_ID,VALIDATION_ERROR,UNSUPPORTED_CERTIFICATE_FORMAT,COPYRIGHT_REGISTRATION_MISMATCH;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,IDENTITY_NAME_UNAVAILABLE;404=MUSIC_NOT_FOUND;409=MUSIC_RIGHTS_SUSPENDED,COPYRIGHT_REGISTRATION_ALREADY_USED;413=CERTIFICATE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=COPYRIGHT_REGISTRY_UNAVAILABLE,COPYRIGHT_REGISTRATION_BUSY
         """)
     @DisplayName(
-            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글 API의 오류 상태와 code를 계약(03 §9, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4)대로 적는다")
+            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {
@@ -419,6 +466,25 @@ class OpenApiDocsIntegrationTest {
             assertThat(response.path("description").asString("")).as(status).contains(words);
             assertThat(schemaName(response)).as(status).isEqualTo("ErrorResponse");
         });
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post | /api/v1/me/music
+        put  | /api/v1/me/music/{musicId}/copyright-registration
+        """)
+    @DisplayName("곡 업로드·등록 정보 제출의 413은 본문이 두 가지임을 적는다(04 §4)")
+    void documentsBothBodiesOfMusicTooLarge(String method, String path) throws Exception {
+        JsonNode content = operation(method, path).path("responses").path("413").path("content");
+
+        assertThat(content.propertyNames()).containsExactlyInAnyOrder("application/json", "application/problem+json");
+        assertThat(content.path("application/json").path("schema").path("$ref").asString(""))
+                .endsWith("/ErrorResponse");
+        assertThat(content.path("application/problem+json")
+                        .path("schema")
+                        .path("$ref")
+                        .asString(""))
+                .endsWith("/ProblemDetail");
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -818,6 +884,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events
         put    | /api/v1/me/event-partner-profile
         delete | /api/v1/me/external-accounts/{externalAccountId}
+        post   | /api/v1/events/{eventId}/recommendations
         """)
     @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
     void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {

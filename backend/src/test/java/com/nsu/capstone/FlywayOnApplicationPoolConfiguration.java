@@ -52,4 +52,9 @@ public class FlywayOnApplicationPoolConfiguration {
     DynamicPropertyRegistrar identityVerificationTestProperties() {
         return shared.identityVerificationTestProperties();
     }
+
+    @Bean
+    DynamicPropertyRegistrar aiSearchTestProperties() {
+        return shared.aiSearchTestProperties();
+    }
 }

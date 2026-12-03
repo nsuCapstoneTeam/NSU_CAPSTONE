@@ -77,6 +77,12 @@ public class TestcontainersConfiguration {
         };
     }
 
+    /** AI 곡 검색의 주소. 아무도 듣지 않는 포트라 시험이 실제 AI 서버를 부르지 않는다. */
+    @Bean
+    DynamicPropertyRegistrar aiSearchTestProperties() {
+        return registry -> registry.add("recommendation.ai.base-url", () -> "http://127.0.0.1:1");
+    }
+
     /** 실명 본인확인 설정. 비밀 값처럼 보이는 값도 시험용 가짜다. */
     @Bean
     DynamicPropertyRegistrar identityVerificationTestProperties() {

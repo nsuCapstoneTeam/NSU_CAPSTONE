@@ -1,0 +1,187 @@
+package com.nsu.capstone.music;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import java.io.ByteArrayInputStream;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.localstack.LocalStackContainer;
+import org.testcontainers.utility.DockerImageName;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Object;
+
+/** S3 키와 조건부 저장은 LocalStack으로 확인한다(ADR music_upload/04 §6, §13). */
+@Testcontainers
+class S3PrivateObjectStoreIntegrationTest {
+
+    private static final String BUCKET = "nsu89-private";
+
+    // 2026-03부터 최신 이미지는 인증 토큰을 요구한다. 토큰 없이 도는 마지막 4.x 고정 버전을 쓴다
+    @Container
+    static final LocalStackContainer LOCALSTACK =
+            new LocalStackContainer(DockerImageName.parse("localstack/localstack:4.12.0")).withServices("s3");
+
+    private static S3Client s3;
+
+    private static S3PrivateObjectStore store;
+
+    @BeforeAll
+    static void createBucket() {
+        s3 = S3Client.builder()
+                .endpointOverride(LOCALSTACK.getEndpoint())
+                .region(Region.of(LOCALSTACK.getRegion()))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
+                .forcePathStyle(true)
+                .build();
+        s3.createBucket(bucket -> bucket.bucket(BUCKET));
+        store = new S3PrivateObjectStore(s3, BUCKET);
+    }
+
+    @AfterAll
+    static void closeClient() {
+        s3.close();
+    }
+
+    @Test
+    void 버전_관리를_켠_버킷으로_저장소를_켜면_뜨지_않는다() {
+        String bucket = bucketWithVersioning(BucketVersioningStatus.ENABLED);
+
+        storageOn(bucket)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("버전 관리")
+                        .hasMessageContaining("Enabled"));
+    }
+
+    @Test
+    void 버킷의_버전_관리_상태를_확인하지_못하면_뜨지_않는다() {
+        String missing = "nsu89-" + UUID.randomUUID();
+
+        storageOn(missing)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("버전 관리 상태를 확인하지 못했다"));
+    }
+
+    @Test
+    void 버전_관리를_멈춘_버킷으로_저장소를_켜면_뜨지_않는다() {
+        String bucket = bucketWithVersioning(BucketVersioningStatus.SUSPENDED);
+
+        storageOn(bucket)
+                .run(context -> assertThat(context).hasFailed().getFailure().hasMessageContaining("Suspended"));
+    }
+
+    @Test
+    void 버전_관리를_켠_적이_없는_버킷이면_뜬다() {
+        storageOn(BUCKET).run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void 새_키에_내용과_Content_Type으로_저장한다() {
+        byte[] content = "original".getBytes(UTF_8);
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+
+        boolean created = store.put(key, file(content), "audio/mpeg");
+
+        assertThat(created).isTrue();
+        ResponseBytes<GetObjectResponse> stored = read(key);
+        assertThat(stored.asByteArray()).isEqualTo(content);
+        assertThat(stored.response().contentType()).isEqualTo("audio/mpeg");
+    }
+
+    @Test
+    void 같은_키가_이미_있으면_덮어쓰지_않고_false다() {
+        ObjectKey key = ObjectKey.rightsEvidence(UUID.randomUUID());
+        store.put(key, file("first".getBytes(UTF_8)), "application/pdf");
+
+        boolean created = store.put(key, file("second".getBytes(UTF_8)), "application/pdf");
+
+        assertThat(created).isFalse();
+        assertThat(read(key).asByteArray()).isEqualTo("first".getBytes(UTF_8));
+    }
+
+    @Test
+    void 지우면_객체가_없어지고_없는_키를_지워도_성공이다() {
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        store.put(key, file("original".getBytes(UTF_8)), "audio/mpeg");
+
+        store.delete(List.of(key));
+        store.delete(List.of(ObjectKey.aiSample(UUID.randomUUID())));
+
+        assertThat(exists(key)).isFalse();
+    }
+
+    @Test
+    void 여러_키를_한_번에_지우면_모두_없어지고_없는_키가_섞여도_성공이다() {
+        ObjectKey audio = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey evidence = ObjectKey.rightsEvidence(UUID.randomUUID());
+        store.put(audio, file("original".getBytes(UTF_8)), "audio/mpeg");
+        store.put(evidence, file("license".getBytes(UTF_8)), "application/pdf");
+
+        store.delete(List.of(audio, ObjectKey.rightsEvidence(UUID.randomUUID()), evidence));
+
+        assertThat(exists(audio)).isFalse();
+        assertThat(exists(evidence)).isFalse();
+    }
+
+    @Test
+    void 지울_키가_없으면_S3를_부르지_않는다() {
+        S3PrivateObjectStore missingBucket = new S3PrivateObjectStore(s3, "nsu89-" + UUID.randomUUID());
+
+        assertThatCode(() -> missingBucket.delete(List.of())).doesNotThrowAnyException();
+    }
+
+    private static String bucketWithVersioning(BucketVersioningStatus status) {
+        String bucket = "nsu89-" + UUID.randomUUID();
+        s3.createBucket(request -> request.bucket(bucket));
+        s3.putBucketVersioning(
+                request -> request.bucket(bucket).versioningConfiguration(versioning -> versioning.status(status)));
+        return bucket;
+    }
+
+    /** LocalStack의 이 버킷에 저장하도록 켠 곡 모듈 */
+    private static ApplicationContextRunner storageOn(String bucket) {
+        return MusicConfigTest.moduleRunner(10)
+                .withPropertyValues(
+                        "music.storage.enabled=true",
+                        "music.storage.bucket=" + bucket,
+                        "music.storage.region=" + LOCALSTACK.getRegion(),
+                        "music.storage.endpoint=" + LOCALSTACK.getEndpoint())
+                .withSystemProperties(
+                        "aws.accessKeyId=" + LOCALSTACK.getAccessKey(),
+                        "aws.secretAccessKey=" + LOCALSTACK.getSecretKey());
+    }
+
+    private static ResponseBytes<GetObjectResponse> read(ObjectKey key) {
+        return s3.getObjectAsBytes(request -> request.bucket(BUCKET).key(key.getValue()));
+    }
+
+    private static boolean exists(ObjectKey key) {
+        return s3.listObjectsV2(request -> request.bucket(BUCKET)).contents().stream()
+                .map(S3Object::key)
+                .anyMatch(key.getValue()::equals);
+    }
+
+    private static IncomingFile file(byte[] content) {
+        return new IncomingFile(content.length, () -> new ByteArrayInputStream(content));
+    }
+}
