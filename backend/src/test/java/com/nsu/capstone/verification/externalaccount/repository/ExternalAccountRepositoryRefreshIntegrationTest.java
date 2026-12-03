@@ -9,8 +9,10 @@ import com.nsu.capstone.verification.externalaccount.domain.ExternalAccount;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountProvider;
 import com.nsu.capstone.verification.externalaccount.domain.SelectedWork;
 import com.nsu.capstone.verification.externalaccount.domain.StaleWork;
+import com.nsu.capstone.verification.externalaccount.domain.YoutubeRefreshBacklog;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
@@ -39,8 +41,8 @@ class ExternalAccountRepositoryRefreshIntegrationTest extends ExternalAccountInt
         assertThat(repository.findYoutubeAccountsRefreshedBefore(CUTOFF)).containsExactly(stale);
         assertThat(repository.findWorksRefreshedBefore(CUTOFF))
                 .containsExactly(new StaleWork(stale.id(), artist.getId(), "old-video", OLD));
-        assertThat(repository.countYoutubeRowsRefreshedBefore(CUTOFF)).isEqualTo(2);
-        assertThat(repository.findOldestYoutubeRefreshedAt()).contains(OLD);
+        assertThat(repository.findYoutubeRefreshBacklog(CUTOFF))
+                .isEqualTo(new YoutubeRefreshBacklog(Optional.of(OLD), 2));
     }
 
     @Test

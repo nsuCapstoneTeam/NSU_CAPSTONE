@@ -79,7 +79,6 @@ src/main/java/com/nsu/capstone/comment/presentation/dto/CommentBodyRequest.java
 src/main/java/com/nsu/capstone/comment/presentation/dto/CommentResponse.java
 src/main/java/com/nsu/capstone/comment/presentation/dto/CommentSliceResponse.java
 src/main/java/com/nsu/capstone/event/application/CanViewPrivateEvent.java
-src/main/java/com/nsu/capstone/event/application/DenyingCanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/event/application/EventAccess.java
 src/main/java/com/nsu/capstone/event/application/EventPeriod.java
 src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java
@@ -166,9 +165,11 @@ src/main/java/com/nsu/capstone/partner/profile/repository/EventPartnerProfileRep
 src/main/java/com/nsu/capstone/partner/profile/repository/ProfileNames.java
 src/main/java/com/nsu/capstone/partner/profile/repository/StoredProfile.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistAccountReader.java
+src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistConditions.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistProfileReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/ArtistScheduleReader.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/application/EligibilityFilter.java
+src/main/java/com/nsu/capstone/recommendation/eligibility/application/MatchingArtistCanViewPrivateEvent.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/domain/ArtistAccount.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/domain/ArtistProfile.java
 src/main/java/com/nsu/capstone/recommendation/eligibility/domain/EligibilityCondition.java
@@ -306,3 +307,6 @@ src/main/java/com/nsu/capstone/verification/identity/StartedAttempt.java
 src/main/java/com/nsu/capstone/verification/identity/StartedAttemptResponse.java
 src/main/java/com/nsu/capstone/verification/identity/StoredVerification.java
 src/main/java/com/nsu/capstone/verification/identity/UnavailableCause.java
+src/main/java/com/nsu/capstone/global/alert/OperatorAlertSender.java
+src/main/java/com/nsu/capstone/global/alert/OperatorAlertConfig.java
+src/main/java/com/nsu/capstone/verification/externalaccount/domain/YoutubeRefreshBacklog.java

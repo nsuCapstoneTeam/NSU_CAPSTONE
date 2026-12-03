@@ -15,7 +15,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({VerificationTimingProperties.class, VerificationAlertProperties.class})
+@EnableConfigurationProperties(VerificationTimingProperties.class)
 public class VerificationProviderConfig {
 
     private static JdkClientHttpRequestFactory requestFactory(VerificationTimingProperties timing) {

@@ -10,6 +10,7 @@ import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountFailu
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountProvider;
 import com.nsu.capstone.verification.externalaccount.domain.SelectedWork;
 import com.nsu.capstone.verification.externalaccount.domain.StaleWork;
+import com.nsu.capstone.verification.externalaccount.domain.YoutubeRefreshBacklog;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -278,26 +279,22 @@ public class ExternalAccountRepository {
                 .list();
     }
 
-    /** 확인한 지 가장 오래된 YouTube 채널·영상 행의 시각. 실패 감시(3일·20일 ERROR 로그)가 쓴다. */
-    public Optional<Instant> findOldestYoutubeRefreshedAt() {
-        OffsetDateTime oldest = jdbc.sql("""
-                        SELECT min(refreshed_at) FROM (
+    /**
+     * 실패 감시(06 §11.1)가 쓰는 값을 SQL 한 번으로 읽는다: 가장 오래된 YouTube 채널·영상 행의 확인 시각과, {@code cutoff}보다
+     * 오래된 행의 수(감시 로그의 "대상 행 수").
+     */
+    public YoutubeRefreshBacklog findYoutubeRefreshBacklog(Instant cutoff) {
+        return jdbc.sql("""
+                        SELECT min(refreshed_at) AS oldest, count(*) FILTER (WHERE refreshed_at < :cutoff) AS due FROM (
                             SELECT refreshed_at FROM external_accounts WHERE provider = 'YOUTUBE'
                             UNION ALL
-                            SELECT refreshed_at FROM external_account_works) rows""").query(OffsetDateTime.class).single();
-        return Optional.ofNullable(oldest).map(OffsetDateTime::toInstant);
-    }
-
-    /** {@code cutoff}보다 오래된 YouTube 채널·영상 행의 수(감시 로그의 "대상 행 수"). */
-    public int countYoutubeRowsRefreshedBefore(Instant cutoff) {
-        Integer count = jdbc.sql("""
-                        SELECT (SELECT count(*) FROM external_accounts
-                                WHERE provider = 'YOUTUBE' AND refreshed_at < :cutoff)
-                             + (SELECT count(*) FROM external_account_works WHERE refreshed_at < :cutoff)""")
+                            SELECT refreshed_at FROM external_account_works) rows""")
                 .param("cutoff", OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
-                .query(Integer.class)
+                .query((rs, rowNum) -> new YoutubeRefreshBacklog(
+                        Optional.ofNullable(rs.getObject("oldest", OffsetDateTime.class))
+                                .map(OffsetDateTime::toInstant),
+                        rs.getInt("due")))
                 .single();
-        return count == null ? 0 : count;
     }
 
     /** 그 채널의 연결일 때만 확인 시각을 바꾼다. 그사이 다른 채널로 교체됐으면 {@code false}다. */

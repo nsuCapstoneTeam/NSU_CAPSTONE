@@ -45,8 +45,9 @@ API 동작은 바꾸지 않고, 행사 규칙이 흩어진 세 곳을 각각 한
    | `RECOMMEND` | 없음 | 등록자 | 취소 `409` → 시작 `409` |
 
    - 판정은 package-private 순수 함수 `Operation.admit(event, userId, canViewPrivate, Clock clock)` 하나가 한다. 순서는 404(없음·삭제됨·볼 수 없음) → 403(등록자 아님) → 상태다. 시작 판정은 지금의 `Event.hasStarted(Clock)`을 그대로 쓴다. 그래서 `Event`를 바꾸지 않고, "시작했다"의 판정식이 둘로 늘지 않는다. 시험에서는 고정 `Clock`을 넘긴다.
+   - NSU-127부터 PRIVATE 열람 판정(`CanViewPrivateEvent`)은 `VIEW`에서만 부른다. `VIEW`가 아닌 연산(앞으로 더할 연산 포함)에서 등록자가 아닌 사람의 PRIVATE 행사는 판정 없이 `404`이고, `403`은 PUBLIC 행사에만 나온다([ADR 06](./06_private_event_access_policy.md) 결정 15).
    - `load`는 연산에 맞는 조회 메서드를 고르고, 잠금을 얻은 뒤 `admit`을 부른다. 트랜잭션은 열지 않는다.
-   - `EventAccessPolicy`는 `EventAccess`에 흡수돼 사라진다. **id로 행사 하나를 읽을 때** `CanViewPrivateEvent`를 부르는 곳은 `EventAccess` 하나다. 여러 행사를 거르는 목록 조회(NSU-127이 정할 아티스트용 목록 API 등)는 행 단위 판정으로 거를 수 없다. 그래서 같은 판정을 SQL 조건으로 따로 만들어야 하고, 둘이 어긋나지 않게 하는 일은 NSU-127 설계 몫이다.
+   - `EventAccessPolicy`는 `EventAccess`에 흡수돼 사라진다. **id로 행사 하나를 읽을 때** `CanViewPrivateEvent`를 부르는 곳은 `EventAccess` 하나다. 여러 행사를 거르는 목록 조회(NSU-127이 정할 아티스트용 목록 API 등)는 행 단위 판정으로 거를 수 없다. 그래서 같은 판정을 SQL 조건으로 따로 만들어야 하고, 둘이 어긋나지 않게 하는 일은 NSU-127 설계 몫이다. NSU-127은 목록을 NSU-191로 나눴다([ADR 06](./06_private_event_access_policy.md) 결정 9).
    - 연산 표는 지금 있는 호출자만 담는다. 추천 다시 보기(`GET …/recommendations/latest`, NSU-86)와 곡 재생 주소(`…/audio-url`, NSU-87)는 등록자만, 404 → 403, 상태 검사 없음, 잠금 없음이다(02 §0.1, 03 §5.2). 지금 표의 어느 행과도 같지 않다. 그 API를 만들 때 연산 하나(예: `RECOMMENDATION_RESULT`)를 표에 더한다. `RECOMMEND`를 쓰면 취소한 행사의 결과를 다시 볼 수 없게 되고(`409`, 03 §8.4 위반), `VIEW`를 쓰면 `403`이 빠진다.
    - Repository를 직접 불러 이 길을 우회하는 것은 컴파일러가 막지 못한다. 코드 리뷰로 막는다(Rejected Alternatives 참고).
 7. **바꾸지 않는 것**
@@ -200,7 +201,7 @@ NSU-138 AC의 "행사 취소도 같은 순서를 따른다"는 03 §9 취소 행
   - 지문: NSU-63이 지문을 저장하기 시작한 뒤 필드를 더하면 모든 행사의 지문이 바뀐다. 그러면 옛 추천이 모두 `isEventChanged = true`가 된다.
   - 다른 길은 "값이 없으면 쓰지 않는다"는 표기다. 단, 필드 이름 태그를 함께 써야 한다. 태그 없이 생략하면 nullable 필드 둘의 값이 서로 바뀐 본문이 같은 해시가 되어, `422` 대신 `201`이 나간다. 지문 버전을 두는 길도 있다.
   - 집합 필드는 null(선택하지 않음)과 빈 집합(`[]`)의 표기가 다르다(`-1;`와 `0:;`). 선택값이 없는 기존 행(`NULL`)을 화면이 `[]`로 다시 저장하면, 추천 입력은 같은데 지문만 바뀔 수 있다. 016이 Genre null·미선택 정책을 정하지 않았으므로, NSU-121이 둘을 같은 값으로 정규화할지 정한다.
-- NSU-127이 `CanViewPrivateEvent`를 채우면, 등록자가 아닌 사람의 PUT·DELETE에서는 그 판정(본인확인·프로필·일정 조회)이 `FOR UPDATE` 행 잠금을 쥔 채 돈다. 잠금 대기 상한이 없어서 반복 요청이 등록자의 수정·취소를 기다리게 만들 수 있다. 판정을 잠그지 않은 조회에서 먼저 할지, 잠금 상한을 둘지는 NSU-127의 전제로 남긴다.
+- NSU-127이 `CanViewPrivateEvent`를 채우면, 등록자가 아닌 사람의 PUT·DELETE에서는 그 판정(본인확인·프로필·일정 조회)이 `FOR UPDATE` 행 잠금을 쥔 채 돈다. 잠금 대기 상한이 없어서 반복 요청이 등록자의 수정·취소를 기다리게 만들 수 있다. 판정을 잠그지 않은 조회에서 먼저 할지, 잠금 상한을 둘지는 NSU-127의 전제로 남긴다. NSU-127은 잠금 조회에 등록자 조건을 넣어 등록자가 아닌 사람이 잠그지 않게 했다([ADR 06](./06_private_event_access_policy.md) 결정 7).
 - PR #187(NSU-48)의 `docs/adr/recommendation_eligibility/00_eligibility_rules.md`는 입력 전제의 근거로 "`EventRequest`가 `0 < 종료 − 시작 ≤ 24시간`을 검증"을 들었다. #187이 먼저 머지됐으므로, 이 브랜치에서 그 문장을 `EventContent`로 고쳤다.
 - 기존 단위 테스트 두 개의 전제가 바뀐다. HTTP 통합 테스트는 그대로 통과해야 한다.
   - `EventSnapshotTest`의 25시간 시간대 픽스처 두 줄은 이제 유효하지 않은 내용이라 고친다.
@@ -214,8 +215,8 @@ NSU-138 AC의 "행사 취소도 같은 순서를 따른다"는 03 §9 취소 행
 ## Reused
 
 - 오류 응답: `BusinessException`·`ErrorCode.VALIDATION_ERROR`·`GlobalExceptionHandler`(ADR-007). 새 code 없음
-- 열람 판정: `CanViewPrivateEvent`·`DenyingCanViewPrivateEvent`(그대로, `EventAccess`가 주입받음)
-- 조회와 잠금: `EventRepository.findByIdAndDeletedAtIsNull`·`findWithLockByIdAndDeletedAtIsNull`(그대로)
+- 열람 판정: `CanViewPrivateEvent`·`DenyingCanViewPrivateEvent`(그대로, `EventAccess`가 주입받음). NSU-127에서 `DenyingCanViewPrivateEvent`를 지우고 `MatchingArtistCanViewPrivateEvent`로 바꿨다([ADR 06](./06_private_event_access_policy.md) 결정 5)
+- 조회와 잠금: `EventRepository.findByIdAndDeletedAtIsNull`·`findWithLockByIdAndDeletedAtIsNull`(그대로). NSU-127에서 잠금 조회를 `findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull`로 바꿨다(ADR 06 결정 7)
 - 상태: `Event.isCancelled`·`hasStarted`·`replace`·`cancel`·`delete`(그대로)
 - 해시: JDK `MessageDigest`·`HexFormat`. 새 의존성 없음
 - 누락 검출: JDK record 리플렉션(테스트에서만). ArchUnit 같은 의존성은 더하지 않는다

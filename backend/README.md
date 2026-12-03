@@ -163,7 +163,7 @@ PostgreSQL 볼륨을 생성한 후 사용자, 비밀번호 또는 데이터베�
 | `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED`, `..._CLIENT_ID`, `..._CLIENT_SECRET` | Spotify 연결. 개발 모드 앱 소유자의 Premium 승인 전까지 끈다 |
 
 - YouTube를 켰는데 필수 값이 비었거나, 연결용 클라이언트와 로그인 클라이언트(`GOOGLE_CLIENT_ID`)의 프로젝트 번호(클라이언트 ID 앞 숫자)가 같으면 앱이 뜨지 않는다. 같은 프로젝트면 연결 때 하는 토큰 폐기가 로그인 동의까지 지운다(ADR `external_links/00` 14번).
-- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. 이 로그를 알림으로 잇는 일은 운영에서 한다.
+- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나, 성공 기록 없이 가장 오래된 확인이 10일을 넘었거나, 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. `VERIFICATION_SLACK_WEBHOOK_URL`이 있으면 Slack 알림도 보낸다.
 - 신고 처리 절차는 [`docs/runbook/external_account_takedown.md`](../docs/runbook/external_account_takedown.md)에 있다.
 
 ## 실명 본인확인 설정 (NSU-105)
@@ -205,7 +205,7 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - 서버는 `app.scheduling.enabled`를 설정하지 않는다. 값이 없으면 예약 작업이 켜지고, `false`일 때만 꺼진다(오타나 빈 값이면 켜 둔다).
 - 기록은 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나 만든다. 이름은 암호화해 `MOCK` 기록에만 저장한다.
 - 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 요청 제한, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
-- 이름의 주인인 팀원에게 "실명을 암호화해 시연 DB에 초기화 날짜까지 저장"하는 동의를 받고(NSU-129) 초기화 때 기록과 이름 키를 폐기한다.
+- 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
 
 ## 운영 환경 데이터베이스 설정
 
@@ -267,7 +267,7 @@ IntelliJ Run Configuration의 환경변수에도 다음 이름으로 설정할 �
 
 | 환경변수 | 기본값 | 용도 |
 |---|---|---|
-| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략 |
+| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략. YouTube ID 확인 작업 경고에도 쓴다 |
 | `VERIFICATION_CONNECT_TIMEOUT` | `3s` | 인증 발송 제공자 연결 timeout |
 | `VERIFICATION_READ_TIMEOUT` | `10s` | 제공자 읽기 timeout |
 | `VERIFICATION_PENDING_RECOVERY` | `15s` | 미발송 예약은 발급부터 복구, 결과 미기록 코드는 발송 시작 기록부터 확인 가능. 재발송 제한 해제 시간이 아님 |

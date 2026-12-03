@@ -603,7 +603,7 @@ CREATE TRIGGER trg_artist_profiles_fixed_owner
 - **NSU-63(추천 조합)**(F5): 활동명 조회에서 키가 없으면 그 곡을 뺀다. Eligibility를 통과했다고 행이 있다고 가정하지 않는다. 사이에 `DELETE`가 커밋될 수 있다.
 - **NSU-173(공개 범위)**: 다른 ARTIST나 비로그인에게 열 때는 응답을 만드는 곳에서 출연료 값을 `null`로 가린다.
 - **로그와 개인정보**: 활동명과 소개는 개인정보다. 로그·예외 메시지에 넣지 않는다. 형식은 맞지만 목록에 없는 지역 코드만 WARN으로 남긴다(사용자 정보 없음). 처리방침의 수집 항목 반영은 NSU-165다(NSU-133은 EVENT_PARTNER 범위다). 탈퇴할 때의 프로필 파기는 이 이슈의 트리거가, 탈퇴 기능은 NSU-167이 맡는다. 모두 실사용자에게 열기 전에 끝낸다.
-- **V7의 같은 허점**(F2): `event_partner_profiles`의 지역 `CHECK`도 NULL 원소와 하한이 1이 아닌 배열(`'[0:1]={11,26}'`)을 거절하지 않는다. 이 표는 하한·중복도 막는다(NSU-121이 `events.genres`에서 찾은 허점과 같다). 새 마이그레이션으로 `CHECK`를 바꾸는 NSU-166으로 넘겼다.
+- **V7의 같은 허점**(F2): `event_partner_profiles`의 지역 `CHECK`도 NULL 원소와 하한이 1이 아닌 배열(`'[0:1]={11,26}'`)을 거절하지 않는다. 이 표는 하한·중복도 막는다(NSU-121이 `events.genres`에서 찾은 허점과 같다). 새 마이그레이션으로 `CHECK`를 바꾸는 NSU-166으로 넘겼고, 결정은 [ADR event_partner_profile/01](../event_partner_profile/01_array_check_hardening.md)에 있다.
 - **화면과 서버를 함께 배포한다**. 필드를 더하면 그 필드를 모르는 이전 화면의 저장이 새 필드를 지울 수 있다.
 - **실행으로 확인할 것**(구현 첫 단계):
   1. `String[]` → `uuid[]` 바인딩과 배열 읽기가 실제 PostgreSQL에서 되는지
