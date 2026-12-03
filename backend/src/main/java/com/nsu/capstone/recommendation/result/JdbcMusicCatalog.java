@@ -35,19 +35,20 @@ class JdbcMusicCatalog implements MusicCatalog {
                         SELECT m.id, m.artist_id, m.title, r.audio_revision, m.rights_basis, u.created_at
                         FROM music m
                         JOIN users u ON u.id = m.artist_id
-                        JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
+                        LEFT JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
                         WHERE m.id = ANY(CAST(:ids AS uuid[]))
                         """).param("ids", ids).query((rs, row) -> toFacts(rs)).list().stream()
                 .collect(Collectors.toUnmodifiableMap(MusicFacts::musicId, Function.identity()));
     }
 
     private static MusicFacts toFacts(ResultSet rs) throws SQLException {
+        Long activeRevision = rs.getObject("audio_revision", Long.class);
         return new MusicFacts(
                 rs.getObject("id", UUID.class),
                 rs.getObject("artist_id", UUID.class),
                 rs.getString("title"),
                 false,
-                OptionalLong.of(rs.getLong("audio_revision")),
+                activeRevision == null ? OptionalLong.empty() : OptionalLong.of(activeRevision),
                 RightsBasis.valueOf(rs.getString("rights_basis")),
                 false,
                 false,

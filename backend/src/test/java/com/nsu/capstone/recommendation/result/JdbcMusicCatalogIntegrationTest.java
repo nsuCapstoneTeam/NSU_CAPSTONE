@@ -50,4 +50,16 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
                                 false,
                                 Instant.parse("2026-09-01T00:00:00Z"))));
     }
+
+    /** 교체한 새 음원이 처리 중이면 곡은 있고 지금 쓸 revision이 없다. */
+    @Test
+    void knowsASongThatHasNoActiveRevision() {
+        UUID musicId = songs.song(artist.getId(), "첫 곡");
+        songs.revision(musicId, 1, "FAILED");
+        songs.revision(musicId, 2, "PROCESSING");
+
+        assertThat(catalog.facts(List.of(musicId)))
+                .hasEntrySatisfying(
+                        musicId, facts -> assertThat(facts.activeRevision()).isEmpty());
+    }
 }
