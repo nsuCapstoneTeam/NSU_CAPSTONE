@@ -42,7 +42,7 @@ class JdbcMusicCatalog implements MusicCatalog {
                         SELECT m.id, r.audio_revision, m.artist_id, m.rights_basis
                         FROM music m
                         JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
-                        WHERE m.artist_id IN (%s)
+                        WHERE m.deleted_at IS NULL AND m.artist_id IN (%s)
                         """.formatted(aiRecommendationEnabledArtists))
                 .query((rs, row) -> new MusicCandidate(
                         rs.getObject("id", UUID.class),

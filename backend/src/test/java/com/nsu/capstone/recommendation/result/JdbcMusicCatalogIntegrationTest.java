@@ -112,6 +112,17 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly(new MusicCandidate(replaced, 2, artist.getId(), RightsBasis.DECLARED, false));
     }
 
+    @Test
+    void doesNotOfferADeletedSong() {
+        UUID kept = activeSong("남긴 곡");
+        UUID deleted = activeSong("지운 곡");
+        jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", deleted);
+
+        assertThat(catalogRecommending(artist).activeCandidates())
+                .extracting(MusicCandidate::musicId)
+                .containsExactly(kept);
+    }
+
     /** 동의를 기록할 곳(NSU-201)이 생기기 전에는 AI로 보낼 수 있는 곡이 없다(SSOT AI-031). */
     @Test
     void offersNothingInProductionWhileNoArtistCanTurnRecommendationOn() {
