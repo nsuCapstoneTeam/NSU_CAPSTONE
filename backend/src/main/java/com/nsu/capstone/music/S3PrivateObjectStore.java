@@ -46,9 +46,22 @@ class S3PrivateObjectStore implements PrivateObjectStore {
 
     @Override
     public void delete(List<ObjectKey> keys) {
+        SdkException failure = null;
         // 객체 목록이 빈 DeleteObjects는 S3가 거절한다. 키가 없으면 묶음도 없다
         for (int from = 0; from < keys.size(); from += MAX_KEYS_PER_DELETE) {
-            deleteBatch(keys.subList(from, Math.min(from + MAX_KEYS_PER_DELETE, keys.size())));
+            try {
+                deleteBatch(keys.subList(from, Math.min(from + MAX_KEYS_PER_DELETE, keys.size())));
+            } catch (SdkException e) {
+                // 커밋 뒤 삭제라, 남는 객체를 줄이도록 나머지 묶음도 보낸다
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 

@@ -3,11 +3,13 @@ package com.nsu.capstone.music;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,6 +22,7 @@ import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.interceptor.Context;
 import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
 import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
@@ -158,22 +161,50 @@ class S3PrivateObjectStoreIntegrationTest {
         List<ObjectKey> keys = putObjects(bucket, 1001);
         List<Integer> requestSizes = new ArrayList<>();
 
-        try (S3Client recording = localStackClient()
-                .overrideConfiguration(config -> config.addExecutionInterceptor(new ExecutionInterceptor() {
-                    @Override
-                    public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes attributes) {
-                        if (context.request() instanceof DeleteObjectsRequest request) {
-                            requestSizes.add(request.delete().objects().size());
-                        }
-                    }
-                }))
-                .build()) {
+        try (S3Client recording = clientBeforeDelete(
+                request -> requestSizes.add(request.delete().objects().size()))) {
             new S3PrivateObjectStore(recording, bucket).delete(keys);
         }
 
         assertThat(requestSizes).containsExactly(1000, 1);
         assertThat(s3.listObjectsV2(request -> request.bucket(bucket)).contents())
                 .isEmpty();
+    }
+
+    /** 커밋 뒤 삭제라, 한 묶음이 실패해도 남는 객체를 줄인다. */
+    @Test
+    void 한_묶음이_실패해도_나머지_묶음을_지우고_첫_예외를_던진다() {
+        String bucket = newBucket();
+        List<ObjectKey> keys = putObjects(bucket, 1001);
+        SdkClientException failure = SdkClientException.create("첫 묶음 실패");
+
+        try (S3Client failing = clientBeforeDelete(request -> {
+            if (request.delete().objects().size() == 1000) {
+                throw failure;
+            }
+        })) {
+            assertThatThrownBy(() -> new S3PrivateObjectStore(failing, bucket).delete(keys))
+                    .isSameAs(failure);
+        }
+
+        String lastKey = keys.getLast().getValue();
+        assertThat(s3.listObjectsV2(request -> request.bucket(bucket).prefix(lastKey))
+                        .contents())
+                .isEmpty();
+    }
+
+    /** DeleteObjects를 보내기 직전에 hook을 부르는 클라이언트 */
+    private static S3Client clientBeforeDelete(Consumer<DeleteObjectsRequest> hook) {
+        return localStackClient()
+                .overrideConfiguration(config -> config.addExecutionInterceptor(new ExecutionInterceptor() {
+                    @Override
+                    public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes attributes) {
+                        if (context.request() instanceof DeleteObjectsRequest request) {
+                            hook.accept(request);
+                        }
+                    }
+                }))
+                .build();
     }
 
     private static S3ClientBuilder localStackClient() {
