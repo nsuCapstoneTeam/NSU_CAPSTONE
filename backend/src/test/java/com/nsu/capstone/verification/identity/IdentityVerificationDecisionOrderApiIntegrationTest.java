@@ -6,33 +6,42 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
-import com.nsu.capstone.identity.signup.RedisPublicRequestLimitStore;
 import com.nsu.capstone.verification.identity.IdentityVerificationServiceIntegrationTest.Conditions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * 계약 08 §3·§10의 판정 순서 조합 표를 HTTP 응답으로 확인한다. 여섯 조건의 모든 조합에서 가장 앞에 걸리는 순서의 응답이 나오고, 그 뒤 순서의 일(제공자 호출, 시도·기록
  * 변경)은 일어나지 않는다. 서비스 수준의 같은 표는 {@link IdentityVerificationServiceIntegrationTest}에 있다.
  */
+@TestPropertySource(
+        properties = {
+            "user-request-limit.budgets.identity-verification.capacity=10",
+            "user-request-limit.budgets.identity-verification.refill-every=PT6M"
+        })
 class IdentityVerificationDecisionOrderApiIntegrationTest extends IdentityVerificationApiIntegrationTestBase {
 
-    @Autowired
-    RedisPublicRequestLimitStore limits;
+    static Stream<Arguments> combinations() {
+        return IdentityVerificationServiceIntegrationTest.orderCombinations()
+                .flatMap(conditions -> Stream.of(Arguments.of(false, conditions), Arguments.of(true, conditions)));
+    }
 
     private long count(String sql) {
         return jdbcTemplate.queryForObject(sql, Long.class);
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("com.nsu.capstone.verification.identity.IdentityVerificationServiceIntegrationTest#orderCombinations")
-    void 판정_순서_조합마다_가장_앞에_걸리는_순서의_HTTP_응답을_주고_뒤_순서의_일은_일어나지_않는다(Conditions conditions) throws Exception {
+    @ParameterizedTest(name = "한도초과={0} {1}")
+    @MethodSource("combinations")
+    void 판정_순서_조합마다_가장_앞에_걸리는_순서의_HTTP_응답을_주고_뒤_순서의_일은_일어나지_않는다(boolean limitExceeded, Conditions conditions)
+            throws Exception {
         User other = newUser(UserRole.ARTIST, "other-artist@example.com");
         IdentityVerificationId target = new IdentityVerificationId(uuidV7Generator.generate());
         UUID attemptOwner = conditions.attemptIsOthers() ? other.getId() : artist.getId();
@@ -56,9 +65,10 @@ class IdentityVerificationDecisionOrderApiIntegrationTest extends IdentityVerifi
         if (conditions.attemptIsExpired()) {
             clock.set(Instant.now().plus(Duration.ofDays(1)));
         }
-        if (conditions.limitExceeded()) {
+        if (limitExceeded) {
+            // 시계를 옮긴 뒤에 써야 한도가 다시 차지 않는다. 형식이 틀린 경로 값은 아무것도 바꾸지 않고 한도만 쓴다
             for (int count = 0; count < 10; count++) {
-                limits.identityVerification(artist.getId(), 10);
+                assertError(complete(artist, "not-an-id"), 400, "INVALID_IDENTITY_VERIFICATION_ID");
             }
         }
         mock().script(target, new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
@@ -67,7 +77,7 @@ class IdentityVerificationDecisionOrderApiIntegrationTest extends IdentityVerifi
 
         ResultActions result = complete(artist, target.external());
 
-        if (conditions.limitExceeded()) {
+        if (limitExceeded) {
             assertError(result, 429, "TOO_MANY_REQUESTS");
             result.andExpect(header().exists("Retry-After"));
         } else if (conditions.accountIsInactive()) {
@@ -83,7 +93,7 @@ class IdentityVerificationDecisionOrderApiIntegrationTest extends IdentityVerifi
         } else {
             result.andExpect(jsonPath("$.isVerified").value(true));
         }
-        boolean reachesProvider = !conditions.limitExceeded()
+        boolean reachesProvider = !limitExceeded
                 && !conditions.accountIsInactive()
                 && !conditions.attemptIsOthers()
                 && !conditions.accountAlreadyVerified()

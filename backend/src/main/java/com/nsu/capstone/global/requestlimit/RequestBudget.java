@@ -16,8 +16,8 @@ public enum RequestBudget {
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
     COMMENT(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
-    MUSIC(OutagePolicy.MEMORY_FALLBACK);
-    // IDENTITY_VERIFICATION(REJECT)는 본인확인 한도를 이 장치로 옮길 때 더한다
+    MUSIC(OutagePolicy.MEMORY_FALLBACK),
+    IDENTITY_VERIFICATION(OutagePolicy.REJECT);
 
     private final OutagePolicy outagePolicy;
 }

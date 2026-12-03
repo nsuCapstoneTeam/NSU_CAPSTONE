@@ -4,7 +4,7 @@
 - 결정일: **2026-11-28** (NSU-100 설계 세션, 김동엽). 기본 숫자, Redis 장애 때의 동작, 본인확인 한도의 이전은 사용자가 정했다(2026-11-28, 지휘 세션 경유). 나머지는 architect 결과("Synthesis decision")와 근거 문서로 설계 세션이 정했다
 - 요구사항: SSOT 최종 승인 v1.17.1의 `SEC-118`(Rate Limiting). SSOT는 대상 API, 숫자, 장애 동작을 정하지 않았다. 이 ADR이 정한다. 현재 리비전(v1.24 초안)의 `SEC-118` 아래 v1.21 초안 문단은 가입 인증 확인이 Redis 장애 때 막는다는 규칙이고, 로그인 사용자 쓰기에는 해당하지 않는다
 - 관련: [00 공통 규칙 §8·§10.1](../../api/00_conventions.md#8-에러-형식), [03 행사 API §5.7·§9](../../api/03_events.md#57-요청-한도), [05 EVENT_PARTNER 프로필 §4](../../api/05_event_partner_profile.md#4-응답-상태와-오류), [06 외부 계정 §2·§11.2](../../api/06_external_accounts.md#112-요청-제한과-youtube-하루-예산), [가입 약관·발송 한도 §1.6](../../api/signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때), [ADR event_management/03](../event_management/03_event_registration_idempotency_key.md), [ADR external_links/00](../external_links/00_external_account_links.md) 15번, [ADR authentication/00](../authentication/00_csrf_protection_for_bearer_api.md), NSU-100, NSU-101(Redis timeout), NSU-105(본인확인, PR #245), NSU-119(아티스트 프로필, PR #254), NSU-128(행사 댓글), NSU-129(시연 공개), NSU-158(시연 공개 쓰기 거절), NSU-163(Redis 메모리)
-- 다른 브랜치에만 있는 문서: 08 본인확인 계약과 ADR identity_verification/01(PR #245), 10 행사 댓글(NSU-128). 이 ADR은 그 문서를 번호로만 가리킨다
+- 10 행사 댓글(NSU-128)은 PR #301로 main에 들어왔다. 이 ADR은 그 문서를 번호로만 가리킨다
 - architect 산출물 사본: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-100/arena/`(후보 2개, Codex 교차 심판, 조사). 저장소 밖 로컬 사본이다
 
 ---
@@ -24,7 +24,7 @@
 - Redis를 쓸 수 없을 때의 동작은 한도마다 코드로 정한다.
   - `MEMORY_FALLBACK`: PostgreSQL에만 쓰는 요청이다. 서버 메모리 카운터로 센다.
   - `REJECT`: 요청마다 외부 비용이 들거나 어차피 Redis가 필요한 요청이다. `503 RATE_LIMIT_UNAVAILABLE`로 막는다.
-- 외부 계정 모듈의 전용 카운터(`RequestLimiter`)를 지우고 이 장치로 옮긴다. 본인확인(08)의 한도도 PR #245가 머지된 뒤 마지막 단계로 옮긴다(9번).
+- 외부 계정 모듈의 전용 카운터(`RequestLimiter`)를 지우고 이 장치로 옮긴다. 본인확인(08)의 한도도 마지막 단계로 옮긴다(9번). NSU-177에서 옮겼다.
 
 | 요청 한도 | 대상 | 연달아 (`capacity`) | 그 뒤 (`refill-every`) | 1시간 최대\* | Redis 장애 |
 |---|---|---|---|---|---|
@@ -41,7 +41,7 @@
 
 - 숫자는 설정값이다(`config/user-request-limit.properties`). 측정한 최적값이 아니다. 장애 동작은 보안 결정이라 설정이 아니라 enum 상수에 둔다.
 - 용어: "요청 한도"는 코드의 `RequestBudget`(설정 `budgets`)이다. 기존 문서의 "요청 제한"과 같은 뜻이고, 06 §11.2의 "YouTube 하루 예산"과는 다른 개념이다.
-- `COMMENT`와 `IDENTITY_VERIFICATION`은 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서").
+- `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다.
 
 ## Context
 
@@ -51,7 +51,7 @@
 - 요청 제한은 이미 세 곳에 따로 있다.
   - 로그인 전 요청(가입 세션, OAuth, 로그인, 인증 코드 발송)은 `RedisPublicRequestLimitStore`(강석윤 님, NSU-123)가 IP·받는 곳 단위로 센다.
   - 외부 계정 모듈은 전용 `RequestLimiter`(10분 고정 창, `INCR` 뒤 비교)를 두고 `shortcut: 이 모듈 전용 고정 창 카운터, NSU-123 전역 요청 제한이 머지되면 그 구현으로 옮긴다`를 남겼다. NSU-123은 로그인 전 요청 제한으로 끝났다. 그 약속은 이 ADR이 이행한다.
-  - 본인확인(PR #245, 열림)은 `RedisPublicRequestLimitStore`에 계정 단위 메서드를 더해 시작·완료를 서울 정각 1시간 창 10회로 센다.
+  - 본인확인(PR #245)은 `RedisPublicRequestLimitStore`에 계정 단위 메서드를 더해 시작·완료를 서울 정각 1시간 창 10회로 셌다. NSU-177에서 이 장치로 옮겼다.
 - Redis 장애 때의 동작도 갈래가 둘이다.
   - 로그인 전 요청, 외부 계정, 본인확인은 막는다(`503`). 이유는 "어차피 Redis가 필요하다"와 "요청마다 외부 비용이 든다"다(§1.6).
   - 재생 주소(02 §2.5)와 곡 등록(04)은 서버 메모리 카운터로 넘어가기로 했다. 아직 구현되지 않았다.
@@ -247,6 +247,8 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
   - `backend/README.md`: 본인확인 한도 설정 안내(#245 L184)를 새 설정 키로, 초기화 안내(#245 L303)를 "시간 창 없음, `--account` 또는 `--all-accounts`"로 바꾼다. 옛 안내를 따른 운영자가 기동 실패나 거절을 만나지 않게 하기 위해서다(설계 리뷰 2회차 지적).
   - `backend/scripts/tests/test_reset_signup_limits.py`: 정각 창 키를 단정하는 본인확인 시험을 새 키, `--window-start` 거절, `--account`, `--all-accounts` 시험으로 바꾼다(설계 리뷰 3회차 지적).
 - 설정·배포 영향(PR 특이사항): #245의 설정 `identity-verification.request-limit-per-hour`가 남아 있으면 기동에 실패하고 새 설정(`user-request-limit.budgets.identity-verification.*`)으로 옮기라고 알린다. 운영자가 낮춘 값이 조용히 기본값으로 풀리지 않게 하기 위해서다(설계 리뷰 지적).
+- 2026-12-02 NSU-177에서 옮겼다(08 §3·§9, ADR identity_verification/00·01). Redis 키가 `signup:limit:v2:identity-verification:{창 시작}:{계정}`에서 `user-request-limit:IDENTITY_VERIFICATION:{계정}`으로 바뀐다. 배포 때 남은 옛 키는 아무도 읽지 않고, 그 창이 끝나고 10분 뒤(배포 뒤 최대 1시간 10분) 사라진다. 배포 직후 한 번은 새 키로 다시 10회를 받을 수 있다.
+- 되돌리기(NSU-177): 외부 설정(환경 변수 등)에 `user-request-limit.budgets.identity-verification.*`를 넣었다면 앱을 되돌릴 때 그 값도 함께 지운다. 이전 버전의 `RequestBudget`에는 `IDENTITY_VERIFICATION`이 없어 바인딩이 실패하고 서버 전체가 뜨지 않는다. 기본값은 앱 안의 `backend/src/main/resources/config/user-request-limit.properties`에 있어 앱과 함께 되돌아간다. 이전 버전의 `identity-verification.request-limit-per-hour`는 기본값 10이 있어 다시 넣지 않아도 뜬다(낮춘 값을 썼다면 다시 넣는다). PR 설명의 롤백 계획에 적는다(설계 리뷰 지적).
 
 ### 10. API 문서(OpenAPI)
 
@@ -322,8 +324,9 @@ public enum RequestBudget {
     EVENT_CHANGE(OutagePolicy.MEMORY_FALLBACK),
     PROFILE(OutagePolicy.MEMORY_FALLBACK),
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
-    EXTERNAL_ACCOUNT(OutagePolicy.REJECT);
-    // COMMENT(MEMORY_FALLBACK), IDENTITY_VERIFICATION(REJECT)는 그 API가 들어올 때 더한다
+    EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
+    IDENTITY_VERIFICATION(OutagePolicy.REJECT);
+    // COMMENT(MEMORY_FALLBACK)는 그 API가 들어올 때 더한다
 
     private final OutagePolicy outagePolicy;
 }
@@ -459,10 +462,10 @@ user-request-limit.redis-command-timeout=PT0.25S
 
 | 브랜치 | 할 일 |
 |---|---|
-| NSU-128 댓글 | `COMMENT(MEMORY_FALLBACK)` 상수와 설정(10, `PT1M`), 작성·답글·수정·삭제 4개 핸들러에 애너테이션, 10 §7.1 순서에 `429`, §1.6 표의 메모리 대체 행에 댓글이 이미 들어 있는지 확인. 128 ADR의 인계 문구는 작성·답글·수정이지만 삭제도 쓰기라 커버리지가 요구한다 |
+| NSU-128 댓글 | `COMMENT(MEMORY_FALLBACK)` 상수와 설정(10, `PT1M`), 작성·답글·수정·삭제 4개 핸들러에 애너테이션, 10 §7.1 순서에 `429`, §1.6 표의 메모리 대체 행에 댓글이 이미 들어 있는지 확인. 128 ADR의 인계 문구는 작성·답글·수정이지만 삭제도 쓰기라 커버리지가 요구한다. `RequestBudget`의 같은 줄을 NSU-177도 고친다. 늦게 머지하는 쪽이 `COMMENT(MEMORY_FALLBACK)`과 `IDENTITY_VERIFICATION(REJECT)`를 모두 남기고 안내 주석을 지운다. #301이 먼저 머지되어 NSU-177이 main을 합치며 두 상수를 남기고 주석을 지웠다 |
 | NSU-120 아티스트 일정 | #282가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다. 새 상수 `ARTIST_SCHEDULE`(5번)을 추가·수정·삭제 3개 핸들러에 단다(11 §4·§9). 조회(`GET`)는 달지 않는다. 일정 개수 상한은 요청 빈도가 아니라 저장 개수의 상한이라 이 ADR이 정하지 않는다 |
 | NSU-119 아티스트 프로필 | #254가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다(`PUT`·`DELETE /api/v1/me/artist-profile`에 `PROFILE`, 09 §4.1·§8·§9) |
-| NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣는다. 08 계약·Linear AC·자체 한도 코드는 이전하는 후속 이슈가 바꾼다(9번) |
+| NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣었다. 08 계약·Linear AC·자체 한도 코드는 NSU-177이 옮기고 예외 목록을 비웠다(9번) |
 | 앞으로의 쓰기(곡 등록 NSU-89, 추천 생성 NSU-88, 검색창 즉시 추천 NSU-122 등) | 커버리지 테스트가 애너테이션을 요구한다. 기존 한도를 쓸지 새 상수를 만들지는 그 이슈가 정한다. 04·02 §5.2의 자체 한도는 그대로 둔다. 추천 생성은 공용 한도를 먼저 쓰고, 그 뒤 자체 한도(같은 행사 1분, 하루 5회)를 본다. 자체 한도에 걸린 요청도 공용 한도 1회를 쓴다. NSU-122가 `GET`이면 커버리지가 요구하지 않으므로, NSU-129 공개 조건의 요청 제한은 NSU-122가 정한다 |
 
 공유 파일: `OpenApiDocsIntegrationTest`(김동엽, #245·#254·NSU-121·NSU-128도 고친다), `lombok-style-files.txt`, `LogSafetyFiles`(김동엽), `EventIntegrationTestBase`(김동엽, #254·NSU-121도 고친다)는 덧붙이기만 한다. `ExternalAccountConfig`는 #245도 고친다(`@EnableScheduling` 삭제). `SecurityConfig`, `ErrorCode`, `GlobalExceptionHandler`는 고치지 않는다.
