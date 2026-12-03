@@ -21,6 +21,9 @@ record MusicProperties(
         int writePermits,
         Registry registry) {
 
+    /** 앞단 nginx의 곡 업로드 location이 응답을 기다리는 시간. backend/README.md의 proxy_read_timeout과 같은 값이다. */
+    static final Duration FRONT_PROXY_READ_TIMEOUT = Duration.ofSeconds(150);
+
     MusicProperties {
         // 자리가 없으면 업로드와 등록 정보 제출이 모두 503이다
         if (parseSlots < 1) {
@@ -35,6 +38,15 @@ record MusicProperties(
         if (storage.apiCallTimeout().multipliedBy(filesPerUpload).compareTo(transactionTimeout) >= 0) {
             throw new IllegalStateException(
                     filesPerUpload + " × music.storage.api-call-timeout은 " + "music.transaction-timeout보다 짧아야 한다");
+        }
+        // 앱이 답하기 전에 앞단이 504로 끊지 않아야 한다. 가장 긴 요청은 두 번 기다리고, 트랜잭션 수명을 다 쓴 뒤, 정리 삭제를 한 번 부른다(ADR §5)
+        Duration slowestResponse =
+                parseSlotWait.plus(writeWait).plus(transactionTimeout).plus(storage.apiCallTimeout());
+        if (slowestResponse.compareTo(FRONT_PROXY_READ_TIMEOUT) >= 0) {
+            throw new IllegalStateException("music.parse-slot-wait, music.write-wait, music.transaction-timeout, "
+                    + "music.storage.api-call-timeout의 합 " + slowestResponse.toSeconds()
+                    + "초는 앞단 nginx의 proxy_read_timeout "
+                    + FRONT_PROXY_READ_TIMEOUT.toSeconds() + "초보다 짧아야 한다");
         }
     }
 

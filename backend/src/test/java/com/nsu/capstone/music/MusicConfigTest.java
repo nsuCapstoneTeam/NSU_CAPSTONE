@@ -9,11 +9,15 @@ import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,6 +73,35 @@ class MusicConfigTest {
                         .getFailure()
                         .rootCause()
                         .hasMessageContaining("music.storage.api-call-timeout"));
+    }
+
+    /** 합이 앞단 nginx의 150초에 닿으면 서버가 답하기 전에 504가 날 수 있다(ADR §5). 기본값의 합은 141초다. */
+    @Test
+    void 대기와_트랜잭션_수명과_정리_삭제_시간의_합이_150초에_닿으면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.transaction-timeout=PT128S")
+                .run(context -> assertThat(context).hasNotFailed());
+        releaseRunner()
+                .withPropertyValues("music.transaction-timeout=PT129S")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("합 150초")
+                        .hasMessageContaining("proxy_read_timeout"));
+    }
+
+    /** 값이 어긋나면 앱이 시작을 허용한 설정에서도 nginx가 먼저 끊을 수 있다. */
+    @Test
+    void 앱이_보는_앞단_대기_시간은_README의_곡_업로드_proxy_read_timeout과_같다() throws IOException {
+        // Gradle은 backend 디렉터리에서 테스트를 돌린다
+        Matcher documented =
+                Pattern.compile("proxy_read_timeout (\\d+)s;").matcher(Files.readString(Path.of("README.md")));
+
+        assertThat(documented.find()).isTrue();
+        assertThat(MusicProperties.FRONT_PROXY_READ_TIMEOUT)
+                .isEqualTo(Duration.ofSeconds(Long.parseLong(documented.group(1))));
     }
 
     @Test
