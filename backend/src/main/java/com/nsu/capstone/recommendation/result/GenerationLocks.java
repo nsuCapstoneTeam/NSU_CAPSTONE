@@ -5,10 +5,13 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 /** 추천 생성의 사용자 잠금(02 §5.1, ADR recommendation_generation/02). recommendation-lock:* 키를 읽고 쓰는 유일한 곳. */
+@Slf4j
 class GenerationLocks {
 
     /** 잠금을 잡은 뒤 AI 호출 앞뒤의 DB 작업과 저장(잠금 대기 3초 포함)에 쓰는 여유. */
@@ -37,10 +40,29 @@ class GenerationLocks {
     GenerationLock acquire(UUID userId) {
         String key = KEY_PREFIX + userId;
         String token = UUID.randomUUID().toString();
-        if (!claim(key, token)) {
+        boolean claimed;
+        try {
+            claimed = claim(key, token);
+        } catch (DataAccessException failure) {
+            log.error("추천 생성 잠금을 Redis에 걸지 못해 생성을 거절했다", failure);
+            discard(key, token);
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
+        if (!claimed) {
             throw new BusinessException(ErrorCode.RECOMMENDATION_IN_PROGRESS);
         }
         return new GenerationLock(redis, key, token);
+    }
+
+    /** 시간 초과면 잠금이 걸렸는지 모른다. 같은 연결에서 뒤에 보낸 삭제는 걸었던 명령 뒤에 실행된다. */
+    private void discard(String key, String token) {
+        try {
+            redis.execute(GenerationLock.RELEASE, List.of(key), token);
+        } catch (DataAccessException failure) {
+            log.warn(
+                    "결과를 모르는 추천 생성 잠금을 지우지 못했다. 만료 시간 뒤에 풀린다. 예외: {}",
+                    failure.getClass().getSimpleName());
+        }
     }
 
     /** 키를 이 토큰으로 잡는다. 다른 토큰이 있으면 false다. */

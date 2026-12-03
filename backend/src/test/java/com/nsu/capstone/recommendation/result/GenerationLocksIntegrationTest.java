@@ -6,13 +6,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.security.CapturedLogs;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -160,6 +166,58 @@ class GenerationLocksIntegrationTest {
                 .hasMessageNotContaining("54");
         assertThatCode(() -> new GenerationLocks(redis, new GenerationLockProperties(Duration.ofSeconds(55)), ai))
                 .doesNotThrowAnyException();
+    }
+
+    /** 멈춘 동안 보낸 명령은 풀린 뒤에 실행된다. 같은 연결에서 뒤에 보낸 삭제가 그 뒤에 실행되어 키가 남지 않는다. */
+    @ParameterizedTest(name = "스크립트 캐시 있음 = {0}")
+    @ValueSource(booleans = {false, true})
+    void answersUnavailableAndLeavesNoKeyWhileRedisStopsTakingWrites(boolean scriptCached) throws Exception {
+        GenerationLocks locks = locks();
+        locks.acquire(userId).close();
+        if (!scriptCached) {
+            redis.execute((RedisCallback<Object>) connection -> {
+                connection.scriptingCommands().scriptFlush();
+                return null;
+            });
+        }
+        try (CapturedLogs logs = CapturedLogs.of(GenerationLocks.class)) {
+            pauseWrites(Duration.ofSeconds(8));
+            long started = System.nanoTime();
+            try {
+                assertUnavailable(() -> locks.acquire(userId));
+                assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+            } finally {
+                resumeWrites();
+            }
+            redis.hasKey("behind-the-queued-commands");
+
+            assertThat(redis.hasKey(key(userId))).isFalse();
+            assertThat(logs.linesStartingWith("추천 생성 잠금을"))
+                    .containsExactly("ERROR 추천 생성 잠금을 Redis에 걸지 못해 생성을 거절했다")
+                    .noneMatch(line -> line.contains(userId.toString()));
+        }
+    }
+
+    private static void assertUnavailable(ThrowingCallable acquire) {
+        assertThatThrownBy(acquire)
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        refused -> assertThat(refused.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+    }
+
+    /** 앱 연결과 다른 연결로 멈춘다. 같은 연결이면 멈춘 명령 뒤에 줄을 선다. */
+    private static void pauseWrites(Duration limit) throws IOException, InterruptedException {
+        redisCli("CLIENT", "PAUSE", Long.toString(limit.toMillis()), "WRITE");
+    }
+
+    private static void resumeWrites() throws IOException, InterruptedException {
+        redisCli("CLIENT", "UNPAUSE");
+    }
+
+    private static void redisCli(String... command) throws IOException, InterruptedException {
+        String[] line =
+                Stream.concat(Stream.of("redis-cli"), Stream.of(command)).toArray(String[]::new);
+        assertThat(CONTAINER.execInContainer(line).getStdout()).contains("OK");
     }
 
     private static GenerationLocks locks() {
