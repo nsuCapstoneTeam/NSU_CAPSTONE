@@ -127,12 +127,15 @@ public class AdminSecurityConfig {
     }
 
     /** 키 조회의 DB 오류는 보안 필터에서 나 `@RestControllerAdvice`에 닿지 않는다. 같은 500 본문이 되도록 넘긴다(계약 12 §1.4). */
-    private static Filter databaseFailureFilter(HandlerExceptionResolver errors) {
+    static Filter databaseFailureFilter(HandlerExceptionResolver errors) {
         return (request, response, chain) -> {
             try {
                 chain.doFilter(request, response);
             } catch (DataAccessException e) {
-                errors.resolveException((HttpServletRequest) request, (HttpServletResponse) response, null, e);
+                if (errors.resolveException((HttpServletRequest) request, (HttpServletResponse) response, null, e)
+                        == null) {
+                    throw e;
+                }
             }
         };
     }
