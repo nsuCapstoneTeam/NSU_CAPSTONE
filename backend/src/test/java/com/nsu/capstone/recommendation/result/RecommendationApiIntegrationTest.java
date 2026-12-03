@@ -30,6 +30,7 @@ import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.identity.security.CapturedLogs;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
@@ -462,6 +463,34 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(redis.hasKey(generationLockKey())).isFalse();
     }
 
+    /** 커밋 명령이 실패하면 저장됐는지 모른다. 그동안 다음 생성이 AI를 다시 부르지 않게 잠금을 풀지 않는다(02 §5.1). */
+    @Test
+    void keepsTheLockWhenTheOutcomeOfTheCommitIsUnknown() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            commits.beforeNextWrite(() -> {
+                throw new IllegalStateException("커밋 실패를 흉내 낸다");
+            });
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        try (CapturedLogs logs = CapturedLogs.of(Recommendations.class)) {
+            generate(eventId)
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+
+            assertThat(logs.linesStartingWith("추천 결과 저장의"))
+                    .containsExactly("WARN 추천 결과 저장의 커밋 결과를 알 수 없어 생성 잠금을 만료 시간까지 둔다");
+        }
+        assertThat(redis.getExpire(generationLockKey(), TimeUnit.MILLISECONDS)).isPositive();
+        generate(eventId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_IN_PROGRESS"));
+    }
+
     /** 잠금이 만료된 뒤 들어온 요청은 AI를 함께 부른다. 마지막 한 번은 저장할 때의 재확인이 지킨다(02 §5.2). */
     @Test
     void letsOnlyOneOfTwoRequestsRankingTogetherTakeTheLastTurnOfTheDay() throws Exception {
@@ -511,20 +540,36 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     /** Spring Boot가 트랜잭션 관리자에 붙이는 listener다. 다음에 커밋하는 쓰기 트랜잭션에 한 번 끼어든다. */
     static class CommitProbe implements TransactionExecutionListener {
 
+        private final AtomicReference<Runnable> beforeWrite = new AtomicReference<>();
         private final AtomicReference<Runnable> afterWrite = new AtomicReference<>();
+
+        /** 던지면 커밋 명령이 실패한 것과 같다. */
+        void beforeNextWrite(Runnable probe) {
+            beforeWrite.set(probe);
+        }
 
         void afterNextWrite(Runnable probe) {
             afterWrite.set(probe);
         }
 
         void reset() {
+            beforeWrite.set(null);
             afterWrite.set(null);
         }
 
         @Override
+        public void beforeCommit(TransactionExecution transaction) {
+            runOnce(beforeWrite, transaction);
+        }
+
+        @Override
         public void afterCommit(TransactionExecution transaction, Throwable commitFailure) {
+            runOnce(afterWrite, transaction);
+        }
+
+        private static void runOnce(AtomicReference<Runnable> next, TransactionExecution transaction) {
             if (!transaction.isReadOnly()) {
-                Runnable probe = afterWrite.getAndSet(null);
+                Runnable probe = next.getAndSet(null);
                 if (probe != null) {
                     probe.run();
                 }

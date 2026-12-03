@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -70,7 +71,7 @@ class Recommendations {
                     keyphrase.mappingVersion(),
                     snapshot.fingerprint(),
                     rank(keyphrase, eligible));
-            saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+            saved = save(draft, lock).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
         }
         // 저장이 커밋된 뒤라 다음 생성이 이 결과를 센다. 응답을 조립하는 동안은 다음 생성을 막지 않는다.
         return views.assemble(saved, callerId);
@@ -136,9 +137,9 @@ class Recommendations {
     }
 
     /** 저장 시점에 행사가 삭제됐으면 결과를 커밋하고 빈 값이다. 응답만 404가 된다(03 §8.4). */
-    private Optional<StoredResult> save(ResultDraft draft) {
+    private Optional<StoredResult> save(ResultDraft draft, GenerationLock lock) {
         try {
-            return saveInTransaction(draft);
+            return saveInTransaction(draft, lock);
         } catch (DataAccessException failure) {
             if (!isLockTimeout(failure)) {
                 throw failure;
@@ -148,21 +149,33 @@ class Recommendations {
         }
     }
 
-    private Optional<StoredResult> saveInTransaction(ResultDraft draft) {
+    private Optional<StoredResult> saveInTransaction(ResultDraft draft, GenerationLock lock) {
         TransactionTemplate save = new TransactionTemplate(transactions);
         // 요청자 잠금을 기다린 뒤의 횟수 재확인이 앞 저장의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
         save.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        return save.execute(status -> {
-            results.limitLockWait();
-            quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
-            // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
-            Ranking ranking = draft.ranking();
-            Ranking stillActive = ranking.retainActive(catalog.facts(ranking.musicIds()));
-            StoredResult saved = results.insert(draft.withRanking(stillActive), clock.instant());
-            boolean eventDeleted = eventInputs
-                    .currentFingerprint(draft.eventId(), draft.requestedBy())
-                    .isEmpty();
-            return eventDeleted ? Optional.empty() : Optional.of(saved);
-        });
+        AtomicBoolean callbackReturned = new AtomicBoolean();
+        try {
+            return save.execute(status -> {
+                results.limitLockWait();
+                quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
+                // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
+                Ranking ranking = draft.ranking();
+                Ranking stillActive = ranking.retainActive(catalog.facts(ranking.musicIds()));
+                StoredResult saved = results.insert(draft.withRanking(stillActive), clock.instant());
+                boolean eventDeleted = eventInputs
+                        .currentFingerprint(draft.eventId(), draft.requestedBy())
+                        .isEmpty();
+                Optional<StoredResult> outcome = eventDeleted ? Optional.empty() : Optional.of(saved);
+                callbackReturned.set(true);
+                return outcome;
+            });
+        } catch (RuntimeException failure) {
+            // 콜백이 끝난 뒤의 실패는 커밋 단계의 실패다. 저장됐을 수 있어 만료까지 다음 생성을 막는다(02 §5.1).
+            if (callbackReturned.get()) {
+                lock.keepUntilExpiry();
+                log.warn("추천 결과 저장의 커밋 결과를 알 수 없어 생성 잠금을 만료 시간까지 둔다");
+            }
+            throw failure;
+        }
     }
 }
