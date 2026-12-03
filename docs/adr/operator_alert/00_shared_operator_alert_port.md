@@ -160,7 +160,7 @@ operator-alert.timeout=${VERIFICATION_ALERT_TIMEOUT:3s}
 
 | # | 원칙 | 테스트 |
 |---|---|---|
-| 1 | 알림 전송과 ID 확인·30일 삭제는 서로 기다리지 않는다(판정부터 맡기기까지 호출이 없고, 전송은 작업 전용 실행기에서 한다) | 판정 값을 읽은 뒤의 저장소 호출과 YouTube 호출을 모두 멈춰 둔 동안(끝나지 않는 조회를 흉내 낸다) 가짜 전송기가 불린다. 가짜 전송기를 멈춰 둔 동안 실행이 끝나고 31일 지난 행이 지워진다. 전송이 `false`를 돌려주거나, 설정이 없거나, 실행기가 거절해도 31일 지난 행은 지워지고 멈춤 `ERROR`는 한 줄 남는다 |
+| 1 | 알림 전송과 ID 확인·30일 삭제는 서로 기다리지 않는다(판정부터 맡기기까지 호출이 없고, 전송은 작업 전용 실행기에서 한다) | 판정 값을 읽은 뒤의 저장소 조회를 멈춰 둔 동안과 YouTube 호출을 멈춰 둔 동안에 각각 가짜 전송기가 불린다(끝나지 않는 호출을 흉내 낸다). 가짜 전송기를 멈춰 둔 동안 실행이 끝나고 31일 지난 행이 지워진다. 전송이 `false`를 돌려주거나, 설정이 없거나, 실행기가 거절해도 31일 지난 행은 지워지고 멈춤 `ERROR`는 한 줄 남는다 |
 | 2 | `send`는 예외를 던지지 않고 `timeout()` 안에 끝난다. 실패 경로에서는 아무것도 로그에 남기지 않아 Webhook 주소가 로그로 갈 길이 없다(실패 `WARN`은 호출자가 고정 문장으로 남긴다) | 설정 없음, `429`, redirect, 느린 응답 본문, 전송을 시작하다 난 예외(예: 잘못된 JVM proxy 포트)에서 `false`다. 그동안 캡처한 로그에 Webhook 주소가 없다 |
 | 3 | 본문에 식별자, 개인정보, 비밀 값이 없다 | 채널 ID와 아티스트가 있는 행으로 알림을 일으키면, 보낸 문자열이 계약의 틀에 시각과 행 수를 넣은 것과 정확히 같다 |
 | 4 | 본문의 Slack 문법 문자는 해석되지 않는다 | `&`, `<!channel>`, 따옴표, 줄바꿈이 든 본문을 보내면 요청 JSON의 `text`가 escape된 평문이다 |
@@ -212,6 +212,6 @@ ID 확인 작업의 통합 테스트는 가짜 전송기를 쓴다. 실행 환�
 - 전송 방식(`sendAsync`, 전체 timeout, redirect를 따라가지 않음): 지금 `SlackWebhookClient`.
 - Webhook 주소 검증과 `toString` 마스킹: 지금 `VerificationAlertProperties`.
 - 전용 실행기의 모양(daemon 스레드 하나, 크기가 정해진 큐, 넘치면 거절, `RequestIdExecutors.wrap`, 종료 때 `shutdownNow`): 지금 `VerificationAlertService`.
-- 모듈 설정 파일을 `@PropertySource`로 읽기: `UserRequestLimitConfig`. 공유 `application.properties`를 고치지 않는다.
+- 모듈 설정 파일을 `@PropertySource`로 읽기: `UserRequestLimitConfig`. 공유 `application.properties`를 고치지 않는다. 협업 가이드 9절의 예외다.
 - JSON 직렬화: 이미 쓰는 Jackson 3(`tools.jackson`).
 - 멈춤 조건, Redis 실행 잠금, 마지막 성공 기록: external_links/00 14번.
