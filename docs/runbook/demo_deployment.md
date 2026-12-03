@@ -76,7 +76,7 @@ D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
 | S8 | 서버에는 `app.scheduling.enabled`를 두지 않는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-152 | 설정 확인 | |
 | S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). Resend는 시연 전용 계정을 쓰고 받는 메일(inbound)을 설정하지 않는다. 하루 할당량이 계정 단위이고 받은 메일도 세기 때문이다. **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도", [가입 계약 §1.2](../api/signup-terms-and-send-limits.md) | NSU-151 | Resend 계정에 다른 서비스의 발송과 받는 메일 설정이 없다. 팀 번호·팀 메일로 한 번씩 보낸다 | |
-| S10 | NSU-63(AI 추천 연동)이 배포에 들어가면: `RECOMMENDATION_AI_BASE_URL`(경로·쿼리 없는 `http`·`https` 주소). 기본값이 없어 비면 서버가 시작하지 않는다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지 뒤다 | NSU-63 설계 ADR `recommendation_generation/00`(미머지) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
+| S10 | NSU-63(AI 추천 연동)이 배포에 들어가면: `RECOMMENDATION_AI_BASE_URL`(경로·쿼리 없는 `http`·`https` 주소). 기본값이 없어 비면 서버가 시작하지 않는다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지 뒤다. 즉시 추천(NSU-122)을 담은 배포도 같다(§4 "즉시 추천 배포 기준"). Backend는 1대로 띄운다(NSU-122의 동시 호출 상한이 프로세스 안 장치, 설계 작성 중) | NSU-63 설계 ADR `recommendation_generation/00`(미머지) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
 | S11 | `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두지 않는다. 마이그레이션 전용 연결을 쓰려면 `SPRING_FLYWAY_URL`에 `options=-c%20statement_timeout%3D10s&socketTimeout=30`을 붙인다. 붙이지 않으면 앱이 마이그레이션 전에 시작하지 않는다(NSU-155, PR #316) | [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md) | NSU-151·152 | 설정 확인 | |
 
 S2의 PortOne 조회는 시연 서버 안에서, 서버와 같은 환경 변수를 가진 `bash`로 한다. 아직 실행해 보지 않았다. 비밀 값을 명령 인수에 남기지 않는다.
@@ -232,7 +232,7 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 - 필요한 것(Backend·화면): 즉시 추천 API(NSU-122), 화면(NSU-126, 결과 목록은 NSU-90과 함께), 곡 업로드(NSU-89), AI 추천 켜기 저장(NSU-201), 검증된 매핑 버전(NSU-159), 음원 등록(NSU-63의 남은 PR. 서버 협의 019·020이 Accepted된 뒤다).
 - 필요한 것(AI 서버와 연결): 음원 등록·검색 구현(NSUAI-47·48, AI 담당), 리허설부터 12-25까지 켜 두는 AI 서버, Spring→AI 연결 설정(S10의 `RECOMMENDATION_AI_BASE_URL`, 네트워크와 서비스 인증은 서버 협의 017 C12).
 - 검증된 매핑 버전: AI 담당은 Spring의 대조만으로는 버전을 올릴 수 없다고 답하고 시연용 매핑을 나눠 협의하자고 제안했다(2026-12-03 11:36, 지휘 세션 전달, 협의 전). 시연용 매핑은 새 서버 간 결정이 필요하다.
-- NSU-88(S10의 "추천 생성 공개는 NSU-88 머지 뒤")이 즉시 추천 공개에도 필요한지는 NSU-63 설계에 확인한다.
+- NSU-88(S10)은 즉시 추천 배포에도 필요하다(2026-12-03 NSU-63 설계 확인). NSU-88의 조건 자체는 행사 추천 생성 API(`POST /api/v1/events/{eventId}/recommendations`)에 걸린다. 그런데 즉시 추천(NSU-122)은 #321 위에 만들어 같은 배포에 그 API도 들어가고, #321에는 생성을 끄는 스위치가 없다. 즉시 추천은 NSU-88의 잠금·하루 한도를 같이 쓰지 않고 프로세스 안의 동시 호출 상한을 따로 두므로(NSU-122 설계, 작성 중) Backend는 1대로 띄운다.
 - 추천에 나올 곡: 팀이 올리는 AI 생성 시연 음원이다(2026-12-03 11:47 사용자 결정, A5). 시드 곡(`DEMO_SEED`)은 추천 후보가 아니고 허용 목록 밖 계정의 업로드는 NSU-158이 막기 때문이다. 방문자에게는 배너·약관의 문장과 곡 제목으로 AI 생성 음원임을 알린다.
 - NSU-122 설계(2026-12-03, 머지 전): EVENT_PARTNER만 쓰고, 첫 구현은 곡 재생 없이 곡 카드까지다.
 
