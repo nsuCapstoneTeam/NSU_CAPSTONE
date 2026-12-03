@@ -185,6 +185,10 @@ CodeRabbit과 Codex는 보조 리뷰어다. Squash Merge는 사람이 승인한 
 - `backend/src/main/resources/application.properties`에는 애플리케이션 공통 설정과 설정 파일 import만 둔다.
 - 데이터베이스, Redis 등 기능별 설정은 `backend/src/main/resources/config/` 아래의 별도 `.properties` 파일로 분리한다.
 - 아직 도입하지 않았거나 설정값이 없는 기능의 빈 설정 파일은 미리 만들지 않는다. 실제 설정이 추가되는 시점에 해당 파일을 생성하고 `application.properties`에서 import한다.
+- 예외: 키가 모두 그 모듈의 접두어(`<모듈>.*`)인 설정 파일은, `application.properties`에서 import하는 대신 그 모듈의 `@Configuration`이 `@PropertySource`로 직접 읽어도 된다. 공유 파일인 `application.properties`를 고치지 않아도 되고, 모듈 설정 클래스만 등록해도 기본값이 함께 읽힌다.
+  - 지금 이 방식인 파일: `external-account`, `identity-verification`, `user-request-limit`, `operator-alert`.
+  - `spring.*`, `server.*`, `logging.*`처럼 모듈 밖의 설정이 든 파일은 `application.properties`에서 import한다. `@PropertySource` 값은 애플리케이션 컨텍스트를 refresh할 때에야 등록되어, `logging.*`·`spring.main.*`처럼 그 전에 읽는 설정에는 늦다.
+  - `@PropertySource` 값은 `application.properties`보다 우선순위가 낮다. 환경 변수와 system property는 두 방식 모두에서 파일 값을 덮는다.
 - Spring Boot가 자동 인식하지 못하는 Docker 이미지는 `org.springframework.boot.service-connection` 라벨로 서비스 종류를 명시한다.
 - 비밀번호 등 민감한 설정에는 저장소에 기본값을 작성하지 않는다.
 - 운영 환경의 민감한 설정은 Spring Boot Externalized Configuration 원칙에 따라 실행 환경에서 주입하며 저장소, JAR 및 컨테이너 이미지에 포함하지 않는다.

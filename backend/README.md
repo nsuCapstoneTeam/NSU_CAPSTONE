@@ -163,7 +163,7 @@ PostgreSQL 볼륨을 생성한 후 사용자, 비밀번호 또는 데이터베�
 | `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED`, `..._CLIENT_ID`, `..._CLIENT_SECRET` | Spotify 연결. 개발 모드 앱 소유자의 Premium 승인 전까지 끈다 |
 
 - YouTube를 켰는데 필수 값이 비었거나, 연결용 클라이언트와 로그인 클라이언트(`GOOGLE_CLIENT_ID`)의 프로젝트 번호(클라이언트 ID 앞 숫자)가 같으면 앱이 뜨지 않는다. 같은 프로젝트면 연결 때 하는 토큰 폐기가 로그인 동의까지 지운다(ADR `external_links/00` 14번).
-- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. 이 로그를 알림으로 잇는 일은 운영에서 한다.
+- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나, 성공 기록 없이 가장 오래된 확인이 10일을 넘었거나, 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. `VERIFICATION_SLACK_WEBHOOK_URL`이 있으면 Slack 알림도 보낸다.
 - 신고 처리 절차는 [`docs/runbook/external_account_takedown.md`](../docs/runbook/external_account_takedown.md)에 있다.
 
 ## 실명 본인확인 설정 (NSU-105)
@@ -267,7 +267,7 @@ IntelliJ Run Configuration의 환경변수에도 다음 이름으로 설정할 �
 
 | 환경변수 | 기본값 | 용도 |
 |---|---|---|
-| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략 |
+| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략. YouTube ID 확인 작업 경고에도 쓴다 |
 | `VERIFICATION_CONNECT_TIMEOUT` | `3s` | 인증 발송 제공자 연결 timeout |
 | `VERIFICATION_READ_TIMEOUT` | `10s` | 제공자 읽기 timeout |
 | `VERIFICATION_PENDING_RECOVERY` | `15s` | 미발송 예약은 발급부터 복구, 결과 미기록 코드는 발송 시작 기록부터 확인 가능. 재발송 제한 해제 시간이 아님 |

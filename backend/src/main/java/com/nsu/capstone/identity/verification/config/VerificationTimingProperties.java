@@ -8,10 +8,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record VerificationTimingProperties(
         @DefaultValue("3s") Duration connectTimeout,
         @DefaultValue("10s") Duration readTimeout,
-        @DefaultValue("15s") Duration pendingRecovery,
-        @DefaultValue("3s") Duration alertTimeout) {
+        @DefaultValue("15s") Duration pendingRecovery) {
     public VerificationTimingProperties {
-        for (Duration duration : new Duration[] {connectTimeout, readTimeout, pendingRecovery, alertTimeout}) {
+        for (Duration duration : new Duration[] {connectTimeout, readTimeout, pendingRecovery}) {
             if (duration == null || duration.toMillis() <= 0)
                 throw new IllegalArgumentException("인증 timeout은 1ms 이상이어야 합니다");
         }

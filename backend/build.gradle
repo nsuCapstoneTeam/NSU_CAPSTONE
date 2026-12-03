@@ -64,6 +64,10 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 알림 전송기를 바꾸지 않은 통합 테스트가 실행 환경의 실제 Webhook으로 보내지 않게 비운다.
+	// system property는 환경 변수의 모든 표기보다 우선한다. environment는 자식 프로세스용이다.
+	systemProperty 'operator-alert.slack-webhook-url', ''
+	environment 'VERIFICATION_SLACK_WEBHOOK_URL', ''
 	// Lombok 스타일 검사 테스트가 src/main/java 소스 원문을 읽는다. 컴파일 결과가 같은 소스 변경에도 test가 다시 실행된다.
 	inputs.dir('src/main/java')
 		.withPathSensitivity(PathSensitivity.RELATIVE)
