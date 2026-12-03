@@ -76,6 +76,10 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/music"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/music/**"));
 
+    // 13 §4 검사 순서도 같다. 역할(403)이 본문 해석(400)보다 앞이어야 한다
+    private static final RequestMatcher AI_RECOMMENDATION_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/ai-recommendation");
+
     // shortcut: API 문서 경로를 로그인 없이 연다(배포 서버 없음), 배포 설계(ADR-006) 때 막거나 끈다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"),
@@ -133,6 +137,8 @@ public class SecurityConfig {
                         .requestMatchers(IDENTITY_VERIFICATION_ENDPOINTS)
                         .hasRole("ARTIST")
                         .requestMatchers(MUSIC_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
                         .anyRequest()
                         .authenticated())

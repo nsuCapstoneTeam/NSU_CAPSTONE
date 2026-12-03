@@ -88,6 +88,16 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
         assertThat(consentRows(artist)).isZero();
     }
 
+    /** 역할은 본문을 읽기 전에 거른다. 깨진 JSON을 보낸 EVENT_PARTNER도 403이다(API 13 §4 검사 순서). */
+    @Test
+    void refusesAnEventPartnerBeforeReadingTheBody() throws Exception {
+        putRaw(partner, "{")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        getSetting(partner).andExpect(status().isForbidden());
+        turnOff(partner).andExpect(status().isForbidden());
+    }
+
     @Test
     void turningOffClosesTheConsentAsWithdrawnAndKeepsTheRow() throws Exception {
         turnOn(artist, "v1", 0).andExpect(status().isOk());
