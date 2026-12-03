@@ -2,6 +2,8 @@ package com.nsu.capstone.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
@@ -15,6 +17,7 @@ import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -96,20 +99,59 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(accessRecordCount()).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"text/html", "*/*"})
+    void 키_없는_401은_Accept와_상관없이_JSON_본문이다(String accept) throws Exception {
+        HttpResponse<String> response = send("GET", REAL_ADMIN_PORT, SUMMARY, null, "Accept", accept);
+
+        assertJsonError(response, 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"text/html", "*/*"})
+    void 없는_아티스트의_404는_Accept와_상관없이_JSON_본문이다(String accept) throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+
+        HttpResponse<String> response = send("GET", REAL_ADMIN_PORT, SUMMARY, key.bearer(), "Accept", accept);
+
+        assertJsonError(response, 404, "ARTIST_NOT_FOUND");
+    }
+
     /** 인증 중 DB 오류도 관리자 오류 본문을 쓴다(계약 12 §1.4). 보안 필터의 예외는 `@RestControllerAdvice`에 닿지 않는다. */
-    @Test
-    void 키를_조회하지_못하면_500_INTERNAL_SERVER_ERROR_본문이다() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"text/html", "*/*"})
+    void 키를_조회하지_못하면_Accept와_상관없이_500_INTERNAL_SERVER_ERROR_본문이다(String accept) throws Exception {
         AdminTestKey key = issueKeyTo("octocat");
         jdbcTemplate.execute("ALTER TABLE admin_api_keys RENAME TO admin_api_keys_hidden");
         HttpResponse<String> response;
         try {
-            response = send("GET", REAL_ADMIN_PORT, SUMMARY, key.bearer());
+            response = send("GET", REAL_ADMIN_PORT, SUMMARY, key.bearer(), "Accept", accept);
         } finally {
             jdbcTemplate.execute("ALTER TABLE admin_api_keys_hidden RENAME TO admin_api_keys");
         }
 
-        assertThat(response.statusCode()).isEqualTo(500);
-        assertThat(response.body()).contains("\"code\":\"INTERNAL_SERVER_ERROR\"");
+        assertJsonError(response, 500, "INTERNAL_SERVER_ERROR");
+    }
+
+    @Test
+    void 성공_응답도_Accept가_text_html이어도_200_JSON이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+
+        HttpResponse<String> response = send(
+                "GET", REAL_ADMIN_PORT, "/api/admin/v1/artists/" + artist.getId(), key.bearer(), "Accept", "text/html");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(type -> assertThat(type).startsWith("application/json"));
+        assertThat(response.body()).contains("\"accountStatus\":\"ACTIVE\"");
+    }
+
+    private static void assertJsonError(HttpResponse<String> response, int status, String code) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type"))
+                .hasValueSatisfying(type -> assertThat(type).startsWith("application/json"));
+        assertThat(response.body()).contains("\"code\":\"" + code + "\"");
     }
 
     /** Boot는 폼 파싱 상한을 주 커넥터에만 건다. 관리자 커넥터도 00 §12의 상한을 쓴다. */

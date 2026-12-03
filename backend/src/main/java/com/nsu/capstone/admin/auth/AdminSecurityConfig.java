@@ -6,8 +6,12 @@ import com.nsu.capstone.identity.support.UuidV7Generator;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Clock;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -16,7 +20,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -27,6 +33,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationEntryPointFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -77,6 +84,7 @@ public class AdminSecurityConfig {
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .exceptionHandling(exceptions ->
                         exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(deniedHandler))
+                .addFilterBefore(jsonOnlyFilter(), SecurityContextHolderFilter.class)
                 .addFilterBefore(databaseFailureFilter(errors), BearerTokenAuthenticationFilter.class)
                 .addFilterAt(bearerFilter(introspector, unauthorized), BearerTokenAuthenticationFilter.class);
         return http.build();
@@ -92,6 +100,30 @@ public class AdminSecurityConfig {
         filter.setAuthenticationEntryPoint(unauthorized);
         filter.setAuthenticationFailureHandler(new AuthenticationEntryPointFailureHandler(unauthorized));
         return filter;
+    }
+
+    /**
+     * 관리자 포트는 `Accept`를 보지 않고 JSON으로 답한다(계약 12 §1.4). `ErrorResponse`에는 대체 미디어 타입이 없어, `Accept`가 JSON을 받지 않으면
+     * 오류 처리기가 본문을 쓰지 못해 상태 코드까지 500으로 바뀐다.
+     */
+    private static Filter jsonOnlyFilter() {
+        return (request, response, chain) -> chain.doFilter(
+                new HttpServletRequestWrapper((HttpServletRequest) request) {
+                    @Override
+                    public String getHeader(String name) {
+                        return HttpHeaders.ACCEPT.equalsIgnoreCase(name)
+                                ? MediaType.APPLICATION_JSON_VALUE
+                                : super.getHeader(name);
+                    }
+
+                    @Override
+                    public Enumeration<String> getHeaders(String name) {
+                        return HttpHeaders.ACCEPT.equalsIgnoreCase(name)
+                                ? Collections.enumeration(List.of(MediaType.APPLICATION_JSON_VALUE))
+                                : super.getHeaders(name);
+                    }
+                },
+                response);
     }
 
     /** 키 조회의 DB 오류는 보안 필터에서 나 `@RestControllerAdvice`에 닿지 않는다. 같은 500 본문이 되도록 넘긴다(계약 12 §1.4). */
