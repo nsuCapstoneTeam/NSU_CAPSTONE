@@ -3,6 +3,8 @@ services:
     image: pgvector/pgvector:0.8.6-pg18
     labels:
       org.springframework.boot.service-connection: postgres
+      # bootRun의 Flyway는 앱 풀의 연결 속성을 받지 않는 별도 연결이라 DB 시간 상한을 URL 파라미터로 준다(docs/adr/db_timeouts/00 Decision 4)
+      org.springframework.boot.jdbc.parameters: "options=-c%20statement_timeout%3D10s&socketTimeout=30"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
