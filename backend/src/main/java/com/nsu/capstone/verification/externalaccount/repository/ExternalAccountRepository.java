@@ -1,6 +1,9 @@
 package com.nsu.capstone.verification.externalaccount.repository;
 
+import com.nsu.capstone.verification.externalaccount.domain.AuditActor;
 import com.nsu.capstone.verification.externalaccount.domain.AuditEvent;
+import com.nsu.capstone.verification.externalaccount.domain.AuditEventType;
+import com.nsu.capstone.verification.externalaccount.domain.AuditReason;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccount;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountException;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountFailure;
@@ -47,6 +50,19 @@ public class ExternalAccountRepository {
             rs.getString("provider_account_id"),
             rs.getObject("connected_at", OffsetDateTime.class).toInstant(),
             rs.getObject("refreshed_at", OffsetDateTime.class).toInstant());
+
+    private static final RowMapper<AuditEvent> AUDIT_MAPPER = (rs, rowNum) -> {
+        String reason = rs.getString("reason");
+        return new AuditEvent(
+                rs.getObject("id", UUID.class),
+                rs.getObject("artist_id", UUID.class),
+                rs.getObject("external_account_id", UUID.class),
+                ExternalAccountProvider.valueOf(rs.getString("provider")),
+                AuditEventType.valueOf(rs.getString("event_type")),
+                AuditActor.valueOf(rs.getString("actor")),
+                reason == null ? null : AuditReason.valueOf(reason),
+                rs.getObject("occurred_at", OffsetDateTime.class).toInstant());
+    };
 
     private final JdbcClient jdbc;
 
@@ -189,6 +205,28 @@ public class ExternalAccountRepository {
                 .param("reason", event.reason() == null ? null : event.reason().name())
                 .param("occurredAt", OffsetDateTime.ofInstant(event.occurredAt(), ZoneOffset.UTC))
                 .update();
+    }
+
+    /** 감사 기록 한 페이지를 최근 것부터, 같은 시각이면 ID 역순으로 돌려준다. */
+    public List<AuditEvent> findAuditEvents(UUID artistId, int limit, long offset) {
+        return jdbc.sql("""
+                SELECT id, artist_id, external_account_id, provider, event_type, actor, reason, occurred_at
+                FROM external_account_audit_events
+                WHERE artist_id = :artistId
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT :limit OFFSET :offset""")
+                .param("artistId", artistId)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(AUDIT_MAPPER)
+                .list();
+    }
+
+    public long countAuditEvents(UUID artistId) {
+        return jdbc.sql("SELECT count(*) FROM external_account_audit_events WHERE artist_id = :artistId")
+                .param("artistId", artistId)
+                .query(Long.class)
+                .single();
     }
 
     public Optional<ExternalAccount> findByArtistAndProvider(UUID artistId, ExternalAccountProvider provider) {
