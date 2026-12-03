@@ -2,6 +2,10 @@ package com.nsu.capstone.artist.airecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -125,6 +129,77 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
                         artist.getId()))
                 .containsEntry("ended_now", true)
                 .containsEntry("end_reason", "WITHDRAWN");
+    }
+
+    @Test
+    void turningOffWhenAlreadyOffOnlyRaisesTheRevision() throws Exception {
+        turnOff(artist).andExpect(status().isNoContent());
+        turnOff(artist).andExpect(status().isNoContent());
+
+        getSetting(artist).andExpect(content().json("""
+                {"isTurnedOn": false, "revision": 2}
+                """));
+        assertThat(consentRows(artist)).isZero();
+    }
+
+    /** NSU-206이 쓸 끈 시각은 가장 최근 기간(seq 최대)의 ended_at이다. 서버 시계가 어긋나면 max(ended_at)과 다르다. */
+    @Test
+    void eachPeriodIsKeptAndTheLatestOneTellsWhenItWasTurnedOff() throws Exception {
+        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        clock.set(NOW.plusSeconds(600));
+        turnOff(artist).andExpect(status().isNoContent());
+        clock.set(NOW.plusSeconds(60));
+        turnOn(artist, "v1", 2).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(3));
+        clock.set(NOW.plusSeconds(120));
+        turnOff(artist).andExpect(status().isNoContent());
+
+        assertThat(consentRows(artist)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT ended_at FROM ai_analysis_consents WHERE artist_id = ? ORDER BY seq DESC LIMIT 1",
+                        OffsetDateTime.class,
+                        artist.getId()))
+                .isEqualTo(OffsetDateTime.ofInstant(NOW.plusSeconds(120), ZoneOffset.UTC));
+    }
+
+    /** 계정 상태 거절은 본문 검사보다 앞이다. 끄기는 철회라서 정지 계정도 할 수 있다(API 13 §4). */
+    @Test
+    void aSuspendedArtistCannotTurnItOnButCanTurnItOff() throws Exception {
+        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        changeStatus(artist, "SUSPENDED");
+
+        putRaw(artist, "{}")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        turnOff(artist).andExpect(status().isNoContent());
+
+        getSetting(artist).andExpect(content().json("""
+                {"isTurnedOn": false, "consent": null, "revision": 2,
+                 "notRecommendableReasons": ["NOT_TURNED_ON", "ACCOUNT_NOT_ACTIVE", "NO_RECOMMENDABLE_MUSIC"]}
+                """));
+    }
+
+    @Test
+    void refusesARequestWithoutAToken() throws Exception {
+        mockMvc.perform(get(PATH)).andExpect(status().isUnauthorized());
+        mockMvc.perform(put(PATH).contentType(APPLICATION_JSON).content("{")).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete(PATH))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    /** 문법이 틀렸거나 필드 타입으로 바꿀 수 없는 본문은 code 없는 ProblemDetail이다(API 13 §4). */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{",
+                "{\"consentVersion\": \"v1\", \"revision\": \"abc\"}",
+                "{\"consentVersion\": \"v1\", \"revision\": {}}",
+                "{\"consentVersion\": {}, \"revision\": 0}"
+            })
+    void refusesAMalformedBodyAsAProblemDetail(String body) throws Exception {
+        putRaw(artist, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").doesNotExist());
+
+        assertThat(consentRows(artist)).isZero();
     }
 
     @Test
