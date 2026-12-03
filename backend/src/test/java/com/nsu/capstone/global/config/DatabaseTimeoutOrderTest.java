@@ -1,6 +1,7 @@
 package com.nsu.capstone.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.config.EventRegistrationProperties;
 import java.io.IOException;
@@ -220,7 +221,22 @@ class DatabaseTimeoutOrderTest {
 
     @Test
     void 설정_파일의_문장_상한과_응답_대기_상한이_순서를_지킨다() throws IOException {
-        Properties database = properties(Path.of("src/main/resources/config/database.properties"));
+        assertDatabaseTimeouts(properties(Path.of("src/main/resources/config/database.properties")));
+    }
+
+    /** socketTimeout은 초 단위라 ms 값을 적어도 순서는 맞는다(ADR 테스트 기준 8-1). */
+    @Test
+    void 순서는_맞아도_채택_값과_다른_설정은_거절한다() {
+        Properties database = new Properties();
+        database.setProperty("spring.datasource.hikari.data-source-properties.options", "-c statement_timeout=10s");
+        database.setProperty("spring.datasource.hikari.data-source-properties.socketTimeout", "30000");
+
+        assertThatThrownBy(() -> assertDatabaseTimeouts(database))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("socketTimeout은 30000ms여야 한다(현재 30000000ms)");
+    }
+
+    private static void assertDatabaseTimeouts(Properties database) {
         String options = database.getProperty("spring.datasource.hikari.data-source-properties.options", "");
         Matcher statement = Pattern.compile("-c statement_timeout=(\\d+m?s)").matcher(options);
         assertThat(statement.find())
@@ -237,6 +253,7 @@ class DatabaseTimeoutOrderTest {
                 .as("문장 상한 x 2 <= 응답 대기 상한. %s", ADR)
                 .isGreaterThanOrEqualTo(statementTimeout.multipliedBy(2))
                 .isGreaterThanOrEqualTo(DatabaseTimeoutRules.MAX_STATEMENT_TIMEOUT.multipliedBy(2));
+        DatabaseTimeoutValidation.check(statementTimeout, socketTimeout);
     }
 
     @Test
