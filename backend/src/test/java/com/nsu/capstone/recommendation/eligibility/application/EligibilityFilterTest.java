@@ -803,13 +803,13 @@ class EligibilityFilterTest {
     }
 
     private static ArtistProfile profileWith(Set<String> regionCodes, Long feeMin, Set<ArtistType> types) {
-        return new ArtistProfile(regionCodes, feeMin, types);
+        return new ArtistProfile(regionCodes, feeMin, types, Set.of());
     }
 
     private UUID readyArtist() {
         UUID id = UUID.randomUUID();
         accounts.put(id, new ArtistAccount(UserRole.ARTIST, UserStatus.ACTIVE));
-        profiles.put(id, new ArtistProfile(Set.of("11680"), 100_000L, Set.of(ArtistType.SOLO)));
+        profiles.put(id, new ArtistProfile(Set.of("11680"), 100_000L, Set.of(ArtistType.SOLO), Set.of()));
         schedules.put(id, List.of(available(at(15, 12, 0), at(15, 23, 0))));
         return id;
     }

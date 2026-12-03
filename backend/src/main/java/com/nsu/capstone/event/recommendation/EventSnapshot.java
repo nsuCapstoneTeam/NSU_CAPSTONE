@@ -2,7 +2,6 @@ package com.nsu.capstone.event.recommendation;
 
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.domain.MusicConditions;
-import java.time.LocalDateTime;
 
 /**
  * 추천을 만들기 시작할 때 행사를 한 번 읽어 고정한 값(서버 협의 014 결정 4). Eligibility 입력,
@@ -13,14 +12,6 @@ import java.time.LocalDateTime;
 public record EventSnapshot(EligibilityInput eligibility, MusicConditions conditions, EventFingerprint fingerprint) {
 
     public static EventSnapshot of(Event event) {
-        EligibilityInput eligibility = new EligibilityInput(
-                LocalDateTime.ofInstant(event.getStartAt(), Event.ZONE),
-                LocalDateTime.ofInstant(event.getEndAt(), Event.ZONE),
-                event.getPerformanceMinutes(),
-                event.getRegionCode(),
-                event.getBudgetMin(),
-                event.getBudgetMax(),
-                event.getArtistType());
-        return new EventSnapshot(eligibility, event.musicConditions(), EventFingerprint.of(event));
+        return new EventSnapshot(EligibilityInput.of(event), event.musicConditions(), EventFingerprint.of(event));
     }
 }

@@ -2,7 +2,6 @@ package com.nsu.capstone.comment.application;
 
 import com.nsu.capstone.event.application.EventAccess;
 import com.nsu.capstone.event.domain.Event;
-import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
@@ -242,20 +241,15 @@ public class EventComments {
     }
 
     /**
-     * 댓글을 쓰고 읽을 수 있는 행사. {@code VIEW}를 통과해도 PUBLIC이 아니면(등록자의 PRIVATE 행사) 404다. 취소·시작한
-     * 행사도 PUBLIC이면 허용한다(ADR event_comments/00 "행사 판정 위치"). 행사 id로 들어온 요청은 {@code
-     * EVENT_NOT_FOUND}, 댓글 id로 들어온 요청은 {@code COMMENT_NOT_FOUND}로 거절해 행사가 있다는 사실이 새지 않게 한다.
+     * 댓글을 쓰고 읽을 수 있는 행사. {@code COMMENT}는 PUBLIC만 통과시키고 취소·시작한 행사도 허용한다(ADR
+     * event_comments/00 "행사 판정 위치"). 행사 id로 들어온 요청은 {@code EVENT_NOT_FOUND}, 댓글 id로 들어온 요청은
+     * {@code COMMENT_NOT_FOUND}로 거절해 행사가 있다는 사실이 새지 않게 한다.
      */
     private Event publicEvent(UUID eventId, UUID callerId, ErrorCode notFound) {
-        Event event;
         try {
-            event = events.load(eventId, callerId, EventAccess.Operation.VIEW);
+            return events.load(eventId, callerId, EventAccess.Operation.COMMENT);
         } catch (BusinessException e) {
             throw e.getErrorCode() == ErrorCode.EVENT_NOT_FOUND ? new BusinessException(notFound) : e;
         }
-        if (event.getVisibility() != Visibility.PUBLIC) {
-            throw new BusinessException(notFound);
-        }
-        return event;
     }
 }

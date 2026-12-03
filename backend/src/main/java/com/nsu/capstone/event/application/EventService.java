@@ -3,6 +3,7 @@ package com.nsu.capstone.event.application;
 import com.nsu.capstone.event.application.EventAccess.Operation;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.domain.EventContent;
+import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.event.region.RegionRepository;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -13,16 +14,19 @@ import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class EventService {
 
     private final EventRepository eventRepository;
@@ -30,9 +34,20 @@ public class EventService {
     private final EventAccess access;
     private final Clock clock;
 
-    @Transactional(readOnly = true)
+    /**
+     * 상세 조회. 등록자가 아니면 행사를 읽은 뒤 열람 자격(본인확인, 프로필, 일정)을 따로 조회한다. 그 사이의
+     * 커밋이 섞여, 삭제된 행사를 새 자격으로 보는 일이 없게 모두 한 시점으로 읽는다(ADR event_management/06
+     * 결정 3).
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Event get(UUID eventId, UUID viewerId) {
-        return access.load(eventId, viewerId, Operation.VIEW);
+        Event event = access.load(eventId, viewerId, Operation.VIEW);
+        if (event.getVisibility() == Visibility.PRIVATE
+                && !event.getEventPartnerId().equals(viewerId)) {
+            // 비공개 행사를 누가 열었는지 남긴다. 뜻은 열람 허가이고 응답 전송 성공은 아니다(ADR event_management/06 결정 8)
+            log.info("PRIVATE 행사 열람을 허용했다: eventId={}, viewerId={}", event.getId(), viewerId);
+        }
+        return event;
     }
 
     /** 내 행사 목록. UPCOMING은 시작이 빠른 순, PAST는 늦은 순이고 시작이 같으면 id 순이다(03 §6). */
