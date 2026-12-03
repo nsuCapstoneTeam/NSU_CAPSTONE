@@ -141,6 +141,18 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 점유를_넘겨받은_새_작업자의_activate는_옛_작업자의_fail_뒤에도_이긴다() {
+        ClaimedRevision old = claim();
+        setAttempt("lease_until = now() - interval '1 second'");
+        ClaimedRevision current = claim();
+
+        assertThat(transitions.fail(old)).isEqualTo(RevisionTransitions.Outcome.LEASE_LOST);
+
+        assertThat(transitions.activate(current, Optional.of(PROFILE))).isEqualTo(RevisionTransitions.Outcome.APPLIED);
+        assertThat(status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void 지운_곡의_전이는_상태를_두고_점유만_푼다() {
         ClaimedRevision claimed = claim();
         setAttempt("attempts = 2");
