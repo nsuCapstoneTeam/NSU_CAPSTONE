@@ -24,6 +24,7 @@ import org.springframework.stereotype.Repository;
 class JdbcMusicCatalog implements MusicCatalog {
 
     /** AI 추천에 참여하는 아티스트의 ID를 고르는 SQL. 판정은 NSU-201의 공개 뷰 하나가 정한다(SSOT AI-031, API 13 §6). */
+    // shortcut: 아티스트 전체를 훑는 판정, 아티스트 1만 명 또는 재확인 한도에 근접하면 다시 본다
     private static final String AI_RECOMMENDATION_ENABLED_ARTISTS =
             "SELECT artist_id FROM ai_recommendation_enabled_artists";
 

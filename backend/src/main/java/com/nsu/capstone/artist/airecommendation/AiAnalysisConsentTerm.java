@@ -12,7 +12,17 @@ class AiAnalysisConsentTerm {
 
     AiAnalysisConsentTerm(@Value("${ai-recommendation.consent-term}") String configuredTerm) {
         int separator = configuredTerm.lastIndexOf(':');
-        this.current = new TermVersion(configuredTerm.substring(0, separator), configuredTerm.substring(separator + 1));
+        String version = configuredTerm.substring(separator + 1);
+        // 요청의 버전과 글자 그대로 비교하므로, 공백이 섞이거나 요청 상한보다 긴 버전은 아무도 켤 수 없게 만든다
+        if (separator <= 0
+                || version.isEmpty()
+                || !version.equals(version.strip())
+                || version.length() > AiRecommendationRequest.MAX_VERSION_LENGTH) {
+            throw new IllegalArgumentException(
+                    "ai-recommendation.consent-term은 <문구 ID>:<버전> 형식이고 버전은 공백 없이 %d자 이하여야 한다: '%s'"
+                            .formatted(AiRecommendationRequest.MAX_VERSION_LENGTH, configuredTerm));
+        }
+        this.current = new TermVersion(configuredTerm.substring(0, separator), version);
     }
 
     boolean isCurrent(String requestedVersion) {
