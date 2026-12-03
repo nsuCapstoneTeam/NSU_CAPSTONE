@@ -16,7 +16,7 @@
 | 길이 허용 오차 | Spring은 0. AI는 경계마다 9,342샘플의 여유를 둔다 [임시] | §3 |
 | 입력 거절 계약 | `422 INVALID_AUDIO_INPUT`, `retryable = false`, 선택 필드 `reason`. 파일 탓일 때만 쓴다 | §4 |
 | 거절한 곡 처리 | 그 revision을 `FAILED`로 바꾸고 곡을 삭제한다(`deleted_reason = 'AI_INPUT_REJECTED'`). 원본·서류는 커밋 직후 지운다 | §5 |
-| 지우지 않는 곡 | 권리 중단 곡, `DEMO_SEED` 곡, `ACTIVE` revision이 있는 곡, 거절한 revision이 최신이 아닌 곡 | §5 |
+| 지우지 않는 곡 | 권리 중단 곡, `DEMO_SEED` 곡, `ACTIVE` revision이 있는 곡, 거절한 revision이 최신이 아닌 곡, 거절한 revision의 길이가 56~60초 밖인 곡 | §5 |
 | 삭제 창구 | package-private 클래스 `AiInputRejections` 하나. 같은 music 패키지의 NSU-63 PR-B가 트랜잭션 밖에서 부른다. 설정 `music.ai-rejection.delete-enabled`(기본 꺼짐) | §6 |
 | 같은 파일 재업로드 | AI가 거절해 지운 파일은 같은 아티스트가 거절 기간(설정값 `music.ai-rejection.period`, 기본 7일) 동안 다시 올릴 수 없다. `409 MUSIC_AUDIO_REJECTED` | §7 |
 | 데이터 | `music.deleted_reason` 칸, CHECK 둘, 실패 revision 부분 인덱스 하나 | §8 |
@@ -124,6 +124,7 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 | `rights_basis = 'DEMO_SEED'` | 시연 시드 곡은 시연 절차(NSU-129)가 관리한다 |
 | `ACTIVE` revision이 있음 | 원본 교체(NSU-103)가 거절된 경우다. 추천에 쓰는 음원이 이미 있다 |
 | 거절한 revision이 곡의 최신 revision(`music.audio_revision`)이 아님 | 그 뒤에 새 원본이 올라왔다. 새 revision의 결과를 따른다 |
+| 거절한 revision의 길이(`duration_micros`)가 56.000~60.000초 밖 | 길이 설정을 넓혔던 때 받은 파일이다. AI의 길이 거절일 수 있어 §3 불변식이 보장되지 않는다. 시작 검사(§12)는 앞으로 받을 파일만 막으므로, 이미 받은 파일은 여기서 막는다(2026-12-03 PR 리뷰 지적 반영) |
 
 - 창구는 어떤 상태의 곡으로 불려도 위 표대로 처리한다. PR-B가 창구를 부르기 전에 거르는 조건(계정 `ACTIVE`, AI 분석 동의, 권리 중단, `DEMO_SEED` 등. PR-B 설계(music_upload/06, NSU-63 브랜치, 미머지) §6)이 있으면, 그 조건에 걸린 곡은 창구에 오지 않고 revision은 PR-B 규칙대로 `PROCESSING`으로 남는다. 그때 표의 `KEPT`는 PR-B의 확인과 창구 사이에 상태가 바뀐 경쟁 경우다. 어느 곡을 창구까지 보낼지는 PR-B 설계가 정한다.
 
@@ -185,11 +186,11 @@ if (signal.deletesSong()) {
 - 결과는 enum 세 값이다. `KEPT`의 이유(설정 꺼짐, 권리 중단 등)는 창구 로그에만 남기고 돌려주지 않는다. PR-B가 이유에 따라 다르게 할 일이 없다.
 - 트랜잭션은 `MusicTransactions.write`를 재사용한다. 다른 트랜잭션 안에서 부르면 `IllegalStateException`이다(ADR 04 §6). 커밋 결과를 알아야 S3 객체를 지울지 정할 수 있기 때문이다.
 - 업로드처럼 트랜잭션 직전에 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
-- 알려진 한계 두 가지는 이 PR에서 고치지 않는다(2026-12-03 사용자 결정, 머지 직후 후속 PR에서 업로드 경로와 함께 고친다. 후속 이슈 번호 미정).
+- 알려진 한계 두 가지는 이 PR에서 고치지 않는다(2026-12-03 사용자 결정, 머지 직후 후속 PR에서 업로드 경로와 함께 고친다. 후속 이슈 NSU-209).
   - 쓰기 허가는 커밋 뒤 객체 삭제까지 마치면 놓는다(ADR 04 §5). 그 S3 호출(상한 `music.storage.api-call-timeout`) 동안은 DB 연결을 놓았어도 허가를 잡는다.
   - 소유자 조회(§5 0단계)는 잠금 대기 상한 전이라 문장 상한 `statement_timeout` 10초(`config/database.properties`)가 묶는다. 스키마 변경이 `music`을 배타 잠그면 최대 10초 DB 연결과 허가 1개를 잡고, 그 실패는 `MUSIC_UPLOAD_UNAVAILABLE`이 아닌 예외로 끝난다. 어느 예외든 "다시 불러도 된다"(위)이므로 PR-B 동작은 같다.
 - `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다. 이 메서드도 잠금 증표 `LockedMusicArtist`를 돌려준다. `MusicTable`의 쓰기와 잠금 안 조회가 증표를 받기 때문이다(ADR 04 §5).
-- 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`). 제목과 아티스트 정보는 넣지 않는다.
+- 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`·`OUT_OF_RANGE`). 제목과 아티스트 정보는 넣지 않는다.
 - 창구가 예외로 끝나면(롤백, 커밋 결과 미상, 허가·잠금 대기 초과) WARN 한 줄을 남긴다: `musicId`, `audioRevision`. 예외 메시지는 넣지 않는다. 결과 줄과 다른 줄이다. 객체가 남았을 수 있는 곡을 운영자가 먼저 보게 한다. 남은 객체를 빠짐없이 찾는 것은 DB 조회다(§12 켜는 조건 5).
 - music의 공개 타입 목록(`domain.RightsBasis` 하나)은 테스트로 고정한다(§14).
 
@@ -333,7 +334,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 창구: 삭제 | `PROCESSING` revision 1인 곡에 `reject` → `DELETED`. revision 1은 `FAILED`, 곡은 `deleted_at`과 `deleted_reason = 'AI_INPUT_REJECTED'`, `audio_revision = 2`, revision 2 행은 없음. 커밋 뒤 원본·이용허락서·등록증을 지운다 |
 | 창구: 설정 꺼짐 | `delete-enabled=false` → `KEPT`. revision은 `FAILED`, 곡은 그대로 |
 | 창구: 해당 없음 | revision이 이미 `FAILED`·`ACTIVE` → `NOT_APPLICABLE`이고 아무것도 바뀌지 않음. 곡이 이미 삭제됨 → `NOT_APPLICABLE`(revision은 `FAILED`가 된다). 없는 곡 → `NOT_APPLICABLE` |
-| 창구: 지우지 않는 곡 | 권리 중단, `DEMO_SEED`, `ACTIVE` revision 있음, 최신이 아닌 revision → 각각 `KEPT`이고 곡은 그대로 |
+| 창구: 지우지 않는 곡 | 권리 중단, `DEMO_SEED`, `ACTIVE` revision 있음, 최신이 아닌 revision, 길이 55.999초·60.001초 revision → 각각 `KEPT`이고 곡은 그대로. 56.000초·60.000초는 지운다 |
 | 창구: 계정 상태 | `ACTIVE`가 아닌 계정의 곡도 `DELETED` |
 | 창구: 트랜잭션 | 다른 트랜잭션 안에서 부르면 `IllegalStateException`이고 아무것도 바뀌지 않음 |
 | 창구: 동시성 | 같은 거절을 두 스레드가 동시에 부르면 하나는 `DELETED`, 하나는 `NOT_APPLICABLE`이고 `audio_revision`은 1만 오른다. 같은 아티스트의 업로드와 동시에 불러도 어느 쪽도 `500`이 아니고 곡 수가 3을 넘지 않는다 |
@@ -343,7 +344,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 업로드 5-1 | 7일 안 같은 파일 → `409 MUSIC_AUDIO_REJECTED`, 곡과 S3 원본이 생기지 않음. 7일 지남(설정을 짧게) → `201`. 다른 아티스트 → `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 곡 3개 중 1곡이 거절 삭제되면 다른 파일 업로드가 `201`. revision 1(A, `FAILED`)과 revision 2(B)가 있는 곡에서 revision 2가 거절 삭제되면 A는 `201`, B는 `409`(테스트가 revision 2 행을 직접 넣는다). 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | DB 제약 | 사유만 있는 행, 삭제 시각만 있는 행, 목록에 없는 사유는 DB가 거절한다 |
 | 공개 타입 | `com.nsu.capstone.music`(하위 패키지 포함)의 public 최상위 타입은 `domain.RightsBasis`뿐이다. `AiInputRejections`도 package-private이다. public 타입을 하나 더하면 실패하는지 변이로 확인한다 |
-| 설정 | `music.ai-rejection.period`가 1일 미만이거나 30일 초과면 서버 시작이 멈춘다(`7`, `PT0.0000001S`, `P200000000D`로 확인). `delete-enabled=true`이고 `music.storage.enabled=false`여도 시작이 멈춘다. `delete-enabled=true`이고 `min-duration` 55초 또는 `max-duration` 61초여도 멈춘다. 꺼져 있으면 그 길이로도 뜬다 |
+| 설정 | `music.ai-rejection.period`가 1일 미만이거나 30일 초과면 서버 시작이 멈춘다(`7`, `PT0.0000001S`, `P200000000D`로 확인). `delete-enabled=true`이고 `music.storage.enabled=false`여도 시작이 멈춘다. `delete-enabled=true`이고 `min-duration` 55초 또는 `max-duration` 61초여도 멈춘다. 꺼져 있으면 그 길이로도 뜬다. `min-duration`이 `max-duration`보다 길면 설정과 상관없이 멈춘다 |
 | S3 삭제 나누기 | 키 1,001개를 지우면 `DeleteObjects`가 1,000개와 1개 두 번 간다. 1,000개 이하는 한 번이다. 한 묶음이 실패하면 그 묶음의 키만 키마다 WARN(스택 없음)이 남고, 예외 스택은 묶음당 한 번이다. 나머지 묶음은 그대로 지운다 |
 
 ## Context
