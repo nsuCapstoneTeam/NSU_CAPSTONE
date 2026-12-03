@@ -4,4 +4,7 @@ package com.nsu.capstone.music;
 interface AudioEmbeddingClient {
 
     RegisterObservation register(RevisionRef ref, VerifiedAudio audio);
+
+    /** profile을 지정한 상태 조회 */
+    StatusObservation status(RevisionRef ref, Sha256 profile);
 }

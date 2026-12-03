@@ -8,20 +8,25 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.time.Duration;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
+@Slf4j
 class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
 
     private static final int MAX_BODY_BYTES = 1024 * 1024;
 
     private final RestClient registerClient;
 
+    private final RestClient statusClient;
+
     HttpAudioEmbeddingClient(String baseUrl, Timeouts register, Timeouts status) {
         this.registerClient = restClient(baseUrl, register);
+        this.statusClient = restClient(baseUrl, status);
     }
 
     @Override
@@ -43,18 +48,51 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
         return false;
     }
 
+    @Override
+    public StatusObservation status(RevisionRef ref, Sha256 profile) {
+        try {
+            return statusClient
+                    .get()
+                    .uri(AiAudioWire.STATUS_PATH, ref.musicId(), ref.audioRevision(), profile.hex())
+                    .exchange((request, response) -> {
+                        int answered = response.getStatusCode().value();
+                        Optional<byte[]> body = boundedBody(response);
+                        logFailure(ref, answered, body);
+                        return AiAudioWire.statusAnswer(answered, body);
+                    });
+        } catch (ResourceAccessException e) {
+            return new StatusObservation.Unknown();
+        }
+    }
+
     private RegisterObservation put(RevisionRef ref, VerifiedAudio audio) {
         return registerClient
                 .put()
                 .uri(AiAudioWire.PATH, ref.musicId())
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(AiAudioWire.registerBody(ref, audio))
-                .exchange((request, response) -> AiAudioWire.registerAnswer(
-                        ref,
-                        audio.getSha256(),
-                        response.getStatusCode().value(),
-                        response.getHeaders(),
-                        boundedBody(response)));
+                .exchange((request, response) -> {
+                    int answered = response.getStatusCode().value();
+                    Optional<byte[]> body = boundedBody(response);
+                    logFailure(ref, answered, body);
+                    return AiAudioWire.registerAnswer(ref, audio.getSha256(), answered, response.getHeaders(), body);
+                });
+    }
+
+    /** 관찰에는 AI의 code가 실리지 않아, 실패 응답은 여기서 남긴다(ADR music_upload/06 §14). */
+    private static void logFailure(RevisionRef ref, int status, Optional<byte[]> body) {
+        if (status < 300) {
+            return;
+        }
+        AiErrorFacts facts = AiAudioWire.errorFacts(status, body);
+        log.info(
+                "AI 음원 서버가 실패 응답을 보냈다. musicId={} audioRevision={} status={} code={} reason={} requestId={}",
+                ref.musicId(),
+                ref.audioRevision(),
+                facts.status(),
+                facts.code(),
+                facts.reason(),
+                facts.requestId());
     }
 
     // shortcut: PR #321 AiMusicSearch와 중복이다, 두 PR 머지 뒤 global로 뺄지 본다

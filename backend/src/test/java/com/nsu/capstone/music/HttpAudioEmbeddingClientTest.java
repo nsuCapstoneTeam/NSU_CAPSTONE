@@ -9,8 +9,11 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** 019 wire와 응답 처리 표(ADR music_upload/06 §8·§13). AI는 로컬 HTTP 대역이다. */
 class HttpAudioEmbeddingClientTest {
@@ -70,10 +73,12 @@ class HttpAudioEmbeddingClientTest {
         ai.answer(200, "<html>ok</html>");
         ai.answer(200, "[]");
         ai.answer(201, "{\"padding\":\"" + "x".repeat(1024 * 1024) + "\"}");
+        ai.answer(200, "{\"state\":\"ready\",\"padding\":\"" + "x".repeat(1024 * 1024) + "\"}");
 
         for (int i = 0; i < 3; i++) {
             assertThat(register()).isEqualTo(new RegisterObservation.SetupFault(AttemptResult.SetupAlert.CONTRACT));
         }
+        assertThat(status()).isEqualTo(new StatusObservation.Unknown());
     }
 
     @Test
@@ -216,6 +221,123 @@ class HttpAudioEmbeddingClientTest {
         assertThat(register(unreachable)).isEqualTo(new RegisterObservation.Unreachable());
         assertThat(register()).isEqualTo(new RegisterObservation.TimedOut());
         assertThat(ai.requests).hasSize(1);
+    }
+
+    @Test
+    void 상태는_revision과_profile을_지정해_조회하고_ready의_원본_SHA를_돌려준다() {
+        ai.answer(200, "{\"state\":\"ready\",\"sourceSha256\":\"" + SOURCE.hex() + "\"}");
+        ai.answer(200, "{\"state\":\"ready\",\"sourceSha256\":\"nope\"}");
+
+        assertThat(status()).isEqualTo(new StatusObservation.Ready(Optional.of(SOURCE)));
+        assertThat(status()).isEqualTo(new StatusObservation.Ready(Optional.empty()));
+        FakeAudioAi.Request sent = ai.requests.getFirst();
+        assertThat(sent.method()).isEqualTo("GET");
+        assertThat(sent.uri().toString())
+                .isEqualTo("/internal/v1/audio-embeddings/" + REF.musicId()
+                        + "?audioRevision=3&generationProfileSha256=" + PROFILE.hex());
+        assertThat(sent.headers().containsKey("X-Request-Id")).isFalse();
+    }
+
+    @Test
+    void 상태의_processing과_deleted를_구분한다() {
+        ai.answer(200, "{\"state\":\"processing\"}");
+        ai.answer(200, "{\"state\":\"deleted\"}");
+
+        assertThat(status()).isEqualTo(new StatusObservation.Processing());
+        assertThat(status()).isEqualTo(new StatusObservation.Tombstoned());
+    }
+
+    @Test
+    void 상태의_failed는_retryable과_failure_kind로_가른다() {
+        String failed = "{\"state\":\"failed\",\"sourceSha256\":\"" + SOURCE.hex() + "\",";
+        ai.answer(
+                200,
+                failed + "\"retryable\":false,\"requestId\":\"req-2\","
+                        + "\"failure\":{\"kind\":\"input\",\"reason\":\"unsupported_format\"}}");
+        ai.answer(200, failed + "\"retryable\":false,\"failure\":{\"kind\":\"internal\"}}");
+        ai.answer(200, failed + "\"retryable\":false}");
+        ai.answer(200, failed + "\"retryable\":true,\"failure\":{\"kind\":\"input\"}}");
+        ai.answer(200, failed + "\"failure\":{\"kind\":\"input\"}}");
+
+        assertThat(status())
+                .isEqualTo(new StatusObservation.InputRejected(
+                        Optional.of(SOURCE), new AiErrorFacts(200, "UNKNOWN", "unsupported_format", "req-2")));
+        assertThat(status()).isEqualTo(new StatusObservation.FailedFinal(Optional.of(SOURCE)));
+        assertThat(status()).isEqualTo(new StatusObservation.FailedFinal(Optional.of(SOURCE)));
+        assertThat(status()).isEqualTo(new StatusObservation.FailedRetryable());
+        // retryable을 말하지 않은 failed는 깨진 본문이다
+        assertThat(status()).isEqualTo(new StatusObservation.Unknown());
+    }
+
+    @Test
+    void 상태_404는_등록한_적_없음이다() {
+        ai.answer(404, "{\"code\":\"NOT_FOUND\"}");
+
+        assertThat(status()).isEqualTo(new StatusObservation.NotRegistered());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "400, BAD_REQUEST",
+        "401, AUTH",
+        "403, AUTH",
+        "413, TOO_LARGE",
+        "415, UNSUPPORTED_MEDIA",
+        "429, UNKNOWN_RESPONSE",
+        "418, UNKNOWN_RESPONSE"
+    })
+    void 상태의_404가_아닌_4xx는_설정_오류다(int status, AttemptResult.SetupAlert label) {
+        ai.answer(status, "{\"state\":\"ready\"}");
+
+        assertThat(status()).isEqualTo(new StatusObservation.SetupFault(label));
+    }
+
+    @Test
+    void 상태_조회의_5xx_timeout_연결_실패_깨진_본문은_알_수_없음이다() {
+        HttpAudioEmbeddingClient impatient = new HttpAudioEmbeddingClient(
+                ai.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofMillis(500)));
+        FakeAudioAi stopped = new FakeAudioAi();
+        stopped.close();
+        HttpAudioEmbeddingClient unreachable = new HttpAudioEmbeddingClient(
+                stopped.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)));
+        ai.answer(500, "{\"state\":\"ready\"}");
+        ai.answer(200, "<html></html>");
+        ai.answer(302, "{\"state\":\"ready\"}");
+        ai.answer(exchange -> sleep(Duration.ofSeconds(2)));
+
+        assertThat(status()).isEqualTo(new StatusObservation.Unknown());
+        assertThat(status()).isEqualTo(new StatusObservation.Unknown());
+        assertThat(status()).isEqualTo(new StatusObservation.Unknown());
+        assertThat(impatient.status(REF, PROFILE)).isEqualTo(new StatusObservation.Unknown());
+        assertThat(unreachable.status(REF, PROFILE)).isEqualTo(new StatusObservation.Unknown());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void 실패_응답은_상태와_패턴을_통과한_code_reason_requestId만_한_줄씩_남긴다(CapturedOutput output) {
+        ai.answer(
+                401,
+                "{\"code\":\"UNAUTHORIZED\",\"reason\":\"bad_key\",\"requestId\":\"req-9\","
+                        + "\"message\":\"secret-message\"}");
+        ai.answer(
+                500,
+                "{\"code\":\"leaked-code\",\"reason\":\"Leaked Reason\",\"requestId\":\"leaked id\","
+                        + "\"message\":\"secret-body\"}");
+
+        register();
+        status();
+
+        String refused = "musicId=" + REF.musicId() + " audioRevision=3 ";
+        assertThat(output.getOut().lines().filter(line -> line.contains(refused)))
+                .satisfiesExactly(
+                        line -> assertThat(line)
+                                .contains("status=401 code=UNAUTHORIZED reason=bad_key requestId=req-9"),
+                        line -> assertThat(line).contains("status=500 code=UNKNOWN reason=UNKNOWN requestId=UNKNOWN"));
+        assertThat(output.getAll()).doesNotContain("secret-message", "secret-body", "leaked", "Leaked");
+    }
+
+    private StatusObservation status() {
+        return client.status(REF, PROFILE);
     }
 
     @Test

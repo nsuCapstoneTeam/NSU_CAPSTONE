@@ -20,6 +20,8 @@ final class AiAudioWire {
 
     static final String PATH = "/internal/v1/audio-embeddings/{musicId}";
 
+    static final String STATUS_PATH = PATH + "?audioRevision={audioRevision}&generationProfileSha256={profile}";
+
     /** 원래 파일 이름은 보내지 않는다 */
     private static final String FILE_NAME = "audio.mp3";
 
@@ -36,6 +38,8 @@ final class AiAudioWire {
     private static final Pattern REASON = Pattern.compile("[a-z0-9_]{1,64}");
 
     private static final Pattern REQUEST_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+
+    private static final Pattern STATE = Pattern.compile("[a-z]{1,32}");
 
     private static final Pattern DELAY_SECONDS = Pattern.compile("[0-9]{1,9}");
 
@@ -144,6 +148,56 @@ final class AiAudioWire {
             case "AUDIO_DELETED" -> new RegisterObservation.Refused(AttemptResult.FailCause.AI_DELETED);
             default -> new RegisterObservation.SetupFault(AttemptResult.SetupAlert.UNKNOWN_RESPONSE);
         };
+    }
+
+    /** 실패 응답에서 로그에 남길 수 있는 값 */
+    static AiErrorFacts errorFacts(int status, Optional<byte[]> body) {
+        JsonNode error = jsonObject(body).orElseGet(MAPPER::createObjectNode);
+        return facts(status, text(error, "code", CODE).orElse(AiErrorFacts.UNKNOWN), error);
+    }
+
+    static StatusObservation statusAnswer(int status, Optional<byte[]> body) {
+        if (status == 404) {
+            return new StatusObservation.NotRegistered();
+        }
+        if (status >= 400 && status < 500) {
+            return new StatusObservation.SetupFault(setupLabel(status));
+        }
+        if (status != 200) {
+            return new StatusObservation.Unknown();
+        }
+        return jsonObject(body).map(AiAudioWire::state).orElseGet(StatusObservation.Unknown::new);
+    }
+
+    private static StatusObservation state(JsonNode root) {
+        return switch (text(root, "state", STATE).orElse(AiErrorFacts.UNKNOWN)) {
+            case "ready" -> new StatusObservation.Ready(sha(root, SOURCE_SHA));
+            case "processing" -> new StatusObservation.Processing();
+            case "deleted" -> new StatusObservation.Tombstoned();
+            case "failed" -> failure(root);
+            default -> new StatusObservation.Unknown();
+        };
+    }
+
+    private static StatusObservation failure(JsonNode root) {
+        Optional<Boolean> retryable = retryable(root);
+        if (retryable.isEmpty()) {
+            return new StatusObservation.Unknown();
+        }
+        if (retryable.get()) {
+            return new StatusObservation.FailedRetryable();
+        }
+        Optional<Sha256> source = sha(root, SOURCE_SHA);
+        JsonNode failure = root.path("failure");
+        if (failure.path("kind").asString("").equals("input")) {
+            AiErrorFacts facts = new AiErrorFacts(
+                    200,
+                    AiErrorFacts.UNKNOWN,
+                    text(failure, "reason", REASON).orElse(AiErrorFacts.UNKNOWN),
+                    text(root, "requestId", REQUEST_ID).orElse(AiErrorFacts.UNKNOWN));
+            return new StatusObservation.InputRejected(source, facts);
+        }
+        return new StatusObservation.FailedFinal(source);
     }
 
     /** 019가 등록 응답 형식을 아직 정하지 않아, 본문에 있는 값만 본다. */
