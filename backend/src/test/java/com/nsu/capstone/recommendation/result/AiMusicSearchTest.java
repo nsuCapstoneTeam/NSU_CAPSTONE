@@ -269,6 +269,30 @@ class AiMusicSearchTest {
         assertThat(rechecks).hasSize(1);
     }
 
+    /** 연결 timeout이 읽기 기한만큼 걸려 돌아와도 연결 실패라 한 번 더 보낸다. */
+    @Test
+    void treatsAConnectFailureAfterTheReadDeadlineAsAFailedConnection() {
+        FakeTicker clock = new FakeTicker();
+        ClientHttpRequestFactory unreachable = (uri, method) -> {
+            clock.advance(Duration.ofSeconds(10));
+            throw new HttpConnectTimeoutException("connect timed out");
+        };
+        AiRetryPolicy policy = new AiRetryPolicy(
+                Duration.ofSeconds(2), Duration.ofSeconds(10), Duration.ofSeconds(25), Duration.ofSeconds(2));
+        search.close();
+        search = new AiMusicSearch(
+                RestClient.builder().requestFactory(unreachable).build(),
+                policy,
+                100,
+                Executors.newVirtualThreadPerTaskExecutor(),
+                clock);
+        List<Duration> rechecks = new ArrayList<>();
+
+        assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> rechecks.add(limit));
+
+        assertThat(rechecks).hasSize(1);
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

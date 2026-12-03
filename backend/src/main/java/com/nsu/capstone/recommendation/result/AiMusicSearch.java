@@ -159,7 +159,7 @@ class AiMusicSearch implements AutoCloseable {
 
     /**
      * 응답 헤더를 받은 뒤의 읽기 timeout은 본문 스트림이 닫혀 I/O 오류나 파싱 실패로 보인다. 그래서 읽기 기한이 지난 뒤의 실패는 읽기
-     * timeout이다.
+     * timeout이다. 원인 사슬로 알 수 있는 연결 실패는 기한과 상관없이 연결 실패다.
      */
     private Attempt send(WireRequest body, List<EligibleMusic> sent) {
         long attemptStartedAt = ticker.nanoTime();
@@ -167,7 +167,7 @@ class AiMusicSearch implements AutoCloseable {
             return exchange(body, sent, attemptStartedAt);
         } catch (ResourceAccessException | JacksonException | InvalidAiResponseException failure) {
             return new Attempt.Failed(
-                    readDeadlinePassed(attemptStartedAt) ? new AiRetryPolicy.Failure.ReadTimedOut() : classify(failure),
+                    classify(failure, attemptStartedAt),
                     NO_AI_CODE,
                     // Jackson 예외의 메시지에는 AI가 보낸 본문 조각이 들어 있어 로그로 넘기지 않는다.
                     failure instanceof JacksonException
@@ -180,7 +180,7 @@ class AiMusicSearch implements AutoCloseable {
         return elapsedSince(attemptStartedAt).compareTo(retryPolicy.readTimeout()) >= 0;
     }
 
-    private static AiRetryPolicy.Failure classify(Throwable failure) {
+    private AiRetryPolicy.Failure classify(Throwable failure, long attemptStartedAt) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             // HttpConnectTimeoutException은 HttpTimeoutException의 하위 타입이라 먼저 본다.
             if (cause instanceof ConnectException || cause instanceof HttpConnectTimeoutException) {
@@ -190,7 +190,9 @@ class AiMusicSearch implements AutoCloseable {
                 return new AiRetryPolicy.Failure.ReadTimedOut();
             }
         }
-        return new AiRetryPolicy.Failure.InvalidResponse();
+        return readDeadlinePassed(attemptStartedAt)
+                ? new AiRetryPolicy.Failure.ReadTimedOut()
+                : new AiRetryPolicy.Failure.InvalidResponse();
     }
 
     /** 상태 코드 오류는 여기서 직접 나눈다. Spring의 기본 오류 처리기는 응답 본문 일부를 예외 메시지에 넣는다. */
