@@ -1021,9 +1021,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 """, artist.getId());
     }
 
-    /** 곡 표 대역에 revision 1이 ACTIVE인 곡 하나를 둔다. */
+    /** 곡 표 대역에 revision 1이 ACTIVE인 곡 하나를 둔다. 추천 곡 행의 외래 키가 가리킬 곡 행은 실제 표에 둔다. */
     private UUID song(User artist, String title) {
-        UUID musicId = uuidV7Generator.generate();
+        UUID musicId = new SongRows(jdbcTemplate, uuidV7Generator).song(artist.getId(), title);
         candidates.put(musicId, new MusicCandidate(musicId, 1, artist.getId(), RightsBasis.DECLARED, false));
         facts.put(
                 musicId,

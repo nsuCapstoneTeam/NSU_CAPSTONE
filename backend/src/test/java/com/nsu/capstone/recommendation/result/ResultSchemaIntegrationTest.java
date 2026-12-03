@@ -97,6 +97,19 @@ class ResultSchemaIntegrationTest extends EventIntegrationTestBase {
                 .hasMessageContaining("ck_recommendation_result_items_music_similarity");
     }
 
+    @Test
+    void rejectsAnItemForASongThatDoesNotExist() throws Exception {
+        UUID resultId = insertHead(UUID.fromString(registeredId(validBody())));
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                        INSERT INTO recommendation_result_items
+                            (result_id, rank, music_id, audio_revision, music_similarity, passed_conditions)
+                        VALUES (?, 1, ?, 1, 50, '{}')
+                        """, resultId, uuidV7Generator.generate()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("recommendation_result_items_music_id_fkey");
+    }
+
     private UUID insertHead(UUID eventId) {
         UUID id = uuidV7Generator.generate();
         jdbcTemplate.update("""

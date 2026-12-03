@@ -10,6 +10,7 @@ import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.domain.Vocal;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
+import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.time.Instant;
@@ -129,8 +130,9 @@ class ResultTableIntegrationTest extends EventIntegrationTestBase {
     }
 
     private RankedMusic ranked(long audioRevision, double similarity) {
-        return new RankedMusic(
-                new EligibleMusic(uuidV7Generator.generate(), audioRevision, uuidV7Generator.generate(), PASSED),
-                similarity);
+        UUID artistId =
+                newUser(UserRole.ARTIST, UUID.randomUUID() + "@example.com").getId();
+        UUID musicId = new SongRows(jdbcTemplate, uuidV7Generator).song(artistId, "곡");
+        return new RankedMusic(new EligibleMusic(musicId, audioRevision, artistId, PASSED), similarity);
     }
 }

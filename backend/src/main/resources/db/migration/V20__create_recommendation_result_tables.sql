@@ -1,5 +1,5 @@
 -- 추천 결과 (API 02 §4, ADR recommendation_generation/00 §9, NSU-63)
--- 새 표 둘만 만든다. events, users를 참조하는 FK는 참조 표에 SHARE ROW EXCLUSIVE 잠금을 잠깐 잡는다.
+-- 새 표 둘만 만든다. events, users, music을 참조하는 FK는 참조 표에 SHARE ROW EXCLUSIVE 잠금을 잠깐 잡는다.
 -- 3초 안에 못 얻으면 마이그레이션을 실패시켜 뒤따르는 요청이 줄을 서지 않게 한다.
 -- 앱을 되돌릴 때는 두 표를 남긴다. 이전 버전은 두 표를 읽거나 쓰지 않는다.
 SET LOCAL lock_timeout = '3s';
@@ -57,7 +57,8 @@ CREATE INDEX idx_recommendation_results_requester ON recommendation_results (req
 CREATE TABLE recommendation_result_items (
     result_id         UUID             NOT NULL REFERENCES recommendation_results (id),
     rank              INTEGER          NOT NULL,
-    music_id          UUID             NOT NULL,
+    -- 곡은 지워도 행이 남는다(deleted_at). 그래서 ON DELETE를 두지 않는다.
+    music_id          UUID             NOT NULL REFERENCES music (id),
     audio_revision    BIGINT           NOT NULL,
     -- 반올림 전 값이다(02 §2.4). NaN과 Infinity도 거절한다.
     music_similarity  DOUBLE PRECISION NOT NULL,
