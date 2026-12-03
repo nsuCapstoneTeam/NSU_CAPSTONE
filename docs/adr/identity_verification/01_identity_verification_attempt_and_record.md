@@ -5,7 +5,7 @@
 - 관련: NSU-105(본인확인), [00 MVP 시연 본인확인](./00_mvp_sandbox_identity_verification.md), 계약 [08 실명 본인확인 API](../../api/08_identity_verification.md), [01 Trust Profile §4.3·§7](../../api/01_trust_profile.md#7-내부-일괄-조회-계약), [04 곡 API §2.2·§3.2](../../api/04_music.md), [가입 약관·발송 한도 §1.6](../../api/signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때), PR #219(NSU-123, 요청 제한 기반), NSU-89(곡 업로드·등록 정보), NSU-127(PRIVATE 열람), NSU-128(댓글), NSU-129(시연 준비)
 - 요구사항: SSOT `AUTH-009`(실명 본인확인은 가입 후 Trust/Verification 책임), `TRUST-142`(v1.18 초안 ③, 팀 확인 전), Linear NSU-105 "작업 범위" 1~9와 AC
   - 시연 서버가 `SANDBOX` 결과의 이름·생년월일·CI를 저장하지 않는 것은 승인본 `AUTH-009`(법적 이름·생년월일·고유 식별값을 식별할 수 있어야 함)와 다르다. 이 차이는 v1.18 초안 ④(팀 확인 전)에 기댄다([ADR 00](./00_mvp_sandbox_identity_verification.md) "곡 업로드"). 운영 단계는 승인본 `AUTH-009`를 그대로 지킨다
-  - `MOCK` 기록에 동의한 팀원의 실명을 암호화해 두는 것("이름", "팀원 실명 동의")은 ④의 단서로 SSOT v1.23 초안(2026-11-20, 팀 확인 전)에 넣었다. 외부 가입자의 실명은 남지 않는다
+  - `MOCK` 기록에 암호화해 두는 이름은 가상 이름이다(2026-12-02 사용자 결정, "Mock 시드 이름"). ④의 단서였던 팀원 실명 저장(SSOT v1.23 초안, 2026-11-20)은 v1.29 초안에서 가상 이름으로 바꾼다(팀 확인 전). 외부 가입자의 실명은 남지 않는다
 - 설계 리뷰 회차, 사람 결정, 범위 밖: 아래 "리뷰 이력과 결정 출처" 절
 
 ---
@@ -33,8 +33,8 @@ ADR 00이 정한 것(제공자, 출처 판정, `SANDBOX` 저장 항목, 요청 �
 | Trust Profile | 포트 `trust.profile.application.VerificationSource`와 합치는 reader `trust.profile.infrastructure.CompositeVerificationReader`(`EmptyVerificationReader` 대체, 01 §7의 합치기 규칙: source마다 한 번, 정렬, 중복 제거, `IDENTITY` 없는 `COPYRIGHT` 버림과 WARN, source 하나가 실패하면 전체 실패)는 NSU-37이 먼저 만들고 소유한다(2026-11-17 지휘 세션 결정, [external_links/00](../external_links/00_external_account_links.md) "Trust Profile 연결"). NSU-105는 그 포트를 구현하는 `IDENTITY` source 하나(이 모듈의 package-private 클래스)만 더한다. `VerificationType.IDENTITY`(첫 상수), 기존 Trust Profile 시험 고정값 정리, `EmptyVerificationReader` 삭제와 `lombok-style-files.txt` 정리도 NSU-37이 한다(2026-11-17 지휘 세션 결정). `IDENTITY`를 주는 source는 계정 상태로 거르지 않는다(누구의 프로필을 볼 수 있는지는 01 §2·§3, 일괄 조회는 상태로 거르지 않음 01 §7). `VERIFIED_ARTIST`는 `ACTIVE`만 본다 |
 | 계정 상태 | 시작·완료에서 계정이 `ACTIVE`가 아니면 `403 ACCESS_DENIED`(04 검사 2와 같은 판정). JWT에 상태가 없어 DB에서 읽는다 |
 | 제공자 | 제공자 포트 뒤에 PortOne 구현과 Mock 구현을 둔다(Linear 작업 범위 1). PortOne 구현만 운영 코드(`src/main`)에 있다. Mock 제공자는 Gradle 소스 세트 `seed`(`src/seed/java`, 패키지는 같다)에만 두어 서버 jar에 들어가지 않는다. `test` 소스 세트는 `seed` 출력을 classpath에 더해 같은 Mock을 쓴다 |
-| Mock 시드 | `seed` 소스 세트로 서버 jar와 다른 시드 jar를 **서버와 같은 빌드(같은 커밋)**에서 만든다. 시드는 서블릿 컨텍스트를 `server.port=-1`로 띄운다(HTTP 포트를 열지 않고, 서블릿 전용 보안 설정 `SecurityConfig`를 그대로 쓴다). 그리고 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나간다. 그래서 기록을 쓰는 길이 하나다. 시드에서는 Flyway를 끈다(`spring.flyway.enabled=false`). 이 값과 `server.port=-1`, `management.server.port=-1`(actuator가 관리 포트를 따로 열지 않게)은 명령행 인수로 준다. 기본 속성으로 주면 설정 파일의 `spring.flyway.enabled=true`와 환경 변수 `SERVER_PORT`가 이겨 효력이 없다(`backend-verify` F-1, 2026-11-20). 스키마는 같은 버전의 서버가 이미 올렸어야 하고 시드는 스키마를 바꾸지 않는다. 시드는 개발 PC가 아니라 **시연 서버 안에서** 서버와 같은 secret 환경으로 돌린다. DB·Redis 접속 정보와 이름 암호화 키가 서버 밖으로 나오지 않게 하기 위해서다. 실행자는 NSU-129 담당(김동엽)이다(2026-11-17 사용자 결정). 시드는 대상 이메일과 팀원 이름을 표준입력으로만 받는다. 시드는 완료 뒤 저장된 기록이 `MOCK`이고 이번 시도의 ID일 때만 성공(종료 코드 0)으로 끝난다. 두 가지 모두 PR #245 강석윤 님 리뷰(2026-11-21)로 정했다(아래 "Mock 시드는 시연 서버 환경에서…"). 시드는 예약 작업(`@Scheduled`)을 하나도 등록하지 않는다(`app.scheduling.enabled=false`도 명령행 인수로 고정, 남아 있으면 종료 코드 5). PR #245 강석윤 님 리뷰(2026-11-22)로 정했다 |
-| 팀원 실명 동의 | `MOCK` 기록의 이름은 등록부 대조에 쓸 팀원의 실명이다. 그 팀원에게 "등록곡 사용"(ADR 00)에 더해 "실명을 암호화해 시연 DB에 초기화 날짜까지 저장"하는 데 동의를 다시 받는다(2026-11-17 사용자 결정). 동의받기는 NSU-129가 한다 |
+| Mock 시드 | `seed` 소스 세트로 서버 jar와 다른 시드 jar를 **서버와 같은 빌드(같은 커밋)**에서 만든다. 시드는 서블릿 컨텍스트를 `server.port=-1`로 띄운다(HTTP 포트를 열지 않고, 서블릿 전용 보안 설정 `SecurityConfig`를 그대로 쓴다). 그리고 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나간다. 그래서 기록을 쓰는 길이 하나다. 시드에서는 Flyway를 끈다(`spring.flyway.enabled=false`). 이 값과 `server.port=-1`, `management.server.port=-1`(actuator가 관리 포트를 따로 열지 않게)은 명령행 인수로 준다. 기본 속성으로 주면 설정 파일의 `spring.flyway.enabled=true`와 환경 변수 `SERVER_PORT`가 이겨 효력이 없다(`backend-verify` F-1, 2026-11-20). 스키마는 같은 버전의 서버가 이미 올렸어야 하고 시드는 스키마를 바꾸지 않는다. 시드는 개발 PC가 아니라 **시연 서버 안에서** 서버와 같은 secret 환경으로 돌린다. DB·Redis 접속 정보와 이름 암호화 키가 서버 밖으로 나오지 않게 하기 위해서다. 실행자는 NSU-129 담당(김동엽)이다(2026-11-17 사용자 결정). 시드는 대상 이메일과 Mock 이름을 표준입력으로만 받는다. 시드는 완료 뒤 저장된 기록이 `MOCK`이고 이번 시도의 ID일 때만 성공(종료 코드 0)으로 끝난다. 두 가지 모두 PR #245 강석윤 님 리뷰(2026-11-21)로 정했다(아래 "Mock 시드는 시연 서버 환경에서…"). 시드는 예약 작업(`@Scheduled`)을 하나도 등록하지 않는다(`app.scheduling.enabled=false`도 명령행 인수로 고정, 남아 있으면 종료 코드 5). PR #245 강석윤 님 리뷰(2026-11-22)로 정했다 |
+| Mock 시드 이름 | `MOCK` 기록의 이름은 시연용 가상 등록부의 저작자·권리자와 같은 가상 이름이다. 실제 사람의 이름이 아니므로 실명 저장 동의가 필요 없다(2026-12-02 사용자 결정. 2026-11-17의 팀원 실명 저장·재동의 결정을 대체한다). 저장 방식(암호화)은 바꾸지 않는다 |
 | 이름 암호화 키 | 시연 서버를 AWS에 올리면 `IDENTITY_NAME_ENCRYPTION_KEY`를 포함한 비밀 값은 AWS Systems Manager Parameter Store 표준 등급(SecureString, AWS 관리 키, 무료)에 모은다. 그 전의 로컬 개발은 각자 환경 변수(IntelliJ 실행 설정 등)로 둔다. 어느 쪽이든 저장소·문서·Slack·로그에 적지 않는다. 초기화 runbook(NSU-129)에 이 키 삭제를 넣는다. 키를 지우면 백업에 남은 암호문도 읽을 수 없다. 시연 서버의 최종 위치는 NSU-129에서 확정한다(AWS 전제). 2026-11-17 사용자 결정(강석윤 님 의견 반영: AWS 도입 전에는 각자, 도입 뒤에는 모아서 관리) |
 | 환경 | `app.environment` 하나가 환경 값의 유일한 출처다(값은 `DEMO` 하나, 기본값 없음). 공개 쓰기 필터(NSU-158)도 이 값을 읽는다. PR #219가 머지된(2026-11-18) 뒤 이 PR(#245)에서 `ConfiguredRequiredTermsPolicy`(강석윤 님 파일)가 Spring 프로필 `demo` 대신 이 값을 읽게 고쳤다(2026-11-17 지휘 세션 확정: 최종 사용자 경험 차이가 없어 권장안). 서버는 `DEMO`에서만 뜨므로(ADR 00) 로컬 개발을 포함한 모든 서버에서 시연 약관 4개가 필수가 되고, #219의 "기본 환경 2종"은 없어진다. 함께 바뀌는 #219 쪽 파일: 계약 `signup-terms-and-send-limits.md` §1.1(기본 환경 문장)·§3(약관 테스트 기준 두 행), `backend/README.md` 약관 설명, `TestcontainersConfiguration`, `SignupTestTerms`, `DemoSignupTermsIntegrationTest`. `DEMO`가 아닌 약관 집합은 운영 단계 ADR이 운영 환경을 정할 때 다시 둔다 |
 | 요청 제한 | PR #219의 `RedisPublicRequestLimitStore`를 다시 쓴다. 비공개 `reserve`가 미리 만든 키 조각을 받게 바꾸고, 계정 단위 공개 메서드 하나를 더한다(kind `identity-verification`, 계정 UUID 원문). NSU-105 PR에서 그 파일의 기존 스타일대로 고쳤다(2026-11-17 확정: 사용자 경험 차이가 없어 권장안을 택함). 시작·완료 서비스가 역할·형식 검사 다음에 부른다. 보안 필터로 두지 않는다 |
@@ -136,7 +136,8 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | 결정 | 누가·언제 |
 |---|---|
 | NSU-105는 백엔드만 하고, 화면은 NSU-149(이성범 님)로 | 사용자, 2026-11-17 |
-| 등록부 대조용 팀원의 실명을 암호화해 초기화 날짜까지 저장하고 동의를 다시 받는다(NSU-129) | 사용자, 2026-11-17 |
+| 등록부 대조용 팀원의 실명을 암호화해 초기화 날짜까지 저장하고 동의를 다시 받는다(NSU-129). 2026-12-02에 대체 | 사용자, 2026-11-17 |
+| 등록부 대조용 Mock 이름은 가상 이름이다. 팀원 실명 저장과 재동의는 하지 않는다 | 사용자, 2026-12-02 |
 | 비밀 값 보관: AWS 도입 뒤 Parameter Store 표준 등급, 그 전 로컬은 각자 환경 변수. KMS·Secrets Manager·Vault 안 씀. 초기화 때 키 삭제 | 사용자, 2026-11-17(강석윤 님 의견 반영) |
 | Mock 시드는 시연 서버 안에서, 실행자는 NSU-129 담당(김동엽) | 사용자, 2026-11-17 |
 | 환경 값을 `app.environment` 하나로, #219의 약관 정책·계약·README·테스트를 맞춤 | 지휘 세션, 2026-11-17(최종 사용자 경험 차이 없음 → 권장안). 강석윤 님 확인은 2026-11-18 Slack `#dev` 공지와 PR #245 리뷰어 지정으로 요청하고, 그 PR의 승인이나 댓글을 머지 전 확인 기록으로 남긴다(2026-11-18 지휘 세션 승인) |
@@ -314,7 +315,7 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | 구현량 | `seed` 소스 세트와 시드 jar 작업 | Gradle 작업 하나 | 실행 옵션 분기와 막는 검사 |
 
 - 시드는 서블릿 컨텍스트로 띄운다. `SecurityConfig`는 `@EnableWebSecurity` 없이 `HttpSecurity`를 주입받고, Spring Boot는 그 빈을 서블릿 웹 자동 설정에서만 만든다. 웹 없는 컨텍스트(`web-application-type=none`)로 띄우면 기동이 실패한다. `server.port=-1`이면 웹 컨텍스트는 만들되 포트는 열지 않는다.
-- 대상 이메일과 팀원 실명은 표준입력으로만 받는다. 터미널에서는 프롬프트에 입력하고 이름은 화면에 보이지 않는다. 컨테이너로 돌리면 `docker run -it --rm`으로 터미널을 붙여 같은 프롬프트에 입력한다. 다른 길은 모두 값이 평문으로 남아, 동의받은 범위("암호화해 시연 DB에 초기화 날짜까지")를 넘긴다.
+- 대상 이메일과 이름은 표준입력으로만 받는다. 터미널에서는 프롬프트에 입력하고 이름은 화면에 보이지 않는다. 컨테이너로 돌리면 `docker run -it --rm`으로 터미널을 붙여 같은 프롬프트에 입력한다. 다른 길은 모두 값이 평문으로 남는다. 시연 이름은 가상 값(2026-12-02)이지만 시드의 입력 방식은 바꾸지 않는다.
   - 명령행 인수: 프로세스 목록
   - 환경 변수: 프로세스 환경(`/proc/<pid>/environ`)과 컨테이너 설정(`docker run -e`는 변수 이름만 적어도 `이름=값`으로 저장한다)
   - 명령줄이나 파일에 적은 값: 셸 기록이나 그 파일
@@ -366,12 +367,13 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 - 한 회원의 서로 다른 두 시도가 동시에 성공하면 두 시도 모두 `VERIFIED`가 되고 기록은 먼저 들어간 시도 하나만 가리킨다. 다른 시도의 완료도 `200`이다. 기록이 회원당 하나라는 불변식은 DB 유일성이 지키므로, 기록이 가리키지 않는 `VERIFIED` 시도는 감사용 흔적일 뿐 권한에 쓰이지 않는다.
 - 회원 탈퇴(NSU-167)는 `users` 행을 지우지 않고 `status`를 `WITHDRAWN`으로 바꾼다(V2 `ck_users_status`). 그래서 탈퇴해도 두 테이블의 행은 남는다.
   - 탈퇴 때 두 테이블을 언제, 어떻게 파기할지는 NSU-167이 "표마다 파기 방법과 시점"에서 정한다. NSU-105는 정하지 않는다. NSU-119(PR #254)가 아티스트 프로필에 쓴 상태 트리거(`WITHDRAWN`으로 바뀌는 UPDATE에서 행을 지움)를 같은 방식으로 쓸 수 있다.
-  - 정할 때 볼 것: `MOCK` 기록에는 암호화한 실명이 있다. NSU-89 뒤에는 등록정보 일치 기록이 이 기록을 FK로 가리키므로, 기록을 지우려면 그쪽을 먼저 다뤄야 한다.
+  - 정할 때 볼 것: `MOCK` 기록에는 암호화한 이름(시연은 가상 이름)이 있다. NSU-89 뒤에는 등록정보 일치 기록이 이 기록을 FK로 가리키므로, 기록을 지우려면 그쪽을 먼저 다뤄야 한다.
   - `users` 행을 직접 지우는 경우(운영자 SQL 등)에는 두 테이블의 행을 먼저 지워야 한다(FK에 `ON DELETE`가 없다, V7 관례).
 - 기본값 없는 새 설정: `APP_ENVIRONMENT`, `IDENTITY_VERIFICATION_PROVIDER`, `PORTONE_API_SECRET`, `PORTONE_STORE_ID`, `PORTONE_CHANNEL_KEY`, `PORTONE_TEST_CHANNEL_PG_PROVIDER`, `PORTONE_TEST_CHANNEL_PG_MERCHANT_ID`, `IDENTITY_NAME_ENCRYPTION_KEY`. 시연 서버 배포 설정(NSU-129)에 넣는다. 시드 jar의 대상 이메일과 이름은 서버 설정이 아니라 시드를 돌릴 때마다 표준입력으로 주는 값이다(`backend/README.md` "Mock 본인확인 시드 jar").
 - NSU-146(구조화 로그, PR #231) 머지 뒤 이 이슈의 개인정보 이름을 로그 정적 검사 S2 이름 목록에 더했다: `ci`, `di`, `gender`, `customer`(`verifiedCustomer`·`requestedCustomer`), `rawresponse`(`pgRawResponse`), `realname`, `fullname`, `identityname`(NSU-146 ADR logging/00이 새 개인정보를 다루는 이슈에 맡긴 일). `name`·`response`는 기존 코드를 넓게 깨므로 넣지 않았다. 그 빈틈(예: 이름 값을 `name()`으로 꺼내 로그에 넘김)은 배포 인코더의 출력 바이트에 가짜 실명·CI가 없는지 보는 시험이 지킨다.
 - AC "PortOne 테스트 채널로 본인확인 창을 띄우고, 서버 재조회로 결과를 저장한다"는 화면이 있어야 끝난다. 그래서 둘로 나눈다(2026-11-18 Linear NSU-105 작업 범위 10번과 NSU-149에 반영). NSU-105는 커밋하지 않는 로컬 확인 페이지로 KCP 테스트 창을 한 번 띄워, 서버 재조회와 `SANDBOX` 저장까지 실제 PortOne으로 확인한다(구현 0단계와 마지막 확인). NSU-149는 마이페이지에서 창을 띄우고 완료 API로 본인확인을 마치는 것(데스크톱·모바일)을 확인한다.
-- NSU-129에 넘길 일: 팀원 실명 저장 동의 다시 받기, 이름 암호화 키를 시연 서버 secret 저장소에 두기, 초기화 runbook에 키 폐기 넣기, 시연 서버 안에서 시드 jar 돌리기, 새 설정 값(위 "기본값 없는 새 설정")을 시연 서버 배포 설정에 넣기.
+- NSU-129에 넘길 일: 이름 암호화 키를 시연 서버 secret 저장소에 두기, 초기화 runbook에 키 폐기 넣기, 시연 서버 안에서 시드 jar 돌리기, 새 설정 값(위 "기본값 없는 새 설정")을 시연 서버 배포 설정에 넣기.
+  - 2026-12-02 갱신: 배포 설정을 만들고 적용하는 일은 NSU-151·NSU-152, 확인은 NSU-152·NSU-153이 한다. NSU-129는 [시연 배포 요구사항](../../runbook/demo_deployment.md)을 관리한다. 이 목록의 설정·배포 항목에서 "NSU-129"라고 적은 곳도 같다.
 - `backend/build.gradle`에 `seed` 소스 세트와 시드 jar 작업이 생긴다. `test`가 `seed` 출력을 쓴다. 시드 jar는 서버 jar와 같은 빌드에서 나온다.
 - PortOne 비밀 값·채널 설정 오류는 서버 기동으로 잡지 않는다(기동이 PortOne에 기대지 않게 한다). NSU-129 배포 체크리스트에 두 가지를 넣는다. 첫째, 배포 직후 임의의 32자 ID로 PortOne 단건 조회를 한 번 해서 `404`면 비밀 값이 맞고 `401`·`403`이면 틀렸다. 둘째, 배포 뒤 리허설에서 KCP 테스트 본인확인 한 건으로 `pgProvider`·`pgMerchantId`·채널 키를 확인한다. 실행 중의 같은 오류는 `ERROR` 로그로 남는다.
 - PR #219의 `backend/scripts/reset_signup_limits.py` `KINDS`에 `identity-verification`을 더했다. 설정을 고친 뒤 운영자가 한 계정의 요청 제한을 풀 수 있게 하기 위해서다(그 파일 스타일대로).
