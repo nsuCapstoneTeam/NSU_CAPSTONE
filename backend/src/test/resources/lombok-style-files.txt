@@ -284,7 +284,6 @@ src/main/java/com/nsu/capstone/recommendation/result/CurrentFacts.java
 src/main/java/com/nsu/capstone/recommendation/result/RecommendationView.java
 src/main/java/com/nsu/capstone/recommendation/result/ReasonTemplates.java
 src/main/java/com/nsu/capstone/recommendation/result/AiSearchProperties.java
-src/main/java/com/nsu/capstone/recommendation/result/AiMusicSearch.java
 src/main/java/com/nsu/capstone/recommendation/result/SearchQuery.java
 src/main/java/com/nsu/capstone/recommendation/result/RecommendationAiConfig.java
 src/main/java/com/nsu/capstone/recommendation/result/MappingGate.java
