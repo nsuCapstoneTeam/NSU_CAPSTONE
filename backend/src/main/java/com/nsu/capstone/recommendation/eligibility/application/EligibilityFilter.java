@@ -38,6 +38,8 @@ public class EligibilityFilter {
 
     private static final String PASSED_METER = "eligibility.passed";
     private static final String REJECTED_METER = "eligibility.rejected";
+    private static final List<EligibilityCondition> ACCOUNT_AND_COPYRIGHT =
+            List.of(EligibilityCondition.ACCOUNT_ACTIVE, EligibilityCondition.COPYRIGHT_SATISFIED);
 
     private final ArtistAccountReader accountReader;
     private final ArtistProfileReader profileReader;
@@ -114,10 +116,7 @@ public class EligibilityFilter {
     public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates) {
         List<EligibleMusic> eligible = withProfile(filterAccountAndCopyright(candidates)).stream()
                 .map(music -> new EligibleMusic(
-                        music.musicId(),
-                        music.audioRevision(),
-                        music.artistId(),
-                        List.of(EligibilityCondition.ACCOUNT_ACTIVE, EligibilityCondition.COPYRIGHT_SATISFIED)))
+                        music.musicId(), music.audioRevision(), music.artistId(), ACCOUNT_AND_COPYRIGHT))
                 .toList();
         log.info("행사 없는 Eligibility 판정을 마쳤다: 후보 {}곡, 통과 {}곡", candidates.size(), eligible.size());
         return eligible;
@@ -178,9 +177,8 @@ public class EligibilityFilter {
     }
 
     private static List<EligibilityCondition> passedConditions(EligibilityInput event) {
-        List<EligibilityCondition> passed = new ArrayList<>(List.of(
-                EligibilityCondition.ACCOUNT_ACTIVE,
-                EligibilityCondition.COPYRIGHT_SATISFIED,
+        List<EligibilityCondition> passed = new ArrayList<>(ACCOUNT_AND_COPYRIGHT);
+        passed.addAll(List.of(
                 EligibilityCondition.SCHEDULE_AVAILABLE,
                 EligibilityCondition.REGION_REACHABLE,
                 EligibilityCondition.BUDGET_WITHIN_RANGE));
