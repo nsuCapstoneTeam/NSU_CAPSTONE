@@ -73,6 +73,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -482,14 +483,18 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     /** 커밋 명령이 실패하면 저장됐는지 모른다. 그동안 다음 생성이 AI를 다시 부르지 않게 잠금을 풀지 않는다(02 §5.1). */
-    @Test
-    void keepsTheLockWhenTheOutcomeOfTheCommitIsUnknown() throws Exception {
+    @ParameterizedTest(name = "커밋이 Error로 죽음 = {0}")
+    @ValueSource(booleans = {false, true})
+    void keepsTheLockWhenTheOutcomeOfTheCommitIsUnknown(boolean dies) throws Exception {
         String eventId = registeredId(validBody());
         UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
         openTheMappingGate();
         String body = ranking(Map.entry(musicId, 90.0));
         AI.reply(exchange -> {
             commits.beforeNextWrite(() -> {
+                if (dies) {
+                    throw new Error("커밋 중 Error를 흉내 낸다");
+                }
                 throw new IllegalStateException("커밋 실패를 흉내 낸다");
             });
             FakeAiServer.write(exchange, 200, body);

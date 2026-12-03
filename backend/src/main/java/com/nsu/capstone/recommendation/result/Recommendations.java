@@ -169,7 +169,7 @@ class Recommendations {
                 callbackReturned.set(true);
                 return outcome;
             });
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | Error failure) {
             // 콜백이 끝난 뒤의 실패는 커밋 단계의 실패다. 저장됐을 수 있어 만료까지 다음 생성을 막는다(02 §5.1).
             if (callbackReturned.get()) {
                 lock.keepUntilExpiry();
