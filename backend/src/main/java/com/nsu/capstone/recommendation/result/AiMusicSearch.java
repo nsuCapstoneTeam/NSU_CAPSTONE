@@ -52,7 +52,7 @@ class AiMusicSearch implements AutoCloseable {
     // shortcut: 100곡 응답은 수십 KB라 넉넉한 상수다, 응답의 details에 값이 생기면 다시 본다.
     private static final int MAX_BODY_BYTES = 1024 * 1024;
 
-    private static final JsonMapper RANKING_MAPPER = JsonMapper.builder()
+    private static final JsonMapper STRICT_MAPPER = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .build();
 
@@ -310,12 +310,16 @@ class AiMusicSearch implements AutoCloseable {
     }
 
     /**
-     * 오류 본문에서 retryable과 code만 읽는다. 본문을 읽을 수 없거나 retryable이 boolean이 아니면 retryable은 없는 것(null)이다. 읽기 기한이
-     * 지난 뒤에 읽을 수 없으면 읽기 timeout이다. code는 로그에 남기므로 정해진 모양만 받는다.
+     * 오류 본문에서 retryable과 code만 읽는다. 한 객체에 같은 키가 두 번 있으면 다시 보내지 않는다. 본문을 읽을 수 없거나 retryable이
+     * boolean이 아니면 retryable은 없는 것(null)이다. 읽기 기한이 지난 뒤에 읽을 수 없으면 읽기 timeout이다. code는 로그에 남기므로 정해진
+     * 모양만 받는다.
      */
     private ErrorBody errorBody(byte[] body, long attemptStartedAt) {
         try {
             JsonNode root = JsonMapper.shared().readTree(body);
+            if (repeatsAKey(body)) {
+                return new ErrorBody(false, "UNKNOWN");
+            }
             JsonNode retryable = root.get("retryable");
             JsonNode code = root.get("code");
             return new ErrorBody(
@@ -330,6 +334,16 @@ class AiMusicSearch implements AutoCloseable {
                 throw unreadable;
             }
             return new ErrorBody(null, "UNKNOWN");
+        }
+    }
+
+    /** 이미 읽힌 본문을 엄격한 읽기만 거절하면 한 객체에 같은 키가 두 번 있는 것이다. */
+    private static boolean repeatsAKey(byte[] body) {
+        try {
+            STRICT_MAPPER.readTree(body);
+            return false;
+        } catch (JacksonException repeated) {
+            return true;
         }
     }
 
@@ -354,7 +368,7 @@ class AiMusicSearch implements AutoCloseable {
 
     /** 필수 키가 없거나 타입이 다르면 계약 위반이다. Jackson의 기본 변환은 문자열 "3"도 숫자로 읽으므로 타입을 직접 확인한다. */
     private static WireResponse parse(byte[] body) {
-        JsonNode root = RANKING_MAPPER.readTree(body);
+        JsonNode root = STRICT_MAPPER.readTree(body);
         List<WireResult> results = new ArrayList<>();
         for (JsonNode result : require(root.get("results"), JsonNode::isArray)) {
             results.add(new WireResult(

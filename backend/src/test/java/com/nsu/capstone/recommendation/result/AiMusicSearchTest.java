@@ -215,6 +215,25 @@ class AiMusicSearchTest {
         assertThat(ai.requests()).hasSize(sends);
     }
 
+    /** 뒤 값이 앞 값을 덮으면 {@code retryable = false}가 사라질 수 있어 다시 보낼지 정할 수 없다(ADR recommendation_generation/00 §7.2). */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    500 | {"code":"MODEL_BUSY","retryable":false,"retryable":true}
+                    503 | {"code":"MODEL_BUSY","retryable":false,"retryable":true}
+                    503 | {"code":"MODEL_BUSY","code":"MODEL_BUSY"}
+                    503 | {"code":"MODEL_BUSY","detail":{"name":1,"name":2}}
+                    """)
+    void doesNotResendAnErrorWhoseBodyRepeatsAKey(int status, String errorBody) {
+        ai.respond(status, errorBody);
+        ai.respond(200, ranking(first, second));
+
+        List<ILoggingEvent> events = logsOf(() -> assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+
+        assertThat(ai.requests()).hasSize(1);
+        assertThat(events.getFirst().getFormattedMessage())
+                .isEqualTo("AI 곡 검색 시도에 실패했다: 시도 1, 결과 HTTP " + status + ", AI code UNKNOWN");
+    }
+
     @Test
     void reportsATimeoutWithoutResendingWhenNoResponseArrivesInTime() {
         ai.reply(exchange -> FakeAiServer.stall());
