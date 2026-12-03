@@ -255,11 +255,14 @@ class AudioRegistrationTable {
                 .update();
     }
 
-    /** revision이 FAILED가 된 트랜잭션에서 부른다. {@link #lockOwned}로 잠근 행만 바꾼다. */
+    /**
+     * revision이 FAILED가 된 트랜잭션에서 부른다. {@link #lockOwned}로 잠근 행만 바꾼다. 다시 만질 일이 없는 행이라 다음 시각을
+     * 오지 않게 두어, profile이 남은 행이 통지 대기 조회 범위에 쌓이지 않게 한다.
+     */
     void markFailed(ClaimedRevision claimed) {
         jdbc.sql("""
                 UPDATE music_audio_registrations
-                SET lease_token = NULL, lease_until = NULL, ai_busy_until = NULL, next_attempt_at = now(),
+                SET lease_token = NULL, lease_until = NULL, ai_busy_until = NULL, next_attempt_at = 'infinity',
                     updated_at = now()
                 WHERE music_id = :musicId AND audio_revision = :audioRevision
                 """)

@@ -153,6 +153,16 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void FAILED가_된_곡의_시도_행은_다시_고를_시각이_오지_않아_통지_조회_범위에서_빠진다() {
+        ClaimedRevision claimed = claim();
+        setAttempt("generation_profile_sha256 = decode(repeat('ee', 32), 'hex')");
+
+        transitions.fail(claimed);
+
+        assertThat(attempt()).containsEntry("due", false);
+    }
+
+    @Test
     void 지운_곡의_전이는_상태를_두고_점유만_푼다() {
         ClaimedRevision claimed = claim();
         setAttempt("attempts = 2");
