@@ -607,7 +607,7 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 
 ## Consequences
 
-- 의존성: `org.apache.tika:tika-core`(버전 고정), `software.amazon.awssdk:s3`, 테스트 `org.testcontainers:localstack`. `backend/build.gradle`은 강석윤 님 파일이라 PR 특이사항이다.
+- 의존성: `org.apache.tika:tika-core`(버전 고정), `software.amazon.awssdk:s3`(`netty-nio-client` 제외), 테스트 `org.testcontainers:localstack`. 동기 `S3Client`만 쓰므로 비동기 HTTP 클라이언트를 뺀다. 빼지 않으면 그 클라이언트가 끌어오는 `netty-transport-classes-epoll` 때문에 Linux에서 Lettuce가 시작할 때 epoll을 시험하며 JVM의 네이티브 접근 경고(JSON이 아닌 줄)를 stdout·stderr에 찍어, 로그 수집 전제(logging/00)와 `LogStartupPrivacyTest`가 깨진다(2026-12-03 CI). JVM 옵션(`--enable-native-access`)이나 Lettuce epoll 끄기로 막는 안은 배포 설정을 늘리고 쓰지 않는 코드를 남겨 쓰지 않는다. `backend/build.gradle`은 강석윤 님 파일이라 PR 특이사항이다.
 - `GlobalExceptionHandler`(강석윤 님 파일)는 고치지 않는다.
 - 공유 파일 최소 변경: `ErrorCode`(`COPYRIGHT_REGISTRATION_BUSY`와 곡 코드들. NSU-128이 더하는 `IDENTITY_VERIFICATION_REQUIRED`는 NSU-128 머지 뒤 main을 merge해 쓰고 다시 더하지 않는다), `SecurityConfig`(업로드 두 경로의 ARTIST 규칙), `RequestBodyLimitFilter`(§7.2), `RequestBudget`·`config/user-request-limit.properties`(`MUSIC`), `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, `config/web.properties`·`config/logging.properties`(§7.1), `00_conventions.md`. 바뀐 파일마다 최초 작성자를 PR 요청 때 확인한다.
 - 업로드 경로 밖의 multipart가 `415`로 바뀐다(§7.2). 정상 클라이언트에는 영향이 없다.
