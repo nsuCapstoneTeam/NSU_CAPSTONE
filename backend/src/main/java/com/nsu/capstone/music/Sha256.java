@@ -19,6 +19,10 @@ record Sha256(String hex) {
         return new Sha256(HexFormat.of().formatHex(digest.digest()));
     }
 
+    static Sha256 of(byte[] content) {
+        return new Sha256(HexFormat.of().formatHex(newDigest().digest(content)));
+    }
+
     private static MessageDigest newDigest() {
         try {
             return MessageDigest.getInstance("SHA-256");

@@ -399,3 +399,6 @@ src/main/java/com/nsu/capstone/music/ClaimedRevision.java
 src/main/java/com/nsu/capstone/music/RegistrationSendGate.java
 src/main/java/com/nsu/capstone/music/RevisionRef.java
 src/main/java/com/nsu/capstone/music/RevisionTransitions.java
+src/main/java/com/nsu/capstone/music/AiRegistrationProperties.java
+src/main/java/com/nsu/capstone/music/SourceRead.java
+src/main/java/com/nsu/capstone/music/VerifiedAudio.java

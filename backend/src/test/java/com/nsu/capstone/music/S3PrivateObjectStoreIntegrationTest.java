@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.io.ByteArrayInputStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
@@ -49,7 +50,7 @@ class S3PrivateObjectStoreIntegrationTest {
                 .forcePathStyle(true)
                 .build();
         s3.createBucket(bucket -> bucket.bucket(BUCKET));
-        store = new S3PrivateObjectStore(s3, BUCKET);
+        store = new S3PrivateObjectStore(s3, BUCKET, Duration.ofSeconds(30));
     }
 
     @AfterAll
@@ -145,9 +146,36 @@ class S3PrivateObjectStoreIntegrationTest {
 
     @Test
     void 지울_키가_없으면_S3를_부르지_않는다() {
-        S3PrivateObjectStore missingBucket = new S3PrivateObjectStore(s3, "nsu89-" + UUID.randomUUID());
+        S3PrivateObjectStore missingBucket =
+                new S3PrivateObjectStore(s3, "nsu89-" + UUID.randomUUID(), Duration.ofSeconds(30));
 
         assertThatCode(() -> missingBucket.delete(List.of())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void 저장한_원본을_기록된_크기만큼_읽는다() {
+        byte[] content = "original".getBytes(UTF_8);
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        store.put(key, file(content), "audio/mpeg");
+
+        assertThat(store.read(key, content.length))
+                .isInstanceOfSatisfying(
+                        SourceRead.Bytes.class,
+                        read -> assertThat(read.content()).isEqualTo(content));
+    }
+
+    @Test
+    void 기록된_크기보다_큰_원본은_Oversized다() {
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        store.put(key, file("original".getBytes(UTF_8)), "audio/mpeg");
+
+        assertThat(store.read(key, "original".length() - 1)).isEqualTo(new SourceRead.Oversized());
+    }
+
+    @Test
+    void 없는_키는_Unavailable이다() {
+        assertThat(store.read(ObjectKey.aiSample(UUID.randomUUID()), 1))
+                .isEqualTo(new SourceRead.Unavailable("NoSuchKey"));
     }
 
     private static String bucketWithVersioning(BucketVersioningStatus status) {

@@ -3,14 +3,18 @@ package com.nsu.capstone.music;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
@@ -21,6 +25,8 @@ class S3PrivateObjectStore implements PrivateObjectStore {
     private final S3Client s3;
 
     private final String bucket;
+
+    private final Duration sourceReadTimeout;
 
     @Override
     public boolean put(ObjectKey key, IncomingFile content, String contentType) {
@@ -38,6 +44,40 @@ class S3PrivateObjectStore implements PrivateObjectStore {
                 return false;
             }
             throw e;
+        }
+    }
+
+    @Override
+    public SourceRead read(ObjectKey key, long expectedSize) {
+        int limit = Math.toIntExact(expectedSize);
+        try {
+            // 본문을 transformer 안에서 읽어야 요청 상한이 본문까지 걸린다. client의 시도별 상한은 저장용이라 함께 바꾼다
+            return s3.getObject(
+                    request -> request.bucket(bucket)
+                            .key(key.getValue())
+                            .overrideConfiguration(limits ->
+                                    limits.apiCallTimeout(sourceReadTimeout).apiCallAttemptTimeout(sourceReadTimeout)),
+                    (response, body) -> {
+                        byte[] content = body.readNBytes(limit + 1);
+                        if (content.length <= limit) {
+                            return new SourceRead.Bytes(content);
+                        }
+                        // 닫기만 하면 HTTP client가 남은 본문을 끝까지 받는다
+                        body.abort();
+                        return new SourceRead.Oversized();
+                    });
+        } catch (ApiCallTimeoutException | ApiCallAttemptTimeoutException e) {
+            return new SourceRead.TimedOut();
+        } catch (NoSuchKeyException e) {
+            return new SourceRead.Unavailable("NoSuchKey");
+        } catch (S3Exception e) {
+            // s3:ListBucket 권한이 없으면 없는 키도 403으로 온다
+            if (e.statusCode() == HttpStatus.FORBIDDEN.value()) {
+                return new SourceRead.Unavailable("AccessDenied");
+            }
+            return new SourceRead.Failed("HTTP_" + e.statusCode());
+        } catch (SdkException e) {
+            return new SourceRead.Failed(e.getClass().getSimpleName());
         }
     }
 

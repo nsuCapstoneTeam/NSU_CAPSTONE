@@ -23,8 +23,8 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
 
 /** 곡 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). */
 @Configuration(proxyBeanMethods = false)
-@PropertySource("classpath:config/music.properties")
-@EnableConfigurationProperties(MusicProperties.class)
+@PropertySource({"classpath:config/music.properties", "classpath:config/music-ai-registration.properties"})
+@EnableConfigurationProperties({MusicProperties.class, AiRegistrationProperties.class})
 class MusicConfig {
 
     @Bean
@@ -42,8 +42,9 @@ class MusicConfig {
     }
 
     @Bean
-    PrivateObjectStore privateObjectStore(S3Client musicS3Client, MusicProperties properties) {
-        return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket());
+    PrivateObjectStore privateObjectStore(
+            S3Client musicS3Client, MusicProperties properties, AiRegistrationProperties registration) {
+        return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket(), registration.sourceReadTimeout());
     }
 
     /** 지운 서류가 남는 저장소로는 서버를 띄우지 않는다(ADR §6). */
