@@ -1,5 +1,7 @@
 package com.nsu.capstone.artist.airecommendation;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.time.Clock;
@@ -34,6 +36,9 @@ class AiRecommendationSettings {
         if (current.isConsentedTo(request.consentVersion())) {
             // 응답을 잃은 재전송이다. revision을 보지 않고 아무것도 바꾸지 않는다(API 13 §2)
             return current;
+        }
+        if (request.revision() != current.revision()) {
+            throw new BusinessException(ErrorCode.AI_RECOMMENDATION_STATE_CHANGED);
         }
         table.openConsent(ids.generate(), artistId, request.consentVersion(), clock.instant());
         table.raiseRevision(artistId);

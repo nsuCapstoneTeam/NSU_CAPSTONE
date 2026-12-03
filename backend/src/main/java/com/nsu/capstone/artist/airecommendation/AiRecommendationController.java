@@ -44,6 +44,10 @@ public class AiRecommendationController {
 
     @PutMapping(PATH)
     @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "409",
+            description = "AI_RECOMMENDATION_STATE_CHANGED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public AiRecommendationResponse turnOn(
             @AuthenticationPrincipal Jwt jwt, @RequestBody AiRecommendationRequest request) {
         return AiRecommendationResponse.of(settings.turnOn(UUID.fromString(jwt.getSubject()), request));

@@ -2,6 +2,7 @@ package com.nsu.capstone.artist.airecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
@@ -21,6 +22,22 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
                 {"consent": {"version": "v1", "consentedAt": "2026-10-18T10:00:00+09:00"}, "revision": 1}
                 """));
 
+        assertThat(consentRows(artist)).isEqualTo(1);
+    }
+
+    /** 켜기 커밋 → 응답 유실 → 다른 탭의 끄기 → 첫 켜기 재전송 */
+    @Test
+    void aTurnOnResentAfterATurnOffDoesNotBringTheConsentBack() throws Exception {
+        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOff(artist).andExpect(status().isNoContent());
+
+        turnOn(artist, "v1", 0)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("AI_RECOMMENDATION_STATE_CHANGED"));
+
+        getSetting(artist).andExpect(content().json("""
+                {"isTurnedOn": false, "revision": 2}
+                """));
         assertThat(consentRows(artist)).isEqualTo(1);
     }
 
