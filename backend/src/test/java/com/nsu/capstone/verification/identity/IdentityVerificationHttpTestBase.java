@@ -7,8 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
-import java.util.Set;
-import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.web.servlet.ResultActions;
@@ -21,14 +19,6 @@ abstract class IdentityVerificationHttpTestBase extends IdentityVerificationInte
 
     @Autowired
     StringRedisTemplate redis;
-
-    @BeforeEach
-    void clearRequestLimitCounters() {
-        Set<String> keys = redis.keys("signup:limit:v2:identity-verification:*");
-        if (keys != null && !keys.isEmpty()) {
-            redis.delete(keys);
-        }
-    }
 
     ResultActions getStatus(User caller) throws Exception {
         return mockMvc.perform(get(BASE).header("Authorization", bearer(caller)));

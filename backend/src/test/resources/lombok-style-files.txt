@@ -236,6 +236,8 @@ src/main/java/com/nsu/capstone/verification/externalaccount/redis/RefreshJobStat
 src/main/java/com/nsu/capstone/verification/externalaccount/redis/YoutubeQuota.java
 src/main/java/com/nsu/capstone/verification/externalaccount/repository/ExternalAccountRepository.java
 src/main/java/com/nsu/capstone/verification/externalaccount/repository/LockedArtist.java
+src/main/java/com/nsu/capstone/verification/identity/ArrivalTime.java
+src/main/java/com/nsu/capstone/verification/identity/ArrivalTimeArgumentResolver.java
 src/main/java/com/nsu/capstone/verification/identity/AttemptStatus.java
 src/main/java/com/nsu/capstone/verification/identity/ChannelPolicy.java
 src/main/java/com/nsu/capstone/verification/identity/IdentityName.java

@@ -6,6 +6,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.json.JsonCompareMode;
 
@@ -35,6 +41,28 @@ class IdentityVerificationCompleteApiIntegrationTest extends IdentityVerificatio
 
         assertThat(mock().lookupCount(attempt)).isEqualTo(1);
         getStatus(artist).andExpect(content().json(VERIFIED_AT_TWO_MINUTES_IN, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void 한도를_높이면_같은_시도의_완료_20건이_동시에_와도_모두_200이고_기록은_하나다() throws Exception {
+        String id = startedId(artist);
+        mock().script(IdentityVerificationId.parse(id), new ProviderOutcome.Verified(IdentitySource.SANDBOX, null));
+
+        List<Integer> statuses = new ArrayList<>();
+        try (ExecutorService callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int count = 0; count < 20; count++) {
+                futures.add(callers.submit(
+                        () -> complete(artist, id).andReturn().getResponse().getStatus()));
+            }
+            for (Future<Integer> future : futures) {
+                statuses.add(future.get(30, TimeUnit.SECONDS));
+            }
+        }
+
+        assertThat(statuses).hasSize(20).containsOnly(200);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM identity_verifications", Long.class))
+                .isEqualTo(1);
     }
 
     @Test
