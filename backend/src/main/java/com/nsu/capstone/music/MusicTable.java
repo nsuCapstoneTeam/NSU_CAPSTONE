@@ -172,7 +172,6 @@ class MusicTable {
                 .single();
     }
 
-    /** 같은 아티스트가 같은 파일로 만든 곡이 이미 있어 넣지 못했는지. 오류 메시지가 아니라 제약 이름으로 가른다. */
     /** AI 등록이 끝난 revision을 추천 후보로 바꾼다. 처리 중인 최신 revision이고 곡이 남아 있을 때만 바뀐다. */
     boolean activateRevision(MusicTransactions.LockedMusicArtist artist, RevisionRef ref) {
         return finishProcessing(artist, ref, "ACTIVE");
@@ -200,6 +199,7 @@ class MusicTable {
                 == 1;
     }
 
+    /** 같은 아티스트가 같은 파일로 만든 곡이 이미 있어 넣지 못했는지. 오류 메시지가 아니라 제약 이름으로 가른다. */
     static boolean isSameFileConflict(DuplicateKeyException e) {
         return violates(e, SAME_FILE_UNIQUE_INDEX);
     }
