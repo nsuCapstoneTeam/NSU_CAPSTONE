@@ -96,6 +96,19 @@ class GenerationLocksIntegrationTest {
         assertThat(redis.opsForValue().get(key(userId))).isEqualTo("other-token");
     }
 
+    /** 응답을 받지 못한 명령은 재연결 뒤 다시 실행될 수 있다(at-least-once). */
+    @Test
+    void claimsAgainForTheSameTokenWithoutExtendingTheExpiry() {
+        GenerationLocks locks = locks();
+        assertThat(locks.claim(key(userId), "token-a")).isTrue();
+        redis.expire(key(userId), Duration.ofSeconds(5));
+
+        assertThat(locks.claim(key(userId), "token-a")).isTrue();
+        assertThat(redis.getExpire(key(userId), TimeUnit.MILLISECONDS)).isBetween(1L, 5_000L);
+        assertThat(locks.claim(key(userId), "token-b")).isFalse();
+        assertThat(redis.opsForValue().get(key(userId))).isEqualTo("token-a");
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }
