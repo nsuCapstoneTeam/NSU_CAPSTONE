@@ -48,7 +48,9 @@ import tools.jackson.databind.ObjectMapper;
             "user-request-limit.budgets.artist-schedule.capacity=1000",
             "user-request-limit.budgets.artist-schedule.refill-every=PT1S",
             "user-request-limit.budgets.external-account.capacity=1000",
-            "user-request-limit.budgets.external-account.refill-every=PT1S"
+            "user-request-limit.budgets.external-account.refill-every=PT1S",
+            "user-request-limit.budgets.identity-verification.capacity=1000",
+            "user-request-limit.budgets.identity-verification.refill-every=PT1S"
         })
 public abstract class EventIntegrationTestBase {
 

@@ -163,7 +163,7 @@ PostgreSQL 볼륨을 생성한 후 사용자, 비밀번호 또는 데이터베�
 | `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED`, `..._CLIENT_ID`, `..._CLIENT_SECRET` | Spotify 연결. 개발 모드 앱 소유자의 Premium 승인 전까지 끈다 |
 
 - YouTube를 켰는데 필수 값이 비었거나, 연결용 클라이언트와 로그인 클라이언트(`GOOGLE_CLIENT_ID`)의 프로젝트 번호(클라이언트 ID 앞 숫자)가 같으면 앱이 뜨지 않는다. 같은 프로젝트면 연결 때 하는 토큰 폐기가 로그인 동의까지 지운다(ADR `external_links/00` 14번).
-- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. 이 로그를 알림으로 잇는 일은 운영에서 한다.
+- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나, 성공 기록 없이 가장 오래된 확인이 10일을 넘었거나, 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. `VERIFICATION_SLACK_WEBHOOK_URL`이 있으면 Slack 알림도 보낸다.
 - 신고 처리 절차는 [`docs/runbook/external_account_takedown.md`](../docs/runbook/external_account_takedown.md)에 있다.
 
 ## 실명 본인확인 설정 (NSU-105)
@@ -181,7 +181,8 @@ ARTIST가 마이페이지에서 받는 실명 본인확인(PortOne V2 + NHN KCP 
 | `IDENTITY_NAME_ENCRYPTION_KEY` | Mock 본인확인의 이름을 암호화하는 AES-256-GCM 키. 무작위 32바이트의 Base64다 |
 
 - 위 값이 비었거나, 환경 변수가 정해지지 않아 `${...}` 자리표시자 그대로이거나, 허용 값이 아니거나(제공자·환경), 이름 키가 Base64 32바이트가 아니면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 그 값은 없다.
-- 시간당 요청 한도(시작과 완료 합계, 기본 10회)와 시도 유효 시간(기본 15분)은 속성 `identity-verification.request-limit-per-hour`·`identity-verification.attempt-lifetime`으로 바꾼다. 한도 카운터는 Redis에 있고 Redis를 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이다. 한 계정의 카운터는 아래 "가입 한도 카운터 관리"의 `identity-verification` 종류로 지운다.
+- 요청 한도는 시작과 완료를 합쳐 계정마다 세고, 기본은 연달아 10회, 그 뒤 6분마다 1회다. 속성 `user-request-limit.budgets.identity-verification.capacity`·`user-request-limit.budgets.identity-verification.refill-every`로 바꾼다. 옛 속성 `identity-verification.request-limit-per-hour`(환경 변수 포함)가 남아 있으면 앱이 뜨지 않는다. 한도는 Redis에 있고 Redis를 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이다. 한 계정의 한도는 아래 "가입 한도 카운터 관리"의 `identity-verification` 종류로 푼다.
+- 시도 유효 시간(기본 15분)은 속성 `identity-verification.attempt-lifetime`으로 바꾼다.
 - PortOne 비밀값과 채널 설정이 틀려도 앱은 뜬다(기동이 PortOne에 기대지 않게 하려는 결정이다). 배포 직후 임의의 32자 ID로 PortOne 단건 조회를 한 번 해서 `404`면 비밀값이 맞고 `401`·`403`이면 틀린 것이다. 실행 중의 같은 오류는 `ERROR` 로그로 남는다.
 - 로그와 예외에는 시도 ID와 이유(사람을 가리키지 않는 값)만 남는다. 이름·생년월일·CI·DI와 PortOne 응답 원문은 읽지도 남기지도 않는다.
 
@@ -204,8 +205,8 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - Flyway를 끄고 HTTP 포트와 actuator 관리 포트를 열지 않는다(`server.port=-1`, `management.server.port=-1`). 예약 작업(`@Scheduled`, 예: 04:30 외부 계정 확인 작업)도 하나도 등록하지 않는다(`app.scheduling.enabled=false`). 시드가 서버와 같은 시각에 그 작업을 돌려 다른 계정의 데이터를 바꾸지 않게 하기 위해서다. 모두 명령행 인수로 고정해서 `SERVER_PORT`·`MANAGEMENT_SERVER_PORT`·`APP_SCHEDULING_ENABLED` 같은 환경 변수나 설정 파일이 있어도 바뀌지 않는다. 스키마는 같은 버전의 서버가 이미 올려 둔 DB여야 한다.
 - 서버는 `app.scheduling.enabled`를 설정하지 않는다. 값이 없으면 예약 작업이 켜지고, `false`일 때만 꺼진다(오타나 빈 값이면 켜 둔다).
 - 기록은 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나 만든다. 이름은 암호화해 `MOCK` 기록에만 저장한다.
-- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 요청 제한, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
-- 이름의 주인인 팀원에게 "실명을 암호화해 시연 DB에 초기화 날짜까지 저장"하는 동의를 받고(NSU-129) 초기화 때 기록과 이름 키를 폐기한다.
+- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
+- 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
 
 ## 추천 AI 검색 설정 (NSU-63)
 
@@ -282,7 +283,7 @@ IntelliJ Run Configuration의 환경변수에도 다음 이름으로 설정할 �
 
 | 환경변수 | 기본값 | 용도 |
 |---|---|---|
-| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략 |
+| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략. YouTube ID 확인 작업 경고에도 쓴다 |
 | `VERIFICATION_CONNECT_TIMEOUT` | `3s` | 인증 발송 제공자 연결 timeout |
 | `VERIFICATION_READ_TIMEOUT` | `10s` | 제공자 읽기 timeout |
 | `VERIFICATION_PENDING_RECOVERY` | `15s` | 미발송 예약은 발급부터 복구, 결과 미기록 코드는 발송 시작 기록부터 확인 가능. 재발송 제한 해제 시간이 아님 |
@@ -301,7 +302,7 @@ SMS·이메일 전체 한도 80%에서 WARN·Slack 알림을 보낸다. 제공�
 
 `python3 scripts/reset_signup_limits.py`는 Python 표준 라이브러리와 Redis 컨테이너의 `redis-cli`를 사용한다. 기본 대상은 이 저장소 Compose의 `redis`이고 `--container <ID/이름>`으로 특정 Redis 컨테이너를 지정할 수 있다. 새 패키지나 호스트 `redis-cli` 설치는 필요 없다.
 
-카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
+`identity-verification`을 뺀 종류의 카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
 
 기본은 조회다. 예를 들어 서버 전체 SMS 하루 창을 확인하려면 다음을 실행한다.
 
@@ -315,7 +316,13 @@ python3 scripts/reset_signup_limits.py --kind total-phone --window-start 2026-11
 python3 scripts/reset_signup_limits.py --kind destination --window-start 2026-11-10T00:00:00+09:00 --channel email --recipient
 ```
 
-한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`, `identity-verification`이다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. `identity-verification`(실명 본인확인의 시작·완료 합계, 시간 창은 정각)은 IP가 아니라 계정마다 세므로 `--account <하이픈 있는 계정 UUID>`로 계정을 지정하고, 생략하면 그 창의 전체 계정이다. `--account`를 다른 종류(`total-phone`·`total-email` 포함)에 붙이면 스크립트가 거절한다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
+한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`, `identity-verification`이다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. `identity-verification`(실명 본인확인의 시작·완료 합계)은 아래 문단을 따른다. `--account`·`--all-accounts`를 다른 종류(`total-phone`·`total-email` 포함)에 붙이면 스크립트가 거절한다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
+
+`identity-verification`은 계정별 요청 한도라서 키가 `user-request-limit:IDENTITY_VERIFICATION:{계정 UUID}`이고 시간 창이 없다. `--window-start`를 붙이면 거절한다. 한 계정은 `--account <하이픈 있는 계정 UUID>`, 모든 계정은 `--all-accounts`로 지정하며 둘 중 하나가 필요하다. 옵션이 틀려 거절할 때는 Redis에 닿지 않고 아무 키도 지우지 않는다. 아래 명령은 조회이고, 지우려면 "실제 초기화 절차"대로 `--apply --quiesced`를 붙인다.
+
+```bash
+python3 scripts/reset_signup_limits.py --kind identity-verification --account <계정 UUID>
+```
 
 실제 초기화 절차:
 

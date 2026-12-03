@@ -10,7 +10,6 @@ import static com.nsu.capstone.verification.identity.IdentityVerificationReason.
 import static com.nsu.capstone.verification.identity.IdentityVerificationReason.IDENTITY_VERIFICATION_UNAVAILABLE;
 
 import com.nsu.capstone.identity.domain.UserStatus;
-import com.nsu.capstone.identity.signup.RedisPublicRequestLimitStore;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,7 +21,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.QueryTimeoutException;
 
 /**
- * 실명 본인확인의 시작·완료·상태 조회. 판정 순서는 계약 08 §3을 따른다(역할·경로 형식은 컨트롤러 단계가 먼저 본다).
+ * 실명 본인확인의 시작·완료·상태 조회. 판정 순서는 계약 08 §3을 따른다(역할, 요청 한도, 경로 형식은 URL 규칙·advisor·컨트롤러가 먼저 본다).
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -30,14 +29,12 @@ class IdentityVerificationService {
 
     private final IdentityVerificationRepository repository;
     private final IdentityVerificationProvider provider;
-    private final RedisPublicRequestLimitStore limits;
     private final NameCipher nameCipher;
     private final Clock clock;
     private final UuidV7Generator ids;
     private final IdentityVerificationSettings settings;
 
     StartedAttempt start(UUID userId) {
-        limits.identityVerification(userId, settings.requestLimitPerHour());
         requireActiveAccount(userId);
         if (repository.findVerification(userId).isPresent()) {
             throw failure(IDENTITY_ALREADY_VERIFIED);
@@ -58,9 +55,8 @@ class IdentityVerificationService {
                 .orElseGet(IdentityStatus::notVerified);
     }
 
-    IdentityStatus complete(UUID userId, IdentityVerificationId id) {
-        Instant arrivedAt = clock.instant();
-        limits.identityVerification(userId, settings.requestLimitPerHour());
+    /** @param arrivedAt 완료 요청이 도착한 시각. 만료 판정과 확정 저장에 쓴다. 요청 한도를 확인하기 전에 읽은 값이어야 한다(계약 08 §3). */
+    IdentityStatus complete(UUID userId, IdentityVerificationId id, Instant arrivedAt) {
         requireActiveAccount(userId);
         IdentityVerificationAttempt attempt = repository
                 .findAttempt(id)

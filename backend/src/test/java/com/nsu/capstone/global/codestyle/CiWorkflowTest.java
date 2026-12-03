@@ -20,6 +20,9 @@ class CiWorkflowTest {
     private static final String JOB = "backend-log-safety";
     private static final String COMMAND = "./gradlew test --tests 'com.nsu.capstone.global.logging.*'";
 
+    private static final String LINT_TEST_COMMAND = "./gradlew test --tests 'com.nsu.capstone.global.codestyle.*'"
+            + " --tests 'com.nsu.capstone.global.config.DatabaseTimeoutOrderTest'";
+
     /** 별도 JVM 테스트가 끝나지 않는 자식을 만나도 job이 기본 제한(6시간) 근처까지 붙잡히지 않는 상한(분) */
     private static final int MAX_TIMEOUT_MINUTES = 30;
 
@@ -28,12 +31,12 @@ class CiWorkflowTest {
         return Files.readString(backendRoot.resolveSibling(".github/workflows/ci.yml"));
     }
 
-    /** YAML로 읽어 jobs.backend-log-safety를 직접 찾는다. 없으면 빈 맵이다. */
-    private static Map<?, ?> job(String workflowYaml) {
+    /** YAML로 읽어 jobs.<name>을 직접 찾는다. 없으면 빈 맵이다. */
+    private static Map<?, ?> job(String workflowYaml, String name) {
         Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(workflowYaml);
         if (root instanceof Map<?, ?> workflow
                 && workflow.get("jobs") instanceof Map<?, ?> jobs
-                && jobs.get(JOB) instanceof Map<?, ?> job) {
+                && jobs.get(name) instanceof Map<?, ?> job) {
             return job;
         }
         return Map.of();
@@ -41,18 +44,22 @@ class CiWorkflowTest {
 
     /** jobs.backend-log-safety의 steps 중 하나의 run이 global.logging 테스트를 돌리는 명령 하나뿐이다. */
     static boolean jobRunsCommand(String workflowYaml) {
-        if (!(job(workflowYaml).get("steps") instanceof List<?> steps)) {
+        return jobRunsCommand(workflowYaml, JOB, COMMAND);
+    }
+
+    private static boolean jobRunsCommand(String workflowYaml, String name, String command) {
+        if (!(job(workflowYaml, name).get("steps") instanceof List<?> steps)) {
             return false;
         }
         return steps.stream()
                 .filter(Map.class::isInstance)
                 .map(step -> ((Map<?, ?>) step).get("run"))
-                .anyMatch(run -> run instanceof String script && script.strip().equals(COMMAND));
+                .anyMatch(run -> run instanceof String script && script.strip().equals(command));
     }
 
     /** jobs.backend-log-safety의 timeout-minutes가 1 이상 상한 이하의 숫자다. */
     static boolean jobHasBoundedTimeout(String workflowYaml) {
-        return job(workflowYaml).get("timeout-minutes") instanceof Integer minutes
+        return job(workflowYaml, JOB).get("timeout-minutes") instanceof Integer minutes
                 && minutes >= 1
                 && minutes <= MAX_TIMEOUT_MINUTES;
     }
@@ -72,6 +79,14 @@ class CiWorkflowTest {
     void 로그_안전_테스트_job은_제한_시간을_가진다() throws IOException {
         assertThat(jobHasBoundedTimeout(ciWorkflow()))
                 .as("jobs.%s의 timeout-minutes는 1 이상 %d 이하의 숫자", JOB, MAX_TIMEOUT_MINUTES)
+                .isTrue();
+    }
+
+    /** ADR db_timeouts/00: Docker 없이 도는 DB 상한 파일 검사가 PR마다 돌아, 금지 문장이 든 마이그레이션은 머지 전에 실패한다. */
+    @Test
+    void backend_lint_job이_PR마다_DB_상한_파일_검사를_돌린다() throws IOException {
+        assertThat(jobRunsCommand(ciWorkflow(), "backend-lint", LINT_TEST_COMMAND))
+                .as("jobs.backend-lint의 steps에 '%s'", LINT_TEST_COMMAND)
                 .isTrue();
     }
 

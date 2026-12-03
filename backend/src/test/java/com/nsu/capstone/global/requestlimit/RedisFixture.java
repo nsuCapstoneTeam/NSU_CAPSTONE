@@ -93,6 +93,8 @@ final class RedisFixture {
                         new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1)),
                         RequestBudget.EXTERNAL_ACCOUNT,
                         new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20)),
+                        RequestBudget.IDENTITY_VERIFICATION,
+                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(6)),
                         RequestBudget.RECOMMENDATION,
                         new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3))),
                 serverCount,

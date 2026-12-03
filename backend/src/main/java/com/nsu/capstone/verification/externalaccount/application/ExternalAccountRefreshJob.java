@@ -1,5 +1,7 @@
 package com.nsu.capstone.verification.externalaccount.application;
 
+import com.nsu.capstone.global.alert.OperatorAlertSender;
+import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.identity.application.UserIdGenerator;
 import com.nsu.capstone.verification.externalaccount.config.ExternalAccountProperties;
 import com.nsu.capstone.verification.externalaccount.domain.AuditActor;
@@ -11,6 +13,7 @@ import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountExcep
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountFailure;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountProvider;
 import com.nsu.capstone.verification.externalaccount.domain.StaleWork;
+import com.nsu.capstone.verification.externalaccount.domain.YoutubeRefreshBacklog;
 import com.nsu.capstone.verification.externalaccount.provider.PublicIdCheck;
 import com.nsu.capstone.verification.externalaccount.provider.YoutubeGateway;
 import com.nsu.capstone.verification.externalaccount.redis.CandidateCache;
@@ -19,6 +22,7 @@ import com.nsu.capstone.verification.externalaccount.redis.RefreshJobState;
 import com.nsu.capstone.verification.externalaccount.redis.YoutubeQuota;
 import com.nsu.capstone.verification.externalaccount.repository.ExternalAccountRepository;
 import com.nsu.capstone.verification.externalaccount.repository.LockedArtist;
+import jakarta.annotation.PreDestroy;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -27,6 +31,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -68,6 +77,19 @@ public class ExternalAccountRefreshJob {
     private final TransactionTemplate transactionTemplate;
     private final DisplayCache displayCache;
     private final CandidateCache candidateCache;
+    private final OperatorAlertSender alertSender;
+    // 호출 스레드의 MDC를 알림 스레드로 옮기는 래퍼 안에서 만든다(NSU-146). 하루 한 번 보내므로 대기 칸은 하나면 된다.
+    private final ExecutorService alertExecutor = RequestIdExecutors.wrap(new ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(1),
+            task -> Thread.ofPlatform()
+                    .daemon()
+                    .name("external-account-refresh-alert")
+                    .unstarted(task),
+            new ThreadPoolExecutor.AbortPolicy()));
     private final Clock clock;
 
     /** 하루 한 번 돈다(한국 시간 새벽). 여러 서버가 같이 떠 있어도 실행 잠금이 한 서버만 돌게 한다. */
@@ -103,24 +125,50 @@ public class ExternalAccountRefreshJob {
     }
 
     /**
-     * 작업이 멈춘 것을 30일 삭제보다 10일 이상 먼저 알아채게 한다. 알림 수단이 아직 없어 ERROR 로그 한 줄로 남긴다
-     * (NSU-146 구조화 로그 이후 알림으로 잇는다).
+     * 작업이 멈춘 것을 30일 삭제보다 10일 이상 먼저 알아채게 한다. ERROR 로그 한 줄을 남기고 운영자 알림을 맡긴다. 판정에 쓰는
+     * 값을 모두 읽은 뒤에 판정하고, 판정부터 알림을 맡기기까지 DB·Redis·외부 호출을 두지 않는다.
      */
     private void warnIfStalled(Instant now) {
         Optional<Instant> lastSuccess = jobState.lastSuccess();
-        Optional<Instant> oldest = repository.findOldestYoutubeRefreshedAt();
+        YoutubeRefreshBacklog backlog = repository.findYoutubeRefreshBacklog(now.minus(RECHECK_AFTER));
+        Optional<Instant> oldest = backlog.oldestRefreshedAt();
         boolean noRecentSuccess = lastSuccess.isPresent() && lastSuccess.get().isBefore(now.minus(SUCCESS_STALE_AFTER));
         // Redis를 비우면 마지막 성공 기록이 사라져 3일 검사가 꺼진다. 그때는 확인 주기(7일) + 3일을 넘긴 행으로 대신 잡는다
         boolean noRecordAndOverdue =
                 lastSuccess.isEmpty() && oldest.isPresent() && oldest.get().isBefore(now.minus(NO_RECORD_STALE_AFTER));
         boolean oldestTooOld = oldest.isPresent() && oldest.get().isBefore(now.minus(OLDEST_STALE_AFTER));
         if (noRecentSuccess || noRecordAndOverdue || oldestTooOld) {
-            log.error(
-                    "ExternalAccountRefreshJob이 멈춘 것으로 보인다: 마지막 성공 {}, 가장 오래된 refreshed_at {}, 대상 행 수 {}",
-                    lastSuccess.map(Instant::toString).orElse("없음"),
-                    oldest.map(Instant::toString).orElse("없음"),
-                    repository.countYoutubeRowsRefreshedBefore(now.minus(RECHECK_AFTER)));
+            // 로그와 알림은 같은 값을 쓴다(06 §11.1)
+            String values = "마지막 성공 " + lastSuccess.map(Instant::toString).orElse("없음") + ", 가장 오래된 refreshed_at "
+                    + oldest.map(Instant::toString).orElse("없음") + ", 대상 행 수 " + backlog.dueRows();
+            log.error("ExternalAccountRefreshJob이 멈춘 것으로 보인다: {}", values);
+            // 본문에는 시각과 행 수만 넣는다. 채널·영상·아티스트 ID는 넣지 않는다(06 §11.1)
+            alertOperator("[NSU] 외부 계정 ID 확인 작업이 멈춘 것으로 보인다: " + values);
         }
+    }
+
+    /**
+     * 전송을 알림 스레드에 맡기고 기다리지 않는다. 확인·삭제와 알림이 서로 기다리지 않게 하기 위해서다(ADR operator_alert/00).
+     */
+    private void alertOperator(String text) {
+        // shortcut: 서버가 여러 대이고 실행 시각이 어긋나면 같은 날 두 번 갈 수 있다, 서버를 늘릴 때 다시 본다
+        if (!alertSender.enabled()) {
+            return;
+        }
+        try {
+            alertExecutor.execute(() -> {
+                if (!alertSender.send(text)) {
+                    log.warn("YouTube ID 확인 작업의 운영자 알림 전송을 확인하지 못했다");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            log.warn("앞선 알림이 끝나지 않았거나 서버가 내려가는 중이라 YouTube ID 확인 작업의 운영자 알림을 맡기지 못했다");
+        }
+    }
+
+    @PreDestroy
+    void stopAlerts() {
+        alertExecutor.shutdownNow();
     }
 
     /** 확인 실패나 예산 부족 없이 모든 배치를 확인했으면 {@code true}다. */
