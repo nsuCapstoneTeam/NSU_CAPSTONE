@@ -332,7 +332,7 @@ SELECT 1
 | `422` 그 밖의 `code`(`musicId` 형식 오류 포함) | 연기 + 설정 오류 알림 |
 | `400`·`401`·`403`·`413`·`415` | 이 시도에서 다시 보내지 않음, 연기 + 설정 오류 알림(J2 나) |
 | `404`(경로 없음 = AI 미배포), 그 밖의 `4xx` | 연기 + 설정 오류 알림 |
-| `429`·`5xx` + `retryable=true` | PUT 예산이 남았고 `Retry-After`가 없거나 30초 이하면 `max(resend-wait, Retry-After)` 뒤 재전송(`503`은 §7 5대로 profile을 알면 GET부터). 아니면 연기하고 다음 시각을 `Retry-After` 뒤 이후로 둔다 |
+| `429`·`5xx` + `retryable=true` | PUT 예산이 남았고 `Retry-After`가 없거나 30초 이하면 `max(resend-wait, Retry-After)` 뒤 재전송(`503`은 §7 5대로 profile을 알면 GET부터). 아니면 연기하고 다음 시각을 `Retry-After` 뒤 이후로 둔다. 단 `backoff.max`(1시간)를 넘지 않는다(`GREATEST(backoff, LEAST(retryAfter, backoff.max))`). AI가 보낸 값 하나로 곡이 무기한 `PROCESSING`에 남지 않게 한다(§9 "간격은 최대 1시간") |
 | `429`·`503` + `retryable` false·없음 | 연기 |
 | `503`을 뺀 `5xx` + `retryable` false·없음 | 연기 + 설정 오류 알림 |
 | 읽기 timeout | §7 5 |
