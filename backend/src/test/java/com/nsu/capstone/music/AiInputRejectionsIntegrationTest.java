@@ -1,0 +1,185 @@
+package com.nsu.capstone.music;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.TestPropertySource;
+
+/** AI 입력 거절 창구(ADR music_upload/05 §5·§6). PostgreSQL을 쓰고 저장소만 대역이다. */
+@Import(AiInputRejectionsIntegrationTest.StoreDouble.class)
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu205-test",
+            "music.ai-rejection.delete-enabled=true"
+        })
+class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class StoreDouble {
+        @Bean
+        @Primary
+        RecordingObjectStore recordingObjectStore() {
+            return new RecordingObjectStore();
+        }
+    }
+
+    @Autowired
+    private AiInputRejections rejections;
+
+    @Autowired
+    private MusicTransactions transactions;
+
+    @Autowired
+    private MusicTable table;
+
+    @Autowired
+    private RecordingObjectStore store;
+
+    private final SecureRandom random = new SecureRandom();
+
+    private User artist;
+
+    @BeforeEach
+    void createArtist() {
+        store.reset();
+        artist = newUser(UserRole.ARTIST, "ai-rejection-artist@example.com");
+    }
+
+    /** 곡 표가 users를 참조하므로 다른 테스트의 사용자 정리가 막히지 않게 지운다. */
+    @AfterEach
+    void deleteMusicRows() {
+        jdbcTemplate.update("DELETE FROM music_rights_licenses");
+        jdbcTemplate.update("DELETE FROM music_audio_revisions");
+        jdbcTemplate.update("DELETE FROM music");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    @Test
+    void 처리_중인_revision을_거절하면_FAILED가_되고_곡이_삭제된다() {
+        MusicTable.NewSong song = uploadedSong();
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 1);
+
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.DELETED);
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED");
+        Map<String, Object> row = songRow(song.musicId());
+        assertThat(row.get("deleted_at")).isNotNull();
+        assertThat(row.get("deleted_reason")).isEqualTo("AI_INPUT_REJECTED");
+        assertThat(((Number) row.get("audio_revision")).longValue()).isEqualTo(2);
+    }
+
+    @Test
+    void 삭제가_커밋되면_모든_원본과_이용허락서와_등록증을_지운다() {
+        MusicTable.NewSong song = uploadedSong();
+        ObjectKey replacement = addLatestRevision(song, 2);
+        ObjectKey certificate = recordCertificate(song);
+
+        rejections.reject(song.musicId(), 2);
+
+        assertThat(store.deletes)
+                .containsExactlyInAnyOrder(
+                        song.audioKey().getValue(),
+                        replacement.getValue(),
+                        song.licenses().getFirst().key().getValue(),
+                        certificate.getValue());
+    }
+
+    /** 원본 교체(NSU-103)로 올라온 새 revision. 아직 그 경로가 없어 행을 직접 넣는다. */
+    private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        jdbcTemplate.update(
+                "INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,"
+                        + " size_bytes, sha256, duration_micros, processing_status, created_at)"
+                        + " VALUES (?, ?, ?, ?, 'MP3', 1, decode(?, 'hex'), 58000000, 'PROCESSING', now())",
+                song.musicId(),
+                artist.getId(),
+                number,
+                key.getValue(),
+                randomSha256().hex());
+        jdbcTemplate.update("UPDATE music SET audio_revision = ? WHERE id = ?", number, song.musicId());
+        return key;
+    }
+
+    private ObjectKey recordCertificate(MusicTable.NewSong song) {
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, artist.getId());
+        UUID verificationId = jdbcTemplate.queryForObject(
+                "SELECT id FROM identity_verifications WHERE user_id = ?", UUID.class, artist.getId());
+        ObjectKey certificate = ObjectKey.rightsEvidence(UUID.randomUUID());
+        return write(scope -> {
+            table.recordRegistration(
+                    scope.lockArtist(artist.getId()),
+                    new MusicTable.Registration(
+                            song.musicId(),
+                            new RegistrationNumber("DEMO-C-2026-000001"),
+                            NOW,
+                            verificationId,
+                            certificate,
+                            RegistrySource.DEMO));
+            return certificate;
+        });
+    }
+
+    private <T> T write(Function<MusicTransactions.Scope, T> body) {
+        return transactions.write(Deadline.in(Duration.ofSeconds(3)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, body);
+    }
+
+    /** 업로드가 만드는 것과 같은 곡. 이용허락서 하나가 있고 revision 1은 처리 중이다. */
+    private MusicTable.NewSong uploadedSong() {
+        IncomingFile document = MusicFixtures.file(new byte[] {1});
+        MusicTable.NewSong song = new MusicTable.NewSong(
+                uuidV7Generator.generate(),
+                new MusicTitle("비밀 제목 새벽의 노래"),
+                new RightsDeclaration(false, true, true, false, "v1"),
+                ObjectKey.aiSample(UUID.randomUUID()),
+                new AudioFacts(AudioFormat.MP3, 58_000_000L),
+                1,
+                randomSha256(),
+                NOW,
+                List.of(new MusicTable.NewLicense(
+                        uuidV7Generator.generate(),
+                        ObjectKey.rightsEvidence(UUID.randomUUID()),
+                        new ContentVerdict.License(document, randomSha256(), EvidenceFormat.PDF))));
+        return write(scope -> {
+            table.insertUpload(scope.lockArtist(artist.getId()), song);
+            return song;
+        });
+    }
+
+    private Sha256 randomSha256() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return new Sha256(HexFormat.of().formatHex(bytes));
+    }
+
+    private Map<String, Object> songRow(UUID musicId) {
+        return jdbcTemplate.queryForMap("SELECT * FROM music WHERE id = ?", musicId);
+    }
+
+    private List<String> revisionStatuses(UUID musicId) {
+        return jdbcTemplate.queryForList(
+                "SELECT audio_revision || ':' || processing_status FROM music_audio_revisions"
+                        + " WHERE music_id = ? ORDER BY audio_revision",
+                String.class,
+                musicId);
+    }
+}

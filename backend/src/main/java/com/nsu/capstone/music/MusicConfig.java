@@ -105,6 +105,11 @@ class MusicConfig {
     }
 
     @Bean
+    AiInputRejections aiInputRejections(MusicTransactions transactions, MusicTable table, MusicProperties properties) {
+        return new AiInputRejections(transactions, table, properties.writeWait());
+    }
+
+    @Bean
     CopyrightRegistry copyrightRegistry(MusicProperties properties, AppEnvironment environment) {
         return switch (properties.registry().provider()) {
             case NONE -> number -> new RegistryLookup.Unavailable();

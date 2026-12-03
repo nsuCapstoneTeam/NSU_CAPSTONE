@@ -81,6 +81,39 @@ class MusicTable {
                 .isPresent();
     }
 
+    /** 곡의 아티스트. 어느 아티스트의 잠금을 잡을지 정하려고 잠금 없이 읽는다. 바뀌지 않는 값이다. */
+    Optional<UUID> findArtistId(UUID musicId) {
+        return jdbc.sql("SELECT artist_id FROM music WHERE id = :musicId")
+                .param("musicId", musicId)
+                .query(UUID.class)
+                .optional();
+    }
+
+    /** 처리 중인 revision만 FAILED로 바꾼다. */
+    void markRevisionFailed(MusicTransactions.LockedMusicArtist artist, UUID musicId, long audioRevision) {
+        jdbc.sql("""
+                        UPDATE music_audio_revisions SET processing_status = 'FAILED'
+                        WHERE music_id = :musicId AND artist_id = :artistId AND audio_revision = :revision
+                            AND processing_status = 'PROCESSING'
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .param("revision", audioRevision)
+                .update();
+    }
+
+    /** AI 입력 거절로 곡을 삭제한다. 삭제로 올린 revision 번호에는 revision 행을 만들지 않는다. */
+    void deleteForRejectedInput(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        jdbc.sql("""
+                        UPDATE music
+                        SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED', audio_revision = audio_revision + 1
+                        WHERE id = :musicId AND artist_id = :artistId
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .update();
+    }
+
     /** 그 곡의 지금 등록증 객체 키 */
     Optional<ObjectKey> findCertificateKey(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
         return jdbc.sql("""
@@ -92,6 +125,26 @@ class MusicTable {
                 .query(String.class)
                 .optional()
                 .map(ObjectKey::stored);
+    }
+
+    /** 그 곡이 가리키는 객체 키 전부: 모든 revision의 원본, 이용허락서, 등록증 */
+    List<ObjectKey> findObjectKeys(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc
+                .sql("""
+                        SELECT object_key FROM music_audio_revisions WHERE music_id = :musicId AND artist_id = :artistId
+                        UNION ALL
+                        SELECT object_key FROM music_rights_licenses WHERE music_id = :musicId AND artist_id = :artistId
+                        UNION ALL
+                        SELECT registration_certificate_key FROM music
+                        WHERE id = :musicId AND artist_id = :artistId AND registration_certificate_key IS NOT NULL
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .query(String.class)
+                .list()
+                .stream()
+                .map(ObjectKey::stored)
+                .toList();
     }
 
     /** 아티스트마다 등록정보 일치가 남은 곡의 등록부. 중단하거나 삭제한 곡은 뺀다. 한 번의 조회로 읽는다. */
