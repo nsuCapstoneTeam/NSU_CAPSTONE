@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.airecommendation;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -42,6 +43,10 @@ abstract class AiRecommendationIntegrationTestBase extends EventIntegrationTestB
                 .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
                 .content(json));
+    }
+
+    ResultActions turnOff(User caller) throws Exception {
+        return mockMvc.perform(delete(PATH).header("Authorization", bearer(caller)));
     }
 
     long consentRows(User user) {

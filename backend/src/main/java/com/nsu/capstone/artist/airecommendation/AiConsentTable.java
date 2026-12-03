@@ -17,6 +17,29 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 class AiConsentTable {
 
+    private static final String LOCK_WAIT_SQL = "SET LOCAL lock_timeout = '3s'";
+
+    /** 계정 상태와 상관없이 users 행을 잠근다. 탈퇴·상태 변경은 이 트랜잭션이 끝날 때까지 기다린다. */
+    private static final String LOCK_ACCOUNT_SQL = "SELECT id FROM users WHERE id = :artistId FOR SHARE";
+
+    /** ID를 uuid로 바꿔 이어 붙여, 운영자가 대문자로 적어도 앱과 같은 잠금 키가 된다. */
+    private static final String LOCK_SETTING_SQL =
+            "SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || CAST(:artistId AS uuid), 0))";
+
+    /** 열린 동의를 닫고 revision을 올리는 한 문장. 닫는 시각은 서버 시계가 어긋나도 동의 시각보다 이르지 않다. */
+    private static final String WITHDRAW_SQL = """
+            WITH closed AS (
+                UPDATE ai_analysis_consents
+                SET ended_at = GREATEST(consented_at, :endedAt), end_reason = 'WITHDRAWN'
+                WHERE artist_id = :artistId AND ended_at IS NULL)
+            INSERT INTO ai_recommendation_revisions (artist_id, revision) VALUES (:artistId, 1)
+            ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
+
+    /** 끄기 트랜잭션 전체. 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11). */
+    static final String WITHDRAWAL_SCRIPT = String.join(
+                    ";\n", "BEGIN", LOCK_WAIT_SQL, LOCK_ACCOUNT_SQL, LOCK_SETTING_SQL, WITHDRAW_SQL, "COMMIT")
+            + ";";
+
     private final JdbcClient jdbc;
 
     /**
@@ -25,16 +48,31 @@ class AiConsentTable {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     void limitLockWait() {
-        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+        jdbc.sql(LOCK_WAIT_SQL).update();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockAccount(UUID artistId) {
+        jdbc.sql(LOCK_ACCOUNT_SQL)
+                .param("artistId", artistId)
+                .query(UUID.class)
+                .optional();
     }
 
     /** 같은 아티스트의 켜기·끄기를 한 줄로 세운다. users 행을 먼저 잠근 뒤에 부른다(API 13 §5 잠금 순서). */
     @Transactional(propagation = Propagation.MANDATORY)
     void lockSetting(UUID artistId) {
-        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || :artistId, 0))")
-                .param("artistId", artistId.toString())
+        jdbc.sql(LOCK_SETTING_SQL)
+                .param("artistId", artistId)
                 .query((rs, row) -> 0)
                 .single();
+    }
+
+    void withdraw(UUID artistId, Instant endedAt) {
+        jdbc.sql(WITHDRAW_SQL)
+                .param("artistId", artistId)
+                .param("endedAt", OffsetDateTime.ofInstant(endedAt, ZoneOffset.UTC))
+                .update();
     }
 
     void openConsent(UUID consentId, UUID artistId, String version, Instant consentedAt) {

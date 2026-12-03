@@ -6,10 +6,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.json.JsonCompareMode;
 
 class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTestBase {
+
+    @Test
+    void turningOffClosesTheConsentAsWithdrawnAndKeepsTheRow() throws Exception {
+        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        clock.set(NOW.plusSeconds(60));
+
+        turnOff(artist).andExpect(status().isNoContent());
+
+        getSetting(artist).andExpect(content().json("""
+                {"isTurnedOn": false, "consent": null, "isRecommendationEnabled": false,
+                 "notRecommendableReasons": ["NOT_TURNED_ON", "NO_RECOMMENDABLE_MUSIC"], "revision": 2}
+                """, JsonCompareMode.STRICT));
+        assertThat(jdbcTemplate.queryForMap(
+                        "SELECT ended_at = ? AS ended_now, end_reason FROM ai_analysis_consents WHERE artist_id = ?",
+                        OffsetDateTime.ofInstant(NOW.plusSeconds(60), ZoneOffset.UTC),
+                        artist.getId()))
+                .containsEntry("ended_now", true)
+                .containsEntry("end_reason", "WITHDRAWN");
+    }
 
     @Test
     void turningOnRecordsTheShownVersionAndTheConsentTime() throws Exception {

@@ -7,12 +7,15 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -44,5 +47,12 @@ public class AiRecommendationController {
     public AiRecommendationResponse turnOn(
             @AuthenticationPrincipal Jwt jwt, @RequestBody AiRecommendationRequest request) {
         return AiRecommendationResponse.of(settings.turnOn(UUID.fromString(jwt.getSubject()), request));
+    }
+
+    @DeleteMapping(PATH)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204")
+    public void turnOff(@AuthenticationPrincipal Jwt jwt) {
+        settings.turnOff(UUID.fromString(jwt.getSubject()));
     }
 }

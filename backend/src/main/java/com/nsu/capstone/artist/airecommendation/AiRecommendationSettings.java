@@ -34,4 +34,13 @@ class AiRecommendationSettings {
         table.raiseRevision(artistId);
         return table.read(artistId);
     }
+
+    /** 끄기는 언제나 철회다. 계정 상태로 거절하지 않는다(API 13 §4). */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void turnOff(UUID artistId) {
+        table.limitLockWait();
+        table.lockAccount(artistId);
+        table.lockSetting(artistId);
+        table.withdraw(artistId, clock.instant());
+    }
 }
