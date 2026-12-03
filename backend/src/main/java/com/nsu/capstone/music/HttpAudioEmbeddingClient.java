@@ -30,11 +30,13 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
     }
 
     @Override
-    public RegisterObservation register(RevisionRef ref, VerifiedAudio audio) {
+    public RegisterReply register(RevisionRef ref, VerifiedAudio audio) {
         try {
             return put(ref, audio);
         } catch (ResourceAccessException e) {
-            return neverReached(e) ? new RegisterObservation.Unreachable() : new RegisterObservation.TimedOut();
+            RegisterObservation failed =
+                    neverReached(e) ? new RegisterObservation.Unreachable() : new RegisterObservation.TimedOut();
+            return new RegisterReply(failed, false);
         }
     }
 
@@ -65,7 +67,7 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
         }
     }
 
-    private RegisterObservation put(RevisionRef ref, VerifiedAudio audio) {
+    private RegisterReply put(RevisionRef ref, VerifiedAudio audio) {
         return registerClient
                 .put()
                 .uri(AiAudioWire.PATH, ref.musicId())
@@ -75,7 +77,9 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
                     int answered = response.getStatusCode().value();
                     Optional<byte[]> body = boundedBody(response);
                     logFailure(ref, answered, body);
-                    return AiAudioWire.registerAnswer(ref, audio.getSha256(), answered, response.getHeaders(), body);
+                    RegisterObservation observation =
+                            AiAudioWire.registerAnswer(ref, audio.getSha256(), answered, response.getHeaders(), body);
+                    return new RegisterReply(observation, AiAudioWire.refusedUnprocessed(answered, observation));
                 });
     }
 

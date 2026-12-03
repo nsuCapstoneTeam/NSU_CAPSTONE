@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import java.security.SecureRandom;
+import java.util.HexFormat;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -13,8 +14,13 @@ final class RegistrationFixtures {
 
     /** 첫 revision이 PROCESSING인 DECLARED 곡. 곡 ID를 돌려준다. */
     static UUID processingSong(JdbcTemplate jdbc, UUID artistId) {
+        return processingSong(jdbc, artistId, randomBytes(4));
+    }
+
+    /** 기록된 크기와 SHA-256이 {@code content}의 것인 곡 */
+    static UUID processingSong(JdbcTemplate jdbc, UUID artistId, byte[] content) {
         UUID musicId = UUID.randomUUID();
-        byte[] sha256 = randomBytes(32);
+        byte[] sha256 = HexFormat.of().parseHex(Sha256.of(content).hex());
         jdbc.update("""
                 INSERT INTO music (id, artist_id, title, is_cover, is_own_composition, has_third_party_rights,
                     is_collectively_managed, rights_basis, rights_warranty_version, rights_warranted_at,
@@ -24,8 +30,8 @@ final class RegistrationFixtures {
         jdbc.update("""
                 INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,
                     size_bytes, sha256, duration_micros, processing_status, created_at)
-                VALUES (?, ?, 1, ?, 'MP3', 4, ?, 58000000, 'PROCESSING', now())
-                """, musicId, artistId, "private/ai-samples/" + UUID.randomUUID(), sha256);
+                VALUES (?, ?, 1, ?, 'MP3', ?, ?, 58000000, 'PROCESSING', now())
+                """, musicId, artistId, "private/ai-samples/" + UUID.randomUUID(), content.length, sha256);
         return musicId;
     }
 

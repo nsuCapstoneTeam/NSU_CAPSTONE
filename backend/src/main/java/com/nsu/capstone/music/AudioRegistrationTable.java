@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +71,22 @@ class AudioRegistrationTable {
                 .param("baseSeconds", seconds(backoffBase))
                 .param("maxSeconds", seconds(backoffMax))
                 .param("retryAfterSeconds", seconds(retryAfter))
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
+    }
+
+    /** 처리 전에 거절된 PUT이 더한 몫만 거둔다. 그 사이 기한이 늘었거나 점유를 잃었으면 아무것도 바꾸지 않는다(§5). */
+    void restoreBusy(ClaimedRevision claimed, RegistrationSendGate.BusyMark mark) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET ai_busy_until = :previous, updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                    AND ai_busy_until = :marked
+                """)
+                .param("previous", mark.previous().orElse(null), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("marked", mark.marked(), Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("musicId", claimed.ref().musicId())
                 .param("audioRevision", claimed.ref().audioRevision())
                 .param("token", claimed.leaseToken())

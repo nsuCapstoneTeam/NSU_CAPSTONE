@@ -1,0 +1,215 @@
+package com.nsu.capstone.music;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/** AI 음원 등록 한 시도(ADR music_upload/06 §7·§8·§9). AI는 로컬 HTTP 대역이다. */
+class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
+
+    private static final byte[] CONTENT = "원본 음원".getBytes(UTF_8);
+
+    private static final String PROFILE = "cd".repeat(32);
+
+    private static final Duration HOLD = Duration.ofMinutes(5);
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private MusicTransactions transactions;
+
+    @Autowired
+    private MusicTable songs;
+
+    @Autowired
+    private MusicRequestSlots slots;
+
+    private final FakeAudioAi ai = new FakeAudioAi();
+
+    private final RecordingObjectStore store = new RecordingObjectStore();
+
+    private UUID artistId;
+
+    private UUID musicId;
+
+    private AudioRegistrationTable attempts;
+
+    private AudioRegistrationRun run;
+
+    @BeforeEach
+    void createSong() {
+        artistId = newUser(UserRole.ARTIST, "registration-run@example.com").getId();
+        musicId = RegistrationFixtures.processingSong(jdbcTemplate, artistId, CONTENT);
+        store.contents.put(objectKey(musicId), CONTENT);
+        RegistrationSendGate gate = new RegistrationSendGate(
+                jdbc,
+                new RegistrationSendGate.Budgets(
+                        Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(5), HOLD),
+                "SELECT id FROM users");
+        attempts = new AudioRegistrationTable(
+                jdbc,
+                transactionManager,
+                gate.eligibleSql(),
+                1,
+                Duration.ofMinutes(10),
+                Duration.ofMinutes(1),
+                Duration.ofHours(1));
+        HttpAudioEmbeddingClient.Timeouts timeouts =
+                new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2));
+        run = new AudioRegistrationRun(
+                new AttemptPolicy(Duration.ofMillis(10), Duration.ofMillis(10), 2),
+                gate,
+                new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts),
+                store,
+                attempts,
+                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3)));
+    }
+
+    @AfterEach
+    void stopAi() {
+        ai.close();
+    }
+
+    @Test
+    void 원본을_한_번_보내_ready를_받으면_ACTIVE가_되고_profile을_남기며_점유가_풀린다() {
+        ai.answer(201, ready());
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(attempt())
+                .containsEntry("profile", PROFILE)
+                .containsEntry("lease_token", null)
+                .containsEntry("ai_busy_until", null);
+        assertThat(ai.requests).singleElement().satisfies(request -> {
+            assertThat(request.method()).isEqualTo("PUT");
+            assertThat(request.text()).contains("원본 음원");
+        });
+    }
+
+    @Test
+    void 보내기_전_확인이_막으면_호출하지_않고_실패로_세지_않게_점유를_푼다() {
+        ai.answer(201, ready());
+        ClaimedRevision claimed = claim();
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", musicId);
+
+        run.process(claimed);
+
+        assertThat(ai.requests).isEmpty();
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt())
+                .containsEntry("attempts", 0)
+                .containsEntry("lease_token", null)
+                .containsEntry("due", true);
+    }
+
+    @Test
+    void 설정_오류_거절은_같은_시도에서_다시_보내지_않고_실패로_세어_연기한다() {
+        ai.answer(413, "{}");
+
+        run.process(claim());
+
+        assertThat(ai.requests).hasSize(1);
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt())
+                .containsEntry("attempts", 1)
+                .containsEntry("lease_token", null)
+                .containsEntry("due", false);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"413, '{}'", "429, '{\"retryable\":false}'"})
+    void 처리_전에_거절된_PUT은_AI_처리_중_기한을_보내기_전_값으로_되돌린다(int refusal, String body) {
+        ai.answer(refusal, body);
+
+        run.process(claim());
+
+        assertThat(attempt()).containsEntry("ai_busy_until", null);
+    }
+
+    @Test
+    void AI가_처리했는지_모르는_답은_AI_처리_중_기한을_남긴다() {
+        ai.answer(500, "{}");
+
+        run.process(claim());
+
+        assertThat(attempt().get("ai_busy_until")).isNotNull();
+    }
+
+    @Test
+    void profile을_알면_상태부터_조회하고_같은_원본의_ready면_보내지_않고_ACTIVE다() {
+        ai.answer(200, statusOf("ready"));
+        ClaimedRevision claimed = claimKnowingProfile();
+        store.contents.clear();
+
+        run.process(claimed);
+
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(attempt()).containsEntry("profile", PROFILE);
+        assertThat(ai.requests).singleElement().satisfies(request -> {
+            assertThat(request.method()).isEqualTo("GET");
+            assertThat(request.uri().getQuery()).contains("generationProfileSha256=" + PROFILE);
+        });
+    }
+
+    private static String statusOf(String state) {
+        return "{\"state\":\"" + state + "\",\"sourceSha256\":\""
+                + Sha256.of(CONTENT).hex() + "\"}";
+    }
+
+    /** 앞 시도에서 profile을 받은 곡을 다시 점유한다. */
+    private ClaimedRevision claimKnowingProfile() {
+        claim();
+        setAttempt(
+                "lease_token = NULL, lease_until = NULL, generation_profile_sha256 = decode('" + PROFILE + "', 'hex')");
+        return claim();
+    }
+
+    private void setAttempt(String assignments) {
+        jdbcTemplate.update("UPDATE music_audio_registrations SET " + assignments + " WHERE music_id = ?", musicId);
+    }
+
+    private static String ready() {
+        return "{\"generationProfileSha256\":\"" + PROFILE + "\"}";
+    }
+
+    private ClaimedRevision claim() {
+        return attempts.claim(1).getFirst();
+    }
+
+    private String objectKey(UUID id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT object_key FROM music_audio_revisions WHERE music_id = ?", String.class, id);
+    }
+
+    private String status() {
+        return jdbcTemplate.queryForObject(
+                "SELECT processing_status FROM music_audio_revisions WHERE music_id = ?", String.class, musicId);
+    }
+
+    private Map<String, Object> attempt() {
+        return jdbcTemplate.queryForMap("""
+                SELECT attempts, lease_token, ai_busy_until, ai_verdict, ai_verdict_reason,
+                    encode(generation_profile_sha256, 'hex') AS profile,
+                    next_attempt_at <= now() AS due
+                FROM music_audio_registrations WHERE music_id = ?
+                """, musicId);
+    }
+}

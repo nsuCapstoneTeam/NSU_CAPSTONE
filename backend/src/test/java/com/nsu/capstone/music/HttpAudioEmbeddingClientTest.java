@@ -360,7 +360,9 @@ class HttpAudioEmbeddingClientTest {
 
     private static RegisterObservation register(HttpAudioEmbeddingClient with) {
         return with.register(
-                REF, VerifiedAudio.verify(CONTENT, CONTENT.length, SOURCE).orElseThrow());
+                        REF,
+                        VerifiedAudio.verify(CONTENT, CONTENT.length, SOURCE).orElseThrow())
+                .observation();
     }
 
     private static HttpAudioEmbeddingClient.Timeouts timeouts(Duration read) {
