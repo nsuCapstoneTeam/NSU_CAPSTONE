@@ -464,6 +464,25 @@ class OpenApiDocsIntegrationTest {
 
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', textBlock = """
+        post | /api/v1/me/music
+        put  | /api/v1/me/music/{musicId}/copyright-registration
+        """)
+    @DisplayName("곡 업로드·등록 정보 제출의 413은 본문이 두 가지임을 적는다(04 §4)")
+    void documentsBothBodiesOfMusicTooLarge(String method, String path) throws Exception {
+        JsonNode content = operation(method, path).path("responses").path("413").path("content");
+
+        assertThat(content.propertyNames()).containsExactlyInAnyOrder("application/json", "application/problem+json");
+        assertThat(content.path("application/json").path("schema").path("$ref").asString(""))
+                .endsWith("/ErrorResponse");
+        assertThat(content.path("application/problem+json")
+                        .path("schema")
+                        .path("$ref")
+                        .asString(""))
+                .endsWith("/ProblemDetail");
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
         post   | /api/v1/me/identity-verification/attempts
         put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion
         """)

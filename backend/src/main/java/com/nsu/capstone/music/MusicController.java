@@ -14,6 +14,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -67,7 +68,14 @@ class MusicController {
     @ApiResponse(
             responseCode = "413",
             description = "LICENSE_TOO_LARGE, ProblemDetail(파일 10MiB 또는 요청 36MiB 초과)",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+            content = {
+                @Content(
+                        mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ErrorResponse.class)),
+                @Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = @Schema(implementation = ProblemDetail.class))
+            })
     @ApiResponse(
             responseCode = "503",
             description = "MUSIC_UPLOAD_UNAVAILABLE",
@@ -109,7 +117,14 @@ class MusicController {
     @ApiResponse(
             responseCode = "413",
             description = "CERTIFICATE_TOO_LARGE, ProblemDetail(파일 10MiB 또는 요청 36MiB 초과)",
-            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+            content = {
+                @Content(
+                        mediaType = MediaType.APPLICATION_JSON_VALUE,
+                        schema = @Schema(implementation = ErrorResponse.class)),
+                @Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = @Schema(implementation = ProblemDetail.class))
+            })
     @ApiResponse(
             responseCode = "503",
             description = "COPYRIGHT_REGISTRY_UNAVAILABLE, COPYRIGHT_REGISTRATION_BUSY",
