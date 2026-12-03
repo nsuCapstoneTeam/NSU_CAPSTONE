@@ -3,7 +3,6 @@ package com.nsu.capstone.music;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
@@ -14,7 +13,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.localstack.LocalStackContainer;
@@ -36,6 +38,7 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 
 /** S3 키와 조건부 저장은 LocalStack으로 확인한다(ADR music_upload/04 §6, §13). */
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class S3PrivateObjectStoreIntegrationTest {
 
     private static final String BUCKET = "nsu89-private";
@@ -173,24 +176,35 @@ class S3PrivateObjectStoreIntegrationTest {
 
     /** 커밋 뒤 삭제라, 한 묶음이 실패해도 남는 객체를 줄인다. */
     @Test
-    void 한_묶음이_실패해도_나머지_묶음을_지우고_첫_예외를_던진다() {
+    void 한_묶음이_실패해도_던지지_않고_나머지_묶음을_지우며_실패한_묶음의_키만_WARN에_남긴다(CapturedOutput output) {
         String bucket = newBucket();
         List<ObjectKey> keys = putObjects(bucket, 1001);
-        SdkClientException failure = SdkClientException.create("첫 묶음 실패");
 
         try (S3Client failing = clientBeforeDelete(request -> {
             if (request.delete().objects().size() == 1000) {
-                throw failure;
+                throw SdkClientException.create("첫 묶음 실패");
             }
         })) {
-            assertThatThrownBy(() -> new S3PrivateObjectStore(failing, bucket).delete(keys))
-                    .isSameAs(failure);
+            assertThatCode(() -> new S3PrivateObjectStore(failing, bucket).delete(keys))
+                    .doesNotThrowAnyException();
         }
 
         String lastKey = keys.getLast().getValue();
         assertThat(s3.listObjectsV2(request -> request.bucket(bucket).prefix(lastKey))
                         .contents())
                 .isEmpty();
+        // Spring 없이 도는 테스트라 로그 형식이 실행 순서에 따라 달라, 문구로 고른다
+        List<String> leftovers = output.getAll()
+                .lines()
+                .filter(line -> line.contains("객체를 지우지 못해 정리 작업에 맡긴다"))
+                .toList();
+        assertThat(leftovers).hasSize(1000).allMatch(line -> line.contains("WARN"));
+        assertThat(leftovers)
+                .filteredOn(line -> line.contains(keys.getFirst().getValue()))
+                .hasSize(1);
+        assertThat(leftovers).noneMatch(line -> line.contains(lastKey));
+        // JSON 로그는 예외 메시지를 빼므로 타입으로 본다
+        assertThat(output.getAll()).contains("software.amazon.awssdk.core.exception.SdkClientException");
     }
 
     /** DeleteObjects를 보내기 직전에 hook을 부르는 클라이언트 */
