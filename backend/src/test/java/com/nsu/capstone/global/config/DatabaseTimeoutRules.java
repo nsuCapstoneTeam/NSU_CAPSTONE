@@ -41,9 +41,10 @@ final class DatabaseTimeoutRules {
     /** set_config로 상한을 거는 운영 파일. 새 파일을 더하려면 값의 순서를 리뷰에서 확인한다. */
     static final Set<Path> SET_CONFIG_FILES = Set.of(
             Path.of("src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java"),
-            Path.of("src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java"));
+            Path.of("src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java"),
+            Path.of("src/main/java/com/nsu/capstone/music/MusicTransactions.java"));
 
-    /** 두 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */
+    /** 허용한 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */
     private static final Pattern BOUND_LOCAL = Pattern.compile("(?i),(?:\\?\\d*|:\\w+),true\\)");
 
     private static final Pattern CONCURRENTLY = Pattern.compile("(?i)\\bCONCURRENTLY\\b");

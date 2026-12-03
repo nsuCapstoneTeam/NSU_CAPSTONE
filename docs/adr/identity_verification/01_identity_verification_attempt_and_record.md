@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-11-17** (NSU-105 설계 세션)
-- 관련: NSU-105(본인확인), [00 MVP 시연 본인확인](./00_mvp_sandbox_identity_verification.md), 계약 [08 실명 본인확인 API](../../api/08_identity_verification.md), [01 Trust Profile §4.3·§7](../../api/01_trust_profile.md#7-내부-일괄-조회-계약), [04 곡 API §2.2·§3.2](../../api/04_music.md), [가입 약관·발송 한도 §1.6](../../api/signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때), PR #219(NSU-123, 요청 제한 기반), NSU-89(곡 업로드·등록 정보), NSU-127(PRIVATE 열람), NSU-128(댓글), NSU-129(시연 준비)
+- 관련: NSU-105(본인확인), [00 MVP 시연 본인확인](./00_mvp_sandbox_identity_verification.md), 계약 [08 실명 본인확인 API](../../api/08_identity_verification.md), [01 Trust Profile §4.3·§7](../../api/01_trust_profile.md#7-내부-일괄-조회-계약), [04 곡 API §2.2·§3.2](../../api/04_music.md), [가입 약관·발송 한도 §1.6](../../api/signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때), PR #219(NSU-123, 요청 제한 기반), NSU-177(요청 제한 이전, [ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 9번), NSU-89(곡 업로드·등록 정보), NSU-127(PRIVATE 열람), NSU-128(댓글), NSU-129(시연 준비)
 - 요구사항: SSOT `AUTH-009`(실명 본인확인은 가입 후 Trust/Verification 책임), `TRUST-142`(v1.18 초안 ③, 팀 확인 전), Linear NSU-105 "작업 범위" 1~9와 AC
   - 시연 서버가 `SANDBOX` 결과의 이름·생년월일·CI를 저장하지 않는 것은 승인본 `AUTH-009`(법적 이름·생년월일·고유 식별값을 식별할 수 있어야 함)와 다르다. 이 차이는 v1.18 초안 ④(팀 확인 전)에 기댄다([ADR 00](./00_mvp_sandbox_identity_verification.md) "곡 업로드"). 운영 단계는 승인본 `AUTH-009`를 그대로 지킨다
   - `MOCK` 기록에 암호화해 두는 이름은 가상 이름이다(2026-12-02 사용자 결정, "Mock 시드 이름"). ④의 단서였던 팀원 실명 저장(SSOT v1.23 초안, 2026-11-20)은 v1.29 초안에서 가상 이름으로 바꾼다(팀 확인 전). 외부 가입자의 실명은 남지 않는다
@@ -37,7 +37,7 @@ ADR 00이 정한 것(제공자, 출처 판정, `SANDBOX` 저장 항목, 요청 �
 | Mock 시드 이름 | `MOCK` 기록의 이름은 시연용 가상 등록부의 저작자·권리자와 같은 가상 이름이다. 실제 사람의 이름이 아니므로 실명 저장 동의가 필요 없다(2026-12-02 사용자 결정. 2026-11-17의 팀원 실명 저장·재동의 결정을 대체한다). 저장 방식(암호화)은 바꾸지 않는다 |
 | 이름 암호화 키 | 시연 서버를 AWS에 올리면 `IDENTITY_NAME_ENCRYPTION_KEY`를 포함한 비밀 값은 AWS Systems Manager Parameter Store 표준 등급(SecureString, AWS 관리 키, 무료)에 모은다. 그 전의 로컬 개발은 각자 환경 변수(IntelliJ 실행 설정 등)로 둔다. 어느 쪽이든 저장소·문서·Slack·로그에 적지 않는다. 초기화 runbook(NSU-129)에 이 키 삭제를 넣는다. 키를 지우면 백업에 남은 암호문도 읽을 수 없다. 시연 서버의 최종 위치는 NSU-129에서 확정한다(AWS 전제). 2026-11-17 사용자 결정(강석윤 님 의견 반영: AWS 도입 전에는 각자, 도입 뒤에는 모아서 관리) |
 | 환경 | `app.environment` 하나가 환경 값의 유일한 출처다(값은 `DEMO` 하나, 기본값 없음). 공개 쓰기 필터(NSU-158)도 이 값을 읽는다. PR #219가 머지된(2026-11-18) 뒤 이 PR(#245)에서 `ConfiguredRequiredTermsPolicy`(강석윤 님 파일)가 Spring 프로필 `demo` 대신 이 값을 읽게 고쳤다(2026-11-17 지휘 세션 확정: 최종 사용자 경험 차이가 없어 권장안). 서버는 `DEMO`에서만 뜨므로(ADR 00) 로컬 개발을 포함한 모든 서버에서 시연 약관 4개가 필수가 되고, #219의 "기본 환경 2종"은 없어진다. 함께 바뀌는 #219 쪽 파일: 계약 `signup-terms-and-send-limits.md` §1.1(기본 환경 문장)·§3(약관 테스트 기준 두 행), `backend/README.md` 약관 설명, `TestcontainersConfiguration`, `SignupTestTerms`, `DemoSignupTermsIntegrationTest`. `DEMO`가 아닌 약관 집합은 운영 단계 ADR이 운영 환경을 정할 때 다시 둔다 |
-| 요청 제한 | PR #219의 `RedisPublicRequestLimitStore`를 다시 쓴다. 비공개 `reserve`가 미리 만든 키 조각을 받게 바꾸고, 계정 단위 공개 메서드 하나를 더한다(kind `identity-verification`, 계정 UUID 원문). NSU-105 PR에서 그 파일의 기존 스타일대로 고쳤다(2026-11-17 확정: 사용자 경험 차이가 없어 권장안을 택함). 시작·완료 서비스가 역할·형식 검사 다음에 부른다. 보안 필터로 두지 않는다 |
+| 요청 제한 | 계정별 요청 한도 `@UserRequestLimit(IDENTITY_VERIFICATION)`(NSU-100, [ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 9번)를 시작·완료 핸들러에 단다. 역할 검사 다음, 경로 형식 검사 전에 세고, 서비스는 한도를 부르지 않는다. 완료의 도착 시각(만료 판정과 확정 저장에 쓰는 값)은 한도 확인보다 먼저 컨트롤러 메서드 인자로 받아 서비스에 넘긴다. 한도 확인이 Redis를 기다리는 동안(최대 1초) 만료 시각이 지나 유효한 완료가 `409`가 되지 않게 하기 위해서다(설계 리뷰 지적). 보안 필터로 두지 않는다. 2026-12-02 NSU-177에서 옮겼다. 처음(NSU-105)에는 PR #219의 `RedisPublicRequestLimitStore`에 계정 단위 공개 메서드(kind `identity-verification`, 계정 UUID 원문)를 더해 시작·완료 서비스가 역할·형식 검사 다음에 불렀다(2026-11-17 확정). NSU-177이 그 메서드를 지웠다 |
 | 화면 | NSU-105는 백엔드만 한다. 화면(마이페이지 버튼, 창을 열기 전 안내, 데스크톱 팝업·모바일 redirect, 결과 안내)은 NSU-149로 이성범 님이 만든다(2026-11-17 사용자 결정). 화면이 부를 API 순서와 흐름은 계약 08 §6에 적는다 |
 | 구현 순서 | PR #219와 NSU-37 PR #232는 2026-11-18 머지됐다. 구현은 두 단계다(2026-11-18 지휘 세션 요청). **1단계(끝남):** NSU-37과 파일이 겹치지 않는 부분. 마이그레이션과 저장, 순수 판정, 채널 정책, PortOne 어댑터, Mock 제공자와 시드 jar, 이름 암호화, 시작·완료 서비스, 요청 제한, 내부 계약 `IdentityVerifications`, 설정·시작 검사, 약관 정책 변경이다. 이 단계의 서비스는 모듈 예외와 사유 enum(이름은 계약 08 §4의 code)을 던진다. 설정 파일은 모듈 설정 클래스가 `@PropertySource`로 읽고 `application.properties`는 고치지 않는다(NSU-37과 같은 방식). **2단계(#232 머지 뒤, 2026-11-18 시작):** NSU-37이 마지막에 고치는 공유 파일과 그 포트에 기대는 부분. `ErrorCode`와 예외 매핑, 컨트롤러·`SecurityConfig`, OpenAPI 테스트, `IDENTITY` source와 Trust Profile 시험, `lombok-style-files.txt`, `backend/README.md`다. 마이그레이션은 V15다. 처음 배정은 V11이었다(#219가 V8·V9, NSU-37이 V10). main에 NSU-119·33·120·121이 V11~V14를 먼저 넣어 2026-12-01 main 병합 때 V15로 옮겼다 |
 
@@ -172,7 +172,7 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | Mock 본인확인을 HTTP로 고를 수 없다 | Mock 제공자가 `seed` 소스 세트에만 있어 서버 jar에 없다 | `bootJar` 항목 검사, 매핑 목록 검사 |
 | 남의 시도로 기록이 생기지 않는다 | 복합 FK `(attempt_id, user_id)` | DB 직접 삽입 거절 시험 |
 | `SANDBOX` 기록에 이름이 없다 | `CHECK` 제약 | DB 직접 삽입 거절 시험 |
-| 요청 제한을 넘은 요청은 시도를 만들지 않고 PortOne을 부르지 않는다 | 서비스 첫 단계의 요청 제한 예약(넘으면 예외로 끝난다) | 11번째 요청 시험(시도 0건, 제공자 호출 0회) |
+| 요청 제한을 넘은 요청은 시도를 만들지 않고 PortOne을 부르지 않는다 | 핸들러보다 먼저 도는 요청 한도 advisor(넘으면 핸들러와 서비스가 돌지 않는다. NSU-177 전에는 서비스 첫 단계의 예약이었다) | 연달아 11번째 요청 시험(시도 0건, 제공자 호출 0회) |
 
 ## Context
 
@@ -185,7 +185,8 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 - `GlobalExceptionHandler`는 예상하지 못한 예외의 원인 사슬 전체를 로그에 남기고, `RestClient.retrieve()`의 4xx·5xx 예외는 응답 본문을 메시지에 담는다. 그래서 어댑터가 예외를 밖으로 던지면 개인정보가 로그로 갈 수 있다.
 - 설정 함정(Spring Boot 4.1.1): 기본값 없는 `${X}`는 환경변수가 없으면 문자열 `${X}`가 그대로 묶여 빈 값 검사를 통과한다. 새 `config/*.properties`는 `spring.config.import`에 넣지 않으면 조용히 무시된다. Bean Validation 실패 보고는 거절된 값을 시작 로그에 찍는다.
 - PR #219(NSU-123, 강석윤 님, 2026-11-17 열림, 2026-11-18 머지)가 `TOO_MANY_REQUESTS`·`RATE_LIMIT_UNAVAILABLE`·`Retry-After`·`BusinessException(code, retryAfterSeconds)`·Redis 명령 timeout 1초·`ErrorCode` 한 줄 형식·마이그레이션 V8·V9를 가져온다. 그 PR의 `RedisPublicRequestLimitStore`는 IP만 키로 받는다. 같은 PR이 Spring 프로필 `demo`로 시연 약관 4개를 고른다.
-- `RedisPublicRequestLimitStore`는 공유 Redis 연결을 쓴다. 그 연결의 명령 timeout은 `REDIS_COMMAND_TIMEOUT`(`spring.data.redis.timeout`, 기본 1초)이고 연결 timeout은 `REDIS_CONNECT_TIMEOUT`(기본 1초)이다. 명령 timeout이 1초를 넘거나 두 값이 비어 있거나 0 이하이면 서버가 뜨지 않는다(NSU-101, PR #230, 계약 `signup-terms-and-send-limits.md` §1.6). NSU-123이 연결 timeout을 따로 두기 전에 측정했다(Spring Boot 4.1.1·Lettuce 7.5.2, 2026-11-18): 응답 없는 주소를 Redis로 두면 연결을 맺는 대기도 명령 timeout에 묶여 약 1.1초 만에 `503`이다. 그래서 Redis가 멈추거나 네트워크가 끊겨도 시작·완료는 약 1초 안에 `503 RATE_LIMIT_UNAVAILABLE`로 끝나고 PortOne을 부르지 않는다.
+- NSU-177 전: `RedisPublicRequestLimitStore`는 공유 Redis 연결을 쓴다. 그 연결의 명령 timeout은 `REDIS_COMMAND_TIMEOUT`(`spring.data.redis.timeout`, 기본 1초)이고 연결 timeout은 `REDIS_CONNECT_TIMEOUT`(기본 1초)이다. 명령 timeout이 1초를 넘거나 두 값이 비어 있거나 0 이하이면 서버가 뜨지 않는다(NSU-101, PR #230, 계약 `signup-terms-and-send-limits.md` §1.6). NSU-123이 연결 timeout을 따로 두기 전에 측정했다(Spring Boot 4.1.1·Lettuce 7.5.2, 2026-11-18): 응답 없는 주소를 Redis로 두면 연결을 맺는 대기도 명령 timeout에 묶여 약 1.1초 만에 `503`이다. 그래서 Redis가 멈추거나 네트워크가 끊겨도 시작·완료는 약 1초 안에 `503 RATE_LIMIT_UNAVAILABLE`로 끝나고 PortOne을 부르지 않는다.
+- 2026-12-02 NSU-177부터 시작·완료의 요청 제한은 계정별 요청 한도가 센다(Decision "요청 제한" 행). Redis 장애 때 요청마다 최대 1초(`user-request-limit.redis-total-timeout`)를 기다리고, 실패 뒤 10초 동안은 Redis를 부르지 않고 바로 `503 RATE_LIMIT_UNAVAILABLE`이다([ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 6번). PortOne을 부르지 않는 것은 같다.
 - ARTIST 전용 경로는 URL 매처로 역할을 먼저 검사해야 본문이 깨진 요청도 `403`이다(`SecurityConfig` 주석과 기존 테스트). 쓰기 요청에 응답하는 보안 필터를 더하면 CSRF 결정(ADR `authentication/00` Decision 6)과 고정된 필터 목록 테스트를 다시 열어야 한다.
 - 설계 과정: 라우터 2.2절대로 `/pstack:architect`를 돌렸다. 코드 탐색 3개와 종합 설명으로 접점을 정리하고, 인증 시도 저장이 다른 후보 둘(PostgreSQL 시도 테이블, Redis TTL 시도 키)을 경쟁시켜 채점했다. 다른 계열 모델 심판은 이 환경에 없어 건너뛰었고, 다른 계열 검증은 설계 리뷰(Codex)가 맡는다.
 
@@ -199,7 +200,7 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | 보안 | 남의 시도로 만든 기록을 복합 FK가 거절한다 | 회원 묶기를 앱 코드(Redis 값)만 지킨다. DB는 PortOne ID 유일성만 본다 | HMAC 키가 기본값 없는 비밀 값으로 하나 는다. 발급한 토큰을 거둘 수 없다 |
 | 성능 | 완료당 PK 조회 1회, 짧은 트랜잭션(쓰기 2회 이하), PortOne 1회(트랜잭션 밖, 최대 약 8초). 닫힌 시도는 PortOne을 다시 부르지 않는다 | Redis 조회 1회, PortOne 1회, INSERT. 실패한 시도의 재전송마다 PortOne 대기가 다시 든다 | HMAC 검증, PortOne 1회, INSERT. 실패 재전송은 Redis 안과 같다 |
 | 메모리 | 차이 없음 | 열린 시도마다 Redis 수십 바이트(TTL로 사라짐). 사실상 차이 없음 | 차이 없음 |
-| 확장성 | 시도 행이 회원당 1시간 최대 10개씩 쌓인다. 실서비스에서는 보관 기간과 정리 작업이 필요하다 | TTL로 자동 정리된다 | 쌓이는 행이 없다 |
+| 확장성 | 시도 행이 회원당 평균 1시간 10개씩(어떤 1시간에도 20개 이하) 쌓인다. 실서비스에서는 보관 기간과 정리 작업이 필요하다 | TTL로 자동 정리된다 | 쌓이는 행이 없다 |
 | 운영 부담 | SQL로 시도와 거절 이유를 바로 본다. 새 테이블이 `users`를 참조해 테스트 정리가 조금 는다 | 저장소 두 곳을 함께 봐야 한다 | 거절 원인을 로그로만 본다 |
 | 사용자 경험 | 실패·거절 재전송에 바로 같은 답을 준다. 장애 뒤 같은 ID로 다시 완료한다 | 같다. 실패 재전송은 PortOne 대기만큼 늦다 | 모바일 redirect 너머로 토큰을 따로 들고 가야 한다. 새 탭에서 돌아오면 잃고 처음부터 한다 |
 | 구현량 | 테이블 2개, 저장 클래스 약 150줄 | 테이블 1개, Redis 저장 약 80줄 | 테이블 1개, 토큰 코덱 약 60줄과 비밀 설정 |
@@ -376,13 +377,13 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
   - 2026-12-02 갱신: 배포 설정을 만들고 적용하는 일은 NSU-151·NSU-152, 확인은 NSU-152·NSU-153이 한다. NSU-129는 [시연 배포 요구사항](../../runbook/demo_deployment.md)을 관리한다. 이 목록의 설정·배포 항목에서 "NSU-129"라고 적은 곳도 같다.
 - `backend/build.gradle`에 `seed` 소스 세트와 시드 jar 작업이 생긴다. `test`가 `seed` 출력을 쓴다. 시드 jar는 서버 jar와 같은 빌드에서 나온다.
 - PortOne 비밀 값·채널 설정 오류는 서버 기동으로 잡지 않는다(기동이 PortOne에 기대지 않게 한다). NSU-129 배포 체크리스트에 두 가지를 넣는다. 첫째, 배포 직후 임의의 32자 ID로 PortOne 단건 조회를 한 번 해서 `404`면 비밀 값이 맞고 `401`·`403`이면 틀렸다. 둘째, 배포 뒤 리허설에서 KCP 테스트 본인확인 한 건으로 `pgProvider`·`pgMerchantId`·채널 키를 확인한다. 실행 중의 같은 오류는 `ERROR` 로그로 남는다.
-- PR #219의 `backend/scripts/reset_signup_limits.py` `KINDS`에 `identity-verification`을 더했다. 설정을 고친 뒤 운영자가 한 계정의 요청 제한을 풀 수 있게 하기 위해서다(그 파일 스타일대로).
+- PR #219의 `backend/scripts/reset_signup_limits.py` `KINDS`에 `identity-verification`을 더했다. 설정을 고친 뒤 운영자가 한 계정의 요청 제한을 풀 수 있게 하기 위해서다(그 파일 스타일대로). NSU-177에서 이 kind의 키를 `user-request-limit:IDENTITY_VERIFICATION:{계정}`으로 바꿨다. 시간 창이 없어 `--window-start`를 거절하고, `--account` 또는 `--all-accounts`를 요구한다([ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 9번).
 
 ## Reused
 
 | 재사용 | 쓰는 곳 |
 |---|---|
-| PR #219 `RedisPublicRequestLimitStore`(Lua 예약, Asia/Seoul 정각 창, `Retry-After`, Redis 장애 `503`) | 시작·완료 계정 단위 요청 제한. 두 번째 제한기를 만들지 않는다 |
+| 계정별 요청 한도 `@UserRequestLimit`(NSU-100. GCRA, `Retry-After`, Redis 장애 `503`) | 시작·완료 계정 단위 요청 제한(2026-12-02 NSU-177부터). 그전에는 PR #219 `RedisPublicRequestLimitStore`(Lua 예약, Asia/Seoul 정각 창)를 썼다. 두 번째 제한기를 만들지 않는다 |
 | PR #219 `BusinessException(code, retryAfterSeconds)`, `TOO_MANY_REQUESTS`, `RATE_LIMIT_UNAVAILABLE` | `429`와 `503` 응답 |
 | `JdbcClient` 단일 문장 쓰기(`EventPartnerProfileRepository`) | 조건부 UPDATE, `ON CONFLICT` |
 | `UuidV7Generator` | 시도 ID, 기록 ID |
@@ -423,6 +424,7 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | 시드가 SQL로 기록을 바로 넣기 | 기록을 쓰는 길이 둘이 된다. 암호화·검사를 따로 맞춰야 한다 |
 | 요청 제한을 보안 필터로 | CSRF 결정과 고정된 필터 목록 테스트를 다시 열어야 한다 |
 | NSU-105가 따로 요청 제한기를 만들기 | #219와 같은 파일·같은 공통 code가 둘이 되고 글자 단위로 충돌한다 |
+| NSU-105의 자체 한도(`RedisPublicRequestLimitStore` 계정 메서드, 정각 창)를 계속 쓰기 | 계정 단위 요청 제한이 두 벌이 된다. 2026-11-28 사용자 결정으로 계정별 요청 한도로 옮겼다(NSU-177, [ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 9번) |
 | 계정 ID를 digest해 요청 제한 키로 | 계정 ID는 연락처·IP와 달리 사람을 직접 가리키지 않고 JWT·DB·로그에 이미 있다. digest를 하려면 공개 HMAC 메서드를 새로 열어야 한다 |
 | PortOne 응답 전체를 역직렬화한 뒤 필요한 값만 꺼내기 | 개인정보 필드가 Java 문자열이 되어 예외 메시지·로그로 샐 길이 생긴다 |
 | `retrieve()`로 호출 | 4xx·5xx 예외 메시지에 응답 본문이 들어간다 |
@@ -437,11 +439,12 @@ return identityVerifications.isVerifiedArtist(viewerId) && matchesEvt044(event, 
 | 확인 | 기대 결과 |
 |---|---|
 | 요청 제한 한도를 테스트 설정으로 높이고 같은 시도의 완료 20건을 동시에 보냄 | 모두 `200`, 기록 하나 |
-| 기본 한도(시간당 10)에서 시작 1건 뒤 같은 시도의 완료 20건을 동시에 보냄 | 정확히 9건 `200`, 11건 `429`+`Retry-After`, 기록 하나. `429` 요청은 시도·기록을 바꾸지 않음 |
+| 기본 한도(연달아 10회, 6분마다 1회)에서 시작 1건 뒤 같은 시도의 완료 20건을 동시에 보냄 | 정확히 9건 `200`, 11건 `429`+`Retry-After`, 기록 하나. `429` 요청은 시도·기록을 바꾸지 않음 |
 | 한 회원의 서로 다른 두 시도를 동시에 완료 | 기록 하나, 둘 다 `200` |
 | 다른 회원의 시도 ID로 완료 | `404`, PortOne을 부르지 않음 |
 | 시작 응답의 `identityVerificationId`와 PortOne 재조회 요청 경로의 ID | 같은 소문자 16진수 32자(하이픈 없음) |
-| 하이픈 UUID·대문자·길이가 다른 값으로 완료 | `400 INVALID_IDENTITY_VERIFICATION_ID`, 요청 제한을 세지 않음 |
+| `expiresAt` 직전에 도착한 완료가 요청 한도 확인 동안 만료 시각을 넘김(NSU-177) | `200`, 기록이 생긴다(도착 시각은 한도 확인 전에 읽은 값) |
+| 하이픈 UUID·대문자·길이가 다른 값으로 완료 | `400 INVALID_IDENTITY_VERIFICATION_ID`, 요청 제한을 1회 씀(NSU-177부터. 그전에는 세지 않았다) |
 | DB에 남의 시도를 가리키는 기록, `SANDBOX` + 이름, 이름 없는 `MOCK`, 같은 회원의 두 번째 기록을 직접 넣음 | DB가 거절 |
 | 만료 1초 전에 도착한 완료 요청의 PortOne 응답이 2초 걸림 | `200` |
 | 만료 뒤 도착한 완료 요청 | `409 IDENTITY_VERIFICATION_ATTEMPT_EXPIRED`, PortOne을 부르지 않음 |

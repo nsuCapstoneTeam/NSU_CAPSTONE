@@ -34,6 +34,7 @@
    | 아티스트 프로필 쓰기 | 잠금 3초 | `503 ARTIST_PROFILE_BUSY` | artist_profile/00 |
    | 아티스트 일정 쓰기 | 잠금 3초 | `503 ARTIST_SCHEDULE_BUSY` | artist_schedule/00 |
    | 공개 행사 댓글 쓰기·수정·삭제 | 잠금 3초(`SET LOCAL`) | `503 COMMENT_BUSY` | event_comments/00. 조회는 경로별 상한 없이 전역 10초·30초를 받는다 |
+   | 곡 업로드·저작권 등록 정보 제출 | 잠금은 요청 하나의 쓰기 마감(`music.write-wait`, 3초)에서 남은 시간(`set_config`). 트랜잭션 수명은 `transaction_timeout` 2분 | `503 MUSIC_UPLOAD_UNAVAILABLE`, `503 COPYRIGHT_REGISTRATION_BUSY` | music_upload/04 §5 |
    | 마이그레이션 V6~V16 | 잠금 3초 | 앱 시작 실패 | 각 파일 머리말 |
    | 런북(운영자 psql, `docs/runbook` 전부) | 잠금 5초 | 운영자가 다시 실행 | artist_trust_architecture/10, external_links/00. NSU-80이 머지되면 운영자 키 런북(`admin_operator_keys.md`, 잠금 5초)이 더해진다 |
 
@@ -264,7 +265,7 @@ public class DatabaseTimeoutValidation implements InitializingBean {
    2. `src/main/java`, `src/main/resources/db/migration`, `docs/runbook`(`.md`·`.sql`)에서 `lock_timeout`을 정하는 문장(`SET LOCAL lock_timeout = '<값>'`)의 값은 모두 `MAX_LOCK_TIMEOUT`(5초) 이하다. 런북은 psql 세션 수준 `SET lock_timeout`도 받고 같은 범위로 검사한다. `CREATE INDEX CONCURRENTLY`는 트랜잭션 밖에서 돌아 `SET LOCAL`이 듣지 않기 때문이다.
    3. `src/main/java`와 마이그레이션에서(런북은 제외한다. 런북은 운영자 전용 psql 세션이고 15초를 넘는 작업을 맡는다) `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
    4. `src/main/java`와 마이그레이션에(런북은 제외한다) 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
-   5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository` 두 개다(파일 이름이 아니라 `backend` 기준 상대 경로로 비교한다). 두 파일의 호출은 값을 바인드 변수로 넘기고 세 번째 인자가 `true`(트랜잭션 안에서만)인 형식만 받는다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 두 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`)은 5초 이하다. 본인확인은 `set_config`의 `:limit`에 `DB_TIME_LIMIT`을 바인딩하는지도 확인한다.
+   5. `set_config('lock_timeout' | 'statement_timeout', ...)`를 쓰는 운영 파일은 `EventRegistrationService`, `IdentityVerificationRepository`, `MusicTransactions`(곡 쓰기, NSU-89에서 추가) 세 개다(파일 이름이 아니라 `backend` 기준 상대 경로로 비교한다). 세 파일의 호출은 값을 바인드 변수로 넘기고 세 번째 인자가 `true`(트랜잭션 안에서만)인 형식만 받는다. 새 파일이 쓰면 이 테스트를 고쳐야 하므로 리뷰에서 순서를 보게 된다. 세 파일의 값(행사 등록은 `EventRegistrationProperties`의 `db-timeout` 기본값과 레포 설정 파일의 값, 본인확인은 `DB_TIME_LIMIT`, 곡 쓰기는 `music.write-wait`의 기본값과 레포 설정 파일의 값)은 5초 이하다. 본인확인은 `set_config`의 `:limit`에 `DB_TIME_LIMIT`을 바인딩하는지도 확인한다.
    6. `src/main/resources`의 `.properties` 파일도 읽는다. 원문 줄이 아니라 `java.util.Properties`로 파싱한 값을 검사해 `\` 줄 이어쓰기도 한 문장으로 본다. 한 파일 안의 여러 문서(`#---`)에서 겹친 키는 마지막 값만 보인다(지금 해당 파일 없음, `shortcut` 주석). 연결 초기화 SQL(`connection-init-sql`, `init-sqls` 등)로 세션 수준 상한을 거는 설정은 4번과 같이 실패한다.
    - 마이그레이션에 `CONCURRENTLY`가 없다(SQL 주석 줄은 빼고, 단어 단위로 본다. `concurrently_processed` 같은 식별자는 걸리지 않는다. V6·V13 주석에 이 단어가 있다). 런북의 `CREATE INDEX CONCURRENTLY`는 허용한다.
    - 검사 전에 공백을 정규화한다(연속 공백·줄바꿈은 한 칸, 괄호·쉼표·`=` 둘레 공백 제거). `set_config (`나 줄이 나뉜 `SET` 같은 서식 차이는 이 단계가 덮는다. 서식 누락 지적이 review-pass와 PR 전 리뷰에서 두 번 나와, 경우를 하나씩 더하지 않고 정규화로 일반화했다.

@@ -181,7 +181,8 @@ ARTIST가 마이페이지에서 받는 실명 본인확인(PortOne V2 + NHN KCP 
 | `IDENTITY_NAME_ENCRYPTION_KEY` | Mock 본인확인의 이름을 암호화하는 AES-256-GCM 키. 무작위 32바이트의 Base64다 |
 
 - 위 값이 비었거나, 환경 변수가 정해지지 않아 `${...}` 자리표시자 그대로이거나, 허용 값이 아니거나(제공자·환경), 이름 키가 Base64 32바이트가 아니면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 그 값은 없다.
-- 시간당 요청 한도(시작과 완료 합계, 기본 10회)와 시도 유효 시간(기본 15분)은 속성 `identity-verification.request-limit-per-hour`·`identity-verification.attempt-lifetime`으로 바꾼다. 한도 카운터는 Redis에 있고 Redis를 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이다. 한 계정의 카운터는 아래 "가입 한도 카운터 관리"의 `identity-verification` 종류로 지운다.
+- 요청 한도는 시작과 완료를 합쳐 계정마다 세고, 기본은 연달아 10회, 그 뒤 6분마다 1회다. 속성 `user-request-limit.budgets.identity-verification.capacity`·`user-request-limit.budgets.identity-verification.refill-every`로 바꾼다. 옛 속성 `identity-verification.request-limit-per-hour`(환경 변수 포함)가 남아 있으면 앱이 뜨지 않는다. 한도는 Redis에 있고 Redis를 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이다. 한 계정의 한도는 아래 "가입 한도 카운터 관리"의 `identity-verification` 종류로 푼다.
+- 시도 유효 시간(기본 15분)은 속성 `identity-verification.attempt-lifetime`으로 바꾼다.
 - PortOne 비밀값과 채널 설정이 틀려도 앱은 뜬다(기동이 PortOne에 기대지 않게 하려는 결정이다). 배포 직후 임의의 32자 ID로 PortOne 단건 조회를 한 번 해서 `404`면 비밀값이 맞고 `401`·`403`이면 틀린 것이다. 실행 중의 같은 오류는 `ERROR` 로그로 남는다.
 - 로그와 예외에는 시도 ID와 이유(사람을 가리키지 않는 값)만 남는다. 이름·생년월일·CI·DI와 PortOne 응답 원문은 읽지도 남기지도 않는다.
 
@@ -204,7 +205,7 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - Flyway를 끄고 HTTP 포트와 actuator 관리 포트를 열지 않는다(`server.port=-1`, `management.server.port=-1`). 예약 작업(`@Scheduled`, 예: 04:30 외부 계정 확인 작업)도 하나도 등록하지 않는다(`app.scheduling.enabled=false`). 시드가 서버와 같은 시각에 그 작업을 돌려 다른 계정의 데이터를 바꾸지 않게 하기 위해서다. 모두 명령행 인수로 고정해서 `SERVER_PORT`·`MANAGEMENT_SERVER_PORT`·`APP_SCHEDULING_ENABLED` 같은 환경 변수나 설정 파일이 있어도 바뀌지 않는다. 스키마는 같은 버전의 서버가 이미 올려 둔 DB여야 한다.
 - 서버는 `app.scheduling.enabled`를 설정하지 않는다. 값이 없으면 예약 작업이 켜지고, `false`일 때만 꺼진다(오타나 빈 값이면 켜 둔다).
 - 기록은 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나 만든다. 이름은 암호화해 `MOCK` 기록에만 저장한다.
-- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 요청 제한, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
+- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
 - 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
 
 ## 운영 환경 데이터베이스 설정
@@ -286,7 +287,7 @@ SMS·이메일 전체 한도 80%에서 WARN·Slack 알림을 보낸다. 제공�
 
 `python3 scripts/reset_signup_limits.py`는 Python 표준 라이브러리와 Redis 컨테이너의 `redis-cli`를 사용한다. 기본 대상은 이 저장소 Compose의 `redis`이고 `--container <ID/이름>`으로 특정 Redis 컨테이너를 지정할 수 있다. 새 패키지나 호스트 `redis-cli` 설치는 필요 없다.
 
-카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
+`identity-verification`을 뺀 종류의 카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
 
 기본은 조회다. 예를 들어 서버 전체 SMS 하루 창을 확인하려면 다음을 실행한다.
 
@@ -300,7 +301,13 @@ python3 scripts/reset_signup_limits.py --kind total-phone --window-start 2026-11
 python3 scripts/reset_signup_limits.py --kind destination --window-start 2026-11-10T00:00:00+09:00 --channel email --recipient
 ```
 
-한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`, `identity-verification`이다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. `identity-verification`(실명 본인확인의 시작·완료 합계, 시간 창은 정각)은 IP가 아니라 계정마다 세므로 `--account <하이픈 있는 계정 UUID>`로 계정을 지정하고, 생략하면 그 창의 전체 계정이다. `--account`를 다른 종류(`total-phone`·`total-email` 포함)에 붙이면 스크립트가 거절한다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
+한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`, `identity-verification`이다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. `identity-verification`(실명 본인확인의 시작·완료 합계)은 아래 문단을 따른다. `--account`·`--all-accounts`를 다른 종류(`total-phone`·`total-email` 포함)에 붙이면 스크립트가 거절한다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
+
+`identity-verification`은 계정별 요청 한도라서 키가 `user-request-limit:IDENTITY_VERIFICATION:{계정 UUID}`이고 시간 창이 없다. `--window-start`를 붙이면 거절한다. 한 계정은 `--account <하이픈 있는 계정 UUID>`, 모든 계정은 `--all-accounts`로 지정하며 둘 중 하나가 필요하다. 옵션이 틀려 거절할 때는 Redis에 닿지 않고 아무 키도 지우지 않는다. 아래 명령은 조회이고, 지우려면 "실제 초기화 절차"대로 `--apply --quiesced`를 붙인다.
+
+```bash
+python3 scripts/reset_signup_limits.py --kind identity-verification --account <계정 UUID>
+```
 
 실제 초기화 절차:
 
@@ -495,7 +502,7 @@ backend/
 - 앱 상한(64KiB)보다 크게 두는 이유: 64KiB~1MiB 본문은 앱이 `{code, message}`와 `X-Request-Id`가 있는 `413`으로 답한다. nginx가 거절한 `413`은 nginx 기본 HTML 본문이고 `X-Request-Id`가 없다.
 - `proxy_request_buffering`은 기본값(`on`)을 둔다. nginx가 본문을 다 받은 뒤 backend에 넘기므로, 느리게 보내는 클라이언트가 backend 스레드를 붙잡지 않는다.
 - 본문 수신 시간: `/api/` location에 `client_body_timeout 10s;`를 권장한다. nginx 기본값은 `60s`이고, 이 값은 전체 전송 시간이 아니라 두 번의 읽기 사이 간격에 걸린다. 앱은 본문 수신 시간 상한을 따로 두지 않는다(ADR Decision 9). 64KiB~1MiB 본문은 읽기 사이 10초 넘게 멈출 일이 드물어 정상 요청에 영향이 거의 없다.
-- 파일 업로드 경로(곡 API §2.2)는 그 location에서 상한을 올린다. 값은 업로드를 구현하는 NSU-89가 정한다.
+- 곡 업로드 두 경로(`POST /api/v1/me/music`, `PUT /api/v1/me/music/{musicId}/copyright-registration`)만 별도 location에서 `client_max_body_size 37m;`으로 올린다. 앱의 multipart 요청 상한(36MiB)보다 크게 두어, 36MiB를 넘는 본문도 nginx의 HTML `413`이 아니라 앱의 `413`으로 답하게 한다. 같은 두 location에 `proxy_read_timeout 150s;`도 둔다. 곡 쓰기는 S3 재시도로 트랜잭션 수명(2분)까지 걸릴 수 있어 nginx 기본 60초면 중간에 `504`로 끊긴다. 앱의 최악 응답 시간은 자리·허가 대기(각 3초) + 트랜잭션 수명(2분) + 롤백 정리 삭제 호출 1번(15초) = 141초이고, 이 합이 150초 이상이 되는 설정이면 앱이 시작하지 않는다. 이 값을 바꾸면 앱 상수도 함께 고친다(테스트가 두 값이 같은지 확인한다). 그 밖의 `/api/`는 `1m` 그대로다([ADR music_upload/04](../docs/adr/music_upload/04_music_upload_write_path.md) §7.1).
 - 배포 전제: 외부에서 닿는 환경은 모두 위 "단일 공개 nginx → 비공개 Spring" 구성이다([authentication/01](../docs/adr/authentication/01_oauth_browser_binding.md) Decision 5). Spring을 프록시 없이 바로 여는 구성에서는 위 시간 상한과 버퍼링이 없으므로 이 전제 밖이다.
 
 근거: [nginx client_max_body_size](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size), [nginx client_body_timeout](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_body_timeout), [nginx proxy_request_buffering](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering). 확인: 2026-11-28.
