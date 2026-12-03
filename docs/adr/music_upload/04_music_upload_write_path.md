@@ -173,10 +173,11 @@ MusicView view = transactions.write(scope -> {
 
 | 자리 | 언제 잡고 놓나 | 무엇을 묶나 | 기본값 |
 |---|---|---|---|
-| 파싱 자리 | 첫 파트를 읽기 직전에 잡고, 요청이 끝날 때 놓는다 | Tomcat 임시 파일 합계 ≤ 자리 수 × 36MiB | 8 (288MiB) |
+| 파싱 자리 | 첫 파트를 읽기 직전에 잡고, 받은 파트의 임시 파일을 지운 뒤 놓는다 | Tomcat 임시 파일 합계 ≤ 자리 수 × 36MiB | 8 (288MiB) |
 | 쓰기 허가 | 트랜잭션 직전에 잡고, 트랜잭션이 끝나면 놓는다 | 곡 쓰기가 동시에 잡는 DB 연결 수 | 4 |
 
 - 업로드와 등록 정보 제출이 같은 자리를 쓴다.
+- 파싱 자리는 임시 파일을 지운 뒤 놓는다(2026-12-03, PR 전 Codex 리뷰 지적 반영). 성공·실패와 상관없이, 자리를 놓기 직전에 받은 파트마다 `Part.delete()`를 부른다. Spring의 `cleanupMultipart`는 응답 처리 뒤 `DispatcherServlet`에서 돌기 때문에, 그것을 기다리면 자리를 놓은 뒤에도 임시 파일이 남는다. 그사이 다음 요청이 파싱을 시작하면 "자리 수 × 36MiB" 상한을 넘는다. 두 번 지워도 해가 없어 Spring의 정리는 그대로 둔다. 파싱이 중간에 실패하면 Tomcat이 그때까지 만든 임시 파일을 지운다(`FileUploadBase.parseRequest`). 이 전제도 테스트로 확인한다.
 - 파싱 자리는 본문을 읽기 전에 따로 최대 3초(설정값) 기다린다. 쓰기 허가는 위 마감 시각을 쓴다. 그래서 허가 대기, 잠금 대기, 재판정을 합쳐 요청마다 3초다. 넘으면 위와 같은 `503`이다. DB 연결 대기는 위 "DB 연결을 빌리는 대기"를 따른다.
 - `music.storage.enabled=true`일 때 쓰기 허가 수가 1 이상이고 Hikari 최대 연결 수보다 작지 않으면 설정 오류로 서버 시작을 막는다. 곡 쓰기가 연결을 다 잡아 다른 API가 멈추지 않게 하기 위해서다.
   - 저장소가 꺼져 있으면 이 검사를 하지 않는다(2026-12-03, 구현 세션 질문에 답함). 그때 업로드는 저장소 확인에서 `503`으로 끝나고, 등록 정보 제출은 등록부가 `NONE`일 수밖에 없어(§9 시작 검사) `503`으로 끝난다. 그래서 쓰기 허가까지 가는 요청이 없다. 연결 풀을 작게 띄우는 다른 모듈의 테스트가 곡 설정을 몰라도 된다. 쓰기 허가를 쓰는 설정(저장소 켬)은 모두 이 검사를 받는다.
@@ -203,6 +204,7 @@ MusicView view = transactions.write(scope -> {
 - 이 트랜잭션에는 `TransactionSynchronization`을 등록하지 않는다. Spring `commit()`은 물리 커밋 뒤 `afterCommit` 콜백의 예외도 던질 수 있어서, 등록하면 "커밋 성공"이 "커밋 실패"로 보인다.
 - **키를 소유하는 규칙**: 키는 서버가 만든 UUID로 만들고, PUT하기 전에 기록한다. PUT에는 `If-None-Match: *`를 붙인다. `412`(이미 있는 객체)면 실패로 처리하되 키는 기록에 남겨 롤백 때 지운다(2026-12-03, 구현 리뷰 backend-verify 지적 반영). SDK 재시도가 켜져 있어(§5), 첫 PUT이 저장된 뒤 응답을 잃으면 재시도가 `412`를 받는다. 그 객체는 이 요청이 올린 것이므로 기록에서 빼면 실명 서류가 남는다(04 §2.4 위반). 키는 요청·파일마다 새로 만든 UUID라 다른 요청의 객체와 겹치지 않는다. 그래서 `412`를 "남의 객체"로 보지 않고, 대신 키가 요청마다·파일마다 다름을 테스트로 고정한다. PutObject의 SDK 재시도를 끄는 안은 일시적인 S3 `5xx`에 업로드가 바로 실패하고 §5의 재시도 시간 계산을 바꿔서, 그대로 두고 NSU-103에 맡기는 안은 그 전까지 서류가 남아서 쓰지 않는다. 응답을 잃은 PUT도 객체가 생겼을 수 있으므로 기록에 남겨 롤백 때 지운다. 없는 키의 `DeleteObject`는 성공으로 끝나 해가 없다. LocalStack이 `If-None-Match`를 지원하는지는 구현 때 확인하고, 지원하지 않으면 그 분기는 저장소 대역으로 테스트한다(확인 필요).
 - 파일 여러 개 중 가운데 PUT이 실패하면 body가 던지므로 RolledBack이고, 기록한 키(올린 것과 실패한 것)를 모두 지운다.
+- **버킷 버전 관리는 한 번도 켜지 않은 상태여야 한다**(2026-12-03, PR 전 Codex 리뷰 지적 반영). 버전 관리를 켠 버킷(`Enabled`·`Suspended`)에서는 `versionId` 없는 `DeleteObject`가 삭제 표식만 더한다. 그러면 실명·서명이 든 이전 서류가 이전 버전으로 남아 04 §2.4·§3.3의 삭제가 지켜지지 않는다. `music.storage.enabled=true`면 서버가 시작할 때 `GetBucketVersioning`으로 확인한다. 상태가 비어 있지 않거나 확인 호출이 실패하면 서버 시작을 막는다(fail-closed). IAM에 `s3:GetBucketVersioning`을 더한다. `versionId`를 기록해 그 버전을 지우는 안은 쓰지 않는다. 응답을 잃은 PUT(위 `412` 경우)은 `versionId`를 모르고, NSU-103 정리 작업도 버전 목록 조회·버전 삭제 권한이 더 필요하기 때문이다.
 
 ## 7. multipart 경계
 
@@ -232,7 +234,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 요청 | 처리 |
 |---|---|
 | `Content-Type: multipart/*`이고 `@MultipartEndpoint` 매핑의 메서드·경로 | 64KiB 래퍼 없이 통과. 크기는 §7.1의 multipart 상한이 맡는다 |
-| `Content-Type: multipart/*`이고 그 밖의 경로(메서드 무관, 공개 `GET` 포함) | 본문을 읽지 않고 `415`. 인증보다 먼저다. 필터가 응답을 직접 쓴다(`413`과 같은 방식). `Content-Type: application/problem+json`이고 본문은 Spring이 다른 경로의 `415`에 쓰는 `ProblemDetail`과 같은 모양(`type`·`title`·`status`·`detail`·`instance`)이며 `detail`은 고정 문구다. 모양이 같은지 테스트로 대조한다 |
+| `Content-Type: multipart/*`이고 그 밖의 경로(메서드 무관, 공개 `GET` 포함) | 본문을 읽지 않고 `415`. 인증보다 먼저다. 필터가 응답을 직접 쓴다(`413`과 같은 방식). `Content-Type: application/problem+json`이고 본문은 Spring이 다른 경로의 `415`에 쓰는 `ProblemDetail`과 같은 모양(`type`·`title`·`status`·`detail`·`instance`. 요청 경로를 URI로 만들 수 없으면 `instance`만 빼고 `415`는 그대로 보낸다)이며 `detail`은 고정 문구다. 모양이 같은지 테스트로 대조한다 |
 | multipart가 아님 | 지금과 같다(64KiB, 00 §12) |
 
 - 허용 경로는 `@MultipartEndpoint`가 붙은 매핑(메서드와 경로 패턴)에서 시작할 때 만든다. 경로를 손으로 적는 목록을 두지 않는다.
@@ -243,7 +245,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 ### 7.3 파트 읽기 (`MultipartFormParts`)
 
 - 첫 접근은 Spring 래퍼의 파싱 메서드(`getMultiFileMap()` 등 `initializeMultipart`를 거치는 것)로 시작한다. 파싱 실패는 여기서 한 번에 잡아 §7.4대로 분류한다.
-- 텍스트 값은 `Part`에서 직접 읽는다. `getSubmittedFileName() == null`인 파트만 텍스트로 본다. UTF-8로 읽고, 칸마다 길이 상한을 둔다.
+- 텍스트 값은 `Part`에서 직접 읽는다. `getSubmittedFileName() == null`인 파트만 텍스트로 본다. UTF-8로 엄격하게 읽는다. 올바르지 않은 바이트를 대체 문자(`U+FFFD`)로 바꾸지 않고 `400 VALIDATION_ERROR`로 거절한다(2026-12-03, PR 전 Codex 리뷰 지적 반영). 바꾸면 제출자가 보내지 않은 제목이 저장된다. 칸마다 길이 상한을 둔다.
 - `getParameter*`를 부르지 않는다. Spring 래퍼가 `getParameterValues`를 재정의하지 않아 Tomcat이 직접 파싱하고(`guard`를 거치지 않음), 쿼리 문자열 값도 섞이기 때문이다. 쿼리 문자열은 읽지 않는다.
 - 파트 종류와 이름이 계약과 다르면 `400 VALIDATION_ERROR`다.
   - 파일 이름의 파트(`file`, `licenseFiles`, `certificate`)가 텍스트로 옴
@@ -346,6 +348,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
   - `DEMO`인데 `app.environment`가 `DEMO`가 아님(지금 환경은 `DEMO`뿐이다. 운영 환경이 생길 때 가상 등록부가 따라가지 않게 한다)
   - `DEMO`인데 값 4개 중 빈 것이 있음
   - 가상 등록번호가 `DEMO-`로 시작하지 않거나 계약의 등록번호 길이(30자)를 넘음. 실제 등록번호와 겹칠 수 없게 해, 실제 번호를 낸 사람이 가상 레코드와 일치하는 일을 막는다
+  - 가상 등록번호에 제출값과 같은 정규화(`RegistrationNumber.of()`, 앞뒤 공백 제거 등)를 적용하면 값이 바뀜(2026-12-03, PR 전 Codex 리뷰 지적 반영). 제출값은 정규화한 뒤 설정 원문과 비교하므로, 그런 설정이면 유일한 가상 레코드가 늘 불일치한다. 제목·이름은 대조할 때 양쪽을 같은 규칙으로 맞추므로 해당하지 않는다
   - 가상 분류가 `RegistryMatch`가 음악으로 받는 값이 아님(시연이 늘 불일치로 끝나는 설정을 막는다). 그 값은 문자열 `음악` 하나이고, 앞뒤 공백을 지우고 NFC로 맞춘 뒤 비교한다(2026-12-02 구현 질문에 답함). 실제 등록부의 분류 값은 NSU-195가 응답으로 확인하고 그때 대응을 더한다
   - `NONE`이 아닌데 `music.storage.enabled=false`
 - 일치하면 곡에 `registration_registry`(§4)를 남긴다. `DEMO`로 일치한 곡은 응답 `rights.registrySource = "DEMO"`, Trust Profile `COPYRIGHT`의 `provider = "DEMO"`이고, 화면은 "시연용 가상 등록부와 일치"로 표시한다(04 §1.1, 01 §4.3).
@@ -409,6 +412,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
   - LAME 확장 머리말이 없는 인코더로 만든 파일은 센 그대로 잰다. 그런 파일은 원본이 정확히 60초여도 마지막 프레임만큼 넘어 거절될 수 있다. 경계 허용 오차 0의 알려진 한계이고, 서버 협의 013 질문 2의 답(허용 오차)으로 다시 본다.
 - 경계 허용 오차는 AI 담당 답(서버 협의 013 질문 2) 전까지 0이다. 56.000~60.000초, 경계 포함, 설정값.
 - 테스트(§13): MPEG-1·2·2.5 각각의 CBR·VBR 파일 길이가 인코더가 적은 샘플 수와 같음, ID3v2.3·v2.4(footer 포함) 태그 건너뛰기, 상한을 넘는 ID3v2 태그 거절, free format 거절, 샘플레이트가 바뀌는 MP3 거절, 56·60초 경계(44.1kHz 원본을 정확히 56초·60초로 잘라 LAME으로 인코딩한 파일은 통과하고 FFmpeg로 디코딩한 샘플 수와 서버가 잰 샘플 수가 같음, 원본이 1프레임 길면 거절. MPEG-1(44.1kHz)·MPEG-2(22.05kHz) 각각 모노·스테레오 네 가지, CRC 보호를 켠 44.1kHz MPEG-1 스테레오), LAME 확장 머리말의 CRC가 틀린 파일은 지연·패딩을 빼지 않음, 지연·패딩을 최대값으로 고친 70초 파일 거절, Xing 길이를 고친 3분 MP3 거절, 프레임 사이에 데이터를 끼운 MP3 거절.
+- MP3 후보는 Tika가 `audio/mpeg`로 판별한 파일과, 첫 2바이트가 Layer III 프레임 머리(MPEG-1·2·2.5 × CRC 유무 6가지: `FF FA`·`FF FB`·`FF F2`·`FF F3`·`FF E2`·`FF E3`)인 파일이다(2026-12-03, PR 전 Codex 리뷰 지적 반영). Tika 3.4.0 시그니처에는 CRC를 켠 MPEG-2.5(`FF E2`)가 없어, 받기로 한 파일이 측정 전에 거절되기 때문이다. 후보인지만 여기서 가리고, MP3인지는 `Mp3FrameMeter`가 파일 전체를 따라가며 정한다.
 - 의존성은 `tika-core`(형식 판별, 버전 고정) 하나다. ADR 00이 적은 오디오 파서 모듈은 넣지 않는다(ADR 00 보정). `AutoDetectParser`를 쓰지 않는다.
 
 ## 11. 사람 판단 두 가지
@@ -461,7 +465,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | NSU-63(AI 처리) | 인계 포트가 없다. `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본을 읽어 AI에 보내려면 저장소 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한을 더한다 |
 | NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
 | NSU-190(M4A) | ADR 00의 M4A 측정기, `ck_music_audio_revisions_format`에 `'M4A'`를 더하는 마이그레이션, 04 §2.1·§2.2의 M4A 문장 복원을 함께 한다. 서버 협의 013 확정과 AI decoder 변경이 먼저다 |
-| NSU-129(시연 공개) | 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터. 그 전에는 업로드 API를 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자. NFC로 맞춰 비교한다)와 `music.registry.provider=DEMO`. 시드 곡 B는 `DEMO_SEED`이고 등록 칸 5개를 비운다(§9). 가상 번호는 1건이고 검사 9가 다른 곡의 같은 번호를 `409`로 막으므로, 리허설마다 새 B를 만든다(NSU-129 결정). 남은 객체: NSU-103 정리 작업 전에는 커밋 결과를 모르는(Unknown) 요청의 원본과 커밋 뒤 삭제에 실패한 객체를 지우는 작업이 없다. 그래서 시연 서버를 초기화할 때 DB와 함께 두 접두어(`private/ai-samples/`, `private/rights-evidence/`)의 객체를 모두 지운다(2026-12-03, 구현 리뷰 질문에 답함) |
+| NSU-129(시연 공개) | S3 버킷은 버전 관리를 켜지 않고 만들고, Spring 역할에 `s3:GetBucketVersioning`을 준다(§6 시작 검사). 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터. 그 전에는 업로드 API를 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자. NFC로 맞춰 비교한다)와 `music.registry.provider=DEMO`. 시드 곡 B는 `DEMO_SEED`이고 등록 칸 5개를 비운다(§9). 가상 번호는 1건이고 검사 9가 다른 곡의 같은 번호를 `409`로 막으므로, 리허설마다 새 B를 만든다(NSU-129 결정). 남은 객체: NSU-103 정리 작업 전에는 커밋 결과를 모르는(Unknown) 요청의 원본과 커밋 뒤 삭제에 실패한 객체를 지우는 작업이 없다. 그래서 시연 서버를 초기화할 때 DB와 함께 두 접두어(`private/ai-samples/`, `private/rights-evidence/`)의 객체를 모두 지운다(2026-12-03, 구현 리뷰 질문에 답함) |
 | NSU-194(Malware Scan) | §11.1. 검사는 측정 단계(§8, 잠금 밖, 쓰기 허가 전)에 끼운다 |
 | NSU-195(등록부 실연동) | §9의 `OdcloudCopyrightRegistry` 규칙. `provider = ODCLOUD`를 더하고 일치한 곡은 `COPYRIGHT_COMMISSION`. 공공데이터포털 일일 호출 한도와 등록부 조회 한도의 Redis 장애 상한(§9)을 비교한다 |
 
@@ -479,12 +483,17 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 상속된 트랜잭션 수명 | 쓰기 역할에 `ALTER ROLE ... SET transaction_timeout = '2h'`를 건 DB에서 업로드는 `500`이고 S3 객체가 생기지 않는다. 상속값이 0이면 설정한 상한(테스트는 짧게)이 지나면 세션이 끝난다. 상속값이 상한보다 짧으면 그 값으로 끝난다 |
 | 자리 | 파싱 자리가 다 찬 상태의 업로드는 3초 안에 `503`이고 본문을 파싱하지 않는다. 저장소가 켜졌을 때 쓰기 허가 수가 0 이하이거나 Hikari 최대 연결 수 이상이면 시작이 멈춘다. 저장소가 꺼져 있으면 작은 풀에서도 시작한다 |
 | 커밋 결과 | `CommitOutcome` 단위 테스트: `23505`·`40001`·`40P01`(서버 응답 있음)만 RolledBack. `08006`·`25P04`·`40003`·`57P01`·서버 응답 없음은 Unknown. 바깥 트랜잭션 안에서 `write`를 부르면 `IllegalStateException` |
+| 버킷 버전 관리 | 저장소 켬에서 버전 관리 `Enabled`·`Suspended` 버킷, `GetBucketVersioning` 실패 → 서버 시작 실패. 한 번도 켜지 않은 버킷 → 시작 |
+| 파싱 자리와 임시 파일 | 업로드·등록 정보 제출이 성공·검증 실패·서버 오류로 끝날 때 파싱 자리를 놓는 시점에 그 요청의 임시 파일이 남아 있지 않다. 파싱이 중간에 실패해도 남지 않는다 |
+| 텍스트 파트 인코딩 | 올바르지 않은 UTF-8 바이트가 든 `title`·불리언 파트 → `400 VALIDATION_ERROR`이고 곡이 저장되지 않는다 |
+| 415 `instance` | 요청 경로를 `URI`로 만들 수 없는 multipart 요청도 `415` `ProblemDetail`이다(`instance` 없음) |
+| OpenAPI `413` | 생성된 OpenAPI 문서에서 두 경로의 `413`이 `ErrorResponse`(`code` 있음)와 `ProblemDetail`(`application/problem+json`) 두 형식을 함께 선언한다 |
 | S3 키 | 파일 3개 중 두 번째 PUT 실패 → 기록한 키 모두 삭제. `If-None-Match` 거절(`412`, 첫 PUT 저장 뒤 재시도) → 요청은 실패하고 그 키도 지움. 한 요청의 키들과 두 요청의 키가 서로 다름. 실제 DB 커밋 뒤 연결 예외(대역) → 원본 남음 |
-| 가상 등록부 | `provider=DEMO`에서 가상 레코드와 네 항목이 맞으면 `200`이고 `rights.registrySource = "DEMO"`, Trust Profile API 응답의 `COPYRIGHT` `provider = "DEMO"`. 가상 레코드 이름을 NFD로 넣어도 NFC 본인확인 이름과 일치. `DEMO_SEED` 시드 곡은 제출 전 `COPYRIGHT` 없음, 제출 뒤 `DEMO` 한 항목이고, `EligibilityFilter`가 후보에서 뺀다. DB CHECK: `DEMO_SEED`인데 신고 칸이 있거나 `DECLARED`인데 신고 칸이 `NULL`인 행 거절. 서버 jar에 시드 곡 클래스 없음. 화면(`verification-badge.test.js`, 프론트 담당 요청 범위): `DEMO`와 `COPYRIGHT_COMMISSION`을 함께 받으면 서로 다른 이름이고, 모르는 `provider`는 배지 색을 켜지 않음. 같은 번호에 다른 제호는 `400 MISMATCH`이고 곡은 바뀌지 않음. 다른 번호는 `400 MISMATCH`. `provider=NONE`이면 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`. 시작 실패: 값 빈칸, `DEMO-` 접두어 없음, 분류가 음악 아님, 목록에 없는 `provider`, 저장소 꺼짐 |
+| 가상 등록부 | `provider=DEMO`에서 가상 레코드와 네 항목이 맞으면 `200`이고 `rights.registrySource = "DEMO"`, Trust Profile API 응답의 `COPYRIGHT` `provider = "DEMO"`. 가상 레코드 이름을 NFD로 넣어도 NFC 본인확인 이름과 일치. `DEMO_SEED` 시드 곡은 제출 전 `COPYRIGHT` 없음, 제출 뒤 `DEMO` 한 항목이고, `EligibilityFilter`가 후보에서 뺀다. DB CHECK: `DEMO_SEED`인데 신고 칸이 있거나 `DECLARED`인데 신고 칸이 `NULL`인 행 거절. 서버 jar에 시드 곡 클래스 없음. 화면(`verification-badge.test.js`, 프론트 담당 요청 범위): `DEMO`와 `COPYRIGHT_COMMISSION`을 함께 받으면 서로 다른 이름이고, 모르는 `provider`는 배지 색을 켜지 않음. 같은 번호에 다른 제호는 `400 MISMATCH`이고 곡은 바뀌지 않음. 다른 번호는 `400 MISMATCH`. `provider=NONE`이면 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`. 시작 실패: 값 빈칸, `DEMO-` 접두어 없음, 앞뒤 공백이 있는 가상 등록번호, 분류가 음악 아님, 목록에 없는 `provider`, 저장소 꺼짐 |
 | 조회 한도 | Lua 스크립트 하나로 `INCR`·`EXPIRE`. Redis를 멈추면 메모리 카운터로 세고, 같은 창에 돌아오면 Redis 카운터로 센다. Redis가 멈춘 창에서 프로세스를 다시 시작하면 메모리 10회가 새로 생긴다(§9가 받아들인 상한, 문서와 같은지 확인) |
 | 계정 상태 경합 | 검사 2 뒤 정지된 아티스트는 `IDENTITY_VERIFICATION_REQUIRED`가 아니라 `ACCESS_DENIED`다 |
 | 재제출 | 같은 등록번호·등록증으로 다시 내면 `200`이고, 대조를 다시 하며 등록부 조회 한도를 쓰고, 등록증 키가 새로 바뀌고 이전 키는 커밋 뒤 지워진다 |
-| MP3 측정 | §10의 경우들 |
+| MP3 측정 | §10의 경우들. ID3 태그 없이 Layer III 프레임 머리 6가지(MPEG-1·2·2.5 × CRC 유무)로 시작하는 정상 MP3가 모두 측정까지 간다(CRC를 켠 MPEG-2.5 포함) |
 | `COPYRIGHT` source | 등록정보가 일치하고 중단·삭제되지 않은 곡이 있는 아티스트만 `COPYRIGHT`. `provider`는 그 곡의 `registration_registry`이고, 두 등록부의 곡이 모두 있으면 provider마다 한 항목. 아티스트 여러 명을 SQL 1번으로 읽는다 |
 | DB 제약 | 등록 칸 5개 중 일부만 채운 행, 다른 사람의 본인확인 행을 가리키는 행, `'M4A'` revision, 한 곡의 두 번째 `ACTIVE` revision, `audio_revision`이 1보다 작은 곡, 접두어가 다른 키는 DB가 거절한다 |
 
@@ -602,7 +611,7 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 - `GlobalExceptionHandler`(강석윤 님 파일)는 고치지 않는다.
 - 공유 파일 최소 변경: `ErrorCode`(`COPYRIGHT_REGISTRATION_BUSY`와 곡 코드들. NSU-128이 더하는 `IDENTITY_VERIFICATION_REQUIRED`는 NSU-128 머지 뒤 main을 merge해 쓰고 다시 더하지 않는다), `SecurityConfig`(업로드 두 경로의 ARTIST 규칙), `RequestBodyLimitFilter`(§7.2), `RequestBudget`·`config/user-request-limit.properties`(`MUSIC`), `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, `config/web.properties`·`config/logging.properties`(§7.1), `00_conventions.md`. 바뀐 파일마다 최초 작성자를 PR 요청 때 확인한다.
 - 업로드 경로 밖의 multipart가 `415`로 바뀐다(§7.2). 정상 클라이언트에는 영향이 없다.
-- 배포 설정: S3 버킷·IAM과 비용은 배포 전 사람 승인이다. NSU-89가 쓰는 권한은 두 접두어의 `PutObject`·`DeleteObject`다. `private/ai-samples/`의 `GetObject`는 재생 주소 서명(02 §2.5)과 AI 전달(NSU-63)을 구현하는 쪽이 더한다. `private/rights-evidence/`에는 읽기를 주지 않는다(04 §2.4). 앞단 nginx는 업로드 두 경로만 별도 location에서 `37m`이다(§7.1). 이번 PR은 비용이 없다(테스트는 LocalStack, 기본 `music.storage.enabled=false`).
+- 배포 설정: S3 버킷·IAM과 비용은 배포 전 사람 승인이다. NSU-89가 쓰는 권한은 두 접두어의 `PutObject`·`DeleteObject`와 버킷의 `GetBucketVersioning`(시작 검사, §6)이다. 버킷은 버전 관리를 켜지 않고 만든다. `private/ai-samples/`의 `GetObject`는 재생 주소 서명(02 §2.5)과 AI 전달(NSU-63)을 구현하는 쪽이 더한다. `private/rights-evidence/`에는 읽기를 주지 않는다(04 §2.4). 앞단 nginx는 업로드 두 경로만 별도 location에서 `37m`이다(§7.1). 이번 PR은 비용이 없다(테스트는 LocalStack, 기본 `music.storage.enabled=false`).
 - 저장소 설정 키(`config/music.properties`, 2026-12-03 구현 질문에 답함): `music.storage.enabled`(기본 `false`), `music.storage.bucket`(기본 빈칸), `music.storage.region`(기본 `ap-northeast-2`), `music.storage.endpoint`(비우면 AWS 기본, LocalStack 테스트만 씀), `music.storage.api-call-attempt-timeout`(`PT5S`)·`music.storage.api-call-timeout`(`PT15S`, §5). 앞의 셋은 같은 이름의 환경 변수(`MUSIC_STORAGE_ENABLED` 등)로 덮는다. 자격 증명은 AWS SDK 기본 provider chain(IAM 역할)이고 키 설정을 두지 않는다. `enabled=true`인데 `bucket`이 비면 서버 시작을 막는다. 접두어 `music.`은 환경 변수 목록에서 무엇의 저장소인지 바로 보이게 하려는 것이다.
 - 기본 설정(`music.registry.provider=NONE`, `music.storage.enabled=false`)에서는 업로드가 본문을 읽기 전에 `503 MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출이 검사 11에서 `503 COPYRIGHT_REGISTRY_UNAVAILABLE`로 끝난다. `provider`가 `NONE`이 아닌데 `music.storage.enabled=false`면 설정 오류로 서버 시작을 막는다. 켜는 것은 NSU-129 배포 준비다.
 - request_body_limit/00의 예외 경로 장치("NSU-89가 업로드 경로를 뺄 때 만든다")는 `@MultipartEndpoint`로 이행한다.
@@ -657,6 +666,8 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 | 이 PR에서 `OdcloudCopyrightRegistry`까지 만들기 | 응답 필드 뜻을 서비스 키 발급 뒤에야 확인할 수 있다. 추측한 필드로 만들면 테스트가 추측을 굳히고 다시 고쳐야 한다(§9, NSU-195) |
 | 등록부 출처를 시연 배너로만 알리기 | 같은 DB에 가상·실제 등록부 대조 결과가 함께 남을 수 있어 배너로 구분하지 못한다(§9) |
 | 가상 등록부를 HTTP 요청이나 관리자 API로 켜기, 가상 레코드 값을 요청으로 받기 | 외부에 열린 시연 서버에서 누구나 원하는 이름·번호로 일치를 만들 수 있다. 설정과 시작 검사로만 켠다 |
+| 버킷 버전 관리 아래에서 `versionId`로 지우기 | 응답을 잃은 PUT은 `versionId`를 모른다. NSU-103 정리 작업에 버전 목록·버전 삭제 권한이 더 필요하다(§6) |
+| 파싱 자리를 Spring `cleanupMultipart`에 맡기기 | 응답 처리 뒤에 돌아, 자리를 놓은 뒤에도 임시 파일이 남는다(§5) |
 | 가상 번호 형식을 제한하지 않기 | 실제 등록번호와 같은 값을 넣으면 실제 번호를 낸 사람이 가상 레코드와 일치한다. `DEMO-` 접두어를 시작 검사로 강제한다 |
 | 상속된 `transaction_timeout`을 믿고 `set_config`만 걸기 | 이미 도는 더 긴 타이머를 PostgreSQL이 줄이지 않는다(§5) |
 | 곡 쓰기 전용 Hikari 풀로 연결 대기를 3초 안에 넣기 | 다른 모듈의 저장소(`ArtistWriteAccess` 등)를 같은 트랜잭션에서 쓸 수 없다(§5) |

@@ -348,7 +348,7 @@ Content-Type: multipart/form-data; boundary=...
 | 토큰 없음·만료·서명 오류 | 401 | `AUTHENTICATION_REQUIRED` |
 | EVENT_PARTNER가 호출함. 계정이 `ACTIVE`가 아님 | 403 | `ACCESS_DENIED` |
 | `musicId`가 UUID 형식이 아님 | 400 | `INVALID_MUSIC_ID` |
-| 파트가 빠짐, 불리언이 아닌 값, 제목 길이, `isRightsWarranted = false`, 등록번호 길이, `hasThirdPartyRights = false`인데 이용허락서를 보냄, 이용허락서 6개 이상. 파트 종류가 틀림(파일 파트를 텍스트로 보내거나 그 반대), 반복할 수 없는 파트를 두 번 보냄, 계약에 없는 파트. 파트 21개 이상, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, multipart 본문을 읽을 수 없음(경계 오류, 파일 이름의 제어 문자, 잘못 인코딩된 `Content-Disposition` 등) | 400 | `VALIDATION_ERROR` |
+| 파트가 빠짐, 불리언이 아닌 값, 제목 길이, `isRightsWarranted = false`, 등록번호 길이, `hasThirdPartyRights = false`인데 이용허락서를 보냄, 이용허락서 6개 이상. 파트 종류가 틀림(파일 파트를 텍스트로 보내거나 그 반대), 반복할 수 없는 파트를 두 번 보냄, 계약에 없는 파트. 파트 21개 이상, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, 텍스트 파트가 올바른 UTF-8이 아님, multipart 본문을 읽을 수 없음(경계 오류, 파일 이름의 제어 문자, 잘못 인코딩된 `Content-Disposition` 등) | 400 | `VALIDATION_ERROR` |
 | MP3가 아님(M4A는 NSU-190 전까지 이 오류). MPEG Layer III가 아님, 샘플레이트가 바뀌는 MP3, 프레임 사이에 프레임이 아닌 데이터가 있는 MP3. NSU-190 뒤의 M4A: 조각난 MP4, 오디오 트랙 2개 이상, AAC-LC 코어가 아니거나 1024샘플 프레임이 아닌 AAC, 지원하지 않는 재생 구간 표(edit list), 개수 칸이 상한을 넘거나 서로 맞지 않음, 샘플 표가 가리키지 않는 데이터, 프레임으로 잰 길이와 시간 표·재생 구간이 허용 오차 넘게 다름 | 400 | `UNSUPPORTED_AUDIO_FORMAT` |
 | 권리 확인·이용 동의 문구 버전이 지금 버전이 아님 | 400 | `REQUIRED_TERMS_NOT_AGREED` |
 | `hasThirdPartyRights = true`인데 이용허락서가 없음 | 400 | `RIGHTS_LICENSE_REQUIRED` |
