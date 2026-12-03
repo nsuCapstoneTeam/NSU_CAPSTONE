@@ -123,6 +123,19 @@ class GenerationLocksIntegrationTest {
         assertThat(redis.opsForValue().get(key(userId))).isEqualTo("token-b");
     }
 
+    /** 두 번째 close()가 명령을 보냈다면, 되돌려 놓은 같은 토큰의 키가 지워진다. */
+    @Test
+    void sendsNoCommandWhenClosedAgain() {
+        GenerationLock lock = locks().acquire(userId);
+        String token = redis.opsForValue().get(key(userId));
+        lock.close();
+        redis.opsForValue().set(key(userId), token);
+
+        lock.close();
+
+        assertThat(redis.opsForValue().get(key(userId))).isEqualTo(token);
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }

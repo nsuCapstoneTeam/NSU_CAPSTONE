@@ -17,9 +17,14 @@ final class GenerationLock implements AutoCloseable {
     private final StringRedisTemplate redis;
     private final String key;
     private final String token;
+    private boolean releaseOnClose = true;
 
+    /** 자기 토큰일 때만 지운다. 두 번 불러도 명령은 한 번만 보낸다. */
     @Override
     public void close() {
-        redis.execute(RELEASE, List.of(key), token);
+        if (releaseOnClose) {
+            releaseOnClose = false;
+            redis.execute(RELEASE, List.of(key), token);
+        }
     }
 }
