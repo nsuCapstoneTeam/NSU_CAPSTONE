@@ -87,7 +87,8 @@ class MusicTable {
         return jdbc.sql("""
                         SELECT EXISTS (
                             SELECT 1 FROM music_audio_revisions r
-                            JOIN music m ON m.id = r.music_id
+                            -- 거절한 revision은 삭제하며 올린 번호의 바로 앞이다
+                            JOIN music m ON m.id = r.music_id AND r.audio_revision = m.audio_revision - 1
                             WHERE r.artist_id = :artistId AND r.sha256 = :sha256 AND r.processing_status = 'FAILED'
                                 AND m.deleted_reason = 'AI_INPUT_REJECTED'
                                 AND m.deleted_at > now() - CAST(:period AS interval))

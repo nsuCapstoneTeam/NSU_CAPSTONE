@@ -360,6 +360,21 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 원본을_바꾼_뒤_새_파일이_거절되면_그_파일만_막고_처음_파일은_받는다() throws Exception {
+        byte[] replacement = lameMp3("mpeg1-mono-60s");
+        HttpResponse<String> first = upload(artist, validUpload(SONG));
+        replaceFailedOriginal(UUID.fromString(musicId(first)), replacement);
+        rejectByAi(first, 2);
+
+        HttpResponse<String> rejected = upload(artist, validUpload(replacement));
+        HttpResponse<String> original = upload(artist, validUpload(SONG));
+
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(rejected.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
+        assertThat(original.statusCode()).isEqualTo(201);
+    }
+
+    @Test
     void 올리는_사이에_같은_파일의_곡이_생기면_다시_판정해_그_곡을_201로_준다() throws Exception {
         HttpResponse<String> first = upload(artist, validUpload(SONG));
         jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
@@ -511,6 +526,21 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     private void rejectByAi(HttpResponse<String> uploaded, long audioRevision) {
         assertThat(rejections.reject(UUID.fromString(musicId(uploaded)), audioRevision))
                 .isEqualTo(AiInputRejections.Outcome.DELETED);
+    }
+
+    /** 입력 거절이 아닌 이유로 처음 파일이 FAILED가 되고 원본을 바꾼 상태. 원본 교체(NSU-103)가 아직 없어 행을 직접 바꾼다. */
+    private void replaceFailedOriginal(UUID musicId, byte[] replacement) throws NoSuchAlgorithmException {
+        jdbcTemplate.update(
+                "UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", musicId);
+        jdbcTemplate.update(
+                "INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,"
+                        + " size_bytes, sha256, duration_micros, processing_status, created_at)"
+                        + " VALUES (?, ?, 2, ?, 'MP3', 1, decode(?, 'hex'), 60000000, 'PROCESSING', now())",
+                musicId,
+                artist.getId(),
+                ObjectKey.aiSample(UUID.randomUUID()).getValue(),
+                sha256(replacement));
+        jdbcTemplate.update("UPDATE music SET audio_revision = 2 WHERE id = ?", musicId);
     }
 
     private static String musicId(HttpResponse<String> response) {
