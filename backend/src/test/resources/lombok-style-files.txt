@@ -408,3 +408,4 @@ src/main/java/com/nsu/capstone/music/HttpAudioEmbeddingClient.java
 src/main/java/com/nsu/capstone/music/AudioRegistrationRun.java
 src/main/java/com/nsu/capstone/music/InputRejections.java
 src/main/java/com/nsu/capstone/music/FailOnlyInputRejections.java
+src/main/java/com/nsu/capstone/music/AudioRegistrationJob.java
