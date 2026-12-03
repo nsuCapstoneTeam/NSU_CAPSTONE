@@ -6,14 +6,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.nsu.capstone.TestcontainersConfiguration;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.security.JwtAccessTokenService;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
@@ -23,6 +26,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -49,6 +54,9 @@ class ApiDocsDisabledIntegrationTest {
     @Autowired
     JwtAccessTokenService accessTokenService;
 
+    @Autowired
+    ApplicationContext applicationContext;
+
     @ParameterizedTest(name = "{0}: 로그인 없음 {1}, 로그인 {2}")
     @CsvSource({
         "/v3/api-docs, 404, 404",
@@ -64,6 +72,24 @@ class ApiDocsDisabledIntegrationTest {
                 .issue(UUID.randomUUID(), UserRole.EVENT_PARTNER)
                 .value();
         assertNoSpecification(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token), loggedInStatus);
+    }
+
+    @Test
+    @DisplayName("문서 라이브러리의 요청 처리 메서드를 하나도 등록하지 않는다")
+    void registersNoDocumentationHandlers() {
+        List<String> documentationHandlers =
+                applicationContext.getBeansOfType(RequestMappingHandlerMapping.class).values().stream()
+                        .flatMap(mapping -> mapping.getHandlerMethods().values().stream())
+                        .filter(ApiDocsDisabledIntegrationTest::isFromDocumentationLibrary)
+                        .map(HandlerMethod::toString)
+                        .toList();
+
+        assertThat(documentationHandlers).isEmpty();
+    }
+
+    private static boolean isFromDocumentationLibrary(HandlerMethod handler) {
+        String packageName = handler.getBeanType().getPackageName();
+        return packageName.startsWith("org.springdoc") || packageName.startsWith("com.scalar");
     }
 
     private void assertNoSpecification(MockHttpServletRequestBuilder request, int expectedStatus) throws Exception {
