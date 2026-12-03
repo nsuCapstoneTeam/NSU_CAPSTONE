@@ -3,6 +3,7 @@ package com.nsu.capstone.event;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -62,6 +64,9 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
 
     @MockitoSpyBean
     EventRepository eventRepository;
+
+    @MockitoSpyBean
+    CanViewPrivateEvent canViewPrivateEvent;
 
     /** 본인확인 행은 users를 참조한다. 다음 테스트의 준비가 users를 지울 수 있게 여기서 지운다. */
     @AfterEach
@@ -152,6 +157,29 @@ class PrivateEventViewIntegrationTest extends EventIntegrationTestBase {
         }
 
         verifyNoInteractions(identityVerifications);
+    }
+
+    @Test
+    @DisplayName("상세 조회로 PRIVATE 행사를 보는 아티스트도 댓글 목록과 작성은 404이고 열람 판정이 돌지 않는다")
+    void commentRequestsOnAPrivateEventNeverConsultTheViewJudgement() throws Exception {
+        String eventId = registeredId(privateBody());
+        User artist = matchingArtist("artist@example.com");
+        view(artist, eventId).andExpect(status().isOk());
+        verify(canViewPrivateEvent).canView(any(), eq(artist.getId()));
+        clearInvocations(canViewPrivateEvent);
+        String comments = "/api/v1/events/" + eventId + "/comments";
+
+        mockMvc.perform(get(comments).header("Authorization", bearer(artist)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        mockMvc.perform(post(comments)
+                        .header("Authorization", bearer(artist))
+                        .contentType(APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("body", "댓글"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+
+        verifyNoInteractions(canViewPrivateEvent);
     }
 
     @Test

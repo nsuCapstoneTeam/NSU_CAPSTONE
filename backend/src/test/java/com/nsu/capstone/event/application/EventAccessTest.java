@@ -2,6 +2,7 @@ package com.nsu.capstone.event.application;
 
 import static com.nsu.capstone.event.EventContentFixtures.with;
 import static com.nsu.capstone.event.application.EventAccess.Operation.CANCEL;
+import static com.nsu.capstone.event.application.EventAccess.Operation.COMMENT;
 import static com.nsu.capstone.event.application.EventAccess.Operation.DELETE;
 import static com.nsu.capstone.event.application.EventAccess.Operation.RECOMMEND;
 import static com.nsu.capstone.event.application.EventAccess.Operation.UPDATE;
@@ -119,7 +120,12 @@ class EventAccessTest {
                 Arguments.of(VIEW, OTHER, PUBLIC, false, true, true, null),
                 Arguments.of(VIEW, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
                 Arguments.of(VIEW, OTHER, PRIVATE, true, false, false, null),
-                Arguments.of(VIEW, OWNER, PRIVATE, false, true, true, null));
+                Arguments.of(VIEW, OWNER, PRIVATE, false, true, true, null),
+                // 댓글: PUBLIC만 통과한다(10 §7.1). 상태는 보지 않고, PRIVATE은 등록자도 404다.
+                Arguments.of(COMMENT, OWNER, PUBLIC, false, true, true, null),
+                Arguments.of(COMMENT, OTHER, PUBLIC, false, true, true, null),
+                Arguments.of(COMMENT, OWNER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(COMMENT, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND));
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -232,7 +238,7 @@ class EventAccessTest {
             assertThat(access.load(event.getId(), OWNER, operation)).isSameAs(event);
         }
 
-        verify(repository, times(2)).findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND
+        verify(repository, times(3)).findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND, COMMENT
         verify(repository, times(3)) // UPDATE, CANCEL, DELETE
                 .findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER);
         verifyNoMoreInteractions(repository);

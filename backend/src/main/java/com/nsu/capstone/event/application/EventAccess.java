@@ -36,7 +36,9 @@ public class EventAccess {
         /** 삭제. 상태와 시작 여부를 보지 않는다(03 §5.6). */
         DELETE(Lock.WRITE, Who.OWNER, State.ANY),
         /** 추천 입력(03 §8.1). 행사를 한 번 읽어 고정할 뿐이라 잠그지 않는다(03 §8.4). */
-        RECOMMEND(Lock.NONE, Who.OWNER, State.OPEN_AND_NOT_STARTED);
+        RECOMMEND(Lock.NONE, Who.OWNER, State.OPEN_AND_NOT_STARTED),
+        /** 댓글 읽기·쓰기(10 댓글 API). PUBLIC 행사만 통과하고 상태는 보지 않는다. 잠그지 않는다. */
+        COMMENT(Lock.NONE, Who.PUBLIC_ONLY, State.ANY);
 
         private enum Lock {
             NONE,
@@ -45,7 +47,8 @@ public class EventAccess {
 
         private enum Who {
             VIEWER,
-            OWNER
+            OWNER,
+            PUBLIC_ONLY
         }
 
         private enum State {
@@ -78,9 +81,8 @@ public class EventAccess {
          */
         void admit(Event event, UUID userId, CanViewPrivateEvent seat, Clock clock) {
             boolean owner = event.getEventPartnerId().equals(userId);
-            boolean visible = owner
-                    || event.getVisibility() == Visibility.PUBLIC
-                    || (this == VIEW && grantsPrivateView(seat, event, userId));
+            boolean visible = event.getVisibility() == Visibility.PUBLIC
+                    || (who != Who.PUBLIC_ONLY && (owner || (this == VIEW && grantsPrivateView(seat, event, userId))));
             if (!visible) {
                 throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
             }
