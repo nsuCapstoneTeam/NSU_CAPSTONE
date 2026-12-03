@@ -22,6 +22,8 @@ final class AiAudioWire {
 
     static final String STATUS_PATH = PATH + "?audioRevision={audioRevision}&generationProfileSha256={profile}";
 
+    static final String ACTIVE_PATH = PATH + "/active";
+
     /** 원래 파일 이름은 보내지 않는다 */
     private static final String FILE_NAME = "audio.mp3";
 
@@ -63,6 +65,22 @@ final class AiAudioWire {
         parts.add(SOURCE_SHA, audio.getSha256().hex());
         return parts;
     }
+
+    /** 상태 조회의 쿼리와 달리 통지 본문의 {@code audioRevision}은 JSON 정수다(서버 협의 015). */
+    static ActiveNotice activeBody(RevisionRef ref, Sha256 profile) {
+        return new ActiveNotice(ref.audioRevision(), profile.hex());
+    }
+
+    /** {@code 404}는 AI가 아직 구현하지 않은 것, {@code 429}는 지나가는 것이라 거절로 보지 않는다(§8). */
+    static AudioEmbeddingClient.NotifyOutcome notifyAnswer(int status) {
+        if (status >= 200 && status < 300) {
+            return AudioEmbeddingClient.NotifyOutcome.ACKNOWLEDGED;
+        }
+        boolean refused = status >= 400 && status < 500 && status != 404 && status != 429;
+        return refused ? AudioEmbeddingClient.NotifyOutcome.REJECTED : AudioEmbeddingClient.NotifyOutcome.RETRY_LATER;
+    }
+
+    record ActiveNotice(long audioRevision, String generationProfileSha256) {}
 
     /** {@code body}가 비어 있으면 상한을 넘은 본문이다. */
     static RegisterObservation registerAnswer(

@@ -67,6 +67,24 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
         }
     }
 
+    @Override
+    public NotifyOutcome notifyActive(RevisionRef ref, Sha256 profile) {
+        try {
+            return statusClient
+                    .put()
+                    .uri(AiAudioWire.ACTIVE_PATH, ref.musicId())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(AiAudioWire.activeBody(ref, profile))
+                    .exchange((request, response) -> {
+                        int answered = response.getStatusCode().value();
+                        logFailure(ref, answered, boundedBody(response));
+                        return AiAudioWire.notifyAnswer(answered);
+                    });
+        } catch (ResourceAccessException e) {
+            return NotifyOutcome.RETRY_LATER;
+        }
+    }
+
     private RegisterReply put(RevisionRef ref, VerifiedAudio audio) {
         return registerClient
                 .put()

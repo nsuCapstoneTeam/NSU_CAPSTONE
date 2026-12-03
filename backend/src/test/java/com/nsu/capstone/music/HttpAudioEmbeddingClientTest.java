@@ -116,6 +116,46 @@ class HttpAudioEmbeddingClientTest {
         assertThat(register()).isEqualTo(setupFault(AttemptResult.SetupAlert.UNKNOWN_RESPONSE));
     }
 
+    @Test
+    void ACTIVE_통지는_정수_audioRevision과_profile을_JSON_PUT으로_보내고_2xx면_받은_것이다() {
+        ai.answer(204, "");
+
+        AudioEmbeddingClient.NotifyOutcome outcome = client.notifyActive(REF, PROFILE);
+
+        assertThat(outcome).isEqualTo(AudioEmbeddingClient.NotifyOutcome.ACKNOWLEDGED);
+        FakeAudioAi.Request sent = ai.requests.getFirst();
+        assertThat(sent.method()).isEqualTo("PUT");
+        assertThat(sent.uri().toString()).isEqualTo("/internal/v1/audio-embeddings/" + REF.musicId() + "/active");
+        assertThat(sent.headers().getFirst("Content-Type")).startsWith("application/json");
+        assertThat(sent.text())
+                .isEqualTo("{\"audioRevision\":3,\"generationProfileSha256\":\"" + PROFILE.hex() + "\"}");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "500, RETRY_LATER",
+        "503, RETRY_LATER",
+        "429, RETRY_LATER",
+        "404, RETRY_LATER",
+        "302, RETRY_LATER",
+        "400, REJECTED",
+        "401, REJECTED",
+        "409, REJECTED",
+        "422, REJECTED"
+    })
+    void ACTIVE_통지의_실패_응답은_다시_보낼_것과_거절을_가른다(int status, AudioEmbeddingClient.NotifyOutcome expected) {
+        ai.answer(status, "{}");
+
+        assertThat(client.notifyActive(REF, PROFILE)).isEqualTo(expected);
+    }
+
+    @Test
+    void ACTIVE_통지가_닿지_않으면_예외_없이_다시_보낼_것이다() {
+        ai.close();
+
+        assertThat(client.notifyActive(REF, PROFILE)).isEqualTo(AudioEmbeddingClient.NotifyOutcome.RETRY_LATER);
+    }
+
     private static RegisterObservation setupFault(AttemptResult.SetupAlert label) {
         return new RegisterObservation.SetupFault(label);
     }

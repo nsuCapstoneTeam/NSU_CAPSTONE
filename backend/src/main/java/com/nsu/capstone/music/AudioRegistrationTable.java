@@ -86,6 +86,45 @@ class AudioRegistrationTable {
                 .list();
     }
 
+    /**
+     * 통지 대기를 {@code limit}개까지 잡는다. 다음 시각을 lease 뒤로 밀어 다른 작업자가 같은 곡을 잡지 않게 하고, 잠긴 행은 기다리지
+     * 않는다(§12).
+     */
+    List<ActiveNotifier.ActiveRevision> claimNotifications(int limit) {
+        return jdbc.sql("""
+                UPDATE music_audio_registrations g
+                SET next_attempt_at = now() + make_interval(secs => :leaseSeconds), updated_at = now()
+                FROM (SELECT n.music_id, n.audio_revision
+                    FROM music_audio_registrations n
+                    JOIN music_audio_revisions r ON r.music_id = n.music_id AND r.audio_revision = n.audio_revision
+                    JOIN music m ON m.id = r.music_id AND m.audio_revision = r.audio_revision
+                    WHERE r.processing_status = 'ACTIVE' AND m.deleted_at IS NULL
+                        AND n.generation_profile_sha256 IS NOT NULL AND n.active_notified_at IS NULL
+                        AND n.next_attempt_at <= now()
+                    ORDER BY n.next_attempt_at
+                    LIMIT :limit
+                    FOR UPDATE OF n SKIP LOCKED) due
+                WHERE g.music_id = due.music_id AND g.audio_revision = due.audio_revision
+                RETURNING g.music_id, g.audio_revision, encode(g.generation_profile_sha256, 'hex') AS profile
+                """)
+                .param("leaseSeconds", seconds(lease))
+                .param("limit", limit)
+                .query((rs, rowNum) -> new ActiveNotifier.ActiveRevision(
+                        new RevisionRef(rs.getObject("music_id", UUID.class), rs.getLong("audio_revision")),
+                        new Sha256(rs.getString("profile"))))
+                .list();
+    }
+
+    void markNotified(RevisionRef ref) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations SET active_notified_at = now(), updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision
+                """)
+                .param("musicId", ref.musicId())
+                .param("audioRevision", ref.audioRevision())
+                .update();
+    }
+
     /** 실패로 세는 연기. 점유를 풀고 다음 시각을 뒤로 민다. */
     void backOff(ClaimedRevision claimed, Duration retryAfter) {
         // 지수는 상한을 둔다. 연기가 오래 쌓여도 power가 넘치지 않는다

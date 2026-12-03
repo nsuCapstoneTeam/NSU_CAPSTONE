@@ -46,6 +46,27 @@ class RegistrationSendGate {
         }
     }
 
+    /** 통지는 원본을 보내지 않아 동의를 보지 않는다. {@code ACTIVE}인 최신 revision이고 곡이 지워지지 않았을 때만 허락한다(§12). */
+    GateResult checkNotify(RevisionRef ref) {
+        try {
+            return jdbc.sql("""
+                    SELECT 1 FROM music m
+                    JOIN music_audio_revisions r ON r.music_id = m.id AND r.audio_revision = m.audio_revision
+                    WHERE m.id = :musicId AND r.audio_revision = :audioRevision
+                        AND r.processing_status = 'ACTIVE' AND m.deleted_at IS NULL
+                    """)
+                    .param("musicId", ref.musicId())
+                    .param("audioRevision", ref.audioRevision())
+                    .query(Integer.class)
+                    .optional()
+                    .<GateResult>map(found -> new GateResult.Allowed(Optional.empty()))
+                    .orElseGet(GateResult.Blocked::new);
+        } catch (DataAccessException e) {
+            log.warn("AI로 통지하기 전 확인에 실패해 보내지 않는다: {}", e.getClass().getSimpleName());
+            return new GateResult.Unknown();
+        }
+    }
+
     /** AI가 이 revision을 처리 중이라고 답했을 때 기한을 {@code aiBusyHold}만큼 늘린다. 줄이지는 않는다(§5). */
     void holdBusy(ClaimedRevision claimed) {
         jdbc.sql("""
