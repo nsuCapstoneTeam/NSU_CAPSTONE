@@ -73,7 +73,7 @@
    - `reason`은 처음 실패한 조건 하나다. `NOT_VERIFIED_ARTIST`, `PROFILE_MISSING`, `PROFILE_INCOMPLETE`, `SCHEDULE_INVALID`, `SCHEDULE_BLOCKED`, `SCHEDULE_NOT_COVERED`, `REGION`, `BUDGET`, `PERFORMANCE_TYPE`, `GENRE` 중 하나다. 본인확인 다음 값들은 Eligibility의 탈락 사유 이름과 같다.
    - 행사 ID와 사용자 ID는 내부 UUID라 남긴다(logging/00 결정 7). 프로필·일정 값(지역, 출연료, 장르, 시각)과 record 전체는 남기지 않는다(logging/00 결정 8의 S2b).
    - 허용은 상세 조회에서만 남긴다. `EventService.get`이 돌려줄 행사가 PRIVATE이고 호출자가 등록자가 아니면 `PRIVATE 행사 열람을 허용했다: eventId={}, viewerId={}`를 INFO로 남긴다. 요청 완료 줄(logging/00 결정 5)은 `200`을 DEBUG로만, 그것도 경로 패턴만 남겨 누가 어느 행사를 봤는지 알 수 없기 때문이다.
-   - 허용 로그를 `EventAccess`나 `canView` 안에 두지 않는다. 댓글 요청(NSU-128)도 `VIEW`로 판정을 통과한 뒤 PUBLIC만 허용해 `404`로 끝나므로, 그 자리에 두면 상세 조회가 아닌 요청이 열람으로 남는다.
+   - 허용 로그를 `EventAccess`나 `canView` 안에 두지 않는다. 판정은 열람 허가를 계산할 뿐이고, 상세 조회 응답을 정하는 곳은 `EventService.get`이다. 다른 경로가 `VIEW`를 쓰게 되어도 그 요청이 열람으로 남지 않는다.
    - 허용 로그의 뜻은 "상세 조회 요청에 열람을 허용했다"이다. 응답 본문이 전송됐는지는 기록하지 않는다. 그래서 `HEAD`(Spring MVC가 `@GetMapping`으로 처리), 응답 중 연결 끊김, 응답 직렬화 실패도 허용으로 남는다. 이 로그는 "누가 어느 PRIVATE 행사의 열람 허가를 받았는지"를 추적하는 기록이고, 허가를 받은 사용자는 본문을 받을 자격이 있으므로 전송 여부를 가르지 않는다.
    - 등록자 자신의 조회와 PUBLIC 조회는 남기지 않는다.
    - 새 지표는 두지 않는다.
@@ -86,7 +86,7 @@
     - 지금 문구("지금은 아티스트 정보가 없어 등록한 사람만 볼 수 있어요. …")를 두면 머지 뒤 등록자가 노출 범위를 잘못 알고 PRIVATE을 고른다.
     - 이미 PRIVATE으로 등록한 등록자에게 따로 알리지 않는다. 배포 환경이 없어(`.github/workflows`는 CI와 리뷰뿐) 실제 등록자가 없다. 머지 공지(`#dev`)에 한 줄 넣는다.
 
-11. **공유 파일은 `lombok-style-files.txt`만 바꾼다.** 문서는 03(머리말, §0·§4·§5.4·§9·§11·§12), 09(머리말, §3·§8), 02(§5·§7의 한 줄씩), ADR 04(이 ADR을 가리키는 문장 두 개)를 고친다. 모두 김동엽 님이 만든 파일이다. 새 운영 파일 두 개(`ArtistConditions`, `MatchingArtistCanViewPrivateEvent`)를 목록에 더한다. `ErrorCode`, `SecurityConfig`, `OpenApiDocsIntegrationTest`, `docs/api/00_conventions.md`는 바꾸지 않는다. 새 오류 코드, 새 경로, 응답 모양 변경이 없기 때문이다. 다른 세션의 파일(`comment/`, `docs/api/04`·`05`·`10`, music_upload ADR)도 고치지 않는다. 예외는 하나다. NSU-128(PR #301)이 먼저 머지되어 main을 병합할 때, 이 ADR이 지운 옛 잠금 조회를 쓰던 `CommentConcurrencyIntegrationTest` 한 줄을 등록자 조건 잠금 조회로 바꿨다. 테스트가 보는 동작(행사 수정이 잡은 잠금이 댓글 쓰기를 막지 않음)은 그대로다.
+11. **공유 파일은 `lombok-style-files.txt`만 바꾼다.** 문서는 03(머리말, §0·§4·§5.4·§9·§11·§12), 09(머리말, §3·§8), 02(§5·§7의 한 줄씩), ADR 04(이 ADR을 가리키는 문장 두 개)를 고친다. 모두 김동엽 님이 만든 파일이다. 새 운영 파일 두 개(`ArtistConditions`, `MatchingArtistCanViewPrivateEvent`)를 목록에 더한다. `ErrorCode`, `SecurityConfig`, `OpenApiDocsIntegrationTest`, `docs/api/00_conventions.md`는 바꾸지 않는다. 새 오류 코드, 새 경로, 응답 모양 변경이 없기 때문이다. 다른 세션의 파일(`comment/`, `docs/api/04`·`05`·`10`, music_upload ADR)도 고치지 않는다. 예외는 하나다. NSU-128(PR #301)이 먼저 머지되어 main을 병합할 때, 이 ADR이 지운 옛 잠금 조회를 쓰던 `CommentConcurrencyIntegrationTest` 한 줄을 등록자 조건 잠금 조회로 바꿨다. 테스트가 보는 동작(행사 수정이 잡은 잠금이 댓글 쓰기를 막지 않음)은 그대로다. PR #311 리뷰 수정으로 `EventComments`가 `VIEW` 대신 `COMMENT`를 쓰게 했고(결정 15), ADR event_comments/00의 결정 5와 "행사 판정 위치"를 함께 고쳤다. 두 파일 모두 김동엽 님이 만들었다.
 
 12. **외부 공개 API 조사(public-api-scout)는 하지 않는다.** 판정에 쓰는 데이터(본인확인, 프로필, 일정)가 모두 우리 DB에 있다.
 
@@ -104,6 +104,7 @@
     - 동작은 NSU-127 전과 같다. 그때도 등록자가 아닌 사람의 PRIVATE 쓰기·추천 생성은 `404`였다. 화면은 등록자에게만 수정·취소·삭제·추천 버튼을 보여 주므로 사용자 경험 차이가 없다.
     - ADR 04와 02 §5·§7의 "볼 수 있는 행사는 `403`" 규칙은 PUBLIC 행사에 대한 규칙으로 남는다. PRIVATE 행사의 존재는 상세 조회에서 조건에 맞는 사람에게만 드러난다.
     - 테스트: `EventAccessTest`에서 `VIEW`가 아닌 모든 연산이 포트를 부르지 않고(`verifyNoInteractions`), 조건에 맞는 아티스트의 PRIVATE 쓰기가 `404`다.
+    - 댓글(NSU-128)은 `COMMENT` 연산으로 행사를 읽는다. 잠그지 않고, 행사 상태를 보지 않고, PUBLIC 행사만 통과시킨다. PRIVATE 행사는 등록자도 판정 없이 `404`다. 처음에는 댓글이 `VIEW` 뒤에 PUBLIC을 직접 확인해서, 결과는 `404`여도 그 앞에서 본인확인·프로필·일정 조회가 돌았다. PR #311 리뷰(강석윤 님, 2026-12-03)의 지적으로 바꿨다. 그래서 판정이 도는 길은 상세 조회 하나다.
 
 ### NSU-127이 하는 일과 하지 않는 일
 
@@ -330,7 +331,7 @@ V1의 근거는 확인한 사실이다. 03 §5.4가 위험을 받아들인 이�
 - 프로필 값은 아티스트가 스스로 적는다. 프로필과 일정을 넓게 적으면 조건을 맞출 수 있다. 막는 장치는 실명 본인확인과 추측할 수 없는 행사 ID다. 누가 어느 PRIVATE 행사를 봤는지는 허용 로그(결정 8)에 남는다. NSU-191 목록이 생기면 노출 범위가 실제가 되므로, NSU-191 설계에서 이 위험을 다시 본다.
 - 일정이 `HOLD`·`BOOKED`가 되면 그 아티스트는 그 행사를 더 보지 못한다. Offer나 섭외가 성사돼 일정이 바뀌면 정작 당사자가 행사를 못 보는 셈이다. Offer 설계가 당사자 열람 규칙을 정해야 한다(03 §4에 남긴다).
 - 볼 수 없는 PRIVATE 행사와 없는 행사는 응답 시간이 조금 다르다(조회 1~3번 차이). 행사 ID를 모르면 이 차이를 쓸 수 없으므로 받아들인다.
-- 댓글(NSU-128, PR #301로 머지)은 `EventAccess.load(VIEW)` 뒤에 PUBLIC만 허용한다(`CMT-045` Public Event 댓글). PRIVATE 행사의 댓글 요청은 이제 열람 판정 조회가 먼저 돈다. 결과(`404`)는 같다. 조건에 맞아 PRIVATE 행사를 보는 아티스트도 댓글 API는 `404`다.
+- 댓글(NSU-128, PR #301로 머지)은 `EventAccess.load(COMMENT)`로 PUBLIC 행사만 받는다(`CMT-045` Public Event 댓글, 결정 15). PRIVATE 행사의 댓글 요청은 등록자를 포함해 열람 판정 조회 없이 `404`다. 조건에 맞아 PRIVATE 행사를 보는 아티스트도 댓글 API는 `404`다.
 - 아티스트 프로필에 장르가 없으면 PRIVATE 행사를 볼 수 없다. 프로필 화면(체험판, 09 §8)을 서버에 연결할 때 장르 안내를 넣는다.
 - NSU-129 시연 seed의 아티스트에게 프로필(행사 지역이나 그 시·도, 출연료 최소 ≤ 예산 최대, 행사가 정했으면 그 공연 형태, 행사 장르와 겹치는 장르)과 행사 시간대를 덮는 `AVAILABLE` 일정이 있어야 한다. 겹치는 막힌 일정이 없어야 한다. 지휘 세션이 NSU-129에 전한다.
 - `ArtistProfile`의 생성자 인자가 늘어 호출하는 곳(운영 1곳, 테스트 3곳)이 바뀐다. 테스트의 기대값은 그대로다.
@@ -354,9 +355,10 @@ V1의 근거는 확인한 사실이다. 03 §5.4가 위험을 받아들인 이�
 | 잠금 놓친 등록자(단위, `EventAccessTest`) | 잠그는 연산에서 잠금 조회가 비고 잠그지 않는 조회가 호출자의 행사를 돌려주면 `404`이고 행사를 돌려주지 않는다(결정 7) |
 | 빈 하나(통합) | `CanViewPrivateEvent` 빈이 하나이고 `MatchingArtistCanViewPrivateEvent`다 |
 | 같은 스냅숏(통합, PostgreSQL) | 다른 조건은 맞고 본인확인만 없는 아티스트의 PRIVATE 조회에서, 행사를 읽은 뒤 본인확인 조회 전에 다른 연결로 행사 삭제와 그 아티스트의 본인확인을 차례로 커밋하면 `404`다. 끼워 넣기는 본인확인 창구를 감싼 테스트 빈에서 `REQUIRES_NEW` 트랜잭션으로 한다. 변이 확인: 격리를 빼면 `200`이 되어 실패한다 |
-| 판정은 `VIEW`에서만(단위 `EventAccessTest`) | `VIEW`가 아닌 연산은 PRIVATE·PUBLIC 모두 포트를 부르지 않는다(`verifyNoInteractions`). 변이 확인: `VIEW` 조건을 빼면 실패한다 |
+| 판정은 `VIEW`에서만(단위 `EventAccessTest`) | `VIEW`가 아닌 연산은 PRIVATE·PUBLIC 모두 포트를 부르지 않는다(`verifyNoInteractions`). 변이 확인: `VIEW` 조건을 빼면 실패한다. `COMMENT`는 PRIVATE 행사를 등록자에게도 `404`로 거절하고, PUBLIC 행사는 취소·시작했어도 돌려준다 |
+| 댓글 경계(통합) | 상세 조회가 `200`인 아티스트가 같은 PRIVATE 행사의 댓글 목록을 읽거나 댓글을 쓰면 `404 EVENT_NOT_FOUND`이고, `CanViewPrivateEvent`가 한 번도 불리지 않는다. 변이 확인: `EventComments`를 `VIEW`로 되돌리면 실패한다 |
 | 판정 실패(단위 `EventAccessTest`, HTTP) | 포트가 예외를 던지면 `404 EVENT_NOT_FOUND`이고 ERROR 로그가 남는다. HTTP에서 판정 창구만 실패하게 했을 때 있는 PRIVATE 행사와 없는 행사의 상태·본문이 같다. 행사 조회가 실패하면 `500`이다 |
-| 로그(단위) | 등록자가 아닌 사용자의 PRIVATE 상세 조회 허용은 INFO 한 줄(`eventId`, `viewerId`)이다. 등록자 조회, PUBLIC 조회, 댓글 요청(`VIEW` 뒤 `404`)은 허용 로그를 남기지 않는다. 거부 로그에 `reason` 말고 프로필·일정 값이 없다 |
+| 로그(단위) | 등록자가 아닌 사용자의 PRIVATE 상세 조회 허용은 INFO 한 줄(`eventId`, `viewerId`)이다. 등록자 조회, PUBLIC 조회, 댓글 요청(`COMMENT`)은 허용 로그를 남기지 않는다. 거부 로그에 `reason` 말고 프로필·일정 값이 없다 |
 
 ## Reused
 
@@ -422,3 +424,4 @@ V1의 근거는 확인한 사실이다. 03 §5.4가 위험을 받아들인 이�
   - 시점 섞임: 장치를 넓혔다. PRIVATE 판정을 상세 조회 한 길로 모아(결정 15), 판정이 도는 트랜잭션은 모두 한 스냅숏이다. 댓글(NSU-128)의 `VIEW`는 PRIVATE이면 판정 결과와 관계없이 `404`로 끝나 시점이 섞여도 드러나는 것이 없다.
   - 실패 응답: 경계를 적었다(결정 2). 롤백까지 실패하는 연결 장애는 보장 밖이다.
   - 로그: 뜻을 "열람 허가"로 정하고 경계를 적었다(결정 8). `HEAD`·전송 실패도 허가로 남는다.
+- 2026-12-03 PR #311 리뷰(강석윤 님) P2: 댓글 요청이 `VIEW`를 써서 PRIVATE 행사의 댓글 요청에도 판정 조회가 돌았다. 결정 15의 "상세 조회에서만"과 어긋나 `Operation.COMMENT`를 더했다(결정 15). 위 2회차 기록의 댓글 `VIEW` 문장은 그 시점의 설계다. ADR event_comments/00이 처음 뺀 안이지만, 그때의 "보안·성능 차이 없음"은 `VIEW`에 판정이 붙기 전의 전제였다.
