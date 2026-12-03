@@ -91,7 +91,7 @@ class DatabaseTimeoutOrderTest {
                 "NewRepository.java | set_config('lock_timeout', ?1, true) | set_config('lock_timeout'",
                 "V99__a.sql | SELECT set_config('statement_timeout', '5s', true); | set_config('statement_timeout'"
             })
-    void set_config로_상한을_거는_파일은_정해진_두_곳뿐이다(String file, String content, String value) {
+    void set_config로_상한을_거는_파일은_정해진_곳뿐이다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
     }
 
@@ -127,7 +127,7 @@ class DatabaseTimeoutOrderTest {
                 "src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java | set_config('statement_timeout', ?1, 'false') | 'false'",
                 "src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java | set_config('lock_timeout', :limit, ?2) | ?2"
             })
-    void 정해진_두_파일의_set_config도_바인드_값과_리터럴_true만_쓴다(String file, String content, String value) {
+    void 정해진_파일의_set_config도_바인드_값과_리터럴_true만_쓴다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
     }
 
@@ -274,7 +274,7 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
-    void set_config로_상한을_거는_두_파일의_값은_5초_이하다() throws IOException {
+    void set_config로_상한을_거는_파일의_값은_5초_이하다() throws IOException {
         List<Duration> limits = new ArrayList<>();
         limits.add(new Binder(new MapConfigurationPropertySource())
                 .bindOrCreate("event.registration", EventRegistrationProperties.class)
@@ -292,6 +292,16 @@ class DatabaseTimeoutOrderTest {
                 .as("IdentityVerificationRepository의 DB_TIME_LIMIT을 읽는다. %s", ADR)
                 .isTrue();
         limits.add(DurationStyle.detectAndParse(identity.group(1)));
+        // 곡 쓰기의 잠금 대기 값은 쓰기 마감(music.write-wait)까지 남은 시간이다
+        List<Duration> musicWriteWaits = new ArrayList<>();
+        for (Path file : filesUnder("src/main/resources", ".properties")) {
+            String configured = properties(file).getProperty("music.write-wait");
+            if (configured != null) {
+                musicWriteWaits.add(DurationStyle.detectAndParse(configured));
+            }
+        }
+        assertThat(musicWriteWaits).as("music.write-wait 설정을 읽는다. %s", ADR).isNotEmpty();
+        limits.addAll(musicWriteWaits);
 
         assertThat(limits)
                 .as("set_config로 거는 상한. %s", ADR)

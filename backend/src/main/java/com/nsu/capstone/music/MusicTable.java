@@ -1,0 +1,282 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.music.domain.RightsBasis;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** 곡 표의 SQL은 여기에만 둔다. 쓰기는 아티스트의 곡 쓰기 잠금을 잡은 증표를 받는다. */
+@RequiredArgsConstructor
+class MusicTable {
+
+    private static final String SAME_FILE_UNIQUE_INDEX = "uk_music_artist_upload_sha256";
+
+    private static final String REGISTRATION_NUMBER_UNIQUE_INDEX = "uk_music_artist_registration_number";
+
+    /** 곡 응답을 만드는 칸. 음원 상태는 revision 1의 것이다. */
+    private static final String SELECT_SONG = """
+            SELECT m.id, m.title, m.is_cover, m.is_own_composition, m.has_third_party_rights,
+                m.is_collectively_managed, m.rights_basis, m.rights_warranty_version,
+                m.registration_number IS NOT NULL AS is_registration_matched, m.registration_registry,
+                m.suspended_at IS NOT NULL AS is_suspended, m.created_at, r.processing_status
+            FROM music m
+            JOIN music_audio_revisions r ON r.music_id = m.id AND r.audio_revision = 1
+            """;
+
+    private final JdbcClient jdbc;
+
+    /** 잠금 없이 읽는다. 쓰기 트랜잭션은 계정 행을 잠그고 다시 확인한다. */
+    boolean isActiveArtist(UUID userId) {
+        return jdbc.sql("SELECT 1 FROM users WHERE id = :id AND role = 'ARTIST' AND status = 'ACTIVE'")
+                .param("id", userId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** 이 아티스트가 같은 파일로 만든, 삭제하지 않은 곡 */
+    Optional<LiveUpload> findLiveUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256) {
+        return jdbc.sql(SELECT_SONG
+                        + "WHERE m.artist_id = :artistId AND m.upload_sha256 = :sha256 AND m.deleted_at IS NULL")
+                .param("artistId", artist.getArtistId())
+                .param("sha256", bytes(sha256))
+                .query((rs, rowNum) -> liveUpload(rs))
+                .optional();
+    }
+
+    /** 이 아티스트가 올린, 삭제하지 않은 곡. 잠금 없이도 읽는다. 쓰기 트랜잭션은 잠금 안에서 다시 읽는다. */
+    Optional<OwnSong> findOwnSong(UUID artistId, UUID musicId) {
+        return jdbc.sql(SELECT_SONG + "WHERE m.id = :musicId AND m.artist_id = :artistId AND m.deleted_at IS NULL")
+                .param("musicId", musicId)
+                .param("artistId", artistId)
+                .query((rs, rowNum) -> new OwnSong(view(rs)))
+                .optional();
+    }
+
+    /** 이 아티스트의 삭제하지 않은 다른 곡이 그 등록번호를 쓰는지. 잠금 없이도 읽는다. */
+    boolean isRegistrationNumberUsed(UUID artistId, UUID exceptMusicId, RegistrationNumber number) {
+        return jdbc.sql("""
+                        SELECT 1 FROM music
+                        WHERE artist_id = :artistId AND registration_number = :number AND deleted_at IS NULL
+                            AND id <> :musicId
+                        """)
+                .param("artistId", artistId)
+                .param("number", number.value())
+                .param("musicId", exceptMusicId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** 그 곡의 지금 등록증 객체 키 */
+    Optional<ObjectKey> findCertificateKey(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT registration_certificate_key FROM music
+                        WHERE id = :musicId AND artist_id = :artistId AND registration_certificate_key IS NOT NULL
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .query(String.class)
+                .optional()
+                .map(ObjectKey::stored);
+    }
+
+    /** 아티스트마다 등록정보 일치가 남은 곡의 등록부. 중단하거나 삭제한 곡은 뺀다. 한 번의 조회로 읽는다. */
+    List<MatchedRegistry> findMatchedRegistries(Collection<UUID> artistIds) {
+        return jdbc.sql("""
+                        SELECT DISTINCT artist_id, registration_registry FROM music
+                        WHERE artist_id IN (:artistIds) AND registration_number IS NOT NULL
+                            AND suspended_at IS NULL AND deleted_at IS NULL
+                        """)
+                .param("artistIds", artistIds)
+                .query((rs, rowNum) -> new MatchedRegistry(
+                        rs.getObject("artist_id", UUID.class),
+                        RegistrySource.valueOf(rs.getString("registration_registry"))))
+                .list();
+    }
+
+    void recordRegistration(MusicTransactions.LockedMusicArtist artist, Registration registration) {
+        jdbc.sql("""
+                        UPDATE music
+                        SET registration_number = :number, registration_matched_at = :matchedAt,
+                            registration_identity_verification_id = :verificationId,
+                            registration_certificate_key = :certificateKey, registration_registry = :registry
+                        WHERE id = :musicId AND artist_id = :artistId
+                        """)
+                .param("number", registration.number().value())
+                .param("matchedAt", registration.matchedAt().atOffset(ZoneOffset.UTC))
+                .param("verificationId", registration.identityVerificationId())
+                .param("certificateKey", registration.certificateKey().getValue())
+                .param("registry", registration.source().name())
+                .param("musicId", registration.musicId())
+                .param("artistId", artist.getArtistId())
+                .update();
+    }
+
+    private static MusicView view(ResultSet rs) throws SQLException {
+        return new MusicView(
+                rs.getObject("id", UUID.class),
+                rs.getString("title"),
+                rs.getObject("is_cover", Boolean.class),
+                rs.getObject("is_own_composition", Boolean.class),
+                rs.getObject("has_third_party_rights", Boolean.class),
+                rs.getObject("is_collectively_managed", Boolean.class),
+                new MusicView.Rights(
+                        RightsBasis.valueOf(rs.getString("rights_basis")),
+                        rs.getBoolean("is_registration_matched"),
+                        rs.getString("registration_registry"),
+                        rs.getBoolean("is_suspended")),
+                MusicView.AudioStatus.valueOf(rs.getString("processing_status")),
+                MusicView.timestamp(
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant()));
+    }
+
+    private LiveUpload liveUpload(ResultSet rs) throws SQLException {
+        MusicView view = view(rs);
+        // 신고가 없는 곡(DEMO_SEED)은 동의 버전이 비어 있어 어떤 요청과도 같지 않다
+        RightsDeclaration rights = new RightsDeclaration(
+                rs.getBoolean("is_cover"),
+                rs.getBoolean("is_own_composition"),
+                rs.getBoolean("has_third_party_rights"),
+                rs.getBoolean("is_collectively_managed"),
+                rs.getString("rights_warranty_version"));
+        UploadFingerprint fingerprint =
+                new UploadFingerprint(new MusicTitle(view.title()), rights, licenseHashes(view.musicId()));
+        return new LiveUpload(new ExistingUpload(view.musicId(), fingerprint), view);
+    }
+
+    private List<Sha256> licenseHashes(UUID musicId) {
+        return jdbc.sql("SELECT encode(sha256, 'hex') FROM music_rights_licenses WHERE music_id = :musicId")
+                .param("musicId", musicId)
+                .query((rs, rowNum) -> new Sha256(rs.getString(1)))
+                .list();
+    }
+
+    int countLiveSongs(MusicTransactions.LockedMusicArtist artist) {
+        return jdbc.sql("SELECT count(*) FROM music WHERE artist_id = :artistId AND deleted_at IS NULL")
+                .param("artistId", artist.getArtistId())
+                .query(Integer.class)
+                .single();
+    }
+
+    /** 같은 아티스트가 같은 파일로 만든 곡이 이미 있어 넣지 못했는지. 오류 메시지가 아니라 제약 이름으로 가른다. */
+    static boolean isSameFileConflict(DuplicateKeyException e) {
+        return violates(e, SAME_FILE_UNIQUE_INDEX);
+    }
+
+    /** 같은 아티스트의 다른 곡이 이미 그 등록번호를 써서 남기지 못했는지 */
+    static boolean isRegistrationNumberConflict(DuplicateKeyException e) {
+        return violates(e, REGISTRATION_NUMBER_UNIQUE_INDEX);
+    }
+
+    private static boolean violates(DuplicateKeyException e, String constraint) {
+        return Stream.iterate((Throwable) e, Objects::nonNull, Throwable::getCause)
+                .anyMatch(cause -> cause instanceof PSQLException postgres
+                        && postgres.getServerErrorMessage() != null
+                        && constraint.equals(postgres.getServerErrorMessage().getConstraint()));
+    }
+
+    /** 곡 하나와 그 음원의 첫 revision을 넣는다. */
+    void insertUpload(MusicTransactions.LockedMusicArtist artist, NewSong song) {
+        jdbc.sql("""
+                        INSERT INTO music (id, artist_id, title, is_cover, is_own_composition, has_third_party_rights,
+                            is_collectively_managed, rights_basis, rights_warranty_version, rights_warranted_at,
+                            upload_sha256, audio_revision, created_at)
+                        VALUES (:id, :artistId, :title, :isCover, :isOwnComposition, :hasThirdPartyRights,
+                            :isCollectivelyManaged, :basis, :warrantyVersion, :createdAt, :sha256, 1, :createdAt)
+                        """)
+                .param("id", song.musicId())
+                .param("artistId", artist.getArtistId())
+                .param("title", song.title().value())
+                .param("isCover", song.rights().isCover())
+                .param("isOwnComposition", song.rights().isOwnComposition())
+                .param("hasThirdPartyRights", song.rights().hasThirdPartyRights())
+                .param("isCollectivelyManaged", song.rights().isCollectivelyManaged())
+                .param("basis", RightsBasis.DECLARED.name())
+                .param("warrantyVersion", song.rights().rightsWarrantyVersion())
+                .param("createdAt", song.createdAt().atOffset(ZoneOffset.UTC))
+                .param("sha256", bytes(song.sha256()))
+                .update();
+        jdbc.sql("""
+                        INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,
+                            size_bytes, sha256, duration_micros, processing_status, created_at)
+                        VALUES (:musicId, :artistId, 1, :objectKey, :format, :size, :sha256, :duration, :status, :createdAt)
+                        """)
+                .param("musicId", song.musicId())
+                .param("artistId", artist.getArtistId())
+                .param("objectKey", song.audioKey().getValue())
+                .param("format", song.audio().format().name())
+                .param("size", song.audioSize())
+                .param("sha256", bytes(song.sha256()))
+                .param("duration", song.audio().durationMicros())
+                .param("status", MusicView.AudioStatus.PROCESSING.name())
+                .param("createdAt", song.createdAt().atOffset(ZoneOffset.UTC))
+                .update();
+        for (NewLicense license : song.licenses()) {
+            jdbc.sql("""
+                            INSERT INTO music_rights_licenses (id, music_id, artist_id, object_key, format, size_bytes,
+                                sha256, created_at)
+                            VALUES (:id, :musicId, :artistId, :objectKey, :format, :size, :sha256, :createdAt)
+                            """)
+                    .param("id", license.id())
+                    .param("musicId", song.musicId())
+                    .param("artistId", artist.getArtistId())
+                    .param("objectKey", license.key().getValue())
+                    .param("format", license.content().format().name())
+                    .param("size", license.content().file().size())
+                    .param("sha256", bytes(license.content().sha256()))
+                    .param("createdAt", song.createdAt().atOffset(ZoneOffset.UTC))
+                    .update();
+        }
+    }
+
+    private static byte[] bytes(Sha256 sha256) {
+        return HexFormat.of().parseHex(sha256.hex());
+    }
+
+    /** 이미 있는 곡. 같은 요청인지 비교할 값과 응답을 함께 든다. */
+    record LiveUpload(ExistingUpload upload, MusicView view) {}
+
+    /** 새로 올리는 곡 */
+    record NewSong(
+            UUID musicId,
+            MusicTitle title,
+            RightsDeclaration rights,
+            ObjectKey audioKey,
+            AudioFacts audio,
+            long audioSize,
+            Sha256 sha256,
+            Instant createdAt,
+            List<NewLicense> licenses) {}
+
+    /** 호출자의 삭제하지 않은 곡 */
+    record OwnSong(MusicView view) {}
+
+    /** 대조를 통과한 곡에 남기는 등록 칸 다섯 */
+    record Registration(
+            UUID musicId,
+            RegistrationNumber number,
+            Instant matchedAt,
+            UUID identityVerificationId,
+            ObjectKey certificateKey,
+            RegistrySource source) {}
+
+    /** 아티스트와, 그 아티스트의 곡이 일치한 등록부 하나 */
+    record MatchedRegistry(UUID artistId, RegistrySource source) {}
+
+    /** 곡과 함께 올리는 이용허락서 하나 */
+    record NewLicense(UUID id, ObjectKey key, ContentVerdict.License content) {}
+}

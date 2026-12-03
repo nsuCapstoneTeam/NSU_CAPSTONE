@@ -1,0 +1,296 @@
+package com.nsu.capstone.music;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+import com.nsu.capstone.global.config.AppEnvironment;
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
+import com.zaxxer.hikari.HikariDataSource;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.text.Normalizer;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.support.PropertiesLoaderUtils;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.services.s3.S3Client;
+
+/** 곡 설정: 출시 기본값을 고정하고, 지킬 수 없는 설정이면 서버가 뜨지 않는다(ADR music_upload/04 §5·§9). */
+class MusicConfigTest {
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(MusicProperties.class)
+    static class BindOnly {}
+
+    @Test
+    void S3_호출은_설정_파일의_시간_상한을_넘지_않는다() throws Exception {
+        releaseRunner().run(context -> {
+            try (S3Client s3 = new MusicConfig().musicS3Client(context.getBean(MusicProperties.class))) {
+                ClientOverrideConfiguration limits =
+                        s3.serviceClientConfiguration().overrideConfiguration();
+
+                assertThat(limits.apiCallAttemptTimeout()).contains(Duration.ofSeconds(5));
+                assertThat(limits.apiCallTimeout()).contains(Duration.ofSeconds(15));
+            }
+        });
+    }
+
+    @Test
+    void 저장소를_켜고_버킷을_비우면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.storage.enabled=true", "music.storage.bucket= ")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.storage.bucket"));
+    }
+
+    @Test
+    void 파일_여섯_개의_저장_시간이_트랜잭션_수명에_닿으면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.storage.api-call-timeout=PT20S", "music.transaction-timeout=PT2M")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.storage.api-call-timeout"));
+    }
+
+    /** 합이 앞단 nginx의 150초에 닿으면 서버가 답하기 전에 504가 날 수 있다(ADR §5). 기본값의 합은 141초다. */
+    @Test
+    void 대기와_트랜잭션_수명과_정리_삭제_시간의_합이_150초에_닿으면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.transaction-timeout=PT128S")
+                .run(context -> assertThat(context).hasNotFailed());
+        releaseRunner()
+                .withPropertyValues("music.transaction-timeout=PT129S")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("합 150초")
+                        .hasMessageContaining("proxy_read_timeout"));
+    }
+
+    /** 값이 어긋나면 앱이 시작을 허용한 설정에서도 nginx가 먼저 끊을 수 있다. */
+    @Test
+    void 앱이_보는_앞단_대기_시간은_README의_곡_업로드_proxy_read_timeout과_같다() throws IOException {
+        // Gradle은 backend 디렉터리에서 테스트를 돌린다
+        Matcher documented =
+                Pattern.compile("proxy_read_timeout (\\d+)s;").matcher(Files.readString(Path.of("README.md")));
+
+        assertThat(documented.find()).isTrue();
+        assertThat(MusicProperties.FRONT_PROXY_READ_TIMEOUT)
+                .isEqualTo(Duration.ofSeconds(Long.parseLong(documented.group(1))));
+    }
+
+    @Test
+    void 파싱_자리가_0이면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.parse-slots=0")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.parse-slots"));
+    }
+
+    @Test
+    void 이용허락서_크기_상한이_DB가_받는_5MiB를_넘으면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.license.max-size=5242881B")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.license.max-size"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "music-rights-warranty:",
+                "music-rights-warranty:v1234567890123456789012345678901234567890123456789012345678901234"
+            })
+    void 문구_버전이_비었거나_저장할_수_없게_길면_뜨지_않는다(String version) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.rights-warranty.version=" + version)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.rights-warranty.version"));
+    }
+
+    @Test
+    void 저장소를_끄면_작은_풀에서도_뜬다() {
+        moduleRunner(1).run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void 쓰기_허가가_DB_최대_연결_수보다_작지_않으면_뜨지_않는다() {
+        storageRunner(10)
+                .withPropertyValues("music.write-permits=9")
+                .run(context -> assertThat(context).hasNotFailed());
+        storageRunner(10)
+                .withPropertyValues("music.write-permits=10")
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
+    }
+
+    @Test
+    void 저장소를_켜고_쓰기_허가가_0이면_뜨지_않는다() {
+        storageRunner(10)
+                .withPropertyValues("music.write-permits=0")
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"registration-number", "classification", "title", "holder-name"})
+    void 가상_등록부를_켜고_레코드_값을_비우면_뜨지_않는다(String key) {
+        demoRegistryRunner().run(context -> assertThat(context).hasNotFailed());
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo." + key + "= ")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo." + key));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"C-2026-000001", "demo-C-2026-000001", "DEMO-12345678901234567890123456"})
+    void 가상_등록번호가_DEMO_접두어가_아니거나_30자를_넘으면_뜨지_않는다(String number) {
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo.registration-number=" + number)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo.registration-number"));
+    }
+
+    /** 뒤에 붙인 것은 차례로 공백, 줄바꿈 없는 공백(NBSP), 폭 없는 공백이다. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"DEMO-C-2026-000001 ", "DEMO-C-2026-000001" + (char) 0x00A0, "DEMO-C-2026-000001" + (char) 0x200B
+            })
+    void 가상_등록번호가_제출_값처럼_정리하면_달라지면_뜨지_않는다(String number) {
+        // withPropertyValues는 값의 뒤 공백을 지우므로 property source를 직접 넣는다
+        demoRegistryRunner()
+                .withInitializer(context -> context.getEnvironment()
+                        .getPropertySources()
+                        .addFirst(new MapPropertySource(
+                                "number", Map.of("music.registry.demo.registration-number", number))))
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo.registration-number"));
+    }
+
+    @Test
+    void 가상_분류가_음악이_아니면_뜨지_않고_공백과_정규화_차이는_받는다() {
+        String decomposed = Normalizer.normalize(" 음악 ", Normalizer.Form.NFD);
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo.classification=" + decomposed)
+                .run(context -> assertThat(context).hasNotFailed());
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.demo.classification=어문")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.registry.demo.classification"));
+    }
+
+    @Test
+    void 등록부를_켜고_저장소를_끄면_뜨지_않는다() {
+        demoRegistryRunner()
+                .withPropertyValues("music.storage.enabled=false")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.storage.enabled"));
+    }
+
+    @Test
+    void 목록에_없는_등록부_제공자면_뜨지_않는다() {
+        demoRegistryRunner()
+                .withPropertyValues("music.registry.provider=ODCLOUD")
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().rootCause().hasMessageContaining("ODCLOUD"));
+    }
+
+    private static ApplicationContextRunner demoRegistryRunner() {
+        return storageRunner(10)
+                .withPropertyValues(
+                        "music.registry.provider=DEMO",
+                        "music.registry.demo.registration-number=DEMO-C-2026-000001",
+                        "music.registry.demo.classification=음악",
+                        "music.registry.demo.title=봄비",
+                        "music.registry.demo.holder-name=가상작곡가");
+    }
+
+    private static ApplicationContextRunner storageRunner(int maximumPoolSize) {
+        return moduleRunner(maximumPoolSize)
+                // 실제 버킷이 없으므로 저장소는 대역이다. 시작할 때의 버킷 확인은 S3PrivateObjectStoreIntegrationTest가 본다
+                .withBean(
+                        "storeDouble",
+                        PrivateObjectStore.class,
+                        RecordingObjectStore::new,
+                        definition -> definition.setPrimary(true))
+                .withPropertyValues("music.storage.enabled=true", "music.storage.bucket=nsu89-test");
+    }
+
+    /** 곡 모듈 전체. 다른 모듈의 빈은 대역이고, 연결 풀은 크기만 정한다. */
+    static ApplicationContextRunner moduleRunner(int maximumPoolSize) {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setMaximumPoolSize(maximumPoolSize);
+        return new ApplicationContextRunner()
+                .withUserConfiguration(MusicConfig.class)
+                .withBean(DataSource.class, () -> pool)
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
+                .withBean(ArtistWriteAccess.class, () -> mock(ArtistWriteAccess.class))
+                .withBean(IdentityVerifications.class, () -> mock(IdentityVerifications.class))
+                .withBean(UuidV7Generator.class, () -> mock(UuidV7Generator.class))
+                .withBean(Clock.class, Clock::systemUTC)
+                .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
+                .withBean(AppEnvironment.class, () -> AppEnvironment.DEMO);
+    }
+
+    /** 설정 파일의 출시 기본값 그대로. */
+    private static ApplicationContextRunner releaseRunner() throws IOException {
+        Properties file = PropertiesLoaderUtils.loadAllProperties("config/music.properties");
+        String[] pairs = file.stringPropertyNames().stream()
+                .map(name -> name + "=" + file.getProperty(name))
+                .toArray(String[]::new);
+        return new ApplicationContextRunner()
+                .withUserConfiguration(BindOnly.class)
+                .withPropertyValues(pairs);
+    }
+}
