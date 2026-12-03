@@ -69,7 +69,7 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 | `rights.isRegistrationMatched` | 불리언 | 저작권 등록부와 대조를 통과했는지(§3). 본인확인 이름이 등록부의 저작자·권리자 중 한 명의 이름과 같고, 그 제호로 등록된 번호를 냈다는 뜻이다. 이름이 같은 다른 사람일 수 있고, 올린 음원이 그 저작물인지도 모른다. 그래서 `basis`도 권한(`VERIFIED_ARTIST`)도 바꾸지 않는 정보다 |
 | `rights.registrySource` | enum 또는 `null` | 대조를 통과한 등록부. `DEMO`(시연용 가상 등록부), `COPYRIGHT_COMMISSION`(한국저작권위원회 등록부). `isRegistrationMatched = false`면 `null`이다. 지금 시연 서버에서 나오는 값은 `DEMO`뿐이다(`COPYRIGHT_COMMISSION`은 NSU-195 뒤). 화면은 `DEMO`를 "시연용 가상 등록부와 일치"로 표시한다. 클라이언트는 모르는 값도 처리할 수 있어야 한다 |
 | `rights.isSuspended` | 불리언 | 권리 신고로 재생이 중단됐는지(NSU-104) |
-| `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패) |
+| `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패). AI가 파일을 분석할 수 없다고 거절하면 곡이 삭제된다(삭제를 켠 서버, [music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md)) |
 | `createdAt` | 시각 문자열 (00 §4) | 올린 시각 |
 
 - 새 곡은 `rights.basis = DECLARED`, `rights.isRegistrationMatched = false`, `rights.registrySource = null`, `rights.isSuspended = false`, `audioStatus = PROCESSING`으로 시작한다.
@@ -97,8 +97,8 @@ sequenceDiagram
     S->>S: 인증·역할·계정 상태, 입력 칸 검사
     S->>T: 음원과 이용허락서를 임시 파일로 받음 (파일마다 10MiB 상한)
     S->>T: 임시 파일을 다시 읽어 SHA-256, 형식 판별, 프레임으로 길이 측정, 이용허락서 형식 판별 (결과는 §2.2 순서로 보고)
-    S->>D: 같은 파일의 기존 곡·권리 중단 기록 확인, 곡 수 확인 (아티스트 단위 잠금)
-    alt 중단 기록·곡 수·형식·길이·서류 검사 실패
+    S->>D: 같은 파일의 기존 곡·권리 중단 기록·AI 거절 기록 확인, 곡 수 확인 (아티스트 단위 잠금)
+    alt 중단 기록·AI 거절 기록·곡 수·형식·길이·서류 검사 실패
         S-->>A: 400, 409 또는 413
     else 통과
         S->>B: 원본 저장 (private/ai-samples/...), 이용허락서 저장 (private/rights-evidence/...)
@@ -154,6 +154,7 @@ Content-Type: multipart/form-data; boundary=...
 | 3-1 | 서버에 DB에 쓰는 자리가 있음(설정값). 기다림 상한은 §2.3 | `503 MUSIC_UPLOAD_UNAVAILABLE` |
 | 4 | 같은 파일(SHA-256)로 이미 올린 곡이 있음(§2.3) | 같은 입력이면 `201` + 그 곡, 다른 입력이면 `409 MUSIC_ALREADY_UPLOADED` |
 | 5 | 같은 파일(SHA-256)에 권리 중단 기록이 남아 있음(§2.3) | `409 MUSIC_RIGHTS_SUSPENDED` |
+| 5-1 | AI가 분석하지 못해 지운 같은 파일(SHA-256)의 곡이 7일(설정값) 안에 있음(§2.3) | `409 MUSIC_AUDIO_REJECTED` |
 | 6 | 삭제하지 않은 곡이 이미 3개 | `409 MUSIC_LIMIT_EXCEEDED` |
 | 7 | 형식: MP3(M4A는 NSU-190 전까지 이 오류) | `400 UNSUPPORTED_AUDIO_FORMAT` |
 | 8 | 길이 | `400 AUDIO_DURATION_OUT_OF_RANGE` |
@@ -178,7 +179,7 @@ Content-Type: multipart/form-data; boundary=...
   - M4A의 일관성 검사: 시간 표(`stts` 합 ÷ `mdhd` 시간 단위)로 잰 길이가 프레임으로 잰 길이와 허용 오차(설정값, 기본 1초) 넘게 다르면 형식 오류다. 재생 구간 표가 있으면 항목 1개, 일반 재생만 받고, 그 구간 길이(`segment_duration` ÷ `mvhd` 시간 단위)도 프레임으로 잰 길이와 허용 오차 안이어야 한다. 인코더가 앞쪽 무음 샘플(priming)을 잘라 내려고 넣는 항목이 이 경우다. 플레이어는 재생 구간 표대로 재생해서, 구간을 반복하거나 잘라 내면 프레임 길이와 실제 재생 길이가 달라지기 때문이다.
   - 재생 구간의 시작 위치(`media_time`)는 앞쪽 무음 범위(설정값, 기본 4096샘플) 이하여야 한다. 시작 위치에 구간 길이(미디어 시간 단위로 바꾼 값)를 더한 끝 위치는 샘플 범위(`stts` 합) 안이어야 한다. 70초 파일의 시작 위치를 60초로 옮기고 구간 길이를 70초로 두면, 길이 비교는 통과해도 실제로는 마지막 10초만 재생되기 때문이다.
   - 허용 범위는 설정값이고, SSOT v1.17 `AI-033`의 **56~60초(경계 포함)**다. 2026-10-20 AI 담당이 동의했다(서버 협의 013).
-  - 경계 근처의 허용 오차는 AI 담당의 답(같은 Slack 제안의 질문 2)을 받아 정한다.
+  - Spring의 허용 오차는 0이다. AI가 경계에 두는 여유는 [music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §3(서버 협의 013 보강, 임시)이다.
 - 검사 3까지는 파일 내용을 보지 않는다. 파일 내용(SHA-256, 형식, 길이, 이용허락서 형식)은 검사 3 뒤에 서버가 받은 임시 파일을 다시 읽어 한 번에 재고, 결과는 위 순서대로 보고한다. SHA-256도 받은 임시 파일을 다시 읽어 계산한다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §5·§8). 이용허락서 형식(검사 9)은 파일 앞부분의 바이트로 판별하며, 서류의 내용은 읽지 않는다.
 
 ### 2.3 같은 파일로 다시 올림
@@ -191,7 +192,7 @@ Content-Type: multipart/form-data; boundary=...
 | 있고, `title`·`isCover`·`isOwnComposition`·`hasThirdPartyRights`·`isCollectivelyManaged`·`rightsWarrantyVersion`과 이용허락서 SHA-256 목록도 같음 | `201` + 그 곡(지금 상태). 새 곡을 만들지 않는다 |
 | 있고, 위 값 중 하나라도 다름 | `409 MUSIC_ALREADY_UPLOADED`. 곡은 바뀌지 않는다 |
 
-- 비교 대상은 그 아티스트의 삭제하지 않은 곡이다. 삭제한 곡과 같은 파일은 새 곡으로 올릴 수 있다. 단, 그 파일에 권리 중단 기록이 남아 있으면 올릴 수 없다(아래).
+- 비교 대상은 그 아티스트의 삭제하지 않은 곡이다. 삭제한 곡과 같은 파일은 새 곡으로 올릴 수 있다. 단, 그 파일에 권리 중단 기록이 남아 있으면 올릴 수 없다(아래). AI가 분석하지 못해 지운 파일은 7일 동안 올릴 수 없다(아래).
 - 다른 아티스트의 곡과는 비교하지 않는다.
 - 제목은 앞뒤 공백을 지운 값으로 비교한다.
 - 이용허락서는 파일마다 SHA-256을 구해 순서와 상관없는 목록으로 비교한다. 같은 서류로 다시 보낸 재시도만 `201`이고, 새로 받은 사본은 저장하지 않는다(내용이 같기 때문이다). 서류가 하나라도 다르면 `409 MUSIC_ALREADY_UPLOADED`다. 다른 서류를 조용히 버리고 성공으로 응답하지 않기 위해서다.
@@ -211,6 +212,16 @@ Content-Type: multipart/form-data; boundary=...
 - 다른 아티스트가 같은 파일을 올리는 경우는 이 기록으로 막지 않는다. 신고한 진짜 권리자가 자기 파일을 올리는 것까지 막게 되기 때문이다.
 - 메타데이터 1바이트만 바꾸거나 다시 인코딩해 SHA-256이 바뀐 파일은 이 기록으로 막지 못한다. 상용화 전 1순위인 오디오 지문 검사로 막는다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)).
 
+**AI가 분석하지 못해 지운 파일은 같은 아티스트가 7일 동안 다시 올릴 수 없다.** 같은 파일을 올리면 다시 거절되고 지워지기를 되풀이하기 때문이다([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §7).
+
+- AI가 파일을 분석할 수 없다고 거절하면 서버가 그 곡을 지운다(삭제를 켠 서버). 지운 곡은 곡 수(검사 6)에 들지 않는다.
+- 업로드는 그 아티스트가 7일(설정값) 안에 이 이유로 지운 곡을 확인한다(검사 5-1). AI가 거절한 파일과 SHA-256이 같으면 `409 MUSIC_AUDIO_REJECTED`이고 곡을 만들지 않는다.
+- 비교하는 파일은 AI가 거절한 파일이다. 곡을 처음 만든 파일이 아니다. 원본을 교체(NSU-103)한 뒤 새 파일이 거절되면 새 파일만 막는다.
+- 7일이 지나면 풀린다. 다시 올려 또 거절되면 그때부터 다시 7일이다. 기간은 서버 설정이고 계약 값이 아니다. 응답에 기간을 넣지 않는다.
+- 권리 중단 기록이 함께 있으면 검사 5의 `409 MUSIC_RIGHTS_SUSPENDED`가 먼저다.
+- 다른 아티스트는 막지 않는다. 권리 중단 기록과 같은 이유다.
+- 원본에서 다시 내보낸 파일은 SHA-256이 달라 통과한다.
+
 **화면이 할 일**
 - (권장) 올리기 전에 본인확인 상태(`GET /api/v1/me/identity-verification`)를 보고, 본인확인 전이면 [올리기] 버튼을 막는다. Access Token 만료가 가까우면 올리기 직전에 먼저 다시 받는다. 거절될 업로드를 보내지 않아 사용자 시간을 아낀다. 서버는 파일을 읽기 전에 거절해도(`401`·`403`·`429`·`503`) 응답을 전달하지만, 그 응답은 업로드를 다 보낸 뒤에 나온다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §11.2).
 - `401`은 기존 흐름대로 토큰을 다시 받은 뒤 같은 입력으로 다시 보낸다.
@@ -219,6 +230,7 @@ Content-Type: multipart/form-data; boundary=...
 - `429 TOO_MANY_REQUESTS`는 `Retry-After`가 지난 뒤 같은 입력으로 다시 보낸다.
 - `409 MUSIC_ALREADY_UPLOADED`는 "이미 올린 곡이에요"라고 안내한다.
 - `409 MUSIC_RIGHTS_SUSPENDED`는 "권리 신고로 중단된 파일이라 올릴 수 없어요"라고 안내하고 다시 보내지 않는다.
+- `409 MUSIC_AUDIO_REJECTED`는 원본에서 다시 내보내거나 다른 파일을 올리라고 안내하고 같은 파일을 다시 보내지 않는다. 차단 기간은 서버 설정이라 화면이 기간을 가정하지 않는다. 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`).
 - `400 REQUIRED_TERMS_NOT_AGREED`는 최신 권리 보증 문구를 다시 보여 주고, 동의를 받은 뒤 그 버전으로 보낸다.
 
 ### 2.4 저장
@@ -365,6 +377,7 @@ Content-Type: multipart/form-data; boundary=...
 | 같은 파일로 올린 곡이 있는데 다른 입력을 보냄(§2.3) | 409 | `MUSIC_ALREADY_UPLOADED` |
 | 삭제하지 않은 곡이 이미 3개 | 409 | `MUSIC_LIMIT_EXCEEDED` |
 | 권리 신고로 중단된 곡에 등록 정보를 냄. 권리 중단 기록이 남은 파일을 올림(§2.3) | 409 | `MUSIC_RIGHTS_SUSPENDED` |
+| AI가 분석하지 못해 7일(설정값) 안에 지운 곡과 같은 파일을 올림(§2.3) | 409 | `MUSIC_AUDIO_REJECTED` |
 | 그 등록번호를 내 다른 곡이 쓰고 있음 | 409 | `COPYRIGHT_REGISTRATION_ALREADY_USED` |
 | 파일 하나(음원·이용허락서·등록증)가 10MiB를 넘거나 요청 전체가 36MiB를 넘음 | 413 | 없음. Spring 표준 `ProblemDetail` |
 | 등록증이 5MiB를 넘음 | 413 | `CERTIFICATE_TOO_LARGE` |
@@ -402,8 +415,9 @@ Content-Type: multipart/form-data; boundary=...
 | 헤더 위조 | `mvhd` 길이를 58초로 고친 3분짜리 M4A는 `AUDIO_DURATION_OUT_OF_RANGE` 또는 `UNSUPPORTED_AUDIO_FORMAT`이며, 저장되지 않는다. Xing 헤더 길이를 고친 3분짜리 MP3도 저장되지 않는다 |
 | 다시 올림 | 같은 파일·같은 입력은 `201`과 같은 `musicId`이며 곡은 1개다. 같은 이용허락서로 다시 보내도 서류가 중복 저장되지 않는다. 같은 파일에 제목, `hasThirdPartyRights`, 이용허락서, 동의 문구 버전 중 하나라도 다르면 `409 MUSIC_ALREADY_UPLOADED`이고 새 서류는 남지 않는다. 동의 문구가 바뀐 뒤 같은 파일·같은 입력을 새 버전으로 보내면 `409`이고 기존 곡의 동의 기록은 그대로다. 곡을 삭제한 뒤 같은 파일은 새 곡으로 `201` |
 | 중단 기록 | 중단 기록 창구가 그 (아티스트, SHA-256)에 기록이 있다고 답하면 `409 MUSIC_RIGHTS_SUSPENDED`이고 곡과 S3 원본이 남지 않는다. 같은 파일을 다른 아티스트가 올리면 `201`. 빈 구현(NSU-104 전)에서는 곡을 삭제한 뒤 같은 파일이 `201` |
+| AI 거절 기록(검사 5-1) | AI가 거절해 지운 곡과 같은 파일을 7일 안에 올리면 `409 MUSIC_AUDIO_REJECTED`이고 곡과 S3 원본이 생기지 않는다. 7일이 지나면(설정을 짧게) `201`. 다른 아티스트는 `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 원본 교체 뒤 새 파일이 거절됐으면 거절한 파일만 `409`이고 처음 파일은 `201`. 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | 동시 업로드 | 같은 파일을 동시에 두 번 보내면 곡은 1개이고 두 응답 모두 `201`과 같은 `musicId`다. 곡이 2개인 아티스트가 다른 파일 두 개를 동시에 보내면 하나는 `201`, 하나는 `409 MUSIC_LIMIT_EXCEEDED`다. 어느 경우도 `500`이 아니다 |
-| 곡 수 | 삭제하지 않은 곡 3개(`FAILED` 포함)면 `409 MUSIC_LIMIT_EXCEEDED` |
+| 곡 수 | 삭제하지 않은 곡 3개(`FAILED` 포함)면 `409 MUSIC_LIMIT_EXCEEDED`. AI 거절로 삭제된 곡은 세지 않는다 |
 | 대기 상한 | 먼저 온 업로드의 트랜잭션을 상한보다 오래 붙잡아 두면, 같은 아티스트의 다른 업로드는 상한 안에 `503 MUSIC_UPLOAD_UNAVAILABLE`로 끝나고 DB 연결을 돌려준다. S3에 원본을 쓰지 않는다. DB 연결 풀이 요청 전부터 찼거나 계정 확인 뒤에 차도 `500`이 아니라 같은 `503`이다 |
 | 저장 실패 | 커밋을 요청하기 전에 DB 오류가 나면 S3 원본을 지우고 `500`이다. 곡은 없다 |
 | 커밋 결과 미상 | 커밋은 됐는데 응답 직전에 연결이 끊긴 경우(커밋 뒤 연결 예외를 던지는 대역)는 `500`이고 S3 원본이 남는다. 같은 파일·같은 입력으로 다시 보내면 `201`과 같은 `musicId`이고, 그 원본을 읽을 수 있다. 커밋 요청 뒤 시간이 초과된 경우도 원본을 지우지 않는다 |
@@ -442,6 +456,7 @@ Content-Type: multipart/form-data; boundary=...
 | [01 Trust Profile §4.3](./01_trust_profile.md#43-verifications) | `COPYRIGHT`를 넣는 조건을 "등록정보가 일치하고(`rights.isRegistrationMatched`) 중단되지 않았고 삭제하지 않은 곡이 1개 이상"으로. 표시는 "등록부 저작자·권리자와 실명 일치"이고 권한의 근거가 아니다. 이 PR에서 고친다 |
 | [00 공통 규칙 §8·§12](./00_conventions.md) | §8 `VALIDATION_ERROR`에 "multipart 본문을 읽을 수 없는 경우"를 더한다. §12에 업로드 경로 밖의 `multipart/*` 본문은 본문을 읽기 전 `415`라는 줄을 더한다(NSU-89) |
 | 서버 협의 013 | 업로드 길이 56~60초는 2026-10-20 AI 담당이 동의했다. MP3·M4A 해독 검증이 끝날 때까지 013은 Proposed다 |
+| 서버 협의 013·019, SSOT `AI-038` v1.30 초안 | AI 입력 검사 분담, 길이 여유, 입력 거절 계약(`422 INVALID_AUDIO_INPUT`), 거절한 곡의 자동 삭제([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md), NSU-205) |
 | Linear NSU-103·104·105 이슈 | NSU-103: 정리 작업은 어떤 revision도 가리키지 않고 정리 유예(1시간)가 지난 원본과, 어떤 곡도 가리키지 않는 등록증·이용허락서를 지운다. 유예가 `transaction_timeout`보다 길지 않으면 서버 시작을 막는다(§2.4·§3.2). 곡 삭제·원본 교체가 권리 중단 기록을 지우지 않는다(§2.3). NSU-104: 신고 대응 다섯 가지를 구현한다. ① 신고 수령인 공지 ② 즉시 중단(새 재생 주소 발급, 이미 발급한 재생 주소, 추천·다시 보기, AI 분석 모두) ③ 신고자와 업로더 양쪽 통보 ④ 소명하면 재개(재개 예정일 전에 소송 제기를 통보받으면 제외) ⑤ 반복 침해 계정 정지. 중단 기록을 (아티스트, 파일 SHA-256)으로 남기고 정식 재개로만 푼다. NSU-105: 본인확인 결과는 서버가 발급한 ID로 사용자 계정에 묶고 한 번만 쓴다. 남의 인증 결과로 이름을 가져와 `VERIFIED_ARTIST`·등록정보 일치를 얻지 못하게 하기 위해서다 |
 | SSOT v1.17 (2026-11-05 승인, 반영됨) | `RIGHTS-*` 곡 단위 검증과 Work·AI Sample 통합, 등록부 대조는 "등록정보 일치"로 기록하고 권리 근거를 바꾸지 않음, `VERIFIED_ARTIST` = 실명 본인확인을 마친 `ACTIVE` ARTIST, `ADMIN-096` 표시를 "등록부 저작자·권리자와 실명 일치"로, `AI-030`·`AI-031` AI 추천 조건에서 `VERIFIED_ARTIST`를 빼고 "추천에 쓸 수 있는 곡 1개 이상"으로, `AI-032` 최대 3곡, `AI-MATCH-051` 판정식과 곡 단위 저작권, `AI-033` 업로드 길이 56~60초. 2026-11-05 추가: `RIGHTS-016`·`017`·`023` 제3자 권리가 있으면 이용허락서 첨부, `ADMIN-095` 관리자 권리 검증 없음, `STORAGE-102` 이용허락서 보관, `RIGHTS-161` 곡 권리 신고·중단·재개 신설 |
 | SSOT v1.18 (초안, 팀 확인 전) | `RIGHTS-023` 커버곡은 MVP에서 업로드를 받지 않음(`COVER_MUSIC_NOT_ACCEPTED`). 남의 작사·작곡·편곡이 들어간 곡과 작사·작곡·편곡 권리를 양도·독점계약한 곡도 받지 않음(`THIRD_PARTY_COMPOSITION_NOT_ACCEPTED`, `RIGHTS-016`·`017`). 신탁곡(KOMCA·KOSCAP)은 출시 전 신탁단체 협의까지 업로드를 받지 않음(`COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED`, 2026-11-05 김동엽 결정) |

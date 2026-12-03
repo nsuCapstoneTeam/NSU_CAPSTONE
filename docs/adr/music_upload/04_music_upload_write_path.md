@@ -76,7 +76,7 @@ MusicView view = transactions.write(scope -> {
 
 ## 3. 모듈 지도와 타입
 
-패키지 `com.nsu.capstone.music`. 아래 타입은 모두 package-private이다.
+패키지 `com.nsu.capstone.music`. 아래 타입은 모두 package-private이다. 예외: `AiInputRejections`([music_upload/05](05_audio_validation_split_and_ai_rejection.md) §6).
 
 | 묶음 | 타입 | 하는 일 |
 |---|---|---|
@@ -136,8 +136,9 @@ MusicView view = transactions.write(scope -> {
 | `music` 행 추가(`audio_revision` = 1), 신고·동의·`upload_sha256`, revision 1 행 | NSU-89 업로드 | 재업로드 판정, 응답, NSU-63 후보 |
 | 등록 칸 5개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
 | `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63 |
-| `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103 | 모든 "삭제하지 않은 곡" 조건 |
-| `processing_status` | NSU-63 | 응답 `audioStatus` |
+| `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103. AI 입력 거절 삭제는 NSU-205 창구 | 모든 "삭제하지 않은 곡" 조건 |
+| `processing_status` | NSU-63. 입력 거절의 `FAILED`는 NSU-205 창구 | 응답 `audioStatus` |
+| `deleted_reason` | NSU-205 창구(`AI_INPUT_REJECTED`). 다른 삭제 사유는 그 경로가 더한다 | 업로드 검사 5-1, 곡 목록 표시(NSU-207) |
 | `rights_basis = 'VERIFIED'` | 미래 검사(지금은 없음) | 응답, NSU-48 `EligibilityFilter` |
 
 ## 5. 쓰기와 동시성
@@ -313,7 +314,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 | 3 파트 검증 | `UploadForm` | **여기서 파싱** | `400`(04 §2.2 3①~⑥), `413` |
 | 측정 | SHA-256, 음원 형식·길이, 이용허락서 형식·크기 | 후 | 결과만 `ContentVerdict`에 담고 아직 보고하지 않는다 |
 | 3-1 쓰기 허가 | `MusicRequestSlots` | 후 | `503 MUSIC_UPLOAD_UNAVAILABLE` |
-| 트랜잭션 | 잠금 → 4 같은 파일 → 5 중단 기록 → 6 곡 수 → 7·8·9 `ContentVerdict` → `Create`면 put + insert | 후 | 04 §2.2 4~9 |
+| 트랜잭션 | 잠금 → 4 같은 파일 → 5 중단 기록 → 5-1 AI 거절 기록 → 6 곡 수 → 7·8·9 `ContentVerdict` → `Create`면 put + insert | 후 | 04 §2.2 4~9 |
 
 **등록 정보 제출**
 
@@ -464,9 +465,9 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 | 이슈 | 따를 것 |
 |---|---|
-| NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸만 본다. 커밋 결과 분류(§6)를 재사용한다 |
+| NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸만 본다. 삭제한 곡의 객체는 사유와 상관없이 7일 안에 지운다([music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11). 커밋 결과 분류(§6)를 재사용한다 |
 | NSU-104(중단) | §5의 잠금 순서. `suspended_at` 칸은 V19에 있고(NULL이 아니면 중단) 그 칸에 쓰는 기능과 중단 기록 표는 NSU-104가 만든다. NSU-104 전에는 시연 런북의 운영자 SQL이 같은 잠금 순서로 쓴다(NSU-129). `RightsSuspensionRecords`의 빈 구현을 실제 구현으로 바꾼다 |
-| NSU-63(AI 처리) | 인계 포트가 없다. `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본을 읽어 AI에 보내려면 저장소 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한을 더한다 |
+| NSU-63(AI 처리) | 인계 포트가 없다. `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본을 읽어 AI에 보내려면 저장소 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한을 더한다. AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다([music_upload/05](05_audio_validation_split_and_ai_rejection.md)) |
 | NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
 | NSU-190(M4A) | ADR 00의 M4A 측정기, `ck_music_audio_revisions_format`에 `'M4A'`를 더하는 마이그레이션, 04 §2.1·§2.2의 M4A 문장 복원을 함께 한다. 서버 협의 013 확정과 AI decoder 변경이 먼저다 |
 | NSU-129(시연 공개) | S3 버킷은 버전 관리를 켜지 않고 만들고, Spring 역할에 `s3:GetBucketVersioning`을 준다(§6 시작 검사). 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터. 그 전에는 업로드 API를 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자. NFC로 맞춰 비교한다)와 `music.registry.provider=DEMO`. 시드 곡 B는 `DEMO_SEED`이고 등록 칸 5개를 비운다(§9). 가상 번호는 1건이고 검사 9가 다른 곡의 같은 번호를 `409`로 막으므로, 리허설마다 새 B를 만든다(NSU-129 결정). 남은 객체: NSU-103 정리 작업 전에는 커밋 결과를 모르는(Unknown) 요청의 원본과 커밋 뒤 삭제에 실패한 객체를 지우는 작업이 없다. 그래서 시연 서버를 초기화할 때 DB와 함께 두 접두어(`private/ai-samples/`, `private/rights-evidence/`)의 객체를 모두 지운다(2026-12-03, 구현 리뷰 질문에 답함) |
