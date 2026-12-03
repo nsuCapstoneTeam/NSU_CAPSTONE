@@ -221,7 +221,7 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
         throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
     }
 
-    /** 다른 연결이 잠금을 쥔 채 커밋하지 않는다. 커밋하지 않고 닫으면 롤백해서 잠금을 푼다. */
+    /** commit 전까지 다른 연결이 잠금을 쥔다. 커밋하지 않고 닫으면 롤백해서 잠금을 푼다. */
     private final class HeldLock implements AutoCloseable {
 
         private final Connection connection;

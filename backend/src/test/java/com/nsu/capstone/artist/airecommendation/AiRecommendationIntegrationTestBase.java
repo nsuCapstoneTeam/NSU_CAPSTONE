@@ -54,7 +54,7 @@ abstract class AiRecommendationIntegrationTestBase extends EventIntegrationTestB
         return mockMvc.perform(delete(PATH).header("Authorization", bearer(caller)));
     }
 
-    /** 지금 버전이 아닌 문구로 켜 둔 상태. API로는 만들 수 없어 행을 직접 넣는다. */
+    /** API를 거치지 않고 열린 동의 행을 넣는다. 지금 버전이 아닌 문구처럼 API로 만들 수 없는 상태에도 쓴다. */
     void insertOpenConsent(User user, String version, Instant consentedAt) {
         jdbcTemplate.update(
                 "INSERT INTO ai_analysis_consents (id, artist_id, consent_version, consented_at) VALUES (?, ?, ?, ?)",

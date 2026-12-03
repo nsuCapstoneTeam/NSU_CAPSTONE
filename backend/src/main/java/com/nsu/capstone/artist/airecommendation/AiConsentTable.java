@@ -41,7 +41,10 @@ class AiConsentTable {
             SELECT id, 1 FROM account
             ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
 
-    /** 끄기 트랜잭션 전체. 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11). */
+    /**
+     * 끄기 트랜잭션이 실행하는 문장을 같은 순서로 이은 것. AiRecommendationSettings.turnOff의 순서를 바꾸면 함께 바꾼다.
+     * 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11).
+     */
     static final String WITHDRAWAL_SCRIPT =
             String.join(";\n", "BEGIN", LOCK_WAIT_SQL, LOCK_ACCOUNT_SQL, LOCK_SETTING_SQL, WITHDRAW_SQL, "COMMIT")
                     + ";";
@@ -87,7 +90,6 @@ class AiConsentTable {
                 .update();
     }
 
-    /** 예전 버전의 열린 동의가 있으면 닫는다. 닫는 시각 규칙은 끄기와 같다. */
     void supersedeOpenConsent(UUID artistId, Instant endedAt) {
         jdbc.sql(SUPERSEDE_SQL)
                 .param("artistId", artistId)
@@ -106,7 +108,6 @@ class AiConsentTable {
                 .update();
     }
 
-    /** 성공한 쓰기마다 부른다. 행이 없으면 0이었던 것이다. */
     void raiseRevision(UUID artistId) {
         jdbc.sql(RAISE_REVISION_SQL).param("artistId", artistId).update();
     }

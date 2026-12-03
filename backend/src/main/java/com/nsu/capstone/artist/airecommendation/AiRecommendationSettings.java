@@ -77,8 +77,7 @@ class AiRecommendationSettings {
 
     /**
      * 잠금 대기 초과(SQL state 55P03)만 503으로 옮기고, 다른 DB 오류는 그대로 올려 500과 오류 로그로 남긴다. 전역 핸들러는
-     * BusinessException을 기록하지 않으므로 여기서 아티스트 ID만 남긴다. 같은 판별이 ArtistProfiles에 있지만 private이라 쓰지
-     * 못했다.
+     * BusinessException을 기록하지 않으므로 여기서 아티스트 ID만 남긴다.
      */
     private <T> T waitingAtMostThreeSecondsPerLock(UUID artistId, Supplier<T> write) {
         try {
