@@ -76,6 +76,15 @@ class GenerationLocksIntegrationTest {
         assertThatCode(() -> locks.acquire(UUID.randomUUID())).doesNotThrowAnyException();
     }
 
+    @Test
+    void releasesTheCallersKeyWhenTheLockIsClosed() {
+        GenerationLocks locks = locks();
+
+        locks.acquire(userId).close();
+
+        assertThat(redis.hasKey(key(userId))).isFalse();
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }
