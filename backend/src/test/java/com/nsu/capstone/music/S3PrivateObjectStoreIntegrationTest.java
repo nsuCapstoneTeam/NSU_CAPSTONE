@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -18,9 +20,14 @@ import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
@@ -41,13 +48,7 @@ class S3PrivateObjectStoreIntegrationTest {
 
     @BeforeAll
     static void createBucket() {
-        s3 = S3Client.builder()
-                .endpointOverride(LOCALSTACK.getEndpoint())
-                .region(Region.of(LOCALSTACK.getRegion()))
-                .credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
-                .forcePathStyle(true)
-                .build();
+        s3 = localStackClient().build();
         s3.createBucket(bucket -> bucket.bucket(BUCKET));
         store = new S3PrivateObjectStore(s3, BUCKET);
     }
@@ -148,6 +149,55 @@ class S3PrivateObjectStoreIntegrationTest {
         S3PrivateObjectStore missingBucket = new S3PrivateObjectStore(s3, "nsu89-" + UUID.randomUUID());
 
         assertThatCode(() -> missingBucket.delete(List.of())).doesNotThrowAnyException();
+    }
+
+    /** S3의 DeleteObjects는 한 요청에 키를 1,000개까지 받는다. */
+    @Test
+    void 키가_1001개면_1000개와_1개로_나눠_모두_지운다() {
+        String bucket = newBucket();
+        List<ObjectKey> keys = putObjects(bucket, 1001);
+        List<Integer> requestSizes = new ArrayList<>();
+
+        try (S3Client recording = localStackClient()
+                .overrideConfiguration(config -> config.addExecutionInterceptor(new ExecutionInterceptor() {
+                    @Override
+                    public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes attributes) {
+                        if (context.request() instanceof DeleteObjectsRequest request) {
+                            requestSizes.add(request.delete().objects().size());
+                        }
+                    }
+                }))
+                .build()) {
+            new S3PrivateObjectStore(recording, bucket).delete(keys);
+        }
+
+        assertThat(requestSizes).containsExactly(1000, 1);
+        assertThat(s3.listObjectsV2(request -> request.bucket(bucket)).contents())
+                .isEmpty();
+    }
+
+    private static S3ClientBuilder localStackClient() {
+        return S3Client.builder()
+                .endpointOverride(LOCALSTACK.getEndpoint())
+                .region(Region.of(LOCALSTACK.getRegion()))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey())))
+                .forcePathStyle(true);
+    }
+
+    private static String newBucket() {
+        String bucket = "nsu205-" + UUID.randomUUID();
+        s3.createBucket(request -> request.bucket(bucket));
+        return bucket;
+    }
+
+    private static List<ObjectKey> putObjects(String bucket, int count) {
+        S3PrivateObjectStore target = new S3PrivateObjectStore(s3, bucket);
+        List<ObjectKey> keys = Stream.generate(() -> ObjectKey.aiSample(UUID.randomUUID()))
+                .limit(count)
+                .toList();
+        keys.parallelStream().forEach(key -> target.put(key, file("x".getBytes(UTF_8)), "audio/mpeg"));
+        return keys;
     }
 
     private static String bucketWithVersioning(BucketVersioningStatus status) {

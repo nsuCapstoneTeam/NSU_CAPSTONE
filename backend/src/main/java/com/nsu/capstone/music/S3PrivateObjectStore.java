@@ -18,6 +18,9 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 @RequiredArgsConstructor
 class S3PrivateObjectStore implements PrivateObjectStore {
 
+    /** S3 DeleteObjects가 한 요청에 받는 키 수의 상한 */
+    private static final int MAX_KEYS_PER_DELETE = 1000;
+
     private final S3Client s3;
 
     private final String bucket;
@@ -43,10 +46,13 @@ class S3PrivateObjectStore implements PrivateObjectStore {
 
     @Override
     public void delete(List<ObjectKey> keys) {
-        // 객체 목록이 빈 DeleteObjects는 S3가 거절한다
-        if (keys.isEmpty()) {
-            return;
+        // 객체 목록이 빈 DeleteObjects는 S3가 거절한다. 키가 없으면 묶음도 없다
+        for (int from = 0; from < keys.size(); from += MAX_KEYS_PER_DELETE) {
+            deleteBatch(keys.subList(from, Math.min(from + MAX_KEYS_PER_DELETE, keys.size())));
         }
+    }
+
+    private void deleteBatch(List<ObjectKey> keys) {
         List<ObjectIdentifier> objects = keys.stream()
                 .map(key -> ObjectIdentifier.builder().key(key.getValue()).build())
                 .toList();
