@@ -30,6 +30,8 @@ class AudioRegistrationRun {
 
     private final InputRejections rejections;
 
+    private final RegistrationAlerts alerts;
+
     /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 결과 한 줄을 남기고 점유를 푼다(§5·§14). */
     void process(ClaimedRevision claimed) {
         try {
@@ -63,17 +65,22 @@ class AudioRegistrationRun {
             case AttemptResult.Defer defer -> {
                 String label = defer.alert().map(alert -> "alert=" + alert).orElse("");
                 Ending postponed = postpone(claimed, defer.kind(), defer.retryAfter(), label);
+                defer.alert().ifPresent(alerts::setupFault);
                 yield defer.alert().isPresent() ? postponed.warn("") : postponed;
             }
             case AttemptResult.Fail fail -> {
                 AttemptResult.DeferKind ifNotApplied = recordVerdict(claimed, verdictOf(fail.cause()));
                 Ending failed = new Ending(Level.WARN, "FAILED", false, "cause=" + fail.cause());
-                yield apply(claimed, failed, ifNotApplied, () -> transitions.fail(claimed));
+                yield apply(claimed, failed, ifNotApplied, () -> {
+                    RevisionTransitions.Outcome outcome = transitions.fail(claimed);
+                    alerts.failed(outcome, fail.cause());
+                    return outcome;
+                });
             }
             case AttemptResult.RejectInput rejected -> {
                 recordVerdict(claimed, Optional.of(inputRejected(rejected.facts())));
                 AiErrorFacts facts = rejected.facts();
-                yield rejectInput(claimed)
+                yield rejectInput(claimed, facts.reason())
                         .warn("httpStatus=%d code=%s reason=%s requestId=%s"
                                 .formatted(facts.status(), facts.code(), facts.reason(), facts.requestId()));
             }
@@ -138,9 +145,9 @@ class AudioRegistrationRun {
     }
 
     /** 창구도 확인 뒤에 부르고, 창구는 점유를 풀지 않으므로 여기서 푼다(§11). */
-    private Ending rejectInput(ClaimedRevision claimed) {
+    private Ending rejectInput(ClaimedRevision claimed, String reason) {
         return switch (gate.checkRegister(claimed, RegistrationSendGate.Call.WINDOW)) {
-            case RegistrationSendGate.GateResult.Allowed _ -> callWindow(claimed);
+            case RegistrationSendGate.GateResult.Allowed _ -> callWindow(claimed, reason);
             case RegistrationSendGate.GateResult.Blocked _ ->
                 postpone(claimed, AttemptResult.DeferKind.NOT_COUNTED, Duration.ZERO, "");
             case RegistrationSendGate.GateResult.Unknown _ ->
@@ -149,7 +156,7 @@ class AudioRegistrationRun {
     }
 
     /** 창구의 예외는 다시 불러도 된다는 뜻이라 실패로 세어 연기한다. 판정이 남아 있어 AI는 다시 부르지 않는다. */
-    private Ending callWindow(ClaimedRevision claimed) {
+    private Ending callWindow(ClaimedRevision claimed, String reason) {
         InputRejections.Outcome outcome;
         try {
             outcome = rejections.reject(claimed);
@@ -161,6 +168,7 @@ class AudioRegistrationRun {
                     "error=" + e.getClass().getSimpleName());
         }
         attempts.release(claimed);
+        alerts.inputRejected(outcome, reason);
         return new Ending(Level.INFO, "INPUT_REJECTED_" + outcome, false, "");
     }
 

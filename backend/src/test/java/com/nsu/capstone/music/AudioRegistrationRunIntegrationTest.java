@@ -8,6 +8,7 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,6 +60,11 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     private final RecordingObjectStore store = new RecordingObjectStore();
 
+    private final RecordingAlertSender operator = new RecordingAlertSender();
+
+    private final RegistrationAlerts alerts =
+            new RegistrationAlerts(operator, Duration.ofMinutes(10), Clock.systemUTC());
+
     private UUID artistId;
 
     private UUID musicId;
@@ -104,12 +110,14 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                 store,
                 attempts,
                 transitions,
-                new FailOnlyInputRejections(transitions));
+                new FailOnlyInputRejections(transitions),
+                alerts);
     }
 
     @AfterEach
     void stopAi() {
         ai.close();
+        alerts.stop();
     }
 
     @Test
@@ -624,6 +632,38 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                 .containsEntry("ai_verdict", null)
                 .containsEntry("attempts", 0)
                 .containsEntry("lease_token", successor.getFirst().leaseToken());
+    }
+
+    @Test
+    void FAILED가_적용되면_사유_라벨로_등록_실패를_알린다() throws InterruptedException {
+        ai.answer(409, "{\"code\":\"AUDIO_DELETED\"}");
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 실패: AI에서 삭제됨");
+    }
+
+    @Test
+    void profile을_아는_곡의_상태_조회가_401이면_보내지_않고_설정_오류를_알린다() throws InterruptedException {
+        ai.answer(401, "{}");
+
+        run.process(claimKnowingProfile());
+
+        assertThat(ai.requests)
+                .singleElement()
+                .satisfies(request -> assertThat(request.method()).isEqualTo("GET"));
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 설정 오류: 인증 401·403");
+    }
+
+    @Test
+    void 입력_거절을_창구가_적용하면_사유와_곡_처리를_알린다() throws InterruptedException {
+        ai.answer(422, "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\"}");
+
+        run.process(claim());
+
+        assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 입력 거절: 해석 실패(곡 유지)");
     }
 
     private static String ready() {
