@@ -55,6 +55,10 @@ public class AiRecommendationController {
             responseCode = "409",
             description = "AI_RECOMMENDATION_STATE_CHANGED",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "AI_RECOMMENDATION_BUSY",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public AiRecommendationResponse turnOn(
             @AuthenticationPrincipal Jwt jwt, @RequestBody AiRecommendationRequest request) {
         return AiRecommendationResponse.of(settings.turnOn(UUID.fromString(jwt.getSubject()), request));
@@ -64,6 +68,10 @@ public class AiRecommendationController {
     @UserRequestLimit(RequestBudget.PROFILE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @ApiResponse(responseCode = "204")
+    @ApiResponse(
+            responseCode = "503",
+            description = "AI_RECOMMENDATION_BUSY",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void turnOff(@AuthenticationPrincipal Jwt jwt) {
         settings.turnOff(UUID.fromString(jwt.getSubject()));
     }
