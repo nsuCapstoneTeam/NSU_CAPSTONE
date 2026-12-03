@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 
 /** 한 시도(점유 한 번)를 실행한다. 다음 행동은 {@link AttemptPolicy}가 정하고 여기서는 그대로 한다(ADR music_upload/06 §7). */
 @Slf4j
@@ -30,21 +31,24 @@ class AudioRegistrationRun {
     void process(ClaimedRevision claimed) {
         switch (attempt(claimed)) {
             case AttemptResult.Activate activate ->
-                apply(claimed, () -> transitions.activate(claimed, activate.profile()));
-            case AttemptResult.Defer defer -> postpone(claimed, defer);
+                apply(
+                        claimed,
+                        AttemptResult.DeferKind.NOT_COUNTED,
+                        () -> transitions.activate(claimed, activate.profile()));
+            case AttemptResult.Defer defer -> postpone(claimed, defer.kind(), defer.retryAfter());
             case AttemptResult.Fail fail -> {
-                recordVerdict(claimed, verdictOf(fail.cause()));
-                apply(claimed, () -> transitions.fail(claimed));
+                AttemptResult.DeferKind ifNotApplied = recordVerdict(claimed, verdictOf(fail.cause()));
+                apply(claimed, ifNotApplied, () -> transitions.fail(claimed));
             }
             case AttemptResult.RejectInput rejected -> {
                 recordVerdict(claimed, Optional.of(inputRejected(rejected.facts())));
-                apply(claimed, () -> rejectInput(claimed));
+                rejectInput(claimed);
             }
         }
     }
 
     /** 쓰기 허가나 잠금을 기다리다 만 것, 계정이 ACTIVE가 아닌 것, 커밋 결과를 모르는 것은 실패로 세지 않는다(§9·§10). */
-    private void apply(ClaimedRevision claimed, Runnable transition) {
+    private void apply(ClaimedRevision claimed, AttemptResult.DeferKind ifNotApplied, Runnable transition) {
         try {
             transition.run();
         } catch (BusinessException e) {
@@ -53,14 +57,28 @@ class AudioRegistrationRun {
                     claimed.ref().musicId(),
                     claimed.ref().audioRevision(),
                     e.getErrorCode());
-            attempts.release(claimed);
+            postpone(claimed, ifNotApplied, Duration.ZERO);
         }
     }
 
-    /** 점유 때 이미 기록돼 있던 판정은 다시 쓰지 않는다. */
-    private void recordVerdict(ClaimedRevision claimed, Optional<AttemptPolicy.AiVerdict> verdict) {
-        if (claimed.verdict().isEmpty()) {
-            verdict.ifPresent(given -> attempts.recordVerdict(claimed, given));
+    /**
+     * 점유 때 이미 기록돼 있던 판정은 다시 쓰지 않는다. 적용은 기록에 기대지 않아 기록이 실패해도 시도한다.
+     * 돌려주는 값은 적용까지 실패했을 때의 연기 종류다. 판정이 남지 않았으면 실패로 센다(§7 0).
+     */
+    private AttemptResult.DeferKind recordVerdict(ClaimedRevision claimed, Optional<AttemptPolicy.AiVerdict> verdict) {
+        if (claimed.verdict().isPresent() || verdict.isEmpty()) {
+            return AttemptResult.DeferKind.NOT_COUNTED;
+        }
+        try {
+            attempts.recordVerdict(claimed, verdict.get());
+            return AttemptResult.DeferKind.NOT_COUNTED;
+        } catch (DataAccessException e) {
+            log.warn(
+                    "AI 음원 판정을 기록하지 못했다. musicId={} audioRevision={} error={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision(),
+                    e.getClass().getSimpleName());
+            return AttemptResult.DeferKind.BACKOFF;
         }
     }
 
@@ -72,13 +90,26 @@ class AudioRegistrationRun {
     /** 창구도 확인 뒤에 부르고, 창구는 점유를 풀지 않으므로 여기서 푼다(§11). */
     private void rejectInput(ClaimedRevision claimed) {
         switch (gate.checkRegister(claimed, RegistrationSendGate.Call.WINDOW)) {
-            case RegistrationSendGate.GateResult.Allowed _ -> {
-                rejections.reject(claimed);
-                attempts.release(claimed);
-            }
+            case RegistrationSendGate.GateResult.Allowed _ -> callWindow(claimed);
             case RegistrationSendGate.GateResult.Blocked _ -> attempts.release(claimed);
             case RegistrationSendGate.GateResult.Unknown _ -> attempts.backOff(claimed, Duration.ZERO);
         }
+    }
+
+    /** 창구의 예외는 다시 불러도 된다는 뜻이라 실패로 세어 연기한다. 판정이 남아 있어 AI는 다시 부르지 않는다. */
+    private void callWindow(ClaimedRevision claimed) {
+        try {
+            rejections.reject(claimed);
+        } catch (RuntimeException e) {
+            log.info(
+                    "AI 음원 입력 거절을 곡에 반영하지 못해 연기한다. musicId={} audioRevision={} error={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision(),
+                    e.getClass().getSimpleName());
+            attempts.backOff(claimed, Duration.ZERO);
+            return;
+        }
+        attempts.release(claimed);
     }
 
     /** 원본 무결성은 AI의 판정이 아니라 기록하지 않는다. */
@@ -92,9 +123,9 @@ class AudioRegistrationRun {
         return kind.map(recorded -> new AttemptPolicy.AiVerdict(recorded, Optional.empty()));
     }
 
-    private void postpone(ClaimedRevision claimed, AttemptResult.Defer defer) {
-        switch (defer.kind()) {
-            case BACKOFF -> attempts.backOff(claimed, defer.retryAfter());
+    private void postpone(ClaimedRevision claimed, AttemptResult.DeferKind kind, Duration retryAfter) {
+        switch (kind) {
+            case BACKOFF -> attempts.backOff(claimed, retryAfter);
             case NOT_COUNTED -> attempts.release(claimed);
         }
     }
@@ -184,8 +215,14 @@ class AudioRegistrationRun {
                 attempts.restoreBusy(claimed, allowed.mark().orElseThrow());
             }
             switch (reply.observation()) {
-                case RegisterObservation.Processing _ -> gate.holdBusy(claimed);
-                case RegisterObservation.Ready _ -> gate.clearBusy(claimed);
+                case RegisterObservation.Processing processing -> {
+                    gate.holdBusy(claimed);
+                    processing.profile().ifPresent(profile -> attempts.rememberProfile(claimed, profile));
+                }
+                case RegisterObservation.Ready ready -> {
+                    gate.clearBusy(claimed);
+                    ready.profile().ifPresent(profile -> attempts.rememberProfile(claimed, profile));
+                }
                 default -> {}
             }
             return policy.onRegister(state, reply.observation());

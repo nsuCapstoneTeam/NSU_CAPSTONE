@@ -77,20 +77,33 @@ class AudioRegistrationTable {
                 .update();
     }
 
-    /** AI의 확정 판정을 적용 전에 남긴다. {@code false}면 점유를 잃은 것이다(§7 0). */
-    boolean recordVerdict(ClaimedRevision claimed, AttemptPolicy.AiVerdict verdict) {
-        return jdbc.sql("""
+    /** AI가 알려 준 profile을 남긴다. 다음 시도가 상태 조회부터 할 수 있다(§7 8). */
+    void rememberProfile(ClaimedRevision claimed, Sha256 profile) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET generation_profile_sha256 = decode(CAST(:profile AS text), 'hex'), updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                """)
+                .param("profile", profile.hex())
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
+    }
+
+    /** AI의 확정 판정을 적용 전에 남긴다. 점유를 잃었으면 아무것도 바꾸지 않는다(§7 0). */
+    void recordVerdict(ClaimedRevision claimed, AttemptPolicy.AiVerdict verdict) {
+        jdbc.sql("""
                 UPDATE music_audio_registrations
                 SET ai_verdict = :kind, ai_verdict_reason = :reason, updated_at = now()
                 WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
                 """)
-                        .param("kind", verdict.kind().name())
-                        .param("reason", verdict.reason().orElse(null))
-                        .param("musicId", claimed.ref().musicId())
-                        .param("audioRevision", claimed.ref().audioRevision())
-                        .param("token", claimed.leaseToken())
-                        .update()
-                == 1;
+                .param("kind", verdict.kind().name())
+                .param("reason", verdict.reason().orElse(null))
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
     }
 
     /** 처리 전에 거절된 PUT이 더한 몫만 거둔다. 그 사이 기한이 늘었거나 점유를 잃었으면 아무것도 바꾸지 않는다(§5). */

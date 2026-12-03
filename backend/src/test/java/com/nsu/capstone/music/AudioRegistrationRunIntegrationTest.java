@@ -391,6 +391,108 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
         assertThat(ai.requests).hasSize(1);
     }
 
+    @Test
+    void 받은_profile은_연기해도_남아_다음_시도가_상태부터_조회한다() {
+        ai.answer(409, "{\"code\":\"AUDIO_PROCESSING\",\"generationProfileSha256\":\"" + PROFILE + "\"}");
+        ai.answer(500, "{}");
+        ai.answer(200, statusOf("ready"));
+        run.process(claim());
+
+        assertThat(attempt()).containsEntry("profile", PROFILE).containsEntry("attempts", 1);
+
+        setAttempt("next_attempt_at = now()");
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(ai.requests).extracting(FakeAudioAi.Request::method).containsExactly("PUT", "GET", "GET");
+    }
+
+    @Test
+    void ready의_profile도_적용이_실패하면_남긴다() throws SQLException {
+        ai.answer(201, ready());
+
+        try (Connection blocker = dataSource.getConnection()) {
+            lockArtist(blocker);
+            run.process(claim());
+            blocker.rollback();
+        }
+
+        assertThat(attempt()).containsEntry("profile", PROFILE);
+    }
+
+    @Test
+    void ACTIVE의_profile은_확정한_답의_값이라_답에_없으면_비운다() {
+        ai.answer(404, "{}");
+        ai.answer(201, "{}");
+
+        run.process(claimKnowingProfile());
+
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(attempt()).containsEntry("profile", null);
+    }
+
+    @Test
+    void 창구가_예외를_던지면_실패로_세어_연기하고_다음_시도는_AI_없이_창구만_다시_부른다() throws SQLException {
+        ai.answer(422, "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\"}");
+
+        try (Connection blocker = dataSource.getConnection()) {
+            lockArtist(blocker);
+            run.process(claim());
+            blocker.rollback();
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt())
+                .containsEntry("ai_verdict", "INPUT_REJECTED")
+                .containsEntry("attempts", 1)
+                .containsEntry("lease_token", null);
+
+        setAttempt("next_attempt_at = now()");
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(ai.requests).hasSize(1);
+    }
+
+    @Test
+    void 판정을_기록하지_못해도_적용은_그대로_시도한다() {
+        ai.answer(409, "{\"code\":\"REVISION_SOURCE_CONFLICT\"}");
+
+        withVerdictWritesFailing(() -> run.process(claim()));
+
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(attempt()).containsEntry("ai_verdict", null).containsEntry("lease_token", null);
+    }
+
+    private void withVerdictWritesFailing(Runnable work) {
+        jdbcTemplate.execute("""
+                CREATE FUNCTION fail_verdict_write() RETURNS trigger LANGUAGE plpgsql
+                AS 'BEGIN RAISE EXCEPTION ''verdict write''; END'
+                """);
+        jdbcTemplate.execute("CREATE TRIGGER fail_verdict_write BEFORE UPDATE OF ai_verdict "
+                + "ON music_audio_registrations FOR EACH ROW EXECUTE FUNCTION fail_verdict_write()");
+        try {
+            work.run();
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER fail_verdict_write ON music_audio_registrations");
+            jdbcTemplate.execute("DROP FUNCTION fail_verdict_write()");
+        }
+    }
+
+    @Test
+    void 판정_기록과_적용이_모두_실패하면_실패로_세어_연기한다() throws SQLException {
+        ai.answer(409, "{\"code\":\"REVISION_SOURCE_CONFLICT\"}");
+
+        try (Connection blocker = dataSource.getConnection()) {
+            lockArtist(blocker);
+            withVerdictWritesFailing(() -> run.process(claim()));
+            blocker.rollback();
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+    }
+
     private static String ready() {
         return "{\"generationProfileSha256\":\"" + PROFILE + "\"}";
     }
