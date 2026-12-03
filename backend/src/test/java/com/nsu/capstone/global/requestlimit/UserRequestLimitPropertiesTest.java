@@ -68,8 +68,14 @@ class UserRequestLimitPropertiesTest {
                                     RequestBudget.EXTERNAL_ACCOUNT,
                                     new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20))),
                             Map.entry(
+                                    RequestBudget.MUSIC,
+                                    new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
+                            Map.entry(
                                     RequestBudget.IDENTITY_VERIFICATION,
-                                    new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(6))));
+                                    new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(6))),
+                            Map.entry(
+                                    RequestBudget.RECOMMENDATION,
+                                    new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3))));
             assertThat(properties.serverCount()).isEqualTo(1);
             assertThat(properties.memoryMaxEntries()).isEqualTo(10_000);
             assertThat(properties.redisRetryInterval()).isEqualTo(Duration.ofSeconds(10));

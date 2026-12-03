@@ -108,6 +108,14 @@ class EligibilityFilterTest {
     }
 
     @Test
+    void dropsDemoSeedMusic() {
+        UUID artistId = readyArtist();
+        MusicCandidate seeded = new MusicCandidate(UUID.randomUUID(), 1L, artistId, RightsBasis.DEMO_SEED, false);
+
+        assertThat(filter.filter(EVENT, List.of(seeded))).isEmpty();
+    }
+
+    @Test
     void dropsMusicWithoutRightsBasis() {
         UUID artistId = readyArtist();
         MusicCandidate unknownBasis = new MusicCandidate(UUID.randomUUID(), 1L, artistId, null, false);

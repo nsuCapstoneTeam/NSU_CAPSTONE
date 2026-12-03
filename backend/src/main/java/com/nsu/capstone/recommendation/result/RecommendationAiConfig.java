@@ -1,0 +1,18 @@
+package com.nsu.capstone.recommendation.result;
+
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.PropertySource;
+
+/** 추천 결과 모듈의 설정을 읽고 AI 곡 검색의 빈을 조립한다(application.properties를 고치지 않는다). */
+@Configuration(proxyBeanMethods = false)
+@PropertySource({"classpath:config/recommendation-ai.properties", "classpath:config/recommendation-quota.properties"})
+@EnableConfigurationProperties({AiSearchProperties.class, GenerationQuotaProperties.class})
+class RecommendationAiConfig {
+
+    @Bean
+    AiMusicSearch aiMusicSearch(AiSearchProperties properties) {
+        return AiMusicSearch.create(properties);
+    }
+}

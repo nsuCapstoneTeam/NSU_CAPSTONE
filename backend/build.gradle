@@ -34,6 +34,15 @@ dependencies {
 	implementation 'com.fasterxml.uuid:java-uuid-generator:5.2.0'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.1.1'
+	// 업로드 파일의 형식을 앞부분 바이트로 판별한다. 파서 모듈은 넣지 않는다(ADR music_upload/04 §10).
+	implementation 'org.apache.tika:tika-core:3.4.0'
+	// 업로드 원본과 권리 서류를 S3 비공개 버킷에 저장한다(ADR music_upload/04 §6).
+	implementation platform('software.amazon.awssdk:bom:2.59.15')
+	// 동기 S3Client만 쓴다. 비동기용 netty 클라이언트가 classpath에 있으면 Linux에서 Lettuce가 epoll을 시험하며
+	// JSON이 아닌 JVM 경고를 찍는다(ADR logging/00).
+	implementation('software.amazon.awssdk:s3') {
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+	}
 	compileOnly 'org.projectlombok:lombok'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
@@ -55,6 +64,7 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-websocket-test'
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+	testImplementation 'org.testcontainers:testcontainers-localstack'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'com.knuddels:jtokkit:1.1.0'
 	testCompileOnly 'org.projectlombok:lombok'

@@ -208,6 +208,21 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
 - 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
 
+## 추천 AI 검색 설정 (NSU-63)
+
+행사 추천 생성(`POST /api/v1/events/{eventId}/recommendations`)이 부르는 AI 서버 주소다. 기본값이 없어서, 추천 API를 쓰지 않는 로컬 실행에서도 값을 넣어야 앱이 뜬다.
+
+| 환경 변수 | 뜻과 허용 값 |
+|---|---|
+| `RECOMMENDATION_AI_BASE_URL` | AI 서버 주소. scheme, host, port만 쓴다(예: `http://localhost:8000`). 경로·쿼리·fragment·사용자 정보를 넣거나 포트가 1~65535 밖이면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 주소 값은 없다 |
+
+- 넣는 방법: `.env`는 Docker Compose만 읽는다(위 "로컬 환경변수 설정"). 앱에는 실행 환경 변수로 넘긴다.
+  - 셸: `set -a; source .env; set +a; ./gradlew bootRun` 또는 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000 ./gradlew bootRun`
+  - IntelliJ: Run Configuration의 Environment variables에 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000`을 더한다.
+  - 시드 jar: 서버와 같은 애플리케이션 설정으로 뜨므로 이 값도 함께 넘긴다. 없으면 시드도 뜨지 않는다.
+- AI 검색을 쓰지 않는 로컬 실행: `http://localhost:8000`(AI 서버 로컬 기본 포트)을 넣는다. AI 서버가 떠 있지 않아도 앱은 정상으로 뜬다. 추천 생성이 AI를 불러야 하는 경우에만 `503 RECOMMENDATION_UNAVAILABLE`이다. 추천 대상 곡이 없으면 AI를 부르지 않고 `201 []`이다.
+- AI 서버를 함께 띄우는 방법은 AI 저장소(NSU_CAPSTONE_AI) README를 따른다.
+
 ## 운영 환경 데이터베이스 설정
 
 운영 환경의 데이터베이스 접속 정보는 Spring Boot의 Externalized Configuration 원칙에 따라 애플리케이션 코드, JAR 및 컨테이너 이미지에 포함하지 않고 실행 환경에서 주입한다.
@@ -502,7 +517,7 @@ backend/
 - 앱 상한(64KiB)보다 크게 두는 이유: 64KiB~1MiB 본문은 앱이 `{code, message}`와 `X-Request-Id`가 있는 `413`으로 답한다. nginx가 거절한 `413`은 nginx 기본 HTML 본문이고 `X-Request-Id`가 없다.
 - `proxy_request_buffering`은 기본값(`on`)을 둔다. nginx가 본문을 다 받은 뒤 backend에 넘기므로, 느리게 보내는 클라이언트가 backend 스레드를 붙잡지 않는다.
 - 본문 수신 시간: `/api/` location에 `client_body_timeout 10s;`를 권장한다. nginx 기본값은 `60s`이고, 이 값은 전체 전송 시간이 아니라 두 번의 읽기 사이 간격에 걸린다. 앱은 본문 수신 시간 상한을 따로 두지 않는다(ADR Decision 9). 64KiB~1MiB 본문은 읽기 사이 10초 넘게 멈출 일이 드물어 정상 요청에 영향이 거의 없다.
-- 파일 업로드 경로(곡 API §2.2)는 그 location에서 상한을 올린다. 값은 업로드를 구현하는 NSU-89가 정한다.
+- 곡 업로드 두 경로(`POST /api/v1/me/music`, `PUT /api/v1/me/music/{musicId}/copyright-registration`)만 별도 location에서 `client_max_body_size 37m;`으로 올린다. 앱의 multipart 요청 상한(36MiB)보다 크게 두어, 36MiB를 넘는 본문도 nginx의 HTML `413`이 아니라 앱의 `413`으로 답하게 한다. 같은 두 location에 `proxy_read_timeout 150s;`도 둔다. 곡 쓰기는 S3 재시도로 트랜잭션 수명(2분)까지 걸릴 수 있어 nginx 기본 60초면 중간에 `504`로 끊긴다. 앱의 최악 응답 시간은 자리·허가 대기(각 3초) + 트랜잭션 수명(2분) + 롤백 정리 삭제 호출 1번(15초) = 141초이고, 이 합이 150초 이상이 되는 설정이면 앱이 시작하지 않는다. 이 값을 바꾸면 앱 상수도 함께 고친다(테스트가 두 값이 같은지 확인한다). 그 밖의 `/api/`는 `1m` 그대로다([ADR music_upload/04](../docs/adr/music_upload/04_music_upload_write_path.md) §7.1).
 - 배포 전제: 외부에서 닿는 환경은 모두 위 "단일 공개 nginx → 비공개 Spring" 구성이다([authentication/01](../docs/adr/authentication/01_oauth_browser_binding.md) Decision 5). Spring을 프록시 없이 바로 여는 구성에서는 위 시간 상한과 버퍼링이 없으므로 이 전제 밖이다.
 
 근거: [nginx client_max_body_size](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size), [nginx client_body_timeout](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_body_timeout), [nginx proxy_request_buffering](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering). 확인: 2026-11-28.
