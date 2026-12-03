@@ -161,11 +161,13 @@ record MusicProperties(
 
         private static final Duration SHORTEST_PERIOD = Duration.ofDays(1);
 
+        private static final Duration LONGEST_PERIOD = Duration.ofDays(30);
+
         AiRejection {
-            // 단위를 빠뜨린 값(7은 7ms)이면 거절한 파일의 재업로드를 막지 못한다
-            if (period.compareTo(SHORTEST_PERIOD) < 0) {
-                throw new IllegalStateException(
-                        "music.ai-rejection.period는 " + SHORTEST_PERIOD.toDays() + "일 이상이어야 한다");
+            // 단위를 빠뜨린 값(7은 7ms)이면 거절한 파일의 재업로드를 막지 못하고, 아주 큰 값은 거절 기록 조회가 실패한다
+            if (period.compareTo(SHORTEST_PERIOD) < 0 || period.compareTo(LONGEST_PERIOD) > 0) {
+                throw new IllegalStateException("music.ai-rejection.period는 " + SHORTEST_PERIOD.toDays() + "일 이상 "
+                        + LONGEST_PERIOD.toDays() + "일 이하여야 한다");
             }
         }
     }

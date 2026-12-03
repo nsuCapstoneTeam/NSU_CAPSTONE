@@ -125,10 +125,24 @@ class MusicConfigTest {
                         .hasMessageContaining("music.ai-rejection.period"));
     }
 
-    @Test
-    void AI_거절_기간이_1일이면_뜬다() throws Exception {
+    /** 아주 큰 값은 업로드의 거절 기록 조회가 DB interval로 바꾸지 못한다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"P30DT1S", "P200000000D"})
+    void AI_거절_기간이_30일보다_길면_뜨지_않는다(String period) throws Exception {
         releaseRunner()
-                .withPropertyValues("music.ai-rejection.period=P1D")
+                .withPropertyValues("music.ai-rejection.period=" + period)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-rejection.period"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"P1D", "P30D"})
+    void AI_거절_기간이_1일과_30일이면_뜬다(String period) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.period=" + period)
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
