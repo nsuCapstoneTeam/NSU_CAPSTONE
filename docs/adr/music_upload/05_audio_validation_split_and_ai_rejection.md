@@ -187,6 +187,7 @@ if (signal.deletesSong()) {
 - 업로드처럼 트랜잭션 직전에 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
 - `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다. 이 메서드도 잠금 증표 `LockedMusicArtist`를 돌려준다. `MusicTable`의 쓰기와 잠금 안 조회가 증표를 받기 때문이다(ADR 04 §5).
 - 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`). 제목과 아티스트 정보는 넣지 않는다.
+- 창구가 예외로 끝나면(롤백, 커밋 결과 미상, 허가·잠금 대기 초과) WARN 한 줄을 남긴다: `musicId`, `audioRevision`. 예외 메시지는 넣지 않는다. 결과 줄과 다른 줄이다. 객체가 남았을 수 있는 곡을 운영자가 찾는 데 쓴다(§12 켜는 조건 5).
 - music의 공개 타입 목록(`domain.RightsBasis` 하나)은 테스트로 고정한다(§14).
 
 ## 7. 같은 파일 재업로드 (업로드 검사 5-1)
@@ -201,6 +202,7 @@ if (signal.deletesSong()) {
 
 - 다른 아티스트는 막지 않는다. 권리 중단 기록(검사 5)과 같은 이유다.
 - 7일이 지나면 풀린다. 원본 삭제 기한(SSOT `AI-038`)과 같은 기간이다. 다시 올려 또 거절되면 그때부터 다시 7일이다. 기간은 서버 설정이고 계약 값이 아니다. 응답에 기간을 넣지 않고, 화면은 기간을 가정하지 않는다.
+- 설정값은 1일 이상 30일 이하여야 한다. 벗어나면 서버 시작이 멈춘다. 단위를 빠뜨린 값(`7`은 7ms)과 DB `interval`로 바꿀 수 없을 만큼 큰 값을 시작할 때 막는다. 30일은 SSOT의 7일과 시연 조정을 넉넉히 덮는 상한이다(2026-12-03 구현 세션 `backend-verify` 지적에 답함).
 - 검사 4(같은 파일의 삭제하지 않은 곡)가 먼저다. 거절되기 전이라 곡이 살아 있으면 검사 4가 그 곡을 돌려준다.
 - 권리 중단 기록이 있으면 검사 5의 `409 MUSIC_RIGHTS_SUSPENDED`가 먼저다.
 - 비교하는 해시는 곡을 처음 만든 파일(`music.upload_sha256`)이 아니라 AI가 거절한 revision의 파일이다. 원본 교체(NSU-103)로 A를 B로 바꾼 뒤 B가 거절되면 B만 막고 A는 받는다.
@@ -210,7 +212,7 @@ if (signal.deletesSong()) {
 
 ## 8. 데이터 모델
 
-마이그레이션 하나(`V<번호>__add_music_deleted_reason.sql`). 번호는 머지 직전 main의 최대 번호 + 1이다. 마이그레이션 테스트는 번호가 아니라 설명으로 파일을 찾는다.
+마이그레이션 하나(`V21__add_music_deleted_reason.sql`). 번호는 머지 직전 main의 최대 번호 + 1로 정했다(2026-12-03 #321의 V20 머지 뒤 지휘 세션이 예약했다. NSU-63 PR-B는 V22). 마이그레이션 테스트는 번호가 아니라 설명으로 파일을 찾는다.
 
 ```sql
 -- ALTER TABLE이 업로드 트랜잭션을 오래 막지 않게 잠금 대기를 3초로 둔다(V19와 같은 이유)
@@ -290,6 +292,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
   2. AI가 §3의 공유 fixture 테스트를 통과한다. Xing 없는 VBR 58초 통과(§2 요구 3)와 ID3 태그가 붙은 58초 통과가 여기에 들어 있다.
   3. 곡 삭제를 AI에 전하는 일반 경로(019 삭제, NSU-103)가 자동 삭제한 곡도 다루고, 전송에 실패하면 다시 보낸다. 삭제 뒤 이전 revision의 PUT이 도착해도 AI가 등록하지 않는 것을 확인했다.
   4. 곡 목록 API와 화면이 운영에 배포돼, 아티스트 본인의 목록에 삭제 사유와 재업로드 안내가 보인다(§9).
+  5. 삭제한 곡이 가리키는 객체를 지우는 정리 작업(NSU-103, §11)이 운영에서 돈다. 커밋 결과 미상, 커밋 직후 종료, S3 삭제 실패면 창구가 원본·서류를 지우지 못해 SSOT `AI-038`의 7일을 넘길 수 있기 때문이다. 정리 작업 전에 켜야 하면, 운영자가 창구의 WARN(객체 삭제 실패, 창구 예외)을 보고 7일 안에 남은 객체를 지우는 절차를 운영 문서에 먼저 둔다.
 - 켜는 것은 배포 설정 변경이라 사람이 승인한다.
 - 꺼 둔 동안 거절된 곡은 `FAILED`로 남아 자리를 차지한다. 켠 뒤에 그 곡을 소급해 지우지 않는다. 시연 서버는 초기화로 비운다.
 
@@ -334,7 +337,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 업로드 5-1 | 7일 안 같은 파일 → `409 MUSIC_AUDIO_REJECTED`, 곡과 S3 원본이 생기지 않음. 7일 지남(설정을 짧게) → `201`. 다른 아티스트 → `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 곡 3개 중 1곡이 거절 삭제되면 다른 파일 업로드가 `201`. revision 1(A, `FAILED`)과 revision 2(B)가 있는 곡에서 revision 2가 거절 삭제되면 A는 `201`, B는 `409`(테스트가 revision 2 행을 직접 넣는다). 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | DB 제약 | 사유만 있는 행, 삭제 시각만 있는 행, 목록에 없는 사유는 DB가 거절한다 |
 | 공개 타입 | `com.nsu.capstone.music`(하위 패키지 포함)의 public 최상위 타입은 `domain.RightsBasis`뿐이다. `AiInputRejections`도 package-private이다. public 타입을 하나 더하면 실패하는지 변이로 확인한다 |
-| 설정 | `music.ai-rejection.period`가 0 이하이면 서버 시작이 멈춘다 |
+| 설정 | `music.ai-rejection.period`가 1일 미만이거나 30일 초과면 서버 시작이 멈춘다(`7`, `PT0.0000001S`, `P200000000D`로 확인) |
 
 ## Context
 
