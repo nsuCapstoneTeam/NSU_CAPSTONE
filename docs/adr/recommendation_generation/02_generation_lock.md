@@ -372,9 +372,9 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 | L2 | 같은 사용자가 다시 잡는다 / 다른 사용자가 잡는다 | `409 RECOMMENDATION_IN_PROGRESS` / 잡힌다 |
 | L3 | 키를 다른 값으로 바꿔 둔 뒤(만료 뒤 다른 요청이 잡은 상황) `close()` | 그 값이 남는다 |
 | L4 | `keepUntilExpiry()` 뒤 `close()` | 키가 남고 `PTTL` > 0 |
-| L5 | Redis가 쓰기에 응답하지 않는다(`CLIENT PAUSE <ms> WRITE`, 1초 timeout보다 길게) | `acquire`가 3초 안에 `503`, `ERROR` 1줄. 멈춤이 풀린 뒤 키가 없다 |
+| L5 | Redis가 쓰기에 응답하지 않는다(`CLIENT PAUSE <ms> WRITE`, 1초 timeout보다 길게) | `acquire`가 3초 안에 `503`, `ERROR` 1줄(사용자 ID·토큰 없음). 멈춤이 풀린 뒤 키가 없다 |
 | L6 | 접속할 수 없다(아무도 듣지 않는 포트) | `acquire`가 3초 안에 `503` |
-| L7 | Redis가 멈춘 동안 `close()` | 던지지 않고 `WARN` 1줄 |
+| L7 | Redis가 멈춘 동안 `close()` | 던지지 않고 `WARN` 1줄(사용자 ID·토큰 없음) |
 | L8 | 기동 검사: `ttl`이 없다 / AI 전체 + 30초보다 1ms 짧다 / 같다 | 앞의 둘은 생성자가 `IllegalArgumentException`이고 메시지에 속성 이름만 있다 / 통과 |
 | L9 | `close()`를 두 번 부른다 | 두 번째는 Redis에 명령을 보내지 않는다 |
 
@@ -396,16 +396,19 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 
 ## 원칙을 지키는 테스트
 
-| 원칙 | 테스트 |
-|---|---|
-| 성공한 생성은 커밋 뒤에 푼다 | A3 |
-| 커밋 결과를 모르면 풀지 않는다 | A4 |
-| 권한·행사 상태를 잠금보다 먼저 본다(잠금을 건드리지 않는다) | A5 |
-| 자기 잠금만 푼다 | L3 |
-| 잠금을 못 걸면 AI를 부르지 않는다 | A7, L5, L6 |
-| 실패한 생성도 잠금을 푼다 | A2 |
-| 만료 시간은 AI 전체 시간 한도 + 30초 이상이다 | L8 |
-| 해제 실패가 응답을 바꾸지 않는다 | L7 |
+원칙마다 지키는 장치는 하나이고, 테스트는 그 장치를 확인한다. 경로를 하나씩 막지 않는다.
+
+| 원칙 | 장치 | 테스트 |
+|---|---|---|
+| 실패한 생성도 잠금을 푼다 | `createAndShow`의 try-with-resources 하나. 잠금 뒤의 모든 작업이 그 블록 안에 있다 | A2 |
+| 성공한 생성은 커밋 뒤에 푼다 | 같은 블록이 `save`(커밋)가 돌아온 뒤에 닫힌다 | A3 |
+| 커밋 결과를 모르면 풀지 않는다 | `saveInTransaction`의 콜백 종료 플래그 하나 | A4 |
+| 권한·행사 상태를 잠금보다 먼저 본다 | `snapshotForRecommendation`이 `acquire`보다 앞에 있는 한 줄 순서(생성 진입점은 `generate` 하나) | A5 |
+| 자기 잠금만 푼다 | 비교 후 삭제 Lua 하나. 키를 지우는 다른 명령이 없다 | L3 |
+| 잠금을 못 걸면 AI를 부르지 않는다 | `acquire`가 예외로 끝나 블록에 들어가지 않는다 | A7, L5, L6 |
+| 만료 시간은 AI 전체 시간 한도 + 30초 이상이다 | `GenerationLocks` 생성자의 기동 검사 하나 | L8 |
+| 해제 실패가 응답을 바꾸지 않는다 | `close()`가 `DataAccessException`을 잡는다 | L7 |
+| 잠금 로그에 사용자 ID와 토큰이 없다 | 잠금 로그는 `GenerationLocks`·`GenerationLock`·`saveInTransaction`의 네 줄뿐이고, 인자에 사용자 ID·토큰을 넘기지 않는다 | L5·L7에서 로그 줄에 사용자 ID와 토큰 문자열이 없음을 확인한다 |
 
 ## 외부 API 검토
 
