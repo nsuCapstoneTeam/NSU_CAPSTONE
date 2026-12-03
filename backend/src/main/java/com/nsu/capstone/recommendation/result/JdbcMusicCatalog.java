@@ -12,24 +12,52 @@ import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-// shortcut: NSU-89 머지 전 임시 빈 결과, §15 6단계에서 SQL로 바꾼다
+/** 곡 표 SQL은 이 파일에만 둔다. 곡 쪽(NSU-89)의 타입은 쓰지 않고 표를 읽는다. */
 @Repository
-@RequiredArgsConstructor
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class JdbcMusicCatalog implements MusicCatalog {
+
+    /** AI 추천을 켠 아티스트의 ID를 고르는 SQL. 동의를 저장하는 NSU-201 전에는 아무도 없다(SSOT AI-031). */
+    private static final String AI_RECOMMENDATION_ENABLED_ARTISTS = "SELECT NULL::uuid WHERE FALSE";
 
     private final JdbcClient jdbc;
 
+    /** 운영은 늘 {@link #AI_RECOMMENDATION_ENABLED_ARTISTS}다. 다른 조각을 받는 생성자는 시험 전용이다(NSU-201 전에 activeCandidates 조건을 보려고). */
+    private final String aiRecommendationEnabledArtists;
+
+    @Autowired
+    JdbcMusicCatalog(JdbcClient jdbc) {
+        this(jdbc, AI_RECOMMENDATION_ENABLED_ARTISTS);
+    }
+
     @Override
     public List<MusicCandidate> activeCandidates() {
-        return List.of();
+        return jdbc.sql("""
+                        SELECT m.id, r.audio_revision, m.artist_id, m.rights_basis
+                        FROM music m
+                        JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
+                        WHERE m.artist_id IN (%s)
+                        """.formatted(aiRecommendationEnabledArtists))
+                .query((rs, row) -> new MusicCandidate(
+                        rs.getObject("id", UUID.class),
+                        rs.getLong("audio_revision"),
+                        rs.getObject("artist_id", UUID.class),
+                        RightsBasis.valueOf(rs.getString("rights_basis")),
+                        false))
+                .list();
     }
 
     @Override
     public Map<UUID, MusicFacts> facts(Collection<UUID> musicIds) {
+        if (musicIds.isEmpty()) {
+            return Map.of();
+        }
         String[] ids = musicIds.stream().distinct().map(UUID::toString).toArray(String[]::new);
         return jdbc.sql("""
                         SELECT m.id, m.artist_id, m.title, m.deleted_at IS NOT NULL AS deleted, r.audio_revision,

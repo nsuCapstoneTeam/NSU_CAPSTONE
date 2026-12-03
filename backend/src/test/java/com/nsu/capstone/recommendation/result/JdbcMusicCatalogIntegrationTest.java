@@ -4,10 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.nsu.capstone.StatementCountingConfiguration;
+import com.nsu.capstone.StatementLog;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
+import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.time.Instant;
 import java.util.List;
 import java.util.OptionalLong;
@@ -15,11 +18,20 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
+@Import(StatementCountingConfiguration.class)
 class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private MusicCatalog catalog;
+
+    @Autowired
+    private StatementLog statements;
+
+    @Autowired
+    private JdbcClient jdbc;
 
     private SongRows songs;
     private User artist;
@@ -74,6 +86,43 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
         assertThat(catalog.facts(List.of(deleted, suspended)).values())
                 .extracting(MusicFacts::musicId, MusicFacts::deleted, MusicFacts::suspended)
                 .containsExactlyInAnyOrder(tuple(deleted, true, false), tuple(suspended, false, true));
+    }
+
+    @Test
+    void leavesOutUnknownSongsAndAsksNothingForNoSongs() {
+        UUID known = activeSong("첫 곡");
+
+        assertThat(catalog.facts(List.of(known, uuidV7Generator.generate()))).containsOnlyKeys(known);
+
+        statements.clear();
+        assertThat(catalog.facts(List.of())).isEmpty();
+        assertThat(statements.count()).isZero();
+    }
+
+    @Test
+    void offersTheActiveRevisionOfEachSong() {
+        UUID replaced = songs.song(artist.getId(), "교체한 곡");
+        songs.revision(replaced, 1, "FAILED");
+        songs.revision(replaced, 2, "ACTIVE");
+        songs.revision(replaced, 3, "PROCESSING");
+        songs.revision(songs.song(artist.getId(), "처리 중인 곡"), 1, "PROCESSING");
+        songs.revision(songs.song(artist.getId(), "처리에 실패한 곡"), 1, "FAILED");
+
+        assertThat(catalogRecommending(artist).activeCandidates())
+                .containsExactly(new MusicCandidate(replaced, 2, artist.getId(), RightsBasis.DECLARED, false));
+    }
+
+    /** 동의를 기록할 곳(NSU-201)이 생기기 전에는 AI로 보낼 수 있는 곡이 없다(SSOT AI-031). */
+    @Test
+    void offersNothingInProductionWhileNoArtistCanTurnRecommendationOn() {
+        activeSong("첫 곡");
+
+        assertThat(catalog.activeCandidates()).isEmpty();
+    }
+
+    /** 운영 조각은 NSU-201 전에는 아무도 고르지 않는다. 켠 아티스트를 정하는 조각을 갈아 끼운다. */
+    private JdbcMusicCatalog catalogRecommending(User enabled) {
+        return new JdbcMusicCatalog(jdbc, "SELECT id FROM users WHERE id = '%s'".formatted(enabled.getId()));
     }
 
     private UUID activeSong(String title) {
