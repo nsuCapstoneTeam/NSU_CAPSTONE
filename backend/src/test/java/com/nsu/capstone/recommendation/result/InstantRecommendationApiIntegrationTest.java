@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -210,6 +211,42 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.recommendations[0].rank").value(1))
                 .andExpect(jsonPath("$.recommendations[0].musicId").value(kept.toString()))
                 .andExpect(jsonPath("$.recommendations[0].availability").value("AVAILABLE"));
+    }
+
+    @Test
+    void answersAnUnreadableBodyWithTheSpringErrorWithoutSpendingTheRequestLimit() throws Exception {
+        search("{\"mood\":")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").doesNotExist());
+        search("""
+                {"mood":["CALM"]}""")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").doesNotExist());
+        mockMvc.perform(post("/api/v1/instant-recommendations")
+                        .header("Authorization", bearer(partner))
+                        .contentType(TEXT_PLAIN)
+                        .content(CHOSEN))
+                .andExpect(status().isUnsupportedMediaType());
+
+        assertThat(redis.hasKey(limitKey(partner))).isFalse();
+    }
+
+    @Test
+    void refusesABodyThatChoosesNothingAfterSpendingTheRequestLimit() throws Exception {
+        search("{}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        for (int spent = 1; spent < 10; spent++) {
+            search(CHOSEN).andExpect(status().isOk());
+        }
+        search(CHOSEN).andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void ignoresAnUnknownField() throws Exception {
+        search("""
+                {"mood":"CALM","genre":["POP"]}""").andExpect(status().isOk());
     }
 
     private static String limitKey(User user) {
