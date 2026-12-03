@@ -85,6 +85,12 @@ class DatabaseTimeoutIntegrationTest {
         mockMvc.perform(get("/api/v1/regions").header("Authorization", bearer)).andExpect(status().isOk());
     }
 
+    /** URL에 상한 파라미터가 있으면 아래 두 검사는 database.properties가 없어도 통과한다. 파라미터는 Flyway 연결에만 둔다. */
+    @Test
+    void 앱_연결_URL에는_상한_파라미터가_없다() throws SQLException {
+        assertThat(dataSource.unwrap(HikariDataSource.class).getJdbcUrl()).doesNotContain("options=", "socketTimeout=");
+    }
+
     @Test
     void 풀에서_빌린_연결의_statement_timeout은_10초다() throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
