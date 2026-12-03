@@ -116,13 +116,17 @@ class AudioRegistrationClaimIntegrationTest extends EventIntegrationTestBase {
         setAttempt(musicId, "lease_token = NULL, lease_until = NULL, next_attempt_at = now() + interval '1 minute'");
         assertThat(table.claim(10)).isEmpty();
 
+        UUID expired = UUID.randomUUID();
         setAttempt(musicId, """
-                lease_token = gen_random_uuid(), lease_until = now() - interval '1 second', next_attempt_at = now(),
+                lease_token = '%s', lease_until = now() - interval '1 second', next_attempt_at = now(),
                 attempts = 3, generation_profile_sha256 = decode(repeat('ab', 32), 'hex'),
-                ai_verdict = 'INPUT_REJECTED', ai_verdict_reason = 'silent'""");
+                ai_verdict = 'INPUT_REJECTED', ai_verdict_reason = 'silent'""".formatted(expired));
         ClaimedRevision again = table.claim(10).getFirst();
 
-        assertThat(again.leaseToken()).isNotEqualTo(first.leaseToken());
+        assertThat(again.leaseToken())
+                .isNotEqualTo(expired)
+                .isEqualTo(jdbcTemplate.queryForObject(
+                        "SELECT lease_token FROM music_audio_registrations WHERE music_id = ?", UUID.class, musicId));
         assertThat(again.profile()).contains(new Sha256("ab".repeat(32)));
         assertThat(again.verdict())
                 .contains(new AttemptPolicy.AiVerdict(
