@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 곡을 바꾸는 트랜잭션. S3와 DB의 순서 규칙은 여기에만 있다(ADR music_upload/04 §5·§6). */
 @Slf4j
@@ -39,12 +40,17 @@ class MusicTransactions {
 
     private final Duration transactionTimeout;
 
-    <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
-        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
-        if (!status.isNewTransaction()) {
+    /** 바깥 트랜잭션 안이면 IllegalStateException이다. {@link #write} 전에 무언가를 기다리는 호출자는 기다리기 전에 부른다. */
+    static void requireNoOuterTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
             // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
             throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
         }
+    }
+
+    <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
+        requireNoOuterTransaction();
+        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
         Scope scope = new Scope(deadline, busy);
         try {
             return finish(status, scope, body);

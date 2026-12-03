@@ -34,9 +34,13 @@ class AiInputRejections {
         // 쓰기 허가와 잠금이 마감 하나를 나눠 쓴다
         Deadline deadline = Deadline.in(writeWait);
         Judgement judgement;
-        try (MusicRequestSlots.Slot permit = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
-            judgement = transactions.write(
-                    deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> apply(scope, musicId, audioRevision));
+        try {
+            // 바깥 트랜잭션은 호출자 버그다. 허가를 기다리면 "다시 불러도 된다"는 예외로 끝날 수 있다
+            MusicTransactions.requireNoOuterTransaction();
+            try (MusicRequestSlots.Slot permit = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
+                judgement = transactions.write(
+                        deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> apply(scope, musicId, audioRevision));
+            }
         } catch (RuntimeException e) {
             // 커밋 결과를 모르면 곡은 삭제됐는데 객체가 남을 수 있어 어느 곡인지 남긴다
             log.warn("AI 입력 거절을 끝내지 못했다: musicId={}, audioRevision={}", musicId, audioRevision);

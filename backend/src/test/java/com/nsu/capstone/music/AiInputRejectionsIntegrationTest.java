@@ -333,6 +333,20 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 쓰기_허가가_모두_잡혀_있어도_다른_트랜잭션_안에서_부르면_기다리지_않고_IllegalStateException이다() {
+        MusicTable.NewSong song = uploadedSong();
+        TransactionTemplate outer = new TransactionTemplate(transactionManager);
+        List<MusicRequestSlots.Slot> held = takeAllWritePermits();
+        try {
+            assertThatThrownBy(() -> outer.execute(status -> rejections.reject(song.musicId(), 1)))
+                    .isInstanceOf(IllegalStateException.class);
+        } finally {
+            held.forEach(MusicRequestSlots.Slot::close);
+        }
+        assertUntouched(song);
+    }
+
+    @Test
     void 같은_거절을_동시에_두_번_부르면_하나만_곡을_삭제한다() throws Exception {
         MusicTable.NewSong song = uploadedSong();
         ExecutorService threads = Executors.newFixedThreadPool(2);
