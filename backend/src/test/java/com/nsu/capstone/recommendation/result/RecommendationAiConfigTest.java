@@ -5,11 +5,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.StandardEnvironment;
 
 class RecommendationAiConfigTest {
 
-    private final ApplicationContextRunner context =
-            new ApplicationContextRunner().withUserConfiguration(RecommendationAiConfig.class);
+    /** 실행 환경에 RECOMMENDATION_AI_BASE_URL이 있어도 같은 결과가 나오게 환경변수와 시스템 속성을 뺀다. */
+    private final ApplicationContextRunner context = new ApplicationContextRunner()
+            .withInitializer(started -> {
+                MutablePropertySources sources = started.getEnvironment().getPropertySources();
+                sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+                sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+            })
+            .withUserConfiguration(RecommendationAiConfig.class);
 
     @Test
     void refusesToStartWithoutTheAiServerAddress() {
