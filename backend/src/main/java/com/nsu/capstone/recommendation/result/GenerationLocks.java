@@ -21,11 +21,11 @@ class GenerationLocks {
 
     GenerationLock acquire(UUID userId) {
         String key = KEY_PREFIX + userId;
-        Boolean acquired =
-                redis.opsForValue().setIfAbsent(key, UUID.randomUUID().toString(), ttl);
+        String token = UUID.randomUUID().toString();
+        Boolean acquired = redis.opsForValue().setIfAbsent(key, token, ttl);
         if (!Boolean.TRUE.equals(acquired)) {
             throw new BusinessException(ErrorCode.RECOMMENDATION_IN_PROGRESS);
         }
-        return new GenerationLock(redis, key);
+        return new GenerationLock(redis, key, token);
     }
 }

@@ -85,6 +85,17 @@ class GenerationLocksIntegrationTest {
         assertThat(redis.hasKey(key(userId))).isFalse();
     }
 
+    /** 만료된 뒤 다른 요청이 같은 키를 잡은 상황이다. */
+    @Test
+    void leavesAnotherRequestsLockInPlaceWhenClosed() {
+        GenerationLock lock = locks().acquire(userId);
+        redis.opsForValue().set(key(userId), "other-token");
+
+        lock.close();
+
+        assertThat(redis.opsForValue().get(key(userId))).isEqualTo("other-token");
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }
