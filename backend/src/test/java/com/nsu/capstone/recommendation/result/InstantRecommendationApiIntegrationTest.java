@@ -249,6 +249,53 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 {"mood":"CALM","genre":["POP"]}""").andExpect(status().isOk());
     }
 
+    @Test
+    void answersAnEmptyListWithoutCallingTheAiWhenThereIsNoCandidate() throws Exception {
+        search(CHOSEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations").isEmpty());
+
+        assertThat(AI.requests()).isEmpty();
+    }
+
+    @Test
+    void answersAnEmptyListWithoutCallingTheAiWhenNoCandidateArtistHasAProfile() throws Exception {
+        song(newUser(UserRole.ARTIST, "no-profile@example.com"), "프로필 없는 곡");
+        openTheMappingGate();
+
+        search(CHOSEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations").isEmpty());
+
+        assertThat(AI.requests()).isEmpty();
+    }
+
+    @Test
+    void sendsOnlySongsOfArtistsWithAProfileSoTheResultIsNotShortened() throws Exception {
+        UUID withoutProfile = song(newUser(UserRole.ARTIST, "no-profile@example.com"), "프로필 없는 곡");
+        User artist = artistWithProfile("노을밴드");
+        List<UUID> withProfile = IntStream.range(0, 101)
+                .mapToObj(number -> song(artist, "곡 " + number))
+                .toList();
+        openTheMappingGate();
+        AI.respond(
+                200,
+                ranking(withProfile.stream()
+                        .limit(100)
+                        .map(musicId -> Map.entry(musicId, 90.0))
+                        .toList()));
+
+        search(CHOSEN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations.length()").value(100));
+
+        assertThat(AI.requests()).singleElement().satisfies(request -> {
+            assertThat(request.body())
+                    .contains(withProfile.stream().map(UUID::toString).toList());
+            assertThat(request.body()).doesNotContain(withoutProfile.toString());
+        });
+    }
+
     private static String limitKey(User user) {
         return "user-request-limit:INSTANT_RECOMMENDATION:" + user.getId();
     }
@@ -299,12 +346,17 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .admit(any());
     }
 
-    /** 넣은 순서가 rank다. */
     @SafeVarargs
     private static String ranking(Map.Entry<UUID, Double>... ranked) {
-        String results = IntStream.range(0, ranked.length)
+        return ranking(List.of(ranked));
+    }
+
+    /** 넣은 순서가 rank다. */
+    private static String ranking(List<Map.Entry<UUID, Double>> ranked) {
+        String results = IntStream.range(0, ranked.size())
                 .mapToObj(index -> """
-                        {"musicId":"%s","audioRevision":1,"rank":%d,"musicSimilarity":%s,"details":null}""".formatted(ranked[index].getKey(), index + 1, ranked[index].getValue()))
+                        {"musicId":"%s","audioRevision":1,"rank":%d,"musicSimilarity":%s,"details":null}""".formatted(
+                        ranked.get(index).getKey(), index + 1, ranked.get(index).getValue()))
                 .collect(Collectors.joining(","));
         return "{\"resultVersion\":\"v1\",\"results\":[" + results + "]}";
     }
