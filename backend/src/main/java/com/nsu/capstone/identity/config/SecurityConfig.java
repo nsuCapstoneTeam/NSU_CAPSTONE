@@ -76,8 +76,8 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/music"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/music/**"));
 
-    // shortcut: API 문서 경로를 로그인 없이 연다(배포는 SPRINGDOC_API_DOCS_ENABLED=false로 끄며 빠뜨리면 열린다),
-    // app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
+    // shortcut: API 문서 경로를 로그인 없이 연다, app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
+    // 배포는 SPRINGDOC_API_DOCS_ENABLED=false로 문서를 끄며, 이 값을 빠뜨리면 열린다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/scalar/**"));
