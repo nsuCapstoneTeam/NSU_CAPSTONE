@@ -396,3 +396,4 @@ src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationSettings.
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationResponse.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationController.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationRequest.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiAnalysisConsentTerm.java

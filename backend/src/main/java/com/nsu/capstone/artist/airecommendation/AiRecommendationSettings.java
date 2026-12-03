@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 class AiRecommendationSettings {
 
     private final AiConsentTable table;
+    private final AiAnalysisConsentTerm consentTerm;
     private final ArtistWriteAccess writeAccess;
     private final UuidV7Generator ids;
     private final Clock clock;
@@ -32,6 +33,10 @@ class AiRecommendationSettings {
     AiRecommendationState turnOn(UUID artistId, AiRecommendationRequest request) {
         table.limitLockWait();
         writeAccess.require(artistId);
+        if (!consentTerm.isCurrent(request.consentVersion())) {
+            // 화면이 보여 준 문구가 지금 문구가 아니다. 최신 문구를 다시 보여 주고 동의를 받아야 한다
+            throw new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
+        }
         table.lockSetting(artistId);
         AiRecommendationState current = table.read(artistId);
         if (current.isConsentedTo(request.consentVersion())) {

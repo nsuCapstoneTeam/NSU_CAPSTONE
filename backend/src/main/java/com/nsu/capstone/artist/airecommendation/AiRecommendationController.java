@@ -45,6 +45,10 @@ public class AiRecommendationController {
     @PutMapping(PATH)
     @ApiResponse(responseCode = "200")
     @ApiResponse(
+            responseCode = "400",
+            description = "VALIDATION_ERROR, REQUIRED_TERMS_NOT_AGREED. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
             responseCode = "409",
             description = "AI_RECOMMENDATION_STATE_CHANGED",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

@@ -58,6 +58,15 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
     }
 
     @Test
+    void refusesAVersionThatIsNotTheCurrentWording() throws Exception {
+        turnOn(artist, "v0", 0)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REQUIRED_TERMS_NOT_AGREED"));
+
+        assertThat(consentRows(artist)).isZero();
+    }
+
+    @Test
     void turningOffClosesTheConsentAsWithdrawnAndKeepsTheRow() throws Exception {
         turnOn(artist, "v1", 0).andExpect(status().isOk());
         clock.set(NOW.plusSeconds(60));
