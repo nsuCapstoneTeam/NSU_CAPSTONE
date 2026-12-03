@@ -304,6 +304,8 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
         env.put("PORTONE_CHANNEL_KEY", "test-channel-key");
         env.put("PORTONE_TEST_CHANNEL_PG_PROVIDER", "kcp");
         env.put("PORTONE_TEST_CHANNEL_PG_MERCHANT_ID", "AO6R1");
+        // AI 곡 검색 필수 설정(NSU-63). 시드는 AI를 부르지 않지만 전체 앱을 띄우므로 필요하다. 아무도 듣지 않는 포트다
+        env.put("RECOMMENDATION_AI_BASE_URL", "http://127.0.0.1:1");
         env.putAll(extraEnvironment);
         builder.redirectErrorStream(true);
         Process process = builder.start();

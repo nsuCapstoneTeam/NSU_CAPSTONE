@@ -1,0 +1,98 @@
+package com.nsu.capstone.recommendation.result;
+
+import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
+import com.nsu.capstone.trust.profile.domain.TrustProfile;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** 응답 도메인. 유사도는 반올림 전 값이다. JSON 모양은 RecommendationResponse가 만든다. */
+record RecommendationView(
+        UUID recommendationId, Instant createdAt, boolean eventChanged, int excludedCount, List<Item> items) {
+
+    private static final Duration NEW_ARTIST_PERIOD = Duration.ofDays(90);
+
+    record Item(
+            int rank,
+            UUID musicId,
+            String title,
+            UUID artistId,
+            String artistName,
+            boolean newArtist,
+            Availability availability,
+            double similarity,
+            List<Reason> reasons,
+            List<EligibilityCondition> passedConditions,
+            TrustProfile trustProfile) {}
+
+    record Reason(ReasonItem item, String text) {}
+
+    enum ReasonItem {
+        MUSIC_SIMILARITY,
+        ELIGIBILITY
+    }
+
+    enum Availability {
+        AVAILABLE,
+        MUSIC_REVISED
+    }
+
+    /** 저장 결과에 현재 값을 입힌다(02 §4). */
+    static RecommendationView of(StoredResult saved, CurrentFacts now) {
+        List<Item> items = new ArrayList<>();
+        for (StoredItem stored : saved.items()) {
+            if (isShowable(stored.revision().musicId(), now)) {
+                items.add(item(items.size() + 1, stored, now));
+            }
+        }
+        int excludedCount = saved.items().size() - items.size();
+        // 삭제된 행사는 현재 지문이 없어 바뀐 것으로 본다.
+        boolean eventChanged = !now.eventFingerprint().equals(Optional.of(saved.fingerprint()));
+        return new RecommendationView(saved.id(), saved.createdAt(), eventChanged, excludedCount, List.copyOf(items));
+    }
+
+    /** 섭외하거나 들을 수 있는 곡만 남긴다(02 §4.2). 계정과 저작권 조건은 EligibilityFilter가 판정해 넘긴다. */
+    private static boolean isShowable(UUID musicId, CurrentFacts now) {
+        MusicFacts music = now.music().get(musicId);
+        return music != null
+                && !music.deleted()
+                && music.activeRevision().isPresent()
+                && music.artistRecommendationEnabled()
+                && now.accountAndCopyrightPassed().contains(musicId)
+                && now.profiles().containsKey(music.artistId());
+    }
+
+    private static Availability availability(MusicRevision stored, MusicFacts music) {
+        return music.activeRevision().getAsLong() == stored.audioRevision()
+                ? Availability.AVAILABLE
+                : Availability.MUSIC_REVISED;
+    }
+
+    /** 매칭 성사 0건이고 활성화 90일 전이다(02 §3). Offer 도메인이 없는 MVP에서는 모두 0건이다. */
+    private static boolean isNewArtist(MusicFacts music, Instant now) {
+        return now.isBefore(music.artistActivatedAt().plus(NEW_ARTIST_PERIOD));
+    }
+
+    private static Item item(int rank, StoredItem stored, CurrentFacts now) {
+        MusicFacts music = now.music().get(stored.revision().musicId());
+        TrustProfile trust = now.trust().get(music.artistId());
+        if (trust == null) {
+            throw new IllegalStateException("Trust Profile이 없는 아티스트의 곡이 있다: artistId " + music.artistId());
+        }
+        return new Item(
+                rank,
+                music.musicId(),
+                music.title(),
+                music.artistId(),
+                now.profiles().get(music.artistId()).name(),
+                isNewArtist(music, now.now()),
+                availability(stored.revision(), music),
+                stored.similarity(),
+                ReasonTemplates.reasons(stored.passedConditions()),
+                stored.passedConditions(),
+                trust);
+    }
+}

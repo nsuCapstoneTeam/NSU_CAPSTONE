@@ -1,0 +1,182 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.global.config.AppEnvironment;
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
+import com.zaxxer.hikari.HikariDataSource;
+import java.net.URI;
+import java.sql.SQLException;
+import java.time.Clock;
+import javax.sql.DataSource;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.PropertySource;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
+
+/** 곡 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). */
+@Configuration(proxyBeanMethods = false)
+@PropertySource("classpath:config/music.properties")
+@EnableConfigurationProperties(MusicProperties.class)
+class MusicConfig {
+
+    @Bean
+    S3Client musicS3Client(MusicProperties properties) {
+        MusicProperties.Storage storage = properties.storage();
+        S3ClientBuilder builder = S3Client.builder()
+                .region(Region.of(storage.region()))
+                // 곡 쓰기 트랜잭션 안에서 부르므로 SDK 재시도를 합친 시간까지 묶는다(ADR §5)
+                .overrideConfiguration(limits -> limits.apiCallAttemptTimeout(storage.apiCallAttemptTimeout())
+                        .apiCallTimeout(storage.apiCallTimeout()));
+        if (!storage.endpoint().isBlank()) {
+            builder.endpointOverride(URI.create(storage.endpoint())).forcePathStyle(true);
+        }
+        return builder.build();
+    }
+
+    @Bean
+    PrivateObjectStore privateObjectStore(S3Client musicS3Client, MusicProperties properties) {
+        return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket());
+    }
+
+    /** 지운 서류가 남는 저장소로는 서버를 띄우지 않는다(ADR §6). */
+    @Bean
+    SmartInitializingSingleton musicStorageDeletesPermanently(MusicProperties properties, PrivateObjectStore store) {
+        return () -> {
+            if (properties.storage().enabled()) {
+                store.requirePermanentDeletes();
+            }
+        };
+    }
+
+    @Bean
+    RightsSuspensionRecords rightsSuspensionRecords() {
+        return new NoRightsSuspensionRecords();
+    }
+
+    @Bean
+    MusicTable musicTable(JdbcClient jdbc) {
+        return new MusicTable(jdbc);
+    }
+
+    @Bean
+    MusicTransactions musicTransactions(
+            PlatformTransactionManager transactionManager,
+            JdbcClient jdbc,
+            ArtistWriteAccess artistAccess,
+            PrivateObjectStore store,
+            MusicProperties properties) {
+        return new MusicTransactions(transactionManager, jdbc, artistAccess, store, properties.transactionTimeout());
+    }
+
+    @Bean
+    MusicRequestSlots musicRequestSlots(MusicProperties properties) {
+        return new MusicRequestSlots(properties.parseSlots(), properties.parseSlotWait(), properties.writePermits());
+    }
+
+    /** 곡 쓰기가 DB 연결을 모두 잡아 다른 API가 멈추지 않게 한다. 풀 크기가 확정되도록 모든 빈을 만든 뒤에 본다. */
+    @Bean
+    SmartInitializingSingleton musicWritePermitsFitConnectionPool(MusicProperties properties, DataSource dataSource) {
+        return () -> {
+            // 저장소가 꺼져 있으면 업로드와 등록 정보 제출이 쓰기 허가 전에 503으로 끝난다(ADR §5)
+            if (!properties.storage().enabled()) {
+                return;
+            }
+            int connections = unwrapPool(dataSource).getMaximumPoolSize();
+            if (properties.writePermits() < 1 || properties.writePermits() >= connections) {
+                throw new IllegalStateException("music.write-permits는 1 이상이고 DB 최대 연결 수 " + connections + "보다 작아야 한다");
+            }
+        };
+    }
+
+    private static HikariDataSource unwrapPool(DataSource dataSource) {
+        try {
+            return dataSource.unwrap(HikariDataSource.class);
+        } catch (SQLException e) {
+            throw new IllegalStateException("DB 연결 풀의 크기를 읽지 못했다", e);
+        }
+    }
+
+    @Bean
+    CopyrightRegistry copyrightRegistry(MusicProperties properties, AppEnvironment environment) {
+        return switch (properties.registry().provider()) {
+            case NONE -> number -> new RegistryLookup.Unavailable();
+            // 가상 등록부는 시연 환경에만 둔다. default를 두지 않아, 환경 값이 늘면 여기서 컴파일 오류가 난다(ADR §9)
+            case DEMO ->
+                switch (environment) {
+                    case DEMO -> new DemoCopyrightRegistry(properties.registry().demo());
+                };
+        };
+    }
+
+    @Bean
+    RegistryLookupQuota registryLookupQuota(StringRedisTemplate redis, Clock clock, MusicProperties properties) {
+        return new RegistryLookupQuota(redis, clock, properties.registry().hourlyLookupLimit());
+    }
+
+    @Bean
+    CopyrightRegistrations copyrightRegistrations(
+            IdentityVerifications identities,
+            CopyrightRegistry registry,
+            MusicTransactions transactions,
+            MusicTable table,
+            Clock clock,
+            MusicRequestSlots slots,
+            RegistryLookupQuota lookups,
+            MusicProperties properties) {
+        // 등록증 상한은 이용허락서와 같은 서류 상한이다(04 §2.1·§3.1 모두 5MiB)
+        return new CopyrightRegistrations(
+                identities,
+                registry,
+                transactions,
+                table,
+                clock,
+                properties.writeWait(),
+                slots,
+                properties.license().maxSize().toBytes(),
+                lookups);
+    }
+
+    @Bean
+    MusicUploads musicUploads(
+            IdentityVerifications identities,
+            MusicTransactions transactions,
+            MusicTable table,
+            RightsSuspensionRecords suspensions,
+            UuidV7Generator ids,
+            Clock clock,
+            MusicRequestSlots slots,
+            MusicProperties properties) {
+        MusicProperties.Audio audio = properties.audio();
+        UploadForm.Rules rules = new UploadForm.Rules(
+                properties.rightsWarranty().requestVersion(),
+                properties.license().maxFiles(),
+                properties.rejectsCollectivelyManaged());
+        UploadPolicy policy = new UploadPolicy(
+                audio.minDuration(),
+                audio.maxDuration(),
+                properties.license().maxSize().toBytes());
+        AudioInspector inspector = new AudioInspector(
+                new Mp3FrameMeter(Math.toIntExact(audio.maxId3v2Size().toBytes())));
+        return new MusicUploads(
+                identities,
+                rules,
+                policy,
+                inspector,
+                transactions,
+                table,
+                suspensions,
+                ids,
+                clock,
+                properties.writeWait(),
+                properties.storage().enabled(),
+                slots);
+    }
+}

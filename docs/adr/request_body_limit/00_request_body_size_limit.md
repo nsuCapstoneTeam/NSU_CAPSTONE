@@ -17,7 +17,7 @@
    - 그 밖의 요청(`Content-Length`가 없는 chunked 요청 포함)은 래퍼로 감싼다. 래퍼의 `getInputStream()`과 `getReader()`는 실제로 읽은 바이트를 센다. 65,536바이트를 넘게 읽으려 하면 `RequestBodyTooLargeException`(`IOException`의 하위 타입)을 던진다.
    - `getReader()`도 문자 수가 아니라 바이트 수로 센다. `read`의 모든 형태(`readAllBytes`, `readNBytes`, `skip`, `transferTo` 포함)가 같은 계수기를 거친다.
    - 본문을 읽지 않는 API라도 `Content-Length`가 상한보다 크면 필터가 API에 닿기 전에 `413`을 쓴다(위 길이 검사). 아래 경계는 길이를 미리 알 수 없는 chunked 본문에만 해당한다.
-   - 래퍼는 앱이 읽은 만큼만 센다. 본문을 읽지 않는 API(예: `@RequestBody`가 없는 `DELETE`)에 온 chunked 본문은 `413`이 되지 않고 그 API의 응답이 나간다. 남은 본문은 Tomcat이 응답 뒤 `max-swallow-size`(2MiB)까지 읽어 버리고, 넘으면 연결을 닫는다. 이 바이트는 앱 힙에 쌓이지 않는다. 이 ADR이 지키는 것은 "앱이 읽는 본문의 크기"이고, 읽지 않는 본문을 막는 것은 범위 밖이다. 이슈의 목적이 서버 메모리 보호이기 때문이다. Linear NSU-174 AC 첫 줄도 이 기준으로 고쳤다(2026-11-28, 지휘 세션).
+   - 래퍼는 앱이 읽은 만큼만 센다. 본문을 읽지 않는 API(예: `@RequestBody`가 없는 `DELETE`)에 온 chunked 본문은 `413`이 되지 않고 그 API의 응답이 나간다. 남은 본문은 Tomcat이 응답 뒤 `max-swallow-size`(2MiB. NSU-89 뒤 40MB)까지 읽어 버리고, 넘으면 연결을 닫는다. 이 바이트는 앱 힙에 쌓이지 않는다. 이 ADR이 지키는 것은 "앱이 읽는 본문의 크기"이고, 읽지 않는 본문을 막는 것은 범위 밖이다. 이슈의 목적이 서버 메모리 보호이기 때문이다. Linear NSU-174 AC 첫 줄도 이 기준으로 고쳤다(2026-11-28, 지휘 세션).
      - 확인한 방법: Tomcat 11.0.24 소스 jar(`tomcat-embed-core-11.0.24-sources.jar`)를 읽었다. chunked 본문은 `ChunkedInputFilter.end()`가 끝 chunk가 나올 때까지 `doRead`로 읽어 버린다. 버린 양이 `maxSwallowSize`를 넘으면 `BadRequestException`을 던져 연결을 닫는다. `Content-Length` 본문은 `IdentityInputFilter.end()`가 같은 일을 한다. 두 메서드 모두 연결의 읽기 버퍼를 다시 쓰고, 읽은 바이트를 모아 두지 않는다.
      - 구현에서 고정하는 테스트: 테스트 기준 11번. "`413`이 아니다"와 "읽지 않은 본문 뒤에도 같은 연결이 이어진다"를 고정한다. `max-swallow-size` 값 자체(2MiB)는 고정하지 않는다.
 3. **응답은 `413 REQUEST_BODY_TOO_LARGE`이고 본문은 `{code, message}`다**(00 §8, §12).
@@ -40,7 +40,9 @@
    - 이 `400`은 폼 본문만이 아니라 쿼리 문자열에도 걸린다. Tomcat은 `getParameter*`를 처음 부를 때 쿼리 문자열부터 파싱하고, 같은 예외를 던진다(Tomcat 11.0.24 `Parameters.handleQueryParameters`). 그래서 `GET ...?page=%zz` 같은 요청도 컨트롤러가 파라미터를 읽으면 `500`이 아니라 `400`이다. 정상 클라이언트는 이런 값을 보내지 않으므로 바뀌는 응답은 잘못된 요청뿐이다. 실제 Tomcat 테스트로 고정한다.
    - 이 `400`은 Spring MVC가 받는 Tomcat 파라미터 오류에만 걸린다. `PUT`·`PATCH`·`DELETE`의 폼 본문은 `FormContentFilter`가 MVC보다 먼저 읽고, 디코딩 오류(`HttpMessageNotReadableException`, Spring 7.0.9 `FormHttpMessageConverter.read`)는 이 필터를 지나 필터 밖으로 나간다. 결과는 이 결정 전과 같다: `RequestIdFilter`가 ERROR를 남기고 `500`으로 바꾸며, 익명 요청은 `/error`가 `401`로 막는다. 이 형식의 본문을 받는 API는 없어서 이번에는 바꾸지 않는다(2026-11-30 PR #275 사람 리뷰 지적으로 범위를 적음).
    - `server.tomcat.max-swallow-size`는 기본값(2MiB)을 둔다.
+   - 2026-12-02 NSU-89: `40MB`로 올린다(사용자 결정). 업로드를 본문을 읽기 전에 거절해도(`401`·`403`·`429`·`503`) Tomcat이 남은 본문을 읽어 버린 뒤 닫아 응답이 브라우저에 닿게 하려는 것이다. nginx 뒤에서 2MiB가 넘는 본문이 Tomcat에 닿는 곳은 업로드 두 경로뿐이다([music_upload/04](../music_upload/04_music_upload_write_path.md) §11.2).
 5. **예외 경로는 지금 없다.** 예외를 거는 장치도 미리 만들지 않는다. 업로드(NSU-89)가 multipart를 켜면서 업로드 두 경로를 이 필터에서 뺀다(Consequences의 NSU-89 인계).
+   - 2026-12-02 NSU-89 설계: `@MultipartEndpoint`가 붙은 매핑(메서드·경로)으로 들어온 `multipart/*` 요청만 이 필터의 64KiB 래퍼 없이 통과한다. 그 상한은 04 §2.2(파일 10MiB, 요청 36MiB)다. 그 밖의 경로로 온 `multipart/*` 요청은 본문을 읽기 전에 `415`다([music_upload/04](../music_upload/04_music_upload_write_path.md) §7.2).
 6. **검사 순서**
    - `Content-Length` 초과 `413`은 인증(`401`)을 포함한 모든 판정보다 먼저다.
    - chunked 초과 `413`은 본문을 읽을 때 난다. JSON 문법 `400`과 같은 단계다. 그래서 본문을 읽기 전의 검사가 먼저다.
@@ -54,6 +56,7 @@
 7. **로그**: 이 결정의 `413`과 폼 파싱 `400`은 ERROR로 남기지 않는다. 새 로그 줄도 만들지 않는다. `RequestIdFilter`의 완료 줄(INFO, 상태 `413`) 하나만 남는다. 본문, 길이 헤더 값, 예외 메시지는 남기지 않는다.
 8. **상한 값의 정본은 필터의 상수다.** `server.tomcat.max-http-form-post-size`에는 같은 값을 적고, 둘이 같은지 테스트로 지킨다. 배포에서 환경 변수(`SERVER_TOMCAT_MAX_HTTP_FORM_POST_SIZE`) 등으로 이 값을 바꾸면 chunked 폼 `POST`만 상한이 풀리므로(`Content-Length` 폼은 필터가 막는다), 기동할 때 값이 필터 상수와 다르면 앱이 뜨지 않게 한다(`RedisTimeoutValidation`과 같은 방식). 64KiB보다 큰 본문이 필요하면 설정이 아니라 이 ADR의 예외로 다룬다(00 §12). 이 설정은 새 파일 `config/web.properties`에 두고 `application.properties`의 `spring.config.import`에 더한다.
 9. **프록시는 권장값만 적는다.** nginx `/api/` location에 `client_max_body_size 1m`과 `client_body_timeout 10s`(본문 수신 시간 권장값)를 명시하고, `proxy_request_buffering`은 기본값(`on`)을 둔다. 외부에서 닿는 환경은 모두 nginx 뒤에 둔다는 배포 전제(`backend/README.md`, authentication/01 Decision 5)에 기댄다. 프록시 없이 Spring을 바로 여는 구성은 이 전제 밖이다. `backend/README.md`의 "요청 본문 크기 상한" 절에 적는다. 프록시 설정 파일과 배포 확인은 이 이슈 밖이다(NSU-129).
+   - 2026-12-02 NSU-89: 업로드 두 경로(04 §1)는 별도 location에서 `client_max_body_size`를 앱의 요청 상한(36MiB)보다 크게(`37m`) 둔다. `1m`이면 1MiB가 넘는 음원이 nginx의 HTML `413`으로 막힌다([music_upload/04](../music_upload/04_music_upload_write_path.md) §7.1).
 10. 외부 데이터·서비스를 쓰지 않으므로 `public-api-scout`은 해당 없다.
 
 ## Context
@@ -65,7 +68,7 @@
 | JSON(`@RequestBody`) | Jackson이 스트림을 끝까지 읽는다. Jackson 3.1.5 `StreamReadConstraints` 기본값은 문서 길이 상한 없음(`-1`), 문자열 하나 1억 자, 중첩 500이다 | 없음 |
 | `PUT`·`PATCH`·`DELETE`의 폼 본문 | Spring `FormContentFilter`(Boot 기본으로 켜짐, 순서 -9900)가 Security(-100)보다 먼저 본문 전체를 문자열로 읽는다(`FormHttpMessageConverter.read` → `StreamUtils.copyToString`). 토큰 없이 아무 경로에나 보낼 수 있다 | 없음 |
 | `POST`의 폼 본문 | Spring MVC는 `@RequestBody` 엔드포인트에 온 폼 `POST`를 Tomcat 파라미터 파싱(`getParameterMap()`)으로 읽는다. 결과가 `415`가 될 요청도 먼저 파싱한다 | Tomcat `maxPostSize` 기본 2MiB. 넘거나 인코딩이 틀리면 `InvalidParameterException`이 `GlobalExceptionHandler`의 `Exception` 처리로 가서 `500`과 ERROR 로그가 된다 |
-| multipart | 꺼져 있다(`spring.servlet.multipart.enabled=false`, logging/00 Decision 7-6) | 파싱하지 않는다 |
+| multipart | 꺼져 있다(`spring.servlet.multipart.enabled=false`, logging/00 Decision 7-6). 2026-12-02 NSU-89가 켠다 | 파싱하지 않는다. NSU-89 뒤에는 업로드 두 경로만 파싱하고 그 밖은 `415`(Decision 5) |
 
 - 서버는 Tomcat 기본 스레드 200개로 돈다. 요청 하나가 수백 MB를 힙에 올릴 수 있으면, 동시 요청 몇 개로 메모리가 바닥난다. 로그인·가입처럼 인증 전에 열린 경로와 위 `FormContentFilter` 경로는 토큰 없이도 된다.
 - Tomcat·Spring MVC·Boot에는 JSON 본문 상한 설정이 없다. Tomcat `maxPostSize`는 폼 파라미터 파싱에만 걸린다. Spring의 `maxInMemorySize`는 WebFlux 코덱 설정이고 MVC에는 같은 것이 없다(Context7, Spring Framework·Tomcat 11 문서).
@@ -142,7 +145,7 @@ A를 고른다. 막아야 하는 곳(인증 전 JSON, `FormContentFilter`, 폼 �
 - `InvalidParameterException`의 나머지 경우까지 이번에 바꾸는 이유: 이 타입을 처리기로 받으면 errorCode가 `413`이 아닌 경우의 응답도 정해야 한다. 지금의 `500`과 ERROR는 누구나 잘못된 폼 본문으로 ERROR 경보를 만들 수 있게 한다. logging/00 Decision 6이 필터 밖으로 나온 같은 예외를 ERROR로 만들지 않기로 한 것과 같은 이유다. Tomcat 메시지에는 파라미터 원문이 들어갈 수 있어 `detail`에 싣지 않는다.
 - `413` 뒤 Tomcat의 동작: 앱이 본문을 다 읽지 않고 `413`을 쓰면, Tomcat 워커 스레드는 응답을 보낸 뒤 남은 본문을 읽어 버리고 연결을 닫는다(`413`은 `Http11Processor.statusDropsConnection`에 들어 있다). 남은 양이 `max-swallow-size`보다 커도 바로 닫지 않는다. 그 양까지 읽은 뒤에 닫는다(Tomcat 11.0.24 `IdentityInputFilter.end()`, 주석 "We do not fail early"). 클라이언트가 응답을 읽을 시간을 주려는 것이다. 버리는 바이트는 힙에 쌓이지 않는다.
 - 그래서 직접 연결한 클라이언트가 큰 `Content-Length`만 보내고 본문을 천천히 보내면, `413`은 바로 나가지만 워커 스레드는 2MiB를 받거나 읽기 시간 초과가 날 때까지 묶인다. 이 비용은 이 설계 전과 같다. 느린 전송은 앱이 아니라 프록시 버퍼링(`proxy_request_buffering on`, "프록시 권장값")이 흡수한다.
-- `max-swallow-size`를 기본값(2MiB)으로 두는 이유: 줄이면 워커가 읽는 양은 줄지만, 연결을 더 빨리 닫아 직접 연결한 클라이언트가 `413`을 읽지 못할 수 있다. 느린 전송에 대한 방어는 위처럼 프록시가 맡는다.
+- `max-swallow-size`를 기본값(2MiB)으로 두는 이유(2026-12-02 NSU-89가 40MB로 올렸다. 아래는 줄이지 않는 이유로 그대로 맞다): 줄이면 워커가 읽는 양은 줄지만, 연결을 더 빨리 닫아 직접 연결한 클라이언트가 `413`을 읽지 못할 수 있다. 느린 전송에 대한 방어는 위처럼 프록시가 맡는다.
 
 ### 인증 전 응답과 CSRF 결정
 
@@ -349,9 +352,11 @@ private static ResponseEntity<Object> requestBodyTooLarge() {
   - 업로드가 아닌 경로도 파라미터를 읽는다. 예: OAuth 콜백(`OAuth2LoginAuthenticationFilter`의 `getParameterMap()`), 외부 계정 콜백의 `@RequestParam`. 공개 `GET` 경로에 chunked multipart를 보내면 요청 상한(36MiB)까지 임시 파일에 쓰게 된다.
   - 그래서 `spring.servlet.multipart.resolve-lazily=true`만으로는 막지 못한다. Spring의 해석 시점만 바꾸고 Tomcat의 파싱은 그대로이기 때문이다.
   - NSU-89가 정한다: 업로드가 아닌 경로의 `multipart/*` 요청을 체인 전에 거절하거나, 업로드만 별도 서블릿(그 서블릿에만 `MultipartConfigElement`)에서 받는다.
+    - 2026-12-02 NSU-89 설계: 체인 전에 이 필터가 `415`로 거절한다([music_upload/04](../music_upload/04_music_upload_write_path.md) §7.2).
   - NSU-89 테스트 기준(두 선택지 공통): 업로드가 아닌 경로(공개 `GET` 포함)에 chunked multipart를 보내도 임시 파일이 생기지 않고, 그 본문을 파트로 파싱하지 않는다. 체인 전에 거절하는 쪽을 고르면 거절 응답도 확인한다.
 - Tomcat `maxPostSize`(64KiB)는 multipart의 파일이 아닌 파트 합계에도 걸린다(Tomcat `Request.parseParts`). 텍스트 파트가 이 안에 드는지 확인한다.
   - 이 합계가 넘으면 Tomcat은 `InvalidParameterException`이 아니라 일반 `IllegalStateException`을 던진다(Tomcat 11.0.24 `Request.java` 2680행 부근). 그래서 이 ADR의 초과 판정(`isBodyTooLarge`)과 `InvalidParameterException` 처리기에 걸리지 않는다. NSU-89가 이 경우의 응답 형식과 로그 수준을 정한다.
+  - 2026-12-02 NSU-89 설계: `400 VALIDATION_ERROR`(`{code, message}`)이고 로그를 남기지 않는다([music_upload/04](../music_upload/04_music_upload_write_path.md) §7.4).
 - music_upload/00의 표에 이 인계를 한 줄로 적어 둔다.
 
 ## Excluded

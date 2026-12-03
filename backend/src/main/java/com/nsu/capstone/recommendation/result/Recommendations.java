@@ -1,0 +1,163 @@
+package com.nsu.capstone.recommendation.result;
+
+import com.nsu.capstone.event.domain.Keyphrase;
+import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
+import com.nsu.capstone.event.recommendation.EventSnapshot;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
+import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 추천 결과 모듈의 유일한 진입점. 트랜잭션 경계가 이 파일에 보인다. */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+class Recommendations {
+
+    /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    private final EventRecommendationInputService eventInputs;
+    private final GenerationQuota quota;
+    private final MusicCatalog catalog;
+    private final EligibilityFilter eligibility;
+    private final MappingGate mappingGate;
+    private final AiMusicSearch aiSearch;
+    private final ResultTable results;
+    private final RecommendationViews views;
+    private final UuidV7Generator ids;
+    private final PlatformTransactionManager transactions;
+    private final Clock clock;
+
+    /** 추천을 만들어 저장하고 응답 시점의 값으로 돌려준다(02 §1). 그동안의 로그에는 eventId가 붙는다. */
+    RecommendationView generate(UUID eventId, UUID callerId) {
+        try (MDC.MDCCloseable tagged = MDC.putCloseable("eventId", eventId.toString())) {
+            return createAndShow(eventId, callerId);
+        }
+    }
+
+    private RecommendationView createAndShow(UUID eventId, UUID callerId) {
+        EventSnapshot snapshot = eventInputs.snapshotForRecommendation(eventId, callerId);
+        quota.check(callerId, eventId);
+        List<EligibleMusic> eligible = collectEligible(snapshot);
+        Keyphrase keyphrase = Keyphrase.of(snapshot.conditions());
+        ResultDraft draft = new ResultDraft(
+                ids.generate(),
+                eventId,
+                callerId,
+                snapshot.conditions(),
+                keyphrase.text(),
+                keyphrase.mappingVersion(),
+                snapshot.fingerprint(),
+                rank(keyphrase, eligible));
+        StoredResult saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+        return views.assemble(saved, callerId);
+    }
+
+    /** 후보와 계정·프로필·일정을 한 스냅숏에서 읽는다. 동시에 참인 적 없는 조건의 조합으로 곡이 통과하지 않는다. AI를 부르기 전에 닫는다. */
+    private List<EligibleMusic> collectEligible(EventSnapshot snapshot) {
+        return RecommendationViews.readOnlySnapshot(transactions)
+                .execute(status -> eligibility.filter(snapshot.eligibility(), catalog.activeCandidates()));
+    }
+
+    /** 통과한 곡이 없으면 AI를 부르지 않는다. */
+    private Ranking rank(Keyphrase keyphrase, List<EligibleMusic> eligible) {
+        if (eligible.isEmpty()) {
+            return Ranking.empty();
+        }
+        requireDistinctSongs(eligible);
+        SearchQuery query = mappingGate
+                .admit(keyphrase)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE));
+        return aiSearch.search(query, eligible, limit -> isStillSendable(eligible, limit));
+    }
+
+    /** 보낸 곡을 새 스냅숏에서 다시 읽는다. 하나라도 달라졌으면 후보를 바꾸지 않고 다시 보내지 않는다(02 §5). */
+    private boolean isStillSendable(List<EligibleMusic> sent, Duration limit) {
+        TransactionTemplate snapshot = RecommendationViews.readOnlySnapshot(transactions);
+        // 호출하는 쪽이 한도에서 포기한 뒤에도 이 트랜잭션이 연결을 오래 잡지 않게 한다. 초 단위로 올림한다.
+        snapshot.setTimeout(Math.toIntExact(limit.plusNanos(999_999_999).toSeconds()));
+        return snapshot.execute(status -> {
+            Map<UUID, MusicFacts> now =
+                    catalog.facts(sent.stream().map(EligibleMusic::musicId).toList());
+            return sent.stream().allMatch(music -> isRecommendable(music, now.get(music.musicId())))
+                    && passesAccountAndCopyright(now.values(), sent.size());
+        });
+    }
+
+    private static boolean isRecommendable(EligibleMusic sent, MusicFacts now) {
+        return now != null && now.isActiveAt(sent.audioRevision()) && now.artistRecommendationEnabled();
+    }
+
+    private boolean passesAccountAndCopyright(Collection<MusicFacts> music, int expected) {
+        return eligibility
+                        .filterAccountAndCopyright(
+                                music.stream().map(MusicFacts::asCandidate).toList())
+                        .size()
+                == expected;
+    }
+
+    private static boolean isLockTimeout(DataAccessException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 곡 읽기의 결함이다. 그대로 보내면 AI 응답 검사가 엉뚱한 원인으로 실패한다. */
+    private static void requireDistinctSongs(List<EligibleMusic> eligible) {
+        if (eligible.stream().map(EligibleMusic::musicId).distinct().count() != eligible.size()) {
+            throw new IllegalStateException("추천 후보에 같은 곡이 두 번 있다");
+        }
+    }
+
+    /** 저장 시점에 행사가 삭제됐으면 결과를 커밋하고 빈 값이다. 응답만 404가 된다(03 §8.4). */
+    private Optional<StoredResult> save(ResultDraft draft) {
+        try {
+            return saveInTransaction(draft);
+        } catch (DataAccessException failure) {
+            if (!isLockTimeout(failure)) {
+                throw failure;
+            }
+            log.warn("추천 결과를 저장할 잠금을 3초 안에 잡지 못했다: 행사 {}", draft.eventId());
+            throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
+        }
+    }
+
+    private Optional<StoredResult> saveInTransaction(ResultDraft draft) {
+        TransactionTemplate save = new TransactionTemplate(transactions);
+        // 요청자 잠금을 기다린 뒤의 횟수 재확인이 앞 저장의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
+        save.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return save.execute(status -> {
+            results.limitLockWait();
+            quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
+            // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
+            Ranking ranking = draft.ranking();
+            Ranking stillActive = ranking.retainActive(catalog.facts(ranking.musicIds()));
+            StoredResult saved = results.insert(draft.withRanking(stillActive), clock.instant());
+            boolean eventDeleted = eventInputs
+                    .currentFingerprint(draft.eventId(), draft.requestedBy())
+                    .isEmpty();
+            return eventDeleted ? Optional.empty() : Optional.of(saved);
+        });
+    }
+}
