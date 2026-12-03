@@ -22,6 +22,7 @@ import org.slf4j.MDC;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 결과 모듈의 유일한 진입점. 트랜잭션 경계가 이 파일에 보인다. */
@@ -143,7 +144,10 @@ class Recommendations {
     }
 
     private Optional<StoredResult> saveInTransaction(ResultDraft draft) {
-        return new TransactionTemplate(transactions).execute(status -> {
+        TransactionTemplate save = new TransactionTemplate(transactions);
+        // 요청자 잠금을 기다린 뒤의 횟수 재확인이 앞 저장의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
+        save.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return save.execute(status -> {
             results.limitLockWait();
             quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
             // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).

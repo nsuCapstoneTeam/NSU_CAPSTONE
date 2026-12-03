@@ -60,6 +60,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
@@ -398,6 +399,60 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                     .containsExactlyInAnyOrder(201, 429);
         }
         assertThat(savedResults()).isEqualTo(5);
+    }
+
+    /** DB 기본 격리 수준이 {@code REPEATABLE READ}여도 잠금을 기다린 저장은 앞 저장이 커밋한 결과를 센다(ADR recommendation_generation/00 §4.2). */
+    @Test
+    void stopsAtTheDailyLimitWhenTheDatabaseDefaultsToRepeatableRead() throws Exception {
+        String first = registeredId(validBody());
+        String second = registeredId(validBody());
+        UUID earlier = UUID.fromString(registeredId(validBody()));
+        for (int hoursAgo = 4; hoursAgo >= 1; hoursAgo--) {
+            seedResult(earlier, NOW.minus(Duration.ofHours(hoursAgo)));
+        }
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        useDefaultIsolation("= 'repeatable read'");
+        try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
+            assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                    .isEqualTo("repeatable read");
+            // 두 저장이 모두 요청자 잠금을 기다리기 시작한 뒤에 풀어, 어느 쪽도 앞 저장의 커밋 뒤에 기다리기 시작하지 않게 한다.
+            List<Future<Integer>> saves = new TransactionTemplate(transactionManager).execute(status -> {
+                results.lockRequester(partner.getId());
+                List<Future<Integer>> submitted = List.of(
+                        requests.submit(() -> statusOfGenerating(first)),
+                        requests.submit(() -> statusOfGenerating(second)));
+                awaitWaitingAdvisoryLocks(2);
+                return submitted;
+            });
+
+            assertThat(List.of(
+                            saves.get(0).get(30, TimeUnit.SECONDS), saves.get(1).get(30, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 429);
+        } finally {
+            useDefaultIsolation("TO DEFAULT");
+        }
+        assertThat(savedResults()).isEqualTo(5);
+    }
+
+    /** 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다. */
+    private void useDefaultIsolation(String setting) throws SQLException {
+        String database = jdbcTemplate.queryForObject("SELECT current_database()", String.class);
+        jdbcTemplate.execute("ALTER DATABASE \"" + database + "\" SET default_transaction_isolation " + setting);
+        dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+    }
+
+    private void awaitWaitingAdvisoryLocks(int expected) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        int waiting = 0;
+        while (waiting < expected && System.nanoTime() < deadline) {
+            waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Integer.class);
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+        }
+        assertThat(waiting).isEqualTo(expected);
     }
 
     private int statusOfGenerating(String eventId) throws Exception {
