@@ -17,7 +17,8 @@ public enum RequestBudget {
     COMMENT(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
     MUSIC(OutagePolicy.MEMORY_FALLBACK),
-    IDENTITY_VERIFICATION(OutagePolicy.REJECT);
+    IDENTITY_VERIFICATION(OutagePolicy.REJECT),
+    RECOMMENDATION(OutagePolicy.REJECT);
 
     private final OutagePolicy outagePolicy;
 }

@@ -206,6 +206,8 @@ class DemoMusicSeedJarIntegrationTest extends EventIntegrationTestBase {
                 Map.entry("PORTONE_CHANNEL_KEY", "test-channel-key"),
                 Map.entry("PORTONE_TEST_CHANNEL_PG_PROVIDER", "kcp"),
                 Map.entry("PORTONE_TEST_CHANNEL_PG_MERCHANT_ID", "AO6R1"),
+                // 시드도 서버와 같은 설정으로 뜬다. AI 서버는 부르지 않는다
+                Map.entry("RECOMMENDATION_AI_BASE_URL", "http://127.0.0.1:1"),
                 Map.entry("MUSIC_STORAGE_ENABLED", "true"),
                 Map.entry("MUSIC_STORAGE_BUCKET", BUCKET),
                 Map.entry("MUSIC_STORAGE_REGION", LOCALSTACK.getRegion()),
