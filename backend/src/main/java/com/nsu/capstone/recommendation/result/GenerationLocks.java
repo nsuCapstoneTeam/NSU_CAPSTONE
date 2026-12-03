@@ -1,5 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -18,7 +20,11 @@ class GenerationLocks {
     }
 
     GenerationLock acquire(UUID userId) {
-        redis.opsForValue().set(KEY_PREFIX + userId, UUID.randomUUID().toString(), ttl);
+        Boolean acquired = redis.opsForValue()
+                .setIfAbsent(KEY_PREFIX + userId, UUID.randomUUID().toString(), ttl);
+        if (!Boolean.TRUE.equals(acquired)) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_IN_PROGRESS);
+        }
         return new GenerationLock();
     }
 }

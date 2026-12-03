@@ -1,7 +1,11 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -58,6 +62,18 @@ class GenerationLocksIntegrationTest {
 
         assertThat(redis.opsForValue().get(key(userId))).isNotBlank();
         assertThat(redis.getExpire(key(userId), TimeUnit.MILLISECONDS)).isBetween(1L, TTL.toMillis());
+    }
+
+    @Test
+    void refusesTheSameUserWhileTheLockIsHeldAndLetsAnotherUserIn() {
+        GenerationLocks locks = locks();
+        locks.acquire(userId);
+
+        assertThatThrownBy(() -> locks.acquire(userId))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        refused -> assertThat(refused.getErrorCode()).isEqualTo(ErrorCode.RECOMMENDATION_IN_PROGRESS));
+        assertThatCode(() -> locks.acquire(UUID.randomUUID())).doesNotThrowAnyException();
     }
 
     private static GenerationLocks locks() {
