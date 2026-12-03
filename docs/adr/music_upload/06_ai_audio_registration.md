@@ -456,9 +456,10 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 
 ## 14. 로그와 운영 알림
 
-**로그** (시도가 끝날 때 한 줄)
+**로그** (시도가 끝날 때 한 줄 + 3xx 이상 AI 응답마다 한 줄)
 
-- 넣는 것: `musicId`, `audioRevision`, 결과 종류, `attempts`, 연기 이유 라벨, HTTP 상태, AI `code`(`[A-Z0-9_]{1,64}`)·`reason`(`[a-z0-9_]{1,64}`)·`requestId`(`[A-Za-z0-9_-]{1,64}`). 패턴에 맞지 않는 값은 `UNKNOWN`이다.
+- 시도 끝 한 줄(`AudioRegistrationRun`): `musicId`, `audioRevision`, 결과 종류, `attempts`, 연기 이유 라벨.
+- AI 응답 한 줄(`HttpAudioEmbeddingClient`, 3xx 이상마다 `INFO`): `musicId`, `audioRevision`, HTTP 상태, AI `code`(`[A-Z0-9_]{1,64}`)·`reason`(`[a-z0-9_]{1,64}`)·`requestId`(`[A-Za-z0-9_-]{1,64}`). 패턴에 맞지 않는 값은 `UNKNOWN`이다.
 - 넣지 않는 것: AI 응답 본문, `message`, 예외 메시지(`getMessage()`), S3 키, 곡 제목, 파일 이름(logging/00 S6, `recommendation_generation/00` §7.3과 같은 방식).
 - 레벨: `ACTIVE`는 `INFO`, `FAILED`·입력 거절·설정 오류 연기는 `WARN`, 그 밖의 연기는 `INFO`, 규칙 위반(`23505`)은 `ERROR`.
 - 입력 거절은 music_upload/05 §10의 `WARN` 한 줄(창구 결과 포함)이다.
