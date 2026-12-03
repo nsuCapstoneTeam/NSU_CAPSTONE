@@ -56,6 +56,7 @@ class Recommendations {
 
     private RecommendationView createAndShow(UUID eventId, UUID callerId) {
         EventSnapshot snapshot = eventInputs.snapshotForRecommendation(eventId, callerId);
+        StoredResult saved;
         try (GenerationLock lock = locks.acquire(callerId)) {
             quota.check(callerId, eventId);
             List<EligibleMusic> eligible = collectEligible(snapshot);
@@ -69,9 +70,10 @@ class Recommendations {
                     keyphrase.mappingVersion(),
                     snapshot.fingerprint(),
                     rank(keyphrase, eligible));
-            StoredResult saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
-            return views.assemble(saved, callerId);
+            saved = save(draft).orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
         }
+        // 저장이 커밋된 뒤라 다음 생성이 이 결과를 센다. 응답을 조립하는 동안은 다음 생성을 막지 않는다.
+        return views.assemble(saved, callerId);
     }
 
     /** 후보와 계정·프로필·일정을 한 스냅숏에서 읽는다. 동시에 참인 적 없는 조건의 조합으로 곡이 통과하지 않는다. AI를 부르기 전에 닫는다. */

@@ -59,7 +59,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -71,6 +73,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
@@ -80,10 +84,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(02 §1~§5). 곡 표는 NSU-89 전이라 대역을 둔다. */
-@Import(StatementCountingConfiguration.class)
+@Import({StatementCountingConfiguration.class, RecommendationApiIntegrationTest.CommitProbeConfiguration.class})
 class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
@@ -123,6 +129,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     @MockitoSpyBean
     private TrustProfileQueryService trustProfiles;
 
+    @Autowired
+    private CommitProbe commits;
+
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
 
@@ -143,6 +152,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     @BeforeEach
     void prepareSongs() {
         AI.reset();
+        commits.reset();
         when(catalog.activeCandidates()).thenAnswer(invocation -> List.copyOf(candidates.values()));
         when(catalog.facts(anyCollection())).thenAnswer(invocation -> {
             Collection<UUID> asked = invocation.getArgument(0);
@@ -425,6 +435,33 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    /** 다음 요청이 방금 저장된 결과까지 세도록 커밋까지 쥐고, 조립하는 동안은 다음 생성을 막지 않는다(02 §5.1). */
+    @Test
+    void holdsTheLockUntilTheResultIsCommittedAndReleasesItBeforeAssembling() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AtomicBoolean heldAtCommit = new AtomicBoolean();
+        AtomicBoolean heldWhileAssembling = new AtomicBoolean(true);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            commits.afterNextWrite(() -> heldAtCommit.set(redis.hasKey(generationLockKey())));
+            FakeAiServer.write(exchange, 200, body);
+        });
+        doAnswer(invocation -> {
+                    heldWhileAssembling.set(redis.hasKey(generationLockKey()));
+                    return invocation.callRealMethod();
+                })
+                .when(views)
+                .assemble(any(), any());
+
+        generate(eventId).andExpect(status().isCreated());
+
+        assertThat(heldAtCommit).isTrue();
+        assertThat(heldWhileAssembling).isFalse();
+        assertThat(redis.hasKey(generationLockKey())).isFalse();
+    }
+
     /** 잠금이 만료된 뒤 들어온 요청은 AI를 함께 부른다. 마지막 한 번은 저장할 때의 재확인이 지킨다(02 §5.2). */
     @Test
     void letsOnlyOneOfTwoRequestsRankingTogetherTakeTheLastTurnOfTheDay() throws Exception {
@@ -469,6 +506,39 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
         assertThat(savedResults()).isEqualTo(5);
         generate(earlier.toString()).andExpect(status().isTooManyRequests());
+    }
+
+    /** Spring Boot가 트랜잭션 관리자에 붙이는 listener다. 다음에 커밋하는 쓰기 트랜잭션에 한 번 끼어든다. */
+    static class CommitProbe implements TransactionExecutionListener {
+
+        private final AtomicReference<Runnable> afterWrite = new AtomicReference<>();
+
+        void afterNextWrite(Runnable probe) {
+            afterWrite.set(probe);
+        }
+
+        void reset() {
+            afterWrite.set(null);
+        }
+
+        @Override
+        public void afterCommit(TransactionExecution transaction, Throwable commitFailure) {
+            if (!transaction.isReadOnly()) {
+                Runnable probe = afterWrite.getAndSet(null);
+                if (probe != null) {
+                    probe.run();
+                }
+            }
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class CommitProbeConfiguration {
+
+        @Bean
+        CommitProbe commitProbe() {
+            return new CommitProbe();
+        }
     }
 
     /** 오늘 이미 받은 결과를 다른 행사에 넣고 그 행사의 id를 돌려준다. */
