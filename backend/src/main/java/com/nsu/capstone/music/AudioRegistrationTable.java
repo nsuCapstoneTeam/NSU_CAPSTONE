@@ -149,7 +149,8 @@ class AudioRegistrationTable {
         jdbc.sql("""
                 UPDATE music_audio_registrations
                 SET attempts = attempts + 1,
-                    next_attempt_at = now() + make_interval(secs => GREATEST(%s, :retryAfterSeconds)),
+                    next_attempt_at = now()
+                        + make_interval(secs => GREATEST(%s, LEAST(:retryAfterSeconds, :maxSeconds))),
                     lease_token = NULL, lease_until = NULL, updated_at = now()
                 WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
                 """.formatted(BACKOFF_SECONDS))

@@ -620,6 +620,20 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 아주_큰_Retry_After는_backoff_상한까지만_다음_시도를_미룬다() {
+        ai.answer(429, Map.of("Retry-After", "999999999"), "{\"retryable\":true}");
+
+        run.process(claim());
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT extract(epoch FROM next_attempt_at - now()) FROM music_audio_registrations"
+                                + " WHERE music_id = ?",
+                        Double.class,
+                        musicId))
+                .isBetween(3_590.0, 3_600.0);
+    }
+
+    @Test
     void 시도가_끝나면_곡_ID와_결과와_앞선_실패_수를_담은_한_줄을_남긴다(CapturedOutput output) {
         ai.answer(413, "{}");
         ai.answer(201, ready());
