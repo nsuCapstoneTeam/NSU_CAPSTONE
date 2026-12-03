@@ -222,7 +222,8 @@ def reset(redis, pattern, apply=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    # 축약을 받으면 --all-account 같은 오타가 --all-accounts로 해석된다.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--kind", required=True, choices=KINDS)
     parser.add_argument("--window-start", help="identity-verification 밖의 종류에 필수. 예: 2026-11-10T00:00:00+09:00")
     parser.add_argument("--channel", choices=("email", "phone"))

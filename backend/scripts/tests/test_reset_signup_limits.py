@@ -112,6 +112,14 @@ class ResetLimitsTest(unittest.TestCase):
         code, _, err, _ = run_cli(redis, "--kind", "identity-verification", "--all-accounts", "--apply", "--quiesced")
         self.assertEqual((0, ""), (code, err))
         self.assertEqual({OTHER_BUDGET_KEY, signup_key}, redis.keys)
+    def test_abbreviated_all_accounts_option_is_rejected_before_touching_redis_and_deletes_nothing(self):
+        redis = KeyedRedis([IDENTITY_KEY, OTHER_IDENTITY_KEY])
+        code, _, err, connected = run_cli(redis, "--kind", "identity-verification", "--all-account",
+                                          "--apply", "--quiesced")
+        self.assertNotEqual(0, code)
+        self.assertIn("--all-account", err)
+        self.assertFalse(connected)
+        self.assertEqual({IDENTITY_KEY, OTHER_IDENTITY_KEY}, redis.keys)
     def test_account_together_with_all_accounts_is_rejected_and_deletes_nothing(self):
         redis = KeyedRedis([IDENTITY_KEY, OTHER_IDENTITY_KEY])
         for account in (ACCOUNT, ""):
