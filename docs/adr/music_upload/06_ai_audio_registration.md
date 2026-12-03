@@ -430,6 +430,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 - 창구를 부르기 전에 판정을 시도 행에 기록한다(§7 0). 창구가 예외를 던지면 revision은 `PROCESSING`이고 backoff로 연기한다. 다음 점유는 AI를 부르지 않고 §6 확인 뒤 창구만 다시 부른다(music_upload/05 §6: 예외는 "다시 불러도 된다"). 그래서 확정된 입력 거절 뒤에 같은 파일을 AI에 다시 보내지 않는다.
 - NSU-205가 먼저 머지되면 PR-B가 처음부터 창구를 부른다. PR-B가 먼저면 `FailOnlyInputRejections`가 받은 `ClaimedRevision`의 원래 토큰으로 `RevisionTransitions.fail(claimed)`를 불러 revision만 `FAILED`로 바꾼다(`delete-enabled=false`와 같은 결과). `APPLIED`는 `KEPT`, `NOT_APPLICABLE`·`LEASE_LOST`는 `NOT_APPLICABLE`이다. DB에서 토큰을 다시 읽지 않으므로, 넘겨받은 새 작업자의 토큰으로 옛 작업자의 `FAILED`가 커밋되지 않는다. NSU-205 PR이 빈 본문 한 줄을 창구 호출로 바꾼다.
 - PR-B는 `music.ai-rejection.delete-enabled`를 읽지 않는다. 설정은 창구 한 곳에 있다.
+- **창구 호출 동시성**: 창구와 `RevisionTransitions`는 작업 스레드에서만 부른다. 작업 풀이 `max-in-flight`(기본 1)개라(§5), 한 서버가 동시에 쥐는 `music.write-permits`는 최대 `max-in-flight`개다(기본 4개 중 1개). 따로 묶는 장치를 두지 않는다. 허가 대기는 `music.write-wait`(3초)가 상한이고, 넘으면 창구 예외 → `BACKOFF`다. 기동 검증 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`(§15)와 함께, `max-in-flight`를 올릴 때는 `music.write-permits`보다 작게 둔다(업로드 몫을 남긴다. §15에 `max-in-flight < music.write-permits` 검증을 더한다).
 - **남는 위험**: NSU-205 창구는 점유 토큰을 보지 않는다. 대신 창구 직전 §6 확인이 `lease_until > now() + music.write-wait + deadline-margin`을 요구한다(§5). 그 시각 전에는 아무도 이 행을 넘겨받을 수 없으므로, 창구가 자기 대기 상한 안에 끝나는 한 만료된 작업자의 창구 호출은 없다. 창구가 DB 상한을 넘겨 늦게 커밋하는 경우만 남는다. 그때도 같은 파일에 AI가 거절과 ready를 함께 준 경우라 받아들인다.
 
 ## 12. 020 ACTIVE 통지
@@ -483,7 +484,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 - 모든 Duration은 양수다. `max-in-flight`와 `processing-poll.max`는 1 이상이다. `backoff.base ≤ backoff.max`다.
 - `lease`는 §5의 식보다 길다. 또 `lease > source-read-timeout + status callBudget + register callBudget`이다. 새 점유가 첫 GET, S3 읽기, 첫 PUT을 남은 시간 검사(§5)에 걸리지 않고 할 수 있어야 하기 때문이다. `deadline-margin`은 Hikari `connection-timeout` + NSU-155 문장 상한보다 길다. `ai-busy-hold`는 0보다 길다.
 - `enabled=true`면 `music.storage.enabled=true`이고 `base-url`이 PR #321 `AiSearchProperties`와 같은 규칙(경로·쿼리 없는 http·https 주소, 포트 1~65535)을 지킨다. 빈 값은 `enabled=false`일 때만 허용한다.
-- `enabled=true`면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`다(§5).
+- `enabled=true`면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`이고, `max-in-flight < music.write-permits`다(§5·§11).
 - `app.scheduling.enabled`(전역, 시드 jar가 끔)가 꺼져 있으면 tick 자체가 돌지 않는다. `@EnableScheduling`을 새로 두지 않는다.
 - `notify-active.enabled`와 NSU-205의 `music.ai-rejection.delete-enabled`는 서로 독립이다.
 
