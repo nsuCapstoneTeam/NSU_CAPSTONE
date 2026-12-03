@@ -57,6 +57,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -565,10 +566,12 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(AI.requests()).isEmpty();
     }
 
-    private static void commitOnAnotherConnection(Runnable change) throws InterruptedException {
-        Thread other = Thread.ofPlatform().start(change);
-        other.join(Duration.ofSeconds(10));
-        assertThat(other.isAlive()).isFalse();
+    /** 변경이 예외로 끝나거나 10초 안에 끝나지 않으면 던진다. */
+    private static void commitOnAnotherConnection(Runnable change)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        FutureTask<Void> task = new FutureTask<>(change, null);
+        Thread.ofPlatform().daemon().start(task);
+        task.get(10, TimeUnit.SECONDS);
     }
 
     /** 곡 읽기와 프로필 읽기 사이에 커밋된 변경은 보지 않는다(ADR recommendation_generation/00 §10.2). */
