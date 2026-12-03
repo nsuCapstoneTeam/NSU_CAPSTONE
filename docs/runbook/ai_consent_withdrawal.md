@@ -29,7 +29,7 @@
 ```text
 \set ON_ERROR_STOP on
 \set artistId '''<아티스트 UUID>'''
-\set endedAt 'now()'
+\set endedAt 'clock_timestamp()'
 ```
 
 ## 사전 확인
@@ -67,7 +67,7 @@ COMMIT;
 
 - 잠금 순서는 앱의 모든 쓰기 경로와 같다: `users` 행(`FOR SHARE`) → advisory 잠금 `ai_analysis_consent:<artistId>` → 동의 행·`revision` 행(계약 13 §5). 그래서 같은 순간의 켜기·끄기·탈퇴와 교착하지 않는다.
 - 잠금을 3초 안에 얻지 못하면 `lock_timeout` 오류(`55P03`)로 끝나고 아무것도 바뀌지 않는다. 잠시 뒤 다시 실행한다.
-- 닫는 시각은 `GREATEST(consented_at, now())`다. 서버 시계가 어긋나도 `ended_at >= consented_at` 검사에 걸리지 않는다.
+- 닫는 시각은 잠금을 얻은 뒤의 시각(`clock_timestamp()`)과 `consented_at` 중 늦은 쪽이다(계약 13 §5). `now()`는 트랜잭션 시작 시각이라 쓰지 않는다. 서버 시계가 어긋나도 `ended_at >= consented_at` 검사에 걸리지 않는다.
 - DB 트리거가 동의 행의 다른 칸을 바꾸는 UPDATE를 막는다. 이 SQL은 열린 행을 한 번 닫는 것만 한다.
 
 ## 사후 확인

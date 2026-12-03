@@ -102,7 +102,7 @@
 
 정지 계정은 로그인과 토큰 재발급이 막힌다. 그래서 가진 토큰이 만료되면 끄기 API를 부를 수 없다. 이 철회 요구는 처리방침의 개인정보 창구(처리방침 7번)로 받는다(09 §5 "로그인할 수 없는 정지 계정의 삭제 요구"와 같은 선례).
 
-- 운영자는 요청자 본인을 확인한 뒤 runbook의 SQL을 실행한다. 한 트랜잭션에서 `lock_timeout 3s` → `users` 행 `FOR SHARE` → 앱과 같은 advisory 키 → 열린 행을 `ended_at = GREATEST(consented_at, now())`, `end_reason = 'WITHDRAWN'`으로 닫고 → **같은 트랜잭션에서 `revision`을 1 올린다**(앱의 끄기와 같은 upsert). 그래서 철회 전에 화면이 받은 `revision`으로 보낸 켜기는 정지가 풀린 뒤에도 `409`다. 트리거 2가 허용하는 유일한 UPDATE라 다른 칸은 바뀌지 않는다.
+- 운영자는 요청자 본인을 확인한 뒤 runbook의 SQL을 실행한다. 한 트랜잭션에서 `lock_timeout 3s` → `users` 행 `FOR SHARE` → 앱과 같은 advisory 키 → 열린 행을 `ended_at = GREATEST(consented_at, clock_timestamp())`(잠금을 얻은 뒤의 시각, 계약 13 §5), `end_reason = 'WITHDRAWN'`으로 닫고 → **같은 트랜잭션에서 `revision`을 1 올린다**(앱의 끄기와 같은 upsert). 그래서 철회 전에 화면이 받은 `revision`으로 보낸 켜기는 정지가 풀린 뒤에도 `409`다. 트리거 2가 허용하는 유일한 UPDATE라 다른 칸은 바뀌지 않는다.
 - 이 SQL은 앱의 끄기와 같은 문장을 쓴다. 구현 PR은 끄기의 SQL을 표 클래스의 상수로 두고, runbook은 그 상수를 그대로 옮긴다. 통합 테스트가 runbook 파일의 SQL 블록과 상수가 같은지 비교해, 한쪽만 바뀌면 실패한다.
 - runbook `docs/runbook/ai_consent_withdrawal.md`는 이 이슈의 구현 PR이 더한다(설계 세션이 쓴다).
 - 정지가 풀린 뒤에도 꺼져 있다. 다시 켜려면 본인이 다시 동의한다.
