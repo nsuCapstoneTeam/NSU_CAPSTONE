@@ -129,6 +129,21 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(redis.hasKey(limitKey(artist))).isFalse();
     }
 
+    @Test
+    void refusesTheEleventhSearchInARowWithTheAccountLimit() throws Exception {
+        for (int spent = 0; spent < 10; spent++) {
+            search(CHOSEN).andExpect(status().isOk());
+        }
+
+        String retryAfter = search(CHOSEN)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andReturn()
+                .getResponse()
+                .getHeader("Retry-After");
+        assertThat(Long.parseLong(retryAfter)).isBetween(1L, 1800L);
+    }
+
     private static String limitKey(User user) {
         return "user-request-limit:INSTANT_RECOMMENDATION:" + user.getId();
     }
