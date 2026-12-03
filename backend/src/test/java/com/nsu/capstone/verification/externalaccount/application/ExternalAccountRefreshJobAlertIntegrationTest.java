@@ -221,21 +221,47 @@ class ExternalAccountRefreshJobAlertIntegrationTest extends ExternalAccountServi
     }
 
     @Test
-    void 판정_뒤의_저장소와_YouTube_호출이_멈춰_있어도_알림은_간다() throws Exception {
-        account("alert-stalled-checks@example.com", "UCsecretchannel", daysAgo(8));
+    void 판정_뒤의_저장소_조회가_멈춰_있어도_알림은_간다() throws Exception {
+        account("alert-stalled-queries@example.com", "UCsecretchannel", daysAgo(8));
         lastSuccess(daysAgo(4));
+        CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Answer<Object> stalled = invocation -> {
+            entered.countDown();
             release.await(30, TimeUnit.SECONDS);
             return List.of();
         };
         doAnswer(stalled).when(repository).findYoutubeAccountsRefreshedBefore(any());
         doAnswer(stalled).when(repository).findWorksRefreshedBefore(any());
-        doAnswer(stalled).when(youtubeGateway).findPublicChannelIds(anyList());
+
+        assertAlertSentWhileRunIsStalled(entered, release);
+    }
+
+    @Test
+    void YouTube_호출이_멈춰_있어도_알림은_간다() throws Exception {
+        account("alert-stalled-youtube@example.com", "UCsecretchannel", daysAgo(8));
+        lastSuccess(daysAgo(4));
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+                    entered.countDown();
+                    release.await(30, TimeUnit.SECONDS);
+                    throw new ExternalAccountException(
+                            ExternalAccountFailure.EXTERNAL_PROVIDER_UNAVAILABLE, "YouTube 장애");
+                })
+                .when(youtubeGateway)
+                .findPublicChannelIds(anyList());
+
+        assertAlertSentWhileRunIsStalled(entered, release);
+    }
+
+    /** 실행이 {@code entered}를 알린 호출에 멈춘 동안 알림이 가는지 확인하고, 호출을 풀어 실행 스레드를 끝낸다. */
+    private void assertAlertSentWhileRunIsStalled(CountDownLatch entered, CountDownLatch release) throws Exception {
         ExecutorService runner = Executors.newSingleThreadExecutor();
         try {
             Future<?> run = runner.submit(job::run);
 
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
             verify(alertSender, timeout(5000)).send(startsWith(BODY_PREFIX));
             assertThat(run).isNotDone();
         } finally {
