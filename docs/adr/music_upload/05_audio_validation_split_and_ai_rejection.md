@@ -181,7 +181,7 @@ if (signal.deletesSong()) {
 - `IllegalStateException` 말고 창구가 던지는 예외(잠금 대기 상한의 `BusinessException`, DB 오류, 커밋 결과 미상)는 모두 "다시 불러도 된다"는 뜻이다. PR-B는 예외 종류로 나누지 않고, revision을 `PROCESSING`으로 둔 채 다음 처리 주기에 다시 다룬다.
 - 결과는 enum 세 값이다. `KEPT`의 이유(설정 꺼짐, 권리 중단 등)는 창구 로그에만 남기고 돌려주지 않는다. PR-B가 이유에 따라 다르게 할 일이 없다.
 - 트랜잭션은 `MusicTransactions.write`를 재사용한다. 다른 트랜잭션 안에서 부르면 `IllegalStateException`이다(ADR 04 §6). 커밋 결과를 알아야 S3 객체를 지울지 정할 수 있기 때문이다.
-- 잠금 대기는 업로드와 같은 `music.write-wait`(3초)이고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 대기 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
+- 업로드처럼 트랜잭션 직전에 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
 - `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다.
 - 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`). 제목과 아티스트 정보는 넣지 않는다.
 - 공개 타입 목록은 테스트로 고정한다(§14).
