@@ -85,7 +85,7 @@ class RegistrationSendGateIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(first.previous()).isEmpty();
         assertThat(first.marked()).isEqualTo(busyUntil());
-        assertThat(secondsFromNow()).isBetween(410L, 420L);
+        assertThat(secondsAfterUpdate()).isEqualTo(420L);
 
         setAttempt("ai_busy_until = now() + interval '1 hour'");
         OffsetDateTime longer = busyUntil();
@@ -110,9 +110,10 @@ class RegistrationSendGateIntegrationTest extends EventIntegrationTestBase {
                 .orElse(null);
     }
 
-    private long secondsFromNow() {
+    /** 표시를 기록한 시각부터 잰 길이라 조회가 늦어도 같다. */
+    private long secondsAfterUpdate() {
         return jdbcTemplate.queryForObject(
-                "SELECT CAST(extract(epoch FROM ai_busy_until - now()) AS bigint) FROM music_audio_registrations",
+                "SELECT CAST(extract(epoch FROM ai_busy_until - updated_at) AS bigint) FROM music_audio_registrations",
                 Long.class);
     }
 
