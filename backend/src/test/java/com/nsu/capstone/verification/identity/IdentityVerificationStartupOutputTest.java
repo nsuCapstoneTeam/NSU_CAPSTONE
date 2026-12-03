@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -29,10 +30,34 @@ class IdentityVerificationStartupOutputTest {
 
     private static final String VALID_KEY = Base64.getEncoder().encodeToString(new byte[32]);
     private static final String SECRET_MARKER = "SECRET-MARKER-startup-8d3a";
+    private static final String OLD_LIMIT_MARKER = "OLD-LIMIT-MARKER-startup-4b7e";
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(IdentityVerificationProperties.class)
     static class Config {}
+
+    /** 배포 로그는 예외 메시지를 지운다(ADR logging/00 Decision 7-4). 그 출력만 보는 운영자도 새 설정 이름을 알아야 한다(08 §10). */
+    @Test
+    void 옛_요청_한도_설정이_남아_있으면_배포_JSON_출력에도_새_설정_이름이_있고_값은_없다(CapturedOutput output) {
+        SpringApplication application = new SpringApplication(IdentityVerificationConfig.class);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        application.setBannerMode(Banner.Mode.OFF);
+        application.setRegisterShutdownHook(false);
+
+        assertThatThrownBy(() -> application.run(
+                        "--logging.structured.format.console=logstash",
+                        "--identity-verification.request-limit-per-hour=" + OLD_LIMIT_MARKER))
+                .isInstanceOf(Exception.class);
+
+        // 배포 형식이 실제로 적용됐는지부터 본다. 평문 출력에는 예외 메시지가 남아 아래 단언이 헛돈다.
+        assertThat(output.getAll()).contains("\"message\":\"Application run failed\"");
+        assertThat(output.getAll())
+                .contains(
+                        "identity-verification.request-limit-per-hour",
+                        "user-request-limit.budgets.identity-verification.capacity",
+                        "user-request-limit.budgets.identity-verification.refill-every")
+                .doesNotContain(OLD_LIMIT_MARKER);
+    }
 
     static Stream<Arguments> invalidValues() {
         return Stream.of(

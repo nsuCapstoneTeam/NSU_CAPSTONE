@@ -1,13 +1,13 @@
 package com.nsu.capstone.verification.identity;
 
 import com.nsu.capstone.NsuCapstoneApplication;
-import com.nsu.capstone.global.exception.BusinessException;
 import java.io.BufferedReader;
 import java.io.Console;
 import java.io.IOError;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -153,6 +153,7 @@ public final class IdentitySeed {
         return createMock(
                 context.getBean(IdentityVerificationService.class),
                 context.getBean(IdentityVerificationRepository.class),
+                context.getBean(Clock.class),
                 userId);
     }
 
@@ -160,16 +161,14 @@ public final class IdentitySeed {
      * HTTP와 같은 시작→완료 서비스 경로로 MOCK 기록을 만든다. 완료는 기록이 이미 있으면 출처를 보지 않고 성공을 돌려주므로(시작과 완료 사이에 같은 계정의 다른 본인확인이
      * 먼저 확정된 경우), 저장된 기록이 이번 시도로 만든 MOCK일 때만 성공(0)으로 끝낸다.
      */
-    static int createMock(IdentityVerificationService service, IdentityVerificationRepository repository, UUID userId) {
+    static int createMock(
+            IdentityVerificationService service, IdentityVerificationRepository repository, Clock clock, UUID userId) {
         IdentityVerificationId attemptId;
         try {
             attemptId = IdentityVerificationId.parse(service.start(userId).identityVerificationId());
-            service.complete(userId, attemptId);
+            service.complete(userId, attemptId, clock.instant());
         } catch (IdentityVerificationException failure) {
             log.error("Mock 본인확인을 만들지 못했다. 이유: {}", failure.getReason());
-            return 3;
-        } catch (BusinessException limited) {
-            log.error("Mock 본인확인을 만들지 못했다. 오류 코드: {}", limited.getErrorCode());
             return 3;
         }
         StoredVerification stored = repository.findVerification(userId).orElse(null);

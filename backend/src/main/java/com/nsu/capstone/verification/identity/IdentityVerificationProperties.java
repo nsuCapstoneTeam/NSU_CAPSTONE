@@ -16,7 +16,6 @@ record IdentityVerificationProperties(
         String provider,
         String nameEncryptionKey,
         PortOne portone,
-        @DefaultValue("10") int requestLimitPerHour,
         @DefaultValue("15m") Duration attemptLifetime) {
 
     static final String PORTONE_TEST = "PORTONE_TEST";
@@ -30,17 +29,14 @@ record IdentityVerificationProperties(
         if (portone == null) {
             throw new IllegalArgumentException("identity-verification.portone 설정이 필요하다");
         }
-        if (requestLimitPerHour <= 0) {
-            throw new IllegalArgumentException("identity-verification.request-limit-per-hour는 양수여야 한다");
-        }
         requirePositive(attemptLifetime, "identity-verification.attempt-lifetime");
     }
 
     /** 비밀 값(이름 암호화 키, API secret)이 로그나 예외 메시지로 새지 않도록 가린다. */
     @Override
     public String toString() {
-        return "IdentityVerificationProperties[provider=%s, nameEncryptionKey=***, portone=%s, requestLimitPerHour=%d, attemptLifetime=%s]"
-                .formatted(provider, portone, requestLimitPerHour, attemptLifetime);
+        return "IdentityVerificationProperties[provider=%s, nameEncryptionKey=***, portone=%s, attemptLifetime=%s]"
+                .formatted(provider, portone, attemptLifetime);
     }
 
     record PortOne(

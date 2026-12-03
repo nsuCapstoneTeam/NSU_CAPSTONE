@@ -25,7 +25,7 @@ class IdentityVerificationAccessApiIntegrationTest extends IdentityVerificationA
     }
 
     private boolean anyRequestLimitCounter() {
-        var keys = redis.keys("signup:limit:v2:identity-verification:*");
+        var keys = redis.keys("user-request-limit:IDENTITY_VERIFICATION:*");
         return keys != null && !keys.isEmpty();
     }
 
@@ -64,11 +64,11 @@ class IdentityVerificationAccessApiIntegrationTest extends IdentityVerificationA
                 "01937a5e8c2b7e419a7d4f1c2b3e5d6a0",
                 "g1937a5e8c2b7e419a7d4f1c2b3e5d6a"
             })
-    void 소문자_16진수_32자가_아닌_경로_값은_400이고_요청_제한을_세지_않으며_아무것도_바꾸지_않는다(String pathValue) throws Exception {
+    void 소문자_16진수_32자가_아닌_경로_값은_400이고_요청_한도는_세지만_아무것도_바꾸지_않는다(String pathValue) throws Exception {
         ResultActions result = complete(artist, pathValue);
 
         assertError(result, 400, "INVALID_IDENTITY_VERIFICATION_ID");
-        assertThat(anyRequestLimitCounter()).isFalse();
+        assertThat(anyRequestLimitCounter()).isTrue();
         assertThat(attemptCount()).isZero();
         assertThat(lookupsInThisTest()).isZero();
     }
