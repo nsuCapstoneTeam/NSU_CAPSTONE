@@ -66,6 +66,14 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
         assertRejected("ARRAY[]::varchar[]", "ARRAY[['11','26']]");
     }
 
+    /** AND로 이은 조건은 평가 순서가 보장되지 않아, 다차원 배열에서 0A000을 내는 array_position은 CASE의 차원 검사 뒤 분기에 둔다. */
+    @Test
+    void 지역_코드_CHECK는_array_position을_차원_검사_CASE의_THEN_분기에_둔다() {
+        String definition = constraintDefinition("ck_event_partner_profiles_region_codes");
+
+        assertThat(definition).containsSubsequence("CASE", "array_ndims", "THEN", "array_position", "ELSE false");
+    }
+
     @Test
     void CHECK는_경계값을_통과시킨다() {
         insert("ARRAY['CONCERT','WEDDING','OTHER']", "ARRAY['11','11680','36']");
@@ -125,8 +133,7 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
     }
 
     private java.util.List<String> allowedEventTypes(String constraint) {
-        String definition = jdbcTemplate.queryForObject(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = ?", String.class, constraint);
+        String definition = constraintDefinition(constraint);
         java.util.List<String> values = new java.util.ArrayList<>();
         java.util.regex.Matcher matcher =
                 java.util.regex.Pattern.compile("'([A-Z_]+)'").matcher(definition);
@@ -134,6 +141,11 @@ class EventPartnerProfileSchemaIntegrationTest extends EventPartnerProfileIntegr
             values.add(matcher.group(1));
         }
         return values;
+    }
+
+    private String constraintDefinition(String constraint) {
+        return jdbcTemplate.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = ?", String.class, constraint);
     }
 
     private void insertEvent(String eventType) {
