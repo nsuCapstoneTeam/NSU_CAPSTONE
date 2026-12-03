@@ -37,11 +37,16 @@ class AudioRegistrationRun {
     /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 결과 한 줄을 남기고 점유를 푼다(§5·§14). */
     void process(ClaimedRevision claimed) {
         try {
-            logEnding(claimed, carryOut(claimed, attempt(claimed)));
+            AttemptResult result = attempt(claimed);
+            // 끊긴 호출은 예외가 아니라 timeout이나 알 수 없는 답으로 돌아오기도 한다
+            if (result instanceof AttemptResult.Defer && Thread.currentThread().isInterrupted()) {
+                leaveToExpiry(claimed);
+                return;
+            }
+            logEnding(claimed, carryOut(claimed, result));
         } catch (RuntimeException e) {
             if (Thread.currentThread().isInterrupted()) {
-                // 서버가 내려가며 끊은 시도는 실패로 세지 않고 점유가 만료되게 둔다(§5)
-                logEnding(claimed, new Ending(Level.INFO, "INTERRUPTED", false, ""));
+                leaveToExpiry(claimed);
                 return;
             }
             // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 종류만 남긴다
@@ -54,6 +59,11 @@ class AudioRegistrationRun {
                             "error=" + e.getClass().getSimpleName()));
             attempts.backOff(claimed, Duration.ZERO);
         }
+    }
+
+    /** 서버가 내려가며 끊은 시도는 실패로 세지 않고 점유가 만료되게 둔다(§5). */
+    private void leaveToExpiry(ClaimedRevision claimed) {
+        logEnding(claimed, new Ending(Level.INFO, "INTERRUPTED", false, ""));
     }
 
     private Ending carryOut(ClaimedRevision claimed, AttemptResult result) {

@@ -597,6 +597,29 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 상태_조회의_답을_기다리다_중단돼도_실패로_세지_않고_점유는_만료에_맡긴다() throws InterruptedException {
+        ai.answer(exchange -> {
+            try {
+                Thread.sleep(3_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        ClaimedRevision claimed = claimKnowingProfile();
+        Thread worker = Thread.ofPlatform().start(() -> run.process(claimed));
+        for (int i = 0; i < 100 && ai.requests.isEmpty(); i++) {
+            Thread.sleep(50);
+        }
+
+        worker.interrupt();
+        worker.join(Duration.ofSeconds(5));
+
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(ai.requests).hasSize(1);
+        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+    }
+
+    @Test
     void 시도가_끝나면_곡_ID와_결과와_앞선_실패_수를_담은_한_줄을_남긴다(CapturedOutput output) {
         ai.answer(413, "{}");
         ai.answer(201, ready());
