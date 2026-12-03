@@ -256,6 +256,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(header().string("Retry-After", "60"));
 
         assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
@@ -269,6 +270,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).isEmpty();
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
@@ -460,7 +462,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(heldAtCommit).isTrue();
         assertThat(heldWhileAssembling).isFalse();
-        assertThat(redis.hasKey(generationLockKey())).isFalse();
+        assertTheGenerationLockIsReleased();
     }
 
     /** 커밋 명령이 실패하면 저장됐는지 모른다. 그동안 다음 생성이 AI를 다시 부르지 않게 잠금을 풀지 않는다(02 §5.1). */
@@ -600,6 +602,11 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(redis.delete(generationLockKey())).isTrue();
     }
 
+    /** 실패한 생성도 잠금을 풀어, 다음 요청이 만료를 기다리지 않는다(02 §5.1). */
+    private void assertTheGenerationLockIsReleased() {
+        assertThat(redis.hasKey(generationLockKey())).isFalse();
+    }
+
     private String generationLockKey() {
         return "recommendation-lock:EVENT_GENERATION:" + partner.getId();
     }
@@ -637,6 +644,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             useDefaultIsolation("TO DEFAULT");
         }
         assertThat(savedResults()).isEqualTo(5);
+        assertTheGenerationLockIsReleased();
     }
 
     /** 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다. */
@@ -695,6 +703,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(response.get().getContentAsString()).contains("RECOMMENDATION_UNAVAILABLE");
         }
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     private static void waitAtMost(Future<?> request, Duration limit) {
@@ -725,6 +734,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     private void deleteEvent(String eventId) throws IOException {
@@ -944,6 +954,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).hasSize(2);
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
@@ -963,11 +974,28 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
     void answersTimeoutAndSavesNothingWhenTheAiStopsInTheMiddleOfTheBody() throws Exception {
         assertTimesOutWithoutSaving(exchange -> FakeAiServer.writeThenStall(exchange, 200, "{\"resultVersion\":"));
+    }
+
+    /** 504 뒤에는 잠금을 두지 않는다. AI 서버의 첫 추론과 겹칠 수 있는 것은 경계다(ADR recommendation_generation/02). */
+    @Test
+    void letsTheNextRequestCallTheAiRightAfterATimeout() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.reply(exchange -> FakeAiServer.stall());
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+
+        generate(eventId).andExpect(status().isGatewayTimeout());
+        assertTheGenerationLockIsReleased();
+        generate(eventId).andExpect(status().isCreated());
+
+        assertThat(AI.requests()).hasSize(2);
     }
 
     /** 계정별 한도는 권한 판정보다 먼저 센다(02 §5). */
@@ -1159,6 +1187,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
 
         assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     /** 저장 직전의 곡 읽기와 INSERT 사이에 바뀐 곡은 옛 revision으로 남고, 응답이 그 사실을 알린다. */
