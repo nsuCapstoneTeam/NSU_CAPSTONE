@@ -42,9 +42,18 @@ class AiConsentTable {
             ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
 
     /** 끄기 트랜잭션 전체. 운영자 철회 runbook이 그대로 옮긴다(ADR ai_recommendation_optin/00 결정 11). */
-    static final String WITHDRAWAL_SCRIPT = String.join(
-                    ";\n", "BEGIN", LOCK_WAIT_SQL, LOCK_ACCOUNT_SQL, LOCK_SETTING_SQL, WITHDRAW_SQL, "COMMIT")
-            + ";";
+    static final String WITHDRAWAL_SCRIPT =
+            String.join(";\n", "BEGIN", LOCK_WAIT_SQL, LOCK_ACCOUNT_SQL, LOCK_SETTING_SQL, WITHDRAW_SQL, "COMMIT")
+                    + ";";
+
+    private static final String SUPERSEDE_SQL = """
+            UPDATE ai_analysis_consents
+            SET ended_at = GREATEST(consented_at, :endedAt), end_reason = 'SUPERSEDED'
+            WHERE artist_id = :artistId AND ended_at IS NULL""";
+
+    private static final String RAISE_REVISION_SQL = """
+            INSERT INTO ai_recommendation_revisions (artist_id, revision) VALUES (:artistId, 1)
+            ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
 
     private final JdbcClient jdbc;
 
@@ -59,10 +68,7 @@ class AiConsentTable {
 
     @Transactional(propagation = Propagation.MANDATORY)
     void lockAccount(UUID artistId) {
-        jdbc.sql(LOCK_ACCOUNT_SQL)
-                .param("artistId", artistId)
-                .query(UUID.class)
-                .optional();
+        jdbc.sql(LOCK_ACCOUNT_SQL).param("artistId", artistId).query(UUID.class).optional();
     }
 
     /** 같은 아티스트의 켜기·끄기를 한 줄로 세운다. users 행을 먼저 잠근 뒤에 부른다(API 13 §5 잠금 순서). */
@@ -83,10 +89,7 @@ class AiConsentTable {
 
     /** 예전 버전의 열린 동의가 있으면 닫는다. 닫는 시각 규칙은 끄기와 같다. */
     void supersedeOpenConsent(UUID artistId, Instant endedAt) {
-        jdbc.sql("""
-                        UPDATE ai_analysis_consents
-                        SET ended_at = GREATEST(consented_at, :endedAt), end_reason = 'SUPERSEDED'
-                        WHERE artist_id = :artistId AND ended_at IS NULL""")
+        jdbc.sql(SUPERSEDE_SQL)
                 .param("artistId", artistId)
                 .param("endedAt", utc(endedAt))
                 .update();
@@ -105,11 +108,7 @@ class AiConsentTable {
 
     /** 성공한 쓰기마다 부른다. 행이 없으면 0이었던 것이다. */
     void raiseRevision(UUID artistId) {
-        jdbc.sql("""
-                        INSERT INTO ai_recommendation_revisions (artist_id, revision) VALUES (:artistId, 1)
-                        ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""")
-                .param("artistId", artistId)
-                .update();
+        jdbc.sql(RAISE_REVISION_SQL).param("artistId", artistId).update();
     }
 
     /** 한 문장이라 동의, 판정, 이유, revision이 같은 순간의 값이다. 아티스트의 users 행이 있어야 한다. */
@@ -136,7 +135,8 @@ class AiConsentTable {
         AiRecommendationState.Consent consent = version == null
                 ? null
                 : new AiRecommendationState.Consent(
-                        version, rs.getObject("consented_at", OffsetDateTime.class).toInstant());
+                        version,
+                        rs.getObject("consented_at", OffsetDateTime.class).toInstant());
         return AiRecommendationState.of(
                 consent,
                 rs.getBoolean("is_account_active"),

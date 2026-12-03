@@ -68,7 +68,8 @@ abstract class AiRecommendationIntegrationTestBase extends EventIntegrationTestB
     UUID insertSong(User owner, RightsBasis basis) {
         UUID musicId = uuidV7Generator.generate();
         boolean declared = basis != RightsBasis.DEMO_SEED;
-        jdbcTemplate.update("""
+        jdbcTemplate.update(
+                """
                 INSERT INTO music
                     (id, artist_id, title, is_cover, is_own_composition, has_third_party_rights,
                      is_collectively_managed, rights_basis, rights_warranty_version, rights_warranted_at,

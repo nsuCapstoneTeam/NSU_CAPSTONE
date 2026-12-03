@@ -149,7 +149,9 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
         clock.set(NOW.plusSeconds(600));
         turnOff(artist).andExpect(status().isNoContent());
         clock.set(NOW.plusSeconds(60));
-        turnOn(artist, "v1", 2).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(3));
+        turnOn(artist, "v1", 2)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(3));
         clock.set(NOW.plusSeconds(120));
         turnOff(artist).andExpect(status().isNoContent());
 
@@ -197,7 +199,9 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
                 "{\"consentVersion\": {}, \"revision\": 0}"
             })
     void refusesAMalformedBodyAsAProblemDetail(String body) throws Exception {
-        putRaw(artist, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").doesNotExist());
+        putRaw(artist, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").doesNotExist());
 
         assertThat(consentRows(artist)).isZero();
     }
