@@ -46,6 +46,16 @@ class MusicConfig {
         return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket());
     }
 
+    /** 지운 서류가 남는 저장소로는 서버를 띄우지 않는다(ADR §6). */
+    @Bean
+    SmartInitializingSingleton musicStorageDeletesPermanently(MusicProperties properties, PrivateObjectStore store) {
+        return () -> {
+            if (properties.storage().enabled()) {
+                store.requirePermanentDeletes();
+            }
+        };
+    }
+
     @Bean
     RightsSuspensionRecords rightsSuspensionRecords() {
         return new NoRightsSuspensionRecords();

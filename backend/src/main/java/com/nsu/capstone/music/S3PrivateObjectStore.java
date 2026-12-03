@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -39,6 +40,21 @@ class S3PrivateObjectStore implements PrivateObjectStore {
     @Override
     public void delete(ObjectKey key) {
         s3.deleteObject(request -> request.bucket(bucket).key(key.getValue()));
+    }
+
+    @Override
+    public void requirePermanentDeletes() {
+        // 버전 관리를 켠 적이 있는 버킷(Enabled·Suspended)의 삭제는 표식만 더해, 실명 서류가 이전 버전으로 남는다
+        String status;
+        try {
+            status = s3.getBucketVersioning(request -> request.bucket(bucket)).statusAsString();
+        } catch (SdkException e) {
+            // 확인하지 못한 버킷에는 쓰지 않는다
+            throw new IllegalStateException("S3 버킷 " + bucket + "의 버전 관리 상태를 확인하지 못했다", e);
+        }
+        if (status != null) {
+            throw new IllegalStateException("S3 버킷 " + bucket + "은 버전 관리를 한 번도 켜지 않은 상태여야 한다. 지금 버전 관리 상태: " + status);
+        }
     }
 
     /** SDK가 재시도할 때마다 파일을 처음부터 다시 연다. 앞에 연 스트림은 닫는다. */

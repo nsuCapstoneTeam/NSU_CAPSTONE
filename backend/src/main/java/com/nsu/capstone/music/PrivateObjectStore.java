@@ -8,4 +8,7 @@ interface PrivateObjectStore {
 
     /** 없는 키를 지워도 성공이다. */
     void delete(ObjectKey key);
+
+    /** 지운 객체의 내용이 남지 않는 저장소인지 확인한다. 아니면 IllegalStateException이다(ADR music_upload/04 §6). */
+    void requirePermanentDeletes();
 }

@@ -44,6 +44,9 @@ class RecordingObjectStore implements PrivateObjectStore {
         }
     }
 
+    @Override
+    public void requirePermanentDeletes() {}
+
     void reset() {
         beforePut = () -> {};
         puts.clear();

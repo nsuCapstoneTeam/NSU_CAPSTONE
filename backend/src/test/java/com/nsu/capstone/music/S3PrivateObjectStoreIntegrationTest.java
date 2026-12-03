@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.localstack.LocalStackContainer;
@@ -17,6 +18,7 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
@@ -54,6 +56,31 @@ class S3PrivateObjectStoreIntegrationTest {
     }
 
     @Test
+    void 버전_관리를_켠_버킷으로_저장소를_켜면_뜨지_않는다() {
+        String bucket = bucketWithVersioning(BucketVersioningStatus.ENABLED);
+
+        storageOn(bucket)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("버전 관리")
+                        .hasMessageContaining("Enabled"));
+    }
+
+    @Test
+    void 버킷의_버전_관리_상태를_확인하지_못하면_뜨지_않는다() {
+        String missing = "nsu89-" + UUID.randomUUID();
+
+        storageOn(missing)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("버전 관리 상태를 확인하지 못했다"));
+    }
+
+    @Test
     void 새_키에_내용과_Content_Type으로_저장한다() {
         byte[] content = "original".getBytes(UTF_8);
         ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
@@ -86,6 +113,27 @@ class S3PrivateObjectStoreIntegrationTest {
         store.delete(ObjectKey.aiSample(UUID.randomUUID()));
 
         assertThat(exists(key)).isFalse();
+    }
+
+    private static String bucketWithVersioning(BucketVersioningStatus status) {
+        String bucket = "nsu89-" + UUID.randomUUID();
+        s3.createBucket(request -> request.bucket(bucket));
+        s3.putBucketVersioning(
+                request -> request.bucket(bucket).versioningConfiguration(versioning -> versioning.status(status)));
+        return bucket;
+    }
+
+    /** LocalStack의 이 버킷에 저장하도록 켠 곡 모듈 */
+    private static ApplicationContextRunner storageOn(String bucket) {
+        return MusicConfigTest.moduleRunner(10)
+                .withPropertyValues(
+                        "music.storage.enabled=true",
+                        "music.storage.bucket=" + bucket,
+                        "music.storage.region=" + LOCALSTACK.getRegion(),
+                        "music.storage.endpoint=" + LOCALSTACK.getEndpoint())
+                .withSystemProperties(
+                        "aws.accessKeyId=" + LOCALSTACK.getAccessKey(),
+                        "aws.secretAccessKey=" + LOCALSTACK.getSecretKey());
     }
 
     private static ResponseBytes<GetObjectResponse> read(ObjectKey key) {

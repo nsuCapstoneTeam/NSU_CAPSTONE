@@ -192,10 +192,8 @@ class MusicConfigTest {
     }
 
     private static ApplicationContextRunner demoRegistryRunner() {
-        return moduleRunner(10)
+        return storageRunner(10)
                 .withPropertyValues(
-                        "music.storage.enabled=true",
-                        "music.storage.bucket=nsu89-test",
                         "music.registry.provider=DEMO",
                         "music.registry.demo.registration-number=DEMO-C-2026-000001",
                         "music.registry.demo.classification=음악",
@@ -205,11 +203,17 @@ class MusicConfigTest {
 
     private static ApplicationContextRunner storageRunner(int maximumPoolSize) {
         return moduleRunner(maximumPoolSize)
+                // 실제 버킷이 없으므로 저장소는 대역이다. 시작할 때의 버킷 확인은 S3PrivateObjectStoreIntegrationTest가 본다
+                .withBean(
+                        "storeDouble",
+                        PrivateObjectStore.class,
+                        RecordingObjectStore::new,
+                        definition -> definition.setPrimary(true))
                 .withPropertyValues("music.storage.enabled=true", "music.storage.bucket=nsu89-test");
     }
 
     /** 곡 모듈 전체. 다른 모듈의 빈은 대역이고, 연결 풀은 크기만 정한다. */
-    private static ApplicationContextRunner moduleRunner(int maximumPoolSize) {
+    static ApplicationContextRunner moduleRunner(int maximumPoolSize) {
         HikariDataSource pool = new HikariDataSource();
         pool.setMaximumPoolSize(maximumPoolSize);
         return new ApplicationContextRunner()
