@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -13,6 +14,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
+@Slf4j
 @RequiredArgsConstructor
 class S3PrivateObjectStore implements PrivateObjectStore {
 
@@ -48,8 +50,11 @@ class S3PrivateObjectStore implements PrivateObjectStore {
         List<ObjectIdentifier> objects = keys.stream()
                 .map(key -> ObjectIdentifier.builder().key(key.getValue()).build())
                 .toList();
-        s3.deleteObjects(request ->
-                request.bucket(bucket).delete(delete -> delete.objects(objects).quiet(true)));
+        // 키별 실패는 예외가 아니라 응답에 담겨 온다
+        s3.deleteObjects(request -> request.bucket(bucket)
+                        .delete(delete -> delete.objects(objects).quiet(true)))
+                .errors()
+                .forEach(error -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {} ({})", error.key(), error.code()));
     }
 
     @Override

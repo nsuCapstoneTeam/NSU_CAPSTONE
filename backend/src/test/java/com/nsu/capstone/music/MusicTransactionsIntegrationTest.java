@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,14 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Error;
 
 /** 곡 쓰기 트랜잭션의 잠금, 대기 상한, 커밋 결과, S3 객체(ADR music_upload/04 §5·§6, §13). 저장소는 대역이다. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -231,6 +240,77 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 삭제_응답의_키별_실패는_원래_실패를_바꾸지_않고_지우지_못한_키마다_WARN을_남긴다(CapturedOutput output) {
+        ObjectKey removed = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey stuck = ObjectKey.rightsEvidence(UUID.randomUUID());
+        ObjectKey alsoStuck = ObjectKey.rightsEvidence(UUID.randomUUID());
+        IllegalStateException failure = new IllegalStateException("body failed");
+        MusicTransactions transactions = transactions(s3Store(request -> DeleteObjectsResponse.builder()
+                .errors(rejected(stuck), rejected(alsoStuck))
+                .build()));
+
+        assertThatThrownBy(() -> transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(removed, file(), "audio/mpeg");
+                    scope.put(stuck, file(), "application/pdf");
+                    scope.put(alsoStuck, file(), "application/pdf");
+                    throw failure;
+                }))
+                .isSameAs(failure);
+
+        assertThat(warnLines(output))
+                .filteredOn(line -> line.contains(stuck.getValue()))
+                .hasSize(1);
+        assertThat(warnLines(output))
+                .filteredOn(line -> line.contains(alsoStuck.getValue()))
+                .hasSize(1);
+        assertThat(warnLines(output)).noneMatch(line -> line.contains(removed.getValue()));
+    }
+
+    @Test
+    void 커밋_뒤_삭제_응답에_키별_실패가_있어도_성공이고_WARN을_남긴다(CapturedOutput output) {
+        ObjectKey previous = ObjectKey.rightsEvidence(UUID.randomUUID());
+        MusicTransactions transactions = transactions(s3Store(request ->
+                DeleteObjectsResponse.builder().errors(rejected(previous)).build()));
+
+        String result = transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+            scope.lockArtist(artist.getId());
+            scope.deleteAfterCommit(previous);
+            return "saved";
+        });
+
+        assertThat(result).isEqualTo("saved");
+        assertThat(warnLines(output))
+                .filteredOn(line -> line.contains(previous.getValue()))
+                .hasSize(1);
+    }
+
+    @Test
+    void 삭제_호출이_실패해도_원래_실패를_던지고_키마다_WARN을_남긴다(CapturedOutput output) {
+        ObjectKey first = ObjectKey.aiSample(UUID.randomUUID());
+        ObjectKey second = ObjectKey.rightsEvidence(UUID.randomUUID());
+        IllegalStateException failure = new IllegalStateException("body failed");
+        MusicTransactions transactions = transactions(s3Store(request -> {
+            throw SdkClientException.create("delete timed out");
+        }));
+
+        assertThatThrownBy(() -> transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(first, file(), "audio/mpeg");
+                    scope.put(second, file(), "application/pdf");
+                    throw failure;
+                }))
+                .isSameAs(failure);
+
+        assertThat(warnLines(output))
+                .filteredOn(line -> line.contains(first.getValue()))
+                .hasSize(1);
+        assertThat(warnLines(output))
+                .filteredOn(line -> line.contains(second.getValue()))
+                .hasSize(1);
+    }
+
+    @Test
     void 같은_아티스트의_곡_쓰기_잠금을_마감까지_못_잡으면_호출자가_정한_503이다() throws Exception {
         try (HeldLock held = hold(
                 "SELECT pg_advisory_xact_lock(hashtextextended('music:" + artist.getId() + "', 0))",
@@ -417,6 +497,45 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
             releaser.shutdownNow();
             release();
         }
+    }
+
+    /** 저장은 받고 삭제 호출에는 정한 대로 답하는 S3 */
+    private static S3PrivateObjectStore s3Store(Function<DeleteObjectsRequest, DeleteObjectsResponse> deletion) {
+        S3Client s3 = new S3Client() {
+            @Override
+            public PutObjectResponse putObject(PutObjectRequest request, RequestBody body) {
+                return PutObjectResponse.builder().build();
+            }
+
+            @Override
+            public DeleteObjectsResponse deleteObjects(DeleteObjectsRequest request) {
+                return deletion.apply(request);
+            }
+
+            @Override
+            public String serviceName() {
+                return S3Client.SERVICE_NAME;
+            }
+
+            @Override
+            public void close() {}
+        };
+        return new S3PrivateObjectStore(s3, "nsu89-private");
+    }
+
+    private static S3Error rejected(ObjectKey key) {
+        return S3Error.builder().key(key.getValue()).code("AccessDenied").build();
+    }
+
+    private MusicTransactions transactions(PrivateObjectStore objects) {
+        return new MusicTransactions(transactionManager, jdbc, artistAccess, objects, CAP);
+    }
+
+    private static List<String> warnLines(CapturedOutput output) {
+        return output.getAll()
+                .lines()
+                .filter(line -> line.contains("\"level\":\"WARN\""))
+                .toList();
     }
 
     private static List<String> errorLines(CapturedOutput output) {
