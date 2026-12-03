@@ -103,11 +103,23 @@ class MusicTable {
                 == 1;
     }
 
-    boolean isDeleted(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
-        return jdbc.sql("SELECT deleted_at IS NOT NULL FROM music WHERE id = :musicId AND artist_id = :artistId")
+    /** AI 입력 거절을 처리할 때 곡을 지울지 가르는 값 */
+    RejectedSong findRejectedSong(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT m.deleted_at IS NOT NULL AS is_deleted, m.suspended_at IS NOT NULL AS is_suspended,
+                            m.rights_basis, m.audio_revision,
+                            EXISTS (SELECT 1 FROM music_audio_revisions r
+                                    WHERE r.music_id = m.id AND r.processing_status = 'ACTIVE') AS has_active
+                        FROM music m WHERE m.id = :musicId AND m.artist_id = :artistId
+                        """)
                 .param("musicId", musicId)
                 .param("artistId", artist.getArtistId())
-                .query(Boolean.class)
+                .query((rs, rowNum) -> new RejectedSong(
+                        rs.getBoolean("is_deleted"),
+                        rs.getBoolean("is_suspended"),
+                        RightsBasis.valueOf(rs.getString("rights_basis")),
+                        rs.getBoolean("has_active"),
+                        rs.getLong("audio_revision")))
                 .single();
     }
 
@@ -326,6 +338,13 @@ class MusicTable {
 
     /** 호출자의 삭제하지 않은 곡 */
     record OwnSong(MusicView view) {}
+
+    record RejectedSong(
+            boolean isDeleted,
+            boolean isSuspended,
+            RightsBasis basis,
+            boolean hasActiveRevision,
+            long latestRevision) {}
 
     /** 대조를 통과한 곡에 남기는 등록 칸 다섯 */
     record Registration(

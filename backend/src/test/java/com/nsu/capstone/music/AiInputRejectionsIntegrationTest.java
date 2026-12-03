@@ -158,6 +158,53 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertKept(outcome, song);
     }
 
+    @Test
+    void 권리_중단된_곡은_지우지_않는다() {
+        MusicTable.NewSong song = uploadedSong();
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", song.musicId());
+
+        assertKept(rejections.reject(song.musicId(), 1), song);
+    }
+
+    @Test
+    void 시연_시드_곡은_지우지_않는다() {
+        MusicTable.NewSong song = uploadedSong();
+        jdbcTemplate.update(
+                "UPDATE music SET rights_basis = 'DEMO_SEED', is_cover = NULL, is_own_composition = NULL,"
+                        + " has_third_party_rights = NULL, is_collectively_managed = NULL,"
+                        + " rights_warranty_version = NULL, rights_warranted_at = NULL WHERE id = ?",
+                song.musicId());
+
+        assertKept(rejections.reject(song.musicId(), 1), song);
+    }
+
+    @Test
+    void ACTIVE_revision이_있는_곡은_지우지_않는다() {
+        MusicTable.NewSong song = uploadedSong();
+        setRevisionStatus(song, 1, "ACTIVE");
+        addLatestRevision(song, 2);
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 2);
+
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.KEPT);
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:ACTIVE", "2:FAILED");
+        assertThat(songRow(song.musicId())).containsEntry("deleted_at", null).containsEntry("audio_revision", 2L);
+        assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void 그_뒤에_새_원본이_올라온_revision을_거절하면_지우지_않는다() {
+        MusicTable.NewSong song = uploadedSong();
+        addLatestRevision(song, 2);
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 1);
+
+        assertThat(outcome).isEqualTo(AiInputRejections.Outcome.KEPT);
+        assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED", "2:PROCESSING");
+        assertThat(songRow(song.musicId())).containsEntry("deleted_at", null).containsEntry("audio_revision", 2L);
+        assertThat(store.deletes).isEmpty();
+    }
+
     private void assertKept(AiInputRejections.Outcome outcome, MusicTable.NewSong song) {
         assertThat(outcome).isEqualTo(AiInputRejections.Outcome.KEPT);
         assertThat(revisionStatuses(song.musicId())).containsExactly("1:FAILED");

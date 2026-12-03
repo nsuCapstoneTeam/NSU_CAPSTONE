@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.music.domain.RightsBasis;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,10 +33,18 @@ class AiInputRejections {
                 return Outcome.NOT_APPLICABLE;
             }
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(owner.get());
-            if (!table.markRevisionFailed(artist, musicId, audioRevision) || table.isDeleted(artist, musicId)) {
+            if (!table.markRevisionFailed(artist, musicId, audioRevision)) {
                 return Outcome.NOT_APPLICABLE;
             }
-            if (!isDeleteEnabled) {
+            MusicTable.RejectedSong song = table.findRejectedSong(artist, musicId);
+            if (song.isDeleted()) {
+                return Outcome.NOT_APPLICABLE;
+            }
+            if (!isDeleteEnabled
+                    || song.isSuspended()
+                    || song.basis() == RightsBasis.DEMO_SEED
+                    || song.hasActiveRevision()
+                    || song.latestRevision() != audioRevision) {
                 return Outcome.KEPT;
             }
             table.deleteForRejectedInput(artist, musicId);
