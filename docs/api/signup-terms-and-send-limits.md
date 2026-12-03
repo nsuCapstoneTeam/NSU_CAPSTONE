@@ -39,7 +39,7 @@
 |---|---|---|
 | `service` | 서비스 이용약관 | 모든 환경(SSOT `AUTH-006`) |
 | `privacy` | 개인정보 수집·이용(항목, 목적, 보유 기간, 처리 위탁, 동의 거부권과 불이익). 승인본 `AUTH-006`의 "개인정보처리방침 동의"를 개인정보보호법 §15·§22에 맞춰 수집·이용 동의로 받는다. SSOT 문구 반영은 팀 확인 전이다 | 모든 환경(SSOT `AUTH-006`) |
-| `demo-notice` | 시연 서버 안내(실제 섭외에 쓰지 않음, 초기화 날짜, 테스트 본인확인) | `DEMO`만 |
+| `demo-notice` | 시연 서버 안내(실제 섭외에 쓰지 않음, 곡은 AI로 만든 시연 음원, 초기화 날짜, 테스트 본인확인) | `DEMO`만 |
 | `overseas-transfer` | 개인정보 국외 이전(Resend, 미국) | 국외 이전이 있는 환경. 지금은 `DEMO` |
 
 - 환경은 서버 설정 `app.environment`(환경 변수 `APP_ENVIRONMENT`) 하나가 정한다. 값은 `DEMO` 하나이고 기본값이 없다(ADR [identity_verification/01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "환경"). 서버는 `DEMO`에서만 뜨므로 로컬 개발을 포함한 모든 서버가 위 4종을 `SIGNUP_REQUIRED_TERMS`에 설정한다. 버전 기본값은 없고 필수 ID 누락·중복·알 수 없는 ID는 기동 실패다. `DEMO`가 아닌 약관 집합은 운영 단계 ADR이 운영 환경을 정할 때 다시 둔다.
