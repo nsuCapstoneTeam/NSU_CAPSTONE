@@ -1,5 +1,6 @@
 package com.nsu.capstone.artist.airecommendation;
 
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.Schema;
 import java.util.List;
@@ -15,9 +16,16 @@ class AiRecommendationOpenApiConfig {
     @Bean
     OpenApiCustomizer nullableAiRecommendationConsentCustomizer() {
         return openApi -> {
-            Schema<?> response = openApi.getComponents().getSchemas().get("AiRecommendationResponse");
+            Components components = openApi.getComponents();
+            if (components == null || components.getSchemas() == null) {
+                return;
+            }
+            Schema<?> response = components.getSchemas().get("AiRecommendationResponse");
+            if (response == null || response.getProperties() == null) {
+                return;
+            }
             Schema<?> consent = (Schema<?>) response.getProperties().get("consent");
-            if (consent.get$ref() != null) {
+            if (consent != null && consent.get$ref() != null) {
                 Schema<?> none = new JsonSchema();
                 none.addType("null");
                 response.addProperty("consent", new JsonSchema().oneOf(List.of(consent, none)));
