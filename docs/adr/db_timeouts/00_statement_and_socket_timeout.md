@@ -48,6 +48,7 @@
 
 4. **운영 마이그레이션(Flyway)도 같은 상한 아래에서 돈다. 10초가 모자란 파일은 `SET LOCAL`로 15초까지만 올린다.**
    - 레포 설정(`application.properties`, `config/*.properties`)에는 `spring.flyway.url`·`user`가 없다. 그래서 운영에서는 Spring Boot가 Flyway에 앱 연결 풀을 준다(`FlywayAutoConfiguration.FlywayConfiguration.getMigrationDataSource`). 마이그레이션 문장도 10초, 응답 대기 30초 상한을 받는다.
+   - 배포 환경이 `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`나 `@FlywayDataSource`로 Flyway에 다른 연결을 주면, Spring Boot는 앱 풀의 Hikari 연결 속성을 넘기지 않는다. 그래서 `migrate()` 직전에 Flyway가 실제로 쓸 DataSource의 연결을 Decision 6과 같은 기준으로 검사하고, 10초·30초가 아니면 마이그레이션 없이 시작에 실패한다(PR 리뷰 P1). 앱 풀이면 그대로 통과한다. 별도 연결이 URL 파라미터(`options=-c statement_timeout=10s`, `socketTimeout=30`)로 같은 상한을 가지면 통과한다.
    - 10초보다 오래 걸릴 파일은 맨 위에 `SET LOCAL statement_timeout = '<n>s'`를 둔다. n은 15초(소켓 상한 30초의 절반) 이하다. Flyway는 마이그레이션 파일마다 트랜잭션 하나로 돌리므로 그 파일에서만 바뀐다. 지금 V6~V15가 `SET LOCAL lock_timeout`을 쓰는 것과 같은 방식이다.
    - 이 상한은 문장 하나의 상한이다. 마이그레이션 파일 전체가 잠금을 쥐는 시간은 묶지 않는다. 첫 `ALTER TABLE`이 잡은 `ACCESS EXCLUSIVE` 잠금은 커밋까지 남으므로(예: V14는 `ALTER TABLE events` 뒤 `UPDATE`와 제약 검사까지 쥔다), 문장마다 10초 안에 끝나도 그 표의 요청은 문장 시간의 합만큼 막힌다. 막힌 요청은 자기 10초 상한에 걸려 `500`이 될 수 있다.
    - 15초가 위 끝인 이유: 앱 풀에서는 30초를 넘는 문장을 실행할 수 없다. DB가 답하기 전에 응답 대기 상한이 연결을 닫는다. 15초는 순서 규칙(문장 상한 × 2 ≤ 응답 대기 상한)을 지키는 가장 큰 값이다.
@@ -57,8 +58,8 @@
    - 런북으로 나누는 기준은 문장 하나가 아니라 **다른 요청과 부딪히는 첫 잠금을 요청해 대기열에 들어간 때부터 커밋까지의 예상 누적 시간**이다. 잠금을 기다리는 동안에도 뒤에 온 요청이 그 뒤에 줄을 서기 때문이다. 예: `ALTER TABLE`이 잠금을 2.8초 기다린 뒤 8초 더 쥐고 커밋하면, 직후에 온 조회는 약 10.8초 막혀 `500`이 된다. 그래서 판단에는 잠금 대기 상한(3초)과 잠금을 얻은 뒤의 실행 시간을 더한다. 이것이 10초(요청의 문장 상한)를 넘을 것 같은 작업(큰 표의 `VALIDATE CONSTRAINT`, 인덱스 생성, backfill)은 앱 시작 마이그레이션에 넣지 않는다. 런북 단계(운영자 psql)로 나눠 배포 전에 실행한다. V6 머리말이 정한 나누기(`NOT VALID` 뒤 별도 `VALIDATE`, 별도 파일의 `CONCURRENTLY` 인덱스)와 같은 방향이다.
    - 트랜잭션 안의 마이그레이션이 상한을 넘으면 그 파일은 통째로 되돌아가고(PostgreSQL의 트랜잭션 DDL) 앱 시작이 실패한다. 트랜잭션 밖 문장은 되돌아가지 않으므로(끊긴 `CONCURRENTLY` 인덱스는 `INVALID`로 남는다), 10초를 넘을 수 있는 것은 처음부터 런북으로 한다.
    - 운영과 같은 경로(Flyway가 앱 풀로 마이그레이션)는 전용 테스트 컨텍스트 하나에서 확인한다. 이 컨텍스트만 PostgreSQL을 `@ServiceConnection(type = JdbcConnectionDetails.class)`로 등록해 Flyway 연결 정보(`FlywayContainerConnectionDetailsFactory`)를 만들지 않는다. 새 컨테이너에서 모든 마이그레이션이 두 상한 아래에서 돌고 끝나야 컨텍스트가 뜬다.
-   - 공통 `TestcontainersConfiguration`은 바꾸지 않는다. Flyway 12.4.0은 PostgreSQL 트랜잭션 잠금(기본값)에서 연결을 두 개 쓴다(`PostgreSQLDatabase.useSingleConnection()`이 `false`, `getMigrationConnection()`이 두 번째 연결을 연다). 공통 설정을 바꾸면 풀을 1개로 줄인 `ExternalAccountConnectTransactionIntegrationTest`가 시작하지 못한다(설계 리뷰 지적). 운영 풀(10개)에서는 시작 때 두 개를 잠깐 쓰므로 문제없다.
-   - 로컬 bootRun(Docker Compose)은 Compose 연결 정보가 Flyway에 따로 연결을 준다(`JdbcAdaptingFlywayConnectionDetailsFactory`). 개발용이라 그대로 두고, 로컬 마이그레이션에는 상한이 없다.
+   - 공통 `TestcontainersConfiguration`의 Flyway는 지금처럼 별도 연결을 쓰되, 그 연결 정보에 위 URL 파라미터를 붙여 같은 상한을 준다(PR 리뷰 P1. 붙이지 않으면 `migrate()` 전 검사가 모든 통합 테스트의 시작을 막는다). 앱 풀은 공통 설정으로 옮기지 않는다. Flyway 12.4.0은 PostgreSQL 트랜잭션 잠금(기본값)에서 연결을 두 개 쓴다(`PostgreSQLDatabase.useSingleConnection()`이 `false`, `getMigrationConnection()`이 두 번째 연결을 연다). 공통 설정을 바꾸면 풀을 1개로 줄인 `ExternalAccountConnectTransactionIntegrationTest`가 시작하지 못한다(설계 리뷰 지적). 운영 풀(10개)에서는 시작 때 두 개를 잠깐 쓰므로 문제없다.
+   - 로컬 bootRun(Docker Compose)은 Compose 연결 정보가 Flyway에 따로 연결을 준다(`JdbcAdaptingFlywayConnectionDetailsFactory`). `migrate()` 전 검사가 이 연결도 보므로, `backend/compose.yaml`의 postgres 서비스에 `org.springframework.boot.jdbc.parameters` 레이블로 같은 URL 파라미터를 붙인다. 로컬 마이그레이션도 상한을 받는다.
 
 5. **스케줄 작업도 같은 상한 아래에서 돈다.** 외부 계정 확인 작업은 아티스트마다 트랜잭션을 따로 열고, 실패한 아티스트를 확인 실패로 두고 다음 아티스트로 넘어간다(external_links/00). 이제 DB가 멈춰도 문장 하나는 10초, 응답 대기 하나는 30초로 묶인다. 이 둘은 문장별 상한이고 아티스트 한 명의 처리 기한이 아니다. 예: `deleteChannel()`은 한 트랜잭션에서 잠금, 계정 삭제, 감사 기록 저장을 따로 실행하므로 문장마다 10초 안에 끝나도 합은 10초를 넘을 수 있다. DB가 연속으로 실패할 때 작업을 멈추는 일은 이 누적 대기와 커넥션 대기를 함께 다뤄야 해 NSU-175로 넘긴다.
 
@@ -69,6 +70,7 @@
    - 실패 메시지는 한국어로 실제 값과 조건을 쓴다. 예: `DB 시간 상한이 설정과 다르다: socketTimeout은 30000ms여야 한다(현재 30000000ms)`.
    - 시작 때 DB에 한 번 접속한다. Flyway가 이미 시작 때 접속하므로 새 의존이 아니다.
    - **검증은 Flyway의 `migrate()`보다 먼저 끝난다.** `FlywayMigrationInitializer`도 `afterPropertiesSet()`에서 마이그레이션을 돌리므로 빈 순서만으로는 보장되지 않는다(설계 리뷰 2차 지적). 그래서 같은 설정 클래스가 `FlywayMigrationStrategy` 빈을 만들고, 이 빈이 검증을 인자로 받은 뒤 `flyway.migrate()`를 부른다. Spring Boot가 이 전략을 `FlywayMigrationInitializer`에 넣으므로 검증이 실패하면 마이그레이션은 한 문장도 돌지 않는다. 레포에는 다른 `FlywayMigrationStrategy`가 없다. Flyway를 끈 시드 jar에서는 `InitializingBean` 검증만 돈다.
+   - **이 전략은 `migrate()` 전에 Flyway의 DataSource(`flyway.getConfiguration().getDataSource()`)에서 연결을 빌려 같은 검사를 한 번 더 한다**(Decision 4, PR 리뷰 P1). 앱 풀 검증만으로는 Flyway가 다른 연결을 받은 경우를 막지 못한다. 앱 풀과 같은 객체인지 비교하는 방식은 쓰지 않는다. 테스트와 로컬 bootRun의 Flyway는 별도 연결이라 모두 막히고, 풀 1개 테스트 때문에 앱 풀로 옮길 수도 없다. 실제 연결 값을 보면 운영의 앱 풀과 상한을 붙인 별도 연결은 통과하고, 상한 없는 별도 연결만 막힌다.
 
 7. **이 순서와 값은 테스트로 고정한다**(테스트 기준). 문서만으로 지키지 않는다.
 
@@ -199,7 +201,9 @@
 | `backend/src/main/resources/config/database.properties` | 두 줄과 주석(이 ADR 링크, 순서 규칙) | 강석윤 님 파일 → PR 특이사항 |
 | `backend/src/main/java/com/nsu/capstone/global/config/DatabaseTimeoutValidation.java` | 새 파일. 시작 검증(Decision 6) | Lombok 권장 4개 |
 | `backend/src/test/resources/lombok-style-files.txt` | 위 새 파일 한 줄을 끝에 더한다 | 공유 파일. 다른 브랜치도 줄을 더하므로 merge 때 확인 |
-| 새 테스트 설정(전용 컨텍스트) | PostgreSQL을 `@ServiceConnection(type = JdbcConnectionDetails.class)`로 등록 | 공통 `TestcontainersConfiguration`은 바꾸지 않는다 |
+| 새 테스트 설정(전용 컨텍스트) | PostgreSQL을 `@ServiceConnection(type = JdbcConnectionDetails.class)`로 등록 | |
+| `backend/src/test/java/com/nsu/capstone/TestcontainersConfiguration.java` | Flyway 연결 정보에만 상한 URL 파라미터를 붙인다(Decision 4) | 강석윤 님 파일 → PR 특이사항. PR 리뷰 P1 |
+| `backend/compose.yaml` | postgres 서비스에 `org.springframework.boot.jdbc.parameters` 레이블(Decision 4) | 강석윤 님 파일 → PR 특이사항. PR 리뷰 P1 |
 | `backend/src/main/java/com/nsu/capstone/event/config/EventRegistrationProperties.java` | `db-timeout`이 1ms 이상 5초 이하가 아니면 시작 때 거절. 지금은 0.5ms가 통과해 `toMillis()`가 `0ms`(상한 해제)가 되고, 60초는 소켓 30초보다 길어 잠금 경합이 `503` 대신 연결 실패 `500`이 된다 | event/ 파일. 지휘 세션이 NSU-155에서 고치도록 정했다(2026-12-02). 127 브랜치는 이 파일을 고치지 않았고, PR 전에 충돌을 다시 확인한다 |
 | 새 테스트 | 아래 테스트 기준 | |
 | `docs/adr/external_links/00_external_account_links.md` | "일부러 고치지 않은 것" 표의 두 행을 이 ADR과 NSU-175로 잇는다 | |
@@ -232,7 +236,8 @@ public class DatabaseTimeoutValidation implements InitializingBean {
     /** 검증이 끝난 뒤에만 마이그레이션한다(Decision 6). */
     @Bean
     FlywayMigrationStrategy timeoutCheckedMigration() {
-        return Flyway::migrate; // 이 설정 빈이 afterPropertiesSet()을 마친 뒤에 만들어진다
+        // 이 설정 빈이 afterPropertiesSet()을 마친 뒤에 만들어진다. migrate() 전에 Flyway의 DataSource도 같은 기준으로 검사한다.
+        return flyway -> { verify(flyway.getConfiguration().getDataSource()); flyway.migrate(); };
     }
 }
 ```
@@ -252,9 +257,10 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 5. 경로별 `503`은 그대로다. 행사 등록·본인확인·외부 계정·프로필·일정의 기존 잠금 대기 테스트가 바뀌지 않고 통과한다. 기존 테스트 전체(런북 테스트, `@WebMvcTest` 슬라이스, 풀 1개인 `ExternalAccountConnectTransactionIntegrationTest` 포함)도 고치지 않고 통과한다. 웹 슬라이스는 일반 `@Component`를 검사하지 않아 시작 검증이 들어가지 않는다.
 6. 전용 컨텍스트에 잘못된 상한(예: `socketTimeout` 0)을 주면 시작이 실패하고, 그 DB에는 `flyway_schema_history`도 첫 마이그레이션의 표도 생기지 않는다.
 6-1. 전용 컨텍스트(Decision 4)에서 Flyway의 DataSource가 앱 DataSource와 같은 객체이고, 거기서 빌린 연결의 `statement_timeout`이 `10s`, `getNetworkTimeout()`이 `30000`이다. 새 컨테이너의 모든 마이그레이션이 이 연결로 끝난다. 공통 설정 파일에 `spring.flyway.url`·`user`를 더하면 이 테스트가 깨진다. Gradle `test` 작업은 `SPRING_FLYWAY_`로 시작하는 환경 변수를 테스트 JVM에 넘기지 않는다(`build.gradle`, 파일 검사로 고정). 그래서 그 변수가 있는 장비에서도 모든 테스트의 Flyway는 테스트 컨테이너만 본다. `{vendor}`가 든 `spring.flyway.locations`가 함께 있을 때 Spring Boot가 커스터마이저보다 먼저 외부 DB 메타데이터를 읽는 길도 이것으로 막힌다. 전용 설정의 `FlywayConfigurationCustomizer`(Flyway의 DataSource가 앱 풀이 아니면 `migrate()` 전에 거절, `FlywayOnApplicationPoolGuardTest`)는 Gradle 밖(IDE 직접 실행)을 위한 두 번째 막이고, 이때 `{vendor}` 조합은 막지 못한다. 접두어 필터라 `SPRING_APPLICATION_JSON` 같은 다른 표기는 거르지 않는다. 작업 디렉터리의 로컬 설정 파일(`config/*.properties` 등)에 `spring.flyway.url`을 둔 경우도 막지 않는다. 테스트의 Flyway가 외부 DB를 고를 수 있다는 지적이 세 번째(PR 대체 리뷰 2회)라, 더 막지 않고 이 경계로 둔다. 접속 정보는 환경 변수로만 넣는 레포 규칙(AGENTS.md)이 전제다. 속성을 빈 값으로 덮는 방식은 쓰지 않는다. Spring Boot 4.1.1은 URL이 `null`이 아니면 새 DataSource를 만든다.
+6-2. 운영 경로(테스트 전용 설정 없이 레포 설정과 앱 풀 검증만 있는 컨텍스트)에서 `spring.flyway.url`(상한 파라미터 없음)이나 `spring.flyway.user`로 Flyway에 별도 연결을 주면 시작이 실패하고, 그 DB에는 `flyway_schema_history`도 첫 마이그레이션의 표도 생기지 않는다. 같은 별도 연결에 상한 URL 파라미터를 붙이면 마이그레이션이 끝나고 시작한다(PR 리뷰 P1).
 7. 시작 검증(단위): `10s`·`30s`만 통과한다. 0, 문장 6초·소켓 12초(순서는 맞지만 다른 값), 소켓 30,000초(단위 착각)는 각각 실패한다. 실패 메시지는 실제 값과 기대 값을 담는다.
 8. 순서 검사(파일을 읽는 테스트)
-   1. `database.properties`의 `options`에서 `statement_timeout`을, `socketTimeout`을 읽어 Decision 2의 순서를 확인한다. `options` 안에 `statement_timeout` 지정이 둘 이상이면 실패한다(PostgreSQL은 마지막 값을 쓴다).
+   1. `database.properties`의 `options`에서 `statement_timeout`을, `socketTimeout`을 읽어 Decision 2의 순서를 확인한다. `options` 안에 `statement_timeout` 지정이 둘 이상이면 실패한다(PostgreSQL은 마지막 값을 쓴다). 읽은 두 값에 시작 검증의 `DatabaseTimeoutValidation.check(...)`도 적용해, `socketTimeout=30000`(ms로 착각)처럼 시작 때만 드러나던 단위 오타를 PR CI(`backend-lint`)에서 잡는다(PR 리뷰 P2).
    2. `src/main/java`, `src/main/resources/db/migration`, `docs/runbook`(`.md`·`.sql`)에서 `lock_timeout`을 정하는 문장(`SET LOCAL lock_timeout = '<값>'`)의 값은 모두 `MAX_LOCK_TIMEOUT`(5초) 이하다. 런북은 psql 세션 수준 `SET lock_timeout`도 받고 같은 범위로 검사한다. `CREATE INDEX CONCURRENTLY`는 트랜잭션 밖에서 돌아 `SET LOCAL`이 듣지 않기 때문이다.
    3. `src/main/java`와 마이그레이션에서(런북은 제외한다. 런북은 운영자 전용 psql 세션이고 15초를 넘는 작업을 맡는다) `statement_timeout`을 정하는 문장은 `SET LOCAL statement_timeout = '<값>'`만 있고, 값은 `socketTimeout`의 절반(15초) 이하다.
    4. `src/main/java`와 마이그레이션에(런북은 제외한다) 세션 수준 `SET statement_timeout`·`SET lock_timeout`(`LOCAL` 없음, `ALTER ... SET` 포함)과 `set_config(..., false)`가 없다. 세션 수준 설정은 풀 연결에 남아 그 연결을 받는 다음 요청에 걸린다.
@@ -291,15 +297,22 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 
 - 같은 종류의 반복: 2차의 행사 등록 위 끝은 1차의 "0 값" 지적과 같은 종류(경로별 상한 값의 범위)다. 하나씩 막지 않고, 경로별 상한 값은 모두 "1ms 이상, 잠금 대기 5초 이하·문장 15초 이하"를 한 규칙으로 두고, 설정으로 바뀌는 값은 바인딩 때, 코드·SQL에 적힌 값은 파일 검사로 강제한다.
 
+### PR 리뷰 반영 (강석윤 님, 2026-12-03)
+
+| 지적 | 판단 | 반영 |
+|---|---|---|
+| P1. Flyway가 `SPRING_FLYWAY_URL`·`USER`로 별도 연결을 받으면 운영 마이그레이션이 상한 없이 돈다. 테스트 전용 가드는 운영에 없다 | 맞다. Spring Boot는 별도 연결에 앱 풀의 Hikari 연결 속성을 넘기지 않는다. 이전에는 Consequences의 경계로 두었다 | `migrate()` 직전에 Flyway의 실제 연결을 시작 검증과 같은 기준으로 검사한다(Decision 4·6, 테스트 기준 6-2). 앱 풀인지 객체를 비교하는 방식은 테스트·로컬 Flyway가 별도 연결이고 풀 1개 테스트가 있어 쓰지 않았다. 테스트와 로컬 Compose 연결에는 같은 상한 URL 파라미터를 붙였다 |
+| P2. 파일 검사가 순서만 보고 고정값 10초·30초는 보지 않는다. 시작 검증 테스트는 PR CI 대상이 아니다 | 맞다. `socketTimeout=30000`이 파일 검사를 통과한다 | 파일 검사가 읽은 두 값에 `DatabaseTimeoutValidation.check(...)`를 적용한다(테스트 기준 8-1). 이 테스트는 `backend-lint`에서 돈다 |
+
 ## Consequences
 
 - 잠금이나 DB 장애로 멈춘 요청이 10초(문장)·30초(응답 대기) 안에 연결을 돌려준다. 테이블 하나의 잠금이 풀 전체를 오래 막지 못한다.
 - 지금까지 끝없이 기다리던 문장이 10초 뒤 `500`으로 끝난다. 데이터가 커져 10초를 넘는 정상 쿼리가 생기면 `500`과 ERROR 로그로 드러난다. 그 쿼리를 고치거나 이 ADR의 값을 다시 정한다.
 - 다시 재는 조건: 정상 경로에서 `57014` ERROR 로그가 나올 때, 잠금 대기 상한을 5초보다 길게 해야 할 때, 마이그레이션이 15초를 넘어야 할 때. 운영 DB의 문장 시간은 그때 `pg_stat_statements`나 `log_min_duration_statement`로 잰다.
 - 마이그레이션을 쓰는 사람은 Decision 4의 규칙을 지킨다(`SET LOCAL`만, 최대 15초, 그보다 긴 작업은 런북). 순서 검사 테스트가 어기면 실패한다.
-- 로컬 bootRun의 마이그레이션에는 상한이 없다(Docker Compose 연결). 테스트와 운영에는 있다.
+- 로컬 bootRun, 테스트, 운영의 마이그레이션이 모두 상한을 받는다. Flyway가 상한 없는 연결을 받으면 마이그레이션 전에 시작이 실패한다.
 - 런북(운영자 psql)의 문장에는 이 상한이 없다. 운영자가 직접 보고 끊는다. 런북은 이미 잠금 대기 5초를 건다.
-- 운영 배포 환경에 `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두면 Flyway가 상한 없는 별도 연결을 쓴다(`getMigrationDataSource`). 그때는 Decision 4를 다시 정한다. 레포의 배포 설정(`backend/deploy`)에는 nginx 설정만 있다.
+- 운영 배포 환경에 `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두면 Flyway가 별도 연결을 쓴다(`getMigrationDataSource`). 그 연결에 상한 URL 파라미터가 없으면 앱이 마이그레이션 전에 시작하지 않는다. 마이그레이션 전용 계정을 쓰려면 `SPRING_FLYWAY_URL`에 `options=-c%20statement_timeout%3D10s&socketTimeout=30`을 붙인다.
 - `event.registration.db-timeout`은 설정으로 바꿀 수 있는 값이라, 순서 검사 테스트는 레포의 값(기본 3초)만 본다. `EventRegistrationProperties`가 바인딩된 값을 1ms 이상 5초 이하로 시작 때 검증하므로, 환경별로 값을 바꿔도 같은 규칙이 걸린다.
 - 경로별 상한이 없는 문장도 전역 상한을 받는다. 예: 본인확인 저장소(`IdentityVerificationRepository`)는 확정 저장(`confirm`)에만 3초 상한을 걸고, `insertAttempt`·`findAttempt`·`close`·`findAccountStatus`·`findVerification`에는 걸지 않는다(NSU-177 backend-verify 지적, 기존 문제). 이 다섯 문장은 앱 DataSource의 `JdbcClient`를 쓰므로 이 결정 뒤 문장 10초·응답 대기 30초로 묶인다. 넘으면 그 서비스의 기존 예외 처리대로 끝난다. 경로별 3초 상한과 `503`을 더할지는 이 ADR의 범위 밖이다.
 - 마이그레이션 파일 전체의 잠금 보유 시간은 테스트로 강제하지 못한다. 운영 데이터 크기에 달려 있기 때문이다. 문장 하나는 DB가 15초로 끊고, 누적 시간은 Decision 4의 런북 분리 기준(V6 머리말의 행 수 확인과 같은 리뷰 규칙)으로 다룬다.
