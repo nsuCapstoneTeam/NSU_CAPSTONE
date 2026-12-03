@@ -33,6 +33,8 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -52,6 +54,9 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
     /** 매핑 버전이 검증되기 전이라 AI까지 가는 시험만 관문을 연다. */
     @MockitoSpyBean
     private MappingGate mappingGate;
+
+    @Autowired
+    private StringRedisTemplate redis;
 
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
@@ -113,9 +118,28 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(AI.requests()).hasSize(1);
     }
 
+    @Test
+    void refusesAnArtistWithoutSpendingTheRequestLimit() throws Exception {
+        User artist = artistWithProfile("노을밴드");
+
+        searchAs(artist, CHOSEN)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        assertThat(redis.hasKey(limitKey(artist))).isFalse();
+    }
+
+    private static String limitKey(User user) {
+        return "user-request-limit:INSTANT_RECOMMENDATION:" + user.getId();
+    }
+
     private ResultActions search(String body) throws Exception {
+        return searchAs(partner, body);
+    }
+
+    private ResultActions searchAs(User caller, String body) throws Exception {
         return mockMvc.perform(post("/api/v1/instant-recommendations")
-                .header("Authorization", bearer(partner))
+                .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
                 .content(body));
     }

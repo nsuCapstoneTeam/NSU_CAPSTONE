@@ -2,6 +2,7 @@ package com.nsu.capstone.recommendation.result;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,6 +15,7 @@ class InstantRecommendationController {
     private final Recommendations recommendations;
 
     @PostMapping("/api/v1/instant-recommendations")
+    @PreAuthorize("hasRole('EVENT_PARTNER')")
     public InstantRecommendationResponse searchInstant(@RequestBody InstantRecommendationRequest request) {
         return InstantRecommendationResponse.of(recommendations.search(request.toConditions()));
     }
