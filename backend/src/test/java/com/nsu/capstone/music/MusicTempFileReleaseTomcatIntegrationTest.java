@@ -15,6 +15,7 @@ import java.io.UncheckedIOException;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -30,6 +31,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.json.JsonMapper;
 
 /** 파싱 자리를 놓는 시점에 그 요청의 Tomcat 임시 파일이 남지 않는다(ADR music_upload/04 §5). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -38,6 +40,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
         properties = {
             "music.storage.enabled=true",
             "music.storage.bucket=nsu89-test",
+            "music.registry.provider=DEMO",
+            "music.registry.demo.registration-number=DEMO-C-2026-000001",
+            "music.registry.demo.classification=음악",
+            "music.registry.demo.title=봄비",
+            "music.registry.demo.holder-name=가상작곡가",
             "user-request-limit.budgets.music.capacity=1000",
             "user-request-limit.budgets.music.refill-every=PT1S"
         })
@@ -46,7 +53,11 @@ class MusicTempFileReleaseTomcatIntegrationTest extends EventIntegrationTestBase
     private static final Path LOCATION =
             Path.of(System.getProperty("java.io.tmpdir"), "nsu89-release-" + UUID.randomUUID());
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     private static final byte[] SONG = lameMp3("mpeg1-stereo-60s");
+
+    private static final byte[] PDF = HexFormat.of().parseHex("255044462d312e370a25e2e3cfd30a");
 
     @LocalServerPort
     int port;
@@ -102,6 +113,24 @@ class MusicTempFileReleaseTomcatIntegrationTest extends EventIntegrationTestBase
 
         assertThat(response.statusCode()).isEqualTo(201);
         // 같은 디렉터리를 보고 있음을 먼저 확인한다
+        assertThat(filesWhileStoring).isNotEmpty().allMatch(count -> count > 0);
+        assertThat(filesAtRelease).containsExactly(0L);
+    }
+
+    @Test
+    void 성공한_등록_정보_제출은_임시_파일을_지운_뒤에_파싱_자리를_놓는다() throws Exception {
+        String musicId = JSON.readTree(MusicRequests.upload(port, bearer(artist), validUpload(SONG))
+                        .body())
+                .path("musicId")
+                .asString();
+        filesAtRelease.clear();
+        List<Long> filesWhileStoring = new CopyOnWriteArrayList<>();
+        store.beforePut = () -> filesWhileStoring.add(temporaryFiles());
+
+        HttpResponse<String> response = MusicRequests.submitRegistration(
+                port, bearer(artist), musicId, MusicRequests.registration("DEMO-C-2026-000001", PDF));
+
+        assertThat(response.statusCode()).isEqualTo(200);
         assertThat(filesWhileStoring).isNotEmpty().allMatch(count -> count > 0);
         assertThat(filesAtRelease).containsExactly(0L);
     }

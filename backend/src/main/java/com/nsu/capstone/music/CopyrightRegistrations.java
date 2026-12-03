@@ -47,7 +47,9 @@ class CopyrightRegistrations {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
         MusicTable.OwnSong song = requireOwnSong(artistId, songId);
-        try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.COPYRIGHT_REGISTRATION_BUSY)) {
+        // 닫는 순서가 반대라, 임시 파일을 지운 뒤에 파싱 자리를 놓는다
+        try (MusicRequestSlots.Slot _ = slots.parseSlot(ErrorCode.COPYRIGHT_REGISTRATION_BUSY);
+                parts) {
             return receive(artistId, song, parts);
         }
     }
