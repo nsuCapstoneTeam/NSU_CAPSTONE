@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.scheduling.annotation.Scheduled;
 
 /** AI 음원 등록을 스스로 돌리는 배경 작업. 스케줄러 스레드는 점유만 하고 처리는 작업 스레드에 맡긴다(ADR music_upload/06 §5). */
 @Slf4j
@@ -67,6 +68,7 @@ class AudioRegistrationJob {
                 new ThreadPoolExecutor.AbortPolicy()));
     }
 
+    @Scheduled(fixedDelayString = "${music.ai-registration.tick}")
     void tick() {
         if (!enabled) {
             return;

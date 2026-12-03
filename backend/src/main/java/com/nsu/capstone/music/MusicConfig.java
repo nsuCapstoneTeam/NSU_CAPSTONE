@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
@@ -110,6 +111,113 @@ class MusicConfig {
                         properties.storage().enabled(), properties.writePermits(), pool.getMaximumPoolSize());
             }
         };
+    }
+
+    @Bean
+    RegistrationSendGate registrationSendGate(
+            JdbcClient jdbc, AiRegistrationProperties registration, MusicProperties properties) {
+        return new RegistrationSendGate(jdbc, registration.budgets(properties.writeWait()));
+    }
+
+    @Bean
+    AudioRegistrationTable audioRegistrationTable(
+            JdbcClient jdbc,
+            PlatformTransactionManager transactionManager,
+            RegistrationSendGate gate,
+            AiRegistrationProperties registration) {
+        return new AudioRegistrationTable(
+                jdbc,
+                transactionManager,
+                gate.eligibleSql(),
+                registration.maxInFlight(),
+                registration.lease(),
+                registration.backoff().base(),
+                registration.backoff().max());
+    }
+
+    @Bean
+    AudioEmbeddingClient audioEmbeddingClient(AiRegistrationProperties registration) {
+        return new HttpAudioEmbeddingClient(
+                registration.baseUrl(), timeouts(registration.register()), timeouts(registration.status()));
+    }
+
+    private static HttpAudioEmbeddingClient.Timeouts timeouts(AiRegistrationProperties.Http http) {
+        return new HttpAudioEmbeddingClient.Timeouts(http.connectTimeout(), http.readTimeout());
+    }
+
+    @Bean(destroyMethod = "stop")
+    RegistrationAlerts registrationAlerts(
+            OperatorAlertSender sender, AiRegistrationProperties registration, Clock clock) {
+        return new RegistrationAlerts(sender, registration.alertInterval(), clock);
+    }
+
+    @Bean
+    RevisionTransitions revisionTransitions(
+            MusicRequestSlots slots,
+            MusicTransactions transactions,
+            MusicTable table,
+            AudioRegistrationTable attempts,
+            MusicProperties properties,
+            AiRegistrationProperties registration) {
+        return new RevisionTransitions(
+                slots,
+                transactions,
+                table,
+                attempts,
+                properties.writeWait(),
+                registration.notifyActive().enabled());
+    }
+
+    /** NSU-205의 입력 거절 창구가 머지되면 이 본문을 창구 호출로 바꾼다(ADR music_upload/06 §2·§11). */
+    @Bean
+    InputRejections inputRejections(RevisionTransitions transitions) {
+        return new FailOnlyInputRejections(transitions);
+    }
+
+    @Bean
+    ActiveNotifier activeNotifier(
+            AiRegistrationProperties registration,
+            RegistrationSendGate gate,
+            AudioEmbeddingClient ai,
+            AudioRegistrationTable attempts,
+            RegistrationAlerts alerts) {
+        return new ActiveNotifier(registration.notifyActive().enabled(), gate, ai, attempts, alerts);
+    }
+
+    @Bean
+    AudioRegistrationRun audioRegistrationRun(
+            AiRegistrationProperties registration,
+            RegistrationSendGate gate,
+            AudioEmbeddingClient ai,
+            PrivateObjectStore store,
+            AudioRegistrationTable attempts,
+            RevisionTransitions transitions,
+            InputRejections rejections,
+            RegistrationAlerts alerts,
+            ActiveNotifier notifier) {
+        AttemptPolicy policy = new AttemptPolicy(
+                registration.resendWait(),
+                registration.processingPoll().interval(),
+                registration.processingPoll().max());
+        return new AudioRegistrationRun(policy, gate, ai, store, attempts, transitions, rejections, alerts, notifier);
+    }
+
+    @Bean(destroyMethod = "stop")
+    AudioRegistrationJob audioRegistrationJob(
+            AiRegistrationProperties registration,
+            AudioRegistrationTable attempts,
+            AudioRegistrationRun run,
+            RegistrationAlerts alerts,
+            ActiveNotifier notifier) {
+        return new AudioRegistrationJob(
+                registration.enabled(),
+                registration.maxInFlight(),
+                attempts,
+                run::process,
+                alerts,
+                registration.stuckAlertAfter(),
+                registration.stuckBatch(),
+                notifier);
     }
 
     private static HikariDataSource unwrapPool(DataSource dataSource) {
