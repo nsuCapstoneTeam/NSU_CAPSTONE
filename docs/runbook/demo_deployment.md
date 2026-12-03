@@ -35,7 +35,7 @@
 | N3 | `OAUTH_BINDING_COOKIE_SECURE=true`. OAuth redirect URI와 `OAUTH_FRONTEND_REDIRECT_URI`는 시연 서버 HTTPS 주소 | ADR 00 "공개 시작 조건" | NSU-151·152 | 제공자를 켰으면 `GET /api/v1/auth/oauth/authorization/{provider}`를 브라우저로 열고 제공자 로그인 뒤 돌아온 결과 주소가 시연 서버의 HTTPS 주소인지 본다. 서버 모드 화면에는 OAuth 가입·로그인이 없어(`startOAuth`가 `OAUTH_NOT_READY`) 가입·로그인 완료는 보지 않는다. 켜지 않았으면 해당 없음 | |
 | N4 | `/api/`는 `client_max_body_size 1m`, `client_body_timeout 10s`(권장). 업로드 두 경로만 별도 location에서 `37m`과 `proxy_read_timeout 150s`. 곡 저장은 S3에 올리느라 2분까지 걸릴 수 있어, nginx 기본 60초면 `504`로 끊긴 뒤에도 서버가 저장할 수 있다 | [backend README "요청 본문 크기 상한"](../../backend/README.md#요청-본문-크기-상한-nsu-174), NSU-89 설계 ADR `music_upload/04` §7.1·§12(미머지, 머지 뒤 다시 확인) | NSU-152 | 토큰 없이 35MiB 파일(요청 상한 36MiB 바로 아래)을 업로드 두 경로에 보내면 앱의 JSON `401`이 온다(nginx HTML `413`이 아니다. `1m`이 남았거나 `10m`처럼 낮게 잡은 설정은 여기서 걸린다). `401` 대신 연결 끊김이나 `502`가 오면 backend의 `server.tomcat.max-swallow-size`(NSU-89 설계 `40MB`, `music_upload/04` §11.2)가 배포됐는지도 본다. 두 location의 설정에 `proxy_read_timeout 150s`가 있다. 아직 실행해 보지 않았다 | |
 | N5 | 관문 A를 지나기 전에는 팀원만 가진 자격(VPN, 인증하는 터널이나 접근 프록시, 클라이언트 인증서 등)이 있는 기기만 접속한다. IP 주소나 네트워크 위치만으로 허용하지 않는다. 자격이 있는 발표자는 시연 서버의 HTTPS 호스트 이름으로 접속한다(포트 포워딩으로 주소가 `localhost`가 되면 OAuth redirect, `Secure` 쿠키, 본인확인 창의 동작이 달라질 수 있다). HTTP Basic 인증은 앱의 `Authorization: Bearer`와 같은 헤더를 써서 자격으로 쓰지 않는다. 선택한 방식은 [시연 대본](./demo_script.md)이 쓰는 모든 클라이언트(브라우저, 본인확인 창, 터미널의 `curl`)가 자격을 갖고 지나갈 수 있어야 한다. 한 번 연 서버를 다시 닫은 뒤에는 `/privacy` 주소 하나만 자격 없이 정적 페이지로 낼 수 있어야 한다(§3.5) | 이 문서 §1, [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 시작 조건" | NSU-151·152 | (1) 발표자와 같은 네트워크에 있는 자격 없는 기기가 시연 서버의 화면과 가입 API에 닿지 않는다. (2) 팀 밖 네트워크(예: 휴대폰 데이터)의 자격 없는 기기도 닿지 않는다. (3) 자격이 있는 발표자 기기는 시연 호스트 이름으로 화면을 연다. (4) 발표자 터미널에서 같은 호스트 이름의 보호된 API를 아무 값의 `Authorization: Bearer` 헤더와 함께 `curl`로 부르면, 접속 도구의 인증 화면이 아니라 앱의 JSON `401`이 온다. 12-12에 아직 팀만 접속하는 상태면 발표장 네트워크에서 다시 본다(§3.3) | |
-| N6 | NSU-80(관리자 아티스트 조회)이 배포에 들어가면: 관리자 API는 별도 포트로만 받는다. `ADMIN_SERVER_PORT`(없으면 관리자 API가 닫힌다), `ADMIN_SERVER_ADDRESS`(기본 `127.0.0.1`). 공개 포트와 같거나 범위를 벗어난 값이면 앱이 시작하지 않는다. nginx는 이 포트로 넘기지 않는다. 컨테이너에서 띄우면 주소를 `0.0.0.0`으로 두고, 컨테이너 포트는 호스트 루프백에만 게시한다 | NSU-129 댓글(2026-12-02), NSU-80 설계 ADR `admin_system/00`(미머지) | NSU-151·152 | 서버 밖에서 관리자 포트에 연결되지 않는다. 공개 포트로 온 `/api/admin/**`는 `404`다 | |
+| N6 | NSU-80(관리자 아티스트 조회)이 배포에 들어가면: 관리자 API는 별도 포트로만 받는다. `ADMIN_SERVER_PORT`(없으면 관리자 API가 닫힌다), `ADMIN_SERVER_ADDRESS`(기본 `127.0.0.1`). 공개 포트와 같거나 범위를 벗어난 값이면 앱이 시작하지 않는다. nginx는 이 포트로 넘기지 않는다. 컨테이너에서 띄우면 주소를 `0.0.0.0`으로 두고, 컨테이너 포트는 호스트 루프백에만 게시한다 | NSU-129 댓글(2026-12-02), [ADR admin_system/00](../adr/admin_system/00_admin_authentication_and_artist_view.md)(PR #322) | NSU-151·152 | 서버 밖에서 관리자 포트에 연결되지 않는다. 공개 포트로 온 `/api/admin/**`는 `404`다 | |
 | N7 | SSH는 공개키 인증만 쓰고 비밀번호 로그인을 끈다. 계정은 운영자마다 따로 두고 공유 계정으로 관리자 터널을 열지 않는다. 접속 기록(계정, 출발 IP, 접속·종료 시각)을 1년 이상 보관한다. 초기화와 보관의 관계는 NSU-203이 정한다. 접속 기록은 접속할 때와 끝낼 때 호스트 밖의 접근이 제한된 저장소에도 보낸다. 초기화 때 호스트에 다시 접속하지 않고 마지막 접속까지 사본에 담기 위해서다([초기화 runbook](./demo_reset.md) 4-2단계) | 같은 곳 | NSU-151 | 비밀번호 로그인이 거절된다. 접속 한 번의 기록에 네 값이 남고, 그 접속을 끝내면 호스트 밖 저장소에도 같은 기록이 있다 | |
 | N8 | backend의 API 문서 주소(`/v3/api-docs`, `/scalar`)는 서버 밖에서 열지 않는다. backend는 두 경로를 로그인 없이 연다 | [`SecurityConfig`](../../backend/src/main/java/com/nsu/capstone/identity/config/SecurityConfig.java)의 `shortcut` 주석("배포 설계(ADR-006) 때 막거나 끈다") | NSU-152 | 공개 전: N5 자격이 있는 팀 기기(서버 밖)에서 시연 호스트의 `/v3/api-docs`와 `/scalar`를 열면 API 명세가 나오지 않는다. 자격 없는 기기는 N5가 먼저 막아 이 확인이 되지 않는다 | |
 
@@ -78,6 +78,7 @@ D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 
 | S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). Resend는 시연 전용 계정을 쓰고 받는 메일(inbound)을 설정하지 않는다. 하루 할당량이 계정 단위이고 받은 메일도 세기 때문이다. **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도", [가입 계약 §1.2](../api/signup-terms-and-send-limits.md) | NSU-151 | Resend 계정에 다른 서비스의 발송과 받는 메일 설정이 없다. 팀 번호·팀 메일로 한 번씩 보낸다 | |
 | S10 | NSU-63(AI 추천 연동)이 배포에 들어가면: `RECOMMENDATION_AI_BASE_URL`(경로·쿼리 없는 `http`·`https` 주소). 기본값이 없어 비면 서버가 시작하지 않는다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지 뒤다. 즉시 추천(NSU-122)을 담은 배포도 같다(§4 "즉시 추천 배포 기준"). Backend는 1대로 띄운다(NSU-122의 동시 호출 상한이 프로세스 안 장치, `recommendation_generation/01` 미머지) | NSU-63 설계 ADR `recommendation_generation/00`(미머지) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
 | S11 | `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두지 않는다. 마이그레이션 전용 연결을 쓰려면 `SPRING_FLYWAY_URL`에 `options=-c%20statement_timeout%3D10s&socketTimeout=30`을 붙인다. 붙이지 않으면 앱이 마이그레이션 전에 시작하지 않는다(NSU-155, PR #316) | [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md) | NSU-151·152 | 설정 확인 | |
+| S12 | Access Token 서명 키 하나에는 수명 하나만 쓴다. `JWT_ACCESS_TOKEN_TTL`을 바꾸는 배포(되돌리는 배포 포함)는 같은 배포에서 `JWT_ACCESS_TOKEN_SECRET`도 새 값으로 바꾼다. 서버는 발급 때의 수명으로 만료 시각을 서명하고 뒤의 설정 변경을 따르지 않기 때문이다. 키를 바꾸면 이전 Access Token은 바로 `401`이다. Refresh Token은 Redis에 있어 재발급은 계속 된다 | `JwtAccessTokenService`, `JwtConfig`(HS256 키 하나). [초기화 runbook의 창구 탈퇴 순서](./demo_reset.md#창구로-받은-탈퇴-요청)가 이 요구에 기댄다 | NSU-151·152 | 수명을 바꾼 배포: 바꾸기 전에 받은 시험 Access Token이 배포 직후 `401`. 바꾸지 않은 배포는 앞 배포와 같은 값인지 본다 | |
 
 S2의 PortOne 조회는 시연 서버 안에서, 서버와 같은 환경 변수를 가진 `bash`로 한다. 아직 실행해 보지 않았다. 비밀 값을 명령 인수에 남기지 않는다.
 
@@ -214,31 +215,64 @@ SSOT `RIGHTS-161`의 중단 요구를 받으면 사람이 곡을 중단한다. �
 
 곡의 중단 시각 칸 `music.suspended_at`은 NSU-89의 마이그레이션이 만들고, 앱에서 이 칸을 쓰는 기능은 NSU-104다(NSU-89 설계 ADR `music_upload/04` §4, PR #323 미머지). 추천 후보, 다시 보기, 즉시 추천, AI 서버 전송은 중단 시각이 있는 곡을 빼도록 정해져 있다([추천 필수 조건 ADR](../adr/recommendation_eligibility/00_eligibility_rules.md), NSU-63·122·201 설계, 미머지). NSU-104 전에는 사람이 이 칸을 채운다. 아래 SQL은 배포한 마이그레이션의 칼럼 이름과 대조한 뒤 쓴다.
 
-1. 신고된 곡과 같은 파일의 곡 행을 찾는다.
+**입력값 확인.** 신고 내용은 믿을 수 없는 입력이다. 값은 SQL 문장에 붙여 넣지 않고 `\set` 변수로 넘긴다([외부 계정 삭제 runbook](./external_account_takedown.md)과 같은 방식).
+
+- 곡 id와 아티스트 id는 UUID(`8-4-4-4-12`자리, 영문자·숫자·`-`만)인지 눈으로 확인한 뒤 `\set` 줄에 붙인다. 이 확인은 건너뛰지 않는다.
+- `\set` 줄은 psql 슬래시 명령이라 값에 작은따옴표(`'`)나 역슬래시(`\`)가 있으면 뒤의 글자가 새 명령(셸 실행 `\!` 포함)이 될 수 있다. 하나라도 보이면 붙이지 않고 조회도 하지 않는다. `\set` 줄 끝에는 주석을 달지 않는다.
+- 2번의 아티스트 id는 1번 조회 결과에서 옮긴다. 신고에 적힌 값을 쓰지 않는다.
+- 신고에 곡 id가 없으면 담당자가 `SELECT id, artist_id, title, created_at FROM music WHERE deleted_at IS NULL ORDER BY created_at;`의 결과에서 찾는다. 신고의 글자는 SQL에 넣지 않는다.
+
+1. 신고된 곡과 같은 파일의 곡 행을 찾는다. 결과가 0행이면 그 id의 곡이 없는 것이므로 신고자에게 다시 묻는다.
 
    ```sql
+   \set ON_ERROR_STOP on
+   \set music_id '00000000-0000-0000-0000-000000000000'
+
    SELECT id, artist_id, suspended_at, deleted_at, encode(upload_sha256, 'hex') AS sha256
    FROM music
-   WHERE upload_sha256 = (SELECT upload_sha256 FROM music WHERE id = '<신고된 곡 id>');
+   WHERE upload_sha256 = (SELECT upload_sha256 FROM music WHERE id = (:'music_id')::uuid);
    ```
 
-2. 신고된 곡과 같은 아티스트의 같은 파일 행을 한 행씩 중단한다. 다른 아티스트의 행은 요구가 그 곡도 가리키는지 확인해, 가리키면 같은 방법으로 중단한다. 함께 중단하지 않는 것은 다른 아티스트의 같은 파일이 진짜 권리자의 것일 수 있기 때문이다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)). 잠금 순서는 곡 쓰기와 같다(`music_upload/04` §5).
+2. 신고된 곡과 같은 아티스트의 같은 파일 행을 한 행씩 중단한다. 다른 아티스트의 행은 요구가 그 곡도 가리키는지 확인해, 가리키면 같은 방법으로 중단한다. 함께 중단하지 않는 것은 다른 아티스트의 같은 파일이 진짜 권리자의 것일 수 있기 때문이다([music_upload/01](../adr/music_upload/01_music_rights_verification.md)). 잠금 순서와 잠금 키는 곡 쓰기와 같다(`music_upload/04` §5). 키의 아티스트 id를 `::uuid::text`로 바꾸는 것은 서버가 만드는 키와 같은 글자(소문자, 하이픈)로 맞추기 위해서다.
 
    ```sql
+   \set ON_ERROR_STOP on
+   \set music_id '00000000-0000-0000-0000-000000000000'
+   \set artist_id '00000000-0000-0000-0000-000000000000'
+
    BEGIN;
    SET LOCAL lock_timeout = '3s';
-   SELECT 1 FROM users WHERE id = '<artist_id>' FOR SHARE;
-   SELECT pg_advisory_xact_lock(hashtextextended('music:' || '<artist_id>', 0));
-   UPDATE music SET suspended_at = now() WHERE id = '<곡 id>' AND suspended_at IS NULL;
+   SELECT 1 FROM users WHERE id = (:'artist_id')::uuid FOR SHARE;
+   SELECT pg_advisory_xact_lock(hashtextextended('music:' || (:'artist_id')::uuid::text, 0));
+   UPDATE music SET suspended_at = now()
+   WHERE id = (:'music_id')::uuid AND artist_id = (:'artist_id')::uuid AND suspended_at IS NULL;
    COMMIT;
    ```
 
+   `COMMIT` 앞에 `UPDATE 1`이 보이면 곡 하나를 중단한 것이다. `UPDATE 0`이면 아무것도 바뀌지 않았다. 두 id가 1번 결과의 같은 줄에서 왔는지, 이미 중단된 행인지 1번 조회로 확인한다. 잠금을 3초 안에 얻지 못하면 오류로 끝나고 아무것도 바뀌지 않으므로 다시 실행한다.
+
 3. 1번 조회를 다시 실행해 중단한 행의 `suspended_at`이 찬 것을 본다.
-4. 곡 id, 파일 SHA-256, 신고를 받은 시각, 중단한 시각, 신고자와 아티스트에게 알린 시각을 기록한다. 알리는 일은 사람이 한다. 신고자 연락처가 들어가므로 기록은 저장소 밖의 접근이 제한된 곳에 둔다.
+4. 곡 id, 아티스트 id, 파일 SHA-256, 신고를 받은 시각, 중단한 시각, 신고자와 아티스트에게 알린 시각을 기록한다. 알리는 일은 사람이 한다. 신고자 연락처가 들어가므로 기록의 보관 장소와 파기는 [초기화 runbook "창구 요청 기록"](./demo_reset.md#창구-요청-기록)을 따른다.
+5. 반복 침해 계정을 정지한다(`RIGHTS-161` ⑤).
+   - 기준 수, 집계 기간, "중단 확정"의 뜻은 NSU-104가 정한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) "남은 결정" 1). 그 전의 시연 서버는 아래 임시값을 쓴다. 설계 세션이 정한 값이며 공개 전에 사람의 확인을 받는다.
+     - 확정: 올린 Artist가 재개를 요구하지 않겠다고 했거나, 알린 날부터 7일 안에 재개 요구가 없거나, 재개 요구에 신고자가 소송 제기를 알려 재개하지 않게 된 때다.
+     - 기준: **확정 1건이면 정지**한다. 집계 기간은 두지 않는다.
+   - 중단이 확정되면 4번 기록에 확정 시각을 더하고 그 아티스트의 확정 건수를 센다. 확정한 곡이 뒤에 정식 절차로 재개되면 건수에서 빼고, 그 건 때문에만 정지한 계정은 `ACTIVE`로 되돌린다.
+
+   ```sql
+   \set ON_ERROR_STOP on
+   \set artist_id '00000000-0000-0000-0000-000000000000'
+
+   UPDATE users SET status = 'SUSPENDED', updated_at = now()
+   WHERE id = (:'artist_id')::uuid AND role = 'ARTIST' AND status = 'ACTIVE';
+   ```
+
+   - `UPDATE 1`이면 정지했다. 정지한 계정의 곡은 추천 후보에서 모두 빠진다(추천 필수 조건의 계정 `ACTIVE`, NSU-201 설계의 판정 뷰도 같다). `UPDATE 0`이면 아티스트 계정이 아니거나 이미 `ACTIVE`가 아니다.
+   - 이미 발급한 Access Token은 수명이 끝날 때까지 인증을 통과한다.
 
 NSU-104 전까지 지키는 것과 남는 한계:
 
-- `suspended_at`은 정식 재개 절차([music_upload/01](../adr/music_upload/01_music_rights_verification.md)의 신고 대응 ④ 소명하면 재개)를 사람이 밟은 때에만 비운다.
+- `suspended_at`은 정식 재개 절차([music_upload/01](../adr/music_upload/01_music_rights_verification.md)의 신고 대응 ④ 소명하면 재개)를 사람이 밟은 때에만 비운다. 예외는 §4의 공개 전 확인에서 시험으로 넣은 중단과 정지다. 시험한 곡 id와 계정을 적어 두고, 확인 뒤 2번 SQL의 `UPDATE`를 `SET suspended_at = NULL`과 `suspended_at IS NOT NULL`로 바꿔 비우고, 정지한 시험 계정은 `ACTIVE`로 되돌린다.
 - 팀은 중단한 파일을 다시 올리지 않는다. (아티스트, 파일 SHA-256) 중단 기록 표는 NSU-104가 만들어서, 그 전의 서버는 곡을 지운 뒤의 재업로드도 막지 않는다. 다른 아티스트의 같은 파일은 NSU-104 뒤에도 서버가 막지 않는다(music_upload/01). 시연 서버에 올릴 수 있는 계정은 팀 계정뿐이라(NSU-158) 팀이 다른 시연 계정으로도 올리지 않는다.
 - 이 절차는 이미 발급한 재생 주소를 끊지 못한다. 권리 신고로 중단한 곡은 발급한 주소도 바로 쓸 수 없어야 한다([API 02](../api/02_recommendation_trust_and_new_artist.md) §2.5, 2026-11-05 결정). 그래서 재생(NSU-87)이 배포에 들어가면 그 방법이 있어야 외부에 연다(§4).
 - 곡 조회·재생 API는 2026-12-03 `main`과 PR #323에 없다. 배포에 곡 목록이나 다른 재생 경로가 생기면 그 경로가 중단된 곡을 빼는지 본다.
@@ -252,7 +286,7 @@ NSU-104 전까지 지키는 것과 남는 한계:
 | 공개 쓰기 차단 | NSU-158 | Todo |
 | OAuth `state`를 시작 브라우저에 묶기 | NSU-142, 배포 설정 N1~N3 | 구현 머지, 배포 확인 전 |
 | 발송 한도, 세션 생성·OAuth·로그인 요청 제한, 80% 알림 | NSU-123, 설정 S6 | 구현 머지, 배포 확인 전 |
-| 본인확인 요청 제한 | NSU-105(NSU-177이 장치를 옮기는 중) | 구현 머지, 배포 확인 전 |
+| 본인확인 요청 제한 | NSU-105, NSU-177(PR #320) | 구현 머지, 배포 확인 전 |
 | Redis `maxmemory`·`noeviction`, 영속화 끔, 접근 통제 | D1·D3 | 확인 전 |
 | 신뢰 프록시의 클라이언트 IP, 직접 접근 차단, OAuth HTTPS redirect | N2·N3 | 확인 전 |
 | 서버 로그에 OAuth `code`·`state`·결과 코드, 입력값, 비밀 값이 남지 않음([logging ADR](../adr/logging/00_structured_logs_and_request_id.md) Decision 9) | NSU-151·152, 설정 L1~L4 | 확인 전 |
@@ -260,7 +294,7 @@ NSU-104 전까지 지키는 것과 남는 한계:
 | 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구는 NSU-129, 가입 화면은 이성범 님(NSU-129 요청) | 설계([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)), 화면 미구현(§3.1) |
 | 열람·정정·삭제 요청 창구(처리방침) | 문구와 처리는 NSU-129, 화면은 이성범 님 | 초안(ADR demo_environment/00 부록 B), 화면 미구현. 창구 메일 `<처리방침 창구 메일>`은 결정 대기. 자리표시자 확인은 F3 |
 | 초기화 날짜 | NSU-129 | 규칙은 정했다(§3.5). 평가 일정이 미정이라 `<초기화 날짜>`를 아직 못 채운다. 채워야 열 수 있다 |
-| [초기화 runbook](./demo_reset.md) | NSU-129 | 초안. 공개 전에 그 문서의 "공개 전에 해 둘 것"(삭제 요청 한 건을 지우는 절차, AI 서버의 삭제 방법과 실행자 포함)을 채운다 |
+| [초기화 runbook](./demo_reset.md) | NSU-129 | 초안. 공개 전에 그 문서의 "공개 전에 해 둘 것"(삭제 요청 한 건을 지우는 절차, AI 서버의 삭제 방법과 실행자, 창구 요청 기록을 둘 곳 포함)을 채운다 |
 | 시연 환경 배너 | 이성범 님(NSU-129 요청) | 설계(ADR demo_environment/00 5번), 미구현. 배너에 이 서버의 곡이 AI 생성 시연 음원이라는 문장을 더한다 |
 | 저장한 프로필은 만든 계정에서만 보인다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 8절). 처리방침 9번이 이것을 전제한다 | 이성범 님(NSU-129 요청) | 미반영(2026-12-03 `main`의 `displayName`은 역할이 같으면 앞 계정의 이름을 쓴다). 확인: 배포 후보의 한 브라우저에서 A 계정이 프로필을 고치고 로그아웃한 뒤 게시판에 새 글을 쓰고, 같은 역할의 B 계정으로 로그인한다. 새 글의 작성자와 B의 표시 이름·프로필 입력에 A의 값이 없다 |
 | 처리방침 7번의 철회 방법이 실제와 같음: AI 추천 스위치 화면이 배포됐거나, 7번의 스위치 문장을 창구 요청 철회로 바꾼 화면이 배포됐다 | 이성범 님(스위치 화면은 NSU-201 요청) | 스위치 화면 미구현(§3의 화면 대안) |
@@ -268,7 +302,8 @@ NSU-104 전까지 지키는 것과 남는 한계:
 | 검색창 즉시 추천의 배포(곡이 실제로 나옴)와 요청 제한 | NSU-122(화면 NSU-126: 이성범 님에게 12-10 기한으로 요청, 2026-12-03 사용자 지시·지휘 세션 전달), 아래 "즉시 추천의 배포 기준" | 공개 필수(2026-12-03 사용자 결정). 설계 승인(미머지), 구현 전 |
 | 추천 생성 API의 사용자 잠금. 즉시 추천을 담은 배포에 행사 추천 생성 API가 함께 들어간다(S10) | NSU-88 | 설계 승인, 미머지. 배포 커밋에 잠금이 있어야 한다 |
 | 탈퇴를 마친 계정의 기존 Access Token으로 API를 쓰지 못한다. 탈퇴 API(NSU-167)가 배포에 들어가면 그 차단 검사([authentication/02](../adr/authentication/02_account_withdrawal.md) D3)가 같은 배포에 있다. 들어가지 않으면 창구 탈퇴를 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)로 처리한다 | NSU-167, 창구 처리는 NSU-129 | NSU-167 진행 중, 미머지. 확인: 배포 후보에서 시험 EVENT_PARTNER 계정의 토큰을 미리 받아 두고 그 계정을 탈퇴 처리한다. 처리를 마친 직후 그 토큰의 즉시 추천 요청이 `401`이다. 창구 순서면 1단계 직후 로그인과 토큰 재발급이 거절되는 것도 본다 |
-| 곡 권리 중단 요구를 받을 담당자·연락처의 서비스 공지(SSOT `RIGHTS-161`) | 담당 결정 필요, 화면은 이성범 님 | 미정. 요구를 받은 뒤의 처리는 §3.6. 확인: 배포 후보의 즉시 추천 결과에 나온 시험 곡을 §3.6으로 중단하면 결과에서 빠지고, 그 계정의 AI 추천을 껐다 켜도 돌아오지 않는다. 확인 뒤 시험 중단은 푼다 |
+| 곡 권리 중단 요구를 받을 담당자·연락처의 서비스 공지(SSOT `RIGHTS-161`) | 담당 결정 필요, 화면은 이성범 님 | 미정. 요구를 받은 뒤의 처리는 §3.6. 확인: 배포 후보에서 같은 추천 곡 아티스트의 곡 두 개(A5, 모자라면 하나 더 올린다)가 즉시 추천 결과에 함께 나오게 한 뒤 그중 하나를 §3.6으로 중단한다. 중단한 곡만 빠지고 다른 곡은 남는다. 그 계정의 AI 추천을 껐다 켠 뒤에도 같다. 확인 뒤 시험 중단은 푼다(§3.6의 시험 예외) |
+| 반복 침해 계정 정지(SSOT `RIGHTS-161` ⑤, §3.6 5번) | NSU-129. 기준 수와 확정의 뜻은 NSU-104 | §3.6 5번의 임시값(확정의 뜻, 1건이면 정지)을 사람이 확인하기 전. 확인: 배포 후보에서 시험 아티스트 계정을 §3.6 5번 SQL로 정지하면 그 계정의 곡이 모두 즉시 추천 결과에서 빠진다. 확인 뒤 `ACTIVE`로 되돌린다 |
 | 재생(NSU-87)이 배포에 들어가면, 권리 신고로 중단한 곡은 이미 발급한 재생 주소로도 음원을 받을 수 없다([API 02](../api/02_recommendation_trust_and_new_artist.md) §2.5). §3.6의 SQL만으로는 채우지 못한다 | NSU-87·NSU-104, 확인은 NSU-129 | 2026-12-03 `main`에 재생이 없다. 배포에 재생이 없으면 해당 없음 |
 | AI 생성 음원 예외의 팀 의견 확인(3단계 업로드, 추천 곡) | NSU-129 | 2026-12-03 사용자 결정: 공개해도 AI 생성 시연 음원을 유지하고 다른 의견이 있는지 `#dev`에서 받는다. 추천에 나올 곡도 AI 생성 시연 음원으로 채운다(11:47). 의견 기한(12-05), 기한까지 반대가 없으면 확정하는 방식, 추천 곡까지 함께 의견을 받는 것은 지휘·설계 세션이 정했다. 반대가 있으면 다시 정한다. 확정을 [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#3단계에서-a는-ai-생성-시연-음원을-일반-업로드로-올린다)에 적으면 채워진다 |
 
