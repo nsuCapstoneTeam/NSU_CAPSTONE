@@ -170,7 +170,8 @@ public final class DemoMusicSeed {
                     UploadDecision decision = policy.decide(
                             table.findLiveUpload(artist, sha256).map(MusicTable.LiveUpload::upload),
                             suspensions.isRecorded(artistId, sha256),
-                            table.isRejectedUpload(artist, sha256),
+                            table.isRejectedUpload(
+                                    artist, sha256, properties.aiRejection().period()),
                             table.countLiveSongs(artist),
                             new UploadFingerprint(title, null, List.of()),
                             content);

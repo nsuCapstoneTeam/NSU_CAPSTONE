@@ -57,7 +57,8 @@ import tools.jackson.databind.json.JsonMapper;
         properties = {
             "music.storage.enabled=true",
             "music.storage.bucket=nsu89-test",
-            "music.ai-rejection.delete-enabled=true"
+            "music.ai-rejection.delete-enabled=true",
+            "music.ai-rejection.period=P2D"
         })
 class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
@@ -347,6 +348,15 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
                 .isEqualTo(1L);
+    }
+
+    @Test
+    void 설정한_거절_기간이_지나면_AI가_거절한_파일도_다시_올릴_수_있다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        // 이 테스트의 거절 기간은 2일이다. 기본값 7일로 판정하면 아직 막힌다
+        jdbcTemplate.update("UPDATE music SET deleted_at = now() - interval '2 days 1 minute'");
+
+        assertThat(upload(artist, validUpload(SONG)).statusCode()).isEqualTo(201);
     }
 
     @Test

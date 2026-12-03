@@ -188,6 +188,7 @@ class MusicConfig {
                 clock,
                 properties.writeWait(),
                 properties.storage().enabled(),
-                slots);
+                slots,
+                properties.aiRejection().period());
     }
 }

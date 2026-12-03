@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.music.domain.RightsBasis;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -81,17 +82,19 @@ class MusicTable {
                 .isPresent();
     }
 
-    /** AI가 입력을 거절해 지운 이 아티스트의 곡에서, 거절한 파일이 이 파일인지 */
-    boolean isRejectedUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256) {
+    /** AI가 입력을 거절해 거절 기간 안에 지운 이 아티스트의 곡에서, 거절한 파일이 이 파일인지 */
+    boolean isRejectedUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256, Duration period) {
         return jdbc.sql("""
                         SELECT EXISTS (
                             SELECT 1 FROM music_audio_revisions r
                             JOIN music m ON m.id = r.music_id
                             WHERE r.artist_id = :artistId AND r.sha256 = :sha256 AND r.processing_status = 'FAILED'
-                                AND m.deleted_reason = 'AI_INPUT_REJECTED')
+                                AND m.deleted_reason = 'AI_INPUT_REJECTED'
+                                AND m.deleted_at > now() - CAST(:period AS interval))
                         """)
                 .param("artistId", artist.getArtistId())
                 .param("sha256", bytes(sha256))
+                .param("period", period.toMillis() + " milliseconds")
                 .query(Boolean.class)
                 .single();
     }
