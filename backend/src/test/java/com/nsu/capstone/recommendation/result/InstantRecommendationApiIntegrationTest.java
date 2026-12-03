@@ -44,6 +44,7 @@ import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -165,33 +166,11 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void refusesASecondSearchOfTheSameAccountWhileTheFirstIsWaitingForTheAi() throws Exception {
-        UUID musicId = song(artistWithProfile("노을밴드"), "첫 곡");
-        openTheMappingGate();
-        CountDownLatch aiAsked = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        String body = ranking(Map.entry(musicId, 90.0));
-        AI.reply(exchange -> {
-            aiAsked.countDown();
-            release.await(5, TimeUnit.SECONDS);
-            FakeAiServer.write(exchange, 200, body);
-        });
-
-        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
-            Future<Integer> first = requests.submit(
-                    () -> search(CHOSEN).andReturn().getResponse().getStatus());
-            assertThat(aiAsked.await(10, TimeUnit.SECONDS)).isTrue();
-            try {
-                search(CHOSEN)
-                        .andExpect(status().isTooManyRequests())
-                        .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
-                        .andExpect(header().string("Retry-After", "1"));
-            } finally {
-                release.countDown();
-            }
-            assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo(200);
-        }
-        assertThat(AI.requests()).hasSize(1);
+    void refusesASecondSearchOfTheSameAccountWhileTheFirstIsWaitingForTheAi() throws Throwable {
+        whileAFirstSearchWaitsForTheAi(() -> search(CHOSEN)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"))
+                .andExpect(header().string("Retry-After", "1")));
     }
 
     @Test
@@ -414,10 +393,18 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void refusesAnotherAccountWithoutCallingTheAiWhenTheServerIsSearchingAtItsLimit() throws Exception {
+    void refusesAnotherAccountWithoutCallingTheAiWhenTheServerIsSearchingAtItsLimit() throws Throwable {
+        User otherPartner = newUser(UserRole.EVENT_PARTNER, "other-partner@example.com");
+
+        whileAFirstSearchWaitsForTheAi(() -> searchAs(otherPartner, CHOSEN)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE")));
+    }
+
+    /** 첫 검색을 AI 응답 대기에 붙잡아 둔 채 다른 요청을 보낸다. 풀어 주면 첫 검색은 성공하고 AI 호출은 그 한 번뿐이어야 한다. */
+    private void whileAFirstSearchWaitsForTheAi(Executable otherRequest) throws Throwable {
         UUID musicId = song(artistWithProfile("노을밴드"), "첫 곡");
         openTheMappingGate();
-        User otherPartner = newUser(UserRole.EVENT_PARTNER, "other-partner@example.com");
         CountDownLatch aiAsked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         String body = ranking(Map.entry(musicId, 90.0));
@@ -432,9 +419,7 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
                     () -> search(CHOSEN).andReturn().getResponse().getStatus());
             assertThat(aiAsked.await(10, TimeUnit.SECONDS)).isTrue();
             try {
-                searchAs(otherPartner, CHOSEN)
-                        .andExpect(status().isServiceUnavailable())
-                        .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+                otherRequest.execute();
             } finally {
                 release.countDown();
             }
