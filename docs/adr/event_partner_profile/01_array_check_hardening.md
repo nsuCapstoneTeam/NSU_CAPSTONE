@@ -10,10 +10,10 @@
 
 새 Flyway 마이그레이션 하나로 `event_partner_profiles`의 배열 `CHECK`를 보강한다. 앱 코드와 공개 API는 바꾸지 않는다.
 
-1. **지역 `CHECK` 교체**: `ck_event_partner_profiles_region_codes`를 같은 이름으로 다시 만든다. V7의 조건에 아래 두 조건을 더해 V11의 `ck_artist_profiles_region_codes`와 같은 식으로 맞춘다.
+1. **지역 `CHECK` 교체**: `ck_event_partner_profiles_region_codes`를 같은 이름으로 다시 만든다. V7의 조건에 아래 두 조건을 더해 V11의 `ck_artist_profiles_region_codes`와 같은 조건을 갖춘다.
    - `COALESCE(array_lower(region_codes, 1), 1) = 1`: 하한이 1이 아닌 배열(`'[0:1]={11,26}'`)을 거절한다.
    - `array_position(region_codes, NULL) IS NULL`: `null` 원소가 있는 배열(`ARRAY['11,26', NULL]`)을 거절한다.
-   - 조건 순서도 V11과 같다. 차원 검사가 `array_position`보다 앞에 있어야 한다. `array_position`은 다차원 배열에서 `0A000` 오류를 내기 때문이다.
+   - 차원 검사는 `CASE`로 먼저 평가한다. 1차원(또는 빈 배열)이면 나머지 조건을 `THEN` 분기에서 보고, 아니면 `FALSE`를 돌려준다. `array_position`은 다차원 배열에서 `0A000` 오류를 내고, PostgreSQL은 `AND`로 이은 조건의 평가 순서를 보장하지 않기 때문이다(문서 4.2.14 Expression Evaluation Rules). 그래서 2차원 배열은 언제나 `23514`로 거절된다. V11은 `AND`로 이은 식 그대로다(Consequences).
 2. **행사 종류 중복 `CHECK` 추가**: 새 제약 `ck_event_partner_profiles_event_types_distinct`가 하한 1과 원소끼리 서로 다름을 본다. 허용 값·개수·차원을 보는 V7의 `ck_event_partner_profiles_event_types`는 그대로 둔다.
 3. **한 문장, 바로 검증**: `SET LOCAL lock_timeout = '3s'` 뒤 `ALTER TABLE` 한 문장으로 지역 `CHECK`를 지우고 다시 만들며 중복 `CHECK`를 더한다. `NOT VALID`는 쓰지 않는다. 기존 행은 이 문장 안에서 한 번 훑어 검사한다.
 4. **기존 행은 고치지 않는다**: 새 조건을 어기는 행이 있으면 마이그레이션이 실패하고 아무것도 바뀌지 않는다. 데이터가 있는 DB(시연 서버 등)에 배포하기 전에 확인 쿼리(Consequences)로 어기는 행이 없는지 본다.
@@ -26,13 +26,16 @@ SET LOCAL lock_timeout = '3s';
 ALTER TABLE event_partner_profiles
     DROP CONSTRAINT ck_event_partner_profiles_region_codes,
     ADD CONSTRAINT ck_event_partner_profiles_region_codes CHECK (
-        COALESCE(array_ndims(region_codes), 1) = 1
-        AND COALESCE(array_lower(region_codes, 1), 1) = 1
-        AND cardinality(region_codes) <= 3
-        AND array_position(region_codes, NULL) IS NULL
-        AND array_to_string(region_codes, ',') ~ '^(([0-9]{2}|[0-9]{5})(,([0-9]{2}|[0-9]{5}))*)?$'
-        AND cardinality(string_to_array(array_to_string(region_codes, ','), ','))
-            = cardinality(region_codes)
+        CASE
+            WHEN COALESCE(array_ndims(region_codes), 1) = 1 THEN
+                COALESCE(array_lower(region_codes, 1), 1) = 1
+                AND cardinality(region_codes) <= 3
+                AND array_position(region_codes, NULL) IS NULL
+                AND array_to_string(region_codes, ',') ~ '^(([0-9]{2}|[0-9]{5})(,([0-9]{2}|[0-9]{5}))*)?$'
+                AND cardinality(string_to_array(array_to_string(region_codes, ','), ','))
+                    = cardinality(region_codes)
+            ELSE FALSE
+        END
     ),
     ADD CONSTRAINT ck_event_partner_profiles_event_types_distinct CHECK (
         COALESCE(array_lower(event_types, 1), 1) = 1
@@ -171,7 +174,8 @@ PostgreSQL 18.6 일회용 컨테이너(`pgvector/pgvector:0.8.6-pg18`, 테스트
   - ADR 00이 버린 "기동마다 점검하는 콜백"과는 다르다. 그 콜백은 어긋난 한 행 때문에 이전 버전으로 되돌려도 기동하지 못한다. 이 마이그레이션은 한 번만 돌고, 실패해도 자기 변경을 남기지 않는다.
 - **행사 종류 값을 더하는 마이그레이션**: 허용 값 `CHECK`(`ck_event_partner_profiles_event_types`)만 `DROP` + `ADD`로 바꾼다. 중복 `CHECK`는 값과 무관해 그대로 둔다. ADR 00 Consequences의 "두 `CHECK`를 같은 마이그레이션에서 고친다"는 `ck_events_event_type`과 이 허용 값 `CHECK`를 말한다.
 - **개수 상한과의 묶임**: 중복 `CHECK`는 원소 3개까지를 쌍으로 비교한다. 상한(허용 값 `CHECK`의 `cardinality(event_types) <= 3`)을 올리는 마이그레이션은 중복 `CHECK`도 함께 바꾼다. V14의 `ck_events_genres_distinct`도 같다.
-- **받아들인 위험: 조건의 평가 순서**. PostgreSQL 문서는 `AND`로 이은 조건의 평가 순서를 보장하지 않는다. 지금은 적힌 순서대로 평가되어, 2차원 배열은 `array_position`(다차원 배열이면 `0A000`)에 닿기 전에 거절된다. V11도 같은 식이다. 순서가 바뀌면 2차원 배열을 넣는 스키마 테스트가 `23514` 대신 `0A000`을 받아 실패하므로, PostgreSQL을 올릴 때 드러난다.
+- **조건의 평가 순서(`CASE`)**: PostgreSQL 문서는 `AND`로 이은 조건의 평가 순서를 보장하지 않고, 순서를 정해야 하면 `CASE`를 쓰라고 한다. 그래서 지역 `CHECK`는 차원 검사를 `CASE`의 조건에 두고 `array_position`을 `THEN` 분기에 둔다(PR #318 강석윤 님 리뷰 반영, 2026-12-03). `CASE`도 상수 식은 계획 단계에서 미리 계산할 수 있지만, 이 분기의 식은 모두 열 값을 읽으므로 해당하지 않는다. 스키마 테스트는 2차원 배열이 SQLSTATE `23514`와 이 제약 이름으로 거절되는지, 제약 정의에서 `array_position`이 `CASE`의 차원 검사 뒤 분기에 있는지 확인한다(05 §6).
+  - V11 `ck_artist_profiles_region_codes`는 `AND`로 이은 식 그대로 둔다. 이 이슈의 범위(이 표의 배열 `CHECK`) 밖이고, 지금 PostgreSQL 18.6에서는 적힌 순서대로 평가되어 2차원 배열을 `23514`로 거절한다. 순서가 바뀌면 아티스트 프로필의 2차원 배열 스키마 테스트가 실패해 드러난다. 같은 `CASE`로 바꿀지는 후속 이슈로 정한다.
 - **거절 이유 확인**: `VARCHAR(5)`를 넘는 값의 `22001`도 Spring에서 같은 `DataIntegrityViolationException`이 된다. 그래서 새로 더하는 거절 테스트는 거절한 제약 이름까지 확인한다(05 §6).
 - **V15 롤백 테스트(구현 범위)**: `IdentityVerificationRollbackIntegrationTest`는 DB를 최신 버전까지 올린 뒤, 이전 앱을 흉내 내려고 V15 파일만 뺀다. V15 뒤에 파일이 생기면 이전 앱에도 V15보다 높은 버전이 남고, Flyway는 빠진 V15를 `Missing`으로 보아 기본 무시 패턴(`*:future`)으로도 검증을 통과하지 못한다. 이전 앱의 파일을 V14 이하만 두게 고친다. DB도 V15까지만 올리고, 무시 패턴을 끈 검증이 V15 때문에 실패하는지 확인한다(DB를 최신까지 올리면 뒤 버전 때문에도 실패해 V15 경계를 증명하지 못한다). 그러면 뒤에 버전이 더해져도 같은 롤백 경계를 검증한다. PR #301(NSU-128, V16)이 파일 필터를 같은 방식(`version(f) < 15`)으로 이미 고친다. DB를 V15에서 멈추는 수정은 이 PR에만 있으므로, 뒤에 머지되는 쪽이 병합할 때 이 수정을 남긴다. 그 PR이 먼저 머지되면 main을 병합해 따르고, 아니면 이 PR이 같은 수정을 넣는다. 어느 쪽이든 구현 세션은 이 테스트를 새 마이그레이션과 함께 돌린다.
 - **개편 마이그레이션 테스트**: `ProfileRegionMigrationIntegrationTest`는 V11 뒤의 버전마다 정규형 행을 넣고 한 버전씩 적용하므로 이 마이그레이션도 거친다. 그 시드(행사 종류는 빈 배열, 지역은 정규형)는 새 조건을 만족한다.
@@ -187,7 +191,7 @@ PostgreSQL 18.6 일회용 컨테이너(`pgvector/pgvector:0.8.6-pg18`, 테스트
 
 ## Reused
 
-- V11 `ck_artist_profiles_region_codes`의 식(조건과 순서 그대로)
+- V11 `ck_artist_profiles_region_codes`의 조건(차원 검사만 `CASE`로 감쌌다)
 - V14 `ck_events_genres_distinct`의 하한 검사와 쌍 비교. 허용 값 `CHECK`와 따로 두는 나눔도 같다
 - V6~V15의 `SET LOCAL lock_timeout = '3s'`
 - 마이그레이션 테스트의 모양: `EventMusicConditionsMigrationIntegrationTest`(설명으로 버전 찾기, 같은 컨테이너의 별도 데이터베이스, `lock timeout`까지 걸린 시간 측정, 실패 뒤 `flyway_schema_history` 확인)
@@ -201,5 +205,5 @@ PostgreSQL 18.6 일회용 컨테이너(`pgvector/pgvector:0.8.6-pg18`, 테스트
 - **뜻이 같은 정리만 하는 UPDATE(V14 방식)**, **`NOT VALID`로 새 행만 막기**: Rationale 3.
 - **`null` 원소까지 자동으로 고침**: `'11,26'`이 두 코드를 뜻하는지 오타인지 알 수 없다. 나눈 결과가 지역 목록과 정규형을 만족한다는 보장도 없다.
 - **지역 하한·`null` 검사를 별도 제약으로**: 지역 `CHECK`에는 값 목록이 없어, 값을 더하는 마이그레이션이 이 제약을 바꿀 일이 없다. V11처럼 한 제약에 두는 편이 읽기 쉽다.
-- **`CASE`로 평가 순서 고정**: V11과 식 모양이 달라진다. 순서가 바뀌면 테스트가 잡는다(Consequences).
+- **`AND` 순서에 맡김(V11과 같은 식 모양)**: 처음에는 V11과 모양을 맞추려고 골랐다. PostgreSQL이 평가 순서를 보장하지 않아, 순서가 바뀌면 2차원 배열이 `23514` 대신 `0A000`으로 실패할 수 있다. PR #318 리뷰에서 `CASE`로 바꿨다(Consequences).
 - **지역 정규형을 `CHECK`로**: Rationale 4.
