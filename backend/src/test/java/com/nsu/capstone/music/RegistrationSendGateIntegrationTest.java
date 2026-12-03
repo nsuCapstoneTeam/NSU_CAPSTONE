@@ -117,6 +117,15 @@ class RegistrationSendGateIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 점유가_만료되면_토큰이_그대로여도_AI_처리_중_기한을_늘리지_않는다() {
+        setAttempt("lease_until = now() - interval '1 second'");
+
+        gate().holdBusy(claimed);
+
+        assertThat(busyUntil()).isNull();
+    }
+
+    @Test
     void 확인_문장이_실패하면_허락하지도_막지도_않고_알_수_없다고_답한다() {
         RegistrationSendGate broken = new RegistrationSendGate(jdbc, BUDGETS, "SELECT missing_column FROM users");
 

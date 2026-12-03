@@ -67,12 +67,13 @@ class RegistrationSendGate {
         }
     }
 
-    /** AI가 이 revision을 처리 중이라고 답했을 때 기한을 {@code aiBusyHold}만큼 늘린다. 줄이지는 않는다(§5). */
+    /** AI가 이 revision을 처리 중이라고 답했을 때, 점유가 유효하면 기한을 {@code aiBusyHold}만큼 늘린다. 줄이지는 않는다(§5). */
     void holdBusy(ClaimedRevision claimed) {
         jdbc.sql("""
                 UPDATE music_audio_registrations
                 SET ai_busy_until = GREATEST(ai_busy_until, now() + make_interval(secs => :holdSeconds)), updated_at = now()
                 WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                    AND lease_until > now()
                 """)
                 .param("holdSeconds", seconds(budgets.aiBusyHold()))
                 .param("musicId", claimed.ref().musicId())
