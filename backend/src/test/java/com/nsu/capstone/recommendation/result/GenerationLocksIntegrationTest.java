@@ -19,7 +19,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -167,16 +167,20 @@ class GenerationLocksIntegrationTest {
     }
 
     /** 멈춘 동안 보낸 명령은 풀린 뒤에 실행된다. 같은 연결에서 뒤에 보낸 삭제가 그 뒤에 실행되어 키가 남지 않는다. */
-    @ParameterizedTest(name = "스크립트 캐시 있음 = {0}")
-    @ValueSource(booleans = {false, true})
-    void answersUnavailableAndLeavesNoKeyWhileRedisStopsTakingWrites(boolean scriptCached) throws Exception {
+    @ParameterizedTest(name = "스크립트 캐시 = {0}")
+    @EnumSource(ScriptCache.class)
+    void answersUnavailableAndLeavesNoKeyWhileRedisStopsTakingWrites(ScriptCache cached) throws Exception {
         GenerationLocks locks = locks();
         locks.acquire(userId).close();
-        if (!scriptCached) {
+        if (cached != ScriptCache.BOTH) {
             redis.execute((RedisCallback<Object>) connection -> {
                 connection.scriptingCommands().scriptFlush();
                 return null;
             });
+        }
+        // Redis 재시작 뒤 아직 아무도 해제하지 않은 상태다
+        if (cached == ScriptCache.ACQUIRE_ONLY) {
+            locks.claim(key(UUID.randomUUID()), "warm-up");
         }
         try (CapturedLogs logs = CapturedLogs.of(GenerationLocks.class)) {
             pauseWrites(Duration.ofSeconds(8));
@@ -194,6 +198,12 @@ class GenerationLocksIntegrationTest {
                     .containsExactly("ERROR 추천 생성 잠금을 Redis에 걸지 못해 생성을 거절했다")
                     .noneMatch(line -> line.contains(userId.toString()));
         }
+    }
+
+    private enum ScriptCache {
+        BOTH,
+        NONE,
+        ACQUIRE_ONLY
     }
 
     @Test

@@ -2,11 +2,14 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.connection.ReturnType;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -58,10 +61,16 @@ class GenerationLocks {
         return new GenerationLock(redis, key, token);
     }
 
-    /** 시간 초과면 잠금이 걸렸는지 모른다. 같은 연결에서 뒤에 보낸 삭제는 걸었던 명령 뒤에 실행된다. */
+    /**
+     * 시간 초과면 잠금이 걸렸는지 모른다. 같은 연결에서 뒤에 보낸 삭제는 걸었던 명령 뒤에 실행된다. EVALSHA는 스크립트가 캐시에 없으면 다시 보내야 하는데
+     * 그때는 이미 응답을 포기한 뒤라, 본문을 EVAL로 한 번에 보낸다.
+     */
     private void discard(String key, String token) {
+        byte[][] keyAndToken = {key.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8)};
+        byte[] script = GenerationLock.RELEASE.getScriptAsString().getBytes(StandardCharsets.UTF_8);
         try {
-            redis.execute(GenerationLock.RELEASE, List.of(key), token);
+            redis.execute((RedisCallback<Long>)
+                    connection -> connection.scriptingCommands().eval(script, ReturnType.INTEGER, 1, keyAndToken));
         } catch (DataAccessException failure) {
             log.warn(
                     "결과를 모르는 추천 생성 잠금을 지우지 못했다. 만료 시간 뒤에 풀린다. 예외: {}",
