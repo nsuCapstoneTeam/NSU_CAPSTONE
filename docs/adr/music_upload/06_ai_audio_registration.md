@@ -99,7 +99,7 @@ void process(ClaimedRevision claimed) {
 **호출 지점 3: NSU-205 창구를 잇는 곳 (머지 순서와 상관없이 빈 하나)**
 
 ```java
-@Bean   // NSU-205가 먼저 머지됐으면 PR-B가 처음부터 이 본문을 쓴다. 나중이면 그 PR이 이 본문으로 바꾼다
+@Bean   // NSU-205(#327)가 먼저 머지돼 PR-B가 처음부터 창구를 부른다
 InputRejections inputRejections(AiInputRejections window) {
     return claimed -> switch (window.reject(claimed.ref().musicId(), claimed.ref().audioRevision())) {
         case DELETED -> InputRejections.Outcome.DELETED;
@@ -107,7 +107,6 @@ InputRejections inputRejections(AiInputRejections window) {
         case NOT_APPLICABLE -> InputRejections.Outcome.NOT_APPLICABLE;
     };
 }
-// NSU-205 전: return new FailOnlyInputRejections(transitions);   // revision만 FAILED. 결과는 KEPT 또는 NOT_APPLICABLE
 ```
 
 **호출 지점 4: NSU-201과 NSU-103이 넓히는 곳**
@@ -134,7 +133,7 @@ InputRejections inputRejections(AiInputRejections window) {
 | `AudioRegistrationTable` | `music_audio_registrations`의 SQL(점유, 연기·해제, stuck, 통지 대기) |
 | `RegistrationSendGate` | 보내기 전 확인 SELECT(§6). 동의 조각 상수 `ENABLED_ARTISTS`를 가진다 |
 | `RevisionTransitions` | `activate`·`fail`. 트랜잭션과 잠금을 열고 `MusicTable`의 조건부 UPDATE를 부른다(아래 계약) |
-| `InputRejections` / `FailOnlyInputRejections` | NSU-205 창구로 가는 빈 하나(§11) |
+| `InputRejections` | NSU-205 창구 `AiInputRejections`로 가는 빈 하나(§11). `reject(ClaimedRevision)`을 받아 `ref()`만 넘긴다. 시험에서 창구를 대역으로 바꾸는 자리라 인터페이스로 둔다 |
 | `ActiveNotifier` | 020 통지. 커밋 직후 한 번과 sweep |
 | `RegistrationAlerts` | 알림 종류마다 서버당 간격과 건수 세기(§14) |
 | `AiRegistrationProperties` | 설정과 기동 검증(§15) |
@@ -429,7 +428,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 - 창구는 트랜잭션 밖에서 부른다. 창구 SQL(`PROCESSING`만 조건)과 PR-B 전이 SQL(`PROCESSING`·최신·미삭제·토큰)은 다른 SQL이고 둘 다 `MusicTable`에 있다.
 - 순서: §6 확인(`BLOCKED`면 창구를 부르지 않고 `NOT_COUNTED` 해제) → 창구 → `AudioRegistrationRun`이 점유 해제 → 알림. 소프트 삭제라 `DELETED`여도 시도 행은 남으므로 결과 셋 모두 해제한다. `DELETED`·`KEPT`는 입력 거절 알림에 세고, `NOT_APPLICABLE`은 알림 없이 해제만 한다.
 - 창구를 부르기 전에 판정을 시도 행에 기록한다(§7 0). 창구가 예외를 던지면 revision은 `PROCESSING`이고 backoff로 연기한다. 다음 점유는 AI를 부르지 않고 §6 확인 뒤 창구만 다시 부른다(music_upload/05 §6: 예외는 "다시 불러도 된다"). 그래서 확정된 입력 거절 뒤에 같은 파일을 AI에 다시 보내지 않는다.
-- NSU-205가 먼저 머지되면 PR-B가 처음부터 창구를 부른다. PR-B가 먼저면 `FailOnlyInputRejections`가 받은 `ClaimedRevision`의 원래 토큰으로 `RevisionTransitions.fail(claimed)`를 불러 revision만 `FAILED`로 바꾼다(`delete-enabled=false`와 같은 결과). `APPLIED`는 `KEPT`, `NOT_APPLICABLE`·`LEASE_LOST`는 `NOT_APPLICABLE`이다. DB에서 토큰을 다시 읽지 않으므로, 넘겨받은 새 작업자의 토큰으로 옛 작업자의 `FAILED`가 커밋되지 않는다. NSU-205 PR이 빈 본문 한 줄을 창구 호출로 바꾼다.
+- NSU-205(#327)가 먼저 머지돼 PR-B가 처음부터 창구를 부른다(§2 호출 지점 3). 머지 순서를 몰랐던 동안 둔 임시 구현(`FailOnlyInputRejections`, revision만 `FAILED`)은 #327 병합과 함께 지웠다(2026-12-04).
 - PR-B는 `music.ai-rejection.delete-enabled`를 읽지 않는다. 설정은 창구 한 곳에 있다.
 - **창구 호출 동시성**: 창구와 `RevisionTransitions`는 작업 스레드에서만 부른다. 작업 풀이 `max-in-flight`(기본 1)개라(§5), 한 서버가 동시에 쥐는 `music.write-permits`는 최대 `max-in-flight`개다(기본 4개 중 1개). 따로 묶는 장치를 두지 않는다. 허가 대기는 `music.write-wait`(3초)가 상한이고, 넘으면 창구 예외 → `BACKOFF`다. 기동 검증 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`(§15)와 함께, `max-in-flight`를 올릴 때는 `music.write-permits`보다 작게 둔다(업로드 몫을 남긴다. §15에 `max-in-flight < music.write-permits` 검증을 더한다).
 - **남는 위험**: NSU-205 창구는 점유 토큰을 보지 않는다. 대신 창구 직전 §6 확인이 `lease_until > now() + music.write-wait + deadline-margin`을 요구한다(§5). 그 시각 전에는 아무도 이 행을 넘겨받을 수 없으므로, 창구가 자기 대기 상한 안에 끝나는 한 만료된 작업자의 창구 호출은 없다. 창구가 DB 상한을 넘겨 늦게 커밋하는 경우만 남는다. 그때도 같은 파일에 AI가 거절과 ready를 함께 준 경우라 받아들인다.
@@ -570,7 +569,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | 판정 기록 전 종료 | profile 없는 첫 PUT이 `422 INVALID_AUDIO_INPUT`을 받은 직후 작업을 멈추면, 다음 시도는 같은 원본 PUT 1번 뒤 `FAILED`(창구)이고 그 뒤 PUT은 0회다 |
 | 등록 지연 상한 | 알린 곡 1,000개가 있어도 등록 지연 문장의 입력은 새 곡뿐이고 100건 이하다. 이 문장이 실패해도 같은 tick의 점유는 된다 |
 | 기록된 판정 | `422 INVALID_AUDIO_INPUT` 뒤 창구가 잠금 대기로 예외를 던지면 `ai_verdict`가 남고, 다음 시도는 AI 호출 0회로 창구만 부른다. `409 REVISION_SOURCE_CONFLICT` 뒤 `fail`이 롤백돼도 같다 |
-| 임시 창구 | NSU-205 전 `FailOnlyInputRejections`는 원래 토큰으로 `fail`한다. 점유가 만료되고 새 작업자가 넘겨받은 뒤 옛 작업자의 입력 거절은 아무것도 바꾸지 않는다 |
+| 창구 연결 | PUT `422 INVALID_AUDIO_INPUT` + `retryable=false`: `delete-enabled=false`면 곡을 남기고 revision `FAILED`(`KEPT`), 켜면 곡 삭제·`deleted_reason=AI_INPUT_REJECTED`(`DELETED`). 둘 다 점유 해제와 입력 거절 알림 1번. 창구가 예외를 던지면 `PROCESSING`·`BACKOFF`이고 다음 점유는 AI 호출 0회로 창구만 부른다. 점유가 만료되고 새 작업자가 넘겨받은 뒤 옛 작업자의 입력 거절은 창구 직전 확인(§6)에서 막혀 아무것도 바꾸지 않는다 |
 | profile | 앞 시도의 profile P가 있고 PUT `200`에 profile이 없으면 `ACTIVE`이고 profile 칸은 비어 통지하지 않는다. GET `ready`면 조회한 profile이 남는다 |
 | 정책 예산 | `processing-poll.max=1`, profile P: 첫 GET `404` → PUT `409` → POLL `processing`이면 다음은 stale 인수용 PUT이다. 첫 GET `404` → PUT timeout → RECOVERY `processing`이면 다음은 첫 POLL GET이다 |
 | 점유 해제 | 모든 종료 경로(전이 둘, 창구 결과 셋, 연기, 게이트 차단, 예외) 뒤 `lease_token`이 비어 있다 |
