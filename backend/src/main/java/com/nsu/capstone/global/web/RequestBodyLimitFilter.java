@@ -77,7 +77,11 @@ class RequestBodyLimitFilter extends OncePerRequestFilter {
             throws IOException {
         ProblemDetail problem =
                 ProblemDetail.forStatusAndDetail(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "이 경로는 multipart 본문을 받지 않습니다.");
-        problem.setInstance(URI.create(request.getRequestURI()));
+        try {
+            problem.setInstance(URI.create(request.getRequestURI()));
+        } catch (IllegalArgumentException e) {
+            // 커넥터 설정에 따라 URI 문법에 어긋나는 글자가 경로에 남는다. 거절은 그대로 하고 instance만 뺀다
+        }
         response.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         objectMapper.writeValue(response.getOutputStream(), problem);

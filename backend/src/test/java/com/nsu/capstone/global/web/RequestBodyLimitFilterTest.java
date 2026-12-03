@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -56,6 +57,23 @@ class RequestBodyLimitFilterTest {
         assertThat(body.get("title").asString()).isEqualTo("Unsupported Media Type");
         assertThat(body.get("detail").asString()).isEqualTo("이 경로는 multipart 본문을 받지 않습니다.");
         assertThat(body.get("instance").asString()).isEqualTo("/api/v1/events");
+    }
+
+    /** 커넥터 설정에 따라 URI 문법에 어긋나는 글자가 경로에 남아 들어온다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/test/no tes", "/api/v1/test/notes|x"})
+    void 경로를_URI로_만들_수_없는_multipart도_instance_없이_415다(String path) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(multipart("POST", path), response, (req, res) -> {
+            throw new AssertionError("체인을 부르면 안 된다");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(415);
+        assertThat(response.getContentType()).startsWith("application/problem+json");
+        JsonNode body = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(body.get("status").asInt()).isEqualTo(415);
+        assertThat(body.hasNonNull("instance")).isFalse();
     }
 
     @ParameterizedTest
