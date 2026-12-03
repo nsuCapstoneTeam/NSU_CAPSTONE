@@ -34,6 +34,10 @@ record MusicProperties(
         if (registry.provider() != Registry.Provider.NONE && !storage.enabled()) {
             throw new IllegalStateException("music.registry.provider를 켜려면 music.storage.enabled=true여야 한다");
         }
+        // 저장소를 켜야 기동 때 영구 삭제를 검사한다. 버전 관리 버킷이면 지운 곡의 원본과 실명 서류가 남는다(ADR music_upload/05 §12)
+        if (aiRejection.deleteEnabled() && !storage.enabled()) {
+            throw new IllegalStateException("music.ai-rejection.delete-enabled=true면 music.storage.enabled=true여야 한다");
+        }
         // 한 트랜잭션은 음원 1개와 이용허락서를 올린다. 저장이 모두 느려도 트랜잭션 수명 안에서 실패로 끝나야 한다(ADR §5)
         int filesPerUpload = 1 + license.maxFiles();
         if (storage.apiCallTimeout().multipliedBy(filesPerUpload).compareTo(transactionTimeout) >= 0) {

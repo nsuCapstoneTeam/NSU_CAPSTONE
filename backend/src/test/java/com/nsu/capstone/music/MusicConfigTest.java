@@ -146,6 +146,19 @@ class MusicConfigTest {
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
+    /** 저장소를 꺼 두면 버킷이 영구 삭제하는지 검사하지 않는다(ADR music_upload/05 §12). */
+    @Test
+    void AI_거절_곡의_자동_삭제를_켜고_저장소를_끄면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.delete-enabled=true")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-rejection.delete-enabled")
+                        .hasMessageContaining("music.storage.enabled"));
+    }
+
     @Test
     void 파싱_자리가_0이면_뜨지_않는다() throws Exception {
         releaseRunner()
