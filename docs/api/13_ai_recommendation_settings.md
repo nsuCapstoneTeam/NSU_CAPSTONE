@@ -237,7 +237,7 @@ Content-Type: application/json
 | 멱등·순서(통합) | 같은 버전 켜기 두 번 → 행 하나(두 번째는 낡은 `revision`이어도 `200`), PUT 성공 → DELETE 성공 → 첫 PUT 재전송 → `409 AI_RECOMMENDATION_STATE_CHANGED`·꺼진 상태 유지·새 행 없음, 꺼진 상태에서 PUT 지연 → DELETE `204` → 지연된 PUT → `409`·행 없음, `revision`은 성공한 쓰기마다 1씩 오름, 다른 버전 켜기 → 예전 행 닫힘·새 행, 꺼진 상태의 끄기 → `204`·동의 행 변화 없음·`revision` +1, 같은 버전 켜기(변화 없음) → `revision` 그대로, 켜기·끄기·켜기 → 행 둘·이력 유지, 끈 시각 조회(NSU-206용 표 질의)는 가장 최근 기간의 `ended_at` |
 | 동시성(통합, 경쟁 트랜잭션) | 켜기 둘 → 행 하나, 켜기·끄기 겹침 → 최종 상태와 각 응답이 맞음, 켜기가 `users` 대기 중 탈퇴 커밋 → `403`·행 없음, 다른 연결이 `users` 행을 잡고 있으면 약 3초 뒤 `503 AI_RECOMMENDATION_BUSY`·행 없음 |
 | API(통합) | §4 검사 순서 전부, 정지 계정 끄기 `204`, 정지 계정 켜기 `403`, 한도 `429`와 `Retry-After` |
-| 추천 연결(통합, #321 머지 뒤) | 끈 커밋 뒤에 시작한 후보 조회·재전송 전 재확인·다시 보기에서 그 곡이 빠지고, 새 재생 주소는 `404 MUSIC_NOT_FOUND`(02 §2.5). 진행 중인 스냅숏은 처음 상태를 본다 |
+| 추천 연결(통합) | 끈 커밋 뒤에 시작한 후보 조회·재전송 전 재확인·다시 보기에서 그 곡이 빠지고, 새 재생 주소는 `404 MUSIC_NOT_FOUND`(02 §2.5). 진행 중인 스냅숏은 처음 상태를 본다 |
 | 경계(소스 스캔) | `ai_analysis_consents`와 상태 뷰 이름은 이 모듈의 표 클래스와 마이그레이션(운영자 runbook 제외)에만, 공개 뷰 이름은 거기와 `JdbcMusicCatalog`, NSU-63 PR-B의 `com.nsu.capstone.music.RegistrationSendGate`(허용 목록에 이름으로 적는다)에만 나온다 |
 | 운영자 철회(통합) | runbook SQL로 정지 계정의 열린 행을 닫으면 `WITHDRAWN`이고 `revision`이 1 오른다. 정지를 풀어도 판정은 거짓(`NOT_TURNED_ON`)이고, 철회 전 `revision`으로 보낸 버전 갱신 PUT은 `409`·행 없음. runbook의 SQL 블록이 표 클래스의 끄기 SQL 상수와 같다 |
 | 탈퇴와 첫 끄기(통합, 경쟁 트랜잭션) | `revision` 행이 없는 계정에서 이메일까지 바꾸는 탈퇴 UPDATE와 첫 끄기가 겹쳐도 `40P01` 없이 끝난다. 탈퇴가 먼저면 끄기는 `204`이고 `revision` 행이 없다 |
@@ -248,5 +248,5 @@ Content-Type: application/json
 ## 11. 함께 바뀌는 문서
 
 - [00 §10.1](./00_conventions.md) 태그 목록에 `AI 추천 설정` 한 줄
-- [02](./02_recommendation_trust_and_new_artist.md) §1·§2.5·§4.2: 판정 정의를 이 문서 §6으로 잇는 링크(#321 머지 뒤. 초안은 [drafts/02-nsu-201-section-draft.md](./drafts/02-nsu-201-section-draft.md))
+- [02](./02_recommendation_trust_and_new_artist.md) §1·§2.5·§4.2: 판정 정의를 이 문서 §6으로 잇는 링크
 - [04](./04_music.md) §1.1 조건 4와 ADR `music_upload/04` §4 "칸의 소유자": 판정 뷰가 `rights_basis`·`suspended_at`·`deleted_at`을 읽는다는 한 줄
