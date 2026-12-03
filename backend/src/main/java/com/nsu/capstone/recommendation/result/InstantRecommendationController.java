@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -30,7 +31,7 @@ class InstantRecommendationController {
 
     private final Recommendations recommendations;
 
-    @PostMapping("/api/v1/instant-recommendations")
+    @PostMapping(path = "/api/v1/instant-recommendations", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('EVENT_PARTNER')")
     @UserRequestLimit(RequestBudget.INSTANT_RECOMMENDATION)
     @ApiResponse(responseCode = "200")
@@ -41,6 +42,10 @@ class InstantRecommendationController {
     @ApiResponse(
             responseCode = "403",
             description = "ACCESS_DENIED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "415",
+            description = "본문이 application/json이 아니면 code 없는 ProblemDetail",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "429",

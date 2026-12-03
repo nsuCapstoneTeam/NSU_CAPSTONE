@@ -224,6 +224,27 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void refusesAJsonSuffixMediaTypeWithoutSpendingTheRequestLimit() throws Exception {
+        mockMvc.perform(post("/api/v1/instant-recommendations")
+                        .header("Authorization", bearer(partner))
+                        .contentType("application/vnd.example+json")
+                        .content(CHOSEN))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").doesNotExist());
+
+        assertThat(redis.hasKey(limitKey(partner))).isFalse();
+    }
+
+    @Test
+    void acceptsAJsonBodyThatNamesItsCharset() throws Exception {
+        mockMvc.perform(post("/api/v1/instant-recommendations")
+                        .header("Authorization", bearer(partner))
+                        .contentType("application/json;charset=UTF-8")
+                        .content(CHOSEN))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void refusesABodyThatChoosesNothingAfterSpendingTheRequestLimit() throws Exception {
         search("{}")
                 .andExpect(status().isBadRequest())
