@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (PR 리뷰에서 확정)
 - 결정일: **2026-12-03** (NSU-208 설계 세션)
-- 관련: [00 Scalar로 구현된 API 전달](00_scalar_api_reference.md), [logging/00](../logging/00_structured_logs_and_request_id.md), [identity_verification/01](../identity_verification/01_identity_verification_attempt_and_record.md), [admin_system/00](../admin_system/00_admin_authentication_and_artist_view.md), [시연 배포 runbook](../../runbook/demo_deployment.md) N8(PR #328, 2026-12-03 현재 머지 전), NSU-208, NSU-152
+- 관련: [00 Scalar로 구현된 API 전달](00_scalar_api_reference.md), [logging/00](../logging/00_structured_logs_and_request_id.md), [identity_verification/01](../identity_verification/01_identity_verification_attempt_and_record.md), [admin_system/00](../admin_system/00_admin_authentication_and_artist_view.md), [시연 배포 runbook](../../runbook/demo_deployment.md) N8(PR #328), NSU-208, NSU-152
 
 ---
 
@@ -16,7 +16,7 @@
 - `SecurityConfig`의 인가 규칙은 바꾸지 않는다. 문서 경로 `permitAll` 선언의 `shortcut:` 주석만 실제 동작에 맞춘다. 한계는 "배포 설정에서 이 값을 빠뜨리면 열린다"이고, 다시 볼 시점은 "`app.environment`에 운영 환경 값이 생길 때"다.
 - 값이 먹었는지는 backend를 띄우거나 다시 시작할 때마다 서버 안에서 확인한다. 토큰 없는 `GET /v3/api-docs`가 `404`여야 한다(Consequences).
 - 배포 서버의 nginx도 `/v3/api-docs`와 `/scalar`로 시작하는 요청을 막는다. backend 설정과 nginx 차단을 둘 다 한다. nginx 차단은 두 번째 방어이고 backend 설정을 대신하지 않는다.
-- 배포 때 넣을 설정 이름, nginx 차단, 확인은 시연 배포 runbook의 N8에 둔다. N8은 PR #328이 추가한다.
+- 배포 때 넣을 설정 이름, nginx 차단, 확인은 시연 배포 runbook의 N8에 둔다(PR #328).
 
 값을 넣은 서버의 응답은 다음과 같다. 어느 응답에도 명세 본문이 없다.
 
@@ -107,8 +107,8 @@ nginx에서만 막는 안은 거절하지만 차단 자체는 함께 요구한�
   - 요청을 따로 연결하는 단계가 있으면 연결하기 전에, 없으면 띄운 직후에 확인한다. `404`가 아니면 값을 넣어 다시 띄운다. `404`를 보기 전에는 그 배포나 재시작을 끝난 것으로 보지 않는다.
   - NSU-152의 배포 뒤 확인과 롤백 시험에 넣어 자동으로 돌게 한다. 사람이 설정을 바꿔 다시 시작할 때(runbook의 한도 조정, Redis 재가동)도 같은 요청을 부른다.
   - 공개 전 한 번으로는 부족하다. 값이 빠진 backend도 정상으로 뜨고, nginx가 문서 경로를 backend로 넘기지 않거나 막으면 밖에서 부르는 확인도 통과한다.
-- 공개 전에는 밖에서 불러도 명세가 나오지 않는지 확인한다(runbook N8). N8의 서버 안 확인 시점을 위 규칙으로 넓히는 것과, NSU-152에 설정 이름과 이 확인을 남기는 것은 따로 요청한다.
-- NSU-208의 "설정 이름이 runbook에 있다" 조건은 N8을 추가하는 PR #328이 머지돼야 채워진다.
+- 공개 전에는 밖에서 불러도 명세가 나오지 않는지 확인한다(runbook N8). N8의 서버 안 확인 시점은 위 규칙과 같다. 설정 이름과 이 확인은 NSU-152에도 남긴다.
+- NSU-208의 "설정 이름이 runbook에 있다" 조건은 runbook N8(PR #328)이 채운다.
 - 시연 서버에는 Scalar가 없다. 프론트는 지금처럼 로컬 `http://localhost:8080/scalar`를 본다([00 공통 규칙 §10](../../api/00_conventions.md#10-api-문서화와-프론트-전달)). 00의 "프론트 공지의 링크는 배포 서버가 생기면 그 주소로 바꾼다"는 시연 서버에 적용하지 않는다.
 - 알려진 한계
   - 배포 설정에서 값을 빠뜨리면 backend가 문서를 연다. 로컬과 시연이 앱 안에서 구분되지 않아 시작 검사로 막을 수 없다.
