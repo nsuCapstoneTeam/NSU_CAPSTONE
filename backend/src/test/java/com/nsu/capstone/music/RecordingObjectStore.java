@@ -17,6 +17,12 @@ class RecordingObjectStore implements PrivateObjectStore {
     /** {@link #read}가 돌려줄 내용. 없는 키는 읽을 수 없다. */
     final Map<String, byte[]> contents = new ConcurrentHashMap<>();
 
+    /** {@link #read}를 부른 키 */
+    final List<String> readKeys = Collections.synchronizedList(new ArrayList<>());
+
+    /** 정해 둔 키는 내용 대신 이 결과를 돌려준다. */
+    final Map<String, SourceRead> reads = new ConcurrentHashMap<>();
+
     final List<String> deletes = Collections.synchronizedList(new ArrayList<>());
 
     /** 삭제 호출 하나가 받은 키들 */
@@ -44,6 +50,10 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     @Override
     public SourceRead read(ObjectKey key, long expectedSize) {
+        readKeys.add(key.getValue());
+        if (reads.containsKey(key.getValue())) {
+            return reads.get(key.getValue());
+        }
         byte[] content = contents.get(key.getValue());
         if (content == null) {
             return new SourceRead.Unavailable("NoSuchKey");
@@ -69,6 +79,8 @@ class RecordingObjectStore implements PrivateObjectStore {
         puts.clear();
         contentTypes.clear();
         contents.clear();
+        reads.clear();
+        readKeys.clear();
         deletes.clear();
         deleteCalls.clear();
         failures.clear();

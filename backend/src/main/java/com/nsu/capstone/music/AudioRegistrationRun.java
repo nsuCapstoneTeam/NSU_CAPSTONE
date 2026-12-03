@@ -1,11 +1,14 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.exception.BusinessException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /** 한 시도(점유 한 번)를 실행한다. 다음 행동은 {@link AttemptPolicy}가 정하고 여기서는 그대로 한다(ADR music_upload/06 §7). */
+@Slf4j
 @RequiredArgsConstructor
 class AudioRegistrationRun {
 
@@ -24,10 +27,47 @@ class AudioRegistrationRun {
     /** 트랜잭션 밖의 작업 스레드에서 부른다. */
     void process(ClaimedRevision claimed) {
         switch (attempt(claimed)) {
-            case AttemptResult.Activate activate -> transitions.activate(claimed, activate.profile());
+            case AttemptResult.Activate activate ->
+                apply(claimed, () -> transitions.activate(claimed, activate.profile()));
             case AttemptResult.Defer defer -> postpone(claimed, defer);
-            case AttemptResult.RejectInput _, AttemptResult.Fail _ -> throw new UnsupportedOperationException();
+            case AttemptResult.Fail fail -> {
+                recordVerdict(claimed, verdictOf(fail.cause()));
+                apply(claimed, () -> transitions.fail(claimed));
+            }
+            case AttemptResult.RejectInput _ -> throw new UnsupportedOperationException();
         }
+    }
+
+    /** 쓰기 허가나 잠금을 기다리다 만 것, 계정이 ACTIVE가 아닌 것, 커밋 결과를 모르는 것은 실패로 세지 않는다(§9·§10). */
+    private void apply(ClaimedRevision claimed, Runnable transition) {
+        try {
+            transition.run();
+        } catch (BusinessException e) {
+            log.info(
+                    "AI 음원 등록 결과를 적용하지 못해 점유를 푼다. musicId={} audioRevision={} code={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision(),
+                    e.getErrorCode());
+            attempts.release(claimed);
+        }
+    }
+
+    /** 점유 때 이미 기록돼 있던 판정은 다시 쓰지 않는다. */
+    private void recordVerdict(ClaimedRevision claimed, Optional<AttemptPolicy.AiVerdict> verdict) {
+        if (claimed.verdict().isEmpty()) {
+            verdict.ifPresent(given -> attempts.recordVerdict(claimed, given));
+        }
+    }
+
+    /** 원본 무결성은 AI의 판정이 아니라 기록하지 않는다. */
+    private static Optional<AttemptPolicy.AiVerdict> verdictOf(AttemptResult.FailCause cause) {
+        Optional<AttemptPolicy.AiVerdict.Kind> kind = switch (cause) {
+            case SOURCE_CONFLICT -> Optional.of(AttemptPolicy.AiVerdict.Kind.SOURCE_CONFLICT);
+            case AI_DELETED -> Optional.of(AttemptPolicy.AiVerdict.Kind.AI_DELETED);
+            case FAILED_FINAL -> Optional.of(AttemptPolicy.AiVerdict.Kind.FAILED_FINAL);
+            case SOURCE_INTEGRITY -> Optional.empty();
+        };
+        return kind.map(recorded -> new AttemptPolicy.AiVerdict(recorded, Optional.empty()));
     }
 
     private void postpone(ClaimedRevision claimed, AttemptResult.Defer defer) {
@@ -39,14 +79,59 @@ class AudioRegistrationRun {
 
     private AttemptResult attempt(ClaimedRevision claimed) {
         AttemptPolicy.Step step = policy.start(claimed.profile(), claimed.verdict());
+        // 원본은 첫 PUT 직전에 한 번 읽고 재전송은 같은 바이트를 보낸다
+        VerifiedAudio audio = null;
         while (true) {
             switch (step.action()) {
-                case AttemptPolicy.Put _ -> step = put(claimed, step.state());
-                case AttemptPolicy.GetStatus _ -> step = status(claimed, step.state());
+                case AttemptPolicy.Put put -> {
+                    pause(put.after());
+                    if (audio == null) {
+                        SourceRead read = store.read(claimed.key(), claimed.sizeBytes());
+                        audio = verified(claimed, read).orElse(null);
+                        if (audio == null) {
+                            return unsendable(read);
+                        }
+                    }
+                    step = send(claimed, step.state(), audio);
+                }
+                case AttemptPolicy.GetStatus get -> {
+                    pause(get.after());
+                    step = status(claimed, step.state());
+                }
                 case AttemptPolicy.Finish finish -> {
                     return finish.result();
                 }
             }
+        }
+    }
+
+    private static Optional<VerifiedAudio> verified(ClaimedRevision claimed, SourceRead read) {
+        return read instanceof SourceRead.Bytes(byte[] content)
+                ? VerifiedAudio.verify(content, claimed.sizeBytes(), claimed.sha256())
+                : Optional.empty();
+    }
+
+    /** 보낼 원본이 없을 때의 결과. 읽었는데 기록과 다르면 저장된 원본이 업로드한 파일이 아니다. */
+    private static AttemptResult unsendable(SourceRead read) {
+        return switch (read) {
+            case SourceRead.Bytes _, SourceRead.Oversized _ ->
+                new AttemptResult.Fail(AttemptResult.FailCause.SOURCE_INTEGRITY);
+            case SourceRead.Unavailable _, SourceRead.Failed _ ->
+                deferred(AttemptResult.DeferKind.BACKOFF, Optional.of(AttemptResult.SetupAlert.SOURCE_READ));
+            case SourceRead.TimedOut _ -> deferred(AttemptResult.DeferKind.BACKOFF, Optional.empty());
+        };
+    }
+
+    private static AttemptResult deferred(AttemptResult.DeferKind kind, Optional<AttemptResult.SetupAlert> alert) {
+        return new AttemptResult.Defer(kind, Duration.ZERO, alert);
+    }
+
+    private static void pause(Duration wait) {
+        try {
+            Thread.sleep(wait);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("AI 등록 시도가 중단됐다", e);
         }
     }
 
@@ -61,8 +146,7 @@ class AudioRegistrationRun {
                         ai.status(claimed.ref(), state.profile().orElseThrow())));
     }
 
-    private AttemptPolicy.Step put(ClaimedRevision claimed, AttemptPolicy.State state) {
-        VerifiedAudio audio = readSource(claimed);
+    private AttemptPolicy.Step send(ClaimedRevision claimed, AttemptPolicy.State state, VerifiedAudio audio) {
         return gated(claimed, state, RegistrationSendGate.Call.PUT, allowed -> {
             AudioEmbeddingClient.RegisterReply reply = ai.register(claimed.ref(), audio);
             if (reply.refusedUnprocessed()) {
@@ -86,13 +170,6 @@ class AudioRegistrationRun {
     }
 
     private static AttemptPolicy.Step unsent(AttemptPolicy.State state, AttemptResult.DeferKind kind) {
-        AttemptResult deferred = new AttemptResult.Defer(kind, Duration.ZERO, Optional.empty());
-        return new AttemptPolicy.Step(state, new AttemptPolicy.Finish(deferred));
-    }
-
-    private VerifiedAudio readSource(ClaimedRevision claimed) {
-        SourceRead.Bytes read = (SourceRead.Bytes) store.read(claimed.key(), claimed.sizeBytes());
-        return VerifiedAudio.verify(read.content(), claimed.sizeBytes(), claimed.sha256())
-                .orElseThrow();
+        return new AttemptPolicy.Step(state, new AttemptPolicy.Finish(deferred(kind, Optional.empty())));
     }
 }

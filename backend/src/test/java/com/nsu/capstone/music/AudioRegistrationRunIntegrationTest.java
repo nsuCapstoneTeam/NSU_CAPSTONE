@@ -5,14 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -31,6 +37,9 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Autowired
     private MusicTransactions transactions;
@@ -184,6 +193,95 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     private void setAttempt(String assignments) {
         jdbcTemplate.update("UPDATE music_audio_registrations SET " + assignments + " WHERE music_id = ?", musicId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"원본 읍원", "원본 음원 그리고 더"})
+    void 저장된_원본의_크기나_SHA가_기록과_다르면_보내지_않고_FAILED다(String stored) {
+        store.contents.put(objectKey(musicId), stored.getBytes(UTF_8));
+
+        run.process(claim());
+
+        assertThat(ai.requests).isEmpty();
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(attempt()).containsEntry("lease_token", null).containsEntry("ai_verdict", null);
+    }
+
+    @Test
+    void 원본을_읽지_못하면_PROCESSING으로_두고_실패로_세어_연기한다() {
+        for (SourceRead unread : List.of(
+                new SourceRead.Unavailable("NoSuchKey"),
+                new SourceRead.TimedOut(),
+                new SourceRead.Failed("HTTP_500"))) {
+            store.reads.put(objectKey(musicId), unread);
+
+            run.process(claim());
+
+            assertThat(status()).isEqualTo("PROCESSING");
+            assertThat(attempt()).containsEntry("lease_token", null).containsEntry("due", false);
+            setAttempt("next_attempt_at = now()");
+        }
+        assertThat(attempt()).containsEntry("attempts", 3);
+        assertThat(ai.requests).isEmpty();
+    }
+
+    @Test
+    void 재전송은_Retry_After만큼_기다린_뒤_원본을_다시_읽지_않고_같은_파일을_보낸다() {
+        ai.answer(429, Map.of("Retry-After", "1"), "{\"retryable\":true}");
+        ai.answer(201, ready());
+        ClaimedRevision claimed = claim();
+        long started = System.nanoTime();
+
+        run.process(claimed);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofSeconds(1));
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(ai.requests).hasSize(2);
+        assertThat(ai.requests.get(1).text()).contains("원본 음원");
+        assertThat(store.readKeys).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REVISION_SOURCE_CONFLICT, SOURCE_CONFLICT", "AUDIO_DELETED, AI_DELETED"})
+    void 확정_거절을_받으면_판정을_기록하고_FAILED다(String code, String verdict) {
+        ai.answer(409, "{\"code\":\"" + code + "\"}");
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(attempt()).containsEntry("ai_verdict", verdict).containsEntry("lease_token", null);
+    }
+
+    @Test
+    void 판정_적용이_잠금_대기로_실패하면_실패로_세지_않고_다음_시도는_AI를_부르지_않고_같은_판정을_적용한다() throws SQLException {
+        ai.answer(409, "{\"code\":\"REVISION_SOURCE_CONFLICT\"}");
+
+        try (Connection blocker = dataSource.getConnection()) {
+            lockArtist(blocker);
+            run.process(claim());
+            blocker.rollback();
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt())
+                .containsEntry("ai_verdict", "SOURCE_CONFLICT")
+                .containsEntry("attempts", 0)
+                .containsEntry("lease_token", null)
+                .containsEntry("due", true);
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(ai.requests).hasSize(1);
+    }
+
+    /** 아티스트의 곡 쓰기 잠금이 기다리게 계정 행을 잡는다. */
+    private void lockArtist(Connection blocker) throws SQLException {
+        blocker.setAutoCommit(false);
+        try (PreparedStatement lock = blocker.prepareStatement("SELECT 1 FROM users WHERE id = ? FOR UPDATE")) {
+            lock.setObject(1, artistId);
+            lock.executeQuery().close();
+        }
     }
 
     private static String ready() {
