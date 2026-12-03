@@ -53,7 +53,9 @@ class S3PrivateObjectStore implements PrivateObjectStore {
                 deleteBatch(batch);
             } catch (SdkException e) {
                 // 실패한 묶음의 키는 여기서만 안다. 커밋 뒤 삭제라, 남는 객체를 줄이도록 나머지 묶음도 보낸다
-                batch.forEach(key -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue(), e));
+                // 키마다 예외를 붙이면 같은 스택이 묶음 크기만큼 남는다
+                log.warn("S3 객체 삭제 요청이 실패했다. 키 {}개", batch.size(), e);
+                batch.forEach(key -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue()));
             }
         }
     }

@@ -4,6 +4,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -205,6 +210,38 @@ class S3PrivateObjectStoreIntegrationTest {
         assertThat(leftovers).noneMatch(line -> line.contains(lastKey));
         // JSON 로그는 예외 메시지를 빼므로 타입으로 본다
         assertThat(output.getAll()).contains("software.amazon.awssdk.core.exception.SdkClientException");
+    }
+
+    /** 키마다 예외를 붙이면 1,000개 묶음 하나가 같은 스택을 1,000번 남긴다. */
+    @Test
+    void 실패한_묶음의_예외는_묶음당_WARN_한_번에만_붙고_키마다_남기는_WARN에는_없다() {
+        List<ObjectKey> keys = Stream.generate(() -> ObjectKey.aiSample(UUID.randomUUID()))
+                .limit(1001)
+                .toList();
+        Logger logger = (Logger) LoggerFactory.getLogger(S3PrivateObjectStore.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try (S3Client failing = clientBeforeDelete(request -> {
+            throw SdkClientException.create("묶음 실패");
+        })) {
+            new S3PrivateObjectStore(failing, BUCKET).delete(keys);
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).allMatch(event -> event.getLevel() == Level.WARN);
+        assertThat(appender.list)
+                .filteredOn(event -> event.getThrowableProxy() != null)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("S3 객체 삭제 요청이 실패했다. 키 1000개", "S3 객체 삭제 요청이 실패했다. 키 1개");
+        assertThat(appender.list)
+                .filteredOn(event -> event.getThrowableProxy() == null)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactlyElementsOf(keys.stream()
+                        .map(key -> "객체를 지우지 못해 정리 작업에 맡긴다: " + key.getValue())
+                        .toList());
     }
 
     /** DeleteObjects를 보내기 직전에 hook을 부르는 클라이언트 */
