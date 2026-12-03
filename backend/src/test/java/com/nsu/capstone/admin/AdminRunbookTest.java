@@ -107,6 +107,36 @@ class AdminRunbookTest extends AdminIntegrationTestBase {
                 .isZero();
     }
 
+    /** 일광절약시간이 있는 세션에서 `90 days`는 가을 시계 변경을 끼면 2161시간이다. 그런 키가 저장되면 UTC 세션의 폐기 UPDATE가 CHECK에 걸린다. */
+    @Test
+    void 가을_시계_변경을_낀_세션에서_90일_더하기로_넣은_키도_UTC_세션의_폐기를_막지_못한다() {
+        register("octocat");
+
+        AdminRunbook.Output issued = insertKeyInNewYork("2026-10-01 12:00:00+00", "INTERVAL '90 days'");
+        AdminRunbook.Output revoked = runbook.runSql("SET TIME ZONE 'UTC';\nUPDATE admin_api_keys SET revoked_at = now();");
+
+        assertThat(revoked.stderr()).isEmpty();
+        assertThat(issued.stderr()).contains("ck_admin_api_keys_lifetime");
+    }
+
+    @Test
+    void 봄_시계_변경을_낀_세션에서도_2160시간_키는_저장된다() {
+        register("octocat");
+
+        AdminRunbook.Output issued = insertKeyInNewYork("2026-02-01 12:00:00+00", "make_interval(hours => 2160)");
+
+        assertThat(issued.stderr()).isEmpty();
+        assertThat(issued.stdout()).contains("INSERT 0 1");
+    }
+
+    private AdminRunbook.Output insertKeyInNewYork(String createdAt, String lifetime) {
+        return runbook.runSql("""
+                SET TIME ZONE 'America/New_York';
+                INSERT INTO admin_api_keys (id, operator_login, key_digest, created_at, expires_at)
+                VALUES (uuidv7(), 'octocat', decode('%s', 'hex'), '%s', '%s'::timestamptz + %s);
+                """.formatted(AdminTestKey.generate().digestHex(), createdAt, createdAt, lifetime));
+    }
+
     @Test
     void 키_발급_SQL은_32바이트가_아닌_해시를_DB가_거절한다() {
         register("octocat");

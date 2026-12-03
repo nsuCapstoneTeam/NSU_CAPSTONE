@@ -20,8 +20,9 @@ CREATE TABLE admin_api_keys (
     revoked_at TIMESTAMP WITH TIME ZONE,
     CONSTRAINT uk_admin_api_keys_digest UNIQUE (key_digest),      -- 요청마다 쓰는 조회 인덱스이기도 하다
     CONSTRAINT ck_admin_api_keys_digest_length CHECK (octet_length(key_digest) = 32),
+    -- 90일. 일 단위로 더하면 세션 시간대의 일광절약시간에 따라 길이가 한 시간 달라진다
     CONSTRAINT ck_admin_api_keys_lifetime CHECK (
-        expires_at > created_at AND expires_at <= created_at + INTERVAL '90 days')
+        expires_at > created_at AND expires_at <= created_at + INTERVAL '2160 hours')
 );
 CREATE INDEX ix_admin_api_keys_operator ON admin_api_keys (operator_login);
 
