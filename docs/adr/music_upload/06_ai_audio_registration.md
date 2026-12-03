@@ -19,7 +19,7 @@
 | 시작 방식 | `@Scheduled` tick(10초)이 DB에서 점유하고, 일은 작업 풀이 한다. Redis 실행 잠금은 쓰지 않는다 |
 | 동시 등록 | 모든 서버를 합쳐 살아 있는 점유 수 ≤ `max-in-flight`(기본 1). AI 작업자 한 개가 약 1.7GiB를 쓰기 때문이다 |
 | 데이터 | 새 표 `music_audio_registrations`(revision과 1:1, PR-B만 쓴다)와 부분 인덱스 2개. V19 표의 칸과 CHECK는 바꾸지 않는다 |
-| 보내기 전 확인 | AI를 부르는 모든 HTTP 호출 직전에 SELECT 하나로 곡 상태·동의·점유를 함께 본다(NSU-201 결정 12). 확인할 수 없으면 보내지 않는다 |
+| 보내기 전 확인 | AI 등록 경로의 모든 HTTP 호출과 입력 거절 창구 호출 직전에 SELECT 하나로 곡 상태·동의·점유를 함께 본다(NSU-201 결정 12). 확인할 수 없으면 보내지 않는다. 020 통지는 따로 확인한다(§12) |
 | 상태 전이 | `MusicTransactions.write` → 기존 `lockArtist` → 점유 토큰 행 FOR UPDATE → `MusicTable`의 조건부 UPDATE. 만료된 작업자의 늦은 결과가 새 작업자의 결과를 덮지 못한다 |
 | 포기 기준 | 시간이나 횟수만으로는 `FAILED`를 쓰지 않는다. 1분부터 최대 1시간 간격으로 다시 시도하고, 첫 시도 뒤 30분이 지나도 끝나지 않으면 곡마다 한 번 알린다(사용자 결정 J1 가) |
 | 설정 오류 응답 | `400`·`401`·`403`·`413`·`415`는 그 시도에서 다시 보내지 않고 `PROCESSING`으로 둔 채 알린다(사용자 결정 J2 나) |
@@ -61,7 +61,7 @@ music.ai-registration.alert-interval=10m
 - 업로드 뒤 약 tick 안에 등록이 시작되고, 끝나면 `audioStatus`가 `ACTIVE`가 된다.
 - AI가 내려가 있으면 곡은 `PROCESSING`으로 남는다. 시간만으로는 `FAILED`가 되지 않는다.
 - 첫 시도 뒤 30분이 지나도 `PROCESSING`인 곡은 Slack 알림에 한 번 센다.
-- AI 주소·인증·요청 형식이 틀리면 "설정 오류" 알림이 10분에 한 건 온다. 설정을 고치면 다음 시도에서 저절로 이어진다.
+- AI 주소·인증·요청 형식이 틀리면 "설정 오류" 알림이 서버마다 10분에 한 건 온다. 설정을 고치면 다음 시도에서 저절로 이어진다.
 
 **호출 지점 1: tick (스케줄러 스레드는 점유만 하고 돌아온다)**
 
@@ -85,9 +85,9 @@ void process(ClaimedRevision claimed) {
     AttemptResult result = attempt(claimed);   // 보내기 전 확인 → GET/PUT → 필요하면 S3 읽기(AttemptPolicy가 다음 행동을 정한다)
     switch (result) {
         case AttemptResult.Activate a    -> { if (transitions.activate(claimed, a.profile()) == APPLIED) notifier.notifyNow(claimed); }
-        case AttemptResult.RejectInput r -> alerts.inputRejected(inputRejections.reject(claimed.ref()), r.facts());
+        case AttemptResult.RejectInput r -> rejectInput(claimed, r);   // 확인(§6) → 창구 → 점유 해제 → 알림(§11)
         case AttemptResult.Fail f        -> alerts.failed(transitions.fail(claimed), f.cause());
-        case AttemptResult.Defer d       -> table.release(claimed, d);   // 다음 시각과 알림 종류를 담는다
+        case AttemptResult.Defer d       -> table.release(claimed, d);   // kind(BACKOFF·NOT_COUNTED), Retry-After, 알림 라벨
     }
 }
 ```
@@ -119,12 +119,12 @@ InputRejections inputRejections(AiInputRejections window) {
 |---|---|
 | `AudioRegistrationJob` | tick. stuck 알림, 점유, 작업 풀에 넘기기, 통지 sweep |
 | `AudioRegistrationRun` | 한 시도를 실행한다. `AttemptPolicy`가 정한 행동을 실행만 하고 결과를 처리한다 |
-| `AttemptPolicy` | 순수 상태 기계. `State(putsSent, pollsSent, profile)`와 관찰을 받아 `Put`·`PollStatus(after)`·`Finish(AttemptResult)`를 돌려준다. I/O가 없다 |
-| `AttemptResult` | `Activate(profile?)`·`RejectInput(facts)`·`Fail(cause)`·`Defer(next, alertKind?)` |
+| `AttemptPolicy` | 순수 상태 기계. `State(putsSent, statusGetsSent, profile)`와 관찰을 받아 `Put(after)`·`GetStatus(after)`·`Finish(AttemptResult)`를 돌려준다. 첫 GET도 이 정책이 정한다. I/O가 없다 |
+| `AttemptResult` | `Activate(profile?)`·`RejectInput(facts)`·`Fail(cause)`·`Defer(kind, retryAfter?, alert?)`(아래 계약) |
 | `AudioEmbeddingClient` / `HttpAudioEmbeddingClient` | AI 호출 셋(등록 PUT, 상태 GET, ACTIVE 통지 PUT). 결과는 관찰 타입으로만 돌려준다 |
 | `AiAudioWire` | 019·020의 wire를 한 곳에 둔다. 경로, 파트·필드 이름, `code` 문자열, HTTP 상태 → 관찰 매핑. 019가 바뀌면 여기만 고친다 |
 | `RegisterObservation` | `Ready(profile?)`, `Processing(profile?)`, `TimedOut`, `Unreachable`, `Busy(retryAfter)`, `ServerFault(label)`, `InputRejected(facts)`, `Refused(cause)`, `SetupFault(label)` |
-| `StatusObservation` | `Ready(sourceSha)`, `Processing`, `InputRejected(sourceSha, facts)`, `FailedRetryable`, `FailedFinal(sourceSha)`, `Tombstoned`, `NotRegistered`, `Unknown` |
+| `StatusObservation` | `Ready(sourceSha)`, `Processing`, `InputRejected(sourceSha, facts)`, `FailedRetryable`, `FailedFinal(sourceSha)`, `Tombstoned`, `NotRegistered`, `SetupFault(label)`, `Unknown` |
 | `AiErrorFacts` | HTTP 상태, AI `code`·`reason`·`requestId`(패턴 검사를 통과한 값만, 아니면 `UNKNOWN`) |
 | `VerifiedAudio` | S3에서 읽은 바이트를 기록된 크기·SHA-256과 대조한 뒤에만 만들 수 있다. AI client는 이 타입만 받는다 |
 | `AudioRegistrationTable` | `music_audio_registrations`의 SQL(점유, 연기·해제, stuck, 통지 대기) |
@@ -144,14 +144,14 @@ InputRejections inputRejections(AiInputRejections window) {
 | 타입·메서드 | 계약 |
 |---|---|
 | 관찰·결과 타입 | 모두 `sealed interface` + `record`다. `AttemptPolicy`와 `AudioRegistrationRun`은 `switch`로 모든 경우를 다루고 `default`를 두지 않는다. 경우가 늘면 컴파일이 실패한다 |
-| `AiAudioWire` | AI 응답은 신뢰하지 않는 입력이다. 본문 상한, JSON 형식, `retryable`이 boolean인지, profile·`sourceSha256`이 소문자 64자 hex인지, `code`·`reason`·`requestId` 패턴을 여기서만 검사한다. 검사를 통과하지 못한 값은 "없음"으로 바꾼다. 그 뒤의 코드는 다시 검사하지 않는다 |
-| `ClaimedRevision` | `musicId`, `audioRevision`, `artistId`, `ObjectKey`, `sha256`, `sizeBytes`, 저장된 profile(없을 수 있음), `leaseToken`. 점유 트랜잭션에서 읽은 값이고 시도 동안 바뀌지 않는다 |
+| `AiAudioWire` | AI 응답은 신뢰하지 않는 입력이다. 본문 상한, JSON 객체인지, `retryable`이 boolean인지, profile·`sourceSha256`이 소문자 64자 hex인지, `code`·`reason`·`requestId` 패턴을 여기서만 검사한다. 검사를 통과하지 못한 값은 "없음"으로 바꾼다. 그 뒤의 코드는 다시 검사하지 않는다 |
+| `RevisionRef` / `ClaimedRevision` | `RevisionRef(musicId, audioRevision)`. `ClaimedRevision`은 `ref()`, `artistId`, `ObjectKey`, `sha256`, `sizeBytes`, 저장된 profile(없을 수 있음), `leaseToken`을 가진다. 점유 트랜잭션에서 읽은 값이고 시도 동안 바뀌지 않는다 |
 | `AttemptResult.Defer` | `Defer(kind, retryAfter?, alert?)`. `kind`는 `BACKOFF`(`attempts + 1`, backoff 시각)와 `NOT_COUNTED`(`attempts` 그대로, `now()`) 둘이다(§9). `alert`는 설정 오류 라벨이고 없을 수 있다 |
 | `RegistrationSendGate` | `GateResult checkRegister(ClaimedRevision)`, `GateResult checkNotify(musicId, audioRevision)`. `GateResult`는 `ALLOWED`·`BLOCKED`·`UNKNOWN`(SELECT 실패)이다. `ALLOWED`일 때만 호출한다. `BLOCKED`는 `NOT_COUNTED` 해제, `UNKNOWN`은 `BACKOFF` 연기다(§6) |
-| `RevisionTransitions` | `activate`·`fail`은 `APPLIED`·`NOT_APPLICABLE`(revision이 조건에 맞지 않음)·`LEASE_LOST`(토큰이 다름)를 돌려준다. 쓰기 허가·잠금 대기 초과, `ACCESS_DENIED`, 커밋 결과 미상은 예외로 오고, `AudioRegistrationRun`이 `NOT_COUNTED` 해제로 바꾼다. `LEASE_LOST`면 시도 행을 건드리지 않는다(새 작업자의 점유다) |
+| `RevisionTransitions` | `activate`·`fail`은 `APPLIED`·`NOT_APPLICABLE`(revision이 조건에 맞지 않음)·`LEASE_LOST`(토큰이 다름)를 돌려준다. revision UPDATE는 `MusicTable`, 시도 행의 잠금·갱신은 `AudioRegistrationTable`의 메서드를 같은 `Scope` 안에서 부른다. 쓰기 허가·잠금 대기 초과, `ACCESS_DENIED`, 커밋 결과 미상은 예외로 오고, `AudioRegistrationRun`이 `NOT_COUNTED` 해제로 바꾼다. `LEASE_LOST`면 시도 행을 건드리지 않는다(새 작업자의 점유다) |
 | `PrivateObjectStore.read(ObjectKey, long expectedSize)` | 결과는 `SourceRead`(`Bytes`·`Oversized`·`Unavailable(label)`·`TimedOut`·`Failed(label)`)다. S3 예외의 분류(키 없음, `403`, timeout)는 `S3PrivateObjectStore` 안에 둔다. `expectedSize`보다 1바이트라도 더 오면 읽기를 멈추고 `Oversized`다. 기존 `put`·`delete`는 바꾸지 않는다 |
-| `InputRejections` | `Outcome reject(RevisionRef)`. `Outcome`은 `DELETED`·`KEPT`·`NOT_APPLICABLE`이다. 창구 결과로 바꿀 때 이름 문자열(`valueOf(name())`)을 쓰지 않고 `switch`로 하나씩 옮긴다. 창구에 값이 늘면 컴파일이 실패한다. 예외는 "다시 불러도 된다"는 뜻이다(music_upload/05 §6) |
-| 멱등성 | 점유는 PK와 `ON CONFLICT … WHERE` 한 문장이 승자를 정한다. 전이는 조건부 UPDATE라 같은 결과를 두 번 써도 두 번째는 `NOT_APPLICABLE`이다. AI 등록 PUT은 같은 `(musicId, audioRevision, sourceSha256)`에 재사용(`200`)이나 처리 중(`409`)을 준다(019 §1·§2). 결과를 모르는 호출(timeout)은 §7 5가 GET이나 같은 PUT으로 푼다 |
+| `InputRejections` | `Outcome reject(RevisionRef)`. 빈은 창구의 `reject(ref.musicId(), ref.audioRevision())`를 부른다. `Outcome`은 `DELETED`·`KEPT`·`NOT_APPLICABLE`이다. 창구 결과로 바꿀 때 이름 문자열(`valueOf(name())`)을 쓰지 않고 `switch`로 하나씩 옮긴다. 창구에 값이 늘면 컴파일이 실패한다. 예외는 "다시 불러도 된다"는 뜻이다(music_upload/05 §6) |
+| 멱등성 | 점유는 PK와 `ON CONFLICT … WHERE` 한 문장이 승자를 정한다. 전이는 조건부 UPDATE라 같은 결과를 두 번 써도 두 번째는 `NOT_APPLICABLE`이다. AI 등록 PUT은 같은 `(musicId, audioRevision, sourceSha256)`에 재사용(`200`, 019 §1 합의)이나 처리 중(`409`, 019 §2 제안)을 준다. 결과를 모르는 호출(timeout)은 §7 5가 GET이나 같은 PUT으로 푼다 |
 
 ## 4. 데이터 모델
 
@@ -160,7 +160,7 @@ InputRejections inputRejections(AiInputRejections window) {
 | 상태 | 위치 | 쓰는 쪽 |
 |---|---|---|
 | `PROCESSING`·`ACTIVE`·`FAILED` | `music_audio_revisions.processing_status`(V19 그대로) | PR-B의 `RevisionTransitions`(`MusicTable` SQL), NSU-205 창구(입력 거절의 `FAILED`) |
-| 점유, 실패 횟수, 다음 시각, profile, 통지 시각, 첫 시도 시각, stuck 알림 시각 | **새 표 `music_audio_registrations`** | `AudioRegistrationTable`(PR-B)만 |
+| 점유, 실패 횟수, 다음 시각, profile, 통지 시각, 첫 시도 시각, stuck 알림 시각 | **새 표 `music_audio_registrations`** | `AudioRegistrationTable`(PR-B)만. 전이 트랜잭션 안의 갱신도 이 클래스의 메서드다 |
 
 - 등록 대기 = `PROCESSING` ∧ 최신 revision ∧ 자격(§6) ∧ (시도 행 없음 ∨ 점유 없음·만료 ∧ `next_attempt_at <= now()`).
 - 통지 대기 = `ACTIVE` ∧ 최신 revision ∧ 곡 미삭제 ∧ profile 있음 ∧ `active_notified_at IS NULL` ∧ `next_attempt_at <= now()`.
@@ -207,7 +207,7 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 
 - revision 행이 물리 삭제되면 시도 행도 지워진다(`ON DELETE CASCADE`). 시도 기록은 파생 정보다.
 - `music_audio_revisions`에는 인덱스 하나만 더한다. 작은 표라 `CREATE INDEX`의 `SHARE` 잠금이 짧다. 업로드가 3초 넘게 막히면 `lock_timeout`으로 마이그레이션이 실패하고, 배포를 다시 한다.
-- 롤백: `music.ai-registration.enabled=false`로 끄고 이전 앱을 배포한다. 표와 인덱스는 남겨도 이전 앱과 부딪히지 않는다(Flyway 기본 `ignoreMigrationPatterns=*:future`). 지워야 하면 인덱스 둘과 표를 지운다. 곡 상태(`processing_status`)는 잃지 않는다. 잃는 것은 profile과 통지 시각뿐이고, 다시 켜면 다음 등록의 `200`(재사용)에서 profile을 다시 받는다.
+- 롤백: `music.ai-registration.enabled=false`로 끄고 이전 앱을 배포한다. 표와 인덱스는 남겨도 이전 앱과 부딪히지 않는다(Flyway 기본 `ignoreMigrationPatterns=*:future`). 지워야 하면 인덱스 둘과 표를 지운다. 곡 상태(`processing_status`)는 잃지 않는다. 잃는 것은 profile과 통지 시각뿐이다. 이미 `ACTIVE`인 revision은 다시 등록하지 않으므로 profile을 되받지 못하고 통지 대상에서 빠진다. PR-B는 revision 1만 다뤄 AI가 정리할 이전 벡터가 없으므로 추천은 틀리지 않는다. `PROCESSING` revision은 다음 등록의 `200`(재사용)에서 profile을 다시 받는다.
 - 마이그레이션 검사(`supabase-postgres-best-practices`, Postgres MCP로 인덱스 확인)는 구현 세션이 한다.
 
 ## 5. 점유와 다중 서버
@@ -216,25 +216,25 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 
 1. `SET LOCAL lock_timeout = '1s'`, `SELECT pg_try_advisory_xact_lock(hashtextextended('music-ai-registration:claim', 0))`. 못 잡으면 이번 tick을 건너뛴다. 스케줄러 스레드는 DB 잠금을 기다리지 않는다. 키가 곡 쓰기 잠금(`'music:' || artist_id`)과 달라 교착이 없다.
 2. 전역 여유 = `max-in-flight` − 살아 있는 점유 수. 점유 수는 `lease_until > now()`이고 revision이 아직 `PROCESSING`인 행만 센다. 끝난 행이 전역 자리를 잡지 않는다.
-3. `min(서버 여유, 전역 여유)`개를 등록 대기에서 `r.created_at` 순으로 고른다. 조건은 §6의 자격 조각을 그대로 쓴다.
+3. `min(서버 여유, 전역 여유)`개를 등록 대기에서 `r.created_at` 순으로 고른다. 조건은 §6의 `ELIGIBLE` 조각을 그대로 쓴다.
 4. `INSERT … ON CONFLICT (music_id, audio_revision) DO UPDATE … WHERE lease_until IS NULL OR lease_until < now()`로 점유한다. 새 `lease_token`, `lease_until = now() + lease`. 새 행이면 `created_at = now()`, `attempts = 0`이다.
 5. 같은 트랜잭션에서 `artist_id`, `object_key`, `sha256`, `size_bytes`, 저장된 profile을 읽어 `ClaimedRevision`으로 돌려준다.
 
 - 전역 AI 동시 처리 = 살아 있는 점유 수다. 따로 세는 카운터가 없다. 서버가 죽으면 그 점유는 `lease` 뒤 저절로 풀린다.
-- 작업 풀은 `RequestIdExecutors.wrap(new ThreadPoolExecutor(n, n, 0, SECONDS, new SynchronousQueue<>(), new AbortPolicy()))`이다(logging/00 S5). n = `max-in-flight`. 맡기기가 거절되면 그 점유를 바로 해제한다.
+- 작업 풀은 `RequestIdExecutors.wrap(new ThreadPoolExecutor(n, n, 0, SECONDS, new SynchronousQueue<>(), daemon 스레드 팩토리, new AbortPolicy()))`이다(logging/00 S5). n = `max-in-flight`. 맡기기가 거절되면 그 점유를 바로 해제한다. 서버가 내려갈 때 `shutdownNow`로 멈춘다. 끊긴 시도의 점유는 `lease` 뒤 풀린다.
 - **모든 종료 경로가 점유를 해제한다.** 전이 성공·실패, 창구 결과 셋, 연기, 게이트 차단, 예외 모두다. 해제 SQL은 `WHERE lease_token = :token`이라 늦게 끝난 작업이 다른 서버의 새 점유를 덮지 않는다. 해제를 놓쳐도 `lease` 뒤 풀린다.
-- DB 연결: 점유는 짧게 하나를 쓴다. 작업 스레드는 네트워크 동안 연결을 잡지 않는다. 상태 전이는 `MusicRequestSlots`의 쓰기 허가를 업로드와 함께 쓴다. 그래서 "곡 쓰기가 잡는 연결 ≤ `write-permits`"라는 ADR 04 기동 검증이 그대로 맞다.
+- DB 연결: 작업 스레드는 네트워크 동안 연결을 잡지 않는다. 상태 전이는 `MusicRequestSlots`의 쓰기 허가를 업로드와 함께 쓴다. 점유·해제·게이트·stuck 문장은 허가 없이 짧게 연결 하나를 빌린다. 그래서 PR-B가 한꺼번에 더 빌리는 연결은 `max-in-flight + 1`(작업 스레드 + 스케줄러)이다. 켜져 있으면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`를 기동 검증에 더한다(§15).
 - 업로드 커밋 뒤에 작업을 깨우지 않는다. tick 10초면 시연에 충분하고, music에 두 번째 진입점을 만들지 않는다.
 
 **`lease` 기동 검증**: 한 시도의 최악 시간 합보다 길어야 한다.
 
-`source-read-timeout + (status connect+read) + 2 × (register connect+read) + max(resend-wait, 30s) + processing-poll.max × (interval + status connect+read) + music.write-wait + 30s < lease`
+`source-read-timeout + 2 × (status connect+read) + 2 × (register connect+read) + max(resend-wait, 30s) + processing-poll.max × (interval + status connect+read) + music.write-wait + 30s < lease`
 
-기본값은 30 + 3 + 126 + 30 + 96 + 3 + 30 = 318초로 10분보다 짧다. 30초 둘은 `Retry-After` 대기 상한(§8)과 DB·창구·여유 몫이다.
+기본값은 30 + 6 + 126 + 30 + 96 + 3 + 30 = 321초로 10분보다 짧다. `music.write-wait`의 기본값 3초는 ADR 04 §5다. 30초 둘은 `Retry-After` 대기 상한(§8)과 DB·창구·여유 몫이다. 상태 GET은 폴링 밖에서 시도마다 최대 2번(첫 GET, timeout·`503` 뒤 GET)이다(§7).
 
 ## 6. 보내기 전 확인 (NSU-201 결정 12)
 
-**AI 등록 경로의 모든 HTTP 호출(GET·PUT·재전송·폴링) 직전에 SELECT 하나로 곡 행, revision, 시도 행, 동의를 함께 본다.** 행이 없으면 보내지 않는다. 한 문장은 한 스냅숏이라 모든 조건이 같은 순간에 참이었던 경우만 나간다. 두 SELECT로 나누지 않는다.
+**AI 등록 경로의 모든 HTTP 호출(GET·PUT·재전송·폴링)과 입력 거절 창구 호출 직전에 SELECT 하나로 곡 행, revision, 시도 행, 동의를 함께 본다.** 행이 없으면 보내지 않는다. 한 문장은 한 스냅숏이라 모든 조건이 같은 순간에 참이었던 경우만 나간다. 두 SELECT로 나누지 않는다.
 
 ```sql
 -- RegistrationSendGate.SEND (트랜잭션 밖, autocommit 한 문장)
@@ -251,7 +251,7 @@ SELECT 1
    AND m.artist_id IN (<ENABLED_ARTISTS>)
 ```
 
-- `ENABLED_ARTISTS`는 `RegistrationSendGate`의 상수 하나다. 점유 SQL(§5)과 stuck SQL(§14)도 이 상수를 붙여 쓴다. 조건 목록을 손으로 두 번 맞추지 않는다.
+- 위 WHERE에서 `g.lease_token = :token`과 `:musicId`·`:audioRevision` 조건을 뺀 나머지가 자격 조각 `ELIGIBLE`이다. `ELIGIBLE`과 그 안의 동의 조각 `ENABLED_ARTISTS`는 `RegistrationSendGate`의 상수다. 게이트, 점유 SQL(§5), stuck SQL(§14)이 같은 `ELIGIBLE`을 붙여 쓴다. 조건 목록을 손으로 두 번 맞추지 않는다. 그래서 `DEMO_SEED`·삭제·중단 곡은 점유되지 않고, 점유 → 차단 → 해제가 tick마다 되풀이되지 않는다.
 - NSU-201이 먼저 머지됐으면 상수는 `SELECT artist_id FROM ai_recommendation_enabled_artists`다. 뷰가 계정 `ACTIVE`·역할 `ARTIST`·유효한 동의·쓸 수 있는 곡 1개 이상을 본다.
 - PR-B가 먼저 머지되면 상수는 fail-closed 조각 `SELECT NULL::uuid WHERE false`다. 아무것도 보내지 않는다. **두 PR 중 나중에 머지되는 쪽이** 상수를 뷰로 바꾸고 NSU-201 결정 12의 인수 기준 넷을 통합 테스트로 둔다(§19). 그래서 fail-closed 조각이 남은 채 켜지지 않는다.
 - `RegistrationSendGate`는 계약 13 §10의 소스 스캔 허용 목록에 있다(NSU-201이 반영). 뷰 이름은 이 클래스에만 쓴다.
@@ -263,15 +263,17 @@ SELECT 1
 
 ## 7. 한 시도의 흐름
 
-**한 시도 = 한 번의 점유.** 시도 안에서 PUT은 최대 2번(첫 PUT + 재전송 1번, 서버 협의 010의 "최대 1회"를 시도 단위로 본다)이고, 상태 조회는 최대 `processing-poll.max`번이다. 모든 HTTP 호출 앞에 §6 확인이 있다.
+**한 시도 = 한 번의 점유.** 시도 안에서 PUT은 최대 2번(첫 PUT + 재전송 1번)이다. 상태 GET은 첫 GET과 timeout·`503` 뒤 GET 각 1번, 폴링 최대 `processing-poll.max`번이다. 모든 HTTP 호출과 창구 호출 앞에 §6 확인이 있다.
+
+- "재전송 최대 1회"는 서버 협의 010(Accepted)의 규칙이다. 010은 추천 검색 실패를 다루고, Audio 오류 분류는 019 C9에서 미정이다. 010을 Audio에 시도 단위로 적용하는 것은 Backend 제안이다(Slack 확인 1번, §16 행 14). J1에 따라 시도는 backoff 간격으로 계속되므로, 한 revision의 PUT 총횟수에는 상한이 없다.
 
 1. profile을 알면(앞 시도에서 받음) **상태 GET부터** 한다. 모르면 PUT부터 한다. 상태 조회에 profile이 필수인지 019가 아직 정하지 않았기 때문이다(019 §2 Backend 안은 생략 가능, AI 핸드오프 문서는 필수).
 2. PUT을 처음 보내기 직전에 S3에서 원본을 읽고 크기·SHA-256을 대조한다(§8 S3 표). 재전송 때는 다시 읽지 않는다. GET만으로 끝나는 시도는 S3를 읽지 않는다.
-3. GET 결과는 **profile을 지정한 조회이고 응답의 `sourceSha256`이 그 revision의 `sha256`과 같을 때만** 그대로 판정에 쓴다. ready인데 SHA가 다르거나 없음, `deleted`, 확인할 수 없는 결과는 PUT 한 번이 판정한다.
+3. GET 결과는 **profile을 지정한 조회이고 응답의 `sourceSha256`이 그 revision의 `sha256`과 같을 때만** 그대로 판정에 쓴다. ready·failed인데 SHA가 다르거나 없는 결과는 PUT 한 번이 판정한다. `deleted`는 PUT을 보내지 않고 `FAILED`다(004: deleted에는 재전송하지 않는다).
 4. GET이 전송 실패(연결, timeout, `5xx`, `400`, 깨진 본문)면 이 시도에서 PUT을 보내지 않고 연기한다.
-5. PUT 읽기 timeout: profile을 모르면 `resend-wait` 뒤 같은 PUT을 보낸다. AI는 처리 중이면 `409 AUDIO_PROCESSING`(본문에 profile), 이미 ready면 `200`(재사용)을 줄 것으로 본다(Slack 확인 2번). profile을 알면 GET부터 한다(서버 협의 004).
+5. PUT 읽기 timeout과 `503` + `retryable=true`: profile을 알면 GET부터 한다(서버 협의 004). profile을 모르면 `resend-wait`(`503`이면 `max(resend-wait, Retry-After)`) 뒤 같은 PUT을 보낸다. 이것은 004("timeout 뒤에는 상태를 먼저 확인")의 예외이고 Backend 제안이다. profile 없이는 상태를 조회할 수 없기 때문이다. AI는 처리 중이면 `409 AUDIO_PROCESSING`(본문에 profile), 이미 ready면 `200`(재사용)을 줄 것으로 본다(Slack 확인 2번, §16 행 5).
 6. `409 AUDIO_PROCESSING`이면 본문의 profile을 저장하고, `interval` 간격으로 최대 `processing-poll.max`번 GET한다. 본문에 profile이 없으면 조회할 수 없으므로 연기한다.
-7. 폴링을 다 썼는데 아직 processing이면 남은 PUT 예산으로 PUT을 한 번 보낸다. AI가 stale로 판단했으면 처리를 넘겨받고, 아직 아니면 `409 AUDIO_PROCESSING`이다. 그때는 연기한다. 다음 시도는 backoff 뒤라 004의 "중복 추론 방지"를 지킨다.
+7. 폴링을 다 썼는데 아직 processing이면 남은 PUT 예산으로 PUT을 한 번 보낸다. AI의 stale 인수는 PUT으로만 일어나기 때문이다. AI가 stale로 판단했으면 처리를 넘겨받고, 아직 아니면 `409 AUDIO_PROCESSING`이다. 이 `409`는 다시 폴링하지 않고 연기한다. 다음 시도는 backoff 뒤라 004의 "중복 추론 방지"를 지킨다. 폴링 뒤 PUT은 019 §2("`409`면 PUT을 다시 보내지 않고 조회")와 다른 Backend 제안이다(§16 행 4).
 8. 받은 profile은 연기·해제 때도 시도 행에 저장한다(`COALESCE`). 다음 시도가 GET부터 할 수 있게 하기 위해서다.
 
 ## 8. 응답 처리 표
@@ -283,9 +285,10 @@ SELECT 1
 | 결과 | 행동 |
 |---|---|
 | `201`·`200` + profile(64자 hex) | `ACTIVE`로 전이, profile 저장 |
-| `201`·`200`인데 profile 없음·형식 틀림 | `ACTIVE`로 전이, profile 칸은 비운다. 통지 대기에서 빠진다(§12) |
-| `2xx`인데 본문 상한(1MiB) 초과·JSON 아님 | 연기 + 설정 오류 알림. ready로 보지 않는다 |
-| `409 AUDIO_PROCESSING` | profile 저장 → 폴링(§7 6·7). profile이 없으면 연기 |
+| `201`·`200`인데 profile 없음·형식 틀림 | `ACTIVE`로 전이. 새 profile이 없으므로 저장된 값을 그대로 둔다(`COALESCE`). 저장된 값도 없으면 통지 대기에서 빠진다(§12) |
+| `2xx`인데 본문 상한(1MiB) 초과·JSON 객체 아님 | 연기 + 설정 오류 알림. ready로 보지 않는다 |
+| `2xx`인데 본문에 있는 `musicId`·`audioRevision`·`sourceSha256`·`state`가 보낸 값·`ready`와 다름 | 연기 + 설정 오류 알림. 없는 필드는 검사하지 않는다(019 §2 등록 응답 형식 미정) |
+| `409 AUDIO_PROCESSING` | profile 저장 → 폴링(§7 6). profile이 없으면 연기. 폴링 뒤 PUT(§7 7)의 `409`는 연기 |
 | `409 REVISION_SOURCE_CONFLICT` | `FAILED` + 등록 실패 알림. 같은 revision에 다른 원본은 015상 영구 충돌이다 |
 | `409 AUDIO_DELETED` | `FAILED` + 등록 실패 알림. AI가 막은 revision은 다시 등록되지 않는다 |
 | `409` 모르는 `code` | 연기 + 설정 오류 알림. 계약 밖이라 단정하지 않는다 |
@@ -295,9 +298,9 @@ SELECT 1
 | `422` 그 밖의 `code`(`musicId` 형식 오류 포함) | 연기 + 설정 오류 알림 |
 | `400`·`401`·`403`·`413`·`415` | 이 시도에서 다시 보내지 않음, 연기 + 설정 오류 알림(J2 나) |
 | `404`(경로 없음 = AI 미배포), 그 밖의 `4xx` | 연기 + 설정 오류 알림 |
-| `429`·`503`·`5xx` + `retryable=true` | PUT 예산이 남았고 `Retry-After`가 없거나 30초 이하면 `max(resend-wait, Retry-After)` 뒤 재전송. 아니면 연기하고 다음 시각을 `Retry-After` 뒤 이후로 둔다 |
+| `429`·`5xx` + `retryable=true` | PUT 예산이 남았고 `Retry-After`가 없거나 30초 이하면 `max(resend-wait, Retry-After)` 뒤 재전송(`503`은 §7 5대로 profile을 알면 GET부터). 아니면 연기하고 다음 시각을 `Retry-After` 뒤 이후로 둔다 |
 | `429`·`503` + `retryable` false·없음 | 연기 |
-| `5xx` + `retryable` false·없음 | 연기 + 설정 오류 알림 |
+| `503`을 뺀 `5xx` + `retryable` false·없음 | 연기 + 설정 오류 알림 |
 | 읽기 timeout | §7 5 |
 | 연결 실패(요청이 닿지 않음) | PUT 예산이 남았으면 `resend-wait` 뒤 재전송, 아니면 연기 |
 
@@ -312,9 +315,10 @@ SELECT 1
 | `failed` + 그 밖의 `kind` + `retryable=false` + `sourceSha256` 일치 | `FAILED` + 등록 실패 알림 |
 | `failed` + `retryable=true` | PUT 예산 안에서 PUT |
 | `failed` + `sourceSha256` 다름·없음 | PUT 한 번이 판정 |
-| `deleted` | PUT 한 번이 판정(`409 AUDIO_DELETED`를 기대) |
+| `deleted` | `FAILED` + 등록 실패 알림. PUT을 보내지 않는다(004) |
 | `404` | PUT. 서버 협의 019 C4가 "막힌 revision도 404"로 정해지면 AI가 PUT에서 막을 것으로 본다(Slack 확인 3번) |
-| 연결 실패·timeout·`5xx`·`400`·깨진 본문 | 이 시도에서 PUT 없이 연기 |
+| `400`·`401`·`403`·`413`·`415`, `404`가 아닌 그 밖의 `4xx` | 이 시도에서 PUT 없이 연기 + 설정 오류 알림(J2) |
+| 연결 실패·timeout·`5xx`·깨진 본문 | 이 시도에서 PUT 없이 연기 |
 
 **S3 원본 읽기** (`PrivateObjectStore.read(key, expectedSize)`, 요청 단위 `source-read-timeout`)
 
@@ -327,7 +331,7 @@ SELECT 1
 | timeout | 연기 |
 | 그 밖의 S3 오류 | 연기 + 설정 오류 알림 |
 
-**020 ACTIVE 통지** (`PUT /internal/v1/audio-embeddings/{musicId}/active`, `{audioRevision, generationProfileSha256}`)
+**020 ACTIVE 통지** (`PUT /internal/v1/audio-embeddings/{musicId}/active`, JSON `{audioRevision, generationProfileSha256}`. `audioRevision`은 JSON 정수다(서버 협의 015). 상태 GET의 쿼리 값은 10진수 문자열이다)
 
 | 결과 | 행동 |
 |---|---|
@@ -341,14 +345,14 @@ SELECT 1
 
 1. AI 입력 거절(창구, §11)
 2. `409 REVISION_SOURCE_CONFLICT`
-3. `409 AUDIO_DELETED`
+3. AI가 그 revision을 삭제됐다고 답함(PUT `409 AUDIO_DELETED`, 상태 GET `deleted`)
 4. 확인된 상태 조회의 `failed` + 입력이 아닌 `kind` + `retryable=false`
 5. S3 원본은 읽었는데 크기나 SHA-256이 기록과 다름
 
 **그 밖은 모두 연기다.** 연기하면 다음과 같다.
 
-- `PROCESSING`을 유지한다. 점유를 해제하고 `attempts + 1`, `next_attempt_at = now() + min(backoff.base × 2^(attempts−1), backoff.max)`로 둔다. 간격은 1분, 2분, 4분 … 최대 1시간이다.
-- 쓰기 허가·잠금 대기 초과, 계정이 `ACTIVE`가 아님(`ACCESS_DENIED`), 커밋 결과 미상, 게이트 차단은 실패로 세지 않는다. `attempts`를 그대로 두고 `next_attempt_at = now()`로 해제한다. AI는 같은 PUT에 `200`(재사용)을 주고 profile을 알면 GET부터 하므로 추론이 반복되지 않는다.
+- `PROCESSING`을 유지한다. 점유를 해제하고 `attempts`를 n = `attempts + 1`로 올린 뒤 `next_attempt_at = now() + min(backoff.base × 2^(n−1), backoff.max)`로 둔다(`BACKOFF`). 간격은 1분, 2분, 4분 … 최대 1시간이다.
+- 쓰기 허가·잠금 대기 초과, 계정이 `ACTIVE`가 아님(`ACCESS_DENIED`), 커밋 결과 미상, 게이트 차단은 실패로 세지 않는다(`NOT_COUNTED`). `attempts`를 그대로 두고 `next_attempt_at = now()`로 해제한다. AI는 같은 PUT에 `200`(재사용)을 주고 profile을 알면 GET부터 하므로 추론이 반복되지 않는다.
 - 같은 시도 안에서는 J2 응답(`400`·`401`·`403`·`413`·`415`)을 다시 보내지 않는다. 설정을 고치면 다음 시도에서 저절로 이어진다.
 - 첫 시도 뒤 `stuck-alert-after`(30분)가 지나도 `PROCESSING`인 곡은 곡마다 한 번 알림에 센다(§14).
 
@@ -365,13 +369,12 @@ activate(claimed, profile):
   slots.writePermit(deadline, MUSIC_UPLOAD_UNAVAILABLE)
   MusicTransactions.write(deadline, MUSIC_UPLOAD_UNAVAILABLE, scope -> {
     scope.lockArtist(claimed.artistId())          // 기존 그대로: users FOR SHARE(ACTIVE 계정만) → advisory
-    SELECT 1 FROM music_audio_registrations
-     WHERE music_id = :musicId AND audio_revision = :rev AND lease_token = :token
-       FOR UPDATE                                  // 0행이면 LEASE_LOST: 다른 작업자가 넘겨받았다 → 아무것도 바꾸지 않고 끝낸다
+    AudioRegistrationTable.lockOwned(ref, token)   // SELECT 1 … WHERE pk AND lease_token = :token FOR UPDATE
+                                                   // 0행이면 LEASE_LOST: 다른 작업자가 넘겨받았다 → 아무것도 바꾸지 않고 끝낸다
     MusicTable.activateRevision(musicId, rev)      // UPDATE … SET processing_status = 'ACTIVE'
                                                    //  WHERE PROCESSING ∧ 최신 revision ∧ 곡 미삭제
-    1행 → UPDATE music_audio_registrations SET generation_profile_sha256 = :profile, attempts = 0,
-              lease_token = NULL, lease_until = NULL, next_attempt_at = <§12>, updated_at = now()
+    1행 → AudioRegistrationTable.markActive(ref, profile)   // generation_profile_sha256 = COALESCE(:profile, generation_profile_sha256),
+              // attempts = 0, lease_token = NULL, lease_until = NULL, next_attempt_at = <§12>, updated_at = now()
     0행 → NOT_APPLICABLE: 시도 행의 점유만 푼다(이미 처리됐거나 새 revision이 있다). 알림 없음
   })
 fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', 같은 조건) 뒤 점유를 푼다
@@ -388,7 +391,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 
 - 지우는 신호는 music_upload/05 §5와 같다. PUT의 `422 INVALID_AUDIO_INPUT` + `retryable=false`, 그리고 확인된 상태 조회(profile 지정 + `sourceSha256` 일치)의 `failed` + `failure.kind=input` + `retryable=false`다.
 - 창구는 트랜잭션 밖에서 부른다. 창구 SQL(`PROCESSING`만 조건)과 PR-B 전이 SQL(`PROCESSING`·최신·미삭제·토큰)은 다른 SQL이고 둘 다 `MusicTable`에 있다.
-- 결과 셋 모두 점유를 해제한다. `DELETED`·`KEPT`는 입력 거절 알림에 세고, `NOT_APPLICABLE`은 알림 없이 해제만 한다.
+- 순서: §6 확인(`BLOCKED`면 창구를 부르지 않고 `NOT_COUNTED` 해제) → 창구 → `AudioRegistrationRun`이 점유 해제 → 알림. 소프트 삭제라 `DELETED`여도 시도 행은 남으므로 결과 셋 모두 해제한다. `DELETED`·`KEPT`는 입력 거절 알림에 세고, `NOT_APPLICABLE`은 알림 없이 해제만 한다.
 - 창구가 예외를 던지면 revision은 `PROCESSING`이다. backoff로 연기하고, 다음 시도가 판정을 다시 얻는다(profile을 알면 GET, 모르면 PUT). 판정을 시도 행에 저장하지 않는다. 010을 시도 단위로 본 결과로 받아들인다.
 - NSU-205가 먼저 머지되면 PR-B가 처음부터 창구를 부른다. PR-B가 먼저면 `FailOnlyInputRejections`가 `RevisionTransitions.fail`로 revision만 `FAILED`로 바꾼다(`delete-enabled=false`와 같은 결과, `KEPT`·`NOT_APPLICABLE`). NSU-205 PR이 빈 본문 한 줄을 창구 호출로 바꾼다.
 - PR-B는 `music.ai-rejection.delete-enabled`를 읽지 않는다. 설정은 창구 한 곳에 있다.
@@ -430,13 +433,13 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 |---|---|---|
 | 입력 거절 | 창구 결과가 `DELETED`·`KEPT` | `reason` 라벨(모르면 "기타"), "곡 삭제"·"곡 유지" (music_upload/05 §10) |
 | 등록 실패 | §9의 `FAILED` 2~5 | "원본 충돌", "AI에서 삭제됨", "처리 실패(재시도 불가)", "원본 무결성" |
-| 설정 오류 | §8의 "설정 오류 알림" 행 | HTTP 상태별 라벨("요청 형식 `400`", "인증 `401`·`403`", "크기 `413`", "형식 `415`", "SHA 불일치", "계약 위반", "AI 내부 오류", "원본 읽기") |
+| 설정 오류 | §8의 "설정 오류 알림" 행 모두 | "요청 형식 `400`", "인증 `401`·`403`", "크기 `413`", "형식 `415`", "SHA 불일치", "계약 위반"(깨진 `2xx`, `retryable`이 틀린 `422`), "모르는 응답"(`404`·그 밖의 `4xx`·모르는 `409`·`422` `code`), "AI 내부 오류", "원본 읽기", "통지 거절"(020의 그 밖의 `4xx`) |
 | 등록 지연 | 첫 시도 뒤 30분이 지나도 `PROCESSING`인 곡 | 새로 센 곡 수 |
 
-- 종류마다 서버당 `alert-interval`(10분)에 한 건이다. 그 사이의 사건은 세기만 하고, 다음 알림에 "앞 알림 뒤 보내지 않은 N건"을 넣는다.
+- 종류(표의 네 행)마다 서버당 `alert-interval`(10분)에 한 건이다. 그 사이의 사건은 라벨별로 세기만 하고, 다음 알림에 라벨별 건수("앞 알림 뒤 보내지 않은 N건")를 넣는다. 라벨이 사라지지 않는다.
 - 본문에는 고정 문장, 라벨, 건수만 넣는다. `musicId` 같은 식별자는 넣지 않는다(operator_alert/00 결정 7). 곡을 찾을 때는 같은 시각의 `WARN` 로그를 본다.
 - 등록 지연은 곡마다 한 번이다. tick마다 `UPDATE music_audio_registrations SET stuck_alerted_at = now() WHERE created_at < now() - :after AND stuck_alerted_at IS NULL AND <PROCESSING ∧ 최신 ∧ 자격 조각> RETURNING music_id, audio_revision` 한 문장을 돈다. 원자적이라 서버가 여럿이어도 한 곡은 한 번만 센다. 같은 tick에 넘은 곡은 한 알림에 건수로 묶는다. 곡 ID는 `WARN` 로그에만 남긴다.
-- 보내기는 `RequestIdExecutors.wrap(new ThreadPoolExecutor(1, 1, 0, SECONDS, new ArrayBlockingQueue<>(1)))`에 넘기고 기다리지 않는다(`ExternalAccountRefreshJob`과 같다). 보내지 못하거나 맡기기가 거절되면 `WARN`만 남긴다.
+- 보내기는 `RequestIdExecutors.wrap(new ThreadPoolExecutor(1, 1, 0, SECONDS, new ArrayBlockingQueue<>(1), daemon 스레드 팩토리, new AbortPolicy()))`에 넘기고 기다리지 않는다. 서버가 내려갈 때 `shutdownNow`다(`ExternalAccountRefreshJob`, operator_alert/00과 같다). 보내지 못하거나 맡기기가 거절되면 `WARN`만 남기고 다시 보내지 않는다(operator_alert/00 결정 6). 등록 지연은 `stuck_alerted_at`을 먼저 쓰므로 그 곡은 다시 세지 않는다. 곡 ID는 `WARN` 로그에 남아 있다.
 
 ## 15. 설정과 켜는 조건
 
@@ -444,7 +447,8 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 
 - 모든 Duration은 양수다. `max-in-flight`와 `processing-poll.max`는 1 이상이다. `backoff.base ≤ backoff.max`다.
 - `lease`는 §5의 식보다 길다.
-- `enabled=true`면 `music.storage.enabled=true`이고 `base-url`이 http·https 절대 주소다.
+- `enabled=true`면 `music.storage.enabled=true`이고 `base-url`이 PR #321 `AiSearchProperties`와 같은 규칙(경로·쿼리 없는 http·https 주소, 포트 1~65535)을 지킨다. 빈 값은 `enabled=false`일 때만 허용한다.
+- `enabled=true`면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`다(§5).
 - `app.scheduling.enabled`(전역, 시드 jar가 끔)가 꺼져 있으면 tick 자체가 돌지 않는다. `@EnableScheduling`을 새로 두지 않는다.
 - `notify-active.enabled`와 NSU-205의 `music.ai-rejection.delete-enabled`는 서로 독립이다.
 
@@ -454,6 +458,8 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 2. IAM에 `s3:GetObject`를 `private/ai-samples/*`에만 더했다. 이용허락서·등록증 접두어에는 주지 않는다.
 3. NSU-201이 머지돼 동의 조각이 뷰를 읽는다(§6).
 4. `notify-active.enabled`는 020이 Accepted이고 AI가 통지를 구현한 뒤 따로 켠다.
+5. AI가 `X-Request-Id` 없는 요청을 거절하지 않는다(017 미결정 9번, Slack 확인 4번). 거절하면 모든 등록이 설정 오류 연기에 머문다.
+6. 파일 크기 상한의 단위(10MB와 10MiB)가 AI와 같다(019 C11·C14). AI가 더 작게 잡으면 그 사이 크기의 파일이 `413` 연기에 머문다.
 
 **시연 전제: NSU-201 머지.** 시연 아티스트는 AI 추천을 켜고, 시연 곡은 AI 생성 음원을 실제로 업로드해 채운다. `DEMO_SEED` 곡은 등록하지 않는다. 동의 확인을 건너뛰는 설정은 만들지 않는다(2026-12-03 지휘 확인).
 
@@ -466,18 +472,22 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | 1 | 등록은 `PUT /internal/v1/audio-embeddings/{musicId}`, multipart(`audioRevision` 10진수 문자열, 파일, 원본 SHA-256) | 019 §1 | 합의 원칙(세부 형식 제외) | 필드·파트 이름만 바뀌면 `AiAudioWire`만 고친다 |
 | 2 | `201`·`200`을 ready로 보고 `ACTIVE` 전이를 시작한다 | 019 §1, 003 | 합의 원칙 | — |
 | 3 | 성공·`409 AUDIO_PROCESSING` 본문의 `generationProfileSha256`을 저장한다 | 019 §2 등록 응답 | 제안 | 필드가 없으면 GET부터 하는 길과 통지가 빠진다. 모든 시도가 PUT부터 한다 |
-| 4 | `409 AUDIO_PROCESSING`이면 PUT하지 않고 폴링 | 019 §2 처리 중 | 제안 | code가 다르면 `AiAudioWire` 매핑만 바꾼다 |
-| 5 | timeout 뒤 profile을 알면 GET 먼저, 모르면 같은 PUT 한 번 | 004(Accepted), 019 §2 | 원칙 합의, 횟수 제안 | Slack 확인 2번. 같은 PUT이 중복 추론을 만들면 profile을 모를 때의 흐름을 다시 설계한다 |
+| 4 | `409 AUDIO_PROCESSING`이면 PUT하지 않고 폴링. 폴링을 다 쓰면 stale 인수용 PUT 1번(§7 7) | 019 §2 처리 중, 019 §4 AI stale 5분 | 제안. 폴링 뒤 PUT은 019 §2와 다른 Backend 제안 | code가 다르면 `AiAudioWire` 매핑만 바꾼다. stale 인수 방법이 다르게 정해지면 §7 7을 고친다 |
+| 5 | timeout 뒤 profile을 알면 GET 먼저, 모르면 같은 PUT 한 번 | 004(Accepted), 019 §2 | profile을 알 때는 004대로. 모를 때 PUT은 **004의 예외인 Backend 제안** | Slack 확인 2번. 같은 PUT이 중복 추론을 만들면 profile을 모를 때의 흐름을 다시 설계한다 |
 | 6 | 상태 GET은 profile을 지정해서만 판정에 쓴다 | 019 §2(생략 시 목록), AI 핸드오프(필수) | 제안·불일치 | 어느 쪽이든 PR-B는 지정 조회만 쓴다. profile 없는 `ACTIVE`의 profile을 얻는 방법은 이것으로 정해진다 |
+| 6-1 | 상태 응답의 `sourceSha256`·`retryable`·`failure.kind=input`으로 판정한다 | 019 §2 상태 응답 제안. AI 핸드오프의 GET 예시에는 `sourceSha256`·`retryable`이 없다 | 제안·불일치 | 이 필드가 없으면 §7 3대로 모든 GET 판정이 PUT으로 넘어간다. GET은 `ready`도 확정하지 못한다 |
 | 7 | 상태 `404`이면 PUT | 019 §2 결과 없음, **C4 미해결** | 제안·충돌 | Slack 확인 3번. AI가 PUT에서 막힌 revision을 `409 AUDIO_DELETED`로 거절하지 않으면 404 분기를 다시 정한다 |
 | 8 | 입력 거절 신호 → 창구 | 019 §2 음원 거절, C9, music_upload/05 §4 | 제안 | code·kind 이름이 바뀌면 `AiAudioWire`만 고친다 |
 | 9 | `ACTIVE` 커밋 뒤 `PUT …/active` `{audioRevision, generationProfileSha256}`, 반복 허용 | 020 §2 [임시], C7 | 제안 | 020이 늦게 확정되면 `notify-active.enabled=false`로 둔다 |
-| 10 | 통지 실패는 다시 보내고 이전 벡터를 지우지 않는다 | 002 결정 4·5, 020 §1 | 합의 원칙 | — |
-| 11 | `409 REVISION_SOURCE_CONFLICT`·`409 AUDIO_DELETED`는 `FAILED`, `422 SOURCE_SHA_MISMATCH`는 연기 + 알림 | 019 §2 등록 오류("재시도하지 않음") | 제안 | Slack 확인 5번(SHA 불일치는 정정 필요, §Consequences) |
+| 10 | 통지 전에 이전 벡터를 지우지 않는다 | 002 결정 4·5, 020 §1 | 합의 원칙 | — |
+| 10-1 | 통지 실패는 backoff 뒤 같은 통지를 다시 보낸다 | 020 §2 반복 허용, 통지 실패 복구는 020에서 미합의 | 제안 | 복구 방법이 다르게 정해지면 `ActiveNotifier`만 고친다 |
+| 11 | `409 REVISION_SOURCE_CONFLICT`·`409 AUDIO_DELETED`는 `FAILED` | 019 §2 등록 오류("재시도하지 않음") | 제안 | Slack 확인 5번 |
+| 11-1 | `422 SOURCE_SHA_MISMATCH`는 그 시도에서 다시 보내지 않고 연기 + 알림. 다음 시도는 backoff 뒤 다시 보낸다 | 019 §2·AI 핸드오프("재시도하지 않음", "자동 재시도 금지")와 다른 **Backend 재해석**(J2와 같은 원칙) | 제안 | Slack 5번 정정 댓글로 묻는다. AI가 반대하면 이 행을 연기 + 알림 + 재전송 없음(사람이 풀 때까지)으로 바꾼다 |
 | 12 | 임시 timeout·폴링·재전송 값 | 019 §4 | 임시 | 모두 설정값 + `shortcut:`. 측정 뒤 바꾼다 |
 | 13 | 시간으로 `FAILED`를 쓰지 않고, `FAILED` 뒤 늦은 ready를 되살리지 않는다 | 019 C3 | 미합의 | Slack 확인 5번. NSU-103 머지 뒤 J1을 다시 본다 |
-| 14 | 재전송 "최대 1회"는 시도 단위, `503` + `retryable=true` + `Retry-After` | 010(Accepted), 021 §2 | 해석은 Backend 제안 | Slack 확인 1번. revision 단위로 정해지면 `AttemptPolicy`의 예산을 시도 행에 저장한다 |
-| 15 | 파일 10MiB | 019 §4, 013(Proposed), C14 | 임시 | 업로드 검사(ADR 04, NSU-89)가 이미 10MiB로 막는다 |
+| 14 | 재전송 "최대 1회"는 시도 단위, `503` + `retryable=true` + `Retry-After` | 010(Accepted, 추천 검색 기준), 021 §2, 019 C9 | 해석은 Backend 제안 | Slack 확인 1번. revision 단위로 정해지면 `AttemptPolicy`의 예산을 시도 행에 저장한다 |
+| 14-1 | `400`·`413`·`415`를 설정 오류로 보고 연기 + 알림(J2 나) | 010 상태 표는 이 코드를 "다시 보내지 않음"(파일·형식 문제)으로 분류, 019 C9 미정 | 사용자 결정(J2), 010 분류와 다름 | Slack 확인 1번. NSU-103 머지 뒤 J2와 함께 다시 본다 |
+| 15 | 파일 10MiB(10,485,760바이트) | 019 §4(Backend 신규 제안, 임시값 아님), 013(Proposed), SSOT `AI-034`(10MB), C11·C14 | 제안. **MB·MiB 단위 미합의** | 업로드 검사(ADR 04, NSU-89)가 10MiB로 막는다. AI가 10MB로 잡으면 그 사이 크기의 파일이 `413` 연기에 머문다(§15 켜기 전 6) |
 
 ## 17. 후속 이슈가 따를 규칙
 
@@ -514,14 +524,17 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | 응답 표 | §8의 행마다 한 테스트. 특히 `2xx` 깨진 본문은 `ACTIVE`가 아니다. `400`·`401`·`403`·`413`·`415`는 같은 시도에서 PUT 1회뿐이고 `PROCESSING`이다. `422 SOURCE_SHA_MISMATCH`는 `PROCESSING`이다 |
 | GET 규칙 | profile을 알면 GET부터, 모르면 PUT부터. `sourceSha256`이 다른 ready는 PUT으로 판정한다. GET 전송 실패면 그 시도에 PUT 0회 |
 | 재전송 예산 | 한 시도의 PUT은 2회 이하다. 폴링은 `processing-poll.max`회 이하다 |
-| 포기 기준 | AI가 계속 `503`이면 `FAILED`가 되지 않고 다음 시각이 1분, 2분, 4분 … 1시간으로 늘어난다. 늦은 ready는 다음 시도에서 `ACTIVE`다 |
+| 포기 기준 | AI가 계속 `503`이면 `FAILED`가 되지 않고 다음 시각이 1분, 2분, 4분 … 1시간으로 늘어난다. 늦은 ready는 다음 시도에서 `ACTIVE`다. `NOT_COUNTED`(잠금 대기 초과, 게이트 차단, 커밋 결과 미상)는 `attempts`를 바꾸지 않고 `next_attempt_at = now()`다 |
+| GET 설정 오류 | profile을 아는 곡의 GET이 `401`이면 PUT 0회, `PROCESSING`, 설정 오류 알림 |
+| GET `deleted` | PUT 0회, `FAILED` |
 | S3 | 크기·SHA 불일치는 `FAILED`, 키 없음·timeout은 `PROCESSING`. 대조하지 않은 바이트는 보낼 수 없다(타입) |
 | 창구 | 입력 거절 뒤 창구를 한 번 부르고 점유를 푼다. `NOT_APPLICABLE`이면 알림 없음. 창구 예외면 `PROCESSING`이고 다음 시도가 다시 판정한다 |
 | 등록 지연 알림 | 두 서버가 함께 돌아도 한 곡은 한 번만 센다. 동의가 꺼진 곡은 세지 않는다 |
 | 알림 간격 | 종류마다 10분에 한 건이고 건수를 넘긴다. 본문에 `musicId`가 없다 |
 | 통지 | 꺼져 있으면 호출 0회. 켜면 밀린 `ACTIVE`를 모두 보낸다. 실패하면 backoff 뒤 다시 보낸다. profile 없는 행은 보내지 않는다 |
 | 로그 | 곡 제목, S3 키, AI 응답 본문이 어떤 로그 줄에도 없다. logging/00 S5·S6 검사가 통과한다 |
-| 설정 | §15 기동 검증의 각 위반에서 서버가 뜨지 않는다 |
+| 설정 | §15 기동 검증의 각 위반(연결 수 식, `base-url` 규칙 포함)에서 서버가 뜨지 않는다 |
+| 통지 wire | 통지 본문의 `audioRevision`이 JSON 정수다 |
 | 공개 타입 | music_upload/05 §14의 공개 타입 테스트가 그대로 통과한다 |
 | 마이그레이션 | CHECK 넷이 잘못된 행을 거절한다. revision 행을 지우면 시도 행도 지워진다 |
 
