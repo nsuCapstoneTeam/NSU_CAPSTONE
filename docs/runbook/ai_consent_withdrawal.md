@@ -74,17 +74,21 @@ COMMIT;
 
 ## 사후 확인
 
+철회 SQL이 성공했는지는 실행 출력으로 판단한다. `ON_ERROR_STOP`이 켜져 있으므로 마지막 줄이 `COMMIT`이고 `ERROR`가 없으면 철회 트랜잭션이 끝까지 실행된 것이다. `ERROR`가 있으면 아무것도 바뀌지 않았으므로 원인을 확인하고 다시 실행한다.
+
+그다음 지금 상태를 한 문장으로 읽는다. 두 값을 따로 조회하면 그 사이에 다른 쓰기가 끼어 섞인 값을 보게 된다.
+
 ```sql
-SELECT count(*) AS open_consents
-FROM ai_analysis_consents WHERE artist_id = :artistId AND ended_at IS NULL;
-SELECT revision FROM ai_recommendation_revisions WHERE artist_id = :artistId;
+SELECT
+    (SELECT count(*) FROM ai_analysis_consents
+     WHERE artist_id = :artistId AND ended_at IS NULL) AS open_consents,
+    (SELECT revision FROM ai_recommendation_revisions
+     WHERE artist_id = :artistId) AS revision;
 ```
 
-성공 조건은 두 가지다. 둘 다 맞으면 끝이다.
+- `open_consents = 0`이고 `revision`이 사전 확인 값보다 1 크면 끝이다.
+- `revision`이 2 이상 컸다면 철회 뒤에 앱에서 다른 쓰기가 있었다. `open_consents = 1`이면 정지가 풀린 아티스트가 그 뒤에 다시 켠 것이다. 철회는 성공했지만 지금은 켜져 있다고 요청자에게 알린다.
+- 추천 판정 뷰(`ai_recommendation_enabled_artists`)는 정지 계정이면 철회 전에도 비어 있으므로 성공의 증거로 쓰지 않는다.
 
-- `open_consents`가 `0`이다. 열린 동의가 없다(계약 13 §3의 `isTurnedOn = false`).
-- `revision`이 사전 확인에서 적은 값보다 정확히 1 크다. 철회가 실제로 실행됐다는 증거다. 동의 이력이 없던 계정도 이것으로 확인한다.
-
-`revision`이 그대로면 철회 SQL이 실행되지 않았거나 실패한 것이다. 출력의 오류를 확인하고 다시 실행한다. 2 이상 올랐으면 그 사이 앱에서 다른 쓰기가 있었던 것이므로 `open_consents`만 확인한다. 추천 판정 뷰(`ai_recommendation_enabled_artists`)는 정지 계정이면 철회 전에도 비어 있으므로 성공의 증거로 쓰지 않는다.
 - 이 아티스트의 곡은 바로 새 추천·다시 보기·새 재생 주소에서 빠진다. 이미 발급한 재생 주소는 만료(최대 10분)까지 유효하다.
 - 올린 원본과 분석 결과는 곡을 지우거나 탈퇴할 때까지 남고, 추천에만 쓰지 않는다(ADR 알려진 한계, NSU-206).
