@@ -1,6 +1,8 @@
 package com.nsu.capstone.artist.airecommendation;
 
 import com.nsu.capstone.global.exception.ErrorResponse;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -43,6 +45,7 @@ public class AiRecommendationController {
     }
 
     @PutMapping(PATH)
+    @UserRequestLimit(RequestBudget.PROFILE)
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
@@ -58,6 +61,7 @@ public class AiRecommendationController {
     }
 
     @DeleteMapping(PATH)
+    @UserRequestLimit(RequestBudget.PROFILE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @ApiResponse(responseCode = "204")
     public void turnOff(@AuthenticationPrincipal Jwt jwt) {
