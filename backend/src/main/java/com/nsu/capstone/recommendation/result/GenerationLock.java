@@ -19,6 +19,11 @@ final class GenerationLock implements AutoCloseable {
     private final String token;
     private boolean releaseOnClose = true;
 
+    /** 저장 커밋의 결과를 모를 때 부른다. 그 뒤 close()는 지우지 않고 만료에 맡긴다. */
+    void keepUntilExpiry() {
+        releaseOnClose = false;
+    }
+
     /** 자기 토큰일 때만 지운다. 두 번 불러도 명령은 한 번만 보낸다. */
     @Override
     public void close() {

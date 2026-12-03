@@ -136,6 +136,16 @@ class GenerationLocksIntegrationTest {
         assertThat(redis.opsForValue().get(key(userId))).isEqualTo(token);
     }
 
+    @Test
+    void keepsTheKeyUntilItExpiresAfterBeingToldTo() {
+        GenerationLock lock = locks().acquire(userId);
+
+        lock.keepUntilExpiry();
+        lock.close();
+
+        assertThat(redis.getExpire(key(userId), TimeUnit.MILLISECONDS)).isBetween(1L, TTL.toMillis());
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }
