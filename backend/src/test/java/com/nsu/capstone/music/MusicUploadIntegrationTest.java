@@ -17,6 +17,7 @@ import java.net.http.HttpResponse;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -194,6 +197,31 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = upload(artist, validUpload("음원이 아닌 글".getBytes(UTF_8)));
 
         assertError(response, 400, "UNSUPPORTED_AUDIO_FORMAT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"title", "isCover"})
+    void 텍스트_파트가_올바른_UTF_8이_아니면_400이고_아무것도_남지_않는다(String broken) throws Exception {
+        var body = new MultipartFormPartsTomcatIntegrationTest.Body().file("file", "spring.mp3", "audio/mpeg", SONG);
+        Map.of(
+                        "title", "봄비",
+                        "isCover", "false",
+                        "isOwnComposition", "true",
+                        "hasThirdPartyRights", "false",
+                        "isCollectivelyManaged", "false",
+                        "isRightsWarranted", "true",
+                        "rightsWarrantyVersion", "v1")
+                .forEach((name, value) -> {
+                    byte[] sent = value.getBytes(UTF_8);
+                    if (name.equals(broken)) {
+                        // UTF-8에 나올 수 없는 바이트를 끝에 붙인다
+                        sent = Arrays.copyOf(sent, sent.length + 1);
+                        sent[sent.length - 1] = (byte) 0xFF;
+                    }
+                    body.part("form-data; name=\"" + name + "\"", null, sent);
+                });
+
+        assertError(upload(artist, body), 400, "VALIDATION_ERROR");
     }
 
     @Test

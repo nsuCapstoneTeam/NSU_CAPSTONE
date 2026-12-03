@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -163,7 +165,19 @@ class MultipartFormParts implements FormParts {
             if (value.length > MAX_TEXT_BYTES) {
                 throw FormFields.invalid();
             }
-            return new FormPart.Text(part.getName(), new String(value, StandardCharsets.UTF_8));
+            return new FormPart.Text(part.getName(), utf8(value));
+        }
+    }
+
+    /** 새로 만든 decoder는 틀린 바이트를 대체 문자로 바꾸지 않고 실패한다. 바뀐 값을 저장하지 않으려는 것이다. */
+    private static String utf8(byte[] value) {
+        try {
+            return StandardCharsets.UTF_8
+                    .newDecoder()
+                    .decode(ByteBuffer.wrap(value))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            throw FormFields.invalid();
         }
     }
 }
