@@ -46,6 +46,32 @@ class RegistrationSendGate {
         }
     }
 
+    /** AI가 이 revision을 처리 중이라고 답했을 때 기한을 {@code aiBusyHold}만큼 늘린다. 줄이지는 않는다(§5). */
+    void holdBusy(ClaimedRevision claimed) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET ai_busy_until = GREATEST(ai_busy_until, now() + make_interval(secs => :holdSeconds)), updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                """)
+                .param("holdSeconds", seconds(budgets.aiBusyHold()))
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
+    }
+
+    /** AI가 이 revision의 처리가 끝났다고 답했을 때 기한을 비운다. 답을 적용하지 못해도 자리는 돌려준다(§5). */
+    void clearBusy(ClaimedRevision claimed) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations SET ai_busy_until = NULL, updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                """)
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
+    }
+
     /** 확인과 "AI가 처리 중일 수 있음" 표시가 한 문장이라 표시 없이 나가는 PUT이 없다. */
     private Optional<GateResult> markBusy(ClaimedRevision claimed) {
         String sql = """

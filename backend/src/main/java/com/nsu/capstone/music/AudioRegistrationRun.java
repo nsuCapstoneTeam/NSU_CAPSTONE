@@ -24,6 +24,8 @@ class AudioRegistrationRun {
 
     private final RevisionTransitions transitions;
 
+    private final InputRejections rejections;
+
     /** 트랜잭션 밖의 작업 스레드에서 부른다. */
     void process(ClaimedRevision claimed) {
         switch (attempt(claimed)) {
@@ -34,7 +36,10 @@ class AudioRegistrationRun {
                 recordVerdict(claimed, verdictOf(fail.cause()));
                 apply(claimed, () -> transitions.fail(claimed));
             }
-            case AttemptResult.RejectInput _ -> throw new UnsupportedOperationException();
+            case AttemptResult.RejectInput rejected -> {
+                recordVerdict(claimed, Optional.of(inputRejected(rejected.facts())));
+                apply(claimed, () -> rejectInput(claimed));
+            }
         }
     }
 
@@ -56,6 +61,23 @@ class AudioRegistrationRun {
     private void recordVerdict(ClaimedRevision claimed, Optional<AttemptPolicy.AiVerdict> verdict) {
         if (claimed.verdict().isEmpty()) {
             verdict.ifPresent(given -> attempts.recordVerdict(claimed, given));
+        }
+    }
+
+    private static AttemptPolicy.AiVerdict inputRejected(AiErrorFacts facts) {
+        Optional<String> reason = Optional.of(facts.reason()).filter(known -> !known.equals(AiErrorFacts.UNKNOWN));
+        return new AttemptPolicy.AiVerdict(AttemptPolicy.AiVerdict.Kind.INPUT_REJECTED, reason);
+    }
+
+    /** 창구도 확인 뒤에 부르고, 창구는 점유를 풀지 않으므로 여기서 푼다(§11). */
+    private void rejectInput(ClaimedRevision claimed) {
+        switch (gate.checkRegister(claimed, RegistrationSendGate.Call.WINDOW)) {
+            case RegistrationSendGate.GateResult.Allowed _ -> {
+                rejections.reject(claimed);
+                attempts.release(claimed);
+            }
+            case RegistrationSendGate.GateResult.Blocked _ -> attempts.release(claimed);
+            case RegistrationSendGate.GateResult.Unknown _ -> attempts.backOff(claimed, Duration.ZERO);
         }
     }
 
@@ -136,14 +158,23 @@ class AudioRegistrationRun {
     }
 
     private AttemptPolicy.Step status(ClaimedRevision claimed, AttemptPolicy.State state) {
-        return gated(
-                claimed,
-                state,
-                RegistrationSendGate.Call.GET,
-                _ -> policy.onStatus(
-                        state,
-                        claimed.sha256(),
-                        ai.status(claimed.ref(), state.profile().orElseThrow())));
+        return gated(claimed, state, RegistrationSendGate.Call.GET, _ -> {
+            StatusObservation seen = ai.status(claimed.ref(), state.profile().orElseThrow());
+            if (seen instanceof StatusObservation.Processing) {
+                gate.holdBusy(claimed);
+            }
+            AttemptPolicy.Step next = policy.onStatus(state, claimed.sha256(), seen);
+            if (confirmsEnd(next)) {
+                gate.clearBusy(claimed);
+            }
+            return next;
+        });
+    }
+
+    /** 상태 조회로 곧바로 끝낼 판정이 나오는 것은 처리가 끝났음을 확인한 답뿐이다. */
+    private static boolean confirmsEnd(AttemptPolicy.Step step) {
+        return step.action() instanceof AttemptPolicy.Finish(AttemptResult result)
+                && !(result instanceof AttemptResult.Defer);
     }
 
     private AttemptPolicy.Step send(ClaimedRevision claimed, AttemptPolicy.State state, VerifiedAudio audio) {
@@ -151,6 +182,11 @@ class AudioRegistrationRun {
             AudioEmbeddingClient.RegisterReply reply = ai.register(claimed.ref(), audio);
             if (reply.refusedUnprocessed()) {
                 attempts.restoreBusy(claimed, allowed.mark().orElseThrow());
+            }
+            switch (reply.observation()) {
+                case RegisterObservation.Processing _ -> gate.holdBusy(claimed);
+                case RegisterObservation.Ready _ -> gate.clearBusy(claimed);
+                default -> {}
             }
             return policy.onRegister(state, reply.observation());
         });
@@ -165,7 +201,7 @@ class AudioRegistrationRun {
         return switch (gate.checkRegister(claimed, call)) {
             case RegistrationSendGate.GateResult.Allowed allowed -> send.apply(allowed);
             case RegistrationSendGate.GateResult.Blocked _ -> unsent(state, AttemptResult.DeferKind.NOT_COUNTED);
-            case RegistrationSendGate.GateResult.Unknown _ -> throw new UnsupportedOperationException();
+            case RegistrationSendGate.GateResult.Unknown _ -> unsent(state, AttemptResult.DeferKind.BACKOFF);
         };
     }
 

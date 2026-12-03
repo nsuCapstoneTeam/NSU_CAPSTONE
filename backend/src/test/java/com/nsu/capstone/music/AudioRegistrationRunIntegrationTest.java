@@ -67,11 +67,7 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
         artistId = newUser(UserRole.ARTIST, "registration-run@example.com").getId();
         musicId = RegistrationFixtures.processingSong(jdbcTemplate, artistId, CONTENT);
         store.contents.put(objectKey(musicId), CONTENT);
-        RegistrationSendGate gate = new RegistrationSendGate(
-                jdbc,
-                new RegistrationSendGate.Budgets(
-                        Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(5), HOLD),
-                "SELECT id FROM users");
+        RegistrationSendGate gate = gate("SELECT id FROM users");
         attempts = new AudioRegistrationTable(
                 jdbc,
                 transactionManager,
@@ -80,15 +76,30 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                 Duration.ofMinutes(10),
                 Duration.ofMinutes(1),
                 Duration.ofHours(1));
+        run = runWith(gate);
+    }
+
+    private RegistrationSendGate gate(String enabledArtists) {
+        return new RegistrationSendGate(
+                jdbc,
+                new RegistrationSendGate.Budgets(
+                        Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(5), HOLD),
+                enabledArtists);
+    }
+
+    private AudioRegistrationRun runWith(RegistrationSendGate gate) {
         HttpAudioEmbeddingClient.Timeouts timeouts =
                 new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2));
-        run = new AudioRegistrationRun(
+        RevisionTransitions transitions =
+                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3));
+        return new AudioRegistrationRun(
                 new AttemptPolicy(Duration.ofMillis(10), Duration.ofMillis(10), 2),
                 gate,
                 new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts),
                 store,
                 attempts,
-                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3)));
+                transitions,
+                new FailOnlyInputRejections(transitions));
     }
 
     @AfterEach
@@ -282,6 +293,102 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
             lock.setObject(1, artistId);
             lock.executeQuery().close();
         }
+    }
+
+    @Test
+    void 입력_거절은_판정과_이유를_기록하고_창구를_거쳐_FAILED다() {
+        ai.answer(422, "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\"}");
+
+        run.process(claim());
+
+        assertThat(status()).isEqualTo("FAILED");
+        assertThat(attempt())
+                .containsEntry("ai_verdict", "INPUT_REJECTED")
+                .containsEntry("ai_verdict_reason", "audio_decode_failed")
+                .containsEntry("lease_token", null);
+    }
+
+    @Test
+    void 확인_문장이_실패하면_보내지도_창구를_부르지도_않고_실패로_세어_연기한다() {
+        AudioRegistrationRun blind = runWith(gate("SELECT no_such_column FROM users"));
+
+        blind.process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+
+        setAttempt("next_attempt_at = now(), ai_verdict = 'INPUT_REJECTED'");
+        blind.process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 2).containsEntry("lease_token", null);
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(ai.requests).isEmpty();
+    }
+
+    @Test
+    void 상태가_processing이면_AI_처리_중_기한을_hold만큼_늘린다() {
+        ai.answer(200, statusOf("processing"));
+        ai.answer(500, "{}");
+
+        run.process(claimKnowingProfile());
+
+        assertThat(busySeconds()).isBetween(290L, 300L);
+    }
+
+    private Long busySeconds() {
+        return jdbcTemplate.queryForObject(
+                "SELECT CAST(round(extract(epoch FROM ai_busy_until - now())) AS bigint) "
+                        + "FROM music_audio_registrations WHERE music_id = ?",
+                Long.class,
+                musicId);
+    }
+
+    @Test
+    void 이미_처리_중이라는_409도_AI_처리_중_기한을_hold만큼_늘린다() {
+        // 보낸 뒤 답이 오기까지 기한이 짧아진 상황을 만든다
+        ai.answer(exchange -> {
+            setAttempt("ai_busy_until = now() + interval '10 seconds'");
+            byte[] body = "{\"code\":\"AUDIO_PROCESSING\"}".getBytes(UTF_8);
+            exchange.sendResponseHeaders(409, body.length);
+            exchange.getResponseBody().write(body);
+        });
+
+        run.process(claim());
+
+        assertThat(busySeconds()).isBetween(290L, 300L);
+    }
+
+    @Test
+    void ready를_받으면_적용이_실패해도_AI_처리_중_기한을_비운다() throws SQLException {
+        ai.answer(201, ready());
+
+        try (Connection blocker = dataSource.getConnection()) {
+            lockArtist(blocker);
+            run.process(claim());
+            blocker.rollback();
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("ai_busy_until", null).containsEntry("lease_token", null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"state\":\"ready\"", "\"state\":\"failed\",\"retryable\":false", "\"state\":\"deleted\""})
+    void 상태_조회가_처리_끝을_확인하면_적용이_실패해도_AI_처리_중_기한을_비운다(String finished) throws SQLException {
+        ai.answer(
+                200,
+                "{" + finished + ",\"sourceSha256\":\"" + Sha256.of(CONTENT).hex() + "\"}");
+        ClaimedRevision claimed = claimKnowingProfile();
+        setAttempt("ai_busy_until = now() + interval '5 minutes'");
+
+        try (Connection blocker = dataSource.getConnection()) {
+            lockArtist(blocker);
+            run.process(claimed);
+            blocker.rollback();
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("ai_busy_until", null);
+        assertThat(ai.requests).hasSize(1);
     }
 
     private static String ready() {
