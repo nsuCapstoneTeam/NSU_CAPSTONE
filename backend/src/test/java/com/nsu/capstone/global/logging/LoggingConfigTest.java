@@ -80,12 +80,6 @@ class LoggingConfigTest {
     }
 
     @Test
-    void multipart는_끈다() {
-        assertThat(environment.getProperty("spring.servlet.multipart.enabled", Boolean.class))
-                .isFalse();
-    }
-
-    @Test
     void 실행_중_로그_레벨을_바꾸는_길을_웹에_열지_않는다() {
         String exposed = environment.getProperty("management.endpoints.web.exposure.include", "");
 

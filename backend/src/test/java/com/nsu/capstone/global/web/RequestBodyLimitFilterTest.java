@@ -8,16 +8,27 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.ServletRequest;
 import java.io.PrintWriter;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,7 +38,115 @@ class RequestBodyLimitFilterTest {
     private static final int LIMIT = RequestBodyLimitFilter.MAX_BODY_BYTES;
 
     private final JsonMapper objectMapper = JsonMapper.builder().build();
-    private final RequestBodyLimitFilter filter = new RequestBodyLimitFilter(objectMapper);
+    private final MultipartEndpoints endpoints = endpoints(UploadController.class);
+    private final RequestBodyLimitFilter filter = new RequestBodyLimitFilter(objectMapper, endpoints);
+
+    @Test
+    void 업로드_매핑이_아닌_경로의_multipart는_본문과_체인을_열지_않고_415_ProblemDetail이다() throws Exception {
+        MockHttpServletRequest request = multipart("POST", "/api/v1/events");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean chainCalled = new AtomicBoolean();
+
+        filter.doFilter(request, response, (req, res) -> chainCalled.set(true));
+
+        assertThat(chainCalled).as("체인을 불렀는가").isFalse();
+        assertThat(response.getStatus()).isEqualTo(415);
+        assertThat(response.getContentType()).startsWith("application/problem+json");
+        JsonNode body = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(body.get("status").asInt()).isEqualTo(415);
+        assertThat(body.get("title").asString()).isEqualTo("Unsupported Media Type");
+        assertThat(body.get("detail").asString()).isEqualTo("이 경로는 multipart 본문을 받지 않습니다.");
+        assertThat(body.get("instance").asString()).isEqualTo("/api/v1/events");
+    }
+
+    /** 커넥터 설정에 따라 URI 문법에 어긋나는 글자가 경로에 남아 들어온다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/test/no tes", "/api/v1/test/notes|x"})
+    void 경로를_URI로_만들_수_없는_multipart도_instance_없이_415다(String path) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(multipart("POST", path), response, (req, res) -> {
+            throw new AssertionError("체인을 부르면 안 된다");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(415);
+        assertThat(response.getContentType()).startsWith("application/problem+json");
+        JsonNode body = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(body.get("status").asInt()).isEqualTo(415);
+        assertThat(body.hasNonNull("instance")).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST, /api/v1/test/songs", "PUT, /api/v1/test/songs/42/certificate"})
+    void 업로드_매핑의_multipart는_상한보다_커도_감싸지_않고_체인에_넘긴다(String method, String path) throws Exception {
+        MockHttpServletRequest request = multipart(method, path);
+        request.setContent(new byte[LIMIT + 1]);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<ServletRequest> passed = new AtomicReference<>();
+
+        filter.doFilter(request, response, (req, res) -> passed.set(req));
+
+        assertThat(passed.get()).isSameAs(request);
+        assertThat(response.getStatus()).isEqualTo(200);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "GET, /api/v1/test/songs",
+        "POST, /api/v1/test/songs/42/certificate",
+        "POST, /api/v1/test/notes",
+        "POST, /api/v1/test/songs/"
+    })
+    void 업로드_매핑과_메서드나_경로가_다른_multipart는_415다(String method, String path) throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(multipart(method, path), response, (req, res) -> {
+            throw new AssertionError("체인을 부르면 안 된다");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(415);
+    }
+
+    private static MockHttpServletRequest multipart(String method, String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path) {
+            @Override
+            public ServletInputStream getInputStream() {
+                throw new AssertionError("본문을 열면 안 된다");
+            }
+        };
+        request.setContentType("Multipart/Form-Data; boundary=x");
+        return request;
+    }
+
+    private static MultipartEndpoints endpoints(Class<?> controller) {
+        StaticApplicationContext context = new StaticApplicationContext();
+        context.registerSingleton(controller.getSimpleName(), controller);
+        context.refresh();
+        RequestMappingHandlerMapping mapping = new RequestMappingHandlerMapping();
+        mapping.setApplicationContext(context);
+        mapping.afterPropertiesSet();
+        StaticListableBeanFactory factory = new StaticListableBeanFactory();
+        factory.addBean("requestMappingHandlerMapping", mapping);
+        MultipartEndpoints endpoints =
+                new MultipartEndpoints(factory.getBeanProvider(RequestMappingHandlerMapping.class));
+        endpoints.afterSingletonsInstantiated();
+        return endpoints;
+    }
+
+    @RestController
+    static class UploadController {
+
+        @MultipartEndpoint
+        @PostMapping("/api/v1/test/songs")
+        void upload() {}
+
+        @MultipartEndpoint
+        @PutMapping("/api/v1/test/songs/{songId}/certificate")
+        void certificate() {}
+
+        @PostMapping("/api/v1/test/notes")
+        void note() {}
+    }
 
     @Test
     void Content_Length가_상한보다_크면_체인과_본문을_열지_않고_413이다() throws Exception {

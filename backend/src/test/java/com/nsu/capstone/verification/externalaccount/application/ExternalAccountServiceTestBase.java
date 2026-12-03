@@ -2,6 +2,7 @@ package com.nsu.capstone.verification.externalaccount.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.verification.externalaccount.ExternalAccountIntegrationTestBase;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccount;
@@ -36,6 +37,10 @@ public abstract class ExternalAccountServiceTestBase extends ExternalAccountInte
 
     @MockitoBean
     protected YoutubeGateway youtubeGateway;
+
+    /** 실행 환경에 실제 Webhook이 있어도 테스트가 알림을 보내지 않게 한다. */
+    @MockitoBean
+    protected OperatorAlertSender alertSender;
 
     @Autowired
     protected ExternalAccountRepository repository;

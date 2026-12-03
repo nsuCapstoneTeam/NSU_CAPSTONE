@@ -145,6 +145,8 @@ public class EligibilityFilter {
         }
         return switch (music.rightsBasis()) {
             case DECLARED, VERIFIED -> true;
+            // 권리를 확인하지 않은 시연 시드 곡은 행사에 추천하지 않는다(ADR music_upload/04 §9).
+            case DEMO_SEED -> false;
         };
     }
 

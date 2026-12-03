@@ -2,6 +2,8 @@ package com.nsu.capstone;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -24,9 +26,35 @@ public class TestcontainersConfiguration {
     private static final DockerImageName REDIS_IMAGE = DockerImageName.parse("redis:8.10.2");
 
     @Bean
-    @ServiceConnection
+    @ServiceConnection(type = JdbcConnectionDetails.class)
     PostgreSQLContainer postgresContainer() {
         return new PostgreSQLContainer(POSTGRES_IMAGE);
+    }
+
+    @Bean
+    FlywayConnectionDetails flywayConnectionDetails(PostgreSQLContainer postgres) {
+        return new FlywayConnectionDetails() {
+            @Override
+            public String getUsername() {
+                return postgres.getUsername();
+            }
+
+            @Override
+            public String getPassword() {
+                return postgres.getPassword();
+            }
+
+            @Override
+            public String getJdbcUrl() {
+                return flywayJdbcUrl(postgres);
+            }
+        };
+    }
+
+    /** Flyway는 앱 풀의 연결 속성을 받지 않는 별도 연결이라, 시작 검증이 요구하는 두 상한을 URL 파라미터로 준다. */
+    public static String flywayJdbcUrl(PostgreSQLContainer postgres) {
+        String url = postgres.getJdbcUrl();
+        return url + (url.contains("?") ? "&" : "?") + "options=-c%20statement_timeout%3D10s&socketTimeout=30";
     }
 
     @Bean
@@ -47,6 +75,12 @@ public class TestcontainersConfiguration {
                     () -> "service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1");
             registry.add("auth.jwt.access-token.secret", () -> TEST_JWT_SECRET);
         };
+    }
+
+    /** AI 곡 검색의 주소. 아무도 듣지 않는 포트라 시험이 실제 AI 서버를 부르지 않는다. */
+    @Bean
+    DynamicPropertyRegistrar aiSearchTestProperties() {
+        return registry -> registry.add("recommendation.ai.base-url", () -> "http://127.0.0.1:1");
     }
 
     /** 실명 본인확인 설정. 비밀 값처럼 보이는 값도 시험용 가짜다. */
