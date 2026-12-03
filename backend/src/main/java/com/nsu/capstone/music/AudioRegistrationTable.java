@@ -1,0 +1,160 @@
+package com.nsu.capstone.music;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** {@code music_audio_registrations}의 SQL(ADR music_upload/06 §4·§5) */
+@RequiredArgsConstructor
+class AudioRegistrationTable {
+
+    private final JdbcClient jdbc;
+
+    private final PlatformTransactionManager transactionManager;
+
+    private final String eligible;
+
+    private final int maxInFlight;
+
+    private final Duration lease;
+
+    private final Duration backoffBase;
+
+    private final Duration backoffMax;
+
+    /** 이 서버의 남은 자리 {@code free}만큼까지 점유한다. */
+    List<ClaimedRevision> claim(int free) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            jdbc.sql("SET LOCAL lock_timeout = '1s'").update();
+            if (!tryClaimLock()) {
+                return List.<ClaimedRevision>of();
+            }
+            int globalFree = maxInFlight - inUse();
+            // AI가 아직 처리 중일 수 있는 곡은 이미 전역 사용 수에 들어 있어 새 추론을 더하지 않는다
+            List<ClaimedRevision> busy = candidates("g.ai_busy_until > now()", free);
+            List<ClaimedRevision> fresh = candidates(
+                    "(g.ai_busy_until IS NULL OR g.ai_busy_until <= now())",
+                    Math.max(0, Math.min(free - busy.size(), globalFree)));
+            return Stream.concat(busy.stream(), fresh.stream())
+                    .filter(this::take)
+                    .toList();
+        });
+    }
+
+    /** 점유는 서버 사이에서 한 번에 하나만 돈다. 못 잡으면 기다리지 않고 이번 tick을 건너뛴다. */
+    private boolean tryClaimLock() {
+        return jdbc.sql("SELECT pg_try_advisory_xact_lock(hashtextextended('music-ai-registration:claim', 0))")
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** 실패로 세는 연기. 점유를 풀고 다음 시각을 뒤로 민다. */
+    void backOff(ClaimedRevision claimed, Duration retryAfter) {
+        // 지수는 상한을 둔다. 연기가 오래 쌓여도 power가 넘치지 않는다
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET attempts = attempts + 1,
+                    next_attempt_at = now() + make_interval(secs => GREATEST(
+                        LEAST(:baseSeconds * power(2, LEAST(attempts, 30)), :maxSeconds), :retryAfterSeconds)),
+                    lease_token = NULL, lease_until = NULL, updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                """)
+                .param("baseSeconds", seconds(backoffBase))
+                .param("maxSeconds", seconds(backoffMax))
+                .param("retryAfterSeconds", seconds(retryAfter))
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
+    }
+
+    /** 실패로 세지 않는 해제. 바로 다시 점유할 수 있다. */
+    void release(ClaimedRevision claimed) {
+        jdbc.sql("""
+                UPDATE music_audio_registrations
+                SET next_attempt_at = now(), lease_token = NULL, lease_until = NULL, updated_at = now()
+                WHERE music_id = :musicId AND audio_revision = :audioRevision AND lease_token = :token
+                """)
+                .param("musicId", claimed.ref().musicId())
+                .param("audioRevision", claimed.ref().audioRevision())
+                .param("token", claimed.leaseToken())
+                .update();
+    }
+
+    private int inUse() {
+        return jdbc.sql("""
+                SELECT count(*)
+                FROM music_audio_registrations g
+                JOIN music_audio_revisions r ON r.music_id = g.music_id AND r.audio_revision = g.audio_revision
+                WHERE r.processing_status = 'PROCESSING' AND (g.lease_until > now() OR g.ai_busy_until > now())
+                """).query(Integer.class).single();
+    }
+
+    private List<ClaimedRevision> candidates(String group, int limit) {
+        return jdbc.sql("""
+                SELECT m.id AS music_id, r.audio_revision, m.artist_id, r.object_key,
+                    encode(r.sha256, 'hex') AS sha256, r.size_bytes,
+                    encode(g.generation_profile_sha256, 'hex') AS profile, g.ai_verdict, g.ai_verdict_reason
+                FROM music m
+                JOIN music_audio_revisions r ON r.music_id = m.id
+                LEFT JOIN music_audio_registrations g
+                    ON g.music_id = r.music_id AND g.audio_revision = r.audio_revision
+                WHERE (g.music_id IS NULL
+                        OR (g.lease_until IS NULL OR g.lease_until < now()) AND g.next_attempt_at <= now())
+                    AND %s AND %s
+                ORDER BY COALESCE(g.next_attempt_at, r.created_at)
+                LIMIT :limit
+                """.formatted(group, eligible))
+                .param("limit", limit)
+                .query((rs, rowNum) -> candidate(rs))
+                .list();
+    }
+
+    private static ClaimedRevision candidate(ResultSet rs) throws SQLException {
+        Optional<String> reason = Optional.ofNullable(rs.getString("ai_verdict_reason"));
+        Optional<AttemptPolicy.AiVerdict> verdict = Optional.ofNullable(rs.getString("ai_verdict"))
+                .map(AttemptPolicy.AiVerdict.Kind::valueOf)
+                .map(kind -> new AttemptPolicy.AiVerdict(kind, reason));
+        return new ClaimedRevision(
+                new RevisionRef(rs.getObject("music_id", UUID.class), rs.getLong("audio_revision")),
+                rs.getObject("artist_id", UUID.class),
+                ObjectKey.stored(rs.getString("object_key")),
+                new Sha256(rs.getString("sha256")),
+                rs.getLong("size_bytes"),
+                Optional.ofNullable(rs.getString("profile")).map(Sha256::new),
+                verdict,
+                UUID.randomUUID());
+    }
+
+    /** 점유가 없거나 만료된 행만 가져간다. 승자는 이 문장 하나가 정한다. */
+    private boolean take(ClaimedRevision revision) {
+        return jdbc.sql("""
+                INSERT INTO music_audio_registrations (music_id, audio_revision, attempts, next_attempt_at,
+                    lease_token, lease_until, created_at, updated_at)
+                VALUES (:musicId, :audioRevision, 0, now(), :token, now() + make_interval(secs => :leaseSeconds),
+                    now(), now())
+                ON CONFLICT (music_id, audio_revision) DO UPDATE
+                SET lease_token = excluded.lease_token, lease_until = excluded.lease_until, updated_at = now()
+                WHERE music_audio_registrations.lease_until IS NULL
+                    OR music_audio_registrations.lease_until < now()
+                """)
+                        .param("musicId", revision.ref().musicId())
+                        .param("audioRevision", revision.ref().audioRevision())
+                        .param("token", revision.leaseToken())
+                        .param("leaseSeconds", seconds(lease))
+                        .update()
+                == 1;
+    }
+
+    private static double seconds(Duration duration) {
+        return duration.toMillis() / 1000.0;
+    }
+}

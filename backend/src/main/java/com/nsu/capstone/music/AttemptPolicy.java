@@ -39,7 +39,11 @@ class AttemptPolicy {
             case StatusObservation.InputRejected rejected ->
                 confirmed(state, rejected.sourceSha(), sourceSha, new AttemptResult.RejectInput(rejected.facts()));
             case StatusObservation.FailedFinal failed ->
-                confirmed(state, failed.sourceSha(), sourceSha, new AttemptResult.Fail(AttemptResult.FailCause.FAILED_FINAL));
+                confirmed(
+                        state,
+                        failed.sourceSha(),
+                        sourceSha,
+                        new AttemptResult.Fail(AttemptResult.FailCause.FAILED_FINAL));
             case StatusObservation.FailedRetryable _ -> putAfterStatus(state);
             case StatusObservation.Tombstoned _ ->
                 finish(state, new AttemptResult.Fail(AttemptResult.FailCause.AI_DELETED));

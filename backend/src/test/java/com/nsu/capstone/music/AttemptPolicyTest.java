@@ -22,19 +22,16 @@ class AttemptPolicyTest {
         AttemptPolicy.Step first = policy.start(Optional.empty(), Optional.empty());
         assertThat(first.action()).isEqualTo(new AttemptPolicy.Put(Duration.ZERO));
 
-        AttemptPolicy.Step done =
-                policy.onRegister(first.state(), new RegisterObservation.Ready(Optional.of(PROFILE)));
+        AttemptPolicy.Step done = policy.onRegister(first.state(), new RegisterObservation.Ready(Optional.of(PROFILE)));
 
-        assertThat(done.action())
-                .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.Activate(Optional.of(PROFILE))));
+        assertThat(done.action()).isEqualTo(new AttemptPolicy.Finish(new AttemptResult.Activate(Optional.of(PROFILE))));
     }
 
     @Test
     void profile을_알면_그_profile로_상태_GET부터_하고_PUT을_세지_않는다() {
         AttemptPolicy.Step first = policy.start(Optional.of(PROFILE), Optional.empty());
 
-        assertThat(first.action())
-                .isEqualTo(new AttemptPolicy.GetStatus(AttemptPolicy.Purpose.INITIAL, Duration.ZERO));
+        assertThat(first.action()).isEqualTo(new AttemptPolicy.GetStatus(AttemptPolicy.Purpose.INITIAL, Duration.ZERO));
         assertThat(first.state()).isEqualTo(new AttemptPolicy.State(0, true, false, 0, Optional.of(PROFILE)));
     }
 
@@ -46,15 +43,14 @@ class AttemptPolicyTest {
                         AttemptPolicy.AiVerdict.Kind.INPUT_REJECTED, Optional.of("too_short"))));
         AttemptPolicy.Step conflicted = policy.start(
                 Optional.empty(),
-                Optional.of(new AttemptPolicy.AiVerdict(
-                        AttemptPolicy.AiVerdict.Kind.SOURCE_CONFLICT, Optional.empty())));
+                Optional.of(
+                        new AttemptPolicy.AiVerdict(AttemptPolicy.AiVerdict.Kind.SOURCE_CONFLICT, Optional.empty())));
 
         assertThat(rejected.action())
-                .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.RejectInput(
-                        new AiErrorFacts(0, "UNKNOWN", "too_short", "UNKNOWN"))));
-        assertThat(conflicted.action())
                 .isEqualTo(new AttemptPolicy.Finish(
-                        new AttemptResult.Fail(AttemptResult.FailCause.SOURCE_CONFLICT)));
+                        new AttemptResult.RejectInput(new AiErrorFacts(0, "UNKNOWN", "too_short", "UNKNOWN"))));
+        assertThat(conflicted.action())
+                .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.Fail(AttemptResult.FailCause.SOURCE_CONFLICT)));
         assertThat(rejected.state().putsSent()).isZero();
         assertThat(rejected.state().initialGetSent()).isFalse();
     }
@@ -71,8 +67,8 @@ class AttemptPolicyTest {
     }
 
     private static AttemptPolicy.Finish deferred(Duration retryAfter, AttemptResult.SetupAlert alert) {
-        return new AttemptPolicy.Finish(new AttemptResult.Defer(
-                AttemptResult.DeferKind.BACKOFF, retryAfter, Optional.ofNullable(alert)));
+        return new AttemptPolicy.Finish(
+                new AttemptResult.Defer(AttemptResult.DeferKind.BACKOFF, retryAfter, Optional.ofNullable(alert)));
     }
 
     @Test
@@ -106,14 +102,18 @@ class AttemptPolicyTest {
     void 다시_보낼_수_있는_429와_5xx는_Retry_After가_30초_이하일_때만_기다렸다가_보낸다() {
         AttemptPolicy.State sent = new AttemptPolicy.State(1, false, false, 0, Optional.empty());
 
-        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.SEND_AGAIN, 0)).action())
+        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.SEND_AGAIN, 0))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Put(RESEND_WAIT));
-        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.SEND_AGAIN, 30)).action())
+        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.SEND_AGAIN, 30))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Put(Duration.ofSeconds(30)));
-        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.SEND_AGAIN, 31)).action())
+        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.SEND_AGAIN, 31))
+                        .action())
                 .isEqualTo(deferred(Duration.ofSeconds(31), null));
         AttemptPolicy.State spent = new AttemptPolicy.State(2, false, false, 0, Optional.empty());
-        assertThat(policy.onRegister(spent, busy(RegisterObservation.Resend.SEND_AGAIN, 10)).action())
+        assertThat(policy.onRegister(spent, busy(RegisterObservation.Resend.SEND_AGAIN, 10))
+                        .action())
                 .isEqualTo(deferred(Duration.ofSeconds(10), null));
     }
 
@@ -127,13 +127,17 @@ class AttemptPolicyTest {
         AttemptPolicy.State unknown = new AttemptPolicy.State(1, false, false, 0, Optional.empty());
         AttemptPolicy.State spent = new AttemptPolicy.State(2, true, false, 0, Optional.of(PROFILE));
 
-        assertThat(policy.onRegister(known, busy(RegisterObservation.Resend.CHECK_FIRST, 20)).action())
+        assertThat(policy.onRegister(known, busy(RegisterObservation.Resend.CHECK_FIRST, 20))
+                        .action())
                 .isEqualTo(new AttemptPolicy.GetStatus(AttemptPolicy.Purpose.RECOVERY, Duration.ofSeconds(20)));
-        assertThat(policy.onRegister(unknown, busy(RegisterObservation.Resend.CHECK_FIRST, 20)).action())
+        assertThat(policy.onRegister(unknown, busy(RegisterObservation.Resend.CHECK_FIRST, 20))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Put(Duration.ofSeconds(20)));
-        assertThat(policy.onRegister(known, busy(RegisterObservation.Resend.CHECK_FIRST, 31)).action())
+        assertThat(policy.onRegister(known, busy(RegisterObservation.Resend.CHECK_FIRST, 31))
+                        .action())
                 .isEqualTo(deferred(Duration.ofSeconds(31), null));
-        assertThat(policy.onRegister(spent, busy(RegisterObservation.Resend.CHECK_FIRST, 0)).action())
+        assertThat(policy.onRegister(spent, busy(RegisterObservation.Resend.CHECK_FIRST, 0))
+                        .action())
                 .isEqualTo(deferred(Duration.ZERO, null));
     }
 
@@ -141,10 +145,10 @@ class AttemptPolicyTest {
     void 다시_보내지_않는_PUT_실패는_연기하고_설정_오류면_알림_라벨을_싣는다() {
         AttemptPolicy.State sent = new AttemptPolicy.State(1, false, false, 0, Optional.empty());
 
-        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.LATER, 120)).action())
+        assertThat(policy.onRegister(sent, busy(RegisterObservation.Resend.LATER, 120))
+                        .action())
                 .isEqualTo(deferred(Duration.ofSeconds(120), null));
-        assertThat(policy.onRegister(
-                                sent, new RegisterObservation.ServerFault(AttemptResult.SetupAlert.AI_INTERNAL))
+        assertThat(policy.onRegister(sent, new RegisterObservation.ServerFault(AttemptResult.SetupAlert.AI_INTERNAL))
                         .action())
                 .isEqualTo(deferred(Duration.ZERO, AttemptResult.SetupAlert.AI_INTERNAL));
         assertThat(policy.onRegister(sent, new RegisterObservation.SetupFault(AttemptResult.SetupAlert.AUTH))
@@ -157,7 +161,8 @@ class AttemptPolicyTest {
         AttemptPolicy.State sent = new AttemptPolicy.State(1, false, false, 0, Optional.empty());
         AiErrorFacts facts = new AiErrorFacts(422, "INVALID_AUDIO_INPUT", "too_short", "req-1");
 
-        assertThat(policy.onRegister(sent, new RegisterObservation.InputRejected(facts)).action())
+        assertThat(policy.onRegister(sent, new RegisterObservation.InputRejected(facts))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.RejectInput(facts)));
         assertThat(policy.onRegister(sent, new RegisterObservation.Refused(AttemptResult.FailCause.AI_DELETED))
                         .action())
@@ -169,13 +174,12 @@ class AttemptPolicyTest {
         Sha256 stored = new Sha256("b".repeat(64));
         AttemptPolicy.State sent = new AttemptPolicy.State(1, false, false, 0, Optional.of(stored));
 
-        AttemptPolicy.Step polling =
-                policy.onRegister(sent, new RegisterObservation.Processing(Optional.of(PROFILE)));
+        AttemptPolicy.Step polling = policy.onRegister(sent, new RegisterObservation.Processing(Optional.of(PROFILE)));
 
-        assertThat(polling.action())
-                .isEqualTo(new AttemptPolicy.GetStatus(AttemptPolicy.Purpose.POLL, INTERVAL));
+        assertThat(polling.action()).isEqualTo(new AttemptPolicy.GetStatus(AttemptPolicy.Purpose.POLL, INTERVAL));
         assertThat(polling.state()).isEqualTo(new AttemptPolicy.State(1, false, false, 1, Optional.of(PROFILE)));
-        assertThat(policy.onRegister(sent, new RegisterObservation.Processing(Optional.empty())).action())
+        assertThat(policy.onRegister(sent, new RegisterObservation.Processing(Optional.empty()))
+                        .action())
                 .isEqualTo(deferred(Duration.ZERO, null));
         AttemptPolicy.State polled = new AttemptPolicy.State(2, false, false, 2, Optional.of(PROFILE));
         AttemptPolicy.Step stale = policy.onRegister(polled, new RegisterObservation.Processing(Optional.of(PROFILE)));
@@ -196,9 +200,11 @@ class AttemptPolicyTest {
         AttemptPolicy.State asked = new AttemptPolicy.State(0, true, false, 0, Optional.of(PROFILE));
         AttemptPolicy.State spent = new AttemptPolicy.State(2, true, true, 0, Optional.of(PROFILE));
 
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.NotRegistered()).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.NotRegistered())
+                        .action())
                 .isEqualTo(new AttemptPolicy.Put(Duration.ZERO));
-        assertThat(policy.onStatus(spent, SOURCE, new StatusObservation.NotRegistered()).action())
+        assertThat(policy.onStatus(spent, SOURCE, new StatusObservation.NotRegistered())
+                        .action())
                 .isEqualTo(deferred(Duration.ZERO, null));
     }
 
@@ -242,11 +248,14 @@ class AttemptPolicyTest {
     void 상태_GET_ready는_원본_SHA가_같을_때만_조회한_profile로_ACTIVE이고_아니면_PUT이_판정한다() {
         AttemptPolicy.State asked = new AttemptPolicy.State(0, true, false, 0, Optional.of(PROFILE));
 
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Ready(Optional.of(SOURCE))).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Ready(Optional.of(SOURCE)))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.Activate(Optional.of(PROFILE))));
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Ready(Optional.of(PROFILE))).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Ready(Optional.of(PROFILE)))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Put(Duration.ZERO));
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Ready(Optional.empty())).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Ready(Optional.empty()))
+                        .action())
                 .isEqualTo(new AttemptPolicy.Put(Duration.ZERO));
     }
 
@@ -265,9 +274,11 @@ class AttemptPolicyTest {
         assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.FailedFinal(Optional.of(SOURCE)))
                         .action())
                 .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.Fail(AttemptResult.FailCause.FAILED_FINAL)));
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.FailedFinal(Optional.empty())).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.FailedFinal(Optional.empty()))
+                        .action())
                 .isEqualTo(put);
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.FailedRetryable()).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.FailedRetryable())
+                        .action())
                 .isEqualTo(put);
     }
 
@@ -275,12 +286,14 @@ class AttemptPolicyTest {
     void 상태_GET_deleted는_PUT_없이_FAILED이고_조회_실패는_PUT_없이_연기한다() {
         AttemptPolicy.State asked = new AttemptPolicy.State(0, true, false, 0, Optional.of(PROFILE));
 
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Tombstoned()).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Tombstoned())
+                        .action())
                 .isEqualTo(new AttemptPolicy.Finish(new AttemptResult.Fail(AttemptResult.FailCause.AI_DELETED)));
         assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.SetupFault(AttemptResult.SetupAlert.AUTH))
                         .action())
                 .isEqualTo(deferred(Duration.ZERO, AttemptResult.SetupAlert.AUTH));
-        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Unknown()).action())
+        assertThat(policy.onStatus(asked, SOURCE, new StatusObservation.Unknown())
+                        .action())
                 .isEqualTo(deferred(Duration.ZERO, null));
     }
 }

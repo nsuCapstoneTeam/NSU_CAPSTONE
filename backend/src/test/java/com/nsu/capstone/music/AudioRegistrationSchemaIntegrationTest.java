@@ -19,7 +19,8 @@ class AudioRegistrationSchemaIntegrationTest extends EventIntegrationTestBase {
 
     @BeforeEach
     void createSong() {
-        UUID artistId = newUser(UserRole.ARTIST, "registration-schema@example.com").getId();
+        UUID artistId =
+                newUser(UserRole.ARTIST, "registration-schema@example.com").getId();
         musicId = RegistrationFixtures.processingSong(jdbcTemplate, artistId);
     }
 

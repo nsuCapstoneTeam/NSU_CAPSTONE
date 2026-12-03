@@ -394,3 +394,7 @@ src/main/java/com/nsu/capstone/music/AttemptPolicy.java
 src/main/java/com/nsu/capstone/music/AttemptResult.java
 src/main/java/com/nsu/capstone/music/RegisterObservation.java
 src/main/java/com/nsu/capstone/music/StatusObservation.java
+src/main/java/com/nsu/capstone/music/AudioRegistrationTable.java
+src/main/java/com/nsu/capstone/music/ClaimedRevision.java
+src/main/java/com/nsu/capstone/music/RegistrationSendGate.java
+src/main/java/com/nsu/capstone/music/RevisionRef.java
