@@ -26,7 +26,9 @@ class ServerJarContentsTest {
 
         assertThat(seedEntries)
                 .as("seed 소스 세트에 클래스가 있어야 이 검사가 의미가 있다")
-                .contains("com/nsu/capstone/verification/identity/MockIdentityVerificationProvider.class");
+                .contains(
+                        "com/nsu/capstone/verification/identity/MockIdentityVerificationProvider.class",
+                        "com/nsu/capstone/music/DemoMusicSeed.class");
         assertThat(serverEntries)
                 .as("서버 jar가 main 클래스를 담고 있어야 올바른 jar를 열어 본 것이다")
                 .contains(BOOT_CLASSES

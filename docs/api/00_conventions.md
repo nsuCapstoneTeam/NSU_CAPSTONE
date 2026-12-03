@@ -133,7 +133,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 
 | HTTP | `code` | 상황 |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리가 거절하므로 다른 상태(예: `401`)가 될 수 있다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7) |
+| 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리가 거절하므로 다른 상태(예: `401`)가 될 수 있다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7). 파일 업로드 API(04)의 multipart 본문을 읽을 수 없는 경우(경계 오류, 파트 수·파트 머리말·텍스트 파트 합계 상한 초과, 파일 이름의 제어 문자)도 같다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.4) |
 | 400 | `INVALID_{대상}` | 경로 값의 형식 오류 (예: `INVALID_ARTIST_ID`) |
 | 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류. 지금은 앱까지 도달한 요청 중 토큰 없이 보낸 요청이 주소·메서드·쿼리 형식 오류로 거절돼도 401이 나간다(서버 오류 응답 경로가 인증을 요구하는 지금 동작, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 6. NSU-147에서 다룬다). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
 | 401 | `REFRESH_TOKEN_INVALID` | 재발급에 쓴 Refresh Token이 없거나, 만료·사용·로그아웃됐거나, 사용자가 `ACTIVE`가 아님. 다시 로그인한다([07 §4](./07_auth_tokens.md#4-재발급)) |
@@ -205,7 +205,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 )
 ```
 
-지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글
+지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡
 
 - 계약을 바꾸는 PR은 md 에러 표와 `@ApiResponse`를 함께 고친다. 둘이 같은지 검사하는 테스트는 일부 API에만 있다(`OpenApiDocsIntegrationTest`의 `documentsErrorResponsesFromContract`, `documentsTokenResponsesFromContract`). 나머지는 PR 리뷰에서 확인한다.
 - 2026-10-20 기준 identity API(가입·로그인·OAuth)는 `@ApiResponse`가 없다. 병합 뒤 identity 담당자에게 handoff로 넘긴다. 나중에 만든 토큰 재발급·로그아웃(NSU-74)에는 달았다.
@@ -246,6 +246,7 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 - 두 경우 모두 `413`은 본문을 요청 값으로 바꾸기 전에 난다. `@PreAuthorize` 역할 검사, 요청 값 검증, 업무 판정과 그 뒤에 세는 요청 한도에 닿지 않는다.
 - API 문서의 검사 순서에는 `413`을 따로 적지 않는다. `413`의 자리는 이 절이 정한다.
 - `413`을 받은 요청은 처리되지 않았다. 멱등 키(03 §5.3.1)도 기록되지 않는다. 같은 본문으로 다시 보내도 결과가 같으므로 자동으로 다시 보내지 않는다.
-- 앞단 프록시(nginx)가 더 큰 본문(권장값 1MiB 초과)을 먼저 거절하면, 응답은 `413`이지만 본문이 `{code, message}`가 아니고 `X-Request-Id`도 없다(§11). 클라이언트는 `413`을 상태 코드로 분기한다.
-- 파일 업로드 API(04 §2.2)는 그 절의 상한과 `413` 형식을 따른다.
+- 앞단 프록시(nginx)가 더 큰 본문(권장값 1MiB 초과, 업로드 두 경로는 37MiB 초과)을 먼저 거절하면, 응답은 `413`이지만 본문이 `{code, message}`가 아니고 `X-Request-Id`도 없다(§11). 클라이언트는 `413`을 상태 코드로 분기한다.
+- 파일 업로드 API(04 §1의 두 경로)의 multipart 요청에는 64KiB 상한과 위 판정 순서가 걸리지 않는다. 상한(파일 10MiB, 요청 36MiB)과 `413`의 형식·자리는 04 §2.2를 따른다.
+- 파일 업로드 API(04 §1의 두 경로) 밖의 경로에 `Content-Type: multipart/*` 요청을 보내면, 서버는 본문을 읽지 않고 `415`(Spring 표준 `ProblemDetail`)로 거절한다. 메서드(`GET` 포함)와 상관없고, 인증(`401`)을 포함한 다른 판정보다 먼저다. 다만 `Content-Length`가 64KiB를 넘으면 위 `413`이 먼저다. 그 경로가 multipart를 받지 않기 때문이다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.2, NSU-89).
 - 64KiB보다 큰 본문이 필요한 API를 만들면 그 API 계약과 위 ADR에 예외를 적는다.

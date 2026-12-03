@@ -365,6 +365,32 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
                         "OrderedCharacterEncodingFilter", "RequestIdFilter", "ServerHttpObservationFilter");
     }
 
+    @Test
+    void 업로드_밖_경로의_multipart는_인증보다_먼저_Spring의_415와_같은_모양으로_답한다() throws IOException {
+        RawSocket.Response spring = RawSocket.send(
+                port, RawSocket.request("POST", LOGIN).body("text/plain", "x".getBytes(StandardCharsets.UTF_8)));
+        RawSocket.Response write = RawSocket.send(
+                port,
+                RawSocket.request("PUT", PARTNER_PROFILE)
+                        .body("multipart/form-data; boundary=b", "--b--\r\n".getBytes(StandardCharsets.UTF_8)));
+        RawSocket.Response publicRead = RawSocket.send(
+                port,
+                RawSocket.request("GET", "/api/v1/regions")
+                        .body("multipart/mixed; boundary=b", "--b--\r\n".getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(spring.status()).isEqualTo(415);
+        assertThat(spring.header("Content-Type")).startsWith("application/problem+json");
+        for (RawSocket.Response filtered : List.of(write, publicRead)) {
+            assertThat(filtered.status()).isEqualTo(415);
+            assertThat(filtered.header("Content-Type")).startsWith("application/problem+json");
+            assertThat(filtered.header("X-Request-Id")).isNotBlank();
+            assertThat(JSON.readTree(filtered.body()).propertyNames())
+                    .containsExactlyInAnyOrderElementsOf(
+                            JSON.readTree(spring.body()).propertyNames());
+        }
+        assertThat(JSON.readTree(publicRead.body()).path("instance").asString()).isEqualTo("/api/v1/regions");
+    }
+
     private static void assertTooLargeJson(RawSocket.Response response) throws IOException {
         assertThat(response.status()).isEqualTo(413);
         assertThat(response.header("Content-Type")).startsWith("application/json");
