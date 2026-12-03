@@ -140,7 +140,7 @@ InputRejections inputRejections(AiInputRejections window) {
 | `AiRegistrationProperties` | 설정과 기동 검증(§15) |
 | 바뀌는 기존 타입 | `PrivateObjectStore`/`S3PrivateObjectStore`에 `read(key, expectedSize)`, `MusicTable`에 전이 UPDATE 둘, `MusicConfig`에 빈 |
 
-- `com.nsu.capstone.music`의 public 최상위 타입은 그대로 `domain.RightsBasis`와 `AiInputRejections`(NSU-205)뿐이다. music_upload/05 §14의 공개 타입 테스트를 고치지 않는다.
+- `com.nsu.capstone.music`의 public 최상위 타입은 그대로 `domain.RightsBasis` 하나뿐이다. NSU-205의 창구 `AiInputRejections`도 같은 패키지의 package-private이다(music_upload/05, 205 커밋 4c4c5ded). music_upload/05 §14의 공개 타입 테스트를 고치지 않는다.
 - AI client는 `VerifiedAudio`만 받는다. 대조하지 않은 바이트를 보내는 코드는 컴파일되지 않는다.
 
 **인터페이스 계약** (`api-and-interface-design` 검토로 정했다)
@@ -418,7 +418,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 - 토큰은 같은지만 본다. `lease_until`은 보지 않는다. 만료됐어도 아무도 넘겨받지 않았으면 그 결과는 맞다.
 - 토큰 행 `FOR UPDATE`가 점유 upsert와 줄을 세운다. 그래서 만료된 작업자의 늦은 실패가 새 작업자의 ready를 덮지 못한다.
 - 잠금 순서는 ADR 04 §5(`users` → 아티스트 advisory)에 시도 행을 그 뒤에 더한 것이다. 점유 트랜잭션은 아티스트 잠금을 잡지 않으므로 순환이 없다.
-- 새 `Scope` 변형을 만들지 않는다. 계정이 `ACTIVE`가 아니면 `ACCESS_DENIED` → 실패로 세지 않는 해제다. 그 곡은 자격 조각(뷰의 계정 `ACTIVE`)에서도 빠지므로 계정이 돌아올 때까지 보내지 않는다. 정지 계정의 입력 거절 정리는 NSU-205 창구의 시스템 잠금이 맡는다.
+- 새 `Scope` 변형을 만들지 않는다. 계정이 `ACTIVE`가 아니면 `ACCESS_DENIED` → 실패로 세지 않는 해제다. 그 곡은 자격 조각(뷰의 계정 `ACTIVE`)에서도 빠지므로 계정이 돌아올 때까지 보내지 않는다. 정지 계정의 곡은 게이트가 막아 창구까지 오지 않고 `PROCESSING`으로 남는다. 창구는 게이트 확인과 창구 호출 사이의 경쟁 경우만 처리한다(music_upload/05 §5).
 - 이전 `ACTIVE`가 있는 곡(revision 2 이상)은 후보에서 빠지므로 `uk_music_audio_revisions_active`(`23505`)를 만나지 않는다. 만나면 롤백 → 해제 + `ERROR` 로그다. 인덱스가 최종 방어선이다.
 - 커밋 결과 미상(`BusinessException(INTERNAL_SERVER_ERROR)`)은 실패로 세지 않는 해제다. 실제로 커밋됐다면 revision은 `ACTIVE`라 후보에서 빠지고, 시도 행도 같은 트랜잭션이라 통지 sweep이 이어받는다.
 
@@ -547,6 +547,8 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | §3 SQL 위치 | "곡 표를 바꾸는 SQL은 `MusicTable`에 둔다. AI 등록의 점유·게이트·stuck SELECT는 `AudioRegistrationTable`·`RegistrationSendGate`에 둔다(music_upload/06 §3)" |
 | §4 칸 소유자 | `processing_status` 행에 "`ACTIVE`와 입력 거절이 아닌 `FAILED`는 NSU-63 PR-B(`RevisionTransitions`)" |
 | §12 NSU-63 행 | "인계 포트가 없다 … 저장소 읽기 메서드와 `GetObject` 권한을 더한다"를 "music_upload/06이 등록을 맡는다"로 바꾼다. music_upload/05 §13의 창구 문장과 맞춘다 |
+
+§4 `processing_status` 행과 §12 NSU-63 행은 NSU-205도 고친다. 나중에 머지되는 PR이 앞 PR의 문장에 자기 문장을 합친다(music_upload/05 §13과 같은 규칙).
 
 `PrivateObjectStore`의 javadoc "읽는 메서드는 두지 않는다(ADR 04 §3)"는 구현 PR이 함께 고친다.
 
@@ -699,7 +701,7 @@ logging/00 결정 10이 정한 대로다. 새 public 메서드를 더하면 확�
 | 안 | 버린 이유 |
 |---|---|
 | revision 행에 시도 칸 추가(후보 1) | 업로드·NSU-103·NSU-205가 쓰는 행에 잦은 점유 갱신이 섞인다. 되돌릴 때 #323 표를 ALTER한다. 서버마다 작업자를 두면 AI 동시 호출이 서버 수만큼 는다 |
-| 계정 상태와 무관한 잠금 변형(후보 1, 심판 접붙이기 2 일부) | 후보·게이트가 계정 `ACTIVE`를 요구하므로 PR-B는 정지 계정의 곡을 보내지 않는다. 정지 계정의 입력 거절 정리는 NSU-205 창구의 몫이다 |
+| 계정 상태와 무관한 잠금 변형(후보 1, 심판 접붙이기 2 일부) | 후보·게이트가 계정 `ACTIVE`를 요구하므로 PR-B는 정지 계정의 곡을 보내지 않고 창구에도 넘기지 않는다. 창구는 확인과 호출 사이의 경쟁 경우만 처리한다(music_upload/05 §5) |
 | 새 시도를 항상 PUT부터(후보 2 원안) | 입력 거절 뒤 로컬 커밋 전에 죽으면 금지된 PUT을 되풀이한다(심판 B②). G1으로 대체했다 |
 | music 밖 모듈 + public 쓰기 창구 | 곡 쓰기 규칙을 밖으로 연다. 두 후보 모두 버렸다 |
 | Redis 실행 잠금 | DB 점유로 충분하고, Redis 장애가 등록을 멈춘다 |
