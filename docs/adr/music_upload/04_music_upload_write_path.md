@@ -76,7 +76,7 @@ MusicView view = transactions.write(scope -> {
 
 ## 3. 모듈 지도와 타입
 
-패키지 `com.nsu.capstone.music`. 아래 타입은 모두 package-private이다. 예외: `AiInputRejections`([music_upload/05](05_audio_validation_split_and_ai_rejection.md) §6).
+패키지 `com.nsu.capstone.music`. 아래 타입은 모두 package-private이다.
 
 | 묶음 | 타입 | 하는 일 |
 |---|---|---|
@@ -85,7 +85,7 @@ MusicView view = transactions.write(scope -> {
 | 파트 해석 | `UploadForm`, `RegistrationForm`, `MusicTitle`, `RegistrationNumber`, `RightsDeclaration` | 텍스트 파트를 값으로 바꾼다 |
 | 판정(순수 함수) | `UploadPolicy`(`decide`, `contentVerdict`), `UploadDecision`(sealed: `ReturnExisting \| Reject \| Create`), `ContentVerdict`, `UploadFingerprint`, `RegistryMatch` | DB·S3 없이 테스트한다. `Create`는 `ContentVerdict.Accepted`가 있어야만 만들어진다 |
 | 파일 | `IncomingFile`, `Sha256`, `EvidenceFormat`, `AudioInspector`, `Mp3FrameMeter`, `AudioFormat`, `AudioFacts` | `IncomingFile`은 크기와 "다시 열 수 있는 스트림"만 준다. 파일 이름·`Content-Type` 메서드가 없다 |
-| 쓰기 | `MusicTransactions`(+`Scope`), `CommitOutcome`, `LockedMusicArtist`, `MusicTable`, `MusicRequestSlots` | §5·§6 |
+| 쓰기 | `MusicTransactions`(+`Scope`), `CommitOutcome`, `LockedMusicArtist`, `MusicTable`, `MusicRequestSlots`, `AiInputRejections`(AI 입력 거절 창구, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §6) | §5·§6 |
 | 저장소 | `PrivateObjectStore`(put·delete만), `S3PrivateObjectStore`, `ObjectKey`(`aiSample(UUID)`·`rightsEvidence(UUID)`만) | 읽기(`GetObject`) 메서드가 없다 |
 | 외부 | `CopyrightRegistry`, `RegistryLookup`(`Found \| NotFound \| Unavailable`), `RegistryRecord`, `RegistrySource`, `DemoCopyrightRegistry`, `RegistryLookupQuota` | §9. `OdcloudCopyrightRegistry`는 NSU-195 |
 | 후속 창구 | `RightsSuspensionRecords` + `NoRightsSuspensionRecords` | NSU-104 전에는 항상 "기록 없음"(04 §2.3) |

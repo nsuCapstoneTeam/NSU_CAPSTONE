@@ -8,7 +8,7 @@
 
 ## 1. 결정 요약
 
-**Spring은 파일 내용으로 형식·크기·길이를 엄격하게 검사하고, AI는 decode 전에 같은 허용 목록으로 다시 검사한다. AI가 "이 파일은 분석할 수 없다"고 판정하면(`422 INVALID_AUDIO_INPUT`, `retryable = false`) 서버는 그 곡을 자동으로 삭제한다. 삭제는 music 패키지의 공개 창구 하나가 맡고, 설정으로 켜기 전에는 revision을 `FAILED`로만 바꾼다.**
+**Spring은 파일 내용으로 형식·크기·길이를 엄격하게 검사하고, AI는 decode 전에 같은 허용 목록으로 다시 검사한다. AI가 "이 파일은 분석할 수 없다"고 판정하면(`422 INVALID_AUDIO_INPUT`, `retryable = false`) 서버는 그 곡을 자동으로 삭제한다. 삭제는 music 패키지 안의 창구 하나(package-private)가 맡고, 설정으로 켜기 전에는 revision을 `FAILED`로만 바꾼다.**
 
 | 결정 | 내용 | 절 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | 입력 거절 계약 | `422 INVALID_AUDIO_INPUT`, `retryable = false`, 선택 필드 `reason`. 파일 탓일 때만 쓴다 | §4 |
 | 거절한 곡 처리 | 그 revision을 `FAILED`로 바꾸고 곡을 삭제한다(`deleted_reason = 'AI_INPUT_REJECTED'`). 원본·서류는 커밋 직후 지운다 | §5 |
 | 지우지 않는 곡 | 권리 중단 곡, `DEMO_SEED` 곡, `ACTIVE` revision이 있는 곡, 거절한 revision이 최신이 아닌 곡 | §5 |
-| 삭제 창구 | public 클래스 `AiInputRejections` 하나. NSU-63 PR-B가 트랜잭션 밖에서 부른다. 설정 `music.ai-rejection.delete-enabled`(기본 꺼짐) | §6 |
+| 삭제 창구 | package-private 클래스 `AiInputRejections` 하나. 같은 music 패키지의 NSU-63 PR-B가 트랜잭션 밖에서 부른다. 설정 `music.ai-rejection.delete-enabled`(기본 꺼짐) | §6 |
 | 같은 파일 재업로드 | AI가 거절해 지운 파일은 같은 아티스트가 거절 기간(설정값 `music.ai-rejection.period`, 기본 7일) 동안 다시 올릴 수 없다. `409 MUSIC_AUDIO_REJECTED` | §7 |
 | 데이터 | `music.deleted_reason` 칸, CHECK 둘, 실패 revision 부분 인덱스 하나 | §8 |
 | 실패 표시 | 같은 거절 기간 동안 곡 목록에 "분석하지 못해 삭제됨"으로 보인다(2026-12-03 사용자 결정). 곡 목록 API는 NSU-207이 만든다 | §9 |
@@ -42,7 +42,7 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 | decode 가능 여부 | 보지 않는다. Spring에 decoder를 두지 않는다(music_upload/00) | decoder가 오류를 내면 `reason = audio_decode_failed` |
 | SHA-256 | 계산해 보낸다 | 다시 계산해 대조한다. 다르면 `422 SOURCE_SHA_MISMATCH`이고 입력 거절이 아니다 |
 
-- 소리가 깨졌어도 decode되는 파일은 거절하지 않는다. 음질은 평가하지 않는다(SSOT `AI-040`).
+- 소리가 깨졌어도 decode되는 파일은 거절하지 않는다. 음질은 평가하지 않는다(SSOT `AI-040`의 취지).
 - 프레임 머리만 맞고 내용이 깨진 MP3는 decoder가 오류를 낼 때만 거절된다. Spring은 이 파일을 막지 못한다. 이런 파일이 §5의 삭제 대상이다.
 
 **AI에 요구하는 것** (서버 협의 013 보강, AI 담당 확인 전)
@@ -85,6 +85,7 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 - 본문에 경로, stack, 예외 원문을 넣지 않는다(019 C10).
 - `reason`은 AI 공통 오류 본문 제안(`code`, `message`, `retryable`, `requestId`. AI OpenAPI `RecommendationSearchError`)에 더하는 선택 필드다. Spring은 `reason`이 없거나 모르는 값이어도 실패하지 않는다.
 - 본문 형식은 AI OpenAPI에 적는다.
+- 서버 협의 010 표는 지원하지 않는 형식에 `415`도 넣었다. 이 제안은 파일 내용 탓의 형식 거절을 `422 INVALID_AUDIO_INPUT`(`reason = unsupported_format`)로 모으고 `415`를 쓰지 않는다. AI가 `415`를 보내도 지우는 신호가 아니다(§5). 013·019 보강에 이 문장이 없으므로 AI 담당 확인 항목에 더한다.
 - Spring은 `reason`을 로그와 알림 라벨에만 쓴다. 삭제 판단은 `code`와 `retryable`만 본다. 모르는 `reason`은 "기타"로 다룬다.
 
 ## 5. AI가 거절한 곡 처리
@@ -99,8 +100,8 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
   - 응답의 `sourceSha256`이 그 revision의 `sha256`과 같다.
   - profile을 모르면(그 PUT의 응답을 받지 못함) 019대로 같은 PUT을 한 번 다시 보내 그 응답으로 판정한다.
   - 확인할 수 없거나 결과가 엇갈리면 지우지 않는다.
-- `422 INVALID_AUDIO_INPUT`인데 `retryable = true`면 계약 위반이다. 곡을 지우지 않는다. 그 revision을 어떻게 둘지는 PR-B 설계가 서버 협의 010과 함께 정한다.
-- 그 밖의 응답은 지우는 신호가 아니다. 파일은 멀쩡할 수 있기 때문이다: `5xx`, timeout, `429`, 모르는 `code`, 본문 없음, `retryable`이 없거나 boolean이 아닌 본문, `409 REVISION_SOURCE_CONFLICT`, `409 AUDIO_DELETED`, `422 SOURCE_SHA_MISMATCH`, `400 INVALID_AUDIO_REQUEST`, `413`.
+- `422 INVALID_AUDIO_INPUT`인데 `retryable = true`면 계약 위반이다. 곡을 지우지 않는다. 그 revision을 어떻게 둘지는 PR-B 설계가 서버 협의 010과 함께 정한다(PR-B 설계(music_upload/06, NSU-63 브랜치, 미머지) §8: 연기와 설정 오류 알림).
+- 그 밖의 응답은 지우는 신호가 아니다. 파일은 멀쩡할 수 있기 때문이다: `5xx`, timeout, `429`, 모르는 `code`, 본문 없음, `retryable`이 없거나 boolean이 아닌 본문, `409 REVISION_SOURCE_CONFLICT`, `409 AUDIO_DELETED`, `422 SOURCE_SHA_MISMATCH`, `400 INVALID_AUDIO_REQUEST`, `413`, `415`.
 
 **창구가 하는 일** (한 트랜잭션)
 
@@ -123,6 +124,8 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 | `rights_basis = 'DEMO_SEED'` | 시연 시드 곡은 시연 절차(NSU-129)가 관리한다 |
 | `ACTIVE` revision이 있음 | 원본 교체(NSU-103)가 거절된 경우다. 추천에 쓰는 음원이 이미 있다 |
 | 거절한 revision이 곡의 최신 revision(`music.audio_revision`)이 아님 | 그 뒤에 새 원본이 올라왔다. 새 revision의 결과를 따른다 |
+
+- 창구는 어떤 상태의 곡으로 불려도 위 표대로 처리한다. PR-B가 창구를 부르기 전에 거르는 조건(계정 `ACTIVE`, AI 분석 동의, 권리 중단, `DEMO_SEED` 등. PR-B 설계(music_upload/06, NSU-63 브랜치, 미머지) §6)이 있으면, 그 조건에 걸린 곡은 창구에 오지 않고 revision은 PR-B 규칙대로 `PROCESSING`으로 남는다. 그때 표의 `KEPT`는 PR-B의 확인과 창구 사이에 상태가 바뀐 경쟁 경우다. 어느 곡을 창구까지 보낼지는 PR-B 설계가 정한다.
 
 - 행을 지우지 않는 소프트 삭제다. 제목, 신고·동의 기록, 등록 칸이 남는다. SSOT `AI-038`의 "권리검증 이력 및 동의 Audit 정보는 별도 보존"을 지킨다.
 - 삭제로 올린 revision 번호에는 revision 행을 만들지 않는다(서버 협의 015 결정 3-7, ADR 04 §4).
@@ -148,9 +151,9 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 package com.nsu.capstone.music;
 
 /** AI가 입력을 거절한 음원을 처리한다(ADR music_upload/05). */
-public class AiInputRejections {
+class AiInputRejections {
 
-    public enum Outcome { DELETED, KEPT, NOT_APPLICABLE }
+    enum Outcome { DELETED, KEPT, NOT_APPLICABLE }
 
     /**
      * 그 revision을 FAILED로 바꾸고, 조건이 맞으면 곡을 삭제한다(§5). 트랜잭션 밖에서 불러야 한다.
@@ -158,7 +161,7 @@ public class AiInputRejections {
      *
      * @throws IllegalStateException 다른 트랜잭션 안에서 불렀다(호출자 버그)
      */
-    public Outcome reject(UUID musicId, long audioRevision) { ... }
+    Outcome reject(UUID musicId, long audioRevision) { ... }
 }
 ```
 
@@ -174,9 +177,9 @@ if (signal.deletesSong()) {
 }
 ```
 
-- ADR 04 §3의 "music 패키지의 타입은 모두 package-private"에 예외 하나를 더한다. public은 이 클래스, 메서드 `reject`, enum `Outcome`뿐이다. 생성자는 package-private이다.
-- `PrivateObjectStore`, `MusicTransactions`, `MusicTable`은 그대로 package-private이다. 다른 모듈이 곡을 지울 때는 music의 창구를 거친다. 지금 그 창구는 이것 하나다.
-- PR-B의 다른 상태 전이(`PROCESSING` → `ACTIVE`, 입력 거절이 아닌 실패의 `FAILED`)를 어디서 쓸지는 NSU-63 PR-B 설계가 정한다(ADR 04 §4의 `processing_status` 소유자는 NSU-63). music에 창구를 더 두기로 하면 그 설계가 §14의 공개 타입 목록도 함께 고친다. 이 ADR이 정하는 것은 입력 거절의 `FAILED`와 곡 삭제를 이 창구가 한 트랜잭션에서 한다는 것이다.
+- 클래스, 메서드, enum, 생성자 모두 package-private이다. 호출자인 PR-B가 같은 `com.nsu.capstone.music` 패키지에 있다(PR-B 설계(music_upload/06, NSU-63 브랜치, 미머지), architect 합성). ADR 04 §3의 "music 패키지의 타입은 모두 package-private"을 예외 없이 지킨다(2026-12-03 정합성 검사 뒤 public에서 바꿨다. 호출자가 같은 패키지라 공개할 이유가 없다).
+- `PrivateObjectStore`, `MusicTransactions`, `MusicTable`은 그대로 package-private이다. music 밖 모듈이 곡을 지우는 경로는 없다. 다른 모듈에서 불러야 하는 일이 생기면 그때 공개 여부를 ADR로 정한다.
+- PR-B의 다른 상태 전이(`PROCESSING` → `ACTIVE`, 입력 거절이 아닌 실패의 `FAILED`)를 어디서 쓸지는 NSU-63 PR-B 설계가 정한다(ADR 04 §4의 `processing_status` 소유자는 NSU-63). PR-B 설계는 music 안 package-private `RevisionTransitions`로 정했다(PR-B 설계(music_upload/06, NSU-63 브랜치, 미머지) §3). 이 ADR이 정하는 것은 입력 거절의 `FAILED`와 곡 삭제를 이 창구가 한 트랜잭션에서 한다는 것이다.
 - 사유를 인자로 받지 않는다. 이 창구가 다루는 사유는 AI 입력 거절 하나다. AI의 `reason`은 PR-B 로그에 남는다.
 - `IllegalStateException` 말고 창구가 던지는 예외(잠금 대기 상한의 `BusinessException`, DB 오류, 커밋 결과 미상)는 모두 "다시 불러도 된다"는 뜻이다. PR-B는 예외 종류로 나누지 않고, revision을 `PROCESSING`으로 둔 채 다음 처리 주기에 다시 다룬다.
 - 결과는 enum 세 값이다. `KEPT`의 이유(설정 꺼짐, 권리 중단 등)는 창구 로그에만 남기고 돌려주지 않는다. PR-B가 이유에 따라 다르게 할 일이 없다.
@@ -184,7 +187,7 @@ if (signal.deletesSong()) {
 - 업로드처럼 트랜잭션 직전에 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
 - `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다. 이 메서드도 잠금 증표 `LockedMusicArtist`를 돌려준다. `MusicTable`의 쓰기와 잠금 안 조회가 증표를 받기 때문이다(ADR 04 §5).
 - 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`). 제목과 아티스트 정보는 넣지 않는다.
-- 공개 타입 목록은 테스트로 고정한다(§14).
+- music의 공개 타입 목록(`domain.RightsBasis` 하나)은 테스트로 고정한다(§14).
 
 ## 7. 같은 파일 재업로드 (업로드 검사 5-1)
 
@@ -202,7 +205,7 @@ if (signal.deletesSong()) {
 - 권리 중단 기록이 있으면 검사 5의 `409 MUSIC_RIGHTS_SUSPENDED`가 먼저다.
 - 비교하는 해시는 곡을 처음 만든 파일(`music.upload_sha256`)이 아니라 AI가 거절한 revision의 파일이다. 원본 교체(NSU-103)로 A를 B로 바꾼 뒤 B가 거절되면 B만 막고 A는 받는다.
 - 원본에서 다시 내보낸 파일은 SHA-256이 달라 통과한다. 이것이 안내할 해결 방법이다.
-- 화면 문구 예: "이 파일은 분석하지 못해 삭제됐어요. 원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요." 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`).
+- 화면 문구 예: "이 파일은 분석하지 못해 삭제됐어요. 원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요." 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`의 취지).
 - 설정을 꺼 두면 이 사유로 지운 곡이 없으므로 검사 5-1도 걸리지 않는다.
 
 ## 8. 데이터 모델
@@ -243,7 +246,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 **AI가 거절해 지운 곡은 거절 기간(기본 7일) 동안 마이페이지 곡 목록에 "분석하지 못해 삭제됨"으로 보인다.** 아티스트가 무엇이 왜 사라졌고 무엇을 하면 되는지 알게 하기 위해서다(2026-12-03 사용자 결정).
 
 - 곡 목록 API는 아직 없다. NSU-207이 그 API를 만들면서 이 표시를 함께 넣는다. 이 PR은 목록 API를 만들지 않는다.
-- 보이는 것: 제목, "분석하지 못해 삭제됨", 지운 날, 할 일("원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요"). 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`).
+- 보이는 것: 제목, "분석하지 못해 삭제됨", 지운 날, 할 일("원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요"). 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`의 취지).
 - 이 항목은 3곡 한도에 들지 않는다. 지운 곡이기 때문이다.
 - 표시 기간은 검사 5-1의 차단 기간과 같은 설정값(`music.ai-rejection.period`)이다. 목록에서 사라진 뒤에는 같은 파일을 다시 올릴 수 있으므로 화면 안내와 서버 판정이 어긋나지 않는다.
 - 읽는 것은 소프트 삭제된 곡 행과 삭제 사유 칸(§8)뿐이다. 새 저장 칸이 없다.
@@ -273,7 +276,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 |---|---|
 | NSU-63 PR-B | §5의 지우는 신호에서만 창구를 부른다. 상태 조회로 받은 거절은 §5의 확인 조건(profile 지정, `sourceSha256` 일치)을 지킬 때만 신호다. 트랜잭션 밖에서 부른다. 로그와 알림은 §10. 머지 순서는 고정하지 않는다. 나중에 머지되는 쪽이 지우는 신호를 창구에 연결한다. PR-B가 먼저면 지우는 신호를 일단 자기 `FAILED` 경로로 보내고(곡 삭제 없음, `delete-enabled=false`와 같은 결과), NSU-205 PR이 창구를 만들면서 그 한 줄을 창구 호출로 바꾼다. NSU-205가 먼저면 PR-B가 처음부터 창구를 부른다. 그 밖의 상태 전이(`ACTIVE`, 입력 거절이 아닌 `FAILED`)를 쓰는 위치는 PR-B 설계가 정한다(§6) |
 | NSU-103(삭제·교체) | 사용자 삭제의 사유 값을 정해 `ck_music_deleted_reason`에 더한다. "삭제한 곡의 객체를 7일 안에 지우는" 정리 작업은 사유와 상관없이 모든 삭제 곡을 본다. 창구가 커밋 뒤 지우지 못한 객체는 revision이 여전히 그 키를 가리켜서, ADR 04 §4의 "어느 칸도 가리키지 않는 키" 정리로는 잡히지 않는다. 교체로 `ACTIVE`에서 내려간 revision이 생기면 창구의 "지우지 않는 곡" 조건과 AI 삭제 전달을 함께 다시 본다 |
-| NSU-104(중단) | 중단된 곡은 창구가 지우지 않는다. 중단 해제 뒤 다시 거절되면 지울 수 있다 |
+| NSU-104(중단) | 중단된 곡은 창구가 지우지 않는다. PR-B가 중단된 곡을 창구에 보내지 않고 `PROCESSING`으로 두면(§5), 중단 해제 뒤 다시 거절될 때 지울 수 있다. 창구까지 와서 `KEPT`가 된 revision은 `FAILED`로 남는다 |
 | NSU-167(탈퇴) | 탈퇴로 곡을 지우면 사유 값을 정해 `ck_music_deleted_reason`에 더한다 |
 | NSU-129(시연) | 시연 서버는 `delete-enabled=false`로 둔다. §12의 켜는 조건을 확인하기 전까지다. 초기화 때 두 접두어의 객체를 모두 지우는 규칙(ADR 04 §12)이 창구가 지우지 못한 객체도 지운다 |
 | NSU-190(M4A) | §2 표의 M4A 행, AI의 M4A 허용 목록, M4A 길이 오차를 함께 정한다. 창구와 검사 5-1은 바꾸지 않는다 |
@@ -304,12 +307,13 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 04 §4 | 오류 표 | `409 MUSIC_AUDIO_REJECTED` 행 |
 | 04 §5 | 테스트 | 5-1 행(7일 안 `409`, 7일 뒤 `201`, 다른 아티스트 `201`, 중단 기록 우선, 교체 뒤 거절이면 거절한 파일만 `409`). 곡 수 행에 "AI 거절로 삭제된 곡은 세지 않는다" |
 | 04 §6 | 함께 바뀌는 문서 | 서버 협의 013·019, SSOT `AI-038` v1.30 초안 |
-| ADR 04 §3 | 모듈 지도 | "아래 타입은 모두 package-private이다" 뒤에 "예외: `AiInputRejections`(music_upload/05 §6)" |
+| ADR 04 §3 | 모듈 지도 | "쓰기" 묶음에 `AiInputRejections`(music_upload/05 §6)를 더한다. package-private이다 |
 | ADR 04 §4 | 칸 소유자 | `deleted_at`·`audio_revision` 증가 행에 "AI 입력 거절 삭제는 NSU-205 창구", `processing_status` 행에 "입력 거절의 `FAILED`는 NSU-205 창구", 새 행 `deleted_reason` |
 | ADR 04 §8 | 업로드 트랜잭션 | "5 중단 기록 → 6 곡 수" → "5 중단 기록 → 5-1 AI 거절 기록 → 6 곡 수" |
 | ADR 04 §12 | NSU-63 행 | 끝에 "AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다(music_upload/05)."를 더한다. PR-B 설계가 이 행을 먼저 고쳤으면 그 문장에 맞춘다 |
 | ADR 04 §4·§12 | 정리 작업, NSU-103 행 | 정리 작업이 지우는 키는 "세 키 칸 어디도 가리키지 않는 키"와 "삭제한 곡이 가리키는 키(사유와 상관없이 7일 안, music_upload/05 §11)" 둘이다. 04 §2.4와 §6의 NSU-103 행에도 같은 구절을 더한다 |
 
+- ADR 04 §4 `processing_status` 행과 §12 NSU-63 행은 PR-B(PR-B 설계(music_upload/06, NSU-63 브랜치, 미머지) §18)도 고친다. 나중에 머지되는 쪽이 앞 PR의 문장에 "입력 거절의 `FAILED`는 NSU-205 창구"(또는 PR-B 쪽 문장)를 합친다.
 - 새 `code` 추가다. 이 응답은 AI가 거절해 지운 곡이 있을 때만 나오고, 그런 곡은 이 ADR 전에는 생기지 않았다. 기존 요청의 응답은 바뀌지 않으므로 breaking change가 아니다.
 - `ErrorCode`(공유 파일)에 `MUSIC_AUDIO_REJECTED`를 더하고, 업로드의 OpenAPI `409` 설명에 넣는다.
 
@@ -329,7 +333,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 창구: 로그 | 결과마다 한 줄. 곡 제목이 어떤 로그 줄에도 없다 |
 | 업로드 5-1 | 7일 안 같은 파일 → `409 MUSIC_AUDIO_REJECTED`, 곡과 S3 원본이 생기지 않음. 7일 지남(설정을 짧게) → `201`. 다른 아티스트 → `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 곡 3개 중 1곡이 거절 삭제되면 다른 파일 업로드가 `201`. revision 1(A, `FAILED`)과 revision 2(B)가 있는 곡에서 revision 2가 거절 삭제되면 A는 `201`, B는 `409`(테스트가 revision 2 행을 직접 넣는다). 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | DB 제약 | 사유만 있는 행, 삭제 시각만 있는 행, 목록에 없는 사유는 DB가 거절한다 |
-| 공개 타입 | `com.nsu.capstone.music`(하위 패키지 포함)의 public 최상위 타입은 `domain.RightsBasis`와 `AiInputRejections`뿐이다. public 타입을 하나 더하면 실패하는지 변이로 확인한다 |
+| 공개 타입 | `com.nsu.capstone.music`(하위 패키지 포함)의 public 최상위 타입은 `domain.RightsBasis`뿐이다. `AiInputRejections`도 package-private이다. public 타입을 하나 더하면 실패하는지 변이로 확인한다 |
 | 설정 | `music.ai-rejection.period`가 0 이하이면 서버 시작이 멈춘다 |
 
 ## Context
@@ -388,7 +392,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 
 ### 삭제를 music 창구가 맡는다
 
-| 관점 | 채택: music의 public 창구 | PR-B가 직접 SQL로 지움 | NSU-103 삭제 기능을 먼저 만듦 |
+| 관점 | 채택: music 안 창구(package-private) | PR-B가 직접 SQL로 지움 | NSU-103 삭제 기능을 먼저 만듦 |
 |---|---|---|---|
 | 정확성 | 잠금 순서, S3 정리, 지우지 않는 조건이 music 한 곳에 있다 | music 규칙을 recommendation 쪽에 복제한다 | 채택과 같다 |
 | 보안 | 다른 모듈이 저장소를 직접 쓰지 못한다(ADR 04 §3 유지) | PR-B가 S3 삭제 권한과 키를 다룬다 | 차이 없음 |
@@ -459,7 +463,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 - AI 요구 3을 고치기 전에는 Xing 없는 VBR 정상 파일이 지워질 수 있다. 그래서 켜는 조건(§12)에 공유 fixture 테스트를 둔다.
 - PR-B와 NSU-205 PR은 어느 쪽이 먼저 머지돼도 된다. 나중 PR이 지우는 신호와 창구를 잇는다(§11).
 - 커밋 뒤 S3 삭제에 실패한 객체는 NSU-103 정리 작업이 생기기 전까지 남는다. 코드에 `shortcut:` 주석으로 표시한다. 시연 서버는 초기화로 지운다.
-- music 패키지에 public 쓰기 창구가 생긴다. 공개 타입 테스트가 목록을 고정해, 늘 때마다 ADR을 거치게 한다.
+- music 패키지에 쓰기 창구가 생기지만 package-private이라 music 밖에서는 부를 수 없다. 공개 타입 테스트가 목록(`domain.RightsBasis`)을 고정해, 늘 때마다 ADR을 거치게 한다.
 
 ## Excluded
 
@@ -467,7 +471,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 - 하루 삭제 상한: 거절이 드물다. NSU-190 때 다시 본다(§5).
 - revision 실패 사유 칸: 로그와 알림으로 충분하다(§8).
 - Spring의 decode 검사: Spring에 decoder를 두지 않는다(music_upload/00).
-- `INVALID_AUDIO_INPUT` 재시도: 서버 협의 010 표의 "손상된 파일·지원하지 않는 형식(`422`)은 재시도 안 함"과 `retryable = false`를 따른다.
+- `INVALID_AUDIO_INPUT` 재시도: 서버 협의 010 표의 "잘못된 요청, 파일 크기 초과, 지원하지 않는 형식, 손상된 파일(`400`·`413`·`415`·`422`)은 재시도 안 함"과 `retryable = false`를 따른다.
 
 ## Reused
 

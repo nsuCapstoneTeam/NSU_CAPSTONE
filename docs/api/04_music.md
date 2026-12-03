@@ -2,9 +2,9 @@
 
 ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡이면 등록 정보를 내 "등록정보 일치"를 받는 API다.
 
-- 구현 이슈: NSU-89 (새 곡 업로드, 형식·크기·길이 검사, 권리 서류 검증, 저작권 등록 정보), NSU-103 (원본·권리 서류 교체·삭제·S3 정리), NSU-104 (권리 신고 대응: 수령인 공지·즉시 중단·양쪽 통보·재개·반복 침해 계정 정지), NSU-105 (실명 본인확인)
+- 구현 이슈: NSU-89 (새 곡 업로드, 형식·크기·길이 검사, 권리 서류 검증, 저작권 등록 정보), NSU-103 (원본·권리 서류 교체·삭제·S3 정리), NSU-104 (권리 신고 대응: 수령인 공지·즉시 중단·양쪽 통보·재개·반복 침해 계정 정지), NSU-105 (실명 본인확인), NSU-205 (AI가 거절한 곡의 자동 삭제와 같은 파일 재업로드 차단)
 - 요구사항: SSOT v1.17(2026-11-05 승인. 문서 전체 최종 승인 리비전은 표현 정정 v1.17.1) `AI-030`~`AI-034`, `AI-038`, `RIGHTS-014`~`026`·`RIGHTS-161`, `ADMIN-095`·`096`, `STORAGE-101`~`103`, `SEC-118`
-- 결정 기록: [music_upload/00 업로드 검사](../adr/music_upload/00_music_upload_validation.md), [music_upload/01 곡 권리 검증](../adr/music_upload/01_music_rights_verification.md), [music_upload/02 곡 권리 서류](../adr/music_upload/02_music_rights_documents.md), [music_upload/04 구현 구조](../adr/music_upload/04_music_upload_write_path.md)
+- 결정 기록: [music_upload/00 업로드 검사](../adr/music_upload/00_music_upload_validation.md), [music_upload/01 곡 권리 검증](../adr/music_upload/01_music_rights_verification.md), [music_upload/02 곡 권리 서류](../adr/music_upload/02_music_rights_documents.md), [music_upload/04 구현 구조](../adr/music_upload/04_music_upload_write_path.md), [music_upload/05 Spring·AI 검사 분담과 AI 거절 곡 삭제](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md)
 - 관련 계약: [02 추천 응답 §2.3·§2.5·§4.2](./02_recommendation_trust_and_new_artist.md), 서버 협의 [001](https://linear.app/nsu-capstone/document/001-audio-revision과-생성-버전-분리-c5c95e36f3e2)·[002](https://linear.app/nsu-capstone/document/002-revision별-벡터-보관과-active-전환-후-정리-e974a4620c8f)·[003](https://linear.app/nsu-capstone/document/003-ai-처리-상태와-backend-활성-상태-분리-3a0c0ca81f50)·[013](https://linear.app/nsu-capstone/document/013-ai-sample-업로드-형식크기와-추천-목록-재생-2a3ba45048cd)·[015](https://linear.app/nsu-capstone/document/015-audiorevision-타입이름증가-규칙과-musicid-타입-75e01dadc3f4)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
@@ -17,7 +17,7 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 
 | 이 문서가 정한다 | 이 문서가 정하지 않는다 |
 |---|---|
-| 곡 업로드(§2)와 형식·크기·길이·권리 서류 검사(§2.2) | 곡 목록·상세 조회(NSU-12 마이페이지) |
+| 곡 업로드(§2)와 형식·크기·길이·권리 서류 검사(§2.2) | 곡 목록·상세 조회(NSU-12 마이페이지. AI 거절로 지운 곡의 7일 표시는 NSU-207) |
 | 저작권 등록 정보 제출(§3) | 원본 교체·삭제(NSU-103) |
 | 곡 표현과 권리 상태(§1.1) | 권리 신고 대응 절차(NSU-104, §6) |
 | 응답 상태와 오류(§4) | 실명 본인확인 API(NSU-105) |
@@ -231,7 +231,7 @@ Content-Type: multipart/form-data; boundary=...
 - `429 TOO_MANY_REQUESTS`는 `Retry-After`가 지난 뒤 같은 입력으로 다시 보낸다.
 - `409 MUSIC_ALREADY_UPLOADED`는 "이미 올린 곡이에요"라고 안내한다.
 - `409 MUSIC_RIGHTS_SUSPENDED`는 "권리 신고로 중단된 파일이라 올릴 수 없어요"라고 안내하고 다시 보내지 않는다.
-- `409 MUSIC_AUDIO_REJECTED`는 원본에서 다시 내보내거나 다른 파일을 올리라고 안내하고 같은 파일을 다시 보내지 않는다. 차단 기간은 서버 설정이라 화면이 기간을 가정하지 않는다. 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`).
+- `409 MUSIC_AUDIO_REJECTED`는 원본에서 다시 내보내거나 다른 파일을 올리라고 안내하고 같은 파일을 다시 보내지 않는다. 차단 기간은 서버 설정이라 화면이 기간을 가정하지 않는다. 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`의 취지).
 - `400 REQUIRED_TERMS_NOT_AGREED`는 최신 권리 보증 문구를 다시 보여 주고, 동의를 받은 뒤 그 버전으로 보낸다.
 
 ### 2.4 저장
