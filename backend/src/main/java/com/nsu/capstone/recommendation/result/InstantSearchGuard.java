@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
  * <p>shortcut: 상태가 프로세스 메모리에 있어 서버 1대를 전제한다, 서버를 늘릴 때 NSU-88 잠금의 범위 키로 옮기고 전체 상한을 나눈다
  * (ADR recommendation_generation/01 §7.4).
  */
+@Slf4j
 @Component
 class InstantSearchGuard {
 
@@ -24,10 +26,13 @@ class InstantSearchGuard {
 
     private final Set<UUID> searching = ConcurrentHashMap.newKeySet();
 
+    private final int maxConcurrent;
+
     private final Semaphore places;
 
     InstantSearchGuard(InstantSearchProperties properties) {
-        places = new Semaphore(properties.maxConcurrent());
+        maxConcurrent = properties.maxConcurrent();
+        places = new Semaphore(maxConcurrent);
     }
 
     Pass enter(UUID callerId) {
@@ -36,6 +41,7 @@ class InstantSearchGuard {
         }
         if (!places.tryAcquire()) {
             searching.remove(callerId);
+            log.warn("즉시 추천의 서버 전체 동시 상한이 차서 검색을 거절했다: 상한 {}", maxConcurrent);
             throw new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE);
         }
         return new Pass(callerId);
