@@ -5,7 +5,7 @@
 - 요구사항: SSOT `AI-MATCH-050`, `SEC-118`(Rate Limiting)
 - 관련
   - 이슈: [NSU-88](https://linear.app/nsu-capstone/issue/NSU-88)(GitHub #109). 선행: NSU-63 PR-A(#321). 함께 보는 이슈: NSU-122(검색창 즉시 추천), NSU-86(다시 보기), NSU-101(Redis 명령·연결 timeout), NSU-155(DB 문장·응답 대기 상한)
-  - 계약: [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md) §5·§5.1·§5.2·§7, [03 행사](../../api/03_events.md) §8.1. 이 ADR로 바뀌는 문장은 [계약 초안](../../api/_drafts/nsu-88-contract-changes.md)에 두고 #321 머지 뒤 반영한다
+  - 계약: [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md) §5·§5.1·§5.2·§7, [03 행사](../../api/03_events.md) §8.1. 이 ADR로 바뀌는 문장은 #321 머지 뒤(2026-12-03) 02·03에 반영했다
   - 서버 협의(Linear P-NSU-3): [014 추천 생성 잠금·재생 동의 확인·행사 snapshot](https://linear.app/nsu-capstone/document/014-추천-생성-잠금재생-동의-확인행사-snapshot-f9e2dfcf426f)(Accepted 2026-10-15, 012 결정 8.2 대체) 결정 1·2
   - ADR: [recommendation_generation/00](./00_recommendation_generation.md)(#321, §2.4·§4·§7.1·§11), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) Decision 6, [db_timeouts/00](../db_timeouts/00_statement_and_socket_timeout.md), [logging/00](../logging/00_structured_logs_and_request_id.md)·[01](../logging/01_server_error_exception_log.md), [operator_alert/00](../operator_alert/00_shared_operator_alert_port.md), [demo_environment/01](../demo_environment/01_demo_redis_without_persistence.md)
 - 확인한 버전: Spring Boot 4.1.1, Spring Framework 7.0.9(`TransactionTemplate`·`AbstractPlatformTransactionManager`·`JpaTransactionManager` 소스 jar), Redis 8.10.2(테스트 이미지)
@@ -266,7 +266,7 @@
 | `test/.../recommendation/result/RecommendationApiIntegrationTest.java` | 동작 테스트, #321 테스트 수정 | #321 파일 |
 | `test/.../recommendation/result/GenerationLocksIntegrationTest.java` | 새 파일. 실제 Redis로 잠금만 시험한다 | |
 | `test/.../event/EventIntegrationTestBase.java` | `@BeforeEach`에서 `recommendation-lock:*` 키도 지운다 | 김동엽 파일 |
-| `docs/api/02_…`·`03_events.md` | [계약 초안](../../api/_drafts/nsu-88-contract-changes.md)을 반영하고 초안 파일을 지운다 | #321 머지 뒤 |
+| `docs/api/02_…`·`03_events.md` | 계약 초안을 반영하고 초안 파일을 지웠다 | 2026-12-03 반영 |
 
 ### 타입 스케치
 
@@ -451,11 +451,11 @@ API 통합 테스트(`RecommendationApiIntegrationTest`, Testcontainers PostgreS
 ## Consequences
 
 - 같은 사용자의 동시 생성은 AI를 한 번만 부른다. 다른 사용자끼리는 서로 막지 않는다.
-- 실제 생성 없이 `409`가 이어질 수 있다. 서버가 생성 중에 죽거나 재시작했을 때, 커밋 결과를 모를 때, 해제 명령이 실패했을 때, 잠금 명령의 결과를 모르는데 삭제도 실패했을 때다. 길어야 만료 시간(60초)이다. 계약 초안이 이 안내를 02 §5.1에 넣는다.
+- 실제 생성 없이 `409`가 이어질 수 있다. 서버가 생성 중에 죽거나 재시작했을 때, 커밋 결과를 모를 때, 해제 명령이 실패했을 때, 잠금 명령의 결과를 모르는데 삭제도 실패했을 때다. 길어야 만료 시간(60초)이다. 이 안내는 02 §5.1에 있다.
 - Redis 장애 때 생성은 `503`이다. 대부분은 계정별 한도의 `503 RATE_LIMIT_UNAVAILABLE`이다. 장애가 시작될 때 이미 한도를 통과한 요청만 잠금의 `503 RECOMMENDATION_UNAVAILABLE`과 `ERROR` 로그를 받는다.
 - Redis가 돌아온 뒤에도 공유 연결이 다시 연결될 때까지(Lettuce 재연결 지연, 최대 약 30초) 잠금의 `503`이 이어질 수 있다. 계정별 한도의 전용 연결이 먼저 회복하면 그 사이 생성 요청이 잠금에서 `503`을 받는다.
 - 잠금이 막는 것은 Spring의 생성 요청이 겹치는 것이다. AI 읽기 시간 초과(`504`)면 잠금을 바로 푼다(014 결정 1의 "생성이 끝나면 푼다"). 이때 AI 서버는 첫 추론을 아직 하고 있을 수 있어, 같은 사용자의 바로 다음 요청이 그 추론과 겹칠 수 있다. 비용은 AI 추론 1번이고, 첫 요청은 저장하지 않았으므로 횟수에 들지 않는다. `504` 뒤 만료까지 잠금을 두면 사용자가 최대 60초 `409`를 받으므로 택하지 않는다(A10).
-- 시연 Redis를 재시작하거나 최악의 DB 대기로 잠금이 저장 전에 만료되면, 같은 사용자의 동시 요청이 모두 진행될 수 있다. 하루 한도와 1분 간격은 저장 재확인이 지킨다. 한도 안이면 두 요청 모두 `201`이고 각각 생성 횟수에 든다(A9). 사용자가 보낸 요청마다 결과가 하나씩이라 한도를 넘지 않는다. 잠금은 AI 호출이 겹치는 것을 줄이는 장치이고, "같은 사용자는 한 번에 하나만 저장"을 보장하지 않는다(펜싱은 Excluded). 계약 초안이 이 경계를 02 §5.1에 넣는다.
+- 시연 Redis를 재시작하거나 최악의 DB 대기로 잠금이 저장 전에 만료되면, 같은 사용자의 동시 요청이 모두 진행될 수 있다. 하루 한도와 1분 간격은 저장 재확인이 지킨다. 한도 안이면 두 요청 모두 `201`이고 각각 생성 횟수에 든다(A9). 사용자가 보낸 요청마다 결과가 하나씩이라 한도를 넘지 않는다. 잠금은 AI 호출이 겹치는 것을 줄이는 장치이고, "같은 사용자는 한 번에 하나만 저장"을 보장하지 않는다(펜싱은 Excluded). 이 경계는 02 §5.1에 있다.
 - 응답 시간: 성공한 생성은 Redis 명령 2번(잠금, 해제)이 늘어난다. 잠금 단계의 실패 경로는 공유 연결이 살아 있으면 최대 약 4초(스크립트 캐시 미스 포함, 보통 약 2초)다(D3). 공유 연결을 새로 만들어야 하는 부분 장애에서는 묶지 않는다(D4 경계).
 
 ### 넘기는 것
