@@ -44,6 +44,8 @@ class MusicUploads {
 
     private final MusicRequestSlots slots;
 
+    private final Duration rejectionPeriod;
+
     MusicView upload(UUID artistId, FormParts parts) {
         return MusicTransactions.unlessConnectionWaitEnds(
                 ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> checkAndReceive(artistId, parts));
@@ -89,6 +91,7 @@ class MusicUploads {
             UploadDecision decision = policy.decide(
                     sameFile.map(MusicTable.LiveUpload::upload),
                     suspensions.isRecorded(artistId, measured.sha256()),
+                    table.isRejectedUpload(artist, measured.sha256(), rejectionPeriod),
                     table.countLiveSongs(artist),
                     measured.fingerprint(),
                     measured.content());

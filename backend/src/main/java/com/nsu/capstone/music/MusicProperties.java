@@ -19,7 +19,8 @@ record MusicProperties(
         int parseSlots,
         Duration parseSlotWait,
         int writePermits,
-        Registry registry) {
+        Registry registry,
+        AiRejection aiRejection) {
 
     /** 앞단 nginx의 곡 업로드 location이 응답을 기다리는 시간. backend/README.md의 proxy_read_timeout과 같은 값이다. */
     static final Duration FRONT_PROXY_READ_TIMEOUT = Duration.ofSeconds(150);
@@ -32,6 +33,18 @@ record MusicProperties(
         // 등록 정보 제출은 등록증을 저장해야 끝난다
         if (registry.provider() != Registry.Provider.NONE && !storage.enabled()) {
             throw new IllegalStateException("music.registry.provider를 켜려면 music.storage.enabled=true여야 한다");
+        }
+        // 저장소를 켜야 기동 때 영구 삭제를 검사한다. 버전 관리 버킷이면 지운 곡의 원본과 실명 서류가 남는다(ADR music_upload/05 §12)
+        if (aiRejection.deleteEnabled() && !storage.enabled()) {
+            throw new IllegalStateException("music.ai-rejection.delete-enabled=true면 music.storage.enabled=true여야 한다");
+        }
+        // 자동 삭제는 Spring이 통과시킨 MP3를 AI도 통과한다는 데 기댄다. 길이를 넓히면 AI의 길이 거절로 원본과 권리 서류가 지워진다(ADR music_upload/05 §3·§12)
+        if (aiRejection.deleteEnabled()
+                && (audio.minDuration().compareTo(AiRejection.SHORTEST_ACCEPTED_AUDIO) < 0
+                        || audio.maxDuration().compareTo(AiRejection.LONGEST_ACCEPTED_AUDIO) > 0)) {
+            throw new IllegalStateException("music.ai-rejection.delete-enabled=true면 music.audio.min-duration은 "
+                    + AiRejection.SHORTEST_ACCEPTED_AUDIO.toSeconds() + "초 이상, music.audio.max-duration은 "
+                    + AiRejection.LONGEST_ACCEPTED_AUDIO.toSeconds() + "초 이하여야 한다");
         }
         // 한 트랜잭션은 음원 1개와 이용허락서를 올린다. 저장이 모두 느려도 트랜잭션 수명 안에서 실패로 끝나야 한다(ADR §5)
         int filesPerUpload = 1 + license.maxFiles();
@@ -153,5 +166,34 @@ record MusicProperties(
         }
     }
 
-    record Audio(Duration minDuration, Duration maxDuration, DataSize maxId3v2Size) {}
+    record Audio(Duration minDuration, Duration maxDuration, DataSize maxId3v2Size) {
+
+        Audio {
+            // 뒤집힌 범위로 뜨면 모든 업로드가 길이 검사에서 거절된다
+            if (minDuration.compareTo(maxDuration) > 0) {
+                throw new IllegalStateException("music.audio.min-duration은 music.audio.max-duration보다 길 수 없다");
+            }
+        }
+    }
+
+    /** AI가 입력을 거절한 곡의 처리(ADR music_upload/05) */
+    record AiRejection(boolean deleteEnabled, Duration period) {
+
+        private static final Duration SHORTEST_PERIOD = Duration.ofDays(1);
+
+        private static final Duration LONGEST_PERIOD = Duration.ofDays(30);
+
+        /** AI의 길이 검사를 통과하는 업로드 길이의 범위(ADR music_upload/05 §3) */
+        static final Duration SHORTEST_ACCEPTED_AUDIO = Duration.ofSeconds(56);
+
+        static final Duration LONGEST_ACCEPTED_AUDIO = Duration.ofSeconds(60);
+
+        AiRejection {
+            // 단위를 빠뜨린 값(7은 7ms)이면 거절한 파일의 재업로드를 막지 못하고, 아주 큰 값은 거절 기록 조회가 실패한다
+            if (period.compareTo(SHORTEST_PERIOD) < 0 || period.compareTo(LONGEST_PERIOD) > 0) {
+                throw new IllegalStateException("music.ai-rejection.period는 " + SHORTEST_PERIOD.toDays() + "일 이상 "
+                        + LONGEST_PERIOD.toDays() + "일 이하여야 한다");
+            }
+        }
+    }
 }

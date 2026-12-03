@@ -22,6 +22,7 @@ final class UploadPolicy {
     UploadDecision decide(
             Optional<ExistingUpload> sameFile,
             boolean isSuspensionRecorded,
+            boolean isRejectedUpload,
             int liveSongCount,
             UploadFingerprint requested,
             ContentVerdict content) {
@@ -33,6 +34,9 @@ final class UploadPolicy {
         }
         if (isSuspensionRecorded) {
             return new UploadDecision.Reject(ErrorCode.MUSIC_RIGHTS_SUSPENDED);
+        }
+        if (isRejectedUpload) {
+            return new UploadDecision.Reject(ErrorCode.MUSIC_AUDIO_REJECTED);
         }
         if (liveSongCount >= MAX_LIVE_SONGS) {
             return new UploadDecision.Reject(ErrorCode.MUSIC_LIMIT_EXCEEDED);

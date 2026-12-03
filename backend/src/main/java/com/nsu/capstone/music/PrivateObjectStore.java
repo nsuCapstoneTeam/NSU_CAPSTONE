@@ -9,8 +9,8 @@ interface PrivateObjectStore {
     boolean put(ObjectKey key, IncomingFile content, String contentType);
 
     /**
-     * 키가 몇 개든 저장소 호출은 한 번이다. 없는 키를 지워도 성공이다. 저장소가 키 일부를 지우지 못했다고 답하면 그 키마다 WARN을 남기고,
-     * 호출 자체가 실패하면 예외를 던진다(ADR music_upload/04 §6).
+     * 키가 몇 개든 한 번 부른다. 없는 키를 지워도 성공이다. 저장소가 지우지 못했다고 답한 키와 실패한 요청에 담긴 키는 그 키마다 WARN을
+     * 남기고 던지지 않는다. 그 밖의 예외가 나면 호출자는 모든 키의 결과를 모른다(ADR music_upload/04 §6).
      */
     void delete(List<ObjectKey> keys);
 
