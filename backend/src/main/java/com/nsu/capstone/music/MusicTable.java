@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
@@ -123,22 +124,26 @@ class MusicTable {
     }
 
     /** AI 입력 거절을 처리할 때 곡을 지울지 가르는 값 */
-    RejectedSong findRejectedSong(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+    RejectedSong findRejectedSong(MusicTransactions.LockedMusicArtist artist, UUID musicId, long audioRevision) {
         return jdbc.sql("""
                         SELECT m.deleted_at IS NOT NULL AS is_deleted, m.suspended_at IS NOT NULL AS is_suspended,
                             m.rights_basis, m.audio_revision,
                             EXISTS (SELECT 1 FROM music_audio_revisions r
-                                    WHERE r.music_id = m.id AND r.processing_status = 'ACTIVE') AS has_active
+                                    WHERE r.music_id = m.id AND r.processing_status = 'ACTIVE') AS has_active,
+                            (SELECT r.duration_micros FROM music_audio_revisions r
+                                    WHERE r.music_id = m.id AND r.audio_revision = :audioRevision) AS rejected_duration_micros
                         FROM music m WHERE m.id = :musicId AND m.artist_id = :artistId
                         """)
                 .param("musicId", musicId)
                 .param("artistId", artist.getArtistId())
+                .param("audioRevision", audioRevision)
                 .query((rs, rowNum) -> new RejectedSong(
                         rs.getBoolean("is_deleted"),
                         rs.getBoolean("is_suspended"),
                         RightsBasis.valueOf(rs.getString("rights_basis")),
                         rs.getBoolean("has_active"),
-                        rs.getLong("audio_revision")))
+                        rs.getLong("audio_revision"),
+                        Duration.of(rs.getLong("rejected_duration_micros"), ChronoUnit.MICROS)))
                 .single();
     }
 
@@ -363,7 +368,8 @@ class MusicTable {
             boolean isSuspended,
             RightsBasis basis,
             boolean hasActiveRevision,
-            long latestRevision) {}
+            long latestRevision,
+            Duration rejectedDuration) {}
 
     /** 대조를 통과한 곡에 남기는 등록 칸 다섯 */
     record Registration(

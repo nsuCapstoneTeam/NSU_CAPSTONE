@@ -176,9 +176,9 @@ record MusicProperties(
         private static final Duration LONGEST_PERIOD = Duration.ofDays(30);
 
         /** AI의 길이 검사를 통과하는 업로드 길이의 범위(ADR music_upload/05 §3) */
-        private static final Duration SHORTEST_ACCEPTED_AUDIO = Duration.ofSeconds(56);
+        static final Duration SHORTEST_ACCEPTED_AUDIO = Duration.ofSeconds(56);
 
-        private static final Duration LONGEST_ACCEPTED_AUDIO = Duration.ofSeconds(60);
+        static final Duration LONGEST_ACCEPTED_AUDIO = Duration.ofSeconds(60);
 
         AiRejection {
             // 단위를 빠뜨린 값(7은 7ms)이면 거절한 파일의 재업로드를 막지 못하고, 아주 큰 값은 거절 기록 조회가 실패한다

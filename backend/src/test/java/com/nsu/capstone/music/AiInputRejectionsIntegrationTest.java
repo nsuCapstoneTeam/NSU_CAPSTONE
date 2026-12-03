@@ -241,6 +241,26 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.deletes).isEmpty();
     }
 
+    /** 길이 설정을 넓혔던 때 받은 곡은 지금 설정이 좁아도 AI의 길이 거절로 지워진다(ADR music_upload/05 §5). */
+    @ParameterizedTest
+    @ValueSource(longs = {55_999_000L, 60_001_000L})
+    void 거절한_revision의_길이가_AI_범위_밖이면_지우지_않고_이유를_OUT_OF_RANGE로_남긴다(long durationMicros, CapturedOutput output) {
+        MusicTable.NewSong song = uploadedSong(durationMicros);
+
+        AiInputRejections.Outcome outcome = rejections.reject(song.musicId(), 1);
+
+        assertKept(outcome, song);
+        assertResultLine(output, song.musicId(), "audioRevision=1, result=KEPT, reason=OUT_OF_RANGE\"");
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {56_000_000L, 60_000_000L})
+    void 거절한_revision의_길이가_AI_범위의_경계면_삭제한다(long durationMicros) {
+        MusicTable.NewSong song = uploadedSong(durationMicros);
+
+        assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.DELETED);
+    }
+
     @Test
     void 결과마다_로그_한_줄에_곡과_revision과_결과와_유지_이유를_남기고_제목은_남기지_않는다(CapturedOutput output) {
         MusicTable.NewSong deleted = uploadedSong();
@@ -517,13 +537,17 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
 
     /** 업로드가 만드는 것과 같은 곡. 이용허락서 하나가 있고 revision 1은 처리 중이다. */
     private MusicTable.NewSong uploadedSong() {
+        return uploadedSong(58_000_000L);
+    }
+
+    private MusicTable.NewSong uploadedSong(long durationMicros) {
         IncomingFile document = MusicFixtures.file(new byte[] {1});
         MusicTable.NewSong song = new MusicTable.NewSong(
                 uuidV7Generator.generate(),
                 new MusicTitle("비밀 제목 새벽의 노래"),
                 new RightsDeclaration(false, true, true, false, "v1"),
                 ObjectKey.aiSample(UUID.randomUUID()),
-                new AudioFacts(AudioFormat.MP3, 58_000_000L),
+                new AudioFacts(AudioFormat.MP3, durationMicros),
                 1,
                 randomSha256(),
                 NOW,

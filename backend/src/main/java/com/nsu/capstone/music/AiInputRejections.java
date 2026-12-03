@@ -65,7 +65,7 @@ class AiInputRejections {
         if (!table.markRevisionFailed(artist, musicId, audioRevision)) {
             return Judgement.NOT_APPLICABLE;
         }
-        MusicTable.RejectedSong song = table.findRejectedSong(artist, musicId);
+        MusicTable.RejectedSong song = table.findRejectedSong(artist, musicId, audioRevision);
         if (song.isDeleted()) {
             return Judgement.NOT_APPLICABLE;
         }
@@ -93,7 +93,14 @@ class AiInputRejections {
         if (song.hasActiveRevision()) {
             return KeepReason.HAS_ACTIVE;
         }
-        return song.latestRevision() != audioRevision ? KeepReason.NOT_LATEST : null;
+        if (song.latestRevision() != audioRevision) {
+            return KeepReason.NOT_LATEST;
+        }
+        // 시작 검사는 지금 설정만 본다. 길이를 넓혔던 때 받은 곡은 AI의 길이 거절일 수 있다
+        Duration duration = song.rejectedDuration();
+        boolean isOutOfRange = duration.compareTo(MusicProperties.AiRejection.SHORTEST_ACCEPTED_AUDIO) < 0
+                || duration.compareTo(MusicProperties.AiRejection.LONGEST_ACCEPTED_AUDIO) > 0;
+        return isOutOfRange ? KeepReason.OUT_OF_RANGE : null;
     }
 
     private enum KeepReason {
@@ -101,7 +108,8 @@ class AiInputRejections {
         SUSPENDED,
         DEMO_SEED,
         HAS_ACTIVE,
-        NOT_LATEST
+        NOT_LATEST,
+        OUT_OF_RANGE
     }
 
     private record Judgement(Outcome outcome, KeepReason keepReason) {
