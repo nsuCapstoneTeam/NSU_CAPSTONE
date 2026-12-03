@@ -20,6 +20,17 @@ class InstantSearchGuardTest {
         assertRefused(() -> guard.enter(caller), ErrorCode.TOO_MANY_REQUESTS, 1L);
     }
 
+    @Test
+    void refusesAnotherAccountWhenEveryPlaceIsTakenWithoutMarkingItAsSearching() {
+        InstantSearchGuard guard = guard(1);
+        guard.enter(caller);
+        UUID other = UUID.randomUUID();
+
+        assertRefused(() -> guard.enter(other), ErrorCode.RECOMMENDATION_UNAVAILABLE, null);
+        // 진행 중 표시가 남았다면 두 번째 거절은 429가 된다.
+        assertRefused(() -> guard.enter(other), ErrorCode.RECOMMENDATION_UNAVAILABLE, null);
+    }
+
     private static InstantSearchGuard guard(int maxConcurrent) {
         return new InstantSearchGuard(new InstantSearchProperties(maxConcurrent));
     }
