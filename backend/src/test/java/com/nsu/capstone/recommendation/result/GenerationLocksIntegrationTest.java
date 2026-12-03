@@ -109,6 +109,20 @@ class GenerationLocksIntegrationTest {
         assertThat(redis.opsForValue().get(key(userId))).isEqualTo("token-a");
     }
 
+    /** 거절된 획득이 재전송되어 앞 요청이 푼 뒤에 실행되면 잡는다. 어느 때도 두 토큰이 함께 쥐지 않는다. */
+    @Test
+    void letsAReplayedRefusalInOnlyAfterTheHolderReleases() {
+        GenerationLocks locks = locks();
+        assertThat(locks.claim(key(userId), "token-a")).isTrue();
+        assertThat(locks.claim(key(userId), "token-b")).isFalse();
+        assertThat(redis.opsForValue().get(key(userId))).isEqualTo("token-a");
+
+        new GenerationLock(redis, key(userId), "token-a").close();
+
+        assertThat(locks.claim(key(userId), "token-b")).isTrue();
+        assertThat(redis.opsForValue().get(key(userId))).isEqualTo("token-b");
+    }
+
     private static GenerationLocks locks() {
         return new GenerationLocks(redis, new GenerationLockProperties(TTL), ai(Duration.ofSeconds(25)));
     }
