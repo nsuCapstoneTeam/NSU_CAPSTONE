@@ -574,7 +574,12 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(status()).isEqualTo("PROCESSING");
         assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
-        assertThat(output.getAll()).contains("IllegalStateException").doesNotContain("저장소 속 비밀 경로");
+        assertThat(runLines(output.getAll()))
+                .singleElement()
+                .asString()
+                .contains("IllegalStateException", "\"stack_trace\":", "AudioRegistrationRun")
+                .doesNotContain("저장소 속 비밀 경로");
+        assertThat(output.getAll()).doesNotContain("저장소 속 비밀 경로");
     }
 
     @Test

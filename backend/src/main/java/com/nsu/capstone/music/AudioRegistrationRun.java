@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.event.Level;
+import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -49,8 +50,9 @@ class AudioRegistrationRun {
                 leaveToExpiry(claimed);
                 return;
             }
-            // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 종류만 남긴다
+            // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
             logEnding(
+                    log.atWarn().setCause(e),
                     claimed,
                     new Ending(
                             Level.WARN,
@@ -122,14 +124,17 @@ class AudioRegistrationRun {
     }
 
     private void logEnding(ClaimedRevision claimed, Ending ending) {
-        log.atLevel(ending.level())
-                .log(
-                        "AI 음원 등록 시도가 끝났다. musicId={} audioRevision={} result={} attempts={} {}",
-                        claimed.ref().musicId(),
-                        claimed.ref().audioRevision(),
-                        ending.result(),
-                        claimed.attempts() + (ending.counted() ? 1 : 0),
-                        ending.detail());
+        logEnding(log.atLevel(ending.level()), claimed, ending);
+    }
+
+    private void logEnding(LoggingEventBuilder line, ClaimedRevision claimed, Ending ending) {
+        line.log(
+                "AI 음원 등록 시도가 끝났다. musicId={} audioRevision={} result={} attempts={} {}",
+                claimed.ref().musicId(),
+                claimed.ref().audioRevision(),
+                ending.result(),
+                claimed.attempts() + (ending.counted() ? 1 : 0),
+                ending.detail());
     }
 
     /**
