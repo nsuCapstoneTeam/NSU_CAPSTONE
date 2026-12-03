@@ -15,7 +15,13 @@ class AiSearchPropertiesTest {
     private static final String URL = "http://127.0.0.1:8000";
 
     @ParameterizedTest
-    @ValueSource(strings = {"http://127.0.0.1:8000", "https://ai.example.com"})
+    @ValueSource(
+            strings = {
+                "http://127.0.0.1:8000",
+                "https://ai.example.com",
+                "http://ai.example.com:1",
+                "http://ai.example.com:65535"
+            })
     void acceptsAnAbsoluteHttpAddressWithoutAPath(String baseUrl) {
         assertThatCode(() -> withBaseUrl(baseUrl)).doesNotThrowAnyException();
     }
@@ -35,7 +41,9 @@ class AiSearchPropertiesTest {
                 "http://ai.example.com/v1",
                 "http://ai.example.com?key=secret",
                 "http://ai.example.com#top",
-                "http://user:secret@ai.example.com"
+                "http://user:secret@ai.example.com",
+                "http://ai.example.com:0",
+                "http://ai.example.com:65536"
             })
     void refusesToStartWithAnyOtherAddressAndNeverRepeatsIt(String baseUrl) {
         assertThatThrownBy(() -> withBaseUrl(baseUrl))

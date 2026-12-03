@@ -35,7 +35,7 @@ record AiSearchProperties(
     }
 
     /**
-     * 경로를 붙여 부르므로 scheme, host, port만 받는다.
+     * 경로를 붙여 부르므로 scheme, host, port만 받는다. URI는 범위 밖 포트도 읽으므로 직접 거절한다.
      *
      * <p>shortcut: http도 받는다, 017 C12(서비스 인증·네트워크)를 정할 때 https를 강제할지 본다.
      */
@@ -45,11 +45,14 @@ record AiSearchProperties(
                 uri != null && ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()));
         if (!webScheme
                 || uri.getHost() == null
+                || uri.getPort() == 0
+                || uri.getPort() > 65535
                 || uri.getRawUserInfo() != null
                 || !uri.getRawPath().isEmpty()
                 || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
-            throw new IllegalArgumentException("recommendation.ai.base-url은 경로와 쿼리가 없는 http 또는 https 주소여야 한다. 기본값은 없다");
+            throw new IllegalArgumentException(
+                    "recommendation.ai.base-url은 경로와 쿼리가 없는 http 또는 https 주소여야 하고, 포트는 1~65535다. 기본값은 없다");
         }
     }
 
