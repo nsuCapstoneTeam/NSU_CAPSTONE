@@ -89,6 +89,7 @@ class MusicUploads {
             UploadDecision decision = policy.decide(
                     sameFile.map(MusicTable.LiveUpload::upload),
                     suspensions.isRecorded(artistId, measured.sha256()),
+                    table.isRejectedUpload(artist, measured.sha256()),
                     table.countLiveSongs(artist),
                     measured.fingerprint(),
                     measured.content());

@@ -53,7 +53,12 @@ import tools.jackson.databind.json.JsonMapper;
 /** 곡 업로드 API(04 §2). 실제 Tomcat과 PostgreSQL을 쓰고 저장소만 대역이다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(MusicUploadIntegrationTest.StoreDouble.class)
-@TestPropertySource(properties = {"music.storage.enabled=true", "music.storage.bucket=nsu89-test"})
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu89-test",
+            "music.ai-rejection.delete-enabled=true"
+        })
 class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -98,6 +103,9 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @Autowired
+    private AiInputRejections rejections;
 
     private User artist;
 
@@ -328,6 +336,20 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void AI가_거절해_지운_파일을_다시_올리면_409이고_곡과_원본이_생기지_않는다() throws Exception {
+        rejectByAi(upload(artist, validUpload(SONG)), 1);
+        store.reset();
+
+        HttpResponse<String> again = upload(artist, validUpload(SONG));
+
+        assertThat(again.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(again.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
+        assertThat(store.puts).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM music", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
     void 올리는_사이에_같은_파일의_곡이_생기면_다시_판정해_그_곡을_201로_준다() throws Exception {
         HttpResponse<String> first = upload(artist, validUpload(SONG));
         jdbcTemplate.update("UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED'");
@@ -474,6 +496,11 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("저장 중인 업로드의 대기가 끊겼다", e);
         }
+    }
+
+    private void rejectByAi(HttpResponse<String> uploaded, long audioRevision) {
+        assertThat(rejections.reject(UUID.fromString(musicId(uploaded)), audioRevision))
+                .isEqualTo(AiInputRejections.Outcome.DELETED);
     }
 
     private static String musicId(HttpResponse<String> response) {

@@ -128,6 +128,7 @@ public enum ErrorCode {
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
     MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
+    MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
     COPYRIGHT_REGISTRATION_ALREADY_USED(
             "COPYRIGHT_REGISTRATION_ALREADY_USED", HttpStatus.CONFLICT, "이미 다른 곡에 쓴 저작권 등록번호입니다."),
     CERTIFICATE_TOO_LARGE("CERTIFICATE_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "등록증 파일은 5MiB 이하여야 합니다."),

@@ -81,6 +81,21 @@ class MusicTable {
                 .isPresent();
     }
 
+    /** AI가 입력을 거절해 지운 이 아티스트의 곡에서, 거절한 파일이 이 파일인지 */
+    boolean isRejectedUpload(MusicTransactions.LockedMusicArtist artist, Sha256 sha256) {
+        return jdbc.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM music_audio_revisions r
+                            JOIN music m ON m.id = r.music_id
+                            WHERE r.artist_id = :artistId AND r.sha256 = :sha256 AND r.processing_status = 'FAILED'
+                                AND m.deleted_reason = 'AI_INPUT_REJECTED')
+                        """)
+                .param("artistId", artist.getArtistId())
+                .param("sha256", bytes(sha256))
+                .query(Boolean.class)
+                .single();
+    }
+
     /** 곡의 아티스트. 어느 아티스트의 잠금을 잡을지 정하려고 잠금 없이 읽는다. 바뀌지 않는 값이다. */
     Optional<UUID> findArtistId(UUID musicId) {
         return jdbc.sql("SELECT artist_id FROM music WHERE id = :musicId")
