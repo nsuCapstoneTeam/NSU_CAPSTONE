@@ -60,14 +60,20 @@ class JdbcMusicCatalog implements MusicCatalog {
             return Map.of();
         }
         String[] ids = musicIds.stream().distinct().map(UUID::toString).toArray(String[]::new);
-        return jdbc.sql("""
+        return jdbc
+                .sql("""
                         SELECT m.id, m.artist_id, m.title, m.deleted_at IS NOT NULL AS deleted, r.audio_revision,
-                               m.rights_basis, m.suspended_at IS NOT NULL AS suspended, u.created_at
+                               m.rights_basis, m.suspended_at IS NOT NULL AS suspended, u.created_at,
+                               m.artist_id IN (%s) AS recommendation_enabled
                         FROM music m
                         JOIN users u ON u.id = m.artist_id
                         LEFT JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'
                         WHERE m.id = ANY(CAST(:ids AS uuid[]))
-                        """).param("ids", ids).query((rs, row) -> toFacts(rs)).list().stream()
+                        """.formatted(aiRecommendationEnabledArtists))
+                .param("ids", ids)
+                .query((rs, row) -> toFacts(rs))
+                .list()
+                .stream()
                 .collect(Collectors.toUnmodifiableMap(MusicFacts::musicId, Function.identity()));
     }
 
@@ -81,7 +87,7 @@ class JdbcMusicCatalog implements MusicCatalog {
                 activeRevision == null ? OptionalLong.empty() : OptionalLong.of(activeRevision),
                 RightsBasis.valueOf(rs.getString("rights_basis")),
                 rs.getBoolean("suspended"),
-                false,
+                rs.getBoolean("recommendation_enabled"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
 }

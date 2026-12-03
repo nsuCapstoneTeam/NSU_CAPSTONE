@@ -134,6 +134,18 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly(tuple(suspended, true));
     }
 
+    @Test
+    void tellsWhetherTheArtistHasRecommendationTurnedOn() {
+        UUID enabled = activeSong("켠 아티스트의 곡");
+        User other = newUser(UserRole.ARTIST, "other@example.com");
+        UUID disabled = songs.song(other.getId(), "끈 아티스트의 곡");
+        songs.revision(disabled, 1, "ACTIVE");
+
+        assertThat(catalogRecommending(artist).facts(List.of(enabled, disabled)).values())
+                .extracting(MusicFacts::musicId, MusicFacts::artistRecommendationEnabled)
+                .containsExactlyInAnyOrder(tuple(enabled, true), tuple(disabled, false));
+    }
+
     /** 동의를 기록할 곳(NSU-201)이 생기기 전에는 AI로 보낼 수 있는 곡이 없다(SSOT AI-031). */
     @Test
     void offersNothingInProductionWhileNoArtistCanTurnRecommendationOn() {
