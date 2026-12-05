@@ -38,13 +38,11 @@
 SELECT id, role, status FROM users WHERE id = :artistId;
 SELECT consent_version, consented_at, ended_at, end_reason
 FROM ai_analysis_consents WHERE artist_id = :artistId ORDER BY seq DESC LIMIT 3;
-SELECT revision FROM ai_recommendation_revisions WHERE artist_id = :artistId;
 ```
 
 - 행이 없거나 `role`이 `ARTIST`가 아니면 멈춘다. 아티스트 ID가 틀렸다.
-- `status = 'WITHDRAWN'`이면 실행하지 않는다. 탈퇴 계정의 동의 기록은 탈퇴할 때 파기된다(ADR 결정 7). 철회 SQL도 이 계정에는 아무것도 쓰지 않는다.
+- `status = 'WITHDRAWN'`이면 실행하지 않는다. 철회 SQL은 탈퇴 계정에 아무것도 쓰지 않는다. 탈퇴 계정의 동의 기록을 지우는 일은 탈퇴 기능(NSU-167)이 머지될 때 그 트랜잭션에 들어간다(ADR 결정 7). 그 전까지는 기록이 남아 있다.
 - `ended_at`이 빈 행이 없으면(동의 이력이 아예 없는 경우 포함) 이미 꺼져 있다. 그래도 철회 SQL을 실행해도 된다. 앱의 끄기와 같이 `revision`만 1 오른다.
-- `revision` 값을 적어 둔다. 사후 확인에서 비교한다. 행이 없으면 `0`으로 적는다.
 
 ## 철회 SQL
 
@@ -73,10 +71,15 @@ COMMIT;
 - 잠금을 3초 안에 얻지 못하면 `lock_timeout` 오류(`55P03`)로 끝나고 아무것도 바뀌지 않는다. 잠시 뒤 다시 실행한다.
 - 닫는 시각은 잠금을 얻은 뒤의 시각(`clock_timestamp()`)과 `consented_at` 중 늦은 쪽이다(계약 13 §5). `now()`는 트랜잭션 시작 시각이라 쓰지 않는다. 서버 시계가 어긋나도 `ended_at >= consented_at` 검사에 걸리지 않는다.
 - DB 트리거가 동의 행의 다른 칸을 바꾸는 UPDATE를 막는다. 이 SQL은 열린 행을 한 번 닫는 것만 한다.
+- 마지막 문장은 이 트랜잭션이 쓴 `revision`을 돌려준다(`RETURNING revision`). 사전 확인과 철회는 따로 실행되므로, 그 사이의 앱 쓰기나 탈퇴를 사전 확인 값으로는 가려낼 수 없다. 그래서 철회의 결과는 이 반환값으로 판단한다.
 
 ## 사후 확인
 
-철회 SQL이 성공했는지는 실행 출력으로 판단한다. `ON_ERROR_STOP`이 켜져 있으므로 마지막 줄이 `COMMIT`이고 `ERROR`가 없으면 철회 트랜잭션이 끝까지 실행된 것이다. `ERROR`가 있으면 아무것도 바뀌지 않았으므로 원인을 확인하고 다시 실행한다.
+철회 SQL의 실행 출력부터 본다.
+
+- `ERROR`가 있으면 아무것도 바뀌지 않았다(`ON_ERROR_STOP`). 원인을 확인하고 다시 실행한다.
+- `revision` 한 행과 `INSERT 0 1`, 마지막 줄 `COMMIT`이 보이면 철회가 반영됐다. 돌려받은 `revision` 값을 적어 둔다.
+- `(0 rows)`와 `INSERT 0 0`이면 아무것도 쓰지 않았다(미처리). 사전 확인 뒤에 계정이 탈퇴(`WITHDRAWN`)한 경우다. 사전 확인을 다시 실행해 계정 상태를 확인하고, 탈퇴했으면 철회할 동의가 없다고 요청자에게 알린다.
 
 그다음 지금 상태를 한 문장으로 읽는다. 두 값을 따로 조회하면 그 사이에 다른 쓰기가 끼어 섞인 값을 보게 된다.
 
@@ -88,8 +91,8 @@ SELECT
      WHERE artist_id = :artistId) AS revision;
 ```
 
-- `open_consents = 0`이고 `revision`이 사전 확인 값보다 1 크면 끝이다.
-- `revision`이 2 이상 컸다면 철회 뒤에 앱에서 다른 쓰기가 있었다. `open_consents = 1`이면 정지가 풀린 아티스트가 그 뒤에 다시 켠 것이다. 철회는 성공했지만 지금은 켜져 있다고 요청자에게 알린다.
+- `revision`이 철회가 돌려준 값과 같으면 철회 뒤에 다른 쓰기가 없었다. 이때 `open_consents`는 `0`이고, 끝이다.
+- `revision`이 돌려받은 값보다 크면 철회 뒤에 앱에서 다른 쓰기가 있었다. `open_consents = 1`이면 정지가 풀린 아티스트가 그 뒤에 다시 켠 것이다. 철회는 반영됐지만 지금은 켜져 있다고 요청자에게 알린다.
 - 추천 판정 뷰(`ai_recommendation_enabled_artists`)는 정지 계정이면 철회 전에도 비어 있으므로 성공의 증거로 쓰지 않는다.
 
 - 이 아티스트의 곡은 바로 새 추천·다시 보기·새 재생 주소에서 빠진다. 이미 발급한 재생 주소는 만료(최대 10분)까지 유효하다.

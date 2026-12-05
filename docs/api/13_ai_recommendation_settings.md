@@ -207,14 +207,14 @@ Content-Type: application/json
 }
 ```
 
-끈 뒤 조회(한 번도 켜지 않은 아티스트는 `revision`이 `0`이다):
+끈 뒤 조회(위 예시와 같이 추천에 쓸 수 있는 곡이 없는 아티스트다. 켜기·끄기가 한 번도 성공하지 않은 아티스트만 `revision`이 `0`이다):
 
 ```json
 {
   "isTurnedOn": false,
   "consent": null,
   "isRecommendationEnabled": false,
-  "notRecommendableReasons": ["NOT_TURNED_ON"],
+  "notRecommendableReasons": ["NOT_TURNED_ON", "NO_RECOMMENDABLE_MUSIC"],
   "revision": 2
 }
 ```
