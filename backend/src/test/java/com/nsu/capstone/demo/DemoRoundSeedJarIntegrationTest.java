@@ -551,7 +551,10 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
             typed.add("동의");
         }
 
-        SeedRun run = runInTerminal("terminal", fixedClockOptions(SEED_NOW), typed);
+        List<String> options = new ArrayList<>(List.of("-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8"));
+        options.addAll(fixedClockOptions(SEED_NOW));
+
+        SeedRun run = runInTerminal("terminal", options, typed, Map.of());
 
         assertThat(run.exitCode()).as(run.output()).isZero();
         assertThat(run.id("artistAId")).isNotNull();
@@ -564,23 +567,53 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     void 표준입력만_터미널이면_아무것도_묻지_않고_출력을_돌리지_말라고_알린_뒤_종료_코드_2로_끝난다() throws Exception {
         assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
 
-        SeedRun run = runInTerminal("stdin-only", List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), List.of());
+        SeedRun run = runInTerminal(
+                "stdin-only",
+                List.of("-Dstderr.encoding=UTF-8", "-Dloader.main=" + DemoRoundSeed.class.getName()),
+                List.of(),
+                Map.of());
 
         assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
         assertThat(run.stderr()).contains("출력을 돌리지 않고 다시 실행한다");
         assertThat(run.output()).doesNotContain("이메일: ").doesNotContain("Starting DemoRoundSeed");
     }
 
+    /** 로캘이 C면 {@code stdin.encoding}이 UTF-8이 아니다. 로캘 때문에 물음표가 된 프롬프트에도 8줄을 치게 해, 묻는 실행이면 끝까지 가게 한다. */
+    @Test
+    void 터미널_입력_인코딩이_UTF_8이_아니면_아무것도_묻지_않고_붙일_옵션을_알린_뒤_종료_코드_2로_끝난다() throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+        List<String> typed = new ArrayList<>();
+        List<String> slots = List.of("A", "A'", "B", "EVENT_PARTNER");
+        for (int slot = 0; slot < slots.size(); slot++) {
+            typed.add(slots.get(slot) + " ???: ");
+            typed.add(ACCOUNTS.get(slot * 2));
+            typed.add(slots.get(slot) + " ????: ");
+            typed.add(ACCOUNTS.get(slot * 2 + 1));
+        }
+
+        SeedRun run = runInTerminal(
+                "terminal", List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), typed, Map.of("LC_ALL", "C"));
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
+        assertThat(run.output())
+                .contains("-Dstdin.encoding=UTF-8")
+                .doesNotContain("???: ")
+                .doesNotContain("Starting DemoRoundSeed");
+        assertOnlyExistingUsers(1);
+    }
+
     /**
      * 시드 jar를 가짜 터미널(pty)에 붙인다. {@code typed}는 (기다릴 프롬프트, 칠 값)의 짝이다. {@code mode}가 {@code terminal}이면 입출력이 모두 터미널이고,
      * {@code stdin-only}이면 표준입력만 터미널이고 출력은 파이프다.
      */
-    private SeedRun runInTerminal(String mode, List<String> options, List<String> typed)
+    private SeedRun runInTerminal(
+            String mode, List<String> options, List<String> typed, Map<String, String> extraEnvironment)
             throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("python3", "-I", "-c", TERMINAL_DRIVER, mode));
         command.addAll(seedCommand(options));
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.environment().putAll(environment());
+        builder.environment().putAll(extraEnvironment);
         Path out = directory.resolve("terminal-stdout.log");
         Path errors = directory.resolve("terminal-stderr.log");
         builder.redirectOutput(out.toFile()).redirectError(errors.toFile());

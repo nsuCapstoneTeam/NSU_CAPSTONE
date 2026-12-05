@@ -23,6 +23,7 @@ import com.nsu.capstone.identity.verification.terms.RequiredTermsPolicy;
 import com.nsu.capstone.identity.verification.terms.TermVersion;
 import com.nsu.capstone.partner.profile.application.EventPartnerProfileService;
 import com.nsu.capstone.partner.profile.application.ProfileContent;
+import com.nsu.capstone.verification.identity.IdentitySeed;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
@@ -310,7 +311,7 @@ public final class DemoRoundSeed {
     private static Input openInput() {
         Console console = System.console();
         if (console != null && console.isTerminal()) {
-            return new TerminalInput(console);
+            return IdentitySeed.refusesTerminalEncoding() ? null : new TerminalInput(console);
         }
         // 출력만 돌리면 터미널 콘솔이 없어진다. 그대로 읽으면 직접 치는 비밀번호가 화면에 보인다
         if (standardInputIsTerminal()) {

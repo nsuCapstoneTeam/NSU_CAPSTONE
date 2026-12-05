@@ -92,10 +92,10 @@ public final class IdentitySeed {
     }
 
     /**
-     * 터미널 콘솔은 친 글자를 {@code stdin.encoding}으로 읽는다. UTF-8이 아니면 한글이 다른 글자로 바뀐 채 이름 형식을 통과하므로, 붙일 옵션을 알리고 true를
-     * 돌려준다(ADR demo_environment/03 §3). 파이프 입력은 UTF-8로 읽으므로 해당하지 않는다.
+     * 터미널 콘솔은 친 글자를 {@code stdin.encoding}으로 읽는다. UTF-8이 아니면 한글이 다른 글자로 바뀌고, 바뀐 이름은 실명 형식을 통과해 저장된다. 그런 터미널이면 붙일
+     * 옵션을 알리고 true를 돌려준다. 파이프 입력은 UTF-8로 읽으므로 해당하지 않는다. 회차 시드도 같은 확인을 쓴다(ADR demo_environment/03 §3).
      */
-    private static boolean refusesTerminalEncoding() {
+    public static boolean refusesTerminalEncoding() {
         Console console = System.console();
         if (console == null
                 || !console.isTerminal()
