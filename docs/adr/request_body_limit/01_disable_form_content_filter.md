@@ -36,10 +36,12 @@ Tomcat에 깨진 전송으로 도착한 `PUT`·`PATCH`·`DELETE` 폼은 다음�
 | 토큰 없음, 덜 보내고 멈춤 | 연결 시간 제한까지 응답이 없다가 Tomcat `400` HTML | 바로 `401` |
 | 유효한 토큰, 본문을 받지 않는 API(행사 취소), 위 세 경우 | `401` 또는 Tomcat `400`, 처리하지 않는다 | 처리한다(`200`, 행사가 `CANCELLED`). 같은 요청을 JSON으로 보내면 지금도 처리한다 |
 | 유효한 토큰, 본문을 받는 API, 잘못된 chunk 크기 | `401`, 완료 줄 2개 | Tomcat이 정한 `400`과 Boot 기본 오류 본문, `GlobalExceptionHandler`의 WARN 1줄, 완료 줄 2개. 처리하지 않는다. 같은 API에 JSON을 잘못된 chunk로 보낸 지금 응답과 같다 |
-| 유효한 토큰, 본문을 받는 API, 덜 보내고 끝냄 또는 멈춤 | Tomcat `400` HTML(멈춤은 시간 제한 뒤) | 바로 `415`, 처리하지 않는다 |
+| 유효한 토큰, 본문을 받는 API, 덜 보내고 끝냄 또는 본문 일부를 보낸 뒤 멈춤 | Tomcat `400` HTML(멈춤은 시간 제한 뒤) | 바로 `415`, 처리하지 않는다 |
+| 유효한 토큰, `consumes`가 없는 본문 API, 헤더 뒤 본문을 한 바이트도 보내지 않고 멈춤 | 시간 제한 뒤 거절(측정하지 않음) | 처리하지 않는다. Spring이 변환기를 고르기 전에 첫 바이트를 읽으므로(`EmptyBodyCheckingHttpInputMessage`) 읽기 시간 제한까지 기다린다(측정하지 않음). 같은 API에 JSON을 이렇게 보낸 지금과 같다. `consumes`가 multipart뿐인 업로드 `PUT`은 본문을 읽지 않고 바로 `415`다 |
 
 - 확인(2026-12-05, 실제 Tomcat에 raw 소켓, `server.tomcat.connection-timeout=2s`, 필터를 켠 상태와 끈 상태 비교): 모든 행에 ERROR가 없다.
 - 멈춘 본문의 시간: 지금은 첫 바이트가 약 2.1초(읽기 시간 제한), 연결 종료가 약 4.3초다. 이 결정 뒤에는 첫 바이트가 15ms 이하(익명 `401` 1ms, 본문을 받는 API의 `415` 4ms, 행사 취소 처리 15ms), 연결 종료가 약 2.1초다. 응답 뒤에도 Tomcat이 남은 본문을 버리려고 시간 제한까지 기다리기 때문이다([00](00_request_body_size_limit.md) Decision 2).
+- 보장의 범위: "본문을 받는 API는 깨진 전송에서 처리하지 않는다"는 모든 본문 API에 걸린다. 본문을 끝까지 읽지 못하면 인자를 만들지 못해 핸들러가 돌지 않기 때문이다. 상태 코드, WARN 수, 응답 시간은 측정한 경로(프로필 `PUT`, 행사 취소)와 위 조건에만 건다(테스트 기준 13).
 
 `/api/admin/**`의 `PUT`·`PATCH`·`DELETE` 폼 요청은 다음과 같다(2026-12-05, 실제 Tomcat의 두 커넥터에서 필터를 켠 상태와 끈 상태를 비교).
 
@@ -62,13 +64,13 @@ Tomcat에 깨진 전송으로 도착한 `PUT`·`PATCH`·`DELETE` 폼은 다음�
 
 4. 폼 본문의 `413`이 인증과 시연 서버 쓰기 차단보다 먼저라는 예외([00](00_request_body_size_limit.md) Decision 6)가 없어진다. 폼 본문도 00 §12의 일반 순서를 따른다.
 5. 새 로그 줄을 만들지 않는다.
-   - 사용자 API의 `401`·`415`, 처리된 요청, URL 역할 규칙의 `403`(테스트 기준 5), 공개 포트 관리자 경로의 `404`는 ERROR·WARN 없이 완료 줄만 남긴다.
+   - 사용자 API의 `401`·`415`, 처리된 요청, URL 역할 규칙의 `403`(테스트 기준 5), 공개 포트 관리자 경로의 `404`는 ERROR·WARN 없이 완료 줄만 남긴다. 완료 줄은 `400` 이상이면 INFO, `400` 미만(처리된 요청)이면 DEBUG다(`RequestIdFilter`). 그래서 깨진 폼으로 처리된 취소·삭제는 기본 INFO 로그에 완료 줄이 없다. 정상 JSON 요청과 같다.
    - 지금 있는 WARN 세 가지는 그대로 남는다. 셋째 표의 관리자 포트 WARN 두 가지(키 없음의 `관리자 API 인증에 실패했다`, 관리자 키로 지원하지 않는 메서드에 보낸 Spring MVC WARN)와, 둘째 표에서 본문을 받는 API에 잘못된 chunk로 온 요청의 `GlobalExceptionHandler` WARN이다. 마지막 것은 같은 API에 JSON을 보내도 지금 같다.
    - 첫째 표의 "본문을 읽기 전에 거절되는 요청" 가운데 그 밖의 거절(시연 서버 쓰기 차단, 없는 경로, 지원하지 않는 메서드 등)은 그 거절이 지금 남기는 로그를 따른다.
    - 응답과 로그에 폼 본문의 이름과 값이 없다.
 6. `PUT`·`PATCH`·`DELETE`로 폼을 받는 API가 필요해지면 `consumes`를 폼으로 두고 `@RequestBody MultiValueMap<String, String>`으로 받는다. 필터를 다시 켜지 않는다.
    - 확인(2026-12-05, 실제 Tomcat, 필터를 끈 상태): 이 방식은 정상 폼에 `200`, 잘못 인코딩에 인증 뒤 `400`(`ProblemDetail`)이다. `@RequestParam`은 폼 본문의 값을 읽지 못한다(`400`, `Required parameter 'a' is not present.`).
-   - 이 규칙은 테스트가 지킨다(테스트 기준 12). `PUT`·`PATCH`·`DELETE` 핸들러의 인자는 요청 파라미터를 읽지 않는다고 확인한 방식(허용 목록)만 쓴다. 필터를 끄면 `@RequestParam`·`@ModelAttribute`·`Pageable` 같은 인자는 폼 본문의 값을 받지 못한다. 필수 값이면 `400`이고, 선택 값이면 조용히 빈다. 쿼리 문자열만 읽는 인자가 꼭 필요하면 테스트의 예외 목록에 매핑과 이유를 적는다. 지금 예외는 없다.
+   - 이 규칙은 테스트가 지킨다(테스트 기준 12). `PUT`·`PATCH`·`DELETE` 핸들러의 인자는 요청 파라미터를 읽지 않는다고 확인한 방식(허용 목록)만 쓴다. 필터를 끄면 `@RequestParam`·`@ModelAttribute`·`Pageable` 같은 인자는 폼 본문의 값을 받지 못한다. 필수 값이면 `400`이고, 선택 값이면 조용히 빈다. 쿼리 문자열만 읽는 인자가 꼭 필요하면 테스트의 예외 목록에 매핑과 이유를 적는다. 지금 예외는 없다. 폼을 읽을 수 있는 `@RequestBody` 인자(예: `MultiValueMap`)는 매핑의 `consumes`에 폼 타입을 적어야 한다는 것도 같은 테스트가 본다. 적지 않으면 폼을 받겠다는 선언 없이 쓰기 API가 폼을 처리하게 된다.
    - 허용 목록을 고른 이유: 요청 파라미터를 읽는 resolver를 나열하는 금지 목록은 새 resolver나 `HttpServletRequest` 인자를 놓친다. 허용 목록은 새 방식이 나오면 테스트가 실패해 리뷰를 거치게 한다. 그 비용은 새 방식마다 테스트 한 줄이다.
    - MockMvc로는 이 차이를 볼 수 없다. MockMvc는 모든 메서드의 폼 본문을 파라미터로 풀어 준다. 확인(2026-12-05, 필터를 끈 상태): 같은 `PUT` 폼 `a=1`을 `@RequestParam`으로 받으면 MockMvc에서는 `a=1`, 실제 Tomcat에서는 `a=null`이다.
 7. **본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다.** 이 API는 지금도 본문을 읽지 않고, JSON 본문은 깨져 있어도 처리한다. 폼만 `FormContentFilter`가 인증 전에 읽다가 실패해 거절됐다. **이 동작을 받아들일지는 사람 결정을 기다린다**(권장: 받아들인다).
@@ -91,6 +93,7 @@ Tomcat에 깨진 전송으로 도착한 `PUT`·`PATCH`·`DELETE` 폼은 다음�
      2. 인증·인가, 계정별 요청 한도(한도가 붙은 API), 시연 서버 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md). 모든 쓰기 API의 공통 차단은 NSU-158이 만든다)은 빈 본문으로 보낸 요청과 똑같이 적용된다. 토큰은 `Authorization: Bearer`로만 받으므로 다른 사이트의 폼이 이 요청을 대신 보낼 수 없다([authentication/00](../authentication/00_csrf_protection_for_bearer_api.md)). 같은 토큰으로 빈 본문을 보내도 같은 처리이므로 새 권한이 생기지 않는다.
      3. 지금의 거절은 필터 순서가 만든 부작용이다. 같은 API에 깨진 전송의 JSON(둘째 표)이나 상한을 넘은 chunked JSON([00 공통 규칙 §12](../../api/00_conventions.md))을 보내면 지금도 처리한다.
      4. 거절을 남기려면 인증 전에 본문을 읽거나(A), 인증 뒤에 폼 `Content-Type`을 거절하는 새 장치를 두어야 한다. 앞의 것은 이 ADR이 없애려는 인증 전 해석이다. 뒤의 것은 지금 처리되는 정상 폼도 거절하면서 깨진 JSON은 여전히 처리한다.
+   - 비용과 추적: 본인확인 완료에 깨진 폼을 보내면 정상 요청처럼 계정별 요청 한도(`IDENTITY_VERIFICATION`) 1회를 쓰고, 시도가 만료 전 진행 중이면 PortOne 조회(`provider.lookup`, 연결 3초·읽기 5초 제한)까지 간다. 지금은 필터에서 끝나 둘 다 쓰지 않는다. 같은 토큰으로 빈 본문이나 JSON을 보내도 같은 비용이므로 새로 열리는 부하는 아니다. 다른 7개 API의 처리 경로에는 외부 HTTP 호출이 없다(2026-12-05 코드 확인. #330의 AI 추천 끄기는 머지 뒤 확인한다). 처리된 요청의 완료 줄은 DEBUG다(Decision 5).
    - 롤백의 한계는 Consequences에 적었다.
 8. 외부 데이터·서비스를 쓰지 않으므로 `public-api-scout`은 해당 없다.
 
@@ -121,7 +124,7 @@ Tomcat에 깨진 전송으로 도착한 `PUT`·`PATCH`·`DELETE` 폼은 다음�
 | 보안 | 인증 전 폼 읽기·해석이 남는다. 익명 요청도 본문 해석 코드에 닿는다 | 인증 전 폼 해석 경로가 없어진다. 본문을 받지 않는 쓰기 API가 깨진 폼에도 처리하지만, 같은 토큰으로 빈 본문을 보내도 같은 처리라 새 권한이 생기지 않는다 |
 | 성능: 응답 시간 | 익명 요청도 폼 본문(최대 64KiB)을 다 읽고 해석한 뒤 답한다. 본문이 멈추면 읽기 시간 제한까지 응답이 없다(지금 필터의 측정값: 시간 제한 2초에서 첫 바이트 2,145ms. A도 인증 전에 본문을 읽으므로 같다고 본다. A로는 재지 않았다) | 인증 전에 본문을 읽지 않고 답한다(같은 조건의 익명 요청에서 첫 바이트 1ms) |
 | 성능: 스레드·연결 점유 | 멈춘 본문은 읽기 시간 제한과, 응답 뒤 남은 본문을 버리는 시간 제한을 차례로 기다린다(측정: 연결 종료 4,293ms) | 남은 본문을 버리는 시간 제한 한 번이다(측정: 2,138ms). nginx 뒤에서는 멈춘 본문이 앱에 닿지 않아 두 안의 차이가 없다 |
-| 성능: 외부 호출 대기·재시도 비용 | 차이 없음(외부 호출이 없고, 클라이언트 재시도 규칙이 바뀌지 않는다) | 차이 없음 |
+| 성능: 외부 호출 대기·재시도 비용 | 깨진 폼은 필터에서 끝나 외부 호출과 요청 한도를 쓰지 않는다 | 본인확인 완료에 온 깨진 폼은 정상 요청처럼 요청 한도 1회와 PortOne 조회(연결 3초·읽기 5초 제한, 장애면 그만큼 대기)를 쓴다. 같은 토큰의 빈 본문 요청과 같은 비용이다. 다른 7개 API는 외부 호출이 없다. 클라이언트 재시도 규칙은 두 안 모두 바뀌지 않는다 |
 | 메모리 | 요청마다 본문 문자열과 파라미터 map을 만든다 | 만들지 않는다. 읽지 않은 chunked 본문은 JSON과 같이 다룬다(00 Decision 2) |
 | 확장성 | 차이 작음(요청당 64KiB로 묶인다). 프록시 없이 멈춘 본문이 몰리면 스레드를 B보다 두 배 오래 잡는다 | 차이 작음 |
 | 운영 부담 | `FormContentFilter`의 내부 동작에 기대는 필터를 두고 관리자 포트 건너뛰기와 합친다. Spring을 올릴 때 확인한다 | 설정 한 줄과 재정의 bean 삭제 |
@@ -202,12 +205,12 @@ HIGH 재검토에서는 00 §8·§12를 더 고치지 않았다. 이 파일은 �
 - `GlobalExceptionHandler`는 고치지 않는다.
 - 테스트 기준 9는 bean 타입 조회로 쓰지 않는다. `FilterRegistrationBean` 안에서 만든 필터와 `ServletContext#addFilter`로 더한 필터는 bean 타입 조회에 나오지 않는다(2026-12-05 실제 Tomcat에서 확인). `TomcatWebServer` 컨텍스트의 `findFilterDefs()`에서 필터 인스턴스(`FilterDef#getFilter()`, 없으면 `getFilterClass()`)를 보고, 모든 `SecurityFilterChain#getFilters()`를 함께 본다.
 - 테스트 기준 10·11·13은 raw 소켓으로 보낸다. 덜 보내고 멈춘 요청은 상태 줄을 읽은 뒤 클라이언트가 소켓을 닫는다. 연결 시간 제한을 기다리지 않으므로 테스트 시간이 늘지 않는다.
-- 테스트 기준 12는 새 통합 테스트(예: `WriteMappingParameterBindingIntegrationTest`)다. `RequestMappingHandlerMapping#getHandlerMethods()`에서 `com.nsu.capstone`의 매핑을 고르고, 인자마다 `RequestMappingHandlerAdapter#getArgumentResolvers()`를 순서대로 돌며 처음 `supportsParameter`가 참인 resolver를 본다. 판정은 함수 하나로 두고 실제 매핑과 표본 메서드에 함께 쓴다.
+- 테스트 기준 12는 새 통합 테스트(예: `WriteMappingParameterBindingIntegrationTest`)다. `RequestMappingHandlerMapping#getHandlerMethods()`에서 `com.nsu.capstone`의 매핑을 고르고, 인자마다 `RequestMappingHandlerAdapter#getArgumentResolvers()`를 순서대로 돌며 처음 `supportsParameter`가 참인 resolver를 본다. `@RequestBody` 인자는 `getMessageConverters()`의 `canRead(타입, APPLICATION_FORM_URLENCODED)`로 폼을 읽을 수 있는지 보고, 그렇다면 매핑의 `ConsumesRequestCondition`에 폼 타입이 있는지 본다. 판정은 함수 하나로 두고 실제 매핑과 표본 메서드에 함께 쓴다.
 - 폼 `PUT`의 파라미터를 MockMvc로 확인하는 테스트를 쓰지 않는다(Decision 6).
 
 ## 테스트 기준
 
-실제 Tomcat(`@SpringBootTest(webEnvironment = RANDOM_PORT)`)에 프록시 없이 raw 소켓으로 보낸다. 그래야 chunked 요청이 chunked로 도착한다. 로그는 완료 줄이 남은 뒤에 읽는다([00](00_request_body_size_limit.md) "테스트 기준"의 로그 읽기 방법).
+실제 Tomcat(`@SpringBootTest(webEnvironment = RANDOM_PORT)`)에 프록시 없이 raw 소켓으로 보낸다. 그래야 chunked 요청이 chunked로 도착한다. 로그는 완료 줄이 남은 뒤에 읽는다([00](00_request_body_size_limit.md) "테스트 기준"의 로그 읽기 방법). `400` 미만 응답의 완료 줄은 DEBUG이므로, 성공을 기대하는 기준(4, 11)은 응답과 저장 상태로 판정하고, 완료 줄로 로그 읽기 시점을 맞출 때만 테스트에서 `RequestIdFilter` 로거를 DEBUG로 둔다.
 
 | # | 요청 | 기대 |
 |---|---|---|
@@ -222,12 +225,12 @@ HIGH 재검토에서는 00 §8·§12를 더 고치지 않았다. 이 파일은 �
 | 9 | (요청 없음) 실행 중인 서버의 모든 서블릿 필터 등록(Tomcat 컨텍스트의 `FilterDef`)과 모든 `SecurityFilterChain`의 필터 | `FormContentFilter`(하위 타입 포함)가 없다. 속성, 재정의 bean, `FilterRegistrationBean`, `ServletContext#addFilter`, Security 체인 가운데 어느 길로 다시 들어와도 실패한다 |
 | 10 | 토큰 없이 보호 경로 `PUT /api/v1/events/{eventId}/cancellation`에 깨진 전송의 폼: (a) 잘못된 chunk 크기 (b) 덜 보내고 보내기를 끝냄 (c) 덜 보내고 멈춤 | `401 AUTHENTICATION_REQUIRED`, ERROR·WARN 없음, 완료 줄 정확히 1개, 행사가 `OPEN` 그대로. (c)는 본문을 더 보내지 않은 채 상태 줄을 받는다(연결 시간 제한을 기다리지 않는다) |
 | 11 | 행사 소유자 토큰으로 `PUT /api/v1/events/{eventId}/cancellation`에 폼 (a) `a=%zz` (b) chunked 65,537바이트 (c) `Content-Length` 65,537바이트 (d) 잘못된 chunk 크기 (e) 덜 보내고 보내기를 끝냄 (f) 덜 보내고 멈춤. 요청마다 새 행사 | (a)(b)(d)(e)(f) `200`, 저장된 행사가 `CANCELLED`, ERROR·WARN 없음. (f)는 본문을 더 보내지 않은 채 응답을 받는다. (c) `413 REQUEST_BODY_TOO_LARGE`, 행사가 `OPEN` 그대로 |
-| 12 | (요청 없음) 우리 코드(`com.nsu.capstone`)의 `PUT`·`PATCH`·`DELETE` 매핑의 모든 인자. 메서드 조건이 없는 매핑은 넣고, `consumes`가 비어 있지 않고 모든 항목이 부정(`!`)이 아닌 multipart 타입인 매핑은 뺀다 | 인자마다 `RequestMappingHandlerAdapter#getArgumentResolvers()` 순서에서 처음 지원하는 resolver가 허용 목록에 있다. 목록: 경로 변수(`PathVariableMethodArgumentResolver`), `@RequestBody`(`RequestResponseBodyMethodProcessor`), `@AuthenticationPrincipal`(`AuthenticationPrincipalArgumentResolver`), `@ArrivalTime`(`ArrivalTimeArgumentResolver`). 매핑 예외 목록은 비어 있다. 같은 판정에 표본 메서드(컨트롤러로 등록하지 않는다)를 넣으면 `@RequestParam`을 받는 `PUT`, `Pageable`을 받는 `DELETE`, `HttpServletRequest`를 받는 `PATCH`, `consumes` 없이 `@RequestPart`와 `@RequestParam`을 받는 `PUT`은 위반이고, `consumes`가 `multipart/form-data`뿐인 `PUT`은 빠진다 |
-| 13 | 프로필이 없는 EVENT_PARTNER 토큰으로 `PUT /api/v1/me/event-partner-profile`에 깨진 전송의 폼: (a) 잘못된 chunk 크기 (b) 덜 보내고 보내기를 끝냄 (c) 덜 보내고 멈춤 | 처리하지 않는다(프로필이 생기지 않는다), ERROR 없음. (a) `400`. (b)(c) `415`(`ProblemDetail`), WARN 없음. (c)는 본문을 더 보내지 않은 채 응답을 받는다 |
+| 12 | (요청 없음) 우리 코드(`com.nsu.capstone`)의 `PUT`·`PATCH`·`DELETE` 매핑의 모든 인자. 메서드 조건이 없는 매핑은 넣고, `consumes`가 비어 있지 않고 모든 항목이 부정(`!`)이 아닌 multipart 타입인 매핑은 뺀다 | 인자마다 `RequestMappingHandlerAdapter#getArgumentResolvers()` 순서에서 처음 지원하는 resolver가 허용 목록에 있다. 목록: 경로 변수(`PathVariableMethodArgumentResolver`), `@RequestBody`(`RequestResponseBodyMethodProcessor`), `@AuthenticationPrincipal`(`AuthenticationPrincipalArgumentResolver`), `@ArrivalTime`(`ArrivalTimeArgumentResolver`). 매핑 예외 목록은 비어 있다. 같은 판정에 표본 메서드(컨트롤러로 등록하지 않는다)를 넣으면 `@RequestParam`을 받는 `PUT`, `Pageable`을 받는 `DELETE`, `HttpServletRequest`를 받는 `PATCH`, `consumes` 없이 `@RequestPart`와 `@RequestParam`을 받는 `PUT`은 위반이고, `consumes`가 `multipart/form-data`뿐인 `PUT`은 빠진다. 또한 `@RequestBody` 인자는 어댑터의 메시지 변환기 가운데 하나라도 그 타입을 `application/x-www-form-urlencoded`로 읽을 수 있으면(`canRead`) 매핑의 `consumes`에 `application/x-www-form-urlencoded`가 부정이 아닌 그대로의 값으로 있어야 한다. 표본: `consumes` 없이 `@RequestBody MultiValueMap<String, String>`을 받는 `PUT`은 위반, 같은 인자에 `consumes`로 폼 타입을 둔 `PUT`은 통과 |
+| 13 | 프로필이 없는 EVENT_PARTNER 토큰으로 `PUT /api/v1/me/event-partner-profile`에 깨진 전송의 폼: (a) 잘못된 chunk 크기 (b) 덜 보내고 보내기를 끝냄 (c) 본문 일부를 보낸 뒤 멈춤 (d) 헤더만 보내고 본문 없이 보내기를 끝냄. ARTIST 토큰으로 업로드 `PUT /api/v1/me/music/{musicId}/copyright-registration`에 (e) 폼 헤더만 보내고 본문 없이 멈춤 | 모두 처리하지 않는다(프로필이 생기지 않는다), ERROR 없음. 상태 코드는 측정했거나 헤더로 정해지는 조건에만 건다: (a) `400`, (b)(c) `415`(`ProblemDetail`)와 WARN 없음, (e) `415`. (d)는 상태 코드를 정하지 않는다. (c)(e)는 본문을 더 보내지 않은 채 응답을 받는다 |
 
 로그인에 보내는 잘못 인코딩한 폼 `POST`의 `400`(00 테스트 기준 7)은 그대로 통과해야 한다.
 
-- 고치기 전에 실패하는 기준: 1~6, 8의 공개 포트, 9, 10, 11의 (a)(b)(d)(e)(f), 13. 7, 8의 관리자 포트, 11의 (c), 12는 고치기 전에도 통과하는 회귀 고정이다. 12는 표본 판정으로 판정 자체를 검사한다.
+- 고치기 전에 실패하는 기준: 1~6, 8의 공개 포트, 9, 10, 11의 (a)(b)(d)(e)(f), 13의 (a)(b)(c)(e). 13의 (d)는 고치기 전에도 통과할 수 있다. 7, 8의 관리자 포트, 11의 (c), 12는 고치기 전에도 통과하는 회귀 고정이다. 12는 표본 판정으로 판정 자체를 검사한다.
 - 12의 허용 목록은 지금 대상 매핑이 실제로 쓰는 방식이다(2026-12-05 `0331cb7b`의 실행한 앱에서 확인. `46faffe2`와 `origin/main` `20cdeab2`의 `PUT`·`PATCH`·`DELETE` 매핑은 같다). 지금 빠지는 매핑은 `PUT /api/v1/me/music/{musicId}/copyright-registration` 하나다. `MultipartEndpointCoverageIntegrationTest`의 판정(multipart를 하나라도 받으면 참)은 쓰지 않는다. `consumes` 없이 파일 파트를 받는 매핑은 일반 폼도 받기 때문이다.
 - 12의 경계: 인자를 거치지 않고 요청 파라미터를 읽는 코드(필터, 인터셉터, `RequestContextHolder`)는 잡지 못한다. 그런 코드를 더하는 변경은 코드 리뷰가 맡는다. 필터를 끈 뒤에는 이런 코드도 `PUT`·`PATCH`·`DELETE`의 폼 본문을 읽지 못하고 값만 빈다(Tomcat은 `POST`의 폼 본문만 파라미터로 푼다).
 - [00](00_request_body_size_limit.md)의 로그 검사(테스트 기준 12)에 든 익명 `PUT` 폼 chunked 요청은 이제 `401`이다. ERROR·WARN이 없다는 검사는 그대로 통과해야 한다.
