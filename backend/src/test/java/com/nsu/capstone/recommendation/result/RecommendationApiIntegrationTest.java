@@ -28,8 +28,11 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.identity.security.CapturedLogs;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
@@ -50,9 +53,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
-import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -60,7 +62,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -69,9 +73,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
@@ -81,10 +88,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(02 §1~§5). 곡 표는 NSU-89 전이라 대역을 둔다. */
-@Import(StatementCountingConfiguration.class)
+@Import({StatementCountingConfiguration.class, RecommendationApiIntegrationTest.CommitProbeConfiguration.class})
 class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
@@ -124,6 +133,12 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     @MockitoSpyBean
     private TrustProfileQueryService trustProfiles;
 
+    @MockitoSpyBean
+    private GenerationLocks locks;
+
+    @Autowired
+    private CommitProbe commits;
+
     private final Map<UUID, MusicCandidate> candidates = new LinkedHashMap<>();
     private final Map<UUID, MusicFacts> facts = new LinkedHashMap<>();
 
@@ -144,6 +159,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     @BeforeEach
     void prepareSongs() {
         AI.reset();
+        commits.reset();
         when(catalog.activeCandidates()).thenAnswer(invocation -> List.copyOf(candidates.values()));
         when(catalog.facts(anyCollection())).thenAnswer(invocation -> {
             Collection<UUID> asked = invocation.getArgument(0);
@@ -246,6 +262,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(header().string("Retry-After", "60"));
 
         assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
@@ -259,6 +276,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).isEmpty();
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
@@ -374,32 +392,262 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly(kept + ":1");
     }
 
-    /** 두 요청이 모두 AI 전 검사를 지난 뒤 저장한다(ADR recommendation_generation/00 §13.1). */
+    /** 사용자 잠금이 두 번째 요청을 AI 전에 막는다. 행사가 달라도 같다(02 §5.1). */
+    @Test
+    void refusesASecondGenerationOfTheSameUserWhileTheFirstIsRanking() throws Exception {
+        String first = registeredId(validBody());
+        String second = registeredId(validBody());
+        seedResultsToday(4);
+        HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
+
+        int firstStatus = statusOfTheFirstHeldWhile(first, held, () -> {
+            generate(second)
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("RECOMMENDATION_IN_PROGRESS"));
+            assertThat(savedResults()).isEqualTo(4);
+        });
+
+        assertThat(firstStatus).isEqualTo(201);
+        assertThat(AI.requests()).hasSize(1);
+        assertThat(savedResults()).isEqualTo(5);
+    }
+
+    /** 첫 AI 호출만 붙잡는다. 그 뒤의 호출은 바로 응답한다. */
+    private HeldRanking holdTheFirstRanking(UUID musicId) {
+        openTheMappingGate();
+        HeldRanking held = new HeldRanking(new CountDownLatch(1), new CountDownLatch(1));
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            held.called().countDown();
+            held.released().await(20, TimeUnit.SECONDS);
+            FakeAiServer.write(exchange, 200, body);
+        });
+        AI.respond(200, body);
+        return held;
+    }
+
+    /** 첫 요청을 AI에 붙잡아 둔 채 {@code meanwhile}을 하고, 풀어 준 뒤 첫 요청의 상태를 돌려준다. */
+    private int statusOfTheFirstHeldWhile(String eventId, HeldRanking held, Meanwhile meanwhile) throws Exception {
+        return responseOfTheFirstHeldWhile(eventId, held, meanwhile).getStatus();
+    }
+
+    private MockHttpServletResponse responseOfTheFirstHeldWhile(String eventId, HeldRanking held, Meanwhile meanwhile)
+            throws Exception {
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<MockHttpServletResponse> first =
+                    requests.submit(() -> generate(eventId).andReturn().getResponse());
+            try {
+                held.awaitFirstCall();
+                meanwhile.run();
+            } finally {
+                held.answer();
+            }
+            return first.get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    private interface Meanwhile {
+        void run() throws Exception;
+    }
+
+    private record HeldRanking(CountDownLatch called, CountDownLatch released) {
+
+        void awaitFirstCall() throws InterruptedException {
+            assertThat(called.await(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        void answer() {
+            released.countDown();
+        }
+    }
+
+    /** 다음 요청이 방금 저장된 결과까지 세도록 커밋까지 쥐고, 조립하는 동안은 다음 생성을 막지 않는다(02 §5.1). */
+    @Test
+    void holdsTheLockUntilTheResultIsCommittedAndReleasesItBeforeAssembling() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AtomicBoolean heldAtCommit = new AtomicBoolean();
+        AtomicBoolean heldWhileAssembling = new AtomicBoolean(true);
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            commits.afterNextWrite(() -> heldAtCommit.set(redis.hasKey(generationLockKey())));
+            FakeAiServer.write(exchange, 200, body);
+        });
+        doAnswer(invocation -> {
+                    heldWhileAssembling.set(redis.hasKey(generationLockKey()));
+                    return invocation.callRealMethod();
+                })
+                .when(views)
+                .assemble(any(), any());
+
+        generate(eventId).andExpect(status().isCreated());
+
+        assertThat(heldAtCommit).isTrue();
+        assertThat(heldWhileAssembling).isFalse();
+        assertTheGenerationLockIsReleased();
+    }
+
+    /** 커밋 명령이 실패하면 저장됐는지 모른다. 그동안 다음 생성이 AI를 다시 부르지 않게 잠금을 풀지 않는다(02 §5.1). */
+    @ParameterizedTest(name = "커밋이 Error로 죽음 = {0}")
+    @ValueSource(booleans = {false, true})
+    void keepsTheLockWhenTheOutcomeOfTheCommitIsUnknown(boolean dies) throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        String body = ranking(Map.entry(musicId, 90.0));
+        AI.reply(exchange -> {
+            commits.beforeNextWrite(() -> {
+                if (dies) {
+                    throw new Error("커밋 중 Error를 흉내 낸다");
+                }
+                throw new IllegalStateException("커밋 실패를 흉내 낸다");
+            });
+            FakeAiServer.write(exchange, 200, body);
+        });
+
+        try (CapturedLogs logs = CapturedLogs.of(Recommendations.class)) {
+            generate(eventId)
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+
+            assertThat(logs.linesStartingWith("추천 결과 저장의"))
+                    .containsExactly("WARN 추천 결과 저장의 커밋 결과를 알 수 없어 생성 잠금을 만료 시간까지 둔다");
+        }
+        assertThat(redis.getExpire(generationLockKey(), TimeUnit.MILLISECONDS)).isPositive();
+        generate(eventId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_IN_PROGRESS"));
+    }
+
+    /** 잠금이 만료된 뒤 들어온 요청은 AI를 함께 부른다. 마지막 한 번은 저장할 때의 재확인이 지킨다(02 §5.2). */
     @Test
     void letsOnlyOneOfTwoRequestsRankingTogetherTakeTheLastTurnOfTheDay() throws Exception {
         String first = registeredId(validBody());
         String second = registeredId(validBody());
-        UUID earlier = UUID.fromString(registeredId(validBody()));
-        for (int hoursAgo = 4; hoursAgo >= 1; hoursAgo--) {
-            seedResult(earlier, NOW.minus(Duration.ofHours(hoursAgo)));
-        }
-        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
-        openTheMappingGate();
-        CyclicBarrier bothRanking = new CyclicBarrier(2);
-        String body = ranking(Map.entry(musicId, 90.0));
-        AI.reply(exchange -> {
-            meet(bothRanking);
-            FakeAiServer.write(exchange, 200, body);
+        seedResultsToday(4);
+        HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
+
+        int firstStatus = statusOfTheFirstHeldWhile(first, held, () -> {
+            expireTheGenerationLock();
+            generate(second).andExpect(status().isCreated());
         });
 
-        try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
-            Future<Integer> one = requests.submit(() -> statusOfGenerating(first));
-            Future<Integer> other = requests.submit(() -> statusOfGenerating(second));
-
-            assertThat(List.of(one.get(30, TimeUnit.SECONDS), other.get(30, TimeUnit.SECONDS)))
-                    .containsExactlyInAnyOrder(201, 429);
-        }
+        assertThat(firstStatus).isEqualTo(429);
+        assertThat(AI.requests()).hasSize(2);
         assertThat(savedResults()).isEqualTo(5);
+    }
+
+    /** 잠금은 한 번에 하나만 저장하게 하지 않는다. 한도 안이면 겹친 두 생성이 모두 저장되고 각각 횟수에 든다(02 §5.1). */
+    @Test
+    void savesBothGenerationsWithinTheLimitWhenTheLockExpiresWhileTheFirstIsRanking() throws Exception {
+        String first = registeredId(validBody());
+        String second = registeredId(validBody());
+        UUID earlier = seedResultsToday(3);
+        HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
+
+        int firstStatus = statusOfTheFirstHeldWhile(first, held, () -> {
+            expireTheGenerationLock();
+            generate(second).andExpect(status().isCreated());
+        });
+
+        assertThat(firstStatus).isEqualTo(201);
+        assertThat(savedResults()).isEqualTo(5);
+        generate(earlier.toString()).andExpect(status().isTooManyRequests());
+    }
+
+    /** 같은 행사의 두 요청이 모두 AI 전 검사를 통과해도, 저장할 때의 재확인이 1분 간격을 지킨다(02 §5.2). */
+    @Test
+    void savesOnlyOneOfTwoGenerationsOfTheSameEventWhenTheLockExpiresWhileTheFirstIsRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
+
+        MockHttpServletResponse first = responseOfTheFirstHeldWhile(eventId, held, () -> {
+            expireTheGenerationLock();
+            generate(eventId).andExpect(status().isCreated());
+        });
+
+        assertThat(first.getStatus()).isEqualTo(429);
+        assertThat(first.getHeader("Retry-After")).isEqualTo("60");
+        assertThat(AI.requests()).hasSize(2);
+        assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
+    }
+
+    /** Spring Boot가 트랜잭션 관리자에 붙이는 listener다. 다음에 커밋하는 쓰기 트랜잭션에 한 번 끼어든다. */
+    static class CommitProbe implements TransactionExecutionListener {
+
+        private final AtomicReference<Runnable> beforeWrite = new AtomicReference<>();
+        private final AtomicReference<Runnable> afterWrite = new AtomicReference<>();
+
+        /** 던지면 커밋 명령이 실패한 것과 같다. */
+        void beforeNextWrite(Runnable probe) {
+            beforeWrite.set(probe);
+        }
+
+        void afterNextWrite(Runnable probe) {
+            afterWrite.set(probe);
+        }
+
+        void reset() {
+            beforeWrite.set(null);
+            afterWrite.set(null);
+        }
+
+        @Override
+        public void beforeCommit(TransactionExecution transaction) {
+            runOnce(beforeWrite, transaction);
+        }
+
+        @Override
+        public void afterCommit(TransactionExecution transaction, Throwable commitFailure) {
+            runOnce(afterWrite, transaction);
+        }
+
+        private static void runOnce(AtomicReference<Runnable> next, TransactionExecution transaction) {
+            if (!transaction.isReadOnly()) {
+                Runnable probe = next.getAndSet(null);
+                if (probe != null) {
+                    probe.run();
+                }
+            }
+        }
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class CommitProbeConfiguration {
+
+        @Bean
+        CommitProbe commitProbe() {
+            return new CommitProbe();
+        }
+    }
+
+    /** 오늘 이미 받은 결과를 다른 행사에 넣고 그 행사의 id를 돌려준다. */
+    private UUID seedResultsToday(int count) throws Exception {
+        UUID earlier = UUID.fromString(registeredId(validBody()));
+        for (int hoursAgo = count; hoursAgo >= 1; hoursAgo--) {
+            seedResult(earlier, NOW.minus(Duration.ofHours(hoursAgo)));
+        }
+        return earlier;
+    }
+
+    /** 생성 중인 요청의 잠금이 만료된 상태를 만든다. 시연 Redis가 재시작한 경우와 같다. */
+    private void expireTheGenerationLock() {
+        assertThat(redis.delete(generationLockKey())).isTrue();
+    }
+
+    /** 실패한 생성도 잠금을 풀어, 다음 요청이 만료를 기다리지 않는다(02 §5.1). */
+    private void assertTheGenerationLockIsReleased() {
+        assertThat(redis.hasKey(generationLockKey())).isFalse();
+    }
+
+    private String generationLockKey() {
+        return generationLockKey(partner);
+    }
+
+    private static String generationLockKey(User requester) {
+        return "recommendation-lock:EVENT_GENERATION:" + requester.getId();
     }
 
     /** DB 기본 격리 수준이 {@code REPEATABLE READ}여도 잠금을 기다린 저장은 앞 저장이 커밋한 결과를 센다(ADR recommendation_generation/00 §4.2). */
@@ -407,10 +655,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     void stopsAtTheDailyLimitWhenTheDatabaseDefaultsToRepeatableRead() throws Exception {
         String first = registeredId(validBody());
         String second = registeredId(validBody());
-        UUID earlier = UUID.fromString(registeredId(validBody()));
-        for (int hoursAgo = 4; hoursAgo >= 1; hoursAgo--) {
-            seedResult(earlier, NOW.minus(Duration.ofHours(hoursAgo)));
-        }
+        seedResultsToday(4);
         UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
         openTheMappingGate();
         AI.respond(200, ranking(Map.entry(musicId, 90.0)));
@@ -422,11 +667,13 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             // 두 저장이 모두 요청자 잠금을 기다리기 시작한 뒤에 풀어, 어느 쪽도 앞 저장의 커밋 뒤에 기다리기 시작하지 않게 한다.
             List<Future<Integer>> saves = new TransactionTemplate(transactionManager).execute(status -> {
                 results.lockRequester(partner.getId());
-                List<Future<Integer>> submitted = List.of(
-                        requests.submit(() -> statusOfGenerating(first)),
-                        requests.submit(() -> statusOfGenerating(second)));
+                Future<Integer> one = requests.submit(() -> statusOfGenerating(first));
+                awaitWaitingAdvisoryLocks(1);
+                // 같은 사용자의 두 번째 요청이 AI까지 가려면 첫 요청의 생성 잠금이 만료돼야 한다.
+                expireTheGenerationLock();
+                Future<Integer> other = requests.submit(() -> statusOfGenerating(second));
                 awaitWaitingAdvisoryLocks(2);
-                return submitted;
+                return List.of(one, other);
             });
 
             assertThat(List.of(
@@ -436,6 +683,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             useDefaultIsolation("TO DEFAULT");
         }
         assertThat(savedResults()).isEqualTo(5);
+        assertTheGenerationLockIsReleased();
     }
 
     /** 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다. */
@@ -461,14 +709,6 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private int statusOfGenerating(String eventId) throws Exception {
         return generate(eventId).andReturn().getResponse().getStatus();
-    }
-
-    private static void meet(CyclicBarrier barrier) throws IOException, InterruptedException {
-        try {
-            barrier.await(10, TimeUnit.SECONDS);
-        } catch (BrokenBarrierException | TimeoutException missed) {
-            throw new IOException("두 요청이 AI 호출에서 만나지 못했다", missed);
-        }
     }
 
     /** 곡이 없는 결과 한 건을 그 시각에 만든 것으로 저장한다. */
@@ -502,6 +742,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(response.get().getContentAsString()).contains("RECOMMENDATION_UNAVAILABLE");
         }
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     private static void waitAtMost(Future<?> request, Duration limit) {
@@ -532,6 +773,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     private void deleteEvent(String eventId) throws IOException {
@@ -751,6 +993,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).hasSize(2);
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
     }
 
     @Test
@@ -760,9 +1003,10 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private void assertTimesOutWithoutSaving(FakeAiServer.Reply reply) throws Exception {
         String eventId = registeredId(validBody());
-        song(eligibleArtist("노을밴드"), "첫 곡");
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
         openTheMappingGate();
         AI.reply(reply);
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
 
         generate(eventId)
                 .andExpect(status().isGatewayTimeout())
@@ -770,11 +1014,63 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isZero();
+        assertTheGenerationLockIsReleased();
+        // 504 뒤에는 바로 다음 요청이 AI를 다시 부른다. AI 서버의 첫 추론과 겹칠 수 있는 것은 경계다(ADR recommendation_generation/02).
+        generate(eventId).andExpect(status().isCreated());
+        assertThat(AI.requests()).hasSize(2);
     }
 
     @Test
     void answersTimeoutAndSavesNothingWhenTheAiStopsInTheMiddleOfTheBody() throws Exception {
         assertTimesOutWithoutSaving(exchange -> FakeAiServer.writeThenStall(exchange, 200, "{\"resultVersion\":"));
+    }
+
+    /** 잠금을 걸 수 없으면 AI를 부르지 않는다(02 §5.1). Redis가 실패하는 경로는 {@code GenerationLocksIntegrationTest}가 본다. */
+    @Test
+    void answersUnavailableWithoutCallingTheAiWhenTheLockCannotBeTaken() throws Exception {
+        String eventId = registeredId(validBody());
+        UUID musicId = song(eligibleArtist("노을밴드"), "첫 곡");
+        openTheMappingGate();
+        AI.respond(200, ranking(Map.entry(musicId, 90.0)));
+        doThrow(new BusinessException(ErrorCode.RECOMMENDATION_UNAVAILABLE))
+                .when(locks)
+                .acquire(partner.getId());
+
+        generate(eventId)
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
+
+        assertThat(AI.requests()).isEmpty();
+        assertThat(savedResults()).isZero();
+    }
+
+    /** 권한과 행사 상태를 잠금보다 먼저 본다(02 §5.2). 거절은 걸려 있는 잠금을 건드리지 않는다. */
+    @Test
+    void answersWithThePermissionAndEventStateBeforeLookingAtTheLock() throws Exception {
+        String cancelled = registeredId(validBody());
+        cancelEvent(cancelled);
+        String open = registeredId(validBody());
+        User stranger = newUser(UserRole.EVENT_PARTNER, "stranger@example.com");
+        redis.opsForValue().set(generationLockKey(partner), "another-request", Duration.ofMinutes(1));
+        redis.opsForValue().set(generationLockKey(stranger), "another-request", Duration.ofMinutes(1));
+
+        generate(cancelled)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_CANCELLED"));
+        generateAs(stranger, open)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        generate(UUID.randomUUID().toString())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("EVENT_NOT_FOUND"));
+        // 행사 시작(11-06 18:00, Asia/Seoul) 1초 뒤
+        clock.set(Instant.parse("2026-11-06T09:00:01Z"));
+        generate(open)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_ALREADY_STARTED"));
+
+        assertThat(redis.opsForValue().get(generationLockKey(partner))).isEqualTo("another-request");
+        assertThat(redis.opsForValue().get(generationLockKey(stranger))).isEqualTo("another-request");
     }
 
     /** 계정별 한도는 권한 판정보다 먼저 센다(02 §5). */
@@ -966,6 +1262,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
 
         assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     /** 저장 직전의 곡 읽기와 INSERT 사이에 바뀐 곡은 옛 revision으로 남고, 응답이 그 사실을 알린다. */

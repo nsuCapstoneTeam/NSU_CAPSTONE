@@ -38,6 +38,8 @@ public class EligibilityFilter {
 
     private static final String PASSED_METER = "eligibility.passed";
     private static final String REJECTED_METER = "eligibility.rejected";
+    private static final List<EligibilityCondition> ACCOUNT_AND_COPYRIGHT =
+            List.of(EligibilityCondition.ACCOUNT_ACTIVE, EligibilityCondition.COPYRIGHT_SATISFIED);
 
     private final ArtistAccountReader accountReader;
     private final ArtistProfileReader profileReader;
@@ -108,6 +110,30 @@ public class EligibilityFilter {
     }
 
     /**
+     * 검색창 즉시 추천(API 02 §8.3)처럼 행사 없이 계정 조건과 저작권 조건만 평가한다. 아티스트 프로필이 없는 곡은 응답에
+     * 담을 수 없어, AI에 보내면 순위 자리만 차지하므로 여기서 뺀다. 행사 경로의 탈락 지표에는 섞지 않는다.
+     */
+    public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates) {
+        List<EligibleMusic> eligible = withProfile(filterAccountAndCopyright(candidates)).stream()
+                .map(music -> new EligibleMusic(
+                        music.musicId(), music.audioRevision(), music.artistId(), ACCOUNT_AND_COPYRIGHT))
+                .toList();
+        log.info("행사 없는 Eligibility 판정을 마쳤다: 후보 {}곡, 통과 {}곡", candidates.size(), eligible.size());
+        return eligible;
+    }
+
+    private List<MusicCandidate> withProfile(List<MusicCandidate> candidates) {
+        if (candidates.isEmpty()) {
+            return candidates;
+        }
+        Set<UUID> artistIds =
+                profileReader.findByArtistIds(artistIdsOf(candidates)).keySet();
+        return candidates.stream()
+                .filter(music -> artistIds.contains(music.artistId()))
+                .toList();
+    }
+
+    /**
      * 다시 보기(API 02 §4.2)처럼 행사 조건 없이 계정 조건과 저작권 조건만 판정한다. 음원 처리 상태,
      * AI_RECOMMENDATION_ENABLED, 곡 삭제는 여기서 보지 않는다.
      */
@@ -151,9 +177,8 @@ public class EligibilityFilter {
     }
 
     private static List<EligibilityCondition> passedConditions(EligibilityInput event) {
-        List<EligibilityCondition> passed = new ArrayList<>(List.of(
-                EligibilityCondition.ACCOUNT_ACTIVE,
-                EligibilityCondition.COPYRIGHT_SATISFIED,
+        List<EligibilityCondition> passed = new ArrayList<>(ACCOUNT_AND_COPYRIGHT);
+        passed.addAll(List.of(
                 EligibilityCondition.SCHEDULE_AVAILABLE,
                 EligibilityCondition.REGION_REACHABLE,
                 EligibilityCondition.BUDGET_WITHIN_RANGE));

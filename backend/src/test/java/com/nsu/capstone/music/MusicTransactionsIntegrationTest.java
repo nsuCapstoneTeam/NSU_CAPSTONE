@@ -546,7 +546,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
             @Override
             public void close() {}
         };
-        return new S3PrivateObjectStore(s3, "nsu89-private");
+        return new S3PrivateObjectStore(s3, "nsu89-private", Duration.ofSeconds(30));
     }
 
     private static S3Error rejected(ObjectKey key) {
