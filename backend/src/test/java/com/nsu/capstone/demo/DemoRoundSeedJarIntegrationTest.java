@@ -3,6 +3,9 @@ package com.nsu.capstone.demo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.event.application.CanViewPrivateEvent;
+import com.nsu.capstone.event.domain.Event;
+import com.nsu.capstone.event.repository.EventRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -55,6 +58,12 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private EventRepository eventRepository;
+
+    @Autowired
+    private CanViewPrivateEvent canViewPrivateEvent;
 
     /** 다음 테스트 클래스가 users를 지울 수 있게, users를 참조하는 행 가운데 이 테스트가 만드는 것을 지운다. */
     @AfterEach
@@ -168,6 +177,33 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                 .containsEntry("budget_max", 1_000_000L)
                 .containsEntry("expected_audience", 300)
                 .containsEntry("description", "시연용으로 만든 가상 행사입니다. 실제 섭외가 아닙니다.");
+    }
+
+    @Test
+    void A와_A_예비가_본인확인을_마치면_운영_판정으로_PRIVATE_행사를_본다() throws Exception {
+        SeedRun run = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        Event privateEvent =
+                eventRepository.findById(run.id("privateEventId")).orElseThrow();
+
+        for (String key : List.of("artistAId", "artistAReserveId")) {
+            UUID artist = run.id(key);
+            verifyIdentity(artist);
+
+            assertThat(canViewPrivateEvent.canView(privateEvent, artist)).as(key).isTrue();
+        }
+    }
+
+    private void verifyIdentity(UUID userId) {
+        UUID attempt = uuidV7Generator.generate();
+        jdbcTemplate.update("""
+                INSERT INTO identity_verification_attempts (id, user_id, status, created_at, expires_at, closed_at)
+                VALUES (?, ?, 'VERIFIED', now(), now() + interval '15 minutes', now())
+                """, attempt, userId);
+        jdbcTemplate.update("""
+                INSERT INTO identity_verifications (id, user_id, attempt_id, source, verified_at)
+                VALUES (?, ?, ?, 'SANDBOX', now())
+                """, uuidV7Generator.generate(), userId, attempt);
     }
 
     private int count(String sql, Object... arguments) {
