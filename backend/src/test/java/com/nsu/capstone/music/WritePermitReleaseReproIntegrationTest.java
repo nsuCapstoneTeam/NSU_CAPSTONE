@@ -65,9 +65,17 @@ class WritePermitReleaseReproIntegrationTest extends EventIntegrationTestBase {
 
         final AtomicBoolean isArmed = new AtomicBoolean();
 
-        final CountDownLatch deleting = new CountDownLatch(1);
+        volatile CountDownLatch deleting = new CountDownLatch(1);
 
-        final CountDownLatch release = new CountDownLatch(1);
+        volatile CountDownLatch release = new CountDownLatch(1);
+
+        @Override
+        void reset() {
+            super.reset();
+            isArmed.set(false);
+            deleting = new CountDownLatch(1);
+            release = new CountDownLatch(1);
+        }
 
         @Override
         public void delete(List<ObjectKey> keys) {
