@@ -25,7 +25,7 @@ if [[ ${#overwrite[@]} -eq 0 ]] && aws ssm get-parameter --name "/$PROJECT/$name
   die "이미 있습니다. 바꾸려면 --overwrite"
 fi
 aws ssm put-parameter --name "/$PROJECT/$name" --type SecureString --value "file://$f" \
-  "${overwrite[@]}" >/dev/null
+  ${overwrite[@]+"${overwrite[@]}"} >/dev/null
 aws ssm add-tags-to-resource --resource-type Parameter --resource-id "/$PROJECT/$name" \
   --tags "Key=Project,Value=$PROJECT" >/dev/null
 log "넣음: /$PROJECT/$name (값은 출력하지 않음)"
