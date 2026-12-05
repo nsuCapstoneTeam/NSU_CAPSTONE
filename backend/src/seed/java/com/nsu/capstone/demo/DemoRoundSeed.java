@@ -68,10 +68,10 @@ public final class DemoRoundSeed {
     static int run(ApplicationContextInitializer<?>... additions) {
         BufferedReader lines = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         Accounts accounts = new Accounts(
-                new Login(line(lines), line(lines)),
-                new Login(line(lines), line(lines)),
-                new Login(line(lines), line(lines)),
-                new Login(line(lines), line(lines)));
+                new Login("A", line(lines), line(lines)),
+                new Login("A'", line(lines), line(lines)),
+                new Login("B", line(lines), line(lines)),
+                new Login("EVENT_PARTNER", line(lines), line(lines)));
         SpringApplication application = new SpringApplication(NsuCapstoneApplication.class);
         application.addInitializers(additions);
         // 서블릿 컨텍스트를 포트 없이 띄우고 Flyway와 예약 작업을 끈다. 이유는 IdentitySeed와 같다.
@@ -97,6 +97,9 @@ public final class DemoRoundSeed {
         } catch (BusinessException rejected) {
             log.error("시연 회차를 만들지 못했다. 오류 코드: {}", rejected.getErrorCode());
             return 3;
+        } catch (RoundRejected rejected) {
+            log.error(rejected.getMessage());
+            return 3;
         }
         // 콘솔 로그는 JSON이라, 옮겨 적을 값은 키로 시작하는 줄로 따로 찍는다(ADR demo_environment/03 §7)
         System.out.println("artistAId=" + round.artistA());
@@ -109,6 +112,12 @@ public final class DemoRoundSeed {
     }
 
     private static Round createRound(ApplicationContext context, Accounts accounts, SignupTermsConsent consent) {
+        // 저장 전 확인은 같은 트랜잭션에서 첫 쓰기 전에 한다(§4)
+        for (Login artist : List.of(accounts.artistA(), accounts.reserve(), accounts.artistB())) {
+            if (findUserId(context, artist).isPresent()) {
+                throw new RoundRejected("이미 계정이 있는 이메일이다. 자리: " + artist.slot());
+            }
+        }
         UUID artistA = createUser(context, accounts.artistA(), User::createArtist, consent);
         UUID reserve = createUser(context, accounts.reserve(), User::createArtist, consent);
         UUID artistB = createUser(context, accounts.artistB(), User::createArtist, consent);
@@ -200,14 +209,21 @@ public final class DemoRoundSeed {
     }
 
     /** 표준입력에서 읽은 로그인 값. 문자열로 만들거나 로그에 싣지 않는다. */
-    private record Login(String email, String password) {
+    private record Login(String slot, String email, String password) {
         @Override
         public String toString() {
-            return "Login[****]";
+            return "Login[" + slot + "]";
         }
     }
 
     private record Accounts(Login artistA, Login reserve, Login artistB, Login partner) {}
+
+    /** 저장 전 확인에 걸렸다. 메시지는 그대로 로그에 남으므로 계정을 자리로만 부르고 입력 값을 담지 않는다(§3). */
+    private static final class RoundRejected extends RuntimeException {
+        RoundRejected(String reason) {
+            super(reason);
+        }
+    }
 
     /** 커밋한 회차의 ID 6개 */
     private record Round(

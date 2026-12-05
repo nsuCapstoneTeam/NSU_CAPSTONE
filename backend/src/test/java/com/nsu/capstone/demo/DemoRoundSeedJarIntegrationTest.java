@@ -6,6 +6,7 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.event.application.CanViewPrivateEvent;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -24,6 +25,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.redis.autoconfigure.DataRedisConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
@@ -238,16 +241,35 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
         assertThat(run.output()).contains("EVENT_START_IN_PAST");
-        assertNothingSeeded();
+        assertOnlyExistingUsers(1);
     }
 
-    /** 공통 준비의 EVENT_PARTNER 한 명만 남아 있다. */
-    private void assertNothingSeeded() {
-        assertThat(count("SELECT count(*) FROM users")).isOne();
+    /** 위치는 입력 8줄에서 그 계정의 이메일 줄이다. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"A, 0", "A', 2", "B, 4"})
+    void 이미_쓴_아티스트_이메일이면_저장하기_전에_그_자리를_알리고_종료_코드_3으로_끝난다(String slot, int line) throws Exception {
+        newUser(UserRole.ARTIST, ACCOUNTS.get(line).toLowerCase(Locale.ROOT));
+
+        SeedRun run = seed(ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
+        assertThat(run.output()).contains("이미 계정이 있는 이메일이다. 자리: " + slot + "\"");
+        assertOnlyExistingUsers(2);
+    }
+
+    /** 공통 준비의 EVENT_PARTNER와 테스트가 미리 만든 계정만 남아 있다. */
+    private void assertOnlyExistingUsers(int users) {
+        assertThat(count("SELECT count(*) FROM users")).isEqualTo(users);
         for (String table : List.of(
                 "artist_profiles", "artist_schedules", "event_partner_profiles", "events", "user_terms_agreements")) {
             assertThat(count("SELECT count(*) FROM " + table)).as(table).isZero();
         }
+    }
+
+    /** 운영 진입점으로 실행한다. 날짜와 무관한 거절에만 쓴다. */
+    private SeedRun seed(List<String> accounts, List<String> consents) throws IOException, InterruptedException {
+        return runPiped(
+                List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), accounts, consents, Map.of());
     }
 
     private void verifyIdentity(UUID userId) {
