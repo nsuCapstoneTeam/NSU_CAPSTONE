@@ -28,8 +28,9 @@
   /* 본문 폭 제한(.page-container)을 벗어나 화면 양끝까지 */
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  min-height: 100vh;
-  min-height: 100svh;
+  /* 시연 배너(demo-banner.jsx) 높이만큼 줄여, 배너가 있어도 세로 스크롤이 생기지 않게 (NSU-212) */
+  min-height: calc(100vh - var(--demo-banner-height, 0px));
+  min-height: calc(100svh - var(--demo-banner-height, 0px));
   padding: 96px 16px 120px;
   overflow: hidden;
   background: #050a14;

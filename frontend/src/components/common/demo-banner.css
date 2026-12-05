@@ -1,0 +1,32 @@
+/* 시연 환경 배너 (demo-banner.jsx, NSU-212). 일반 흐름에 두어 화면 내용을 가리지 않음 */
+.demo-banner {
+  position: relative;
+  z-index: 30;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  word-break: keep-all;
+}
+.demo-banner p {
+  margin: 0;
+}
+.demo-banner a {
+  color: var(--blue);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+/* 화면 낭독기에만 읽히는 글자 ("새 탭") */
+.demo-banner-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
