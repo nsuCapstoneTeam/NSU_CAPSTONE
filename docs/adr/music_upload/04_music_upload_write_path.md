@@ -86,12 +86,13 @@ MusicView view = transactions.write(scope -> {
 | 판정(순수 함수) | `UploadPolicy`(`decide`, `contentVerdict`), `UploadDecision`(sealed: `ReturnExisting \| Reject \| Create`), `ContentVerdict`, `UploadFingerprint`, `RegistryMatch` | DB·S3 없이 테스트한다. `Create`는 `ContentVerdict.Accepted`가 있어야만 만들어진다 |
 | 파일 | `IncomingFile`, `Sha256`, `EvidenceFormat`, `AudioInspector`, `Mp3FrameMeter`, `AudioFormat`, `AudioFacts` | `IncomingFile`은 크기와 "다시 열 수 있는 스트림"만 준다. 파일 이름·`Content-Type` 메서드가 없다 |
 | 쓰기 | `MusicTransactions`(+`Scope`), `CommitOutcome`, `LockedMusicArtist`, `MusicTable`, `MusicRequestSlots`, `AiInputRejections`(AI 입력 거절 창구, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §6) | §5·§6 |
-| 저장소 | `PrivateObjectStore`(put·delete만), `S3PrivateObjectStore`, `ObjectKey`(`aiSample(UUID)`·`rightsEvidence(UUID)`만) | 읽기(`GetObject`) 메서드가 없다 |
+| 저장소 | `PrivateObjectStore`(put·delete, NSU-63이 `read(key, expectedSize)`를 더한다), `S3PrivateObjectStore`, `ObjectKey`(`aiSample(UUID)`·`rightsEvidence(UUID)`만) | 읽기는 NSU-63의 `read` 하나다(music_upload/06 §8). IAM `s3:GetObject`는 `private/ai-samples/*`에만 준다 |
 | 외부 | `CopyrightRegistry`, `RegistryLookup`(`Found \| NotFound \| Unavailable`), `RegistryRecord`, `RegistrySource`, `DemoCopyrightRegistry`, `RegistryLookupQuota` | §9. `OdcloudCopyrightRegistry`는 NSU-195 |
 | 후속 창구 | `RightsSuspensionRecords` + `NoRightsSuspensionRecords` | NSU-104 전에는 항상 "기록 없음"(04 §2.3) |
 | 기타 | `MusicCopyrightVerificationSource`, `MusicProperties`, `MusicConfig`, `MusicView` | |
 
 - 기존 `music.domain.RightsBasis`(public, NSU-48 `EligibilityFilter`가 쓴다)를 재사용하고 `DEMO_SEED` 값만 더한다(§9). 같은 enum을 새로 만들지 않는다.
+- 곡 표를 바꾸는 SQL은 `MusicTable`에 둔다. AI 등록의 점유·게이트·등록 지연 SQL은 `AudioRegistrationTable`·`RegistrationSendGate`에 둔다(music_upload/06 §3).
 - 하위 패키지를 만들지 않는다. 하위 패키지를 두면 그 안의 타입이 public이어야 해서, 다른 모듈이 `PrivateObjectStore`를 import해 `Scope`를 거치지 않고 저장·삭제할 수 있다.
 - 새 `src/main/java` 파일은 모두 김동엽이 만든다. Lombok 권장 4개를 쓰고 `lombok-style-files.txt`에 더한다.
 
@@ -137,9 +138,11 @@ MusicView view = transactions.write(scope -> {
 | 등록 칸 5개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
 | `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63 |
 | `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103. AI 입력 거절 삭제는 NSU-205 창구 | 모든 "삭제하지 않은 곡" 조건 |
-| `processing_status` | NSU-63. 입력 거절의 `FAILED`는 NSU-205 창구 | 응답 `audioStatus` |
+| `processing_status` | NSU-63 PR-B(`RevisionTransitions`: `ACTIVE`와 입력 거절이 아닌 `FAILED`, music_upload/06). 입력 거절의 `FAILED`는 NSU-205 창구 `AiInputRejections`(music_upload/05) | 응답 `audioStatus` |
 | `deleted_reason` | NSU-205 창구(`AI_INPUT_REJECTED`). 다른 삭제 사유는 그 경로가 더한다 | 업로드 검사 5-1, 곡 목록 표시(NSU-207) |
 | `rights_basis = 'VERIFIED'` | 미래 검사(지금은 없음) | 응답, NSU-48 `EligibilityFilter` |
+
+NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`·`deleted_at`을 읽는다. 이 칸을 지우는 마이그레이션은 뷰 의존성 때문에 실패한다. 이름 변경은 성공하고 뷰도 새 이름을 따라간다([ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md)).
 
 ## 5. 쓰기와 동시성
 
@@ -468,7 +471,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 |---|---|
 | NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸으로 판정해, 어디도 가리키지 않는 키와 삭제한 곡이 가리키는 키(사유와 상관없이 7일 안, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11)를 지운다. 커밋 결과 분류(§6)를 재사용한다 |
 | NSU-104(중단) | §5의 잠금 순서. `suspended_at` 칸은 V19에 있고(NULL이 아니면 중단) 그 칸에 쓰는 기능과 중단 기록 표는 NSU-104가 만든다. NSU-104 전에는 시연 런북의 운영자 SQL이 같은 잠금 순서로 쓴다(NSU-129). `RightsSuspensionRecords`의 빈 구현을 실제 구현으로 바꾼다 |
-| NSU-63(AI 처리) | 인계 포트가 없다. `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 요청하고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본을 읽어 AI에 보내려면 저장소 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한을 더한다. AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다([music_upload/05](05_audio_validation_split_and_ai_rejection.md)) |
+| NSU-63(AI 처리) | music_upload/06이 등록을 맡는다. 인계 포트 없이 `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 보내고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본은 `PrivateObjectStore.read`로 읽고 `private/ai-samples/`의 `GetObject` 권한을 더한다(06 §8). AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다([music_upload/05](05_audio_validation_split_and_ai_rejection.md)) |
 | NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
 | NSU-190(M4A) | ADR 00의 M4A 측정기, `ck_music_audio_revisions_format`에 `'M4A'`를 더하는 마이그레이션, 04 §2.1·§2.2의 M4A 문장 복원을 함께 한다. 서버 협의 013 확정과 AI decoder 변경이 먼저다 |
 | NSU-129(시연 공개) | S3 버킷은 버전 관리를 켜지 않고 만들고, Spring 역할에 `s3:GetBucketVersioning`을 준다(§6 시작 검사). 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터. 그 전에는 업로드 API를 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자. NFC로 맞춰 비교한다)와 `music.registry.provider=DEMO`. 시드 곡 B는 `DEMO_SEED`이고 등록 칸 5개를 비운다(§9). 가상 번호는 1건이고 검사 9가 다른 곡의 같은 번호를 `409`로 막으므로, 리허설마다 새 B를 만든다(NSU-129 결정). 남은 객체: NSU-103 정리 작업 전에는 커밋 결과를 모르는(Unknown) 요청의 원본과 커밋 뒤 삭제에 실패한 객체를 지우는 작업이 없다. 그래서 시연 서버를 초기화할 때 DB와 함께 두 접두어(`private/ai-samples/`, `private/rights-evidence/`)의 객체를 모두 지운다(2026-12-03, 구현 리뷰 질문에 답함) |
