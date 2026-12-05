@@ -41,14 +41,18 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.web.server.context.WebServerInitializedEvent;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -95,12 +99,33 @@ public final class DemoRoundSeed {
         }
         SpringApplication application = new SpringApplication(NsuCapstoneApplication.class);
         application.addInitializers(additions);
+        // 주 웹서버와 actuator 관리 서버가 실제로 연 포트. 둘 다 -1로 막지만, 막지 못했을 때 알아채려고 이벤트로 모은다.
+        List<Integer> openedPorts = new CopyOnWriteArrayList<>();
+        application.addListeners((ApplicationListener<WebServerInitializedEvent>) event -> {
+            int port = event.getWebServer().getPort();
+            if (port > 0) {
+                openedPorts.add(port);
+            }
+        });
         // 서블릿 컨텍스트를 포트 없이 띄우고 Flyway와 예약 작업을 끈다. 이유는 IdentitySeed와 같다.
         try (ConfigurableApplicationContext context = application.run(
                 "--server.port=-1",
                 "--management.server.port=-1",
                 "--spring.flyway.enabled=false",
                 "--app.scheduling.enabled=false")) {
+            if (!openedPorts.isEmpty()) {
+                log.error("HTTP 포트가 열려 있다. 시드는 주 서버와 관리 서버 어느 포트도 열지 않아야 한다");
+                return 4;
+            }
+            log.info("HTTP 포트를 열지 않았다(server.port=-1, management.server.port=-1)");
+            long scheduledTasks = context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+                    .mapToLong(holder -> holder.getScheduledTasks().size())
+                    .sum();
+            if (scheduledTasks > 0) {
+                log.error("예약 작업이 {}개 등록돼 있다. 시드는 어떤 예약 작업도 등록하지 않아야 한다", scheduledTasks);
+                return 5;
+            }
+            log.info("예약 작업을 등록하지 않았다");
             return seed(context, accounts, input);
         }
     }

@@ -607,6 +607,21 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 환경에_서버_포트가_있어도_HTTP_포트를_열지_않고_예약_작업을_등록하지_않는다() throws Exception {
+        SeedRun run = runPiped(
+                fixedClockOptions(SEED_NOW),
+                ACCOUNTS,
+                CONSENTS,
+                Map.of("SERVER_PORT", "0", "MANAGEMENT_SERVER_PORT", "0"));
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        // server.port=-1로 뜨면 Tomcat은 "started on port -1"을 남긴다. 양수 포트가 있으면 실제로 연 것이다
+        assertThat(run.stdout())
+                .contains("HTTP 포트를 열지 않았다", "예약 작업을 등록하지 않았다")
+                .doesNotContainPattern("Tomcat started on ports? [0-9]");
+    }
+
     static Stream<List<String>> refusedConsents() {
         return Stream.of(
                 List.of("아니오", "동의", "동의", "동의"),
