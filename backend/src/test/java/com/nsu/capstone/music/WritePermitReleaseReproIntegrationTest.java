@@ -32,7 +32,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -40,8 +39,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.TestPropertySource;
 
-/** NSU-209 재현. 결함을 고치기 전에는 두 테스트가 모두 실패하므로 환경 변수를 줄 때만 돈다. */
-@EnabledIfEnvironmentVariable(named = "NSU209_REPRO", matches = "true", disabledReason = "NSU-209 재현, 수정 때 켠다")
+/** NSU-209 회귀: 커밋 뒤 삭제 동안의 쓰기 허가와 곡 표 배타 잠금 중의 AI 거절(ADR music_upload/07). */
 @Import(WritePermitReleaseReproIntegrationTest.StoreDouble.class)
 @TestPropertySource(
         properties = {
