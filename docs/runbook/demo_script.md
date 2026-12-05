@@ -12,7 +12,7 @@
 > | NSU-128 | PUBLIC 행사 댓글(3단계). 2026-12-03 `main` 머지(PR #301) |
 > | NSU-89 | 곡 업로드, 등록 정보 제출, 가상 등록부(3·4단계), B의 곡 시드. 2026-12-03 `main` 머지(PR #323) |
 > | NSU-158 | 시연 서버 쓰기 차단 필터. 서버를 외부에 여는 조건이다(2026-12-12부터 공개, [배포 요구사항](./demo_deployment.md) §4). 필터가 배포에 들어가면 아래 계정이 모두 허용 목록에 있어야 한다 |
-> | NSU-129 시드 | 아래 "준비물"의 계정·행사, B의 곡 시드 입력과 실행 |
+> | NSU-129 회차 시드(`DemoRoundSeed`) | 아래 "준비물"의 계정·행사. 실행 순서(회차 시드 → A'·B 본인확인 시드 → B 곡 시드)는 [ADR demo_environment/02](../adr/demo_environment/02_demo_seed.md) §8 |
 
 ## 화면 이슈
 
@@ -35,19 +35,19 @@ NSU-197·198·199 화면은 주소에 담은 ID로 연다. 아래 "준비물"의
 
 ## 준비물
 
-시드가 만들고 출력하는 값이다. B의 곡은 NSU-89의 곡 시드(ADR `music_upload/04` §9)가 넣고, 나머지 시드 설계는 NSU-129에서 따로 정한다. 4단계가 쓰는 B의 곡 ID는 곡 시드가 성공하면 표준출력에 찍는 `musicId=<UUID>` 한 줄이다(같은 §9, 2026-12-03 결정). 콘솔 로그와 섞이므로 `grep '^musicId=' | cut -d= -f2`로 골라 적어 둔다.
+시드가 만들고 출력하는 값이다. 계정·프로필·일정·행사는 회차 시드(`DemoRoundSeed`, [ADR demo_environment/02](../adr/demo_environment/02_demo_seed.md))가 만들고 `artistAId`·`artistAReserveId`·`artistBId`·`eventPartnerId`·`privateEventId`·`publicEventId`를 `키=값` 줄로 출력한다. 출력은 파이프나 파일로 돌리지 않고 화면에서 옮겨 적는다(같은 ADR §3). A'와 B의 본인확인은 `IdentitySeed`가, B의 곡은 NSU-89의 곡 시드(ADR `music_upload/04` §9)가 만든다. 4단계가 쓰는 B의 곡 ID는 곡 시드가 성공하면 표준출력에 찍는 `musicId=<UUID>` 한 줄이다(같은 §9, 2026-12-03 결정). 콘솔 로그와 섞이므로 `grep '^musicId=' | cut -d= -f2`로 골라 적어 둔다.
 
 | 값 | 뜻 |
 |---|---|
 | 아티스트 A | 본인확인 전의 새 계정. 프로필과 일정이 PRIVATE 행사 조건에 맞는다. 리허설마다 새로 만든다 |
 | 아티스트 B | 가상 이름으로 Mock 본인확인한 새 계정. 일치용 곡과 불일치용 곡을 미리 가진다. 두 곡은 서로 다른 MP3 파일이다(같은 파일은 곡 시드가 거절한다). 일치용 곡 제목은 가상 제호와 같게, 불일치용은 글자가 다르게 넣는다(앞뒤 공백, 이어진 공백의 개수, 영문 대소문자만 다르면 일치로 본다. 낱말 사이에 공백을 넣거나 빼면 불일치다. NSU-89 계약 04 §3.2). 리허설마다 새로 만든다 |
-| EVENT_PARTNER | 두 행사의 등록자 |
+| EVENT_PARTNER | 두 행사의 등록자. 회차 사이에 재사용한다 |
 | PRIVATE 행사, PUBLIC 행사 | A의 프로필·일정이 조건에 맞는 행사 |
 | 예비 계정 A' | A와 같은 준비에 Mock 본인확인까지 마친 계정. KCP 창이 열리지 않을 때만 쓴다 |
 
 발표자 준비물:
 
-- 계정 비밀번호: 저장소 밖에 둔다. 이 문서·터미널 기록·화면에 적지 않는다.
+- 계정 비밀번호: 회차 시드에 넣은 값(16자 이상의 무작위 값)이다. 저장소 밖에 둔다. 이 문서·터미널 기록·화면에 적지 않는다.
 - 가상 등록번호: NSU-129 본문의 값. 저장소에는 두지 않는다.
 - 모의 등록증 PNG("시연용" 표시)
 - 3단계 업로드 음원: AI로 만든 시연 음원 MP3 한 곡(56~60초, 10MiB 이하, CBR이거나 Xing 머리말이 있는 파일. [배포 요구사항](./demo_deployment.md) §3.1). B의 두 곡과 다른 곡이라 화면에서 구분된다. 파일은 저장소에 두지 않는다. 업로드 요청은 "직접 작사·작곡·편곡했고 권리를 가졌다"는 선언을 함께 보내는데, 이 음원에는 사실이 아니다. 2026-12-02 사용자 결정(지휘 세션 전달)으로 시연의 A 업로드 장면에서 이 선언을 보낸다(화면(NSU-200)으로 올릴 때도 같다). 2026-12-03 11:47 사용자 결정(지휘 세션 전달)으로 즉시 추천에 나올 곡을 미리 올릴 때도 보낸다([배포 요구사항](./demo_deployment.md) §2.5 A5). 곡과 선언은 시연 DB에 초기화 날짜까지 남는다. 서버를 외부에 열어도 이 방식을 유지한다(2026-12-03 사용자 결정, 팀 의견 12-05). 결정과 비교는 ADR [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#3단계에서-a는-ai-생성-시연-음원을-일반-업로드로-올린다)에 있다.
@@ -63,6 +63,7 @@ NSU-197·198·199 화면은 주소에 담은 ID로 연다. 아래 "준비물"의
 ```bash
 set +x
 read -r -p '시연 서버 주소(https://…): ' BASE
+# 두 행사 ID는 회차 시드가 출력한 privateEventId, publicEventId다.
 read -r -p 'PRIVATE 행사 ID: ' PRIVATE_EVENT_ID
 read -r -p 'PUBLIC 행사 ID: ' PUBLIC_EVENT_ID
 read -r -p 'A의 3단계 업로드 음원 경로: ' A_SONG
@@ -225,7 +226,7 @@ trust "$EP_TOKEN" "$B_ID"   # IDENTITY와 COPYRIGHT(provider DEMO) 한 항목씩
 ```bash
 unset A_TOKEN A_ID # 로그인이 실패해도 A의 값이 남지 않게 먼저 지운다
 read -r -p "A' 이메일: " A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
-echo "$A_ID"       # 시드가 출력한 A'의 ID여야 한다. 비어 있으면 다음 단계를 하지 않는다
+echo "$A_ID"       # 회차 시드가 출력한 artistAReserveId여야 한다. 비어 있으면 다음 단계를 하지 않는다
 ```
 
 ## 이 대본이 검증하지 않는 것

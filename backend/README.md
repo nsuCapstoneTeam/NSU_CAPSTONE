@@ -208,6 +208,25 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
 - 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
 
+### 시연 회차 시드
+
+리허설과 시연의 회차마다 아티스트 A·예비 A'·B, EVENT_PARTNER, PRIVATE·PUBLIC 행사를 한 번에 만든다. 설계와 고정 값은 [ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md)에 있다.
+
+```bash
+java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
+  -cp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+  org.springframework.boot.loader.launch.PropertiesLauncher
+# A, A', B, EVENT_PARTNER 순서로 이메일과 비밀번호를 묻는다(비밀번호는 화면에 보이지 않는다)
+```
+
+- 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
+- 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하다.
+- 터미널에서 직접 입력할 때는 출력을 파이프나 파일로 돌리지 않는다. 돌리면 비밀번호를 가릴 수 없어 시드가 아무것도 읽지 않고 거절한다. 성공하면 화면의 `키=값` 6줄을 옮겨 적는다.
+- `ssh`는 `-t`, `docker exec`는 `-it`로 실행한다. 터미널 없이 직접 치면 비밀번호가 화면에 보인다.
+- 모두 만들거나 하나도 만들지 않는다. 성공하면 `artistAId=`, `artistAReserveId=`, `artistBId=`, `eventPartnerId=`, `privateEventId=`, `publicEventId=` 6줄을 표준출력에 찍는다.
+- 종료 코드: `0` 모두 만듦, `2` 입력 8줄을 받지 못했거나 이메일·비밀번호 규칙 오류, 터미널에서 출력을 돌림, `3` 이미 쓴 이메일·EVENT_PARTNER 계정 불일치·저장 거절(남는 것 없음), `4` HTTP 포트가 열림, `5` 예약 작업이 등록됨.
+- 이어서 A'와 B에 Mock 본인확인 시드를, B에 곡 시드를 실행한다(ADR §8).
+
 ## 추천 AI 검색 설정 (NSU-63)
 
 행사 추천 생성(`POST /api/v1/events/{eventId}/recommendations`)이 부르는 AI 서버 주소다. 기본값이 없어서, 추천 API를 쓰지 않는 로컬 실행에서도 값을 넣어야 앱이 뜬다.
