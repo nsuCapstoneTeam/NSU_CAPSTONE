@@ -233,7 +233,7 @@ java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
 
 연결이 끊겨 시드의 결과를 못 봤으면 저장됐는지를 먼저 읽어 확인한다([ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md) §8). 아래의 `login`·`api`는 [시연 대본](../docs/runbook/demo_script.md) 0단계의 함수다.
 
-1. 회차 시드: A로 로그인해 본다. 로그인되면 저장된 것이다. 계정 ID는 각 계정 로그인의 `USER_ID`다. 행사 ID는 EVENT_PARTNER의 내 행사 목록에서 이름이 `[시연] 비공개 캠퍼스 공연`, `[시연] 공개 캠퍼스 공연`인 행사 가운데 `createdAt`이 가장 늦은 것이다.
+1. 회차 시드: A로 로그인해 본다. 로그인되면 저장된 것이다. 계정 ID는 각 계정 로그인의 `USER_ID`다. 행사 ID는 EVENT_PARTNER의 내 행사 목록에서 이름이 `[시연] 비공개 캠퍼스 공연`, `[시연] 공개 캠퍼스 공연`인 행사 가운데 `createdAt`이 가장 늦은 것이다. 다음 회차를 만들기 전에 확인한다.
 
    ```bash
    api "$TOKEN" "$BASE/api/v1/me/events?period=UPCOMING&size=100"   # EVENT_PARTNER로 로그인한 뒤
