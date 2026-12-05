@@ -119,11 +119,9 @@ public abstract class EventIntegrationTestBase {
     @BeforeEach
     void setUp() {
         clock.set(NOW);
-        // 계정별 요청 한도 키가 다른 테스트로 넘어가지 않게 지운다
-        Set<String> limitKeys = requestLimitRedis.keys("user-request-limit:*");
-        if (limitKeys != null && !limitKeys.isEmpty()) {
-            requestLimitRedis.delete(limitKeys);
-        }
+        // 계정별 요청 한도 키와 추천 생성 잠금이 다른 테스트로 넘어가지 않게 지운다
+        deleteRedisKeys("user-request-limit:*");
+        deleteRedisKeys("recommendation-lock:*");
         // 추천 결과가 events와 users를 참조하므로 먼저 지운다(곡 행, 머리 행 순서)
         jdbcTemplate.update("DELETE FROM recommendation_result_items");
         jdbcTemplate.update("DELETE FROM recommendation_results");
@@ -139,6 +137,13 @@ public abstract class EventIntegrationTestBase {
         jdbcTemplate.update("DELETE FROM artist_schedules");
         userRepository.deleteAll();
         partner = newUser(UserRole.EVENT_PARTNER, "partner@example.com");
+    }
+
+    private void deleteRedisKeys(String pattern) {
+        Set<String> keys = requestLimitRedis.keys(pattern);
+        if (keys != null && !keys.isEmpty()) {
+            requestLimitRedis.delete(keys);
+        }
     }
 
     protected User newUser(UserRole role, String email) {

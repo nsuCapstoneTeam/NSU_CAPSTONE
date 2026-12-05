@@ -105,6 +105,118 @@ class MusicConfigTest {
     }
 
     @Test
+    void AI_거절_곡의_자동_삭제는_기본으로_꺼져_있고_거절_기간은_7일이다() throws Exception {
+        releaseRunner()
+                .run(context -> assertThat(
+                                context.getBean(MusicProperties.class).aiRejection())
+                        .isEqualTo(new MusicProperties.AiRejection(false, Duration.ofDays(7))));
+    }
+
+    /** 단위를 빠뜨린 값({@code 7}은 7ms)이면 AI가 거절한 파일의 재업로드를 막지 못한다(ADR music_upload/05 §7). */
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "-PT1S", "7", "PT0.0000001S", "PT23H59M59S"})
+    void AI_거절_기간이_1일보다_짧으면_뜨지_않는다(String period) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.period=" + period)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-rejection.period"));
+    }
+
+    /** 아주 큰 값은 업로드의 거절 기록 조회가 DB interval로 바꾸지 못한다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"P30DT1S", "P200000000D"})
+    void AI_거절_기간이_30일보다_길면_뜨지_않는다(String period) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.period=" + period)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-rejection.period"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"P1D", "P30D"})
+    void AI_거절_기간이_1일과_30일이면_뜬다(String period) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.period=" + period)
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    /** 저장소를 꺼 두면 버킷이 영구 삭제하는지 검사하지 않는다(ADR music_upload/05 §12). */
+    @Test
+    void AI_거절_곡의_자동_삭제를_켜고_저장소를_끄면_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.ai-rejection.delete-enabled=true")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-rejection.delete-enabled")
+                        .hasMessageContaining("music.storage.enabled"));
+    }
+
+    /** 길이 설정만 넓히면 Spring이 받은 곡을 AI가 거절해 원본과 권리 서류가 지워진다(ADR music_upload/05 §3·§12). */
+    @Test
+    void AI_거절_곡의_자동_삭제를_켜고_길이_하한이_56초보다_짧으면_뜨지_않는다() throws Exception {
+        autoDeleteRunner()
+                .withPropertyValues("music.audio.min-duration=PT56S")
+                .run(context -> assertThat(context).hasNotFailed());
+        autoDeleteRunner()
+                .withPropertyValues("music.audio.min-duration=PT55S")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("music.ai-rejection.delete-enabled")
+                        .hasMessageContaining("music.audio.min-duration"));
+    }
+
+    @Test
+    void AI_거절_곡의_자동_삭제를_켜고_길이_상한이_60초보다_길면_뜨지_않는다() throws Exception {
+        autoDeleteRunner()
+                .withPropertyValues("music.audio.max-duration=PT60S")
+                .run(context -> assertThat(context).hasNotFailed());
+        autoDeleteRunner()
+                .withPropertyValues("music.audio.max-duration=PT61S")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("music.ai-rejection.delete-enabled")
+                        .hasMessageContaining("music.audio.max-duration"));
+    }
+
+    /** 하한이 상한보다 길면 모든 업로드가 길이 검사에서 거절된다. */
+    @Test
+    void 길이_하한이_상한보다_길면_뜨지_않고_같으면_뜬다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.audio.min-duration=PT58S", "music.audio.max-duration=PT58S")
+                .run(context -> assertThat(context).hasNotFailed());
+        releaseRunner()
+                .withPropertyValues("music.audio.min-duration=PT60S", "music.audio.max-duration=PT56S")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("music.audio.min-duration")
+                        .hasMessageContaining("music.audio.max-duration"));
+    }
+
+    @Test
+    void AI_거절_곡의_자동_삭제를_끄면_길이_설정이_AI_범위_밖이어도_뜬다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.audio.min-duration=PT55S", "music.audio.max-duration=PT61S")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
     void 파싱_자리가_0이면_뜨지_않는다() throws Exception {
         releaseRunner()
                 .withPropertyValues("music.parse-slots=0")
@@ -281,6 +393,15 @@ class MusicConfigTest {
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
                 .withBean(AppEnvironment.class, () -> AppEnvironment.DEMO);
+    }
+
+    /** 출시 기본값에 AI 거절 곡의 자동 삭제를 켠 설정. 자동 삭제는 저장소를 켜야 한다. */
+    private static ApplicationContextRunner autoDeleteRunner() throws IOException {
+        return releaseRunner()
+                .withPropertyValues(
+                        "music.ai-rejection.delete-enabled=true",
+                        "music.storage.enabled=true",
+                        "music.storage.bucket=nsu205-test");
     }
 
     /** 설정 파일의 출시 기본값 그대로. */

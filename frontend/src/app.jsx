@@ -8,7 +8,7 @@ import { pageOf, pathOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
 import './app.css';
 import useAuthSession from './features/auth/use-auth-session.js';
-import { authSession, pageAfterLogin } from './features/auth/auth-session.js';
+import { authSession, pageAfterLogin, profileForSession, quickLoginUserId } from './features/auth/auth-session.js';
 
 import Icon from './components/common/icon.jsx';
 import MainNav from './components/common/main-nav.jsx';
@@ -74,7 +74,8 @@ export default function App() {
     'light',
     (v) => ['light', 'dark'].includes(v),
   );
-  const [profile, setProfile, profileError] = useStoredState(
+  // 체험 프로필 저장값. 만든 계정의 userId를 함께 둠 (ADR demo_environment/00 §8)
+  const [storedProfile, setStoredProfile, profileError] = useStoredState(
     'hm-mvp-profile-v1',
     INITIAL_PROFILE,
     profileValue,
@@ -82,6 +83,17 @@ export default function App() {
   // 로그인 세션 (NSU-94): 토큰 보관·만료·역할 이름은 auth-session.js가 맡음
   const { session, login, logout: endSession, startDemo, cancelPendingLogin, storageError: sessionError } =
     useAuthSession();
+  // 화면에 넘기는 프로필: 저장값이 지금 계정 것일 때만 저장값, 아니면 초기값.
+  // 같은 브라우저에서 다음 계정이 앞 사람의 이름·프로필을 보지 않게 함
+  const profile = profileForSession(session, storedProfile, INITIAL_PROFILE);
+  // 마이페이지에서 프로필을 고침: 지금 보이는 프로필을 바탕으로 고치고 지금 계정의 userId를 붙여 저장
+  function setProfile(next) {
+    return setStoredProfile((current) => {
+      const shown = profileForSession(session, current, INITIAL_PROFILE);
+      const value = typeof next === 'function' ? next(shown) : next;
+      return { ...value, userId: session?.userId };
+    });
+  }
   const [posts, setPosts, postsError] = useStoredState(
     'hm-mvp-posts-v1',
     INITIAL_POSTS,
@@ -191,11 +203,11 @@ export default function App() {
   // 로그인을 마친 뒤: 프로필에 이름·역할 반영 → 돌아갈 화면(없으면 마이페이지)으로 이동
   // roleChanged: 로그인한 화면과 계정 역할이 달라 계정 역할로 들어감 (NSU-94 결정 2026-10-08)
   function finishLogin(nextSession, { roleChanged = false } = {}) {
-    setProfile((current) => ({
-      ...current,
-      name: nextSession.name || current.name,
-      role: nextSession.role,
-    }));
+    // 같은 계정이면 저장한 프로필을 이어 쓰고, 다른 계정이면 그 계정의 초기 프로필로 시작
+    setStoredProfile((current) => {
+      const shown = profileForSession(nextSession, current, INITIAL_PROFILE);
+      return { ...shown, name: nextSession.name || shown.name, role: nextSession.role, userId: nextSession.userId };
+    });
     navigate(pageAfterLogin(returnTo, nextSession.role), { replace: true });
     // 환영 알림은 띄우지 않음. 로그인한 화면과 계정 역할이 다를 때만 어느 역할로 들어갔는지 알림
     if (roleChanged) {
@@ -205,23 +217,27 @@ export default function App() {
   }
   // 이메일 로그인 (로그인 화면의 폼). 실패하면 오류를 던져 폼이 문구를 보여 줌
   async function loginWithEmail(email, password, roleHint) {
-    const result = await login(email, password, { roleHint, profile });
+    // 표시 이름은 저장값이 이 계정 것일 때만 씀 (auth-session.js displayName)
+    const result = await login(email, password, { roleHint, profile: storedProfile });
     finishLogin(result.session, { roleChanged: result.roleChanged });
   }
-  // 개발용 빠른 로그인 (체험 모드에서만)
+  // 개발용 빠른 로그인 (체험 모드에서만). 역할별 고정 userId라 앞 계정의 프로필이 나오지 않음
   function quickLogin(next) {
-    if (startDemo(next)) finishLogin(next);
+    const demo = { ...next, userId: quickLoginUserId(next.role) };
+    if (startDemo(demo)) finishLogin(demo);
   }
   // 가입 성공: 프로필이 새 계정 값으로 바뀌므로 예전 로그인을 같이 끝냄.
   // (세션과 프로필이 다른 계정을 가리키지 않게. 가입 화면은 프로필만 바꾸고 가입 완료 화면으로 감)
+  // 가입 화면은 앞 프로필을 이어받지 않고 초기값에서 만든 프로필(가입 응답의 userId 포함)을 넘김
   function profileAfterSignUp(next) {
     endSession();
-    setProfile(next);
+    setStoredProfile(next);
   }
   // 가입 완료 → '프로필 채우러 가기': 새 계정으로 시작
   // 체험 모드는 바로 시작, 서버 모드는 가입한 이메일로 로그인해야 토큰을 받으므로 로그인 화면으로
   function startAfterSignUp() {
-    const next = { role: profile.role, name: profile.name };
+    // 가입 직후라 세션이 없으므로 저장값(방금 가입한 계정)을 씀
+    const next = { role: storedProfile.role, name: storedProfile.name, userId: storedProfile.userId };
     if (startDemo(next)) {
       finishLogin(next);
       return;
@@ -424,7 +440,6 @@ export default function App() {
             {/* 역할별 회원가입 → 가입 완료 */}
             {page === 'artist-signup' && (
               <ArtistSignUp
-                profile={profile}
                 setProfile={profileAfterSignUp}
                 notify={setNotice}
                 navigate={navigate}
@@ -432,7 +447,6 @@ export default function App() {
             )}{' '}
             {page === 'organizer-signup' && (
               <OrganizerSignUp
-                profile={profile}
                 setProfile={profileAfterSignUp}
                 notify={setNotice}
                 navigate={navigate}
@@ -440,7 +454,7 @@ export default function App() {
             )}{' '}
             {page === 'signup-complete' && (
               <SignUpComplete
-                profile={profile}
+                profile={storedProfile}
                 onStart={startAfterSignUp}
                 navigate={navigate}
               />
