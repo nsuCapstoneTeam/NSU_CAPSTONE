@@ -114,6 +114,8 @@ public final class DemoRoundSeed {
     }
 
     private static Round createRound(ApplicationContext context, Accounts accounts, SignupTermsConsent consent) {
+        // 첫 문장이다. 정지·탈퇴 트랜잭션이 계정 행을 잡고 있어도 3초만 기다린다(§4)
+        context.getBean(JdbcClient.class).sql("SET LOCAL lock_timeout = '3s'").update();
         // 저장 전 확인은 같은 트랜잭션에서 첫 쓰기 전에 한다(§4)
         for (Login artist : List.of(accounts.artistA(), accounts.reserve(), accounts.artistB())) {
             if (findUserId(context, artist).isPresent()) {

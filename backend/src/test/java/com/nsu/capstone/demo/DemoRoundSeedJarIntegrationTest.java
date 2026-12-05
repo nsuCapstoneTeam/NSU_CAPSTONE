@@ -19,6 +19,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -324,6 +325,26 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertOnlyExistingUsers(2);
     }
 
+    @Test
+    void 잠금이_풀리지_않으면_기다림을_포기하고_0이_아닌_코드로_끝나며_아무것도_남지_않는다() throws Exception {
+        User partner = existingAccount(UserRole.EVENT_PARTNER, ACCOUNTS.get(7));
+
+        try (Connection suspending = uncommittedSuspension(partner.getId())) {
+            CompletableFuture<SeedRun> running = seedInBackground();
+            awaitLockWait(running);
+            long waitingSince = System.nanoTime();
+            while (lockWaiters() > 0) {
+                Thread.sleep(20);
+            }
+
+            // 서버 설정의 statement_timeout(10초)이 아니라 lock_timeout(3초)에서 끊긴다
+            assertThat(Duration.ofNanos(System.nanoTime() - waitingSince)).isLessThan(Duration.ofSeconds(7));
+            SeedRun run = running.get(120, TimeUnit.SECONDS);
+            assertThat(run.exitCode()).as(run.output()).isNotZero();
+        }
+        assertOnlyExistingUsers(2);
+    }
+
     /** 계정을 SUSPENDED로 바꾸고 커밋하지 않은 연결. 닫으면 커밋하지 않은 변경은 버려진다. */
     private Connection uncommittedSuspension(UUID userId) throws SQLException {
         Connection connection = DriverManager.getConnection(
@@ -349,13 +370,17 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
     private void awaitLockWait(Future<?> running) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
-        while (count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE'")
-                == 0) {
+        while (lockWaiters() == 0) {
             assertThat(running.isDone() || System.nanoTime() > deadline)
                     .as("시드가 계정 행의 잠금을 기다리지 않았다")
                     .isFalse();
             Thread.sleep(20);
         }
+    }
+
+    /** {@code FOR SHARE} 잠금을 기다리는 연결 수 */
+    private int lockWaiters() {
+        return count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE'");
     }
 
     /** 시드의 EVENT_PARTNER 이메일에 그 비밀번호로 로그인되는 계정을 미리 만든다. */
