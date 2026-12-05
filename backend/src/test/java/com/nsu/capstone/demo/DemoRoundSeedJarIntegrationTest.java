@@ -14,6 +14,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -22,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -301,6 +307,55 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
         assertOnlyExistingUsers(2);
+    }
+
+    @Test
+    void EVENT_PARTNER를_정지하는_트랜잭션과_겹치면_그_커밋을_기다렸다가_종료_코드_3이고_아무것도_남지_않는다() throws Exception {
+        User partner = existingAccount(UserRole.EVENT_PARTNER, ACCOUNTS.get(7));
+
+        try (Connection suspending = uncommittedSuspension(partner.getId())) {
+            CompletableFuture<SeedRun> running = seedInBackground();
+            awaitLockWait(running);
+            suspending.commit();
+
+            SeedRun run = running.get(120, TimeUnit.SECONDS);
+            assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
+        }
+        assertOnlyExistingUsers(2);
+    }
+
+    /** 계정을 SUSPENDED로 바꾸고 커밋하지 않은 연결. 닫으면 커밋하지 않은 변경은 버려진다. */
+    private Connection uncommittedSuspension(UUID userId) throws SQLException {
+        Connection connection = DriverManager.getConnection(
+                database.getJdbcUrl(), database.getUsername(), database.getPassword());
+        connection.setAutoCommit(false);
+        try (PreparedStatement suspend =
+                connection.prepareStatement("UPDATE users SET status = 'SUSPENDED' WHERE id = ?")) {
+            suspend.setObject(1, userId);
+            assertThat(suspend.executeUpdate()).isOne();
+        }
+        return connection;
+    }
+
+    private CompletableFuture<SeedRun> seedInBackground() {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return seed(ACCOUNTS, CONSENTS);
+            } catch (IOException | InterruptedException failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+    }
+
+    private void awaitLockWait(Future<?> running) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+        while (count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE'")
+                == 0) {
+            assertThat(running.isDone() || System.nanoTime() > deadline)
+                    .as("시드가 계정 행의 잠금을 기다리지 않았다")
+                    .isFalse();
+            Thread.sleep(20);
+        }
     }
 
     /** 시드의 EVENT_PARTNER 이메일에 그 비밀번호로 로그인되는 계정을 미리 만든다. */
