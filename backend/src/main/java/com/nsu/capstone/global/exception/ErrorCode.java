@@ -111,6 +111,7 @@ public enum ErrorCode {
             "RECOMMENDATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 추천을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."),
     RECOMMENDATION_TIMEOUT(
             "RECOMMENDATION_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "추천을 만드는 데 시간이 너무 오래 걸렸습니다. 잠시 후 다시 시도해 주세요."),
+    RECOMMENDATION_IN_PROGRESS("RECOMMENDATION_IN_PROGRESS", HttpStatus.CONFLICT, "추천을 만들고 있습니다. 끝난 뒤 다시 시도해 주세요."),
     // 요청 본문 크기 상한(API 00 §12). RFC 9110 이름인 CONTENT_TOO_LARGE를 쓴다(PAYLOAD_TOO_LARGE는 옛 이름)
     REQUEST_BODY_TOO_LARGE("REQUEST_BODY_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 허용 크기를 넘었습니다."),
     // 곡 업로드와 저작권 등록 정보 제출(API 04 §4)
