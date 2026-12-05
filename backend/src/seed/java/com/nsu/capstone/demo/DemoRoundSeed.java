@@ -248,6 +248,10 @@ public final class DemoRoundSeed {
         if (password.codePointCount(0, password.length()) < 16) {
             throw new InputRejected("비밀번호가 16자보다 짧다. 자리: " + slot);
         }
+        // BCrypt가 받는 상한이다. 넘으면 앱을 띄운 뒤 해시에서 실패하므로 입력에서 거절한다(§3)
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new InputRejected("비밀번호가 UTF-8 72바이트를 넘는다. 자리: " + slot);
+        }
         return new Login(slot, email, password);
     }
 
