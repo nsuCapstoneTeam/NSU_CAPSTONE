@@ -7,24 +7,34 @@ import {
   SignupMissingCard,
 } from '../components/signup-fields.jsx';
 import { focusSignupField } from '../components/focus-signup-field.js';
-import { AUTH_API_MODE, DEMO_TAKEN_EMAIL, authApi, messageFor } from '../api/auth-api.js';
+import { AUTH_API_MODE, DEMO_TAKEN_EMAIL, REQUIRED_TERM_VERSIONS, authApi, messageFor } from '../api/auth-api.js';
 import {
   OTP_TTL_SECONDS,
   PASSWORD_MIN,
   RESEND_COOLDOWN_SECONDS,
+  applyVerification,
+  emptyTerms,
   isOAuth,
   isValidEmail,
   isValidPhone,
+  isVerifiedFor,
   missingItems,
   phoneDigits,
+  uncheckedTerms,
 } from '../signup-rules.js';
+import { SIGNUP_TERMS } from '../signup-terms.js';
 import './sign-up-pages.css';
 import './sign-up-design.css';
 import './sign-up-flow.css';
 
 // 공통 회원가입 화면 (NSU-38 아티스트 → 다음에 NSU-67 행사 관계자도 사용)
-// 역할(role)만 바꿔 같은 화면을 다시 씁니다. 가입 방법 → 계정 정보 → 휴대폰 → 약관 순서로 진행합니다.
-// 가입 요청 순서: 약관 동의 → 생년월일로 만 18세 확인 → 가입 (백엔드 가입 세션에 차례로 기록)
+// 역할(role)만 바꿔 같은 화면을 다시 씁니다. 가입 방법 → 계정 정보·약관 → 인증 → 생년월일 순서로 진행합니다.
+// 가입 계약(docs/api/signup-terms-and-send-limits.md, ADR demo_environment/00 §1, NSU-211)
+// - 필수 약관 4종은 "인증 시작하기" 앞에서 하나씩 동의하고, 가입 세션을 만들 때 agreements로 보냄 (약관 PUT 없음)
+// - 요청 중에는 가입 방법~"이메일·휴대폰 바꾸기"를 잠그고, 세션이 있는 동안 약관 체크를 잠금
+// - 인증 완료는 확인한 세션 id로 저장해, 옛 세션의 늦은 응답이 지금 화면을 바꾸지 않게 함
+// - 가입 화면을 벗어난 뒤 온 응답은 notify·onComplete를 부르지 않음
+// 가입 요청 순서: 생년월일로 만 18세 확인 → 가입 (백엔드 가입 세션에 차례로 기록)
 
 // 역할별 문구
 const ROLE_TEXT = {
@@ -58,7 +68,7 @@ const EMPTY_FORM = {
   password: '',
   passwordConfirm: '',
   birthDate: '',
-  terms: { service: false, privacy: false },
+  terms: emptyTerms(),
 };
 
 const isDemo = AUTH_API_MODE === 'demo';
@@ -73,9 +83,29 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
   // 간편가입으로 받아온 정보 { provider, email, emailVerified }
   const [oauth, setOauth] = useState(null);
   // 가입 세션 ID: 백엔드가 '이 사람의 가입 진행'을 기억하는 번호 (만들기 전엔 null)
+  // sessionRef: 늦게 온 응답이 지금 세션 것인지 비교할 때 쓰는 최신 값
   const [sessionId, setSessionId] = useState(null);
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [phoneVerified, setPhoneVerified] = useState(false);
+  const sessionRef = useRef(null);
+  // 인증을 마친 세션 id (참·거짓이 아니라 세션 id로 저장. 지금 세션과 같을 때만 '인증 완료')
+  const [emailVerifiedFor, setEmailVerifiedFor] = useState(null);
+  const [phoneVerifiedFor, setPhoneVerifiedFor] = useState(null);
+  const emailVerified = isVerifiedFor(emailVerifiedFor, sessionId);
+  const phoneVerified = isVerifiedFor(phoneVerifiedFor, sessionId);
+  // 화면이 떠 있는지: 가입 화면을 벗어난 뒤 온 응답은 알림·가입 완료를 부르지 않음
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const safeNotify = (message) => {
+    if (mounted.current) notify(message);
+  };
+  function changeSession(next) {
+    sessionRef.current = next;
+    setSessionId(next);
+  }
   // 서버 응답을 기다리는 중인 일 ('oauth' | 'session' | '')
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -110,9 +140,9 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
     setMethod(next);
     setForm(EMPTY_FORM);
     setOauth(null);
-    setSessionId(null);
-    setEmailVerified(false);
-    setPhoneVerified(false);
+    changeSession(null);
+    setEmailVerifiedFor(null);
+    setPhoneVerifiedFor(null);
     setError('');
     setSubmitError('');
     setEmailTaken(false);
@@ -133,9 +163,15 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
     }
   }
 
-  // 인증 시작: 이메일·휴대폰으로 가입 세션을 만든 뒤 인증 칸을 보여 줌
+  // 인증 시작: 약관 4종 동의를 확인하고, 이메일·휴대폰·동의로 가입 세션을 만든 뒤 인증 칸을 보여 줌
   async function startVerification() {
     setError('');
+    const unchecked = uncheckedTerms(form.terms);
+    if (unchecked.length) {
+      setError('인증을 시작하기 전에 필수 약관 4가지에 모두 동의해 주세요.');
+      document.getElementById(`signup-terms-${unchecked[0]}`)?.focus();
+      return;
+    }
     if (!isValidEmail(form.email)) {
       setError('이메일 주소 형식을 확인해 주세요.');
       document.getElementById('signup-email')?.focus();
@@ -151,13 +187,14 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
       const { signupSessionId } = await authApi.createSession(role, {
         email: form.email.trim(),
         phone: phoneDigits(form.phone),
+        agreements: REQUIRED_TERM_VERSIONS,
         // 간편가입에서 받은 인증된 이메일은 다시 인증하지 않음 (데모 모드만 사용)
         emailVerified: oauthVerified,
       });
-      setSessionId(signupSessionId);
-      setEmailVerified(oauthVerified);
-      setPhoneVerified(false);
-      notify(oauthVerified ? '휴대폰 인증을 진행해 주세요.' : '이메일과 휴대폰 인증을 진행해 주세요.');
+      changeSession(signupSessionId);
+      setEmailVerifiedFor(oauthVerified ? signupSessionId : null);
+      setPhoneVerifiedFor(null);
+      safeNotify(oauthVerified ? '휴대폰 인증을 진행해 주세요.' : '이메일과 휴대폰 인증을 진행해 주세요.');
     } catch (e) {
       setError(messageFor(e));
     } finally {
@@ -165,11 +202,11 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
     }
   }
 
-  // 이메일·휴대폰을 바꾸려면 세션을 버리고 인증을 처음부터
+  // 이메일·휴대폰을 바꾸려면 세션을 버리고 인증을 처음부터 (약관 체크는 남기고 잠금만 풂)
   function resetSession() {
-    setSessionId(null);
-    setEmailVerified(false);
-    setPhoneVerified(false);
+    changeSession(null);
+    setEmailVerifiedFor(null);
+    setPhoneVerifiedFor(null);
     setEmailTaken(false);
     setSubmitError('');
     document.getElementById('signup-email')?.focus();
@@ -190,11 +227,11 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
     setMissingOpen(false);
     setBusy('submit');
     try {
-      // 하나라도 실패하면 아래 줄은 실행되지 않고 catch로 감
-      await authApi.agreeTerms(role, sessionId);
+      // 하나라도 실패하면 아래 줄은 실행되지 않고 catch로 감 (약관 동의는 세션을 만들 때 이미 보냄)
       await authApi.confirmAdult(role, sessionId, form.birthDate);
       const user = await authApi.signUp(role, sessionId, method === 'email' ? form.password : null);
-      onComplete(user);
+      // 가입 화면을 벗어났으면 지금 로그인과 프로필을 건드리지 않음 (계정은 서버에 만들어졌으니 그 이메일로 로그인)
+      if (mounted.current) onComplete(user);
     } catch (e) {
       setSubmitError(messageFor(e));
       if (e.code === 'EMAIL_ALREADY_EXISTS') setEmailTaken(true);
@@ -229,6 +266,8 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
           </p>
         )}
 
+        {/* 요청을 기다리는 동안 가입 방법~"이메일·휴대폰 바꾸기"를 한꺼번에 잠금 (응답 전에 값이 바뀌지 않게) */}
+        <fieldset className="signup-lock" disabled={busy !== ''}>
         {/* 01. 가입 방법 */}
         <div className="signup-section">
           <span className="signup-step">01</span>
@@ -335,6 +374,34 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
                   </div>
                 )}
 
+                {/* 필수 약관 4종: "인증 시작하기" 전에 하나씩 동의. 세션이 있는 동안은 잠금 (서버에 남는 동의와 맞게) */}
+                <div className="signup-consent" role="group" aria-labelledby="signup-terms-title">
+                  <p id="signup-terms-title" className="signup-consent-title">
+                    필수 약관 동의
+                    <small>인증을 시작하기 전에 4가지 모두 동의해 주세요.</small>
+                  </p>
+                  {SIGNUP_TERMS.map((term) => (
+                    <div key={term.id} className="signup-term">
+                      <label>
+                        <input
+                          id={`signup-terms-${term.id}`}
+                          type="checkbox"
+                          required
+                          checked={form.terms[term.id]}
+                          disabled={Boolean(sessionId)}
+                          onChange={(e) => update('terms', { ...form.terms, [term.id]: e.target.checked })}
+                          aria-invalid={invalid(`signup-terms-${term.id}`)}
+                        />{' '}
+                        {term.label}
+                      </label>
+                      <details className="signup-terms">
+                        <summary>{term.name} 보기</summary>
+                        <TermBody body={term.body} />
+                      </details>
+                    </div>
+                  ))}
+                </div>
+
                 {/* 인증 시작 버튼 ↔ 진행 중이면 '바꾸기' */}
                 {sessionId ? (
                   <p className="signup-session-row">
@@ -355,7 +422,12 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
                 )}
               </>
             )}
+          </>
+        )}
+        </fieldset>
 
+        {chosen && (
+          <>
             {/* 오류 안내 (서버 오류 코드를 한국어로 바꾼 문구) */}
             {error && (
               <p className="signup-flow-error error" role="alert">
@@ -376,16 +448,21 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
                     </p>
                   </div>
                 </div>
+                {/* key={sessionId}: 세션마다 새로 그려 입력한 번호·타이머·진행 상태를 넘기지 않음.
+                    setVerified는 이 칸을 만든 세션(sessionId)일 때만 반영하고, 사라진 칸의 늦은 알림은 칸이 스스로 버림 */}
                 {!oauthVerified && (
                   <CodeVerification
+                    key={`email-${sessionId}`}
                     kind="email"
                     id="signup-email-verify"
                     value={form.email}
                     onValueChange={() => {}}
                     locked
                     verified={emailVerified}
-                    setVerified={setEmailVerified}
-                    notify={notify}
+                    setVerified={(ok) =>
+                      setEmailVerifiedFor((v) => applyVerification(v, sessionId, sessionRef.current, ok))
+                    }
+                    notify={safeNotify}
                     onSend={() => authApi.sendEmailCode(role, sessionId)}
                     onConfirm={(code) => authApi.confirmEmailCode(role, sessionId, code)}
                     ttlSeconds={OTP_TTL_SECONDS}
@@ -394,14 +471,17 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
                   />
                 )}
                 <CodeVerification
+                  key={`phone-${sessionId}`}
                   kind="phone"
                   id="signup-phone-verify"
                   value={form.phone}
                   onValueChange={() => {}}
                   locked
                   verified={phoneVerified}
-                  setVerified={setPhoneVerified}
-                  notify={notify}
+                  setVerified={(ok) =>
+                    setPhoneVerifiedFor((v) => applyVerification(v, sessionId, sessionRef.current, ok))
+                  }
+                  notify={safeNotify}
                   onSend={() => authApi.sendPhoneCode(role, sessionId)}
                   onConfirm={(code) => authApi.confirmPhoneCode(role, sessionId, code)}
                   ttlSeconds={OTP_TTL_SECONDS}
@@ -411,11 +491,11 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
               </>
             )}
 
-            {/* 04. 생년월일·약관 (AUTH-006: 만 18세 이상, 이용약관·개인정보처리방침 동의) */}
+            {/* 04. 생년월일 (AUTH-006: 만 18세 이상). 약관은 02에서 이미 동의함 */}
             <div className="signup-section">
               <span className="signup-step">{sessionId ? '04' : '03'}</span>
               <div>
-                <h2>생년월일·약관 동의</h2>
+                <h2>생년월일</h2>
                 <p>만 18세 이상만 가입할 수 있어요.</p>
               </div>
             </div>
@@ -433,51 +513,6 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
               />
               <small id="signup-birth-hint">만 18세 이상인지 확인하는 데만 써요.</small>
             </label>
-            <div className="signup-consent">
-              {/* 전체 동의: 필수 약관 두 항목을 한 번에 체크·해제 */}
-              <label className="signup-consent-all">
-                <input
-                  id="signup-terms-all"
-                  type="checkbox"
-                  checked={form.terms.service && form.terms.privacy}
-                  onChange={(e) => update('terms', { service: e.target.checked, privacy: e.target.checked })}
-                />{' '}
-                약관 전체 동의
-              </label>
-              <label>
-                <input
-                  id="signup-terms-service"
-                  type="checkbox"
-                  required
-                  checked={form.terms.service}
-                  onChange={(e) => update('terms', { ...form.terms, service: e.target.checked })}
-                  aria-invalid={invalid('signup-terms-service')}
-                />{' '}
-                [필수] 서비스 이용약관에 동의합니다.
-              </label>
-              <details className="signup-terms">
-                <summary>서비스 이용약관 보기</summary>
-                <p>정식 이용약관은 확정 후 연결됩니다. (팀 확정 필요)</p>
-              </details>
-              <label>
-                <input
-                  id="signup-terms-privacy"
-                  type="checkbox"
-                  required
-                  checked={form.terms.privacy}
-                  onChange={(e) => update('terms', { ...form.terms, privacy: e.target.checked })}
-                  aria-invalid={invalid('signup-terms-privacy')}
-                />{' '}
-                [필수] 개인정보 수집·이용에 동의합니다.
-              </label>
-              <details className="signup-terms">
-                <summary>개인정보 처리 안내 보기</summary>
-                <p>
-                  가입에는 이메일·휴대폰 번호·생년월일을 사용합니다. 정식 개인정보 처리방침은 확정 후
-                  연결됩니다. (팀 확정 필요)
-                </p>
-              </details>
-            </div>
 
             {/* 빠진 항목 안내 카드 (가입 버튼을 눌렀는데 빠진 항목이 있을 때만) */}
             {missingOpen && (
@@ -552,5 +587,52 @@ function MethodPicker({ value, onChange }) {
         </label>
       ))}
     </fieldset>
+  );
+}
+
+// 약관 본문 (signup-terms.js의 body 블록: 문단, 번호 목록, 점 목록, 표)
+function TermBody({ body }) {
+  return (
+    <div className="signup-term-body">
+      {body.map((block, index) => {
+        if (block.type === 'ol' || block.type === 'ul') {
+          const List = block.type;
+          return (
+            <List key={index}>
+              {block.items.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </List>
+          );
+        }
+        if (block.type === 'table') {
+          return (
+            <div key={index} className="signup-term-table">
+              <table>
+                <thead>
+                  <tr>
+                    {block.head.map((cell) => (
+                      <th key={cell} scope="col">
+                        {cell}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row) => (
+                    <tr key={row[0]}>
+                      {row.map((cell, i) => (
+                        <td key={i}>{cell}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        return <p key={index}>{block.text}</p>;
+      })}
+    </div>
   );
 }
