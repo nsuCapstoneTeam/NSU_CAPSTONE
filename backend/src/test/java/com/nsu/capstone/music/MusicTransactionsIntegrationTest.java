@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,6 +68,12 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     private DataSource dataSource;
 
     private final RecordingObjectStore store = new RecordingObjectStore();
+
+    @Autowired
+    private MusicRequestSlots slots;
+
+    @Autowired
+    private MusicProperties properties;
 
     private User artist;
 
@@ -164,6 +171,22 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 본문이_Error를_던지면_올린_객체를_지우고_그_Error를_던지며_허가를_모두_다시_잡을_수_있다() {
+        ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
+        AssertionError failure = new AssertionError("본문이 던진 Error");
+
+        assertThatThrownBy(() -> write(scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(uploaded, file(), "audio/mpeg");
+                    throw failure;
+                }))
+                .isSameAs(failure);
+
+        assertThat(store.deletes).containsExactly(uploaded.getValue());
+        assertAllWritePermitsAreFree();
+    }
+
+    @Test
     void 바깥_트랜잭션_안에서_부르면_IllegalStateException이고_본문을_실행하지_않는다() {
         TransactionTemplate outer = new TransactionTemplate(transactionManager);
 
@@ -195,6 +218,20 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(store.deletes).isEmpty();
         assertThat(errorLines(output)).hasSize(1);
+    }
+
+    @Test
+    void 커밋_결과를_모르는_쓰기_뒤에도_허가를_모두_다시_잡을_수_있다() {
+        MusicTransactions unsure = new MusicTransactions(
+                commitThenFail(new TransactionSystemException("connection lost")), jdbc, artistAccess, store, CAP);
+
+        assertThatThrownBy(() -> unsure.write(
+                        Deadline.in(WAIT),
+                        ErrorCode.MUSIC_UPLOAD_UNAVAILABLE,
+                        scope -> scope.lockArtist(artist.getId())))
+                .isInstanceOf(BusinessException.class);
+
+        assertAllWritePermitsAreFree();
     }
 
     @Test
@@ -663,6 +700,15 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
     private MusicTransactions transactions(Duration cap) {
         return new MusicTransactions(transactionManager, jdbc, artistAccess, store, cap);
+    }
+
+    /** 쓰기 허가를 설정한 수만큼 모두 다시 잡는다. 돌아오지 않은 것이 있으면 503이다. */
+    private void assertAllWritePermitsAreFree() {
+        IntStream.range(0, properties.writePermits())
+                .mapToObj(number ->
+                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
+                .toList()
+                .forEach(MusicRequestSlots.Slot::close);
     }
 
     private static IncomingFile file() {

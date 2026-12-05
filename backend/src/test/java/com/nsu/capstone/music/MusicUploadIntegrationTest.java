@@ -663,6 +663,27 @@ class MusicUploadIntegrationTest extends EventIntegrationTestBase {
         assertThat(store.puts).isEmpty();
     }
 
+    @Test
+    void 잠금_뒤_문장이_문장_상한에_걸리면_500이고_곡과_올린_원본이_남지_않는다() throws Exception {
+        // 여러 보유자를 차례로 기다려 나는 57014(ADR music_upload/07 §5)를 곡 INSERT에서 바로 낸다
+        jdbcTemplate.execute("CREATE FUNCTION nsu209_cancel_insert() RETURNS trigger LANGUAGE plpgsql AS "
+                + "$$ BEGIN RAISE EXCEPTION 'canceled' USING ERRCODE = '57014'; END $$");
+        jdbcTemplate.execute("CREATE TRIGGER nsu209_cancel_insert BEFORE INSERT ON music"
+                + " FOR EACH ROW EXECUTE FUNCTION nsu209_cancel_insert()");
+        try {
+            HttpResponse<String> response = upload(artist, validUpload(SONG));
+
+            assertThat(response.statusCode()).isEqualTo(500);
+            assertThat(JSON.readTree(response.body()).path("code").asString()).isEqualTo("INTERNAL_SERVER_ERROR");
+        } finally {
+            jdbcTemplate.execute("DROP FUNCTION nsu209_cancel_insert() CASCADE");
+        }
+
+        assertThat(songCount()).isZero();
+        assertThat(store.puts).hasSize(1);
+        assertThat(store.deletes).containsExactlyElementsOf(store.puts);
+    }
+
     private HttpResponse<String> upload(User caller, MultipartFormPartsTomcatIntegrationTest.Body body)
             throws IOException, InterruptedException {
         return MusicRequests.upload(port, bearer(caller), body);

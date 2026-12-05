@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +63,9 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private MusicRequestSlots slots;
+
+    @Autowired
+    private MusicProperties properties;
 
     @Autowired
     private InputRejections rejections;
@@ -556,6 +561,35 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
             jdbcTemplate.execute("DROP TRIGGER fail_verdict_write ON music_audio_registrations");
             jdbcTemplate.execute("DROP FUNCTION fail_verdict_write()");
         }
+    }
+
+    @Test
+    void ACTIVE_전이가_문장_상한에_걸리면_PROCESSING으로_두고_실패로_세어_backoff만큼_미루며_허가를_돌려준다() {
+        ai.answer(201, ready());
+        jdbcTemplate.execute("CREATE FUNCTION nsu209_cancel_activate() RETURNS trigger LANGUAGE plpgsql AS "
+                + "$$ BEGIN RAISE EXCEPTION 'canceled' USING ERRCODE = '57014'; END $$");
+        jdbcTemplate.execute("CREATE TRIGGER nsu209_cancel_activate BEFORE UPDATE OF processing_status"
+                + " ON music_audio_revisions FOR EACH ROW EXECUTE FUNCTION nsu209_cancel_activate()");
+        try {
+            run.process(claim());
+        } finally {
+            jdbcTemplate.execute("DROP FUNCTION nsu209_cancel_activate() CASCADE");
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+        // 이 테스트의 backoff 시작값은 1분이다
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT extract(epoch FROM next_attempt_at - now()) FROM music_audio_registrations"
+                                + " WHERE music_id = ?",
+                        Double.class,
+                        musicId))
+                .isBetween(50.0, 60.0);
+        IntStream.range(0, properties.writePermits())
+                .mapToObj(number ->
+                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
+                .toList()
+                .forEach(MusicRequestSlots.Slot::close);
     }
 
     @Test
