@@ -37,11 +37,27 @@ export function pageAfterLogin(returnTo, role) {
   return returnTo || 'mypage';
 }
 
-// 표시 이름: 내 정보 조회 API가 아직 없어, 같은 역할로 쓰던 프로필 이름이 있으면 그 이름, 없으면 이메일 앞부분
-export function displayName(email, profile, role) {
-  const saved = profile && profile.role === role && typeof profile.name === 'string' ? profile.name.trim() : '';
+// 표시 이름: 내 정보 조회 API가 아직 없어, 이 계정(userId)이 같은 역할로 쓰던 프로필 이름이 있으면 그 이름,
+// 없으면 이메일 앞부분. 다른 계정이 이 브라우저에 남긴 이름은 쓰지 않음 (ADR demo_environment/00 §8)
+export function displayName(email, profile, role, userId) {
+  const mine = hasUserId(profile) && profile.userId === userId;
+  const saved = mine && profile.role === role && typeof profile.name === 'string' ? profile.name.trim() : '';
   return saved || String(email).split('@')[0];
 }
+
+// 화면에 넘기는 체험 프로필 (ADR demo_environment/00 §8). 저장한 프로필은 만든 계정에만 씀
+//   세션 없음(비로그인·로그아웃·토큰 만료) → 초기값
+//   세션과 저장값의 userId가 같음 → 저장값
+//   다르거나 어느 한쪽에 userId가 없음(옛 값, 다른 탭의 다른 계정 포함) → 그 세션의 초기 프로필
+export function profileForSession(session, saved, initial) {
+  if (!session) return initial;
+  if (hasUserId(session) && hasUserId(saved) && saved.userId === session.userId) return saved;
+  return { ...initial, name: session.name || initial.name, role: session.role, userId: session.userId };
+}
+
+// 개발용 빠른 체험 로그인의 계정 id: 역할마다 고정. 체험 계정 id('demo-user-…')와 겹치지 않음
+// 그래서 빠른 로그인에는 앞 계정의 프로필이 나오지 않고, 같은 역할의 빠른 로그인끼리는 입력이 남음
+export const quickLoginUserId = (role) => `demo-quick-${role}`;
 
 // api·토큰 보관함·모드를 바꿔 끼울 수 있게 만든 공장 함수 (테스트에서 사용)
 export function createAuthSession({ api = authApi, tokens = tokenStore, mode = AUTH_API_MODE } = {}) {
@@ -67,7 +83,7 @@ export function createAuthSession({ api = authApi, tokens = tokenStore, mode = A
         tokens.clear();
         throw new AuthApiError('SESSION_STORAGE_FAILED');
       }
-      const session = { name: displayName(email, profile, role), role, userId: result.userId };
+      const session = { name: displayName(email, profile, role, result.userId), role, userId: result.userId };
       return { session, roleChanged: Boolean(roleHint) && normalizeRole(roleHint) !== role };
     },
     // 저장된 세션을 쓸 수 있는지 확인.

@@ -135,6 +135,22 @@ function createServerApi(fetchImpl) {
 //         역할은 로그인 화면에서 넘겨준 roleHint를 따릅니다 (서버 모드에서는 서버가 알려 준 역할 사용).
 export const DEMO_TAKEN_EMAIL = 'taken@example.com';
 
+// 체험 계정 id: 정규화한 이메일(앞뒤 공백 제거, 소문자)에서 만듦. 가입과 로그인이 같은 값을 받음.
+// 로그아웃 뒤에도 저장한 프로필에 남으므로 이메일 원문을 담지 않고 해시(FNV-1a 32비트 두 번)만 씀
+// (ADR demo_environment/00 §8)
+export function demoUserId(email) {
+  const text = String(email ?? '').trim().toLowerCase();
+  const fnv = (seed) => {
+    let h = seed;
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  };
+  return `demo-user-${fnv(0x811c9dc5)}${fnv(0x9e3779b9)}`;
+}
+
 function createDemoApi(wait) {
   const sessions = new Map();
 
@@ -192,7 +208,7 @@ function createDemoApi(wait) {
       }
       sessions.delete(id);
       return {
-        userId: `demo-user-${Date.now()}`,
+        userId: demoUserId(s.email),
         email: s.email,
         role: role === 'artist' ? 'ARTIST' : 'EVENT_PARTNER',
         status: 'ACTIVE',
@@ -208,7 +224,7 @@ function createDemoApi(wait) {
         accessToken: `demo-token-${Date.now()}`,
         tokenType: 'Bearer',
         expiresIn: 3600,
-        userId: `demo-user-${email.trim().toLowerCase()}`,
+        userId: demoUserId(email),
         role: roleHint === 'organizer' ? 'EVENT_PARTNER' : 'ARTIST',
         status: 'ACTIVE',
       };

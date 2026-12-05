@@ -1,7 +1,7 @@
 // 회원가입 API 창구 테스트 (실행: node --test src/features/auth/api/auth-api.test.js)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { AuthApiError, createAuthApi, messageFor } from './auth-api.js';
+import { AuthApiError, createAuthApi, demoUserId, messageFor } from './auth-api.js';
 
 // 가짜 fetch: 보낸 요청을 기록하고, 정해 둔 응답을 돌려줌 (body가 글자면 그대로, 객체면 JSON으로)
 function fakeFetch(status, body = '') {
@@ -188,5 +188,32 @@ describe('로그인 (데모 모드)', () => {
     for (const [email, password] of [[null, 'password1'], [undefined, 'password1'], ['  ', 'password1'], ['a@b.com', null], ['a@b.com', undefined]]) {
       await assert.rejects(api.login(email, password), { code: 'INVALID_LOGIN_CREDENTIALS' });
     }
+  });
+});
+
+describe('체험 계정 id (ADR demo_environment/00 §8)', () => {
+  const demo = () => createAuthApi({ mode: 'demo', delayMs: 0 });
+  async function signUpWith(api, email) {
+    const { signupSessionId: id } = await api.createSession('artist', { email, phone: '01012345678' });
+    await api.confirmEmailCode('artist', id, '123456');
+    await api.confirmPhoneCode('artist', id, '123456');
+    await api.agreeTerms('artist', id);
+    await api.confirmAdult('artist', id, '2000-01-01');
+    return api.signUp('artist', id, 'abcd1234');
+  }
+
+  it('같은 이메일(대소문자·앞뒤 공백만 다른 것 포함)은 가입과 로그인이 같은 userId를 받는다', async () => {
+    const api = demo();
+    const joined = await signUpWith(api, 'Kim@Example.com');
+    const logged = await api.login('  kim@example.com ', 'abcd1234');
+    assert.equal(joined.userId, logged.userId);
+  });
+  it('다른 이메일은 userId가 다르다', () => {
+    assert.notEqual(demoUserId('kim@example.com'), demoUserId('lee@example.com'));
+  });
+  it('userId에 이메일 원문이 없다', async () => {
+    const logged = await demo().login('kim@example.com', 'abcd1234');
+    assert.ok(!logged.userId.includes('kim'));
+    assert.ok(!logged.userId.includes('example'));
   });
 });
