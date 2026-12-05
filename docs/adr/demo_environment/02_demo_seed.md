@@ -138,6 +138,7 @@ publicEventId=<UUID>
 #### 약관 동의
 
 - 초안은 A다. 새로 만드는 계정마다 필수 약관 4종(`service`, `privacy`, `demo-notice`, `overseas-transfer`)의 현재 버전 동의를 실행 시각으로 기록한다. 재사용하는 EVENT_PARTNER에는 더하지 않는다.
+- 동의를 만드는 곳과 저장하는 곳을 나눈다. 계정을 만드는 코드는 `SignupTermsConsent`를 인자로 받아 `SignupPersistenceService.save`에 넘기기만 한다. 그 값은 저장 전에 한 곳에서 `RequiredTermsPolicy.accept(동의 목록, 시각)`로 만든다. 초안 A는 목록에 `requiredTerms()`를 그대로 넣는다. C로 정해지면 그 한 곳과 입력(§3)만 바꾸고 저장 코드는 그대로 둔다.
 - 이 항목은 **사용자 확인 대기**다. 사람이 누르지 않은 동의를 기록하는 것이어서 법 항목으로 사용자 결정 목록에 올렸다(2026-12-05). 문서 정합성 검사 뒤 C를 더해 권장을 C로 바꿨다. B나 C로 정해지면 이 절, §2, §3, 검증을 바꾼다.
 
 | 관점 | A 실행 시각으로 기록(초안) | B 기록하지 않는다 | C 실행자가 약관마다 동의를 입력하면 기록(권장) |
