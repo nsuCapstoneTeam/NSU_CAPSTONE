@@ -20,7 +20,7 @@
 
 **시연 서버는 2026-12-12부터 12-25까지 14일 동안 누구나 접속하게 연다. 비밀 링크는 쓰지 않는다**(2026-12-03 사용자 결정, 지휘 세션 전달. 원문: "12-12부터 14일간(12-25까지)", "비밀링크 말고 전체 오픈으로 해줘. (구현 안된 부분을 숨기지 마)"). 2026-12-02의 "외부에서 접속할 수 없게 띄운다"는 이 결정으로 바뀌었다. **12-12 09:00까지 §4 공개 시작 조건을 채우지 못하면 서버를 닫아 둔 채 시연하고, 다 채우는 대로 열어 12-25까지 공개한다**(2026-12-03 11:05 사용자 결정, 지휘 세션 전달). 검색창 즉시 추천(NSU-122) 배포도 이 조건에 든다(2026-12-03 11:12 사용자 결정, 지휘 세션 전달. 원문: "필수로"). 곡이 실제로 나와야 배포한 것으로 본다(2026-12-03 11:35 사용자 결정, 지휘 세션 전달). 확인 방법은 §4 "즉시 추천의 배포 기준"에 있다. 팀 목표는 12-10까지 채우는 것이다.
 
-**공개하기 전까지는 팀 밖에서 접속할 수 없게 띄운다.** 첫 배포부터 12-12 09:00까지이고, 조건을 채우지 못했으면 그 뒤에도 그렇다. §2의 "결과" 칸에는 배포한 서버에서만 볼 수 있는 확인이 있고, 그중 D2·S2·S5·S6은 12-11 리허설에서 본다. 80% 알림 확인(§3.2)은 서버 전체 이메일 한도를 잠시 낮추므로 공개한 서버에서 하면 방문자의 이메일 인증이 막힐 수 있다. "접속할 수 없다"는 팀 밖의 사람이 접속할 수 없다는 뜻이다. 접속은 IP 주소나 네트워크 위치가 아니라 팀원만 가진 자격으로 허용한다. 발표장 공용 Wi-Fi에서는 청중과 발표자의 공인 IP가 같을 수 있기 때문이다. 어떤 도구(VPN, 인증하는 터널이나 접근 프록시 등)를 쓸지는 NSU-150~152가 정하고 N5로 확인한다. 이 제한은 공개할 때 걷고, 12-25 밤에 접속을 다시 팀만으로 닫는다(누가 걷고 닫는지는 §3.5). 닫은 뒤에는 `/privacy`의 정적 안내 한 페이지만 누구나 볼 수 있게 남긴다(§3.5). NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다.
+**공개하기 전까지는 팀 밖에서 접속할 수 없게 띄운다.** 첫 배포부터 12-12 09:00까지이고, 조건을 채우지 못했으면 그 뒤에도 그렇다. §2의 "결과" 칸에는 배포한 서버에서만 볼 수 있는 확인이 있고, 그중 D2·S2·S5·S6은 12-11 리허설에서 본다. 80% 알림 확인(§3.2)은 서버 전체 이메일 한도를 잠시 낮추므로 공개한 서버에서 하면 방문자의 이메일 인증이 막힐 수 있다. "접속할 수 없다"는 팀 밖의 사람이 접속할 수 없다는 뜻이다. 접속은 IP 주소나 네트워크 위치가 아니라 팀원만 가진 자격으로 허용한다. 발표장 공용 Wi-Fi에서는 청중과 발표자의 공인 IP가 같을 수 있기 때문이다. 어떤 도구(VPN, 인증하는 터널이나 접근 프록시 등)를 쓸지는 NSU-150~152가 정하고 N5로 확인한다. NSU-150은 nginx 클라이언트 인증서로 정했다([ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md) "팀 전용 접속"). 이 제한은 공개할 때 걷고, 12-25 밤에 접속을 다시 팀만으로 닫는다(누가 걷고 닫는지는 §3.5). 닫은 뒤에는 `/privacy`의 정적 안내 한 페이지만 누구나 볼 수 있게 남긴다(§3.5). NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다.
 
 ## 2. 배포 요구사항
 
@@ -61,7 +61,7 @@
 | D4 | 초기화를 실행하는 운영자에게 업로드 버킷의 객체·버전 목록 조회(`s3:ListBucket`·`s3:ListBucketVersions`)와 `private/ai-samples/`·`private/rights-evidence/`의 객체·버전 삭제(`s3:DeleteObject`·`s3:DeleteObjectVersion`) 권한을 준다. 지우는 데 읽기는 필요 없으므로 `s3:GetObject`를 주지 않고 `s3:*`로 넓히지 않는다. 버전 관리를 켜지 않아도(D2) 버전 권한 두 개는 둔다. 한 번 켠 버킷은 끌 수 없고 일시 중지만 되어 이전 버전이 남을 수 있고, 초기화 3단계가 버전 목록으로 남은 것이 없음을 확인하기 때문이다. 서버 역할(D2)에는 버전 목록 조회·버전 삭제 권한을 더하지 않는다 | [초기화 runbook](./demo_reset.md) 3단계, NSU-89 ADR `music_upload/04` §12의 NSU-129 행(PR #323), NSU-89 계약 04 §3.2(서류 열람은 운영 담당 역할로 따로, NSU-104) | NSU-151 | 운영자 자격으로 두 접두어의 객체 버전 목록이 조회되고, 그 권한 정책에 `s3:GetObject`가 없다 | |
 | D5 | PostgreSQL 18과 pgvector 0.8.6. NSU-89의 업로드가 쓰는 `transaction_timeout`은 PostgreSQL 17부터 있다. DB·역할·연결에 이 값을 따로 두면 `0`이거나 2분(`music.transaction-timeout`) 이하여야 한다. 더 길면 곡 업로드와 등록 정보 제출이 `500`이고 곡 시드(A4)가 실패한다 | [backend README](../../backend/README.md), `music_upload/04` §5 | NSU-151 | `SHOW server_version`이 18로 시작한다. 앱의 DB 계정으로 본 `SHOW transaction_timeout`이 `0`이거나 2분 이하다 | |
 
-D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다(첫 배포면 그 절차의 예외다).
+시연 서버의 Redis는 ElastiCache라 D1의 `CONFIG GET`·데이터 폴더 확인과 D3의 "저절로 다시 뜨지 않는다"를 [ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md) "Redis" 절의 대체 확인과 재가동 표지 키 감시로 바꾼다. D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다(첫 배포면 그 절차의 예외다).
 
 ### 2.4 설정과 비밀 값
 
@@ -104,6 +104,52 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 시연 서버에 올리는 곡(A의 곡, B의 시드 곡, 추천 곡)은 모두 AI로 만든 음원을 쓴다. 배너와 가입 약관이 그렇게 알리기 때문이다. B의 곡 두 개는 AI로 만든 테스트 음원이다(NSU-129 본문).
 
 A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. B의 곡(A4) 말고 계정·프로필·행사를 만드는 시드의 범위와 회차 수는 시드 설계에서 정한다.
+
+#### 시연 서버에서 시드 jar 실행
+
+A3·A4의 시드를 시연 서버([ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md#시드-실행))에서 돌리는 방법이다. backend와 같은 이미지·환경 파일·인스턴스 역할을 쓰는 일회성 컨테이너로 돌린다. NSU-151이 서버를 만든 뒤 12-11 리허설 전에 한 번 해 본다. 아직 실행해 보지 않았다.
+
+운영자 컴퓨터에서:
+
+1. 시연 서버에 배포한 이미지의 커밋을 확인한다(GHCR 태그 `sha-<커밋>`). 시드 jar는 이 커밋에서만 만든다(A3).
+2. 그 커밋을 따로 꺼내 시드 jar를 만든다. 작업 중인 폴더에서 만들면 다른 커밋의 코드가 섞일 수 있다.
+
+   ```bash
+   git fetch origin
+   git worktree add ../nsu-seed <커밋>
+   cd ../nsu-seed/backend && ./gradlew seedJar
+   # build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+   ```
+
+3. jar를 서버의 시드 폴더(예: `/opt/nsu-demo/seed`, 위치는 NSU-151이 정한다)에 SSH로 올린다(N7). 곡 시드(A4)면 MP3도 같은 폴더에 올린다.
+
+   ```bash
+   scp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar <운영자>@<서버>:/opt/nsu-demo/seed/
+   ```
+
+서버에서:
+
+4. 재가동 표지 키가 있는지 본다(§3.4 "Redis 재가동 절차"). RDS 수동 스냅샷을 만든다(ADR 02 "백업과 복구").
+5. backend 서비스 설정으로 일회성 컨테이너를 띄운다. `docker compose run`은 기본으로 터미널을 붙이고(`-T`를 쓰지 않는다), `--service-ports` 없이는 포트를 열지 않는다. 시드가 스스로 HTTP 포트·Flyway·예약 작업을 끈다([backend README](../../backend/README.md#mock-본인확인-시드-jar)).
+
+   ```bash
+   # 본인확인 시드(IdentitySeed): 이메일, 이름
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -jar /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+
+   # 곡 시드(DemoMusicSeed, A4): 이메일, 곡 제목, MP3 경로(/seed/<파일>.mp3)
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -Dloader.main=com.nsu.capstone.music.DemoMusicSeed \
+     -cp /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+     org.springframework.boot.loader.launch.PropertiesLauncher
+   ```
+
+   입력값은 터미널에 직접 넣는다. 본인확인 시드는 프롬프트를 띄우지만, 곡 시드는 프롬프트 없이 세 줄(이메일, 곡 제목, `/seed/<파일>.mp3`)을 차례로 읽는다. `-e`, `--env-file`, 명령 인수, 파일로 넘기지 않는다. 종료 코드는 backend README를 본다. 계정·행사 시드(NSU-129, ADR `demo_environment/03`)도 같은 방식으로 진입점만 바꿔 돌릴 수 있게 그 설계에서 정한다.
+6. 끝나면 시드 폴더를 비우고(`rm -f /opt/nsu-demo/seed/*`), `docker ps -a`에 남은 일회성 컨테이너가 없는지 본다. 운영자 컴퓨터에서는 원래 저장소 폴더로 돌아가 `git worktree remove ../nsu-seed`로 꺼낸 폴더를 지운다.
+
+조건: 런타임 이미지의 `PATH`에 `java`가 있어야 한다(ADR 02 "시드 실행"). 시드 JVM이 backend와 함께 t3.small(2GiB)에서 돌므로, 리허설 전 시범 실행 때 메모리 사용량을 함께 본다. 시드 jar를 이미지에 넣거나 GHCR에 올리지 않는다.
 
 ### 2.6 화면 빌드·배포
 
