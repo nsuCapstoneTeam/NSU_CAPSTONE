@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -168,13 +169,22 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
     void 첫_PUT이_timeout되고_재전송만_401이면_첫_PUT이_남긴_기한까지_다른_곡을_점유하지_않는다() {
         UUID first = song(artistId);
         song(artistId);
-        stall();
-        ai.answer(401, "{}");
+        AtomicReference<OffsetDateTime> firstMark = new AtomicReference<>();
+        AtomicReference<OffsetDateTime> resendMark = new AtomicReference<>();
+        ai.answer(exchange -> {
+            firstMark.set(busy(first));
+            outlastReadTimeout();
+        });
+        ai.answer(exchange -> {
+            resendMark.set(busy(first));
+            exchange.sendResponseHeaders(401, -1);
+        });
 
         run.process(claimOnly(first));
 
         assertThat(ai.requests).extracting(FakeAudioAi.Request::method).containsExactly("PUT", "PUT");
-        assertThat(busy(first)).isNotNull();
+        assertThat(resendMark.get()).isAfter(firstMark.get());
+        assertThat(busy(first)).isEqualTo(firstMark.get());
         assertThat(attempts.claim(1)).isEmpty();
     }
 
@@ -351,13 +361,15 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
 
     /** 읽기 상한이 지나도록 답하지 않는다. */
     private void stall() {
-        ai.answer(exchange -> {
-            try {
-                Thread.sleep(READ_TIMEOUT.multipliedBy(4));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
+        ai.answer(exchange -> outlastReadTimeout());
+    }
+
+    private static void outlastReadTimeout() {
+        try {
+            Thread.sleep(READ_TIMEOUT.multipliedBy(4));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void makeDue(UUID musicId) {
