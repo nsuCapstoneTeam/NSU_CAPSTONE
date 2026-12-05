@@ -257,6 +257,12 @@ describe('저장된 세션 확인과 로그아웃', () => {
     assert.equal(auth.restore({ name: 'x', role: 'ADMIN' }), null);
   });
 
+  it('체험 모드: userId가 없는 옛 세션은 어느 계정인지 몰라 null (다시 로그인)', () => {
+    const { auth } = setup({ mode: 'demo' });
+    assert.equal(auth.restore({ name: 'kim', role: 'organizer' }), null);
+    assert.equal(auth.restore({ name: 'kim', role: 'organizer', userId: '' }), null);
+  });
+
   it('로그아웃하면 토큰을 지운다', () => {
     const { auth, tokens, storage } = setup();
     tokens.save(OK);

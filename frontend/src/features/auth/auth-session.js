@@ -91,10 +91,13 @@ export function createAuthSession({ api = authApi, tokens = tokenStore, mode = A
     // sessionStorage라서, 다른 탭에서 다른 계정으로 로그인했으면 이 탭의 토큰과 계정이 다를 수 있음 → 다르면 null
     restore(saved) {
       if (!isSession(saved) || saved === null) return null;
+      // userId가 없는 옛 세션은 어느 계정인지 알 수 없어 복원하지 않음 (체험 모드도 다시 로그인).
+      // 복원하면 프로필을 고쳐도 userId 없이 저장돼 다음 화면에서 사라짐 (profileForSession)
+      if (!hasUserId(saved)) return null;
       if (mode !== 'server') return saved;
       const token = tokens.read();
-      // userId가 둘 다 없으면 같은 계정인지 알 수 없으므로 복원하지 않음
-      if (!token || !hasUserId(saved) || !hasUserId(token)) return null;
+      // 토큰에 userId가 없으면 같은 계정인지 알 수 없으므로 복원하지 않음
+      if (!token || !hasUserId(token)) return null;
       if (token.userId !== saved.userId || normalizeRole(token.role) !== saved.role) return null;
       return saved;
     },
