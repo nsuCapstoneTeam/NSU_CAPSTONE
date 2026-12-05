@@ -424,6 +424,16 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertRejectedInput(run, "네 계정의 이메일은 서로 달라야 한다");
     }
 
+    @Test
+    void 비밀번호가_정확히_16자이거나_UTF_8로_72바이트면_회차를_만든다() throws Exception {
+        List<String> accounts = accountsWith(1, "test-only-pw-016");
+        accounts.set(3, "가".repeat(24));
+
+        SeedRun run = seedAt(SEED_NOW, accounts, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+    }
+
     /** {@code line}번째 입력 줄만 바꾼 계정 입력 8줄 */
     private static List<String> accountsWith(int line, String value) {
         List<String> accounts = new ArrayList<>(ACCOUNTS);
