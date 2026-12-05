@@ -61,7 +61,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 시연 회차 시드 진입점. 서버 jar에는 들어가지 않고, 같은 빌드의 시드 jar로 시연 서버 안에서 회차마다 한 번 실행한다(ADR demo_environment/03).
  *
- * <p>실행: {@code java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed -cp <시드 jar>
+ * <p>실행: {@code java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8
+ * -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed -cp <시드 jar>
  * org.springframework.boot.loader.launch.PropertiesLauncher}
  */
 public final class DemoRoundSeed {

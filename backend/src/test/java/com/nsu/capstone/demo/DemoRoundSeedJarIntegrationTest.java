@@ -493,7 +493,11 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         List<String> lines = accountsWith(line, latin1);
         lines.addAll(CONSENTS);
 
-        SeedRun run = runPiped(fixedClockOptions(SEED_NOW), ACCOUNTS, bytesWithLatin1Line(lines, line), Map.of());
+        SeedRun run = runPiped(
+                List.of("-Dloader.main=" + DemoRoundSeed.class.getName()),
+                ACCOUNTS,
+                bytesWithLatin1Line(lines, line),
+                Map.of());
 
         assertRejectedInput(run, "UTF-8로 읽을 수 없는 바이트가 있다. 자리: A");
         assertThat(run.output()).doesNotContain(Character.toString(0xFFFD));
@@ -571,7 +575,8 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 터미널이면_프롬프트로_묻고_필수_약관의_ID와_버전을_보이며_비밀번호는_화면에_되돌리지_않는다() throws Exception {
         assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
-        SeedRun run = runInTerminal("terminal", utf8TerminalOptions(), terminalRound(), Map.of());
+        SeedRun run =
+                runInTerminal("terminal", utf8TerminalOptions(fixedClockOptions(SEED_NOW)), terminalRound(), Map.of());
 
         assertThat(run.exitCode()).as(run.output()).isZero();
         assertThat(run.id("artistAId")).isNotNull();
@@ -586,9 +591,14 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         List<String> typed = terminalRound();
         typed.set(3, "ÿ".repeat(16));
 
-        SeedRun run = runInTerminal("terminal", utf8TerminalOptions(), bytesWithLatin1Line(typed, 3), Map.of());
+        SeedRun run = runInTerminal(
+                "terminal",
+                utf8TerminalOptions(List.of("-Dloader.main=" + DemoRoundSeed.class.getName())),
+                bytesWithLatin1Line(typed, 3),
+                Map.of());
 
         assertRejectedInput(run, "UTF-8로 읽을 수 없는 바이트가 있다. 자리: A");
+        assertThat(run.output()).doesNotContain("ÿ", Character.toString(0xFFFD));
     }
 
     /** 터미널에서 한 회차를 끝까지 치는 (기다릴 프롬프트, 칠 값)의 짝 */
@@ -608,9 +618,9 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         return typed;
     }
 
-    private List<String> utf8TerminalOptions() throws IOException {
+    private static List<String> utf8TerminalOptions(List<String> entryOptions) {
         List<String> options = new ArrayList<>(List.of("-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8"));
-        options.addAll(fixedClockOptions(SEED_NOW));
+        options.addAll(entryOptions);
         return options;
     }
 
