@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Properties;
@@ -102,10 +103,10 @@ class AiRegistrationPropertiesTest {
     /** 기본값의 합은 30 + 6 + 126 + 30 + 96 + 3 + 30 = 321초다(§5). */
     @Test
     void lease가_한_시도의_최악_시간_합보다_길지_않으면_뜨지_않는다() {
-        MusicConfigTest.moduleRunner(10)
+        enabledRunner(10)
                 .withPropertyValues("music.ai-registration.lease=322s")
                 .run(context -> assertThat(context).hasNotFailed());
-        MusicConfigTest.moduleRunner(10)
+        enabledRunner(10)
                 .withPropertyValues("music.ai-registration.lease=321s")
                 .run(context -> assertThat(context)
                         .hasFailed()
@@ -113,13 +114,20 @@ class AiRegistrationPropertiesTest {
                         .hasMessageContaining("music.ai-registration.lease"));
     }
 
+    @Test
+    void 꺼져_있으면_lease가_한_시도의_최악_시간_합보다_짧아도_뜬다() {
+        MusicConfigTest.moduleRunner(10)
+                .withPropertyValues("music.ai-registration.lease=321s")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
     /** 여유가 200초면 S3 읽기 30초와 첫 GET 203초, 첫 PUT 263초의 합 496초가 §5의 식보다 길다. */
     @Test
     void lease가_첫_GET과_원본_읽기와_첫_PUT의_남은_시간_검사를_통과할_만큼_길지_않으면_뜨지_않는다() {
-        MusicConfigTest.moduleRunner(10)
+        enabledRunner(10)
                 .withPropertyValues("music.ai-registration.deadline-margin=200s", "music.ai-registration.lease=497s")
                 .run(context -> assertThat(context).hasNotFailed());
-        MusicConfigTest.moduleRunner(10)
+        enabledRunner(10)
                 .withPropertyValues("music.ai-registration.deadline-margin=200s", "music.ai-registration.lease=496s")
                 .run(context -> assertThat(context)
                         .hasFailed()
@@ -130,15 +138,34 @@ class AiRegistrationPropertiesTest {
     /** 대역 풀의 connection-timeout은 Hikari 기본값 30초이고 문장 상한은 10초다. */
     @Test
     void deadline_margin이_연결_대기와_문장_상한의_합보다_길지_않으면_뜨지_않는다() {
-        MusicConfigTest.moduleRunner(10)
+        enabledRunner(10)
                 .withPropertyValues("music.ai-registration.deadline-margin=41s")
                 .run(context -> assertThat(context).hasNotFailed());
-        MusicConfigTest.moduleRunner(10)
+        enabledRunner(10)
                 .withPropertyValues("music.ai-registration.deadline-margin=40s")
                 .run(context -> assertThat(context)
                         .hasFailed()
                         .getFailure()
                         .hasMessageContaining("music.ai-registration.deadline-margin"));
+    }
+
+    /** 연결 대기 50초에 문장 상한을 더하면 기본 `deadline-margin` 60초와 같다. */
+    @Test
+    void 연결_대기가_긴_환경도_꺼져_있으면_뜨고_켜면_deadline_margin을_알리고_뜨지_않는다() {
+        MusicConfigTest.moduleRunner(poolWaiting(Duration.ofSeconds(50)))
+                .run(context -> assertThat(context).hasNotFailed());
+        enabledRunner(MusicConfigTest.moduleRunner(poolWaiting(Duration.ofSeconds(50))))
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .hasMessageContaining("music.ai-registration.deadline-margin"));
+    }
+
+    private static HikariDataSource poolWaiting(Duration connectionTimeout) {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setMaximumPoolSize(10);
+        pool.setConnectionTimeout(connectionTimeout.toMillis());
+        return pool;
     }
 
     /** 상수와 DB 설정이 갈라지면 deadline-margin 검사가 실제보다 짧은 문장 상한을 본다. */
@@ -225,8 +252,11 @@ class AiRegistrationPropertiesTest {
 
     /** 곡 모듈 전체를 저장소와 AI 등록을 켠 상태로 띄운다. 저장소는 대역이다. */
     private static ApplicationContextRunner enabledRunner(int maximumPoolSize) {
-        return MusicConfigTest.moduleRunner(maximumPoolSize)
-                .withBean(
+        return enabledRunner(MusicConfigTest.moduleRunner(maximumPoolSize));
+    }
+
+    private static ApplicationContextRunner enabledRunner(ApplicationContextRunner module) {
+        return module.withBean(
                         "storeDouble",
                         PrivateObjectStore.class,
                         RecordingObjectStore::new,

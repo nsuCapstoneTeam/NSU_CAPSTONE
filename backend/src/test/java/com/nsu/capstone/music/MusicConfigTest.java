@@ -383,6 +383,10 @@ class MusicConfigTest {
     static ApplicationContextRunner moduleRunner(int maximumPoolSize) {
         HikariDataSource pool = new HikariDataSource();
         pool.setMaximumPoolSize(maximumPoolSize);
+        return moduleRunner(pool);
+    }
+
+    static ApplicationContextRunner moduleRunner(HikariDataSource pool) {
         return new ApplicationContextRunner()
                 .withUserConfiguration(MusicConfig.class)
                 .withBean(DataSource.class, () -> pool)

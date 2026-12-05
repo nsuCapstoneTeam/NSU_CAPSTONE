@@ -104,9 +104,10 @@ class MusicConfig {
             AiRegistrationProperties registration, MusicProperties properties, DataSource dataSource) {
         return () -> {
             HikariDataSource pool = unwrapPool(dataSource);
-            registration.requireDeadlineMarginCovers(Duration.ofMillis(pool.getConnectionTimeout()));
-            registration.requireLeaseCovers(properties.writeWait());
+            // 시간 예산은 등록 작업의 것이다. 꺼 둔 환경은 기존 Hikari 설정 때문에 기동이 막히지 않는다(ADR §15)
             if (registration.enabled()) {
+                registration.requireDeadlineMarginCovers(Duration.ofMillis(pool.getConnectionTimeout()));
+                registration.requireLeaseCovers(properties.writeWait());
                 registration.requireRunnable(
                         properties.storage().enabled(), properties.writePermits(), pool.getMaximumPoolSize());
             }
