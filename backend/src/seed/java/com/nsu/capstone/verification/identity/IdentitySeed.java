@@ -6,6 +6,7 @@ import java.io.Console;
 import java.io.IOError;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Arrays;
@@ -41,6 +42,9 @@ public final class IdentitySeed {
     }
 
     static int run() {
+        if (refusesTerminalEncoding()) {
+            return 2;
+        }
         SeedInput input = readInput();
         if (input == null) {
             log.error("표준입력에서 이메일과 이름 두 줄을 읽지 못했다");
@@ -85,6 +89,23 @@ public final class IdentitySeed {
                 "--app.scheduling.enabled=false")) {
             return seed(context, email.strip().toLowerCase(Locale.ROOT), openedPorts);
         }
+    }
+
+    /**
+     * 터미널 콘솔은 친 글자를 {@code stdin.encoding}으로 읽는다. UTF-8이 아니면 한글이 다른 글자로 바뀐 채 이름 형식을 통과하므로, 붙일 옵션을 알리고 true를
+     * 돌려준다(ADR demo_environment/03 §3). 파이프 입력은 UTF-8로 읽으므로 해당하지 않는다.
+     */
+    private static boolean refusesTerminalEncoding() {
+        Console console = System.console();
+        if (console == null
+                || !console.isTerminal()
+                || StandardCharsets.UTF_8.equals(Charset.forName(System.getProperty("stdin.encoding"), null))) {
+            return false;
+        }
+        // 로캘 때문에 한글이 깨져 보여도 옵션은 읽히게 ASCII로 적는다
+        System.err.println("터미널 입력 인코딩이 UTF-8이 아니라 아무것도 읽지 않는다. java에 다음 옵션을 붙여 다시 실행한다 "
+                + "-Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8");
+        return true;
     }
 
     /**
