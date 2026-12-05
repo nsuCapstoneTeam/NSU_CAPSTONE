@@ -36,7 +36,8 @@ import org.springframework.scheduling.config.ScheduledTaskHolder;
  * <p>곡의 권리 근거는 {@code DEMO_SEED}이고 신고·동의 칸과 등록 칸은 비운다. 음원 검사와 저장 순서는 업로드와 같다. 대상 아티스트의 이메일, 곡 제목, MP3
  * 경로는 표준입력 세 줄로만 받는다. 환경 변수와 명령행 인수로 받지 않는다.
  *
- * <p>실행: {@code java -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <시드 jar>
+ * <p>실행: {@code java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8
+ * -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <시드 jar>
  * org.springframework.boot.loader.launch.PropertiesLauncher}
  */
 public final class DemoMusicSeed {

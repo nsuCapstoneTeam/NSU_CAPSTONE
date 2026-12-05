@@ -193,7 +193,8 @@ Mock 본인확인은 HTTP로 만들 수 없다. 시연 서버 안에서 시드 j
 ```bash
 ./gradlew seedJar
 # build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar (서버 jar와 같은 빌드에서 나온다)
-java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 # 이메일: (입력)
 # 이름: (입력해도 화면에 보이지 않는다)
 ```
@@ -201,12 +202,100 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 - 서버와 같은 환경 변수(DB 접속 정보, 위 표의 값)를 주고 실행한다.
 - 이메일과 이름은 표준입력으로만 받는다. 인수와 환경 변수로는 받지 않는다. 인수는 프로세스 목록에, 환경 변수는 프로세스 환경(`/proc/<pid>/environ`)과 컨테이너 설정에 값이 남기 때문이다.
 - 터미널에서 실행해 프롬프트에 직접 입력한다. 이름을 명령줄이나 파일에 적어 흘려보내지 않는다(셸 기록이나 파일에 실명이 남는다).
+- 출력을 파이프나 파일로 돌리지 않는다. 돌리면 이름을 화면에서 가릴 수 없어 시드가 아무것도 읽지 않고 코드 `2`로 끝난다. `ssh`는 `-t`로 실행한다. 터미널 없이 직접 치면 이름이 화면에 보인다.
+- 인코딩 옵션 세 개를 빼지 않는다. 터미널에서 읽을 때 `stdin.encoding`이 UTF-8이 아니면 시드는 아무것도 읽지 않고 코드 `2`로 끝난다. 로캘이 UTF-8이 아닌 터미널에서는 친 한글 이름이 깨져 읽히기 때문이다. 그런 서버에서 `stdout.encoding`이 없으면 앱이 시작하지 않는다(코드 `1`).
 - 컨테이너로 돌리면 `docker run -it --rm …`처럼 터미널을 붙여 같은 프롬프트에 입력한다. 이메일·이름을 `-e`나 `--env-file`로 넘기지 않는다. Docker가 값을 컨테이너 설정에 `이름=값`으로 저장한다.
 - Flyway를 끄고 HTTP 포트와 actuator 관리 포트를 열지 않는다(`server.port=-1`, `management.server.port=-1`). 예약 작업(`@Scheduled`, 예: 04:30 외부 계정 확인 작업)도 하나도 등록하지 않는다(`app.scheduling.enabled=false`). 시드가 서버와 같은 시각에 그 작업을 돌려 다른 계정의 데이터를 바꾸지 않게 하기 위해서다. 모두 명령행 인수로 고정해서 `SERVER_PORT`·`MANAGEMENT_SERVER_PORT`·`APP_SCHEDULING_ENABLED` 같은 환경 변수나 설정 파일이 있어도 바뀌지 않는다. 스키마는 같은 버전의 서버가 이미 올려 둔 DB여야 한다.
 - 서버는 `app.scheduling.enabled`를 설정하지 않는다. 값이 없으면 예약 작업이 켜지고, `false`일 때만 꺼진다(오타나 빈 값이면 켜 둔다).
 - 기록은 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나 만든다. 이름은 암호화해 `MOCK` 기록에만 저장한다.
-- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
+- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 터미널 입력 인코딩이 UTF-8이 아니거나, 터미널에서 출력을 돌려 실행했거나, 입력에 UTF-8로 읽을 수 없는 바이트(대체 문자 U+FFFD)가 있거나, 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
 - 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
+
+### 시연 회차 시드
+
+리허설과 시연의 회차마다 아티스트 A·예비 A'·B, EVENT_PARTNER, PRIVATE·PUBLIC 행사를 한 번에 만든다. 설계와 고정 값은 [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md)에 있다.
+
+```bash
+java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
+  -cp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+  org.springframework.boot.loader.launch.PropertiesLauncher
+# A, A', B, EVENT_PARTNER 순서로 이메일과 비밀번호를 묻고(비밀번호는 화면에 보이지 않는다),
+# 앱이 뜬 뒤 필수 약관 4종의 동의를 묻는다
+```
+
+- 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄과 이어지는 동의 4줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
+- 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하이고 앞뒤에 공백이 없어야 한다.
+- 약관 동의: 시드가 필수 약관을 ID와 버전과 함께 하나씩 묻는다. 본문은 시연 서버의 가입 화면에서 먼저 본다. 약관마다 `동의`를 입력해야 하며, 하나라도 다른 값이거나 입력이 끝나면 아무것도 만들지 않는다. `동의`를 파일에 적어 흘려 넣지 않는다.
+- `-Dstdin.encoding` 등 세 인코딩 옵션을 빼지 않는다. 터미널에서 읽을 때 `stdin.encoding`이 UTF-8이 아니면 시드는 아무것도 읽지 않고 거절한다. 로캘이 UTF-8이 아닌 서버에서 `stdout.encoding`이 없으면 앱이 시작하지 않고(코드 `1`), `stderr.encoding`이 없으면 표준오류의 한글 안내가 `?`로 보인다.
+- 터미널에서는 프롬프트가 뜬 뒤에 한 줄씩 입력한다. 여러 줄을 한 번에 붙여 넣거나 프롬프트보다 먼저 치지 않는다. 가림이 켜지기 전에 도착한 비밀번호는 화면에 보인다.
+- 터미널에서 직접 입력할 때는 출력을 파이프나 파일로 돌리지 않는다. 돌리면 비밀번호를 가릴 수 없어 시드가 아무것도 읽지 않고 거절한다. 성공하면 화면의 `키=값` 6줄을 옮겨 적는다.
+- `ssh`는 `-t`, `docker exec`는 `-it`로 실행한다. 터미널 없이 직접 치면 비밀번호가 화면에 보인다.
+- 모두 만들거나 하나도 만들지 않는다. 성공하면 `artistAId=`, `artistAReserveId=`, `artistBId=`, `eventPartnerId=`, `privateEventId=`, `publicEventId=` 6줄을 표준출력에 찍는다.
+- 종료 코드: `0` 모두 만듦, `2` 입력 8줄을 받지 못함·이메일이나 비밀번호 규칙 오류·터미널에서 출력을 돌림·터미널 입력 인코딩이 UTF-8이 아님·입력에 UTF-8로 읽을 수 없는 바이트(대체 문자 U+FFFD)가 있음·필수 약관 동의를 모두 받지 못함, `3` 이미 쓴 이메일·EVENT_PARTNER 계정의 역할이나 상태나 비밀번호 불일치·저장 거절, `4` HTTP 포트가 열림, `5` 예약 작업이 등록됨. `2`와 `3`은 남는 것이 없다.
+- 실행하기 전에 아래 "계정 확인"의 1번으로 A·A'·B 주소가 비어 있는지 본다.
+- 이어서 A'와 B에 Mock 본인확인 시드를, B에 곡 시드를 실행한다. 모두 같은 인코딩 옵션을 붙인다(ADR §8).
+
+#### 계정 확인과 결과를 받지 못했을 때
+
+회차 시드를 실행하기 전과, 연결이 끊겨 시드의 결과를 못 봤을 때 시연 서버의 DB를 읽어 확인한다([ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md) §8). 로그인 성공이나 상태 API로는 판정하지 않는다.
+
+- psql은 `-n`으로 연다. 입력한 주소가 psql의 명령 기록에 남지 않는다.
+- 이메일은 소문자로 적는다. 작은따옴표나 역슬래시가 있으면 붙이지 않는다([배포 요구사항](../docs/runbook/demo_deployment.md) §3.6 "입력값 확인").
+- 아래 SQL은 조회만 한다.
+
+1. 회차 시드
+
+   ```sql
+   \set ON_ERROR_STOP on
+   \set a_email 'A의 이메일'
+   \set reserve_email '예비 A의 이메일'
+   \set b_email 'B의 이메일'
+
+   -- 계정
+   SELECT email, id AS user_id FROM users
+   WHERE email IN (:'a_email', :'reserve_email', :'b_email');
+
+   -- A의 계정 행과 같은 트랜잭션에서 만든 행사
+   SELECT e.visibility, e.id AS event_id, e.event_partner_id
+   FROM users a JOIN events e ON e.xmin = a.xmin
+   WHERE a.email = :'a_email';
+   ```
+
+   - 실행하기 전: 계정이 0행이어야 한다. 아니면 이미 쓴 주소다. 그 주소로는 실행하지 않는다.
+   - 실행한 뒤: 계정 3행, 행사는 `PRIVATE` 1행과 `PUBLIC` 1행이면 저장됐다. `user_id`, `event_partner_id`, `event_id`가 출력 6줄의 값이다.
+   - 계정이 0행이면 저장되지 않았다. 같은 입력으로 다시 실행한다.
+   - 그 밖의 모양이면 이어 가지 않고 새 주소로 새 회차를 만든다.
+
+2. 본인확인 시드(A' 또는 B)
+
+   ```sql
+   \set artist_email 'A 예비 또는 B의 이메일'
+
+   SELECT u.id AS user_id, v.source, v.verified_at
+   FROM users u LEFT JOIN identity_verifications v ON v.user_id = u.id
+   WHERE u.email = :'artist_email';
+   ```
+
+   - `source`가 `MOCK`이면 저장됐다.
+   - `source`가 비어 있으면 저장되지 않았다. 다시 실행한다.
+   - `SANDBOX`면 그 계정에는 Mock 기록을 만들 수 없다. 그 회차를 쓰지 않고 새 회차를 만든다.
+
+3. 곡 시드
+
+   ```sql
+   \set b_email 'B의 이메일'
+
+   SELECT m.id, m.title, m.created_at
+   FROM users u JOIN music m ON m.artist_id = u.id
+   WHERE u.email = :'b_email' AND m.rights_basis = 'DEMO_SEED' AND m.deleted_at IS NULL
+   ORDER BY m.created_at;
+   ```
+
+   - 이번에 넣은 제목의 행이 있으면 저장됐다. 그 `id`가 `musicId`다.
+   - 없으면 다시 실행한다.
+
+앞 실행이 아직 돌고 있으면 없던 행이 뒤에 생길 수 있다. 다시 실행한 시드가 `0`이 아닌 코드로 끝나면 같은 SQL을 다시 읽는다. 같은 것은 두 번 만들어지지 않는다.
 
 ## 추천 AI 검색 설정 (NSU-63)
 
