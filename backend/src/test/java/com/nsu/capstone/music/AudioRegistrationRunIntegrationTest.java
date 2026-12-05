@@ -780,6 +780,20 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 등록의_401은_본문이_끊겨도_다시_보내지_않고_설정_오류로_연기한다() throws InterruptedException {
+        ai.answerThenCut(401);
+
+        run.process(claim());
+
+        assertThat(ai.requests)
+                .singleElement()
+                .satisfies(request -> assertThat(request.method()).isEqualTo("PUT"));
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("ai_busy_until", null);
+        assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 설정 오류: 인증 401·403");
+    }
+
+    @Test
     void 입력_거절을_창구가_적용하면_사유와_곡_처리를_알린다() throws InterruptedException {
         ai.answer(422, "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\"}");
 

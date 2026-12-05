@@ -93,7 +93,7 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
                 .body(AiAudioWire.registerBody(ref, audio))
                 .exchange((request, response) -> {
                     int answered = response.getStatusCode().value();
-                    Optional<byte[]> body = boundedBody(response);
+                    Optional<byte[]> body = answeredBody(response);
                     logFailure(ref, answered, body);
                     RegisterObservation observation =
                             AiAudioWire.registerAnswer(ref, audio.getSha256(), answered, response.getHeaders(), body);
