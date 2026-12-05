@@ -407,6 +407,14 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertRejectedInput(run, "비밀번호가 UTF-8 72바이트를 넘는다. 자리: A'");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {" test-only-password", "test-only-password ", "\ttest-only-password", "                "})
+    void 비밀번호_앞뒤에_공백_문자가_있으면_앱을_띄우지_않고_종료_코드_2로_끝난다(String password) throws Exception {
+        SeedRun run = seed(accountsWith(3, password), CONSENTS);
+
+        assertRejectedInput(run, "비밀번호 앞뒤에 공백 문자가 있다. 자리: A'");
+    }
+
     /** {@code line}번째 입력 줄만 바꾼 계정 입력 8줄 */
     private static List<String> accountsWith(int line, String value) {
         List<String> accounts = new ArrayList<>(ACCOUNTS);

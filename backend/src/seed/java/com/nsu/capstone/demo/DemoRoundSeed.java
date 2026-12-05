@@ -252,6 +252,9 @@ public final class DemoRoundSeed {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new InputRejected("비밀번호가 UTF-8 72바이트를 넘는다. 자리: " + slot);
         }
+        if (!password.equals(password.strip())) {
+            throw new InputRejected("비밀번호 앞뒤에 공백 문자가 있다. 자리: " + slot);
+        }
         return new Login(slot, email, password);
     }
 
