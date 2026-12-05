@@ -2,13 +2,17 @@ package com.nsu.capstone.music;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 삭제를 켠 서버에서 AI의 입력 거절이 곡에 닿는 길(ADR music_upload/06 §11). 거절 창구는 서버에 조립한 빈이다. */
 @Import(AiInputRejectionsIntegrationTest.StoreDouble.class)
@@ -123,6 +128,45 @@ class AudioRegistrationInputRejectionIntegrationTest extends EventIntegrationTes
                 .containsEntry("lease_token", null);
         assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 입력 거절: 해석 실패(곡 삭제)");
         assertThat(operator.nothingMore()).isTrue();
+    }
+
+    @Test
+    void 만료된_점유를_넘겨받는_사이에_옛_작업자가_남긴_입력_거절은_AI를_다시_부르지_않고_창구로_간다() throws InterruptedException {
+        ClaimedRevision old = claim();
+        jdbcTemplate.update(
+                "UPDATE music_audio_registrations SET lease_until = now() - interval '1 second' WHERE music_id = ?",
+                musicId);
+        ai.answer(422, INPUT_REJECTED);
+
+        CompletableFuture<ClaimedRevision> successor = new TransactionTemplate(transactionManager).execute(status -> {
+            // 커밋 전의 판정이라 새 점유는 판정 없는 값으로 후보를 읽고, 갱신에서 이 행의 잠금을 기다린다
+            attempts.recordVerdict(
+                    old,
+                    new AttemptPolicy.AiVerdict(
+                            AttemptPolicy.AiVerdict.Kind.INPUT_REJECTED, Optional.of("audio_decode_failed")));
+            CompletableFuture<ClaimedRevision> claiming = CompletableFuture.supplyAsync(this::claim);
+            awaitLockWait();
+            return claiming;
+        });
+        run.process(successor.orTimeout(5, TimeUnit.SECONDS).join());
+
+        assertThat(ai.requests).isEmpty();
+        assertThat(song())
+                .containsEntry("deleted_reason", "AI_INPUT_REJECTED")
+                .containsEntry("processing_status", "FAILED")
+                .containsEntry("lease_token", null);
+        assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 입력 거절: 해석 실패(곡 삭제)");
+        assertThat(operator.nothingMore()).isTrue();
+    }
+
+    private void awaitLockWait() {
+        await().atMost(Duration.ofSeconds(5))
+                .pollDelay(Duration.ZERO)
+                .pollInterval(Duration.ofMillis(10))
+                .pollInSameThread()
+                .until(() ->
+                        jdbcTemplate.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class)
+                                > 0);
     }
 
     private ClaimedRevision claim() {

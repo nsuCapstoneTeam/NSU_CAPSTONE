@@ -43,12 +43,13 @@ class AudioRegistrationTable {
             }
             int globalFree = maxInFlight - inUse();
             // AI가 아직 처리 중일 수 있는 곡은 이미 전역 사용 수에 들어 있어 새 추론을 더하지 않는다
-            List<ClaimedRevision> busy = candidates("g.ai_busy_until > now()", free);
-            List<ClaimedRevision> fresh = candidates(
+            List<Candidate> busy = candidates("g.ai_busy_until > now()", free);
+            List<Candidate> fresh = candidates(
                     "(g.ai_busy_until IS NULL OR g.ai_busy_until <= now())",
                     Math.max(0, Math.min(free - busy.size(), globalFree)));
             return Stream.concat(busy.stream(), fresh.stream())
-                    .filter(this::take)
+                    .map(this::take)
+                    .flatMap(Optional::stream)
                     .toList();
         });
     }
@@ -280,12 +281,10 @@ class AudioRegistrationTable {
                 """).query(Integer.class).single();
     }
 
-    private List<ClaimedRevision> candidates(String group, int limit) {
+    private List<Candidate> candidates(String group, int limit) {
         return jdbc.sql("""
                 SELECT m.id AS music_id, r.audio_revision, m.artist_id, r.object_key,
-                    encode(r.sha256, 'hex') AS sha256, r.size_bytes,
-                    encode(g.generation_profile_sha256, 'hex') AS profile, g.ai_verdict, g.ai_verdict_reason,
-                    COALESCE(g.attempts, 0) AS attempts
+                    encode(r.sha256, 'hex') AS sha256, r.size_bytes
                 FROM music m
                 JOIN music_audio_revisions r ON r.music_id = m.id
                 LEFT JOIN music_audio_registrations g
@@ -301,25 +300,21 @@ class AudioRegistrationTable {
                 .list();
     }
 
-    private static ClaimedRevision candidate(ResultSet rs) throws SQLException {
-        Optional<String> reason = Optional.ofNullable(rs.getString("ai_verdict_reason"));
-        Optional<AttemptPolicy.AiVerdict> verdict = Optional.ofNullable(rs.getString("ai_verdict"))
-                .map(AttemptPolicy.AiVerdict.Kind::valueOf)
-                .map(kind -> new AttemptPolicy.AiVerdict(kind, reason));
-        return new ClaimedRevision(
+    private static Candidate candidate(ResultSet rs) throws SQLException {
+        return new Candidate(
                 new RevisionRef(rs.getObject("music_id", UUID.class), rs.getLong("audio_revision")),
                 rs.getObject("artist_id", UUID.class),
                 ObjectKey.stored(rs.getString("object_key")),
                 new Sha256(rs.getString("sha256")),
-                rs.getLong("size_bytes"),
-                Optional.ofNullable(rs.getString("profile")).map(Sha256::new),
-                verdict,
-                rs.getInt("attempts"),
-                UUID.randomUUID());
+                rs.getLong("size_bytes"));
     }
 
-    /** 점유가 없거나 만료됐고 다음 시각이 된 행만 가져간다. 후보를 읽은 뒤 연기됐을 수 있어 둘 다 여기서 다시 본다. 승자는 이 문장 하나가 정한다. */
-    private boolean take(ClaimedRevision revision) {
+    /**
+     * 점유가 없거나 만료됐고 다음 시각이 된 행만 가져간다. 후보를 읽은 뒤 연기됐을 수 있어 둘 다 여기서 다시 본다. 승자는 이 문장 하나가 정한다. 후보를 읽은 뒤에도
+     * 옛 작업자가 판정과 profile을 남길 수 있어, 이 문장이 돌려준 값을 쓴다.
+     */
+    private Optional<ClaimedRevision> take(Candidate candidate) {
+        UUID token = UUID.randomUUID();
         return jdbc.sql("""
                 INSERT INTO music_audio_registrations (music_id, audio_revision, attempts, next_attempt_at,
                     lease_token, lease_until, created_at, updated_at)
@@ -330,16 +325,36 @@ class AudioRegistrationTable {
                 WHERE (music_audio_registrations.lease_until IS NULL
                         OR music_audio_registrations.lease_until < now())
                     AND music_audio_registrations.next_attempt_at <= now()
+                RETURNING ai_verdict, ai_verdict_reason, encode(generation_profile_sha256, 'hex') AS profile, attempts
                 """)
-                        .param("musicId", revision.ref().musicId())
-                        .param("audioRevision", revision.ref().audioRevision())
-                        .param("token", revision.leaseToken())
-                        .param("leaseSeconds", seconds(lease))
-                        .update()
-                == 1;
+                .param("musicId", candidate.ref().musicId())
+                .param("audioRevision", candidate.ref().audioRevision())
+                .param("token", token)
+                .param("leaseSeconds", seconds(lease))
+                .query((rs, rowNum) -> claimed(candidate, token, rs))
+                .optional();
+    }
+
+    private static ClaimedRevision claimed(Candidate candidate, UUID token, ResultSet rs) throws SQLException {
+        Optional<String> reason = Optional.ofNullable(rs.getString("ai_verdict_reason"));
+        Optional<AttemptPolicy.AiVerdict> verdict = Optional.ofNullable(rs.getString("ai_verdict"))
+                .map(AttemptPolicy.AiVerdict.Kind::valueOf)
+                .map(kind -> new AttemptPolicy.AiVerdict(kind, reason));
+        return new ClaimedRevision(
+                candidate.ref(),
+                candidate.artistId(),
+                candidate.key(),
+                candidate.sha256(),
+                candidate.sizeBytes(),
+                Optional.ofNullable(rs.getString("profile")).map(Sha256::new),
+                verdict,
+                rs.getInt("attempts"),
+                token);
     }
 
     private static double seconds(Duration duration) {
         return duration.toMillis() / 1000.0;
     }
+
+    private record Candidate(RevisionRef ref, UUID artistId, ObjectKey key, Sha256 sha256, long sizeBytes) {}
 }
