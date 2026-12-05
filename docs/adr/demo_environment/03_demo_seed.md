@@ -28,6 +28,7 @@ java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
 
 - 인코딩 옵션 세 개는 서버의 로캘이 UTF-8이 아닐 때를 위한 것이다. `stdin.encoding`은 터미널 입력을 읽는 조건이다(§3). `stdout.encoding`이 없으면 로컬 모드가 아닌 앱은 콘솔 로그가 한글을 표현하지 못해 시작을 멈춘다(`LogDeviceCheck`, 종료 코드 1). `stderr.encoding`은 표준오류의 한글 안내가 깨지지 않게 한다.
 - `IdentitySeed`와 같이 Flyway와 예약 작업을 끄고 HTTP·관리 포트를 열지 않는다. 포트가 열렸거나 예약 작업이 있으면 아무것도 쓰기 전에 끝낸다.
+- 시연 서버에서 JVM을 띄우는 방법(일회성 컨테이너, jar와 MP3를 올리는 곳)은 시연 서버 실행 절차가 정한다(NSU-150, PR #342, 머지 전). 어느 방법이든 세 시드(`IdentitySeed`, `DemoRoundSeed`, `DemoMusicSeed`)에 위 인코딩 옵션 세 개를 JVM 옵션으로 붙인다. 회차 시드는 그 절차의 곡 시드 명령에서 진입점만 `-Dloader.main=com.nsu.capstone.demo.DemoRoundSeed`로 바꾼다.
 
 ### 2. 만드는 것
 
