@@ -75,6 +75,8 @@ public final class DemoRoundSeed {
 
     /** {@code additions}는 테스트용 main이 시계를 고정할 때만 넘긴다. 운영 진입점은 아무것도 넘기지 않는다. */
     static int run(ApplicationContextInitializer<?>... additions) {
+        // ssh·docker exec를 터미널 없이 써서 직접 치면 이 길로 온다. 시드는 그 화면을 가릴 수 없다(§3)
+        System.err.println("경고: 표준입력이 터미널이 아니라 입력이 화면에 가려지지 않는다");
         BufferedReader lines = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         Accounts accounts;
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {

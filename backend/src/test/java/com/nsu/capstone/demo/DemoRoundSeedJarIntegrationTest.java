@@ -468,6 +468,26 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertThat(run.exitCode()).as(run.output()).isZero();
     }
 
+    @Test
+    void 표준입력이_터미널이_아니면_입력을_읽기_전에_화면에_가려지지_않는다는_경고를_낸다() throws Exception {
+        Path errors = directory.resolve("waiting-stderr.log");
+        ProcessBuilder builder = seedProcess(List.of("-Dloader.main=" + DemoRoundSeed.class.getName()));
+        builder.redirectOutput(directory.resolve("waiting-stdout.log").toFile()).redirectError(errors.toFile());
+        Process process = builder.start();
+        try {
+            // 아무것도 넣지 않은 채로 기다린다
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            while (!Files.readString(errors).contains("입력이 화면에 가려지지 않는다")) {
+                assertThat(process.isAlive() && System.nanoTime() < deadline)
+                        .as(Files.readString(errors))
+                        .isTrue();
+                Thread.sleep(50);
+            }
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
     static Stream<List<String>> refusedConsents() {
         return Stream.of(
                 List.of("아니오", "동의", "동의", "동의"),
@@ -576,8 +596,7 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     private SeedRun runPiped(
             List<String> options, List<String> accounts, List<String> consents, Map<String, String> extraEnvironment)
             throws IOException, InterruptedException {
-        ProcessBuilder builder = new ProcessBuilder(seedCommand(options));
-        builder.environment().putAll(environment());
+        ProcessBuilder builder = seedProcess(options);
         builder.environment().putAll(extraEnvironment);
         Path out = directory.resolve("stdout.log");
         Path errors = directory.resolve("stderr.log");
@@ -606,6 +625,12 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         } finally {
             process.destroyForcibly();
         }
+    }
+
+    private ProcessBuilder seedProcess(List<String> options) {
+        ProcessBuilder builder = new ProcessBuilder(seedCommand(options));
+        builder.environment().putAll(environment());
+        return builder;
     }
 
     private static List<String> seedCommand(List<String> options) {
