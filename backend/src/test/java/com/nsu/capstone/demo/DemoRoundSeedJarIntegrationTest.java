@@ -45,6 +45,17 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
             "seed.host@example.com",
             "test-only-password-host");
 
+    /** 다음 회차: A·A'·B는 새 주소이고 EVENT_PARTNER는 같은 값이다. */
+    private static final List<String> NEXT_ROUND = List.of(
+            "seed.artist-a+r2@example.com",
+            "test-only-password-artist-a",
+            "seed.reserve+r2@example.com",
+            "test-only-password-reserve",
+            "seed.artist-b+r2@example.com",
+            "test-only-password-artist-b",
+            "seed.host@example.com",
+            "test-only-password-host");
+
     private static final List<String> CONSENTS = List.of("동의", "동의", "동의", "동의");
 
     @TempDir
@@ -192,6 +203,26 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
             assertThat(canViewPrivateEvent.canView(privateEvent, artist)).as(key).isTrue();
         }
+    }
+
+    @Test
+    void 다음_회차는_EVENT_PARTNER를_재사용하고_프로필을_다시_저장하며_행사를_새로_만든다() throws Exception {
+        SeedRun first = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
+        assertThat(first.exitCode()).as(first.output()).isZero();
+        UUID partnerId = first.id("eventPartnerId");
+        jdbcTemplate.update("UPDATE event_partner_profiles SET name = '바꾼 이름' WHERE user_id = ?", partnerId);
+
+        SeedRun second = seedAt(SEED_NOW, NEXT_ROUND, CONSENTS);
+
+        assertThat(second.exitCode()).as(second.output()).isZero();
+        assertThat(second.id("eventPartnerId")).isEqualTo(partnerId);
+        assertThat(second.id("privateEventId")).isNotEqualTo(first.id("privateEventId"));
+        assertThat(second.id("publicEventId")).isNotEqualTo(first.id("publicEventId"));
+        assertThat(count("SELECT count(*) FROM events WHERE event_partner_id = ?", partnerId))
+                .isEqualTo(4);
+        assertThat(count("SELECT count(*) FROM user_terms_agreements WHERE user_id = ?", partnerId))
+                .isEqualTo(4);
+        assertPartnerProfile(partnerId);
     }
 
     private void verifyIdentity(UUID userId) {

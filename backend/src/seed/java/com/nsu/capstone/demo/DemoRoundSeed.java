@@ -29,11 +29,13 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
@@ -83,7 +85,8 @@ public final class DemoRoundSeed {
         UUID artistA = createUser(context, accounts.artistA(), User::createArtist, consent);
         UUID reserve = createUser(context, accounts.reserve(), User::createArtist, consent);
         UUID artistB = createUser(context, accounts.artistB(), User::createArtist, consent);
-        UUID partner = createUser(context, accounts.partner(), User::createEventPartner, consent);
+        UUID partner = findUserId(context, accounts.partner())
+                .orElseGet(() -> createUser(context, accounts.partner(), User::createEventPartner, consent));
         createArtistProfile(context, artistA, "시연 아티스트 A");
         createArtistProfile(context, reserve, "시연 아티스트 A 예비");
         savePartnerProfile(context, partner);
@@ -107,6 +110,14 @@ public final class DemoRoundSeed {
                 context.getBean(PasswordEncoder.class).encode(login.password()),
                 PHONE);
         return context.getBean(SignupPersistenceService.class).save(user, consent).getId();
+    }
+
+    private static Optional<UUID> findUserId(ApplicationContext context, Login login) {
+        return context.getBean(JdbcClient.class)
+                .sql("SELECT id FROM users WHERE email = :email")
+                .param("email", SignupIdentityNormalizer.email(login.email()))
+                .query(UUID.class)
+                .optional();
     }
 
     private static void createArtistProfile(ApplicationContext context, UUID artistId, String name) {
