@@ -664,7 +664,11 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
             worker.join(Duration.ofSeconds(5));
 
             assertThat(worker.isAlive()).isFalse();
-            assertThat(ai.requests).hasSize(1);
+            assertThat(ai.requests).singleElement().satisfies(request -> {
+                assertThat(request.method()).isEqualTo("GET");
+                assertThat(request.uri().getPath()).isEqualTo("/internal/v1/audio-embeddings/" + musicId);
+                assertThat(request.uri().getQuery()).contains("generationProfileSha256=" + PROFILE);
+            });
             assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
         } finally {
             done.countDown();
