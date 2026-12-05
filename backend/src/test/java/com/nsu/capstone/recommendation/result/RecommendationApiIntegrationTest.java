@@ -428,8 +428,14 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     /** 첫 요청을 AI에 붙잡아 둔 채 {@code meanwhile}을 하고, 풀어 준 뒤 첫 요청의 상태를 돌려준다. */
     private int statusOfTheFirstHeldWhile(String eventId, HeldRanking held, Meanwhile meanwhile) throws Exception {
+        return responseOfTheFirstHeldWhile(eventId, held, meanwhile).getStatus();
+    }
+
+    private MockHttpServletResponse responseOfTheFirstHeldWhile(String eventId, HeldRanking held, Meanwhile meanwhile)
+            throws Exception {
         try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
-            Future<Integer> first = requests.submit(() -> statusOfGenerating(eventId));
+            Future<MockHttpServletResponse> first =
+                    requests.submit(() -> generate(eventId).andReturn().getResponse());
             try {
                 held.awaitFirstCall();
                 meanwhile.run();
@@ -548,6 +554,24 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(firstStatus).isEqualTo(201);
         assertThat(savedResults()).isEqualTo(5);
         generate(earlier.toString()).andExpect(status().isTooManyRequests());
+    }
+
+    /** 같은 행사의 두 요청이 모두 AI 전 검사를 통과해도, 저장할 때의 재확인이 1분 간격을 지킨다(02 §5.2). */
+    @Test
+    void savesOnlyOneOfTwoGenerationsOfTheSameEventWhenTheLockExpiresWhileTheFirstIsRanking() throws Exception {
+        String eventId = registeredId(validBody());
+        HeldRanking held = holdTheFirstRanking(song(eligibleArtist("노을밴드"), "첫 곡"));
+
+        MockHttpServletResponse first = responseOfTheFirstHeldWhile(eventId, held, () -> {
+            expireTheGenerationLock();
+            generate(eventId).andExpect(status().isCreated());
+        });
+
+        assertThat(first.getStatus()).isEqualTo(429);
+        assertThat(first.getHeader("Retry-After")).isEqualTo("60");
+        assertThat(AI.requests()).hasSize(2);
+        assertThat(savedResults()).isEqualTo(1);
+        assertTheGenerationLockIsReleased();
     }
 
     /** Spring Boot가 트랜잭션 관리자에 붙이는 listener다. 다음에 커밋하는 쓰기 트랜잭션에 한 번 끼어든다. */
