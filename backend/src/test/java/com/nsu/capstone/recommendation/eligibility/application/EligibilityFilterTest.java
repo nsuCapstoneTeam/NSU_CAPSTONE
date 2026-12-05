@@ -761,6 +761,53 @@ class EligibilityFilterTest {
     }
 
     @Test
+    void withoutAnEventPassesAnArtistWhoseScheduleRegionAndFeeWouldNotMatch() {
+        UUID artistId = readyArtist();
+        profiles.put(artistId, new ArtistProfile(Set.of("26000"), 9_000_000L, Set.of(ArtistType.SOLO), Set.of()));
+        schedules.remove(artistId);
+        MusicCandidate music = candidate(artistId);
+
+        List<EligibleMusic> result = filter.filterWithoutEvent(List.of(music));
+
+        assertThat(result)
+                .containsExactly(new EligibleMusic(
+                        music.musicId(),
+                        music.audioRevision(),
+                        artistId,
+                        List.of(ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED)));
+    }
+
+    @Test
+    void withoutAnEventDropsMusicFailingTheAccountOrCopyrightConditions() {
+        UUID passing = readyArtist();
+        MusicCandidate normal = candidate(passing);
+        UUID suspendedAccount = readyArtist();
+        accounts.put(suspendedAccount, new ArtistAccount(UserRole.ARTIST, UserStatus.SUSPENDED));
+        UUID partner = readyArtist();
+        accounts.put(partner, new ArtistAccount(UserRole.EVENT_PARTNER, UserStatus.ACTIVE));
+        MusicCandidate seeded = new MusicCandidate(UUID.randomUUID(), 1L, passing, RightsBasis.DEMO_SEED, false);
+        MusicCandidate unknownRights = new MusicCandidate(UUID.randomUUID(), 1L, passing, null, false);
+        MusicCandidate suspendedMusic = new MusicCandidate(UUID.randomUUID(), 1L, passing, RightsBasis.VERIFIED, true);
+
+        List<EligibleMusic> result = filter.filterWithoutEvent(List.of(
+                candidate(suspendedAccount), candidate(partner), seeded, unknownRights, suspendedMusic, normal));
+
+        assertThat(result).extracting(EligibleMusic::musicId).containsExactly(normal.musicId());
+    }
+
+    @Test
+    void withoutAnEventDropsMusicOfAnArtistWithoutAProfile() {
+        UUID withProfile = readyArtist();
+        UUID withoutProfile = readyArtist();
+        profiles.remove(withoutProfile);
+        MusicCandidate shown = candidate(withProfile);
+
+        List<EligibleMusic> result = filter.filterWithoutEvent(List.of(candidate(withoutProfile), shown));
+
+        assertThat(result).extracting(EligibleMusic::musicId).containsExactly(shown.musicId());
+    }
+
+    @Test
     void registersEveryCounterAtZeroWhenCreated() {
         SimpleMeterRegistry fresh = new SimpleMeterRegistry();
 

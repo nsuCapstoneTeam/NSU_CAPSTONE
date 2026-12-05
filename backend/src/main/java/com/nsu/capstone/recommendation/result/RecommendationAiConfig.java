@@ -15,7 +15,8 @@ import org.springframework.context.annotation.PropertySource;
 @EnableConfigurationProperties({
     AiSearchProperties.class,
     GenerationQuotaProperties.class,
-    GenerationLockProperties.class
+    GenerationLockProperties.class,
+    InstantSearchProperties.class
 })
 class RecommendationAiConfig {
 
