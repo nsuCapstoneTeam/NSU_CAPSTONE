@@ -13,7 +13,7 @@
 - DB는 RDS PostgreSQL, Redis는 ElastiCache(Valkey)를 쓴다.
 - AI 서버는 김진솔 님의 계정에 둔다.
 - 공개 전·후의 팀 전용 접속은 nginx의 클라이언트 인증서(mTLS)로 막는다.
-- 예산 상한은 월 $80이고, 예상 반복 비용은 월 약 $60이다.
+- 예산 상한은 월 $80이고, 예상 반복 비용은 월 약 $61이다.
 
 ElastiCache는 노드 교체를 끌 수 없어 [ADR 01](./01_demo_redis_without_persistence.md)의 "Redis는 저절로 다시 시작하지 않는다"를 지키지 못한다. ADR 01이 "관리형 Redis라 끌 수 없으면 NSU-150~152가 알려 주고 다시 정한다"고 적은 그 결정이 이 문서다. 노드 교체로 데이터가 사라지는 것은 받아들이고, 재가동 표지 키 감시로 알아채 발송을 닫는다("Redis" 절).
 
@@ -21,7 +21,7 @@ ElastiCache는 노드 교체를 끌 수 없어 [ADR 01](./01_demo_redis_without_
 
 - 2026-12-03 결정으로 시연 서버는 12-12~12-25에 누구나 접속하게 열린다. 그 전과 12-25 밤 뒤에는 팀만 접속하고, 닫은 뒤에는 `/privacy` 정적 안내만 남는다. 같은 호스트 이름을 쓴다([배포 요구사항](../../runbook/demo_deployment.md) §1·§3.5, N5).
 - 배포 요구 N1~N8, L1~L5, D1~D5, S1~S14, F1~F4는 [배포 요구사항](../../runbook/demo_deployment.md) §2에 있다. 이 문서는 그 요구를 지킬 수 있는 자리를 정하고, 값 설정과 확인은 NSU-151~153이 한다. 요구별 대응은 부록 A에 있다.
-- 서버와 데이터는 초기화 날짜(최종 평가 다음 날과 2026-12-26 중 늦은 날, 평가 일정 미정)까지 둔다(§3.5).
+- 서버와 데이터는 초기화 날짜(최종 평가 다음 날과 2026-12-26 중 늦은 날, 평가 일정 미정)까지 둔다(배포 요구사항 §3.5).
 - AI 서버는 2GiB RAM에서 최대 2,048MiB를 쓰고, AI 담당은 t3.small+Swap을 최소, t3.medium을 안정 운영 후보로 제안했다([#dev 2026-12-04 김진솔 님](https://nsu-capstone.slack.com/archives/C0BUSGZSA0P/p1796373028943149?thread_ts=1796264716.986619&cid=C0BUSGZSA0P)). 프리 티어의 1GiB 인스턴스에는 들어가지 않는다.
 
 ## 구성도
@@ -72,7 +72,7 @@ flowchart LR
 | nginx | EC2의 컨테이너 | 공식 이미지, 버전 고정 | 화면과 `/api`를 같은 출처로 낸다(N1·F2). mTLS와 공개 단계 전환이 이 한 곳에 있다 |
 | backend | EC2의 컨테이너 | GHCR `sha-<커밋>` 태그([ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md) §8) | 1대로 띄운다(S10). 2GiB에 nginx와 함께 들어간다 |
 | 화면(`frontend/dist`) | nginx가 정적 파일로 낸다 | `VITE_AUTH_API=server` 빌드(F1) | 같은 출처(F2·F4) |
-| EC2 | 공개 서브넷, Elastic IP 하나 | t3.small(2 vCPU, 2GiB), gp3 20GiB, Ubuntu 24.04 LTS | 업로드 임시 파일 288MiB(S13)와 로그를 넣을 수 있다. 고정 IP는 AI 서버의 허용 목록에 쓴다 |
+| EC2 | 공개 서브넷, Elastic IP 하나 | t3.small(2 vCPU, 2GiB), gp3 20GiB, Ubuntu 24.04 LTS, IMDSv2 필수(hop limit 2) | 업로드 임시 파일 288MiB(S13)와 로그를 넣을 수 있다. 고정 IP는 AI 서버의 허용 목록에 쓴다. hop limit 2는 backend 컨테이너가 인스턴스 역할을 쓰기 위해서다 |
 | PostgreSQL | RDS, 사설 서브넷, 공개 접근 끔 | PostgreSQL 18.7 + pgvector 0.8.6, db.t4g.micro, Single-AZ, gp3 20GiB | D5. 백업·스냅샷·삭제가 API 하나로 된다 |
 | Redis | ElastiCache(노드 기반, 클러스터 모드 끔, 복제본 없음), 사설 서브넷 | Valkey, cache.t4g.micro | 강석윤 님이 관리형을 골랐다. Valkey는 같은 노드에서 Redis OSS보다 싸다("비용") |
 | 업로드 파일 | S3 비공개 버킷 | 버전 관리 끔(D2) | NSU-89 |
@@ -110,22 +110,22 @@ API 문서 경로(`/v3/api-docs`·`/scalar`)와 `/actuator/health`는 nginx가 �
 
 N5는 IP가 아니라 팀원만 가진 자격을 요구한다. 또 같은 호스트 이름에서 공개와 팀 전용을 오가고, 닫은 뒤에는 `/privacy`만 자격 없이 내야 한다. nginx의 클라이언트 인증서가 이 셋을 설정 파일 하나로 해낸다.
 
-- **인증서:** 팀 전용 CA를 하나 만들고 팀원 기기마다 클라이언트 인증서를 발급한다(유효 90일).
+- **인증서:** 팀 전용 CA를 하나 만들고 팀원 기기마다 클라이언트 인증서를 발급한다. 클라이언트 인증서의 만료일은 초기화 날짜 뒤로 잡는다(평가 일정이 미정이라 발급 때 넉넉히 잡고, 초기화 날짜가 정해지면 대조한다).
   - CA 개인키는 서버와 Parameter Store에 두지 않고 강석윤 님 컴퓨터에 암호화해 둔다. 잃으면 CA를 새로 만들고 다시 발급한다.
-  - 서버에는 CA 인증서와 폐기 목록(CRL)만 둔다.
+  - 서버에는 CA 인증서와 폐기 목록(CRL)만 둔다. CRL의 다음 갱신 시각(`nextUpdate`)이 지나면 nginx가 모든 클라이언트 인증서를 거절하므로, CRL 유효 기간도 초기화 날짜 뒤로 잡는다. 초기화 날짜가 그보다 늦어지면 그 전에 CRL과 인증서를 다시 발급한다.
   - 인증서 파일(`.p12`)은 직접 건넨다. 파일과 비밀번호를 Slack·메일에 올리지 않는다.
   - 기기를 잃으면 그 인증서를 CRL에 넣고 nginx를 다시 읽힌다.
 - **세 단계:** nginx의 접속 설정 파일 하나를 바꾸고 `nginx -t` 뒤 다시 읽혀 오간다. backend는 다시 시작하지 않는다.
 
 | 단계 | 기간 | nginx | 자격 없는 기기 |
 |---|---|---|---|
-| 팀 전용 | 첫 배포 ~ 공개 시작(§4 "여는 순서" 5번) | `ssl_verify_client optional`, 검증이 `SUCCESS`가 아니면 모든 경로 `403` | 화면과 `/api`에 닿지 않는다 |
-| 공개 | 12-12 ~ 12-25 | `ssl_verify_client off` | 모두 접속 |
+| 팀 전용 | 첫 배포 ~ 공개 시작(배포 요구사항 §4 "여는 순서" 5번) | `ssl_verify_client optional`, 검증이 `SUCCESS`가 아니면 모든 경로 `403` | 화면과 `/api`에 닿지 않는다 |
+| 공개 | 공개 시작(배포 요구사항 §4 "여는 순서" 5번, 12-12 09:00 이후) ~ 12-25 밤 | `ssl_verify_client off` | 모두 접속 |
 | 닫음 | 12-25 밤 ~ 초기화 | 팀 전용과 같고, `location = /privacy`만 검증 없이 정적 HTML 하나를 낸다 | `/privacy`만 보인다 |
 
-- 발표자 브라우저와 휴대폰은 인증서를 설치해 같은 호스트 이름으로 연다. 본인확인 창은 PortOne 쪽 주소라 영향이 없고, 돌아오는 주소는 같은 브라우저라 인증서를 보낸다. 발표자 기기에서 본인확인 창이 열리는지는 §3.3대로 다시 본다(미검증).
+- 발표자 브라우저와 휴대폰은 인증서를 설치해 같은 호스트 이름으로 연다. 본인확인 창은 PortOne 쪽 주소라 영향이 없고, 돌아오는 주소는 같은 브라우저라 인증서를 보낸다. 발표자 기기에서 본인확인 창이 열리는지는 배포 요구사항 §3.3대로 다시 본다(미검증).
 - 터미널은 `curl --cert`로 인증서를 붙인다. N5 (4)의 확인처럼 인증서와 아무 `Bearer` 값으로 보호된 API를 부르면 앱의 JSON `401`이 와야 한다.
-- 걷는 실행과 닫는 실행은 강석윤 님이 하고, 예비는 김동엽 님이다(§3.5의 "결정 필요" 항목 중 하나. 알림과 장애를 볼 사람은 아직 정하지 않았다).
+- 걷는 실행과 닫는 실행은 강석윤 님이 하고, 예비는 김동엽 님이다(배포 요구사항 §3.5의 "결정 필요" 항목 중 하나. 알림과 장애를 볼 사람은 아직 정하지 않았다).
 
 ## Redis: ElastiCache와 ADR 01
 
@@ -144,7 +144,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 
 **재가동 표지 키 감시.** EC2에 1분마다 도는 작업을 둔다(구현은 NSU-151·152, 미검증).
 
-- `EXISTS ops:restart-marker`가 `0`이면 backend 컨테이너를 멈추고 `#dev` webhook(S6)으로 알린다. 그 뒤는 사람이 §3.4 "Redis 재가동 절차"를 1번부터 한다. 1번이 backend를 멈추는 것이라 절차와 어긋나지 않는다.
+- `EXISTS ops:restart-marker`가 `0`이면 backend 컨테이너를 멈추고 `#dev` webhook(S6)으로 알린다. 그 뒤는 사람이 배포 요구사항 §3.4 "Redis 재가동 절차"를 1번부터 한다. 1번이 backend를 멈추는 것이라 절차와 어긋나지 않는다.
 - Redis에 연결하지 못하면 아무것도 하지 않는다. 그동안 backend의 발송은 Redis 장애로 이미 `503`이다.
 - 표지 키를 넣기 전(첫 배포)에는 감시를 켜지 않는다. 재가동 절차 2번 뒤에 켠다.
 
@@ -156,9 +156,9 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 2. 클러스터 조회(`describe-cache-clusters`)에서 `SnapshotRetentionLimit`이 0이고, 백업 목록이 비었다. `INFO persistence`의 `aof_enabled`가 0이다.
 3. 시드 전에 backend를 멈추고 확인용 키를 넣은 뒤 노드를 다시 시작(`reboot-cache-cluster`)하면 그 키가 없다.
 4. 비밀번호 없이 TLS로 보낸 `PING`이 `NOAUTH`로 거절된다. 서버 밖에서는 6379에 연결되지 않는다.
-5. "저절로 다시 뜨지 않는다"는 지키지 않는다. 대신 위 감시가 표지 키를 지우면 1분 안에 backend가 멈추는지 본다.
+5. "저절로 다시 뜨지 않는다"는 지키지 않는다. 대신 표지 키를 지워 보고, 위 감시가 1분 안에 backend를 멈추는지 본다.
 
-끝난 뒤 §3.4 재가동 절차를 한다(D1·D3 확인 뒤 문단과 같다).
+끝난 뒤 배포 요구사항 §3.4 재가동 절차를 한다(배포 요구사항 D1·D3 확인 뒤 문단과 같다).
 
 **엔진.** Valkey를 쓴다. backend는 일반 명령과 Lua 스크립트(`EVAL`)만 쓰고, Redis 8에만 있는 명령은 찾지 못했다(코드 검색). 로컬 개발은 `redis:8.10.2`라 Valkey에서 돌려 본 적은 없다. 리허설 전 배포 확인이 그 시험이다. 다른 의견이 나오면 이 절을 다시 정한다(강석윤 님).
 
@@ -171,16 +171,16 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 ## 비밀값
 
 - **둘 곳:** 모든 비밀값은 Parameter Store 표준 SecureString(AWS 관리 키 `aws/ssm`)의 `/nsu-demo/` 아래에 둔다(S3).
-  - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰
+  - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰, OAuth 제공자를 켤 때의 client secret
   - 저장소, 문서, Slack, 로그, 이미지, Compose 파일에 두지 않는다.
 - **읽는 길:** backend를 띄울 때 EC2 인스턴스 역할로 `/nsu-demo/`를 읽어 메모리 파일 시스템(`/run`, tmpfs)에 환경 파일을 만들고, Compose가 그 파일을 읽는다.
-  - 디스크와 EBS 스냅샷에는 남지 않는다. 호스트의 root와 `docker inspect`로는 보인다. 운영자 두 명만 호스트에 들어간다.
+  - tmpfs의 환경 파일은 디스크에 남지 않는다. 그러나 Docker는 컨테이너를 만들 때 환경 변수 값을 컨테이너 설정 파일(`/var/lib/docker/containers/<id>/config.v2.json`, EBS)에 저장한다. 그래서 비밀값은 컨테이너가 있는 동안 EBS에도 있고, 호스트의 root와 `docker inspect`로 보인다. 운영자 두 명만 호스트에 들어간다. EBS 스냅샷은 만들지 않는다("백업과 복구"). 초기화 때 지우는 순서는 "데이터가 남는 곳과 환경 종료"에 있다.
   - 인스턴스 역할은 이 접두어의 `ssm:GetParametersByPath`만 가진다. 값을 쓰는 것은 운영자다.
-  - 값을 명령 인수에 넣지 않는다(§2.4 S2 조회와 같다).
+  - 값을 명령 인수에 넣지 않는다(배포 요구사항 §2.4 S2 조회와 같다).
 - **인스턴스 역할에 주는 것:**
   - D2의 S3 권한
-  - SSH 로그 그룹 하나에 `logs:CreateLogStream`·`PutLogEvents`
-  - 인증서 갱신용으로 이 도메인 호스팅 영역 하나의 `route53:ChangeResourceRecordSets`, 그리고 `route53:GetChange`·`ListHostedZones`
+  - SSH 로그 그룹 하나에 CloudWatch 에이전트가 쓰는 `logs:CreateLogStream`·`PutLogEvents`·`DescribeLogStreams`(에이전트에 더 필요한 권한이 있는지는 미검증, NSU-151 확인)
+  - 인증서 갱신용으로 이 도메인 호스팅 영역 하나의 `route53:ChangeResourceRecordSets`. 조건 키 `route53:ChangeResourceRecordSetsNormalizedRecordNames`를 `_acme-challenge.<도메인>`으로, `route53:ChangeResourceRecordSetsRecordTypes`를 `TXT`로 제한해 다른 레코드는 바꾸지 못하게 한다. 두 키는 값이 여러 개라 `ForAllValues:StringEquals`로 쓴다. 그리고 `route53:GetChange`·`ListHostedZones`
   - RDS·ElastiCache를 관리하는 권한은 주지 않는다.
 - **운영자:** 강석윤, 김동엽 님 두 명이다.
   - IAM Identity Center 사용자로 MFA를 켜고, CLI는 짧게 쓰는 자격(`aws sso login`)으로 쓴다. 오래 쓰는 접근 키를 만들지 않는다.
@@ -194,7 +194,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 | 대상 | 백업 | 복구 |
 |---|---|---|
 | RDS | 자동 백업 보관 7일. 마이그레이션이 든 배포와 시드 전에는 수동 스냅샷 | 스냅샷이나 시점 복원으로 새 인스턴스를 만들고, Parameter Store의 DB 호스트를 바꿔 backend를 다시 띄운다. 복원한 DB는 그 시점 뒤의 가입·삭제가 빠지므로 삭제 요청 기록(초기화 runbook "창구 요청 기록")과 대조한다 |
-| ElastiCache | 없음(ADR 01) | §3.4 재가동 절차 |
+| ElastiCache | 없음(ADR 01) | 배포 요구사항 §3.4 재가동 절차 |
 | S3 | 없음. 버전 관리를 켜지 않는다(D2) | 되살리지 않는다. 시드와 업로드를 다시 한다 |
 | EC2 | 없음. AMI·EBS 스냅샷을 만들지 않는다(로그와 임시 파일만 있다) | NSU-151·152의 구성 절차로 새로 만들고, Elastic IP를 옮긴다. 이미지는 GHCR의 같은 SHA다 |
 | backend 버전 | GHCR의 SHA 태그 | 직전 SHA로 되돌린다([ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md) §19). 되돌린 뒤 N8 확인 |
@@ -212,7 +212,8 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 | Parameter Store `/nsu-demo/` | 비밀값 | `IDENTITY_NAME_ENCRYPTION_KEY`는 2-1단계, 나머지는 종료 때 |
 | S3 업로드 버킷 | 음원, 이용허락서, 등록증 | 3단계 |
 | AI 서버(김진솔 님 계정) | 등록한 곡의 데이터, 받은 음원 사본, 로그 | 3-1단계(방법과 실행자는 AI 담당과 정한다) |
-| EC2의 Docker 로그(json-file), 업로드 임시 디렉터리, 셸 기록 | 앱·nginx 로그, 임시 파일 | 4·4-1단계. 인스턴스와 EBS를 지우면 함께 사라진다 |
+| EC2의 Docker 컨테이너(설정과 json-file 로그) | 환경 변수로 넣은 모든 비밀값(`IDENTITY_NAME_ENCRYPTION_KEY` 포함), 앱·nginx 로그 | 초기화 1단계에서는 `docker compose stop backend`로 backend만 멈춘다. nginx는 남겨 초기화 동안에도 `/privacy` 안내가 보이게 한다. 2-1단계 직전에 1-2단계의 창구 재확인을 한 뒤 `docker compose down`으로 컨테이너를 지운다. 이 명령이 컨테이너 설정의 비밀값과 Docker 로그(컨테이너 폴더 안의 json-file)를 함께 지운다. 그래서 4단계의 앱·nginx 로그는 여기서 지워진 것으로 적는다. 확인: `docker ps -a`에 컨테이너가 없다. 남은 디스크 블록은 4-2단계의 인스턴스·볼륨 삭제로 사라진다 |
+| EC2의 업로드 임시 디렉터리, 셸 기록, 일회성 컨테이너 | 임시 파일, 명령 기록 | 4·4-1단계에서 직접 지운다(인스턴스 삭제를 기다리지 않는다). `compose run`으로 만든 일회성 컨테이너가 남았으면 `docker ps -a`로 찾아 지운다. 남은 디스크 블록은 4-2단계의 인스턴스·볼륨 삭제로 사라진다 |
 | EC2의 `/var/log/auth.log` | SSH 접속 기록 원본 | 4-2단계(인스턴스와 볼륨 삭제) |
 | CloudWatch Logs의 SSH 로그 그룹 | SSH 접속 기록 사본 | 1-1단계에서 사본 처리, 4-2단계에서 지운다 |
 | CloudTrail 이벤트 기록(AWS 기본, 90일) | 운영자의 AWS API 호출, 운영자 IP | 지울 수 없다. 90일 뒤 사라진다. 방문자의 정보는 없다 |
@@ -245,7 +246,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 | 도메인 등록(1년, 한 번) | TLD마다 다름 | 구입한 달 | 구입 때 확인한다 |
 
 - **예산 상한:** 월 $80(강석윤 님 결정). AWS Budgets 비용 예산 $80에 실제 금액 50%·80%·100%와 예측 100% 알림을 운영자 두 명의 메일로 보낸다. 크레딧을 뺀 실제 사용 금액으로 설정한다.
-- **도메인 구입 달:** 그 달은 반복 비용에 도메인 값이 더해져 80% 알림이 올 수 있다. 상한은 반복 비용 기준이라 도메인 값만큼은 넘어도 된다.
+- **도메인 구입 달:** 그 달은 반복 비용에 도메인 값이 더해져 80% 알림이 올 수 있다.
 - **조건이 바뀔 때:** 서버를 초기화 날짜보다 일찍 끄면 그만큼 줄어든다. 인스턴스를 키우거나 Multi-AZ를 켜면 이 표를 다시 계산한다.
 - **AI 서버:** 비용은 김진솔 님 계정의 것이라 이 표에 없다.
 
@@ -287,7 +288,7 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 | AI 서버 자리 | 김진솔 님 계정 | 같은 날(기존 제안 채택). 메모리 근거는 [#dev 2026-12-04](https://nsu-capstone.slack.com/archives/C0BUSGZSA0P/p1796373028943149?thread_ts=1796264716.986619&cid=C0BUSGZSA0P) |
 | N7 기록 저장소 | CloudWatch Logs | 2026-12-05 강석윤 님 결정 |
 | 운영자 | 강석윤, 김동엽 | 같은 날 |
-| 접속 제한을 걷고 닫는 사람 | 강석윤, 예비 김동엽 | 같은 날. §3.5의 "결정 필요" 항목 |
+| 접속 제한을 걷고 닫는 사람 | 강석윤, 예비 김동엽 | 같은 날. 배포 요구사항 §3.5의 "결정 필요" 항목 |
 | 이미지 저장소 | GHCR public | [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md) 채택 기록 |
 | 공개 기간과 닫은 뒤 `/privacy` | 12-12~12-25 | [배포 요구사항](../../runbook/demo_deployment.md) §1·§3.5(2026-12-03 결정) |
 
@@ -295,7 +296,7 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 
 | 항목 | 정할 곳 | 막히는 것 |
 |---|---|---|
-| 알림과 장애를 볼 사람(§3.5) | 팀 | §4 "여는 순서" 1번 |
+| 알림과 장애를 볼 사람(배포 요구사항 §3.5) | 팀 | 배포 요구사항 §4 "여는 순서" 1번 |
 | 도메인 이름 | 강석윤 님(구입 때) | N1·N3, OAuth redirect 주소 |
 | 계정 생성 | 강석윤 님 | NSU-151 전체 |
 | Redis 제한 시간을 배포망 지연에 맞춰 다시 정하기(NSU-101 후속) | NSU-152 | 없음. ElastiCache는 같은 영역이라 1ms 안팎으로 보지만 TLS 연결 시간과 함께 재야 한다 |
@@ -303,7 +304,7 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 | Valkey에서 backend가 동작하는지 | 첫 배포 | 리허설 |
 | AI 서버의 데이터 삭제 방법과 실행자 | AI 담당(초기화 runbook 3-1) | 초기화 |
 | 접속·권한 기록의 보관 여부 | NSU-203 | 초기화 1-1 |
-| 서버를 끄는 시점(§3.5) | 팀 | 종료 순서의 날짜 |
+| 서버를 끄는 시점(배포 요구사항 §3.5) | 팀 | 종료 순서의 날짜 |
 
 ## 부록 A. 배포 요구 대응
 

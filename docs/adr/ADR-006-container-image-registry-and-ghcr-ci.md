@@ -12,11 +12,12 @@
 
 ## 0. 채택 기록 (2026-12-05)
 
-NSU-150에서 강석윤 님이 이 ADR을 채택했다. 본문과 다른 점은 아래 네 가지이고, 본문의 해당 절에도 적었다.
+NSU-150에서 강석윤 님이 이 ADR을 채택했다. 본문과 다른 점은 아래 다섯 가지다. 본문에도 적은 곳은 첫째(public)가 §3·§16·§22, 둘째(Trivy)가 §18·§25 4번, 셋째(관리형 DB)가 §25 9번이다. 넷째와 다섯째는 시연 서버에만 해당해 이 절에만 적는다.
 
 - Spring Boot와 AI 서버 이미지는 **public**으로 둔다. 두 저장소가 public이라 이미지로 새로 드러나는 코드가 없고, 서버가 GHCR 인증 정보 없이 받을 수 있다. 이미지에 비밀값을 넣지 않는 원칙(§15)이 public의 전제다. 그래서 §16의 private 절차는 쓰지 않는다.
-- Trivy는 **수정 버전이 있는** `HIGH`·`CRITICAL` 취약점만 막는다(`ignore-unfixed`). 수정 버전이 없는 취약점은 base image를 바꿔도 없어지지 않아 push가 계속 막히기 때문이다. 막지 않은 취약점은 검사 결과에 남기고, 수정 버전이 나오면 다음 빌드에서 막힌다(§18).
+- Trivy는 **수정 버전이 있는** `HIGH`·`CRITICAL` 취약점만 막는다(`ignore-unfixed`). 수정 버전이 없는 취약점은 base image를 바꿔도 없어지지 않아 push가 계속 막히기 때문이다. `ignore-unfixed`를 켜면 수정 버전이 없는 취약점은 검사 결과에도 나오지 않는다. 수정 버전이 나오면 다음 빌드에서 결과에 나오고 막힌다(§18).
 - 시연 서버는 PostgreSQL과 Redis를 공식 이미지가 아니라 AWS 관리형(RDS, ElastiCache)으로 쓴다([ADR demo_environment/02](./demo_environment/02_aws_demo_infrastructure.md)). §11·§13·§14는 로컬 개발 Compose와 관리형을 쓰지 않는 환경에 적용한다.
+- 시연 서버의 AI 서버는 backend와 같은 서버의 Compose(§4·§14)가 아니라 AI 담당의 별도 AWS 계정에 둔다([ADR demo_environment/02](./demo_environment/02_aws_demo_infrastructure.md)). backend는 HTTPS 주소로 부른다.
 - 시연 서버의 배포 확인(§19의 Health Check)은 nginx로 노출하지 않고 서버 안에서 한다(같은 ADR "health와 재시작 기준").
 
 ---
@@ -737,7 +738,7 @@ Workflow 실패     GHCR Push
 - PR에서도 Docker Build 후 Trivy 검사를 수행해 문제를 merge 전에 확인한다.
 - main에서는 Trivy 검사를 통과한 Image만 GHCR에 push한다.
 - 기본 차단 기준은 `HIGH`, `CRITICAL` 취약점이다.
-- 수정 버전이 없는 취약점은 차단하지 않는다(`ignore-unfixed`, §0). 결과에는 남겨 수정 버전이 나오면 다음 빌드에서 막는다.
+- 수정 버전이 없는 취약점은 차단하지 않는다(`ignore-unfixed`, §0). 이 옵션은 그런 취약점을 결과에서도 뺀다. 수정 버전이 나오면 다음 빌드에서 막힌다.
 - 수정 가능한 취약점은 dependency 또는 base image 업데이트를 우선한다.
 - Trivy Action은 `@master` 같은 이동 가능한 branch 참조 대신 검증된 release version을 사용하고, CI가 안정화되면 full commit SHA pinning을 검토한다.
 
