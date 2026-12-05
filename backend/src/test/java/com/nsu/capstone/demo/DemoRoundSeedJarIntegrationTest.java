@@ -1,6 +1,7 @@
 package com.nsu.capstone.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.event.application.CanViewPrivateEvent;
@@ -71,6 +72,51 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
             "test-only-password-host");
 
     private static final List<String> CONSENTS = List.of("동의", "동의", "동의", "동의");
+
+    /** 가짜 터미널 드라이버. 프롬프트가 나오면 짝지은 값을 친다. 비밀번호는 에코가 꺼진 뒤에 쳐야 하므로 프롬프트 뒤에 잠깐 기다린다. */
+    private static final String TERMINAL_DRIVER = """
+            import os, pty, select, subprocess, sys, time
+            typed = sys.stdin.buffer.read().decode("utf-8").split("\\n")
+            steps = [(typed[i].encode(), typed[i + 1]) for i in range(0, len(typed) - 1, 2)]
+            mode, command = sys.argv[1], sys.argv[2:]
+            master, slave = pty.openpty()
+            output = slave if mode == "terminal" else subprocess.PIPE
+            child = subprocess.Popen(command, stdin=slave, stdout=output, stderr=output, close_fds=True, start_new_session=True)
+            os.close(slave)
+            if mode != "terminal":
+                try:
+                    out, err = child.communicate(timeout=110)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    out, err = child.communicate()
+                sys.stdout.buffer.write(out)
+                sys.stderr.buffer.write(err)
+                sys.exit(child.returncode)
+            seen, mark, step, deadline = b"", 0, 0, time.time() + 110
+            while time.time() < deadline:
+                ready, _, _ = select.select([master], [], [], 0.2)
+                if ready:
+                    try:
+                        chunk = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    seen += chunk
+                if step < len(steps) and steps[step][0] in seen[mark:]:
+                    mark = len(seen)
+                    time.sleep(0.5)
+                    os.write(master, (steps[step][1] + "\\n").encode())
+                    step += 1
+                elif not ready and child.poll() is not None:
+                    break
+            if child.poll() is None:
+                child.kill()
+            code = child.wait()
+            sys.stdout.buffer.write(seen)
+            sys.stdout.flush()
+            sys.exit(code)
+            """;
 
     @TempDir
     private Path directory;
@@ -488,6 +534,68 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 터미널이면_프롬프트로_묻고_필수_약관의_ID와_버전을_보이며_비밀번호는_화면에_되돌리지_않는다() throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+        List<String> typed = new ArrayList<>();
+        List<String> slots = List.of("A", "A'", "B", "EVENT_PARTNER");
+        for (int slot = 0; slot < slots.size(); slot++) {
+            typed.add(slots.get(slot) + " 이메일: ");
+            typed.add(ACCOUNTS.get(slot * 2));
+            typed.add(slots.get(slot) + " 비밀번호: ");
+            typed.add(ACCOUNTS.get(slot * 2 + 1));
+        }
+        for (String term : List.of("demo-notice", "overseas-transfer", "privacy", "service")) {
+            typed.add("약관 " + term + " (버전 v1)에 동의하면 '동의'를 입력한다: ");
+            typed.add("동의");
+        }
+
+        SeedRun run = runInTerminal("terminal", fixedClockOptions(SEED_NOW), typed);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        assertThat(run.id("artistAId")).isNotNull();
+        assertThat(run.output())
+                .doesNotContain(ACCOUNTS.get(1), ACCOUNTS.get(3), ACCOUNTS.get(5), ACCOUNTS.get(7))
+                .doesNotContain("입력이 화면에 가려지지 않는다");
+    }
+
+    /**
+     * 시드 jar를 가짜 터미널(pty)에 붙인다. {@code typed}는 (기다릴 프롬프트, 칠 값)의 짝이다. {@code mode}가 {@code terminal}이면 입출력이 모두 터미널이고,
+     * {@code stdin-only}이면 표준입력만 터미널이고 출력은 파이프다.
+     */
+    private SeedRun runInTerminal(String mode, List<String> options, List<String> typed)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of("python3", "-I", "-c", TERMINAL_DRIVER, mode));
+        command.addAll(seedCommand(options));
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.environment().putAll(environment());
+        Path out = directory.resolve("terminal-stdout.log");
+        Path errors = directory.resolve("terminal-stderr.log");
+        builder.redirectOutput(out.toFile()).redirectError(errors.toFile());
+        Process process = builder.start();
+        try {
+            try (OutputStream input = process.getOutputStream()) {
+                input.write(String.join("\n", typed).getBytes(StandardCharsets.UTF_8));
+            }
+            assertThat(process.waitFor(150, TimeUnit.SECONDS)).as("시드가 끝나지 않았다").isTrue();
+            return new SeedRun(process.exitValue(), Files.readString(out), Files.readString(errors));
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    private static boolean hasPtySupport() throws InterruptedException {
+        try {
+            Process probe = new ProcessBuilder("python3", "-I", "-c", "import pty")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            return probe.waitFor(10, TimeUnit.SECONDS) && probe.exitValue() == 0;
+        } catch (IOException missing) {
+            return false;
+        }
+    }
+
     static Stream<List<String>> refusedConsents() {
         return Stream.of(
                 List.of("아니오", "동의", "동의", "동의"),
@@ -573,6 +681,11 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     /** 고정 시계의 테스트용 main으로 실행한다. 성공을 기대하는 실행은 모두 이 길이다(행사 날짜가 고정이라서). */
     private SeedRun seedAt(String now, List<String> accounts, List<String> consents)
             throws IOException, InterruptedException {
+        return runPiped(fixedClockOptions(now), accounts, consents, Map.of());
+    }
+
+    /** 시계를 고정하는 테스트용 main으로 시드 jar를 띄우는 JVM 옵션 */
+    private List<String> fixedClockOptions(String now) throws IOException {
         Path loader = directory.resolve("loader");
         Path main = loader.resolve("com/nsu/capstone/demo/DemoRoundSeedFixedClockMain.class");
         Files.createDirectories(main.getParent());
@@ -580,14 +693,10 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                 DemoRoundSeedFixedClockMain.class.getResourceAsStream("DemoRoundSeedFixedClockMain.class")) {
             Files.write(main, compiled.readAllBytes());
         }
-        return runPiped(
-                List.of(
-                        "-D" + DemoRoundSeedFixedClockMain.NOW_PROPERTY + "=" + now,
-                        "-Dloader.path=" + loader,
-                        "-Dloader.main=" + DemoRoundSeedFixedClockMain.class.getName()),
-                accounts,
-                consents,
-                Map.of());
+        return List.of(
+                "-D" + DemoRoundSeedFixedClockMain.NOW_PROPERTY + "=" + now,
+                "-Dloader.path=" + loader,
+                "-Dloader.main=" + DemoRoundSeedFixedClockMain.class.getName());
     }
 
     /**

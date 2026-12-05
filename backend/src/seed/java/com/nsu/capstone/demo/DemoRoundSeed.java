@@ -27,6 +27,7 @@ import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import java.io.BufferedReader;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
@@ -35,6 +36,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -75,17 +77,15 @@ public final class DemoRoundSeed {
 
     /** {@code additions}는 테스트용 main이 시계를 고정할 때만 넘긴다. 운영 진입점은 아무것도 넘기지 않는다. */
     static int run(ApplicationContextInitializer<?>... additions) {
-        // ssh·docker exec를 터미널 없이 써서 직접 치면 이 길로 온다. 시드는 그 화면을 가릴 수 없다(§3)
-        System.err.println("경고: 표준입력이 터미널이 아니라 입력이 화면에 가려지지 않는다");
-        BufferedReader lines = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        Input input = openInput();
         Accounts accounts;
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
             Validator validator = validation.getValidator();
             accounts = new Accounts(
-                    login("A", lines, validator),
-                    login("A'", lines, validator),
-                    login("B", lines, validator),
-                    login("EVENT_PARTNER", lines, validator));
+                    login("A", input, validator),
+                    login("A'", input, validator),
+                    login("B", input, validator),
+                    login("EVENT_PARTNER", input, validator));
         } catch (InputRejected rejected) {
             log.error(rejected.getMessage());
             return 2;
@@ -98,19 +98,18 @@ public final class DemoRoundSeed {
                 "--management.server.port=-1",
                 "--spring.flyway.enabled=false",
                 "--app.scheduling.enabled=false")) {
-            return seed(context, accounts, lines);
+            return seed(context, accounts, input);
         }
     }
 
-    private static int seed(ApplicationContext context, Accounts accounts, BufferedReader lines) {
+    private static int seed(ApplicationContext context, Accounts accounts, Input input) {
         RequiredTermsPolicy terms = context.getBean(RequiredTermsPolicy.class);
         // 동의 입력은 사람을 기다리므로 트랜잭션을 열기 전에 끝낸다(§5)
         List<TermVersion> agreed = new ArrayList<>();
         for (TermVersion term : terms.requiredTerms().stream()
                 .sorted(Comparator.comparing(TermVersion::id))
                 .toList()) {
-            System.err.println("약관 " + term.id() + " (버전 " + term.version() + ")에 동의하면 '" + AGREEMENT + "'를 입력한다:");
-            String answer = line(lines);
+            String answer = input.consent("약관 " + term.id() + " (버전 " + term.version() + ")에 동의하면 '" + AGREEMENT + "'를 입력한다:");
             if (answer == null || !AGREEMENT.equals(answer.strip())) {
                 log.error("필수 약관에 모두 동의해야 한다");
                 return 2;
@@ -251,9 +250,9 @@ public final class DemoRoundSeed {
     }
 
     /** 이메일은 가입 요청과 같게 정규화하고 같은 제약으로 확인한다(§3). 비밀번호는 입력 그대로 둔다. */
-    private static Login login(String slot, BufferedReader lines, Validator validator) {
-        String typed = line(lines);
-        String password = line(lines);
+    private static Login login(String slot, Input input, Validator validator) {
+        String typed = input.email(slot);
+        String password = input.password(slot);
         if (typed == null || password == null) {
             throw new InputRejected("표준입력에서 계정 8줄을 읽지 못했다");
         }
@@ -276,11 +275,74 @@ public final class DemoRoundSeed {
         return new Login(slot, email, password);
     }
 
-    private static String line(BufferedReader lines) {
-        try {
-            return lines.readLine();
-        } catch (IOException unreadable) {
-            throw new UncheckedIOException(unreadable);
+    /** 터미널이면 콘솔로 묻고, 아니면 표준입력의 줄을 차례로 읽는다(§3). */
+    private static Input openInput() {
+        Console console = System.console();
+        if (console != null && console.isTerminal()) {
+            return new TerminalInput(console);
+        }
+        // ssh·docker exec를 터미널 없이 써서 직접 치면 이 길로 온다. 시드는 그 화면을 가릴 수 없다
+        System.err.println("경고: 표준입력이 터미널이 아니라 입력이 화면에 가려지지 않는다");
+        return new PipedInput(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)));
+    }
+
+    /** 사람이나 파이프에서 값을 하나씩 받는다. 더 받지 못하면 null이다. */
+    private interface Input {
+        String email(String slot);
+
+        String password(String slot);
+
+        String consent(String question);
+    }
+
+    private record TerminalInput(Console console) implements Input {
+        @Override
+        public String email(String slot) {
+            return console.readLine("%s 이메일: ", slot);
+        }
+
+        @Override
+        public String password(String slot) {
+            char[] typed = console.readPassword("%s 비밀번호: ", slot);
+            if (typed == null) {
+                return null;
+            }
+            try {
+                return new String(typed);
+            } finally {
+                Arrays.fill(typed, '\0');
+            }
+        }
+
+        @Override
+        public String consent(String question) {
+            return console.readLine("%s ", question);
+        }
+    }
+
+    private record PipedInput(BufferedReader lines) implements Input {
+        @Override
+        public String email(String slot) {
+            return line();
+        }
+
+        @Override
+        public String password(String slot) {
+            return line();
+        }
+
+        @Override
+        public String consent(String question) {
+            System.err.println(question);
+            return line();
+        }
+
+        private String line() {
+            try {
+                return lines.readLine();
+            } catch (IOException unreadable) {
+                throw new UncheckedIOException(unreadable);
+            }
         }
     }
 
