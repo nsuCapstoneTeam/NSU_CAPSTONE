@@ -288,6 +288,9 @@ public final class DemoRoundSeed {
         if (typed == null || password == null) {
             throw new InputRejected("표준입력에서 계정 8줄을 읽지 못했다");
         }
+        if (IdentitySeed.hasUndecodableInput(typed) || IdentitySeed.hasUndecodableInput(password)) {
+            throw new InputRejected("UTF-8로 읽을 수 없는 바이트가 있다. 자리: " + slot);
+        }
         String email = SignupIdentityNormalizer.email(typed);
         if (!validator
                 .validateValue(CreateEventPartnerSignupSessionRequest.class, "email", email)

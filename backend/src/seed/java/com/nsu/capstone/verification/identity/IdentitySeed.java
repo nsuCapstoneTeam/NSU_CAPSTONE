@@ -50,6 +50,10 @@ public final class IdentitySeed {
             log.error("표준입력에서 이메일과 이름 두 줄을 읽지 못했다");
             return 2;
         }
+        if (hasUndecodableInput(input.email()) || hasUndecodableInput(input.name())) {
+            log.error("UTF-8로 읽을 수 없는 바이트가 있다");
+            return 2;
+        }
         String email = input.email();
         if (email.isBlank()) {
             log.error("이메일이 비어 있다");
@@ -113,6 +117,11 @@ public final class IdentitySeed {
         }
         System.err.println("입력을 화면에서 가릴 수 없어 아무것도 읽지 않는다. 출력을 돌리지 않고 다시 실행한다");
         return true;
+    }
+
+    /** UTF-8로 읽을 수 없는 바이트는 오류 없이 대체 문자(U+FFFD)로 바뀐다. 그런 값은 입력과 다르다. 회차 시드도 같은 판정을 쓴다(ADR demo_environment/03 §3). */
+    public static boolean hasUndecodableInput(String value) {
+        return value.indexOf(0xFFFD) >= 0;
     }
 
     /** 표준입력을 물려받은 {@code test -t 0}의 종료 코드로 본다. 확인하지 못하면 터미널로 여긴다. */

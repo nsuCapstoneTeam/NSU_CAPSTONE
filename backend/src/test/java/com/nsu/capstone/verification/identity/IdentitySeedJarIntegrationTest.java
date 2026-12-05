@@ -40,7 +40,7 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
      */
     private static final String TERMINAL_DRIVER = """
             import os, pty, select, subprocess, sys, time
-            email, name = sys.stdin.buffer.read().decode("utf-8").split("\\n")[:2]
+            email, name = sys.stdin.buffer.read().split(b"\\n")[:2]
             command = sys.argv[1:]
             email_prompts = ("\\uc774\\uba54\\uc77c: ".encode(), b"???: ")
             name_prompts = ("\\uc774\\ub984: ".encode(), b"??: ")
@@ -60,11 +60,11 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
                     seen += chunk
                 if sent == 0 and any(prompt in seen for prompt in email_prompts):
                     mark = len(seen)
-                    os.write(master, (email + "\\n").encode())
+                    os.write(master, email + b"\\n")
                     sent = 1
                 elif sent == 1 and any(prompt in seen[mark:] for prompt in name_prompts):
                     time.sleep(0.5)
-                    os.write(master, (name + "\\n").encode())
+                    os.write(master, name + b"\\n")
                     sent = 2
                 elif not ready and child.poll() is not None:
                     break
@@ -212,6 +212,33 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
                 .isZero();
     }
 
+    /**
+     * UTF-8로 읽을 수 없는 바이트는 오류 없이 대체 문자(U+FFFD)로 바뀌고, 그 이름은 실명 형식을 통과한다(ADR demo_environment/03 검증 14). 입력은
+     * ISO-8859-1로 써서 {@code ÿ}가 0xFF 한 바이트가 되게 한다.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("undecodableInputs")
+    void 표준입력에_UTF_8로_읽을_수_없는_바이트가_있으면_기록을_만들지_않고_종료_코드_2로_끝난다(String row, String template) throws Exception {
+        byte[] input = template.replace("EMAIL", artist.getEmail()).getBytes(StandardCharsets.ISO_8859_1);
+
+        SeedRun run = launch(seedCommand(List.of()), input, Map.of());
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
+        assertThat(run.output())
+                .contains("UTF-8로 읽을 수 없는 바이트가 있다")
+                .doesNotContain("Starting IdentitySeed")
+                .doesNotContain(artist.getEmail())
+                .doesNotContain(Character.toString(0xFFFD));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM identity_verifications", Integer.class))
+                .isZero();
+    }
+
+    static Stream<Arguments> undecodableInputs() {
+        return Stream.of(
+                Arguments.of("이름이 0xFF 16바이트다", "EMAIL\n" + "ÿ".repeat(16) + "\n"),
+                Arguments.of("이메일에 0xFF가 있다", "EMAILÿ\nseed-name\n"));
+    }
+
     /** 환경 변수와 명령행 인수는 읽지 않는다(컨테이너 설정, /proc/pid/environ, 프로세스 목록에 남기 때문이다). */
     @Test
     void 환경_변수에_이메일과_이름이_있어도_표준입력이_비면_기록을_만들지_않는다() throws Exception {
@@ -321,6 +348,22 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
                 .isZero();
     }
 
+    @Test
+    void 터미널에_친_이름이_UTF_8로_읽을_수_없는_바이트면_기록을_만들지_않고_종료_코드_2로_끝난다() throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+        byte[] typed = (artist.getEmail() + "\n" + "ÿ".repeat(16) + "\n").getBytes(StandardCharsets.ISO_8859_1);
+
+        SeedRun run = runSeedOnTerminal(
+                List.of("-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"),
+                Map.of(),
+                typed);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
+        assertThat(run.output()).contains("UTF-8로 읽을 수 없는 바이트가 있다").doesNotContain(Character.toString(0xFFFD));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM identity_verifications", Integer.class))
+                .isZero();
+    }
+
     private static boolean hasPtySupport() throws InterruptedException {
         try {
             Process probe = new ProcessBuilder("python3", "-I", "-c", "import pty")
@@ -365,12 +408,23 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
     private SeedRun runSeedOnTerminal(
             List<String> options, Map<String, String> extraEnvironment, String email, String name)
             throws IOException, InterruptedException {
+        byte[] typed = (email + "\n" + name + "\n").getBytes(StandardCharsets.UTF_8);
+        return runSeedOnTerminal(options, extraEnvironment, typed);
+    }
+
+    private SeedRun runSeedOnTerminal(List<String> options, Map<String, String> extraEnvironment, byte[] typed)
+            throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("python3", "-I", "-c", TERMINAL_DRIVER));
         command.addAll(seedCommand(options));
-        return launch(command, email + "\n" + name + "\n", extraEnvironment);
+        return launch(command, typed, extraEnvironment);
     }
 
     private SeedRun launch(List<String> command, String input, Map<String, String> extraEnvironment)
+            throws IOException, InterruptedException {
+        return launch(command, input.getBytes(StandardCharsets.UTF_8), extraEnvironment);
+    }
+
+    private SeedRun launch(List<String> command, byte[] input, Map<String, String> extraEnvironment)
             throws IOException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(command);
         Map<String, String> env = builder.environment();
@@ -400,7 +454,7 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
         Process process = builder.start();
         try {
             try (OutputStream stdin = process.getOutputStream()) {
-                stdin.write(input.getBytes(StandardCharsets.UTF_8));
+                stdin.write(input);
             }
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             if (!process.waitFor(Duration.ofSeconds(120).toSeconds(), TimeUnit.SECONDS)) {

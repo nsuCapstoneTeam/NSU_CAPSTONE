@@ -9,9 +9,11 @@ import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -77,8 +79,8 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     /** 가짜 터미널 드라이버. 프롬프트가 나오면 짝지은 값을 친다. 비밀번호는 에코가 꺼진 뒤에 쳐야 하므로 프롬프트 뒤에 잠깐 기다린다. */
     private static final String TERMINAL_DRIVER = """
             import os, pty, select, subprocess, sys, time
-            typed = sys.stdin.buffer.read().decode("utf-8").split("\\n")
-            steps = [(typed[i].encode(), typed[i + 1]) for i in range(0, len(typed) - 1, 2)]
+            typed = sys.stdin.buffer.read().split(b"\\n")
+            steps = [(typed[i], typed[i + 1]) for i in range(0, len(typed) - 1, 2)]
             mode, command = sys.argv[1], sys.argv[2:]
             master, slave = pty.openpty()
             output = slave if mode == "terminal" else subprocess.PIPE
@@ -107,7 +109,7 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                 if step < len(steps) and steps[step][0] in seen[mark:]:
                     mark = len(seen)
                     time.sleep(0.5)
-                    os.write(master, (steps[step][1] + "\\n").encode())
+                    os.write(master, steps[step][1] + b"\\n")
                     step += 1
                 elif not ready and child.poll() is not None:
                     break
@@ -484,6 +486,36 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertThat(run.exitCode()).as(run.output()).isZero();
     }
 
+    /** UTF-8로 읽을 수 없는 바이트는 오류 없이 대체 문자(U+FFFD)로 바뀐다. 그대로 두면 입력과 다른 값이 저장된다(ADR 검증 14). */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("undecodableAccountLines")
+    void 계정_입력에_UTF_8로_읽을_수_없는_바이트가_있으면_회차를_만들지_않고_종료_코드_2로_끝난다(String row, int line, String latin1) throws Exception {
+        List<String> lines = accountsWith(line, latin1);
+        lines.addAll(CONSENTS);
+
+        SeedRun run = runPiped(fixedClockOptions(SEED_NOW), ACCOUNTS, bytesWithLatin1Line(lines, line), Map.of());
+
+        assertRejectedInput(run, "UTF-8로 읽을 수 없는 바이트가 있다. 자리: A");
+        assertThat(run.output()).doesNotContain(Character.toString(0xFFFD));
+    }
+
+    /** ISO-8859-1의 {@code ÿ}는 0xFF 한 바이트이고, 그 바이트는 UTF-8로 읽을 수 없다. */
+    static Stream<Arguments> undecodableAccountLines() {
+        return Stream.of(
+                Arguments.of("A 비밀번호가 0xFF 16바이트다", 1, "ÿ".repeat(16)),
+                Arguments.of("A 이메일에 0xFF가 있다", 0, "seed.artistÿ@example.com"));
+    }
+
+    /** 줄마다 줄바꿈을 붙인 바이트. {@code latin1Line}번째 줄만 ISO-8859-1로, 나머지는 UTF-8로 쓴다. */
+    private static byte[] bytesWithLatin1Line(List<String> lines, int latin1Line) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        for (int line = 0; line < lines.size(); line++) {
+            Charset charset = line == latin1Line ? StandardCharsets.ISO_8859_1 : StandardCharsets.UTF_8;
+            bytes.writeBytes((lines.get(line) + "\n").getBytes(charset));
+        }
+        return bytes.toByteArray();
+    }
+
     /** {@code line}번째 입력 줄만 바꾼 계정 입력 8줄 */
     private static List<String> accountsWith(int line, String value) {
         List<String> accounts = new ArrayList<>(ACCOUNTS);
@@ -539,6 +571,28 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 터미널이면_프롬프트로_묻고_필수_약관의_ID와_버전을_보이며_비밀번호는_화면에_되돌리지_않는다() throws Exception {
         assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+        SeedRun run = runInTerminal("terminal", utf8TerminalOptions(), terminalRound(), Map.of());
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        assertThat(run.id("artistAId")).isNotNull();
+        assertThat(run.output())
+                .doesNotContain(ACCOUNTS.get(1), ACCOUNTS.get(3), ACCOUNTS.get(5), ACCOUNTS.get(7))
+                .doesNotContain("입력이 화면에 가려지지 않는다");
+    }
+
+    @Test
+    void 터미널에_친_비밀번호가_UTF_8로_읽을_수_없는_바이트면_회차를_만들지_않고_종료_코드_2로_끝난다() throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+        List<String> typed = terminalRound();
+        typed.set(3, "ÿ".repeat(16));
+
+        SeedRun run = runInTerminal("terminal", utf8TerminalOptions(), bytesWithLatin1Line(typed, 3), Map.of());
+
+        assertRejectedInput(run, "UTF-8로 읽을 수 없는 바이트가 있다. 자리: A");
+    }
+
+    /** 터미널에서 한 회차를 끝까지 치는 (기다릴 프롬프트, 칠 값)의 짝 */
+    private static List<String> terminalRound() {
         List<String> typed = new ArrayList<>();
         List<String> slots = List.of("A", "A'", "B", "EVENT_PARTNER");
         for (int slot = 0; slot < slots.size(); slot++) {
@@ -551,17 +605,13 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
             typed.add("약관 " + term + " (버전 v1)에 동의하면 '동의'를 입력한다: ");
             typed.add("동의");
         }
+        return typed;
+    }
 
+    private List<String> utf8TerminalOptions() throws IOException {
         List<String> options = new ArrayList<>(List.of("-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8"));
         options.addAll(fixedClockOptions(SEED_NOW));
-
-        SeedRun run = runInTerminal("terminal", options, typed, Map.of());
-
-        assertThat(run.exitCode()).as(run.output()).isZero();
-        assertThat(run.id("artistAId")).isNotNull();
-        assertThat(run.output())
-                .doesNotContain(ACCOUNTS.get(1), ACCOUNTS.get(3), ACCOUNTS.get(5), ACCOUNTS.get(7))
-                .doesNotContain("입력이 화면에 가려지지 않는다");
+        return options;
     }
 
     @Test
@@ -625,6 +675,12 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     private SeedRun runInTerminal(
             String mode, List<String> options, List<String> typed, Map<String, String> extraEnvironment)
             throws IOException, InterruptedException {
+        return runInTerminal(
+                mode, options, String.join("\n", typed).getBytes(StandardCharsets.UTF_8), extraEnvironment);
+    }
+
+    private SeedRun runInTerminal(String mode, List<String> options, byte[] typed, Map<String, String> extraEnvironment)
+            throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("python3", "-I", "-c", TERMINAL_DRIVER, mode));
         command.addAll(seedCommand(options));
         ProcessBuilder builder = new ProcessBuilder(command);
@@ -636,7 +692,7 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         Process process = builder.start();
         try {
             try (OutputStream input = process.getOutputStream()) {
-                input.write(String.join("\n", typed).getBytes(StandardCharsets.UTF_8));
+                input.write(typed);
             }
             assertThat(process.waitFor(150, TimeUnit.SECONDS)).as("시드가 끝나지 않았다").isTrue();
             return new SeedRun(process.exitValue(), Files.readString(out), Files.readString(errors));
@@ -803,19 +859,24 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     private SeedRun runPiped(
             List<String> options, List<String> accounts, List<String> consents, Map<String, String> extraEnvironment)
             throws IOException, InterruptedException {
+        List<String> lines = new ArrayList<>(accounts);
+        lines.addAll(consents);
+        byte[] stdin = (String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8);
+        return runPiped(options, accounts, stdin, extraEnvironment);
+    }
+
+    private SeedRun runPiped(
+            List<String> options, List<String> accounts, byte[] stdin, Map<String, String> extraEnvironment)
+            throws IOException, InterruptedException {
         ProcessBuilder builder = seedProcess(options);
         builder.environment().putAll(extraEnvironment);
         Path out = directory.resolve("stdout.log");
         Path errors = directory.resolve("stderr.log");
         builder.redirectOutput(out.toFile()).redirectError(errors.toFile());
-        List<String> lines = new ArrayList<>(accounts);
-        lines.addAll(consents);
         Process process = builder.start();
         try {
             try (OutputStream input = process.getOutputStream()) {
-                for (String line : lines) {
-                    input.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-                }
+                input.write(stdin);
             } catch (IOException closedByChild) {
                 // 입력을 다 읽기 전에 끝난 실행은 종료 코드로 판정한다
             }
