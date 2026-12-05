@@ -54,7 +54,7 @@ class AudioRegistrationWiringIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 켜면_tick이_스스로_돌아_ACTIVE를_통지하고_동의를_읽기_전의_PROCESSING_곡은_아무도_점유하지_않는다() {
+    void 켜면_tick이_스스로_돌아_ACTIVE를_통지하고_동의하지_않은_아티스트의_PROCESSING_곡은_아무도_점유하지_않는다() {
         UUID artistId =
                 newUser(UserRole.ARTIST, "registration-wiring@example.com").getId();
         UUID processing = RegistrationFixtures.processingSong(jdbcTemplate, artistId);
