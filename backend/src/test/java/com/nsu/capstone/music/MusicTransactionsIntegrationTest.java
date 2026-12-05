@@ -157,7 +157,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         IllegalStateException failure = new IllegalStateException("body failed");
         TransactionSystemException rollbackFailure = new TransactionSystemException("rollback failed");
         MusicTransactions transactions =
-                new MusicTransactions(rollbackThenFail(rollbackFailure), jdbc, artistAccess, store, CAP);
+                new MusicTransactions(slots, rollbackThenFail(rollbackFailure), jdbc, artistAccess, store, CAP);
 
         assertThatThrownBy(() -> transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
                     scope.lockArtist(artist.getId());
@@ -205,7 +205,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
         PlatformTransactionManager lostResponse = commitThenFail(new TransactionSystemException("connection lost"));
 
-        assertThatThrownBy(() -> new MusicTransactions(lostResponse, jdbc, artistAccess, store, CAP)
+        assertThatThrownBy(() -> new MusicTransactions(slots, lostResponse, jdbc, artistAccess, store, CAP)
                         .write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
                             scope.lockArtist(artist.getId());
                             scope.put(uploaded, file(), "audio/mpeg");
@@ -223,7 +223,12 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 커밋_결과를_모르는_쓰기_뒤에도_허가를_모두_다시_잡을_수_있다() {
         MusicTransactions unsure = new MusicTransactions(
-                commitThenFail(new TransactionSystemException("connection lost")), jdbc, artistAccess, store, CAP);
+                slots,
+                commitThenFail(new TransactionSystemException("connection lost")),
+                jdbc,
+                artistAccess,
+                store,
+                CAP);
 
         assertThatThrownBy(() -> unsure.write(
                         Deadline.in(WAIT),
@@ -628,7 +633,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private MusicTransactions transactions(PrivateObjectStore objects) {
-        return new MusicTransactions(transactionManager, jdbc, artistAccess, objects, CAP);
+        return new MusicTransactions(slots, transactionManager, jdbc, artistAccess, objects, CAP);
     }
 
     private static List<String> warnLines(CapturedOutput output) {
@@ -699,7 +704,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private MusicTransactions transactions(Duration cap) {
-        return new MusicTransactions(transactionManager, jdbc, artistAccess, store, cap);
+        return new MusicTransactions(slots, transactionManager, jdbc, artistAccess, store, cap);
     }
 
     /** 쓰기 허가를 설정한 수만큼 모두 다시 잡는다. 돌아오지 않은 것이 있으면 503이다. */

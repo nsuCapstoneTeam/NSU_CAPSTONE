@@ -57,9 +57,6 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
     private MusicTable songs;
 
     @Autowired
-    private MusicRequestSlots slots;
-
-    @Autowired
     private InputRejections rejections;
 
     private final FakeAudioAi ai = new FakeAudioAi();
@@ -83,7 +80,7 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
         gate = gate(Duration.ofSeconds(5));
         attempts = table(1);
         RevisionTransitions transitions =
-                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(1), false);
+                new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(1), false);
         HttpAudioEmbeddingClient.Timeouts timeouts =
                 new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), READ_TIMEOUT);
         HttpAudioEmbeddingClient client = new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts);

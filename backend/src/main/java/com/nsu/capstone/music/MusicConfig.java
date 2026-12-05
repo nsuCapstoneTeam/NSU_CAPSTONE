@@ -71,12 +71,14 @@ class MusicConfig {
 
     @Bean
     MusicTransactions musicTransactions(
+            MusicRequestSlots slots,
             PlatformTransactionManager transactionManager,
             JdbcClient jdbc,
             ArtistWriteAccess artistAccess,
             PrivateObjectStore store,
             MusicProperties properties) {
-        return new MusicTransactions(transactionManager, jdbc, artistAccess, store, properties.transactionTimeout());
+        return new MusicTransactions(
+                slots, transactionManager, jdbc, artistAccess, store, properties.transactionTimeout());
     }
 
     @Bean
@@ -154,14 +156,12 @@ class MusicConfig {
 
     @Bean
     RevisionTransitions revisionTransitions(
-            MusicRequestSlots slots,
             MusicTransactions transactions,
             MusicTable table,
             AudioRegistrationTable attempts,
             MusicProperties properties,
             AiRegistrationProperties registration) {
         return new RevisionTransitions(
-                slots,
                 transactions,
                 table,
                 attempts,
@@ -235,12 +235,10 @@ class MusicConfig {
     }
 
     @Bean
-    AiInputRejections aiInputRejections(
-            MusicTransactions transactions, MusicTable table, MusicRequestSlots slots, MusicProperties properties) {
+    AiInputRejections aiInputRejections(MusicTransactions transactions, MusicTable table, MusicProperties properties) {
         return new AiInputRejections(
                 transactions,
                 table,
-                slots,
                 properties.writeWait(),
                 properties.aiRejection().deleteEnabled());
     }

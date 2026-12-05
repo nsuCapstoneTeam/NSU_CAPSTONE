@@ -483,9 +483,8 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
                 .when(losingResponse)
                 .commit(any());
         AiInputRejections unsure = new AiInputRejections(
-                new MusicTransactions(losingResponse, jdbc, artistAccess, store, Duration.ofMinutes(2)),
+                new MusicTransactions(slots, losingResponse, jdbc, artistAccess, store, Duration.ofMinutes(2)),
                 table,
-                slots,
                 Duration.ofSeconds(3),
                 true);
 
@@ -541,7 +540,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private AiInputRejections deletionDisabled() {
-        return new AiInputRejections(transactions, table, slots, Duration.ofSeconds(3), false);
+        return new AiInputRejections(transactions, table, Duration.ofSeconds(3), false);
     }
 
     private void setRevisionStatus(MusicTable.NewSong song, long number, String status) {

@@ -140,7 +140,7 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private RevisionTransitions transitions(boolean notifyOnActivate) {
-        return new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3), notifyOnActivate);
+        return new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(3), notifyOnActivate);
     }
 
     private ClaimedRevision claim() {

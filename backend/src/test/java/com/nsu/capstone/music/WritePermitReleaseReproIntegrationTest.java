@@ -157,7 +157,7 @@ class WritePermitReleaseReproIntegrationTest extends EventIntegrationTestBase {
     void 곡_표가_배타_잠금이어도_AI_거절은_쓰기_대기_상한_안에_끝난다() throws SQLException {
         MusicTable.NewSong song = uploadedSong(newUser(UserRole.ARTIST, "nsu209-locked@example.com"));
         // 이 재현은 기본 대기 상한(3초)으로 본다
-        AiInputRejections defaultWait = new AiInputRejections(transactions, table, slots, Duration.ofSeconds(3), true);
+        AiInputRejections defaultWait = new AiInputRejections(transactions, table, Duration.ofSeconds(3), true);
         report("B SHOW lock_timeout=" + show("lock_timeout") + ", statement_timeout=" + show("statement_timeout"));
 
         Throwable thrown;
