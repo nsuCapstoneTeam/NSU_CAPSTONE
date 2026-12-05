@@ -393,6 +393,13 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertRejectedInput(run, "이메일 형식이 올바르지 않다. 자리: A'");
     }
 
+    @Test
+    void 비밀번호가_15자면_앱을_띄우지_않고_종료_코드_2로_끝난다() throws Exception {
+        SeedRun run = seed(accountsWith(3, "test-only-pw-15"), CONSENTS);
+
+        assertRejectedInput(run, "비밀번호가 16자보다 짧다. 자리: A'");
+    }
+
     /** {@code line}번째 입력 줄만 바꾼 계정 입력 8줄 */
     private static List<String> accountsWith(int line, String value) {
         List<String> accounts = new ArrayList<>(ACCOUNTS);

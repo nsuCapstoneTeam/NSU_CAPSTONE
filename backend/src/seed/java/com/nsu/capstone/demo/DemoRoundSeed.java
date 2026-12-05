@@ -245,6 +245,9 @@ public final class DemoRoundSeed {
                 .isEmpty()) {
             throw new InputRejected("이메일 형식이 올바르지 않다. 자리: " + slot);
         }
+        if (password.codePointCount(0, password.length()) < 16) {
+            throw new InputRejected("비밀번호가 16자보다 짧다. 자리: " + slot);
+        }
         return new Login(slot, email, password);
     }
 
