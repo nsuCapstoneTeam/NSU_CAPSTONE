@@ -171,7 +171,7 @@ api "$A_TOKEN" -X POST "$BASE/api/v1/events/$PUBLIC_EVENT_ID/comments" \
 upload_a                                                      # 201, rights.basis DECLARED, audioStatus PROCESSING
 ```
 
-- 곡은 `PROCESSING`으로 보인다. AI 처리와 `ACTIVE` 전환은 NSU-63의 남은 PR(Audio 등록)이고 PR #321에는 없다.
+- 곡은 `PROCESSING`으로 보인다. `ACTIVE`가 되려면 음원 등록(NSU-63 PR-B, PR #335)이 켜져 있고([배포 요구사항](./demo_deployment.md) S14) A가 AI 추천을 켜야 한다(NSU-201, PR #330).
 
 ## 4. 등록부 대조: B (시연용 가상 등록부)
 
