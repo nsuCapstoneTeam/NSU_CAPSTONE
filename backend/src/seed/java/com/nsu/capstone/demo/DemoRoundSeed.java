@@ -11,9 +11,11 @@ import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.identity.application.AccountWriteAccess;
 import com.nsu.capstone.identity.application.SignupPersistenceService;
 import com.nsu.capstone.identity.application.UserIdGenerator;
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.signup.SignupIdentityNormalizer;
 import com.nsu.capstone.identity.signup.SignupTermsConsent;
 import com.nsu.capstone.identity.verification.terms.RequiredTermsPolicy;
@@ -118,11 +120,13 @@ public final class DemoRoundSeed {
                 throw new RoundRejected("이미 계정이 있는 이메일이다. 자리: " + artist.slot());
             }
         }
+        Optional<UUID> existingPartner = findUserId(context, accounts.partner());
+        existingPartner.ifPresent(partnerId -> requireReusablePartner(context, partnerId));
         UUID artistA = createUser(context, accounts.artistA(), User::createArtist, consent);
         UUID reserve = createUser(context, accounts.reserve(), User::createArtist, consent);
         UUID artistB = createUser(context, accounts.artistB(), User::createArtist, consent);
-        UUID partner = findUserId(context, accounts.partner())
-                .orElseGet(() -> createUser(context, accounts.partner(), User::createEventPartner, consent));
+        UUID partner = existingPartner.orElseGet(
+                () -> createUser(context, accounts.partner(), User::createEventPartner, consent));
         createArtistProfile(context, artistA, "시연 아티스트 A");
         createArtistProfile(context, reserve, "시연 아티스트 A 예비");
         savePartnerProfile(context, partner);
@@ -133,6 +137,13 @@ public final class DemoRoundSeed {
                 partner,
                 registerEvent(context, partner, "[시연] 비공개 캠퍼스 공연", Visibility.PRIVATE),
                 registerEvent(context, partner, "[시연] 공개 캠퍼스 공연", Visibility.PUBLIC));
+    }
+
+    /** 상태 확인은 계정 행을 {@code FOR SHARE}로 잠가, 회차를 만드는 동안 정지·탈퇴가 끼어들지 못하게 한다(§4). */
+    private static void requireReusablePartner(ApplicationContext context, UUID partnerId) {
+        if (context.getBean(AccountWriteAccess.class).requireActive(partnerId) != UserRole.EVENT_PARTNER) {
+            throw new RoundRejected("재사용할 수 없는 계정이다. 역할이 다르다. 자리: EVENT_PARTNER");
+        }
     }
 
     private static UUID createUser(

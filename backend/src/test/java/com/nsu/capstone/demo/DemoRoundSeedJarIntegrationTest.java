@@ -6,6 +6,7 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.event.application.CanViewPrivateEvent;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
 import java.io.InputStream;
@@ -255,6 +256,24 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
         assertThat(run.output()).contains("이미 계정이 있는 이메일이다. 자리: " + slot + "\"");
         assertOnlyExistingUsers(2);
+    }
+
+    @Test
+    void EVENT_PARTNER_이메일의_계정이_ARTIST면_종료_코드_3이고_아무것도_남지_않는다() throws Exception {
+        existingAccount(UserRole.ARTIST, ACCOUNTS.get(7));
+
+        SeedRun run = seed(ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
+        assertOnlyExistingUsers(2);
+    }
+
+    /** 시드의 EVENT_PARTNER 이메일에 그 비밀번호로 로그인되는 계정을 미리 만든다. */
+    private User existingAccount(UserRole role, String password) {
+        User account = newUser(role, ACCOUNTS.get(6));
+        jdbcTemplate.update(
+                "UPDATE users SET password_hash = ? WHERE id = ?", passwordEncoder.encode(password), account.getId());
+        return account;
     }
 
     /** 공통 준비의 EVENT_PARTNER와 테스트가 미리 만든 계정만 남아 있다. */
