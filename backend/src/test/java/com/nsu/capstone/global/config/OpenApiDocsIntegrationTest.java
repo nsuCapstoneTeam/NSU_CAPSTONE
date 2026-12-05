@@ -12,7 +12,11 @@ import com.nsu.capstone.TestcontainersConfiguration;
 import com.nsu.capstone.artist.schedule.ArtistScheduleStatus;
 import com.nsu.capstone.event.application.EventPeriod;
 import com.nsu.capstone.event.domain.EventContent;
+import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.event.domain.Mood;
+import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.Vocal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -213,7 +217,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(40);
+        assertThat(otherApis).hasSize(41);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -276,7 +280,7 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
         }
-        if (path.endsWith("/recommendations")) {
+        if (path.endsWith("/recommendations") || path.equals("/api/v1/instant-recommendations")) {
             return "추천";
         }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
@@ -319,6 +323,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/comments/{commentId}           | 200 | CommentResponse
         delete | /api/v1/comments/{commentId}           | 204 | ''
         post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
+        post   | /api/v1/instant-recommendations | 200 | InstantRecommendationResponse
         post   | /api/v1/me/music | 201 | MusicView
         put    | /api/v1/me/music/{musicId}/copyright-registration | 200 | MusicView
         get    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
@@ -400,6 +405,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/comments/{commentId}
         delete | /api/v1/comments/{commentId}
         post   | /api/v1/events/{eventId}/recommendations
+        post   | /api/v1/instant-recommendations
         post   | /api/v1/me/music
         put    | /api/v1/me/music/{musicId}/copyright-registration
         get    | /api/v1/me/ai-recommendation
@@ -448,6 +454,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         delete | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID;403=ACCESS_DENIED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,RECOMMENDATION_IN_PROGRESS;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        post   | /api/v1/instant-recommendations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;415=ProblemDetail;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
         post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED,MUSIC_AUDIO_REJECTED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
         put    | /api/v1/me/music/{musicId}/copyright-registration | 400=INVALID_MUSIC_ID,VALIDATION_ERROR,UNSUPPORTED_CERTIFICATE_FORMAT,COPYRIGHT_REGISTRATION_MISMATCH;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,IDENTITY_NAME_UNAVAILABLE;404=MUSIC_NOT_FOUND;409=MUSIC_RIGHTS_SUSPENDED,COPYRIGHT_REGISTRATION_ALREADY_USED;413=CERTIFICATE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=COPYRIGHT_REGISTRY_UNAVAILABLE,COPYRIGHT_REGISTRATION_BUSY
         get    | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED
@@ -476,7 +483,9 @@ class OpenApiDocsIntegrationTest {
         expected.forEach((status, words) -> {
             JsonNode response = responses.path(status);
             assertThat(response.path("description").asString("")).as(status).contains(words);
-            assertThat(schemaName(response)).as(status).isEqualTo("ErrorResponse");
+            // 설명에 낱말이 ProblemDetail뿐인 상태는 code 있는 오류가 없다
+            String body = words.equals(List.of("ProblemDetail")) ? "ProblemDetail" : "ErrorResponse";
+            assertThat(schemaName(response)).as(status).isEqualTo(body);
         });
     }
 
@@ -722,6 +731,45 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, property)).as(property.toString()).isEqualTo(names(type));
     }
 
+    @Test
+    @DisplayName("즉시 추천 본문의 코드값 필드에 허용 값을 적는다(02 §8.2)")
+    void documentsAllowedValuesOfInstantRecommendationCodes() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode properties = docs.path("components")
+                .path("schemas")
+                .path("InstantRecommendationRequest")
+                .path("properties");
+
+        assertThat(enumValues(docs, properties.path("eventType"))).isEqualTo(names(EventType.class));
+        assertThat(enumValues(docs, properties.path("genres").path("items"))).isEqualTo(names(Genre.class));
+        assertThat(enumValues(docs, properties.path("mood"))).isEqualTo(names(Mood.class));
+        assertThat(enumValues(docs, properties.path("tempo"))).isEqualTo(names(Tempo.class));
+        assertThat(enumValues(docs, properties.path("vocal"))).isEqualTo(names(Vocal.class));
+    }
+
+    @Test
+    @DisplayName("즉시 추천의 415는 code 없는 ProblemDetail 본문임을 적는다(02 §8.4)")
+    void documentsInstantRecommendationUnsupportedMediaTypeAsProblemDetail() throws Exception {
+        JsonNode response = operation("post", "/api/v1/instant-recommendations")
+                .path("responses")
+                .path("415");
+
+        assertThat(response.path("description").asString("")).contains("code 없는 ProblemDetail");
+        assertThat(response.path("content").propertyNames()).containsExactly("application/problem+json");
+        assertThat(schemaName(response)).isEqualTo("ProblemDetail");
+    }
+
+    @Test
+    @DisplayName("즉시 추천 본문의 genres는 null을 허용하고 3개 이하의 중복 없는 배열이다(02 §8.2)")
+    void documentsOptionalGenresOfInstantRecommendation() throws Exception {
+        JsonNode genres =
+                schema("InstantRecommendationRequest").path("properties").path("genres");
+
+        assertThat(types(genres)).as(genres.toString()).containsExactlyInAnyOrder("array", "null");
+        assertThat(genres.path("maxItems").asInt()).as(genres.toString()).isEqualTo(3);
+        assertThat(genres.path("uniqueItems").asBoolean()).as(genres.toString()).isTrue();
+    }
+
     /**
      * 스키마가 null을 허용하는지. 기준(ADR event_management/05): type에 "null"이 있고 enum이 있으면 enum에도 null이
      * 있거나, anyOf·oneOf에 {"type": "null"}이 있다. $ref만 있는 속성은 null을 적을 수 없어 허용하지 않는 것으로 본다.
@@ -759,8 +807,18 @@ class OpenApiDocsIntegrationTest {
 
     @ParameterizedTest(name = "{0}.{1}")
     @CsvSource({
-        "EventRequest,artistType", "EventRequest,mood", "EventRequest,tempo", "EventRequest,vocal",
-        "EventResponse,artistType", "EventResponse,mood", "EventResponse,tempo", "EventResponse,vocal"
+        "EventRequest,artistType",
+        "EventRequest,mood",
+        "EventRequest,tempo",
+        "EventRequest,vocal",
+        "EventResponse,artistType",
+        "EventResponse,mood",
+        "EventResponse,tempo",
+        "EventResponse,vocal",
+        "InstantRecommendationRequest,eventType",
+        "InstantRecommendationRequest,mood",
+        "InstantRecommendationRequest,tempo",
+        "InstantRecommendationRequest,vocal"
     })
     @DisplayName("고르지 않을 수 있는 코드값 필드는 문서에서 null을 허용한다")
     void nullableCodeFieldsAcceptNull(String schemaName, String field) throws Exception {
@@ -897,6 +955,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/event-partner-profile
         delete | /api/v1/me/external-accounts/{externalAccountId}
         post   | /api/v1/events/{eventId}/recommendations
+        post   | /api/v1/instant-recommendations
         """)
     @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
     void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {

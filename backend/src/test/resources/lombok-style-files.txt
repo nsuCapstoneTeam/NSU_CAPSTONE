@@ -403,3 +403,8 @@ src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationOpenApiCo
 src/main/java/com/nsu/capstone/recommendation/result/GenerationLocks.java
 src/main/java/com/nsu/capstone/recommendation/result/GenerationLock.java
 src/main/java/com/nsu/capstone/recommendation/result/GenerationLockProperties.java
+src/main/java/com/nsu/capstone/recommendation/result/InstantRecommendationRequest.java
+src/main/java/com/nsu/capstone/recommendation/result/InstantSearchProperties.java
+src/main/java/com/nsu/capstone/recommendation/result/InstantSearchGuard.java
+src/main/java/com/nsu/capstone/recommendation/result/InstantRecommendationResponse.java
+src/main/java/com/nsu/capstone/recommendation/result/InstantRecommendationController.java
