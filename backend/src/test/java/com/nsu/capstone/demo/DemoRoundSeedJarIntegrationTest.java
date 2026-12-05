@@ -79,6 +79,46 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertAccount(run, "eventPartnerId", ACCOUNTS.get(6), ACCOUNTS.get(7), "EVENT_PARTNER");
     }
 
+    @Test
+    void A와_A_예비에게만_정해진_프로필과_AVAILABLE_일정을_만든다() throws Exception {
+        SeedRun run = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        assertArtistProfileAndSchedule(run.id("artistAId"), "시연 아티스트 A");
+        assertArtistProfileAndSchedule(run.id("artistAReserveId"), "시연 아티스트 A 예비");
+        assertThat(count("SELECT count(*) FROM artist_profiles WHERE user_id = ?", run.id("artistBId")))
+                .isZero();
+        assertThat(count("SELECT count(*) FROM artist_schedules WHERE user_id = ?", run.id("artistBId")))
+                .isZero();
+        assertThat(count("SELECT count(*) FROM identity_verifications")).isZero();
+    }
+
+    private void assertArtistProfileAndSchedule(UUID artist, String name) {
+        assertThat(jdbcTemplate.queryForMap("""
+                        SELECT name, bio, array_to_string(artist_types, ',') AS artist_types,
+                            array_to_string(genres, ',') AS genres, array_to_string(region_codes, ',') AS regions,
+                            fee_min, fee_max
+                        FROM artist_profiles WHERE user_id = ?
+                        """, artist))
+                .containsEntry("name", name)
+                .containsEntry("bio", "시연용 가상 아티스트입니다.")
+                .containsEntry("artist_types", "SOLO")
+                .containsEntry("genres", "POP,BALLAD,ACOUSTIC")
+                .containsEntry("regions", "11440")
+                .containsEntry("fee_min", 300_000L)
+                .containsEntry("fee_max", 700_000L);
+        assertThat(jdbcTemplate.queryForList("""
+                        SELECT to_char(start_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') || ' ~ '
+                            || to_char(end_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') || ' ' || status
+                        FROM artist_schedules WHERE user_id = ?
+                        """, String.class, artist))
+                .containsExactly("2027-06-26 12:00 ~ 2027-06-26 23:00 AVAILABLE");
+    }
+
+    private int count(String sql, Object... arguments) {
+        return jdbcTemplate.queryForObject(sql, Integer.class, arguments);
+    }
+
     private void assertAccount(SeedRun run, String key, String email, String password, String role) {
         UUID id = run.id(key);
         Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM users WHERE id = ?", id);
