@@ -26,7 +26,7 @@ java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
   -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed -cp <시드 jar> org.springframework.boot.loader.launch.PropertiesLauncher
 ```
 
-- 인코딩 옵션 세 개는 서버의 로캘이 UTF-8이 아닐 때를 위한 것이다. `stdin.encoding`은 터미널 입력을 읽는 조건이고(§3), 나머지 둘은 한글 안내가 깨지지 않게 한다.
+- 인코딩 옵션 세 개는 서버의 로캘이 UTF-8이 아닐 때를 위한 것이다. `stdin.encoding`은 터미널 입력을 읽는 조건이다(§3). `stdout.encoding`이 없으면 로컬 모드가 아닌 앱은 콘솔 로그가 한글을 표현하지 못해 시작을 멈춘다(`LogDeviceCheck`, 종료 코드 1). `stderr.encoding`은 표준오류의 한글 안내가 깨지지 않게 한다.
 - `IdentitySeed`와 같이 Flyway와 예약 작업을 끄고 HTTP·관리 포트를 열지 않는다. 포트가 열렸거나 예약 작업이 있으면 아무것도 쓰기 전에 끝낸다.
 
 ### 2. 만드는 것
@@ -58,7 +58,8 @@ java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
 
 - 터미널에서 읽는 실행은 `stdin.encoding`이 UTF-8일 때만 읽는다. 아니면 아무것도 묻지 않고, 붙일 옵션(§1)을 알린 뒤 종료 코드 2로 끝낸다. 본인확인 시드(`IdentitySeed`)에도 같은 확인을 넣는다.
   - 근거: `LC_ALL=C`에서 옵션 없이 터미널의 한글 3자를 읽으면 대체 문자(U+FFFD) 9개가 됐다. `-Dstdin.encoding=UTF-8`이면 그대로 읽혔고, `-Dstdout.encoding`만 주면 깨졌다(2026-12-05 temurin 25.0.5.1과 pty로 실측).
-  - 깨진 이름은 실명 형식(`IdentityName`: 1~50자, 제어 문자 없음)을 통과해 `MOCK` 기록으로 저장된다. §8의 확인은 출처만 보아 알아채지 못한다.
+  - 깨진 이름은 실명 형식(`IdentityName`: 1~50자, 제어 문자 없음)을 통과한다. `LC_ALL=C`에서 출력 옵션(`-Dstdout.encoding`·`-Dstderr.encoding`)만 주면, 이 확인을 넣기 전의 `IdentitySeed`는 코드 0으로 끝나고 대체 문자 21개를 `MOCK` 기록의 이름으로 저장했다(2026-12-05 통합 테스트). §8의 확인은 출처만 보아 알아채지 못한다.
+  - 옵션이 하나도 없으면 §1의 `LogDeviceCheck`가 시작을 막아 기록이 생기지 않는다. 이 확인은 그런 실행도 아무것도 묻기 전에 코드 2로 끝내고 붙일 옵션을 알린다.
   - 표준입력이 파이프면 회차 시드, 본인확인 시드, 곡 시드가 모두 UTF-8로 읽어 로캘과 무관하다.
 - 8줄의 순서는 아래와 같다.
 
@@ -133,7 +134,7 @@ publicEventId=<UUID>
 2. `DemoRoundSeed`를 실행해 약관 동의를 입력하고 출력 6줄을 적는다.
 3. A'에 `IdentitySeed`를 §1의 인코딩 옵션 세 개를 붙여 실행한다. 이름은 B와 같은 가상 등록부의 저작자 이름이다([ADR identity_verification/01](../identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름").
 4. B에 `IdentitySeed`를 같은 이름과 같은 옵션으로 실행한다(배포 요구사항 S5).
-5. B에 `DemoMusicSeed`를 두 번 실행한다(일치용 곡, 불일치용 곡). `musicId=` 두 줄을 적는다.
+5. B에 `DemoMusicSeed`를 같은 옵션으로 두 번 실행한다(일치용 곡, 불일치용 곡). `musicId=` 두 줄을 적는다.
 
 회차는 최대 5번이다. 예정은 12-10 점검 1번, 12-11 리허설 2번(둘째는 A' 경로, 배포 요구사항 §3.2 2번), 12-12 시연 1번이고 1번이 남는다. 실패한 실행은 주소를 쓰지 않는다. 모자라면 허용 목록에 주소를 더한다.
 
@@ -242,7 +243,8 @@ C를 채택한 이유는 기록이 사실과 맞고 상위 문서의 두 문장�
 - 운영 진입점이 시각을 입력받기(인수, 환경 변수, 시스템 속성): 시연 서버에서 시드의 시계를 바꾸는 길이 생긴다.
 - `stty`로 화면 표시를 끄고 읽기: 중간에 끊겼을 때 되돌리는 처리가 필요하다. 거절하고 다시 실행하게 하면 필요 없다.
 - 실행 중 자기 확인(시드가 PRIVATE 열람 조건을 다시 계산): 행사와 프로필의 값이 모두 고정이라 통합 테스트가 운영 판정으로 확인하면 된다. 시드에 판정식을 복사하지 않는다.
-- 인코딩 옵션을 문서에만 적기: 옵션을 빠뜨린 본인확인 시드가 성공(코드 0)으로 끝나 깨진 이름이 리허설에서야 드러난다.
+- 인코딩 옵션을 문서에만 적기: `stdin.encoding`만 빠진 본인확인 시드가 성공(코드 0)으로 끝나 깨진 이름이 리허설에서야 드러난다.
+- 시드가 콘솔 로그 문자셋(`logging.charset.console`)을 UTF-8로 직접 정해 출력 옵션 없이도 뜨게 하기: 설계 범위가 늘고, 로캘이 C인 터미널의 한글 프롬프트는 그래도 깨진다.
 - 이름의 대체 문자(U+FFFD)만 거절하기: ISO-8859-1처럼 대체 문자 없이 다른 글자로 읽는 로캘은 걸러지지 않는다.
 - 비밀번호 생성·출력: 출력과 기록에 비밀번호가 남는다(A2).
 - 본인확인과 곡 시드를 회차 시드에 합치기: 가상 이름과 MP3 입력이 늘고, 지금 진입점이 이미 한다.
@@ -284,7 +286,7 @@ C를 채택한 이유는 기록이 사실과 맞고 상위 문서의 두 문장�
 10. 표준입력을 파이프로 넣는 시드 jar 실행(성공, 입력 오류, 동의 거절, 저장 전 거절, 중간 실패)은 모두 같은 테스트 도우미를 거치고, 그 도우미가 출력 전체(표준출력, 표준오류, 로그)에 입력한 이메일과 비밀번호가 없는지 확인한다. 터미널 실행은 터미널이 친 이메일을 되비추므로 비밀번호만 확인한다(검증 9).
 11. 환경에 `SERVER_PORT`·`MANAGEMENT_SERVER_PORT`가 있어도 시드 jar는 HTTP 포트를 열지 않고 예약 작업을 등록하지 않는다.
 12. §8 확인 SQL의 전제: 같은 DB에 두 회차를 만들면, 각 회차의 A·A'·B 계정 행과 `xmin`이 같은 행사는 그 회차의 PRIVATE 1행과 PUBLIC 1행뿐이다. README의 SQL은 12-10 점검 회차 뒤에 한 번 실행해 출력 6줄과 같은지 본다.
-13. `LC_ALL=C`의 pty에서 인코딩 옵션 없이 `DemoRoundSeed`와 `IdentitySeed`를 실행하면 아무것도 묻지 않고 코드 2이며 행이 늘지 않는다. 같은 환경에서 `-Dstdin.encoding=UTF-8`을 주면 `IdentitySeed`가 터미널에 친 한글 이름을 그대로 저장한다.
+13. `LC_ALL=C`의 pty에서 `-Dstdin.encoding=UTF-8` 없이 `DemoRoundSeed`와 `IdentitySeed`를 실행하면, 출력 옵션을 줘도 아무것도 묻지 않고 코드 2이며 행이 늘지 않는다. 같은 환경에서 `-Dstdin.encoding=UTF-8`과 `-Dstdout.encoding=UTF-8`을 주면 `IdentitySeed`가 터미널에 친 한글 이름을 그대로 저장한다.
 
 ## 영향
 
