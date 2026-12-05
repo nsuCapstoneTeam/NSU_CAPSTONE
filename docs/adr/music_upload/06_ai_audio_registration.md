@@ -18,7 +18,7 @@
 | 모듈 경계 | 모든 코드를 `com.nsu.capstone.music`에 package-private으로 둔다. 새 public 타입은 0개다 |
 | 시작 방식 | `@Scheduled` tick(10초)이 DB에서 점유하고, 일은 작업 풀이 한다. Redis 실행 잠금은 쓰지 않는다 |
 | 동시 등록 | 모든 서버를 합쳐 "AI가 처리 중일 수 있는 revision" 수 ≤ `max-in-flight`(기본 1). 살아 있는 점유와, 응답을 받지 못해 AI에서 추론이 계속될 수 있는 구간(`ai_busy_until`)을 함께 센다. AI 작업자 한 개가 약 1.7GiB를 쓰기 때문이다(§5) |
-| 데이터 | 새 표 `music_audio_registrations`(revision과 1:1, PR-B만 쓴다)와 부분 인덱스 2개. V19 표의 칸과 CHECK는 바꾸지 않는다 |
+| 데이터 | 새 표 `music_audio_registrations`(revision과 1:1, PR-B만 쓴다)와 부분 인덱스 2개. 그중 하나는 기존 `music_audio_revisions`에 만들어, 만드는 동안 업로드 쓰기가 기다린다(§4). V19 표의 칸과 CHECK는 바꾸지 않는다 |
 | 보내기 전 확인 | AI 등록 경로의 모든 HTTP 호출과 입력 거절 창구 호출 직전에 문장 하나로 곡 상태·동의·점유와 남은 점유 시간을 함께 본다(NSU-201 결정 12). 확인할 수 없거나 남은 시간이 모자라면 보내지 않는다. 020 통지는 따로 확인한다(§12) |
 | 상태 전이 | `MusicTransactions.write` → 기존 `lockArtist` → 점유 토큰 행 FOR UPDATE → `MusicTable`의 조건부 UPDATE. 만료된 작업자의 늦은 결과가 새 작업자의 결과를 덮지 못한다 |
 | 포기 기준 | 시간이나 횟수만으로는 `FAILED`를 쓰지 않는다. 1분부터 최대 1시간 간격으로 다시 시도하고, 업로드 뒤 30분이 지나도 끝나지 않으면 곡마다 한 번 알린다(사용자 결정 J1 가) |
@@ -217,7 +217,11 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 ```
 
 - revision 행이 물리 삭제되면 시도 행도 지워진다(`ON DELETE CASCADE`). 시도 기록은 파생 정보다.
-- `music_audio_revisions`에는 인덱스 하나만 더한다. 작은 표라 `CREATE INDEX`의 `SHARE` 잠금이 짧다. 업로드가 3초 넘게 막히면 `lock_timeout`으로 마이그레이션이 실패하고, 배포를 다시 한다.
+- **`music_audio_revisions`에 부분 인덱스 하나를 더한다. 일반 `CREATE INDEX`라 인덱스를 만드는 동안 그 표의 `SHARE` 잠금을 쥐고, 그동안 업로드와 상태 전이의 쓰기(INSERT·UPDATE)가 기다린다.** 등록 기능을 꺼도 V22는 적용되므로 배포마다 이 구간이 있다.
+- `lock_timeout = '3s'`는 V22가 잠금을 얻기까지 기다리는 시간에만 걸린다. 잠금을 얻은 뒤의 인덱스 생성 시간은 줄이지 못하고, 그 때문에 V22가 중단되지도 않는다.
+- 생성 시간은 표 크기에 비례한다(전체 행을 읽고 `PROCESSING` 행만 넣는다). 로컬 측정(2026-12-05, `pgvector/pgvector:0.8.6-pg18` Docker, V19와 같은 칸, `PROCESSING` 1%, 캐시가 따뜻한 상태)은 1만 행 3ms, 10만 행 12ms, 100만 행(195MB) 99ms다. 배포 디스크에서 캐시가 차가우면 더 길다.
+- **배포 전 확인:** 배포 DB에서 `SELECT count(*), pg_size_pretty(pg_total_relation_size('music_audio_revisions')) FROM music_audio_revisions`로 크기를 본다. 100만 행을 넘으면 배포 전에 사람이 `CREATE INDEX CONCURRENTLY`로 나눌지 정한다.
+- 지금 `CONCURRENTLY`를 쓰지 않는 이유: 트랜잭션 밖에서만 돌아 새 표와 한 마이그레이션에 둘 수 없고(마이그레이션 번호가 하나 더 든다), 실패하면 `INVALID` 인덱스가 남아 사람이 지워야 한다. 공개 전 MVP라 표가 작아, 쓰기가 기다리는 시간은 위 측정으로 1초보다 훨씬 짧다.
 - 롤백: `music.ai-registration.enabled=false`로 끄고 이전 앱을 배포한다. 표와 인덱스는 남겨도 이전 앱과 부딪히지 않는다(Flyway 기본 `ignoreMigrationPatterns=*:future`). **앱 롤백에서는 표를 지우지 않는다.** 표에는 아직 적용하지 못한 AI 판정(`ai_verdict`)과 AI가 처리 중일 수 있는 구간(`ai_busy_until`)이 있고, 이것은 다른 곳에 없다. 표를 꼭 지워야 하면 먼저 `PROCESSING` revision에 `ai_verdict`가 있는 행이 0건이고(있으면 다시 켜 적용하거나 사람이 처리한다), `ai_busy_until > now()`인 행이 0건인지 확인한 뒤 인덱스 둘과 표를 지운다. 곡 상태(`processing_status`)는 잃지 않는다. 그 조건에서 잃는 것은 profile과 통지 시각뿐이다. 이미 `ACTIVE`인 revision은 다시 등록하지 않으므로 profile을 되받지 못하고 통지 대상에서 빠진다. PR-B는 revision 1만 다뤄 AI가 정리할 이전 벡터가 없으므로 추천은 틀리지 않는다. `PROCESSING` revision은 다음 등록의 `200`(재사용)에서 profile을 다시 받는다.
 - 마이그레이션 검사(`supabase-postgres-best-practices`, Postgres MCP로 인덱스 확인)는 구현 세션이 한다.
 
@@ -231,7 +235,7 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
    - ① `ai_busy_until > now()`이고 점유가 없는 등록 대기 행: 서버 여유만큼 고른다. 이미 전역 사용 수에 들어 있어 새 추론을 더하지 않는다(같은 추론을 다시 확인한다).
    - ② 그 밖의 등록 대기 행: 남은 `min(서버 여유 − ①, 전역 여유)`개를 고른다.
 4. `INSERT … ON CONFLICT (music_id, audio_revision) DO UPDATE … WHERE (lease_until IS NULL OR lease_until < now()) AND next_attempt_at <= now()`로 점유한다. 후보를 읽은 뒤 다른 작업자가 연기하며 점유를 풀면 다음 시각이 미래로 바뀌므로, 갱신 조건에서 다시 본다. 새 `lease_token`, `lease_until = now() + lease`. 새 행이면 `created_at = now()`, `attempts = 0`이다.
-5. 같은 트랜잭션에서 `artist_id`, `object_key`, `sha256`, `size_bytes`, 저장된 profile을 읽어 `ClaimedRevision`으로 돌려준다.
+5. 점유 문장의 `RETURNING`으로 점유한 순간의 판정(`ai_verdict`·`ai_verdict_reason`), profile, `attempts`를 받아 `ClaimedRevision`에 넣는다. 3의 후보 조회 값을 쓰지 않는다. 후보를 읽은 뒤 점유가 만료된 옛 작업자가 같은 토큰으로 판정을 기록할 수 있기 때문이다. 그때 새 작업자는 그 판정을 받아 AI 호출 0회로 적용한다(§7 0). `artist_id`, `object_key`, `sha256`, `size_bytes`는 revision이 생긴 뒤 바뀌지 않으므로 후보 조회 값을 쓴다.
 
 - **전역 AI 동시 처리 = AI가 처리 중일 수 있는 revision 수다.** Spring이 점유를 풀어도 AI는 PUT을 계속 처리할 수 있다(서버 협의 004). 그래서 `ai_busy_until`을 PUT을 **보내기 전에** 쓴다. 규칙은 넷이다.
 
@@ -483,7 +487,10 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 **기동 검증** (`AiRegistrationProperties`, 오류에는 속성 이름만 넣는다)
 
 - 모든 Duration은 양수다. `max-in-flight`와 `processing-poll.max`는 1 이상이다. `backoff.base ≤ backoff.max`다.
-- `lease`는 §5의 식보다 길다. 또 `lease > source-read-timeout + status callBudget + register callBudget`이다. 새 점유가 첫 GET, S3 읽기, 첫 PUT을 남은 시간 검사(§5)에 걸리지 않고 할 수 있어야 하기 때문이다. `deadline-margin`은 Hikari `connection-timeout` + NSU-155 문장 상한보다 길다. `ai-busy-hold`는 0보다 길다.
+- `enabled=true`면 `lease`는 §5의 식보다 길다. 또 `lease > source-read-timeout + status callBudget + register callBudget`이다. 새 점유가 첫 GET, S3 읽기, 첫 PUT을 남은 시간 검사(§5)에 걸리지 않고 할 수 있어야 하기 때문이다.
+- `enabled=true`면 `deadline-margin`은 Hikari `connection-timeout` + NSU-155 문장 상한보다 길다.
+- 위 두 조건은 등록 작업의 시간 예산이라 꺼진 환경에서는 보지 않는다. 기존 환경의 Hikari 설정(예: `connection-timeout` 50초) 때문에 등록을 꺼 둔 앱이 기동에 실패하지 않게 한다.
+- `ai-busy-hold`는 0보다 길다.
 - `enabled=true`면 `music.storage.enabled=true`이고 `base-url`이 PR #321 `AiSearchProperties`와 같은 규칙(경로·쿼리 없는 http·https 주소, 포트 1~65535)을 지킨다. 빈 값은 `enabled=false`일 때만 허용한다.
 - `enabled=true`면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`이고, `max-in-flight < music.write-permits`다(§5·§11).
 - `app.scheduling.enabled`(전역, 시드 jar가 끔)가 꺼져 있으면 tick 자체가 돌지 않는다. `@EnableScheduling`을 새로 두지 않는다.
@@ -493,7 +500,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 
 1. 서버 협의 019가 Accepted이고 AI가 등록·상태 조회 HTTP API를 구현했다. 지금 019는 Proposed이고 업무 HTTP API가 없다.
 2. IAM에 `s3:GetObject`를 `private/ai-samples/*`에만 더했다. 이용허락서·등록증 접두어에는 주지 않는다.
-3. NSU-201이 머지돼 동의 조각이 뷰를 읽는다(§6).
+3. NSU-201(#330)이 머지돼 `RegistrationSendGate.ENABLED_ARTISTS`가 뷰를 읽고, §19의 NSU-201 인수 기준 넷이 통과한다. 동의한 아티스트의 곡만 실제로 등록되는지 이 테스트로 확인한다(강석윤 님 리뷰 2026-12-05).
 4. `notify-active.enabled`는 020이 Accepted이고 AI가 통지를 구현한 뒤 따로 켠다.
 5. AI가 `X-Request-Id` 없는 요청을 거절하지 않는다(017 미결정 9번, Slack 확인 4번). 거절하면 모든 등록이 설정 오류 연기에 머문다.
 6. 파일 크기 상한의 단위(10MB와 10MiB)가 AI와 같다(019 C11·C14). AI가 더 작게 잡으면 그 사이 크기의 파일이 `413` 연기에 머문다.
@@ -560,6 +567,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | 대상 | 경우 |
 |---|---|
 | 점유 | 두 작업자가 동시에 점유해도 전역 사용 수가 `max-in-flight`를 넘지 않는다. 점유 잠금을 못 잡은 tick은 기다리지 않고 돌아온다. 끝난 행은 자리를 잡지 않는다 |
+| 점유 인수 때 판정 | 새 작업자가 만료된 행을 후보로 읽은 뒤 점유하기 전에, 옛 작업자가 같은 토큰으로 `INPUT_REJECTED`를 커밋한다(테스트가 순서를 고정). 새 작업자는 그 판정을 받아 AI 호출 0회로 창구만 부른다. profile이 없어도 PUT 0회다 |
 | AI 처리 중 구간 | `max-in-flight=1`: 곡 A의 PUT이 stub에 닿은 뒤 응답만 timeout되고 RECOVERY GET도 실패하면, `ai-busy-hold` 동안 곡 B는 PUT 0회다. A 자신은 그동안에도 다시 점유돼 GET할 수 있다. hold가 지나거나 A가 끝난 답을 받으면 B를 보낸다. PUT을 보낸 직후 작업 스레드를 멈춰(해제 없음) 점유가 만료돼도 hold 동안 B는 PUT 0회다. `max-in-flight=2`: busy인 A와 새 곡 B를 한 tick에 함께 점유하고, 세 번째 곡 C는 고르지 않는다 |
 | 대기 순서 | A의 아티스트 잠금을 테스트가 계속 잡아 A가 `NOT_COUNTED`로 돌아와도, 더 늦게 올린 다른 아티스트의 곡 B가 다음 tick에 점유된다. 한 번도 점유되지 못한 곡도 업로드 30분 뒤 등록 지연에 한 번 센다 |
 | 남은 점유 시간 | `lease_until`이 `callBudget`보다 적게 남으면 그 호출은 0회이고 `NOT_COUNTED` 해제다. `deadline-margin = lease` 같은 설정은 기동에 실패한다 |
@@ -588,7 +596,7 @@ fail(claimed): 같은 틀. MusicTable.failRevision(musicId, rev)(SET 'FAILED', �
 | 알림 간격 | 종류마다 10분에 한 건이고 건수를 넘긴다. 본문에 `musicId`가 없다 |
 | 통지 | 꺼져 있으면 호출 0회. 켜면 밀린 `ACTIVE`를 모두 보낸다. 실패하면 backoff 뒤 다시 보낸다. profile 없는 행은 보내지 않는다 |
 | 로그 | 곡 제목, S3 키, AI 응답 본문이 어떤 로그 줄에도 없다. logging/00 S5·S6 검사가 통과한다 |
-| 설정 | §15 기동 검증의 각 위반(연결 수 식, `base-url` 규칙 포함)에서 서버가 뜨지 않는다 |
+| 설정 | §15 기동 검증의 각 위반(연결 수 식, `base-url` 규칙 포함)에서 서버가 뜨지 않는다. Hikari `connection-timeout` 50초처럼 `deadline-margin` 조건을 어기는 설정에서 `enabled=false`는 뜨고 `enabled=true`는 뜨지 않는다 |
 | 통지 wire | 통지 본문의 `audioRevision`이 JSON 정수다 |
 | 공개 타입 | music_upload/05 §14의 공개 타입 테스트가 그대로 통과한다 |
 | 마이그레이션 | CHECK 여섯이 잘못된 행을 거절한다. `ai_verdict`가 있고 reason이 없는 행은 허용하고, `ai_verdict` 없이 reason만 있는 행과 목록 밖 판정은 거절한다. revision 행을 지우면 시도 행도 지워진다 |
