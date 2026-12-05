@@ -6,6 +6,21 @@ export const NO_ITEMS_TITLE = '아직 확인된 항목이 없어요';
 
 const EXTERNAL_ACCOUNT_LABELS = { YOUTUBE: 'YouTube 채널 제어권 확인' };
 
+// COPYRIGHT는 대조한 등록부(provider)마다 이름이 다르다 (계약 01 §4.3, 곡 업로드 ADR 04 §9, NSU-214)
+// 시연용 가상 등록부(DEMO)를 실제 등록부처럼 보이지 않게 나누고, 모르는 등록부는 색을 켜지 않는다
+const COPYRIGHT_LABELS = {
+  COPYRIGHT_COMMISSION: '등록부 저작자·권리자와 실명 일치',
+  DEMO: '시연용 가상 등록부와 일치',
+};
+const UNKNOWN_COPYRIGHT_LABEL = '저작권 등록부와 일치';
+
+function describeCopyright(provider) {
+  if (Object.hasOwn(COPYRIGHT_LABELS, provider ?? '')) {
+    return { label: COPYRIGHT_LABELS[provider], lightsBadge: true };
+  }
+  return { label: UNKNOWN_COPYRIGHT_LABEL, lightsBadge: false };
+}
+
 // Trust Profile verifications 한 줄({ type, provider }) → 목록 이름과, 배지 색을 켜는지
 // EXTERNAL_ACCOUNT는 가짜 채널로도 만들 수 있어 색을 켜지 않고 목록에만 보여 줌 (ADR 5-2번)
 // 증빙 확인 기록 세 항목(사업자등록·실연 참여·공식 활동)도 색을 켜지 않는다. 배지 기준은 NSU-145가 정한다 (증빙 확인 ADR 12번)
@@ -14,7 +29,7 @@ function describeOne({ type, provider }) {
     case 'IDENTITY':
       return { label: '실명 본인확인', lightsBadge: true };
     case 'COPYRIGHT':
-      return { label: '등록부 저작자·권리자와 실명 일치', lightsBadge: true };
+      return describeCopyright(provider);
     case 'BUSINESS_REGISTRATION':
       return { label: '사업자등록 확인', lightsBadge: false };
     case 'PERFORMANCE_PARTICIPATION':
@@ -40,6 +55,7 @@ export function describeVerifications(verifications = []) {
 // 이름 목록 경로에서 색을 켜지 않는 이름. describeOne이 같은 항목에 붙이는 이름을 그대로 쓴다
 const LIST_ONLY_LABELS = new Set(
   [
+    { type: 'COPYRIGHT' }, // 모르는 등록부("저작권 등록부와 일치")
     { type: 'BUSINESS_REGISTRATION' },
     { type: 'PERFORMANCE_PARTICIPATION' },
     { type: 'OFFICIAL_ACTIVITY' },

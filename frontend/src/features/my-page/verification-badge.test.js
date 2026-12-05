@@ -115,11 +115,53 @@ describe('이름 목록 중 색을 켜지 않는 항목', () => {
       { type: 'IDENTITY', provider: null },
       { type: 'EXTERNAL_ACCOUNT', provider: 'YOUTUBE' },
       { type: 'COPYRIGHT', provider: null },
+      { type: 'COPYRIGHT', provider: 'DEMO' },
+      { type: 'COPYRIGHT', provider: 'COPYRIGHT_COMMISSION' },
       { type: 'BUSINESS_REGISTRATION', provider: null },
       { type: 'NEW_KIND', provider: null },
     ];
     const described = describeVerifications(verifications);
     assert.deepEqual(itemsFromNames(described.listItems), described);
+  });
+});
+
+// 계약 01 §4.3, 곡 업로드 ADR 04 §9 (NSU-214): COPYRIGHT는 대조한 등록부(provider)마다 이름이 다르다.
+// 시연용 가상 등록부를 실제 등록부처럼 보이지 않게 나누고, 모르는 등록부는 배지 색을 켜지 않는다.
+describe('저작권 등록부와 일치(COPYRIGHT)', () => {
+  it('가상 등록부(DEMO)와 저작권위원회 등록부는 서로 다른 이름이고 둘 다 배지 색을 켠다', () => {
+    const items = describeVerifications([
+      { type: 'COPYRIGHT', provider: 'DEMO' },
+      { type: 'COPYRIGHT', provider: 'COPYRIGHT_COMMISSION' },
+    ]);
+    assert.deepEqual(items.listItems, ['시연용 가상 등록부와 일치', '등록부 저작자·권리자와 실명 일치']);
+    assert.notEqual(items.listItems[0], items.listItems[1]);
+    assert.deepEqual(items.badgeItems, items.listItems);
+    assert.equal(badgeView(items).isBlue, true);
+  });
+
+  it('모르는 등록부는 "저작권 등록부와 일치"로 목록에만 나오고 배지 색을 켜지 않는다', () => {
+    const view = badgeView(describeVerifications([{ type: 'COPYRIGHT', provider: 'UNKNOWN' }]));
+    assert.equal(view.isBlue, false);
+    assert.deepEqual(view.listItems, ['저작권 등록부와 일치']);
+  });
+
+  it('provider가 없거나 객체 기본 속성 이름이어도 모르는 등록부로 본다', () => {
+    for (const provider of [null, undefined, 'constructor', 'toString']) {
+      const items = describeVerifications([{ type: 'COPYRIGHT', provider }]);
+      assert.deepEqual(items, { badgeItems: [], listItems: ['저작권 등록부와 일치'] }, String(provider));
+    }
+  });
+
+  it('이름 목록 경로에서도 "저작권 등록부와 일치"는 배지 색을 켜지 않는다', () => {
+    const items = itemsFromNames(['저작권 등록부와 일치']);
+    assert.deepEqual(items.badgeItems, []);
+    assert.deepEqual(items.listItems, ['저작권 등록부와 일치']);
+    assert.equal(badgeView(items).isBlue, false);
+  });
+
+  it('이름 목록 경로에서 두 등록부 이름은 지금처럼 배지 색을 켠다', () => {
+    const names = ['시연용 가상 등록부와 일치', '등록부 저작자·권리자와 실명 일치'];
+    assert.deepEqual(itemsFromNames(names).badgeItems, names);
   });
 });
 
