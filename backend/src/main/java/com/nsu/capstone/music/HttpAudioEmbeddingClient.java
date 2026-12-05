@@ -77,7 +77,7 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
                     .body(AiAudioWire.activeBody(ref, profile))
                     .exchange((request, response) -> {
                         int answered = response.getStatusCode().value();
-                        logFailure(ref, answered, boundedBody(response));
+                        logFailure(ref, answered, answeredBody(response));
                         return AiAudioWire.notifyAnswer(answered);
                     });
         } catch (ResourceAccessException e) {

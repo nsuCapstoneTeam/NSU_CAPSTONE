@@ -150,6 +150,13 @@ class HttpAudioEmbeddingClientTest {
     }
 
     @Test
+    void ACTIVE_통지의_401은_본문이_끊겨도_거절이다() {
+        ai.answerThenCut(401);
+
+        assertThat(client.notifyActive(REF, PROFILE)).isEqualTo(AudioEmbeddingClient.NotifyOutcome.REJECTED);
+    }
+
+    @Test
     void ACTIVE_통지가_닿지_않으면_예외_없이_다시_보낼_것이다() {
         ai.close();
 
