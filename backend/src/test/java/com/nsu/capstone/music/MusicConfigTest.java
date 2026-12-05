@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
@@ -382,6 +383,10 @@ class MusicConfigTest {
     static ApplicationContextRunner moduleRunner(int maximumPoolSize) {
         HikariDataSource pool = new HikariDataSource();
         pool.setMaximumPoolSize(maximumPoolSize);
+        return moduleRunner(pool);
+    }
+
+    static ApplicationContextRunner moduleRunner(HikariDataSource pool) {
         return new ApplicationContextRunner()
                 .withUserConfiguration(MusicConfig.class)
                 .withBean(DataSource.class, () -> pool)
@@ -391,6 +396,7 @@ class MusicConfigTest {
                 .withBean(IdentityVerifications.class, () -> mock(IdentityVerifications.class))
                 .withBean(UuidV7Generator.class, () -> mock(UuidV7Generator.class))
                 .withBean(Clock.class, Clock::systemUTC)
+                .withBean(OperatorAlertSender.class, () -> mock(OperatorAlertSender.class))
                 .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
                 .withBean(AppEnvironment.class, () -> AppEnvironment.DEMO);
     }
