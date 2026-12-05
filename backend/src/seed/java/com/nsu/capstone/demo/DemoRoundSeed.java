@@ -35,6 +35,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -103,7 +104,10 @@ public final class DemoRoundSeed {
         RequiredTermsPolicy terms = context.getBean(RequiredTermsPolicy.class);
         // 동의 입력은 사람을 기다리므로 트랜잭션을 열기 전에 끝낸다(§5)
         List<TermVersion> agreed = new ArrayList<>();
-        for (TermVersion term : terms.requiredTerms()) {
+        for (TermVersion term : terms.requiredTerms().stream()
+                .sorted(Comparator.comparing(TermVersion::id))
+                .toList()) {
+            System.err.println("약관 " + term.id() + " (버전 " + term.version() + ")에 동의하면 '" + AGREEMENT + "'를 입력한다:");
             if (!AGREEMENT.equals(line(lines))) {
                 log.error("필수 약관에 모두 동의해야 한다");
                 return 2;

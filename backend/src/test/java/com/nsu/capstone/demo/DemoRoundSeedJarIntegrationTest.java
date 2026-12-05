@@ -449,6 +449,18 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertOnlyExistingUsers(1);
     }
 
+    @Test
+    void 파이프_실행은_필수_약관을_ID_순으로_ID와_버전을_보여_표준오류에_안내한다() throws Exception {
+        SeedRun run = seed(ACCOUNTS, CONSENTS);
+
+        assertThat(run.stderr())
+                .containsSubsequence(
+                        "약관 demo-notice (버전 v1)",
+                        "약관 overseas-transfer (버전 v1)",
+                        "약관 privacy (버전 v1)",
+                        "약관 service (버전 v1)");
+    }
+
     static Stream<List<String>> refusedConsents() {
         return Stream.of(
                 List.of("아니오", "동의", "동의", "동의"),
