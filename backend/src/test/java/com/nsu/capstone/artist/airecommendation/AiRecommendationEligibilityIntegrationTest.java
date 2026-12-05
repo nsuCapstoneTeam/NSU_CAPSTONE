@@ -138,7 +138,8 @@ class AiRecommendationEligibilityIntegrationTest extends AiRecommendationIntegra
             jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", musicId);
         }
         if (song == Song.DELETED) {
-            jdbcTemplate.update("UPDATE music SET deleted_at = now() WHERE id = ?", musicId);
+            jdbcTemplate.update(
+                    "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?", musicId);
         }
         // 새 동의는 ACTIVE 계정에만 생기므로 동의를 먼저 만들고 계정 상태를 바꾼다
         if (consent != Consent.NONE) {
