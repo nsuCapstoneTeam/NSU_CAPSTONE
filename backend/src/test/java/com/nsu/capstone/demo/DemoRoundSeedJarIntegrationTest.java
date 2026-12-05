@@ -461,6 +461,13 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                         "약관 service (버전 v1)");
     }
 
+    @Test
+    void 앞뒤에_공백이_있는_동의도_동의로_받는다() throws Exception {
+        SeedRun run = seedAt(SEED_NOW, ACCOUNTS, List.of(" 동의", "동의 ", "\t동의", "  동의  "));
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+    }
+
     static Stream<List<String>> refusedConsents() {
         return Stream.of(
                 List.of("아니오", "동의", "동의", "동의"),

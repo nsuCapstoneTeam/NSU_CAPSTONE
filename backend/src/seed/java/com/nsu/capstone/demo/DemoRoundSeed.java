@@ -108,7 +108,8 @@ public final class DemoRoundSeed {
                 .sorted(Comparator.comparing(TermVersion::id))
                 .toList()) {
             System.err.println("약관 " + term.id() + " (버전 " + term.version() + ")에 동의하면 '" + AGREEMENT + "'를 입력한다:");
-            if (!AGREEMENT.equals(line(lines))) {
+            String answer = line(lines);
+            if (answer == null || !AGREEMENT.equals(answer.strip())) {
                 log.error("필수 약관에 모두 동의해야 한다");
                 return 2;
             }
