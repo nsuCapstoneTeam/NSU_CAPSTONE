@@ -668,6 +668,28 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                 List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), accounts, consents, Map.of());
     }
 
+    /** README의 확인 SQL이 기대는 전제다. 회차의 계정 행과 행사 행이 같은 트랜잭션에서 만들어져 {@code xmin}이 같다. */
+    @Test
+    void 두_회차를_만들면_각_계정_행과_xmin이_같은_행사는_그_회차의_PRIVATE과_PUBLIC_하나씩뿐이다() throws Exception {
+        SeedRun first = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
+        assertThat(first.exitCode()).as(first.output()).isZero();
+        SeedRun second = seedAt(SEED_NOW, NEXT_ROUND, CONSENTS);
+        assertThat(second.exitCode()).as(second.output()).isZero();
+
+        for (SeedRun round : List.of(first, second)) {
+            for (String account : List.of("artistAId", "artistAReserveId", "artistBId")) {
+                assertThat(jdbcTemplate.queryForList(
+                                "SELECT e.visibility || ':' || e.id FROM users u JOIN events e ON e.xmin = u.xmin "
+                                        + "WHERE u.id = ?",
+                                String.class,
+                                round.id(account)))
+                        .as(account)
+                        .containsExactlyInAnyOrder(
+                                "PRIVATE:" + round.id("privateEventId"), "PUBLIC:" + round.id("publicEventId"));
+            }
+        }
+    }
+
     private void verifyIdentity(UUID userId) {
         UUID attempt = uuidV7Generator.generate();
         jdbcTemplate.update("""
