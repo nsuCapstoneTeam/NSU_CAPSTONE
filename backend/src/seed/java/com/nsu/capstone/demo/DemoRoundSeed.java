@@ -16,12 +16,16 @@ import com.nsu.capstone.identity.application.SignupPersistenceService;
 import com.nsu.capstone.identity.application.UserIdGenerator;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.identity.presentation.dto.CreateEventPartnerSignupSessionRequest;
 import com.nsu.capstone.identity.signup.SignupIdentityNormalizer;
 import com.nsu.capstone.identity.signup.SignupTermsConsent;
 import com.nsu.capstone.identity.verification.terms.RequiredTermsPolicy;
 import com.nsu.capstone.identity.verification.terms.TermVersion;
 import com.nsu.capstone.partner.profile.application.EventPartnerProfileService;
 import com.nsu.capstone.partner.profile.application.ProfileContent;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -70,9 +74,13 @@ public final class DemoRoundSeed {
     static int run(ApplicationContextInitializer<?>... additions) {
         BufferedReader lines = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         Accounts accounts;
-        try {
+        try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = validation.getValidator();
             accounts = new Accounts(
-                    login("A", lines), login("A'", lines), login("B", lines), login("EVENT_PARTNER", lines));
+                    login("A", lines, validator),
+                    login("A'", lines, validator),
+                    login("B", lines, validator),
+                    login("EVENT_PARTNER", lines, validator));
         } catch (InputRejected rejected) {
             log.error(rejected.getMessage());
             return 2;
@@ -167,7 +175,7 @@ public final class DemoRoundSeed {
             ApplicationContext context, Login login, UserFactory factory, SignupTermsConsent consent) {
         User user = factory.create(
                 context.getBean(UserIdGenerator.class).generate(),
-                SignupIdentityNormalizer.email(login.email()),
+                login.email(),
                 context.getBean(PasswordEncoder.class).encode(login.password()),
                 PHONE);
         return context.getBean(SignupPersistenceService.class).save(user, consent).getId();
@@ -176,7 +184,7 @@ public final class DemoRoundSeed {
     private static Optional<UUID> findUserId(ApplicationContext context, Login login) {
         return context.getBean(JdbcClient.class)
                 .sql("SELECT id FROM users WHERE email = :email")
-                .param("email", SignupIdentityNormalizer.email(login.email()))
+                .param("email", login.email())
                 .query(UUID.class)
                 .optional();
     }
@@ -224,11 +232,18 @@ public final class DemoRoundSeed {
                 .getId();
     }
 
-    private static Login login(String slot, BufferedReader lines) {
-        String email = line(lines);
+    /** 이메일은 가입 요청과 같게 정규화하고 같은 제약으로 확인한다(§3). 비밀번호는 입력 그대로 둔다. */
+    private static Login login(String slot, BufferedReader lines, Validator validator) {
+        String typed = line(lines);
         String password = line(lines);
-        if (email == null || password == null) {
+        if (typed == null || password == null) {
             throw new InputRejected("표준입력에서 계정 8줄을 읽지 못했다");
+        }
+        String email = SignupIdentityNormalizer.email(typed);
+        if (!validator
+                .validateValue(CreateEventPartnerSignupSessionRequest.class, "email", email)
+                .isEmpty()) {
+            throw new InputRejected("이메일 형식이 올바르지 않다. 자리: " + slot);
         }
         return new Login(slot, email, password);
     }

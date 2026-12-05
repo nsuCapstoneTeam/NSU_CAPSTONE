@@ -385,6 +385,21 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertRejectedInput(run, "표준입력에서 계정 8줄을 읽지 못했다");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "seed.reserve.example.com"})
+    void 이메일이_가입_형식이_아니면_앱을_띄우지_않고_종료_코드_2로_끝난다(String email) throws Exception {
+        SeedRun run = seed(accountsWith(2, email), CONSENTS);
+
+        assertRejectedInput(run, "이메일 형식이 올바르지 않다. 자리: A'");
+    }
+
+    /** {@code line}번째 입력 줄만 바꾼 계정 입력 8줄 */
+    private static List<String> accountsWith(int line, String value) {
+        List<String> accounts = new ArrayList<>(ACCOUNTS);
+        accounts.set(line, value);
+        return accounts;
+    }
+
     private void assertRejectedInput(SeedRun run, String reason) {
         assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
         assertThat(run.output()).contains(reason).doesNotContain("Starting DemoRoundSeed");
