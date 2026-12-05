@@ -1,14 +1,23 @@
 # ADR-006: Docker 이미지 저장소와 GitHub Actions 기반 GHCR 배포 전략
 
-- 상태: **Proposed**
-- 결정일: **2026-09-30**
+- 상태: **Accepted** (2026-12-05, NSU-150. 제안 2026-09-30)
+- 결정일: **2026-09-30**, 채택 **2026-12-05**
 - 대상 저장소:
   - `nsuCapstoneTeam/NSU_CAPSTONE`
   - `nsuCapstoneTeam/NSU_CAPSTONE_AI`
-- 관련 이슈: **없음**
+- 관련 이슈: **NSU-150**(채택), 시연 서버 구성은 [ADR demo_environment/02](./demo_environment/02_aws_demo_infrastructure.md)
 
 > 이 ADR은 우리 졸업작품에서 Docker 이미지를 어디에 저장하고,  
 > GitHub Actions가 언제 이미지를 빌드하고 GHCR에 올릴지에 대한 공통 기준을 정한다.
+
+## 0. 채택 기록 (2026-12-05)
+
+NSU-150에서 강석윤 님이 이 ADR을 채택했다. 본문과 다른 점은 아래 네 가지이고, 본문의 해당 절에도 적었다.
+
+- Spring Boot와 AI 서버 이미지는 **public**으로 둔다. 두 저장소가 public이라 이미지로 새로 드러나는 코드가 없고, 서버가 GHCR 인증 정보 없이 받을 수 있다. 이미지에 비밀값을 넣지 않는 원칙(§15)이 public의 전제다. 그래서 §16의 private 절차는 쓰지 않는다.
+- Trivy는 **수정 버전이 있는** `HIGH`·`CRITICAL` 취약점만 막는다(`ignore-unfixed`). 수정 버전이 없는 취약점은 base image를 바꿔도 없어지지 않아 push가 계속 막히기 때문이다. 막지 않은 취약점은 검사 결과에 남기고, 수정 버전이 나오면 다음 빌드에서 막힌다(§18).
+- 시연 서버는 PostgreSQL과 Redis를 공식 이미지가 아니라 AWS 관리형(RDS, ElastiCache)으로 쓴다([ADR demo_environment/02](./demo_environment/02_aws_demo_infrastructure.md)). §11·§13·§14는 로컬 개발 Compose와 관리형을 쓰지 않는 환경에 적용한다.
+- 시연 서버의 배포 확인(§19의 Health Check)은 nginx로 노출하지 않고 서버 안에서 한다(같은 ADR "health와 재시작 기준").
 
 ---
 
@@ -121,6 +130,8 @@ Docker Build
    ↓
 GHCR Push
 ```
+
+이미지의 공개 범위는 **public**이다(§0).
 
 AWS에 배포하더라도 반드시 ECR을 사용해야 하는 것은 아니다.
 
@@ -596,6 +607,8 @@ GitHub Actions에 Secret이 필요한 경우 GitHub Actions Secret/Environment S
 
 ## 16. 서버에서 Private GHCR Image를 받을 때
 
+> 이미지를 public으로 두기로 해(§0) 지금은 이 절차를 쓰지 않는다. 이미지를 private으로 바꿀 때 다시 쓴다.
+
 GitHub Actions 내부에서는 `GITHUB_TOKEN`을 사용할 수 있지만 일반 EC2나 외부 서버에는 자동으로 `GITHUB_TOKEN`이 존재하지 않는다.
 
 Private GHCR Image를 외부 서버에서 pull해야 한다면 배포 전용 인증 정보를 사용한다.
@@ -724,6 +737,7 @@ Workflow 실패     GHCR Push
 - PR에서도 Docker Build 후 Trivy 검사를 수행해 문제를 merge 전에 확인한다.
 - main에서는 Trivy 검사를 통과한 Image만 GHCR에 push한다.
 - 기본 차단 기준은 `HIGH`, `CRITICAL` 취약점이다.
+- 수정 버전이 없는 취약점은 차단하지 않는다(`ignore-unfixed`, §0). 결과에는 남겨 수정 버전이 나오면 다음 빌드에서 막는다.
 - 수정 가능한 취약점은 dependency 또는 base image 업데이트를 우선한다.
 - Trivy Action은 `@master` 같은 이동 가능한 branch 참조 대신 검증된 release version을 사용하고, CI가 안정화되면 full commit SHA pinning을 검토한다.
 
@@ -830,7 +844,8 @@ GitHub Actions
 
 ## 22. 단점과 주의점
 
-- Private GHCR Image를 외부 서버에서 pull하려면 별도 인증이 필요하다.
+- Private GHCR Image를 외부 서버에서 pull하려면 별도 인증이 필요하다. 지금은 public이라 해당하지 않는다(§0).
+- public 이미지는 누구나 받을 수 있으므로 비밀값이 이미지에 들어가면 곧바로 공개된다(§15).
 - AI Image가 커질 경우 CI 시간과 Registry 전송 시간이 증가할 수 있다.
 - `latest`만 배포에 사용하면 정확한 버전 추적이 어렵다.
 - GitHub Actions의 Action 버전과 dependency를 지속적으로 관리해야 한다.
@@ -913,12 +928,12 @@ Pod
 1. Git에는 Source Code, Dockerfile, Compose, Workflow를 저장한다.
 2. Spring Boot와 AI 서버 Docker Image는 GHCR에 저장한다.
 3. PR에서는 Test + Docker Build + Trivy Scan을 수행하고 Image는 push하지 않는다.
-4. main에서는 Trivy HIGH/CRITICAL Security Gate를 통과한 Image만 GHCR에 push한다.
+4. main에서는 Trivy HIGH/CRITICAL Security Gate(수정 버전이 있는 취약점 기준)를 통과한 Image만 GHCR에 push한다.
 5. GHCR push에는 `contents: read`, `packages: write` 최소 권한을 사용한다.
 6. 배포 가능한 Image에는 Git SHA tag를 부여한다.
 7. 한 번 검증한 동일 SHA Image를 환경마다 다시 build하지 않고 재사용한다.
 8. 배포 후 Health Check를 수행하고 실패 시 이전 정상 SHA Image로 rollback한다.
-9. PostgreSQL + pgvector와 Redis는 공식 Image를 사용한다.
+9. PostgreSQL + pgvector와 Redis는 공식 Image를 사용한다. 시연 서버는 AWS 관리형을 쓴다(§0).
 10. Database Schema는 Flyway migration으로 관리한다.
 11. Secret은 Git과 Docker Image에 포함하지 않는다.
 12. 향후 Kubernetes로 이동하더라도 동일한 Image build pipeline을 재사용한다.
