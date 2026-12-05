@@ -69,11 +69,11 @@
 | 본문을 읽는 곳 | 지금 동작 | 지금 막는 것 |
 |---|---|---|
 | JSON(`@RequestBody`) | Jackson이 스트림을 끝까지 읽는다. Jackson 3.1.5 `StreamReadConstraints` 기본값은 문서 길이 상한 없음(`-1`), 문자열 하나 1억 자, 중첩 500이다 | 없음 |
-| `PUT`·`PATCH`·`DELETE`의 폼 본문 | Spring `FormContentFilter`(Boot 기본으로 켜짐, 순서 -9900)가 Security(-100)보다 먼저 본문 전체를 문자열로 읽는다(`FormHttpMessageConverter.read` → `StreamUtils.copyToString`). 토큰 없이 아무 경로에나 보낼 수 있다 | 없음 |
+| `PUT`·`PATCH`·`DELETE`의 폼 본문 | Spring `FormContentFilter`(Boot 기본으로 켜짐, 순서 -9900)가 Security(-100)보다 먼저 본문 전체를 문자열로 읽는다(`FormHttpMessageConverter.read` → `StreamUtils.copyToString`). 토큰 없이 아무 경로에나 보낼 수 있다. 2026-12-05 NSU-189: [01](01_disable_form_content_filter.md)이 이 필터를 껐다 | 없음 |
 | `POST`의 폼 본문 | Spring MVC는 `@RequestBody` 엔드포인트에 온 폼 `POST`를 Tomcat 파라미터 파싱(`getParameterMap()`)으로 읽는다. 결과가 `415`가 될 요청도 먼저 파싱한다 | Tomcat `maxPostSize` 기본 2MiB. 넘거나 인코딩이 틀리면 `InvalidParameterException`이 `GlobalExceptionHandler`의 `Exception` 처리로 가서 `500`과 ERROR 로그가 된다 |
 | multipart | 꺼져 있다(`spring.servlet.multipart.enabled=false`, logging/00 Decision 7-6). 2026-12-02 NSU-89가 켠다 | 파싱하지 않는다. NSU-89 뒤에는 업로드 두 경로만 파싱하고 그 밖은 `415`(Decision 5) |
 
-- 서버는 Tomcat 기본 스레드 200개로 돈다. 요청 하나가 수백 MB를 힙에 올릴 수 있으면, 동시 요청 몇 개로 메모리가 바닥난다. 로그인·가입처럼 인증 전에 열린 경로와 위 `FormContentFilter` 경로는 토큰 없이도 된다.
+- 서버는 Tomcat 기본 스레드 200개로 돈다. 요청 하나가 수백 MB를 힙에 올릴 수 있으면, 동시 요청 몇 개로 메모리가 바닥난다. 로그인·가입처럼 인증 전에 열린 경로와 위 `FormContentFilter` 경로는 토큰 없이도 된다. `FormContentFilter` 경로는 2026-12-05 NSU-189에서 [01](01_disable_form_content_filter.md)이 없앴다.
 - Tomcat·Spring MVC·Boot에는 JSON 본문 상한 설정이 없다. Tomcat `maxPostSize`는 폼 파라미터 파싱에만 걸린다. Spring의 `maxInMemorySize`는 WebFlux 코덱 설정이고 MVC에는 같은 것이 없다(Context7, Spring Framework·Tomcat 11 문서).
 - 앞단 nginx 구성(`backend/README.md` "프록시 IP 신뢰 경계")에는 `client_max_body_size`가 없다. nginx 기본값 1MiB가 걸린다. 그러나 앱이 프록시 뒤에만 있는지는 배포 설정에 달려 있다(NSU-129). 앱만으로도 지켜져야 한다. music_upload/00의 "앞단" 행이 프록시와 앱 양쪽에 상한을 두는 것도 같은 이유다.
 
@@ -284,7 +284,7 @@ private static ResponseEntity<Object> requestBodyTooLarge() {
 | 2 | 로그인에 정확히 65,536바이트 JSON(공백으로 채움) | `413`이 아니다 |
 | 3 | 로그인에 chunked 65,537바이트 JSON | `413`, `{code, message}` |
 | 4 | 토큰 없이 보호 경로 `POST`에 chunked 65,537바이트 | `401` |
-| 5 | 토큰 없이 보호 경로 `PUT`에 폼 본문 chunked 65,537바이트 | `413`(`FormContentFilter`가 Security보다 먼저 읽는다). [01](01_disable_form_content_filter.md) 뒤에는 `401`이다 |
+| 5 | 토큰 없이 보호 경로 `PUT`에 폼 본문 chunked 65,537바이트 | `401`. 2026-12-05 NSU-189에서 `413`을 바꿨다. `FormContentFilter`를 꺼서 이 본문을 Security보다 먼저 읽는 곳이 없다([01](01_disable_form_content_filter.md) 테스트 기준 6) |
 | 6 | 로그인에 폼 `POST` chunked 65,537바이트 | `413`, `{code, message}`(Tomcat `maxPostSize`) |
 | 7 | 로그인에 잘못된 퍼센트 인코딩 폼 `POST` | `400` `ProblemDetail`, `detail`에 요청 값 없음 |
 | 8 | 로그인에 `Accept: text/html`, chunked 65,537바이트 JSON | `413`, `Content-Type: application/json`, `{code, message}` |
