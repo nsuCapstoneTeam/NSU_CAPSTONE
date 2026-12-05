@@ -113,7 +113,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 - 대상: `BusinessException`, 요청 DTO 검증 실패, `401`·`403`, 예상하지 못한 `500`. Spring MVC가 5xx로 처리하는 표준 예외(`HttpMessageNotWritableException`, `MissingPathVariableException` 등)도 `500 INTERNAL_SERVER_ERROR`로 답한다([logging/01](../adr/logging/01_server_error_exception_log.md) Decision 5).
 - 예외: 잘못된 JSON, Spring MVC가 읽는 쿼리·폼 파라미터의 잘못된 퍼센트 인코딩(아래 한정), 지원하지 않는 HTTP method처럼 Spring MVC가 직접 처리하는 표준 4xx는 프레임워크의 기존 응답(`ProblemDetail`)을 그대로 쓴다(ADR-007 §4.4). 클라이언트는 이 경우 HTTP 상태 코드로 분기한다.
   - 퍼센트 인코딩 `400`의 범위: 쿼리 문자열과 `POST` 폼 본문이다. Tomcat이 파라미터로 파싱하다 내는 오류를 Spring MVC가 받는다([ADR request_body_limit/00](../adr/request_body_limit/00_request_body_size_limit.md) Decision 4).
-  - `PUT`·`PATCH`·`DELETE`의 폼 본문은 이 범위 밖이다. Spring MVC에 닿기 전에 `FormContentFilter`가 읽고, 디코딩 오류는 필터 밖으로 나가 `500`과 ERROR 로그가 된다(익명 요청은 `/error`가 `401`로 막는다). NSU-174 전과 같은 동작이고, 이 형식의 본문을 받는 API는 없다.
+  - `PUT`·`PATCH`·`DELETE`의 폼 본문은 이 범위 밖이다. 이 형식의 본문을 받는 API는 없고, 서버는 multipart가 아닌 다른 지원하지 않는 `Content-Type`과 똑같이 다룬다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)). 인증 전에 읽지 않으므로 잘못 인코딩해도 응답이 달라지지 않고 ERROR 로그도 남지 않는다. 토큰이 필요한 경로에 토큰 없이 보내면 `401`이다. 본문을 읽기 전의 검사(§12)를 지난 요청은, 본문을 받는 API면 `415`(`ProblemDetail`)이고 본문을 받지 않는 API면 본문을 무시하고 판정·처리한다.
 
 ```json
 {
@@ -241,7 +241,7 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 - `Content-Length` 없이 나눠 보낸 본문(chunked)은 서버가 읽다가 상한을 넘을 때 거절한다. 잘못된 JSON의 `400`과 같은 단계다. 그래서 본문을 읽기 전의 검사가 먼저다.
   - 인증(`401`), 시연 서버 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`), URL 규칙과 모듈 인터셉터의 역할 검사(`403`).
   - 외부 계정 API(06 §2)의 요청 한도도 계정별 요청 한도(NSU-100)로 옮겨 가 본문을 읽은 뒤에 센다. 그래서 chunked `413`은 어느 API에서도 한도를 쓰지 않는다.
-  - 단 `PUT`·`PATCH`·`DELETE`의 폼 본문은 인증보다 먼저 읽으므로 `413`이 인증과 시연 서버 쓰기 차단보다도 먼저다.
+  - `PUT`·`PATCH`·`DELETE`의 폼 본문도 위 순서를 따른다. 이 형식의 본문을 받는 API가 없어 서버는 이 본문을 인증 전에 읽지 않고, 상한까지 읽지도 않는다. 그래서 chunked로 상한을 넘어도 `413`이 아니라 그 API의 응답(토큰이 없으면 `401`, 본문을 받는 API면 `415`)이 나간다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)).
 - 본문을 받지 않는 API(예: `@RequestBody`가 없는 `DELETE`)도 `Content-Length`가 상한보다 크면 위 규칙대로 `413`이다. 그 API의 응답이 그대로 나가는 경우는 길이를 미리 알 수 없고(chunked) 앱이 본문을 읽지 않는 요청뿐이다. 이때 남은 본문은 서버가 응답 뒤 읽어 버리고 메모리에 쌓지 않는다.
 - 두 경우 모두 `413`은 본문을 요청 값으로 바꾸기 전에 난다. `@PreAuthorize` 역할 검사, 요청 값 검증, 업무 판정과 그 뒤에 세는 요청 한도에 닿지 않는다.
 - API 문서의 검사 순서에는 `413`을 따로 적지 않는다. `413`의 자리는 이 절이 정한다.
