@@ -213,7 +213,8 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 리허설과 시연의 회차마다 아티스트 A·예비 A'·B, EVENT_PARTNER, PRIVATE·PUBLIC 행사를 한 번에 만든다. 설계와 고정 값은 [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md)에 있다.
 
 ```bash
-java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
+java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
   -cp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
   org.springframework.boot.loader.launch.PropertiesLauncher
 # A, A', B, EVENT_PARTNER 순서로 이메일과 비밀번호를 묻고(비밀번호는 화면에 보이지 않는다),
@@ -223,6 +224,7 @@ java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
 - 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄과 이어지는 동의 4줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
 - 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하이고 앞뒤에 공백이 없어야 한다.
 - 약관 동의: 시드가 필수 약관을 ID와 버전과 함께 하나씩 묻는다. 본문은 시연 서버의 가입 화면에서 먼저 본다. 약관마다 `동의`를 입력해야 하며, 하나라도 다른 값이거나 입력이 끝나면 아무것도 만들지 않는다. `동의`를 파일에 적어 흘려 넣지 않는다.
+- `-Dstdin.encoding` 등 세 인코딩 옵션을 빼지 않는다. 서버의 로캘이 UTF-8이 아니면 한글 안내가 `?`로 보이고 터미널에 친 `동의`가 읽히지 않는다.
 - 터미널에서 직접 입력할 때는 출력을 파이프나 파일로 돌리지 않는다. 돌리면 비밀번호를 가릴 수 없어 시드가 아무것도 읽지 않고 거절한다. 성공하면 화면의 `키=값` 6줄을 옮겨 적는다.
 - `ssh`는 `-t`, `docker exec`는 `-it`로 실행한다. 터미널 없이 직접 치면 비밀번호가 화면에 보인다.
 - 모두 만들거나 하나도 만들지 않는다. 성공하면 `artistAId=`, `artistAReserveId=`, `artistBId=`, `eventPartnerId=`, `privateEventId=`, `publicEventId=` 6줄을 표준출력에 찍는다.
