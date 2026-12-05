@@ -269,7 +269,7 @@ class AudioRegistrationScenarioIntegrationTest extends EventIntegrationTestBase 
 
             List<ClaimedRevision> claimed = together(() -> attempts.claim(1));
 
-            assertThat(claimed).hasSizeLessThanOrEqualTo(1);
+            assertThat(claimed).hasSize(1);
         }
     }
 
