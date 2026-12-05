@@ -231,6 +231,7 @@ public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates);
 - 3번이 4번보다 먼저인 것은 지금 동작이다. 본문을 메서드 인자로 바꾸는 단계가 메서드 보안 프록시보다 앞서기 때문이다(03 §9, `EventController:170-173` 주석). 그래서 깨진 JSON을 보낸 ARTIST는 `403`이 아니라 `400`을 받는다.
 - 9번과 10번의 순서는 행사 경로의 `rank()`와 같다(`Recommendations.java:81-87`). 추천할 곡이 없으면 매핑을 보지 않는다.
 - `413`은 적지 않는다. 그 자리는 00 §12가 정한다(247행).
+- `Content-Type: multipart/*` 요청의 `415`는 1번보다 먼저다. 공통 필터가 본문을 읽기 전에 거절하므로 인증 없이 보내도 `401`이 아니라 `415`다(00 §12, 02 §8.4). 3번의 `415`는 그 밖의 JSON이 아닌 미디어 타입이다.
 - 7·8번은 `InstantSearchGuard`가 정한다. 9번부터는 행사 경로와 같은 코드다.
 
 ## 7. 동시성과 요청 제한
