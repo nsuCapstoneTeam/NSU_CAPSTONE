@@ -186,13 +186,18 @@ AI 거절 본문의 첫 문장 `table.findArtistId(musicId)`는 잠금 메서드
 - 잠금 메서드 뒤의 문장은 마지막으로 건 값을 쓴다(지금과 같다). 문장마다 다시 걸지 않는다.
 - **보장 범위(설계 리뷰 1·2차에 같은 종류의 지적이 이어져, 경로를 하나씩 막지 않고 보장을 한 문장으로 정했다).** `write`의 마감은 "허가 대기"와 "`lock_timeout`을 건 뒤의 잠금 시도 하나하나"를 묶는다. 트랜잭션 전체 시간과 문장 하나의 누적 대기는 묶지 않는다. 그것은 `statement_timeout`(문장마다 10초)과 `transaction_timeout`(2분)이 묶는다.
   - 그래서 잠금 뒤 문장이 기다리면 전체가 3초를 넘을 수 있다. 예: advisory 잠금에 2초를 쓴 뒤 revision UPDATE나 PR #335의 점유 행 잠금(`lockOwned`, 아티스트 잠금 없이 같은 행을 바꾸는 `markStuck`과 경합)이 다시 기다리는 경우다. 잠금 시도마다 기다림은 마지막으로 건 값 이하다.
-  - 한 문장이 여러 보유자를 차례로 기다리면(예: 같은 행의 `FOR SHARE` 보유자 여럿) 잠금 시도마다 5초 이하여도 합이 10초를 넘어 `57014`로 끝날 수 있다. 이때 `write`는 롤백하고, 허가를 놓고, 올린 객체를 지운 뒤 원래 예외를 던진다(`busy`로 바꾸지 않는다). HTTP 경로는 지금처럼 `500`(계약 04 §2.4 "그 밖")이고, AI 거절과 상태 전이는 "어느 예외든 다시 불러도 된다"(ADR 05 §6, ADR 06 §9 `NOT_COUNTED`)라 PR-B 동작이 같다.
+  - 한 문장이 여러 보유자를 차례로 기다리면(예: 같은 행의 `FOR SHARE` 보유자 여럿) 잠금 시도마다 5초 이하여도 합이 10초를 넘어 `57014`로 끝날 수 있다. 이때 `write`는 롤백하고, 허가를 놓고, 올린 객체를 지운 뒤 원래 예외를 던진다(`busy`로 바꾸지 않는다). 지금 코드도 같고 이 ADR이 바꾸지 않는다. 받는 쪽 동작은 아래와 같다(2026-12-05 설계 리뷰 3차 지적 1·2. 2차 반영 때 쓴 "ADR 06 §9 `NOT_COUNTED`" 서술은 틀려 고쳤다).
+    - HTTP 경로(업로드·등록 정보 제출): `500`이다(계약 04 §2.4 "그 밖"). 계약 04 §2.3의 상한(기본 3초)은 쓰기 자리, 잠금 메서드가 잡는 잠금(아티스트 행 잠금, advisory 잠금), 재판정의 기다림이다. 잠금 규칙 밖 작업과의 누적 대기는 그 상한에 들지 않는다는 문장을 §10대로 계약에 더한다. 지금 동작을 적는 것이라 응답은 바뀌지 않는다. 화면 동작도 `503`과 같다(업로드는 `5xx`면 같은 입력으로 다시 보내고, 등록 정보는 사용자가 다시 낸다, 계약 04 §2.3·§3.2).
+    - AI 거절(PR-B 창구): 예외 종류와 상관없이 실패로 세어 연기한다(`BACKOFF`, ADR 05 §6, PR #335 `AudioRegistrationRun.callWindow`). `busy`도 같다.
+    - 상태 전이(PR #335): `BusinessException(busy)`는 `NOT_COUNTED`이고, `57014`는 그 밖의 예외라 `BACKOFF`(`attempts + 1`, 1분부터 최대 1시간)다. 이대로 둔다. `57014`는 잠금 누적 대기와 DB가 느린 경우를 SQLState로 나눌 수 없고, DB가 느릴 때 `NOT_COUNTED`(`next_attempt_at = now()`)로 바로 다시 잡으면 부하를 키운다. `attempts`로 `FAILED`를 쓰지 않으므로(ADR 06 §9, NSU-103 전) 곡이 실패로 굳지 않는다. NSU-103이 실패 예산(J1)을 정할 때 다시 본다. ADR 06 §9에 이 구분을 적는다(§10).
   - `busy`를 보장하는 것은 잠금 시도 하나가 상한에 걸린 경우다. 완료 조건 3(`music` 배타 잠금 하나)은 이 경우다.
   - 문장마다 다시 거는 안과 `57014`를 `busy`로 바꾸는 안은 Excluded·Rejected Alternatives에 적었다.
 - 마감이 이미 지났으면 본문을 시작하지 않고 `busy`다. 지금은 첫 잠금 메서드가 같은 판정을 하므로, 달라지는 것은 AI 거절의 소유자 조회가 돌지 않는다는 것뿐이다.
 - `statement_timeout`(10초)과 연결 대기(`connectionTimeout`)는 그대로다. "잠금 대기 상한 < `statement_timeout`" 순서(db_timeouts/00)도 그대로다. 남은 시간은 `music.write-wait`(기본 3초)를 넘지 않는다. `music.write-wait` 값은 지금 설정 파일만 테스트(`DatabaseTimeoutOrderTest`)가 보고, 환경 변수로 바꾼 값은 보지 않는다. 그래서 D5에서 기동 검증으로 막는다.
 
-**D5 `music.write-wait`의 최댓값을 기동 때 검사한다.** `MusicProperties`가 1ms ≤ `music.write-wait` ≤ `DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT`(5초)을 검사하고(`DatabaseTimeoutOrderTest`가 설정 파일에 쓰는 범위와 같다), 벗어나면 설정 이름을 담은 `IllegalStateException`으로 서버 시작을 막는다(2026-12-05 설계 리뷰 지적 2). 지금은 `PT11S`처럼 응답 시간 합(149초 < 150초)만 맞으면 뜨고, 잠금 대기 상한이 11초가 되어 `statement_timeout` 10초가 먼저 걸린다(`57014`). D2가 잠금 전 문장에도 같은 값을 걸므로 이 검사로 순서를 실제 설정에 묶는다. 하한은 2차 설계 리뷰 지적 3이다. `PT0S`이면 `limitLockWait`가 본문 전에 항상 `busy`를 던져 모든 곡 쓰기가 실패한다. 5초는 db_timeouts/00 Decision 2의 잠금 대기 최댓값이고, 같은 상수를 써 두 곳이 어긋나지 않게 한다. `DatabaseTimeoutValidation`의 상수는 package-private이라(`global.config`) 구현 때 접근 수준을 넓히거나 `MusicProperties`에 같은 값을 두고 두 값이 같음을 테스트로 고정한다. 어느 쪽인지는 구현 세션이 정한다.
+**D5 `music.write-wait`의 최댓값을 기동 때 검사한다.** `MusicProperties`가 1ms ≤ `music.write-wait` ≤ `DatabaseTimeoutValidation.MAX_LOCK_TIMEOUT`(5초)을 검사하고(`DatabaseTimeoutOrderTest`가 설정 파일에 쓰는 범위와 같다), 벗어나면 설정 이름을 담은 `IllegalStateException`으로 서버 시작을 막는다(2026-12-05 설계 리뷰 지적 2). 지금은 `PT11S`처럼 응답 시간 합(149초 < 150초)만 맞으면 뜨고, 잠금 대기 상한이 11초가 되어 `statement_timeout` 10초가 먼저 걸린다(`57014`). D2가 잠금 전 문장에도 같은 값을 걸므로 이 검사로 순서를 실제 설정에 묶는다. 하한은 2차 설계 리뷰 지적 3이다. `PT0S`·음수는 만들 때 이미 지난 마감이라 모든 곡 쓰기가 `busy`다. 1ms 같은 작은 양수는 허용한다. 그 값이면 대부분의 쓰기가 실제로 마감을 넘겨 `busy`이고, 이는 대기를 너무 짧게 둔 설정의 결과다.
+
+**마감 전에는 `busy`가 되지 않게 `Deadline.remainingMillis()`를 고친다(3차 설계 리뷰 지적 3).** 지금은 남은 나노초를 밀리초로 내림해, 1ms 미만이 남으면 마감 전인데도 0이 되어 `limitLockWait`가 `busy`를 던진다. 바꾼 뒤에는 마감 지남을 나노초(`endNanos - now ≤ 0`)로 판단하고, 남은 시간이 양수면 밀리초로 올림한다(0.5ms 남음 → 1ms). 같은 값을 쓰는 `writePermit`의 허가 대기는 1ms 안쪽으로만 길어진다. 5초는 db_timeouts/00 Decision 2의 잠금 대기 최댓값이고, 같은 상수를 써 두 곳이 어긋나지 않게 한다. `DatabaseTimeoutValidation`의 상수는 package-private이라(`global.config`) 구현 때 접근 수준을 넓히거나 `MusicProperties`에 같은 값을 두고 두 값이 같음을 테스트로 고정한다. 어느 쪽인지는 구현 세션이 정한다.
 - 넘으면 `55P03`이다. `finish`가 롤백하고 `BusinessException(busy)`로 바꾸고, `write`가 허가를 놓는다(완료 조건 3).
 
 ## 6. D3 연결을 돌려주는 시점
@@ -229,6 +234,7 @@ AI 거절 본문의 첫 문장 `table.findArtistId(musicId)`는 잠금 메서드
 | `MusicUploads`·`CopyrightRegistrations` 생성자 | `slots`로 파싱 자리와 허가를 잡는다 | 그대로. `slots`는 파싱 자리에만 쓴다 |
 | `MusicConfig` | `musicTransactions(...)`는 `MusicRequestSlots`를 받지 않는다 | 받아서 넘긴다. `aiInputRejections`·`revisionTransitions`는 `slots`를 넘기지 않는다 |
 | `MusicProperties` 기동 검증 | 응답 시간 합 < 150초 | 더해 1ms ≤ `music.write-wait` ≤ 5초(D5) |
+| `Deadline.remainingMillis()` | 남은 나노초를 밀리초로 내림 | 마감 지남은 나노초로 판단하고, 양수 남은 시간은 밀리초로 올림(D5 아래) |
 
 `write`의 계약(javadoc에 적는다):
 
@@ -263,20 +269,27 @@ NSU-209 완료 조건 다섯 개를 테스트에 맞춘다. 설정은 `music.wri
 |---|---|
 | 1. 커밋 뒤 삭제가 느려도 다른 곡 쓰기가 허가를 얻는다(세 경로) | (가) AI 거절: 재현 A. 첫 거절의 커밋 뒤 삭제가 멈춘 동안 다른 아티스트 곡의 거절이 `DELETED`다. (나) 등록 정보 제출: 재제출의 이전 등록증 삭제가 멈춘 동안 다른 아티스트의 업로드가 HTTP `201`이다. (다) 업로드는 커밋 뒤 지울 객체가 없다(새 키만 만든다). 그래서 업로드 경로는 롤백 삭제(2번)로 본다 |
 | 2. 롤백 경로의 삭제도 허가를 놓은 뒤. Unknown은 지우지 않는다 | 업로드: 이용허락서 PUT을 실패시켜 롤백 삭제가 멈춘 동안 다른 아티스트의 업로드가 HTTP `201`이다. 본문이 `Error`를 던져도 허가가 돌아오고 올린 객체를 지운다. Unknown 기존 테스트(`MusicTransactionsIntegrationTest`, `AiInputRejectionsIntegrationTest`)는 그대로 통과하고, 끝난 뒤 허가를 모두 다시 잡을 수 있다 |
-| 3. `music` 배타 잠금 중 AI 거절은 3초 안에 `MUSIC_UPLOAD_UNAVAILABLE`이고 허가를 놓는다 | 재현 B(6초 안, 끝난 뒤 허가를 모두 잡는다). `MusicTransactions` 수준: 본문 첫 문장이 `music`을 읽는 동안 다른 연결이 `ACCESS EXCLUSIVE`를 잡고 있으면 상한 안에 `busy`다. 마감이 지난 `write`는 본문을 실행하지 않는다. 잠금 뒤 문장(§5 경계): 아티스트 잠금을 얻은 뒤 다른 연결이 그 revision 행을 `FOR UPDATE`로 `music.write-wait`보다 오래 잡고 있으면, AI 거절은 `statement_timeout`보다 먼저 `MUSIC_UPLOAD_UNAVAILABLE`로 끝나고 revision은 `PROCESSING`이며 허가가 돌아온다. 같은 revision 행의 `FOR SHARE` 보유자를 차례로 놓아 UPDATE가 `57014`로 끝나면, 원래 예외이고 revision은 `PROCESSING`이며 허가가 돌아온다(§5 보장 범위). D5: `music.write-wait`가 `PT5.001S`·`PT11S`·`PT0S`·`PT0.0005S`·음수면 서버가 뜨지 않고, `PT0.001S`·`PT5S`면 뜬다 |
+| 3. `music` 배타 잠금 중 AI 거절은 3초 안에 `MUSIC_UPLOAD_UNAVAILABLE`이고 허가를 놓는다 | 재현 B(6초 안, 끝난 뒤 허가를 모두 잡는다). `MusicTransactions` 수준: 본문 첫 문장이 `music`을 읽는 동안 다른 연결이 `ACCESS EXCLUSIVE`를 잡고 있으면 상한 안에 `busy`다. 마감이 지난 `write`는 본문을 실행하지 않는다. 잠금 뒤 문장(§5 경계): 아티스트 잠금을 얻은 뒤 다른 연결이 그 revision 행을 `FOR UPDATE`로 `music.write-wait`보다 오래 잡고 있으면, AI 거절은 `statement_timeout`보다 먼저 `MUSIC_UPLOAD_UNAVAILABLE`로 끝나고 revision은 `PROCESSING`이며 허가가 돌아온다. 같은 revision 행의 `FOR SHARE` 보유자를 차례로 놓아 UPDATE가 `57014`로 끝나면, 원래 예외이고 revision은 `PROCESSING`이며 허가가 돌아온다(§5 보장 범위). D5: `music.write-wait`가 `PT5.001S`·`PT11S`·`PT0S`·`PT0.0005S`·음수면 서버가 뜨지 않고, `PT0.001S`·`PT5S`면 뜬다. `Deadline`: 0.5ms 남은 마감은 1ms를, 지난 마감은 0 이하를 준다(현재 나노초를 인자로 받는 package-private 메서드로 확인). 누적 대기의 받는 쪽(PR #335 머지 뒤): 업로드 본문의 잠금 뒤 문장이 `57014`면 `500`이고 곡과 S3 원본이 없다. 상태 전이 `activate`가 `57014`면 revision은 `PROCESSING`, `attempts`는 1 늘고 `next_attempt_at`은 backoff 시각이며 허가가 돌아온다 |
 | 4. 곡 쓰기가 잡는 연결 수 ≤ 허가 수 | (가) `MusicTransactions` 수준: 허가 1개에서 첫 `write`의 본문을 멈추면 active 연결이 1 늘고, 둘째 `write`는 연결을 빌리지 않고 허가를 기다리다 마감 뒤 `busy`다. (나) 1·2의 삭제가 멈춘 동안 active 연결 수는 쓰기 전 값과 같다. (다) 상태 전이(`RevisionTransitions`, PR #335): 허가를 모두 잡아 두면 `activate`·`fail`은 상한 안에 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이고 revision과 시도 행은 그대로다. 생성자에서 `slots`를 뺀 뒤에도 통과해야 한다. (라) 소스 검사: `src/main/java`·`src/seed/java`에서 `writePermit(`은 `MusicRequestSlots.java`(정의)와 `MusicTransactions.java`(호출)에만 나온다. `writePermits`(설정 이름)는 세지 않는다. (마) 연결 반납 전 허가 반납 회귀: 테스트용 `DataSource` 감싸개가 첫 `write`의 JDBC 연결 `close()`(Hikari에 돌려주는 호출) 직전에 래치로 멈춘다. 그동안 둘째 `write`는 연결을 빌리지 않고 마감 뒤 `busy`이고 active 연결은 1 늘어난 값 그대로다. 래치를 연결 반환 자체에 두므로 트랜잭션 동기화 콜백 순서와 상관없이, 허가를 `afterCompletion` 등 연결 반환 전에 놓는 구현은 실패한다. 이 실패를 구현 세션이 변이(허가 반납을 `afterCompletion`으로 옮김)로 한 번 확인한다(설계 리뷰 1차 지적 4, 2차 지적 4) |
 | 5. ADR 04 §5·ADR 05 §6 문장이 새 동작과 맞고 전체 테스트 통과 | §10 변경안 반영. 전체 `./gradlew test`(순번제) |
 
 - 재현 테스트 두 개(`WritePermitReleaseReproIntegrationTest`, 커밋 `a9f5f646`)는 환경 변수 조건을 지우고 회귀 테스트로 쓴다. 고치기 전에 켜서 실패를 다시 본다.
-- 지금 실패하는 테스트: 기준 1의 (가)·(나), 기준 2의 업로드 롤백 삭제, 기준 3의 두 테스트와 D5 설정 테스트, 기준 4의 (가)·(라)·(마). 지금 `write`는 허가를 잡지 않아 둘째 `write`도 연결을 빌리고, 호출자가 삭제까지 허가를 잡고, 본문을 잠금 대기 상한 없이 시작하기 때문이다. 소스 검사는 호출자 넷의 `writePermit(` 때문에 실패한다.
-- 지금도 통과하는 회귀 확인: 기준 2의 `Error`·Unknown 허가 반납, 기준 3의 잠금 뒤 문장과 누적 대기(`57014`), 기준 4의 (나)·(다). 구현 뒤에도 통과해야 한다.
+- 지금 실패하는 테스트: 기준 1의 (가)·(나), 기준 2의 업로드 롤백 삭제, 기준 3의 두 테스트와 D5 설정 테스트·`Deadline` 올림 테스트, 기준 4의 (가)·(라)·(마). 지금 `write`는 허가를 잡지 않아 둘째 `write`도 연결을 빌리고, 호출자가 삭제까지 허가를 잡고, 본문을 잠금 대기 상한 없이 시작하기 때문이다. 소스 검사는 호출자 넷의 `writePermit(` 때문에 실패한다.
+- 지금도 통과하는 회귀 확인: 기준 2의 `Error`·Unknown 허가 반납, 기준 3의 잠금 뒤 문장과 누적 대기(`57014`)의 받는 쪽 세 경로, 기준 4의 (나)·(다). 구현 뒤에도 통과해야 한다.
 - HTTP 테스트는 파싱 자리를 기본값(8)으로 둔다. 파싱 자리는 요청이 끝날 때(삭제 뒤) 놓으므로, 1개면 둘째 요청이 허가가 아니라 파싱 자리에서 막힌다.
 - Unknown 테스트에서 만드는 `MusicTransactions`에는 컨텍스트의 `MusicRequestSlots`를 넘긴다. 그래야 끝난 뒤 허가를 모두 잡는 단언이 `write`의 반납을 확인한다.
 - 기존 테스트는 생성자 인자 말고는 고치지 않고 통과해야 한다. 특히 `MusicRequestSlotsIntegrationTest`의 허가 테스트, `MusicPoolExhaustionIntegrationTest`의 "자리가 돌아온다", `AiInputRejectionsIntegrationTest`의 바깥 트랜잭션 두 테스트, `MusicTransactionsIntegrationTest`의 삭제 단언이다.
 
 ## 10. 다른 문서 변경안
 
-PR #335가 머지될 때까지 ADR 04·05·06은 design-nsu-63-prb가 맡는다. 머지 뒤 origin/main을 병합하고 아래대로 고친다. PR #330(NSU-201)도 ADR 04를 고치므로, 먼저 머지되면 함께 병합한 뒤 고친다.
+PR #335가 머지될 때까지 ADR 04·05·06은 design-nsu-63-prb가 맡는다. 머지 뒤 origin/main을 병합하고 아래대로 고친다. PR #330(NSU-201)도 ADR 04와 계약 04를 고치므로, 먼저 머지되면 함께 병합한 뒤 고친다.
+
+계약 04(`docs/api/04_music.md`). 지금 동작을 적는 문장이고 응답은 바뀌지 않는다(breaking change 아님):
+
+| 자리 | 지금 | 바꿀 내용 |
+|---|---|---|
+| §2.3 "잠금과 중복 확인의 기다림에는 요청마다 상한…" bullet | "DB에 쓰는 자리(검사 3-1)와 잠금 여러 개를 기다리는 시간, 다시 판정하는 시간을 합친 값이다." | 뒤에 "잠금은 같은 아티스트의 곡 쓰기가 잡는 잠금이다. 스키마 변경처럼 이 규칙 밖의 작업이 행을 오래 잡으면 그 기다림은 잠금마다 상한까지만 기다리지만 합은 이 상한에 들지 않고, 한 문장이 10초를 넘으면 `500`이다. 저장하지 않은 원본은 지운다(§2.4)."를 더한다 |
+| §3.2 결과의 "저장할 때 검사 4·7·9를 다시 본다" bullet | "잠금 대기가 상한(설정값, 기본 3초)을 넘으면 … `503 COPYRIGHT_REGISTRATION_BUSY`다." | 끝에 "규칙 밖 작업과의 누적 대기는 §2.3과 같다."를 더한다 |
 
 ADR 04(`04_music_upload_write_path.md`):
 
@@ -307,6 +320,7 @@ ADR 06(`06_ai_audio_registration.md`, PR #335):
 |---|---|---|
 | §5 DB 연결 bullet | "상태 전이는 `MusicRequestSlots`의 쓰기 허가를 업로드와 함께 쓴다." | "상태 전이는 업로드와 같은 쓰기 허가를 쓴다. 허가는 `MusicTransactions.write`가 잡고 놓는다(music_upload/07)." |
 | §10 스케치 | `slots.writePermit(deadline, MUSIC_UPLOAD_UNAVAILABLE)` 줄 | 그 줄을 지우고 `MusicTransactions.write(...)` 줄에 "쓰기 허가는 write가 잡고 놓는다(music_upload/07)" 주석을 단다 |
+| §9 "쓰기 허가·잠금 대기 초과 … `NOT_COUNTED`" bullet | "쓰기 허가·잠금 대기 초과, 계정이 `ACTIVE`가 아님 …은 실패로 세지 않는다(`NOT_COUNTED`)." | 끝에 "잠금 대기 초과는 `BusinessException(busy)`(`55P03`)다. 한 문장의 누적 대기로 난 문장 상한(`57014`)은 DB가 느린 경우와 나눌 수 없어 그 밖의 예외처럼 `BACKOFF`다(music_upload/07 §5)."를 더한다 |
 | Reused | "`MusicTransactions.write`, `Scope.lockArtist`, `MusicRequestSlots.writePermit`, `MusicTable`(ADR 04)." | "`MusicTransactions.write`(쓰기 허가 포함, music_upload/07), `Scope.lockArtist`, `MusicTable`(ADR 04)." |
 
 바꾸지 않는 문장: ADR 04 §5의 마감 시각을 정하는 때(허가를 기다리기 시작할 때), "파싱 자리와 쓰기 허가는 `finally`로 놓는다", 응답 시간 상한, §8 검사 순서 표의 쓰기 허가 행. ADR 05 §6의 "다른 트랜잭션 안에서 부르면 `IllegalStateException`". ADR 06 §3 표, §11 창구 호출 동시성, §15 기동 검증.
@@ -398,5 +412,5 @@ ADR 06(`06_ai_audio_registration.md`, PR #335):
 - 트랜잭션 동기화 `afterCompletion`에서 허가를 놓는다: Spring은 `afterCompletion`을 연결을 돌려주는 `cleanupAfterCompletion`보다 먼저 부른다. 그 사이 다른 쓰기가 허가를 받아 연결을 빌리면, 곡 쓰기 연결 수가 허가 수를 잠깐 넘는다.
 - D2 b·c: §5.
 - 역할·DB 수준 기본 `lock_timeout`: 모든 모듈의 모든 문장에 걸린다. db_timeouts/00이 전역 `lock_timeout`을 빼고(그 ADR의 Excluded) 잠금 대기 상한을 경로마다 정했다.
-- `57014`를 `busy`로 바꾼다: 잠금 대기가 아닌 느린 문장도 `busy`가 되고, 기다리는 시간은 여전히 10초다. HTTP 경로에서는 `500`이 `503`으로 바뀌는 계약 변경(계약 04 §2.4)이다. AI 거절·상태 전이는 예외 종류로 나누지 않으므로 얻는 것도 없다.
+- `57014`를 `busy`로 바꾼다: 잠금 대기가 아닌 느린 문장도 `busy`가 되고, 기다리는 시간은 여전히 10초다. HTTP 경로에서는 `500`이 `503`으로 바뀌는데 화면 동작은 같아 얻는 것이 없다. 상태 전이에서는 `NOT_COUNTED`가 되어 DB가 느릴 때 같은 곡을 바로 다시 잡는다(§5 보장 범위).
 - 소유자 조회를 트랜잭션 밖에서 한다: 연결을 한 번 더 빌린다. 자동 커밋 문장은 문장마다 트랜잭션이라 `set_config(..., true)`가 다음 문장에 남지 않는다. 상한을 걸려면 결국 트랜잭션이 필요하다.
