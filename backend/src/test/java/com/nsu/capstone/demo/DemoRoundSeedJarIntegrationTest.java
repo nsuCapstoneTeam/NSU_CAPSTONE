@@ -36,6 +36,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -578,28 +579,43 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertThat(run.output()).doesNotContain("이메일: ").doesNotContain("Starting DemoRoundSeed");
     }
 
-    /** 로캘이 C면 {@code stdin.encoding}이 UTF-8이 아니다. 로캘 때문에 물음표가 된 프롬프트에도 8줄을 치게 해, 묻는 실행이면 끝까지 가게 한다. */
-    @Test
-    void 터미널_입력_인코딩이_UTF_8이_아니면_아무것도_묻지_않고_붙일_옵션을_알린_뒤_종료_코드_2로_끝난다() throws Exception {
+    /** 프롬프트에 8줄을 치게 해, 묻는 실행이면 끝까지 가게 한다. 로캘이 C고 출력 인코딩 옵션이 없으면 프롬프트의 한글이 물음표가 된다. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nonUtf8Terminals")
+    void 터미널_입력_인코딩이_UTF_8이_아니면_아무것도_묻지_않고_붙일_옵션을_알린_뒤_종료_코드_2로_끝난다(
+            String row, List<String> encodingOptions, String emailPrompt, String passwordPrompt) throws Exception {
         assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
         List<String> typed = new ArrayList<>();
         List<String> slots = List.of("A", "A'", "B", "EVENT_PARTNER");
         for (int slot = 0; slot < slots.size(); slot++) {
-            typed.add(slots.get(slot) + " ???: ");
+            typed.add(slots.get(slot) + emailPrompt);
             typed.add(ACCOUNTS.get(slot * 2));
-            typed.add(slots.get(slot) + " ????: ");
+            typed.add(slots.get(slot) + passwordPrompt);
             typed.add(ACCOUNTS.get(slot * 2 + 1));
         }
+        typed.add("v1)");
+        typed.add("");
+        List<String> options = new ArrayList<>(encodingOptions);
+        options.add("-Dloader.main=" + DemoRoundSeed.class.getName());
 
-        SeedRun run = runInTerminal(
-                "terminal", List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), typed, Map.of("LC_ALL", "C"));
+        SeedRun run = runInTerminal("terminal", options, typed, Map.of("LC_ALL", "C"));
 
         assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
         assertThat(run.output())
                 .contains("-Dstdin.encoding=UTF-8")
-                .doesNotContain("???: ")
+                .doesNotContain(emailPrompt)
                 .doesNotContain("Starting DemoRoundSeed");
         assertOnlyExistingUsers(1);
+    }
+
+    static Stream<Arguments> nonUtf8Terminals() {
+        return Stream.of(
+                Arguments.of("인코딩 옵션이 없다", List.of(), " ???: ", " ????: "),
+                Arguments.of(
+                        "출력 인코딩 옵션만 있다",
+                        List.of("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"),
+                        " 이메일: ",
+                        " 비밀번호: "));
     }
 
     /**
