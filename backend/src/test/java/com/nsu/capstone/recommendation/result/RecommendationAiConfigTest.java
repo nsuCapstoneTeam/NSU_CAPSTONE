@@ -25,6 +25,15 @@ class RecommendationAiConfigTest {
     }
 
     @Test
+    void refusesToStartWhenTheInstantSearchLimitIsBelowOne() {
+        context.withPropertyValues(
+                        "RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1", "recommendation.instant.max-concurrent=0")
+                .run(started -> assertThat(started)
+                        .getFailure()
+                        .hasStackTraceContaining("recommendation.instant.max-concurrent"));
+    }
+
+    @Test
     void buildsTheAiClientFromItsOwnSettingsFileAndTheConfiguredAddress() {
         context.withPropertyValues("RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1")
                 .run(started -> {
