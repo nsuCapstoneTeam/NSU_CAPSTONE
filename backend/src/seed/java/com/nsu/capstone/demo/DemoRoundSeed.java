@@ -137,7 +137,8 @@ public final class DemoRoundSeed {
         for (TermVersion term : terms.requiredTerms().stream()
                 .sorted(Comparator.comparing(TermVersion::id))
                 .toList()) {
-            String answer = input.consent("약관 " + term.id() + " (버전 " + term.version() + ")에 동의하면 '" + AGREEMENT + "'를 입력한다:");
+            String answer =
+                    input.consent("약관 " + term.id() + " (버전 " + term.version() + ")에 동의하면 '" + AGREEMENT + "'를 입력한다:");
             if (answer == null || !AGREEMENT.equals(answer.strip())) {
                 log.error("필수 약관에 모두 동의해야 한다");
                 return 2;
@@ -223,7 +224,9 @@ public final class DemoRoundSeed {
                 login.email(),
                 context.getBean(PasswordEncoder.class).encode(login.password()),
                 PHONE);
-        return context.getBean(SignupPersistenceService.class).save(user, consent).getId();
+        return context.getBean(SignupPersistenceService.class)
+                .save(user, consent)
+                .getId();
     }
 
     private static Optional<UUID> findUserId(ApplicationContext context, Login login) {
@@ -409,7 +412,11 @@ public final class DemoRoundSeed {
 
     private record Accounts(Login artistA, Login reserve, Login artistB, Login partner) {
         Accounts {
-            if (Stream.of(artistA, reserve, artistB, partner).map(Login::email).distinct().count() < 4) {
+            if (Stream.of(artistA, reserve, artistB, partner)
+                            .map(Login::email)
+                            .distinct()
+                            .count()
+                    < 4) {
                 throw new InputRejected("네 계정의 이메일은 서로 달라야 한다");
             }
         }
@@ -430,6 +437,5 @@ public final class DemoRoundSeed {
     }
 
     /** 커밋한 회차의 ID 6개 */
-    private record Round(
-            UUID artistA, UUID reserve, UUID artistB, UUID partner, UUID privateEvent, UUID publicEvent) {}
+    private record Round(UUID artistA, UUID reserve, UUID artistB, UUID partner, UUID privateEvent, UUID publicEvent) {}
 }

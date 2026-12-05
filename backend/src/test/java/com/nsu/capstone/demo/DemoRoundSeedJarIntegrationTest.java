@@ -254,14 +254,15 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     void A와_A_예비가_본인확인을_마치면_운영_판정으로_PRIVATE_행사를_본다() throws Exception {
         SeedRun run = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
         assertThat(run.exitCode()).as(run.output()).isZero();
-        Event privateEvent =
-                eventRepository.findById(run.id("privateEventId")).orElseThrow();
+        Event privateEvent = eventRepository.findById(run.id("privateEventId")).orElseThrow();
 
         for (String key : List.of("artistAId", "artistAReserveId")) {
             UUID artist = run.id(key);
             verifyIdentity(artist);
 
-            assertThat(canViewPrivateEvent.canView(privateEvent, artist)).as(key).isTrue();
+            assertThat(canViewPrivateEvent.canView(privateEvent, artist))
+                    .as(key)
+                    .isTrue();
         }
     }
 
@@ -395,8 +396,8 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
     /** 계정을 SUSPENDED로 바꾸고 커밋하지 않은 연결. 닫으면 커밋하지 않은 변경은 버려진다. */
     private Connection uncommittedSuspension(UUID userId) throws SQLException {
-        Connection connection = DriverManager.getConnection(
-                database.getJdbcUrl(), database.getUsername(), database.getPassword());
+        Connection connection =
+                DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(), database.getPassword());
         connection.setAutoCommit(false);
         try (PreparedStatement suspend =
                 connection.prepareStatement("UPDATE users SET status = 'SUSPENDED' WHERE id = ?")) {
@@ -642,7 +643,8 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
     /** {@code FOR SHARE} 잠금을 기다리는 연결 수 */
     private int lockWaiters() {
-        return count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE'");
+        return count(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE'");
     }
 
     /** 시드의 EVENT_PARTNER 이메일에 그 비밀번호로 로그인되는 계정을 미리 만든다. */
@@ -664,8 +666,7 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
     /** 운영 진입점으로 실행한다. 날짜와 무관한 거절에만 쓴다. */
     private SeedRun seed(List<String> accounts, List<String> consents) throws IOException, InterruptedException {
-        return runPiped(
-                List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), accounts, consents, Map.of());
+        return runPiped(List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), accounts, consents, Map.of());
     }
 
     /** README의 확인 SQL이 기대는 전제다. 회차의 계정 행과 행사 행이 같은 트랜잭션에서 만들어져 {@code xmin}이 같다. */
