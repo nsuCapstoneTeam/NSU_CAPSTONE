@@ -78,6 +78,9 @@ public final class DemoRoundSeed {
     /** {@code additions}는 테스트용 main이 시계를 고정할 때만 넘긴다. 운영 진입점은 아무것도 넘기지 않는다. */
     static int run(ApplicationContextInitializer<?>... additions) {
         Input input = openInput();
+        if (input == null) {
+            return 2;
+        }
         Accounts accounts;
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
             Validator validator = validation.getValidator();
@@ -275,15 +278,36 @@ public final class DemoRoundSeed {
         return new Login(slot, email, password);
     }
 
-    /** 터미널이면 콘솔로 묻고, 아니면 표준입력의 줄을 차례로 읽는다(§3). */
+    /** 터미널이면 콘솔로 묻고, 아니면 표준입력의 줄을 차례로 읽는다(§3). 아무것도 읽으면 안 되는 실행이면 null이다. */
     private static Input openInput() {
         Console console = System.console();
         if (console != null && console.isTerminal()) {
             return new TerminalInput(console);
         }
+        // 출력만 돌리면 터미널 콘솔이 없어진다. 그대로 읽으면 직접 치는 비밀번호가 화면에 보인다
+        if (standardInputIsTerminal()) {
+            System.err.println("비밀번호를 화면에서 가릴 수 없어 아무것도 읽지 않는다. 출력을 돌리지 않고 다시 실행한다");
+            return null;
+        }
         // ssh·docker exec를 터미널 없이 써서 직접 치면 이 길로 온다. 시드는 그 화면을 가릴 수 없다
         System.err.println("경고: 표준입력이 터미널이 아니라 입력이 화면에 가려지지 않는다");
         return new PipedInput(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)));
+    }
+
+    /** 표준입력을 물려받은 {@code test -t 0}의 종료 코드로 본다. 확인하지 못하면 터미널로 여긴다. */
+    private static boolean standardInputIsTerminal() {
+        try {
+            return new ProcessBuilder("test", "-t", "0")
+                            .redirectInput(ProcessBuilder.Redirect.INHERIT)
+                            .start()
+                            .waitFor()
+                    == 0;
+        } catch (IOException unavailable) {
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
     }
 
     /** 사람이나 파이프에서 값을 하나씩 받는다. 더 받지 못하면 null이다. */

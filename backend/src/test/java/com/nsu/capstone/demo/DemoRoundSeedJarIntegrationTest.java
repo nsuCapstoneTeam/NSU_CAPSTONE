@@ -559,6 +559,17 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                 .doesNotContain("입력이 화면에 가려지지 않는다");
     }
 
+    @Test
+    void 표준입력만_터미널이면_아무것도_묻지_않고_출력을_돌리지_말라고_알린_뒤_종료_코드_2로_끝난다() throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+
+        SeedRun run = runInTerminal("stdin-only", List.of("-Dloader.main=" + DemoRoundSeed.class.getName()), List.of());
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
+        assertThat(run.stderr()).contains("출력을 돌리지 않고 다시 실행한다");
+        assertThat(run.output()).doesNotContain("이메일: ").doesNotContain("Starting DemoRoundSeed");
+    }
+
     /**
      * 시드 jar를 가짜 터미널(pty)에 붙인다. {@code typed}는 (기다릴 프롬프트, 칠 값)의 짝이다. {@code mode}가 {@code terminal}이면 입출력이 모두 터미널이고,
      * {@code stdin-only}이면 표준입력만 터미널이고 출력은 파이프다.
