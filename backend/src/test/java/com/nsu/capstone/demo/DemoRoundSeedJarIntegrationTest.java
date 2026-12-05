@@ -1,0 +1,214 @@
+package com.nsu.capstone.demo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisConnectionDetails;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+/** 같은 빌드의 시드 jar로 시연 회차를 만든다(ADR demo_environment/03). */
+class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
+
+    /** 고정 시계의 시각: 시연 서버 점검 회차 날인 2026-12-10 10:00 (Asia/Seoul) */
+    private static final String SEED_NOW = "2026-12-10T01:00:00Z";
+
+    private static final List<String> ACCOUNTS = List.of(
+            "Seed.Artist-A+R1@Example.com",
+            "test-only-password-artist-a",
+            "seed.reserve+r1@example.com",
+            "test-only-password-reserve",
+            "seed.artist-b+r1@example.com",
+            "test-only-password-artist-b",
+            "seed.host@example.com",
+            "test-only-password-host");
+
+    private static final List<String> CONSENTS = List.of("동의", "동의", "동의", "동의");
+
+    @TempDir
+    private Path directory;
+
+    @Autowired
+    private JdbcConnectionDetails database;
+
+    @Autowired
+    private DataRedisConnectionDetails redis;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    /** 다음 테스트 클래스가 users를 지울 수 있게, users를 참조하는 행 가운데 이 테스트가 만드는 것을 지운다. */
+    @AfterEach
+    void deleteSeededRows() {
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+        jdbcTemplate.update("DELETE FROM events");
+        jdbcTemplate.update("DELETE FROM artist_schedules");
+        jdbcTemplate.update("DELETE FROM artist_profiles");
+        jdbcTemplate.update("DELETE FROM event_partner_profiles");
+        jdbcTemplate.update("DELETE FROM user_terms_agreements");
+    }
+
+    @Test
+    void 파이프_입력과_동의_네_줄로_계정_네_개와_약관_동의를_만들고_ID를_출력한다() throws Exception {
+        SeedRun run = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        assertAccount(run, "artistAId", "seed.artist-a+r1@example.com", ACCOUNTS.get(1), "ARTIST");
+        assertAccount(run, "artistAReserveId", ACCOUNTS.get(2), ACCOUNTS.get(3), "ARTIST");
+        assertAccount(run, "artistBId", ACCOUNTS.get(4), ACCOUNTS.get(5), "ARTIST");
+        assertAccount(run, "eventPartnerId", ACCOUNTS.get(6), ACCOUNTS.get(7), "EVENT_PARTNER");
+    }
+
+    private void assertAccount(SeedRun run, String key, String email, String password, String role) {
+        UUID id = run.id(key);
+        Map<String, Object> user = jdbcTemplate.queryForMap("SELECT * FROM users WHERE id = ?", id);
+        assertThat(user)
+                .containsEntry("email", email)
+                .containsEntry("role", role)
+                .containsEntry("status", "ACTIVE")
+                .containsEntry("phone", "01000000000");
+        assertThat(passwordEncoder.matches(password, (String) user.get("password_hash")))
+                .isTrue();
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT term_id || ':' || version FROM user_terms_agreements WHERE user_id = ? ORDER BY term_id",
+                        String.class,
+                        id))
+                .containsExactly("demo-notice:v1", "overseas-transfer:v1", "privacy:v1", "service:v1");
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT DISTINCT agreed_at FROM user_terms_agreements WHERE user_id = ?", Timestamp.class, id))
+                .containsExactly(Timestamp.from(Instant.parse(SEED_NOW)));
+    }
+
+    /** 고정 시계의 테스트용 main으로 실행한다. 성공을 기대하는 실행은 모두 이 길이다(행사 날짜가 고정이라서). */
+    private SeedRun seedAt(String now, List<String> accounts, List<String> consents)
+            throws IOException, InterruptedException {
+        Path loader = directory.resolve("loader");
+        Path main = loader.resolve("com/nsu/capstone/demo/DemoRoundSeedFixedClockMain.class");
+        Files.createDirectories(main.getParent());
+        try (InputStream compiled =
+                DemoRoundSeedFixedClockMain.class.getResourceAsStream("DemoRoundSeedFixedClockMain.class")) {
+            Files.write(main, compiled.readAllBytes());
+        }
+        return runPiped(
+                List.of(
+                        "-D" + DemoRoundSeedFixedClockMain.NOW_PROPERTY + "=" + now,
+                        "-Dloader.path=" + loader,
+                        "-Dloader.main=" + DemoRoundSeedFixedClockMain.class.getName()),
+                accounts,
+                consents,
+                Map.of());
+    }
+
+    /**
+     * 표준입력을 파이프로 넣는 실행은 모두 여기를 지난다. 입력한 이메일과 비밀번호가 출력 어디에도(표준출력, 표준오류, 로그) 없는지 여기서 본다(ADR 검증 10).
+     */
+    private SeedRun runPiped(
+            List<String> options, List<String> accounts, List<String> consents, Map<String, String> extraEnvironment)
+            throws IOException, InterruptedException {
+        ProcessBuilder builder = new ProcessBuilder(seedCommand(options));
+        builder.environment().putAll(environment());
+        builder.environment().putAll(extraEnvironment);
+        Path out = directory.resolve("stdout.log");
+        Path errors = directory.resolve("stderr.log");
+        builder.redirectOutput(out.toFile()).redirectError(errors.toFile());
+        List<String> lines = new ArrayList<>(accounts);
+        lines.addAll(consents);
+        Process process = builder.start();
+        try {
+            try (OutputStream input = process.getOutputStream()) {
+                for (String line : lines) {
+                    input.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (IOException closedByChild) {
+                // 입력을 다 읽기 전에 끝난 실행은 종료 코드로 판정한다
+            }
+            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("시드가 끝나지 않았다").isTrue();
+            SeedRun run = new SeedRun(process.exitValue(), Files.readString(out), Files.readString(errors));
+            for (String typed : accounts) {
+                if (!typed.isBlank()) {
+                    assertThat(run.output().toLowerCase(Locale.ROOT))
+                            .as("입력한 이메일과 비밀번호는 출력에 없어야 한다")
+                            .doesNotContain(typed.strip().toLowerCase(Locale.ROOT));
+                }
+            }
+            return run;
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
+    private static List<String> seedCommand(List<String> options) {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(options);
+        command.add("-cp");
+        command.add(System.getProperty("seed.jar.path"));
+        command.add("org.springframework.boot.loader.launch.PropertiesLauncher");
+        return command;
+    }
+
+    private Map<String, String> environment() {
+        Base64.Encoder base64 = Base64.getEncoder();
+        return Map.ofEntries(
+                Map.entry("SPRING_DATASOURCE_URL", database.getJdbcUrl()),
+                Map.entry("SPRING_DATASOURCE_USERNAME", database.getUsername()),
+                Map.entry("SPRING_DATASOURCE_PASSWORD", database.getPassword()),
+                Map.entry("SPRING_DATA_REDIS_HOST", redis.getStandalone().getHost()),
+                Map.entry(
+                        "SPRING_DATA_REDIS_PORT",
+                        String.valueOf(redis.getStandalone().getPort())),
+                Map.entry("APP_ENVIRONMENT", "DEMO"),
+                Map.entry("SIGNUP_VERIFICATION_HMAC_SECRET", "test-only-signup-verification-hmac-secret"),
+                Map.entry("SIGNUP_REQUIRED_TERMS", "service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1"),
+                Map.entry(
+                        "JWT_ACCESS_TOKEN_SECRET",
+                        base64.encodeToString(
+                                "test-only-jwt-secret-at-least-32-bytes".getBytes(StandardCharsets.UTF_8))),
+                Map.entry("IDENTITY_VERIFICATION_PROVIDER", "PORTONE_TEST"),
+                Map.entry("IDENTITY_NAME_ENCRYPTION_KEY", base64.encodeToString(new byte[32])),
+                Map.entry("PORTONE_API_SECRET", "test-only-portone-api-secret"),
+                Map.entry("PORTONE_STORE_ID", "test-store-id"),
+                Map.entry("PORTONE_CHANNEL_KEY", "test-channel-key"),
+                Map.entry("PORTONE_TEST_CHANNEL_PG_PROVIDER", "kcp"),
+                Map.entry("PORTONE_TEST_CHANNEL_PG_MERCHANT_ID", "AO6R1"),
+                // 시드도 서버와 같은 설정으로 뜬다. AI 서버는 부르지 않는다
+                Map.entry("RECOMMENDATION_AI_BASE_URL", "http://127.0.0.1:1"));
+    }
+
+    private record SeedRun(int exitCode, String stdout, String stderr) {
+
+        String output() {
+            return stdout + stderr;
+        }
+
+        /** 콘솔 로그와 섞이므로 키로 시작하는 줄을 고른다(ADR §7). */
+        UUID id(String key) {
+            List<String> values = stdout.lines()
+                    .filter(line -> line.startsWith(key + "="))
+                    .map(line -> line.substring(key.length() + 1))
+                    .toList();
+            assertThat(values).as(output()).hasSize(1);
+            return UUID.fromString(values.getFirst());
+        }
+    }
+}
