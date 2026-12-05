@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.redis.autoconfigure.DataRedisConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
@@ -276,6 +277,29 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
         assertThat(run.output()).contains("비밀번호가 다르다. 자리: EVENT_PARTNER");
+        assertOnlyExistingUsers(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
+    void 재사용할_EVENT_PARTNER가_ACTIVE가_아니면_종료_코드_3이고_아무것도_남지_않는다(String status) throws Exception {
+        User partner = existingAccount(UserRole.EVENT_PARTNER, ACCOUNTS.get(7));
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, partner.getId());
+
+        SeedRun run = seed(ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
+        assertOnlyExistingUsers(2);
+    }
+
+    @Test
+    void 비밀번호가_없는_OAuth_전용_EVENT_PARTNER는_재사용하지_않고_종료_코드_3이다() throws Exception {
+        newUser(UserRole.EVENT_PARTNER, ACCOUNTS.get(6));
+        jdbcTemplate.update("UPDATE users SET password_hash = NULL WHERE email = ?", ACCOUNTS.get(6));
+
+        SeedRun run = seed(ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
         assertOnlyExistingUsers(2);
     }
 
