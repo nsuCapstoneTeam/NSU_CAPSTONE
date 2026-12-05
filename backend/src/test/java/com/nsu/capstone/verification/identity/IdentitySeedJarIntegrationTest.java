@@ -275,6 +275,25 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
         assertThat(run.output()).doesNotContain("이메일: ").doesNotContain(artist.getEmail());
     }
 
+    /** 로캘이 C면 {@code stdout.encoding}도 함께 줘야 한다. 콘솔 로그가 한글을 표현하지 못하면 로그 출력 검사가 시작을 멈춘다. */
+    @Test
+    void 로캘이_C여도_입출력_인코딩이_UTF_8이면_터미널에_친_한글_이름을_그대로_저장한다() throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+
+        SeedRun run = runSeedOnTerminal(
+                List.of("-Dstdin.encoding=UTF-8", "-Dstdout.encoding=UTF-8"),
+                Map.of("LC_ALL", "C"),
+                artist.getEmail(),
+                SEED_NAME);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        byte[] ciphertext = jdbcTemplate.queryForObject(
+                "SELECT mock_name_ciphertext FROM identity_verifications WHERE user_id = ? AND source = 'MOCK'",
+                byte[].class,
+                artist.getId());
+        assertThat(new NameCipher(NAME_KEY).decrypt(ciphertext, artist.getId())).isEqualTo(IdentityName.of(SEED_NAME));
+    }
+
     private static boolean hasPtySupport() throws InterruptedException {
         try {
             Process probe = new ProcessBuilder("python3", "-I", "-c", "import pty")
