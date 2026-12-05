@@ -42,7 +42,7 @@ public final class IdentitySeed {
     }
 
     static int run() {
-        if (refusesTerminalEncoding()) {
+        if (refusesTerminalInput()) {
             return 2;
         }
         SeedInput input = readInput();
@@ -92,20 +92,43 @@ public final class IdentitySeed {
     }
 
     /**
-     * 터미널 콘솔은 친 글자를 {@code stdin.encoding}으로 읽는다. UTF-8이 아니면 한글이 다른 글자로 바뀌고, 바뀐 이름은 실명 형식을 통과해 저장된다. 그런 터미널이면 붙일
-     * 옵션을 알리고 true를 돌려준다. 파이프 입력은 UTF-8로 읽으므로 해당하지 않는다. 회차 시드도 같은 확인을 쓴다(ADR demo_environment/03 §3).
+     * 터미널에 친 값을 안전하게 읽을 수 없는 실행이면 이유를 알리고 true를 돌려준다. 회차 시드도 같은 판정을 쓴다(ADR demo_environment/03 §3).
+     *
+     * <p>터미널 콘솔은 친 글자를 {@code stdin.encoding}으로 읽는다. UTF-8이 아니면 한글이 다른 글자로 바뀌고, 바뀐 이름은 실명 형식을 통과해 저장된다. 출력만 돌리면 터미널
+     * 콘솔이 없어지고, 그대로 읽으면 직접 친 값이 화면에 보인다. 파이프 입력은 UTF-8로 읽으므로 어느 쪽에도 해당하지 않는다.
      */
-    public static boolean refusesTerminalEncoding() {
+    public static boolean refusesTerminalInput() {
         Console console = System.console();
-        if (console == null
-                || !console.isTerminal()
-                || StandardCharsets.UTF_8.equals(Charset.forName(System.getProperty("stdin.encoding"), null))) {
+        if (console != null && console.isTerminal()) {
+            if (StandardCharsets.UTF_8.equals(Charset.forName(System.getProperty("stdin.encoding"), null))) {
+                return false;
+            }
+            // 로캘 때문에 한글이 깨져 보여도 옵션은 읽히게 ASCII로 적는다
+            System.err.println("터미널 입력 인코딩이 UTF-8이 아니라 아무것도 읽지 않는다. java에 다음 옵션을 붙여 다시 실행한다 "
+                    + "-Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8");
+            return true;
+        }
+        if (!standardInputIsTerminal()) {
             return false;
         }
-        // 로캘 때문에 한글이 깨져 보여도 옵션은 읽히게 ASCII로 적는다
-        System.err.println("터미널 입력 인코딩이 UTF-8이 아니라 아무것도 읽지 않는다. java에 다음 옵션을 붙여 다시 실행한다 "
-                + "-Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8");
+        System.err.println("입력을 화면에서 가릴 수 없어 아무것도 읽지 않는다. 출력을 돌리지 않고 다시 실행한다");
         return true;
+    }
+
+    /** 표준입력을 물려받은 {@code test -t 0}의 종료 코드로 본다. 확인하지 못하면 터미널로 여긴다. */
+    private static boolean standardInputIsTerminal() {
+        try {
+            return new ProcessBuilder("test", "-t", "0")
+                            .redirectInput(ProcessBuilder.Redirect.INHERIT)
+                            .start()
+                            .waitFor()
+                    == 0;
+        } catch (IOException unavailable) {
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
     }
 
     /**

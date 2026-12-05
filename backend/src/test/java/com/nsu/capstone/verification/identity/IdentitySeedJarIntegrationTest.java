@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -292,6 +294,31 @@ class IdentitySeedJarIntegrationTest extends IdentityVerificationIntegrationTest
                 byte[].class,
                 artist.getId());
         assertThat(new NameCipher(NAME_KEY).decrypt(ciphertext, artist.getId())).isEqualTo(IdentityName.of(SEED_NAME));
+    }
+
+    /** 출력만 돌리면 터미널 콘솔이 없어진다. 그대로 읽으면 직접 친 이름이 화면에 보인다. */
+    @Test
+    void 표준입력만_터미널이면_아무것도_읽지_않고_출력을_돌리지_말라고_알린_뒤_종료_코드_2로_끝난다(@TempDir Path directory) throws Exception {
+        assumeTrue(hasPtySupport(), "python3의 pty 모듈이 있어야 가짜 터미널 시험을 할 수 있다");
+        Path redirected = directory.resolve("redirected.log");
+        List<String> command = new ArrayList<>(List.of(
+                "python3",
+                "-I",
+                "-c",
+                TERMINAL_DRIVER,
+                "sh",
+                "-c",
+                "exec \"$@\" > \"$0\" 2>&1",
+                redirected.toString()));
+        command.addAll(seedCommand(List.of("-Dstderr.encoding=UTF-8")));
+
+        SeedRun run = launch(command, artist.getEmail() + "\n" + SEED_NAME + "\n", Map.of());
+
+        String output = Files.readString(redirected);
+        assertThat(run.exitCode()).as(output).isEqualTo(2);
+        assertThat(output).contains("출력을 돌리지 않고 다시 실행한다").doesNotContain("Starting IdentitySeed");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM identity_verifications", Integer.class))
+                .isZero();
     }
 
     private static boolean hasPtySupport() throws InterruptedException {
