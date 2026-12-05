@@ -10,6 +10,7 @@ import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Visibility;
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.identity.application.SignupPersistenceService;
 import com.nsu.capstone.identity.application.UserIdGenerator;
 import com.nsu.capstone.identity.domain.User;
@@ -31,12 +32,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 시연 회차 시드 진입점. 서버 jar에는 들어가지 않고, 같은 빌드의 시드 jar로 시연 서버 안에서 회차마다 한 번 실행한다(ADR demo_environment/03).
@@ -45,6 +50,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * org.springframework.boot.loader.launch.PropertiesLauncher}
  */
 public final class DemoRoundSeed {
+
+    private static final Logger log = LoggerFactory.getLogger(DemoRoundSeed.class);
 
     private static final String PHONE = "01000000000";
     private static final String REGION = "11440";
@@ -82,6 +89,26 @@ public final class DemoRoundSeed {
         SignupTermsConsent consent = terms.accept(
                 new ArrayList<TermVersion>(terms.requiredTerms()),
                 context.getBean(Clock.class).instant());
+        Round round;
+        try {
+            // 모든 쓰기는 savepoint 없는 트랜잭션 하나다. 중간에 실패하면 아무것도 남지 않는다(ADR demo_environment/03 §5)
+            round = new TransactionTemplate(context.getBean(PlatformTransactionManager.class))
+                    .execute(status -> createRound(context, accounts, consent));
+        } catch (BusinessException rejected) {
+            log.error("시연 회차를 만들지 못했다. 오류 코드: {}", rejected.getErrorCode());
+            return 3;
+        }
+        // 콘솔 로그는 JSON이라, 옮겨 적을 값은 키로 시작하는 줄로 따로 찍는다(ADR demo_environment/03 §7)
+        System.out.println("artistAId=" + round.artistA());
+        System.out.println("artistAReserveId=" + round.reserve());
+        System.out.println("artistBId=" + round.artistB());
+        System.out.println("eventPartnerId=" + round.partner());
+        System.out.println("privateEventId=" + round.privateEvent());
+        System.out.println("publicEventId=" + round.publicEvent());
+        return 0;
+    }
+
+    private static Round createRound(ApplicationContext context, Accounts accounts, SignupTermsConsent consent) {
         UUID artistA = createUser(context, accounts.artistA(), User::createArtist, consent);
         UUID reserve = createUser(context, accounts.reserve(), User::createArtist, consent);
         UUID artistB = createUser(context, accounts.artistB(), User::createArtist, consent);
@@ -90,16 +117,13 @@ public final class DemoRoundSeed {
         createArtistProfile(context, artistA, "시연 아티스트 A");
         createArtistProfile(context, reserve, "시연 아티스트 A 예비");
         savePartnerProfile(context, partner);
-        UUID privateEvent = registerEvent(context, partner, "[시연] 비공개 캠퍼스 공연", Visibility.PRIVATE);
-        UUID publicEvent = registerEvent(context, partner, "[시연] 공개 캠퍼스 공연", Visibility.PUBLIC);
-        // 콘솔 로그와 섞이므로 키로 시작하는 줄을 따로 찍는다(ADR demo_environment/03 §7)
-        System.out.println("artistAId=" + artistA);
-        System.out.println("artistAReserveId=" + reserve);
-        System.out.println("artistBId=" + artistB);
-        System.out.println("eventPartnerId=" + partner);
-        System.out.println("privateEventId=" + privateEvent);
-        System.out.println("publicEventId=" + publicEvent);
-        return 0;
+        return new Round(
+                artistA,
+                reserve,
+                artistB,
+                partner,
+                registerEvent(context, partner, "[시연] 비공개 캠퍼스 공연", Visibility.PRIVATE),
+                registerEvent(context, partner, "[시연] 공개 캠퍼스 공연", Visibility.PUBLIC));
     }
 
     private static UUID createUser(
@@ -184,4 +208,8 @@ public final class DemoRoundSeed {
     }
 
     private record Accounts(Login artistA, Login reserve, Login artistB, Login partner) {}
+
+    /** 커밋한 회차의 ID 6개 */
+    private record Round(
+            UUID artistA, UUID reserve, UUID artistB, UUID partner, UUID privateEvent, UUID publicEvent) {}
 }

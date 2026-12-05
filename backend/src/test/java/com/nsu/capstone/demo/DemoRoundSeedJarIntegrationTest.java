@@ -225,6 +225,31 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertPartnerProfile(partnerId);
     }
 
+    @Test
+    void 행사_시작_1초_전의_시계에서는_회차를_만든다() throws Exception {
+        SeedRun run = seedAt("2027-06-26T08:59:59Z", ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+    }
+
+    @Test
+    void 행사_시작_시각이_되면_종료_코드_3이고_계정과_프로필과_일정과_행사와_동의가_하나도_남지_않는다() throws Exception {
+        SeedRun run = seedAt("2027-06-26T09:00:00Z", ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
+        assertThat(run.output()).contains("EVENT_START_IN_PAST");
+        assertNothingSeeded();
+    }
+
+    /** 공통 준비의 EVENT_PARTNER 한 명만 남아 있다. */
+    private void assertNothingSeeded() {
+        assertThat(count("SELECT count(*) FROM users")).isOne();
+        for (String table : List.of(
+                "artist_profiles", "artist_schedules", "event_partner_profiles", "events", "user_terms_agreements")) {
+            assertThat(count("SELECT count(*) FROM " + table)).as(table).isZero();
+        }
+    }
+
     private void verifyIdentity(UUID userId) {
         UUID attempt = uuidV7Generator.generate();
         jdbcTemplate.update("""
