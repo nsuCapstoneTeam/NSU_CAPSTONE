@@ -168,6 +168,7 @@
 }
 /* 라벨은 입력칸 둥근 모양에 맞춰 살짝 안쪽으로 */
 .signup-page--designed .signup-form > label,
+.signup-page--designed .signup-lock > label,
 .signup-page--designed .signup-two-columns > label,
 .signup-page--designed .signup-verification-card > label {
   padding-left: 0;
