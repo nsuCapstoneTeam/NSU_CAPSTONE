@@ -99,7 +99,8 @@ B를 고른다.
 
 ## Consequences
 
-- 토큰 없이 보낸 잘못된 폼 본문으로 ERROR 로그를 만들 수 없다. 로그인한 요청이 받던 잘못된 `401`도 없어진다.
+- 토큰 없이 보낸 잘못된 `PUT`·`PATCH`·`DELETE` 폼 본문은 ERROR 로그를 남기지 않는다. 장치는 하나다. 인증 전에 이 본문을 해석하는 `FormContentFilter` bean이 없다(테스트 기준 9). 로그인한 요청이 받던 잘못된 `401`도 없어진다.
+- `POST` 폼과 쿼리의 잘못된 인코딩은 [00](00_request_body_size_limit.md) Decision 4의 범위이고 바꾸지 않는다. 확인(2026-12-05, 실제 Tomcat): 토큰 없이 잘못 인코딩한 폼 `POST`를 `/api/v1/events`, OAuth 인가·callback 경로, 로그아웃, OAuth 결과 경로에 보내면 `401` 또는 `400`이고 ERROR·WARN이 없다.
 - **본문을 받지 않는 `PUT`·`DELETE`는 폼 본문이 깨져 있어도 처리한다.** 지금의 `401`은 이 결함의 부작용이었다. 이 API는 어떤 본문이든 읽지 않는다. 인증·인가와 계정별 요청 한도는 그대로 적용된다.
 - 정상 클라이언트의 요청과 응답은 바뀌지 않는다. 바뀌는 것은 폼을 보낸 `PUT`·`PATCH`·`DELETE` 요청이다(Decision 3).
 - 속성을 환경 변수(`SPRING_MVC_FORMCONTENT_FILTER_ENABLED=true`)로 다시 켜면 이전 동작이 돌아온다. 관리자 포트용 재정의도 없으므로 관리자 포트에서는 잘못 인코딩한 폼이 `500`이 된다. 크기 상한 `413`은 `RequestBodyLimitFilter`가 그대로 지킨다. 이 한계는 `config/web.properties`에 `shortcut:` 주석으로 남긴다.
@@ -141,5 +142,6 @@ B를 고른다.
 | 6 | 토큰 없이 보호 경로 `PUT`에 폼 chunked 65,537바이트 | `401`(00 테스트 기준 5를 대신한다) |
 | 7 | 토큰 없이 보호 경로 `PUT`에 폼 `Content-Length` 65,537바이트 | `413 REQUEST_BODY_TOO_LARGE` |
 | 8 | 관리자 포트의 기존 폼 테스트(`POST`·`PUT`·`PATCH`·`DELETE`, 키 없음과 관리자 키) | `401`·`405` 그대로 |
+| 9 | (요청 없음) 애플리케이션 컨텍스트의 `FormContentFilter` 타입(하위 타입 포함) bean | 없다. 속성이나 재정의 bean으로 다시 생기면 실패한다 |
 
 로그인에 보내는 잘못 인코딩한 폼 `POST`의 `400`(00 테스트 기준 7)은 그대로 통과해야 한다.
