@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   CodeVerification,
   LabelText,
@@ -92,8 +92,9 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
   const emailVerified = isVerifiedFor(emailVerifiedFor, sessionId);
   const phoneVerified = isVerifiedFor(phoneVerifiedFor, sessionId);
   // 화면이 떠 있는지: 가입 화면을 벗어난 뒤 온 응답은 알림·가입 완료를 부르지 않음
+  // useLayoutEffect: 화면을 지우는 커밋 안에서 바로 false가 되게 (signup-fields.jsx CodeVerification과 같은 이유)
   const mounted = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;

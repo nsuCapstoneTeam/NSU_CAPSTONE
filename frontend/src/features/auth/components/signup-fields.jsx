@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatWait } from '../api/auth-api.js';
 import { laterUnlock } from '../signup-rules.js';
 
@@ -71,8 +71,9 @@ export function CodeVerification({
   }, [verified, seconds, cooldown, now]);
 
   // 이 칸이 화면에 있는지: 세션이 바뀌어 칸이 사라진 뒤 온 응답은 알림을 띄우지 않음
+  // useLayoutEffect: 칸을 지우는 커밋 안에서 바로 false가 되게 (useEffect 정리는 커밋 뒤에 늦게 돌아 그 사이 응답이 지나갈 수 있음)
   const alive = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
