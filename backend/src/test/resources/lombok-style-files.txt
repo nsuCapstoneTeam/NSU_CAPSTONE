@@ -317,6 +317,7 @@ src/main/java/com/nsu/capstone/music/AudioInspector.java
 src/main/java/com/nsu/capstone/music/FileSignature.java
 src/main/java/com/nsu/capstone/music/EvidenceFormat.java
 src/main/java/com/nsu/capstone/music/Sha256.java
+src/main/java/com/nsu/capstone/music/AiInputRejections.java
 src/main/java/com/nsu/capstone/music/MeasuredLicense.java
 src/main/java/com/nsu/capstone/music/ContentVerdict.java
 src/main/java/com/nsu/capstone/music/UploadPolicy.java
@@ -399,3 +400,6 @@ src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationRequest.j
 src/main/java/com/nsu/capstone/artist/airecommendation/AiAnalysisConsentTerm.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationRevisionDeserializer.java
 src/main/java/com/nsu/capstone/artist/airecommendation/AiRecommendationOpenApiConfig.java
+src/main/java/com/nsu/capstone/recommendation/result/GenerationLocks.java
+src/main/java/com/nsu/capstone/recommendation/result/GenerationLock.java
+src/main/java/com/nsu/capstone/recommendation/result/GenerationLockProperties.java

@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 곡을 바꾸는 트랜잭션. S3와 DB의 순서 규칙은 여기에만 있다(ADR music_upload/04 §5·§6). */
 @Slf4j
@@ -39,12 +40,17 @@ class MusicTransactions {
 
     private final Duration transactionTimeout;
 
-    <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
-        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
-        if (!status.isNewTransaction()) {
+    /** 바깥 트랜잭션 안이면 IllegalStateException이다. {@link #write} 전에 무언가를 기다리는 호출자는 기다리기 전에 부른다. */
+    static void requireNoOuterTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
             // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
             throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
         }
+    }
+
+    <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
+        requireNoOuterTransaction();
+        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
         Scope scope = new Scope(deadline, busy);
         try {
             return finish(status, scope, body);
@@ -152,9 +158,27 @@ class MusicTransactions {
 
         private final List<LockedMusicArtist> locks = new ArrayList<>();
 
+        /** 아티스트가 자기 곡을 바꿀 때 쓴다. ACTIVE가 아니면 ACCESS_DENIED다. */
         LockedMusicArtist lockArtist(UUID artistId) {
             limitLockWait();
             artistAccess.require(artistId);
+            return lockSongs(artistId);
+        }
+
+        /**
+         * 서버가 스스로 곡을 바꿀 때 쓴다. 정지·탈퇴한 계정의 곡도 처리하므로 계정 상태를 보지 않는다(ADR music_upload/05 §6).
+         * 잠금 순서는 {@link #lockArtist}와 같다.
+         */
+        LockedMusicArtist lockArtistOfAnyStatus(UUID artistId) {
+            limitLockWait();
+            jdbc.sql("SELECT 1 FROM users WHERE id = :id FOR SHARE")
+                    .param("id", artistId)
+                    .query(Integer.class)
+                    .single();
+            return lockSongs(artistId);
+        }
+
+        private LockedMusicArtist lockSongs(UUID artistId) {
             limitLockWait();
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))")
                     .param("artistId", artistId.toString())
@@ -195,7 +219,7 @@ class MusicTransactions {
         }
     }
 
-    /** 아티스트의 곡 쓰기 잠금을 잡았다는 증표. {@link Scope#lockArtist}만 만든다. */
+    /** 아티스트의 곡 쓰기 잠금을 잡았다는 증표. {@link Scope}의 잠금 메서드만 만든다. */
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static final class LockedMusicArtist {
 

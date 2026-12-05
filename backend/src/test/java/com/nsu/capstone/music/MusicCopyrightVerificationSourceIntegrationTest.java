@@ -97,7 +97,8 @@ class MusicCopyrightVerificationSourceIntegrationTest extends EventIntegrationTe
                 registry,
                 id);
         if (!mark.isEmpty()) {
-            jdbcTemplate.update("UPDATE music SET " + mark + " = now() WHERE id = ?", id);
+            String reason = mark.equals("deleted_at") ? ", deleted_reason = 'AI_INPUT_REJECTED'" : "";
+            jdbcTemplate.update("UPDATE music SET " + mark + " = now()" + reason + " WHERE id = ?", id);
         }
     }
 

@@ -111,6 +111,7 @@ public enum ErrorCode {
             "RECOMMENDATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 추천을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."),
     RECOMMENDATION_TIMEOUT(
             "RECOMMENDATION_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "추천을 만드는 데 시간이 너무 오래 걸렸습니다. 잠시 후 다시 시도해 주세요."),
+    RECOMMENDATION_IN_PROGRESS("RECOMMENDATION_IN_PROGRESS", HttpStatus.CONFLICT, "추천을 만들고 있습니다. 끝난 뒤 다시 시도해 주세요."),
     // 요청 본문 크기 상한(API 00 §12). RFC 9110 이름인 CONTENT_TOO_LARGE를 쓴다(PAYLOAD_TOO_LARGE는 옛 이름)
     REQUEST_BODY_TOO_LARGE("REQUEST_BODY_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 허용 크기를 넘었습니다."),
     // 곡 업로드와 저작권 등록 정보 제출(API 04 §4)
@@ -133,6 +134,7 @@ public enum ErrorCode {
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
     MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
+    MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
     COPYRIGHT_REGISTRATION_ALREADY_USED(
             "COPYRIGHT_REGISTRATION_ALREADY_USED", HttpStatus.CONFLICT, "이미 다른 곡에 쓴 저작권 등록번호입니다."),
     CERTIFICATE_TOO_LARGE("CERTIFICATE_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "등록증 파일은 5MiB 이하여야 합니다."),

@@ -84,7 +84,7 @@ class UploadPolicyTest {
 
     @Test
     void 같은_파일도_중단_기록도_없고_곡이_3개_미만이면_새로_만든다() {
-        assertThat(policy.decide(Optional.empty(), false, 2, REQUESTED, ACCEPTED))
+        assertThat(policy.decide(Optional.empty(), false, false, 2, REQUESTED, ACCEPTED))
                 .isEqualTo(new UploadDecision.Create(ACCEPTED));
     }
 
@@ -94,6 +94,7 @@ class UploadPolicyTest {
 
         UploadDecision decision = policy.decide(
                 Optional.of(existing),
+                true,
                 true,
                 3,
                 fingerprint("봄비", "aa"),
@@ -107,7 +108,7 @@ class UploadPolicyTest {
         ExistingUpload existing = new ExistingUpload(UUID.randomUUID(), fingerprint("봄비", "aa", "bb"));
 
         UploadDecision decision =
-                policy.decide(Optional.of(existing), false, 1, fingerprint("봄비", "bb", "aa"), ACCEPTED);
+                policy.decide(Optional.of(existing), false, false, 1, fingerprint("봄비", "bb", "aa"), ACCEPTED);
 
         assertThat(decision).isEqualTo(new UploadDecision.ReturnExisting(existing.musicId()));
     }
@@ -129,23 +130,46 @@ class UploadPolicyTest {
     void 같은_파일에_다른_입력을_보내면_거절한다(UploadFingerprint requested) {
         ExistingUpload existing = new ExistingUpload(UUID.randomUUID(), fingerprint("봄비", "aa"));
 
-        UploadDecision decision = policy.decide(Optional.of(existing), false, 1, requested, ACCEPTED);
+        UploadDecision decision = policy.decide(Optional.of(existing), false, false, 1, requested, ACCEPTED);
 
         assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_ALREADY_UPLOADED));
     }
 
     @Test
-    void 권리_중단_기록이_남은_파일은_곡_수와_파일_내용보다_먼저_거절한다() {
+    void 권리_중단_기록이_남은_파일은_AI_거절_기록과_곡_수와_파일_내용보다_먼저_거절한다() {
         UploadDecision decision = policy.decide(
-                Optional.empty(), true, 3, REQUESTED, new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT));
+                Optional.empty(),
+                true,
+                true,
+                3,
+                REQUESTED,
+                new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT));
 
         assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_RIGHTS_SUSPENDED));
     }
 
     @Test
+    void AI가_거절해_지운_파일은_곡_수와_파일_내용보다_먼저_거절한다() {
+        UploadDecision decision = policy.decide(
+                Optional.empty(),
+                false,
+                true,
+                3,
+                REQUESTED,
+                new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT));
+
+        assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_AUDIO_REJECTED));
+    }
+
+    @Test
     void 삭제하지_않은_곡이_3개면_파일_내용보다_먼저_거절한다() {
         UploadDecision decision = policy.decide(
-                Optional.empty(), false, 3, REQUESTED, new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT));
+                Optional.empty(),
+                false,
+                false,
+                3,
+                REQUESTED,
+                new ContentVerdict.Rejected(ErrorCode.UNSUPPORTED_AUDIO_FORMAT));
 
         assertThat(decision).isEqualTo(new UploadDecision.Reject(ErrorCode.MUSIC_LIMIT_EXCEEDED));
     }
@@ -154,6 +178,7 @@ class UploadPolicyTest {
     void 새_파일의_내용_검사가_실패하면_그_오류로_거절한다() {
         UploadDecision decision = policy.decide(
                 Optional.empty(),
+                false,
                 false,
                 0,
                 REQUESTED,

@@ -1,11 +1,18 @@
 package com.nsu.capstone.music;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
+import javax.sql.DataSource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -37,6 +44,27 @@ final class MusicFixtures {
                     (id, user_id, attempt_id, source, mock_name_ciphertext, verified_at)
                 VALUES (?, ?, ?, 'SANDBOX', NULL, now())
                 """, ids.generate(), userId, attemptId);
+    }
+
+    /** 다른 연결에서 그 아티스트의 곡 쓰기 잠금을 잡는다. 돌려준 연결을 롤백하면 풀린다. */
+    static Connection holdSongLock(DataSource dataSource, UUID artistId) throws SQLException {
+        Connection connection = dataSource.getConnection();
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("SELECT pg_advisory_xact_lock(hashtextextended('music:" + artistId + "', 0))");
+        }
+        return connection;
+    }
+
+    /** 곡 쓰기 잠금을 기다리는 연결이 그 수가 될 때까지 기다린다. */
+    static void awaitSongLockWaiters(JdbcTemplate jdbc, int count) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        while (jdbc.queryForObject(
+                        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Integer.class)
+                < count) {
+            assertThat(System.nanoTime()).isLessThan(deadline);
+            Thread.sleep(20);
+        }
     }
 
     static IncomingFile file(byte[] content) {
