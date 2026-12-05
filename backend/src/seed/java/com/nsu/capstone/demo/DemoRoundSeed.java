@@ -61,6 +61,7 @@ public final class DemoRoundSeed {
     private static final Logger log = LoggerFactory.getLogger(DemoRoundSeed.class);
 
     private static final String PHONE = "01000000000";
+    private static final String AGREEMENT = "동의";
     private static final String REGION = "11440";
     // shortcut: 행사 날짜 고정(2027-06-26). 그 뒤에도 시드를 쓰면 날짜를 바꾼다.
     private static final LocalDate EVENT_DATE = LocalDate.of(2027, 6, 26);
@@ -94,15 +95,24 @@ public final class DemoRoundSeed {
                 "--management.server.port=-1",
                 "--spring.flyway.enabled=false",
                 "--app.scheduling.enabled=false")) {
-            return seed(context, accounts);
+            return seed(context, accounts, lines);
         }
     }
 
-    private static int seed(ApplicationContext context, Accounts accounts) {
+    private static int seed(ApplicationContext context, Accounts accounts, BufferedReader lines) {
         RequiredTermsPolicy terms = context.getBean(RequiredTermsPolicy.class);
-        SignupTermsConsent consent = terms.accept(
-                new ArrayList<TermVersion>(terms.requiredTerms()),
-                context.getBean(Clock.class).instant());
+        // 동의 입력은 사람을 기다리므로 트랜잭션을 열기 전에 끝낸다(§5)
+        List<TermVersion> agreed = new ArrayList<>();
+        for (TermVersion term : terms.requiredTerms()) {
+            if (!AGREEMENT.equals(line(lines))) {
+                log.error("필수 약관에 모두 동의해야 한다");
+                return 2;
+            }
+            agreed.add(term);
+        }
+        // 동의 시각은 마지막 동의를 받은 때다(§9)
+        SignupTermsConsent consent =
+                terms.accept(agreed, context.getBean(Clock.class).instant());
         Round round;
         try {
             // 모든 쓰기는 savepoint 없는 트랜잭션 하나다. 중간에 실패하면 아무것도 남지 않는다(ADR demo_environment/03 §5)

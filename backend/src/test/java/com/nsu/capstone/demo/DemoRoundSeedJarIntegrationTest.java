@@ -30,11 +30,13 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.redis.autoconfigure.DataRedisConnectionDetails;
@@ -444,6 +446,24 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
     private void assertRejectedInput(SeedRun run, String reason) {
         assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
         assertThat(run.output()).contains(reason).doesNotContain("Starting DemoRoundSeed");
+        assertOnlyExistingUsers(1);
+    }
+
+    static Stream<List<String>> refusedConsents() {
+        return Stream.of(
+                List.of("아니오", "동의", "동의", "동의"),
+                List.of("동의", "동의", "동의", ""),
+                List.of("동의", "동의", "동의함", "동의"),
+                List.of("동의", "동의", "동의"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusedConsents")
+    void 필수_약관_네_개에_모두_동의하지_않으면_종료_코드_2이고_계정과_동의가_남지_않는다(List<String> consents) throws Exception {
+        SeedRun run = seed(ACCOUNTS, consents);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
+        assertThat(run.output()).contains("필수 약관에 모두 동의해야 한다");
         assertOnlyExistingUsers(1);
     }
 
