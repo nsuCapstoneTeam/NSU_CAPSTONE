@@ -62,6 +62,15 @@ class FakeAudioAi implements AutoCloseable {
         replies.add(reply);
     }
 
+    /** 상태 헤더를 보낸 뒤 약속한 길이의 본문을 다 보내지 않고 연결을 끊는다. */
+    void answerThenCut(int status) {
+        replies.add(exchange -> {
+            exchange.sendResponseHeaders(status, 100);
+            exchange.getResponseBody().write('{');
+            exchange.getResponseBody().flush();
+        });
+    }
+
     @Override
     public void close() {
         server.stop(0);

@@ -58,7 +58,7 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
                     .uri(AiAudioWire.STATUS_PATH, ref.musicId(), ref.audioRevision(), profile.hex())
                     .exchange((request, response) -> {
                         int answered = response.getStatusCode().value();
-                        Optional<byte[]> body = boundedBody(response);
+                        Optional<byte[]> body = answeredBody(response);
                         logFailure(ref, answered, body);
                         return AiAudioWire.statusAnswer(answered, body);
                     });
@@ -115,6 +115,18 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
                 facts.code(),
                 facts.reason(),
                 facts.requestId());
+    }
+
+    /** 실패 상태는 본문이 끊겨도 상태로 분류한다. 성공 상태는 본문을 다 읽어야 성공이라 읽기 실패를 그대로 던진다. */
+    private static Optional<byte[]> answeredBody(ClientHttpResponse response) throws IOException {
+        try {
+            return boundedBody(response);
+        } catch (IOException e) {
+            if (response.getStatusCode().is2xxSuccessful()) {
+                throw e;
+            }
+            return Optional.empty();
+        }
     }
 
     // shortcut: PR #321 AiMusicSearch와 중복이다, 두 PR 머지 뒤 global로 뺄지 본다

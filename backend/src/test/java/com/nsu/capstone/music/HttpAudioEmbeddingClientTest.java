@@ -310,6 +310,13 @@ class HttpAudioEmbeddingClientTest {
     }
 
     @Test
+    void 상태_조회의_401은_본문이_끊겨도_설정_오류다() {
+        ai.answerThenCut(401);
+
+        assertThat(status()).isEqualTo(new StatusObservation.SetupFault(AttemptResult.SetupAlert.AUTH));
+    }
+
+    @Test
     void 상태_404는_등록한_적_없음이다() {
         ai.answer(404, "{\"code\":\"NOT_FOUND\"}");
 
