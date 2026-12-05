@@ -1,0 +1,68 @@
+/* 개인정보 처리방침 화면 (privacy-page.jsx, NSU-212). 표는 가입 약관과 같은 .signup-term-table 모양 */
+.privacy-page {
+  width: min(860px, 100%);
+  margin: 0 auto;
+  padding: 48px 20px 72px;
+  color: var(--ink);
+}
+.privacy-page h1 {
+  margin: 0 0 8px;
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: -0.5px;
+}
+.privacy-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.privacy-lead {
+  margin: 20px 0 8px;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.privacy-sections {
+  display: grid;
+  gap: 24px;
+  margin: 24px 0 0;
+  padding-left: 22px;
+}
+.privacy-sections > li::marker {
+  font-weight: 800;
+}
+.privacy-sections h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 800;
+}
+.privacy-body {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.75;
+  word-break: keep-all;
+}
+.privacy-body p {
+  margin: 0;
+}
+.privacy-body .signup-term-table {
+  overflow-x: auto;
+}
+.privacy-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.privacy-body th,
+.privacy-body td {
+  min-width: 6em;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  word-break: keep-all;
+}
+.privacy-body th {
+  background: var(--soft);
+  white-space: nowrap;
+}

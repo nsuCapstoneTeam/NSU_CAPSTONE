@@ -183,3 +183,165 @@ export const TERM_PLACEHOLDERS = [
 
 // 가입 세션 생성에 보낼 동의 목록 [{ id, version }]
 export const REQUIRED_TERM_VERSIONS = SIGNUP_TERMS.map(({ id, version }) => ({ id, version }));
+
+// ── 개인정보 처리방침 (/privacy 화면, NSU-212, ADR demo_environment/00 §2·부록 B) ──
+// 2·5·6번은 위 약관(privacy, overseas-transfer)의 표·문장을 그대로 다시 써서 문구를 두 곳에 적지 않습니다.
+// { type: 'ref', term, block }: 약관 term의 본문에서 block('table' 또는 '처리 위탁'처럼 그 글자로 시작하는 목록 줄)을 가져옴
+// playback: true인 블록·행은 곡 재생(NSU-87)이 배포에 들어갈 때만 보임 (부록 B "화면에 옮길 때")
+
+// 곡 재생(원본 재생 주소 발급, NSU-87)이 이 배포에 들어 있는지. 들어가는 배포에서 true로 바꿈
+export const PLAYBACK_IN_DEPLOY = false;
+
+export const PRIVACY_EFFECTIVE_DATE = '<시행일>';
+
+const PRIVACY_SECTIONS_SOURCE = [
+  {
+    title: '처리 목적',
+    body: [
+      {
+        type: 'p',
+        text: '가입 인증과 로그인, 성인 확인, 테스트 본인확인, 동의 확인, 장애 확인, 서비스 남용 방지, AI 음악 분석과 추천(AI 추천을 켠 아티스트만), 개인정보 요청과 권리 침해 신고의 처리.',
+      },
+    ],
+  },
+  {
+    title: '처리 항목과 보유 기간',
+    body: [
+      { type: 'ref', term: 'privacy', block: 'table' },
+      {
+        type: 'table',
+        head: ['AI 추천을 켠 아티스트의 항목', '목적', '보유 기간'],
+        rows: [
+          [
+            'AI 분석 동의 기록(동의한 문구 버전, 동의 시각, 끈 시각)',
+            '동의 확인',
+            '탈퇴하면 바로 지웁니다. 그 전에는 <초기화 날짜>까지',
+          ],
+          [
+            '올린 곡의 AI 분석 결과(음악 특징 값)',
+            'AI 추천',
+            '곡을 지우거나 탈퇴하면 30일 안에 지우거나 개인을 알아볼 수 없는 통계로 바꿉니다(원본 음원은 7일 안). 늦어도 <초기화 날짜>까지. AI 추천을 끈 뒤에도 남지만 추천에는 쓰지 않습니다',
+          ],
+          {
+            playback: true,
+            cells: ['재생 주소 발급 기록(주소를 받은 회원, 행사, 곡, 발급 시각)', '재생 확인', '<초기화 날짜>까지'],
+          },
+        ],
+      },
+      {
+        type: 'p',
+        text: '로그인한 회원의 요청 횟수 제한에는 회원 번호별 기록을 두며, 길게는 하루 안에 사라집니다.',
+      },
+      {
+        type: 'p',
+        text: '개인정보 요청이나 권리 침해 신고를 보낸 분의 이름·연락처와 보낸 내용은 처리와 처리 확인에 쓰고 <초기화 날짜>에 지웁니다. 그날까지 처리(분쟁 포함)가 끝나지 않은 건의 기록은 처리가 끝날 때까지만 보관합니다. 답하는 데 필요하면 서버에서 지우기 전에 가입 정보의 필요한 부분을 그 기록에 옮겨 둡니다.',
+      },
+    ],
+  },
+  {
+    title: '파기',
+    body: [
+      {
+        type: 'p',
+        text: '<초기화 날짜>에 DB, 캐시, 백업, 업로드 파일, 서버 기록과 AI 분석 서버에 남은 음원 사본·분석 데이터를 지웁니다. 다만 운영자의 접속 기록과 권한 부여·말소 내역(관리자가 조회한 회원의 회원 번호가 담길 수 있습니다)은 보관 의무를 확인해 접근이 제한된 곳에 따로 보관할 수 있습니다. 처리가 끝나지 않은 요청·신고 건의 기록(2번)도 처리가 끝날 때까지 보관합니다. 가입을 중간에 그만둔 정보는 30분 뒤 사라집니다. 외부 서비스의 기록 가운데 지울 수 없는 것은 그 서비스의 보존 기간이 지나면 사라집니다. Resend의 메일과 발송 기록은 30일 보관되고, 계정을 해지하면 90일 안에 삭제됩니다. 그 밖의 서비스(문자 발송, PortOne, NHN KCP)의 보존 기간은 <외부 서비스 보존 기간>입니다.',
+      },
+    ],
+  },
+  {
+    title: '제3자 제공',
+    body: [
+      { type: 'p', text: '하지 않습니다.' },
+      {
+        type: 'p',
+        lead: '다른 회원에게 보이는 정보',
+        text: '아티스트로 가입한 회원이 실명 본인확인(이 서버는 테스트 본인확인)을 마쳤는지는 행사 관계자 회원이 그 아티스트의 신뢰 정보에서 볼 수 있습니다. 이름, 생년월일, 성별, 휴대폰 번호, 통신사, 내·외국인 여부, CI, DI, 본인확인 시각과 확인 출처는 보여 주지 않습니다. AI 추천을 켠 아티스트의 곡은 행사 관계자 회원에게 추천 목록으로 곡 제목, 활동명, 신뢰 정보와 함께 보입니다. 검색창 즉시 추천에서는 행사를 등록하지 않은 행사 관계자 회원도 볼 수 있습니다.',
+      },
+      {
+        type: 'p',
+        playback: true,
+        text: '원본 재생 주소는 그 곡이 최신 추천 결과에 들어간 행사를 등록한 행사 관계자만 받을 수 있습니다.',
+      },
+    ],
+  },
+  { title: '처리 위탁', body: [{ type: 'ref', term: 'privacy', block: '처리 위탁' }] },
+  { title: '국외 이전', body: [{ type: 'ref', term: 'overseas-transfer', block: 'table' }] },
+  {
+    title: '정보주체의 권리',
+    body: [
+      {
+        type: 'p',
+        text: '개인정보의 열람, 정정, 삭제, 처리정지를 <처리방침 창구 메일>로 요청할 수 있습니다. 담당자가 10일 안에 처리합니다. AI 분석 동의는 마이페이지의 AI 추천 스위치를 끄면 언제든 철회됩니다. 계정이 정지되어 로그인할 수 없으면 위 창구로 요청하면 본인 확인 뒤 철회합니다. 철회하기 전에 이미 AI 분석 서버로 보낸 음원은 분석이 이어질 수 있습니다. AI 추천이 꺼져 있는 동안에는 그 분석 결과를 추천에 쓰지 않습니다. 외부 서비스에 남은 발송 기록은 각 서비스의 보존 기간(3번)이 지나야 사라질 수 있습니다.',
+      },
+    ],
+  },
+  {
+    title: '안전성 확보 조치',
+    body: [
+      {
+        type: 'p',
+        text: '비밀번호는 해시로 저장합니다. 화면과 서버 사이는 HTTPS로 통신합니다. 요청 횟수 제한 기록에는 이메일·번호·IP 원문 대신 변환한 값을 씁니다. 서버의 비밀 값은 코드 저장소 밖에 둡니다.',
+      },
+    ],
+  },
+  {
+    title: '브라우저에 저장하는 것',
+    body: [
+      {
+        type: 'table',
+        head: ['저장하는 것', '언제까지 남나'],
+        rows: [
+          ['로그인 토큰', '로그아웃하거나 탭을 닫으면 사라집니다'],
+          ['로그인 표시 정보(표시 이름, 역할, 회원 번호)', '로그아웃할 때까지 남습니다'],
+          [
+            '프로필(표시 이름, 역할, 회원 번호, 마이페이지에서 입력한 소개·장르·지역·섭외비·채널 주소·사진·영상 링크 등)',
+            '로그아웃해도 이 브라우저에 남지만, 서비스 화면에는 그 계정으로 로그인했을 때만 보입니다. 같은 브라우저에서 다른 계정으로 로그인하거나 새로 가입하면 지우고 새로 만듭니다',
+          ],
+          [
+            '화면 설정, 아직 서버에 연결하지 않은 화면(게시판, 일정, 행사, 관심 아티스트)의 내용',
+            '로그아웃해도 남고, 같은 브라우저를 쓰는 다른 사람에게도 보일 수 있습니다',
+          ],
+          ['소셜 로그인을 보호하는 쿠키', '7분'],
+        ],
+      },
+      {
+        type: 'p',
+        text: '브라우저 설정에서 이 사이트의 데이터를 지우면 위 항목이 모두 지워집니다. 여러 사람이 쓰는 기기에서는 사용을 마친 뒤 지워 주세요.',
+      },
+    ],
+  },
+  { title: '개인정보 보호책임자', body: [{ type: 'p', text: '<개인정보 보호책임자>. 문의: <처리방침 창구 메일>' }] },
+  { title: '변경', body: [{ type: 'p', text: '이 방침을 바꾸면 이 화면에서 알립니다.' }] },
+];
+
+// 약관 본문에서 블록 하나 찾기: 'table'은 첫 표, 그 밖은 그 글자로 시작하는 목록 줄을 문단으로
+function termBlock(termId, block) {
+  const term = SIGNUP_TERMS.find((t) => t.id === termId);
+  if (!term) throw new Error(`없는 약관: ${termId}`);
+  if (block === 'table') {
+    const table = term.body.find((b) => b.type === 'table');
+    if (!table) throw new Error(`표가 없는 약관: ${termId}`);
+    return table;
+  }
+  const item = term.body.flatMap((b) => (b.type === 'ul' ? b.items : [])).find((line) => line.startsWith(block));
+  if (!item) throw new Error(`없는 문장: ${termId} ${block}`);
+  return { type: 'p', text: item.replace(/^[^:]+:\s*/, ''), lead: block };
+}
+
+// 처리방침 화면에 그릴 절 목록: 약관 참조를 풀고, 이 배포에 없는 재생 관련 블록·행을 뺌
+export function privacySections(playback = PLAYBACK_IN_DEPLOY) {
+  return PRIVACY_SECTIONS_SOURCE.map(({ title, body }) => ({
+    title,
+    body: body
+      .filter((b) => playback || !b.playback)
+      .map((b) => {
+        if (b.type === 'ref') return termBlock(b.term, b.block);
+        if (b.type === 'table') {
+          const rows = b.rows
+            .filter((row) => Array.isArray(row) || playback || !row.playback)
+            .map((row) => (Array.isArray(row) ? row : row.cells));
+          return { ...b, rows };
+        }
+        return Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'playback'));
+      }),
+  }));
+}
