@@ -1,0 +1,61 @@
+# 시연 서버 nginx (NSU-151). ADR docs/adr/demo_environment/02_aws_demo_infrastructure.md.
+# nginx 공식 이미지의 템플릿 기능으로 /etc/nginx/conf.d/default.conf가 된다.
+# ${NSU_DEMO_DOMAIN}만 컨테이너 환경 변수로 바뀌고 nginx 변수($uri 등)는 그대로 남는다.
+#
+# 이 파일이 맡는 것: HTTPS, HTTP→HTTPS, HSTS(N1), 클라이언트 인증서 세 단계(N5).
+# 화면(frontend/dist)과 /api 경로, API 문서·health 차단(N4·N8·L2·L3)은 NSU-152가 더한다.
+
+server_tokens off;
+
+# 닫음 단계: 정확히 /privacy인 요청만 인증서 없이 받는다.
+# $uri는 디코딩된 경로라 공백(%20) 등이 섞일 수 있어, 경로 판정을 따로 한 뒤 검증 결과와 합친다.
+map $uri $nsu_is_privacy {
+    /privacy 1;
+    default  0;
+}
+
+map "$nsu_is_privacy:$ssl_client_verify" $nsu_closed_deny {
+    "~^1:"    0;
+    "0:SUCCESS" 0;
+    default   1;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name _;
+
+    # 인증서 발급은 DNS-01이라 80번은 넘기기만 한다.
+    return 301 https://${NSU_DEMO_DOMAIN}$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${NSU_DEMO_DOMAIN};
+
+    ssl_certificate     /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1h;
+    ssl_session_tickets off;
+
+    # 팀 CA. 서버에는 CA 인증서와 폐기 목록만 둔다.
+    ssl_client_certificate /etc/nginx/client-ca/ca.crt;
+    ssl_crl                /etc/nginx/client-ca/crl.pem;
+    ssl_verify_depth       1;
+
+    # 1년, 하위 도메인 제외, preload 없음(2026-12-05 결정). 403에도 붙인다.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # 세 단계 중 하나: team.conf / public.conf / closed.conf (set-access-stage.sh로 바꾼다)
+    include /etc/nginx/access/current.conf;
+
+    root /usr/share/nginx/html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
