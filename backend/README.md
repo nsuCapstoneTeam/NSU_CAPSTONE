@@ -216,16 +216,47 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
   -cp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
   org.springframework.boot.loader.launch.PropertiesLauncher
-# A, A', B, EVENT_PARTNER 순서로 이메일과 비밀번호를 묻는다(비밀번호는 화면에 보이지 않는다)
+# A, A', B, EVENT_PARTNER 순서로 이메일과 비밀번호를 묻고(비밀번호는 화면에 보이지 않는다),
+# 앱이 뜬 뒤 필수 약관 4종의 동의를 묻는다
 ```
 
-- 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
+- 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄과 이어지는 동의 4줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
 - 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하다.
+- 약관 동의: 시드가 필수 약관을 ID와 버전과 함께 하나씩 묻는다. 본문은 시연 서버의 가입 화면에서 먼저 본다. 약관마다 `동의`를 입력해야 하며, 하나라도 다른 값이거나 입력이 끝나면 아무것도 만들지 않는다. `동의`를 파일에 적어 흘려 넣지 않는다.
 - 터미널에서 직접 입력할 때는 출력을 파이프나 파일로 돌리지 않는다. 돌리면 비밀번호를 가릴 수 없어 시드가 아무것도 읽지 않고 거절한다. 성공하면 화면의 `키=값` 6줄을 옮겨 적는다.
 - `ssh`는 `-t`, `docker exec`는 `-it`로 실행한다. 터미널 없이 직접 치면 비밀번호가 화면에 보인다.
 - 모두 만들거나 하나도 만들지 않는다. 성공하면 `artistAId=`, `artistAReserveId=`, `artistBId=`, `eventPartnerId=`, `privateEventId=`, `publicEventId=` 6줄을 표준출력에 찍는다.
-- 종료 코드: `0` 모두 만듦, `2` 입력 8줄을 받지 못했거나 이메일·비밀번호 규칙 오류, 터미널에서 출력을 돌림, `3` 이미 쓴 이메일·EVENT_PARTNER 계정 불일치·저장 거절(남는 것 없음), `4` HTTP 포트가 열림, `5` 예약 작업이 등록됨.
+- 종료 코드: `0` 모두 만듦, `2` 입력 8줄을 받지 못함·이메일이나 비밀번호 규칙 오류·터미널에서 출력을 돌림·필수 약관 동의를 모두 받지 못함, `3` 이미 쓴 이메일·EVENT_PARTNER 계정의 역할이나 상태나 비밀번호 불일치·저장 거절, `4` HTTP 포트가 열림, `5` 예약 작업이 등록됨. `2`와 `3`은 남는 것이 없다.
 - 이어서 A'와 B에 Mock 본인확인 시드를, B에 곡 시드를 실행한다(ADR §8).
+
+#### 결과를 받지 못했을 때
+
+연결이 끊겨 시드의 결과를 못 봤으면 저장됐는지를 먼저 읽어 확인한다([ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md) §8). 아래의 `login`·`api`는 [시연 대본](../docs/runbook/demo_script.md) 0단계의 함수다.
+
+1. 회차 시드: A로 로그인해 본다. 로그인되면 저장된 것이다. 계정 ID는 각 계정 로그인의 `USER_ID`다. 행사 ID는 EVENT_PARTNER의 내 행사 목록에서 이름이 `[시연] 비공개 캠퍼스 공연`, `[시연] 공개 캠퍼스 공연`인 행사 가운데 `createdAt`이 가장 늦은 것이다.
+
+   ```bash
+   api "$TOKEN" "$BASE/api/v1/me/events?period=UPCOMING&size=100"   # EVENT_PARTNER로 로그인한 뒤
+   ```
+
+2. 본인확인 시드: 그 계정(A' 또는 B)으로 로그인해 상태를 읽는다.
+
+   ```bash
+   api "$TOKEN" "$BASE/api/v1/me/identity-verification"
+   ```
+
+3. 곡 시드: 시연 서버의 psql에서 B의 곡을 읽는다. B의 ID는 B 로그인의 `USER_ID`다. UUID인지 눈으로 확인한 뒤 `\set` 줄에 붙인다([배포 요구사항](../docs/runbook/demo_deployment.md) §3.6 "입력값 확인"). 두 곡은 제목으로 구분한다.
+
+   ```sql
+   \set ON_ERROR_STOP on
+   \set artist_id '00000000-0000-0000-0000-000000000000'
+
+   SELECT id, title, created_at FROM music
+   WHERE artist_id = (:'artist_id')::uuid AND deleted_at IS NULL
+   ORDER BY created_at;
+   ```
+
+저장되지 않았으면 그 시드를 같은 입력으로 다시 실행한다. 이미 저장된 것은 두 번 만들어지지 않고 코드 `3`으로 끝난다.
 
 ## 추천 AI 검색 설정 (NSU-63)
 
