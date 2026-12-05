@@ -68,6 +68,39 @@ class AiConsentWithdrawalRunbookTest extends AiRecommendationIntegrationTestBase
         assertThat(consentRows(artist)).isEqualTo(1);
     }
 
+    /** 사전 확인과 철회는 따로 실행되므로, 운영자는 철회가 돌려준 revision으로 반영 여부를 판단한다. */
+    @Test
+    void aWithdrawalPrintsTheRevisionItWrote() throws Exception {
+        insertOpenConsent(artist, "v0", NOW.minusSeconds(60));
+
+        String output =
+                runWithPsql(variables().replace("<아티스트 UUID>", artist.getId().toString()) + withdrawalSql());
+
+        assertThat(output).containsPattern("revision\\s*\\R-+\\R\\s*1\\R\\(1 row\\)\\s+INSERT 0 1\\s+COMMIT");
+    }
+
+    /** 사전 확인 뒤에 계정이 탈퇴하면 스크립트는 COMMIT되지만 0행이라, 운영자가 미처리로 가려낸다. */
+    @Test
+    void aWithdrawalOfAnAccountThatLeftAfterThePrecheckPrintsNoRowAndWritesNothing() throws Exception {
+        insertOpenConsent(artist, "v0", NOW.minusSeconds(60));
+        changeStatus(artist, "WITHDRAWN");
+
+        String output =
+                runWithPsql(variables().replace("<아티스트 UUID>", artist.getId().toString()) + withdrawalSql());
+
+        assertThat(output).containsPattern("revision\\s*\\R-+\\R\\(0 rows\\)\\s+INSERT 0 0\\s+COMMIT");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM ai_analysis_consents WHERE artist_id = ? AND ended_at IS NULL",
+                        Long.class,
+                        artist.getId()))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM ai_recommendation_revisions WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .isZero();
+    }
+
     /**
      * 운영자 접속의 기본 격리 수준이 `REPEATABLE READ`여도 철회는 성공해야 한다. 잠금을 기다리기 전의 스냅숏을 쓰면 먼저 잠금을 잡은
      * 앱 쓰기가 올린 revision과 부딪혀 `40001`로 롤백된다.
@@ -140,11 +173,12 @@ class AiConsentWithdrawalRunbookTest extends AiRecommendationIntegrationTestBase
         return matcher.group(1);
     }
 
-    private void runWithPsql(String script) throws IOException, InterruptedException {
+    private String runWithPsql(String script) throws IOException, InterruptedException {
         String path = "/tmp/ai-consent-withdrawal.sql";
         postgres.copyFileToContainer(Transferable.of(script.getBytes(StandardCharsets.UTF_8)), path);
         ExecResult result = postgres.execInContainer(
                 "psql", "-X", "-U", postgres.getUsername(), "-d", postgres.getDatabaseName(), "-f", path);
         assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+        return result.getStdout();
     }
 }

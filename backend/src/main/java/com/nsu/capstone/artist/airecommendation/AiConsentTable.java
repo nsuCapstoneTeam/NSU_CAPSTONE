@@ -29,6 +29,7 @@ class AiConsentTable {
     /**
      * 열린 동의를 닫고 revision을 올리는 한 문장. 닫는 시각은 서버 시계가 어긋나도 동의 시각보다 이르지 않다. 탈퇴한 계정에는
      * 아무것도 쓰지 않는다. 탈퇴가 지운 행이 되살아나면 안 된다(API 13 §5). users 행을 잠근 뒤에 실행해야 그 판단이 바뀌지 않는다.
+     * 쓴 revision을 돌려줘, 운영자가 따로 실행한 조회와 비교하지 않고 반영 여부를 안다.
      */
     private static final String WITHDRAW_SQL = """
             WITH account AS (
@@ -39,7 +40,8 @@ class AiConsentTable {
                 WHERE artist_id IN (SELECT id FROM account) AND ended_at IS NULL)
             INSERT INTO ai_recommendation_revisions (artist_id, revision)
             SELECT id, 1 FROM account
-            ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1""";
+            ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1
+            RETURNING revision""";
 
     /** 운영자 접속의 기본 격리 수준이 REPEATABLE READ면 잠금을 기다리기 전의 스냅숏 때문에 40001로 롤백된다. */
     private static final String OPERATOR_ISOLATION_SQL = "SET TRANSACTION ISOLATION LEVEL READ COMMITTED";
@@ -94,10 +96,12 @@ class AiConsentTable {
     }
 
     void withdraw(UUID artistId, Instant endedAt) {
+        // 문장이 행을 돌려주므로 update()는 PgJDBC가 거절한다. 탈퇴한 계정이면 0행이고, 앱은 돌려받은 값을 쓰지 않는다.
         jdbc.sql(WITHDRAW_SQL)
                 .param("artistId", artistId)
                 .param("endedAt", utc(endedAt))
-                .update();
+                .query(Long.class)
+                .optional();
     }
 
     void supersedeOpenConsent(UUID artistId, Instant endedAt) {

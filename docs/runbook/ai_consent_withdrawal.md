@@ -62,7 +62,8 @@ closed AS (
     WHERE artist_id IN (SELECT id FROM account) AND ended_at IS NULL)
 INSERT INTO ai_recommendation_revisions (artist_id, revision)
 SELECT id, 1 FROM account
-ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1;
+ON CONFLICT (artist_id) DO UPDATE SET revision = ai_recommendation_revisions.revision + 1
+RETURNING revision;
 COMMIT;
 ```
 
