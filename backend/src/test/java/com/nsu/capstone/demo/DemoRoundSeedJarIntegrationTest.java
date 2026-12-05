@@ -268,6 +268,17 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertOnlyExistingUsers(2);
     }
 
+    @Test
+    void 재사용할_EVENT_PARTNER의_비밀번호가_다르면_종료_코드_3이고_아무것도_남지_않는다() throws Exception {
+        existingAccount(UserRole.EVENT_PARTNER, "test-only-password-other");
+
+        SeedRun run = seed(ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(3);
+        assertThat(run.output()).contains("비밀번호가 다르다. 자리: EVENT_PARTNER");
+        assertOnlyExistingUsers(2);
+    }
+
     /** 시드의 EVENT_PARTNER 이메일에 그 비밀번호로 로그인되는 계정을 미리 만든다. */
     private User existingAccount(UserRole role, String password) {
         User account = newUser(role, ACCOUNTS.get(6));

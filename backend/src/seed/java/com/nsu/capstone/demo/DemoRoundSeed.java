@@ -121,7 +121,7 @@ public final class DemoRoundSeed {
             }
         }
         Optional<UUID> existingPartner = findUserId(context, accounts.partner());
-        existingPartner.ifPresent(partnerId -> requireReusablePartner(context, partnerId));
+        existingPartner.ifPresent(partnerId -> requireReusablePartner(context, partnerId, accounts.partner()));
         UUID artistA = createUser(context, accounts.artistA(), User::createArtist, consent);
         UUID reserve = createUser(context, accounts.reserve(), User::createArtist, consent);
         UUID artistB = createUser(context, accounts.artistB(), User::createArtist, consent);
@@ -140,9 +140,21 @@ public final class DemoRoundSeed {
     }
 
     /** 상태 확인은 계정 행을 {@code FOR SHARE}로 잠가, 회차를 만드는 동안 정지·탈퇴가 끼어들지 못하게 한다(§4). */
-    private static void requireReusablePartner(ApplicationContext context, UUID partnerId) {
+    private static void requireReusablePartner(ApplicationContext context, UUID partnerId, Login login) {
         if (context.getBean(AccountWriteAccess.class).requireActive(partnerId) != UserRole.EVENT_PARTNER) {
-            throw new RoundRejected("재사용할 수 없는 계정이다. 역할이 다르다. 자리: EVENT_PARTNER");
+            throw new RoundRejected("재사용할 수 없는 계정이다. 역할이 다르다. 자리: " + login.slot());
+        }
+        PasswordEncoder encoder = context.getBean(PasswordEncoder.class);
+        // OAuth 전용 계정은 password_hash가 없어 결과가 비고, 그대로 불일치가 된다
+        boolean matches = context.getBean(JdbcClient.class)
+                .sql("SELECT password_hash FROM users WHERE id = :id")
+                .param("id", partnerId)
+                .query(String.class)
+                .optional()
+                .filter(hash -> encoder.matches(login.password(), hash))
+                .isPresent();
+        if (!matches) {
+            throw new RoundRejected("재사용할 수 없는 계정이다. 비밀번호가 다르다. 자리: " + login.slot());
         }
     }
 
