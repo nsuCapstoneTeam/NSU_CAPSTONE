@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -390,6 +391,42 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
 
         assertThat(store.puts).isEmpty();
+    }
+
+    @Test
+    void 마감이_지난_쓰기는_본문을_실행하지_않고_503이다() {
+        AtomicBoolean isBodyRun = new AtomicBoolean();
+
+        assertThatThrownBy(() -> transactions(CAP)
+                        .write(Deadline.in(Duration.ZERO), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                            isBodyRun.set(true);
+                            return "unreachable";
+                        }))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+        assertThat(isBodyRun).isFalse();
+    }
+
+    @Test
+    void 잠금_메서드_앞의_문장도_곡_표가_잠겨_있으면_마감_안에_503이다() throws Exception {
+        try (HeldLock held = hold("LOCK TABLE music IN ACCESS EXCLUSIVE MODE", Duration.ofSeconds(8))) {
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> transactions(CAP)
+                            .write(
+                                    Deadline.in(Duration.ofSeconds(1)),
+                                    ErrorCode.MUSIC_UPLOAD_UNAVAILABLE,
+                                    scope -> jdbc.sql("SELECT count(*) FROM music")
+                                            .query(Long.class)
+                                            .single()))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+        }
     }
 
     @Test
