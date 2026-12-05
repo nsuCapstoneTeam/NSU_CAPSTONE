@@ -69,11 +69,14 @@ public final class DemoRoundSeed {
     /** {@code additions}는 테스트용 main이 시계를 고정할 때만 넘긴다. 운영 진입점은 아무것도 넘기지 않는다. */
     static int run(ApplicationContextInitializer<?>... additions) {
         BufferedReader lines = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
-        Accounts accounts = new Accounts(
-                new Login("A", line(lines), line(lines)),
-                new Login("A'", line(lines), line(lines)),
-                new Login("B", line(lines), line(lines)),
-                new Login("EVENT_PARTNER", line(lines), line(lines)));
+        Accounts accounts;
+        try {
+            accounts = new Accounts(
+                    login("A", lines), login("A'", lines), login("B", lines), login("EVENT_PARTNER", lines));
+        } catch (InputRejected rejected) {
+            log.error(rejected.getMessage());
+            return 2;
+        }
         SpringApplication application = new SpringApplication(NsuCapstoneApplication.class);
         application.addInitializers(additions);
         // 서블릿 컨텍스트를 포트 없이 띄우고 Flyway와 예약 작업을 끈다. 이유는 IdentitySeed와 같다.
@@ -221,6 +224,15 @@ public final class DemoRoundSeed {
                 .getId();
     }
 
+    private static Login login(String slot, BufferedReader lines) {
+        String email = line(lines);
+        String password = line(lines);
+        if (email == null || password == null) {
+            throw new InputRejected("표준입력에서 계정 8줄을 읽지 못했다");
+        }
+        return new Login(slot, email, password);
+    }
+
     private static String line(BufferedReader lines) {
         try {
             return lines.readLine();
@@ -242,6 +254,13 @@ public final class DemoRoundSeed {
     }
 
     private record Accounts(Login artistA, Login reserve, Login artistB, Login partner) {}
+
+    /** 입력이 규칙에 맞지 않는다. 메시지는 그대로 로그에 남으므로 입력 값을 담지 않는다(§3). */
+    private static final class InputRejected extends RuntimeException {
+        InputRejected(String reason) {
+            super(reason);
+        }
+    }
 
     /** 저장 전 확인에 걸렸다. 메시지는 그대로 로그에 남으므로 계정을 자리로만 부르고 입력 값을 담지 않는다(§3). */
     private static final class RoundRejected extends RuntimeException {

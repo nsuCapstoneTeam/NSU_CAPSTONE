@@ -378,6 +378,19 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void 계정_입력이_8줄보다_적으면_앱을_띄우지_않고_종료_코드_2로_끝난다() throws Exception {
+        SeedRun run = seed(ACCOUNTS.subList(0, 7), List.of());
+
+        assertRejectedInput(run, "표준입력에서 계정 8줄을 읽지 못했다");
+    }
+
+    private void assertRejectedInput(SeedRun run, String reason) {
+        assertThat(run.exitCode()).as(run.output()).isEqualTo(2);
+        assertThat(run.output()).contains(reason).doesNotContain("Starting DemoRoundSeed");
+        assertOnlyExistingUsers(1);
+    }
+
     /** {@code FOR SHARE} 잠금을 기다리는 연결 수 */
     private int lockWaiters() {
         return count("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR SHARE'");
