@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
@@ -278,7 +279,13 @@ public final class DemoRoundSeed {
         }
     }
 
-    private record Accounts(Login artistA, Login reserve, Login artistB, Login partner) {}
+    private record Accounts(Login artistA, Login reserve, Login artistB, Login partner) {
+        Accounts {
+            if (Stream.of(artistA, reserve, artistB, partner).map(Login::email).distinct().count() < 4) {
+                throw new InputRejected("네 계정의 이메일은 서로 달라야 한다");
+            }
+        }
+    }
 
     /** 입력이 규칙에 맞지 않는다. 메시지는 그대로 로그에 남으므로 입력 값을 담지 않는다(§3). */
     private static final class InputRejected extends RuntimeException {

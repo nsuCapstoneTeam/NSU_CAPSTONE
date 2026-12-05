@@ -415,6 +415,15 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
         assertRejectedInput(run, "비밀번호 앞뒤에 공백 문자가 있다. 자리: A'");
     }
 
+    /** 위치는 입력 8줄에서 A의 이메일을 다시 넣을 줄이다. A'·B·EVENT_PARTNER의 이메일 줄이다. */
+    @ParameterizedTest
+    @ValueSource(ints = {2, 4, 6})
+    void 네_이메일_가운데_정규화해_같은_주소가_있으면_앱을_띄우지_않고_종료_코드_2로_끝난다(int line) throws Exception {
+        SeedRun run = seed(accountsWith(line, " SEED.artist-a+r1@example.com "), CONSENTS);
+
+        assertRejectedInput(run, "네 계정의 이메일은 서로 달라야 한다");
+    }
+
     /** {@code line}번째 입력 줄만 바꾼 계정 입력 8줄 */
     private static List<String> accountsWith(int line, String value) {
         List<String> accounts = new ArrayList<>(ACCOUNTS);
