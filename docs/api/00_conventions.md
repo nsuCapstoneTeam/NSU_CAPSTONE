@@ -242,7 +242,7 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 - `Content-Length` 없이 나눠 보낸 본문(chunked)은 서버가 읽다가 상한을 넘을 때 거절한다. 잘못된 JSON의 `400`과 같은 단계다. 그래서 본문을 읽기 전의 검사가 먼저다.
   - 인증(`401`), 시연 서버 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`), URL 규칙과 모듈 인터셉터의 역할 검사(`403`).
   - 외부 계정 API(06 §2)의 요청 한도도 계정별 요청 한도(NSU-100)로 옮겨 가 본문을 읽은 뒤에 센다. 그래서 chunked `413`은 어느 API에서도 한도를 쓰지 않는다.
-  - `PUT`·`PATCH`·`DELETE`의 폼 본문도 위 순서를 따른다. 이 형식의 본문을 받는 API가 없어 서버는 이 본문을 인증 전에 읽지 않고, 상한까지 읽지도 않는다. 그래서 앱에 chunked로 도착해 상한을 넘어도 `413`이 아니라 그 API의 응답(토큰이 없으면 `401`, 본문을 받는 API면 `415`)이 나간다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)).
+  - `PUT`·`PATCH`·`DELETE`의 폼 본문도 위 순서를 따른다. 이 형식의 본문을 받는 API가 없어 서버는 이 본문을 인증 전에 읽지 않고, 상한까지 읽지도 않는다. 그래서 앱에 chunked로 도착해 상한을 넘어도 `413`이 아니라 그 API의 응답(토큰이 없으면 `401`, 본문을 받는 API면 `415`, 본문을 받지 않는 API면 본문을 무시하고 처리한 결과)이 나간다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)).
 - 본문을 받지 않는 API(예: `@RequestBody`가 없는 `DELETE`)도 `Content-Length`가 상한보다 크면 위 규칙대로 `413`이다. 그 API의 응답이 그대로 나가는 경우는 길이를 미리 알 수 없고(chunked) 앱이 본문을 읽지 않는 요청뿐이다. 이때 남은 본문은 서버가 응답 뒤 읽어 버리고 메모리에 쌓지 않는다.
 - 두 경우 모두 `413`은 본문을 요청 값으로 바꾸기 전에 난다. `@PreAuthorize` 역할 검사, 요청 값 검증, 업무 판정과 그 뒤에 세는 요청 한도에 닿지 않는다.
 - API 문서의 검사 순서에는 `413`을 따로 적지 않는다. `413`의 자리는 이 절이 정한다.
