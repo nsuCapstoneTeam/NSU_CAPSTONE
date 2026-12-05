@@ -107,7 +107,7 @@ M4A 행은 NSU-190이 채운다. 지금 Spring은 MP3만 받는다.
 
 | 순서 | 할 일 | 결과 |
 |---|---|---|
-| 0 | 곡의 `artist_id`를 잠금 없이 읽는다. 바뀌지 않는 값이다 | 곡이 없으면 `NOT_APPLICABLE` |
+| 0 | 곡의 `artist_id`를 잠금 없이 읽는다. 바뀌지 않는 값이다. `write`가 본문 앞에서 건 잠금 대기 상한 안에서 읽는다(ADR 07) | 곡이 없으면 `NOT_APPLICABLE`. 대기 상한을 넘으면 예외 |
 | 1 | 잠근다: `users` 행 FOR SHARE(계정 상태 조건 없음) → 아티스트 advisory 잠금. ADR 04 §5와 같은 순서다 | 대기 상한을 넘으면 예외 |
 | 2 | 그 revision이 `PROCESSING`일 때만 `FAILED`로 바꾼다 | 0행이면 `NOT_APPLICABLE` |
 | 3 | 곡이 이미 삭제됐는지 본다 | 삭제됐으면 `NOT_APPLICABLE` |
@@ -185,10 +185,8 @@ if (signal.deletesSong()) {
 - `IllegalStateException` 말고 창구가 던지는 예외(잠금 대기 상한의 `BusinessException`, DB 오류, 커밋 결과 미상)는 모두 "다시 불러도 된다"는 뜻이다. PR-B는 예외 종류로 나누지 않고, revision을 `PROCESSING`으로 둔 채 다음 처리 주기에 다시 다룬다.
 - 결과는 enum 세 값이다. `KEPT`의 이유(설정 꺼짐, 권리 중단 등)는 창구 로그에만 남기고 돌려주지 않는다. PR-B가 이유에 따라 다르게 할 일이 없다.
 - 트랜잭션은 `MusicTransactions.write`를 재사용한다. 다른 트랜잭션 안에서 부르면 `IllegalStateException`이다(ADR 04 §6). 커밋 결과를 알아야 S3 객체를 지울지 정할 수 있기 때문이다.
-- 업로드처럼 트랜잭션 직전에 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
-- 알려진 한계 두 가지는 이 PR에서 고치지 않는다(2026-12-03 사용자 결정, 머지 직후 후속 PR에서 업로드 경로와 함께 고친다. 후속 이슈 NSU-209).
-  - 쓰기 허가는 커밋 뒤 객체 삭제까지 마치면 놓는다(ADR 04 §5). 그 S3 호출(상한 `music.storage.api-call-timeout`) 동안은 DB 연결을 놓았어도 허가를 잡는다.
-  - 소유자 조회(§5 0단계)는 잠금 대기 상한 전이라 문장 상한 `statement_timeout` 10초(`config/database.properties`)가 묶는다. 스키마 변경이 `music`을 배타 잠그면 최대 10초 DB 연결과 허가 1개를 잡고, 그 실패는 `MUSIC_UPLOAD_UNAVAILABLE`이 아닌 예외로 끝난다. 어느 예외든 "다시 불러도 된다"(위)이므로 PR-B 동작은 같다.
+- 업로드처럼 쓰기 허가(`music.write-permits`, ADR 04 §5)를 받는다. 허가는 `MusicTransactions.write`가 트랜잭션 직전에 잡고, 커밋·롤백이 끝나면 놓는다(ADR 07). 곡 쓰기가 잡는 DB 연결 수를 허가 수 이하로 묶는 불변식을 PR-B 작업 스레드도 지키게 하기 위해서다(2026-12-03, 구현 세션 질문에 답함). 마감 시각 하나(`music.write-wait`, 3초)를 허가 대기와 잠금 대기가 나눠 쓰고, 트랜잭션 수명 상한도 같은 `music.transaction-timeout`이다. 허가나 잠금 대기가 상한을 넘기면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다. HTTP 응답이 되지 않고 PR-B 로그에만 남으므로 새 `code`를 만들지 않는다.
+- NSU-205 PR에서 남긴 두 한계는 NSU-209에서 고쳤다(ADR 07). 쓰기 허가는 커밋·롤백 뒤 객체를 지우기 전에 놓는다. 소유자 조회도 잠금 대기 상한(마감까지 남은 시간) 안에서 끝나고, 넘으면 `BusinessException(MUSIC_UPLOAD_UNAVAILABLE)`이다.
 - `Scope`에 시스템 삭제용 잠금 메서드를 더한다. `users` 행을 계정 상태 조건 없이 FOR SHARE로 잠근 뒤 advisory 잠금을 잡는다. 정지된 계정의 곡도 처리해야 해서 `ArtistWriteAccess.require`(`ACTIVE`만)를 쓰지 않는다. music이 `users`를 직접 읽는 선례는 ADR 04 §8 검사 2다. 이 메서드도 잠금 증표 `LockedMusicArtist`를 돌려준다. `MusicTable`의 쓰기와 잠금 안 조회가 증표를 받기 때문이다(ADR 04 §5).
 - 창구는 결과마다 한 줄 로그를 남긴다: `musicId`, `audioRevision`, 결과, `KEPT`면 이유(`DISABLED`·`SUSPENDED`·`DEMO_SEED`·`HAS_ACTIVE`·`NOT_LATEST`·`OUT_OF_RANGE`). 제목과 아티스트 정보는 넣지 않는다.
 - 창구가 예외로 끝나면(롤백, 커밋 결과 미상, 허가·잠금 대기 초과) WARN 한 줄을 남긴다: `musicId`, `audioRevision`. 예외 메시지는 넣지 않는다. 결과 줄과 다른 줄이다. 객체가 남았을 수 있는 곡을 운영자가 먼저 보게 한다. 남은 객체를 빠짐없이 찾는 것은 DB 조회다(§12 켜는 조건 5).
@@ -344,7 +342,7 @@ CREATE INDEX idx_music_audio_revisions_failed_sha256
 | 창구: 트랜잭션 | 다른 트랜잭션 안에서 부르면 `IllegalStateException`이고 아무것도 바뀌지 않음 |
 | 창구: 동시성 | 같은 거절을 두 스레드가 동시에 부르면 하나는 `DELETED`, 하나는 `NOT_APPLICABLE`이고 `audio_revision`은 1만 오른다. 같은 아티스트의 업로드와 동시에 불러도 어느 쪽도 `500`이 아니고 곡 수가 3을 넘지 않는다 |
 | 창구: S3 | 커밋 뒤 삭제 실패 → `WARN` 한 줄, 결과는 `DELETED`. 커밋 전 실패(롤백) → S3 삭제 호출 없음. 커밋 결과 미상 → 객체를 남긴다 |
-| 창구: 잠금 대기 | 같은 아티스트의 잠금을 상한보다 오래 잡아 두면 창구는 상한 안에 예외로 끝나고 revision은 `PROCESSING`으로 남는다. 쓰기 허가를 모두 잡아 둔 경우도 같고, 끝난 뒤 허가가 돌아온다 |
+| 창구: 잠금 대기 | 같은 아티스트의 잠금을 상한보다 오래 잡아 두면 창구는 상한 안에 예외로 끝나고 revision은 `PROCESSING`으로 남는다. 쓰기 허가를 모두 잡아 둔 경우도 같고, 끝난 뒤 허가가 돌아온다. `music`이 배타 잠금이어도 소유자 조회가 상한 안에 같은 예외로 끝난다(ADR 07) |
 | 창구: 로그 | 결과마다 한 줄. 곡 제목이 어떤 로그 줄에도 없다 |
 | 업로드 5-1 | 7일 안 같은 파일 → `409 MUSIC_AUDIO_REJECTED`, 곡과 S3 원본이 생기지 않음. 7일 지남(설정을 짧게) → `201`. 다른 아티스트 → `201`. 권리 중단 기록이 함께 있으면 `409 MUSIC_RIGHTS_SUSPENDED`. 곡 3개 중 1곡이 거절 삭제되면 다른 파일 업로드가 `201`. revision 1(A, `FAILED`)과 revision 2(B)가 있는 곡에서 revision 2가 거절 삭제되면 A는 `201`, B는 `409`(테스트가 revision 2 행을 직접 넣는다). 입력 거절이 아닌 이유로 `FAILED`가 된 파일은 막지 않는다 |
 | DB 제약 | 사유만 있는 행, 삭제 시각만 있는 행, 목록에 없는 사유는 DB가 거절한다 |

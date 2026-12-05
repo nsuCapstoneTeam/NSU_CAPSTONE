@@ -156,14 +156,14 @@ MusicView view = transactions.write(scope -> {
 **대기 상한은 요청마다 마감 시각 하나다.**
 
 - 쓰기 허가를 기다리기 시작할 때 마감 시각(지금 + 3초, 설정값)을 정한다.
-- 잠금 문장마다 바로 앞에서 `set_config('lock_timeout', <남은 ms>, true)`를 건다. PostgreSQL의 `lock_timeout`은 잠금 시도마다 따로 적용되므로, 시도마다 남은 시간만 준다.
+- `write`는 본문을 시작하기 전에 한 번 걸고(잠금 메서드 앞 문장도 상한 안에 둔다, ADR 07), 잠금 문장마다 바로 앞에서 `set_config('lock_timeout', <남은 ms>, true)`를 건다. PostgreSQL의 `lock_timeout`은 잠금 시도마다 따로 적용되므로, 시도마다 남은 시간만 준다. 마감은 허가 대기와 잠금 시도 하나하나를 묶고, 트랜잭션 전체 시간은 묶지 않는다. 잠금 뒤 문장은 잠금 시도마다 마지막으로 건 값까지 기다리고, 한 문장의 누적 대기는 `statement_timeout`이 묶는다(ADR 07 §5 보장 범위).
 - 남은 시간이 0 이하이거나 `55P03`(lock_not_available)이 나면 곡을 저장하지 않고 `503`이다. 업로드는 `MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출은 `COPYRIGHT_REGISTRATION_BUSY`다. `Retry-After`는 붙이지 않는다(04 §2.3과 같다).
 - **DB 연결을 빌리는 대기는 이 마감 시각 밖이다.** 쓰기 허가는 Hikari 연결을 예약하지 않는다. 쓰기 허가 수가 최대 연결 수보다 작으므로(아래) 곡 쓰기끼리는 연결을 다 쓰지 않지만, 다른 API가 풀을 다 잡으면 허가를 받은 요청도 연결을 기다린다. 그 상한은 Hikari `connectionTimeout`(전역, 지금 기본 30초)이다. Hikari는 호출마다 대기 시간을 줄 수 없고, 곡 쓰기 전용 풀을 따로 두면 다른 모듈의 저장소(`ArtistWriteAccess` 등)를 같은 트랜잭션에서 쓸 수 없어 전역 값을 따른다. 대신 다음을 지킨다.
   - **연결 대기 시간 초과는 유스케이스 안 어디서 나든 경로별 `503`이다(2026-12-02 설계 리뷰 2차 반영, 일반화).** 1차 수정은 트랜잭션 시작(`CannotCreateTransactionException`)만 바꿨고, 2차 리뷰가 쓰기 허가 전 계정 상태 읽기(`CannotGetJdbcConnectionException`)가 `500`으로 남는 경로를 찾았다. Spring이 감싸는 타입은 호출 위치마다 다르므로 열거하지 않는다. 두 유스케이스(`MusicUploads`, `CopyrightRegistrations`)의 입구가 유스케이스 전체를 한 번 감싸고, 원인 사슬에 `SQLTransientConnectionException`(Hikari 연결 대기 초과)이 있으면 경로별 `503`으로 바꾼다. 파싱 자리와 쓰기 허가는 `finally`로 놓는다.
   - 그래서 컨트롤러는 유스케이스 하나만 부르고, 유스케이스 밖에서 DB를 읽지 않는다. 유스케이스 밖(보안 필터 등)의 연결 대기 초과는 다른 API와 같이 전역 처리기를 따른다. 이 경로만의 문제가 아니어서 이 PR의 경계로 둔다.
-  - 연결을 받은 직후 마감 시각이 지났으면 잠금을 걸거나 S3에 올리지 않고 `503`이다.
+  - 연결을 받은 직후 마감 시각이 지났으면 본문을 시작하지 않고 `503`이다.
   - 최악의 경우 한 요청이 파싱 자리와 쓰기 허가를 "3초 + `connectionTimeout`" 동안 잡는다. 풀이 다 찬 것은 이미 서버 전체의 장애이고, 그동안 다른 곡 요청은 자리 대기 3초 뒤 `503`으로 빨리 끝난다. 전역 `connectionTimeout`을 줄이는 것은 모든 API의 동작을 바꾸므로 이 PR에서 하지 않는다.
-- 잠금 밖 쓰기와 경합해 `23505`(`uk_music_artist_upload_sha256`)가 나면 RolledBack이다(§6). 새 트랜잭션에서 한 번 더 판정하고, 이 재판정도 남은 시간만 쓴다. 같은 잠금을 쓰는 한 이 경로는 생기지 않지만, 인덱스가 최종 방어선이다.
+- 잠금 밖 쓰기와 경합해 `23505`(`uk_music_artist_upload_sha256`)가 나면 RolledBack이다(§6). 새 `write`에서 한 번 더 판정한다. 재판정은 쓰기 허가를 다시 받고, 허가 대기와 잠금 대기 모두 남은 시간만 쓴다. 같은 잠금을 쓰는 한 이 경로는 생기지 않지만, 인덱스가 최종 방어선이다.
 
 **트랜잭션 수명은 DB가 강제한다(ADR 00).** 상한은 2분(설정값, `music.transaction-timeout`)이다.
 
@@ -176,13 +176,14 @@ MusicView view = transactions.write(scope -> {
 | 자리 | 언제 잡고 놓나 | 무엇을 묶나 | 기본값 |
 |---|---|---|---|
 | 파싱 자리 | 첫 파트를 읽기 직전에 잡고, 받은 파트의 임시 파일을 지운 뒤 놓는다 | Tomcat 임시 파일 합계 ≤ 자리 수 × 36MiB | 8 (288MiB) |
-| 쓰기 허가 | 트랜잭션 직전에 잡고, 트랜잭션과 커밋 뒤 객체 삭제(§6)가 끝나면 놓는다 | 곡 쓰기가 동시에 잡는 DB 연결 수 | 4 |
+| 쓰기 허가 | `MusicTransactions.write`가 트랜잭션 직전에 잡고, 커밋·롤백이 끝나면 객체 삭제(§6) 전에 놓는다 | 곡 쓰기가 동시에 잡는 DB 연결 수 | 4 |
 
 - 업로드와 등록 정보 제출이 같은 자리를 쓴다.
-- 쓰기 허가는 `MusicTransactions.write`가 돌아올 때 놓는다. `write`는 커밋 뒤 삭제할 객체(§6)를 지운 다음 돌아오므로, 그 S3 호출(상한 `music.storage.api-call-timeout`) 동안은 DB 연결을 놓았어도 허가를 잡고 있다. 커밋 직후 허가를 놓는 구조 변경은 업로드 경로와 함께 따로 다룬다(2026-12-03 NSU-205 PR 리뷰에서 확인).
+- 쓰기 허가는 `MusicTransactions.write`가 잡고 놓는다. 커밋·롤백이 끝나 DB 연결을 돌려준 뒤 놓고, 그다음에 §6의 객체를 지운다. 그래서 S3 삭제(상한 `music.storage.api-call-timeout`) 동안 다른 곡 쓰기가 허가를 받는다. 호출자는 허가를 다루지 않는다(ADR 07, NSU-209).
 - 파싱 자리는 임시 파일을 지운 뒤 놓는다(2026-12-03, PR 전 Codex 리뷰 지적 반영). 성공·실패와 상관없이, 자리를 놓기 직전에 받은 파트마다 `Part.delete()`를 부른다. Spring의 `cleanupMultipart`는 응답 처리 뒤 `DispatcherServlet`에서 돌기 때문에, 그것을 기다리면 자리를 놓은 뒤에도 임시 파일이 남는다. 그사이 다음 요청이 파싱을 시작하면 "자리 수 × 36MiB" 상한을 넘는다. 두 번 지워도 해가 없어 Spring의 정리는 그대로 둔다. 파싱이 중간에 실패하면 Tomcat이 그때까지 만든 임시 파일을 지운다(`FileUploadBase.parseRequest`). 이 전제도 테스트로 확인한다.
 - 파싱 자리는 본문을 읽기 전에 따로 최대 3초(설정값) 기다린다. 쓰기 허가는 위 마감 시각을 쓴다. 그래서 허가 대기, 잠금 대기, 재판정을 합쳐 요청마다 3초다. 넘으면 위와 같은 `503`이다. DB 연결 대기는 위 "DB 연결을 빌리는 대기"를 따른다.
 - `music.storage.enabled=true`일 때 쓰기 허가 수가 1 이상이고 Hikari 최대 연결 수보다 작지 않으면 설정 오류로 서버 시작을 막는다. 곡 쓰기가 연결을 다 잡아 다른 API가 멈추지 않게 하기 위해서다.
+- `music.write-wait`가 1ms 이상 5초(db_timeouts/00 잠금 대기 최댓값) 이하가 아니면 서버 시작을 막는다(ADR 07 D5).
   - 저장소가 꺼져 있으면 이 검사를 하지 않는다(2026-12-03, 구현 세션 질문에 답함). 그때 업로드는 저장소 확인에서 `503`으로 끝나고, 등록 정보 제출은 등록부가 `NONE`일 수밖에 없어(§9 시작 검사) `503`으로 끝난다. 그래서 쓰기 허가까지 가는 요청이 없다. 연결 풀을 작게 띄우는 다른 모듈의 테스트가 곡 설정을 몰라도 된다. 쓰기 허가를 쓰는 설정(저장소 켬)은 모두 이 검사를 받는다.
 - 앱은 파일을 따로 복사하지 않는다. SHA-256 계산, 형식 판별, 길이 측정, S3 전송 모두 Tomcat이 쓴 파트 파일을 다시 열어 읽는다. 복사본을 두면 디스크 사용이 두 배가 되고, 복사 중 실패한 파일을 지우는 일이 생긴다.
 
@@ -194,15 +195,15 @@ MusicView view = transactions.write(scope -> {
 
 ## 6. 커밋 결과와 S3 객체
 
-`MusicTransactions.write(Function<Scope, T>)`가 S3와 DB 순서 규칙을 가진 유일한 곳이다. `@Transactional`·`TransactionTemplate`을 쓰지 않고 `PlatformTransactionManager`를 직접 부른다. 두 방식은 커밋 전 실패와 커밋 실패를 같은 예외로 섞기 때문이다.
+`MusicTransactions.write(Function<Scope, T>)`가 쓰기 허가·DB·S3 순서 규칙을 가진 유일한 곳이다. `@Transactional`·`TransactionTemplate`을 쓰지 않고 `PlatformTransactionManager`를 직접 부른다. 두 방식은 커밋 전 실패와 커밋 실패를 같은 예외로 섞기 때문이다.
 
 | 상황 | 분류 | S3 |
 |---|---|---|
-| `getTransaction` 뒤 `set_config`나 body가 던짐(COMMIT을 보낸 적 없음) | RolledBack | 기록한 키를 지운다. 롤백·연결 반환과 같은 try 안에서 한다 |
+| `getTransaction` 뒤 `set_config`나 body가 던짐(COMMIT을 보낸 적 없음) | RolledBack | 기록한 키를 지운다. 롤백이 실패해도 지운다. 연결과 쓰기 허가를 놓은 뒤 지운다(ADR 07) |
 | `commit()`이 `UnexpectedRollbackException`을 던짐 | RolledBack | 지운다 |
 | `commit()` 예외의 원인에 서버 응답이 있는 `PSQLException`(`getServerErrorMessage() != null`)이 있고 SQLState가 `23xxx`·`40001`·`40P01` | RolledBack | 지운다 |
 | 그 밖 전부(`08xxx`, `25P04`, `40003`, `57P0x`, 서버 응답 없는 예외, `SQLException` 없음) | Unknown | 남긴다. ERROR 한 줄(메시지 없음)과 `500`. NSU-103 정리 작업이 유예 뒤 지운다 |
-| 커밋 성공 | Committed | `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN, 정리 작업이 지운다 |
+| 커밋 성공 | Committed | 쓰기 허가를 놓은 뒤 `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN, 정리 작업이 지운다 |
 
 - **지우는 방법**: 지울 키(최대 6개)를 `DeleteObjects` 한 번으로 지운다(`apiCallTimeout` 15초 한 번). 키마다 `DeleteObject`를 차례로 부르면 마지막 PUT이 실패한 업로드의 정리에만 6 × 15초가 더 걸려, 트랜잭션 수명과 합쳐 nginx 150초를 넘고 앱 응답 전에 `504`가 난다(§5 응답 시간 상한). 응답의 키별 실패(`Errors`)와 호출 자체의 실패는 키마다 WARN을 남기고 정리 작업에 맡긴다(지금과 같은 처리). 권한은 `s3:DeleteObject` 그대로다. 버전 관리를 켜지 않은 버킷이라 `versionId` 없이 지운다.
 
