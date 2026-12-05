@@ -51,7 +51,7 @@ record RecommendationResponse(
     }
 
     /** 유사도는 여기서만 정수로 반올림한다(02 §2.4). 프로필 이미지는 저장소가 아직 없어 늘 null이다. */
-    private static Item item(RecommendationView.Item item) {
+    static Item item(RecommendationView.Item item) {
         return new Item(
                 item.rank(),
                 item.musicId(),

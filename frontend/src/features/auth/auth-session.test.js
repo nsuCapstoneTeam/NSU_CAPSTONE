@@ -7,6 +7,8 @@ import {
   isSession,
   normalizeRole,
   pageAfterLogin,
+  profileForSession,
+  quickLoginUserId,
 } from './auth-session.js';
 import { AuthApiError } from './api/auth-api.js';
 import { TOKEN_KEY, createTokenStore } from './api/auth-token.js';
@@ -61,10 +63,53 @@ describe('로그인 뒤 갈 화면', () => {
 });
 
 describe('표시 이름', () => {
-  it('같은 역할의 프로필 이름이 있으면 그 이름, 없으면 이메일 앞부분', () => {
-    assert.equal(displayName('kim@example.com', { name: '김밴드', role: 'artist' }, 'artist'), '김밴드');
-    assert.equal(displayName('kim@example.com', { name: '김밴드', role: 'artist' }, 'organizer'), 'kim');
-    assert.equal(displayName('kim@example.com', { name: '  ', role: 'artist' }, 'artist'), 'kim');
+  const mine = { name: '김밴드', role: 'artist', userId: 'u1' };
+  it('이 계정이 같은 역할로 쓰던 프로필 이름이 있으면 그 이름, 없으면 이메일 앞부분', () => {
+    assert.equal(displayName('kim@example.com', mine, 'artist', 'u1'), '김밴드');
+    assert.equal(displayName('kim@example.com', mine, 'organizer', 'u1'), 'kim');
+    assert.equal(displayName('kim@example.com', { ...mine, name: '  ' }, 'artist', 'u1'), 'kim');
+  });
+  it('역할이 같아도 다른 계정(userId)이 남긴 이름은 쓰지 않는다', () => {
+    assert.equal(displayName('lee@example.com', mine, 'artist', 'u2'), 'lee');
+    assert.equal(displayName('lee@example.com', { name: '김밴드', role: 'artist' }, 'artist', 'u2'), 'lee');
+  });
+});
+
+describe('화면에 넘기는 프로필 (ADR demo_environment/00 §8)', () => {
+  const INITIAL = { name: '나의 활동명', role: 'artist', bio: '' };
+  const saved = { name: '김밴드', role: 'artist', bio: '저장한 소개', userId: 'u1' };
+  const old = { name: '김밴드', role: 'artist', bio: '저장한 소개' };
+  const session = (userId) => ({ name: 'lee', role: 'organizer', userId });
+
+  it('세션이 없으면 초기값', () => {
+    assert.equal(profileForSession(null, saved, INITIAL), INITIAL);
+  });
+  it('세션과 저장값의 userId가 같으면 저장값', () => {
+    assert.equal(profileForSession({ name: '김밴드', role: 'artist', userId: 'u1' }, saved, INITIAL), saved);
+  });
+  it('userId가 다르면 그 세션의 초기 프로필', () => {
+    assert.deepEqual(profileForSession(session('u2'), saved, INITIAL), {
+      name: 'lee',
+      role: 'organizer',
+      bio: '',
+      userId: 'u2',
+    });
+  });
+  it('저장값에 userId가 없는 옛 값이면 그 세션의 초기 프로필', () => {
+    assert.equal(profileForSession(session('u1'), old, INITIAL).bio, '');
+  });
+  it('저장값과 세션 모두 userId가 없으면 그 세션의 초기 프로필', () => {
+    const shown = profileForSession({ name: 'lee', role: 'artist' }, old, INITIAL);
+    assert.equal(shown.bio, '');
+    assert.equal(shown.name, 'lee');
+  });
+});
+
+describe('빠른 체험 로그인 계정 id', () => {
+  it('역할마다 고정이고 체험 계정 id와 겹치지 않는다', () => {
+    assert.equal(quickLoginUserId('artist'), quickLoginUserId('artist'));
+    assert.notEqual(quickLoginUserId('artist'), quickLoginUserId('organizer'));
+    assert.ok(!quickLoginUserId('artist').startsWith('demo-user-'));
   });
 });
 
@@ -210,6 +255,12 @@ describe('저장된 세션 확인과 로그아웃', () => {
     assert.deepEqual(auth.restore(saved), saved);
     assert.equal(auth.restore(null), null);
     assert.equal(auth.restore({ name: 'x', role: 'ADMIN' }), null);
+  });
+
+  it('체험 모드: userId가 없는 옛 세션은 어느 계정인지 몰라 null (다시 로그인)', () => {
+    const { auth } = setup({ mode: 'demo' });
+    assert.equal(auth.restore({ name: 'kim', role: 'organizer' }), null);
+    assert.equal(auth.restore({ name: 'kim', role: 'organizer', userId: '' }), null);
   });
 
   it('로그아웃하면 토큰을 지운다', () => {

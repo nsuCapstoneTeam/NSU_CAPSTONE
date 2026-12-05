@@ -1,7 +1,18 @@
 // 회원가입 API 창구 테스트 (실행: node --test src/features/auth/api/auth-api.test.js)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { AuthApiError, createAuthApi, messageFor } from './auth-api.js';
+import {
+  AuthApiError,
+  REQUIRED_TERM_VERSIONS,
+  createAuthApi,
+  demoUserId,
+  formatWait,
+  messageFor,
+  parseRetryAfter,
+} from './auth-api.js';
+
+// 필수 약관 4종 동의 (signup-terms.js 버전)
+const AGREED = REQUIRED_TERM_VERSIONS;
 
 // 가짜 fetch: 보낸 요청을 기록하고, 정해 둔 응답을 돌려줌 (body가 글자면 그대로, 객체면 JSON으로)
 function fakeFetch(status, body = '') {
@@ -16,24 +27,36 @@ function fakeFetch(status, body = '') {
 }
 
 describe('서버 모드', () => {
-  it('세션 생성은 역할별 주소로 이메일·휴대폰을 보낸다', async () => {
+  it('세션 생성은 역할별 주소로 이메일·휴대폰과 약관 4종 동의(agreements)를 보낸다', async () => {
     const fetchImpl = fakeFetch(201, { signupSessionId: 'abc' });
     const api = createAuthApi({ mode: 'server', fetchImpl });
-    const result = await api.createSession('artist', { email: 'a@b.com', phone: '01012345678' });
+    const result = await api.createSession('artist', { email: 'a@b.com', phone: '01012345678', agreements: AGREED });
     assert.deepEqual(result, { signupSessionId: 'abc' });
     assert.deepEqual(fetchImpl.calls[0], {
       url: '/api/v1/auth/signup/artist/session',
       method: 'POST',
-      body: { email: 'a@b.com', phone: '01012345678' },
+      body: {
+        email: 'a@b.com',
+        phone: '01012345678',
+        agreements: [
+          { id: 'service', version: 'v1' },
+          { id: 'privacy', version: 'v1' },
+          { id: 'demo-notice', version: 'v1' },
+          { id: 'overseas-transfer', version: 'v1' },
+        ],
+      },
     });
   });
 
-  it('행사 관계자는 event-partner 주소를 쓰고, 약관 동의는 PUT으로 보낸다', async () => {
-    const fetchImpl = fakeFetch(204);
+  it('행사 관계자는 event-partner 주소를 쓰고, 약관 PUT은 없다 (계약 §1.1)', async () => {
+    const fetchImpl = fakeFetch(201, { signupSessionId: 'p1' });
     const api = createAuthApi({ mode: 'server', fetchImpl });
-    assert.equal(await api.agreeTerms('event-partner', 's1'), null); // 204 = 본문 없음
-    assert.equal(fetchImpl.calls[0].url, '/api/v1/auth/signup/event-partner/session/required-terms-agreement');
-    assert.equal(fetchImpl.calls[0].method, 'PUT');
+    await api.createSession('event-partner', { email: 'a@b.com', phone: '01012345678', agreements: AGREED });
+    await api.confirmAdult('event-partner', 'p1', '2000-01-01');
+    await api.signUp('event-partner', 'p1', 'abcd1234');
+    assert.equal(fetchImpl.calls[0].url, '/api/v1/auth/signup/event-partner/session');
+    assert.equal(api.agreeTerms, undefined);
+    assert.ok(fetchImpl.calls.every((call) => !call.url.includes('required-terms-agreement')));
   });
 
   it('실패 응답의 code를 AuthApiError로 바꾸고 한국어 문구를 준다', async () => {
@@ -126,10 +149,9 @@ describe('데모 모드', () => {
 
   // 일반가입을 끝까지 진행하는 도우미
   async function signUpAll(api, email) {
-    const { signupSessionId: id } = await api.createSession('artist', { email, phone: '01012345678' });
+    const { signupSessionId: id } = await api.createSession('artist', { email, phone: '01012345678', agreements: AGREED });
     await api.confirmEmailCode('artist', id, '123456');
     await api.confirmPhoneCode('artist', id, '123456');
-    await api.agreeTerms('artist', id);
     await api.confirmAdult('artist', id, '2000-01-01');
     return api.signUp('artist', id, 'abcd1234');
   }
@@ -146,19 +168,19 @@ describe('데모 모드', () => {
 
   it('인증 없이 가입하면 백엔드처럼 빠진 조건을 알려 준다', async () => {
     const api = demo();
-    const { signupSessionId: id } = await api.createSession('artist', { email: 'a@b.com', phone: '010' });
+    const { signupSessionId: id } = await api.createSession('artist', { email: 'a@b.com', phone: '010', agreements: AGREED });
     await assert.rejects(api.signUp('artist', id, 'abcd1234'), { code: 'EMAIL_VERIFICATION_REQUIRED' });
   });
 
   it('인증번호가 숫자 6자리가 아니면 틀린 번호로 처리한다', async () => {
     const api = demo();
-    const { signupSessionId: id } = await api.createSession('artist', { email: 'a@b.com', phone: '010' });
+    const { signupSessionId: id } = await api.createSession('artist', { email: 'a@b.com', phone: '010', agreements: AGREED });
     await assert.rejects(api.confirmEmailCode('artist', id, '12ab'), { code: 'VERIFICATION_CODE_INVALID' });
   });
 
   it('미성년자는 만 18세 확인에서 막힌다', async () => {
     const api = demo();
-    const { signupSessionId: id } = await api.createSession('artist', { email: 'a@b.com', phone: '010' });
+    const { signupSessionId: id } = await api.createSession('artist', { email: 'a@b.com', phone: '010', agreements: AGREED });
     await assert.rejects(api.confirmAdult('artist', id, '2015-01-01'), { code: 'ADULT_REQUIREMENT_NOT_MET' });
   });
 
@@ -188,5 +210,116 @@ describe('로그인 (데모 모드)', () => {
     for (const [email, password] of [[null, 'password1'], [undefined, 'password1'], ['  ', 'password1'], ['a@b.com', null], ['a@b.com', undefined]]) {
       await assert.rejects(api.login(email, password), { code: 'INVALID_LOGIN_CREDENTIALS' });
     }
+  });
+});
+
+describe('체험 계정 id (ADR demo_environment/00 §8)', () => {
+  const demo = () => createAuthApi({ mode: 'demo', delayMs: 0 });
+  async function signUpWith(api, email) {
+    const { signupSessionId: id } = await api.createSession('artist', { email, phone: '01012345678', agreements: AGREED });
+    await api.confirmEmailCode('artist', id, '123456');
+    await api.confirmPhoneCode('artist', id, '123456');
+    await api.confirmAdult('artist', id, '2000-01-01');
+    return api.signUp('artist', id, 'abcd1234');
+  }
+
+  it('같은 이메일(대소문자·앞뒤 공백만 다른 것 포함)은 가입과 로그인이 같은 userId를 받는다', async () => {
+    const api = demo();
+    const joined = await signUpWith(api, 'Kim@Example.com');
+    const logged = await api.login('  kim@example.com ', 'abcd1234');
+    assert.equal(joined.userId, logged.userId);
+  });
+  it('다른 이메일은 userId가 다르다', () => {
+    assert.notEqual(demoUserId('kim@example.com'), demoUserId('lee@example.com'));
+  });
+  it('userId에 이메일 원문이 없다', async () => {
+    const logged = await demo().login('kim@example.com', 'abcd1234');
+    assert.ok(!logged.userId.includes('kim'));
+    assert.ok(!logged.userId.includes('example'));
+  });
+});
+
+describe('요청 제한 응답의 Retry-After (ADR demo_environment/00 §4)', () => {
+  // 실제 Response·Headers로 헤더를 읽음
+  const headerOf = (value) => {
+    const headers = new Headers();
+    if (value !== undefined) headers.set('Retry-After', value);
+    return new Response('', { status: 429, headers }).headers.get('Retry-After');
+  };
+
+  it('1 이상의 정수만 초로 읽고, 없음·빈 값·0·음수·글자는 null', () => {
+    assert.equal(parseRetryAfter(headerOf('30')), 30);
+    assert.equal(parseRetryAfter(headerOf(undefined)), null);
+    assert.equal(parseRetryAfter(headerOf('')), null);
+    assert.equal(parseRetryAfter(headerOf('0')), null);
+    assert.equal(parseRetryAfter(headerOf('-1')), null);
+    assert.equal(parseRetryAfter(headerOf('soon')), null);
+  });
+
+  it('남은 시간은 초, 올린 분, 시간과 분으로 쓴다', () => {
+    assert.deepEqual(
+      [45, 61, 3600, 3660, 32400].map(formatWait),
+      ['45초', '2분', '1시간', '1시간 1분', '9시간'],
+    );
+  });
+
+  it('code와 Retry-After 유무에 따라 §4 표의 문구를 쓴다', () => {
+    const msg = (code, after = null) => new AuthApiError(code, 429, after).message;
+    assert.equal(
+      msg('VERIFICATION_REQUEST_LIMIT_EXCEEDED', 61),
+      '지금은 인증번호를 다시 보낼 수 없어요. 2분 뒤에 받을 수 있어요. 이미 받은 인증번호는 아래에 입력해 확인할 수 있어요.',
+    );
+    assert.equal(
+      msg('VERIFICATION_REQUEST_LIMIT_EXCEEDED'),
+      '지금은 인증번호를 다시 보낼 수 없어요. 잠시 후 다시 시도해 주세요. 이미 받은 인증번호는 아래에 입력해 확인할 수 있어요.',
+    );
+    assert.equal(msg('VERIFICATION_DELIVERY_FAILED', 30), '인증번호를 보내지 못했어요. 30초 뒤에 다시 받아 주세요.');
+    assert.equal(msg('VERIFICATION_DELIVERY_FAILED'), '인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+    assert.equal(msg('VERIFICATION_ATTEMPT_LIMIT_EXCEEDED', 3660), '오늘 확인 횟수를 다 썼어요. 1시간 1분 뒤에 다시 시도해 주세요.');
+    assert.equal(msg('VERIFICATION_ATTEMPT_LIMIT_EXCEEDED'), '확인 횟수(5회)를 넘었어요. 인증번호를 다시 받아 주세요.');
+    assert.equal(msg('RATE_LIMIT_UNAVAILABLE', 30), '지금은 처리할 수 없어요. 잠시 후 다시 시도해 주세요.');
+    assert.equal(msg('TOO_MANY_REQUESTS', 45), '요청이 너무 많아요. 45초 뒤에 다시 시도해 주세요.');
+    assert.equal(msg('TOO_MANY_REQUESTS'), '요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요.');
+    assert.equal(msg('REQUIRED_TERMS_NOT_AGREED'), '약관이 바뀌었어요. 새로고침한 뒤 다시 동의해 주세요.');
+  });
+
+  it('서버 모드 실패 응답의 Retry-After를 오류에 담는다', async () => {
+    const api = createAuthApi({
+      mode: 'server',
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ code: 'VERIFICATION_REQUEST_LIMIT_EXCEEDED' }), {
+          status: 429,
+          headers: { 'Retry-After': '120' },
+        }),
+    });
+    await assert.rejects(api.sendPhoneCode('artist', 's1'), (error) => {
+      assert.equal(error.retryAfterSeconds, 120);
+      assert.match(error.message, /2분 뒤에 받을 수 있어요/);
+      return true;
+    });
+  });
+});
+
+describe('데모 세션 생성의 약관 검사 (계약 §1.1)', () => {
+  const demo = () => createAuthApi({ mode: 'demo', delayMs: 0 });
+  const start = (agreements) => demo().createSession('artist', { email: 'a@b.com', phone: '01012345678', agreements });
+
+  it('약관이 빠지면 REQUIRED_TERMS_NOT_AGREED', async () => {
+    await assert.rejects(start(AGREED.slice(1)), { code: 'REQUIRED_TERMS_NOT_AGREED' });
+  });
+  it('버전이 다르면 REQUIRED_TERMS_NOT_AGREED', async () => {
+    await assert.rejects(start([{ id: 'service', version: 'v0' }, ...AGREED.slice(1)]), {
+      code: 'REQUIRED_TERMS_NOT_AGREED',
+    });
+  });
+  it('같은 id가 두 번이면 TERMS_AGREEMENT_INVALID', async () => {
+    await assert.rejects(start([...AGREED, AGREED[0]]), { code: 'TERMS_AGREEMENT_INVALID' });
+  });
+  it('모르는 id면 TERMS_AGREEMENT_INVALID', async () => {
+    await assert.rejects(start([...AGREED, { id: 'marketing', version: 'v1' }]), { code: 'TERMS_AGREEMENT_INVALID' });
+  });
+  it('4종을 모두 맞게 보내면 세션을 만든다', async () => {
+    const { signupSessionId } = await start(AGREED);
+    assert.ok(signupSessionId);
   });
 });

@@ -551,7 +551,7 @@ Authorization: Bearer {accessToken}
 | 1 | 계정별 요청 한도(02 §5.3) | `429 TOO_MANY_REQUESTS` / `503 RATE_LIMIT_UNAVAILABLE` |
 | 2 | 열람과 등록자(§4) | `404 EVENT_NOT_FOUND` / `403 ACCESS_DENIED` |
 | 3 | 행사 상태(§5.2) | `409 EVENT_CANCELLED` / `409 EVENT_ALREADY_STARTED` |
-| 4 | 사용자 잠금(02 §5.1, NSU-88이 더한다. 그 전에는 이 검사가 없다) | `409 RECOMMENDATION_IN_PROGRESS` |
+| 4 | 사용자 잠금(02 §5.1) | `409 RECOMMENDATION_IN_PROGRESS` / `503 RECOMMENDATION_UNAVAILABLE` |
 | 5 | 생성 횟수(02 §5.2) | `429 TOO_MANY_REQUESTS` |
 
 - 1은 `eventId` 형식 검사와 2보다 먼저다. 한도를 다 쓴 계정은 행사가 있는지와 상관없이 `429`를 받는다(02 §5).
@@ -639,7 +639,7 @@ AI 서버의 응답을 기다리는 동안 등록자가 행사를 고치거나 �
 | 수정 | `401` → `400`(JSON 문법·타입, `ProblemDetail`) → `429` → `400`(경로·본문 형식) → `404` → `403` → `409` → `400 EVENT_START_IN_PAST` → `200` |
 | 취소 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `200`(이미 취소됨, 시작 여부와 관계없음) → `409 EVENT_ALREADY_STARTED` → `200` |
 | 삭제 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `204` |
-| 추천 생성(§8.1) | `401` → `429`·`503 RATE_LIMIT_UNAVAILABLE`(계정별 요청 한도) → `400 INVALID_EVENT_ID` → `404` → `403` → `409` → 생성 잠금(02 §5.1, NSU-88 뒤) → `429`(생성 횟수, 02 §5.2) → `201`. 그 뒤의 실패(매핑, AI, 저장)는 02 §5 |
+| 추천 생성(§8.1) | `401` → `429`·`503 RATE_LIMIT_UNAVAILABLE`(계정별 요청 한도) → `400 INVALID_EVENT_ID` → `404` → `403` → `409` → 생성 잠금(`409 RECOMMENDATION_IN_PROGRESS`·`503 RECOMMENDATION_UNAVAILABLE`, 02 §5.1) → `429`(생성 횟수, 02 §5.2) → `201`. 그 뒤의 실패(매핑, AI, 저장)는 02 §5 |
 | 내 행사 목록 | `401` → `403`(역할) → `400 VALIDATION_ERROR` → `200` |
 
 - 수정에서 본문 형식 검사(`400`)는 행사를 조회하기 전에 한다. `400`은 행사가 있는지 드러내지 않는다.
