@@ -35,14 +35,21 @@ PR-B는 스스로 도는 배경 작업이다. 호출자는 운영자(설정), �
 **운영자가 보는 설정** (`config/music-ai-registration.properties`, music이 읽는다)
 
 ```properties
-music.ai-registration.enabled=false                 # 켜려면 music.storage.enabled=true와 base-url이 있어야 서버가 뜬다
-music.ai-registration.base-url=${RECOMMENDATION_AI_BASE_URL:}   # PR #321과 같은 AI 주소. 설정 키와 코드는 따로다
-music.ai-registration.max-in-flight=1               # 모든 서버를 합친 동시 등록 수
+# 켜려면 music.storage.enabled=true와 base-url이 있어야 서버가 뜬다
+music.ai-registration.enabled=false
+# PR #321과 같은 AI 주소. 설정 키와 코드는 따로다
+music.ai-registration.base-url=${RECOMMENDATION_AI_BASE_URL:}
+# 모든 서버를 합친 동시 등록 수
+music.ai-registration.max-in-flight=1
 music.ai-registration.tick=10s
-music.ai-registration.lease=10m                     # 한 시도의 최악 시간 합보다 길어야 서버가 뜬다(§5)
-music.ai-registration.deadline-margin=60s           # 호출마다 남아 있어야 하는 점유 여유의 DB 몫(§5). Hikari connection-timeout보다 길어야 한다
-music.ai-registration.ai-busy-hold=5m               # PUT을 보낼 때마다 다른 곡을 보내지 않는 최소 시간. 019 §4 AI stale 판단 이상(§5)
-music.ai-registration.notify-active.enabled=false   # 020 확정·AI 구현 뒤 켠다. 켜면 밀린 ACTIVE를 모두 통지한다
+# 한 시도의 최악 시간 합보다 길어야 서버가 뜬다(§5)
+music.ai-registration.lease=10m
+# 호출마다 남아 있어야 하는 점유 여유의 DB 몫(§5). Hikari connection-timeout보다 길어야 한다
+music.ai-registration.deadline-margin=60s
+# PUT을 보낼 때마다 다른 곡을 보내지 않는 최소 시간. 019 §4 AI stale 판단 이상(§5)
+music.ai-registration.ai-busy-hold=5m
+# 020 확정·AI 구현 뒤 켠다. 켜면 밀린 ACTIVE를 모두 통지한다
+music.ai-registration.notify-active.enabled=false
 # shortcut: 019 §4 임시값이다, AI 측정 뒤 다시 본다(서버 협의 019)
 music.ai-registration.register.connect-timeout=3s
 music.ai-registration.register.read-timeout=60s
@@ -53,9 +60,11 @@ music.ai-registration.processing-poll.max=12
 music.ai-registration.resend-wait=5s
 music.ai-registration.backoff.base=1m
 music.ai-registration.backoff.max=1h
-music.ai-registration.source-read-timeout=30s       # S3 GET 한 건. 요청 단위로 건다
+# S3 GET 한 건. 요청 단위로 건다
+music.ai-registration.source-read-timeout=30s
 music.ai-registration.stuck-alert-after=30m
-music.ai-registration.stuck-batch=100               # tick 한 번에 새로 셀 등록 지연 곡 수 상한(§14)
+# tick 한 번에 새로 셀 등록 지연 곡 수 상한(§14)
+music.ai-registration.stuck-batch=100
 music.ai-registration.alert-interval=10m
 ```
 
