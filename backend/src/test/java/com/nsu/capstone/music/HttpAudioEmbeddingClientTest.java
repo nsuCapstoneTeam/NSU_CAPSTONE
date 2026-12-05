@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -321,6 +322,18 @@ class HttpAudioEmbeddingClientTest {
         ai.answerThenCut(401);
 
         assertThat(status()).isEqualTo(new StatusObservation.SetupFault(AttemptResult.SetupAlert.AUTH));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 201})
+    void 성공_상태라도_본문이_끊기면_성공으로_보지_않는다(int success) {
+        ai.answerThenCut(success);
+        ai.answerThenCut(success);
+        ai.answerThenCut(success);
+
+        assertThat(register()).isEqualTo(new RegisterObservation.TimedOut());
+        assertThat(status()).isEqualTo(new StatusObservation.Unknown());
+        assertThat(client.notifyActive(REF, PROFILE)).isEqualTo(AudioEmbeddingClient.NotifyOutcome.RETRY_LATER);
     }
 
     @Test

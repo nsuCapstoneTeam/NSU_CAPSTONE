@@ -794,6 +794,16 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 본문이_끊긴_409는_처리_여부를_몰라_AI_처리_중_기한을_남긴다() {
+        ai.answerThenCut(409);
+
+        run.process(claim());
+
+        assertThat(ai.requests).hasSize(1);
+        assertThat(attempt().get("ai_busy_until")).isNotNull();
+    }
+
+    @Test
     void 입력_거절을_창구가_적용하면_사유와_곡_처리를_알린다() throws InterruptedException {
         ai.answer(422, "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\"}");
 
