@@ -1,8 +1,8 @@
 # ADR: 곡 쓰기 허가는 트랜잭션이 끝나면 놓고, 잠금 대기 상한은 본문 첫 문장부터 건다
 
-- 상태: **Proposed** (설계 리뷰 전. 구현은 PR #335 머지 뒤)
+- 상태: **Proposed** (설계 리뷰 4회 완료(마지막 approve), 2026-12-05 사용자 구현 시작 승인. PR 리뷰에서 확정)
 - 결정일: **2026-12-05** (김동엽, NSU-209 설계 세션 design-nsu-209)
-- 관련: [music_upload/04](./04_music_upload_write_path.md) §5·§6·§8, [music_upload/05](./05_audio_validation_split_and_ai_rejection.md) §5·§6·§14, [music_upload/06](./06_ai_audio_registration.md)(PR #335, 머지 전에는 깨진 링크) §3·§5·§10·§11·§15, [db_timeouts/00](../db_timeouts/00_statement_and_socket_timeout.md), NSU-209(GitHub #333)·205·63·103
+- 관련: [music_upload/04](./04_music_upload_write_path.md) §5·§6·§8, [music_upload/05](./05_audio_validation_split_and_ai_rejection.md) §5·§6·§14, [music_upload/06](./06_ai_audio_registration.md) §3·§5·§10·§11·§15, [db_timeouts/00](../db_timeouts/00_statement_and_socket_timeout.md), NSU-209(GitHub #333)·205·63·103
 
 ---
 
