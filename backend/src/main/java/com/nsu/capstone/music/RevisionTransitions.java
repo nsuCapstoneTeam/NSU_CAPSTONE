@@ -10,8 +10,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 class RevisionTransitions {
 
-    private final MusicRequestSlots slots;
-
     private final MusicTransactions transactions;
 
     private final MusicTable songs;
@@ -48,16 +46,13 @@ class RevisionTransitions {
         return Outcome.NOT_APPLICABLE;
     }
 
-    /** 쓰기 허가, 아티스트의 곡 쓰기 잠금, 점유 행 잠금 순서로 잡는다. 점유를 잃었으면 {@code write}를 부르지 않는다. */
+    /** 쓰기 허가({@code MusicTransactions.write}가 잡는다), 아티스트의 곡 쓰기 잠금, 점유 행 잠금 순서로 잡는다. 점유를 잃었으면 {@code write}를 부르지 않는다. */
     private Outcome underArtistLock(
             ClaimedRevision claimed, Function<MusicTransactions.LockedMusicArtist, Outcome> write) {
-        Deadline deadline = Deadline.in(writeWait);
-        try (MusicRequestSlots.Slot permit = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
-            return transactions.write(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
-                MusicTransactions.LockedMusicArtist artist = scope.lockArtist(claimed.artistId());
-                return attempts.lockOwned(claimed) ? write.apply(artist) : Outcome.LEASE_LOST;
-            });
-        }
+        return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+            MusicTransactions.LockedMusicArtist artist = scope.lockArtist(claimed.artistId());
+            return attempts.lockOwned(claimed) ? write.apply(artist) : Outcome.LEASE_LOST;
+        });
     }
 
     enum Outcome {

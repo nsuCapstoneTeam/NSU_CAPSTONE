@@ -1,13 +1,19 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +39,9 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private MusicRequestSlots slots;
+
+    @Autowired
+    private MusicProperties properties;
 
     private UUID artistId;
 
@@ -99,8 +108,39 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
                 .isBetween(590.0, 600.0);
     }
 
+    @Test
+    void 쓰기_허가를_모두_잡아_두면_activate와_fail은_상한_안에_503이고_revision과_시도_행을_바꾸지_않는다() {
+        ClaimedRevision claimed = claim();
+        Map<String, Object> before = attempt();
+        List<MusicRequestSlots.Slot> held = IntStream.range(0, properties.writePermits())
+                .mapToObj(number ->
+                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
+                .toList();
+        try {
+            assertUnavailableWithinLimit(() -> transitions.activate(claimed, Optional.of(PROFILE)));
+            assertUnavailableWithinLimit(() -> transitions.fail(claimed));
+        } finally {
+            held.forEach(MusicRequestSlots.Slot::close);
+        }
+
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(attempt()).isEqualTo(before);
+    }
+
+    /** 이 테스트의 대기 상한은 3초다. */
+    private static void assertUnavailableWithinLimit(ThrowingCallable call) {
+        long started = System.nanoTime();
+
+        assertThatThrownBy(call)
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(6));
+    }
+
     private RevisionTransitions transitions(boolean notifyOnActivate) {
-        return new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3), notifyOnActivate);
+        return new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(3), notifyOnActivate);
     }
 
     private ClaimedRevision claim() {

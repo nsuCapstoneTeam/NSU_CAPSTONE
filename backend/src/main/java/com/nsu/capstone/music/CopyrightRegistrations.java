@@ -65,7 +65,7 @@ class CopyrightRegistrations {
         lookups.count(artistId);
         RegistryLookup.Found found = matchedRecord(form.number(), song, identity);
         Deadline deadline = Deadline.in(writeWait);
-        try (MusicRequestSlots.Slot _ = slots.writePermit(deadline, ErrorCode.COPYRIGHT_REGISTRATION_BUSY)) {
+        try {
             return save(artistId, songId, form, format, identity, found.source(), deadline);
         } catch (DuplicateKeyException e) {
             // 잠금을 거치지 않은 쓰기가 같은 번호를 먼저 남겼다

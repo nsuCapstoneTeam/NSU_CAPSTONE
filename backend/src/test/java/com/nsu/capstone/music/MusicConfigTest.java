@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 
 import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.config.AppEnvironment;
+import com.nsu.capstone.global.config.DatabaseTimeoutValidation;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
@@ -30,6 +31,7 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -215,6 +217,35 @@ class MusicConfigTest {
         releaseRunner()
                 .withPropertyValues("music.audio.min-duration=PT55S", "music.audio.max-duration=PT61S")
                 .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    /** 5초를 넘으면 문장 상한 10초가 먼저 걸릴 수 있고, 1ms 미만이면 모든 곡 쓰기가 마감 지남이다(ADR music_upload/07 D5). */
+    @ParameterizedTest
+    @ValueSource(strings = {"PT5.001S", "PT11S", "PT0S", "PT0.0005S", "-PT1S"})
+    void 쓰기_대기가_1ms_이상_5초_이하가_아니면_뜨지_않는다(String wait) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.write-wait=" + wait)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .isInstanceOf(IllegalStateException.class)
+                        .hasMessageContaining("music.write-wait"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0.001S", "PT5S"})
+    void 쓰기_대기가_1ms와_5초면_뜬다(String wait) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.write-wait=" + wait)
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    /** 값이 갈라지면 잠금 대기가 DB 상한 순서(db_timeouts/00)를 벗어난다. */
+    @Test
+    void 쓰기_대기_최댓값은_DB_잠금_대기_최댓값과_같다() {
+        assertThat(MusicProperties.MAX_WRITE_WAIT)
+                .isEqualTo(ReflectionTestUtils.getField(DatabaseTimeoutValidation.class, "MAX_LOCK_TIMEOUT"));
     }
 
     @Test

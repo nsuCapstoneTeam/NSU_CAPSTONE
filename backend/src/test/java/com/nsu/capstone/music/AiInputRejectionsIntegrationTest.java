@@ -15,8 +15,10 @@ import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.security.SecureRandom;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +44,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -342,6 +345,53 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 아티스트_잠금_뒤_revision_행이_오래_잠겨_있으면_문장_상한보다_먼저_503이고_허가를_돌려준다() throws SQLException {
+        MusicTable.NewSong song = uploadedSong();
+
+        try (Connection other = holdRevisionRow(song, "FOR UPDATE")) {
+            assertUnavailableWithinLimit(() -> rejections.reject(song.musicId(), 1));
+            other.rollback();
+        }
+
+        assertUntouched(song);
+        takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
+    }
+
+    @Test
+    void revision_행의_공유_잠금_보유자를_차례로_기다리다_문장_상한에_걸리면_원래_예외이고_허가를_돌려준다() throws Exception {
+        MusicTable.NewSong song = uploadedSong();
+        List<Connection> holders = new ArrayList<>();
+        ExecutorService thread = Executors.newSingleThreadExecutor();
+        try {
+            // 보유자 하나를 기다리는 시간(1.5초)은 lock_timeout 안이고, 합(12초)은 statement_timeout 10초를 넘는다
+            for (int number = 0; number < 8; number++) {
+                holders.add(holdRevisionRow(song, "FOR SHARE"));
+            }
+            Future<AiInputRejections.Outcome> rejection = thread.submit(() -> rejections.reject(song.musicId(), 1));
+            for (Connection holder : holders) {
+                if (rejection.isDone()) {
+                    break;
+                }
+                Thread.sleep(1500);
+                holder.rollback();
+            }
+
+            assertThatThrownBy(() -> rejection.get(10, TimeUnit.SECONDS))
+                    .cause()
+                    .isInstanceOf(QueryTimeoutException.class)
+                    .hasStackTraceContaining("statement timeout");
+        } finally {
+            for (Connection holder : holders) {
+                holder.close();
+            }
+            thread.shutdownNow();
+        }
+
+        assertUntouched(song);
+        takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
+    }
+
+    @Test
     void 다른_트랜잭션_안에서_부르면_IllegalStateException이고_아무것도_바꾸지_않는다() {
         MusicTable.NewSong song = uploadedSong();
         TransactionTemplate outer = new TransactionTemplate(transactionManager);
@@ -433,9 +483,8 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
                 .when(losingResponse)
                 .commit(any());
         AiInputRejections unsure = new AiInputRejections(
-                new MusicTransactions(losingResponse, jdbc, artistAccess, store, Duration.ofMinutes(2)),
+                new MusicTransactions(slots, losingResponse, jdbc, artistAccess, store, Duration.ofMinutes(2)),
                 table,
-                slots,
                 Duration.ofSeconds(3),
                 true);
 
@@ -453,6 +502,17 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
                 .doesNotContain("result=", "커밋 응답을 잃었다");
         takeAllWritePermits().forEach(MusicRequestSlots.Slot::close);
         assertThat(rejections.reject(song.musicId(), 1)).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
+    }
+
+    private Connection holdRevisionRow(MusicTable.NewSong song, String lockMode) throws SQLException {
+        Connection connection = dataSource.getConnection();
+        connection.setAutoCommit(false);
+        try (PreparedStatement lock = connection.prepareStatement(
+                "SELECT 1 FROM music_audio_revisions WHERE music_id = ? AND audio_revision = 1 " + lockMode)) {
+            lock.setObject(1, song.musicId());
+            lock.executeQuery().close();
+        }
+        return connection;
     }
 
     private void assertUntouched(MusicTable.NewSong song) {
@@ -480,7 +540,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private AiInputRejections deletionDisabled() {
-        return new AiInputRejections(transactions, table, slots, Duration.ofSeconds(3), false);
+        return new AiInputRejections(transactions, table, Duration.ofSeconds(3), false);
     }
 
     private void setRevisionStatus(MusicTable.NewSong song, long number, String status) {
