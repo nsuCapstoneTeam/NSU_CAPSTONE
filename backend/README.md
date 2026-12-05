@@ -221,42 +221,75 @@ java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
 ```
 
 - 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄과 이어지는 동의 4줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
-- 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하다.
+- 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하이고 앞뒤에 공백이 없어야 한다.
 - 약관 동의: 시드가 필수 약관을 ID와 버전과 함께 하나씩 묻는다. 본문은 시연 서버의 가입 화면에서 먼저 본다. 약관마다 `동의`를 입력해야 하며, 하나라도 다른 값이거나 입력이 끝나면 아무것도 만들지 않는다. `동의`를 파일에 적어 흘려 넣지 않는다.
 - 터미널에서 직접 입력할 때는 출력을 파이프나 파일로 돌리지 않는다. 돌리면 비밀번호를 가릴 수 없어 시드가 아무것도 읽지 않고 거절한다. 성공하면 화면의 `키=값` 6줄을 옮겨 적는다.
 - `ssh`는 `-t`, `docker exec`는 `-it`로 실행한다. 터미널 없이 직접 치면 비밀번호가 화면에 보인다.
 - 모두 만들거나 하나도 만들지 않는다. 성공하면 `artistAId=`, `artistAReserveId=`, `artistBId=`, `eventPartnerId=`, `privateEventId=`, `publicEventId=` 6줄을 표준출력에 찍는다.
 - 종료 코드: `0` 모두 만듦, `2` 입력 8줄을 받지 못함·이메일이나 비밀번호 규칙 오류·터미널에서 출력을 돌림·필수 약관 동의를 모두 받지 못함, `3` 이미 쓴 이메일·EVENT_PARTNER 계정의 역할이나 상태나 비밀번호 불일치·저장 거절, `4` HTTP 포트가 열림, `5` 예약 작업이 등록됨. `2`와 `3`은 남는 것이 없다.
+- 실행하기 전에 아래 "계정 확인"의 1번으로 A·A'·B 주소가 비어 있는지 본다.
 - 이어서 A'와 B에 Mock 본인확인 시드를, B에 곡 시드를 실행한다(ADR §8).
 
-#### 결과를 받지 못했을 때
+#### 계정 확인과 결과를 받지 못했을 때
 
-연결이 끊겨 시드의 결과를 못 봤으면 저장됐는지를 먼저 읽어 확인한다([ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md) §8). 아래의 `login`·`api`는 [시연 대본](../docs/runbook/demo_script.md) 0단계의 함수다.
+회차 시드를 실행하기 전과, 연결이 끊겨 시드의 결과를 못 봤을 때 시연 서버의 DB를 읽어 확인한다([ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md) §8). 로그인 성공이나 상태 API로는 판정하지 않는다.
 
-1. 회차 시드: A로 로그인해 본다. 로그인되면 저장된 것이다. 계정 ID는 각 계정 로그인의 `USER_ID`다. 행사 ID는 EVENT_PARTNER의 내 행사 목록에서 이름이 `[시연] 비공개 캠퍼스 공연`, `[시연] 공개 캠퍼스 공연`인 행사 가운데 `createdAt`이 가장 늦은 것이다. 다음 회차를 만들기 전에 확인한다.
+- psql은 `-n`으로 연다. 입력한 주소가 psql의 명령 기록에 남지 않는다.
+- 이메일은 소문자로 적는다. 작은따옴표나 역슬래시가 있으면 붙이지 않는다([배포 요구사항](../docs/runbook/demo_deployment.md) §3.6 "입력값 확인").
+- 아래 SQL은 조회만 한다.
 
-   ```bash
-   api "$TOKEN" "$BASE/api/v1/me/events?period=UPCOMING&size=100"   # EVENT_PARTNER로 로그인한 뒤
-   ```
-
-2. 본인확인 시드: 그 계정(A' 또는 B)으로 로그인해 상태를 읽는다.
-
-   ```bash
-   api "$TOKEN" "$BASE/api/v1/me/identity-verification"
-   ```
-
-3. 곡 시드: 시연 서버의 psql에서 B의 곡을 읽는다. B의 ID는 B 로그인의 `USER_ID`다. UUID인지 눈으로 확인한 뒤 `\set` 줄에 붙인다([배포 요구사항](../docs/runbook/demo_deployment.md) §3.6 "입력값 확인"). 두 곡은 제목으로 구분한다.
+1. 회차 시드
 
    ```sql
    \set ON_ERROR_STOP on
-   \set artist_id '00000000-0000-0000-0000-000000000000'
+   \set a_email 'A의 이메일'
+   \set reserve_email '예비 A의 이메일'
+   \set b_email 'B의 이메일'
 
-   SELECT id, title, created_at FROM music
-   WHERE artist_id = (:'artist_id')::uuid AND deleted_at IS NULL
-   ORDER BY created_at;
+   -- 계정
+   SELECT email, id AS user_id FROM users
+   WHERE email IN (:'a_email', :'reserve_email', :'b_email');
+
+   -- A의 계정 행과 같은 트랜잭션에서 만든 행사
+   SELECT e.visibility, e.id AS event_id, e.event_partner_id
+   FROM users a JOIN events e ON e.xmin = a.xmin
+   WHERE a.email = :'a_email';
    ```
 
-저장되지 않았으면 그 시드를 같은 입력으로 다시 실행한다. 이미 저장된 것은 두 번 만들어지지 않고 코드 `3`으로 끝난다.
+   - 실행하기 전: 계정이 0행이어야 한다. 아니면 이미 쓴 주소다. 그 주소로는 실행하지 않는다.
+   - 실행한 뒤: 계정 3행, 행사는 `PRIVATE` 1행과 `PUBLIC` 1행이면 저장됐다. `user_id`, `event_partner_id`, `event_id`가 출력 6줄의 값이다.
+   - 계정이 0행이면 저장되지 않았다. 같은 입력으로 다시 실행한다.
+   - 그 밖의 모양이면 이어 가지 않고 새 주소로 새 회차를 만든다.
+
+2. 본인확인 시드(A' 또는 B)
+
+   ```sql
+   \set artist_email 'A 예비 또는 B의 이메일'
+
+   SELECT u.id AS user_id, v.source, v.verified_at
+   FROM users u LEFT JOIN identity_verifications v ON v.user_id = u.id
+   WHERE u.email = :'artist_email';
+   ```
+
+   - `source`가 `MOCK`이면 저장됐다.
+   - `source`가 비어 있으면 저장되지 않았다. 다시 실행한다.
+   - `SANDBOX`면 그 계정에는 Mock 기록을 만들 수 없다. 그 회차를 쓰지 않고 새 회차를 만든다.
+
+3. 곡 시드
+
+   ```sql
+   \set b_email 'B의 이메일'
+
+   SELECT m.id, m.title, m.created_at
+   FROM users u JOIN music m ON m.artist_id = u.id
+   WHERE u.email = :'b_email' AND m.rights_basis = 'DEMO_SEED' AND m.deleted_at IS NULL
+   ORDER BY m.created_at;
+   ```
+
+   - 이번에 넣은 제목의 행이 있으면 저장됐다. 그 `id`가 `musicId`다.
+   - 없으면 다시 실행한다.
+
+앞 실행이 아직 돌고 있으면 없던 행이 뒤에 생길 수 있다. 다시 실행한 시드가 `0`이 아닌 코드로 끝나면 같은 SQL을 다시 읽는다. 같은 것은 두 번 만들어지지 않는다.
 
 ## 추천 AI 검색 설정 (NSU-63)
 
