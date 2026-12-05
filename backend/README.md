@@ -210,7 +210,7 @@ java -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
 
 ### 시연 회차 시드
 
-리허설과 시연의 회차마다 아티스트 A·예비 A'·B, EVENT_PARTNER, PRIVATE·PUBLIC 행사를 한 번에 만든다. 설계와 고정 값은 [ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md)에 있다.
+리허설과 시연의 회차마다 아티스트 A·예비 A'·B, EVENT_PARTNER, PRIVATE·PUBLIC 행사를 한 번에 만든다. 설계와 고정 값은 [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md)에 있다.
 
 ```bash
 java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
@@ -232,7 +232,7 @@ java -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
 
 #### 계정 확인과 결과를 받지 못했을 때
 
-회차 시드를 실행하기 전과, 연결이 끊겨 시드의 결과를 못 봤을 때 시연 서버의 DB를 읽어 확인한다([ADR demo_environment/02](../docs/adr/demo_environment/02_demo_seed.md) §8). 로그인 성공이나 상태 API로는 판정하지 않는다.
+회차 시드를 실행하기 전과, 연결이 끊겨 시드의 결과를 못 봤을 때 시연 서버의 DB를 읽어 확인한다([ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md) §8). 로그인 성공이나 상태 API로는 판정하지 않는다.
 
 - psql은 `-n`으로 연다. 입력한 주소가 psql의 명령 기록에 남지 않는다.
 - 이메일은 소문자로 적는다. 작은따옴표나 역슬래시가 있으면 붙이지 않는다([배포 요구사항](../docs/runbook/demo_deployment.md) §3.6 "입력값 확인").

@@ -12,7 +12,7 @@
 > | NSU-128 | PUBLIC 행사 댓글(3단계). 2026-12-03 `main` 머지(PR #301) |
 > | NSU-89 | 곡 업로드, 등록 정보 제출, 가상 등록부(3·4단계), B의 곡 시드. 2026-12-03 `main` 머지(PR #323) |
 > | NSU-158 | 시연 서버 쓰기 차단 필터. 서버를 외부에 여는 조건이다(2026-12-12부터 공개, [배포 요구사항](./demo_deployment.md) §4). 필터가 배포에 들어가면 아래 계정이 모두 허용 목록에 있어야 한다 |
-> | NSU-129 회차 시드(`DemoRoundSeed`) | 아래 "준비물"의 계정·행사. 실행 순서(회차 시드 → A'·B 본인확인 시드 → B 곡 시드)는 [ADR demo_environment/02](../adr/demo_environment/02_demo_seed.md) §8 |
+> | NSU-129 회차 시드(`DemoRoundSeed`) | 아래 "준비물"의 계정·행사. 실행 순서(회차 시드 → A'·B 본인확인 시드 → B 곡 시드)는 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §8 |
 
 ## 화면 이슈
 
@@ -35,7 +35,7 @@ NSU-197·198·199 화면은 주소에 담은 ID로 연다. 아래 "준비물"의
 
 ## 준비물
 
-시드가 만들고 출력하는 값이다. 계정·프로필·일정·행사는 회차 시드(`DemoRoundSeed`, [ADR demo_environment/02](../adr/demo_environment/02_demo_seed.md))가 만들고 `artistAId`·`artistAReserveId`·`artistBId`·`eventPartnerId`·`privateEventId`·`publicEventId`를 `키=값` 줄로 출력한다. 출력은 파이프나 파일로 돌리지 않고 화면에서 옮겨 적는다(같은 ADR §3). 회차 시드는 실행하는 팀원이 필수 약관 4종에 `동의`를 입력해야 계정을 만든다(같은 ADR §9). 실행 전의 주소 확인과, 연결이 끊겨 결과를 못 받았을 때의 확인은 [backend README "시연 회차 시드"](../../backend/README.md#시연-회차-시드)의 "계정 확인과 결과를 받지 못했을 때"를 따른다. A'와 B의 본인확인은 `IdentitySeed`가, B의 곡은 NSU-89의 곡 시드(ADR `music_upload/04` §9)가 만든다. 4단계가 쓰는 B의 곡 ID는 곡 시드가 성공하면 표준출력에 찍는 `musicId=<UUID>` 한 줄이다(같은 §9, 2026-12-03 결정). 콘솔 로그와 섞이므로 `grep '^musicId=' | cut -d= -f2`로 골라 적어 둔다.
+시드가 만들고 출력하는 값이다. 계정·프로필·일정·행사는 회차 시드(`DemoRoundSeed`, [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md))가 만들고 `artistAId`·`artistAReserveId`·`artistBId`·`eventPartnerId`·`privateEventId`·`publicEventId`를 `키=값` 줄로 출력한다. 출력은 파이프나 파일로 돌리지 않고 화면에서 옮겨 적는다(같은 ADR §3). 회차 시드는 실행하는 팀원이 필수 약관 4종에 `동의`를 입력해야 계정을 만든다(같은 ADR §9). 실행 전의 주소 확인과, 연결이 끊겨 결과를 못 받았을 때의 확인은 [backend README "시연 회차 시드"](../../backend/README.md#시연-회차-시드)의 "계정 확인과 결과를 받지 못했을 때"를 따른다. A'와 B의 본인확인은 `IdentitySeed`가, B의 곡은 NSU-89의 곡 시드(ADR `music_upload/04` §9)가 만든다. 4단계가 쓰는 B의 곡 ID는 곡 시드가 성공하면 표준출력에 찍는 `musicId=<UUID>` 한 줄이다(같은 §9, 2026-12-03 결정). 콘솔 로그와 섞이므로 `grep '^musicId=' | cut -d= -f2`로 골라 적어 둔다.
 
 | 값 | 뜻 |
 |---|---|
