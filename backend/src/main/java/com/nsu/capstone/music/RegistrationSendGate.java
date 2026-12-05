@@ -14,8 +14,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 class RegistrationSendGate {
 
-    /** NSU-201의 공개 뷰가 없는 동안은 아무도 켜지 않은 것으로 본다. 나중에 머지되는 쪽이 뷰 조회로 바꾼다. */
-    private static final String ENABLED_ARTISTS = "SELECT NULL::uuid WHERE FALSE";
+    /** 동의 판정은 AI 추천 모듈의 공개 뷰만 읽는다(ADR ai_recommendation_optin/00 결정 12). */
+    private static final String ENABLED_ARTISTS = "SELECT artist_id FROM ai_recommendation_enabled_artists";
 
     private final JdbcClient jdbc;
 
