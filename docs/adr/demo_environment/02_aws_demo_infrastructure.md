@@ -156,9 +156,9 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 2. 클러스터 조회(`describe-cache-clusters`)에서 `SnapshotRetentionLimit`이 0이고, 백업 목록이 비었다. `INFO persistence`의 `aof_enabled`가 0이다.
 3. 시드 전에 backend를 멈추고 확인용 키를 넣은 뒤 노드를 다시 시작(`reboot-cache-cluster`)하면 그 키가 없다.
 4. 비밀번호 없이 TLS로 보낸 `PING`이 `NOAUTH`로 거절된다. 서버 밖에서는 6379에 연결되지 않는다.
-5. "저절로 다시 뜨지 않는다"는 지키지 않는다. 대신 표지 키를 지워 보고, 위 감시가 1분 안에 backend를 멈추는지 본다.
+5. "저절로 다시 뜨지 않는다"는 지키지 않는다. 대신 감시를 시험한다. 1~4번 뒤 배포 요구사항 §3.4 재가동 절차를 해 표지 키를 넣고, 감시와 backend를 켠다. 그다음 표지 키를 지우고, 감시가 1분 안에 backend를 멈추고 `#dev`에 알리는지 본다.
 
-끝난 뒤 배포 요구사항 §3.4 재가동 절차를 한다(배포 요구사항 D1·D3 확인 뒤 문단과 같다).
+5번 뒤에 재가동 절차를 1번부터 다시 한다(배포 요구사항 D1·D3 확인 뒤 문단과 같다). 1~5번은 인증 코드를 한 통도 보내기 전에 하므로 두 번 모두 그 절차의 첫 배포 예외에 해당한다.
 
 **엔진.** Valkey를 쓴다. backend는 일반 명령과 Lua 스크립트(`EVAL`)만 쓰고, Redis 8에만 있는 명령은 찾지 못했다(코드 검색). 로컬 개발은 `redis:8.10.2`라 Valkey에서 돌려 본 적은 없다. 리허설 전 배포 확인이 그 시험이다. 다른 의견이 나오면 이 절을 다시 정한다(강석윤 님).
 
@@ -166,14 +166,24 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 
 - `/actuator/health`는 nginx가 넘기지 않는다. 배포 확인은 서버 안에서 backend 포트로 직접 부른다. N8의 `/v3/api-docs` `404` 확인과 같은 때다.
 - 루트 health는 DB·Redis를 포함해 Redis 장애 때 `503 DOWN`이다. 그래서 health로 backend를 자동 재시작하지 않는다. backend를 다시 시작해도 Redis는 돌아오지 않는다. liveness·readiness 하위 경로는 열지 않는다.
+- 배포 뒤 health가 실패해도 바로 직전 SHA로 되돌리지 않는다([ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md) §19). 먼저 Redis와 DB가 응답하는지 본다(Redis는 감시 작업과 같은 연결로 `PING`과 표지 키, DB는 RDS 상태). 둘 중 하나가 장애면 배포를 그대로 두고 그 장애부터 처리한다(Redis는 배포 요구사항 §3.4 재가동 절차). 직전 SHA도 같은 이유로 `503`이고, 되돌리면 backend만 다시 시작되기 때문이다. 둘 다 정상인데 실패하면 §19대로 직전 SHA로 되돌린다.
 - Compose 재시작 정책은 nginx와 backend에만 `unless-stopped`를 둔다(프로세스가 죽었을 때만). Redis는 Compose 밖(ElastiCache)이다.
+
+## 시드 실행
+
+시드(배포 요구사항 A3·A4, NSU-129)는 배포한 커밋에서 운영자가 만든 시드 jar를 SSH로 서버에 올리고, backend 서비스 설정의 일회성 컨테이너(`docker compose run`)로 돌린다. 그래서 backend와 같은 이미지, 환경 파일(RDS·ElastiCache·S3·`RECOMMENDATION_AI_BASE_URL`), 인스턴스 역할을 쓴다. 절차는 [배포 요구사항 "시연 서버에서 시드 jar 실행"](../../runbook/demo_deployment.md#시연-서버에서-시드-jar-실행)에 있다.
+
+- 시드 전용 이미지를 만들지 않는다. GHCR 이미지는 public이고([ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md) §0), 시드 jar에는 서버 jar에서 일부러 뺀 Mock 본인확인 제공자가 들어 있다.
+- CI 산출물로 받지 않는다. ADR-006의 CI를 바꿔야 하고, 시드는 리허설과 공개 전에 몇 번만 돈다.
+- 일회성 컨테이너는 backend와 같은 비밀값을 가진다. `--rm`으로 끝나면 지우고, 남은 것은 초기화 때 지운다("데이터가 남는 곳과 환경 종료").
+- 런타임 이미지의 `PATH`에 `java`가 있어야 한다. backend Dockerfile은 아직 없어(ADR-006 구현) NSU-151·152가 이 조건을 맞춘다.
 
 ## 비밀값
 
 - **둘 곳:** 모든 비밀값은 Parameter Store 표준 SecureString(AWS 관리 키 `aws/ssm`)의 `/nsu-demo/` 아래에 둔다(S3).
   - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰, OAuth 제공자를 켤 때의 client secret
   - 저장소, 문서, Slack, 로그, 이미지, Compose 파일에 두지 않는다.
-- **읽는 길:** backend를 띄울 때 EC2 인스턴스 역할로 `/nsu-demo/`를 읽어 메모리 파일 시스템(`/run`, tmpfs)에 환경 파일을 만들고, Compose가 그 파일을 읽는다.
+- **읽는 길:** backend를 띄울 때 EC2 인스턴스 역할로 `/nsu-demo/`를 읽어 메모리 파일 시스템(`/run`, tmpfs)에 환경 파일을 만들고, Compose가 그 파일을 읽는다. 이 파일은 backend 서비스(와 그 설정으로 띄우는 일회성 컨테이너)에만 준다. nginx는 받지 않는다.
   - tmpfs의 환경 파일은 디스크에 남지 않는다. 그러나 Docker는 컨테이너를 만들 때 환경 변수 값을 컨테이너 설정 파일(`/var/lib/docker/containers/<id>/config.v2.json`, EBS)에 저장한다. 그래서 비밀값은 컨테이너가 있는 동안 EBS에도 있고, 호스트의 root와 `docker inspect`로 보인다. 운영자 두 명만 호스트에 들어간다. EBS 스냅샷은 만들지 않는다("백업과 복구"). 초기화 때 지우는 순서는 "데이터가 남는 곳과 환경 종료"에 있다.
   - 인스턴스 역할은 이 접두어의 `ssm:GetParametersByPath`만 가진다. 값을 쓰는 것은 운영자다.
   - 값을 명령 인수에 넣지 않는다(배포 요구사항 §2.4 S2 조회와 같다).
@@ -212,7 +222,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 | Parameter Store `/nsu-demo/` | 비밀값 | `IDENTITY_NAME_ENCRYPTION_KEY`는 2-1단계, 나머지는 종료 때 |
 | S3 업로드 버킷 | 음원, 이용허락서, 등록증 | 3단계 |
 | AI 서버(김진솔 님 계정) | 등록한 곡의 데이터, 받은 음원 사본, 로그 | 3-1단계(방법과 실행자는 AI 담당과 정한다) |
-| EC2의 Docker 컨테이너(설정과 json-file 로그) | 환경 변수로 넣은 모든 비밀값(`IDENTITY_NAME_ENCRYPTION_KEY` 포함), 앱·nginx 로그 | 초기화 1단계에서는 `docker compose stop backend`로 backend만 멈춘다. nginx는 남겨 초기화 동안에도 `/privacy` 안내가 보이게 한다. 2-1단계 직전에 1-2단계의 창구 재확인을 한 뒤 `docker compose down`으로 컨테이너를 지운다. 이 명령이 컨테이너 설정의 비밀값과 Docker 로그(컨테이너 폴더 안의 json-file)를 함께 지운다. 그래서 4단계의 앱·nginx 로그는 여기서 지워진 것으로 적는다. 확인: `docker ps -a`에 컨테이너가 없다. 남은 디스크 블록은 4-2단계의 인스턴스·볼륨 삭제로 사라진다 |
+| EC2의 Docker 컨테이너(설정과 json-file 로그)와 `/run`의 환경 파일 | 환경 변수로 넣은 모든 비밀값(`IDENTITY_NAME_ENCRYPTION_KEY` 포함), 앱·nginx 로그 | 초기화 1단계에서는 `docker compose stop backend`로 backend만 멈춘다. nginx는 4-2단계까지 남겨 초기화 동안에도 `/privacy` 안내가 보이게 한다. nginx에는 비밀값이 없다("비밀값"). 2-1단계 직전에 1-2단계의 창구 재확인을 한 뒤 셋을 지운다. ① `docker compose rm -s -f backend`로 backend 컨테이너 ② `docker ps -a`로 찾은 일회성 컨테이너(시드 등) ③ `/run`의 환경 파일. 컨테이너를 지우면 그 설정의 비밀값과 Docker 로그(컨테이너 폴더 안의 json-file)가 함께 지워지므로, 4단계의 앱 로그는 여기서 지워진 것으로 적는다. 확인: `docker ps -a`에 nginx 말고 컨테이너가 없고, `/run`에 환경 파일이 없다. nginx 로그는 4단계에서 `docker compose up -d --no-deps --force-recreate nginx`로 컨테이너를 새로 만들어 지운다(`/privacy`는 잠깐 끊겼다 돌아온다). 이때는 DB·Redis와 환경 파일이 없으므로, Compose 파일은 backend의 환경 파일이 없어도 nginx만 다시 만들 수 있게 둔다(예: `env_file`의 `required: false`, NSU-151·152가 맞추고 리허설 전에 한 번 돌려 본다). 그 뒤의 nginx 로그와 남은 디스크 블록은 4-2단계의 인스턴스·볼륨 삭제로 사라진다 |
 | EC2의 업로드 임시 디렉터리, 셸 기록, 일회성 컨테이너 | 임시 파일, 명령 기록 | 4·4-1단계에서 직접 지운다(인스턴스 삭제를 기다리지 않는다). `compose run`으로 만든 일회성 컨테이너가 남았으면 `docker ps -a`로 찾아 지운다. 남은 디스크 블록은 4-2단계의 인스턴스·볼륨 삭제로 사라진다 |
 | EC2의 `/var/log/auth.log` | SSH 접속 기록 원본 | 4-2단계(인스턴스와 볼륨 삭제) |
 | CloudWatch Logs의 SSH 로그 그룹 | SSH 접속 기록 사본 | 1-1단계에서 사본 처리, 4-2단계에서 지운다 |

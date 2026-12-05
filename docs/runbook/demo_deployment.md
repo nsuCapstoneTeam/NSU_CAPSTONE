@@ -105,6 +105,52 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 
 A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. B의 곡(A4) 말고 계정·프로필·행사를 만드는 시드의 범위와 회차 수는 시드 설계에서 정한다.
 
+#### 시연 서버에서 시드 jar 실행
+
+A3·A4의 시드를 시연 서버([ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md#시드-실행))에서 돌리는 방법이다. backend와 같은 이미지·환경 파일·인스턴스 역할을 쓰는 일회성 컨테이너로 돌린다. NSU-151이 서버를 만든 뒤 12-11 리허설 전에 한 번 해 본다. 아직 실행해 보지 않았다.
+
+운영자 컴퓨터에서:
+
+1. 시연 서버에 배포한 이미지의 커밋을 확인한다(GHCR 태그 `sha-<커밋>`). 시드 jar는 이 커밋에서만 만든다(A3).
+2. 그 커밋을 따로 꺼내 시드 jar를 만든다. 작업 중인 폴더에서 만들면 다른 커밋의 코드가 섞일 수 있다.
+
+   ```bash
+   git fetch origin
+   git worktree add ../nsu-seed <커밋>
+   cd ../nsu-seed/backend && ./gradlew seedJar
+   # build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+   ```
+
+3. jar를 서버의 시드 폴더(예: `/opt/nsu-demo/seed`, 위치는 NSU-151이 정한다)에 SSH로 올린다(N7). 곡 시드(A4)면 MP3도 같은 폴더에 올린다.
+
+   ```bash
+   scp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar <운영자>@<서버>:/opt/nsu-demo/seed/
+   ```
+
+서버에서:
+
+4. 재가동 표지 키가 있는지 본다(§3.4 "Redis 재가동 절차"). RDS 수동 스냅샷을 만든다(ADR 02 "백업과 복구").
+5. backend 서비스 설정으로 일회성 컨테이너를 띄운다. `docker compose run`은 기본으로 터미널을 붙이고(`-T`를 쓰지 않는다), `--service-ports` 없이는 포트를 열지 않는다. 시드가 스스로 HTTP 포트·Flyway·예약 작업을 끈다([backend README](../../backend/README.md#mock-본인확인-시드-jar)).
+
+   ```bash
+   # 본인확인 시드(IdentitySeed): 이메일, 이름
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -jar /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+
+   # 곡 시드(DemoMusicSeed, A4): 이메일, 곡 제목, MP3 경로(/seed/<파일>.mp3)
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -Dloader.main=com.nsu.capstone.music.DemoMusicSeed \
+     -cp /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+     org.springframework.boot.loader.launch.PropertiesLauncher
+   ```
+
+   입력값은 터미널에 직접 넣는다. 본인확인 시드는 프롬프트를 띄우지만, 곡 시드는 프롬프트 없이 세 줄(이메일, 곡 제목, `/seed/<파일>.mp3`)을 차례로 읽는다. `-e`, `--env-file`, 명령 인수, 파일로 넘기지 않는다. 종료 코드는 backend README를 본다. 계정·행사 시드(NSU-129, ADR `demo_environment/03`)도 같은 방식으로 진입점만 바꿔 돌릴 수 있게 그 설계에서 정한다.
+6. 끝나면 시드 폴더를 비우고(`rm -f /opt/nsu-demo/seed/*`), `docker ps -a`에 남은 일회성 컨테이너가 없는지 본다. 운영자 컴퓨터에서는 원래 저장소 폴더로 돌아가 `git worktree remove ../nsu-seed`로 꺼낸 폴더를 지운다.
+
+조건: 런타임 이미지의 `PATH`에 `java`가 있어야 한다(ADR 02 "시드 실행"). 시드 JVM이 backend와 함께 t3.small(2GiB)에서 돌므로, 리허설 전 시범 실행 때 메모리 사용량을 함께 본다. 시드 jar를 이미지에 넣거나 GHCR에 올리지 않는다.
+
 ### 2.6 화면 빌드·배포
 
 | # | 요구 | 근거 | 설정 | 확인 | 결과 |

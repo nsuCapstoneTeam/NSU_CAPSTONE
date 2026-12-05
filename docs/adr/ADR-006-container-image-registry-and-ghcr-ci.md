@@ -18,7 +18,7 @@ NSU-150에서 강석윤 님이 이 ADR을 채택했다. 본문과 다른 점은 
 - Trivy는 **수정 버전이 있는** `HIGH`·`CRITICAL` 취약점만 막는다(`ignore-unfixed`). 수정 버전이 없는 취약점은 base image를 바꿔도 없어지지 않아 push가 계속 막히기 때문이다. `ignore-unfixed`를 켜면 수정 버전이 없는 취약점은 검사 결과에도 나오지 않는다. 수정 버전이 나오면 다음 빌드에서 결과에 나오고 막힌다(§18).
 - 시연 서버는 PostgreSQL과 Redis를 공식 이미지가 아니라 AWS 관리형(RDS, ElastiCache)으로 쓴다([ADR demo_environment/02](./demo_environment/02_aws_demo_infrastructure.md)). §11·§13·§14는 로컬 개발 Compose와 관리형을 쓰지 않는 환경에 적용한다.
 - 시연 서버의 AI 서버는 backend와 같은 서버의 Compose(§4·§14)가 아니라 AI 담당의 별도 AWS 계정에 둔다([ADR demo_environment/02](./demo_environment/02_aws_demo_infrastructure.md)). backend는 HTTPS 주소로 부른다.
-- 시연 서버의 배포 확인(§19의 Health Check)은 nginx로 노출하지 않고 서버 안에서 한다(같은 ADR "health와 재시작 기준").
+- 시연 서버의 배포 확인(§19의 Health Check)은 nginx로 노출하지 않고 서버 안에서 한다. 실패하면 직전 SHA로 되돌리기 전에 Redis·DB 장애인지 먼저 가르고, 장애면 되돌리지 않는다(같은 ADR "health와 재시작 기준").
 
 ---
 
