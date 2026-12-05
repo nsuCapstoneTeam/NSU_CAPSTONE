@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.sun.net.httpserver.HttpExchange;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -17,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -288,18 +291,31 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
 
     @Test
     void 재전송은_Retry_After만큼_기다린_뒤_원본을_다시_읽지_않고_같은_파일을_보낸다() {
-        ai.answer(429, Map.of("Retry-After", "1"), "{\"retryable\":true}");
-        ai.answer(201, ready());
-        ClaimedRevision claimed = claim();
-        long started = System.nanoTime();
+        AtomicLong refusedAt = new AtomicLong();
+        AtomicLong resentAt = new AtomicLong();
+        ai.answer(exchange -> {
+            refusedAt.set(System.nanoTime());
+            exchange.getResponseHeaders().add("Retry-After", "1");
+            respond(exchange, 429, "{\"retryable\":true}");
+        });
+        ai.answer(exchange -> {
+            resentAt.set(System.nanoTime());
+            respond(exchange, 201, ready());
+        });
 
-        run.process(claimed);
+        run.process(claim());
 
-        assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofSeconds(1));
+        assertThat(Duration.ofNanos(resentAt.get() - refusedAt.get())).isGreaterThanOrEqualTo(Duration.ofSeconds(1));
         assertThat(status()).isEqualTo("ACTIVE");
         assertThat(ai.requests).hasSize(2);
         assertThat(ai.requests.get(1).text()).contains("원본 음원");
         assertThat(store.readKeys).hasSize(1);
+    }
+
+    private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(UTF_8);
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
     }
 
     @ParameterizedTest
