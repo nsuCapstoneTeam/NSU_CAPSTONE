@@ -115,6 +115,61 @@ class DemoRoundSeedJarIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly("2027-06-26 12:00 ~ 2027-06-26 23:00 AVAILABLE");
     }
 
+    @Test
+    void EVENT_PARTNER_프로필과_정해진_값의_PRIVATE과_PUBLIC_행사를_하나씩_만든다() throws Exception {
+        SeedRun run = seedAt(SEED_NOW, ACCOUNTS, CONSENTS);
+
+        assertThat(run.exitCode()).as(run.output()).isZero();
+        assertPartnerProfile(run.id("eventPartnerId"));
+        assertEvent(run.id("privateEventId"), run.id("eventPartnerId"), "PRIVATE", "[시연] 비공개 캠퍼스 공연");
+        assertEvent(run.id("publicEventId"), run.id("eventPartnerId"), "PUBLIC", "[시연] 공개 캠퍼스 공연");
+        assertThat(count("SELECT count(*) FROM events WHERE event_partner_id = ?", run.id("eventPartnerId")))
+                .isEqualTo(2);
+    }
+
+    private void assertPartnerProfile(UUID partnerId) {
+        assertThat(jdbcTemplate.queryForMap("""
+                        SELECT name, organization, bio, array_to_string(event_types, ',') AS event_types,
+                            array_to_string(region_codes, ',') AS regions
+                        FROM event_partner_profiles WHERE user_id = ?
+                        """, partnerId))
+                .containsEntry("name", "시연 행사 담당자")
+                .containsEntry("organization", "시연 기획사(가상)")
+                .containsEntry("bio", "시연용 가상 계정입니다.")
+                .containsEntry("event_types", "CAMPUS_EVENT")
+                .containsEntry("regions", "11440");
+    }
+
+    private void assertEvent(UUID eventId, UUID partnerId, String visibility, String name) {
+        assertThat(jdbcTemplate.queryForMap("""
+                        SELECT event_partner_id, visibility, status, name, event_type,
+                            to_char(start_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS starts,
+                            to_char(end_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS ends,
+                            performance_minutes, venue, region_code, artist_type,
+                            array_to_string(genres, ',') AS genres, mood, tempo, vocal,
+                            budget_min, budget_max, expected_audience, description
+                        FROM events WHERE id = ?
+                        """, eventId))
+                .containsEntry("event_partner_id", partnerId)
+                .containsEntry("visibility", visibility)
+                .containsEntry("name", name)
+                .containsEntry("event_type", "CAMPUS_EVENT")
+                .containsEntry("starts", "2027-06-26 18:00")
+                .containsEntry("ends", "2027-06-26 20:00")
+                .containsEntry("performance_minutes", 30)
+                .containsEntry("venue", "시연 공연장(가상)")
+                .containsEntry("region_code", "11440")
+                .containsEntry("artist_type", null)
+                .containsEntry("genres", "POP,BALLAD")
+                .containsEntry("mood", null)
+                .containsEntry("tempo", null)
+                .containsEntry("vocal", null)
+                .containsEntry("budget_min", 300_000L)
+                .containsEntry("budget_max", 1_000_000L)
+                .containsEntry("expected_audience", 300)
+                .containsEntry("description", "시연용으로 만든 가상 행사입니다. 실제 섭외가 아닙니다.");
+    }
+
     private int count(String sql, Object... arguments) {
         return jdbcTemplate.queryForObject(sql, Integer.class, arguments);
     }

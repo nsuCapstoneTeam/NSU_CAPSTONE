@@ -5,6 +5,11 @@ import com.nsu.capstone.artist.profile.ArtistProfiles;
 import com.nsu.capstone.artist.profile.DemoArtistProfileSeed;
 import com.nsu.capstone.artist.schedule.ArtistSchedules;
 import com.nsu.capstone.artist.schedule.DemoArtistScheduleSeed;
+import com.nsu.capstone.event.application.EventRegistrationService;
+import com.nsu.capstone.event.domain.EventContent;
+import com.nsu.capstone.event.domain.EventType;
+import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.identity.application.SignupPersistenceService;
 import com.nsu.capstone.identity.application.UserIdGenerator;
 import com.nsu.capstone.identity.domain.User;
@@ -12,6 +17,8 @@ import com.nsu.capstone.identity.signup.SignupIdentityNormalizer;
 import com.nsu.capstone.identity.signup.SignupTermsConsent;
 import com.nsu.capstone.identity.verification.terms.RequiredTermsPolicy;
 import com.nsu.capstone.identity.verification.terms.TermVersion;
+import com.nsu.capstone.partner.profile.application.EventPartnerProfileService;
+import com.nsu.capstone.partner.profile.application.ProfileContent;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -19,6 +26,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -78,11 +86,16 @@ public final class DemoRoundSeed {
         UUID partner = createUser(context, accounts.partner(), User::createEventPartner, consent);
         createArtistProfile(context, artistA, "시연 아티스트 A");
         createArtistProfile(context, reserve, "시연 아티스트 A 예비");
+        savePartnerProfile(context, partner);
+        UUID privateEvent = registerEvent(context, partner, "[시연] 비공개 캠퍼스 공연", Visibility.PRIVATE);
+        UUID publicEvent = registerEvent(context, partner, "[시연] 공개 캠퍼스 공연", Visibility.PUBLIC);
         // 콘솔 로그와 섞이므로 키로 시작하는 줄을 따로 찍는다(ADR demo_environment/03 §7)
         System.out.println("artistAId=" + artistA);
         System.out.println("artistAReserveId=" + reserve);
         System.out.println("artistBId=" + artistB);
         System.out.println("eventPartnerId=" + partner);
+        System.out.println("privateEventId=" + privateEvent);
+        System.out.println("publicEventId=" + publicEvent);
         return 0;
     }
 
@@ -99,6 +112,44 @@ public final class DemoRoundSeed {
     private static void createArtistProfile(ApplicationContext context, UUID artistId, String name) {
         DemoArtistProfileSeed.save(context.getBean(ArtistProfiles.class), artistId, name, REGION);
         DemoArtistScheduleSeed.addAvailable(context.getBean(ArtistSchedules.class), artistId, EVENT_DATE);
+    }
+
+    private static void savePartnerProfile(ApplicationContext context, UUID partnerId) {
+        context.getBean(EventPartnerProfileService.class)
+                .save(
+                        partnerId,
+                        new ProfileContent(
+                                "시연 행사 담당자",
+                                "시연 기획사(가상)",
+                                "시연용 가상 계정입니다.",
+                                List.of(EventType.CAMPUS_EVENT.name()),
+                                List.of(REGION)));
+    }
+
+    /** 두 행사는 이름과 공개 범위만 다르다(ADR demo_environment/03 §6). 멱등 키는 실행마다, 행사마다 새로 만든다(§5). */
+    private static UUID registerEvent(ApplicationContext context, UUID partnerId, String name, Visibility visibility) {
+        EventContent content = new EventContent(
+                name,
+                EventType.CAMPUS_EVENT,
+                EVENT_DATE.atTime(LocalTime.of(18, 0)),
+                EVENT_DATE.atTime(LocalTime.of(20, 0)),
+                30,
+                "시연 공연장(가상)",
+                REGION,
+                null,
+                List.of(Genre.POP, Genre.BALLAD),
+                null,
+                null,
+                null,
+                300_000,
+                1_000_000,
+                300,
+                "시연용으로 만든 가상 행사입니다. 실제 섭외가 아닙니다.",
+                visibility,
+                null);
+        return context.getBean(EventRegistrationService.class)
+                .register(partnerId, UUID.randomUUID(), content)
+                .getId();
     }
 
     private static String line(BufferedReader lines) {
