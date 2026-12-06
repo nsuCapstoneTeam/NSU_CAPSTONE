@@ -23,6 +23,7 @@ import {
   uncheckedTerms,
 } from '../signup-rules.js';
 import { SIGNUP_TERMS } from '../signup-terms.js';
+import TermBody from '../components/term-body.jsx';
 import './sign-up-pages.css';
 import './sign-up-design.css';
 import './sign-up-flow.css';
@@ -401,6 +402,15 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
                       </details>
                     </div>
                   ))}
+                  {/* 처리방침은 새 탭으로 열어 입력값을 잃지 않게 (ADR demo_environment/00 §1·§2, NSU-212) */}
+                  <a
+                    className="signup-privacy-link"
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    개인정보 처리방침 보기 (새 탭)
+                  </a>
                 </div>
 
                 {/* 인증 시작 버튼 ↔ 진행 중이면 '바꾸기' */}
@@ -588,52 +598,5 @@ function MethodPicker({ value, onChange }) {
         </label>
       ))}
     </fieldset>
-  );
-}
-
-// 약관 본문 (signup-terms.js의 body 블록: 문단, 번호 목록, 점 목록, 표)
-function TermBody({ body }) {
-  return (
-    <div className="signup-term-body">
-      {body.map((block, index) => {
-        if (block.type === 'ol' || block.type === 'ul') {
-          const List = block.type;
-          return (
-            <List key={index}>
-              {block.items.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </List>
-          );
-        }
-        if (block.type === 'table') {
-          return (
-            <div key={index} className="signup-term-table">
-              <table>
-                <thead>
-                  <tr>
-                    {block.head.map((cell) => (
-                      <th key={cell} scope="col">
-                        {cell}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {block.rows.map((row) => (
-                    <tr key={row[0]}>
-                      {row.map((cell, i) => (
-                        <td key={i}>{cell}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        }
-        return <p key={index}>{block.text}</p>;
-      })}
-    </div>
   );
 }

@@ -352,6 +352,14 @@
   opacity: 0.7;
 }
 
+/* 처리방침 링크 (NSU-212) */
+.signup-privacy-link {
+  width: fit-content;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 /* 약관 내용 보기 */
 .signup-terms {
   margin: -4px 0 4px 26px;

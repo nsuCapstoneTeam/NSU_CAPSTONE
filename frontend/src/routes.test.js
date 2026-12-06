@@ -39,3 +39,9 @@ test('탭 제목', () => {
   assert.equal(titleOf('events'), '행사 찾기 · CLAP SOUND');
   assert.equal(titleOf('home'), 'CLAP SOUND');
 });
+
+test('개인정보 처리방침은 /privacy이고 탭 제목이 정해져 있다 (ADR demo_environment/00 §2)', () => {
+  assert.equal(pageOf('/privacy'), 'privacy');
+  assert.equal(pageOf('/privacy', { onLoad: true }), 'privacy');
+  assert.equal(titleOf('privacy'), '개인정보 처리방침 · CLAP SOUND');
+});

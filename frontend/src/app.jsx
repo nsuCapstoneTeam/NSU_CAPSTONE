@@ -14,6 +14,7 @@ import Icon from './components/common/icon.jsx';
 import MainNav from './components/common/main-nav.jsx';
 import PageLoading from './components/common/page-loading.jsx';
 import PageLoadBoundary from './components/common/page-load-boundary.jsx';
+import DemoBanner from './components/common/demo-banner.jsx';
 import Home from './features/home/home-page.jsx';
 import SignUpComplete from './features/auth/pages/sign-up-complete-page.jsx';
 import { STATUS_VALUES as SCHEDULE_STATUSES } from './features/my-page/availability.js';
@@ -54,6 +55,7 @@ const SignupRoleSelect = lazy(() => import('./features/auth/components/signup-ro
 const ArtistSignUp = lazy(() => import('./features/auth/pages/artist-sign-up-page.jsx'));
 const OrganizerSignUp = lazy(() => import('./features/auth/pages/organizer-sign-up-page.jsx'));
 const AuthRequired = lazy(() => import('./features/auth/pages/auth-required-page.jsx'));
+const PrivacyPage = lazy(() => import('./features/auth/pages/privacy-page.jsx'));
 
 // 주 메뉴 [화면 key, 이름]
 const NAV_ITEMS = [
@@ -266,6 +268,8 @@ export default function App() {
       >
         본문으로 이동
       </a>
+      {/* 시연 환경 배너 (NSU-212): 로그인 화면을 포함한 모든 화면에 늘 보임 */}
+      <DemoBanner />
       {/* 로그인 화면은 사진 배경을 화면 맨 위까지 채우기 위해 상단 메뉴·체험판 안내를 숨김 */}
       {!isLoginScreen && (
         <>
@@ -493,6 +497,8 @@ export default function App() {
             )}{' '}
             {/* 행사 찾기 (NSU-116): 공개 행사를 지역별로 보기. 지금은 누구나 볼 수 있음 (로그인 필요 여부는 팀 확정 필요) */}
             {page === 'events' && <EventSearch notify={setNotice} />}{' '}
+            {/* 개인정보 처리방침 (NSU-212): 로그인 없이 누구나 봄 */}
+            {page === 'privacy' && <PrivacyPage />}{' '}
             {page === 'board' && (
               <Board
                 posts={posts}
@@ -522,7 +528,10 @@ export default function App() {
           <span>
             졸업 작품 MVP · 결제·정산 미제공
             <br />
-            데이터는 이 브라우저에만 저장됩니다.
+            {/* 서버 모드는 가입 정보 등이 시연 서버에 저장되므로 처리방침과 맞게 (ADR demo_environment/00 §2) */}
+            {AUTH_API_MODE === 'server'
+              ? '가입 정보처럼 서버에 연결한 내용은 시연 서버에 저장되고, 나머지 화면의 내용은 이 브라우저에만 저장됩니다.'
+              : '데이터는 이 브라우저에만 저장됩니다.'}
           </span>
         </div>
       </footer>

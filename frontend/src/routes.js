@@ -17,6 +17,8 @@ export const ROUTES = {
   'artist-signup': '/signup/artist',
   'organizer-signup': '/signup/organizer',
   'signup-complete': '/signup/complete',
+  // 개인정보 처리방침 (NSU-212): 로그인 없이 열림. 시연 배너와 가입 화면이 새 탭으로 엶
+  privacy: '/privacy',
 };
 
 // 브라우저 탭·방문 기록에 보일 화면 이름
@@ -32,6 +34,7 @@ const TITLES = {
   'artist-signup': '아티스트 회원가입',
   'organizer-signup': '행사 관계자 회원가입',
   'signup-complete': '가입 완료',
+  privacy: '개인정보 처리방침',
 };
 
 // 주소를 직접 열거나 새로고침했을 때 바로 보여 주지 않는 화면 (가입 직후에만 의미가 있음) → 홈으로
