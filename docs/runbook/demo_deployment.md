@@ -130,8 +130,8 @@ A3·A4의 시드를 시연 서버([ADR demo_environment/02](../adr/demo_environm
 4. RDS 수동 스냅샷을 만든다(ADR 02 "백업과 복구"). 서버의 인스턴스 역할에는 RDS 권한이 없으므로 운영자 컴퓨터에서 `aws sso login` 뒤에 한다.
 
    ```bash
-   aws rds create-db-snapshot --db-instance-identifier <인스턴스> --db-snapshot-identifier pre-seed-20261210
-   aws rds wait db-snapshot-available --db-snapshot-identifier pre-seed-20261210
+   aws rds create-db-snapshot --db-instance-identifier <인스턴스> --db-snapshot-identifier pre-seed-<날짜>-<회차>
+   aws rds wait db-snapshot-available --db-snapshot-identifier pre-seed-<날짜>-<회차>
    ```
 
 서버에서:
