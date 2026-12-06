@@ -4,6 +4,7 @@ import VerifiedBadge from '../../my-page/components/verified-badge.jsx';
 import { describeVerifications } from '../../my-page/verification-badge.js';
 import {
   availabilityNote,
+  cardTags,
   conditionNames,
   orderedReasons,
   similarityText,
@@ -19,6 +20,7 @@ export default function RecommendationCard({ item, expanded, onToggle }) {
   const reasons = orderedReasons(item.matching?.reasons);
   const conditions = conditionNames(item.eligibility?.passedConditions);
   const trust = trustSummary(item.trustProfile);
+  const tags = cardTags(item);
   const badge = describeVerifications(item.trustProfile?.verifications ?? []);
   const name = item.artist?.name || '이름 없는 아티스트';
 
@@ -48,6 +50,21 @@ export default function RecommendationCard({ item, expanded, onToggle }) {
             />
             {item.isNewArtist && <span className="rec-new">신규</span>}
           </p>
+          {tags.length > 0 && (
+            <ul
+              className="rec-tags"
+              aria-label="신뢰 정보 요약"
+            >
+              {tags.map((tag) => (
+                <li
+                  key={tag.text}
+                  className={tag.tone === 'risk' ? 'is-risk' : undefined}
+                >
+                  {tag.text}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         {similarity !== null && (
           <p className="rec-similarity">

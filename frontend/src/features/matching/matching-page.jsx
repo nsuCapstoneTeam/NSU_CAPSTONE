@@ -6,9 +6,9 @@ import RecommendationList from './components/recommendation-list.jsx';
 import {
   AXES,
   EMPTY_SELECTION,
+  describeSelection,
   hasCondition,
   isReady,
-  selectionLabels,
   toggleChoice,
 } from './music-conditions.js';
 import { useInstantRecommendation } from './use-instant-recommendation.js';
@@ -100,11 +100,18 @@ export default function Matching({ search, setSearch }) {
                   </div>
                 </fieldset>
               ))}
-              {!canSearch && (
-                <p className="field-note">
-                  하나 이상 골라 주세요. 행사 종류 &apos;기타&apos;만으로는 검색할 수 없어요.
+              {/* 고른 단어를 한 문장으로 (화면 표시 전용, 서버에는 코드만 보냄) */}
+              <div
+                className={`instant-sentence${canSearch ? '' : ' is-empty'}`}
+                aria-live="polite"
+              >
+                <span>찾는 음악</span>
+                <p>
+                  {canSearch
+                    ? describeSelection(selection)
+                    : '조건을 하나 이상 고르면 여기에 한 문장으로 보여 드려요. 행사 종류 \'기타\'만으로는 검색할 수 없어요.'}
                 </p>
-              )}
+              </div>
               <button
                 className="primary full"
                 type="submit"
@@ -192,14 +199,7 @@ export default function Matching({ search, setSearch }) {
                       <strong>추천 곡 {results.recommendations.length}곡</strong>
                       <span>음악 유사도 순</span>
                     </p>
-                    <ul
-                      className="instant-chosen"
-                      aria-label="검색한 조건"
-                    >
-                      {selectionLabels(search.selection ?? EMPTY_SELECTION).map((name) => (
-                        <li key={name}>{name}</li>
-                      ))}
-                    </ul>
+                    <p className="instant-searched">{describeSelection(search.selection ?? EMPTY_SELECTION)}</p>
                   </div>
                   <p className="instant-scope">행사 일정·지역·예산은 확인하지 않은 결과예요.</p>
                 </div>

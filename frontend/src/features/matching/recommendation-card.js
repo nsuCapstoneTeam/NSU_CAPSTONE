@@ -84,3 +84,21 @@ export function trustSummary(profile) {
   });
   return { reliability: reliabilityText, activity: activityText, risks };
 }
+
+// 카드를 접어 두었을 때 유사도 옆에 보일 짧은 태그. 응답에 실제로 있는 값만 쓴다(AI-MATCH-054 임의 평가 금지)
+// 곡의 장르·빠르기는 응답에 없다(계약 §2.1은 music.title뿐, §2.2 details는 아직 미정). details가 정해지면 여기에 더한다
+// 반환: [{ text, tone: 'plain' | 'risk' }]
+export function cardTags(item) {
+  const tags = [];
+  const reliability = item?.trustProfile?.reliability;
+  if (reliability?.confidenceLevel && reliability.confidenceLevel !== 'LOW' && Number.isFinite(reliability.ratePercent)) {
+    tags.push({ text: `이행률 ${reliability.ratePercent}%`, tone: 'plain' });
+  } else if (item?.trustProfile) {
+    tags.push({ text: '공연 기록 적음', tone: 'plain' });
+  }
+  const last = monthText(item?.trustProfile?.activityFreshness?.lastPerformedMonth);
+  if (last) tags.push({ text: `최근 공연 ${last}`, tone: 'plain' });
+  const risks = (item?.trustProfile?.riskSignals ?? []).length;
+  if (risks > 0) tags.push({ text: `주의할 기록 ${risks}건`, tone: 'risk' });
+  return tags;
+}

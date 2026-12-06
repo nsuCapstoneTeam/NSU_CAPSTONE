@@ -27,6 +27,7 @@
 }
 .instant-hint {
   margin: -2px 0 8px;
+  word-break: keep-all;
   color: var(--muted);
   font-size: 12px;
 }
@@ -70,6 +71,36 @@
   font-size: 12px;
   color: var(--muted);
 }
+/* 찾는 음악: 고른 단어를 이은 한 문장 */
+.instant-sentence {
+  padding: 14px 16px;
+  border: 1px solid var(--blue);
+  border-radius: 14px;
+  background: var(--tint);
+}
+.instant-sentence span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+.instant-sentence p {
+  margin: 0;
+  word-break: keep-all;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.instant-sentence.is-empty {
+  border-color: var(--line);
+  background: var(--soft);
+}
+.instant-sentence.is-empty p {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
 .instant-form .primary:disabled {
   cursor: not-allowed;
   opacity: 0.6;
@@ -101,21 +132,12 @@
 .instant-scope {
   margin: 0;
 }
-.instant-chosen {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.instant-searched {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.instant-chosen li {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--tint);
-  color: var(--blue);
-  font-size: 12px;
+  word-break: keep-all;
+  font-size: 15px;
   font-weight: 700;
+  line-height: 1.5;
 }
 .instant-changed,
 .instant-failure,
@@ -211,6 +233,26 @@
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+.rec-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rec-tags li {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rec-tags li.is-risk {
+  border-color: #c93643;
+  color: #c93643;
 }
 .rec-new {
   padding: 2px 8px;

@@ -6,8 +6,8 @@ import {
   AXES,
   EMPTY_SELECTION,
   choiceLabel,
+  describeSelection,
   hasCondition,
-  selectionLabels,
   toRequestBody,
   toggleChoice,
 } from './music-conditions.js';
@@ -107,11 +107,48 @@ describe('화면 이름', () => {
   it('보컬은 곡의 목소리 이름이다', () => {
     assert.equal(choiceLabel('vocal', 'FEMALE_VOCALS'), '여성 보컬');
   });
-  it('고른 조건을 축 순서로 보인다', () => {
-    assert.deepEqual(selectionLabels(pick(['mood', 'ENERGETIC'], ['genres', 'ROCK'], ['eventType', 'WEDDING'])), [
-      '결혼식',
-      '록',
-      '신나는',
-    ]);
+});
+
+describe('고른 조건을 한 문장으로', () => {
+  const sentence = (...steps) =>
+    describeSelection(steps.reduce((sel, [key, code]) => toggleChoice(sel, key, code), EMPTY_SELECTION));
+
+  it('다섯 축을 모두 고르면 한 문장으로 잇는다', () => {
+    assert.equal(
+      sentence(['eventType', 'UNIVERSITY_FESTIVAL'], ['genres', 'ROCK'], ['genres', 'POP'], ['mood', 'ENERGETIC'], [
+        'tempo',
+        'FAST',
+      ], ['vocal', 'FEMALE_VOCALS']),
+      '대학 축제에 어울리는, 여성 보컬의 신나고 빠른 팝 또는 록 음악을 찾고 있어요.',
+    );
+  });
+  it('연주곡은 "음악" 대신 "연주곡"이고, 장르 3개는 쉼표와 "또는"으로 잇는다', () => {
+    assert.equal(
+      sentence(['genres', 'JAZZ'], ['genres', 'CLASSICAL'], ['genres', 'ACOUSTIC'], ['vocal', 'INSTRUMENTAL'], [
+        'mood',
+        'CALM',
+      ]),
+      '차분한 재즈, 어쿠스틱 또는 클래식 연주곡을 찾고 있어요.',
+    );
+  });
+  it('하나만 골라도 문장이 된다', () => {
+    assert.equal(sentence(['eventType', 'WEDDING']), '결혼식에 어울리는 음악을 찾고 있어요.');
+    assert.equal(sentence(['tempo', 'SLOW']), '느린 음악을 찾고 있어요.');
+    assert.equal(sentence(['vocal', 'WITH_VOCALS']), '보컬이 있는 음악을 찾고 있어요.');
+  });
+  it('기타는 문장에서 빠지고, 기타만 골랐으면 빈 글자', () => {
+    assert.equal(sentence(['eventType', 'OTHER']), '');
+    assert.equal(sentence(['eventType', 'OTHER'], ['mood', 'ROMANTIC']), '로맨틱한 음악을 찾고 있어요.');
+    assert.equal(sentence(), '');
+  });
+  it('모든 선택지에 문장용 이름이 있고, 문장에 가운뎃점이 없다', () => {
+    for (const axis of AXES) {
+      for (const [code] of axis.options) {
+        if (code === 'OTHER') continue;
+        const text = sentence([axis.key, code]);
+        assert.ok(text && !text.includes('undefined'), `${axis.key} ${code}: ${text}`);
+        assert.ok(!text.includes('·'), text);
+      }
+    }
   });
 });

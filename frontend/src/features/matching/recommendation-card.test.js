@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   CONDITION_NAMES,
   availabilityNote,
+  cardTags,
   conditionNames,
   orderedReasons,
   similarityText,
@@ -97,5 +98,35 @@ describe('신뢰 정보 요약 (계약 01 §4)', () => {
   });
   it('Trust Profile이 없어도 깨지지 않는다', () => {
     assert.equal(typeof trustSummary(undefined).reliability, 'string');
+  });
+});
+
+describe('접힌 카드의 짧은 태그', () => {
+  it('응답에 있는 신뢰 정보만 태그로 보인다', () => {
+    const tags = cardTags({
+      trustProfile: {
+        reliability: { confidenceLevel: 'HIGH', observationCount: 12, ratePercent: 92 },
+        activityFreshness: { lastPerformedMonth: '2026-10', completedCountLast12Months: 4 },
+        riskSignals: [{ type: 'RECENT_NO_SHOW', count: 1 }],
+      },
+    });
+    assert.deepEqual(tags, [
+      { text: '이행률 92%', tone: 'plain' },
+      { text: '최근 공연 2026년 10월', tone: 'plain' },
+      { text: '주의할 기록 1건', tone: 'risk' },
+    ]);
+  });
+  it('관측이 적으면 이행률 숫자 대신 "공연 기록 적음", 공연이 없으면 최근 공연 태그가 없다', () => {
+    const tags = cardTags({
+      trustProfile: {
+        reliability: { confidenceLevel: 'LOW', observationCount: 1, ratePercent: null },
+        activityFreshness: { lastPerformedMonth: null, completedCountLast12Months: 0 },
+        riskSignals: [],
+      },
+    });
+    assert.deepEqual(tags, [{ text: '공연 기록 적음', tone: 'plain' }]);
+  });
+  it('곡의 장르·빠르기처럼 응답에 없는 값은 만들지 않는다', () => {
+    assert.deepEqual(cardTags({ music: { title: 'x' } }), []);
   });
 });

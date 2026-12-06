@@ -92,8 +92,56 @@ export function choiceLabel(key, code) {
   return axisOf(key)?.options.find(([value]) => value === code)?.[1] ?? null;
 }
 
-// 고른 조건을 화면에 보일 이름 목록으로 (축 순서, 장르는 표 순서). 예: ['대학 축제', '록', '팝·대중가요', '신나는']
-export function selectionLabels(selection, notReady = NOT_READY) {
+// 고른 조건을 한국어 한 문장으로 (화면 표시 전용, 서버에는 코드만 보낸다)
+// 문장에서는 가운뎃점이 이어지지 않게 짧은 이름을 쓴다 (DESIGN.md: 한 줄에 가운뎃점은 하나까지)
+const SENTENCE_EVENT = {
+  UNIVERSITY_FESTIVAL: '대학 축제',
+  CAMPUS_EVENT: '동아리나 학과 행사',
+  LOCAL_FESTIVAL: '지역 축제',
+  CORPORATE_EVENT: '기업 행사',
+  CONCERT: '콘서트',
+  SMALL_VENUE: '카페 공연',
+  WEDDING: '결혼식',
+};
+const SENTENCE_GENRE = {
+  POP: '팝',
+  BALLAD: '발라드',
+  ROCK: '록',
+  HIPHOP: '힙합',
+  RNB_SOUL: 'R&B',
+  JAZZ: '재즈',
+  ELECTRONIC: 'EDM',
+  ACOUSTIC: '어쿠스틱',
+  CLASSICAL: '클래식',
+  TROT: '트로트',
+};
+// 분위기: [뒤에 템포가 올 때, 홀로 쓸 때]
+const SENTENCE_MOOD = {
+  ENERGETIC: ['신나고', '신나는'],
+  CHEERFUL: ['밝고', '밝은'],
+  EMOTIONAL: ['감성적이고', '감성적인'],
+  CALM: ['차분하고', '차분한'],
+  ROMANTIC: ['로맨틱하고', '로맨틱한'],
+  GRAND: ['웅장하고', '웅장한'],
+};
+const SENTENCE_TEMPO = { SLOW: '느린', MEDIUM: '보통 빠르기의', FAST: '빠른' };
+const SENTENCE_VOCAL = { WITH_VOCALS: '보컬이 있는', MALE_VOCALS: '남성 보컬의', FEMALE_VOCALS: '여성 보컬의' };
+
+// 예: '대학 축제에 어울리는, 여성 보컬의 신나고 빠른 팝 또는 록 음악을 찾고 있어요.'
+// 고른 것이 없으면(또는 '기타'만) 빈 글자
+export function describeSelection(selection, notReady = NOT_READY) {
+  if (!hasCondition(selection, notReady)) return '';
   const body = toRequestBody(selection, notReady);
-  return AXES.flatMap((axis) => [body[axis.key] ?? []].flat().map((code) => choiceLabel(axis.key, code)));
+  const event = SENTENCE_EVENT[body.eventType];
+  const vocal = SENTENCE_VOCAL[body.vocal];
+  const mood = SENTENCE_MOOD[body.mood];
+  const tempo = SENTENCE_TEMPO[body.tempo];
+  const genres = (body.genres ?? []).map((code) => SENTENCE_GENRE[code]);
+  const genreText =
+    genres.length <= 1 ? (genres[0] ?? '') : `${genres.slice(0, -1).join(', ')} 또는 ${genres.at(-1)}`;
+  const feel = mood && tempo ? `${mood[0]} ${tempo}` : (mood?.[1] ?? tempo ?? '');
+  const noun = body.vocal === 'INSTRUMENTAL' ? '연주곡' : '음악';
+  const lead = event ? `${event}에 어울리는${vocal ? ',' : ''}` : '';
+  const words = [lead, vocal, feel, genreText, noun].filter(Boolean);
+  return `${words.join(' ')}을 찾고 있어요.`;
 }
