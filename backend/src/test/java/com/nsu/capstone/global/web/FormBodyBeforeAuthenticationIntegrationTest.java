@@ -6,15 +6,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
 import com.nsu.capstone.event.EventIntegrationTestBase;
-import com.nsu.capstone.global.logging.LogCapture;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -22,12 +18,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -53,10 +47,6 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static final Duration COMPLETION_LINE_TIMEOUT = Duration.ofSeconds(10);
-
-    private static final String REQUEST_ID_FILTER = "com.nsu.capstone.global.logging.RequestIdFilter";
-
     @LocalServerPort
     int port;
 
@@ -65,17 +55,14 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
 
     private Level originalFilterLevel;
 
-    /** 400 미만의 완료 줄은 DEBUG다. 성공 응답도 완료 줄 수로 로그가 다 모였는지 알 수 있게 이 로거만 DEBUG로 둔다. */
     @BeforeEach
     void showSuccessCompletionLines() {
-        Logger filterLogger = (Logger) LoggerFactory.getLogger(REQUEST_ID_FILTER);
-        originalFilterLevel = filterLogger.getLevel();
-        filterLogger.setLevel(Level.DEBUG);
+        originalFilterLevel = ObservedExchange.showSuccessCompletionLines();
     }
 
     @AfterEach
     void restoreFilterLevel() {
-        ((Logger) LoggerFactory.getLogger(REQUEST_ID_FILTER)).setLevel(originalFilterLevel);
+        ObservedExchange.restoreCompletionLines(originalFilterLevel);
     }
 
     /** 기준 1: 인증 전에는 폼 본문을 해석하지 않으므로 경로와 메서드에 관계없이 401이고 ERROR가 없다. */
@@ -83,7 +70,8 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
     void 토큰_없이_잘못_인코딩한_폼을_보내면_보호_경로_없는_경로_공개_경로_모두_401이다() throws Exception {
         for (String method : WRITE_METHODS) {
             for (String path : List.of(PARTNER_PROFILE, "/api/v1/no-such-route", LOGIN)) {
-                Observed observed = observe(RawSocket.request(method, path).body(FORM, bytes("a=%zz")));
+                ObservedExchange observed =
+                        observe(RawSocket.request(method, path).body(FORM, bytes("a=%zz")));
 
                 assertUnauthenticated(observed, method + " " + path);
             }
@@ -130,7 +118,7 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
                                 .body(FORM, bytes("a=%zz")));
 
         for (Map.Entry<String, RawSocket.Request> entry : requests.entrySet()) {
-            Observed observed = observe(entry.getValue());
+            ObservedExchange observed = observe(entry.getValue());
 
             assertThat(observed.response().status()).as(entry.getKey()).isEqualTo(415);
             assertThat(observed.response().header("Content-Type")).startsWith("application/problem+json");
@@ -145,10 +133,10 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
         User badlyEncoded = newArtistWithProfile("artist@example.com");
         User oversized = newArtistWithProfile("artist-chunked@example.com");
 
-        Observed first = observe(RawSocket.request("DELETE", ARTIST_PROFILE)
+        ObservedExchange first = observe(RawSocket.request("DELETE", ARTIST_PROFILE)
                 .header("Authorization", bearer(badlyEncoded))
                 .body(FORM, bytes("a=%zz")));
-        Observed second = observe(RawSocket.request("DELETE", ARTIST_PROFILE)
+        ObservedExchange second = observe(RawSocket.request("DELETE", ARTIST_PROFILE)
                 .header("Authorization", bearer(oversized))
                 .body(FORM, formOfSize(LIMIT + 1))
                 .chunked());
@@ -166,7 +154,7 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
     void 역할이_다른_토큰으로_깨진_폼을_보내면_403이다() throws Exception {
         User artist = newUser(UserRole.ARTIST, "artist@example.com");
 
-        Observed observed = observe(RawSocket.request("PUT", PARTNER_PROFILE)
+        ObservedExchange observed = observe(RawSocket.request("PUT", PARTNER_PROFILE)
                 .header("Authorization", bearer(artist))
                 .body(FORM, bytes("a=%zz")));
 
@@ -190,7 +178,7 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
     @Test
     void 공개_포트의_관리자_경로에_잘못_인코딩한_폼을_보내면_본문_없는_404다() throws Exception {
         for (String method : WRITE_METHODS) {
-            Observed observed = observe(RawSocket.request(method, PUBLIC_PORT_ADMIN_PATH)
+            ObservedExchange observed = observe(RawSocket.request(method, PUBLIC_PORT_ADMIN_PATH)
                     .header("Authorization", "Bearer not-an-admin-key")
                     .body(FORM, bytes("a=%zz")));
 
@@ -220,7 +208,7 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
                 "SELECT count(*) FROM artist_profiles WHERE user_id = ?", Long.class, user.getId());
     }
 
-    private void assertUnauthenticated(Observed observed, String label) throws IOException {
+    private void assertUnauthenticated(ObservedExchange observed, String label) throws IOException {
         assertThat(observed.response().status()).as(label).isEqualTo(401);
         assertThat(JSON.readTree(observed.response().body()).path("code").asString())
                 .as(label)
@@ -232,50 +220,14 @@ class FormBodyBeforeAuthenticationIntegrationTest extends EventIntegrationTestBa
                 .isEqualTo("INFO");
     }
 
-    /** ERROR·WARN 줄이 없고, 응답과 로그에 폼 본문의 값이 없다. 실패 메시지에는 줄의 내용이 아니라 로거 이름만 싣는다. */
-    private static void assertQuiet(Observed observed, String label) {
-        assertThat(observed.events().stream()
-                        .filter(event -> List.of("WARN", "ERROR")
-                                .contains(event.path("level").asString("")))
-                        .map(event -> event.path("logger_name").asString("(로거 이름 없음)")))
-                .as(label + " WARN·ERROR 줄의 로거")
-                .isEmpty();
-        assertThat(observed.response().bodyText()).as(label + " 응답 본문").doesNotContain("%zz");
-        assertThat(observed.events().stream()
-                        .map(event -> event.path("message").asString("")
-                                + event.path("stack_trace").asString(""))
-                        .filter(text -> text.contains("%zz"))
-                        .count())
-                .as(label + " 폼 값이 든 줄 수")
-                .isZero();
+    /** ERROR·WARN 줄이 없고, 응답과 로그에 폼 본문의 값이 없다. */
+    private static void assertQuiet(ObservedExchange observed, String label) {
+        observed.assertNoWarnOrError(label);
+        observed.assertNoValue("%zz", label);
     }
 
-    /** 요청 하나를 보내고 완료 줄이 남을 때까지 기다린 뒤 그 동안의 로그를 함께 돌려준다. 고정 sleep은 쓰지 않는다. */
-    private Observed observe(RawSocket.Request request) throws Exception {
-        try (LogCapture capture = LogCapture.start(environment)) {
-            RawSocket.Response response = RawSocket.send(port, request);
-            awaitCompletionLine(capture);
-            return new Observed(
-                    response,
-                    capture.lines().stream().map(line -> JSON.readTree(line)).toList());
-        }
-    }
-
-    private static void awaitCompletionLine(LogCapture capture) throws InterruptedException {
-        Instant deadline = Instant.now().plus(COMPLETION_LINE_TIMEOUT);
-        while (capture.lines().stream().noneMatch(line -> line.contains("요청 처리 완료"))
-                && Instant.now().isBefore(deadline)) {
-            Thread.sleep(20);
-        }
-    }
-
-    private record Observed(RawSocket.Response response, List<JsonNode> events) {
-
-        List<JsonNode> completionLines() {
-            return events.stream()
-                    .filter(event -> event.path("message").asString("").contains("요청 처리 완료"))
-                    .toList();
-        }
+    private ObservedExchange observe(RawSocket.Request request) throws Exception {
+        return ObservedExchange.observe(environment, () -> RawSocket.send(port, request));
     }
 
     private static byte[] bytes(String text) {
