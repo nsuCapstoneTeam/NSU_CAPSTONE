@@ -217,7 +217,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(38);
+        assertThat(otherApis).hasSize(41);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -258,6 +258,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/me/music")) {
             return "곡";
+        }
+        if (path.startsWith("/api/v1/me/ai-recommendation")) {
+            return "AI 추천 설정";
         }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
@@ -323,8 +326,11 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/instant-recommendations | 200 | InstantRecommendationResponse
         post   | /api/v1/me/music | 201 | MusicView
         put    | /api/v1/me/music/{musicId}/copyright-registration | 200 | MusicView
+        get    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
+        put    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
+        delete | /api/v1/me/ai-recommendation           | 204 | ''
         """)
-    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -402,6 +408,9 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/instant-recommendations
         post   | /api/v1/me/music
         put    | /api/v1/me/music/{musicId}/copyright-registration
+        get    | /api/v1/me/ai-recommendation
+        put    | /api/v1/me/ai-recommendation
+        delete | /api/v1/me/ai-recommendation
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -448,9 +457,12 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/instant-recommendations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;415=ProblemDetail;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
         post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED,MUSIC_AUDIO_REJECTED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
         put    | /api/v1/me/music/{musicId}/copyright-registration | 400=INVALID_MUSIC_ID,VALIDATION_ERROR,UNSUPPORTED_CERTIFICATE_FORMAT,COPYRIGHT_REGISTRATION_MISMATCH;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,IDENTITY_NAME_UNAVAILABLE;404=MUSIC_NOT_FOUND;409=MUSIC_RIGHTS_SUSPENDED,COPYRIGHT_REGISTRATION_ALREADY_USED;413=CERTIFICATE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=COPYRIGHT_REGISTRY_UNAVAILABLE,COPYRIGHT_REGISTRATION_BUSY
+        get    | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED
+        put    | /api/v1/me/ai-recommendation          | 400=VALIDATION_ERROR,REQUIRED_TERMS_NOT_AGREED,ProblemDetail;403=ACCESS_DENIED;409=AI_RECOMMENDATION_STATE_CHANGED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
+        delete | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
         """)
     @DisplayName(
-            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4)대로 적는다")
+            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4, 13 §4)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {
@@ -951,5 +963,21 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(type(tooManyRequests.path("headers").path("Retry-After").path("schema")))
                 .isEqualTo("integer");
+    }
+
+    @Test
+    @DisplayName("AI 추천 설정 응답의 consent는 Consent 객체 또는 null이다(13 §3)")
+    void documentsNullableAiRecommendationConsent() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode property = docs.path("components")
+                .path("schemas")
+                .path("AiRecommendationResponse")
+                .path("properties")
+                .path("consent");
+
+        assertThat(acceptsNull(docs, property))
+                .as("%s → %s", property, docs.path("components").path("schemas").path("Consent"))
+                .isTrue();
+        assertThat(property.path("oneOf").findValuesAsString("$ref")).containsExactly("#/components/schemas/Consent");
     }
 }

@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
@@ -8,6 +9,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -23,8 +25,8 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
 
 /** 곡 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). */
 @Configuration(proxyBeanMethods = false)
-@PropertySource("classpath:config/music.properties")
-@EnableConfigurationProperties(MusicProperties.class)
+@PropertySource({"classpath:config/music.properties", "classpath:config/music-ai-registration.properties"})
+@EnableConfigurationProperties({MusicProperties.class, AiRegistrationProperties.class})
 class MusicConfig {
 
     @Bean
@@ -42,8 +44,9 @@ class MusicConfig {
     }
 
     @Bean
-    PrivateObjectStore privateObjectStore(S3Client musicS3Client, MusicProperties properties) {
-        return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket());
+    PrivateObjectStore privateObjectStore(
+            S3Client musicS3Client, MusicProperties properties, AiRegistrationProperties registration) {
+        return new S3PrivateObjectStore(musicS3Client, properties.storage().bucket(), registration.sourceReadTimeout());
     }
 
     /** 지운 서류가 남는 저장소로는 서버를 띄우지 않는다(ADR §6). */
@@ -68,12 +71,14 @@ class MusicConfig {
 
     @Bean
     MusicTransactions musicTransactions(
+            MusicRequestSlots slots,
             PlatformTransactionManager transactionManager,
             JdbcClient jdbc,
             ArtistWriteAccess artistAccess,
             PrivateObjectStore store,
             MusicProperties properties) {
-        return new MusicTransactions(transactionManager, jdbc, artistAccess, store, properties.transactionTimeout());
+        return new MusicTransactions(
+                slots, transactionManager, jdbc, artistAccess, store, properties.transactionTimeout());
     }
 
     @Bean
@@ -96,6 +101,131 @@ class MusicConfig {
         };
     }
 
+    @Bean
+    SmartInitializingSingleton musicAiRegistrationSettingsFit(
+            AiRegistrationProperties registration, MusicProperties properties, DataSource dataSource) {
+        return () -> {
+            HikariDataSource pool = unwrapPool(dataSource);
+            // 시간 예산은 등록 작업의 것이다. 꺼 둔 환경은 기존 Hikari 설정 때문에 기동이 막히지 않는다(ADR §15)
+            if (registration.enabled()) {
+                registration.requireDeadlineMarginCovers(Duration.ofMillis(pool.getConnectionTimeout()));
+                registration.requireLeaseCovers(properties.writeWait());
+                registration.requireRunnable(
+                        properties.storage().enabled(), properties.writePermits(), pool.getMaximumPoolSize());
+            }
+        };
+    }
+
+    @Bean
+    RegistrationSendGate registrationSendGate(
+            JdbcClient jdbc, AiRegistrationProperties registration, MusicProperties properties) {
+        return new RegistrationSendGate(jdbc, registration.budgets(properties.writeWait()));
+    }
+
+    @Bean
+    AudioRegistrationTable audioRegistrationTable(
+            JdbcClient jdbc,
+            PlatformTransactionManager transactionManager,
+            RegistrationSendGate gate,
+            AiRegistrationProperties registration) {
+        return new AudioRegistrationTable(
+                jdbc,
+                transactionManager,
+                gate.eligibleSql(),
+                registration.maxInFlight(),
+                registration.lease(),
+                registration.backoff().base(),
+                registration.backoff().max());
+    }
+
+    @Bean
+    AudioEmbeddingClient audioEmbeddingClient(AiRegistrationProperties registration) {
+        return new HttpAudioEmbeddingClient(
+                registration.baseUrl(), timeouts(registration.register()), timeouts(registration.status()));
+    }
+
+    private static HttpAudioEmbeddingClient.Timeouts timeouts(AiRegistrationProperties.Http http) {
+        return new HttpAudioEmbeddingClient.Timeouts(http.connectTimeout(), http.readTimeout());
+    }
+
+    @Bean(destroyMethod = "stop")
+    RegistrationAlerts registrationAlerts(
+            OperatorAlertSender sender, AiRegistrationProperties registration, Clock clock) {
+        return new RegistrationAlerts(sender, registration.alertInterval(), clock);
+    }
+
+    @Bean
+    RevisionTransitions revisionTransitions(
+            MusicTransactions transactions,
+            MusicTable table,
+            AudioRegistrationTable attempts,
+            MusicProperties properties,
+            AiRegistrationProperties registration) {
+        return new RevisionTransitions(
+                transactions,
+                table,
+                attempts,
+                properties.writeWait(),
+                registration.notifyActive().enabled());
+    }
+
+    /** 창구의 결과가 늘면 여기서 컴파일 오류가 나게 이름 문자열로 옮기지 않는다(ADR music_upload/06 §3·§11). */
+    @Bean
+    InputRejections inputRejections(AiInputRejections window) {
+        return claimed -> switch (window.reject(
+                claimed.ref().musicId(), claimed.ref().audioRevision())) {
+            case DELETED -> InputRejections.Outcome.DELETED;
+            case KEPT -> InputRejections.Outcome.KEPT;
+            case NOT_APPLICABLE -> InputRejections.Outcome.NOT_APPLICABLE;
+        };
+    }
+
+    @Bean
+    ActiveNotifier activeNotifier(
+            AiRegistrationProperties registration,
+            RegistrationSendGate gate,
+            AudioEmbeddingClient ai,
+            AudioRegistrationTable attempts,
+            RegistrationAlerts alerts) {
+        return new ActiveNotifier(registration.notifyActive().enabled(), gate, ai, attempts, alerts);
+    }
+
+    @Bean
+    AudioRegistrationRun audioRegistrationRun(
+            AiRegistrationProperties registration,
+            RegistrationSendGate gate,
+            AudioEmbeddingClient ai,
+            PrivateObjectStore store,
+            AudioRegistrationTable attempts,
+            RevisionTransitions transitions,
+            InputRejections rejections,
+            RegistrationAlerts alerts,
+            ActiveNotifier notifier) {
+        AttemptPolicy policy = new AttemptPolicy(
+                registration.resendWait(),
+                registration.processingPoll().interval(),
+                registration.processingPoll().max());
+        return new AudioRegistrationRun(policy, gate, ai, store, attempts, transitions, rejections, alerts, notifier);
+    }
+
+    @Bean(destroyMethod = "stop")
+    AudioRegistrationJob audioRegistrationJob(
+            AiRegistrationProperties registration,
+            AudioRegistrationTable attempts,
+            AudioRegistrationRun run,
+            RegistrationAlerts alerts,
+            ActiveNotifier notifier) {
+        return new AudioRegistrationJob(
+                registration.enabled(),
+                registration.maxInFlight(),
+                attempts,
+                run::process,
+                alerts,
+                registration.stuckAlertAfter(),
+                registration.stuckBatch(),
+                notifier);
+    }
+
     private static HikariDataSource unwrapPool(DataSource dataSource) {
         try {
             return dataSource.unwrap(HikariDataSource.class);
@@ -105,12 +235,10 @@ class MusicConfig {
     }
 
     @Bean
-    AiInputRejections aiInputRejections(
-            MusicTransactions transactions, MusicTable table, MusicRequestSlots slots, MusicProperties properties) {
+    AiInputRejections aiInputRejections(MusicTransactions transactions, MusicTable table, MusicProperties properties) {
         return new AiInputRejections(
                 transactions,
                 table,
-                slots,
                 properties.writeWait(),
                 properties.aiRejection().deleteEnabled());
     }

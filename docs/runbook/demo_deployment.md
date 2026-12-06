@@ -9,14 +9,14 @@
 
 ## 1. 관문 두 개와 지금 상태
 
-| 관문 | 지나려면 | 2026-12-03 상태 |
+| 관문 | 지나려면 | 2026-12-03 상태(B의 시드·가입 화면은 2026-12-05) |
 |---|---|---|
 | A. 서버를 팀 밖에서 접속할 수 있게 엶 | §4 공개 시작 조건 전부. 주소를 알렸는지는 상관없다 | NSU-158 Todo, NSU-122 화면(NSU-126) 미구현, 배너·약관 화면·처리방침 미구현, 평가 날짜 미정 |
-| B. 리허설 시작(12-11) | §3.1 시작 조건 | NSU-127(PR #311)·NSU-128(PR #301)·NSU-89(PR #323)는 `main`에 머지, 시연 서버(NSU-150~152) Todo, 곡 시드는 `main`에 있고 계정·행사 시드는 미작성, 가입 화면이 가입 계약과 다름 |
+| B. 리허설 시작(12-11) | §3.1 시작 조건 | NSU-127(PR #311)·NSU-128(PR #301)·NSU-89(PR #323)는 `main`에 머지, 시연 서버(NSU-150~152) Todo, 곡 시드와 회차 시드(계정·행사)는 `main`에 있고 시연 서버에서 실행 전, 가입 화면은 PR #339가 약관 동의를 보내게 고쳤고 배포 커밋에서 확인 전(§3.1) |
 
 기준은 주소를 알리는 때가 아니라 접속이 열리는 때다. 주소를 알리지 않아도 접속할 수 있으면 누구나 가입과 테스트 본인확인을 할 수 있다(NSU-158의 필터도 이 둘은 허용한다). 그래서 관문 A를 지나기 전에는 팀 밖의 사람이 접속할 수 없어야 한다.
 
-업로드([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절, [04 §2.2](../api/04_music.md)), 아티스트 프로필([09](../api/09_artist_profile.md)), 일정([11](../api/11_artist_schedules.md)), AI 추천 설정(NSU-201 계약 `docs/api/13_ai_recommendation_settings.md`, 미머지) 쓰기 API는 시연 쓰기 차단 필터(NSU-158) 전에는 외부에서 접속할 수 있는 서버에 배포하지 않는다. 업로드 문서는 이 시점을 "NSU-129가 끝나기 전"이라고 적었는데, 그 필터는 2026-11-18에 NSU-158로 나뉘었다. NSU-158은 §4의 한 조건이다.
+업로드([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절, [04 §2.2](../api/04_music.md)), 아티스트 프로필([09](../api/09_artist_profile.md)), 일정([11](../api/11_artist_schedules.md)), AI 추천 설정(NSU-201 계약 `docs/api/13_ai_recommendation_settings.md`, PR #330) 쓰기 API는 시연 쓰기 차단 필터(NSU-158) 전에는 외부에서 접속할 수 있는 서버에 배포하지 않는다. 업로드 문서는 이 시점을 "NSU-129가 끝나기 전"이라고 적었는데, 그 필터는 2026-11-18에 NSU-158로 나뉘었다. NSU-158은 §4의 한 조건이다.
 
 **시연 서버는 2026-12-12부터 12-25까지 14일 동안 누구나 접속하게 연다. 비밀 링크는 쓰지 않는다**(2026-12-03 사용자 결정, 지휘 세션 전달. 원문: "12-12부터 14일간(12-25까지)", "비밀링크 말고 전체 오픈으로 해줘. (구현 안된 부분을 숨기지 마)"). 2026-12-02의 "외부에서 접속할 수 없게 띄운다"는 이 결정으로 바뀌었다. **12-12 09:00까지 §4 공개 시작 조건을 채우지 못하면 서버를 닫아 둔 채 시연하고, 다 채우는 대로 열어 12-25까지 공개한다**(2026-12-03 11:05 사용자 결정, 지휘 세션 전달). 검색창 즉시 추천(NSU-122) 배포도 이 조건에 든다(2026-12-03 11:12 사용자 결정, 지휘 세션 전달. 원문: "필수로"). 곡이 실제로 나와야 배포한 것으로 본다(2026-12-03 11:35 사용자 결정, 지휘 세션 전달). 확인 방법은 §4 "즉시 추천의 배포 기준"에 있다. 팀 목표는 12-10까지 채우는 것이다.
 
@@ -56,7 +56,7 @@
 | # | 요구 | 근거 | 설정 | 확인 | 결과 |
 |---|---|---|---|---|---|
 | D1 | Redis `maxmemory 256mb`(`REDIS_MAXMEMORY`), `noeviction`. 영속화를 끈다: `--save ''`, `--appendonly no`, 데이터를 남기는 볼륨·자동 백업 없음. 저장소의 `backend/compose.yaml`은 로컬용이라 영속화를 끄지 않는다 | [가입 계약 §1.4](../api/signup-terms-and-send-limits.md), [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | `CONFIG GET`으로 `maxmemory`, `maxmemory-policy`, `save`(빈 값), `appendonly`(`no`)를 본다. 데이터 폴더에 `dump.rdb`·`appendonlydir`이 없다. 시드를 넣기 전에 backend를 멈추고 영속 확인용 키를 하나 넣은 뒤 Redis를 다시 시작하면 그 키가 없다 | |
-| D2 | S3 비공개 버킷과 IAM(`private/ai-samples/`·`private/rights-evidence/`에 `PutObject`·`DeleteObject`, 버킷에 `s3:GetBucketVersioning`, 서류 읽기 권한 없음. 음원 등록(NSU-63의 남은 PR)이나 재생(NSU-87)이 배포에 들어가면 `private/ai-samples/`에만 `s3:GetObject`를 더한다). `MUSIC_STORAGE_ENABLED=true`(기본 `false`), `MUSIC_STORAGE_BUCKET`(켜면 필수, 비면 서버가 시작하지 않는다), `MUSIC_STORAGE_REGION`(기본 `ap-northeast-2`). 자격 증명은 IAM 역할이고 키 환경 변수를 두지 않는다. 버킷의 버전 관리(Versioning)는 켜지 않는다(AWS 기본값). 켜면 서버의 삭제가 삭제 표시만 남기고 파일이 남아, NSU-89 계약 04 §2.4의 "바로 지운다"가 지켜지지 않기 때문이다. `MUSIC_STORAGE_ENABLED=true`면 서버가 시작할 때 버킷의 버전 관리 상태를 조회하고, 상태가 있거나 조회가 실패하면 시작하지 않는다(`music_upload/04` §6, PR #323). **버킷·IAM·비용은 만들기 전에 사람 승인** | NSU-89 ADR `music_upload/04` §6·Consequences(PR #323). `GetObject`는 NSU-63 ADR `recommendation_generation/00`(PR #321). 2026-12-03 `main`에는 S3 객체를 읽는 코드가 없다 | NSU-151 | 버킷의 버전 관리를 켠 적이 없다(`GetBucketVersioning` 응답에 `Status`가 없다). 저장소를 켠 서버가 시작한다. 리허설: 3단계 업로드 `201` 뒤 객체가 있다 | |
+| D2 | S3 비공개 버킷과 IAM(`private/ai-samples/`·`private/rights-evidence/`에 `PutObject`·`DeleteObject`, 버킷에 `s3:GetBucketVersioning`, 서류 읽기 권한 없음. 음원 등록(NSU-63 PR-B, PR #335)이나 재생(NSU-87)이 배포에 들어가면 `private/ai-samples/`에만 `s3:GetObject`를 더한다). `MUSIC_STORAGE_ENABLED=true`(기본 `false`), `MUSIC_STORAGE_BUCKET`(켜면 필수, 비면 서버가 시작하지 않는다), `MUSIC_STORAGE_REGION`(기본 `ap-northeast-2`). 자격 증명은 IAM 역할이고 키 환경 변수를 두지 않는다. 버킷의 버전 관리(Versioning)는 켜지 않는다(AWS 기본값). 켜면 서버의 삭제가 삭제 표시만 남기고 파일이 남아, NSU-89 계약 04 §2.4의 "바로 지운다"가 지켜지지 않기 때문이다. `MUSIC_STORAGE_ENABLED=true`면 서버가 시작할 때 버킷의 버전 관리 상태를 조회하고, 상태가 있거나 조회가 실패하면 시작하지 않는다(`music_upload/04` §6, PR #323). **버킷·IAM·비용은 만들기 전에 사람 승인** | NSU-89 ADR `music_upload/04` §6·Consequences(PR #323). `GetObject`는 NSU-63 ADR `recommendation_generation/00`(PR #321). 2026-12-03 `main`에는 S3 객체를 읽는 코드가 없다 | NSU-151 | 버킷의 버전 관리를 켠 적이 없다(`GetBucketVersioning` 응답에 `Status`가 없다). 저장소를 켠 서버가 시작한다. 리허설: 3단계 업로드 `201` 뒤 객체가 있다 | |
 | D3 | Redis는 backend만 접속한다. 인터넷에 여는 포트를 두지 않고(같은 호스트 안 네트워크나 사설 네트워크·보안 그룹) 비밀번호를 둔다(backend `SPRING_DATA_REDIS_PASSWORD`, 값은 S3처럼 보관). Redis에 컨테이너 재시작 정책을 두지 않는다 | [로그인 토큰 계약](../api/07_auth_tokens.md) 2절, [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md) | NSU-151 | 서버 밖에서 Redis 포트에 연결되지 않는다. 비밀번호 없이 보낸 `PING`이 `NOAUTH`로 거절된다. 로그인 응답에 Refresh Token이 있다. Redis 프로세스를 멈추면 저절로 다시 뜨지 않는다 | |
 | D4 | 초기화를 실행하는 운영자에게 업로드 버킷의 객체·버전 목록 조회(`s3:ListBucket`·`s3:ListBucketVersions`)와 `private/ai-samples/`·`private/rights-evidence/`의 객체·버전 삭제(`s3:DeleteObject`·`s3:DeleteObjectVersion`) 권한을 준다. 지우는 데 읽기는 필요 없으므로 `s3:GetObject`를 주지 않고 `s3:*`로 넓히지 않는다. 버전 관리를 켜지 않아도(D2) 버전 권한 두 개는 둔다. 한 번 켠 버킷은 끌 수 없고 일시 중지만 되어 이전 버전이 남을 수 있고, 초기화 3단계가 버전 목록으로 남은 것이 없음을 확인하기 때문이다. 서버 역할(D2)에는 버전 목록 조회·버전 삭제 권한을 더하지 않는다 | [초기화 runbook](./demo_reset.md) 3단계, NSU-89 ADR `music_upload/04` §12의 NSU-129 행(PR #323), NSU-89 계약 04 §3.2(서류 열람은 운영 담당 역할로 따로, NSU-104) | NSU-151 | 운영자 자격으로 두 접두어의 객체 버전 목록이 조회되고, 그 권한 정책에 `s3:GetObject`가 없다 | |
 | D5 | PostgreSQL 18과 pgvector 0.8.6. NSU-89의 업로드가 쓰는 `transaction_timeout`은 PostgreSQL 17부터 있다. DB·역할·연결에 이 값을 따로 두면 `0`이거나 2분(`music.transaction-timeout`) 이하여야 한다. 더 길면 곡 업로드와 등록 정보 제출이 `500`이고 곡 시드(A4)가 실패한다 | [backend README](../../backend/README.md), `music_upload/04` §5 | NSU-151 | `SHOW server_version`이 18로 시작한다. 앱의 DB 계정으로 본 `SHOW transaction_timeout`이 `0`이거나 2분 이하다 | |
@@ -76,11 +76,11 @@
 | S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
 | S8 | 서버에는 `app.scheduling.enabled`를 두지 않는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-152 | 설정 확인 | |
 | S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). Resend는 시연 전용 계정을 쓰고 받는 메일(inbound)을 설정하지 않는다. 하루 할당량이 계정 단위이고 받은 메일도 세기 때문이다. **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도", [가입 계약 §1.2](../api/signup-terms-and-send-limits.md) | NSU-151 | Resend 계정에 다른 서비스의 발송과 받는 메일 설정이 없다. 팀 번호·팀 메일로 한 번씩 보낸다 | |
-| S10 | NSU-63(AI 추천 연동, PR #321)이 `main`에 있어 모든 배포와 시드 jar 실행에 `RECOMMENDATION_AI_BASE_URL`이 필요하다. `http`·`https` 주소이고 호스트와 포트까지만 적는다(끝의 `/`, 경로, 쿼리, `#` 뒤의 값, `사용자@`는 안 된다). 기본값이 없어, 비었거나 형식이 틀리면 서버와 시드가 시작하지 않는다. NSU-201 전에는 후보 곡이 없어 행사 추천은 `201`과 빈 목록이다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지 뒤다. 즉시 추천(NSU-122)을 담은 배포도 같다(§4 "즉시 추천 배포 기준"). Backend는 1대로 띄운다(NSU-122의 동시 호출 상한이 프로세스 안 장치, `recommendation_generation/01`, PR #332) | NSU-63 ADR `recommendation_generation/00`(PR #321) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
+| S10 | NSU-63(AI 추천 연동, PR #321)이 `main`에 있어 모든 배포와 시드 jar 실행에 `RECOMMENDATION_AI_BASE_URL`이 필요하다. `http`·`https` 주소이고 호스트와 포트까지만 적는다(끝의 `/`, 경로, 쿼리, `#` 뒤의 값, `사용자@`는 안 된다). 기본값이 없어, 비었거나 형식이 틀리면 서버와 시드가 시작하지 않는다. AI 추천을 켠 아티스트(NSU-201, PR #330)의 `ACTIVE` 곡이 없으면 후보가 없어 행사 추천은 `201`과 빈 목록이다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지(PR #329, 2026-12-05) 뒤다. 즉시 추천(NSU-122)을 담은 배포도 같다(§4 "즉시 추천 배포 기준"). Backend는 1대로 띄운다(NSU-122의 동시 호출 상한이 프로세스 안 장치, `recommendation_generation/01`, PR #332) | NSU-63 ADR `recommendation_generation/00`(PR #321) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
 | S11 | `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`를 두지 않는다. 마이그레이션 전용 연결을 쓰려면 `SPRING_FLYWAY_URL`에 `options=-c%20statement_timeout%3D10s&socketTimeout=30`을 붙인다. 붙이지 않으면 앱이 마이그레이션 전에 시작하지 않는다(NSU-155, PR #316) | [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md) | NSU-151·152 | 설정 확인 | |
 | S12 | Access Token 서명 키 하나에는 수명 하나만 쓴다. `JWT_ACCESS_TOKEN_TTL`을 바꾸는 배포(되돌리는 배포 포함)는 같은 배포에서 `JWT_ACCESS_TOKEN_SECRET`도 새 값으로 바꾼다. 서버는 발급 때의 수명으로 만료 시각을 서명하고 뒤의 설정 변경을 따르지 않기 때문이다. 키를 바꾸면 이전 Access Token은 바로 `401`이다. Refresh Token은 Redis에 있어 재발급은 계속 된다 | `JwtAccessTokenService`, `JwtConfig`(HS256 키 하나). [초기화 runbook의 창구 탈퇴 순서](./demo_reset.md#창구로-받은-탈퇴-요청)가 이 요구에 기댄다 | NSU-151·152 | 수명을 바꾼 배포: 바꾸기 전에 받은 시험 Access Token이 배포 직후 `401`. 바꾸지 않은 배포는 앞 배포와 같은 값인지 본다 | |
 | S13 | 곡 업로드와 등록 정보 제출은 받은 파일을 backend의 임시 디렉터리에 쓴다. 동시에 최대 288MiB(파싱 자리 8 × 요청 상한 36MiB)다 | NSU-89 ADR `music_upload/04` §5 | NSU-151·152 | 앱 계정이 임시 디렉터리에 파일을 만들 수 있고 여유 공간이 288MiB 이상이다. 리허설: 대본 3단계 업로드가 `201`이다 | |
-| S14 | 음원 등록(NSU-63의 남은 PR)이 배포에 들어가면 `music.ai-registration.enabled=true`로 켠다. 기본값이 `false`라 켜지 않으면 올린 곡이 `PROCESSING`에 머물고 추천에 나오지 않는다. 켜려면 `MUSIC_STORAGE_ENABLED=true`(D2)와 `music.ai-registration.base-url`(그 설계의 기본값은 S10의 `RECOMMENDATION_AI_BASE_URL`)이 있어야 서버가 시작한다. **켜는 것은 사람 승인**이고, 승인 전에 그 설계의 "켜기 전에 확인하는 것"(서버 협의 019 Accepted와 AI 구현, D2의 `s3:GetObject`, NSU-201 머지, AI 담당에게 확인할 항목)을 모두 본다. ACTIVE 통지(`music.ai-registration.notify-active.enabled`, 기본 `false`)는 서버 협의 020이 Accepted이고 AI가 구현한 뒤 따로 켠다 | NSU-63 ADR `music_upload/06` §15(설계, 미머지. 머지 때 설정 이름과 조건을 다시 대조한다) | NSU-151 | 서버가 뜬다. 공개 전: 켠 뒤 올린 추천 곡(A5)이 `ACTIVE`가 된다(리허설 전에 켰으면 리허설에서 본다) | |
+| S14 | 음원 등록(NSU-63 PR-B, PR #335)이 든 배포에서는 `music.ai-registration.enabled=true`로 켠다. 기본값이 `false`라 켜지 않으면 올린 곡이 `PROCESSING`에 머물고 추천에 나오지 않는다. 켜려면 `MUSIC_STORAGE_ENABLED=true`(D2)와 `music.ai-registration.base-url`(그 설계의 기본값은 S10의 `RECOMMENDATION_AI_BASE_URL`)이 있어야 서버가 시작한다. **켜는 것은 사람 승인**이고, 승인 전에 그 설계의 "켜기 전에 확인하는 것"(서버 협의 019 Accepted와 AI 구현, D2의 `s3:GetObject`, NSU-201 머지, AI 담당에게 확인할 항목)을 모두 본다. ACTIVE 통지(`music.ai-registration.notify-active.enabled`, 기본 `false`)는 서버 협의 020이 Accepted이고 AI가 구현한 뒤 따로 켠다. AI가 거절한 곡의 자동 삭제(`music.ai-rejection.delete-enabled`, 기본 `false`)는 [ADR music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §12의 켜는 조건을 확인하기 전까지 켜지 않는다(같은 ADR §11의 NSU-129 규칙). | [ADR music_upload/06](../adr/music_upload/06_ai_audio_registration.md) §15(PR #335, `main`에 있다) | NSU-151 | 서버가 뜬다. 공개 전: 켠 뒤 올린 추천 곡(A5)이 `ACTIVE`가 된다(리허설 전에 켰으면 리허설에서 본다) | |
 
 S2의 PortOne 조회는 시연 서버 안에서, 서버와 같은 환경 변수를 가진 `bash`로 한다. 아직 실행해 보지 않았다. 비밀 값을 명령 인수에 남기지 않는다.
 
@@ -97,13 +97,13 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 |---|---|---|---|---|
 | A1 | 허용 목록에 넣을 주소: `<팀 메일>+demo-artist-01`~`10`(A와 예비 A'), `<팀 메일>+demo-artist-b-01`~`10`(B), `<팀 메일>+demo-artist-rec-01`~`03`(추천 곡 아티스트, A5), EVENT_PARTNER 시드 계정. 설정 이름은 NSU-158이 정한다. 비밀번호가 있는(이메일 가입 형태) 계정만 허용 목록으로 판정된다 | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 쓰기"·"리허설", NSU-129 | NSU-158(필터), NSU-129(주소·시드) | |
 | A2 | 허용 목록의 모든 계정(A1) 비밀번호는 저장소 밖의 무작위 시크릿으로 둔다. 시드가 만들지 않는 계정도 같다. 스크립트·문서·로그에 적지 않는다 | ADR 00 "리허설" | NSU-129 | |
-| A3 | 시드는 시연 서버 안에서, 서버와 같은 빌드의 시드 jar로 돌린다(실행자 NSU-129 담당). 같은 버전의 서버를 먼저 배포한다. 이메일과 이름은 표준입력으로만 넣는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-129 | |
-| A4 | B의 곡은 일반 업로드가 아니라 곡 시드(`DemoMusicSeed`, A3의 시드 jar)가 넣는다. B 계정에 `IdentitySeed`로 Mock 본인확인을 만든 뒤 곡마다 한 번 실행하고, 이메일·곡 제목·MP3 경로 세 줄을 표준입력으로 넣는다. 실행은 `java -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <시드 jar> org.springframework.boot.loader.launch.PropertiesLauncher`다(`java -jar`로 돌리면 본인확인 시드가 실행된다). 서버와 같은 설정(S10의 `RECOMMENDATION_AI_BASE_URL` 포함)과 저장소 설정(D2의 `MUSIC_STORAGE_*`, `private/ai-samples/`의 `PutObject`)이 필요하고, MP3 경로는 시드 프로세스(컨테이너)가 읽을 수 있어야 한다. 넣은 곡의 음원 상태는 `PROCESSING`이다. 성공하면 표준출력에 `musicId=<UUID>` 한 줄이 찍히고, [시연 대본](./demo_script.md) 4단계가 그 값을 쓴다. MP3 56~60초(CBR이거나 Xing 머리말이 있는 파일, §3.1), `rights_basis = DEMO_SEED`(신고·동의 칸 비움), 저작권 등록 칸 5개는 모두 비움. 가상 등록번호가 하나라 **리허설마다 새 B**를 만든다 | NSU-89 ADR `music_upload/04` §9(2026-12-03 결정, PR #323) | NSU-89(곡 시드 코드·진입점, 머지), NSU-129(입력 준비·실행) | |
-| A5 | 추천에 나올 곡은 추천 곡 아티스트 계정(A1)이 AI로 만든 시연 음원을 일반 업로드해 채운다. 계정을 시드로 만들지 가입 화면·API로 만들지는 시드 설계에서 정한다. 어느 쪽이든 비밀번호가 있는 이메일 가입 형태이고 비밀번호는 A2를 따른다. 팀원이 KCP 테스트 본인확인(S2)을 하고, 아티스트 프로필(활동명 포함)을 저장하고, AI 추천을 켠 뒤 올린다. 프로필이 없는 계정의 곡은 추천에 나오지 않는다(행사 추천은 PR #321, 즉시 추천 NSU-122는 PR #332가 그렇게 한다). 곡 제목은 "AI 생성 시연 음원"으로 시작한다. 팀은 권리 신고로 중단한 파일(§3.6)을 다른 시연 계정에도 다시 올리지 않는다. 계정 하나에 3곡까지다. AI가 거절한 곡은 자동 삭제를 켜기 전까지 `FAILED`로 남아 그 자리를 차지한다(NSU-205 설계 ADR `music_upload/05` §12, 미머지). 계정이 세 개라 자리는 아홉 개다. MP3는 §3.1의 조건을 따른다. 음원 등록(NSU-63의 남은 PR)이 12-11 리허설 전에 배포돼 켜져 있으면(S14) 리허설 전에, 아니면 배포해 켠 뒤 외부에 열기 전에 `ACTIVE`를 확인한다(§3.1). 최소 1곡, 목표 3곡 | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#추천에-나올-곡도-ai-생성-시연-음원으로-채운다) | NSU-129(NSU-89·201과 NSU-63의 남은 PR이 배포된 뒤) | |
+| A3 | 시드는 시연 서버 안에서, 서버와 같은 빌드의 시드 jar로 돌린다(실행자 NSU-129 담당). 같은 버전의 서버를 먼저 배포한다. 이메일·이름·비밀번호는 표준입력으로만 넣는다. 회차 시드(`DemoRoundSeed`)의 입력, 실행 순서, 약관 동의는 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §3·§8·§9를 따른다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-129 | |
+| A4 | B의 곡은 일반 업로드가 아니라 곡 시드(`DemoMusicSeed`, A3의 시드 jar)가 넣는다. B 계정에 `IdentitySeed`로 Mock 본인확인을 만든 뒤 곡마다 한 번 실행하고, 이메일·곡 제목·MP3 경로 세 줄을 표준입력으로 넣는다. 실행은 `java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <시드 jar> org.springframework.boot.loader.launch.PropertiesLauncher`다(`java -jar`로 돌리면 본인확인 시드가 실행된다. 인코딩 옵션 세 개의 이유는 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §1). 서버와 같은 설정(S10의 `RECOMMENDATION_AI_BASE_URL` 포함)과 저장소 설정(D2의 `MUSIC_STORAGE_*`, `private/ai-samples/`의 `PutObject`)이 필요하고, MP3 경로는 시드 프로세스(컨테이너)가 읽을 수 있어야 한다. 넣은 곡의 음원 상태는 `PROCESSING`이다. 성공하면 표준출력에 `musicId=<UUID>` 한 줄이 찍히고, [시연 대본](./demo_script.md) 4단계가 그 값을 쓴다. MP3 56~60초(CBR이거나 Xing 머리말이 있는 파일, §3.1), `rights_basis = DEMO_SEED`(신고·동의 칸 비움), 저작권 등록 칸 5개는 모두 비움. 가상 등록번호가 하나라 **리허설마다 새 B**를 만든다 | NSU-89 ADR `music_upload/04` §9(2026-12-03 결정, PR #323) | NSU-89(곡 시드 코드·진입점, 머지), NSU-129(입력 준비·실행) | |
+| A5 | 추천에 나올 곡은 추천 곡 아티스트 계정(A1)이 AI로 만든 시연 음원을 일반 업로드해 채운다. 계정은 시드하지 않고 팀원이 가입 화면이나 API로 만든다([ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §10). 비밀번호가 있는 이메일 가입 형태이고 비밀번호는 A2를 따른다. 추천 장면에서 시드 행사를 쓰려면 프로필과 일정을 같은 ADR §10의 값에 맞춘다. 팀원이 KCP 테스트 본인확인(S2)을 하고, 아티스트 프로필(활동명 포함)을 저장하고, AI 추천을 켠 뒤 올린다. 프로필이 없는 계정의 곡은 추천에 나오지 않는다(행사 추천은 PR #321, 즉시 추천(NSU-122)은 PR #332가 그렇게 한다. 둘 다 `main`에 있다). 곡 제목은 "AI 생성 시연 음원"으로 시작한다. 팀은 권리 신고로 중단한 파일(§3.6)을 다른 시연 계정에도 다시 올리지 않는다. 계정 하나에 3곡까지다. AI가 거절한 곡은 자동 삭제를 켜기 전까지 `FAILED`로 남아 그 자리를 차지한다(NSU-205 PR #327, ADR `music_upload/05` §12). 계정이 세 개라 자리는 아홉 개다. MP3는 §3.1의 조건을 따른다. 음원 등록(PR #335)이 12-11 리허설 전에 배포돼 켜져 있으면(S14) 리허설 전에, 아니면 배포해 켠 뒤 외부에 열기 전에 `ACTIVE`를 확인한다(§3.1). 최소 1곡, 목표 3곡 | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md#추천에-나올-곡도-ai-생성-시연-음원으로-채운다) | NSU-129(NSU-89·201과 PR #335가 배포된 뒤) | |
 
 시연 서버에 올리는 곡(A의 곡, B의 시드 곡, 추천 곡)은 모두 AI로 만든 음원을 쓴다. 배너와 가입 약관이 그렇게 알리기 때문이다. B의 곡 두 개는 AI로 만든 테스트 음원이다(NSU-129 본문).
 
-A와 A'는 같은 목록을 쓰므로 한 회차에 최대 두 개를 쓴다. B의 곡(A4) 말고 계정·프로필·행사를 만드는 시드의 범위와 회차 수는 시드 설계에서 정한다.
+A와 A'는 같은 목록을 쓰므로 한 회차에 두 개를 쓰고, 회차는 최대 5번이다. B의 곡(A4) 말고 계정·프로필·일정·행사는 회차 시드(`DemoRoundSeed`)가 만든다. 범위·값·회차 계획은 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md)에 있다.
 
 #### 시연 서버에서 시드 jar 실행
 
@@ -172,7 +172,7 @@ git grep -nE '<(초기화 날짜|시행일|처리방침 창구 메일|개인정�
 | 날짜 | 필요한 것 |
 |---|---|
 | 12-09(수) | 화면 NSU-149(본인확인), NSU-198(Trust Profile), NSU-197(행사 상세) 요청 필요일 |
-| 12-10(목) | 화면 NSU-199(등록 정보), NSU-192(댓글), NSU-126(검색창 즉시 추천, §4 공개 조건)과 NSU-129 화면 요청(아래 표) 필요일. 시연 서버(NSU-150~152)가 이날까지 떠 있어야 12-11 리허설을 할 수 있다. |
+| 12-10(목) | 화면 NSU-199(등록 정보), NSU-192(댓글), NSU-126(검색창 즉시 추천, §4 공개 조건)과 NSU-129 화면 요청(아래 표) 필요일. 시연 서버(NSU-150~152)가 이날까지 떠 있어야 12-11 리허설을 할 수 있다. NSU-129 회차 시드를 점검 삼아 한 번 실행한다([ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §8). 실행 전에 네 주소를 쓰기 허용 목록과 대조한다([README](../../backend/README.md#실행-전-허용-목록-대조)). 이때 컨테이너 터미널은 둔 채 JVM의 출력만 돌려 아무것도 묻지 않고 종료 코드 2로 끝나는지(같은 ADR 검증 9, 아래 §3.2 "12-10 점검: 출력을 돌린 실행의 거절"), README의 확인 SQL이 출력 6줄과 같은 값을 돌려주는지(검증 12)도 한 번 본다. |
 | 12-11(금) | 리허설 |
 | 12-12(토) | 시연. §4를 모두 채웠으면 09:00 뒤에 외부에 연다(§4 "여는 순서") |
 | 12-25(금) | 공개 마지막 날. 밤에 접속을 다시 팀만으로 닫고 `/privacy`의 정적 안내만 남긴다(§3.5) |
@@ -189,28 +189,51 @@ NSU-129 화면 요청(이성범 님, [#dev 글](https://nsu-capstone.slack.com/a
 | 저장 프로필을 계정에 묶기 | 팀만 접속하는 동안에는 발표자가 새 시크릿 창으로 시연한다 | 여럿이 쓰는 브라우저에서 앞 계정의 프로필이 보인다. §4(외부 공개)를 채우지 못한다 |
 | 추천 결과 화면의 조건 이름과 체험판의 배지 문구 | 추천 장면은 시연 순서에 없다(12-05에 정한다). 저장 목록 화면은 열지 않는다 | 그 화면을 보이면 옛 이름과 문구가 보인다 |
 
-NSU-201의 AI 추천 스위치 화면(마이페이지, NSU-201 계약 `docs/api/13_ai_recommendation_settings.md` §9, 미머지)이 없으면 추천 곡 계정의 AI 추천은 API 호출로 켠다. 이때 처리방침 7번의 "마이페이지의 AI 추천 스위치를 끄면" 문장은 화면과 맞지 않으므로, 창구 요청으로 철회한다고 바꾼 뒤 외부에 연다.
+NSU-201의 AI 추천 스위치 화면(마이페이지, NSU-201 계약 `docs/api/13_ai_recommendation_settings.md` §9. API는 PR #330으로 `main`에 있고 화면은 2026-12-05 `main`에 없다)이 없으면 추천 곡 계정의 AI 추천은 API 호출로 켠다. 이때 처리방침 7번의 "마이페이지의 AI 추천 스위치를 끄면" 문장은 화면과 맞지 않으므로, 창구 요청으로 철회한다고 바꾼 뒤 외부에 연다.
 
 ### 3.1 시작 조건
 
 - [ ] NSU-127, NSU-89, NSU-128이 `main`에 머지됐다(셋 다 2026-12-03 머지).
 - [ ] 그 `main`이 시연 서버에 배포됐고, §2의 "확인" 칸에서 "리허설:"과 "공개 전:" 뒤에 적은 것을 뺀 나머지를 마쳤다.
 - [ ] 서버를 팀 밖에서 접속할 수 있게 열었다면 §4를 모두 채웠다(§1 관문 A).
-- [ ] 배포하는 `main`의 가입 화면이 [가입 계약](../api/signup-terms-and-send-limits.md)을 따른다. 2026-12-02 `main`의 화면은 없어진 약관 `PUT`을 부르고 세션 생성에 `agreements`를 보내지 않아, 화면 이메일 가입이 `400`이 된다(코드로 확인, 실행하지 않음). 이성범 님에게 요청한다(NSU-129 요청, [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)). 12-10까지 화면이 안 돼도 이 조건과 화면에 기대는 확인(S4의 화면 가입, F3의 첫 명령, F4)은 그대로 둔다. 화면 가입 없이 시드 계정과 API 호출만으로 리허설을 시작하지 않는다(2026-12-03 사용자 결정, 지휘 세션 전달). 배지 수정은 S5를 따른다.
-- [ ] 시드가 있어 A, 예비 A', B(곡 두 개), EVENT_PARTNER, PRIVATE·PUBLIC 행사를 만들 수 있다. B의 곡 시드(`DemoMusicSeed`)는 `main`에 있고, 나머지 시드 스크립트는 NSU-129가 작성한다.
+- [ ] 배포하는 `main`의 가입 화면이 [가입 계약](../api/signup-terms-and-send-limits.md)을 따른다. 2026-12-02 `main`의 화면은 없어진 약관 `PUT`을 부르고 세션 생성에 `agreements`를 보내지 않아 화면 이메일 가입이 `400`이었다. PR #339(NSU-211, 2026-12-05 `main`)가 약관 동의를 세션 생성에 보내게 고쳤다(코드로 확인, 실행하지 않음). 배포한 커밋에서 화면 가입이 되는지 본다. 12-10까지 화면이 안 돼도 이 조건과 화면에 기대는 확인(S4의 화면 가입, F3의 첫 명령, F4)은 그대로 둔다. 화면 가입 없이 시드 계정과 API 호출만으로 리허설을 시작하지 않는다(2026-12-03 사용자 결정, 지휘 세션 전달). 배지 수정은 S5를 따른다.
+- [ ] 시드가 있어 A, 예비 A', B(곡 두 개), EVENT_PARTNER, PRIVATE·PUBLIC 행사를 만들 수 있다. B의 곡 시드(`DemoMusicSeed`)와 본인확인 시드(`IdentitySeed`)와 계정·프로필·일정·행사를 만드는 회차 시드(`DemoRoundSeed`, [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md))는 `main`에 있다.
 - [ ] 발표자 준비물이 있다([시연 대본](./demo_script.md) "준비물").
-- [ ] 시연 음원 MP3(A가 3단계에서 올리는 파일, B의 곡 두 개, 추천 곡(A5))가 CBR이거나 Xing 머리말이 있고, AI 처리 코드로 읽히는 것을 확인했다. A의 파일과 B의 곡은 AI 담당에게 같은 처리 코드로 확인해 달라고 한다. 추천 곡은 NSU-63 후속(Audio 등록)이 배포돼 켜져 있으면(S14) 시연 서버에 올려 `ACTIVE`가 되는지 보고, 배포에 없거나 꺼져 있으면 같은 방법으로 AI 담당에게 확인한다. AI 담당의 파일 확인은 §4 "즉시 추천의 배포 기준"을 채우지 않는다. 곡이 추천에 나오려면 시연 서버에서 `ACTIVE`가 돼야 한다. 확인만을 위한 일반 업로드는 하지 않는다. 2026-12-03 AI 서버의 디코더는 Xing 머리말이 없는 VBR MP3를 58초 중 25.4초만 읽어 길이 검사에서 거절했다([NSU_CAPSTONE_AI#103](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE_AI/pull/103) 실험 README §6).
+- [ ] 시연 음원 MP3(A가 3단계에서 올리는 파일, B의 곡 두 개, 추천 곡(A5))가 CBR이거나 Xing 머리말이 있고, AI 처리 코드로 읽히는 것을 확인했다. A의 파일과 B의 곡은 AI 담당에게 같은 처리 코드로 확인해 달라고 한다. 추천 곡은 음원 등록(NSU-63 PR-B, PR #335)이 배포돼 켜져 있으면(S14) 시연 서버에 올려 `ACTIVE`가 되는지 보고, 배포에 없거나 꺼져 있으면 같은 방법으로 AI 담당에게 확인한다. AI 담당의 파일 확인은 §4 "즉시 추천의 배포 기준"을 채우지 않는다. 곡이 추천에 나오려면 시연 서버에서 `ACTIVE`가 돼야 한다. 확인만을 위한 일반 업로드는 하지 않는다. 2026-12-03 AI 서버의 디코더는 Xing 머리말이 없는 VBR MP3를 58초 중 25.4초만 읽어 길이 검사에서 거절했다([NSU_CAPSTONE_AI#103](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE_AI/pull/103) 실험 README §6).
 
 ### 3.2 리허설 순서
 
-1. Redis 재가동 표지 키가 있는지 본다(없으면 §3.4 "Redis 재가동 절차"부터). 시드로 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다.
+1. Redis 재가동 표지 키가 있는지 본다(없으면 §3.4 "Redis 재가동 절차"부터). 회차 시드, A'·B 본인확인 시드, B 곡 시드 두 번을 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §8의 순서로 실행해 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다. 회차 시드는 실행 전에 네 주소가 쓰기 허용 목록에 있는지 대조하고 새 주소가 DB에 없는지 확인하고(§8), 실행하는 팀원이 필수 약관 동의를 입력한다(§9). 결과를 못 받았으면 §8 "결과를 받지 못했을 때"를 따른다.
 2. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인(S2), 3단계 업로드 뒤 S3 객체(D2), 4단계(S5)가 배포 설정의 확인이다. 이어서 새 시드와 새 터미널로, 2단계를 할 수 없다고 보고 0 → 1 → "예비 계정 A'로 바꾸기" → 3 → 4 → 5를 한 번 해 본다.
 3. 80% Slack 알림(S6)을 확인한다. `auth.signup-verification.email-daily-limit`을 잠시 낮추고 backend를 재시작해 팀 메일로 코드를 보낸 뒤, 값을 되돌리고 다시 재시작한다. 알림을 한 번 보낸 이메일 창에서는 진짜 80% 알림이 다시 오지 않는다. 보냄 표지가 채널과 창으로만 남아(`VerificationAlertService`) 값을 되돌리거나 재시작해도 지워지지 않는다. 그래서 서버를 외부에 열거나 시연하는 때는 시험한 창이 끝난 뒤(다음 09:00 KST부터)로 둔다. 12-11 09:00 뒤에 시험하면 12-12 09:00부터 알림이 다시 온다.
 4. 대본의 "리허설 완료 기준"을 확인하고, §2의 결과 칸을 채워 NSU-129에 남긴다.
 
+#### 12-10 점검: 출력을 돌린 실행의 거절
+
+[ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) 검증 9의 마지막 항목이다. 시연 서버의 컨테이너에서 출력을 돌린 회차 시드가 아무것도 묻지 않고 종료 코드 `2`로 끝나는지 한 번 본다. 입력을 읽기 전에 끝나므로 아무것도 만들지 않고 주소도 쓰지 않는다.
+
+- 시연 서버에서 시드를 돌리는 `docker compose run` 명령(NSU-150, PR #342 "시연 서버에서 시드 jar 실행" 5번, 머지 전)에서 `--entrypoint`와 뒤의 명령만 아래처럼 바꾼다. 컨테이너 터미널은 그대로 두고, 컨테이너 안에서 JVM의 표준출력만 돌린다.
+- 명령 바깥에 `| cat`이나 `> 파일`을 붙이지 않는다. `docker compose run`은 호스트 쪽 표준출력이 터미널이 아니면 컨테이너의 터미널을 끈다(`-T`의 기본값이 호스트의 표준출력으로 정해진다). 그러면 JVM은 터미널이 아닌 입력으로 읽어 거절하지 않고 입력을 기다리고, 파이프라인의 종료 코드는 `cat`의 것이라 JVM의 `2`가 보이지 않는다.
+- 2026-12-06 로컬(Compose v5.6.1, 가짜 터미널)에서 확인했다. 바깥에 `| cat`을 붙이면 컨테이너의 표준입력·출력·오류가 모두 터미널이 아니었고, 컨테이너 안에서만 돌리면 표준출력만 터미널이 아니었으며 종료 코드 `2`가 그대로 나왔다. 배포 서버의 Compose 버전에서는 확인하지 않았다. 이 점검에서 본다.
+
+```bash
+docker compose version   # 점검 기록에 버전을 적는다
+docker compose run --rm --no-deps \
+  -v /opt/nsu-demo/seed:/seed:ro --entrypoint sh backend \
+  -c 'exec java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+    -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
+    -cp /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+    org.springframework.boot.loader.launch.PropertiesLauncher > /dev/null'
+echo "종료 코드: $?"
+```
+
+- 통과: 화면(표준오류)에 "출력을 돌리지 않고 다시 실행한다"로 끝나는 안내가 한 줄 나오고, 프롬프트나 입력 대기 없이 `종료 코드: 2`가 찍힌다.
+- 실패: 입력을 기다리거나 다른 코드가 나온다. 아무것도 입력하지 않고 Ctrl-C로 끝내고, 원인을 찾기 전에는 회차 시드를 실행하지 않는다.
+- 조건: 이미지에 `sh`가 있어야 한다. backend Dockerfile이 아직 없어(ADR 02 "시드 실행") NSU-151·152가 이미지를 정한다. `sh`가 없으면 이 점검을 할 수 없으므로 강석윤 님께 알린다.
+
 ### 3.3 시연 당일(12-12)
 
-- A·A'·B를 새로 만든다. 리허설에서 본인확인한 A와 일치를 마친 B는 다시 쓰지 않는다.
+- §3.2 1번의 시드를 다시 실행해 A·A'·B와 행사를 새로 만든다. 리허설에서 본인확인한 A와 일치를 마친 B는 다시 쓰지 않는다.
 - 새 터미널에서 시작한다.
 - 서버가 팀만 접속하는 상태면 발표장 네트워크에서 N5의 (1)·(3)·(4)를 다시 본다. 어느 상태든 발표자 기기에서 본인확인 창이 열리는지 본다.
 - Redis 재가동 표지 키가 있는지 본다(§3.4 "Redis 재가동 절차"). 없으면 그 절차부터 한다.
@@ -250,7 +273,7 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 - 문자 비용: 서버 전체 SMS는 하루 300회라 14일 동안 최대 4,200건이다. SOLAPI 공개 단가(월 1만 건 미만은 건당 18원, VAT 별도, [단가표](https://solapi.com/guides/tiered-pricing) 2026-07-31 수정본)로는 75,600원(VAT 별도)이다. 실제 상한은 충전 금액이고, 충전은 사람 승인이다(S9).
 - IP 하나는 시간당 20회까지 보낼 수 있어, 15시간이면 SMS 하루 한도를 채운다. 그러면 그날 모든 가입이 막힌다.
 - 삭제 요청: 처리방침의 창구로 온 요청은 NSU-129 담당자가 10일 안에 처리한다. 지우는 절차는 공개 전에 [초기화 runbook](./demo_reset.md)에 더한다(곡과 추천 결과의 테이블은 `main`의 V19·V20이다). 탈퇴 기능(NSU-167)이 배포에 없을 때의 탈퇴 요청은 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
-- AI 분석 동의의 창구 철회(처리방침 7번)는 NSU-201 구현 PR이 더하는 runbook(`docs/runbook/ai_consent_withdrawal.md`, 미머지)의 절차로 한다.
+- AI 분석 동의의 창구 철회(처리방침 7번)는 [AI 분석 동의 창구 철회 runbook](./ai_consent_withdrawal.md)(NSU-201, PR #330)의 절차로 한다.
 - 곡 권리 중단 요구(SSOT `RIGHTS-161`)는 신고 대응 기능(NSU-104)이 없으므로 §3.6 순서로 사람이 처리한다.
 - 12-25 밤에 접속을 다시 팀만으로 닫는다. 데이터는 초기화 날짜까지 남으므로 처리방침과 요청 메일은 계속 볼 수 있어야 한다. 같은 주소 `/privacy`가 자격 없는 기기에 정적 안내 한 페이지를 낸다. 나머지 화면과 `/api`는 팀 자격이 있는 기기만 접속한다.
   - 안내 페이지는 닫을 때 배포돼 있던 처리방침 화면의 문구(요청 메일 포함)를 옮긴 HTML 파일 하나다. 스크립트와 외부 자원을 부르지 않는다. 문구는 NSU-129 담당이 옮기고 서버 설정은 NSU-151·152가 맡는다.
@@ -263,7 +286,7 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 
 SSOT `RIGHTS-161`의 중단 요구를 받으면 사람이 곡을 중단한다. 허락 만료·철회 알림과 아티스트의 이용 종료 요청도 같은 순서로 멈춘다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 6절 3단계). 계정의 AI 추천을 끄는 것으로 대신하지 않는다. 그 계정의 AI 추천을 다시 켜면 신고된 곡도 돌아오기 때문이다.
 
-곡의 중단 시각 칸 `music.suspended_at`은 `main`의 V19에 있고, 앱에서 이 칸을 쓰는 기능은 NSU-104다(NSU-89 ADR `music_upload/04` §4, PR #323). 행사 추천은 중단 시각이 있는 곡을 후보와 응답에서 뺀다(PR #321). 다시 보기(NSU-86), 즉시 추천(NSU-122), AI 서버로 음원을 보내는 처리(NSU-63의 남은 PR, NSU-201)도 중단 곡을 빼도록 정해져 있고 아직 `main`에 없다([추천 필수 조건 ADR](../adr/recommendation_eligibility/00_eligibility_rules.md)). NSU-104 전에는 사람이 이 칸을 채운다. 아래 SQL은 배포한 마이그레이션의 칼럼 이름과 대조한 뒤 쓴다.
+곡의 중단 시각 칸 `music.suspended_at`은 `main`의 V19에 있고, 앱에서 이 칸을 쓰는 기능은 NSU-104다(NSU-89 ADR `music_upload/04` §4, PR #323). 행사 추천(PR #321)과 즉시 추천(NSU-122, PR #332)은 중단 시각이 있는 곡을 후보와 응답에서 뺀다. AI 서버로 음원을 보내는 음원 등록(PR #335, 보내기 전 동의 확인은 NSU-201 PR #330)은 `main`에 있고 중단 곡을 보내지 않는다. 다시 보기(NSU-86)도 중단 곡을 빼도록 정해져 있고 아직 `main`에 없다([추천 필수 조건 ADR](../adr/recommendation_eligibility/00_eligibility_rules.md)). NSU-104 전에는 사람이 이 칸을 채운다. 아래 SQL은 배포한 마이그레이션의 칼럼 이름과 대조한 뒤 쓴다.
 
 **입력값 확인.** 신고 내용은 믿을 수 없는 입력이다. 값은 SQL 문장에 붙여 넣지 않고 `\set` 변수로 넘긴다([외부 계정 삭제 runbook](./external_account_takedown.md)과 같은 방식).
 
@@ -326,7 +349,7 @@ NSU-104 전까지 지키는 것과 남는 한계:
 - `suspended_at`은 정식 재개 절차([music_upload/01](../adr/music_upload/01_music_rights_verification.md)의 신고 대응 ④ 소명하면 재개)를 사람이 밟은 때에만 비운다. 한 곡에 중단 사유가 둘 이상이어도(예: 권리 신고와 허락 철회) 중단 시각 칸은 하나다. 그래서 이미 중단한 곡에 새 사유가 오면 2번이 `UPDATE 0`이어도 4번 기록을 새로 남기고, 비우기 전에 창구 기록에서 그 곡의 사유를 모두 찾아 하나라도 남아 있으면 비우지 않는다. 예외는 §4의 공개 전 확인에서 시험으로 넣은 중단과 정지다. 시험한 곡 id와 계정을 적어 두고, 확인 뒤 창구 요청 기록에서 그 곡과 계정의 사유를 찾아(NSU-129 담당) 시험 말고 다른 사유가 없는 것만 되돌린다. 곡은 2번 SQL의 `UPDATE`를 `SET suspended_at = NULL`과 `suspended_at IS NOT NULL`로 바꿔 비우고, 정지한 시험 계정은 `ACTIVE`로 되돌린다.
 - 계정 상태도 같다. 칸은 하나인데 정지 사유는 여럿 겹칠 수 있다. 계정을 `ACTIVE`로 되돌리기 전에는 창구 요청 기록에서 그 계정의 남은 사유(남은 확정 건, 처리 중인 [창구 탈퇴 요청](./demo_reset.md#창구로-받은-탈퇴-요청) 등)를 모두 찾고, 하나라도 있으면 되돌리지 않는다. 창구 기록은 NSU-129 담당만 보므로 되돌리기는 NSU-129 담당이 확인한 뒤에 한다.
 - 팀은 중단한 파일을 다시 올리지 않는다. (아티스트, 파일 SHA-256) 중단 기록 표는 NSU-104가 만들어서, 그 전의 서버는 곡을 지운 뒤의 재업로드도 막지 않는다. 다른 아티스트의 같은 파일은 NSU-104 뒤에도 서버가 막지 않는다(music_upload/01). 시연 서버에 올릴 수 있는 계정은 팀 계정뿐이라(NSU-158) 팀이 다른 시연 계정으로도 올리지 않는다.
-- 이 절차는 이미 AI 서버가 받아 분석 중인 음원을 멈추지 못한다. `suspended_at`이 차면 그 곡이 추천 후보에서 빠지고(PR #321), 새 음원 전송이 막힐 뿐이다(NSU-63 `music_upload/06`의 전송 게이트, 설계, 미머지). 신고 대응 ②는 AI 분석까지 즉시 중단이므로([music_upload/01](../adr/music_upload/01_music_rights_verification.md)), 음원 등록(S14)이 켜져 있으면 중단한 곡 id를 AI 담당에게 알려 진행 중인 분석을 멈춰 달라고 요청하고 요청 시각과 답을 4번 기록에 더한다. 곡 id 밖의 신고 내용과 알려 온 사람의 정보는 보내지 않는다. AI 서버가 진행 중인 분석을 멈출 수 있는지와 요청을 받는 방법은 정해지지 않았다(미정). 이 상태로 외부에 여는 것은 사용자가 승인한 예외이고, 중단 방법 확인은 §4의 공개 시작 조건에 넣지 않는다(2026-12-03 20:36 사용자 결정, 지휘 세션 전달. 곡 id로 중단을 요청하고 방법은 미정으로 두는 안 (가)와 중단 방법 확인을 공개 조건으로 올리는 안 (나) 가운데 고른 원문: "129 가"). 허락 철회·이용 종료의 원본·분석 데이터 삭제 기한은 NSU-104·NSU-63이 정한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) "남은 결정" 4).
+- 이 절차는 이미 AI 서버가 받아 분석 중인 음원을 멈추지 못한다. `suspended_at`이 차면 그 곡이 추천 후보에서 빠지고(PR #321), 새 음원 전송이 막힐 뿐이다([ADR music_upload/06](../adr/music_upload/06_ai_audio_registration.md)의 전송 게이트, PR #335). 신고 대응 ②는 AI 분석까지 즉시 중단이므로([music_upload/01](../adr/music_upload/01_music_rights_verification.md)), 음원 등록(S14)이 켜져 있으면 중단한 곡 id를 AI 담당에게 알려 진행 중인 분석을 멈춰 달라고 요청하고 요청 시각과 답을 4번 기록에 더한다. 곡 id 밖의 신고 내용과 알려 온 사람의 정보는 보내지 않는다. AI 서버가 진행 중인 분석을 멈출 수 있는지와 요청을 받는 방법은 정해지지 않았다(미정). 이 상태로 외부에 여는 것은 사용자가 승인한 예외이고, 중단 방법 확인은 §4의 공개 시작 조건에 넣지 않는다(2026-12-03 20:36 사용자 결정, 지휘 세션 전달. 곡 id로 중단을 요청하고 방법은 미정으로 두는 안 (가)와 중단 방법 확인을 공개 조건으로 올리는 안 (나) 가운데 고른 원문: "129 가"). 허락 철회·이용 종료의 원본·분석 데이터 삭제 기한은 NSU-104·NSU-63이 정한다([music_upload/02](../adr/music_upload/02_music_rights_documents.md) "남은 결정" 4).
 - 이 절차는 이미 발급한 재생 주소를 끊지 못한다. 권리 신고로 중단한 곡은 발급한 주소도 바로 쓸 수 없어야 한다([API 02](../api/02_recommendation_trust_and_new_artist.md) §2.5, 2026-11-05 결정). 그래서 재생(NSU-87)이 배포에 들어가면 그 방법이 있어야 외부에 연다(§4).
 - 곡 목록·재생 API는 2026-12-03 `main`(PR #321·#323 머지)에 없다. 다른 사람의 곡 정보를 내는 경로는 `POST /api/v1/events/{eventId}/recommendations`이고, 중단한 곡은 후보와 응답에서 뺀다. AI를 기다리는 사이에 중단한 곡은 저장 행에는 남고 응답에서 빠진다. 배포에 곡 목록이나 다른 재생 경로가 생기면 그 경로가 중단된 곡을 빼는지 본다.
 
@@ -343,17 +366,17 @@ NSU-104 전까지 지키는 것과 남는 한계:
 | Redis `maxmemory`·`noeviction`, 영속화 끔, 접근 통제 | D1·D3 | 확인 전 |
 | 신뢰 프록시의 클라이언트 IP, 직접 접근 차단, OAuth HTTPS redirect | N2·N3 | 확인 전 |
 | 서버 로그에 OAuth `code`·`state`·결과 코드, 입력값, 비밀 값이 남지 않음([logging ADR](../adr/logging/00_structured_logs_and_request_id.md) Decision 9) | NSU-151·152, 설정 L1~L4 | 확인 전 |
-| 허용 목록 계정의 무작위 비밀번호 | A2 | 시드 미작성, 추천 곡 계정 없음 |
-| 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구는 NSU-129, 가입 화면은 이성범 님(NSU-129 요청) | 설계([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)), 화면 미구현(§3.1) |
+| 허용 목록 계정의 무작위 비밀번호 | A2 | 회차 시드 구현(16자 이상만 받는다), 시연 서버에서 실행 전, 추천 곡 계정 없음 |
+| 개인정보 약관과 동의 저장 | 저장은 NSU-123, 약관 문구는 NSU-129, 가입 화면은 이성범 님(NSU-129 요청) | 설계([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md)). 가입 화면의 필수 약관 동의는 PR #339가 고쳤고 배포 커밋에서 확인 전(§3.1). 회차 시드는 새로 만드는 계정에 필수 약관 동의를 기록한다 |
 | 열람·정정·삭제 요청 창구(처리방침) | 문구와 처리는 NSU-129, 화면은 이성범 님 | 초안(ADR demo_environment/00 부록 B), 화면 미구현. 창구 메일 `<처리방침 창구 메일>`은 결정 대기. 자리표시자 확인은 F3 |
 | 초기화 날짜 | NSU-129 | 규칙은 정했다(§3.5). 평가 일정이 미정이라 `<초기화 날짜>`를 아직 못 채운다. 채워야 열 수 있다 |
 | [초기화 runbook](./demo_reset.md) | NSU-129 | 초안. 공개 전에 그 문서의 "공개 전에 해 둘 것"(삭제 요청 한 건을 지우는 절차, AI 서버의 삭제 방법과 실행자, 창구 요청 기록을 둘 곳 포함)을 채운다 |
 | 시연 환경 배너 | 이성범 님(NSU-129 요청) | 설계(ADR demo_environment/00 5번), 미구현. 배너에 이 서버의 곡이 AI 생성 시연 음원이라는 문장을 더한다 |
-| 저장한 프로필은 만든 계정에서만 보인다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 8절). 처리방침 9번이 이것을 전제한다 | 이성범 님(NSU-129 요청) | 미반영(2026-12-03 `main`의 `displayName`은 역할이 같으면 앞 계정의 이름을 쓴다). 확인: 배포 후보의 한 브라우저에서 A 계정이 프로필을 고치고 로그아웃한 뒤 게시판에 새 글을 쓰고, 같은 역할의 B 계정으로 로그인한다. 새 글의 작성자와 B의 표시 이름·프로필 입력에 A의 값이 없다 |
+| 저장한 프로필은 만든 계정에서만 보인다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 8절). 처리방침 9번이 이것을 전제한다 | 이성범 님(NSU-129 요청) | PR #337(NSU-210, 2026-12-05 `main`)이 반영했다(실행하지 않음). 확인: 배포 후보의 한 브라우저에서 A 계정이 프로필을 고치고 로그아웃한 뒤 게시판에 새 글을 쓰고, 같은 역할의 B 계정으로 로그인한다. 새 글의 작성자와 B의 표시 이름·프로필 입력에 A의 값이 없다 |
 | 처리방침 7번의 철회 방법이 실제와 같음: AI 추천 스위치 화면이 배포됐거나, 7번의 스위치 문장을 창구 요청 철회로 바꾼 화면이 배포됐다 | 이성범 님(스위치 화면은 NSU-201 요청) | 스위치 화면 미구현(§3의 화면 대안) |
 | 처리방침의 재생 문장이 배포와 같음: 재생(NSU-87)이 배포에 없으면 2번의 "재생 주소 발급 기록" 행과 4번의 원본 재생 주소 문장이 없고, 있으면 둘 다 있다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 부록 B) | 이성범 님(NSU-129 요청) | 화면 미구현. 확인: 배포 후보의 `/privacy`를 배포 커밋의 재생 API 유무와 대조한다 |
 | 등록부 대조 배지의 출처 구분(`DEMO` 등록부를 켤 때, S5) | 이성범 님(NSU-89 설계 요청) | 미반영. 2026-12-03 `main`의 `verification-badge.js`는 가상 등록부 일치도 "실명 일치"로 보인다 |
-| 검색창 즉시 추천의 배포(곡이 실제로 나옴)와 요청 제한 | NSU-122(화면 NSU-126: 이성범 님에게 12-10 기한으로 요청, 2026-12-03 사용자 지시·지휘 세션 전달), 아래 "즉시 추천의 배포 기준" | 공개 필수(2026-12-03 사용자 결정). API는 PR #332, 화면(NSU-126)과 곡이 실제로 나오는지는 아래 기준으로 본다 |
+| 검색창 즉시 추천의 배포(곡이 실제로 나옴)와 요청 제한 | NSU-122(화면 NSU-126: 이성범 님에게 12-10 기한으로 요청, 2026-12-03 사용자 지시·지휘 세션 전달), 아래 "즉시 추천의 배포 기준" | 공개 필수(2026-12-03 사용자 결정). API는 PR #332(2026-12-05 머지), 화면(NSU-126)과 곡이 실제로 나오는지는 아래 기준으로 본다 |
 | 추천 생성 API의 사용자 잠금. 즉시 추천을 담은 배포에 행사 추천 생성 API가 함께 들어간다(S10) | NSU-88 | PR #329 머지(2026-12-05, main 0331cb7b). 배포 커밋에 잠금이 있어야 한다 |
 | 탈퇴를 마친 계정의 기존 Access Token으로 API를 쓰지 못한다. 탈퇴 API(NSU-167)가 배포에 들어가면 그 차단 검사([authentication/02](../adr/authentication/02_account_withdrawal.md) D3)가 같은 배포에 있다. 들어가지 않으면 창구 탈퇴를 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)로 처리한다 | NSU-167, 창구 처리는 NSU-129 | NSU-167 진행 중, 미머지. 확인: 배포 후보에서 시험 EVENT_PARTNER 계정의 토큰을 미리 받아 두고 그 계정을 탈퇴 처리한다. 처리를 마친 직후 그 토큰의 즉시 추천 요청이 `401`이다. 창구 순서면 1단계 직후 로그인과 토큰 재발급이 거절되는 것도 본다 |
 | 곡 권리 중단 요구를 받을 담당자·연락처의 서비스 공지(SSOT `RIGHTS-161`) | 담당 결정 필요, 화면은 이성범 님 | 미정. 요구를 받은 뒤의 처리는 §3.6. 확인: 배포 후보에서 같은 추천 곡 아티스트의 곡 두 개(A5, 모자라면 하나 더 올린다)가 즉시 추천 결과에 함께 나오게 한 뒤 그중 하나를 §3.6으로 중단한다. 중단한 곡만 빠지고 다른 곡은 남는다. 그 계정의 AI 추천을 껐다 켠 뒤에도 같다. 확인 뒤 시험 중단은 푼다(§3.6의 시험 예외) |
@@ -364,9 +387,10 @@ NSU-104 전까지 지키는 것과 남는 한계:
 **즉시 추천의 배포 기준.** 곡이 실제로 나와야 배포한 것으로 본다(2026-12-03 11:35 사용자 결정, 지휘 세션 전달). API나 화면만 배포된 상태는 조건을 채운 것이 아니다.
 
 - 확인: 허용 목록에 없는 EVENT_PARTNER 계정(외부 방문자와 같은 계정)이 화면(NSU-126)에서 곡 카드를 1건 이상 받는다. 카드의 곡 제목은 "AI 생성 시연 음원"으로 시작한다. 계정별 횟수 제한은 한도를 아직 쓰지 않은 새 계정으로 따로 본다. 검증 범위 안의 요청을 겹치지 않게(앞 응답을 받은 뒤 다음을) 보내면 1~10번째는 모두 `200`이고, 11번째가 `429`이며 `Retry-After`가 `1800 − E`와 10초 안에서 맞는다. E는 첫 요청을 보낸 때부터 11번째 응답을 받은 때까지 지난 초다. 값이 이보다 훨씬 작으면 1건이 돌아오는 간격이 30분보다 짧게 설정된 것이다(기본 설정은 연달아 10건, 그 뒤 30분마다 1건. 즉시 추천 설계 `recommendation_generation/01` 7.1·8.2절, PR #332). 겹쳐 보내면 같은 계정 동시 1건의 `429`(`Retry-After: 1`)가 먼저 나와 횟수 제한이 빠져도 통과해 보인다. 검증 범위 밖의 선택지는 `503`이므로 확인은 범위 안의 선택지로 한다.
-- 필요한 것(Backend·화면): 즉시 추천 API(NSU-122), 화면(NSU-126, 결과 목록은 NSU-90과 함께), 곡 업로드(NSU-89), AI 추천 켜기 저장(NSU-201), 검증된 매핑 버전과 검증 범위(NSU-159), 음원 등록(NSU-63의 남은 PR. 배포에 넣는 것으로 끝나지 않고 설정으로 켜야 하며, 켜려면 서버 협의 019가 Accepted이고 AI가 구현해야 한다. 서버 협의 020은 ACTIVE 통지를 켤 때만 필요하고 공개 조건이 아니다. S14).
+- AI 추천 켜고 끄기 확인(공개 전, PR #330 리뷰에서 나와 NSU-129가 추적): 추천 곡 아티스트 계정(A5)이 AI 추천을 켜고(스위치 화면이 없으면 API 13) 올린 곡이 `ACTIVE`가 된 뒤(S14), 행사 관계자의 즉시 추천이나 추천 생성 결과에 그 곡이 나온다. 그 계정이 AI 추천을 끄면 다음 추천에서 그 곡이 빠진다. 확인 뒤 다시 켠다. 아직 실행해 보지 않았다.
+- 필요한 것(Backend·화면): 즉시 추천 API(NSU-122), 화면(NSU-126, 결과 목록은 NSU-90과 함께), 곡 업로드(NSU-89), AI 추천 켜기 저장(NSU-201), 검증된 매핑 버전과 검증 범위(NSU-159), 음원 등록(NSU-63 PR-B, PR #335. 배포에 넣는 것으로 끝나지 않고 설정으로 켜야 하며, 켜려면 서버 협의 019가 Accepted이고 AI가 구현해야 한다. 서버 협의 020은 ACTIVE 통지를 켤 때만 필요하고 공개 조건이 아니다. S14).
 - 필요한 것(AI 서버와 연결): 음원 등록·검색 구현(NSUAI-47·48, AI 담당), 리허설부터 12-25까지 켜 두는 AI 서버, Spring→AI 연결 설정(S10의 `RECOMMENDATION_AI_BASE_URL`, 네트워크와 서비스 인증은 서버 협의 017 C12).
-- 검증된 매핑: AI 담당은 Spring의 대조만으로는 매핑 버전을 올릴 수 없다고 답했다(2026-12-03 11:36, 지휘 세션 전달). 2026-12-03 사용자는 검증을 "매핑 버전 + 검증 범위(축마다 AI가 검증한 선택지 코드)"로 판정하기로 했다(NSU-159, 즉시 추천 설계 `recommendation_generation/01` 8.2절에 기록, AI 담당 확인 전). 범위 밖 선택지를 담은 추천 요청은 `503`이다(행사 추천도 같다). 이것은 NSU-159가 머지된 뒤의 설계다. 2026-12-03 `main`(PR #321)은 매핑 버전만 보고, 검증된 버전이 아직 없다(`KeyphraseVocabulary.VERIFIED_MAPPING_VERSION = 0`). 그래서 후보 곡이 없는 NSU-201 전에는 행사 추천이 `201`과 빈 목록이고, 후보 곡이 생기면 `503`이다. 검색창은 범위 밖 선택지를 "준비 중"으로 비활성 표시한다(같은 날 사용자 결정, 화면 반영 전). 범위 값은 AI 담당 답(12-08) 뒤에 정한다.
+- 검증된 매핑: AI 담당은 Spring의 대조만으로는 매핑 버전을 올릴 수 없다고 답했다(2026-12-03 11:36, 지휘 세션 전달). 2026-12-03 사용자는 검증을 "매핑 버전 + 검증 범위(축마다 AI가 검증한 선택지 코드)"로 판정하기로 했다(NSU-159, 즉시 추천 설계 `recommendation_generation/01` 8.2절에 기록, AI 담당 확인 전). 범위 밖 선택지를 담은 추천 요청은 `503`이다(행사 추천도 같다). 이것은 NSU-159가 머지된 뒤의 설계다. 2026-12-03 `main`(PR #321)은 매핑 버전만 보고, 검증된 버전이 아직 없다(`KeyphraseVocabulary.VERIFIED_MAPPING_VERSION = 0`). 그래서 후보 곡이 없으면 행사 추천이 `201`과 빈 목록이고, 후보 곡이 생기면 `503`이다. 검색창은 범위 밖 선택지를 "준비 중"으로 비활성 표시한다(같은 날 사용자 결정, 화면 반영 전). 범위 값은 AI 담당 답(12-08) 뒤에 정한다.
 - NSU-88(S10)은 즉시 추천 배포에도 필요하다(2026-12-03 NSU-63 설계 확인). NSU-88의 조건 자체는 행사 추천 생성 API(`POST /api/v1/events/{eventId}/recommendations`)에 걸린다. 그런데 즉시 추천(NSU-122)은 #321 위에 만들어 같은 배포에 그 API도 들어가고, #321에는 생성을 끄는 스위치가 없다. 즉시 추천은 NSU-88의 생성 잠금과 행사 추천의 생성 횟수 제한(같은 행사 1분 간격, 사용자 하루 5회, PR #321)을 같이 쓰지 않고 프로세스 안의 동시 호출 상한(같은 계정 1건, 서버 전체 4건)을 따로 두므로(즉시 추천 설계 `recommendation_generation/01`, PR #332) Backend는 1대로 띄운다. 서버 전체 4건은 AI 담당의 동시 요청 메모리 답을 받기 전의 임시값이다(그 설계의 `shortcut:`).
 - 추천에 나올 곡: 팀이 올리는 AI 생성 시연 음원이다(2026-12-03 11:47 사용자 결정, A5). 시드 곡(`DEMO_SEED`)은 추천 후보가 아니고 허용 목록 밖 계정의 업로드는 NSU-158이 막기 때문이다. 방문자에게는 배너·약관의 문장과 곡 제목으로 AI 생성 음원임을 알린다.
 - NSU-122(PR #332): EVENT_PARTNER만 쓰고, 첫 구현은 곡 재생 없이 곡 카드까지다.
