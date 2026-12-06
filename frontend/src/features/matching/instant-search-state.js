@@ -1,5 +1,6 @@
 // 즉시 추천 화면의 상태를 App이 보관하는 규칙 (NSU-126)
-// 화면을 나갔다 와도 고르던 조건, 진행 중인 검색, 마지막 결과가 남고, 계정이 바뀌면 앞 계정의 것을 보이지 않는다.
+// 화면을 나갔다 와도 고르던 조건, 진행 중인 검색, 마지막 결과가 남고, 로그인 세션이 바뀌면 앞 세션의 것을 보이지 않는다.
+// accountKey 자리에는 App이 만든 세션 키(계정 + 로그인 세션 번호)를 넣는다
 // state 모양: { accountKey, draft: 고르는 중인 조건, pending: { id } | null, failure: { code, text } | null,
 //              last: { selection, body, results, searchedAt } | null }
 

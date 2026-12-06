@@ -22,9 +22,9 @@ const VOCAL_HINT = '곡에 들리는 목소리예요. 아티스트의 성별을 
 // 왼쪽에서 음악 조건(행사 종류·장르·분위기·템포·보컬)을 고르고, 오른쪽에 추천 곡 목록을 보여 준다.
 // 행사를 등록하지 않아도 되고, 일정·지역·예산은 평가하지 않는다.
 // search·setSearch: 즉시 추천 상태 (App이 보관하므로 다른 화면에 다녀와도 고르던 조건·진행 중 검색·결과 유지)
-// accountKey: 지금 계정. 계정이 바뀌면 앞 계정의 조건과 결과를 보이지 않는다
-export default function Matching({ search, setSearch, accountKey }) {
-  const state = useInstantRecommendation(search, setSearch, accountKey);
+// sessionKey: 지금 계정과 로그인 세션. 바뀌면 앞 세션의 조건과 결과를 보이지 않는다
+export default function Matching({ search, setSearch, sessionKey }) {
+  const state = useInstantRecommendation(search, setSearch, sessionKey);
   const { selection, setSelection, last, loading, failure } = state;
   const results = last?.results ?? null;
   const resultsRef = useRef(null);
