@@ -2,6 +2,7 @@ package com.nsu.capstone.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.global.logging.LogCapture;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
@@ -11,7 +12,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import org.apache.catalina.connector.Connector;
 import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.Test;
@@ -23,9 +26,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.TestSocketUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** 실제 Tomcat의 두 커넥터로 확인한다(ADR admin_system/00 4번). MockMvc는 커넥터와 `/error` 재전송이 없다. */
 @SpringBootTest(
@@ -35,6 +41,14 @@ import org.springframework.test.util.TestSocketUtils;
 class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
     private static final int REAL_ADMIN_PORT = TestSocketUtils.findAvailableTcpPort();
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final Duration COMPLETION_LINE_TIMEOUT = Duration.ofSeconds(10);
+
+    private static final String COMPLETION_MESSAGE = "요청 처리 완료";
+
+    private static final String AUTHENTICATION_FAILURE_MESSAGE = "관리자 API 인증에 실패했다";
 
     private static final String SUMMARY = "/api/admin/v1/artists/0192f3a4-7b1c-7a00-9e2f-3b5c1d2e4f60";
 
@@ -48,6 +62,9 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
     @Autowired
     private ServletWebServerApplicationContext serverContext;
+
+    @Autowired
+    private Environment environment;
 
     // 서버가 응답하지 않을 때 CI job 제한까지 매달리지 않게 시간 제한을 둔다
     private final HttpClient http =
@@ -153,8 +170,50 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
     void 잘못_인코딩된_폼_본문은_키가_없으면_401이고_관리자_키면_405다(String method) throws Exception {
         AdminTestKey key = issueKeyTo("octocat");
 
-        assertThat(sendForm(method, null, "a=%zz").statusCode()).isEqualTo(401);
-        assertThat(sendForm(method, key.bearer(), "a=%zz").statusCode()).isEqualTo(405);
+        LoggedResponse withoutKey = sendFormLogged(method, null, "a=%zz");
+        LoggedResponse withKey = sendFormLogged(method, key.bearer(), "a=%zz");
+
+        assertThat(withoutKey.status()).isEqualTo(401);
+        assertThat(withKey.status()).isEqualTo(405);
+        // ADR request_body_limit/01 테스트 기준 8. 실패 메시지에는 줄의 내용이 아니라 로거 이름만 싣는다
+        assertThat(withoutKey.loggers("WARN", AUTHENTICATION_FAILURE_MESSAGE))
+                .as("키 없는 요청의 인증 실패 WARN 줄의 로거")
+                .hasSize(1);
+        assertThat(withoutKey.loggers("ERROR", null)).as("키 없는 요청의 ERROR 줄의 로거").isEmpty();
+        assertThat(withKey.loggers("ERROR", null)).as("관리자 키 요청의 ERROR 줄의 로거").isEmpty();
+    }
+
+    /** 요청 하나를 보내고 그 동안 남은 로그를 함께 돌려준다. 완료 줄은 응답을 보낸 뒤 남으므로 줄이 모일 때까지 기다린 뒤 센다. */
+    private LoggedResponse sendFormLogged(String method, String authorization, String body) throws Exception {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            int status = sendForm(method, authorization, body).statusCode();
+            awaitCompletionLine(capture);
+            return new LoggedResponse(
+                    status, capture.lines().stream().map(JSON::readTree).toList());
+        }
+    }
+
+    private static void awaitCompletionLine(LogCapture capture) throws InterruptedException {
+        Instant deadline = Instant.now().plus(COMPLETION_LINE_TIMEOUT);
+        while (capture.lines().stream().noneMatch(line -> line.contains(COMPLETION_MESSAGE))) {
+            if (Instant.now().isAfter(deadline)) {
+                throw new IllegalStateException("요청 처리 완료 줄이 모이지 않았다");
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    private record LoggedResponse(int status, List<JsonNode> events) {
+
+        /** level 줄 중 message를 포함하는(null이면 모두) 줄의 로거 이름. */
+        List<String> loggers(String level, String message) {
+            return events.stream()
+                    .filter(event -> level.equals(event.path("level").asString("")))
+                    .filter(event -> message == null
+                            || event.path("message").asString("").contains(message))
+                    .map(event -> event.path("logger_name").asString("(로거 이름 없음)"))
+                    .toList();
+        }
     }
 
     private HttpResponse<String> sendForm(String method, String authorization, String body)
