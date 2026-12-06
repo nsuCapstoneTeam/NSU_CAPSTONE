@@ -28,7 +28,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
@@ -368,6 +367,9 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
                 holders.add(holdRevisionRow(song, "FOR SHARE"));
             }
             Future<AiInputRejections.Outcome> rejection = thread.submit(() -> rejections.reject(song.musicId(), 1));
+            // 작업자가 늦게 시작하면 기다리는 보유자 수가 줄어 누적 대기가 상한에 못 미친다
+            MusicFixtures.awaitLockWaiter(
+                    jdbcTemplate, "UPDATE music_audio_revisions SET processing_status = 'FAILED'");
             for (Connection holder : holders) {
                 if (rejection.isDone()) {
                     break;
@@ -530,10 +532,7 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private List<MusicRequestSlots.Slot> takeAllWritePermits() {
-        return IntStream.range(0, properties.writePermits())
-                .mapToObj(number ->
-                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
-                .toList();
+        return MusicFixtures.takeAllWritePermits(slots, properties.writePermits());
     }
 
     /** 기본 대기 상한은 3초다. */

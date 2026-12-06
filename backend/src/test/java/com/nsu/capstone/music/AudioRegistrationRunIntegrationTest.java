@@ -4,7 +4,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
-import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
@@ -21,7 +20,6 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -585,11 +583,7 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                         Double.class,
                         musicId))
                 .isBetween(50.0, 60.0);
-        IntStream.range(0, properties.writePermits())
-                .mapToObj(number ->
-                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
-                .toList()
-                .forEach(MusicRequestSlots.Slot::close);
+        MusicFixtures.takeAllWritePermits(slots, properties.writePermits()).forEach(MusicRequestSlots.Slot::close);
     }
 
     @Test

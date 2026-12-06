@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -709,11 +708,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
     /** 쓰기 허가를 설정한 수만큼 모두 다시 잡는다. 돌아오지 않은 것이 있으면 503이다. */
     private void assertAllWritePermitsAreFree() {
-        IntStream.range(0, properties.writePermits())
-                .mapToObj(number ->
-                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
-                .toList()
-                .forEach(MusicRequestSlots.Slot::close);
+        MusicFixtures.takeAllWritePermits(slots, properties.writePermits()).forEach(MusicRequestSlots.Slot::close);
     }
 
     private static IncomingFile file() {

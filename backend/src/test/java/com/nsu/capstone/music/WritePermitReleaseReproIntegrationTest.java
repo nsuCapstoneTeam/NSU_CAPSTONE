@@ -26,7 +26,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -211,10 +210,7 @@ class WritePermitReleaseReproIntegrationTest extends EventIntegrationTestBase {
     }
 
     private List<MusicRequestSlots.Slot> takeAllWritePermits() {
-        return IntStream.range(0, properties.writePermits())
-                .mapToObj(number ->
-                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
-                .toList();
+        return MusicFixtures.takeAllWritePermits(slots, properties.writePermits());
     }
 
     /** 업로드가 만드는 것과 같은 곡. 쓰기 허가는 잡지 않는다. */

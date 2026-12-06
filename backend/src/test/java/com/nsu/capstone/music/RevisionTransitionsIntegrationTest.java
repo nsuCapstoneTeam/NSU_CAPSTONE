@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.IntStream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,10 +111,7 @@ class RevisionTransitionsIntegrationTest extends EventIntegrationTestBase {
     void 쓰기_허가를_모두_잡아_두면_activate와_fail은_상한_안에_503이고_revision과_시도_행을_바꾸지_않는다() {
         ClaimedRevision claimed = claim();
         Map<String, Object> before = attempt();
-        List<MusicRequestSlots.Slot> held = IntStream.range(0, properties.writePermits())
-                .mapToObj(number ->
-                        slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE))
-                .toList();
+        List<MusicRequestSlots.Slot> held = MusicFixtures.takeAllWritePermits(slots, properties.writePermits());
         try {
             assertUnavailableWithinLimit(() -> transitions.activate(claimed, Optional.of(PROFILE)));
             assertUnavailableWithinLimit(() -> transitions.fail(claimed));
