@@ -78,8 +78,8 @@ function createServerApi({ fetchImpl, authHeader, timeoutMs }) {
     }
     const data = parseJson(text);
     if (response.ok) {
-      // 상태를 돌려주는 GET·PUT의 본문이 객체가 아니면 지금 상태를 알 수 없으므로 꺼짐으로 바꿔 보이지 않는다
-      if (method !== 'DELETE' && (data === null || typeof data !== 'object')) {
+      // 상태를 돌려주는 GET·PUT의 본문이 객체(배열 아님)가 아니면 지금 상태를 알 수 없으므로 꺼짐으로 바꿔 보이지 않는다
+      if (method !== 'DELETE' && (data === null || typeof data !== 'object' || Array.isArray(data))) {
         throw new AiRecommendationApiError('NETWORK_ERROR', response.status);
       }
       return data;

@@ -97,3 +97,32 @@ describe('응답 순서 지키기', () => {
     assert.equal(order.accept(turnOn), true);
   });
 });
+
+describe('켜기·끄기 중 사용자의 다시 읽기', () => {
+  it('변경이 진행 중이면 다시 읽기를 받지 않고, 끝나면 받는다', () => {
+    const order = createResponseOrder();
+    assert.equal(order.canUserReload(), true);
+    order.beginChange();
+    assert.equal(order.canUserReload(), false);
+    order.endChange();
+    assert.equal(order.canUserReload(), true);
+  });
+
+  it('리뷰 지적 순서: 켜기 중 다시 읽기를 막으면 켜기 결과가 버려지지 않는다', () => {
+    const order = createResponseOrder();
+    const turnOn = order.beginChange();
+    // 사용자가 [다시 불러오기]를 눌러도 GET을 시작하지 않는다
+    const userGet = order.canUserReload() ? order.start() : null;
+    assert.equal(userGet, null);
+    assert.equal(order.accept(turnOn), true);
+    order.endChange();
+  });
+
+  it('막지 않으면 생기는 일(참고): 켜기보다 늦게 시작한 GET이 먼저 반영되면 켜기 결과가 버려진다', () => {
+    const order = createResponseOrder();
+    const turnOn = order.beginChange();
+    const lateGet = order.start();
+    assert.equal(order.accept(lateGet), true);
+    assert.equal(order.accept(turnOn), false);
+  });
+});

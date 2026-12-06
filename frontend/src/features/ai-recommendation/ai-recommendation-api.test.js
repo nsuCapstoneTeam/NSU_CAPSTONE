@@ -122,8 +122,8 @@ describe('서버 모드 실패 (계약 13 §1·§4)', () => {
     }
   });
 
-  it('GET·PUT 성공 응답의 본문이 비었거나 JSON 객체가 아니면 NETWORK_ERROR (상태를 알 수 없음)', async () => {
-    for (const body of [undefined, 'not json', 42]) {
+  it('GET·PUT 성공 응답의 본문이 비었거나 JSON 객체가 아니면(배열·null 포함) NETWORK_ERROR (상태를 알 수 없음)', async () => {
+    for (const body of [undefined, 'not json', 42, [], null]) {
       const fetchImpl = async () => ({
         ok: true,
         status: 200,

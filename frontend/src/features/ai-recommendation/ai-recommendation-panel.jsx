@@ -123,6 +123,7 @@ export default function AiRecommendationPanel({ userId }) {
           <button
             type="button"
             className="secondary"
+            disabled={busy}
             onClick={state.reload}
           >
             다시 불러오기

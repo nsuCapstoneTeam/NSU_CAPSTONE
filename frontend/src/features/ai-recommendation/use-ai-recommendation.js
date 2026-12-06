@@ -73,7 +73,7 @@ export function useAiRecommendation(userId) {
 
   // 켜기·끄기 하나를 한 번만 보낸다. 실패하면 안내를 띄우고, 규칙에 따라 상태를 다시 읽는다. { ok, code }를 돌려준다
   async function perform(action, okText) {
-    const id = order.start();
+    const id = order.beginChange();
     setBusy(true);
     setNotice(null);
     try {
@@ -104,9 +104,13 @@ export function useAiRecommendation(userId) {
       setNotice({ tone: 'error', text });
       return { ok: false, code };
     } finally {
+      order.endChange();
       setBusy(false);
     }
   }
+
+  // [다시 불러오기] 버튼용: 켜기·끄기가 진행 중이면 보내지 않는다 (그 결과는 변경이 끝난 뒤 perform이 반영한다)
+  const reloadByUser = () => (order.canUserReload() ? reload() : Promise.resolve(false));
 
   return {
     isDemo: AUTH_API_MODE !== 'server',
@@ -114,7 +118,7 @@ export function useAiRecommendation(userId) {
     loadError,
     notice,
     busy,
-    reload,
+    reload: reloadByUser,
     turnOn: () =>
       perform(
         () => api.turnOn({ consentVersion: CONSENT_VERSION, revision: status?.revision ?? 0 }),

@@ -45,18 +45,30 @@ export function formatConsentDate(isoText) {
 // 응답 순서 지키기: 요청마다 시작할 때 번호를 받고, 응답을 화면에 반영하기 전에 accept로 묻는다.
 // 더 나중에 시작한 요청의 응답을 이미 보였으면, 늦게 도착한 앞 요청의 응답(성공·실패 모두)은 버린다.
 // 예: 화면을 열 때 보낸 GET이 켜기(PUT) 성공보다 늦게 와도 꺼짐으로 덮어쓰지 않는다
+// 켜기·끄기가 진행 중일 때(beginChange~endChange)는 사용자의 다시 읽기를 받지 않는다(canUserReload).
+// 그 GET은 변경보다 나중에 시작해 번호가 크지만 변경 전 상태를 돌려줄 수 있어, 변경 결과를 버리게 만들기 때문이다
 export function createResponseOrder() {
   let started = 0;
   let shown = 0;
+  let changing = 0;
+  const start = () => {
+    started += 1;
+    return started;
+  };
   return {
-    start: () => {
-      started += 1;
-      return started;
-    },
+    start,
     accept: (id) => {
       if (id < shown) return false;
       shown = id;
       return true;
     },
+    beginChange: () => {
+      changing += 1;
+      return start();
+    },
+    endChange: () => {
+      changing = Math.max(0, changing - 1);
+    },
+    canUserReload: () => changing === 0,
   };
 }
