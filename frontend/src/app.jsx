@@ -126,7 +126,7 @@ export default function App() {
   });
   // 관심 아티스트 id 목록 (추천 결과에만 있는 아티스트도 저장되므로 형식만 확인, NSU-139)
   const [saved, setSaved, savedError] = useStoredState('hm-mvp-saved-v1', [], isSavedArtistList);
-  // search: 마지막 매칭 검색 조건, notice: 화면 위 알림 문구
+  // search: 마지막 즉시 추천 검색(조건과 결과, NSU-126), notice: 화면 위 알림 문구
   const [search, setSearch] = useState(null);
   // 마이페이지를 열 때 처음 보여 줄 탭 (보통 프로필). 외부 계정 연결에서 돌아왔으면 작업물
   const [myPageTab, setMyPageTab] = useState(() => startupLink.peek()?.tab ?? 'profile');
@@ -184,11 +184,6 @@ export default function App() {
     window.addEventListener('popstate', onHistoryMove);
     return () => window.removeEventListener('popstate', onHistoryMove);
   }, []);
-  // 매칭 화면에서 '행사 등록하러 가기' → 마이페이지 '내 행사' 탭으로 (NSU-95)
-  function openMyEvents() {
-    navigate('mypage');
-    setMyPageTab('events');
-  }
   // 관심 아티스트 저장/해제 토글
   function toggleSaved(id) {
     setSaved(
@@ -380,12 +375,8 @@ export default function App() {
             {/* 아티스트 매칭·출연료 열람은 행사 관계자(EVENT_PARTNER) 기능 (EVT-041, ART-028) */}
             {page === 'match' && session?.role === 'organizer' && (
               <Matching
-                saved={saved}
-                toggleSaved={toggleSaved}
                 search={search}
                 setSearch={setSearch}
-                events={myEvents.events}
-                onGoToEvents={openMyEvents}
               />
             )}{' '}
             {/* 아티스트이거나 비로그인이면 행사 관계자 로그인 안내 */}
