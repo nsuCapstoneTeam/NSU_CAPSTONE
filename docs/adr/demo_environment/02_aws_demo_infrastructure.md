@@ -73,7 +73,7 @@ flowchart LR
 | backend | EC2의 컨테이너 | GHCR `sha-<커밋>` 태그([ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md) §8) | 1대로 띄운다(S10). 2GiB에 nginx와 함께 들어간다 |
 | 화면(`frontend/dist`) | nginx가 정적 파일로 낸다 | `VITE_AUTH_API=server` 빌드(F1) | 같은 출처(F2·F4) |
 | EC2 | 공개 서브넷, Elastic IP 하나 | t3.small(2 vCPU, 2GiB), gp3 20GiB, Ubuntu 24.04 LTS, IMDSv2 필수(hop limit 2) | 업로드 임시 파일 288MiB(S13)와 로그를 넣을 수 있다. 고정 IP는 AI 서버의 허용 목록에 쓴다. hop limit 2는 backend 컨테이너가 인스턴스 역할을 쓰기 위해서다 |
-| PostgreSQL | RDS, 사설 서브넷, 공개 접근 끔 | PostgreSQL 18.7 + pgvector 0.8.6, db.t4g.micro, Single-AZ, gp3 20GiB | D5. 백업·스냅샷·삭제가 API 하나로 된다 |
+| PostgreSQL | RDS, 사설 서브넷, 공개 접근 끔 | PostgreSQL 18.7 + pgvector 0.8.6, db.t4g.micro, Single-AZ, gp3 20GiB | D5. 백업·스냅샷·삭제가 API 하나로 된다. 서울 리전에서 이 버전과 클래스를 주문할 수 있는지는 NSU-151이 `aws rds describe-orderable-db-instance-options --region ap-northeast-2 --engine postgres --engine-version 18.7 --db-instance-class db.t4g.micro`로 확인한다(실행하지 않음) |
 | Redis | ElastiCache(노드 기반, 클러스터 모드 끔, 복제본 없음), 사설 서브넷 | Valkey, cache.t4g.micro | 강석윤 님이 관리형을 골랐다. Valkey는 같은 노드에서 Redis OSS보다 싸다("비용") |
 | 업로드 파일 | S3 비공개 버킷 | 버전 관리 끔(D2) | NSU-89 |
 | 비밀값 | Parameter Store 표준 SecureString | 이름 접두어 `/nsu-demo/` | S3 |
@@ -99,7 +99,7 @@ EC2·RDS·ElastiCache는 같은 가용 영역(`2a`)에 둔다. 영역 사이 전
 | EC2 → RDS | 5432 | RDS 보안 그룹이 EC2 보안 그룹만 허용 | DB 계정 비밀번호, TLS | D5·L1 |
 | EC2 → ElastiCache | 6379 | ElastiCache 보안 그룹이 EC2 보안 그룹만 허용 | AUTH 토큰, TLS(ElastiCache는 TLS를 켜야 AUTH를 쓸 수 있다) | D3 |
 | EC2 → S3·Parameter Store·CloudWatch Logs·Route 53 | 443 | 인터넷 경유 | EC2 인스턴스 역할(키 환경 변수 없음) | D2·S3·N7 |
-| EC2 → AI 서버 | 443 | AI 쪽 보안 그룹이 EC2의 Elastic IP만 허용 | HTTPS와 서비스 토큰(서버 협의 017 C12) | S10 |
+| EC2 → AI 서버 | 443 | AI 쪽 보안 그룹이 EC2의 Elastic IP만 허용 | HTTPS. 서비스 토큰은 Spring 측 제안이고 미정이다(서버 협의 017 C12, AI 담당 미동의). 현재 `main`의 AI 호출(`AiMusicSearch`, `HttpAudioEmbeddingClient`)은 `X-Request-Id`만 보내고 토큰을 보내지 않는다. 토큰을 쓰기로 하면 backend에 토큰 전송을 구현한 뒤 연다 | S10 |
 | EC2 → GHCR | 443 | 인터넷 | 없음(public 이미지) | ADR-006 |
 | EC2 → PortOne·SOLAPI·Resend·Slack | 443 | 인터넷 | 각 서비스의 키 | S2·S6·S9 |
 | 운영자 → AWS API | 443 | | IAM Identity Center 사용자(MFA), 짧게 쓰는 자격 | D4 |
@@ -124,6 +124,7 @@ N5는 IP가 아니라 팀원만 가진 자격을 요구한다. 또 같은 호스
 | 닫음 | 12-25 밤 ~ 초기화 | 팀 전용과 같고, `location = /privacy`만 검증 없이 정적 HTML 하나를 낸다 | `/privacy`만 보인다 |
 
 - 발표자 브라우저와 휴대폰은 인증서를 설치해 같은 호스트 이름으로 연다. 본인확인 창은 PortOne 쪽 주소라 영향이 없고, 돌아오는 주소는 같은 브라우저라 인증서를 보낸다. 발표자 기기에서 본인확인 창이 열리는지는 배포 요구사항 §3.3대로 다시 본다(미검증).
+- NSU-151이 확인한다(실행하지 않음): 닫음 단계에서 폐기된 인증서를 가진 기기의 `/privacy`. `ssl_verify_client optional`은 인증서를 보냈는데 검증에 실패하면 location에 가기 전에 `400`(495)으로 끝낼 수 있다. 인증서 없음·유효·폐기 세 경우로 `/privacy`를 열어 본다.
 - 터미널은 `curl --cert`로 인증서를 붙인다. N5 (4)의 확인처럼 인증서와 아무 `Bearer` 값으로 보호된 API를 부르면 앱의 JSON `401`이 와야 한다.
 - 걷는 실행과 닫는 실행은 강석윤 님이 하고, 예비는 김동엽 님이다(배포 요구사항 §3.5의 "결정 필요" 항목 중 하나. 알림과 장애를 볼 사람은 아직 정하지 않았다).
 
@@ -145,17 +146,17 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 **재가동 표지 키 감시.** EC2에 1분마다 도는 작업을 둔다(구현은 NSU-151·152, 미검증).
 
 - `EXISTS ops:restart-marker`가 `0`이면 backend 컨테이너를 멈추고 `#dev` webhook(S6)으로 알린다. 그 뒤는 사람이 배포 요구사항 §3.4 "Redis 재가동 절차"를 1번부터 한다. 1번이 backend를 멈추는 것이라 절차와 어긋나지 않는다.
-- Redis에 연결하지 못하면 아무것도 하지 않는다. 그동안 backend의 발송은 Redis 장애로 이미 `503`이다.
+- Redis에 연결하지 못해도 backend는 멈추지 않는다(그동안 backend의 발송은 Redis 장애로 이미 `503`이다). 연결 실패가 3번(3분) 이어지면 `#dev`에 한 번 알린다. 앱은 Redis 확인이 실패하면 제공자를 부르기 전에 끝나서 제공자 장애 알림이 나가지 않으므로 이 감시가 유일한 알림이다. 연결이 돌아오면 표지 키를 보고, 없을 때만 backend 정지와 재가동 절차를 한다.
 - 표지 키를 넣기 전(첫 배포)에는 감시를 켜지 않는다. 재가동 절차 2번 뒤에 켠다.
 
-**교체 시각 관리.** 유지 관리 창을 KST 새벽(예: 목 03:00~04:00)으로 둔다. 12-11 리허설 전에 예약된 업데이트가 있으면 그 전에 직접 적용하고 재가동 절차를 한다. 공개 기간에 예약 알림이 오면 강석윤 님이 시연 일정이 없는 때로 옮긴다.
+**교체 시각 관리.** 유지 관리 창을 KST 새벽(예: 목 03:00~04:00)으로 둔다. 12-11 리허설 전에 예약된 업데이트가 있으면 그 전에 직접 적용하고 재가동 절차를 한다. 공개 기간에 예약 알림이 오면 강석윤 님이 시연 일정이 없는 때로 옮긴다. 통지에 유지 관리 창이 없으면 옮길 수 없다(AWS 문서, 확인하지 않음). 그때는 예정 장애로 `#dev`에 알리고 교체가 끝난 직후 표지 키를 확인한다.
 
 **대체 확인(D1·D3).** NSU-151이 실행한다.
 
 1. 파라미터 그룹 조회(`describe-cache-parameters`)에서 `maxmemory-policy`가 `noeviction`, `reserved-memory-percent`가 50이다. `INFO memory`의 `maxmemory`가 약 256MiB다.
 2. 클러스터 조회(`describe-cache-clusters`)에서 `SnapshotRetentionLimit`이 0이고, 백업 목록이 비었다. `INFO persistence`의 `aof_enabled`가 0이다.
-3. 시드 전에 backend를 멈추고 확인용 키를 넣은 뒤 노드를 다시 시작(`reboot-cache-cluster`)하면 그 키가 없다.
-4. 비밀번호 없이 TLS로 보낸 `PING`이 `NOAUTH`로 거절된다. 서버 밖에서는 6379에 연결되지 않는다.
+3. 시드 전에 backend를 멈추고 확인용 키를 넣은 뒤 노드를 다시 시작(`reboot-cache-cluster`)하면 그 키가 없다. 강제 재부팅은 AWS가 하는 계획 교체와 같은 시험은 아니다.
+4. 비밀번호 없이 TLS로 보낸 `PING`이 `NOAUTH`로 거절된다. 서버 밖에서는 6379에 연결되지 않는다. 로그인 응답에 Refresh Token이 있다(배포 요구사항 D3).
 5. "저절로 다시 뜨지 않는다"는 지키지 않는다. 대신 감시를 시험한다. 1~4번 뒤 배포 요구사항 §3.4 재가동 절차를 해 표지 키를 넣고, 감시와 backend를 켠다. 그다음 표지 키를 지우고, 감시가 1분 안에 backend를 멈추고 `#dev`에 알리는지 본다.
 
 5번 뒤에 재가동 절차를 1번부터 다시 한다(배포 요구사항 D1·D3 확인 뒤 문단과 같다). 1~5번은 인증 코드를 한 통도 보내기 전에 하므로 두 번 모두 그 절차의 첫 배포 예외에 해당한다.
@@ -181,9 +182,10 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 ## 비밀값
 
 - **둘 곳:** 모든 비밀값은 Parameter Store 표준 SecureString(AWS 관리 키 `aws/ssm`)의 `/nsu-demo/` 아래에 둔다(S3).
-  - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰, OAuth 제공자를 켤 때의 client secret
+  - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰(쓰기로 정했을 때만, 위 "EC2 → AI 서버" 행), OAuth 제공자를 켤 때의 client secret
   - 저장소, 문서, Slack, 로그, 이미지, Compose 파일에 두지 않는다.
 - **읽는 길:** backend를 띄울 때 EC2 인스턴스 역할로 `/nsu-demo/`를 읽어 메모리 파일 시스템(`/run`, tmpfs)에 환경 파일을 만들고, Compose가 그 파일을 읽는다. 이 파일은 backend 서비스(와 그 설정으로 띄우는 일회성 컨테이너)에만 준다. nginx는 받지 않는다.
+  - 설정을 바꾼 뒤에는 환경 파일을 다시 만들고 `docker compose up -d --no-deps --force-recreate backend`로 컨테이너를 바꾼다. `docker compose restart`는 컨테이너를 새로 만들지 않아 바뀐 환경 변수를 읽지 않는다. 켠 뒤 인증 코드 발송이 `503`인지 본다(발송 채널을 끈 경우).
   - tmpfs의 환경 파일은 디스크에 남지 않는다. 그러나 Docker는 컨테이너를 만들 때 환경 변수 값을 컨테이너 설정 파일(`/var/lib/docker/containers/<id>/config.v2.json`, EBS)에 저장한다. 그래서 비밀값은 컨테이너가 있는 동안 EBS에도 있고, 호스트의 root와 `docker inspect`로 보인다. 운영자 두 명만 호스트에 들어간다. EBS 스냅샷은 만들지 않는다("백업과 복구"). 초기화 때 지우는 순서는 "데이터가 남는 곳과 환경 종료"에 있다.
   - 인스턴스 역할은 이 접두어의 `ssm:GetParametersByPath`만 가진다. 값을 쓰는 것은 운영자다.
   - 값을 명령 인수에 넣지 않는다(배포 요구사항 §2.4 S2 조회와 같다).
@@ -203,7 +205,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 
 | 대상 | 백업 | 복구 |
 |---|---|---|
-| RDS | 자동 백업 보관 7일. 마이그레이션이 든 배포와 시드 전에는 수동 스냅샷 | 스냅샷이나 시점 복원으로 새 인스턴스를 만들고, Parameter Store의 DB 호스트를 바꿔 backend를 다시 띄운다. 복원한 DB는 그 시점 뒤의 가입·삭제가 빠지므로 삭제 요청 기록(초기화 runbook "창구 요청 기록")과 대조한다 |
+| RDS | 자동 백업 보관 7일. 마이그레이션이 든 배포와 시드 전에는 수동 스냅샷(운영자 컴퓨터에서 Identity Center 자격으로 만든다. 서버 역할에는 권한이 없다) | 스냅샷이나 시점 복원으로 새 인스턴스를 만들고, Parameter Store의 DB 호스트를 바꿔 backend를 다시 띄운다. 접속을 닫은 채(팀 전용) 원래 서브넷 그룹·보안 그룹·파라미터 그룹을 지정해 복원하고(지정하지 않으면 기본 파라미터 그룹을 쓴다는 AWS 문서 내용은 실행해 확인하지 않았다) L1의 세 값을 `SHOW`로 다시 본다. 복원한 DB는 그 시점 뒤의 가입·삭제가 빠지고, 복원 시점 뒤에 앱에서 한 탈퇴와 AI 추천 끄기(동의 철회)는 DB에만 있었으므로 되살아난다. 삭제 요청 기록(초기화 runbook "창구 요청 기록")으로 확인되는 건은 다시 반영한다. 앱에서 처리된 건을 가릴 근거가 없으면 그 구간에 로그인한 계정의 곡을 추천에서 빼 둔 뒤 연다 |
 | ElastiCache | 없음(ADR 01) | 배포 요구사항 §3.4 재가동 절차 |
 | S3 | 없음. 버전 관리를 켜지 않는다(D2) | 되살리지 않는다. 시드와 업로드를 다시 한다 |
 | EC2 | 없음. AMI·EBS 스냅샷을 만들지 않는다(로그와 임시 파일만 있다) | NSU-151·152의 구성 절차로 새로 만들고, Elastic IP를 옮긴다. 이미지는 GHCR의 같은 SHA다 |
@@ -231,7 +233,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 
 **환경 종료 순서.** 초기화 runbook 1~6단계 뒤에 강석윤 님이 한다.
 
-1. 남은 리소스를 지운다: EC2(볼륨 포함), Elastic IP 반납, ElastiCache, RDS, S3 버킷, Parameter Store 값, CloudWatch 로그 그룹, 보안 그룹, 서브넷, VPC, IAM 역할, Route 53 호스팅 영역.
+1. 남은 리소스를 지운다: 서비스 DNS 레코드, EC2(볼륨 포함), Elastic IP 반납(레코드가 남은 채 반납하면 남의 것이 될 수 있는 주소를 가리키므로 레코드 삭제 뒤에 한다), ElastiCache, RDS, S3 버킷, Parameter Store 값, CloudWatch 로그 그룹, 보안 그룹, 서브넷, VPC, IAM 역할, Route 53 호스팅 영역(마지막).
 2. 도메인 자동 갱신을 끈다. 등록은 만료일까지 남는다.
 3. Identity Center의 김동엽 님 사용자를 지운다.
 4. 태그 편집기에서 `Project=nsu-demo`를 찾아 남은 것이 없는지 본다. 다음 날 Cost Explorer에서 그날 비용이 도메인 말고 0인지 본다.
