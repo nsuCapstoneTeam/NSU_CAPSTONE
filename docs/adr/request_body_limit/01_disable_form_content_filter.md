@@ -3,7 +3,7 @@
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정). Decision 7(본문을 받지 않는 쓰기 API의 처리)은 2026-12-06 사람 결정으로 받아들였다
 - 결정일: **2026-12-05** (NSU-189 설계 세션, 김동엽). 같은 날 위험도를 HIGH로 올려 grill부터 다시 정했다. 행사 취소·삭제 같은 쓰기 API가 처리되는 조건이 바뀌기 때문이다. Linear priority가 Medium이라 설계 후보 경쟁(architect)은 생략했다. 열린 축은 "어떻게 막는가" 하나이고, 아래 비교표로 정했다
 - 관련: [00 요청 본문 상한](00_request_body_size_limit.md)(이 ADR이 Decision 4의 경계, Decision 6의 폼 단서, 테스트 기준 5를 바꾼다), [00 공통 규칙 §8·§12](../../api/00_conventions.md), [03 행사 API §1·§5](../../api/03_events.md), [12 관리자 API §1.4](../../api/12_admin_artist_view.md), [ADR logging/00](../logging/00_structured_logs_and_request_id.md) Decision 6, [ADR authentication/00](../authentication/00_csrf_protection_for_bearer_api.md)
-- 이슈: NSU-189(GitHub #295). NSU-174 PR(#275) 사람 리뷰에서 범위를 확인하다 나왔다. 범위 밖: `/error`가 익명 요청에 `401`을 내는 동작. NSU-147의 2026-11-18 댓글에 적혔지만 NSU-147은 `/actuator/health`만 고치고 닫혀(2026-12-01, PR #297) 이 동작은 남아 있다. 맡을 이슈는 결정이 필요하다
+- 이슈: NSU-189(GitHub #295). NSU-174 PR(#275) 사람 리뷰에서 범위를 확인하다 나왔다. 범위 밖: `/error`가 익명 요청에 `401`을 내는 동작. NSU-147의 2026-11-18 댓글에 적혔지만 NSU-147은 `/actuator/health`만 고치고 닫혀(2026-12-01, PR #297) 이 동작은 남아 있다. 이 동작은 NSU-217(2026-12-06 생성)에서 다룬다
 - 요구사항: SSOT(최종 승인 v1.17.1, 현재 리비전 v1.31 초안)에 이 동작을 직접 정한 요구사항은 없다. 이 결정이 기대는 요구사항은 `SEC-118`(CSRF 방어, Rate Limiting)과 `SEC-120`(개인정보 최소화)이다. CSRF 방어는 Bearer 전용 인증이 지킨다([authentication/00](../authentication/00_csrf_protection_for_bearer_api.md)). nginx 구성(Decision 3)은 요구사항이 아니라 [00](00_request_body_size_limit.md) Decision 9의 배포 권장이다
 - 확인한 버전: Spring Boot 4.1.1, Spring Framework 7.0.9, Spring Security 7.1.1, Tomcat 11.0.24, nginx 1.31.3(저장소 테스트 이미지). 동작은 Context7의 Spring Boot 문서와 이 버전의 실제 Tomcat·nginx 실행으로 확인했다
 
