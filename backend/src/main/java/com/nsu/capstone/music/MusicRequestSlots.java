@@ -6,7 +6,7 @@ import java.time.Duration;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
-/** 서버마다 두는 동시 처리 자리(ADR music_upload/04 §5). 업로드와 등록 정보 제출이 같이 쓴다. */
+/** 서버마다 두는 동시 처리 자리(ADR music_upload/04 §5). 파싱 자리는 업로드와 등록 정보 제출이, 쓰기 허가는 {@code MusicTransactions}가 쓴다. */
 class MusicRequestSlots {
 
     private final Semaphore parseSlots;
@@ -26,7 +26,7 @@ class MusicRequestSlots {
         return acquire(parseSlots, parseSlotWait, unavailable);
     }
 
-    /** 곡 쓰기 트랜잭션 앞에서 잡는다. 곡 쓰기가 동시에 잡는 DB 연결 수를 묶는다. */
+    /** {@code MusicTransactions.write}만 부른다. 트랜잭션 동안 잡아 곡 쓰기가 동시에 잡는 DB 연결 수를 묶는다. */
     Slot writePermit(Deadline deadline, ErrorCode busy) {
         return acquire(writePermits, Duration.ofMillis(deadline.remainingMillis()), busy);
     }
