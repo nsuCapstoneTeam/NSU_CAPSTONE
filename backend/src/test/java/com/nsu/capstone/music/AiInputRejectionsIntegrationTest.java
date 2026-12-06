@@ -506,13 +506,22 @@ class AiInputRejectionsIntegrationTest extends EventIntegrationTestBase {
 
     private Connection holdRevisionRow(MusicTable.NewSong song, String lockMode) throws SQLException {
         Connection connection = dataSource.getConnection();
-        connection.setAutoCommit(false);
-        try (PreparedStatement lock = connection.prepareStatement(
-                "SELECT 1 FROM music_audio_revisions WHERE music_id = ? AND audio_revision = 1 " + lockMode)) {
-            lock.setObject(1, song.musicId());
-            lock.executeQuery().close();
+        try {
+            connection.setAutoCommit(false);
+            try (PreparedStatement lock = connection.prepareStatement(
+                    "SELECT 1 FROM music_audio_revisions WHERE music_id = ? AND audio_revision = 1 " + lockMode)) {
+                lock.setObject(1, song.musicId());
+                lock.executeQuery().close();
+            }
+            return connection;
+        } catch (SQLException | RuntimeException failure) {
+            try {
+                connection.close();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
         }
-        return connection;
     }
 
     private void assertUntouched(MusicTable.NewSong song) {
