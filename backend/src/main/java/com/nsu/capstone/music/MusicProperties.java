@@ -25,6 +25,11 @@ record MusicProperties(
     /** 앞단 nginx의 곡 업로드 location이 응답을 기다리는 시간. backend/README.md의 proxy_read_timeout과 같은 값이다. */
     static final Duration FRONT_PROXY_READ_TIMEOUT = Duration.ofSeconds(150);
 
+    /** db_timeouts/00의 잠금 대기 최댓값. `global.config`의 상수는 package-private이라 같은 값을 두고 테스트로 고정한다. */
+    static final Duration MAX_WRITE_WAIT = Duration.ofSeconds(5);
+
+    private static final Duration MIN_WRITE_WAIT = Duration.ofMillis(1);
+
     MusicProperties {
         // 자리가 없으면 업로드와 등록 정보 제출이 모두 503이다
         if (parseSlots < 1) {
@@ -45,6 +50,11 @@ record MusicProperties(
             throw new IllegalStateException("music.ai-rejection.delete-enabled=true면 music.audio.min-duration은 "
                     + AiRejection.SHORTEST_ACCEPTED_AUDIO.toSeconds() + "초 이상, music.audio.max-duration은 "
                     + AiRejection.LONGEST_ACCEPTED_AUDIO.toSeconds() + "초 이하여야 한다");
+        }
+        // 5초를 넘으면 잠금 대기보다 statement_timeout이 먼저 걸릴 수 있고, 1ms 미만이면 모든 곡 쓰기가 마감 지남이다(ADR music_upload/07 D5)
+        if (writeWait.compareTo(MIN_WRITE_WAIT) < 0 || writeWait.compareTo(MAX_WRITE_WAIT) > 0) {
+            throw new IllegalStateException("music.write-wait는 " + MIN_WRITE_WAIT.toMillis() + "ms 이상 "
+                    + MAX_WRITE_WAIT.toSeconds() + "초 이하여야 한다");
         }
         // 한 트랜잭션은 음원 1개와 이용허락서를 올린다. 저장이 모두 느려도 트랜잭션 수명 안에서 실패로 끝나야 한다(ADR §5)
         int filesPerUpload = 1 + license.maxFiles();

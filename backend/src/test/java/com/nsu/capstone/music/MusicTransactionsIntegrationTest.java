@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -66,6 +67,12 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     private DataSource dataSource;
 
     private final RecordingObjectStore store = new RecordingObjectStore();
+
+    @Autowired
+    private MusicRequestSlots slots;
+
+    @Autowired
+    private MusicProperties properties;
 
     private User artist;
 
@@ -149,7 +156,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         IllegalStateException failure = new IllegalStateException("body failed");
         TransactionSystemException rollbackFailure = new TransactionSystemException("rollback failed");
         MusicTransactions transactions =
-                new MusicTransactions(rollbackThenFail(rollbackFailure), jdbc, artistAccess, store, CAP);
+                new MusicTransactions(slots, rollbackThenFail(rollbackFailure), jdbc, artistAccess, store, CAP);
 
         assertThatThrownBy(() -> transactions.write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
                     scope.lockArtist(artist.getId());
@@ -160,6 +167,22 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
                 .hasSuppressedException(rollbackFailure);
 
         assertThat(store.deletes).containsExactly(uploaded.getValue());
+    }
+
+    @Test
+    void 본문이_Error를_던지면_올린_객체를_지우고_그_Error를_던지며_허가를_모두_다시_잡을_수_있다() {
+        ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
+        AssertionError failure = new AssertionError("본문이 던진 Error");
+
+        assertThatThrownBy(() -> write(scope -> {
+                    scope.lockArtist(artist.getId());
+                    scope.put(uploaded, file(), "audio/mpeg");
+                    throw failure;
+                }))
+                .isSameAs(failure);
+
+        assertThat(store.deletes).containsExactly(uploaded.getValue());
+        assertAllWritePermitsAreFree();
     }
 
     @Test
@@ -181,7 +204,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
         ObjectKey uploaded = ObjectKey.aiSample(UUID.randomUUID());
         PlatformTransactionManager lostResponse = commitThenFail(new TransactionSystemException("connection lost"));
 
-        assertThatThrownBy(() -> new MusicTransactions(lostResponse, jdbc, artistAccess, store, CAP)
+        assertThatThrownBy(() -> new MusicTransactions(slots, lostResponse, jdbc, artistAccess, store, CAP)
                         .write(Deadline.in(WAIT), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
                             scope.lockArtist(artist.getId());
                             scope.put(uploaded, file(), "audio/mpeg");
@@ -194,6 +217,25 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(store.deletes).isEmpty();
         assertThat(errorLines(output)).hasSize(1);
+    }
+
+    @Test
+    void 커밋_결과를_모르는_쓰기_뒤에도_허가를_모두_다시_잡을_수_있다() {
+        MusicTransactions unsure = new MusicTransactions(
+                slots,
+                commitThenFail(new TransactionSystemException("connection lost")),
+                jdbc,
+                artistAccess,
+                store,
+                CAP);
+
+        assertThatThrownBy(() -> unsure.write(
+                        Deadline.in(WAIT),
+                        ErrorCode.MUSIC_UPLOAD_UNAVAILABLE,
+                        scope -> scope.lockArtist(artist.getId())))
+                .isInstanceOf(BusinessException.class);
+
+        assertAllWritePermitsAreFree();
     }
 
     @Test
@@ -393,6 +435,42 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 마감이_지난_쓰기는_본문을_실행하지_않고_503이다() {
+        AtomicBoolean isBodyRun = new AtomicBoolean();
+
+        assertThatThrownBy(() -> transactions(CAP)
+                        .write(Deadline.in(Duration.ZERO), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+                            isBodyRun.set(true);
+                            return "unreachable";
+                        }))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+        assertThat(isBodyRun).isFalse();
+    }
+
+    @Test
+    void 잠금_메서드_앞의_문장도_곡_표가_잠겨_있으면_마감_안에_503이다() throws Exception {
+        try (HeldLock held = hold("LOCK TABLE music IN ACCESS EXCLUSIVE MODE", Duration.ofSeconds(8))) {
+            long started = System.nanoTime();
+
+            assertThatThrownBy(() -> transactions(CAP)
+                            .write(
+                                    Deadline.in(Duration.ofSeconds(1)),
+                                    ErrorCode.MUSIC_UPLOAD_UNAVAILABLE,
+                                    scope -> jdbc.sql("SELECT count(*) FROM music")
+                                            .query(Long.class)
+                                            .single()))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+        }
+    }
+
+    @Test
     void 계정_행과_곡_잠금을_차례로_기다려도_대기는_마감_하나를_나눠_쓴다() throws Exception {
         try (HeldLock account = hold(
                         "SELECT 1 FROM users WHERE id = '" + artist.getId() + "' FOR UPDATE", Duration.ofSeconds(2));
@@ -554,7 +632,7 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private MusicTransactions transactions(PrivateObjectStore objects) {
-        return new MusicTransactions(transactionManager, jdbc, artistAccess, objects, CAP);
+        return new MusicTransactions(slots, transactionManager, jdbc, artistAccess, objects, CAP);
     }
 
     private static List<String> warnLines(CapturedOutput output) {
@@ -625,7 +703,12 @@ class MusicTransactionsIntegrationTest extends EventIntegrationTestBase {
     }
 
     private MusicTransactions transactions(Duration cap) {
-        return new MusicTransactions(transactionManager, jdbc, artistAccess, store, cap);
+        return new MusicTransactions(slots, transactionManager, jdbc, artistAccess, store, cap);
+    }
+
+    /** 쓰기 허가를 설정한 수만큼 모두 다시 잡는다. 돌아오지 않은 것이 있으면 503이다. */
+    private void assertAllWritePermitsAreFree() {
+        MusicFixtures.takeAllWritePermits(slots, properties.writePermits()).forEach(MusicRequestSlots.Slot::close);
     }
 
     private static IncomingFile file() {

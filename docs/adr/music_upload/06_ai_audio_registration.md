@@ -263,7 +263,7 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 - `ai-busy-hold`는 019 §4의 AI stale 판단(5분) 이상이다. 처리 시작 뒤 그보다 오래 걸리는 추론은 AI가 stale로 보고 다음 PUT이 넘겨받는다. **경계**: Spring 쪽 보장은 "AI가 처리를 시작한 뒤 stale 시간 안에서 동시 추론 ≤ `max-in-flight`"다. 그보다 긴 추론과 AI 내부 큐는 AI 자체의 동시 추론 상한이 막아야 하고, 켜기 전에 확인한다(§15 7).
 - 작업 풀은 `RequestIdExecutors.wrap(new ThreadPoolExecutor(n, n, 0, SECONDS, new SynchronousQueue<>(), daemon 스레드 팩토리, new AbortPolicy()))`이다(logging/00 S5). n = `max-in-flight`. 맡기기가 거절되면 그 점유를 바로 해제한다. 서버가 내려갈 때 `shutdownNow`로 멈춘다. 끊긴 시도의 점유는 `lease` 뒤 풀린다.
 - **모든 종료 경로가 점유를 해제한다.** 전이 성공·실패, 창구 결과 셋, 연기, 게이트 차단, 예외 모두다. 해제 SQL은 `WHERE lease_token = :token`이라 늦게 끝난 작업이 다른 서버의 새 점유를 덮지 않는다. 해제를 놓쳐도 `lease` 뒤 풀린다.
-- DB 연결: 작업 스레드는 네트워크 동안 연결을 잡지 않는다. 상태 전이는 `MusicRequestSlots`의 쓰기 허가를 업로드와 함께 쓴다. 점유·해제·게이트·stuck 문장은 허가 없이 짧게 연결 하나를 빌린다. 그래서 PR-B가 한꺼번에 더 빌리는 연결은 `max-in-flight + 1`(작업 스레드 + 스케줄러)이다. 켜져 있으면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`를 기동 검증에 더한다(§15).
+- DB 연결: 작업 스레드는 네트워크 동안 연결을 잡지 않는다. 상태 전이는 업로드와 같은 쓰기 허가를 쓴다. 허가는 `MusicTransactions.write`가 잡고 놓는다(music_upload/07). 점유·해제·게이트·stuck 문장은 허가 없이 짧게 연결 하나를 빌린다. 그래서 PR-B가 한꺼번에 더 빌리는 연결은 `max-in-flight + 1`(작업 스레드 + 스케줄러)이다. 켜져 있으면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`를 기동 검증에 더한다(§15).
 - 업로드 커밋 뒤에 작업을 깨우지 않는다. tick 10초면 시연에 충분하고, music에 두 번째 진입점을 만들지 않는다.
 
 **호출마다 남은 점유 시간을 본다.** 게이트(§6)는 `g.lease_until > now() + :callBudget`도 본다. `callBudget`은 그 호출의 connect + read timeout(창구는 `music.write-wait`)에 `deadline-margin`을 더한 값이다. `deadline-margin`(기본 60초)은 Hikari 연결 대기 상한(ADR 04 §5, 30초)과 전이·창구 문장 상한(NSU-155)의 합보다 길다(기동 검증). 게이트 문장의 `now()`는 연결을 얻은 뒤의 DB 시각이라, 앞선 연결 대기가 길었으면 여기서 걸린다. 남은 시간이 모자라면 호출하지 않고 `NOT_COUNTED`로 해제한다(`ai_busy_until`은 그대로다). 그래서 어떤 호출도 점유가 끝난 뒤까지 이어지지 않고, 아래 식이 틀려도 정확성은 깨지지 않는다. 식은 보통의 시도가 한 점유 안에 끝나게 하는 크기 기준일 뿐이다. 호출마다의 연결 대기는 식에 넣지 않는다.
@@ -401,7 +401,7 @@ SELECT 1
 **그 밖은 모두 연기다.** 연기하면 다음과 같다.
 
 - `PROCESSING`을 유지한다. 점유를 해제하고 `attempts`를 n = `attempts + 1`로 올린 뒤 `next_attempt_at = now() + min(backoff.base × 2^(n−1), backoff.max)`로 둔다(`BACKOFF`). 간격은 1분, 2분, 4분 … 최대 1시간이다.
-- 쓰기 허가·잠금 대기 초과, 계정이 `ACTIVE`가 아님(`ACCESS_DENIED`), 커밋 결과 미상, 게이트 차단은 실패로 세지 않는다(`NOT_COUNTED`). `attempts`를 그대로 두고 `next_attempt_at = now()`로 해제한다. AI는 같은 PUT에 `200`(재사용)을 주고 profile을 알면 GET부터 하므로 추론이 반복되지 않는다.
+- 쓰기 허가·잠금 대기 초과, 계정이 `ACTIVE`가 아님(`ACCESS_DENIED`), 커밋 결과 미상, 게이트 차단은 실패로 세지 않는다(`NOT_COUNTED`). `attempts`를 그대로 두고 `next_attempt_at = now()`로 해제한다. AI는 같은 PUT에 `200`(재사용)을 주고 profile을 알면 GET부터 하므로 추론이 반복되지 않는다. 잠금 대기 초과는 `BusinessException(busy)`(`55P03`)다. 한 문장의 누적 대기로 난 문장 상한(`57014`)은 DB가 느린 경우와 나눌 수 없어 그 밖의 예외처럼 `BACKOFF`다(music_upload/07 §5).
 - 같은 시도 안에서는 J2 응답(`400`·`401`·`403`·`413`·`415`)을 다시 보내지 않는다. 설정을 고치면 다음 시도에서 저절로 이어진다.
 - 업로드(`r.created_at`) 뒤 `stuck-alert-after`(30분)가 지나도 `PROCESSING`인 곡은 곡마다 한 번 알림에 센다(§14). 한 번도 점유되지 못한 곡도 센다.
 
@@ -415,8 +415,7 @@ SELECT 1
 
 ```text
 activate(claimed, profile):
-  slots.writePermit(deadline, MUSIC_UPLOAD_UNAVAILABLE)
-  MusicTransactions.write(deadline, MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+  MusicTransactions.write(deadline, MUSIC_UPLOAD_UNAVAILABLE, scope -> {  // 쓰기 허가는 write가 잡고 놓는다(music_upload/07)
     scope.lockArtist(claimed.artistId())          // 기존 그대로: users FOR SHARE(ACTIVE 계정만) → advisory
     AudioRegistrationTable.lockOwned(ref, token)   // SELECT 1 … WHERE pk AND lease_token = :token FOR UPDATE
                                                    // 0행이면 LEASE_LOST: 다른 작업자가 넘겨받았다 → 아무것도 바꾸지 않고 끝낸다
@@ -709,7 +708,7 @@ logging/00 결정 10이 정한 대로다. 새 public 메서드를 더하면 확�
 
 ## Reused
 
-- `MusicTransactions.write`, `Scope.lockArtist`, `MusicRequestSlots.writePermit`, `MusicTable`(ADR 04).
+- `MusicTransactions.write`(쓰기 허가 포함, music_upload/07), `Scope.lockArtist`, `MusicTable`(ADR 04).
 - `PrivateObjectStore`/`S3PrivateObjectStore`(메서드 하나 추가).
 - `OperatorAlertSender`(operator_alert/00), `RequestIdExecutors.wrap`(logging/00 S5), `RequestIdInterceptor`(logging/00 결정 10).
 - `SchedulingConfig`의 `@EnableScheduling`과 `app.scheduling.enabled`.

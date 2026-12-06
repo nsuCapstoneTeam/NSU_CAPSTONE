@@ -51,9 +51,6 @@ class AudioRegistrationInputRejectionIntegrationTest extends EventIntegrationTes
     private MusicTable songs;
 
     @Autowired
-    private MusicRequestSlots slots;
-
-    @Autowired
     private InputRejections rejections;
 
     @Autowired
@@ -104,7 +101,7 @@ class AudioRegistrationInputRejectionIntegrationTest extends EventIntegrationTes
                 client,
                 store,
                 attempts,
-                new RevisionTransitions(slots, transactions, songs, attempts, Duration.ofSeconds(3), false),
+                new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(3), false),
                 rejections,
                 alerts,
                 new ActiveNotifier(false, gate, client, attempts, alerts));
