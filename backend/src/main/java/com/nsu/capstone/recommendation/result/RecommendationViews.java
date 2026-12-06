@@ -7,6 +7,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import com.nsu.capstone.trust.profile.application.TrustProfileQueryService;
 import java.time.Clock;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -17,7 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 응답에 필요한 현재 값을 읽어 {@link RecommendationView#of}에 넘긴다. 생성과 다시 보기가 같이 쓴다. */
+/** 응답에 필요한 현재 값을 읽어 {@link RecommendationView}에 넘긴다. 생성, 다시 보기, 즉시 추천이 같이 쓴다. */
 @Component
 @RequiredArgsConstructor
 class RecommendationViews {
@@ -41,15 +42,26 @@ class RecommendationViews {
     /** 현재 값을 한 스냅숏에서 읽는다. 따로 읽으면 어느 시점에도 보여 줄 수 없던 곡이 남을 수 있다. */
     RecommendationView assemble(StoredResult saved, UUID callerId) {
         return readOnlySnapshot(transactions)
-                .execute(status -> RecommendationView.of(saved, currentFacts(saved, callerId)));
+                .execute(status -> RecommendationView.of(
+                        saved,
+                        eventInputs.currentFingerprint(saved.eventId(), callerId),
+                        currentFacts(saved.items().stream()
+                                .map(item -> item.revision().musicId())
+                                .toList())));
     }
 
-    private CurrentFacts currentFacts(StoredResult saved, UUID callerId) {
-        Map<UUID, MusicFacts> music = catalog.facts(
-                saved.items().stream().map(item -> item.revision().musicId()).toList());
+    /** 저장하지 않은 순위의 응답 원소(02 §8.3). 현재 값을 한 스냅숏에서 읽고, AI를 기다리는 동안 음원이 바뀐 곡을 뺀다. */
+    List<RecommendationView.Item> showNow(Ranking ranking) {
+        return readOnlySnapshot(transactions).execute(status -> {
+            CurrentFacts now = currentFacts(ranking.musicIds());
+            return RecommendationView.shown(ranking.retainActive(now.music()), now);
+        });
+    }
+
+    private CurrentFacts currentFacts(Collection<UUID> musicIds) {
+        Map<UUID, MusicFacts> music = catalog.facts(musicIds);
         Set<UUID> artistIds = music.values().stream().map(MusicFacts::artistId).collect(Collectors.toSet());
         return new CurrentFacts(
-                eventInputs.currentFingerprint(saved.eventId(), callerId),
                 music,
                 accountAndCopyrightPassed(music.values()),
                 artistProfiles.findByArtistIds(artistIds),

@@ -7,8 +7,17 @@ import org.springframework.context.annotation.PropertySource;
 
 /** 추천 결과 모듈의 설정을 읽고 AI 곡 검색의 빈을 조립한다(application.properties를 고치지 않는다). */
 @Configuration(proxyBeanMethods = false)
-@PropertySource({"classpath:config/recommendation-ai.properties", "classpath:config/recommendation-quota.properties"})
-@EnableConfigurationProperties({AiSearchProperties.class, GenerationQuotaProperties.class})
+@PropertySource({
+    "classpath:config/recommendation-ai.properties",
+    "classpath:config/recommendation-quota.properties",
+    "classpath:config/recommendation-lock.properties"
+})
+@EnableConfigurationProperties({
+    AiSearchProperties.class,
+    GenerationQuotaProperties.class,
+    GenerationLockProperties.class,
+    InstantSearchProperties.class
+})
 class RecommendationAiConfig {
 
     @Bean

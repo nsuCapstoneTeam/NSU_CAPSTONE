@@ -128,8 +128,14 @@ export default function App() {
   });
   // 관심 아티스트 id 목록 (추천 결과에만 있는 아티스트도 저장되므로 형식만 확인, NSU-139)
   const [saved, setSaved, savedError] = useStoredState('hm-mvp-saved-v1', [], isSavedArtistList);
-  // search: 마지막 매칭 검색 조건, notice: 화면 위 알림 문구
+  // search: 즉시 추천 상태(고르던 조건·진행 중 검색·마지막 결과, 계정별, NSU-126), notice: 화면 위 알림 문구
   const [search, setSearch] = useState(null);
+  // 즉시 추천의 로그인 세션 번호: 로그인·로그아웃마다 올려 앞 세션의 조건·결과·늦은 응답을 쓰지 않게 함 (NSU-126)
+  const [searchSession, setSearchSession] = useState(0);
+  function resetSearch() {
+    setSearch(null);
+    setSearchSession((n) => n + 1);
+  }
   // 마이페이지를 열 때 처음 보여 줄 탭 (보통 프로필). 외부 계정 연결에서 돌아왔으면 작업물
   const [myPageTab, setMyPageTab] = useState(() => startupLink.peek()?.tab ?? 'profile');
   const [notice, setNotice] = useState('');
@@ -186,11 +192,6 @@ export default function App() {
     window.addEventListener('popstate', onHistoryMove);
     return () => window.removeEventListener('popstate', onHistoryMove);
   }, []);
-  // 매칭 화면에서 '행사 등록하러 가기' → 마이페이지 '내 행사' 탭으로 (NSU-95)
-  function openMyEvents() {
-    navigate('mypage');
-    setMyPageTab('events');
-  }
   // 관심 아티스트 저장/해제 토글
   function toggleSaved(id) {
     setSaved(
@@ -205,6 +206,7 @@ export default function App() {
   // 로그인을 마친 뒤: 프로필에 이름·역할 반영 → 돌아갈 화면(없으면 마이페이지)으로 이동
   // roleChanged: 로그인한 화면과 계정 역할이 달라 계정 역할로 들어감 (NSU-94 결정 2026-10-08)
   function finishLogin(nextSession, { roleChanged = false } = {}) {
+    resetSearch();
     // 같은 계정이면 저장한 프로필을 이어 쓰고, 다른 계정이면 그 계정의 초기 프로필로 시작
     setStoredProfile((current) => {
       const shown = profileForSession(nextSession, current, INITIAL_PROFILE);
@@ -233,6 +235,7 @@ export default function App() {
   // 가입 화면은 앞 프로필을 이어받지 않고 초기값에서 만든 프로필(가입 응답의 userId 포함)을 넘김
   function profileAfterSignUp(next) {
     endSession();
+    resetSearch();
     setStoredProfile(next);
   }
   // 가입 완료 → '프로필 채우러 가기': 새 계정으로 시작
@@ -252,6 +255,7 @@ export default function App() {
   // 로그아웃: 토큰과 세션을 지우고 홈으로 (프로필은 유지)
   function logout() {
     endSession();
+    resetSearch();
     navigate('home');
     setNotice('로그아웃했습니다.');
   }
@@ -384,12 +388,9 @@ export default function App() {
             {/* 아티스트 매칭·출연료 열람은 행사 관계자(EVENT_PARTNER) 기능 (EVT-041, ART-028) */}
             {page === 'match' && session?.role === 'organizer' && (
               <Matching
-                saved={saved}
-                toggleSaved={toggleSaved}
                 search={search}
                 setSearch={setSearch}
-                events={myEvents.events}
-                onGoToEvents={openMyEvents}
+                sessionKey={`${session?.userId ?? ''}#${searchSession}`}
               />
             )}{' '}
             {/* 아티스트이거나 비로그인이면 행사 관계자 로그인 안내 */}

@@ -270,6 +270,33 @@ class MusicTable {
                 .single();
     }
 
+    /** AI 등록이 끝난 revision을 추천 후보로 바꾼다. 처리 중인 최신 revision이고 곡이 남아 있을 때만 바뀐다. */
+    boolean activateRevision(MusicTransactions.LockedMusicArtist artist, RevisionRef ref) {
+        return finishProcessing(artist, ref, "ACTIVE");
+    }
+
+    boolean failRevision(MusicTransactions.LockedMusicArtist artist, RevisionRef ref) {
+        return finishProcessing(artist, ref, "FAILED");
+    }
+
+    private boolean finishProcessing(MusicTransactions.LockedMusicArtist artist, RevisionRef ref, String status) {
+        return jdbc.sql("""
+                UPDATE music_audio_revisions r
+                SET processing_status = :status
+                FROM music m
+                WHERE m.id = r.music_id AND m.artist_id = :artistId AND m.deleted_at IS NULL
+                    AND m.audio_revision = r.audio_revision
+                    AND r.music_id = :musicId AND r.audio_revision = :audioRevision
+                    AND r.processing_status = 'PROCESSING'
+                """)
+                        .param("status", status)
+                        .param("artistId", artist.getArtistId())
+                        .param("musicId", ref.musicId())
+                        .param("audioRevision", ref.audioRevision())
+                        .update()
+                == 1;
+    }
+
     /** 같은 아티스트가 같은 파일로 만든 곡이 이미 있어 넣지 못했는지. 오류 메시지가 아니라 제약 이름으로 가른다. */
     static boolean isSameFileConflict(DuplicateKeyException e) {
         return violates(e, SAME_FILE_UNIQUE_INDEX);
