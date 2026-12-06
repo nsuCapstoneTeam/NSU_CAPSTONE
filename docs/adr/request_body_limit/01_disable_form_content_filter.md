@@ -174,7 +174,7 @@ HIGH 재검토에서는 PR #330(같은 파일의 태그 이름 한 줄을 고침
 - `POST` 폼과 쿼리의 잘못된 인코딩은 [00](00_request_body_size_limit.md) Decision 4의 범위이고 바꾸지 않는다. 확인(2026-12-05, 실제 Tomcat): 토큰 없이 잘못 인코딩한 폼 `POST`를 `/api/v1/events`, OAuth 인가·callback 경로, 로그아웃, OAuth 결과 경로에 보내면 `401` 또는 `400`이고 ERROR·WARN이 없다.
 - **본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다**(Decision 7, 2026-12-06 사람 결정으로 받아들였다). 지금의 `401`은 이 결함의 부작용이었다. 이 API는 어떤 본문도 읽지 않는다. 인증·인가와 계정별 요청 한도는 그대로 적용된다.
 - 롤백: 설정 한 줄과 재정의 bean을 되돌리면 동작이 돌아온다. 데이터 마이그레이션은 없다. 필터를 끈 동안 처리한 요청의 결과(행사 취소, 삭제 등)는 롤백해도 남는다.
-- 본문을 받는 API에 잘못된 chunk로 온 요청은 형식과 관계없이 Tomcat이 `400`을 정하고, `/error`가 Boot 기본 오류 본문(`timestamp`, `status`, `error`, `path`)을 쓰며, `GlobalExceptionHandler`의 WARN 1줄이 남는다. 지금 JSON도 같다(2026-12-05 확인). 이 본문은 00 §8의 형식과 다르지만 nginx 뒤에서는 앱에 닿지 않으므로 이 ADR에서 고치지 않는다.
+- `Content-Type`이 매핑의 `consumes`와 맞아 본문을 읽는 API에 잘못된 chunk로 온 요청은 폼·JSON 모두 Tomcat이 `400`을 정하고, `/error`가 Boot 기본 오류 본문(`timestamp`, `status`, `error`, `path`)을 쓰며, `GlobalExceptionHandler`의 WARN 1줄이 남는다. 이 상태 코드는 측정한 경로(프로필 `PUT`, 2026-12-05 확인)에만 건다. `consumes`와 맞지 않는 요청은 본문을 읽기 전에 `415`가 되므로 이 규칙에 들지 않는다(Decision 3). 이 본문은 00 §8의 형식과 다르지만 nginx 뒤에서는 앱에 닿지 않으므로 이 ADR에서 고치지 않는다.
 - nginx 전제: 깨진 전송이 앱에 닿지 않는다는 것(Decision 3)은 배포 nginx가 `proxy_request_buffering on`([00](00_request_body_size_limit.md) Decision 9)을 지킬 때다. 끄면 깨진 전송의 폼도 본문을 받지 않는 쓰기 API에서 처리된다. JSON은 지금도 그렇다. 시연 환경 설계(NSU-150, PR #342)도 nginx를 앞에 두므로, 그 설정이 이 값을 끄지 않아야 한다.
 - 정상 클라이언트의 요청과 응답은 바뀌지 않는다. 바뀌는 것은 폼을 보낸 `PUT`·`PATCH`·`DELETE` 요청이다(Decision 3).
 - 속성을 환경 변수(`SPRING_MVC_FORMCONTENT_FILTER_ENABLED=true`)로 다시 켜면 이전 동작이 돌아온다. 본문을 받지 않는 쓰기 API의 거절도 함께 돌아온다. 관리자 포트용 재정의도 없으므로 관리자 포트에서는 잘못 인코딩한 폼이 `500`이 된다. 크기 상한 `413`은 `RequestBodyLimitFilter`가 그대로 지킨다. 이 한계는 `config/web.properties`에 `shortcut:` 주석으로 남긴다.
