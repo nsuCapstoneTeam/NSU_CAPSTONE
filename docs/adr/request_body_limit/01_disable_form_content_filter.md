@@ -1,6 +1,6 @@
 # ADR: PUT·PATCH·DELETE 폼 본문을 인증 전에 읽지 않기 (FormContentFilter 끄기)
 
-- 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정). Decision 7(본문을 받지 않는 쓰기 API의 처리)은 사람 결정을 기다린다. 결정 전에는 구현을 시작하지 않는다
+- 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정). Decision 7(본문을 받지 않는 쓰기 API의 처리)은 2026-12-06 사람 결정으로 받아들였다
 - 결정일: **2026-12-05** (NSU-189 설계 세션, 김동엽). 같은 날 위험도를 HIGH로 올려 grill부터 다시 정했다. 행사 취소·삭제 같은 쓰기 API가 처리되는 조건이 바뀌기 때문이다. Linear priority가 Medium이라 설계 후보 경쟁(architect)은 생략했다. 열린 축은 "어떻게 막는가" 하나이고, 아래 비교표로 정했다
 - 관련: [00 요청 본문 상한](00_request_body_size_limit.md)(이 ADR이 Decision 4의 경계, Decision 6의 폼 단서, 테스트 기준 5를 바꾼다), [00 공통 규칙 §8·§12](../../api/00_conventions.md), [03 행사 API §1·§5](../../api/03_events.md), [12 관리자 API §1.4](../../api/12_admin_artist_view.md), [ADR logging/00](../logging/00_structured_logs_and_request_id.md) Decision 6, [ADR authentication/00](../authentication/00_csrf_protection_for_bearer_api.md)
 - 이슈: NSU-189(GitHub #295). NSU-174 PR(#275) 사람 리뷰에서 범위를 확인하다 나왔다. 범위 밖: `/error`가 익명 요청에 `401`을 내는 동작. NSU-147의 2026-11-18 댓글에 적혔지만 NSU-147은 `/actuator/health`만 고치고 닫혀(2026-12-01, PR #297) 이 동작은 남아 있다. 맡을 이슈는 결정이 필요하다
@@ -9,7 +9,7 @@
 
 ## Decision
 
-**Boot의 `FormContentFilter`를 끈다.** 서버는 `PUT`·`PATCH`·`DELETE`의 `application/x-www-form-urlencoded` 본문을 인증보다 먼저 읽거나 해석하지 않는다. 이 형식의 본문을 받는 API는 없다. 그 결과 본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다(Decision 7, 사람 결정 대기).
+**Boot의 `FormContentFilter`를 끈다.** 서버는 `PUT`·`PATCH`·`DELETE`의 `application/x-www-form-urlencoded` 본문을 인증보다 먼저 읽거나 해석하지 않는다. 이 형식의 본문을 받는 API는 없다. 그 결과 본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다(Decision 7, 2026-12-06 사람 결정으로 받아들였다).
 
 1. `config/web.properties`에 `spring.mvc.formcontent.filter.enabled=false`를 둔다.
 2. 관리자 포트용 재정의 bean(`AdminSecurityConfig#formContentFilter`)을 지운다. 이 bean은 속성이 `false`면 만들어지지 않는다(`@ConditionalOnBooleanProperty`). 남기면 쓰이지 않는 코드가 된다.
@@ -73,7 +73,7 @@ Tomcat에 깨진 전송으로 도착한 `PUT`·`PATCH`·`DELETE` 폼은 다음�
    - 이 규칙은 테스트가 지킨다(테스트 기준 12). `PUT`·`PATCH`·`DELETE` 핸들러의 인자는 요청 파라미터를 읽지 않는다고 확인한 방식(허용 목록)만 쓴다. 필터를 끄면 `@RequestParam`·`@ModelAttribute`·`Pageable` 같은 인자는 폼 본문의 값을 받지 못한다. 필수 값이면 `400`이고, 선택 값이면 조용히 빈다. 쿼리 문자열만 읽는 인자가 꼭 필요하면 테스트의 예외 목록에 매핑과 이유를 적는다. 지금 예외는 없다. 폼을 읽을 수 있는 `@RequestBody` 인자(예: `MultiValueMap`)는 매핑의 `consumes`에 폼 타입을 적어야 한다는 것도 같은 테스트가 본다. 적지 않으면 폼을 받겠다는 선언 없이 쓰기 API가 폼을 처리하게 된다.
    - 허용 목록을 고른 이유: 요청 파라미터를 읽는 resolver를 나열하는 금지 목록은 새 resolver나 `HttpServletRequest` 인자를 놓친다. 허용 목록은 새 방식이 나오면 테스트가 실패해 리뷰를 거치게 한다. 그 비용은 새 방식마다 테스트 한 줄이다.
    - MockMvc로는 이 차이를 볼 수 없다. MockMvc는 모든 메서드의 폼 본문을 파라미터로 풀어 준다. 확인(2026-12-05, 필터를 끈 상태): 같은 `PUT` 폼 `a=1`을 `@RequestParam`으로 받으면 MockMvc에서는 `a=1`, 실제 Tomcat에서는 `a=null`이다.
-7. **본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다.** 이 API는 지금도 본문을 읽지 않고, JSON 본문은 깨져 있어도 처리한다. 폼만 `FormContentFilter`가 인증 전에 읽다가 실패해 거절됐다. **이 동작을 받아들일지는 사람 결정을 기다린다**(권장: 받아들인다).
+7. **본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다.** 이 API는 지금도 본문을 읽지 않고, JSON 본문은 깨져 있어도 처리한다. 폼만 `FormContentFilter`가 인증 전에 읽다가 실패해 거절됐다. **이 동작은 2026-12-06 사람 결정으로 받아들였다.** 비교한 안은 이 동작을 받아들이기, B에 인증 뒤 폼 `415` 인터셉터 더하기, A로 돌아가기였다(Rationale "비교표에 넣지 않은 안").
    - 대상은 9개다. 8개는 2026-12-05 `0331cb7b`의 실행한 앱에서 찾고 `46faffe2`와 `origin/main` `20cdeab2`의 컨트롤러에서 다시 확인했다. AI 추천 끄기는 PR #330 머지(`origin/main` `6d8b60bd`)로 더해졌다.
 
      | API | 처리 결과 |
@@ -139,7 +139,7 @@ B를 고른다.
 3. 검증: 전체 테스트와 실제 Tomcat·nginx 전송으로 영향 범위를 확인했다.
 4. 부담: 새 코드가 없다.
 
-대가는 두 가지다. 이슈 목표의 `400`은 이 요청에서 `401`·`415`가 된다. 본문을 받지 않는 쓰기 API는 깨진 폼에도 처리한다(Decision 7, 사람 결정 대기).
+대가는 두 가지다. 이슈 목표의 `400`은 이 요청에서 `401`·`415`가 된다. 본문을 받지 않는 쓰기 API는 깨진 폼에도 처리한다(Decision 7, 2026-12-06 사람 결정으로 받아들였다).
 
 ### 비교표에 넣지 않은 안
 
@@ -147,7 +147,7 @@ B를 고른다.
 - 필터 밖으로 나간 예외를 `RequestIdFilter`의 클라이언트 오류로 분류하거나 Tomcat의 파라미터 오류로 바꿔 던지기: 응답이 서블릿 오류 처리를 거쳐 `/error`로 가므로 `400`이 되지 않고 `401`이 된다.
 - `RequestBodyLimitFilter`가 이 예외를 잡아 `400`을 쓰기: 본문 크기 필터가 형식 오류까지 맡고, 인증 전 폼 해석은 남는다.
 - `/error`의 `401`을 바꾸기: 인증·인가 설정을 바꾸는 일이라 이 이슈의 범위 밖이다(머리말).
-- 인증 뒤에 폼 `Content-Type`의 `PUT`·`PATCH`·`DELETE`를 `415`로 거절하는 인터셉터: Decision 7의 거절을 남기는 방법이다. 지금 처리되는 정상 폼 요청까지 거절하게 되고, 깨진 JSON은 여전히 처리한다. Decision 7의 사람 결정이 "받아들이지 않는다"면 A와 함께 다시 비교한다.
+- 인증 뒤에 폼 `Content-Type`의 `PUT`·`PATCH`·`DELETE`를 `415`로 거절하는 인터셉터: Decision 7의 거절을 남기는 방법이다. 지금 처리되는 정상 폼 요청까지 거절하게 되고, 깨진 JSON은 여전히 처리한다. Decision 7 사람 결정에서 A와 함께 비교했고 채택하지 않았다(2026-12-06).
 
 ## 계약 검토
 
@@ -157,7 +157,7 @@ B를 고른다.
 |---|---|
 | 관찰되는 동작의 변화 | 상태 코드와 처리 여부의 변화는 Decision 3의 세 표에 적었다. JSON·업로드 multipart·본문 없는 요청의 상태 코드, 본문, 헤더는 바뀌지 않는다 |
 | 지금 동작에 기대는 클라이언트(Hyrum's Law) | 바뀌는 것은 폼을 보낸 `PUT`·`PATCH`·`DELETE` 요청뿐이다. 우리 클라이언트는 이 형식을 보내지 않는다(`frontend/src`, 2026-12-05 확인). 지금의 `401`·`413`에 기대는 쪽은 깨진 폼을 보내는 클라이언트뿐이고, 그 요청은 Decision 7대로 처리된다 |
-| breaking change 여부 | 정상 클라이언트에는 아니라고 판단한다. 다만 본문을 받지 않는 쓰기 API가 거절하던 요청을 처리하게 되므로(Decision 7) 사람 결정을 받고, 상태 코드 변화와 함께 PR 특이사항으로 올린다 |
+| breaking change 여부 | 정상 클라이언트에는 아니라고 판단한다. 다만 본문을 받지 않는 쓰기 API가 거절하던 요청을 처리하게 되므로(Decision 7) 사람 결정을 받았고(2026-12-06), 상태 코드 변화와 함께 PR 특이사항으로 올린다 |
 | 규칙의 수 | 예외를 늘리지 않고 줄인다. "폼 본문은 multipart가 아닌 다른 지원하지 않는 `Content-Type`과 같다"가 되고, 폼만의 `413` 선행 예외가 없어진다 |
 | 오류 형식 | `401`은 ADR-007의 `{code, message}`, `415`는 00 §8의 Spring MVC 표준 4xx(`ProblemDetail`)다. 새 코드와 새 형식이 없다. `415`의 `detail`은 요청의 `Content-Type`만 되돌려 주고 폼 본문의 이름과 값은 넣지 않는다. 본문을 받는 API에 잘못된 chunk로 온 요청의 Boot 기본 오류 본문은 지금 JSON과 같은 기존 동작이다(Consequences) |
 | 재시도·멱등성 | 처리 규칙은 그대로다. 행사 취소는 다시 보내도 `200`이고, 삭제를 다시 보내면 각 계약(예: 03 §5.6)대로 답한다. 깨진 폼으로 보낸 요청도 같은 규칙을 따른다 |
@@ -172,13 +172,13 @@ HIGH 재검토에서는 PR #330(같은 파일의 태그 이름 한 줄을 고침
   - 장치의 경계: 테스트 기준 9는 서블릿 필터 등록과 Security 체인에 놓인 `FormContentFilter` 타입을 본다. 다른 필터가 안에서 이 필터를 만들어 부르거나, 필터가 직접 폼 본문을 해석하는 코드는 잡지 못한다. 그런 코드를 더하는 변경은 코드 리뷰가 맡는다.
 - 공개 포트의 관리자 경로에 보낸 잘못된 폼은 `401`과 ERROR 대신 본문 없는 `404`가 된다. 지금 응답은 [12](../../api/12_admin_artist_view.md) §1.1(공개 포트의 관리자 경로는 모두 본문 없는 `404`)에 어긋난다.
 - `POST` 폼과 쿼리의 잘못된 인코딩은 [00](00_request_body_size_limit.md) Decision 4의 범위이고 바꾸지 않는다. 확인(2026-12-05, 실제 Tomcat): 토큰 없이 잘못 인코딩한 폼 `POST`를 `/api/v1/events`, OAuth 인가·callback 경로, 로그아웃, OAuth 결과 경로에 보내면 `401` 또는 `400`이고 ERROR·WARN이 없다.
-- **본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다**(Decision 7, 사람 결정 대기). 지금의 `401`은 이 결함의 부작용이었다. 이 API는 어떤 본문도 읽지 않는다. 인증·인가와 계정별 요청 한도는 그대로 적용된다.
+- **본문을 받지 않는 쓰기 API는 폼 본문이 깨져 있어도 처리한다**(Decision 7, 2026-12-06 사람 결정으로 받아들였다). 지금의 `401`은 이 결함의 부작용이었다. 이 API는 어떤 본문도 읽지 않는다. 인증·인가와 계정별 요청 한도는 그대로 적용된다.
 - 롤백: 설정 한 줄과 재정의 bean을 되돌리면 동작이 돌아온다. 데이터 마이그레이션은 없다. 필터를 끈 동안 처리한 요청의 결과(행사 취소, 삭제 등)는 롤백해도 남는다.
 - 본문을 받는 API에 잘못된 chunk로 온 요청은 형식과 관계없이 Tomcat이 `400`을 정하고, `/error`가 Boot 기본 오류 본문(`timestamp`, `status`, `error`, `path`)을 쓰며, `GlobalExceptionHandler`의 WARN 1줄이 남는다. 지금 JSON도 같다(2026-12-05 확인). 이 본문은 00 §8의 형식과 다르지만 nginx 뒤에서는 앱에 닿지 않으므로 이 ADR에서 고치지 않는다.
 - nginx 전제: 깨진 전송이 앱에 닿지 않는다는 것(Decision 3)은 배포 nginx가 `proxy_request_buffering on`([00](00_request_body_size_limit.md) Decision 9)을 지킬 때다. 끄면 깨진 전송의 폼도 본문을 받지 않는 쓰기 API에서 처리된다. JSON은 지금도 그렇다. 시연 환경 설계(NSU-150, PR #342)도 nginx를 앞에 두므로, 그 설정이 이 값을 끄지 않아야 한다.
 - 정상 클라이언트의 요청과 응답은 바뀌지 않는다. 바뀌는 것은 폼을 보낸 `PUT`·`PATCH`·`DELETE` 요청이다(Decision 3).
 - 속성을 환경 변수(`SPRING_MVC_FORMCONTENT_FILTER_ENABLED=true`)로 다시 켜면 이전 동작이 돌아온다. 본문을 받지 않는 쓰기 API의 거절도 함께 돌아온다. 관리자 포트용 재정의도 없으므로 관리자 포트에서는 잘못 인코딩한 폼이 `500`이 된다. 크기 상한 `413`은 `RequestBodyLimitFilter`가 그대로 지킨다. 이 한계는 `config/web.properties`에 `shortcut:` 주석으로 남긴다.
-- PR 특이사항: 설정 파일 변경, Decision 3의 상태 코드 변경, Decision 7의 처리 변화(사람 결정). 강석윤 님 파일은 고치지 않는다.
+- PR 특이사항: 설정 파일 변경, Decision 3의 상태 코드 변경, Decision 7의 처리 변화(2026-12-06 사람 결정으로 받아들임). 강석윤 님 파일은 고치지 않는다.
 
 ## Excluded
 
