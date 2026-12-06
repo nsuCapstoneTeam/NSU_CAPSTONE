@@ -15,8 +15,6 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
-import org.springframework.boot.servlet.filter.OrderedFormContentFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
@@ -38,7 +36,6 @@ import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -139,22 +136,6 @@ public class AdminSecurityConfig {
                         == null) {
                     throw e;
                 }
-            }
-        };
-    }
-
-    /**
-     * Boot의 `FormContentFilter`를 대신한다. 이 필터는 `PUT`·`PATCH`·`DELETE`의 폼 본문을 인증보다 먼저 읽어, 잘못 인코딩된 본문이 500이 된다.
-     * 관리자 API는 폼을 받지 않으므로 관리자 포트에서는 건너뛴다(계약 12 §6). 공개 포트의 동작은 Boot 기본과 같다.
-     */
-    @Bean
-    @ConditionalOnBooleanProperty(name = "spring.mvc.formcontent.filter.enabled", matchIfMissing = true)
-    OrderedFormContentFilter formContentFilter() {
-        RequestMatcher adminPort = new AdminPortRequestMatcher(server);
-        return new OrderedFormContentFilter() {
-            @Override
-            protected boolean shouldNotFilter(HttpServletRequest request) {
-                return adminPort.matches(request);
             }
         };
     }

@@ -136,14 +136,14 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 토큰_없이_보호_경로에_PUT_폼_본문을_chunked로_초과해_보내면_Security보다_먼저_413이다() throws IOException {
+    void 토큰_없이_보호_경로에_PUT_폼_본문을_chunked로_초과해_보내면_본문을_읽기_전에_401이다() throws IOException {
         RawSocket.Response response = RawSocket.send(
                 port,
                 RawSocket.request("PUT", PARTNER_PROFILE)
                         .body("application/x-www-form-urlencoded", formOfSize(LIMIT + 1))
                         .chunked());
 
-        assertTooLargeJson(response);
+        assertThat(response.status()).isEqualTo(401);
     }
 
     @Test

@@ -147,7 +147,7 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         assertThat(response.body()).contains("\"accountStatus\":\"ACTIVE\"");
     }
 
-    /** `FormContentFilter`가 인증 전에 폼을 읽으면 잘못 인코딩된 본문이 500이 된다. 어느 메서드도 500이 아니다(계약 12 §6). */
+    /** 잘못 인코딩된 폼 본문은 인증 전에 읽지 않으므로(`FormContentFilter`를 끈다, ADR request_body_limit/01) 어느 메서드도 500이 아니다(계약 12 §6). */
     @ParameterizedTest
     @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
     void 잘못_인코딩된_폼_본문은_키가_없으면_401이고_관리자_키면_405다(String method) throws Exception {
