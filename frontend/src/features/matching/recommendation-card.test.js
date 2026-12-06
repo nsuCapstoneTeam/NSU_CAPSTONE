@@ -111,7 +111,7 @@ describe('접힌 카드의 짧은 태그', () => {
       },
     });
     assert.deepEqual(tags, [
-      { text: '이행률 92%', tone: 'plain' },
+      { text: '아티스트 귀책 기준 이행률 92%', tone: 'plain' },
       { text: '최근 공연 2026년 10월', tone: 'plain' },
       { text: '주의할 기록 1건', tone: 'risk' },
     ]);

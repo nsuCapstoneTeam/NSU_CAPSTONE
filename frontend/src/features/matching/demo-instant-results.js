@@ -23,9 +23,16 @@ function seedOf(body) {
 
 const uuid = (prefix, n) => `0192f3${prefix}-0000-7000-8000-${String(n).padStart(12, '0')}`;
 
+// 예시 Trust Profile. 관측 수에 맞춰 신뢰도·창 크기·근거를 서로 맞춘다 (계약 01 §4.2·§4.5)
+// 관측 7건인 아티스트(index % 6 === 4) 중 하나만 공연 직전 취소 1건과 주의 신호를 가진다
+const OBSERVATIONS = [0, 2, 5, 12, 7, 1];
+const RISKY_INDEX = 4;
+
 function trustProfileOf(index) {
-  const observations = [0, 2, 5, 12, 7, 1][index % 6];
+  const observations = OBSERVATIONS[index % OBSERVATIONS.length];
   const level = observations <= 3 ? 'LOW' : observations <= 9 ? 'MEDIUM' : 'HIGH';
+  const risky = index === RISKY_INDEX;
+  const lateCancellations = risky ? 1 : 0;
   return {
     artistId: uuid('a4', index + 1),
     policyVersion: 'reliability-v1',
@@ -37,24 +44,36 @@ function trustProfileOf(index) {
     },
     evidence: {
       observations: {
-        completedCount: observations,
-        artistCancellations: { noticeAtLeast7DaysCount: 0, notice24HoursTo7DaysCount: 0, noticeUnder24HoursCount: 0 },
+        completedCount: observations - lateCancellations,
+        artistCancellations: {
+          noticeAtLeast7DaysCount: 0,
+          notice24HoursTo7DaysCount: 0,
+          noticeUnder24HoursCount: lateCancellations,
+        },
         noShowCount: 0,
       },
       exclusions: [],
     },
-    riskSignals:
-      index === 6
-        ? [{ type: 'LATE_ARTIST_CANCELLATION', count: 1, windowObservationCount: 7, lastOccurredMonth: '2026-08' }]
-        : [],
+    riskSignals: risky
+      ? [
+          {
+            type: 'LATE_ARTIST_CANCELLATION',
+            count: lateCancellations,
+            windowObservationCount: Math.min(14, observations),
+            lastOccurredMonth: '2026-08',
+          },
+        ]
+      : [],
     activityFreshness: {
       lastPerformedMonth: observations ? `2026-${String(5 + (index % 6)).padStart(2, '0')}` : null,
-      completedCountLast12Months: Math.min(observations, 4),
+      completedCountLast12Months: Math.min(observations - lateCancellations, 4),
     },
   };
 }
 
 // 요청 본문(고른 조건) → { recommendations: [...] } (최대 20곡, rank 오름차순, 유사도는 같거나 작아짐)
+export { trustProfileOf as demoTrustProfile };
+
 export function buildDemoInstantResults(body) {
   const seed = seedOf(body);
   const count = 18;

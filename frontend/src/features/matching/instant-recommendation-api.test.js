@@ -2,13 +2,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildDemoInstantResults, DEMO_ELIGIBILITY_TEXT } from './demo-instant-results.js';
+import { buildDemoInstantResults, DEMO_ELIGIBILITY_TEXT, demoTrustProfile } from './demo-instant-results.js';
 import {
   ERROR_MESSAGES,
   INSTANT_RECOMMENDATION_PATH,
   InstantRecommendationApiError,
   createInstantRecommendationApi,
   formatRetryAt,
+  retryAtOf,
 } from './instant-recommendation-api.js';
 import { EMPTY_SELECTION, toggleChoice } from './music-conditions.js';
 
@@ -170,6 +171,15 @@ describe('오류 (계약 02 §8.4)', () => {
 });
 
 describe('다시 검색할 수 있는 시각', () => {
+  it('초가 남으면 다음 분으로 올려 안내한 시각보다 늦게 풀리지 않는다', () => {
+    // 한국 시간 15:19:10 + 1800초 = 15:49:10 → 오후 3:50
+    const now = new Date('2026-12-10T06:19:10Z');
+    assert.equal(formatRetryAt(retryAtOf(now, 1800)), '오후 3:50');
+    // 딱 맞아떨어지면 그대로
+    assert.equal(formatRetryAt(retryAtOf(new Date('2026-12-10T06:00:00Z'), 1800)), '오후 3:30');
+    assert.ok(retryAtOf(now, 1800).getTime() >= now.getTime() + 1800 * 1000);
+  });
+
   it('한국 시간 오전·오후로 보인다', () => {
     assert.equal(formatRetryAt(new Date('2026-12-10T00:05:00Z')), '오전 9:05');
     assert.equal(formatRetryAt(new Date('2026-12-10T15:00:00Z')), '오전 12:00');
@@ -200,6 +210,23 @@ describe('체험 모드', () => {
         assert.ok(!(field in item));
       }
     });
+  });
+
+  it('예시 Trust Profile은 관측 수와 신뢰도·주의 신호 창·근거가 서로 맞는다 (계약 01 §4.2·§4.5)', () => {
+    for (let index = 0; index < 18; index += 1) {
+      const profile = demoTrustProfile(index);
+      const n = profile.reliability.observationCount;
+      const level = n <= 3 ? 'LOW' : n <= 9 ? 'MEDIUM' : 'HIGH';
+      assert.equal(profile.reliability.confidenceLevel, level, `index ${index}`);
+      assert.equal(profile.reliability.ratePercent === null, level === 'LOW', `index ${index}`);
+      const { completedCount, artistCancellations, noShowCount } = profile.evidence.observations;
+      const cancellations = Object.values(artistCancellations).reduce((sum, value) => sum + value, 0);
+      assert.equal(completedCount + cancellations + noShowCount, n, `index ${index}`);
+      for (const signal of profile.riskSignals) {
+        assert.equal(signal.windowObservationCount, Math.min(14, n), `index ${index}`);
+        assert.ok(signal.count >= 1 && signal.count <= cancellations, `index ${index}`);
+      }
+    }
   });
 
   it('ELIGIBILITY 문장은 계약 §8.3 문장과 같다', () => {

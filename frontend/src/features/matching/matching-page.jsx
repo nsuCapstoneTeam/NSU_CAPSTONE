@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
 import StagePhotos from '../../components/common/stage-photos.jsx';
@@ -21,13 +21,14 @@ const VOCAL_HINT = '곡에 들리는 목소리예요. 아티스트의 성별을 
 // 행사 관계자용 검색창 즉시 추천 화면 (NSU-126, 계약 docs/api/02 §8)
 // 왼쪽에서 음악 조건(행사 종류·장르·분위기·템포·보컬)을 고르고, 오른쪽에 추천 곡 목록을 보여 준다.
 // 행사를 등록하지 않아도 되고, 일정·지역·예산은 평가하지 않는다.
-// search·setSearch: 마지막 검색 결과 (App이 보관하므로 다른 화면에 다녀와도 결과 유지)
-export default function Matching({ search, setSearch }) {
-  const [selection, setSelection] = useState(() => search?.selection ?? EMPTY_SELECTION);
-  const state = useInstantRecommendation(search, setSearch);
+// search·setSearch: 즉시 추천 상태 (App이 보관하므로 다른 화면에 다녀와도 고르던 조건·진행 중 검색·결과 유지)
+// accountKey: 지금 계정. 계정이 바뀌면 앞 계정의 조건과 결과를 보이지 않는다
+export default function Matching({ search, setSearch, accountKey }) {
+  const state = useInstantRecommendation(search, setSearch, accountKey);
+  const { selection, setSelection, last, loading, failure } = state;
+  const results = last?.results ?? null;
   const resultsRef = useRef(null);
   const canSearch = hasCondition(selection);
-  const { results, loading, failure } = state;
   const changed = state.isChanged(selection);
 
   async function submit(event) {
@@ -199,7 +200,7 @@ export default function Matching({ search, setSearch }) {
                       <strong>추천 곡 {results.recommendations.length}곡</strong>
                       <span>음악 유사도 순</span>
                     </p>
-                    <p className="instant-searched">{describeSelection(search.selection ?? EMPTY_SELECTION)}</p>
+                    <p className="instant-searched">{describeSelection(last.selection)}</p>
                   </div>
                   <p className="instant-scope">행사 일정·지역·예산은 확인하지 않은 결과예요.</p>
                 </div>
@@ -219,7 +220,7 @@ export default function Matching({ search, setSearch }) {
                   </div>
                 ) : (
                   <RecommendationList
-                    key={search.searchedAt}
+                    key={last.searchedAt}
                     items={results.recommendations}
                   />
                 )}

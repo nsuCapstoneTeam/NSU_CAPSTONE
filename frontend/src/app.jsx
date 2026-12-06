@@ -126,7 +126,7 @@ export default function App() {
   });
   // 관심 아티스트 id 목록 (추천 결과에만 있는 아티스트도 저장되므로 형식만 확인, NSU-139)
   const [saved, setSaved, savedError] = useStoredState('hm-mvp-saved-v1', [], isSavedArtistList);
-  // search: 마지막 즉시 추천 검색(조건과 결과, NSU-126), notice: 화면 위 알림 문구
+  // search: 즉시 추천 상태(고르던 조건·진행 중 검색·마지막 결과, 계정별, NSU-126), notice: 화면 위 알림 문구
   const [search, setSearch] = useState(null);
   // 마이페이지를 열 때 처음 보여 줄 탭 (보통 프로필). 외부 계정 연결에서 돌아왔으면 작업물
   const [myPageTab, setMyPageTab] = useState(() => startupLink.peek()?.tab ?? 'profile');
@@ -377,6 +377,7 @@ export default function App() {
               <Matching
                 search={search}
                 setSearch={setSearch}
+                accountKey={session?.userId ?? null}
               />
             )}{' '}
             {/* 아티스트이거나 비로그인이면 행사 관계자 로그인 안내 */}

@@ -92,7 +92,7 @@ export function cardTags(item) {
   const tags = [];
   const reliability = item?.trustProfile?.reliability;
   if (reliability?.confidenceLevel && reliability.confidenceLevel !== 'LOW' && Number.isFinite(reliability.ratePercent)) {
-    tags.push({ text: `이행률 ${reliability.ratePercent}%`, tone: 'plain' });
+    tags.push({ text: `아티스트 귀책 기준 이행률 ${reliability.ratePercent}%`, tone: 'plain' });
   } else if (item?.trustProfile) {
     tags.push({ text: '공연 기록 적음', tone: 'plain' });
   }

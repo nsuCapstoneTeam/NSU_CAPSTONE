@@ -25,7 +25,13 @@ export const ERROR_MESSAGES = {
   INVALID_RESPONSE: '추천 결과를 읽지 못했어요. 잠시 뒤 다시 검색해 주세요.',
 };
 
-// 다시 검색할 수 있는 시각: "오후 3:20" (한국 시간)
+// 다시 검색할 수 있는 시각: 초가 남으면 다음 분으로 올린다. 안내한 시각보다 먼저 풀리는 일은 있어도 늦게 풀리지 않게
+export function retryAtOf(now, retryAfterSeconds) {
+  const at = now.getTime() + retryAfterSeconds * 1000;
+  return new Date(Math.ceil(at / 60000) * 60000);
+}
+
+// 시각 → "오후 3:20" (한국 시간)
 export function formatRetryAt(date) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit', hour12: false })
@@ -41,7 +47,7 @@ export class InstantRecommendationApiError extends Error {
     // 429: 값의 크기로 한도 종류를 추측하지 않고 다시 보낼 수 있는 시각만 안내한다 (계약 §8.5)
     const message =
       code === 'TOO_MANY_REQUESTS' && retryAfterSeconds
-        ? `요청이 많아요. ${formatRetryAt(new Date(now.getTime() + retryAfterSeconds * 1000))}부터 다시 검색할 수 있어요.`
+        ? `요청이 많아요. ${formatRetryAt(retryAtOf(now, retryAfterSeconds))}부터 다시 검색할 수 있어요.`
         : ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR;
     super(message);
     this.name = 'InstantRecommendationApiError';
