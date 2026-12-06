@@ -112,13 +112,13 @@ export default function AiRecommendationPanel({ userId }) {
         </div>
       )}
 
-      {!status && loadError && (
+      {loadError && (
         <div className="ai-rec-load-error">
           <p
             className="error"
             role="alert"
           >
-            {loadError}
+            {status ? `${loadError} 아래는 마지막으로 확인한 상태예요.` : loadError}
           </p>
           <button
             type="button"

@@ -108,6 +108,37 @@ describe('서버 모드 실패 (계약 13 §1·§4)', () => {
     assert.deepEqual(calls, ['DELETE']);
   });
 
+  it('성공 응답의 본문을 끝까지 받지 못하면 꺼짐으로 바꾸지 않고 NETWORK_ERROR를 던진다', async () => {
+    for (const run of [(api) => api.get(), (api) => api.turnOn({ consentVersion: 'v1', revision: 0 })]) {
+      const fetchImpl = async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: async () => {
+          throw new TypeError('network error');
+        },
+      });
+      await rejectsWith(run(serverApi(fetchImpl)), 'NETWORK_ERROR');
+    }
+  });
+
+  it('GET·PUT 성공 응답의 본문이 비었거나 JSON 객체가 아니면 NETWORK_ERROR (상태를 알 수 없음)', async () => {
+    for (const body of [undefined, 'not json', 42]) {
+      const fetchImpl = async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: async () => (body === undefined ? '' : body === 'not json' ? body : JSON.stringify(body)),
+      });
+      await rejectsWith(serverApi(fetchImpl).get(), 'NETWORK_ERROR');
+    }
+  });
+
+  it('끄기 204의 빈 본문은 그대로 성공이다', async () => {
+    const { fetchImpl } = fakeFetch({ status: 204 });
+    assert.equal(await serverApi(fetchImpl).turnOff(), undefined);
+  });
+
   it('409는 AI_RECOMMENDATION_STATE_CHANGED와 안내 문구', async () => {
     const { fetchImpl } = fakeFetch({ status: 409, body: { code: 'AI_RECOMMENDATION_STATE_CHANGED', message: 'x' } });
     const error = await serverApi(fetchImpl)

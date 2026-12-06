@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   REASON_MESSAGES,
+  createResponseOrder,
   UNKNOWN_REASON_MESSAGE,
   followUpAfterFailure,
   formatConsentDate,
@@ -70,5 +71,29 @@ describe('동의 날짜', () => {
   it('날짜가 아니면 빈 글자', () => {
     assert.equal(formatConsentDate(undefined), '');
     assert.equal(formatConsentDate('abc'), '');
+  });
+});
+
+describe('응답 순서 지키기', () => {
+  it('화면을 열 때 보낸 GET이 켜기 성공보다 늦게 오면 버린다', () => {
+    const order = createResponseOrder();
+    const firstGet = order.start();
+    const turnOn = order.start();
+    assert.equal(order.accept(turnOn), true);
+    assert.equal(order.accept(firstGet), false);
+  });
+  it('순서대로 오면 모두 반영한다', () => {
+    const order = createResponseOrder();
+    const a = order.start();
+    assert.equal(order.accept(a), true);
+    const b = order.start();
+    assert.equal(order.accept(b), true);
+  });
+  it('켜기보다 먼저 온 앞 GET은 반영하고, 그 뒤 켜기 결과가 덮는다', () => {
+    const order = createResponseOrder();
+    const firstGet = order.start();
+    const turnOn = order.start();
+    assert.equal(order.accept(firstGet), true);
+    assert.equal(order.accept(turnOn), true);
   });
 });

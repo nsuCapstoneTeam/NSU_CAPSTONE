@@ -69,14 +69,21 @@ function createServerApi({ fetchImpl, authHeader, timeoutMs }) {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
-      text = await response.text().catch(() => '');
+      // 본문을 끝까지 받지 못하면(연결 끊김·시간 초과) 응답을 받지 못한 것으로 본다
+      text = await response.text();
     } catch {
       throw new AiRecommendationApiError('NETWORK_ERROR');
     } finally {
       clearTimeout(timer);
     }
     const data = parseJson(text);
-    if (response.ok) return data;
+    if (response.ok) {
+      // 상태를 돌려주는 GET·PUT의 본문이 객체가 아니면 지금 상태를 알 수 없으므로 꺼짐으로 바꿔 보이지 않는다
+      if (method !== 'DELETE' && (data === null || typeof data !== 'object')) {
+        throw new AiRecommendationApiError('NETWORK_ERROR', response.status);
+      }
+      return data;
+    }
     throw new AiRecommendationApiError(
       errorCodeOf(data, response.status),
       response.status,

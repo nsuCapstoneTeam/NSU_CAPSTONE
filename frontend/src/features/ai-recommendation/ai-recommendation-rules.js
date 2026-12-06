@@ -41,3 +41,22 @@ export function formatConsentDate(isoText) {
   );
   return `${parts.year}년 ${parts.month}월 ${parts.day}일`;
 }
+
+// 응답 순서 지키기: 요청마다 시작할 때 번호를 받고, 응답을 화면에 반영하기 전에 accept로 묻는다.
+// 더 나중에 시작한 요청의 응답을 이미 보였으면, 늦게 도착한 앞 요청의 응답(성공·실패 모두)은 버린다.
+// 예: 화면을 열 때 보낸 GET이 켜기(PUT) 성공보다 늦게 와도 꺼짐으로 덮어쓰지 않는다
+export function createResponseOrder() {
+  let started = 0;
+  let shown = 0;
+  return {
+    start: () => {
+      started += 1;
+      return started;
+    },
+    accept: (id) => {
+      if (id < shown) return false;
+      shown = id;
+      return true;
+    },
+  };
+}

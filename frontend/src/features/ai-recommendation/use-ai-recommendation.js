@@ -4,7 +4,7 @@ import { tokenStore } from '../auth/api/auth-token.js';
 import { localDemoStore } from '../../storage/local-demo-store.js';
 import { CONSENT_VERSION } from './ai-analysis-consent.js';
 import { ERROR_MESSAGES, AiRecommendationApiError, createAiRecommendationApi } from './ai-recommendation-api.js';
-import { followUpAfterFailure } from './ai-recommendation-rules.js';
+import { createResponseOrder, followUpAfterFailure } from './ai-recommendation-rules.js';
 
 // AI 추천 스위치의 상태와 동작 (계약 13, NSU-215). 판단 규칙은 ai-recommendation-rules.js, 요청은 ai-recommendation-api.js에 있다.
 
@@ -20,66 +20,86 @@ const messageOf = (error) =>
 
 // userId: 체험 모드에서 이 브라우저에 계정별로 저장할 때만 쓴다. 서버 모드는 로그인 출입증으로 계정을 정한다
 export function useAiRecommendation(userId) {
-  const api = useMemo(
-    () =>
-      createAiRecommendationApi({
+  // 계정이 바뀌면 요청 창구와 응답 순번을 함께 새로 만든다
+  const { api, order } = useMemo(
+    () => ({
+      api: createAiRecommendationApi({
         mode: AUTH_API_MODE,
         authHeader: () => tokenStore.authHeader(),
         store: localDemoStore,
         userId,
       }),
+      order: createResponseOrder(),
+    }),
     [userId],
   );
 
-  // status: null이면 아직 못 읽음. loadError: 처음 읽기에 실패한 문구. notice: { tone: 'ok' | 'error', text }
+  // status: null이면 아직 못 읽음. loadError: 지금 상태를 읽지 못한 문구(status가 있으면 그 값은 마지막으로 확인한 상태)
+  // notice: { tone: 'ok' | 'error', text }
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  // 지금 상태를 다시 읽는다. 성공하면 true
+  // 지금 상태를 다시 읽는다. 읽었으면 true. 더 나중에 시작한 요청의 결과가 이미 보이면 이 응답은 버린다(그때도 true)
   const reload = useCallback(async () => {
+    const id = order.start();
     try {
-      setStatus(await api.get());
+      const value = await api.get();
+      if (!order.accept(id)) return true;
+      setStatus(value);
       setLoadError('');
       return true;
     } catch (error) {
-      setLoadError(messageOf(error));
+      if (order.accept(id)) setLoadError(messageOf(error));
       return false;
     }
-  }, [api]);
+  }, [api, order]);
 
+  // 화면을 열 때 한 번 읽는다 (reload와 같은 순번 규칙)
   useEffect(() => {
-    let cancelled = false;
-    api
-      .get()
-      .then((value) => {
-        if (!cancelled) setStatus(value);
-      })
-      .catch((error) => {
-        if (!cancelled) setLoadError(messageOf(error));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
+    const id = order.start();
+    api.get().then(
+      (value) => {
+        if (!order.accept(id)) return;
+        setStatus(value);
+        setLoadError('');
+      },
+      (error) => {
+        if (order.accept(id)) setLoadError(messageOf(error));
+      },
+    );
+  }, [api, order]);
 
   // 켜기·끄기 하나를 한 번만 보낸다. 실패하면 안내를 띄우고, 규칙에 따라 상태를 다시 읽는다. { ok, code }를 돌려준다
   async function perform(action, okText) {
+    const id = order.start();
     setBusy(true);
     setNotice(null);
     try {
       const next = await action();
-      if (next) setStatus(next);
-      // 끄기는 204라 본문이 없다. 다시 읽지 못해도 꺼진 것은 확실하므로 화면을 꺼짐으로 둔다
-      else if (!(await reload())) setStatus((prev) => prev && { ...prev, ...TURNED_OFF });
+      if (next) {
+        if (order.accept(id)) {
+          setStatus(next);
+          setLoadError('');
+        }
+      } else if (!(await reload()) && order.accept(order.start())) {
+        // 끄기는 204라 본문이 없다. 다시 읽지 못해도 꺼진 것은 확실하므로 화면을 꺼짐으로 둔다
+        // (실패한 다시 읽기가 끄기보다 큰 번호라 새 번호로 반영한다)
+        setStatus((prev) => prev && { ...prev, ...TURNED_OFF });
+      }
       setNotice({ tone: 'ok', text: okText });
       return { ok: true, code: null };
     } catch (error) {
       const code = error instanceof AiRecommendationApiError ? error.code : 'UNKNOWN_ERROR';
       let text = messageOf(error);
-      if (followUpAfterFailure(code) === 'reload' && (await reload()) && code === 'NETWORK_ERROR') {
-        text = '응답을 받지 못했어요. 지금 상태를 다시 불러왔으니 확인해 주세요.';
+      if (followUpAfterFailure(code) === 'reload') {
+        const reloaded = await reload();
+        if (code === 'NETWORK_ERROR') {
+          text = reloaded
+            ? '응답을 받지 못했어요. 지금 상태를 다시 불러왔으니 확인해 주세요.'
+            : '응답을 받지 못했고 지금 상태도 확인하지 못했어요. 반영됐을 수 있으니 다시 불러와 확인해 주세요.';
+        }
       }
       setNotice({ tone: 'error', text });
       return { ok: false, code };
