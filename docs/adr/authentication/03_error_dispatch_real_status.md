@@ -41,14 +41,14 @@
 6. 외부 데이터·서비스를 쓰지 않으므로 `public-api-scout`은 해당 없다.
 7. **`ERROR` 디스패치의 최종 상태는 원래 상태다.**
    - 장치: `ERROR` 디스패치에서만 도는 앱 필터 하나를 `RequestIdFilter` 다음, 보안 필터 앞에 둔다. 원래 상태는 `jakarta.servlet.error.status_code`이고, 없으면 `500`이다.
-   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`와 모든 `sendError`는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 빠져나온 예외는 이 필터가 ERROR로 한 번 남기고 다시 던지지 않는다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
+   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`와 모든 `sendError`는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 빠져나온 예외는 응답이 아직 커밋되지 않았을 때만 이 필터가 삼키고 ERROR로 한 번 남긴다. 연결 끊김 예외는 ERROR로 남기지 않는다(`RequestIdFilter`와 같은 기준). 응답이 이미 커밋됐으면 상태를 바꿀 수 없으므로 예외를 다시 던진다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
    - 알려진 원인의 미리 확인: 원래 요청 주소 전체(`UrlPathHelper.rawPathInstance.getOriginatingRequestUri`)를 Spring MVC가 본문을 쓸 때 쓰는 디코더(`UrlPathHelper.defaultInstance.decodeRequestString`)로 디코딩해 본다. 실패하면 뒤 체인을 부르지 않고 원래 상태만 쓴다(본문 없음). 상태 고정만으로도 상태는 지켜지지만, 그때는 `GlobalExceptionHandler`의 ERROR, `ExceptionHandlerExceptionResolver`의 WARN, 이 필터의 ERROR가 더 남는다(측정). 클라이언트가 마음대로 만들 수 있는 입력이라 미리 막는다.
    - 측정한 원인 두 가지(오류 응답을 만들며 원래 요청 값을 다시 해석하다 실패):
      - 주소 디코딩: Spring MVC 7.0.9는 메시지 변환기로 본문을 쓰기 직전(`AbstractMessageConverterMethodProcessor#addContentDispositionHeader`)에 원래 주소의 마지막 경로 조각을 다시 디코딩한다. `;x=%ZZ`가 있으면 `IllegalArgumentException`이 나고 `GlobalExceptionHandler`도 같은 이유로 실패한다. 필터가 없으면 `TRACE /api/v1/me/events;x=%ZZ`가 `405` 대신 `500`이고, ERROR 두 줄과 WARN 한 줄이 더 남는다.
      - 헤더 재거절: `BasicErrorController`를 고르며 원래 `Accept`를 다시 읽는다. 값에 C1 제어 문자가 있으면 방화벽이 `RequestRejectedException`을 던지고 기본 거절 처리기가 `sendError(400)`을 부른다. 필터가 없으면 `TRACE`+`Accept` C1이 `405` 대신 `400`, 인증 전 필터 예외+`Accept` C1이 `500` 대신 `400`이다. 이 경로는 Spring Security가 DEBUG로만 남기므로 미리 확인하지 않고 상태 고정에 맡긴다.
    - 일반화 기록: 설계 리뷰 1회차(주소 디코딩)와 2회차(헤더 재거절)가 같은 종류의 지적이라, 원인마다 미리 확인을 늘리지 않고 상태 고정으로 일반화했다. Verification 20이 원인과 상관없이 장치를 검증한다.
    - 정상 오류 응답은 그대로다. 원래 상태로 본문을 쓴 경우 필터는 아무것도 바꾸지 않는다(측정: 위 표의 다른 사례는 상태와 본문이 같다).
-   - 본문을 비워도 되는 근거는 Decision 3이다(상태만 계약). 응답에는 `X-Request-Id`가 그대로 있다.
+   - 본문을 비워도 되는 근거는 Decision 3이다(상태만 계약). 이 필터는 본문만 비우고(`resetBuffer`) 헤더는 지우지 않으므로 응답에 `X-Request-Id`가 남는다. 뒤 체인이 `reset()`을 부르면 헤더까지 지워지고 이 필터는 상태만 되돌린다. 운영 코드는 `reset()`을 부르지 않는다(`RequestBodyLimitFilter`도 `resetBuffer`를 쓴다). Verification 20의 `reset()` 주입은 상태만 확인한다.
    - Decision 1과 함께 있어야 한다. 필터만 두고 규칙을 빼면 상태는 원래 값이 되지만, 보안 처리기가 이미 쓴 `{code: AUTHENTICATION_REQUIRED}` 본문이 그 상태와 함께 나간다(측정: `;` 경로가 `400`과 `AUTHENTICATION_REQUIRED` 본문).
    - 새 파일은 `global/web` 아래 필터 하나다. 이 저장소 규칙대로 Lombok 검사 목록(`lombok-style-files.txt`)에 더한다.
 
@@ -197,7 +197,7 @@ Decision 1만 적용하면 `ERROR` 디스패치가 오류 응답을 만들며 �
 
 - 프론트는 `401`에 토큰 갱신이나 자동 로그아웃을 하지 않는다. 그래서 화면 흐름은 갈리지 않고 안내 문구만 맞게 바뀐다.
 - `code`가 없는 `400`은 입력 오류 안내다(`frontend/src/features/events/events-api.js`가 `VALIDATION_ERROR`로 다룬다).
-- `5xx`는 행사 API에서 자동으로 세 번 다시 시도한다(`events-api.js`). 로그인 화면에서는 네트워크 오류 안내다(`frontend/src/features/auth/api/auth-api.js`). 인증 전 필터의 `500`은 컨트롤러에 닿기 전에 난 오류라, 다시 보내도 같은 처리가 두 번 일어나지 않는다.
+- `5xx`는 행사 등록(`events-api.js`의 `create`)만 자동으로 세 번 다시 시도한다. 조회·수정·삭제는 다시 시도하지 않는다. 로그인 화면에서는 네트워크 오류 안내다(`frontend/src/features/auth/api/auth-api.js`). 인증 전 필터의 `500`은 컨트롤러에 닿기 전에 난 오류라, 다시 보내도 같은 처리가 두 번 일어나지 않는다.
 - 정상 화면 흐름은 이런 형식 오류를 보내지 않는다. 인증 전 필터의 서버 오류(`500`)만 정상 요청에서도 날 수 있다.
 - OAuth callback 주소를 손으로 망가뜨리면, 브라우저에 `401` JSON 대신 Boot HTML 오류 화면(`400`)이 보인다. 로그인 시작 주소를 망가뜨리면 `500` 화면이다(Spring Security가 정한 상태, "남은 일").
 
