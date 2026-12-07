@@ -74,6 +74,27 @@ class RecommendationController {
 
     @GetMapping("/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url")
     @UserRequestLimit(RequestBudget.AUDIO_URL)
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID, INVALID_RECOMMENDATION_ID, INVALID_MUSIC_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND, RECOMMENDATION_NOT_FOUND, MUSIC_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "RECOMMENDATION_OUTDATED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "PLAYBACK_UNAVAILABLE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public AudioUrlResponse audioUrl(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String eventId,
