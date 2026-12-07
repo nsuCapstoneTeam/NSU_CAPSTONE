@@ -274,6 +274,7 @@ final class KeyphraseVocabulary {                 // package-private
   - 화면 선택지 API: 범위가 자주 바뀌면 별도 이슈로 낸다.
   - 기존 통합 테스트 두 건의 이름 정리: NSU-87 머지 뒤.
   - runbook 347행 갱신: NSU-87과 NSU-159가 머지된 뒤.
+  - [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) 319·322·566·717행 갱신: `VERIFIED_MAPPING_VERSION = 0`, 옛 `WARN` 문구, "`MappingGate`는 바꾸지 않는다"를 이 ADR 링크로 바꾼다. NSU-87·NSU-221이 같은 파일을 고치므로 세 PR이 머지된 뒤.
   - [demo_environment/03](../demo_environment/03_demo_seed.md) 202행 갱신: "범위 값은 12-08 답 뒤"를 이 ADR의 범위와 2026-12-07 사용자 결정(시드 값 유지, 시연은 검색창만)으로 바꾼다. NSU-159 머지 뒤.
 
 ## Reused
