@@ -17,6 +17,11 @@ public final class AiServerAuth {
 
     /** 토큰이 없으면 아무것도 붙이지 않는 인터셉터다. */
     public ClientHttpRequestInterceptor interceptorFor(String baseUrl, String property) {
-        return (request, body, execution) -> execution.execute(request, body);
+        return (request, body, execution) -> {
+            if (!serviceToken.isEmpty()) {
+                request.getHeaders().setBearerAuth(serviceToken);
+            }
+            return execution.execute(request, body);
+        };
     }
 }

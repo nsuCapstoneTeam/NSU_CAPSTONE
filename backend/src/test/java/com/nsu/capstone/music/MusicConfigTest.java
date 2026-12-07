@@ -419,6 +419,11 @@ class MusicConfigTest {
     }
 
     static ApplicationContextRunner moduleRunner(HikariDataSource pool) {
+        return moduleRunnerWithoutAiServerAuth(pool).withBean(AiServerAuth.class, AiServerAuth::withoutToken);
+    }
+
+    /** 서비스 토큰까지 운영 설정 클래스로 조립하는 시험이 쓴다. */
+    static ApplicationContextRunner moduleRunnerWithoutAiServerAuth(HikariDataSource pool) {
         return new ApplicationContextRunner()
                 .withUserConfiguration(MusicConfig.class)
                 .withBean(DataSource.class, () -> pool)
@@ -429,7 +434,6 @@ class MusicConfigTest {
                 .withBean(UuidV7Generator.class, () -> mock(UuidV7Generator.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(OperatorAlertSender.class, () -> mock(OperatorAlertSender.class))
-                .withBean(AiServerAuth.class, AiServerAuth::withoutToken)
                 .withBean(StringRedisTemplate.class, () -> mock(StringRedisTemplate.class))
                 .withBean(AppEnvironment.class, () -> AppEnvironment.DEMO);
     }
