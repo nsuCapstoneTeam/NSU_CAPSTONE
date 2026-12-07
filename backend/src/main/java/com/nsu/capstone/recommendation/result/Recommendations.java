@@ -95,10 +95,22 @@ class Recommendations {
         TransactionTemplate issue = new TransactionTemplate(transactions);
         // 잠금을 기다린 뒤의 판정이 앞 트랜잭션의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
         issue.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        issue.executeWithoutResult(status -> {
-            accounts.requireActive(callerId);
-            issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
-        });
+        try {
+            issue.executeWithoutResult(status -> {
+                results.limitLockWait();
+                accounts.requireActive(callerId);
+                issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
+            });
+        } catch (DataAccessException failure) {
+            if (!isLockTimeout(failure)) {
+                throw failure;
+            }
+            log.warn(
+                    "재생 기록에 필요한 잠금을 잡지 못해 주소를 주지 않는다: 추천 결과 {}, 곡 {}",
+                    recommendationId,
+                    signed.current().musicId());
+            throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+        }
     }
 
     private void requireResultOfEvent(UUID recommendationId, UUID eventId) {

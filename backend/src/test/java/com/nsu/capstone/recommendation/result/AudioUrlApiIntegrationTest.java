@@ -18,12 +18,16 @@ import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
+import com.nsu.capstone.global.logging.LogCapture;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.AudioUrls;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.net.URI;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -31,6 +35,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -41,6 +49,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -70,6 +79,12 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private ResultTable results;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @Autowired
+    private Environment environment;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -331,6 +346,31 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         afterSigning(() -> jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", partner.getId()));
 
         expectError(audioUrl(partner, eventId, resultId, musicId), 403, "ACCESS_DENIED");
+        assertThat(issuances()).isEmpty();
+    }
+
+    @Test
+    void answersUnavailableWhenTheCallersAccountStaysLocked() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+
+        // 닫는 순서가 연결 → 실행기라서, 실패해도 잠금이 먼저 풀려 요청 스레드가 끝난다
+        try (ExecutorService requests = Executors.newSingleThreadExecutor();
+                LogCapture capture = LogCapture.start(environment);
+                Connection holder = dataSource.getConnection();
+                Statement lock = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            lock.execute("SELECT id FROM users WHERE id = '" + partner.getId() + "' FOR UPDATE");
+            Future<ResultActions> response = requests.submit(() -> audioUrl(partner, eventId, resultId, musicId));
+
+            assertThat(response).succeedsWithin(Duration.ofSeconds(10));
+            expectError(response.get(), 503, "PLAYBACK_UNAVAILABLE");
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
+                    .hasSize(1);
+            holder.rollback();
+        }
         assertThat(issuances()).isEmpty();
     }
 
