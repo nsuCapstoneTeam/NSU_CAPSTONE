@@ -22,14 +22,14 @@
 | D1 | 범위 | 02 §2.5(행사 기준 추천의 재생)만 만든다. 즉시 추천(§8)의 재생은 NSU-219가, 다시 보기(`GET …/latest`)는 NSU-86이 이 이슈 뒤에 한다. 스위치, 서명 포트, 기록 표는 NSU-219가 그대로 쓸 수 있게 만든다 | 2026-12-07 사용자 결정 |
 | D2 | 재생 스위치 | 서버 설정 `music.playback.enabled`(환경 변수 `MUSIC_PLAYBACK_ENABLED`, 기본 `false`) 하나로 행사 기준 추천과 NSU-219의 재생을 함께 켜고 끈다. 꺼져 있으면 §2.5는 인증과 계정별 한도 다음에 `503 PLAYBACK_UNAVAILABLE`(`Retry-After` 없음)이고, 추천 생성·다시 보기 응답의 `isPlaybackEnabled`가 `false`다. 켜려면 `music.storage.enabled=true`여야 서버가 시작한다. 2026-12-12 공개 배포에서는 끈다. 켜는 조건은 NSU-104와 `/privacy` 재생 문장이고, 켜는 것은 사람 승인이다(runbook §2.4 S15) | 사용자 결정(스위치를 두고 끔). 꺼진 동안의 응답은 Rationale D2 |
 | D3 | 서명 포트 | music 모듈이 공개 클래스 `AudioUrls`를 내놓는다. `sign(musicId, audioRevision)`은 `music_audio_revisions`에서 그 revision의 원본 키를 찾아 서명한다. 키 문자열을 받는 메서드는 없다. `S3Presigner`는 `AudioUrls`가 가지며 빈으로 내놓지 않는다 | Rationale D3 |
-| D4 | 만료 시각 | 서명 기간은 `music.playback.url-ttl`(기본 10분, 1분~10분)이다. `expiresAt`은 발급 시각(초 아래를 버림) + 그 기간이다. 서버의 임시 자격 증명이 먼저 바뀌면 주소가 `expiresAt` 전에 끊길 수 있고, 화면은 그때 다시 받는다. 계약은 `expiresAt`을 "화면이 주소를 써도 되는 마지막 시각"으로 적는다. 서명은 발급 시각 뒤에 하므로 주소는 서명 지연만큼 더 살 수 있고, 서명 기간 자체는 10분을 넘지 않는다. 하한 1분은 서명 뒤 기록을 쓰는 동안(잠금마다 대기 3초) 주소가 먼저 만료되지 않게 한다 | SSOT `STORAGE-103`(10분), Rationale D4 |
+| D4 | 만료 시각 | 서명 기간은 `music.playback.url-ttl`(기본 10분, 1분~10분)이다. `expiresAt`은 발급 시각(초 아래를 버림) + 그 기간이다. 서버의 임시 자격 증명이 먼저 바뀌면 주소가 `expiresAt` 전에 끊길 수 있고, 화면은 그때 다시 받는다. 계약은 `expiresAt`을 "화면이 주소를 써도 되는 마지막 시각"으로 적는다. 서명은 발급 시각 뒤에 하므로 주소는 서명 지연만큼 더 살 수 있고, 서명 기간 자체는 10분을 넘지 않는다. 하한 1분은 서명 뒤 기록을 쓰는 동안 주소가 만료될 여지를 줄인다. 그래도 남은 시간이 30초 미만이면 tx2가 주소를 주지 않는다(D8) | SSOT `STORAGE-103`(10분), Rationale D4 |
 | D5 | 요청 한도 | 공용 계정별 한도 `AUDIO_URL(MEMORY_FALLBACK)`이다. 30건 연달아, 그 뒤 2초마다 1건이다. Redis가 세는 동안에는 어떤 1시간에도 1,830건 이하다. Redis 장애 중 메모리 항목 상한이 차면 세지 않고 통과시키므로 그동안은 이 상한을 보장하지 않는다(user_request_limit/00 §6). 2026-10-14 결정의 "Redis 1분 고정 창 카운터, 분당 30회"를 대신한다. 평균(분당 30건)은 같다 | user_request_limit/00 510행(NSU-87에 맡김), Rationale D5 |
 | D6 | 판정 | 읽기 전용 REPEATABLE READ 스냅숏 하나에서 행사 권한(`RECOMMENDATION_RESULT` 연산) → 그 행사의 결과인가 → 최신 결과인가 → 결과에 그 곡이 있는가 → 지금 보여도 되는 곡인가 순서로 본다. 마지막 판정은 다시 보기가 쓰는 `RecommendationView`의 같은 함수다. `MUSIC_REVISED`면 지금 ACTIVE revision을 서명한다 | 02 §2.5, event_management/04 6번, ADR 00(NSU-87 행), Rationale D6 |
 | D7 | 재생 기록 표 | `audio_url_issuances`(Flyway, 임시 번호 V24). 칸은 기록 ID, 출처(`source`), 회원, 추천 결과, 곡, 발급한 revision, 발급 시각, 만료 시각이다. 행사는 결과에서 찾는다. 주소는 저장하지 않는다. NSU-219는 `source` 값을 더하고 결과 칸을 비워 쓴다 | Rationale D7 |
-| D8 | 트랜잭션과 순서 | 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2: 잠금 대기 3초, 호출자 계정 `FOR SHARE`로 `ACTIVE` 확인, 곡 아티스트를 AI 추천 끄기와 같은 순서로 잠그고 곡 판정을 다시 함, INSERT). 서명이 실패하면 기록이 없고, 기록이 실패하면 주소를 주지 않는다. 호출자 탈퇴와 겹치면 `403 ACCESS_DENIED`, 그사이 곡을 보여 줄 수 없게 되면(AI 추천 끔, 아티스트 탈퇴·정지) `404 MUSIC_NOT_FOUND`, 잠금 대기를 넘기거나 교착이면 `503 PLAYBACK_UNAVAILABLE`이다 | Rationale D8 |
+| D8 | 트랜잭션과 순서 | 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2: 잠금 대기 3초, 호출자 계정 `FOR SHARE`로 `ACTIVE` 확인, 곡 아티스트를 AI 추천 끄기와 같은 순서로 잠그고(동의 키는 공유 잠금) 곡 판정을 다시 함, 주소의 남은 시간이 30초 미만이면 `503`, INSERT). 서명이 실패하면 기록이 없고, 기록이 실패하면 주소를 주지 않는다. 호출자 탈퇴와 겹치면 `403 ACCESS_DENIED`, 그사이 곡을 보여 줄 수 없게 되면(AI 추천 끔, 아티스트 탈퇴·정지) `404 MUSIC_NOT_FOUND`, 잠금 대기를 넘기거나 교착이면 `503 PLAYBACK_UNAVAILABLE`이다 | Rationale D8 |
 | D9 | 탈퇴 | 회원이 탈퇴하면 그 회원의 재생 기록을 같은 트랜잭션에서 지운다. 장치는 V24의 DB 트리거다(`users.status`가 `WITHDRAWN`이 되면 지운다, V11 선례). 탈퇴 코드(NSU-167)는 따로 지우지 않는다. 시연 서버의 보관 기간은 초기화 날짜까지다. 탈퇴하지 않은 회원의 기록을 운영 서버에서 얼마나 둘지는 NSU-185가 정한다(SSOT `AUTH-162` 8항) | SSOT `AUTH-162`, authentication/02 D2·D4, Rationale D9 |
 | D10 | 시연 공개 쓰기 필터 | 필터에 예외를 더하지 않는다. 재생 기록을 쓰는 사람은 행사 등록자뿐이고, 허용 목록 밖 계정은 행사를 만들 수 없다 | identity_verification/00 공개 쓰기, Rationale D10 |
-| D11 | 로그와 캐시 | 주소를 로그·예외 메시지·`toString`에 남기지 않는다. 발급 성공마다 로그를 남기지 않는다(재생 기록이 그 역할이다). 잠금 대기 초과는 `WARN`, 서명 실패는 `ERROR`다. API 응답과 S3의 원본 응답 모두 `Cache-Control: no-store`다. 원본 응답은 서명 주소의 응답 머리글 지정(`response-cache-control`)으로 붙인다 | Rationale D11 |
+| D11 | 로그와 캐시 | 주소를 로그·예외 메시지·`toString`에 남기지 않는다. 발급 성공마다 로그를 남기지 않는다(재생 기록이 그 역할이다). 잠금 대기 초과는 `WARN`, 서명 실패는 `ERROR`다. API 응답과 S3의 원본 응답 모두 `Cache-Control: no-store`다. 원본 응답은 원본 객체의 `Cache-Control: no-store` 메타데이터로 붙인다(새 원본은 서버가 올릴 때 넣고, 이미 올린 원본은 스위치를 켜기 전에 넣는다). 서명 주소의 응답 머리글 지정(`response-cache-control`)은 `200` 응답의 보조 장치다 | Rationale D11 |
 
 ### 2026-12-12 공개 배포
 
@@ -139,7 +139,7 @@ recommendation은 객체 키를 모르고, music은 재생 권한을 모른다. 
 
 - 가를 고른 이유: 보안(오래 사는 키를 두지 않는다)과 운영 부담이 낫다. 끊기는 경우는 드물고, 화면은 이미 끊기면 다시 받는다.
 - 발급 시각은 서버 `Clock`의 지금을 초 아래에서 버린 값이다. 응답 형식(00 §4)이 초까지이고, 재생 기록과 응답의 `expiresAt`을 같은 값으로 두기 위해서다. 실제 서명 시각은 그보다 늦거나 같으므로, 자격 증명이 바뀌지 않으면 주소는 `expiresAt`까지 쓸 수 있다.
-- 설정값은 1분 이상 10분 이하다. 상한 10분은 SSOT `STORAGE-103`이다. 하한 1분은 tx2가 잠금을 기다리는 시간(잠금마다 3초, 잠금 3개)보다 충분히 길게 잡았다. 1초처럼 짧으면 응답한 주소가 이미 만료될 수 있다(2026-12-07 설계 리뷰). 범위 밖이면 서버가 시작하지 않는다.
+- 설정값은 1분 이상 10분 이하다. 상한 10분은 SSOT `STORAGE-103`이다. 하한 1분은 tx2가 잠금을 기다리는 시간(잠금마다 3초, 잠금 3개)보다 충분히 길게 잡았다. 1초처럼 짧으면 응답한 주소가 이미 만료될 수 있다(2026-12-07 설계 리뷰). 범위 밖이면 서버가 시작하지 않는다. 하한은 서명부터 응답까지의 전체 시간을 묶지 못하므로, 만료가 가까운 주소는 tx2의 남은 시간 검사(D8)가 막는다.
 
 ### D5 요청 한도
 
@@ -211,12 +211,13 @@ recommendation은 객체 키를 모르고, music은 재생 권한을 모른다. 
 
 - 가를 고른 이유: 정확성(서명한 주소만 기록하고, 기록이 없으면 주소도 없다)과 성능·확장성(서명이 DB 연결을 잡지 않는다)이 낫다.
 - tx1은 `RecommendationViews.readOnlySnapshot`(읽기 전용, REPEATABLE READ)이다. 원본 키 조회는 `AudioUrls.sign` 안의 자동 커밋 조회 1번이다. revision 행은 만든 뒤 키가 바뀌지 않는다.
-- tx2는 READ COMMITTED다. `SET LOCAL lock_timeout = '3s'`(`ResultTable.limitLockWait`) → `AccountWriteAccess.requireActive(callerId)` → 곡 아티스트의 `users` 행 `FOR SHARE` → AI 분석 동의 잠금(`AiConsentTable`과 같은 advisory lock 키) → 곡 판정 다시 하기 → INSERT 순서다. 탈퇴 트랜잭션이 계정 행을 바꾸는 중이면 `FOR SHARE`가 기다리고, 탈퇴가 커밋되면 `ACTIVE`가 아니어서 `403`이다. 3초 안에 잠금을 못 얻거나(`55P03`) 교착이면(`40P01`) `WARN`과 `503 PLAYBACK_UNAVAILABLE`이다(`Recommendations.isLockTimeout` 선례). 그 밖의 DB 오류는 `500`이다.
+- tx2는 READ COMMITTED다. `SET LOCAL lock_timeout = '3s'`(`ResultTable.limitLockWait`) → `AccountWriteAccess.requireActive(callerId)` → 곡 아티스트의 `users` 행 `FOR SHARE` → AI 분석 동의 키의 공유 잠금(`pg_advisory_xact_lock_shared`, `AiConsentTable`과 같은 키) → 곡 판정 다시 하기 → 남은 시간 검사 → INSERT 순서다. 공유 잠금이라 같은 아티스트의 재생끼리는 기다리지 않고, 끄기의 배타 잠금과만 서로 기다린다(2026-12-07 설계 리뷰 2회). 탈퇴 트랜잭션이 계정 행을 바꾸는 중이면 `FOR SHARE`가 기다리고, 탈퇴가 커밋되면 `ACTIVE`가 아니어서 `403`이다. 3초 안에 잠금을 못 얻거나(`55P03`) 교착이면(`40P01`) `WARN`과 `503 PLAYBACK_UNAVAILABLE`이다(`Recommendations.isLockTimeout` 선례). 그 밖의 DB 오류는 `500`이다.
 - INSERT의 FK 검사는 `users`·`music`·`recommendation_result_items` 행에 `FOR KEY SHARE`를 잡는다. 키가 아닌 칸의 UPDATE와는 겹치지 않는다.
 - tx2에서 곡 판정을 다시 하는 이유(2026-12-07 설계 리뷰): tx1과 tx2 사이에 아티스트가 AI 추천을 끄면(동의 철회) 철회 뒤에 새 주소가 나갈 수 있다. 끄기(`AiRecommendationSettings.turnOff`)는 아티스트 계정 행 `FOR SHARE` → 동의 잠금 순서로 잡는다. tx2도 같은 순서로 잡은 뒤 tx1과 같은 `RecommendationView` 판정 함수를 부른다. 철회가 먼저 커밋되면 다시 본 판정이 `404 MUSIC_NOT_FOUND`이고 기록도 주소도 없다. 철회가 늦으면 끄기가 tx2의 커밋을 기다리므로, 주소는 철회 전에 나간 것이다. 아티스트 탈퇴·정지도 계정 행 잠금 때문에 같은 순서가 된다.
 - 행사 권한과 최신 결과 판정은 tx2에서 다시 보지 않는다. 바뀌어도 화면이 이미 받은 결과의 곡이고, 서명 전에 걸러야 서명 비용을 쓰지 않는다.
 - 경계: 곡 삭제와 권리 신고 중단은 잠그지 않는다. 다시 본 판정 뒤 tx2 커밋 전(수 밀리초)에 커밋된 삭제·중단에는 주소가 한 번 더 나갈 수 있다. 권리 신고 중단은 NSU-104가 발급된 주소까지 끊는다. 아티스트 스스로의 삭제는 이미 발급한 주소를 만료까지 쓰는 것과 같은 위험이다(Consequences).
 - 다시 본 판정의 ACTIVE revision이 서명한 revision과 다르면(그사이 음원이 바뀜) 서명한 revision을 그대로 기록하고 응답한다. 옛 원본이 지워졌으면 주소가 S3에서 실패하고 화면이 다시 받는다.
+- 남은 시간 검사(2026-12-07 설계 리뷰 2회): 잠금 대기는 잠금마다 3초로 묶이지만, 연결 풀 대기와 조회 시간은 따로 쌓인다. 그래서 INSERT 직전에 `expiresAt - 지금`이 30초 미만이면 롤백하고 `WARN`과 `503 PLAYBACK_UNAVAILABLE`을 준다. 기록도 주소도 없다. 남은 단계는 INSERT와 커밋뿐이라, 응답한 주소는 남은 시간 대부분을 쓸 수 있다.
 - 지금 코드에는 동의 잠금을 잡은 뒤 `users` 행을 바꾸는 경로가 없다. 그런 경로가 생겨 교착(`40P01`)이 나면 잠금 대기 초과와 같이 `WARN`과 `503`이다.
 
 ### D9 탈퇴와 보관 기간
@@ -262,7 +263,10 @@ identity_verification/00은 `DEMO`에서 상태를 바꾸는 메서드(`POST`·`
 - 주소에는 서명과 임시 자격 증명의 세션 토큰이 들어 있다. 주소를 가진 사람은 만료까지 원본을 받을 수 있다. 그래서 주소를 로그, 예외 메시지, `toString`에 남기지 않는다. 주소를 담는 타입(`SignedAudioUrl`, `AudioUrlResponse`)은 `toString`에서 주소를 가린다. 로그 수준을 DEBUG로 올리면 프레임워크가 응답 객체를 `toString`으로 남길 수 있기 때문이다.
 - 발급 성공마다 `INFO`를 남기지 않는다. 재생 기록이 그 역할을 하고, 로그에 남긴 회원 ID는 탈퇴 때 지울 수 없다(D9).
 - 잠금 대기 초과는 `WARN`이다. 운영자가 할 일이 없는 일시 혼잡이기 때문이다(ADR 00의 저장 잠금 선례). 서명 실패는 `ERROR`다. 자격 증명이나 설정 문제라 운영자가 고쳐야 한다.
-- 원본 응답 캐시(2026-12-07 설계 리뷰): S3가 원본을 내줄 때의 머리글은 서버 응답과 별개다. 지금 원본은 `Cache-Control` 없이 올라간다(`S3PrivateObjectStore.put`). 그래서 서명할 때 `GetObjectRequest.responseCacheControl("no-store")`(SDK 2.59.15에 있음)를 넣어, S3가 원본 응답(`Range` 요청의 `206` 포함)에 `Cache-Control: no-store`를 붙이게 한다. 이 값은 서명에 들어가 주소를 가진 사람이 바꿀 수 없다. 올릴 때 객체 메타데이터로 넣는 안은 이미 올린 원본에 적용되지 않아 택하지 않는다. LocalStack이 이 지정을 반영하지 않으면 구현 세션이 설계 세션에 알린다.
+- 원본 응답 캐시(2026-12-07 설계 리뷰 2회): S3가 원본을 내줄 때의 머리글은 서버 응답과 별개다. 지금 원본은 `Cache-Control` 없이 올라간다(`S3PrivateObjectStore.put`).
+  - 장치는 객체 메타데이터다. `S3PrivateObjectStore.put`이 `cacheControl("no-store")`를 넣는다. S3는 저장한 `Cache-Control`을 `200`과 `Range` 요청의 `206` 응답에 모두 싣는다.
+  - 응답 머리글 지정(`GetObjectRequest.responseCacheControl("no-store")`, SDK 2.59.15에 있음)만으로는 부족하다. AWS 문서는 이 지정을 `200 OK`에서만 보장하고, 브라우저의 `<audio>`는 `Range` 요청을 보낸다. 그래서 이 지정은 메타데이터가 없는 원본의 `200`을 위한 보조 장치로만 둔다.
+  - 이 PR 전에 올린 원본(PR #335 배포 뒤 올라간 것)에는 메타데이터가 없다. 스위치를 켜기 전에 `private/ai-samples/`의 객체에 메타데이터를 넣고(제자리 복사, `Content-Type` 유지), 실제 S3에서 `200`·`206` 응답을 확인한다(runbook §2.4 S15). LocalStack 테스트(S3)는 실제 S3 확인을 대신하지 않는다.
 - 응답 캐시: 지금은 Spring Security 기본 보안 머리글이 응답의 `Cache-Control`에 `no-store`를 넣는다. 주소가 브라우저·중간 캐시에 남지 않게 하는 장치는 이것 하나다. 보안 설정을 바꿔 이 머리글이 빠지면 테스트(P9)가 실패한다.
 
 ---
@@ -285,9 +289,9 @@ GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/
    e. 지금 보여도 되는 곡인가 (views.playable)  404 MUSIC_NOT_FOUND. AVAILABLE / MUSIC_REVISED를 정한다
 6. 서명(트랜잭션 밖) audioUrls.sign(musicId, 지금 ACTIVE revision)
                                                404 MUSIC_NOT_FOUND(그 revision 행이 없음) / 503 PLAYBACK_UNAVAILABLE(서명 실패)
-7. tx2(READ COMMITTED) lock_timeout 3s → requireActive(호출자) → 아티스트 계정 FOR SHARE → 동의 잠금 → 곡 판정 다시 → INSERT
+7. tx2(READ COMMITTED) lock_timeout 3s → requireActive(호출자) → 아티스트 계정 FOR SHARE → 동의 공유 잠금 → 곡 판정 다시 → 남은 시간 ≥ 30초 → INSERT
                                                403 ACCESS_DENIED(호출자가 ACTIVE 아님) / 404 MUSIC_NOT_FOUND(곡을 더 보여 줄 수 없음)
-                                               / 503 PLAYBACK_UNAVAILABLE(55P03·40P01) / 500(그 밖)
+                                               / 503 PLAYBACK_UNAVAILABLE(55P03·40P01·남은 시간 부족) / 500(그 밖)
 8. 200 {url, expiresAt, availability}
 ```
 
@@ -311,7 +315,8 @@ GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/
 | `recommendation/result/RecommendationViews.java` | `playable(MusicRevision stored)`. tx1과 tx2 안에서 부르고 트랜잭션을 열지 않는다 | |
 | `recommendation/result/ResultTable.java` | `exists`, `latestId`, `findItem` | |
 | `recommendation/result/AudioUrlIssuanceTable.java` | 새 파일. INSERT(`Propagation.MANDATORY`, UUIDv7) | lombok 목록에 더한다 |
-| `artist/airecommendation/AiConsentLocks.java` | 새 공개 클래스. `lockForRead(artistId)`: 계정 행 `FOR SHARE` → 동의 잠금(`AiConsentTable`의 SQL) | lombok 목록에 더한다 |
+| `artist/airecommendation/AiConsentLocks.java` | 새 공개 클래스. `lockForRead(artistId)`: 계정 행 `FOR SHARE` → 동의 키의 공유 잠금(`pg_advisory_xact_lock_shared`, 키 식은 `AiConsentTable`과 같다) | lombok 목록에 더한다 |
+| `music/S3PrivateObjectStore.java` | `put`이 `cacheControl("no-store")`를 넣는다(D11) | |
 | `event/application/EventAccess.java` | `Operation.RECOMMENDATION_RESULT(Lock.NONE, Who.OWNER, State.ANY)` | |
 | `event/recommendation/EventRecommendationInputService.java` | `requireRecommendationResultAccess(eventId, userId)` | |
 | `global/requestlimit/RequestBudget.java` | `AUDIO_URL(OutagePolicy.MEMORY_FALLBACK)` | |
@@ -345,7 +350,7 @@ public class AudioUrls {
      * 꺼져 있으면 503 PLAYBACK_UNAVAILABLE. 그 revision 행이 없으면 404 MUSIC_NOT_FOUND.
      * 서명이 실패하면(SdkException) ERROR 로그와 503 PLAYBACK_UNAVAILABLE. 트랜잭션 밖에서 부른다.
      * issuedAt = clock.instant()를 초 아래에서 버린 값, expiresAt = issuedAt + urlTtl, signatureDuration = urlTtl.
-     * GetObjectRequest에 responseCacheControl("no-store")를 넣어 S3의 원본 응답에도 no-store가 붙게 한다(D11).
+     * GetObjectRequest에 responseCacheControl("no-store")를 넣는다(200 응답의 보조 장치. 206은 객체 메타데이터가 맡는다, D11).
      */
     public SignedAudioUrl sign(UUID musicId, long audioRevision);
 
@@ -371,7 +376,8 @@ record Playback(boolean enabled, Duration urlTtl) {
 /** AI 추천 끄기(turnOff)와 같은 순서로 아티스트를 잠근다. 다른 모듈이 동의 상태를 다시 읽기 전에 부른다(ADR recommendation_generation/03 D8). */
 @RequiredArgsConstructor
 public class AiConsentLocks {
-    /** 계정 행 FOR SHARE → 동의 advisory lock. AiConsentTable의 LOCK_ACCOUNT_SQL·LOCK_SETTING_SQL을 쓴다. Propagation.MANDATORY. */
+    /** 계정 행 FOR SHARE → 동의 키의 공유 advisory lock(pg_advisory_xact_lock_shared). 키 식은 AiConsentTable.LOCK_SETTING_SQL과 같다.
+     *  재생끼리는 서로 막지 않고, 끄기(배타 잠금)와만 서로 기다린다. Propagation.MANDATORY. */
     public void lockForRead(UUID artistId);
 }
 
@@ -519,6 +525,8 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 | P15 | P9·P12·P13의 로그 전체 | 주소 문자열(`X-Amz-Signature`)이 없다 |
 | P16 | tx1을 통과한 뒤 tx2 전에 곡 아티스트가 AI 추천을 끄고 커밋한다. 같은 자리에서 곡 아티스트를 `WITHDRAWN`으로 바꾼다 | 둘 다 `404 MUSIC_NOT_FOUND`, 응답에 주소가 없고 재생 기록 0건 |
 | P17 | 곡 아티스트의 끄기 트랜잭션이 동의 잠금을 잡은 채 커밋하지 않았다. tx2가 기다리는 동안 그 트랜잭션이 커밋한다 | tx2가 커밋을 기다린 뒤 `404 MUSIC_NOT_FOUND`, 재생 기록 0건 |
+| P18 | 서명한 뒤 tx2의 INSERT 전에 시험용 `Clock`을 `expiresAt` 30초 전 이후로 옮긴다 | `503 PLAYBACK_UNAVAILABLE`, `WARN` 1줄, 응답에 주소가 없고 재생 기록 0건 |
+| P19 | 같은 아티스트의 두 곡에 대한 요청 두 건. 한 건이 tx2에서 동의 공유 잠금을 잡은 채 멈춰 있다 | 다른 한 건은 기다리지 않고 `200`이다. 그동안 끄기는 두 건이 끝날 때까지 기다린다 |
 
 그 밖의 테스트:
 
@@ -526,7 +534,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 |---|---|---|
 | S1 | `music.playback.enabled=true`, `music.storage.enabled=false` | 서버가 시작하지 않고, 오류에 두 속성 이름이 있다 |
 | S2 | `url-ttl`이 0, 59초, 10분 1초 / 1분, 10분 | 앞의 셋은 시작하지 않고 뒤의 둘은 시작한다 |
-| S3 | `AudioUrls.sign`(LocalStack) | path-style 주소이고 `isBrowserExecutable()`이 참이며 서명 기간이 설정값이다. 그 주소로 HTTP `GET`하면 `200`이고 본문이 올린 바이트와 같다. `GET`과 `Range: bytes=0-99` `GET`(`206`)의 `Cache-Control`이 `no-store`다 |
+| S3 | `AudioUrls.sign`(LocalStack) | path-style 주소이고 `isBrowserExecutable()`이 참이며 서명 기간이 설정값이다. 그 주소로 HTTP `GET`하면 `200`이고 본문이 올린 바이트와 같다. `PrivateObjectStore.put`으로 올린 원본은 `GET`(`200`)과 `Range: bytes=0-99` `GET`(`206`)의 `Cache-Control`이 모두 `no-store`다. 실제 S3는 runbook S15의 켜기 전 확인이 본다 |
 | S4 | 없는 `(musicId, audioRevision)`로 서명한다 | `404 MUSIC_NOT_FOUND` |
 | S5 | 애플리케이션 컨텍스트 | `S3Presigner` 타입 빈이 없다 |
 | S6 | `SignedAudioUrl`·`AudioUrlResponse`의 `toString` | 주소가 없다 |
@@ -556,7 +564,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 | 1 | FK 칸 인덱스 | `user_id`·`music_id`는 선두 칸 인덱스가 있다. 결과·곡 복합 FK에는 인덱스가 없다. 곡과 행사는 소프트 삭제이고(V5, V19, V20 주석) 결과를 지우는 코드가 없어, 참조되는 행을 지우는 일이 지금 없다 | 넘기는 것에 적음 |
 | 2 | 자료형 | 시각은 `TIMESTAMP WITH TIME ZONE`, revision은 `BIGINT`, 기본키는 앱이 만드는 UUIDv7(시간순이라 인덱스가 흩어지지 않는다)이다. `source`는 규칙의 `text` 권장 대신 기존 표의 관례(`VARCHAR(32)` + CHECK, V20)를 따른다 | 없음 |
 | 3 | 짧은 트랜잭션 | 서명은 트랜잭션 밖이고, tx2는 문장 6개이며 잠금마다 대기 3초 상한이다 | 없음 |
-| 4 | 잠금 순서와 교착 | 발급: 호출자 `users` 행 `FOR SHARE` → 아티스트 `users` 행 `FOR SHARE` → 동의 잠금 → INSERT(FK 검사로 `users`·`music`·결과 곡 행에 `FOR KEY SHARE`). AI 추천 끄기: 아티스트 `users` 행 `FOR SHARE` → 동의 잠금(같은 순서). 탈퇴: `users` 행 UPDATE → 트리거가 재생 기록 DELETE. 동의 잠금을 잡은 뒤 `users` 행을 바꾸는 경로가 지금 없어 순환이 없다. 생기면 교착(`40P01`)은 `503`이다 | D8 |
+| 4 | 잠금 순서와 교착 | 발급: 호출자 `users` 행 `FOR SHARE` → 아티스트 `users` 행 `FOR SHARE` → 동의 키 공유 잠금 → INSERT(FK 검사로 `users`·`music`·결과 곡 행에 `FOR KEY SHARE`). AI 추천 끄기: 아티스트 `users` 행 `FOR SHARE` → 동의 키 배타 잠금(같은 순서). 공유 잠금끼리는 겹치지 않는다. 탈퇴: `users` 행 UPDATE → 트리거가 재생 기록 DELETE. 동의 잠금을 잡은 뒤 `users` 행을 바꾸는 경로가 지금 없어 순환이 없다. 생기면 교착(`40P01`)은 `503`이다 | D8 |
 | 5 | 마이그레이션 잠금 | 새 표와 FK 3개는 참조 표에 SHARE ROW EXCLUSIVE를 잠깐 잡는다. 탈퇴 트리거를 걸 때 `users`에도 같은 잠금을 잡는다. `SET LOCAL lock_timeout = '3s'`로 오래 기다리지 않는다(V20 선례). 기존 데이터 이관이 없다 | 없음 |
 | 6 | 큰 표 | Redis가 셀 때 계정당 1시간 1,830건이 상한이고 시연 서버는 초기화한다. 파티셔닝이 필요한 크기가 아니다 | 없음 |
 | 7 | 제약 | CHECK마다 이름(`ck_`)이 있고, `source` 값, 출처별 결과 칸, revision 1 이상, 만료 > 발급을 DB가 막는다 | 테스트 M1 |
@@ -576,7 +584,8 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 | 서명한 주소만 기록하고, 기록이 없으면 주소를 주지 않는다 | 서명 → tx2 순서. tx2의 실패는 예외로 응답 전에 끝난다 | P11~P14 |
 | 탈퇴한 회원의 기록이 남지 않는다 | 계정 행 하나에서 순서가 정해지는 두 쪽: 기록은 tx2의 `requireActive`(`FOR SHARE`), 삭제는 V24 트리거(상태 UPDATE와 같은 트랜잭션) | P11, W1 |
 | 곡을 보여 줄 수 없게 된 뒤(AI 추천 끔, 아티스트 탈퇴·정지)에는 새 주소가 나가지 않는다 | tx2가 끄기와 같은 순서로 잠근 뒤 tx1과 같은 곡 판정 함수를 다시 부른다 | P16, P17 |
-| 주소가 DB·로그·캐시에 남지 않는다 | 표에 주소 칸이 없다. 주소를 담는 타입의 `toString`이 가린다. API 응답은 보안 머리글이, 원본 응답은 서명 주소의 `response-cache-control`이 `no-store`를 넣는다 | M1, S6, P15, P9, S3 |
+| 주소가 DB·로그·캐시에 남지 않는다 | 표에 주소 칸이 없다. 주소를 담는 타입의 `toString`이 가린다. API 응답은 보안 머리글이, 원본 응답(`200`·`206`)은 객체의 `Cache-Control` 메타데이터가 `no-store`를 넣는다 | M1, S6, P15, P9, S3 |
+| 응답한 주소가 이미 만료되어 있지 않다 | tx2의 INSERT 직전 남은 시간 검사(30초) 하나 | P18 |
 | 원본 음원만 서명한다 | `AudioUrls.sign(musicId, audioRevision)`만 있고 `S3Presigner`는 빈이 아니다. 키는 V19 CHECK가 `private/ai-samples/`로 묶는다 | S3, S5 |
 | 주소의 서명 기간은 1분 이상 10분 이하다 | `MusicProperties.Playback`의 기동 검사 하나 | S2 |
 
@@ -593,6 +602,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 - `expiresAt`은 화면이 주소를 써도 되는 마지막 시각이다. 서명 기간은 10분 이하이고, 주소는 서명 지연(보통 1초 미만)만큼 더 살 수 있다. 서버 자격 증명이 바뀌면 일찍 끊길 수 있고, 화면은 다시 받는다.
 - 이미 발급한 주소는 동의 철회·AI 추천 끔·아티스트 탈퇴 뒤에도 만료(최대 10분)까지 쓸 수 있다(02 §2.5, authentication/02). 권리 신고로 중단한 곡만 예외이고, 그 차단은 NSU-104가 만든다.
 - 재생 기록은 Redis가 세는 동안 계정마다 1시간에 최대 1,830건 쌓인다. Redis 장애 중 메모리 항목 상한이 차면 세지 않으므로 그동안은 이 상한이 없다. 시연 서버는 초기화 날짜에 지운다.
+- 스위치를 켠 적 있는 배포를 NSU-104가 없는 버전으로 되돌리거나 스위치를 끌 때는, 살아 있는 주소(`max(expires_at)`이 지금보다 늦음)가 없어질 때까지 NSU-104를 유지한다. 먼저 스위치를 끄고 그 시각이 지난 뒤 되돌린다(runbook §4).
 - 스위치를 한 번 켠 배포는 다시 꺼도 재생 기록이 남는다. 처리방침의 재생 문장은 기록이 지워질 때(초기화)까지 빼지 않는다(demo_environment/00 부록 B, runbook §2.4 S15).
 - 스위치가 꺼진 서버에서도 재생 주소 요청은 계정별 한도를 쓴다.
 
