@@ -14,12 +14,12 @@
 1. **범위**: 작성(`POST /api/v1/board-posts`)과 작성자 본인 삭제(`DELETE /api/v1/board-posts/{postId}`)다. 목록·상세는 NSU-59, 수정·신고는 NSU-220이 한다(2026-12-07 사용자 결정). 관리자 삭제와 사용자 차단은 관리 기능 후속 이슈가 한다.
 2. **쓰기 자격**: 댓글(`CMT-045`, 10 §2)과 같다(2026-12-07 사용자 결정). 계정이 `ACTIVE`이고, ARTIST면 `VERIFIED_ARTIST`이고, 자기 프로필이 있어야 한다. 작성마다 저장과 같은 트랜잭션에서 호출자의 `users` 행을 `FOR SHARE`로 잠그며 DB로 확인한다. 실패하면 `403 ACCESS_DENIED`·`403 IDENTITY_VERIFICATION_REQUIRED`·`403 PROFILE_REQUIRED`다. 삭제는 자격을 보지 않는다.
 3. **내용**: 분류 `category`(`RECRUITMENT` 모집, `FREE` 자유)는 필수다. 두 역할(ARTIST, EVENT_PARTNER) 모두 두 분류에 쓴다(`BOARD-141`은 게시판을 아티스트와 행사 관계자가 자유롭게 모집·교류하는 공간으로 정한다). 분류와 길이 상한은 SSOT가 정하지 않아, 프론트 체험 화면의 분류와 `maxLength`를 따라 이 설계 세션이 정했다. 사람 확인은 PR 리뷰에서 받는다. 제목은 한 줄 1~100자, 본문은 여러 줄 1~3000자다(코드포인트). 세 필드는 JSON 문자열만 받는다. 서버는 앞뒤 공백과 줄바꿈만 정리하고, HTML로 바꾸거나 이스케이프하지 않는다.
-4. **중복 제출**: `Idempotency-Key` 헤더를 필수로 받는다. 규칙은 03 §5.3.1(00 §8)과 같고 키는 작성자마다 따로다. 같은 키에 같은 내용이면 같은 글(`201`), 다른 내용이면 `422 IDEMPOTENCY_KEY_REUSED`, 그 글을 지웠으면 `404 BOARD_POST_NOT_FOUND`다. DB가 `(author_id, idempotency_key)` 유니크로 중복을 막는다.
+4. **중복 제출**: `Idempotency-Key` 헤더를 필수로 받는다. 규칙은 03 §5.3.1(00 §8)과 같고 키는 작성자마다 따로다. 같은 키에 같은 내용이면 같은 글(`201`), 다른 내용이면 `422 IDEMPOTENCY_KEY_REUSED`, 그 글을 지웠으면 `404 BOARD_POST_NOT_FOUND`다. DB가 `(author_id, idempotency_key)` 유니크로 중복을 막는다. 다른 내용의 `422`는 본문에 같은 키로 저장된 글의 `id`(`postId`)를 담는다(2026-12-07 사용자 결정, 설계 확인 리뷰 뒤 바뀐 결정. 아래 "`422`에 글 id를 담는 것").
 5. **삭제**: 행을 남기고 `deleted_at`을 채우며, 제목·본문·내용 해시를 바로 비운다(댓글 결정 2·8 선례). 작성자는 계정 상태와 관계없이 언제든 지우고, 다시 지워도 `204`다. 작성자가 아닌 사람에게는 지운 글이 `404`, 지우지 않은 글이 `403 ACCESS_DENIED`다.
 6. **작성자 표시**: 이름을 글에 복사하지 않고, 읽을 때 프로필에서 가져온다(댓글 결정 6과 같다). 응답은 `author{role, name}`이다. 탈퇴했거나 프로필이 없으면 `name: null`이다. 작성자 id는 주지 않는다.
 7. **동시성**: 작성과 삭제는 각각 `READ COMMITTED` 트랜잭션 하나다. 첫 문장 `SET LOCAL lock_timeout = '3s'`로 잠금 하나를 3초까지만 기다리고, 넘으면 `503 BOARD_POST_BUSY`다. 작성은 `users`(`FOR SHARE`) → `board_posts`(`INSERT … ON CONFLICT DO NOTHING`) 순서로 잠근다.
 8. **요청 한도**: 작성과 삭제가 새 한도 `BOARD_POST`(`MEMORY_FALLBACK`)를 함께 쓴다. 연달아 5건, 그 뒤 2분마다 1건(1시간 최대 35건)이다. 측정값이 아닌 설정값이다.
-9. **모듈 경계**: `board.application`의 공개 Java 타입은 `BoardPosts`, `BoardPostView`, `BoardCategory`, `PostSubmission` 넷이다. 작성자 규칙은 `community.author`의 `CommunityAuthors`가 갖고, 공개 타입은 `CommunityAuthors`, `AuthorDisplay` 둘이다. 댓글의 package-private 작성자 파일 6개를 이리로 옮겨 합친다. 댓글의 공개 타입(event_comments/00 결정 10의 셋)은 그대로다. 패키지마다 `PublicSurfaceTest`가 공개 타입 목록을 고정한다.
+9. **모듈 경계**: `board.application`의 공개 Java 타입은 `BoardPosts`, `BoardPostView`, `BoardCategory`, `PostSubmission`, `BoardPostKeyReusedException` 다섯이다(마지막은 2026-12-07 `422`의 `postId` 결정으로 더했다). 작성자 규칙은 `community.author`의 `CommunityAuthors`가 갖고, 공개 타입은 `CommunityAuthors`, `AuthorDisplay` 둘이다. 댓글의 package-private 작성자 파일 6개를 이리로 옮겨 합친다. 댓글의 공개 타입(event_comments/00 결정 10의 셋)은 그대로다. 패키지마다 `PublicSurfaceTest`가 공개 타입 목록을 고정한다.
 10. **새 오류 코드**: `400 INVALID_BOARD_POST_ID`, `404 BOARD_POST_NOT_FOUND`, `503 BOARD_POST_BUSY`. 댓글의 `INVALID_COMMENT_ID`·`COMMENT_NOT_FOUND`·`COMMENT_BUSY`와 같은 모양이다. NSU-59는 앞의 둘을 그대로 쓴다.
 
 ## Context
@@ -145,6 +145,27 @@
 | 개인정보·법 | 정보주체의 삭제 요구(개인정보보호법 §36)에 바로 응한다 | 외부 공개(12-12~12-25) 동안 삭제 요구를 운영자가 손으로 처리한다 | 후속과 같다 |
 
 - 수정과 신고는 NSU-220이 한다. 그 전에는 화면이 수정 버튼을 숨긴다.
+
+### `422`에 글 id를 담는 것 (2026-12-07 사용자 결정)
+
+`422 IDEMPOTENCY_KEY_REUSED` 본문에 `code`·`message`와 함께 저장된 글의 `id`(`postId`)를 담는다. 첫 `201`을 잃은 작성자가 다른 내용으로 같은 키를 보내 `422`를 받아도, 목록(NSU-59) 없이 그 글을 지울 수 있게 하기 위해서다.
+
+설계 확인 리뷰에서 같은 종류의 지적(응답을 잃은 뒤 글 id를 되찾는 경로)이 세 번 나왔다. 화면 규칙(14 §5 재전송 본문)으로 `422`가 나오지 않게 했지만, 화면 규칙에 기대는 한 규칙을 어긴 클라이언트에서 같은 문제가 남는다. 서버가 id를 주면 화면과 관계없이 닫힌다.
+
+| 관점 | 채택: `422` 본문에 `postId` | 받아들일 위험으로 둠 | 지금은 넣지 않고 화면 연결을 NSU-59 뒤로 고정 | `Location` 헤더 |
+|---|---|---|---|---|
+| 정확성 | 같은 키의 글 id를 늘 돌려준다 | 규칙을 어긴 화면은 목록 전까지 id를 얻지 못한다 | 목록에서 찾지만, 같은 분류·제목의 글이 여럿이면 어느 글인지 고르기 어렵다 | 채택과 같다 |
+| 보안·개인정보 | 키가 작성자마다 따로라 자기 글 id만 간다. 제목·본문은 넣지 않는다 | 차이 없음 | 차이 없음 | 채택과 같다 |
+| 성능 | 추가 조회 0번. `ON CONFLICT` 뒤 다시 읽은 `PostWrite.Existing`이 이미 그 글을 담는다 | 차이 없음 | 차이 없음 | 채택과 같다 |
+| 사용자 경험 | "이미 저장된 글" 안내와 [삭제]를 바로 보인다 | 목록으로 보내 찾게 한다 | 목록으로 보내 찾게 한다 | 상세 GET이 NSU-59 전에는 없어 가리킬 곳이 없다 |
+| 운영 부담 | 00 §8에 `code`별 추가 필드 규칙 한 줄 | 없음 | NSU-59 AC와 화면 연결 순서를 묶어 관리한다 | 헤더 읽기를 화면에 따로 둔다 |
+| 확장성·메모리 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 구현량 | 이 예외 전용 응답 하나 | 가장 작다 | 작다 | 작다 |
+
+- 구현은 다른 오류 응답의 모양을 바꾸지 않는다. `global/exception`의 `ErrorResponse`(`{code, message}`)와 `GlobalExceptionHandler`를 그대로 두고, `BusinessException`을 잇는 게시판 전용 예외가 `postId`를 들고, 게시판 컨트롤러의 `@ExceptionHandler`가 전용 응답 record를 낸다. 컨트롤러 안의 처리기는 `@RestControllerAdvice`보다 먼저 고른다. `postId` 키를 `null`로 내보내는 응답은 없다.
+- 그래도 `ErrorResponse.java`(강석윤 님 파일)를 고쳐야 하면 PR 특이사항에 `ErrorCode.java`와 함께 적는다.
+- 정지된 작성자는 쓰기 자격 `403`이 `422`보다 먼저라 id를 받지 못한다(받아들인 위험).
+- 이 결정은 설계 리뷰 한도를 다 쓴 뒤 정했다. 설계 리뷰 없이 PR 리뷰에서 확인한다.
 
 ### 요청 한도
 
@@ -278,7 +299,7 @@ assertThatThrownBy(() -> posts.create(partnerId, key, new PostSubmission("FREE",
 ```
 
 ```java
-// board.application: 공개 타입은 넷뿐이다
+// board.application: 공개 타입은 다섯뿐이다(아래 예외 포함)
 @Slf4j @Service @RequiredArgsConstructor
 public class BoardPosts {
     @Transactional(isolation = Isolation.READ_COMMITTED)     // 첫 문장 SET LOCAL lock_timeout = '3s'
@@ -305,6 +326,12 @@ sealed interface PostWrite {
     record Existing(BoardPost post, String requestHash) implements PostWrite {}   // 같은 키의 지우지 않은 글
     record Deleted() implements PostWrite {}                                       // 같은 키의 지운 글
 }
+@Getter
+public final class BoardPostKeyReusedException extends BusinessException {   // IDEMPOTENCY_KEY_REUSED + postId
+    private final UUID postId;                               // Existing.post().id()
+}
+// presentation: record BoardPostKeyReusedResponse(String code, String message, UUID postId)
+//   BoardPostController의 @ExceptionHandler(BoardPostKeyReusedException.class)가 422로 낸다
 class BoardPostStore {                                       // board_posts를 쓰는 유일한 곳(JdbcClient)
     void limitLockWait();                                    // SET LOCAL lock_timeout = '3s'
     PostWrite insert(UUID id, UUID authorId, UUID key, PostDraft draft, Instant createdAt);
@@ -394,6 +421,7 @@ CREATE INDEX idx_board_posts_category_latest
 - 게시글 쓰기는 같은 사용자의 계정 상태 변경과 줄을 선다(`users` `FOR SHARE`). 탈퇴 처리는 `users`를 먼저 잠그는 한 규칙으로 아티스트 프로필, 댓글, 게시글을 함께 다룬다.
 - 공유 파일은 머지 직전 한 커밋에서 고친다. Flyway 번호, `lombok-style-files.txt`, 옛 파일 7개 삭제, 00 §8의 세지 않는 거절과 §10.1 태그, ADR user_request_limit/00 한도 표, signup-terms-and-send-limits §1.6의 메모리 대체 행이다(14 §12.1).
 - `ErrorCode`는 강석윤 님이 만든 파일이다. 새 상수 3개를 더하므로 PR의 특이사항에 적는다.
+- 오류 본문에 `code`별 추가 필드를 두는 첫 사례다(00 §8 한 줄, 이 PR에서 쓴다). 다른 오류 응답의 모양은 바뀌지 않는다.
 
 받아들인 위험:
 
@@ -401,6 +429,7 @@ CREATE INDEX idx_board_posts_category_latest
 - 수정이 없어 내용을 바꾸려면 지우고 다시 쓴다(한도 2회).
 - 키를 바꿔 가며 같은 글을 보내면 중복이 생긴다. 한도(1시간 35건)가 그 수를 묶는다.
 - 정지된 작성자의 글은 그대로 보인다(댓글과 같다). 숨길지는 관리 기능에서 정한다.
+- 정지된 작성자가 첫 `201`을 잃으면, 쓰기 자격 `403`이 `422`보다 먼저라 `postId`를 받지 못한다. 그 글은 NSU-59 목록에서 지운다.
 - 자격 확인 뒤 저장 전에 작성자가 프로필을 지우면 그 글은 이름 없이 남는다(댓글과 같다).
 - 표시 이름을 읽을 때마다 가져오므로, 프로필 이름을 바꾸면 지난 글의 이름도 바뀐다(10 §4.1과 같다).
 - 지운 행(id, 작성자, 분류, 시각, 키)은 남는다. 보관 기간과 완전 삭제는 NSU-167과 관리 후속 이슈가 정한다.
@@ -416,7 +445,7 @@ CREATE INDEX idx_board_posts_category_latest
 | NSU-167 | 탈퇴한 작성자의 글을 남길지(내용 파기 여부)와 보관 기간을 정한다. SSOT `AUTH-162` 5번의 즉시 파기 목록에 게시글이 없다. 처리방침에 보유 기간을 적어야 하므로 실사용자에게 작성을 열기 전에 정한다. NSU-167 뒤 탈퇴한 계정의 새 요청은 `401`이다(07 §4, ADR authentication/02 D3. 14 §2) 작성자 조회는 유니크 인덱스 앞 열이 맡는다. 탈퇴 트랜잭션은 `users`를 먼저 잠근다 |
 | NSU-133, NSU-165 | 실사용자에게 작성을 열기 전에 처리방침에 수집 항목(작성자 계정, 분류, 제목, 본문, 작성 시각)·목적·보유 기간을 더한다. 다른 회원에게 보이는 작성자 표시 이름은 NSU-59를 열기 전에 더한다(14 §9) |
 | 처리방침 9번(ADR demo_environment/00) | 프론트가 게시판을 서버에 연결할 때 브라우저 저장 목록에서 게시판을 뺀다(#358이 행사를 뺀 것과 같다) |
-| 프론트(이성범 님) | 계약 요약은 PR 요청 때 보낸다. 작성·삭제 연결, `Idempotency-Key`와 화면 규칙(14 §5), 수정 버튼 숨김(NSU-220 전), 입력창 위의 표시 이름 안내, `PROFILE_REQUIRED`·`IDENTITY_VERIFICATION_REQUIRED` 안내, 텍스트 노드로 넣기, 키를 계정과 재전송 본문(그 키로 마지막에 보낸 본문)에 묶고 계정이 바뀌면 재전송 중단, 응답 없음·`5xx` 뒤 입력 잠금, `422` 뒤 다시 보내지 않음(14 §5. 같은 종류 지적이 두 번 나와 개별 경로 대신 "재전송 본문 = 마지막에 보낸 본문" 불변식 하나로 일반화했다), 공개 범위 안내(14 §9), `429` 화면 규칙(14 §7.1), 삭제 재시도(14 §6) |
+| 프론트(이성범 님) | 계약 요약은 PR 요청 때 보낸다. 작성·삭제 연결, `Idempotency-Key`와 화면 규칙(14 §5), 수정 버튼 숨김(NSU-220 전), 입력창 위의 표시 이름 안내, `PROFILE_REQUIRED`·`IDENTITY_VERIFICATION_REQUIRED` 안내, 텍스트 노드로 넣기, 키를 계정과 재전송 본문(그 키로 마지막에 보낸 본문)에 묶고 계정이 바뀌면 재전송 중단, 응답 없음·`5xx` 뒤 입력 잠금, `422`면 다시 보내지 않고 본문의 `postId`로 "이미 저장된 글" 안내와 [삭제](14 §5. 같은 종류 지적이 두 번 나와 개별 경로 대신 "재전송 본문 = 마지막에 보낸 본문" 불변식 하나로 일반화했다), 공개 범위 안내(14 §9), `429` 화면 규칙(14 §7.1), 삭제 재시도(14 §6) |
 | 용어집 (CONTEXT) | "게시글"과 "분류(모집·자유)"를 더하자고 제안한다 |
 | SSOT `BOARD-141` | 다음 리비전(minor)에서 작성 자격(`CMT-045` 준용)·분류·길이·작성자 삭제를 적자고 제안한다. 그때까지 `BOARD-141` 본문은 바뀌지 않는다 |
 | NSU-129 | 시연 시드 계정이 글을 쓰려면 프로필이 있어야 하고(`403 PROFILE_REQUIRED`), ARTIST는 실명 본인확인(`VERIFIED_ARTIST`)도 마쳐야 한다(`403 IDENTITY_VERIFICATION_REQUIRED`). 댓글과 같다. SSOT v1.31 초안의 시드 면제는 이메일·휴대폰 인증과 만 18세 확인뿐이다 |
@@ -474,3 +503,6 @@ CREATE INDEX idx_board_posts_category_latest
 - **행 삭제(`DELETE`)**: 위 "삭제 모양".
 - **분류를 DTO의 enum으로 받기**: 위 "글자 규칙". 검사 순서가 깨진다.
 - **후보 1의 10분 창과 advisory 잠금**: 위 "Synthesis decision".
+- **`422` 뒤 글 id를 받아들일 위험으로 둠**: 위 "`422`에 글 id를 담는 것". 화면 규칙에 기대는 한 같은 문제가 남는다.
+- **지금은 id를 주지 않고 화면 연결을 NSU-59 뒤로 고정, NSU-59 AC에 목록에서 자기 글 id 회수**: 같은 곳. 목록에서 어느 글인지 고르기 어렵고, 연결 순서를 따로 묶어 관리해야 한다.
+- **`422`에 `Location` 헤더**: 같은 곳. 상세 GET이 NSU-59 전에는 없어 가리킬 곳이 없다.
