@@ -207,6 +207,20 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
         delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
     }
 
+    /** 탈퇴가 계정 행을 바꾸는 중에 곡을 다시 판정하지 않게, 읽는 트랜잭션이 끝날 때까지 탈퇴가 기다린다. */
+    @Test
+    void aWithdrawalWaitsUntilATransactionHoldingTheReadLockEnds() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> reader = holdReadLock(release);
+        Future<Integer> withdrawal = executor.submit(() -> jdbcTemplate.update(withdrawArtist()));
+        awaitLockWait("WITHDRAWN");
+
+        release.countDown();
+
+        reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(1);
+    }
+
     @Test
     void theReadLockIsRefusedOutsideATransaction() {
         assertThatThrownBy(() -> consentLocks.lockForRead(artist.getId()))

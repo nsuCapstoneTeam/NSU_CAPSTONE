@@ -14,9 +14,10 @@ public class AiConsentLocks {
 
     private final AiConsentTable table;
 
-    /** 잠금은 부른 트랜잭션이 끝날 때 풀린다. 트랜잭션 밖에서 부르면 아무것도 지키지 못해 MANDATORY가 거절한다. */
+    /** 계정 행 FOR SHARE 뒤에 동의 키의 공유 잠금을 잡는다. 순서는 끄기와 같다. 잠금은 부른 트랜잭션이 끝날 때 풀린다. 트랜잭션 밖에서 부르면 아무것도 지키지 못해 MANDATORY가 거절한다. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockForRead(UUID artistId) {
+        table.lockAccount(artistId);
         table.lockSettingShared(artistId);
     }
 }
