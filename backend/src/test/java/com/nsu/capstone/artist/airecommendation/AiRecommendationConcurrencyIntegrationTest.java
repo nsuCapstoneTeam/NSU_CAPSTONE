@@ -222,6 +222,36 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
     }
 
     @Test
+    void twoTransactionsReadingTheSameArtistDoNotWaitForEachOther() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> first = holdReadLock(release);
+        Future<?> second = holdReadLock(release);
+
+        release.countDown();
+
+        first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** 끄기와 같은 순서(계정 → 동의 키)가 아니면 계정을 먼저 잠근 쪽과 교착할 수 있다. */
+    @Test
+    void theReadLockDoesNotTakeTheConsentKeyWhileItWaitsForTheAccount() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try (HeldLock account = new HeldLock(updateAccount("status = status"))) {
+            Future<?> reader = startReader(new CountDownLatch(1), release);
+            awaitLockWait("FOR SHARE");
+
+            assertThat(jdbcTemplate.queryForObject(
+                            lockSetting().replace("pg_advisory_xact_lock", "pg_try_advisory_xact_lock"), Boolean.class))
+                    .isTrue();
+
+            account.commit();
+            release.countDown();
+            reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void theReadLockIsRefusedOutsideATransaction() {
         assertThatThrownBy(() -> consentLocks.lockForRead(artist.getId()))
                 .isInstanceOf(IllegalTransactionStateException.class);
@@ -230,18 +260,21 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
     /** release를 셀 때까지 lockForRead를 부른 트랜잭션을 열어 둔다. pg_stat_activity를 보는 쪽은 트랜잭션 밖이어야 한다. */
     private Future<?> holdReadLock(CountDownLatch release) throws InterruptedException {
         CountDownLatch locked = new CountDownLatch(1);
-        Future<?> reader =
-                executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-                    consentLocks.lockForRead(artist.getId());
-                    locked.countDown();
-                    try {
-                        release.await();
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                    }
-                }));
+        Future<?> reader = startReader(locked, release);
         assertThat(locked.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
         return reader;
+    }
+
+    private Future<?> startReader(CountDownLatch locked, CountDownLatch release) {
+        return executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            consentLocks.lockForRead(artist.getId());
+            locked.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
     }
 
     private String lockSetting() {
