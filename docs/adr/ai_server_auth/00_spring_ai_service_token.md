@@ -149,7 +149,7 @@ public final class AiServerAuth {
 
 ### 6.1 시연 서버 위치와 토큰·AI 주소
 
-**시연 서버는 AWS로 확정됐다(2026-12-07 저녁 사용자 결정): EC2 한 대 안에 React 컨테이너, Spring Boot 컨테이너, nginx를 둔다. AI 추천 서버의 위치와 주소(`https` 여부)는 AI 담당 답을 기다린다.** 이 절의 규칙(토큰이 있으면 `https` 또는 `http://127.0.0.1`·`http://localhost`만, 토큰이 비면 제한 없음)은 그대로다.
+**시연 서버는 AWS로 확정됐다(2026-12-07 저녁 사용자 결정): EC2 한 대 안에 nginx 컨테이너와 Spring Boot 컨테이너를 둔다. 화면(`frontend/dist`)은 nginx가 정적 파일로 낸다(PR #342 설계). AI 추천 서버의 위치와 주소(`https` 여부)는 AI 담당 답을 기다린다.** 이 절의 규칙(토큰이 있으면 `https` 또는 `http://127.0.0.1`·`http://localhost`만, 토큰이 비면 제한 없음)은 그대로다.
 
 | AI 주소(Spring 컨테이너에서 부르는 값) | 토큰을 넣었을 때 | 토큰을 비웠을 때 |
 |---|---|---|
