@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.catalina.Context;
+import org.apache.catalina.connector.ClientAbortException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -225,7 +226,11 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
         "TRACE, /api/v1/me/events, 405, send-error",
         "TRACE, /api/v1/me/events, 405, set-status",
         "GET, /test/nsu217/pre-authentication-failure, 500, send-error",
-        "GET, /test/nsu217/pre-authentication-failure, 500, set-status"
+        "GET, /test/nsu217/pre-authentication-failure, 500, set-status",
+        "TRACE, /api/v1/me/events, 405, reset",
+        "TRACE, /api/v1/me/events, 405, redirect",
+        "GET, /test/nsu217/pre-authentication-failure, 500, reset",
+        "GET, /test/nsu217/pre-authentication-failure, 500, redirect"
     })
     void 오류_응답을_만들다_상태를_바꾸려_해도_최종_상태는_원래_상태이고_본문이_없다(String method, String path, int originalStatus, String injection)
             throws IOException {
@@ -234,6 +239,42 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
 
         assertThat(response.status()).isEqualTo(originalStatus);
         assertThat(response.body()).as("본문 바이트").isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} {1} -> {2}, Accept {3}")
+    @CsvSource({
+        "TRACE, /api/v1/me/events, 405, a/b;q=x, 0",
+        "TRACE, /api/v1/me/events, 405, invalid, 0",
+        "GET, /test/nsu217/pre-authentication-failure, 500, a/b;q=x, 1",
+        "GET, /test/nsu217/pre-authentication-failure, 500, invalid, 1"
+    })
+    void 해석할_수_없는_Accept로도_원래_상태이고_익명이_만드는_ERROR_WARN은_원래_예외_한_줄뿐이다(
+            String method, String path, int originalStatus, String accept, int expectedLogCount) throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response =
+                    RawSocket.send(port, RawSocket.request(method, path).header("Accept", accept));
+
+            assertThat(response.status()).isEqualTo(originalStatus);
+            assertThat(errorAndWarnLoggers(capture, response.header("X-Request-Id")))
+                    .as("이 요청의 ERROR·WARN 로그를 남긴 로거")
+                    .hasSize(expectedLogCount)
+                    .allMatch(logger -> logger.endsWith(REQUEST_ID_FILTER));
+        }
+    }
+
+    @Test
+    void 클라이언트_연결이_끊겨_오류_응답을_못_만들면_원래_상태로_고정하고_ERROR를_남기지_않는다() throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response = RawSocket.send(
+                    port,
+                    RawSocket.request("TRACE", "/api/v1/me/events").header(FAILURE_INJECTION_HEADER, "client-abort"));
+
+            assertThat(response.status()).isEqualTo(405);
+            assertThat(response.body()).as("본문 바이트").isEmpty();
+            assertThat(errorAndWarnLoggers(capture, response.header("X-Request-Id")))
+                    .as("이 요청의 ERROR·WARN 로그를 남긴 로거")
+                    .isEmpty();
+        }
     }
 
     @ParameterizedTest(name = "{0} {1} 원래 {2}")
@@ -383,6 +424,12 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
                     httpResponse.sendError(HttpServletResponse.SC_BAD_REQUEST);
                 } else if ("set-status".equals(injection)) {
                     httpResponse.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                } else if ("reset".equals(injection)) {
+                    httpResponse.reset();
+                } else if ("redirect".equals(injection)) {
+                    httpResponse.sendRedirect("/nsu217-redirect");
+                } else if ("client-abort".equals(injection)) {
+                    throw new ClientAbortException(new IOException("연결이 끊겼다"));
                 } else if ("throw".equals(injection)) {
                     throw new IllegalStateException("오류 응답 실패 " + FAILURE_MARKER);
                 } else {

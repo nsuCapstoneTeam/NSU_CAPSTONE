@@ -14,6 +14,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.DisconnectedClientHelper;
 import org.springframework.web.util.UrlPathHelper;
 
 /**
@@ -52,9 +53,12 @@ class ErrorDispatchStatusFilter extends OncePerRequestFilter {
                 throw e;
             }
             failed = true;
-            log.error("오류 응답을 만들다 실패했다", e);
+            if (!DisconnectedClientHelper.isClientDisconnectedException(e)) {
+                // 연결이 끊긴 클라이언트는 ERROR로 남기지 않는다(RequestIdFilter와 같은 기준)
+                log.error("오류 응답을 만들다 실패했다", e);
+            }
         }
-        if ((failed || pinned.isStatusAltered()) && !response.isCommitted()) {
+        if ((failed || pinned.isStatusAltered() || response.getStatus() != originalStatus) && !response.isCommitted()) {
             response.resetBuffer();
             response.setStatus(originalStatus);
         }
@@ -76,7 +80,7 @@ class ErrorDispatchStatusFilter extends OncePerRequestFilter {
         }
     }
 
-    /** 원래 상태와 다른 setStatus와 모든 sendError를 원래 상태로 바꾸고, 그런 시도가 있었는지 기억한다. */
+    /** 원래 상태와 다른 setStatus와 모든 sendError·sendRedirect를 원래 상태로 바꾸고, 그런 시도가 있었는지 기억한다. */
     private static final class PinnedStatusResponse extends HttpServletResponseWrapper {
 
         private final int originalStatus;
@@ -103,6 +107,18 @@ class ErrorDispatchStatusFilter extends OncePerRequestFilter {
 
         @Override
         public void sendError(int status, String message) {
+            statusAltered = true;
+            super.setStatus(originalStatus);
+        }
+
+        @Override
+        public void sendRedirect(String location) {
+            statusAltered = true;
+            super.setStatus(originalStatus);
+        }
+
+        @Override
+        public void sendRedirect(String location, int status, boolean clearBuffer) {
             statusAltered = true;
             super.setStatus(originalStatus);
         }

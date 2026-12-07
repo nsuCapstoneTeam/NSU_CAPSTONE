@@ -144,6 +144,7 @@ src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitOperationCust
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitProperties.java
 src/main/java/com/nsu/capstone/global/text/UserText.java
 src/main/java/com/nsu/capstone/global/web/BodyLimitedRequest.java
+src/main/java/com/nsu/capstone/global/web/ErrorDispatchStatusFilter.java
 src/main/java/com/nsu/capstone/global/web/FormPostSizeValidation.java
 src/main/java/com/nsu/capstone/global/web/RequestBodyLimitFilter.java
 src/main/java/com/nsu/capstone/global/web/RequestBodyTooLargeException.java
