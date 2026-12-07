@@ -3,7 +3,7 @@
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정). Decision 7(본문을 받지 않는 쓰기 API의 처리)은 2026-12-06 사람 결정으로 받아들였다
 - 결정일: **2026-12-05** (NSU-189 설계 세션, 김동엽). 같은 날 위험도를 HIGH로 올려 grill부터 다시 정했다. 행사 취소·삭제 같은 쓰기 API가 처리되는 조건이 바뀌기 때문이다. Linear priority가 Medium이라 설계 후보 경쟁(architect)은 생략했다. 열린 축은 "어떻게 막는가" 하나이고, 아래 비교표로 정했다
 - 관련: [00 요청 본문 상한](00_request_body_size_limit.md)(이 ADR이 Decision 4의 경계, Decision 6의 폼 단서, 테스트 기준 5를 바꾼다), [00 공통 규칙 §8·§12](../../api/00_conventions.md), [03 행사 API §1·§5](../../api/03_events.md), [12 관리자 API §1.4](../../api/12_admin_artist_view.md), [ADR logging/00](../logging/00_structured_logs_and_request_id.md) Decision 6, [ADR authentication/00](../authentication/00_csrf_protection_for_bearer_api.md)
-- 이슈: NSU-189(GitHub #295). NSU-174 PR(#275) 사람 리뷰에서 범위를 확인하다 나왔다. 범위 밖: `/error`가 익명 요청에 `401`을 내는 동작. NSU-147의 2026-11-18 댓글에 적혔지만 NSU-147은 `/actuator/health`만 고치고 닫혀(2026-12-01, PR #297) 이 동작은 남아 있다. 이 동작은 NSU-217(2026-12-06 생성)에서 다룬다
+- 이슈: NSU-189(GitHub #295). NSU-174 PR(#275) 사람 리뷰에서 범위를 확인하다 나왔다. 범위 밖: `/error`가 익명 요청에 `401`을 내는 동작. NSU-147의 2026-11-18 댓글에 적혔지만 NSU-147은 `/actuator/health`만 고치고 닫혀(2026-12-01, PR #297) 이 동작은 남아 있다. 이 동작은 NSU-217(2026-12-06 생성)에서 다룬다(2026-12-07 [authentication/03](../authentication/03_error_dispatch_real_status.md)이 실제 상태를 돌려주기로 정했다)
 - 요구사항: SSOT(최종 승인 v1.17.1, 현재 리비전 v1.31 초안)에 이 동작을 직접 정한 요구사항은 없다. 이 결정이 기대는 요구사항은 `SEC-118`(CSRF 방어, Rate Limiting)과 `SEC-120`(개인정보 최소화)이다. CSRF 방어는 Bearer 전용 인증이 지킨다([authentication/00](../authentication/00_csrf_protection_for_bearer_api.md)). nginx 구성(Decision 3)은 요구사항이 아니라 [00](00_request_body_size_limit.md) Decision 9의 배포 권장이다
 - 확인한 버전: Spring Boot 4.1.1, Spring Framework 7.0.9, Spring Security 7.1.1, Tomcat 11.0.24, nginx 1.31.3(저장소 테스트 이미지). 동작은 Context7의 Spring Boot 문서와 이 버전의 실제 Tomcat·nginx 실행으로 확인했다
 
@@ -104,7 +104,7 @@ Tomcat에 깨진 전송으로 도착한 `PUT`·`PATCH`·`DELETE` 폼은 다음�
 - `FormContentFilter`(Boot 기본으로 켜짐, 순서 -9900)는 Spring Security(-100)보다 먼저 `PUT`·`PATCH`·`DELETE`의 폼 본문을 읽고 해석한다. 지금 이 필터는 관리자 설정의 재정의 bean이고, 관리자 포트만 건너뛴다.
 - 잘못된 퍼센트 인코딩이면 `FormHttpMessageConverter.read`가 `URLDecoder`의 `IllegalArgumentException`을 `HttpMessageNotReadableException`으로 감싸 던진다. `DispatcherServlet` 밖이라 MVC 예외 처리기가 받지 않는다.
 - 예외가 필터 밖으로 나가 `RequestIdFilter`가 ERROR(`요청 처리 중 예외가 필터 밖으로 나왔다`)를 남기고 `sendError(500)`을 부른다. 원래 요청은 인증이 돌기 전에 실패했고, `/error` 디스패치에서는 Bearer 토큰 필터가 돌지 않는다. 그래서 `/error`는 익명 요청이 되어 `401`로 답한다.
-- 그래서 **유효한 토큰을 보내도 `401`이다.** 이슈는 "토큰이 있으면 `500`"이라고 적었지만 실제 Tomcat에서는 `401`이었다(2026-12-05, `main` `0331cb7b`). `401`은 토큰 문제를 뜻하므로(00 §8) 틀린 신호다.
+- 그래서 **유효한 토큰을 보내도 `401`이다.** 이슈는 "토큰이 있으면 `500`"이라고 적었지만 실제 Tomcat에서는 `401`이었다(2026-12-05, `main` `0331cb7b`). `401`은 토큰 문제를 뜻하므로(00 §8) 틀린 신호다. 이 `/error`의 `401`은 2026-12-07 NSU-217([authentication/03](../authentication/03_error_dispatch_real_status.md))이 실제 상태로 바꿨다.
 
 ### 이 필터를 쓰는 곳은 없다
 
@@ -144,9 +144,9 @@ B를 고른다.
 ### 비교표에 넣지 않은 안
 
 - 폼 `PUT`·`PATCH`·`DELETE`를 인증 전에 `415`로 거절: 인증 전 판정이 새로 생기고, 지금 `401`인 정상 폼의 익명 요청까지 바뀐다.
-- 필터 밖으로 나간 예외를 `RequestIdFilter`의 클라이언트 오류로 분류하거나 Tomcat의 파라미터 오류로 바꿔 던지기: 응답이 서블릿 오류 처리를 거쳐 `/error`로 가므로 `400`이 되지 않고 `401`이 된다.
+- 필터 밖으로 나간 예외를 `RequestIdFilter`의 클라이언트 오류로 분류하거나 Tomcat의 파라미터 오류로 바꿔 던지기: 응답이 서블릿 오류 처리를 거쳐 `/error`로 가므로 `400`이 되지 않고 `401`이 된다. NSU-217 뒤로는 `400`이 되지만, 인증 전에 폼 본문을 해석하는 일은 남는다.
 - `RequestBodyLimitFilter`가 이 예외를 잡아 `400`을 쓰기: 본문 크기 필터가 형식 오류까지 맡고, 인증 전 폼 해석은 남는다.
-- `/error`의 `401`을 바꾸기: 인증·인가 설정을 바꾸는 일이라 이 이슈의 범위 밖이다(머리말).
+- `/error`의 `401`을 바꾸기: 인증·인가 설정을 바꾸는 일이라 이 이슈의 범위 밖이다(머리말). 2026-12-07 NSU-217이 [authentication/03](../authentication/03_error_dispatch_real_status.md)에서 바꿨다.
 - 인증 뒤에 폼 `Content-Type`의 `PUT`·`PATCH`·`DELETE`를 `415`로 거절하는 인터셉터: Decision 7의 거절을 남기는 방법이다. 지금 처리되는 정상 폼 요청까지 거절하게 되고, 깨진 JSON은 여전히 처리한다. Decision 7 사람 결정에서 A와 함께 비교했고 채택하지 않았다(2026-12-06).
 
 ## 계약 검토
