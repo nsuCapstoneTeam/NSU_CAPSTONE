@@ -31,6 +31,13 @@ public class AudioUrls {
 
     private final Clock clock;
 
+    /** 빈이 닫힐 때 서명기를 닫는다. */
+    void close() {
+        if (presigner != null) {
+            presigner.close();
+        }
+    }
+
     /** 서버의 재생 스위치(music.playback.enabled)가 켜져 있는지 */
     public boolean isEnabled() {
         return playback.enabled();

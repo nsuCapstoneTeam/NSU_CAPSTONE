@@ -22,6 +22,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /** 곡 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). */
 @Configuration(proxyBeanMethods = false)
@@ -64,9 +66,24 @@ class MusicConfig {
         return new NoRightsSuspensionRecords();
     }
 
-    @Bean
+    /** 서명기는 빈으로 두지 않고 AudioUrls가 갖는다. 재생이 꺼진 서버는 서명기를 만들지 않는다(ADR recommendation_generation/03 D3). */
+    @Bean(destroyMethod = "close")
     AudioUrls audioUrls(MusicProperties properties, MusicTable table, Clock clock) {
-        return new AudioUrls(properties.playback(), null, properties.storage().bucket(), table, clock);
+        MusicProperties.Storage storage = properties.storage();
+        S3Presigner presigner = properties.playback().enabled() ? musicS3Presigner(storage) : null;
+        return new AudioUrls(properties.playback(), presigner, storage.bucket(), table, clock);
+    }
+
+    private static S3Presigner musicS3Presigner(MusicProperties.Storage storage) {
+        S3Presigner.Builder builder = S3Presigner.builder().region(Region.of(storage.region()));
+        S3Configuration.Builder configuration = S3Configuration.builder()
+                // 서명은 로컬 계산이다. 응답 검증 설정은 쓰지 않는다
+                .checksumValidationEnabled(false);
+        if (!storage.endpoint().isBlank()) {
+            builder.endpointOverride(URI.create(storage.endpoint()));
+            configuration.pathStyleAccessEnabled(true);
+        }
+        return builder.serviceConfiguration(configuration.build()).build();
     }
 
     @Bean

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.testcontainers.localstack.LocalStackContainer;
 import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -56,9 +57,18 @@ class AudioUrlsIntegrationTest extends EventIntegrationTestBase {
     @Autowired
     MusicTable table;
 
+    @Autowired
+    MusicProperties properties;
+
+    @Autowired
+    ApplicationContext context;
+
     @BeforeAll
     static void startLocalStack() {
         LOCALSTACK.start();
+        // 운영 설정은 기본 자격 증명 공급자를 쓴다. LocalStack은 어떤 키든 받는다
+        System.setProperty("aws.accessKeyId", LOCALSTACK.getAccessKey());
+        System.setProperty("aws.secretAccessKey", LOCALSTACK.getSecretKey());
         StaticCredentialsProvider credentials = StaticCredentialsProvider.create(
                 AwsBasicCredentials.create(LOCALSTACK.getAccessKey(), LOCALSTACK.getSecretKey()));
         s3 = S3Client.builder()
@@ -84,6 +94,8 @@ class AudioUrlsIntegrationTest extends EventIntegrationTestBase {
         presigner.close();
         s3.close();
         LOCALSTACK.stop();
+        System.clearProperty("aws.accessKeyId");
+        System.clearProperty("aws.secretAccessKey");
     }
 
     @Test
@@ -172,6 +184,44 @@ class AudioUrlsIntegrationTest extends EventIntegrationTestBase {
         assertThat(logs.list).hasSize(1);
         assertThat(logs.list.get(0).getLevel()).isEqualTo(Level.ERROR);
         assertThat(logs.list.get(0).getFormattedMessage()).doesNotContain("X-Amz-Signature");
+    }
+
+    /** 운영 설정(MusicConfig)이 만든 AudioUrls가 저장소 주소·region·path-style로 실제 서명한다. 서명기는 빈이 아니라 AudioUrls 안에 있다. */
+    @Test
+    void 설정이_만든_AudioUrls는_저장소_주소로_서명하고_서명기는_빈이_아니다() throws Exception {
+        byte[] original = "wired-bytes".getBytes(StandardCharsets.UTF_8);
+        UUID musicId = songWithOriginal(original);
+        MusicProperties base = properties;
+        MusicProperties on = new MusicProperties(
+                new MusicProperties.Storage(
+                        true,
+                        BUCKET,
+                        LOCALSTACK.getRegion(),
+                        LOCALSTACK.getEndpoint().toString(),
+                        Duration.ofSeconds(5),
+                        Duration.ofSeconds(15)),
+                base.rightsWarranty(),
+                base.rejectsCollectivelyManaged(),
+                base.license(),
+                base.audio(),
+                base.transactionTimeout(),
+                base.writeWait(),
+                base.parseSlots(),
+                base.parseSlotWait(),
+                base.writePermits(),
+                base.registry(),
+                base.aiRejection(),
+                new MusicProperties.Playback(true, Duration.ofMinutes(10)));
+
+        AudioUrls wired = new MusicConfig().audioUrls(on, table, Clock.fixed(NOW, ZoneOffset.UTC));
+        SignedAudioUrl signed = wired.sign(musicId, 1);
+
+        HttpResponse<byte[]> response = HttpClient.newHttpClient()
+                .send(
+                        HttpRequest.newBuilder(URI.create(signed.url())).GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.body()).isEqualTo(original);
+        assertThat(context.getBeanNamesForType(S3Presigner.class)).isEmpty();
     }
 
     private AudioUrls audioUrls(Duration ttl) {
