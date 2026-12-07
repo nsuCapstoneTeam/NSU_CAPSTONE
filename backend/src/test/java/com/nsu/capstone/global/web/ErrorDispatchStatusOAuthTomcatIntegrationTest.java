@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import java.io.IOException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
@@ -31,10 +33,12 @@ class ErrorDispatchStatusOAuthTomcatIntegrationTest extends EventIntegrationTest
         assertThat(response.status()).isEqualTo(500);
     }
 
-    @Test
-    void callback_주소의_잘못된_퍼센트_인코딩_쿼리는_400이다() throws IOException {
+    @ParameterizedTest(name = "토큰 있음={0}")
+    @ValueSource(booleans = {false, true})
+    void callback_주소의_잘못된_퍼센트_인코딩_쿼리는_토큰_유무와_상관없이_400이다(boolean withToken) throws IOException {
+        RawSocket.Request request = RawSocket.request("GET", "/api/v1/auth/oauth/callback/google?code=%ZZ&state=x");
         RawSocket.Response response =
-                RawSocket.send(port, RawSocket.request("GET", "/api/v1/auth/oauth/callback/google?code=%ZZ&state=x"));
+                RawSocket.send(port, withToken ? request.header("Authorization", bearer(partner)) : request);
 
         assertThat(response.status()).isEqualTo(400);
     }

@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -131,17 +133,19 @@ class LogPrivacyTomcatIntegrationTest extends EventIntegrationTestBase {
      * Tomcat은 이것을 클라이언트 오류로 다루고 DEBUG로만 남긴다. 요청 ID 필터가 잡아 ERROR와 500으로 바꾸면 누구나 ERROR 경보를 만들 수 있다.
      * 테스트 환경에는 OAuth 제공자 설정이 없어, 같은 위치에서 파라미터를 읽는 테스트용 필터를 둔다.
      *
-     * <p>익명 요청의 최종 상태는 Tomcat이 정한 400이다. 보안 체인이 ERROR 디스패치(/error)를 인증 없이 지나보내기 때문이다
+     * <p>최종 상태는 토큰 유무와 상관없이 Tomcat이 정한 400이다. 보안 체인이 ERROR 디스패치(/error)를 인증 없이 지나보내기 때문이다
      * (ADR authentication/03 Decision 1).
      */
-    @Test
-    void 필터_체인_안에서_잘못된_퍼센트_인코딩_쿼리는_필터가_잡지_않아_ERROR_줄이_없고_최종_400이다() throws IOException {
+    @ParameterizedTest(name = "토큰 있음={0}")
+    @ValueSource(booleans = {false, true})
+    void 필터_체인_안에서_잘못된_퍼센트_인코딩_쿼리는_필터가_잡지_않아_ERROR_줄이_없고_최종_400이다(boolean withToken) throws IOException {
+        String authorization = withToken ? "Authorization: " + bearer(partner) + "\r\n" : "";
         RawHttp.Response response = RawHttp.send(
                 port,
                 RawHttp.bytes("GET " + PARAMETER_PROBE + "?state=%ZZ" + Sentinel.EMAIL
-                        + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+                        + " HTTP/1.1\r\nHost: localhost\r\n" + authorization + "Connection: close\r\n\r\n"));
 
-        assertThat(response.status()).as("익명 요청의 최종 상태(Tomcat이 정한 상태)").isEqualTo(400);
+        assertThat(response.status()).as("최종 상태(Tomcat이 정한 상태)").isEqualTo(400);
         assertThat(capture.lines())
                 .as("필터가 Tomcat의 4xx 예외를 ERROR로 바꾸면 누구나 ERROR 경보를 만들 수 있다")
                 .noneMatch(line -> line.contains("\"level\":\"ERROR\""));
