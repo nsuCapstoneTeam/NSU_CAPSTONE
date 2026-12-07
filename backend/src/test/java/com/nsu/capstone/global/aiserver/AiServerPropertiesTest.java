@@ -20,6 +20,7 @@ class AiServerPropertiesTest {
     static Stream<String> invalidTokens() {
         return Stream.of(
                 HEX_TOKEN.substring(1),
+                HEX_TOKEN.substring(0, 64) + "=".repeat(32),
                 "a".repeat(513),
                 HEX_TOKEN + "!",
                 HEX_TOKEN + " " + HEX_TOKEN,
