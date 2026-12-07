@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
@@ -252,6 +253,18 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 "RECOMMENDATION_OUTDATED");
         audioUrl(partner, eventId, isOneLarger ? oneOfTwo : otherOfTwo, musicId).andExpect(status().isOk());
         assertThat(issuances()).hasSize(1);
+    }
+
+    /** 경로 ID는 소문자 UUID만 받고, 앞의 것부터 알린다. */
+    @Test
+    void namesTheFirstMalformedIdOfThePath() throws Exception {
+        UUID id = UUID.randomUUID();
+        String upperCase = id.toString().toUpperCase(Locale.ROOT);
+
+        expectError(audioUrl(partner, upperCase, id, id), 400, "INVALID_EVENT_ID");
+        expectError(audioUrl(partner, id, "abc", id), 400, "INVALID_RECOMMENDATION_ID");
+        expectError(audioUrl(partner, id, id, "1-1-1-1-1"), 400, "INVALID_MUSIC_ID");
+        expectError(audioUrl(partner, "abc", "abc", "abc"), 400, "INVALID_EVENT_ID");
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {

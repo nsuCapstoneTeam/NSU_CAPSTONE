@@ -150,6 +150,7 @@ public enum ErrorCode {
             "AI_RECOMMENDATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     AI_RECOMMENDATION_STATE_CHANGED(
             "AI_RECOMMENDATION_STATE_CHANGED", HttpStatus.CONFLICT, "다른 곳에서 AI 추천 설정이 바뀌었습니다. 상태를 다시 확인해 주세요."),
+    INVALID_RECOMMENDATION_ID("INVALID_RECOMMENDATION_ID", HttpStatus.BAD_REQUEST, "추천 결과 ID 형식이 올바르지 않습니다."),
     RECOMMENDATION_NOT_FOUND("RECOMMENDATION_NOT_FOUND", HttpStatus.NOT_FOUND, "추천 결과를 찾을 수 없습니다."),
     RECOMMENDATION_OUTDATED("RECOMMENDATION_OUTDATED", HttpStatus.CONFLICT, "더 최근 추천 결과가 있습니다. 목록을 새로 불러와 주세요."),
     PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 재생할 수 없습니다."),

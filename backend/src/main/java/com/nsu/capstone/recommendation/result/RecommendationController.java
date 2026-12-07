@@ -79,15 +79,19 @@ class RecommendationController {
             @PathVariable String recommendationId,
             @PathVariable String musicId) {
         return AudioUrlResponse.of(recommendations.audioUrl(
-                UUID.fromString(eventId),
-                UUID.fromString(recommendationId),
-                UUID.fromString(musicId),
+                eventId(eventId),
+                pathId(recommendationId, ErrorCode.INVALID_RECOMMENDATION_ID),
+                pathId(musicId, ErrorCode.INVALID_MUSIC_ID),
                 UUID.fromString(jwt.getSubject())));
     }
 
     private static UUID eventId(String value) {
+        return pathId(value, ErrorCode.INVALID_EVENT_ID);
+    }
+
+    private static UUID pathId(String value, ErrorCode invalid) {
         if (!LOWERCASE_UUID.matcher(value).matches()) {
-            throw new BusinessException(ErrorCode.INVALID_EVENT_ID);
+            throw new BusinessException(invalid);
         }
         return UUID.fromString(value);
     }
