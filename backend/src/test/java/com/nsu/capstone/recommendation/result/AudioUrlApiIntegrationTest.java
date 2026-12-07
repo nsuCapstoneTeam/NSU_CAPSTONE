@@ -588,6 +588,27 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(issuances()).isEmpty();
     }
 
+    /** 기록이 커밋되지 않으면 주소를 주지 않는다. 커밋 때 실패하는 지연 트리거로 만든다. */
+    @Test
+    void givesNoUrlWhenTheRecordCannotBeCommitted() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        jdbcTemplate.execute("CREATE FUNCTION test_fail_at_commit() RETURNS trigger LANGUAGE plpgsql "
+                + "AS 'BEGIN RAISE EXCEPTION ''commit failure''; END'");
+        try {
+            jdbcTemplate.execute("CREATE CONSTRAINT TRIGGER test_fail_at_commit AFTER INSERT ON audio_url_issuances "
+                    + "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_fail_at_commit()");
+
+            audioUrl(partner, eventId, resultId, musicId)
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.url").doesNotExist());
+        } finally {
+            jdbcTemplate.execute("DROP FUNCTION test_fail_at_commit() CASCADE");
+        }
+        assertThat(issuances()).isEmpty();
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }
