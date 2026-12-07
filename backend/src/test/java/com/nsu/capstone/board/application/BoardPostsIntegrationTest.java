@@ -2,6 +2,8 @@ package com.nsu.capstone.board.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import com.nsu.capstone.board.BoardPostIntegrationTestBase;
 import com.nsu.capstone.community.author.AuthorDisplay;
@@ -12,12 +14,16 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** 글 작성과 삭제의 판정 순서와 결과(14 게시판 API §5·§7). 실제 PostgreSQL로 확인한다. */
 class BoardPostsIntegrationTest extends BoardPostIntegrationTestBase {
 
     @Autowired
     BoardPosts posts;
+
+    @MockitoSpyBean
+    BoardPostStore store;
 
     private User writer() {
         return partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
@@ -121,6 +127,20 @@ class BoardPostsIntegrationTest extends BoardPostIntegrationTestBase {
         posts.delete(writer.getId(), post.id());
 
         assertThat(column(post.id(), "deleted_at")).isEqualTo(deletedAt);
+    }
+
+    @Test
+    void 작성자의_삭제는_UPDATE_한_문장이고_바뀐_행이_없을_때만_글을_읽는다() {
+        User writer = writer();
+        BoardPostView post = posts.create(writer.getId(), UUID.randomUUID(), VALID);
+
+        posts.delete(writer.getId(), post.id());
+
+        verify(store, never()).owner(post.id());
+
+        posts.delete(writer.getId(), post.id());
+
+        verify(store).owner(post.id());
     }
 
     @Test

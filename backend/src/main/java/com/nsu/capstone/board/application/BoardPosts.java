@@ -47,14 +47,16 @@ public class BoardPosts {
     }
 
     private void doDelete(UUID callerId, UUID postId) {
+        if (store.softDelete(postId, callerId, clock.instant().truncatedTo(ChronoUnit.MICROS))) {
+            return;
+        }
         PostOwner owner = store.owner(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
         if (!owner.authorId().equals(callerId)) {
             // 작성자가 아닌 사람에게는 지운 글이 없는 글과 같아야 한다(14 계약 §7.1)
             throw new BusinessException(
                     owner.deletedAt() != null ? ErrorCode.BOARD_POST_NOT_FOUND : ErrorCode.ACCESS_DENIED);
         }
-        // 이미 지운 글이면 바꾸는 행이 없고 그대로 성공이다(멱등)
-        store.softDelete(postId, callerId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+        // 남은 경우는 작성자가 이미 지운 글이다. 그대로 성공이다(멱등)
     }
 
     private BoardPostView doCreate(UUID callerId, UUID idempotencyKey, PostSubmission submission) {
