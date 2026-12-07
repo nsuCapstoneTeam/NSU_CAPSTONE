@@ -356,7 +356,7 @@ architect가 구조가 다른 후보 두 개를 만들고 채점 기준(AC 증�
 - 커밋 전 `REQUEST` 디스패치에서 빠져나온 예외는 Tomcat 대신 필터가 남긴다. 클라이언트가 받는 응답은 Tomcat이 남기던 때와 같다. 익명 요청(토큰을 보냈어도 인증 전에 실패한 요청 포함)은 `/error` 차단 때문에 최종 401이었다. 2026-12-07 NSU-217 뒤로는 `500`이다(Decision 6, [authentication/03](../authentication/03_error_dispatch_real_status.md)).
 - ID가 없는 줄이 남는다: 다른 스레드(Lettuce, HikariCP, JDK HttpClient 내부), Coyote 파싱 오류, 시작·종료, 필터가 다시 던진 예외를 Tomcat이 필터 밖에서 남기는 줄(`StandardWrapperValve`, `ApplicationDispatcher`, `StandardHostValve`. 문장은 정적 메시지이고 원인은 출력기를 거친다). 우리 코드의 비동기 작업은 S5가 MDC 전파 래퍼를 쓰게 한다.
 - 로컬에서 평문을 보려면 `.env`에 `LOG_LOCAL_MODE=true`와 `LOG_FORMAT=` 두 줄이 필요하다. 로컬 모드를 켜면 보호 장치가 꺼진다는 WARN이 시작할 때 한 줄 나온다.
-- Tomcat이 클라이언트 오류로 분류하는 예외(잘못된 쿼리 인코딩 등)는 필터가 남기지 않는다. 배포에서는 Tomcat의 DEBUG 줄도 하한에 막혀, 완료 줄만 남는다(REQUEST 디스패치의 400과 `/error` 디스패치의 400. NSU-217 전에는 익명이면 `/error` 디스패치가 401이었다).
+- Tomcat이 클라이언트 오류로 분류하는 예외(잘못된 쿼리 인코딩 등)는 필터가 남기지 않는다. 배포에서는 Tomcat의 DEBUG 줄도 하한에 막혀, 완료 줄만 남는다. 최종 상태는 `/error` 디스패치 줄(400)로 읽는다. REQUEST 디스패치 줄은 없거나 다른 상태다(2026-12-07 측정: 테스트용 필터의 쿼리 오류는 `/error` 줄만, OAuth callback은 REQUEST 줄 500. NSU-217 전에는 익명이면 `/error` 디스패치가 401이었다).
 - `GlobalExceptionHandler`와 #219의 두 실행기(강석윤 님 파일)를 이 PR에서 고친다. PR 설명에 고친 곳을 적어 알린다.
 - 정적 검사(S1~S6)는 이름·형태 기반 보조 장치라 우회 형태가 남는다. PR #231 리뷰가 회차마다 같은 종류의 우회 형태와 테스트 위생 지적을 냈고, 4차 지적 10건(정적 import 비동기 제출·MDC 변경, record 문자열 연결, 괄호로 감싼 예외 연결, 테스트 위생)은 후속 NSU-162에서 고쳤다. 금지 값의 보장은 개인정보 테스트와 출력 장치 자기 검사다.
 - 응답을 이미 보낸 뒤 컨트롤러에서 예외가 나면, 필터 ERROR가 같은 요청 ID로 두 줄 남는다. 하나는 그 예외이고, 다른 하나는 이어지는 `/error` 디스패치가 이미 쓰인 응답에 다시 쓰려다 난 `IllegalStateException`이다. 서로 다른 예외라 둘 다 남긴다(Decision 6). 실제 Tomcat 테스트가 이 동작을 기록한다.
