@@ -21,7 +21,7 @@ record AiServerProperties(@DefaultValue("") String serviceToken) {
                         || serviceToken.length() > 512
                         || !B64TOKEN.matcher(serviceToken).matches())) {
             throw new IllegalArgumentException(
-                    "ai-server.service-token은 96~512자의 b64token 문자(영문, 숫자, -._~+/, 끝의 =)여야 한다. 앞뒤 공백과 줄바꿈도 안 된다."
+                    "ai-server.service-token은 끝의 =를 뺀 96자 이상, 전체 512자 이하의 b64token 문자(영문, 숫자, -._~+/, 끝의 =)여야 한다. 앞뒤 공백과 줄바꿈도 안 된다."
                             + " 값은 RECOMMENDATION_AI_SERVICE_TOKEN에서 읽는다");
         }
     }
