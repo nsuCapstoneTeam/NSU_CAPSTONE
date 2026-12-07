@@ -2,6 +2,9 @@ package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -17,6 +20,7 @@ import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.music.AudioUrls;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.net.URI;
@@ -39,6 +43,7 @@ import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -59,6 +64,9 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
     /** 이 시험에는 저장소가 없다. 기동할 때의 영구 삭제 확인만 대역으로 바꾼다. */
     @MockitoBean(name = "musicStorageDeletesPermanently")
     private SmartInitializingSingleton storageStartupCheck;
+
+    @MockitoSpyBean
+    private AudioUrls audioUrls;
 
     @Autowired
     private ResultTable results;
@@ -302,6 +310,28 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 .getHeader("Retry-After");
 
         assertThat(Integer.parseInt(retryAfter)).isBetween(1, 2);
+    }
+
+    /** 서명한 뒤 기록하기 전(tx1과 tx2 사이)에 그 일이 커밋된다. */
+    private void afterSigning(Runnable betweenTransactions) {
+        doAnswer(invocation -> {
+                    Object signed = invocation.callRealMethod();
+                    betweenTransactions.run();
+                    return signed;
+                })
+                .when(audioUrls)
+                .sign(any(), anyLong());
+    }
+
+    @Test
+    void refusesACallerWhoWithdrewAfterTheUrlWasSigned() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        afterSigning(() -> jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", partner.getId()));
+
+        expectError(audioUrl(partner, eventId, resultId, musicId), 403, "ACCESS_DENIED");
+        assertThat(issuances()).isEmpty();
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {

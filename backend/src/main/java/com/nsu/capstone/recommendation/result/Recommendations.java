@@ -6,6 +6,7 @@ import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
 import com.nsu.capstone.event.recommendation.EventSnapshot;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.application.AccountWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.music.AudioUrls;
 import com.nsu.capstone.music.SignedAudioUrl;
@@ -51,6 +52,7 @@ class Recommendations {
     private final InstantSearchGuard instantSearches;
     private final AudioUrls audioUrls;
     private final AudioUrlIssuanceTable issuances;
+    private final AccountWriteAccess accounts;
     private final UuidV7Generator ids;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -84,10 +86,19 @@ class Recommendations {
                     return requirePlayable(recommendationId, musicId);
                 });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
-        new TransactionTemplate(transactions)
-                .executeWithoutResult(status ->
-                        issuances.insertEventRecommendation(callerId, recommendationId, playable.current(), url));
+        record(callerId, recommendationId, playable, url);
         return new IssuedAudioUrl(url, playable.availability());
+    }
+
+    /** tx2. 서명한 뒤에 달라진 것을 다시 확인하고 기록한다. 기록이 커밋되지 않으면 주소를 주지 않는다. */
+    private void record(UUID callerId, UUID recommendationId, PlayableAudio signed, SignedAudioUrl url) {
+        TransactionTemplate issue = new TransactionTemplate(transactions);
+        // 잠금을 기다린 뒤의 판정이 앞 트랜잭션의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
+        issue.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        issue.executeWithoutResult(status -> {
+            accounts.requireActive(callerId);
+            issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
+        });
     }
 
     private void requireResultOfEvent(UUID recommendationId, UUID eventId) {
