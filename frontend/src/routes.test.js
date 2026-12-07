@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, pageOf, pathOf, titleOf } from './routes.js';
+import { ROUTES, eventDetailPath, eventIdOf, pageOf, pathOf, titleOf } from './routes.js';
 
 test('화면 이름과 주소가 서로 바뀐다', () => {
   for (const [page, path] of Object.entries(ROUTES)) {
@@ -44,4 +44,23 @@ test('개인정보 처리방침은 /privacy이고 탭 제목이 정해져 있다
   assert.equal(pageOf('/privacy'), 'privacy');
   assert.equal(pageOf('/privacy', { onLoad: true }), 'privacy');
   assert.equal(titleOf('privacy'), '개인정보 처리방침 · CLAP SOUND');
+});
+
+test('행사 상세는 /events/{eventId}이고 ID를 바꾸지 않는다 (NSU-197)', () => {
+  const id = '01937a5e-8c2b-7e41-9a7d-4f1c2b3e5d6a';
+  assert.equal(pageOf(`/events/${id}`), 'event-detail');
+  assert.equal(pageOf(`/events/${id}/`, { onLoad: true }), 'event-detail');
+  assert.equal(eventIdOf(`/events/${id}?from=qr`), id);
+  assert.equal(eventIdOf('/events/ABC'), 'ABC');
+  assert.equal(eventIdOf(eventDetailPath('a b/c')), 'a b/c');
+  assert.equal(eventDetailPath(id), `/events/${id}`);
+  assert.equal(titleOf('event-detail'), '행사 상세 · CLAP SOUND');
+});
+
+test('행사 찾기 주소와 다른 주소는 행사 상세가 아니다', () => {
+  assert.equal(eventIdOf('/events'), null);
+  assert.equal(eventIdOf('/events/'), null);
+  assert.equal(eventIdOf('/events/a/b'), null);
+  assert.equal(pageOf('/events'), 'events');
+  assert.equal(pageOf('/events/a/b'), 'home');
 });

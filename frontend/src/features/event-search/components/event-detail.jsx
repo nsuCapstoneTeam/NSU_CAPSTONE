@@ -3,21 +3,39 @@ import Tag from '../../../components/common/tag.jsx';
 import { dayTitle } from '../../my-page/availability.js';
 import { formatBytes } from '../../my-page/event-place.js';
 import { budgetText } from '../../my-page/organizer-events.js';
+import { detailNotes, detailTags, musicConditionsText } from '../event-detail-rules.js';
 import { shortRegion } from '../event-search.js';
 import EventPlaceBlock from './event-place-block.jsx';
 
 // 행사 상세 (NSU-116): 행사 등록(NSU-115)과 같은 항목을 같은 순서로 보여 줍니다.
 // 일정·조건 → 장소 → 행사 설명 → 특이사항 → 무대 도면, 오른쪽에 예산과 지원하기
 // [체험판] 지원하기(APP-057)는 API와 지원서 내용이 정해지지 않아 안내만 합니다 (팀 확정 필요).
-export default function EventDetail({ event, onBack, onApply }) {
+// 실제 행사 API로 연 상세(NSU-197)도 이 화면을 씁니다.
+//   backLabel: 돌아가기 버튼 글자 (onBack이 없으면 버튼을 그리지 않음)
+//   showStagePlan: 무대 도면 칸. 행사 API에는 도면 칸이 없어 서버 행사에서는 숨김
+//   applyNote: 지원하기 버튼 아래 안내
+//   children: 본문 칸 맨 아래에 붙일 내용 (공개 행사 댓글 NSU-192 자리)
+export default function EventDetail({
+  event,
+  onBack,
+  onApply,
+  backLabel = '행사 위치로 돌아가기',
+  showStagePlan = true,
+  applyNote = '체험판에서는 지원서를 보내지 않아요.',
+  children,
+}) {
+  const music = musicConditionsText(event);
   const facts = [
     ['비워 둘 시간', `${dayTitle(event.date)} ${event.startTime}~${event.endTime}`],
     ['공연 시간', `그중 ${event.performanceMinutes}분`],
     ['원하는 공연', event.artistType],
     ['장르', event.genres.join(', ')],
+    ...(music ? [['음악 조건', music]] : []),
     ['예상 관객', `${event.audience.toLocaleString()}명`],
     ['예산', budgetText(event)],
   ];
+  const notes = detailNotes(event);
+  const isCancelled = event.status === 'CANCELLED';
   const plan = event.stagePlan;
   const planKind = plan ? (plan.name.split('.').pop() || '').toUpperCase() : '';
 
@@ -26,20 +44,29 @@ export default function EventDetail({ event, onBack, onApply }) {
       className="es-detail"
       aria-labelledby="es-detail-title"
     >
-      <button
-        type="button"
-        className="text-button es-back"
-        onClick={onBack}
-      >
-        <Icon
-          name="chevron-left"
-          size={16}
-        />
-        행사 위치로 돌아가기
-      </button>
+      {onBack && (
+        <button
+          type="button"
+          className="text-button es-back"
+          onClick={onBack}
+        >
+          <Icon
+            name="chevron-left"
+            size={16}
+          />
+          {backLabel}
+        </button>
+      )}
       <header className="es-detail-head">
         <div className="tags">
-          <Tag>{event.eventType}</Tag>
+          {detailTags(event).map((tag) => (
+            <Tag
+              key={tag.text}
+              tone={tag.tone}
+            >
+              {tag.text}
+            </Tag>
+          ))}
         </div>
         <h1
           id="es-detail-title"
@@ -50,6 +77,14 @@ export default function EventDetail({ event, onBack, onApply }) {
         <p>
           {shortRegion(event)}, {event.venue}
         </p>
+        {notes.map((note) => (
+          <p
+            key={note}
+            className="es-detail-note"
+          >
+            {note}
+          </p>
+        ))}
       </header>
 
       <div className="es-detail-layout">
@@ -91,6 +126,7 @@ export default function EventDetail({ event, onBack, onApply }) {
             )}
           </section>
 
+          {showStagePlan && (
           <section className="panel es-card">
             <h2>무대 도면</h2>
             {plan ? (
@@ -116,6 +152,8 @@ export default function EventDetail({ event, onBack, onApply }) {
               <p className="es-none">행사 관계자가 올린 도면이 없어요. 무대 정보는 특이사항을 확인해 주세요.</p>
             )}
           </section>
+          )}
+          {children}
         </div>
 
         <aside
@@ -128,11 +166,12 @@ export default function EventDetail({ event, onBack, onApply }) {
           <button
             type="button"
             className="primary full"
+            disabled={isCancelled}
             onClick={onApply}
           >
             이 행사에 지원하기
           </button>
-          <small>체험판에서는 지원서를 보내지 않아요.</small>
+          <small>{isCancelled ? '취소된 행사라 지원할 수 없어요.' : applyNote}</small>
         </aside>
       </div>
     </article>
