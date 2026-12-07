@@ -3,36 +3,81 @@ package com.nsu.capstone.global.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.logging.LogCapture;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.apache.catalina.Context;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.tomcat.TomcatWebServer;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.webmvc.autoconfigure.error.BasicErrorController;
+import org.springframework.boot.webmvc.error.ErrorController;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * ADR authentication/03: 인증 전에 거절된 요청도 ERROR 디스패치에서 원래 상태를 돌려받는다.
  * 방화벽·Tomcat·인증 전 필터의 거절은 실제 Tomcat에서만 ERROR 디스패치로 이어지므로 RANDOM_PORT로 확인한다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import(ErrorDispatchStatusTomcatIntegrationTest.PreAuthenticationProbeConfig.class)
+@Import({
+    ErrorDispatchStatusTomcatIntegrationTest.PreAuthenticationProbeConfig.class,
+    ErrorDispatchStatusTomcatIntegrationTest.SendErrorController.class
+})
 class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase {
 
     /** 인증 전 필터가 던지는 예외를 재현하는 경로(아래 테스트용 필터). */
+    /** 인증이 필요한 경로(anyRequest().authenticated())에 둔 테스트용 컨트롤러. 인증을 지난 뒤 sendError(418)로 끝낸다. */
+    private static final String SEND_ERROR_AFTER_AUTHENTICATION = "/api/v1/test-nsu217/send-error";
+
     private static final String PRE_AUTHENTICATION_FAILURE = "/test/nsu217/pre-authentication-failure";
+
+    /** 인증 전 필터의 예외 메시지에 넣어, 응답 본문에 새지 않는지 확인하는 표지 문자열. */
+    private static final String FAILURE_MARKER = "nsu217-failure-marker";
+
+    /** 이 헤더가 있는 요청은 ERROR 디스패치에서 테스트용 필터가 오류 응답 만들기 실패를 흉내 낸다. */
+    private static final String FAILURE_INJECTION_HEADER = "X-Nsu217-Failure-Injection";
+
+    private static final String REQUEST_ID_FILTER = "com.nsu.capstone.global.logging.RequestIdFilter";
+
+    private static final String ERROR_DISPATCH_STATUS_FILTER = "com.nsu.capstone.global.web.ErrorDispatchStatusFilter";
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final Pattern COMPLETION_STATUS = Pattern.compile("요청 처리 완료: \\S+ \\S+ -> (\\d{3}) ");
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    Environment environment;
+
+    @Autowired
+    ApplicationContext applicationContext;
 
     @Test
     void 경로에_세미콜론이_든_요청은_토큰_없이_400이다() throws IOException {
@@ -76,13 +121,279 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
         assertThat(response.status()).isEqualTo(500);
     }
 
+    @Test
+    void 오류_본문은_Boot_기본_네_키뿐이고_요청_ID_헤더가_있다() throws IOException {
+        RawSocket.Response response = RawSocket.send(port, RawSocket.request("GET", "/api/v1/me/events;x=1"));
+
+        JsonNode body = JSON.readTree(response.bodyText());
+        assertThat(body.propertyNames())
+                .as("본문 키(message·trace·exception·errors 없음)")
+                .containsExactlyInAnyOrder("timestamp", "status", "error", "path");
+        assertThat(response.header("X-Request-Id")).as("응답의 X-Request-Id").isNotBlank();
+    }
+
+    @Test
+    void 인증_전_필터의_예외_메시지는_응답_본문에_없다() throws IOException {
+        RawSocket.Response response = RawSocket.send(port, RawSocket.request("GET", PRE_AUTHENTICATION_FAILURE));
+
+        assertThat(response.bodyText()).doesNotContain(FAILURE_MARKER);
+    }
+
+    @Test
+    void Accept가_text_html이면_HTML이고_요청_주소에_넣은_값이_본문에_없다() throws IOException {
+        RawSocket.Response response = RawSocket.send(
+                port,
+                RawSocket.request("GET", "/api/v1/me/events;marker=nsu217-path-marker")
+                        .header("Accept", "text/html"));
+
+        assertThat(response.header("Content-Type")).startsWith("text/html");
+        assertThat(response.bodyText()).doesNotContain("nsu217-path-marker");
+    }
+
+    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @CsvSource({
+        "GET, /api/v1/me/events;x=1, 400",
+        "FOO, /api/v1/me/events, 400",
+        "TRACE, /api/v1/me/events, 405",
+        "GET, /test/nsu217/pre-authentication-failure, 500"
+    })
+    void ERROR_디스패치_완료_줄의_상태는_최종_응답_상태와_같다(String method, String path, int expectedStatus) throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response = RawSocket.send(port, RawSocket.request(method, path));
+            String requestId = response.header("X-Request-Id");
+
+            List<Integer> completionStatuses = capture.lines().stream()
+                    .filter(line -> line.contains(requestId) && line.contains("요청 처리 완료"))
+                    .map(ErrorDispatchStatusTomcatIntegrationTest::completionStatus)
+                    .toList();
+            assertThat(response.status()).as("응답 상태").isEqualTo(expectedStatus);
+            assertThat(completionStatuses)
+                    .as("마지막 완료 줄이 ERROR 디스패치 줄이다")
+                    .isNotEmpty()
+                    .last()
+                    .isEqualTo(expectedStatus);
+        }
+    }
+
+    @ParameterizedTest(name = "토큰 있음={0}")
+    @ValueSource(booleans = {false, true})
+    void 경로_매개변수의_잘못된_퍼센트_인코딩은_500이고_본문이_없으며_ERROR_로그는_필터_한_줄뿐이다(boolean withToken) throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response = RawSocket.send(
+                    port, withAuthorization(RawSocket.request("GET", "/api/v1/me/events;x=%ZZ"), withToken));
+
+            assertThat(response.status()).isEqualTo(500);
+            assertThat(response.body()).as("본문 바이트").isEmpty();
+            assertThat(errorAndWarnLoggers(capture, response.header("X-Request-Id")))
+                    .as("이 요청의 ERROR·WARN 로그를 남긴 로거")
+                    .containsExactly("ERROR " + REQUEST_ID_FILTER);
+        }
+    }
+
+    @ParameterizedTest(name = "토큰 있음={0}")
+    @ValueSource(booleans = {false, true})
+    void 같은_주소의_TRACE는_405이고_본문이_없으며_ERROR_WARN_로그가_없다(boolean withToken) throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response = RawSocket.send(
+                    port, withAuthorization(RawSocket.request("TRACE", "/api/v1/me/events;x=%ZZ"), withToken));
+
+            assertThat(response.status()).isEqualTo(405);
+            assertThat(response.body()).as("본문 바이트").isEmpty();
+            assertThat(errorAndWarnLoggers(capture, response.header("X-Request-Id")))
+                    .as("이 요청의 ERROR·WARN 로그를 남긴 로거")
+                    .isEmpty();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"GET, 500", "TRACE, 405"})
+    void 앞_조각에_잘못된_경로_매개변수가_든_주소도_원래_상태이고_본문이_없다(String method, int expectedStatus) throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response = RawSocket.send(port, RawSocket.request(method, "/api/v1/me;x=%ZZ/events"));
+
+            assertThat(response.status()).isEqualTo(expectedStatus);
+            assertThat(response.body()).as("본문 바이트").isEmpty();
+            assertThat(errorAndWarnLoggers(capture, response.header("X-Request-Id")))
+                    .as("이 요청의 ERROR·WARN 로그를 남긴 로거")
+                    .hasSize("GET".equals(method) ? 1 : 0)
+                    .allMatch(logger -> logger.endsWith(REQUEST_ID_FILTER));
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1} 원래 {2}, 주입 {3}")
+    @CsvSource({
+        "TRACE, /api/v1/me/events, 405, send-error",
+        "TRACE, /api/v1/me/events, 405, set-status",
+        "GET, /test/nsu217/pre-authentication-failure, 500, send-error",
+        "GET, /test/nsu217/pre-authentication-failure, 500, set-status"
+    })
+    void 오류_응답을_만들다_상태를_바꾸려_해도_최종_상태는_원래_상태이고_본문이_없다(String method, String path, int originalStatus, String injection)
+            throws IOException {
+        RawSocket.Response response =
+                RawSocket.send(port, RawSocket.request(method, path).header(FAILURE_INJECTION_HEADER, injection));
+
+        assertThat(response.status()).isEqualTo(originalStatus);
+        assertThat(response.body()).as("본문 바이트").isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} {1} 원래 {2}")
+    @CsvSource({"TRACE, /api/v1/me/events, 405, false", "GET, /test/nsu217/pre-authentication-failure, 500, true"})
+    void 오류_응답을_만들다_예외가_나도_최종_상태는_원래_상태이고_본문이_없으며_필터가_ERROR를_한_번_남긴다(
+            String method, String path, int originalStatus, boolean originalExceptionLogged) throws IOException {
+        try (LogCapture capture = LogCapture.start(environment)) {
+            RawSocket.Response response =
+                    RawSocket.send(port, RawSocket.request(method, path).header(FAILURE_INJECTION_HEADER, "throw"));
+
+            assertThat(response.status()).isEqualTo(originalStatus);
+            assertThat(response.body()).as("본문 바이트").isEmpty();
+            List<String> expectedLoggers = originalExceptionLogged
+                    ? List.of("ERROR " + REQUEST_ID_FILTER, "ERROR " + ERROR_DISPATCH_STATUS_FILTER)
+                    : List.of("ERROR " + ERROR_DISPATCH_STATUS_FILTER);
+            assertThat(errorAndWarnLoggers(capture, response.header("X-Request-Id")))
+                    .as("이 요청의 ERROR·WARN 로그를 남긴 로거(최초 예외의 기록은 지우지 않는다)")
+                    .containsExactlyInAnyOrderElementsOf(expectedLoggers);
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @CsvSource({"TRACE, /api/v1/me/events, 405", "GET, /test/nsu217/pre-authentication-failure, 500"})
+    void Accept의_C1_제어_문자로_오류_응답_만들기가_거절돼도_원래_상태이고_본문이_없다(String method, String path, int originalStatus)
+            throws IOException {
+        RawSocket.Response response =
+                RawSocket.send(port, RawSocket.request(method, path).header("Accept", "application/json\u0085x"));
+
+        assertThat(response.status()).isEqualTo(originalStatus);
+        assertThat(response.body()).as("본문 바이트").isEmpty();
+    }
+
+    @Test
+    void 토큰_없이_보호_경로는_AUTHENTICATION_REQUIRED_401이다() throws IOException {
+        RawSocket.Response response = RawSocket.send(port, RawSocket.request("GET", "/api/v1/me/events"));
+
+        assertThat(response.status()).isEqualTo(401);
+        JsonNode body = JSON.readTree(response.bodyText());
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message");
+        assertThat(body.get("code").asString()).isEqualTo("AUTHENTICATION_REQUIRED");
+    }
+
+    @Test
+    void 토큰_없이_없는_경로도_401이다() throws IOException {
+        RawSocket.Response response = RawSocket.send(port, RawSocket.request("GET", "/api/v1/nope"));
+
+        assertThat(response.status()).isEqualTo(401);
+    }
+
+    @Test
+    void 토큰_없이_error를_직접_부르면_401이다() throws IOException {
+        RawSocket.Response response = RawSocket.send(port, RawSocket.request("GET", "/error"));
+
+        assertThat(response.status()).isEqualTo(401);
+    }
+
+    @Test
+    void 인증_뒤_컨트롤러의_sendError는_실제_상태_418이다() throws IOException {
+        RawSocket.Response response = RawSocket.send(
+                port,
+                RawSocket.request("GET", SEND_ERROR_AFTER_AUTHENTICATION).header("Authorization", bearer(partner)));
+
+        assertThat(response.status()).isEqualTo(418);
+    }
+
+    @Test
+    void 토큰_없이_보호_경로의_컨트롤러_sendError는_401이다() throws IOException {
+        RawSocket.Response response = RawSocket.send(port, RawSocket.request("GET", SEND_ERROR_AFTER_AUTHENTICATION));
+
+        assertThat(response.status()).isEqualTo(401);
+    }
+
+    @Test
+    void 잘못된_토큰은_AUTHENTICATION_REQUIRED_401이다() throws IOException {
+        RawSocket.Response response = RawSocket.send(
+                port, RawSocket.request("GET", "/api/v1/me/events").header("Authorization", "Bearer not-a-token"));
+
+        assertThat(response.status()).isEqualTo(401);
+        JsonNode body = JSON.readTree(response.bodyText());
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("code", "message");
+    }
+
+    /** ADR Decision 5: ERROR 디스패치를 익명에게 열어도 되는 전제. 하나라도 바뀌면 이 ADR로 다시 판단한다. */
+    @Test
+    void Tomcat_오류_페이지는_error_하나이고_처리기는_Boot_BasicErrorController다() {
+        TomcatWebServer webServer =
+                (TomcatWebServer) ((ServletWebServerApplicationContext) applicationContext).getWebServer();
+        Context tomcatContext = (Context) webServer.getTomcat().getHost().findChildren()[0];
+
+        assertThat(tomcatContext.findErrorPages())
+                .as("Tomcat 컨텍스트에 등록된 오류 페이지")
+                .singleElement()
+                .satisfies(errorPage -> {
+                    assertThat(errorPage.getLocation()).isEqualTo("/error");
+                    assertThat(errorPage.getErrorCode()).as("상태별 페이지가 아니다").isZero();
+                    assertThat(errorPage.getExceptionType()).as("예외별 페이지가 아니다").isNull();
+                });
+        assertThat(applicationContext.getBeansOfType(ErrorController.class).values())
+                .as("ErrorController 빈")
+                .singleElement()
+                .isInstanceOf(BasicErrorController.class);
+    }
+
+    /** 요청 ID가 같은 줄 가운데 WARN 이상인 줄의 "레벨 로거 이름". */
+    private static List<String> errorAndWarnLoggers(LogCapture capture, String requestId) {
+        return capture.lines().stream()
+                .map(JSON::readTree)
+                .filter(line -> requestId.equals(line.path("requestId").asString()))
+                .filter(line ->
+                        List.of("ERROR", "WARN").contains(line.path("level").asString()))
+                .map(line -> line.get("level").asString() + " "
+                        + line.get("logger_name").asString())
+                .toList();
+    }
+
+    private static int completionStatus(String line) {
+        Matcher matcher = COMPLETION_STATUS.matcher(line);
+        assertThat(matcher.find()).as("완료 줄 형식: " + line).isTrue();
+        return Integer.parseInt(matcher.group(1));
+    }
+
     private RawSocket.Request withAuthorization(RawSocket.Request request, boolean withToken) {
         return withToken ? request.header("Authorization", bearer(partner)) : request;
     }
 
-    /** Security 앞에서 예외를 던지는 테스트용 필터. 인증 전 필터의 예외를 재현한다. */
+    /** 인증 뒤에 sendError(418)로 끝나는 테스트용 컨트롤러. */
+    @RestController
+    static class SendErrorController {
+
+        @GetMapping(SEND_ERROR_AFTER_AUTHENTICATION)
+        void sendError(HttpServletResponse response) throws IOException {
+            response.sendError(418);
+        }
+    }
+
+    /** 테스트용 필터 둘: Security 앞에서 예외를 던지는 필터(인증 전 필터의 예외 재현)와 ERROR 디스패치의 실패 주입 필터. */
     @TestConfiguration(proxyBeanMethods = false)
     static class PreAuthenticationProbeConfig {
+
+        /** ErrorDispatchStatusFilter 뒤에서 오류 응답을 만들다 상태를 바꾸려는 시도를 흉내 낸다. */
+        @Bean
+        FilterRegistrationBean<Filter> errorResponseFailureInjectionFilter() {
+            Filter filter = (request, response, chain) -> {
+                String injection = ((HttpServletRequest) request).getHeader(FAILURE_INJECTION_HEADER);
+                HttpServletResponse httpResponse = (HttpServletResponse) response;
+                if ("send-error".equals(injection)) {
+                    httpResponse.sendError(HttpServletResponse.SC_BAD_REQUEST);
+                } else if ("set-status".equals(injection)) {
+                    httpResponse.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                } else if ("throw".equals(injection)) {
+                    throw new IllegalStateException("오류 응답 실패 " + FAILURE_MARKER);
+                } else {
+                    chain.doFilter(request, response);
+                }
+            };
+            FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(filter);
+            registration.setDispatcherTypes(DispatcherType.ERROR);
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+            return registration;
+        }
 
         @Bean
         FilterRegistrationBean<OncePerRequestFilter> preAuthenticationFailureFilter() {
@@ -91,7 +402,7 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
                 protected void doFilterInternal(
                         HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                         throws ServletException, IOException {
-                    throw new IllegalStateException("인증 전 필터 오류");
+                    throw new IllegalStateException("인증 전 필터 오류 " + FAILURE_MARKER);
                 }
             };
             FilterRegistrationBean<OncePerRequestFilter> registration = new FilterRegistrationBean<>(filter);
