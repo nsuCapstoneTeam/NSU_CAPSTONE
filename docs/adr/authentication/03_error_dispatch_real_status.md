@@ -41,7 +41,7 @@
 6. 외부 데이터·서비스를 쓰지 않으므로 `public-api-scout`은 해당 없다.
 7. **`ERROR` 디스패치의 최종 상태는 원래 상태다.**
    - 장치: `ERROR` 디스패치에서만 도는 앱 필터 하나를 `RequestIdFilter` 다음, 보안 필터 앞에 둔다. 원래 상태는 `jakarta.servlet.error.status_code`이고, 없으면 `500`이다.
-   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`와 모든 `sendError`는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 빠져나온 예외는 응답이 아직 커밋되지 않았을 때만 이 필터가 삼키고 ERROR로 한 번 남긴다. 연결 끊김 예외는 ERROR로 남기지 않는다(`RequestIdFilter`와 같은 기준). 응답이 이미 커밋됐으면 상태를 바꿀 수 없으므로 예외를 다시 던진다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
+   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`, 모든 `sendError`와 `sendRedirect`(Servlet 6.1의 네 오버로드)는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 빠져나온 예외는 응답이 아직 커밋되지 않았을 때만 이 필터가 삼키고 ERROR로 한 번 남긴다. 연결 끊김 예외는 ERROR로 남기지 않는다(`RequestIdFilter`와 같은 기준). 응답이 이미 커밋됐으면 상태를 바꿀 수 없으므로 예외를 다시 던진다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
    - 알려진 원인의 미리 확인: 원래 요청 주소 전체(`UrlPathHelper.rawPathInstance.getOriginatingRequestUri`)를 Spring MVC가 본문을 쓸 때 쓰는 디코더(`UrlPathHelper.defaultInstance.decodeRequestString`)로 디코딩해 본다. 실패하면 뒤 체인을 부르지 않고 원래 상태만 쓴다(본문 없음). 상태 고정만으로도 상태는 지켜지지만, 그때는 `GlobalExceptionHandler`의 ERROR, `ExceptionHandlerExceptionResolver`의 WARN, 이 필터의 ERROR가 더 남는다(측정). 클라이언트가 마음대로 만들 수 있는 입력이라 미리 막는다.
    - 측정한 원인 두 가지(오류 응답을 만들며 원래 요청 값을 다시 해석하다 실패):
      - 주소 디코딩: Spring MVC 7.0.9는 메시지 변환기로 본문을 쓰기 직전(`AbstractMessageConverterMethodProcessor#addContentDispositionHeader`)에 원래 주소의 마지막 경로 조각을 다시 디코딩한다. `;x=%ZZ`가 있으면 `IllegalArgumentException`이 나고 `GlobalExceptionHandler`도 같은 이유로 실패한다. 필터가 없으면 `TRACE /api/v1/me/events;x=%ZZ`가 `405` 대신 `500`이고, ERROR 두 줄과 WARN 한 줄이 더 남는다.
@@ -191,7 +191,7 @@ Decision 1만 적용하면 `ERROR` 디스패치가 오류 응답을 만들며 �
 - **요청 한도와 상관없다.** `/error`는 앱 컨트롤러가 아니라 계정별 요청 한도 대상이 아니다([user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 테스트 기준 1·3). 익명 요청에는 계정이 없다.
 - **업무 API의 인가는 그대로다.** 열리는 것은 오류 응답을 그리는 경로 하나다(`SEC-118` Backend Authorization).
 - **새로 수집·저장하는 정보가 없다**(`SEC-120` 개인정보 최소화). 완료 줄은 경로 대신 패턴(`/error`)을 남긴다. 본문의 `path`는 요청자가 보낸 주소를 그 요청자에게 돌려준 값이다.
-- **보안 헤더는 이 결정 전과 같다.** 이 응답들에는 `X-Content-Type-Options`·`X-Frame-Options`·`Cache-Control`이 지금도 없고 고친 뒤에도 없다. 회귀가 아니다("남은 일").
+- **보안 헤더는 이 결정 전과 같다.** 원래 처리(`REQUEST` 디스패치)에서 보안 필터가 헤더를 쓰지 않은 응답(방화벽 거절 등)에는 `X-Content-Type-Options`·`X-Frame-Options`·`Cache-Control`이 지금도 없고 고친 뒤에도 없다. 원래 처리에서 이미 쓴 헤더는 오류 응답에도 남는다. 회귀가 아니다("남은 일").
 
 ### 사용자 경험
 
@@ -222,7 +222,7 @@ Decision 1만 적용하면 `ERROR` 디스패치가 오류 응답을 만들며 �
 - 로그인한 사용자가 `/error`를 직접 부르면 `500`이고 본문의 `status`는 `999`다(지금 동작). 오류 정보 없이 `BasicErrorController`를 부른 결과다. 정상 화면은 부르지 않는다.
 - 경로 매개변수의 잘못된 퍼센트 인코딩(`;x=%ZZ`)은 Spring의 경로 해석(`ServletRequestPathFilter`)이 예외를 던져 `500`과 ERROR 로그가 된다(이 결정 전에도 `REQUEST` 디스패치는 같았다). 클라이언트 입력 오류라 `400`이 맞다.
 - OAuth 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리는 Spring Security가 `500`과 ERROR 로그로 끝낸다(이 결정 전에도 같았다). 클라이언트 입력 오류라 `400`이 맞다.
-- 서블릿 오류 처리로 나간 응답에는 보안 헤더(`X-Content-Type-Options`, `X-Frame-Options`, `Cache-Control`)가 없다. `ERROR` 디스패치에서는 헤더를 붙이는 보안 필터가 돌지 않고, 방화벽 거절은 보안 필터보다 먼저다. 이 결정 전에도 없었다.
+- 원래 처리(`REQUEST` 디스패치)에서 보안 필터가 보안 헤더(`X-Content-Type-Options`, `X-Frame-Options`, `Cache-Control`)를 쓰지 않은 응답은 서블릿 오류 처리 뒤에도 그 헤더가 없다. 방화벽 거절이 그렇다(보안 필터보다 먼저 끝난다). `ERROR` 디스패치에서는 헤더를 붙이는 보안 필터가 돌지 않기 때문이다. 원래 처리에서 보안 필터가 이미 헤더를 쓴 응답(예: 인증 뒤 컨트롤러의 `sendError(418)`)은 Tomcat이 오류 페이지로 넘어갈 때 그 헤더를 유지한다. 이 결정 전에도 같았다.
 
 ## Rejected Alternatives
 
@@ -262,7 +262,7 @@ Decision 1만 적용하면 `ERROR` 디스패치가 오류 응답을 만들며 �
 17. 같은 주소의 `TRACE`는 `405`이고 본문이 0바이트이며 ERROR·WARN 로그가 없다.
 18. 앞 조각에 잘못된 경로 매개변수가 든 주소(`/api/v1/me;x=%ZZ/events`)도 `GET`은 `500`, `TRACE`는 `405`이고 둘 다 본문이 0바이트이며 17과 같이 추가 로그가 없다. 마지막 조각만 디코딩해 보는 구현은 이 본문 단언에서 실패한다(그때 MVC가 본문을 쓴다. 측정).
 19. OAuth를 켠 실제 서버에서 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리는 `500`(Spring Security가 정한 상태), callback은 `400`이다.
-20. 상태 고정 장치: `ERROR` 디스패치에서 Decision 7 필터 뒤에 실패를 일부러 넣는 테스트용 필터를 둔다. 그 필터가 `sendError(400)`을 부르거나 예외를 던져도, 원래 상태가 `405`(`TRACE`)·`500`(인증 전 필터 예외)인 요청의 최종 상태는 원래 값이고 본문이 0바이트다. 예외를 던진 경우 그 요청 ID의 ERROR 로그는 원래 상태별로 다르다. `405`(`TRACE`) 사례는 Decision 7 필터의 한 줄이다. `500`(인증 전 필터 예외) 사례는 `RequestIdFilter`의 한 줄(최초 예외)과 Decision 7 필터의 한 줄(주입한 예외)이다. 최초 예외의 기록은 지우지 않는다.
+20. 상태 고정 장치: `ERROR` 디스패치에서 Decision 7 필터 뒤에 실패를 일부러 넣는 테스트용 필터를 둔다. 그 필터가 `sendError(400)`을 부르거나 예외를 던져도, 원래 상태가 `405`(`TRACE`)·`500`(인증 전 필터 예외)인 요청의 최종 상태는 원래 값이고 본문이 0바이트다. 예외를 던진 경우 그 요청 ID의 ERROR 로그는 원래 상태별로 다르다. `405`(`TRACE`) 사례는 Decision 7 필터의 한 줄이다. `500`(인증 전 필터 예외) 사례는 `RequestIdFilter`의 한 줄(최초 예외)과 Decision 7 필터의 한 줄(주입한 예외)이다. 최초 예외의 기록은 지우지 않는다. 주입한 필터가 `sendRedirect`의 네 오버로드 가운데 어느 것을 불러도 최종 상태와 본문은 같다.
 21. 헤더 재거절: `TRACE`에 `Accept` C1 제어 문자를 넣으면 `405`, 인증 전 필터 예외에 넣으면 `500`이고 둘 다 본문이 0바이트다.
 
 - 12·14·15는 지금도 통과하는 장치 테스트다. 14는 변이로 빨간불을 확인한다(예: 오류 페이지를 하나 더 등록).
