@@ -210,6 +210,18 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(issuances()).isEmpty();
     }
 
+    @Test
+    void stillGivesAUrlAfterTheOwnersEventIsCancelledAndStarted() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        mockMvc.perform(put("/api/v1/events/{eventId}/cancellation", eventId).header("Authorization", bearer(partner)))
+                .andExpect(status().isOk());
+        clock.set(Instant.parse("2026-11-06T09:00:00Z"));
+
+        audioUrl(partner, eventId, resultId, musicId).andExpect(status().isOk());
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }
