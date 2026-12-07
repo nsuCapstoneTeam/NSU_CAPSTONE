@@ -391,6 +391,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(capture.lines())
                     .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
                     .hasSize(1);
+            assertNoSignedUrlIn(capture);
             holder.rollback();
         }
         assertThat(issuances()).isEmpty();
@@ -524,6 +525,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(capture.lines())
                     .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
                     .hasSize(1);
+            assertNoSignedUrlIn(capture);
         }
         assertThat(issuances()).isEmpty();
 
@@ -559,6 +561,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(capture.lines())
                     .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
                     .hasSize(1);
+            assertNoSignedUrlIn(capture);
         }
         clock.set(NOW);
         assertThat(issuances()).hasSize(1);
@@ -582,6 +585,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(capture.lines())
                     .filteredOn(line -> line.contains("\"level\":\"ERROR\""))
                     .hasSize(1);
+            assertNoSignedUrlIn(capture);
         } finally {
             ReflectionTestUtils.setField(audioUrls, "presigner", presigner);
         }
@@ -607,6 +611,26 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             jdbcTemplate.execute("DROP FUNCTION test_fail_at_commit() CASCADE");
         }
         assertThat(issuances()).isEmpty();
+    }
+
+    /** 서명한 주소는 그 자체가 열쇠라서 로그에 남기지 않는다. */
+    @Test
+    void neverLogsTheSignedUrl() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            audioUrl(partner, eventId, resultId, musicId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.url").value(containsString("X-Amz-Signature")));
+
+            assertNoSignedUrlIn(capture);
+        }
+    }
+
+    private static void assertNoSignedUrlIn(LogCapture capture) {
+        assertThat(capture.lines()).noneMatch(line -> line.contains("X-Amz-Signature"));
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
