@@ -16,6 +16,8 @@ public record BoardPostResponse(
     private static final DateTimeFormatter INSTANT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx").withZone(Event.ZONE);
 
+    /** 스키마 이름을 따로 둔다. 댓글의 Author와 같은 이름이면 문서에서 한쪽이 다른 쪽을 덮는다. */
+    @Schema(name = "BoardPostAuthor")
     public record Author(
             UserRole role,
             @Schema(types = {"string", "null"}) @Nullable String name) {}

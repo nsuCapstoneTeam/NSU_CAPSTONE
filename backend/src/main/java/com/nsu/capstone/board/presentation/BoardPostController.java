@@ -8,9 +8,13 @@ import com.nsu.capstone.board.presentation.dto.BoardPostRequest;
 import com.nsu.capstone.board.presentation.dto.BoardPostResponse;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -30,6 +34,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@ApiResponse(
+        responseCode = "401",
+        description = "AUTHENTICATION_REQUIRED",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
 @Tag(name = "게시판")
 @RequestMapping("/api/v1/board-posts")
 @RequiredArgsConstructor
@@ -43,6 +51,27 @@ public class BoardPostController {
     @PostMapping
     @UserRequestLimit(RequestBudget.BOARD_POST)
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description = "VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED, IDENTITY_VERIFICATION_REQUIRED, PROFILE_REQUIRED, DEMO_WRITE_NOT_ALLOWED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "BOARD_POST_NOT_FOUND(같은 Idempotency-Key로 만든 글을 이미 지움)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "422",
+            description = "IDEMPOTENCY_KEY_REUSED. 본문의 postId가 먼저 저장한 글의 id다",
+            content = @Content(schema = @Schema(implementation = BoardPostKeyReusedResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "BOARD_POST_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public BoardPostResponse create(
             @AuthenticationPrincipal Jwt jwt,
             @Parameter(required = true) @RequestHeader(value = "Idempotency-Key", required = false)
@@ -56,6 +85,23 @@ public class BoardPostController {
     @DeleteMapping("/{postId}")
     @UserRequestLimit(RequestBudget.BOARD_POST)
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_BOARD_POST_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED, DEMO_WRITE_NOT_ALLOWED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "BOARD_POST_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "BOARD_POST_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String postId) {
         posts.delete(userId(jwt), postId(postId));
     }
