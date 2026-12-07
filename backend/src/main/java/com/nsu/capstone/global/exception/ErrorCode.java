@@ -151,6 +151,7 @@ public enum ErrorCode {
     AI_RECOMMENDATION_STATE_CHANGED(
             "AI_RECOMMENDATION_STATE_CHANGED", HttpStatus.CONFLICT, "다른 곳에서 AI 추천 설정이 바뀌었습니다. 상태를 다시 확인해 주세요."),
     RECOMMENDATION_NOT_FOUND("RECOMMENDATION_NOT_FOUND", HttpStatus.NOT_FOUND, "추천 결과를 찾을 수 없습니다."),
+    RECOMMENDATION_OUTDATED("RECOMMENDATION_OUTDATED", HttpStatus.CONFLICT, "더 최근 추천 결과가 있습니다. 목록을 새로 불러와 주세요."),
     PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 재생할 수 없습니다."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 

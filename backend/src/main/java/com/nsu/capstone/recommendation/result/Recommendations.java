@@ -73,6 +73,7 @@ class Recommendations {
                 .execute(status -> {
                     eventInputs.requireRecommendationResultAccess(eventId, callerId);
                     requireResultOfEvent(recommendationId, eventId);
+                    requireLatestResult(recommendationId, eventId);
                     return requirePlayable(recommendationId, musicId);
                 });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
@@ -85,6 +86,12 @@ class Recommendations {
     private void requireResultOfEvent(UUID recommendationId, UUID eventId) {
         if (!results.exists(recommendationId, eventId)) {
             throw new BusinessException(ErrorCode.RECOMMENDATION_NOT_FOUND);
+        }
+    }
+
+    private void requireLatestResult(UUID recommendationId, UUID eventId) {
+        if (!results.latestId(eventId).equals(Optional.of(recommendationId))) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_OUTDATED);
         }
     }
 

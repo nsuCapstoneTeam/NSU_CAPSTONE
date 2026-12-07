@@ -235,6 +235,25 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(issuances()).isEmpty();
     }
 
+    @Test
+    void playsOnlyTheLatestResultOfTheEvent() throws Exception {
+        UUID musicId = playableSong();
+        turnOnRecommendation(artist);
+        UUID older = savedResult(NOW.minusSeconds(60), musicId);
+        UUID oneOfTwo = savedResult(NOW, musicId);
+        UUID otherOfTwo = savedResult(NOW, musicId);
+        // 만든 시각이 같으면 ID가 큰 쪽이 최신이다. uuid의 대소는 문자열 순서와 같다
+        boolean isOneLarger = oneOfTwo.toString().compareTo(otherOfTwo.toString()) > 0;
+
+        expectError(audioUrl(partner, eventId, older, musicId), 409, "RECOMMENDATION_OUTDATED");
+        expectError(
+                audioUrl(partner, eventId, isOneLarger ? otherOfTwo : oneOfTwo, musicId),
+                409,
+                "RECOMMENDATION_OUTDATED");
+        audioUrl(partner, eventId, isOneLarger ? oneOfTwo : otherOfTwo, musicId).andExpect(status().isOk());
+        assertThat(issuances()).hasSize(1);
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }

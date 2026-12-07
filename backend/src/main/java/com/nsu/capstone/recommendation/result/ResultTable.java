@@ -70,6 +70,14 @@ class ResultTable {
                 .single();
     }
 
+    /** 그 행사의 최신 결과. 만든 시각이 같으면 ID가 큰 쪽이다. */
+    Optional<UUID> latestId(UUID eventId) {
+        return jdbc.sql("""
+                        SELECT id FROM recommendation_results
+                        WHERE event_id = :eventId ORDER BY created_at DESC, id DESC LIMIT 1
+                        """).param("eventId", eventId).query(UUID.class).optional();
+    }
+
     /** 그 결과에 담긴 곡과 저장할 때의 revision. */
     Optional<MusicRevision> findItem(UUID resultId, UUID musicId) {
         return jdbc.sql("""
