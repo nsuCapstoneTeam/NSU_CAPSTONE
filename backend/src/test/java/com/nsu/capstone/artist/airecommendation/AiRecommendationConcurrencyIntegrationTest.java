@@ -11,6 +11,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -21,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** API 13 §5의 동시성 결과를 두 개 이상의 실제 DB 연결로 확인한다. 기다리는 문장은 pg_stat_activity로 확인한다. */
 class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegrationTestBase {
@@ -32,6 +35,12 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
 
     @Autowired
     Environment environment;
+
+    @Autowired
+    AiConsentLocks consentLocks;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -180,6 +189,37 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
         }
 
         assertThat(consentRows(artist)).isZero();
+    }
+
+    /** 재생 주소 발급(ADR recommendation_generation/03 D8)이 곡을 다시 판정하는 동안 끄기는 기다린다. */
+    @Test
+    void aTurnOffWaitsUntilATransactionHoldingTheReadLockEnds() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> reader = holdReadLock(release);
+        Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+        awaitLockWait("pg_advisory_xact_lock(");
+
+        release.countDown();
+
+        reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+    }
+
+    /** release를 셀 때까지 lockForRead를 부른 트랜잭션을 열어 둔다. pg_stat_activity를 보는 쪽은 트랜잭션 밖이어야 한다. */
+    private Future<?> holdReadLock(CountDownLatch release) throws InterruptedException {
+        CountDownLatch locked = new CountDownLatch(1);
+        Future<?> reader =
+                executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    consentLocks.lockForRead(artist.getId());
+                    locked.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }));
+        assertThat(locked.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        return reader;
     }
 
     private String lockSetting() {
