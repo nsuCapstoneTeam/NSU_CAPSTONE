@@ -60,6 +60,16 @@ class ResultTable {
                 .singleRow();
     }
 
+    /** 그 행사의 결과인지. */
+    boolean exists(UUID resultId, UUID eventId) {
+        return jdbc.sql(
+                        "SELECT EXISTS (SELECT 1 FROM recommendation_results WHERE id = :resultId AND event_id = :eventId)")
+                .param("resultId", resultId)
+                .param("eventId", eventId)
+                .query(Boolean.class)
+                .single();
+    }
+
     /** 그 결과에 담긴 곡과 저장할 때의 revision. */
     Optional<MusicRevision> findItem(UUID resultId, UUID musicId) {
         return jdbc.sql("""

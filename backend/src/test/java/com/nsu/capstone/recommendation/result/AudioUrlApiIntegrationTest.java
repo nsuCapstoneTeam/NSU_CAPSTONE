@@ -222,6 +222,19 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         audioUrl(partner, eventId, resultId, musicId).andExpect(status().isOk());
     }
 
+    @Test
+    void knowsOnlyTheResultsOfThisEvent() throws Exception {
+        UUID musicId = playableSong();
+        turnOnRecommendation(artist);
+        String thisEvent = eventId;
+        eventId = registeredId(validBody());
+        UUID resultOfAnotherEvent = savedResult(NOW, musicId);
+
+        expectError(audioUrl(partner, thisEvent, UUID.randomUUID(), musicId), 404, "RECOMMENDATION_NOT_FOUND");
+        expectError(audioUrl(partner, thisEvent, resultOfAnotherEvent, musicId), 404, "RECOMMENDATION_NOT_FOUND");
+        assertThat(issuances()).isEmpty();
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }

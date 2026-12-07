@@ -72,6 +72,7 @@ class Recommendations {
         PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)
                 .execute(status -> {
                     eventInputs.requireRecommendationResultAccess(eventId, callerId);
+                    requireResultOfEvent(recommendationId, eventId);
                     return requirePlayable(recommendationId, musicId);
                 });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
@@ -79,6 +80,12 @@ class Recommendations {
                 .executeWithoutResult(status ->
                         issuances.insertEventRecommendation(callerId, recommendationId, playable.current(), url));
         return new IssuedAudioUrl(url, playable.availability());
+    }
+
+    private void requireResultOfEvent(UUID recommendationId, UUID eventId) {
+        if (!results.exists(recommendationId, eventId)) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_NOT_FOUND);
+        }
     }
 
     private PlayableAudio requirePlayable(UUID recommendationId, UUID musicId) {
