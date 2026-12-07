@@ -70,16 +70,17 @@ class MusicTable {
     }
 
     /** 이 아티스트의 곡 목록(04 §1.2). 두 목록이 같은 시점이도록 문장 하나로 읽는다. */
-    MusicListView findOwnList(UUID artistId, Duration period) {
+    MusicListView findOwnList(UUID artistId, Duration period, int deletedLimit) {
         List<MusicView> items = new ArrayList<>();
         List<MusicListView.DeletedSong> deletedItems = new ArrayList<>();
+        // shortcut: 그 아티스트의 FAILED revision을 모두 훑는다, 자동 삭제를 켤 때(music_upload/05 §12) 다시 본다
         jdbc.sql("""
                         SELECT 'ITEM' AS list, s.*, NULL AS deleted_reason, NULL AS deleted_at
                         FROM (
                         """ + SELECT_SONG + """
                         WHERE m.artist_id = :artistId AND m.deleted_at IS NULL) s
                         UNION ALL
-                        SELECT 'DELETED', m.id, m.title, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                        (SELECT 'DELETED', m.id, m.title, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                             m.deleted_reason, m.deleted_at
                         FROM music_audio_revisions r
                         -- 거절한 revision은 삭제하며 올린 번호의 바로 앞이다
@@ -87,10 +88,13 @@ class MusicTable {
                         WHERE r.artist_id = :artistId AND r.processing_status = 'FAILED'
                             AND m.artist_id = :artistId AND m.deleted_reason = 'AI_INPUT_REJECTED'
                             AND m.deleted_at > now() - CAST(:period AS interval)
+                        ORDER BY m.deleted_at DESC, m.id DESC
+                        LIMIT :deletedLimit)
                         ORDER BY list, deleted_at DESC, created_at DESC, id DESC
                         """)
                 .param("artistId", artistId)
                 .param("period", period.toMillis() + " milliseconds")
+                .param("deletedLimit", deletedLimit)
                 .query(rs -> {
                     if (rs.getString("list").equals("ITEM")) {
                         items.add(view(rs));

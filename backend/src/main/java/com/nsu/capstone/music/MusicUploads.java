@@ -20,6 +20,9 @@ import org.springframework.dao.DuplicateKeyException;
 @RequiredArgsConstructor
 class MusicUploads {
 
+    /** 목록의 {@code deletedItems} 상한(04 §1.2) */
+    private static final int DELETED_ITEMS_LIMIT = 20;
+
     private final IdentityVerifications identities;
 
     private final UploadForm.Rules rules;
@@ -47,7 +50,7 @@ class MusicUploads {
     private final Duration rejectionPeriod;
 
     MusicListView list(UUID artistId) {
-        return table.findOwnList(artistId, rejectionPeriod);
+        return table.findOwnList(artistId, rejectionPeriod, DELETED_ITEMS_LIMIT);
     }
 
     MusicView upload(UUID artistId, FormParts parts) {

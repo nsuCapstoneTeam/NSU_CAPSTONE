@@ -157,6 +157,24 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
         upload(artist, otherSong);
     }
 
+    @Test
+    void 지운_곡이_21개면_최근_20개만_보이고_빠진_곡의_파일도_다시_올릴_수_없다() throws Exception {
+        String oldest = upload(artist, SONG).path("musicId").asString();
+        rejections.reject(UUID.fromString(oldest), 1);
+        deletedAt(UUID.fromString(oldest), OffsetDateTime.now().minusHours(1));
+        for (int number = 1; number <= 20; number++) {
+            rejections.reject(insertSong(artist, number, "2026-10-17T00:00:00Z"), 1);
+        }
+
+        assertThat(listBody(artist).path("deletedItems").values())
+                .hasSize(20)
+                .extracting(item -> item.path("musicId").asString())
+                .doesNotContain(oldest);
+        HttpResponse<String> blocked = MusicRequests.upload(port, bearer(artist), validUpload(SONG));
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(blocked.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
+    }
+
     /** 지운 시각만 옮긴다. 거절 기간은 DB의 now()로 판정한다. */
     private void deletedAt(UUID musicId, OffsetDateTime time) {
         jdbcTemplate.update("UPDATE music SET deleted_at = ? WHERE id = ?", time, musicId);
