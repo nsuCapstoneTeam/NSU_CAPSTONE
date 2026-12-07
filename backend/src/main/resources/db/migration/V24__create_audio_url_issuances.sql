@@ -27,3 +27,27 @@ CREATE TABLE audio_url_issuances (
 CREATE INDEX idx_audio_url_issuances_user ON audio_url_issuances (user_id, issued_at);
 -- 곡별 조회(권리 신고 대응 때 그 곡의 주소를 받은 회원 찾기). 곡은 소프트 삭제라 FK 검사에는 쓰이지 않는다
 CREATE INDEX idx_audio_url_issuances_music ON audio_url_issuances (music_id, issued_at);
+
+-- 탈퇴하면 그 회원의 재생 기록을 같은 트랜잭션에서 지운다(D9, V11 선례). 앱 버전과 탈퇴 경로에 관계없이 걸린다.
+-- 표는 트리거가 걸린 users와 같은 스키마에서 찾고, 함수의 search_path를 고정한다(V11과 같은 이유).
+CREATE FUNCTION delete_audio_url_issuances_on_withdrawal() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    -- REPEATABLE READ 이상이면 기록 쪽(tx2)이 방금 커밋한 행을 이 DELETE가 보지 못해 남길 수 있다. 그런 탈퇴는 롤백한다.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION '탈퇴 처리는 READ COMMITTED 트랜잭션에서 해야 한다: %',
+            current_setting('transaction_isolation');
+    END IF;
+    EXECUTE format('DELETE FROM %I.audio_url_issuances WHERE user_id = $1', TG_TABLE_SCHEMA)
+        USING NEW.id;
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER trg_users_withdrawal_delete_audio_url_issuances
+    AFTER UPDATE OF status ON users
+    FOR EACH ROW
+    WHEN (NEW.status = 'WITHDRAWN')
+    EXECUTE FUNCTION delete_audio_url_issuances_on_withdrawal();

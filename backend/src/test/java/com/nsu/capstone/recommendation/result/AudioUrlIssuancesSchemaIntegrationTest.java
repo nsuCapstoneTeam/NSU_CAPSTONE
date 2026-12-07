@@ -6,11 +6,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /** 재생 기록 표 {@code audio_url_issuances}의 칸과 제약(M1)과 탈퇴 트리거(W1)(ADR recommendation_generation/03 D7·D9). */
@@ -19,6 +25,9 @@ class AudioUrlIssuancesSchemaIntegrationTest extends EventIntegrationTestBase {
     private static final OffsetDateTime ISSUED_AT = OffsetDateTime.parse("2026-12-07T10:00:00+09:00");
 
     private static final OffsetDateTime EXPIRES_AT = ISSUED_AT.plusMinutes(10);
+
+    @Autowired
+    DataSource dataSource;
 
     private SongRows songs;
 
@@ -102,6 +111,60 @@ class AudioUrlIssuancesSchemaIntegrationTest extends EventIntegrationTestBase {
         assertThatThrownBy(() -> insert("EVENT_RECOMMENDATION", resultId, otherSong, 1, ISSUED_AT, EXPIRES_AT))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_audio_url_issuances_result_item");
+    }
+
+    @Test
+    void 회원이_탈퇴하면_그_회원의_기록만_지워진다() {
+        User other = newUser(UserRole.ARTIST, "other-artist@example.com");
+        insert("EVENT_RECOMMENDATION", resultId, musicId, 1, ISSUED_AT, EXPIRES_AT);
+        insertFor(other, ISSUED_AT, EXPIRES_AT);
+
+        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", partner.getId());
+
+        assertThat(countFor(partner)).isZero();
+        assertThat(countFor(other)).isEqualTo(1);
+    }
+
+    @Test
+    void READ_COMMITTED가_아닌_트랜잭션의_탈퇴는_예외이고_기록이_남는다() throws Exception {
+        insert("EVENT_RECOMMENDATION", resultId, musicId, 1, ISSUED_AT, EXPIRES_AT);
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            // V11의 같은 검사가 먼저 걸리지 않도록 이 트랜잭션 안에서만 끈다(롤백하면 되돌아간다)
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_artist_profile");
+            }
+            try (PreparedStatement update = connection.prepareStatement("UPDATE users SET status = ? WHERE id = ?")) {
+                update.setString(1, "WITHDRAWN");
+                update.setObject(2, partner.getId());
+                assertThatThrownBy(update::executeUpdate)
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("READ COMMITTED");
+            } finally {
+                connection.rollback();
+                connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+                connection.setAutoCommit(true);
+            }
+        }
+
+        assertThat(countFor(partner)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM users WHERE id = ?", String.class, partner.getId()))
+                .isEqualTo("ACTIVE");
+    }
+
+    private void insertFor(User user, OffsetDateTime issuedAt, OffsetDateTime expiresAt) {
+        jdbcTemplate.update("""
+                INSERT INTO audio_url_issuances
+                    (id, source, user_id, recommendation_result_id, music_id, audio_revision, issued_at, expires_at)
+                VALUES (?, 'EVENT_RECOMMENDATION', ?, ?, ?, 1, ?, ?)
+                """, uuidV7Generator.generate(), user.getId(), resultId, musicId, issuedAt, expiresAt);
+    }
+
+    private long countFor(User user) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM audio_url_issuances WHERE user_id = ?", Long.class, user.getId());
     }
 
     private int insert(
