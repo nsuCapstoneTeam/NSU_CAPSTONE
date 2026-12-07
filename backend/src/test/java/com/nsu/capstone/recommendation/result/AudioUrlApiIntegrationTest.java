@@ -128,6 +128,22 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                         .containsEntry("lives_ten_minutes", true));
     }
 
+    @Test
+    void signsTheCurrentRevisionAndSaysTheMusicWasRevised() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        jdbcTemplate.update(
+                "UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", musicId);
+        songs.revision(musicId, 2, "ACTIVE");
+        turnOnRecommendation(artist);
+
+        audioUrl(partner, eventId, resultId, musicId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("MUSIC_REVISED"))
+                .andExpect(jsonPath("$.url").value(containsString(objectKey(musicId, 2))));
+        assertThat(issuances()).singleElement().satisfies(row -> assertThat(row).containsEntry("audio_revision", 2L));
+    }
+
     private ResultActions audioUrl(User caller, Object event, Object resultId, Object musicId) throws Exception {
         return mockMvc.perform(get(
                         "/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url",
