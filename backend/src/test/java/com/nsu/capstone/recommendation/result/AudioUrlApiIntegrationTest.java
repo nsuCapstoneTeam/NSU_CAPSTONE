@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -42,6 +44,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -51,6 +54,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -59,11 +63,15 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 /**
  * 행사 추천 곡의 재생 주소(02 §2.5, ADR recommendation_generation/03). 서명은 로컬 계산이라 S3 없이 시험용 자격 증명으로
@@ -554,6 +562,30 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         }
         clock.set(NOW);
         assertThat(issuances()).hasSize(1);
+    }
+
+    /** 서명하지 못하면 기록하지 않는다. */
+    @Test
+    void answersUnavailableWhenSigningFails() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        S3Presigner withoutCredentials = mock(S3Presigner.class);
+        when(withoutCredentials.presignGetObject(ArgumentMatchers.<Consumer<GetObjectPresignRequest.Builder>>any()))
+                .thenThrow(SdkClientException.create("자격 증명을 찾지 못했다"));
+        Object presigner = ReflectionTestUtils.getField(audioUrls, "presigner");
+        ReflectionTestUtils.setField(audioUrls, "presigner", withoutCredentials);
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
+
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"level\":\"ERROR\""))
+                    .hasSize(1);
+        } finally {
+            ReflectionTestUtils.setField(audioUrls, "presigner", presigner);
+        }
+        assertThat(issuances()).isEmpty();
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
