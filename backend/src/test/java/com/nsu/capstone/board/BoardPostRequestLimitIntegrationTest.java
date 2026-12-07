@@ -50,6 +50,16 @@ class BoardPostRequestLimitIntegrationTest extends BoardPostIntegrationTestBase 
     }
 
     @Test
+    void 없는_글의_삭제_404도_1회를_쓴다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        for (int i = 0; i < 5; i++) {
+            deleteBoard(writer, UUID.randomUUID().toString()).andExpect(status().isNotFound());
+        }
+
+        expectTooManyRequests(deleteBoard(writer, UUID.randomUUID().toString()));
+    }
+
+    @Test
     void 깨진_JSON은_한도를_쓰지_않고_키_오류와_본문_검증_400과_자격_403도_1회를_쓴다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         for (int i = 0; i < 8; i++) {
