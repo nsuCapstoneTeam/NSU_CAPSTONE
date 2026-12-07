@@ -69,7 +69,7 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static final Pattern COMPLETION_STATUS = Pattern.compile("요청 처리 완료: \\S+ \\S+ -> (\\d{3}) ");
+    private static final Pattern COMPLETION_LINE = Pattern.compile("요청 처리 완료: \\S+ (\\S+) -> (\\d{3}) ");
 
     @LocalServerPort
     int port;
@@ -151,28 +151,40 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
         assertThat(response.bodyText()).doesNotContain("nsu217-path-marker");
     }
 
-    @ParameterizedTest(name = "{0} {1} -> {2}")
+    @ParameterizedTest(name = "{0} {1} Authorization={2} -> {3}")
     @CsvSource({
-        "GET, /api/v1/me/events;x=1, 400",
-        "FOO, /api/v1/me/events, 400",
-        "TRACE, /api/v1/me/events, 405",
-        "GET, /test/nsu217/pre-authentication-failure, 500"
+        "GET, /api/v1/me/events;x=1, none, 400, true",
+        "GET, /api/v1/me/events;x=1, valid, 400, true",
+        "FOO, /api/v1/me/events, none, 400, true",
+        "GET, /api/v1/me/events, c1, 400, true",
+        "GET, /test/nsu217/pre-authentication-failure, none, 500, true",
+        "TRACE, /api/v1/me/events, none, 405, false"
     })
-    void ERROR_디스패치_완료_줄의_상태는_최종_응답_상태와_같다(String method, String path, int expectedStatus) throws IOException {
+    void 디스패치마다_완료_줄이_하나씩_남고_상태가_최종_응답_상태와_같다(
+            String method, String path, String authorization, int expectedStatus, boolean passesRequestDispatch)
+            throws IOException {
+        RawSocket.Request request = RawSocket.request(method, path);
+        if ("valid".equals(authorization)) {
+            request = request.header("Authorization", bearer(partner));
+        } else if ("c1".equals(authorization)) {
+            request = request.header("Authorization", "Bearer x\u0085");
+        }
         try (LogCapture capture = LogCapture.start(environment)) {
-            RawSocket.Response response = RawSocket.send(port, RawSocket.request(method, path));
+            RawSocket.Response response = RawSocket.send(port, request);
             String requestId = response.header("X-Request-Id");
 
-            List<Integer> completionStatuses = capture.lines().stream()
+            List<String> completionLines = capture.lines().stream()
                     .filter(line -> line.contains(requestId) && line.contains("요청 처리 완료"))
-                    .map(ErrorDispatchStatusTomcatIntegrationTest::completionStatus)
+                    .map(ErrorDispatchStatusTomcatIntegrationTest::completionPathAndStatus)
                     .toList();
+            String errorDispatchLine = "/error -> " + expectedStatus;
             assertThat(response.status()).as("응답 상태").isEqualTo(expectedStatus);
-            assertThat(completionStatuses)
-                    .as("마지막 완료 줄이 ERROR 디스패치 줄이다")
-                    .isNotEmpty()
-                    .last()
-                    .isEqualTo(expectedStatus);
+            assertThat(completionLines)
+                    .as("이 요청의 완료 줄(REQUEST 디스패치, ERROR 디스패치 순)")
+                    .containsExactlyElementsOf(
+                            passesRequestDispatch
+                                    ? List.of("UNMATCHED -> " + expectedStatus, errorDispatchLine)
+                                    : List.of(errorDispatchLine));
         }
     }
 
@@ -396,10 +408,10 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
                 .toList();
     }
 
-    private static int completionStatus(String line) {
-        Matcher matcher = COMPLETION_STATUS.matcher(line);
+    private static String completionPathAndStatus(String line) {
+        Matcher matcher = COMPLETION_LINE.matcher(line);
         assertThat(matcher.find()).as("완료 줄 형식: " + line).isTrue();
-        return Integer.parseInt(matcher.group(1));
+        return matcher.group(1) + " -> " + matcher.group(2);
     }
 
     private RawSocket.Request withAuthorization(RawSocket.Request request, boolean withToken) {
