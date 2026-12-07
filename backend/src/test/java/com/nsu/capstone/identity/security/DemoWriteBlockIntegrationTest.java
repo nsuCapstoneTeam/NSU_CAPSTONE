@@ -109,6 +109,18 @@ class DemoWriteBlockIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 메서드를_지정하지_않은_앱_매핑은_없다() {
+        // 그런 매핑은 GET으로도 닿는다. GET은 막지 않으므로 상태를 바꾸는 코드가 차단을 지난다
+        assertThat(handlerMapping.getHandlerMethods().entrySet())
+                .filteredOn(entry -> entry.getValue().getBeanType().getName().startsWith("com.nsu.capstone."))
+                .isNotEmpty()
+                .allSatisfy(
+                        entry -> assertThat(entry.getKey().getMethodsCondition().getMethods())
+                                .as(entry.getValue().toString())
+                                .isNotEmpty());
+    }
+
+    @Test
     void 관리자_API에는_쓰기_매핑이_없다() {
         // 관리자 체인(별도 포트)에는 이 필터가 없다. 관리자 쓰기를 만들면 시연 서버의 차단을 함께 정한다
         assertThat(writeMappings()).noneMatch(mapping -> mapping.contains(" /api/admin"));

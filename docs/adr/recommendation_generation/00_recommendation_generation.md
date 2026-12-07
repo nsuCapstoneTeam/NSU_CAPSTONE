@@ -568,7 +568,7 @@ CREATE TABLE recommendation_result_items (
 | NSU-103 곡 교체·삭제 | 곡 완전 삭제 | 곡 하나를 완전히 지울 때는 그 곡의 결과 곡 행만 다룬다. 머리 행과 다른 곡 행은 남긴다(최신 결과, 요청자, 생성 시각, 횟수 보존). 지운 곡이 `excludedCount`에 들어가게 하는 방법(곡 행을 남기고 `music_id`를 비우기, 머리 행에 저장 곡 수 두기 등)과 곡 행의 `music_id` 인덱스는 그 이슈가 정한다 | `ON DELETE` 없는 FK |
 | NSU-167 탈퇴 | 탈퇴 ADR D4 표 | 두 표를 "남긴다"로 적는다(§12) | 자유 입력 칸 없는 결과 표 |
 | NSU-122 검색창 즉시 추천 | `AiMusicSearch` | 정했다: `AiMusicSearch`를 패키지 밖에 열지 않고, 같은 패키지의 `Recommendations.search`가 `rank()`(매핑 관문 → AI 검색)를 쓴다([01](./01_instant_recommendation.md)) | `rank()` |
-| NSU-129 시연 서버 | 공통 필터 | `403 DEMO_WRITE_NOT_ALLOWED`는 공통 필터가 한다. PR-A는 따로 검사하지 않는다 | — |
+| NSU-158 시연 서버 쓰기 차단 | 공통 필터 | `403 DEMO_WRITE_NOT_ALLOWED`는 공통 필터가 한다. PR-A는 따로 검사하지 않는다 | — |
 | 프론트 추천 결과 화면(이성범) | `frontend/src/features/matching/song-results.js`의 `CONDITION_LABELS` | 응답을 연결하기 전에 02 §2.3 값으로 맞춘다(NSU-63 "Eligibility 연결 전제") | 없음. PR-A는 프론트를 고치지 않는다 |
 | 후보 상한(AI 측정, 02 §1) | Eligibility 창구 조회의 `IN (:ids)` | 후보 규모가 정해지면 `= ANY(CAST(:ids AS uuid[]))` 바인딩과 그 규모의 통합 테스트를 정한다(NSU-63 "Eligibility 연결 전제") | 이 PR의 새 조회는 `= ANY`다(§9.3) |
 
