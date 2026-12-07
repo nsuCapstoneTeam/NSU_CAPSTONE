@@ -23,10 +23,11 @@
    - 공개 포트의 `/api/admin/**` 체인도 바꾸지 않는다. 공개 포트의 관리자 경로에 온 요청도 관리자 경로가 아닌 같은 요청과 같은 실제 상태를 받는다(측정: `;` 경로 `400`, `TRACE` `405`. [12](../../api/12_admin_artist_view.md) §1.4·§6과 맞다).
 3. **응답 본문은 Spring Boot 기본 오류 본문이다.**
    - JSON은 `timestamp`, `status`, `error`, `path` 네 키다. `path`는 요청자가 보낸 주소(디코딩하지 않은 값, 쿼리 제외)다. `Accept: text/html`이면 Boot 기본 HTML 화면(whitelabel)이다.
-   - 예외 메시지, 스택 트레이스, 바인딩 오류, 예외 클래스는 넣지 않는다. `spring.web.error.include-message`·`include-stacktrace`·`include-binding-errors`가 `never`이고([logging/00](../logging/00_structured_logs_and_request_id.md) Decision 7, `LoggingConfigTest`가 고정), `include-exception`은 Boot 기본값(`false`)이다.
+   - 예외 메시지, 스택 트레이스, 바인딩 오류, 예외 클래스는 넣지 않는다. `spring.web.error.include-message`·`include-stacktrace`·`include-binding-errors`가 `never`이고([logging/00](../logging/00_structured_logs_and_request_id.md) Decision 7, `LoggingConfigTest`가 설정 파일 값을 고정), `include-exception`은 Boot 기본값(`false`)이다.
+   - 이 네 값은 기동할 때 검사하고, 다른 값이면 기동이 실패한다(Verification 22). 이 결정으로 인증 전에 거절된 익명 요청도 이 본문을 받으므로, 환경 변수 하나로 익명 응답에 스택 트레이스나 예외 메시지가 실리지 않게 한다.
    - 이 본문은 `{code, message}`(00 §8)가 아니다. 상태 코드만 계약이고 본문은 계약이 아니다. 12 §1.4의 "컨테이너가 보안 필터 전에 거절하는 요청"과 같은 원칙이다.
    - 인증 뒤에 서블릿 오류 처리로 넘어간 요청은 지금도 이 본문이다(예: [request_body_limit/01](../request_body_limit/01_disable_form_content_filter.md) Consequences의 잘못된 chunk). 이 결정은 같은 본문을 인증 전에 거절된 요청에도 쓴다.
-   - 예외: 오류 응답을 만들다 실패하면(예: 원래 주소를 디코딩할 수 없음) 본문 없이 상태만 돌려준다(Decision 7).
+   - 예외: 오류 응답을 만들다 실패하면(예: 원래 주소를 디코딩할 수 없음) 본문 없이 상태만 돌려준다(Decision 7). 뒤 처리기가 본문을 쓰고 응답을 커밋한 뒤의 실패는 그 본문이 남는다(Decision 7).
 4. **바뀌지 않는 응답.**
    - 토큰이 필요한 경로에 토큰 없이 보낸 정상 형식의 요청은 `401 AUTHENTICATION_REQUIRED`(`{code, message}`)다.
    - 없는 경로도 토큰이 없으면 `401`이다. 경로가 있는지 드러내지 않는다.
@@ -41,7 +42,7 @@
 6. 외부 데이터·서비스를 쓰지 않으므로 `public-api-scout`은 해당 없다.
 7. **`ERROR` 디스패치의 최종 상태는 원래 상태다.**
    - 장치: `ERROR` 디스패치에서만 도는 앱 필터 하나를 `RequestIdFilter` 다음, 보안 필터 앞에 둔다. 원래 상태는 `jakarta.servlet.error.status_code`이고, 없으면 `500`이다.
-   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`, 모든 `sendError`와 `sendRedirect`(Servlet 6.1의 네 오버로드)는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 빠져나온 예외는 응답이 아직 커밋되지 않았을 때만 이 필터가 삼키고 ERROR로 한 번 남긴다. 연결 끊김 예외는 ERROR로 남기지 않는다(`RequestIdFilter`와 같은 기준). 응답이 이미 커밋됐으면 상태를 바꿀 수 없으므로 예외를 다시 던진다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
+   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`, 모든 `sendError`와 `sendRedirect`(Servlet 6.1의 네 오버로드)는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 뒤 체인이 본문을 쓰고 응답을 커밋한 뒤면 본문은 비울 수 없고 상태만 원래 값이다(예: `ErrorAttributes`가 실패해 `GlobalExceptionHandler`가 `{code, message}` 본문을 쓴 경우). 서버 코드가 고장 나야 생기고 클라이언트 입력으로 일으키는 길은 찾지 못했다. 상태만 계약이므로(Decision 3) 본문을 잡아 두는 래퍼는 두지 않는다. 모든 오류 응답의 쓰기 경로에 버퍼 복사를 더하기 때문이다. 빠져나온 예외는 응답이 아직 커밋되지 않았을 때만 이 필터가 삼키고 ERROR로 한 번 남긴다. 연결 끊김 예외는 ERROR로 남기지 않는다(`RequestIdFilter`와 같은 기준). 응답이 이미 커밋됐으면 상태를 바꿀 수 없으므로 예외를 다시 던진다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
    - 알려진 원인의 미리 확인: 원래 요청 주소 전체(`UrlPathHelper.rawPathInstance.getOriginatingRequestUri`)를 Spring MVC가 본문을 쓸 때 쓰는 디코더(`UrlPathHelper.defaultInstance.decodeRequestString`)로 디코딩해 본다. 실패하면 뒤 체인을 부르지 않고 원래 상태만 쓴다(본문 없음). 상태 고정만으로도 상태는 지켜지지만, 그때는 `GlobalExceptionHandler`의 ERROR, `ExceptionHandlerExceptionResolver`의 WARN, 이 필터의 ERROR가 더 남는다(측정). 클라이언트가 마음대로 만들 수 있는 입력이라 미리 막는다.
    - 측정한 원인 두 가지(오류 응답을 만들며 원래 요청 값을 다시 해석하다 실패):
      - 주소 디코딩: Spring MVC 7.0.9는 메시지 변환기로 본문을 쓰기 직전(`AbstractMessageConverterMethodProcessor#addContentDispositionHeader`)에 원래 주소의 마지막 경로 조각을 다시 디코딩한다. `;x=%ZZ`가 있으면 `IllegalArgumentException`이 나고 `GlobalExceptionHandler`도 같은 이유로 실패한다. 필터가 없으면 `TRACE /api/v1/me/events;x=%ZZ`가 `405` 대신 `500`이고, ERROR 두 줄과 WARN 한 줄이 더 남는다.
@@ -264,6 +265,7 @@ Decision 1만 적용하면 `ERROR` 디스패치가 오류 응답을 만들며 �
 19. OAuth를 켠 실제 서버에서 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리는 `500`(Spring Security가 정한 상태), callback은 `400`이다.
 20. 상태 고정 장치: `ERROR` 디스패치에서 Decision 7 필터 뒤에 실패를 일부러 넣는 테스트용 필터를 둔다. 그 필터가 `sendError(400)`을 부르거나 예외를 던져도, 원래 상태가 `405`(`TRACE`)·`500`(인증 전 필터 예외)인 요청의 최종 상태는 원래 값이고 본문이 0바이트다. 예외를 던진 경우 그 요청 ID의 ERROR 로그는 원래 상태별로 다르다. `405`(`TRACE`) 사례는 Decision 7 필터의 한 줄이다. `500`(인증 전 필터 예외) 사례는 `RequestIdFilter`의 한 줄(최초 예외)과 Decision 7 필터의 한 줄(주입한 예외)이다. 최초 예외의 기록은 지우지 않는다. 주입한 필터가 `sendRedirect`의 네 오버로드 가운데 어느 것을 불러도 최종 상태와 본문은 같다.
 21. 헤더 재거절: `TRACE`에 `Accept` C1 제어 문자를 넣으면 `405`, 인증 전 필터 예외에 넣으면 `500`이고 둘 다 본문이 0바이트다.
+22. 오류 본문 설정의 기동 검사(Decision 3): `spring.web.error.include-message`·`include-stacktrace`·`include-binding-errors` 가운데 하나라도 `never`가 아니거나 `include-exception`이 `true`면 애플리케이션 컨텍스트가 뜨지 않는다. 설정 파일 값 그대로면 뜬다.
 
 - 12·14·15는 지금도 통과하는 장치 테스트다. 14는 변이로 빨간불을 확인한다(예: 오류 페이지를 하나 더 등록).
 - 변이 확인(측정으로 맞춤):
