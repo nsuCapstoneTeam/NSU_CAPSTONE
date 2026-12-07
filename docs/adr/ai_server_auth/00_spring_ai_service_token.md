@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-12-07** (김동엽, 설계 세션 design-nsu-221)
-- 관련: 서버 협의 010·017(C12)·019·021, 023(이 ADR과 함께 쓰는 서버 협의 초안, Proposed), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §7.1·§7.2, [music_upload/06](../music_upload/06_ai_audio_registration.md) §8·§14·§15, [logging/00](../logging/00_structured_logs_and_request_id.md) 결정 7·10, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(PortOne secret 선례), [runbook](../../runbook/demo_deployment.md) S10·S14, NSU-221(GitHub #361)·151·63
+- 관련: 서버 협의 010·017(C12)·019·021, 023(이 ADR과 함께 쓰는 서버 협의. 2026-12-08 일부 Accepted: 머리글, `401` 확인 규칙과 순서, 길이 96~512자, `401`·`retryable = false`, 값 비노출. 값 하나·환경 변수, 켠 뒤 확인 절차, b64token 문자 집합, 오류 본문 형식, https·켜는 순서·교체·값 관리, "`401` 전에 남은 본문 읽기"는 아직 Proposed), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §7.1·§7.2, [music_upload/06](../music_upload/06_ai_audio_registration.md) §8·§14·§15, [logging/00](../logging/00_structured_logs_and_request_id.md) 결정 7·10, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(PortOne secret 선례), [runbook](../../runbook/demo_deployment.md) S10·S14, NSU-221(GitHub #361)·151·63
 
 ---
 
@@ -290,7 +290,7 @@ public final class AiServerAuth {
 
 ## 11. 외부 공개 API 검토
 
-해당 없음. 화면이 부르는 `/api/v1/**`의 요청·응답·상태 코드·오류 형식이 바뀌지 않는다. AI가 `401`을 줄 때의 사용자 응답은 이미 있는 `503 RECOMMENDATION_UNAVAILABLE`이다. 새 `ErrorCode`도 없다. 서버 간 약속은 서버 협의 023(Proposed)에 적는다. 외부 데이터·서비스를 새로 쓰지 않아 `public-api-scout`는 해당 없음이다.
+해당 없음. 화면이 부르는 `/api/v1/**`의 요청·응답·상태 코드·오류 형식이 바뀌지 않는다. AI가 `401`을 줄 때의 사용자 응답은 이미 있는 `503 RECOMMENDATION_UNAVAILABLE`이다. 새 `ErrorCode`도 없다. 서버 간 약속은 서버 협의 023(일부 Accepted, 나머지 Proposed. 범위는 머리말 "관련" 줄)에 적는다. 외부 데이터·서비스를 새로 쓰지 않아 `public-api-scout`는 해당 없음이다.
 
 ---
 

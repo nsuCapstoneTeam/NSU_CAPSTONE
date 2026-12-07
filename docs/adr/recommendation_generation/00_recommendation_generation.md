@@ -331,7 +331,7 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 |---|---|---|
 | 경로 | `POST {baseUrl}/internal/v1/recommendations/search` | 017 |
 | 요청 본문 | `{"canonicalText": "<keyphrase>", "candidates": [{"musicId": "<소문자 UUIDv7>", "audioRevision": <1 이상 정수>}]}`. `mappingVersion`은 넣지 않는다 | 017 요청 DTO, 2026-11-10 확정 3, 2026-12-01 확정 1 |
-| 헤더 | `X-Request-Id`(`RequestIdInterceptor`), `Authorization: Bearer`(서비스 토큰, [ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md)) | logging/00. 017의 요청 ID 항목은 미합의다. 서비스 토큰은 서버 협의 023(Proposed) |
+| 헤더 | `X-Request-Id`(`RequestIdInterceptor`), `Authorization: Bearer`(서비스 토큰, [ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md)) | logging/00. 017의 요청 ID 항목은 미합의다. 서비스 토큰은 서버 협의 023(머리글은 Accepted, 일부 Proposed) |
 | client 생성 | 모듈 설정에서 `RestClient.builder()`로 만든다. `RestClient.Builder` 빈을 등록하지도 주입받지도 않는다 | `IdentityVerificationConfig` 선례. 빌더 빈이 기본 후보가 되면 Boot의 기본 빌더가 빠진다(NSU-161, `ExternalAccountConfig` 주석) |
 | 요청 팩토리 | `JdkClientHttpRequestFactory`. 연결 timeout은 `HttpClient`에, 읽기 timeout은 팩토리에 둔다 | Spring Framework 7(Context7 확인) |
 | HTTP 버전 | `HttpClient`를 `HTTP_1_1`로 고정한다 | JDK 기본값(`HTTP_2`)은 `http` 주소에 `Upgrade: h2c`를 붙인다. AI 서버(uvicorn)는 HTTP/2를 받지 않고, 업그레이드 요청을 실서버로 확인하지 않았다. 가짜 서버 테스트로는 드러나지 않는다. 호출량이 적어 `https`의 HTTP/2 다중화를 잃어도 영향이 작다(backend-verify, 2026-12-03) |
