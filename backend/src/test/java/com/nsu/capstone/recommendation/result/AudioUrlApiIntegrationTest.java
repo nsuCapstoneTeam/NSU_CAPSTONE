@@ -37,9 +37,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -460,6 +462,41 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             Thread.sleep(20);
         }
         throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
+    }
+
+    /** 같은 아티스트의 재생끼리는 기다리지 않고, 끄기만 두 요청이 끝나기를 기다린다. */
+    @Test
+    void doesNotSerializeTheRequestsForOneArtist() throws Exception {
+        UUID first = playableSong();
+        UUID second = playableSong();
+        UUID resultId = savedResult(NOW, first, second);
+        turnOnRecommendation(artist);
+        CountDownLatch recording = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+                    if (recording.getCount() == 1) {
+                        recording.countDown();
+                        release.await(10, TimeUnit.SECONDS);
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(AopTestUtils.<AudioUrlIssuanceTable>getUltimateTargetObject(issuanceTable))
+                .insertEventRecommendation(any(), any(), any(), any());
+
+        try (ExecutorService requests = Executors.newCachedThreadPool()) {
+            Future<ResultActions> paused = requests.submit(() -> audioUrl(partner, eventId, resultId, first));
+            assertThat(recording.await(10, TimeUnit.SECONDS)).isTrue();
+
+            audioUrl(partner, eventId, resultId, second).andExpect(status().isOk());
+            Future<ResultActions> turnOff = requests.submit(() ->
+                    mockMvc.perform(delete("/api/v1/me/ai-recommendation").header("Authorization", bearer(artist))));
+            awaitLockWait("pg_advisory_xact_lock(");
+            release.countDown();
+
+            paused.get(10, TimeUnit.SECONDS).andExpect(status().isOk());
+            turnOff.get(10, TimeUnit.SECONDS).andExpect(status().isNoContent());
+        }
+        assertThat(issuances()).hasSize(2);
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
