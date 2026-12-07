@@ -74,10 +74,10 @@ record RecommendationView(
 
     /** 저장한 곡 하나를 지금 들려줄 수 있는지 판정한다(ADR recommendation_generation/03 D6). */
     static Optional<PlayableAudio> playable(MusicRevision stored, CurrentFacts now) {
-        MusicFacts music = now.music().get(stored.musicId());
-        if (music == null || music.activeRevision().isEmpty()) {
+        if (!isShowable(stored.musicId(), now)) {
             return Optional.empty();
         }
+        MusicFacts music = now.music().get(stored.musicId());
         MusicRevision current =
                 new MusicRevision(music.musicId(), music.activeRevision().getAsLong());
         return Optional.of(new PlayableAudio(current, availability(stored, music)));

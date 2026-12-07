@@ -3,6 +3,7 @@ package com.nsu.capstone.recommendation.result;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -30,6 +31,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -142,6 +145,52 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.availability").value("MUSIC_REVISED"))
                 .andExpect(jsonPath("$.url").value(containsString(objectKey(musicId, 2))));
         assertThat(issuances()).singleElement().satisfies(row -> assertThat(row).containsEntry("audio_revision", 2L));
+    }
+
+    /** 다시 보기에서 빠지는 곡은 재생 주소도 없다(02 §4.2). */
+    private enum Hidden {
+        NOT_IN_RESULT,
+        DELETED,
+        SUSPENDED,
+        NO_ACTIVE_REVISION,
+        ARTIST_TURNED_OFF,
+        ARTIST_SUSPENDED,
+        NO_ARTIST_PROFILE
+    }
+
+    @ParameterizedTest
+    @EnumSource(Hidden.class)
+    void givesNoUrlForASongTheResultViewWouldNotShow(Hidden hidden) throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, hidden == Hidden.NOT_IN_RESULT ? playableSong() : musicId);
+        turnOnRecommendation(artist);
+        hide(musicId, hidden);
+
+        audioUrl(partner, eventId, resultId, musicId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("MUSIC_NOT_FOUND"));
+        assertThat(issuances()).isEmpty();
+    }
+
+    private void hide(UUID musicId, Hidden hidden) throws Exception {
+        switch (hidden) {
+            case NOT_IN_RESULT -> {}
+            case DELETED ->
+                jdbcTemplate.update(
+                        "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED' WHERE id = ?",
+                        musicId);
+            case SUSPENDED -> jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", musicId);
+            case NO_ACTIVE_REVISION ->
+                jdbcTemplate.update(
+                        "UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", musicId);
+            case ARTIST_TURNED_OFF ->
+                mockMvc.perform(delete("/api/v1/me/ai-recommendation").header("Authorization", bearer(artist)))
+                        .andExpect(status().isNoContent());
+            case ARTIST_SUSPENDED ->
+                jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+            case NO_ARTIST_PROFILE ->
+                jdbcTemplate.update("DELETE FROM artist_profiles WHERE user_id = ?", artist.getId());
+        }
     }
 
     private ResultActions audioUrl(User caller, Object event, Object resultId, Object musicId) throws Exception {
