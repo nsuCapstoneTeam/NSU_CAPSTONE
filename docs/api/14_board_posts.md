@@ -34,7 +34,7 @@
 - 작성은 `Idempotency-Key` 헤더가 필수다(§5).
 - `postId`는 소문자 하이픈 표기 UUID다(00 §6). 형식이 틀리면 `400 INVALID_BOARD_POST_ID`다.
 - 게시글 하나를 조회하는 API는 아직 없다. 그래서 `201`에 `Location`을 붙이지 않는다(10 §1과 같다). NSU-59가 상세 API를 만들 때 `Location: /api/v1/board-posts/{id}`를 더한다. 헤더를 더하는 것이라 이미 연결한 화면은 바뀌지 않는다.
-- 태그 이름은 `게시판`이다. 00 §10.1의 태그 목록에는 머지 직전에 더한다(§12.1).
+- 태그 이름은 `게시판`이다(00 §10.1의 태그 목록).
 
 ## 2. 누가 쓰고 지우나
 
@@ -257,7 +257,7 @@ Content-Type: application/json
 - 세는 것: JSON 문법·타입 검사를 통과한 요청은 결과와 관계없이 1회다. 키·경로·내용 `400`, 쓰기 자격 `403`, 작성자 아님 `403`, `404`, `422`, `503 BOARD_POST_BUSY`도 센다.
 - 세지 않는 것: `401`, 시연 서버의 `403`, JSON 문법·타입 오류(`ProblemDetail` `400`), 서버가 읽지 못하는 `Idempotency-Key`(`400`), `429`로 거절된 요청.
 - 같은 멱등 키로 다시 보낸 작성도 1회다. 화면이 자동 재시도 3번(§5)을 다 쓰면 글 하나에 최대 4회다.
-- Redis를 쓸 수 없으면 서버 메모리로 센다. 그래서 이 API는 `503 RATE_LIMIT_UNAVAILABLE`을 내지 않는다([signup §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때). 그 표에는 머지 직전에 게시글을 더한다, §12.1).
+- Redis를 쓸 수 없으면 서버 메모리로 센다. 그래서 이 API는 `503 RATE_LIMIT_UNAVAILABLE`을 내지 않는다([signup §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
 
 **화면이 할 일**
 
