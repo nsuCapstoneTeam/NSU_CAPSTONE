@@ -9,4 +9,10 @@ record AudioUrlResponse(String url, String expiresAt, RecommendationView.Availab
                 RecommendationResponse.timestamp(issued.url().expiresAt()),
                 issued.availability());
     }
+
+    /** 응답 객체가 로그에 찍혀도 주소는 남지 않게 한다. */
+    @Override
+    public String toString() {
+        return "AudioUrlResponse[url=<masked>, expiresAt=" + expiresAt + ", availability=" + availability + "]";
+    }
 }
