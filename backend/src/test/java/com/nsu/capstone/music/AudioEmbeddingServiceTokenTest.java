@@ -1,17 +1,27 @@
 package com.nsu.capstone.music;
 
+import static com.nsu.capstone.global.aiserver.AiServerFixtures.BASE64URL_TOKEN;
 import static com.nsu.capstone.global.aiserver.AiServerFixtures.HEX_TOKEN;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.global.aiserver.AiServerFixtures;
 import com.zaxxer.hikari.HikariDataSource;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** 운영 설정 클래스로 조립한 AI 음원 등록 호출의 서비스 토큰(ADR ai_server_auth/00 §8). */
+@ExtendWith(OutputCaptureExtension.class)
 class AudioEmbeddingServiceTokenTest {
 
     private static final byte[] CONTENT = "원본 음원".getBytes(UTF_8);
@@ -47,16 +57,117 @@ class AudioEmbeddingServiceTokenTest {
                 .containsExactly("PUT Bearer " + HEX_TOKEN, "GET Bearer " + HEX_TOKEN, "PUT Bearer " + HEX_TOKEN);
     }
 
-    private void withClient(String token, Consumer<AudioEmbeddingClient> calls) {
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 500})
+    void 오류_응답을_받아도_관찰_결과와_출력에_토큰이_없다(int status, CapturedOutput output) {
+        for (String token : List.of(HEX_TOKEN, BASE64URL_TOKEN)) {
+            ai.answer(status, "{}");
+            ai.answer(status, "{}");
+            ai.answer(status, "{}");
+
+            assertThat(observe(token)).hasSize(3).noneMatch(observed -> observed.contains(token));
+        }
+        assertThat(output.getAll())
+                .contains("AI 음원 서버가 실패 응답을 보냈다", "status=" + status)
+                .doesNotContain(HEX_TOKEN, BASE64URL_TOKEN);
+    }
+
+    @Test
+    void 읽기_시간_초과에도_관찰_결과와_출력에_토큰이_없다(CapturedOutput output) {
+        for (int call = 0; call < 3; call++) {
+            ai.answer(exchange -> pause());
+        }
+
+        assertThat(observe(
+                        HEX_TOKEN,
+                        "music.ai-registration.register.read-timeout=200ms",
+                        "music.ai-registration.status.read-timeout=200ms"))
+                .hasSize(3)
+                .noneMatch(observed -> observed.contains(HEX_TOKEN));
+        assertThat(output.getAll()).doesNotContain(HEX_TOKEN);
+    }
+
+    @Test
+    void 연결이_거부돼도_관찰_결과와_출력에_토큰이_없다(CapturedOutput output) {
+        assertThat(observe(BASE64URL_TOKEN, "music.ai-registration.base-url=http://127.0.0.1:1"))
+                .hasSize(3)
+                .noneMatch(observed -> observed.contains(BASE64URL_TOKEN));
+        assertThat(output.getAll()).doesNotContain(BASE64URL_TOKEN);
+    }
+
+    @Test
+    void AI가_글자_칸에_토큰을_되돌려_보내도_관찰_결과와_출력에_남지_않는다(CapturedOutput output) {
+        for (String token : List.of(HEX_TOKEN, BASE64URL_TOKEN)) {
+            for (String echoed : List.of(token, token.substring(0, 64))) {
+                String fields = "\"code\":\"%s\",\"reason\":\"%s\",\"requestId\":\"%s\"".formatted(echoed, echoed, echoed);
+                ai.answer(
+                        422,
+                        "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"%s\",\"requestId\":\"%s\"}"
+                                .formatted(echoed, echoed));
+                ai.answer(
+                        200,
+                        "{\"state\":\"failed\",\"retryable\":false,\"failure\":{\"kind\":\"input\",\"reason\":\"%s\"},\"requestId\":\"%s\"}"
+                                .formatted(echoed, echoed));
+                ai.answer(400, "{" + fields + "}");
+
+                List<String> observed = observe(token);
+
+                assertThat(observed.subList(0, 2)).allMatch(value -> value.contains("InputRejected"));
+                assertThat(observed).noneMatch(value -> value.contains(token));
+            }
+        }
+        assertThat(output.getAll())
+                .contains("AI 음원 서버가 실패 응답을 보냈다")
+                .doesNotContain(HEX_TOKEN, BASE64URL_TOKEN);
+    }
+
+    @Test
+    void AI가_다른_주소로_돌려보내도_따라가지_않는다() {
+        try (FakeAudioAi elsewhere = new FakeAudioAi()) {
+            for (int call = 0; call < 3; call++) {
+                ai.answer(307, Map.of("Location", elsewhere.baseUrl() + "/stolen"), "");
+            }
+
+            observe(HEX_TOKEN);
+
+            assertThat(ai.requests).hasSize(3);
+            assertThat(elsewhere.requests).isEmpty();
+        }
+    }
+
+    /** 등록, 상태 조회, ACTIVE 통지를 한 번씩 보내고 돌려받은 값을 글자로 모은다. */
+    private List<String> observe(String token, String... properties) {
+        List<String> observed = new ArrayList<>();
+        withClient(
+                token,
+                client -> {
+                    observed.add(register(client).toString());
+                    observed.add(client.status(REF, PROFILE).toString());
+                    observed.add(client.notifyActive(REF, PROFILE).toString());
+                },
+                properties);
+        return observed;
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(1_000);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void withClient(String token, Consumer<AudioEmbeddingClient> calls, String... properties) {
         MusicConfigTest.moduleRunnerWithoutAiServerAuth(new HikariDataSource())
                 .withUserConfiguration(AiServerFixtures.config())
                 .withPropertyValues(
                         "music.ai-registration.base-url=" + ai.baseUrl(), "RECOMMENDATION_AI_SERVICE_TOKEN=" + token)
+                .withPropertyValues(properties)
                 .run(context -> calls.accept(context.getBean(AudioEmbeddingClient.class)));
     }
 
-    private static void register(AudioEmbeddingClient client) {
-        client.register(
+    private static AudioEmbeddingClient.RegisterReply register(AudioEmbeddingClient client) {
+        return client.register(
                 REF, VerifiedAudio.verify(CONTENT, CONTENT.length, SOURCE).orElseThrow());
     }
 }
