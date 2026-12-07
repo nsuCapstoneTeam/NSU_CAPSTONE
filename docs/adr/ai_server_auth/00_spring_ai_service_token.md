@@ -16,7 +16,7 @@
 | 설정 | `ai-server.service-token=${RECOMMENDATION_AI_SERVICE_TOKEN:}`(`config/ai-server.properties`). 기본값은 빈 값이다 |
 | 자리 | `com.nsu.capstone.global.aiserver`. 설정 레코드, 인터셉터를 내주는 `AiServerAuth` 빈, 설정 클래스 |
 | 토큰이 없을 때 | 머리글을 붙이지 않고 요청을 보낸다. 시작할 때 `WARN` 한 줄을 남긴다. 있으면 `INFO` 한 줄(값 없음) |
-| 형식 검사 | 빈 값은 "없음"이다. 값이 있으면 96~512자의 RFC 6750 `b64token` 문자만 받는다. 공백·줄바꿈은 거절하고 다듬지 않는다. 어기면 서버가 시작하지 않고, 메시지에는 속성 이름만 담는다 |
+| 형식 검사 | 빈 값은 "없음"이다. 값이 있으면 RFC 6750 `b64token` 문자만, 끝의 `=`를 뺀 96자 이상·전체 512자 이하로 받는다. 공백·줄바꿈은 거절하고 다듬지 않는다. 어기면 서버가 시작하지 않고, 메시지에는 속성 이름만 담는다 |
 | 로컬 로그 모드 | `nsu.logging.local-mode=true`(로그 보호 장치를 끄는 개발용 모드)에서는 토큰이 있으면 서버가 시작하지 않는다(§8.1) |
 | https | 토큰이 있으면 각 AI 주소는 `https`이거나 이 컴퓨터의 `http`(`127.0.0.1`, `localhost`)여야 한다. 아니면 서버가 시작하지 않는다. 토큰이 없으면 지금처럼 `http`도 받는다 |
 | 리다이렉트 | 따라가지 않는다(JDK `HttpClient` 기본 `NEVER` 유지) |
@@ -113,14 +113,14 @@ public final class AiServerAuth {
 - 빈 문자열(환경 변수가 없거나 비어 있음)은 "없음"이다.
 - 값이 있으면 다음을 모두 만족해야 한다. 어기면 서버가 시작하지 않는다.
   - 정규식 `[A-Za-z0-9._~+/-]+=*`(RFC 6750 `b64token`)
-  - 길이 96자 이상 512자 이하. 512자는 머리글 크기의 상한이다.
-  - 하한 96자의 이유: Spring이 로그에 남기는 AI 응답의 글자 값(검색 `code`와 `resultVersion`, 등록 `code`·`reason`·`requestId`)은 모두 64자 이하만 통과한다(`AiMusicSearch.AI_CODE`, `Ranking.RESULT_VERSION`, `AiAudioWire`의 `CODE`·`REASON`·`REQUEST_ID`, 모두 `{1,64}` 전체 일치). AI가 토큰을 그 칸에 그대로 되돌려도 64자를 넘어 통과하지 못한다. 앞 64자만 잘라 되돌려도 남은 32자 이상(16진수 기준 128비트 이상)은 로그에 나오지 않는다. 토큰 값의 문자 종류와 상관없이 길이로 막으므로, 소문자 16진수 토큰(`[a-z0-9_]`에 맞음)이나 base64url 토큰(`[A-Za-z0-9_-]`에 맞음)도 같다.
+  - 길이: 끝의 `=`(패딩)를 뺀 길이 96자 이상, 전체 길이 512자 이하. 512자는 머리글 크기의 상한이다.
+  - 하한 96자의 이유: Spring이 로그에 남기는 AI 응답의 글자 값(검색 `code`와 `resultVersion`, 등록 `code`·`reason`·`requestId`)은 모두 64자 이하만 통과한다(`AiMusicSearch.AI_CODE`, `Ranking.RESULT_VERSION`, `AiAudioWire`의 `CODE`·`REASON`·`REQUEST_ID`, 모두 `{1,64}` 전체 일치). AI가 토큰을 그 칸에 그대로 되돌려도 64자를 넘어 통과하지 못한다. 앞 64자만 잘라 되돌려도 남은 32자 이상(16진수 기준 128비트 이상)은 로그에 나오지 않는다. 토큰 값의 문자 종류와 상관없이 길이로 막으므로, 소문자 16진수 토큰(`[a-z0-9_]`에 맞음)이나 base64url 토큰(`[A-Za-z0-9_-]`에 맞음)도 같다. 하한을 `=`를 뺀 길이로 재는 것은 `=`가 정보를 담지 않기 때문이다. 무작위 64자 뒤에 `=` 32자를 붙인 값은 앞 64자가 곧 무작위 부분 전체라서 "남은 32자 이상은 로그에 나오지 않는다"가 성립하지 않는다(PR #371 CodeRabbit 지적).
   - 앞으로 AI 응답의 글자 값을 로그에 남기는 칸을 더하면 그 상한은 64자 이하로 둔다. T9가 지금 칸을 모두 확인한다.
   - **경계(설계 리뷰 2회차, 같은 종류의 지적이 두 번 나와 경계를 적는다).** 이 길이 규칙이 막는 것은 AI가 실수로 토큰을 응답의 한 칸에 되돌리는 경우(통째로, 또는 칸 상한에서 잘린 앞부분)다. AI가 토큰을 조각내 여러 칸에 나눠 넣는 경우는 막을 대상이 아니다. 그런 응답은 우연한 버그로 생기지 않고, 값을 이미 가진 AI가 일부러 만들어야만 나온다. 그때 유출 지점은 Spring 로그가 아니라 AI 자신이다. 이 경우는 023 Decision 6(응답에 값을 넣지 않음)이 맡는다.
   - 이 경계 때문에 AI 응답 글자 값의 로그(`HttpAudioEmbeddingClient.logFailure`의 `reason`·`requestId` 등)는 바꾸지 않는다. 바꾸면 기존 등록 운영 로그의 원인 정보가 줄어 이 이슈 범위를 넘는다.
   - 권장 생성 명령은 `openssl rand -hex 48`(96자, 줄바꿈 없음)이다. `openssl rand -base64`는 64자마다 줄을 바꿔 96자 이상이면 거절되므로 쓰지 않는다.
 - 공백만 있는 값, 앞뒤 공백, 줄바꿈은 위 정규식에서 거절된다. 조용히 다듬지 않는다. 다듬으면 AI 쪽 값과 달라져 원인을 찾기 어려운 `401`이 되기 때문이다.
-- 오류 메시지: "ai-server.service-token은 96~512자의 b64token 문자(영문, 숫자, -._~+/, 끝의 =)여야 한다. 앞뒤 공백과 줄바꿈도 안 된다. 값은 RECOMMENDATION_AI_SERVICE_TOKEN에서 읽는다". 값은 담지 않는다.
+- 오류 메시지: "ai-server.service-token은 끝의 =를 뺀 96자 이상, 전체 512자 이하의 b64token 문자(영문, 숫자, -._~+/, 끝의 =)여야 한다. 앞뒤 공백과 줄바꿈도 안 된다. 값은 RECOMMENDATION_AI_SERVICE_TOKEN에서 읽는다". 값은 담지 않는다.
 - 검사는 설정 레코드의 생성자에서 한다(`backend/src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationProperties.java` 선례). Spring Boot 4.1.1 소스로 확인했다.
   - `ValueObjectBinder`는 생성자를 부르기 직전에 `context.clearConfigurationProperty()`를 부른다. 그래서 생성자가 던진 예외의 `BindException`에는 속성 값이 없고, `BindFailureAnalyzer`가 `Value:` 줄을 찍지 않는다.
   - `Value:` 줄은 변환 실패 때 나온다. 토큰은 `String` 속성이라 변환 실패가 없다. 그래서 토큰을 별도 값 타입과 `Converter`로 묶지 않는다.
@@ -208,7 +208,7 @@ public final class AiServerAuth {
 
 - T1 머리글: 토큰이 있으면 네 호출(검색 `POST`, 등록 `PUT`, 상태 `GET`, ACTIVE `PUT`) 모두 `Authorization: Bearer <가짜 토큰>`이 가짜 AI 서버에 닿는다. 적어도 한 경로는 `RecommendationAiConfig`·`MusicConfig`의 빈을 Spring 컨텍스트로 만들어 확인한다(운영 조립에서 인터셉터가 빠지면 실패해야 한다).
 - T2 없음: 토큰이 비면 네 호출 모두 `Authorization` 머리글이 없다.
-- T3 형식: 빈 값은 없음, 96자 미만·512자 초과·허용 밖 문자·앞뒤 공백·줄바꿈·공백만 있는 값은 거절, `openssl rand -hex 48` 모양(96자)과 base64url 96자는 받는다.
+- T3 형식: 빈 값은 없음, 96자 미만·끝의 `=`를 빼면 96자 미만(무작위 64자 + `=` 32자)·512자 초과·허용 밖 문자·앞뒤 공백·줄바꿈·공백만 있는 값은 거절, `openssl rand -hex 48` 모양(96자)과 base64url 96자는 받는다.
 - T4 기동 출력: 잘못된 토큰, 토큰 + 원격 `http` 주소, 토큰은 맞고 다른 AI 속성이 틀린 경우에 `SpringApplication`을 띄워 실제 콘솔 출력(평문과 `logstash` 형식 둘 다)에 속성 이름은 있고 토큰 값은 없다(`IdentityVerificationStartupOutputTest` 방식). 정상 기동의 `INFO`·`WARN` 줄에도 값이 없다.
 - T5 `toString`: 두 타입 모두 값 대신 "설정됨"이다.
 - T6 https: 토큰 + `https` 통과, 토큰 + `http://127.0.0.1`·`http://localhost` 통과, 토큰 + 원격 `http` 시작 실패, 토큰 없음 + 원격 `http` 통과, 등록 꺼짐 + 빈 주소 통과.
