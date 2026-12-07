@@ -70,7 +70,9 @@ class MusicTable {
 
     /** 이 아티스트의 곡 목록(04 §1.2). */
     MusicListView findOwnList(UUID artistId) {
-        List<MusicView> items = jdbc.sql(SELECT_SONG + "WHERE m.artist_id = :artistId AND m.deleted_at IS NULL")
+        List<MusicView> items = jdbc.sql(
+                        SELECT_SONG
+                                + "WHERE m.artist_id = :artistId AND m.deleted_at IS NULL ORDER BY m.created_at DESC, m.id DESC")
                 .param("artistId", artistId)
                 .query((rs, rowNum) -> view(rs))
                 .list();

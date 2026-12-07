@@ -5,6 +5,7 @@ import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
@@ -12,9 +13,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -40,6 +46,12 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
 
     @LocalServerPort
     private int port;
+
+    @Autowired
+    private MusicTransactions transactions;
+
+    @Autowired
+    private MusicTable table;
 
     private User artist;
 
@@ -71,6 +83,44 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
         assertThat(body.path("items").values()).containsExactly(uploaded);
         assertThat(body.path("deletedItems").isArray()).isTrue();
         assertThat(body.path("deletedItems").size()).isZero();
+    }
+
+    @Test
+    void items는_올린_시각_내림차순이고_같으면_musicId_내림차순이다() throws Exception {
+        // 저장 순서와 파일 해시 순서를 기대 순서의 반대로 둔다
+        UUID older = insertSong(artist, 1, "2026-10-17T00:00:00Z");
+        UUID lowerId = insertSong(artist, 2, "2026-10-18T00:00:00Z");
+        UUID higherId = insertSong(artist, 3, "2026-10-18T00:00:00Z");
+
+        JsonNode items = listBody(artist).path("items");
+
+        assertThat(items.values())
+                .extracting(item -> item.path("musicId").asString())
+                .containsExactly(higherId.toString(), lowerId.toString(), older.toString());
+    }
+
+    /** 업로드가 만드는 것과 같은 곡을 넣는다. number가 musicId와 파일 해시의 순서를 정한다. */
+    private UUID insertSong(User owner, int number, String createdAt) {
+        MusicTable.NewSong song = new MusicTable.NewSong(
+                UUID.fromString("00000000-0000-7000-8000-%012d".formatted(number)),
+                new MusicTitle("곡 " + number),
+                new RightsDeclaration(false, true, false, false, "v1"),
+                ObjectKey.aiSample(UUID.randomUUID()),
+                new AudioFacts(AudioFormat.MP3, 58_000_000L),
+                1,
+                new Sha256("%064d".formatted(number)),
+                Instant.parse(createdAt),
+                List.of());
+        return transactions.write(Deadline.in(Duration.ofSeconds(3)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+            table.insertUpload(scope.lockArtist(owner.getId()), song);
+            return song.musicId();
+        });
+    }
+
+    private JsonNode listBody(User caller) throws IOException, InterruptedException {
+        HttpResponse<String> response = list(caller);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body());
     }
 
     private JsonNode upload(User caller, byte[] audio) throws IOException, InterruptedException {
