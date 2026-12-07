@@ -99,7 +99,8 @@ class AudioEmbeddingServiceTokenTest {
     void AI가_글자_칸에_토큰을_되돌려_보내도_관찰_결과와_출력에_남지_않는다(CapturedOutput output) {
         for (String token : List.of(HEX_TOKEN, BASE64URL_TOKEN)) {
             for (String echoed : List.of(token, token.substring(0, 64))) {
-                String fields = "\"code\":\"%s\",\"reason\":\"%s\",\"requestId\":\"%s\"".formatted(echoed, echoed, echoed);
+                String fields =
+                        "\"code\":\"%s\",\"reason\":\"%s\",\"requestId\":\"%s\"".formatted(echoed, echoed, echoed);
                 ai.answer(
                         422,
                         "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"%s\",\"requestId\":\"%s\"}"
@@ -116,9 +117,7 @@ class AudioEmbeddingServiceTokenTest {
                 assertThat(observed).noneMatch(value -> value.contains(token));
             }
         }
-        assertThat(output.getAll())
-                .contains("AI 음원 서버가 실패 응답을 보냈다")
-                .doesNotContain(HEX_TOKEN, BASE64URL_TOKEN);
+        assertThat(output.getAll()).contains("AI 음원 서버가 실패 응답을 보냈다").doesNotContain(HEX_TOKEN, BASE64URL_TOKEN);
     }
 
     @Test
