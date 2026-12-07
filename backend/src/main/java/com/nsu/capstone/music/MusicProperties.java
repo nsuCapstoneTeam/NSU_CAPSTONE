@@ -52,6 +52,10 @@ record MusicProperties(
                     + AiRejection.SHORTEST_ACCEPTED_AUDIO.toSeconds() + "초 이상, music.audio.max-duration은 "
                     + AiRejection.LONGEST_ACCEPTED_AUDIO.toSeconds() + "초 이하여야 한다");
         }
+        // 서명할 원본이 저장소에 있다. 꺼진 저장소로 재생을 켜면 모든 재생 요청이 서명 실패다(ADR recommendation_generation/03 D2)
+        if (playback.enabled() && !storage.enabled()) {
+            throw new IllegalStateException("music.playback.enabled=true면 music.storage.enabled=true여야 한다");
+        }
         // 5초를 넘으면 잠금 대기보다 statement_timeout이 먼저 걸릴 수 있고, 1ms 미만이면 모든 곡 쓰기가 마감 지남이다(ADR music_upload/07 D5)
         if (writeWait.compareTo(MIN_WRITE_WAIT) < 0 || writeWait.compareTo(MAX_WRITE_WAIT) > 0) {
             throw new IllegalStateException("music.write-wait는 " + MIN_WRITE_WAIT.toMillis() + "ms 이상 "
@@ -188,7 +192,21 @@ record MusicProperties(
     }
 
     /** 재생 주소(ADR recommendation_generation/03 D2·D4) */
-    record Playback(boolean enabled, Duration urlTtl) {}
+    record Playback(boolean enabled, Duration urlTtl) {
+
+        private static final Duration SHORTEST_TTL = Duration.ofMinutes(1);
+
+        /** SSOT STORAGE-103의 Signed URL 만료 상한 */
+        private static final Duration LONGEST_TTL = Duration.ofMinutes(10);
+
+        Playback {
+            // 1초처럼 짧으면 응답한 주소가 이미 만료될 수 있고, 10분을 넘으면 SSOT를 어긴다(ADR recommendation_generation/03 D4)
+            if (urlTtl.compareTo(SHORTEST_TTL) < 0 || urlTtl.compareTo(LONGEST_TTL) > 0) {
+                throw new IllegalStateException("music.playback.url-ttl은 " + SHORTEST_TTL.toMinutes() + "분 이상 "
+                        + LONGEST_TTL.toMinutes() + "분 이하여야 한다");
+            }
+        }
+    }
 
     /** AI가 입력을 거절한 곡의 처리(ADR music_upload/05) */
     record AiRejection(boolean deleteEnabled, Duration period) {
