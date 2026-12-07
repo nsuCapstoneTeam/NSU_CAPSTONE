@@ -38,6 +38,25 @@ public class BoardPosts {
         return withLockCap(callerId, () -> doCreate(callerId, idempotencyKey, submission));
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void delete(UUID callerId, UUID postId) {
+        withLockCap(callerId, () -> {
+            doDelete(callerId, postId);
+            return null;
+        });
+    }
+
+    private void doDelete(UUID callerId, UUID postId) {
+        PostOwner owner = store.owner(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        if (!owner.authorId().equals(callerId)) {
+            // 작성자가 아닌 사람에게는 지운 글이 없는 글과 같아야 한다(14 계약 §7.1)
+            throw new BusinessException(
+                    owner.deletedAt() != null ? ErrorCode.BOARD_POST_NOT_FOUND : ErrorCode.ACCESS_DENIED);
+        }
+        // 이미 지운 글이면 바꾸는 행이 없고 그대로 성공이다(멱등)
+        store.softDelete(postId, callerId, clock.instant().truncatedTo(ChronoUnit.MICROS));
+    }
+
     private BoardPostView doCreate(UUID callerId, UUID idempotencyKey, PostSubmission submission) {
         // 쓰기 자격이 내용 검사보다 앞이다. 자격이 없는 사람에게 내용 규칙을 알려 주지 않는다(14 §7.1)
         authors.requireWriter(callerId);

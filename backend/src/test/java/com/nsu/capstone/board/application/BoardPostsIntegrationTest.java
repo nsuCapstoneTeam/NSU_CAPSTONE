@@ -100,6 +100,44 @@ class BoardPostsIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(postCount()).isEqualTo(1);
     }
 
+    private String column(UUID postId, String column) {
+        return jdbcTemplate.queryForObject(
+                "SELECT " + column + "::text FROM board_posts WHERE id = ?", String.class, postId);
+    }
+
+    @Test
+    void 작성자가_지우면_제목_본문을_비우고_지운_시각을_남기며_한_번_더_지워도_같다() {
+        User writer = writer();
+        BoardPostView post = posts.create(writer.getId(), UUID.randomUUID(), VALID);
+
+        posts.delete(writer.getId(), post.id());
+
+        assertThat(column(post.id(), "title")).isNull();
+        assertThat(column(post.id(), "body")).isNull();
+        assertThat(column(post.id(), "request_hash")).isNull();
+        assertThat(column(post.id(), "deleted_at")).isNotNull();
+        String deletedAt = column(post.id(), "deleted_at");
+
+        posts.delete(writer.getId(), post.id());
+
+        assertThat(column(post.id(), "deleted_at")).isEqualTo(deletedAt);
+    }
+
+    @Test
+    void 없는_글은_404이고_남의_글은_403이며_남이_지운_글은_404다() {
+        User writer = writer();
+        User other = partnerWithProfile("other@example.com", "다른 기획", "다른 기획사");
+        BoardPostView post = posts.create(writer.getId(), UUID.randomUUID(), VALID);
+
+        assertError(() -> posts.delete(writer.getId(), UUID.randomUUID()), ErrorCode.BOARD_POST_NOT_FOUND);
+        assertError(() -> posts.delete(other.getId(), post.id()), ErrorCode.ACCESS_DENIED);
+        assertThat(column(post.id(), "title")).isEqualTo("제목");
+
+        posts.delete(writer.getId(), post.id());
+
+        assertError(() -> posts.delete(other.getId(), post.id()), ErrorCode.BOARD_POST_NOT_FOUND);
+    }
+
     @Test
     void 쓰기_자격이_있으면_정리한_내용으로_저장하고_내가_쓴_글로_돌려준다() {
         User writer = writer();
