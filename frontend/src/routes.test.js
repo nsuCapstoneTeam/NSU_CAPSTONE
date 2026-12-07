@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, eventDetailPath, eventIdOf, pageOf, pathOf, titleOf } from './routes.js';
+import { ROUTES, eventDetailPath, eventIdOf, navPageOf, pageOf, pathOf, titleOf } from './routes.js';
 
 test('화면 이름과 주소가 서로 바뀐다', () => {
   for (const [page, path] of Object.entries(ROUTES)) {
@@ -63,4 +63,11 @@ test('행사 찾기 주소와 다른 주소는 행사 상세가 아니다', () =
   assert.equal(eventIdOf('/events/a/b'), null);
   assert.equal(pageOf('/events'), 'events');
   assert.equal(pageOf('/events/a/b'), 'home');
+});
+
+test('행사 상세에서는 주메뉴의 행사 찾기를 강조하고, 다른 화면은 그대로다', () => {
+  assert.equal(navPageOf('event-detail'), 'events');
+  assert.equal(navPageOf('events'), 'events');
+  assert.equal(navPageOf('mypage'), 'mypage');
+  assert.equal(navPageOf('toString'), 'toString');
 });

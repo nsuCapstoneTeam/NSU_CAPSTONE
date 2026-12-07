@@ -4,7 +4,7 @@ import brandMarkDark from './assets/clap-sound-mark-dark.svg';
 import teamLogo from './assets/hallaemallae-logo.png';
 import { INITIAL_PROFILE, INITIAL_POSTS } from './data/demo-data.js';
 import useStoredState from './hooks/use-stored-state.js';
-import { eventDetailPath, eventIdOf, pageOf, pathOf, titleOf } from './routes.js';
+import { eventDetailPath, eventIdOf, navPageOf, pageOf, pathOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
 // 모바일 본인확인 창에서 돌아온 주소를 첫 화면을 정하기 전에 /mypage로 바꿈 (NSU-149)
 import './features/identity-verification/identity-return.js';
@@ -306,7 +306,7 @@ export default function App() {
               {/* 주 메뉴 + 스포트라이트 (NSU-181). 비로그인 상태로 마이페이지를 누르면 로그인 안내로 이동 */}
               <MainNav
                 items={NAV_ITEMS}
-                current={page}
+                current={navPageOf(page)}
                 onSelect={(key) => {
                   if (key === 'mypage' && !session) {
                     navigate('auth-required');

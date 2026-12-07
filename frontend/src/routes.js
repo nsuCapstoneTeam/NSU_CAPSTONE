@@ -56,6 +56,10 @@ export function eventIdOf(pathname = '') {
 // 행사 ID → 행사 상세 주소
 export const eventDetailPath = (eventId) => `/events/${encodeURIComponent(eventId)}`;
 
+// 주메뉴에서 강조할 메뉴: 메뉴에 없는 화면은 속한 메뉴로 (행사 상세 → 행사 찾기)
+const NAV_PARENT = { 'event-detail': 'events' };
+export const navPageOf = (page) => (Object.hasOwn(NAV_PARENT, page) ? NAV_PARENT[page] : page);
+
 // 주소를 직접 열거나 새로고침했을 때 바로 보여 주지 않는 화면 (가입 직후에만 의미가 있음) → 홈으로
 const NOT_ON_LOAD = new Set(['signup-complete']);
 
