@@ -230,7 +230,13 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
         "TRACE, /api/v1/me/events, 405, reset",
         "TRACE, /api/v1/me/events, 405, redirect",
         "GET, /test/nsu217/pre-authentication-failure, 500, reset",
-        "GET, /test/nsu217/pre-authentication-failure, 500, redirect"
+        "GET, /test/nsu217/pre-authentication-failure, 500, redirect",
+        "TRACE, /api/v1/me/events, 405, redirect-status",
+        "TRACE, /api/v1/me/events, 405, redirect-clear-buffer",
+        "TRACE, /api/v1/me/events, 405, redirect-status-clear-buffer",
+        "GET, /test/nsu217/pre-authentication-failure, 500, redirect-status",
+        "GET, /test/nsu217/pre-authentication-failure, 500, redirect-clear-buffer",
+        "GET, /test/nsu217/pre-authentication-failure, 500, redirect-status-clear-buffer"
     })
     void 오류_응답을_만들다_상태를_바꾸려_해도_최종_상태는_원래_상태이고_본문이_없다(String method, String path, int originalStatus, String injection)
             throws IOException {
@@ -428,6 +434,12 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
                     httpResponse.reset();
                 } else if ("redirect".equals(injection)) {
                     httpResponse.sendRedirect("/nsu217-redirect");
+                } else if ("redirect-status".equals(injection)) {
+                    httpResponse.sendRedirect("/nsu217-redirect", HttpServletResponse.SC_SEE_OTHER);
+                } else if ("redirect-clear-buffer".equals(injection)) {
+                    httpResponse.sendRedirect("/nsu217-redirect", false);
+                } else if ("redirect-status-clear-buffer".equals(injection)) {
+                    httpResponse.sendRedirect("/nsu217-redirect", HttpServletResponse.SC_SEE_OTHER, false);
                 } else if ("client-abort".equals(injection)) {
                     throw new ClientAbortException(new IOException("연결이 끊겼다"));
                 } else if ("throw".equals(injection)) {

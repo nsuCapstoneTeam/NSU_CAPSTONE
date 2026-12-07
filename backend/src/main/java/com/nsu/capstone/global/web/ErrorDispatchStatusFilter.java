@@ -118,6 +118,18 @@ class ErrorDispatchStatusFilter extends OncePerRequestFilter {
         }
 
         @Override
+        public void sendRedirect(String location, int status) {
+            statusAltered = true;
+            super.setStatus(originalStatus);
+        }
+
+        @Override
+        public void sendRedirect(String location, boolean clearBuffer) {
+            statusAltered = true;
+            super.setStatus(originalStatus);
+        }
+
+        @Override
         public void sendRedirect(String location, int status, boolean clearBuffer) {
             statusAltered = true;
             super.setStatus(originalStatus);
