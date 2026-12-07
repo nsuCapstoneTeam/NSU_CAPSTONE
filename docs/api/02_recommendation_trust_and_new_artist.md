@@ -303,7 +303,7 @@ Authorization: Bearer {accessToken}
 - 경로의 `recommendationId`는 화면에 보이는 추천 결과의 ID(§2.0)다. 그 행사의 최신 추천 결과가 아니면 주소를 발급하지 않고 `409 RECOMMENDATION_OUTDATED`로 응답한다(2026-10-12 결정, Codex 리뷰).
 - 이유: 다른 탭이나 기기에서 새 추천을 만들면 최신 결과가 바뀐다. 이전 목록에서 재생할 때 최신 결과로 판정하면 `availability`와 `404`가 화면에 보이지 않는 결과를 기준으로 하게 된다.
 - 화면은 `409 RECOMMENDATION_OUTDATED`를 받으면 다시 보기(`GET .../latest`)로 목록을 새로 불러온다.
-- 재생 중 만료 오류로 끊기면(`expiresAt` 전이어도) 프론트가 이 API를 다시 불러 이어서 재생한다. 서버는 임시 자격 증명으로 서명하므로, 자격 증명이 바뀌면 주소가 `expiresAt` 전에 끊길 수 있다([ADR recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) D4).
+- 재생 중 만료 오류로 끊기면(`expiresAt` 전이어도) 프론트가 이 API를 다시 불러 이어서 재생한다. 서버가 임시 자격 증명으로 서명하는 배포에서는 자격 증명이 바뀌면 주소가 `expiresAt` 전에 끊길 수 있다([ADR recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) D4).
 - `availability = MUSIC_REVISED`인 곡은 현재 ACTIVE revision의 원본 주소를 준다(2026-10-07 결정). 화면은 "추천 당시와 다른 음원이에요. 유사도·BPM은 이전 음원 기준이에요."처럼 안내한다. 옛 revision 원본을 추천 결과 때문에 따로 보존하지 않고, 아티스트가 바꾼 소리가 계속 나가지 않게 하기 위해서다.
 - 목록을 받은 뒤 재생하기 전에 음원이 바뀔 수 있다. 그래서 이 API의 응답에도 발급 시점에 판정한 `availability`를 담는다. 최신 결과일 때만 발급하므로 이 값은 화면에 보이는 결과 기준이다. 화면은 목록의 값 대신 이 값으로 음원 변경 안내를 갱신한다(2026-10-12 Codex 리뷰).
 - 발급할 때마다 재생 기록을 남긴다. 기록에는 사용자, 그 행사의 추천 결과(행사는 결과에서 찾는다), `musicId`, 발급한 `audioRevision`, 발급 시각과 만료 시각이 들어가고 주소는 저장하지 않는다. 기록을 남기지 못하면 주소를 주지 않는다(ADR recommendation_generation/03 D7·D8).
