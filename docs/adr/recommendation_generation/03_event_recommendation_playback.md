@@ -305,7 +305,7 @@ GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/
 | `music/AudioUrls.java` | 새 파일. 공개 포트(D3) | lombok 목록에 더한다 |
 | `music/SignedAudioUrl.java` | 새 파일. 공개 record, `toString`에서 주소를 가린다 | lombok 목록에 더한다 |
 | `music/MusicProperties.java` | `Playback` 중첩 설정과 기동 검사(D2·D4) | |
-| `music/MusicConfig.java` | `AudioUrls` 빈(`destroyMethod = "close"`). 그 안에서 `S3Presigner`를 만든다: `musicS3Client`와 같은 region, endpoint가 있으면 `endpointOverride`와 path-style. 사용자 지정 `S3Configuration`을 넘기므로 `checksumValidationEnabled(false)`를 함께 둔다(그래야 브라우저가 쓸 수 있는 주소다) | |
+| `music/MusicConfig.java` | `AudioUrls` 빈(`destroyMethod = "close"`). 재생 스위치가 켜져 있을 때만 그 안에서 `S3Presigner`를 만든다(꺼져 있으면 만들지 않고 `sign`은 `503 PLAYBACK_UNAVAILABLE`): `musicS3Client`와 같은 region, endpoint가 있으면 `endpointOverride`와 path-style. 사용자 지정 `S3Configuration`을 넘기므로 `checksumValidationEnabled(false)`를 함께 둔다(그래야 브라우저가 쓸 수 있는 주소다) | |
 | `music/MusicTable.java` | `(musicId, audioRevision)`의 `object_key` 조회 | 자동 커밋 조회 |
 | `resources/config/music.properties` | `music.playback.enabled`, `music.playback.url-ttl` | |
 | `recommendation/result/Recommendations.java` | `requirePlayback()`, `isPlaybackEnabled()`, `audioUrl(...)`(D6·D8) | |
@@ -566,7 +566,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 |---|---|---|---|
 | 1 | FK 칸 인덱스 | `user_id`·`music_id`는 선두 칸 인덱스가 있다. 결과·곡 복합 FK에는 인덱스가 없다. 곡과 행사는 소프트 삭제이고(V5, V19, V20 주석) 결과를 지우는 코드가 없어, 참조되는 행을 지우는 일이 지금 없다 | 넘기는 것에 적음 |
 | 2 | 자료형 | 시각은 `TIMESTAMP WITH TIME ZONE`, revision은 `BIGINT`, 기본키는 앱이 만드는 UUIDv7(시간순이라 인덱스가 흩어지지 않는다)이다. `source`는 규칙의 `text` 권장 대신 기존 표의 관례(`VARCHAR(32)` + CHECK, V20)를 따른다 | 없음 |
-| 3 | 짧은 트랜잭션 | 서명은 트랜잭션 밖이고, tx2는 문장 6개이며 잠금마다 대기 3초 상한이다 | 없음 |
+| 3 | 짧은 트랜잭션 | 서명은 트랜잭션 밖이고, tx2의 문장 수는 곡 수와 무관하게 정해져 있으며(2026-12-07 구현 기준 10개 안팎) 잠금마다 대기 3초 상한이다 | 없음 |
 | 4 | 잠금 순서와 교착 | 발급: 호출자 `users` 행 `FOR SHARE` → 아티스트 `users` 행 `FOR SHARE` → 동의 키 공유 잠금 → INSERT(FK 검사로 `users`·`music`·결과 곡 행에 `FOR KEY SHARE`). AI 추천 끄기: 아티스트 `users` 행 `FOR SHARE` → 동의 키 배타 잠금(같은 순서). 공유 잠금끼리는 겹치지 않는다. 탈퇴: `users` 행 UPDATE → 트리거가 재생 기록 DELETE. 동의 잠금을 잡은 뒤 `users` 행을 바꾸는 경로가 지금 없어 순환이 없다. 생기면 교착(`40P01`)은 `503`이다 | D8 |
 | 5 | 마이그레이션 잠금 | 새 표와 FK 3개는 참조 표에 SHARE ROW EXCLUSIVE를 잠깐 잡는다. 탈퇴 트리거를 걸 때 `users`에도 같은 잠금을 잡는다. `SET LOCAL lock_timeout = '3s'`로 오래 기다리지 않는다(V20 선례). 기존 데이터 이관이 없다 | 없음 |
 | 6 | 큰 표 | Redis가 셀 때 계정당 1시간 1,830건이 상한이고 시연 서버는 초기화한다. 파티셔닝이 필요한 크기가 아니다 | 없음 |
@@ -601,7 +601,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 ## Consequences
 
 - 이 PR이 2026-12-12 배포에 들어가도 스위치가 꺼져 재생은 없다. 꺼진 서버의 재생 주소 요청은 `503`이고, 추천 응답의 `isPlaybackEnabled`는 `false`다.
-- 요청 하나의 비용: Redis 1번(한도), tx1의 조회 몇 번(행사, 결과 2번, 결과 곡, 곡 하나의 지금 사실), 키 조회 1번, 로컬 서명, tx2의 문장 6개(`SET LOCAL`, 호출자·아티스트 `FOR SHARE`, 동의 잠금, 곡 하나의 지금 사실, INSERT). 서명은 보통 로컬 계산이지만 자격 증명을 갱신하는 요청은 IMDS·STS 호출만큼 늦다.
+- 요청 하나의 비용: Redis 1번(한도), tx1의 조회 몇 번(행사, 결과 2번, 결과 곡, 곡 하나의 지금 사실), 키 조회 1번, 로컬 서명, tx2의 문장 10개 안팎(`SET LOCAL`, 호출자·아티스트 `FOR SHARE`, 동의 잠금, 곡 하나의 지금 사실을 읽는 조회 몇 번, INSERT. 곡 수와 무관하다). 서명은 보통 로컬 계산이지만 자격 증명을 갱신하는 요청은 IMDS·STS 호출만큼 늦다.
 - `expiresAt`은 화면이 주소를 써도 되는 마지막 시각이다. 서명 기간은 10분 이하이고, 주소는 서명 지연(보통 1초 미만)만큼 더 살 수 있다. 서버 자격 증명이 바뀌면 일찍 끊길 수 있고, 화면은 다시 받는다.
 - 이미 발급한 주소는 동의 철회·AI 추천 끔·아티스트 탈퇴 뒤에도 만료(최대 10분)까지 쓸 수 있다(02 §2.5, authentication/02). 권리 신고로 중단한 곡만 예외이고, 그 차단은 NSU-104가 만든다.
 - 재생 기록은 Redis가 세는 동안 계정마다 1시간에 최대 1,830건 쌓인다. Redis 장애 중 메모리 항목 상한이 차면 세지 않으므로 그동안은 이 상한이 없다. 시연 서버는 초기화 날짜에 지운다.
@@ -624,7 +624,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 - 운영 서버의 재생 기록 보관 기간: NSU-185(탈퇴하지 않은 계정의 감사 기록 보관 기간, SSOT `AUTH-162` 8항)가 정한다.
 - NSU-219(즉시 추천의 재생): 같은 스위치와 `AudioUrls`를 쓰고, 표의 `source`에 값을 더하고 결과 칸을 비워 쓴다. 즉시 추천 응답의 `isPlaybackEnabled`와 공개 쓰기 필터도 그 이슈가 정한다.
 - NSU-86(다시 보기): 응답에 `isPlaybackEnabled`를 싣고(`RecommendationResponse.of(view, isPlaybackEnabled)`), `RECOMMENDATION_NOT_FOUND`과 `RECOMMENDATION_RESULT` 연산을 다시 쓴다. 최신 결과 전체를 읽는 `ResultTable.findLatest`는 ADR 00의 NSU-86 행대로 그 이슈가 더한다(이 ADR의 `latestId`는 최신 결과의 id만 읽는다).
-- NSU-104: 중단한 곡의 발급된 주소를 바로 끊는다. 스위치를 켜는 조건이다. 객체를 다른 경로로 옮기면 서명은 revision 행의 `object_key`를 따르므로, 그 이슈가 키와 V19의 경로 CHECK를 함께 맞춘다.
+- NSU-104: 중단한 곡의 발급된 주소를 바로 끊는다. 스위치를 켜는 조건이다. 끊는 범위는 중단 시각 앞뒤를 가리지 않고 그 곡의 살아 있는 주소 전부다. 다시 본 판정 뒤 tx2 커밋 전에 중단되면 중단 뒤에 커밋된 기록과 주소가 생길 수 있기 때문이다(Rationale D8 경계, 2026-12-07 보안 리뷰 제안). 객체를 다른 경로로 옮기면 서명은 revision 행의 `object_key`를 따르므로, 그 이슈가 키와 V19의 경로 CHECK를 함께 맞춘다.
 - NSU-167: authentication/02 D4 표에 재생 기록 행(V24 트리거가 상태 UPDATE와 같은 트랜잭션에서 지운다)을 더한다. 탈퇴 코드에 DELETE를 더하지 않고, 탈퇴 트랜잭션은 V11과 같이 `READ COMMITTED`여야 한다(요청 본문은 지휘 세션을 거쳐 보낸다). 시연 서버의 창구 탈퇴도 상태를 바꾸면 트리거가 지운다([초기화 runbook](../../runbook/demo_reset.md) 3단계).
 - NSU-90: 화면의 스위치 꺼짐 처리와 일찍 끊긴 주소의 재요청(문장은 지휘 세션이 Linear에 더한다).
 - 결과·곡 행을 실제로 지우는 작업이 생기면(지금은 곡·행사가 소프트 삭제이고 결과를 지우는 코드가 없다): 이 표의 행 처리와 결과·곡 FK 검사 인덱스를 그 이슈가 더한다. FK가 `NO ACTION`이라 이 표의 행을 먼저 처리하지 않으면 그 삭제가 실패한다.
