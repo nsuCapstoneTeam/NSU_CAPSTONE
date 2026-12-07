@@ -60,6 +60,17 @@ public class DatabaseConnectionWaitBudgetTest {
                         registration -> assertThat(registration).contains("등록 정보 제출", "155000ms"));
     }
 
+    /** 확인 하나가 연결 대기보다 길 수 없다. Hikari 7.0.2는 길어도 줄여 주지 않고, 받는 최솟값은 250ms다. */
+    @Test
+    void 연결_확인_상한은_250ms_이상이고_연결_대기_상한보다_짧다() throws IOException {
+        Properties database = config("database");
+
+        assertThat(millis(database, "spring.datasource.hikari.validation-timeout", "5000"))
+                .as(ADR)
+                .isGreaterThanOrEqualTo(Duration.ofMillis(250))
+                .isLessThan(millis(database, "spring.datasource.hikari.connection-timeout", "30000"));
+    }
+
     /** 어긴 줄마다 이름과 합을 담은 설명 하나 */
     private static List<String> budgetViolations(Properties database) throws IOException {
         Duration connectionWait = millis(database, "spring.datasource.hikari.connection-timeout", "30000");
