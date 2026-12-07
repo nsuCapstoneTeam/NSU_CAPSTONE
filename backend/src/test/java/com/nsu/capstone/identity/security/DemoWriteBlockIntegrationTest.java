@@ -78,13 +78,20 @@ class DemoWriteBlockIntegrationTest extends EventIntegrationTestBase {
         assertThat(writeMappings()).contains("POST /api/v1/events").containsAll(OPEN_TO_EVERY_ACCOUNT);
 
         for (User outsider : List.of(partner, newUser(UserRole.ARTIST, "outsider-artist@example.com"))) {
-            Set<String> passed = new LinkedHashSet<>();
             for (String mapping : writeMappings()) {
-                if (!send(mapping, bearer(outsider)).getContentAsString().contains(BLOCKED)) {
-                    passed.add(mapping);
+                MockHttpServletResponse response = send(mapping, bearer(outsider));
+                if (OPEN_TO_EVERY_ACCOUNT.contains(mapping)) {
+                    assertThat(response.getContentAsString()).as(mapping).doesNotContain(BLOCKED);
+                } else {
+                    assertThat(response.getStatus()).as(mapping).isEqualTo(403);
+                    assertThat(objectMapper
+                                    .readTree(response.getContentAsString())
+                                    .path("code")
+                                    .asString())
+                            .as(mapping)
+                            .isEqualTo(BLOCKED);
                 }
             }
-            assertThat(passed).containsExactlyInAnyOrderElementsOf(OPEN_TO_EVERY_ACCOUNT);
         }
     }
 
@@ -118,6 +125,12 @@ class DemoWriteBlockIntegrationTest extends EventIntegrationTestBase {
                         entry -> assertThat(entry.getKey().getMethodsCondition().getMethods())
                                 .as(entry.getValue().toString())
                                 .isNotEmpty());
+    }
+
+    @Test
+    void 설정의_대소문자와_공백이_달라도_허용_목록_계정은_행사를_등록한다() throws Exception {
+        register(newUser(UserRole.EVENT_PARTNER, "team+demo-01@example.com"), validBody())
+                .andExpect(status().isCreated());
     }
 
     @Test

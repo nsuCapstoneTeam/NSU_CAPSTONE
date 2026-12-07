@@ -50,7 +50,16 @@ class DemoWritePropertiesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"sentinel-no-at", "@sentinel.com", "sentinel@", "sentinel @x.com", "a@sentinel@x.com"})
+    @ValueSource(
+            strings = {
+                "sentinel-no-at",
+                "@sentinel.com",
+                "sentinel@",
+                "sentinel @x.com",
+                "a@sentinel@x.com",
+                "sentinel@.example.com",
+                "sentinel..seed@example.com"
+            })
     void 이메일_모양이_아닌_값은_기동에_실패하고_출력에_그_값이_없다(String value, CapturedOutput output) {
         assertThatThrownBy(() -> bound("--app.demo-write.allowed-emails=ok@x.com," + value))
                 .satisfies(failure -> assertThat(causeChain(failure))
