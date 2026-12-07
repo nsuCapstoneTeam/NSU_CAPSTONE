@@ -18,6 +18,11 @@ public final class AiServerAuth {
         return new AiServerAuth("");
     }
 
+    @Override
+    public String toString() {
+        return "AiServerAuth[serviceToken=" + (serviceToken.isEmpty() ? "없음" : "설정됨") + "]";
+    }
+
     /**
      * 토큰이 있으면 주소가 https이거나 이 컴퓨터의 http인지 확인하고, 그 주소와 scheme·host·port가 같은 요청에만 머리글을 붙이는 인터셉터를
      * 준다. 토큰이 없거나 주소가 비어 있으면(등록이 꺼진 환경) 확인하지 않고 아무것도 붙이지 않는다.
