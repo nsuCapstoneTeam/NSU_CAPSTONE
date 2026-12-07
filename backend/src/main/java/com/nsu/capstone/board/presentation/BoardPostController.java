@@ -19,7 +19,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -51,6 +53,13 @@ public class BoardPostController {
         return BoardPostResponse.from(posts.create(userId(jwt), key, submission));
     }
 
+    @DeleteMapping("/{postId}")
+    @UserRequestLimit(RequestBudget.BOARD_POST)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String postId) {
+        posts.delete(userId(jwt), postId(postId));
+    }
+
     /** 이 컨트롤러만 {@code postId}를 더한 422 본문을 낸다. 전역 오류 형식(`ErrorResponse`)은 바꾸지 않는다. */
     @ExceptionHandler(BoardPostKeyReusedException.class)
     ResponseEntity<BoardPostKeyReusedResponse> keyReused(BoardPostKeyReusedException exception) {
@@ -66,6 +75,14 @@ public class BoardPostController {
     private static UUID idempotencyKey(String value) {
         if (value == null || !LOWERCASE_UUID.matcher(value).matches()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        return UUID.fromString(value);
+    }
+
+    /** 경로 값은 문자열로 받아 직접 검사한다. UUID 타입으로 받으면 변환 실패가 Spring 표준 400이 된다(00 §8). */
+    private static UUID postId(String value) {
+        if (!LOWERCASE_UUID.matcher(value).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_BOARD_POST_ID);
         }
         return UUID.fromString(value);
     }
