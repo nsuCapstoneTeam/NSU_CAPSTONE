@@ -362,7 +362,10 @@ class RequestBodyLimitTomcatIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(earlierFilters)
                 .containsExactlyInAnyOrder(
-                        "OrderedCharacterEncodingFilter", "RequestIdFilter", "ServerHttpObservationFilter");
+                        "ErrorDispatchStatusFilter",
+                        "OrderedCharacterEncodingFilter",
+                        "RequestIdFilter",
+                        "ServerHttpObservationFilter");
     }
 
     @Test
