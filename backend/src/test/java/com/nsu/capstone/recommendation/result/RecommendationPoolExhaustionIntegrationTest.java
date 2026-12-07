@@ -145,8 +145,7 @@ class RecommendationPoolExhaustionIntegrationTest extends EventIntegrationTestBa
                 .admit(any());
         return """
                 {"resultVersion":"v1","results":[\
-                {"musicId":"%s","audioRevision":1,"rank":1,"musicSimilarity":90.0,"details":null}]}"""
-                .formatted(musicId);
+                {"musicId":"%s","audioRevision":1,"rank":1,"musicSimilarity":90.0,"details":null}]}""".formatted(musicId);
     }
 
     private int savedResults() {

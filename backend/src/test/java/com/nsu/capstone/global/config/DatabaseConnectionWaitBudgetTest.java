@@ -82,8 +82,7 @@ public class DatabaseConnectionWaitBudgetTest {
         Duration musicFrontLimit = (Duration) ReflectionTestUtils.getField(
                 classNamed("com.nsu.capstone.music.MusicProperties"), "FRONT_PROXY_READ_TIMEOUT");
         Duration aiTotal = duration(config("recommendation-ai"), "recommendation.ai.total-timeout");
-        Duration requestLimitStep =
-                duration(config("user-request-limit"), "user-request-limit.redis-total-timeout");
+        Duration requestLimitStep = duration(config("user-request-limit"), "user-request-limit.redis-total-timeout");
         Duration redisStep = duration(config("redis"), "spring.data.redis.timeout");
 
         List<String> violations = new ArrayList<>();
@@ -127,8 +126,8 @@ public class DatabaseConnectionWaitBudgetTest {
         Duration underLock =
                 connectionWait.multipliedBy(BORROWS_UNDER_GENERATION_LOCK).plus(SAVE_LOCK_WAIT);
         if (underLock.compareTo(GENERATION_LOCK_MARGIN) > 0) {
-            violations.add("생성 잠금 여유: " + underLock.toMillis() + "ms는 " + GENERATION_LOCK_MARGIN.toMillis()
-                    + "ms 이하여야 한다");
+            violations.add(
+                    "생성 잠금 여유: " + underLock.toMillis() + "ms는 " + GENERATION_LOCK_MARGIN.toMillis() + "ms 이하여야 한다");
         }
         requireShorter(
                 violations,
