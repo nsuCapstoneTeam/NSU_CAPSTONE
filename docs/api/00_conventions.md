@@ -116,7 +116,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
   - `PUT`·`PATCH`·`DELETE`의 폼 본문은 이 범위 밖이다. 이 형식의 본문을 받는 API는 없고, 서버는 multipart가 아닌 다른 지원하지 않는 `Content-Type`과 똑같이 다룬다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)). 인증 전에 읽지 않으므로 잘못 인코딩해도 응답이 달라지지 않고 ERROR 로그도 남지 않는다. 토큰이 필요한 사용자 API에 토큰 없이 보내면 `401`이다. `/api/admin/**`은 [12](./12_admin_artist_view.md) §1을 따른다(공개 포트는 본문 없는 `404`). 본문을 읽기 전의 검사(§12)를 지난 요청은, 본문을 받는 API면 `415`(`ProblemDetail`)이고 본문을 받지 않는 API면 본문을 무시하고 판정·처리한다.
 - 예외: 앱의 오류 처리기(`GlobalExceptionHandler`, `JsonAuthenticationEntryPoint`·`JsonAccessDeniedHandler`)를 거치지 않고 서블릿 오류 처리(`/error`)로 넘어간 응답은 실제 상태와 Spring Boot 기본 오류 본문을 쓴다. JSON 본문은 `timestamp`, `status`, `error`, `path`이고, `Accept: text/html`이면 Boot 기본 HTML 화면이다. 상태 코드만 계약이고 본문은 계약이 아니다. 클라이언트는 상태 코드로 분기한다([ADR authentication/03](../adr/authentication/03_error_dispatch_real_status.md), NSU-217).
   - 앱이 처리하기 전에 거절된 요청이 여기에 든다. 토큰을 보냈는지와 상관없다. 예: Spring Security 방화벽이 거절한 경로(`;` 등)·비표준 HTTP 메서드·보안 처리가 읽는 헤더의 허용하지 않는 문자는 `400`, `TRACE`는 `405`, 인증 전에 읽힌 쿼리의 잘못된 퍼센트 인코딩 가운데 Tomcat이 상태를 정한 것(OAuth callback 등)은 `400`, 인증 전 필터에서 난 서버 오류는 `500`이다. 보안 처리가 상태를 직접 정한 거절은 그 상태다(예: OAuth 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리는 Spring Security가 `500`으로 끝낸다). 정상 화면 흐름의 요청은 이런 `4xx`를 받지 않는다.
-  - 원래 요청 주소를 디코딩할 수 없으면(예: 경로 매개변수 `;x=%ZZ`) 본문 없이 상태만 돌려준다. 상태는 같은 규칙을 따른다(`GET`은 `500`, `TRACE`는 `405`).
+  - 오류 응답을 만들다 실패하면(예: 경로 매개변수 `;x=%ZZ`처럼 디코딩할 수 없는 원래 주소, `Accept`의 제어 문자) 본문 없이 상태만 돌려준다. 상태는 원래 상태 그대로다(예: `TRACE`는 `405`).
   - 토큰이 필요한 경로에 토큰 없이 보낸 정상 형식의 요청은 그대로 `401 AUTHENTICATION_REQUIRED`다. 없는 경로도 토큰이 없으면 `401`이다.
 
 ```json

@@ -26,7 +26,7 @@
    - 예외 메시지, 스택 트레이스, 바인딩 오류, 예외 클래스는 넣지 않는다. `spring.web.error.include-message`·`include-stacktrace`·`include-binding-errors`가 `never`이고([logging/00](../logging/00_structured_logs_and_request_id.md) Decision 7, `LoggingConfigTest`가 고정), `include-exception`은 Boot 기본값(`false`)이다.
    - 이 본문은 `{code, message}`(00 §8)가 아니다. 상태 코드만 계약이고 본문은 계약이 아니다. 12 §1.4의 "컨테이너가 보안 필터 전에 거절하는 요청"과 같은 원칙이다.
    - 인증 뒤에 서블릿 오류 처리로 넘어간 요청은 지금도 이 본문이다(예: [request_body_limit/01](../request_body_limit/01_disable_form_content_filter.md) Consequences의 잘못된 chunk). 이 결정은 같은 본문을 인증 전에 거절된 요청에도 쓴다.
-   - 예외: 원래 요청 주소를 디코딩할 수 없으면 본문 없이 상태만 돌려준다(Decision 7).
+   - 예외: 오류 응답을 만들다 실패하면(예: 원래 주소를 디코딩할 수 없음) 본문 없이 상태만 돌려준다(Decision 7).
 4. **바뀌지 않는 응답.**
    - 토큰이 필요한 경로에 토큰 없이 보낸 정상 형식의 요청은 `401 AUTHENTICATION_REQUIRED`(`{code, message}`)다.
    - 없는 경로도 토큰이 없으면 `401`이다. 경로가 있는지 드러내지 않는다.
@@ -39,11 +39,17 @@
    - `/error`는 Spring Boot `BasicErrorController`가 처리한다. 앱은 `ErrorController`를 만들지 않는다.
    - 둘 중 하나를 바꾸는 변경은 이 테스트를 고쳐야 한다. 그때 새 처리기가 익명에게 무엇을 보이는지 이 ADR로 다시 판단한다.
 6. 외부 데이터·서비스를 쓰지 않으므로 `public-api-scout`은 해당 없다.
-7. **`ERROR` 디스패치의 최종 상태는 원래 상태다. 원래 주소를 디코딩할 수 없으면 본문 없이 원래 상태만 쓴다.**
-   - 장치: `ERROR` 디스패치에서만 도는 앱 필터 하나를 `RequestIdFilter` 다음, 보안 필터 앞에 둔다. 이 필터는 원래 요청 주소 전체(`UrlPathHelper.rawPathInstance.getOriginatingRequestUri`)를 Spring MVC가 본문을 쓸 때 쓰는 디코더(`UrlPathHelper.defaultInstance.decodeRequestString`)로 디코딩해 본다. 실패하면 `jakarta.servlet.error.status_code`의 상태(없으면 `500`)만 쓰고 체인을 넘기지 않는다. 성공하면 그대로 넘긴다.
-   - 이유: Spring MVC 7.0.9는 메시지 변환기로 본문을 쓰기 직전(`AbstractMessageConverterMethodProcessor#addContentDispositionHeader`)에 원래 주소의 마지막 경로 조각을 다시 디코딩한다. 잘못된 퍼센트 인코딩이 든 경로 매개변수(예: `;x=%ZZ`)가 있으면 `IllegalArgumentException`이 난다. `GlobalExceptionHandler`도 같은 이유로 본문을 못 써서, Tomcat이 `500` HTML을 쓴다(측정: `TRACE /api/v1/me/events;x=%ZZ`가 `405` 대신 `500`, ERROR 로그 두 줄과 WARN 한 줄이 더 남음).
-   - 주소 전체를 보는 이유: Spring이 어느 조각을 디코딩하는지에 기대지 않는다. 앞 조각만 잘못된 주소도 본문만 없어지고 상태는 같다.
+7. **`ERROR` 디스패치의 최종 상태는 원래 상태다.**
+   - 장치: `ERROR` 디스패치에서만 도는 앱 필터 하나를 `RequestIdFilter` 다음, 보안 필터 앞에 둔다. 원래 상태는 `jakarta.servlet.error.status_code`이고, 없으면 `500`이다.
+   - 상태 고정: 이 필터는 뒤 체인에 넘기는 응답을 감싼다. 원래 상태와 다른 `setStatus`와 모든 `sendError`는 원래 상태로 바뀐다. 그런 시도가 있었거나 예외가 빠져나왔고 응답이 아직 커밋되지 않았으면, 본문을 비우고 원래 상태로 끝낸다. 빠져나온 예외는 이 필터가 ERROR로 한 번 남기고 다시 던지지 않는다. 원인을 가리지 않고 "최종 상태 = 원래 상태"를 지키는 장치는 이것 하나다.
+   - 알려진 원인의 미리 확인: 원래 요청 주소 전체(`UrlPathHelper.rawPathInstance.getOriginatingRequestUri`)를 Spring MVC가 본문을 쓸 때 쓰는 디코더(`UrlPathHelper.defaultInstance.decodeRequestString`)로 디코딩해 본다. 실패하면 뒤 체인을 부르지 않고 원래 상태만 쓴다(본문 없음). 상태 고정만으로도 상태는 지켜지지만, 그때는 `GlobalExceptionHandler`의 ERROR, `ExceptionHandlerExceptionResolver`의 WARN, 이 필터의 ERROR가 더 남는다(측정). 클라이언트가 마음대로 만들 수 있는 입력이라 미리 막는다.
+   - 측정한 원인 두 가지(오류 응답을 만들며 원래 요청 값을 다시 해석하다 실패):
+     - 주소 디코딩: Spring MVC 7.0.9는 메시지 변환기로 본문을 쓰기 직전(`AbstractMessageConverterMethodProcessor#addContentDispositionHeader`)에 원래 주소의 마지막 경로 조각을 다시 디코딩한다. `;x=%ZZ`가 있으면 `IllegalArgumentException`이 나고 `GlobalExceptionHandler`도 같은 이유로 실패한다. 필터가 없으면 `TRACE /api/v1/me/events;x=%ZZ`가 `405` 대신 `500`이고, ERROR 두 줄과 WARN 한 줄이 더 남는다.
+     - 헤더 재거절: `BasicErrorController`를 고르며 원래 `Accept`를 다시 읽는다. 값에 C1 제어 문자가 있으면 방화벽이 `RequestRejectedException`을 던지고 기본 거절 처리기가 `sendError(400)`을 부른다. 필터가 없으면 `TRACE`+`Accept` C1이 `405` 대신 `400`, 인증 전 필터 예외+`Accept` C1이 `500` 대신 `400`이다. 이 경로는 Spring Security가 DEBUG로만 남기므로 미리 확인하지 않고 상태 고정에 맡긴다.
+   - 일반화 기록: 설계 리뷰 1회차(주소 디코딩)와 2회차(헤더 재거절)가 같은 종류의 지적이라, 원인마다 미리 확인을 늘리지 않고 상태 고정으로 일반화했다. Verification 20이 원인과 상관없이 장치를 검증한다.
+   - 정상 오류 응답은 그대로다. 원래 상태로 본문을 쓴 경우 필터는 아무것도 바꾸지 않는다(측정: 위 표의 다른 사례는 상태와 본문이 같다).
    - 본문을 비워도 되는 근거는 Decision 3이다(상태만 계약). 응답에는 `X-Request-Id`가 그대로 있다.
+   - Decision 1과 함께 있어야 한다. 필터만 두고 규칙을 빼면 상태는 원래 값이 되지만, 보안 처리기가 이미 쓴 `{code: AUTHENTICATION_REQUIRED}` 본문이 그 상태와 함께 나간다(측정: `;` 경로가 `400`과 `AUTHENTICATION_REQUIRED` 본문).
    - 새 파일은 `global/web` 아래 필터 하나다. 이 저장소 규칙대로 Lombok 검사 목록(`lombok-style-files.txt`)에 더한다.
 
 ## Context
@@ -86,6 +92,8 @@
 | 인증 전 필터의 예외(`RequestIdFilter`가 `500`으로 바꿈) | 없음·유효 | `401` | `500` |
 | 경로 매개변수의 잘못된 퍼센트 인코딩, 예: `GET /api/v1/me/events;x=%ZZ`(Spring 경로 해석 예외) | 없음·유효 | `401` | `500`, 본문 없음(Decision 7) |
 | 같은 주소로 `TRACE` | 없음 | `401`(측정하지 않음, 원인 1과 같은 경로) | `405`, 본문 없음(Decision 7. 없으면 `500`) |
+| `TRACE`, `Accept`에 C1 제어 문자 | 없음 | `401`(측정하지 않음, 원인 1과 같은 경로) | `405`, 본문 없음(Decision 7. 없으면 `400`) |
+| 인증 전 필터의 예외, `Accept`에 C1 제어 문자 | 없음 | `401`(측정하지 않음, 원인 1과 같은 경로) | `500`, 본문 없음(Decision 7. 없으면 `400`) |
 | OAuth 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리(Spring Security 처리기가 `500`) | 없음 | `401`(측정하지 않음, 원인 1과 같은 경로) | `500` |
 | OAuth callback의 잘못된 퍼센트 인코딩 쿼리(Tomcat `400`) | 없음 | `401`(측정하지 않음, 원인 1과 같은 경로) | `400` |
 | 공개 포트의 관리자 경로에 `;`·`TRACE` | 없음 | `401` | `400`·`405` |
@@ -96,7 +104,7 @@
 | 인증 뒤 컨트롤러의 `sendError(418)` | 유효 | `418` | `418` |
 | 토큰을 보내 `GET /error`를 직접 | 유효 | `500`(본문 `status` 999) | 같음(남은 일) |
 
-- 고친 뒤 본문은 Boot 기본 오류 본문이고, 응답에 `X-Request-Id`가 있다. `Accept: text/html`이면 HTML이다. 원래 주소를 디코딩할 수 없는 요청은 본문이 없다(Decision 7).
+- 고친 뒤 본문은 Boot 기본 오류 본문이고, 응답에 `X-Request-Id`가 있다. `Accept: text/html`이면 HTML이다. 오류 응답을 만들다 실패한 요청(원래 주소 디코딩 실패, 헤더 재거절)은 본문이 없다(Decision 7).
 - OAuth 두 줄은 OAuth를 켠 실제 서버(Google 등록만)에서 쟀다. 로그인 시작 주소는 Spring Security(`OAuth2AuthorizationRequestRedirectFilter`)가 쿼리 해석 예외를 잡아 `sendError(500)`과 ERROR 로그로 끝낸다. 이 결정은 그 상태를 그대로 전한다.
 - 예외 메시지에 넣은 표지 문자열은 응답 본문과 로그 어디에도 없었다.
 - 기존 실제 서버 테스트 가운데 기대값이 바뀌는 것은 `LogPrivacyTomcatIntegrationTest`의 두 개다(인증 전 필터가 읽은 잘못된 퍼센트 인코딩 쿼리, `Authorization`의 C1 제어 문자. 둘 다 `401` → `400`). 같은 사본에서 실제 서버 테스트 `AdminRealServerIntegrationTest`(21개)·`RequestIdTomcatIntegrationTest`(3개)와 장치 테스트 `UserRequestLimitCoverageIntegrationTest`(14개)·`RoleAuthorizationSecurityTest`(14개, `@WebMvcTest`)는 그대로 통과했다. 나머지 실제 서버 테스트 클래스는 구현의 전체 테스트에서 확인한다.
@@ -155,21 +163,21 @@
 | 구현량 | 없음 | 오류 처리기, 계약, 테스트 |
 | 다른 사람 파일 | 없음 | 없음(새 파일) |
 
-### 원래 주소를 디코딩할 수 없을 때
+### 오류 응답을 만들다 실패할 때
 
-Decision 1만 적용하면 `;x=%ZZ` 같은 주소는 `ERROR` 디스패치에서 본문 쓰기가 실패한다. 이 경우를 다루는 방법을 비교했다.
+Decision 1만 적용하면 `ERROR` 디스패치가 오류 응답을 만들며 원래 요청 값을 다시 해석하다 실패할 수 있다(Decision 7의 두 원인). 다루는 방법을 비교했다.
 
-| 관점 | (가) `ERROR` 디스패치 앞 필터가 주소를 미리 디코딩해 보고, 실패하면 본문 없이 원래 상태 (채택) | (나) 경계로 문서에만 적기 | (다) `ERROR` 디스패치에서 예외를 잡아 원래 상태로 바꾸기 | (라) `REQUEST` 디스패치에서 이런 주소를 `400`으로 직접 거절 |
-|---|---|---|---|---|
-| 정확성 | 측정한 조합 모두 원래 상태다(`;x=%ZZ` `500`, `TRACE` `405`) | `TRACE`+`;x=%ZZ`가 `405` 대신 `500`이다 | 상태는 지킨다. 응답 일부를 쓴 뒤 실패하면 되돌릴 수 없다 | `REQUEST`를 거치지 않는 `TRACE`는 그대로 `500`이라 (가)가 또 필요하다 |
-| 보안 | 익명 요청 하나가 만드는 ERROR 로그가 지금과 같다(`RequestIdFilter` 한 줄, `TRACE`는 없음) | 익명 요청 하나로 ERROR 세 줄(스택 포함)과 WARN 한 줄이 남는다. 지금은 한 줄이다 | `GlobalExceptionHandler`의 ERROR와 WARN은 디스패처 안에서 먼저 남아 그대로다 | (가)와 같다 |
-| 성능 | 오류 응답마다 주소 디코딩 한 번(마이크로초 단위). 정상 요청은 이 필터를 지나지 않는다 | 예외 두 번과 스택 기록이 요청마다 더해진다 | (나)와 같다 | (가)에 `REQUEST` 검사가 더해진다 |
-| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 확장성 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 운영 부담 | 필터 하나. Spring이 디코딩하는 곳을 바꾸면 Verification 16~18이 드러낸다 | 클라이언트 입력으로 ERROR 경보가 난다 | 예외를 삼키는 필터라 다른 실패까지 가릴 수 있다 | 이 이슈 밖의 `REQUEST` 동작(`500` → `400`)까지 바꾼다 |
-| 사용자 경험 | 차이 없음. 정상 화면은 이런 주소를 보내지 않는다 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 구현량 | 필터 하나와 테스트 | 문서만 | 필터 하나와 테스트 | (가)에 더해 거절 필터와 계약 |
-| 다른 사람 파일 | 없음(새 파일) | 없음 | 없음 | 없음 |
+| 관점 | (가) 상태 고정 + 주소 디코딩 미리 확인 (채택) | (가') 원인별 미리 확인만(1회차 설계) | (나) 경계로 문서에만 적기 | (다) 예외만 잡아 원래 상태로 | (라) `REQUEST`에서 이런 요청을 `400`으로 직접 거절 |
+|---|---|---|---|---|---|
+| 정확성 | 측정한 모든 조합이 원래 상태다(`;x=%ZZ` `500`, `TRACE` `405`, `Accept` C1 `405`·`500`). 원인을 모르는 실패도 상태가 같다 | 확인한 원인만 지킨다. 헤더 재거절은 `400`으로 바뀐다 | `405`·`500`이 `500`·`400`으로 바뀐다 | 예외 경로만 지킨다. `sendError(400)` 경로(헤더 재거절)는 못 막는다 | `REQUEST`를 거치지 않는 `TRACE`는 남아 (가)가 또 필요하다 |
+| 보안 | 익명 요청이 만드는 ERROR 로그가 지금과 같다 | (가)와 같다(확인한 원인 안에서) | 요청 하나로 ERROR 세 줄과 WARN 한 줄이 남는다. 지금은 한 줄이다 | `GlobalExceptionHandler`의 ERROR와 WARN이 남는다 | (가)와 같다 |
+| 성능 | 오류 응답마다 주소 디코딩 한 번과 감싼 응답 객체 하나(마이크로초 단위). 정상 요청은 이 필터를 지나지 않는다 | (가)와 같다 | 예외 두 번과 스택 기록이 더해진다 | (나)와 같다 | (가)에 `REQUEST` 검사가 더해진다 |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 운영 부담 | 필터 하나. 새 원인이 생겨도 상태는 지켜지고, 예외면 이 필터의 ERROR 한 줄로 보인다 | 원인이 나올 때마다 검사를 더한다 | 클라이언트 입력으로 ERROR 경보가 난다 | 예외를 삼켜 다른 실패를 가릴 수 있다 | 이 이슈 밖의 `REQUEST` 동작을 바꾼다 |
+| 사용자 경험 | 차이 없음. 정상 화면은 이런 요청을 보내지 않는다 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 구현량 | 필터 하나(응답 감싸기, 디코딩 확인)와 테스트 | 필터 하나와 원인마다 테스트 | 문서만 | 필터 하나와 테스트 | (가)에 더해 거절 필터와 계약 |
+| 다른 사람 파일 | 없음(새 파일) | 없음 | 없음 | 없음 | 없음 |
 
 (가)가 이기는 관점은 정확성, 보안, 운영 부담이다. `;x=%ZZ`의 `REQUEST` 디스패치가 `500`인 것은 이 결정 전에도 같고, `400`으로 바꾸는 일은 "남은 일"로 넘긴다.
 
@@ -203,7 +211,7 @@ Decision 1만 적용하면 `;x=%ZZ` 같은 주소는 `ERROR` 디스패치에서 
 - 실제 Tomcat 테스트 두 개의 기대 상태가 `401`에서 `400`으로 바뀐다(`LogPrivacyTomcatIntegrationTest`).
 - `config/web.properties`의 `FormContentFilter` 주석("유효한 토큰을 보내도 /error가 401로 답한다", shortcut 주석의 "위 결함")이 사실과 달라진다. 다시 켜면 이제 `500`과 ERROR 로그다. 구현에서 주석을 고친다.
 - 문서: 00 §8(예외 줄, `400`·`401` 행, 구현 메모)·§11, authentication/00 Decision 6, logging/00 Decision 6·AC3·Consequences, request_body_limit/00 Decision 3·4·Rationale·Rejected Alternatives, request_body_limit/01 머리말·Context·비교표에 넣지 않은 안을 이 결정에 맞춘다. 지난 기록은 지우지 않고 NSU-217 뒤의 동작을 덧붙인다.
-- 롤백: 규칙 한 줄을 되돌리면 지금 동작(`401`)으로 돌아온다. 데이터 변경은 없다.
+- 롤백 단위는 Decision 1의 규칙과 Decision 7의 필터 등록 둘이다. 둘을 함께 되돌리면 지금 동작(`401`)으로 돌아온다. 규칙만 되돌리면 `401`로 돌아가지 않고, 원래 상태와 `{code: AUTHENTICATION_REQUIRED}` 본문이 섞여 나간다(측정). 데이터 변경은 없다.
 - `SecurityConfig`는 강석윤 님 파일이다. PR "특이사항"에 적는다.
 - 새 필터 파일 하나(Decision 7)와 Lombok 검사 목록 한 줄이 는다. 목록은 여러 브랜치가 함께 고치는 파일이라 머지 순서에 따라 충돌을 풀어야 할 수 있다.
 
@@ -228,11 +236,12 @@ Decision 1만 적용하면 `;x=%ZZ` 같은 주소는 `ERROR` 디스패치에서 
 - (g) `ERROR` 디스패치 전용 체인: 같은 효과에 체인과 순서 관리가 는다. 평가기의 가짜 요청도 같은 방식으로 다뤄야 한다.
 - 거절하는 곳마다 응답을 직접 쓰기(예: 방화벽의 `RequestRejectedHandler`가 `400`을 직접 씀): 방화벽 거절만 고쳐진다. Tomcat이 정한 상태(`TRACE`의 `405`, 파라미터 오류의 `400`)와 인증 전 필터의 `500`은 남는다.
 - 전용 오류 처리기로 `{code, message}` 본문: "응답 본문" 표.
-- 원래 주소를 디코딩할 수 없는 경우를 문서에만 적기, `ERROR` 디스패치에서 예외를 잡기, `REQUEST`에서 `400`으로 거절하기: "원래 주소를 디코딩할 수 없을 때" 표.
+- 원인별 미리 확인만 두기, 문서에만 적기, `ERROR` 디스패치에서 예외만 잡기, `REQUEST`에서 `400`으로 거절하기: "오류 응답을 만들다 실패할 때" 표.
+- Decision 7 필터만 두고 `SecurityConfig`를 바꾸지 않기: 상태는 맞지만 보안 처리기의 `AUTHENTICATION_REQUIRED` 본문이 실제 상태와 함께 나간다(측정). 본문이 상태와 어긋나 `401`과 같은 혼란이 남는다.
 
 ## Verification
 
-구현 세션이 `tdd`로 동작 하나에 테스트 하나씩 쓴다. 1~13과 16~19는 실제 Tomcat(`RANDOM_PORT`) 테스트다. "토큰"은 유효한 사용자 토큰이다.
+구현 세션이 `tdd`로 동작 하나에 테스트 하나씩 쓴다. 1~13과 16~21은 실제 Tomcat(`RANDOM_PORT`) 테스트다. "토큰"은 유효한 사용자 토큰이다.
 
 1. 경로에 `;`가 든 요청은 토큰 없이 `400`이다.
 2. 같은 요청에 토큰을 붙여도 `400`이다.
@@ -249,11 +258,18 @@ Decision 1만 적용하면 `;x=%ZZ` 같은 주소는 `ERROR` 디스패치에서 
 13. 공개 포트의 관리자 경로 `;`·`TRACE`는 `400`·`405`이고, 관리자 경로가 아닌 같은 요청과 같다(`AdminRealServerIntegrationTest`에 상태 단언을 더한다).
 14. 전제(Decision 5): Tomcat 컨텍스트의 오류 페이지는 위치가 `/error`인 것 하나다. `/error`의 처리기는 Boot `BasicErrorController`다.
 15. `UserRequestLimitCoverageIntegrationTest`가 바꾸지 않은 채 통과한다.
-16. 경로 매개변수에 잘못된 퍼센트 인코딩이 든 요청(`GET /api/v1/me/events;x=%ZZ`)은 토큰 유무와 상관없이 `500`이고 본문이 없다. 이 요청 ID의 ERROR 로그는 `RequestIdFilter`의 한 줄뿐이다(`GlobalExceptionHandler`의 ERROR와 `ExceptionHandlerExceptionResolver`의 WARN이 없다).
-17. 같은 주소의 `TRACE`는 `405`이고 ERROR·WARN 로그가 없다.
-18. 앞 조각에 잘못된 경로 매개변수가 든 주소(`/api/v1/me;x=%ZZ/events`)도 `GET`은 `500`, `TRACE`는 `405`이고 17과 같이 추가 로그가 없다.
+16. 경로 매개변수에 잘못된 퍼센트 인코딩이 든 요청(`GET /api/v1/me/events;x=%ZZ`)은 토큰 유무와 상관없이 `500`이고 본문이 0바이트다. 이 요청 ID의 ERROR 로그는 `RequestIdFilter`의 한 줄뿐이다(`GlobalExceptionHandler`의 ERROR와 `ExceptionHandlerExceptionResolver`의 WARN이 없다).
+17. 같은 주소의 `TRACE`는 `405`이고 본문이 0바이트이며 ERROR·WARN 로그가 없다.
+18. 앞 조각에 잘못된 경로 매개변수가 든 주소(`/api/v1/me;x=%ZZ/events`)도 `GET`은 `500`, `TRACE`는 `405`이고 둘 다 본문이 0바이트이며 17과 같이 추가 로그가 없다. 마지막 조각만 디코딩해 보는 구현은 이 본문 단언에서 실패한다(그때 MVC가 본문을 쓴다. 측정).
 19. OAuth를 켠 실제 서버에서 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리는 `500`(Spring Security가 정한 상태), callback은 `400`이다.
+20. 상태 고정 장치: `ERROR` 디스패치에서 Decision 7 필터 뒤에 실패를 일부러 넣는 테스트용 필터를 둔다. 그 필터가 `sendError(400)`을 부르거나 예외를 던져도, 원래 상태가 `405`(`TRACE`)·`500`(인증 전 필터 예외)인 요청의 최종 상태는 원래 값이고 본문이 0바이트다. 예외를 던진 경우 그 요청 ID의 ERROR 로그는 Decision 7 필터의 한 줄이다.
+21. 헤더 재거절: `TRACE`에 `Accept` C1 제어 문자를 넣으면 `405`, 인증 전 필터 예외에 넣으면 `500`이고 둘 다 본문이 0바이트다.
 
 - 12·14·15는 지금도 통과하는 장치 테스트다. 14는 변이로 빨간불을 확인한다(예: 오류 페이지를 하나 더 등록).
-- 변이 확인: 새 규칙을 빼면 1~8, 10, 11, 13, 17, 19가 실패한다(상태 `401`과 `{code, message}` 본문). 가짜 요청의 예외 처리를 빼면 15가 실패한다. Decision 7 필터를 빼면 16·17이 실패한다(추가 로그, `TRACE`의 `500`).
+- 변이 확인(측정으로 맞춤):
+  - Decision 1 규칙만 빼면 본문 단언 8·10이 실패한다(`AUTHENTICATION_REQUIRED` 본문). 상태는 Decision 7 필터가 원래 값으로 고정하므로 상태 단언(1~7, 13, 19)은 실패하지 않을 수 있다.
+  - Decision 7 필터만 빼면 16·17·18·20·21이 실패한다(추가 로그, `TRACE`의 `500`·`400`, 인증 전 필터 예외의 `400`).
+  - 필터의 상태 고정만 빼고 주소 확인을 두면 20·21이 실패한다. 주소 확인만 빼면 16·17의 로그 단언이 실패한다.
+  - 둘 다 빼면(지금 동작) 1~8, 10, 11, 13이 `401`로 실패한다.
+  - 가짜 요청의 예외 처리를 빼면 15가 실패한다.
 - 주석: `config/web.properties`의 `FormContentFilter` 주석을 이 결정에 맞춘다.
