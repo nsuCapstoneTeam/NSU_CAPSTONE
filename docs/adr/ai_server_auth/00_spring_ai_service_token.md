@@ -16,7 +16,8 @@
 | 설정 | `ai-server.service-token=${RECOMMENDATION_AI_SERVICE_TOKEN:}`(`config/ai-server.properties`). 기본값은 빈 값이다 |
 | 자리 | `com.nsu.capstone.global.aiserver`. 설정 레코드, 인터셉터를 내주는 `AiServerAuth` 빈, 설정 클래스 |
 | 토큰이 없을 때 | 머리글을 붙이지 않고 요청을 보낸다. 시작할 때 `WARN` 한 줄을 남긴다. 있으면 `INFO` 한 줄(값 없음) |
-| 형식 검사 | 빈 값은 "없음"이다. 값이 있으면 32~512자의 RFC 6750 `b64token` 문자만 받는다. 공백·줄바꿈은 거절하고 다듬지 않는다. 어기면 서버가 시작하지 않고, 메시지에는 속성 이름만 담는다 |
+| 형식 검사 | 빈 값은 "없음"이다. 값이 있으면 96~512자의 RFC 6750 `b64token` 문자만 받는다. 공백·줄바꿈은 거절하고 다듬지 않는다. 어기면 서버가 시작하지 않고, 메시지에는 속성 이름만 담는다 |
+| 로컬 로그 모드 | `nsu.logging.local-mode=true`(로그 보호 장치를 끄는 개발용 모드)에서는 토큰이 있으면 서버가 시작하지 않는다(§8.1) |
 | https | 토큰이 있으면 각 AI 주소는 `https`이거나 이 컴퓨터의 `http`(`127.0.0.1`, `localhost`)여야 한다. 아니면 서버가 시작하지 않는다. 토큰이 없으면 지금처럼 `http`도 받는다 |
 | 리다이렉트 | 따라가지 않는다(JDK `HttpClient` 기본 `NEVER` 유지) |
 | 401·403 | 처리를 바꾸지 않는다. 검색은 다시 보내지 않고 `503 RECOMMENDATION_UNAVAILABLE`, 등록은 `PROCESSING` 유지 + Slack "설정 오류" 알림 |
@@ -112,9 +113,12 @@ public final class AiServerAuth {
 - 빈 문자열(환경 변수가 없거나 비어 있음)은 "없음"이다.
 - 값이 있으면 다음을 모두 만족해야 한다. 어기면 서버가 시작하지 않는다.
   - 정규식 `[A-Za-z0-9._~+/-]+=*`(RFC 6750 `b64token`)
-  - 길이 32자 이상 512자 이하. 32자는 추측할 수 없는 값의 하한이고, 512자는 머리글 크기의 상한이다.
+  - 길이 96자 이상 512자 이하. 512자는 머리글 크기의 상한이다.
+  - 하한 96자의 이유: Spring이 로그에 남기는 AI 응답의 글자 값(검색 `code`와 `resultVersion`, 등록 `code`·`reason`·`requestId`)은 모두 64자 이하만 통과한다(`AiMusicSearch.AI_CODE`, `Ranking.RESULT_VERSION`, `AiAudioWire`의 `CODE`·`REASON`·`REQUEST_ID`, 모두 `{1,64}` 전체 일치). AI가 토큰을 그 칸에 그대로 되돌려도 64자를 넘어 통과하지 못한다. 앞 64자만 잘라 되돌려도 남은 32자 이상(16진수 기준 128비트 이상)은 로그에 나오지 않는다. 토큰 값의 문자 종류와 상관없이 길이로 막으므로, 소문자 16진수 토큰(`[a-z0-9_]`에 맞음)이나 base64url 토큰(`[A-Za-z0-9_-]`에 맞음)도 같다.
+  - 앞으로 AI 응답의 글자 값을 로그에 남기는 칸을 더하면 그 상한은 64자 이하로 둔다. T9가 지금 칸을 모두 확인한다.
+  - 권장 생성 명령은 `openssl rand -hex 48`(96자, 줄바꿈 없음)이다. `openssl rand -base64`는 64자마다 줄을 바꿔 96자 이상이면 거절되므로 쓰지 않는다.
 - 공백만 있는 값, 앞뒤 공백, 줄바꿈은 위 정규식에서 거절된다. 조용히 다듬지 않는다. 다듬으면 AI 쪽 값과 달라져 원인을 찾기 어려운 `401`이 되기 때문이다.
-- 오류 메시지: "ai-server.service-token은 32~512자의 b64token 문자(영문, 숫자, -._~+/, 끝의 =)여야 한다. 앞뒤 공백과 줄바꿈도 안 된다. 값은 RECOMMENDATION_AI_SERVICE_TOKEN에서 읽는다". 값은 담지 않는다.
+- 오류 메시지: "ai-server.service-token은 96~512자의 b64token 문자(영문, 숫자, -._~+/, 끝의 =)여야 한다. 앞뒤 공백과 줄바꿈도 안 된다. 값은 RECOMMENDATION_AI_SERVICE_TOKEN에서 읽는다". 값은 담지 않는다.
 - 검사는 설정 레코드의 생성자에서 한다(`backend/src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationProperties.java` 선례). Spring Boot 4.1.1 소스로 확인했다.
   - `ValueObjectBinder`는 생성자를 부르기 직전에 `context.clearConfigurationProperty()`를 부른다. 그래서 생성자가 던진 예외의 `BindException`에는 속성 값이 없고, `BindFailureAnalyzer`가 `Value:` 줄을 찍지 않는다.
   - `Value:` 줄은 변환 실패 때 나온다. 토큰은 `String` 속성이라 변환 실패가 없다. 그래서 토큰을 별도 값 타입과 `Converter`로 묶지 않는다.
@@ -154,11 +158,18 @@ public final class AiServerAuth {
   - 같은 토큰을 쓰므로 등록이 켜져 있으면 등록 쪽 알림이 같은 원인을 알린다.
   - 추천 모듈이 `OperatorAlertSender`와 알림 간격 장치를 새로 가져야 하고, 추천 흐름을 고치면 다른 세션(NSU-159)과 겹친다.
   - 시연 뒤 운영에서 다시 본다.
-- AI의 오류 본문 `code`·`reason`은 지금처럼 정해진 모양(`[A-Z0-9_]{1,64}`, `[a-z0-9_]{1,64}`)일 때만 로그에 남는다. 권장 생성 명령(`openssl rand -base64 32`, 44자)으로 만든 토큰은 대소문자가 섞여 두 모양에 맞지 않는다. 그래도 AI가 응답에 토큰을 넣지 않는 것을 023에 적는다.
+- AI의 오류 본문 글자 값(`code`·`reason`·`requestId`)은 지금처럼 정해진 모양(모두 64자 이하)일 때만 로그에 남는다. 토큰 하한 96자가 이 값들과 겹치지 않게 한다(§5). AI가 응답에 토큰을 넣지 않는 것도 023에 적는다.
+- 알려진 `code`·`reason` 값만 로그에 남기는 방법은 쓰지 않는다. 추천 오류의 `code` 목록이 아직 미정이고(017 C11), 등록 오류 목록도 019에서 협의 중이라 목록을 지금 고정할 수 없다. 길이 규칙은 목록 없이 모든 값을 막는다.
 
 ---
 
 ## 8. 토큰이 새지 않게 하는 장치와 그것을 강제하는 테스트
+
+**원칙 1(값이 새지 않는다). 장치: 토큰 문자열은 `global.aiserver`의 설정 레코드와 `AiServerAuth` 안에만 있고, 밖으로 나가는 길은 인터셉터가 쓰는 `Authorization` 머리글 하나다. 게터가 없고 `toString`은 가리며, 검사 메시지는 값을 담지 않는다. 테스트: 형식 검사를 통과하는 가짜 토큰 표식(소문자 16진수 96자, 대소문자가 섞인 base64url 96자 두 가지)을 넣고, 기동(정상·실패)과 모든 실패 응답 시나리오에서 캡처한 콘솔 출력 전체와 예외 메시지 사슬에 표식이 없는지 검색한다(T4·T5·T7·T9·T11). 경로를 하나씩 막는 목록이 아니라 표식 검색이 기준이다.**
+
+**원칙 2(모든 AI 요청에 붙는다). 장치: AI client는 `AiServerAuth.interceptorFor`가 준 인터셉터 없이는 만들 수 없다(인증 인자 없는 생성 경로를 없앤다). 테스트: 운영 설정 클래스로 만든 빈을 거쳐 네 호출 모두 가짜 AI 서버에서 머리글을 확인한다(T1).**
+
+아래 표는 원칙 1의 장치가 우리 코드 밖(JDK, Spring, AI 응답, 운영 도구)에서도 지켜지는지의 참고 목록이다.
 
 | 새는 곳 | 장치 | 강제하는 테스트 |
 |---|---|---|
@@ -171,21 +182,32 @@ public final class AiServerAuth {
 | 사용자 오류 응답 | `BusinessException`의 `ErrorCode`만 응답한다 | T7(응답 본문 포함) |
 | 리다이렉트 | 따라가지 않아 다른 호스트로 머리글이 가지 않는다 | T8 |
 | 다른 호스트로 보내는 절대 주소 | 인터셉터가 검사한 주소와 같은 곳에만 붙인다(§3.1) | T10 |
-| AI가 응답에 토큰을 되돌림 | `code`·`reason` 모양 제한, 023 약속 | T9 |
+| AI가 응답에 토큰을 되돌림 | 로그에 남기는 AI 글자 값은 64자 이하, 토큰은 96자 이상(§5). 023 약속 | T9 |
+| 로컬 로그 모드(보호 장치 꺼짐) | 토큰과 함께 쓸 수 없다(§8.1) | T11 |
 | actuator | 노출은 `health`뿐이고 값 표시는 Boot 기본(가림)이다. `management.*` 설정을 더하지 않는다 | 기존 `ActuatorHealthSecurityIntegrationTest`·`AdminPortSecurityIntegrationTest` |
 
 테스트 목록(가짜 토큰만 쓴다. 대소문자가 섞인 표식 문자열로 출력 검색이 헛돌지 않게 한다):
 
 - T1 머리글: 토큰이 있으면 네 호출(검색 `POST`, 등록 `PUT`, 상태 `GET`, ACTIVE `PUT`) 모두 `Authorization: Bearer <가짜 토큰>`이 가짜 AI 서버에 닿는다. 적어도 한 경로는 `RecommendationAiConfig`·`MusicConfig`의 빈을 Spring 컨텍스트로 만들어 확인한다(운영 조립에서 인터셉터가 빠지면 실패해야 한다).
 - T2 없음: 토큰이 비면 네 호출 모두 `Authorization` 머리글이 없다.
-- T3 형식: 빈 값은 없음, 32자 미만·512자 초과·허용 밖 문자·앞뒤 공백·줄바꿈·공백만 있는 값은 거절, `openssl rand -base64 32` 모양과 base64url 모양은 받는다.
+- T3 형식: 빈 값은 없음, 96자 미만·512자 초과·허용 밖 문자·앞뒤 공백·줄바꿈·공백만 있는 값은 거절, `openssl rand -hex 48` 모양(96자)과 base64url 96자는 받는다.
 - T4 기동 출력: 잘못된 토큰, 토큰 + 원격 `http` 주소, 토큰은 맞고 다른 AI 속성이 틀린 경우에 `SpringApplication`을 띄워 실제 콘솔 출력(평문과 `logstash` 형식 둘 다)에 속성 이름은 있고 토큰 값은 없다(`IdentityVerificationStartupOutputTest` 방식). 정상 기동의 `INFO`·`WARN` 줄에도 값이 없다.
 - T5 `toString`: 두 타입 모두 값 대신 "설정됨"이다.
 - T6 https: 토큰 + `https` 통과, 토큰 + `http://127.0.0.1`·`http://localhost` 통과, 토큰 + 원격 `http` 시작 실패, 토큰 없음 + 원격 `http` 통과, 등록 꺼짐 + 빈 주소 통과.
 - T7 실패 경로: `401`·`403`·`500`·읽기 시간 초과·연결 거부에서, 캡처한 출력과 던진 예외의 메시지 사슬(검색은 `BusinessException`의 cause까지, 등록은 관찰 결과와 로그)에 가짜 토큰이 없다.
 - T8 리다이렉트: 가짜 AI가 `302`로 다른 로컬 서버를 가리켜도 그 서버는 요청을 받지 않는다.
-- T9 되돌림: 가짜 AI가 오류 본문의 `code`·`reason`에 가짜 토큰을 넣어도 로그에 토큰이 없다.
+- T9 되돌림: 가짜 AI가 로그에 남는 모든 글자 칸(검색 오류의 `code`, 등록·상태·ACTIVE 실패의 `code`·`reason`·`requestId`, 상태 `failed`의 `failure.reason`·`requestId`)에 형식을 통과하는 가짜 토큰 두 가지를 넣어도 출력에 토큰이 없다. 앞 64자만 넣은 경우에는 토큰 전체가 없다.
 - T10 다른 호스트: 검사한 주소와 scheme·host·port가 다른 절대 주소로 보낸 요청에는 머리글이 없다.
+- T11 로컬 로그 모드: `LOG_LOCAL_MODE=true`와 토큰을 함께 주면 서버가 시작하지 않고, 출력에 토큰이 없다. `LOG_LOCAL_MODE=true`이고 토큰이 없으면 지금처럼 시작한다. 별도 JVM으로 띄우는 기존 방식(`ForkedJvm`, `JdkHttpClientLogTest`)을 쓴다.
+
+### 8.1 로컬 로그 모드와 토큰은 함께 쓰지 않는다
+
+**`nsu.logging.local-mode=true`(`LOG_LOCAL_MODE`)이고 토큰이 있으면 `AiServerAuth` 빈을 만들 때 서버 시작을 멈춘다. 메시지: "로컬 로그 모드에서는 AI 서버 서비스 토큰을 쓰지 않는다. LOG_LOCAL_MODE나 RECOMMENDATION_AI_SERVICE_TOKEN 중 하나를 비운다".**
+
+- 이유: 로컬 모드에서는 `LogSafetyListener`가 JVM 디버그 옵션 거부와 로거 하한을 건너뛴다. 그래서 `-Djdk.httpclient.HttpClient.log=headers`를 주면 JDK가 `Authorization` 값을 그대로 찍는다(기존 `JdkHttpClientLogTest`의 "하한이_없는_로컬_모드에서는_Authorization_값이_출력된다"가 이것을 보인다).
+- 막는 시점: 빈을 만드는 때는 AI 요청보다 앞이다. 머리글을 찍는 JDK 로그는 요청을 보낼 때 나오므로, 값이 나가기 전에 멈춘다.
+- 판정은 `LogSafetyListener.isLocalMode(Environment)`를 쓴다. 지금 package-private이라 `global.logging`에서 공개 메서드 하나로 연다(같은 판정을 두 곳에 쓰지 않는다).
+- 버린 안: 토큰이 있으면 로컬 모드에서도 보호 장치를 켠다. 로컬 모드의 목적(개발 중 원문 로그)을 깨고 `LogSafetyListener`의 순서(빈보다 앞)에 AI 설정을 끌어들인다. 토큰과 로컬 모드를 함께 쓸 일(시연 AI 서버를 로컬에서 디버깅)은 토큰 없이 AI 쪽 `401` 확인을 끈 로컬 AI 서버로 한다.
 
 ---
 
@@ -193,20 +215,23 @@ public final class AiServerAuth {
 
 **순서(12-07 사용자 결정): Spring 배포 → 확인 → 서버 협의 스레드에 알림(지휘 세션) → AI가 `401` 확인을 켠다 → 확인.**
 
-1. AI 담당이 값을 만든다(`openssl rand -base64 32`). 전달 길과 보관은 NSU-151이 정한다. 값은 Slack·이슈·PR에 적지 않는다.
+1. AI 담당이 값을 만든다(`openssl rand -hex 48`, §5). 전달 길과 보관은 NSU-151이 정한다. 값은 Slack·이슈·PR에 적지 않는다.
 2. 시연 서버에 `RECOMMENDATION_AI_SERVICE_TOKEN`을 넣고 배포한다. AI 주소(S10)가 `https`가 아니면 서버가 시작하지 않는다.
 3. 기동 로그에 `INFO` "AI 서버 서비스 토큰을 설정했다"가 있는지 본다. `WARN`이면 값이 빠진 것이다.
-4. 즉시 추천 한 번이 지금처럼 동작하는지 본다(AI는 아직 `401`을 끈 상태).
-5. 지휘 세션이 서버 협의 스레드에 알리고, AI 담당이 `401` 확인을 켠다.
-6. 켠 뒤 확인:
-   - 즉시 추천 한 번이 `200`이다. 등록이 켜져 있으면(S14) 새 곡이 `ACTIVE`가 되고 Slack "설정 오류" 알림이 없다.
-   - Spring 서버 안에서 머리글 없이 AI 검색 경로로 `POST`를 보내면 `401`이다. 토큰 값을 명령 인수에 쓰지 않는다.
+4. 지휘 세션이 서버 협의 스레드에 알리고, AI 담당이 `401` 확인을 켠다.
+5. 켠 뒤 확인. 아래 세 가지가 모두 맞아야 끝난다. 하나라도 다르면 AI 담당에게 `401` 확인을 다시 꺼 달라고 하고 원인을 찾는다.
+   - (가) Spring의 값이 받아들여진다. 즉시 추천 `200`만으로는 증거가 아니다. 후보 곡이 없거나 검증된 매핑 버전이 없으면 AI를 부르기 전에 끝나기 때문이다(`Recommendations`, `KeyphraseVocabulary.VERIFIED_MAPPING_VERSION`). 다음 둘 중 하나로 본다.
+     - 시연 데이터가 준비됐으면 runbook §4의 즉시 추천 성공 기준(검증 범위 안의 선택지로 곡 카드 1건 이상)을 그대로 쓴다. 등록이 켜져 있으면(S14) 켠 뒤 올린 곡이 `ACTIVE`가 되고 Slack "설정 오류" 알림이 없는 것도 본다.
+     - 데이터가 아직 없으면 Spring 컨테이너 안에서 Spring과 같은 환경 변수로 AI 검색 경로에 요청을 한 번 보낸다. 값은 명령 인수에 쓰지 않고 표준입력으로 머리글에 넣는다(`printf 'Authorization: Bearer %s\n' "$RECOMMENDATION_AI_SERVICE_TOKEN" | curl -H @- ...`, `printf`는 셸 내장이라 프로세스 목록에 남지 않는다). 응답이 `401`이 아니면 값이 받아들여진 것이다(본문 검사 결과인 `400`·`422`도 인증은 통과한 것이다).
+   - (나) 머리글이 없으면 `401`이다(같은 경로, 머리글 없이).
+   - (다) 형식은 맞지만 값이 다른 토큰도 `401`이다. 그 자리에서 만든 무작위 값(`openssl rand -hex 48`)을 같은 표준입력 방식으로 보낸다. AI가 머리글이 있는지만 보는 구현이면 여기서 드러난다.
 
 유출이 의심될 때의 교체(12-07 사용자 결정, 몇 분 끊김):
 
 1. AI 담당이 새 값을 만들어 같은 길로 전달한다.
 2. AI와 Spring의 값을 바꾸고 둘 다 다시 시작한다. 두 쪽이 다른 값인 동안 검색은 `503`, 등록은 `PROCESSING`에 머물다 다시 시도한다.
-3. 위 6번 확인을 다시 한다.
+3. 위 5번 확인을 다시 한다.
+4. 이전 값이 거절되는지 본다. 이전 값은 보관 위치의 이전 버전에서 꺼내 같은 표준입력 방식으로 한 번 보내고, `401`이 아니면 AI가 아직 이전 값을 받는 것이므로 교체가 끝나지 않은 것이다. 확인 뒤 이전 값의 사본을 지운다. 이전 값을 꺼낼 수 없으면 AI 담당이 AI 서버 안에서 이전 값으로 같은 확인을 하고 결과만 서버 협의 스레드에 알린다.
 
 문서 변경(이 PR에 넣는다):
 
