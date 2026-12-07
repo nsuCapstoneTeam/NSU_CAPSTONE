@@ -6,6 +6,8 @@ import { INITIAL_PROFILE, INITIAL_POSTS } from './data/demo-data.js';
 import useStoredState from './hooks/use-stored-state.js';
 import { pageOf, pathOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
+// 모바일 본인확인 창에서 돌아온 주소를 첫 화면을 정하기 전에 /mypage로 바꿈 (NSU-149)
+import './features/identity-verification/identity-return.js';
 import './app.css';
 import useAuthSession from './features/auth/use-auth-session.js';
 import { authSession, pageAfterLogin, profileForSession, quickLoginUserId } from './features/auth/auth-session.js';

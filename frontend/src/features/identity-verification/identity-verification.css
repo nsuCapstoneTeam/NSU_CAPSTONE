@@ -1,0 +1,73 @@
+/* 실명 본인확인 줄 (NSU-149): 마이페이지 '검증 현황' */
+.idv p {
+  margin: 0;
+}
+.idv .verification-row button {
+  flex-shrink: 0;
+}
+.idv-hint {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.idv > .idv-hint {
+  margin: 8px 0 0;
+}
+.idv-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+.idv-line .error {
+  font-size: 13px;
+}
+.idv-line .idv-hint {
+  margin: 0;
+}
+
+/* 창을 열기 전 안내 */
+.idv-box {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.idv-box .idv-warning {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+.idv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.idv-notice {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.idv > .idv-notice {
+  margin: 10px 0 0;
+}
+.idv-notice.ok {
+  color: var(--green);
+}
+/* 줄 아래에 안내가 붙으면 다음 검증 줄과 띄운다 */
+.idv > :last-child:not(.verification-row) {
+  margin-bottom: 12px;
+}
