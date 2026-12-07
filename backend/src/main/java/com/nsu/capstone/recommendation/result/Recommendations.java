@@ -1,5 +1,6 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.artist.airecommendation.AiConsentLocks;
 import com.nsu.capstone.event.domain.Keyphrase;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
@@ -57,6 +58,7 @@ class Recommendations {
     private final AudioUrls audioUrls;
     private final AudioUrlIssuanceTable issuances;
     private final AccountWriteAccess accounts;
+    private final AiConsentLocks consentLocks;
     private final UuidV7Generator ids;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -103,6 +105,8 @@ class Recommendations {
             issue.executeWithoutResult(status -> {
                 results.limitLockWait();
                 accounts.requireActive(callerId);
+                // 끄기(동의 철회)·탈퇴와 순서를 정한 뒤에 다시 판정한다
+                consentLocks.lockForRead(signed.artistId());
                 // 서명한 뒤에 곡을 보여 줄 수 없게 됐으면 주소를 주지 않는다. 음원만 바뀌었으면 서명한 revision을 그대로 기록한다
                 if (views.playable(signed.current()).isEmpty()) {
                     throw new BusinessException(ErrorCode.MUSIC_NOT_FOUND);

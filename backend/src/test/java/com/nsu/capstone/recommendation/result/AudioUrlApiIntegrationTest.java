@@ -419,6 +419,49 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(issuances()).isEmpty();
     }
 
+    /** 끄기가 먼저 시작했으면 그 커밋을 기다린 뒤 다시 판정한다. */
+    @Test
+    void waitsForATurnOffInProgressAndThenGivesNoUrl() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+
+        try (ExecutorService requests = Executors.newSingleThreadExecutor();
+                Connection turnOff = dataSource.getConnection();
+                Statement statement = turnOff.createStatement()) {
+            turnOff.setAutoCommit(false);
+            statement.execute("SELECT id FROM users WHERE id = '" + artist.getId() + "' FOR SHARE");
+            statement.execute("SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || '"
+                    + artist.getId() + "'::uuid, 0))");
+            statement.execute("UPDATE ai_analysis_consents SET ended_at = consented_at, end_reason = 'WITHDRAWN' "
+                    + "WHERE artist_id = '" + artist.getId() + "'");
+            Future<ResultActions> response = requests.submit(() -> audioUrl(partner, eventId, resultId, musicId));
+            awaitLockWait("pg_advisory_xact_lock_shared");
+
+            turnOff.commit();
+
+            assertThat(response).succeedsWithin(Duration.ofSeconds(10));
+            expectError(response.get(), 404, "MUSIC_NOT_FOUND");
+        }
+        assertThat(issuances()).isEmpty();
+    }
+
+    /** 이 문장 조각을 가진 연결이 잠금을 기다릴 때까지 기다린다. 잠깐 자는 것으로 순서를 가정하지 않는다. */
+    private void awaitLockWait(String queryFragment) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (System.nanoTime() < deadline) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting >= 1) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }
