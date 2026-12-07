@@ -348,6 +348,7 @@ src/main/java/com/nsu/capstone/music/MusicFormDocs.java
 src/main/java/com/nsu/capstone/music/MusicProperties.java
 src/main/java/com/nsu/capstone/music/MusicConfig.java
 src/main/java/com/nsu/capstone/music/MusicView.java
+src/main/java/com/nsu/capstone/music/MusicListView.java
 src/main/java/com/nsu/capstone/music/MusicTable.java
 src/main/java/com/nsu/capstone/music/MusicUploads.java
 src/main/java/com/nsu/capstone/music/RightsSuspensionRecords.java
