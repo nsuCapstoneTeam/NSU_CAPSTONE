@@ -16,6 +16,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,9 @@ class Recommendations {
 
     /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    /** PostgreSQL SQL state {@code deadlock_detected} */
+    private static final String DEADLOCK_DETECTED = "40P01";
 
     private final EventRecommendationInputService eventInputs;
     private final GenerationLocks locks;
@@ -102,7 +106,7 @@ class Recommendations {
                 issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
             });
         } catch (DataAccessException failure) {
-            if (!isLockTimeout(failure)) {
+            if (!hasSqlState(failure, LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED)) {
                 throw failure;
             }
             log.warn(
@@ -214,8 +218,12 @@ class Recommendations {
     }
 
     private static boolean isLockTimeout(DataAccessException failure) {
+        return hasSqlState(failure, LOCK_NOT_AVAILABLE);
+    }
+
+    private static boolean hasSqlState(DataAccessException failure, String... states) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
+            if (cause instanceof SQLException sql && Arrays.asList(states).contains(sql.getSQLState())) {
                 return true;
             }
         }

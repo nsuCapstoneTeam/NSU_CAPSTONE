@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,6 +27,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.net.URI;
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,9 +52,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -76,6 +80,9 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
 
     @MockitoSpyBean
     private AudioUrls audioUrls;
+
+    @MockitoSpyBean
+    private AudioUrlIssuanceTable issuanceTable;
 
     @Autowired
     private ResultTable results;
@@ -372,6 +379,20 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             holder.rollback();
         }
         assertThat(issuances()).isEmpty();
+    }
+
+    /** 교착은 시험에서 만들기 어려워 기록 단계가 그 SQL state로 실패하게 한다. */
+    @Test
+    void answersUnavailableWhenRecordingDeadlocks() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        doThrow(new PessimisticLockingFailureException("deadlock", new SQLException("deadlock detected", "40P01")))
+                // MANDATORY 프록시 안쪽을 stub한다
+                .when(AopTestUtils.<AudioUrlIssuanceTable>getUltimateTargetObject(issuanceTable))
+                .insertEventRecommendation(any(), any(), any(), any());
+
+        expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
