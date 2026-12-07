@@ -64,6 +64,7 @@ NSU-197·198·199 화면은 주소에 담은 ID로 연다. 아래 "준비물"의
 
 - 새 터미널에서 `bash`를 먼저 입력한다. macOS의 기본 셸 `zsh`에서는 아래 블록이 오류가 난다.
 - `{`로 시작하는 블록은 `{`부터 `}`까지 한 번에 붙여 넣는다. 묶지 않고 여러 줄을 붙여 넣으면 `read`가 다음 명령 줄을 입력값으로 읽는다. `{ }` 안의 변수와 함수는 현재 셸에 남는다.
+- 블록은 하나씩 붙여 넣는다. 한 번에 1KB를 넘게 붙여 넣으면 글자가 깨져 `syntax error`가 날 수 있다(2026-12-07 tmux에서 확인).
 
 ```bash
 {
@@ -74,13 +75,26 @@ read -r -p 'PRIVATE 행사 ID: ' PRIVATE_EVENT_ID
 read -r -p 'PUBLIC 행사 ID: ' PUBLIC_EVENT_ID
 read -r -p 'A의 3단계 업로드 음원 경로: ' A_SONG
 read -r -p '업로드 동의 문구 버전(NSU-89 설정 music.rights-warranty.version의 콜론 뒤, 지금 v1): ' WARRANTY_VERSION
+}
+```
 
+다섯 값을 모두 넣은 뒤 요청 함수를 붙여 넣는다.
+
+```bash
 # req <curl 인수…> : 시연 서버에 보내는 요청은 모두 이 함수를 거친다.
 # 접속 방식(배포 요구사항 N5)이 헤더나 쿠키를 요구하면 여기 한 곳에만 더한다. 비밀 값은 명령 인수에 남기지 않는다.
 req() {
   curl "$@"
 }
 
+# api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
+api() {
+  local token=$1; shift
+  req -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
+}
+```
+
+```bash
 # 로그인: login <이메일> 은 비밀번호를 묻고 TOKEN, USER_ID 를 채운다. 응답은 출력하지 않는다.
 login() {
   local email=$1 password response
@@ -95,13 +109,9 @@ login() {
   echo '로그인 실패. 이 로그인 줄부터 다시 한다.' >&2
   return 1
 }
+```
 
-# api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
-api() {
-  local token=$1; shift
-  req -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
-}
-
+```bash
 # 여러 단계에서 쓰는 함수다. 값은 부를 때 읽는다.
 upload_a() {
   api "$A_TOKEN" -X POST "$BASE/api/v1/me/music" \
@@ -118,19 +128,20 @@ trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST�
   req -sS --fail-with-body -H @<(printf 'Authorization: Bearer %s\n' "$1") \
     "$BASE/api/v1/artists/$2/trust-profile" | jq .verifications
 }
-}
 ```
 
 ## 1. 본인확인 전: A는 PRIVATE 행사를 못 보고 곡을 못 올린다
 
 ```bash
-{
 read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
+```
 
+로그인에 실패하면 위 줄만 다시 한다. 성공한 뒤에 아래를 실행한다.
+
+```bash
 api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 404 EVENT_NOT_FOUND
 
 upload_a                                                      # 403 IDENTITY_VERIFICATION_REQUIRED, 곡은 생기지 않는다
-}
 ```
 
 - 음원 경로에는 `;`와 `,`를 넣지 않는다. `curl -F`가 구분자로 읽는다.
@@ -190,7 +201,7 @@ upload_a                                                      # 201, rights.basi
 read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL" && B_TOKEN=$TOKEN && B_ID=$USER_ID
 ```
 
-5단계는 위 줄의 `B_ID`를 쓴다. 곡 ID 두 개는 곡 시드가 찍은 `musicId=` 값이다("준비물"). 아래는 곡마다 한 번만 실행한다. 모의 등록증 경로에도 음원 경로처럼 `;`와 `,`를 넣지 않는다.
+5단계는 위 줄의 `B_ID`를 쓴다. 곡 ID 두 개는 곡 시드가 찍은 `musicId=` 값이다("준비물"). 아래는 불일치 블록과 일치 블록 둘로 나뉜다. 모의 등록증 경로에도 음원 경로처럼 `;`와 `,`를 넣지 않는다.
 
 ```bash
 {
@@ -207,8 +218,16 @@ register() { # register <musicId>
 trust "$B_TOKEN" "$B_ID"    # 제출 전: IDENTITY만 있고 COPYRIGHT가 없다
 register "$B_MISMATCH_ID"   # 400 COPYRIGHT_REGISTRATION_MISMATCH (제호가 다름)
 trust "$B_TOKEN" "$B_ID"    # IDENTITY만 있고 COPYRIGHT가 없다. 실패한 시도는 일치를 만들지 않는다
-register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.registrySource "DEMO"
 }
+```
+
+**불일치 요청의 응답 코드가 `COPYRIGHT_REGISTRATION_MISMATCH`일 때만 아래를 실행한다.**
+
+- `200`이면 불일치 칸에 일치용 곡 ID를 넣은 것이다. 번호가 이미 쓰여 이 회차에서는 불일치를 보일 수 없다. 5단계로 간다.
+- 그 밖의 응답(`400 INVALID_MUSIC_ID`, `404 MUSIC_NOT_FOUND` 등)이면 입력한 값을 확인하고 위 블록을 다시 붙여 넣는다.
+
+```bash
+register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.registrySource "DEMO"
 ```
 
 발표자가 말한다: **"시연용 가상 등록부와 일치입니다. 번호·분류·제호·이름을 비교하는 판정을 보인 것이고, 실제 저작권 등록이나 실명 일치를 확인한 것이 아닙니다."**
@@ -216,11 +235,14 @@ register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.reg
 ## 5. EVENT_PARTNER가 보는 Trust Profile
 
 ```bash
-{
 read -r -p 'EVENT_PARTNER 이메일: ' EP_EMAIL; login "$EP_EMAIL" && EP_TOKEN=$TOKEN
+```
+
+로그인에 실패하면 위 줄만 다시 한다. 성공한 뒤에 아래를 실행한다.
+
+```bash
 trust "$EP_TOKEN" "$A_ID"   # IDENTITY
 trust "$EP_TOKEN" "$B_ID"   # IDENTITY와 COPYRIGHT(provider DEMO) 한 항목씩. COPYRIGHT는 "시연용 가상 등록부와 일치"
-}
 ```
 
 ## 예비 경로

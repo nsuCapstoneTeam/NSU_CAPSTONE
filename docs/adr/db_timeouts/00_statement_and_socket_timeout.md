@@ -34,7 +34,7 @@
    | 아티스트 프로필 쓰기 | 잠금 3초 | `503 ARTIST_PROFILE_BUSY` | artist_profile/00 |
    | 아티스트 일정 쓰기 | 잠금 3초 | `503 ARTIST_SCHEDULE_BUSY` | artist_schedule/00 |
    | 공개 행사 댓글 쓰기·수정·삭제 | 잠금 3초(`SET LOCAL`) | `503 COMMENT_BUSY` | event_comments/00. 조회는 경로별 상한 없이 전역 10초·30초를 받는다 |
-   | 곡 업로드·저작권 등록 정보 제출 | 잠금은 요청 하나의 쓰기 마감(`music.write-wait`, 3초)에서 남은 시간(`set_config`). 본문을 시작하기 전에도 한 번 걸어 잠금 전 문장에도 상한이 있다. 트랜잭션 수명은 `transaction_timeout` 2분 | `503 MUSIC_UPLOAD_UNAVAILABLE`, `503 COPYRIGHT_REGISTRATION_BUSY` | music_upload/04 §5, music_upload/07 §5(D2) |
+   | 곡 업로드·저작권 등록 정보 제출 | 잠금은 요청 하나의 쓰기 마감(`music.write-wait`, 3초)에서 남은 시간(`set_config`). 본문을 시작하기 전에도 한 번 걸어 잠금 전 문장에도 상한이 있다. 트랜잭션 수명은 `transaction_timeout` 2분 | 잠금 대기 마감: `503 MUSIC_UPLOAD_UNAVAILABLE`, `503 COPYRIGHT_REGISTRATION_BUSY`. 트랜잭션 수명: `500` | music_upload/04 §5·§6, music_upload/07 §5(D2) |
    | 마이그레이션 V6~V16 | 잠금 3초 | 앱 시작 실패 | 각 파일 머리말 |
    | 런북(운영자 psql, `docs/runbook` 전부) | 잠금 5초 | 운영자가 다시 실행 | artist_trust_architecture/10, external_links/00. NSU-80이 머지되면 운영자 키 런북(`admin_operator_keys.md`, 잠금 5초)이 더해진다 |
 
