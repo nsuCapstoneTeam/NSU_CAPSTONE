@@ -70,7 +70,10 @@ class Recommendations {
     /** 행사 추천 곡의 재생 주소(02 §2.5). 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2)(ADR recommendation_generation/03 D8). */
     IssuedAudioUrl audioUrl(UUID eventId, UUID recommendationId, UUID musicId, UUID callerId) {
         PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)
-                .execute(status -> requirePlayable(recommendationId, musicId));
+                .execute(status -> {
+                    eventInputs.requireRecommendationResultAccess(eventId, callerId);
+                    return requirePlayable(recommendationId, musicId);
+                });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
         new TransactionTemplate(transactions)
                 .executeWithoutResult(status ->

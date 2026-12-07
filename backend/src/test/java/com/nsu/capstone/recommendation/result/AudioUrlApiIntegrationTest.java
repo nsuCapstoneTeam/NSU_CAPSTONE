@@ -193,6 +193,27 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    @Test
+    void givesAUrlOnlyToTheOwnerOfAnExistingEvent() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        User stranger = newUser(UserRole.EVENT_PARTNER, "stranger@example.com");
+
+        expectError(audioUrl(stranger, eventId, resultId, musicId), 403, "ACCESS_DENIED");
+        jdbcTemplate.update("UPDATE events SET visibility = 'PRIVATE' WHERE id = ?", UUID.fromString(eventId));
+        expectError(audioUrl(stranger, eventId, resultId, musicId), 404, "EVENT_NOT_FOUND");
+        expectError(audioUrl(partner, UUID.randomUUID(), resultId, musicId), 404, "EVENT_NOT_FOUND");
+        mockMvc.perform(delete("/api/v1/events/{eventId}", eventId).header("Authorization", bearer(partner)))
+                .andExpect(status().isNoContent());
+        expectError(audioUrl(partner, eventId, resultId, musicId), 404, "EVENT_NOT_FOUND");
+        assertThat(issuances()).isEmpty();
+    }
+
+    private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
+        response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
+    }
+
     private ResultActions audioUrl(User caller, Object event, Object resultId, Object musicId) throws Exception {
         return mockMvc.perform(get(
                         "/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url",
