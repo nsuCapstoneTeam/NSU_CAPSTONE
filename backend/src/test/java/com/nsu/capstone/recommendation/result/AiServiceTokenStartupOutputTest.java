@@ -5,13 +5,21 @@ import static com.nsu.capstone.global.aiserver.AiServerFixtures.HEX_TOKEN;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.LoggerContext;
 import com.nsu.capstone.global.aiserver.AiServerFixtures;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.Banner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
@@ -31,6 +39,28 @@ class AiServiceTokenStartupOutputTest {
 
     private static final String MISSING_MESSAGE =
             "AI 서버 서비스 토큰이 없다. AI 요청에 Authorization 머리글을 붙이지 않는다." + " 시연 서버라면 RECOMMENDATION_AI_SERVICE_TOKEN을 넣는다";
+
+    private final Map<String, Level> levelsBefore = new HashMap<>();
+
+    private Thread.UncaughtExceptionHandler defaultHandlerBefore;
+
+    @BeforeEach
+    void snapshotGlobalState() {
+        defaultHandlerBefore = Thread.getDefaultUncaughtExceptionHandler();
+        loggers().forEach(logger -> levelsBefore.put(logger.getName(), logger.getLevel()));
+    }
+
+    /** 앱을 같은 JVM에서 띄우면 기본 예외 처리기와 로거 레벨이 바뀐다. 뒤에 도는 테스트에 번지지 않게 되돌린다. */
+    @AfterEach
+    void restoreGlobalState() {
+        Thread.setDefaultUncaughtExceptionHandler(defaultHandlerBefore);
+        // 스냅샷에 없는 로거는 null이 되어 부모 레벨을 따른다.
+        loggers().forEach(logger -> logger.setLevel(levelsBefore.get(logger.getName())));
+    }
+
+    private static List<Logger> loggers() {
+        return ((LoggerContext) LoggerFactory.getILoggerFactory()).getLoggerList();
+    }
 
     @Test
     void 토큰이_있으면_값_없는_INFO_한_줄을_남긴다(CapturedOutput output) {
