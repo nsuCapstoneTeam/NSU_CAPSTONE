@@ -572,4 +572,10 @@
   margin: 0 0 18px;
   color: var(--muted);
   font-size: 14px;
+}/* 현장 정보: 값이 길 수 있어 한 줄에 하나씩 */
+.es-facts.es-site {
+  grid-template-columns: 1fr;
+}
+.es-facts.es-site dd {
+  word-break: keep-all;
 }

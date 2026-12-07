@@ -1,6 +1,7 @@
 // 행사 상세 화면의 문구와 판단 규칙 (NSU-197, 행사 API docs/api/03_events.md §3.5·§4·§9)
 // 화면 없이 값만 다루는 순수 함수 (실행 테스트: node --test src/features/event-search/event-detail-rules.test.js)
 import { choiceLabel } from '../matching/music-conditions.js';
+import { DETAIL_FLAGS, DETAIL_TEXTS } from '../my-page/organizer-events.js';
 
 // 불러오기 실패 → 화면 안내 { title, body, action }
 //   action: 'login'(다시 로그인) · 'retry'(다시 불러오기) · null
@@ -57,4 +58,18 @@ export function detailNotes(event) {
       ? ['비공개 행사예요. 실명 본인확인을 마친 아티스트 중 일정, 지역, 예산, 장르, 공연 형태가 맞는 아티스트에게만 보여요.']
       : []),
   ];
+}
+
+// 현장 정보 (행사 API §3.4 details): 적은 글 칸, 제공, 제공 안 함 순서의 [이름, 값] 줄
+// 빈 글과 미정(null) 제공 여부는 빼고, 기타 조건(otherConditions → notes)은 특이사항 칸에서 따로 보인다.
+// 마이페이지 '내 행사' 카드와 같은 이름·순서를 쓴다
+export function siteInfoRows(details = {}) {
+  const texts = DETAIL_TEXTS.filter(([id]) => String(details?.[id] ?? '').trim()).map(([id, label]) => [
+    label,
+    String(details[id]).trim(),
+  ]);
+  const pick = (value) => DETAIL_FLAGS.filter(([id]) => details?.[id] === value).map(([, label]) => label);
+  const yes = pick(true);
+  const no = pick(false);
+  return [...texts, ...(yes.length ? [['제공', yes.join(', ')]] : []), ...(no.length ? [['제공 안 함', no.join(', ')]] : [])];
 }

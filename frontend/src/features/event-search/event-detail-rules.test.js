@@ -1,7 +1,7 @@
 // 행사 상세 문구·판단 규칙 테스트 (실행: node --test src/features/event-search/event-detail-rules.test.js)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DETAIL_ERRORS, detailErrorOf, detailNotes, detailTags, musicConditionsText } from './event-detail-rules.js';
+import { DETAIL_ERRORS, detailErrorOf, detailNotes, detailTags, musicConditionsText, siteInfoRows } from './event-detail-rules.js';
 
 describe('불러오기 실패 안내 (행사 API §4·§9)', () => {
   it('404와 400은 같은 "행사를 찾을 수 없어요"이고 비공개인지 말하지 않는다', () => {
@@ -46,5 +46,32 @@ describe('꼬리표와 안내', () => {
 
   it('모르는 status는 꼬리표를 만들지 않는다 (행사 API §3.6)', () => {
     assert.deepEqual(detailTags({ ...base, status: 'POSTPONED' }).map((t) => t.text), ['결혼식']);
+  });
+});
+
+describe('현장 정보 (행사 API §3.4, Codex 리뷰)', () => {
+  it('적은 글 칸, 제공, 제공 안 함을 내 행사 카드와 같은 이름·순서로 보인다', () => {
+    const details = {
+      rehearsal: '공연 2시간 전 30분',
+      stageSize: '  ',
+      microphones: '무선 2개',
+      instruments: null,
+      isPaProvided: true,
+      isWaitingRoomProvided: false,
+      isMealProvided: true,
+      isTransportationFeeProvided: null,
+      isAccommodationProvided: false,
+    };
+    assert.deepEqual(siteInfoRows(details), [
+      ['리허설 시간', '공연 2시간 전 30분'],
+      ['마이크', '무선 2개'],
+      ['제공', 'PA (음향 장비), 식사'],
+      ['제공 안 함', '대기실, 숙박'],
+    ]);
+  });
+
+  it('아무것도 적지 않았으면 빈 목록이다', () => {
+    assert.deepEqual(siteInfoRows({}), []);
+    assert.deepEqual(siteInfoRows(undefined), []);
   });
 });

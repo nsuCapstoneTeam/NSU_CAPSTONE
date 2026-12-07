@@ -3,7 +3,7 @@ import Tag from '../../../components/common/tag.jsx';
 import { dayTitle } from '../../my-page/availability.js';
 import { formatBytes } from '../../my-page/event-place.js';
 import { budgetText } from '../../my-page/organizer-events.js';
-import { detailNotes, detailTags, musicConditionsText } from '../event-detail-rules.js';
+import { detailNotes, detailTags, musicConditionsText, siteInfoRows } from '../event-detail-rules.js';
 import { shortRegion } from '../event-search.js';
 import EventPlaceBlock from './event-place-block.jsx';
 
@@ -35,6 +35,7 @@ export default function EventDetail({
     ['예산', budgetText(event)],
   ];
   const notes = detailNotes(event);
+  const site = siteInfoRows(event.details);
   const isCancelled = event.status === 'CANCELLED';
   const plan = event.stagePlan;
   const planKind = plan ? (plan.name.split('.').pop() || '').toUpperCase() : '';
@@ -113,6 +114,24 @@ export default function EventDetail({
           <section className="panel es-card">
             <h2>행사 설명</h2>
             <p className="es-text">{event.description}</p>
+          </section>
+
+          <section className="panel es-card">
+            <h2>
+              현장 정보 <small>리허설, 무대, 장비, 제공하는 것</small>
+            </h2>
+            {site.length ? (
+              <dl className="es-facts es-site">
+                {site.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="es-none">따로 적은 현장 정보가 없어요.</p>
+            )}
           </section>
 
           <section className="panel es-card">

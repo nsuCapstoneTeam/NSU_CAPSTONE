@@ -338,7 +338,14 @@ export default function App() {
                     <button className="text-button header-logout" onClick={logout}>로그아웃</button>
                   </div>
                 ) : (
-                  <button className="primary small" onClick={() => navigate('artist-login')}>
+                  <button
+                    className="primary small"
+                    onClick={() => {
+                      navigate('artist-login');
+                      // 주소로 연 행사 상세에서 로그인하면 그 행사로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
+                      if (page === 'event-detail') setReturnTo('event-detail');
+                    }}
+                  >
                     로그인
                   </button>
                 )}
