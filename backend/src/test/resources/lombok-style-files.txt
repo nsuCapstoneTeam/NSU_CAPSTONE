@@ -429,3 +429,10 @@ src/main/java/com/nsu/capstone/music/InputRejections.java
 src/main/java/com/nsu/capstone/music/AudioRegistrationJob.java
 src/main/java/com/nsu/capstone/music/RegistrationAlerts.java
 src/main/java/com/nsu/capstone/music/ActiveNotifier.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiConsentLocks.java
+src/main/java/com/nsu/capstone/music/AudioUrls.java
+src/main/java/com/nsu/capstone/music/SignedAudioUrl.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlIssuanceTable.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlResponse.java
+src/main/java/com/nsu/capstone/recommendation/result/IssuedAudioUrl.java
+src/main/java/com/nsu/capstone/recommendation/result/PlayableAudio.java
