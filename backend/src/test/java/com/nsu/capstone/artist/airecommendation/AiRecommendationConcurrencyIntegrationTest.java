@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.airecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -203,6 +205,12 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
 
         reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
         delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void theReadLockIsRefusedOutsideATransaction() {
+        assertThatThrownBy(() -> consentLocks.lockForRead(artist.getId()))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     /** release를 셀 때까지 lockForRead를 부른 트랜잭션을 열어 둔다. pg_stat_activity를 보는 쪽은 트랜잭션 밖이어야 한다. */
