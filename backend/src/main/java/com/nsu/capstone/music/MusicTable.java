@@ -86,7 +86,7 @@ class MusicTable {
                         JOIN music m ON m.id = r.music_id AND r.audio_revision = m.audio_revision - 1
                         WHERE r.artist_id = :artistId AND r.processing_status = 'FAILED'
                             AND m.artist_id = :artistId AND m.deleted_reason = 'AI_INPUT_REJECTED'
-                        ORDER BY list, created_at DESC, id DESC
+                        ORDER BY list, deleted_at DESC, created_at DESC, id DESC
                         """).param("artistId", artistId).query(rs -> {
             if (rs.getString("list").equals("ITEM")) {
                 items.add(view(rs));

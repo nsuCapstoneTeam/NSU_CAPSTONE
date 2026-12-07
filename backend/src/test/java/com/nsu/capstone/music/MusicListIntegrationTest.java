@@ -15,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -106,19 +107,39 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
     void AI가_거절해_지운_곡은_items에서_빠지고_deletedItems에_네_칸으로_나온다() throws Exception {
         UUID deleted = insertSong(artist, 1, "2026-10-17T00:00:00Z");
         rejections.reject(deleted, 1);
-        deletedAt(deleted, "2026-10-19T06:20:00Z");
+        String deletedAt = MusicView.timestamp(jdbcTemplate
+                .queryForObject("SELECT deleted_at FROM music WHERE id = ?", OffsetDateTime.class, deleted)
+                .toInstant());
 
         JsonNode body = listBody(artist);
 
         assertThat(body.path("items").size()).isZero();
         assertThat(JSON.writeValueAsString(body.path("deletedItems")))
                 .isEqualTo("[{\"musicId\":\"" + deleted + "\",\"title\":\"곡 1\","
-                        + "\"deletedReason\":\"AI_INPUT_REJECTED\",\"deletedAt\":\"2026-10-19T15:20:00+09:00\"}]");
+                        + "\"deletedReason\":\"AI_INPUT_REJECTED\",\"deletedAt\":\"" + deletedAt + "\"}]");
     }
 
-    /** 지운 시각만 옮긴다. */
-    private void deletedAt(UUID musicId, String instant) {
-        jdbcTemplate.update("UPDATE music SET deleted_at = CAST(? AS timestamptz) WHERE id = ?", instant, musicId);
+    @Test
+    void deletedItems는_지운_시각_내림차순이고_같으면_musicId_내림차순이다() throws Exception {
+        UUID newest = insertSong(artist, 1, "2026-10-17T00:00:00Z");
+        UUID lowerId = insertSong(artist, 2, "2026-10-17T00:00:00Z");
+        UUID higherId = insertSong(artist, 3, "2026-10-17T00:00:00Z");
+        List.of(newest, lowerId, higherId).forEach(musicId -> rejections.reject(musicId, 1));
+        OffsetDateTime now = OffsetDateTime.now();
+        deletedAt(newest, now.minusHours(1));
+        deletedAt(lowerId, now.minusHours(2));
+        deletedAt(higherId, now.minusHours(2));
+
+        JsonNode deletedItems = listBody(artist).path("deletedItems");
+
+        assertThat(deletedItems.values())
+                .extracting(item -> item.path("musicId").asString())
+                .containsExactly(newest.toString(), higherId.toString(), lowerId.toString());
+    }
+
+    /** 지운 시각만 옮긴다. 거절 기간은 DB의 now()로 판정한다. */
+    private void deletedAt(UUID musicId, OffsetDateTime time) {
+        jdbcTemplate.update("UPDATE music SET deleted_at = ? WHERE id = ?", time, musicId);
     }
 
     /** 업로드가 만드는 것과 같은 곡을 넣는다. number가 musicId와 파일 해시의 순서를 정한다. */
