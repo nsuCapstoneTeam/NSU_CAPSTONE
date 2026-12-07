@@ -137,6 +137,20 @@ class BoardPostContractApiIntegrationTest extends BoardPostIntegrationTestBase {
                 .andExpect(status().isCreated());
     }
 
+    @Test
+    void 행사_등록의_422와_게시글_400_본문에는_postId_키가_없다() throws Exception {
+        String key = UUID.randomUUID().toString();
+        register(writer, validBody(), key).andExpect(status().isCreated());
+        Map<String, Object> changed = validBody();
+        changed.put("name", "다른 이름");
+
+        JsonNode reused = json(register(writer, changed, key).andExpect(status().isUnprocessableContent()));
+
+        assertThat(reused.propertyNames()).containsExactlyInAnyOrder("code", "message");
+        assertThat(json(post(writer, UUID.randomUUID(), " ")).propertyNames())
+                .containsExactlyInAnyOrder("code", "message");
+    }
+
     private ResultActions post(User caller, UUID key, String title) throws Exception {
         return postBoard(caller, key, "FREE", title, "본문");
     }

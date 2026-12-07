@@ -145,6 +145,7 @@ class BoardPostCreateApiIntegrationTest extends BoardPostIntegrationTestBase {
             "{\"category\":\"FREE\",\"title\":123,\"body\":\"본문\"}",
             "{\"category\":[\"FREE\"],\"title\":\"제목\",\"body\":\"본문\"}",
             "{\"category\":\"FREE\",\"title\":\"제목\",\"body\":true}",
+            "{\"category\":\"FREE\",\"title\":{},\"body\":\"본문\"}",
             "{깨진",
             ""
         }) {
