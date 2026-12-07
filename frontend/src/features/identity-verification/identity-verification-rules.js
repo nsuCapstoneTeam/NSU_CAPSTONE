@@ -40,10 +40,16 @@ const UNKNOWN = ['stop', '알 수 없는 문제가 생겼어요. 잠시 뒤 다�
 // 완료 요청에서 결과를 모르는 실패. 시도는 열려 있고 완료는 같은 결과를 주므로(계약 08 §5) 같은 ID로 다시 확인하게 한다
 const RECHECK_ON_COMPLETE = new Set(['RATE_LIMIT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 'NETWORK_ERROR', 'INVALID_RESPONSE']);
 
+// 창을 여는 동안 로그인 시간이 지난 완료(401). 시도는 만료 전이면 열려 있으므로(계약 08 §6),
+// 다시 로그인한 뒤 같은 ID로 완료하게 한다. 공통 재발급(POST /api/v1/auth/refresh)이 생기면 그쪽으로 옮긴다
+const COMPLETE_LOGIN_MESSAGE =
+  '로그인 시간이 지났어요. 다시 로그인한 뒤 이 화면에서 [다시 확인]을 눌러 주세요. 창에서 마친 본인확인은 그대로 이어져요.';
+
 // 실패 → { next, message }. phase: 'start'(시작) | 'complete'(완료)
 // retryAfterSeconds: 429의 Retry-After(초). 있으면 문구에 남은 시간을 넣는다
 export function failureAction({ code, retryAfterSeconds = null } = {}, phase) {
   const [baseNext, baseMessage] = ACTIONS[code] ?? UNKNOWN;
+  if (phase === 'complete' && code === 'AUTHENTICATION_REQUIRED') return { next: 'recheck', message: COMPLETE_LOGIN_MESSAGE };
   const message =
     code === 'TOO_MANY_REQUESTS' && retryAfterSeconds
       ? `요청이 너무 많아요. ${formatWait(retryAfterSeconds)} 뒤에 다시 시도해 주세요.`

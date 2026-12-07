@@ -25,7 +25,8 @@ describe('오류마다 할 일 (계약 08 §4.1)', () => {
     ['IDENTITY_VERIFICATION_UNAVAILABLE', 'complete', 'recheck'],
     ['ACCESS_DENIED', 'start', 'stop'],
     ['ACCESS_DENIED', 'complete', 'stop'],
-    ['AUTHENTICATION_REQUIRED', 'complete', 'stop'],
+    ['AUTHENTICATION_REQUIRED', 'start', 'stop'],
+    ['AUTHENTICATION_REQUIRED', 'complete', 'recheck'],
   ];
   for (const [code, phase, next] of cases) {
     it(`${phase} ${code} → ${next}`, () => {
@@ -38,6 +39,10 @@ describe('오류마다 할 일 (계약 08 §4.1)', () => {
       assert.equal(failureAction({ code }, 'complete').next, 'recheck', code);
       assert.equal(failureAction({ code }, 'start').next, 'stop', code);
     }
+  });
+
+  it('완료 중 로그인 시간이 지나면 다시 로그인한 뒤 [다시 확인]하라고 알린다 (계약 08 §6)', () => {
+    assert.match(failureAction({ code: 'AUTHENTICATION_REQUIRED' }, 'complete').message, /다시 로그인한 뒤.*\[다시 확인\]/);
   });
 
   it('429는 Retry-After로 남은 시간을 알린다', () => {

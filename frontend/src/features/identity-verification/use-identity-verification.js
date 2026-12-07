@@ -12,32 +12,42 @@ import {
   failureAction,
   windowOutcome,
 } from './identity-verification-rules.js';
+import { pendingAttempt } from './pending-attempt.js';
 
 const defaultApi = createIdentityVerificationApi({ authHeader: () => tokenStore.authHeader() });
+const defaultUserId = () => tokenStore.read()?.userId ?? null;
 
 // PortOne 창 열기. SDK는 버튼을 누른 뒤에만 불러와, 화면을 여는 것만으로 외부 요청이 가지 않게 한다 (ADR demo_environment/00 §7)
 const defaultOpenWindow = (request) =>
   import('@portone/browser-sdk/v2').then((sdk) => sdk.requestIdentityVerification(request));
 
-// 돌아온 주소의 완료 요청은 한 번만 보낸다. StrictMode가 효과를 두 번 돌려도 같은 Promise를 쓴다
+// 돌아온 주소의 완료 요청은 한 번만 보낸다. StrictMode가 효과를 두 번 돌려도 같은 Promise를 쓴다.
+// 완료를 시작한 계정을 함께 기억해, 그 사이 다른 계정으로 바뀌면 그 계정에는 결과를 보이지 않는다
 let returnRun = null;
-let returnApplied = false;
-function runReturn(api) {
-  if (returnRun) return returnApplied ? null : returnRun;
+function runReturn(api, userId) {
+  if (returnRun) return !returnRun.applied && returnRun.userId === userId ? returnRun.promise : null;
   const outcome = identityReturn.claim();
   if (!outcome) return null;
-  returnRun =
+  const promise =
     outcome.kind === 'complete'
       ? api.complete(outcome.identityVerificationId).then(
           (status) => ({ kind: 'done', status }),
           (error) => ({ kind: 'failed', error, id: outcome.identityVerificationId }),
         )
       : Promise.resolve({ kind: 'closed' });
-  return returnRun;
+  returnRun = { userId, promise, applied: false };
+  return promise;
 }
 
 // enabled: 서버 모드의 아티스트일 때만 true. 아니면 아무 요청도 보내지 않는다
-export function useIdentityVerification({ enabled, api = defaultApi, openWindow = defaultOpenWindow }) {
+// getUserId: 지금 로그인한 계정 (다시 확인할 시도와 돌아온 결과를 계정별로 나눈다)
+export function useIdentityVerification({
+  enabled,
+  api = defaultApi,
+  openWindow = defaultOpenWindow,
+  getUserId = defaultUserId,
+  pending = pendingAttempt,
+}) {
   // status: { isVerified, verifiedAt } | null(아직 모름)
   const [status, setStatus] = useState(null);
   const [loadError, setLoadError] = useState('');
@@ -45,16 +55,58 @@ export function useIdentityVerification({ enabled, api = defaultApi, openWindow 
   const [busy, setBusy] = useState(enabled ? 'load' : null);
   // notice: { tone: 'ok' | 'error', text }
   const [notice, setNotice] = useState(null);
-  // recheck: 같은 ID로 완료를 다시 부를 수 있는 시도 { id, expiresAt }
-  const [recheck, setRecheck] = useState(null);
+  // recheck: 같은 ID로 완료를 다시 부를 수 있는 시도 { id, expiresAt }.
+  // 로그인 시간이 지나 다시 로그인한 뒤에도 이어지도록 계정별로 보관한다 (pending-attempt.js)
+  const [recheck, setRecheckState] = useState(() => (enabled ? pending.read(getUserId()) : null));
   const alive = useRef(true);
 
-  // 실패 → 다음에 할 일 (계약 08 §4.1)
+  function setRecheck(next) {
+    setRecheckState(next);
+    if (next) pending.save(getUserId(), next);
+    else pending.clear();
+  }
+
+  // 상태 GET. busy는 이 조회가 끝날 때 푼다.
+  // afterFailure: 앞 요청이 실패한 뒤의 조회. 이미 마친 것으로 확인되면 앞 오류 안내를 지우고 완료로 보인다
+  // isCurrent: 이 응답을 화면에 반영해도 되는지
+  function loadStatus(options) {
+    setBusy('load');
+    setLoadError('');
+    return fetchStatus(options);
+  }
+
+  // 상태 GET의 응답 처리만 (처음 불러올 때는 busy가 이미 'load'라 바로 이것을 부른다)
+  function fetchStatus({ afterFailure = false, isCurrent = () => alive.current } = {}) {
+    return api.getStatus().then(
+      (next) => {
+        if (!isCurrent()) return;
+        if (next.isVerified) {
+          if (afterFailure) finishWithStatus(next);
+          else {
+            setStatus(next);
+            setRecheck(null);
+          }
+        } else {
+          setStatus(next);
+        }
+        setBusy(null);
+      },
+      (error) => {
+        if (!isCurrent()) return;
+        setLoadError(failureAction(error, 'start').message);
+        setBusy(null);
+      },
+    );
+  }
+
+  // 실패 → 다음에 할 일 (계약 08 §4.1). 상태를 다시 읽기 시작했으면 true (그 조회가 busy를 푼다)
   function applyFailure(error, phase, attempt = null) {
     const { next, message } = failureAction(error, phase);
     setNotice({ tone: next === 'verified' ? 'ok' : 'error', text: message });
     setRecheck(next === 'recheck' && attempt ? attempt : null);
-    if (next === 'verified') reload();
+    if (next !== 'verified') return false;
+    loadStatus({ afterFailure: true });
+    return true;
   }
 
   function finishWithStatus(next) {
@@ -64,34 +116,18 @@ export function useIdentityVerification({ enabled, api = defaultApi, openWindow 
     setNotice(next.isVerified ? { tone: 'ok', text: DONE_MESSAGE } : null);
   }
 
-  function reload() {
-    setBusy('load');
-    setLoadError('');
-    return api.getStatus().then(
-      (next) => {
-        if (!alive.current) return;
-        setStatus(next);
-        setBusy(null);
-      },
-      (error) => {
-        if (!alive.current) return;
-        setLoadError(failureAction(error, 'start').message);
-        setBusy(null);
-      },
-    );
-  }
-
   // 완료 PUT. 시도는 열려 있으므로 실패해도 같은 ID로 다시 부를 수 있다 (계약 08 §5)
   async function complete(attempt) {
     setBusy('complete');
     setNotice(null);
     try {
       const next = await api.complete(attempt.id);
-      if (alive.current) finishWithStatus(next);
+      if (!alive.current) return;
+      finishWithStatus(next);
+      setBusy(null);
     } catch (error) {
-      if (alive.current) applyFailure(error, 'complete', attempt);
-    } finally {
-      if (alive.current) setBusy(null);
+      if (!alive.current) return;
+      if (!applyFailure(error, 'complete', attempt)) setBusy(null);
     }
   }
 
@@ -104,10 +140,7 @@ export function useIdentityVerification({ enabled, api = defaultApi, openWindow 
     try {
       attempt = await api.startAttempt();
     } catch (error) {
-      if (alive.current) {
-        applyFailure(error, 'start');
-        setBusy(null);
-      }
+      if (alive.current && !applyFailure(error, 'start')) setBusy(null);
       return;
     }
     if (!alive.current) return;
@@ -140,50 +173,46 @@ export function useIdentityVerification({ enabled, api = defaultApi, openWindow 
     await complete({ id: outcome.identityVerificationId, expiresAt: attempt.expiresAt });
   }
 
-  // 모바일 창에서 돌아온 완료 결과를 화면에 반영. 실패면 지금 상태를 다시 읽는다(load)
-  const onReturn = useEffectEvent((result, load) => {
-    returnApplied = true;
+  // 모바일 창에서 돌아온 완료 결과를 화면에 반영. 실패·닫힘이면 지금 상태를 다시 읽는다
+  const onReturn = useEffectEvent((result, isCurrent) => {
+    returnRun.applied = true;
     if (result.kind === 'done') {
       finishWithStatus(result.status);
       setBusy(null);
       return;
     }
-    if (result.kind === 'closed') setNotice({ tone: 'error', text: CLOSED_MESSAGE });
-    else applyFailure(result.error, 'complete', { id: result.id, expiresAt: null });
-    load();
+    if (result.kind === 'closed') {
+      setNotice({ tone: 'error', text: CLOSED_MESSAGE });
+      loadStatus({ afterFailure: true, isCurrent });
+      return;
+    }
+    // 'verified'면 applyFailure가 이미 상태를 다시 읽는다
+    if (!applyFailure(result.error, 'complete', { id: result.id, expiresAt: null })) {
+      loadStatus({ afterFailure: true, isCurrent });
+    }
   });
+
+  const onFirstLoad = useEffectEvent((isCurrent) => fetchStatus({ isCurrent }));
 
   // 처음: 모바일 창에서 돌아왔으면 완료를 먼저 끝내고, 아니면 상태를 읽는다
   useEffect(() => {
     alive.current = true;
     if (!enabled) return undefined;
     let cancelled = false;
-    const load = () =>
-      api.getStatus().then(
-        (next) => {
-          if (cancelled) return;
-          setStatus(next);
-          setBusy(null);
-        },
-        (error) => {
-          if (cancelled) return;
-          setLoadError(failureAction(error, 'start').message);
-          setBusy(null);
-        },
-      );
-    const pending = runReturn(api);
-    if (pending) {
-      pending.then((result) => {
-        if (!cancelled) onReturn(result, load);
+    const isCurrent = () => !cancelled;
+    const run = runReturn(api, getUserId());
+    if (run) {
+      run.then((result) => {
+        if (!cancelled) onReturn(result, isCurrent);
       });
     } else {
-      load();
+      onFirstLoad(isCurrent);
     }
     return () => {
       cancelled = true;
       alive.current = false;
     };
-  }, [enabled, api]);
+  }, [enabled, api, getUserId]);
 
   return {
     status,
@@ -191,7 +220,7 @@ export function useIdentityVerification({ enabled, api = defaultApi, openWindow 
     busy,
     notice,
     recheck,
-    reload,
+    reload: () => loadStatus(),
     begin,
     recheckNow: () => (recheck ? complete(recheck) : undefined),
     clearNotice: () => setNotice(null),
