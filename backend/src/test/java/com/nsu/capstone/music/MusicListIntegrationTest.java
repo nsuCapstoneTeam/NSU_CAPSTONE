@@ -53,6 +53,9 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
     @Autowired
     private MusicTable table;
 
+    @Autowired
+    private AiInputRejections rejections;
+
     private User artist;
 
     @BeforeEach
@@ -97,6 +100,25 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
         assertThat(items.values())
                 .extracting(item -> item.path("musicId").asString())
                 .containsExactly(higherId.toString(), lowerId.toString(), older.toString());
+    }
+
+    @Test
+    void AI가_거절해_지운_곡은_items에서_빠지고_deletedItems에_네_칸으로_나온다() throws Exception {
+        UUID deleted = insertSong(artist, 1, "2026-10-17T00:00:00Z");
+        rejections.reject(deleted, 1);
+        deletedAt(deleted, "2026-10-19T06:20:00Z");
+
+        JsonNode body = listBody(artist);
+
+        assertThat(body.path("items").size()).isZero();
+        assertThat(JSON.writeValueAsString(body.path("deletedItems")))
+                .isEqualTo("[{\"musicId\":\"" + deleted + "\",\"title\":\"곡 1\","
+                        + "\"deletedReason\":\"AI_INPUT_REJECTED\",\"deletedAt\":\"2026-10-19T15:20:00+09:00\"}]");
+    }
+
+    /** 지운 시각만 옮긴다. */
+    private void deletedAt(UUID musicId, String instant) {
+        jdbcTemplate.update("UPDATE music SET deleted_at = CAST(? AS timestamptz) WHERE id = ?", instant, musicId);
     }
 
     /** 업로드가 만드는 것과 같은 곡을 넣는다. number가 musicId와 파일 해시의 순서를 정한다. */

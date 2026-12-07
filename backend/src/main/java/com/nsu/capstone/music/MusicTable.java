@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
@@ -68,15 +69,32 @@ class MusicTable {
                 .optional();
     }
 
-    /** 이 아티스트의 곡 목록(04 §1.2). */
+    /** 이 아티스트의 곡 목록(04 §1.2). 두 목록이 같은 시점이도록 문장 하나로 읽는다. */
     MusicListView findOwnList(UUID artistId) {
-        List<MusicView> items = jdbc.sql(
-                        SELECT_SONG
-                                + "WHERE m.artist_id = :artistId AND m.deleted_at IS NULL ORDER BY m.created_at DESC, m.id DESC")
-                .param("artistId", artistId)
-                .query((rs, rowNum) -> view(rs))
-                .list();
-        return new MusicListView(items, List.of());
+        List<MusicView> items = new ArrayList<>();
+        List<MusicListView.DeletedSong> deletedItems = new ArrayList<>();
+        jdbc.sql("""
+                        SELECT 'ITEM' AS list, s.*, NULL AS deleted_reason, NULL AS deleted_at
+                        FROM (
+                        """ + SELECT_SONG + """
+                        WHERE m.artist_id = :artistId AND m.deleted_at IS NULL) s
+                        UNION ALL
+                        SELECT 'DELETED', m.id, m.title, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                            m.deleted_reason, m.deleted_at
+                        FROM music_audio_revisions r
+                        -- 거절한 revision은 삭제하며 올린 번호의 바로 앞이다
+                        JOIN music m ON m.id = r.music_id AND r.audio_revision = m.audio_revision - 1
+                        WHERE r.artist_id = :artistId AND r.processing_status = 'FAILED'
+                            AND m.artist_id = :artistId AND m.deleted_reason = 'AI_INPUT_REJECTED'
+                        ORDER BY list, created_at DESC, id DESC
+                        """).param("artistId", artistId).query(rs -> {
+            if (rs.getString("list").equals("ITEM")) {
+                items.add(view(rs));
+            } else {
+                deletedItems.add(deletedSong(rs));
+            }
+        });
+        return new MusicListView(items, deletedItems);
     }
 
     /** 이 아티스트의 삭제하지 않은 다른 곡이 그 등록번호를 쓰는지. 잠금 없이도 읽는다. */
@@ -251,6 +269,15 @@ class MusicTable {
                 MusicView.AudioStatus.valueOf(rs.getString("processing_status")),
                 MusicView.timestamp(
                         rs.getObject("created_at", OffsetDateTime.class).toInstant()));
+    }
+
+    private static MusicListView.DeletedSong deletedSong(ResultSet rs) throws SQLException {
+        return new MusicListView.DeletedSong(
+                rs.getObject("id", UUID.class),
+                rs.getString("title"),
+                MusicListView.DeletedReason.valueOf(rs.getString("deleted_reason")),
+                MusicView.timestamp(
+                        rs.getObject("deleted_at", OffsetDateTime.class).toInstant()));
     }
 
     private LiveUpload liveUpload(ResultSet rs) throws SQLException {
