@@ -96,6 +96,11 @@ class Recommendations {
                 });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
         record(callerId, recommendationId, playable, url);
+        // 만료된 주소를 200으로 주지 않는 장치는 이 검사다. 커밋한 기록은 남는다
+        if (!clock.instant().isBefore(url.expiresAt())) {
+            log.warn("기록한 재생 주소가 응답 전에 만료돼 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
+            throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+        }
         return new IssuedAudioUrl(url, playable.availability());
     }
 

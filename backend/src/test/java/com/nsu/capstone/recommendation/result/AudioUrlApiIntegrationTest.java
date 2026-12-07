@@ -61,6 +61,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -520,6 +522,38 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         clock.set(NOW);
         afterSigning(() -> clock.set(expiresAt.minusSeconds(30)));
         audioUrl(partner, eventId, resultId, musicId).andExpect(status().isOk());
+    }
+
+    /** 만료된 주소는 200으로 주지 않는다. 이미 커밋한 기록은 남는다. */
+    @Test
+    void doesNotAnswerWithAnExpiredUrl() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        doAnswer(invocation -> {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            clock.set(NOW.plus(Duration.ofMinutes(10)));
+                        }
+                    });
+                    return invocation.callRealMethod();
+                })
+                .when(AopTestUtils.<AudioUrlIssuanceTable>getUltimateTargetObject(issuanceTable))
+                .insertEventRecommendation(any(), any(), any(), any());
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            audioUrl(partner, eventId, resultId, musicId)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("PLAYBACK_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.url").doesNotExist());
+
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
+                    .hasSize(1);
+        }
+        clock.set(NOW);
+        assertThat(issuances()).hasSize(1);
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
