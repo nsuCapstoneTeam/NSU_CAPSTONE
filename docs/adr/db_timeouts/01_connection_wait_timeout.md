@@ -350,7 +350,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 - M2(AI를 부른 뒤 저장 실패)는 남는다(C).
 - 예산은 풀만 찬 경우의 것이다(Decision 2 보장 범위). DB·Redis가 느리거나, 공유 Redis 연결을 새로 만들거나, 잠금 경합이 되풀이되는 부분 장애는 단계별 상한이 정하고, 그때 앞단이 앱보다 먼저 `504`를 낼 수 있다.
 - 배포 환경에서 환경 변수로 바꾼 값은 시험이 보지 않는다.
-- 연결 대기 실패 뒤 상태를 정리하지 못하는 기존 경로가 있다. 30초 대기에서는 순간 고갈이 늦게라도 성공해 드러나지 않았고, 1초에서는 더 자주 실패한다. 이 ADR은 운영 코드를 바꾸지 않고 후속 이슈(지휘 세션이 만든다)에서 고친다. 데이터 손실·권한 문제는 아니고, 모두 다시 로그인하거나 다시 보내면 풀린다.
+- 연결 대기 실패 뒤 상태를 정리하지 못하는 기존 경로가 있다. 30초 대기에서는 순간 고갈이 늦게라도 성공해 드러나지 않았고, 1초에서는 더 자주 실패한다. 이 ADR은 운영 코드를 바꾸지 않고 후속 이슈 NSU-228에서 고친다. 데이터 손실·권한 문제는 아니고, 모두 다시 로그인하거나 다시 보내면 풀린다.
   - Refresh Token 재발급(`AuthTokenService.refresh`)은 토큰을 꺼내 지운 뒤 사용자를 조회한다. 조회가 연결 대기로 실패하면 `500`이고 다시 로그인해야 한다([API 07](../../api/07_auth_tokens.md)에 적힌 동작). OAuth 결과 교환(`OAuthResultService`)과 외부 계정 연결(`ExternalAccountService`)도 같은 꼴이다.
   - 아티스트 OAuth 가입(`ArtistOAuthSignupService`, `OAuthSignupPersistenceService`)은 트랜잭션 시작이 실패하면 claim 해제 콜백을 등록하기 전이라 lease가 끝날 때까지(약 29초) `409`다. "완료 통지 없는 예외는 lease 유지"([artist-oauth-signup](../../api/artist-oauth-signup.md))와 같은 동작이다.
   - AI 음원 등록 실행(`AudioRegistrationRun`)은 `CannotCreateTransactionException`도 실패 횟수에 세어 미룬다. 기본은 꺼져 있다.
