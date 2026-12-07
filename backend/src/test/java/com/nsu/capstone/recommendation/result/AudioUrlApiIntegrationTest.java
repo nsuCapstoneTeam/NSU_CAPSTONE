@@ -187,6 +187,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         NO_ACTIVE_REVISION,
         ARTIST_TURNED_OFF,
         ARTIST_SUSPENDED,
+        ARTIST_WITHDRAWN,
         NO_ARTIST_PROFILE
     }
 
@@ -220,6 +221,8 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                         .andExpect(status().isNoContent());
             case ARTIST_SUSPENDED ->
                 jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
+            case ARTIST_WITHDRAWN ->
+                jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId());
             case NO_ARTIST_PROFILE ->
                 jdbcTemplate.update("DELETE FROM artist_profiles WHERE user_id = ?", artist.getId());
         }
@@ -393,6 +396,27 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 .insertEventRecommendation(any(), any(), any(), any());
 
         expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
+    }
+
+    /** 철회한 뒤에 새 주소가 나가면 안 된다(D8). */
+    @ParameterizedTest
+    @EnumSource(
+            value = Hidden.class,
+            names = {"ARTIST_TURNED_OFF", "ARTIST_WITHDRAWN"})
+    void givesNoUrlWhenTheArtistLeftAfterItWasSigned(Hidden change) throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        afterSigning(() -> {
+            try {
+                hide(musicId, change);
+            } catch (Exception failed) {
+                throw new IllegalStateException(failed);
+            }
+        });
+
+        expectError(audioUrl(partner, eventId, resultId, musicId), 404, "MUSIC_NOT_FOUND");
+        assertThat(issuances()).isEmpty();
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {

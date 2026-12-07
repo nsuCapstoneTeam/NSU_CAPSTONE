@@ -103,6 +103,10 @@ class Recommendations {
             issue.executeWithoutResult(status -> {
                 results.limitLockWait();
                 accounts.requireActive(callerId);
+                // 서명한 뒤에 곡을 보여 줄 수 없게 됐으면 주소를 주지 않는다. 음원만 바뀌었으면 서명한 revision을 그대로 기록한다
+                if (views.playable(signed.current()).isEmpty()) {
+                    throw new BusinessException(ErrorCode.MUSIC_NOT_FOUND);
+                }
                 issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
             });
         } catch (DataAccessException failure) {
