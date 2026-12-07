@@ -130,13 +130,13 @@ class Recommendations {
                 issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
             });
         } catch (DataAccessException failure) {
-            if (!hasSqlState(failure, LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED)) {
-                throw failure;
-            }
+            String sqlState =
+                    findSqlState(failure, LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED).orElseThrow(() -> failure);
             log.warn(
-                    "재생 기록에 필요한 잠금을 잡지 못해 주소를 주지 않는다: 추천 결과 {}, 곡 {}",
+                    "재생 기록에 필요한 잠금을 잡지 못해 주소를 주지 않는다: 추천 결과 {}, 곡 {}, sqlState={}",
                     recommendationId,
-                    signed.current().musicId());
+                    signed.current().musicId(),
+                    sqlState);
             throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
         }
     }
@@ -242,16 +242,17 @@ class Recommendations {
     }
 
     private static boolean isLockTimeout(DataAccessException failure) {
-        return hasSqlState(failure, LOCK_NOT_AVAILABLE);
+        return findSqlState(failure, LOCK_NOT_AVAILABLE).isPresent();
     }
 
-    private static boolean hasSqlState(DataAccessException failure, String... states) {
+    /** 원인 사슬에서 states 가운데 하나인 SQL state를 찾는다. */
+    private static Optional<String> findSqlState(DataAccessException failure, String... states) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof SQLException sql && Arrays.asList(states).contains(sql.getSQLState())) {
-                return true;
+                return Optional.of(sql.getSQLState());
             }
         }
-        return false;
+        return Optional.empty();
     }
 
     /** 곡 읽기의 결함이다. 그대로 보내면 AI 응답 검사가 엉뚱한 원인으로 실패한다. */

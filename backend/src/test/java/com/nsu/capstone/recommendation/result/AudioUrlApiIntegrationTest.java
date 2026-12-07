@@ -408,7 +408,16 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 .when(AopTestUtils.<AudioUrlIssuanceTable>getUltimateTargetObject(issuanceTable))
                 .insertEventRecommendation(any(), any(), any(), any());
 
-        expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
+        try (LogCapture capture = LogCapture.start(environment)) {
+            expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
+
+            // 교착과 잠금 대기 초과를 로그에서 가를 수 있어야 한다
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
+                    .singleElement()
+                    .asString()
+                    .contains("40P01");
+        }
     }
 
     /** 철회한 뒤에 새 주소가 나가면 안 된다(D8). */
