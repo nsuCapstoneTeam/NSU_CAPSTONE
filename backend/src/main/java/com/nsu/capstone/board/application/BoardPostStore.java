@@ -17,6 +17,14 @@ class BoardPostStore {
     private final JdbcClient jdbc;
 
     /**
+     * 이 트랜잭션이 잠금 하나를 3초까지만 기다리게 한다. 작성·삭제 트랜잭션이 첫 문장으로 부른다(14 계약 §8.1).
+     * {@code SET LOCAL}이라 트랜잭션이 끝나면 풀린다.
+     */
+    void limitLockWait() {
+        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+    }
+
+    /**
      * 글을 저장한다. 같은 (작성자, 키)의 글이 이미 있으면 아무것도 저장하지 않는다. 제약 이름으로 적어, 같은 열의 다른
      * 인덱스가 생겨도 대상이 모호해지지 않는다.
      */

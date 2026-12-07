@@ -2,19 +2,68 @@ package com.nsu.capstone.board;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.partner.profile.application.ProfileContent;
+import com.nsu.capstone.partner.profile.repository.EventPartnerProfileRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** 게시글(14 게시판 API) 통합 테스트의 공통 도구. 게시글이 사용자를 참조하므로 끝날 때마다 지운다. */
 public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestBase {
 
     public static final String HASH = "a".repeat(64);
 
+    @Autowired
+    protected EventPartnerProfileRepository partnerProfiles;
+
     @AfterEach
     protected void deleteBoardPosts() {
         jdbcTemplate.update("DELETE FROM board_posts");
+        jdbcTemplate.update("DELETE FROM event_partner_profiles");
+        jdbcTemplate.update("DELETE FROM artist_profiles");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    /** 프로필을 등록한 행사 파트너. 글을 쓸 수 있다. */
+    protected User partnerWithProfile(String email, String name, String organization) {
+        User user = newUser(UserRole.EVENT_PARTNER, email);
+        partnerProfiles.upsert(user.getId(), new ProfileContent(name, organization, null, List.of(), List.of()), NOW);
+        return user;
+    }
+
+    /** 활동명만 채운 아티스트 프로필을 저장한다. 이미 있으면 활동명을 바꾼다. */
+    protected void giveArtistProfile(User artist, String name) {
+        jdbcTemplate.update("""
+                INSERT INTO artist_profiles (user_id, name, artist_types, genres, region_codes, updated_at)
+                VALUES (?, ?, '{}', '{}', '{}', now())
+                ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name
+                """, artist.getId(), name);
+    }
+
+    /** 이 아티스트에게 SANDBOX 실명 본인확인 기록을 직접 만든다. */
+    protected void verifyIdentity(User artist) {
+        UUID attemptId = uuidV7Generator.generate();
+        jdbcTemplate.update("""
+                INSERT INTO identity_verification_attempts (id, user_id, status, created_at, expires_at, closed_at)
+                VALUES (?, ?, 'VERIFIED', now(), now() + interval '15 minutes', now())
+                """, attemptId, artist.getId());
+        jdbcTemplate.update("""
+                INSERT INTO identity_verifications (id, user_id, attempt_id, source, verified_at)
+                VALUES (?, ?, ?, 'SANDBOX', now())
+                """, uuidV7Generator.generate(), artist.getId(), attemptId);
+    }
+
+    /** 본인확인과 프로필을 모두 갖춰 글을 쓸 수 있는 아티스트. */
+    protected User eligibleArtist(String email, String name) {
+        User artist = newUser(UserRole.ARTIST, email);
+        giveArtistProfile(artist, name);
+        verifyIdentity(artist);
+        return artist;
     }
 
     /** 분류·제목·본문·키를 정해 지우지 않은 글을 SQL로 직접 넣는다. 앱의 검사를 거치지 않는다. */
