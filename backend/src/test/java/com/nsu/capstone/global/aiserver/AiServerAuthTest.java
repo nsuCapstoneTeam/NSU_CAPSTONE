@@ -1,12 +1,20 @@
 package com.nsu.capstone.global.aiserver;
 
 import static com.nsu.capstone.global.aiserver.AiServerFixtures.HEX_TOKEN;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.net.URI;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.mock.http.client.MockClientHttpResponse;
 
 class AiServerAuthTest {
 
@@ -47,6 +55,41 @@ class AiServerAuthTest {
                 .hasMessageContaining(PROPERTY)
                 .hasMessageNotContaining("invalid")
                 .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://other.example.invalid/internal/v1/recommendations/search",
+                "https://ai.example.invalid:8443/internal/v1/recommendations/search",
+                "http://ai.example.invalid/internal/v1/recommendations/search"
+            })
+    void 확인한_주소와_scheme_host_port가_다른_요청에는_머리글을_붙이지_않는다(String requested) throws IOException {
+        ClientHttpRequestInterceptor interceptor = withToken.interceptorFor("https://ai.example.invalid", PROPERTY);
+
+        assertThat(authorizationSentTo(interceptor, requested)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://ai.example.invalid/internal/v1/recommendations/search",
+                "https://ai.example.invalid:443/internal/v1/recommendations/search",
+                "HTTPS://AI.Example.Invalid/internal/v1/recommendations/search"
+            })
+    void 기본_포트와_대소문자만_다른_같은_주소에는_머리글을_붙인다(String requested) throws IOException {
+        ClientHttpRequestInterceptor interceptor = withToken.interceptorFor("https://ai.example.invalid", PROPERTY);
+
+        assertThat(authorizationSentTo(interceptor, requested)).isEqualTo("Bearer " + HEX_TOKEN);
+    }
+
+    private static String authorizationSentTo(ClientHttpRequestInterceptor interceptor, String requested)
+            throws IOException {
+        MockClientHttpRequest request = new MockClientHttpRequest(HttpMethod.POST, URI.create(requested));
+        interceptor
+                .intercept(request, new byte[0], (sent, body) -> new MockClientHttpResponse(new byte[0], HttpStatus.OK))
+                .close();
+        return request.getHeaders().getFirst("Authorization");
     }
 
     @Test
