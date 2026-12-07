@@ -61,7 +61,6 @@ class AiSearchServiceTokenTest {
     }
 
     private static EligibleMusic song() {
-        return new EligibleMusic(
-                UUID.randomUUID(), 1, UUID.randomUUID(), List.of(EligibilityCondition.ACCOUNT_ACTIVE));
+        return new EligibleMusic(UUID.randomUUID(), 1, UUID.randomUUID(), List.of(EligibilityCondition.ACCOUNT_ACTIVE));
     }
 }

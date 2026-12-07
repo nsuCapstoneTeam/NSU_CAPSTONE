@@ -29,8 +29,8 @@ class AiServiceTokenStartupOutputTest {
 
     private static final String SET_MESSAGE = "AI 서버 서비스 토큰을 설정했다. AI 요청마다 Authorization 머리글을 붙인다";
 
-    private static final String MISSING_MESSAGE = "AI 서버 서비스 토큰이 없다. AI 요청에 Authorization 머리글을 붙이지 않는다."
-            + " 시연 서버라면 RECOMMENDATION_AI_SERVICE_TOKEN을 넣는다";
+    private static final String MISSING_MESSAGE =
+            "AI 서버 서비스 토큰이 없다. AI 요청에 Authorization 머리글을 붙이지 않는다." + " 시연 서버라면 RECOMMENDATION_AI_SERVICE_TOKEN을 넣는다";
 
     @Test
     void 토큰이_있으면_값_없는_INFO_한_줄을_남긴다(CapturedOutput output) {
@@ -65,8 +65,8 @@ class AiServiceTokenStartupOutputTest {
 
     @Test
     void 토큰이_있는데_AI_주소가_원격_http면_배포_출력에_속성_이름이_있고_토큰은_없다(CapturedOutput output) {
-        assertThatThrownBy(() -> start(
-                        "logstash", HEX_TOKEN, "--recommendation.ai.base-url=http://ai.example.invalid:8000"))
+        assertThatThrownBy(() ->
+                        start("logstash", HEX_TOKEN, "--recommendation.ai.base-url=http://ai.example.invalid:8000"))
                 .isInstanceOf(Exception.class);
 
         assertThat(output.getAll())
@@ -83,8 +83,7 @@ class AiServiceTokenStartupOutputTest {
     }
 
     private static ConfigurableApplicationContext start(String format, String token, String... properties) {
-        SpringApplication application =
-                new SpringApplication(RecommendationAiConfig.class, AiServerFixtures.config());
+        SpringApplication application = new SpringApplication(RecommendationAiConfig.class, AiServerFixtures.config());
         application.setWebApplicationType(WebApplicationType.NONE);
         application.setBannerMode(Banner.Mode.OFF);
         application.setRegisterShutdownHook(false);

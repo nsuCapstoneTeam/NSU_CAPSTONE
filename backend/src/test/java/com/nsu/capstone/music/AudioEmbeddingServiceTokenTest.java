@@ -42,7 +42,8 @@ class AudioEmbeddingServiceTokenTest {
         });
 
         assertThat(ai.requests)
-                .extracting(request -> request.method() + " " + request.headers().getFirst("Authorization"))
+                .extracting(
+                        request -> request.method() + " " + request.headers().getFirst("Authorization"))
                 .containsExactly("PUT Bearer " + HEX_TOKEN, "GET Bearer " + HEX_TOKEN, "PUT Bearer " + HEX_TOKEN);
     }
 
@@ -55,6 +56,7 @@ class AudioEmbeddingServiceTokenTest {
     }
 
     private static void register(AudioEmbeddingClient client) {
-        client.register(REF, VerifiedAudio.verify(CONTENT, CONTENT.length, SOURCE).orElseThrow());
+        client.register(
+                REF, VerifiedAudio.verify(CONTENT, CONTENT.length, SOURCE).orElseThrow());
     }
 }
