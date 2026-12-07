@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 @DisplayName("오류 본문 설정 기동 검사")
@@ -41,6 +42,16 @@ class ErrorBodyExposureValidationTest {
                         "spring.web.error.include-binding-errors=never",
                         "spring.web.error.include-exception=false")
                 .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void 지연_초기화를_켜도_기동에_실패한다() {
+        // spring.main.lazy-initialization=true일 때 SpringApplication이 더하는 후처리기를 그대로 건다
+        contextRunner
+                .withInitializer(context ->
+                        context.addBeanFactoryPostProcessor(new LazyInitializationBeanFactoryPostProcessor()))
+                .withPropertyValues("spring.web.error.include-stacktrace=always")
+                .run(context -> assertThat(context).hasFailed());
     }
 
     private void assertStartupFails(String property, String value, String boundValue) {
