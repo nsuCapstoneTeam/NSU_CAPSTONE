@@ -45,6 +45,9 @@ class Recommendations {
     /** PostgreSQL SQL state {@code deadlock_detected} */
     private static final String DEADLOCK_DETECTED = "40P01";
 
+    /** 기록할 때 주소에 이만큼은 남아 있어야 한다(ADR recommendation_generation/03 D8). */
+    private static final Duration MINIMUM_REMAINING = Duration.ofSeconds(30);
+
     private final EventRecommendationInputService eventInputs;
     private final GenerationLocks locks;
     private final GenerationQuota quota;
@@ -110,6 +113,14 @@ class Recommendations {
                 // 서명한 뒤에 곡을 보여 줄 수 없게 됐으면 주소를 주지 않는다. 음원만 바뀌었으면 서명한 revision을 그대로 기록한다
                 if (views.playable(signed.current()).isEmpty()) {
                     throw new BusinessException(ErrorCode.MUSIC_NOT_FOUND);
+                }
+                // 연결 대기와 조회에 시간을 써 곧 끝날 주소는 기록하지 않는다
+                if (Duration.between(clock.instant(), url.expiresAt()).compareTo(MINIMUM_REMAINING) < 0) {
+                    log.warn(
+                            "재생 주소의 남은 시간이 부족해 주소를 주지 않는다: 추천 결과 {}, 곡 {}",
+                            recommendationId,
+                            signed.current().musicId());
+                    throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
                 }
                 issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
             });

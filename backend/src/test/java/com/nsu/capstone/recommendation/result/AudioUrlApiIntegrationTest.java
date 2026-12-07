@@ -499,6 +499,29 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(issuances()).hasSize(2);
     }
 
+    /** 잠금과 조회에 시간을 써 남은 시간이 30초 미만이면 기록하지 않는다. */
+    @Test
+    void recordsNothingWhenTheSignedUrlIsAboutToExpire() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        Instant expiresAt = NOW.plus(Duration.ofMinutes(10));
+        afterSigning(() -> clock.set(expiresAt.minusSeconds(29)));
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
+
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
+                    .hasSize(1);
+        }
+        assertThat(issuances()).isEmpty();
+
+        clock.set(NOW);
+        afterSigning(() -> clock.set(expiresAt.minusSeconds(30)));
+        audioUrl(partner, eventId, resultId, musicId).andExpect(status().isOk());
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }
