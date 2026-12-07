@@ -614,8 +614,10 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 ### 8.2 요청 본문
 
 ```json
-{ "eventType": "UNIVERSITY_FESTIVAL", "genres": ["ELECTRONIC", "POP"], "mood": "ENERGETIC" }
+{ "eventType": "WEDDING", "genres": ["JAZZ"], "mood": "CALM", "vocal": "INSTRUMENTAL" }
 ```
+
+- 예시는 검증 범위 안 선택이다(근거 J01-0, [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md) 결정 2). 범위 밖 코드가 하나라도 섞이면 후보 곡이 있을 때 `503 RECOMMENDATION_UNAVAILABLE`이다(§1.0, §8.4).
 
 | 필드 | 타입 | 필수 | 값 |
 |---|---|---|---|
