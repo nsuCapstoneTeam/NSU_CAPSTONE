@@ -67,6 +67,13 @@ class Recommendations {
         return audioUrls.isEnabled();
     }
 
+    /** 재생 스위치가 꺼져 있으면 503 PLAYBACK_UNAVAILABLE. 경로나 행사를 보기 전에 부른다. */
+    void requirePlayback() {
+        if (!audioUrls.isEnabled()) {
+            throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+        }
+    }
+
     /** 행사 추천 곡의 재생 주소(02 §2.5). 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2)(ADR recommendation_generation/03 D8). */
     IssuedAudioUrl audioUrl(UUID eventId, UUID recommendationId, UUID musicId, UUID callerId) {
         PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)

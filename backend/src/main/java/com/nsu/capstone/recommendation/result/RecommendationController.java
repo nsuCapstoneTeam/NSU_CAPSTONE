@@ -78,6 +78,7 @@ class RecommendationController {
             @PathVariable String eventId,
             @PathVariable String recommendationId,
             @PathVariable String musicId) {
+        recommendations.requirePlayback();
         return AudioUrlResponse.of(recommendations.audioUrl(
                 eventId(eventId),
                 pathId(recommendationId, ErrorCode.INVALID_RECOMMENDATION_ID),

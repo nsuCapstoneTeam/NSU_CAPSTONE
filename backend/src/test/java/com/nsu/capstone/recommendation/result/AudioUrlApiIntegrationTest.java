@@ -31,6 +31,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -265,6 +266,25 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         expectError(audioUrl(partner, id, "abc", id), 400, "INVALID_RECOMMENDATION_ID");
         expectError(audioUrl(partner, id, id, "1-1-1-1-1"), 400, "INVALID_MUSIC_ID");
         expectError(audioUrl(partner, "abc", "abc", "abc"), 400, "INVALID_EVENT_ID");
+    }
+
+    @Nested
+    @TestPropertySource(properties = "music.playback.enabled=false")
+    class WhenPlaybackIsOff {
+
+        @Test
+        void answersUnavailableBeforeLookingAtThePath() throws Exception {
+            UUID musicId = playableSong();
+            UUID resultId = savedResult(NOW, musicId);
+            turnOnRecommendation(artist);
+
+            expectError(audioUrl(partner, eventId, resultId, musicId), 503, "PLAYBACK_UNAVAILABLE");
+            audioUrl(partner, "abc", "abc", "abc")
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("PLAYBACK_UNAVAILABLE"))
+                    .andExpect(header().doesNotExist("Retry-After"));
+            assertThat(issuances()).isEmpty();
+        }
     }
 
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
