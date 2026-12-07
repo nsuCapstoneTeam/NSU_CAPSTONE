@@ -82,7 +82,7 @@ Spring은 0의 snapshot에 담긴 음악 조건(행사 종류·장르·분위기
 - 행사 설명은 검색 문구에 넣지 않는다(SSOT `EVT-042` v1.17).
 - 문장 꼴과 매핑표는 위 ADR을 따른다. 예: `energetic fast-tempo electronic music with vocals for a university festival`.
 - 검색 문구와 그 문구를 만든 매핑 버전을 추천 결과와 함께 저장한다(§4.1). 매핑 버전은 AI 요청에 넣지 않고 `resultVersion`과 따로 둔다. 둘 다 추천 응답에는 내보내지 않는다. 문구는 AI 검증 결과에 따라 바뀌는 내부 값이라, 화면이 기대지 않게 하기 위해서다.
-- AI 담당이 검증한 매핑 버전으로만 AI를 부른다. 검증되지 않은 매핑이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`로 응답한다. 결과를 저장하지 않으므로 생성 횟수(§5.2)에 들지 않는다. 검색하지 못한 것을 "추천 0건"으로 돌려주지 않기 위해서다(§5, 서버 협의 010). 1의 쌍이 없으면 매핑을 보지 않고 `recommendations: []`다(§1).
+- AI 담당이 검증한 매핑 버전으로, 고른 음악 조건이 그 버전의 검증 범위 안일 때만 AI를 부른다. 검증 범위와 판정 규칙은 [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md)(서버 협의 022)을 따른다. 검증되지 않은 매핑이거나 검증 범위 밖이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`로 응답한다. 결과를 저장하지 않으므로 생성 횟수(§5.2)에 들지 않는다. 검색하지 못한 것을 "추천 0건"으로 돌려주지 않기 위해서다(§5, 서버 협의 010). 1의 쌍이 없으면 매핑을 보지 않고 `recommendations: []`다(§1).
 - 요청 템포는 사용자가 고른 템포다. 고르지 않았으면 요청 템포가 없고, 일치·불일치 설명을 만들지 않는다. 근거 없이 정밀 수치(예: `135 BPM`)를 만들지 않는다.
 - 일정·예산·지역 등 Eligibility는 Spring의 Event 데이터로 판정한다. 검색 문구가 하드필터 입력을 바꾸지 않는다.
 
@@ -396,7 +396,7 @@ Authorization: Bearer {accessToken}
 | AI 곡 검색이 재시도 뒤에도 실패 | `503`, `code: RECOMMENDATION_UNAVAILABLE` (서버 협의 010) |
 | AI 응답 대기 시간 초과(재시도를 포함한 전체 시간 한도 초과 포함) | `504`, `code: RECOMMENDATION_TIMEOUT` (서버 협의 010) |
 | AI 응답이 계약을 어김(§1.2) | `503`, `code: RECOMMENDATION_UNAVAILABLE` |
-| 검색 문구의 매핑 버전이 검증되지 않음(§1.0) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않고 결과를 저장하지 않는다 |
+| 검색 문구의 매핑 버전이 검증되지 않았거나 고른 음악 조건이 검증 범위 밖(§1.0) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않고 결과를 저장하지 않는다 |
 | 후보 곡 수가 AI의 최대 후보 곡 수를 넘어 AI가 거부 | `503`, `code: RECOMMENDATION_UNAVAILABLE`. 서버 경보를 남긴다 |
 | Trust Profile 조합 실패 | `500 INTERNAL_SERVER_ERROR`. Trust Profile은 Spring DB에서 조회하므로 부분 응답을 만들지 않는다. 결과는 이미 저장했으므로 생성 횟수(§5.2)에 든다(§1) |
 | 같은 사용자의 추천을 생성하는 중(다른 행사 포함) | `409`, `code: RECOMMENDATION_IN_PROGRESS`. AI를 호출하지 않는다 (§5.1) |
@@ -528,7 +528,7 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | AI 응답에 보내지 않은 쌍, 중복 곡, 보낸 쌍 수와 100 중 작은 값과 다른 반환 개수, 순위 연속성·배열 순서 위반, 유효하지 않은 음악 유사도 또는 내림차순 위반, 형식이 다른 `resultVersion`, `details` 키 누락이나 `null`이 아닌 `details`가 있으면 `503`이다 | §1.2 |
 | 표시 유사도가 같은 곡은 AI 순서를 유지하고, Spring은 raw cosine을 요구하거나 동점 순서를 재계산하지 않는다 | §1.1·§1.2 |
 | 검색 문구는 snapshot의 음악 조건으로만 만들고 행사 설명을 넣지 않는다. 고르지 않은 조건에는 일치 설명을 만들지 않는다. 검색 문구가 Eligibility 입력을 바꾸지 않는다 | §1.0 |
-| AI 담당이 검증하지 않은 매핑 버전으로는 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다. 결과를 저장하지 않고 생성 횟수에 넣지 않는다. Eligibility를 통과한 쌍이 없으면 매핑과 관계없이 `201`과 `[]`다 | §1·§1.0 |
+| AI 담당이 검증하지 않은 매핑 버전이거나 고른 음악 조건이 그 버전의 검증 범위 밖이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다. 결과를 저장하지 않고 생성 횟수에 넣지 않는다. Eligibility를 통과한 쌍이 없으면 매핑과 관계없이 `201`과 `[]`다 | §1·§1.0 |
 | 상세 분석 실패와 요청 조건 없음이 구분되며, 분석된 측정값만 표시한다. 상세 분석 실패가 음악 순위를 바꾸지 않는다 | §2.2·§2.4 |
 | 반올림 전 음악 유사도, 단일 `resultVersion`, 검색 문구와 매핑 버전이 함께 저장되고 다시 보기에도 저장한 기준을 따른다 | §1.0·§2.4·§4.1 |
 | 템포 비교 기준(구간)을 바꾼 뒤에도 이미 저장한 추천을 다시 보면 생성 당시의 템포 비교 결과로 추천 이유를 만든다 | §2.2·§4.1 |
