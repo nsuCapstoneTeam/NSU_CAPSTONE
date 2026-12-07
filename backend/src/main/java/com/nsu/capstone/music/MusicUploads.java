@@ -47,7 +47,7 @@ class MusicUploads {
     private final Duration rejectionPeriod;
 
     MusicListView list(UUID artistId) {
-        return table.findOwnList(artistId);
+        return table.findOwnList(artistId, rejectionPeriod);
     }
 
     MusicView upload(UUID artistId, FormParts parts) {

@@ -137,6 +137,26 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly(newest.toString(), higherId.toString(), lowerId.toString());
     }
 
+    @Test
+    void 거절_기간_안의_곡만_deletedItems에_있고_그_파일만_다시_올릴_수_없다() throws Exception {
+        byte[] otherSong = lameMp3("mpeg1-mono-60s");
+        String inside = upload(artist, SONG).path("musicId").asString();
+        String outside = upload(artist, otherSong).path("musicId").asString();
+        rejections.reject(UUID.fromString(inside), 1);
+        rejections.reject(UUID.fromString(outside), 1);
+        OffsetDateTime boundary = OffsetDateTime.now().minusDays(2);
+        deletedAt(UUID.fromString(inside), boundary.plusMinutes(1));
+        deletedAt(UUID.fromString(outside), boundary.minusMinutes(1));
+
+        assertThat(listBody(artist).path("deletedItems").values())
+                .extracting(item -> item.path("musicId").asString())
+                .containsExactly(inside);
+        HttpResponse<String> blocked = MusicRequests.upload(port, bearer(artist), validUpload(SONG));
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(blocked.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
+        upload(artist, otherSong);
+    }
+
     /** 지운 시각만 옮긴다. 거절 기간은 DB의 now()로 판정한다. */
     private void deletedAt(UUID musicId, OffsetDateTime time) {
         jdbcTemplate.update("UPDATE music SET deleted_at = ? WHERE id = ?", time, musicId);
