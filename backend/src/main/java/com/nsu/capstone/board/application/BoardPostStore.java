@@ -1,0 +1,94 @@
+package com.nsu.capstone.board.application;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/** board_posts를 읽고 쓰는 유일한 클래스(ADR board_posts/00 "모듈 경계"). */
+@Repository
+@RequiredArgsConstructor
+class BoardPostStore {
+
+    private final JdbcClient jdbc;
+
+    /**
+     * 글을 저장한다. 같은 (작성자, 키)의 글이 이미 있으면 아무것도 저장하지 않는다. 제약 이름으로 적어, 같은 열의 다른
+     * 인덱스가 생겨도 대상이 모호해지지 않는다.
+     */
+    PostWrite insert(UUID id, UUID authorId, UUID key, PostDraft draft, Instant createdAt) {
+        int inserted = jdbc.sql("""
+                INSERT INTO board_posts (id, author_id, category, title, body, created_at, idempotency_key, request_hash)
+                VALUES (:id, :authorId, :category, :title, :body, :createdAt, :key, :requestHash)
+                ON CONFLICT ON CONSTRAINT uk_board_posts_author_idempotency_key DO NOTHING""")
+                .param("id", id)
+                .param("authorId", authorId)
+                .param("category", draft.category().name())
+                .param("title", draft.title())
+                .param("body", draft.body())
+                .param("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                .param("key", key)
+                .param("requestHash", draft.requestHash())
+                .update();
+        if (inserted == 1) {
+            return new PostWrite.Created(
+                    new BoardPost(id, authorId, draft.category(), draft.title(), draft.body(), createdAt));
+        }
+        return sameKey(authorId, key);
+    }
+
+    /** 같은 (작성자, 키)로 먼저 저장된 글. 충돌한 {@code INSERT}가 앞 트랜잭션의 커밋을 기다린 뒤라 그 행이 보인다. */
+    private PostWrite sameKey(UUID authorId, UUID key) {
+        return jdbc.sql("""
+                SELECT id, category, title, body, created_at, deleted_at, request_hash
+                FROM board_posts WHERE author_id = :authorId AND idempotency_key = :key""")
+                .param("authorId", authorId)
+                .param("key", key)
+                .query((rs, rowNum) -> {
+                    if (rs.getObject("deleted_at", OffsetDateTime.class) != null) {
+                        return (PostWrite) new PostWrite.Deleted();
+                    }
+                    BoardPost post = new BoardPost(
+                            rs.getObject("id", UUID.class),
+                            authorId,
+                            BoardCategory.valueOf(rs.getString("category")),
+                            rs.getString("title"),
+                            rs.getString("body"),
+                            rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                    return new PostWrite.Existing(post, rs.getString("request_hash"));
+                })
+                .single();
+    }
+
+    /**
+     * 작성자의 지우지 않은 글을 지운다. 제목·본문·내용 해시를 비우고 지운 시각을 적는다. 조건(작성자, 지우지 않음)에 맞는 행이
+     * 없으면 그 행을 잠그지도 기다리지도 않는다. 바뀐 행이 하나면 true다.
+     */
+    boolean softDelete(UUID postId, UUID authorId, Instant now) {
+        return jdbc.sql("""
+                UPDATE board_posts
+                SET title = NULL, body = NULL, request_hash = NULL, deleted_at = :now
+                WHERE id = :postId AND author_id = :authorId AND deleted_at IS NULL""")
+                        .param("postId", postId)
+                        .param("authorId", authorId)
+                        .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
+                        .update()
+                == 1;
+    }
+
+    /** 글의 작성자와 지운 시각. 지운 글도 읽는다. 삭제 판정(작성자 204, 남은 사람 403·404)에 쓴다. */
+    Optional<PostOwner> owner(UUID postId) {
+        return jdbc.sql("SELECT author_id, deleted_at FROM board_posts WHERE id = :postId")
+                .param("postId", postId)
+                .query((rs, rowNum) -> {
+                    OffsetDateTime deletedAt = rs.getObject("deleted_at", OffsetDateTime.class);
+                    return new PostOwner(
+                            rs.getObject("author_id", UUID.class), deletedAt == null ? null : deletedAt.toInstant());
+                })
+                .optional();
+    }
+}
