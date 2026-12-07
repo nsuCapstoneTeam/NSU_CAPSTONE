@@ -1,5 +1,9 @@
 package com.nsu.capstone.board;
 
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -8,11 +12,20 @@ import com.nsu.capstone.partner.profile.repository.EventPartnerProfileRepository
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
 
 /** 게시글(14 게시판 API) 통합 테스트의 공통 도구. 게시글이 사용자를 참조하므로 끝날 때마다 지운다. */
+@TestPropertySource(
+        properties = {
+            // 한 계정으로 글을 많이 쓰는 테스트가 요청 한도에 걸리지 않게 넉넉히 둔다
+            "user-request-limit.budgets.board-post.capacity=1000",
+            "user-request-limit.budgets.board-post.refill-every=PT1S"
+        })
 public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestBase {
 
     public static final String HASH = "a".repeat(64);
@@ -83,6 +96,27 @@ public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestB
                 Timestamp.from(Instant.parse("2026-12-07T05:00:00Z")),
                 key,
                 HASH);
+    }
+
+    /** 요청 본문 JSON을 그대로 보낸다. */
+    protected ResultActions postBoardJson(User caller, String key, String json) throws Exception {
+        var request = post("/api/v1/board-posts")
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(json);
+        return mockMvc.perform(key == null ? request : request.header("Idempotency-Key", key));
+    }
+
+    protected ResultActions postBoard(User caller, UUID key, String category, String title, String body)
+            throws Exception {
+        return postBoardJson(
+                caller,
+                key.toString(),
+                objectMapper.writeValueAsString(Map.of("category", category, "title", title, "body", body)));
+    }
+
+    protected ResultActions deleteBoard(User caller, String postId) throws Exception {
+        return mockMvc.perform(delete("/api/v1/board-posts/" + postId).header("Authorization", bearer(caller)));
     }
 
     public int postCount() {
