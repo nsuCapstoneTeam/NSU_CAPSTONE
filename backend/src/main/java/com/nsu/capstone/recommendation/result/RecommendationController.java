@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -69,6 +70,19 @@ class RecommendationController {
         return RecommendationResponse.of(
                 recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())),
                 recommendations.isPlaybackEnabled());
+    }
+
+    @GetMapping("/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url")
+    public AudioUrlResponse audioUrl(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String eventId,
+            @PathVariable String recommendationId,
+            @PathVariable String musicId) {
+        return AudioUrlResponse.of(recommendations.audioUrl(
+                UUID.fromString(eventId),
+                UUID.fromString(recommendationId),
+                UUID.fromString(musicId),
+                UUID.fromString(jwt.getSubject())));
     }
 
     private static UUID eventId(String value) {

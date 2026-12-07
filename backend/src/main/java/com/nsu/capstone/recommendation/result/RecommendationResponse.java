@@ -67,7 +67,7 @@ record RecommendationResponse(
                 item.trustProfile());
     }
 
-    private static String timestamp(Instant instant) {
+    static String timestamp(Instant instant) {
         return TIMESTAMP.format(instant);
     }
 }

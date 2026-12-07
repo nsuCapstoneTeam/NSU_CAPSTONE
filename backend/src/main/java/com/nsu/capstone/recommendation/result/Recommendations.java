@@ -8,6 +8,7 @@ import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.nsu.capstone.music.AudioUrls;
+import com.nsu.capstone.music.SignedAudioUrl;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
@@ -49,6 +50,7 @@ class Recommendations {
     private final RecommendationViews views;
     private final InstantSearchGuard instantSearches;
     private final AudioUrls audioUrls;
+    private final AudioUrlIssuanceTable issuances;
     private final UuidV7Generator ids;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -63,6 +65,23 @@ class Recommendations {
     /** 이 서버가 곡 재생 주소를 발급하는지(02 §2.0). 응답 시점의 서버 상태다. */
     boolean isPlaybackEnabled() {
         return audioUrls.isEnabled();
+    }
+
+    /** 행사 추천 곡의 재생 주소(02 §2.5). 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2)(ADR recommendation_generation/03 D8). */
+    IssuedAudioUrl audioUrl(UUID eventId, UUID recommendationId, UUID musicId, UUID callerId) {
+        PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)
+                .execute(status -> requirePlayable(recommendationId, musicId));
+        SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
+        new TransactionTemplate(transactions)
+                .executeWithoutResult(status ->
+                        issuances.insertEventRecommendation(callerId, recommendationId, playable.current(), url));
+        return new IssuedAudioUrl(url, playable.availability());
+    }
+
+    private PlayableAudio requirePlayable(UUID recommendationId, UUID musicId) {
+        return results.findItem(recommendationId, musicId)
+                .flatMap(views::playable)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
     }
 
     /** 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. */

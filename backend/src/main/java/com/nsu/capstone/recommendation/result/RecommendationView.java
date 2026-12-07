@@ -72,6 +72,17 @@ record RecommendationView(
         return List.copyOf(items);
     }
 
+    /** 저장한 곡 하나를 지금 들려줄 수 있는지 판정한다(ADR recommendation_generation/03 D6). */
+    static Optional<PlayableAudio> playable(MusicRevision stored, CurrentFacts now) {
+        MusicFacts music = now.music().get(stored.musicId());
+        if (music == null || music.activeRevision().isEmpty()) {
+            return Optional.empty();
+        }
+        MusicRevision current =
+                new MusicRevision(music.musicId(), music.activeRevision().getAsLong());
+        return Optional.of(new PlayableAudio(current, availability(stored, music)));
+    }
+
     /** 섭외하거나 들을 수 있는 곡만 남긴다(02 §4.2). 계정과 저작권 조건은 EligibilityFilter가 판정해 넘긴다. */
     private static boolean isShowable(UUID musicId, CurrentFacts now) {
         MusicFacts music = now.music().get(musicId);

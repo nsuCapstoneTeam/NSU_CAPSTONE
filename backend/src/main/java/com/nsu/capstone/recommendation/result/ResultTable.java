@@ -60,6 +60,19 @@ class ResultTable {
                 .singleRow();
     }
 
+    /** 그 결과에 담긴 곡과 저장할 때의 revision. */
+    Optional<MusicRevision> findItem(UUID resultId, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT audio_revision FROM recommendation_result_items
+                        WHERE result_id = :resultId AND music_id = :musicId
+                        """)
+                .param("resultId", resultId)
+                .param("musicId", musicId)
+                .query(Long.class)
+                .optional()
+                .map(audioRevision -> new MusicRevision(musicId, audioRevision));
+    }
+
     /** 그 행사에서 마지막으로 저장한 결과의 만든 시각. */
     Optional<Instant> latestCreatedAt(UUID eventId) {
         return jdbc.sql("""

@@ -1,0 +1,193 @@
+package com.nsu.capstone.recommendation.result;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.event.domain.EventType;
+import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.event.domain.MusicConditions;
+import com.nsu.capstone.event.recommendation.EventFingerprint;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
+import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
+import java.net.URI;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 행사 추천 곡의 재생 주소(02 §2.5, ADR recommendation_generation/03). 서명은 로컬 계산이라 S3 없이 시험용 자격 증명으로
+ * 서명한다. 곡 표와 동의는 실제 표를 쓴다.
+ */
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=audio-url-test",
+            "music.storage.endpoint=http://localhost:9000",
+            "music.playback.enabled=true"
+        })
+class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
+
+    /** 이 시험에는 저장소가 없다. 기동할 때의 영구 삭제 확인만 대역으로 바꾼다. */
+    @MockitoBean(name = "musicStorageDeletesPermanently")
+    private SmartInitializingSingleton storageStartupCheck;
+
+    @Autowired
+    private ResultTable results;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private SongRows songs;
+    private User artist;
+    private String eventId;
+
+    @BeforeAll
+    static void useTestCredentials() {
+        System.setProperty("aws.accessKeyId", "test");
+        System.setProperty("aws.secretAccessKey", "test");
+    }
+
+    @AfterAll
+    static void forgetTestCredentials() {
+        System.clearProperty("aws.accessKeyId");
+        System.clearProperty("aws.secretAccessKey");
+    }
+
+    @BeforeEach
+    void prepareEventAndArtist() throws Exception {
+        songs = new SongRows(jdbcTemplate, uuidV7Generator);
+        artist = newUser(UserRole.ARTIST, "artist@example.com");
+        jdbcTemplate.update("""
+                INSERT INTO artist_profiles
+                    (user_id, name, bio, artist_types, genres, region_codes, fee_min, fee_max, updated_at)
+                VALUES (?, '노을밴드', NULL, ARRAY['BAND'], ARRAY[]::varchar[], ARRAY['11680'], 300000, 500000, now())
+                """, artist.getId());
+        eventId = registeredId(validBody());
+    }
+
+    /** 동의와 revision이 users를 참조하므로 부모 클래스의 사용자 정리보다 먼저 지운다. */
+    @AfterEach
+    void deleteAiRecommendationRows() {
+        jdbcTemplate.update("DELETE FROM ai_analysis_consents");
+        jdbcTemplate.update("DELETE FROM ai_recommendation_revisions");
+    }
+
+    @Test
+    void givesTheOwnerASignedUrlOfTheOriginalAndRecordsTheIssuance() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        clock.set(NOW.plusMillis(700));
+
+        String body = audioUrl(partner, eventId, resultId, musicId)
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$.expiresAt").value("2026-10-18T10:10:00+09:00"))
+                .andExpect(jsonPath("$.availability").value("AVAILABLE"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        URI url = URI.create(objectMapper.readTree(body).get("url").asString());
+        assertThat(url.getPath()).isEqualTo("/audio-url-test/" + objectKey(musicId, 1));
+        assertThat(url.getQuery()).contains("X-Amz-Signature=", "X-Amz-Expires=600");
+        assertThat(issuances())
+                .singleElement()
+                .satisfies(row -> assertThat(row)
+                        .containsEntry("source", "EVENT_RECOMMENDATION")
+                        .containsEntry("user_id", partner.getId())
+                        .containsEntry("recommendation_result_id", resultId)
+                        .containsEntry("music_id", musicId)
+                        .containsEntry("audio_revision", 1L)
+                        .containsEntry("is_issued_now", true)
+                        .containsEntry("lives_ten_minutes", true));
+    }
+
+    private ResultActions audioUrl(User caller, Object event, Object resultId, Object musicId) throws Exception {
+        return mockMvc.perform(get(
+                        "/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url",
+                        event,
+                        resultId,
+                        musicId)
+                .header("Authorization", bearer(caller)));
+    }
+
+    /** revision 1이 ACTIVE인 이 아티스트의 곡. */
+    private UUID playableSong() {
+        UUID musicId = songs.song(artist.getId(), "곡");
+        songs.revision(musicId, 1, "ACTIVE");
+        return musicId;
+    }
+
+    private void turnOnRecommendation(User user) throws Exception {
+        mockMvc.perform(put("/api/v1/me/ai-recommendation")
+                        .header("Authorization", bearer(user))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                .andExpect(status().isOk());
+    }
+
+    /** 곡마다 지금의 revision 1을 담은 추천 결과를 이 행사에 저장한다. 순서가 rank다. */
+    private UUID savedResult(Instant createdAt, UUID... musicIds) {
+        List<RankedMusic> ranked = Arrays.stream(musicIds)
+                .map(musicId -> new RankedMusic(
+                        new EligibleMusic(musicId, 1, artist.getId(), List.of(EligibilityCondition.ACCOUNT_ACTIVE)),
+                        90.0))
+                .toList();
+        ResultDraft draft = new ResultDraft(
+                uuidV7Generator.generate(),
+                UUID.fromString(eventId),
+                partner.getId(),
+                new MusicConditions(EventType.UNIVERSITY_FESTIVAL, List.of(Genre.ROCK), null, null, null),
+                "an energetic rock song",
+                1,
+                new EventFingerprint("0123456789abcdef".repeat(4)),
+                new Ranking("v1", ranked));
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> results.insert(draft, createdAt));
+        return draft.id();
+    }
+
+    private String objectKey(UUID musicId, long audioRevision) {
+        return jdbcTemplate.queryForObject(
+                "SELECT object_key FROM music_audio_revisions WHERE music_id = ? AND audio_revision = ?",
+                String.class,
+                musicId,
+                audioRevision);
+    }
+
+    /** 시각은 테스트의 '지금'(NOW)과 견준 결과로 읽는다. */
+    private List<Map<String, Object>> issuances() {
+        OffsetDateTime now = OffsetDateTime.ofInstant(NOW, java.time.ZoneOffset.UTC);
+        return jdbcTemplate.queryForList("""
+                SELECT source, user_id, recommendation_result_id, music_id, audio_revision,
+                       issued_at = ? AS is_issued_now,
+                       expires_at = issued_at + INTERVAL '10 minutes' AS lives_ten_minutes
+                FROM audio_url_issuances
+                """, now);
+    }
+}
