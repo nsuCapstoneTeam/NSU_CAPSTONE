@@ -10,6 +10,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
@@ -50,7 +51,7 @@ class AiMusicSearchTest {
     @BeforeEach
     void start() throws IOException {
         ai = new FakeAiServer();
-        search = AiMusicSearch.create(properties(ai.baseUrl()));
+        search = AiMusicSearch.create(properties(ai.baseUrl()), AiServerAuth.withoutToken());
     }
 
     @AfterEach
@@ -150,13 +151,15 @@ class AiMusicSearchTest {
         ai.respond(503, error(true));
         ai.respond(200, ranking(first, second));
         search.close();
-        search = AiMusicSearch.create(new AiSearchProperties(
-                ai.baseUrl(),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(60),
-                Duration.ofSeconds(180),
-                Duration.ofSeconds(1),
-                100));
+        search = AiMusicSearch.create(
+                new AiSearchProperties(
+                        ai.baseUrl(),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(60),
+                        Duration.ofSeconds(180),
+                        Duration.ofSeconds(1),
+                        100),
+                AiServerAuth.withoutToken());
         long startedAt = System.nanoTime();
 
         assertFails(ErrorCode.RECOMMENDATION_UNAVAILABLE, limit -> {
@@ -485,13 +488,15 @@ class AiMusicSearchTest {
 
     private void useShortReadTimeout() {
         search.close();
-        search = AiMusicSearch.create(new AiSearchProperties(
-                ai.baseUrl(),
-                Duration.ofSeconds(2),
-                Duration.ofMillis(500),
-                Duration.ofSeconds(20),
-                Duration.ofSeconds(1),
-                100));
+        search = AiMusicSearch.create(
+                new AiSearchProperties(
+                        ai.baseUrl(),
+                        Duration.ofSeconds(2),
+                        Duration.ofMillis(500),
+                        Duration.ofSeconds(20),
+                        Duration.ofSeconds(1),
+                        100),
+                AiServerAuth.withoutToken());
     }
 
     @Test
@@ -572,6 +577,7 @@ class AiMusicSearchTest {
                         Duration.ofSeconds(25),
                         Duration.ofSeconds(2),
                         100),
+                AiServerAuth.withoutToken(),
                 clock);
     }
 

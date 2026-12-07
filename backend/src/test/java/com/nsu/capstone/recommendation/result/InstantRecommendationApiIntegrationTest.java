@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
@@ -88,13 +89,15 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private AiMusicSearch aiSearch;
 
     static AiMusicSearch aiSearch() {
-        return AiMusicSearch.create(new AiSearchProperties(
-                AI.baseUrl(),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(180),
-                Duration.ofSeconds(5),
-                100));
+        return AiMusicSearch.create(
+                new AiSearchProperties(
+                        AI.baseUrl(),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(180),
+                        Duration.ofSeconds(5),
+                        100),
+                AiServerAuth.withoutToken());
     }
 
     @BeforeEach

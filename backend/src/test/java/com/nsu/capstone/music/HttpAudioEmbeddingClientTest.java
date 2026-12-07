@@ -30,7 +30,7 @@ class HttpAudioEmbeddingClientTest {
     private final FakeAudioAi ai = new FakeAudioAi();
 
     private final HttpAudioEmbeddingClient client = new HttpAudioEmbeddingClient(
-            ai.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)));
+            ai.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)), ai.noToken());
 
     @AfterEach
     void stop() {
@@ -174,9 +174,10 @@ class HttpAudioEmbeddingClientTest {
         status();
         client.notifyActive(REF, PROFILE);
 
-        assertThat(ai.requests).hasSize(3).noneSatisfy(request -> assertThat(
-                        request.headers().containsKey("Authorization"))
-                .isTrue());
+        assertThat(ai.requests)
+                .hasSize(3)
+                .noneSatisfy(request -> assertThat(request.headers().containsKey("Authorization"))
+                        .isTrue());
     }
 
     private static RegisterObservation setupFault(AttemptResult.SetupAlert label) {
@@ -252,7 +253,7 @@ class HttpAudioEmbeddingClientTest {
     @Test
     void 응답이_읽기_상한_안에_다_오지_않으면_결과를_모르는_timeout이다() {
         HttpAudioEmbeddingClient impatient = new HttpAudioEmbeddingClient(
-                ai.baseUrl(), timeouts(Duration.ofMillis(500)), timeouts(Duration.ofMillis(500)));
+                ai.baseUrl(), timeouts(Duration.ofMillis(500)), timeouts(Duration.ofMillis(500)), ai.noToken());
         ai.answer(exchange -> sleep(Duration.ofSeconds(2)));
         ai.answer(exchange -> {
             exchange.sendResponseHeaders(200, 100);
@@ -278,7 +279,7 @@ class HttpAudioEmbeddingClientTest {
         FakeAudioAi stopped = new FakeAudioAi();
         stopped.close();
         HttpAudioEmbeddingClient unreachable = new HttpAudioEmbeddingClient(
-                stopped.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)));
+                stopped.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)), stopped.noToken());
         ai.answer(exchange -> {});
 
         assertThat(register(unreachable)).isEqualTo(new RegisterObservation.Unreachable());
@@ -377,11 +378,11 @@ class HttpAudioEmbeddingClientTest {
     @Test
     void 상태_조회의_5xx_timeout_연결_실패_깨진_본문은_알_수_없음이다() {
         HttpAudioEmbeddingClient impatient = new HttpAudioEmbeddingClient(
-                ai.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofMillis(500)));
+                ai.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofMillis(500)), ai.noToken());
         FakeAudioAi stopped = new FakeAudioAi();
         stopped.close();
         HttpAudioEmbeddingClient unreachable = new HttpAudioEmbeddingClient(
-                stopped.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)));
+                stopped.baseUrl(), timeouts(Duration.ofSeconds(5)), timeouts(Duration.ofSeconds(5)), stopped.noToken());
         ai.answer(500, "{\"state\":\"ready\"}");
         ai.answer(200, "<html></html>");
         ai.answer(302, "{\"state\":\"ready\"}");

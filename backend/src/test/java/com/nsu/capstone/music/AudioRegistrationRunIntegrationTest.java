@@ -123,7 +123,7 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                 new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), readTimeout);
         RevisionTransitions transitions =
                 new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(3), notifyActive);
-        HttpAudioEmbeddingClient client = new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts);
+        HttpAudioEmbeddingClient client = new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts, ai.noToken());
         return new AudioRegistrationRun(
                 new AttemptPolicy(Duration.ofMillis(10), Duration.ofMillis(10), 2),
                 gate,

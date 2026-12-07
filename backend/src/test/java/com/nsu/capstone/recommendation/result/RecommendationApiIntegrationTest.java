@@ -28,6 +28,7 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
@@ -147,13 +148,15 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private AiMusicSearch aiSearch;
 
     static AiMusicSearch aiSearch() {
-        return AiMusicSearch.create(new AiSearchProperties(
-                AI.baseUrl(),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(180),
-                Duration.ofSeconds(5),
-                100));
+        return AiMusicSearch.create(
+                new AiSearchProperties(
+                        AI.baseUrl(),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(180),
+                        Duration.ofSeconds(5),
+                        100),
+                AiServerAuth.withoutToken());
     }
 
     @BeforeEach

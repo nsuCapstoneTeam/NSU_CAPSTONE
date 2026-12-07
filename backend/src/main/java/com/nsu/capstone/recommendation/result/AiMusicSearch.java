@@ -1,5 +1,6 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.logging.RequestIdExecutors;
@@ -88,18 +89,18 @@ class AiMusicSearch implements AutoCloseable {
         }
     }
 
-    static AiMusicSearch create(AiSearchProperties properties) {
-        return create(properties, Ticker.system());
+    static AiMusicSearch create(AiSearchProperties properties, AiServerAuth auth) {
+        return create(properties, auth, Ticker.system());
     }
 
-    static AiMusicSearch create(AiSearchProperties properties, Ticker ticker) {
+    static AiMusicSearch create(AiSearchProperties properties, AiServerAuth auth, Ticker ticker) {
         AiRetryPolicy retryPolicy = new AiRetryPolicy(
                 properties.connectTimeout(),
                 properties.readTimeout(),
                 properties.totalTimeout(),
                 properties.recheckTimeout());
         return new AiMusicSearch(
-                restClient(properties),
+                restClient(properties, auth),
                 retryPolicy,
                 properties.resultLimit(),
                 RequestIdExecutors.wrap(Executors.newVirtualThreadPerTaskExecutor()),
@@ -107,7 +108,7 @@ class AiMusicSearch implements AutoCloseable {
     }
 
     /** 공유 RestClient.Builder 빈을 주입받지 않는다. 다른 모듈의 설정을 AI 호출이 물려받으면 안 된다. */
-    private static RestClient restClient(AiSearchProperties properties) {
+    private static RestClient restClient(AiSearchProperties properties, AiServerAuth auth) {
         HttpClient client = HttpClient.newBuilder()
                 // 기본값(HTTP_2)은 http 주소에 Upgrade: h2c를 붙인다. AI 서버는 HTTP/2를 받지 않는다.
                 .version(HttpClient.Version.HTTP_1_1)
@@ -119,6 +120,7 @@ class AiMusicSearch implements AutoCloseable {
                 .baseUrl(properties.baseUrl())
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdInterceptor())
+                .requestInterceptor(auth.interceptorFor(properties.baseUrl(), "recommendation.ai.base-url"))
                 .build();
     }
 

@@ -234,7 +234,11 @@ class AudioRegistrationJobIntegrationTest extends EventIntegrationTestBase {
         HttpAudioEmbeddingClient.Timeouts timeouts =
                 new HttpAudioEmbeddingClient.Timeouts(Duration.ofSeconds(2), Duration.ofSeconds(2));
         ActiveNotifier notifier = new ActiveNotifier(
-                true, gate, new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts), table, alerts);
+                true,
+                gate,
+                new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts, ai.noToken()),
+                table,
+                alerts);
         return new AudioRegistrationJob(
                 enabled, maxInFlight, table, process, alerts, Duration.ofMinutes(30), 100, notifier);
     }
