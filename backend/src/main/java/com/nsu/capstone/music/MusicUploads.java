@@ -16,7 +16,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 
-/** 곡 업로드(04 §2). 검사 순서는 ADR music_upload/04 §8을 따른다. */
+/** 곡 업로드(04 §2)와 내 곡 목록(04 §1.2). 업로드 검사 순서는 ADR music_upload/04 §8을 따른다. */
 @RequiredArgsConstructor
 class MusicUploads {
 
@@ -45,6 +45,10 @@ class MusicUploads {
     private final MusicRequestSlots slots;
 
     private final Duration rejectionPeriod;
+
+    MusicListView list(UUID artistId) {
+        return table.findOwnList(artistId);
+    }
 
     MusicView upload(UUID artistId, FormParts parts) {
         return MusicTransactions.unlessConnectionWaitEnds(

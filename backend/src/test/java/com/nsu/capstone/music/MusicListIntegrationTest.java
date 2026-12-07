@@ -1,0 +1,90 @@
+package com.nsu.capstone.music;
+
+import static com.nsu.capstone.music.MusicFixtures.lameMp3;
+import static com.nsu.capstone.music.MusicRequests.validUpload;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 내 곡 목록 API(04 §1.2). 실제 Tomcat과 PostgreSQL을 쓰고 저장소만 대역이다. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(MusicUploadIntegrationTest.StoreDouble.class)
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu207-test",
+            "music.ai-rejection.delete-enabled=true",
+            "music.ai-rejection.period=P2D"
+        })
+class MusicListIntegrationTest extends EventIntegrationTestBase {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final byte[] SONG = lameMp3("mpeg1-stereo-60s");
+
+    @LocalServerPort
+    private int port;
+
+    private User artist;
+
+    @BeforeEach
+    void verifiedArtist() {
+        artist = newUser(UserRole.ARTIST, "list-artist@example.com");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, artist.getId());
+    }
+
+    /** 곡과 본인확인 표가 users를 참조하므로 다른 테스트의 사용자 정리가 막히지 않게 지운다. */
+    @AfterEach
+    void deleteRows() {
+        jdbcTemplate.update("DELETE FROM music_rights_licenses");
+        jdbcTemplate.update("DELETE FROM music_audio_revisions");
+        jdbcTemplate.update("DELETE FROM music");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
+    }
+
+    @Test
+    void 올린_곡이_업로드_응답과_같은_모양으로_items에_있고_deletedItems는_비어_있다() throws Exception {
+        JsonNode uploaded = upload(artist, SONG);
+
+        HttpResponse<String> response = list(artist);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = JSON.readTree(response.body());
+        assertThat(body.propertyNames()).containsExactlyInAnyOrder("items", "deletedItems");
+        assertThat(body.path("items").values()).containsExactly(uploaded);
+        assertThat(body.path("deletedItems").isArray()).isTrue();
+        assertThat(body.path("deletedItems").size()).isZero();
+    }
+
+    private JsonNode upload(User caller, byte[] audio) throws IOException, InterruptedException {
+        HttpResponse<String> response = MusicRequests.upload(port, bearer(caller), validUpload(audio));
+        assertThat(response.statusCode()).isEqualTo(201);
+        return JSON.readTree(response.body());
+    }
+
+    private HttpResponse<String> list(User caller) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/music"))
+                .header("Authorization", bearer(caller))
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+}

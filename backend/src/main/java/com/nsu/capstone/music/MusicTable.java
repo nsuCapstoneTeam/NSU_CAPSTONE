@@ -68,6 +68,15 @@ class MusicTable {
                 .optional();
     }
 
+    /** 이 아티스트의 곡 목록(04 §1.2). */
+    MusicListView findOwnList(UUID artistId) {
+        List<MusicView> items = jdbc.sql(SELECT_SONG + "WHERE m.artist_id = :artistId AND m.deleted_at IS NULL")
+                .param("artistId", artistId)
+                .query((rs, rowNum) -> view(rs))
+                .list();
+        return new MusicListView(items, List.of());
+    }
+
     /** 이 아티스트의 삭제하지 않은 다른 곡이 그 등록번호를 쓰는지. 잠금 없이도 읽는다. */
     boolean isRegistrationNumberUsed(UUID artistId, UUID exceptMusicId, RegistrationNumber number) {
         return jdbc.sql("""
