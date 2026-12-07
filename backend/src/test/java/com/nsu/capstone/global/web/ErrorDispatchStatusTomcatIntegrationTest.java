@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.catalina.Context;
@@ -34,9 +35,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
+import org.springframework.http.server.PathContainer;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -394,6 +398,18 @@ class ErrorDispatchStatusTomcatIntegrationTest extends EventIntegrationTestBase 
                 .as("ErrorController 빈")
                 .singleElement()
                 .isInstanceOf(BasicErrorController.class);
+        // ErrorController가 아닌 컨트롤러도 메서드·헤더 조건으로 /error 일부를 가져갈 수 있어 MVC 매핑까지 본다
+        List<HandlerMethod> errorHandlers =
+                applicationContext.getBeansOfType(RequestMappingInfoHandlerMapping.class).values().stream()
+                        .flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream())
+                        .filter(entry -> entry.getKey().getPathPatternsCondition().getPatterns().stream()
+                                .anyMatch(pattern -> pattern.matches(PathContainer.parsePath("/error"))))
+                        .map(Map.Entry::getValue)
+                        .toList();
+        assertThat(errorHandlers)
+                .as("/error에 맞는 MVC 처리 메서드")
+                .isNotEmpty()
+                .allSatisfy(handler -> assertThat(handler.getBeanType()).isEqualTo(BasicErrorController.class));
     }
 
     /** 요청 ID가 같은 줄 가운데 WARN 이상인 줄의 "레벨 로거 이름". */
