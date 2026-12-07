@@ -328,7 +328,7 @@ GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/
 | 탈퇴 코드(NSU-167) | 고치지 않는다. 재생 기록은 V24 트리거가 지운다 | |
 | `test/.../global/config/OpenApiDocsIntegrationTest.java` | 새 경로와 생성 응답 칸 | 공유 파일. 고치기 전에 지휘 세션에 알린다 |
 | `test/.../global/requestlimit/UserRequestLimitPropertiesTest.java`·`RedisFixture.java` | `AUDIO_URL` | |
-| `test/resources/lombok-style-files.txt` | 새 운영 파일 6개 | 공유 파일. 머지 직전 한 커밋 |
+| `test/resources/lombok-style-files.txt` | 새 운영 파일 7개 | 공유 파일. 머지 직전 한 커밋 |
 | `test/.../recommendation/result/AudioUrlApiIntegrationTest.java` | 새 파일. P1~P15 | |
 | music 테스트(`AudioUrlsIntegrationTest` 등) | 새 파일. S1~S6. S3·S4는 LocalStack | `S3PrivateObjectStoreIntegrationTest`의 LocalStack 선례 |
 
@@ -632,7 +632,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 ### 머지 직전 할 일
 
 - Flyway 번호: 임시 V24를 그때 `main`의 가장 큰 번호 다음으로 바꾼다.
-- `lombok-style-files.txt`: 새 운영 파일 6개를 한 커밋으로 더한다(공유 파일).
+- `lombok-style-files.txt`: 새 운영 파일 7개를 한 커밋으로 더한다(공유 파일).
 - `OpenApiDocsIntegrationTest`: 고치기 전에 지휘 세션에 알린다(공유 파일).
 - NSU-52(게시판)와 겹치는 곳: 임시 V24, `RequestBudget` 상수, user_request_limit/00 한도 표의 끝 행. 늦게 머지하는 쪽이 번호와 행을 맞춘다.
 - `ErrorCode.java`: 강석윤 님 파일이다. PR 특이사항에 적는다.
