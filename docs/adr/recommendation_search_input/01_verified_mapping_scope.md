@@ -81,7 +81,7 @@
 | `Keyphrase`가 `of()`에서 판정 결과를 담는다 | `MappingGate`의 판정·호출 모양, `Recommendations` |
 | `MappingGate`의 `WARN` 문구 | 화면(`frontend/`): Slack `#dev`로 이성범 님께 요청했다 |
 | 근거 테스트, 실제 `MappingGate` 통합 테스트(새 테스트 클래스) | 기존 통합 테스트의 이름 정리(NSU-87 머지 뒤) |
-| 02 §1.0·§5·§7의 문장, 이 ADR, 00 결정 6의 한 줄 | 02 §2.0·§2.5, recommendation_generation/01, runbook(NSU-87이 고친다) |
+| 02 §1·§1.0·§5·§7·§8.4의 문장, 이 ADR, 00 결정 6의 한 줄 | 02 §2.0·§2.5, recommendation_generation/01, runbook(NSU-87이 고친다) |
 
 ## Context
 
@@ -119,7 +119,7 @@ Optional<SearchQuery> query = mappingGate.admit(keyphrase);   // 검증되지 �
 ### 타입 스케치
 
 ```java
-public final class Keyphrase {                    // 공개 메서드는 그대로
+public final class Keyphrase {                    // 공개 메서드는 그대로. 생성자는 계속 닫아 둔다(문장·버전·판정이 같은 조건에서 함께 나온다)
     private final String text;
     private final int mappingVersion;
     private final boolean mappingVerified;        // of()에서 한 번 판정한 결과
@@ -273,6 +273,7 @@ final class KeyphraseVocabulary {                 // package-private
   - 화면 선택지 API: 범위가 자주 바뀌면 별도 이슈로 낸다.
   - 기존 통합 테스트 두 건의 이름 정리: NSU-87 머지 뒤.
   - runbook 347행 갱신: NSU-87과 NSU-159가 머지된 뒤.
+  - [demo_environment/03](../demo_environment/03_demo_seed.md) 202행 갱신: "범위 값은 12-08 답 뒤"를 이 ADR의 범위와 2026-12-07 사용자 결정(시드 값 유지, 시연은 검색창만)으로 바꾼다. NSU-159 머지 뒤.
 
 ## Reused
 
