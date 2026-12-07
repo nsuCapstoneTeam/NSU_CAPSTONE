@@ -99,7 +99,12 @@ class MusicTable {
                     if (rs.getString("list").equals("ITEM")) {
                         items.add(view(rs));
                     } else {
-                        deletedItems.add(deletedSong(rs));
+                        deletedItems.add(new MusicListView.DeletedSong(
+                                rs.getObject("id", UUID.class),
+                                rs.getString("title"),
+                                MusicListView.DeletedReason.valueOf(rs.getString("deleted_reason")),
+                                MusicView.timestamp(rs.getObject("deleted_at", OffsetDateTime.class)
+                                        .toInstant())));
                     }
                 });
         return new MusicListView(items, deletedItems);
@@ -277,15 +282,6 @@ class MusicTable {
                 MusicView.AudioStatus.valueOf(rs.getString("processing_status")),
                 MusicView.timestamp(
                         rs.getObject("created_at", OffsetDateTime.class).toInstant()));
-    }
-
-    private static MusicListView.DeletedSong deletedSong(ResultSet rs) throws SQLException {
-        return new MusicListView.DeletedSong(
-                rs.getObject("id", UUID.class),
-                rs.getString("title"),
-                MusicListView.DeletedReason.valueOf(rs.getString("deleted_reason")),
-                MusicView.timestamp(
-                        rs.getObject("deleted_at", OffsetDateTime.class).toInstant()));
     }
 
     private LiveUpload liveUpload(ResultSet rs) throws SQLException {
