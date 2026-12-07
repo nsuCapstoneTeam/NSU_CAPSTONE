@@ -34,6 +34,12 @@ class RecommendationAiConfigTest {
     }
 
     @Test
+    void acceptsAPlainHttpRemoteAddressWithoutAServiceToken() {
+        context.withPropertyValues("RECOMMENDATION_AI_BASE_URL=http://ai.example.invalid:8000")
+                .run(started -> assertThat(started).hasSingleBean(AiMusicSearch.class));
+    }
+
+    @Test
     void buildsTheAiClientFromItsOwnSettingsFileAndTheConfiguredAddress() {
         context.withPropertyValues("RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1")
                 .run(started -> {

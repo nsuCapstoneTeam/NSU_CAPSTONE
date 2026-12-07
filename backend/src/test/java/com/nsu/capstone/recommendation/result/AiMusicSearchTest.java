@@ -97,6 +97,17 @@ class AiMusicSearchTest {
                 .satisfies(request -> assertThat(request.upgrade()).isNull());
     }
 
+    @Test
+    void sendsNoAuthorizationHeaderWithoutAServiceToken() {
+        ai.respond(200, ranking(first, second));
+
+        search.search(QUERY, List.of(first, second), limit -> true);
+
+        assertThat(ai.requests())
+                .singleElement()
+                .satisfies(request -> assertThat(request.authorization()).isNull());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {400, 401, 403, 413, 415, 422})
     void reportsARejectedRequestAsUnavailableWithoutResending(int status) {

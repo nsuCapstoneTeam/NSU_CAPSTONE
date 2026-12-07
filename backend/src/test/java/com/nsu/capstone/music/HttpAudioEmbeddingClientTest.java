@@ -164,6 +164,21 @@ class HttpAudioEmbeddingClientTest {
         assertThat(client.notifyActive(REF, PROFILE)).isEqualTo(AudioEmbeddingClient.NotifyOutcome.RETRY_LATER);
     }
 
+    @Test
+    void 토큰이_없으면_세_호출_모두_Authorization_머리글이_없다() {
+        ai.answer(201, "{}");
+        ai.answer(404, "");
+        ai.answer(204, "");
+
+        register();
+        status();
+        client.notifyActive(REF, PROFILE);
+
+        assertThat(ai.requests).hasSize(3).noneSatisfy(request -> assertThat(
+                        request.headers().containsKey("Authorization"))
+                .isTrue());
+    }
+
     private static RegisterObservation setupFault(AttemptResult.SetupAlert label) {
         return new RegisterObservation.SetupFault(label);
     }
