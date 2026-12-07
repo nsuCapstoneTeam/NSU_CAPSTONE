@@ -14,7 +14,7 @@
 로그인한 사용자가 상태를 바꾸는 요청은 계정마다 요청 한도를 받는다. 한도는 기능 묶음마다 따로 둔다.
 
 - 컨트롤러 메서드에 `@UserRequestLimit(RequestBudget.X)`를 단다. 이것이 유일한 사용법이다. 서비스에서 부르는 메서드는 없다.
-- 익명으로 부를 수 없는 `POST`·`PUT`·`PATCH`·`DELETE` 매핑은 모두 이 애너테이션을 달아야 한다. 빠지면 `UserRequestLimitCoverageIntegrationTest`가 실패한다. 외부 비용이 드는 `GET`(외부 계정 작업물 후보)에도 단다.
+- 익명으로 부를 수 없는 `POST`·`PUT`·`PATCH`·`DELETE` 매핑은 모두 이 애너테이션을 달아야 한다. 빠지면 `UserRequestLimitCoverageIntegrationTest`가 실패한다. 외부 비용이 드는 `GET`(외부 계정 작업물 후보)과 기록을 쓰는 `GET`(곡 재생 주소, NSU-87)에도 단다.
 - 세는 곳은 컨트롤러 프록시의 AOP advisor다. Spring Security의 `@PreAuthorize` 검사 바로 다음, 메서드 본문 전이다.
   - 세지 않는 거절: 토큰(`401`), 시연 서버 쓰기(`403`), 역할(`403`), JSON 문법·타입 오류(Spring MVC가 본문을 인자로 바꾸지 못한 `ProblemDetail` `400`: JSON 문법, 필드 타입 변환 실패, 빈 본문. 지원하지 않는 `Content-Type`의 `415`도 같다).
   - 세는 거절: 경로·헤더·본문 형식(`400`), 그 뒤의 `404`·`403`·`409`·`422`·`503`.
@@ -38,6 +38,7 @@
 | `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `RECOMMENDATION` | `POST /api/v1/events/{eventId}/recommendations`(행사 기준 추천 생성, NSU-63) | 5 | 3분마다 1 | 25 | `REJECT` |
 | `INSTANT_RECOMMENDATION` | `POST /api/v1/instant-recommendations`(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | `REJECT` |
+| `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
 
 \* 이 서버가 Redis로 세는 동안 어떤 1시간 구간에서도 넘지 않는 수다. `capacity` + 3600초 ÷ `refill-every`로 계산한다. 서버 메모리로 세는 동안(Redis 장애, 기동 직후 첫 탐침 전, 기한 초과 뒤 10초, 동시 호출 상한 거절)의 예외는 6번에 있다.
 
@@ -56,7 +57,7 @@
   - 본인확인(PR #245)은 `RedisPublicRequestLimitStore`에 계정 단위 메서드를 더해 시작·완료를 서울 정각 1시간 창 10회로 셌다. NSU-177에서 이 장치로 옮겼다.
 - Redis 장애 때의 동작도 갈래가 둘이다.
   - 로그인 전 요청, 외부 계정, 본인확인은 막는다(`503`). 이유는 "어차피 Redis가 필요하다"와 "요청마다 외부 비용이 든다"다(§1.6).
-  - 재생 주소(02 §2.5)와 곡 등록(04)은 서버 메모리 카운터로 넘어가기로 했다. 아직 구현되지 않았다.
+  - 재생 주소(02 §2.5)와 곡 등록(04)은 서버 메모리 카운터로 넘어가기로 했다. 아직 구현되지 않았다. 재생 주소는 2026-12-07 NSU-87이 이 장치의 `AUDIO_URL`(`MEMORY_FALLBACK`)로 세기로 했다([recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D5).
   - 로그인은 한도 없이 통과시킨다.
 - 쓸 수 있는 공용 장치가 이미 있다.
   - Spring Security 7.1의 `@EnableMethodSecurity`(메서드 보안 프록시)
@@ -72,7 +73,7 @@
 - 대상은 "로그인해야 부를 수 있는 `POST`·`PUT`·`PATCH`·`DELETE`"다. 메서드를 지정하지 않은 매핑은 모든 메서드로 보고 쓰기로 센다.
 - 공개 경로(가입, 로그인, 토큰 재발급·로그아웃, OAuth, 외부 계정 콜백, API 문서)는 대상이 아니다. 그 경로는 IP 단위 한도(§1.4·§1.5)를 이미 받는다.
 - 익명 호출 가능 여부는 목록으로 관리하지 않는다. 테스트가 `SecurityConfig`로 만든 `WebInvocationPrivilegeEvaluator`에 URL 규칙을 묻고, 앱의 메서드 보안(`@PreAuthorize`)에도 핸들러를 익명으로 부를 수 있는지 묻는다. 둘 다 허용해야 익명으로 부를 수 있다. 그래서 공개 경로를 바꿔도 테스트를 고치지 않고, URL은 공개인데 `@PreAuthorize`가 로그인을 요구하는 쓰기도 대상에 들어간다(PR #274 리뷰). 식을 익명으로 평가하지 못하면(인자를 쓰는 식 등) 익명 불가로 본다.
-- 읽기(`GET`)는 강제하지 않는다. 요청마다 외부 비용이 드는 `GET`만 단다. 지금은 외부 계정 작업물 후보 하나다(YouTube units).
+- 읽기(`GET`)는 강제하지 않는다. 요청마다 외부 비용이 들거나 기록을 쓰는 `GET`만 단다. 지금은 외부 계정 작업물 후보(YouTube units)와 곡 재생 주소(NSU-87, 재생 기록을 쓰고 원본 주소를 내준다)다.
 - 테스트가 확인하는 것: 익명 불가 쓰기 매핑에 애너테이션이 있다. 애너테이션이 붙은 매핑은 익명으로 부를 수 없다. `POST /api/v1/events`가 대상에 들어 있다(설정이 바뀌어 모두 공개로 판정되는 경우를 막는 하한선).
 - 애너테이션만 있고 advisor가 돌지 않는 경우는 매핑 검사로 잡을 수 없다. 그래서 한도마다 실제 HTTP 요청으로 `429`를 확인하는 테스트를 따로 둔다("원칙을 지키는 테스트").
 
@@ -506,7 +507,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 - 서버를 늘리면 `user-request-limit.server-count`를 바꿔야 한다. 바꾸지 않으면 Redis 장애 때 메모리 한도가 서버 수만큼 커진다.
 - Redis는 단일 노드를 전제로 한다(`config/redis.properties`). 한도 확인 스크립트는 계정 키와 탐침 키를 함께 넘기는데 두 키에 해시 태그가 없다. Redis Cluster로 옮기면 `CROSSSLOT` 오류가 Redis 장애로 처리되어, 외부 계정은 `503`이 되고 나머지 한도는 메모리로 센다. 클러스터로 옮기는 배포 설계가 두 키를 같은 슬롯에 두거나(공통 해시 태그) 탐침 쓰기를 스크립트 밖으로 빼는 방법을 정한다.
 - 표준 multipart 파싱은 지금 꺼져 있다(`spring.servlet.multipart.enabled=false`). 켜면 advisor보다 먼저 본문을 읽는다. 곡 업로드를 만드는 이슈(NSU-89)가 검사 순서를 다시 확인한다.
-- 재생 주소 발급(02 §2.5)은 `GET`이라 커버리지 테스트가 요구하지 않는다. 그 이슈(NSU-87)가 자체 한도를 둘지 이 장치를 쓸지 정한다. 02 §2.5의 메모리 대체와는 서버 수로 나누는 방식이 같다. 이 ADR은 서버마다 최소 1건과 메모리 항목 상한을 더했다.
+- 재생 주소 발급(02 §2.5)은 `GET`이라 커버리지 테스트가 요구하지 않는다. 그 이슈(NSU-87)가 자체 한도를 둘지 이 장치를 쓸지 정한다. 02 §2.5의 메모리 대체와는 서버 수로 나누는 방식이 같다. 이 ADR은 서버마다 최소 1건과 메모리 항목 상한을 더했다. 2026-12-07 NSU-87은 이 장치를 쓰기로 했다(`AUDIO_URL`, [recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D5).
 - 한 경로에 두 한도가 걸리면(곡 등록의 04 자체 한도와 공용 한도) 같은 `code`의 `429`가 차례로 날 수 있다(7번).
 - 계정을 정지해도 남은 토큰이 만료될 때까지 한도 안에서 쓸 수 있다. 계정 상태 검사는 이 ADR의 범위가 아니다(05 §4).
 
