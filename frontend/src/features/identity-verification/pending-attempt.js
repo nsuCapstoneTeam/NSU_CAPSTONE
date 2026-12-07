@@ -25,13 +25,18 @@ export function createPendingAttempt(getStorage, now = () => Date.now()) {
     }
   }
 
-  // 계정의 시도 { id, expiresAt } 저장. 계정을 모르면 저장하지 않는다
-  function save(userId, attempt) {
-    if (!isText(userId) || !isText(attempt?.id)) return;
+  // 시도 { userId, id, expiresAt } 저장. userId는 시도를 시작할 때의 계정이다.
+  // 창을 여는 동안 출입증이 만료돼도 저장할 수 있게, 저장하는 순간의 로그인 상태를 읽지 않는다. 계정을 모르면 저장하지 않는다
+  function save(attempt) {
+    if (!isText(attempt?.userId) || !isText(attempt?.id)) return;
     try {
       storage()?.setItem(
         PENDING_KEY,
-        JSON.stringify({ userId, id: attempt.id, expiresAt: isText(attempt.expiresAt) ? attempt.expiresAt : null }),
+        JSON.stringify({
+          userId: attempt.userId,
+          id: attempt.id,
+          expiresAt: isText(attempt.expiresAt) ? attempt.expiresAt : null,
+        }),
       );
     } catch {
       // 저장하지 못해도 지금 화면의 [다시 확인]은 그대로 쓸 수 있다
@@ -53,7 +58,7 @@ export function createPendingAttempt(getStorage, now = () => Date.now()) {
       clear();
       return null;
     }
-    return { id: value.id, expiresAt };
+    return { userId, id: value.id, expiresAt };
   }
 
   return { save, read, clear };

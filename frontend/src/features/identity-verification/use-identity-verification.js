@@ -55,14 +55,15 @@ export function useIdentityVerification({
   const [busy, setBusy] = useState(enabled ? 'load' : null);
   // notice: { tone: 'ok' | 'error', text }
   const [notice, setNotice] = useState(null);
-  // recheck: 같은 ID로 완료를 다시 부를 수 있는 시도 { id, expiresAt }.
+  // recheck: 같은 ID로 완료를 다시 부를 수 있는 시도 { userId, id, expiresAt }. userId는 시도를 시작한 계정이다.
   // 로그인 시간이 지나 다시 로그인한 뒤에도 이어지도록 계정별로 보관한다 (pending-attempt.js)
   const [recheck, setRecheckState] = useState(() => (enabled ? pending.read(getUserId()) : null));
   const alive = useRef(true);
 
   function setRecheck(next) {
     setRecheckState(next);
-    if (next) pending.save(getUserId(), next);
+    // 저장하는 순간에는 출입증이 만료됐을 수 있어 시도에 붙은 계정을 쓴다
+    if (next) pending.save(next);
     else pending.clear();
   }
 
@@ -133,6 +134,8 @@ export function useIdentityVerification({
 
   // 시작 POST → 창. 창을 다시 열 때는 매번 새 ID를 받는다 (계약 08 §4.2)
   async function begin() {
+    // 시작할 때의 계정을 시도에 붙인다. 창을 여는 동안 출입증이 만료돼도 [다시 확인]을 이 계정에 남긴다
+    const userId = getUserId();
     setBusy('start');
     setNotice(null);
     setRecheck(null);
@@ -170,7 +173,7 @@ export function useIdentityVerification({
       setBusy(null);
       return;
     }
-    await complete({ id: outcome.identityVerificationId, expiresAt: attempt.expiresAt });
+    await complete({ userId, id: outcome.identityVerificationId, expiresAt: attempt.expiresAt });
   }
 
   // 모바일 창에서 돌아온 완료 결과를 화면에 반영. 실패·닫힘이면 지금 상태를 다시 읽는다
@@ -187,7 +190,7 @@ export function useIdentityVerification({
       return;
     }
     // 'verified'면 applyFailure가 이미 상태를 다시 읽는다
-    if (!applyFailure(result.error, 'complete', { id: result.id, expiresAt: null })) {
+    if (!applyFailure(result.error, 'complete', { userId: returnRun.userId, id: result.id, expiresAt: null })) {
       loadStatus({ afterFailure: true, isCurrent });
     }
   });
