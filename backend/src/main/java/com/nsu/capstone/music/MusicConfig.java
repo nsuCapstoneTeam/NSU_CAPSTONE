@@ -65,8 +65,8 @@ class MusicConfig {
     }
 
     @Bean
-    AudioUrls audioUrls(MusicProperties properties) {
-        return new AudioUrls(properties.playback());
+    AudioUrls audioUrls(MusicProperties properties, MusicTable table, Clock clock) {
+        return new AudioUrls(properties.playback(), null, properties.storage().bucket(), table, clock);
     }
 
     @Bean
