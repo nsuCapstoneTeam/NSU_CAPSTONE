@@ -1,0 +1,172 @@
+package com.nsu.capstone.global.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.convert.DurationStyle;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertiesPropertySource;
+import org.springframework.core.env.PropertySourcesPropertyResolver;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/**
+ * 연결 대기 예산(docs/adr/db_timeouts/01 Decision 2·3). 풀만 찬 경우에 요청 하나가 기다리는 합이 앞단 상한보다 짧아야 한다.
+ */
+public class DatabaseConnectionWaitBudgetTest {
+
+    private static final String ADR = "docs/adr/db_timeouts/01_connection_wait_timeout.md";
+
+    // 요청 하나가 DB 연결을 빌리는 횟수의 상한. 빌리는 횟수 시험이 실제 요청으로 확인한다.
+    public static final int SONG_UPLOAD_BORROWS = 4;
+    public static final int REGISTRATION_SUBMIT_BORROWS = 5;
+    public static final int EVENT_RECOMMENDATION_BORROWS = 7;
+    private static final int INSTANT_RECOMMENDATION_BORROWS = 3;
+    /** 쓰기 요청의 시연 쓰기 판정(#372 DemoWriteFilter). 즉시 추천은 허용 경로라 읽지 않는다. */
+    private static final int DEMO_WRITE_CHECK = 1;
+    /** 생성 잠금을 쥔 동안: 행사 추천에서 잠금 앞의 snapshot을 뺀다(ADR Rationale "예산"). */
+    private static final int BORROWS_UNDER_GENERATION_LOCK = EVENT_RECOMMENDATION_BORROWS - 1;
+
+    // 설정 파일과 코드에서 읽을 수 없는 값
+    /** nginx `/api/`의 기본 proxy_read_timeout(runbook demo_deployment N4) */
+    private static final Duration API_FRONT_LIMIT = Duration.ofSeconds(60);
+    /** ResultTable.limitLockWait의 lock_timeout */
+    private static final Duration SAVE_LOCK_WAIT = Duration.ofSeconds(3);
+    /** GenerationLocks.MARGIN_OVER_AI */
+    private static final Duration GENERATION_LOCK_MARGIN = Duration.ofSeconds(30);
+
+    @Test
+    void 커밋한_설정은_연결_대기_예산_여섯_줄을_모두_지킨다() throws IOException {
+        assertThat(budgetViolations(config("database"))).as(ADR).isEmpty();
+    }
+
+    @Test
+    void 연결_대기를_2초로_늘리면_곡_업로드와_등록_정보_제출이_예산을_넘는다() throws IOException {
+        Properties database = config("database");
+        database.setProperty("spring.datasource.hikari.connection-timeout", "2000");
+
+        assertThat(budgetViolations(database))
+                .satisfiesExactly(
+                        upload -> assertThat(upload).contains("곡 업로드", "152000ms"),
+                        registration -> assertThat(registration).contains("등록 정보 제출", "155000ms"));
+    }
+
+    /** 어긴 줄마다 이름과 합을 담은 설명 하나 */
+    private static List<String> budgetViolations(Properties database) throws IOException {
+        Duration connectionWait = millis(database, "spring.datasource.hikari.connection-timeout", "30000");
+        Properties music = config("music");
+        Duration musicWorstResponse = duration(music, "music.parse-slot-wait")
+                .plus(duration(music, "music.write-wait"))
+                .plus(duration(music, "music.transaction-timeout"))
+                .plus(duration(music, "music.storage.api-call-timeout"));
+        Duration musicFrontLimit = (Duration) ReflectionTestUtils.getField(
+                classNamed("com.nsu.capstone.music.MusicProperties"), "FRONT_PROXY_READ_TIMEOUT");
+        Duration aiTotal = duration(config("recommendation-ai"), "recommendation.ai.total-timeout");
+        Duration requestLimitStep =
+                duration(config("user-request-limit"), "user-request-limit.redis-total-timeout");
+        Duration redisStep = duration(config("redis"), "spring.data.redis.timeout");
+
+        List<String> violations = new ArrayList<>();
+        requireShorter(
+                violations,
+                "곡 업로드",
+                connectionWait
+                        .multipliedBy(SONG_UPLOAD_BORROWS + DEMO_WRITE_CHECK)
+                        .plus(musicWorstResponse)
+                        .plus(requestLimitStep),
+                musicFrontLimit);
+        // Redis 두 단계: 요청 한도, 등록부 조회 횟수
+        requireShorter(
+                violations,
+                "등록 정보 제출",
+                connectionWait
+                        .multipliedBy(REGISTRATION_SUBMIT_BORROWS + DEMO_WRITE_CHECK)
+                        .plus(musicWorstResponse)
+                        .plus(requestLimitStep)
+                        .plus(redisStep),
+                musicFrontLimit);
+        // Redis 세 단계: 요청 한도, 생성 잠금 잡기와 놓기
+        requireShorter(
+                violations,
+                "행사 추천",
+                connectionWait
+                        .multipliedBy(EVENT_RECOMMENDATION_BORROWS + DEMO_WRITE_CHECK)
+                        .plus(aiTotal)
+                        .plus(SAVE_LOCK_WAIT)
+                        .plus(requestLimitStep)
+                        .plus(redisStep.multipliedBy(2)),
+                API_FRONT_LIMIT);
+        requireShorter(
+                violations,
+                "즉시 추천",
+                connectionWait
+                        .multipliedBy(INSTANT_RECOMMENDATION_BORROWS)
+                        .plus(aiTotal)
+                        .plus(requestLimitStep),
+                API_FRONT_LIMIT);
+        Duration underLock =
+                connectionWait.multipliedBy(BORROWS_UNDER_GENERATION_LOCK).plus(SAVE_LOCK_WAIT);
+        if (underLock.compareTo(GENERATION_LOCK_MARGIN) > 0) {
+            violations.add("생성 잠금 여유: " + underLock.toMillis() + "ms는 " + GENERATION_LOCK_MARGIN.toMillis()
+                    + "ms 이하여야 한다");
+        }
+        requireShorter(
+                violations,
+                "AI 등록 점유 여유",
+                connectionWait.plus(statementTimeout(database)),
+                duration(config("music-ai-registration"), "music.ai-registration.deadline-margin"));
+        return violations;
+    }
+
+    private static void requireShorter(List<String> violations, String name, Duration sum, Duration limit) {
+        if (sum.compareTo(limit) >= 0) {
+            violations.add(name + ": " + sum.toMillis() + "ms는 " + limit.toMillis() + "ms보다 작아야 한다");
+        }
+    }
+
+    private static Duration statementTimeout(Properties database) {
+        Matcher statement = Pattern.compile("-c statement_timeout=(\\d+m?s)")
+                .matcher(database.getProperty("spring.datasource.hikari.data-source-properties.options", ""));
+        assertThat(statement.find()).as("options의 statement_timeout. %s", ADR).isTrue();
+        return DurationStyle.detectAndParse(statement.group(1));
+    }
+
+    /** 설정이 없으면 Hikari 기본값(ms)이 걸린다. */
+    private static Duration millis(Properties properties, String key, String hikariDefault) {
+        return Duration.ofMillis(Long.parseLong(properties.getProperty(key, hikariDefault)));
+    }
+
+    /** 자리표시자({@code ${NAME:기본값}})는 환경 변수 없이 파일의 기본값으로 푼다. */
+    private static Duration duration(Properties properties, String key) {
+        MutablePropertySources sources = new MutablePropertySources();
+        sources.addLast(new PropertiesPropertySource("file", properties));
+        String value = new PropertySourcesPropertyResolver(sources).getProperty(key);
+        assertThat(value).as(key).isNotNull();
+        return DurationStyle.detectAndParse(value);
+    }
+
+    private static Class<?> classNamed(String name) {
+        try {
+            return Class.forName(name);
+        } catch (ClassNotFoundException exception) {
+            throw new IllegalStateException("클래스를 찾지 못했다: " + name, exception);
+        }
+    }
+
+    private static Properties config(String name) throws IOException {
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(Path.of("src/main/resources/config", name + ".properties"))) {
+            properties.load(reader);
+        }
+        return properties;
+    }
+}
