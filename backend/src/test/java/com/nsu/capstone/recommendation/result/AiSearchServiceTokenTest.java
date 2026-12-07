@@ -29,6 +29,8 @@ import org.springframework.core.env.StandardEnvironment;
 @ExtendWith(OutputCaptureExtension.class)
 class AiSearchServiceTokenTest {
 
+    private static final UUID MUSIC_ID = UUID.fromString("0199a000-0000-7000-8000-000000000002");
+
     private FakeAiServer ai;
 
     @BeforeEach
@@ -89,12 +91,28 @@ class AiSearchServiceTokenTest {
     }
 
     @Test
+    void AI가_resultVersion에_토큰을_되돌려_보내면_그_응답을_받지_않는다(CapturedOutput output) {
+        for (String token : List.of(HEX_TOKEN, BASE64URL_TOKEN)) {
+            ai.reset();
+            ai.respond(200, """
+                    {"resultVersion":"%s","results":[{"musicId":"%s","audioRevision":1,"rank":1,"musicSimilarity":50,
+                    "details":null}]}""".formatted(token, MUSIC_ID));
+
+            Throwable failure = search(token);
+
+            assertThat(failure).isInstanceOf(BusinessException.class);
+            assertThat(Throwables.getStackTrace(failure)).doesNotContain(token);
+        }
+        assertThat(output.getAll()).doesNotContain(HEX_TOKEN, BASE64URL_TOKEN);
+    }
+
+    @Test
     void AI가_다른_주소로_돌려보내도_따라가지_않는다() throws IOException {
         try (FakeAiServer elsewhere = new FakeAiServer()) {
             elsewhere.respond(200, "{}");
             ai.reply(exchange -> {
                 exchange.getResponseHeaders().add("Location", elsewhere.baseUrl() + "/stolen");
-                FakeAiServer.write(exchange, 307, "");
+                FakeAiServer.write(exchange, 302, "");
             });
 
             search(HEX_TOKEN);
@@ -133,6 +151,6 @@ class AiSearchServiceTokenTest {
     }
 
     private static EligibleMusic song() {
-        return new EligibleMusic(UUID.randomUUID(), 1, UUID.randomUUID(), List.of(EligibilityCondition.ACCOUNT_ACTIVE));
+        return new EligibleMusic(MUSIC_ID, 1, UUID.randomUUID(), List.of(EligibilityCondition.ACCOUNT_ACTIVE));
     }
 }

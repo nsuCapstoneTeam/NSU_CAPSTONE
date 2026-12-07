@@ -125,7 +125,7 @@ class AudioEmbeddingServiceTokenTest {
     void AI가_다른_주소로_돌려보내도_따라가지_않는다() {
         try (FakeAudioAi elsewhere = new FakeAudioAi()) {
             for (int call = 0; call < 3; call++) {
-                ai.answer(307, Map.of("Location", elsewhere.baseUrl() + "/stolen"), "");
+                ai.answer(302, Map.of("Location", elsewhere.baseUrl() + "/stolen"), "");
             }
 
             observe(HEX_TOKEN);
