@@ -51,6 +51,8 @@
    - 전체 되돌리기: 위 값에 `SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT=5000`을 함께 넣고 다시 시작한다. 새 연결 준비가 0.5초를 넘어 앱이 시작하지 않거나, 쉬는 연결을 자주 버릴 때다(Rationale "연결 확인 상한"). 연결 대기만 되돌리면 연결 확인 상한은 0.5초로 남아 이 장애가 그대로다.
    - OS 환경 변수가 설정 파일보다 우선한다. 두 환경 변수 이름이 실제 풀(`HikariDataSource`)의 값에 닿는지는 되돌리기 시험이 본다. 배포 뒤에는 컨테이너에 넣은 환경 변수를 확인한다.
    - 되돌린 동안은 지금처럼 예산을 지키지 않는다.
+   - 환경 변수 이름은 위와 똑같이 쓴다. `..._CONNECTION_TIMEOUT`처럼 밑줄을 더하면 다른 속성 이름이 되어 값이 의도대로 걸리지 않는다. 되돌리기 시험은 위 두 이름만 본다.
+   - `0`을 넣지 않는다. Hikari는 `connection-timeout` 0을 무한 대기로 바꾼다.
 
 6. **회귀 시험은 운영 값 그대로 행사 추천을 부른다**(diagnosing-bugs Phase 5).
    - 시험 컨텍스트에서 `connection-timeout`을 덮지 않는다.
@@ -133,7 +135,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 - Redis 여유: Redis를 부르는 단계마다 1초를 더한다. 정상 Redis에서는 ms 단위라 이 값은 여유다(보장 범위는 Decision 2). 곡 업로드 1단계(요청 한도), 등록 정보 제출 2단계(요청 한도, 등록부 조회 횟수), 행사 추천 3단계(요청 한도, 생성 잠금 잡기·놓기), 즉시 추천 1단계(요청 한도)다. 곡 경로의 요청 한도(`MUSIC`)는 Redis 장애 때 메모리로 대신하지만(`MEMORY_FALLBACK`), 그 전에 원장 상한 1초를 기다린다(`MusicController`의 `@UserRequestLimit`, music_upload/04).
 - 앞단 상한: 곡 업로드 두 경로는 nginx `proxy_read_timeout 150s`(runbook N4, `MusicProperties.FRONT_PROXY_READ_TIMEOUT`)다. 그 밖의 `/api/`는 nginx 기본 60초다. 두 location은 아직 설정 전이다(NSU-152).
 - 생성 잠금 여유: 잠금 TTL은 AI 마감 + 여유 30초다(`GenerationLocks.MARGIN_OVER_AI`). 잠금을 쥔 동안의 DB 대기가 30초 안이어야 잠금이 저장 전에 만료되지 않는다. 잠금은 snapshot 다음에 잡고 저장 커밋 뒤에 푼다(recommendation_generation/02 D1). 그래서 시연 쓰기 판정과 snapshot은 빼고 횟수 확인 2번, 후보 수집, 재확인, 저장을 센다. 응답 조립은 잠금을 푼 뒤지만 recommendation_generation/02 D5(서버 협의 014 결정 1.3)가 여유에 넣으므로 함께 센다. 합은 6번이다.
-- AI 등록 점유 여유: `music.ai-registration.deadline-margin` 60초 > `connection-timeout` + 문장 상한 10초다. `MusicConfig`가 시작할 때 실제 풀의 값으로 이미 본다(`AiRegistrationProperties.requireDeadlineMarginCovers`, music_upload/06). 되돌린 30초에서도 40초 < 60초라 시작을 막지 않는다.
+- AI 등록 점유 여유: `music.ai-registration.deadline-margin` 60초 > `connection-timeout` + 문장 상한 10초다. `music.ai-registration.enabled=true`(기본 false)일 때는 `MusicConfig`가 시작할 때 실제 풀의 값으로 이미 본다(`AiRegistrationProperties.requireDeadlineMarginCovers`, music_upload/06). 되돌린 30초에서도 40초 < 60초라 시작을 막지 않는다.
 
 | 경로 | 식(앞단 상한보다 작아야 한다) | 1초 | 2초 | 5초 | 30초 |
 |---|---|---|---|---|---|
@@ -144,7 +146,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 | 생성 잠금 여유 | 6ct + 3 ≤ 30 | 9 | 15 | 33 ✗ | 183 ✗ |
 | AI 등록 점유 여유 | ct + 10 < 60 | 11 | 12 | 15 | 40 |
 
-단위는 초이고, ct는 `connection-timeout`이다. 마지막 항은 Redis 여유다(곡 업로드의 1, 등록 정보 제출의 2, 행사 추천의 가운데 3, 즉시 추천의 1). 행사 추천의 3과 생성 잠금 여유의 3은 저장 잠금 시도 한 번이다. 예산 시험은 여섯 줄을 모두 본다. 여섯째는 시작 검사(`requireDeadlineMarginCovers`)도 실제 풀의 값으로 본다.
+단위는 초이고, ct는 `connection-timeout`이다. 마지막 항은 Redis 여유다(곡 업로드의 1, 등록 정보 제출의 2, 행사 추천의 가운데 3, 즉시 추천의 1). 행사 추천의 3과 생성 잠금 여유의 3은 저장 잠금 시도 한 번이다. 예산 시험은 여섯 줄을 모두 본다. 여섯째는 AI 등록을 켠 환경에서 시작 검사(`requireDeadlineMarginCovers`)도 실제 풀의 값으로 본다.
 
 ### 연결 확인 상한: 0.5초
 
@@ -220,7 +222,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 8. 기존 시험: 전체 시험을 돌려 연결 대기 1초에서 깨지는 시험이 없는지 본다. 일부러 풀을 채우는 시험만 그 시험에서 값을 덮는다(`EventRegistrationTimeoutIntegrationTest` 방식).
    - 여러 스레드로 연결을 함께 쓰는 시험을 먼저 본다: `ExternalAccountCandidatesIntegrationTest`, `ExternalAccountYoutubeDisplayIntegrationTest`, `ExternalAccountConnectViewIntegrationTest`, `OAuthAuthorizationFlowIntegrationTest`, `IdentityVerificationServiceIntegrationTest`, `TrustProfileBatchQueryIntegrationTest`.
    - 풀이 1개인 `ExternalAccountConnectTransactionIntegrationTest`는 다른 스레드가 빈 연결을 바로 얻으므로 시험의 뜻이 그대로다.
-   - 호출자의 기한이 연결 대기보다 먼저 끝나는 것을 재는 시험은 그 시험에서 `connection-timeout`을 30000으로 덮는다. 1초로 두면 Hikari가 1초 뒤 같은 응답을 만들어, 호출자의 기한 처리가 빠져도 통과하기 때문이다. 조건은 "호출자 기한 < 시험의 응답 시간 기준 < 연결 대기"다. 알려진 것은 `RecommendationApiIntegrationTest`의 재확인 시험(재확인 2초, 기준 5초·20초)이다. 구현 때 같은 꼴의 시험을 더 찾는다. 운영 값의 풀 고갈은 새 회귀 시험(Decision 6)이 본다.
+   - 호출자의 기한이 연결 대기보다 먼저 끝나는 것을 재는 시험은 그 시험에서 `connection-timeout`을 30000으로 덮는다. 1초로 두면 Hikari가 1초 뒤 같은 응답을 만들어, 호출자의 기한 처리가 빠져도 통과하기 때문이다. 조건은 "호출자 기한 < 시험의 응답 시간 기준 < 연결 대기"다. 알려진 것은 `RecommendationApiIntegrationTest`의 재확인 시험(재확인 5초, 기준 20초)이다. 구현 때 같은 꼴의 시험을 더 찾는다. 운영 값의 풀 고갈은 새 회귀 시험(Decision 6)이 본다.
    - `RecommendationApiIntegrationTest`는 #370·#371이 고치는 파일이다. 구현 때 두 PR이 열려 있으면 고치기 전에 지휘 세션에 알린다.
 
 ### 바뀌는 문장(열린 PR 파일, 그 PR이 머지된 뒤 고친다)
@@ -321,10 +323,10 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 | 메모리 | 차이 없음 | AI 서버 메모리를 전체 상한이 묶는다 | 묶지 않는다 |
 | 확장성 | (2)는 동시 추천 수만큼 연결이 필요하다 | 서버 수와 함께 정한다(B) | 없다 |
 | 운영 부담 | (1)은 계약 변경이라 사람이 승인해야 한다 | B와 한 이슈에서 관리한다 | 조건을 사람이 기억해야 한다 |
-| 사용자 경험 | (1)은 서버 실패로 사용자가 하루 횟수를 잃는다 | 서버 실패로 횟수를 잃지 않는다 | 같다 |
+| 사용자 경험 | (1)은 서버 실패로 사용자가 하루 횟수를 잃는다 | 저장하지 못한 실패로는 횟수를 잃지 않는다(저장 커밋 뒤 응답 조립의 `500`은 API 02 §1대로 센다) | 같다 |
 | 구현량 | 이번 PR이 커진다 | B의 후속 PR에 항목 하나 | 없다 |
 
-- 권장안이 이기는 관점: 피해 방지(AI 서버 부하는 전체 상한이 묶고, 계정당 되풀이는 이미 요청 한도가 묶는다), 정확성(확정한 계약을 조용히 바꾸지 않는다), 사용자 경험(서버 실패로 횟수를 잃지 않는다).
+- 권장안이 이기는 관점: 피해 방지(AI 서버 부하는 전체 상한이 묶고, 계정당 되풀이는 이미 요청 한도가 묶는다), 정확성(확정한 계약을 조용히 바꾸지 않는다), 사용자 경험(저장하지 못한 실패로 횟수를 잃지 않는다).
 - 권장안이 지는 관점: B가 시작될 때까지 헛된 AI 계산이 남는다(계정당 위 한도 안).
 - 다시 볼 조건: AI 호출에 요금이 생길 때, 행사 추천을 팀 밖에 열 때(B의 조건 1), 요청 한도(`RECOMMENDATION`)를 늘릴 때.
 
@@ -348,6 +350,13 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 - M2(AI를 부른 뒤 저장 실패)는 남는다(C).
 - 예산은 풀만 찬 경우의 것이다(Decision 2 보장 범위). DB·Redis가 느리거나, 공유 Redis 연결을 새로 만들거나, 잠금 경합이 되풀이되는 부분 장애는 단계별 상한이 정하고, 그때 앞단이 앱보다 먼저 `504`를 낼 수 있다.
 - 배포 환경에서 환경 변수로 바꾼 값은 시험이 보지 않는다.
+- 연결 대기 실패 뒤 상태를 정리하지 못하는 기존 경로가 있다. 30초 대기에서는 순간 고갈이 늦게라도 성공해 드러나지 않았고, 1초에서는 더 자주 실패한다. 이 ADR은 운영 코드를 바꾸지 않고 후속 이슈(지휘 세션이 만든다)에서 고친다. 데이터 손실·권한 문제는 아니고, 모두 다시 로그인하거나 다시 보내면 풀린다.
+  - Refresh Token 재발급(`AuthTokenService.refresh`)은 토큰을 꺼내 지운 뒤 사용자를 조회한다. 조회가 연결 대기로 실패하면 `500`이고 다시 로그인해야 한다([API 07](../../api/07_auth_tokens.md)에 적힌 동작). OAuth 결과 교환(`OAuthResultService`)과 외부 계정 연결(`ExternalAccountService`)도 같은 꼴이다.
+  - 아티스트 OAuth 가입(`ArtistOAuthSignupService`, `OAuthSignupPersistenceService`)은 트랜잭션 시작이 실패하면 claim 해제 콜백을 등록하기 전이라 lease가 끝날 때까지(약 29초) `409`다. "완료 통지 없는 예외는 lease 유지"([artist-oauth-signup](../../api/artist-oauth-signup.md))와 같은 동작이다.
+  - AI 음원 등록 실행(`AudioRegistrationRun`)은 `CannotCreateTransactionException`도 실패 횟수에 세어 미룬다. 기본은 꺼져 있다.
+  - 행사 추천이 결과 저장을 커밋한 뒤 응답 조립에서 연결 대기로 실패하면 `500`이고, 결과는 저장되어 하루 횟수에 든다(API 02 §1·§5.2, 이미 계약).
+- 앱 시작 때 Flyway 등이 풀의 둘째 연결을 기다리면 그 준비가 1초를 넘을 때 시작이 실패할 수 있다(추정, 재현하지 않음). 12-11 리허설에서 새 값으로 서버를 시작해 확인한다. 실패하면 Decision 5의 전체 되돌리기로 푼다.
+- 1초 값은 운영 부하에서 잰 연결 대기 분포(`hikaricp.connections.acquire`)로 정하지 않았다. 배포 DB의 `max_connections`와 인스턴스 수도 확인하지 않았다(NSU-175).
 - nginx의 `/api/` location과 곡 업로드 두 location은 아직 없다(NSU-152, runbook N4). 예산은 nginx 기본 60초와 N4의 150초를 전제로 한다.
 
 다시 볼 조건:
