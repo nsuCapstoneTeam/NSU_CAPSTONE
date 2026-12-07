@@ -287,6 +287,23 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    /** 계정마다 30번까지이고 2초에 하나가 찬다. 404로 끝난 요청도 센다(02 §2.5). */
+    @Test
+    void limitsTheRequestsOfOneAccount() throws Exception {
+        for (int request = 1; request <= 30; request++) {
+            audioUrl(partner, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+                    .andExpect(status().isNotFound());
+        }
+
+        String retryAfter = audioUrl(partner, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+                .andExpect(status().isTooManyRequests())
+                .andReturn()
+                .getResponse()
+                .getHeader("Retry-After");
+
+        assertThat(Integer.parseInt(retryAfter)).isBetween(1, 2);
+    }
+
     private static void expectError(ResultActions response, int httpStatus, String code) throws Exception {
         response.andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code));
     }

@@ -73,6 +73,7 @@ class RecommendationController {
     }
 
     @GetMapping("/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url")
+    @UserRequestLimit(RequestBudget.AUDIO_URL)
     public AudioUrlResponse audioUrl(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String eventId,
