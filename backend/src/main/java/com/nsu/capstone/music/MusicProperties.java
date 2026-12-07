@@ -20,7 +20,8 @@ record MusicProperties(
         Duration parseSlotWait,
         int writePermits,
         Registry registry,
-        AiRejection aiRejection) {
+        AiRejection aiRejection,
+        Playback playback) {
 
     /** 앞단 nginx의 곡 업로드 location이 응답을 기다리는 시간. backend/README.md의 proxy_read_timeout과 같은 값이다. */
     static final Duration FRONT_PROXY_READ_TIMEOUT = Duration.ofSeconds(150);
@@ -185,6 +186,9 @@ record MusicProperties(
             }
         }
     }
+
+    /** 재생 주소(ADR recommendation_generation/03 D2·D4) */
+    record Playback(boolean enabled, Duration urlTtl) {}
 
     /** AI가 입력을 거절한 곡의 처리(ADR music_upload/05) */
     record AiRejection(boolean deleteEnabled, Duration period) {

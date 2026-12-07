@@ -15,6 +15,7 @@ record RecommendationResponse(
         String createdAt,
         boolean isEventChanged,
         int excludedCount,
+        boolean isPlaybackEnabled,
         List<Item> recommendations) {
 
     /** Asia/Seoul, 초 단위, 오프셋 +09:00(00 §4). */
@@ -41,12 +42,13 @@ record RecommendationResponse(
 
     record Eligibility(List<EligibilityCondition> passedConditions) {}
 
-    static RecommendationResponse of(RecommendationView view) {
+    static RecommendationResponse of(RecommendationView view, boolean isPlaybackEnabled) {
         return new RecommendationResponse(
                 view.recommendationId(),
                 timestamp(view.createdAt()),
                 view.eventChanged(),
                 view.excludedCount(),
+                isPlaybackEnabled,
                 view.items().stream().map(RecommendationResponse::item).toList());
     }
 

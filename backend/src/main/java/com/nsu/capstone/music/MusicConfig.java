@@ -65,6 +65,11 @@ class MusicConfig {
     }
 
     @Bean
+    AudioUrls audioUrls(MusicProperties properties) {
+        return new AudioUrls(properties.playback());
+    }
+
+    @Bean
     MusicTable musicTable(JdbcClient jdbc) {
         return new MusicTable(jdbc);
     }

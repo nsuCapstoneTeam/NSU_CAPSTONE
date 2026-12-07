@@ -7,6 +7,7 @@ import com.nsu.capstone.event.recommendation.EventSnapshot;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.music.AudioUrls;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
@@ -47,6 +48,7 @@ class Recommendations {
     private final ResultTable results;
     private final RecommendationViews views;
     private final InstantSearchGuard instantSearches;
+    private final AudioUrls audioUrls;
     private final UuidV7Generator ids;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -56,6 +58,11 @@ class Recommendations {
         try (MDC.MDCCloseable tagged = MDC.putCloseable("eventId", eventId.toString())) {
             return createAndShow(eventId, callerId);
         }
+    }
+
+    /** 이 서버가 곡 재생 주소를 발급하는지(02 §2.0). 응답 시점의 서버 상태다. */
+    boolean isPlaybackEnabled() {
+        return audioUrls.isEnabled();
     }
 
     /** 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. */

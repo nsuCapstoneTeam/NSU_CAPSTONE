@@ -66,7 +66,9 @@ class RecommendationController {
             description = "RECOMMENDATION_TIMEOUT",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public RecommendationResponse generate(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
-        return RecommendationResponse.of(recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())));
+        return RecommendationResponse.of(
+                recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())),
+                recommendations.isPlaybackEnabled());
     }
 
     private static UUID eventId(String value) {
