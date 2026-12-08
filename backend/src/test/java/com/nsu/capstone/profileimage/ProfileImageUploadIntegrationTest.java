@@ -120,6 +120,23 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(queuedKeys()).containsExactlyElementsOf(storedKeys());
     }
 
+    @Test
+    void 올리는_사이에_탈퇴가_커밋되면_403이고_새_객체를_지운다() {
+        doAnswer(put -> {
+                    put.callRealMethod();
+                    changeStatus(artist, "WITHDRAWN");
+                    return null;
+                })
+                .when(objectStore)
+                .put(anyString(), any());
+
+        ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(403);
+        assertThat(imageKeys(artist)).isEmpty();
+        assertThat(storedKeys()).isEmpty();
+    }
+
     private void awaitLockWait(String queryPattern) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
         while (jdbcTemplate.queryForObject(

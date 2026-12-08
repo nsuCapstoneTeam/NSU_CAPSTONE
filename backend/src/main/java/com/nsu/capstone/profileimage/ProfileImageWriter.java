@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -48,16 +49,30 @@ class ProfileImageWriter {
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
         store.put(objectKey, image.jpeg());
-        Optional<String> replaced = transaction.execute(status -> {
-            table.limitLockWait();
-            // 커밋까지 계정 행을 잠가, 겹친 탈퇴가 새 행을 본 뒤에 파기하게 한다
-            accounts.requireActive(userId);
-            table.reclaimIntent(objectKey);
-            Optional<String> oldKey = table.save(userId, objectKey, image);
-            oldKey.ifPresent(table::enqueueDeletion);
-            return oldKey;
-        });
-        replaced.ifPresent(this::deleteNow);
+        commit(userId, objectKey, image).ifPresent(this::deleteNow);
+    }
+
+    /** @return 바뀌기 전의 객체 키 */
+    private Optional<String> commit(UUID userId, String objectKey, NormalizedImage image) {
+        AtomicBoolean reachedCommit = new AtomicBoolean();
+        try {
+            return transaction.execute(status -> {
+                table.limitLockWait();
+                // 커밋까지 계정 행을 잠가, 겹친 탈퇴가 새 행을 본 뒤에 파기하게 한다
+                accounts.requireActive(userId);
+                table.reclaimIntent(objectKey);
+                Optional<String> oldKey = table.save(userId, objectKey, image);
+                oldKey.ifPresent(table::enqueueDeletion);
+                reachedCommit.set(true);
+                return oldKey;
+            });
+        } catch (RuntimeException e) {
+            // 커밋 전의 실패는 롤백이 확실하다. 커밋 중의 실패는 결과를 모르므로 객체를 지우지 않는다
+            if (!reachedCommit.get()) {
+                deleteNow(objectKey);
+            }
+            throw e;
+        }
     }
 
     private static byte[] bytes(Part part) {
