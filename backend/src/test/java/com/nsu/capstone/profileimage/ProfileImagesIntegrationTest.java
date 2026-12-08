@@ -1,6 +1,7 @@
 package com.nsu.capstone.profileimage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.StatementCountingConfiguration;
 import com.nsu.capstone.StatementLog;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 다른 모듈이 쓰는 읽기 창구(ADR profile_image/00 R). */
 @Import(StatementCountingConfiguration.class)
@@ -25,6 +27,9 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
 
     @Autowired
     private StatementLog statements;
+
+    @Autowired
+    private TransactionTemplate transaction;
 
     @Test
     void 자기_이미지가_있으면_그_객체의_서명_주소를_준다() {
@@ -62,6 +67,16 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
         assertThat(profileImages.ofArtists(List.of())).isEmpty();
 
         assertThat(statements.count()).isZero();
+    }
+
+    @Test
+    void 트랜잭션_안에서_부르면_실패한다() {
+        assertThatThrownBy(() -> transaction.execute(status -> profileImages.mine(token(artist))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("프로필 이미지 주소는 트랜잭션 밖에서만 만든다");
+        assertThatThrownBy(() -> transaction.execute(status -> profileImages.ofArtists(List.of(artist.getId()))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("프로필 이미지 주소는 트랜잭션 밖에서만 만든다");
     }
 
     private static Jwt token(User user) {
