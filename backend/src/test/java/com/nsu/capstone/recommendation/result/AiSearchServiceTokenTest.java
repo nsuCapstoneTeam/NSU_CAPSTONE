@@ -10,6 +10,10 @@ import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.assertj.core.util.Throwables;
@@ -119,6 +123,26 @@ class AiSearchServiceTokenTest {
 
             assertThat(ai.requests()).isNotEmpty();
             assertThat(elsewhere.requests()).isEmpty();
+        }
+    }
+
+    @Test
+    void JVM_프록시_설정이_있어도_AI_주소로_바로_보낸다() throws IOException {
+        ProxySelector before = ProxySelector.getDefault();
+        try (FakeAiServer proxy = new FakeAiServer()) {
+            proxy.respond(401, "{}");
+            ai.respond(401, "{}");
+            ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress(
+                    InetAddress.getLoopbackAddress(), URI.create(proxy.baseUrl()).getPort())));
+
+            search(HEX_TOKEN);
+
+            assertThat(proxy.requests()).isEmpty();
+            assertThat(ai.requests())
+                    .singleElement()
+                    .satisfies(request -> assertThat(request.authorization()).isEqualTo("Bearer " + HEX_TOKEN));
+        } finally {
+            ProxySelector.setDefault(before);
         }
     }
 

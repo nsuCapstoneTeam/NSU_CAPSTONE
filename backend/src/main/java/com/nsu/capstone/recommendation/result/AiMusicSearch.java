@@ -112,6 +112,8 @@ class AiMusicSearch implements AutoCloseable {
         HttpClient client = HttpClient.newBuilder()
                 // 기본값(HTTP_2)은 http 주소에 Upgrade: h2c를 붙인다. AI 서버는 HTTP/2를 받지 않는다.
                 .version(HttpClient.Version.HTTP_1_1)
+                // JVM 프록시 설정을 AI 호출이 물려받지 않는다. 물려받으면 http 요청의 서비스 토큰이 프록시에 평문으로 간다.
+                .proxy(HttpClient.Builder.NO_PROXY)
                 .connectTimeout(properties.connectTimeout())
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(client);
