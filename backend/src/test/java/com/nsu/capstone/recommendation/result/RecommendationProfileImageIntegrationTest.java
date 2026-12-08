@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -109,6 +110,22 @@ class RecommendationProfileImageIntegrationTest extends EventIntegrationTestBase
                         .value(containsString(key)))
                 .andExpect(
                         jsonPath("$.recommendations[1].artist.profileImageUrl").value(nullValue()));
+    }
+
+    @Test
+    void 즉시_추천도_이미지_주소를_준다() throws Exception {
+        User pictured = eligibleArtist("노을밴드");
+        String key = insertImage(pictured);
+        AI.respond(200, ranking(song(pictured, "첫 곡")));
+
+        mockMvc.perform(post("/api/v1/instant-recommendations")
+                        .header("Authorization", bearer(partner))
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"genres":["POP"],"mood":"ENERGETIC"}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl")
+                        .value(containsString(key)));
     }
 
     private ResultActions generate(String eventId) throws Exception {
