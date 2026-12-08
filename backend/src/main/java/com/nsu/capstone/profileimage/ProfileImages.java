@@ -1,6 +1,7 @@
 package com.nsu.capstone.profileimage;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,7 +22,14 @@ public class ProfileImages {
         return table.keyOf(UUID.fromString(caller.getSubject())).flatMap(signer::sign);
     }
 
+    /** ACTIVE ARTIST의 이미지만 돌려준다. 이미지가 없거나 서명에 실패한 아티스트는 맵에 없다. 조회는 1번이다. */
     public Map<UUID, ProfileImageUrl> ofArtists(Collection<UUID> artistIds) {
-        return Map.of();
+        if (artistIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, ProfileImageUrl> urls = new HashMap<>();
+        table.activeArtistKeys(artistIds)
+                .forEach((artistId, objectKey) -> signer.sign(objectKey).ifPresent(url -> urls.put(artistId, url)));
+        return urls;
     }
 }

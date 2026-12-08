@@ -3,8 +3,10 @@ package com.nsu.capstone.profileimage;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -61,6 +63,15 @@ class ProfileImageTable {
                 .param("userId", userId)
                 .query(String.class)
                 .optional();
+    }
+
+    Map<UUID, String> activeArtistKeys(Collection<UUID> artistIds) {
+        return jdbc.sql("SELECT p.user_id, p.object_key FROM profile_images p JOIN users u ON u.id = p.user_id"
+                        + " WHERE p.user_id IN (:artistIds) AND u.role = 'ARTIST' AND u.status = 'ACTIVE'")
+                .param("artistIds", artistIds)
+                .query((row, index) -> Map.entry(row.getObject("user_id", UUID.class), row.getString("object_key")))
+                .stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     /** @return 바뀌기 전의 객체 키. 처음 올리면 빈 값 */

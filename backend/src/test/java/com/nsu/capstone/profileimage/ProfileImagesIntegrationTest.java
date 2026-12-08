@@ -5,6 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nsu.capstone.StatementCountingConfiguration;
 import com.nsu.capstone.StatementLog;
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -28,6 +34,34 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
         assertThat(profileImages.mine(token(artist)))
                 .hasValueSatisfying(url -> assertThat(url.value()).contains(key).contains("X-Amz-Signature="));
         assertThat(profileImages.mine(token(partner))).isEmpty();
+    }
+
+    @Test
+    void 아티스트_목록은_ACTIVE_ARTIST의_이미지만_문장_하나로_읽는다() {
+        User suspended = newUser(UserRole.ARTIST, "suspended@example.com");
+        User withoutImage = newUser(UserRole.ARTIST, "empty@example.com");
+        insertImage(artist);
+        insertImage(suspended);
+        insertImage(partner);
+        changeStatus(suspended, "SUSPENDED");
+        List<UUID> ids = new ArrayList<>(
+                List.of(artist.getId(), suspended.getId(), partner.getId(), withoutImage.getId()));
+        Stream.generate(UUID::randomUUID).limit(96).forEach(ids::add);
+        statements.clear();
+
+        Map<UUID, ProfileImageUrl> urls = profileImages.ofArtists(ids);
+
+        assertThat(statements.count()).isEqualTo(1);
+        assertThat(urls).containsOnlyKeys(artist.getId());
+    }
+
+    @Test
+    void 아티스트_목록이_비면_DB를_읽지_않는다() {
+        statements.clear();
+
+        assertThat(profileImages.ofArtists(List.of())).isEmpty();
+
+        assertThat(statements.count()).isZero();
     }
 
     private static Jwt token(User user) {
