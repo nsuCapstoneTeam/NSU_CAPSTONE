@@ -2,6 +2,11 @@ package com.nsu.capstone.profileimage;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.web.MultipartParts;
+import jakarta.servlet.http.Part;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +31,31 @@ class ProfileImageWriter {
     private final TransactionTemplate transaction;
     private final ProfileImageStore store;
     private final ProfileImageProperties properties;
+    private final ProfileImageCodec codec;
+
+    /** 의도 기록 → 저장소 PUT → 짧은 트랜잭션 순서다. 저장소에 올린 키는 모두 먼저 DB에 적힌다. */
+    void replace(UUID userId, MultipartParts parts) {
+        NormalizedImage image;
+        try (parts) {
+            image = codec.normalize(bytes(parts.read().getFirst()));
+        }
+        String objectKey = "private/profile-images/" + UUID.randomUUID();
+        table.recordIntent(objectKey, properties.intentGrace());
+        store.put(objectKey, image.jpeg());
+        transaction.executeWithoutResult(status -> {
+            table.limitLockWait();
+            table.reclaimIntent(objectKey);
+            table.save(userId, objectKey, image);
+        });
+    }
+
+    private static byte[] bytes(Part part) {
+        try (InputStream in = part.getInputStream()) {
+            return in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("올린 파일을 읽지 못했다", e);
+        }
+    }
 
     /** 계정 상태는 보지 않는다. 이미지가 없어도 성공이다. */
     void remove(UUID userId) {

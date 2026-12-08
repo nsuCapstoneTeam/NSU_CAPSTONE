@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 
@@ -15,6 +16,16 @@ class S3ProfileImageStore implements ProfileImageStore, AutoCloseable {
 
     private final S3Client s3;
     private final String bucket;
+
+    @Override
+    public void put(String objectKey, byte[] jpeg) {
+        s3.putObject(
+                request -> request.bucket(bucket)
+                        .key(objectKey)
+                        .contentType("image/jpeg")
+                        .cacheControl("private, no-cache"),
+                RequestBody.fromBytes(jpeg));
+    }
 
     @Override
     public Set<String> deleteAll(Collection<String> objectKeys) {

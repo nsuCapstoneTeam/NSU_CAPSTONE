@@ -27,6 +27,36 @@ class ProfileImageTable {
                 .optional();
     }
 
+    /** 올리기 전에 새 키를 대기열에 적는다. 올린 뒤 멈춰도 유예 시간 뒤에 정리 작업이 지운다. */
+    void recordIntent(String objectKey, Duration grace) {
+        jdbc.sql("INSERT INTO profile_image_deletions (object_key, due_at)"
+                        + " VALUES (:objectKey, now() + make_interval(secs => :graceSeconds))")
+                .param("objectKey", objectKey)
+                .param("graceSeconds", grace.toSeconds())
+                .update();
+    }
+
+    /** 올린 키를 대기열에서 뺀다. */
+    void reclaimIntent(String objectKey) {
+        jdbc.sql("DELETE FROM profile_image_deletions WHERE object_key = :objectKey")
+                .param("objectKey", objectKey)
+                .update();
+    }
+
+    void save(UUID userId, String objectKey, NormalizedImage image) {
+        jdbc.sql("INSERT INTO profile_images (user_id, object_key, width, height, byte_size, updated_at)"
+                        + " VALUES (:userId, :objectKey, :width, :height, :byteSize, now())"
+                        + " ON CONFLICT (user_id) DO UPDATE SET object_key = excluded.object_key,"
+                        + " width = excluded.width, height = excluded.height, byte_size = excluded.byte_size,"
+                        + " updated_at = excluded.updated_at")
+                .param("userId", userId)
+                .param("objectKey", objectKey)
+                .param("width", image.width())
+                .param("height", image.height())
+                .param("byteSize", image.jpeg().length)
+                .update();
+    }
+
     /** 객체를 지웠다고 적는다. 늦게 도착한 업로드가 되살렸을 수 있어 유예 시간 뒤에 한 번 더 지운다. */
     void markDeleted(String objectKey, Duration grace) {
         jdbc.sql("UPDATE profile_image_deletions SET deleted_at = now(),"
