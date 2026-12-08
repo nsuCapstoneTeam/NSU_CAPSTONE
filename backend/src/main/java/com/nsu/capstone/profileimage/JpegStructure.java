@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * 디코더를 부르기 전에 JPEG의 마커만 훑는다. JDK 디코더는 잘린 파일도 경고만 남기고 읽으므로 EOI를 직접 확인한다.
  *
- * @param complete 첫 EOI까지 있다. EOI 뒤에 붙은 데이터(모션 포토 등)는 보지 않는다
+ * @param complete 예약 마커 없이 첫 EOI까지 있다. EOI 뒤에 붙은 데이터(모션 포토 등)는 보지 않는다
  * @param components 색 성분 수. 4면 CMYK·YCCK다
  * @param scans SOS 마커 수. 디코딩 시간이 이 수에 비례한다
  * @param orientation EXIF 방향(1~8). 없거나 읽을 수 없으면 1
@@ -35,6 +35,10 @@ record JpegStructure(boolean complete, int components, int scans, int orientatio
             position += 2;
             if (code == END_OF_IMAGE) {
                 return new JpegStructure(true, components, scans, orientation);
+            }
+            // 디코더는 예약 마커를 버리고 계속 읽는데, 여기서 길이만큼 건너뛰면 그 안의 scan을 놓친다
+            if (code >= 0x02 && code <= 0xBF) {
+                break;
             }
             if (code == START_OF_SCAN) {
                 scans++;

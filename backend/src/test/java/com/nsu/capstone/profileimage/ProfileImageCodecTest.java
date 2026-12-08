@@ -218,6 +218,54 @@ class ProfileImageCodecTest {
         assertThat(decodes).hasValue(0);
     }
 
+    /**
+     * 디코더는 restart를 기다리다 만난 예약 마커를 버리고 계속 읽는다. 마커 검사가 그 뒤를 길이만큼 건너뛰면 그 안의 scan을
+     * 세지 못한다.
+     */
+    @Test
+    void 예약_마커_뒤에_scan을_숨긴_JPEG는_디코더를_부르지_않고_거절한다() {
+        AtomicInteger decodes = new AtomicInteger();
+        ProfileImageCodec observed = new ProfileImageCodec() {
+            @Override
+            BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+                decodes.incrementAndGet();
+                return super.decodePixels(reader, param);
+            }
+        };
+
+        assertThatThrownBy(() -> observed.normalize(jpegHidingScans(60)))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
+        assertThat(decodes).hasValue(0);
+    }
+
+    /** restart 간격 1인 scan 뒤에 FF 02(길이 65535로 읽힌다)를 두고 그 안에 scan을 넣는다. */
+    private static byte[] jpegHidingScans(int hidden) {
+        byte[] jpeg = progressiveJpeg(64, 64, 10);
+        int lastScan = 0;
+        for (int i = 0; i < jpeg.length - 1; i++) {
+            if ((jpeg[i] & 0xFF) == 0xFF && (jpeg[i + 1] & 0xFF) == 0xDA) {
+                lastScan = i;
+            }
+        }
+        byte[] scan = Arrays.copyOfRange(jpeg, lastScan, jpeg.length - 2);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        bytes.write(jpeg, 0, jpeg.length - 2);
+        bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xDD, 0, 4, 0, 1});
+        bytes.writeBytes(scan);
+        bytes.writeBytes(new byte[] {(byte) 0xFF, 0x02});
+        int skippedFrom = bytes.size();
+        bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xDD, 0, 4, 0, 0});
+        for (int i = 0; i < hidden; i++) {
+            bytes.writeBytes(scan);
+        }
+        bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD9});
+        bytes.writeBytes(new byte[Math.max(0, skippedFrom + 0xFFFF - bytes.size())]);
+        bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD9});
+        return bytes.toByteArray();
+    }
+
     /** 휴대폰의 모션 포토처럼 EOI 뒤에 붙은 데이터의 바이트는 scan으로 세지 않는다. */
     @Test
     void EOI_뒤의_데이터는_scan으로_세지_않는다() {
