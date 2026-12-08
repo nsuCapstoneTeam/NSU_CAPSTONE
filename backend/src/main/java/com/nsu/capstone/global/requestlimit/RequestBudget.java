@@ -15,6 +15,7 @@ public enum RequestBudget {
     PROFILE(OutagePolicy.MEMORY_FALLBACK),
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
     COMMENT(OutagePolicy.MEMORY_FALLBACK),
+    BOARD_POST(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
     MUSIC(OutagePolicy.MEMORY_FALLBACK),
     IDENTITY_VERIFICATION(OutagePolicy.REJECT),

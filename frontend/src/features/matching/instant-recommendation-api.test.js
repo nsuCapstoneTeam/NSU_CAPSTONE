@@ -13,11 +13,12 @@ import {
 } from './instant-recommendation-api.js';
 import { EMPTY_SELECTION, toggleChoice } from './music-conditions.js';
 
+// 시연 범위 안의 선택지(NOT_READY 밖)
 const SELECTION = [
-  ['eventType', 'UNIVERSITY_FESTIVAL'],
-  ['genres', 'ROCK'],
-  ['genres', 'POP'],
-  ['mood', 'ENERGETIC'],
+  ['eventType', 'WEDDING'],
+  ['genres', 'JAZZ'],
+  ['genres', 'CLASSICAL'],
+  ['mood', 'CALM'],
 ].reduce((sel, [key, code]) => toggleChoice(sel, key, code), EMPTY_SELECTION);
 
 // 정해 둔 응답을 차례로 돌려주고, 받은 요청을 기록하는 가짜 fetch
@@ -69,7 +70,7 @@ describe('요청 (계약 02 §8.1·§8.2)', () => {
     assert.equal(calls[0].method, 'POST');
     assert.equal(calls[0].headers.Authorization, 'Bearer t');
     assert.equal(calls[0].headers['Content-Type'], 'application/json');
-    assert.deepEqual(calls[0].body, { eventType: 'UNIVERSITY_FESTIVAL', genres: ['POP', 'ROCK'], mood: 'ENERGETIC' });
+    assert.deepEqual(calls[0].body, { eventType: 'WEDDING', genres: ['JAZZ', 'CLASSICAL'], mood: 'CALM' });
   });
 
   it('결과를 rank 오름차순으로 돌려준다', async () => {

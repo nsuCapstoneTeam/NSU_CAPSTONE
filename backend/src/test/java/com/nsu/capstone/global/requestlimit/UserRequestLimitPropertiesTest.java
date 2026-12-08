@@ -65,6 +65,9 @@ class UserRequestLimitPropertiesTest {
                                     RequestBudget.COMMENT,
                                     new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
                             Map.entry(
+                                    RequestBudget.BOARD_POST,
+                                    new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(2))),
+                            Map.entry(
                                     RequestBudget.EXTERNAL_ACCOUNT,
                                     new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20))),
                             Map.entry(

@@ -11,11 +11,13 @@ import {
   GENRE_MAX,
   NOTES_MAX,
   VISIBILITIES,
+  eventNotReadyChoices,
   endDateFor,
   endsNextDay,
   eventProblems,
   spanMinutes,
 } from '../organizer-events.js';
+import { MOOD_CODES, NOT_READY_NOTE, TEMPO_CODES, VOCAL_CODES } from '../../matching/music-conditions.js';
 import PlaceField from './place-field.jsx';
 import StagePlanField from './stage-plan-field.jsx';
 import './event-form.css';
@@ -47,6 +49,13 @@ const monthDay = (date) => {
 };
 
 // 라벨 옆 필수 표시 (화면낭독기는 입력칸의 required로 '필수'를 읽으므로 *는 숨김)
+// 음악 조건 세 축 (축마다 하나만, 다시 누르면 해제). 즉시 추천과 같은 코드·이름 (ADR recommendation_search_input/00 결정 3)
+const MUSIC_AXES = [
+  ['mood', '분위기', MOOD_CODES],
+  ['tempo', '템포', TEMPO_CODES],
+  ['vocal', '보컬', VOCAL_CODES],
+];
+
 function Req() {
   return (
     <span className="event-required" aria-hidden="true">
@@ -82,6 +91,8 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
     setForm((prev) => ({ ...prev, details: { ...prev.details, [key]: value } }));
   const overnight = Boolean(form.startTime && form.endTime) && endsNextDay(form.startTime, form.endTime);
   const genreFull = form.genres.length >= GENRE_MAX;
+  // AI 검증 범위 밖("준비 중")으로 고른 값 (저장은 되지만 이 행사로는 지금 추천을 받을 수 없음, NSU-159)
+  const notReadyNames = eventNotReadyChoices(form);
   // 비워 둘 시간의 길이와 공연 시간 (비우면 시간 전체)
   const span = spanMinutes(form.startTime, form.endTime);
   const minutes = Number(form.performanceMinutes) > 0 ? Number(form.performanceMinutes) : span;
@@ -390,6 +401,47 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
             })}
           </div>
         </fieldset>
+        {/* 음악 조건: 선택. 추천 검색 문구의 재료 (03 §3.3, 서버 협의 016) */}
+        <fieldset className="event-music">
+          <legend>
+            음악 조건 <small>선택이에요. 축마다 하나만 고르고, 다시 누르면 해제돼요</small>
+          </legend>
+          {MUSIC_AXES.map(([key, label, options]) => (
+            <div
+              key={key}
+              className="event-music-row"
+              role="group"
+              aria-labelledby={`event-music-${key}`}
+            >
+              <span id={`event-music-${key}`}>{label}</span>
+              <div className="event-chip-row">
+                {options.map(([code, name]) => (
+                  <label
+                    key={code}
+                    className="event-chip"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form[key] === code}
+                      onChange={() => update(key, form[key] === code ? null : code)}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+          <small className="event-music-help">보컬은 곡에 들리는 목소리예요. 아티스트의 성별을 고르는 칸이 아니에요.</small>
+        </fieldset>
+        {notReadyNames.length > 0 && (
+          <p
+            className="event-not-ready"
+            role="status"
+          >
+            준비 중인 조건({notReadyNames.join(', ')})을 고른 행사는 지금 추천을 받을 수 없어요. 행사 저장은 그대로
+            돼요. {NOT_READY_NOTE}
+          </p>
+        )}
       </fieldset>
 
       {/* 3. 예산 */}
@@ -436,7 +488,7 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
       {/* 4. 행사 설명: 추천에 사용 */}
       <fieldset className="event-section">
         <legend>
-          행사 설명 <small>AI가 읽고 어울리는 곡을 찾아요</small>
+          행사 설명 <small>아티스트에게 보여 줘요. 추천 검색에는 쓰지 않아요</small>
         </legend>
         <label>
           <span>
@@ -453,7 +505,9 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
             aria-invalid={invalid('description')}
             aria-describedby="event-description-help"
           />
-          <small id="event-description-help">행사 분위기, 관객층, 원하는 음악을 적어 주세요.</small>
+          <small id="event-description-help">
+            행사 분위기와 관객층을 적어 주세요. 추천은 행사 종류, 장르, 음악 조건으로 찾아요.
+          </small>
         </label>
       </fieldset>
 
