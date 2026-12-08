@@ -29,3 +29,21 @@ CREATE TABLE profile_image_deletions (
 );
 
 CREATE INDEX ix_profile_image_deletions_due_at ON profile_image_deletions (due_at);
+
+-- 탈퇴(D9): 같은 트랜잭션에서 행을 지우고 키를 대기열에 넣는다
+CREATE FUNCTION profile_images_erase_on_withdrawal() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    WITH erased AS (DELETE FROM profile_images WHERE user_id = NEW.id RETURNING object_key)
+    INSERT INTO profile_image_deletions (object_key, due_at)
+    SELECT object_key, now() FROM erased
+    ON CONFLICT (object_key) DO NOTHING;
+    RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_users_erase_profile_image_on_withdrawal
+    AFTER UPDATE OF status ON users
+    FOR EACH ROW
+    WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
+    EXECUTE FUNCTION profile_images_erase_on_withdrawal();
