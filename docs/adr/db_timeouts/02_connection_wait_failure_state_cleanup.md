@@ -42,7 +42,8 @@
    - 연결 대기가 아닌 시작 실패는 지금처럼 `BACKOFF`다.
    - 연결 대기 판별은 NSU-226 설계(2026-12-08 지휘 세션 전달 기준)가 공용 `ConnectionWaitFailure.isCauseOf`(`global.exception`)로 옮기고, 이 helper도 그것을 쓰게 바꾼다. 이 ADR은 새 판별을 만들지 않는다. 어느 PR이 먼저 머지돼도 이 결정의 호출은 바뀌지 않는다.
    - NSU-226이 연결 대기 실패의 오류 코드를 통일하면 이 호출의 오류 코드도 그것을 따른다. `NOT_COUNTED`는 `BusinessException`이면 되므로 코드와 상관없다.
-   - `NOT_COUNTED`로 정한 해제가 DB 연결 대기로 실패해도 그 결정을 바꾸지 않는다. 대상은 `AudioRegistrationRun.postpone`의 `NOT_COUNTED` 갈래이고, `NOT_COUNTED` 해제는 모두 이 갈래를 지난다.
+   - 전이 밖의 DB 문장(시도 중의 `holdBusy`·`clearBusy`·`rememberProfile`·`restoreBusy` 등)이 연결 대기로 실패해 `process()`의 catch까지 올라오면, 그 catch도 `BACKOFF` 대신 아래 해제(재시도 포함)로 보낸다. 작업 스레드의 시도에서 연결 대기 실패는 어디서 났든 세지 않는다는 규칙을 이 catch 한 곳이 맡는다. 연결 대기가 아닌 예외는 지금처럼 `BACKOFF`다. 각자 안에서 잡아 `BACKOFF`로 정하는 곳(게이트 `UNKNOWN`, 판정 기록 실패, 입력 거절 창구의 예외)은 그대로다(Excluded). 해제는 `lease_token` 조건이라, 커밋 뒤 단계의 연결 대기가 이 catch에 와도 이미 풀린 점유를 다시 바꾸지 않는다. (2026-12-09 review-pass 지적 반영. 처음 설계는 전이 트랜잭션만 다뤘다.)
+   - `NOT_COUNTED`로 정한 해제가 DB 연결 대기로 실패해도 그 결정을 바꾸지 않는다. 점유를 푸는 호출(`AudioRegistrationTable.release`)은 모두 한 메서드(`AudioRegistrationRun`의 해제 메서드)를 지난다. `postpone`의 `NOT_COUNTED` 갈래, 위 `process()` catch, 입력 거절 창구 커밋 뒤의 해제, `ACTIVE_CONFLICT`의 해제가 대상이다. 입력 거절 뒤의 운영 알림(`alerts.inputRejected`)은 해제 결과와 상관없이 부른다.
      1. 해제(`AudioRegistrationTable.release`)가 연결 대기로 실패하면 1초 쉬고 같은 `lease_token`으로 다시 부른다. 해제 문장은 `lease_token`이 같을 때만 행을 바꾸므로 여러 번 불러도 결과가 같다.
      2. 첫 실패부터 `backoff.base`(기본 1분)가 지날 때까지 되풀이한다. 그 안에 풀리면 `attempts`는 그대로이고 결과 로그는 지금처럼 `result=RELEASED`다.
      3. 그래도 실패하면 예외를 던지지 않고 점유를 lease 만료(10분)에 맡긴다. `attempts`는 그대로이고, warn 로그 `result=RELEASE_PENDING`을 남긴다. `process()`의 catch가 `BACKOFF`로 세는 길로 가지 않는다.
@@ -169,7 +170,7 @@
 
 | 관점 | 가. 전이 트랜잭션을 helper로 감싼다(선택) | 나. `AudioRegistrationRun.apply`에서 감싼다 | 다. 시작 실패(`CannotCreateTransactionException`) 전체를 세지 않는다 | 라. 세되 간격만 짧게 한다 |
 |---|---|---|---|---|
-| 정확성 | 전이 트랜잭션의 연결 대기만 바꾼다. 커밋 뒤 통지(`ActiveNotifier`)와 실패 알림은 그대로다 | 람다 전체(전이, 커밋 뒤 통지·알림)가 대상이다. 커밋 뒤에 난 연결 대기도 "적용하지 못함"으로 기록한다 | 원인을 모르는 시작 실패(연결 설정 실패 등)도 세지 않는다 | 가와 같은 대상이지만 새 연기 종류(`DeferKind`)가 필요하다 |
+| 정확성 | 전이 트랜잭션의 연결 대기만 바꾼다(전이 밖 문장의 연결 대기는 `process()` catch가 같은 규칙으로 받는다, Decision 3). 커밋 뒤 통지(`ActiveNotifier`)와 실패 알림은 그대로다 | 람다 전체(전이, 커밋 뒤 통지·알림)가 대상이다. 커밋 뒤에 난 연결 대기도 "적용하지 못함"으로 기록한다 | 연결은 얻었지만 트랜잭션 시작 단계가 실패한 경우도 세지 않는다. DB 접속 불가·인증 실패 같은 연결 생성 실패는 Hikari가 대기 상한 뒤 같은 `SQLTransientConnectionException`으로 던지므로 가에서도 세지 않는다. 그때는 점유 문장부터 실패해 AI를 부르지 않는다 | 가와 같은 대상이지만 새 연기 종류(`DeferKind`)가 필요하다 |
 | 보안 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
 | 성능(응답 시간, 외부 호출 대기, 스레드·연결 점유, 재시도 비용) | 풀이 계속 차 있으면 점유부터 실패해 AI를 부르지 않는다. 점유는 되고 전이만 되풀이 실패하면 tick(10초)마다 AI 확인 호출(GET 또는 같은 PUT의 `200`)이 간다. 쓰기 허가·잠금 대기 초과와 같은 조건이다 | 가와 같다 | 원인이 이어지는 시작 실패에서도 10초마다 같은 곡을 다시 점유하고 AI를 부른다 | 간격만큼 호출이 준다 |
 | 메모리 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
@@ -243,8 +244,10 @@
 11. A1 회귀: `ACTIVE` 전이의 트랜잭션 시작에서 연결 대기가 끝나면 `attempts`가 그대로이고, `lease_token`이 비고, `next_attempt_at ≤ now()`다. 연결 대기가 아닌 시작 실패는 `attempts`가 1 늘고 backoff 시각이다.
 11a. A1 해제 재시도: `ACTIVE` 전이가 연결 대기로 실패하고 첫 해제도 연결 대기로 실패한 뒤 풀이 돌아오면, `attempts`가 그대로이고 `lease_token`이 비고 `next_attempt_at ≤ now()`다. `max-in-flight=1`에서 다음 tick에 다른 대기 곡을 점유할 수 있다.
 11b. A1 해제 포기: 해제가 `backoff.base` 동안 계속 연결 대기로 실패하면 예외 없이 끝나고, `attempts`와 `lease_token`이 그대로이며 `result=RELEASE_PENDING` warn 로그가 남는다. `backOff`는 불리지 않는다. 연결 대기가 아닌 해제 실패는 지금처럼 `backOff`를 부른다. 시험은 `backoff.base`를 짧게 주고, 해제 실패는 `@MockitoSpyBean`으로 만든다.
+11c. A1 전이 밖: 시도 중 전이 밖의 DB 문장(예: `rememberProfile`)이 연결 대기로 실패하면 `attempts`가 그대로이고 점유가 풀린다(`next_attempt_at ≤ now()`). 연결 대기가 아닌 예외는 지금처럼 `attempts`가 1 는다.
+11d. A1 입력 거절 해제: 창구 커밋 뒤 해제가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 점유가 풀리고 `alerts.inputRejected`가 한 번 불린다.
 12. 기존 시험은 같은 이유로 통과해야 한다. `consume`만 stub한 단위 시험은 `find`가 비어 다른 이유로 `400`·`401`이 날 수 있다. 그런 시험은 `find`를 함께 stub하고, 오류 코드와 호출 순서로 이유를 확인한다.
-13. 구현 전에 1·5·9·11·11a가 `main`에서 실패하는 것을 먼저 본다.
+13. 구현 전에 1·5·9·11·11a가 `main`에서 실패하는 것을 먼저 본다(11c·11d는 고치기 전 코드에서 실패하는 것을 먼저 본다).
 
 ### 바뀌는 문장(이 PR의 문서)
 
@@ -283,7 +286,8 @@
 - 꺼낸 뒤 단계(새 Refresh Token 저장, Access Token 발급, OAuth 로그인의 Refresh Token 저장)가 실패하면 지금처럼 다시 로그인하거나 OAuth를 처음부터 한다(API 07 §6).
 - 응답은 지금처럼 `500`이다. 클라이언트는 응답만으로 다시 보내도 되는지 알 수 없다. NSU-226이 `503` + `Retry-After`로 바꾼다.
 - AI 등록에서 해제가 `backoff.base`(기본 1분) 넘게 연결 대기로 실패하면 점유는 lease(10분)가 끝난 뒤 풀린다(횟수 그대로). `max-in-flight=1`이면 그동안 다른 곡도 점유되지 않는다. 풀이 1분 넘게 차 있으면 점유 문장도 실패하므로 그 시간의 대부분은 어차피 점유할 수 없다.
-- 외부 계정 연결, 행사 추천 응답 조립, 판정 기록 실패 뒤의 `BACKOFF`, 입력 거절 창구의 예외는 그대로다(Excluded).
+- 외부 계정 연결, 행사 추천 응답 조립, 판정 기록 실패 뒤의 `BACKOFF`, 게이트 `UNKNOWN`의 `BACKOFF`, 입력 거절 창구의 예외는 그대로다(Excluded). 이 셋은 연결 대기여도 각자 안에서 `BACKOFF`로 정한다.
+- DB 접속 불가·인증 실패도 Hikari가 연결 대기 실패와 같은 예외로 알려 세지 않는다. 그동안은 점유 문장부터 실패해 AI를 부르지 않는다.
 
 다시 볼 조건:
 
