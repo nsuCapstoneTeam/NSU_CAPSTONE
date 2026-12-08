@@ -247,7 +247,7 @@
 10. R3 단위: `CannotCreateTransactionException`과 하위 타입이면 자기 소유자로 `release`를 한 번 부르고 원래 예외를 던진다. `release`가 실패해도 원래 예외를 던진다. 다른 예외는 해제하지 않는다(기존 `uncertainTransactionExceptionDoesNotImmediatelyReleaseClaim`이 고치지 않고 통과한다).
 11. A1 회귀: `ACTIVE` 전이의 트랜잭션 시작에서 연결 대기가 끝나면 `attempts`가 그대로이고, `lease_token`이 비고, `next_attempt_at ≤ now()`다. 연결 대기가 아닌 시작 실패는 `attempts`가 1 늘고 backoff 시각이다.
 11a. A1 해제 재시도: `ACTIVE` 전이가 연결 대기로 실패하고 첫 해제도 연결 대기로 실패한 뒤 풀이 돌아오면, `attempts`가 그대로이고 `lease_token`이 비고 `next_attempt_at ≤ now()`다. `max-in-flight=1`에서 다음 tick에 다른 대기 곡을 점유할 수 있다.
-11b. A1 해제 포기: 해제가 `backoff.base` 동안 계속 연결 대기로 실패하면 예외 없이 끝나고, `attempts`와 `lease_token`이 그대로이며 `result=RELEASE_PENDING` warn 로그가 남는다. `backOff`는 불리지 않는다. 연결 대기가 아닌 해제 실패는 지금처럼 `backOff`를 부른다. 시험은 `backoff.base`를 짧게 주고, 해제 실패는 `@MockitoSpyBean`으로 만든다.
+11b. A1 해제 포기: 해제가 `backoff.base` 동안 계속 연결 대기로 실패하면 예외 없이 끝나고, `attempts`와 `lease_token`이 그대로이며 `result=RELEASE_PENDING` warn 로그가 남는다. `backOff`는 불리지 않는다. 연결 대기가 아닌 해제 실패는 지금처럼 `backOff`를 부른다. 시험은 `backoff.base`를 짧게 주고, 해제 실패는 Mockito spy로 만든다.
 11c. A1 전이 밖: 시도 중 전이 밖의 DB 문장(예: `rememberProfile`)이 연결 대기로 실패하면 `attempts`가 그대로이고 점유가 풀린다(`next_attempt_at ≤ now()`). 연결 대기가 아닌 예외는 지금처럼 `attempts`가 1 는다.
 11d. A1 입력 거절 해제: 창구 커밋 뒤 해제가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 점유가 풀리고 `alerts.inputRejected`가 한 번 불린다.
 11e. A1 `BACKOFF` 쓰기: `BACKOFF`로 정한 시도의 `backOff`가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 `attempts`가 정확히 1 늘고 `next_attempt_at`이 정한 간격(`Retry-After` 포함)을 따른다. 해제로 바뀌지 않는다.
