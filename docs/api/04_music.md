@@ -2,14 +2,14 @@
 
 ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡이면 등록 정보를 내 "등록정보 일치"를 받는 API다.
 
-- 구현 이슈: NSU-89 (새 곡 업로드, 형식·크기·길이 검사, 권리 서류 검증, 저작권 등록 정보), NSU-103 (원본·권리 서류 교체·삭제·S3 정리), NSU-104 (권리 신고 대응: 수령인 공지·즉시 중단·양쪽 통보·재개·반복 침해 계정 정지), NSU-105 (실명 본인확인), NSU-205 (AI가 거절한 곡의 자동 삭제와 같은 파일 재업로드 차단)
+- 구현 이슈: NSU-89 (새 곡 업로드, 형식·크기·길이 검사, 권리 서류 검증, 저작권 등록 정보), NSU-103 (원본·권리 서류 교체·삭제·S3 정리), NSU-104 (권리 신고 대응: 수령인 공지·즉시 중단·양쪽 통보·재개·반복 침해 계정 정지), NSU-105 (실명 본인확인), NSU-205 (AI가 거절한 곡의 자동 삭제와 같은 파일 재업로드 차단), NSU-207 (내 곡 목록과 AI 거절로 지운 곡 표시)
 - 요구사항: SSOT v1.17(2026-11-05 승인. 문서 전체 최종 승인 리비전은 표현 정정 v1.17.1) `AI-030`~`AI-034`, `AI-038`, `RIGHTS-014`~`026`·`RIGHTS-161`, `ADMIN-095`·`096`, `STORAGE-101`~`103`, `SEC-118`
-- 결정 기록: [music_upload/00 업로드 검사](../adr/music_upload/00_music_upload_validation.md), [music_upload/01 곡 권리 검증](../adr/music_upload/01_music_rights_verification.md), [music_upload/02 곡 권리 서류](../adr/music_upload/02_music_rights_documents.md), [music_upload/04 구현 구조](../adr/music_upload/04_music_upload_write_path.md), [music_upload/05 Spring·AI 검사 분담과 AI 거절 곡 삭제](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md)
+- 결정 기록: [music_upload/00 업로드 검사](../adr/music_upload/00_music_upload_validation.md), [music_upload/01 곡 권리 검증](../adr/music_upload/01_music_rights_verification.md), [music_upload/02 곡 권리 서류](../adr/music_upload/02_music_rights_documents.md), [music_upload/04 구현 구조](../adr/music_upload/04_music_upload_write_path.md), [music_upload/05 Spring·AI 검사 분담과 AI 거절 곡 삭제](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md), [music_upload/08 내 곡 목록](../adr/music_upload/08_own_music_list.md)
 - 관련 계약: [02 추천 응답 §2.3·§2.5·§4.2](./02_recommendation_trust_and_new_artist.md), 서버 협의 [001](https://linear.app/nsu-capstone/document/001-audio-revision과-생성-버전-분리-c5c95e36f3e2)·[002](https://linear.app/nsu-capstone/document/002-revision별-벡터-보관과-active-전환-후-정리-e974a4620c8f)·[003](https://linear.app/nsu-capstone/document/003-ai-처리-상태와-backend-활성-상태-분리-3a0c0ca81f50)·[013](https://linear.app/nsu-capstone/document/013-ai-sample-업로드-형식크기와-추천-목록-재생-2a3ba45048cd)·[015](https://linear.app/nsu-capstone/document/015-audiorevision-타입이름증가-규칙과-musicid-타입-75e01dadc3f4)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
-> 상태: Proposed. 2026-10-20 NSU-89 설계 세션(`51255b80`)과 NSU-48·89 설계 세션에서 정했다. 권리 서류(§2.1의 `hasThirdPartyRights`·`licenseFiles`)는 2026-11-05 결정을 반영했다([music_upload/02](../adr/music_upload/02_music_rights_documents.md)). 업로드 길이는 SSOT v1.17 `AI-033`의 56~60초(경계 포함)다(§2.2). 2026-12-02 NSU-89 구현 설계에서 M4A를 NSU-190으로 미루고(사용자 결정), 요청 한도·동시 처리 자리·multipart 경계를 더했다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md)).
+> 상태: Proposed. 2026-10-20 NSU-89 설계 세션(`51255b80`)과 NSU-48·89 설계 세션에서 정했다. 권리 서류(§2.1의 `hasThirdPartyRights`·`licenseFiles`)는 2026-11-05 결정을 반영했다([music_upload/02](../adr/music_upload/02_music_rights_documents.md)). 업로드 길이는 SSOT v1.17 `AI-033`의 56~60초(경계 포함)다(§2.2). 2026-12-02 NSU-89 구현 설계에서 M4A를 NSU-190으로 미루고(사용자 결정), 요청 한도·동시 처리 자리·multipart 경계를 더했다([music_upload/04](../adr/music_upload/04_music_upload_write_path.md)). 2026-12-07 NSU-207 설계에서 내 곡 목록(§1.2)을 더했다([music_upload/08](../adr/music_upload/08_own_music_list.md)).
 
 ---
 
@@ -17,9 +17,9 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 
 | 이 문서가 정한다 | 이 문서가 정하지 않는다 |
 |---|---|
-| 곡 업로드(§2)와 형식·크기·길이·권리 서류 검사(§2.2) | 곡 목록·상세 조회(NSU-12 마이페이지. AI 거절로 지운 곡의 7일 표시는 NSU-207) |
+| 곡 업로드(§2)와 형식·크기·길이·권리 서류 검사(§2.2) | 곡 하나만 읽는 조회(NSU-12 마이페이지. 지금은 목록(§1.2)이 곡 전부를 준다) |
 | 저작권 등록 정보 제출(§3) | 원본 교체·삭제(NSU-103) |
-| 곡 표현과 권리 상태(§1.1) | 권리 신고 대응 절차(NSU-104, §6) |
+| 곡 표현과 권리 상태(§1.1), 내 곡 목록(§1.2, NSU-207) | 권리 신고 대응 절차(NSU-104, §6) |
 | 응답 상태와 오류(§4) | 실명 본인확인 API(NSU-105) |
 | | AI 임베딩 요청, ACTIVE 전환, AI에 보내는 시점(NSU-63) |
 
@@ -29,12 +29,13 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 |---|---|---|---|
 | 곡 업로드 | `POST /api/v1/me/music` | ARTIST | `201` + 곡(§1.1) |
 | 저작권 등록 정보 제출 | `PUT /api/v1/me/music/{musicId}/copyright-registration` | 그 곡을 올린 ARTIST | `200` + 곡(§1.1) |
+| 내 곡 목록 | `GET /api/v1/me/music` | ARTIST | `200` + 목록(§1.2) |
 
-- 모든 요청에 `Authorization: Bearer {accessToken}`이 필요하다(00 §7). 본문은 `multipart/form-data`다.
+- 모든 요청에 `Authorization: Bearer {accessToken}`이 필요하다(00 §7). 업로드와 등록 정보 제출의 본문은 `multipart/form-data`다. 목록 조회는 본문이 없다.
 - `music`은 02 §2.5의 재생 주소 경로(`…/music/{musicId}/audio-url`)와 같은 이름이다. 셀 수 없는 명사라 복수형을 만들지 않는다(00 §2 예외).
 - `musicId`는 서버가 만드는 UUIDv7이다(서버 협의 015). 소문자 하이픈 표기이며, 형식이 아니면 `400 INVALID_MUSIC_ID`다.
 - 저작권 등록 정보는 곡의 1:1 하위 자원이라 `PUT`으로 둔다(00 §2). 같은 요청을 다시 보내도 결과(곡의 등록정보 일치 상태와 응답)가 같다. 서버 안에서는 새 제출로 처리해 대조를 다시 하고 등록증을 새로 저장한다(§3.2).
-- 조회 API가 없어서 업로드 응답에 `Location`을 넣지 않는다. 조회 API가 생기면 넣는다. 응답 헤더 추가는 하위 호환이다.
+- 업로드 응답에 `Location`을 넣지 않는다. `Location`은 만든 곡 하나의 주소여야 하는데, 곡 하나만 읽는 API가 없다(§1.2). 그런 API가 생기면 넣는다. 응답 헤더 추가는 하위 호환이다.
 
 ### 1.1 곡 (응답 본문)
 
@@ -69,7 +70,7 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 | `rights.isRegistrationMatched` | 불리언 | 저작권 등록부와 대조를 통과했는지(§3). 본인확인 이름이 등록부의 저작자·권리자 중 한 명의 이름과 같고, 그 제호로 등록된 번호를 냈다는 뜻이다. 이름이 같은 다른 사람일 수 있고, 올린 음원이 그 저작물인지도 모른다. 그래서 `basis`도 권한(`VERIFIED_ARTIST`)도 바꾸지 않는 정보다 |
 | `rights.registrySource` | enum 또는 `null` | 대조를 통과한 등록부. `DEMO`(시연용 가상 등록부), `COPYRIGHT_COMMISSION`(한국저작권위원회 등록부). `isRegistrationMatched = false`면 `null`이다. 지금 시연 서버에서 나오는 값은 `DEMO`뿐이다(`COPYRIGHT_COMMISSION`은 NSU-195 뒤). 화면은 `DEMO`를 "시연용 가상 등록부와 일치"로 표시한다. 클라이언트는 모르는 값도 처리할 수 있어야 한다 |
 | `rights.isSuspended` | 불리언 | 권리 신고로 재생이 중단됐는지(NSU-104) |
-| `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패). AI가 파일을 분석할 수 없다고 거절하면 그 revision은 `FAILED`가 되고, 삭제를 켠 서버는 곡도 지운다. 권리 중단 중인 곡, 시연용 곡, 추천에 쓰는 음원이 이미 있는 곡, 최신이 아닌 revision이 거절된 곡, 거절된 파일의 길이가 56~60초 밖인 곡은 지우지 않고 남긴다([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §5). 남은 곡의 파일을 다시 올리면 §2.3대로 처리한다(곡을 처음 만든 파일이고 나머지 입력도 같으면 그 곡이 `201`, 입력이 다르면 `409 MUSIC_ALREADY_UPLOADED`) |
+| `audioStatus` | enum | 지금 쓰는 음원의 처리 상태. `PROCESSING`(AI 처리 전·중), `ACTIVE`(추천에 쓸 수 있음), `FAILED`(AI 처리 실패). AI가 파일을 분석할 수 없다고 거절하면 그 revision은 `FAILED`가 되고, 삭제를 켠 서버는 곡도 지운다. 지운 곡은 거절 기간 동안 내 곡 목록의 `deletedItems`(§1.2)에 보인다. 권리 중단 중인 곡, 시연용 곡, 추천에 쓰는 음원이 이미 있는 곡, 최신이 아닌 revision이 거절된 곡, 거절된 파일의 길이가 56~60초 밖인 곡은 지우지 않고 남긴다([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §5). 남은 곡의 파일을 다시 올리면 §2.3대로 처리한다(곡을 처음 만든 파일이고 나머지 입력도 같으면 그 곡이 `201`, 입력이 다르면 `409 MUSIC_ALREADY_UPLOADED`) |
 | `createdAt` | 시각 문자열 (00 §4) | 올린 시각 |
 
 - 새 곡은 `rights.basis = DECLARED`, `rights.isRegistrationMatched = false`, `rights.registrySource = null`, `rights.isSuspended = false`, `audioStatus = PROCESSING`으로 시작한다.
@@ -81,6 +82,80 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 - 1·2는 Eligibility의 저작권 조건(`COPYRIGHT_SATISFIED`)이다(02 §2.3). 3·4는 후보 곡을 모을 때 거른다(02 §1).
 - `audioRevision`은 서버 사이에서만 쓰고 이 응답에 내보내지 않는다(02 §2.1과 같다).
 - enum 값은 v1 안에서 추가될 수 있다(00 §3).
+
+### 1.2 내 곡 목록
+
+`GET /api/v1/me/music`은 호출한 ARTIST의 곡을 돌려준다. 올린 곡의 처리 상태를 보고, AI가 분석하지 못해 서버가 지운 곡을 알리는 목록이다([music_upload/08](../adr/music_upload/08_own_music_list.md)).
+
+```json
+{
+  "items": [
+    {
+      "musicId": "0192f3c8-5d6e-7f80-9a1b-2c3d4e5f6a7b",
+      "title": "봄비",
+      "isCover": false,
+      "isOwnComposition": true,
+      "hasThirdPartyRights": false,
+      "isCollectivelyManaged": false,
+      "rights": {
+        "basis": "DECLARED",
+        "isRegistrationMatched": false,
+        "registrySource": null,
+        "isSuspended": false
+      },
+      "audioStatus": "PROCESSING",
+      "createdAt": "2026-10-20T21:00:00+09:00"
+    }
+  ],
+  "deletedItems": [
+    {
+      "musicId": "0192f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+      "title": "겨울밤",
+      "deletedReason": "AI_INPUT_REJECTED",
+      "deletedAt": "2026-10-19T15:20:00+09:00"
+    }
+  ]
+}
+```
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `items` | 곡(§1.1) 배열 | 삭제하지 않은 내 곡 전부. 업로드 응답과 같은 모양이다. 처리 상태(`PROCESSING`·`ACTIVE`·`FAILED`), 재생 중단(`rights.isSuspended = true`), 시연용 곡(`rights.basis = DEMO_SEED`)도 모두 넣는다. 곡 수 한도(§2.2 검사 6)가 세는 곡과 같아 3개 이하다 |
+| `deletedItems` | 배열 | AI가 파일을 분석할 수 없다고 거절해 서버가 지운 내 곡 가운데 거절 기간 안의 곡. 곡 수 한도에 들지 않는다. 최근 20개까지 |
+| `deletedItems[].musicId` | UUID 문자열 | 지운 곡의 식별자 |
+| `deletedItems[].title` | 문자열 | 곡 제목 |
+| `deletedItems[].deletedReason` | enum | 지운 이유. 지금은 `AI_INPUT_REJECTED`(AI가 파일을 분석할 수 없다고 거절함)뿐이다. 클라이언트는 모르는 값도 처리할 수 있어야 한다 |
+| `deletedItems[].deletedAt` | 시각 문자열 (00 §4) | 서버가 곡을 지운 시각 |
+
+- 호출한 ARTIST의 곡만 돌려준다. `items`와 `deletedItems`는 언제나 있고, 곡이 없으면 `[]`다(00 §3).
+- 정렬: `items`는 `createdAt` 내림차순, 같으면 `musicId` 내림차순이다. `deletedItems`는 `deletedAt` 내림차순, 같으면 `musicId` 내림차순이다(00 §5).
+- 페이지네이션하지 않는다(00 §5). `items`는 곡 수 한도 때문에 3개 이하다. `deletedItems`는 가장 최근 20개까지다. 20개를 넘어 목록에 없는 곡의 파일도 거절 기간 안이면 다시 올릴 때 `409 MUSIC_AUDIO_REJECTED`(§2.2 검사 5-1)다. 그 곡의 삭제 사유는 목록에서 볼 수 없고 업로드의 `409`가 알린다. 거절 기간 동안 목록에 보인다는 [music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §9의 예외다([music_upload/08](../adr/music_upload/08_own_music_list.md) §4).
+- 거절 기간(`music.ai-rejection.period`, 기본 7일)은 서버 설정이라 응답에 넣지 않는다. 지운 곡의 파일은 거절 기간이 끝날 때까지 다시 올리면 `409 MUSIC_AUDIO_REJECTED`다(§2.2 검사 5-1). 목록 표시와 재업로드 차단은 같은 설정값, 같은 조건으로 기간을 판정한다. 그래서 기간이 끝나 목록에서 빠진 곡은 다시 올릴 수 있다. 20개 상한 때문에 목록에 없는 곡은 기간이 끝날 때까지 여전히 막힌다(바로 위 항목)([music_upload/05](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) §7·§9).
+- 삭제 설정(`music.ai-rejection.delete-enabled`)은 새로 거절되는 곡에만 적용된다. 삭제를 끈 동안 거절된 곡은 지워지지 않고 `items`에 `audioStatus = FAILED`로 남는다. 삭제를 켠 적이 없는 서버(지금의 시연 서버)는 `deletedItems`가 늘 `[]`다. 삭제를 켰다가 끈 서버(롤백 포함)는 켜 있던 동안 지운 곡이 거절 기간이 끝날 때까지 `deletedItems`에 남고, 그 파일의 재업로드도 그때까지 `409`다.
+- 다른 이유로 지운 곡(사용자 삭제 NSU-103, 탈퇴 NSU-167)은 어느 목록에도 없다.
+- 두 목록은 한 DB 스냅숏, 즉 같은 시점의 상태다. 곡이 지워지는 순간과 목록 조회가 겹쳐도 그 곡이 두 목록에 함께 나오거나, 시점 차이로 둘 다에서 빠지지 않는다. 이 보장은 삭제와 조회가 겹칠 때만의 이야기다. 거절 기간이 끝났거나 최근 20개 밖이라 `deletedItems`에 없는 곡은 위 항목의 규칙을 따른다.
+- 넣지 않는 것: 저장소 객체 키, 파일 SHA-256, `audioRevision`, AI가 준 거절 코드·사유, 저작권 등록번호, 거절 기간과 다시 올릴 수 있는 시각, 곡 수 한도 값, 재생 주소(02 §2.5, NSU-87).
+- 곡 하나만 읽는 API는 없다. 주소에 `musicId`가 있는 화면은 이 목록에서 그 곡을 찾는다.
+
+호출 조건:
+
+- 호출 주체는 ARTIST다. 비로그인은 `401 AUTHENTICATION_REQUIRED`, EVENT_PARTNER는 `403 ACCESS_DENIED`다(§4).
+- 계정 상태와 실명 본인확인을 보지 않는다. 정지된 아티스트도 `200`이다. 다른 본인 조회와 같다(09 §4.1, 11 §4). 목록이 비는 조건은 가진 곡이 없는 것이다. 본인확인 전 아티스트는 곡을 올릴 수 없지만(§2.2 검사 2-1), 시연 시드(`DemoMusicSeed`)는 본인확인을 보지 않고 곡을 만든다. 그 곡은 `items`에 나온다.
+- 탈퇴한 계정의 유효한 토큰은 NSU-167 D3 전까지 `200`이고, D3 뒤에는 인증 단계에서 `401`이다(11 §4 "탈퇴한 계정"과 같다).
+- 요청 한도를 쓰지 않는다. 곡 API 한도(`MUSIC`, §2.2 검사 1-2)는 업로드와 등록 정보 제출만 쓴다.
+- 본문과 쿼리 파라미터가 없다. 쿼리 파라미터는 보내도 무시한다. `multipart/*` 본문을 보내면 인증보다 먼저 `415`다. 앱이 받은 `Content-Length`가 64KiB를 넘으면 그보다 먼저 `413 REQUEST_BODY_TOO_LARGE`다(§4, 00 §12).
+- DB만 읽는다. 곡 저장소를 끈 서버에서도 `200`이다. 시연 서버의 쓰기 차단(§2.2 검사 1-1)을 받지 않는다.
+- DB를 읽지 못하면(연결 대기 초과 포함) `500 INTERNAL_SERVER_ERROR`다. 업로드의 `503 MUSIC_UPLOAD_UNAVAILABLE`(§2.2)은 쓰지 않는다.
+
+화면이 할 일:
+
+- `PROCESSING` 곡이 있으면 5초마다 다시 부른다. `PROCESSING` 곡이 없어지거나, 3분이 지나거나, 탭이 보이지 않으면 멈추고 "새로 고침"을 둔다. AI 처리는 재시도 때문에 오래 걸릴 수 있다([music_upload/06](../adr/music_upload/06_ai_audio_registration.md) §9).
+- `PROCESSING`은 "분석 중"으로 보인다. 실패처럼 보이지 않게 한다(music_upload/06 §17).
+- `FAILED`는 "분석하지 못한 곡이에요. 추천에 나오지 않아요"처럼 보인다. 이 곡은 곡 수 한도의 자리를 차지한다. 곡을 지우는 API는 NSU-103에서 생긴다.
+- `deletedItems`의 곡은 제목, "분석하지 못해 삭제됨", 지운 날(`deletedAt`), "원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요"를 보인다. 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`의 취지). 거절 기간을 화면에 적지 않는다.
+- `deletedReason`이 모르는 값이면 제목, "삭제됨", 지운 날만 보인다.
+- `rights.isSuspended = true`인 곡은 "재생 중단"으로 보인다.
+- 남은 업로드 자리는 3에서 `items` 개수를 뺀 값이다.
 
 ## 2. 곡 업로드
 
@@ -197,7 +272,7 @@ Content-Type: multipart/form-data; boundary=...
 - 제목은 앞뒤 공백을 지운 값으로 비교한다.
 - 이용허락서는 파일마다 SHA-256을 구해 순서와 상관없는 목록으로 비교한다. 같은 서류로 다시 보낸 재시도만 `201`이고, 새로 받은 사본은 저장하지 않는다(내용이 같기 때문이다). 서류가 하나라도 다르면 `409 MUSIC_ALREADY_UPLOADED`다. 다른 서류를 조용히 버리고 성공으로 응답하지 않기 위해서다.
 - 동의 문구 버전(`rightsWarrantyVersion`)도 비교한다. 문구가 바뀐 뒤 같은 파일을 새 버전으로 다시 보내면 `409 MUSIC_ALREADY_UPLOADED`다. `201`로 기존 곡을 돌려주면 곡에 저장된 동의 기록이 아티스트가 방금 동의한 문구와 달라지기 때문이다. 새 문구로 다시 동의하려면 곡을 삭제하고 다시 올린다. 기존 곡의 동의만 갱신하는 경로는 두지 않는다(곡 상태를 바꾸지 않는 원칙).
-- 예외: 커밋은 됐지만 응답을 잃은 사이에 동의 문구 버전이 바뀌면, 같은 입력의 재시도는 검사 3②에서 `400 REQUIRED_TERMS_NOT_AGREED`이고, 새 문구로 다시 보내면 `409`다. 이때 화면은 곡이 이미 올라갔을 수 있다고 안내하고, 마이페이지 곡 목록(이 문서 범위 밖의 조회 API)에서 확인하게 한다. 문구 버전은 드물게 바뀌므로 검사 순서를 바꾸지 않는다.
+- 예외: 커밋은 됐지만 응답을 잃은 사이에 동의 문구 버전이 바뀌면, 같은 입력의 재시도는 검사 3②에서 `400 REQUIRED_TERMS_NOT_AGREED`이고, 새 문구로 다시 보내면 `409`다. 이때 화면은 곡이 이미 올라갔을 수 있다고 안내하고, 내 곡 목록(§1.2)에서 확인하게 한다. 문구 버전은 드물게 바뀌므로 검사 순서를 바꾸지 않는다.
 - 이미 올린 곡의 이용허락서를 바꾸는 경로는 이 문서에 없다. 원본·서류 교체와 함께 NSU-103에서 정한다.
 - 같은 파일을 동시에 두 번 올려도 곡은 하나다. DB가 (아티스트, 파일 SHA-256)의 중복을 막는다. 늦게 온 요청은 먼저 온 요청이 커밋할 때까지 아티스트 단위 잠금에서 기다린 뒤 위 표대로 응답한다. S3에는 잠금 안에서 판정을 마친 뒤에만 저장하므로, 늦게 온 요청은 원본을 저장하지 않는다. 그래도 저장할 때 DB 제약에 걸리면 자기 S3 원본을 지우고 다시 판정한다. 지우지 못한 파일은 NSU-103의 정리 작업이 지운다.
 - 곡 수 검사(검사 6)는 아티스트 단위 잠금 안에서 센다. 동시에 올려도 4곡이 되지 않는다.
@@ -355,12 +430,12 @@ Content-Type: multipart/form-data; boundary=...
 
 ## 4. 응답 상태와 오류
 
-오류 본문은 ADR-007의 `{code, message}`다. 표준 `413`(10MiB 초과)만 Spring 표준 `ProblemDetail`이다(ADR-007 §4.4). 이 두 경로가 아닌 곳에 `multipart/*` 본문을 보내면 본문을 읽기 전에 `415`(Spring 표준 `ProblemDetail`)다(00 §12).
+오류 본문은 ADR-007의 `{code, message}`다. 표준 `413`(10MiB 초과)만 Spring 표준 `ProblemDetail`이다(ADR-007 §4.4). 업로드(`POST`)와 등록 정보 제출(`PUT`)이 아닌 요청에 `multipart/*` 본문을 보내면 본문을 읽기 전에 `415`(Spring 표준 `ProblemDetail`)다(00 §12). 같은 경로의 목록 조회(`GET`)도 그렇다. 앱이 받은 `Content-Length`가 64KiB를 넘으면 `413 REQUEST_BODY_TOO_LARGE`가 먼저다(00 §12).
 
 | 상황 | HTTP | `code` |
 |---|---|---|
 | 토큰 없음·만료·서명 오류 | 401 | `AUTHENTICATION_REQUIRED` |
-| EVENT_PARTNER가 호출함. 계정이 `ACTIVE`가 아님 | 403 | `ACCESS_DENIED` |
+| EVENT_PARTNER가 호출함. 업로드·등록 정보 제출에서 계정이 `ACTIVE`가 아님(목록 조회는 계정 상태를 보지 않는다, §1.2) | 403 | `ACCESS_DENIED` |
 | `musicId`가 UUID 형식이 아님 | 400 | `INVALID_MUSIC_ID` |
 | 파트가 빠짐, 불리언이 아닌 값, 제목 길이, `isRightsWarranted = false`, 등록번호 길이, `hasThirdPartyRights = false`인데 이용허락서를 보냄, 이용허락서 6개 이상. 파트 종류가 틀림(파일 파트를 텍스트로 보내거나 그 반대), 반복할 수 없는 파트를 두 번 보냄, 계약에 없는 파트. 파트 21개 이상, 파트 머리말 2KiB 초과, 텍스트 파트 합계 64KiB 초과, 텍스트 파트가 올바른 UTF-8이 아님, multipart 본문을 읽을 수 없음(경계 오류, 파일 이름의 제어 문자, 잘못 인코딩된 `Content-Disposition` 등) | 400 | `VALIDATION_ERROR` |
 | MP3가 아님(M4A는 NSU-190 전까지 이 오류). MPEG Layer III가 아님, 샘플레이트가 바뀌는 MP3, 프레임 사이에 프레임이 아닌 데이터가 있는 MP3. NSU-190 뒤의 M4A: 조각난 MP4, 오디오 트랙 2개 이상, AAC-LC 코어가 아니거나 1024샘플 프레임이 아닌 AAC, 지원하지 않는 재생 구간 표(edit list), 개수 칸이 상한을 넘거나 서로 맞지 않음, 샘플 표가 가리키지 않는 데이터, 프레임으로 잰 길이와 시간 표·재생 구간이 허용 오차 넘게 다름 | 400 | `UNSUPPORTED_AUDIO_FORMAT` |
@@ -446,6 +521,18 @@ Content-Type: multipart/form-data; boundary=...
 | 커밋 결과 분류 | DB가 `57P01`·`25P04`·`40003`으로 답한 커밋은 결과를 모르는 것으로 보고 원본을 남긴다. `23505`·`40001`·`40P01`은 지운다 |
 | 등록 정보 저장 | 저장할 때 잠금 대기가 상한을 넘으면 `503 COPYRIGHT_REGISTRATION_BUSY`이고 등록증이 남지 않는다. 대조하는 동안 곡이 삭제되면 `404`, 중단되면 `409 MUSIC_RIGHTS_SUSPENDED`이고 등록증이 남지 않는다 |
 | 같은 요청 재제출 | 같은 등록번호·등록증으로 다시 내면 `200`이고, 대조를 다시 해 조회 횟수를 쓰며, 등록증 키가 새로 바뀌고 이전 등록증은 커밋 뒤 지워진다 |
+| 목록: 역할·상태 | 비로그인은 `401 AUTHENTICATION_REQUIRED`, EVENT_PARTNER는 `403 ACCESS_DENIED`. `SUSPENDED` 아티스트는 `200`이고 자기 곡이 보인다. 본인확인 전 아티스트는 `200`이고, 곡이 없으면 두 목록이 `[]`, 시드 곡(`DEMO_SEED`)이 있으면 그 곡이 `items`에 있다. `WITHDRAWN` 아티스트의 유효한 토큰은 `200`(NSU-167 D3 전의 동작. D3을 넣으면 `401`로 바꾼다) |
+| 목록: 본인 곡만 | 두 아티스트가 같은 파일로 곡을 올리고 각자 AI 거절로 지운 곡도 있을 때, 각자 자기 곡만 `items`·`deletedItems`에 보인다 |
+| 목록: 곡 | `items`에 `PROCESSING`·`ACTIVE`·`FAILED` 곡, 권리 중단 곡(`rights.isSuspended = true`), `DEMO_SEED` 곡이 모두 있다. 각 원소는 그 곡의 업로드 응답(§1.1)과 필드·값이 같다. `createdAt` 내림차순이고 같으면 `musicId` 내림차순이다. 지운 곡은 `items`에 없다 |
+| 목록: 지운 곡 | AI 거절로 지운 곡은 `deletedItems`에 `musicId`·`title`·`deletedReason = "AI_INPUT_REJECTED"`·`deletedAt`(00 §4 형식)만으로 나온다. `deletedAt` 내림차순이고 같으면 `musicId` 내림차순이다. 곡 수 한도에 들지 않는다(지운 곡이 있어도 살아 있는 곡 3개까지 올릴 수 있다) |
+| 목록: 거절 기간 경계 | 지운 시각을 거절 기간 경계의 1분 안쪽에 둔 곡은 `deletedItems`에 있고 같은 파일 업로드가 `409 MUSIC_AUDIO_REJECTED`다. 1분 바깥쪽에 둔 곡은 `deletedItems`에 없고 같은 파일 업로드가 검사 5-1에 걸리지 않는다 |
+| 목록: 삭제를 끈 뒤 | 삭제를 켠 설정에서 곡을 지운 뒤 같은 DB에서 설정을 끄면, 그 곡은 거절 기간 안에는 `deletedItems`에 남고 그 파일 업로드는 `409 MUSIC_AUDIO_REJECTED`다. 끈 뒤 거절된 곡은 같은 응답의 `items`에 `FAILED`로 있다 |
+| 목록: 지운 곡 상한 | 거절 기간 안에 AI 거절로 지운 곡이 21개면 `deletedItems`는 가장 최근 20개다. 빠진 1개의 파일도 다시 올리면 `409 MUSIC_AUDIO_REJECTED`다 |
+| 목록: 넣지 않는 값 | 응답 JSON에 `audioRevision`, 저장소 객체 키, SHA-256, 저작권 등록번호, 거절 기간, 재생 주소가 없다. 원소에 계약에 없는 필드가 없다 |
+| 목록: 한 시점 | 목록 한 번에 SQL 문장이 1개다(`StatementCountingConfiguration`) |
+| 목록: 저장소·한도 | 곡 저장소를 끈 서버에서도 `200`이다. 업로드로 `MUSIC` 한도를 다 쓴 뒤에도 목록은 `200`이고, 목록을 여러 번 불러도 업로드 한도가 줄지 않는다 |
+| 목록: multipart | `GET /api/v1/me/music`에 multipart 본문을 보내면, 앱이 받은 `Content-Length`가 64KiB 이하면 인증보다 먼저 `415`(`ProblemDetail`)이고, 64KiB를 넘으면 `413 REQUEST_BODY_TOO_LARGE`(`{code, message}`)다 |
+| 목록: API 문서 | OpenAPI에 `GET /api/v1/me/music`이 있고 `200`·`401`·`403` 응답을 적는다 |
 
 - M4A 행(형식의 M4A 부분, AAC 구성, 숨긴 데이터, 재생 구간 표, 개수 칸, `mvhd` 헤더 위조)은 NSU-190에서 확인한다. NSU-89에서는 정상 M4A가 `UNSUPPORTED_AUDIO_FORMAT`인지만 확인한다.
 
@@ -463,3 +550,6 @@ Content-Type: multipart/form-data; boundary=...
 | SSOT v1.17 (2026-11-05 승인, 반영됨) | `RIGHTS-*` 곡 단위 검증과 Work·AI Sample 통합, 등록부 대조는 "등록정보 일치"로 기록하고 권리 근거를 바꾸지 않음, `VERIFIED_ARTIST` = 실명 본인확인을 마친 `ACTIVE` ARTIST, `ADMIN-096` 표시를 "등록부 저작자·권리자와 실명 일치"로, `AI-030`·`AI-031` AI 추천 조건에서 `VERIFIED_ARTIST`를 빼고 "추천에 쓸 수 있는 곡 1개 이상"으로, `AI-032` 최대 3곡, `AI-MATCH-051` 판정식과 곡 단위 저작권, `AI-033` 업로드 길이 56~60초. 2026-11-05 추가: `RIGHTS-016`·`017`·`023` 제3자 권리가 있으면 이용허락서 첨부, `ADMIN-095` 관리자 권리 검증 없음, `STORAGE-102` 이용허락서 보관, `RIGHTS-161` 곡 권리 신고·중단·재개 신설 |
 | SSOT v1.18 (초안, 팀 확인 전) | `RIGHTS-023` 커버곡은 MVP에서 업로드를 받지 않음(`COVER_MUSIC_NOT_ACCEPTED`). 남의 작사·작곡·편곡이 들어간 곡과 작사·작곡·편곡 권리를 양도·독점계약한 곡도 받지 않음(`THIRD_PARTY_COMPOSITION_NOT_ACCEPTED`, `RIGHTS-016`·`017`). 신탁곡(KOMCA·KOSCAP)은 출시 전 신탁단체 협의까지 업로드를 받지 않음(`COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED`, 2026-11-05 김동엽 결정) |
 | 권리 서식 `docs/곡_권리_서식_샘플/` | 운영자 검토 단계를 빼고 서버 검증과 신고 대응으로 고쳤다. 실행 코드가 읽지 않는 문서라 jar에 넣지 않도록 `docs/`에 둔다. 이 PR에서 함께 넣는다 |
+| [music_upload/05 §9·§12](../adr/music_upload/05_audio_validation_split_and_ai_rejection.md) | §9 첫 항목에 NSU-207 결정([music_upload/08](../adr/music_upload/08_own_music_list.md)) 링크를 더한다(NSU-207 PR). §12 켜는 조건 4는 목록 API(§1.2)와 화면이 모두 운영에 배포돼야 채워진다 |
+| 화면 요청(NSU-207) | 업로드 화면·마이페이지의 곡 목록을 프론트 담당에게 `#dev`로 요청한다(§1.2 "화면이 할 일"). NSU-207 PR은 `frontend/`를 고치지 않는다 |
+| [시연 배포 절차 §3.6](../runbook/demo_deployment.md) | "곡 목록이 생기면 그 경로가 중단된 곡을 빼는지 본다"는 내 곡 목록(§1.2)에 해당하지 않는다. 본인 곡만 주고 재생 주소가 없어, 중단된 곡도 본인에게 `rights.isSuspended = true`로 보인다. 그 문서는 열린 PR이 고치고 있어 NSU-129가 반영한다 |
