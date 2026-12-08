@@ -22,6 +22,7 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -137,6 +138,32 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(storedKeys()).isEmpty();
     }
 
+    @Test
+    void 다른_연결이_이미지_행을_잡고_있으면_3초_뒤_BUSY다() throws Exception {
+        String key = insertImage(artist);
+
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement lock =
+                    holder.prepareStatement("SELECT 1 FROM profile_images WHERE user_id = ? FOR UPDATE")) {
+                lock.setObject(1, artist.getId());
+                lock.executeQuery();
+
+                long start = System.nanoTime();
+                ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+                assertThat(Duration.ofNanos(System.nanoTime() - start))
+                        .isBetween(Duration.ofMillis(2900), Duration.ofSeconds(5));
+                assertThat(response.getStatusCode().value()).isEqualTo(503);
+                assertThat(response.getBody()).contains("PROFILE_IMAGE_BUSY");
+            } finally {
+                holder.rollback();
+            }
+        }
+        assertThat(imageKeys(artist)).containsExactly(key);
+        assertThat(storedKeys()).isEmpty();
+    }
+
     private void awaitLockWait(String queryPattern) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
         while (jdbcTemplate.queryForObject(
@@ -169,7 +196,11 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
     }
 
     ResponseEntity<String> send(User caller, MultiValueMap<String, Object> body) {
-        return RestClient.create("http://localhost:" + port)
+        // 기본 요청 factory(Apache HttpClient)는 503을 받은 PUT을 한 번 더 보낸다. 요청 하나의 결과를 보려고 JDK 클라이언트를 쓴다
+        return RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .requestFactory(new JdkClientHttpRequestFactory())
+                .build()
                 .method(HttpMethod.PUT)
                 .uri("/api/v1/me/profile-image")
                 .header("Authorization", bearer(caller))

@@ -71,7 +71,7 @@ class ProfileImageWriter {
             if (!reachedCommit.get()) {
                 deleteNow(objectKey);
             }
-            throw e;
+            throw e instanceof DataAccessException failure ? busyIfLocked(failure, userId) : e;
         }
     }
 
