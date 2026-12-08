@@ -44,6 +44,9 @@ class ProfileImageWriter {
         if (!table.isActiveAccount(userId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
+        if (!properties.storage().enabled()) {
+            throw new BusinessException(ErrorCode.PROFILE_IMAGE_UNAVAILABLE);
+        }
         // 자리는 파싱부터 인코딩까지만 잡는다. 임시 파일은 자리를 놓기 전에 지운다
         NormalizedImage image = decodeSlots.within(() -> {
             try (parts) {
