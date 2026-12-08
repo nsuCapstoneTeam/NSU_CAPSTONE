@@ -17,7 +17,12 @@ CREATE TABLE profile_images (
     height     SMALLINT    NOT NULL,
     byte_size  INTEGER     NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT uq_profile_images_object_key UNIQUE (object_key)
+    CONSTRAINT uq_profile_images_object_key UNIQUE (object_key),
+    CONSTRAINT ck_profile_images_object_key
+        CHECK (object_key ~ '^private/profile-images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+    CONSTRAINT ck_profile_images_width CHECK (width BETWEEN 1 AND 512),
+    CONSTRAINT ck_profile_images_height CHECK (height BETWEEN 1 AND 512),
+    CONSTRAINT ck_profile_images_byte_size CHECK (byte_size BETWEEN 1 AND 1048576)
 );
 
 -- 지울 저장소 키. 사용자와 잇지 않는다(탈퇴 뒤에도 남아 객체를 지운다)
@@ -25,7 +30,10 @@ CREATE TABLE profile_image_deletions (
     object_key TEXT        PRIMARY KEY,
     due_at     TIMESTAMPTZ NOT NULL,
     attempts   INTEGER     NOT NULL DEFAULT 0,
-    deleted_at TIMESTAMPTZ
+    deleted_at TIMESTAMPTZ,
+    CONSTRAINT ck_profile_image_deletions_object_key
+        CHECK (object_key ~ '^private/profile-images/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
+    CONSTRAINT ck_profile_image_deletions_attempts CHECK (attempts >= 0)
 );
 
 CREATE INDEX ix_profile_image_deletions_due_at ON profile_image_deletions (due_at);
@@ -59,7 +67,7 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    IF NEW.user_id IS DISTINCT FROM OLD.user_id THEN
+    IF NEW.user_id <> OLD.user_id THEN
         RAISE EXCEPTION '프로필 이미지의 주인은 바꿀 수 없다' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
