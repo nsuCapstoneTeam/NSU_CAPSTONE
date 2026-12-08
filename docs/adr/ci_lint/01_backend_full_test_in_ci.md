@@ -88,7 +88,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 7. 최상위 `permissions`는 `contents: read`뿐이고, 파일에 `secrets` 컨텍스트 참조가 없다.
 8. 어느 job 하나는 job의 `if`·`needs`·`continue-on-error`와 step의 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 되돌리기에서도 남긴다.
 
-경계: 이 단언은 workflow 파일의 키 모양과 필수 명령(전체 테스트, 파일 검사 테스트, 로그 안전 테스트)만 본다. 다른 step의 명령을 바꾸거나 더하는 것(`$GITHUB_ENV` 조작 포함)과 이 테스트 자체를 고치는 것은 PR 리뷰가 본다. 이런 우회는 형태가 끝없고 테스트를 고치면 그만이라 단언을 더 늘리지 않는다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
+경계: 이 단언은 workflow 파일의 키 모양과 필수 명령(전체 테스트, 파일 검사 테스트, 로그 안전 테스트)만 본다. 다른 step의 명령을 바꾸거나 더하는 것(`$GITHUB_ENV` 조작 포함)과 이 테스트 자체를 고치는 것은 PR 리뷰가 본다. 이런 우회는 형태가 끝없고 테스트를 고치면 그만이라 단언을 더 늘리지 않는다. 이 테스트를 돌리는 job이 모두 아무것도 실행하지 않게 되면(예: 최상위 `defaults.run.shell` 바꾸기) 테스트 자체가 돌지 않으므로, 그런 변경도 PR 리뷰가 본다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
 
 구현 주의: 테스트가 쓰는 SnakeYAML은 `on:` 키를 문자열이 아니라 Boolean `true`로 읽는다.
 
