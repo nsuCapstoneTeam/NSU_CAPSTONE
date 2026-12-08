@@ -1,4 +1,4 @@
-package com.nsu.capstone.board;
+package com.nsu.capstone.global.codestyle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
