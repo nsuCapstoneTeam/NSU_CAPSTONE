@@ -5,7 +5,7 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 - 구현 이슈: NSU-50
 - 요구사항: SSOT v1.17.1(최종 승인) `MVP-125`(마이페이지 EVENT_PARTNER 프로필 관리), `AUTH-160`(EventPartnerProfile은 Auth/User와 다른 도메인), `SEC-120`, `EVT-041`
 - 결정 기록: [event_partner_profile/00 EVENT_PARTNER 프로필 API](../adr/event_partner_profile/00_event_partner_profile_api.md), [event_partner_profile/01 배열 CHECK 보강](../adr/event_partner_profile/01_array_check_hardening.md), [profile_image/00 프로필 이미지](../adr/profile_image/00_profile_image_api.md)
-- 관련 계약: [03 행사 API](./03_events.md) §3.3 분류 값, §7 지역 목록, [15 프로필 이미지 API](./15_profile_image.md)(§3의 `profileImageUrl`)
+- 관련 계약: [03 행사 API](./03_events.md) §3.3 분류 값, §7 지역 목록, [16 프로필 이미지 API](./16_profile_image.md)(§3의 `profileImageUrl`)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
@@ -18,7 +18,7 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 | 이 문서가 정한다 | 이 문서가 정하지 않는다 |
 |---|---|
 | 자기 프로필의 조회·수정·삭제(§1~§4) | 다른 사용자에게 보여 주는 프로필 조회 |
-| 필드와 검증·정규화 규칙, 저장 전 프로필의 응답(§2·§3), 응답의 프로필 이미지 주소(§3) | 프로필 이미지 올리기·지우기([15](./15_profile_image.md), NSU-130) |
+| 필드와 검증·정규화 규칙, 저장 전 프로필의 응답(§2·§3), 응답의 프로필 이미지 주소(§3) | 프로필 이미지 올리기·지우기([16](./16_profile_image.md), NSU-130) |
 | 응답 상태와 오류 코드(§4), 저장과 동시성(§5) | 이메일·휴대폰 조회·변경(NSU-131) |
 | 테스트 기준(§6) | EVENT_PARTNER 일정(등록한 행사, 03), 탈퇴할 때 프로필 삭제 연동(탈퇴 기능 설계) |
 
@@ -36,7 +36,7 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 - 모든 요청에 `Authorization: Bearer {accessToken}`이 필요하다(00 §7). 대상은 토큰의 `sub` 사용자다(00 §1).
 - 프로필은 가입할 때 생기지 않는다. 처음 `PUT`하면 생기고, 그 뒤의 `PUT`은 전체를 교체한다.
 - `PUT`은 다시 보내도 저장 값이 같으므로 멱등 키 없이 다시 시도해도 된다. 같은 본문을 다시 보내도 `updatedAt`은 그 저장 시각으로 바뀐다.
-- `DELETE`는 프로필을 지운다. 프로필이 없어도 `204`다. 지운 뒤 `GET`은 저장 전과 같은 빈 값(§3)이고, 다시 `PUT`하면 새로 생긴다. 프로필 이미지는 지우지 않는다. 이미지는 [15](./15_profile_image.md) §3의 `DELETE`나 탈퇴로만 지운다.
+- `DELETE`는 프로필을 지운다. 프로필이 없어도 `204`다. 지운 뒤 `GET`은 저장 전과 같은 빈 값(§3)이고, 다시 `PUT`하면 새로 생긴다. 프로필 이미지는 지우지 않는다. 이미지는 [16](./16_profile_image.md) §3의 `DELETE`나 탈퇴로만 지운다.
 - 아티스트 프로필은 같은 모양의 `/api/v1/me/artist-profile`이다([09 아티스트 프로필 API](./09_artist_profile.md), NSU-119).
 - 이 API는 REST 성숙도 2단계로 설계한다. 응답에 링크(HATEOAS)를 넣지 않는다.
 
@@ -80,7 +80,7 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 | `eventTypes` | enum 배열 | 03 §3.3 표의 순서로 돌려준다 |
 | `regionCodes` | 문자열 배열 | 정규화한 코드를 문자열 오름차순으로 돌려준다(`["44", "11"]` → `["11", "44"]`) |
 | `updatedAt` | 시각(00 §4) \| `null` | 마지막으로 저장한 시각 |
-| `profileImageUrl` | 문자열 \| `null` | 자기 프로필 이미지의 서명 주소([15](./15_profile_image.md) §5). 이미지가 없거나 주소를 만들지 못하면 `null` |
+| `profileImageUrl` | 문자열 \| `null` | 자기 프로필 이미지의 서명 주소([16](./16_profile_image.md) §5). 이미지가 없거나 주소를 만들지 못하면 `null` |
 
 불변식:
 
@@ -115,7 +115,7 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 
 - 계정 상태(`SUSPENDED`·`WITHDRAWN`)는 검사하지 않는다. JWT는 계정 상태를 담지 않고, 상태 검사는 로그인 시점에만 있다. 그래서 정지된 사용자도 만료 전 토큰으로 이 API를 부를 수 있다. 행사 API도 같으며, 토큰 발급 뒤 상태 반영은 Auth/User 도메인이 정한다(00 §7, ADR event_partner_profile/00 Consequences).
 
-- 프로필 이미지 정보를 읽거나 주소를 만들지 못해도 오류가 아니다. 응답은 `200`이고 `profileImageUrl`만 `null`이다. 서버는 ERROR 로그를 남긴다([15](./15_profile_image.md) §5).
+- 프로필 이미지 정보를 읽거나 주소를 만들지 못해도 오류가 아니다. 응답은 `200`이고 `profileImageUrl`만 `null`이다. 서버는 ERROR 로그를 남긴다([16](./16_profile_image.md) §5).
 
 ## 5. 저장과 동시성
 
@@ -236,6 +236,6 @@ Authorization: Bearer {accessToken}
 | NSU-56 화면 | 행사 유형·지역을 코드 0~3개 다중 선택으로 바꾸고, 저장 뒤 응답의 정규화된 지역으로 다시 그린다. 프론트 담당과 협의한다 |
 | 개인정보처리방침 | 수집 항목에 EVENT_PARTNER 담당자 이름(선택 입력인 소속·소개 포함)을 더한다. NSU-133(실사용자에게 열기 전 완료) |
 | 탈퇴 기능 | 탈퇴할 때 EVENT_PARTNER 프로필을 파기한다. NSU-134(실사용자에게 열기 전 완료) |
-| [15 프로필 이미지 API](./15_profile_image.md) | 이 문서 §3의 `profileImageUrl`을 정한다. NSU-130에서 함께 만들었다 |
+| [16 프로필 이미지 API](./16_profile_image.md) | 이 문서 §3의 `profileImageUrl`을 정한다. NSU-130에서 함께 만들었다 |
 | 개인정보처리방침(프로필 이미지) | 수집 항목 "프로필 사진(선택)", 보관 "회원이 지우거나 탈퇴할 때까지"(2026-12-08 사용자 결정). NSU-133·NSU-165 |
 | 마이페이지 화면 | 프로필 이미지 표시와 올리기·지우기. 프론트 담당에게 요청한다(NSU-130) |

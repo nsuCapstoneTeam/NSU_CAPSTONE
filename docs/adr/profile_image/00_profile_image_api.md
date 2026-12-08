@@ -5,7 +5,7 @@
 - 요구사항: SSOT `ART-027`(아티스트 프로필 항목에 프로필 이미지), `MVP-125`(마이페이지 EVENT_PARTNER 프로필 관리), `STORAGE-101`(Profile Image는 DB가 아니라 Object Storage에 두고 DB에는 Storage Key와 Metadata만), `SEC-118`(File Type Validation, Malware Scan, Signed URL, Rate Limiting. Malware Scan 적용 시점은 v1.28 초안), `SEC-120`(개인정보 최소화), `AUTH-162`(v1.25 초안, 2026-11-27 Slack Human Confirm: 탈퇴 때 DB 개인정보 즉시 파기, `SUSPENDED`는 파기하지 않음)
 - 관련
   - 이슈: [NSU-130](https://linear.app/nsu-capstone/issue/NSU-130). 뒤에 붙는 이슈: NSU-173(프로필 공개 범위 확대), NSU-167(회원 탈퇴, 강석윤 님), NSU-194(업로드 파일 Malware Scan), NSU-133·NSU-165(개인정보처리방침), NSU-86(추천 다시 보기), NSU-151(시연 배포)
-  - 계약: [15 프로필 이미지 API](../../api/15_profile_image.md)(새 문서), [05 EVENT_PARTNER 프로필](../../api/05_event_partner_profile.md) §0·§3(이 브랜치에서 고침), [09 아티스트 프로필](../../api/09_artist_profile.md)·[02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(열린 PR이 고치는 파일이라 그 PR 머지 뒤에 고침, "머지 직전 할 일"), [00 공통 규칙](../../api/00_conventions.md) §3·§8·§12
+  - 계약: [16 프로필 이미지 API](../../api/16_profile_image.md)(새 문서), [05 EVENT_PARTNER 프로필](../../api/05_event_partner_profile.md) §0·§3(이 브랜치에서 고침), [09 아티스트 프로필](../../api/09_artist_profile.md)·[02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(열린 PR이 고치는 파일이라 그 PR 머지 뒤에 고침, "머지 직전 할 일"), [00 공통 규칙](../../api/00_conventions.md) §3·§8·§12
   - ADR: [recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md)(PR #370, NSU-87. D8 서명은 트랜잭션 밖, D9 탈퇴 트리거, D11 주소 가림과 캐시의 선례), [authentication/02](../authentication/02_account_withdrawal.md) D4, [music_upload/01](../music_upload/01_music_rights_verification.md)(버킷 하나), [music_upload/04](../music_upload/04_music_upload_write_path.md) §5·§7·§8(multipart·자리·저장소), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(시연 공개 쓰기), [request_body_limit/00](../request_body_limit/00_request_body_size_limit.md), [artist_profile/00](../artist_profile/00_artist_profile_api.md)·[event_partner_profile/00](../event_partner_profile/00_event_partner_profile_api.md)(사진을 NSU-130에 넘김), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) 546·931행(`profileImageUrl`은 저장소가 생길 때까지 `null`)
   - 배포: [runbook](../../runbook/demo_deployment.md), [초기화 runbook](../../runbook/demo_reset.md)
 - 확인한 버전: Spring Boot 4.1.1, Java 25, AWS SDK for Java v2 BOM 2.59.15(`S3Presigner`는 이미 쓰는 `s3` artifact에 있다. Context7로 `presignGetObject`·`signatureDuration`을 확인했다), Apache Tika core 3.4.0(이미 씀), JDK ImageIO, PostgreSQL 18(`INSERT … ON CONFLICT DO UPDATE … RETURNING old.*`, Context7로 확인), LocalStack 4.12.0(테스트)
@@ -48,7 +48,7 @@
 | 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 운영 DB 버전은 **확인 필요**(#342·NSU-151) |
 | CSP | 지금은 CSP 머리글이 없다. 나중에 넣으면 `img-src`에 버킷 주소를 더한다 |
 | 시연 초기화 | DB를 초기화하기 전에 시연 DB의 두 표(`profile_images`·`profile_image_deletions`)에 적힌 키를 모아 지운다. prefix 전체 삭제는 그 prefix를 시연 환경만 쓴다고 확인한 때만 한다([demo_reset](../../runbook/demo_reset.md)) |
-| 요청 본문 버퍼링 | nginx의 이 경로에서 `proxy_request_buffering`을 켠 채로 둔다(nginx 기본값). 서버는 파트를 읽을 때부터 디코딩 자리를 잡으므로(계약 15 §2.2), 버퍼링을 끄면 본문을 천천히 보내는 요청 2개가 자리를 모두 잡아 다른 올리기가 `PROFILE_IMAGE_BUSY`가 된다(보안 리뷰 LOW, 2026-12-08). NSU-151에 같은 요구를 적는다 |
+| 요청 본문 버퍼링 | nginx의 이 경로에서 `proxy_request_buffering`을 켠 채로 둔다(nginx 기본값). 서버는 파트를 읽을 때부터 디코딩 자리를 잡으므로(계약 16 §2.2), 버퍼링을 끄면 본문을 천천히 보내는 요청 2개가 자리를 모두 잡아 다른 올리기가 `PROFILE_IMAGE_BUSY`가 된다(보안 리뷰 LOW, 2026-12-08). NSU-151에 같은 요구를 적는다 |
 | 저장소 끄기 | 켠 적이 있는 환경에서 `PROFILE_IMAGE_STORAGE_ENABLED=false`로 바꾸려면 삭제 대기열이 빈 뒤에 끈다. 꺼진 동안은 정리 작업이 돌지 않는다 |
 
 ### 범위 밖
@@ -336,7 +336,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 - 메모의 재사용 기한은 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각으로 계산한다. 서버 역할의 임시 자격 증명이 주소보다 먼저 만료되면 S3가 그 주소를 거절하므로, 주소 만료만 보면 프로필을 다시 받아도 옛 주소가 나온다. 만료 시각을 알 수 없는 임시 자격 증명이면 재사용하지 않는다. 장기 키는 만료가 없어 주소 만료만 본다. SDK가 주는 만료 정보는 구현 첫 단계에서 Context7로 확인한다(리뷰 지적, 2026-12-08).
 - 브라우저 캐시 기한은 주소의 만료 시각에 맞춘다. 객체에 고정 `max-age`를 두면 주소 만료 직전에 처음 받은 응답이 그 뒤로 `max-age`만큼 더 쓰여, 지운 뒤 10분을 넘길 수 있다(RFC 9111 §4.2). 그래서 서명할 때 응답 머리글 `Cache-Control: private, must-revalidate`(`max-age` 없음)와 `Expires: 주소 만료 시각`을 함께 서명하고, 객체 메타데이터는 `private, no-cache`로 둔다. 같은 주소를 재사용하므로 다시 볼 때 브라우저 캐시는 그대로 맞는다(리뷰 지적, 2026-12-08).
 - 같은 종류 지적이 두 번 나와 장치를 넓혔다(2026-12-08 설계 리뷰 2차). 캐시 규칙은 "주소 만료 뒤에는 재검증 없이 캐시 응답을 쓰지 않는다" 하나로 정한다. 서명 응답 머리글은 `Cache-Control: private, must-revalidate`와 `Expires: 주소 만료 시각`이다. `must-revalidate`가 있으면 만료된 응답을 원 서버 확인 없이 쓰지 않고(RFC 9111 §5.2.2.2), 만료된 주소의 확인은 S3가 거절하므로 지운 이미지가 다시 나오지 않는다. 경계: 이미 열려 있는 화면에 그려진 이미지(같은 문서의 메모리 이미지)는 HTTP 캐시가 아니라 이 규칙 밖이다. 화면을 다시 불러오면 사라진다.
-- 화면은 이미지를 못 받으면 기본 이미지를 보여 주고, 그 이미지 주인의 프로필만 한 번 다시 받는다(계약 15 §5). 추천을 다시 요청하지 않는다.
+- 화면은 이미지를 못 받으면 기본 이미지를 보여 주고, 그 이미지 주인의 프로필만 한 번 다시 받는다(계약 16 §5). 추천을 다시 요청하지 않는다.
 - API 응답의 `Cache-Control: no-store`는 Spring Security 기본 머리글이 넣고 테스트가 지킨다(#370 D11).
 
 ### D13 오류 코드·요청 한도·시연 필터
@@ -487,7 +487,7 @@ DELETE /api/v1/me/profile-image
 | 09 응답·컨트롤러(`artist/profile`) | 같은 칸. `view`(54~66행)는 ARTIST면 `mine`, EVENT_PARTNER면 `ofArtists(List.of(id))` | 필드 집합 테스트(`ArtistProfileApiIntegrationTest` 38행). 계약 09는 #372 뒤 |
 | 추천 응답(#370 뒤) | `RecommendationResponse.Artist`의 칸을 `ProfileImageUrl`로. 행사 기준(`assemble`·`showNow`)과 즉시 추천(`RecommendationResponse::item`을 함께 씀)에서 스냅숏 뒤 `ofArtists` 한 번 | `CurrentFacts`는 그대로 |
 | 공유 파일(머지 직전 한 커밋) | `ErrorCode`(+4), `OpenApiDocsIntegrationTest`(병합 기준 + 2), `lombok-style-files.txt`, `.env.example`, `README.md` | `ErrorCode`는 강석윤 님 파일(PR 특이사항). `SecurityConfig`·`RequestBudget`·`user-request-limit.properties`는 바꾸지 않는다 |
-| 문서·runbook | 이 ADR, 계약 15·05(이 브랜치), 09·02·00 §8·§12, recommendation_generation/00 546·931행(머지 직전), runbook `demo_deployment`(nginx·IAM·환경 변수·PG 18·롤백 순서)·`demo_reset`(초기화 전 두 표에 적힌 키 지우기) | `demo_reset`은 #370·#342 뒤 |
+| 문서·runbook | 이 ADR, 계약 16·05(이 브랜치), 09·02·00 §8·§12, recommendation_generation/00 546·931행(머지 직전), runbook `demo_deployment`(nginx·IAM·환경 변수·PG 18·롤백 순서)·`demo_reset`(초기화 전 두 표에 적힌 키 지우기) | `demo_reset`은 #370·#342 뒤 |
 
 ### 타입 스케치
 
@@ -733,7 +733,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | E4 | multipart 본문의 `DELETE`는 토큰이 없어도 `415`다(00 §12) |
 | E5 | 다른 연결이 이미지 행을 잡고 있으면 `503 PROFILE_IMAGE_BUSY`다 |
 | E6 | 글 프로필 `DELETE`(05·09)는 이미지 행을 지우지 않는다 |
-| E7 | (두 연결) 첫 `PUT`의 INSERT가 커밋되기 전에 시작한 `DELETE`는 0행을 지우고 `204`이며, `PUT` 커밋 뒤 이미지가 남는다(계약 15 §5의 한계를 고정). `PUT`의 `200` 뒤에 보낸 `DELETE`는 그 이미지를 지운다 |
+| E7 | (두 연결) 첫 `PUT`의 INSERT가 커밋되기 전에 시작한 `DELETE`는 0행을 지우고 `204`이며, `PUT` 커밋 뒤 이미지가 남는다(계약 16 §5의 한계를 고정). `PUT`의 `200` 뒤에 보낸 `DELETE`는 그 이미지를 지운다 |
 
 **I. 이미지 처리(단위)**
 
@@ -797,15 +797,15 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 
 | 관점 | 확인 | 반영 |
 |---|---|---|
-| 입력·출력 타입 | `PUT`은 파트 `image` 하나와 `{profileImageUrl}`, `DELETE`는 본문 없는 `204`, 기존 응답에는 칸 하나 | 15 §2·§3 |
-| 오류 형식 하나 | ADR-007 `{code, message}`. 표준 `413`·`415`만 `ProblemDetail`(04와 같음) | 15 §4 |
+| 입력·출력 타입 | `PUT`은 파트 `image` 하나와 `{profileImageUrl}`, `DELETE`는 본문 없는 `204`, 기존 응답에는 칸 하나 | 16 §2·§3 |
+| 오류 형식 하나 | ADR-007 `{code, message}`. 표준 `413`·`415`만 `ProblemDetail`(04와 같음) | 16 §4 |
 | 경계에서 검증 | 파트·형식·크기는 요청 진입에서, DB 트리거·`CHECK`는 마지막 방어 | D4·D6 |
 | 페이지네이션 | 목록 API가 없다. `ofArtists`는 모듈 안 포트이고 추천은 최대 100명 | 해당 없음 |
-| 추가는 하위 호환 | `profileImageUrl`은 늘 키가 있고 `null`일 수 있다. 02는 같은 칸이 이미 있다. **지적 1**: 주소의 모양(쿼리 매개변수, 만료)에 기대는 화면이 생기면 바꿀 수 없다(Hyrum) | 15 §3에 "주소는 불투명한 문자열, 주소에서 만료를 읽지 않음"을 적었다 |
-| 이름 | `/me/profile-image`는 `/me/artist-profile`과 같은 단수 하위 자원이다. SSOT 용어 Profile Image, 응답 칸 `profileImageUrl`, `code`는 UPPER_SNAKE | 15 §1 |
-| 다시 보내기 | `PUT`은 전체 교체라 다시 보내도 이미지는 한 장이다(주소는 바뀐다). `DELETE`는 멱등이다. **지적 2**: 결과를 모를 때 화면이 할 일이 없었다 | 15 §1에 "멱등 키 없음, `500`·연결 끊김이면 프로필을 다시 받아 확인"을 적었다 |
-| 진행 중 중복 | **지적 3**: 같은 사용자의 동시 `PUT` 결과가 계약에 없었다 | 15 §5에 "둘 다 `200`, 나중에 커밋된 것이 남고 먼저 받은 주소는 곧 실패할 수 있음"을 적었다. `409`를 쓰지 않는 이유는 05 §5의 "나중 저장이 이김"과 같다 |
-| 조건에 따라 다른 모양 | `PUT` 응답 모양은 늘 같다. **지적 4**: `200`인데 `null`인 경우의 뜻이 없었다 | 15 §3에 "저장은 됐고 주소를 만들지 못함, 프로필을 다시 받음"을 적었다 |
+| 추가는 하위 호환 | `profileImageUrl`은 늘 키가 있고 `null`일 수 있다. 02는 같은 칸이 이미 있다. **지적 1**: 주소의 모양(쿼리 매개변수, 만료)에 기대는 화면이 생기면 바꿀 수 없다(Hyrum) | 16 §3에 "주소는 불투명한 문자열, 주소에서 만료를 읽지 않음"을 적었다 |
+| 이름 | `/me/profile-image`는 `/me/artist-profile`과 같은 단수 하위 자원이다. SSOT 용어 Profile Image, 응답 칸 `profileImageUrl`, `code`는 UPPER_SNAKE | 16 §1 |
+| 다시 보내기 | `PUT`은 전체 교체라 다시 보내도 이미지는 한 장이다(주소는 바뀐다). `DELETE`는 멱등이다. **지적 2**: 결과를 모를 때 화면이 할 일이 없었다 | 16 §1에 "멱등 키 없음, `500`·연결 끊김이면 프로필을 다시 받아 확인"을 적었다 |
+| 진행 중 중복 | **지적 3**: 같은 사용자의 동시 `PUT` 결과가 계약에 없었다 | 16 §5에 "둘 다 `200`, 나중에 커밋된 것이 남고 먼저 받은 주소는 곧 실패할 수 있음"을 적었다. `409`를 쓰지 않는 이유는 05 §5의 "나중 저장이 이김"과 같다 |
+| 조건에 따라 다른 모양 | `PUT` 응답 모양은 늘 같다. **지적 4**: `200`인데 `null`인 경우의 뜻이 없었다 | 16 §3에 "저장은 됐고 주소를 만들지 못함, 프로필을 다시 받음"을 적었다 |
 
 지적 4건을 모두 반영했다.
 
@@ -877,18 +877,18 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 | # | 할 일 |
 |---|---|
 | 1 | 마이그레이션 번호를 `main`의 가장 큰 번호 다음으로 바꾼다(지금 V24 임시. #367·#370도 V24) |
-| 2 | 계약 번호를 16으로 바꾼다. #386(NSU-191)이 `15_event_search.md`를 쓰고 먼저 머지된다(2026-12-08 지휘 확인). ADR·05 계약·`ErrorCode` 주석("API 15 §4")·PR 본문의 참조를 함께 바꾼다 |
+| 2 | (2026-12-09 함) 계약 번호를 16으로 바꿨다. #386(NSU-191)이 `15_event_search.md`를 쓴다. ADR·05 계약·PR 본문의 참조를 함께 바꿨고, 코드 주석(`ErrorCode`의 "API 15 §4" 등)은 main 병합 때 구현 세션이 바꾼다 |
 | 3 | `ErrorCode`에 4개를 한 커밋으로 더한다(강석윤 님 파일, PR 특이사항) |
 | 4 | `OpenApiDocsIntegrationTest`의 개수를 병합 기준 + 2로, `profileImageUrl` 스키마를 `nullable` 문자열로 확인한다 |
 | 5 | `lombok-style-files.txt`에 새 `src/main` 파일을 더한다 |
 | 6 | 00 §12에 세 번째 업로드 경로(이 경로)와 nginx 권장값(이 경로 11MiB)을, §8에 새 `code` 언급을 더한다 |
 | 7 | 09(#372 뒤): §0 "프로필 사진(NSU-130)" 행을 정하는 쪽으로, §3·§4.2 응답에 `profileImageUrl`, §8 프론트 행 |
-| 8 | 02(#369·#370 뒤): §0의 "`artist.profileImageUrl`의 URL 형식"을 15를 가리키게, §2.1 칸 설명, §8.3 즉시 추천 |
-| 9 | recommendation_generation/00 546·931행을 15를 가리키게 |
+| 8 | 02(#369·#370 뒤): §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 |
+| 9 | recommendation_generation/00 546·931행을 16을 가리키게 |
 | 10 | 추천 응답·뷰 코드(#370 뒤)와 `demo_reset`(#370·#342 뒤) |
 | 11 | `.env.example`·`README.md`에 환경 변수 |
 | 12 | main 병합 뒤 유예 시간 하한을 다시 계산한다. #381이 Hikari `connection-timeout`을 1초로 바꿔 하한이 4 × (15 + 1 + 6) = 88초다. Rationale D8의 "204초"와 O1의 "유예 시간 3분이면 시작하지 않는다"를 새 하한에 맞춘다(테스트도 하한 미만 값으로) |
-| 13 | 시연 쓰기 차단(#372, 2026-12-08 머지): `DemoWriteFilter`는 읽기 메서드가 아닌 로그인 요청을 허용 목록 밖이면 모두 막는다. main 병합 뒤 이미지 올리기·지우기가 허용 목록 밖 계정에서 `403 DEMO_WRITE_NOT_ALLOWED`인지 테스트로 확인한다(계약 15 §2.2 1-1). 09 계약(항목 7)은 #372 머지로 지금 고칠 수 있다 |
+| 13 | 시연 쓰기 차단(#372, 2026-12-08 머지): `DemoWriteFilter`는 읽기 메서드가 아닌 로그인 요청을 허용 목록 밖이면 모두 막는다. main 병합 뒤 이미지 올리기·지우기가 허용 목록 밖 계정에서 `403 DEMO_WRITE_NOT_ALLOWED`인지 테스트로 확인한다(계약 16 §2.2 1-1). 09 계약(항목 7)은 #372 머지로 지금 고칠 수 있다 |
 
 ## Excluded
 

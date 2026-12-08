@@ -9,7 +9,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
-> 상태: Proposed. 2026-12-08 NSU-130 설계 세션에서 정했다. 보는 사람과 주소(§5), 원본을 남기지 않음(§2.3), 탈퇴 때 파기(§3)는 2026-12-08 사용자 결정이다. 문서 번호 15는 머지 때 다시 확인한다(#367이 14를 쓴다).
+> 상태: Proposed. 2026-12-08 NSU-130 설계 세션에서 정했다. 보는 사람과 주소(§5), 원본을 남기지 않음(§2.3), 탈퇴 때 파기(§3)는 2026-12-08 사용자 결정이다. 문서 번호는 16이다(#367이 14, #386이 15를 쓴다).
 
 ---
 
