@@ -2,6 +2,7 @@ package com.nsu.capstone.board.presentation.dto;
 
 import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 
+import com.nsu.capstone.board.application.BoardCategory;
 import com.nsu.capstone.global.web.JsonStringOnlyDeserializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import tools.jackson.databind.annotation.JsonDeserialize;
@@ -12,9 +13,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  * 보정한다(00 §10.1).
  */
 public record BoardPostRequest(
-        @Schema(
-                requiredMode = REQUIRED,
-                allowableValues = {"RECRUITMENT", "FREE"})
+        @Schema(implementation = BoardCategory.class, requiredMode = REQUIRED)
         @JsonDeserialize(using = JsonStringOnlyDeserializer.class)
         String category,
 

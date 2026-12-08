@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nsu.capstone.TestcontainersConfiguration;
 import com.nsu.capstone.artist.schedule.ArtistScheduleStatus;
 import com.nsu.capstone.board.application.BoardCategory;
+import com.nsu.capstone.board.presentation.dto.BoardPostRequest;
 import com.nsu.capstone.event.application.EventPeriod;
 import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.domain.EventType;
@@ -18,6 +19,7 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.Tempo;
 import com.nsu.capstone.event.domain.Vocal;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -592,6 +594,10 @@ class OpenApiDocsIntegrationTest {
         assertThat(required).containsExactlyInAnyOrder("category", "title", "body");
         assertThat(enumValues(docs, request.path("properties").path("category")))
                 .isEqualTo(names(BoardCategory.class));
+        // 문서 출력은 값을 문자열로 나열해도 같다. 그래서 enum을 가리키는지는 어노테이션으로 본다(00 §10.1)
+        Schema category = BoardPostRequest.class.getDeclaredField("category").getAnnotation(Schema.class);
+        assertThat(category.allowableValues()).isEmpty();
+        assertThat(category.implementation()).isEqualTo(BoardCategory.class);
     }
 
     @Test
