@@ -1,23 +1,48 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
+import java.sql.SQLException;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 이미지를 바꾸고 지우는 순서를 정한다. 트랜잭션 안에서는 저장소를 부르지 않는다(ADR profile_image/00 D7). */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 class ProfileImageWriter {
+
+    /** PostgreSQL SQL state: lock_timeout 초과(55P03), 교착(40P01) */
+    private static final Set<String> LOCK_FAILURES = Set.of("55P03", "40P01");
 
     private final ProfileImageTable table;
     private final TransactionTemplate transaction;
 
     /** 계정 상태는 보지 않는다. 이미지가 없어도 성공이다. */
     void remove(UUID userId) {
-        transaction.executeWithoutResult(status -> {
-            table.limitLockWait();
-            table.remove(userId).ifPresent(table::enqueueDeletion);
-        });
+        try {
+            transaction.executeWithoutResult(status -> {
+                table.limitLockWait();
+                table.remove(userId).ifPresent(table::enqueueDeletion);
+            });
+        } catch (DataAccessException exception) {
+            throw busyIfLocked(exception, userId);
+        }
+    }
+
+    /** 잠금 실패만 503으로 옮기고, 다른 DB 오류는 그대로 올려 500과 오류 로그로 남긴다. */
+    private static RuntimeException busyIfLocked(DataAccessException exception, UUID userId) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && LOCK_FAILURES.contains(sql.getSQLState())) {
+                log.warn("프로필 이미지 잠금을 잡지 못했다: 회원 {}, SQL state {}", userId, sql.getSQLState());
+                return new BusinessException(ErrorCode.PROFILE_IMAGE_BUSY);
+            }
+        }
+        return exception;
     }
 }
