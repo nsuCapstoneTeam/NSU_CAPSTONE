@@ -86,8 +86,9 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 5. 트리거는 필터 없는 `pull_request`와 `main`의 `push`이고, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
 6. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
 7. 최상위 `permissions`는 `contents: read`뿐이고, `backend-test`는 권한을 넓히지 않으며, 파일에 `secrets.` 참조가 없다.
+8. 어느 job 하나는 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 되돌리기에서도 남긴다.
 
-경계: 이 단언은 workflow 파일만 본다. `build.gradle`의 `test` 설정(필터, `ignoreFailures`)이나 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다.
+경계: 이 단언은 workflow 파일만 본다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
 
 구현 주의: 테스트가 쓰는 SnakeYAML은 `on:` 키를 문자열이 아니라 Boolean `true`로 읽는다.
 
@@ -103,7 +104,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 - 같은 컴퓨터의 다른 프로세스가 `127.0.0.1` 포트를 잡으면 테스트 컨테이너 접속을 가로채 거짓 실패가 난다(NSU-204).
 - 2026-12-08 사용자가 전체 테스트를 CI에서 돌리기로 확정했다.
 - 지금 CI의 backend job은 `backend-lint`(약 1.5분, 파일 검사 테스트)와 `backend-log-safety`(약 4.5분, `global.logging` 테스트)뿐이다.
-- `pull_request` 실행은 PR head와 base를 합친 커밋에서 돈다. base가 움직여도 PR에 push가 없으면 다시 돌지 않는다.
+- `pull_request` 실행은 PR head와 base를 합친 커밋에서 돈다. base가 움직여도 PR에 push가 없으면 다시 돌지 않는다. 재실행도 처음과 같은 커밋을 검사한다([GitHub 문서](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)).
 - 각자 통과한 두 PR이 합쳐져 `main`이 깨진 사례가 있었다(NSU-132: 문서 테스트와 새 컨트롤러가 같은 날 따로 머지됨).
 - CI에서 결과가 달라질 수 있는 곳(첫 실행에서 확인한다)
   - 시간 단언: `CommentConcurrencyIntegrationTest`의 3초 뒤 503, `SignupSendRedisFailureIntegrationTest`의 400ms 마감, `RecommendationApiIntegrationTest`의 격리 수준 2건
@@ -145,14 +146,24 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 |---|---|---|---|
 | 정확성 | 머지하는 쪽이 절차를 지키면 머지 전에 잡는다. 놓치면 `main` 실행이 잡는다 | 머지 전에 항상 잡는다 | 머지 전에 항상 잡는다 |
 | 보안 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 성능(머지 대기) | backend가 바뀌지 않았으면 대기가 없다 | 머지할 때마다 다른 PR을 갱신해 하나씩 다시 검사한다 | 대기열이 합친 상태를 자동으로 검사한다 |
+| 성능(머지 대기) | `main`에 `frontend/` 밖의 새 커밋이 없으면 대기가 없다 | 머지할 때마다 다른 PR을 갱신해 하나씩 다시 검사한다 | 대기열이 합친 상태를 자동으로 검사한다 |
 | 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 확장성(PR이 많을 때) | 사람이 판단하는 양이 늘어난다 | PR 수만큼 직렬이 된다 | 가장 좋다 |
+| 확장성(PR이 많을 때) | backend PR이 몰리면 머지가 하나씩 이어진다 | PR 수만큼 직렬이 된다 | 가장 좋다 |
 | 운영 부담 | 절차를 지켜야 한다 | 설정 한 번 | `merge_group` 트리거와 설정을 더하고 머지 방법이 바뀐다 |
 | 사용자 경험 | 팀원 PR을 갱신하라고 강제하지 않는다 | 팀원이 머지마다 브랜치를 갱신한다 | 팀원이 새 흐름을 익혀야 한다 |
 | 구현량 | 없음 | 설정 | 설정 + workflow |
 
-"필요할 때"는 PR의 마지막 CI 실행 뒤에 `main`의 `backend/`, `docs/runbook/`, `.github/`가 바뀐 경우다. 테스트가 `docs/runbook`의 SQL을 읽기 때문에 문서 폴더 하나가 들어간다. `main` 실행이 실패하면 다음 머지를 멈추고 먼저 고친다.
+"필요할 때"는 PR head에 없는 `main` 커밋 중에 `frontend/` 밖을 바꾼 것이 있는 경우다. 아래 명령이 한 줄이라도 내면 `main`을 PR에 합치고, 새 head의 `backend-test` 통과를 확인한 뒤 머지한다.
+
+```bash
+git fetch origin
+git log --oneline <PR head>..origin/main -- ':/' ':(top,exclude)frontend'
+```
+
+- CI 실행 시각을 기준으로 삼지 않는다. 재실행은 처음과 같은 커밋을 검사하므로, 방금 통과한 실행도 그 뒤의 `main` 변경을 보지 않았을 수 있다.
+- 테스트가 읽는 파일을 목록으로 관리하지 않고 `frontend/`만 뺀다. 테스트는 `backend/` 밖의 `docs/runbook/`, `docs/adr/artist_trust_architecture/09_reliability_decay_gamma.md`, `.github/workflows/ci.yml`도 읽는다. `frontend/`를 읽는 backend 테스트와 `backend/scripts` 테스트는 없다.
+- 2026-12-08 기준 최근 `main` 커밋 80개 중 23개가 `frontend/`만 바꿨고 7개가 문서·루트 파일만 바꿨다. `frontend/`는 빼는 효과가 크고, 문서까지 목록으로 가려 얻는 효과는 작다.
+- 이 조건이 놓친 것은 `main`의 push 실행이 잡는다. 그 실행이 실패하면 다음 머지를 멈추고 먼저 고친다.
 
 merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 계속 잦거나 합친 뒤 깨지는 일이 생기면 다시 본다.
 
@@ -174,6 +185,7 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 - 문서나 frontend만 바꾼 PR에도 전체 테스트가 돈다. 검사가 끝나기를 기다리는 머지 절차에서는 그런 PR도 늦어진다.
 - NSU-135의 "실패한 PR은 머지할 수 없다"는 4절 3단계 뒤에 충족된다. 그 전에는 이슈를 닫지 않는다.
 - `backend-test`가 `main`에서 통과하면 개발자 컴퓨터의 전체 테스트 순번은 없앤다.
+- backend를 바꾼 PR이 여러 개 대기하면 머지는 여전히 하나씩 이어지고, PR마다 CI 1회를 기다린다. 없어지는 것은 개발자 컴퓨터의 점유와 거짓 실패다.
 
 ## 뺀 것
 
@@ -184,6 +196,7 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 | 테스트 병렬 실행·job 분할 | CI 실행 시간을 아직 재지 않았다. `build.gradle`은 열린 PR(#371)이 고치고 있다 | 첫 실행이 30분을 넘을 때 |
 | Docker 이미지 캐시 | 이미지 받는 시간을 아직 재지 않았다 | 받는 시간이 크게 나올 때 |
 | merge queue·"최신 브랜치 요구" | 위 비교 | 2026-12-12 시연 뒤 |
+| 검사한 base SHA를 실행 로그에서 읽어 비교 | 합치는 횟수는 줄지만, 로그의 `Merge <head> into <base>` 문장 형식에 의존한다 | 재검사 대기가 실제로 잦을 때 |
 | 이미지 빌드·배포 workflow(ADR-006) | NSU-150·151·152의 범위다 | 해당 이슈 |
 
 ## 재사용
@@ -193,5 +206,14 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 
 ## 되돌리기
 
-- `backend-test` job과 그 단언을 지우고 `concurrency` 그룹을 되돌린다.
-- 이미 필수 검사로 지정했다면 **ruleset에서 먼저 뺀다.** 순서가 바뀌면 보고되지 않는 검사 때문에 모든 PR이 막힌다.
+어느 단계에서 되돌려도 `global.logging` 테스트를 돌리는 필수 검사가 하나는 남아야 한다. 이 테스트는 로그에 개인정보가 새지 않는지 본다.
+
+| 되돌리는 시점 | 순서 |
+|---|---|
+| ruleset 변경 전(4절 3단계 전) | 이 PR을 되돌린다. 기존 `backend-log-safety` job, 단언, 필수 검사가 그대로다 |
+| ruleset 변경 뒤, `backend-log-safety` job이 남아 있을 때 | ① ruleset 편집 한 번으로 `backend-log-safety`를 넣고 `backend-test`를 뺀다 ② `backend-test` job과 그 단언을 지운다 |
+| `backend-log-safety` job을 지운 뒤 | ① 그 job과 단언을 되살리는 PR을 머지하고 `main`에서 통과를 확인한다 ② ruleset 편집 한 번으로 `backend-log-safety`를 넣고 `backend-test`를 뺀다 ③ `backend-test` job과 그 단언을 지운다 |
+
+- ruleset에서 빼기 전에 job을 지우면 보고되지 않는 검사 때문에 모든 PR이 막힌다.
+- ruleset을 바꾼 뒤의 되돌리기에서는 5절 8번 단언을 지우지 않는다.
+- `concurrency` 그룹을 `github.ref`로 되돌리고, 머지 절차를 이미 바꿨으면 로컬 전체 테스트로 돌아간다.
