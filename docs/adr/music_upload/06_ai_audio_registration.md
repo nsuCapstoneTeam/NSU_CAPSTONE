@@ -266,7 +266,7 @@ CREATE INDEX idx_music_audio_revisions_processing ON music_audio_revisions (crea
 - DB 연결: 작업 스레드는 네트워크 동안 연결을 잡지 않는다. 상태 전이는 업로드와 같은 쓰기 허가를 쓴다. 허가는 `MusicTransactions.write`가 잡고 놓는다(music_upload/07). 점유·해제·게이트·stuck 문장은 허가 없이 짧게 연결 하나를 빌린다. 그래서 PR-B가 한꺼번에 더 빌리는 연결은 `max-in-flight + 1`(작업 스레드 + 스케줄러)이다. 켜져 있으면 `music.write-permits + max-in-flight + 1 < Hikari 최대 연결 수`를 기동 검증에 더한다(§15).
 - 업로드 커밋 뒤에 작업을 깨우지 않는다. tick 10초면 시연에 충분하고, music에 두 번째 진입점을 만들지 않는다.
 
-**호출마다 남은 점유 시간을 본다.** 게이트(§6)는 `g.lease_until > now() + :callBudget`도 본다. `callBudget`은 그 호출의 connect + read timeout(창구는 `music.write-wait`)에 `deadline-margin`을 더한 값이다. `deadline-margin`(기본 60초)은 Hikari 연결 대기 상한(ADR 04 §5, 30초)과 전이·창구 문장 상한(NSU-155)의 합보다 길다(기동 검증). 게이트 문장의 `now()`는 연결을 얻은 뒤의 DB 시각이라, 앞선 연결 대기가 길었으면 여기서 걸린다. 남은 시간이 모자라면 호출하지 않고 `NOT_COUNTED`로 해제한다(`ai_busy_until`은 그대로다). 그래서 어떤 호출도 점유가 끝난 뒤까지 이어지지 않고, 아래 식이 틀려도 정확성은 깨지지 않는다. 식은 보통의 시도가 한 점유 안에 끝나게 하는 크기 기준일 뿐이다. 호출마다의 연결 대기는 식에 넣지 않는다.
+**호출마다 남은 점유 시간을 본다.** 게이트(§6)는 `g.lease_until > now() + :callBudget`도 본다. `callBudget`은 그 호출의 connect + read timeout(창구는 `music.write-wait`)에 `deadline-margin`을 더한 값이다. `deadline-margin`(기본 60초)은 Hikari 연결 대기 상한([db_timeouts/01](../db_timeouts/01_connection_wait_timeout.md), 1초. 이 ADR을 쓸 때는 기본 30초)과 전이·창구 문장 상한(NSU-155)의 합보다 길다(기동 검증). 게이트 문장의 `now()`는 연결을 얻은 뒤의 DB 시각이라, 앞선 연결 대기가 길었으면 여기서 걸린다. 남은 시간이 모자라면 호출하지 않고 `NOT_COUNTED`로 해제한다(`ai_busy_until`은 그대로다). 그래서 어떤 호출도 점유가 끝난 뒤까지 이어지지 않고, 아래 식이 틀려도 정확성은 깨지지 않는다. 식은 보통의 시도가 한 점유 안에 끝나게 하는 크기 기준일 뿐이다. 호출마다의 연결 대기는 식에 넣지 않는다.
 
 **`lease` 기동 검증**: 한 시도의 최악 시간 합보다 길어야 한다.
 

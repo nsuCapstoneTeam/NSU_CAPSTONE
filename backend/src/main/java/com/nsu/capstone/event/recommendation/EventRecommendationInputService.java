@@ -30,6 +30,15 @@ public class EventRecommendationInputService {
         return EventSnapshot.of(access.load(eventId, userId, Operation.RECOMMEND));
     }
 
+    /**
+     * 추천 결과의 곡 재생 주소를 받을 수 있는 행사인지 검사한다(ADR recommendation_generation/03). 등록자만 통과하고
+     * 404 EVENT_NOT_FOUND → 403 ACCESS_DENIED 순서다. 취소하거나 시작한 행사도 통과한다. 재생 요청의 읽기 트랜잭션 안에서 부른다.
+     */
+    @Transactional(readOnly = true)
+    public void requireRecommendationResultAccess(UUID eventId, UUID userId) {
+        access.load(eventId, userId, Operation.RECOMMENDATION_RESULT);
+    }
+
     /** 저장한 추천 결과와 견줄 지금의 지문(03 §8.3). 취소·시작은 보지 않고, 삭제한 행사면 빈 값이다. */
     @Transactional(readOnly = true)
     public Optional<EventFingerprint> currentFingerprint(UUID eventId, UUID userId) {
