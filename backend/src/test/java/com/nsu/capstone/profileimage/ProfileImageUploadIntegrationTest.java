@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
@@ -198,6 +199,40 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(response.getBody()).contains("PROFILE_IMAGE_UNAVAILABLE");
         assertThat(imageKeys(artist)).containsExactly(key);
         assertThat(storedKeys()).isEmpty();
+    }
+
+    @Test
+    void 파트가_image_파일_하나가_아니면_VALIDATION_ERROR다() {
+        byte[] file = photo(64, 64);
+        Map<String, MultiValueMap<String, Object>> bodies = Map.of(
+                "image 없음", parts("other", attachment(file)),
+                "텍스트 파트", parts("image", "me.png"),
+                "image 두 번", parts("image", attachment(file), "image", attachment(file)),
+                "다른 파트가 더 있음", parts("image", attachment(file), "memo", "안녕"));
+
+        bodies.forEach((name, body) -> {
+            ResponseEntity<String> response = send(artist, body);
+
+            assertThat(response.getStatusCode().value()).as(name).isEqualTo(400);
+            assertThat(response.getBody()).as(name).contains("VALIDATION_ERROR");
+        });
+        assertThat(imageKeys(artist)).isEmpty();
+        assertThat(storedKeys()).isEmpty();
+    }
+
+    @Test
+    void 파일이_10MiB를_넘으면_413이다() {
+        ResponseEntity<String> response = upload(artist, new byte[10 * 1024 * 1024 + 1]);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(413);
+    }
+
+    private static MultiValueMap<String, Object> parts(Object... namesAndValues) {
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            body.add((String) namesAndValues[i], namesAndValues[i + 1]);
+        }
+        return body;
     }
 
     private void awaitLockWait(String queryPattern) throws InterruptedException {

@@ -45,7 +45,7 @@ class ProfileImageWriter {
         }
         NormalizedImage image;
         try (parts) {
-            image = codec.normalize(bytes(parts.read().getFirst()));
+            image = codec.normalize(bytes(imagePart(parts.read())));
         }
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
@@ -88,6 +88,16 @@ class ProfileImageWriter {
             }
             throw e instanceof DataAccessException failure ? busyIfLocked(failure, userId) : e;
         }
+    }
+
+    /** 파일 파트 image 하나만 받는다(계약 15 §2.1). 파일 이름은 파일 파트인지 가리는 데만 쓴다. */
+    private static Part imagePart(List<Part> parts) {
+        if (parts.size() != 1
+                || !"image".equals(parts.getFirst().getName())
+                || parts.getFirst().getSubmittedFileName() == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        return parts.getFirst();
     }
 
     private static byte[] bytes(Part part) {
