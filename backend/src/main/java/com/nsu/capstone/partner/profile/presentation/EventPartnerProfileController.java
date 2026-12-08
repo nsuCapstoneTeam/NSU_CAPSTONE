@@ -64,8 +64,8 @@ public class EventPartnerProfileController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public EventPartnerProfileResponse put(
             @AuthenticationPrincipal Jwt jwt, @RequestBody EventPartnerProfileRequest request) {
-        return EventPartnerProfileResponse.from(
-                service.save(UUID.fromString(jwt.getSubject()), request.toContent()), null);
+        StoredProfile saved = service.save(UUID.fromString(jwt.getSubject()), request.toContent());
+        return EventPartnerProfileResponse.from(saved, profileImages.mine(jwt).orElse(null));
     }
 
     @DeleteMapping

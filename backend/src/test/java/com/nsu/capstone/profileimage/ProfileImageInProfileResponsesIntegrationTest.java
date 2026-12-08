@@ -1,7 +1,9 @@
 package com.nsu.capstone.profileimage;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,6 +21,22 @@ class ProfileImageInProfileResponsesIntegrationTest extends ProfileImageStorageI
     void deleteProfiles() {
         jdbcTemplate.update("DELETE FROM event_partner_profiles");
         jdbcTemplate.update("DELETE FROM artist_profiles");
+    }
+
+    @Test
+    void EVENT_PARTNER_프로필_수정_응답에도_이미지_주소가_있다() throws Exception {
+        String key = insertImage(partner);
+
+        mockMvc.perform(put(PARTNER_PROFILE)
+                        .header("Authorization", bearer(partner))
+                        .contentType(APPLICATION_JSON)
+                        .content(
+                                """
+                                {"name": "김담당", "eventTypes": ["CAMPUS_EVENT"], "regionCodes": ["11"]}"""))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$.name").value("김담당"))
+                .andExpect(jsonPath("$.profileImageUrl").value(containsString(key)));
     }
 
     @Test
