@@ -69,6 +69,8 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
       } else {
         setWaitSeconds(0);
         setWaitUntil(null);
+        // 기다림이 끝나면 "요청이 너무 많아요" 알림도 지운다 (다른 알림이 떠 있으면 그대로)
+        setNotice((prev) => (prev?.kind === 'wait' ? null : prev));
       }
     };
     const first = setTimeout(tick, 0);
@@ -100,7 +102,7 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
       if (!alive.current) return false;
       const { kind, message } = uploadErrorOf(error);
       // 본인확인 전이면 위쪽 본인확인 안내가 같은 말을 하므로 아래 알림은 띄우지 않는다
-      setNotice(kind === 'identity' ? null : { tone: 'error', text: message });
+      setNotice(kind === 'identity' ? null : { tone: 'error', text: message, kind });
       if (kind === 'identity') setIdentityState('unverified');
       if (kind === 'terms') {
         setTermsChanged((n) => n + 1);

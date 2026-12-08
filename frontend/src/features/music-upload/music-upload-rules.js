@@ -1,7 +1,6 @@
 // 곡 업로드 화면의 입력 규칙과 문구 (계약 docs/api/04_music.md §2, NSU-200)
 // 화면 없이 값만 다루는 순수 함수 (실행 테스트: node --test src/features/music-upload/music-upload-rules.test.js)
 // 형식·길이의 최종 판정은 서버가 파일 내용으로 한다. 화면은 보내기 전에 분명히 안 되는 것만 미리 막는다.
-import { formatWait } from '../auth/api/auth-api.js';
 import { WARRANTY_VERSION } from './music-rights-warranty.js';
 
 export const AUDIO_MAX_BYTES = 10 * 1024 * 1024; // 10MiB (계약 §2.1)
@@ -176,18 +175,25 @@ const ERRORS = {
   MUSIC_AUDIO_REJECTED: ['stop', '이 파일은 지금 다시 올릴 수 없어요. 원본에서 다시 내보낸 파일이나 다른 파일을 올려 주세요.'],
   ACCESS_DENIED: ['stop', '이 계정은 곡을 올릴 수 없어요. 활동 중인 아티스트 계정만 올릴 수 있어요.'],
   AUTHENTICATION_REQUIRED: ['stop', '로그인 시간이 지났어요. 다시 로그인한 뒤 올려 주세요. 고른 파일은 다시 골라야 해요.'],
-  TOO_MANY_REQUESTS: ['wait', '요청이 너무 많아요. 잠시 뒤에 다시 올려 주세요.'],
+  TOO_MANY_REQUESTS: ['wait', '요청이 너무 많아요. [올리기] 옆의 시간이 지나면 다시 올릴 수 있어요.'],
   ACCOUNT_CHANGED: ['stop', '로그인한 계정이 바뀌어 올리기를 멈췄어요.'],
   INVALID_RESPONSE: ['retry', '서버 응답을 읽지 못했어요. 다시 올리면 같은 곡으로 처리돼요.'],
 };
 const NETWORK = ['retry', '서버에 연결하지 못했어요. 다시 올리면 같은 파일은 곡이 하나만 생겨요.'];
 
-export function uploadErrorOf({ code, retryAfterSeconds = null } = {}) {
+// 429의 남은 시간은 알림에 고정해 두지 않고 [올리기] 옆에서 1초마다 줄여 보인다 (waitText)
+export function uploadErrorOf({ code } = {}) {
   const [kind, message] = ERRORS[code] ?? NETWORK;
-  if (code === 'TOO_MANY_REQUESTS' && retryAfterSeconds) {
-    return { kind, message: `요청이 너무 많아요. ${formatWait(retryAfterSeconds)} 뒤에 다시 올릴 수 있어요.` };
-  }
   return { kind, message };
+}
+
+// 남은 시간을 초 단위까지: "45초", "1분 30초", "2분". 분으로 올리지 않아 1초마다 줄어드는 것이 보인다 (CodeRabbit 리뷰)
+export function waitText(seconds) {
+  const total = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  if (!minutes) return `${rest}초`;
+  return rest ? `${minutes}분 ${rest}초` : `${minutes}분`;
 }
 
 // 올린 곡 한 줄의 상태 꼬리표 [{ text, tone }] (계약 §1.1, Slack #dev 12-07 김동엽 화면 안내)

@@ -18,6 +18,7 @@ import {
   songTags,
   toFormData,
   uploadErrorOf,
+  waitText,
 } from './music-upload-rules.js';
 import { WARRANTY_VERSION } from './music-rights-warranty.js';
 
@@ -136,8 +137,16 @@ describe('실패 안내 (계약 §2.3 "화면이 할 일", §4)', () => {
   it('본인확인, 문구 변경, 요청 한도를 나눠 안내한다', () => {
     assert.equal(uploadErrorOf({ code: 'IDENTITY_VERIFICATION_REQUIRED' }).kind, 'identity');
     assert.equal(uploadErrorOf({ code: 'REQUIRED_TERMS_NOT_AGREED' }).kind, 'terms');
-    assert.equal(uploadErrorOf({ code: 'TOO_MANY_REQUESTS', retryAfterSeconds: 90 }).message, '요청이 너무 많아요. 2분 뒤에 다시 올릴 수 있어요.');
     assert.equal(uploadErrorOf({ code: 'TOO_MANY_REQUESTS' }).kind, 'wait');
+  });
+
+  it('429 알림에는 시간을 고정해 두지 않고, 남은 시간은 초 단위까지 보인다 (CodeRabbit 리뷰)', () => {
+    assert.doesNotMatch(uploadErrorOf({ code: 'TOO_MANY_REQUESTS', retryAfterSeconds: 90 }).message, /\d/);
+    assert.equal(waitText(45), '45초');
+    assert.equal(waitText(90), '1분 30초');
+    assert.equal(waitText(61), '1분 1초');
+    assert.equal(waitText(120), '2분');
+    assert.equal(waitText(0.2), '1초');
   });
 
   it('계약의 화면 문구를 따른다', () => {

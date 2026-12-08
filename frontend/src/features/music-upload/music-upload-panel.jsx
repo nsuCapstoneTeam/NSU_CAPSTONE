@@ -9,9 +9,9 @@ import {
   formProblems,
   rightsSummary,
   songTags,
+  waitText,
 } from './music-upload-rules.js';
 import RightsDialog from './rights-dialog.jsx';
-import { formatWait } from '../auth/api/auth-api.js';
 import { useMusicUpload } from './use-music-upload.js';
 import './music-upload.css';
 
@@ -260,7 +260,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
           )}
           {waiting && !busy && (
             <span className="mu-hint">
-              {waitSeconds > 0 ? `${formatWait(waitSeconds)} 뒤에 다시 누를 수 있어요.` : '잠시 뒤 다시 누를 수 있어요.'}
+              {waitSeconds > 0 ? `${waitText(waitSeconds)} 뒤에 다시 누를 수 있어요.` : '잠시 뒤 다시 누를 수 있어요.'}
             </span>
           )}
         </div>
