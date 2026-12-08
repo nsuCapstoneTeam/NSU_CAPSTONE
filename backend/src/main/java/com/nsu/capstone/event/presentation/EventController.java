@@ -116,12 +116,13 @@ public class EventController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "409",
-            description = "EVENT_ALREADY_STARTED, EVENT_CANCELLED",
+            description = "EVENT_ALREADY_STARTED, EVENT_CANCELLED, EVENT_CHANGED",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public EventResponse update(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody EventRequest request) {
         UUID id = eventId(eventId);
-        return EventResponse.from(eventService.update(id, userId(jwt), request.toContent()));
+        return EventResponse.from(
+                eventService.update(id, userId(jwt), request.toContent(), request.expectedRevision()));
     }
 
     @PutMapping("/{eventId}/cancellation")

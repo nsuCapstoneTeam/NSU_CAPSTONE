@@ -2,6 +2,7 @@ package com.nsu.capstone.event.presentation.dto;
 
 import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 
+import com.nsu.capstone.artist.profile.JsonNumberOnlyDeserializer;
 import com.nsu.capstone.event.domain.ArtistType;
 import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.domain.EventDetails;
@@ -23,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.regex.Pattern;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 /**
  * 등록·수정 본문(03 행사 API §3.1). 날짜·시각·enum은 문자열로 받아 직접 검사한다.
@@ -80,7 +82,10 @@ public record EventRequest(
         @Schema(requiredMode = REQUIRED, implementation = Visibility.class)
         String visibility,
 
-        Details details) {
+        Details details,
+
+        @JsonDeserialize(using = JsonNumberOnlyDeserializer.class) @Schema(types = {"integer", "null"})
+        BigDecimal revision) {
 
     public record Details(
             String rehearsal,
@@ -102,6 +107,8 @@ public record EventRequest(
      * 불변식은 EventContent 생성자가 검사하고, 지역 목록 확인과 '지금' 비교는 서비스가 한다.
      */
     public EventContent toContent() {
+        // 등록은 값을 쓰지 않지만 형식은 수정과 같이 검사한다(03 §3.1)
+        expectedRevision();
         return new EventContent(
                 required(name),
                 enumValue(EventType.class, eventType),
@@ -124,6 +131,17 @@ public record EventRequest(
                 required(description),
                 enumValue(Visibility.class, visibility),
                 details == null ? null : toDomain(details));
+    }
+
+    /** 수정에서 비교할 버전(03 §5.4). 본문에 없거나 null이면 null이고 비교하지 않는다. */
+    public Long expectedRevision() {
+        if (revision == null) {
+            return null;
+        }
+        if (revision.signum() < 0) {
+            throw invalid();
+        }
+        return longValue(revision);
     }
 
     /**

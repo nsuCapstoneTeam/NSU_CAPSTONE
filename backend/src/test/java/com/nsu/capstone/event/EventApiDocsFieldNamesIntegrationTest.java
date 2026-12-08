@@ -53,6 +53,7 @@ class EventApiDocsFieldNamesIntegrationTest extends EventIntegrationTestBase {
     void eventRequestSchemaMatchesAcceptedBody() throws Exception {
         Map<String, Object> body = validBody();
         body.put("venueType", "OUTDOOR");
+        body.put("revision", 0);
         register(partner, body).andExpect(status().isCreated());
         JsonNode schemas = schemas();
         JsonNode properties = schemas.path("EventRequest").path("properties");

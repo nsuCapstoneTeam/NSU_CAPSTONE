@@ -60,6 +60,7 @@ class EventRequestTest {
         String visibility = "PUBLIC";
         EventRequest.Details details = new EventRequest.Details(
                 "공연 2시간 전 30분", "8m × 6m", true, "무선 2개, 유선 4개", "드럼 세트, 베이스 앰프", true, true, false, null, null);
+        BigDecimal revision = null;
 
         EventRequest build() {
             return new EventRequest(
@@ -83,7 +84,8 @@ class EventRequestTest {
                     expectedAudience,
                     description,
                     visibility,
-                    details);
+                    details,
+                    revision);
         }
     }
 
