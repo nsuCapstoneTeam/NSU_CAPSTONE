@@ -6,10 +6,14 @@ import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.partner.profile.application.EventPartnerProfileService;
 import com.nsu.capstone.partner.profile.presentation.dto.EventPartnerProfileRequest;
 import com.nsu.capstone.partner.profile.presentation.dto.EventPartnerProfileResponse;
+import com.nsu.capstone.partner.profile.repository.StoredProfile;
+import com.nsu.capstone.profileimage.ProfileImageUrl;
+import com.nsu.capstone.profileimage.ProfileImages;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -40,13 +44,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class EventPartnerProfileController {
 
     private final EventPartnerProfileService service;
+    private final ProfileImages profileImages;
 
     @GetMapping
     @ApiResponse(responseCode = "200")
     public EventPartnerProfileResponse get(@AuthenticationPrincipal Jwt jwt) {
-        return service.find(UUID.fromString(jwt.getSubject()))
-                .map(EventPartnerProfileResponse::from)
-                .orElseGet(EventPartnerProfileResponse::empty);
+        Optional<StoredProfile> profile = service.find(UUID.fromString(jwt.getSubject()));
+        ProfileImageUrl image = profileImages.mine(jwt).orElse(null);
+        return profile.map(stored -> EventPartnerProfileResponse.from(stored, image))
+                .orElseGet(() -> EventPartnerProfileResponse.empty(image));
     }
 
     @PutMapping
@@ -58,7 +64,8 @@ public class EventPartnerProfileController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public EventPartnerProfileResponse put(
             @AuthenticationPrincipal Jwt jwt, @RequestBody EventPartnerProfileRequest request) {
-        return EventPartnerProfileResponse.from(service.save(UUID.fromString(jwt.getSubject()), request.toContent()));
+        return EventPartnerProfileResponse.from(
+                service.save(UUID.fromString(jwt.getSubject()), request.toContent()), null);
     }
 
     @DeleteMapping
