@@ -234,3 +234,38 @@ test('체험 모드도 시작 시간이 지난 행사는 서버처럼 거절한�
   await assert.rejects(api.create({ ...EVENT, date: '2026-11-01' }), (e) => e.code === 'EVENT_START_IN_PAST');
   await assert.rejects(api.update('none', EVENT), (e) => e.code === 'EVENT_NOT_FOUND');
 });
+
+test('서버 상세 (NSU-197): GET 한 번, 로그인 헤더를 붙이고 화면 행사로 돌려준다', async () => {
+  const id = '01937a5e-8c2b-7e41-9a7d-4f1c2b3e5d6a';
+  const { api, calls } = server([{ body: { ...SERVER_EVENT, id, visibility: 'PRIVATE', status: 'CANCELLED' } }]);
+  const event = await api.get(id);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[0].url, `/api/v1/events/${id}`);
+  assert.equal(calls[0].headers.Authorization, 'Bearer t');
+  assert.equal(calls[0].body, undefined);
+  assert.equal(event.id, id);
+  assert.equal(event.visibility, 'PRIVATE');
+  assert.equal(event.status, 'CANCELLED');
+  assert.equal(event.budgetMax, 50);
+});
+
+test('서버 상세: 404·400을 code 그대로 알리고 다시 보내지 않는다. 경로 문자는 감싼다', async () => {
+  const notFound = server([{ status: 404, body: { code: 'EVENT_NOT_FOUND', message: 'x' } }]);
+  await assert.rejects(notFound.api.get('../x?y'), (e) => e instanceof EventsApiError && e.code === 'EVENT_NOT_FOUND');
+  assert.equal(notFound.calls.length, 1);
+  assert.equal(notFound.calls[0].url, '/api/v1/events/..%2Fx%3Fy');
+  const invalid = server([{ status: 400, body: { code: 'INVALID_EVENT_ID', message: 'x' } }]);
+  await assert.rejects(invalid.api.get('abc'), (e) => e.code === 'INVALID_EVENT_ID');
+  const offline = server(['offline']);
+  await assert.rejects(offline.api.get('abc'), (e) => e.code === 'NETWORK_ERROR');
+  assert.equal(offline.calls.length, 1);
+});
+
+test('체험 상세: 이 브라우저에 저장한 행사를 id로 찾고, 없으면 EVENT_NOT_FOUND', async () => {
+  const storage = memoryStorage();
+  const api = createEventsApi({ mode: 'demo', store: createLocalDemoStore(() => storage), now: () => 0, newId: () => 'e-1' });
+  const saved = await api.create(EVENT);
+  assert.deepEqual(await api.get('e-1'), saved);
+  await assert.rejects(api.get('nope'), (e) => e.code === 'EVENT_NOT_FOUND');
+});

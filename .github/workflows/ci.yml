@@ -31,7 +31,7 @@ jobs:
         run: python3 -m unittest discover backend/scripts/tests
       - name: 파일 검사 테스트(Lombok 스타일, 로그 안전 규칙, DB 상한 규칙)
         working-directory: backend
-        run: ./gradlew test --tests 'com.nsu.capstone.global.codestyle.*' --tests 'com.nsu.capstone.global.config.DatabaseTimeoutOrderTest'
+        run: ./gradlew test --tests 'com.nsu.capstone.global.codestyle.*' --tests 'com.nsu.capstone.global.config.DatabaseTimeoutOrderTest' --tests 'com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest'
 
   # 로그에 개인정보가 새지 않고 요청 ID가 붙는지 PR마다 확인한다(ADR logging/00 Decision 9).
   # 실제 Tomcat과 Testcontainers(PostgreSQL, Redis)를 쓰므로 Docker가 있는 ubuntu-latest에서 돈다.

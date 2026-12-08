@@ -123,6 +123,7 @@ public abstract class EventIntegrationTestBase {
         deleteRedisKeys("user-request-limit:*");
         deleteRedisKeys("recommendation-lock:*");
         // 추천 결과가 events와 users를 참조하므로 먼저 지운다(곡 행, 머리 행 순서)
+        jdbcTemplate.update("DELETE FROM audio_url_issuances");
         jdbcTemplate.update("DELETE FROM recommendation_result_items");
         jdbcTemplate.update("DELETE FROM recommendation_results");
         // 곡이 users를 참조하고 추천 곡 행이 곡을 참조하므로, 곡 행 뒤 users 앞에서 지운다

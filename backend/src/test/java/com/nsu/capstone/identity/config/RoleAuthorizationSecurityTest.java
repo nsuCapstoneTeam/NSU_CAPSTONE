@@ -3,6 +3,7 @@ package com.nsu.capstone.identity.config;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.identity.security.DemoWriteAccess;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,9 @@ class RoleAuthorizationSecurityTest {
 
     @MockitoBean
     UserDetailsService userDetailsService;
+
+    @MockitoBean
+    DemoWriteAccess demoWriteAccess;
 
     @MockitoBean
     PasswordEncoder passwordEncoder;
@@ -115,6 +120,7 @@ class RoleAuthorizationSecurityTest {
     @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
     void processesWriteWithValidBearerToken(String method) throws Exception {
         when(jwtDecoder.decode("artist-token")).thenReturn(jwt("artist-token", "ARTIST"));
+        when(demoWriteAccess.allows(any())).thenReturn(true);
 
         mockMvc.perform(request(HttpMethod.valueOf(method), "/test/security/write")
                         .header("Authorization", "Bearer artist-token"))

@@ -6,9 +6,11 @@ import RecommendationList from './components/recommendation-list.jsx';
 import {
   AXES,
   EMPTY_SELECTION,
+  NOT_READY_NOTE,
   describeSelection,
   hasCondition,
-  isReady,
+  hasNotReady,
+  splitOptions,
   toggleChoice,
 } from './music-conditions.js';
 import { useInstantRecommendation } from './use-instant-recommendation.js';
@@ -64,43 +66,60 @@ export default function Matching({ search, setSearch, sessionKey }) {
                   선택 지우기
                 </button>
               </div>
-              {AXES.map((axis) => (
-                <fieldset
-                  key={axis.key}
-                  className="instant-axis"
-                  disabled={loading}
-                >
-                  <legend>
-                    {axis.label}
-                    <small>{axis.multiple ? `${axis.max}개까지` : '하나만'}</small>
-                  </legend>
-                  {axis.key === 'vocal' && <p className="instant-hint">{VOCAL_HINT}</p>}
-                  <div className="instant-chips">
-                    {axis.options.map(([code, name]) => {
-                      const ready = isReady(axis.key, code);
-                      const chosen = axis.multiple
-                        ? selection[axis.key].includes(code)
-                        : selection[axis.key] === code;
-                      const full = axis.multiple && !chosen && selection[axis.key].length >= axis.max;
-                      return (
-                        <label
-                          key={code}
-                          className={`instant-chip${ready ? '' : ' is-not-ready'}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={chosen}
-                            disabled={!ready || full}
-                            onChange={() => setSelection((prev) => toggleChoice(prev, axis.key, code))}
-                          />
-                          {name}
-                          {!ready && <small>준비 중</small>}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              ))}
+              {hasNotReady() && <p className="instant-hint instant-not-ready-note">&apos;준비 중&apos;은 {NOT_READY_NOTE}</p>}
+              {AXES.map((axis) => {
+                const { ready, notReady } = splitOptions(axis);
+                const chosenCount = axis.multiple
+                  ? selection[axis.key].filter((code) => ready.some(([value]) => value === code)).length
+                  : 0;
+                return (
+                  <fieldset
+                    key={axis.key}
+                    className="instant-axis"
+                    disabled={loading}
+                  >
+                    <legend>
+                      {axis.label}
+                      <small>{ready.length === 0 ? '준비 중' : axis.multiple ? `${axis.max}개까지` : '하나만'}</small>
+                    </legend>
+                    {axis.key === 'vocal' && <p className="instant-hint">{VOCAL_HINT}</p>}
+                    {ready.length > 0 && (
+                      <div className="instant-chips">
+                        {ready.map(([code, name]) => {
+                          const chosen = axis.multiple
+                            ? selection[axis.key].includes(code)
+                            : selection[axis.key] === code;
+                          const full = axis.multiple && !chosen && chosenCount >= axis.max;
+                          return (
+                            <label
+                              key={code}
+                              className="instant-chip"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={chosen}
+                                disabled={full}
+                                onChange={() => setSelection((prev) => toggleChoice(prev, axis.key, code))}
+                              />
+                              {name}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {notReady.length > 0 && (
+                      <div className="instant-not-ready">
+                        <span aria-hidden="true">준비 중</span>
+                        <ul aria-label={`${axis.label} 준비 중인 선택지`}>
+                          {notReady.map(([code, name]) => (
+                            <li key={code}>{name}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </fieldset>
+                );
+              })}
               {/* 고른 단어를 한 문장으로 (화면 표시 전용, 서버에는 코드만 보냄) */}
               <div
                 className={`instant-sentence${canSearch ? '' : ' is-empty'}`}
