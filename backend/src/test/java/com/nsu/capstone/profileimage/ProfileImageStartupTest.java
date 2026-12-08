@@ -5,11 +5,14 @@ import static org.mockito.Mockito.mock;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Clock;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
 
 /** 어긋난 설정으로는 서버를 띄우지 않는다(ADR profile_image/00 O1). Hikari connection-timeout은 기본 30초다. */
 class ProfileImageStartupTest {
@@ -38,6 +41,39 @@ class ProfileImageStartupTest {
                         .hasFailed()
                         .getFailure()
                         .hasMessageContaining("profile-image.storage.bucket"));
+    }
+
+    /** 버전 관리를 켠 적이 있으면 삭제가 표식만 더해 지운 사진이 이전 버전으로 남는다. */
+    @ParameterizedTest
+    @EnumSource(
+            value = BucketVersioningStatus.class,
+            names = {"ENABLED", "SUSPENDED"})
+    void 버전_관리를_켠_적이_있는_버킷이면_뜨지_않는다(BucketVersioningStatus status) {
+        String bucket = "versioned-" + UUID.randomUUID();
+        ProfileImageStorageIntegrationTestBase.S3.createBucket(request -> request.bucket(bucket));
+        ProfileImageStorageIntegrationTestBase.S3.putBucketVersioning(
+                request -> request.bucket(bucket).versioningConfiguration(config -> config.status(status)));
+
+        storageOn(bucket).run(started -> assertThat(started)
+                .hasFailed()
+                .getFailure()
+                .hasMessageContaining("버전 관리")
+                .hasMessageContaining(status.toString()));
+    }
+
+    @Test
+    void 버전_관리를_켠_적이_없는_버킷이면_뜬다() {
+        storageOn(ProfileImageStorageIntegrationTestBase.BUCKET)
+                .run(started -> assertThat(started).hasNotFailed());
+    }
+
+    private ApplicationContextRunner storageOn(String bucket) {
+        var localStack = ProfileImageStorageIntegrationTestBase.LOCALSTACK;
+        return server.withPropertyValues(
+                "profile-image.storage.enabled=true",
+                "profile-image.storage.bucket=" + bucket,
+                "profile-image.storage.region=" + localStack.getRegion(),
+                "profile-image.storage.endpoint=" + localStack.getEndpoint());
     }
 
     @ParameterizedTest

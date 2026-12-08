@@ -14,6 +14,11 @@ class DisabledProfileImageStore implements ProfileImageStore {
     }
 
     @Override
+    public void requirePermanentDeletes() {
+        // 쓰는 저장소가 없다
+    }
+
+    @Override
     public Optional<SignedUrl> presign(String objectKey, Duration ttl) {
         return Optional.empty();
     }

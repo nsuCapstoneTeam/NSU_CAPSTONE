@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.identity.spi.AwsSessionCredentialsIdentity;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -36,6 +37,22 @@ class S3ProfileImageStore implements ProfileImageStore, AutoCloseable {
                         .contentType("image/jpeg")
                         .cacheControl("private, no-cache"),
                 RequestBody.fromBytes(jpeg));
+    }
+
+    /** music 모듈의 같은 검사를 여기에도 둔다(music 저장소를 공개하지 않는다, ADR profile_image/00). */
+    @Override
+    public void requirePermanentDeletes() {
+        // 버전 관리를 켠 적이 있는 버킷(Enabled·Suspended)의 삭제는 표식만 더해 지운 사진이 이전 버전으로 남는다
+        String status;
+        try {
+            status = s3.getBucketVersioning(request -> request.bucket(bucket)).statusAsString();
+        } catch (SdkException e) {
+            throw new IllegalStateException("S3 버킷 " + bucket + "의 버전 관리 상태를 확인하지 못했다", e);
+        }
+        if (status != null) {
+            throw new IllegalStateException(
+                    "S3 버킷 " + bucket + "은 버전 관리를 한 번도 켜지 않은 상태여야 한다. 지금 버전 관리 상태: " + status);
+        }
     }
 
     @Override

@@ -63,7 +63,8 @@ class ProfileImageConfig {
 
     /** 어긋난 설정으로는 서버를 띄우지 않는다(ADR profile_image/00 "설정"). */
     @Bean
-    SmartInitializingSingleton profileImageSettingsAreSafe(ProfileImageProperties properties, DataSource dataSource) {
+    SmartInitializingSingleton profileImageSettingsAreSafe(
+            ProfileImageProperties properties, DataSource dataSource, ProfileImageStore store) {
         return () -> {
             Duration ttl = properties.urlTtl();
             if (ttl.compareTo(Duration.ofMinutes(1)) < 0 || ttl.compareTo(Duration.ofMinutes(10)) > 0) {
@@ -80,10 +81,13 @@ class ProfileImageConfig {
                 throw new IllegalStateException("profile-image.intent-grace는 " + shortest + " 이상이어야 한다: "
                         + properties.intentGrace());
             }
-            if (properties.storage().enabled()
-                    && properties.storage().bucket().isBlank()) {
+            if (!properties.storage().enabled()) {
+                return;
+            }
+            if (properties.storage().bucket().isBlank()) {
                 throw new IllegalStateException("저장소를 켜려면 profile-image.storage.bucket이 있어야 한다");
             }
+            store.requirePermanentDeletes();
         };
     }
 

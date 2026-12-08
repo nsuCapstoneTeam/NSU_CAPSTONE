@@ -11,6 +11,9 @@ interface ProfileImageStore {
     /** Content-Type과 Cache-Control 메타데이터를 함께 쓴다. */
     void put(String objectKey, byte[] jpeg);
 
+    /** 지운 객체가 이전 버전으로 남는 버킷이거나 확인하지 못하면 {@link IllegalStateException}을 던진다. */
+    void requirePermanentDeletes();
+
     /** 저장소를 껐으면 빈 값이다. */
     Optional<SignedUrl> presign(String objectKey, Duration ttl);
 
