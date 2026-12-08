@@ -356,7 +356,7 @@ class AudioRegistrationRun {
         return gated(claimed, state, RegistrationSendGate.Call.PUT, allowed -> {
             AudioEmbeddingClient.RegisterReply reply = ai.register(claimed.ref(), audio);
             if (reply.refusedUnprocessed()) {
-                attempts.restoreBusy(claimed, allowed.mark().orElseThrow());
+                restoreBusy(claimed, allowed.mark().orElseThrow());
             }
             switch (reply.observation()) {
                 case RegisterObservation.Processing processing -> {
@@ -371,6 +371,25 @@ class AudioRegistrationRun {
             }
             return policy.onRegister(state, reply.observation());
         });
+    }
+
+    /**
+     * DB 연결 대기로 되돌리지 못해도 AI의 답대로 간다. 여기서 끊으면 해제로 끝나 AI가 준 {@code Retry-After}를 잃는다. 표시는 게이트가 쓴 기한까지
+     * 남는다(ADR db_timeouts/02 Decision 3).
+     */
+    private void restoreBusy(ClaimedRevision claimed, RegistrationSendGate.BusyMark mark) {
+        try {
+            attempts.restoreBusy(claimed, mark);
+        } catch (RuntimeException e) {
+            if (Thread.currentThread().isInterrupted() || !waitedForConnection(e)) {
+                throw e;
+            }
+            log.warn(
+                    "AI 처리 중 표시를 되돌리지 못해 기한까지 둔다. musicId={} audioRevision={} error={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision(),
+                    e.getClass().getSimpleName());
+        }
     }
 
     /** 모든 HTTP 호출 직전에 확인하고, 허락할 때만 {@code send}를 부른다(§6). */

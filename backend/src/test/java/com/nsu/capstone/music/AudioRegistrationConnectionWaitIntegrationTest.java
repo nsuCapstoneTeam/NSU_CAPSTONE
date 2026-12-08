@@ -17,6 +17,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -360,6 +361,48 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         assertThat(worker.isAlive()).isFalse();
         assertThat(escaped.get()).isNull();
         assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+    }
+
+    @Test
+    void 처리_전_거절_뒤의_되돌리기가_연결_대기로_실패해도_시도를_끊지_않고_Retry_After를_지킨다() {
+        ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
+        AtomicReference<Timestamp> markedByGate = new AtomicReference<>();
+        attempts = spy(attempts);
+        doAnswer(restore -> {
+                    markedByGate.set(busyUntil());
+                    List<Connection> held = takeAll();
+                    try {
+                        return restore.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .restoreBusy(any(), any());
+
+        run(transactionManager).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+        assertThat(secondsUntilNextAttempt()).isBetween(590.0, 600.0);
+        assertThat(busyUntil()).isNotNull().isEqualTo(markedByGate.get());
+    }
+
+    @Test
+    void 연결_대기가_아닌_되돌리기_실패는_시도를_끊고_실패로_세어_연기한다() {
+        ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
+        attempts = spy(attempts);
+        doThrow(new QueryTimeoutException("문장 상한")).when(attempts).restoreBusy(any(), any());
+
+        run(transactionManager).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+        // AI 답까지 가지 못해 Retry-After가 아니라 backoff 간격이다
+        assertThat(secondsUntilNextAttempt()).isLessThan(590.0);
+    }
+
+    private Timestamp busyUntil() {
+        return jdbcTemplate.queryForObject(
+                "SELECT ai_busy_until FROM music_audio_registrations WHERE music_id = ?", Timestamp.class, musicId);
     }
 
     private Double secondsUntilNextAttempt() {
