@@ -72,6 +72,13 @@ class ProfileImageConfig {
             if (ttl.compareTo(Duration.ofMinutes(1)) < 0 || ttl.compareTo(Duration.ofMinutes(10)) > 0) {
                 throw new IllegalStateException("profile-image.url-ttl은 1분 이상 10분 이하여야 한다: " + ttl);
             }
+            if (properties.decodeSlots() < 1) {
+                throw new IllegalStateException("profile-image.decode-slots는 1 이상이어야 한다: " + properties.decodeSlots());
+            }
+            if (properties.decodeSlotWait().isNegative()) {
+                throw new IllegalStateException(
+                        "profile-image.decode-slot-wait는 음수일 수 없다: " + properties.decodeSlotWait());
+            }
             // 올리기의 정상 경로(저장소 호출, DB 연결 대기, 문장 두 번)가 유예 시간 안에 끝나야 정리 작업과 겹치지 않는다
             Duration shortest = properties
                     .storage()

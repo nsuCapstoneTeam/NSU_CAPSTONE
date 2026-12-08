@@ -35,6 +35,17 @@ class ProfileImageStartupTest {
                 .run(started -> assertThat(started).hasNotFailed());
     }
 
+    /** 자리가 0개면 서버는 떠 있는데 모든 올리기가 503이 된다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"profile-image.decode-slots=0", "profile-image.decode-slot-wait=PT-1S"})
+    void 디코딩_자리_설정이_잘못되면_뜨지_않는다(String setting) {
+        server.withPropertyValues(setting)
+                .run(started -> assertThat(started)
+                        .hasFailed()
+                        .getFailure()
+                        .hasMessageContaining(setting.substring(0, setting.indexOf('='))));
+    }
+
     @Test
     void 저장소를_켰는데_버킷_이름이_없으면_뜨지_않는다() {
         server.withPropertyValues("profile-image.storage.enabled=true", "profile-image.storage.bucket=")
