@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
@@ -81,6 +82,47 @@ class ProfileImageCodecTest {
         assertThatThrownBy(() -> codec.normalize(file))
                 .isInstanceOfSatisfying(
                         BusinessException.class, e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"8192, 1", "1, 8192", "7071, 7071"})
+    void 긴_변_8192px와_50MP_안의_이미지는_받는다(int width, int height) {
+        BufferedImage gray = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);
+
+        NormalizedImage result = codec.normalize(encode(gray, "jpeg"));
+
+        assertThat(Math.max(result.width(), result.height())).isEqualTo(512);
+    }
+
+    /** 머리말의 크기만 바꾼 파일이라, 디코딩까지 갔다면 크기 오류가 아니라 다른 결과가 난다. */
+    @ParameterizedTest
+    @CsvSource({"8193, 1", "1, 8193", "7072, 7071", "65000, 65000"})
+    void 크기를_넘는_이미지는_머리말만_보고_거절한다(int width, int height) {
+        assertRejected(jpegClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
+        assertRejected(pngClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
+    }
+
+    static byte[] jpegClaiming(int width, int height) {
+        byte[] jpeg = encode(filled(8, 8, Color.BLUE), "jpeg");
+        int sof = indexOfMarker(jpeg, 0xC0);
+        ByteBuffer.wrap(jpeg).putShort(sof + 5, (short) height).putShort(sof + 7, (short) width);
+        return jpeg;
+    }
+
+    /** IHDR의 가로·세로는 파일 16번째 바이트부터다. */
+    private static byte[] pngClaiming(int width, int height) {
+        byte[] png = encode(filled(8, 8, Color.BLUE), "png");
+        ByteBuffer.wrap(png).putInt(16, width).putInt(20, height);
+        return png;
+    }
+
+    static int indexOfMarker(byte[] jpeg, int code) {
+        for (int i = 0; i < jpeg.length - 1; i++) {
+            if ((jpeg[i] & 0xFF) == 0xFF && (jpeg[i + 1] & 0xFF) == code) {
+                return i;
+            }
+        }
+        throw new IllegalStateException("마커가 없다: " + code);
     }
 
     static BufferedImage filled(int width, int height, Color color) {

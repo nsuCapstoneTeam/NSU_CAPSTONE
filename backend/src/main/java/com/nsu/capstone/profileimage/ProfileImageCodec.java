@@ -28,6 +28,8 @@ import org.apache.tika.mime.MimeTypes;
 class ProfileImageCodec {
 
     private static final Set<String> SUPPORTED_TYPES = Set.of("image/jpeg", "image/png");
+    private static final int MAX_INPUT_SIDE = 8192;
+    private static final long MAX_INPUT_PIXELS = 50_000_000;
     private static final int MAX_OUTPUT_SIDE = 512;
     private static final float QUALITY = 0.85f;
 
@@ -61,11 +63,19 @@ class ProfileImageCodec {
             ImageReader reader = ImageIO.getImageReaders(input).next();
             try {
                 reader.setInput(input);
+                // 머리말만 읽는다. 큰 이미지는 픽셀을 펼치기 전에 거절한다
+                requireDimensionsInRange(reader.getWidth(0), reader.getHeight(0));
                 ImageReadParam param = reader.getDefaultReadParam();
                 return reader.read(0, param);
             } finally {
                 reader.dispose();
             }
+        }
+    }
+
+    private static void requireDimensionsInRange(int width, int height) {
+        if (Math.max(width, height) > MAX_INPUT_SIDE || (long) width * height > MAX_INPUT_PIXELS) {
+            throw new BusinessException(ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
         }
     }
 
