@@ -8,17 +8,24 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBuffer;
+import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -124,6 +131,60 @@ class ProfileImageCodecTest {
         assertThat(decodedLongSide.get()).isBetween(1024, 2047);
         assertThat(result.width()).isEqualTo(512);
         assertThat(result.height()).isEqualTo(256);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void 끝까지_읽을_수_없거나_CMYK_YCCK면_형식_오류다(String kind, byte[] file) {
+        assertRejected(file, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+    }
+
+    static Stream<Arguments> 끝까지_읽을_수_없거나_CMYK_YCCK면_형식_오류다() {
+        byte[] jpeg = encode(noise(200, 200), "jpeg");
+        byte[] png = encode(noise(200, 200), "png");
+        return Stream.of(
+                Arguments.of("잘린 JPEG", Arrays.copyOf(jpeg, jpeg.length / 2)),
+                Arguments.of("잘린 PNG", Arrays.copyOf(png, png.length / 2)),
+                Arguments.of("JPEG 머리만", ascii("\377\330\377\340garbage")),
+                Arguments.of("PNG 머리만", Arrays.copyOf(png, 12)),
+                Arguments.of("CMYK JPEG", fourChannelJpeg()),
+                Arguments.of("YCCK JPEG", withAdobeTransform(fourChannelJpeg(), 2)));
+    }
+
+    private static BufferedImage noise(int width, int height) {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Random random = new Random(1);
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                image.setRGB(x, y, random.nextInt());
+            }
+        }
+        return image;
+    }
+
+    private static byte[] fourChannelJpeg() {
+        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ImageOutputStream output = ImageIO.createImageOutputStream(bytes)) {
+            writer.setOutput(output);
+            writer.write(new IIOImage(
+                    Raster.createInterleavedRaster(DataBuffer.TYPE_BYTE, 16, 16, 4, null), null, null));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    /** SOI 뒤에 Adobe APP14를 끼운다. transform 2가 YCCK다. */
+    private static byte[] withAdobeTransform(byte[] jpeg, int transform) {
+        byte[] app14 = {
+            (byte) 0xFF, (byte) 0xEE, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, (byte) transform
+        };
+        return ByteBuffer.allocate(jpeg.length + app14.length)
+                .put(jpeg, 0, 2)
+                .put(app14)
+                .put(jpeg, 2, jpeg.length - 2)
+                .array();
     }
 
     static byte[] jpegClaiming(int width, int height) {

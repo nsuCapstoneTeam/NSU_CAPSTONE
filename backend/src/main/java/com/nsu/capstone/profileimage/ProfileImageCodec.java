@@ -35,8 +35,8 @@ class ProfileImageCodec {
 
     NormalizedImage normalize(byte[] source) {
         try {
-            requireSupportedFormat(source);
-            BufferedImage image = read(source);
+            boolean isJpeg = "image/jpeg".equals(requireSupportedFormat(source));
+            BufferedImage image = read(source, isJpeg);
             double scale = Math.min(1.0, (double) MAX_OUTPUT_SIDE / Math.max(image.getWidth(), image.getHeight()));
             BufferedImage resized = resize(
                     image,
@@ -49,16 +49,17 @@ class ProfileImageCodec {
     }
 
     /** 파일 앞 바이트로만 판별한다. 파일 이름과 Content-Type은 받지 않는다. */
-    private static void requireSupportedFormat(byte[] source) throws IOException {
+    private static String requireSupportedFormat(byte[] source) throws IOException {
         String type = MimeTypes.getDefaultMimeTypes()
                 .detect(new ByteArrayInputStream(source), new Metadata())
                 .toString();
         if (!SUPPORTED_TYPES.contains(type)) {
             throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
         }
+        return type;
     }
 
-    private BufferedImage read(byte[] source) throws IOException {
+    private BufferedImage read(byte[] source, boolean isJpeg) {
         try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(source))) {
             ImageReader reader = ImageIO.getImageReaders(input).next();
             try {
@@ -67,6 +68,9 @@ class ProfileImageCodec {
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 requireDimensionsInRange(width, height);
+                if (isJpeg) {
+                    requireReadableJpeg(JpegStructure.of(source));
+                }
                 ImageReadParam param = reader.getDefaultReadParam();
                 // 출력은 512px이라 그 두 배 안팎만 펼치면 된다. 힙 사용이 입력 크기를 따라가지 않는다
                 int step = Math.max(1, Math.max(width, height) / (MAX_OUTPUT_SIDE * 2));
@@ -75,6 +79,17 @@ class ProfileImageCodec {
             } finally {
                 reader.dispose();
             }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            // 깨진 파일에서 ImageIO는 IOException 말고도 여러 실행 예외를 던진다
+            throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        }
+    }
+
+    private static void requireReadableJpeg(JpegStructure jpeg) {
+        if (!jpeg.complete() || jpeg.components() == 4) {
+            throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
         }
     }
 
