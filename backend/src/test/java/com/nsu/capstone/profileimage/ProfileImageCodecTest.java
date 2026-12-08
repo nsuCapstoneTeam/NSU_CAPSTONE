@@ -553,8 +553,7 @@ class ProfileImageCodecTest {
     /** 메타데이터를 읽지 않아도 색을 정하는 정보(PNG의 PLTE·tRNS, JPEG의 ICC)는 그대로 쓴다. */
     @Test
     void 팔레트_PNG의_투명색은_흰_배경이_된다() {
-        IndexColorModel palette =
-                new IndexColorModel(1, 2, new byte[] {0, 0}, new byte[] {0, 0}, new byte[] {0, 0}, 0);
+        IndexColorModel palette = new IndexColorModel(1, 2, new byte[] {0, 0}, new byte[] {0, 0}, new byte[] {0, 0}, 0);
         BufferedImage allTransparent = new BufferedImage(16, 16, BufferedImage.TYPE_BYTE_BINARY, palette);
 
         assertColor(decode(codec.normalize(encode(allTransparent, "png")).jpeg()), 8, 8, Color.WHITE);
