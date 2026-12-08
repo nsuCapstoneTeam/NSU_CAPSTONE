@@ -1,7 +1,6 @@
 package com.nsu.capstone.profileimage;
 
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,10 +37,7 @@ public class ProfileImages {
         if (!storageEnabled || artistIds.isEmpty()) {
             return Map.of();
         }
-        Map<UUID, ProfileImageUrl> urls = new HashMap<>();
-        readSafely(() -> table.activeArtistKeys(artistIds), Map.<UUID, String>of())
-                .forEach((artistId, objectKey) -> signer.sign(objectKey).ifPresent(url -> urls.put(artistId, url)));
-        return urls;
+        return signer.signAll(readSafely(() -> table.activeArtistKeys(artistIds), Map.<UUID, String>of()));
     }
 
     /** 이미지 때문에 본 응답이 실패하지 않는다. 본 응답의 쓰기는 이미 커밋됐을 수 있다(ADR D11). */
