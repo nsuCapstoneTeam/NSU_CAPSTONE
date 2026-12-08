@@ -7,6 +7,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.global.aiserver.AiServerFixtures;
 import com.zaxxer.hikari.HikariDataSource;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -131,6 +135,25 @@ class AudioEmbeddingServiceTokenTest {
 
             assertThat(ai.requests).hasSize(3);
             assertThat(elsewhere.requests).isEmpty();
+        }
+    }
+
+    @Test
+    void JVM_프록시_설정이_있어도_AI_주소로_바로_보낸다() {
+        ProxySelector before = ProxySelector.getDefault();
+        try (FakeAudioAi proxy = new FakeAudioAi()) {
+            ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress(
+                    InetAddress.getLoopbackAddress(), URI.create(proxy.baseUrl()).getPort())));
+
+            observe(HEX_TOKEN);
+
+            assertThat(proxy.requests).isEmpty();
+            assertThat(ai.requests)
+                    .extracting(
+                            request -> request.method() + " " + request.headers().getFirst("Authorization"))
+                    .containsExactly("PUT Bearer " + HEX_TOKEN, "GET Bearer " + HEX_TOKEN, "PUT Bearer " + HEX_TOKEN);
+        } finally {
+            ProxySelector.setDefault(before);
         }
     }
 
