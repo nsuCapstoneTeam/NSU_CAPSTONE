@@ -1,7 +1,8 @@
 // 행사 상세 화면의 문구와 판단 규칙 (NSU-197, 행사 API docs/api/03_events.md §3.5·§4·§9)
 // 화면 없이 값만 다루는 순수 함수 (실행 테스트: node --test src/features/event-search/event-detail-rules.test.js)
 import { choiceLabel } from '../matching/music-conditions.js';
-import { DETAIL_FLAGS, DETAIL_TEXTS } from '../my-page/organizer-events.js';
+import { dayTitle } from '../my-page/availability.js';
+import { DETAIL_FLAGS, DETAIL_TEXTS, endsNextDay } from '../my-page/organizer-events.js';
 
 // 불러오기 실패 → 화면 안내 { title, body, action }
 //   action: 'login'(다시 로그인) · 'retry'(다시 불러오기) · null
@@ -72,4 +73,11 @@ export function siteInfoRows(details = {}) {
   const yes = pick(true);
   const no = pick(false);
   return [...texts, ...(yes.length ? [['제공', yes.join(', ')]] : []), ...(no.length ? [['제공 안 함', no.join(', ')]] : [])];
+}
+
+// 비워 둘 시간 "12월 18일 (금) 18:00~20:00". 다음 날 끝나면 "18:00~다음 날 18:00" (행사 API §3.2, 마이페이지 '내 행사' 카드와 같은 표현)
+// 서버 행사는 endDate로, endDate가 없는 체험 행사는 시각으로 판단한다 (끝이 시작보다 이르면 다음 날)
+export function timeRangeText(event) {
+  const overnight = event.endDate ? event.endDate !== event.date : endsNextDay(event.startTime, event.endTime);
+  return `${dayTitle(event.date)} ${event.startTime}~${overnight ? '다음 날 ' : ''}${event.endTime}`;
 }

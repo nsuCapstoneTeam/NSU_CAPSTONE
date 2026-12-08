@@ -186,10 +186,12 @@ export default function App() {
   // 기록을 따라 움직이는 것뿐이라 로그아웃 같은 부수 효과는 없음 (가입 화면으로 돌아가도 로그인 유지)
   const onHistoryMove = useEffectEvent(() => {
     const next = pageOf(window.location.pathname);
-    // 행사 상세끼리 오가면 화면 이름은 같아도 행사가 바뀜
-    if (next === 'event-detail') setEventId(eventIdOf(window.location.pathname));
+    // 행사 상세끼리 오가면 화면 이름은 같아도 행사가 바뀜. 행사 ID가 실제로 바뀔 때만 화면을 새로 보임
+    const nextEventId = next === 'event-detail' ? eventIdOf(window.location.pathname) : null;
+    const eventChanged = next === 'event-detail' && page === 'event-detail' && nextEventId !== eventId;
+    if (nextEventId) setEventId(nextEventId);
     // 같은 화면 안의 이동(본문 바로가기 링크 #main-content 등)은 무시
-    if (next !== page || next === 'event-detail') showPage(next);
+    if (next !== page || eventChanged) showPage(next);
   });
   useEffect(() => {
     // 처음 연 주소를 정리 (모르는 주소·가입 완료는 홈 주소로)

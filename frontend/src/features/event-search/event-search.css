@@ -578,4 +578,6 @@
 }
 .es-facts.es-site dd {
   word-break: keep-all;
+  /* 띄어쓰기 없는 긴 값(장비 이름 등)은 넘칠 때만 줄을 바꿈 (CodeRabbit 리뷰) */
+  overflow-wrap: anywhere;
 }

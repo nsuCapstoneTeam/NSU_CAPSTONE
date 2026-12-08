@@ -1,9 +1,8 @@
 import Icon from '../../../components/common/icon.jsx';
 import Tag from '../../../components/common/tag.jsx';
-import { dayTitle } from '../../my-page/availability.js';
 import { formatBytes } from '../../my-page/event-place.js';
 import { budgetText } from '../../my-page/organizer-events.js';
-import { detailNotes, detailTags, musicConditionsText, siteInfoRows } from '../event-detail-rules.js';
+import { detailNotes, detailTags, musicConditionsText, siteInfoRows, timeRangeText } from '../event-detail-rules.js';
 import { shortRegion } from '../event-search.js';
 import EventPlaceBlock from './event-place-block.jsx';
 
@@ -26,7 +25,7 @@ export default function EventDetail({
 }) {
   const music = musicConditionsText(event);
   const facts = [
-    ['비워 둘 시간', `${dayTitle(event.date)} ${event.startTime}~${event.endTime}`],
+    ['비워 둘 시간', timeRangeText(event)],
     ['공연 시간', `그중 ${event.performanceMinutes}분`],
     ['원하는 공연', event.artistType],
     ['장르', event.genres.join(', ')],

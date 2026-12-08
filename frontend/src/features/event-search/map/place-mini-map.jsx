@@ -15,6 +15,12 @@ const NOTE = {
   noPin: '아직 지도에서 공연장 위치를 찾지 못했어요. 주소로 확인해 주세요.',
   noMap: '정확한 위치는 위 주소로 확인해 주세요.',
 };
+// 주소가 없는 행사(행사 API에는 주소 칸이 없음, NSU-197)는 없는 주소를 가리키지 않고 장소 이름을 가리킴
+const NOTE_NO_ADDRESS = {
+  pin: '핀은 대략적인 자리예요. 정확한 위치는 위 장소 이름으로 확인해 주세요.',
+  noPin: '지도에는 지역만 보여요. 정확한 위치는 위 장소 이름으로 확인해 주세요.',
+  noMap: '정확한 위치는 위 장소 이름으로 확인해 주세요.',
+};
 const ASPECT = 16 / 7; // 지도 상자 가로 : 세로
 const DEPTH = 8; // 옆면 두께(화면 px 기준 어림)
 const ASSUMED_WIDTH = 560; // 옆면 두께를 계산할 때 어림한 지도 상자 넓이(px)
@@ -24,6 +30,7 @@ export default function PlaceMiniMap({ event }) {
   const { data, error, retry } = useMapData(code.slice(0, 2) || 'nation');
   const piece = code ? data?.pieces.find((p) => p.code === code) : null;
   const venue = event.venue || event.address;
+  const note = event.address ? NOTE : NOTE_NO_ADDRESS;
 
   if (!data || !piece) {
     const message = !code
@@ -50,7 +57,7 @@ export default function PlaceMiniMap({ event }) {
             </button>
           )}
         </div>
-        <small className="es-map-note">{NOTE.noMap}</small>
+        <small className="es-map-note">{note.noMap}</small>
       </>
     );
   }
@@ -146,7 +153,7 @@ export default function PlaceMiniMap({ event }) {
           <MapSource short />
         </figcaption>
       </figure>
-      <small className="es-map-note">{pin ? NOTE.pin : NOTE.noPin}</small>
+      <small className="es-map-note">{pin ? note.pin : note.noPin}</small>
     </>
   );
 }
