@@ -3,6 +3,7 @@ package com.nsu.capstone.profileimage;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.web.MultipartParts;
+import com.nsu.capstone.identity.application.AccountWriteAccess;
 import jakarta.servlet.http.Part;
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,6 +33,7 @@ class ProfileImageWriter {
     private final ProfileImageStore store;
     private final ProfileImageProperties properties;
     private final ProfileImageCodec codec;
+    private final AccountWriteAccess accounts;
 
     /** 의도 기록 → 저장소 PUT → 짧은 트랜잭션 순서다. 저장소에 올린 키는 모두 먼저 DB에 적힌다. */
     void replace(UUID userId, MultipartParts parts) {
@@ -48,6 +50,8 @@ class ProfileImageWriter {
         store.put(objectKey, image.jpeg());
         Optional<String> replaced = transaction.execute(status -> {
             table.limitLockWait();
+            // 커밋까지 계정 행을 잠가, 겹친 탈퇴가 새 행을 본 뒤에 파기하게 한다
+            accounts.requireActive(userId);
             table.reclaimIntent(objectKey);
             Optional<String> oldKey = table.save(userId, objectKey, image);
             oldKey.ifPresent(table::enqueueDeletion);

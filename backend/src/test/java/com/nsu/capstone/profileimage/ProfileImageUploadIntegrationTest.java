@@ -1,17 +1,28 @@
 package com.nsu.capstone.profileimage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 
 import com.nsu.capstone.identity.domain.User;
 import java.awt.Color;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -23,6 +34,12 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
 
     @LocalServerPort
     private int port;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @MockitoSpyBean
+    private ProfileImageStore objectStore;
 
     @Test
     void 처음_올리면_다시_그린_JPEG를_저장하고_행을_만든다() {
@@ -69,6 +86,50 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(response.getBody()).contains("ACCESS_DENIED");
         assertThat(storedKeys()).isEmpty();
         assertThat(queuedKeys()).isEmpty();
+    }
+
+    /** 저장 트랜잭션이 계정 행을 잠근 동안 탈퇴는 기다리고, 커밋 뒤 탈퇴 트리거가 새 이미지까지 지운다(W4). */
+    @Test
+    void 저장_중의_탈퇴는_기다렸다가_새_이미지까지_파기한다() throws Exception {
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            // 올린 직후 의도 행을 잡아, 저장 트랜잭션을 계정 확인 뒤에 멈춘다
+            doAnswer(put -> {
+                        put.callRealMethod();
+                        try (PreparedStatement lock = holder.prepareStatement(
+                                "SELECT 1 FROM profile_image_deletions WHERE object_key = ? FOR UPDATE")) {
+                            lock.setString(1, put.getArgument(0));
+                            lock.executeQuery();
+                        }
+                        return null;
+                    })
+                    .when(objectStore)
+                    .put(anyString(), any());
+            CompletableFuture<ResponseEntity<String>> upload =
+                    CompletableFuture.supplyAsync(() -> upload(artist, photo(64, 64)));
+            awaitLockWait("DELETE FROM profile_image_deletions%");
+
+            CompletableFuture<Void> withdrawal = CompletableFuture.runAsync(() -> changeStatus(artist, "WITHDRAWN"));
+            awaitLockWait("UPDATE users%");
+            holder.rollback();
+
+            assertThat(upload.get(10, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(200);
+            withdrawal.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(imageKeys(artist)).isEmpty();
+        assertThat(queuedKeys()).containsExactlyElementsOf(storedKeys());
+    }
+
+    private void awaitLockWait(String queryPattern) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        while (jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                        Integer.class,
+                        queryPattern)
+                == 0) {
+            assertThat(System.nanoTime()).as("%s 문장이 잠금을 기다린다", queryPattern).isLessThan(deadline);
+            Thread.sleep(20);
+        }
     }
 
     static byte[] photo(int width, int height) {
