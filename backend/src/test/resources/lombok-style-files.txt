@@ -439,3 +439,10 @@ src/main/java/com/nsu/capstone/board/presentation/dto/BoardPostResponse.java
 src/main/java/com/nsu/capstone/community/author/AuthorDisplay.java
 src/main/java/com/nsu/capstone/community/author/CommunityAuthors.java
 src/main/java/com/nsu/capstone/global/web/JsonStringOnlyDeserializer.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiConsentLocks.java
+src/main/java/com/nsu/capstone/music/AudioUrls.java
+src/main/java/com/nsu/capstone/music/SignedAudioUrl.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlIssuanceTable.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlResponse.java
+src/main/java/com/nsu/capstone/recommendation/result/IssuedAudioUrl.java
+src/main/java/com/nsu/capstone/recommendation/result/PlayableAudio.java

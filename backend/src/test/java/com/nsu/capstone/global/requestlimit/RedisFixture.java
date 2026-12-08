@@ -112,7 +112,10 @@ final class RedisFixture {
                                 new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3))),
                         Map.entry(
                                 RequestBudget.INSTANT_RECOMMENDATION,
-                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30)))),
+                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30))),
+                        Map.entry(
+                                RequestBudget.AUDIO_URL,
+                                new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(2)))),
                 serverCount,
                 memoryMaxEntries,
                 redisRetryInterval,

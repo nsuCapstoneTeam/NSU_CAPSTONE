@@ -20,7 +20,8 @@ record MusicProperties(
         Duration parseSlotWait,
         int writePermits,
         Registry registry,
-        AiRejection aiRejection) {
+        AiRejection aiRejection,
+        Playback playback) {
 
     /** 앞단 nginx의 곡 업로드 location이 응답을 기다리는 시간. backend/README.md의 proxy_read_timeout과 같은 값이다. */
     static final Duration FRONT_PROXY_READ_TIMEOUT = Duration.ofSeconds(150);
@@ -50,6 +51,10 @@ record MusicProperties(
             throw new IllegalStateException("music.ai-rejection.delete-enabled=true면 music.audio.min-duration은 "
                     + AiRejection.SHORTEST_ACCEPTED_AUDIO.toSeconds() + "초 이상, music.audio.max-duration은 "
                     + AiRejection.LONGEST_ACCEPTED_AUDIO.toSeconds() + "초 이하여야 한다");
+        }
+        // 서명할 원본이 저장소에 있다. 꺼진 저장소로 재생을 켜면 모든 재생 요청이 서명 실패다(ADR recommendation_generation/03 D2)
+        if (playback.enabled() && !storage.enabled()) {
+            throw new IllegalStateException("music.playback.enabled=true면 music.storage.enabled=true여야 한다");
         }
         // 5초를 넘으면 잠금 대기보다 statement_timeout이 먼저 걸릴 수 있고, 1ms 미만이면 모든 곡 쓰기가 마감 지남이다(ADR music_upload/07 D5)
         if (writeWait.compareTo(MIN_WRITE_WAIT) < 0 || writeWait.compareTo(MAX_WRITE_WAIT) > 0) {
@@ -182,6 +187,23 @@ record MusicProperties(
             // 뒤집힌 범위로 뜨면 모든 업로드가 길이 검사에서 거절된다
             if (minDuration.compareTo(maxDuration) > 0) {
                 throw new IllegalStateException("music.audio.min-duration은 music.audio.max-duration보다 길 수 없다");
+            }
+        }
+    }
+
+    /** 재생 주소(ADR recommendation_generation/03 D2·D4) */
+    record Playback(boolean enabled, Duration urlTtl) {
+
+        private static final Duration SHORTEST_TTL = Duration.ofMinutes(1);
+
+        /** SSOT STORAGE-103의 Signed URL 만료 상한 */
+        private static final Duration LONGEST_TTL = Duration.ofMinutes(10);
+
+        Playback {
+            // 1초처럼 짧으면 응답한 주소가 이미 만료될 수 있고, 10분을 넘으면 SSOT를 어긴다(ADR recommendation_generation/03 D4)
+            if (urlTtl.compareTo(SHORTEST_TTL) < 0 || urlTtl.compareTo(LONGEST_TTL) > 0) {
+                throw new IllegalStateException("music.playback.url-ttl은 " + SHORTEST_TTL.toMinutes() + "분 이상 "
+                        + LONGEST_TTL.toMinutes() + "분 이하여야 한다");
             }
         }
     }

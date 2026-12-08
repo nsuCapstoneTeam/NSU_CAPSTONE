@@ -23,8 +23,11 @@ class AiConsentTable {
     private static final String LOCK_ACCOUNT_SQL = "SELECT id FROM users WHERE id = :artistId FOR SHARE";
 
     /** ID를 uuid로 바꿔 이어 붙여, 운영자가 대문자로 적어도 앱과 같은 잠금 키가 된다. */
-    private static final String LOCK_SETTING_SQL =
-            "SELECT pg_advisory_xact_lock(hashtextextended('ai_analysis_consent:' || CAST(:artistId AS uuid), 0))";
+    private static final String SETTING_KEY = "hashtextextended('ai_analysis_consent:' || CAST(:artistId AS uuid), 0)";
+
+    private static final String LOCK_SETTING_SQL = "SELECT pg_advisory_xact_lock(" + SETTING_KEY + ")";
+
+    private static final String LOCK_SETTING_SHARED_SQL = "SELECT pg_advisory_xact_lock_shared(" + SETTING_KEY + ")";
 
     /**
      * 열린 동의를 닫고 revision을 올리는 한 문장. 닫는 시각은 서버 시계가 어긋나도 동의 시각보다 이르지 않다. 탈퇴한 계정에는
@@ -90,6 +93,14 @@ class AiConsentTable {
     @Transactional(propagation = Propagation.MANDATORY)
     void lockSetting(UUID artistId) {
         jdbc.sql(LOCK_SETTING_SQL)
+                .param("artistId", artistId)
+                .query((rs, row) -> 0)
+                .single();
+    }
+
+    /** 켜기·끄기({@link #lockSetting})와만 서로 기다리고, 공유 잠금끼리는 기다리지 않는다. */
+    void lockSettingShared(UUID artistId) {
+        jdbc.sql(LOCK_SETTING_SHARED_SQL)
                 .param("artistId", artistId)
                 .query((rs, row) -> 0)
                 .single();
