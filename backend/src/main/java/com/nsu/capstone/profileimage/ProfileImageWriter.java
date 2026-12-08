@@ -71,7 +71,11 @@ class ProfileImageWriter {
                 table.limitLockWait();
                 // 커밋까지 계정 행을 잠가, 겹친 탈퇴가 새 행을 본 뒤에 파기하게 한다
                 accounts.requireActive(userId);
-                table.reclaimIntent(objectKey);
+                // 정리 작업이 먼저 빌린 키는 곧 지워진다. 그 키를 가리키는 행을 만들지 않는다
+                if (!table.reclaimIntent(objectKey)) {
+                    log.warn("정리 작업이 먼저 가져간 키라 저장하지 않는다: {}", objectKey);
+                    throw new BusinessException(ErrorCode.PROFILE_IMAGE_UNAVAILABLE);
+                }
                 Optional<String> oldKey = table.save(userId, objectKey, image);
                 oldKey.ifPresent(table::enqueueDeletion);
                 reachedCommit.set(true);

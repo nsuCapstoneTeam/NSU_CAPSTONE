@@ -36,11 +36,13 @@ class ProfileImageTable {
                 .update();
     }
 
-    /** 올린 키를 대기열에서 뺀다. */
-    void reclaimIntent(String objectKey) {
-        jdbc.sql("DELETE FROM profile_image_deletions WHERE object_key = :objectKey")
-                .param("objectKey", objectKey)
-                .update();
+    /** @return 올린 키를 대기열에서 뺐는지. 정리 작업이 이미 빌렸거나 지운 키는 빼지 않는다 */
+    boolean reclaimIntent(String objectKey) {
+        return jdbc.sql("DELETE FROM profile_image_deletions"
+                                + " WHERE object_key = :objectKey AND attempts = 0 AND deleted_at IS NULL")
+                        .param("objectKey", objectKey)
+                        .update()
+                == 1;
     }
 
     /** 잠그지 않는 확인이다. 저장 트랜잭션은 계정 행을 잠그고 다시 확인한다. */

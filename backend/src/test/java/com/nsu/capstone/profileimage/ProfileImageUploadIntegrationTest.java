@@ -179,6 +179,27 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(queuedKeys()).hasSize(1).doesNotContain(key);
     }
 
+    @Test
+    void 정리_작업이_의도_행을_먼저_빌렸으면_503이고_새_객체를_지운다() {
+        String key = insertImage(artist);
+        doAnswer(put -> {
+                    put.callRealMethod();
+                    jdbcTemplate.update(
+                            "UPDATE profile_image_deletions SET attempts = 1 WHERE object_key = ?",
+                            put.<String>getArgument(0));
+                    return null;
+                })
+                .when(objectStore)
+                .put(anyString(), any());
+
+        ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getBody()).contains("PROFILE_IMAGE_UNAVAILABLE");
+        assertThat(imageKeys(artist)).containsExactly(key);
+        assertThat(storedKeys()).isEmpty();
+    }
+
     private void awaitLockWait(String queryPattern) throws InterruptedException {
         long deadline = System.nanoTime() + Duration.ofSeconds(2).toNanos();
         while (jdbcTemplate.queryForObject(
