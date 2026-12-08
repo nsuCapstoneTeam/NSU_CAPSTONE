@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +34,8 @@ class CiWorkflowTest {
     private static final String FULL_TEST_JOB = "backend-test";
     private static final String FULL_TEST_COMMAND = "./gradlew test";
     private static final int FULL_TEST_MAX_TIMEOUT_MINUTES = 45;
+    private static final List<String> STEPS_BEFORE_FULL_TEST =
+            List.of("actions/checkout", "actions/setup-java", "gradle/actions/setup-gradle");
     private static final Pattern SECRETS_CONTEXT = Pattern.compile("\\bsecrets\\b", Pattern.CASE_INSENSITIVE);
     private static final String CONCURRENCY_GROUP = "ci-${{ github.event.pull_request.number || github.sha }}";
 
@@ -127,57 +130,94 @@ class CiWorkflowTest {
                 .isFalse();
     }
 
-    /** job에 name·strategy·if·needs·continue-on-error가 없고, 전체 테스트 step에 if·continue-on-error가 없다. */
-    static boolean fullTestJobCannotBeSkipped(String workflowYaml) {
+    /** job과 테스트 step의 키, 테스트 앞의 step이 허용한 것뿐이고 최상위에 defaults·env가 없다. 버전 태그는 보지 않는다. */
+    static boolean fullTestJobHasOnlyAllowedShape(String workflowYaml) {
         Map<?, ?> job = job(workflowYaml, FULL_TEST_JOB);
-        List<Map<?, ?>> testSteps = stepsRunning(job, FULL_TEST_COMMAND);
-        return !testSteps.isEmpty()
-                && hasNoneOf(job, "name", "strategy", "if", "needs", "continue-on-error")
-                && testSteps.stream().allMatch(step -> hasNoneOf(step, "if", "continue-on-error"));
+        int before = STEPS_BEFORE_FULL_TEST.size();
+        if (!(job.get("steps") instanceof List<?> steps) || steps.size() <= before) {
+            return false;
+        }
+        List<String> actionsBefore = steps.stream()
+                .limit(before)
+                .map(step -> step instanceof Map<?, ?> map && map.get("uses") instanceof String uses
+                        ? uses.split("@")[0]
+                        : "")
+                .toList();
+        return hasNoneOf(workflow(workflowYaml), "defaults", "env")
+                && Set.of("runs-on", "timeout-minutes", "steps").containsAll(job.keySet())
+                && actionsBefore.equals(STEPS_BEFORE_FULL_TEST)
+                && steps.get(0) instanceof Map<?, ?> checkout
+                && !checkout.containsKey("with")
+                && steps.get(before) instanceof Map<?, ?> testStep
+                && Set.of("name", "run", "working-directory").containsAll(testStep.keySet())
+                && testStep.get("run") instanceof String script
+                && script.strip().equals(FULL_TEST_COMMAND);
     }
 
     private static boolean hasNoneOf(Map<?, ?> map, String... keys) {
         return Arrays.stream(keys).noneMatch(map::containsKey);
     }
 
-    /** ADR ci_lint/01 5절 2: GitHub는 건너뛴 job을 성공으로 보고하고, name·strategy는 check 이름을 바꾼다. */
+    /** ADR ci_lint/01 5절 2: 허용 목록이라 키나 step을 더하려면 이 단언과 ADR을 함께 고친다. */
     @Test
-    void 전체_테스트_job은_건너뛰거나_실패를_무시할_수_없다() throws IOException {
-        assertThat(fullTestJobCannotBeSkipped(ciWorkflow()))
-                .as("jobs.%s와 그 테스트 step에 조건·의존·실패 무시가 없다", FULL_TEST_JOB)
+    void 전체_테스트_job은_허용한_모양_그대로다() throws IOException {
+        assertThat(fullTestJobHasOnlyAllowedShape(ciWorkflow()))
+                .as("jobs.%s의 키, 테스트 step의 키, 앞선 step", FULL_TEST_JOB)
                 .isTrue();
     }
 
     @Test
-    void 조건이나_의존이나_실패_무시가_붙으면_통과하지_못한다() {
+    void 허용하지_않은_키나_앞선_step이_있으면_통과하지_못한다() {
         String template = """
+                %s
                 jobs:
                   backend-test:
                     %s
                     steps:
+                      - uses: actions/checkout@v7
+                        %s
+                      - uses: actions/setup-java@v6
+                      - uses: gradle/actions/setup-gradle@v6
+                      %s
                       - working-directory: backend
                         run: ./gradlew test
                         %s
                       - if: always()
                         uses: actions/upload-artifact@v7
                 """;
+        String none = "#";
 
-        assertThat(fullTestJobCannotBeSkipped(template.formatted("runs-on: ubuntu-latest", "name: 전체 테스트")))
-                .as("결과 보관 step의 if는 허용한다")
+        assertThat(fullTestJobHasOnlyAllowedShape(template.formatted(none, "runs-on: ubuntu-latest", none, none, none)))
                 .isTrue();
+        for (String top : List.of("defaults: {run: {shell: 'true {0}'}}", "env: {GRADLE_OPTS: -Dx}")) {
+            assertThat(fullTestJobHasOnlyAllowedShape(template.formatted(top, none, none, none, none)))
+                    .as("최상위 %s", top)
+                    .isFalse();
+        }
         for (String jobKey : List.of(
                 "if: false",
                 "needs: backend-lint",
                 "continue-on-error: true",
                 "name: 백엔드 테스트",
-                "strategy: {matrix: {java: [25]}}")) {
-            assertThat(fullTestJobCannotBeSkipped(template.formatted(jobKey, "name: 전체 테스트")))
+                "strategy: {matrix: {java: [25]}}",
+                "env: {GRADLE_OPTS: -Dx}",
+                "defaults: {run: {shell: 'true {0}'}}")) {
+            assertThat(fullTestJobHasOnlyAllowedShape(template.formatted(none, jobKey, none, none, none)))
                     .as("job의 %s", jobKey)
                     .isFalse();
         }
-        for (String stepKey : List.of("if: false", "continue-on-error: true")) {
-            assertThat(fullTestJobCannotBeSkipped(template.formatted("runs-on: ubuntu-latest", stepKey)))
-                    .as("step의 %s", stepKey)
+        assertThat(fullTestJobHasOnlyAllowedShape(template.formatted(none, none, "with: {ref: main}", none, none)))
+                .as("checkout이 다른 커밋을 받는다")
+                .isFalse();
+        for (String extraStep : List.of("- run: rm -rf backend/src/test", "- uses: some/action@v1")) {
+            assertThat(fullTestJobHasOnlyAllowedShape(template.formatted(none, none, none, extraStep, none)))
+                    .as("앞선 step %s", extraStep)
+                    .isFalse();
+        }
+        for (String stepKey :
+                List.of("if: false", "continue-on-error: true", "shell: 'true {0}'", "env: {GRADLE_OPTS: -Dx}")) {
+            assertThat(fullTestJobHasOnlyAllowedShape(template.formatted(none, none, none, none, stepKey)))
+                    .as("테스트 step의 %s", stepKey)
                     .isFalse();
         }
     }

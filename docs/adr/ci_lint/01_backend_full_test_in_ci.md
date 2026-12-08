@@ -80,7 +80,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 `CiWorkflowTest`(`global.codestyle`)에 아래 단언을 더한다. 이 테스트는 필수 검사인 `backend-lint`에서도 돌아, ruleset을 바꾸기 전에도 `backend-test` job의 모양이 달라지면 머지가 막힌다. `backend-lint` 자체가 건너뛰어지는 것은 `backend-test`가 잡는다.
 
 1. `backend-test`의 한 step이 `working-directory: backend`에서 정확히 `./gradlew test`를 돌린다.
-2. `backend-test` job에 `name`·`strategy`·`if`·`needs`·`continue-on-error`가 없고, 그 step에 `if`·`continue-on-error`가 없다. `name`이나 `strategy`(matrix)를 붙이면 check 이름이 바뀌어 필수 검사가 보고되지 않고 모든 PR이 막힌다.
+2. `backend-test` job의 키는 `runs-on`·`timeout-minutes`·`steps`뿐이고, 테스트 step의 키는 `name`·`run`·`working-directory`뿐이다. 테스트 앞의 step은 `actions/checkout`(`with` 없음), `actions/setup-java`, `gradle/actions/setup-gradle` 셋뿐이고, 최상위에 `defaults`·`env`가 없다. 허용 목록이라 키나 step을 더하려면 이 단언과 ADR을 함께 고친다.
 3. `ci.yml`의 모든 job은 `runs-on`이 `ubuntu-latest`이고 `if`·`needs`·`continue-on-error`·`permissions`가 없다. 모든 step에 `continue-on-error`가 없고, `run` step에는 `if`가 없다. self-hosted 러너를 쓰면 포크 PR의 코드가 팀 장비에서 돈다. `ci.yml`은 PR 검사 전용이고, 권한이 필요한 이미지 게시는 [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md)대로 `backend-image.yml`에 둔다.
 4. `timeout-minutes`가 1 이상 45 이하의 숫자다.
 5. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
