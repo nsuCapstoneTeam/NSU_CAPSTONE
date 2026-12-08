@@ -33,6 +33,26 @@ CREATE INDEX ix_profile_image_deletions_due_at ON profile_image_deletions (due_a
 -- 트리거 함수는 search_path를 고정하고 표를 트리거가 걸린 표의 스키마(TG_TABLE_SCHEMA)로 한정한다.
 -- 탈퇴를 실행한 세션의 search_path나 같은 이름의 임시 표에 기대지 않기 위해서다(V11과 같은 장치).
 
+-- 저장(upsert 포함)은 ACTIVE 회원만. 탈퇴 UPDATE와 순서를 정하려고 users를 FOR SHARE로 읽는다
+CREATE FUNCTION profile_images_require_active_owner() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    owner_id UUID;
+BEGIN
+    EXECUTE format('SELECT id FROM %I.users WHERE id = $1 AND status = ''ACTIVE'' FOR SHARE', TG_TABLE_SCHEMA)
+        INTO owner_id USING NEW.user_id;
+    IF owner_id IS NULL THEN
+        RAISE EXCEPTION '활성 회원만 프로필 이미지를 저장한다' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_profile_images_require_active_owner
+    BEFORE INSERT ON profile_images
+    FOR EACH ROW EXECUTE FUNCTION profile_images_require_active_owner();
+
 -- 탈퇴(D9): 같은 트랜잭션에서 행을 지우고 키를 대기열에 넣는다
 CREATE FUNCTION profile_images_erase_on_withdrawal() RETURNS trigger
 LANGUAGE plpgsql

@@ -77,6 +77,17 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
         assertThat(queuedKeys()).containsExactly(key);
     }
 
+    @Test
+    void ACTIVE가_아닌_회원의_이미지_행은_DB가_거절한다() {
+        changeStatus(artist, "SUSPENDED");
+
+        assertThatThrownBy(() -> insertImage(artist))
+                .rootCause()
+                .isInstanceOfSatisfying(
+                        SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+        assertThat(imageKeys(artist)).isEmpty();
+    }
+
     private static long count(Statement statement, String table) throws SQLException {
         try (ResultSet rows = statement.executeQuery("SELECT count(*) FROM " + table)) {
             rows.next();
