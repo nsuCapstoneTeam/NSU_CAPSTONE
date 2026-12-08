@@ -2,6 +2,7 @@ package com.nsu.capstone.profileimage;
 
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.localstack.LocalStackContainer;
@@ -26,9 +27,6 @@ public abstract class ProfileImageStorageIntegrationTestBase extends ProfileImag
 
     static {
         LOCALSTACK.start();
-        // 앱의 S3 클라이언트는 SDK 기본 provider chain을 쓴다. LocalStack의 가짜 자격 증명만 넣는다
-        System.setProperty("aws.accessKeyId", LOCALSTACK.getAccessKey());
-        System.setProperty("aws.secretAccessKey", LOCALSTACK.getSecretKey());
         S3 = S3Client.builder()
                 .region(Region.of(LOCALSTACK.getRegion()))
                 .endpointOverride(LOCALSTACK.getEndpoint())
@@ -41,6 +39,7 @@ public abstract class ProfileImageStorageIntegrationTestBase extends ProfileImag
 
     @DynamicPropertySource
     public static void storage(DynamicPropertyRegistry registry) {
+        useFakeCredentials();
         registry.add("profile-image.storage.enabled", () -> "true");
         registry.add("profile-image.storage.bucket", () -> BUCKET);
         registry.add("profile-image.storage.region", LOCALSTACK::getRegion);
@@ -48,6 +47,20 @@ public abstract class ProfileImageStorageIntegrationTestBase extends ProfileImag
                 "profile-image.storage.endpoint", () -> LOCALSTACK.getEndpoint().toString());
         // 정리 작업은 테스트가 직접 부른다. 예약 실행이 대기열을 중간에 바꾸지 않게 한다
         registry.add("profile-image.sweep-interval", () -> "PT1H");
+    }
+
+    /**
+     * 앱의 S3 클라이언트는 SDK 기본 provider chain을 쓴다. LocalStack의 가짜 자격 증명만 넣는다. 같은 JVM의 재생 주소
+     * 테스트가 끝나며 이 속성을 지우므로, 컨텍스트를 만들 때와 테스트마다 다시 넣는다.
+     */
+    @BeforeEach
+    void restoreCredentials() {
+        useFakeCredentials();
+    }
+
+    private static void useFakeCredentials() {
+        System.setProperty("aws.accessKeyId", LOCALSTACK.getAccessKey());
+        System.setProperty("aws.secretAccessKey", LOCALSTACK.getSecretKey());
     }
 
     @AfterEach
