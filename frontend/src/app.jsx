@@ -521,6 +521,8 @@ export default function App() {
                 key={eventId}
                 eventId={eventId}
                 notify={setNotice}
+                role={session.role}
+                myName={profile.name || session.name}
                 onBack={() => navigate('events')}
                 onLogin={() => {
                   navigate('artist-login');

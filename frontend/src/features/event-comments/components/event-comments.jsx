@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { COMMENT_FILTERS, emptyFilterText, filterThreads } from '../comment-rules.js';
+import { useEventComments } from '../use-event-comments.js';
+import CommentForm from './comment-form.jsx';
+import CommentItem from './comment-item.jsx';
+import './event-comments.css';
+
+// 공개 행사 댓글 칸 (NSU-192, 계약 docs/api/10_event_comments.md)
+// 행사 상세 본문 맨 아래에 붙는다. 공개 행사에만 그린다 (부르는 쪽이 판단)
+//   eventId: 행사
+//   role: 'ARTIST' | 'EVENT_PARTNER' (내 표시 이름을 읽을 프로필)
+//   demoName: 체험 모드에서 내 댓글에 보일 이름
+//   onLogin: 로그인 시간이 지났을 때 로그인 화면으로
+export default function EventComments({ eventId, role, demoName, onLogin, api }) {
+  const comments = useEventComments({ eventId, role, demoName, ...(api ? { api } : {}) });
+  const { status, threads, nextCursor, loadingMore, notice, busy, myName } = comments;
+  const canWrite = typeof myName === 'string';
+  // 작성자 역할로 거르기: 'ALL' | 'ARTIST' | 'EVENT_PARTNER'. 불러온 스레드 안에서만 거른다
+  const [filter, setFilter] = useState('ALL');
+  const shown = filterThreads(threads, filter);
+
+  // 새 댓글을 썼는데 지금 거르기에 내 역할이 빠져 있으면, 방금 쓴 댓글이 보이도록 '전체'로 돌린다
+  async function create(text) {
+    const ok = await comments.create(text);
+    if (ok && filter !== 'ALL' && filter !== role) setFilter('ALL');
+    return ok;
+  }
+
+  function renderNotice(target) {
+    if (!notice || notice.target !== target) return null;
+    return (
+      <div
+        className={`ec-notice${notice.tone === 'error' ? ' is-error' : ''}`}
+        role="alert"
+      >
+        <p>{notice.text}</p>
+        {notice.action === 'login' && (
+          <button
+            type="button"
+            className="text-button ec-link"
+            onClick={onLogin}
+          >
+            다시 로그인
+          </button>
+        )}
+        <button
+          type="button"
+          className="text-button ec-link"
+          aria-label="안내 닫기"
+          onClick={comments.clearNotice}
+        >
+          닫기
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className="panel es-card ec"
+      aria-labelledby="ec-title"
+    >
+      <h2 id="ec-title">
+        댓글 <small>이 행사를 볼 수 있는 회원 모두에게 보여요</small>
+      </h2>
+
+      {myName === null ? (
+        <p className="es-none">
+          댓글에 보일 이름이 아직 없어요. 프로필을 저장하면 댓글을 쓸 수 있어요.
+        </p>
+      ) : (
+        <>
+          {/* 내 댓글에 보일 이름 (계약 §4.1): 입력 칸 위에 보인다 */}
+          <p className="ec-who">
+            {canWrite ? (
+              <>
+                댓글에 <strong>{myName}</strong> 이름으로 보여요.
+              </>
+            ) : (
+              '댓글에 보일 내 이름을 확인하는 중이에요.'
+            )}
+          </p>
+          <CommentForm
+            label="댓글 쓰기"
+            placeholder="행사에 궁금한 점이나 하고 싶은 말을 적어 주세요."
+            busy={busy === 'create'}
+            locked={Boolean(busy) && busy !== 'create'}
+            disabled={myName === undefined}
+            onSubmit={create}
+          />
+        </>
+      )}
+
+      {renderNotice('top')}
+
+      {status === 'loading' && <p className="ec-loading">댓글을 불러오는 중이에요.</p>}
+
+      {status === 'error' && (
+        <button
+          type="button"
+          className="secondary ec-small"
+          onClick={comments.reload}
+        >
+          다시 불러오기
+        </button>
+      )}
+
+      {status === 'ready' && threads.length === 0 && (
+        <p className="es-none">아직 댓글이 없어요. 행사에 궁금한 점을 처음으로 남겨 보세요.</p>
+      )}
+
+      {status === 'ready' && threads.length > 0 && (
+        <div
+          className="ec-filter"
+          role="group"
+          aria-label="작성자로 댓글 거르기"
+        >
+          {COMMENT_FILTERS.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              className={`ec-chip${filter === key ? ' is-on' : ''}`}
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {status === 'ready' && threads.length > 0 && shown.length === 0 && (
+        <p
+          className="es-none ec-filter-empty"
+          role="status"
+        >
+          {emptyFilterText(filter, Boolean(nextCursor))}
+        </p>
+      )}
+
+      {status === 'ready' && shown.length > 0 && (
+        <ul className="ec-list">
+          {shown.map((comment) => (
+            <CommentItem
+              key={comment.id}
+              comment={comment}
+              comments={comments}
+              canWrite={canWrite}
+              renderNotice={renderNotice}
+            />
+          ))}
+        </ul>
+      )}
+
+      {status === 'ready' && nextCursor && (
+        <button
+          type="button"
+          className="secondary ec-small ec-more"
+          disabled={loadingMore}
+          onClick={comments.loadMore}
+        >
+          {loadingMore ? '불러오는 중' : '댓글 더 보기'}
+        </button>
+      )}
+
+      {comments.isDemo && <p className="es-card-note">체험판 댓글은 이 탭에만 저장돼요. 새로고침하면 처음 예시로 돌아가요.</p>}
+    </section>
+  );
+}
