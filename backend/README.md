@@ -326,6 +326,19 @@ java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
 - AI 검색을 쓰지 않는 로컬 실행: `http://localhost:8000`(AI 서버 로컬 기본 포트)을 넣는다. AI 서버가 떠 있지 않아도 앱은 정상으로 뜬다. 추천 생성이 AI를 불러야 하는 경우에만 `503 RECOMMENDATION_UNAVAILABLE`이다. 추천 대상 곡이 없으면 AI를 부르지 않고 `201 []`이다.
 - AI 서버를 함께 띄우는 방법은 AI 저장소(NSU_CAPSTONE_AI) README를 따른다.
 
+## 프로필 이미지 저장소 설정 (NSU-130)
+
+프로필 이미지를 두는 비공개 S3 버킷의 설정이다. 기본값은 꺼짐이다. 꺼져 있으면 올리기는 `503 PROFILE_IMAGE_UNAVAILABLE`이고 응답의 `profileImageUrl`은 `null`이다. 지우기는 꺼져 있어도 된다. 계약은 [프로필 이미지 API](../docs/api/16_profile_image.md)다.
+
+| 환경 변수 | 뜻과 허용 값 |
+| --- | --- |
+| `PROFILE_IMAGE_STORAGE_ENABLED` | 저장소를 켠다. 기본 `false` |
+| `PROFILE_IMAGE_STORAGE_BUCKET` | 비공개 버킷 이름. 켰는데 비어 있으면 앱이 뜨지 않는다 |
+| `PROFILE_IMAGE_STORAGE_REGION` | 버킷 리전. 기본 `ap-northeast-2` |
+
+- 자격 증명은 AWS SDK 기본 provider chain(IAM 역할)을 쓴다.
+- 버전 관리를 켠 적이 있는 버킷이면 앱이 뜨지 않는다. 지운 이미지가 이전 버전으로 남기 때문이다.
+
 ## 운영 환경 데이터베이스 설정
 
 운영 환경의 데이터베이스 접속 정보는 Spring Boot의 Externalized Configuration 원칙에 따라 애플리케이션 코드, JAR 및 컨테이너 이미지에 포함하지 않고 실행 환경에서 주입한다.
