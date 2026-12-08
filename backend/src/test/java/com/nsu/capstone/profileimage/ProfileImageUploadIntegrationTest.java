@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
 import com.nsu.capstone.identity.domain.User;
 import java.awt.Color;
@@ -27,6 +28,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 
 /** 올리기는 실제 Tomcat의 multipart 파싱과 LocalStack으로 확인한다(ADR profile_image/00 P). */
@@ -162,6 +164,19 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         }
         assertThat(imageKeys(artist)).containsExactly(key);
         assertThat(storedKeys()).isEmpty();
+    }
+
+    @Test
+    void 저장소에_올리지_못하면_503이고_행은_그대로며_의도_행이_남는다() {
+        String key = insertImage(artist);
+        doThrow(SdkClientException.create("저장소에 닿지 않는다")).when(objectStore).put(anyString(), any());
+
+        ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(503);
+        assertThat(response.getBody()).contains("PROFILE_IMAGE_UNAVAILABLE");
+        assertThat(imageKeys(artist)).containsExactly(key);
+        assertThat(queuedKeys()).hasSize(1).doesNotContain(key);
     }
 
     private void awaitLockWait(String queryPattern) throws InterruptedException {

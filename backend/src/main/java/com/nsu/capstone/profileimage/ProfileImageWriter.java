@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.core.exception.SdkException;
 
 /** 이미지를 바꾸고 지우는 순서를 정한다. 트랜잭션 안에서는 저장소를 부르지 않는다(ADR profile_image/00 D7). */
 @Slf4j
@@ -48,8 +49,18 @@ class ProfileImageWriter {
         }
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
-        store.put(objectKey, image.jpeg());
+        put(objectKey, image.jpeg());
         commit(userId, objectKey, image).ifPresent(this::deleteNow);
+    }
+
+    /** 실패하면 의도 행을 남긴 채 끝낸다. 올라갔는지 모르는 객체는 유예 시간 뒤에 정리 작업이 지운다. */
+    private void put(String objectKey, byte[] jpeg) {
+        try {
+            store.put(objectKey, jpeg);
+        } catch (SdkException e) {
+            log.error("프로필 이미지를 저장소에 올리지 못했다: {}", objectKey, e);
+            throw new BusinessException(ErrorCode.PROFILE_IMAGE_UNAVAILABLE);
+        }
     }
 
     /** @return 바뀌기 전의 객체 키 */
