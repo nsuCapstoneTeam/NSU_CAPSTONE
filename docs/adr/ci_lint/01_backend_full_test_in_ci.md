@@ -86,7 +86,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 5. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
 6. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
 7. 최상위 `permissions`는 `contents: read`뿐이고, 파일에 `secrets` 컨텍스트 참조가 없다.
-8. 어느 job 하나는 job의 `if`·`needs`·`continue-on-error`와 step의 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 되돌리기에서도 남긴다.
+8. 어느 job 하나는 job의 `if`·`needs`·`continue-on-error`와 step의 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 ruleset을 바꾼 뒤의 되돌리기에서도 남긴다.
 
 경계: 이 단언은 workflow 파일의 키 모양과 필수 명령(전체 테스트, 파일 검사 테스트, 로그 안전 테스트)만 본다. 다른 step의 명령을 바꾸거나 더하는 것(`$GITHUB_ENV` 조작 포함)과 이 테스트 자체를 고치는 것은 PR 리뷰가 본다. 이런 우회는 형태가 끝없고 테스트를 고치면 그만이라 단언을 더 늘리지 않는다. 이 테스트를 돌리는 job이 모두 아무것도 실행하지 않게 되면(예: 최상위 `defaults.run.shell` 바꾸기) 테스트 자체가 돌지 않으므로, 그런 변경도 PR 리뷰가 본다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
 
@@ -95,8 +95,9 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 ### 6. 함께 고칠 문서
 
 - 설계 커밋: [00](00_backend_lint_in_ci.md)의 `concurrency` 행과 "뺀 것" 표.
-- 구현 커밋: "PR마다 자동으로 돌리는 CI가 없다(NSU-135)"라고 적은 `event_partner_profile/00`, `event_management/01`, `docs/api/05_event_partner_profile.md`, `ProfileRegionMigrationIntegrationTest`의 javadoc.
-- 후속 PR: 같은 문장이 있는 `docs/api/09_artist_profile.md`, `logging/00`의 Decision 9, `backend/README.md`의 CI 설명. 2026-12-08에 열린 PR(#362, #371, #372)이 이 파일들을 고치고 있다.
+- 구현 커밋: "PR마다 자동으로 돌리는 CI가 없다(NSU-135)"라고 적은 `event_partner_profile/00`, `event_management/01`, `docs/api/05_event_partner_profile.md`, `ProfileRegionMigrationIntegrationTest`의 javadoc. 전체 테스트 CI를 "Todo"라고 적은 `backend_code_style/00`.
+- 후속 PR: 같은 문장이 있는 `docs/api/09_artist_profile.md`, `logging/00`의 Decision 9, `backend/README.md`의 CI 설명. 2026-12-08에 열린 PR(#362, #371, #372)이 이 파일들을 고치고 있다. `docs/runbook/demo_deployment.md`의 CI 설명(2026-12-03 기준)도 같다.
+- `backend-log-safety`를 지우는 후속 PR: 그 job 이름을 적은 `logging/01`과 `ServerErrorExceptionLogTest`의 javadoc.
 
 ## Context
 
@@ -183,7 +184,7 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 ## Consequences
 
 - 문서나 frontend만 바꾼 PR에도 전체 테스트가 돈다. 검사가 끝나기를 기다리는 머지 절차에서는 그런 PR도 늦어진다.
-- NSU-135의 "실패한 PR은 머지할 수 없다"는 4절 3단계 뒤에 충족된다. 그 전에는 이슈를 닫지 않는다.
+- NSU-135의 "실패한 PR은 머지할 수 없다"는 4절 3단계 뒤에 충족된다. 이슈는 4단계 후속 PR(`backend-log-safety` 삭제와 6절의 남은 문서)까지 끝난 뒤 닫는다.
 - `backend-test`가 `main`에서 통과하면 개발자 컴퓨터의 전체 테스트 순번은 없앤다.
 - backend를 바꾼 PR이 여러 개 대기하면 머지는 여전히 하나씩 이어지고, PR마다 CI 1회를 기다린다. 없어지는 것은 개발자 컴퓨터의 점유와 거짓 실패다.
 

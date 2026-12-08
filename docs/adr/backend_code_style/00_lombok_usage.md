@@ -125,7 +125,7 @@ backend의 Lombok 스타일은 팀 권장 사항이고, 팀원이 만든 파일�
 - 이 단계는 팀원 PR에서도 돈다. 검사 대상은 목록의 파일뿐이라 팀원 파일의 스타일은 보지 않는다. 다만 `test` 태스크가 main과 test 소스를 컴파일하므로, 컴파일이 안 되는 PR은 누구의 PR이든 이 단계에서 실패한다.
 - ruleset은 PR이 최신 `main`을 반영했는지 요구하지 않는다(`strict_required_status_checks_policy: false`). 그래서 각자 검사를 통과한 두 PR이 차례로 머지되면, 합친 `main`에서 검사가 실패할 수 있다. 그때는 `main`의 `backend-lint` 실패를 보고 고친다.
 - pre-push hook(`lefthook.yml`)에는 넣지 않는다. push할 때마다 컴파일을 기다리게 되기 때문이다. 머지를 막는 것은 CI다.
-- 전체 테스트 CI는 NSU-135(Todo)가 맡는다. 이 PR은 NSU-135를 기다리지 않는다. NSU-135가 끝나면 검사 테스트가 전체 테스트에서도 돌아 이 단계와 겹친다. 그래도 이 단계는 Docker 없이 빨리 실패를 알려 주므로 남겨 둔다.
+- 전체 테스트는 CI의 `backend-test` job이 돌린다(NSU-135, [ci_lint/01](../ci_lint/01_backend_full_test_in_ci.md)). 검사 테스트가 거기서도 돌아 이 단계와 겹친다. 그래도 이 단계는 Docker 없이 빨리 실패를 알려 주므로 남겨 둔다.
 
 ### NSU-144에서 바꾸는 파일
 
