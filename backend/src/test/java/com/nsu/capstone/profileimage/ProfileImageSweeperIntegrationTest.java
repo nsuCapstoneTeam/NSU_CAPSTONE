@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.ArrayList;
 import java.util.List;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +26,9 @@ class ProfileImageSweeperIntegrationTest extends ProfileImageStorageIntegrationT
 
     @MockitoSpyBean
     private ProfileImageStore objectStore;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Test
     void 객체를_두_번_확인해_지운_뒤_대기열에서_뺀다() {
@@ -68,6 +74,47 @@ class ProfileImageSweeperIntegrationTest extends ProfileImageStorageIntegrationT
         assertThat(minutes).containsExactly(1L, 2L, 4L, 8L, 16L, 32L, 60L, 60L);
         assertThat(warned).containsExactly(false, false, false, false, false, true, true, true);
         assertThat(queuedKeys()).containsExactly(key);
+    }
+
+    @Test
+    void 다른_정리_작업이_빌리는_중인_행은_기다리지_않고_건너뛴다() throws Exception {
+        String held = newKey();
+        String free = newKey();
+        enqueueDue(held);
+        enqueueDue(free);
+
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            try (PreparedStatement lock = other.prepareStatement(
+                    "SELECT 1 FROM profile_image_deletions WHERE object_key = ? FOR UPDATE")) {
+                lock.setString(1, held);
+                lock.executeQuery();
+
+                sweeper.sweep();
+            } finally {
+                other.rollback();
+            }
+        }
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT object_key FROM profile_image_deletions WHERE attempts = 0", String.class))
+                .containsExactly(held);
+    }
+
+    @Test
+    void 한_번에_1000개까지만_빌린다() {
+        jdbcTemplate.update("INSERT INTO profile_image_deletions (object_key, due_at)"
+                + " SELECT 'private/profile-images/' || gen_random_uuid(), now() - INTERVAL '1 second'"
+                + " FROM generate_series(1, 1001)");
+
+        sweeper.sweep();
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM profile_image_deletions WHERE deleted_at IS NOT NULL", Integer.class))
+                .isEqualTo(1000);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM profile_image_deletions WHERE attempts = 0", Integer.class))
+                .isEqualTo(1);
     }
 
     void enqueueDue(String key) {
