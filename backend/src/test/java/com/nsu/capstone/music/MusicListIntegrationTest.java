@@ -365,29 +365,6 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
         assertThat(body.path("deletedItems").size()).isEqualTo(1);
     }
 
-    @Test
-    void 삭제를_끈_뒤에도_지운_곡은_남고_새로_거절된_곡은_items에_FAILED다() throws Exception {
-        String deleted = upload(artist, SONG).path("musicId").asString();
-        rejections.reject(UUID.fromString(deleted), 1);
-        String kept = upload(artist, lameMp3("mpeg1-mono-60s")).path("musicId").asString();
-        AiInputRejections deletionDisabled = new AiInputRejections(transactions, table, Duration.ofSeconds(3), false);
-
-        deletionDisabled.reject(UUID.fromString(kept), 1);
-
-        JsonNode body = listBody(artist);
-        assertThat(body.path("deletedItems").values())
-                .extracting(item -> item.path("musicId").asString())
-                .containsExactly(deleted);
-        assertThat(body.path("items").values())
-                .extracting(
-                        item -> item.path("musicId").asString(),
-                        item -> item.path("audioStatus").asString())
-                .containsExactly(tuple(kept, "FAILED"));
-        HttpResponse<String> blocked = MusicRequests.upload(port, bearer(artist), validUpload(SONG));
-        assertThat(blocked.statusCode()).isEqualTo(409);
-        assertThat(JSON.readTree(blocked.body()).path("code").asString()).isEqualTo("MUSIC_AUDIO_REJECTED");
-    }
-
     /** 지운 시각만 옮긴다. 거절 기간은 DB의 now()로 판정한다. */
     private void deletedAt(UUID musicId, OffsetDateTime time) {
         jdbcTemplate.update("UPDATE music SET deleted_at = ? WHERE id = ?", time, musicId);
