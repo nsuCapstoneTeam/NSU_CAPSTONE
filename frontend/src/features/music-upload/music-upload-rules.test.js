@@ -1,0 +1,145 @@
+// 곡 업로드 입력 규칙·문구 테스트 (실행: node --test src/features/music-upload/music-upload-rules.test.js)
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  AUDIO_MAX_BYTES,
+  EMPTY_FORM,
+  QUESTIONS,
+  audioFileProblem,
+  blockedAnswer,
+  durationNote,
+  formProblems,
+  licenseFilesProblem,
+  toFormData,
+  uploadErrorOf,
+} from './music-upload-rules.js';
+import { WARRANTY_VERSION } from './music-rights-warranty.js';
+
+const mp3 = (size = 1000, name = 'song.mp3') => new File([new Uint8Array(size)], name, { type: 'audio/mpeg' });
+const pdf = (name = 'license.pdf', size = 100) => new File([new Uint8Array(size)], name, { type: 'application/pdf' });
+const READY = {
+  ...EMPTY_FORM,
+  file: mp3(),
+  title: '  봄비  ',
+  isCover: false,
+  isOwnComposition: true,
+  hasThirdPartyRights: false,
+  isCollectivelyManaged: false,
+  agreed: true,
+};
+
+describe('기본값 없는 네 질문 (계약 §2.1)', () => {
+  it('처음에는 모두 고르지 않은 상태이고, 답하지 않으면 올릴 수 없다', () => {
+    for (const { key } of QUESTIONS) assert.equal(EMPTY_FORM[key], null, key);
+    assert.ok(formProblems({ ...READY, isCover: null }).includes('권리 질문 네 개에 모두 답해 주세요.'));
+  });
+
+  it('MVP에서 받지 않는 답은 보내기 전에 막는다', () => {
+    assert.match(blockedAnswer({ ...READY, isCover: true }), /커버곡/);
+    assert.match(blockedAnswer({ ...READY, isOwnComposition: false }), /직접/);
+    assert.match(blockedAnswer({ ...READY, isCollectivelyManaged: true }), /신탁/);
+    assert.equal(blockedAnswer({ ...READY, hasThirdPartyRights: true }), '');
+    assert.equal(blockedAnswer(READY), '');
+  });
+});
+
+describe('파일 검사', () => {
+  it('음원은 MP3, 10MiB 이하', () => {
+    assert.equal(audioFileProblem(mp3()), '');
+    assert.equal(audioFileProblem(mp3(AUDIO_MAX_BYTES)), '');
+    assert.match(audioFileProblem(mp3(AUDIO_MAX_BYTES + 1)), /10MB/);
+    assert.match(audioFileProblem(new File(['x'], 'a.wav', { type: 'audio/wav' })), /MP3/);
+  });
+
+  it('이용허락서는 PDF·JPEG·PNG, 5MiB 이하, 5개까지', () => {
+    assert.equal(licenseFilesProblem([pdf(), new File(['x'], 'a.PNG'), new File(['x'], 'b.jpeg')]), '');
+    assert.match(licenseFilesProblem([new File(['x'], 'a.docx')]), /PDF, JPEG, PNG/);
+    assert.match(licenseFilesProblem([pdf('big.pdf', 5 * 1024 * 1024 + 1)]), /5MB/);
+    assert.match(licenseFilesProblem(Array.from({ length: 6 }, (_, i) => pdf(`l${i}.pdf`))), /5개/);
+  });
+
+  it('브라우저가 잰 길이는 안내만 한다', () => {
+    assert.equal(durationNote(58.2), '길이 약 58초');
+    assert.match(durationNote(70), /56~60초/);
+    assert.equal(durationNote(NaN), '');
+  });
+});
+
+describe('보낼 수 있는지 (계약 §2.1)', () => {
+  it('모두 채우면 문제가 없다', () => {
+    assert.deepEqual(formProblems(READY), []);
+  });
+
+  it('제3자 권리가 있으면 이용허락서가 필요하다', () => {
+    assert.ok(formProblems({ ...READY, hasThirdPartyRights: true }).some((p) => /이용허락서/.test(p)));
+    assert.deepEqual(formProblems({ ...READY, hasThirdPartyRights: true, licenseFiles: [pdf()] }), []);
+  });
+
+  it('동의하지 않으면, 제목이 비었거나 100자를 넘으면 올릴 수 없다', () => {
+    assert.ok(formProblems({ ...READY, agreed: false }).some((p) => /동의/.test(p)));
+    assert.ok(formProblems({ ...READY, title: '   ' }).some((p) => /제목/.test(p)));
+    assert.ok(formProblems({ ...READY, title: '가'.repeat(101) }).some((p) => /100자/.test(p)));
+    assert.deepEqual(formProblems({ ...READY, title: '가'.repeat(100) }), []);
+  });
+});
+
+describe('요청 본문 (계약 §2.1)', () => {
+  it('불리언은 문자열, 동의 문구 버전을 붙이고, 제목은 앞뒤 공백을 지운다', () => {
+    const body = toFormData(READY);
+    assert.equal(body.get('file').name, 'song.mp3');
+    assert.equal(body.get('title'), '봄비');
+    assert.equal(body.get('isCover'), 'false');
+    assert.equal(body.get('isOwnComposition'), 'true');
+    assert.equal(body.get('hasThirdPartyRights'), 'false');
+    assert.equal(body.get('isCollectivelyManaged'), 'false');
+    assert.equal(body.get('isRightsWarranted'), 'true');
+    assert.equal(body.get('rightsWarrantyVersion'), WARRANTY_VERSION);
+    assert.equal(body.get('rightsWarrantyVersion'), 'v1');
+    assert.deepEqual(body.getAll('licenseFiles'), []);
+  });
+
+  it('이용허락서는 제3자 권리가 있을 때만 licenseFiles로 반복해 보낸다', () => {
+    const files = [pdf('a.pdf'), pdf('b.pdf')];
+    assert.equal(toFormData({ ...READY, hasThirdPartyRights: true, licenseFiles: files }).getAll('licenseFiles').length, 2);
+    assert.deepEqual(toFormData({ ...READY, hasThirdPartyRights: false, licenseFiles: files }).getAll('licenseFiles'), []);
+  });
+});
+
+describe('실패 안내 (계약 §2.3 "화면이 할 일", §4)', () => {
+  it('본인확인, 문구 변경, 요청 한도를 나눠 안내한다', () => {
+    assert.equal(uploadErrorOf({ code: 'IDENTITY_VERIFICATION_REQUIRED' }).kind, 'identity');
+    assert.equal(uploadErrorOf({ code: 'REQUIRED_TERMS_NOT_AGREED' }).kind, 'terms');
+    assert.equal(uploadErrorOf({ code: 'TOO_MANY_REQUESTS', retryAfterSeconds: 90 }).message, '요청이 너무 많아요. 2분 뒤에 다시 올릴 수 있어요.');
+    assert.equal(uploadErrorOf({ code: 'TOO_MANY_REQUESTS' }).kind, 'wait');
+  });
+
+  it('계약의 화면 문구를 따른다', () => {
+    assert.match(uploadErrorOf({ code: 'MUSIC_ALREADY_UPLOADED' }).message, /^이미 올린 곡이에요/);
+    assert.match(uploadErrorOf({ code: 'MUSIC_RIGHTS_SUSPENDED' }).message, /권리 신고로 중단된 파일이라 올릴 수 없어요/);
+    assert.doesNotMatch(uploadErrorOf({ code: 'MUSIC_AUDIO_REJECTED' }).message, /음질|품질/);
+    assert.equal(uploadErrorOf({ code: 'MUSIC_RIGHTS_SUSPENDED' }).kind, 'stop');
+  });
+
+  it('연결 실패와 모르는 code는 다시 올리기다', () => {
+    assert.equal(uploadErrorOf({ code: 'NETWORK_ERROR' }).kind, 'retry');
+    assert.equal(uploadErrorOf({ code: 'SOMETHING_NEW' }).kind, 'retry');
+  });
+});
+
+describe('문구 규칙 (DESIGN.md)', () => {
+  it('한 줄에 가운뎃점은 하나까지, 긴 대시를 쓰지 않는다', () => {
+    const dir = fileURLToPath(new URL('.', import.meta.url));
+    for (const name of ['music-upload-rules.js', 'music-rights-warranty.js']) {
+      const strings = readFileSync(`${dir}${name}`, 'utf8')
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('//'))
+        .flatMap((line) => line.match(/'[^']*'|`[^`]*`/g) ?? []);
+      for (const text of strings) {
+        assert.ok((text.match(/·/g) ?? []).length <= 1, `${name}: ${text}`);
+        assert.doesNotMatch(text, /[–—]/, `${name}: ${text}`);
+      }
+    }
+  });
+});
