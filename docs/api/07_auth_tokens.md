@@ -32,7 +32,7 @@
 | 값 | `<users.id>:<절대 만료>`. 절대 만료는 epoch milliseconds다. 예: `0199f278-cc35-7c24-9d82-0242ac120010:1795656000000` |
 | TTL | 절대 만료까지 남은 시간. 로그인 때는 `JWT_REFRESH_TOKEN_TTL`, 재발급 때는 그보다 짧다. 만료되면 Redis가 지운다 |
 | 발급 | `SET key value EX 또는 PX <남은 시간>`. 남은 시간이 초 단위로 딱 떨어지면(로그인) `EX`, 아니면(재발급) `PX`다(Spring Data Redis 4.1.1 `Expiration.from`). 만료 의미는 같다. 남은 시간이 1ms 미만이면 `EX 0`이 되어 Redis가 거절하므로 저장하지 않고 `401 REFRESH_TOKEN_INVALID`로 거절한다(§4) |
-| 재발급 | `GETDEL key`로 꺼내면서 지운다. 같은 토큰으로 동시에 두 번 요청해도 하나만 성공한다 |
+| 재발급 | `GET key`로 읽어 확인하고 사용자를 조회한 뒤, 마지막에 `GETDEL key`로 꺼내면서 지운다. 거절할 때는 `DEL key`로 지운다(§4). 같은 토큰으로 동시에 두 번 요청해도 하나만 성공한다 |
 | 로그아웃 | `DEL key` |
 
 - 원문은 저장하지 않는다. Redis 내용을 읽기만 할 수 있는 유출이면 그 값으로 토큰을 만들 수 없다. Redis에 쓸 수 있는 공격자는 `auth:refresh:{sha256(아무 값)}`에 `<아무 users.id>:<먼 미래>`를 넣어 어떤 사용자로든 재발급할 수 있다. Redis 접근 통제(비밀번호·네트워크)는 배포 설계(NSU-129)에서 정한다.
@@ -78,8 +78,9 @@ Content-Type: application/json
 ```
 
 - 로그인 없이 부르는 공개 경로다. Access Token이 만료된 뒤에 부르기 때문이다. 서버는 이 경로에서 `Authorization` 헤더를 읽지 않는다. 만료되거나 잘못된 Bearer 토큰이 붙어 와도 무시하고 본문의 Refresh Token으로만 처리한다. 클라이언트는 헤더를 붙이지 않는 것을 권장한다.
-- 처리 순서: Refresh Token을 꺼내면서 지운다 → 절대 만료가 지났으면 거절한다 → DB에서 사용자를 다시 읽는다 → `ACTIVE`가 아니거나 사용자가 없으면 거절한다 → DB의 현재 `role`로 새 Access Token과, 같은 절대 만료를 물려받은 새 Refresh Token을 준다.
-- 거절된 토큰도 이미 지워졌다. 다시 쓸 수 없다.
+- 처리 순서: Refresh Token을 읽는다 → 절대 만료가 지났으면 토큰을 지우고 거절한다 → DB에서 사용자를 다시 읽는다 → `ACTIVE`가 아니거나 사용자가 없으면 토큰을 지우고 거절한다 → 토큰을 꺼내면서 지운다(`GETDEL`). 이미 없으면(같은 토큰의 다른 재발급이나 로그아웃이 먼저 끝났거나 그사이 만료됨) 거절한다 → DB의 현재 `role`로 새 Access Token과, 같은 절대 만료를 물려받은 새 Refresh Token을 준다.
+- 거절한 토큰은 지운다. 다시 쓸 수 없다.
+- 사용자 조회가 실패하면(DB 장애, 연결 대기 초과) 토큰을 꺼내기 전이라 토큰이 남는다. 같은 토큰으로 다시 보내면 된다([ADR db_timeouts/02](../adr/db_timeouts/02_connection_wait_failure_state_cleanup.md)).
 
 성공 `200`: 로그인 응답과 같은 형식(§3). `refreshTokenExpiresIn`은 절대 만료까지 남은 초다.
 
@@ -115,11 +116,11 @@ Content-Type: application/json
 - 재사용 탐지(이미 쓴 토큰이 다시 오면 같은 계열을 모두 폐기)는 없다. 이미 쓴 토큰이 다시 와도 서버는 알아차리지 못하고 로그도 남기지 않는다. 토큰이 유출되면 공격자가 먼저 재발급해 계열을 가져가고, 피해자가 `401`을 받은 뒤 다시 로그인하거나 로그아웃해도 공격자 쪽 토큰은 끊기지 않는다(절대 만료까지). RFC 9700 §4.14.2가 공개 클라이언트에 요구하는 재사용 탐지 또는 sender-constrained 토큰을 지금은 충족하지 않으며, 사용자별 상한(§2)과 함께 후속 이슈로 설계한다.
 - 재발급·로그아웃에 요청 제한은 없다. SSOT `SEC-118` "Rate Limiting 최소 적용"의 의도한 예외다. 토큰이 256비트 난수라 추측으로 맞힐 수 없고, 두 경로는 Redis에 새 키를 늘리지 않는다(재발급은 하나를 지우고 하나를 만든다). 키를 늘리는 경로인 로그인은 로그인 한도가 막는다(§2 메모리).
 - Redis를 쓸 수 없으면 로그인은 Refresh Token 없이 성공하고(§3), 재발급·로그아웃은 `500 INTERNAL_SERVER_ERROR`다. OAuth 결과 교환과 같고, 가입 세션 저장의 `503 RATE_LIMIT_UNAVAILABLE`과는 다르다.
-- 재발급은 이전 토큰을 먼저 지우고 새 토큰을 만든다. 그 뒤 단계가 실패하면 `500`이고 이전 토큰은 이미 없으므로 다시 로그인해야 한다. 이런 단계는 Redis 저장, DB의 사용자 조회(DB 장애나 순간 풀 고갈 때는 연결 대기 상한(약 1초, [ADR db_timeouts/01](../adr/db_timeouts/01_connection_wait_timeout.md))이나 문장·응답 대기 상한(10초·30초, [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md)) 뒤 실패), Access Token 발급이다.
+- 재발급은 사용자를 조회한 뒤 이전 토큰을 꺼내 지우고 새 토큰을 만든다([ADR db_timeouts/02](../adr/db_timeouts/02_connection_wait_failure_state_cleanup.md)). DB의 사용자 조회가 실패하면(DB 장애나 순간 풀 고갈 때는 연결 대기 상한(약 1초, [ADR db_timeouts/01](../adr/db_timeouts/01_connection_wait_timeout.md))이나 문장·응답 대기 상한(10초·30초, [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md)) 뒤 실패) `500`이고 이전 토큰이 남아 같은 토큰으로 다시 보낼 수 있다. 꺼낸 뒤 단계가 실패하면 `500`이고 이전 토큰은 이미 없으므로 다시 로그인해야 한다. 이런 단계는 Redis 저장과 Access Token 발급이다.
 - 재발급 응답을 클라이언트가 받지 못하면(새로고침, 모바일 연결 끊김, 클라이언트 timeout) 이전 토큰은 이미 쓰였으므로 다음 재발급은 `401`이고 다시 로그인해야 한다.
 - Lettuce는 응답을 받기 전에 연결이 끊긴 명령을 다시 연결한 뒤 다시 보낸다. 드물게 `GETDEL`이 두 번 실행되어 두 번째 결과(없음)로 `401`이 될 수 있다.
 - 로컬 compose의 Redis는 AOF 없이 RDB 스냅샷만 쓴다. 비정상 종료 뒤 마지막 스냅샷으로 돌아오면 그 뒤에 로그아웃하거나 쓴 토큰이 되살아난다. 시연 서버는 영속화를 끈다(`--save ''`, `--appendonly no`, [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md)).
-- OAuth 로그인(`POST /api/v1/auth/oauth/result`)은 비밀번호 로그인과 달리 Access Token만 주는 처리가 없다. 결과 코드를 꺼내 지운 뒤 Refresh Token을 저장하므로, 그 사이에 Redis가 멈추면 `500`이고 결과 코드는 이미 없다. 사용자는 OAuth를 처음부터 다시 시작한다. Redis가 처음부터 멈춰 있으면 결과 코드를 꺼내는 단계에서 실패한다.
+- OAuth 로그인(`POST /api/v1/auth/oauth/result`)은 비밀번호 로그인과 달리 Access Token만 주는 처리가 없다. 계정을 조회한 뒤 결과 코드를 꺼내 지우고 Refresh Token을 저장한다([ADR db_timeouts/02](../adr/db_timeouts/02_connection_wait_failure_state_cleanup.md)). 계정 조회가 실패하면 `500`이고 결과 코드가 남아, 결과 코드 TTL(1분) 안에 같은 코드로 다시 교환할 수 있다. 결과 코드를 꺼낸 뒤 Redis가 멈추면 `500`이고 결과 코드는 이미 없다. 사용자는 OAuth를 처음부터 다시 시작한다. Redis가 처음부터 멈춰 있으면 결과 코드를 읽는 단계에서 실패한다.
 - 프론트 연동(만료 전 재발급, 로그아웃 시 이 API 호출)은 이 이슈 범위 밖이다.
 
 ## 7. 프론트가 할 일
