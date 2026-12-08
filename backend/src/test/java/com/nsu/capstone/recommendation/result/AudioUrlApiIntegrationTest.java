@@ -372,6 +372,20 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void refusesAResultThatStoppedBeingTheLatestAfterTheUrlWasSigned() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        afterSigning(() -> savedResult(NOW.plusSeconds(1), musicId));
+
+        audioUrl(partner, eventId, resultId, musicId)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RECOMMENDATION_OUTDATED"))
+                .andExpect(jsonPath("$.url").doesNotExist());
+        assertThat(issuances()).isEmpty();
+    }
+
+    @Test
     void answersUnavailableWhenTheCallersAccountStaysLocked() throws Exception {
         UUID musicId = playableSong();
         UUID resultId = savedResult(NOW, musicId);

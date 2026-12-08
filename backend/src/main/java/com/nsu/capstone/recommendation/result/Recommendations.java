@@ -95,7 +95,7 @@ class Recommendations {
                     return requirePlayable(recommendationId, musicId);
                 });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
-        record(callerId, recommendationId, playable, url);
+        record(callerId, eventId, recommendationId, playable, url);
         // 만료된 주소를 200으로 주지 않는 장치는 이 검사다. 커밋한 기록은 남는다
         if (!clock.instant().isBefore(url.expiresAt())) {
             log.warn("기록한 재생 주소가 응답 전에 만료돼 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
@@ -105,7 +105,8 @@ class Recommendations {
     }
 
     /** tx2. 서명한 뒤에 달라진 것을 다시 확인하고 기록한다. 기록이 커밋되지 않으면 주소를 주지 않는다. */
-    private void record(UUID callerId, UUID recommendationId, PlayableAudio signed, SignedAudioUrl url) {
+    private void record(
+            UUID callerId, UUID eventId, UUID recommendationId, PlayableAudio signed, SignedAudioUrl url) {
         TransactionTemplate issue = new TransactionTemplate(transactions);
         // 잠금을 기다린 뒤의 판정이 앞 트랜잭션의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
         issue.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -115,6 +116,8 @@ class Recommendations {
                 accounts.requireActive(callerId);
                 // 끄기(동의 철회)·탈퇴와 순서를 정한 뒤에 다시 판정한다
                 consentLocks.lockForRead(signed.artistId());
+                // 서명하는 동안 저장된 새 결과를 tx1은 보지 못한다
+                requireLatestResult(recommendationId, eventId);
                 // 서명한 뒤에 곡을 보여 줄 수 없게 됐으면 주소를 주지 않는다. 음원만 바뀌었으면 서명한 revision을 그대로 기록한다
                 if (views.playable(signed.current()).isEmpty()) {
                     throw new BusinessException(ErrorCode.MUSIC_NOT_FOUND);
