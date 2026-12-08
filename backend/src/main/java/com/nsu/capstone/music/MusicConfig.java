@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
@@ -22,6 +23,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /** 곡 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다(application.properties를 고치지 않는다). */
 @Configuration(proxyBeanMethods = false)
@@ -62,6 +65,26 @@ class MusicConfig {
     @Bean
     RightsSuspensionRecords rightsSuspensionRecords() {
         return new NoRightsSuspensionRecords();
+    }
+
+    /** 서명기는 빈으로 두지 않고 AudioUrls가 갖는다. 재생이 꺼진 서버는 서명기를 만들지 않는다(ADR recommendation_generation/03 D3). */
+    @Bean(destroyMethod = "close")
+    AudioUrls audioUrls(MusicProperties properties, MusicTable table, Clock clock) {
+        MusicProperties.Storage storage = properties.storage();
+        S3Presigner presigner = properties.playback().enabled() ? musicS3Presigner(storage) : null;
+        return new AudioUrls(properties.playback(), presigner, storage.bucket(), table, clock);
+    }
+
+    private static S3Presigner musicS3Presigner(MusicProperties.Storage storage) {
+        S3Presigner.Builder builder = S3Presigner.builder().region(Region.of(storage.region()));
+        S3Configuration.Builder configuration = S3Configuration.builder()
+                // 서명은 로컬 계산이다. 응답 검증 설정은 쓰지 않는다
+                .checksumValidationEnabled(false);
+        if (!storage.endpoint().isBlank()) {
+            builder.endpointOverride(URI.create(storage.endpoint()));
+            configuration.pathStyleAccessEnabled(true);
+        }
+        return builder.serviceConfiguration(configuration.build()).build();
     }
 
     @Bean
@@ -139,9 +162,14 @@ class MusicConfig {
     }
 
     @Bean
-    AudioEmbeddingClient audioEmbeddingClient(AiRegistrationProperties registration) {
+    AudioEmbeddingClient audioEmbeddingClient(AiRegistrationProperties registration, AiServerAuth auth) {
+        // 꺼진 환경은 요청을 보내지 않는다. 빈 주소를 넘겨 남은 주소를 검사하지 않고 머리글도 붙이지 않는다(ADR ai_server_auth/00 §6).
+        String tokenTarget = registration.enabled() ? registration.baseUrl() : "";
         return new HttpAudioEmbeddingClient(
-                registration.baseUrl(), timeouts(registration.register()), timeouts(registration.status()));
+                registration.baseUrl(),
+                timeouts(registration.register()),
+                timeouts(registration.status()),
+                auth.interceptorFor(tokenTarget, "music.ai-registration.base-url"));
     }
 
     private static HttpAudioEmbeddingClient.Timeouts timeouts(AiRegistrationProperties.Http http) {

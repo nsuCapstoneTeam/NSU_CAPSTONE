@@ -38,6 +38,8 @@ class S3PrivateObjectStore implements PrivateObjectStore {
                     request -> request.bucket(bucket)
                             .key(key.getValue())
                             .contentType(contentType)
+                            // 원본 주소로 받는 응답(200·206)이 브라우저·중간 캐시에 남지 않게 한다(ADR recommendation_generation/03 D11)
+                            .cacheControl("no-store")
                             .ifNoneMatch("*"),
                     RequestBody.fromContentProvider(body, content.size(), contentType));
             return true;

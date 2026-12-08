@@ -128,6 +128,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | `message` | 계약 아님 | 사람이 읽는 문장. 문구가 바뀔 수 있으므로 파싱하지 않는다 |
 
 - HTTP 상태 코드는 응답 상태로만 알린다. 본문에 따로 넣지 않는다.
+- 오류 본문에는 `code`·`message` 밖에 그 `code`에만 쓰는 필드를 더할 수 있다. 더한 필드와 뜻은 그 API의 계약 문서가 정하고, 클라이언트는 모르는 필드를 무시한다(첫 사례: [14 §7.2](./14_board_posts.md#72-오류-표) `422 IDEMPOTENCY_KEY_REUSED`의 `postId`).
 
 공통 `code`:
 
@@ -138,7 +139,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류. 지금은 앱까지 도달한 요청 중 토큰 없이 보낸 요청이 주소·메서드·쿼리 형식 오류로 거절돼도 401이 나간다(서버 오류 응답 경로가 인증을 요구하는 지금 동작, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 6. NSU-217에서 다룬다). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
 | 401 | `REFRESH_TOKEN_INVALID` | 재발급에 쓴 Refresh Token이 없거나, 만료·사용·로그아웃됐거나, 사용자가 `ACTIVE`가 아님. 다시 로그인한다([07 §4](./07_auth_tokens.md#4-재발급)) |
 | 403 | `ACCESS_DENIED` | 인증은 됐지만 호출 주체에게 허용되지 않은 요청 |
-| 403 | `DEMO_WRITE_NOT_ALLOWED` | 시연 서버(`DEMO`)에서 허용 목록 밖 계정이 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 보냄. 인증(`401`) 바로 다음, 역할·본문 검사를 포함한 다른 모든 판정보다 먼저 검사한다. 요청 본문 크기 초과(`413`)는 예외다. 어느 `413`이 이 검사보다 먼저인지는 §12와 04 §2.2가 정한다. 가입·로그인·로그아웃·토큰 재발급·실명 본인확인·검색창 즉시 추천·회원 탈퇴는 제외한다([identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)) |
+| 403 | `DEMO_WRITE_NOT_ALLOWED` | 시연 서버(`DEMO`)에서 허용 목록 밖 계정이 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 보냄. 인증(`401`) 바로 다음, 역할·본문 검사를 포함한 다른 모든 판정보다 먼저 검사한다. 요청 본문 크기 초과(`413`)와 파일 업로드 API 밖의 `multipart/*` 요청(`415`)은 예외다. 어느 `413`·`415`가 이 검사보다 먼저인지는 §12와 04 §2.2가 정한다. 가입·로그인·로그아웃·토큰 재발급·실명 본인확인·검색창 즉시 추천·회원 탈퇴는 제외한다([identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)) |
 | 404 | `{대상}_NOT_FOUND` | 대상이 없거나 호출 주체에게 존재를 드러내지 않는 대상 |
 | 413 | `REQUEST_BODY_TOO_LARGE` | 요청 본문이 상한(64KiB)을 넘음. 앱은 본문을 끝까지 읽지 않고 거절한다. 판정 순서와 프록시가 거절한 `413`은 §12에 있다 |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 `Idempotency-Key`로 먼저 처리한 요청과 다른 본문을 보냄 |
@@ -151,6 +152,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
   - 세는 시점은 모든 API에서 같다. 토큰 `401`, 시연 서버 `403`, 역할 `403`, JSON 문법·타입 `400`(`ProblemDetail`) 다음이고, 경로·헤더·본문 검증 `400`과 업무 판정(`404`·`403`·`409`·`422`·`503`) 전이다.
   - 앞의 거절은 세지 않고, 뒤의 거절은 1회로 센다. `429`로 거절된 요청은 세지 않는다.
   - JSON 문법·타입 오류는 Spring MVC가 본문을 메서드 인자로 바꾸지 못한 `ProblemDetail` `400`이다. JSON 문법 오류, 필드 타입으로 바꿀 수 없는 값, 빈 본문이 들어간다. 지원하지 않는 `Content-Type`의 `415`도 같은 단계라 세지 않는다.
+  - 서버가 읽지 못하는 헤더도 같은 단계라 세지 않는다. 허용하지 않는 문자가 든 헤더를 MVC가 메서드 인자로 읽는 순간 보안 방화벽이 거절하고, 응답은 `400 VALIDATION_ERROR`다(첫 사례: [14 §7.1](./14_board_posts.md#71-검사-순서)의 `Idempotency-Key`).
   - 역할 `403`과 JSON 문법·타입 `400`의 순서는 역할 검사 방식에 따라 다르다. URL 규칙·모듈 인터셉터는 JSON보다 먼저이고, `@PreAuthorize`는 JSON 다음이다.
   - 한도와 API별 검사 순서는 각 계약 문서에 있다. Redis를 쓸 수 없을 때 한도마다 서버 메모리로 세거나 `503 RATE_LIMIT_UNAVAILABLE`로 막는다([signup-terms-and-send-limits §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
 
@@ -188,7 +190,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 |---|---|
 | 인증 표시 | bearer JWT가 전역으로 걸려 있다. `SecurityConfig`에서 `permitAll`인 API의 컨트롤러에만 빈 `@SecurityRequirements`를 단다 |
 | 태그 | 컨트롤러마다 한글 `@Tag(name = "...")`를 단다. 같은 기능의 컨트롤러는 같은 이름을 쓴다 |
-| 에러 응답 | md 에러 표의 상태마다 `@ApiResponse`를 단다. 설명에는 그 상태로 오는 `code`를 쉼표로 나열하고, `content`에 `ErrorResponse` 스키마를 반드시 적는다. `content`를 빠뜨리면 springdoc가 메서드 반환 타입(예: `EventResponse`)을 에러 본문으로 적는다 |
+| 에러 응답 | md 에러 표의 상태마다 `@ApiResponse`를 단다. 설명에는 그 상태로 오는 `code`를 쉼표로 나열하고, `content`에 `ErrorResponse` 스키마를 반드시 적는다. `content`를 빠뜨리면 springdoc가 메서드 반환 타입(예: `EventResponse`)을 에러 본문으로 적는다. §8의 추가 필드를 담는 오류는 `ErrorResponse` 대신 그 필드를 포함한 스키마를 `content`에 적는다(예: [14 §7.2](./14_board_posts.md#72-오류-표) `422 IDEMPOTENCY_KEY_REUSED`의 `BoardPostKeyReusedResponse`) |
 | `401` | 인증이 필요한 컨트롤러에 클래스 단위로 한 번 단다 |
 | `429`와 요청 한도의 `503` | 손으로 달지 않는다. `@UserRequestLimit`을 읽어 문서가 `429`(`Retry-After` 헤더 포함)와, Redis 장애 때 막는 한도의 `503 RATE_LIMIT_UNAVAILABLE`을 만든다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 10번) |
 | `500` | 달지 않는다. 문서 첫 화면 설명에 "모든 API는 `500 INTERNAL_SERVER_ERROR`가 날 수 있다"고 적혀 있다 |
@@ -205,7 +207,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 )
 ```
 
-지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정
+지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정, 게시판
 
 - 계약을 바꾸는 PR은 md 에러 표와 `@ApiResponse`를 함께 고친다. 둘이 같은지 검사하는 테스트는 일부 API에만 있다(`OpenApiDocsIntegrationTest`의 `documentsErrorResponsesFromContract`, `documentsTokenResponsesFromContract`). 나머지는 PR 리뷰에서 확인한다.
 - 2026-10-20 기준 identity API(가입·로그인·OAuth)는 `@ApiResponse`가 없다. 병합 뒤 identity 담당자에게 handoff로 넘긴다. 나중에 만든 토큰 재발급·로그아웃(NSU-74)에는 달았다.

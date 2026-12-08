@@ -83,6 +83,22 @@ class UserTextTest {
         assertThatThrownBy(() -> UserText.required(null, 40)).satisfies(UserTextTest::isValidationError);
     }
 
+    @Test
+    void requiredMultilineNormalizesLineBreaksToLf() {
+        assertThat(UserText.requiredMultiline("첫 줄\r\n둘째 줄\r셋째 줄\n넷째 줄", 100)).isEqualTo("첫 줄\n둘째 줄\n셋째 줄\n넷째 줄");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"가\007나", "가\205나", "가\013나", "가\014나", "가\177나"})
+    void requiredMultilineRejectsControlCharactersOtherThanLfAndTab(String text) {
+        assertThatThrownBy(() -> UserText.requiredMultiline(text, 100)).satisfies(UserTextTest::isValidationError);
+    }
+
+    @Test
+    void requiredMultilineKeepsInnerLfAndTab() {
+        assertThat(UserText.requiredMultiline("가\t나\n다", 100)).isEqualTo("가\t나\n다");
+    }
+
     private static void isValidationError(Throwable thrown) {
         assertThat(thrown).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);

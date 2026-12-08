@@ -26,15 +26,21 @@ export const VOCAL_CODES = [
   ['FEMALE_VOCALS', '여성 보컬'],
 ];
 
-// AI 검증 범위 밖이라 아직 고를 수 없는 선택지 (NSU-159에서 정해지면 여기에 코드를 넣는다. 팀 확정 필요)
-// 넣은 코드는 화면에 "준비 중"으로 비활성 표시되고 요청에서도 빠진다
+// AI 검증 범위 밖이라 아직 고를 수 없는 선택지 (NSU-159, 서버 협의 022 시연 매핑 범위, Slack #dev 12-07 김동엽 요청)
+// 넣은 코드는 화면에 "준비 중"으로 비활성 표시되고 요청에서도 빠진다. 서버도 이 값이 든 검색은 AI를 부르지 않고 503이다
+// 열린 선택지: 행사 종류 결혼식·공연/콘서트·카페/소규모 공연(기타는 검색 문구에서 빠져 범위 밖이 아님),
+//            장르 재즈·클래식, 분위기 차분한·웅장한, 보컬 연주곡. 템포는 축 전체가 준비 중이다
+// 범위가 바뀌면 AI 담당·백엔드가 다시 알려 주고, 이 목록만 고친다
 export const NOT_READY = {
-  eventType: [],
-  genres: [],
-  mood: [],
-  tempo: [],
-  vocal: [],
+  eventType: ['UNIVERSITY_FESTIVAL', 'CAMPUS_EVENT', 'LOCAL_FESTIVAL', 'CORPORATE_EVENT'],
+  genres: ['POP', 'BALLAD', 'ROCK', 'HIPHOP', 'RNB_SOUL', 'ELECTRONIC', 'ACOUSTIC', 'TROT'],
+  mood: ['ENERGETIC', 'CHEERFUL', 'EMOTIONAL', 'ROMANTIC'],
+  tempo: ['SLOW', 'MEDIUM', 'FAST'],
+  vocal: ['WITH_VOCALS', 'MALE_VOCALS', 'FEMALE_VOCALS'],
 };
+
+// 준비 중인 선택지를 화면에 알릴 때 쓰는 문구
+export const NOT_READY_NOTE = 'AI 검색 품질을 아직 확인하지 않은 조건이에요. 확인이 끝나면 열려요.';
 
 // 화면에 그릴 축. multiple이면 여러 개(최대 max), 아니면 하나만 고르거나 고르지 않는다
 export const AXES = [
@@ -51,6 +57,18 @@ const axisOf = (key) => AXES.find((axis) => axis.key === key);
 
 export function isReady(key, code, notReady = NOT_READY) {
   return !(notReady[key] ?? []).includes(code);
+}
+
+// 축의 선택지를 열린 것과 준비 중인 것으로 나눈다 (표 순서 유지). 반환: { ready: [[코드, 이름]], notReady: [[코드, 이름]] }
+export function splitOptions(axis, notReady = NOT_READY) {
+  const ready = axis.options.filter(([code]) => isReady(axis.key, code, notReady));
+  const pending = axis.options.filter(([code]) => !isReady(axis.key, code, notReady));
+  return { ready, notReady: pending };
+}
+
+// 준비 중인 선택지가 하나라도 있는지
+export function hasNotReady(notReady = NOT_READY) {
+  return Object.values(notReady).some((codes) => codes.length > 0);
 }
 
 // 선택지 하나를 누른 결과. 하나만 고르는 축은 다시 누르면 해제, 장르는 최대 개수까지 더하고 다시 누르면 뺀다
@@ -90,6 +108,17 @@ export function hasCondition(selection, notReady = NOT_READY) {
 // 코드 → 화면 이름
 export function choiceLabel(key, code) {
   return axisOf(key)?.options.find(([value]) => value === code)?.[1] ?? null;
+}
+
+// 고른 조건(코드) 가운데 아직 준비 중인 값의 화면 이름. 행사 등록 화면 안내에 쓴다 (축 순서, 표 순서)
+// 예: { eventType: 'UNIVERSITY_FESTIVAL', genres: ['ROCK', 'JAZZ'], tempo: 'FAST' } → ['대학 축제', '록', '빠름']
+export function notReadyChoices(selection, notReady = NOT_READY) {
+  return AXES.flatMap((axis) => {
+    const chosen = [selection?.[axis.key] ?? []].flat();
+    return axis.options
+      .filter(([code]) => chosen.includes(code) && !isReady(axis.key, code, notReady))
+      .map(([, name]) => name);
+  });
 }
 
 // 고른 조건을 한국어 한 문장으로 (화면 표시 전용, 서버에는 코드만 보낸다)

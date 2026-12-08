@@ -3,6 +3,8 @@ import { GENRES, REGIONS } from '../../matching/matching.js';
 import Select from '../../../components/common/select.jsx';
 import Tag from '../../../components/common/tag.jsx';
 import AvatarEditor from './avatar-editor.jsx';
+import { AUTH_API_MODE } from '../../auth/api/auth-api.js';
+import IdentityVerificationRow from '../../identity-verification/identity-verification-panel.jsx';
 
 // 마이페이지 '프로필' 탭: 프로필 수정 폼(왼쪽)과 검증 현황(오른쪽)
 // 행사 관계자는 오른쪽에 이용 안내도 함께 보여 줍니다.
@@ -165,16 +167,15 @@ export default function ProfileTab({ profile, setProfile, notify }) {
         </form>
       </div>
       <div>
-        {/* 검증 현황: 실제 인증은 미연결, 검토 희망 항목만 저장 */}
+        {/* 검증 현황: 실명 본인확인은 서버와 연결(NSU-149, 아티스트만). 나머지는 미연결, 검토 희망 항목만 저장 */}
         <section className="panel">
           <h2>검증 현황</h2>
           <p>
-            실명·채널 인증과 관리자 검토가 연결되면 확인 결과가 표시됩니다.
+            {profile.role === 'artist'
+              ? '채널 인증과 관리자 검토가 연결되면 확인 결과가 표시됩니다.'
+              : '주최 권한 확인과 관리자 검토가 연결되면 확인 결과가 표시됩니다.'}
           </p>
-          <div className="verification-row">
-            <span>본인확인</span>
-            <Tag>미연결</Tag>
-          </div>
+          {profile.role === 'artist' && <IdentityVerificationRow isDemo={AUTH_API_MODE !== 'server'} />}
           <div className="verification-row">
             <span>
               {profile.role === 'artist'

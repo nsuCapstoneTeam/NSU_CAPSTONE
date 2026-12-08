@@ -144,7 +144,7 @@
 | 로그인(`POST /api/v1/auth/login`) | 입력 원문으로 `findByEmail` | 입력을 정규화한 뒤 찾는다 |
 | 이메일 가입 중복 확인 | 세션 값으로 `existsByEmail` | 세션 값이 이미 정규형이다 |
 | OAuth 가입 중복 확인·저장 | 제공자 이메일 원문 | 제공자 이메일을 정규화한 뒤 확인·저장한다 |
-| `DEMO` 허용 목록 | 설정 값과 비교 | 설정 값과 회원 이메일을 모두 정규화해 비교한다 |
+| `DEMO` 허용 목록 | 설정 값과 비교 | 설정 값(`DEMO_WRITE_ALLOWED_EMAILS`)과 회원 이메일을 모두 정규화해 비교한다 |
 
 - 로컬 부분(`@` 앞)까지 소문자로 바꿔 저장·발송한다. 표준(RFC 5321)은 로컬 부분의 대소문자를 구분할 수 있게 하지만, 실제 메일 서비스(Gmail·네이버·다음·Outlook 등)는 구분하지 않는다. 대소문자를 구분하는 메일 서버의 주소는 지원하지 않는다(2026-11-07 PR #205 CodeRabbit 리뷰, 사용자 결정). 저장값을 하나로 두어 중복 가입과 로그인 실패를 막기 위해서다.
 - 배포 전에 발급된 OAuth 세션의 검증 이메일은 가입 준비에서 정규화한다. 새 약관 동의 정보가 없는 이미 연결된 구형 세션은 `SIGNUP_SESSION_INVALID`로 재시작을 안내한다.
@@ -191,7 +191,7 @@
 | 가입 세션 생성·OAuth 시작·콜백(§1.4) | 막는다 | 세션 생성은 `503 RATE_LIMIT_UNAVAILABLE`, OAuth는 `error=RATE_LIMIT_UNAVAILABLE`로 리다이렉트 | 세션·인가 요청 자체가 Redis에 있어 어차피 만들 수 없다 |
 | 본인확인 시작·완료(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6·9번, [08 §9](./08_identity_verification.md#9-요청-제한)) | 막는다. PortOne을 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | PortOne 재조회 남용을 막는다 |
 | 로그인(§1.5) | 한도 검사 없이 비밀번호를 확인한다(fail-open). `WARN` 로그 | 평소와 같다. 단 Refresh Token은 Redis에 저장하므로 주지 않는다([07 §3](./07_auth_tokens.md#3-토큰을-주는-응답)) | Redis가 멈춘 동안에도 팀이 로그인할 수 있게 한다. 그동안은 비밀번호 추측과 bcrypt 남용을 막지 못한다 |
-| 로그인 사용자의 행사 등록·수정·취소·삭제, EVENT_PARTNER·아티스트 프로필 수정·삭제, 공연 가능 일정 추가·수정·삭제(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 댓글도 그 API가 들어오면 같다 | 서버 메모리 카운터로 센다. 서버마다 한도를 서버 수(`user-request-limit.server-count`)로 나눈다 | 평소와 같다. 넘으면 `429 TOO_MANY_REQUESTS` | PostgreSQL에만 쓰는 요청이라 Redis가 없어도 처리할 수 있다. 막으면 Redis 장애가 쓰기 장애가 된다 |
+| 로그인 사용자의 행사 등록·수정·취소·삭제, EVENT_PARTNER·아티스트 프로필 수정·삭제, 공연 가능 일정 추가·수정·삭제(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 댓글(NSU-128)과 게시글 작성·삭제(NSU-52)도 같다 | 서버 메모리 카운터로 센다. 서버마다 한도를 서버 수(`user-request-limit.server-count`)로 나눈다 | 평소와 같다. 넘으면 `429 TOO_MANY_REQUESTS` | PostgreSQL에만 쓰는 요청이라 Redis가 없어도 처리할 수 있다. 막으면 Redis 장애가 쓰기 장애가 된다 |
 | 외부 계정 연결의 `/me/external-accounts/**`(계정별 요청 한도, [06 §11.2](./06_external_accounts.md#112-요청-제한과-youtube-하루-예산)) | 막는다. 외부 제공자를 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | 연결 진행 상태도 Redis에 있어 어차피 실패하고, 요청마다 YouTube units가 든다 |
 | 로그인 사용자의 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(계정별 요청 한도, [02 §5.3](./02_recommendation_trust_and_new_artist.md#53-계정별-요청-한도)) | 막는다. AI를 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | 요청마다 AI 추론 비용이 든다. 생성 잠금(02 §5.1)도 Redis라 어차피 생성할 수 없다 |
 

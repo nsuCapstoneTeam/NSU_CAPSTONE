@@ -2,6 +2,7 @@ package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -17,7 +18,8 @@ class RecommendationAiConfigTest {
                 sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
                 sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
             })
-            .withUserConfiguration(RecommendationAiConfig.class);
+            .withUserConfiguration(RecommendationAiConfig.class)
+            .withBean(AiServerAuth.class, AiServerAuth::withoutToken);
 
     @Test
     void refusesToStartWithoutTheAiServerAddress() {
@@ -31,6 +33,12 @@ class RecommendationAiConfigTest {
                 .run(started -> assertThat(started)
                         .getFailure()
                         .hasStackTraceContaining("recommendation.instant.max-concurrent"));
+    }
+
+    @Test
+    void acceptsAPlainHttpRemoteAddressWithoutAServiceToken() {
+        context.withPropertyValues("RECOMMENDATION_AI_BASE_URL=http://ai.example.invalid:8000")
+                .run(started -> assertThat(started).hasSingleBean(AiMusicSearch.class));
     }
 
     @Test

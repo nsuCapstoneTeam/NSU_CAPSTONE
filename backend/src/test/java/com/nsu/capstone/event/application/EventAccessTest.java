@@ -5,6 +5,7 @@ import static com.nsu.capstone.event.application.EventAccess.Operation.CANCEL;
 import static com.nsu.capstone.event.application.EventAccess.Operation.COMMENT;
 import static com.nsu.capstone.event.application.EventAccess.Operation.DELETE;
 import static com.nsu.capstone.event.application.EventAccess.Operation.RECOMMEND;
+import static com.nsu.capstone.event.application.EventAccess.Operation.RECOMMENDATION_RESULT;
 import static com.nsu.capstone.event.application.EventAccess.Operation.UPDATE;
 import static com.nsu.capstone.event.application.EventAccess.Operation.VIEW;
 import static com.nsu.capstone.event.domain.Visibility.PRIVATE;
@@ -116,6 +117,12 @@ class EventAccessTest {
                 Arguments.of(RECOMMEND, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
                 Arguments.of(RECOMMEND, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
                 Arguments.of(RECOMMEND, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 추천 결과 재생(ADR recommendation_generation/03 E1): 등록자만 한다. 취소·시작한 행사도 통과한다.
+                Arguments.of(RECOMMENDATION_RESULT, OWNER, PUBLIC, false, true, true, null),
+                Arguments.of(RECOMMENDATION_RESULT, OWNER, PRIVATE, false, true, true, null),
+                Arguments.of(RECOMMENDATION_RESULT, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
+                Arguments.of(RECOMMENDATION_RESULT, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(RECOMMENDATION_RESULT, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
                 // 상세: 볼 수 있으면 된다. 상태는 보지 않는다.
                 Arguments.of(VIEW, OTHER, PUBLIC, false, true, true, null),
                 Arguments.of(VIEW, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
@@ -238,7 +245,8 @@ class EventAccessTest {
             assertThat(access.load(event.getId(), OWNER, operation)).isSameAs(event);
         }
 
-        verify(repository, times(3)).findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND, COMMENT
+        verify(repository, times(4))
+                .findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND, COMMENT, RECOMMENDATION_RESULT
         verify(repository, times(3)) // UPDATE, CANCEL, DELETE
                 .findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER);
         verifyNoMoreInteractions(repository);

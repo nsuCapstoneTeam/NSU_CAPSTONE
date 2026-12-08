@@ -124,7 +124,7 @@ ARTIST가 자기 AI 추천 참여를 켜고(AI 분석 동의) 끄고(동의 철�
 - 요청 한도는 프로필과 같은 "프로필"(`PROFILE`)을 쓴다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)). 연달아 10건, 그 뒤 2분마다 1건이다. 프로필 수정으로 한도를 다 쓴 직후에는 끄기도 `429`일 수 있다. `Retry-After`가 지나면 끌 수 있다.
   - `429`보다 앞의 거절은 한도를 쓰지 않는다. 계정 상태 `403`, 본문 `400`, `409`, `503`은 1회를 쓴다(09 §4.1과 같다).
 - 로그인할 수 없는 정지 계정의 철회 요구는 처리방침의 개인정보 창구로 받아 운영자가 처리한다(ADR 결정 11, 09 §5와 같다). 끄기 API는 가진 토큰이 유효한 동안만 쓸 수 있다.
-- 시연 서버 검사(00 §8)는 전역 필터(NSU-158)가 하며 아직 구현되지 않았다. NSU-158이 끝나기 전에는 이 쓰기 API를 외부에서 접속할 수 있는 시연 서버에 배포하지 않는다(09 §4.1과 같다).
+- 시연 서버 검사(00 §8)는 전역 필터(NSU-158)가 한다. 이 필터가 없는 버전의 쓰기 API는 외부에서 접속할 수 있는 시연 서버에 배포하지 않는다(09 §4.1과 같다).
 
 ## 5. 저장과 동시성
 
@@ -240,7 +240,7 @@ Content-Type: application/json
 | 멱등·순서(통합) | 같은 버전 켜기 두 번 → 행 하나(두 번째는 낡은 `revision`이어도 `200`), PUT 성공 → DELETE 성공 → 첫 PUT 재전송 → `409 AI_RECOMMENDATION_STATE_CHANGED`·꺼진 상태 유지·새 행 없음, 꺼진 상태에서 PUT 지연 → DELETE `204` → 지연된 PUT → `409`·행 없음, `revision`은 성공한 쓰기마다 1씩 오름, 다른 버전 켜기 → 예전 행 닫힘·새 행, 꺼진 상태의 끄기 → `204`·동의 행 변화 없음·`revision` +1, 같은 버전 켜기(변화 없음) → `revision` 그대로, 켜기·끄기·켜기 → 행 둘·이력 유지, 끈 시각 조회(NSU-206용 표 질의)는 가장 최근 기간의 `ended_at` |
 | 동시성(통합, 경쟁 트랜잭션) | 켜기 둘 → 행 하나, 켜기·끄기 겹침 → 최종 상태와 각 응답이 맞음, 켜기가 `users` 대기 중 탈퇴 커밋 → `403`·행 없음, 다른 연결이 `users` 행을 잡고 있으면 약 3초 뒤 `503 AI_RECOMMENDATION_BUSY`·행 없음 |
 | API(통합) | §4 검사 순서 전부, 정지 계정 끄기 `204`, 정지 계정 켜기 `403`, 한도 `429`와 `Retry-After` |
-| 추천 연결(통합) | 끈 커밋 뒤에 시작한 후보 조회(`activeCandidates`)와 재전송 전 재확인·응답 조립(`facts`)에서 그 곡이 빠진다. 진행 중인 스냅숏은 처음 상태를 본다. 다시 보기(NSU-86)와 새 재생 주소 `404 MUSIC_NOT_FOUND`(NSU-87, 02 §2.5)는 그 엔드포인트가 main에 없어(2026-12-03) 그 이슈의 PR이 같은 판정으로 시험한다 |
+| 추천 연결(통합) | 끈 커밋 뒤에 시작한 후보 조회(`activeCandidates`)와 재전송 전 재확인·응답 조립(`facts`)에서 그 곡이 빠진다. 진행 중인 스냅숏은 처음 상태를 본다. 다시 보기(NSU-86)와 새 재생 주소 `404 MUSIC_NOT_FOUND`(NSU-87, 02 §2.5)는 그 엔드포인트가 main에 없어(2026-12-03) 그 이슈의 PR이 같은 판정으로 시험한다. 재생 주소는 [ADR recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) 테스트 P8(아티스트가 AI 추천을 끔)이다 |
 | 경계(소스 스캔) | `ai_analysis_consents`와 상태 뷰 이름은 이 모듈의 표 클래스와 마이그레이션(운영자 runbook 제외)에만, 공개 뷰 이름은 거기와 `JdbcMusicCatalog`, NSU-63 PR-B의 `com.nsu.capstone.music.RegistrationSendGate`(허용 목록에 이름으로 적는다)에만 나온다 |
 | 운영자 철회(통합) | runbook SQL로 정지 계정의 열린 행을 닫으면 `WITHDRAWN`이고 `revision`이 1 오른다. 정지를 풀어도 판정은 거짓(`NOT_TURNED_ON`)이고, 철회 전 `revision`으로 보낸 버전 갱신 PUT은 `409`·행 없음. runbook의 SQL 블록이 표 클래스의 끄기 SQL 상수와 같다 |
 | 탈퇴와 첫 끄기(통합, 경쟁 트랜잭션) | `revision` 행이 없는 계정에서 이메일까지 바꾸는 탈퇴 UPDATE와 첫 끄기가 겹쳐도 `40P01` 없이 끝난다. 탈퇴가 먼저면 끄기는 `204`이고 `revision` 행이 없다 |
