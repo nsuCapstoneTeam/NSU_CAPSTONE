@@ -109,10 +109,15 @@ if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   for arn in $(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text); do
     aws iam detach-role-policy --role-name "$ROLE" --policy-arn "$arn"
     [[ "$arn" != arn:aws:iam::aws:policy/* ]] || continue # AWS 관리 정책은 떼기만 한다
+    # 다른 곳에도 연결된 정책은 버전 이력까지 그대로 둔다
+    if [[ "$(aws iam get-policy --policy-arn "$arn" --query Policy.AttachmentCount --output text)" != 0 ]]; then
+      log "정책을 남깁니다(다른 곳에 연결됨): ${arn##*/}"
+      continue
+    fi
     for v in $(aws iam list-policy-versions --policy-arn "$arn" --query 'Versions[?!IsDefaultVersion].VersionId' --output text); do
       aws iam delete-policy-version --policy-arn "$arn" --version-id "$v"
     done
-    aws iam delete-policy --policy-arn "$arn" || log "정책을 남깁니다(다른 곳에 연결됐는지 콘솔에서 확인): ${arn##*/}"
+    aws iam delete-policy --policy-arn "$arn"
   done
   aws iam delete-role --role-name "$ROLE"
   log "역할 지움: $ROLE"

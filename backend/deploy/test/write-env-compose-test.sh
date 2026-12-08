@@ -40,7 +40,7 @@ json.dump([
   ["/nsu-demo/SPRING_DATA_REDIS_PASSWORD", sys.argv[2]],
   ["/nsu-demo/EMPTY_OK", ""],
   ["/nsu-demo/MUSIC_REGISTRY_DEMO_CLASSIFICATION", "음악"],
-], open(sys.argv[1], "w"))
+], open(sys.argv[1], "w", encoding="utf-8"), ensure_ascii=False)
 PY
 
 run_write() {
