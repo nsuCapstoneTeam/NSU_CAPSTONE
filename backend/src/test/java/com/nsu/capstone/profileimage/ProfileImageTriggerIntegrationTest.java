@@ -68,8 +68,12 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
                 statement.executeUpdate(
                         "UPDATE public.users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'");
 
-                assertThat(count(statement, "pg_temp.profile_images")).as("임시 이미지 표").isOne();
-                assertThat(count(statement, "pg_temp.profile_image_deletions")).as("임시 대기열").isZero();
+                assertThat(count(statement, "pg_temp.profile_images"))
+                        .as("임시 이미지 표")
+                        .isOne();
+                assertThat(count(statement, "pg_temp.profile_image_deletions"))
+                        .as("임시 대기열")
+                        .isZero();
             } finally {
                 statement.execute("DROP TABLE IF EXISTS pg_temp.profile_images, pg_temp.profile_image_deletions");
             }
@@ -101,6 +105,51 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
                 .isInstanceOfSatisfying(
                         SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
         assertThat(imageKeys(artist)).containsExactly(key);
+    }
+
+    @Test
+    void 정지하면_이미지_행이_그대로다() {
+        String key = insertImage(artist);
+
+        changeStatus(artist, "SUSPENDED");
+
+        assertThat(imageKeys(artist)).containsExactly(key);
+        assertThat(queuedKeys()).isEmpty();
+    }
+
+    @Test
+    void 임시_users에_ACTIVE_행을_둔_연결에서도_실제로_정지된_회원의_이미지는_거절한다() throws Exception {
+        changeStatus(artist, "SUSPENDED");
+
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute("CREATE TEMP TABLE users (id uuid, status text)");
+                statement.execute("INSERT INTO pg_temp.users VALUES ('" + artist.getId() + "', 'ACTIVE')");
+
+                assertThatThrownBy(() -> statement.executeUpdate("INSERT INTO public.profile_images"
+                                + " (user_id, object_key, width, height, byte_size, updated_at) VALUES ('"
+                                + artist.getId() + "', '" + newKey() + "', 1, 1, 1, now())"))
+                        .isInstanceOfSatisfying(
+                                SQLException.class,
+                                e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+            } finally {
+                statement.execute("DROP TABLE IF EXISTS pg_temp.users");
+            }
+        }
+    }
+
+    /** 새 함수가 search_path 고정을 빠뜨리면 여기서 걸린다. */
+    @Test
+    void 이미지_트리거_함수는_모두_search_path를_고정한다() {
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT p.proname || ' ' || coalesce(array_to_string(p.proconfig, ';'), '')"
+                                + " FROM pg_proc p WHERE p.proname LIKE 'profile\\_image%'",
+                        String.class))
+                .containsExactlyInAnyOrder(
+                        "profile_images_require_active_owner search_path=pg_catalog, pg_temp",
+                        "profile_images_keep_owner search_path=pg_catalog, pg_temp",
+                        "profile_images_erase_on_withdrawal search_path=pg_catalog, pg_temp");
     }
 
     private static long count(Statement statement, String table) throws SQLException {
