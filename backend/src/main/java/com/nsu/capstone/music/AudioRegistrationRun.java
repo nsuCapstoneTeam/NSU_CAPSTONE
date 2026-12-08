@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.Function;
@@ -16,6 +17,8 @@ import org.springframework.dao.DuplicateKeyException;
 @Slf4j
 @RequiredArgsConstructor
 class AudioRegistrationRun {
+
+    private static final Duration RELEASE_RETRY_PAUSE = Duration.ofSeconds(1);
 
     private final AttemptPolicy policy;
 
@@ -208,11 +211,33 @@ class AudioRegistrationRun {
                 attempts.backOff(claimed, retryAfter);
                 yield new Ending(Level.INFO, "DEFERRED", true, detail);
             }
-            case NOT_COUNTED -> {
-                attempts.release(claimed);
-                yield new Ending(Level.INFO, "RELEASED", false, detail);
-            }
+            case NOT_COUNTED -> releaseUncounted(claimed, detail);
         };
+    }
+
+    /**
+     * 해제가 DB 연결 대기로 실패해도 세지 않기로 한 결정은 바꾸지 않는다. 첫 실패부터 {@code backoff.base} 동안 같은 점유 토큰으로 다시 풀고,
+     * 그래도 안 되면 점유 만료에 맡긴다(§9). 연결 대기가 아닌 실패는 그대로 올라간다.
+     */
+    private Ending releaseUncounted(ClaimedRevision claimed, String detail) {
+        Deadline giveUp = null;
+        while (true) {
+            try {
+                MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> {
+                    attempts.release(claimed);
+                    return null;
+                });
+                return new Ending(Level.INFO, "RELEASED", false, detail);
+            } catch (BusinessException e) {
+                if (giveUp == null) {
+                    giveUp = Deadline.in(attempts.getBackoffBase());
+                }
+                if (giveUp.remainingMillis() == 0) {
+                    return new Ending(Level.WARN, "RELEASE_PENDING", false, detail);
+                }
+                pause(RELEASE_RETRY_PAUSE);
+            }
+        }
     }
 
     private AttemptResult attempt(ClaimedRevision claimed) {

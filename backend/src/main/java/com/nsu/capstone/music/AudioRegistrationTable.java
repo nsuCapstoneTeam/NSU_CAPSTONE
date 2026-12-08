@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -30,6 +32,7 @@ class AudioRegistrationTable {
 
     private final Duration lease;
 
+    @Getter(AccessLevel.PACKAGE)
     private final Duration backoffBase;
 
     private final Duration backoffMax;

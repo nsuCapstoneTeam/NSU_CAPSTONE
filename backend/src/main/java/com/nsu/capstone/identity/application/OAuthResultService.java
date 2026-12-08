@@ -91,9 +91,8 @@ public class OAuthResultService {
     }
 
     private OAuthResultResponse signupRequired(String code, OAuthResult result) {
-        OAuthSignupSession session = signupSessionStore
-                .findById(result.oauthSignupSessionId())
-                .orElseThrow(() -> rejected(code));
+        OAuthSignupSession session =
+                signupSessionStore.findById(result.oauthSignupSessionId()).orElseThrow(() -> rejected(code));
         consume(code);
         return OAuthResultResponse.signupRequired(session.oauthSignupSessionId(), session.emailVerified());
     }

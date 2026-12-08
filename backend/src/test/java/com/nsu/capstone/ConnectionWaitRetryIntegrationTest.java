@@ -272,8 +272,9 @@ class ConnectionWaitRetryIntegrationTest {
         exchange(code, NONCE).andExpect(jsonPath("$.code").value("OAUTH_RESULT_INVALID"));
 
         assertThat(other.get())
-                .isInstanceOfSatisfying(BusinessException.class, thrown -> assertThat(thrown.getErrorCode())
-                        .isEqualTo(ErrorCode.OAUTH_RESULT_INVALID));
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        thrown -> assertThat(thrown.getErrorCode()).isEqualTo(ErrorCode.OAUTH_RESULT_INVALID));
         assertThat(refreshKeys()).isEqualTo(before);
     }
 

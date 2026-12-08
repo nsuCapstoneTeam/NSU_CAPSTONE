@@ -2,6 +2,13 @@ package com.nsu.capstone.music;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
@@ -15,11 +22,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -30,6 +42,7 @@ import org.springframework.transaction.TransactionStatus;
  * DB 연결을 기다리다 만 AI 음원 등록은 실패로 세지 않는다(NSU-228, ADR db_timeouts/02 Decision 3). 운영 설정 그대로 풀을 채우므로 이
  * 클래스에서는 {@code connection-timeout}을 덮지 않는다.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTestBase {
 
     private static final byte[] CONTENT = "원본 음원".getBytes(UTF_8);
@@ -85,14 +98,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
                 new RegistrationSendGate.Budgets(
                         Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofMinutes(5)),
                 "SELECT id FROM users");
-        attempts = new AudioRegistrationTable(
-                jdbc,
-                transactionManager,
-                gate.eligibleSql(),
-                1,
-                Duration.ofMinutes(10),
-                Duration.ofMinutes(1),
-                Duration.ofHours(1));
+        attempts = attemptsBackingOff(Duration.ofMinutes(1));
         ai.answer(201, READY);
     }
 
@@ -123,6 +129,77 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
                 .containsEntry("attempts", 1)
                 .containsEntry("lease_token", null)
                 .containsEntry("due", false);
+    }
+
+    @Test
+    void 해제도_연결_대기로_실패하면_풀이_돌아온_뒤_다시_풀고_세지_않는다() {
+        byte[] otherContent = "다른 원본".getBytes(UTF_8);
+        UUID other = RegistrationFixtures.processingSong(jdbcTemplate, artistId, otherContent);
+        store.contents.put(objectKey(other), otherContent);
+        AtomicBoolean first = new AtomicBoolean(true);
+        attempts = spy(attempts);
+        doAnswer(release -> {
+                    List<Connection> held = first.getAndSet(false) ? takeAll() : List.of();
+                    try {
+                        return release.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .release(any());
+        ClaimedRevision claimed = claim();
+        musicId = claimed.ref().musicId();
+
+        run(exhaustedAtStart()).process(claimed);
+
+        assertThat(attempt())
+                .containsEntry("attempts", 0)
+                .containsEntry("lease_token", null)
+                .containsEntry("due", true);
+        // max-in-flight=1이라 점유가 남아 있으면 아무 곡도 잡지 못한다
+        assertThat(attempts.claim(1)).hasSize(1);
+    }
+
+    @Test
+    void 해제가_backoff_base_동안_계속_연결_대기로_실패하면_세지_않고_점유_만료에_맡긴다(CapturedOutput output) {
+        attempts = spy(attemptsBackingOff(Duration.ofSeconds(2)));
+        doAnswer(release -> {
+                    List<Connection> held = takeAll();
+                    try {
+                        return release.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .release(any());
+        ClaimedRevision claimed = claim();
+
+        run(exhaustedAtStart()).process(claimed);
+
+        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        verify(attempts, atLeast(2)).release(claimed);
+        verify(attempts, never()).backOff(any(), any());
+        assertThat(output.getAll().lines().filter(line -> line.contains("result=RELEASE_PENDING")))
+                .singleElement()
+                .asString()
+                .contains("\"level\":\"WARN\"", "musicId=" + musicId, "attempts=0");
+    }
+
+    @Test
+    void 연결_대기가_아닌_해제_실패는_실패로_세어_연기한다() {
+        attempts = spy(attempts);
+        doThrow(new QueryTimeoutException("문장 상한")).when(attempts).release(any());
+
+        run(exhaustedAtStart()).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+    }
+
+    private AudioRegistrationTable attemptsBackingOff(Duration base) {
+        return new AudioRegistrationTable(
+                jdbc, transactionManager, gate.eligibleSql(), 1, Duration.ofMinutes(10), base, Duration.ofHours(1));
     }
 
     private AudioRegistrationRun run(PlatformTransactionManager transitionTransactions) {
