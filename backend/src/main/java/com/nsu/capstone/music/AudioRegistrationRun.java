@@ -51,20 +51,20 @@ class AudioRegistrationRun {
         } catch (RuntimeException e) {
             // 전이 밖의 DB 문장이 연결을 기다리다 만 것도 세지 않는다(ADR db_timeouts/02 Decision 3)
             if (Thread.currentThread().isInterrupted() || !waitedForConnection(e)) {
-                giveUp(claimed, e);
+                deferFailed(claimed, e);
                 return;
             }
             try {
                 logEnding(
                         claimed,
-                        releaseUncounted(claimed, "error=" + e.getClass().getSimpleName()));
+                        release(claimed, Ending.released("error=" + e.getClass().getSimpleName())));
             } catch (RuntimeException releaseFailure) {
-                giveUp(claimed, releaseFailure);
+                deferFailed(claimed, releaseFailure);
             }
         }
     }
 
-    private void giveUp(ClaimedRevision claimed, RuntimeException failure) {
+    private void deferFailed(ClaimedRevision claimed, RuntimeException failure) {
         if (Thread.currentThread().isInterrupted()) {
             leaveToExpiry(claimed);
             return;
@@ -148,8 +148,7 @@ class AudioRegistrationRun {
             return postpone(claimed, ifNotApplied, Duration.ZERO, "error=" + e.getErrorCode());
         } catch (DuplicateKeyException e) {
             // 후보에서 빠지는 곡이라 만나지 않아야 한다. uk_music_audio_revisions_active가 최종 방어선이다
-            attempts.release(claimed);
-            return new Ending(Level.ERROR, "ACTIVE_CONFLICT", false, "");
+            return release(claimed, new Ending(Level.ERROR, "ACTIVE_CONFLICT", false, ""));
         }
     }
 
@@ -216,9 +215,9 @@ class AudioRegistrationRun {
                     Duration.ZERO,
                     "error=" + e.getClass().getSimpleName());
         }
-        attempts.release(claimed);
+        // 거절한 곡은 다시 점유되지 않아, 해제가 어떻게 끝나든 알리도록 먼저 부른다
         alerts.inputRejected(outcome, reason);
-        return new Ending(Level.INFO, "INPUT_REJECTED_" + outcome, false, "");
+        return release(claimed, new Ending(Level.INFO, "INPUT_REJECTED_" + outcome, false, ""));
     }
 
     /** 원본 무결성은 AI의 판정이 아니라 기록하지 않는다. */
@@ -238,15 +237,15 @@ class AudioRegistrationRun {
                 attempts.backOff(claimed, retryAfter);
                 yield new Ending(Level.INFO, "DEFERRED", true, detail);
             }
-            case NOT_COUNTED -> releaseUncounted(claimed, detail);
+            case NOT_COUNTED -> release(claimed, Ending.released(detail));
         };
     }
 
     /**
-     * 해제가 DB 연결 대기로 실패해도 세지 않기로 한 결정은 바꾸지 않는다. 첫 실패부터 {@code backoff.base} 동안 같은 점유 토큰으로 다시 풀고,
-     * 그래도 안 되면 점유 만료에 맡긴다(§9). 연결 대기가 아닌 실패는 그대로 올라간다.
+     * 점유를 푸는 곳은 여기 하나다. DB 연결 대기로 실패하면 첫 실패부터 {@code backoff.base} 동안 같은 점유 토큰으로 다시 풀고, 그래도 안 되면
+     * 점유 만료에 맡긴다(§9). 연결 대기가 아닌 실패는 그대로 올라간다.
      */
-    private Ending releaseUncounted(ClaimedRevision claimed, String detail) {
+    private Ending release(ClaimedRevision claimed, Ending released) {
         Deadline giveUp = null;
         while (true) {
             try {
@@ -254,13 +253,13 @@ class AudioRegistrationRun {
                     attempts.release(claimed);
                     return null;
                 });
-                return new Ending(Level.INFO, "RELEASED", false, detail);
+                return released;
             } catch (BusinessException e) {
                 if (giveUp == null) {
                     giveUp = Deadline.in(attempts.getBackoffBase());
                 }
                 if (giveUp.remainingMillis() == 0) {
-                    return new Ending(Level.WARN, "RELEASE_PENDING", false, detail);
+                    return released.pending();
                 }
                 pause(RELEASE_RETRY_PAUSE);
             }
@@ -385,6 +384,16 @@ class AudioRegistrationRun {
 
     /** 시도가 끝날 때 남기는 한 줄의 내용. {@code counted}는 이번 시도를 실패로 셌는지다. */
     private record Ending(Level level, String result, boolean counted, String detail) {
+
+        private static Ending released(String detail) {
+            return new Ending(Level.INFO, "RELEASED", false, detail);
+        }
+
+        /** 해제를 끝내지 못했다. 남기려던 결과는 {@code intended}에 둔다. */
+        private Ending pending() {
+            Level pendingLevel = level == Level.ERROR ? level : Level.WARN;
+            return new Ending(pendingLevel, "RELEASE_PENDING", counted, (detail + " intended=" + result).strip());
+        }
 
         private Ending warn(String more) {
             return new Ending(Level.WARN, result, counted, (detail + " " + more).strip());

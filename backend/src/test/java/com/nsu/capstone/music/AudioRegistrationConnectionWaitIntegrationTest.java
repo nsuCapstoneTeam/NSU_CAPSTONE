@@ -78,8 +78,10 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     private final RecordingObjectStore store = new RecordingObjectStore();
 
+    private final RecordingAlertSender operator = new RecordingAlertSender();
+
     private final RegistrationAlerts alerts =
-            new RegistrationAlerts(new RecordingAlertSender(), Duration.ofMinutes(10), Clock.systemUTC());
+            new RegistrationAlerts(operator, Duration.ofMinutes(10), Clock.systemUTC());
 
     private UUID artistId;
 
@@ -100,7 +102,6 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
                         Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofSeconds(5), Duration.ofMinutes(5)),
                 "SELECT id FROM users");
         attempts = attemptsBackingOff(Duration.ofMinutes(1));
-        ai.answer(201, READY);
     }
 
     @AfterEach
@@ -111,6 +112,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void ACTIVE_전이의_트랜잭션이_연결_대기로_시작하지_못하면_세지_않고_바로_다시_잡을_수_있게_푼다() {
+        ai.answer(201, READY);
         run(exhaustedAtStart()).process(claim());
 
         assertThat(attempt())
@@ -121,6 +123,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 연결_대기가_아닌_이유로_전이를_시작하지_못하면_실패로_세어_연기한다() {
+        ai.answer(201, READY);
         run(startingWith(() -> {
                     throw new CannotCreateTransactionException("시작 실패", new SQLException("연결 거부"));
                 }))
@@ -134,6 +137,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 해제도_연결_대기로_실패하면_풀이_돌아온_뒤_다시_풀고_세지_않는다() {
+        ai.answer(201, READY);
         byte[] otherContent = "다른 원본".getBytes(UTF_8);
         UUID other = RegistrationFixtures.processingSong(jdbcTemplate, artistId, otherContent);
         store.contents.put(objectKey(other), otherContent);
@@ -164,6 +168,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 해제가_backoff_base_동안_계속_연결_대기로_실패하면_세지_않고_점유_만료에_맡긴다(CapturedOutput output) {
+        ai.answer(201, READY);
         attempts = spy(attemptsBackingOff(Duration.ofSeconds(2)));
         doAnswer(release -> {
                     List<Connection> held = takeAll();
@@ -190,6 +195,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 연결_대기가_아닌_해제_실패는_실패로_세어_연기한다() {
+        ai.answer(201, READY);
         attempts = spy(attempts);
         doThrow(new QueryTimeoutException("문장 상한")).when(attempts).release(any());
 
@@ -200,6 +206,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 전이_밖의_DB_문장이_연결_대기로_실패해도_세지_않고_점유를_푼다() {
+        ai.answer(201, READY);
         attempts = spy(attempts);
         doAnswer(statement -> {
                     List<Connection> held = takeAll();
@@ -222,6 +229,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 전이_밖의_연결_대기가_아닌_실패는_실패로_세어_연기한다() {
+        ai.answer(201, READY);
         attempts = spy(attempts);
         doThrow(new QueryTimeoutException("문장 상한")).when(attempts).rememberProfile(any(), any());
 
@@ -232,6 +240,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
     @Test
     void 연결_대기_뒤의_해제가_다른_이유로_실패하면_실패로_세어_연기한다() {
+        ai.answer(201, READY);
         attempts = spy(attempts);
         doThrow(new CannotCreateTransactionException("시작 실패", new SQLTransientConnectionException("연결 대기")))
                 .when(attempts)
@@ -241,6 +250,30 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         run(transactionManager).process(claim());
 
         assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+    }
+
+    @Test
+    void 입력_거절_뒤의_해제가_연결_대기로_실패해도_다시_풀고_한_번_알린다() throws InterruptedException {
+        ai.answer(422, "{\"code\":\"INVALID_AUDIO_INPUT\",\"retryable\":false,\"reason\":\"audio_decode_failed\"}");
+        AtomicBoolean first = new AtomicBoolean(true);
+        attempts = spy(attempts);
+        doAnswer(release -> {
+                    List<Connection> held = first.getAndSet(false) ? takeAll() : List.of();
+                    try {
+                        return release.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .release(any());
+
+        run(transactionManager).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", null);
+        // 삭제 스위치(music.ai-rejection.delete-enabled)가 꺼진 기본 설정이라 곡은 남는다
+        assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 입력 거절: 해석 실패(곡 유지)");
+        assertThat(operator.nothingMore()).isTrue();
     }
 
     private AudioRegistrationTable attemptsBackingOff(Duration base) {
