@@ -159,8 +159,7 @@ public enum ErrorCode {
             "이미지가 너무 큽니다. 긴 변 8,192px, 5천만 화소 이하로 줄여 올려 주세요."),
     PROFILE_IMAGE_UNAVAILABLE(
             "PROFILE_IMAGE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 프로필 이미지를 저장할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
-    PROFILE_IMAGE_BUSY(
-            "PROFILE_IMAGE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
+    PROFILE_IMAGE_BUSY("PROFILE_IMAGE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;

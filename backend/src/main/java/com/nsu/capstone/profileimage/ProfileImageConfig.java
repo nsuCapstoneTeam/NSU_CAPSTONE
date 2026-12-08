@@ -42,7 +42,8 @@ class ProfileImageConfig {
         if (!storage.enabled()) {
             return new DisabledProfileImageStore();
         }
-        AwsCredentialsProvider credentials = DefaultCredentialsProvider.builder().build();
+        AwsCredentialsProvider credentials =
+                DefaultCredentialsProvider.builder().build();
         Region region = Region.of(storage.region());
         S3ClientBuilder client = S3Client.builder()
                 .region(region)
@@ -53,7 +54,8 @@ class ProfileImageConfig {
         if (!storage.endpoint().isBlank()) {
             URI endpoint = URI.create(storage.endpoint());
             client.endpointOverride(endpoint).forcePathStyle(true);
-            presigner.endpointOverride(endpoint)
+            presigner
+                    .endpointOverride(endpoint)
                     .serviceConfiguration(S3Configuration.builder()
                             .pathStyleAccessEnabled(true)
                             .build());
@@ -78,8 +80,8 @@ class ProfileImageConfig {
                     .plusSeconds(6)
                     .multipliedBy(4);
             if (properties.intentGrace().compareTo(shortest) < 0) {
-                throw new IllegalStateException("profile-image.intent-grace는 " + shortest + " 이상이어야 한다: "
-                        + properties.intentGrace());
+                throw new IllegalStateException(
+                        "profile-image.intent-grace는 " + shortest + " 이상이어야 한다: " + properties.intentGrace());
             }
             if (!properties.storage().enabled()) {
                 return;
@@ -100,8 +102,7 @@ class ProfileImageConfig {
     }
 
     @Bean
-    ProfileImages profileImages(
-            ProfileImageTable table, ProfileImageSigner signer, ProfileImageProperties properties) {
+    ProfileImages profileImages(ProfileImageTable table, ProfileImageSigner signer, ProfileImageProperties properties) {
         return new ProfileImages(table, signer, properties.storage().enabled());
     }
 

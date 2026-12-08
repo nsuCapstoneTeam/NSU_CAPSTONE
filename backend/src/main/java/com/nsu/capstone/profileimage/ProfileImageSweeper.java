@@ -33,8 +33,9 @@ class ProfileImageSweeper {
             return;
         }
         Set<String> deleted = delete(claimed);
-        List<ClaimedDeletion> done =
-                claimed.stream().filter(one -> deleted.contains(one.objectKey())).toList();
+        List<ClaimedDeletion> done = claimed.stream()
+                .filter(one -> deleted.contains(one.objectKey()))
+                .toList();
         table.markDeleted(keys(done, false), properties.intentGrace());
         table.forget(keys(done, true));
         claimed.stream()
@@ -46,7 +47,8 @@ class ProfileImageSweeper {
     /** 저장소 장애는 삼킨다. 빌릴 때 다음 시각을 이미 미뤄 두었다. */
     private Set<String> delete(List<ClaimedDeletion> claimed) {
         try {
-            return store.deleteAll(claimed.stream().map(ClaimedDeletion::objectKey).toList());
+            return store.deleteAll(
+                    claimed.stream().map(ClaimedDeletion::objectKey).toList());
         } catch (SdkException e) {
             log.warn("프로필 이미지 객체 삭제 요청이 실패했다: {}개", claimed.size(), e);
             return Set.of();

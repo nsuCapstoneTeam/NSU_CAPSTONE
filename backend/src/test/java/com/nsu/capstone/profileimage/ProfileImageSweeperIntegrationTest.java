@@ -85,8 +85,8 @@ class ProfileImageSweeperIntegrationTest extends ProfileImageStorageIntegrationT
 
         try (Connection other = dataSource.getConnection()) {
             other.setAutoCommit(false);
-            try (PreparedStatement lock = other.prepareStatement(
-                    "SELECT 1 FROM profile_image_deletions WHERE object_key = ? FOR UPDATE")) {
+            try (PreparedStatement lock =
+                    other.prepareStatement("SELECT 1 FROM profile_image_deletions WHERE object_key = ? FOR UPDATE")) {
                 lock.setString(1, held);
                 lock.executeQuery();
 
@@ -119,7 +119,8 @@ class ProfileImageSweeperIntegrationTest extends ProfileImageStorageIntegrationT
 
     void enqueueDue(String key) {
         jdbcTemplate.update(
-                "INSERT INTO profile_image_deletions (object_key, due_at) VALUES (?, now() - INTERVAL '1 second')", key);
+                "INSERT INTO profile_image_deletions (object_key, due_at) VALUES (?, now() - INTERVAL '1 second')",
+                key);
     }
 
     private void makeDue() {

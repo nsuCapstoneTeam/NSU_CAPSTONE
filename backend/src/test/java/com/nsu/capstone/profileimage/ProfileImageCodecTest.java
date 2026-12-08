@@ -97,7 +97,8 @@ class ProfileImageCodecTest {
     private void assertRejected(byte[] file, ErrorCode expected) {
         assertThatThrownBy(() -> codec.normalize(file))
                 .isInstanceOfSatisfying(
-                        BusinessException.class, e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
     }
 
     @ParameterizedTest
@@ -173,8 +174,8 @@ class ProfileImageCodecTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ImageOutputStream output = ImageIO.createImageOutputStream(bytes)) {
             writer.setOutput(output);
-            writer.write(new IIOImage(
-                    Raster.createInterleavedRaster(DataBuffer.TYPE_BYTE, 16, 16, 4, null), null, null));
+            writer.write(
+                    new IIOImage(Raster.createInterleavedRaster(DataBuffer.TYPE_BYTE, 16, 16, 4, null), null, null));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -183,9 +184,7 @@ class ProfileImageCodecTest {
 
     /** SOI 뒤에 Adobe APP14를 끼운다. transform 2가 YCCK다. */
     private static byte[] withAdobeTransform(byte[] jpeg, int transform) {
-        byte[] app14 = {
-            (byte) 0xFF, (byte) 0xEE, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, (byte) transform
-        };
+        byte[] app14 = {(byte) 0xFF, (byte) 0xEE, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, (byte) transform};
         return ByteBuffer.allocate(jpeg.length + app14.length)
                 .put(jpeg, 0, 2)
                 .put(app14)
@@ -213,8 +212,9 @@ class ProfileImageCodecTest {
         };
 
         assertThatThrownBy(() -> observed.normalize(progressiveJpeg(64, 64, 51)))
-                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
-                        .isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
         assertThat(decodes).hasValue(0);
     }
 
@@ -304,17 +304,16 @@ class ProfileImageCodecTest {
             for (int y = 0; y < height; y++) {
                 int right = width - 1 - x;
                 int bottom = height - 1 - y;
-                int[] shown =
-                        switch (orientation) {
-                            case 1 -> new int[] {x, y};
-                            case 2 -> new int[] {right, y};
-                            case 3 -> new int[] {right, bottom};
-                            case 4 -> new int[] {x, bottom};
-                            case 5 -> new int[] {y, x};
-                            case 6 -> new int[] {bottom, x};
-                            case 7 -> new int[] {bottom, right};
-                            default -> new int[] {y, right};
-                        };
+                int[] shown = switch (orientation) {
+                    case 1 -> new int[] {x, y};
+                    case 2 -> new int[] {right, y};
+                    case 3 -> new int[] {right, bottom};
+                    case 4 -> new int[] {x, bottom};
+                    case 5 -> new int[] {y, x};
+                    case 6 -> new int[] {bottom, x};
+                    case 7 -> new int[] {bottom, right};
+                    default -> new int[] {y, right};
+                };
                 stored.setRGB(x, y, upright.getRGB(shown[0], shown[1]));
             }
         }
@@ -378,7 +377,11 @@ class ProfileImageCodecTest {
 
     private static BufferedImage grayAlpha(int sample) {
         ColorModel model = new ComponentColorModel(
-                ColorSpace.getInstance(ColorSpace.CS_GRAY), true, false, Transparency.TRANSLUCENT, DataBuffer.TYPE_BYTE);
+                ColorSpace.getInstance(ColorSpace.CS_GRAY),
+                true,
+                false,
+                Transparency.TRANSLUCENT,
+                DataBuffer.TYPE_BYTE);
         BufferedImage image = new BufferedImage(model, model.createCompatibleWritableRaster(16, 16), false, null);
         for (int x = 0; x < 16; x++) {
             for (int y = 0; y < 16; y++) {
@@ -435,7 +438,9 @@ class ProfileImageCodecTest {
     static byte[] encode(BufferedImage image, String format) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try {
-            assertThat(ImageIO.write(image, format, bytes)).as("%s writer", format).isTrue();
+            assertThat(ImageIO.write(image, format, bytes))
+                    .as("%s writer", format)
+                    .isTrue();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

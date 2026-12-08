@@ -26,10 +26,11 @@ class ProfileImageStartupTest {
     /** 4 × (api-call-timeout 15초 + connection-timeout 30초 + 6초) = 204초 */
     @Test
     void 유예_시간이_정상_경로의_4배보다_짧으면_뜨지_않는다() {
-        server.withPropertyValues("profile-image.intent-grace=PT3M23S").run(started -> assertThat(started)
-                .hasFailed()
-                .getFailure()
-                .hasMessageContaining("profile-image.intent-grace"));
+        server.withPropertyValues("profile-image.intent-grace=PT3M23S")
+                .run(started -> assertThat(started)
+                        .hasFailed()
+                        .getFailure()
+                        .hasMessageContaining("profile-image.intent-grace"));
         server.withPropertyValues("profile-image.intent-grace=PT3M24S")
                 .run(started -> assertThat(started).hasNotFailed());
     }
@@ -54,11 +55,12 @@ class ProfileImageStartupTest {
         ProfileImageStorageIntegrationTestBase.S3.putBucketVersioning(
                 request -> request.bucket(bucket).versioningConfiguration(config -> config.status(status)));
 
-        storageOn(bucket).run(started -> assertThat(started)
-                .hasFailed()
-                .getFailure()
-                .hasMessageContaining("버전 관리")
-                .hasMessageContaining(status.toString()));
+        storageOn(bucket)
+                .run(started -> assertThat(started)
+                        .hasFailed()
+                        .getFailure()
+                        .hasMessageContaining("버전 관리")
+                        .hasMessageContaining(status.toString()));
     }
 
     @Test
@@ -86,9 +88,8 @@ class ProfileImageStartupTest {
     @ParameterizedTest
     @ValueSource(strings = {"PT0S", "PT59S", "PT10M1S", "PT11M"})
     void 서명_기간이_범위를_벗어나면_뜨지_않는다(String ttl) {
-        server.withPropertyValues("profile-image.url-ttl=" + ttl).run(started -> assertThat(started)
-                .hasFailed()
-                .getFailure()
-                .hasMessageContaining("profile-image.url-ttl"));
+        server.withPropertyValues("profile-image.url-ttl=" + ttl)
+                .run(started ->
+                        assertThat(started).hasFailed().getFailure().hasMessageContaining("profile-image.url-ttl"));
     }
 }

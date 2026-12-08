@@ -46,10 +46,9 @@ class ProfileImageCodec {
             JpegStructure jpeg = isJpeg ? JpegStructure.of(source) : null;
             BufferedImage image = keepGrayBrightness(read(source, jpeg));
             double scale = Math.min(1.0, (double) MAX_OUTPUT_SIDE / Math.max(image.getWidth(), image.getHeight()));
-            BufferedImage resized = resize(
-                    image,
-                    Math.max(1, (int) Math.round(image.getWidth() * scale)),
-                    Math.max(1, (int) Math.round(image.getHeight() * scale)));
+            BufferedImage resized =
+                    resize(image, Math.max(1, (int) Math.round(image.getWidth() * scale)), Math.max(1, (int)
+                            Math.round(image.getHeight() * scale)));
             BufferedImage upright = jpeg == null ? resized : turnUpright(resized, jpeg.orientation());
             return new NormalizedImage(writeJpeg(upright), upright.getWidth(), upright.getHeight());
         } catch (IOException e) {
@@ -157,23 +156,22 @@ class ProfileImageCodec {
     private static BufferedImage turnUpright(BufferedImage image, int orientation) {
         int width = image.getWidth();
         int height = image.getHeight();
-        AffineTransform transform =
-                switch (orientation) {
-                    case 2 -> new AffineTransform(-1, 0, 0, 1, width, 0);
-                    case 3 -> new AffineTransform(-1, 0, 0, -1, width, height);
-                    case 4 -> new AffineTransform(1, 0, 0, -1, 0, height);
-                    case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
-                    case 6 -> new AffineTransform(0, 1, -1, 0, height, 0);
-                    case 7 -> new AffineTransform(0, -1, -1, 0, height, width);
-                    case 8 -> new AffineTransform(0, -1, 1, 0, 0, width);
-                    default -> null;
-                };
+        AffineTransform transform = switch (orientation) {
+            case 2 -> new AffineTransform(-1, 0, 0, 1, width, 0);
+            case 3 -> new AffineTransform(-1, 0, 0, -1, width, height);
+            case 4 -> new AffineTransform(1, 0, 0, -1, 0, height);
+            case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
+            case 6 -> new AffineTransform(0, 1, -1, 0, height, 0);
+            case 7 -> new AffineTransform(0, -1, -1, 0, height, width);
+            case 8 -> new AffineTransform(0, -1, 1, 0, 0, width);
+            default -> null;
+        };
         if (transform == null) {
             return image;
         }
         boolean swapped = orientation >= 5;
-        BufferedImage turned = new BufferedImage(
-                swapped ? height : width, swapped ? width : height, BufferedImage.TYPE_INT_RGB);
+        BufferedImage turned =
+                new BufferedImage(swapped ? height : width, swapped ? width : height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = turned.createGraphics();
         graphics.drawImage(image, transform, null);
         graphics.dispose();

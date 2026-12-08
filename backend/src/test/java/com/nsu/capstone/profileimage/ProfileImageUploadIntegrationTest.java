@@ -76,7 +76,8 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(imageKeys(artist)).hasSize(1);
         String key = imageKeys(artist).getFirst();
         assertThat(storedKeys()).containsExactly(key);
-        HeadObjectResponse object = S3.headObject(request -> request.bucket(BUCKET).key(key));
+        HeadObjectResponse object =
+                S3.headObject(request -> request.bucket(BUCKET).key(key));
         assertThat(object.contentType()).isEqualTo("image/jpeg");
         assertThat(object.cacheControl()).isEqualTo("private, no-cache");
         assertThat(jdbcTemplate.queryForMap(
@@ -312,14 +313,16 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
 
         assertThat(image.statusCode()).isEqualTo(200);
         assertThat(image.body())
-                .isEqualTo(S3.getObjectAsBytes(
-                                request -> request.bucket(BUCKET).key(imageKeys(artist).getFirst()))
+                .isEqualTo(S3.getObjectAsBytes(request ->
+                                request.bucket(BUCKET).key(imageKeys(artist).getFirst()))
                         .asByteArray());
         assertThat(image.headers().firstValue("Cache-Control")).contains("private, must-revalidate");
         assertThat(ZonedDateTime.parse(
-                                image.headers().firstValue("Expires").orElseThrow(), DateTimeFormatter.RFC_1123_DATE_TIME)
+                                image.headers().firstValue("Expires").orElseThrow(),
+                                DateTimeFormatter.RFC_1123_DATE_TIME)
                         .toInstant())
-                .isBetween(Instant.now().plus(Duration.ofMinutes(9)), Instant.now().plus(Duration.ofMinutes(10)));
+                .isBetween(
+                        Instant.now().plus(Duration.ofMinutes(9)), Instant.now().plus(Duration.ofMinutes(10)));
         assertThat(response.getHeaders().getCacheControl()).contains("no-store");
     }
 

@@ -45,7 +45,9 @@ class ProfileImageController {
 
     /** OpenAPI 문서에만 쓰는 본문 모양. 서버는 이 타입으로 읽지 않는다. */
     @Schema(name = "ProfileImageForm")
-    record Form(@Schema(requiredMode = Schema.RequiredMode.REQUIRED) MultipartFile image) {}
+    record Form(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
+            MultipartFile image) {}
 
     @PutMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('ARTIST', 'EVENT_PARTNER')")
@@ -60,8 +62,7 @@ class ProfileImageController {
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
-            description =
-                    "VALIDATION_ERROR, UNSUPPORTED_PROFILE_IMAGE_FORMAT, PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE",
+            description = "VALIDATION_ERROR, UNSUPPORTED_PROFILE_IMAGE_FORMAT, PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "413", description = "ProblemDetail(파일 10MiB 초과)", content = @Content)
     @ApiResponse(

@@ -61,8 +61,8 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
         insertImage(suspended);
         insertImage(partner);
         changeStatus(suspended, "SUSPENDED");
-        List<UUID> ids = new ArrayList<>(
-                List.of(artist.getId(), suspended.getId(), partner.getId(), withoutImage.getId()));
+        List<UUID> ids =
+                new ArrayList<>(List.of(artist.getId(), suspended.getId(), partner.getId(), withoutImage.getId()));
         Stream.generate(UUID::randomUUID).limit(96).forEach(ids::add);
         statements.clear();
 

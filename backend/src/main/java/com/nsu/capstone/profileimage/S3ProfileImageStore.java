@@ -50,8 +50,7 @@ class S3ProfileImageStore implements ProfileImageStore, AutoCloseable {
             throw new IllegalStateException("S3 버킷 " + bucket + "의 버전 관리 상태를 확인하지 못했다", e);
         }
         if (status != null) {
-            throw new IllegalStateException(
-                    "S3 버킷 " + bucket + "은 버전 관리를 한 번도 켜지 않은 상태여야 한다. 지금 버전 관리 상태: " + status);
+            throw new IllegalStateException("S3 버킷 " + bucket + "은 버전 관리를 한 번도 켜지 않은 상태여야 한다. 지금 버전 관리 상태: " + status);
         }
     }
 
@@ -66,8 +65,8 @@ class S3ProfileImageStore implements ProfileImageStore, AutoCloseable {
                         .key(objectKey)
                         .responseCacheControl("private, must-revalidate")
                         .responseExpires(expiresAt)
-                        .overrideConfiguration(request ->
-                                request.credentialsProvider(StaticCredentialsProvider.create(used)))));
+                        .overrideConfiguration(
+                                request -> request.credentialsProvider(StaticCredentialsProvider.create(used)))));
         return Optional.of(new SignedUrl(signed.url().toString(), reusableUntil(signed.expiration(), used)));
     }
 
