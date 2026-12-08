@@ -3,7 +3,8 @@
 // (실행 테스트: node --test src/features/my-page/organizer-events.test.js)
 
 import { regionLabel } from './event-place.js';
-import { GENRE_MAX as GENRE_LIMIT, currentGenres } from '../events/event-codes.js';
+import { GENRE_MAX as GENRE_LIMIT, currentGenres, eventTypeCode, genreCode } from '../events/event-codes.js';
+import { choiceLabel, notReadyChoices } from '../matching/music-conditions.js';
 
 // 선택지는 행사 API 계약(docs/api/03_events.md §3.3)의 한국어 이름. 서버에는 코드로 보냄 (features/events/event-codes.js)
 export { EVENT_TYPES, ARTIST_TYPES, EVENT_GENRES, GENRE_MAX } from '../events/event-codes.js';
@@ -58,11 +59,15 @@ export const EMPTY_EVENT = {
   venue: '', // 장소 이름
   artistType: '', // 희망 아티스트 형태
   genres: [], // 희망 장르 (여러 개)
+  // 음악 조건 (선택, 코드 그대로. 즉시 추천과 같은 선택지 matching/music-conditions.js, NSU-121·125)
+  mood: null, // 분위기
+  tempo: null, // 템포
+  vocal: null, // 보컬 (곡에 들리는 목소리, 아티스트 성별이 아님)
   budgetMin: '', // 예산 최소 (만 원)
   budgetMax: '', // 예산 최대 (만 원)
   audience: '', // 예상 관객 수 (명)
   performanceMinutes: '', // 공연 시간 (분, 선택: 비우면 비워 둘 시간 전체로 저장)
-  description: '', // 행사 설명 (AI 추천에 사용)
+  description: '', // 행사 설명 (아티스트에게 보여 줌. 추천 검색에는 쓰지 않음, EVT-042 v1.17)
   notes: '', // 기타 조건 (선택, API details.otherConditions, 추천에 쓰지 않음. 예전 이름 '특이사항')
   details: EMPTY_DETAILS, // 현장 정보 (선택, API details의 나머지 9칸)
   stagePlan: null, // 무대 도면 (선택) { name, size, type }. 체험판은 파일 이름·크기만 저장
@@ -219,6 +224,10 @@ export function toFormValues(event) {
     notes: event.notes ?? '',
     stagePlan: event.stagePlan ?? null,
     details: { ...EMPTY_DETAILS, ...event.details },
+    // 예전 행사에는 음악 조건이 없음
+    mood: event.mood ?? null,
+    tempo: event.tempo ?? null,
+    vocal: event.vocal ?? null,
   };
 }
 
@@ -279,8 +288,32 @@ export function isEventList(value) {
         OPTIONAL_STRING_KEYS.every((key) => e[key] === undefined || typeof e[key] === 'string') &&
         isStagePlan(e.stagePlan) &&
         isDetails(e.details) &&
+        ['mood', 'tempo', 'vocal'].every((key) => e[key] == null || typeof e[key] === 'string') &&
         Array.isArray(e.genres) &&
         e.genres.every((g) => typeof g === 'string'),
     )
   );
+}
+
+// 행사의 음악 조건을 화면 이름으로 (카드 표시용). 고르지 않았으면 빈 배열. 예: ['차분한', '연주곡']
+export function musicConditionNames(event) {
+  return [
+    ['mood', event?.mood],
+    ['tempo', event?.tempo],
+    ['vocal', event?.vocal],
+  ]
+    .filter(([, code]) => code)
+    .map(([key, code]) => choiceLabel(key, code) ?? code);
+}
+
+// 행사에서 고른 값 가운데 AI 검증 범위 밖("준비 중")인 것의 이름 (행사 종류·장르·음악 조건, NSU-159)
+// 이런 행사로 추천을 받으면 서버가 503을 돌려주므로 화면이 미리 알린다. 행사 저장은 그대로 된다
+export function eventNotReadyChoices(event) {
+  return notReadyChoices({
+    eventType: eventTypeCode(event?.eventType),
+    genres: (event?.genres ?? []).map(genreCode).filter(Boolean),
+    mood: event?.mood ?? null,
+    tempo: event?.tempo ?? null,
+    vocal: event?.vocal ?? null,
+  });
 }
