@@ -13,7 +13,12 @@ import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.presentation.dto.EventRequest;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.zaxxer.hikari.HikariDataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -22,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,6 +49,9 @@ class EventRevisionApiIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     PlatformTransactionManager transactionManager;
+
+    @Autowired
+    DataSource dataSource;
 
     ResultActions update(String id, Map<String, Object> body) throws Exception {
         return mockMvc.perform(put("/api/v1/events/" + id)
@@ -190,6 +199,28 @@ class EventRevisionApiIntegrationTest extends EventIntegrationTestBase {
         }
     }
 
+    /** 수정의 행 잠금 조회가 DB에서 잠금 대기에 들어간 것을 확인할 때까지 5초 안에서 기다린다. */
+    void awaitUpdateWaitingOnRowLock() throws Exception {
+        HikariDataSource hikari = dataSource.unwrap(HikariDataSource.class);
+        try (Connection connection =
+                DriverManager.getConnection(hikari.getJdbcUrl(), hikari.getUsername(), hikari.getPassword())) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline) {
+                try (Statement statement = connection.createStatement();
+                        ResultSet result = statement.executeQuery("SELECT count(*) FROM pg_stat_activity "
+                                + "WHERE wait_event_type = 'Lock' "
+                                + "AND query ILIKE 'select % from events % for no key update%'")) {
+                    result.next();
+                    if (result.getInt(1) > 0) {
+                        return;
+                    }
+                }
+                Thread.sleep(20);
+            }
+        }
+        throw new IllegalStateException("수정이 events 행 잠금 대기에 들어가지 않았다");
+    }
+
     @Test
     @DisplayName("같은 revision의 수정이 겹치면 뒤의 것은 앞의 커밋을 기다린 뒤 409 EVENT_CHANGED다")
     void onlyOneOfTwoUpdatesWithTheSameRevisionWins() throws Exception {
@@ -215,7 +246,7 @@ class EventRevisionApiIntegrationTest extends EventIntegrationTestBase {
 
             Future<MockHttpServletResponse> second = pool.submit(
                     () -> update(id, renamed("뒤에 온 수정", 0)).andReturn().getResponse());
-            Thread.sleep(500);
+            awaitUpdateWaitingOnRowLock();
             assertThat(second.isDone()).as("행 잠금이 풀리기 전에는 끝나지 않는다").isFalse();
 
             release.countDown();
