@@ -190,7 +190,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 |---|---|
 | 인증 표시 | bearer JWT가 전역으로 걸려 있다. `SecurityConfig`에서 `permitAll`인 API의 컨트롤러에만 빈 `@SecurityRequirements`를 단다 |
 | 태그 | 컨트롤러마다 한글 `@Tag(name = "...")`를 단다. 같은 기능의 컨트롤러는 같은 이름을 쓴다 |
-| 에러 응답 | md 에러 표의 상태마다 `@ApiResponse`를 단다. 설명에는 그 상태로 오는 `code`를 쉼표로 나열하고, `content`에 `ErrorResponse` 스키마를 반드시 적는다. `content`를 빠뜨리면 springdoc가 메서드 반환 타입(예: `EventResponse`)을 에러 본문으로 적는다 |
+| 에러 응답 | md 에러 표의 상태마다 `@ApiResponse`를 단다. 설명에는 그 상태로 오는 `code`를 쉼표로 나열하고, `content`에 `ErrorResponse` 스키마를 반드시 적는다. `content`를 빠뜨리면 springdoc가 메서드 반환 타입(예: `EventResponse`)을 에러 본문으로 적는다. §8의 추가 필드를 담는 오류는 `ErrorResponse` 대신 그 필드를 포함한 스키마를 `content`에 적는다(예: [14 §7.2](./14_board_posts.md#72-오류-표) `422 IDEMPOTENCY_KEY_REUSED`의 `BoardPostKeyReusedResponse`) |
 | `401` | 인증이 필요한 컨트롤러에 클래스 단위로 한 번 단다 |
 | `429`와 요청 한도의 `503` | 손으로 달지 않는다. `@UserRequestLimit`을 읽어 문서가 `429`(`Retry-After` 헤더 포함)와, Redis 장애 때 막는 한도의 `503 RATE_LIMIT_UNAVAILABLE`을 만든다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 10번) |
 | `500` | 달지 않는다. 문서 첫 화면 설명에 "모든 API는 `500 INTERNAL_SERVER_ERROR`가 날 수 있다"고 적혀 있다 |
