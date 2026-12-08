@@ -5,7 +5,7 @@
 - 요구사항: SSOT `ART-027`(아티스트 프로필 항목에 프로필 이미지), `MVP-125`(마이페이지 EVENT_PARTNER 프로필 관리), `STORAGE-101`(Profile Image는 DB가 아니라 Object Storage에 두고 DB에는 Storage Key와 Metadata만), `SEC-118`(File Type Validation, Malware Scan, Signed URL, Rate Limiting. Malware Scan 적용 시점은 v1.28 초안), `SEC-120`(개인정보 최소화), `AUTH-162`(v1.25 초안, 2026-11-27 Slack Human Confirm: 탈퇴 때 DB 개인정보 즉시 파기, `SUSPENDED`는 파기하지 않음)
 - 관련
   - 이슈: [NSU-130](https://linear.app/nsu-capstone/issue/NSU-130). 뒤에 붙는 이슈: NSU-173(프로필 공개 범위 확대), NSU-167(회원 탈퇴, 강석윤 님), NSU-194(업로드 파일 Malware Scan), NSU-133·NSU-165(개인정보처리방침), NSU-86(추천 다시 보기), NSU-151(시연 배포)
-  - 계약: [16 프로필 이미지 API](../../api/16_profile_image.md)(새 문서), [05 EVENT_PARTNER 프로필](../../api/05_event_partner_profile.md) §0·§3(이 브랜치에서 고침), [09 아티스트 프로필](../../api/09_artist_profile.md)·[02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(열린 PR이 고치는 파일이라 그 PR 머지 뒤에 고침, "머지 직전 할 일"), [00 공통 규칙](../../api/00_conventions.md) §3·§8·§12
+  - 계약: [16 프로필 이미지 API](../../api/16_profile_image.md)(새 문서), [05 EVENT_PARTNER 프로필](../../api/05_event_partner_profile.md) §0·§3(이 브랜치에서 고침), [09 아티스트 프로필](../../api/09_artist_profile.md) §0·§1·§3·§4·§8(이 브랜치에서 고침), [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(열린 PR #369가 고치는 파일이라 그 PR 머지 뒤에 고침, "머지 직전 할 일"), [00 공통 규칙](../../api/00_conventions.md) §3·§8·§12
   - ADR: [recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md)(PR #370, NSU-87. D8 서명은 트랜잭션 밖, D9 탈퇴 트리거, D11 주소 가림과 캐시의 선례), [authentication/02](../authentication/02_account_withdrawal.md) D4, [music_upload/01](../music_upload/01_music_rights_verification.md)(버킷 하나), [music_upload/04](../music_upload/04_music_upload_write_path.md) §5·§7·§8(multipart·자리·저장소), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(시연 공개 쓰기), [request_body_limit/00](../request_body_limit/00_request_body_size_limit.md), [artist_profile/00](../artist_profile/00_artist_profile_api.md)·[event_partner_profile/00](../event_partner_profile/00_event_partner_profile_api.md)(사진을 NSU-130에 넘김), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) 546·931행(`profileImageUrl`은 저장소가 생길 때까지 `null`)
   - 배포: [runbook](../../runbook/demo_deployment.md), [초기화 runbook](../../runbook/demo_reset.md)
 - 확인한 버전: Spring Boot 4.1.1, Java 25, AWS SDK for Java v2 BOM 2.59.15(`S3Presigner`는 이미 쓰는 `s3` artifact에 있다. Context7로 `presignGetObject`·`signatureDuration`을 확인했다), Apache Tika core 3.4.0(이미 씀), JDK ImageIO, PostgreSQL 18(`INSERT … ON CONFLICT DO UPDATE … RETURNING old.*`, Context7로 확인), LocalStack 4.12.0(테스트)
@@ -23,7 +23,7 @@
 | D3 | 저장 형식과 원본 (H4) | 원본을 남기지 않는다. 긴 변 512px 이하(확대하지 않음) JPEG(품질 0.85, sRGB, 메타데이터 없음) 한 장만 저장한다. 2026-12-08 사용자 결정이며, 원본을 버려 더 큰 크기가 필요해지면 사용자가 다시 올려야 한다(알려진 한계) | 2026-12-08 사용자 결정(H4) |
 | D4 | 받는 입력 | multipart 파트 `image` 하나. JPEG·PNG만 받고 형식은 파일 앞 바이트로 판별한다. 파일 크기는 전역 multipart 상한(10MiB) 그대로다. 긴 변 8,192px 이하, 픽셀 수 50MP 이하(2026-12-08 실측으로 확정, 디코딩은 source subsampling). 진행형 JPEG의 scan(SOS 마커)이 50개를 넘으면 디코딩하지 않고 형식 오류다. EXIF 방향을 반영하고, 투명 영역은 흰 배경에 합친다. CMYK·YCCK JPEG는 형식 오류다. 최소 크기는 없다. HEIC는 화면이 JPEG로 바꿔 보낸다 | Rationale D4 |
 | D5 | 모듈과 공개 포트 | 새 패키지 `com.nsu.capstone.profileimage`. 다른 모듈이 쓰는 공개 타입은 `ProfileImages`(`mine(Jwt)`, `ofArtists(Collection<UUID>)`)와 `ProfileImageUrl` 둘이다. 저장·검사·정리·서명은 모듈 안에 둔다. music 저장소(`PrivateObjectStore`)는 공개하지 않는다 | architect 기반 후보 1, Rationale D5 |
-| D6 | 표 | 역할 공용 `profile_images`(회원마다 한 행)와 삭제 대기열 `profile_image_deletions`를 새로 만든다(Flyway, 임시 번호 V24). 기존 프로필 표에 칸을 더하지 않는다. 객체 키는 `private/profile-images/<UUID v4>`이다 | Rationale D6 |
+| D6 | 표 | 역할 공용 `profile_images`(회원마다 한 행)와 삭제 대기열 `profile_image_deletions`를 새로 만든다(Flyway V29). 기존 프로필 표에 칸을 더하지 않는다. 객체 키는 `private/profile-images/<UUID v4>`이다 | Rationale D6 |
 | D7 | 쓰기 순서 | 의도 기록(대기열에 새 키, 자동 커밋) → 저장소 PUT(트랜잭션 밖) → 짧은 트랜잭션(잠금 대기 3초, 계정 `ACTIVE` 확인, 의도 회수, upsert `RETURNING old.object_key`, 옛 키를 대기열에) → 커밋 뒤 옛 객체를 바로 지움. 결과를 모르는 커밋은 `500`이고 화면은 프로필을 다시 받는다 | Rationale D7 |
 | D8 | 삭제 대기열과 정리 작업 | 정리 작업은 대기열에 적힌 키만 지운다. 1분마다 `FOR UPDATE SKIP LOCKED`로 최대 1,000개를 빌려 한 번에 지우고, 실패하면 1분부터 두 배씩 최대 1시간 뒤 다시 한다. 지운 키는 바로 잊지 않고 유예 시간(`intent-grace`, 기본 15분) 뒤 한 번 더 지운 다음 잊는다. 저장소 목록 권한(`ListBucket`)은 쓰지 않는다 | Rationale D8, 교차 심판 High 지적 |
 | D9 | 탈퇴 (H2) | `users.status`가 `WITHDRAWN`이 되면 마이그레이션의 DB 트리거가 같은 트랜잭션에서 이미지 행을 지우고 키를 대기열에 넣는다. 탈퇴 코드(NSU-167)는 따로 부르지 않는다. 이는 authentication/02 D4의 예외이며, #370 D9와 같은 이유(잠금 순서·보존 조건·삭제 순서가 없는 표)로 고른 2026-12-08 사용자 결정이다. 강석윤 님이 #370 리뷰에서 D9 트리거에 반대하면 이 결정도 다시 묻는다 | 2026-12-08 사용자 결정(H2), SSOT `AUTH-162` 5항 |
@@ -266,7 +266,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 | 구현량 | 중간 | 중간 |
 
 - 가를 고른 이유: 심판의 High 지적(정리가 늦은 PUT을 앞지르면 영구 고아)을 막는다. 회수는 "아직 정리 작업이 건드리지 않은 의도 행"(`attempts = 0 AND deleted_at IS NULL`)만 지운다. 정리 작업이 먼저 빌린 키라면 요청은 회수에 실패해 `503`이고 자기 키를 지운다. 그 직후 멈춰도 두 번째 삭제가 지운다.
-- 남는 위험: 의도 기록과 저장소 PUT 사이에서 유예 시간의 약 2배보다 오래 멈춘 뒤 PUT하고 바로 죽으면 객체가 남는다. 기동 검사(`intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 2 × 3초)`, 기본값으로 15분 ≥ 204초)가 정상 경로가 유예 시간 안에 끝나게 한다. 자리 대기는 의도 기록 전이라 넣지 않는다. 이렇게 DB에 기록 없이 남은 객체는 지울 수 없다. 철거·시연 초기화도 그 환경 DB가 적은 키만 지우므로(설계 상세의 롤백, 배포 표의 시연 초기화) 같은 prefix를 다른 환경과 함께 쓰면 이 객체는 남는다(알려진 한계).
+- 남는 위험: 의도 기록과 저장소 PUT 사이에서 유예 시간의 약 2배보다 오래 멈춘 뒤 PUT하고 바로 죽으면 객체가 남는다. 기동 검사(`intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 2 × 3초)`, 기본값으로 15분 ≥ 88초. Hikari `connection-timeout`은 #381로 1초)가 정상 경로가 유예 시간 안에 끝나게 한다. 자리 대기는 의도 기록 전이라 넣지 않는다. 이렇게 DB에 기록 없이 남은 객체는 지울 수 없다. 철거·시연 초기화도 그 환경 DB가 적은 키만 지우므로(설계 상세의 롤백, 배포 표의 시연 초기화) 같은 prefix를 다른 환경과 함께 쓰면 이 객체는 남는다(알려진 한계).
 - 정리 작업은 전용 스케줄러(스레드 1개)에서 돈다. 앱의 예약 작업이 스레드 하나를 함께 쓰므로, 저장소 장애 때 `DeleteObjects`가 호출 상한(15초)까지 걸려 다른 예약 작업을 밀지 않게 하려는 것이다(구현 감사 LOW, 2026-12-08). 앱 전체 `spring.task.scheduling.pool.size`는 바꾸지 않는다.
 
 ### D9 탈퇴 (H2, 2026-12-08 사용자 결정)
@@ -481,7 +481,7 @@ DELETE /api/v1/me/profile-image
 |---|---|---|
 | `profileimage/`(새 패키지) | 공개 `ProfileImages`·`ProfileImageUrl`, 패키지 안 `ProfileImageController`·`ProfileImageWriter`(쓰기 트랜잭션)·`ProfileImageCodec`(판별·디코딩·EXIF 방향·다시 그리기)·`ProfileImageStore`(S3 구현과 꺼짐 구현)·`ProfileImageSweeper`·`ProfileImageConfig`·`ProfileImageProperties` | 테스트 베이스는 `EventIntegrationTestBase`를 본뜬다 |
 | `global/web/MultipartParts`(새) | music의 지연 파서와 실패 분류(`FormFields.invalid()`·`CLIENT_CAUSES`·`serverFailure()`)를 옮긴다. `music/MultipartFormParts`는 위임한다 | `MusicController`는 그대로. 기존 multipart 테스트는 옮기거나 맞춘다 |
-| `db/migration/V24__create_profile_images.sql` | 표 2개, 함수 3개, 트리거 3개, PostgreSQL 18 검사 | 번호는 머지 때 정한다 |
+| `db/migration/V29__create_profile_images.sql` | 표 2개, 함수 3개, 트리거 3개, PostgreSQL 18 검사 | #386(V26~V28) 다음 번호 |
 | `config/profile-image.properties`(새) | 저장소·서명 기간·자리·유예 시간 | 아래 "설정" |
 | 05 응답·컨트롤러(`partner/profile`) | `profileImageUrl` 칸(`ProfileImageUrl` 타입), 조회·수정 응답에서 `mine` | 필드 집합 테스트(`EventPartnerProfileApiIntegrationTest` 37행) |
 | 09 응답·컨트롤러(`artist/profile`) | 같은 칸. `view`(54~66행)는 ARTIST면 `mine`, EVENT_PARTNER면 `ofArtists(List.of(id))` | 필드 집합 테스트(`ArtistProfileApiIntegrationTest` 38행). 계약 09는 #372 뒤 |
@@ -567,7 +567,7 @@ interface ProfileImageStore {           // S3 구현과 꺼짐 구현. 빈으로
 record NormalizedImage(byte[] jpeg, int width, int height) {}
 ```
 
-### 표 (V24, 임시 번호)
+### 표 (V29)
 
 ```sql
 SET LOCAL lock_timeout = '3s';
@@ -789,7 +789,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 |---|---|
 | M1 | `CHECK`가 키 형식 위반, 가로·세로 0과 513, 크기 0과 1,048,577을 거절한다 |
 | M2 | 다른 연결이 `users`를 잡고 있으면 마이그레이션이 `lock timeout`으로 실패한다(2.9초 이상 5초 이하) |
-| O1 | 서명 기간 0분·11분, 유예 시간 3분이면 서버가 시작하지 않는다. 저장소가 켜졌는데 버킷 이름이 없거나 버전 관리 상태가 `Enabled`·`Suspended`면 시작하지 않는다 |
+| O1 | 서명 기간 0분·11분, 유예 시간이 하한보다 짧으면(기본 설정에서 87초) 서버가 시작하지 않는다. 하한과 같으면(88초) 시작한다. 저장소가 켜졌는데 버킷 이름이 없거나 버전 관리 상태가 `Enabled`·`Suspended`면 시작하지 않는다 |
 | O2 | 로그(`OutputCapture`)에 서명 주소의 서명 값이 남지 않는다 |
 | O3 | `MultipartEndpointCoverageIntegrationTest`가 새 `PUT` 매핑의 등록을 확인한다. `HttpServletRequest#getParts` 호출이 `global/web` 밖에 없다(소스 검사) |
 
@@ -874,21 +874,24 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 
 ## 머지 직전 할 일
 
-| # | 할 일 |
-|---|---|
-| 1 | 마이그레이션 번호를 `main`의 가장 큰 번호 다음으로 바꾼다(지금 V24 임시. #367·#370도 V24) |
-| 2 | (2026-12-09 함) 계약 번호를 16으로 바꿨다. #386(NSU-191)이 `15_event_search.md`를 쓴다. ADR·05 계약·PR 본문의 참조를 함께 바꿨고, 코드 주석(`ErrorCode`의 "API 15 §4" 등)은 main 병합 때 구현 세션이 바꾼다 |
-| 3 | `ErrorCode`에 4개를 한 커밋으로 더한다(강석윤 님 파일, PR 특이사항) |
-| 4 | `OpenApiDocsIntegrationTest`의 개수를 병합 기준 + 2로, `profileImageUrl` 스키마를 `nullable` 문자열로 확인한다 |
-| 5 | `lombok-style-files.txt`에 새 `src/main` 파일을 더한다 |
-| 6 | 00 §12에 세 번째 업로드 경로(이 경로)와 nginx 권장값(이 경로 11MiB)을, §8에 새 `code` 언급을 더한다 |
-| 7 | 09(#372 뒤): §0 "프로필 사진(NSU-130)" 행을 정하는 쪽으로, §3·§4.2 응답에 `profileImageUrl`, §8 프론트 행 |
-| 8 | 02(#369·#370 뒤): §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 |
-| 9 | recommendation_generation/00 546·931행을 16을 가리키게 |
-| 10 | 추천 응답·뷰 코드(#370 뒤)와 `demo_reset`(#370·#342 뒤) |
-| 11 | `.env.example`·`README.md`에 환경 변수 |
-| 12 | main 병합 뒤 유예 시간 하한을 다시 계산한다. #381이 Hikari `connection-timeout`을 1초로 바꿔 하한이 4 × (15 + 1 + 6) = 88초다. Rationale D8의 "204초"와 O1의 "유예 시간 3분이면 시작하지 않는다"를 새 하한에 맞춘다(테스트도 하한 미만 값으로) |
-| 13 | 시연 쓰기 차단(#372, 2026-12-08 머지): `DemoWriteFilter`는 읽기 메서드가 아닌 로그인 요청을 허용 목록 밖이면 모두 막는다. main 병합 뒤 이미지 올리기·지우기가 허용 목록 밖 계정에서 `403 DEMO_WRITE_NOT_ALLOWED`인지 테스트로 확인한다(계약 16 §2.2 1-1). 09 계약(항목 7)은 #372 머지로 지금 고칠 수 있다 |
+2026-12-09에 main(b386b84f)을 병합하며 1~5·7·9·11~13과 10의 추천 응답 코드를 했다(병합 1d00e8ff, 정리 커밋 b37c9a88~1cbb1d84). 남은 것은 다른 열린 PR이 고치는 파일이다.
+
+| # | 할 일 | 상태 |
+|---|---|---|
+| 1 | 마이그레이션 번호를 `main`의 가장 큰 번호 다음으로 바꾼다 | 함. V29(main 최대 V25, #386이 V26~V28) |
+| 2 | 계약 번호를 16으로 바꾼다(#386이 `15_event_search.md`를 쓴다). ADR·05·코드 주석·PR 본문의 참조도 | 함 |
+| 3 | `ErrorCode`에 4개를 한 커밋으로 더한다(강석윤 님 파일, PR 특이사항) | 함. 병합 충돌은 양쪽 코드를 모두 남겼다 |
+| 4 | `OpenApiDocsIntegrationTest`의 개수를 병합 기준 + 2로, `profileImageUrl` 스키마를 `nullable` 문자열로 확인한다 | 함. 추천 응답의 `artist.profileImageUrl`도 nullable로 고쳤다 |
+| 5 | `lombok-style-files.txt`에 새 `src/main` 파일을 더한다 | 함 |
+| 6 | 00 §12에 세 번째 업로드 경로(이 경로)와 nginx 권장값(이 경로 11MiB)을, §8에 새 `code` 언급을 더한다 | 남음. 열린 PR #362가 00을 고친다. 그 PR 머지 뒤 또는 이 PR 머지 직전에 겹침을 확인하고 고친다 |
+| 7 | 09: §0·§1·§3·§4·§8에 `profileImageUrl`과 이미지 삭제 규칙 | 함 |
+| 8 | 02: §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 | 남음. 열린 PR #369가 02를 고친다. 코드는 이미 02 §2.1(문자열 또는 `null`)대로다 |
+| 9 | recommendation_generation/00 546·931행을 16을 가리키게 | 함 |
+| 10 | 추천 응답 코드와 `demo_reset` | 추천 응답(행사 추천·즉시 추천)은 함. `demo_reset`은 남음(열린 PR #342가 고친다) |
+| 11 | `backend/.env.example`·`backend/README.md`에 환경 변수 | 함(강석윤 님 파일, PR 특이사항) |
+| 12 | 유예 시간 하한을 다시 계산한다. #381로 4 × (15 + 1 + 6) = 88초 | 함. 테스트가 87초 실패, 88초 시작을 고정한다 |
+| 13 | 시연 쓰기 차단(#372)이 이미지 올리기·지우기를 `403 DEMO_WRITE_NOT_ALLOWED`로 막는지 테스트로 확인한다 | 함 |
+| 14 | #386(V26~V28)을 이 PR보다 먼저 머지한다. 이 PR이 먼저 배포되면 Flyway 기본 설정(out-of-order 꺼짐)이 V26~V28을 거절할 수 있다. 순서가 바뀌면 머지 직전에 번호를 main 최대+1로 다시 정한다 | 머지 때 확인 |
 
 ## Excluded
 
