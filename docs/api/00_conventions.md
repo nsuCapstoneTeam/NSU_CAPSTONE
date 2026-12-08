@@ -146,7 +146,9 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | 429 | `TOO_MANY_REQUESTS` | 요청 제한을 넘음. `Retry-After` 헤더에 다시 시도할 수 있을 때까지 남은 초를 준다. 이미 있는 기능별 code(예: `VERIFICATION_REQUEST_LIMIT_EXCEEDED`)는 그대로 쓴다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 서버 오류. 예외 메시지·스택 트레이스 등 내부 정보를 담지 않는다 |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | 요청 제한 카운터(Redis)를 쓸 수 없어 요청을 막음(fail-closed). `Retry-After`는 붙이지 않는다. 어느 경로가 막는지는 [signup-terms-and-send-limits §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)에 있다 |
+| 503 | `SERVER_BUSY` | DB 연결을 서버 전체의 연결 대기 상한(약 1초) 안에 빌리지 못함. 경로·단계와 상관없이(보안 필터의 시연 서버 쓰기 확인 포함) 이 code이고 `Retry-After: 1`을 붙인다. 실패 전에 이미 반영된 것이 있는 경로(추천 결과 저장, Refresh Token 재발급 등)는 다시 보냈을 때의 응답을 그 계약에 적는다. 기능별 `503`은 자기 원인(잠금·처리 자리 대기 등)에만 쓴다. 문장·응답 대기 상한 초과는 이 code가 아니다. 자기 code가 없는 경로는 `500`이고, 이미 자기 code로 바꾸는 경로(행사 등록, 본인확인 확정)는 그 code다. 브라우저를 옮기는 OAuth 콜백은 이 규칙 밖이다([ADR db_timeouts/03](../adr/db_timeouts/03_connection_wait_response.md)) |
 
+- `503 SERVER_BUSY`는 아무것도 반영되지 않았다는 뜻이 아니다. 저장을 커밋한 뒤 응답을 만들다 실패할 수 있다. `Retry-After`는 다시 보낼 수 있는 때이지, 같은 요청을 반복해도 안전하다는 보장이 아니다. 같은 요청을 다시 보내도 되는지는 그 API의 규칙을 따른다. 멱등 키를 받는 요청은 같은 키로 다시 보낸다. 일회용 값(OAuth 결과 코드 등)을 쓰는 요청은 다시 보내지 않고 처음부터 시작한다. 전체를 바꾸는 요청(`PUT`)은 지금 상태를 다시 읽은 뒤 보낸다. 다른 탭이 그사이 바꾼 값을 이전 요청으로 덮어쓰지 않기 위해서다.
 - 멱등 키(`Idempotency-Key` 헤더)는 [03 행사 등록 §5.3.1](./03_events.md#531-멱등-키)에서 처음 정했다(2026-10-18). 값은 따옴표 없는 소문자 하이픈 표기 UUID이고, 키는 호출자마다 따로다. 다른 생성 API가 멱등 키를 받게 되면 같은 헤더·값 형식과 `400 VALIDATION_ERROR`·`422 IDEMPOTENCY_KEY_REUSED` 규칙을 따른다.
 - 로그인한 사용자가 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)은 계정마다 요청 한도를 받는다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md), 2026-11-28). 요청마다 외부 비용이 드는 조회(외부 계정 작업물 후보)도 받는다. 한도를 넘으면 `429 TOO_MANY_REQUESTS`이고, `Retry-After`는 1건을 다시 보낼 수 있을 때까지 남은 초다.
   - 세는 시점은 모든 API에서 같다. 토큰 `401`, 시연 서버 `403`, 역할 `403`, JSON 문법·타입 `400`(`ProblemDetail`) 다음이고, 경로·헤더·본문 검증 `400`과 업무 판정(`404`·`403`·`409`·`422`·`503`) 전이다.
@@ -194,6 +196,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 | `401` | 인증이 필요한 컨트롤러에 클래스 단위로 한 번 단다 |
 | `429`와 요청 한도의 `503` | 손으로 달지 않는다. `@UserRequestLimit`을 읽어 문서가 `429`(`Retry-After` 헤더 포함)와, Redis 장애 때 막는 한도의 `503 RATE_LIMIT_UNAVAILABLE`을 만든다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 10번) |
 | `500` | 달지 않는다. 문서 첫 화면 설명에 "모든 API는 `500 INTERNAL_SERVER_ERROR`가 날 수 있다"고 적혀 있다 |
+| `503 SERVER_BUSY` | 달지 않는다. `500`과 같이 문서 첫 화면 설명에 적는다 |
 | Spring 표준 `400` | 잘못된 JSON처럼 `ProblemDetail`로 끝나는 경우(§8)는 `400` 설명에 한 줄로 적는다 |
 | 성공 응답 | 에러 `@ApiResponse`(클래스 단위 `401` 포함)가 걸린 메서드는 성공 상태도 `@ApiResponse`로 적는다. springdoc는 명시한 응답이 있으면 `@ResponseStatus`가 없는 메서드의 `200`을 만들지 않는다. 성공 `@ApiResponse`에는 `content`를 적지 않는다. 그러면 반환 타입에서 스키마를 만든다 |
 | 입력 보정 | 코드가 계약과 다르게 받는 입력은 문서 어노테이션으로 필수 여부, 정수 타입, 허용 값을 보정한다. 코드의 선언은 그대로 둔다. 예: `required = false`로 받는 필수 헤더에 `@Parameter(required = true)`, 직접 검사하는 필수 필드에 `@Schema(requiredMode = REQUIRED)`, `BigDecimal`로 받는 정수에 `@Schema(types = "integer")`, 문자열로 받는 코드값에 `@Schema(implementation = 도메인Enum.class)`(배열 원소는 `@ArraySchema(schema = @Schema(...))`, 쿼리는 `@Parameter(schema = @Schema(...))`). 문서는 OpenAPI 3.1이라 `type`이 아니라 `types`를 쓴다. `type`을 쓰면 문자열로 나온다. 허용 값은 enum을 가리키고 문자열로 다시 나열하지 않는다. Bean Validation으로 검사하는 입력은 자동으로 나오므로 보정하지 않는다 |

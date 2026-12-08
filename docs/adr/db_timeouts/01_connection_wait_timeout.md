@@ -44,7 +44,7 @@
    - 되돌리기 시험: Decision 5의 두 되돌리기 값으로 앱 컨텍스트가 뜨고, 실제 풀에 그 값이 걸린다.
    - 시작 검증은 두지 않는다. 채택 값 일치(`DatabaseTimeoutValidation` 방식)와 부등식 검사(`MusicProperties` 방식)는 모두 되돌리기 값(30000)에서 앱을 띄우지 않는다.
 
-4. **응답 코드와 API 계약은 바꾸지 않는다.** 풀 고갈의 응답은 지금과 같다. 대부분 `500 INTERNAL_SERVER_ERROR`이다. 곡 쓰기 두 경로는 유스케이스 전체를 `MusicTransactions.unlessConnectionWaitEnds`가 감싸 `503 MUSIC_UPLOAD_UNAVAILABLE`·`503 COPYRIGHT_REGISTRATION_BUSY`이다. 추천의 재확인(AI에 다시 보내기 전)은 `503 RECOMMENDATION_UNAVAILABLE`이다. 같은 응답이 30초 대신 1초 안팎에 온다. `docs/api/`의 응답 코드와 형식은 바꾸지 않는다. [API 07](../../api/07_auth_tokens.md)의 실패 시간 설명 한 줄("커넥션 풀 기본 대기 30초 뒤 실패")만 고친다. 계약 변경은 아니다.
+4. **응답 코드와 API 계약은 바꾸지 않는다.** 풀 고갈의 응답은 지금과 같다. 대부분 `500 INTERNAL_SERVER_ERROR`이다. 곡 쓰기 두 경로는 유스케이스 전체를 `MusicTransactions.unlessConnectionWaitEnds`가 감싸 `503 MUSIC_UPLOAD_UNAVAILABLE`·`503 COPYRIGHT_REGISTRATION_BUSY`이다. 추천의 재확인(AI에 다시 보내기 전)은 `503 RECOMMENDATION_UNAVAILABLE`이다. 같은 응답이 30초 대신 1초 안팎에 온다. `docs/api/`의 응답 코드와 형식은 바꾸지 않는다. [API 07](../../api/07_auth_tokens.md)의 실패 시간 설명 한 줄("커넥션 풀 기본 대기 30초 뒤 실패")만 고친다. 계약 변경은 아니다. **2026-12-09 바뀜:** 응답 부분은 [db_timeouts/03](03_connection_wait_response.md)이 대신한다. 연결 대기 실패는 경로와 상관없이 `503 SERVER_BUSY`와 `Retry-After: 1`이다(NSU-226).
 
 5. **되돌리기는 환경 변수와 재시작이다. 연결 대기만 되돌리는 것과 전체를 되돌리는 것을 나눈다.**
    - 연결 대기만 되돌리기: `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=30000`을 넣고 앱을 다시 시작한다. 순간 고갈로 정상 요청이 1초 대기 뒤 실패하는 일이 잦은데, 풀 크기(NSU-175)를 바로 바꿀 수 없을 때다. `validation-timeout` 500은 그대로 둔다(500 < 30000).
@@ -67,7 +67,7 @@
    - `main`에서는 30초가 걸려 실패한다(실측 M1, 30,015ms).
 
 7. **미루는 세 항목은 고칠 곳과 때를 정해 넘긴다.** 아래는 권장안이다. 설계를 확정할 때 사람이 고르면 이 절을 고친다.
-   - A. 풀 고갈 응답을 `503` + `Retry-After`로 통일: #370·#372 머지 직후의 후속 PR(NSU-226). 사람이 이 안으로 정했다(2026-12-07)
+   - A. 풀 고갈 응답을 `503` + `Retry-After`로 통일: #370·#372 머지 직후의 후속 PR(NSU-226). 사람이 이 안으로 정했다(2026-12-07). 설계: [db_timeouts/03](03_connection_wait_response.md)
    - B. 행사 경로의 서버 전체 동시 상한: AI 서버의 동시 요청 메모리 답(recommendation_generation/01 §7.3이 기다리는 답)이 오면 시작하는 후속 이슈(NSU-227). 12-12 시연 전에 끝낼 필요는 없다. 사람이 이 안으로 정했다(2026-12-07)
    - C. AI를 부른 뒤 저장하지 못한 시도(실측 M2): B의 후속 이슈(NSU-227)에서 함께 본다. 사람이 이 안으로 정했다(2026-12-07)
 
@@ -202,6 +202,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 - `500`을 `503`으로 통일하려면 공유 파일(`ErrorCode`, `GlobalExceptionHandler`, [`docs/api/00_conventions.md`](../../api/00_conventions.md))과 #372의 필터를 함께 바꿔야 한다(아래 A).
 - 프론트는 `500`에도 "잠시 후 다시 시도"를 보여 준다(`auth-api.js`, `events-api.js`). 사용자에게 보이는 차이는 작다.
 - 그래서 `docs/api/` 계약은 바뀌지 않는다. [API 07](../../api/07_auth_tokens.md)의 실패 시간 설명 한 줄만 고친다(응답 코드와 형식은 그대로). API 계약 검토(api-and-interface-design)도 대상이 없다.
+- 2026-12-09 NSU-226이 A를 실행했다. 연결 대기 실패의 응답은 [db_timeouts/03](03_connection_wait_response.md)이 정한다. 위 이유는 이 ADR을 정할 때의 판단으로 남긴다.
 
 ## 설계 상세
 
@@ -259,12 +260,12 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 
 ### A. 풀 고갈 응답을 `503` + `Retry-After`로 통일
 
-- 결정: 나(#370·#372 머지 직후 후속 PR). 사람이 2026-12-07에 정했다. 후속 이슈는 NSU-226이다. 아래 "다시 볼 조건"은 NSU-226에서 "시작을 앞당길 조건"이다.
+- 결정: 나(#370·#372 머지 직후 후속 PR). 사람이 2026-12-07에 정했다. 후속 이슈는 NSU-226이다. 아래 "다시 볼 조건"은 NSU-226에서 "시작을 앞당길 조건"이다. 설계는 [db_timeouts/03](03_connection_wait_response.md)이다.
 
 - 지금: 대부분의 API는 `500 INTERNAL_SERVER_ERROR`와 ERROR 로그다. 곡 쓰기 두 경로는 `503`이고 `Retry-After`가 없다. #372의 `DemoWriteFilter`(허용 경로 밖 쓰기 판정)는 `500`이라, 시연 서버에서는 곡 쓰기의 `503`도 필터에서 `500`이 될 수 있다.
 - 바꿀 곳: `GlobalExceptionHandler`(강석윤 님 파일), `ErrorCode`(#370·#372가 고친다), `docs/api/00_conventions.md`(NSU-217이 고치고 있다), `DemoWriteFilter`(#372).
-- db_timeouts/00은 문장 상한 초과를 `500`으로 두었다(Rationale "응답은 500을 유지한다"). 연결 대기 초과만 `503`으로 바꾸면 둘의 관계를 정리해야 한다.
-- 함께 볼 결정: logging/01 Decision 5(Spring 표준 예외의 5xx는 `500`)와 그 전제를 지키는 감지 시험(NSU-196). A의 `503`은 `BusinessException`·`ErrorCode`로 내고 `ResponseStatusException`·`ErrorResponseException`을 쓰지 않는다.
+- db_timeouts/00은 문장 상한 초과를 `500`으로 두었다(Rationale "응답은 500을 유지한다"). 연결 대기 초과만 `503`으로 바꾸면 둘의 관계를 정리해야 한다. [db_timeouts/03](03_connection_wait_response.md)이 정리했다(Rationale "`503`과 `500`: 연결 대기와 문장 상한").
+- 함께 볼 결정: logging/01 Decision 5(Spring 표준 예외의 5xx는 `500`)와 그 전제를 지키는 감지 시험(NSU-196). A의 `503`은 `BusinessException`·`ErrorCode`로 내고 `ResponseStatusException`·`ErrorResponseException`을 쓰지 않는다. [db_timeouts/03](03_connection_wait_response.md)은 전용 처리기가 `ErrorCode.SERVER_BUSY`로 응답을 바로 만든다(`BusinessException`을 던지지 않는다).
 
 | 관점 | 가. 이번 PR | 나. #370·#372 머지 직후 후속 PR(권장) | 다. 다시 볼 조건만 |
 |---|---|---|---|
@@ -354,7 +355,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 
 알려진 한계:
 
-- #372의 `DemoWriteFilter`는 풀 고갈 때 `500`과 ERROR 로그다(강석윤 님 PR). 이 ADR은 바꾸지 않고 A에서 함께 본다.
+- #372의 `DemoWriteFilter`는 풀 고갈 때 `500`과 ERROR 로그다(강석윤 님 PR). 이 ADR은 바꾸지 않고 A에서 함께 본다. [db_timeouts/03](03_connection_wait_response.md) Decision 3이 `503 SERVER_BUSY`로 바꾼다.
 - M2(AI를 부른 뒤 저장 실패)는 남는다(C).
 - 예산은 풀만 찬 경우의 것이다(Decision 2 보장 범위). DB·Redis가 느리거나, 공유 Redis 연결을 새로 만들거나, 잠금 경합이 되풀이되는 부분 장애는 단계별 상한이 정하고, 그때 앞단이 앱보다 먼저 `504`를 낼 수 있다.
 - 배포 환경에서 환경 변수로 바꾼 값은 시험이 보지 않는다.
@@ -362,14 +363,14 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
   - Refresh Token 재발급(`AuthTokenService.refresh`)은 토큰을 꺼내 지운 뒤 사용자를 조회한다. 조회가 연결 대기로 실패하면 `500`이고 다시 로그인해야 한다([API 07](../../api/07_auth_tokens.md)에 적힌 동작). OAuth 결과 교환(`OAuthResultService`)과 외부 계정 연결(`ExternalAccountService`)도 같은 꼴이다.
   - 아티스트 OAuth 가입(`ArtistOAuthSignupService`, `OAuthSignupPersistenceService`)은 트랜잭션 시작이 실패하면 claim 해제 콜백을 등록하기 전이라 lease가 끝날 때까지(약 29초) `409`다. "완료 통지 없는 예외는 lease 유지"([artist-oauth-signup](../../api/artist-oauth-signup.md))와 같은 동작이다.
   - AI 음원 등록 실행(`AudioRegistrationRun`)은 `CannotCreateTransactionException`도 실패 횟수에 세어 미룬다. 기본은 꺼져 있다.
-  - 행사 추천이 결과 저장을 커밋한 뒤 응답 조립에서 연결 대기로 실패하면 `500`이고, 결과는 저장되어 하루 횟수에 든다(API 02 §1·§5.2, 이미 계약).
+  - 행사 추천이 결과 저장을 커밋한 뒤 응답 조립에서 연결 대기로 실패하면 `500`이고, 결과는 저장되어 하루 횟수에 든다(API 02 §1·§5.2, 이미 계약). NSU-226 뒤에는 `503 SERVER_BUSY`다([db_timeouts/03](03_connection_wait_response.md) Decision 6).
 - 앱 시작 때 Flyway 등이 풀의 둘째 연결을 기다리면 그 준비가 1초를 넘을 때 시작이 실패할 수 있다(추정, 재현하지 않음). 12-11 리허설에서 새 값으로 서버를 시작해 확인한다. 실패하면 Decision 5의 전체 되돌리기로 푼다.
 - 1초 값은 운영 부하에서 잰 연결 대기 분포(`hikaricp.connections.acquire`)로 정하지 않았다. 배포 DB의 `max_connections`와 인스턴스 수도 확인하지 않았다(NSU-175).
 - nginx의 `/api/` location과 곡 업로드 두 location은 아직 없다(NSU-152, runbook N4). 예산은 nginx 기본 60초와 N4의 150초를 전제로 한다.
 
 다시 볼 조건:
 
-- 정상 부하에서 ERROR 로그에 `SQLTransientConnectionException`이 보이면 풀 크기(NSU-175)를 먼저 본다. 급하면 Decision 5로 되돌린다.
+- 정상 부하에서 WARN 로그 "DB 연결 대기 상한을 넘겨 503으로 응답했다"([db_timeouts/03](03_connection_wait_response.md) Decision 7. 그 전에는 ERROR 로그의 `SQLTransientConnectionException`)가 보이면 풀 크기(NSU-175)를 먼저 본다. 급하면 Decision 5로 되돌린다.
 - pgjdbc를 올릴 때 `loginTimeout`의 기본값이 바뀌었는지 본다(Rationale "로그인 상한").
 - 앱 시작이 연결 준비 시간 초과로 실패하면 급할 때는 Decision 5의 전체 되돌리기를 쓰고, 그 뒤 `validation-timeout`의 값을 다시 정한다(`connection-timeout`보다 작게).
 - 경로가 빌리는 횟수가 늘거나 앞단 상한이 바뀌면 예산 시험이 실패한다. 그때 이 ADR의 표를 함께 고친다.

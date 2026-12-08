@@ -184,6 +184,7 @@
 - `503`은 "잠시 뒤 다시"를 뜻해 재시도를 부른다. 느린 쿼리를 다시 보내면 DB 부하가 커진다.
 - `500`과 ERROR 로그는 "고쳐야 할 쿼리가 있다"는 신호로 남는다.
 - API 계약이 바뀌지 않으므로 `docs/api/` 계약 검토(`api-and-interface-design`)는 대상이 없다. 새 코드(`DatabaseTimeoutValidation`)는 다른 모듈이 쓰는 공개 인터페이스가 없다.
+- DB 연결 대기 상한 초과의 응답(`503 SERVER_BUSY` + `Retry-After`)은 [db_timeouts/03](03_connection_wait_response.md)이 정한다. 문장·응답 대기 상한 초과는 이 절대로 `500`이다.
 
 ### 응답 대기 상한과 결과를 모르는 쓰기
 
