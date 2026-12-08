@@ -121,6 +121,22 @@ class S3PrivateObjectStoreIntegrationTest {
         assertThat(stored.response().contentType()).isEqualTo("audio/mpeg");
     }
 
+    /** 브라우저의 audio 요소는 Range 요청을 보내므로 200과 206 모두 캐시에 남지 않아야 한다(ADR recommendation_generation/03 D11). */
+    @Test
+    void 저장한_원본은_전체_읽기와_Range_읽기_응답이_모두_no_store다() {
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        store.put(key, file("original-audio-bytes".getBytes(UTF_8)), "audio/mpeg");
+
+        GetObjectResponse whole = read(key).response();
+        ResponseBytes<GetObjectResponse> ranged = s3.getObjectAsBytes(
+                request -> request.bucket(BUCKET).key(key.getValue()).range("bytes=0-3"));
+
+        assertThat(whole.sdkHttpResponse().statusCode()).isEqualTo(200);
+        assertThat(whole.cacheControl()).isEqualTo("no-store");
+        assertThat(ranged.response().sdkHttpResponse().statusCode()).isEqualTo(206);
+        assertThat(ranged.response().cacheControl()).isEqualTo("no-store");
+    }
+
     @Test
     void 같은_키가_이미_있으면_덮어쓰지_않고_false다() {
         ObjectKey key = ObjectKey.rightsEvidence(UUID.randomUUID());

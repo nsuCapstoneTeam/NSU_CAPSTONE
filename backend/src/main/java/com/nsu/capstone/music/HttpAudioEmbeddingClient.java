@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
@@ -24,9 +25,9 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
 
     private final RestClient statusClient;
 
-    HttpAudioEmbeddingClient(String baseUrl, Timeouts register, Timeouts status) {
-        this.registerClient = restClient(baseUrl, register);
-        this.statusClient = restClient(baseUrl, status);
+    HttpAudioEmbeddingClient(String baseUrl, Timeouts register, Timeouts status, ClientHttpRequestInterceptor auth) {
+        this.registerClient = restClient(baseUrl, register, auth);
+        this.statusClient = restClient(baseUrl, status, auth);
     }
 
     @Override
@@ -143,10 +144,12 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
     }
 
     /** 공유 RestClient.Builder 빈을 주입받지 않는다. 다른 모듈의 설정을 AI 호출이 물려받으면 안 된다. */
-    private static RestClient restClient(String baseUrl, Timeouts timeouts) {
+    private static RestClient restClient(String baseUrl, Timeouts timeouts, ClientHttpRequestInterceptor auth) {
         HttpClient client = HttpClient.newBuilder()
                 // 기본값(HTTP_2)은 http 주소에 Upgrade: h2c를 붙인다. AI 서버는 HTTP/2를 받지 않는다.
                 .version(HttpClient.Version.HTTP_1_1)
+                // JVM 프록시 설정을 AI 호출이 물려받지 않는다. 물려받으면 http 요청의 서비스 토큰이 프록시에 평문으로 간다.
+                .proxy(HttpClient.Builder.NO_PROXY)
                 .connectTimeout(timeouts.connect())
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(client);
@@ -155,6 +158,7 @@ class HttpAudioEmbeddingClient implements AudioEmbeddingClient {
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdInterceptor())
+                .requestInterceptor(auth)
                 .build();
     }
 

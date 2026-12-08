@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -66,12 +67,54 @@ class RecommendationController {
             description = "RECOMMENDATION_TIMEOUT",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public RecommendationResponse generate(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
-        return RecommendationResponse.of(recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())));
+        return RecommendationResponse.of(
+                recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())),
+                recommendations.isPlaybackEnabled());
+    }
+
+    @GetMapping("/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url")
+    @UserRequestLimit(RequestBudget.AUDIO_URL)
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID, INVALID_RECOMMENDATION_ID, INVALID_MUSIC_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND, RECOMMENDATION_NOT_FOUND, MUSIC_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "RECOMMENDATION_OUTDATED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "PLAYBACK_UNAVAILABLE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public AudioUrlResponse audioUrl(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String eventId,
+            @PathVariable String recommendationId,
+            @PathVariable String musicId) {
+        recommendations.requirePlayback();
+        return AudioUrlResponse.of(recommendations.audioUrl(
+                eventId(eventId),
+                pathId(recommendationId, ErrorCode.INVALID_RECOMMENDATION_ID),
+                pathId(musicId, ErrorCode.INVALID_MUSIC_ID),
+                UUID.fromString(jwt.getSubject())));
     }
 
     private static UUID eventId(String value) {
+        return pathId(value, ErrorCode.INVALID_EVENT_ID);
+    }
+
+    private static UUID pathId(String value, ErrorCode invalid) {
         if (!LOWERCASE_UUID.matcher(value).matches()) {
-            throw new BusinessException(ErrorCode.INVALID_EVENT_ID);
+            throw new BusinessException(invalid);
         }
         return UUID.fromString(value);
     }
