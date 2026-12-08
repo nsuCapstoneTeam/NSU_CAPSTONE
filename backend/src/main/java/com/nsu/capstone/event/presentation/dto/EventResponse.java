@@ -45,7 +45,8 @@ public record EventResponse(
         Visibility visibility,
         Details details,
         String createdAt,
-        String updatedAt) {
+        String updatedAt,
+        long revision) {
 
     /** 선택정보(03 §3.4). 불리언 이름은 is로 시작한다(00 §2). 도메인 이름과 따로 둔다. */
     public record Details(
@@ -109,7 +110,8 @@ public record EventResponse(
                 event.getVisibility(),
                 Details.from(event.getDetails()),
                 format(event.getCreatedAt()),
-                format(event.getUpdatedAt()));
+                format(event.getUpdatedAt()),
+                event.getRevision());
     }
 
     private static String format(Instant instant) {
