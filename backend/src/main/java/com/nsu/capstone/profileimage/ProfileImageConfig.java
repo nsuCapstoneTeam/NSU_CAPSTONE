@@ -57,6 +57,12 @@ class ProfileImageConfig {
     }
 
     @Bean
+    ProfileImages profileImages(
+            ProfileImageTable table, ProfileImageSigner signer, ProfileImageProperties properties) {
+        return new ProfileImages(table, signer, properties.storage().enabled());
+    }
+
+    @Bean
     ProfileImageSigner profileImageSigner(ProfileImageStore store, ProfileImageProperties properties, Clock clock) {
         return new ProfileImageSigner(store, properties.urlTtl(), clock);
     }

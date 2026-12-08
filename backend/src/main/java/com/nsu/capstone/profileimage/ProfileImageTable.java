@@ -56,6 +56,13 @@ class ProfileImageTable {
                 .isPresent();
     }
 
+    Optional<String> keyOf(UUID userId) {
+        return jdbc.sql("SELECT object_key FROM profile_images WHERE user_id = :userId")
+                .param("userId", userId)
+                .query(String.class)
+                .optional();
+    }
+
     /** @return 바뀌기 전의 객체 키. 처음 올리면 빈 값 */
     Optional<String> save(UUID userId, String objectKey, NormalizedImage image) {
         // RETURNING old는 PostgreSQL 18부터다. 조회 뒤 저장으로 나누지 않아 동시 올리기에도 옛 키를 잃지 않는다
