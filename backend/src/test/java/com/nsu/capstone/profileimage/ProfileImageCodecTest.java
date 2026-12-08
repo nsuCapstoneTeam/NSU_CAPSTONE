@@ -9,10 +9,12 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Transparency;
 import java.awt.color.ColorSpace;
+import java.awt.color.ICC_Profile;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
 import java.awt.image.ComponentColorModel;
 import java.awt.image.DataBuffer;
+import java.awt.image.IndexColorModel;
 import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -25,6 +27,8 @@ import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import java.util.zip.CRC32;
+import java.util.zip.DeflaterOutputStream;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
@@ -455,6 +459,65 @@ class ProfileImageCodecTest {
             }
         }
         return image;
+    }
+
+    /** 압축 텍스트는 청크마다 256KiB까지 풀리고 개수 제한이 없다. 풀면 작은 파일이 힙보다 커진다. */
+    @Test
+    void PNG의_압축_텍스트는_풀지_않는다() {
+        int chunks = (int) (Runtime.getRuntime().maxMemory() / (256 * 1024)) + 100;
+
+        NormalizedImage result = codec.normalize(withCompressedText(encode(filled(8, 8, Color.BLUE), "png"), chunks));
+
+        assertThat(result.width()).isEqualTo(8);
+    }
+
+    /** IHDR(파일의 33번째 바이트까지) 뒤에 같은 zTXt 청크를 여러 번 넣는다. */
+    private static byte[] withCompressedText(byte[] png, int chunks) {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        data.writeBytes(ascii("zTXtComment\0\0"));
+        try (DeflaterOutputStream deflater = new DeflaterOutputStream(data)) {
+            deflater.write(new byte[256 * 1024 - 1]);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        byte[] typeAndData = data.toByteArray();
+        CRC32 crc = new CRC32();
+        crc.update(typeAndData);
+        byte[] chunk = ByteBuffer.allocate(typeAndData.length + 8)
+                .putInt(typeAndData.length - 4)
+                .put(typeAndData)
+                .putInt((int) crc.getValue())
+                .array();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        bytes.write(png, 0, 33);
+        for (int i = 0; i < chunks; i++) {
+            bytes.writeBytes(chunk);
+        }
+        bytes.write(png, 33, png.length - 33);
+        return bytes.toByteArray();
+    }
+
+    /** 메타데이터를 읽지 않아도 색을 정하는 정보(PNG의 PLTE·tRNS, JPEG의 ICC)는 그대로 쓴다. */
+    @Test
+    void 팔레트_PNG의_투명색은_흰_배경이_된다() {
+        IndexColorModel palette =
+                new IndexColorModel(1, 2, new byte[] {0, 0}, new byte[] {0, 0}, new byte[] {0, 0}, 0);
+        BufferedImage allTransparent = new BufferedImage(16, 16, BufferedImage.TYPE_BYTE_BINARY, palette);
+
+        assertColor(decode(codec.normalize(encode(allTransparent, "png")).jpeg()), 8, 8, Color.WHITE);
+    }
+
+    @Test
+    void JPEG의_ICC_프로파일대로_색을_읽는다() {
+        byte[] profile = ICC_Profile.getInstance(ColorSpace.CS_LINEAR_RGB).getData();
+        byte[] payload = ByteBuffer.allocate(14 + profile.length)
+                .put(ascii("ICC_PROFILE\0\1\1"))
+                .put(profile)
+                .array();
+        byte[] jpeg = withSegment(encode(filled(16, 16, new Color(128, 128, 128)), "jpeg"), 0xE2, payload);
+
+        // 선형 RGB의 128은 sRGB로 188이다
+        assertColor(decode(codec.normalize(jpeg).jpeg()), 8, 8, new Color(188, 188, 188));
     }
 
     private static byte[] withSegment(byte[] jpeg, int marker, byte[] payload) {

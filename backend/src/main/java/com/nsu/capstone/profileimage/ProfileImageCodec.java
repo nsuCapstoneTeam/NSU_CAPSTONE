@@ -72,7 +72,8 @@ class ProfileImageCodec {
         try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(source))) {
             ImageReader reader = ImageIO.getImageReaders(input).next();
             try {
-                reader.setInput(input);
+                // 메타데이터를 읽으면 PNG의 압축 텍스트가 개수 제한 없이 힙에 풀린다. 색 정보(PLTE·tRNS·ICC)는 그래도 읽는다
+                reader.setInput(input, false, true);
                 // 머리말만 읽는다. 큰 이미지는 픽셀을 펼치기 전에 거절한다
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
