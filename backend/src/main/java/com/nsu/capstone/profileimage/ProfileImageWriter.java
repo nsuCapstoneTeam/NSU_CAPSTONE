@@ -45,8 +45,12 @@ class ProfileImageWriter {
 
     /** 커밋 뒤 바로 지워 본다. 실패해도 응답은 바꾸지 않는다. 키가 대기열에 남아 있다. */
     private void deleteNow(String objectKey) {
-        if (store.deleteAll(List.of(objectKey)).contains(objectKey)) {
-            table.markDeleted(objectKey, properties.intentGrace());
+        try {
+            if (store.deleteAll(List.of(objectKey)).contains(objectKey)) {
+                table.markDeleted(objectKey, properties.intentGrace());
+            }
+        } catch (RuntimeException e) {
+            log.warn("프로필 이미지 객체를 바로 지우지 못해 정리 작업에 맡긴다: {}", objectKey, e);
         }
     }
 
