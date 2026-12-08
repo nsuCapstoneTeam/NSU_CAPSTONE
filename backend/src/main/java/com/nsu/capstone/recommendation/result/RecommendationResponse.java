@@ -38,7 +38,8 @@ record RecommendationResponse(
 
     record Music(String title) {}
 
-    record Artist(String name, @Schema(types = {"string", "null"}) ProfileImageUrl profileImageUrl) {}
+    record Artist(
+            String name, @Schema(types = {"string", "null"}) ProfileImageUrl profileImageUrl) {}
 
     record Matching(long musicSimilarity, Map<String, Object> details, List<RecommendationView.Reason> reasons) {}
 

@@ -115,8 +115,8 @@ class RecommendationProfileImageIntegrationTest extends EventIntegrationTestBase
 
         generate(eventId)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl")
-                        .value(containsString(key)))
+                .andExpect(
+                        jsonPath("$.recommendations[0].artist.profileImageUrl").value(containsString(key)))
                 .andExpect(
                         jsonPath("$.recommendations[1].artist.profileImageUrl").value(nullValue()));
     }
@@ -129,8 +129,8 @@ class RecommendationProfileImageIntegrationTest extends EventIntegrationTestBase
 
         searchInstantly()
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl")
-                        .value(containsString(key)));
+                .andExpect(
+                        jsonPath("$.recommendations[0].artist.profileImageUrl").value(containsString(key)));
     }
 
     @Test

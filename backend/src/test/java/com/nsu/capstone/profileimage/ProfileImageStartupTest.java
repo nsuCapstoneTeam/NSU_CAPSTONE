@@ -87,9 +87,9 @@ class ProfileImageStartupTest {
     private static HikariDataSource serverDataSource() {
         HikariDataSource dataSource = new HikariDataSource();
         try {
-            dataSource.setConnectionTimeout(Long.parseLong(PropertiesLoaderUtils.loadProperties(
-                            new ClassPathResource("config/database.properties"))
-                    .getProperty("spring.datasource.hikari.connection-timeout")));
+            dataSource.setConnectionTimeout(Long.parseLong(
+                    PropertiesLoaderUtils.loadProperties(new ClassPathResource("config/database.properties"))
+                            .getProperty("spring.datasource.hikari.connection-timeout")));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

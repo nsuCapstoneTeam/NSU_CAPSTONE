@@ -10,7 +10,8 @@ record InstantRecommendationResponse(List<RecommendationResponse.Item> recommend
 
     static InstantRecommendationResponse of(
             List<RecommendationView.Item> items, Map<UUID, ProfileImageUrl> profileImages) {
-        return new InstantRecommendationResponse(
-                items.stream().map(item -> RecommendationResponse.item(item, profileImages)).toList());
+        return new InstantRecommendationResponse(items.stream()
+                .map(item -> RecommendationResponse.item(item, profileImages))
+                .toList());
     }
 }
