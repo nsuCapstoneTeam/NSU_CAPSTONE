@@ -14,8 +14,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -100,6 +103,27 @@ class ProfileImageCodecTest {
     void 크기를_넘는_이미지는_머리말만_보고_거절한다(int width, int height) {
         assertRejected(jpegClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
         assertRejected(pngClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
+    }
+
+    /** 통째로 펼치면 입력 하나에 힙 수백 MiB가 든다(ADR D4 실측). 건너뛰며 읽는다. */
+    @Test
+    void 큰_이미지는_긴_변_2048px_아래로_건너뛰며_펼친다() {
+        AtomicInteger decodedLongSide = new AtomicInteger();
+        ProfileImageCodec observed = new ProfileImageCodec() {
+            @Override
+            BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+                BufferedImage pixels = super.decodePixels(reader, param);
+                decodedLongSide.set(Math.max(pixels.getWidth(), pixels.getHeight()));
+                return pixels;
+            }
+        };
+
+        NormalizedImage result =
+                observed.normalize(encode(new BufferedImage(7000, 3500, BufferedImage.TYPE_BYTE_GRAY), "png"));
+
+        assertThat(decodedLongSide.get()).isBetween(1024, 2047);
+        assertThat(result.width()).isEqualTo(512);
+        assertThat(result.height()).isEqualTo(256);
     }
 
     static byte[] jpegClaiming(int width, int height) {

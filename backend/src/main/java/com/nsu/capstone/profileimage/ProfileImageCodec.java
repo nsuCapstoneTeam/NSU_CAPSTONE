@@ -58,19 +58,29 @@ class ProfileImageCodec {
         }
     }
 
-    private static BufferedImage read(byte[] source) throws IOException {
+    private BufferedImage read(byte[] source) throws IOException {
         try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(source))) {
             ImageReader reader = ImageIO.getImageReaders(input).next();
             try {
                 reader.setInput(input);
                 // 머리말만 읽는다. 큰 이미지는 픽셀을 펼치기 전에 거절한다
-                requireDimensionsInRange(reader.getWidth(0), reader.getHeight(0));
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                requireDimensionsInRange(width, height);
                 ImageReadParam param = reader.getDefaultReadParam();
-                return reader.read(0, param);
+                // 출력은 512px이라 그 두 배 안팎만 펼치면 된다. 힙 사용이 입력 크기를 따라가지 않는다
+                int step = Math.max(1, Math.max(width, height) / (MAX_OUTPUT_SIDE * 2));
+                param.setSourceSubsampling(step, step, 0, 0);
+                return decodePixels(reader, param);
             } finally {
                 reader.dispose();
             }
         }
+    }
+
+    /** 픽셀을 펼치는 유일한 곳. 테스트가 호출 횟수와 펼친 크기를 본다. */
+    BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+        return reader.read(0, param);
     }
 
     private static void requireDimensionsInRange(int width, int height) {
