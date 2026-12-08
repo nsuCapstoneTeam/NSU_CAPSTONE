@@ -48,7 +48,7 @@ class PortShadowReproductionTest {
                     ResultSet result = statement.executeQuery("SELECT 1")) {
                 assertThat(result.next()).isTrue();
             }
-            assertShadowWasDetected(shadow, postgres.getMappedPort(5432), logs);
+            assertRetryWasCausedByShadow(shadow, postgres.getMappedPort(5432), logs);
             assertThat(postgres.getHost()).isEqualTo("127.0.0.1");
             assertThat(postgres.getJdbcUrl()).startsWith("jdbc:postgresql://127.0.0.1:");
         }
@@ -73,7 +73,7 @@ class PortShadowReproductionTest {
             } finally {
                 client.shutdown();
             }
-            assertShadowWasDetected(shadow, redis.getMappedPort(6379), logs);
+            assertRetryWasCausedByShadow(shadow, redis.getMappedPort(6379), logs);
             assertThat(redis.getHost()).isEqualTo("127.0.0.1");
         }
     }
@@ -89,8 +89,7 @@ class PortShadowReproductionTest {
         });
     }
 
-    /** 가짜 서버가 연결을 받았고 로그에 그 포트가 남았는지까지 본다. 없으면 다른 이유의 재시도로도 통과한다. */
-    private static void assertShadowWasDetected(FakeTcpServer shadow, int mappedPort, CapturedLogs logs) {
+    private static void assertRetryWasCausedByShadow(FakeTcpServer shadow, int mappedPort, CapturedLogs logs) {
         assertThat(mappedPort).isNotEqualTo(shadow.port());
         assertThat(shadow.acceptedCount()).isPositive();
         assertThat(logs.linesStartingWith("테스트 컨테이너 포트 확인 실패"))

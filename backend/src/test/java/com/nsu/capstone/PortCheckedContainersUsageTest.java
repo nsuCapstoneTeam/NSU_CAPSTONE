@@ -13,10 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/**
- * 테스트의 Postgres·Redis 컨테이너는 {@link PortCheckedContainers}로 만든다(ADR test_infrastructure/00 Decision 5). 소스 문자열
- * 검사라 실수로 직접 만드는 코드를 잡을 뿐, 이미지 이름을 숨기는 우회까지 막지는 않는다.
- */
+/** 테스트의 Postgres·Redis 컨테이너는 {@link PortCheckedContainers}로 만든다(ADR test_infrastructure/00 Decision 5). */
 class PortCheckedContainersUsageTest {
 
     private static final Map<String, String> EXCEPTIONS =
@@ -55,7 +52,6 @@ class PortCheckedContainersUsageTest {
         return false;
     }
 
-    /** 여는 괄호 다음 위치부터 짝이 맞는 닫는 괄호까지. */
     private static String arguments(String source, int start) {
         int depth = 1;
         int end = start;

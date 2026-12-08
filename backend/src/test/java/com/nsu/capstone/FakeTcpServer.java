@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** 127.0.0.1의 임시 포트에서 Postgres도 Redis도 아닌 답을 하는 서버. */
 final class FakeTcpServer implements AutoCloseable {
 
     enum Reply {
@@ -71,8 +70,7 @@ final class FakeTcpServer implements AutoCloseable {
                 case SSH_BANNER -> send(socket, "SSH-2.0-OpenSSH_9.9\r\n");
                 case SILENT -> {}
             }
-        } catch (IOException ignored) {
-            // 클라이언트가 먼저 끊는 것은 이 서버가 기대하는 흐름이다.
+        } catch (IOException clientHungUp) {
         }
     }
 
