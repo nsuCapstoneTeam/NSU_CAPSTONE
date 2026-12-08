@@ -37,12 +37,16 @@ import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** 이미지 처리(ADR profile_image/00 테스트 기준 I). */
+@ExtendWith(OutputCaptureExtension.class)
 class ProfileImageCodecTest {
 
     private final ProfileImageCodec codec = new ProfileImageCodec();
@@ -92,6 +96,28 @@ class ProfileImageCodecTest {
                 Arguments.of("PDF", ascii("%PDF-1.7")),
                 Arguments.of("text", ascii("hello")),
                 Arguments.of("빈 파일", new byte[0]));
+    }
+
+    /** 서버 결함이 "사용자 파일 문제"로만 보이지 않게 예외 종류를 남긴다. */
+    @Test
+    void 읽지_못한_파일은_예외_종류를_로그에_남긴다(CapturedOutput output) {
+        assertThatThrownBy(() -> failingWith(new IllegalStateException("내부 오류"))
+                        .normalize(encode(filled(8, 8, Color.BLUE), "png")))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(output.getAll()).contains("이미지를 읽지 못했다").contains("java.lang.IllegalStateException");
+    }
+
+    private static ProfileImageCodec failingWith(Exception failure) {
+        return new ProfileImageCodec() {
+            @Override
+            BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+                if (failure instanceof IOException io) {
+                    throw io;
+                }
+                throw (RuntimeException) failure;
+            }
+        };
     }
 
     private static byte[] ascii(String text) {

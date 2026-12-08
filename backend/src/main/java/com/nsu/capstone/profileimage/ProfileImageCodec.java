@@ -25,10 +25,12 @@ import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MimeTypes;
 
 /** 올린 파일을 저장 형식으로 바꾼다(ADR profile_image/00 D3·D4). */
+@Slf4j
 class ProfileImageCodec {
 
     private static final Set<String> SUPPORTED_TYPES = Set.of("image/jpeg", "image/png");
@@ -97,6 +99,7 @@ class ProfileImageCodec {
             throw e;
         } catch (IOException | RuntimeException e) {
             // 깨진 파일에서 ImageIO는 IOException 말고도 여러 실행 예외를 던진다
+            log.warn("이미지를 읽지 못했다: {}", e.getClass().getName());
             throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
         }
     }
