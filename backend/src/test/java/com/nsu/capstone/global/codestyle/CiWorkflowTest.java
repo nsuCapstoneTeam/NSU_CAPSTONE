@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -31,6 +32,7 @@ class CiWorkflowTest {
     private static final String FULL_TEST_JOB = "backend-test";
     private static final String FULL_TEST_COMMAND = "./gradlew test";
     private static final int FULL_TEST_MAX_TIMEOUT_MINUTES = 45;
+    private static final Pattern SECRETS_CONTEXT = Pattern.compile("\\bsecrets\\b", Pattern.CASE_INSENSITIVE);
     private static final String CONCURRENCY_GROUP = "ci-${{ github.event.pull_request.number || github.sha }}";
 
     private static String ciWorkflow() throws IOException {
@@ -327,6 +329,51 @@ class CiWorkflowTest {
         assertThat(mainPushRunsAreNeverCancelled(template.formatted(CONCURRENCY_GROUP, "concurrency: backend")))
                 .as("job의 concurrency")
                 .isFalse();
+    }
+
+    /** 최상위 권한은 contents: read뿐이고, 전체 테스트 job은 권한을 따로 두지 않으며, 파일이 secrets를 참조하지 않는다. */
+    static boolean forkCodeGetsReadOnlyAccess(String workflowYaml) {
+        return Map.of("contents", "read").equals(workflow(workflowYaml).get("permissions"))
+                && !job(workflowYaml, FULL_TEST_JOB).containsKey("permissions")
+                // secrets.X만 찾으면 secrets['X'], toJSON(secrets), 대문자 표기가 빠진다.
+                && !SECRETS_CONTEXT.matcher(workflowYaml).find();
+    }
+
+    /** ADR ci_lint/01 5절 7: 포크 PR의 코드가 돌아도 저장소에 쓰거나 비밀값을 읽을 수 없다. */
+    @Test
+    void 워크플로는_읽기_권한만_가지고_비밀값을_쓰지_않는다() throws IOException {
+        assertThat(forkCodeGetsReadOnlyAccess(ciWorkflow()))
+                .as("permissions와 secrets")
+                .isTrue();
+    }
+
+    @Test
+    void 권한을_넓히거나_secrets를_참조하면_통과하지_못한다() {
+        String template = """
+                permissions: %s
+                jobs:
+                  backend-test:
+                    %s
+                """;
+        String readOnly = "{contents: read}";
+        String runner = "runs-on: ubuntu-latest";
+
+        assertThat(forkCodeGetsReadOnlyAccess(template.formatted(readOnly, runner)))
+                .isTrue();
+        for (String permissions : List.of("write-all", "{contents: write}", "{contents: read, packages: write}")) {
+            assertThat(forkCodeGetsReadOnlyAccess(template.formatted(permissions, runner)))
+                    .as(permissions)
+                    .isFalse();
+        }
+        for (String jobKey : List.of(
+                "permissions: {contents: write}",
+                "env: {TOKEN: '${{ secrets.TOKEN }}'}",
+                "env: {TOKEN: \"${{ SECRETS['TOKEN'] }}\"}",
+                "env: {ALL: '${{ toJSON(secrets) }}'}")) {
+            assertThat(forkCodeGetsReadOnlyAccess(template.formatted(readOnly, jobKey)))
+                    .as(jobKey)
+                    .isFalse();
+        }
     }
 
     @Test
