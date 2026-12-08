@@ -1,5 +1,6 @@
 package com.nsu.capstone.profileimage;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,15 @@ class ProfileImageTable {
                 .param("userId", userId)
                 .query(String.class)
                 .optional();
+    }
+
+    /** 객체를 지웠다고 적는다. 늦게 도착한 업로드가 되살렸을 수 있어 유예 시간 뒤에 한 번 더 지운다. */
+    void markDeleted(String objectKey, Duration grace) {
+        jdbc.sql("UPDATE profile_image_deletions SET deleted_at = now(),"
+                        + " due_at = now() + make_interval(secs => :graceSeconds) WHERE object_key = :objectKey")
+                .param("graceSeconds", grace.toSeconds())
+                .param("objectKey", objectKey)
+                .update();
     }
 
     /** 객체를 바로 지울 대상으로 대기열에 넣는다. */

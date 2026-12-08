@@ -3,6 +3,8 @@ package com.nsu.capstone.profileimage;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -22,16 +24,29 @@ class ProfileImageWriter {
 
     private final ProfileImageTable table;
     private final TransactionTemplate transaction;
+    private final ProfileImageStore store;
+    private final ProfileImageProperties properties;
 
     /** 계정 상태는 보지 않는다. 이미지가 없어도 성공이다. */
     void remove(UUID userId) {
+        Optional<String> removed;
         try {
-            transaction.executeWithoutResult(status -> {
+            removed = transaction.execute(status -> {
                 table.limitLockWait();
-                table.remove(userId).ifPresent(table::enqueueDeletion);
+                Optional<String> objectKey = table.remove(userId);
+                objectKey.ifPresent(table::enqueueDeletion);
+                return objectKey;
             });
         } catch (DataAccessException exception) {
             throw busyIfLocked(exception, userId);
+        }
+        removed.ifPresent(this::deleteNow);
+    }
+
+    /** 커밋 뒤 바로 지워 본다. 실패해도 응답은 바꾸지 않는다. 키가 대기열에 남아 있다. */
+    private void deleteNow(String objectKey) {
+        if (store.deleteAll(List.of(objectKey)).contains(objectKey)) {
+            table.markDeleted(objectKey, properties.intentGrace());
         }
     }
 
