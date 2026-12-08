@@ -19,9 +19,8 @@ import org.junit.jupiter.api.Test;
  */
 class PortCheckedContainersUsageTest {
 
-    private static final Map<String, String> EXCEPTIONS = Map.of(
-            "SignupLimitAdminIntegrationTest.java", "격리 Redis는 컨테이너 안에서 redis-cli만 실행해 호스트 포트를 쓰지 않는다",
-            "RedisFixture.java", "열린 PR과 겹치는 파일이라 별도 커밋에서 바꾼다");
+    private static final Map<String, String> EXCEPTIONS =
+            Map.of("SignupLimitAdminIntegrationTest.java", "격리 Redis는 컨테이너 안에서 redis-cli만 실행해 호스트 포트를 쓰지 않는다");
 
     private static final Pattern POSTGRES = Pattern.compile("new\\s+(?:[\\w.]+\\.)?PostgreSQLContainer\\b");
 
