@@ -19,8 +19,10 @@ class ProfileImageApiDocsIntegrationTest extends ProfileImageIntegrationTestBase
                 .path("components")
                 .path("schemas");
 
-        for (String response :
-                new String[] {"ProfileImageResponse", "EventPartnerProfileResponse", "ArtistProfileResponse"}) {
+        // Artist는 추천 응답의 artist 객체다(02 §2.1)
+        for (String response : new String[] {
+            "ProfileImageResponse", "EventPartnerProfileResponse", "ArtistProfileResponse", "Artist"
+        }) {
             JsonNode field = schemas.path(response).path("properties").path("profileImageUrl");
 
             assertThat(field.path("type").toString()).as(response).contains("\"string\"", "\"null\"");

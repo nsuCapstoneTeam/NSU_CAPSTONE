@@ -3,6 +3,7 @@ package com.nsu.capstone.recommendation.result;
 import com.nsu.capstone.profileimage.ProfileImageUrl;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.trust.profile.domain.TrustProfile;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -37,7 +38,7 @@ record RecommendationResponse(
 
     record Music(String title) {}
 
-    record Artist(String name, ProfileImageUrl profileImageUrl) {}
+    record Artist(String name, @Schema(types = {"string", "null"}) ProfileImageUrl profileImageUrl) {}
 
     record Matching(long musicSimilarity, Map<String, Object> details, List<RecommendationView.Reason> reasons) {}
 
