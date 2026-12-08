@@ -431,7 +431,7 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/events                        | 400=VALIDATION_ERROR
         get    | /api/v1/events/region-counts          | 400=VALIDATION_ERROR
         get    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;404=EVENT_NOT_FOUND
-        put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED;429=TOO_MANY_REQUESTS
+        put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,EVENT_CHANGED;429=TOO_MANY_REQUESTS
         put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED;429=TOO_MANY_REQUESTS
         delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS
         get    | /api/v1/me/events                     | 400=VALIDATION_ERROR;403=ACCESS_DENIED
