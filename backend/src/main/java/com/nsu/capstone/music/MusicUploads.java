@@ -66,10 +66,8 @@ class MusicUploads {
     private MusicView receive(UUID artistId, FormParts parts) {
         UploadForm form = UploadForm.parse(parts.read(), rules);
         Measured measured = measure(form);
-        Deadline deadline = Deadline.in(writeWait);
-        try (MusicRequestSlots.Slot _ = slots.writePermit(deadline, ErrorCode.MUSIC_UPLOAD_UNAVAILABLE)) {
-            return store(artistId, form, measured, deadline);
-        }
+        // 쓰기와 재판정이 마감 하나를 나눠 쓴다
+        return store(artistId, form, measured, Deadline.in(writeWait));
     }
 
     private MusicView store(UUID artistId, UploadForm form, Measured measured, Deadline deadline) {

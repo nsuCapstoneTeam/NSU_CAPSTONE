@@ -22,13 +22,15 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** 곡을 바꾸는 트랜잭션. S3와 DB의 순서 규칙은 여기에만 있다(ADR music_upload/04 §5·§6). */
+/** 곡을 바꾸는 트랜잭션. 쓰기 허가·DB·S3의 순서 규칙은 여기에만 있다(ADR music_upload/04 §5·§6, 07). */
 @Slf4j
 @RequiredArgsConstructor
 class MusicTransactions {
 
     /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    private final MusicRequestSlots slots;
 
     private final PlatformTransactionManager transactionManager;
 
@@ -40,22 +42,45 @@ class MusicTransactions {
 
     private final Duration transactionTimeout;
 
-    /** 바깥 트랜잭션 안이면 IllegalStateException이다. {@link #write} 전에 무언가를 기다리는 호출자는 기다리기 전에 부른다. */
-    static void requireNoOuterTransaction() {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
-            throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
+    /**
+     * 쓰기 허가를 잡고 트랜잭션 하나에서 {@code body}를 돌린다.
+     *
+     * <ul>
+     *   <li>바깥 트랜잭션 안에서 부르면 기다리지 않고 IllegalStateException이다.
+     *   <li>허가 대기와 잠금 대기는 {@code deadline} 하나를 나눠 쓴다. 넘으면 BusinessException({@code busy})다. DB 연결 대기는 마감
+     *       밖이다(Hikari connectionTimeout).
+     *   <li>커밋하면 허가를 놓고 {@link Scope#deleteAfterCommit}에 넣은 키를 지운 뒤 본문 결과를 돌려준다. 삭제 실패는 WARN만 남기고 결과를
+     *       바꾸지 않는다.
+     *   <li>본문이나 커밋이 실패하면 롤백하고, 허가를 놓고, 올린 객체를 지운 뒤 원래 예외를 던진다({@code 55P03}이면 {@code busy}). 커밋
+     *       결과를 모르면 허가만 놓고 객체를 남긴 채 500이다.
+     * </ul>
+     */
+    <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
+        // 기다리기 전에 호출자 버그를 드러낸다
+        requireNoOuterTransaction();
+        Scope scope = new Scope(deadline, busy);
+        try {
+            try (MusicRequestSlots.Slot _ = slots.writePermit(deadline, busy)) {
+                try {
+                    TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
+                    return finish(status, scope, body);
+                } finally {
+                    // 허가를 놓기 전에 잠금 증표를 무효로 한다
+                    scope.expireLocks();
+                }
+            }
+        } finally {
+            // 느린 삭제가 다른 곡 쓰기를 막지 않게 연결과 허가를 놓은 뒤에 지운다
+            if (scope.keysToDelete != null) {
+                deleteObjects(scope.keysToDelete);
+            }
         }
     }
 
-    <T> T write(Deadline deadline, ErrorCode busy, Function<Scope, T> body) {
-        requireNoOuterTransaction();
-        TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
-        Scope scope = new Scope(deadline, busy);
-        try {
-            return finish(status, scope, body);
-        } finally {
-            scope.expireLocks();
+    private static void requireNoOuterTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            // 바깥 트랜잭션에 참여하면 커밋 시점을 알 수 없어 객체를 지울지 정할 수 없다
+            throw new IllegalStateException("곡 쓰기는 다른 트랜잭션 안에서 시작할 수 없다");
         }
     }
 
@@ -63,15 +88,16 @@ class MusicTransactions {
         T result;
         try {
             limitLifetime();
+            // 잠금 메서드보다 앞선 문장도 마감 안에서 끝나게 한다(ADR music_upload/07 D2)
+            scope.limitLockWait();
             result = body.apply(scope);
         } catch (RuntimeException | Error e) {
             // COMMIT을 보낸 적이 없으니 롤백이 확실하다. 롤백이 실패해도 올린 객체는 지우고 처음 실패를 던진다
+            scope.keysToDelete = scope.created;
             try {
                 transactionManager.rollback(status);
             } catch (RuntimeException rollbackFailure) {
                 e.addSuppressed(rollbackFailure);
-            } finally {
-                deleteObjects(scope.created);
             }
             if (isLockTimeout(e)) {
                 throw new BusinessException(scope.busy);
@@ -82,14 +108,14 @@ class MusicTransactions {
             transactionManager.commit(status);
         } catch (RuntimeException e) {
             if (CommitOutcome.ofFailedCommit(e) == CommitOutcome.ROLLED_BACK) {
-                deleteObjects(scope.created);
+                scope.keysToDelete = scope.created;
                 throw e;
             }
             // 커밋됐을 수 있으면 지우지 않는다. 남은 객체는 정리 작업이 유예 뒤에 지운다
             log.error("곡 쓰기의 커밋 결과를 알 수 없어 올린 객체를 남긴다", e);
             throw new BusinessException(ErrorCode.INTERNAL_SERVER_ERROR);
         }
-        deleteObjects(scope.deleteAfterCommit);
+        scope.keysToDelete = scope.deleteAfterCommit;
         return result;
     }
 
@@ -157,6 +183,9 @@ class MusicTransactions {
         private final List<ObjectKey> deleteAfterCommit = new ArrayList<>();
 
         private final List<LockedMusicArtist> locks = new ArrayList<>();
+
+        /** 트랜잭션 결과가 지우기로 정한 객체. 정하지 않았으면(커밋 결과 불명, 시작 전 실패) null이다. */
+        private List<ObjectKey> keysToDelete;
 
         /** 아티스트가 자기 곡을 바꿀 때 쓴다. ACTIVE가 아니면 ACCESS_DENIED다. */
         LockedMusicArtist lockArtist(UUID artistId) {

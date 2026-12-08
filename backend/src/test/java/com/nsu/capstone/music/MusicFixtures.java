@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,6 +11,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import javax.sql.DataSource;
@@ -64,6 +67,42 @@ final class MusicFixtures {
                 < count) {
             assertThat(System.nanoTime()).isLessThan(deadline);
             Thread.sleep(20);
+        }
+    }
+
+    /** 이 문장이 다른 연결의 잠금을 기다리는 상태가 될 때까지 5초 안에서 기다린다. 안 되면 테스트를 실패시킨다. */
+    static void awaitLockWaiter(JdbcTemplate jdbc, String queryPart) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (System.nanoTime() < deadline) {
+            Integer waiting = jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Integer.class,
+                    "%" + queryPart + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryPart);
+    }
+
+    /** 쓰기 허가를 count개 모두 잡는다. 중간에 못 잡으면 이미 잡은 것을 모두 돌려주고 원래 예외를 다시 던진다. */
+    static List<MusicRequestSlots.Slot> takeAllWritePermits(MusicRequestSlots slots, int count) {
+        List<MusicRequestSlots.Slot> held = new ArrayList<>();
+        try {
+            for (int number = 0; number < count; number++) {
+                held.add(slots.writePermit(Deadline.in(Duration.ofSeconds(1)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE));
+            }
+            return held;
+        } catch (RuntimeException failure) {
+            for (MusicRequestSlots.Slot slot : held) {
+                try {
+                    slot.close();
+                } catch (RuntimeException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw failure;
         }
     }
 

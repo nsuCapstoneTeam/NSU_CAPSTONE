@@ -158,14 +158,14 @@ NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`
 **대기 상한은 요청마다 마감 시각 하나다.**
 
 - 쓰기 허가를 기다리기 시작할 때 마감 시각(지금 + 3초, 설정값)을 정한다.
-- 잠금 문장마다 바로 앞에서 `set_config('lock_timeout', <남은 ms>, true)`를 건다. PostgreSQL의 `lock_timeout`은 잠금 시도마다 따로 적용되므로, 시도마다 남은 시간만 준다.
+- `write`는 본문을 시작하기 전에 한 번 걸고(잠금 메서드 앞 문장도 상한 안에 둔다, ADR 07), 잠금 문장마다 바로 앞에서 `set_config('lock_timeout', <남은 ms>, true)`를 건다. PostgreSQL의 `lock_timeout`은 잠금 시도마다 따로 적용되므로, 시도마다 남은 시간만 준다. 마감은 허가 대기와 잠금 시도 하나하나를 묶고, 트랜잭션 전체 시간은 묶지 않는다. 잠금 뒤 문장은 잠금 시도마다 마지막으로 건 값까지 기다리고, 한 문장의 누적 대기는 `statement_timeout`이 묶는다(ADR 07 §5 보장 범위).
 - 남은 시간이 0 이하이거나 `55P03`(lock_not_available)이 나면 곡을 저장하지 않고 `503`이다. 업로드는 `MUSIC_UPLOAD_UNAVAILABLE`, 등록 정보 제출은 `COPYRIGHT_REGISTRATION_BUSY`다. `Retry-After`는 붙이지 않는다(04 §2.3과 같다).
 - **DB 연결을 빌리는 대기는 이 마감 시각 밖이다.** 쓰기 허가는 Hikari 연결을 예약하지 않는다. 쓰기 허가 수가 최대 연결 수보다 작으므로(아래) 곡 쓰기끼리는 연결을 다 쓰지 않지만, 다른 API가 풀을 다 잡으면 허가를 받은 요청도 연결을 기다린다. 그 상한은 Hikari `connectionTimeout`(전역, 지금 기본 30초)이다. Hikari는 호출마다 대기 시간을 줄 수 없고, 곡 쓰기 전용 풀을 따로 두면 다른 모듈의 저장소(`ArtistWriteAccess` 등)를 같은 트랜잭션에서 쓸 수 없어 전역 값을 따른다. 대신 다음을 지킨다.
   - **연결 대기 시간 초과는 유스케이스 안 어디서 나든 경로별 `503`이다(2026-12-02 설계 리뷰 2차 반영, 일반화).** 1차 수정은 트랜잭션 시작(`CannotCreateTransactionException`)만 바꿨고, 2차 리뷰가 쓰기 허가 전 계정 상태 읽기(`CannotGetJdbcConnectionException`)가 `500`으로 남는 경로를 찾았다. Spring이 감싸는 타입은 호출 위치마다 다르므로 열거하지 않는다. 두 유스케이스(`MusicUploads`, `CopyrightRegistrations`)의 입구가 유스케이스 전체를 한 번 감싸고, 원인 사슬에 `SQLTransientConnectionException`(Hikari 연결 대기 초과)이 있으면 경로별 `503`으로 바꾼다. 파싱 자리와 쓰기 허가는 `finally`로 놓는다.
   - 그래서 컨트롤러는 유스케이스 하나만 부르고, 유스케이스 밖에서 DB를 읽지 않는다. 유스케이스 밖(보안 필터 등)의 연결 대기 초과는 다른 API와 같이 전역 처리기를 따른다. 이 경로만의 문제가 아니어서 이 PR의 경계로 둔다.
-  - 연결을 받은 직후 마감 시각이 지났으면 잠금을 걸거나 S3에 올리지 않고 `503`이다.
+  - 연결을 받은 직후 마감 시각이 지났으면 본문을 시작하지 않고 `503`이다.
   - 최악의 경우 한 요청이 파싱 자리와 쓰기 허가를 "3초 + `connectionTimeout`" 동안 잡는다. 풀이 다 찬 것은 이미 서버 전체의 장애이고, 그동안 다른 곡 요청은 자리 대기 3초 뒤 `503`으로 빨리 끝난다. 전역 `connectionTimeout`을 줄이는 것은 모든 API의 동작을 바꾸므로 이 PR에서 하지 않는다.
-- 잠금 밖 쓰기와 경합해 `23505`(`uk_music_artist_upload_sha256`)가 나면 RolledBack이다(§6). 새 트랜잭션에서 한 번 더 판정하고, 이 재판정도 남은 시간만 쓴다. 같은 잠금을 쓰는 한 이 경로는 생기지 않지만, 인덱스가 최종 방어선이다.
+- 잠금 밖 쓰기와 경합해 `23505`(`uk_music_artist_upload_sha256`)가 나면 RolledBack이다(§6). 새 `write`에서 한 번 더 판정한다. 재판정은 쓰기 허가를 다시 받고, 허가 대기와 잠금 대기 모두 남은 시간만 쓴다. 같은 잠금을 쓰는 한 이 경로는 생기지 않지만, 인덱스가 최종 방어선이다.
 
 **트랜잭션 수명은 DB가 강제한다(ADR 00).** 상한은 2분(설정값, `music.transaction-timeout`)이다.
 
@@ -178,14 +178,15 @@ NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`
 | 자리 | 언제 잡고 놓나 | 무엇을 묶나 | 기본값 |
 |---|---|---|---|
 | 파싱 자리 | 첫 파트를 읽기 직전에 잡고, 받은 파트의 임시 파일을 지운 뒤 놓는다 | Tomcat 임시 파일 합계 ≤ 자리 수 × 36MiB | 8 (288MiB) |
-| 쓰기 허가 | 트랜잭션 직전에 잡고, 트랜잭션과 커밋 뒤 객체 삭제(§6)가 끝나면 놓는다 | 곡 쓰기가 동시에 잡는 DB 연결 수 | 4 |
+| 쓰기 허가 | `MusicTransactions.write`가 트랜잭션 직전에 잡고, 커밋·롤백이 끝나면 객체 삭제(§6) 전에 놓는다 | 곡 쓰기가 동시에 잡는 DB 연결 수 | 4 |
 
 - 업로드와 등록 정보 제출이 같은 자리를 쓴다.
-- 쓰기 허가는 `MusicTransactions.write`가 돌아올 때 놓는다. `write`는 커밋 뒤 삭제할 객체(§6)를 지운 다음 돌아오므로, 그 S3 호출(상한 `music.storage.api-call-timeout`) 동안은 DB 연결을 놓았어도 허가를 잡고 있다. 커밋 직후 허가를 놓는 구조 변경은 업로드 경로와 함께 따로 다룬다(2026-12-03 NSU-205 PR 리뷰에서 확인).
+- 쓰기 허가는 `MusicTransactions.write`가 잡고 놓는다. 커밋·롤백이 끝나 DB 연결을 돌려준 뒤 놓고, 그다음에 §6의 객체를 지운다. 그래서 S3 삭제(상한 `music.storage.api-call-timeout`) 동안 다른 곡 쓰기가 허가를 받는다. 호출자는 허가를 다루지 않는다(ADR 07, NSU-209).
 - 파싱 자리는 임시 파일을 지운 뒤 놓는다(2026-12-03, PR 전 Codex 리뷰 지적 반영). 성공·실패와 상관없이, 자리를 놓기 직전에 받은 파트마다 `Part.delete()`를 부른다. Spring의 `cleanupMultipart`는 응답 처리 뒤 `DispatcherServlet`에서 돌기 때문에, 그것을 기다리면 자리를 놓은 뒤에도 임시 파일이 남는다. 그사이 다음 요청이 파싱을 시작하면 "자리 수 × 36MiB" 상한을 넘는다. 두 번 지워도 해가 없어 Spring의 정리는 그대로 둔다. 파싱이 중간에 실패하면 Tomcat이 그때까지 만든 임시 파일을 지운다(`FileUploadBase.parseRequest`). 이 전제도 테스트로 확인한다.
 - 파싱 자리는 본문을 읽기 전에 따로 최대 3초(설정값) 기다린다. 쓰기 허가는 위 마감 시각을 쓴다. 그래서 허가 대기, 잠금 대기, 재판정을 합쳐 요청마다 3초다. 넘으면 위와 같은 `503`이다. DB 연결 대기는 위 "DB 연결을 빌리는 대기"를 따른다.
 - `music.storage.enabled=true`일 때 쓰기 허가 수가 1 이상이고 Hikari 최대 연결 수보다 작지 않으면 설정 오류로 서버 시작을 막는다. 곡 쓰기가 연결을 다 잡아 다른 API가 멈추지 않게 하기 위해서다.
   - 저장소가 꺼져 있으면 이 검사를 하지 않는다(2026-12-03, 구현 세션 질문에 답함). 그때 업로드는 저장소 확인에서 `503`으로 끝나고, 등록 정보 제출은 등록부가 `NONE`일 수밖에 없어(§9 시작 검사) `503`으로 끝난다. 그래서 쓰기 허가까지 가는 요청이 없다. 연결 풀을 작게 띄우는 다른 모듈의 테스트가 곡 설정을 몰라도 된다. 쓰기 허가를 쓰는 설정(저장소 켬)은 모두 이 검사를 받는다.
+- `music.write-wait`가 1ms 이상 5초(db_timeouts/00 잠금 대기 최댓값) 이하가 아니면 서버 시작을 막는다(ADR 07 D5). 이 검사는 저장소 설정과 관계없이 한다.
 - 앱은 파일을 따로 복사하지 않는다. SHA-256 계산, 형식 판별, 길이 측정, S3 전송 모두 Tomcat이 쓴 파트 파일을 다시 열어 읽는다. 복사본을 두면 디스크 사용이 두 배가 되고, 복사 중 실패한 파일을 지우는 일이 생긴다.
 
 **등록 정보 제출**: 외부 조회는 트랜잭션 앞에서 한다. 외부 응답을 기다리는 동안 DB 연결과 잠금을 잡지 않기 위해서다(04 §3.2). 트랜잭션 안에서는 잠금 → 검사 4·7·9를 다시 읽음(조회하는 동안 바뀌었을 수 있다) → 등록증 put → 등록 칸 UPDATE → 이전 등록증 키를 `deleteAfterCommit`에 넣는다.
@@ -196,15 +197,15 @@ NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`
 
 ## 6. 커밋 결과와 S3 객체
 
-`MusicTransactions.write(Function<Scope, T>)`가 S3와 DB 순서 규칙을 가진 유일한 곳이다. `@Transactional`·`TransactionTemplate`을 쓰지 않고 `PlatformTransactionManager`를 직접 부른다. 두 방식은 커밋 전 실패와 커밋 실패를 같은 예외로 섞기 때문이다.
+`MusicTransactions.write(Deadline, ErrorCode, Function<Scope, T>)`가 쓰기 허가·DB·S3 순서 규칙을 가진 유일한 곳이다. `@Transactional`·`TransactionTemplate`을 쓰지 않고 `PlatformTransactionManager`를 직접 부른다. 두 방식은 커밋 전 실패와 커밋 실패를 같은 예외로 섞기 때문이다.
 
 | 상황 | 분류 | S3 |
 |---|---|---|
-| `getTransaction` 뒤 `set_config`나 body가 던짐(COMMIT을 보낸 적 없음) | RolledBack | 기록한 키를 지운다. 롤백·연결 반환과 같은 try 안에서 한다 |
+| `getTransaction` 뒤 `set_config`나 body가 던짐(COMMIT을 보낸 적 없음) | RolledBack | 기록한 키를 지운다. 롤백이 실패해도 지운다. 연결과 쓰기 허가를 놓은 뒤 지운다(ADR 07) |
 | `commit()`이 `UnexpectedRollbackException`을 던짐 | RolledBack | 지운다 |
 | `commit()` 예외의 원인에 서버 응답이 있는 `PSQLException`(`getServerErrorMessage() != null`)이 있고 SQLState가 `23xxx`·`40001`·`40P01` | RolledBack | 지운다 |
 | 그 밖 전부(`08xxx`, `25P04`, `40003`, `57P0x`, 서버 응답 없는 예외, `SQLException` 없음) | Unknown | 남긴다. ERROR 한 줄(메시지 없음)과 `500`. NSU-103 정리 작업이 유예 뒤 지운다 |
-| 커밋 성공 | Committed | `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN, 정리 작업이 지운다 |
+| 커밋 성공 | Committed | 쓰기 허가를 놓은 뒤 `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN, 정리 작업이 지운다 |
 
 - **지우는 방법**: 지울 키(최대 6개)를 `DeleteObjects` 한 번으로 지운다(`apiCallTimeout` 15초 한 번). 키마다 `DeleteObject`를 차례로 부르면 마지막 PUT이 실패한 업로드의 정리에만 6 × 15초가 더 걸려, 트랜잭션 수명과 합쳐 nginx 150초를 넘고 앱 응답 전에 `504`가 난다(§5 응답 시간 상한). 응답의 키별 실패(`Errors`)와 호출 자체의 실패는 키마다 WARN을 남기고 정리 작업에 맡긴다(지금과 같은 처리). 권한은 `s3:DeleteObject` 그대로다. 버전 관리를 켜지 않은 버킷이라 `versionId` 없이 지운다.
 
@@ -368,7 +369,7 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 - **시연 시드 곡의 권리 근거는 `DEMO_SEED`다(2026-12-02, design-nsu-129 질문에 답함).** 대조할 아티스트 B의 곡은 AI로 만든 시연용 음원이다. 일반 업로드로 올리면 누군가 "직접 작사·작곡·편곡"과 이용 동의를 대신 체크해야 하는데, 사실과 다르고 사용자 인계("일반 업로드의 자작곡 확인을 대신 체크하지 않는다")에 어긋난다. 그래서 시드가 곡을 직접 만든다. A의 시연 업로드는 2026-12-02 사용자 결정으로 예외다(NSU-129 대본). 즉시 추천의 배포 기준(`docs/runbook/demo_deployment.md` §4)을 채우는 추천 곡을 AI로 만든 음원으로 올리는 시연 업로드도 2026-12-03 사용자 결정으로 예외다. 두 예외 모두 시연 서버에만 해당하고 일반 업로드 경로(이 ADR의 검사)를 거친다. 실제 서비스의 업로드 규칙은 그대로다.
   - `music.rights_basis`에 `DEMO_SEED`를 더한다. `DEMO_SEED`면 신고 4개와 동의 버전·동의 시각 여섯 칸이 모두 `NULL`이고, 다른 근거면 여섯 칸이 모두 있어야 한다(CHECK 하나). 아무도 하지 않은 신고·동의가 DB에 남지 않는다.
   - `DEMO_SEED` 곡은 seed 소스 세트(`backend/src/seed`, 시드 jar에만 있고 서버 jar에는 없다)의 `music` 패키지 시드 클래스만 만든다. 업로드 경로의 `UploadPolicy`는 `DECLARED`만 만든다(`Create`의 근거는 상수). 서버 jar에 그 시드 클래스가 없음은 기존 `ServerJarContentsTest`에 한 줄 더해 확인한다. 시드는 업로드와 같은 S3 키 규칙(`ObjectKey.aiSample`), SHA-256, `audio_revision = 1`을 쓰고, 등록 칸 5개는 모두 비운다. 실행 조건은 identity 시드와 같다(DEMO 환경, NSU-129).
-  - 시드 곡 클래스는 NSU-89가 실행 진입점까지 만든다(2026-12-03, 구현 세션 질문에 답함). `com.nsu.capstone.music.DemoMusicSeed`의 `main`이 표준입력 세 줄(아티스트 이메일, 곡 제목, MP3 파일 경로)만 읽는다. 환경 변수와 명령행 인수로는 값을 받지 않는다(`IdentitySeed`와 같은 이유). HTTP 포트를 열지 않고(`server.port=-1`), Flyway와 예약 작업을 끈다. 실행은 같은 시드 jar에서 `java -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <seed.jar> org.springframework.boot.loader.launch.PropertiesLauncher`이고 `build.gradle`은 바꾸지 않는다. MP3는 업로드와 같은 측정기와 길이 규칙으로 검사하고, 아티스트당 곡 상한도 같다. 같은 아티스트의 살아 있는 곡에 같은 파일(SHA-256)이 있으면 새로 만들지 않고 실패한다. 성공하면(종료 코드 0) 표준출력에 `musicId=<UUID>` 한 줄을 로거가 아닌 표준출력으로 찍는다. 시연 대본이 B의 곡 ID를 받아야 하는데 내 곡 목록 API가 아직 없고, 콘솔 로그는 JSON(logstash)이라 `grep '^musicId='`로 그 줄만 골라낼 수 있게 하기 위해서다(2026-12-03, design-nsu-129 요청). 시드는 계정을 만들지 않는다. 이메일로 이미 있는 ARTIST 계정을 찾는다. B 계정과 Mock 본인확인은 NSU-129가 계정 시드와 `IdentitySeed`로 먼저 만든다. 시드 jar를 실제로 실행하는 테스트로 확인한다(출력 줄의 `musicId`가 만든 행과 같음 포함). NSU-129는 입력값을 준비해 이 명령을 실행한다. 진입점 없이 곡을 만드는 메서드만 두는 안은 실행 경로가 검증되지 않고 NSU-129가 시드 코드를 다시 고쳐야 해서 쓰지 않는다.
+  - 시드 곡 클래스는 NSU-89가 실행 진입점까지 만든다(2026-12-03, 구현 세션 질문에 답함). `com.nsu.capstone.music.DemoMusicSeed`의 `main`이 표준입력 세 줄(아티스트 이메일, 곡 제목, MP3 파일 경로)만 읽는다. 환경 변수와 명령행 인수로는 값을 받지 않는다(`IdentitySeed`와 같은 이유). HTTP 포트를 열지 않고(`server.port=-1`), Flyway와 예약 작업을 끈다. 실행은 같은 시드 jar에서 `java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <seed.jar> org.springframework.boot.loader.launch.PropertiesLauncher`이고(인코딩 옵션 세 개의 이유는 ADR `demo_environment/03`) `build.gradle`은 바꾸지 않는다. MP3는 업로드와 같은 측정기와 길이 규칙으로 검사하고, 아티스트당 곡 상한도 같다. 같은 아티스트의 살아 있는 곡에 같은 파일(SHA-256)이 있으면 새로 만들지 않고 실패한다. 성공하면(종료 코드 0) 표준출력에 `musicId=<UUID>` 한 줄을 로거가 아닌 표준출력으로 찍는다. 시연 대본이 B의 곡 ID를 받아야 하는데 내 곡 목록 API가 아직 없고, 콘솔 로그는 JSON(logstash)이라 `grep '^musicId='`로 그 줄만 골라낼 수 있게 하기 위해서다(2026-12-03, design-nsu-129 요청). 시드는 계정을 만들지 않는다. 이메일로 이미 있는 ARTIST 계정을 찾는다. B 계정과 Mock 본인확인은 NSU-129가 계정 시드와 `IdentitySeed`로 먼저 만든다. 시드 jar를 실제로 실행하는 테스트로 확인한다(출력 줄의 `musicId`가 만든 행과 같음 포함). NSU-129는 입력값을 준비해 이 명령을 실행한다. 진입점 없이 곡을 만드는 메서드만 두는 안은 실행 경로가 검증되지 않고 NSU-129가 시드 코드를 다시 고쳐야 해서 쓰지 않는다.
   - 응답 `rights.basis`에 `DEMO_SEED`가 나오고, 그 곡의 신고 4개(`isCover` 등)는 `null`이다(04 §1.1).
   - 추천 후보에서 뺀다. NSU-48 `EligibilityFilter.hasAcceptedRightsBasis`의 `switch`(default 없음)에 `DEMO_SEED -> false`를 더한다. 시연 순서에 B 곡의 추천이 없고, 권리를 확인하지 않은 곡을 행사에 추천하지 않기 위해서다. Trust Profile `COPYRIGHT`의 곡 조건은 근거를 보지 않으므로 B는 대조 뒤 `COPYRIGHT`·`DEMO`를 받는다.
   - 등록 정보 제출(PUT)은 근거를 보지 않는다. `DEMO_SEED` 곡도 검사 4·7·9를 그대로 탄다.

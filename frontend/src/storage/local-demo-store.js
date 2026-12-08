@@ -9,6 +9,7 @@ const DEMO_KEYS = new Set([
   'hm-mvp-events-v1',
   'hm-mvp-saved-v1',
   'hm-mvp-session-v1',
+  'hm-mvp-ai-recommendation-v1', // AI 추천 켜기 상태 (NSU-215, ai-recommendation-api.js)
 ]);
 
 // 허용 목록에 없는 키로 읽고 쓰려 하면 바로 오류를 냅니다.

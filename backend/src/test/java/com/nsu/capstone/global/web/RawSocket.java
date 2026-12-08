@@ -138,7 +138,7 @@ final class RawSocket {
         return buffer.toByteArray();
     }
 
-    private static List<Response> parse(byte[] raw) {
+    static List<Response> parse(byte[] raw) {
         List<Response> responses = new ArrayList<>();
         int position = 0;
         while (position < raw.length) {
