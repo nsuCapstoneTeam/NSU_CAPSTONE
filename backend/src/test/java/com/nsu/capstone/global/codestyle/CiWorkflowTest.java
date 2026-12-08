@@ -21,7 +21,8 @@ class CiWorkflowTest {
     private static final String COMMAND = "./gradlew test --tests 'com.nsu.capstone.global.logging.*'";
 
     private static final String LINT_TEST_COMMAND = "./gradlew test --tests 'com.nsu.capstone.global.codestyle.*'"
-            + " --tests 'com.nsu.capstone.global.config.DatabaseTimeoutOrderTest'";
+            + " --tests 'com.nsu.capstone.global.config.DatabaseTimeoutOrderTest'"
+            + " --tests 'com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest'";
 
     /** 별도 JVM 테스트가 끝나지 않는 자식을 만나도 job이 기본 제한(6시간) 근처까지 붙잡히지 않는 상한(분) */
     private static final int MAX_TIMEOUT_MINUTES = 30;

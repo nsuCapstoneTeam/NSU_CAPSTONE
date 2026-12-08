@@ -141,6 +141,11 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays }) {
         }
       }
     },
+    // 상세 (NSU-197): 등록자가 아니어도 볼 수 있는 행사면 200. 볼 수 없는 비공개 행사는 없는 행사와 같은 404 (행사 API §4)
+    // 주소로 받은 ID일 수 있어 경로 문자만 감싸고 형식은 서버가 판정한다 (400 INVALID_EVENT_ID)
+    async get(id) {
+      return fromResponse(await request('GET', `/api/v1/events/${encodeURIComponent(id)}`));
+    },
     async update(id, event) {
       return fromResponse(await request('PUT', `/api/v1/events/${id}`, { body: toRequestBody(event) }));
     },
@@ -175,6 +180,9 @@ function createDemoApi({ store, now, newId }) {
     mode: 'demo',
     async list() {
       return read();
+    },
+    async get(id) {
+      return find(read(), id);
     },
     async create(event) {
       checkStart(event);

@@ -34,6 +34,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.security.CapturedLogs;
+import com.nsu.capstone.music.AudioUrls;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
@@ -84,6 +85,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -95,6 +97,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(02 §1~§5). 곡 표는 NSU-89 전이라 대역을 둔다. */
 @Import({StatementCountingConfiguration.class, RecommendationApiIntegrationTest.CommitProbeConfiguration.class})
+// 풀을 비우는 시험은 연결 대기가 재확인 한도보다 길어야 한도를 본다. 운영 값(1초)이면 한도가 없어도 통과한다.
+@TestPropertySource(properties = "spring.datasource.hikari.connection-timeout=30000")
 class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
@@ -130,6 +134,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
     @MockitoSpyBean
     private RecommendationViews views;
+
+    @MockitoSpyBean
+    private AudioUrls audioUrls;
 
     @MockitoSpyBean
     private TrustProfileQueryService trustProfiles;
@@ -230,6 +237,28 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.recommendations").isEmpty());
 
         assertThat(savedResults()).isEqualTo(1);
+    }
+
+    /** P2: 재생 스위치(music.playback.enabled)는 기본이 꺼짐이고, 응답은 그 서버 상태를 알려 준다(02 §2.0). */
+    @Test
+    void tellsThatPlaybackIsOffWhenTheServerSwitchIsOff() throws Exception {
+        String eventId = registeredId(validBody());
+        when(catalog.activeCandidates()).thenReturn(List.of());
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isPlaybackEnabled").value(false));
+    }
+
+    @Test
+    void tellsThatPlaybackIsOnWhenTheServerSwitchIsOn() throws Exception {
+        String eventId = registeredId(validBody());
+        when(catalog.activeCandidates()).thenReturn(List.of());
+        doReturn(true).when(audioUrls).isEnabled();
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isPlaybackEnabled").value(true));
     }
 
     @Test
@@ -935,7 +964,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             }
         }
 
-        // 재확인 한도 5초보다 길고, 연결 대기 상한(Hikari 기본 30초)보다 짧다.
+        // 재확인 한도 5초보다 길고, 이 클래스의 연결 대기 상한 30초보다 짧다.
         assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(20));
         assertThat(AI.requests()).hasSize(1);
         assertThat(savedResults()).isZero();

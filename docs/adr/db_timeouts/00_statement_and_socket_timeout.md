@@ -3,7 +3,7 @@
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-12-02** (NSU-155 설계 세션, 김동엽). Linear priority가 Medium이라 설계 후보 경쟁(architect)은 생략했다. 열린 축 "상한을 어디에 어떻게 거는가"는 아래 비교표로 정했고, 거는 곳은 지휘 세션이 (가) 연결 기본값으로 답했다(2026-12-02). 값(Rationale "값")은 (가) 문장 10초·응답 대기 30초, 마이그레이션 방식(Rationale "마이그레이션")은 (M1)로 사용자가 확정했다(2026-12-02 22:35, 지휘 세션 경유). 설계 리뷰(grill 20261202T113839Z-82956d98)는 확인 리뷰 approve로 끝났다
 - 관련: [00 공통 규칙 §8](../../api/00_conventions.md#8-에러-형식), [ADR-007](../ADR-007-spring-backend-global-exception-handling.md), [ADR event_management/03](../event_management/03_event_registration_idempotency_key.md), [ADR identity_verification/01](../identity_verification/01_identity_verification_attempt_and_record.md), [ADR artist_profile/00](../artist_profile/00_artist_profile_api.md), [ADR artist_schedule/00](../artist_schedule/00_artist_schedule_api.md), [ADR external_links/00](../external_links/00_external_account_links.md), [ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [ADR logging/00](../logging/00_structured_logs_and_request_id.md), [ADR artist_trust_architecture/10](../artist_trust_architecture/10_evidence_verification_records.md), [ADR authentication/01](../authentication/01_oauth_browser_binding.md)
-- 이슈: NSU-155(GitHub #234). 범위 밖: NSU-175(커넥션 풀 크기·연결 대기), 작업의 DB 연속 실패 때 중단(NSU-175로 넘긴다, Consequences)
+- 이슈: NSU-155(GitHub #234). 범위 밖: NSU-175(커넥션 풀 크기·연결 대기. 연결 대기 값은 뒤에 [db_timeouts/01](01_connection_wait_timeout.md)(NSU-224)이 정했다), 작업의 DB 연속 실패 때 중단(NSU-175로 넘긴다, Consequences)
 - 확인한 버전: Spring Boot 4.1.1, Spring Framework 7.0.9, HikariCP 7.0.2, pgjdbc 42.7.13, Flyway 12.4.0, Hibernate 7.4.5, PostgreSQL 18(테스트·로컬 이미지 `pgvector/pgvector:0.8.6-pg18`). 동작은 Context7 문서, 이 버전 jar의 바이트코드(`javap`), 로컬 PostgreSQL 18에서 직접 확인했다
 
 ## Decision
@@ -34,7 +34,7 @@
    | 아티스트 프로필 쓰기 | 잠금 3초 | `503 ARTIST_PROFILE_BUSY` | artist_profile/00 |
    | 아티스트 일정 쓰기 | 잠금 3초 | `503 ARTIST_SCHEDULE_BUSY` | artist_schedule/00 |
    | 공개 행사 댓글 쓰기·수정·삭제 | 잠금 3초(`SET LOCAL`) | `503 COMMENT_BUSY` | event_comments/00. 조회는 경로별 상한 없이 전역 10초·30초를 받는다 |
-   | 곡 업로드·저작권 등록 정보 제출 | 잠금은 요청 하나의 쓰기 마감(`music.write-wait`, 3초)에서 남은 시간(`set_config`). 트랜잭션 수명은 `transaction_timeout` 2분 | `503 MUSIC_UPLOAD_UNAVAILABLE`, `503 COPYRIGHT_REGISTRATION_BUSY` | music_upload/04 §5 |
+   | 곡 업로드·저작권 등록 정보 제출 | 잠금은 요청 하나의 쓰기 마감(`music.write-wait`, 3초)에서 남은 시간(`set_config`). 본문을 시작하기 전에도 한 번 걸어 잠금 전 문장에도 상한이 있다. 트랜잭션 수명은 `transaction_timeout` 2분 | 잠금 대기 마감: `503 MUSIC_UPLOAD_UNAVAILABLE`, `503 COPYRIGHT_REGISTRATION_BUSY`. 트랜잭션 수명: `500` | music_upload/04 §5·§6, music_upload/07 §5(D2) |
    | 마이그레이션 V6~V16 | 잠금 3초 | 앱 시작 실패 | 각 파일 머리말 |
    | 런북(운영자 psql, `docs/runbook` 전부) | 잠금 5초 | 운영자가 다시 실행 | artist_trust_architecture/10, external_links/00. NSU-80이 머지되면 운영자 키 런북(`admin_operator_keys.md`, 잠금 5초)이 더해진다 |
 
@@ -62,7 +62,7 @@
    - 공통 `TestcontainersConfiguration`의 Flyway는 지금처럼 별도 연결을 쓰되, 그 연결 정보에 위 URL 파라미터를 붙여 같은 상한을 준다(PR 리뷰 P1. 붙이지 않으면 `migrate()` 전 검사가 모든 통합 테스트의 시작을 막는다). 앱 풀은 공통 설정으로 옮기지 않는다. Flyway 12.4.0은 PostgreSQL 트랜잭션 잠금(기본값)에서 연결을 두 개 쓴다(`PostgreSQLDatabase.useSingleConnection()`이 `false`, `getMigrationConnection()`이 두 번째 연결을 연다). 공통 설정을 바꾸면 풀을 1개로 줄인 `ExternalAccountConnectTransactionIntegrationTest`가 시작하지 못한다(설계 리뷰 지적). 운영 풀(10개)에서는 시작 때 두 개를 잠깐 쓰므로 문제없다.
    - 로컬 bootRun(Docker Compose)은 Compose 연결 정보가 Flyway에 따로 연결을 준다(`JdbcAdaptingFlywayConnectionDetailsFactory`). `migrate()` 전 검사가 이 연결도 보므로, `backend/compose.yaml`의 postgres 서비스에 `org.springframework.boot.jdbc.parameters` 레이블로 같은 URL 파라미터를 붙인다. 로컬 마이그레이션도 상한을 받는다.
 
-5. **스케줄 작업도 같은 상한 아래에서 돈다.** 외부 계정 확인 작업은 아티스트마다 트랜잭션을 따로 열고, 실패한 아티스트를 확인 실패로 두고 다음 아티스트로 넘어간다(external_links/00). 이제 DB가 멈춰도 문장 하나는 10초, 응답 대기 하나는 30초로 묶인다. 이 둘은 문장별 상한이고 아티스트 한 명의 처리 기한이 아니다. 예: `deleteChannel()`은 한 트랜잭션에서 잠금, 계정 삭제, 감사 기록 저장을 따로 실행하므로 문장마다 10초 안에 끝나도 합은 10초를 넘을 수 있다. DB가 연속으로 실패할 때 작업을 멈추는 일은 이 누적 대기와 커넥션 대기를 함께 다뤄야 해 NSU-175로 넘긴다.
+5. **스케줄 작업도 같은 상한 아래에서 돈다.** 외부 계정 확인 작업은 아티스트마다 트랜잭션을 따로 열고, 실패한 아티스트를 확인 실패로 두고 다음 아티스트로 넘어간다(external_links/00). 이제 DB가 멈춰도 문장 하나는 10초, 응답 대기 하나는 30초로 묶인다. 이 둘은 문장별 상한이고 아티스트 한 명의 처리 기한이 아니다. 예: `deleteChannel()`은 한 트랜잭션에서 잠금, 계정 삭제, 감사 기록 저장을 따로 실행하므로 문장마다 10초 안에 끝나도 합은 10초를 넘을 수 있다. DB가 연속으로 실패할 때 작업을 멈추는 일은 이 누적 대기와 커넥션 대기를 함께 다뤄야 해 NSU-175로 넘긴다(커넥션 대기 값은 뒤에 [db_timeouts/01](01_connection_wait_timeout.md)이 1초로 정했다).
 
 6. **앱이 시작할 때 실제 연결의 값을 확인하고, 순서가 어긋나면 시작하지 않는다.** `global/config/DatabaseTimeoutValidation`이 맡는다. `RedisTimeoutValidation`과 같은 형태(`@Configuration(proxyBeanMethods = false)` + `InitializingBean`)라 웹 서버가 요청을 받기 전에 실패한다.
    - 풀에서 연결 하나를 빌려 `pg_settings`의 `statement_timeout`(ms 정수)과 `Connection.getNetworkTimeout()`(ms)을 읽는다.
@@ -82,7 +82,7 @@
 - PostgreSQL의 `statement_timeout`과 `lock_timeout` 기본값은 0(꺼짐)이다. 로컬 DB(`backend-postgres-1`)에서도 둘 다 `0`이었다.
 - `config/database.properties`에는 시간 상한도 `socketTimeout`도 없다. pgjdbc의 `socketTimeout` 기본값도 0(꺼짐)이다.
 - 그래서 상한이 있는 곳은 Decision 2 표의 경로뿐이다. 나머지 API(조회 등), 스케줄 작업, 운영 마이그레이션의 문장은 잠금을 쥔 트랜잭션이 끝날 때까지 기다린다. DB가 응답하지 않으면 끝없이 기다릴 수 있다(pgjdbc의 TCP keepalive도 기본 꺼짐이다).
-- 기다리는 동안 요청 스레드와 DB 연결(Hikari 기본 풀 10개)을 쥔다. 10개가 다 차면 다른 요청은 연결 대기(Hikari 기본 30초) 뒤 실패한다. 테이블 하나의 잠금이 앱 전체를 멈출 수 있다.
+- 기다리는 동안 요청 스레드와 DB 연결(Hikari 기본 풀 10개)을 쥔다. 10개가 다 차면 다른 요청은 연결 대기(이 ADR을 쓸 때 Hikari 기본 30초. 뒤에 [db_timeouts/01](01_connection_wait_timeout.md)이 1초로 줄였다) 뒤 실패한다. 테이블 하나의 잠금이 앱 전체를 멈출 수 있다.
 - 앞선 결정과 리뷰가 이 빈틈을 적어 두었다.
   - event_management/03: "지금 DB 설정에는 대기 상한이 없고, PostgreSQL의 `lock_timeout`·`statement_timeout`도 기본값으로는 꺼져 있다."
   - external_links/00 "일부러 고치지 않은 것" 표의 두 행이 NSU-155로 넘겼다: `statement_timeout`이 없음, DB 장애 때 ID 확인 작업이 행마다 커넥션 대기를 겪으며 끝까지 돎.
@@ -153,7 +153,7 @@
 |---|---|---|---|
 | 정확성 | 잠금 대기 상한보다 5초 이상 길어 `503 *_BUSY`가 그대로다. 잠금을 두 번 기다리는 문장(3+3초)도 `503`이다 | 런북 5초와 1초 차이다. 잠금을 두 번 기다리면 `503` 대신 `500`이 먼저 날 수 있다 | (가)와 같다 |
 | 보안 | 차이 없음 | 차이 없음 | 차이 없음 |
-| 성능(연결 점유) | 느린 문장이 연결을 쥐는 최대 10초. 풀 10개가 다 막혀도 10초 뒤 풀린다 | 최대 6초 | 최대 30초. 그동안 다른 요청은 연결 대기(30초) 뒤 실패한다 |
+| 성능(연결 점유) | 느린 문장이 연결을 쥐는 최대 10초. 풀 10개가 다 막혀도 10초 뒤 풀린다 | 최대 6초 | 최대 30초. 그동안 다른 요청은 연결 대기(이 ADR을 쓸 때 30초) 뒤 실패한다 |
 | 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
 | 확장성(데이터 증가) | 정상 문장 p99(1.1ms)보다 매우 길어 데이터가 늘어도 여유가 크다 | 여유가 가장 작아 데이터가 늘면 정상 문장이 먼저 잘릴 수 있다 | 여유가 가장 크다 |
 | 운영 부담 | 넘은 문장은 ERROR 로그로 남아 느린 쿼리를 찾기 쉽다 | 정상 문장이 잘려 값을 고치는 배포가 생길 수 있다 | DB 장애 때 회복이 느리다 |
@@ -323,7 +323,7 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 
 | 항목 | 넘기는 곳 | 이유 |
 |---|---|---|
-| DB가 연속으로 실패할 때 외부 계정 확인 작업을 멈추기(external_links/00 "일부러 고치지 않은 것" 표) | NSU-175 | 이 결정은 문장 하나와 응답 대기 하나를 묶을 뿐, 아티스트 한 명의 처리 기한은 정하지 않는다. 남은 비용은 두 가지다. 한 아티스트의 트랜잭션 안에서 문장별 대기가 누적되는 것(예: `deleteChannel()`의 잠금·삭제·감사 기록, 문장마다 최대 10초)과 행마다 겪는 커넥션 대기(Hikari `connectionTimeout`)다. 중단 기준은 둘을 함께 세야 하고, 커넥션 대기 값과 풀 크기가 NSU-175 범위다. 작업 파일은 다른 이슈(NSU-154)가 고치는 중이다 |
+| DB가 연속으로 실패할 때 외부 계정 확인 작업을 멈추기(external_links/00 "일부러 고치지 않은 것" 표) | NSU-175 | 이 결정은 문장 하나와 응답 대기 하나를 묶을 뿐, 아티스트 한 명의 처리 기한은 정하지 않는다. 남은 비용은 두 가지다. 한 아티스트의 트랜잭션 안에서 문장별 대기가 누적되는 것(예: `deleteChannel()`의 잠금·삭제·감사 기록, 문장마다 최대 10초)과 행마다 겪는 커넥션 대기(Hikari `connectionTimeout`)다. 중단 기준은 둘을 함께 세야 하고, 중단 기준과 풀 크기가 NSU-175 범위다(커넥션 대기 값은 뒤에 [db_timeouts/01](01_connection_wait_timeout.md)이 1초로 정했다). 작업 파일은 다른 이슈(NSU-154)가 고치는 중이다 |
 
 ## Excluded
 
@@ -333,7 +333,7 @@ public class DatabaseTimeoutValidation implements InitializingBean {
 | `spring.transaction.default-timeout`, `@Transactional(timeout)`, Hibernate `jakarta.persistence.query.timeout`, JDBC `setQueryTimeout` | 클라이언트 쪽 타이머가 문장마다 취소 요청을 따로 보낸다(pgjdbc는 타이머와 별도 연결로 취소). 서버 쪽 `statement_timeout`이 같은 일을 연결 추가 없이 한다. 트랜잭션 전체 기한은 이슈 범위가 아니다 |
 | `transaction_timeout`(PG17+), `idle_in_transaction_session_timeout` | 넘으면 세션을 끊는다(연결 폐기). 트랜잭션 안에서 앱이 DB 밖 일을 하며 오래 쥐는 문제는 문장 상한과 다른 문제다 |
 | `client_connection_check_interval` | 앱이 먼저 끊은 뒤에도 DB가 긴 문장을 계속 도는 것을 막는 설정이다. 문장 상한(10초)이 응답 대기 상한(30초)보다 짧아 DB가 먼저 끝낸다 |
-| pgjdbc `tcpKeepAlive`·`connectTimeout`(기본 10초)·`loginTimeout`, Hikari `connectionTimeout`·풀 크기 | 연결 만들기와 풀 대기는 NSU-175 |
+| pgjdbc `tcpKeepAlive`·`connectTimeout`(기본 10초)·`loginTimeout`, Hikari `connectionTimeout`·풀 크기 | 연결 만들기와 풀 대기는 NSU-175. 뒤에 Hikari `connectionTimeout`(1초)은 [db_timeouts/01](01_connection_wait_timeout.md)이 정했다. Hikari가 함께 거는 로그인 상한은 pgjdbc가 쓰지 않아 `loginTimeout`·`connectTimeout`은 그대로다(db_timeouts/01 "로그인 상한"). 풀 크기는 NSU-175에 남았다 |
 | 전역 상한 초과를 `503`으로 | Rationale "응답은 500을 유지한다" |
 | 값의 환경 변수화 | 단위(초·ms) 실수와 순서 위반이 리뷰·테스트 없이 들어갈 수 있다 |
 | 외부 공개 API 검토(public-api-scout) | 외부 데이터·서비스를 쓰지 않는다 |

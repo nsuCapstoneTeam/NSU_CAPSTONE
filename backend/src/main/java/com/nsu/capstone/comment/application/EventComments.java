@@ -1,5 +1,7 @@
 package com.nsu.capstone.comment.application;
 
+import com.nsu.capstone.community.author.AuthorDisplay;
+import com.nsu.capstone.community.author.CommunityAuthors;
 import com.nsu.capstone.event.application.EventAccess;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -32,8 +34,7 @@ public class EventComments {
     /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
-    private final CommentWriters writers;
-    private final AuthorNames authorNames;
+    private final CommunityAuthors authors;
     private final EventAccess events;
     private final EventCommentStore store;
     private final UuidV7Generator ids;
@@ -45,7 +46,7 @@ public class EventComments {
     }
 
     private CommentView doPost(UUID callerId, UUID eventId, @Nullable String rawBody) {
-        writers.require(callerId);
+        authors.requireWriter(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         Event event = publicEvent(eventId, callerId, ErrorCode.EVENT_NOT_FOUND);
         return save(callerId, event, null, body);
@@ -57,7 +58,7 @@ public class EventComments {
     }
 
     private CommentView doReply(UUID callerId, UUID parentId, @Nullable String rawBody) {
-        writers.require(callerId);
+        authors.requireWriter(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         EventComment parent =
                 store.find(parentId).orElseThrow(() -> new BusinessException(ErrorCode.COMMENT_NOT_FOUND));
@@ -74,7 +75,7 @@ public class EventComments {
     }
 
     private CommentView doEdit(UUID callerId, UUID commentId, @Nullable String rawBody) {
-        writers.require(callerId);
+        authors.requireWriter(callerId);
         CommentBody body = CommentBody.parse(rawBody);
         // 숨은 댓글과 남의 댓글에 걸린 잠금이 503으로 드러나지 않도록 잠그기 전에 거절한다(10 계약 §7.1)
         EventComment found =
@@ -106,7 +107,7 @@ public class EventComments {
                     null);
         }
         Integer replyCount = comment.parentId() == null ? store.liveReplyCount(commentId) : null;
-        return view(result, callerId, event, authorNames.find(List.of(callerId)), replyCount);
+        return view(result, callerId, event, authors.displayOf(List.of(callerId)), replyCount);
     }
 
     @Transactional
@@ -143,7 +144,7 @@ public class EventComments {
                 : store.threadPageAfter(eventId, cursor, size.value() + 1);
         boolean hasNext = fetched.size() > size.value();
         List<CommentThread> threads = hasNext ? fetched.subList(0, size.value()) : fetched;
-        Map<UUID, AuthorName> names = authorNames.find(threads.stream()
+        Map<UUID, AuthorDisplay> names = authors.displayOf(threads.stream()
                 .map(CommentThread::root)
                 .filter(root -> root.deletedAt() == null)
                 .map(EventComment::authorId)
@@ -169,7 +170,7 @@ public class EventComments {
                 : store.replyPageAfter(commentId, cursor, size.value() + 1);
         boolean hasNext = fetched.size() > size.value();
         List<EventComment> replies = hasNext ? fetched.subList(0, size.value()) : fetched;
-        Map<UUID, AuthorName> names = authorNames.find(
+        Map<UUID, AuthorDisplay> names = authors.displayOf(
                 replies.stream().map(EventComment::authorId).distinct().toList());
         List<CommentView> items = replies.stream()
                 .map(reply -> view(reply, callerId, event, names, null))
@@ -212,7 +213,7 @@ public class EventComments {
         EventComment saved =
                 new EventComment(ids.generate(), event.getId(), parentId, callerId, body.value(), now, null, null);
         store.insert(saved);
-        Map<UUID, AuthorName> names = authorNames.find(List.of(callerId));
+        Map<UUID, AuthorDisplay> names = authors.displayOf(List.of(callerId));
         return view(saved, callerId, event, names, parentId == null ? 0 : null);
     }
 
@@ -220,13 +221,13 @@ public class EventComments {
             EventComment comment,
             UUID callerId,
             Event event,
-            Map<UUID, AuthorName> names,
+            Map<UUID, AuthorDisplay> names,
             @Nullable Integer replyCount) {
         if (comment.deletedAt() != null) {
             // 지운 댓글은 자리만 남긴다. 본문·작성자·수정 시각은 알리지 않는다(10 계약 §4 불변식)
             return new CommentView(comment.id(), null, null, null, false, true, comment.createdAt(), null, replyCount);
         }
-        AuthorName author = names.get(comment.authorId());
+        AuthorDisplay author = names.get(comment.authorId());
         return new CommentView(
                 comment.id(),
                 comment.parentId(),

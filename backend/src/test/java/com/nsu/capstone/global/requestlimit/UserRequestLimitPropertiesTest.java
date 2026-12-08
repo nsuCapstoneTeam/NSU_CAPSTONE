@@ -65,6 +65,9 @@ class UserRequestLimitPropertiesTest {
                                     RequestBudget.COMMENT,
                                     new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
                             Map.entry(
+                                    RequestBudget.BOARD_POST,
+                                    new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(2))),
+                            Map.entry(
                                     RequestBudget.EXTERNAL_ACCOUNT,
                                     new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20))),
                             Map.entry(
@@ -78,7 +81,10 @@ class UserRequestLimitPropertiesTest {
                                     new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3))),
                             Map.entry(
                                     RequestBudget.INSTANT_RECOMMENDATION,
-                                    new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30))));
+                                    new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30))),
+                            Map.entry(
+                                    RequestBudget.AUDIO_URL,
+                                    new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(2))));
             assertThat(properties.serverCount()).isEqualTo(1);
             assertThat(properties.memoryMaxEntries()).isEqualTo(10_000);
             assertThat(properties.redisRetryInterval()).isEqualTo(Duration.ofSeconds(10));

@@ -51,6 +51,7 @@ REDIS_CONNECT_TIMEOUT=1s
 
 SIGNUP_VERIFICATION_HMAC_SECRET=
 APP_ENVIRONMENT=DEMO
+DEMO_WRITE_ALLOWED_EMAILS=
 SIGNUP_REQUIRED_TERMS=
 
 JWT_ACCESS_TOKEN_SECRET=
@@ -107,6 +108,7 @@ IDENTITY_NAME_ENCRYPTION_KEY=
 `POSTGRES_PASSWORD`에는 팀원별로 사용할 로컬 비밀번호를 직접 입력한다.
 `SIGNUP_VERIFICATION_HMAC_SECRET`에는 충분히 긴 임의의 비밀값을 입력하고 저장소에 커밋하지 않는다.
 `APP_ENVIRONMENT`는 서버 환경을 정하는 값이고 `DEMO`만 쓸 수 있다. 기본값이 없어 비었거나 다른 값이면 기동에 실패한다(실패 출력에 그 값을 적지 않는다).
+`DEMO_WRITE_ALLOWED_EMAILS`는 쓰기 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 할 수 있는 계정의 이메일이다(쉼표 구분). `DEMO`는 로컬 서버에도 적용되므로, 로컬에서 행사 등록·곡 업로드 같은 쓰기를 하려면 이메일 인증으로 가입한 계정의 주소를 여기에 넣고 애플리케이션 환경 변수로 넘긴다. 비어 있으면 가입·로그인·로그아웃·토큰 재발급·본인확인·즉시 추천을 뺀 쓰기가 모두 `403 DEMO_WRITE_NOT_ALLOWED`다. OAuth로 가입한 계정은 주소를 넣어도 허용되지 않는다. 앞뒤 공백과 대소문자는 무시하고 `+` 뒤 글자는 그대로 비교한다. 이메일 모양이 아닌 값이 있으면 기동에 실패한다(실패 출력에는 몇 번째 값인지만 적는다).
 `SIGNUP_REQUIRED_TERMS`는 `약관ID:버전`을 쉼표로 구분해 입력한다. 로컬을 포함한 모든 서버에서 `service`·`privacy`·`demo-notice`·`overseas-transfer` 4종이 필수다(예시: `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 필수 ID가 빠지거나 중복·알 수 없는 ID가 있으면 기동에 실패한다. 버전 기본값은 없으며, 예시 버전 대신 실제 배포할 약관 버전을 넣고 화면과 맞춘다. 예전의 `SPRING_PROFILES_ACTIVE=demo` 안내는 없어졌다. 환경은 `APP_ENVIRONMENT` 하나로 정한다. 다만 시연 서버 배포 설정에는 `SPRING_PROFILES_ACTIVE=demo`를 계속 둔다. NSU-105 이전 버전으로 앱만 되돌릴 때 그 버전은 이 프로필이 있어야 약관 4종 설정으로 뜬다. 지금 버전은 이 프로필을 읽지 않는다.
 
 세 가입 세션 생성 API는 `agreements`를 필수로 받고 약관 PUT은 제공하지 않는다. 인증 코드 발송 전에도 동의 기록을 확인하며, 최종 가입은 회원과 가입 시 동의 기록을 한 트랜잭션으로 저장한다. 이메일은 앞뒤 공백 제거·소문자화하고 전화번호는 숫자 정규형만 받는다. 상세 계약은 [가입 약관·한도](../docs/api/signup-terms-and-send-limits.md)를 따른다.
@@ -239,11 +241,11 @@ java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
 
 #### 실행 전 허용 목록 대조
 
-시드는 허용 목록을 읽지 않는다. 형식이 맞는 주소면 목록에 없어도 계정과 행사를 만들고 종료 코드 `0`으로 끝난다. 그 계정은 시연 서버의 쓰기 차단 필터(NSU-158)에 막혀 시연에서 쓰기를 하지 못한다. 허용 목록 설정이 `main`에 없어 시드가 읽을 수 없으므로, 실행하는 사람이 입력하기 전에 대조한다([배포 요구사항](../docs/runbook/demo_deployment.md) A1, [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md) §8 1번).
+시드는 허용 목록을 읽지 않는다. 형식이 맞는 주소면 목록에 없어도 계정과 행사를 만들고 종료 코드 `0`으로 끝난다. 그 계정은 시연 서버의 쓰기 차단 필터(NSU-158)에 막혀 시연에서 쓰기를 하지 못한다. 시드가 이 설정을 읽지 않으므로, 실행하는 사람이 입력하기 전에 대조한다([배포 요구사항](../docs/runbook/demo_deployment.md) A1, [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md) §8 1번).
 
-- 목록은 시연 서버의 쓰기 허용 목록 설정이다. 설정 이름과 값의 모양은 NSU-158이 정한다. 값은 터미널에서 열어 보고 문서·채팅·명령 기록에 옮겨 적지 않는다.
+- 목록은 시연 서버의 쓰기 허용 목록 설정 `DEMO_WRITE_ALLOWED_EMAILS`(쉼표 구분)다. 값은 터미널에서 열어 보고 문서·채팅·명령 기록에 옮겨 적지 않는다.
 - 이번 회차에 쓸 주소를 목록에서 고른다. A와 A'는 같은 목록(`+demo-artist-NN`)에서 쓰지 않은 것을 하나씩, B는 B용 목록(`+demo-artist-b-NN`)에서 하나, EVENT_PARTNER는 A1의 시드 계정 주소를 쓴다.
-- 시드에 입력할 네 주소가 목록의 주소와 한 글자도 다르지 않은지 입력하기 전에 맞춰 본다. 대소문자와 `+` 뒤 글자까지 본다. 필터가 쓰는 비교 방식은 NSU-158이 머지되면 그 구현에 맞춘다.
+- 시드에 입력할 네 주소가 목록의 주소와 한 글자도 다르지 않은지 입력하기 전에 맞춰 본다. `+` 뒤 글자까지 본다. 필터는 앞뒤 공백과 대소문자만 무시한다.
 - 하나라도 목록에 없으면 그 주소로 실행하지 않는다. 이미 실행했다면 그 회차를 쓰지 않고 새 주소로 새 회차를 만든다(회차는 최대 5번이다).
 - 실행한 뒤에는 아래 "계정 확인" 1번의 `email` 열(A, A', B)이 대조한 주소와 같은지도 본다. 입력할 때의 오타를 여기서 알아챈다. EVENT_PARTNER 주소는 이 SQL에 나오지 않아 입력할 때의 대조로만 확인한다.
 

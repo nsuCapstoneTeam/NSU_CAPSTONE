@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.airecommendation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -11,6 +12,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -21,6 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** API 13 §5의 동시성 결과를 두 개 이상의 실제 DB 연결로 확인한다. 기다리는 문장은 pg_stat_activity로 확인한다. */
 class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegrationTestBase {
@@ -32,6 +37,12 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
 
     @Autowired
     Environment environment;
+
+    @Autowired
+    AiConsentLocks consentLocks;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -180,6 +191,90 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
         }
 
         assertThat(consentRows(artist)).isZero();
+    }
+
+    /** 재생 주소 발급(ADR recommendation_generation/03 D8)이 곡을 다시 판정하는 동안 끄기는 기다린다. */
+    @Test
+    void aTurnOffWaitsUntilATransactionHoldingTheReadLockEnds() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> reader = holdReadLock(release);
+        Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
+        awaitLockWait("pg_advisory_xact_lock(");
+
+        release.countDown();
+
+        reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        delete.get(WAIT_SECONDS, TimeUnit.SECONDS).andExpect(status().isNoContent());
+    }
+
+    /** 탈퇴가 계정 행을 바꾸는 중에 곡을 다시 판정하지 않게, 읽는 트랜잭션이 끝날 때까지 탈퇴가 기다린다. */
+    @Test
+    void aWithdrawalWaitsUntilATransactionHoldingTheReadLockEnds() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> reader = holdReadLock(release);
+        Future<Integer> withdrawal = executor.submit(() -> jdbcTemplate.update(withdrawArtist()));
+        awaitLockWait("WITHDRAWN");
+
+        release.countDown();
+
+        reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(1);
+    }
+
+    @Test
+    void twoTransactionsReadingTheSameArtistDoNotWaitForEachOther() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        Future<?> first = holdReadLock(release);
+        Future<?> second = holdReadLock(release);
+
+        release.countDown();
+
+        first.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** 끄기와 같은 순서(계정 → 동의 키)가 아니면 계정을 먼저 잠근 쪽과 교착할 수 있다. */
+    @Test
+    void theReadLockDoesNotTakeTheConsentKeyWhileItWaitsForTheAccount() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try (HeldLock account = new HeldLock(updateAccount("status = status"))) {
+            Future<?> reader = startReader(new CountDownLatch(1), release);
+            awaitLockWait("FOR SHARE");
+
+            assertThat(jdbcTemplate.queryForObject(
+                            lockSetting().replace("pg_advisory_xact_lock", "pg_try_advisory_xact_lock"), Boolean.class))
+                    .isTrue();
+
+            account.commit();
+            release.countDown();
+            reader.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void theReadLockIsRefusedOutsideATransaction() {
+        assertThatThrownBy(() -> consentLocks.lockForRead(artist.getId()))
+                .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    /** release를 셀 때까지 lockForRead를 부른 트랜잭션을 열어 둔다. pg_stat_activity를 보는 쪽은 트랜잭션 밖이어야 한다. */
+    private Future<?> holdReadLock(CountDownLatch release) throws InterruptedException {
+        CountDownLatch locked = new CountDownLatch(1);
+        Future<?> reader = startReader(locked, release);
+        assertThat(locked.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        return reader;
+    }
+
+    private Future<?> startReader(CountDownLatch locked, CountDownLatch release) {
+        return executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            consentLocks.lockForRead(artist.getId());
+            locked.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }));
     }
 
     private String lockSetting() {

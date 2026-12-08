@@ -251,6 +251,7 @@ class OAuthAuthorizationFlowIntegrationTest {
                         "OAuth2ProtectedResourceMetadataFilter",
                         "OAuth2LoginAuthenticationFilter",
                         "BearerTokenAuthenticationFilter",
+                        "DemoWriteFilter",
                         "RequestCacheAwareFilter",
                         "SecurityContextHolderAwareRequestFilter",
                         "AnonymousAuthenticationFilter",
