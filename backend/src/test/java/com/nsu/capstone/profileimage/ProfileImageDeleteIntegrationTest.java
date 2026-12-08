@@ -14,7 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** 저장소를 켜지 않은 기본 설정에서의 지우기(계약 15, ADR profile_image/00 E). */
+/** 저장소를 켜지 않은 기본 설정에서의 지우기(계약 16, ADR profile_image/00 E). */
 class ProfileImageDeleteIntegrationTest extends ProfileImageIntegrationTestBase {
 
     @Autowired
@@ -75,7 +75,7 @@ class ProfileImageDeleteIntegrationTest extends ProfileImageIntegrationTestBase 
                 .andExpect(status().isUnsupportedMediaType());
     }
 
-    /** 계약 15 §5의 한계를 고정한다. 커밋 전의 행은 DELETE에 보이지 않는다(READ COMMITTED). */
+    /** 계약 16 §5의 한계를 고정한다. 커밋 전의 행은 DELETE에 보이지 않는다(READ COMMITTED). */
     @Test
     void 첫_올리기가_커밋되기_전의_DELETE는_이미지를_남긴다() throws Exception {
         String key = newKey();

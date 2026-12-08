@@ -1,4 +1,4 @@
--- 프로필 이미지 (API 15, ADR profile_image/00). 번호는 머지 때 main의 최대 번호 다음으로 바꾼다.
+-- 프로필 이미지 (API 16, ADR profile_image/00).
 -- FK를 만들고 users에 트리거를 걸 때 users 잠금이 필요하다. 3초 안에 얻지 못하면 마이그레이션을 실패시킨다.
 SET LOCAL lock_timeout = '3s';
 

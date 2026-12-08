@@ -158,7 +158,7 @@ public enum ErrorCode {
     RECOMMENDATION_NOT_FOUND("RECOMMENDATION_NOT_FOUND", HttpStatus.NOT_FOUND, "추천 결과를 찾을 수 없습니다."),
     RECOMMENDATION_OUTDATED("RECOMMENDATION_OUTDATED", HttpStatus.CONFLICT, "더 최근 추천 결과가 있습니다. 목록을 새로 불러와 주세요."),
     PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 재생할 수 없습니다."),
-    // 프로필 이미지(API 15 §4)
+    // 프로필 이미지(API 16 §4)
     UNSUPPORTED_PROFILE_IMAGE_FORMAT(
             "UNSUPPORTED_PROFILE_IMAGE_FORMAT", HttpStatus.BAD_REQUEST, "읽을 수 있는 JPEG·PNG 이미지만 올릴 수 있습니다."),
     PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE(

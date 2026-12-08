@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import software.amazon.awssdk.core.exception.SdkClientException;
 
-/** 05·09 응답의 profileImageUrl(계약 15 §5·§6, ADR profile_image/00 R6). */
+/** 05·09 응답의 profileImageUrl(계약 16 §5·§6, ADR profile_image/00 R6). */
 class ProfileImageInProfileResponsesIntegrationTest extends ProfileImageStorageIntegrationTestBase {
 
     private static final String PARTNER_PROFILE = "/api/v1/me/event-partner-profile";
