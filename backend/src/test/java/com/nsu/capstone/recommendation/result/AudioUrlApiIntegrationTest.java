@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -44,6 +45,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
@@ -179,9 +181,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
     void signsTheCurrentRevisionAndSaysTheMusicWasRevised() throws Exception {
         UUID musicId = playableSong();
         UUID resultId = savedResult(NOW, musicId);
-        jdbcTemplate.update(
-                "UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", musicId);
-        songs.revision(musicId, 2, "ACTIVE");
+        reviseTo(musicId, 2);
         turnOnRecommendation(artist);
 
         audioUrl(partner, eventId, resultId, musicId)
@@ -383,6 +383,29 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("RECOMMENDATION_OUTDATED"))
                 .andExpect(jsonPath("$.url").doesNotExist());
         assertThat(issuances()).isEmpty();
+    }
+
+    @Test
+    void signsTheNewRevisionWhenTheMusicIsRevisedAfterSigning() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        AtomicInteger signings = new AtomicInteger();
+        afterSigning(() -> {
+            if (signings.incrementAndGet() == 1) {
+                reviseTo(musicId, 2);
+            }
+        });
+
+        audioUrl(partner, eventId, resultId, musicId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availability").value("MUSIC_REVISED"))
+                .andExpect(jsonPath("$.url").value(containsString(objectKey(musicId, 2))));
+
+        verify(audioUrls).sign(musicId, 1);
+        verify(audioUrls).sign(musicId, 2);
+        assertThat(signings).hasValue(2);
+        assertThat(issuances()).singleElement().satisfies(row -> assertThat(row).containsEntry("audio_revision", 2L));
     }
 
     @Test
@@ -674,6 +697,13 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         UUID musicId = songs.song(artist.getId(), "곡");
         songs.revision(musicId, 1, "ACTIVE");
         return musicId;
+    }
+
+    /** 지금의 음원을 내리고 새 revision을 ACTIVE로 만든다. */
+    private void reviseTo(UUID musicId, long audioRevision) {
+        jdbcTemplate.update(
+                "UPDATE music_audio_revisions SET processing_status = 'FAILED' WHERE music_id = ?", musicId);
+        songs.revision(musicId, audioRevision, "ACTIVE");
     }
 
     private void turnOnRecommendation(User user) throws Exception {

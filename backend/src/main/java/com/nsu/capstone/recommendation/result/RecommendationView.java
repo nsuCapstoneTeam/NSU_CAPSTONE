@@ -80,7 +80,7 @@ record RecommendationView(
         MusicFacts music = now.music().get(stored.musicId());
         MusicRevision current =
                 new MusicRevision(music.musicId(), music.activeRevision().getAsLong());
-        return Optional.of(new PlayableAudio(music.artistId(), current, availability(stored, music)));
+        return Optional.of(new PlayableAudio(music.artistId(), stored, current, availability(stored, music)));
     }
 
     /** 섭외하거나 들을 수 있는 곡만 남긴다(02 §4.2). 계정과 저작권 조건은 EligibilityFilter가 판정해 넘긴다. */
