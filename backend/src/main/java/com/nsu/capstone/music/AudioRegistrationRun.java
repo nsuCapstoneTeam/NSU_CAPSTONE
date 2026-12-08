@@ -49,20 +49,47 @@ class AudioRegistrationRun {
             }
             logEnding(claimed, carryOut(claimed, result));
         } catch (RuntimeException e) {
-            if (Thread.currentThread().isInterrupted()) {
-                leaveToExpiry(claimed);
+            // 전이 밖의 DB 문장이 연결을 기다리다 만 것도 세지 않는다(ADR db_timeouts/02 Decision 3)
+            if (Thread.currentThread().isInterrupted() || !waitedForConnection(e)) {
+                giveUp(claimed, e);
                 return;
             }
-            // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
-            logEnding(
-                    log.atWarn().setCause(e),
-                    claimed,
-                    new Ending(
-                            Level.WARN,
-                            "DEFERRED",
-                            true,
-                            "error=" + e.getClass().getSimpleName()));
-            attempts.backOff(claimed, Duration.ZERO);
+            try {
+                logEnding(
+                        claimed,
+                        releaseUncounted(claimed, "error=" + e.getClass().getSimpleName()));
+            } catch (RuntimeException releaseFailure) {
+                giveUp(claimed, releaseFailure);
+            }
+        }
+    }
+
+    private void giveUp(ClaimedRevision claimed, RuntimeException failure) {
+        if (Thread.currentThread().isInterrupted()) {
+            leaveToExpiry(claimed);
+            return;
+        }
+        // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
+        logEnding(
+                log.atWarn().setCause(failure),
+                claimed,
+                new Ending(
+                        Level.WARN,
+                        "DEFERRED",
+                        true,
+                        "error=" + failure.getClass().getSimpleName()));
+        attempts.backOff(claimed, Duration.ZERO);
+    }
+
+    /** 판별 규칙을 따로 두지 않고 helper에 묻는다. helper는 연결 대기일 때만 받은 예외를 다른 예외로 바꿔 던진다. */
+    private static boolean waitedForConnection(RuntimeException failure) {
+        try {
+            MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> {
+                throw failure;
+            });
+            return false;
+        } catch (RuntimeException translated) {
+            return translated != failure;
         }
     }
 

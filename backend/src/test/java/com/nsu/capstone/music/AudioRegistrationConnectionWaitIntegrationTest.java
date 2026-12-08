@@ -16,6 +16,7 @@ import com.nsu.capstone.identity.domain.UserRole;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -193,6 +194,51 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         doThrow(new QueryTimeoutException("문장 상한")).when(attempts).release(any());
 
         run(exhaustedAtStart()).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+    }
+
+    @Test
+    void 전이_밖의_DB_문장이_연결_대기로_실패해도_세지_않고_점유를_푼다() {
+        attempts = spy(attempts);
+        doAnswer(statement -> {
+                    List<Connection> held = takeAll();
+                    try {
+                        return statement.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .rememberProfile(any(), any());
+
+        run(transactionManager).process(claim());
+
+        assertThat(attempt())
+                .containsEntry("attempts", 0)
+                .containsEntry("lease_token", null)
+                .containsEntry("due", true);
+    }
+
+    @Test
+    void 전이_밖의_연결_대기가_아닌_실패는_실패로_세어_연기한다() {
+        attempts = spy(attempts);
+        doThrow(new QueryTimeoutException("문장 상한")).when(attempts).rememberProfile(any(), any());
+
+        run(transactionManager).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+    }
+
+    @Test
+    void 연결_대기_뒤의_해제가_다른_이유로_실패하면_실패로_세어_연기한다() {
+        attempts = spy(attempts);
+        doThrow(new CannotCreateTransactionException("시작 실패", new SQLTransientConnectionException("연결 대기")))
+                .when(attempts)
+                .rememberProfile(any(), any());
+        doThrow(new QueryTimeoutException("문장 상한")).when(attempts).release(any());
+
+        run(transactionManager).process(claim());
 
         assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
     }
