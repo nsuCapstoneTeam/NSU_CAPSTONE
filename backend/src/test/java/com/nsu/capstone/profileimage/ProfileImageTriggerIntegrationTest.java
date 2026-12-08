@@ -42,7 +42,8 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
                 assertThatThrownBy(() -> statement.executeUpdate(
                                 "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'"))
                         .isInstanceOf(SQLException.class)
-                        .hasMessageContaining("READ COMMITTED");
+                        .hasMessageContaining("READ COMMITTED")
+                        .hasMessageContaining("repeatable read");
             } finally {
                 connection.rollback();
                 connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);

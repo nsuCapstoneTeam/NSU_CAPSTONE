@@ -87,7 +87,8 @@ DECLARE
 BEGIN
     -- REPEATABLE READ에서는 탈퇴 스냅숏 뒤에 커밋된 업로드 행을 보지 못해 남길 수 있다
     IF current_setting('transaction_isolation') <> 'read committed' THEN
-        RAISE EXCEPTION '탈퇴는 READ COMMITTED에서만 처리한다(프로필 이미지 파기)';
+        RAISE EXCEPTION '탈퇴는 READ COMMITTED에서만 처리한다(프로필 이미지 파기): %',
+            current_setting('transaction_isolation');
     END IF;
     EXECUTE format('DELETE FROM %I.profile_images WHERE user_id = $1 RETURNING object_key', TG_TABLE_SCHEMA)
         INTO erased USING NEW.id;
