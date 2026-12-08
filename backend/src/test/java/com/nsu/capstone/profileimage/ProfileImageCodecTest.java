@@ -194,15 +194,15 @@ class ProfileImageCodecTest {
     }
 
     @Test
-    void scan이_100개인_진행형_JPEG는_받는다() {
-        NormalizedImage result = codec.normalize(progressiveJpeg(64, 64, 100));
+    void scan이_50개인_진행형_JPEG는_받는다() {
+        NormalizedImage result = codec.normalize(progressiveJpeg(64, 64, 50));
 
         assertThat(result.width()).isEqualTo(64);
     }
 
     /** 같은 scan을 반복한 작은 파일은 디코딩 시간을 끝없이 늘린다(ADR D4). */
     @Test
-    void scan이_101개면_디코더를_부르지_않고_거절한다() {
+    void scan이_51개면_디코더를_부르지_않고_거절한다() {
         AtomicInteger decodes = new AtomicInteger();
         ProfileImageCodec observed = new ProfileImageCodec() {
             @Override
@@ -212,7 +212,7 @@ class ProfileImageCodecTest {
             }
         };
 
-        assertThatThrownBy(() -> observed.normalize(progressiveJpeg(64, 64, 101)))
+        assertThatThrownBy(() -> observed.normalize(progressiveJpeg(64, 64, 51)))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
                         .isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
         assertThat(decodes).hasValue(0);

@@ -35,7 +35,7 @@ class ProfileImageCodec {
     private static final int MAX_INPUT_SIDE = 8192;
     private static final long MAX_INPUT_PIXELS = 50_000_000;
     /** 일반 진행형 JPEG는 scan이 10개 안팎이다. 설정값이 아니다(ADR D4). */
-    private static final int MAX_SCANS = 100;
+    private static final int MAX_SCANS = 50;
 
     private static final int MAX_OUTPUT_SIDE = 512;
     private static final float QUALITY = 0.85f;
