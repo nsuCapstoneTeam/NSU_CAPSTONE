@@ -37,7 +37,7 @@ record JpegStructure(boolean complete, int components, int scans, int orientatio
                 return new JpegStructure(true, components, scans, orientation);
             }
             // 디코더는 예약 마커를 버리고 계속 읽는데, 여기서 길이만큼 건너뛰면 그 안의 scan을 놓친다
-            if (code >= 0x02 && code <= 0xBF) {
+            if (isReserved(code)) {
                 break;
             }
             if (code == START_OF_SCAN) {
@@ -86,6 +86,11 @@ record JpegStructure(boolean complete, int components, int scans, int orientatio
     /** 00은 압축 데이터 안의 FF, 나머지는 길이 칸이 없는 마커다. */
     private static boolean hasNoPayload(int code) {
         return code == 0x00 || code == 0x01 || code >= 0xD0 && code <= 0xD8;
+    }
+
+    /** 02~BF, DE(DHP), DF(EXP), F0~FD(JPGn). 정상 파일에는 없다. */
+    private static boolean isReserved(int code) {
+        return code >= 0x02 && code <= 0xBF || code == 0xDE || code == 0xDF || code >= 0xF0 && code <= 0xFD;
     }
 
     private static boolean isStartOfFrame(int code) {

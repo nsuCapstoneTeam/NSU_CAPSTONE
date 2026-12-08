@@ -47,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -290,15 +291,22 @@ class ProfileImageCodecTest {
             }
         };
 
-        assertThatThrownBy(() -> observed.normalize(jpegHidingScans(60)))
+        assertThatThrownBy(() -> observed.normalize(jpegHidingScans(0x02, 60)))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
         assertThat(decodes).hasValue(0);
     }
 
-    /** restart 간격 1인 scan 뒤에 FF 02(길이 65535로 읽힌다)를 두고 그 안에 scan을 넣는다. */
-    private static byte[] jpegHidingScans(int hidden) {
+    /** 마커 검사가 길이만큼 건너뛰는데 디코더는 안쪽을 읽는 마커가 더 있다. */
+    @ParameterizedTest(name = "마커 코드 {0}")
+    @ValueSource(ints = {0xDE, 0xDF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD})
+    void 확장_마커_뒤에_scan을_숨긴_JPEG도_거절한다(int marker) {
+        assertRejected(jpegHidingScans(marker, 60), ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+    }
+
+    /** restart 간격 1인 scan 뒤에 이 마커(길이 65535로 읽힌다)를 두고 그 안에 scan을 넣는다. */
+    private static byte[] jpegHidingScans(int marker, int hidden) {
         byte[] jpeg = progressiveJpeg(64, 64, 10);
         int lastScan = 0;
         for (int i = 0; i < jpeg.length - 1; i++) {
@@ -311,7 +319,7 @@ class ProfileImageCodecTest {
         bytes.write(jpeg, 0, jpeg.length - 2);
         bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xDD, 0, 4, 0, 1});
         bytes.writeBytes(scan);
-        bytes.writeBytes(new byte[] {(byte) 0xFF, 0x02});
+        bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) marker});
         int skippedFrom = bytes.size();
         bytes.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xDD, 0, 4, 0, 0});
         for (int i = 0; i < hidden; i++) {
