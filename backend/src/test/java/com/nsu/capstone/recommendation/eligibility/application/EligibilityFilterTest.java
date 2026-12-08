@@ -40,7 +40,10 @@ class EligibilityFilterTest {
     private final Map<UUID, List<ScheduleSlot>> schedules = new HashMap<>();
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final EligibilityFilter filter = new EligibilityFilter(
-            ids -> only(accounts, ids), ids -> only(profiles, ids), (ids, from, to) -> only(schedules, ids), meters);
+            ids -> only(accounts, ids),
+            ids -> only(profiles, ids),
+            RangeScheduleReader.of((ids, from, to) -> only(schedules, ids)),
+            meters);
 
     @Test
     void keepsMusicOfArtistPassingEveryConditionWithPassedConditionsInOrder() {
@@ -352,12 +355,12 @@ class EligibilityFilterTest {
                     asked.add(Set.copyOf(ids));
                     return only(profiles, ids);
                 },
-                (ids, from, to) -> {
+                RangeScheduleReader.of((ids, from, to) -> {
                     asked.add(Set.copyOf(ids));
                     asked.add(from);
                     asked.add(to);
                     return only(schedules, ids);
-                },
+                }),
                 meters);
 
         recording.filter(EVENT, List.of(candidate(active), candidate(suspended)));
@@ -377,10 +380,10 @@ class EligibilityFilterTest {
                     reads.add("profile");
                     return profiles;
                 },
-                (ids, from, to) -> {
+                RangeScheduleReader.of((ids, from, to) -> {
                     reads.add("schedule");
                     return schedules;
-                },
+                }),
                 meters);
         UUID suspended = readyArtist();
         accounts.put(suspended, new ArtistAccount(UserRole.ARTIST, UserStatus.SUSPENDED));
@@ -433,8 +436,8 @@ class EligibilityFilterTest {
     @Test
     void dropsEverythingWhileProfileAndScheduleAreNotAvailable() {
         UUID artistId = readyArtist();
-        EligibilityFilter withEmptyReaders =
-                new EligibilityFilter(ids -> accounts, ids -> Map.of(), (ids, from, to) -> Map.of(), meters);
+        EligibilityFilter withEmptyReaders = new EligibilityFilter(
+                ids -> accounts, ids -> Map.of(), RangeScheduleReader.of((ids, from, to) -> Map.of()), meters);
 
         assertThat(withEmptyReaders.filter(EVENT, List.of(candidate(artistId), candidate(artistId))))
                 .isEmpty();
@@ -811,7 +814,8 @@ class EligibilityFilterTest {
     void registersEveryCounterAtZeroWhenCreated() {
         SimpleMeterRegistry fresh = new SimpleMeterRegistry();
 
-        new EligibilityFilter(ids -> Map.of(), ids -> Map.of(), (ids, from, to) -> Map.of(), fresh);
+        new EligibilityFilter(
+                ids -> Map.of(), ids -> Map.of(), RangeScheduleReader.of((ids, from, to) -> Map.of()), fresh);
 
         assertThat(fresh.find("eligibility.passed").counter())
                 .isNotNull()
