@@ -150,6 +150,17 @@ public enum ErrorCode {
             "AI_RECOMMENDATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     AI_RECOMMENDATION_STATE_CHANGED(
             "AI_RECOMMENDATION_STATE_CHANGED", HttpStatus.CONFLICT, "다른 곳에서 AI 추천 설정이 바뀌었습니다. 상태를 다시 확인해 주세요."),
+    // 프로필 이미지(API 15 §4)
+    UNSUPPORTED_PROFILE_IMAGE_FORMAT(
+            "UNSUPPORTED_PROFILE_IMAGE_FORMAT", HttpStatus.BAD_REQUEST, "읽을 수 있는 JPEG·PNG 이미지만 올릴 수 있습니다."),
+    PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE(
+            "PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE",
+            HttpStatus.BAD_REQUEST,
+            "이미지가 너무 큽니다. 긴 변 8,192px, 5천만 화소 이하로 줄여 올려 주세요."),
+    PROFILE_IMAGE_UNAVAILABLE(
+            "PROFILE_IMAGE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 프로필 이미지를 저장할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    PROFILE_IMAGE_BUSY(
+            "PROFILE_IMAGE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;
