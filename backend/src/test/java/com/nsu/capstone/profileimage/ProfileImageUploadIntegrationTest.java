@@ -44,6 +44,21 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(queuedKeys()).isEmpty();
     }
 
+    @Test
+    void 다시_올리면_키를_바꾸고_응답_전에_옛_객체를_지운다() {
+        upload(artist, photo(64, 64));
+        String oldKey = imageKeys(artist).getFirst();
+
+        assertThat(upload(artist, photo(64, 64)).getStatusCode().value()).isEqualTo(200);
+
+        String newKey = imageKeys(artist).getFirst();
+        assertThat(newKey).isNotEqualTo(oldKey);
+        assertThat(storedKeys()).containsExactly(newKey);
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT object_key FROM profile_image_deletions WHERE deleted_at IS NOT NULL", String.class))
+                .containsExactly(oldKey);
+    }
+
     static byte[] photo(int width, int height) {
         return ProfileImageCodecTest.encode(ProfileImageCodecTest.filled(width, height, Color.BLUE), "png");
     }

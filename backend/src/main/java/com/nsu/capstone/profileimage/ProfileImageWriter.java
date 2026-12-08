@@ -42,11 +42,14 @@ class ProfileImageWriter {
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
         store.put(objectKey, image.jpeg());
-        transaction.executeWithoutResult(status -> {
+        Optional<String> replaced = transaction.execute(status -> {
             table.limitLockWait();
             table.reclaimIntent(objectKey);
-            table.save(userId, objectKey, image);
+            Optional<String> oldKey = table.save(userId, objectKey, image);
+            oldKey.ifPresent(table::enqueueDeletion);
+            return oldKey;
         });
+        replaced.ifPresent(this::deleteNow);
     }
 
     private static byte[] bytes(Part part) {

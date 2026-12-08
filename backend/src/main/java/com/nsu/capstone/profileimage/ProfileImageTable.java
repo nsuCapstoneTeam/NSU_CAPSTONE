@@ -43,18 +43,21 @@ class ProfileImageTable {
                 .update();
     }
 
-    void save(UUID userId, String objectKey, NormalizedImage image) {
-        jdbc.sql("INSERT INTO profile_images (user_id, object_key, width, height, byte_size, updated_at)"
+    /** @return 바뀌기 전의 객체 키. 처음 올리면 빈 값 */
+    Optional<String> save(UUID userId, String objectKey, NormalizedImage image) {
+        // RETURNING old는 PostgreSQL 18부터다. 조회 뒤 저장으로 나누지 않아 동시 올리기에도 옛 키를 잃지 않는다
+        return jdbc.sql("INSERT INTO profile_images (user_id, object_key, width, height, byte_size, updated_at)"
                         + " VALUES (:userId, :objectKey, :width, :height, :byteSize, now())"
                         + " ON CONFLICT (user_id) DO UPDATE SET object_key = excluded.object_key,"
                         + " width = excluded.width, height = excluded.height, byte_size = excluded.byte_size,"
-                        + " updated_at = excluded.updated_at")
+                        + " updated_at = excluded.updated_at RETURNING old.object_key")
                 .param("userId", userId)
                 .param("objectKey", objectKey)
                 .param("width", image.width())
                 .param("height", image.height())
                 .param("byteSize", image.jpeg().length)
-                .update();
+                .query(String.class)
+                .optional();
     }
 
     /** 객체를 지웠다고 적는다. 늦게 도착한 업로드가 되살렸을 수 있어 유예 시간 뒤에 한 번 더 지운다. */
