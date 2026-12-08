@@ -61,7 +61,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | 3 | 파트 검증(§2.1) | `400 VALIDATION_ERROR` |
 | 4 | 형식: 파일 앞 바이트가 JPEG·PNG | `400 UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
 | 5 | 크기: 파일 머리말의 가로·세로가 긴 변 8,192px 이하, 50MP 이하 | `400 PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE` |
-| 6 | 디코딩: 끝까지 읽을 수 있고 CMYK·YCCK JPEG가 아님 | `400 UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
+| 6 | 디코딩: 진행형 JPEG의 scan이 100개 이하(디코딩 전에 센다), 끝까지 읽을 수 있음, CMYK·YCCK JPEG가 아님 | `400 UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
 | 7 | 저장(§2.3)에서 저장소 오류 | `503 PROFILE_IMAGE_UNAVAILABLE` |
 | 7-1 | 저장에서 잠금 대기 3초 초과·교착 | `503 PROFILE_IMAGE_BUSY` |
 | 7-2 | 저장하는 사이에 계정이 `ACTIVE`가 아니게 됨 | `403 ACCESS_DENIED` |
@@ -109,7 +109,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | 시연 서버에서 허용 목록 밖 계정 | 403 | `DEMO_WRITE_NOT_ALLOWED` |
 | 역할이 ARTIST·EVENT_PARTNER가 아님. `PUT`에서 계정이 `ACTIVE`가 아님 | 403 | `ACCESS_DENIED` |
 | `image` 파트가 없음, 두 번 보냄, 텍스트 파트로 보냄, 다른 파트가 있음, multipart 본문을 읽을 수 없음 | 400 | `VALIDATION_ERROR` |
-| JPEG·PNG가 아님, 디코딩 실패, CMYK·YCCK JPEG | 400 | `UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
+| JPEG·PNG가 아님, 디코딩 실패, CMYK·YCCK JPEG, scan이 100개를 넘는 JPEG | 400 | `UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
 | 긴 변 8,192px 초과 또는 50MP 초과 | 400 | `PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE` |
 | 파일이 10MiB를 넘거나 요청 전체가 36MiB를 넘음 | 413 | 없음. Spring 표준 `ProblemDetail` |
 | multipart가 아닌 `PUT` 본문이 64KiB를 넘음(인증 전) | 413 | `REQUEST_BODY_TOO_LARGE`(00 §12) |
