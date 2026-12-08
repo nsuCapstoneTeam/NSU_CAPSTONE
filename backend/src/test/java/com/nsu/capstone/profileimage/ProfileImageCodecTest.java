@@ -3,6 +3,10 @@ package com.nsu.capstone.profileimage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
@@ -29,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
+import javax.imageio.IIOException;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
@@ -42,6 +47,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -106,6 +112,27 @@ class ProfileImageCodecTest {
                 .isInstanceOf(BusinessException.class);
 
         assertThat(output.getAll()).contains("이미지를 읽지 못했다").contains("java.lang.IllegalStateException");
+    }
+
+    /** JDK는 디코딩 중의 OutOfMemoryError를 IIOException으로 감싼다. 파일 문제가 아니라 서버 문제다. */
+    @Test
+    void 원인이_Error면_ERROR로_남긴다() {
+        Logger logger = (Logger) LoggerFactory.getLogger(ProfileImageCodec.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThatThrownBy(() -> failingWith(new IIOException("읽기 실패", new OutOfMemoryError()))
+                            .normalize(encode(filled(8, 8, Color.BLUE), "png")))
+                    .isInstanceOf(BusinessException.class);
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        assertThat(logs.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getFormattedMessage()).contains("java.lang.OutOfMemoryError");
+        });
     }
 
     private static ProfileImageCodec failingWith(Exception failure) {

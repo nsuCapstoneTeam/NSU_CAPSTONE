@@ -99,9 +99,20 @@ class ProfileImageCodec {
             throw e;
         } catch (IOException | RuntimeException e) {
             // 깨진 파일에서 ImageIO는 IOException 말고도 여러 실행 예외를 던진다
-            log.warn("이미지를 읽지 못했다: {}", e.getClass().getName());
+            logUnreadable(e);
             throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
         }
+    }
+
+    /** 예외 메시지는 파일 내용을 담을 수 있어 종류만 남긴다. JDK가 감싼 Error는 파일이 아니라 서버 문제다. */
+    private static void logUnreadable(Exception failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof Error) {
+                log.error("이미지를 읽다가 JVM 오류가 났다: {}", cause.getClass().getName());
+                return;
+            }
+        }
+        log.warn("이미지를 읽지 못했다: {}", failure.getClass().getName());
     }
 
     private static void requireReadableJpeg(JpegStructure jpeg) {
