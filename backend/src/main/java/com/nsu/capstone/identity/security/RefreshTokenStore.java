@@ -69,15 +69,36 @@ public class RefreshTokenStore {
         return new IssuedRefreshToken(token, remaining.toSeconds());
     }
 
+    /**
+     * 토큰을 지우지 않고 읽는다. 값이 있어도 이 토큰을 써도 된다는 판정이 아니다. 성공은 {@link #consume}이 정한다.
+     * 읽을 수 없는 값은 지우고 없는 것으로 본다.
+     */
+    public Optional<StoredRefreshToken> find(String token) {
+        if (token == null || token.isBlank()) {
+            return Optional.empty();
+        }
+        String key = key(opaqueValueService.digest(token));
+        String value = redisTemplate.opsForValue().get(key);
+        if (value == null) {
+            return Optional.empty();
+        }
+        Optional<StoredRefreshToken> stored = parse(value);
+        if (stored.isEmpty()) {
+            redisTemplate.delete(key);
+        }
+        return stored;
+    }
+
     /** 토큰을 꺼내면서 지운다(일회용). 없거나 만료됐거나 이미 쓴 토큰이면 비어 있다. */
     public Optional<StoredRefreshToken> consume(String token) {
         if (token == null || token.isBlank()) {
             return Optional.empty();
         }
         String value = redisTemplate.opsForValue().getAndDelete(key(opaqueValueService.digest(token)));
-        if (value == null) {
-            return Optional.empty();
-        }
+        return value == null ? Optional.empty() : parse(value);
+    }
+
+    private Optional<StoredRefreshToken> parse(String value) {
         String[] parts = value.split(SEPARATOR, 2);
         try {
             if (parts.length != 2) {

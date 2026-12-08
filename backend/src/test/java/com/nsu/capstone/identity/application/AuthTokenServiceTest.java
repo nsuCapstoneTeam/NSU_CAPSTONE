@@ -45,6 +45,7 @@ class AuthTokenServiceTest {
         ValueOperations<String, String> values = mock(ValueOperations.class);
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         when(redis.opsForValue()).thenReturn(values);
+        when(values.get(anyString())).thenReturn(USER_ID + ":" + EXPIRES_AT.toEpochMilli());
         when(values.getAndDelete(anyString())).thenReturn(USER_ID + ":" + EXPIRES_AT.toEpochMilli());
         RefreshTokenStore store = new RefreshTokenStore(
                 redis,
@@ -64,6 +65,8 @@ class AuthTokenServiceTest {
         BusinessException exception = assertThrows(BusinessException.class, () -> service.refresh("refresh-token"));
 
         assertEquals(ErrorCode.REFRESH_TOKEN_INVALID, exception.getErrorCode());
+        // 토큰을 꺼낸 뒤 새 토큰 저장 직전의 만료 확인에서 거절됐는지 본다
+        verify(values).getAndDelete(anyString());
         verify(values, never()).set(anyString(), anyString(), any(Duration.class));
     }
 }
