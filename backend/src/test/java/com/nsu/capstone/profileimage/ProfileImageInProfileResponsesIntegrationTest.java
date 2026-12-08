@@ -35,6 +35,16 @@ class ProfileImageInProfileResponsesIntegrationTest extends ProfileImageStorageI
     }
 
     @Test
+    void EVENT_PARTNER는_아티스트_프로필_열람에서_그_아티스트의_이미지_주소를_받는다() throws Exception {
+        String key = insertImage(artist);
+        insertImage(partner);
+
+        mockMvc.perform(get("/api/v1/artists/{id}/profile", artist.getId()).header("Authorization", bearer(partner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileImageUrl").value(containsString(key)));
+    }
+
+    @Test
     void EVENT_PARTNER_프로필_수정_응답에도_이미지_주소가_있다() throws Exception {
         String key = insertImage(partner);
 

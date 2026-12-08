@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -63,9 +64,13 @@ public class ArtistProfileController {
         if (profile.isEmpty()) {
             // 확인과 조회 사이에 탈퇴가 커밋되어 트리거가 프로필을 지웠다면 빈 값(200)이 아니라 404여야 한다(09 §4.2)
             readAccess.require(callerId, callerRole, target);
-            return ArtistProfileResponse.empty(null);
         }
-        return ArtistProfileResponse.of(profile.get(), null);
+        // ARTIST는 여기까지 왔으면 자기를 보는 것이다. 남에게는 ACTIVE ARTIST의 이미지만 준다
+        ProfileImageUrl image = callerRole == UserRole.ARTIST
+                ? profileImages.mine(jwt).orElse(null)
+                : profileImages.ofArtists(List.of(target)).get(target);
+        return profile.map(saved -> ArtistProfileResponse.of(saved, image))
+                .orElseGet(() -> ArtistProfileResponse.empty(image));
     }
 
     @GetMapping("/api/v1/me/artist-profile")
