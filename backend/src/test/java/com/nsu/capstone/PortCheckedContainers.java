@@ -5,6 +5,7 @@ import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.SocketOptions;
 import io.lettuce.core.api.StatefulRedisConnection;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -16,12 +17,60 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.rnorth.ducttape.timeouts.Timeouts;
+import org.testcontainers.containers.Container.ExecResult;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 /** 매핑 포트에서 그 컨테이너가 답하는지 확인하는 Postgres·Redis 테스트 컨테이너(docs/adr/test_infrastructure/00). */
 @Slf4j
 public final class PortCheckedContainers {
 
+    private static final String SYSTEM_IDENTIFIER_QUERY = "SELECT system_identifier FROM pg_control_system()";
+
     private PortCheckedContainers() {}
+
+    public static PostgreSQLContainer postgres(DockerImageName image) {
+        return new PostgreSQLContainer(image);
+    }
+
+    public static GenericContainer<?> redis(DockerImageName image) {
+        return new GenericContainer<>(image).withExposedPorts(6379);
+    }
+
+    static String postgresIdentityInContainer(PostgreSQLContainer postgres) throws IOException, InterruptedException {
+        return inContainer(
+                postgres,
+                "psql",
+                "-U",
+                postgres.getUsername(),
+                "-d",
+                postgres.getDatabaseName(),
+                "-tAc",
+                SYSTEM_IDENTIFIER_QUERY);
+    }
+
+    static String redisIdentityInContainer(GenericContainer<?> redis) throws IOException, InterruptedException {
+        return runId(inContainer(redis, "redis-cli", "INFO", "server"));
+    }
+
+    private static String inContainer(GenericContainer<?> container, String... command)
+            throws IOException, InterruptedException {
+        ExecResult result = container.execInContainer(command);
+        if (result.getExitCode() != 0) {
+            throw new IllegalStateException("컨테이너 안의 식별값 조회가 실패했다: " + result.getStderr());
+        }
+        return result.getStdout().strip();
+    }
+
+    private static String runId(String serverInfo) {
+        return serverInfo
+                .lines()
+                .filter(line -> line.startsWith("run_id:"))
+                .map(String::strip)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("INFO server 응답에 run_id가 없다"));
+    }
 
     static void checkRedis(String host, int port, Callable<String> inContainerIdentity, Duration deadline) {
         check("Redis", host, port, inContainerIdentity, () -> redisRunId(host, port), deadline);
@@ -53,8 +102,11 @@ public final class PortCheckedContainers {
             Duration deadline) {
         try {
             Timeouts.getWithTimeout(Math.toIntExact(deadline.toMillis()), TimeUnit.MILLISECONDS, () -> {
-                inContainerIdentity.call();
-                portIdentity.call();
+                String expected = inContainerIdentity.call();
+                String actual = portIdentity.call();
+                if (!expected.equals(actual)) {
+                    throw new IllegalStateException("식별값 불일치: 컨테이너 안 " + expected + ", 매핑 포트 " + actual);
+                }
                 return null;
             });
         } catch (RuntimeException e) {
@@ -82,7 +134,7 @@ public final class PortCheckedContainers {
                         .build())
                 .build());
         try (StatefulRedisConnection<String, String> connection = client.connect()) {
-            return connection.sync().info("server");
+            return runId(connection.sync().info("server"));
         } finally {
             client.shutdown();
         }
@@ -99,7 +151,7 @@ public final class PortCheckedContainers {
         String url = "jdbc:postgresql://" + host + ":" + port + "/" + database;
         try (Connection connection = DriverManager.getConnection(url, properties);
                 Statement statement = connection.createStatement();
-                ResultSet result = statement.executeQuery("SELECT system_identifier FROM pg_control_system()")) {
+                ResultSet result = statement.executeQuery(SYSTEM_IDENTIFIER_QUERY)) {
             result.next();
             return result.getString(1);
         }
