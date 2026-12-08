@@ -16,6 +16,11 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
 class ProfileImageConfig {
 
     @Bean
+    DecodeSlots decodeSlots(ProfileImageProperties properties) {
+        return new DecodeSlots(properties.decodeSlots(), properties.decodeSlotWait());
+    }
+
+    @Bean
     ProfileImageCodec profileImageCodec() {
         return new ProfileImageCodec();
     }

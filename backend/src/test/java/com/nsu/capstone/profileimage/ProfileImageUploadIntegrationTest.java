@@ -7,14 +7,18 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.awt.Color;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +48,9 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
 
     @MockitoSpyBean
     private ProfileImageStore objectStore;
+
+    @MockitoSpyBean
+    private ProfileImageCodec codec;
 
     @Test
     void 처음_올리면_다시_그린_JPEG를_저장하고_행을_만든다() {
@@ -218,6 +225,40 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         });
         assertThat(imageKeys(artist)).isEmpty();
         assertThat(storedKeys()).isEmpty();
+    }
+
+    @Test
+    void 디코딩_자리_둘이_모두_차_있으면_3초_기다린_뒤_BUSY다() throws Exception {
+        CountDownLatch decoding = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(normalize -> {
+                    decoding.countDown();
+                    release.await(30, TimeUnit.SECONDS);
+                    return normalize.callRealMethod();
+                })
+                .when(codec)
+                .normalize(any());
+        User second = newUser(UserRole.ARTIST, "second@example.com");
+        User third = newUser(UserRole.ARTIST, "third@example.com");
+        List<CompletableFuture<ResponseEntity<String>>> holding = Stream.of(artist, second)
+                .map(user -> CompletableFuture.supplyAsync(() -> upload(user, photo(64, 64))))
+                .toList();
+        try {
+            assertThat(decoding.await(10, TimeUnit.SECONDS)).isTrue();
+
+            long start = System.nanoTime();
+            ResponseEntity<String> response = upload(third, photo(64, 64));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - start))
+                    .isBetween(Duration.ofMillis(2900), Duration.ofSeconds(5));
+            assertThat(response.getStatusCode().value()).isEqualTo(503);
+            assertThat(response.getBody()).contains("PROFILE_IMAGE_BUSY");
+        } finally {
+            release.countDown();
+        }
+        for (CompletableFuture<ResponseEntity<String>> upload : holding) {
+            assertThat(upload.get(10, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(200);
+        }
     }
 
     @Test

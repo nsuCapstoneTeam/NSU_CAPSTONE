@@ -35,6 +35,7 @@ class ProfileImageWriter {
     private final ProfileImageStore store;
     private final ProfileImageProperties properties;
     private final ProfileImageCodec codec;
+    private final DecodeSlots decodeSlots;
     private final AccountWriteAccess accounts;
 
     /** 의도 기록 → 저장소 PUT → 짧은 트랜잭션 순서다. 저장소에 올린 키는 모두 먼저 DB에 적힌다. */
@@ -43,10 +44,12 @@ class ProfileImageWriter {
         if (!table.isActiveAccount(userId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
-        NormalizedImage image;
-        try (parts) {
-            image = codec.normalize(bytes(imagePart(parts.read())));
-        }
+        // 자리는 파싱부터 인코딩까지만 잡는다. 임시 파일은 자리를 놓기 전에 지운다
+        NormalizedImage image = decodeSlots.within(() -> {
+            try (parts) {
+                return codec.normalize(bytes(imagePart(parts.read())));
+            }
+        });
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
         put(objectKey, image.jpeg());
