@@ -16,5 +16,13 @@ public interface OAuthResultStore {
 
     String saveError(ErrorCode errorCode, String bindingDigest);
 
+    /**
+     * 결과를 지우지 않고 읽는다. 값이 있어도 교환해도 된다는 판정이 아니다. 성공은 {@link #consume}이 정한다.
+     */
+    Optional<OAuthResult> find(String code);
+
     Optional<OAuthResult> consume(String code);
+
+    /** 거절한 결과를 지운다. 없는 코드여도 같은 결과다. */
+    void discard(String code);
 }

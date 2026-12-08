@@ -1,23 +1,39 @@
 package com.nsu.capstone;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.AuthTokenService;
+import com.nsu.capstone.identity.application.OAuthResultService;
+import com.nsu.capstone.identity.domain.OAuthProvider;
 import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.oauth.OAuthBindingCookie;
 import com.nsu.capstone.identity.oauth.OAuthOpaqueValueService;
+import com.nsu.capstone.identity.oauth.OAuthRedisKeys;
+import com.nsu.capstone.identity.oauth.OAuthResultStore;
+import com.nsu.capstone.identity.oauth.OAuthSignupSession;
+import com.nsu.capstone.identity.oauth.OAuthSignupSessionStore;
 import com.nsu.capstone.identity.presentation.dto.LoginResponse;
+import com.nsu.capstone.identity.presentation.dto.OAuthResultResponse;
 import com.nsu.capstone.identity.repository.UserRepository;
 import com.nsu.capstone.identity.security.AuthTokenIssuer;
 import com.nsu.capstone.identity.security.RefreshTokenStore;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.zaxxer.hikari.HikariDataSource;
+import jakarta.servlet.http.Cookie;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -34,6 +50,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -70,6 +87,23 @@ class ConnectionWaitRetryIntegrationTest {
 
     @Autowired
     AuthTokenService authTokenService;
+
+    @Autowired
+    OAuthResultStore resultStore;
+
+    @Autowired
+    OAuthBindingCookie bindingCookie;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    OAuthResultService resultService;
+
+    @Autowired
+    OAuthSignupSessionStore signupSessionStore;
+
+    private static final String NONCE = "binding-nonce";
 
     private final List<Connection> held = new ArrayList<>();
 
@@ -145,6 +179,112 @@ class ConnectionWaitRetryIntegrationTest {
 
     private Set<String> refreshKeys() {
         return new HashSet<>(redisTemplate.keys("auth:refresh:*"));
+    }
+
+    @Test
+    void resultExchangeThatCannotGetAConnectionKeepsTheResultForARetry() throws Exception {
+        String code = loginResultFor(activeArtist());
+        exhaustPool();
+
+        exchange(code, NONCE).andExpect(status().is5xxServerError());
+
+        assertThat(redisTemplate.hasKey(resultKey(code))).isTrue();
+        releaseConnections();
+        exchange(code, NONCE).andExpect(status().isOk());
+        exchange(code, NONCE).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void resultOfAMissingOrInactiveAccountIsRejectedAndDiscarded() throws Exception {
+        User user = activeArtist();
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", user.getId());
+        for (UUID userId : List.of(user.getId(), UUID.randomUUID())) {
+            String code = resultStore.saveLogin(userId, opaqueValueService.digest(NONCE));
+
+            exchange(code, NONCE).andExpect(status().isBadRequest());
+
+            assertThat(redisTemplate.hasKey(resultKey(code))).isFalse();
+        }
+    }
+
+    @Test
+    void resultOfAMissingSignupSessionIsRejectedAndDiscarded() throws Exception {
+        String code = resultStore.saveSignupRequired("no-such-session", opaqueValueService.digest(NONCE));
+
+        exchange(code, NONCE).andExpect(status().isBadRequest());
+
+        assertThat(redisTemplate.hasKey(resultKey(code))).isFalse();
+    }
+
+    @Test
+    void mismatchedBindingDiscardsTheResultWithoutLookingUpTheAccount() throws Exception {
+        User user = activeArtist();
+        String code = loginResultFor(user);
+
+        exchange(code, "other-nonce").andExpect(status().isBadRequest());
+
+        verify(userRepository, never()).findById(user.getId());
+        exchange(code, NONCE).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void errorAndSignupRequiredResultsAreExchangedOnlyOnce() throws Exception {
+        String sessionId = "wait-" + UUID.randomUUID();
+        signupSessionStore.save(new OAuthSignupSession(
+                sessionId, OAuthProvider.GOOGLE, sessionId, sessionId + "@example.com", true, Instant.now()));
+        String signupCode = resultStore.saveSignupRequired(sessionId, opaqueValueService.digest(NONCE));
+        String errorCode = resultStore.saveError(ErrorCode.EMAIL_ALREADY_EXISTS, opaqueValueService.digest(NONCE));
+
+        exchange(signupCode, NONCE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SIGNUP_REQUIRED"));
+        exchange(errorCode, NONCE).andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+
+        exchange(signupCode, NONCE).andExpect(jsonPath("$.code").value("OAUTH_RESULT_INVALID"));
+        exchange(errorCode, NONCE).andExpect(jsonPath("$.code").value("OAUTH_RESULT_INVALID"));
+    }
+
+    @Test
+    void onlyOneOfTwoExchangesOfTheSameCodeSucceeds() throws Exception {
+        User user = activeArtist();
+        String code = loginResultFor(user);
+        AtomicReference<OAuthResultResponse> other = new AtomicReference<>();
+        duringUserLookup(user, () -> other.set(resultService.exchange(code, NONCE)));
+
+        exchange(code, NONCE).andExpect(jsonPath("$.code").value("OAUTH_RESULT_INVALID"));
+
+        assertThat(other.get()).isNotNull();
+    }
+
+    @Test
+    void mismatchedRequestDuringTheAccountLookupFailsBothWithoutIssuingTokens() throws Exception {
+        User user = activeArtist();
+        String code = loginResultFor(user);
+        AtomicReference<Throwable> other = new AtomicReference<>();
+        duringUserLookup(user, () -> other.set(catchThrowable(() -> resultService.exchange(code, "other-nonce"))));
+        Set<String> before = refreshKeys();
+
+        exchange(code, NONCE).andExpect(jsonPath("$.code").value("OAUTH_RESULT_INVALID"));
+
+        assertThat(other.get())
+                .isInstanceOfSatisfying(BusinessException.class, thrown -> assertThat(thrown.getErrorCode())
+                        .isEqualTo(ErrorCode.OAUTH_RESULT_INVALID));
+        assertThat(refreshKeys()).isEqualTo(before);
+    }
+
+    private String loginResultFor(User user) {
+        return resultStore.saveLogin(user.getId(), opaqueValueService.digest(NONCE));
+    }
+
+    private String resultKey(String code) {
+        return OAuthRedisKeys.result(opaqueValueService.digest(code));
+    }
+
+    private ResultActions exchange(String code, String nonce) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/oauth/result")
+                .cookie(new Cookie(bindingCookie.name(), nonce))
+                .contentType(APPLICATION_JSON)
+                .content("{\"code\":\"" + code + "\"}"));
     }
 
     private void exhaustPool() throws SQLException {
