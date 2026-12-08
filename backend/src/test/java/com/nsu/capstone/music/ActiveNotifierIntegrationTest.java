@@ -172,7 +172,11 @@ class ActiveNotifierIntegrationTest extends EventIntegrationTestBase {
         AudioRegistrationTable attempts = new AudioRegistrationTable(
                 jdbc, transactionManager, gate.eligibleSql(), 1, LEASE, Duration.ofMinutes(1), Duration.ofHours(1));
         return new ActiveNotifier(
-                enabled, gate, new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts), attempts, alerts);
+                enabled,
+                gate,
+                new HttpAudioEmbeddingClient(ai.baseUrl(), timeouts, timeouts, ai.noToken()),
+                attempts,
+                alerts);
     }
 
     /** 방금 ACTIVE가 된 곡. {@code profile}이 없으면 통지할 수 없다. */

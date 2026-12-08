@@ -37,7 +37,7 @@ record AiSearchProperties(
     /**
      * 경로를 붙여 부르므로 scheme, host, port만 받는다. URI는 범위 밖 포트도 읽으므로 직접 거절한다.
      *
-     * <p>shortcut: http도 받는다, 017 C12(서비스 인증·네트워크)를 정할 때 https를 강제할지 본다.
+     * <p>http도 받는다. 서비스 토큰이 있을 때의 https 강제는 `AiServerAuth`가 한다(ADR ai_server_auth/00 §6).
      */
     private static void requireBaseUrl(String baseUrl) {
         URI uri = parse(baseUrl);
