@@ -2,6 +2,8 @@ package com.nsu.capstone.profileimage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 import com.nsu.capstone.StatementCountingConfiguration;
 import com.nsu.capstone.StatementLog;
@@ -13,13 +15,20 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 다른 모듈이 쓰는 읽기 창구(ADR profile_image/00 R). */
 @Import(StatementCountingConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
 class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBase {
 
     @Autowired
@@ -30,6 +39,9 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
 
     @Autowired
     private TransactionTemplate transaction;
+
+    @MockitoSpyBean
+    private ProfileImageTable table;
 
     @Test
     void 자기_이미지가_있으면_그_객체의_서명_주소를_준다() {
@@ -77,6 +89,17 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
         assertThatThrownBy(() -> transaction.execute(status -> profileImages.ofArtists(List.of(artist.getId()))))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("프로필 이미지 주소는 트랜잭션 밖에서만 만든다");
+    }
+
+    @Test
+    void 이미지_조회가_실패하면_빈_결과이고_오류를_한_번_남긴다(CapturedOutput output) {
+        doThrow(new CannotGetJdbcConnectionException("연결을 얻지 못했다")).when(table).keyOf(any());
+        doThrow(new QueryTimeoutException("시간 초과")).when(table).activeArtistKeys(any());
+
+        assertThat(profileImages.mine(token(artist))).isEmpty();
+        assertThat(profileImages.ofArtists(List.of(artist.getId()))).isEmpty();
+
+        assertThat(output.getAll().split("프로필 이미지를 조회하지 못했다", -1)).hasSize(3);
     }
 
     private static Jwt token(User user) {
