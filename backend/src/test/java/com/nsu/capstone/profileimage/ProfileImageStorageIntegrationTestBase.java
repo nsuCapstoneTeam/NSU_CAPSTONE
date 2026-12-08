@@ -14,7 +14,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /** 저장소를 LocalStack으로 켠 설정. 컨테이너는 이 클래스를 쓰는 테스트가 함께 쓴다(JVM이 끝날 때 Ryuk이 지운다). */
-abstract class ProfileImageStorageIntegrationTestBase extends ProfileImageIntegrationTestBase {
+public abstract class ProfileImageStorageIntegrationTestBase extends ProfileImageIntegrationTestBase {
 
     protected static final String BUCKET = "profile-image-test";
 
@@ -40,7 +40,7 @@ abstract class ProfileImageStorageIntegrationTestBase extends ProfileImageIntegr
     }
 
     @DynamicPropertySource
-    static void storage(DynamicPropertyRegistry registry) {
+    public static void storage(DynamicPropertyRegistry registry) {
         registry.add("profile-image.storage.enabled", () -> "true");
         registry.add("profile-image.storage.bucket", () -> BUCKET);
         registry.add("profile-image.storage.region", LOCALSTACK::getRegion);
