@@ -1,5 +1,6 @@
 package com.nsu.capstone.profileimage;
 
+import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -60,7 +61,8 @@ class ProfileImageCodec {
             BufferedImage next = new BufferedImage(nextWidth, nextHeight, BufferedImage.TYPE_INT_RGB);
             Graphics2D graphics = next.createGraphics();
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            graphics.drawImage(current, 0, 0, nextWidth, nextHeight, null);
+            // JPEG는 투명을 담지 못한다. 흰 배경에 합친다
+            graphics.drawImage(current, 0, 0, nextWidth, nextHeight, Color.WHITE, null);
             graphics.dispose();
             current = next;
         } while (current.getWidth() != width || current.getHeight() != height);

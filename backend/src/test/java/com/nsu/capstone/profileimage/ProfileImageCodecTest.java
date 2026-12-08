@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import javax.imageio.ImageIO;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -37,6 +38,15 @@ class ProfileImageCodecTest {
         assertThat(stored.getWidth()).isEqualTo(expectedWidth);
         assertThat(stored.getHeight()).isEqualTo(expectedHeight);
         assertColor(stored, expectedWidth / 2, expectedHeight / 2, Color.BLUE);
+    }
+
+    @Test
+    void 투명_영역은_흰_배경이_된다() {
+        BufferedImage transparent = new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB);
+
+        NormalizedImage result = codec.normalize(encode(transparent, "png"));
+
+        assertColor(decode(result.jpeg()), 10, 10, Color.WHITE);
     }
 
     static BufferedImage filled(int width, int height, Color color) {
