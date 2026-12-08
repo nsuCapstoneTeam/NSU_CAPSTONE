@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -12,26 +14,28 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.support.PropertiesLoaderUtils;
 import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
 
-/** 어긋난 설정으로는 서버를 띄우지 않는다(ADR profile_image/00 O1). Hikari connection-timeout은 기본 30초다. */
+/** 어긋난 설정으로는 서버를 띄우지 않는다(ADR profile_image/00 O1). Hikari connection-timeout은 서버 설정값을 쓴다. */
 class ProfileImageStartupTest {
 
     private final ApplicationContextRunner server = new ApplicationContextRunner()
             .withUserConfiguration(ProfileImageConfig.class)
             .withBean(ProfileImageTable.class, () -> mock(ProfileImageTable.class))
             .withBean(Clock.class, Clock::systemUTC)
-            .withBean(DataSource.class, HikariDataSource::new);
+            .withBean(DataSource.class, ProfileImageStartupTest::serverDataSource);
 
-    /** 4 × (api-call-timeout 15초 + connection-timeout 30초 + 6초) = 204초 */
+    /** 4 × (api-call-timeout 15초 + connection-timeout 1초 + 6초) = 88초 */
     @Test
     void 유예_시간이_정상_경로의_4배보다_짧으면_뜨지_않는다() {
-        server.withPropertyValues("profile-image.intent-grace=PT3M23S")
+        server.withPropertyValues("profile-image.intent-grace=PT1M27S")
                 .run(started -> assertThat(started)
                         .hasFailed()
                         .getFailure()
                         .hasMessageContaining("profile-image.intent-grace"));
-        server.withPropertyValues("profile-image.intent-grace=PT3M24S")
+        server.withPropertyValues("profile-image.intent-grace=PT1M28S")
                 .run(started -> assertThat(started).hasNotFailed());
     }
 
@@ -78,6 +82,18 @@ class ProfileImageStartupTest {
     void 버전_관리를_켠_적이_없는_버킷이면_뜬다() {
         storageOn(ProfileImageStorageIntegrationTestBase.BUCKET)
                 .run(started -> assertThat(started).hasNotFailed());
+    }
+
+    private static HikariDataSource serverDataSource() {
+        HikariDataSource dataSource = new HikariDataSource();
+        try {
+            dataSource.setConnectionTimeout(Long.parseLong(PropertiesLoaderUtils.loadProperties(
+                            new ClassPathResource("config/database.properties"))
+                    .getProperty("spring.datasource.hikari.connection-timeout")));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return dataSource;
     }
 
     private ApplicationContextRunner storageOn(String bucket) {
