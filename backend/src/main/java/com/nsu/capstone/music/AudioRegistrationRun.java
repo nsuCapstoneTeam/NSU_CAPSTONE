@@ -18,7 +18,7 @@ import org.springframework.dao.DuplicateKeyException;
 @RequiredArgsConstructor
 class AudioRegistrationRun {
 
-    private static final Duration RELEASE_RETRY_PAUSE = Duration.ofSeconds(1);
+    private static final Duration CLAIM_WRITE_RETRY_PAUSE = Duration.ofSeconds(1);
 
     private final AttemptPolicy policy;
 
@@ -69,16 +69,14 @@ class AudioRegistrationRun {
             leaveToExpiry(claimed);
             return;
         }
-        // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
-        logEnding(
-                log.atWarn().setCause(failure),
-                claimed,
-                new Ending(
-                        Level.WARN,
-                        "DEFERRED",
-                        true,
-                        "error=" + failure.getClass().getSimpleName()));
-        attempts.backOff(claimed, Duration.ZERO);
+        Ending ending = new Ending(
+                Level.WARN, "DEFERRED", true, "error=" + failure.getClass().getSimpleName());
+        try {
+            ending = backOff(claimed, Duration.ZERO, ending);
+        } finally {
+            // 쓰기가 실패해도 원인은 남긴다. 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
+            logEnding(log.atLevel(ending.level()).setCause(failure), claimed, ending);
+        }
     }
 
     /** 판별 규칙을 따로 두지 않고 helper에 묻는다. helper는 연결 대기일 때만 받은 예외를 다른 예외로 바꿔 던진다. */
@@ -95,7 +93,7 @@ class AudioRegistrationRun {
 
     /** 서버가 내려가며 끊은 시도는 실패로 세지 않고 점유가 만료되게 둔다(§5). */
     private void leaveToExpiry(ClaimedRevision claimed) {
-        logEnding(claimed, new Ending(Level.INFO, "INTERRUPTED", false, ""));
+        logEnding(claimed, Ending.interrupted());
     }
 
     private Ending carryOut(ClaimedRevision claimed, AttemptResult result) {
@@ -233,35 +231,45 @@ class AudioRegistrationRun {
 
     private Ending postpone(ClaimedRevision claimed, AttemptResult.DeferKind kind, Duration retryAfter, String detail) {
         return switch (kind) {
-            case BACKOFF -> {
-                attempts.backOff(claimed, retryAfter);
-                yield new Ending(Level.INFO, "DEFERRED", true, detail);
-            }
+            case BACKOFF -> backOff(claimed, retryAfter, new Ending(Level.INFO, "DEFERRED", true, detail));
             case NOT_COUNTED -> release(claimed, Ending.released(detail));
         };
     }
 
-    /**
-     * 점유를 푸는 곳은 여기 하나다. DB 연결 대기로 실패하면 첫 실패부터 {@code backoff.base} 동안 같은 점유 토큰으로 다시 풀고, 그래도 안 되면
-     * 점유 만료에 맡긴다(§9). 연결 대기가 아닌 실패는 그대로 올라간다.
-     */
     private Ending release(ClaimedRevision claimed, Ending released) {
+        return endClaim(() -> attempts.release(claimed), released);
+    }
+
+    private Ending backOff(ClaimedRevision claimed, Duration retryAfter, Ending deferred) {
+        return endClaim(() -> attempts.backOff(claimed, retryAfter), deferred);
+    }
+
+    /**
+     * 점유를 끝내는 쓰기는 모두 여기를 지난다. DB 연결 대기로 실패하면 정한 쓰기를 바꾸지 않고 첫 실패부터 {@code backoff.base} 동안 같은
+     * 점유 토큰으로 다시 쓰고, 그래도 안 되면 점유 만료에 맡긴다(§9). 연결 대기가 아닌 실패는 그대로 올라간다.
+     */
+    private Ending endClaim(Runnable write, Ending written) {
         Deadline giveUp = null;
         while (true) {
             try {
                 MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> {
-                    attempts.release(claimed);
+                    write.run();
                     return null;
                 });
-                return released;
+                return written;
             } catch (BusinessException e) {
                 if (giveUp == null) {
                     giveUp = Deadline.in(attempts.getBackoffBase());
                 }
                 if (giveUp.remainingMillis() == 0) {
-                    return released.pending();
+                    return written.pending();
                 }
-                pause(RELEASE_RETRY_PAUSE);
+                try {
+                    pause(CLAIM_WRITE_RETRY_PAUSE);
+                } catch (IllegalStateException interrupted) {
+                    // 서버가 내려가며 끊으면 leaveToExpiry처럼 점유 만료에 맡긴다(§5)
+                    return Ending.interrupted();
+                }
             }
         }
     }
@@ -385,14 +393,18 @@ class AudioRegistrationRun {
     /** 시도가 끝날 때 남기는 한 줄의 내용. {@code counted}는 이번 시도를 실패로 셌는지다. */
     private record Ending(Level level, String result, boolean counted, String detail) {
 
+        private static Ending interrupted() {
+            return new Ending(Level.INFO, "INTERRUPTED", false, "");
+        }
+
         private static Ending released(String detail) {
             return new Ending(Level.INFO, "RELEASED", false, detail);
         }
 
-        /** 해제를 끝내지 못했다. 남기려던 결과는 {@code intended}에 둔다. */
+        /** 점유를 끝내는 쓰기를 하지 못해 센 것이 없다. 남기려던 결과는 {@code intended}에 둔다. */
         private Ending pending() {
             Level pendingLevel = level == Level.ERROR ? level : Level.WARN;
-            return new Ending(pendingLevel, "RELEASE_PENDING", counted, (detail + " intended=" + result).strip());
+            return new Ending(pendingLevel, "RELEASE_PENDING", false, (detail + " intended=" + result).strip());
         }
 
         private Ending warn(String more) {

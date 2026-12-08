@@ -23,7 +23,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -274,6 +277,96 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         // 삭제 스위치(music.ai-rejection.delete-enabled)가 꺼진 기본 설정이라 곡은 남는다
         assertThat(operator.next()).isEqualTo("[NSU] AI 음원 등록 입력 거절: 해석 실패(곡 유지)");
         assertThat(operator.nothingMore()).isTrue();
+    }
+
+    @Test
+    void BACKOFF_쓰기가_연결_대기로_실패해도_다시_써서_한_번_세고_Retry_After를_지킨다() {
+        ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
+        AtomicBoolean first = new AtomicBoolean(true);
+        attempts = spy(attempts);
+        doAnswer(backOff -> {
+                    List<Connection> held = first.getAndSet(false) ? takeAll() : List.of();
+                    try {
+                        return backOff.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .backOff(any(), any());
+
+        run(transactionManager).process(claim());
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+        assertThat(secondsUntilNextAttempt()).isBetween(590.0, 600.0);
+        verify(attempts, never()).release(any());
+    }
+
+    @Test
+    void BACKOFF_쓰기가_계속_연결_대기로_실패하면_세지_않은_것으로_남기고_점유_만료에_맡긴다(CapturedOutput output) {
+        ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
+        attempts = spy(attemptsBackingOff(Duration.ofSeconds(2)));
+        doAnswer(backOff -> {
+                    List<Connection> held = takeAll();
+                    try {
+                        return backOff.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .backOff(any(), any());
+        ClaimedRevision claimed = claim();
+
+        run(transactionManager).process(claimed);
+
+        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        assertThat(output.getAll().lines().filter(line -> line.contains("result=RELEASE_PENDING")))
+                .singleElement()
+                .asString()
+                .contains("\"level\":\"WARN\"", "musicId=" + musicId, "attempts=0");
+    }
+
+    @Test
+    void 쓰기를_다시_시도하다_중단되면_예외_없이_점유를_만료에_맡긴다() throws InterruptedException {
+        ai.answer(201, READY);
+        CountDownLatch failedOnce = new CountDownLatch(1);
+        attempts = spy(attempts);
+        doThrow(new QueryTimeoutException("문장 상한")).when(attempts).rememberProfile(any(), any());
+        doAnswer(backOff -> {
+                    List<Connection> held = takeAll();
+                    try {
+                        return backOff.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                        failedOnce.countDown();
+                    }
+                })
+                .when(attempts)
+                .backOff(any(), any());
+        ClaimedRevision claimed = claim();
+        AudioRegistrationRun run = run(transactionManager);
+        AtomicReference<Throwable> escaped = new AtomicReference<>();
+        Thread worker = Thread.ofPlatform()
+                .uncaughtExceptionHandler((thread, thrown) -> escaped.set(thrown))
+                .start(() -> run.process(claimed));
+
+        assertThat(failedOnce.await(10, TimeUnit.SECONDS)).isTrue();
+        // 다음 시도 전의 1초 쉬기 안에서 끊는다
+        Thread.sleep(200);
+        worker.interrupt();
+        worker.join(Duration.ofSeconds(5));
+
+        assertThat(worker.isAlive()).isFalse();
+        assertThat(escaped.get()).isNull();
+        assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+    }
+
+    private Double secondsUntilNextAttempt() {
+        return jdbcTemplate.queryForObject(
+                "SELECT extract(epoch FROM next_attempt_at - now()) FROM music_audio_registrations WHERE music_id = ?",
+                Double.class,
+                musicId);
     }
 
     private AudioRegistrationTable attemptsBackingOff(Duration base) {
