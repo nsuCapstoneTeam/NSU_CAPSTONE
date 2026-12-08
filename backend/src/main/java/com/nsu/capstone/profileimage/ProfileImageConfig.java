@@ -2,6 +2,8 @@ package com.nsu.capstone.profileimage;
 
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -54,6 +56,17 @@ class ProfileImageConfig {
                             .build());
         }
         return new S3ProfileImageStore(client.build(), presigner.build(), credentials, storage.bucket());
+    }
+
+    /** 어긋난 설정으로는 서버를 띄우지 않는다(ADR profile_image/00 "설정"). */
+    @Bean
+    SmartInitializingSingleton profileImageSettingsAreSafe(ProfileImageProperties properties) {
+        return () -> {
+            Duration ttl = properties.urlTtl();
+            if (ttl.compareTo(Duration.ofMinutes(1)) < 0 || ttl.compareTo(Duration.ofMinutes(10)) > 0) {
+                throw new IllegalStateException("profile-image.url-ttl은 1분 이상 10분 이하여야 한다: " + ttl);
+            }
+        };
     }
 
     @Bean
