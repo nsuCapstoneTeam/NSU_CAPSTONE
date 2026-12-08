@@ -43,14 +43,20 @@ export const QUESTIONS = [
   },
 ];
 
-export const EMPTY_FORM = {
-  file: null,
-  title: '',
+// 권리 확인 모달에서 고르는 것: 네 질문의 답과 이용허락서. 모달을 완료하지 않고 나가면 이 값으로 돌아간다
+export const EMPTY_RIGHTS = {
   isCover: null,
   isOwnComposition: null,
   hasThirdPartyRights: null,
   isCollectivelyManaged: null,
   licenseFiles: [],
+};
+
+export const EMPTY_FORM = {
+  file: null,
+  title: '',
+  ...EMPTY_RIGHTS,
+  // 권리 확인 모달에서 [동의하고 완료]를 눌러야 true가 된다
   agreed: false,
 };
 
@@ -92,7 +98,32 @@ export function blockedAnswer(form) {
   return hit ? hit.blocked : '';
 }
 
+// 권리 확인 모달의 [동의하고 완료]를 누를 수 없는 이유. 없으면 ''
+// 네 질문에 모두 답하고, 받지 않는 답이 없고, 제3자 권리가 있으면 이용허락서가 맞아야 한다
+export function rightsProblem(rights) {
+  if (QUESTIONS.some((q) => rights[q.key] === null)) return '네 질문에 모두 답해 주세요.';
+  const blocked = blockedAnswer(rights);
+  if (blocked) return blocked;
+  if (rights.hasThirdPartyRights === true) {
+    if (rights.licenseFiles.length === 0) return '다른 권리자의 이용허락서를 1개 이상 내 주세요.';
+    const license = licenseFilesProblem(rights.licenseFiles);
+    if (license) return license;
+  }
+  return '';
+}
+
+// 모달을 마친 뒤 곡 올리기 칸에 보일 한 줄 요약 "커버곡 아님, 직접 만든 곡, 다른 권리자 있음(이용허락서 2개), 신탁 안 함"
+export function rightsSummary(rights) {
+  return [
+    rights.isCover ? '커버곡' : '커버곡 아님',
+    rights.isOwnComposition ? '직접 만든 곡' : '직접 만들지 않은 곡',
+    rights.hasThirdPartyRights ? `다른 권리자 있음(이용허락서 ${rights.licenseFiles.length}개)` : '다른 권리자 없음',
+    rights.isCollectivelyManaged ? '신탁함' : '신탁 안 함',
+  ].join(', ');
+}
+
 // [올리기]를 누를 수 없는 이유 목록 (화면에 그대로 보임). 빈 목록이면 보낼 수 있음
+// 권리 질문과 이용허락서는 모달이 완료 전에 막으므로, 동의 전이면 "권리 확인을 마쳐 주세요" 한 줄만 보인다
 export function formProblems(form) {
   const problems = [];
   const title = form.title.trim();
@@ -100,16 +131,8 @@ export function formProblems(form) {
   else if (audioFileProblem(form.file)) problems.push(audioFileProblem(form.file));
   if (!title) problems.push('곡 제목을 적어 주세요.');
   else if ([...title].length > TITLE_MAX) problems.push(`곡 제목은 ${TITLE_MAX}자까지예요.`);
-  if (QUESTIONS.some((q) => form[q.key] === null)) problems.push('권리 질문 네 개에 모두 답해 주세요.');
-  const blocked = blockedAnswer(form);
-  if (blocked) problems.push(blocked);
-  if (form.hasThirdPartyRights === true && form.licenseFiles.length === 0) {
-    problems.push('다른 권리자의 이용허락서를 1개 이상 내 주세요.');
-  }
-  if (form.hasThirdPartyRights === true && licenseFilesProblem(form.licenseFiles)) {
-    problems.push(licenseFilesProblem(form.licenseFiles));
-  }
-  if (!form.agreed) problems.push('권리 확인과 이용 동의에 체크해 주세요.');
+  if (!form.agreed) problems.push('권리 확인과 이용 동의를 마쳐 주세요.');
+  else if (rightsProblem(form)) problems.push(rightsProblem(form));
   return problems;
 }
 

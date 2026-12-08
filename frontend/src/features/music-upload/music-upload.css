@@ -276,3 +276,89 @@
     gap: 2px;
   }
 }
+
+/* 곡 올리기 칸의 권리 확인 줄: 체크와 요약, [권리 확인하기] */
+.mu-rights {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mu-summary {
+  color: var(--ink);
+}
+
+/* 권리 확인 모달 (도면 예시 모달 .plan-dialog와 같은 모양) */
+.mu-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 20px 48px #0a142440;
+}
+.mu-dialog::backdrop {
+  background: #0b142473;
+}
+.mu-dialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.mu-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 24px 6px;
+}
+.mu-dialog-head h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.mu-dialog > .mu-hint {
+  margin: 0;
+  padding: 0 24px 12px;
+}
+/* 질문과 문구가 길어 본문만 스크롤, 머리와 버튼 줄은 늘 보임 */
+.mu-dialog-body {
+  display: grid;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 4px 24px 18px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding-top: 16px;
+}
+.mu-dialog-body p {
+  margin: 0;
+}
+.mu-consent {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.mu-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 24px 20px;
+}
+.mu-dialog-foot .mu-hint {
+  margin-right: auto;
+}
+
+@media (max-width: 640px) {
+  .mu-dialog-head,
+  .mu-dialog > .mu-hint,
+  .mu-dialog-body,
+  .mu-dialog-foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}

@@ -1,23 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
-import { WARRANTY_CHECKBOX, WARRANTY_INTRO, WARRANTY_ROWS } from './music-rights-warranty.js';
 import {
   EMPTY_FORM,
-  LICENSE_MAX_COUNT,
-  QUESTIONS,
+  EMPTY_RIGHTS,
   TITLE_MAX,
   audioFileProblem,
-  blockedAnswer,
   durationNote,
   formProblems,
-  licenseFilesProblem,
+  rightsSummary,
   songTags,
 } from './music-upload-rules.js';
+import RightsDialog from './rights-dialog.jsx';
 import { useMusicUpload } from './use-music-upload.js';
 import './music-upload.css';
 
 // 마이페이지 '작업물' 메뉴의 곡 올리기 칸 (NSU-200, 계약 docs/api/04_music.md §2)
-// 곡 파일, 제목, 기본값 없는 권리 질문 네 개, (있으면) 이용허락서, 권리 확인·이용 동의를 받아 올린다.
+// 곡 파일과 제목을 받고, 권리 질문 네 개·이용허락서·동의는 권리 확인 모달(rights-dialog.jsx)에서 한 번에 받는다.
 // 상태와 요청은 use-music-upload.js, 입력 규칙과 문구는 music-upload-rules.js에 있다.
 // api, identity: 테스트에서 바꿔 끼운다 (화면에서는 넘기지 않음)
 export default function MusicUploadPanel({ isDemo, active, api, identity }) {
@@ -28,12 +26,22 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
   const [duration, setDuration] = useState(null);
   // [올리기]를 눌렀는데 빠진 것이 있으면 이유 목록을 보인다
   const [showProblems, setShowProblems] = useState(false);
+  // 권리 확인 모달: 열림 여부와, 열 때마다 새로 그리기 위한 번호
+  const [rightsOpen, setRightsOpen] = useState(false);
+  const [rightsKey, setRightsKey] = useState(0);
   const audioRef = useRef(null);
   const fileInputRef = useRef(null);
-  const termsRef = useRef(null);
+  const rightsButtonRef = useRef(null);
   const ids = useId();
 
   const update = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
+  // 권리 답과 동의를 처음 상태로 (모달을 완료하지 않고 나감, 체크를 끔, 동의 문구가 바뀜)
+  const resetRights = () => setForm((prev) => ({ ...prev, ...EMPTY_RIGHTS, agreed: false }));
+
+  function openRights() {
+    setRightsKey((n) => n + 1);
+    setRightsOpen(true);
+  }
 
   // 고른 파일을 브라우저 임시 주소로 미리 듣기 (서버에 보내기 전)
   useEffect(() => {
@@ -52,14 +60,13 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
   const [seenTerms, setSeenTerms] = useState(termsChanged);
   if (seenTerms !== termsChanged) {
     setSeenTerms(termsChanged);
-    setForm((prev) => ({ ...prev, agreed: false }));
+    setForm((prev) => ({ ...prev, ...EMPTY_RIGHTS, agreed: false }));
   }
   useEffect(() => {
-    if (termsChanged) termsRef.current?.scrollIntoView({ block: 'center' });
+    if (termsChanged) rightsButtonRef.current?.scrollIntoView({ block: 'center' });
   }, [termsChanged]);
 
   const problems = formProblems(form);
-  const blocked = blockedAnswer(form);
   const identityBlocked = identityState === 'unverified';
   const waiting = Boolean(waitUntil);
   const canSubmit = !busy && !identityBlocked && !waiting && identityState !== 'checking';
@@ -170,118 +177,36 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
           />
         </label>
 
-        {QUESTIONS.map(({ key, question, help }) => (
-          <fieldset
-            key={key}
-            className="mu-question"
-            disabled={busy}
-          >
-            <legend>{question}</legend>
-            {help && <p className="mu-hint">{help}</p>}
-            <div className="mu-choices">
-              {[
-                [true, '예'],
-                [false, '아니요'],
-              ].map(([value, label]) => (
-                <label key={label}>
-                  <input
-                    type="radio"
-                    name={`${ids}-${key}`}
-                    checked={form[key] === value}
-                    onChange={() => update(key, value)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ))}
-        {blocked && (
-          <p
-            className="mu-gate"
-            role="status"
-          >
-            {blocked}
-          </p>
-        )}
-
-        {form.hasThirdPartyRights === true && (
-          <div className="mu-field">
-            <span
-              className="mu-label"
-              id={`${ids}-license-label`}
-            >
-              이용허락서 <small>PDF, JPEG, PNG, 파일당 5MB 이하, {LICENSE_MAX_COUNT}개까지</small>
-            </span>
-            <label className="upload-box mu-file">
-              <Icon
-                name="file"
-                size={22}
-              />
-              <span>권리자별 이용허락서 고르기</span>
-              <input
-                type="file"
-                multiple
-                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                aria-labelledby={`${ids}-license-label`}
-                disabled={busy}
-                onChange={(e) => {
-                  update('licenseFiles', [...form.licenseFiles, ...e.target.files]);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-            {form.licenseFiles.length > 0 && (
-              <ul className="mu-licenses">
-                {form.licenseFiles.map((file, index) => (
-                  <li key={`${file.name}-${index}`}>
-                    <span>{file.name}</span>
-                    <button
-                      type="button"
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() =>
-                        update(
-                          'licenseFiles',
-                          form.licenseFiles.filter((_, i) => i !== index),
-                        )
-                      }
-                    >
-                      빼기
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {licenseFilesProblem(form.licenseFiles) && <p className="error">{licenseFilesProblem(form.licenseFiles)}</p>}
-          </div>
-        )}
-
-        <div
-          ref={termsRef}
-          className="mu-terms"
-        >
-          <h3>권리 확인과 이용 동의</h3>
-          <p>{WARRANTY_INTRO}</p>
-          <dl>
-            {WARRANTY_ROWS.map(([term, body]) => (
-              <div key={term}>
-                <dt>{term}</dt>
-                <dd>{body}</dd>
-              </div>
-            ))}
-          </dl>
+        <div className="mu-rights">
+          <span className="mu-label">권리 확인과 이용 동의</span>
           <label className="mu-agree">
             <input
               type="checkbox"
               checked={form.agreed}
               disabled={busy}
-              onChange={(e) => update('agreed', e.target.checked)}
+              onChange={(e) => {
+                // 체크를 켜려면 모달에서 답하고 동의해야 한다. 끄면 고른 답도 지운다
+                if (e.target.checked) openRights();
+                else resetRights();
+              }}
             />
             <span>
-              <strong>[필수]</strong> {WARRANTY_CHECKBOX}
+              <strong>[필수]</strong>{' '}
+              {form.agreed ? '권리 질문에 답하고 이용 동의를 마쳤어요.' : '권리 질문 네 개에 답하고 이용 동의를 해 주세요.'}
             </span>
           </label>
+          {form.agreed && <p className="mu-hint mu-summary">{rightsSummary(form)}</p>}
+          <div>
+            <button
+              ref={rightsButtonRef}
+              type="button"
+              className="secondary small"
+              disabled={busy}
+              onClick={openRights}
+            >
+              {form.agreed ? '다시 확인하기' : '권리 확인하기'}
+            </button>
+          </div>
         </div>
 
         {showProblems && problems.length > 0 && (
@@ -323,6 +248,25 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
           {waiting && !busy && <span className="mu-hint">기다린 뒤 다시 누를 수 있어요.</span>}
         </div>
       </form>
+
+      <RightsDialog
+        key={rightsKey}
+        open={rightsOpen}
+        initial={
+          form.agreed
+            ? Object.fromEntries(Object.keys(EMPTY_RIGHTS).map((key) => [key, form[key]]))
+            : EMPTY_RIGHTS
+        }
+        disabled={busy}
+        onConfirm={(rights) => {
+          setForm((prev) => ({ ...prev, ...rights, agreed: true }));
+          setRightsOpen(false);
+        }}
+        onDismiss={() => {
+          resetRights();
+          setRightsOpen(false);
+        }}
+      />
 
       {songs.length > 0 && (
         <div className="mu-songs">

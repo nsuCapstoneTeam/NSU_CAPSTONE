@@ -6,12 +6,15 @@ import { fileURLToPath } from 'node:url';
 import {
   AUDIO_MAX_BYTES,
   EMPTY_FORM,
+  EMPTY_RIGHTS,
   QUESTIONS,
   audioFileProblem,
   blockedAnswer,
   durationNote,
   formProblems,
   licenseFilesProblem,
+  rightsProblem,
+  rightsSummary,
   songTags,
   toFormData,
   uploadErrorOf,
@@ -32,9 +35,26 @@ const READY = {
 };
 
 describe('기본값 없는 네 질문 (계약 §2.1)', () => {
-  it('처음에는 모두 고르지 않은 상태이고, 답하지 않으면 올릴 수 없다', () => {
+  it('처음에는 모두 고르지 않은 상태이고, 답하지 않으면 모달을 완료할 수 없다', () => {
     for (const { key } of QUESTIONS) assert.equal(EMPTY_FORM[key], null, key);
-    assert.ok(formProblems({ ...READY, isCover: null }).includes('권리 질문 네 개에 모두 답해 주세요.'));
+    assert.equal(rightsProblem(EMPTY_RIGHTS), '네 질문에 모두 답해 주세요.');
+    assert.equal(rightsProblem({ ...READY, isCover: null }), '네 질문에 모두 답해 주세요.');
+  });
+
+  it('받지 않는 답이나 빠진 이용허락서가 있으면 모달을 완료할 수 없다', () => {
+    assert.match(rightsProblem({ ...READY, isCollectivelyManaged: true }), /신탁/);
+    assert.match(rightsProblem({ ...READY, hasThirdPartyRights: true, licenseFiles: [] }), /이용허락서/);
+    assert.match(rightsProblem({ ...READY, hasThirdPartyRights: true, licenseFiles: [new File(['x'], 'a.docx')] }), /PDF/);
+    assert.equal(rightsProblem({ ...READY, hasThirdPartyRights: true, licenseFiles: [pdf()] }), '');
+    assert.equal(rightsProblem(READY), '');
+  });
+
+  it('완료한 답을 한 줄로 요약한다 (가운뎃점 없이)', () => {
+    assert.equal(rightsSummary(READY), '커버곡 아님, 직접 만든 곡, 다른 권리자 없음, 신탁 안 함');
+    assert.equal(
+      rightsSummary({ ...READY, hasThirdPartyRights: true, licenseFiles: [pdf(), pdf('b.pdf')] }),
+      '커버곡 아님, 직접 만든 곡, 다른 권리자 있음(이용허락서 2개), 신탁 안 함',
+    );
   });
 
   it('MVP에서 받지 않는 답은 보내기 전에 막는다', () => {
@@ -73,7 +93,11 @@ describe('보낼 수 있는지 (계약 §2.1)', () => {
     assert.deepEqual(formProblems(READY), []);
   });
 
-  it('제3자 권리가 있으면 이용허락서가 필요하다', () => {
+  it('권리 확인을 마치지 않았으면 그 한 줄만 보인다', () => {
+    assert.deepEqual(formProblems({ ...READY, ...EMPTY_RIGHTS, agreed: false }), ['권리 확인과 이용 동의를 마쳐 주세요.']);
+  });
+
+  it('동의했어도 권리 답이 맞지 않으면 올릴 수 없다 (방어)', () => {
     assert.ok(formProblems({ ...READY, hasThirdPartyRights: true }).some((p) => /이용허락서/.test(p)));
     assert.deepEqual(formProblems({ ...READY, hasThirdPartyRights: true, licenseFiles: [pdf()] }), []);
   });
