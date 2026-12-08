@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.application.ArtistOAuthSignupService;
 import com.nsu.capstone.identity.application.AuthTokenService;
 import com.nsu.capstone.identity.application.OAuthResultService;
 import com.nsu.capstone.identity.domain.OAuthProvider;
@@ -27,6 +28,7 @@ import com.nsu.capstone.identity.presentation.dto.OAuthResultResponse;
 import com.nsu.capstone.identity.repository.UserRepository;
 import com.nsu.capstone.identity.security.AuthTokenIssuer;
 import com.nsu.capstone.identity.security.RefreshTokenStore;
+import com.nsu.capstone.identity.signup.SignupSessionFixtures;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
@@ -102,6 +104,9 @@ class ConnectionWaitRetryIntegrationTest {
 
     @Autowired
     OAuthSignupSessionStore signupSessionStore;
+
+    @Autowired
+    ArtistOAuthSignupService signupService;
 
     private static final String NONCE = "binding-nonce";
 
@@ -270,6 +275,34 @@ class ConnectionWaitRetryIntegrationTest {
                 .isInstanceOfSatisfying(BusinessException.class, thrown -> assertThat(thrown.getErrorCode())
                         .isEqualTo(ErrorCode.OAUTH_RESULT_INVALID));
         assertThat(refreshKeys()).isEqualTo(before);
+    }
+
+    @Test
+    void signupThatCannotStartItsTransactionReleasesTheClaimForARetry() throws Exception {
+        String sessionId = readyToSignUp();
+        exhaustPool();
+
+        signup(sessionId).andExpect(status().is5xxServerError());
+
+        assertThat(redisTemplate.hasKey(OAuthRedisKeys.signupSession(sessionId) + ":claim"))
+                .isFalse();
+        releaseConnections();
+        signup(sessionId).andExpect(status().isCreated());
+    }
+
+    private String readyToSignUp() {
+        String sessionId = "wait-" + UUID.randomUUID();
+        signupSessionStore.save(new OAuthSignupSession(
+                sessionId, OAuthProvider.GOOGLE, sessionId, sessionId + "@example.com", true, Instant.now()));
+        signupService.prepare(sessionId, "01012345678", null, SignupTestTerms.agreements(), "127.0.0.1");
+        SignupSessionFixtures.markAllVerified(redisTemplate, sessionId);
+        return sessionId;
+    }
+
+    private ResultActions signup(String sessionId) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/signup/artist/oauth")
+                .contentType(APPLICATION_JSON)
+                .content("{\"oauthSignupSessionId\":\"" + sessionId + "\"}"));
     }
 
     private String loginResultFor(User user) {
