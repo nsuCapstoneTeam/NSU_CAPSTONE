@@ -43,12 +43,13 @@
    - 연결 대기 판별은 NSU-226 설계(2026-12-08 지휘 세션 전달 기준)가 공용 `ConnectionWaitFailure.isCauseOf`(`global.exception`)로 옮기고, 이 helper도 그것을 쓰게 바꾼다. 이 ADR은 새 판별을 만들지 않는다. 어느 PR이 먼저 머지돼도 이 결정의 호출은 바뀌지 않는다.
    - NSU-226이 연결 대기 실패의 오류 코드를 통일하면 이 호출의 오류 코드도 그것을 따른다. `NOT_COUNTED`는 `BusinessException`이면 되므로 코드와 상관없다.
    - 전이 밖의 DB 문장(시도 중의 `holdBusy`·`clearBusy`·`rememberProfile`·`restoreBusy` 등)이 연결 대기로 실패해 `process()`의 catch까지 올라오면, 그 catch도 `BACKOFF` 대신 아래 해제(재시도 포함)로 보낸다. 작업 스레드의 시도에서 연결 대기 실패는 어디서 났든 세지 않는다는 규칙을 이 catch 한 곳이 맡는다. 연결 대기가 아닌 예외는 지금처럼 `BACKOFF`다. 각자 안에서 잡아 `BACKOFF`로 정하는 곳(게이트 `UNKNOWN`, 판정 기록 실패, 입력 거절 창구의 예외)은 그대로다(Excluded). 해제는 `lease_token` 조건이라, 커밋 뒤 단계의 연결 대기가 이 catch에 와도 이미 풀린 점유를 다시 바꾸지 않는다. (2026-12-09 review-pass 지적 반영. 처음 설계는 전이 트랜잭션만 다뤘다.)
-   - `NOT_COUNTED`로 정한 해제가 DB 연결 대기로 실패해도 그 결정을 바꾸지 않는다. 점유를 푸는 호출(`AudioRegistrationTable.release`)은 모두 한 메서드(`AudioRegistrationRun`의 해제 메서드)를 지난다. `postpone`의 `NOT_COUNTED` 갈래, 위 `process()` catch, 입력 거절 창구 커밋 뒤의 해제, `ACTIVE_CONFLICT`의 해제가 대상이다. 입력 거절 뒤의 운영 알림(`alerts.inputRejected`)은 해제 결과와 상관없이 부른다.
+   - `NOT_COUNTED`로 정한 해제가 DB 연결 대기로 실패해도 그 결정을 바꾸지 않는다. `AudioRegistrationRun` 안에서 점유를 끝내는 쓰기(`AudioRegistrationTable.release`·`backOff`)는 모두 한 메서드를 지난다. `AudioRegistrationJob`이 작업 풀 거절 때 바로 푸는 해제는 대상이 아니다(스케줄러 스레드에서 작업 풀이 찼을 때만 난다). `postpone`의 `NOT_COUNTED` 갈래, 위 `process()` catch, 입력 거절 창구 커밋 뒤의 해제, `ACTIVE_CONFLICT`의 해제가 대상이다. 입력 거절 뒤의 운영 알림(`alerts.inputRejected`)은 해제 결과와 상관없이 부른다.
      1. 해제(`AudioRegistrationTable.release`)가 연결 대기로 실패하면 1초 쉬고 같은 `lease_token`으로 다시 부른다. 해제 문장은 `lease_token`이 같을 때만 행을 바꾸므로 여러 번 불러도 결과가 같다.
      2. 첫 실패부터 `backoff.base`(기본 1분)가 지날 때까지 되풀이한다. 그 안에 풀리면 `attempts`는 그대로이고 결과 로그는 지금처럼 `result=RELEASED`다.
      3. 그래도 실패하면 예외를 던지지 않고 점유를 lease 만료(10분)에 맡긴다. `attempts`는 그대로이고, warn 로그 `result=RELEASE_PENDING`을 남긴다. `process()`의 catch가 `BACKOFF`로 세는 길로 가지 않는다.
      4. 연결 대기 판별은 위 helper와 같은 판별을 쓴다. 연결 대기가 아닌 해제 실패는 지금처럼 예외로 올라가 `process()`의 catch가 `BACKOFF`를 시도한다.
      5. 쉬는 중에 서버가 작업 스레드를 끊으면 지금처럼 `INTERRUPTED`로 끝나고 점유는 lease 만료에 맡긴다.
+     6. `BACKOFF`로 정한 쓰기(`backOff`)가 연결 대기로 실패해도 같은 방식으로 `backOff`를 다시 시도한다. 횟수 없는 해제로 바꾸지 않는다. 그래야 AI가 준 `Retry-After`와 backoff 간격을 지킨다. `backOff` 문장도 `lease_token`이 같을 때만 행을 바꾸고 점유를 비우므로, 다시 불러도 횟수가 두 번 늘지 않는다. (2026-12-09 review-pass 확인 리뷰 참고 반영)
 
 4. **응답 코드와 오류 표, 요청·응답 형식은 바뀌지 않는다.**
    - Breaking change가 없다. 프런트 변경도 없다.
@@ -221,8 +222,11 @@
 | `backend/src/main/java/com/nsu/capstone/identity/application/ArtistOAuthSignupService.java` | 시작 실패 해제(Decision 2) | 강석윤(PR 특이사항) |
 | `backend/src/main/java/com/nsu/capstone/music/RevisionTransitions.java` | `underArtistLock`을 helper로 감싼다(Decision 3) | 김동엽 |
 | `backend/src/main/java/com/nsu/capstone/music/AudioRegistrationRun.java` | `NOT_COUNTED` 해제의 연결 대기 재시도(Decision 3) | 김동엽 |
-| 기존 시험: `AuthTokenServiceTest`, `TokenRefreshLogoutIntegrationTest`, `RefreshTokenStoreIntegrationTest`, `OAuthResultServiceTest`, `OAuthRedisStoreIntegrationTest`, `ArtistOAuthSignupServiceTest` | `find` stub과 새 동작 시험 | 강석윤(PR 특이사항) |
-| 새 시험 파일 | 풀 고갈 회귀 시험(R1·R2·R3), A1 회귀 시험 | 새 파일 |
+| `backend/src/main/java/com/nsu/capstone/music/AudioRegistrationTable.java` | 재시도 상한에 쓰는 `backoffBase` getter | 김동엽 |
+| 기존 시험: `AuthTokenServiceTest`, `OAuthResultServiceTest`, `ArtistOAuthSignupServiceTest` | `find` stub과 새 동작 시험 | 강석윤(PR 특이사항) |
+| 새 시험 파일: `ConnectionWaitRetryIntegrationTest`, `AudioRegistrationConnectionWaitIntegrationTest` | 풀 고갈 회귀 시험(R1·R2·R3), A1 회귀 시험 | 새 파일 |
+
+- 처음 표에 있던 `TokenRefreshLogoutIntegrationTest`·`RefreshTokenStoreIntegrationTest`·`OAuthRedisStoreIntegrationTest`는 고치지 않았다. 새 동작 시험은 새 파일에 두었다.
 
 - 새 운영 코드 파일은 없다. 그래서 `lombok-style-files.txt`는 바뀌지 않는다.
 - `AudioRegistrationRunIntegrationTest`는 #371(2026-12-08 머지, 이 브랜치의 기준 커밋 뒤)이 고쳤다. 구현 세션은 시작 전에 `origin/main`을 병합한다. A1 시험은 새 파일에 둔다.
@@ -246,6 +250,7 @@
 11b. A1 해제 포기: 해제가 `backoff.base` 동안 계속 연결 대기로 실패하면 예외 없이 끝나고, `attempts`와 `lease_token`이 그대로이며 `result=RELEASE_PENDING` warn 로그가 남는다. `backOff`는 불리지 않는다. 연결 대기가 아닌 해제 실패는 지금처럼 `backOff`를 부른다. 시험은 `backoff.base`를 짧게 주고, 해제 실패는 `@MockitoSpyBean`으로 만든다.
 11c. A1 전이 밖: 시도 중 전이 밖의 DB 문장(예: `rememberProfile`)이 연결 대기로 실패하면 `attempts`가 그대로이고 점유가 풀린다(`next_attempt_at ≤ now()`). 연결 대기가 아닌 예외는 지금처럼 `attempts`가 1 는다.
 11d. A1 입력 거절 해제: 창구 커밋 뒤 해제가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 점유가 풀리고 `alerts.inputRejected`가 한 번 불린다.
+11e. A1 `BACKOFF` 쓰기: `BACKOFF`로 정한 시도의 `backOff`가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 `attempts`가 정확히 1 늘고 `next_attempt_at`이 정한 간격(`Retry-After` 포함)을 따른다. 해제로 바뀌지 않는다.
 12. 기존 시험은 같은 이유로 통과해야 한다. `consume`만 stub한 단위 시험은 `find`가 비어 다른 이유로 `400`·`401`이 날 수 있다. 그런 시험은 `find`를 함께 stub하고, 오류 코드와 호출 순서로 이유를 확인한다.
 13. 구현 전에 1·5·9·11·11a가 `main`에서 실패하는 것을 먼저 본다(11c·11d는 고치기 전 코드에서 실패하는 것을 먼저 본다).
 
