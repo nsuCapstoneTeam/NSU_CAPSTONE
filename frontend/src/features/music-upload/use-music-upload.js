@@ -11,8 +11,11 @@ const authHeader = () => tokenStore.authHeader();
 const defaultApi = createMusicUploadApi({ mode: AUTH_API_MODE, authHeader });
 const defaultIdentity = createIdentityVerificationApi({ authHeader });
 
+const defaultNow = () => Date.now();
+
 // isDemo: 체험 모드. 본인확인을 읽지 않고 서버에 보내지 않는다
-export function useMusicUpload({ isDemo, api = defaultApi, identity = defaultIdentity, now = () => Date.now() }) {
+// active: '작업물' 메뉴가 보이는지. 다른 메뉴(프로필)에서 본인확인을 마치고 돌아오면 다시 읽는다 (CodeRabbit 리뷰)
+export function useMusicUpload({ isDemo, active = true, api = defaultApi, identity = defaultIdentity, now = defaultNow }) {
   // identityState: 'demo' | 'checking' | 'verified' | 'unverified' | 'unknown'(읽지 못함. 서버가 판정하게 보낼 수 있음)
   const [identityState, setIdentityState] = useState(isDemo ? 'demo' : 'checking');
   const [busy, setBusy] = useState(false);
@@ -24,34 +27,56 @@ export function useMusicUpload({ isDemo, api = defaultApi, identity = defaultIde
   const [waitUntil, setWaitUntil] = useState(null);
   // 이번에 올린 곡 (곡 목록 API가 아직 없어 이 화면에서 올린 것만 보임, NSU-12)
   const [songs, setSongs] = useState([]);
-  // 동의 문구가 바뀌었다는 응답을 받은 횟수. 바뀌면 화면이 동의 체크를 풀고 문구를 다시 보인다
+  // waitSeconds: 다시 올릴 수 있을 때까지 남은 초 (1초마다 줄어듦, 화면 표시용)
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  // 동의 문구가 바뀌었다는 응답을 받은 횟수. 바뀌면 화면이 동의 체크를 풀고 권리 확인 줄로 이동한다
   const [termsChanged, setTermsChanged] = useState(0);
+  // 이 화면의 동의 문구가 서버 문구보다 오래됨. 새로고침해야 새 문구와 버전을 받으므로 그때까지 올리기를 막는다
+  const [termsStale, setTermsStale] = useState(false);
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
-    let cancelled = false;
-    if (!isDemo) {
-      identity.getStatus().then(
-        (status) => {
-          if (!cancelled) setIdentityState(status.isVerified ? 'verified' : 'unverified');
-        },
-        () => {
-          if (!cancelled) setIdentityState('unknown');
-        },
-      );
-    }
     return () => {
-      cancelled = true;
       alive.current = false;
     };
-  }, [isDemo, identity]);
+  }, []);
 
-  // 429의 Retry-After가 지나면 다시 올릴 수 있게 푼다
+  // 본인확인 상태: 메뉴가 보일 때마다 다시 읽는다. 읽지 못하면 막지 않고 서버가 판정하게 둔다
+  useEffect(() => {
+    if (isDemo || !active) return undefined;
+    let cancelled = false;
+    identity.getStatus().then(
+      (status) => {
+        if (!cancelled) setIdentityState(status.isVerified ? 'verified' : 'unverified');
+      },
+      () => {
+        if (!cancelled) setIdentityState((prev) => (prev === 'verified' ? prev : 'unknown'));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemo, identity, active]);
+
+  // 429의 Retry-After: 1초마다 남은 시간을 갱신하고, 지나면 다시 올릴 수 있게 푼다 (CodeRabbit 리뷰)
   useEffect(() => {
     if (!waitUntil) return undefined;
-    const timer = setTimeout(() => setWaitUntil(null), Math.max(0, waitUntil - now()));
-    return () => clearTimeout(timer);
+    const tick = () => {
+      const left = Math.ceil((waitUntil - now()) / 1000);
+      if (left > 0) {
+        setWaitSeconds(left);
+      } else {
+        setWaitSeconds(0);
+        setWaitUntil(null);
+      }
+    };
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
   }, [waitUntil, now]);
 
   // 올리기. 응답을 받기 전에는 다시 누를 수 없다. 성공하면 true
@@ -77,7 +102,10 @@ export function useMusicUpload({ isDemo, api = defaultApi, identity = defaultIde
       // 본인확인 전이면 위쪽 본인확인 안내가 같은 말을 하므로 아래 알림은 띄우지 않는다
       setNotice(kind === 'identity' ? null : { tone: 'error', text: message });
       if (kind === 'identity') setIdentityState('unverified');
-      if (kind === 'terms') setTermsChanged((n) => n + 1);
+      if (kind === 'terms') {
+        setTermsChanged((n) => n + 1);
+        setTermsStale(true);
+      }
       if (kind === 'wait' && error.retryAfterSeconds) setWaitUntil(now() + error.retryAfterSeconds * 1000);
       return false;
     } finally {
@@ -94,8 +122,10 @@ export function useMusicUpload({ isDemo, api = defaultApi, identity = defaultIde
     retry,
     notice,
     waitUntil,
+    waitSeconds,
     songs,
     termsChanged,
+    termsStale,
     submit,
     clearNotice: () => setNotice(null),
   };

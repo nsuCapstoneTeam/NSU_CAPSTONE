@@ -11,6 +11,7 @@ import {
   songTags,
 } from './music-upload-rules.js';
 import RightsDialog from './rights-dialog.jsx';
+import { formatWait } from '../auth/api/auth-api.js';
 import { useMusicUpload } from './use-music-upload.js';
 import './music-upload.css';
 
@@ -19,8 +20,8 @@ import './music-upload.css';
 // 상태와 요청은 use-music-upload.js, 입력 규칙과 문구는 music-upload-rules.js에 있다.
 // api, identity: 테스트에서 바꿔 끼운다 (화면에서는 넘기지 않음)
 export default function MusicUploadPanel({ isDemo, active, api, identity }) {
-  const upload = useMusicUpload({ isDemo, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
-  const { identityState, busy, retry, notice, waitUntil, songs, termsChanged } = upload;
+  const upload = useMusicUpload({ isDemo, active, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
+  const { identityState, busy, retry, notice, waitUntil, waitSeconds, songs, termsChanged, termsStale } = upload;
   const [form, setForm] = useState(EMPTY_FORM);
   // 브라우저가 잰 길이(초). 모르면 null
   const [duration, setDuration] = useState(null);
@@ -69,7 +70,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
   const problems = formProblems(form);
   const identityBlocked = identityState === 'unverified';
   const waiting = Boolean(waitUntil);
-  const canSubmit = !busy && !identityBlocked && !waiting && identityState !== 'checking';
+  const canSubmit = !busy && !identityBlocked && !waiting && !termsStale && identityState !== 'checking';
 
   function chooseFile(file) {
     setDuration(null);
@@ -168,9 +169,10 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
 
         <label className="mu-field">
           <span className="mu-label">곡 제목</span>
+          {/* 100자 검사는 코드 포인트로 한다(formProblems). maxLength는 UTF-16 단위라 이모지 100자도 들어가게 두 배로 둔다 */}
           <input
             value={form.title}
-            maxLength={TITLE_MAX + 20}
+            maxLength={TITLE_MAX * 2}
             disabled={busy}
             onChange={(e) => update('title', e.target.value)}
             placeholder="행사 관계자에게 보일 제목"
@@ -183,7 +185,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
             <input
               type="checkbox"
               checked={form.agreed}
-              disabled={busy}
+              disabled={busy || termsStale}
               onChange={(e) => {
                 // 체크를 켜려면 모달에서 답하고 동의해야 한다. 끄면 고른 답도 지운다
                 if (e.target.checked) openRights();
@@ -201,7 +203,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
               ref={rightsButtonRef}
               type="button"
               className="secondary small"
-              disabled={busy}
+              disabled={busy || termsStale}
               onClick={openRights}
             >
               {form.agreed ? '다시 확인하기' : '권리 확인하기'}
@@ -228,6 +230,17 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
             {notice.text}
           </p>
         )}
+        {termsStale && (
+          <div>
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => window.location.reload()}
+            >
+              페이지 새로고침
+            </button>
+          </div>
+        )}
 
         <div className="mu-actions">
           <button
@@ -245,7 +258,11 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
               {retry ? `연결이 끊겨 같은 파일로 다시 보내고 있어요 (${retry.n}/${retry.total})` : '파일 크기에 따라 시간이 걸릴 수 있어요.'}
             </span>
           )}
-          {waiting && !busy && <span className="mu-hint">기다린 뒤 다시 누를 수 있어요.</span>}
+          {waiting && !busy && (
+            <span className="mu-hint">
+              {waitSeconds > 0 ? `${formatWait(waitSeconds)} 뒤에 다시 누를 수 있어요.` : '잠시 뒤 다시 누를 수 있어요.'}
+            </span>
+          )}
         </div>
       </form>
 

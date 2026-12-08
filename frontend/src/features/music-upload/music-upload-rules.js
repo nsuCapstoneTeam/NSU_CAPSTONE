@@ -155,9 +155,10 @@ export function toFormData(form, FormDataImpl = FormData) {
 //   kind: 'identity'(본인확인 안내) · 'terms'(동의 문구를 다시 보여 줌) · 'wait'(Retry-After 뒤 다시) · 'retry'(다시 올리기) · 'stop'
 const ERRORS = {
   IDENTITY_VERIFICATION_REQUIRED: ['identity', '곡은 실명 본인확인을 마친 아티스트만 올릴 수 있어요. 프로필 메뉴의 검증 현황에서 먼저 받아 주세요.'],
+  // 이 화면에 실린 문구가 오래됐다는 뜻이라, 새로고침해야 새 문구와 버전을 받는다 (계약 §2.3, CodeRabbit 리뷰)
   REQUIRED_TERMS_NOT_AGREED: [
     'terms',
-    '권리 확인 문구가 바뀌었어요. 바뀐 문구를 다시 읽고 동의해 주세요. 응답이 끊긴 사이에 곡이 이미 올라갔을 수도 있어요.',
+    '권리 확인 문구가 바뀌었어요. 페이지를 새로고침해 바뀐 문구를 읽고 다시 동의해 주세요. 응답이 끊긴 사이에 곡이 이미 올라갔을 수도 있어요.',
   ],
   VALIDATION_ERROR: ['stop', '서버가 입력 값을 받지 않았어요. 칸을 다시 확인해 주세요.'],
   UNSUPPORTED_AUDIO_FORMAT: ['stop', 'MP3 파일만 올릴 수 있어요. 다른 형식이나 손상된 파일은 MP3로 다시 내보내 주세요.'],
