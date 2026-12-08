@@ -28,6 +28,7 @@ public enum ErrorCode {
     AUTHENTICATION_REQUIRED("AUTHENTICATION_REQUIRED", HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     REFRESH_TOKEN_INVALID("REFRESH_TOKEN_INVALID", HttpStatus.UNAUTHORIZED, "로그인이 만료되었거나 로그아웃되었습니다. 다시 로그인해 주세요."),
     ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    DEMO_WRITE_NOT_ALLOWED("DEMO_WRITE_NOT_ALLOWED", HttpStatus.FORBIDDEN, "시연 서버에서는 허용된 계정만 데이터를 바꿀 수 있습니다."),
     OAUTH_AUTHENTICATION_FAILED("OAUTH_AUTHENTICATION_FAILED", HttpStatus.UNAUTHORIZED, "OAuth 인증에 실패했습니다."),
     OAUTH_PROVIDER_UNAVAILABLE(
             "OAUTH_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "OAuth Provider에 연결할 수 없습니다."),
