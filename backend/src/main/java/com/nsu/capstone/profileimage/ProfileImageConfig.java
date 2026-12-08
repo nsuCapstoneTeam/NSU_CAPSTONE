@@ -1,6 +1,7 @@
 package com.nsu.capstone.profileimage;
 
 import java.net.URI;
+import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,7 +57,7 @@ class ProfileImageConfig {
     }
 
     @Bean
-    ProfileImageSigner profileImageSigner(ProfileImageStore store, ProfileImageProperties properties) {
-        return new ProfileImageSigner(store, properties.urlTtl());
+    ProfileImageSigner profileImageSigner(ProfileImageStore store, ProfileImageProperties properties, Clock clock) {
+        return new ProfileImageSigner(store, properties.urlTtl(), clock);
     }
 }

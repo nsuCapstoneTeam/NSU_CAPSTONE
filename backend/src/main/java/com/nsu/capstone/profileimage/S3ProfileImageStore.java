@@ -13,6 +13,7 @@ import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.identity.spi.AwsSessionCredentialsIdentity;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -50,7 +51,16 @@ class S3ProfileImageStore implements ProfileImageStore, AutoCloseable {
                         .responseExpires(expiresAt)
                         .overrideConfiguration(request ->
                                 request.credentialsProvider(StaticCredentialsProvider.create(used)))));
-        return Optional.of(new SignedUrl(signed.url().toString(), signed.expiration()));
+        return Optional.of(new SignedUrl(signed.url().toString(), reusableUntil(signed.expiration(), used)));
+    }
+
+    /** 자격 증명이 먼저 만료되면 S3는 주소 만료 전에도 거절한다. 만료를 모르는 임시 자격 증명의 주소는 다시 쓰지 않는다. */
+    private static Instant reusableUntil(Instant urlExpiry, AwsCredentials used) {
+        Optional<Instant> credentialExpiry = used.expirationTime();
+        if (credentialExpiry.isEmpty()) {
+            return used instanceof AwsSessionCredentialsIdentity ? Instant.EPOCH : urlExpiry;
+        }
+        return credentialExpiry.get().isBefore(urlExpiry) ? credentialExpiry.get() : urlExpiry;
     }
 
     @Override
