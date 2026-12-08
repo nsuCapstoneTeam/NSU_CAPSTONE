@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(46);
+        assertThat(otherApis).hasSize(47);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -334,6 +334,7 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/comments/{commentId}           | 204 | ''
         post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
         post   | /api/v1/instant-recommendations | 200 | InstantRecommendationResponse
+        get    | /api/v1/me/music | 200 | MusicListView
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 200 | AudioUrlResponse
         post   | /api/v1/me/music | 201 | MusicView
         put    | /api/v1/me/music/{musicId}/copyright-registration | 200 | MusicView
@@ -422,6 +423,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events/{eventId}/recommendations
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
         post   | /api/v1/instant-recommendations
+        get    | /api/v1/me/music
         post   | /api/v1/me/music
         put    | /api/v1/me/music/{musicId}/copyright-registration
         get    | /api/v1/me/ai-recommendation
@@ -480,6 +482,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,RECOMMENDATION_IN_PROGRESS;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 400=INVALID_EVENT_ID,INVALID_RECOMMENDATION_ID,INVALID_MUSIC_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND,RECOMMENDATION_NOT_FOUND,MUSIC_NOT_FOUND;409=RECOMMENDATION_OUTDATED;429=TOO_MANY_REQUESTS;503=PLAYBACK_UNAVAILABLE
         post   | /api/v1/instant-recommendations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;415=ProblemDetail;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        get    | /api/v1/me/music | 403=ACCESS_DENIED
         post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED,MUSIC_AUDIO_REJECTED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
         put    | /api/v1/me/music/{musicId}/copyright-registration | 400=INVALID_MUSIC_ID,VALIDATION_ERROR,UNSUPPORTED_CERTIFICATE_FORMAT,COPYRIGHT_REGISTRATION_MISMATCH;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,IDENTITY_NAME_UNAVAILABLE;404=MUSIC_NOT_FOUND;409=MUSIC_RIGHTS_SUSPENDED,COPYRIGHT_REGISTRATION_ALREADY_USED;413=CERTIFICATE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=COPYRIGHT_REGISTRY_UNAVAILABLE,COPYRIGHT_REGISTRATION_BUSY
         get    | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED

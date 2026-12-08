@@ -18,6 +18,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -39,6 +40,17 @@ class MusicController {
     private final CopyrightRegistrations registrations;
 
     private final MultipartConfigElement multipartLimits;
+
+    @GetMapping("/api/v1/me/music")
+    @PreAuthorize("hasRole('ARTIST')")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    MusicListView list(@AuthenticationPrincipal Jwt caller) {
+        return uploads.list(UUID.fromString(caller.getSubject()));
+    }
 
     @PostMapping(path = "/api/v1/me/music", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ARTIST')")
