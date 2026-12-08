@@ -151,7 +151,6 @@ const ERRORS = {
   MUSIC_RIGHTS_SUSPENDED: ['stop', '권리 신고로 중단된 파일이라 올릴 수 없어요.'],
   MUSIC_AUDIO_REJECTED: ['stop', '이 파일은 지금 다시 올릴 수 없어요. 원본에서 다시 내보낸 파일이나 다른 파일을 올려 주세요.'],
   ACCESS_DENIED: ['stop', '이 계정은 곡을 올릴 수 없어요. 활동 중인 아티스트 계정만 올릴 수 있어요.'],
-  DEMO_WRITE_NOT_ALLOWED: ['stop', '시연 서버에서는 팀 계정만 곡을 올릴 수 있어요.'],
   AUTHENTICATION_REQUIRED: ['stop', '로그인 시간이 지났어요. 다시 로그인한 뒤 올려 주세요. 고른 파일은 다시 골라야 해요.'],
   TOO_MANY_REQUESTS: ['wait', '요청이 너무 많아요. 잠시 뒤에 다시 올려 주세요.'],
   ACCOUNT_CHANGED: ['stop', '로그인한 계정이 바뀌어 올리기를 멈췄어요.'],
@@ -167,13 +166,23 @@ export function uploadErrorOf({ code, retryAfterSeconds = null } = {}) {
   return { kind, message };
 }
 
-// 올린 곡 한 줄의 상태 문구 (계약 §1.1 audioStatus). 모르는 값은 그대로
-export function audioStatusText(status) {
-  return (
-    {
-      PROCESSING: 'AI 분석을 기다리고 있어요',
-      ACTIVE: '추천에 쓸 수 있어요',
-      FAILED: 'AI가 분석하지 못했어요',
-    }[status] ?? String(status ?? '')
-  );
+// 올린 곡 한 줄의 상태 꼬리표 [{ text, tone }] (계약 §1.1, Slack #dev 12-07 김동엽 화면 안내)
+//   분석 중은 실패처럼 보이지 않게 'muted'(빨간색·경고 없이). 모르는 audioStatus는 꼬리표를 만들지 않는다
+//   tone: 'muted' · 'ok' · 'warn'
+const AUDIO_STATUS = {
+  PROCESSING: { text: '분석 중', tone: 'muted' },
+  ACTIVE: { text: '추천에 쓰이는 곡', tone: 'ok' },
+  FAILED: { text: '분석하지 못한 곡이에요. 추천에 나오지 않아요', tone: 'warn' },
+};
+// 시연 서버에서 나오는 등록부는 DEMO뿐이다. 모르는 등록부는 이름 없이 일치만 알린다
+const REGISTRY = { DEMO: '시연용 가상 등록부와 일치' };
+
+export function songTags(song) {
+  return [
+    ...(Object.hasOwn(AUDIO_STATUS, song?.audioStatus ?? '') ? [AUDIO_STATUS[song.audioStatus]] : []),
+    ...(song?.isSuspended ? [{ text: '재생 중단', tone: 'warn' }] : []),
+    ...(song?.isRegistrationMatched
+      ? [{ text: Object.hasOwn(REGISTRY, song.registrySource ?? '') ? REGISTRY[song.registrySource] : '저작권 등록부와 일치', tone: 'ok' }]
+      : []),
+  ];
 }

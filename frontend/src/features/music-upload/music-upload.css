@@ -247,9 +247,27 @@
   gap: 4px 12px;
   font-size: 14px;
 }
-.mu-songs li span {
+.mu-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* 상태 꼬리표: 분석 중은 회색(실패처럼 보이지 않게), 추천에 쓰임·등록부 일치는 파랑, 분석 못 함·재생 중단은 진한 글자 */
+.mu-tag {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--soft);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+.mu-tag.is-ok {
+  background: var(--tint);
+  color: var(--blue);
+}
+.mu-tag.is-warn {
+  color: var(--ink);
 }
 
 @media (max-width: 640px) {

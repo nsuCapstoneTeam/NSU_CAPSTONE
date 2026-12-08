@@ -7,11 +7,11 @@ import {
   QUESTIONS,
   TITLE_MAX,
   audioFileProblem,
-  audioStatusText,
   blockedAnswer,
   durationNote,
   formProblems,
   licenseFilesProblem,
+  songTags,
 } from './music-upload-rules.js';
 import { useMusicUpload } from './use-music-upload.js';
 import './music-upload.css';
@@ -331,7 +331,16 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
             {songs.map((song) => (
               <li key={song.musicId}>
                 <strong>{song.title}</strong>
-                <span>{audioStatusText(song.audioStatus)}</span>
+                <span className="mu-tags">
+                  {songTags(song).map((tag) => (
+                    <span
+                      key={tag.text}
+                      className={`mu-tag is-${tag.tone}`}
+                    >
+                      {tag.text}
+                    </span>
+                  ))}
+                </span>
               </li>
             ))}
           </ul>

@@ -12,6 +12,7 @@ import {
   durationNote,
   formProblems,
   licenseFilesProblem,
+  songTags,
   toFormData,
   uploadErrorOf,
 } from './music-upload-rules.js';
@@ -125,6 +126,37 @@ describe('실패 안내 (계약 §2.3 "화면이 할 일", §4)', () => {
   it('연결 실패와 모르는 code는 다시 올리기다', () => {
     assert.equal(uploadErrorOf({ code: 'NETWORK_ERROR' }).kind, 'retry');
     assert.equal(uploadErrorOf({ code: 'SOMETHING_NEW' }).kind, 'retry');
+  });
+});
+
+describe('올린 곡의 상태 꼬리표 (계약 §1.1, 김동엽 화면 안내)', () => {
+  const texts = (song) => songTags(song).map((t) => t.text);
+
+  it('분석 중은 실패처럼 보이지 않는다', () => {
+    assert.deepEqual(songTags({ audioStatus: 'PROCESSING' }), [{ text: '분석 중', tone: 'muted' }]);
+  });
+
+  it('추천에 쓰이는 곡, 분석하지 못한 곡', () => {
+    assert.deepEqual(texts({ audioStatus: 'ACTIVE' }), ['추천에 쓰이는 곡']);
+    assert.deepEqual(texts({ audioStatus: 'FAILED' }), ['분석하지 못한 곡이에요. 추천에 나오지 않아요']);
+  });
+
+  it('재생 중단과 시연용 가상 등록부 일치를 함께 보인다', () => {
+    assert.deepEqual(texts({ audioStatus: 'ACTIVE', isSuspended: true, isRegistrationMatched: true, registrySource: 'DEMO' }), [
+      '추천에 쓰이는 곡',
+      '재생 중단',
+      '시연용 가상 등록부와 일치',
+    ]);
+  });
+
+  it('모르는 상태와 등록부는 지어내지 않는다', () => {
+    assert.deepEqual(texts({ audioStatus: 'QUEUED' }), []);
+    assert.deepEqual(texts({ isRegistrationMatched: true, registrySource: 'NEW_REGISTRY' }), ['저작권 등록부와 일치']);
+  });
+
+  it('음질을 평가하는 표현을 쓰지 않는다', () => {
+    const all = ['PROCESSING', 'ACTIVE', 'FAILED'].flatMap((audioStatus) => texts({ audioStatus })).join(' ');
+    assert.doesNotMatch(all, /음질|품질/);
   });
 });
 
