@@ -266,6 +266,23 @@ class ProfileImageCodecTest {
         return bytes.toByteArray();
     }
 
+    /** 마커 검사가 디코더와 다르게 읽는 파일이 또 있어도, 디코더가 읽는 scan 수는 상한을 넘지 않는다. */
+    @Test
+    void 디코더에도_scan_상한을_건다() {
+        AtomicInteger lastPass = new AtomicInteger();
+        ProfileImageCodec observed = new ProfileImageCodec() {
+            @Override
+            BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+                lastPass.set(param.getSourceMaxProgressivePass());
+                return super.decodePixels(reader, param);
+            }
+        };
+
+        observed.normalize(progressiveJpeg(64, 64, 10));
+
+        assertThat(lastPass.get()).isEqualTo(49);
+    }
+
     /** 휴대폰의 모션 포토처럼 EOI 뒤에 붙은 데이터의 바이트는 scan으로 세지 않는다. */
     @Test
     void EOI_뒤의_데이터는_scan으로_세지_않는다() {

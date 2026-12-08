@@ -84,6 +84,10 @@ class ProfileImageCodec {
                 // 출력은 512px이라 그 두 배 안팎만 펼치면 된다. 힙 사용이 입력 크기를 따라가지 않는다
                 int step = Math.max(1, Math.max(width, height) / (MAX_OUTPUT_SIDE * 2));
                 param.setSourceSubsampling(step, step, 0, 0);
+                if (jpeg != null) {
+                    // 마커 검사가 놓친 scan이 있어도 디코딩 시간은 상한 안에 남는다
+                    param.setSourceProgressivePasses(0, MAX_SCANS);
+                }
                 return decodePixels(reader, param);
             } finally {
                 reader.dispose();
