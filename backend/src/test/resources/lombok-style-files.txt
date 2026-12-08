@@ -423,6 +423,9 @@ src/main/java/com/nsu/capstone/music/InputRejections.java
 src/main/java/com/nsu/capstone/music/AudioRegistrationJob.java
 src/main/java/com/nsu/capstone/music/RegistrationAlerts.java
 src/main/java/com/nsu/capstone/music/ActiveNotifier.java
+src/main/java/com/nsu/capstone/global/aiserver/AiServerAuth.java
+src/main/java/com/nsu/capstone/global/aiserver/AiServerConfig.java
+src/main/java/com/nsu/capstone/global/aiserver/AiServerProperties.java
 src/main/java/com/nsu/capstone/board/application/BoardCategory.java
 src/main/java/com/nsu/capstone/board/application/BoardPost.java
 src/main/java/com/nsu/capstone/board/application/BoardPostKeyReusedException.java

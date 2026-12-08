@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.ConnectionBorrowCountingConfiguration;
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
@@ -43,13 +44,15 @@ class RecommendationConnectionBorrowIntegrationTest extends EventIntegrationTest
     private AiMusicSearch aiSearch;
 
     static AiMusicSearch aiSearch() {
-        return AiMusicSearch.create(new AiSearchProperties(
-                AI.baseUrl(),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(180),
-                Duration.ofSeconds(5),
-                100));
+        return AiMusicSearch.create(
+                new AiSearchProperties(
+                        AI.baseUrl(),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(180),
+                        Duration.ofSeconds(5),
+                        100),
+                AiServerAuth.withoutToken());
     }
 
     /** 동의와 revision이 users를 참조하므로 부모 클래스의 사용자 정리보다 먼저 지운다. */

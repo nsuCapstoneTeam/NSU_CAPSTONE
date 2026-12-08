@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
 
 /** AI 음원 서버 대역. 받은 요청을 남기고 넣어 둔 순서대로 답한다. 넣어 둔 답이 없으면 500이다. */
 class FakeAudioAi implements AutoCloseable {
@@ -41,6 +43,11 @@ class FakeAudioAi implements AutoCloseable {
 
     String baseUrl() {
         return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    /** 서비스 토큰 없이 부르는 인터셉터 */
+    ClientHttpRequestInterceptor noToken() {
+        return AiServerAuth.withoutToken().interceptorFor(baseUrl(), "music.ai-registration.base-url");
     }
 
     void answer(int status, String body) {
