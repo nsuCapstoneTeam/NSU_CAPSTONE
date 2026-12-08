@@ -7,7 +7,11 @@ import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.ComponentColorModel;
 import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
@@ -329,6 +333,69 @@ class ProfileImageCodecTest {
         return ByteBuffer.allocate(jpeg.length + app1.capacity())
                 .put(jpeg, 0, 2)
                 .put(app1.array())
+                .put(jpeg, 2, jpeg.length - 2)
+                .array();
+    }
+
+    @Test
+    void 저장본에는_EXIF_ICC_코멘트_세그먼트가_없다() {
+        byte[] plain = encode(filled(64, 64, Color.BLUE), "jpeg");
+        byte[] tagged = withSegment(
+                withSegment(withExif(plain, 6, "MM"), 0xE2, ascii("ICC_PROFILE\0\1\1fake")),
+                0xFE,
+                ascii("secret comment"));
+
+        byte[] stored = codec.normalize(tagged).jpeg();
+
+        assertThat(new String(stored, StandardCharsets.ISO_8859_1))
+                .doesNotContain("Exif", "ICC_PROFILE", "secret comment");
+    }
+
+    /** 회색 이미지를 색 공간 변환으로 그리면 중간 회색이 훨씬 밝아질 수 있다. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void 회색_이미지의_밝기를_그대로_둔다(String kind, byte[] file) {
+        assertColor(decode(codec.normalize(file).jpeg()), 8, 8, new Color(128, 128, 128));
+    }
+
+    static Stream<Arguments> 회색_이미지의_밝기를_그대로_둔다() {
+        return Stream.of(
+                Arguments.of("회색 8비트 JPEG", encode(gray(BufferedImage.TYPE_BYTE_GRAY, 128), "jpeg")),
+                Arguments.of("회색 8비트 PNG", encode(gray(BufferedImage.TYPE_BYTE_GRAY, 128), "png")),
+                Arguments.of("회색 16비트 PNG", encode(gray(BufferedImage.TYPE_USHORT_GRAY, 128 * 257), "png")),
+                Arguments.of("회색+알파 PNG", encode(grayAlpha(128), "png")));
+    }
+
+    private static BufferedImage gray(int type, int sample) {
+        BufferedImage image = new BufferedImage(16, 16, type);
+        for (int x = 0; x < 16; x++) {
+            for (int y = 0; y < 16; y++) {
+                image.getRaster().setSample(x, y, 0, sample);
+            }
+        }
+        return image;
+    }
+
+    private static BufferedImage grayAlpha(int sample) {
+        ColorModel model = new ComponentColorModel(
+                ColorSpace.getInstance(ColorSpace.CS_GRAY), true, false, Transparency.TRANSLUCENT, DataBuffer.TYPE_BYTE);
+        BufferedImage image = new BufferedImage(model, model.createCompatibleWritableRaster(16, 16), false, null);
+        for (int x = 0; x < 16; x++) {
+            for (int y = 0; y < 16; y++) {
+                image.getRaster().setSample(x, y, 0, sample);
+                image.getRaster().setSample(x, y, 1, 255);
+            }
+        }
+        return image;
+    }
+
+    private static byte[] withSegment(byte[] jpeg, int marker, byte[] payload) {
+        return ByteBuffer.allocate(jpeg.length + 4 + payload.length)
+                .put(jpeg, 0, 2)
+                .put((byte) 0xFF)
+                .put((byte) marker)
+                .putShort((short) (payload.length + 2))
+                .put(payload)
                 .put(jpeg, 2, jpeg.length - 2)
                 .array();
     }

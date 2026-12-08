@@ -5,8 +5,11 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.color.ColorSpace;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
+import java.awt.image.ColorModel;
+import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -41,7 +44,7 @@ class ProfileImageCodec {
         try {
             boolean isJpeg = "image/jpeg".equals(requireSupportedFormat(source));
             JpegStructure jpeg = isJpeg ? JpegStructure.of(source) : null;
-            BufferedImage image = read(source, jpeg);
+            BufferedImage image = keepGrayBrightness(read(source, jpeg));
             double scale = Math.min(1.0, (double) MAX_OUTPUT_SIDE / Math.max(image.getWidth(), image.getHeight()));
             BufferedImage resized = resize(
                     image,
@@ -109,6 +112,28 @@ class ProfileImageCodec {
         if (Math.max(width, height) > MAX_INPUT_SIDE || (long) width * height > MAX_INPUT_PIXELS) {
             throw new BusinessException(ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
         }
+    }
+
+    /**
+     * 회색+알파 이미지는 Java2D가 선형 회색으로 보고 변환해 중간 회색이 크게 밝아진다. 저장된 값을 그대로 sRGB 세 채널에
+     * 옮긴다.
+     */
+    private static BufferedImage keepGrayBrightness(BufferedImage image) {
+        ColorModel model = image.getColorModel();
+        if (model.getColorSpace().getType() != ColorSpace.TYPE_GRAY || !model.hasAlpha()) {
+            return image;
+        }
+        Raster raster = image.getRaster();
+        int shift = model.getComponentSize(0) - 8;
+        BufferedImage copy = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        for (int x = 0; x < image.getWidth(); x++) {
+            for (int y = 0; y < image.getHeight(); y++) {
+                int gray = raster.getSample(x, y, 0) >> shift;
+                int alpha = raster.getSample(x, y, 1) >> shift;
+                copy.setRGB(x, y, alpha << 24 | gray << 16 | gray << 8 | gray);
+            }
+        }
+        return copy;
     }
 
     /** 한 번에 크게 줄이면 계단 현상이 생기므로 절반씩 줄인다. */
