@@ -80,6 +80,10 @@ class ProfileImageConfig {
                 throw new IllegalStateException("profile-image.intent-grace는 " + shortest + " 이상이어야 한다: "
                         + properties.intentGrace());
             }
+            if (properties.storage().enabled()
+                    && properties.storage().bucket().isBlank()) {
+                throw new IllegalStateException("저장소를 켜려면 profile-image.storage.bucket이 있어야 한다");
+            }
         };
     }
 

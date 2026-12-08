@@ -31,6 +31,15 @@ class ProfileImageStartupTest {
                 .run(started -> assertThat(started).hasNotFailed());
     }
 
+    @Test
+    void 저장소를_켰는데_버킷_이름이_없으면_뜨지_않는다() {
+        server.withPropertyValues("profile-image.storage.enabled=true", "profile-image.storage.bucket=")
+                .run(started -> assertThat(started)
+                        .hasFailed()
+                        .getFailure()
+                        .hasMessageContaining("profile-image.storage.bucket"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"PT1M", "PT10M"})
     void 서명_기간이_1분에서_10분이면_뜬다(String ttl) {
