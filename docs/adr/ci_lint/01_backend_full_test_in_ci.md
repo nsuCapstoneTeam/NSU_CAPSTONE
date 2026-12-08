@@ -84,8 +84,10 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 3. `runs-on`이 `ubuntu-latest`다. public 저장소에서 self-hosted 러너를 쓰면 포크 PR의 코드가 팀 장비에서 돈다.
 4. `timeout-minutes`가 1 이상 45 이하의 숫자다.
 5. 트리거는 필터 없는 `pull_request`와 `main`의 `push`이고, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
-6. `concurrency.group`이 위 2절의 문자열이다.
+6. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
 7. 최상위 `permissions`는 `contents: read`뿐이고, `backend-test`는 권한을 넓히지 않으며, 파일에 `secrets.` 참조가 없다.
+
+경계: 이 단언은 workflow 파일만 본다. `build.gradle`의 `test` 설정(필터, `ignoreFailures`)이나 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다.
 
 구현 주의: 테스트가 쓰는 SnakeYAML은 `on:` 키를 문자열이 아니라 Boolean `true`로 읽는다.
 
