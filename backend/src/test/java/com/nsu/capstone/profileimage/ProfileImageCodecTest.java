@@ -1,7 +1,10 @@
 package com.nsu.capstone.profileimage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -9,10 +12,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** 이미지 처리(ADR profile_image/00 테스트 기준 I). */
 class ProfileImageCodecTest {
@@ -47,6 +54,33 @@ class ProfileImageCodecTest {
         NormalizedImage result = codec.normalize(encode(transparent, "png"));
 
         assertColor(decode(result.jpeg()), 10, 10, Color.WHITE);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void JPEG와_PNG가_아닌_파일은_형식_오류다(String kind, byte[] file) {
+        assertRejected(file, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+    }
+
+    static Stream<Arguments> JPEG와_PNG가_아닌_파일은_형식_오류다() {
+        return Stream.of(
+                Arguments.of("GIF", encode(filled(10, 10, Color.BLUE), "gif")),
+                Arguments.of("BMP", encode(filled(10, 10, Color.BLUE), "bmp")),
+                Arguments.of("WebP", ascii("RIFF\0\0\0\0WEBPVP8 ")),
+                Arguments.of("HEIC", ascii("\0\0\0\30ftypheic\0\0\0\0mif1heic")),
+                Arguments.of("PDF", ascii("%PDF-1.7")),
+                Arguments.of("text", ascii("hello")),
+                Arguments.of("빈 파일", new byte[0]));
+    }
+
+    private static byte[] ascii(String text) {
+        return text.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private void assertRejected(byte[] file, ErrorCode expected) {
+        assertThatThrownBy(() -> codec.normalize(file))
+                .isInstanceOfSatisfying(
+                        BusinessException.class, e -> assertThat(e.getErrorCode()).isEqualTo(expected));
     }
 
     static BufferedImage filled(int width, int height, Color color) {

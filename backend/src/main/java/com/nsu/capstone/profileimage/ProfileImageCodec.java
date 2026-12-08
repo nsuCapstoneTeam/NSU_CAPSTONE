@@ -1,5 +1,7 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -8,6 +10,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Set;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
@@ -18,15 +21,19 @@ import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
+import org.apache.tika.metadata.Metadata;
+import org.apache.tika.mime.MimeTypes;
 
 /** 올린 파일을 저장 형식으로 바꾼다(ADR profile_image/00 D3·D4). */
 class ProfileImageCodec {
 
+    private static final Set<String> SUPPORTED_TYPES = Set.of("image/jpeg", "image/png");
     private static final int MAX_OUTPUT_SIDE = 512;
     private static final float QUALITY = 0.85f;
 
     NormalizedImage normalize(byte[] source) {
         try {
+            requireSupportedFormat(source);
             BufferedImage image = read(source);
             double scale = Math.min(1.0, (double) MAX_OUTPUT_SIDE / Math.max(image.getWidth(), image.getHeight()));
             BufferedImage resized = resize(
@@ -36,6 +43,16 @@ class ProfileImageCodec {
             return new NormalizedImage(writeJpeg(resized), resized.getWidth(), resized.getHeight());
         } catch (IOException e) {
             throw new UncheckedIOException("이미지를 처리하지 못했다", e);
+        }
+    }
+
+    /** 파일 앞 바이트로만 판별한다. 파일 이름과 Content-Type은 받지 않는다. */
+    private static void requireSupportedFormat(byte[] source) throws IOException {
+        String type = MimeTypes.getDefaultMimeTypes()
+                .detect(new ByteArrayInputStream(source), new Metadata())
+                .toString();
+        if (!SUPPORTED_TYPES.contains(type)) {
+            throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
         }
     }
 
