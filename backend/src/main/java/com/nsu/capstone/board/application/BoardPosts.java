@@ -1,0 +1,123 @@
+package com.nsu.capstone.board.application;
+
+import com.nsu.capstone.community.author.AuthorDisplay;
+import com.nsu.capstone.community.author.CommunityAuthors;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 자유게시판 글의 작성과 삭제(14 게시판 API). 모든 공개 메서드가 한 트랜잭션이다. */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class BoardPosts {
+
+    /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
+
+    private final CommunityAuthors authors;
+    private final BoardPostStore store;
+    private final UuidV7Generator ids;
+    private final Clock clock;
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BoardPostView create(UUID callerId, UUID idempotencyKey, PostSubmission submission) {
+        return withLockCap(callerId, () -> doCreate(callerId, idempotencyKey, submission));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void delete(UUID callerId, UUID postId) {
+        withLockCap(callerId, () -> {
+            doDelete(callerId, postId);
+            return null;
+        });
+    }
+
+    private void doDelete(UUID callerId, UUID postId) {
+        if (store.softDelete(postId, callerId, clock.instant().truncatedTo(ChronoUnit.MICROS))) {
+            return;
+        }
+        PostOwner owner = store.owner(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        if (!owner.authorId().equals(callerId)) {
+            // 작성자가 아닌 사람에게는 지운 글이 없는 글과 같아야 한다(14 계약 §7.1)
+            throw new BusinessException(
+                    owner.deletedAt() != null ? ErrorCode.BOARD_POST_NOT_FOUND : ErrorCode.ACCESS_DENIED);
+        }
+        // 남은 경우는 작성자가 이미 지운 글이다. 그대로 성공이다(멱등)
+    }
+
+    private BoardPostView doCreate(UUID callerId, UUID idempotencyKey, PostSubmission submission) {
+        // 쓰기 자격이 내용 검사보다 앞이다. 자격이 없는 사람에게 내용 규칙을 알려 주지 않는다(14 §7.1)
+        authors.requireWriter(callerId);
+        PostDraft draft = PostDraft.parse(submission);
+        // DB 값과 같도록 저장 전에 마이크로초로 자른다
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        return switch (store.insert(ids.generate(), callerId, idempotencyKey, draft, now)) {
+            case PostWrite.Created created -> view(created.post(), callerId);
+            case PostWrite.Existing existing -> replay(existing, draft, callerId);
+            case PostWrite.Deleted deleted -> throw new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND);
+        };
+    }
+
+    /**
+     * 잠금 하나를 3초까지만 기다리게 하고, 그 시간을 넘긴 오류만 503 {@code BOARD_POST_BUSY}로 옮긴다. 다른 DB 오류는 그대로
+     * 올려 500과 오류 로그로 남긴다(14 계약 §8.1).
+     */
+    private <T> T withLockCap(UUID callerId, Supplier<T> action) {
+        // shortcut: 잠금 하나당 3초만 제한하고 요청 전체의 상한은 없다(작성은 최대 2번 약 6초), 계약 §8.1이 바뀌면 다시 본다
+        store.limitLockWait();
+        try {
+            return action.get();
+        } catch (DataAccessException e) {
+            if (isLockTimeout(e)) {
+                // 전역 핸들러는 BusinessException을 기록하지 않는다. 여기서 남기지 않으면 DB 지연을 서버 로그로 알 수 없다
+                log.warn("게시글 잠금을 3초 안에 잡지 못했다: 사용자 {}", callerId);
+                throw new BusinessException(ErrorCode.BOARD_POST_BUSY);
+            }
+            throw e;
+        }
+    }
+
+    /** Spring이 이 오류를 어떤 예외로 옮기든 원인 {@link SQLException}의 SQL state가 lock_not_available(55P03)인지 본다. */
+    private static boolean isLockTimeout(DataAccessException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql) {
+                return LOCK_NOT_AVAILABLE.equals(sql.getSQLState());
+            }
+        }
+        return false;
+    }
+
+    /** 같은 키의 글이 있다. 내용 해시가 같으면 그 글을 그대로 돌려주고, 다르면 그 글의 id와 함께 거절한다. */
+    private BoardPostView replay(PostWrite.Existing existing, PostDraft draft, UUID callerId) {
+        if (!existing.requestHash().equals(draft.requestHash())) {
+            throw new BoardPostKeyReusedException(existing.post().id());
+        }
+        return view(existing.post(), callerId);
+    }
+
+    private BoardPostView view(BoardPost post, UUID callerId) {
+        AuthorDisplay author = authors.displayOf(List.of(post.authorId())).get(post.authorId());
+        return new BoardPostView(
+                post.id(),
+                post.category(),
+                post.title(),
+                post.body(),
+                author,
+                post.authorId().equals(callerId),
+                post.createdAt());
+    }
+}
