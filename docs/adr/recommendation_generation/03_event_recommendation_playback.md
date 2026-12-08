@@ -25,9 +25,9 @@
 | D4 | 만료 시각 | 서명 기간은 `music.playback.url-ttl`(기본 10분, 1분~10분)이다. `expiresAt`은 발급 시각(초 아래를 버림) + 그 기간이다. 서버의 임시 자격 증명이 먼저 바뀌면 주소가 `expiresAt` 전에 끊길 수 있고, 화면은 그때 다시 받는다. 계약은 `expiresAt`을 "화면이 주소를 써도 되는 마지막 시각"으로 적는다. 서명은 발급 시각 뒤에 하므로 주소는 서명 지연만큼 더 살 수 있고, 서명 기간 자체는 10분을 넘지 않는다. 하한 1분은 서명 뒤 기록을 쓰는 동안 주소가 만료될 여지를 줄인다. 그래도 남은 시간이 30초 미만이면 tx2가 주소를 주지 않는다(D8) | SSOT `STORAGE-103`(10분), Rationale D4 |
 | D5 | 요청 한도 | 공용 계정별 한도 `AUDIO_URL(MEMORY_FALLBACK)`이다. 30건 연달아, 그 뒤 2초마다 1건이다. Redis가 세는 동안에는 어떤 1시간에도 1,830건 이하다. Redis 장애 중 메모리 항목 상한이 차면 세지 않고 통과시키므로 그동안은 이 상한을 보장하지 않는다(user_request_limit/00 §6). 2026-10-14 결정의 "Redis 1분 고정 창 카운터, 분당 30회"를 대신한다. 평균(분당 30건)은 같다 | user_request_limit/00 510행(NSU-87에 맡김), Rationale D5 |
 | D6 | 판정 | 읽기 전용 REPEATABLE READ 스냅숏 하나에서 행사 권한(`RECOMMENDATION_RESULT` 연산) → 그 행사의 결과인가 → 최신 결과인가 → 결과에 그 곡이 있는가 → 지금 보여도 되는 곡인가 순서로 본다. 마지막 판정은 다시 보기가 쓰는 `RecommendationView`의 같은 함수다. `MUSIC_REVISED`면 지금 ACTIVE revision을 서명한다 | 02 §2.5, event_management/04 6번, ADR 00(NSU-87 행), Rationale D6 |
-| D7 | 재생 기록 표 | `audio_url_issuances`(Flyway, 임시 번호 V24). 칸은 기록 ID, 출처(`source`), 회원, 추천 결과, 곡, 발급한 revision, 발급 시각, 만료 시각이다. 행사는 결과에서 찾는다. 주소는 저장하지 않는다. NSU-219는 `source` 값을 더하고 결과 칸을 비워 쓴다 | Rationale D7 |
+| D7 | 재생 기록 표 | `audio_url_issuances`(Flyway V25). 칸은 기록 ID, 출처(`source`), 회원, 추천 결과, 곡, 발급한 revision, 발급 시각, 만료 시각이다. 행사는 결과에서 찾는다. 주소는 저장하지 않는다. NSU-219는 `source` 값을 더하고 결과 칸을 비워 쓴다 | Rationale D7 |
 | D8 | 트랜잭션과 순서 | 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2: 잠금 대기 3초, 호출자 계정 `FOR SHARE`로 `ACTIVE` 확인, 곡 아티스트를 AI 추천 끄기와 같은 순서로 잠그고(동의 키는 공유 잠금) 최신 결과인지와 곡 판정을 다시 함, 지금 ACTIVE revision이 서명한 revision과 같은지 확인, 주소의 남은 시간이 30초 미만이면 `503`, INSERT). 서명이 실패하면 기록이 없고, 기록이 실패하면 주소를 주지 않는다. 호출자 탈퇴와 겹치면 `403 ACCESS_DENIED`, 그사이 같은 행사에 새 결과가 저장되면 `409 RECOMMENDATION_OUTDATED`, 그사이 곡을 보여 줄 수 없게 되면(AI 추천 끔, 아티스트 탈퇴·정지) `404 MUSIC_NOT_FOUND`, 잠금 대기를 넘기거나 교착이면 `503 PLAYBACK_UNAVAILABLE`이다. 서명하는 동안 음원이 바뀌었으면 tx2를 기록 없이 끝내고 새 ACTIVE revision을 트랜잭션 밖에서 다시 서명한 뒤 tx2를 한 번 더 한다. 또 바뀌었으면 `503 PLAYBACK_UNAVAILABLE`이다. 응답의 `availability`는 기록한 tx2의 판정이다(2026-12-08 PR #370 리뷰) | Rationale D8 |
-| D9 | 탈퇴 | 회원이 탈퇴하면 그 회원의 재생 기록을 같은 트랜잭션에서 지운다. 장치는 V24의 DB 트리거다(`users.status`가 `WITHDRAWN`이 되면 지운다, V11 선례). 탈퇴 코드(NSU-167)는 따로 지우지 않는다. 시연 서버의 보관 기간은 초기화 날짜까지다. 탈퇴하지 않은 회원의 기록을 운영 서버에서 얼마나 둘지는 NSU-185가 정한다(SSOT `AUTH-162` 8항) | SSOT `AUTH-162`, authentication/02 D2·D4, Rationale D9 |
+| D9 | 탈퇴 | 회원이 탈퇴하면 그 회원의 재생 기록을 같은 트랜잭션에서 지운다. 장치는 V25의 DB 트리거다(`users.status`가 `WITHDRAWN`이 되면 지운다, V11 선례). 탈퇴 코드(NSU-167)는 따로 지우지 않는다. 시연 서버의 보관 기간은 초기화 날짜까지다. 탈퇴하지 않은 회원의 기록을 운영 서버에서 얼마나 둘지는 NSU-185가 정한다(SSOT `AUTH-162` 8항) | SSOT `AUTH-162`, authentication/02 D2·D4, Rationale D9 |
 | D10 | 시연 공개 쓰기 필터 | 필터에 예외를 더하지 않는다. 재생 기록을 쓰는 사람은 행사 등록자뿐이고, 허용 목록 밖 계정은 행사를 만들 수 없다 | identity_verification/00 공개 쓰기, Rationale D10 |
 | D11 | 로그와 캐시 | 주소를 로그·예외 메시지·`toString`에 남기지 않는다. 발급 성공마다 로그를 남기지 않는다(재생 기록이 그 역할이다). 잠금 대기 초과는 `WARN`, 서명 실패는 `ERROR`다. API 응답과 S3의 원본 응답 모두 `Cache-Control: no-store`다. 원본 응답은 원본 객체의 `Cache-Control: no-store` 메타데이터로 붙인다(새 원본은 서버가 올릴 때 넣고, 이미 올린 원본은 스위치를 켜기 전에 넣는다). 서명 주소의 응답 머리글 지정(`response-cache-control`)은 `200` 응답의 보조 장치다 | Rationale D11 |
 
@@ -239,7 +239,7 @@ SSOT `AUTH-162`는 탈퇴하면 DB 개인정보를 바로 파기한다고 정했
 | 사용자 경험 | 처리방침에 "탈퇴하면 바로 지웁니다"라고 적을 수 있다 | 차이 없음 | 처리방침이 탈퇴 정책과 달라진다 |
 | 구현량 | 트리거 1개와 테스트 | UPDATE 1줄, `user_id` NULL 허용 | 없다 |
 
-- 가는 문서(SSOT)로 정해진다. 이 세션이 고른 것은 지우는 장치다. V24가 `users`에 `AFTER UPDATE OF status` 트리거를 걸어, 상태가 `WITHDRAWN`이 되면 같은 트랜잭션에서 그 회원의 재생 기록을 지운다(V11 `trg_users_withdrawal_delete_artist_profile` 선례). D8의 `FOR SHARE` 때문에 탈퇴가 커밋된 뒤에는 그 회원의 새 기록이 생기지 않으므로, 상태 UPDATE와 함께 지우면 남는 행이 없다.
+- 가는 문서(SSOT)로 정해진다. 이 세션이 고른 것은 지우는 장치다. V25가 `users`에 `AFTER UPDATE OF status` 트리거를 걸어, 상태가 `WITHDRAWN`이 되면 같은 트랜잭션에서 그 회원의 재생 기록을 지운다(V11 `trg_users_withdrawal_delete_artist_profile` 선례). D8의 `FOR SHARE` 때문에 탈퇴가 커밋된 뒤에는 그 회원의 새 기록이 생기지 않으므로, 상태 UPDATE와 함께 지우면 남는 행이 없다.
 - 앱 코드의 DELETE로 두지 않는 이유(2026-12-07 설계 리뷰): NSU-167 뒤 앱을 이전 버전으로 되돌리면 그 버전의 탈퇴는 이 표를 몰라 기록을 남긴다. 트리거는 앱 버전, 운영자 SQL, 시연 창구 탈퇴 모두에 걸린다.
 - 트리거 함수는 V11처럼 `READ COMMITTED`가 아닌 탈퇴를 롤백한다. REPEATABLE READ의 탈퇴는 tx2가 방금 커밋한 행을 보지 못해 남길 수 있기 때문이다.
 - authentication/02는 강석윤 님 문서이고 탈퇴 코드는 NSU-167이 만든다. D4 표의 행(트리거가 지운다)만 NSU-167에 요청한다. 탈퇴 코드는 고치지 않는다.
@@ -328,8 +328,8 @@ GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/
 | `global/requestlimit/RequestBudget.java` | `AUDIO_URL(OutagePolicy.MEMORY_FALLBACK)` | |
 | `resources/config/user-request-limit.properties` | `audio-url.capacity=30`, `audio-url.refill-every=PT2S` | |
 | `global/exception/ErrorCode.java` | 코드 4개(아래) | **다른 사람이 만든 파일(강석윤 님)**. PR 특이사항 |
-| `resources/db/migration/V24__create_audio_url_issuances.sql` | 새 표와 탈퇴 트리거(임시 번호) | 머지 직전 번호를 바꾼다 |
-| 탈퇴 코드(NSU-167) | 고치지 않는다. 재생 기록은 V24 트리거가 지운다 | |
+| `resources/db/migration/V25__create_audio_url_issuances.sql` | 새 표와 탈퇴 트리거 | 설계 때 임시 V24였고 #367(V24 게시판) 머지 뒤 V25로 바꿨다 |
+| 탈퇴 코드(NSU-167) | 고치지 않는다. 재생 기록은 V25 트리거가 지운다 | |
 | `test/.../global/config/OpenApiDocsIntegrationTest.java` | 새 경로와 생성 응답 칸 | 공유 파일. 고치기 전에 지휘 세션에 알린다 |
 | `test/.../global/requestlimit/UserRequestLimitPropertiesTest.java`·`RedisFixture.java` | `AUDIO_URL` | |
 | `test/resources/lombok-style-files.txt` | 새 운영 파일 7개 | 공유 파일. 머지 직전 한 커밋 |
@@ -435,7 +435,7 @@ PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "�
 
 - 핸들러는 `recommendations.requirePlayback()` 다음에 경로를 `eventId` → `recommendationId` → `musicId` 순서로 해석한다(기존 `eventId(String)` 방식). `RECOMMENDATION_NOT_FOUND`는 다시 보기(NSU-86)도 쓴다.
 
-### 재생 기록 표 (V24, 임시 번호)
+### 재생 기록 표 (V25)
 
 ```sql
 -- 재생 기록 (API 02 §2.5, ADR recommendation_generation/03 D7, NSU-87)
@@ -591,7 +591,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 | 스위치가 꺼지면 주소도 기록도 없다 | 핸들러 첫 줄의 `requirePlayback()`. `AudioUrls.sign`도 같은 값을 본다 | P1 |
 | 행사 등록자에게, 최신 결과의 보여도 되는 곡만 준다 | `Recommendations.audioUrl`의 tx1 판정 순서 한 곳과 tx2의 최신 결과·곡 판정 다시 하기. 곡 판정은 `RecommendationView`의 함수 하나 | P5~P8, P16, P20, E1 |
 | 서명한 주소만 기록하고, 기록이 없으면 주소를 주지 않는다 | 서명 → tx2 순서. tx2의 실패는 예외로 응답 전에 끝난다 | P11~P14 |
-| 탈퇴한 회원의 기록이 남지 않는다 | 계정 행 하나에서 순서가 정해지는 두 쪽: 기록은 tx2의 `requireActive`(`FOR SHARE`), 삭제는 V24 트리거(상태 UPDATE와 같은 트랜잭션) | P11, W1 |
+| 탈퇴한 회원의 기록이 남지 않는다 | 계정 행 하나에서 순서가 정해지는 두 쪽: 기록은 tx2의 `requireActive`(`FOR SHARE`), 삭제는 V25 트리거(상태 UPDATE와 같은 트랜잭션) | P11, W1 |
 | 곡을 보여 줄 수 없게 된 뒤(AI 추천 끔, 아티스트 탈퇴·정지)에는 새 주소가 나가지 않는다 | tx2가 끄기와 같은 순서로 잠근 뒤 tx1과 같은 곡 판정 함수를 다시 부른다 | P16, P17 |
 | 주소가 DB·로그·캐시에 남지 않는다 | 표에 주소 칸이 없다. 주소를 담는 타입의 `toString`이 가린다. API 응답은 보안 머리글이, 원본 응답(`200`·`206`)은 객체의 `Cache-Control` 메타데이터가 `no-store`를 넣는다 | M1, S6, P15, P9, S3 |
 | 응답한 주소가 이미 만료되어 있지 않다 | 커밋 뒤 응답 직전의 `지금 < expiresAt` 검사 하나(INSERT 직전 30초 검사는 기록을 줄이는 보조) | P18 |
@@ -631,17 +631,17 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 - NSU-219(즉시 추천의 재생): 같은 스위치와 `AudioUrls`를 쓰고, 표의 `source`에 값을 더하고 결과 칸을 비워 쓴다. 즉시 추천 응답의 `isPlaybackEnabled`와 공개 쓰기 필터도 그 이슈가 정한다.
 - NSU-86(다시 보기): 응답에 `isPlaybackEnabled`를 싣고(`RecommendationResponse.of(view, isPlaybackEnabled)`), `RECOMMENDATION_NOT_FOUND`과 `RECOMMENDATION_RESULT` 연산을 다시 쓴다. 최신 결과 전체를 읽는 `ResultTable.findLatest`는 ADR 00의 NSU-86 행대로 그 이슈가 더한다(이 ADR의 `latestId`는 최신 결과의 id만 읽는다).
 - NSU-104: 중단한 곡의 발급된 주소를 바로 끊는다. 스위치를 켜는 조건이다. 끊는 범위는 중단 시각 앞뒤를 가리지 않고 그 곡의 살아 있는 주소 전부다. 다시 본 판정 뒤 tx2 커밋 전에 중단되면 중단 뒤에 커밋된 기록과 주소가 생길 수 있기 때문이다(Rationale D8 경계, 2026-12-07 보안 리뷰 제안). 객체를 다른 경로로 옮기면 서명은 revision 행의 `object_key`를 따르므로, 그 이슈가 키와 V19의 경로 CHECK를 함께 맞춘다.
-- NSU-167: authentication/02 D4 표에 재생 기록 행(V24 트리거가 상태 UPDATE와 같은 트랜잭션에서 지운다)을 더한다. 탈퇴 코드에 DELETE를 더하지 않고, 탈퇴 트랜잭션은 V11과 같이 `READ COMMITTED`여야 한다(요청 본문은 지휘 세션을 거쳐 보낸다). 시연 서버의 창구 탈퇴도 상태를 바꾸면 트리거가 지운다([초기화 runbook](../../runbook/demo_reset.md) 3단계).
+- NSU-167: authentication/02 D4 표에 재생 기록 행(V25 트리거가 상태 UPDATE와 같은 트랜잭션에서 지운다)을 더한다. 탈퇴 코드에 DELETE를 더하지 않고, 탈퇴 트랜잭션은 V11과 같이 `READ COMMITTED`여야 한다(요청 본문은 지휘 세션을 거쳐 보낸다). 시연 서버의 창구 탈퇴도 상태를 바꾸면 트리거가 지운다([초기화 runbook](../../runbook/demo_reset.md) 3단계).
 - NSU-90: 화면의 스위치 꺼짐 처리와 일찍 끊긴 주소의 재요청(문장은 지휘 세션이 Linear에 더한다).
 - 결과·곡 행을 실제로 지우는 작업이 생기면(지금은 곡·행사가 소프트 삭제이고 결과를 지우는 코드가 없다): 이 표의 행 처리와 결과·곡 FK 검사 인덱스를 그 이슈가 더한다. FK가 `NO ACTION`이라 이 표의 행을 먼저 처리하지 않으면 그 삭제가 실패한다.
 - 측정: 시연 뒤 재생 기록으로 한도(30건, 2초)를 다시 본다.
 
 ### 머지 직전 할 일
 
-- Flyway 번호: 임시 V24를 그때 `main`의 가장 큰 번호 다음으로 바꾼다.
+- Flyway 번호: 임시 V24를 `main`의 가장 큰 번호 다음인 V25로 바꿨다(2026-12-08, #367 머지 뒤).
 - `lombok-style-files.txt`: 새 운영 파일 7개를 한 커밋으로 더한다(공유 파일).
 - `OpenApiDocsIntegrationTest`: 고치기 전에 지휘 세션에 알린다(공유 파일).
-- NSU-52(게시판)와 겹치는 곳: 임시 V24, `RequestBudget` 상수, user_request_limit/00 한도 표의 끝 행. 늦게 머지하는 쪽이 번호와 행을 맞춘다.
+- NSU-52(게시판)와 겹치는 곳: Flyway 번호, `RequestBudget` 상수, user_request_limit/00 한도 표의 끝 행. #367이 먼저 머지돼(V24 게시판) 이 PR이 V25로 올리고 양쪽 행을 모두 남겼다(2026-12-08).
 - `ErrorCode.java`: 강석윤 님 파일이다. PR 특이사항에 적는다.
 - `docs/api/00_conventions.md`: 바꾸지 않는다. 새 오류 코드와 이 `GET`의 계정별 한도는 기능 계약(02 §2.5·§5.3)에 있다. 00 §8은 "한도와 API별 검사 순서는 각 계약 문서에 있다"고 정했다.
 
