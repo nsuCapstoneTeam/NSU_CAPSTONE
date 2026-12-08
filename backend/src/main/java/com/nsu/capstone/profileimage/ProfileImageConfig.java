@@ -1,8 +1,11 @@
 package com.nsu.capstone.profileimage;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -60,13 +63,32 @@ class ProfileImageConfig {
 
     /** 어긋난 설정으로는 서버를 띄우지 않는다(ADR profile_image/00 "설정"). */
     @Bean
-    SmartInitializingSingleton profileImageSettingsAreSafe(ProfileImageProperties properties) {
+    SmartInitializingSingleton profileImageSettingsAreSafe(ProfileImageProperties properties, DataSource dataSource) {
         return () -> {
             Duration ttl = properties.urlTtl();
             if (ttl.compareTo(Duration.ofMinutes(1)) < 0 || ttl.compareTo(Duration.ofMinutes(10)) > 0) {
                 throw new IllegalStateException("profile-image.url-ttl은 1분 이상 10분 이하여야 한다: " + ttl);
             }
+            // 올리기의 정상 경로(저장소 호출, DB 연결 대기, 문장 두 번)가 유예 시간 안에 끝나야 정리 작업과 겹치지 않는다
+            Duration shortest = properties
+                    .storage()
+                    .apiCallTimeout()
+                    .plus(connectionTimeout(dataSource))
+                    .plusSeconds(6)
+                    .multipliedBy(4);
+            if (properties.intentGrace().compareTo(shortest) < 0) {
+                throw new IllegalStateException("profile-image.intent-grace는 " + shortest + " 이상이어야 한다: "
+                        + properties.intentGrace());
+            }
         };
+    }
+
+    private static Duration connectionTimeout(DataSource dataSource) {
+        try {
+            return Duration.ofMillis(dataSource.unwrap(HikariDataSource.class).getConnectionTimeout());
+        } catch (SQLException e) {
+            throw new IllegalStateException("DB 연결 대기 상한을 읽지 못했다", e);
+        }
     }
 
     @Bean

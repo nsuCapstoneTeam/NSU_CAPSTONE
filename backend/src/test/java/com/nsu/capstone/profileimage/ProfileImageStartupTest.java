@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Clock;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -18,6 +19,17 @@ class ProfileImageStartupTest {
             .withBean(ProfileImageTable.class, () -> mock(ProfileImageTable.class))
             .withBean(Clock.class, Clock::systemUTC)
             .withBean(DataSource.class, HikariDataSource::new);
+
+    /** 4 × (api-call-timeout 15초 + connection-timeout 30초 + 6초) = 204초 */
+    @Test
+    void 유예_시간이_정상_경로의_4배보다_짧으면_뜨지_않는다() {
+        server.withPropertyValues("profile-image.intent-grace=PT3M23S").run(started -> assertThat(started)
+                .hasFailed()
+                .getFailure()
+                .hasMessageContaining("profile-image.intent-grace"));
+        server.withPropertyValues("profile-image.intent-grace=PT3M24S")
+                .run(started -> assertThat(started).hasNotFailed());
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"PT1M", "PT10M"})
