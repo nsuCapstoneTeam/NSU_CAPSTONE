@@ -15,8 +15,13 @@ import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
@@ -258,6 +263,27 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         }
         for (CompletableFuture<ResponseEntity<String>> upload : holding) {
             assertThat(upload.get(10, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(200);
+        }
+    }
+
+    /** 같은 사용자의 동시 올리기는 둘 다 성공하고, 남는 객체는 행이 가리키는 하나뿐이다(P12). */
+    @Test
+    void 동시에_올려도_행과_객체가_하나씩_남는다() throws Exception {
+        byte[] file = photo(64, 64);
+        try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < 20; round++) {
+                CyclicBarrier start = new CyclicBarrier(2);
+                Callable<Integer> put = () -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return upload(artist, file).getStatusCode().value();
+                };
+
+                for (Future<Integer> status : requests.invokeAll(List.of(put, put))) {
+                    assertThat(status.get()).as("%d번째", round).isEqualTo(200);
+                }
+                assertThat(imageKeys(artist)).as("%d번째", round).hasSize(1);
+                assertThat(storedKeys()).as("%d번째", round).isEqualTo(imageKeys(artist));
+            }
         }
     }
 
