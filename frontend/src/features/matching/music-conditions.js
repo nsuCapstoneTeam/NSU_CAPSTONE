@@ -110,6 +110,17 @@ export function choiceLabel(key, code) {
   return axisOf(key)?.options.find(([value]) => value === code)?.[1] ?? null;
 }
 
+// 고른 조건(코드) 가운데 아직 준비 중인 값의 화면 이름. 행사 등록 화면 안내에 쓴다 (축 순서, 표 순서)
+// 예: { eventType: 'UNIVERSITY_FESTIVAL', genres: ['ROCK', 'JAZZ'], tempo: 'FAST' } → ['대학 축제', '록', '빠름']
+export function notReadyChoices(selection, notReady = NOT_READY) {
+  return AXES.flatMap((axis) => {
+    const chosen = [selection?.[axis.key] ?? []].flat();
+    return axis.options
+      .filter(([code]) => chosen.includes(code) && !isReady(axis.key, code, notReady))
+      .map(([, name]) => name);
+  });
+}
+
 // 고른 조건을 한국어 한 문장으로 (화면 표시 전용, 서버에는 코드만 보낸다)
 // 문장에서는 가운뎃점이 이어지지 않게 짧은 이름을 쓴다 (DESIGN.md: 한 줄에 가운뎃점은 하나까지)
 const SENTENCE_EVENT = {

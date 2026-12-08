@@ -7,9 +7,11 @@ import {
   budgetText,
   endDateFor,
   endsNextDay,
+  eventNotReadyChoices,
   eventProblems,
   isEventList,
   isPast,
+  musicConditionNames,
   normalizeEvent,
   sortEvents,
   spanMinutes,
@@ -197,4 +199,44 @@ test('저장소 형식 검사: 화면에서 쓰는 칸이 하나라도 없거나
   assert.equal(isEventList([{ ...saved, stagePlan: { name: '도면.pdf', size: 1000, type: 'application/pdf' } }]), true);
   assert.equal(isEventList([{ ...saved, stagePlan: '도면.pdf' }]), false);
   assert.equal(isEventList([{ ...saved, notes: 3 }]), false);
+});
+
+// 음악 조건 (NSU-125): 코드로 저장하고, 예전 행사에는 없음
+test('새 행사의 음악 조건은 비어 있고, 예전 행사를 폼에 넣으면 null로 채운다', () => {
+  assert.equal(EMPTY_EVENT.mood, null);
+  assert.equal(EMPTY_EVENT.tempo, null);
+  assert.equal(EMPTY_EVENT.vocal, null);
+  const form = toFormValues({ ...FULL, mood: undefined, tempo: undefined, vocal: undefined });
+  assert.deepEqual([form.mood, form.tempo, form.vocal], [null, null, null]);
+});
+
+test('폼에 넣고 저장해도 고른 음악 조건 코드가 그대로 남는다', () => {
+  const form = toFormValues({ ...FULL, mood: 'CALM', tempo: 'SLOW', vocal: 'INSTRUMENTAL' });
+  const saved = normalizeEvent(form);
+  assert.deepEqual([saved.mood, saved.tempo, saved.vocal], ['CALM', 'SLOW', 'INSTRUMENTAL']);
+});
+
+test('이 브라우저에 저장된 행사 목록은 음악 조건이 없거나 null이거나 문자열이어야 한다', () => {
+  const base = normalizeEvent({ ...FULL, id: 'e1' });
+  assert.equal(isEventList([{ ...base, mood: 'CALM', tempo: null }]), true);
+  assert.equal(isEventList([{ ...base, mood: undefined }]), true);
+  assert.equal(isEventList([{ ...base, vocal: 3 }]), false);
+});
+
+test('카드에 보일 음악 조건 이름: 분위기·템포·보컬 순, 모르는 코드는 코드 그대로', () => {
+  assert.deepEqual(musicConditionNames({ vocal: 'INSTRUMENTAL', mood: 'CALM' }), ['차분한', '연주곡']);
+  assert.deepEqual(musicConditionNames({ tempo: 'NEW_TEMPO' }), ['NEW_TEMPO']);
+  assert.deepEqual(musicConditionNames({}), []);
+});
+
+test('준비 중인 조건 안내: 행사 종류·장르·음악 조건에서 AI 검증 범위 밖 값의 이름을 모은다 (NSU-159)', () => {
+  assert.deepEqual(
+    eventNotReadyChoices({ eventType: '대학 축제', genres: ['록', '재즈'], mood: 'CALM', tempo: 'FAST', vocal: null }),
+    ['대학 축제', '록', '빠름'],
+  );
+  assert.deepEqual(
+    eventNotReadyChoices({ eventType: '결혼식', genres: ['재즈', '클래식'], mood: 'CALM', tempo: null, vocal: 'INSTRUMENTAL' }),
+    [],
+  );
+  assert.deepEqual(eventNotReadyChoices({ eventType: '', genres: [] }), []);
 });

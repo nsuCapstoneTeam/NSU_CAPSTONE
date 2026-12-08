@@ -4,7 +4,7 @@
 
 화면이 없는 시연 단계를 서버 API 호출로 보여 준다. 시연 순서와 결과는 ADR [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "시연 흐름"을 따른다. 화면이 생긴 단계는 화면으로 바꾼다.
 
-> 상태: 초안(2026-12-02). 실제 서버에서 한 번도 실행하지 않았다. 아래 선행 작업이 머지·배포된 뒤 리허설에서 확인한다. 2026-12-03에 1·3단계의 행사 열람·댓글 요청과 상태 코드를 `main`의 계약 [03 §4](../api/03_events.md#4-열람-권한)·[10](../api/10_event_comments.md)과 대조했다.
+> 상태: 초안(2026-12-02). 실제 서버에서 한 번도 실행하지 않았다. 아래 선행 작업이 머지·배포된 뒤 리허설에서 확인한다. 2026-12-03에 1·3단계의 행사 열람·댓글 요청과 상태 코드를 `main`의 계약 [03 §4](../api/03_events.md#4-열람-권한)·[10](../api/10_event_comments.md)과 대조했다. 2026-12-07에 로컬(환경 `DEMO`, S3 대역, AI 서버 없음, 쓰기 차단 필터(NSU-158)가 없는 `main`)에서 0 → 1 → "예비 계정 A'로 바꾸기" → 3 → 4 → 5와 예비 경로 두 개(업로드 거절, Redis 장애)를 실행했다. 2단계(KCP)는 실행하지 않았다.
 >
 > | 선행 | 이 대본에서 필요한 것 |
 > |---|---|
@@ -60,7 +60,14 @@ NSU-197·198·199 화면은 주소에 담은 ID로 연다. 아래 "준비물"의
 
 발표 터미널에는 토큰과 비밀번호를 출력하지 않는다. `set -x`를 켜지 않는다.
 
+붙여 넣는 방법(2026-12-07 macOS에서 확인):
+
+- 새 터미널에서 `bash`를 먼저 입력한다. macOS의 기본 셸 `zsh`에서는 아래 블록이 오류가 난다.
+- `{`로 시작하는 블록은 `{`부터 `}`까지 한 번에 붙여 넣는다. 묶지 않고 여러 줄을 붙여 넣으면 `read`가 다음 명령 줄을 입력값으로 읽는다. `{ }` 안의 변수와 함수는 현재 셸에 남는다.
+- 블록은 하나씩 붙여 넣는다. 한 번에 1KB를 넘게 붙여 넣으면 글자가 깨져 `syntax error`가 날 수 있다(2026-12-07 tmux에서 확인).
+
 ```bash
+{
 set +x
 read -r -p '시연 서버 주소(https://…): ' BASE
 # 두 행사 ID는 회차 시드가 출력한 privateEventId, publicEventId다.
@@ -68,13 +75,26 @@ read -r -p 'PRIVATE 행사 ID: ' PRIVATE_EVENT_ID
 read -r -p 'PUBLIC 행사 ID: ' PUBLIC_EVENT_ID
 read -r -p 'A의 3단계 업로드 음원 경로: ' A_SONG
 read -r -p '업로드 동의 문구 버전(NSU-89 설정 music.rights-warranty.version의 콜론 뒤, 지금 v1): ' WARRANTY_VERSION
+}
+```
 
+다섯 값을 모두 넣은 뒤 요청 함수를 붙여 넣는다.
+
+```bash
 # req <curl 인수…> : 시연 서버에 보내는 요청은 모두 이 함수를 거친다.
 # 접속 방식(배포 요구사항 N5)이 헤더나 쿠키를 요구하면 여기 한 곳에만 더한다. 비밀 값은 명령 인수에 남기지 않는다.
 req() {
   curl "$@"
 }
 
+# api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
+api() {
+  local token=$1; shift
+  req -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
+}
+```
+
+```bash
 # 로그인: login <이메일> 은 비밀번호를 묻고 TOKEN, USER_ID 를 채운다. 응답은 출력하지 않는다.
 login() {
   local email=$1 password response
@@ -89,13 +109,9 @@ login() {
   echo '로그인 실패. 이 로그인 줄부터 다시 한다.' >&2
   return 1
 }
+```
 
-# api <토큰> <curl 인수…> : 토큰을 명령 인수에 남기지 않고 요청하고, 본문과 상태 코드를 보여 준다.
-api() {
-  local token=$1; shift
-  req -sS -w '\nHTTP %{http_code}\n' -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
-}
-
+```bash
 # 여러 단계에서 쓰는 함수다. 값은 부를 때 읽는다.
 upload_a() {
   api "$A_TOKEN" -X POST "$BASE/api/v1/me/music" \
@@ -118,7 +134,11 @@ trust() { # trust <토큰> <artistId> : 확인 항목만 보여 준다. ARTIST�
 
 ```bash
 read -r -p 'A 이메일: ' A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
+```
 
+로그인에 실패하면 위 줄만 다시 한다. 성공한 뒤에 아래를 실행한다.
+
+```bash
 api "$A_TOKEN" "$BASE/api/v1/events/$PRIVATE_EVENT_ID"        # 404 EVENT_NOT_FOUND
 
 upload_a                                                      # 403 IDENTITY_VERIFICATION_REQUIRED, 곡은 생기지 않는다
@@ -181,9 +201,10 @@ upload_a                                                      # 201, rights.basi
 read -r -p 'B 이메일: ' B_EMAIL; login "$B_EMAIL" && B_TOKEN=$TOKEN && B_ID=$USER_ID
 ```
 
-5단계는 위 줄의 `B_ID`를 쓴다. 곡 ID 두 개는 곡 시드가 찍은 `musicId=` 값이다("준비물"). 아래는 곡마다 한 번만 실행한다. 모의 등록증 경로에도 음원 경로처럼 `;`와 `,`를 넣지 않는다.
+5단계는 위 줄의 `B_ID`를 쓴다. 곡 ID 두 개는 곡 시드가 찍은 `musicId=` 값이다("준비물"). 아래는 불일치 블록과 일치 블록 둘로 나뉜다. 모의 등록증 경로에도 음원 경로처럼 `;`와 `,`를 넣지 않는다.
 
 ```bash
+{
 read -r -p 'B의 불일치용 곡 ID: ' B_MISMATCH_ID
 read -r -p 'B의 일치용 곡 ID: ' B_MATCH_ID
 read -r -p '가상 등록번호(NSU-129): ' REG_NO
@@ -197,6 +218,15 @@ register() { # register <musicId>
 trust "$B_TOKEN" "$B_ID"    # 제출 전: IDENTITY만 있고 COPYRIGHT가 없다
 register "$B_MISMATCH_ID"   # 400 COPYRIGHT_REGISTRATION_MISMATCH (제호가 다름)
 trust "$B_TOKEN" "$B_ID"    # IDENTITY만 있고 COPYRIGHT가 없다. 실패한 시도는 일치를 만들지 않는다
+}
+```
+
+**불일치 요청의 응답 코드가 `COPYRIGHT_REGISTRATION_MISMATCH`일 때만 아래를 실행한다.**
+
+- `200`이면 불일치 칸에 일치용 곡 ID를 넣은 것이다. 번호가 이미 쓰여 이 회차에서는 불일치를 보일 수 없다. 5단계로 간다.
+- 그 밖의 응답(`400 INVALID_MUSIC_ID`, `404 MUSIC_NOT_FOUND` 등)이면 입력한 값을 확인하고 위 블록을 다시 붙여 넣는다.
+
+```bash
 register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.registrySource "DEMO"
 ```
 
@@ -206,6 +236,11 @@ register "$B_MATCH_ID"      # 200, rights.isRegistrationMatched true, rights.reg
 
 ```bash
 read -r -p 'EVENT_PARTNER 이메일: ' EP_EMAIL; login "$EP_EMAIL" && EP_TOKEN=$TOKEN
+```
+
+로그인에 실패하면 위 줄만 다시 한다. 성공한 뒤에 아래를 실행한다.
+
+```bash
 trust "$EP_TOKEN" "$A_ID"   # IDENTITY
 trust "$EP_TOKEN" "$B_ID"   # IDENTITY와 COPYRIGHT(provider DEMO) 한 항목씩. COPYRIGHT는 "시연용 가상 등록부와 일치"
 ```
@@ -217,16 +252,18 @@ trust "$EP_TOKEN" "$B_ID"   # IDENTITY와 COPYRIGHT(provider DEMO) 한 항목씩
 | KCP 창이 열리지 않음 | 2단계를 건너뛰고, 아래 "예비 계정 A'로 바꾸기"를 한 뒤 3 → 4 → 5단계를 한다. 4단계를 이미 했으면 B 로그인 줄만 다시 하고 5단계로 간다 | "미리 만든 Mock 본인확인 계정입니다. 테스트 채널(`SANDBOX`) 확인은 이번에 보이지 못했습니다" |
 | 3단계 업로드 음원이 없거나 거절됨 | 0단계의 `upload_a`에서 `isRightsWarranted=false`로 바꾼 뒤 1·3단계에서 부른다. 본인확인 전에는 `403`, 뒤에는 `400 VALIDATION_ERROR`다. `A_SONG`에는 글자 몇 개만 든 파일의 경로를 넣는다(비우지 않는다). 서버는 파트 검증까지 파일 내용을 보지 않는다(NSU-89 계약 04 §2.2) | "권리 선언을 하지 않은 요청입니다. 본인확인 문(403)을 지난 뒤 입력 검사(400)에서 멈추는 것을 보입니다. 곡은 생기지 않습니다" |
 | 인증 제공자 장애(Slack 알림) | 제공자 상태와 설정을 확인한다. 시연 중이면 미리 가입해 둔 팀 계정으로 넘어간다 | 장애 사실 |
-| Redis 장애 | 가입·인증 발송·본인확인·행사 추천 생성·즉시 추천(NSU-122, PR #332)이 `503`이고 로그인은 된다. "예비 계정 A'로 바꾸기"를 한 뒤 3 → 4 → 5단계를 한다. 4단계를 이미 했으면 B 로그인 줄만 다시 하고 5단계로 간다. 3·4단계의 댓글·곡·등록 정보 요청 한도는 Redis 장애 때 서버 메모리로 센다(`main`의 `RequestBudget` 기준, 실행해 보지 않았다) | 장애 사실. 본인확인 창은 이번에 보이지 못했습니다 |
+| Redis 장애 | 가입·인증 발송·본인확인·행사 추천 생성·즉시 추천(NSU-122, PR #332)이 `503`이고 로그인은 된다. "예비 계정 A'로 바꾸기"를 한 뒤 3 → 4 → 5단계를 한다. 4단계를 이미 했으면 B 로그인 줄만 다시 하고 5단계로 간다. 3·4단계의 댓글·곡·등록 정보 요청 한도는 Redis 장애 때 서버 메모리로 센다(2026-12-07 로컬에서 Redis를 멈추고 확인했다. 댓글·업로드·등록 정보 대조는 그대로 됐고, 본인확인 시도·행사 추천 생성·즉시 추천·가입 세션은 `503 RATE_LIMIT_UNAVAILABLE`이었다. 인증 발송은 부르지 않았다) | 장애 사실. 본인확인 창은 이번에 보이지 못했습니다 |
 
 ### 예비 계정 A'로 바꾸기
 
 3·5단계의 명령은 `A_TOKEN`과 `A_ID`를 쓴다. 새 터미널이면 0단계를 먼저 한다. A'로 로그인만 하면 두 값은 A의 것으로 남으므로 아래처럼 바꾼다.
 
 ```bash
+{
 unset A_TOKEN A_ID # 로그인이 실패해도 A의 값이 남지 않게 먼저 지운다
 read -r -p "A' 이메일: " A_EMAIL; login "$A_EMAIL" && A_TOKEN=$TOKEN && A_ID=$USER_ID
 echo "$A_ID"       # 회차 시드가 출력한 artistAReserveId여야 한다. 비어 있으면 다음 단계를 하지 않는다
+}
 ```
 
 ## 이 대본이 검증하지 않는 것

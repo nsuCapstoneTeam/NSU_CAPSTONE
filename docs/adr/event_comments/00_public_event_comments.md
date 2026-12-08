@@ -404,6 +404,8 @@ record CommentCursor(Instant createdAt, UUID id) { static @Nullable CommentCurso
 record PageSize(int value) { static PageSize parse(@Nullable String raw); }               // 기본 20, 1~100
 class AccountCommentWriters implements CommentWriters {}  // AccountWriteAccess.requireActive + IdentityVerifications.isVerifiedArtist + 프로필 입구
 class ProfileAuthorNames implements AuthorNames {}        // UserRepository.findAllByIdIn + ArtistProfiles + EventPartnerProfiles
+// 2026-12-07 NSU-52: 위 작성자 파일 6개(CommentWriters, Writer, AuthorNames, AuthorName, AccountCommentWriters, ProfileAuthorNames)는
+// community.author의 CommunityAuthors·AuthorDisplay로 옮겨 합쳤다(ADR board_posts/00 결정 9). 이 ADR의 작성자 포트·어댑터·테스트 가짜 설명은 그 전 구조의 기록이다
 
 // identity.application (새 파일, public). ArtistWriteAccess(NSU-119)와 같은 방식이고 역할을 가리지 않는다
 @Component @RequiredArgsConstructor

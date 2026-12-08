@@ -16,7 +16,7 @@
 - 컨트롤러 메서드에 `@UserRequestLimit(RequestBudget.X)`를 단다. 이것이 유일한 사용법이다. 서비스에서 부르는 메서드는 없다.
 - 익명으로 부를 수 없는 `POST`·`PUT`·`PATCH`·`DELETE` 매핑은 모두 이 애너테이션을 달아야 한다. 빠지면 `UserRequestLimitCoverageIntegrationTest`가 실패한다. 외부 비용이 드는 `GET`(외부 계정 작업물 후보)에도 단다.
 - 세는 곳은 컨트롤러 프록시의 AOP advisor다. Spring Security의 `@PreAuthorize` 검사 바로 다음, 메서드 본문 전이다.
-  - 세지 않는 거절: 토큰(`401`), 시연 서버 쓰기(`403`), 역할(`403`), JSON 문법·타입 오류(Spring MVC가 본문을 인자로 바꾸지 못한 `ProblemDetail` `400`: JSON 문법, 필드 타입 변환 실패, 빈 본문. 지원하지 않는 `Content-Type`의 `415`도 같다).
+  - 세지 않는 거절: 토큰(`401`), 시연 서버 쓰기(`403`), 역할(`403`), JSON 문법·타입 오류(Spring MVC가 본문을 인자로 바꾸지 못한 `ProblemDetail` `400`: JSON 문법, 필드 타입 변환 실패, 빈 본문. 지원하지 않는 `Content-Type`의 `415`도 같다). 서버가 읽지 못하는 헤더(허용하지 않는 문자가 든 헤더를 MVC가 인자로 읽다 보안 방화벽이 거절한 `400 VALIDATION_ERROR`, [14 §7.1](../../api/14_board_posts.md#71-검사-순서))도 인자를 만드는 단계라 세지 않는다.
   - 세는 거절: 경로·헤더·본문 형식(`400`), 그 뒤의 `404`·`403`·`409`·`422`·`503`.
   - `429`로 거절된 요청은 세지 않는다.
 - 알고리즘은 GCRA(Generic Cell Rate Algorithm)다. "연달아 `capacity`건, 그 뒤 `refill-every`마다 1건"으로 읽는다. Redis에 계정·한도마다 숫자 하나(이론상 다음 도착 시각, TAT)를 두고 Lua 스크립트로 원자적으로 읽고 쓴다.
@@ -34,6 +34,7 @@
 | `ARTIST_SCHEDULE` | `POST /api/v1/me/artist-schedules`, `PUT`·`DELETE /api/v1/me/artist-schedules/{artistScheduleId}`(공연 가능 일정, NSU-120) | 20 | 30초마다 1 | 140 | `MEMORY_FALLBACK` |
 | `EXTERNAL_ACCOUNT` | `/api/v1/me/external-accounts/**`의 5개 핸들러(작업물 후보 `GET` 포함) | 30 | 20초마다 1 | 210 | `REJECT` |
 | `COMMENT` | 댓글 작성·답글·수정·삭제(NSU-128) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
+| `BOARD_POST` | 게시글 작성 `POST /api/v1/board-posts`, 삭제 `DELETE /api/v1/board-posts/{postId}`(NSU-52) | 5 | 2분마다 1 | 35 | `MEMORY_FALLBACK` |
 | `IDENTITY_VERIFICATION` | 본인확인 시작·완료(08, NSU-105) | 10 | 6분마다 1 | 20 | `REJECT` |
 | `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `RECOMMENDATION` | `POST /api/v1/events/{eventId}/recommendations`(행사 기준 추천 생성, NSU-63) | 5 | 3분마다 1 | 25 | `REJECT` |
@@ -43,7 +44,7 @@
 
 - 숫자는 설정값이다(`config/user-request-limit.properties`). 측정한 최적값이 아니다. 장애 동작은 보안 결정이라 설정이 아니라 enum 상수에 둔다.
 - 용어: "요청 한도"는 코드의 `RequestBudget`(설정 `budgets`)이다. 기존 문서의 "요청 제한"과 같은 뜻이고, 06 §11.2의 "YouTube 하루 예산"과는 다른 개념이다.
-- `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다. `RECOMMENDATION`은 NSU-63(#321)에서 더했고 근거는 [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §4다.
+- `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다. `RECOMMENDATION`은 NSU-63(#321)에서 더했고 근거는 [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §4다. `BOARD_POST`는 NSU-52(#367)에서 더했고 근거는 [board_posts/00](../board_posts/00_board_post_create.md) 8번이다.
 
 ## Context
 
@@ -152,6 +153,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 - `EXTERNAL_ACCOUNT` 30건, 20초마다 1건: 06의 평균(10분 30번)과 같다. 이전 10분 고정 창도 경계를 끼면 몇 초 안에 60번이 들어왔다. 이 숫자도 어떤 10분 구간에서든 최대 60번(30 + 600 ÷ 20)이라 최악이 같다(Codex 심판 결함 A-1을 이렇게 정정했다. 종합안의 15건·40초는 평균을 절반으로 줄여 버렸다).
 - `ARTIST_SCHEDULE` 20건, 30초마다 1건(2026-11-30 설계 세션 결정, NSU-120이 먼저 머지되어 이 PR이 정했다): 달력은 일정을 하나씩 고치고 지운다(11 §1). 한 주 일정 7~14개를 이어서 고치는 흐름이 연달아 20건 안에 든다. `PROFILE`(10건, 2분마다 1)과 나눈 이유는 달력 편집이 프로필 저장을 막지 않게 하기 위해서다. 하루 96개 상한(11 §2.4)은 날마다 저장 수만 묶으므로 요청 빈도는 이 한도가 묶는다. 1시간 140건이면 추가 1건이 일정 7개라 최악 980행이다.
 - `COMMENT` 10건, 1분마다 1건: 대화가 이어질 때 막히지 않는다.
+- `BOARD_POST` 5건, 2분마다 1건(2026-12-07 NSU-52 설계 세션 결정): 작성·삭제가 함께 쓴다. 같은 키로 다시 보낸 작성도 1회라 자동 재시도 3번을 다 써도 글 하나에 4회로 연달아 5건 안이다. 1시간 최대 35건은 `EVENT_REGISTRATION`(25)과 `COMMENT`(70) 사이다(근거는 [board_posts/00](../board_posts/00_board_post_create.md) "요청 한도").
 - `IDENTITY_VERIFICATION` 10건, 6분마다 1건: 08의 평균(1시간 10회)과 같고, 어떤 1시간에도 20회를 넘지 않는다. 이전 정각 창도 경계를 끼면 20회가 들어왔다. 가장 긴 기다림은 최대 60분에서 6분으로 준다.
 - 같은 키로 다시 보낸 등록도 1회를 쓴다. 화면이 자동 재시도 3번(03 §5.3.1)을 다 쓰면 등록 한 번에 최대 4회다. 연달아 5건 안이라 평소 등록은 걸리지 않는다.
 
@@ -159,7 +161,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 
 ### 6. Redis를 쓸 수 없을 때: PostgreSQL 전용 쓰기는 메모리 대체 (2026-11-28 사용자 결정)
 
-행사·프로필·댓글은 PostgreSQL에만 쓴다. §1.6의 막는 이유 두 가지("어차피 Redis가 필요하다", "외부 비용")가 맞지 않는다.
+행사·프로필·댓글·게시글은 PostgreSQL에만 쓴다. §1.6의 막는 이유 두 가지("어차피 Redis가 필요하다", "외부 비용")가 맞지 않는다.
 
 | 관점 | 통과시킨다(`ADMIT`) | 서버 메모리 카운터 (채택) | 막는다(`503`) |
 |---|---|---|---|
@@ -326,6 +328,7 @@ public enum RequestBudget {
     EVENT_CHANGE(OutagePolicy.MEMORY_FALLBACK),
     PROFILE(OutagePolicy.MEMORY_FALLBACK),
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
+    BOARD_POST(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
     IDENTITY_VERIFICATION(OutagePolicy.REJECT);
     // COMMENT(MEMORY_FALLBACK)는 그 API가 들어올 때 더한다
@@ -411,6 +414,8 @@ user-request-limit.redis-command-timeout=PT0.25S
 | 외부 계정 5개 | `401` → DEMO(쓰기만) → `403`(역할, 인터셉터) → `400`(JSON 문법·타입) → **`429`·`503`** → `400`(경로 형식, 본문 검증) → `404` → `409` → 외부 호출 → 성공 | 06 §2: `429`가 JSON 문법·타입 `400` 뒤로 간다 |
 | 본인확인 시작·완료(9번) | `401` → `403`(역할, URL 규칙) → **`429`·`503`** → `400 INVALID_IDENTITY_VERIFICATION_ID`(완료) → `403`(`ACTIVE`) → 이후 08 §3 그대로 | 08 §3: 경로 형식 오류를 센다 |
 | 댓글(NSU-128) | 10 §7.1의 순서에서 JSON 문법·타입 `400`과 역할 `403` 뒤에 `429`를 넣는다 | rebase 때 10에 넣는다 |
+| 게시글 작성(NSU-52) | `401` → DEMO → `400`(JSON 문법·타입, 서버가 읽지 못하는 `Idempotency-Key`) → **`429`** → `400 VALIDATION_ERROR`(키 없음·형식) → `403`(쓰기 자격) → `400 VALIDATION_ERROR`(분류·제목·본문) → `404`·`422`·`201`(같은 키) → `201` | 14 §7.1(NSU-52가 정했다) |
+| 게시글 삭제(NSU-52) | `401` → DEMO → **`429`** → `400 INVALID_BOARD_POST_ID` → `404` → `204`·`403` | 14 §7.1 |
 | 아티스트 프로필(NSU-119) | `401` → DEMO → `403`(역할) → `400`(JSON 문법·타입) → **`429`** → `403`(계정 상태) → `400 VALIDATION_ERROR` → `200`·`204` | 09 §4.1(#254 머지 뒤 NSU-100이 넣었다) |
 
 - 역할이 틀린 요청: ARTIST의 행사 등록은 `@PreAuthorize`가, EVENT_PARTNER의 외부 계정 요청은 인터셉터가, ARTIST의 EVENT_PARTNER 프로필 요청은 URL 규칙이 막는다. 셋 다 세지 않는다.
@@ -466,6 +471,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 |---|---|
 | NSU-128 댓글 | `COMMENT(MEMORY_FALLBACK)` 상수와 설정(10, `PT1M`), 작성·답글·수정·삭제 4개 핸들러에 애너테이션, 10 §7.1 순서에 `429`, §1.6 표의 메모리 대체 행에 댓글이 이미 들어 있는지 확인. 128 ADR의 인계 문구는 작성·답글·수정이지만 삭제도 쓰기라 커버리지가 요구한다. `RequestBudget`의 같은 줄을 NSU-177도 고친다. 늦게 머지하는 쪽이 `COMMENT(MEMORY_FALLBACK)`과 `IDENTITY_VERIFICATION(REJECT)`를 모두 남기고 안내 주석을 지운다. #301이 먼저 머지되어 NSU-177이 main을 합치며 두 상수를 남기고 주석을 지웠다 |
 | NSU-120 아티스트 일정 | #282가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다. 새 상수 `ARTIST_SCHEDULE`(5번)을 추가·수정·삭제 3개 핸들러에 단다(11 §4·§9). 조회(`GET`)는 달지 않는다. 일정 개수 상한은 요청 빈도가 아니라 저장 개수의 상한이라 이 ADR이 정하지 않는다 |
+| NSU-52 게시판 | #367이 `BOARD_POST(MEMORY_FALLBACK)` 상수와 설정(5, `PT2M`), 작성·삭제 핸들러의 애너테이션, 14 §7.1 순서, §1.6 메모리 대체 행의 게시글을 더했다. `RequestBudget`·설정·`UserRequestLimitPropertiesTest`·`RedisFixture`의 같은 자리를 NSU-87(`AUDIO_URL`)도 고친다. 늦게 머지하는 쪽이 두 상수를 모두 남긴다 |
 | NSU-119 아티스트 프로필 | #254가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다(`PUT`·`DELETE /api/v1/me/artist-profile`에 `PROFILE`, 09 §4.1·§8·§9) |
 | NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣었다. 08 계약·Linear AC·자체 한도 코드는 NSU-177이 옮기고 예외 목록을 비웠다(9번) |
 | 앞으로의 쓰기(곡 등록 NSU-89, 추천 생성 NSU-88, 검색창 즉시 추천 NSU-122 등) | 커버리지 테스트가 애너테이션을 요구한다. 기존 한도를 쓸지 새 상수를 만들지는 그 이슈가 정한다. 04·02 §5.2의 자체 한도는 그대로 둔다. 추천 생성은 공용 한도를 먼저 쓰고, 그 뒤 자체 한도(같은 행사 1분, 하루 5회)를 본다. 자체 한도에 걸린 요청도 공용 한도 1회를 쓴다. NSU-122는 `POST`라 커버리지가 요구하고, 새 상수 `INSTANT_RECOMMENDATION`을 쓴다([recommendation_generation/01](../recommendation_generation/01_instant_recommendation.md)) |
