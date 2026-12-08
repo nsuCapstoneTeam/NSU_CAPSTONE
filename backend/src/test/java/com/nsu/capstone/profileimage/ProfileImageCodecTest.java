@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Random;
@@ -254,6 +255,82 @@ class ProfileImageCodecTest {
         }
         padded.write(jpeg, jpeg.length - 2, 2);
         return padded.toByteArray();
+    }
+
+    @ParameterizedTest(name = "방향 {0}, {1}")
+    @CsvSource({
+        "1, MM", "2, MM", "3, MM", "4, MM", "5, MM", "6, MM", "7, MM", "8, MM",
+        "1, II", "2, II", "3, II", "4, II", "5, II", "6, II", "7, II", "8, II",
+    })
+    void EXIF_방향대로_바로_세운다(int orientation, String byteOrder) {
+        BufferedImage upright = quadrants();
+        byte[] file = withExif(encode(storedAs(upright, orientation), "jpeg"), orientation, byteOrder);
+
+        NormalizedImage result = codec.normalize(file);
+
+        assertThat(result.width()).isEqualTo(80);
+        assertThat(result.height()).isEqualTo(40);
+        BufferedImage stored = decode(result.jpeg());
+        assertColor(stored, 20, 10, Color.RED);
+        assertColor(stored, 60, 10, Color.GREEN);
+        assertColor(stored, 20, 30, Color.BLUE);
+        assertColor(stored, 60, 30, Color.WHITE);
+    }
+
+    private static BufferedImage quadrants() {
+        BufferedImage image = filled(80, 40, Color.RED);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(Color.GREEN);
+        graphics.fillRect(40, 0, 40, 20);
+        graphics.setColor(Color.BLUE);
+        graphics.fillRect(0, 20, 40, 20);
+        graphics.setColor(Color.WHITE);
+        graphics.fillRect(40, 20, 40, 20);
+        graphics.dispose();
+        return image;
+    }
+
+    /** 카메라가 이 방향 값으로 저장했을 픽셀 배열. EXIF 표의 "저장 위치 → 보이는 위치"를 그대로 따른다. */
+    private static BufferedImage storedAs(BufferedImage upright, int orientation) {
+        boolean swapped = orientation >= 5;
+        int width = swapped ? upright.getHeight() : upright.getWidth();
+        int height = swapped ? upright.getWidth() : upright.getHeight();
+        BufferedImage stored = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                int right = width - 1 - x;
+                int bottom = height - 1 - y;
+                int[] shown =
+                        switch (orientation) {
+                            case 1 -> new int[] {x, y};
+                            case 2 -> new int[] {right, y};
+                            case 3 -> new int[] {right, bottom};
+                            case 4 -> new int[] {x, bottom};
+                            case 5 -> new int[] {y, x};
+                            case 6 -> new int[] {bottom, x};
+                            case 7 -> new int[] {bottom, right};
+                            default -> new int[] {y, right};
+                        };
+                stored.setRGB(x, y, upright.getRGB(shown[0], shown[1]));
+            }
+        }
+        return stored;
+    }
+
+    /** SOI 뒤에 방향 태그(0x0112) 하나만 든 APP1 Exif를 끼운다. */
+    static byte[] withExif(byte[] jpeg, int orientation, String byteOrder) {
+        ByteBuffer app1 = ByteBuffer.allocate(36);
+        app1.put((byte) 0xFF).put((byte) 0xE1).putShort((short) 34);
+        app1.put(ascii("Exif\0\0")).put(ascii(byteOrder));
+        app1.order("II".equals(byteOrder) ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
+        app1.putShort((short) 42).putInt(8).putShort((short) 1);
+        app1.putShort((short) 0x0112).putShort((short) 3).putInt(1);
+        app1.putShort((short) orientation).putShort((short) 0).putInt(0);
+        return ByteBuffer.allocate(jpeg.length + app1.capacity())
+                .put(jpeg, 0, 2)
+                .put(app1.array())
+                .put(jpeg, 2, jpeg.length - 2)
+                .array();
     }
 
     static byte[] jpegClaiming(int width, int height) {

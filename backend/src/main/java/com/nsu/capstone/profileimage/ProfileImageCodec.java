@@ -5,6 +5,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -39,13 +40,15 @@ class ProfileImageCodec {
     NormalizedImage normalize(byte[] source) {
         try {
             boolean isJpeg = "image/jpeg".equals(requireSupportedFormat(source));
-            BufferedImage image = read(source, isJpeg);
+            JpegStructure jpeg = isJpeg ? JpegStructure.of(source) : null;
+            BufferedImage image = read(source, jpeg);
             double scale = Math.min(1.0, (double) MAX_OUTPUT_SIDE / Math.max(image.getWidth(), image.getHeight()));
             BufferedImage resized = resize(
                     image,
                     Math.max(1, (int) Math.round(image.getWidth() * scale)),
                     Math.max(1, (int) Math.round(image.getHeight() * scale)));
-            return new NormalizedImage(writeJpeg(resized), resized.getWidth(), resized.getHeight());
+            BufferedImage upright = jpeg == null ? resized : turnUpright(resized, jpeg.orientation());
+            return new NormalizedImage(writeJpeg(upright), upright.getWidth(), upright.getHeight());
         } catch (IOException e) {
             throw new UncheckedIOException("이미지를 처리하지 못했다", e);
         }
@@ -62,7 +65,8 @@ class ProfileImageCodec {
         return type;
     }
 
-    private BufferedImage read(byte[] source, boolean isJpeg) {
+    /** @param jpeg JPEG가 아니면 null */
+    private BufferedImage read(byte[] source, JpegStructure jpeg) {
         try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(source))) {
             ImageReader reader = ImageIO.getImageReaders(input).next();
             try {
@@ -71,8 +75,8 @@ class ProfileImageCodec {
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 requireDimensionsInRange(width, height);
-                if (isJpeg) {
-                    requireReadableJpeg(JpegStructure.of(source));
+                if (jpeg != null) {
+                    requireReadableJpeg(jpeg);
                 }
                 ImageReadParam param = reader.getDefaultReadParam();
                 // 출력은 512px이라 그 두 배 안팎만 펼치면 된다. 힙 사용이 입력 크기를 따라가지 않는다
@@ -122,6 +126,33 @@ class ProfileImageCodec {
             current = next;
         } while (current.getWidth() != width || current.getHeight() != height);
         return current;
+    }
+
+    /** EXIF 방향 값대로 돌리거나 뒤집는다. 5~8은 가로와 세로가 바뀐다. */
+    private static BufferedImage turnUpright(BufferedImage image, int orientation) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        AffineTransform transform =
+                switch (orientation) {
+                    case 2 -> new AffineTransform(-1, 0, 0, 1, width, 0);
+                    case 3 -> new AffineTransform(-1, 0, 0, -1, width, height);
+                    case 4 -> new AffineTransform(1, 0, 0, -1, 0, height);
+                    case 5 -> new AffineTransform(0, 1, 1, 0, 0, 0);
+                    case 6 -> new AffineTransform(0, 1, -1, 0, height, 0);
+                    case 7 -> new AffineTransform(0, -1, -1, 0, height, width);
+                    case 8 -> new AffineTransform(0, -1, 1, 0, 0, width);
+                    default -> null;
+                };
+        if (transform == null) {
+            return image;
+        }
+        boolean swapped = orientation >= 5;
+        BufferedImage turned = new BufferedImage(
+                swapped ? height : width, swapped ? width : height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = turned.createGraphics();
+        graphics.drawImage(image, transform, null);
+        graphics.dispose();
+        return turned;
     }
 
     private static byte[] writeJpeg(BufferedImage image) throws IOException {
