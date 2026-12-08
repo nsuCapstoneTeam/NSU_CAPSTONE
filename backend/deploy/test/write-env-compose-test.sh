@@ -39,11 +39,12 @@ json.dump([
   ["/nsu-demo/POSTGRES_HOST", "db.example"],
   ["/nsu-demo/SPRING_DATA_REDIS_PASSWORD", sys.argv[2]],
   ["/nsu-demo/EMPTY_OK", ""],
+  ["/nsu-demo/MUSIC_REGISTRY_DEMO_CLASSIFICATION", "음악"],
 ], open(sys.argv[1], "w"))
 PY
 
 run_write() {
-  NSU_ENV_FILE="$TMP/run/nsu-demo/backend.env" NSU_AWS_CLI="$TMP/fake-aws" \
+  LC_ALL=C NSU_ENV_FILE="$TMP/run/nsu-demo/backend.env" NSU_AWS_CLI="$TMP/fake-aws" \
     "$HERE/ec2/write-env.sh"
 }
 
@@ -53,7 +54,8 @@ ENVF="$TMP/run/nsu-demo/backend.env"
 check "파일 권한 600" 600 "$(stat -f %Lp "$ENVF" 2>/dev/null || stat -c %a "$ENVF")"
 check "폴더 권한 700" 700 "$(stat -f %Lp "$(dirname "$ENVF")" 2>/dev/null || stat -c %a "$(dirname "$ENVF")")"
 check "값을 그대로 씀" "SPRING_DATA_REDIS_PASSWORD=$SECRET" "$(grep '^SPRING_DATA_REDIS_PASSWORD=' "$ENVF")"
-check "줄 수" 4 "$(wc -l < "$ENVF" | tr -d ' ')"
+check "줄 수" 5 "$(wc -l < "$ENVF" | tr -d ' ')"
+check "한글 값을 C 로캘에서도 그대로 씀" "MUSIC_REGISTRY_DEMO_CLASSIFICATION=음악" "$(grep '^MUSIC_REGISTRY_DEMO_CLASSIFICATION=' "$ENVF")"
 check "화면에 비밀값 없음" 0 "$(printf '%s' "$out" | grep -cF "$SECRET" || true)"
 check "복호화해서 읽음" 1 "$(grep -c -- '--with-decryption' "$TMP/aws.log")"
 check "남은 임시 파일 없음" 0 "$(find "$(dirname "$ENVF")" -name '.backend.env.*' | wc -l | tr -d ' ')"
@@ -100,6 +102,8 @@ dc() { (cd "$TMP/proj" && docker compose -p "$PROJ" -f compose.yaml -f override.
 chmod 644 "$ENVF"   # 시험 컨테이너 실행 사용자가 읽을 수 있게(서버에서는 root가 읽는다)
 # 앞의 거절 시험으로 파일이 그대로이므로 처음 값이 들어 있다
 check "컨테이너가 받은 값" "$SECRET" "$(NSU_ENV_FILE="$ENVF" dc run --rm --no-deps backend 2>/dev/null | tr -d '\r')"
+check "컨테이너의 한글 값" "음악" "$(NSU_ENV_FILE="$ENVF" dc run --rm --no-deps backend printenv MUSIC_REGISTRY_DEMO_CLASSIFICATION 2>/dev/null | tr -d '\r')"
+check "backend 문자 로캘 UTF-8(S5)" "C.UTF-8" "$(NSU_ENV_FILE="$ENVF" dc run --rm --no-deps backend printenv LC_ALL 2>/dev/null | tr -d '\r')"
 check "nginx에는 비밀값 없음" 0 "$(NSU_ENV_FILE="$ENVF" dc config --format json | python3 -c 'import json,sys; print(int("SPRING_DATA_REDIS_PASSWORD" in json.load(sys.stdin)["services"]["nginx"].get("environment",{})))')"
 
 echo "== 환경 파일이 없어도 nginx만 다시 만듦(초기화 4단계)"

@@ -45,6 +45,9 @@ services:
       - path: ${NSU_ENV_FILE:-/run/nsu-demo/backend.env}
         format: raw
         required: false
+    environment:
+      # 가상 등록부 값에 한글이 있다. 이미지 기본 로캘이 C·POSIX면 값이 깨져 서버가 시작하지 않는다(배포 요구사항 S5).
+      LC_ALL: C.UTF-8
     expose:
       - "8080"
     logging: *logging
