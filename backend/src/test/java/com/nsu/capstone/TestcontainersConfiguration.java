@@ -28,7 +28,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection(type = JdbcConnectionDetails.class)
     PostgreSQLContainer postgresContainer() {
-        return new PostgreSQLContainer(POSTGRES_IMAGE);
+        return PortCheckedContainers.postgres(POSTGRES_IMAGE);
     }
 
     @Bean
@@ -60,7 +60,7 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection(name = "redis")
     GenericContainer<?> redisContainer() {
-        return new GenericContainer<>(REDIS_IMAGE)
+        return PortCheckedContainers.redis(REDIS_IMAGE)
                 .withExposedPorts(6379)
                 .withCommand("redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction");
     }

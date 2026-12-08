@@ -3,6 +3,7 @@ package com.nsu.capstone.verification.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.PortCheckedContainers;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,7 +26,7 @@ class IdentityVerificationRollbackIntegrationTest {
             DockerImageName.parse("pgvector/pgvector:0.8.6-pg18").asCompatibleSubstituteFor("postgres");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(POSTGRES_IMAGE);
+    static final PostgreSQLContainer POSTGRES = PortCheckedContainers.postgres(POSTGRES_IMAGE);
 
     @BeforeAll
     static void migrateToV15() {
