@@ -96,7 +96,8 @@ public class ArtistProfileController {
             description = "ARTIST_PROFILE_BUSY",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ArtistProfileResponse put(@AuthenticationPrincipal Jwt jwt, @RequestBody ArtistProfileRequest request) {
-        return ArtistProfileResponse.of(profiles.save(UUID.fromString(jwt.getSubject()), request), null);
+        SavedArtistProfile saved = profiles.save(UUID.fromString(jwt.getSubject()), request);
+        return ArtistProfileResponse.of(saved, profileImages.mine(jwt).orElse(null));
     }
 
     @DeleteMapping("/api/v1/me/artist-profile")

@@ -45,6 +45,21 @@ class ProfileImageInProfileResponsesIntegrationTest extends ProfileImageStorageI
     }
 
     @Test
+    void ARTIST_프로필_수정_응답에도_이미지_주소가_있다() throws Exception {
+        String key = insertImage(artist);
+
+        mockMvc.perform(put("/api/v1/me/artist-profile")
+                        .header("Authorization", bearer(artist))
+                        .contentType(APPLICATION_JSON)
+                        .content(
+                                """
+                                {"name": "노을밴드", "artistTypes": ["BAND"], "genres": ["ROCK"], "regionCodes": ["11"]}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("노을밴드"))
+                .andExpect(jsonPath("$.profileImageUrl").value(containsString(key)));
+    }
+
+    @Test
     void EVENT_PARTNER_프로필_수정_응답에도_이미지_주소가_있다() throws Exception {
         String key = insertImage(partner);
 
