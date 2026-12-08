@@ -8,9 +8,11 @@ import java.time.Duration;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.task.ThreadPoolTaskSchedulerBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
@@ -33,6 +35,19 @@ class ProfileImageConfig {
     @Bean
     ProfileImageCodec profileImageCodec() {
         return new ProfileImageCodec();
+    }
+
+    /**
+     * 정리 작업 전용 스레드 하나. 저장소가 느리면 한 번에 api-call-timeout까지 걸려, 같은 스레드를 쓰는 다른 예약 작업이
+     * 밀린다. defaultCandidate=false라야 Boot의 기본 taskScheduler가 그대로 만들어진다. 요청 스레드가 일을 넘기지 않는
+     * 스케줄러라 RequestIdExecutors로 옮길 요청 ID는 없다.
+     */
+    @Bean(defaultCandidate = false)
+    ThreadPoolTaskScheduler profileImageSweepScheduler() {
+        return new ThreadPoolTaskSchedulerBuilder()
+                .poolSize(1)
+                .threadNamePrefix("profile-image-sweep-")
+                .build();
     }
 
     /** S3 클라이언트는 빈으로 내놓지 않는다. 곡 모듈의 클라이언트와 타입이 겹친다. */

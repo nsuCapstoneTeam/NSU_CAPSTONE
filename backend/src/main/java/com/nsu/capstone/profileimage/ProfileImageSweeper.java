@@ -22,6 +22,7 @@ class ProfileImageSweeper {
     private final ProfileImageProperties properties;
 
     @Scheduled(
+            scheduler = "profileImageSweepScheduler",
             fixedDelayString = "${profile-image.sweep-interval}",
             initialDelayString = "${profile-image.sweep-interval}")
     void sweep() {
