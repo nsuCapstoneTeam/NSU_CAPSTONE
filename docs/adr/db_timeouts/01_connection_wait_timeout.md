@@ -213,13 +213,14 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 | 새 시험 파일 | 예산 시험, 빌리는 횟수 시험, 회귀 시험, 되돌리기 시험 | 새 파일 |
 | `docs/adr/db_timeouts/00`, `recommendation_generation/02`, `music_upload/06`, `music_upload/07` | 연결 대기 문장. 설계 세션이 이 PR에서 고친다 | 김동엽 |
 | `docs/api/07_auth_tokens.md` 118행 | "커넥션 풀 기본 대기 30초 뒤 실패"를 연결 대기 상한(약 1초)과 문장·응답 대기 상한으로 고친다. 설계 세션이 이 PR에서 고친다 | 강석윤(PR 특이사항) |
+| `.github/workflows/ci.yml`, `backend/src/test/java/com/nsu/capstone/global/codestyle/CiWorkflowTest.java` | `backend-lint`의 파일 검사 명령에 예산 시험을 더한다(Decision 3). `CiWorkflowTest`는 그 명령 전체를 고정하므로 함께 고친다 | 김동엽 |
 
 - 새 운영 코드 파일과 고치는 운영 코드는 없다. 그래서 `lombok-style-files.txt`는 바뀌지 않는다.
 - 공유 파일(`ErrorCode`, `OpenApiDocsIntegrationTest`, `docs/api/00_conventions.md`)은 고치지 않는다.
 
 ### 테스트 기준
 
-1. 예산 시험: 커밋한 값으로 Rationale "예산" 표의 부등식 여섯 개가 모두 성립한다. `connection-timeout`을 2000으로 바꾸면 곡 업로드와 등록 정보 제출의 이름과 합을 담아 실패한다.
+1. 예산 시험: 커밋한 값으로 Rationale "예산" 표의 부등식 여섯 개가 모두 성립한다. `connection-timeout`을 2000으로 바꾸면 곡 업로드와 등록 정보 제출이 위반으로 나온다. 이 시험은 설정 파일을 읽으므로 합은 보지 않는다(다른 설정을 고치면 합이 달라진다). 식이 표의 2초 열(152초·155초)과 같은 합을 내는지는 설정 파일과 무관한 고정 입력 시험이 본다.
 2. 예산 시험: `250ms ≤ validation-timeout < connection-timeout`이다. `validation-timeout` 줄을 지우면(기본 5초) 실패한다.
 3. 예산 시험의 입력은 설정 파일과 코드 상수에서 읽는다. 곡 경로의 네 대기(`music.properties`), AI 마감(`recommendation-ai.properties`), Redis 명령 상한(`redis.properties`, `user-request-limit.properties`), 150초(`MusicProperties.FRONT_PROXY_READ_TIMEOUT`)다. 코드에서 읽을 수 없는 값(nginx `/api/` 60초, 저장 잠금 3초, 생성 잠금 여유 30초)은 시험 상수로 두고 출처를 주석에 적는다.
 4. 빌리는 횟수 시험: 요청 하나가 빌린 연결 수를 가장 많이 빌리는 경로로 센다. 행사 추천은 AI에 한 번 다시 보내는 요청(재확인 1번)으로 7번 이하, 곡 업로드는 같은 파일 충돌로 재판정하는 요청으로 4번 이하, 등록 정보 제출은 성공하는 요청으로 5번 이하다. 시연 쓰기 판정(#372)의 1번은 예산 시험에 상수로 더한다.
