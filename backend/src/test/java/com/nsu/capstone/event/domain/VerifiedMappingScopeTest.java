@@ -1,6 +1,7 @@
 package com.nsu.capstone.event.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -54,10 +55,20 @@ class VerifiedMappingScopeTest {
         return new MusicConditions(eventType, genres, mood, null, vocal);
     }
 
+    /** 검증 상태가 아니면 검증 대기 상태다. 대기 상태에서는 어떤 선택도 검증된 것이 아니다(ADR 결정 6). */
+    private static boolean inVerifiedState() {
+        return KeyphraseVocabulary.VERIFIED_MAPPING_VERSION != 0
+                && KeyphraseVocabulary.MAPPING_VERSION == KeyphraseVocabulary.VERIFIED_MAPPING_VERSION;
+    }
+
+    private static void assumeVerifiedState() {
+        assumeTrue(inVerifiedState(), "검증 대기 상태라 검증 범위 안의 판정과 문장을 확인하지 않는다");
+    }
+
     /** 검증된 매핑 버전의 근거에 나온 코드. 축마다 enum 타입이 달라 한 집합에 모아도 섞이지 않는다. */
     static Set<Enum<?>> evidenceCodes() {
         Set<Enum<?>> codes = new HashSet<>();
-        for (Evidence evidence : EVIDENCE_BY_VERSION.get(KeyphraseVocabulary.VERIFIED_MAPPING_VERSION)) {
+        for (Evidence evidence : verifiedEvidence()) {
             MusicConditions choices = evidence.choices();
             Stream.of(choices.eventType(), choices.mood(), choices.tempo(), choices.vocal())
                     .filter(code -> code != null)
@@ -75,6 +86,7 @@ class VerifiedMappingScopeTest {
     @Test
     @DisplayName("검증 범위 안 값만 고르면 mappingVerified가 true다")
     void choicesInsideTheScopeAreVerified() {
+        assumeVerifiedState();
         assertThat(verified(EventType.WEDDING, List.of(Genre.JAZZ), Mood.CALM, null, Vocal.INSTRUMENTAL))
                 .isTrue();
     }
@@ -82,12 +94,14 @@ class VerifiedMappingScopeTest {
     @Test
     @DisplayName("고르지 않은 축은 보지 않는다")
     void axesLeftUnchosenAreIgnored() {
+        assumeVerifiedState();
         assertThat(verified(null, List.of(Genre.JAZZ), null, null, null)).isTrue();
     }
 
     @Test
     @DisplayName("행사 종류 OTHER는 문장에 들어가지 않으므로 보지 않는다")
     void theOtherEventTypeIsIgnored() {
+        assumeVerifiedState();
         assertThat(verified(EventType.OTHER, List.of(Genre.JAZZ), null, null, null))
                 .isTrue();
     }
@@ -113,12 +127,12 @@ class VerifiedMappingScopeTest {
                                 continue;
                             }
                             checked++;
-                            boolean expected =
-                                    (eventType == null || eventType == EventType.OTHER || codes.contains(eventType))
-                                            && codes.containsAll(genres)
-                                            && (mood == null || codes.contains(mood))
-                                            && (tempo == null || codes.contains(tempo))
-                                            && (vocal == null || codes.contains(vocal));
+                            boolean expected = inVerifiedState()
+                                    && (eventType == null || eventType == EventType.OTHER || codes.contains(eventType))
+                                    && codes.containsAll(genres)
+                                    && (mood == null || codes.contains(mood))
+                                    && (tempo == null || codes.contains(tempo))
+                                    && (vocal == null || codes.contains(vocal));
                             if (verified(eventType, genres, mood, tempo, vocal) != expected) {
                                 wrong.add(new MusicConditions(eventType, genres, mood, tempo, vocal));
                             }
@@ -168,20 +182,23 @@ class VerifiedMappingScopeTest {
     }
 
     static List<Evidence> verifiedEvidence() {
-        return EVIDENCE_BY_VERSION.get(KeyphraseVocabulary.VERIFIED_MAPPING_VERSION);
+        return EVIDENCE_BY_VERSION.getOrDefault(KeyphraseVocabulary.VERIFIED_MAPPING_VERSION, List.of());
     }
 
-    @ParameterizedTest
+    // 검증 버전이 0이면 근거가 없어 호출이 0번이다. 0이 아닌데 근거가 없으면 theVerifiedVersionHasEvidence가 잡는다.
+    @ParameterizedTest(allowZeroInvocations = true)
     @MethodSource("verifiedEvidence")
     @DisplayName("근거 선택은 모두 검증 범위 안이다")
     void everyEvidenceChoiceIsInsideTheScope(Evidence evidence) {
+        assumeVerifiedState();
         assertThat(Keyphrase.of(evidence.choices()).mappingVerified()).isTrue();
     }
 
-    @ParameterizedTest
+    @ParameterizedTest(allowZeroInvocations = true)
     @MethodSource("verifiedEvidence")
     @DisplayName("근거 문장은 그 선택으로 Keyphrase가 글자 그대로 만든다")
     void everyEvidenceSentenceIsWhatItsChoicesMake(Evidence evidence) {
+        assumeVerifiedState();
         assertThat(Keyphrase.of(evidence.choices()).text()).isEqualTo(evidence.sentence());
     }
 
