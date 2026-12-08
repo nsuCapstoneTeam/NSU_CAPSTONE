@@ -20,6 +20,7 @@ import com.nsu.capstone.identity.presentation.ArtistSignupVerificationController
 import com.nsu.capstone.identity.presentation.EventPartnerSignupController;
 import com.nsu.capstone.identity.presentation.EventPartnerSignupVerificationController;
 import com.nsu.capstone.identity.presentation.LoginController;
+import com.nsu.capstone.identity.security.DemoWriteAccess;
 import com.nsu.capstone.identity.signup.OAuthSignupStateStore.Prepared;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -63,6 +64,9 @@ class ArtistSignupSecurityConfigTest {
 
     @MockitoBean
     UserDetailsService userDetailsService;
+
+    @MockitoBean
+    DemoWriteAccess demoWriteAccess;
 
     @MockitoBean
     PasswordEncoder passwordEncoder;

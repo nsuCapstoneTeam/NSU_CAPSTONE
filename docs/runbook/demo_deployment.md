@@ -11,12 +11,12 @@
 
 | 관문 | 지나려면 | 2026-12-03 상태(B의 시드·가입 화면은 2026-12-05) |
 |---|---|---|
-| A. 서버를 팀 밖에서 접속할 수 있게 엶 | §4 공개 시작 조건 전부. 주소를 알렸는지는 상관없다 | NSU-158 Todo, NSU-122 화면(NSU-126) 미구현, 배너·약관 화면·처리방침 미구현, 평가 날짜 미정 |
+| A. 서버를 팀 밖에서 접속할 수 있게 엶 | §4 공개 시작 조건 전부. 주소를 알렸는지는 상관없다 | NSU-158 배포 확인 전, NSU-122 화면(NSU-126) 미구현, 배너·약관 화면·처리방침 미구현, 평가 날짜 미정 |
 | B. 리허설 시작(12-11) | §3.1 시작 조건 | NSU-127(PR #311)·NSU-128(PR #301)·NSU-89(PR #323)는 `main`에 머지, 시연 서버(NSU-150~152) Todo, 곡 시드와 회차 시드(계정·행사)는 `main`에 있고 시연 서버에서 실행 전, 가입 화면은 PR #339가 약관 동의를 보내게 고쳤고 배포 커밋에서 확인 전(§3.1) |
 
 기준은 주소를 알리는 때가 아니라 접속이 열리는 때다. 주소를 알리지 않아도 접속할 수 있으면 누구나 가입과 테스트 본인확인을 할 수 있다(NSU-158의 필터도 이 둘은 허용한다). 그래서 관문 A를 지나기 전에는 팀 밖의 사람이 접속할 수 없어야 한다.
 
-업로드([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절, [04 §2.2](../api/04_music.md)), 아티스트 프로필([09](../api/09_artist_profile.md)), 일정([11](../api/11_artist_schedules.md)), AI 추천 설정(NSU-201 계약 `docs/api/13_ai_recommendation_settings.md`, PR #330) 쓰기 API는 시연 쓰기 차단 필터(NSU-158) 전에는 외부에서 접속할 수 있는 서버에 배포하지 않는다. 업로드 문서는 이 시점을 "NSU-129가 끝나기 전"이라고 적었는데, 그 필터는 2026-11-18에 NSU-158로 나뉘었다. NSU-158은 §4의 한 조건이다.
+업로드([music_upload/02](../adr/music_upload/02_music_rights_documents.md) 7절, [04 §2.2](../api/04_music.md)), 아티스트 프로필([09](../api/09_artist_profile.md)), 일정([11](../api/11_artist_schedules.md)), AI 추천 설정(NSU-201 계약 `docs/api/13_ai_recommendation_settings.md`, PR #330) 쓰기 API는 시연 쓰기 차단 필터(NSU-158)가 없는 버전은 외부에서 접속할 수 있는 서버에 배포하지 않는다. 이 필터는 §4의 한 조건이다.
 
 **시연 서버는 2026-12-12부터 12-25까지 14일 동안 누구나 접속하게 연다. 비밀 링크는 쓰지 않는다**(2026-12-03 사용자 결정, 지휘 세션 전달. 원문: "12-12부터 14일간(12-25까지)", "비밀링크 말고 전체 오픈으로 해줘. (구현 안된 부분을 숨기지 마)"). 2026-12-02의 "외부에서 접속할 수 없게 띄운다"는 이 결정으로 바뀌었다. **12-12 09:00까지 §4 공개 시작 조건을 채우지 못하면 서버를 닫아 둔 채 시연하고, 다 채우는 대로 열어 12-25까지 공개한다**(2026-12-03 11:05 사용자 결정, 지휘 세션 전달). 검색창 즉시 추천(NSU-122) 배포도 이 조건에 든다(2026-12-03 11:12 사용자 결정, 지휘 세션 전달. 원문: "필수로"). 곡이 실제로 나와야 배포한 것으로 본다(2026-12-03 11:35 사용자 결정, 지휘 세션 전달). 확인 방법은 §4 "즉시 추천의 배포 기준"에 있다. 팀 목표는 12-10까지 채우는 것이다.
 
@@ -73,7 +73,7 @@ D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 
 | S4 | `SIGNUP_REQUIRED_TERMS`는 `service`·`privacy`·`demo-notice`·`overseas-transfer`. 값은 배포 커밋의 `frontend/src/features/auth/signup-terms.js`에 있는 `id:버전` 네 쌍이다(처음 값 `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 약관 글자가 바뀐 커밋은 버전이 올라가므로 화면과 이 값을 **같은 배포**로 낸다 | [가입 계약 §1.1·§2](../api/signup-terms-and-send-limits.md), [ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 3번 | NSU-152(화면 상수는 이성범 님, NSU-129 요청) | 화면에서 가입 한 번 | |
 | S5 | `music.registry.provider=DEMO`와 가상 값 속성 4개(`music.registry.demo.registration-number`·`.classification`·`.title`·`.holder-name`). 환경 변수는 `MUSIC_REGISTRY_PROVIDER`와 `MUSIC_REGISTRY_DEMO_REGISTRATION_NUMBER`·`_CLASSIFICATION`·`_TITLE`·`_HOLDER_NAME`이다([music.properties](../../backend/src/main/resources/config/music.properties)). 네 값은 비울 수 없다. 번호는 `DEMO-`로 시작하고 30자 이내이며 앞뒤에 공백이나 보이지 않는 글자가 없어야 한다. `.classification`은 문자열 `음악` 하나(앞뒤 공백을 지우고 NFC로 맞춰 비교한다. 다른 값이면 서버가 시작하지 않는다), 이름은 B의 Mock 시드 이름과 같은 글자. 값은 NSU-129 본문. `music.registry.provider`가 `NONE`이 아닌데 저장소가 꺼져 있으면(D2) 서버가 시작하지 않는다. 화면의 `verification-badge.js`가 등록부 출처를 가르는 수정(NSU-89 설계가 이성범 님에게 요청)이 없으면 가상 일치가 실명 일치처럼 보인다. 수정이 배포에 없으면 팀만 접속하는 동안에는 배지가 나오는 화면(Trust Profile, 내 정보)을 열지 않고 API 응답으로 보인다. 서버를 외부에 열 때는 수정이 배포에 있어야 한다(2026-12-03 사용자 결정, 지휘 세션 전달). 방문자가 그 화면을 열 수 있기 때문이다. 가상 값에 한글이 있으므로 backend 컨테이너의 문자 로캘은 UTF-8이어야 한다. 문자 로캘은 `LC_ALL`이 정하고, 비었으면 `LC_CTYPE`, 그것도 비었으면 `LANG`이 정한다. 그 값이 `C`·`POSIX`이거나 셋 다 비었으면 값이 깨져 서버가 시작하지 않는다(2026-12-07 로컬 `eclipse-temurin:25-jre`에서 확인) | NSU-89 ADR `music_upload/04` §9(PR #323) | NSU-151 | 서버가 뜬다. 안 뜨면 시연 서버의 compose 구성(NSU-150, PR #342, 머지 전)에서 `docker compose run --rm --no-deps --entrypoint java backend -XshowSettings:properties -version`의 `sun.jnu.encoding`이 `UTF-8`인지 본다. 리허설: 대본 4단계가 통과한다. 공개 전: 배지 수정이 배포 커밋에 있다 | |
 | S6 | `VERIFICATION_SLACK_WEBHOOK_URL`. YouTube ID 확인 작업의 경고도 같은 webhook으로 온다 | [backend README "가입 인증 알림과 시간 설정"](../../backend/README.md#가입-인증-알림과-시간-설정) | NSU-151 | 설정 값이 들어 있다. 리허설: 80% 알림이 `#dev`에 한 번 온다(§3.2) | |
-| S7 | 외부 계정 플랫폼은 NSU-158 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
+| S7 | 외부 계정 플랫폼은 NSU-158 필터가 배포에 들어가기 전까지 끈다: `EXTERNAL_ACCOUNT_YOUTUBE_ENABLED=false`, `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED=false` | [external_links/00](../adr/external_links/00_external_account_links.md) 9번 | NSU-151 | 설정 확인 | |
 | S8 | 서버에는 `app.scheduling.enabled`를 두지 않는다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-152 | 설정 확인 | |
 | S9 | 문자·메일 발송 설정(`SOLAPI_*`, `RESEND_*`). Resend는 시연 전용 계정을 쓰고 받는 메일(inbound)을 설정하지 않는다. 하루 할당량이 계정 단위이고 받은 메일도 세기 때문이다. **유료 충전·요금제 변경은 사람 승인** | ADR 00 "인증 메시지 발송 한도", [가입 계약 §1.2](../api/signup-terms-and-send-limits.md) | NSU-151 | Resend 계정에 다른 서비스의 발송과 받는 메일 설정이 없다. 팀 번호·팀 메일로 한 번씩 보낸다 | |
 | S10 | NSU-63(AI 추천 연동, PR #321)이 `main`에 있어 모든 배포와 시드 jar 실행에 `RECOMMENDATION_AI_BASE_URL`이 필요하다. `http`·`https` 주소이고 호스트와 포트까지만 적는다(끝의 `/`, 경로, 쿼리, `#` 뒤의 값, `사용자@`는 안 된다). 기본값이 없어, 비었거나 형식이 틀리면 서버와 시드가 시작하지 않는다. AI 추천을 켠 아티스트(NSU-201, PR #330)의 `ACTIVE` 곡이 없으면 후보가 없어 행사 추천은 `201`과 빈 목록이다. 추천 생성을 시연 서버에 공개하는 배포는 NSU-88 머지(PR #329, 2026-12-05) 뒤다. 즉시 추천(NSU-122)을 담은 배포도 같다(§4 "즉시 추천 배포 기준"). Backend는 1대로 띄운다(NSU-122의 동시 호출 상한이 프로세스 안 장치, `recommendation_generation/01`, PR #332) | NSU-63 ADR `recommendation_generation/00`(PR #321) | NSU-151 | 서버가 뜬다. 공개 전: NSU-88이 배포 커밋에 있다 | |
@@ -96,7 +96,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 
 | # | 요구 | 근거 | 담당 | 결과 |
 |---|---|---|---|---|
-| A1 | 허용 목록에 넣을 주소: `<팀 메일>+demo-artist-01`~`10`(A와 예비 A'), `<팀 메일>+demo-artist-b-01`~`10`(B), `<팀 메일>+demo-artist-rec-01`~`03`(추천 곡 아티스트, A5), EVENT_PARTNER 시드 계정. 설정 이름은 NSU-158이 정한다. 비밀번호가 있는(이메일 가입 형태) 계정만 허용 목록으로 판정된다 | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 쓰기"·"리허설", NSU-129 | NSU-158(필터), NSU-129(주소·시드) | |
+| A1 | 허용 목록에 넣을 주소: `<팀 메일>+demo-artist-01`~`10`(A와 예비 A'), `<팀 메일>+demo-artist-b-01`~`10`(B), `<팀 메일>+demo-artist-rec-01`~`03`(추천 곡 아티스트, A5), EVENT_PARTNER 시드 계정. 설정 이름은 `DEMO_WRITE_ALLOWED_EMAILS`(쉼표 구분)다. 비거나 빠뜨리면 팀 계정의 쓰기도 막힌다. 비밀번호가 있는(이메일 가입 형태) 계정만 허용 목록으로 판정된다 | [ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "공개 쓰기"·"리허설", NSU-129 | NSU-158(필터), NSU-129(주소·시드) | |
 | A2 | 허용 목록의 모든 계정(A1) 비밀번호는 저장소 밖의 무작위 시크릿으로 둔다. 시드가 만들지 않는 계정도 같다. 스크립트·문서·로그에 적지 않는다 | ADR 00 "리허설" | NSU-129 | |
 | A3 | 시드는 시연 서버 안에서, 서버와 같은 빌드의 시드 jar로 돌린다(실행자 NSU-129 담당). 같은 버전의 서버를 먼저 배포한다. 이메일·이름·비밀번호는 표준입력으로만 넣는다. 회차 시드(`DemoRoundSeed`)의 입력, 실행 순서, 약관 동의는 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §3·§8·§9를 따른다 | [backend README "Mock 본인확인 시드 jar"](../../backend/README.md#mock-본인확인-시드-jar) | NSU-129 | |
 | A4 | B의 곡은 일반 업로드가 아니라 곡 시드(`DemoMusicSeed`, A3의 시드 jar)가 넣는다. B 계정에 `IdentitySeed`로 Mock 본인확인을 만든 뒤 곡마다 한 번 실행하고, 이메일·곡 제목·MP3 경로 세 줄을 표준입력으로 넣는다. 실행은 `java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dloader.main=com.nsu.capstone.music.DemoMusicSeed -cp <시드 jar> org.springframework.boot.loader.launch.PropertiesLauncher`다(`java -jar`로 돌리면 본인확인 시드가 실행된다. 인코딩 옵션 세 개의 이유는 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §1). 서버와 같은 설정(S10의 `RECOMMENDATION_AI_BASE_URL` 포함)과 저장소 설정(D2의 `MUSIC_STORAGE_*`, `private/ai-samples/`의 `PutObject`)이 필요하고, MP3 경로는 시드 프로세스(컨테이너)가 읽을 수 있어야 한다. 넣은 곡의 음원 상태는 `PROCESSING`이다. 성공하면 표준출력에 `musicId=<UUID>` 한 줄이 찍히고, [시연 대본](./demo_script.md) 4단계가 그 값을 쓴다. MP3 56~60초(CBR이거나 Xing 머리말이 있는 파일, §3.1), `rights_basis = DEMO_SEED`(신고·동의 칸 비움), 저작권 등록 칸 5개는 모두 비움. 가상 등록번호가 하나라 **리허설마다 새 B**를 만든다 | NSU-89 ADR `music_upload/04` §9(2026-12-03 결정, PR #323) | NSU-89(곡 시드 코드·진입점, 머지), NSU-129(입력 준비·실행) | |
@@ -314,7 +314,7 @@ NSU-104 전까지 지키는 것과 남는 한계:
 
 | 조건 | 맡은 곳 | 2026-12-03 상태 |
 |---|---|---|
-| 공개 쓰기 차단 | NSU-158 | Todo. 확인: 모든 비-GET 라우트를 나열해 허용 목록 밖 계정으로 부르는 자동 테스트([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "시연 기준")를 배포 커밋에서 실행해 통과한 결과를 남긴다(2026-12-03 `main`의 CI는 전체 테스트를 돌리지 않는다). 그 설정이 배포에 먹었는지는 접속 제한을 걷기 전에 아래 "여는 순서" 4번으로 본다. 걷은 직후의 6번은 이 칸을 채우는 조건이 아니라 연 뒤의 재확인이고, 실패하면 다시 닫는다 |
+| 공개 쓰기 차단 | NSU-158 | 구현됨, 배포 확인 전. 확인: 모든 비-GET 라우트를 나열해 허용 목록 밖 계정으로 부르는 자동 테스트([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "시연 기준")를 배포 커밋에서 실행해 통과한 결과를 남긴다(2026-12-03 `main`의 CI는 전체 테스트를 돌리지 않는다). 그 설정이 배포에 먹었는지는 접속 제한을 걷기 전에 아래 "여는 순서" 4번으로 본다. 걷은 직후의 6번은 이 칸을 채우는 조건이 아니라 연 뒤의 재확인이고, 실패하면 다시 닫는다 |
 | OAuth `state`를 시작 브라우저에 묶기 | NSU-142, 배포 설정 N1~N3 | 구현 머지, 배포 확인 전 |
 | 발송 한도, 세션 생성·OAuth·로그인 요청 제한, 80% 알림 | NSU-123, 설정 S6 | 구현 머지, 배포 확인 전 |
 | 본인확인 요청 제한 | NSU-105, NSU-177(PR #320) | 구현 머지, 배포 확인 전 |
@@ -355,6 +355,6 @@ NSU-104 전까지 지키는 것과 남는 한계:
 1. 위 표의 조건과 배포에 들어간 기능의 §2 요구가 "결과" 칸까지 차 있다. §3.5의 "알림과 장애를 볼 사람", 접속 제한을 걷는 사람, 12-25 밤에 다시 닫고 팀 밖 기기에서 확인하는 사람이 이름으로 정해져 있다.
 2. 자리표시자를 채운 커밋을 배포한 지 30분이 지났다(F3).
 3. 80% 알림을 시험한 창이 끝났다(§3.2 3번).
-4. 접속 제한을 둔 채 팀 기기에서 본다. 허용 목록에 없는 EVENT_PARTNER 시험 계정(위 "즉시 추천의 배포 기준"과 같은 종류)의 행사 등록 요청이 `403 DEMO_WRITE_NOT_ALLOWED`다. 다른 응답이면 열지 않는다. 행사가 만들어졌으면 지운 뒤 원인을 고친다.
+4. 접속 제한을 둔 채 팀 기기에서 본다. 두 계정이 각각 로그인한 뒤 같은 유효한 행사 등록 요청을 보낸다. `Idempotency-Key`는 점검할 때마다 새 UUID를 쓴다(지운 행사를 만든 키를 다시 쓰면 필터가 정상이어도 `404`다, [03 §5.3.1](../api/03_events.md#531-멱등-키)). 허용 목록에 없는 EVENT_PARTNER 시험 계정(위 "즉시 추천의 배포 기준"과 같은 종류)은 `403 DEMO_WRITE_NOT_ALLOWED`이고, 허용 목록의 EVENT_PARTNER 시드 계정은 `201`과 등록한 행사를 받는다. 시드 계정이 `403 DEMO_WRITE_NOT_ALLOWED`면 `DEMO_WRITE_ALLOWED_EMAILS`가 배포에 빠졌거나 틀린 것이다. 두 응답 중 하나라도 다르면(`401`·`500` 포함) 열지 않는다. 시드 계정으로 만든 확인용 행사는 지우고, 시험 계정의 행사가 만들어졌으면 지운 뒤 원인을 고친다.
 5. 접속 제한(N5)을 걷는다.
 6. 팀 밖의 기기에서 다시 본다. 가입이 된다. 허용 목록 밖 계정의 저장 요청은 `403 DEMO_WRITE_NOT_ALLOWED`다. 관리자 포트(N6), Redis(D3), API 문서 주소(N8)에는 닿지 않는다. 저장 요청이 통과했으면 다시 닫고, 만들어진 데이터를 지운 뒤 원인을 고친다.

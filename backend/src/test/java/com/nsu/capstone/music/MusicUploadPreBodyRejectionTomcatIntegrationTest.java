@@ -35,7 +35,10 @@ import org.springframework.test.context.TestPropertySource;
             "music.storage.enabled=true",
             "music.storage.bucket=nsu89-test",
             "user-request-limit.budgets.music.capacity=1",
-            "user-request-limit.budgets.music.refill-every=PT1H"
+            "user-request-limit.budgets.music.refill-every=PT1H",
+            "nsu.test.demo-write.real-decision=true",
+            "app.demo-write.allowed-emails=prebody-unverified@example.com,prebody-verified@example.com,"
+                    + "prebody-registration@example.com,prebody-partner@example.com"
         })
 class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationTestBase {
 
@@ -68,6 +71,17 @@ class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationT
     @Test
     void 토큰_없는_30MiB_업로드는_연결이_끊기지_않고_401을_받는다() throws Exception {
         assertThat(upload(null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void 시연_허용_목록_밖_아티스트의_30MiB_업로드는_본문을_읽기_전에_403을_받는다() throws Exception {
+        User outsider = newUser(UserRole.ARTIST, "prebody-outsider@example.com");
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, outsider.getId());
+
+        HttpResponse<String> refused = upload(outsider);
+
+        assertThat(refused.statusCode()).isEqualTo(403);
+        assertThat(refused.body()).contains("\"DEMO_WRITE_NOT_ALLOWED\"");
     }
 
     @Test
