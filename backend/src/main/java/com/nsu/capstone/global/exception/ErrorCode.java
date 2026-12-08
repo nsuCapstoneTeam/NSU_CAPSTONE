@@ -46,6 +46,7 @@ public enum ErrorCode {
     COMMENT_BUSY("COMMENT_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "댓글을 처리하는 중이라 잠시 뒤에 확인해 주세요."),
     EVENT_ALREADY_STARTED("EVENT_ALREADY_STARTED", HttpStatus.CONFLICT, "이미 시작한 행사는 바꿀 수 없습니다."),
     EVENT_CANCELLED("EVENT_CANCELLED", HttpStatus.CONFLICT, "취소한 행사는 바꿀 수 없습니다."),
+    EVENT_CHANGED("EVENT_CHANGED", HttpStatus.CONFLICT, "다른 곳에서 행사가 바뀌었습니다. 행사를 다시 불러와 주세요."),
     IDEMPOTENCY_KEY_REUSED("IDEMPOTENCY_KEY_REUSED", HttpStatus.UNPROCESSABLE_ENTITY, "같은 멱등 키로 다른 내용의 등록을 보냈습니다."),
     EVENT_REGISTRATION_UNAVAILABLE(
             "EVENT_REGISTRATION_UNAVAILABLE",
