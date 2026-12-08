@@ -95,18 +95,22 @@ class Recommendations {
                     return requirePlayable(recommendationId, musicId);
                 });
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
-        PlayableAudio recorded = record(callerId, eventId, recommendationId, playable, url);
+        PlayableAudio judged = record(callerId, eventId, recommendationId, playable, url);
         // 서명하는 동안 음원이 바뀌었으면 새 음원으로 한 번만 다시 한다
-        if (!recorded.current().equals(playable.current())) {
-            url = audioUrls.sign(musicId, recorded.current().audioRevision());
-            recorded = record(callerId, eventId, recommendationId, recorded, url);
+        if (!judged.current().equals(playable.current())) {
+            url = audioUrls.sign(musicId, judged.current().audioRevision());
+            PlayableAudio again = record(callerId, eventId, recommendationId, judged, url);
+            if (!again.current().equals(judged.current())) {
+                log.warn("다시 서명한 뒤에도 음원이 바뀌어 주소를 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
+                throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+            }
         }
         // 만료된 주소를 200으로 주지 않는 장치는 이 검사다. 커밋한 기록은 남는다
         if (!clock.instant().isBefore(url.expiresAt())) {
             log.warn("기록한 재생 주소가 응답 전에 만료돼 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
             throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
         }
-        return new IssuedAudioUrl(url, recorded.availability());
+        return new IssuedAudioUrl(url, judged.availability());
     }
 
     /**

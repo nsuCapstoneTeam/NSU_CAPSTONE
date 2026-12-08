@@ -408,6 +408,30 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         assertThat(issuances()).singleElement().satisfies(row -> assertThat(row).containsEntry("audio_revision", 2L));
     }
 
+    /** 다시 서명은 한 번뿐이다. 계속 바뀌는 음원 때문에 요청이 끝없이 돌지 않는다. */
+    @Test
+    void answersUnavailableWhenTheMusicIsRevisedAgainAfterSigningTwice() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+        AtomicInteger signings = new AtomicInteger();
+        afterSigning(() -> reviseTo(musicId, signings.incrementAndGet() + 1));
+
+        try (LogCapture capture = LogCapture.start(environment)) {
+            audioUrl(partner, eventId, resultId, musicId)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("PLAYBACK_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.url").doesNotExist());
+
+            assertThat(capture.lines())
+                    .filteredOn(line -> line.contains("\"level\":\"WARN\"") && line.contains("Recommendations"))
+                    .hasSize(1);
+            assertNoSignedUrlIn(capture);
+        }
+        assertThat(signings).hasValue(2);
+        assertThat(issuances()).isEmpty();
+    }
+
     @Test
     void answersUnavailableWhenTheCallersAccountStaysLocked() throws Exception {
         UUID musicId = playableSong();
