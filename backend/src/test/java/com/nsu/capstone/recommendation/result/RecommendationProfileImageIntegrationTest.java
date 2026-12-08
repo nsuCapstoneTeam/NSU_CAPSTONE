@@ -1,5 +1,6 @@
 package com.nsu.capstone.recommendation.result;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,6 +12,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.StatementCountingConfiguration;
+import com.nsu.capstone.StatementLog;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.identity.domain.User;
@@ -34,6 +37,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -42,9 +47,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** 추천 응답의 artist.profileImageUrl(02 §2.1, ADR profile_image/00 D11). 이미지 저장소를 켠 설정이다. */
+@Import(StatementCountingConfiguration.class)
 class RecommendationProfileImageIntegrationTest extends EventIntegrationTestBase {
 
     private static final FakeAiServer AI = startAi();
+
+    @Autowired
+    private StatementLog statements;
 
     @MockitoBean
     private MusicCatalog catalog;
@@ -118,14 +127,57 @@ class RecommendationProfileImageIntegrationTest extends EventIntegrationTestBase
         String key = insertImage(pictured);
         AI.respond(200, ranking(song(pictured, "첫 곡")));
 
-        mockMvc.perform(post("/api/v1/instant-recommendations")
-                        .header("Authorization", bearer(partner))
-                        .contentType(APPLICATION_JSON)
-                        .content("""
-                                {"genres":["POP"],"mood":"ENERGETIC"}"""))
+        searchInstantly()
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl")
                         .value(containsString(key)));
+    }
+
+    @Test
+    void 아티스트가_여럿이어도_이미지_조회는_한_번이다() throws Exception {
+        String eventId = registeredId(validBody());
+        User first = eligibleArtist("노을밴드");
+        User second = eligibleArtist("새벽밴드");
+        insertImage(first);
+        insertImage(second);
+        AI.respond(200, ranking(song(first, "첫 곡"), song(second, "둘째 곡")));
+        statements.clear();
+
+        generate(eventId).andExpect(status().isCreated());
+
+        assertThat(statements.countContaining("profile_images")).isEqualTo(1);
+    }
+
+    /** 표 이름을 바꿔 이미지 조회만 실패시킨다. 추천 저장은 이미 커밋된 뒤라 응답은 그대로여야 한다(ADR D11). */
+    @Test
+    void 이미지_조회가_실패해도_추천은_성공하고_주소만_null이다() throws Exception {
+        String eventId = registeredId(validBody());
+        User pictured = eligibleArtist("노을밴드");
+        insertImage(pictured);
+        AI.respond(200, ranking(song(pictured, "첫 곡")));
+
+        jdbcTemplate.execute("ALTER TABLE profile_images RENAME TO profile_images_gone");
+        try {
+            generate(eventId)
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.recommendations[0].artist.name").value("노을밴드"))
+                    .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl")
+                            .value(nullValue()));
+            searchInstantly()
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.recommendations[0].artist.profileImageUrl")
+                            .value(nullValue()));
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE profile_images_gone RENAME TO profile_images");
+        }
+    }
+
+    private ResultActions searchInstantly() throws Exception {
+        return mockMvc.perform(post("/api/v1/instant-recommendations")
+                .header("Authorization", bearer(partner))
+                .contentType(APPLICATION_JSON)
+                .content("""
+                        {"genres":["POP"],"mood":"ENERGETIC"}"""));
     }
 
     private ResultActions generate(String eventId) throws Exception {
