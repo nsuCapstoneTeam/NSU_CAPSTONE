@@ -46,7 +46,7 @@ public class DatabaseConnectionWaitBudgetTest {
 
     @Test
     void 커밋한_설정은_연결_대기_예산_여섯_줄을_모두_지킨다() throws IOException {
-        assertThat(budgetViolations(config("database"))).as(ADR).isEmpty();
+        assertThat(budgetViolations(committed(config("database")))).as(ADR).isEmpty();
     }
 
     @Test
@@ -54,7 +54,28 @@ public class DatabaseConnectionWaitBudgetTest {
         Properties database = config("database");
         database.setProperty("spring.datasource.hikari.connection-timeout", "2000");
 
-        assertThat(budgetViolations(database))
+        // 합은 설정을 바꾸면 달라지므로 보지 않는다. 합은 아래 고정 입력 시험이 본다.
+        assertThat(budgetViolations(committed(database)))
+                .satisfiesExactly(
+                        upload -> assertThat(upload).startsWith("곡 업로드:"),
+                        registration -> assertThat(registration).startsWith("등록 정보 제출:"));
+    }
+
+    /** 입력은 ADR Rationale "예산"의 식에 있는 값이고, 기대하는 합은 그 표의 2초 열이다. */
+    @Test
+    void 예산_식은_ADR_표의_2초_열과_같은_합을_낸다() {
+        BudgetInputs adrTwoSeconds = new BudgetInputs(
+                Duration.ofSeconds(2), // 연결 대기
+                Duration.ofSeconds(10), // 문장 상한
+                Duration.ofSeconds(141), // 곡 경로의 최악 응답
+                Duration.ofSeconds(150), // 곡 경로의 앞단 상한
+                Duration.ofSeconds(25), // AI 마감
+                Duration.ofSeconds(1), // 요청 한도의 Redis 전체 상한
+                Duration.ofSeconds(1), // Redis 명령 상한
+                Duration.ofSeconds(60)); // AI 등록 점유 여유
+
+        assertThat(budgetViolations(adrTwoSeconds))
+                .as(ADR)
                 .satisfiesExactly(
                         upload -> assertThat(upload).contains("곡 업로드", "152000ms"),
                         registration -> assertThat(registration).contains("등록 정보 제출", "155000ms"));
@@ -71,9 +92,17 @@ public class DatabaseConnectionWaitBudgetTest {
                 .isLessThan(millis(database, "spring.datasource.hikari.connection-timeout", "30000"));
     }
 
-    /** 어긴 줄마다 이름과 합을 담은 설명 하나 */
-    private static List<String> budgetViolations(Properties database) throws IOException {
-        Duration connectionWait = millis(database, "spring.datasource.hikari.connection-timeout", "30000");
+    private record BudgetInputs(
+            Duration connectionWait,
+            Duration statementTimeout,
+            Duration musicWorstResponse,
+            Duration musicFrontLimit,
+            Duration aiTotal,
+            Duration requestLimitStep,
+            Duration redisStep,
+            Duration aiRegistrationMargin) {}
+
+    private static BudgetInputs committed(Properties database) throws IOException {
         Properties music = config("music");
         Duration musicWorstResponse = duration(music, "music.parse-slot-wait")
                 .plus(duration(music, "music.write-wait"))
@@ -84,6 +113,25 @@ public class DatabaseConnectionWaitBudgetTest {
         Duration aiTotal = duration(config("recommendation-ai"), "recommendation.ai.total-timeout");
         Duration requestLimitStep = duration(config("user-request-limit"), "user-request-limit.redis-total-timeout");
         Duration redisStep = duration(config("redis"), "spring.data.redis.timeout");
+        return new BudgetInputs(
+                millis(database, "spring.datasource.hikari.connection-timeout", "30000"),
+                statementTimeout(database),
+                musicWorstResponse,
+                musicFrontLimit,
+                aiTotal,
+                requestLimitStep,
+                redisStep,
+                duration(config("music-ai-registration"), "music.ai-registration.deadline-margin"));
+    }
+
+    /** 어긴 줄마다 이름과 합을 담은 설명 하나 */
+    private static List<String> budgetViolations(BudgetInputs inputs) {
+        Duration connectionWait = inputs.connectionWait();
+        Duration musicWorstResponse = inputs.musicWorstResponse();
+        Duration musicFrontLimit = inputs.musicFrontLimit();
+        Duration aiTotal = inputs.aiTotal();
+        Duration requestLimitStep = inputs.requestLimitStep();
+        Duration redisStep = inputs.redisStep();
 
         List<String> violations = new ArrayList<>();
         requireShorter(
@@ -132,8 +180,8 @@ public class DatabaseConnectionWaitBudgetTest {
         requireShorter(
                 violations,
                 "AI 등록 점유 여유",
-                connectionWait.plus(statementTimeout(database)),
-                duration(config("music-ai-registration"), "music.ai-registration.deadline-margin"));
+                connectionWait.plus(inputs.statementTimeout()),
+                inputs.aiRegistrationMargin());
         return violations;
     }
 
