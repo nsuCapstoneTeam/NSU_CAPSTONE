@@ -33,8 +33,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpMethod;
@@ -50,6 +53,7 @@ import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 
 /** 올리기는 실제 Tomcat의 multipart 파싱과 LocalStack으로 확인한다(ADR profile_image/00 P). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ExtendWith(OutputCaptureExtension.class)
 class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTestBase {
 
     @LocalServerPort
@@ -317,6 +321,18 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
                         .toInstant())
                 .isBetween(Instant.now().plus(Duration.ofMinutes(9)), Instant.now().plus(Duration.ofMinutes(10)));
         assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+    }
+
+    @Test
+    void 주소_서명에_실패해도_저장은_성공이고_주소만_null이다(CapturedOutput output) {
+        doThrow(SdkClientException.create("자격 증명을 얻지 못했다")).when(objectStore).presign(anyString(), any());
+
+        ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody()).isEqualTo("{\"profileImageUrl\":null}");
+        assertThat(imageKeys(artist)).hasSize(1);
+        assertThat(output.getAll()).containsOnlyOnce("프로필 이미지 주소를 만들지 못했다");
     }
 
     @Test

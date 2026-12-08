@@ -6,8 +6,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /** 객체 키를 서명 주소로 바꾼다(ADR profile_image/00 D12). */
+@Slf4j
 @RequiredArgsConstructor
 class ProfileImageSigner {
 
@@ -19,16 +21,24 @@ class ProfileImageSigner {
     private final Clock clock;
     private final Map<String, SignedUrl> issued = new ConcurrentHashMap<>();
 
-    /** 남은 시간이 서명 기간의 절반 이상인 주소는 다시 내준다. 같은 주소라야 브라우저 캐시가 맞는다. */
+    /**
+     * 남은 시간이 서명 기간의 절반 이상인 주소는 다시 내준다. 같은 주소라야 브라우저 캐시가 맞는다. 서명 실패는 빈 값이다.
+     * 이미지 하나 때문에 본 응답이 실패하지 않는다(ADR D11).
+     */
     Optional<ProfileImageUrl> sign(String objectKey) {
         SignedUrl memo = issued.get(objectKey);
         if (memo != null && isFreshEnough(memo)) {
             return Optional.of(new ProfileImageUrl(memo.url()));
         }
-        return store.presign(objectKey, ttl).map(signed -> {
-            remember(objectKey, signed);
-            return new ProfileImageUrl(signed.url());
-        });
+        try {
+            return store.presign(objectKey, ttl).map(signed -> {
+                remember(objectKey, signed);
+                return new ProfileImageUrl(signed.url());
+            });
+        } catch (RuntimeException e) {
+            log.error("프로필 이미지 주소를 만들지 못했다: {}", objectKey, e);
+            return Optional.empty();
+        }
     }
 
     private boolean isFreshEnough(SignedUrl signed) {
