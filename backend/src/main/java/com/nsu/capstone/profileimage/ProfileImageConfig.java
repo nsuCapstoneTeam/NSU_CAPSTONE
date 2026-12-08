@@ -5,9 +5,13 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /** 프로필 이미지 모듈의 빈을 조립한다. 설정 파일은 이 클래스가 읽는다. */
 @Configuration(proxyBeanMethods = false)
@@ -32,13 +36,27 @@ class ProfileImageConfig {
         if (!storage.enabled()) {
             return new DisabledProfileImageStore();
         }
-        S3ClientBuilder builder = S3Client.builder()
-                .region(Region.of(storage.region()))
+        AwsCredentialsProvider credentials = DefaultCredentialsProvider.builder().build();
+        Region region = Region.of(storage.region());
+        S3ClientBuilder client = S3Client.builder()
+                .region(region)
+                .credentialsProvider(credentials)
                 .overrideConfiguration(limits -> limits.apiCallAttemptTimeout(storage.apiCallAttemptTimeout())
                         .apiCallTimeout(storage.apiCallTimeout()));
+        S3Presigner.Builder presigner = S3Presigner.builder().region(region).credentialsProvider(credentials);
         if (!storage.endpoint().isBlank()) {
-            builder.endpointOverride(URI.create(storage.endpoint())).forcePathStyle(true);
+            URI endpoint = URI.create(storage.endpoint());
+            client.endpointOverride(endpoint).forcePathStyle(true);
+            presigner.endpointOverride(endpoint)
+                    .serviceConfiguration(S3Configuration.builder()
+                            .pathStyleAccessEnabled(true)
+                            .build());
         }
-        return new S3ProfileImageStore(builder.build(), storage.bucket());
+        return new S3ProfileImageStore(client.build(), presigner.build(), credentials, storage.bucket());
+    }
+
+    @Bean
+    ProfileImageSigner profileImageSigner(ProfileImageStore store, ProfileImageProperties properties) {
+        return new ProfileImageSigner(store, properties.urlTtl());
     }
 }

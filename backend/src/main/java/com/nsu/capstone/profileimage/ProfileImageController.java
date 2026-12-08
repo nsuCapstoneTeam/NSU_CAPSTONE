@@ -69,8 +69,7 @@ class ProfileImageController {
             description = "PROFILE_IMAGE_UNAVAILABLE, PROFILE_IMAGE_BUSY",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     ProfileImageResponse replace(@AuthenticationPrincipal Jwt caller, MultipartHttpServletRequest request) {
-        writer.replace(UUID.fromString(caller.getSubject()), new MultipartParts(request, multipartLimits));
-        return new ProfileImageResponse(null);
+        return writer.replace(UUID.fromString(caller.getSubject()), new MultipartParts(request, multipartLimits));
     }
 
     @DeleteMapping

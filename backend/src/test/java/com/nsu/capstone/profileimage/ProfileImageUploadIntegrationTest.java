@@ -9,10 +9,17 @@ import static org.mockito.Mockito.doThrow;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.awt.Color;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -285,6 +292,31 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
                 assertThat(storedKeys()).as("%d번째", round).isEqualTo(imageKeys(artist));
             }
         }
+    }
+
+    /** 응답의 주소로 저장한 이미지를 받는다. 브라우저 캐시는 주소 만료를 넘기지 않는다(P2, R10). */
+    @Test
+    void 응답의_서명_주소로_저장한_JPEG를_받는다() throws Exception {
+        ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+        URI url = URI.create(
+                objectMapper.readTree(response.getBody()).get("profileImageUrl").asString());
+        HttpResponse<byte[]> image;
+        try (HttpClient browser = HttpClient.newHttpClient()) {
+            image = browser.send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofByteArray());
+        }
+
+        assertThat(image.statusCode()).isEqualTo(200);
+        assertThat(image.body())
+                .isEqualTo(S3.getObjectAsBytes(
+                                request -> request.bucket(BUCKET).key(imageKeys(artist).getFirst()))
+                        .asByteArray());
+        assertThat(image.headers().firstValue("Cache-Control")).contains("private, must-revalidate");
+        assertThat(ZonedDateTime.parse(
+                                image.headers().firstValue("Expires").orElseThrow(), DateTimeFormatter.RFC_1123_DATE_TIME)
+                        .toInstant())
+                .isBetween(Instant.now().plus(Duration.ofMinutes(9)), Instant.now().plus(Duration.ofMinutes(10)));
+        assertThat(response.getHeaders().getCacheControl()).contains("no-store");
     }
 
     @Test

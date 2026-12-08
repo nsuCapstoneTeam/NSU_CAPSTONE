@@ -36,10 +36,11 @@ class ProfileImageWriter {
     private final ProfileImageProperties properties;
     private final ProfileImageCodec codec;
     private final DecodeSlots decodeSlots;
+    private final ProfileImageSigner signer;
     private final AccountWriteAccess accounts;
 
     /** 의도 기록 → 저장소 PUT → 짧은 트랜잭션 순서다. 저장소에 올린 키는 모두 먼저 DB에 적힌다. */
-    void replace(UUID userId, MultipartParts parts) {
+    ProfileImageResponse replace(UUID userId, MultipartParts parts) {
         // 본문을 읽고 이미지를 처리하기 전에 거절한다
         if (!table.isActiveAccount(userId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
@@ -57,6 +58,7 @@ class ProfileImageWriter {
         table.recordIntent(objectKey, properties.intentGrace());
         put(objectKey, image.jpeg());
         commit(userId, objectKey, image).ifPresent(this::deleteNow);
+        return new ProfileImageResponse(signer.sign(objectKey).orElse(null));
     }
 
     /** 실패하면 의도 행을 남긴 채 끝낸다. 올라갔는지 모르는 객체는 유예 시간 뒤에 정리 작업이 지운다. */
