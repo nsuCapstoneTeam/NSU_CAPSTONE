@@ -28,8 +28,8 @@
 | D8 | 삭제 대기열과 정리 작업 | 정리 작업은 대기열에 적힌 키만 지운다. 1분마다 `FOR UPDATE SKIP LOCKED`로 최대 1,000개를 빌려 한 번에 지우고, 실패하면 1분부터 두 배씩 최대 1시간 뒤 다시 한다. 지운 키는 바로 잊지 않고 유예 시간(`intent-grace`, 기본 15분) 뒤 한 번 더 지운 다음 잊는다. 저장소 목록 권한(`ListBucket`)은 쓰지 않는다 | Rationale D8, 교차 심판 High 지적 |
 | D9 | 탈퇴 (H2) | `users.status`가 `WITHDRAWN`이 되면 마이그레이션의 DB 트리거가 같은 트랜잭션에서 이미지 행을 지우고 키를 대기열에 넣는다. 탈퇴 코드(NSU-167)는 따로 부르지 않는다. 이는 authentication/02 D4의 예외이며, #370 D9와 같은 이유(잠금 순서·보존 조건·삭제 순서가 없는 표)로 고른 2026-12-08 사용자 결정이다. 강석윤 님이 #370 리뷰에서 D9 트리거에 반대하면 이 결정도 다시 묻는다 | 2026-12-08 사용자 결정(H2), SSOT `AUTH-162` 5항 |
 | D10 | 정지와 글 프로필 삭제 | `SUSPENDED`는 이미지를 지우지 않고, 남에게 주소를 주지 않는다(D11의 `ACTIVE` 조인). 글 프로필 `DELETE`(05·09)는 이미지를 지우지 않는다. 이미지는 이 API의 `DELETE`나 탈퇴로만 지운다 | SSOT `AUTH-162` 5항, Rationale D10 |
-| D11 | 읽기와 서명 | 읽기는 트랜잭션 밖에서만 한다. 트랜잭션 안에서 부르면 `IllegalStateException`이다. `mine(Jwt)`는 호출자 자신의 이미지라 계정 상태를 보지 않는다. `ofArtists`는 `ANY(uuid[])` 한 번으로 읽고 `users.role = 'ARTIST' AND status = 'ACTIVE'`인 회원만 돌려준다. 서명에 실패하면 그 칸만 `null`이고 ERROR 로그를 한 번 남긴다. 이미지 때문에 프로필·추천 응답이 실패하지 않는다 | #370 D8, Rationale D11 |
-| D12 | 주소 재사용과 캐시 | 서명 기간 `profile-image.url-ttl`(기본 10분, 1~10분, 기동 때 검사). 같은 키의 주소는 남은 시간이 서명 기간의 절반 이상이면 다시 준다(서버마다 크기 상한이 있는 메모). 객체 메타데이터는 `Content-Type: image/jpeg`, `Cache-Control: private, max-age=600, immutable`이다. 최소 유효 시간은 약속하지 않는다. 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분 보여 줄 수 있다. API 응답의 `Cache-Control: no-store`는 그대로 둔다 | Rationale D12 |
+| D11 | 읽기와 서명 | 읽기는 트랜잭션 밖에서만 한다. 트랜잭션 안에서 부르면 `IllegalStateException`이다. `mine(Jwt)`는 호출자 자신의 이미지라 계정 상태를 보지 않는다. `ofArtists`는 `ANY(uuid[])` 한 번으로 읽고 `users.role = 'ARTIST' AND status = 'ACTIVE'`인 회원만 돌려준다. 저장소가 꺼져 있으면 DB를 읽지 않고 빈 결과다. 이미지 키 조회(DB 오류)나 서명에 실패하면 그 칸만 `null`이고 ERROR 로그를 한 번 남긴다. 이미지 때문에 프로필·추천 응답이 실패하지 않는다 | #370 D8, Rationale D11 |
+| D12 | 주소 재사용과 캐시 | 서명 기간 `profile-image.url-ttl`(기본 10분, 1~10분, 기동 때 검사). 같은 키의 주소는 실제로 쓸 수 있는 남은 시간이 서명 기간의 절반 이상이면 다시 준다(서버마다 크기 상한이 있는 메모). 실제 만료는 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각이고, 만료를 알 수 없는 임시 자격 증명이면 다시 주지 않는다. 객체 메타데이터는 `Content-Type: image/jpeg`, `Cache-Control: private, no-cache`다. 서명할 때 응답 머리글 `Cache-Control: private`와 `Expires: 주소의 만료 시각`을 함께 서명해(`response-cache-control`·`response-expires`) 브라우저 캐시가 주소의 만료 시각을 넘지 않게 한다. 최소 유효 시간은 약속하지 않는다. 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분(지우기 전에 받은 주소의 만료까지) 보여 줄 수 있다. API 응답의 `Cache-Control: no-store`는 그대로 둔다 | Rationale D12 |
 | D13 | 오류 코드·요청 한도·시연 필터 | 새 `code` 4개: `PROFILE_IMAGE_UNAVAILABLE`(503), `PROFILE_IMAGE_BUSY`(503), `UNSUPPORTED_PROFILE_IMAGE_FORMAT`(400), `PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE`(400). 크기 초과는 전역 표준 `413`(`ProblemDetail`)이고 이미지 전용 코드를 두지 않는다. 요청 한도는 글 프로필과 같은 `PROFILE`(10건 연달아, 그 뒤 2분마다 1건)을 함께 쓴다. 시연 서버 쓰기 필터(`403 DEMO_WRITE_NOT_ALLOWED`)는 예외 없이 적용한다 | Rationale D13 |
 | D14 | multipart 읽기 | music의 지연 파서와 실패 분류를 `global/web`의 공개 클래스 `MultipartParts`로 옮기고 music과 이 모듈이 함께 쓴다. 업로드 매핑은 `@MultipartEndpoint`로 등록한다. "파일 파트 하나만"은 이 모듈이 검사한다 | Rationale D14 |
 | D15 | 개인정보와 보안 (H3) | 프로필 이미지를 개인정보로 다루고 처리방침에 넣는다. 수집 항목: 프로필 사진(선택), 보관: 회원이 지우거나 탈퇴할 때까지, 2026-12-08 사용자 결정. 원본과 위치 정보(EXIF·GPS)는 남기지 않는다(다시 그리며 버림). Malware Scan은 곡과 같은 시점 규칙으로 NSU-194가 붙이고, 저장 객체는 서버가 다시 그린 JPEG라 사용자가 보낸 바이트가 남지 않는다 | 2026-12-08 사용자 결정(H3), SSOT `SEC-118`·`SEC-120` |
@@ -47,7 +47,7 @@
 | 버킷 버전 관리 | 켠 적이 없어야 한다. 켠 적이 있으면 서버가 시작하지 않는다(지운 사진이 이전 버전으로 남기 때문) |
 | 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 운영 DB 버전은 **확인 필요**(#342·NSU-151) |
 | CSP | 지금은 CSP 머리글이 없다. 나중에 넣으면 `img-src`에 버킷 주소를 더한다 |
-| 시연 초기화 | 초기화 때 `private/profile-images/` prefix를 비운다([demo_reset](../../runbook/demo_reset.md)) |
+| 시연 초기화 | DB를 초기화하기 전에 시연 DB의 두 표(`profile_images`·`profile_image_deletions`)에 적힌 키를 모아 지운다. prefix 전체 삭제는 그 prefix를 시연 환경만 쓴다고 확인한 때만 한다([demo_reset](../../runbook/demo_reset.md)) |
 | 저장소 끄기 | 켠 적이 있는 환경에서 `PROFILE_IMAGE_STORAGE_ENABLED=false`로 바꾸려면 삭제 대기열이 빈 뒤에 끈다. 꺼진 동안은 정리 작업이 돌지 않는다 |
 
 ### 범위 밖
@@ -312,6 +312,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 - 가를 고른 이유: #370 D8과 같은 규칙이다. "트랜잭션 밖에서 부른다"는 호출자가 알아야 하는 정보라 실행 시 검사(`TransactionSynchronizationManager.isActualTransactionActive()`)로 강제한다.
 - `mine(Jwt)`는 계정 상태를 보지 않는다. 05·09의 자기 프로필 조회도 상태를 보지 않는다(05 §4).
 - 아티스트가 `/artists/{id}/profile`로 자기를 보면 `mine`을 쓴다(`ArtistReadAccess`가 ARTIST에게 자기만 허용).
+- 이미지 때문에 본 응답이 실패하지 않는다는 원칙은 한 장치로 지킨다. 저장소가 꺼져 있으면 DB를 읽지 않고 빈 결과를 주고, 켜져 있으면 이미지 키 조회의 `DataAccessException`(연결 획득 실패 포함)을 ERROR 로그 1번 뒤 빈 결과로 바꾼다. 서명 실패도 같은 결과다. 글 프로필 수정이나 추천 생성이 이미 커밋된 뒤라 이미지 조회 실패가 `500`이 되면 안 되기 때문이다(리뷰 지적, 2026-12-08). `IllegalStateException`(트랜잭션 안 호출)은 프로그래밍 오류라 바꾸지 않는다.
 
 ### D12 주소 재사용과 캐시
 
@@ -326,8 +327,11 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 | 사용자 경험 | 화면 전환이 빠르다 | 이미지가 깜빡인다 |
 | 구현량 | 메모 하나 | 없다 |
 
-- 가를 고른 이유: 보안 차이 없이 전송과 화면 경험이 낫다. 서버의 임시 자격 증명이 먼저 바뀌면 주소가 일찍 끊길 수 있어, 화면은 이미지를 못 받으면 프로필을 다시 받는다.
-- 객체의 `Cache-Control: private, max-age=600, immutable`은 업로드 때 메타데이터로 넣는다. 키가 바뀌지 않는 한 내용이 같다. API 응답의 `Cache-Control: no-store`는 Spring Security 기본 머리글이 넣고 테스트가 지킨다(#370 D11).
+- 가를 고른 이유: 보안 차이 없이 전송과 화면 경험이 낫다.
+- 메모의 재사용 기한은 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각으로 계산한다. 서버 역할의 임시 자격 증명이 주소보다 먼저 만료되면 S3가 그 주소를 거절하므로, 주소 만료만 보면 프로필을 다시 받아도 옛 주소가 나온다. 만료 시각을 알 수 없는 임시 자격 증명이면 재사용하지 않는다. 장기 키는 만료가 없어 주소 만료만 본다. SDK가 주는 만료 정보는 구현 첫 단계에서 Context7로 확인한다(리뷰 지적, 2026-12-08).
+- 브라우저 캐시 기한은 주소의 만료 시각에 맞춘다. 객체에 고정 `max-age`를 두면 주소 만료 직전에 처음 받은 응답이 그 뒤로 `max-age`만큼 더 쓰여, 지운 뒤 10분을 넘길 수 있다(RFC 9111 §4.2). 그래서 서명할 때 응답 머리글 `Cache-Control: private`(`max-age` 없음)와 `Expires: 주소 만료 시각`을 함께 서명하고, 객체 메타데이터는 `private, no-cache`로 둔다. 같은 주소를 재사용하므로 다시 볼 때 브라우저 캐시는 그대로 맞는다(리뷰 지적, 2026-12-08).
+- 화면은 이미지를 못 받으면 기본 이미지를 보여 주고, 그 이미지 주인의 프로필만 한 번 다시 받는다(계약 15 §5). 추천을 다시 요청하지 않는다.
+- API 응답의 `Cache-Control: no-store`는 Spring Security 기본 머리글이 넣고 테스트가 지킨다(#370 D11).
 
 ### D13 오류 코드·요청 한도·시연 필터
 
@@ -446,10 +450,13 @@ DELETE /api/v1/me/profile-image
   실패한 키: 다음 시도까지 대기. 첫 삭제가 5번 넘게 실패하면 WARN(키만)
 
 읽기(트랜잭션 밖에서만)
+  저장소 꺼짐      DB를 읽지 않고 빈 결과
   mine(Jwt)        SELECT object_key FROM profile_images WHERE user_id = sub → 서명
   ofArtists(ids)   SELECT … FROM profile_images p JOIN users u ON u.id = p.user_id
                    WHERE p.user_id = ANY(:ids) AND u.role = 'ARTIST' AND u.status = 'ACTIVE' → 서명
-  서명: 메모에 남은 시간이 TTL/2 이상인 주소가 있으면 그것, 아니면 presignGetObject(TTL)
+  키 조회의 DataAccessException → ERROR 로그 1번, 빈 결과
+  서명: 메모의 주소가 실제 만료(주소 만료와 자격 증명 만료 중 이른 시각)까지 TTL/2 이상 남았으면 그것,
+        아니면 presignGetObject(TTL, 응답 머리글 Cache-Control: private, Expires: 주소 만료 시각)
         실패하면 그 칸만 null, ERROR 로그 1번
 ```
 
@@ -474,7 +481,7 @@ DELETE /api/v1/me/profile-image
 | 09 응답·컨트롤러(`artist/profile`) | 같은 칸. `view`(54~66행)는 ARTIST면 `mine`, EVENT_PARTNER면 `ofArtists(List.of(id))` | 필드 집합 테스트(`ArtistProfileApiIntegrationTest` 38행). 계약 09는 #372 뒤 |
 | 추천 응답(#370 뒤) | `RecommendationResponse.Artist`의 칸을 `ProfileImageUrl`로. 행사 기준(`assemble`·`showNow`)과 즉시 추천(`RecommendationResponse::item`을 함께 씀)에서 스냅숏 뒤 `ofArtists` 한 번 | `CurrentFacts`는 그대로 |
 | 공유 파일(머지 직전 한 커밋) | `ErrorCode`(+4), `OpenApiDocsIntegrationTest`(병합 기준 + 2), `lombok-style-files.txt`, `.env.example`, `README.md` | `ErrorCode`는 강석윤 님 파일(PR 특이사항). `SecurityConfig`·`RequestBudget`·`user-request-limit.properties`는 바꾸지 않는다 |
-| 문서·runbook | 이 ADR, 계약 15·05(이 브랜치), 09·02·00 §8·§12, recommendation_generation/00 546·931행(머지 직전), runbook `demo_deployment`(nginx·IAM·환경 변수·PG 18·롤백 순서)·`demo_reset`(prefix 비우기) | `demo_reset`은 #370·#342 뒤 |
+| 문서·runbook | 이 ADR, 계약 15·05(이 브랜치), 09·02·00 §8·§12, recommendation_generation/00 546·931행(머지 직전), runbook `demo_deployment`(nginx·IAM·환경 변수·PG 18·롤백 순서)·`demo_reset`(초기화 전 두 표에 적힌 키 지우기) | `demo_reset`은 #370·#342 뒤 |
 
 ### 타입 스케치
 
@@ -487,19 +494,27 @@ package com.nsu.capstone.profileimage;
 public class ProfileImages {
 
     private final ProfileImageTable table;
-    private final ProfileImageSigner signer; // 저장소가 꺼져 있으면 늘 Optional.empty()
+    private final ProfileImageSigner signer;
+    private final boolean storageEnabled; // 꺼져 있으면 DB를 읽지 않는다
 
-    /** 호출자 자신의 이미지. 계정 상태는 보지 않는다. */
+    /** 호출자 자신의 이미지. 계정 상태는 보지 않는다. 이미지 조회·서명 실패는 빈 결과다(D11). */
     public Optional<ProfileImageUrl> mine(Jwt caller) {
         requireNoTransaction();
-        return table.keyOf(UUID.fromString(caller.getSubject())).flatMap(signer::sign);
+        if (!storageEnabled) {
+            return Optional.empty();
+        }
+        return readSafely(() -> table.keyOf(UUID.fromString(caller.getSubject())), Optional.<String>empty())
+                .flatMap(signer::sign);
     }
 
-    /** ACTIVE ARTIST의 이미지만 돌려준다. 이미지가 없거나 서명에 실패한 아티스트는 맵에 없다. 조회는 1번이다. */
+    /** ACTIVE ARTIST의 이미지만 돌려준다. 이미지가 없거나 조회·서명에 실패한 아티스트는 맵에 없다. 조회는 1번이다. */
     public Map<UUID, ProfileImageUrl> ofArtists(Collection<UUID> artistIds) {
         requireNoTransaction();
-        // table.activeArtistKeys(artistIds) → 키마다 signer.sign
+        // 저장소 꺼짐 → Map.of(). readSafely(() -> table.activeArtistKeys(artistIds), Map.of()) → 키마다 signer.sign
     }
+
+    /** 이미지 키 조회의 DataAccessException을 ERROR 로그 1번 뒤 빈 결과로 바꾼다. 본 응답을 실패시키지 않는다. */
+    private <T> T readSafely(Supplier<T> read, T empty) { … }
 
     private static void requireNoTransaction() {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -586,48 +601,64 @@ CREATE TABLE profile_image_deletions (
 
 CREATE INDEX ix_profile_image_deletions_due_at ON profile_image_deletions (due_at);
 
+-- 세 함수는 search_path를 고정하고, 표를 트리거가 걸린 표의 스키마(TG_TABLE_SCHEMA)로 한정한다.
+-- 탈퇴를 실행한 세션의 search_path나 같은 이름의 임시 표에 기대지 않기 위해서다(V11과 같은 장치).
+
 -- 저장(upsert 포함)은 ACTIVE 회원만. 탈퇴 UPDATE와 순서를 정하려고 users를 FOR SHARE로 읽는다
-CREATE FUNCTION profile_images_require_active_owner() RETURNS trigger AS $$
+CREATE FUNCTION profile_images_require_active_owner() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    owner_id UUID;
 BEGIN
-    PERFORM 1 FROM users WHERE id = NEW.user_id AND status = 'ACTIVE' FOR SHARE;
-    IF NOT FOUND THEN
+    EXECUTE format('SELECT id FROM %I.users WHERE id = $1 AND status = ''ACTIVE'' FOR SHARE', TG_TABLE_SCHEMA)
+        INTO owner_id USING NEW.user_id;
+    IF owner_id IS NULL THEN
         RAISE EXCEPTION '활성 회원만 프로필 이미지를 저장한다' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
-END $$ LANGUAGE plpgsql;
+END $$;
 
 CREATE TRIGGER trg_profile_images_require_active_owner
     BEFORE INSERT ON profile_images
     FOR EACH ROW EXECUTE FUNCTION profile_images_require_active_owner();
 
 -- 행의 주인은 바뀌지 않는다
-CREATE FUNCTION profile_images_keep_owner() RETURNS trigger AS $$
+CREATE FUNCTION profile_images_keep_owner() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
 BEGIN
     IF NEW.user_id <> OLD.user_id THEN
         RAISE EXCEPTION '프로필 이미지의 주인은 바꿀 수 없다' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
-END $$ LANGUAGE plpgsql;
+END $$;
 
 CREATE TRIGGER trg_profile_images_keep_owner
     BEFORE UPDATE OF user_id ON profile_images
     FOR EACH ROW EXECUTE FUNCTION profile_images_keep_owner();
 
 -- 탈퇴(D9): 같은 트랜잭션에서 행을 지우고 키를 대기열에 넣는다
-CREATE FUNCTION profile_images_erase_on_withdrawal() RETURNS trigger AS $$
+CREATE FUNCTION profile_images_erase_on_withdrawal() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
 DECLARE
     erased TEXT;
 BEGIN
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION '탈퇴는 READ COMMITTED에서만 처리한다(프로필 이미지 파기)';
     END IF;
-    DELETE FROM profile_images WHERE user_id = NEW.id RETURNING object_key INTO erased;
+    EXECUTE format('DELETE FROM %I.profile_images WHERE user_id = $1 RETURNING object_key', TG_TABLE_SCHEMA)
+        INTO erased USING NEW.id;
     IF erased IS NOT NULL THEN
-        INSERT INTO profile_image_deletions (object_key, due_at) VALUES (erased, now())
-        ON CONFLICT (object_key) DO NOTHING;
+        EXECUTE format('INSERT INTO %I.profile_image_deletions (object_key, due_at) VALUES ($1, now()) ON CONFLICT (object_key) DO NOTHING', TG_TABLE_SCHEMA)
+            USING erased;
     END IF;
     RETURN NULL;
-END $$ LANGUAGE plpgsql;
+END $$;
 
 CREATE TRIGGER trg_users_erase_profile_image_on_withdrawal
     AFTER UPDATE OF status ON users
@@ -638,7 +669,7 @@ CREATE TRIGGER trg_users_erase_profile_image_on_withdrawal
 
 - upsert는 `INSERT … ON CONFLICT (user_id) DO UPDATE SET object_key = EXCLUDED.object_key, … RETURNING old.object_key` 한 문장이다. 첫 저장이면 `old.object_key`가 `null`이다. `BEFORE INSERT` 트리거는 충돌로 `UPDATE`가 되는 경우에도 먼저 돈다.
 - 역할은 `users`의 `CHECK`가 이미 ARTIST·EVENT_PARTNER로 막아 트리거가 보지 않는다.
-- 롤백(runbook): 앱만 되돌리면 표·트리거·객체가 남고 이미지가 보이지 않는다. 그동안 탈퇴한 회원의 키는 트리거가 대기열에 쌓고, 다시 배포하면 정리 작업이 지운다. 기능을 걷어 낼 때는 앱을 되돌린 뒤 운영자가 `private/profile-images/` prefix를 비우고, 앞으로 가는 마이그레이션으로 트리거 3개·함수 3개·표 2개를 지운다. prefix를 비우므로 대기열을 먼저 비울 필요가 없다.
+- 롤백(runbook): 앱만 되돌리면 표·트리거·객체가 남고 이미지가 보이지 않는다. 그동안 탈퇴한 회원의 키는 트리거가 대기열에 쌓고, 다시 배포하면 정리 작업이 지운다. 기능을 걷어 낼 때는 ① 앱을 되돌려 쓰기를 멈추고 ② 이 환경 DB의 두 표(`profile_images.object_key`와 `profile_image_deletions.object_key`)에 적힌 키만 지운 뒤 남은 키가 없는지 확인하고 ③ 앞으로 가는 마이그레이션으로 트리거 3개·함수 3개·표 2개를 지운다. `private/profile-images/` prefix 전체를 지우지 않는다. 같은 버킷·prefix를 다른 환경의 DB가 쓰면 그 환경의 이미지까지 지우고, 버전 관리가 없어 되살릴 수 없기 때문이다(리뷰 지적, 2026-12-08). prefix 전체 삭제는 그 prefix를 이 환경만 쓴다고 확인한 때만 한다. 정리 작업·철거·시연 초기화 모두 지우는 대상은 그 환경 DB가 적은 키뿐이다.
 
 ### 설정
 
@@ -673,7 +704,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | # | 경우 |
 |---|---|
 | P1 | 토큰이 없으면 `401`. 시연 서버의 허용 목록 밖 계정은 `403 DEMO_WRITE_NOT_ALLOWED`(#372 뒤). JSON 본문은 `415`(`ProblemDetail`)이고 한도를 쓰지 않는다 |
-| P2 | ARTIST·EVENT_PARTNER의 첫 `PUT`은 `200`이고 `profileImageUrl`이 있다. 행 1개, 객체 1개이며 객체 메타데이터가 `image/jpeg`·`private, max-age=600, immutable`이다. 이어서 한 05·09 조회의 칸에도 주소가 있다 |
+| P2 | ARTIST·EVENT_PARTNER의 첫 `PUT`은 `200`이고 `profileImageUrl`이 있다. 행 1개, 객체 1개이며 객체 메타데이터가 `image/jpeg`·`private, no-cache`다. 이어서 한 05·09 조회의 칸에도 주소가 있다 |
 | P3 | 두 번째 `PUT`은 행의 키를 바꾸고, 응답 뒤 옛 객체가 없거나 대기열에서 `deleted_at`이 채워져 있다 |
 | P4 | 이미지 `PUT`·`DELETE`와 글 프로필 수정을 섞은 11번째 요청은 `429`와 `Retry-After`다 |
 | P5 | `SUSPENDED` 계정은 `403 ACCESS_DENIED`이고 저장소에 객체가 없다 |
@@ -695,6 +726,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | E4 | multipart 본문의 `DELETE`는 토큰이 없어도 `415`다(00 §12) |
 | E5 | 다른 연결이 이미지 행을 잡고 있으면 `503 PROFILE_IMAGE_BUSY`다 |
 | E6 | 글 프로필 `DELETE`(05·09)는 이미지 행을 지우지 않는다 |
+| E7 | (두 연결) 첫 `PUT`의 INSERT가 커밋되기 전에 시작한 `DELETE`는 0행을 지우고 `204`이며, `PUT` 커밋 뒤 이미지가 남는다(계약 15 §5의 한계를 고정). `PUT`의 `200` 뒤에 보낸 `DELETE`는 그 이미지를 지운다 |
 
 **I. 이미지 처리(단위)**
 
@@ -726,6 +758,8 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | W3 | `SUSPENDED`로 바꾸면 행이 그대로다 |
 | W4 | 업로드 트랜잭션이 `users`를 `FOR SHARE`로 잡은 동안 탈퇴 `UPDATE`는 기다리고, 업로드 커밋 뒤 탈퇴 트리거가 새 행을 지운다. 탈퇴가 먼저 커밋되면 업로드는 `403`이다 |
 | W5 | `ACTIVE`가 아닌 회원의 `INSERT`와 주인을 바꾸는 `UPDATE`는 DB가 거절한다(SQLSTATE `23514`) |
+| W6 | 같은 이름의 임시 표(`users`·`profile_images`·`profile_image_deletions`)를 만든 연결에서 탈퇴하면 실제 이미지 행이 지워지고 실제 대기열에 키가 들어가며, 임시 표는 그대로다. 임시 `users`에 `ACTIVE` 행을 둔 연결에서도 실제로 `SUSPENDED`인 회원의 `INSERT`는 거절된다 |
+| W7 | 이 마이그레이션이 만든 함수 3개 모두 `pg_proc.proconfig`에 `search_path=pg_catalog, pg_temp`가 있다(새 함수가 장치를 빠뜨리면 실패) |
 
 **R. 읽기와 주소**
 
@@ -733,13 +767,14 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 |---|---|
 | R1 | 트랜잭션 안에서 `mine`·`ofArtists`를 부르면 `IllegalStateException`이다 |
 | R2 | `ofArtists`는 `ACTIVE` ARTIST만 돌려준다. `SUSPENDED`·`WITHDRAWN` ARTIST와 EVENT_PARTNER의 ID는 맵에 없다. 100명이어도 문장은 1개다(`StatementCounting`) |
-| R3 | 서명기에 예외를 넣으면 프로필 조회는 `200`, `profileImageUrl`은 `null`, ERROR 로그가 1번이다 |
-| R4 | 같은 키를 두 번 읽으면 같은 주소다. 시각을 서명 기간의 절반 넘게 옮기면 새 주소다 |
+| R3 | 서명기에 예외를 넣으면 프로필 조회는 `200`, `profileImageUrl`은 `null`, ERROR 로그가 1번이다. 이미지 표 조회에 예외(연결 획득 실패)를 넣어도 05·09 조회·수정과 추천 응답은 `200`이고 본문이 그대로이며 그 칸만 `null`이다. 저장소가 꺼져 있으면 이미지 표를 읽지 않는다(문장 수로 확인) |
+| R4 | 같은 키를 두 번 읽으면 같은 주소다. 시각을 서명 기간의 절반 넘게 옮기면 새 주소다. 서명에 쓴 자격 증명의 만료가 주소 만료보다 이르면, 남은 시간이 서명 기간의 절반 아래로 내려간 뒤의 조회는 새 자격 증명으로 만든 새 주소다. 만료를 알 수 없는 임시 자격 증명이면 늘 새 주소다 |
 | R5 | `PUT` 응답과 05·09 조회 응답의 `Cache-Control`이 `no-store`다 |
 | R6 | 05·09 응답의 필드 집합 테스트에 `profileImageUrl`이 있다. 글 프로필이 없고 이미지만 있으면 05 조회는 `name = null`, `updatedAt = null`, `profileImageUrl`은 주소다 |
 | R7 | EVENT_PARTNER가 `/artists/{id}/profile`로 `ACTIVE` ARTIST를 보면 주소가 있다. ARTIST가 자기를 보면 주소가 있다 |
 | R8 | `ProfileImageUrl.toString()`에 주소가 없다. OpenAPI 스키마에서 `profileImageUrl`은 `null`이 될 수 있는 문자열이다 |
 | R9 | (#370 뒤) 추천 결과의 `artist.profileImageUrl`이 채워지고 추천 응답의 문장 수는 1개 늘어난다 |
+| R10 | (LocalStack) 서명 주소로 받은 이미지 응답에 `Cache-Control: private`와 주소 만료 시각과 같은 `Expires`가 있고 `max-age`가 없다 |
 
 **M·O. 마이그레이션과 운영**
 
@@ -792,6 +827,9 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | 남에게는 `ACTIVE` ARTIST의 이미지만 | `ofArtists` 조인 | R2 |
 | 탈퇴하면 같은 트랜잭션에서 파기 | 트리거 | W1, W2, W4 |
 | 주소는 로그에 남지 않는다 | `toString` 가림 | O2, R8 |
+| DB 함수는 세션의 search_path·임시 표에 기대지 않는다 | 함수마다 `SET search_path` 고정과 `TG_TABLE_SCHEMA` 한정 | W6, W7 |
+| 이미지 장애가 본 응답을 실패시키지 않는다 | `readSafely`와 서명 실패 `null`, 저장소 꺼짐이면 DB를 읽지 않음 | R3 |
+| 다른 환경의 이미지를 지우지 않는다 | 지우는 대상은 그 환경 DB가 적은 키뿐(정리 작업·철거·초기화) | Q1~Q5. 철거·초기화는 runbook 절차(테스트 밖) |
 | API 응답은 캐시하지 않는다 | Spring Security 기본 머리글 | R5 |
 | multipart 파서는 하나 | `MultipartParts` | O3 |
 | 원본·메타데이터를 남기지 않고 512px 이하만 | 다시 그리기, DB `CHECK` | I5, M1 |
@@ -810,7 +848,8 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
   - 원본이 없어 512px보다 큰 크기는 다시 올려야 한다(H4). ICC 프로필을 버려 색이 조금 달라질 수 있다.
   - 서명 주소를 복사하면 최대 10분 볼 수 있고, 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분 보여 줄 수 있다.
   - authentication/02 D4에 예외가 하나 더 생긴다(H2). 운영 DB가 PostgreSQL 18이어야 한다.
-  - 픽셀 상한 50MP는 실측 전 초안이다.
+  - 첫 `PUT`과 겹친 `DELETE`는 `204`여도 이미지를 남길 수 있다(09 §5와 같은 READ COMMITTED 한계). 화면이 진행 중인 올리기를 기다린 뒤 지운다.
+- 픽셀 상한 50MP는 실측 전 초안이다.
   - 유예 시간의 약 2배보다 오래 멈춘 요청이 PUT 직후 죽으면 객체가 남는다. 저장소를 끄면 정리 작업도 멈춘다.
 
 ## 넘기는 것

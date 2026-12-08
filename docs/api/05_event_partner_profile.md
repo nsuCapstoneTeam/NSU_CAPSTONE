@@ -115,7 +115,7 @@ EVENT_PARTNER가 자기 프로필(담당자 이름, 소속, 소개, 주요 행�
 
 - 계정 상태(`SUSPENDED`·`WITHDRAWN`)는 검사하지 않는다. JWT는 계정 상태를 담지 않고, 상태 검사는 로그인 시점에만 있다. 그래서 정지된 사용자도 만료 전 토큰으로 이 API를 부를 수 있다. 행사 API도 같으며, 토큰 발급 뒤 상태 반영은 Auth/User 도메인이 정한다(00 §7, ADR event_partner_profile/00 Consequences).
 
-- 프로필 이미지 주소를 만들지 못해도 오류가 아니다. 응답은 `200`이고 `profileImageUrl`만 `null`이다. 서버는 ERROR 로그를 남긴다([15](./15_profile_image.md) §5).
+- 프로필 이미지 정보를 읽거나 주소를 만들지 못해도 오류가 아니다. 응답은 `200`이고 `profileImageUrl`만 `null`이다. 서버는 ERROR 로그를 남긴다([15](./15_profile_image.md) §5).
 
 ## 5. 저장과 동시성
 
