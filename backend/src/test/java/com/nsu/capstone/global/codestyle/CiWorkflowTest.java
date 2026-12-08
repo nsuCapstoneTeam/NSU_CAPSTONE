@@ -182,34 +182,6 @@ class CiWorkflowTest {
         }
     }
 
-    static boolean fullTestJobRunsOnHostedRunner(String workflowYaml) {
-        return "ubuntu-latest".equals(job(workflowYaml, FULL_TEST_JOB).get("runs-on"));
-    }
-
-    /** ADR ci_lint/01 5절 3: self-hosted 러너면 public 저장소의 포크 PR 코드가 팀 장비에서 돈다. */
-    @Test
-    void 전체_테스트_job은_ubuntu_latest에서_돈다() throws IOException {
-        assertThat(fullTestJobRunsOnHostedRunner(ciWorkflow()))
-                .as("jobs.%s.runs-on", FULL_TEST_JOB)
-                .isTrue();
-    }
-
-    @Test
-    void self_hosted_러너를_쓰면_통과하지_못한다() {
-        String template = """
-                jobs:
-                  backend-test:
-                    runs-on: %s
-                """;
-
-        assertThat(fullTestJobRunsOnHostedRunner(template.formatted("ubuntu-latest")))
-                .isTrue();
-        assertThat(fullTestJobRunsOnHostedRunner(template.formatted("self-hosted")))
-                .isFalse();
-        assertThat(fullTestJobRunsOnHostedRunner(template.formatted("[self-hosted, ubuntu-latest]")))
-                .isFalse();
-    }
-
     static boolean fullTestJobHasBoundedTimeout(String workflowYaml) {
         return jobHasBoundedTimeout(workflowYaml, FULL_TEST_JOB, FULL_TEST_MAX_TIMEOUT_MINUTES);
     }
@@ -332,10 +304,9 @@ class CiWorkflowTest {
                 .isFalse();
     }
 
-    /** 최상위 권한은 contents: read뿐이고, 전체 테스트 job은 권한을 따로 두지 않으며, 파일이 secrets를 참조하지 않는다. */
+    /** 최상위 권한은 contents: read뿐이고, 파일이 secrets 컨텍스트를 참조하지 않는다. */
     static boolean forkCodeGetsReadOnlyAccess(String workflowYaml) {
         return Map.of("contents", "read").equals(workflow(workflowYaml).get("permissions"))
-                && !job(workflowYaml, FULL_TEST_JOB).containsKey("permissions")
                 // secrets.X만 찾으면 secrets['X'], toJSON(secrets), 대문자 표기가 빠진다.
                 && !SECRETS_CONTEXT.matcher(workflowYaml).find();
     }
@@ -367,7 +338,6 @@ class CiWorkflowTest {
                     .isFalse();
         }
         for (String jobKey : List.of(
-                "permissions: {contents: write}",
                 "env: {TOKEN: '${{ secrets.TOKEN }}'}",
                 "env: {TOKEN: \"${{ SECRETS['TOKEN'] }}\"}",
                 "env: {ALL: '${{ toJSON(secrets) }}'}")) {
@@ -427,6 +397,78 @@ class CiWorkflowTest {
                     .as("step의 %s", stepKey)
                     .isFalse();
         }
+    }
+
+    /** 모든 job이 ubuntu-latest에서 돌고, 건너뛰거나 실패를 무시하거나 권한을 따로 둘 수 없다. */
+    static boolean everyJobAlwaysRunsOnHostedRunner(String workflowYaml) {
+        return workflow(workflowYaml).get("jobs") instanceof Map<?, ?> jobs
+                && !jobs.isEmpty()
+                && jobs.values().stream()
+                        .allMatch(value -> value instanceof Map<?, ?> job
+                                && "ubuntu-latest".equals(job.get("runs-on"))
+                                && hasNoneOf(job, "if", "needs", "continue-on-error", "permissions")
+                                && job.get("steps") instanceof List<?> steps
+                                && steps.stream().allMatch(CiWorkflowTest::stepCannotHideFailure));
+    }
+
+    private static boolean stepCannotHideFailure(Object value) {
+        return value instanceof Map<?, ?> step
+                && !step.containsKey("continue-on-error")
+                && !(step.containsKey("run") && step.containsKey("if"));
+    }
+
+    /** ADR ci_lint/01 5절 3: ci.yml은 PR 검사 전용이다. */
+    @Test
+    void 모든_job은_조건_없이_ubuntu_latest에서_읽기_권한으로_돈다() throws IOException {
+        assertThat(everyJobAlwaysRunsOnHostedRunner(ciWorkflow()))
+                .as("ci.yml의 모든 job과 step")
+                .isTrue();
+    }
+
+    @Test
+    void job_하나라도_건너뛰거나_권한을_넓히거나_러너를_바꾸면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  first:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - run: ./gradlew spotlessCheck
+                  second:
+                    runs-on: %s
+                    %s
+                    steps:
+                      - %s
+                        %s
+                """;
+        String runner = "ubuntu-latest";
+        String jobName = "name: 두 번째";
+        String run = "run: ./gradlew test";
+        String stepName = "name: 테스트";
+
+        assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(runner, jobName, run, stepName)))
+                .isTrue();
+        assertThat(everyJobAlwaysRunsOnHostedRunner(
+                        template.formatted(runner, jobName, "uses: actions/upload-artifact@v7", "if: always()")))
+                .as("uses step의 if는 허용한다")
+                .isTrue();
+        for (String other : List.of("self-hosted", "[self-hosted, ubuntu-latest]")) {
+            assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(other, jobName, run, stepName)))
+                    .as(other)
+                    .isFalse();
+        }
+        for (String jobKey :
+                List.of("if: false", "needs: first", "continue-on-error: true", "permissions: {contents: write}")) {
+            assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(runner, jobKey, run, stepName)))
+                    .as("job의 %s", jobKey)
+                    .isFalse();
+        }
+        assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(runner, jobName, run, "if: false")))
+                .as("run step의 if")
+                .isFalse();
+        assertThat(everyJobAlwaysRunsOnHostedRunner(
+                        template.formatted(runner, jobName, "uses: actions/checkout@v7", "continue-on-error: true")))
+                .as("step의 continue-on-error")
+                .isFalse();
     }
 
     @Test
