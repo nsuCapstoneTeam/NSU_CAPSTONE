@@ -5,16 +5,42 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.StatementCountingConfiguration;
+import com.nsu.capstone.StatementLog;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockMultipartFile;
 
 /** 저장소를 켜지 않은 기본 설정(ADR profile_image/00 P6). */
+@Import(StatementCountingConfiguration.class)
 class ProfileImageStorageOffIntegrationTest extends ProfileImageIntegrationTestBase {
 
     @Autowired
     private ProfileImageSweeper sweeper;
+
+    @Autowired
+    private ProfileImages profileImages;
+
+    @Autowired
+    private StatementLog statements;
+
+    @Test
+    void 저장소가_꺼져_있으면_주소_조회는_DB를_읽지_않는다() {
+        insertImage(artist);
+        statements.clear();
+
+        assertThat(profileImages.mine(Jwt.withTokenValue("token")
+                        .header("alg", "none")
+                        .subject(artist.getId().toString())
+                        .build()))
+                .isEmpty();
+        assertThat(profileImages.ofArtists(List.of(artist.getId()))).isEmpty();
+        assertThat(statements.count()).isZero();
+    }
 
     @Test
     void 저장소가_꺼져_있으면_정리_작업은_대기열을_건드리지_않는다() {
