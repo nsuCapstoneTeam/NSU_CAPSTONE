@@ -68,8 +68,8 @@ class ProfileImageTable {
     Map<UUID, String> activeArtistKeys(Collection<UUID> artistIds) {
         return jdbc
                 .sql("SELECT p.user_id, p.object_key FROM profile_images p JOIN users u ON u.id = p.user_id"
-                        + " WHERE p.user_id IN (:artistIds) AND u.role = 'ARTIST' AND u.status = 'ACTIVE'")
-                .param("artistIds", artistIds)
+                        + " WHERE p.user_id = ANY(:artistIds) AND u.role = 'ARTIST' AND u.status = 'ACTIVE'")
+                .param("artistIds", artistIds.toArray(UUID[]::new))
                 .query((row, index) -> Map.entry(row.getObject("user_id", UUID.class), row.getString("object_key")))
                 .stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
