@@ -31,6 +31,7 @@ class CiWorkflowTest {
     private static final String FULL_TEST_JOB = "backend-test";
     private static final String FULL_TEST_COMMAND = "./gradlew test";
     private static final int FULL_TEST_MAX_TIMEOUT_MINUTES = 45;
+    private static final String CONCURRENCY_GROUP = "ci-${{ github.event.pull_request.number || github.sha }}";
 
     private static String ciWorkflow() throws IOException {
         Path backendRoot = LombokStyleFiles.backendRoot(Path.of("").toAbsolutePath());
@@ -286,6 +287,45 @@ class CiWorkflowTest {
         assertThat(runsOnEveryPullRequestAndMainPush(
                         template.formatted(pullRequest, mainPush) + "  pull_request_target:\n"))
                 .as("pull_request_target을 함께 둔다")
+                .isFalse();
+    }
+
+    static boolean mainPushRunsAreNeverCancelled(String workflowYaml) {
+        Map<?, ?> workflow = workflow(workflowYaml);
+        return workflow.get("concurrency") instanceof Map<?, ?> concurrency
+                && CONCURRENCY_GROUP.equals(concurrency.get("group"))
+                && workflow.get("jobs") instanceof Map<?, ?> jobs
+                && jobs.values().stream()
+                        .noneMatch(job -> job instanceof Map<?, ?> map && map.containsKey("concurrency"));
+    }
+
+    /** ADR ci_lint/01 5절 6: main push는 커밋마다 다른 그룹이라 서로 취소하지 않는다. */
+    @Test
+    void main_push_실행은_서로_취소하지_않는다() throws IOException {
+        assertThat(mainPushRunsAreNeverCancelled(ciWorkflow()))
+                .as("concurrency.group은 '%s'이고 job에는 concurrency가 없다", CONCURRENCY_GROUP)
+                .isTrue();
+    }
+
+    @Test
+    void 그룹이_ref_기준이거나_job에_concurrency가_있으면_통과하지_못한다() {
+        String template = """
+                concurrency:
+                  group: %s
+                  cancel-in-progress: true
+                jobs:
+                  backend-test:
+                    %s
+                """;
+
+        assertThat(mainPushRunsAreNeverCancelled(template.formatted(CONCURRENCY_GROUP, "runs-on: ubuntu-latest")))
+                .isTrue();
+        assertThat(mainPushRunsAreNeverCancelled(template.formatted(
+                        "ci-${{ github.event.pull_request.number || github.ref }}", "runs-on: ubuntu-latest")))
+                .as("ref 기준 그룹")
+                .isFalse();
+        assertThat(mainPushRunsAreNeverCancelled(template.formatted(CONCURRENCY_GROUP, "concurrency: backend")))
+                .as("job의 concurrency")
                 .isFalse();
     }
 
