@@ -73,7 +73,8 @@ backend/deploy/aws/put-secret.sh IDENTITY_NAME_ENCRYPTION_KEY
 # 아래는 시드 실행 전에 넣는다
 backend/deploy/aws/put-secret.sh DEMO_WRITE_ALLOWED_EMAILS     # 쓰기를 허용할 시드 계정 주소, 쉼표 구분(NSU-158)
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_PROVIDER       # DEMO (배포 요구사항 S5)
-backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_REGISTRATION_NUMBER   # 아래 네 값은 NSU-129 본문
+# MUSIC_REGISTRY_DEMO_로 시작하는 네 값은 NSU-129 본문
+backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_REGISTRATION_NUMBER
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_CLASSIFICATION
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_TITLE
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_HOLDER_NAME
