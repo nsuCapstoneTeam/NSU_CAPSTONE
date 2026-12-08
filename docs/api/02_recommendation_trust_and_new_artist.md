@@ -306,6 +306,8 @@ Authorization: Bearer {accessToken}
 - 재생 중 만료 오류로 끊기면(`expiresAt` 전이어도) 프론트가 이 API를 다시 불러 이어서 재생한다. 서버는 IAM 역할의 임시 자격 증명으로 서명하므로, 자격 증명이 바뀌면 주소가 `expiresAt` 전에 끊길 수 있다([ADR recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) D4).
 - `availability = MUSIC_REVISED`인 곡은 현재 ACTIVE revision의 원본 주소를 준다(2026-10-07 결정). 화면은 "추천 당시와 다른 음원이에요. 유사도·BPM은 이전 음원 기준이에요."처럼 안내한다. 옛 revision 원본을 추천 결과 때문에 따로 보존하지 않고, 아티스트가 바꾼 소리가 계속 나가지 않게 하기 위해서다.
 - 목록을 받은 뒤 재생하기 전에 음원이 바뀔 수 있다. 그래서 이 API의 응답에도 발급 시점에 판정한 `availability`를 담는다. 최신 결과일 때만 발급하므로 이 값은 화면에 보이는 결과 기준이다. 화면은 목록의 값 대신 이 값으로 음원 변경 안내를 갱신한다(2026-10-12 Codex 리뷰).
+- 서버가 주소를 서명하는 동안 음원이 바뀌면, 서버는 옛 음원의 주소를 버리고 새 ACTIVE 음원으로 한 번 다시 서명한다. 응답은 `200`과 `availability = MUSIC_REVISED`다. 다시 서명하는 동안 또 바뀌면 `503 PLAYBACK_UNAVAILABLE`이다(2026-12-08 PR #370 리뷰, ADR recommendation_generation/03 D8).
+- 최신 결과인지는 재생 기록을 쓰기 직전에 한 번 더 본다. 서명하는 동안 같은 행사에 새 추천 결과가 저장되면 `409 RECOMMENDATION_OUTDATED`이고 기록도 주소도 없다(2026-12-08 PR #370 리뷰).
 - 발급할 때마다 재생 기록을 남긴다. 기록에는 사용자, 그 행사의 추천 결과(행사는 결과에서 찾는다), `musicId`, 발급한 `audioRevision`, 발급 시각과 만료 시각이 들어가고 주소는 저장하지 않는다. 기록을 남기지 못하면 주소를 주지 않는다(ADR recommendation_generation/03 D7·D8).
 - 기록을 쓰는 순간 요청자 계정이 `ACTIVE`가 아니면(그사이 탈퇴한 경우) `403 ACCESS_DENIED`이고 기록도 주소도 없다. 회원이 탈퇴하면 그 회원의 재생 기록을 바로 지운다(SSOT `AUTH-162`). 계정을 `WITHDRAWN`으로 바꾸는 트랜잭션에서 DB 트리거가 지우므로 탈퇴 경로와 서버 버전에 관계없다.
 - 기록을 쓰는 순간 그 곡을 더는 보여 줄 수 없으면(그사이 아티스트가 AI 추천을 끄거나 탈퇴·정지된 경우) `404 MUSIC_NOT_FOUND`이고 기록도 주소도 없다. 서버는 AI 추천 끄기와 같은 잠금을 잡고 다시 판정한다(ADR recommendation_generation/03 D8).
@@ -318,7 +320,7 @@ Authorization: Bearer {accessToken}
 - 행사가 취소됐거나 시작했어도 등록자는 주소를 받는다(행사 상태 검사 없음, [ADR event_management/04](../adr/event_management/04_event_content_invariants_and_access.md) 6번).
 - 이 API의 응답과, 그 주소로 S3가 내주는 원본 응답(`Range` 요청 포함)에는 `Cache-Control: no-store`가 있고, 서버는 주소를 로그에 남기지 않는다. 주소를 가진 사람은 만료까지 원본을 받을 수 있기 때문이다.
 - 같은 요청을 다시 보내면 새 주소와 새 재생 기록이 생긴다. 멱등성 키는 받지 않으며, 재시도해도 요청 한도 1건과 기록 1건이 늘 뿐이라 안전하다.
-- `503 PLAYBACK_UNAVAILABLE`은 스위치 꺼짐, 서명 실패, 기록 잠금 대기 초과(교착 포함)를 구분하지 않는다(주소의 남은 시간 부족도 같다). 모든 경우 화면 처리("지금은 재생할 수 없습니다")가 같기 때문이다. 화면은 `message`로 원인을 가르지 않는다.
+- `503 PLAYBACK_UNAVAILABLE`은 스위치 꺼짐, 서명 실패, 기록 잠금 대기 초과(교착 포함)를 구분하지 않는다(주소의 남은 시간 부족, 다시 서명한 뒤의 음원 변경도 같다). 모든 경우 화면 처리("지금은 재생할 수 없습니다")가 같기 때문이다. 화면은 `message`로 원인을 가르지 않는다.
 
 | 상황 | 응답 |
 |---|---|
@@ -335,8 +337,10 @@ Authorization: Bearer {accessToken}
 | 곡이 그 추천 결과에 없거나, 발급 시점에 다시 보기에서 빠지는 곡(§4.2)이거나, 판정 뒤 서명 전에 그 음원이 지워짐 | `404 MUSIC_NOT_FOUND` |
 | 서버가 주소를 서명하지 못함(자격 증명·설정 문제) | `503 PLAYBACK_UNAVAILABLE` |
 | 재생 기록을 쓸 때 요청자 계정이 `ACTIVE`가 아님(그사이 탈퇴 등) | `403 ACCESS_DENIED` |
+| 재생 기록을 쓸 때 그 행사에 더 최근 추천 결과가 저장돼 있음(서명하는 동안 저장됨) | `409 RECOMMENDATION_OUTDATED` |
 | 재생 기록을 쓸 때 그 곡을 더는 보여 줄 수 없음(그사이 AI 추천 끔, 아티스트 탈퇴·정지 등) | `404 MUSIC_NOT_FOUND` |
 | 재생 기록을 쓸 잠금을 3초 안에 얻지 못함(교착 포함) | `503 PLAYBACK_UNAVAILABLE` |
+| 새 음원으로 다시 서명한 뒤에도 기록 직전에 음원이 또 바뀜 | `503 PLAYBACK_UNAVAILABLE` |
 | 서명 뒤 기록을 쓰기 직전에 주소의 남은 시간이 30초 미만(서버 지연) | `503 PLAYBACK_UNAVAILABLE` |
 | 기록을 커밋한 뒤 응답 직전에 주소가 이미 만료됨(서버 지연). 기록은 남는다 | `503 PLAYBACK_UNAVAILABLE` |
 
@@ -573,10 +577,10 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | 추천을 받은 적 없는 행사의 다시 보기는 `404 RECOMMENDATION_NOT_FOUND`, 없는 행사는 `404 EVENT_NOT_FOUND`다 | §5 |
 | 추천 뒤 Eligibility 입력이나 음악 조건 필드가 바뀌면 `isEventChanged = true`, 행사명·행사 설명 등 다른 필드만 바뀌거나 값을 되돌리면 `false`다 | §4.3 |
 | 재생 주소는 그 행사의 등록자에게, 경로의 `recommendationId`가 최신 추천 결과이고 그 결과에 있으며 다시 보기에서 빠지지 않는 곡에 대해서만 발급된다. 취소하거나 시작한 행사의 등록자도 받는다. `expiresAt`은 발급 시각(초 아래를 버림) + 10분이고, 발급마다 재생 기록이 남으며 기록에 주소는 없다 | §2.5 |
-| 재생 주소 요청의 `recommendationId`가 그 행사의 최신 결과가 아니면 `409 RECOMMENDATION_OUTDATED`이고 주소를 발급하지 않는다. 그 행사의 결과가 아닌 ID는 `404 RECOMMENDATION_NOT_FOUND`다 | §2.5 |
+| 재생 주소 요청의 `recommendationId`가 그 행사의 최신 결과가 아니면 `409 RECOMMENDATION_OUTDATED`이고 주소를 발급하지 않는다. 주소를 서명하는 동안 새 결과가 저장돼도 `409`이고 재생 기록이 없다. 그 행사의 결과가 아닌 ID는 `404 RECOMMENDATION_NOT_FOUND`다 | §2.5 |
 | Redis에 접속할 수 있을 때 같은 계정의 31번째 연속 재생 주소 요청은 `429 TOO_MANY_REQUESTS`와 2초 이하의 `Retry-After`다. 응답과 관계없이(`400`·`404`·`409`·`503` 포함) 1건으로 센다. Redis에 접속할 수 없어도 서버 메모리로 세어 발급을 계속하고, 서버별 한도는 §2.5의 계산을 따른다(서버가 30대 이하면 합이 전체 한도를 넘지 않는다) | §2.5, §5.3 |
 | 최신 추천 결과에 없는 곡이나 다시 보기에서 빠지는 곡의 재생 주소 요청은 `404 MUSIC_NOT_FOUND`다 | §2.5 |
-| `MUSIC_REVISED` 곡의 재생 주소는 현재 ACTIVE revision의 원본을 가리키고, 응답의 `availability`가 `MUSIC_REVISED`다. 목록을 받은 뒤 음원이 바뀐 곡도 재생 주소 응답에서 `MUSIC_REVISED`다 | §2.5 |
+| `MUSIC_REVISED` 곡의 재생 주소는 현재 ACTIVE revision의 원본을 가리키고, 응답의 `availability`가 `MUSIC_REVISED`다. 목록을 받은 뒤 음원이 바뀐 곡도 재생 주소 응답에서 `MUSIC_REVISED`다. 서명하는 동안 음원이 바뀌어도 새 음원의 주소와 `MUSIC_REVISED`다 | §2.5 |
 | 재생 스위치가 꺼진 서버에서는 재생 주소 요청이 경로 형식과 관계없이 `503 PLAYBACK_UNAVAILABLE`(`Retry-After` 없음)이고 재생 기록이 남지 않는다. 추천 생성 응답의 `isPlaybackEnabled`는 꺼진 서버에서 `false`, 켜진 서버에서 `true`다 | §2.0, §2.5 |
 | 재생 주소 요청의 `recommendationId`·`musicId`가 소문자 UUID 형식이 아니면 각각 `400 INVALID_RECOMMENDATION_ID`·`400 INVALID_MUSIC_ID`다. 여러 ID가 틀리면 `eventId` → `recommendationId` → `musicId` 순서로 첫 오류다 | §2.5 |
 | 판정을 마친 뒤 재생 기록을 쓰기 전에 요청자가 탈퇴하면 `403 ACCESS_DENIED`이고 기록도 주소도 없다. 회원이 탈퇴하면(계정 상태를 SQL로 바꿔도) 그 회원의 재생 기록이 지워지고 다른 회원의 기록은 남는다 | §2.5 |
