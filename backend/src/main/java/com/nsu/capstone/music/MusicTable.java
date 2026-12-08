@@ -201,6 +201,19 @@ class MusicTable {
                 .update();
     }
 
+    /** 그 revision의 원본 객체 키. 없는 revision이면 비어 있다. */
+    Optional<ObjectKey> findAudioKey(UUID musicId, long audioRevision) {
+        return jdbc.sql("""
+                        SELECT object_key FROM music_audio_revisions
+                        WHERE music_id = :musicId AND audio_revision = :audioRevision
+                        """)
+                .param("musicId", musicId)
+                .param("audioRevision", audioRevision)
+                .query(String.class)
+                .optional()
+                .map(ObjectKey::stored);
+    }
+
     /** 그 곡의 지금 등록증 객체 키 */
     Optional<ObjectKey> findCertificateKey(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
         return jdbc.sql("""

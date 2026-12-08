@@ -60,6 +60,37 @@ class ResultTable {
                 .singleRow();
     }
 
+    /** 그 행사의 결과인지. */
+    boolean exists(UUID resultId, UUID eventId) {
+        return jdbc.sql(
+                        "SELECT EXISTS (SELECT 1 FROM recommendation_results WHERE id = :resultId AND event_id = :eventId)")
+                .param("resultId", resultId)
+                .param("eventId", eventId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** 그 행사의 최신 결과. 만든 시각이 같으면 ID가 큰 쪽이다. */
+    Optional<UUID> latestId(UUID eventId) {
+        return jdbc.sql("""
+                        SELECT id FROM recommendation_results
+                        WHERE event_id = :eventId ORDER BY created_at DESC, id DESC LIMIT 1
+                        """).param("eventId", eventId).query(UUID.class).optional();
+    }
+
+    /** 그 결과에 담긴 곡과 저장할 때의 revision. */
+    Optional<MusicRevision> findItem(UUID resultId, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT audio_revision FROM recommendation_result_items
+                        WHERE result_id = :resultId AND music_id = :musicId
+                        """)
+                .param("resultId", resultId)
+                .param("musicId", musicId)
+                .query(Long.class)
+                .optional()
+                .map(audioRevision -> new MusicRevision(musicId, audioRevision));
+    }
+
     /** 그 행사에서 마지막으로 저장한 결과의 만든 시각. */
     Optional<Instant> latestCreatedAt(UUID eventId) {
         return jdbc.sql("""

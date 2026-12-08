@@ -19,7 +19,7 @@
 검색창 즉시 추천(이하 즉시 추천)은 행사를 등록하지 않고 음악 조건만 골라 추천 곡 목록을 받는 기능이다. 용어집의 추천 요청(등록된 행사 하나로 결과를 만드는 요청)이 아니다. 그래서 추천 요청에 딸린 결과 저장, 다시 보기, 생성 횟수(하루 5회), 생성 잠금을 쓰지 않는다.
 
 1. **엔진은 행사 기준 추천과 같은 것을 쓴다.** #321의 `recommendation.result` 패키지 안에 `Recommendations.search(MusicConditions, UUID)`를 더하고, 행사 경로의 private `rank()`(매핑 관문 → AI 검색)를 그대로 부른다. `AiMusicSearch`는 패키지 밖에 열지 않는다(#321 ADR §11 NSU-122 행의 답). 새 public 타입은 없다.
-2. **정할 것 7개**(SSOT `AI-MATCH-050`이 NSU-122에 맡긴 것)는 2절 표대로 정한다. EVENT_PARTNER만 쓰고, 계정·저작권 조건만 적용하고, 저장하지 않고, 재생은 NSU-87 때 정하고, 미검증 매핑은 `503`이다.
+2. **정할 것 7개**(SSOT `AI-MATCH-050`이 NSU-122에 맡긴 것)는 2절 표대로 정한다. EVENT_PARTNER만 쓰고, 계정·저작권 조건만 적용하고, 저장하지 않고, 재생은 NSU-219가 정하고(2026-12-07 NSU-87에서 나눔), 미검증 매핑은 `503`이다.
 3. **요청 제한은 세 겹이다.** 새 계정별 한도 `INSTANT_RECOMMENDATION`(연달아 10건, 그 뒤 30분마다 1건, Redis 장애 때 막음), 같은 계정 동시 1건(넘으면 `429`), 서버 전체 동시 4건(설정값, 넘으면 `503`)이다. 하루 상한 장치와 공개 기간 서비스 전체 사용량 상한은 두지 않는다(2026-12-03 11:51 사용자 결정).
 4. **응답 원소는 02 §2.1과 같다.** `eligibility.passedConditions`는 늘 `[ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED]`이고, `ELIGIBILITY` 이유 문장은 "계정·저작권 조건을 통과했습니다. 행사 일정·지역·예산 조건은 확인하지 않았습니다."다.
 5. **12-12 공개 조건은 실제 곡 카드가 나오는 것이다**(2026-12-03 11:35 사용자 결정). 추천 곡은 시연 서버에서 AI 생성 음원을 일반 업로드로 올려 채운다(같은 날 11:47 사용자 결정, 시연에만 허용). 필요한 선행 작업은 8절에 있다.
@@ -35,7 +35,7 @@ SSOT `AI-MATCH-050` v1.17은 "두 경로는 같은 검색 문구 생성과 AI �
 | 2 필수 조건 | **계정·저작권만.** 후보는 `MusicCatalog.activeCandidates()`(삭제되지 않음, ACTIVE revision, AI 추천 켜짐)에서 가져오고, 새 `EligibilityFilter.filterWithoutEvent(...)`가 계정·저작권을 판정한다(판정은 기존 `filterAccountAndCopyright`에 맡긴다). 아티스트 프로필이 없는 곡은 AI에 보내기 전에 뺀다(5.3). `passedConditions = [ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED]`. 일정·지역·예산·공연 형태는 받지도 평가하지도 않는다 | 일정·지역·예산·공연 형태를 선택 입력으로 받기: `EligibilityInput`에 null 경로가 없고 검증 규칙이 4개 는다. 그 조건이 필요하면 행사를 등록해 행사 기준 추천을 쓴다. `ELIGIBILITY` 이유 빼기(후보 1 원안): 02 §2.4 "`MUSIC_SIMILARITY`와 `ELIGIBILITY`는 항상 있다"와 어긋나 NSU-90 카드가 같은 규칙을 쓸 수 없다(Rationale 5) | recommendation_eligibility/00 152행("평가하지 않은 조건을 `passedConditions`나 '필수 조건 통과' 문구로 통과처럼 표시하지 않는다"), 02 §2.3·§2.4 |
 | 3 결과 저장 | **저장하지 않는다.** 다시 보기·이력·추천 ID가 없다. 응답에 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`가 없다. 목록은 화면이 들고 있는다 | 새 표 2개(후보 2): 첫 PR에 마이그레이션·직렬화·영구 `recommendationId` 계약이 들어가 12-12 전달이 위험하고, 탈퇴 뒤 검색 기록을 남길 근거가 없다(authentication/02 D8은 행사 기록의 근거다). V20 표 공유: `event_id`·지문 NOT NULL과 장르 CHECK를 풀어야 하고, 하루 5회 카운트와 다시 보기 쿼리가 두 생명주기를 섞는다(Rationale 2) | SSOT `AI-MATCH-050`(저장은 NSU-122가 정함), 02 §0.1 "다시 보기 범위: 그 행사의 가장 최근 추천 결과" |
 | 4 요청 제한 | **새 한도 `INSTANT_RECOMMENDATION`(`REJECT`): 연달아 10건, 그 뒤 30분마다 1건(어떤 1시간에도 12건, 어떤 24시간에도 58건 이하).** 그리고 같은 계정 동시 1건(`429`, `Retry-After: 1`), 서버 전체 동시 4건(설정값, `503 RECOMMENDATION_UNAVAILABLE`). 하루 상한 장치와 서비스 전체 사용량 상한은 두지 않는다(2026-12-03 11:51 사용자 결정, Rationale 3·4). 행사 기준 추천의 `RECOMMENDATION` 한도, NSU-88 잠금, 하루 5회와 공유하지 않는다 | `RECOMMENDATION` 공유: 검색이 행사 추천 기회를 먹는다. 하루 5회 합산: 셀 저장 행이 없다. NSU-88 잠금: 잠금의 이유(하루 횟수를 동시 요청에서 지키기, 02 §5.1)가 즉시 추천에는 없고 Redis 장치를 첫 PR에 끌어온다. 후보 1 원안(연달아 10건, 1분마다 1건): 계정당 하루 약 1,450건이다. Redis 달력 하루 N회·DB 사용 기록: Rationale 3 | user_request_limit/00 2번("새 한도는 속도나 장애 정책이 다를 때만 만든다")·26행(`REJECT`: 요청마다 외부 비용)·465행(NSU-122가 정함) |
-| 5 곡 재생 | **첫 판에는 재생이 없다.** 재생 방식(결과 소유권, 당시 `audioRevision` 확인, 시연 서버 재생 기록)은 NSU-87 때 이 ADR의 후속으로 정한다. 첫 계약에 재생 약속을 넣지 않는다 | `musicId` 단독 발급을 먼저 약속(후보 1): 사용자가 그 결과를 받았는지, 화면의 유사도가 어느 revision 기준인지 증명할 수 없고, 나중에 소유권 확인을 더하기 어렵다. `recommendationId`로 묶기(후보 2): 저장이 필요하다 | 02 §2.5, NSU-87 Backlog(12-12에는 어느 경로도 재생이 없다), Codex 심판 |
+| 5 곡 재생 | **첫 판에는 재생이 없다.** 재생 방식(결과 소유권, 당시 `audioRevision` 확인, 시연 서버 재생 기록)은 이 ADR의 후속으로 NSU-219가 정한다(2026-12-07 사용자 결정으로 NSU-87에서 나눔). 첫 계약에 재생 약속을 넣지 않는다 | `musicId` 단독 발급을 먼저 약속(후보 1): 사용자가 그 결과를 받았는지, 화면의 유사도가 어느 revision 기준인지 증명할 수 없고, 나중에 소유권 확인을 더하기 어렵다. `recommendationId`로 묶기(후보 2): 저장이 필요하다 | 02 §2.5, NSU-87 Backlog(12-12에는 어느 경로도 재생이 없다), Codex 심판 |
 | 6 필수 항목 | **`MusicConditions` 규칙 그대로.** 다섯 필드 모두 선택이고, 하나 이상 골라야 한다. `eventType`의 `OTHER`만 고르면 고르지 않은 것이다. 장르 0~3개, 중복 불가. 빈 문자열·목록 밖 코드·`null` 원소는 `400 VALIDATION_ERROR`이고 한도 1회를 쓴다. 요청 DTO는 문자열로 받고 `MusicChoice`로 바꾼다(`@Valid`·enum 필드 없음) | `eventType` 필수: 행사 없는 검색에서 행사 종류를 강요한다. 장르 1개 이상 필수: 분위기만으로 찾는 흐름을 막는다. 두 필수 규칙은 행사 내용 불변식(`EventContent`) 때문이고 검색에는 없다. enum 필드 DTO: 잘못된 코드가 세지 않는 `ProblemDetail` `400`이 된다(user_request_limit/00 3번) | recommendation_search_input/00 결정 2(25행)·237행, `MusicConditions.java:17-32`, `MusicChoice` |
 | 7 미검증 매핑 | **`503 RECOMMENDATION_UNAVAILABLE`이고 AI를 부르지 않는다.** 행사 경로와 같은 `rank()`에서 판정하므로, 추천할 곡이 0이면 그보다 먼저 `200 []`이다. NSU-159가 판정에 검증 범위(축마다 AI가 검증한 선택지 코드 목록)를 더하면, 고른 코드 중 하나라도 범위 밖일 때도 같다(2026-12-03 사용자 결정, 8.2) | `200 []`: 검색 실패를 0건으로 감춘다(010, 02 §5 "빈 목록은 조건에 맞는 곡이 없을 때만 쓴다"). 새 code: 화면이 할 일이 `503`과 같고 `ErrorCode`(공유 파일)를 고친다 | SSOT `AI-MATCH-050` v1.20 초안, recommendation_generation/00 Rationale 1, 02 §5 |
 
@@ -324,7 +324,7 @@ public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates);
 | NSU-159 | 판정을 매핑 관문 안쪽(`Keyphrase.mappingVerified()`) 한 곳에 둔다. 경로별 스위치를 만들지 않는다. 지금 `Keyphrase`는 문장과 버전만 가지므로, 범위 판정은 선택 코드를 가진 `Keyphrase.of(conditions)`에서 하고 결과를 `Keyphrase`에 담는다(문장에서 코드를 되살리지 않는다). 실제 `MappingGate`로 같은 버전의 범위 안 조합과, 범위 밖 코드가 하나 섞인 조합을 테스트한다(설계 리뷰 1회차) | 요구대로다. 매핑 버전에 검증 범위(축마다 검증된 코드 목록)를 더해 `KeyphraseVocabulary`에 둔다(2026-12-03 사용자 결정, AI 담당 확인 전). NSU-122 코드 변경 0줄. 범위 값은 12-08 AI 담당 답 뒤 |
 | NSU-88 | 잠금, 하루 5회, `409 RECOMMENDATION_IN_PROGRESS`는 행사 생성에만 건다. 잠금 키에 범위(Scope)를 둔다. 공개 배포 전에 머지된다(8.2) | 받아들임. 설계 초안 ADR recommendation_generation/02의 키는 `recommendation-lock:EVENT_GENERATION:<userId>` |
 | NSU-158 | 허용 목록 밖 계정의 허용 경로에 `POST /api/v1/instant-recommendations` | 요청함(Slack, Linear 댓글) |
-| NSU-87 | 즉시 추천의 재생 방식을 이 ADR의 후속으로 정한다(결과 소유권, 당시 `audioRevision` 확인, 시연 서버 재생 기록) | Backlog |
+| NSU-219 | 즉시 추천의 재생 방식을 이 ADR의 후속으로 정한다(결과 소유권, 당시 `audioRevision` 확인, 시연 서버 재생 기록). 2026-12-07 NSU-87에서 나눴고, 재생 스위치·`AudioUrls`·재생 기록 표는 [ADR 03](./03_event_recommendation_playback.md)을 쓴다 | Backlog |
 | NSU-126 | 계약 초안대로 화면을 만든다. 확정본은 설계 리뷰 뒤 같은 스레드에 알린다 | #dev 스레드에 초안 공유함 |
 | NSU-90 | 카드 컴포넌트가 `recommendationId`·`isEventChanged` 없이도 그려진다 | 알릴 예정 |
 
@@ -335,7 +335,7 @@ public List<EligibleMusic> filterWithoutEvent(List<MusicCandidate> candidates);
 | PR | 범위 | 시점 |
 |---|---|---|
 | PR-1(이 브랜치) | 5절 전부, 02 §8 검색창 즉시 추천, Consequences의 문서 | #321 머지 뒤, 12-12 전 |
-| PR-2 재생 | 즉시 추천 결과의 재생 주소, identity_verification/00 허용 경로 | NSU-87과 함께 |
+| PR-2 재생 | 즉시 추천 결과의 재생 주소, identity_verification/00 허용 경로 | NSU-219와 함께 |
 | PR-3 서버 여러 대 | 같은 계정 1건을 NSU-88 잠금의 범위 키로, 서버 전체 상한 나누기 | 서버를 늘릴 때 |
 
 PR-1의 테스트할 동작이다. 동작 하나에 테스트 하나를 쓴다. 단위 테스트를 먼저 쓰고, DB·Redis·동시성은 Testcontainers 통합 테스트로 확인한다. AI 서버는 #321 테스트의 가짜 서버를 쓴다. 매핑 관문은 #321 테스트처럼 `@MockitoSpyBean MappingGate`로 열거나 닫는다(`Keyphrase`는 final이고 판정이 상수다).
@@ -610,7 +610,7 @@ PR-1의 테스트할 동작이다. 동작 하나에 테스트 하나를 쓴다. 
 - 후보 2의 새 표 2개, 하루 20회 저장 카운트, `recommendationId`: 첫 PR에 마이그레이션·직렬화·영구 계약이 들어가 12-12 전달이 위험하다. 탈퇴 뒤 검색 기록을 남길 근거가 없다(Rationale 2).
 - 후보 2의 `MusicRanker`·`ShownItems` 추출: 공개 표면과 개념만 늘린다. `rank()` 공유로 충분하다.
 - 후보 1의 `GET`: Rationale 1.
-- 후보 1의 재생 선약속(`musicId`만으로 재생 주소 발급): 사용자가 그 결과를 받았는지, 유사도가 어느 revision 기준인지 증명할 수 없다. 재생은 NSU-87 때 정한다(2절 5번).
+- 후보 1의 재생 선약속(`musicId`만으로 재생 주소 발급): 사용자가 그 결과를 받았는지, 유사도가 어느 revision 기준인지 증명할 수 없다. 재생은 NSU-219가 정한다(2절 5번. 2026-12-07 NSU-87에서 나눔).
 
 grill에서 바꾼 것:
 
@@ -651,7 +651,7 @@ grill에서 바꾼 것:
 | 뺀 것 | 이유 |
 |---|---|
 | 결과 저장, 다시 보기, 이력, `recommendationId` | Rationale 2 |
-| 재생 주소 | NSU-87 때 이 ADR의 후속으로 정한다 |
+| 재생 주소 | NSU-219가 이 ADR의 후속으로 정한다(2026-12-07 NSU-87에서 넘김) |
 | 일정·지역·예산·공연 형태 선택 입력 | 그 조건이 필요하면 행사를 등록해 행사 기준 추천을 쓴다 |
 | 하루 상한 장치, 서비스 전체 사용량 상한 | 사용자 결정(Rationale 3·4) |
 | 서버 여러 대용 잠금 | 시연 서버는 1대다. PR-3 |

@@ -287,6 +287,40 @@ class MusicConfigTest {
                         .hasMessageContaining("music.rights-warranty.version"));
     }
 
+    /** S2: 서명 기간은 1분 이상 10분 이하다(SSOT STORAGE-103, ADR recommendation_generation/03 D4). */
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "PT59S", "PT10M1S"})
+    void 주소의_서명_기간이_1분보다_짧거나_10분보다_길면_뜨지_않는다(String ttl) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.playback.url-ttl=" + ttl)
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.playback.url-ttl"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT1M", "PT10M"})
+    void 주소의_서명_기간이_1분과_10분이면_뜬다(String ttl) throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.playback.url-ttl=" + ttl)
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    /** S1: 저장소가 꺼져 있으면 서명할 원본이 없다(ADR recommendation_generation/03 D2). */
+    @Test
+    void 재생을_켜고_저장소를_끄면_두_속성_이름을_알리며_뜨지_않는다() throws Exception {
+        releaseRunner()
+                .withPropertyValues("music.playback.enabled=true")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.playback.enabled")
+                        .hasMessageContaining("music.storage.enabled"));
+    }
+
     @Test
     void 저장소를_끄면_작은_풀에서도_뜬다() {
         moduleRunner(1).run(context -> assertThat(context).hasNotFailed());

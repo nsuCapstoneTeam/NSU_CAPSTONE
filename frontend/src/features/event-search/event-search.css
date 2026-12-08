@@ -550,3 +550,34 @@
     transform: none;
   }
 }
+
+/* ---------- 주소로 연 행사 상세 (NSU-197) ---------- */
+.es-detail-head .es-detail-note {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.es-detail-error .panel {
+  max-width: 560px;
+}
+.es-detail-error h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+.es-detail-error p {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 14px;
+}/* 현장 정보: 값이 길 수 있어 한 줄에 하나씩 */
+.es-facts.es-site {
+  grid-template-columns: 1fr;
+}
+.es-facts.es-site dd {
+  word-break: keep-all;
+  /* 띄어쓰기 없는 긴 값(장비 이름 등)은 넘칠 때만 줄을 바꿈 (CodeRabbit 리뷰) */
+  overflow-wrap: anywhere;
+}

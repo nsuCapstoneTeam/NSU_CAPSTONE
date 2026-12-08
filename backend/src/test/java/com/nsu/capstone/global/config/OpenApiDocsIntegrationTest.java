@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.TestcontainersConfiguration;
 import com.nsu.capstone.artist.schedule.ArtistScheduleStatus;
+import com.nsu.capstone.board.application.BoardCategory;
+import com.nsu.capstone.board.presentation.dto.BoardPostRequest;
 import com.nsu.capstone.event.application.EventPeriod;
 import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.domain.EventType;
@@ -17,6 +19,7 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.Tempo;
 import com.nsu.capstone.event.domain.Vocal;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -217,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(42);
+        assertThat(otherApis).hasSize(45);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -280,8 +283,13 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
         }
-        if (path.endsWith("/recommendations") || path.equals("/api/v1/instant-recommendations")) {
+        if (path.endsWith("/recommendations")
+                || path.contains("/recommendations/")
+                || path.equals("/api/v1/instant-recommendations")) {
             return "추천";
+        }
+        if (path.startsWith("/api/v1/board-posts")) {
+            return "게시판";
         }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
@@ -325,11 +333,14 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
         post   | /api/v1/instant-recommendations | 200 | InstantRecommendationResponse
         get    | /api/v1/me/music | 200 | MusicListView
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 200 | AudioUrlResponse
         post   | /api/v1/me/music | 201 | MusicView
         put    | /api/v1/me/music/{musicId}/copyright-registration | 200 | MusicView
         get    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
         put    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
         delete | /api/v1/me/ai-recommendation           | 204 | ''
+        post   | /api/v1/board-posts                    | 201 | BoardPostResponse
+        delete | /api/v1/board-posts/{postId}           | 204 | ''
         """)
     @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
@@ -406,6 +417,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/comments/{commentId}
         delete | /api/v1/comments/{commentId}
         post   | /api/v1/events/{eventId}/recommendations
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
         post   | /api/v1/instant-recommendations
         get    | /api/v1/me/music
         post   | /api/v1/me/music
@@ -413,6 +425,8 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/ai-recommendation
         put    | /api/v1/me/ai-recommendation
         delete | /api/v1/me/ai-recommendation
+        post   | /api/v1/board-posts
+        delete | /api/v1/board-posts/{postId}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -421,6 +435,10 @@ class OpenApiDocsIntegrationTest {
         assertThat(unauthorized.path("description").asString("")).contains("AUTHENTICATION_REQUIRED");
         assertThat(schemaName(unauthorized)).isEqualTo("ErrorResponse");
     }
+
+    /** {@code ErrorResponse}에 필드를 더한 본문을 쓰는 응답. 키는 "method path status"다. */
+    private static final Map<String, String> OWN_ERROR_BODIES =
+            Map.of("post /api/v1/board-posts 422", "BoardPostKeyReusedResponse");
 
     /** 기대 오류는 "상태=설명에 들어갈 낱말,…;상태=…" 형식이다. 03 행사 API §9의 표와 검사 순서를 옮겼다. */
     @ParameterizedTest(name = "{0} {1}")
@@ -456,6 +474,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         delete | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID;403=ACCESS_DENIED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,RECOMMENDATION_IN_PROGRESS;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 400=INVALID_EVENT_ID,INVALID_RECOMMENDATION_ID,INVALID_MUSIC_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND,RECOMMENDATION_NOT_FOUND,MUSIC_NOT_FOUND;409=RECOMMENDATION_OUTDATED;429=TOO_MANY_REQUESTS;503=PLAYBACK_UNAVAILABLE
         post   | /api/v1/instant-recommendations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;415=ProblemDetail;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
         get    | /api/v1/me/music | 403=ACCESS_DENIED
         post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED,MUSIC_AUDIO_REJECTED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
@@ -463,6 +482,8 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED
         put    | /api/v1/me/ai-recommendation          | 400=VALIDATION_ERROR,REQUIRED_TERMS_NOT_AGREED,ProblemDetail;403=ACCESS_DENIED;409=AI_RECOMMENDATION_STATE_CHANGED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
         delete | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
+        post   | /api/v1/board-posts                   | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
+        delete | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
         """)
     @DisplayName(
             "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4, 13 §4)대로 적는다")
@@ -488,6 +509,7 @@ class OpenApiDocsIntegrationTest {
             assertThat(response.path("description").asString("")).as(status).contains(words);
             // 설명에 낱말이 ProblemDetail뿐인 상태는 code 있는 오류가 없다
             String body = words.equals(List.of("ProblemDetail")) ? "ProblemDetail" : "ErrorResponse";
+            body = OWN_ERROR_BODIES.getOrDefault(method + " " + path + " " + status, body);
             assertThat(schemaName(response)).as(status).isEqualTo(body);
         });
     }
@@ -565,6 +587,42 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(key.path("in").asString("")).isEqualTo("header");
         assertThat(key.path("required").asBoolean(false)).isTrue();
+    }
+
+    @Test
+    @DisplayName("게시글 작성의 Idempotency-Key 헤더, 본문 세 필드, category 허용 값을 적는다(14 §3·§5)")
+    void documentsBoardPostRequest() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode key = parameter(operation("post", "/api/v1/board-posts"), "Idempotency-Key");
+        JsonNode request = docs.path("components").path("schemas").path("BoardPostRequest");
+        Set<String> required = new TreeSet<>();
+        request.path("required").forEach(field -> required.add(field.asString()));
+
+        assertThat(key.path("required").asBoolean(false)).isTrue();
+        assertThat(required).containsExactlyInAnyOrder("category", "title", "body");
+        assertThat(enumValues(docs, request.path("properties").path("category")))
+                .isEqualTo(names(BoardCategory.class));
+        // 문서 출력은 값을 문자열로 나열해도 같다. 그래서 enum을 가리키는지는 어노테이션으로 본다(00 §10.1)
+        Schema category = BoardPostRequest.class.getDeclaredField("category").getAnnotation(Schema.class);
+        assertThat(category.allowableValues()).isEmpty();
+        assertThat(category.implementation()).isEqualTo(BoardCategory.class);
+    }
+
+    @Test
+    @DisplayName("게시글 422 본문에는 postId가 있다(14 §7.2)")
+    void documentsPostIdOfBoardPostKeyReused() throws Exception {
+        assertThat(schema("BoardPostKeyReusedResponse").path("properties").propertyNames())
+                .containsExactlyInAnyOrder("code", "message", "postId");
+    }
+
+    @Test
+    @DisplayName("게시글 작성자 스키마는 댓글의 Author와 섞이지 않고, name만 null일 수 있다(14 §4)")
+    void documentsBoardPostAuthorSeparately() throws Exception {
+        JsonNode properties = schema("BoardPostAuthor").path("properties");
+
+        assertThat(properties.propertyNames()).containsExactlyInAnyOrder("role", "name");
+        assertThat(types(properties.path("name"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(types(properties.path("role"))).isNotEmpty().doesNotContain("null");
     }
 
     @Test
@@ -958,7 +1016,10 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/event-partner-profile
         delete | /api/v1/me/external-accounts/{externalAccountId}
         post   | /api/v1/events/{eventId}/recommendations
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
         post   | /api/v1/instant-recommendations
+        post   | /api/v1/board-posts
+        delete | /api/v1/board-posts/{postId}
         """)
     @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
     void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {
@@ -966,6 +1027,21 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(type(tooManyRequests.path("headers").path("Retry-After").path("schema")))
                 .isEqualTo("integer");
+    }
+
+    @Test
+    @DisplayName("행사 추천 응답의 isPlaybackEnabled는 boolean이고 즉시 추천 응답에는 없다(02 §2.0)")
+    void documentsPlaybackFlagOfEventRecommendations() throws Exception {
+        JsonNode schemas = apiDocs().path("components").path("schemas");
+
+        assertThat(type(schemas.path("RecommendationResponse")
+                        .path("properties")
+                        .path("isPlaybackEnabled")))
+                .isEqualTo("boolean");
+        assertThat(schemas.path("InstantRecommendationResponse")
+                        .path("properties")
+                        .has("isPlaybackEnabled"))
+                .isFalse();
     }
 
     @Test

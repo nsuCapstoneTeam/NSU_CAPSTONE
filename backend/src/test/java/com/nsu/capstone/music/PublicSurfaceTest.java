@@ -13,11 +13,11 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
-/** 다른 모듈이 import할 수 있는 타입은 권리 근거 하나다. 나머지는 package-private라 import하면 컴파일이 실패한다. */
+/** 다른 모듈이 import할 수 있는 타입은 권리 근거와 재생 주소(AudioUrls)다. 나머지는 package-private라 import하면 컴파일이 실패한다. */
 class PublicSurfaceTest {
 
     @Test
-    void 곡_모듈의_public_최상위_타입은_domain_RightsBasis뿐이다() throws IOException, URISyntaxException, ClassNotFoundException {
+    void 곡_모듈의_public_최상위_타입은_권리_근거와_재생_주소뿐이다() throws IOException, URISyntaxException, ClassNotFoundException {
         Path classes = Path.of(RightsBasis.class
                 .getProtectionDomain()
                 .getCodeSource()
@@ -42,6 +42,6 @@ class PublicSurfaceTest {
             }
         }
 
-        assertThat(publicTypes).containsExactly("domain.RightsBasis");
+        assertThat(publicTypes).containsExactlyInAnyOrder("domain.RightsBasis", "AudioUrls", "SignedAudioUrl");
     }
 }

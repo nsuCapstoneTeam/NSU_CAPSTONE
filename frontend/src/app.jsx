@@ -4,7 +4,7 @@ import brandMarkDark from './assets/clap-sound-mark-dark.svg';
 import teamLogo from './assets/hallaemallae-logo.png';
 import { INITIAL_PROFILE, INITIAL_POSTS } from './data/demo-data.js';
 import useStoredState from './hooks/use-stored-state.js';
-import { pageOf, pathOf, titleOf } from './routes.js';
+import { eventDetailPath, eventIdOf, navPageOf, pageOf, pathOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
 // 모바일 본인확인 창에서 돌아온 주소를 첫 화면을 정하기 전에 /mypage로 바꿈 (NSU-149)
 import './features/identity-verification/identity-return.js';
@@ -49,6 +49,7 @@ const LOGIN_FLOW_PAGES = [
 // 코드를 받지 못했을 때 [다시 시도]로 돌아올 수 없음
 const Matching = lazy(() => import('./features/matching/matching-page.jsx'));
 const EventSearch = lazy(() => import('./features/event-search/event-search-page.jsx'));
+const EventDetailPage = lazy(() => import('./features/event-search/event-detail-page.jsx'));
 const Board = lazy(() => import('./features/board/board-page.jsx'));
 const MyPage = lazy(() => import('./features/my-page/my-page.jsx'));
 const ArtistLogin = lazy(() => import('./features/auth/components/artist-login.jsx'));
@@ -72,6 +73,8 @@ export default function App() {
   // 현재 화면 이름 (라우터 라이브러리 대신 상태로 전환)
   // 처음에는 주소로 정함 (/events로 열면 행사 찾기). 이후에는 navigate()가 화면과 주소를 함께 바꿈 (NSU-119)
   const [page, setPage] = useState(() => pageOf(window.location.pathname, { onLoad: true }));
+  // 주소로 연 행사 상세의 행사 ID (NSU-197). 주소 /events/{eventId}에서 읽음
+  const [eventId, setEventId] = useState(() => eventIdOf(window.location.pathname));
   // 브라우저에 저장되는 상태들. 세 번째 값은 저장 실패 여부
   const [theme, setTheme, themeError] = useStoredState(
     'hallaemallae-theme',
@@ -173,7 +176,8 @@ export default function App() {
   // 화면만 바꾸고 로그인 상태는 건드리지 않음 (가입을 마치면 그때 예전 로그인이 끝남: profileAfterSignUp)
   function navigate(next, { replace = false } = {}) {
     showPage(next);
-    const path = pathOf(next);
+    // 행사 상세는 주소에 행사 ID가 들어감 (로그인을 마치고 돌아올 때도 같은 행사)
+    const path = next === 'event-detail' && eventId ? eventDetailPath(eventId) : pathOf(next);
     // 같은 화면을 다시 누르면 기록을 늘리지 않음
     if (replace || window.location.pathname === path) window.history.replaceState({ page: next }, '', path);
     else window.history.pushState({ page: next }, '', path);
@@ -182,13 +186,18 @@ export default function App() {
   // 기록을 따라 움직이는 것뿐이라 로그아웃 같은 부수 효과는 없음 (가입 화면으로 돌아가도 로그인 유지)
   const onHistoryMove = useEffectEvent(() => {
     const next = pageOf(window.location.pathname);
+    // 행사 상세끼리 오가면 화면 이름은 같아도 행사가 바뀜. 행사 ID가 실제로 바뀔 때만 화면을 새로 보임
+    const nextEventId = next === 'event-detail' ? eventIdOf(window.location.pathname) : null;
+    const eventChanged = next === 'event-detail' && page === 'event-detail' && nextEventId !== eventId;
+    if (nextEventId) setEventId(nextEventId);
     // 같은 화면 안의 이동(본문 바로가기 링크 #main-content 등)은 무시
-    if (next !== page) showPage(next);
+    if (next !== page || eventChanged) showPage(next);
   });
   useEffect(() => {
     // 처음 연 주소를 정리 (모르는 주소·가입 완료는 홈 주소로)
     const first = pageOf(window.location.pathname, { onLoad: true });
-    window.history.replaceState({ page: first }, '', pathOf(first) + window.location.hash);
+    const firstPath = first === 'event-detail' ? eventDetailPath(eventIdOf(window.location.pathname)) : pathOf(first);
+    window.history.replaceState({ page: first }, '', firstPath + window.location.hash);
     // 화면이 바뀔 때 직접 맨 위로 올리므로, 브라우저가 예전 스크롤 위치로 옮기지 않게 함
     window.history.scrollRestoration = 'manual';
     window.addEventListener('popstate', onHistoryMove);
@@ -299,7 +308,7 @@ export default function App() {
               {/* 주 메뉴 + 스포트라이트 (NSU-181). 비로그인 상태로 마이페이지를 누르면 로그인 안내로 이동 */}
               <MainNav
                 items={NAV_ITEMS}
-                current={page}
+                current={navPageOf(page)}
                 onSelect={(key) => {
                   if (key === 'mypage' && !session) {
                     navigate('auth-required');
@@ -331,7 +340,14 @@ export default function App() {
                     <button className="text-button header-logout" onClick={logout}>로그아웃</button>
                   </div>
                 ) : (
-                  <button className="primary small" onClick={() => navigate('artist-login')}>
+                  <button
+                    className="primary small"
+                    onClick={() => {
+                      navigate('artist-login');
+                      // 주소로 연 행사 상세에서 로그인하면 그 행사로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
+                      if (page === 'event-detail') setReturnTo('event-detail');
+                    }}
+                  >
                     로그인
                   </button>
                 )}
@@ -499,6 +515,29 @@ export default function App() {
             )}{' '}
             {/* 행사 찾기 (NSU-116): 공개 행사를 지역별로 보기. 지금은 누구나 볼 수 있음 (로그인 필요 여부는 팀 확정 필요) */}
             {page === 'events' && <EventSearch notify={setNotice} />}{' '}
+            {/* 주소로 연 행사 상세 (NSU-197): 행사 API가 로그인을 요구함 (행사 API §4) */}
+            {page === 'event-detail' && session && (
+              <EventDetailPage
+                key={eventId}
+                eventId={eventId}
+                notify={setNotice}
+                onBack={() => navigate('events')}
+                onLogin={() => {
+                  navigate('artist-login');
+                  setReturnTo('event-detail');
+                }}
+              />
+            )}{' '}
+            {page === 'event-detail' && !session && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('event-detail');
+                }}
+                title="로그인하면 행사를 볼 수 있어요."
+                description="행사 상세는 로그인한 회원만 볼 수 있어요. 로그인하면 이 행사로 돌아와요."
+              />
+            )}{' '}
             {/* 개인정보 처리방침 (NSU-212): 로그인 없이 누구나 봄 */}
             {page === 'privacy' && <PrivacyPage />}{' '}
             {page === 'board' && (
