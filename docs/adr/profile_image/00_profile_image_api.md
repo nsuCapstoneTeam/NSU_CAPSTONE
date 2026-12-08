@@ -877,7 +877,7 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 | # | 할 일 |
 |---|---|
 | 1 | 마이그레이션 번호를 `main`의 가장 큰 번호 다음으로 바꾼다(지금 V24 임시. #367·#370도 V24) |
-| 2 | 계약 번호 15를 다시 확인한다(#367이 14를 씀) |
+| 2 | 계약 번호를 16으로 바꾼다. #386(NSU-191)이 `15_event_search.md`를 쓰고 먼저 머지된다(2026-12-08 지휘 확인). ADR·05 계약·`ErrorCode` 주석("API 15 §4")·PR 본문의 참조를 함께 바꾼다 |
 | 3 | `ErrorCode`에 4개를 한 커밋으로 더한다(강석윤 님 파일, PR 특이사항) |
 | 4 | `OpenApiDocsIntegrationTest`의 개수를 병합 기준 + 2로, `profileImageUrl` 스키마를 `nullable` 문자열로 확인한다 |
 | 5 | `lombok-style-files.txt`에 새 `src/main` 파일을 더한다 |
