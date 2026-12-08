@@ -48,6 +48,15 @@ class ProfileImageSignerTest {
         assertThat(sign(signer, Duration.ZERO)).isNotEqualTo(sign(signer, Duration.ZERO));
     }
 
+    @Test
+    void 주소를_담는_값들의_문자열_표현에는_주소가_없다() {
+        ProfileImageUrl url = new ProfileImageUrl("https://storage.example/key?X-Amz-Signature=secretvalue");
+
+        assertThat(url.toString()).doesNotContain("secretvalue");
+        assertThat(new ProfileImageResponse(url).toString()).doesNotContain("secretvalue");
+        assertThat(new SignedUrl(url.value(), start).toString()).doesNotContain("secretvalue");
+    }
+
     private ProfileImageUrl sign(ProfileImageSigner signer, Duration afterStart) {
         clock.set(start.plus(afterStart));
         return signer.sign("private/profile-images/00000000-0000-4000-8000-000000000000")

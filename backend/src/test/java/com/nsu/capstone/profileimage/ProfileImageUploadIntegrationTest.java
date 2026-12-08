@@ -336,6 +336,17 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
     }
 
     @Test
+    void 서명_주소는_로그에_남지_않는다(CapturedOutput output) throws Exception {
+        String url = objectMapper
+                .readTree(upload(artist, photo(64, 64)).getBody())
+                .get("profileImageUrl")
+                .asString();
+
+        assertThat(url).contains("X-Amz-Signature=");
+        assertThat(output.getAll()).doesNotContain("X-Amz-Signature");
+    }
+
+    @Test
     void 파일이_10MiB를_넘으면_413이다() {
         ResponseEntity<String> response = upload(artist, new byte[10 * 1024 * 1024 + 1]);
 
