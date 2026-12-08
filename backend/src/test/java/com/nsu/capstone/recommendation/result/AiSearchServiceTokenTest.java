@@ -133,7 +133,8 @@ class AiSearchServiceTokenTest {
             proxy.respond(401, "{}");
             ai.respond(401, "{}");
             ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress(
-                    InetAddress.getLoopbackAddress(), URI.create(proxy.baseUrl()).getPort())));
+                    InetAddress.getLoopbackAddress(),
+                    URI.create(proxy.baseUrl()).getPort())));
 
             search(HEX_TOKEN);
 
