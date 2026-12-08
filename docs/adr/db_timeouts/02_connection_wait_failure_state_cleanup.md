@@ -49,7 +49,7 @@
      3. 그래도 실패하면 예외를 던지지 않고 점유를 lease 만료(10분)에 맡긴다. `attempts`는 그대로이고, warn 로그 `result=RELEASE_PENDING`을 남긴다. `process()`의 catch가 `BACKOFF`로 세는 길로 가지 않는다.
      4. 연결 대기 판별은 위 helper와 같은 판별을 쓴다. 연결 대기가 아닌 해제 실패는 지금처럼 예외로 올라가 `process()`의 catch가 `BACKOFF`를 시도한다.
      5. 쉬는 중에 서버가 작업 스레드를 끊으면 지금처럼 `INTERRUPTED`로 끝나고 점유는 lease 만료에 맡긴다.
-     6. `BACKOFF`로 정한 쓰기(`backOff`)가 연결 대기로 실패해도 같은 방식으로 `backOff`를 다시 시도한다. 횟수 없는 해제로 바꾸지 않는다. 그래야 AI가 준 `Retry-After`와 backoff 간격을 지킨다. `backOff` 문장도 `lease_token`이 같을 때만 행을 바꾸고 점유를 비우므로, 다시 불러도 횟수가 두 번 늘지 않는다. (2026-12-09 review-pass 확인 리뷰 참고 반영)
+     6. `BACKOFF`로 정한 쓰기(`backOff`)가 연결 대기로 실패해도 같은 방식으로 `backOff`를 다시 시도한다. 횟수 없는 해제로 바꾸지 않는다. 그래야 AI가 준 `Retry-After`와 backoff 간격을 지킨다. `backOff` 문장도 `lease_token`이 같을 때만 행을 바꾸고 점유를 비우므로, 다시 불러도 횟수가 두 번 늘지 않는다. 상한을 넘으면 해제와 같이 lease 만료에 맡기고 `result=RELEASE_PENDING intended=DEFERRED`를 남긴다(쓰지 못했으므로 횟수로 보지 않는다). 해제의 포기는 `intended=RELEASED`다. (2026-12-09 review-pass 확인 리뷰 참고 반영)
 
 4. **응답 코드와 오류 표, 요청·응답 형식은 바뀌지 않는다.**
    - Breaking change가 없다. 프런트 변경도 없다.
