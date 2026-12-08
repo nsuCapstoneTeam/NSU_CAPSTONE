@@ -45,6 +45,8 @@ abstract class ProfileImageStorageIntegrationTestBase extends ProfileImageIntegr
         registry.add("profile-image.storage.bucket", () -> BUCKET);
         registry.add("profile-image.storage.region", LOCALSTACK::getRegion);
         registry.add("profile-image.storage.endpoint", () -> LOCALSTACK.getEndpoint().toString());
+        // 정리 작업은 테스트가 직접 부른다. 예약 실행이 대기열을 중간에 바꾸지 않게 한다
+        registry.add("profile-image.sweep-interval", () -> "PT1H");
     }
 
     @AfterEach

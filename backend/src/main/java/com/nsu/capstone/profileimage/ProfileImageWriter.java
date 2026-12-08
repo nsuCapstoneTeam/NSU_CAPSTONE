@@ -134,7 +134,7 @@ class ProfileImageWriter {
     private void deleteNow(String objectKey) {
         try {
             if (store.deleteAll(List.of(objectKey)).contains(objectKey)) {
-                table.markDeleted(objectKey, properties.intentGrace());
+                table.markDeleted(List.of(objectKey), properties.intentGrace());
             }
         } catch (RuntimeException e) {
             log.warn("프로필 이미지 객체를 바로 지우지 못해 정리 작업에 맡긴다: {}", objectKey, e);

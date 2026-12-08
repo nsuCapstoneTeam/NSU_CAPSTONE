@@ -1,6 +1,8 @@
 package com.nsu.capstone.profileimage;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -72,11 +74,47 @@ class ProfileImageTable {
     }
 
     /** 객체를 지웠다고 적는다. 늦게 도착한 업로드가 되살렸을 수 있어 유예 시간 뒤에 한 번 더 지운다. */
-    void markDeleted(String objectKey, Duration grace) {
+    void markDeleted(Collection<String> objectKeys, Duration grace) {
+        if (objectKeys.isEmpty()) {
+            return;
+        }
         jdbc.sql("UPDATE profile_image_deletions SET deleted_at = now(),"
-                        + " due_at = now() + make_interval(secs => :graceSeconds) WHERE object_key = :objectKey")
+                        + " due_at = now() + make_interval(secs => :graceSeconds) WHERE object_key IN (:objectKeys)")
                 .param("graceSeconds", grace.toSeconds())
-                .param("objectKey", objectKey)
+                .param("objectKeys", objectKeys)
+                .update();
+    }
+
+    /**
+     * 때가 된 행을 1,000개까지 빌린다. 빌리면서 다음 시각을 1·2·4…분(최대 1시간) 뒤로 미뤄, 지우지 못해도 다시 시도한다.
+     * 다른 서버가 빌리는 중인 행은 건너뛴다.
+     */
+    List<ClaimedDeletion> claimDue() {
+        // MATERIALIZED: 잠그는 부질의가 다시 실행되면 상한보다 많이 빌릴 수 있다
+        return jdbc.sql("""
+                        WITH due AS MATERIALIZED (
+                            SELECT object_key FROM profile_image_deletions
+                            WHERE due_at <= now()
+                            ORDER BY due_at
+                            LIMIT 1000
+                            FOR UPDATE SKIP LOCKED)
+                        UPDATE profile_image_deletions q
+                        SET attempts = q.attempts + 1,
+                            due_at = now() + least(INTERVAL '1 minute' * power(2, least(q.attempts, 6)), INTERVAL '1 hour')
+                        FROM due
+                        WHERE q.object_key = due.object_key
+                        RETURNING q.object_key, q.deleted_at IS NOT NULL AS deleted_before, q.attempts""")
+                .query((row, index) -> new ClaimedDeletion(
+                        row.getString("object_key"), row.getBoolean("deleted_before"), row.getInt("attempts")))
+                .list();
+    }
+
+    void forget(Collection<String> objectKeys) {
+        if (objectKeys.isEmpty()) {
+            return;
+        }
+        jdbc.sql("DELETE FROM profile_image_deletions WHERE object_key IN (:objectKeys)")
+                .param("objectKeys", objectKeys)
                 .update();
     }
 
