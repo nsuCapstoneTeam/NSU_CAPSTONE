@@ -560,7 +560,7 @@ CREATE TABLE recommendation_result_items (
 |---|---|---|---|
 | NSU-88 생성 잠금 | `Recommendations.generate`: snapshot 다음, `quota.check` 전 | 사용자 잠금(잡지 못하면 `409 RECOMMENDATION_IN_PROGRESS`, Redis 불가 `503 RECOMMENDATION_UNAVAILABLE`), 커밋 뒤 잠금 해제, `ErrorCode.RECOMMENDATION_IN_PROGRESS`. 잠금 TTL은 AI 전체 timeout + 저장 + 응답 조립보다 길게 둔다(02 §5.1) | `quota`(횟수 검사·재확인), 두 인덱스(§9.1), 커밋 뒤 조립 순서 |
 | NSU-86 다시 보기 | `Recommendations.latest(eventId, callerId)` | `ResultTable.findLatest`, 취소·시작된 행사도 볼 수 있는 접근 검사, `404 RECOMMENDATION_NOT_FOUND`. 응답은 같은 `views.assemble`이다. `GET`이라 계정별 한도는 커버리지가 요구하지 않는다. 단다면 `MEMORY_FALLBACK`이어야 02 §7 "다시 보기는 정상 응답한다"가 Redis 장애에도 맞는다 | 최신 결과 인덱스, `StoredResult`, `RecommendationViews` |
-| NSU-87 재생 주소 | `Recommendations.audioUrl(...)` | `404 RECOMMENDATION_NOT_FOUND` → `409 RECOMMENDATION_OUTDATED` → `404 MUSIC_NOT_FOUND` 순서(02 §2.5). `ResultTable.findItem(resultId, musicId)`. S3 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한(IAM은 배포 전 사람 승인, music_upload/04) | `UNIQUE (result_id, music_id)` |
+| NSU-87 재생 주소 | `Recommendations.audioUrl(...)` | `404 RECOMMENDATION_NOT_FOUND` → `409 RECOMMENDATION_OUTDATED` → `404 MUSIC_NOT_FOUND` 순서(02 §2.5). `ResultTable.findItem(resultId, musicId)`. 서명 포트와 `private/ai-samples/`의 `GetObject` 권한(runbook D2). 2026-12-07 [ADR 03](./03_event_recommendation_playback.md)으로 정했다(서명은 music의 `AudioUrls`, 재생 스위치, 재생 기록 표) | `UNIQUE (result_id, music_id)` |
 | PR-B Audio 등록 | 곡 표의 `processing_status` | `PROCESSING` revision을 찾아 AI에 보내고 `ACTIVE`·`FAILED`로 바꾼다(music_upload/04 §4·§12). AI에 원본을 보내려면 S3 `GetObject` 권한이 필요하다(NSU-87과 같은 권한, 배포 전 사람 승인) | 없음. PR-A와 맞닿는 곳은 `JdbcMusicCatalog`의 ACTIVE 조건뿐이다. AI 입력 거절 처리(FAILED·곡 삭제·알림)는 music_upload/05(NSU-205)를 따른다 |
 | NSU-201 AI 추천 켜기·AI 분석 동의 저장(Q2 = A) | `JdbcMusicCatalog`의 SQL 조각 상수 | 켜기·끄기 API와 동의 기록(시각·약관 버전)을 만든다. PR-A가 먼저 머지되면 fail-closed 조각을 실제 조건으로 바꾸고 통합 테스트를 더한다. 그 이슈가 먼저 머지되면 PR-A가 실제 조건을 쓴다 | 조각 상수 하나 |
 | NSU-159 매핑 검증 | `KeyphraseVocabulary.VERIFIED_MAPPING_VERSION` | 검증된 버전을 넣는다. `MappingGate`는 바꾸지 않는다 | 관문 |
@@ -568,7 +568,7 @@ CREATE TABLE recommendation_result_items (
 | NSU-103 곡 교체·삭제 | 곡 완전 삭제 | 곡 하나를 완전히 지울 때는 그 곡의 결과 곡 행만 다룬다. 머리 행과 다른 곡 행은 남긴다(최신 결과, 요청자, 생성 시각, 횟수 보존). 지운 곡이 `excludedCount`에 들어가게 하는 방법(곡 행을 남기고 `music_id`를 비우기, 머리 행에 저장 곡 수 두기 등)과 곡 행의 `music_id` 인덱스는 그 이슈가 정한다 | `ON DELETE` 없는 FK |
 | NSU-167 탈퇴 | 탈퇴 ADR D4 표 | 두 표를 "남긴다"로 적는다(§12) | 자유 입력 칸 없는 결과 표 |
 | NSU-122 검색창 즉시 추천 | `AiMusicSearch` | 정했다: `AiMusicSearch`를 패키지 밖에 열지 않고, 같은 패키지의 `Recommendations.search`가 `rank()`(매핑 관문 → AI 검색)를 쓴다([01](./01_instant_recommendation.md)) | `rank()` |
-| NSU-129 시연 서버 | 공통 필터 | `403 DEMO_WRITE_NOT_ALLOWED`는 공통 필터가 한다. PR-A는 따로 검사하지 않는다 | — |
+| NSU-158 시연 서버 쓰기 차단 | 공통 필터 | `403 DEMO_WRITE_NOT_ALLOWED`는 공통 필터가 한다. PR-A는 따로 검사하지 않는다 | — |
 | 프론트 추천 결과 화면(이성범) | `frontend/src/features/matching/song-results.js`의 `CONDITION_LABELS` | 응답을 연결하기 전에 02 §2.3 값으로 맞춘다(NSU-63 "Eligibility 연결 전제") | 없음. PR-A는 프론트를 고치지 않는다 |
 | 후보 상한(AI 측정, 02 §1) | Eligibility 창구 조회의 `IN (:ids)` | 후보 규모가 정해지면 `= ANY(CAST(:ids AS uuid[]))` 바인딩과 그 규모의 통합 테스트를 정한다(NSU-63 "Eligibility 연결 전제") | 이 PR의 새 조회는 `= ANY`다(§9.3) |
 

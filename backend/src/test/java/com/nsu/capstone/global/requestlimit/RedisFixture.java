@@ -80,27 +80,42 @@ final class RedisFixture {
     static UserRequestLimitProperties properties(
             int serverCount, int memoryMaxEntries, Duration redisRetryInterval, Duration redisTotalTimeout) {
         return new UserRequestLimitProperties(
-                Map.of(
-                        RequestBudget.EVENT_REGISTRATION,
-                        new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3)),
-                        RequestBudget.EVENT_CHANGE,
-                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1)),
-                        RequestBudget.PROFILE,
-                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(2)),
-                        RequestBudget.ARTIST_SCHEDULE,
-                        new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(30)),
-                        RequestBudget.COMMENT,
-                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1)),
-                        RequestBudget.EXTERNAL_ACCOUNT,
-                        new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20)),
-                        RequestBudget.MUSIC,
-                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1)),
-                        RequestBudget.IDENTITY_VERIFICATION,
-                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(6)),
-                        RequestBudget.RECOMMENDATION,
-                        new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3)),
-                        RequestBudget.INSTANT_RECOMMENDATION,
-                        new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30))),
+                Map.ofEntries(
+                        Map.entry(
+                                RequestBudget.EVENT_REGISTRATION,
+                                new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3))),
+                        Map.entry(
+                                RequestBudget.EVENT_CHANGE,
+                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
+                        Map.entry(
+                                RequestBudget.PROFILE,
+                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(2))),
+                        Map.entry(
+                                RequestBudget.ARTIST_SCHEDULE,
+                                new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(30))),
+                        Map.entry(
+                                RequestBudget.COMMENT,
+                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
+                        Map.entry(
+                                RequestBudget.BOARD_POST,
+                                new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(2))),
+                        Map.entry(
+                                RequestBudget.EXTERNAL_ACCOUNT,
+                                new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(20))),
+                        Map.entry(
+                                RequestBudget.MUSIC, new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(1))),
+                        Map.entry(
+                                RequestBudget.IDENTITY_VERIFICATION,
+                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(6))),
+                        Map.entry(
+                                RequestBudget.RECOMMENDATION,
+                                new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(3))),
+                        Map.entry(
+                                RequestBudget.INSTANT_RECOMMENDATION,
+                                new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30))),
+                        Map.entry(
+                                RequestBudget.AUDIO_URL,
+                                new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(2)))),
                 serverCount,
                 memoryMaxEntries,
                 redisRetryInterval,

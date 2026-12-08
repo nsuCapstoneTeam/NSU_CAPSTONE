@@ -1,18 +1,23 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.artist.airecommendation.AiConsentLocks;
 import com.nsu.capstone.event.domain.Keyphrase;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventRecommendationInputService;
 import com.nsu.capstone.event.recommendation.EventSnapshot;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.application.AccountWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.music.AudioUrls;
+import com.nsu.capstone.music.SignedAudioUrl;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibleMusic;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +42,12 @@ class Recommendations {
     /** PostgreSQL SQL state {@code lock_not_available}: {@code lock_timeout}을 넘겨 끊긴 대기 */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
+    /** PostgreSQL SQL state {@code deadlock_detected} */
+    private static final String DEADLOCK_DETECTED = "40P01";
+
+    /** 기록할 때 주소에 이만큼은 남아 있어야 한다(ADR recommendation_generation/03 D8). */
+    private static final Duration MINIMUM_REMAINING = Duration.ofSeconds(30);
+
     private final EventRecommendationInputService eventInputs;
     private final GenerationLocks locks;
     private final GenerationQuota quota;
@@ -47,6 +58,10 @@ class Recommendations {
     private final ResultTable results;
     private final RecommendationViews views;
     private final InstantSearchGuard instantSearches;
+    private final AudioUrls audioUrls;
+    private final AudioUrlIssuanceTable issuances;
+    private final AccountWriteAccess accounts;
+    private final AiConsentLocks consentLocks;
     private final UuidV7Generator ids;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -56,6 +71,111 @@ class Recommendations {
         try (MDC.MDCCloseable tagged = MDC.putCloseable("eventId", eventId.toString())) {
             return createAndShow(eventId, callerId);
         }
+    }
+
+    /** 이 서버가 곡 재생 주소를 발급하는지(02 §2.0). 응답 시점의 서버 상태다. */
+    boolean isPlaybackEnabled() {
+        return audioUrls.isEnabled();
+    }
+
+    /** 재생 스위치가 꺼져 있으면 503 PLAYBACK_UNAVAILABLE. 경로나 행사를 보기 전에 부른다. */
+    void requirePlayback() {
+        if (!audioUrls.isEnabled()) {
+            throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+        }
+    }
+
+    /** 행사 추천 곡의 재생 주소(02 §2.5). 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2)(ADR recommendation_generation/03 D8). */
+    IssuedAudioUrl audioUrl(UUID eventId, UUID recommendationId, UUID musicId, UUID callerId) {
+        PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)
+                .execute(status -> {
+                    eventInputs.requireRecommendationResultAccess(eventId, callerId);
+                    requireResultOfEvent(recommendationId, eventId);
+                    requireLatestResult(recommendationId, eventId);
+                    return requirePlayable(recommendationId, musicId);
+                });
+        SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
+        PlayableAudio judged = record(callerId, eventId, recommendationId, playable, url);
+        // 서명하는 동안 음원이 바뀌었으면 새 음원으로 한 번만 다시 한다
+        if (!judged.current().equals(playable.current())) {
+            url = audioUrls.sign(musicId, judged.current().audioRevision());
+            PlayableAudio again = record(callerId, eventId, recommendationId, judged, url);
+            if (!again.current().equals(judged.current())) {
+                log.warn("다시 서명한 뒤에도 음원이 바뀌어 주소를 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
+                throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+            }
+        }
+        // 만료된 주소를 200으로 주지 않는 장치는 이 검사다. 커밋한 기록은 남는다
+        if (!clock.instant().isBefore(url.expiresAt())) {
+            log.warn("기록한 재생 주소가 응답 전에 만료돼 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
+            throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+        }
+        return new IssuedAudioUrl(url, judged.availability());
+    }
+
+    /**
+     * tx2. 서명한 뒤에 달라진 것을 다시 확인하고 기록한다. 기록이 커밋되지 않으면 주소를 주지 않는다. 돌려주는 값은 이 트랜잭션의 곡 판정이고, 그
+     * revision이 서명한 것과 다르면 기록하지 않은 것이다.
+     */
+    private PlayableAudio record(
+            UUID callerId, UUID eventId, UUID recommendationId, PlayableAudio signed, SignedAudioUrl url) {
+        TransactionTemplate issue = new TransactionTemplate(transactions);
+        // 잠금을 기다린 뒤의 판정이 앞 트랜잭션의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
+        issue.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try {
+            return issue.execute(status -> {
+                results.limitLockWait();
+                accounts.requireActive(callerId);
+                // 끄기(동의 철회)·탈퇴와 순서를 정한 뒤에 다시 판정한다
+                consentLocks.lockForRead(signed.artistId());
+                // 서명하는 동안 저장된 새 결과를 tx1은 보지 못한다
+                requireLatestResult(recommendationId, eventId);
+                // 서명한 뒤에 곡을 보여 줄 수 없게 됐으면 주소를 주지 않는다
+                PlayableAudio now = views.playable(signed.stored())
+                        .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
+                if (!now.current().equals(signed.current())) {
+                    status.setRollbackOnly();
+                    return now;
+                }
+                // 연결 대기와 조회에 시간을 써 곧 끝날 주소는 기록하지 않는다
+                if (Duration.between(clock.instant(), url.expiresAt()).compareTo(MINIMUM_REMAINING) < 0) {
+                    log.warn(
+                            "재생 주소의 남은 시간이 부족해 주소를 주지 않는다: 추천 결과 {}, 곡 {}",
+                            recommendationId,
+                            signed.current().musicId());
+                    throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+                }
+                issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
+                return now;
+            });
+        } catch (DataAccessException failure) {
+            String sqlState =
+                    findSqlState(failure, LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED).orElseThrow(() -> failure);
+            log.warn(
+                    "재생 기록에 필요한 잠금을 잡지 못해 주소를 주지 않는다: 추천 결과 {}, 곡 {}, sqlState={}",
+                    recommendationId,
+                    signed.current().musicId(),
+                    sqlState);
+            throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
+        }
+    }
+
+    private void requireResultOfEvent(UUID recommendationId, UUID eventId) {
+        if (!results.exists(recommendationId, eventId)) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_NOT_FOUND);
+        }
+    }
+
+    private void requireLatestResult(UUID recommendationId, UUID eventId) {
+        if (!results.latestId(eventId).equals(Optional.of(recommendationId))) {
+            throw new BusinessException(ErrorCode.RECOMMENDATION_OUTDATED);
+        }
+    }
+
+    private PlayableAudio requirePlayable(UUID recommendationId, UUID musicId) {
+        return results.findItem(recommendationId, musicId)
+                .flatMap(views::playable)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
     }
 
     /** 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. */
@@ -141,12 +261,17 @@ class Recommendations {
     }
 
     private static boolean isLockTimeout(DataAccessException failure) {
+        return findSqlState(failure, LOCK_NOT_AVAILABLE).isPresent();
+    }
+
+    /** 원인 사슬에서 states 가운데 하나인 SQL state를 찾는다. */
+    private static Optional<String> findSqlState(DataAccessException failure, String... states) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql && LOCK_NOT_AVAILABLE.equals(sql.getSQLState())) {
-                return true;
+            if (cause instanceof SQLException sql && Arrays.asList(states).contains(sql.getSQLState())) {
+                return Optional.of(sql.getSQLState());
             }
         }
-        return false;
+        return Optional.empty();
     }
 
     /** 곡 읽기의 결함이다. 그대로 보내면 AI 응답 검사가 엉뚱한 원인으로 실패한다. */

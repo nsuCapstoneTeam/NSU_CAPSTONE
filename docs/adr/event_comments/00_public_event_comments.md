@@ -35,7 +35,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
   - 05 §0과 09는 다른 사용자에게 보이는 프로필 조회를 범위 밖에 두었다. ADR event_partner_profile/00(170·182행)은 "다른 사용자에게 보일 필드는 그때 정한다"고 미뤘다.
 - 00 §5는 댓글 같은 무한 스크롤 목록에 cursor 방식을 더하라고 하고, §9는 cursor 규칙을 "처음 필요한 목록 API에서 정한다"고 남겼다. 댓글이 그 첫 API다.
 - 쓰기 API의 계정별 요청 한도는 NSU-100(SSOT `SEC-118`, PR #274)이 정했다. 그 ADR(user_request_limit/00)은 댓글 작성·답글·수정·삭제에 쓸 한도 `COMMENT`를 미리 정하고, 댓글 API가 main에 들어올 때 상수와 설정을 더하게 했다. 2026-11-22 첫 설계 때는 NSU-100이 아직 없어서 아래 "쓰기 요청 제한"처럼 이 작업에 장치를 두지 않기로 했다.
-- 시연 서버의 쓰기 차단 필터(NSU-158)는 아직 없다. 이 필터는 메서드 기준 전역 필터라 댓글 쓰기도 막는다(ADR identity_verification/00의 오류 표 "허용 목록에 없는 계정이 … 댓글 …" 행). 시연 서버는 이 필터가 생긴 뒤에 공개한다(ADR external_links/00 9절, NSU-129 공개 조건).
+- 시연 서버의 쓰기 차단 필터(NSU-158)는 메서드 기준 전역 필터라 댓글 쓰기도 막는다(ADR identity_verification/00의 오류 표 "허용 목록에 없는 계정이 … 댓글 …" 행). 시연 서버는 이 필터를 넣은 버전으로만 공개한다(ADR external_links/00 9절, NSU-129 공개 조건).
 
 ## Rationale
 
@@ -187,7 +187,7 @@ PUBLIC 행사에 댓글과 1단계 답글을 둔다. 새 모듈 `comment`가 새
 | 개인정보·법 | 차이 없음 | 차이 없음 |
 
 - 03 §5.3과 ADR event_management/03이 행사 등록에 같은 결정을 했다. 시연 서버는 쓰기 차단 필터(NSU-158) 뒤에 공개하므로, 그 전에 외부 사용자가 댓글을 쓸 수 없다.
-- 2026-12-02: NSU-100이 머지되어 채택안대로 공통 장치를 쓴다(결정 9). 한도를 세는 시점은 컨트롤러 메서드 직전이다. 그래서 쓰기 자격 `403`, 본문·경로 `400`, `404`·`409`, `503 COMMENT_BUSY`도 1회를 쓰고, `429`는 DB 연결을 잡지 않는다(user_request_limit/00 3번). 삭제도 세는 것은 그 ADR의 `COMMENT` 대상(작성·답글·수정·삭제)을 따른다.
+- 2026-12-02: NSU-100이 머지되어 채택안대로 공통 장치를 쓴다(결정 9). 한도를 세는 시점은 컨트롤러 메서드 직전이다. 그래서 쓰기 자격 `403`, 본문·경로 `400`, `404`·`409`, `503 COMMENT_BUSY`도 1회를 쓰고, `429`는 한도 검사에서 DB 연결을 잡지 않는다(user_request_limit/00 3번. 그 앞의 시연 서버 쓰기 검사는 계정을 한 번 조회한다). 삭제도 세는 것은 그 ADR의 `COMMENT` 대상(작성·답글·수정·삭제)을 따른다.
 
 ### 주최자 표시
 
@@ -404,6 +404,8 @@ record CommentCursor(Instant createdAt, UUID id) { static @Nullable CommentCurso
 record PageSize(int value) { static PageSize parse(@Nullable String raw); }               // 기본 20, 1~100
 class AccountCommentWriters implements CommentWriters {}  // AccountWriteAccess.requireActive + IdentityVerifications.isVerifiedArtist + 프로필 입구
 class ProfileAuthorNames implements AuthorNames {}        // UserRepository.findAllByIdIn + ArtistProfiles + EventPartnerProfiles
+// 2026-12-07 NSU-52: 위 작성자 파일 6개(CommentWriters, Writer, AuthorNames, AuthorName, AccountCommentWriters, ProfileAuthorNames)는
+// community.author의 CommunityAuthors·AuthorDisplay로 옮겨 합쳤다(ADR board_posts/00 결정 9). 이 ADR의 작성자 포트·어댑터·테스트 가짜 설명은 그 전 구조의 기록이다
 
 // identity.application (새 파일, public). ArtistWriteAccess(NSU-119)와 같은 방식이고 역할을 가리지 않는다
 @Component @RequiredArgsConstructor
