@@ -28,7 +28,7 @@
 | D8 | 삭제 대기열과 정리 작업 | 정리 작업은 대기열에 적힌 키만 지운다. 1분마다 `FOR UPDATE SKIP LOCKED`로 최대 1,000개를 빌려 한 번에 지우고, 실패하면 1분부터 두 배씩 최대 1시간 뒤 다시 한다. 지운 키는 바로 잊지 않고 유예 시간(`intent-grace`, 기본 15분) 뒤 한 번 더 지운 다음 잊는다. 저장소 목록 권한(`ListBucket`)은 쓰지 않는다 | Rationale D8, 교차 심판 High 지적 |
 | D9 | 탈퇴 (H2) | `users.status`가 `WITHDRAWN`이 되면 마이그레이션의 DB 트리거가 같은 트랜잭션에서 이미지 행을 지우고 키를 대기열에 넣는다. 탈퇴 코드(NSU-167)는 따로 부르지 않는다. 이는 authentication/02 D4의 예외이며, #370 D9와 같은 이유(잠금 순서·보존 조건·삭제 순서가 없는 표)로 고른 2026-12-08 사용자 결정이다. 강석윤 님이 #370 리뷰에서 D9 트리거에 반대하면 이 결정도 다시 묻는다 | 2026-12-08 사용자 결정(H2), SSOT `AUTH-162` 5항 |
 | D10 | 정지와 글 프로필 삭제 | `SUSPENDED`는 이미지를 지우지 않고, 남에게 주소를 주지 않는다(D11의 `ACTIVE` 조인). 글 프로필 `DELETE`(05·09)는 이미지를 지우지 않는다. 이미지는 이 API의 `DELETE`나 탈퇴로만 지운다 | SSOT `AUTH-162` 5항, Rationale D10 |
-| D11 | 읽기와 서명 | 읽기는 트랜잭션 밖에서만 한다. 트랜잭션 안에서 부르면 `IllegalStateException`이다. `mine(Jwt)`는 호출자 자신의 이미지라 계정 상태를 보지 않는다. `ofArtists`는 `ANY(uuid[])` 한 번으로 읽고 `users.role = 'ARTIST' AND status = 'ACTIVE'`인 회원만 돌려준다. 저장소가 꺼져 있으면 DB를 읽지 않고 빈 결과다. 이미지 키 조회(DB 오류)나 서명에 실패하면 그 칸만 `null`이고 ERROR 로그를 한 번 남긴다. 이미지 때문에 프로필·추천 응답이 실패하지 않는다 | #370 D8, Rationale D11 |
+| D11 | 읽기와 서명 | 읽기는 트랜잭션 밖에서만 한다. 트랜잭션 안에서 부르면 `IllegalStateException`이다. `mine(Jwt)`는 호출자 자신의 이미지라 계정 상태를 보지 않는다. `ofArtists`는 `ANY(uuid[])` 한 번으로 읽고 `users.role = 'ARTIST' AND status = 'ACTIVE'`인 회원만 돌려준다. 저장소가 꺼져 있으면 DB를 읽지 않고 빈 결과다. 이미지 키 조회(DB 오류)나 서명에 실패하면 그 칸만 `null`이고 ERROR 로그는 호출 한 번에 한 줄이다(여러 키가 실패하면 실패 개수를 적고 키·주소는 남기지 않는다). 이미지 때문에 프로필·추천 응답이 실패하지 않는다 | #370 D8, Rationale D11 |
 | D12 | 주소 재사용과 캐시 | 서명 기간 `profile-image.url-ttl`(기본 10분, 1~10분, 기동 때 검사). 같은 키의 주소는 실제로 쓸 수 있는 남은 시간이 서명 기간의 절반 이상이면 다시 준다(서버마다 크기 상한이 있는 메모). 실제 만료는 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각이고, 만료를 알 수 없는 임시 자격 증명이면 다시 주지 않는다. 객체 메타데이터는 `Content-Type: image/jpeg`, `Cache-Control: private, no-cache`다. 서명할 때 응답 머리글 `Cache-Control: private, must-revalidate`와 `Expires: 주소의 만료 시각`을 함께 서명해(`response-cache-control`·`response-expires`) 브라우저가 주소 만료 뒤에는 캐시 응답을 재검증 없이 쓰지 않게 한다. 최소 유효 시간은 약속하지 않는다. 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분(지우기 전에 받은 주소의 만료까지) 보여 줄 수 있다. API 응답의 `Cache-Control: no-store`는 그대로 둔다 | Rationale D12 |
 | D13 | 오류 코드·요청 한도·시연 필터 | 새 `code` 4개: `PROFILE_IMAGE_UNAVAILABLE`(503), `PROFILE_IMAGE_BUSY`(503), `UNSUPPORTED_PROFILE_IMAGE_FORMAT`(400), `PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE`(400). 크기 초과는 전역 표준 `413`(`ProblemDetail`)이고 이미지 전용 코드를 두지 않는다. 요청 한도는 글 프로필과 같은 `PROFILE`(10건 연달아, 그 뒤 2분마다 1건)을 함께 쓴다. 시연 서버 쓰기 필터(`403 DEMO_WRITE_NOT_ALLOWED`)는 예외 없이 적용한다 | Rationale D13 |
 | D14 | multipart 읽기 | music의 지연 파서와 실패 분류를 `global/web`의 공개 클래스 `MultipartParts`로 옮기고 music과 이 모듈이 함께 쓴다. 업로드 매핑은 `@MultipartEndpoint`로 등록한다. "파일 파트 하나만"은 이 모듈이 검사한다 | Rationale D14 |
@@ -48,6 +48,7 @@
 | 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 운영 DB 버전은 **확인 필요**(#342·NSU-151) |
 | CSP | 지금은 CSP 머리글이 없다. 나중에 넣으면 `img-src`에 버킷 주소를 더한다 |
 | 시연 초기화 | DB를 초기화하기 전에 시연 DB의 두 표(`profile_images`·`profile_image_deletions`)에 적힌 키를 모아 지운다. prefix 전체 삭제는 그 prefix를 시연 환경만 쓴다고 확인한 때만 한다([demo_reset](../../runbook/demo_reset.md)) |
+| 요청 본문 버퍼링 | nginx의 이 경로에서 `proxy_request_buffering`을 켠 채로 둔다(nginx 기본값). 서버는 파트를 읽을 때부터 디코딩 자리를 잡으므로(계약 15 §2.2), 버퍼링을 끄면 본문을 천천히 보내는 요청 2개가 자리를 모두 잡아 다른 올리기가 `PROFILE_IMAGE_BUSY`가 된다(보안 리뷰 LOW, 2026-12-08). NSU-151에 같은 요구를 적는다 |
 | 저장소 끄기 | 켠 적이 있는 환경에서 `PROFILE_IMAGE_STORAGE_ENABLED=false`로 바꾸려면 삭제 대기열이 빈 뒤에 끈다. 꺼진 동안은 정리 작업이 돌지 않는다 |
 
 ### 범위 밖
@@ -203,6 +204,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 - 픽셀 상한 50MP와 자리 2개는 실측으로 확정했다(2026-12-08, impl-nsu-130. 7,071×7,071 입력 2개 동시, temurin 25, G1, CPU 2개). 통째 디코딩은 RGBA8 PNG 2개에 힙 1,200MiB가 들고 RGBA16 PNG은 1개에 896MiB가 들어 맞지 않는다. `ImageReadParam.setSourceSubsampling`(배율 = 긴 변 / 1,024)으로 읽으면 모든 형식이 2개 동시에 힙 64~96MiB다. 그래서 상한을 낮추지 않고 코덱은 subsampling으로 읽는다. 출력은 긴 변 512px이라 화질 차이가 없다.
 - 진행형 JPEG의 계수 버퍼는 네이티브 메모리라 subsampling으로 줄지 않는다. 2개 동시 최대 RSS는 4:2:0이 461MiB, 4:4:4가 746MiB(JVM 자체 약 40MiB 포함)다. 시연 서버(t3.small, 2GiB)에 들어가지만 여유가 크지 않다. 앱 전체 RSS는 재지 않았다(알려진 한계).
 - 같은 scan을 반복해 붙인 진행형 JPEG는 작은 파일로 디코딩 시간을 끝없이 늘린다(실측: 369KB, scan 1,010개, 1개에 145초). 그래서 디코딩 전에 SOS 마커(`FF DA`)를 세어 50개를 넘으면 형식 오류로 거절한다. 일반 진행형 JPEG는 scan이 10개 안팎이다. 상한은 실측으로 정했다(7,071×7,071 1개, 실제 코덱, CPU 2개): scan 10개 1.1~1.7초, 32개 3.2~3.7초, 50개 5.9~8.2초, 100개 9.3~13.7초. 100개는 자리 하나를 10초 넘게 잡고, 32개는 드문 인코더의 정상 파일을 거절할 여지가 커 50개로 정했다. 시연 서버(t3.small)에서는 재지 못해 더 느릴 수 있다(알려진 한계). 디코딩 시간 상한 뒤 중단하는 안은 ImageIO의 `abort`가 진행형 입력을 읽는 중에 듣는지 확인되지 않아 고르지 않았다. 새 `code`·설정 없이 기존 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`을 쓴다. 화면은 다른 파일을 고르게 하면 된다.
+- 구현 감사(2026-12-08)로 방어를 두 겹으로 했다. 사전 검사는 SOS 마커와 함께 예약 마커(`FF DE`·`FF DF`·`FF F0`~`FF FD`)가 있는 JPEG를 거절한다(그 뒤에 scan을 숨겨 세기를 피할 수 있기 때문). 디코더에도 같은 scan 상한을 건다(`setSourceProgressivePasses`). 이미지 메타데이터는 읽지 않는다(PNG 압축 텍스트를 풀지 않음). EXIF 방향만 손으로 쓴 파서로 읽는다.
 
 ### D5 모듈과 공개 포트
 
@@ -265,6 +267,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 
 - 가를 고른 이유: 심판의 High 지적(정리가 늦은 PUT을 앞지르면 영구 고아)을 막는다. 회수는 "아직 정리 작업이 건드리지 않은 의도 행"(`attempts = 0 AND deleted_at IS NULL`)만 지운다. 정리 작업이 먼저 빌린 키라면 요청은 회수에 실패해 `503`이고 자기 키를 지운다. 그 직후 멈춰도 두 번째 삭제가 지운다.
 - 남는 위험: 의도 기록과 저장소 PUT 사이에서 유예 시간의 약 2배보다 오래 멈춘 뒤 PUT하고 바로 죽으면 객체가 남는다. 기동 검사(`intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 2 × 3초)`, 기본값으로 15분 ≥ 204초)가 정상 경로가 유예 시간 안에 끝나게 한다. 자리 대기는 의도 기록 전이라 넣지 않는다. 이렇게 DB에 기록 없이 남은 객체는 지울 수 없다. 철거·시연 초기화도 그 환경 DB가 적은 키만 지우므로(설계 상세의 롤백, 배포 표의 시연 초기화) 같은 prefix를 다른 환경과 함께 쓰면 이 객체는 남는다(알려진 한계).
+- 정리 작업은 전용 스케줄러(스레드 1개)에서 돈다. 앱의 예약 작업이 스레드 하나를 함께 쓰므로, 저장소 장애 때 `DeleteObjects`가 호출 상한(15초)까지 걸려 다른 예약 작업을 밀지 않게 하려는 것이다(구현 감사 LOW, 2026-12-08). 앱 전체 `spring.task.scheduling.pool.size`는 바꾸지 않는다.
 
 ### D9 탈퇴 (H2, 2026-12-08 사용자 결정)
 
@@ -690,6 +693,7 @@ profile-image.url-ttl=PT10M
 # 서버마다 두는 디코딩 자리와 기다림 상한(구현 첫 단계의 메모리 실측으로 확정)
 profile-image.decode-slots=2
 profile-image.decode-slot-wait=PT3S
+# 기동 검사: decode-slots ≥ 1, decode-slot-wait ≥ 0. 위 상한은 두지 않는다(실측은 2개 기준, Rationale D4)
 # 의도 행을 정리 작업이 건드리기까지의 시간. 기동 검사: ≥ 4 × (api-call-timeout + Hikari connection-timeout + 6초)
 profile-image.intent-grace=PT15M
 profile-image.sweep-interval=PT1M
@@ -883,6 +887,8 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 | 9 | recommendation_generation/00 546·931행을 15를 가리키게 |
 | 10 | 추천 응답·뷰 코드(#370 뒤)와 `demo_reset`(#370·#342 뒤) |
 | 11 | `.env.example`·`README.md`에 환경 변수 |
+| 12 | main 병합 뒤 유예 시간 하한을 다시 계산한다. #381이 Hikari `connection-timeout`을 1초로 바꿔 하한이 4 × (15 + 1 + 6) = 88초다. Rationale D8의 "204초"와 O1의 "유예 시간 3분이면 시작하지 않는다"를 새 하한에 맞춘다(테스트도 하한 미만 값으로) |
+| 13 | 머지·배포 순서: #372(시연 쓰기 차단)보다 먼저 배포되면 저장소를 켜지 않는다. 켜면 허용 목록 밖 계정도 올릴 수 있다. PR 특이사항에 적는다 |
 
 ## Excluded
 
