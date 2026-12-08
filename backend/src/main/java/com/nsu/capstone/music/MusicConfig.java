@@ -141,11 +141,13 @@ class MusicConfig {
 
     @Bean
     AudioEmbeddingClient audioEmbeddingClient(AiRegistrationProperties registration, AiServerAuth auth) {
+        // 꺼진 환경은 요청을 보내지 않는다. 빈 주소를 넘겨 남은 주소를 검사하지 않고 머리글도 붙이지 않는다(ADR ai_server_auth/00 §6).
+        String tokenTarget = registration.enabled() ? registration.baseUrl() : "";
         return new HttpAudioEmbeddingClient(
                 registration.baseUrl(),
                 timeouts(registration.register()),
                 timeouts(registration.status()),
-                auth.interceptorFor(registration.baseUrl(), "music.ai-registration.base-url"));
+                auth.interceptorFor(tokenTarget, "music.ai-registration.base-url"));
     }
 
     private static HttpAudioEmbeddingClient.Timeouts timeouts(AiRegistrationProperties.Http http) {

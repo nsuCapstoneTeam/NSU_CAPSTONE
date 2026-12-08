@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -143,18 +144,53 @@ class AudioEmbeddingServiceTokenTest {
         ProxySelector before = ProxySelector.getDefault();
         try (FakeAudioAi proxy = new FakeAudioAi()) {
             ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress(
-                    InetAddress.getLoopbackAddress(), URI.create(proxy.baseUrl()).getPort())));
+                    InetAddress.getLoopbackAddress(),
+                    URI.create(proxy.baseUrl()).getPort())));
 
             observe(HEX_TOKEN);
 
             assertThat(proxy.requests).isEmpty();
             assertThat(ai.requests)
-                    .extracting(
-                            request -> request.method() + " " + request.headers().getFirst("Authorization"))
+                    .extracting(request ->
+                            request.method() + " " + request.headers().getFirst("Authorization"))
                     .containsExactly("PUT Bearer " + HEX_TOKEN, "GET Bearer " + HEX_TOKEN, "PUT Bearer " + HEX_TOKEN);
         } finally {
             ProxySelector.setDefault(before);
         }
+    }
+
+    @Test
+    void 등록이_꺼져_있으면_원격_http_등록_주소가_남아_있어도_뜬다() {
+        registrationRunner(HEX_TOKEN)
+                .withPropertyValues(
+                        "music.ai-registration.enabled=false",
+                        "music.ai-registration.base-url=http://ai.example.test:8000")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void 등록이_켜져_있으면_원격_http_등록_주소로는_뜨지_않는다() {
+        registrationRunner(HEX_TOKEN)
+                .withPropertyValues("music.ai-registration.base-url=http://ai.example.test:8000")
+                .run(context -> assertThat(context)
+                        .hasFailed()
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("music.ai-registration.base-url")
+                        .hasMessageContaining("https"));
+    }
+
+    /** 주소를 검사하지 않았으므로 토큰을 어디로도 보내지 않는다. */
+    @Test
+    void 등록이_꺼져_있으면_Authorization_머리글을_붙이지_않는다() {
+        ai.answer(201, "{}");
+
+        withClient(HEX_TOKEN, AudioEmbeddingServiceTokenTest::register, "music.ai-registration.enabled=false");
+
+        assertThat(ai.requests)
+                .singleElement()
+                .satisfies(request ->
+                        assertThat(request.headers().getFirst("Authorization")).isNull());
     }
 
     /** 등록, 상태 조회, ACTIVE 통지를 한 번씩 보내고 돌려받은 값을 글자로 모은다. */
@@ -180,12 +216,28 @@ class AudioEmbeddingServiceTokenTest {
     }
 
     private void withClient(String token, Consumer<AudioEmbeddingClient> calls, String... properties) {
-        MusicConfigTest.moduleRunnerWithoutAiServerAuth(new HikariDataSource())
-                .withUserConfiguration(AiServerFixtures.config())
-                .withPropertyValues(
-                        "music.ai-registration.base-url=" + ai.baseUrl(), "RECOMMENDATION_AI_SERVICE_TOKEN=" + token)
+        registrationRunner(token)
+                .withPropertyValues("music.ai-registration.base-url=" + ai.baseUrl())
                 .withPropertyValues(properties)
                 .run(context -> calls.accept(context.getBean(AudioEmbeddingClient.class)));
+    }
+
+    /** 음원 등록을 켠 곡 모듈. 켜려면 저장소가 있어야 해서 저장소는 대역이다. */
+    private static ApplicationContextRunner registrationRunner(String token) {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setMaximumPoolSize(10);
+        return MusicConfigTest.moduleRunnerWithoutAiServerAuth(pool)
+                .withUserConfiguration(AiServerFixtures.config())
+                .withBean(
+                        "storeDouble",
+                        PrivateObjectStore.class,
+                        RecordingObjectStore::new,
+                        definition -> definition.setPrimary(true))
+                .withPropertyValues(
+                        "music.storage.enabled=true",
+                        "music.storage.bucket=nsu221-test",
+                        "music.ai-registration.enabled=true",
+                        "RECOMMENDATION_AI_SERVICE_TOKEN=" + token);
     }
 
     private static AudioEmbeddingClient.RegisterReply register(AudioEmbeddingClient client) {

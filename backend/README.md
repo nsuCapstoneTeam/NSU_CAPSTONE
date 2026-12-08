@@ -315,7 +315,7 @@ java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
 | 환경 변수 | 뜻과 허용 값 |
 |---|---|
 | `RECOMMENDATION_AI_BASE_URL` | AI 서버 주소. scheme, host, port만 쓴다(예: `http://localhost:8000`). 경로·쿼리·fragment·사용자 정보를 넣거나 포트가 1~65535 밖이면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 주소 값은 없다 |
-| `RECOMMENDATION_AI_SERVICE_TOKEN` | 선택. AI 요청의 `Authorization: Bearer` 서비스 토큰이다. 비우면 머리글 없이 보낸다. 값은 b64token 문자로 끝의 `=`를 뺀 96자 이상, 전체 512자 이하다(`openssl rand -hex 48`). 값이 있으면 AI 주소가 `https`이거나 `http://127.0.0.1`·`http://localhost`여야 하고 `LOG_LOCAL_MODE=true`와 함께 쓸 수 없다([ADR](../docs/adr/ai_server_auth/00_spring_ai_service_token.md)) |
+| `RECOMMENDATION_AI_SERVICE_TOKEN` | 선택. AI 요청의 `Authorization: Bearer` 서비스 토큰이다. 비우면 머리글 없이 보낸다. 값은 b64token 문자로 끝의 `=`를 뺀 96자 이상, 전체 512자 이하다(`openssl rand -hex 48`). 값이 있으면 AI 주소(음원 등록을 꺼 두면 등록 주소는 보지 않는다)가 `https`이거나 `http://127.0.0.1`·`http://localhost`여야 하고 `LOG_LOCAL_MODE=true`와 함께 쓸 수 없다([ADR](../docs/adr/ai_server_auth/00_spring_ai_service_token.md)) |
 
 - 넣는 방법: `.env`는 Docker Compose만 읽는다(위 "로컬 환경변수 설정"). 앱에는 실행 환경 변수로 넘긴다.
   - 셸: `set -a; source .env; set +a; ./gradlew bootRun` 또는 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000 ./gradlew bootRun`
