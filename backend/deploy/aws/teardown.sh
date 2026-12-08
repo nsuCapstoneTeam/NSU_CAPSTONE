@@ -102,7 +102,18 @@ ROLE="$PROJECT-ec2"
 if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   aws iam remove-role-from-instance-profile --instance-profile-name "$ROLE" --role-name "$ROLE" 2>/dev/null || true
   aws iam delete-instance-profile --instance-profile-name "$ROLE" 2>/dev/null || true
-  aws iam delete-role-policy --role-name "$ROLE" --policy-name "$PROJECT-ec2" 2>/dev/null || true
+  # 정책 이름을 가정하지 않는다. 콘솔에서 만든 역할은 관리형 정책을 연결해 쓰고, 남아 있으면 delete-role이 실패한다.
+  for p in $(aws iam list-role-policies --role-name "$ROLE" --query 'PolicyNames' --output text); do
+    aws iam delete-role-policy --role-name "$ROLE" --policy-name "$p"
+  done
+  for arn in $(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text); do
+    aws iam detach-role-policy --role-name "$ROLE" --policy-arn "$arn"
+    [[ "$arn" != arn:aws:iam::aws:policy/* ]] || continue # AWS 관리 정책은 떼기만 한다
+    for v in $(aws iam list-policy-versions --policy-arn "$arn" --query 'Versions[?!IsDefaultVersion].VersionId' --output text); do
+      aws iam delete-policy-version --policy-arn "$arn" --version-id "$v"
+    done
+    aws iam delete-policy --policy-arn "$arn" || log "정책을 남깁니다(다른 곳에 연결됐는지 콘솔에서 확인): ${arn##*/}"
+  done
   aws iam delete-role --role-name "$ROLE"
   log "역할 지움: $ROLE"
 fi

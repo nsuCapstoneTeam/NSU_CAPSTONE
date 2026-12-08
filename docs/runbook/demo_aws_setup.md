@@ -3,7 +3,7 @@
 시연 서버의 AWS 자리(네트워크, RDS, ElastiCache, S3, 비밀값, EC2)를 만들고 확인하고 지우는 순서다(NSU-151). 구성과 이유는 ADR demo_environment/02 "시연 서버의 AWS 구성과 운영 기준"(NSU-150, PR #342)에 있고, 요구와 확인 방법은 [배포 요구사항](./demo_deployment.md) §2에 있다. backend 배포·롤백은 NSU-152가 이어서 쓴다.
 
 - 스크립트는 `backend/deploy/`에 있다. 계정 ID·이름을 넣지 않아 다른 계정에서도 그대로 다시 돌릴 수 있다.
-- **2026-12-05 기준 AWS에서 실행한 단계는 하나도 없다.** 로컬 시험(아래 "로컬 시험")만 했다. 실행하면 각 단계의 "확인" 결과를 날짜와 함께 적는다.
+- **2026-12-08 기준** ③ 네트워크와 ⑤의 인스턴스 역할은 콘솔에서 만들었고 AWS CLI 조회로 확인했다. 이 스크립트들을 AWS에서 실행한 적은 없다. 나머지 단계는 하기 전이다. 실행하면 각 단계의 "확인" 결과를 날짜와 함께 적는다.
 - 비밀값은 이 문서, 명령 인수, 셸 기록, Slack에 남기지 않는다. 스크립트는 값을 화면에 보이지 않게 입력받고 `file://`나 표준 입력으로 넘긴다.
 - 실행자는 운영자(강석윤, 예비 김동엽)다.
 
@@ -11,7 +11,7 @@
 
 - 무료 크레딧 안에서 쓴다. 요금이 드는 리소스(RDS, ElastiCache, EC2, Elastic IP)를 만드는 스크립트는 금액을 보여 주고 `yes`를 받은 뒤 만든다.
 - 크레딧이 모자라면 `backend/deploy/aws/teardown.sh compute`로 요금이 드는 것만 지운다. 네트워크·S3·비밀값·IAM은 남아 다시 만들 때 그대로 쓴다(DB·Redis 데이터는 사라진다).
-- 남은 크레딧과 만료일은 결제 콘솔의 Credits에서 본다. Budgets 알림은 크레딧을 뺀 실제 청구 금액으로 둔다.
+- 남은 크레딧과 만료일은 결제 콘솔의 Credits에서 본다. Budgets는 크레딧·환불을 계산에서 뺀 사용 금액으로 둔다. 크레딧을 넣으면 사용액이 상쇄돼 알림이 울리지 않는다.
 - 복구 시험(AC4)은 한 번만, 가장 작은 크기로 하고 확인하자마자 지운다(⑦-5).
 
 ## ① 계정 준비 (콘솔, 계정 주인)
@@ -60,6 +60,7 @@ NSU_DOMAIN=<도메인> backend/deploy/aws/30-access.sh   # 도메인을 산 뒤 
 - S3 `nsu-demo-uploads-<계정 ID>`: 공개 차단, 버전 관리 켜지 않음(D2), `MUSIC_STORAGE_*` 값을 넣는다.
 - 로그 그룹 `/nsu-demo/ssh`, 보관 400일(N7).
 - 역할 `nsu-demo-ec2`: `/nsu-demo/` 읽기, D2의 S3 권한(`private/ai-samples/`에는 `GetObject`도, PR #335), 로그 쓰기, `_acme-challenge` TXT만 바꾸는 Route 53 권한.
+- 지금 계정의 역할은 콘솔에서 만들어 관리형 정책 `NSU-Demo-Ec2Runtime`을 연결했다. 이 계정에서는 `30-access.sh`를 돌리지 않는다(돌리면 인라인 정책이 하나 더 붙는다). 버킷·로그 그룹·`MUSIC_STORAGE_*`는 콘솔에서 위 값대로 만들고, 도메인이 정해지면 Route 53 문장을 그 정책에 더한다.
 
 비밀값은 운영자가 하나씩 넣는다. 이름은 backend 환경 변수 이름 그대로다.
 
@@ -69,6 +70,13 @@ backend/deploy/aws/put-secret.sh POSTGRES_USER                # 예: capstone (�
 backend/deploy/aws/put-secret.sh VERIFICATION_SLACK_WEBHOOK_URL
 backend/deploy/aws/put-secret.sh JWT_ACCESS_TOKEN_SECRET
 backend/deploy/aws/put-secret.sh IDENTITY_NAME_ENCRYPTION_KEY
+# 아래는 시드 실행 전에 넣는다
+backend/deploy/aws/put-secret.sh DEMO_WRITE_ALLOWED_EMAILS     # 쓰기를 허용할 시드 계정 주소, 쉼표 구분(NSU-158)
+backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_PROVIDER       # DEMO (배포 요구사항 S5)
+backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_REGISTRATION_NUMBER   # 아래 네 값은 NSU-129 본문
+backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_CLASSIFICATION
+backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_TITLE
+backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_HOLDER_NAME
 # PORTONE_*, SOLAPI_*, RESEND_*, SIGNUP_VERIFICATION_HMAC_SECRET, RECOMMENDATION_AI_BASE_URL, 그 밖의 값은
 # 배포 요구사항 §2.4를 따라 NSU-152가 목록을 정한다
 ```
@@ -201,6 +209,7 @@ curl -sI --cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/i
 
 - 서버에서 `sudo ls -l /run/nsu-demo/`가 `backend.env` 600 root를 보이고 `df /run`이 tmpfs다.
 - 인스턴스 역할로 `aws ssm get-parameters-by-path --path /nsu-demo --query 'Parameters[].Name'`이 되고, `--path /nsu-demo-admin`은 `AccessDenied`다.
+- backend 문자 로캘(S5, 첫 배포 때): 서버에서 `sudo docker compose -f /opt/nsu-demo/compose.yaml run --rm --no-deps --entrypoint java backend -XshowSettings:properties -version 2>&1 | grep sun.jnu.encoding`이 `UTF-8`이다.
 - 저장소 검사: `git ls-files | grep -E '(^|/)\.env$|\.p12$|\.key$'`와 `git grep -nE '(PASSWORD|SECRET|TOKEN|KEY)=[^$ ]{8,}'`가 비었다. 이미지·로그 검사는 NSU-152 첫 배포 때 한다.
 - ADR 02 "대체 확인" 1~4: `describe-cache-parameters`(`noeviction`·`50`), `describe-cache-clusters`(`SnapshotRetentionLimit` 0), 서버에서 아래 `rcli INFO memory`(`maxmemory` 약 256MiB)·`rcli INFO persistence`(`aof_enabled:0`), `reboot-cache-cluster` 뒤 확인 키 없음, 비밀번호 없는 `PING`이 `NOAUTH`. 5번(감시 시험)은 NSU-152 첫 배포 때.
 
