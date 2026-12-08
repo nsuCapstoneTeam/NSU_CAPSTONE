@@ -40,7 +40,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 
 | 파트 | 타입 | 필수 | 규칙 |
 |---|---|---|---|
-| `image` | 파일 | 예 | JPEG·PNG. 10MiB 이하. 긴 변 8,192px 이하, 픽셀 수 50MP 이하(초안. 구현 첫 단계의 메모리 실측으로 확정) |
+| `image` | 파일 | 예 | JPEG·PNG. 10MiB 이하. 긴 변 8,192px 이하, 픽셀 수 50MP 이하. 진행형 JPEG는 scan 50개 이하 |
 
 - 다른 파트는 받지 않는다. `image`를 두 번 보내거나 텍스트 파트로 보내면 `400 VALIDATION_ERROR`다.
 - 형식은 파일 앞 바이트로 판별한다. 파일 이름과 파트의 `Content-Type`은 판정에 쓰지 않는다.
@@ -61,7 +61,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | 3 | 파트 검증(§2.1) | `400 VALIDATION_ERROR` |
 | 4 | 형식: 파일 앞 바이트가 JPEG·PNG | `400 UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
 | 5 | 크기: 파일 머리말의 가로·세로가 긴 변 8,192px 이하, 50MP 이하 | `400 PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE` |
-| 6 | 디코딩: 진행형 JPEG의 scan이 100개 이하(디코딩 전에 센다), 끝까지 읽을 수 있음, CMYK·YCCK JPEG가 아님 | `400 UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
+| 6 | 디코딩: 진행형 JPEG의 scan이 50개 이하(디코딩 전에 센다), 끝까지 읽을 수 있음, CMYK·YCCK JPEG가 아님 | `400 UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
 | 7 | 저장(§2.3)에서 저장소 오류 | `503 PROFILE_IMAGE_UNAVAILABLE` |
 | 7-1 | 저장에서 잠금 대기 3초 초과·교착 | `503 PROFILE_IMAGE_BUSY` |
 | 7-2 | 저장하는 사이에 계정이 `ACTIVE`가 아니게 됨 | `403 ACCESS_DENIED` |
@@ -109,7 +109,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | 시연 서버에서 허용 목록 밖 계정 | 403 | `DEMO_WRITE_NOT_ALLOWED` |
 | 역할이 ARTIST·EVENT_PARTNER가 아님. `PUT`에서 계정이 `ACTIVE`가 아님 | 403 | `ACCESS_DENIED` |
 | `image` 파트가 없음, 두 번 보냄, 텍스트 파트로 보냄, 다른 파트가 있음, multipart 본문을 읽을 수 없음 | 400 | `VALIDATION_ERROR` |
-| JPEG·PNG가 아님, 디코딩 실패, CMYK·YCCK JPEG, scan이 100개를 넘는 JPEG | 400 | `UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
+| JPEG·PNG가 아님, 디코딩 실패, CMYK·YCCK JPEG, scan이 50개를 넘는 JPEG | 400 | `UNSUPPORTED_PROFILE_IMAGE_FORMAT` |
 | 긴 변 8,192px 초과 또는 50MP 초과 | 400 | `PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE` |
 | 파일이 10MiB를 넘거나 요청 전체가 36MiB를 넘음 | 413 | 없음. Spring 표준 `ProblemDetail` |
 | multipart가 아닌 `PUT` 본문이 64KiB를 넘음(인증 전) | 413 | `REQUEST_BODY_TOO_LARGE`(00 §12) |
@@ -198,7 +198,7 @@ Content-Type: image/jpeg
 400 Bad Request
 {
   "code": "UNSUPPORTED_PROFILE_IMAGE_FORMAT",
-  "message": "JPEG·PNG 이미지만 올릴 수 있다"
+  "message": "읽을 수 있는 JPEG·PNG 이미지만 올릴 수 있습니다."
 }
 ```
 
@@ -206,7 +206,7 @@ Content-Type: image/jpeg
 503 Service Unavailable
 {
   "code": "PROFILE_IMAGE_BUSY",
-  "message": "이미지를 처리하는 요청이 많다. 잠시 뒤 다시 시도한다"
+  "message": "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."
 }
 ```
 

@@ -21,7 +21,7 @@
 | D1 | 범위 | 올리기·교체(`PUT`), 삭제(`DELETE`), 기존 응답 세 곳의 `profileImageUrl`(05 자기 EVENT_PARTNER 프로필, 09 아티스트 프로필, 02 추천 결과의 `artist`)을 만든다. 이미지만 따로 조회하는 API는 두지 않는다. 회원마다 이미지는 한 장이다 | SSOT `ART-027`·`MVP-125`, 기존 계약의 보는 사람(05 §0, 09 §4.2, 02 §2) |
 | D2 | 보는 사람과 주소 (H1) | 비공개 버킷에 두고, 응답마다 서명 주소(기본 10분)를 준다. 주소를 주는 곳은 지금 계약이 그 프로필을 보여 주는 곳뿐이다. 본인은 자기 이미지를 05·09에서, EVENT_PARTNER는 `ACTIVE` ARTIST의 이미지를 09 §4.2와 02에서 본다. EVENT_PARTNER의 이미지는 본인만 본다. 비로그인 공개, 다른 사용자에게 EVENT_PARTNER 이미지 보이기 같은 더 넓은 공개는 NSU-173이 정한다 | 2026-12-08 사용자 결정(H1), SSOT `SEC-118` Signed URL(재확인) |
 | D3 | 저장 형식과 원본 (H4) | 원본을 남기지 않는다. 긴 변 512px 이하(확대하지 않음) JPEG(품질 0.85, sRGB, 메타데이터 없음) 한 장만 저장한다. 2026-12-08 사용자 결정이며, 원본을 버려 더 큰 크기가 필요해지면 사용자가 다시 올려야 한다(알려진 한계) | 2026-12-08 사용자 결정(H4) |
-| D4 | 받는 입력 | multipart 파트 `image` 하나. JPEG·PNG만 받고 형식은 파일 앞 바이트로 판별한다. 파일 크기는 전역 multipart 상한(10MiB) 그대로다. 긴 변 8,192px 이하, 픽셀 수 50MP 이하(2026-12-08 실측으로 확정, 디코딩은 source subsampling). 진행형 JPEG의 scan(SOS 마커)이 100개를 넘으면 디코딩하지 않고 형식 오류다. EXIF 방향을 반영하고, 투명 영역은 흰 배경에 합친다. CMYK·YCCK JPEG는 형식 오류다. 최소 크기는 없다. HEIC는 화면이 JPEG로 바꿔 보낸다 | Rationale D4 |
+| D4 | 받는 입력 | multipart 파트 `image` 하나. JPEG·PNG만 받고 형식은 파일 앞 바이트로 판별한다. 파일 크기는 전역 multipart 상한(10MiB) 그대로다. 긴 변 8,192px 이하, 픽셀 수 50MP 이하(2026-12-08 실측으로 확정, 디코딩은 source subsampling). 진행형 JPEG의 scan(SOS 마커)이 50개를 넘으면 디코딩하지 않고 형식 오류다. EXIF 방향을 반영하고, 투명 영역은 흰 배경에 합친다. CMYK·YCCK JPEG는 형식 오류다. 최소 크기는 없다. HEIC는 화면이 JPEG로 바꿔 보낸다 | Rationale D4 |
 | D5 | 모듈과 공개 포트 | 새 패키지 `com.nsu.capstone.profileimage`. 다른 모듈이 쓰는 공개 타입은 `ProfileImages`(`mine(Jwt)`, `ofArtists(Collection<UUID>)`)와 `ProfileImageUrl` 둘이다. 저장·검사·정리·서명은 모듈 안에 둔다. music 저장소(`PrivateObjectStore`)는 공개하지 않는다 | architect 기반 후보 1, Rationale D5 |
 | D6 | 표 | 역할 공용 `profile_images`(회원마다 한 행)와 삭제 대기열 `profile_image_deletions`를 새로 만든다(Flyway, 임시 번호 V24). 기존 프로필 표에 칸을 더하지 않는다. 객체 키는 `private/profile-images/<UUID v4>`이다 | Rationale D6 |
 | D7 | 쓰기 순서 | 의도 기록(대기열에 새 키, 자동 커밋) → 저장소 PUT(트랜잭션 밖) → 짧은 트랜잭션(잠금 대기 3초, 계정 `ACTIVE` 확인, 의도 회수, upsert `RETURNING old.object_key`, 옛 키를 대기열에) → 커밋 뒤 옛 객체를 바로 지움. 결과를 모르는 커밋은 `500`이고 화면은 프로필을 다시 받는다 | Rationale D7 |
@@ -202,7 +202,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 - CMYK·YCCK JPEG는 형식 오류다. ImageIO가 색을 바르게 읽지 못한다. ICC 프로필은 버린다(sRGB로 가정). 색이 조금 달라질 수 있는 것은 알려진 한계다.
 - 픽셀 상한 50MP와 자리 2개는 실측으로 확정했다(2026-12-08, impl-nsu-130. 7,071×7,071 입력 2개 동시, temurin 25, G1, CPU 2개). 통째 디코딩은 RGBA8 PNG 2개에 힙 1,200MiB가 들고 RGBA16 PNG은 1개에 896MiB가 들어 맞지 않는다. `ImageReadParam.setSourceSubsampling`(배율 = 긴 변 / 1,024)으로 읽으면 모든 형식이 2개 동시에 힙 64~96MiB다. 그래서 상한을 낮추지 않고 코덱은 subsampling으로 읽는다. 출력은 긴 변 512px이라 화질 차이가 없다.
 - 진행형 JPEG의 계수 버퍼는 네이티브 메모리라 subsampling으로 줄지 않는다. 2개 동시 최대 RSS는 4:2:0이 461MiB, 4:4:4가 746MiB(JVM 자체 약 40MiB 포함)다. 시연 서버(t3.small, 2GiB)에 들어가지만 여유가 크지 않다. 앱 전체 RSS는 재지 않았다(알려진 한계).
-- 같은 scan을 반복해 붙인 진행형 JPEG는 작은 파일로 디코딩 시간을 끝없이 늘린다(실측: 369KB, scan 1,010개, 1개에 145초). 그래서 디코딩 전에 SOS 마커(`FF DA`)를 세어 100개를 넘으면 형식 오류로 거절한다. 일반 진행형 JPEG는 scan이 10개 안팎이다. 디코딩 시간 상한 뒤 중단하는 안은 ImageIO의 `abort`가 진행형 입력을 읽는 중에 듣는지 확인되지 않아 고르지 않았다. 새 `code`·설정 없이 기존 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`을 쓴다. 화면은 다른 파일을 고르게 하면 된다.
+- 같은 scan을 반복해 붙인 진행형 JPEG는 작은 파일로 디코딩 시간을 끝없이 늘린다(실측: 369KB, scan 1,010개, 1개에 145초). 그래서 디코딩 전에 SOS 마커(`FF DA`)를 세어 50개를 넘으면 형식 오류로 거절한다. 일반 진행형 JPEG는 scan이 10개 안팎이다. 상한은 실측으로 정했다(7,071×7,071 1개, 실제 코덱, CPU 2개): scan 10개 1.1~1.7초, 32개 3.2~3.7초, 50개 5.9~8.2초, 100개 9.3~13.7초. 100개는 자리 하나를 10초 넘게 잡고, 32개는 드문 인코더의 정상 파일을 거절할 여지가 커 50개로 정했다. 시연 서버(t3.small)에서는 재지 못해 더 느릴 수 있다(알려진 한계). 디코딩 시간 상한 뒤 중단하는 안은 ImageIO의 `abort`가 진행형 입력을 읽는 중에 듣는지 확인되지 않아 고르지 않았다. 새 `code`·설정 없이 기존 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`을 쓴다. 화면은 다른 파일을 고르게 하면 된다.
 
 ### D5 모듈과 공개 포트
 
@@ -738,9 +738,9 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | I1 | JPEG·PNG는 통과한다. GIF·WebP·HEIC·PDF·텍스트는 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`. 파일 이름·`Content-Type`은 판정에 쓰지 않는다 |
 | I2 | 8,192×1은 통과, 8,193×1은 `PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE`. 7,071×7,071(약 49.99MP)은 통과, 7,072×7,071은 거절. 거절은 헤더만 읽고 디코딩하지 않는다 |
 | I3 | EXIF 방향 1~8 fixture 8개가 모두 바로 선 결과가 된다 |
-| I4 | 투명 PNG는 흰 배경이 된다. CMYK·YCCK JPEG와 잘린 JPEG는 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`. scan이 101개인 진행형 JPEG는 디코더를 부르지 않고 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`이고, 100개는 통과한다 |
+| I4 | 투명 PNG는 흰 배경이 된다. CMYK·YCCK JPEG와 잘린 JPEG는 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`. scan이 51개인 진행형 JPEG는 디코더를 부르지 않고 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`이고, 50개는 통과한다 |
 | I5 | 출력은 JPEG이고 긴 변이 512 이하다. 100×50 입력은 100×50 그대로다. 출력에 EXIF·GPS·ICC·코멘트 세그먼트가 없다 |
-| I6 | (측정) 50MP 입력 2개를 자리 2개로 동시에 처리할 때 subsampling으로 힙이 상한 안에 든다(2026-12-08 실측 반영). 구현 뒤 scan 100개·최대 크기 진행형 JPEG 1개의 처리 시간을 재어 보고한다 |
+| I6 | (측정) 50MP 입력 2개를 자리 2개로 동시에 처리할 때 subsampling으로 힙이 상한 안에 든다(2026-12-08 실측 반영). scan 상한(50개)·최대 크기 진행형 JPEG 1개의 처리 시간은 Rationale D4의 실측을 따른다 |
 
 **Q. 삭제 대기열과 정리 작업**
 
