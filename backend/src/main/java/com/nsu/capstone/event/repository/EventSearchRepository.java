@@ -77,12 +77,15 @@ public class EventSearchRepository {
     /** 목록 범위(15 §2), 검색 조건(15 §3), cursor 위치를 담은 `WHERE` 절. */
     private static final class Where {
 
-        private final StringBuilder sql =
-                new StringBuilder("WHERE deleted_at IS NULL AND status = 'OPEN' AND start_at > :now\n");
+        private final StringBuilder sql = new StringBuilder("WHERE deleted_at IS NULL AND status = 'OPEN'\n");
         private final Map<String, Object> parameters = new HashMap<>();
 
         private Where(EventSearchCondition condition, Instant now, @Nullable EventCursor cursor) {
-            parameters.put("now", now);
+            // cursor 조건이 이미 보장하는 start_at 하한은 걸지 않는다. 함께 걸면 PostgreSQL이 그 하한부터 cursor까지
+            // 인덱스를 훑어 뒤 페이지일수록 느려진다
+            if (cursor == null || !cursor.startAt().isAfter(now)) {
+                and("start_at > :now", "now", now);
+            }
             if (condition.provinceCode() != null) {
                 and("region_code LIKE :province", "province", condition.provinceCode() + "%");
             }
@@ -90,7 +93,10 @@ public class EventSearchRepository {
                 and("region_code = :district", "district", condition.districtCode());
             }
             if (condition.startDateFrom() != null) {
-                and("start_at >= :startsFrom", "startsFrom", startOfDay(condition.startDateFrom()));
+                Instant startsFrom = startOfDay(condition.startDateFrom());
+                if (cursor == null || cursor.startAt().isBefore(startsFrom)) {
+                    and("start_at >= :startsFrom", "startsFrom", startsFrom);
+                }
             }
             if (condition.startDateTo() != null) {
                 and(

@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -51,6 +52,18 @@ class EventSearchPagingIntegrationTest extends EventSearchTestBase {
         assertThat(idsOf(second)).containsExactlyElementsOf(expected.subList(2, 4));
         assertThat(idsOf(third)).containsExactlyElementsOf(expected.subList(4, 5));
         assertThat(third.path("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("cursor가 조건이나 지금 시각보다 앞이면 그 하한을 그대로 지킨다")
+    void keepsTheLowerBoundsThatTheCursorDoesNotCover() throws Exception {
+        List<String> ids = registerDaily(3);
+        String afterFirst = "cursor=" + page("size=1").path("nextCursor").asString();
+
+        assertThat(idsOf(page(afterFirst, "startDateFrom=2026-11-03"))).containsExactly(ids.get(2));
+
+        clock.set(Instant.parse("2026-11-02T10:00:00Z"));
+        assertThat(idsOf(page(afterFirst))).containsExactly(ids.get(2));
     }
 
     @Test

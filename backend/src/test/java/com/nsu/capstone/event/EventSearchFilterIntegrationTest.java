@@ -71,6 +71,16 @@ class EventSearchFilterIntegrationTest extends EventSearchTestBase {
         expectInvalid("startDateTo=2026-12-19", "startDateTo=2026-12-19");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1\0", "\0\0", "1168\0", "ab", "abcde"})
+    @DisplayName("숫자 2·5자리가 아닌 regionCode는 DB에 넘기지 않고 400이다")
+    void rejectsRegionCodesThatAreNotDigits(String regionCode) throws Exception {
+        expectInvalid("regionCode=" + regionCode);
+        perform("/api/v1/events/region-counts", partner, "regionCode=" + regionCode)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
     @Test
     @DisplayName("장르는 하나라도 겹치면, 행사 종류는 보낸 값 중 하나면 나온다")
     void filtersByGenresAndEventTypes() throws Exception {

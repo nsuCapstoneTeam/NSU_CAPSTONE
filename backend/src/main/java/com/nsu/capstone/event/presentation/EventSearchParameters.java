@@ -13,6 +13,7 @@ import java.time.format.DateTimeParseException;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.MultiValueMap;
@@ -27,8 +28,9 @@ class EventSearchParameters {
     private static final int DEFAULT_SIZE = 20;
     private static final int MAX_SIZE = 100;
     private static final long MAX_FEE = 1_000_000_000L;
-    private static final int PROVINCE_CODE_LENGTH = 2;
-    private static final int DISTRICT_CODE_LENGTH = 5;
+    // 길이만 보면 NUL이 든 값이 DB까지 가 500이 된다
+    private static final Pattern PROVINCE_CODE = Pattern.compile("\\d{2}");
+    private static final Pattern DISTRICT_CODE = Pattern.compile("\\d{5}");
     // 공연 가능 일정 API(11 §2.1)와 같은 날짜 범위
     private static final LocalDate MIN_DATE = LocalDate.of(2000, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2099, 12, 31);
@@ -40,9 +42,9 @@ class EventSearchParameters {
         String provinceCode = null;
         String districtCode = null;
         if (regionCode != null) {
-            if (regionCode.length() == PROVINCE_CODE_LENGTH) {
+            if (PROVINCE_CODE.matcher(regionCode).matches()) {
                 provinceCode = regionCode;
-            } else if (regionCode.length() == DISTRICT_CODE_LENGTH) {
+            } else if (DISTRICT_CODE.matcher(regionCode).matches()) {
                 districtCode = regionCode;
             } else {
                 throw invalid();
