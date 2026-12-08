@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import javax.sql.DataSource;
@@ -48,5 +49,38 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
         }
 
         assertThat(imageKeys(artist)).containsExactly(key);
+    }
+
+    @Test
+    void 같은_이름의_임시_표가_있는_연결에서_탈퇴해도_실제_표에서_파기한다() throws Exception {
+        String key = insertImage(artist);
+
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute("CREATE TEMP TABLE profile_images (user_id uuid, object_key text)");
+                statement.execute("CREATE TEMP TABLE profile_image_deletions"
+                        + " (object_key text PRIMARY KEY, due_at timestamptz)");
+                statement.execute("INSERT INTO pg_temp.profile_images VALUES ('" + artist.getId() + "', 'temp')");
+
+                statement.executeUpdate(
+                        "UPDATE public.users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'");
+
+                assertThat(count(statement, "pg_temp.profile_images")).as("임시 이미지 표").isOne();
+                assertThat(count(statement, "pg_temp.profile_image_deletions")).as("임시 대기열").isZero();
+            } finally {
+                statement.execute("DROP TABLE IF EXISTS pg_temp.profile_images, pg_temp.profile_image_deletions");
+            }
+        }
+
+        assertThat(imageKeys(artist)).as("실제 이미지 표").isEmpty();
+        assertThat(queuedKeys()).containsExactly(key);
+    }
+
+    private static long count(Statement statement, String table) throws SQLException {
+        try (ResultSet rows = statement.executeQuery("SELECT count(*) FROM " + table)) {
+            rows.next();
+            return rows.getLong(1);
+        }
     }
 }

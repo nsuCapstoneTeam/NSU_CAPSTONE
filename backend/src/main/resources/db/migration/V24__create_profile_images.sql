@@ -30,19 +30,28 @@ CREATE TABLE profile_image_deletions (
 
 CREATE INDEX ix_profile_image_deletions_due_at ON profile_image_deletions (due_at);
 
+-- 트리거 함수는 search_path를 고정하고 표를 트리거가 걸린 표의 스키마(TG_TABLE_SCHEMA)로 한정한다.
+-- 탈퇴를 실행한 세션의 search_path나 같은 이름의 임시 표에 기대지 않기 위해서다(V11과 같은 장치).
+
 -- 탈퇴(D9): 같은 트랜잭션에서 행을 지우고 키를 대기열에 넣는다
 CREATE FUNCTION profile_images_erase_on_withdrawal() RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
 AS $$
+DECLARE
+    erased TEXT;
 BEGIN
     -- REPEATABLE READ에서는 탈퇴 스냅숏 뒤에 커밋된 업로드 행을 보지 못해 남길 수 있다
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION '탈퇴는 READ COMMITTED에서만 처리한다(프로필 이미지 파기)';
     END IF;
-    WITH erased AS (DELETE FROM profile_images WHERE user_id = NEW.id RETURNING object_key)
-    INSERT INTO profile_image_deletions (object_key, due_at)
-    SELECT object_key, now() FROM erased
-    ON CONFLICT (object_key) DO NOTHING;
+    EXECUTE format('DELETE FROM %I.profile_images WHERE user_id = $1 RETURNING object_key', TG_TABLE_SCHEMA)
+        INTO erased USING NEW.id;
+    IF erased IS NOT NULL THEN
+        EXECUTE format('INSERT INTO %I.profile_image_deletions (object_key, due_at) VALUES ($1, now())'
+                       ' ON CONFLICT (object_key) DO NOTHING', TG_TABLE_SCHEMA)
+            USING erased;
+    END IF;
     RETURN NULL;
 END $$;
 
