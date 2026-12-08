@@ -3,6 +3,8 @@ package com.nsu.capstone.profileimage;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -86,6 +88,19 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
                 .isInstanceOfSatisfying(
                         SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
         assertThat(imageKeys(artist)).isEmpty();
+    }
+
+    @Test
+    void 이미지_행의_주인을_바꾸는_UPDATE는_DB가_거절한다() {
+        String key = insertImage(artist);
+        User other = newUser(UserRole.ARTIST, "other-artist@example.com");
+
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                        "UPDATE profile_images SET user_id = ? WHERE user_id = ?", other.getId(), artist.getId()))
+                .rootCause()
+                .isInstanceOfSatisfying(
+                        SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+        assertThat(imageKeys(artist)).containsExactly(key);
     }
 
     private static long count(Statement statement, String table) throws SQLException {

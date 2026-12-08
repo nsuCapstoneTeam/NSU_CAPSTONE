@@ -53,6 +53,22 @@ CREATE TRIGGER trg_profile_images_require_active_owner
     BEFORE INSERT ON profile_images
     FOR EACH ROW EXECUTE FUNCTION profile_images_require_active_owner();
 
+-- ACTIVE 검사는 INSERT에만 있으므로 주인을 바꾸는 UPDATE는 막는다
+CREATE FUNCTION profile_images_keep_owner() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF NEW.user_id IS DISTINCT FROM OLD.user_id THEN
+        RAISE EXCEPTION '프로필 이미지의 주인은 바꿀 수 없다' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_profile_images_keep_owner
+    BEFORE UPDATE OF user_id ON profile_images
+    FOR EACH ROW EXECUTE FUNCTION profile_images_keep_owner();
+
 -- 탈퇴(D9): 같은 트랜잭션에서 행을 지우고 키를 대기열에 넣는다
 CREATE FUNCTION profile_images_erase_on_withdrawal() RETURNS trigger
 LANGUAGE plpgsql
