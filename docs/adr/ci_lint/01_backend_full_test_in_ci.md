@@ -80,7 +80,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 `CiWorkflowTest`(`global.codestyle`)에 아래 단언을 더한다. 이 테스트는 필수 검사인 `backend-lint`에서도 돌아, ruleset을 바꾸기 전에도 job 모양이 달라지면 머지가 막힌다.
 
 1. `backend-test`의 한 step이 `working-directory: backend`에서 정확히 `./gradlew test`를 돌린다.
-2. `backend-test` job에 `if`·`needs`·`continue-on-error`가 없고, 그 step에 `if`·`continue-on-error`가 없다.
+2. `backend-test` job에 `name`·`strategy`·`if`·`needs`·`continue-on-error`가 없고, 그 step에 `if`·`continue-on-error`가 없다. `name`이나 `strategy`(matrix)를 붙이면 check 이름이 바뀌어 필수 검사가 보고되지 않고 모든 PR이 막힌다.
 3. `runs-on`이 `ubuntu-latest`다. public 저장소에서 self-hosted 러너를 쓰면 포크 PR의 코드가 팀 장비에서 돈다.
 4. `timeout-minutes`가 1 이상 45 이하의 숫자다.
 5. 트리거는 필터 없는 `pull_request`와 `main`의 `push`이고, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.

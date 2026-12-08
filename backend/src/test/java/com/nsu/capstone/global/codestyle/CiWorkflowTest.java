@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -13,7 +14,7 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-/** ADR logging/00 Decision 9: 로그 안전 테스트가 PR마다 CI에서 돈다. 워크플로에서 job이 조용히 빠지면 실패한다. */
+/** ADR logging/00 Decision 9, ci_lint/01 5절: 로그 안전 테스트와 백엔드 전체 테스트가 PR마다 CI에서 돈다. 워크플로에서 job이 조용히 빠지면 실패한다. */
 @DisplayName("CI 워크플로")
 class CiWorkflowTest {
 
@@ -26,6 +27,10 @@ class CiWorkflowTest {
 
     /** 별도 JVM 테스트가 끝나지 않는 자식을 만나도 job이 기본 제한(6시간) 근처까지 붙잡히지 않는 상한(분) */
     private static final int MAX_TIMEOUT_MINUTES = 30;
+
+    private static final String FULL_TEST_JOB = "backend-test";
+    private static final String FULL_TEST_COMMAND = "./gradlew test";
+    private static final int FULL_TEST_MAX_TIMEOUT_MINUTES = 45;
 
     private static String ciWorkflow() throws IOException {
         Path backendRoot = LombokStyleFiles.backendRoot(Path.of("").toAbsolutePath());
@@ -49,20 +54,179 @@ class CiWorkflowTest {
     }
 
     private static boolean jobRunsCommand(String workflowYaml, String name, String command) {
-        if (!(job(workflowYaml, name).get("steps") instanceof List<?> steps)) {
-            return false;
+        return !stepsRunning(job(workflowYaml, name), command).isEmpty();
+    }
+
+    /** run이 command 하나뿐인 step들 */
+    private static List<Map<?, ?>> stepsRunning(Map<?, ?> job, String command) {
+        if (!(job.get("steps") instanceof List<?> steps)) {
+            return List.of();
         }
         return steps.stream()
-                .filter(Map.class::isInstance)
-                .map(step -> ((Map<?, ?>) step).get("run"))
-                .anyMatch(run -> run instanceof String script && script.strip().equals(command));
+                .<Map<?, ?>>mapMulti((step, sink) -> {
+                    if (step instanceof Map<?, ?> map
+                            && map.get("run") instanceof String script
+                            && script.strip().equals(command)) {
+                        sink.accept(map);
+                    }
+                })
+                .toList();
     }
 
     /** jobs.backend-log-safety의 timeout-minutes가 1 이상 상한 이하의 숫자다. */
     static boolean jobHasBoundedTimeout(String workflowYaml) {
-        return job(workflowYaml, JOB).get("timeout-minutes") instanceof Integer minutes
+        return jobHasBoundedTimeout(workflowYaml, JOB, MAX_TIMEOUT_MINUTES);
+    }
+
+    private static boolean jobHasBoundedTimeout(String workflowYaml, String name, int maxMinutes) {
+        return job(workflowYaml, name).get("timeout-minutes") instanceof Integer minutes
                 && minutes >= 1
-                && minutes <= MAX_TIMEOUT_MINUTES;
+                && minutes <= maxMinutes;
+    }
+
+    /** jobs.backend-test의 한 step이 backend 폴더에서 전체 테스트 명령만 돌린다. */
+    static boolean fullTestJobRunsAllTests(String workflowYaml) {
+        return stepsRunning(job(workflowYaml, FULL_TEST_JOB), FULL_TEST_COMMAND).stream()
+                .anyMatch(step -> "backend".equals(step.get("working-directory")));
+    }
+
+    /** ADR ci_lint/01 5절 1 */
+    @Test
+    void 전체_테스트_job이_backend에서_gradlew_test를_돌린다() throws IOException {
+        assertThat(fullTestJobRunsAllTests(ciWorkflow()))
+                .as("jobs.%s의 한 step이 backend에서 '%s'", FULL_TEST_JOB, FULL_TEST_COMMAND)
+                .isTrue();
+    }
+
+    @Test
+    void 전체_테스트_명령을_좁히거나_다른_폴더에서_돌리면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  backend-test:
+                    steps:
+                      - working-directory: %s
+                        run: %s
+                """;
+
+        assertThat(fullTestJobRunsAllTests(template.formatted("backend", "./gradlew test")))
+                .isTrue();
+        assertThat(fullTestJobRunsAllTests(template.formatted("frontend", "./gradlew test")))
+                .as("다른 폴더")
+                .isFalse();
+        assertThat(fullTestJobRunsAllTests(template.formatted("backend", "./gradlew test -x test")))
+                .as("제외 옵션")
+                .isFalse();
+        assertThat(fullTestJobRunsAllTests(template.formatted("backend", "./gradlew test || true")))
+                .as("실패 삼키기")
+                .isFalse();
+    }
+
+    /** job에 name·strategy·if·needs·continue-on-error가 없고, 전체 테스트 step에 if·continue-on-error가 없다. */
+    static boolean fullTestJobCannotBeSkipped(String workflowYaml) {
+        Map<?, ?> job = job(workflowYaml, FULL_TEST_JOB);
+        List<Map<?, ?>> testSteps = stepsRunning(job, FULL_TEST_COMMAND);
+        return !testSteps.isEmpty()
+                && hasNoneOf(job, "name", "strategy", "if", "needs", "continue-on-error")
+                && testSteps.stream().allMatch(step -> hasNoneOf(step, "if", "continue-on-error"));
+    }
+
+    private static boolean hasNoneOf(Map<?, ?> map, String... keys) {
+        return Arrays.stream(keys).noneMatch(map::containsKey);
+    }
+
+    /** ADR ci_lint/01 5절 2: GitHub는 건너뛴 job을 성공으로 보고하고, name·strategy는 check 이름을 바꾼다. */
+    @Test
+    void 전체_테스트_job은_건너뛰거나_실패를_무시할_수_없다() throws IOException {
+        assertThat(fullTestJobCannotBeSkipped(ciWorkflow()))
+                .as("jobs.%s와 그 테스트 step에 조건·의존·실패 무시가 없다", FULL_TEST_JOB)
+                .isTrue();
+    }
+
+    @Test
+    void 조건이나_의존이나_실패_무시가_붙으면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  backend-test:
+                    %s
+                    steps:
+                      - working-directory: backend
+                        run: ./gradlew test
+                        %s
+                      - if: always()
+                        uses: actions/upload-artifact@v7
+                """;
+
+        assertThat(fullTestJobCannotBeSkipped(template.formatted("runs-on: ubuntu-latest", "name: 전체 테스트")))
+                .as("결과 보관 step의 if는 허용한다")
+                .isTrue();
+        for (String jobKey : List.of(
+                "if: false",
+                "needs: backend-lint",
+                "continue-on-error: true",
+                "name: 백엔드 테스트",
+                "strategy: {matrix: {java: [25]}}")) {
+            assertThat(fullTestJobCannotBeSkipped(template.formatted(jobKey, "name: 전체 테스트")))
+                    .as("job의 %s", jobKey)
+                    .isFalse();
+        }
+        for (String stepKey : List.of("if: false", "continue-on-error: true")) {
+            assertThat(fullTestJobCannotBeSkipped(template.formatted("runs-on: ubuntu-latest", stepKey)))
+                    .as("step의 %s", stepKey)
+                    .isFalse();
+        }
+    }
+
+    static boolean fullTestJobRunsOnHostedRunner(String workflowYaml) {
+        return "ubuntu-latest".equals(job(workflowYaml, FULL_TEST_JOB).get("runs-on"));
+    }
+
+    /** ADR ci_lint/01 5절 3: self-hosted 러너면 public 저장소의 포크 PR 코드가 팀 장비에서 돈다. */
+    @Test
+    void 전체_테스트_job은_ubuntu_latest에서_돈다() throws IOException {
+        assertThat(fullTestJobRunsOnHostedRunner(ciWorkflow()))
+                .as("jobs.%s.runs-on", FULL_TEST_JOB)
+                .isTrue();
+    }
+
+    @Test
+    void self_hosted_러너를_쓰면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  backend-test:
+                    runs-on: %s
+                """;
+
+        assertThat(fullTestJobRunsOnHostedRunner(template.formatted("ubuntu-latest")))
+                .isTrue();
+        assertThat(fullTestJobRunsOnHostedRunner(template.formatted("self-hosted")))
+                .isFalse();
+        assertThat(fullTestJobRunsOnHostedRunner(template.formatted("[self-hosted, ubuntu-latest]")))
+                .isFalse();
+    }
+
+    static boolean fullTestJobHasBoundedTimeout(String workflowYaml) {
+        return jobHasBoundedTimeout(workflowYaml, FULL_TEST_JOB, FULL_TEST_MAX_TIMEOUT_MINUTES);
+    }
+
+    /** ADR ci_lint/01 5절 4 */
+    @Test
+    void 전체_테스트_job은_제한_시간을_가진다() throws IOException {
+        assertThat(fullTestJobHasBoundedTimeout(ciWorkflow()))
+                .as("jobs.%s의 timeout-minutes는 1 이상 %d 이하의 숫자", FULL_TEST_JOB, FULL_TEST_MAX_TIMEOUT_MINUTES)
+                .isTrue();
+    }
+
+    @Test
+    void 전체_테스트_job의_제한_시간이_45분을_넘으면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  backend-test:
+                    timeout-minutes: %s
+                """;
+
+        assertThat(fullTestJobHasBoundedTimeout(template.formatted("45"))).isTrue();
+        assertThat(fullTestJobHasBoundedTimeout(template.formatted("46"))).isFalse();
+        assertThat(fullTestJobHasBoundedTimeout(template.formatted("0"))).isFalse();
     }
 
     @Test
