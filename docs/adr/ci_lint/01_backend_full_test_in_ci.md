@@ -77,18 +77,18 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 
 ### 5. 테스트로 강제한다
 
-`CiWorkflowTest`(`global.codestyle`)에 아래 단언을 더한다. 이 테스트는 필수 검사인 `backend-lint`에서도 돌아, ruleset을 바꾸기 전에도 `backend-test` job의 모양이 달라지면 머지가 막힌다. `backend-lint` 자체가 건너뛰어지는 것은 `backend-test`가 잡는다.
+`CiWorkflowTest`(`global.codestyle`)에 아래 단언을 더한다. 이 테스트는 필수 검사인 `backend-lint`에서도 돌아, ruleset을 바꾸기 전에도 `backend-test` job의 모양이 달라지면 머지가 막힌다. `backend-lint` 자체가 건너뛰어지는 것은 `backend-test`가 잡는다(필수 지정 전에는 4절 2단계의 직접 확인이 막는다).
 
 1. `backend-test`의 한 step이 `working-directory: backend`에서 정확히 `./gradlew test`를 돌린다.
 2. `backend-test` job의 키는 `runs-on`·`timeout-minutes`·`steps`뿐이고, 테스트 step의 키는 `name`·`run`·`working-directory`뿐이다. 테스트 앞의 step은 `actions/checkout`(`with` 없음), `actions/setup-java`, `gradle/actions/setup-gradle` 셋뿐이고, 최상위에 `defaults`·`env`가 없다. 허용 목록이라 키나 step을 더하려면 이 단언과 ADR을 함께 고친다.
-3. `ci.yml`의 모든 job은 `runs-on`이 `ubuntu-latest`이고 `if`·`needs`·`continue-on-error`·`permissions`가 없다. 모든 step에 `continue-on-error`가 없고, `run` step에는 `if`가 없다. self-hosted 러너를 쓰면 포크 PR의 코드가 팀 장비에서 돈다. `ci.yml`은 PR 검사 전용이고, 권한이 필요한 이미지 게시는 [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md)대로 `backend-image.yml`에 둔다.
+3. `ci.yml`의 모든 job과 step은 허용한 키만 쓴다. job은 `runs-on`·`timeout-minutes`·`steps`·`defaults`(`run.working-directory`만), step은 `name`·`uses`·`with`·`run`·`working-directory`와 `uses` step의 `if`뿐이다. `actions/checkout`의 `with`는 `fetch-depth`만 쓴다. `runs-on`은 `ubuntu-latest`다(self-hosted면 포크 PR의 코드가 팀 장비에서 돈다). 새 키를 쓰려면 이 단언과 ADR을 함께 고친다. `ci.yml`은 PR 검사 전용이고, 권한이 필요한 이미지 게시는 [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md)대로 `backend-image.yml`에 둔다.
 4. `timeout-minutes`가 1 이상 45 이하의 숫자다.
 5. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
 6. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
 7. 최상위 `permissions`는 `contents: read`뿐이고, 파일에 `secrets` 컨텍스트 참조가 없다.
 8. 어느 job 하나는 job의 `if`·`needs`·`continue-on-error`와 step의 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 되돌리기에서도 남긴다.
 
-경계: 이 단언은 workflow 파일만 본다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
+경계: 이 단언은 workflow 파일의 키 모양과 필수 명령(전체 테스트, 파일 검사 테스트, 로그 안전 테스트)만 본다. 다른 step의 명령을 바꾸거나 더하는 것(`$GITHUB_ENV` 조작 포함)과 이 테스트 자체를 고치는 것은 PR 리뷰가 본다. 이런 우회는 형태가 끝없고 테스트를 고치면 그만이라 단언을 더 늘리지 않는다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
 
 구현 주의: 테스트가 쓰는 SnakeYAML은 `on:` 키를 문자열이 아니라 Boolean `true`로 읽는다.
 

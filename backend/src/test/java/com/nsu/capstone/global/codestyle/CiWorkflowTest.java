@@ -34,6 +34,7 @@ class CiWorkflowTest {
     private static final String FULL_TEST_JOB = "backend-test";
     private static final String FULL_TEST_COMMAND = "./gradlew test";
     private static final int FULL_TEST_MAX_TIMEOUT_MINUTES = 45;
+    private static final String ADD_KEY_GUIDE = "새 키를 쓰려면 CiWorkflowTest와 ADR ci_lint/01 5절을 함께 고친다";
     private static final List<String> STEPS_BEFORE_FULL_TEST =
             List.of("actions/checkout", "actions/setup-java", "gradle/actions/setup-gradle");
     private static final Pattern SECRETS_CONTEXT = Pattern.compile("\\bsecrets\\b", Pattern.CASE_INSENSITIVE);
@@ -162,7 +163,7 @@ class CiWorkflowTest {
     @Test
     void 전체_테스트_job은_허용한_모양_그대로다() throws IOException {
         assertThat(fullTestJobHasOnlyAllowedShape(ciWorkflow()))
-                .as("jobs.%s의 키, 테스트 step의 키, 앞선 step", FULL_TEST_JOB)
+                .as("jobs.%s의 키, 테스트 step의 키, 앞선 step. %s", FULL_TEST_JOB, ADD_KEY_GUIDE)
                 .isTrue();
     }
 
@@ -439,34 +440,52 @@ class CiWorkflowTest {
         }
     }
 
-    /** 모든 job이 ubuntu-latest에서 돌고, 건너뛰거나 실패를 무시하거나 권한을 따로 둘 수 없다. */
-    static boolean everyJobAlwaysRunsOnHostedRunner(String workflowYaml) {
+    /** 모든 job과 step이 허용한 키만 쓰고 ubuntu-latest에서 돈다. 모르는 키는 거절한다. */
+    static boolean everyJobUsesOnlyAllowedKeys(String workflowYaml) {
         return workflow(workflowYaml).get("jobs") instanceof Map<?, ?> jobs
                 && !jobs.isEmpty()
                 && jobs.values().stream()
                         .allMatch(value -> value instanceof Map<?, ?> job
+                                && Set.of("runs-on", "timeout-minutes", "steps", "defaults")
+                                        .containsAll(job.keySet())
                                 && "ubuntu-latest".equals(job.get("runs-on"))
-                                && hasNoneOf(job, "if", "needs", "continue-on-error", "permissions")
+                                && (!job.containsKey("defaults") || setsOnlyWorkingDirectory(job.get("defaults")))
                                 && job.get("steps") instanceof List<?> steps
-                                && steps.stream().allMatch(CiWorkflowTest::stepCannotHideFailure));
+                                && steps.stream().allMatch(CiWorkflowTest::stepUsesOnlyAllowedKeys));
     }
 
-    private static boolean stepCannotHideFailure(Object value) {
-        return value instanceof Map<?, ?> step
-                && !step.containsKey("continue-on-error")
-                && !(step.containsKey("run") && step.containsKey("if"));
+    private static boolean setsOnlyWorkingDirectory(Object defaults) {
+        return defaults instanceof Map<?, ?> map
+                && Set.of("run").containsAll(map.keySet())
+                && map.get("run") instanceof Map<?, ?> run
+                && Set.of("working-directory").containsAll(run.keySet());
+    }
+
+    private static boolean stepUsesOnlyAllowedKeys(Object value) {
+        if (!(value instanceof Map<?, ?> step)
+                || !Set.of("name", "uses", "with", "run", "working-directory", "if")
+                        .containsAll(step.keySet())
+                || (step.containsKey("run") && step.containsKey("if"))) {
+            return false;
+        }
+        boolean checkout =
+                step.get("uses") instanceof String uses && uses.split("@")[0].equalsIgnoreCase("actions/checkout");
+        return !checkout
+                || !step.containsKey("with")
+                || step.get("with") instanceof Map<?, ?> with
+                        && Set.of("fetch-depth").containsAll(with.keySet());
     }
 
     /** ADR ci_lint/01 5절 3: ci.yml은 PR 검사 전용이다. */
     @Test
-    void 모든_job은_조건_없이_ubuntu_latest에서_읽기_권한으로_돈다() throws IOException {
-        assertThat(everyJobAlwaysRunsOnHostedRunner(ciWorkflow()))
-                .as("ci.yml의 모든 job과 step")
+    void 모든_job과_step은_허용한_키만_쓴다() throws IOException {
+        assertThat(everyJobUsesOnlyAllowedKeys(ciWorkflow()))
+                .as("ci.yml의 모든 job과 step. %s", ADD_KEY_GUIDE)
                 .isTrue();
     }
 
     @Test
-    void job_하나라도_건너뛰거나_권한을_넓히거나_러너를_바꾸면_통과하지_못한다() {
+    void 허용하지_않은_키나_다른_러너나_checkout_ref가_있으면_통과하지_못한다() {
         String template = """
                 jobs:
                   first:
@@ -481,33 +500,55 @@ class CiWorkflowTest {
                         %s
                 """;
         String runner = "ubuntu-latest";
-        String jobName = "name: 두 번째";
+        String jobName = "timeout-minutes: 10";
         String run = "run: ./gradlew test";
         String stepName = "name: 테스트";
 
-        assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(runner, jobName, run, stepName)))
+        assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(runner, jobName, run, stepName)))
                 .isTrue();
-        assertThat(everyJobAlwaysRunsOnHostedRunner(
+        assertThat(everyJobUsesOnlyAllowedKeys(
                         template.formatted(runner, jobName, "uses: actions/upload-artifact@v7", "if: always()")))
                 .as("uses step의 if는 허용한다")
                 .isTrue();
         for (String other : List.of("self-hosted", "[self-hosted, ubuntu-latest]")) {
-            assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(other, jobName, run, stepName)))
+            assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(other, jobName, run, stepName)))
                     .as(other)
                     .isFalse();
         }
-        for (String jobKey :
-                List.of("if: false", "needs: first", "continue-on-error: true", "permissions: {contents: write}")) {
-            assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(runner, jobKey, run, stepName)))
+        for (String jobKey : List.of(
+                "if: false",
+                "needs: first",
+                "continue-on-error: true",
+                "permissions: {contents: write}",
+                "env: {BASH_ENV: ./skip.sh}",
+                "defaults: {run: {shell: 'true {0}'}}",
+                "container: alpine")) {
+            assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(runner, jobKey, run, stepName)))
                     .as("job의 %s", jobKey)
                     .isFalse();
         }
-        assertThat(everyJobAlwaysRunsOnHostedRunner(template.formatted(runner, jobName, run, "if: false")))
+        assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(runner, jobName, run, "if: false")))
                 .as("run step의 if")
                 .isFalse();
-        assertThat(everyJobAlwaysRunsOnHostedRunner(
+        assertThat(everyJobUsesOnlyAllowedKeys(
                         template.formatted(runner, jobName, "uses: actions/checkout@v7", "continue-on-error: true")))
                 .as("step의 continue-on-error")
+                .isFalse();
+        for (String stepKey : List.of("shell: 'true {0}'", "env: {BASH_ENV: ./skip.sh}")) {
+            assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(runner, jobName, run, stepKey)))
+                    .as("step의 %s", stepKey)
+                    .isFalse();
+        }
+        assertThat(everyJobUsesOnlyAllowedKeys(
+                        template.formatted(runner, "defaults: {run: {working-directory: frontend}}", run, stepName)))
+                .as("작업 폴더 기본값은 허용한다")
+                .isTrue();
+        String checkout = "uses: actions/checkout@v7";
+        assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(runner, jobName, checkout, "with: {fetch-depth: 0}")))
+                .as("checkout의 fetch-depth는 허용한다")
+                .isTrue();
+        assertThat(everyJobUsesOnlyAllowedKeys(template.formatted(runner, jobName, checkout, "with: {ref: main}")))
+                .as("checkout이 다른 커밋을 받는다")
                 .isFalse();
     }
 
