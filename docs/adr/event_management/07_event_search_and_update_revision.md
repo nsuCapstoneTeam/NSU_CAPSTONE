@@ -170,7 +170,7 @@ GET /api/v1/events?regionCode=11&genres=BALLAD,ACOUSTIC&size=8      (실명 본�
   EventSearchService.search             @Transactional(readOnly = true, isolation = REPEATABLE_READ)
     now = clock.instant()                                           요청마다 한 번
     regionRepository.existsByProvinceCode("11")                     없으면 400 VALIDATION_ERROR
-    canViewPrivateEvents.visibleAmong(viewerId, now, candidates)
+    canViewPrivateEvents.visibleAmong(viewerId, candidates)        now는 서비스가 한 번 읽어 candidates·page 질의에 쓴다
       identityVerifications.isVerifiedArtist(viewerId)               거짓이면 {} (후보·일정을 읽지 않는다)
       profiles.findByArtistIds({viewerId})                           없으면 {}
       candidates.get()                                               PRIVATE·남의 행사·목록 범위·조건·cursor 뒤
@@ -206,7 +206,7 @@ public interface CanViewPrivateEvents {
      * 판정 조회(본인확인·프로필·일정)와 candidates의 예외는 그대로 던진다.
      * 행사 한 건의 판정 예외는 그 행사만 거부한다.
      */
-    Set<UUID> visibleAmong(UUID viewerId, Instant now, Supplier<List<Event>> candidates);
+    Set<UUID> visibleAmong(UUID viewerId, Supplier<List<Event>> candidates);
 }
 
 // event.application
@@ -243,7 +243,7 @@ public class EventSearchService {
 // recommendation.eligibility.application: 상세와 목록이 같은 판정 메서드를 쓴다
 class MatchingArtistCanViewPrivateEvent implements CanViewPrivateEvent, CanViewPrivateEvents {
     public boolean canView(Event event, UUID viewerId);   // 지금과 같다. 거부 INFO 로그도 그대로
-    public Set<UUID> visibleAmong(UUID viewerId, Instant now, Supplier<List<Event>> candidates);
+    public Set<UUID> visibleAmong(UUID viewerId, Supplier<List<Event>> candidates);
     private static @Nullable String rejection(
             EligibilityInput input, Event event, @Nullable ArtistProfile profile, List<ScheduleSlot> slots);
 }
