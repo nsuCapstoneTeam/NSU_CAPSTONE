@@ -29,7 +29,7 @@
 | D9 | 탈퇴 (H2) | `users.status`가 `WITHDRAWN`이 되면 마이그레이션의 DB 트리거가 같은 트랜잭션에서 이미지 행을 지우고 키를 대기열에 넣는다. 탈퇴 코드(NSU-167)는 따로 부르지 않는다. 이는 authentication/02 D4의 예외이며, #370 D9와 같은 이유(잠금 순서·보존 조건·삭제 순서가 없는 표)로 고른 2026-12-08 사용자 결정이다. 강석윤 님이 #370 리뷰에서 D9 트리거에 반대하면 이 결정도 다시 묻는다 | 2026-12-08 사용자 결정(H2), SSOT `AUTH-162` 5항 |
 | D10 | 정지와 글 프로필 삭제 | `SUSPENDED`는 이미지를 지우지 않고, 남에게 주소를 주지 않는다(D11의 `ACTIVE` 조인). 글 프로필 `DELETE`(05·09)는 이미지를 지우지 않는다. 이미지는 이 API의 `DELETE`나 탈퇴로만 지운다 | SSOT `AUTH-162` 5항, Rationale D10 |
 | D11 | 읽기와 서명 | 읽기는 트랜잭션 밖에서만 한다. 트랜잭션 안에서 부르면 `IllegalStateException`이다. `mine(Jwt)`는 호출자 자신의 이미지라 계정 상태를 보지 않는다. `ofArtists`는 `ANY(uuid[])` 한 번으로 읽고 `users.role = 'ARTIST' AND status = 'ACTIVE'`인 회원만 돌려준다. 저장소가 꺼져 있으면 DB를 읽지 않고 빈 결과다. 이미지 키 조회(DB 오류)나 서명에 실패하면 그 칸만 `null`이고 ERROR 로그를 한 번 남긴다. 이미지 때문에 프로필·추천 응답이 실패하지 않는다 | #370 D8, Rationale D11 |
-| D12 | 주소 재사용과 캐시 | 서명 기간 `profile-image.url-ttl`(기본 10분, 1~10분, 기동 때 검사). 같은 키의 주소는 실제로 쓸 수 있는 남은 시간이 서명 기간의 절반 이상이면 다시 준다(서버마다 크기 상한이 있는 메모). 실제 만료는 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각이고, 만료를 알 수 없는 임시 자격 증명이면 다시 주지 않는다. 객체 메타데이터는 `Content-Type: image/jpeg`, `Cache-Control: private, no-cache`다. 서명할 때 응답 머리글 `Cache-Control: private`와 `Expires: 주소의 만료 시각`을 함께 서명해(`response-cache-control`·`response-expires`) 브라우저 캐시가 주소의 만료 시각을 넘지 않게 한다. 최소 유효 시간은 약속하지 않는다. 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분(지우기 전에 받은 주소의 만료까지) 보여 줄 수 있다. API 응답의 `Cache-Control: no-store`는 그대로 둔다 | Rationale D12 |
+| D12 | 주소 재사용과 캐시 | 서명 기간 `profile-image.url-ttl`(기본 10분, 1~10분, 기동 때 검사). 같은 키의 주소는 실제로 쓸 수 있는 남은 시간이 서명 기간의 절반 이상이면 다시 준다(서버마다 크기 상한이 있는 메모). 실제 만료는 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각이고, 만료를 알 수 없는 임시 자격 증명이면 다시 주지 않는다. 객체 메타데이터는 `Content-Type: image/jpeg`, `Cache-Control: private, no-cache`다. 서명할 때 응답 머리글 `Cache-Control: private, must-revalidate`와 `Expires: 주소의 만료 시각`을 함께 서명해(`response-cache-control`·`response-expires`) 브라우저가 주소 만료 뒤에는 캐시 응답을 재검증 없이 쓰지 않게 한다. 최소 유효 시간은 약속하지 않는다. 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분(지우기 전에 받은 주소의 만료까지) 보여 줄 수 있다. API 응답의 `Cache-Control: no-store`는 그대로 둔다 | Rationale D12 |
 | D13 | 오류 코드·요청 한도·시연 필터 | 새 `code` 4개: `PROFILE_IMAGE_UNAVAILABLE`(503), `PROFILE_IMAGE_BUSY`(503), `UNSUPPORTED_PROFILE_IMAGE_FORMAT`(400), `PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE`(400). 크기 초과는 전역 표준 `413`(`ProblemDetail`)이고 이미지 전용 코드를 두지 않는다. 요청 한도는 글 프로필과 같은 `PROFILE`(10건 연달아, 그 뒤 2분마다 1건)을 함께 쓴다. 시연 서버 쓰기 필터(`403 DEMO_WRITE_NOT_ALLOWED`)는 예외 없이 적용한다 | Rationale D13 |
 | D14 | multipart 읽기 | music의 지연 파서와 실패 분류를 `global/web`의 공개 클래스 `MultipartParts`로 옮기고 music과 이 모듈이 함께 쓴다. 업로드 매핑은 `@MultipartEndpoint`로 등록한다. "파일 파트 하나만"은 이 모듈이 검사한다 | Rationale D14 |
 | D15 | 개인정보와 보안 (H3) | 프로필 이미지를 개인정보로 다루고 처리방침에 넣는다. 수집 항목: 프로필 사진(선택), 보관: 회원이 지우거나 탈퇴할 때까지, 2026-12-08 사용자 결정. 원본과 위치 정보(EXIF·GPS)는 남기지 않는다(다시 그리며 버림). Malware Scan은 곡과 같은 시점 규칙으로 NSU-194가 붙이고, 저장 객체는 서버가 다시 그린 JPEG라 사용자가 보낸 바이트가 남지 않는다 | 2026-12-08 사용자 결정(H3), SSOT `SEC-118`·`SEC-120` |
@@ -262,7 +262,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 | 구현량 | 중간 | 중간 |
 
 - 가를 고른 이유: 심판의 High 지적(정리가 늦은 PUT을 앞지르면 영구 고아)을 막는다. 회수는 "아직 정리 작업이 건드리지 않은 의도 행"(`attempts = 0 AND deleted_at IS NULL`)만 지운다. 정리 작업이 먼저 빌린 키라면 요청은 회수에 실패해 `503`이고 자기 키를 지운다. 그 직후 멈춰도 두 번째 삭제가 지운다.
-- 남는 위험: 의도 기록과 저장소 PUT 사이에서 유예 시간의 약 2배보다 오래 멈춘 뒤 PUT하고 바로 죽으면 객체가 남는다. 기동 검사(`intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 2 × 3초)`, 기본값으로 15분 ≥ 204초)가 정상 경로가 유예 시간 안에 끝나게 한다. 자리 대기는 의도 기록 전이라 넣지 않는다. 시연 초기화는 prefix를 비운다.
+- 남는 위험: 의도 기록과 저장소 PUT 사이에서 유예 시간의 약 2배보다 오래 멈춘 뒤 PUT하고 바로 죽으면 객체가 남는다. 기동 검사(`intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 2 × 3초)`, 기본값으로 15분 ≥ 204초)가 정상 경로가 유예 시간 안에 끝나게 한다. 자리 대기는 의도 기록 전이라 넣지 않는다. 이렇게 DB에 기록 없이 남은 객체는 지울 수 없다. 철거·시연 초기화도 그 환경 DB가 적은 키만 지우므로(설계 상세의 롤백, 배포 표의 시연 초기화) 같은 prefix를 다른 환경과 함께 쓰면 이 객체는 남는다(알려진 한계).
 
 ### D9 탈퇴 (H2, 2026-12-08 사용자 결정)
 
@@ -329,7 +329,8 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 
 - 가를 고른 이유: 보안 차이 없이 전송과 화면 경험이 낫다.
 - 메모의 재사용 기한은 주소의 만료와 서명에 쓴 자격 증명의 만료 중 이른 시각으로 계산한다. 서버 역할의 임시 자격 증명이 주소보다 먼저 만료되면 S3가 그 주소를 거절하므로, 주소 만료만 보면 프로필을 다시 받아도 옛 주소가 나온다. 만료 시각을 알 수 없는 임시 자격 증명이면 재사용하지 않는다. 장기 키는 만료가 없어 주소 만료만 본다. SDK가 주는 만료 정보는 구현 첫 단계에서 Context7로 확인한다(리뷰 지적, 2026-12-08).
-- 브라우저 캐시 기한은 주소의 만료 시각에 맞춘다. 객체에 고정 `max-age`를 두면 주소 만료 직전에 처음 받은 응답이 그 뒤로 `max-age`만큼 더 쓰여, 지운 뒤 10분을 넘길 수 있다(RFC 9111 §4.2). 그래서 서명할 때 응답 머리글 `Cache-Control: private`(`max-age` 없음)와 `Expires: 주소 만료 시각`을 함께 서명하고, 객체 메타데이터는 `private, no-cache`로 둔다. 같은 주소를 재사용하므로 다시 볼 때 브라우저 캐시는 그대로 맞는다(리뷰 지적, 2026-12-08).
+- 브라우저 캐시 기한은 주소의 만료 시각에 맞춘다. 객체에 고정 `max-age`를 두면 주소 만료 직전에 처음 받은 응답이 그 뒤로 `max-age`만큼 더 쓰여, 지운 뒤 10분을 넘길 수 있다(RFC 9111 §4.2). 그래서 서명할 때 응답 머리글 `Cache-Control: private, must-revalidate`(`max-age` 없음)와 `Expires: 주소 만료 시각`을 함께 서명하고, 객체 메타데이터는 `private, no-cache`로 둔다. 같은 주소를 재사용하므로 다시 볼 때 브라우저 캐시는 그대로 맞는다(리뷰 지적, 2026-12-08).
+- 같은 종류 지적이 두 번 나와 장치를 넓혔다(2026-12-08 설계 리뷰 2차). 캐시 규칙은 "주소 만료 뒤에는 재검증 없이 캐시 응답을 쓰지 않는다" 하나로 정한다. 서명 응답 머리글은 `Cache-Control: private, must-revalidate`와 `Expires: 주소 만료 시각`이다. `must-revalidate`가 있으면 만료된 응답을 원 서버 확인 없이 쓰지 않고(RFC 9111 §5.2.2.2), 만료된 주소의 확인은 S3가 거절하므로 지운 이미지가 다시 나오지 않는다. 경계: 이미 열려 있는 화면에 그려진 이미지(같은 문서의 메모리 이미지)는 HTTP 캐시가 아니라 이 규칙 밖이다. 화면을 다시 불러오면 사라진다.
 - 화면은 이미지를 못 받으면 기본 이미지를 보여 주고, 그 이미지 주인의 프로필만 한 번 다시 받는다(계약 15 §5). 추천을 다시 요청하지 않는다.
 - API 응답의 `Cache-Control: no-store`는 Spring Security 기본 머리글이 넣고 테스트가 지킨다(#370 D11).
 
@@ -456,7 +457,7 @@ DELETE /api/v1/me/profile-image
                    WHERE p.user_id = ANY(:ids) AND u.role = 'ARTIST' AND u.status = 'ACTIVE' → 서명
   키 조회의 DataAccessException → ERROR 로그 1번, 빈 결과
   서명: 메모의 주소가 실제 만료(주소 만료와 자격 증명 만료 중 이른 시각)까지 TTL/2 이상 남았으면 그것,
-        아니면 presignGetObject(TTL, 응답 머리글 Cache-Control: private, Expires: 주소 만료 시각)
+        아니면 presignGetObject(TTL, 응답 머리글 Cache-Control: private, must-revalidate, Expires: 주소 만료 시각)
         실패하면 그 칸만 null, ERROR 로그 1번
 ```
 
@@ -767,14 +768,14 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 |---|---|
 | R1 | 트랜잭션 안에서 `mine`·`ofArtists`를 부르면 `IllegalStateException`이다 |
 | R2 | `ofArtists`는 `ACTIVE` ARTIST만 돌려준다. `SUSPENDED`·`WITHDRAWN` ARTIST와 EVENT_PARTNER의 ID는 맵에 없다. 100명이어도 문장은 1개다(`StatementCounting`) |
-| R3 | 서명기에 예외를 넣으면 프로필 조회는 `200`, `profileImageUrl`은 `null`, ERROR 로그가 1번이다. 이미지 표 조회에 예외(연결 획득 실패)를 넣어도 05·09 조회·수정과 추천 응답은 `200`이고 본문이 그대로이며 그 칸만 `null`이다. 저장소가 꺼져 있으면 이미지 표를 읽지 않는다(문장 수로 확인) |
+| R3 | 서명기에 예외를 넣으면 프로필 조회는 `200`, `profileImageUrl`은 `null`, ERROR 로그가 1번이다. 이미지 표 조회에 예외(연결 획득 실패)를 넣어도 각 응답의 원래 상태 코드(05·09 조회·수정, 추천 다시 보기, 즉시 추천은 `200`, 행사 추천 생성은 `201`, 02 §0.1)와 본문이 그대로이고 그 칸만 `null`이다. 저장소가 꺼져 있으면 이미지 표를 읽지 않는다(문장 수로 확인) |
 | R4 | 같은 키를 두 번 읽으면 같은 주소다. 시각을 서명 기간의 절반 넘게 옮기면 새 주소다. 서명에 쓴 자격 증명의 만료가 주소 만료보다 이르면, 남은 시간이 서명 기간의 절반 아래로 내려간 뒤의 조회는 새 자격 증명으로 만든 새 주소다. 만료를 알 수 없는 임시 자격 증명이면 늘 새 주소다 |
 | R5 | `PUT` 응답과 05·09 조회 응답의 `Cache-Control`이 `no-store`다 |
 | R6 | 05·09 응답의 필드 집합 테스트에 `profileImageUrl`이 있다. 글 프로필이 없고 이미지만 있으면 05 조회는 `name = null`, `updatedAt = null`, `profileImageUrl`은 주소다 |
 | R7 | EVENT_PARTNER가 `/artists/{id}/profile`로 `ACTIVE` ARTIST를 보면 주소가 있다. ARTIST가 자기를 보면 주소가 있다 |
 | R8 | `ProfileImageUrl.toString()`에 주소가 없다. OpenAPI 스키마에서 `profileImageUrl`은 `null`이 될 수 있는 문자열이다 |
 | R9 | (#370 뒤) 추천 결과의 `artist.profileImageUrl`이 채워지고 추천 응답의 문장 수는 1개 늘어난다 |
-| R10 | (LocalStack) 서명 주소로 받은 이미지 응답에 `Cache-Control: private`와 주소 만료 시각과 같은 `Expires`가 있고 `max-age`가 없다 |
+| R10 | (LocalStack) 서명 주소로 받은 이미지 응답에 `Cache-Control: private, must-revalidate`와 주소 만료 시각과 같은 `Expires`가 있고 `max-age`가 없다. 주소 만료 뒤 같은 주소로 다시 요청하면 S3가 거절한다(캐시가 재검증하면 실패한다) |
 
 **M·O. 마이그레이션과 운영**
 
@@ -829,7 +830,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | 주소는 로그에 남지 않는다 | `toString` 가림 | O2, R8 |
 | DB 함수는 세션의 search_path·임시 표에 기대지 않는다 | 함수마다 `SET search_path` 고정과 `TG_TABLE_SCHEMA` 한정 | W6, W7 |
 | 이미지 장애가 본 응답을 실패시키지 않는다 | `readSafely`와 서명 실패 `null`, 저장소 꺼짐이면 DB를 읽지 않음 | R3 |
-| 다른 환경의 이미지를 지우지 않는다 | 지우는 대상은 그 환경 DB가 적은 키뿐(정리 작업·철거·초기화) | Q1~Q5. 철거·초기화는 runbook 절차(테스트 밖) |
+| 다른 환경의 이미지를 지우지 않는다 | 지우는 대상은 그 환경 DB가 적은 키뿐(정리 작업·철거·초기화). 같은 종류 지적이 두 번 나와(설계 리뷰 1·2차) ADR 안의 삭제 지시를 이 한 규칙으로 맞추고 prefix 전체 삭제는 "그 환경 전용 확인" 조건에서만 둔다 | Q1~Q5. 철거·초기화는 runbook 절차(테스트 밖) |
 | API 응답은 캐시하지 않는다 | Spring Security 기본 머리글 | R5 |
 | multipart 파서는 하나 | `MultipartParts` | O3 |
 | 원본·메타데이터를 남기지 않고 512px 이하만 | 다시 그리기, DB `CHECK` | I5, M1 |
