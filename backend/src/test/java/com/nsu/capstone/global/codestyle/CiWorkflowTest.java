@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -372,6 +373,58 @@ class CiWorkflowTest {
                 "env: {ALL: '${{ toJSON(secrets) }}'}")) {
             assertThat(forkCodeGetsReadOnlyAccess(template.formatted(readOnly, jobKey)))
                     .as(jobKey)
+                    .isFalse();
+        }
+    }
+
+    /** 어느 job 하나는 건너뛰거나 실패를 무시할 수 없는 상태로 전체 테스트나 global.logging 테스트를 돌린다. */
+    static boolean someJobAlwaysRunsLogSafetyTests(String workflowYaml) {
+        return workflow(workflowYaml).get("jobs") instanceof Map<?, ?> jobs
+                && jobs.values().stream()
+                        .anyMatch(value -> value instanceof Map<?, ?> job
+                                && hasNoneOf(job, "if", "needs", "continue-on-error")
+                                && Stream.of(FULL_TEST_COMMAND, COMMAND)
+                                        .flatMap(command -> stepsRunning(job, command).stream())
+                                        .anyMatch(step -> hasNoneOf(step, "if", "continue-on-error")));
+    }
+
+    /** ADR ci_lint/01 5절 8: backend-log-safety를 지우거나 되돌려도 로그의 개인정보 검사는 남는다. */
+    @Test
+    void 로그_안전_테스트를_돌리는_job이_하나는_남는다() throws IOException {
+        assertThat(someJobAlwaysRunsLogSafetyTests(ciWorkflow()))
+                .as("'%s' 또는 '%s'를 돌리는 job", FULL_TEST_COMMAND, COMMAND)
+                .isTrue();
+    }
+
+    @Test
+    void 로그_안전_테스트를_항상_돌리는_job이_없으면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  any-job:
+                    %s
+                    steps:
+                      - run: %s
+                        %s
+                """;
+        String runner = "runs-on: ubuntu-latest";
+        String stepName = "name: 테스트";
+
+        for (String command : List.of(FULL_TEST_COMMAND, COMMAND)) {
+            assertThat(someJobAlwaysRunsLogSafetyTests(template.formatted(runner, command, stepName)))
+                    .as(command)
+                    .isTrue();
+        }
+        assertThat(someJobAlwaysRunsLogSafetyTests(template.formatted(runner, "./gradlew spotlessCheck", stepName)))
+                .as("테스트를 돌리지 않는다")
+                .isFalse();
+        for (String jobKey : List.of("if: false", "needs: backend-lint", "continue-on-error: true")) {
+            assertThat(someJobAlwaysRunsLogSafetyTests(template.formatted(jobKey, COMMAND, stepName)))
+                    .as("job의 %s", jobKey)
+                    .isFalse();
+        }
+        for (String stepKey : List.of("if: false", "continue-on-error: true")) {
+            assertThat(someJobAlwaysRunsLogSafetyTests(template.formatted(runner, COMMAND, stepKey)))
+                    .as("step의 %s", stepKey)
                     .isFalse();
         }
     }
