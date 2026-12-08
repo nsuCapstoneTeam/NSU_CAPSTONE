@@ -59,6 +59,18 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
                 .containsExactly(oldKey);
     }
 
+    @Test
+    void 정지된_계정은_403이고_저장소에_아무것도_올리지_않는다() {
+        changeStatus(artist, "SUSPENDED");
+
+        ResponseEntity<String> response = upload(artist, photo(64, 64));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(403);
+        assertThat(response.getBody()).contains("ACCESS_DENIED");
+        assertThat(storedKeys()).isEmpty();
+        assertThat(queuedKeys()).isEmpty();
+    }
+
     static byte[] photo(int width, int height) {
         return ProfileImageCodecTest.encode(ProfileImageCodecTest.filled(width, height, Color.BLUE), "png");
     }

@@ -35,6 +35,10 @@ class ProfileImageWriter {
 
     /** 의도 기록 → 저장소 PUT → 짧은 트랜잭션 순서다. 저장소에 올린 키는 모두 먼저 DB에 적힌다. */
     void replace(UUID userId, MultipartParts parts) {
+        // 본문을 읽고 이미지를 처리하기 전에 거절한다
+        if (!table.isActiveAccount(userId)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
         NormalizedImage image;
         try (parts) {
             image = codec.normalize(bytes(parts.read().getFirst()));

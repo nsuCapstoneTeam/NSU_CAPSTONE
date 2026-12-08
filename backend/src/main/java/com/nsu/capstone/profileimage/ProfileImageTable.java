@@ -43,6 +43,15 @@ class ProfileImageTable {
                 .update();
     }
 
+    /** 잠그지 않는 확인이다. 저장 트랜잭션은 계정 행을 잠그고 다시 확인한다. */
+    boolean isActiveAccount(UUID userId) {
+        return jdbc.sql("SELECT 1 FROM users WHERE id = :userId AND status = 'ACTIVE'")
+                .param("userId", userId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
     /** @return 바뀌기 전의 객체 키. 처음 올리면 빈 값 */
     Optional<String> save(UUID userId, String objectKey, NormalizedImage image) {
         // RETURNING old는 PostgreSQL 18부터다. 조회 뒤 저장으로 나누지 않아 동시 올리기에도 옛 키를 잃지 않는다
