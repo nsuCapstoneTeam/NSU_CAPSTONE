@@ -16,15 +16,19 @@ import org.junit.jupiter.params.provider.EnumSource;
 /** 포트 확인의 거절 동작을 Docker 없이 본다(ADR test_infrastructure/00 테스트 기준 1). */
 class PortCheckedContainersTest {
 
-    private static final Duration DEADLINE = Duration.ofSeconds(20);
-
     @ParameterizedTest
     @EnumSource(FakeTcpServer.Reply.class)
     @Timeout(15)
     void Postgres_확인은_Postgres가_아닌_서버를_거절한다(FakeTcpServer.Reply reply) throws IOException {
         try (FakeTcpServer server = FakeTcpServer.start(reply)) {
             assertThatThrownBy(() -> PortCheckedContainers.checkPostgres(
-                            "127.0.0.1", server.port(), "test", "test", "test", () -> "1234", DEADLINE))
+                            "127.0.0.1",
+                            server.port(),
+                            "test",
+                            "test",
+                            "test",
+                            () -> "1234",
+                            PortCheckedContainers.DEADLINE))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining(String.valueOf(server.port()));
             assertThat(server.acceptedCount()).isPositive();
@@ -59,8 +63,8 @@ class PortCheckedContainersTest {
     void 거절하면_서비스와_주소와_원인을_담은_WARN_한_줄을_남긴다() throws IOException {
         try (FakeTcpServer server = FakeTcpServer.start(FakeTcpServer.Reply.CLOSE);
                 CapturedLogs logs = CapturedLogs.of(PortCheckedContainers.class)) {
-            assertThatThrownBy(
-                            () -> PortCheckedContainers.checkRedis("127.0.0.1", server.port(), () -> "abcd", DEADLINE))
+            assertThatThrownBy(() -> PortCheckedContainers.checkRedis(
+                            "127.0.0.1", server.port(), () -> "abcd", PortCheckedContainers.DEADLINE))
                     .isInstanceOf(IllegalStateException.class);
 
             assertThat(logs.linesStartingWith("테스트 컨테이너 포트 확인 실패"))
@@ -77,8 +81,8 @@ class PortCheckedContainersTest {
     @Timeout(15)
     void Redis_확인은_Redis가_아닌_서버를_거절한다(FakeTcpServer.Reply reply) throws IOException {
         try (FakeTcpServer server = FakeTcpServer.start(reply)) {
-            assertThatThrownBy(
-                            () -> PortCheckedContainers.checkRedis("127.0.0.1", server.port(), () -> "abcd", DEADLINE))
+            assertThatThrownBy(() -> PortCheckedContainers.checkRedis(
+                            "127.0.0.1", server.port(), () -> "abcd", PortCheckedContainers.DEADLINE))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining(String.valueOf(server.port()));
             assertThat(server.acceptedCount()).isPositive();

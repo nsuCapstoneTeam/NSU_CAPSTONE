@@ -32,7 +32,7 @@ public final class PortCheckedContainers {
 
     private static final int STARTUP_ATTEMPTS = 3;
 
-    private static final Duration DEADLINE = Duration.ofSeconds(20);
+    static final Duration DEADLINE = Duration.ofSeconds(20);
 
     private PortCheckedContainers() {}
 
