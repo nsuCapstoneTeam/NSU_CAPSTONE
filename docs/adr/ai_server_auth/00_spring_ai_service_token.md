@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-12-07** (김동엽, 설계 세션 design-nsu-221)
-- 관련: 서버 협의 010·017(C12)·019·021, 023(이 ADR과 함께 쓰는 서버 협의. 2026-12-08 일부 Accepted: 머리글, `401` 확인 규칙과 순서, 길이 96~512자, `401`·`retryable = false`, 값 비노출. 값 하나·환경 변수, 켠 뒤 확인 절차, b64token 문자 집합, 오류 본문 형식, https·켜는 순서·교체·값 관리, "`401` 전에 남은 본문 읽기"는 아직 Proposed), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §7.1·§7.2, [music_upload/06](../music_upload/06_ai_audio_registration.md) §8·§14·§15, [logging/00](../logging/00_structured_logs_and_request_id.md) 결정 7·10, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(PortOne secret 선례), [runbook](../../runbook/demo_deployment.md) S10·S14, NSU-221(GitHub #361)·151·63
+- 관련: 서버 협의 010·017(C12)·019·021, 023(이 ADR과 함께 쓰는 서버 협의. 2026-12-08 일부 Accepted: 머리글, `401` 확인 규칙과 검사 순서(인증 확인을 경로·본문 검사보다 먼저), 길이 96~512자, `401`·`retryable = false`, 값 비노출. 값 하나·환경 변수, 켠 뒤 확인 절차, b64token 문자 집합, 오류 본문 형식, https, 켜는 순서(Decision 8), 교체, 값 관리, "`401` 전에 남은 본문 읽기"는 아직 Proposed. 켜는 순서 가운데 "Spring이 먼저 보낸 뒤 AI가 켠다"는 선후는 12-07 사용자 결정이다(§9)), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §7.1·§7.2, [music_upload/06](../music_upload/06_ai_audio_registration.md) §8·§14·§15, [logging/00](../logging/00_structured_logs_and_request_id.md) 결정 7·10, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(PortOne secret 선례), [runbook](../../runbook/demo_deployment.md) S10·S14, NSU-221(GitHub #361)·151·63
 
 ---
 
@@ -18,8 +18,9 @@
 | 토큰이 없을 때 | 머리글을 붙이지 않고 요청을 보낸다. 시작할 때 `WARN` 한 줄을 남긴다. 있으면 `INFO` 한 줄(값 없음) |
 | 형식 검사 | 빈 값은 "없음"이다. 값이 있으면 RFC 6750 `b64token` 문자만, 끝의 `=`를 뺀 96자 이상·전체 512자 이하로 받는다. 공백·줄바꿈은 거절하고 다듬지 않는다. 어기면 서버가 시작하지 않고, 메시지에는 속성 이름만 담는다 |
 | 로컬 로그 모드 | `nsu.logging.local-mode=true`(로그 보호 장치를 끄는 개발용 모드)에서는 토큰이 있으면 서버가 시작하지 않는다(§8.1) |
-| https | 토큰이 있으면 각 AI 주소는 `https`이거나 이 컴퓨터의 `http`(`127.0.0.1`, `localhost`)여야 한다. 아니면 서버가 시작하지 않는다. 토큰이 없으면 지금처럼 `http`도 받는다 |
+| https | 토큰이 있으면 각 AI 주소(음원 등록이 꺼져 있으면 등록 주소는 쓰지 않으므로 보지 않는다)는 `https`이거나 이 컴퓨터의 `http`(`127.0.0.1`, `localhost`)여야 한다. 아니면 서버가 시작하지 않는다. 토큰이 없으면 지금처럼 `http`도 받는다 |
 | 리다이렉트 | 따라가지 않는다(JDK `HttpClient` 기본 `NEVER` 유지) |
+| 프록시 | 두 AI client는 JVM 프록시 설정을 따르지 않고 AI 주소로 직접 연결한다(`HttpClient.Builder.NO_PROXY`, §6) |
 | 401·403 | 처리를 바꾸지 않는다. 검색은 다시 보내지 않고 `503 RECOMMENDATION_UNAVAILABLE`, 등록은 `PROCESSING` 유지 + Slack "설정 오류" 알림 |
 | 공개 API | 바뀌지 않는다(§11) |
 
@@ -145,6 +146,8 @@ public final class AiServerAuth {
 
   - 그래서 AI 주소는 공개 인증 기관 인증서에 든 호스트 이름(`https://호스트`)이어야 한다. IP 주소는 그 IP가 SAN에 든 공개 인증서가 있을 때만 된다. 신뢰 목록을 바꾸지 않는다(범위 밖).
 - AI 주소가 `https`가 아닐 때 토큰을 어떻게 할지는 AI 추천 서버의 위치·주소(AI 담당 답)가 정해질 때까지 보류다(2026-12-07 지휘 세션). 그동안 스위치는 넣지 않는다. 토큰을 비우면 지금처럼 머리글 없이 뜬다.
+- 음원 등록이 꺼져 있으면(`music.ai-registration.enabled=false`) 등록 주소는 검사하지 않고, 등록 client에는 머리글을 붙이지 않는 인터셉터를 준다. 꺼진 환경은 등록 client로 요청을 보내지 않으므로 쓰지 않는 주소가 서버 시작을 막지 않게 한다. 머리글을 붙이지 않으므로 검사하지 않은 주소로 토큰이 나갈 길도 없다(PR #371 리뷰).
+- 두 AI client는 JVM 프록시 설정을 따르지 않고 직접 연결한다(`HttpClient.Builder.NO_PROXY`). JDK `HttpClient`는 `proxy(...)`를 부르지 않으면 기본 `ProxySelector`를 쓴다. 그러면 JVM 프록시 설정(`http.proxyHost`와 `http.nonProxyHosts`, `java.net.useSystemProxies`)에 따라 `http://127.0.0.1` 요청도 프록시를 거쳐 `Authorization` 머리글이 평문으로 프록시에 닿는다. 주소 검사는 요청 주소만 보고 실제 연결 경로는 보지 않으므로, 연결 경로를 client에서 고정한다(PR #371 리뷰). 토큰 유무와 상관없이 고정한다. AI 쪽 보안 그룹은 Spring EC2의 Elastic IP만 받으므로(§6.1) 프록시를 거치는 배포는 처음부터 쓸 수 없다. `https` 요청은 프록시를 거쳐도 터널 안에서 암호화되지만, 규칙을 하나로 두려고 같이 고정한다.
 - `AiSearchProperties`의 `shortcut:`("017 C12를 정할 때 https를 강제할지 본다")은 이 결정으로 닫는다. 주소 검사 자체는 그대로 두고, 주석을 이 ADR을 가리키게 바꾼다.
 
 ### 6.1 시연 서버 위치와 토큰·AI 주소
@@ -197,8 +200,9 @@ public final class AiServerAuth {
 | 로그(우리 코드) | 토큰을 로그 인자로 넘기는 코드가 없다. 기동 로그는 설정 여부만 | T4·T7 |
 | 로그(JDK·Spring) | `LogSafetyListener`가 `jdk.internal.httpclient.*`·`jdk.httpclient.HttpClient.log`·`javax.net.debug`가 있으면 시작을 막고, `jdk.httpclient.HttpClient` 로거 하한을 `WARN`, 외부 로거 하한을 `INFO`로 둔다(logging/00 결정 7). 머리글을 찍는 로그는 모두 `DEBUG` 이하다 | 기존 테스트. 이 ADR은 바꾸지 않는다 |
 | 예외 메시지·사슬 | JDK `HttpClient`와 `ResourceAccessException`의 메시지는 방법과 주소만 담는다. JSON 로그는 예외 메시지를 뺀다(`MessagelessStackTracePrinter`) | T7 |
-| 사용자 오류 응답 | `BusinessException`의 `ErrorCode`만 응답한다 | T7(응답 본문 포함) |
+| 사용자 오류 응답 | `BusinessException`의 `ErrorCode`만 응답한다 | 미실행. T7은 출력과 예외 사슬만 보고 사용자 HTTP 응답 본문은 단언하지 않는다 |
 | 리다이렉트 | 따라가지 않아 다른 호스트로 머리글이 가지 않는다 | T8 |
+| JVM 프록시 설정 | 두 AI client가 `NO_PROXY`로 직접 연결한다(§6) | T12 |
 | 다른 호스트로 보내는 절대 주소 | 인터셉터가 검사한 주소와 같은 곳에만 붙인다(§3.1) | T10 |
 | AI가 응답에 토큰을 되돌림 | 로그에 남기는 AI 글자 값은 64자 이하, 토큰은 96자 이상(§5). 023 약속 | T9 |
 | 로컬 로그 모드(보호 장치 꺼짐) | 토큰과 함께 쓸 수 없다(§8.1) | T11 |
@@ -211,12 +215,13 @@ public final class AiServerAuth {
 - T3 형식: 빈 값은 없음, 96자 미만·끝의 `=`를 빼면 96자 미만(무작위 64자 + `=` 32자)·512자 초과·허용 밖 문자·앞뒤 공백·줄바꿈·공백만 있는 값은 거절, `openssl rand -hex 48` 모양(96자)과 base64url 96자는 받는다.
 - T4 기동 출력: 잘못된 토큰, 토큰 + 원격 `http` 주소, 토큰은 맞고 다른 AI 속성이 틀린 경우에 `SpringApplication`을 띄워 실제 콘솔 출력(평문과 `logstash` 형식 둘 다)에 속성 이름은 있고 토큰 값은 없다(`IdentityVerificationStartupOutputTest` 방식). 정상 기동의 `INFO`·`WARN` 줄에도 값이 없다.
 - T5 `toString`: 두 타입 모두 값 대신 "설정됨"이다.
-- T6 https: 토큰 + `https` 통과, 토큰 + `http://127.0.0.1`·`http://localhost` 통과, 토큰 + 원격 `http` 시작 실패, 토큰 없음 + 원격 `http` 통과, 등록 꺼짐 + 빈 주소 통과.
+- T6 https: 토큰 + `https` 통과, 토큰 + `http://127.0.0.1`·`http://localhost` 통과, 토큰 + 원격 `http` 시작 실패, 토큰 없음 + 원격 `http` 통과, 등록 꺼짐 + 빈 주소 통과, 토큰 + 등록 꺼짐 + 원격 `http` 등록 주소 통과(검색 주소는 `https`이고, 등록 client는 머리글을 붙이지 않는다). 토큰 + 등록 켜짐 + 원격 `http` 등록 주소는 지금처럼 시작 실패.
 - T7 실패 경로: `401`·`403`·`500`·읽기 시간 초과·연결 거부에서, 캡처한 출력과 던진 예외의 메시지 사슬(검색은 `BusinessException`의 cause까지, 등록은 관찰 결과와 로그)에 가짜 토큰이 없다.
 - T8 리다이렉트: 가짜 AI가 `302`로 다른 로컬 서버를 가리켜도 그 서버는 요청을 받지 않는다.
 - T9 되돌림: 가짜 AI가 로그에 남는 모든 글자 칸(검색 오류의 `code`, 등록·상태·ACTIVE 실패의 `code`·`reason`·`requestId`, 상태 `failed`의 `failure.reason`·`requestId`)에 형식을 통과하는 가짜 토큰 두 가지를 넣어도 출력에 토큰이 없다. 앞 64자만 넣은 경우에는 토큰 전체가 없다. 여러 칸에 조각을 나눠 넣는 경우는 §5 경계에 따라 시험하지 않는다.
 - T10 다른 호스트: 검사한 주소와 scheme·host·port가 다른 절대 주소로 보낸 요청에는 머리글이 없다.
 - T11 로컬 로그 모드: `LOG_LOCAL_MODE=true`와 토큰을 함께 주면 서버가 시작하지 않고, 출력에 토큰이 없다. `LOG_LOCAL_MODE=true`이고 토큰이 없으면 지금처럼 시작한다. 별도 JVM으로 띄우는 기존 방식(`ForkedJvm`, `JdkHttpClientLogTest`)을 쓴다.
+- T12 프록시: JVM 기본 `ProxySelector`가 모든 주소를 가짜 프록시로 보내도록 바꾼 뒤 만든 두 client(검색, 등록)가 토큰과 함께 `http://127.0.0.1`의 가짜 AI 서버로 바로 보낸다. 가짜 AI 서버는 머리글을 받고, 가짜 프록시는 연결을 받지 않는다. 테스트가 끝나면 기본 `ProxySelector`를 되돌린다.
 
 ### 8.1 로컬 로그 모드와 토큰은 함께 쓰지 않는다
 
@@ -231,7 +236,7 @@ public final class AiServerAuth {
 
 ## 9. 배포와 켜는 순서
 
-**순서(12-07 사용자 결정): Spring 배포 → 확인 → 서버 협의 스레드에 알림(지휘 세션) → AI가 `401` 확인을 켠다 → 확인.** 켜는 시점과 이 순서는 AI 추천 서버의 위치·주소가 정해지면 확정한다(§6.1). 아래 확인 기준은 위치와 상관없다.
+**순서(12-07 사용자 결정, GitHub #361): Spring 배포 → 확인 → 서버 협의 스레드에 알림(지휘 세션) → AI가 `401` 확인을 켠다 → 확인.** 이 선후(Spring이 먼저 보내고 확인한 뒤 AI가 켠다)는 정해졌다. 023에서는 Decision 8로 AI 담당 확인을 기다린다(Proposed). 아직 정하지 않은 것은 켜는 시점(12-11 리허설 전이라는 기한만 정해짐), AI 주소의 인증서, 두 서버 사이 통신 경로이고, AI 추천 서버의 위치·주소가 정해지면 확정한다(§6.1). 아래 확인 기준은 위치와 상관없다.
 
 1. AI 담당이 값을 만든다(`openssl rand -hex 48`, §5). 전달 길과 보관은 NSU-151이 정한다. 값은 Slack·이슈·PR에 적지 않는다.
 2. 시연 서버에 `RECOMMENDATION_AI_SERVICE_TOKEN`을 넣고 배포한다. AI 주소(S10)가 `https`도 이 컴퓨터의 `http`도 아니면 서버가 시작하지 않는다(주소별 결과는 §6.1).
