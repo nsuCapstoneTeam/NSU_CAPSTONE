@@ -83,7 +83,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 2. `backend-test` job에 `name`·`strategy`·`if`·`needs`·`continue-on-error`가 없고, 그 step에 `if`·`continue-on-error`가 없다. `name`이나 `strategy`(matrix)를 붙이면 check 이름이 바뀌어 필수 검사가 보고되지 않고 모든 PR이 막힌다.
 3. `runs-on`이 `ubuntu-latest`다. public 저장소에서 self-hosted 러너를 쓰면 포크 PR의 코드가 팀 장비에서 돈다.
 4. `timeout-minutes`가 1 이상 45 이하의 숫자다.
-5. 트리거는 필터 없는 `pull_request`와 `main`의 `push`이고, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
+5. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
 6. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
 7. 최상위 `permissions`는 `contents: read`뿐이고, `backend-test`는 권한을 넓히지 않으며, 파일에 `secrets.` 참조가 없다.
 8. 어느 job 하나는 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 되돌리기에서도 남긴다.

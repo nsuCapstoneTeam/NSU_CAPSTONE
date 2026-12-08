@@ -37,12 +37,14 @@ class CiWorkflowTest {
         return Files.readString(backendRoot.resolveSibling(".github/workflows/ci.yml"));
     }
 
+    private static Map<?, ?> workflow(String workflowYaml) {
+        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(workflowYaml);
+        return root instanceof Map<?, ?> workflow ? workflow : Map.of();
+    }
+
     /** YAML로 읽어 jobs.<name>을 직접 찾는다. 없으면 빈 맵이다. */
     private static Map<?, ?> job(String workflowYaml, String name) {
-        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(workflowYaml);
-        if (root instanceof Map<?, ?> workflow
-                && workflow.get("jobs") instanceof Map<?, ?> jobs
-                && jobs.get(name) instanceof Map<?, ?> job) {
+        if (workflow(workflowYaml).get("jobs") instanceof Map<?, ?> jobs && jobs.get(name) instanceof Map<?, ?> job) {
             return job;
         }
         return Map.of();
@@ -227,6 +229,64 @@ class CiWorkflowTest {
         assertThat(fullTestJobHasBoundedTimeout(template.formatted("45"))).isTrue();
         assertThat(fullTestJobHasBoundedTimeout(template.formatted("46"))).isFalse();
         assertThat(fullTestJobHasBoundedTimeout(template.formatted("0"))).isFalse();
+    }
+
+    /** pull_request에는 하위 키가 없고, push는 main 브랜치뿐이며, pull_request_target은 없다. */
+    static boolean runsOnEveryPullRequestAndMainPush(String workflowYaml) {
+        // SnakeYAML(YAML 1.1)은 on: 키를 Boolean true로 읽는다.
+        if (!(workflow(workflowYaml).get(Boolean.TRUE) instanceof Map<?, ?> triggers)) {
+            return false;
+        }
+        Object pullRequest = triggers.get("pull_request");
+        return triggers.containsKey("pull_request")
+                && (pullRequest == null || Map.of().equals(pullRequest))
+                && Map.of("branches", List.of("main")).equals(triggers.get("push"))
+                && !triggers.containsKey("pull_request_target");
+    }
+
+    /** ADR ci_lint/01 5절 5: 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다. */
+    @Test
+    void 필터_없이_모든_PR과_main_push에서_돈다() throws IOException {
+        assertThat(runsOnEveryPullRequestAndMainPush(ciWorkflow())).as("on").isTrue();
+    }
+
+    @Test
+    void 트리거에_필터가_붙거나_빠지면_통과하지_못한다() {
+        String template = """
+                on:
+                  %s
+                  %s
+                """;
+        String pullRequest = "pull_request:";
+        String mainPush = "push: {branches: [main]}";
+
+        assertThat(runsOnEveryPullRequestAndMainPush(template.formatted(pullRequest, mainPush)))
+                .isTrue();
+        assertThat(runsOnEveryPullRequestAndMainPush(
+                        template.formatted(pullRequest, mainPush) + "  workflow_dispatch:\n"))
+                .as("다른 트리거 추가는 허용한다")
+                .isTrue();
+        for (String filtered : List.of(
+                "pull_request: {paths: ['backend/**']}",
+                "pull_request: {branches: [main]}",
+                "pull_request: {types: [opened]}",
+                "pull_request_target:")) {
+            assertThat(runsOnEveryPullRequestAndMainPush(template.formatted(filtered, mainPush)))
+                    .as(filtered)
+                    .isFalse();
+        }
+        for (String push : List.of(
+                "push: {branches: [main], paths: ['backend/**']}",
+                "push: {branches: [release]}",
+                "workflow_dispatch:")) {
+            assertThat(runsOnEveryPullRequestAndMainPush(template.formatted(pullRequest, push)))
+                    .as(push)
+                    .isFalse();
+        }
+        assertThat(runsOnEveryPullRequestAndMainPush(
+                        template.formatted(pullRequest, mainPush) + "  pull_request_target:\n"))
+                .as("pull_request_target을 함께 둔다")
+                .isFalse();
     }
 
     @Test
