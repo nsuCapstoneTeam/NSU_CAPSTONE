@@ -28,14 +28,68 @@ public final class PortCheckedContainers {
 
     private static final String SYSTEM_IDENTIFIER_QUERY = "SELECT system_identifier FROM pg_control_system()";
 
+    private static final int REDIS_PORT = 6379;
+
+    private static final int STARTUP_ATTEMPTS = 3;
+
+    private static final Duration DEADLINE = Duration.ofSeconds(20);
+
     private PortCheckedContainers() {}
 
     public static PostgreSQLContainer postgres(DockerImageName image) {
-        return new PostgreSQLContainer(image);
+        return new CheckedPostgres(image).withStartupAttempts(STARTUP_ATTEMPTS);
     }
 
     public static GenericContainer<?> redis(DockerImageName image) {
-        return new GenericContainer<>(image).withExposedPorts(6379);
+        return new CheckedRedis(image).withExposedPorts(REDIS_PORT).withStartupAttempts(STARTUP_ATTEMPTS);
+    }
+
+    /** `localhost`를 남기면 JVM마다 `::1`로 풀 수 있어, 확인한 주소와 테스트가 접속하는 주소가 갈릴 수 있다. */
+    private static String numericLoopback(String host) {
+        return "localhost".equals(host) ? "127.0.0.1" : host;
+    }
+
+    private static final class CheckedPostgres extends PostgreSQLContainer {
+
+        private CheckedPostgres(DockerImageName image) {
+            super(image);
+        }
+
+        @Override
+        public String getHost() {
+            return numericLoopback(super.getHost());
+        }
+
+        @Override
+        protected void waitUntilContainerStarted() {
+            super.waitUntilContainerStarted();
+            checkPostgres(
+                    getHost(),
+                    getMappedPort(POSTGRESQL_PORT),
+                    getDatabaseName(),
+                    getUsername(),
+                    getPassword(),
+                    () -> postgresIdentityInContainer(this),
+                    DEADLINE);
+        }
+    }
+
+    private static final class CheckedRedis extends GenericContainer<CheckedRedis> {
+
+        private CheckedRedis(DockerImageName image) {
+            super(image);
+        }
+
+        @Override
+        public String getHost() {
+            return numericLoopback(super.getHost());
+        }
+
+        @Override
+        protected void waitUntilContainerStarted() {
+            super.waitUntilContainerStarted();
+            checkRedis(getHost(), getMappedPort(REDIS_PORT), () -> redisIdentityInContainer(this), DEADLINE);
+        }
     }
 
     static String postgresIdentityInContainer(PostgreSQLContainer postgres) throws IOException, InterruptedException {
