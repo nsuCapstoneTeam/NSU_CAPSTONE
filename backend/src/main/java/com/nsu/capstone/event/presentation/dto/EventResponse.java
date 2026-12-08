@@ -8,6 +8,7 @@ import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.VenueType;
 import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.event.domain.Vocal;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -30,6 +31,7 @@ public record EventResponse(
         String endTime,
         int performanceMinutes,
         String venue,
+        @Schema(types = {"string", "null"}) VenueType venueType,
         String regionCode,
         @Schema(types = {"string", "null"}) ArtistType artistType,
         List<Genre> genres,
@@ -93,6 +95,7 @@ public record EventResponse(
                 TIME.format(end),
                 event.getPerformanceMinutes(),
                 event.getVenue(),
+                event.getVenueType(),
                 event.getRegionCode(),
                 event.getArtistType(),
                 event.getGenres().stream().sorted().toList(),

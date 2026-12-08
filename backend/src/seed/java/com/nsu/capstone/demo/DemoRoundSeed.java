@@ -265,6 +265,7 @@ public final class DemoRoundSeed {
                 EVENT_DATE.atTime(LocalTime.of(20, 0)),
                 30,
                 "시연 공연장(가상)",
+                null,
                 REGION,
                 null,
                 List.of(Genre.POP, Genre.BALLAD),

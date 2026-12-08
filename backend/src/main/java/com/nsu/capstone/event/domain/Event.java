@@ -55,6 +55,11 @@ public class Event {
     @Column(nullable = false, length = 200)
     private String venue;
 
+    /** 장소 종류(ADR event_management/08). null은 "정하지 않음"이다. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "venue_type", length = 32)
+    private VenueType venueType;
+
     @Column(name = "region_code", nullable = false, length = 5)
     private String regionCode;
 
@@ -171,6 +176,7 @@ public class Event {
         this.endAt = content.end().atZone(ZONE).toInstant();
         this.performanceMinutes = content.performanceMinutes();
         this.venue = content.venue();
+        this.venueType = content.venueType();
         this.regionCode = content.regionCode();
         this.artistType = content.artistType();
         this.genres = List.copyOf(content.genres());

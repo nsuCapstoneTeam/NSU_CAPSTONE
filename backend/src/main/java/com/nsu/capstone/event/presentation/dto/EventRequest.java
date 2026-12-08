@@ -10,6 +10,7 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.MusicChoice;
 import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.VenueType;
 import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.event.domain.Vocal;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -40,6 +41,12 @@ public record EventRequest(
         @Schema(requiredMode = REQUIRED) String endTime,
         @Schema(requiredMode = REQUIRED, types = "integer") BigDecimal performanceMinutes,
         @Schema(requiredMode = REQUIRED) String venue,
+
+        @Schema(
+                implementation = VenueType.class,
+                types = {"string", "null"})
+        String venueType,
+
         @Schema(requiredMode = REQUIRED) String regionCode,
 
         @Schema(
@@ -102,6 +109,7 @@ public record EventRequest(
                 LocalDateTime.of(date(endDate), time(endTime)),
                 intValue(performanceMinutes),
                 required(venue),
+                venueType == null ? null : enumValue(VenueType.class, venueType),
                 required(regionCode),
                 artistType == null ? null : enumValue(ArtistType.class, artistType),
                 required(genres).stream()

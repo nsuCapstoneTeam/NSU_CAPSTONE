@@ -1,7 +1,7 @@
 package com.nsu.capstone.event.presentation.dto;
 
-import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetails;
 import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetailsNoMusic;
+import static com.nsu.capstone.event.EventContentFixtures.validBodyContent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -46,6 +46,7 @@ class EventRequestTest {
         String endTime = "19:00";
         BigDecimal performanceMinutes = new BigDecimal("40");
         String venue = "대운동장 특설 무대";
+        String venueType = null;
         String regionCode = "11680";
         String artistType = "BAND";
         List<String> genres = List.of("ROCK", "POP");
@@ -70,6 +71,7 @@ class EventRequestTest {
                     endTime,
                     performanceMinutes,
                     venue,
+                    venueType,
                     regionCode,
                     artistType,
                     genres,
@@ -100,7 +102,7 @@ class EventRequestTest {
     void convertsToTheValidatedContent() {
         EventContent content = request(d -> {}).toContent();
 
-        assertThat(content).isEqualTo(sampleWithDetails());
+        assertThat(content).isEqualTo(validBodyContent());
         assertThat(content.genres()).containsExactly(Genre.POP, Genre.ROCK);
     }
 
