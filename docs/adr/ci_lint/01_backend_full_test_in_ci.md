@@ -92,7 +92,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 3. `timeout-minutes`가 1 이상 45 이하의 숫자다.
 4. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
 5. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
-6. 최상위 `permissions`는 `contents: read`뿐이고, 파싱한 YAML의 문자열 값에서 Actions 표현식(`${{`부터 다음 `}}`까지, `}}`가 없으면 문자열 끝까지) 안에 `secrets` 컨텍스트 참조가 없다. YAML 주석과 표현식 밖의 글자(`run: echo "no secrets"`)는 보지 않는다.
+6. 최상위 `permissions`는 `contents: read`뿐이고, 파싱한 YAML의 문자열 값에서 Actions 표현식(`${{`부터 다음 `}}`까지, 작은따옴표 문자열 안의 `}}`는 건너뛰고, `}}`가 없으면 문자열 끝까지) 안에 `secrets` 컨텍스트 참조가 없다. `if` 값은 `${{ }}` 없이도 표현식이라 전체를 본다. YAML 주석과 표현식 밖의 글자(`run: echo "no secrets"`)는 보지 않는다.
 7. 어느 job 하나가 `./gradlew test` 전체나 `global.logging` 필터를 정확히 그 명령으로 돌린다. 건너뜀·실패 무시는 2번이 모든 job에 이미 막는다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 ruleset을 바꾼 뒤의 되돌리기에서도 남긴다.
 8. 모든 `actions/upload-artifact` step은 `continue-on-error: true`를 가진다(업로드 step이 없으면 통과). 결과 보관이 실패해도 `backend-test`의 판정은 테스트 결과로만 정해진다.
 

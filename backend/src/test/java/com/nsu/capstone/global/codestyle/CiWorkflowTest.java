@@ -264,10 +264,14 @@ class CiWorkflowTest {
         return Map.of("contents", "read").equals(workflow.get("permissions")) && !referencesSecrets(workflow);
     }
 
+    /** if 값은 `${{ }}` 없이 쓰는 맨 문자열도 표현식으로 평가되므로 전체를 본다. */
     private static boolean referencesSecrets(Object node) {
         if (node instanceof Map<?, ?> map) {
             return map.entrySet().stream()
-                    .anyMatch(entry -> referencesSecrets(entry.getKey()) || referencesSecrets(entry.getValue()));
+                    .anyMatch(entry -> referencesSecrets(entry.getKey())
+                            || ("if".equals(entry.getKey()) && entry.getValue() instanceof String condition
+                                    ? SECRETS_CONTEXT.matcher(condition).find()
+                                    : referencesSecrets(entry.getValue())));
         }
         if (node instanceof List<?> list) {
             return list.stream().anyMatch(CiWorkflowTest::referencesSecrets);
@@ -278,13 +282,24 @@ class CiWorkflowTest {
                                 SECRETS_CONTEXT.matcher(expression).find());
     }
 
-    /** `${{`부터 다음 `}}`까지. `}}`가 없으면 문자열 끝까지 표현식으로 본다. */
+    /** `${{`부터 다음 `}}`까지(작은따옴표 리터럴 안의 `}}`는 건너뜀). `}}`가 없으면 문자열 끝까지 표현식으로 본다. */
+    private static int expressionEnd(String text, int from) {
+        boolean inLiteral = false;
+        for (int i = from; i < text.length(); i++) {
+            if (text.charAt(i) == '\'') {
+                inLiteral = !inLiteral;
+            } else if (!inLiteral && text.startsWith("}}", i)) {
+                return i;
+            }
+        }
+        return text.length();
+    }
+
     private static List<String> expressionsIn(String text) {
         List<String> expressions = new ArrayList<>();
         int start = text.indexOf("${{");
         while (start >= 0) {
-            int end = text.indexOf("}}", start);
-            int stop = end < 0 ? text.length() : end;
+            int stop = expressionEnd(text, start + 3);
             expressions.add(text.substring(start, stop));
             start = text.indexOf("${{", stop);
         }
@@ -321,7 +336,9 @@ class CiWorkflowTest {
                 "env: {TOKEN: '${{ secrets.TOKEN }}'}",
                 "env: {TOKEN: \"${{ SECRETS['TOKEN'] }}\"}",
                 "env: {ALL: '${{ toJSON(secrets) }}'}",
-                "steps: [{run: 'echo ${{ secrets.X'}]")) {
+                "steps: [{run: 'echo ${{ secrets.X'}]",
+                "steps: [{uses: some/action@v1, if: \"secrets.X == 'a'\"}]",
+                "steps: [{uses: some/action@v1, with: {x: \"${{ '}}' && secrets.X }}\"}}]")) {
             assertThat(forkCodeGetsReadOnlyAccess(template.formatted(readOnly, jobKey)))
                     .as(jobKey)
                     .isFalse();
