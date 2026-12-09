@@ -228,7 +228,12 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 2. `gh pr checks` 목록에 `changes`와 `backend-test-shard (1)`부터 `(4)`가 늘어난다. 프론트만 바꾼 PR에서는 건너뛴 묶음이 `skipping`으로 보이고 `backend-test`는 성공이다. 건너뛴 matrix job이 번호별로 펼쳐져 보이는지, 이름 틀 하나로 보이는지는 문서로 확인하지 못했다(첫 실행에서 확인한다). 머지 규칙(`AGENTS.md`)은 `gh pr checks`에 실패했거나 진행 중인 검사가 없는지만 보므로 이름이 늘어나도 그대로 쓴다. 저장소에서 `backend-test`를 이름으로 읽는 코드는 `CiWorkflowTest`뿐이다(2026-12-10 검색). 이름이 그대로라 `backend-test`를 언급한 다른 문서는 고치지 않는다.
 3. ruleset은 바꾸지 않는다. `backend-test`를 필수로 지정하는 일은 01 4절과 NSU-135를 따른다. 필수로 지정할 이름은 그때도 `backend-test` 하나다.
 4. 이 PR은 `.github/`와 `backend/`를 바꾸므로 PR의 CI는 전체 실행(`backend=true`) 경로만 보여 준다. 프론트만 바꾼 PR의 경로(`backend=false`)는 머지 전에 임시 draft PR 하나로 확인한다. base를 이 브랜치로 하고 `frontend/`에 **새 파일 하나**(예: `frontend/ci-probe-nsu231.txt`)만 더한 PR을 열어 `changes`의 요약, 건너뛴 묶음, 성공으로 보고된 `backend-test`를 확인한 뒤 닫고 브랜치를 지운다. 이 PR은 머지하지 않는다. 기존 프론트 파일은 건드리지 않는다. 프론트 코드는 프론트 담당이 고치고, 다른 프론트 PR과 겹치지 않게 하려는 것이다.
-5. 머지 규칙(`AGENTS.md`)의 '`main`을 합쳐 `backend-test`를 다시 통과' 조건과의 관계: 프론트만 바꾼 PR에 `main`을 합쳐 push하면 병합 커밋의 첫 부모(`HEAD^1`)가 최신 `main`이므로 바뀐 경로는 여전히 `frontend/`뿐이다. `changes`가 `backend=false`를 내고 `backend-test`는 건너뛴 채 성공한다. 프론트만 바꾼 변경은 backend 테스트에 영향을 주지 않는다는 전제(2절)가 있으므로, 이 성공을 'PR의 변경이 backend 테스트를 깨지 않는다'는 확인으로 본다. 다만 이 성공은 합쳐 들어온 `main` 자체의 backend 상태를 말해 주지 않는다. 그 `main` 커밋의 push 실행이 아직 돌고 있거나 곧 실패할 수 있고, 그 사이에 건너뛴 PR이 머지되면 `main`의 실패가 드러나기 전에 다음 머지가 나갈 수 있다. 예전 구조에서는 PR의 전체 테스트(약 30분)가 이 틈을 우연히 메웠다. 그래서 `backend-test`가 건너뛴 PR은 머지 직전에 머지 절차가 현재 `main` tip의 push 실행(`CI` 워크플로, `ci.yml`)을 조회한다. 끝나서 성공이면 머지하고, 진행 중이면 끝날 때까지 기다리고, 실패면 머지하지 않는다. 예: `gh run list --workflow ci.yml --branch main --commit <main tip sha> --json status,conclusion,url`(tip은 `git ls-remote origin refs/heads/main`으로 구한다). 이것은 `AGENTS.md`의 '머지 뒤 `main` CI가 실패하면 다음 머지를 멈춘다'를 이 경우에 한해 머지 앞으로 당긴 것이다. 기다리는 시간은 `main` 실행이 도는 동안(8~10분)뿐이다. 이 조건은 CI가 강제하지 못하므로 지휘 세션이 `AGENTS.md`(저장소에 올리지 않는 로컬 지시 파일)의 머지 규칙에 한 줄로 더한다. 이 PR은 `AGENTS.md`를 바꾸지 않는다.
+5. 머지 규칙(`AGENTS.md`)의 '`main`을 합쳐 `backend-test`를 다시 통과' 조건과의 관계: 프론트만 바꾼 PR에 `main`을 합쳐 push하면 병합 커밋의 첫 부모(`HEAD^1`)가 최신 `main`이므로 바뀐 경로는 여전히 `frontend/`뿐이다. `changes`가 `backend=false`를 내고 `backend-test`는 건너뛴 채 성공한다. 프론트만 바꾼 변경은 backend 테스트에 영향을 주지 않는다는 전제(2절)가 있으므로, 이 성공을 'PR의 변경이 backend 테스트를 깨지 않는다'는 확인으로 본다. 다만 이 성공은 합쳐 들어온 `main` 자체의 backend 상태를 말해 주지 않는다. 그 `main` 커밋의 push 실행이 아직 돌고 있거나 곧 실패할 수 있고, 그 사이에 건너뛴 PR이 머지되면 `main`의 실패가 드러나기 전에 다음 머지가 나갈 수 있다. 예전 구조에서는 PR의 전체 테스트(약 30분)가 이 틈을 우연히 메웠다. 이것은 `AGENTS.md`의 '머지 뒤 `main` CI가 실패하면 다음 머지를 멈춘다'를 이 경우에 한해 머지 앞으로 당긴 것이다. 그래서 `backend-test`가 건너뛴 PR은 머지 직전 확인을 아래 순서로 한다. 규칙은 하나다. **머지는 판정에 쓴 `main` SHA가 머지하는 순간의 원격 `main` tip과 같을 때만 한다.** 기다리는 동안 `main`이 움직이면 이전 SHA의 성공은 쓰지 않고 새 tip으로 처음부터 판정한다.
+   1. `git ls-remote origin refs/heads/main`으로 원격 `main` tip M을 읽는다.
+   2. ADR 01 4절의 조회(PR head에 없는 `main` 커밋 중 `frontend/` 밖을 바꾼 것)를 돌린다. 비어 있어야 한다. 한 줄이라도 있으면 `main`을 합치고 새 `backend-test`를 기다린 뒤 1번부터 다시 한다.
+   3. M의 push 실행(`CI` 워크플로, `ci.yml`)을 조회한다. 예: `gh run list --workflow ci.yml --branch main --commit <M> --json status,conclusion,url`. 성공이면 4번으로 간다. 진행 중이면 끝날 때까지 기다린 뒤 4번으로 간다. 실패이면 머지하지 않는다.
+   4. 원격 `main` tip을 다시 읽는다. M과 같으면 곧바로 머지한다. 다르면(기다리는 사이 다른 PR이 머지됨) 새 tip을 M으로 삼아 1번부터 다시 한다.
+   이 절차는 ADR 01의 '재조회 뒤 머지' 규칙을 '건너뛴 PR은 `main` tip의 push 실행 성공까지'로 넓힌 것이다. 4번과 머지 사이(몇 초)에 들어오는 커밋은 ADR 01 4절과 같이 막지 못하고 `main`의 push 실행이 잡는다. `main`에 머지가 계속 몰리면 4번에서 되돌아가 기다림이 길어질 수 있다(한 회전은 `main` 실행 한 번, 8~10분). 이것은 ADR 01 Consequences의 'PR이 몰릴수록 대기가 길어진다'와 같은 종류다. 이 절차는 CI가 강제하지 못하므로 지휘 세션이 `AGENTS.md`(저장소에 올리지 않는 로컬 지시 파일)의 머지 규칙에 이 네 단계를 더한다. 이 PR은 `AGENTS.md`를 바꾸지 않는다.
 6. PR 본문 '검증 상세'의 `backend-test` 건수는 묶음 요약 4개(각 묶음의 클래스·테스트 건수)의 합으로 쓴다. 건너뛴 PR은 '건너뜀'과 `changes` 요약을 쓴다. 걸린 시간은 push부터 `backend-test`가 끝날 때까지다.
 
 ---
@@ -361,7 +366,7 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 - 가중치 파일을 가끔 갱신해야 한다. 늦어져도 테스트가 빠지지는 않고 균형만 나빠진다.
 - 가장 큰 클래스(5.6분)가 하한이다. 더 줄이려면 느린 클래스 셋을 손봐야 한다(범위 밖).
 - `gh pr checks`의 목록이 늘어난다(8절 2번).
-- 건너뛴 프론트 PR을 머지하려면 현재 `main` tip의 push 실행이 끝나기를 기다려야 할 수 있다(8절 5번). `main`에 머지가 몰리면 프론트 PR도 앞선 `main` 실행(8~10분)을 기다린다.
+- 건너뛴 프론트 PR을 머지하려면 현재 `main` tip의 push 실행이 끝나기를 기다려야 할 수 있다(8절 5번). `main`에 머지가 몰리면 프론트 PR도 앞선 `main` 실행(8~10분)을 기다리고, 기다리는 사이 `main`이 또 바뀌면 새 tip의 실행을 다시 기다린다.
 
 알려진 한계:
 
@@ -371,7 +376,7 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 - 테스트 건수는 보고만 하고, CI가 확인하는 것은 클래스 건수다. 묶음이 클래스 단위로만 나뉘므로 클래스 안의 일부만 빠질 수는 없다.
 - 테스트 소스에 `@Disabled`, `@EnabledIf`, `@DisabledIf`, `@Tag`가 하나도 없다(2026-12-09 검색). 클래스 전체를 `@Disabled`로 끄면 결과 XML이 생기지 않아 (b)가 실패할 수 있다. 결과 XML이 생기는지는 확인하지 못했다. 01대로 `@Disabled`로 덮는 변경은 PR 리뷰가 먼저 본다.
 - 실제 Actions에서만 확인되는 것이 있다: `strategy.job-total`과 `needs.*.result`의 값, `fetch-depth: 2`로 받은 병합 커밋의 부모, 건너뛴 matrix job이 `gh pr checks`와 PR 화면에 어떻게 보이는지, 묶음이 끝나고 `backend-test`가 시작하기 전에 합산 상태가 잠깐 Pending으로 보이는지. 문서와 지역 실험으로 확인할 수 없어 첫 실행에서 확인한다(아래 기록).
-- 건너뛴 프론트 PR의 성공은 합쳐 들어온 `main`의 backend 상태를 말해 주지 않는다. 이 틈은 CI가 아니라 머지 절차의 조회가 메운다(8절 5번). 그 조회는 `AGENTS.md`에 더해질 때까지 사람이 지켜야 하는 절차다.
+- 건너뛴 프론트 PR의 성공은 합쳐 들어온 `main`의 backend 상태를 말해 주지 않는다. 이 틈은 CI가 아니라 머지 절차가 메운다(8절 5번: `main` tip을 읽고, 그 tip의 push 실행 성공을 확인하고, 머지 직전에 tip이 그대로인지 다시 읽는다). 그 절차는 `AGENTS.md`에 더해질 때까지 사람이 지켜야 한다.
 - 첫 CI 실행 전까지 시간은 계산값이다.
 
 ## 뺀 것

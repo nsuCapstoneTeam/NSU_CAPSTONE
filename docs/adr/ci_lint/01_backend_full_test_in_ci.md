@@ -3,7 +3,7 @@
 - 상태: **Proposed** (PR 리뷰에서 확정)
 - 결정일: **2026-12-08** (NSU-135 설계 세션)
 - 관련: NSU-135, [00 backend lint in CI](00_backend_lint_in_ci.md), [logging/00](../logging/00_structured_logs_and_request_id.md) Decision 9, [backend_code_style/00](../backend_code_style/00_lombok_usage.md), [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md)
-- 변경: 2026-12-09(NSU-231)에 [02 backend test shards](02_backend_test_shards.md)가 Decision 첫 문단, 1절의 job 구성(머리 인용문과 표의 명령·`if`·`needs`·`continue-on-error`·`timeout-minutes`·checkout·결과 보관 행), 4절의 재조회 이유, 5절의 1·2·3·7번 단언, Consequences의 첫 항목, "뺀 것"의 두 행, 되돌리기의 마지막 항목을 바꿨다. 바뀐 곳에는 `(NSU-231로 바뀜)`을 달았다.
+- 변경: 2026-12-09(NSU-231)에 [02 backend test shards](02_backend_test_shards.md)가 Decision 첫 문단, 1절의 job 구성(머리 인용문과 표의 명령·`if`·`needs`·`continue-on-error`·`timeout-minutes`·checkout·결과 보관 행), 4절의 재조회 이유와 머지 직전 한계, 5절의 1·2·3·7번 단언, Consequences의 첫 항목, "뺀 것"의 두 행, 되돌리기의 마지막 항목을 바꿨다. 바뀐 곳에는 `(NSU-231로 바뀜)`을 달았다.
 
 ---
 
@@ -173,7 +173,7 @@ git log --oneline <PR head>..origin/main -- ':/' ':(top,exclude)frontend'
 ```
 
 - 머지 직전에 다시 조회하는 이유: 검사 1회가 약 32분이라 그 사이 다른 PR이 먼저 머지될 수 있다. ruleset이 "머지 전에 브랜치가 최신이어야 함"을 요구하지 않으므로, 앞서 `main`을 합쳐 받은 통과 결과만으로도 머지 조건이 채워진다. 통과를 확인한 직후 같은 명령을 다시 돌려 비어 있을 때만 머지한다. 한 줄이라도 있으면 `main`을 합치고 새 통과를 기다린 뒤 또 조회한다. (NSU-231로 바뀜) backend를 바꾼 PR의 검사 1회는 묶음 병렬로 8~10분이 될 것으로 예상한다(02, 계산값). 시간이 줄어도 재조회 규칙은 그대로다.
-- 이 재조회와 머지 사이(몇 초)에 들어오는 커밋은 막지 못한다. 그것은 `main`의 push 실행이 잡는다.
+- 이 재조회와 머지 사이(몇 초)에 들어오는 커밋은 막지 못한다. 그것은 `main`의 push 실행이 잡는다. (NSU-231로 바뀜) `backend-test`가 건너뛰어진 프론트 PR은 이 재조회를 [02 backend test shards](02_backend_test_shards.md) 8절 5번의 마지막 단계로 둔다. 거기서는 `main` tip의 push 실행 성공을 기다린 뒤 원격 `main`을 다시 읽고, 판정에 쓴 SHA와 같을 때만 머지한다.
 - CI 실행 시각을 기준으로 삼지 않는다. 재실행은 처음과 같은 커밋을 검사하므로, 방금 통과한 실행도 그 뒤의 `main` 변경을 보지 않았을 수 있다.
 - 테스트가 읽는 파일을 목록으로 관리하지 않고 `frontend/`만 뺀다. 테스트는 `backend/` 밖의 `docs/runbook/`, `docs/adr/artist_trust_architecture/09_reliability_decay_gamma.md`, `.github/workflows/ci.yml`도 읽는다. `frontend/`를 읽는 backend 테스트와 `backend/scripts` 테스트는 없다.
 - 2026-12-08 기준 최근 `main` 커밋 80개 중 23개가 `frontend/`만 바꿨고 7개가 문서·루트 파일만 바꿨다. `frontend/`는 빼는 효과가 크고, 문서까지 목록으로 가려 얻는 효과는 작다.
