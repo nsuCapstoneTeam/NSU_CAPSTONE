@@ -29,6 +29,8 @@ case "$sub" in
     # 그룹 이름 조회(--output text에 [0]) 때만 그룹이 있는 것처럼 답한다
     [[ "$*" == *"| [0]"* ]] && echo "nsu-demo-cache" ;;
   describe-snapshots) echo "nsu-demo-cache-snap" ;;
+  list-buckets) echo "nsu-demo-bucket" ;;
+  get-bucket-versioning) echo "None" ;;
 esac
 exit 0
 EOF
@@ -61,6 +63,15 @@ echo "== 표 조회는 성공하고 그룹 이름 조회만 실패: '(그룹 없
 run "group-name"
 check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
 check "(그룹 없음)이 나오지 않음" 0 "$(grep -c '(그룹 없음)' "$TMP/out")"
+
+echo "== S3 버킷 목록 조회 실패: 빈 목록으로 보지 않고 멈춘다"
+run "list-buckets"
+check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+
+echo "== S3 버전 관리 조회 실패: 빈 상태로 보지 않고 멈춘다"
+run "get-bucket-versioning"
+check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+check "버전 관리 줄을 찍지 않음" 0 "$(grep -c 'nsu-demo-bucket:' "$TMP/out")"
 
 echo
 if [[ $fails -eq 0 ]]; then echo "모두 통과"; else echo "실패 ${fails}건"; exit 1; fi

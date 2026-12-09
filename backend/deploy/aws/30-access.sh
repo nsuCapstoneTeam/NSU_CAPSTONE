@@ -38,7 +38,9 @@ aws s3api put-bucket-ownership-controls --bucket "$BUCKET" \
   --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
 aws s3api put-bucket-tagging --bucket "$BUCKET" \
   --tagging "TagSet=[{Key=Project,Value=$PROJECT},{Key=Name,Value=$BUCKET}]"
-versioning="$(nz "$(aws s3api get-bucket-versioning --bucket "$BUCKET" --query Status --output text)")"
+# 조회 실패를 "켠 적 없음"으로 보지 않도록 결과를 먼저 받는다
+versioning_raw="$(aws s3api get-bucket-versioning --bucket "$BUCKET" --query Status --output text)"
+versioning="$(nz "$versioning_raw")"
 [[ -z "$versioning" ]] || die "버킷 버전 관리 상태가 '$versioning'입니다. D2는 켠 적이 없어야 합니다"
 log "버킷 버전 관리: 켠 적 없음(D2)"
 

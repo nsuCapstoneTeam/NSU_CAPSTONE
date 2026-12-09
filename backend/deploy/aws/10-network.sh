@@ -108,9 +108,12 @@ allow --group-id "$SG_CACHE" --ip-permissions \
   "IpProtocol=tcp,FromPort=6379,ToPort=6379,UserIdGroupPairs=[{GroupId=$SG_EC2,Description=from-ec2}]"
 
 # DB·Redis 보안 그룹의 기본 나가는 규칙(모두 허용)을 지운다. 응답은 상태 기반이라 막히지 않는다.
+# 규칙이 이미 없으면(InvalidPermission.NotFound) 넘기고, 권한 오류 같은 나머지는 멈춘다.
 for sg in "$SG_DB" "$SG_CACHE"; do
-  aws ec2 revoke-security-group-egress --group-id "$sg" \
-    --ip-permissions 'IpProtocol=-1,IpRanges=[{CidrIp=0.0.0.0/0}]' >/dev/null 2>&1 || true
+  if ! out="$(aws ec2 revoke-security-group-egress --group-id "$sg" \
+      --ip-permissions 'IpProtocol=-1,IpRanges=[{CidrIp=0.0.0.0/0}]' 2>&1 >/dev/null)"; then
+    [[ "$out" == *InvalidPermission.NotFound* ]] || die "$out"
+  fi
 done
 
 log "끝. 확인: backend/deploy/aws/status.sh"

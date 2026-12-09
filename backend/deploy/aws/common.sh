@@ -43,9 +43,12 @@ tag_spec() { echo "ResourceType=$1,Tags=[{Key=Project,Value=$PROJECT},{Key=Name,
 nz() { [[ "$1" == None || "$1" == null ]] && echo "" || echo "$1"; }
 
 # Name 태그로 EC2 계열 리소스 ID 찾기: ec2_find <describe 명령> <ID 경로> <이름>
+# 조회가 실패하면(권한·통신) 없다고 보지 않고 실패로 돌려준다. 정상인 빈 결과만 빈 문자열이다.
 ec2_find() {
-  nz "$(aws ec2 "$1" --filters "Name=tag:Name,Values=$3" "Name=tag:Project,Values=$PROJECT" \
-    --query "$2" --output text)"
+  local out
+  out="$(aws ec2 "$1" --filters "Name=tag:Name,Values=$3" "Name=tag:Project,Values=$PROJECT" \
+    --query "$2" --output text)" || return
+  nz "$out"
 }
 
 vpc_id() { ec2_find describe-vpcs 'Vpcs[0].VpcId' "$PROJECT-vpc"; }

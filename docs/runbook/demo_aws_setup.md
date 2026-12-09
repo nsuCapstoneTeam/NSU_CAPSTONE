@@ -63,6 +63,13 @@ backend/deploy/aws/20-data.sh cache
 
 - RDS `nsu-demo-db`: 18.7, db.t4g.micro, 관리자 `nsu_admin`, DB `capstone_db`, 사설, 삭제 보호, 파라미터 그룹 `nsu-demo-pg`, 서브넷 그룹 `nsu-demo-db-subnets`. **자동 백업은 1일이다.** Free 플랜이 7일을 거부했다(ADR 02의 7일과 다름). 시드·마이그레이션 전에는 수동 스냅샷으로 보완한다.
 - Valkey `nsu-demo-cache`: 9.1, cache.t4g.micro, TLS와 AUTH, 백업 0, 노드 1개. Valkey는 중지할 수 없고 삭제만 된다(RDS는 7일까지 중지 가능).
+- 콘솔로 만들면 `20-data.sh`가 돌지 않아 Parameter Store의 `/nsu-demo/POSTGRES_DB`와 `/nsu-demo-admin/DB_MASTER_PASSWORD`가 자동으로 생기지 않는다. 7-1의 관리자 접속과 `write-env.sh` 전에 직접 넣는다. DB 이름은 `put-secret.sh POSTGRES_DB`(값 `capstone_db`)로 넣는다. 관리자 비밀번호는 `put-secret.sh`가 `/nsu-demo-admin`에 쓰지 못하므로 콘솔에서 정한 실제 값을 아래로 넣는다(값은 화면에 보이지 않고 명령 인수에 남지 않는다).
+
+  ```bash
+  f="$(umask 077; mktemp)"; printf 'RDS 관리자 비밀번호: '; read -rs pw; echo; printf '%s' "$pw" > "$f"; unset pw
+  aws ssm put-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --type SecureString --value "file://$f" \
+    --tags Key=Project,Value=nsu-demo --profile nsu-demo; rm -f "$f"
+  ```
 - 겪은 일: 관리자 이름 오타(`nsu_admon`)는 이름을 바꿀 수 없어 삭제 후 `nsu_admin`으로 다시 만들었다. 콘솔로 만든 리소스는 `Project=nsu-demo` 태그를 직접 달아야 하고(EC2 인스턴스·볼륨은 처음에 빠졌다), 태그가 없으면 `teardown.sh`와 태그 편집기가 찾지 못한다.
 
 ## ⑤ S3·SSH 로그 그룹·인스턴스 역할·비밀값
@@ -148,12 +155,14 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
   && sudo install -m 644 ec2/nsu-demo-marker-watch.cron /etc/cron.d/nsu-demo-marker-watch \
-  && { sudo test -e /opt/nsu-demo/nginx/access/current.conf || sudo cp nginx/access/team.conf /opt/nsu-demo/nginx/access/current.conf; } \
+  && stage="$(sed -n "1s/^# 단계: //p" /opt/nsu-demo/nginx/access/current.conf 2>/dev/null)" \
+  && sudo cp "/opt/nsu-demo/nginx/access/${stage:-team}.conf" /opt/nsu-demo/nginx/access/current.conf \
   && rm -rf /tmp/nsu-demo-upload'
 # CA가 아직 없으면 먼저 backend/deploy/ca/team-ca.sh init (아래 첫 항목)
 scp ~/.nsu-demo-ca/ca.crt ~/.nsu-demo-ca/crl.pem $H:/tmp/ && ssh $H 'sudo install -m 644 /tmp/ca.crt /tmp/crl.pem /opt/nsu-demo/nginx/client-ca/ && rm /tmp/ca.crt /tmp/crl.pem'
 ```
 
+- 위 업로드는 지금 단계(`current.conf` 첫 줄, 처음이면 `team`)의 설정 파일을 다시 `current.conf`로 복사한다. 단계 파일을 고친 뒤 다시 올리면 새 내용이 들어간다. nginx가 이미 떠 있는 재배포라면 복사만으로는 반영되지 않으므로 `sudo /opt/nsu-demo/bin/set-access-stage.sh <지금 단계>`로 검사하고 다시 읽힌다.
 - 팀 CA는 운영자 PC에서 `backend/deploy/ca/team-ca.sh init`으로 만든다(CA 개인키는 PC에만, 서버에는 `ca.crt`·`crl.pem`만).
 - 기기마다 `team-ca.sh issue <이름>`(예: `kang-macbook`)으로 `.p12`를 만든다. CA 비밀번호를 먼저 묻고 이어서 `.p12` 비밀번호를 새로 정해 두 번 입력한다(4자 이상, CA 비밀번호와 다르게). Mac은 `open <이름>.p12`로 로그인 키체인에 설치한다. 서명 전에 실패하면(예: CA 비밀번호 오입력) 스크립트가 만든 폴더를 지우므로 같은 이름으로 다시 실행하면 된다. 서명 뒤 `.p12` 단계에서 실패하면(두 번 입력한 비밀번호가 다름 등) 이미 발급 기록이 있어 폴더가 남는다. 그때는 `team-ca.sh revoke <이름>` 뒤 새 이름으로 발급한다.
 - `/opt/nsu-demo/.env`에 비밀이 아닌 값만 둔다: `NSU_DEMO_DOMAIN=<도메인>`, `NSU_BACKEND_TAG=sha-<커밋>`(NSU-152).
@@ -192,7 +201,7 @@ aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryptio
   | ssh kang@<Elastic IP> sudo /opt/nsu-demo/bin/psql.sh --admin -f /opt/nsu-demo/sql/db-bootstrap.sql
 ```
 
-`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 따라간다.
+`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 DB 계정은 따라간다. 이미 떠 있는 backend 컨테이너는 이전 비밀번호를 그대로 쓰므로 환경 파일을 다시 만들고 이 SQL을 돌린 뒤 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --force-recreate backend`로 컨테이너를 다시 만든다.
 
 출력에서 아래를 적는다.
 

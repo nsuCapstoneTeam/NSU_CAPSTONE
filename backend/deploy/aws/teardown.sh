@@ -45,12 +45,15 @@ done
 # --- RDS
 DB_ID="$PROJECT-db"
 had_db=0
-if aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then
+# 없다는 오류(NotFound)만 "없음"이다. 권한·통신 오류는 멈춘다(지우지 않고 성공으로 끝내지 않는다)
+if out="$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" 2>&1 >/dev/null)"; then
   had_db=1
   aws rds modify-db-instance --db-instance-identifier "$DB_ID" --no-deletion-protection --apply-immediately >/dev/null
   aws rds delete-db-instance --db-instance-identifier "$DB_ID" \
     --skip-final-snapshot --delete-automated-backups >/dev/null
   log "RDS 지우는 중: $DB_ID"
+elif [[ "$out" != *NotFound* ]]; then
+  die "RDS 조회 실패: $out"
 fi
 # "$PROJECT-"로 시작하는 DB의 것만(nsu-demo2-db 같은 다른 환경의 스냅샷은 건드리지 않는다)
 snaps="$(aws rds describe-db-snapshots --snapshot-type manual \
@@ -63,10 +66,12 @@ done
 # --- ElastiCache (마지막 백업을 만들지 않는다)
 CACHE_ID="$PROJECT-cache"
 had_cache=0
-if aws elasticache describe-replication-groups --replication-group-id "$CACHE_ID" >/dev/null 2>&1; then
+if out="$(aws elasticache describe-replication-groups --replication-group-id "$CACHE_ID" 2>&1 >/dev/null)"; then
   had_cache=1
   aws elasticache delete-replication-group --replication-group-id "$CACHE_ID" >/dev/null
   log "ElastiCache 지우는 중: $CACHE_ID"
+elif [[ "$out" != *NotFound* ]]; then
+  die "ElastiCache 조회 실패: $out"
 fi
 
 log "삭제가 끝나기를 기다립니다(RDS·ElastiCache는 10분 안팎)"

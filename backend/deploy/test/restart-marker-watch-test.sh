@@ -149,11 +149,24 @@ run_watch >/dev/null
 check "backend 그대로" true "$(backend_running)"
 write_env "$PASS"
 
-echo "== Redis 연결 안 됨"
+echo "== Redis 연결 안 됨(위 비밀번호 오류 1번에 이어 연속 실패)"
 docker stop -t 1 "$VK" >/dev/null
 run_watch >/dev/null
 check "backend 그대로" true "$(backend_running)"
-check "알림 추가 없음" 2 "$(alerts)"
+check "연속 2번째에는 알림 없음" 2 "$(alerts)"
+run_watch >/dev/null
+check "연속 3번째에 알림 한 번" 3 "$(alerts)"
+check "연결 실패 알림 본문" 1 "$(tail -n 1 "$TMP/hook.out" | python3 -c 'import json,sys; print(int("연속 3번" in json.loads(sys.stdin.readline())["text"]))')"
+run_watch >/dev/null
+check "그 뒤에는 되풀이하지 않음" 3 "$(alerts)"
+check "backend 그대로(알림 뒤에도)" true "$(backend_running)"
+
+echo "== Redis가 돌아옴(횟수와 알림 상태를 지움)"
+docker start "$VK" >/dev/null
+for _ in $(seq 1 30); do [[ "$(vk PING 2>/dev/null)" == PONG ]] && break; sleep 0.3; done
+vk SET ops:restart-marker 1 >/dev/null
+run_watch >/dev/null
+check "연속 실패 횟수 파일이 지워짐" no "$([[ -e "$TMP/state/marker-watch.connfail" || -e "$TMP/state/marker-watch.connfail.notified" ]] && echo yes || echo no)"
 
 echo
 if (( fails > 0 )); then echo "실패 ${fails}건"; exit 1; fi
