@@ -1,5 +1,6 @@
 package com.nsu.capstone.identity.security;
 
+import com.nsu.capstone.global.exception.ConnectionWaitFailure;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import jakarta.servlet.FilterChain;
@@ -11,6 +12,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -49,6 +51,13 @@ public class DemoWriteFilter extends OncePerRequestFilter {
         try {
             allowed = access.allows(authentication.getName());
         } catch (DataAccessException e) {
+            if (ConnectionWaitFailure.isCauseOf(e)) {
+                // 처리기에 닿지 않으므로 ConnectionWaitFailureHandler와 같은 응답을 직접 쓴다(ADR db_timeouts/03 Decision 3)
+                ConnectionWaitFailure.log(e);
+                response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(ConnectionWaitFailure.RETRY_AFTER_SECONDS));
+                write(response, ErrorCode.SERVER_BUSY);
+                return;
+            }
             // 던지면 /error 디스패치가 익명이라 401이 되어 화면이 다시 로그인을 안내한다
             log.error("시연 서버 쓰기 허용 계정을 확인하지 못했습니다", e);
             write(response, ErrorCode.INTERNAL_SERVER_ERROR);
