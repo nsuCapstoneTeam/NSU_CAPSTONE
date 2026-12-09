@@ -67,11 +67,11 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 저장소 ruleset "main lint required"의 필수 검사는 지금 `backend-lint`, `frontend-lint`, `backend-log-safety`다(2026-12-08 조회, bypass 없음).
 
 1. **이 PR**: `backend-test` job을 더하고 `concurrency` 그룹을 바꾸고 `CiWorkflowTest`에 단언을 더한다. 기존 job 3개는 그대로 둔다.
-2. `main`의 push 실행에서 `backend-test` 통과를 확인한다. 3단계 전에는 이 검사가 필수가 아니므로, 머지하는 쪽이 PR의 `backend-test` 통과를 직접 확인하고 머지한다.
+2. `main`의 push 실행에서 `backend-test` 통과를 확인한다. 3단계 전에는 이 검사가 필수가 아니므로, 머지하는 쪽이 PR의 `backend-test` 통과를 직접 확인하고 머지한다. 통과를 확인한 뒤에는 머지 직전에 `main`을 한 번 더 조회한다("두 PR이 합쳐져 깨지는 것을 무엇으로 막는가" 끝의 명령).
 3. **ruleset 변경**(설정 권한이 있는 사람): 필수 검사에 `backend-test`를 더하고 `backend-log-safety`를 뺀다. "머지 전에 브랜치가 최신이어야 함"은 켜지 않는다(아래 비교).
    - `backend-test`를 한 번도 받지 않은 열린 PR은 `main`을 합쳐 다시 push해야 머지할 수 있다.
    - 바꾸는 사람과 시점은 2단계 뒤에 정한다. 2026-12-12 시연 전에 바꾸면 열려 있는 시연 PR이 막히므로 시연 뒤를 권장한다.
-4. **후속 PR**: `backend-log-safety` job, 그 단언, `shortcut:` 주석을 지운다.
+4. **후속 PR**: `backend-log-safety` job, 그 단언, `shortcut:` 주석을 지운다. 3단계 뒤에 `main`의 `backend-test` 실행을 지켜본 다음에 만든다. 지우기 전까지는 기존 job을 유지하고, 지운 뒤에 전체 테스트가 계속 실패하면 "되돌리기"의 세 번째 행으로 복구한다.
 
 `backend-test`가 이 PR에서 실패하면 머지하지 않는다. 실패한 테스트와 메시지를 보고하고, 이 PR에서 고칠지 다른 이슈에서 먼저 고칠지 정한다. 자동 재시도나 `@Disabled`로 덮지 않는다.
 
@@ -154,13 +154,15 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 | 사용자 경험 | 팀원 PR을 갱신하라고 강제하지 않는다 | 팀원이 머지마다 브랜치를 갱신한다 | 팀원이 새 흐름을 익혀야 한다 |
 | 구현량 | 없음 | 설정 | 설정 + workflow |
 
-"필요할 때"는 PR head에 없는 `main` 커밋 중에 `frontend/` 밖을 바꾼 것이 있는 경우다. 아래 명령이 한 줄이라도 내면 `main`을 PR에 합치고, 새 head의 `backend-test` 통과를 확인한 뒤 머지한다.
+"필요할 때"는 PR head에 없는 `main` 커밋 중에 `frontend/` 밖을 바꾼 것이 있는 경우다. 아래 명령이 한 줄이라도 내면 `main`을 PR에 합치고, 새 head의 `backend-test` 통과를 확인한 뒤 머지한다. 이 조회는 두 번 한다. PR을 처음 검사하기 전, 그리고 `backend-test` 통과를 확인한 직후(머지 직전)다.
 
 ```bash
 git fetch origin
 git log --oneline <PR head>..origin/main -- ':/' ':(top,exclude)frontend'
 ```
 
+- 머지 직전에 다시 조회하는 이유: 검사 1회가 약 32분이라 그 사이 다른 PR이 먼저 머지될 수 있다. ruleset이 "머지 전에 브랜치가 최신이어야 함"을 요구하지 않으므로, 앞서 `main`을 합쳐 받은 통과 결과만으로도 머지 조건이 채워진다. 통과를 확인한 직후 같은 명령을 다시 돌려 비어 있을 때만 머지한다. 한 줄이라도 있으면 `main`을 합치고 새 통과를 기다린 뒤 또 조회한다.
+- 이 재조회와 머지 사이(몇 초)에 들어오는 커밋은 막지 못한다. 그것은 `main`의 push 실행이 잡는다.
 - CI 실행 시각을 기준으로 삼지 않는다. 재실행은 처음과 같은 커밋을 검사하므로, 방금 통과한 실행도 그 뒤의 `main` 변경을 보지 않았을 수 있다.
 - 테스트가 읽는 파일을 목록으로 관리하지 않고 `frontend/`만 뺀다. 테스트는 `backend/` 밖의 `docs/runbook/`, `docs/adr/artist_trust_architecture/09_reliability_decay_gamma.md`, `.github/workflows/ci.yml`도 읽는다. `frontend/`를 읽는 backend 테스트와 `backend/scripts` 테스트는 없다.
 - 2026-12-08 기준 최근 `main` 커밋 80개 중 23개가 `frontend/`만 바꿨고 7개가 문서·루트 파일만 바꿨다. `frontend/`는 빼는 효과가 크고, 문서까지 목록으로 가려 얻는 효과는 작다.
@@ -187,6 +189,8 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 - NSU-135의 "실패한 PR은 머지할 수 없다"는 4절 3단계 뒤에 충족된다. 이슈는 4단계 후속 PR(`backend-log-safety` 삭제와 6절의 남은 문서)까지 끝난 뒤 닫는다.
 - `backend-test`가 `main`에서 통과하면 개발자 컴퓨터의 전체 테스트 순번은 없앤다.
 - backend를 바꾼 PR이 여러 개 대기하면 머지는 여전히 하나씩 이어지고, PR마다 CI 1회를 기다린다. 없어지는 것은 개발자 컴퓨터의 점유와 거짓 실패다.
+- 머지 직전에 `main`을 다시 조회하므로, 통과를 기다리는 사이 다른 PR이 먼저 머지되면 합치고 검사를 한 번 더 기다린다. PR이 몰릴수록 대기가 길어진다.
+- `backend-log-safety` job을 지운 뒤 전체 테스트가 계속 실패하면 복구에 설정 권한자의 ruleset 편집이 필요하다("되돌리기"). 그래서 삭제는 ruleset을 바꾼 뒤 `main` 실행을 지켜본 다음으로 미룬다.
 
 ## 뺀 것
 
@@ -213,7 +217,7 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 |---|---|
 | ruleset 변경 전(4절 3단계 전) | 이 PR을 되돌린다. 기존 `backend-log-safety` job, 단언, 필수 검사가 그대로다 |
 | ruleset 변경 뒤, `backend-log-safety` job이 남아 있을 때 | ① ruleset 편집 한 번으로 `backend-log-safety`를 넣고 `backend-test`를 뺀다 ② `backend-test` job과 그 단언을 지운다 |
-| `backend-log-safety` job을 지운 뒤 | ① 그 job과 단언을 되살리는 PR을 머지하고 `main`에서 통과를 확인한다 ② ruleset 편집 한 번으로 `backend-log-safety`를 넣고 `backend-test`를 뺀다 ③ `backend-test` job과 그 단언을 지운다 |
+| `backend-log-safety` job을 지운 뒤 | 전체 테스트가 모든 PR에서 계속 실패하면 복구 PR도 필수 검사 `backend-test`를 통과하지 못한다. 그래서 설정 권한자가 필수 검사를 먼저 바꾸는 순서로 한다. ① `backend-log-safety` job과 그 단언을 되살리는 복구 PR을 연다. 이 PR에서 `backend-log-safety`가 통과한 것을 확인한다(`backend-test`는 실패해도 된다) ② 설정 권한자가 ruleset 편집 한 번으로 `backend-log-safety`를 넣고 `backend-test`를 뺀다 ③ 복구 PR을 머지하고 `main`에서 통과를 확인한다. 복구가 `main`에 들어가기 전에는 다른 열린 PR에 `backend-log-safety` 결과가 없어 머지할 수 없다. 머지한 뒤 각 PR이 `main`을 합친다 ④ 전체 테스트 실패를 고친 뒤 4절 3단계부터 다시 한다. 이 결정을 접으려면 `backend-test` job과 그 단언을 지운다 |
 
 - ruleset에서 빼기 전에 job을 지우면 보고되지 않는 검사 때문에 모든 PR이 막힌다.
 - ruleset을 바꾼 뒤의 되돌리기에서는 5절 8번 단언을 지우지 않는다.
