@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(47);
+        assertThat(otherApis).hasSize(49);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -264,6 +264,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/me/ai-recommendation")) {
             return "AI 추천 설정";
+        }
+        if (path.startsWith("/api/v1/me/profile-image")) {
+            return "프로필 이미지";
         }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";

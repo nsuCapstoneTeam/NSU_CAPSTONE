@@ -1,4 +1,4 @@
-package com.nsu.capstone.music;
+package com.nsu.capstone.global.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,7 +27,7 @@ class MultipartFailureTest {
         for (Throwable cause : causes) {
             MultipartException thrown = new MultipartException("파싱 실패", cause);
 
-            assertThat(MultipartFormParts.failure(thrown, MAX_REQUEST_SIZE))
+            assertThat(MultipartParts.failure(thrown, MAX_REQUEST_SIZE))
                     .as(cause.getClass().getSimpleName())
                     .isNotInstanceOfAny(MultipartException.class, BusinessException.class)
                     .hasCause(thrown);
@@ -39,6 +39,6 @@ class MultipartFailureTest {
         MultipartException thrown =
                 new MultipartException("파싱 실패", new IOFileUploadException("파트 복사 실패", new EOFException()));
 
-        assertThat(MultipartFormParts.failure(thrown, MAX_REQUEST_SIZE)).isInstanceOf(BusinessException.class);
+        assertThat(MultipartParts.failure(thrown, MAX_REQUEST_SIZE)).isInstanceOf(BusinessException.class);
     }
 }

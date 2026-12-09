@@ -138,7 +138,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 
 | HTTP | `code` | 상황 |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리(방화벽)가 거절한다. 상태는 같은 `400`이지만 본문은 이 형식이 아니다(위 서블릿 오류 처리 예외, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7). NSU-217 전에는 `401`이었다. 파일 업로드 API(04)의 multipart 본문을 읽을 수 없는 경우(경계 오류, 파트 수·파트 머리말·텍스트 파트 합계 상한 초과, 파일 이름의 제어 문자)도 같다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.4) |
+| 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리(방화벽)가 거절한다. 상태는 같은 `400`이지만 본문은 이 형식이 아니다(위 서블릿 오류 처리 예외, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7). NSU-217 전에는 `401`이었다. 파일 업로드 API(04, 16)의 multipart 본문을 읽을 수 없는 경우(경계 오류, 파트 수·파트 머리말·텍스트 파트 합계 상한 초과, 파일 이름의 제어 문자)도 같다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.4) |
 | 400 | `INVALID_{대상}` | 경로 값의 형식 오류 (예: `INVALID_ARTIST_ID`) |
 | 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류. 인증 전에 주소·메서드·헤더·쿼리 형식 오류로 거절된 요청은 토큰과 상관없이 `401`이 아니라 실제 상태다(위 서블릿 오류 처리 예외, NSU-217). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
 | 401 | `REFRESH_TOKEN_INVALID` | 재발급에 쓴 Refresh Token이 없거나, 만료·사용·로그아웃됐거나, 사용자가 `ACTIVE`가 아님. 다시 로그인한다([07 §4](./07_auth_tokens.md#4-재발급)) |
@@ -149,6 +149,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 `Idempotency-Key`로 먼저 처리한 요청과 다른 본문을 보냄 |
 | 429 | `TOO_MANY_REQUESTS` | 요청 제한을 넘음. `Retry-After` 헤더에 다시 시도할 수 있을 때까지 남은 초를 준다. 이미 있는 기능별 code(예: `VERIFICATION_REQUEST_LIMIT_EXCEEDED`)는 그대로 쓴다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 서버 오류. 예외 메시지·스택 트레이스 등 내부 정보를 담지 않는다 |
+| 503 | 기능별 `code` | 그 기능의 저장소나 처리 자원을 쓸 수 없음. `code`와 `Retry-After` 여부는 기능 계약에 있다(예: [16](./16_profile_image.md) §4의 `PROFILE_IMAGE_UNAVAILABLE`·`PROFILE_IMAGE_BUSY`) |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | 요청 제한 카운터(Redis)를 쓸 수 없어 요청을 막음(fail-closed). `Retry-After`는 붙이지 않는다. 어느 경로가 막는지는 [signup-terms-and-send-limits §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)에 있다 |
 
 - 멱등 키(`Idempotency-Key` 헤더)는 [03 행사 등록 §5.3.1](./03_events.md#531-멱등-키)에서 처음 정했다(2026-10-18). 값은 따옴표 없는 소문자 하이픈 표기 UUID이고, 키는 호출자마다 따로다. 다른 생성 API가 멱등 키를 받게 되면 같은 헤더·값 형식과 `400 VALIDATION_ERROR`·`422 IDEMPOTENCY_KEY_REUSED` 규칙을 따른다.
@@ -254,7 +255,7 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 - 두 경우 모두 `413`은 본문을 요청 값으로 바꾸기 전에 난다. `@PreAuthorize` 역할 검사, 요청 값 검증, 업무 판정과 그 뒤에 세는 요청 한도에 닿지 않는다.
 - API 문서의 검사 순서에는 `413`을 따로 적지 않는다. `413`의 자리는 이 절이 정한다.
 - `413`을 받은 요청은 처리되지 않았다. 멱등 키(03 §5.3.1)도 기록되지 않는다. 같은 본문으로 다시 보내도 결과가 같으므로 자동으로 다시 보내지 않는다.
-- 앞단 프록시(nginx)가 더 큰 본문(권장값 1MiB 초과, 업로드 두 경로는 37MiB 초과)을 먼저 거절하면, 응답은 `413`이지만 본문이 `{code, message}`가 아니고 `X-Request-Id`도 없다(§11). 클라이언트는 `413`을 상태 코드로 분기한다.
-- 파일 업로드 API(04 §1의 두 경로)의 multipart 요청에는 64KiB 상한과 위 판정 순서가 걸리지 않는다. 상한(파일 10MiB, 요청 36MiB)과 `413`의 형식·자리는 04 §2.2를 따른다.
-- 파일 업로드 API(04 §1의 두 경로) 밖의 경로에 `Content-Type: multipart/*` 요청을 보내면, 서버는 본문을 읽지 않고 `415`(Spring 표준 `ProblemDetail`)로 거절한다. 메서드(`GET` 포함)와 상관없고, 인증(`401`)을 포함한 다른 판정보다 먼저다. 다만 `Content-Length`가 64KiB를 넘으면 위 `413`이 먼저다. 그 경로가 multipart를 받지 않기 때문이다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.2, NSU-89).
+- 앞단 프록시(nginx)가 더 큰 본문(권장값 1MiB 초과, 곡 업로드 두 경로는 37MiB 초과, 프로필 이미지 경로는 11MiB 초과)을 먼저 거절하면, 응답은 `413`이지만 본문이 `{code, message}`가 아니고 `X-Request-Id`도 없다(§11). 클라이언트는 `413`을 상태 코드로 분기한다.
+- 파일 업로드 API(04 §1의 두 경로와 [16](./16_profile_image.md)의 `PUT /api/v1/me/profile-image`)의 multipart 요청에는 64KiB 상한과 위 판정 순서가 걸리지 않는다. 상한(파일 10MiB, 요청 36MiB)과 `413`의 형식·자리는 04 §2.2와 16 §2.2를 따른다.
+- 파일 업로드 API(위 세 업로드 매핑) 밖의 요청이 `Content-Type: multipart/*`이면(같은 주소의 `DELETE` 포함), 서버는 본문을 읽지 않고 `415`(Spring 표준 `ProblemDetail`)로 거절한다. 메서드(`GET` 포함)와 상관없고, 인증(`401`)을 포함한 다른 판정보다 먼저다. 다만 `Content-Length`가 64KiB를 넘으면 위 `413`이 먼저다. 그 경로가 multipart를 받지 않기 때문이다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.2, NSU-89).
 - 64KiB보다 큰 본문이 필요한 API를 만들면 그 API 계약과 위 ADR에 예외를 적는다.

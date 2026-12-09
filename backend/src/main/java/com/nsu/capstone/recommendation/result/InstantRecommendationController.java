@@ -4,10 +4,12 @@ import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import com.nsu.capstone.profileimage.ProfileImages;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 class InstantRecommendationController {
 
     private final Recommendations recommendations;
+    private final ProfileImages profileImages;
 
     @PostMapping(path = "/api/v1/instant-recommendations", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasRole('EVENT_PARTNER')")
@@ -66,6 +69,10 @@ class InstantRecommendationController {
     public InstantRecommendationResponse searchInstant(
             @AuthenticationPrincipal Jwt jwt, @RequestBody InstantRecommendationRequest request) {
         MusicConditions conditions = request.toConditions();
-        return InstantRecommendationResponse.of(recommendations.search(conditions, UUID.fromString(jwt.getSubject())));
+        List<RecommendationView.Item> items = recommendations.search(conditions, UUID.fromString(jwt.getSubject()));
+        return InstantRecommendationResponse.of(
+                items,
+                profileImages.ofArtists(
+                        items.stream().map(RecommendationView.Item::artistId).toList()));
     }
 }
