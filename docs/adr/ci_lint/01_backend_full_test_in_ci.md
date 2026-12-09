@@ -28,6 +28,8 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
         run: ./gradlew test
       - name: 테스트 결과 보관
         if: always()
+        # 보관 실패가 테스트 판정을 바꾸지 않게 한다(ADR ci_lint/01 1절).
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: backend-test-results-${{ github.run_attempt }}
@@ -47,7 +49,7 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 | 러너 | `ubuntu-latest` | public 저장소의 표준 러너는 4 vCPU, 16 GB RAM, 14 GB SSD이고 무료다. Docker가 있어 Testcontainers가 돈다 |
 | 러너 시간대 | 바꾸지 않는다(UTC) | 시간대를 맞추면 시간대 결함이 숨는다 |
 | 권한·비밀값 | 지금의 `permissions: contents: read`, secret 없음 | 포크 PR의 코드가 돌아도 저장소에 쓰거나 비밀값을 읽을 수 없다 |
-| 결과 보관 | 항상 올림, 7일, 이름에 `run_attempt` | 통과한 실행의 건너뜀 건수까지 확인할 수 있다. 같은 이름으로 다시 올리면 step이 실패하므로 재실행마다 이름을 나눈다 |
+| 결과 보관 | 항상 올림, 7일, 이름에 `run_attempt`. 업로드 step에만 `continue-on-error: true` | 통과한 실행의 건너뜀 건수까지 확인할 수 있다. 같은 이름으로 다시 올리면 step이 실패하므로 재실행마다 이름을 나눈다. 업로드 실패는 경고로만 남고 job 판정을 바꾸지 않는다. 테스트가 성공했는데 보관 오류로 필수 검사가 실패하면 머지가 불필요하게 막힌다 |
 
 ### 2. `main` push 실행은 취소하지 않는다
 
@@ -77,18 +79,24 @@ PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 
 
 ### 5. 테스트로 강제한다
 
-`CiWorkflowTest`(`global.codestyle`)에 아래 단언을 더한다. 이 테스트는 필수 검사인 `backend-lint`에서도 돌아, ruleset을 바꾸기 전에도 `backend-test` job의 모양이 달라지면 머지가 막힌다. `backend-lint` 자체가 건너뛰어지는 것은 `backend-test`가 잡는다(필수 지정 전에는 4절 2단계의 직접 확인이 막는다).
+`CiWorkflowTest`(`global.codestyle`)에 아래 단언을 더한다. 이 테스트는 필수 검사인 `backend-lint`에서도 돌아, ruleset을 바꾸기 전에도 `backend-test`의 판정을 건너뛰거나 바꾸는 모양이 되면 머지가 막힌다. `backend-lint` 자체가 건너뛰어지는 것은 `backend-test`가 잡는다(필수 지정 전에는 4절 2단계의 직접 확인이 막는다).
 
 1. `backend-test`의 한 step이 `working-directory: backend`에서 정확히 `./gradlew test`를 돌린다.
-2. `backend-test` job의 키는 `runs-on`·`timeout-minutes`·`steps`뿐이고, 테스트 step의 키는 `name`·`run`·`working-directory`뿐이다. 테스트 앞의 step은 `actions/checkout`(`with` 없음), `actions/setup-java`, `gradle/actions/setup-gradle` 셋뿐이고, 최상위에 `defaults`·`env`가 없다. 허용 목록이라 키나 step을 더하려면 이 단언과 ADR을 함께 고친다.
-3. `ci.yml`의 모든 job과 step은 허용한 키만 쓴다. job은 `runs-on`·`timeout-minutes`·`steps`·`defaults`(`run.working-directory`만), step은 `name`·`uses`·`with`·`run`·`working-directory`와 `uses` step의 `if`뿐이다. `actions/checkout`의 `with`는 `fetch-depth`만 쓴다. `runs-on`은 `ubuntu-latest`다(self-hosted면 포크 PR의 코드가 팀 장비에서 돈다). 새 키를 쓰려면 이 단언과 ADR을 함께 고친다. `ci.yml`은 PR 검사 전용이고, 권한이 필요한 이미지 게시는 [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md)대로 `backend-image.yml`에 둔다.
-4. `timeout-minutes`가 1 이상 45 이하의 숫자다.
-5. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
-6. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
-7. 최상위 `permissions`는 `contents: read`뿐이고, 파일에 `secrets` 컨텍스트 참조가 없다.
-8. 어느 job 하나는 job의 `if`·`needs`·`continue-on-error`와 step의 `if`·`continue-on-error` 없이 `./gradlew test` 전체나 `global.logging` 필터를 돌린다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 ruleset을 바꾼 뒤의 되돌리기에서도 남긴다.
+2. `ci.yml`의 모든 job과 step은 CI 판정과 권한에 영향을 주는 키를 쓰지 않는다. 허용 목록이라 키를 더하려면 이 단언과 ADR을 함께 고친다. `ci.yml`은 PR 검사 전용이고, 권한이 필요한 이미지 게시는 [ADR-006](../ADR-006-container-image-registry-and-ghcr-ci.md)대로 `backend-image.yml`에 둔다.
+   - 최상위에 `defaults`·`env`가 없다.
+   - job의 키는 `runs-on`·`timeout-minutes`·`steps`·`defaults`(`run.working-directory`만)뿐이다. check 이름을 바꾸는 `name`, `if`, `needs`, `continue-on-error`, `env`, `permissions`, `container`, `strategy`는 쓰지 않는다. `runs-on`은 `ubuntu-latest`다(self-hosted면 포크 PR의 코드가 팀 장비에서 돈다).
+   - step의 키는 `name`·`id`·`uses`·`with`·`run`·`working-directory`·`timeout-minutes`·`if`·`continue-on-error`뿐이다. `shell`과 `env`는 쓰지 않는다.
+   - `if`는 `uses` step에는 어떤 값이든 쓸 수 있다. `run` step에는 `always()`(또는 `${{ always() }}`)만 쓴다. 그 밖의 값은 테스트를 건너뛰게 할 수 있다.
+   - `continue-on-error`는 `actions/upload-artifact` step만 쓴다. `run` step과 다른 action은 쓰지 않는다.
+   - `actions/checkout`의 `with`는 `fetch-depth`만 쓴다. `ref`는 다른 커밋을 검사하게 한다.
+3. `timeout-minutes`가 1 이상 45 이하의 숫자다.
+4. `pull_request`에는 하위 키가 없고(`paths`·`branches`·`types` 등), `push`는 `branches: [main]`뿐이며, `pull_request_target`은 없다. 경로 필터가 붙으면 일부 PR에서 테스트가 돌지 않는다.
+5. 최상위 `concurrency.group`이 위 2절의 문자열이고, 어느 job에도 자체 `concurrency`가 없다.
+6. 최상위 `permissions`는 `contents: read`뿐이고, 파싱한 YAML의 문자열 값에서 Actions 표현식(`${{`부터 다음 `}}`까지, `}}`가 없으면 문자열 끝까지) 안에 `secrets` 컨텍스트 참조가 없다. YAML 주석과 표현식 밖의 글자(`run: echo "no secrets"`)는 보지 않는다.
+7. 어느 job 하나가 `./gradlew test` 전체나 `global.logging` 필터를 정확히 그 명령으로 돌린다. 건너뜀·실패 무시는 2번이 모든 job에 이미 막는다. 로그의 개인정보 검사가 사라지지 않게 하는 단언이라 4절 4단계와 ruleset을 바꾼 뒤의 되돌리기에서도 남긴다.
+8. 모든 `actions/upload-artifact` step은 `continue-on-error: true`를 가진다(업로드 step이 없으면 통과). 결과 보관이 실패해도 `backend-test`의 판정은 테스트 결과로만 정해진다.
 
-경계: 이 단언은 workflow 파일의 키 모양과 필수 명령(전체 테스트, 파일 검사 테스트, 로그 안전 테스트)만 본다. 다른 step의 명령을 바꾸거나 더하는 것(`$GITHUB_ENV` 조작 포함)과 이 테스트 자체를 고치는 것은 PR 리뷰가 본다. 이런 우회는 형태가 끝없고 테스트를 고치면 그만이라 단언을 더 늘리지 않는다. 이 테스트를 돌리는 job이 모두 아무것도 실행하지 않게 되면(예: 최상위 `defaults.run.shell` 바꾸기) 테스트 자체가 돌지 않으므로, 그런 변경도 PR 리뷰가 본다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
+경계: 이 단언은 workflow 파일의 키 모양과 필수 명령(전체 테스트, 파일 검사 테스트, 로그 안전 테스트)만 본다. `backend-test` 앞이나 다른 job에 `run` step을 더하는 것도 그 명령이 판정을 바꾸는지는 PR 리뷰가 본다. 다른 step의 명령을 바꾸거나 더하는 것(`$GITHUB_ENV` 조작 포함)과 이 테스트 자체를 고치는 것도 PR 리뷰가 본다. 이런 우회는 형태가 끝없고 테스트를 고치면 그만이라 단언을 더 늘리지 않는다. 이 테스트를 돌리는 job이 모두 아무것도 실행하지 않게 되면(예: 최상위 `defaults.run.shell` 바꾸기) 테스트 자체가 돌지 않으므로, 그런 변경도 PR 리뷰가 본다. ruleset 설정, `build.gradle`의 `test` 설정(필터, `ignoreFailures`), 테스트의 `@Disabled`로 범위가 줄어드는 것은 PR 리뷰가 본다. 지금은 Gradle build cache를 켜지 않아 CI가 매번 테스트를 실행한다. 켜는 PR은 지난 결과를 재사용해 테스트가 빠지지 않는지 함께 본다.
 
 구현 주의: 테스트가 쓰는 SnakeYAML은 `on:` 키를 문자열이 아니라 Boolean `true`로 읽는다.
 
@@ -220,5 +228,5 @@ merge queue는 organization의 public 저장소에서 쓸 수 있다. 머지가 
 | `backend-log-safety` job을 지운 뒤 | 전체 테스트가 모든 PR에서 계속 실패하면 복구 PR도 필수 검사 `backend-test`를 통과하지 못한다. 그래서 설정 권한자가 필수 검사를 먼저 바꾸는 순서로 한다. ① `backend-log-safety` job과 그 단언을 되살리는 복구 PR을 연다. 이 PR에서 `backend-log-safety`가 통과한 것을 확인한다(`backend-test`는 실패해도 된다) ② 설정 권한자가 ruleset 편집 한 번으로 `backend-log-safety`를 넣고 `backend-test`를 뺀다 ③ 복구 PR을 머지하고 `main`에서 통과를 확인한다. 복구가 `main`에 들어가기 전에는 다른 열린 PR에 `backend-log-safety` 결과가 없어 머지할 수 없다. 머지한 뒤 각 PR이 `main`을 합친다 ④ 전체 테스트 실패를 고친 뒤 4절 3단계부터 다시 한다. 이 결정을 접으려면 `backend-test` job과 그 단언을 지운다 |
 
 - ruleset에서 빼기 전에 job을 지우면 보고되지 않는 검사 때문에 모든 PR이 막힌다.
-- ruleset을 바꾼 뒤의 되돌리기에서는 5절 8번 단언을 지우지 않는다.
+- ruleset을 바꾼 뒤의 되돌리기에서는 5절 7번 단언을 지우지 않는다.
 - `concurrency` 그룹을 `github.ref`로 되돌리고, 머지 절차를 이미 바꿨으면 로컬 전체 테스트로 돌아간다.
