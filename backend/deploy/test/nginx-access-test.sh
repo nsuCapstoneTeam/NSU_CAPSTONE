@@ -69,6 +69,7 @@ docker run -d --name "$NAME" \
   -p 127.0.0.1::80 -p 127.0.0.1::443 \
   -e NSU_DEMO_DOMAIN="$DOMAIN" \
   -v "$HERE/nginx/demo.conf.template:/etc/nginx/templates/default.conf.template:ro" \
+  -v "$HERE/nginx/forwarded-headers.conf:/etc/nginx/forwarded-headers.conf:ro" \
   -v "$TMP/tls:/etc/nginx/tls:ro" \
   -v "$TMP/client-ca:/etc/nginx/client-ca:ro" \
   -v "$TMP/access:/etc/nginx/access:ro" \
@@ -108,8 +109,8 @@ stage() {
 }
 
 echo "== 공통"
-check "80번은 HTTPS로 넘긴다" 301 "$("$CURL" -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$P80/a?b=1")"
-check "넘기는 주소" "https://$DOMAIN/a?b=1" "$("$CURL" -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$P80/a?b=1")"
+check "80번은 HTTPS로 넘긴다" 301 "$("$CURL" -s -o /dev/null -w '%{http_code}' -H "Host: $DOMAIN" "http://127.0.0.1:$P80/a?b=1")"
+check "넘기는 주소" "https://$DOMAIN/a?b=1" "$("$CURL" -s -o /dev/null -w '%{redirect_url}' -H "Host: $DOMAIN" "http://127.0.0.1:$P80/a?b=1")"
 check "HSTS(인증서 있음)" "max-age=31536000" "$(header / Strict-Transport-Security "${alice[@]}")"
 check "HSTS(403에도)" "max-age=31536000" "$(header / Strict-Transport-Security)"
 check "서버 버전 숨김" "nginx" "$(header / Server)"
