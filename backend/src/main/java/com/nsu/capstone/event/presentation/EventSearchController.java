@@ -49,6 +49,10 @@ public class EventSearchController {
             responseCode = "400",
             description = "VALIDATION_ERROR",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "EVENT_SEARCH_UNAVAILABLE",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public EventSliceResponse search(
             @AuthenticationPrincipal Jwt jwt,
             @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> parameters) {
@@ -72,6 +76,10 @@ public class EventSearchController {
     @ApiResponse(
             responseCode = "400",
             description = "VALIDATION_ERROR",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "EVENT_SEARCH_UNAVAILABLE",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public RegionCountsResponse regionCounts(
             @AuthenticationPrincipal Jwt jwt,

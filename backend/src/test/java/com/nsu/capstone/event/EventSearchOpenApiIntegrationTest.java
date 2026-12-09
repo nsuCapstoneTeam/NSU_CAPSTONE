@@ -49,6 +49,26 @@ class EventSearchOpenApiIntegrationTest extends EventIntegrationTestBase {
                 .contains("string", "null");
     }
 
+    @Test
+    @DisplayName("두 연산에 503 EVENT_SEARCH_UNAVAILABLE 오류 응답이 있고 연산 수는 그대로다")
+    void documentsUnavailableResponse() throws Exception {
+        JsonNode docs = objectMapper.readTree(
+                mockMvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString());
+        JsonNode search = docs.path("paths").path("/api/v1/events").path("get");
+        JsonNode counts =
+                docs.path("paths").path("/api/v1/events/region-counts").path("get");
+
+        for (JsonNode operation : List.of(search, counts)) {
+            assertThat(operation
+                            .path("responses")
+                            .path("503")
+                            .path("description")
+                            .asString())
+                    .contains("EVENT_SEARCH_UNAVAILABLE");
+        }
+        assertThat(docs.path("paths").path("/api/v1/events").propertyNames()).containsExactlyInAnyOrder("get", "post");
+    }
+
     private static List<String> with(List<String> names, String... more) {
         List<String> all = new ArrayList<>(names);
         all.addAll(List.of(more));
