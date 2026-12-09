@@ -7,11 +7,12 @@
 
 ## 결론
 
-시연 서버는 강석윤 님의 새 개인 AWS 계정(Paid 플랜), 서울 리전(`ap-northeast-2`)에 둔다.
+시연 서버는 팀원 소유 AWS 계정(Free 플랜)에 두고, 운영자는 그 계정의 개인 IAM 사용자로 접속한다. 리전은 서울(`ap-northeast-2`)이다.
 
 - nginx와 backend는 EC2 한 대에서 Docker Compose로 띄운다.
 - DB는 RDS PostgreSQL, Redis는 ElastiCache(Valkey)를 쓴다.
 - AI 서버는 김진솔 님의 계정에 둔다.
+- 실제 구성(NSU-151, 2026-12-09): EC2 t3.small + Elastic IP, RDS `nsu-demo-db`, Valkey `nsu-demo-cache`, 도메인 `clapsound.me`. SSH 22번은 평소 닫혀 있고 작업 때만 연다.
 - 공개 전·후의 팀 전용 접속은 nginx의 클라이언트 인증서(mTLS)로 막는다.
 - 예산 상한은 월 $80이고, 예상 반복 비용은 월 약 $61이다.
 
@@ -53,14 +54,14 @@ flowchart LR
 
   B -- "HTTPS 443 (팀 전용 기간: 클라이언트 인증서)" --> EC2
   OP -- "SSH 22 (운영자 IP만, 공개키)" --> EC2
-  OP -. "AWS 콘솔·CLI (Identity Center, MFA)" .-> ACC
+  OP -. "AWS 콘솔·CLI (개인 IAM 사용자, MFA)" .-> ACC
   EC2 -- "5432 TLS" --> RDS
   EC2 -- "6379 TLS + AUTH" --> EC
   EC2 -- "HTTPS (IAM 역할)" --> S3
   EC2 -- "HTTPS (IAM 역할)" --> SSM
   EC2 -- "HTTPS (IAM 역할)" --> CWL
   EC2 -- "HTTPS (인증서 DNS-01)" --> R53
-  EC2 -- "HTTPS (AI는 EC2 고정 IP만 허용, 서비스 토큰은 미정)" --> AI
+  EC2 -- "HTTPS (AI는 EC2 고정 IP만 허용, 서비스 토큰 Bearer, 서버 협의 023)" --> AI
   EC2 -- "HTTPS pull (인증 없음)" --> GHCR
   EC2 -- "HTTPS" --> EXT
 ```
@@ -78,7 +79,7 @@ flowchart LR
 | 업로드 파일 | S3 비공개 버킷 | 버전 관리 끔(D2) | NSU-89 |
 | 비밀값 | Parameter Store 표준 SecureString | 이름 접두어 `/nsu-demo/` | S3 |
 | SSH 접속 기록 | CloudWatch Logs 로그 그룹 | 보관 400일 | N7(1년 이상) |
-| 도메인·DNS | Route 53에서 새로 산다 | | 같은 계정에서 DNS-01로 인증서를 받는다 |
+| 도메인·DNS | 도메인 `clapsound.me`(GitHub 학생 팩 혜택), DNS는 Route 53 호스팅 영역 | | 같은 계정에서 DNS-01로 인증서를 받는다 |
 | AI 서버 | 김진솔 님의 AWS 계정 | AI 담당이 정한다 | 비용과 운영을 AI 담당이 맡는다. 연결 조건은 아래 경계 표 |
 
 모든 리소스에 `Project=nsu-demo` 태그를 단다. 종료할 때 남은 것을 이 태그로 찾는다.
@@ -99,10 +100,10 @@ EC2·RDS·ElastiCache는 같은 가용 영역(`2a`)에 둔다. 영역 사이 전
 | EC2 → RDS | 5432 | RDS 보안 그룹이 EC2 보안 그룹만 허용 | DB 계정 비밀번호, TLS | D5·L1 |
 | EC2 → ElastiCache | 6379 | ElastiCache 보안 그룹이 EC2 보안 그룹만 허용 | AUTH 토큰, TLS(ElastiCache는 TLS를 켜야 AUTH를 쓸 수 있다) | D3 |
 | EC2 → S3·Parameter Store·CloudWatch Logs·Route 53 | 443 | 인터넷 경유 | EC2 인스턴스 역할(키 환경 변수 없음) | D2·S3·N7 |
-| EC2 → AI 서버 | 443 | AI 쪽 보안 그룹이 EC2의 Elastic IP만 허용 | HTTPS. 서비스 토큰은 Spring 측 제안이고 미정이다(서버 협의 017 C12, AI 담당 미동의). 현재 `main`의 AI 호출(`AiMusicSearch`, `HttpAudioEmbeddingClient`)은 `X-Request-Id`만 보내고 토큰을 보내지 않는다. 토큰을 쓰기로 하면 backend에 토큰 전송을 구현한 뒤 연다 | S10 |
+| EC2 → AI 서버 | 443 | AI 쪽 보안 그룹이 EC2의 Elastic IP만 허용 | HTTPS와 `Authorization: Bearer` 서비스 토큰(`RECOMMENDATION_AI_SERVICE_TOKEN`, [ADR ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md), 서버 협의 023). 켜는 순서와 확인은 runbook S16 | S10·S16 |
 | EC2 → GHCR | 443 | 인터넷 | 없음(public 이미지) | ADR-006 |
 | EC2 → PortOne·SOLAPI·Resend·Slack | 443 | 인터넷 | 각 서비스의 키 | S2·S6·S9 |
-| 운영자 → AWS API | 443 | | IAM Identity Center 사용자(MFA), 짧게 쓰는 자격 | D4 |
+| 운영자 → AWS API | 443 | | 개인 IAM 사용자(MFA), 짧게 쓰는 자격(`aws login`) | D4 |
 
 API 문서 경로(`/v3/api-docs`·`/scalar`)와 `/actuator/health`는 nginx가 넘기지 않는다(N8, 아래 "health").
 
@@ -182,7 +183,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 ## 비밀값
 
 - **둘 곳:** 모든 비밀값은 Parameter Store 표준 SecureString(AWS 관리 키 `aws/ssm`)의 `/nsu-demo/` 아래에 둔다(S3).
-  - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰(쓰기로 정했을 때만, 위 "EC2 → AI 서버" 행), OAuth 제공자를 켤 때의 client secret
+  - 대상: DB 비밀번호, Redis AUTH 토큰, `JWT_ACCESS_TOKEN_SECRET`, `IDENTITY_NAME_ENCRYPTION_KEY`, `PORTONE_*`, `SOLAPI_*`, `RESEND_*`, Slack webhook, AI 서비스 토큰(`RECOMMENDATION_AI_SERVICE_TOKEN`, 값은 AI 담당이 만든다. runbook S16), OAuth 제공자를 켤 때의 client secret
   - 저장소, 문서, Slack, 로그, 이미지, Compose 파일에 두지 않는다.
 - **읽는 길:** backend를 띄울 때 EC2 인스턴스 역할로 `/nsu-demo/`를 읽어 메모리 파일 시스템(`/run`, tmpfs)에 환경 파일을 만들고, Compose가 그 파일을 읽는다. 이 파일은 backend 서비스(와 그 설정으로 띄우는 일회성 컨테이너)에만 준다. nginx는 받지 않는다.
   - 설정을 바꾼 뒤에는 환경 파일을 다시 만들고 `docker compose up -d --no-deps --force-recreate backend`로 컨테이너를 바꾼다. `docker compose restart`는 컨테이너를 새로 만들지 않아 바뀐 환경 변수를 읽지 않는다. 켠 뒤 인증 코드 발송이 `503`인지 본다(발송 채널을 끈 경우).
@@ -195,9 +196,9 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
   - 인증서 갱신용으로 이 도메인 호스팅 영역 하나의 `route53:ChangeResourceRecordSets`. 조건 키 `route53:ChangeResourceRecordSetsNormalizedRecordNames`를 `_acme-challenge.<도메인>`으로, `route53:ChangeResourceRecordSetsRecordTypes`를 `TXT`로 제한해 다른 레코드는 바꾸지 못하게 한다. 두 키는 값이 여러 개라 `ForAllValues:StringEquals`로 쓴다. 그리고 `route53:GetChange`·`ListHostedZones`
   - RDS·ElastiCache를 관리하는 권한은 주지 않는다.
 - **운영자:** 강석윤, 김동엽 님 두 명이다.
-  - IAM Identity Center 사용자로 MFA를 켜고, CLI는 짧게 쓰는 자격(`aws sso login`)으로 쓴다. 오래 쓰는 접근 키를 만들지 않는다.
+  - 팀원 소유 Free 플랜 계정에 운영자별 개인 IAM 사용자를 만들고 MFA를 켠다. CLI는 짧게 쓰는 자격(`aws login --profile nsu-demo`)으로 쓴다. 오래 쓰는 접근 키를 만들지 않는다. IAM Identity Center는 쓰지 않는다.
   - root 사용자는 MFA를 켜고 일상 작업에 쓰지 않는다.
-  - 초기화 권한(D4)은 운영자 권한 세트에 둔다.
+  - 초기화 권한(D4)은 운영자 IAM 사용자에 둔다.
 - **서버 인증서:** Let's Encrypt를 쓴다. EC2의 certbot이 Route 53 DNS-01로 받고 갱신한다. 80번 포트를 인증에 쓰지 않는다.
 - **클라이언트 인증서:** "팀 전용 접속" 절을 따른다.
 
@@ -205,7 +206,7 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 
 | 대상 | 백업 | 복구 |
 |---|---|---|
-| RDS | 자동 백업 보관 7일. 마이그레이션이 든 배포와 시드 전에는 수동 스냅샷(운영자 컴퓨터에서 Identity Center 자격으로 만든다. 서버 역할에는 권한이 없다) | 스냅샷이나 시점 복원으로 새 인스턴스를 만들고, Parameter Store의 DB 호스트를 바꿔 backend를 다시 띄운다. 접속을 닫은 채(팀 전용) 원래 서브넷 그룹·보안 그룹·파라미터 그룹을 지정해 복원하고(지정하지 않으면 기본 파라미터 그룹을 쓴다는 AWS 문서 내용은 실행해 확인하지 않았다) L1의 세 값을 `SHOW`로 다시 본다. 복원한 DB는 그 시점 뒤의 가입·삭제가 빠지고, 복원 시점 뒤에 앱에서 한 탈퇴와 AI 추천 끄기(동의 철회)는 DB에만 있었으므로 되살아난다. 삭제 요청 기록(초기화 runbook "창구 요청 기록")으로 확인되는 건은 다시 반영한다. 앱에서 처리된 건을 가릴 근거가 없으면 그 구간에 로그인한 계정의 곡을 추천에서 빼 둔 뒤 연다 |
+| RDS | 자동 백업 보관 1일(Free 플랜이 7일을 거부했다). 그래서 마이그레이션이 든 배포와 시드 전에는 수동 스냅샷을 꼭 만든다(운영자 컴퓨터에서 개인 IAM 자격으로 만든다. 서버 역할에는 권한이 없다) | 스냅샷이나 시점 복원으로 새 인스턴스를 만들고, Parameter Store의 DB 호스트를 바꿔 backend를 다시 띄운다. 접속을 닫은 채(팀 전용) 원래 서브넷 그룹·보안 그룹·파라미터 그룹을 지정해 복원하고(지정하지 않으면 기본 파라미터 그룹을 쓴다는 AWS 문서 내용은 실행해 확인하지 않았다) L1의 세 값을 `SHOW`로 다시 본다. 복원한 DB는 그 시점 뒤의 가입·삭제가 빠지고, 복원 시점 뒤에 앱에서 한 탈퇴와 AI 추천 끄기(동의 철회)는 DB에만 있었으므로 되살아난다. 삭제 요청 기록(초기화 runbook "창구 요청 기록")으로 확인되는 건은 다시 반영한다. 앱에서 처리된 건을 가릴 근거가 없으면 그 구간에 로그인한 계정의 곡을 추천에서 빼 둔 뒤 연다 |
 | ElastiCache | 없음(ADR 01) | 배포 요구사항 §3.4 재가동 절차 |
 | S3 | 없음. 버전 관리를 켜지 않는다(D2) | 되살리지 않는다. 시드와 업로드를 다시 한다 |
 | EC2 | 없음. AMI·EBS 스냅샷을 만들지 않는다(로그와 임시 파일만 있다) | NSU-151·152의 구성 절차로 새로 만들고, Elastic IP를 옮긴다. 이미지는 GHCR의 같은 SHA다 |
@@ -234,8 +235,8 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 **환경 종료 순서.** 초기화 runbook 1~6단계 뒤에 강석윤 님이 한다.
 
 1. 남은 리소스를 지운다: 서비스 DNS 레코드, EC2(볼륨 포함), Elastic IP 반납(레코드가 남은 채 반납하면 남의 것이 될 수 있는 주소를 가리키므로 레코드 삭제 뒤에 한다), ElastiCache, RDS, S3 버킷, Parameter Store 값, CloudWatch 로그 그룹, 보안 그룹, 서브넷, VPC, IAM 역할, Route 53 호스팅 영역(마지막).
-2. 도메인 자동 갱신을 끈다. 등록은 만료일까지 남는다.
-3. Identity Center의 김동엽 님 사용자를 지운다.
+2. 도메인 자동 갱신은 꺼 둔다(학생 팩 1년, 2027-12-08까지). 등록은 만료일까지 남는다.
+3. 운영자 IAM 사용자(강석윤·김동엽 님)를 지우거나 계정 소유자에게 정리를 요청한다.
 4. 태그 편집기에서 `Project=nsu-demo`를 찾아 남은 것이 없는지 본다. 다음 날 Cost Explorer에서 그날 비용이 도메인 말고 0인지 본다.
 5. 마지막 청구를 확인한 뒤 Budgets를 지운다.
 
@@ -257,8 +258,8 @@ ADR 01과 D1·D3의 요구 가운데 ElastiCache가 그대로 지키는 것과 �
 | **합계(반복)** | | **약 $61** | |
 | 도메인 등록(1년, 한 번) | TLD마다 다름 | 구입한 달 | 구입 때 확인한다 |
 
-- **예산 상한:** 월 $80(강석윤 님 결정). AWS Budgets 비용 예산 $80에 실제 금액 50%·80%·100%와 예측 100% 알림을 운영자 두 명의 메일로 보낸다. 크레딧을 뺀 실제 사용 금액으로 설정한다.
-- **도메인 구입 달:** 그 달은 반복 비용에 도메인 값이 더해져 80% 알림이 올 수 있다.
+- **예산 상한:** 월 $80(강석윤 님 결정). AWS Budgets 비용 예산 $80에 실제 금액 50%·80%·100%와 예측 100% 알림을 강석윤 님의 메일로 보낸다(2026-12-09 결정, NSU-151 기록). 크레딧을 뺀 실제 사용 금액으로 설정한다.
+- **도메인 구입 달:** 이번에는 학생 팩 혜택이라 해당 없다. 새로 사면 그 달은 반복 비용에 도메인 값이 더해져 80% 알림이 올 수 있다.
 - **조건이 바뀔 때:** 서버를 초기화 날짜보다 일찍 끄면 그만큼 줄어든다. 인스턴스를 키우거나 Multi-AZ를 켜면 이 표를 다시 계산한다.
 - **AI 서버:** 비용은 김진솔 님 계정의 것이라 이 표에 없다.
 
@@ -292,11 +293,11 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 
 | 항목 | 결정 | 출처 |
 |---|---|---|
-| 계정 | 강석윤 님 새 개인 계정, Paid 플랜(크레딧 기간이 끝나도 해지되지 않게) | 2026-12-05 강석윤 님 결정(NSU-150 설계 세션) |
+| 계정 | 팀원 소유 계정, Free 플랜, 운영자 개인 IAM 사용자 + MFA, 백업 1일 | 2026-12-05 강석윤 님 결정(새 개인 계정, Paid)이 NSU-151에서 바뀌었다. 2026-12-08 계정 변경, 12-09 백업 1일(NSU-151 기록) |
 | 예산 | 월 $80 | 같은 날 |
 | 배치 | EC2 + RDS + ElastiCache. ElastiCache와 ADR 01의 충돌을 알고 골랐다 | 같은 날. ADR 01의 재결정 권한은 결정한 강석윤 님에게 있고, 다른 의견이 나오면 고친다 |
 | N5 방식 | nginx 클라이언트 인증서 | 같은 날 |
-| 도메인 | Route 53에서 새로 산다 | 같은 날 |
+| 도메인 | `clapsound.me`(GitHub 학생 팩 혜택), DNS는 Route 53 | 2026-12-09 강석윤 님(NSU-151 기록). 원래는 Route 53에서 새로 사기로 했다 |
 | AI 서버 자리 | 김진솔 님 계정 | 같은 날(기존 제안 채택). 메모리 근거는 [#dev 2026-12-04](https://nsu-capstone.slack.com/archives/C0BUSGZSA0P/p1796373028943149?thread_ts=1796264716.986619&cid=C0BUSGZSA0P) |
 | N7 기록 저장소 | CloudWatch Logs | 2026-12-05 강석윤 님 결정 |
 | 운영자 | 강석윤, 김동엽 | 같은 날 |
@@ -309,7 +310,7 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 | 항목 | 정할 곳 | 막히는 것 |
 |---|---|---|
 | 알림과 장애를 볼 사람(배포 요구사항 §3.5) | 팀 | 배포 요구사항 §4 "여는 순서" 1번 |
-| 도메인 이름 | 강석윤 님(구입 때) | N1·N3, OAuth redirect 주소 |
+| 도메인 이름 | 확정: `clapsound.me` | N1·N3, OAuth redirect 주소 |
 | 계정 생성 | 강석윤 님 | NSU-151 전체 |
 | Redis 제한 시간을 배포망 지연에 맞춰 다시 정하기(NSU-101 후속) | NSU-152 | 없음. ElastiCache는 같은 영역이라 1ms 안팎으로 보지만 TLS 연결 시간과 함께 재야 한다 |
 | `reserved-memory-percent` 50으로 데이터 메모리가 256MiB가 되는지 | NSU-151 확인 | D1 |
@@ -326,7 +327,7 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 |---|---|
 | N1 | EC2의 nginx가 443으로 화면과 `/api`를 내고, 80은 HTTPS로 넘긴다. Let's Encrypt 인증서 |
 | N2 | backend 포트는 호스트 밖에 게시하지 않는다. nginx만 넘긴다 |
-| N3 | 도메인을 산 뒤 HTTPS 주소로 정한다 |
+| N3 | 도메인 `clapsound.me`로 HTTPS 주소를 정한다 |
 | N4 | nginx 설정(NSU-152) |
 | N5 | 클라이언트 인증서 세 단계("팀 전용 접속") |
 | N6 | 관리자 포트는 호스트 루프백, 보안 그룹에 열지 않는다 |
@@ -338,7 +339,7 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 | L5 | Compose의 json-file `max-size`·`max-file`. 로그는 호스트 밖으로 보내지 않는다 |
 | D1·D3 | ElastiCache(Valkey)와 대체 확인("Redis" 절) |
 | D2 | S3 비공개 버킷, 인스턴스 역할 |
-| D4 | 운영자 Identity Center 권한 세트 |
+| D4 | 운영자 개인 IAM 사용자 권한 |
 | D5 | RDS PostgreSQL 18.7 + pgvector 0.8.6. `transaction_timeout`은 기본 0 |
 | S1~S2, S4~S12, S14 | Parameter Store 값과 Compose 환경 파일 |
 | S3 | Parameter Store 표준 SecureString |
