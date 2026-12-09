@@ -69,7 +69,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       })
       .map((c) => {
         const mine = editedComments.current[c.id];
-        if (!mine) return c;
+        // 지운 자리에는 고친 글을 덮지 않는다 (지우기가 고치기보다 나중)
+        if (!mine || c.isDeleted) return c;
         const serverIsNewer = c.editedAt && mine.editedAt && c.editedAt > mine.editedAt;
         return serverIsNewer ? c : { ...mine, replyCount: c.replyCount ?? mine.replyCount };
       });
@@ -328,6 +329,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       await api.remove(comment.id);
       if (!alive.current) return;
       (comment.parentId ? removedIds : removedThreads).current.add(comment.id);
+      delete editedComments.current[comment.id];
       clearDraft(comment.id);
       if (comment.parentId) {
           setReplies((all) => editThread(all, comment.parentId, (list) => list.filter((c) => c.id !== comment.id)));
