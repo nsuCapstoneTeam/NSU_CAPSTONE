@@ -1,10 +1,14 @@
 package com.nsu.capstone.profileimage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -102,6 +106,40 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
         assertThat(jdbcTemplate.queryForList(
                         "SELECT object_key FROM profile_image_deletions WHERE deleted_at IS NOT NULL", String.class))
                 .containsExactly(oldKey);
+    }
+
+    /** 두 수용 기준(자기 이미지를 올리고 바꾸고 지운다 / 다른 사용자의 이미지는 바꿀 수 없다)을 한 흐름으로 고정한다. */
+    @Test
+    void 행사관계자가_올리고_바꾸고_지워도_아티스트의_이미지는_그대로다() throws Exception {
+        upload(artist, photo(64, 64));
+        String artistKey = imageKeys(artist).getFirst();
+
+        assertThat(upload(partner, photo(64, 64)).getStatusCode().value()).isEqualTo(200);
+        String firstKey = imageKeys(partner).getFirst();
+        assertThat(firstKey).isNotEqualTo(artistKey);
+        assertThat(imageKeys(artist)).containsExactly(artistKey);
+        assertThat(storedKeys()).containsExactlyInAnyOrder(artistKey, firstKey);
+        mockMvc.perform(get("/api/v1/me/event-partner-profile").header("Authorization", bearer(partner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileImageUrl").value(containsString(firstKey)));
+
+        assertThat(upload(partner, photo(64, 64)).getStatusCode().value()).isEqualTo(200);
+        String secondKey = imageKeys(partner).getFirst();
+        assertThat(secondKey).isNotIn(artistKey, firstKey);
+        assertThat(imageKeys(artist)).containsExactly(artistKey);
+        assertThat(storedKeys()).containsExactlyInAnyOrder(artistKey, secondKey);
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT object_key FROM profile_image_deletions WHERE deleted_at IS NOT NULL", String.class))
+                .containsExactly(firstKey);
+
+        assertThat(remove(partner)).isEqualTo(204);
+        assertThat(imageKeys(partner)).isEmpty();
+        assertThat(imageKeys(artist)).containsExactly(artistKey);
+        assertThat(storedKeys()).containsExactly(artistKey);
+        assertThat(queuedKeys()).doesNotContain(artistKey);
+        mockMvc.perform(get("/api/v1/me/event-partner-profile").header("Authorization", bearer(partner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileImageUrl").value((Object) null));
     }
 
     @Test
@@ -393,6 +431,17 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
                 return "me.png";
             }
         };
+    }
+
+    int remove(User caller) {
+        return RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .requestFactory(new JdkClientHttpRequestFactory())
+                .build()
+                .delete()
+                .uri("/api/v1/me/profile-image")
+                .header("Authorization", bearer(caller))
+                .exchange((request, response) -> response.getStatusCode().value());
     }
 
     ResponseEntity<String> send(User caller, MultiValueMap<String, Object> body) {
