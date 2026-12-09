@@ -92,11 +92,14 @@
    - 번호는 머지 직전 main의 최대 번호 + 1부터 잇는다. 2026-12-08 #367(V24)과 #370(V25)이 머지된 뒤 V26(장소 종류), V27(`revision`), V28(행사 찾기 부분 인덱스)로 맞췄다. Flyway는 같은 번호를 기동에서 막고, git 충돌로는 드러나지 않는다.
    - 상수 기본값을 가진 열 추가는 표를 다시 쓰지 않는다. 기본값은 메타데이터에 두고 기존 행을 읽을 때 돌려준다(PostgreSQL 문서 `ALTER TABLE`, Context7 확인).
    - 인덱스는 00 §5.1이 요구하는 정렬 값과 식별자 순서다. 부분 인덱스라 취소·삭제한 행사를 담지 않는다. 일반 `CREATE INDEX`는 만드는 동안 쓰기를 막는다(읽기는 막지 않는다). 머지 시점의 행 수가 많으면 V6의 규칙대로 `CONCURRENTLY` 별도 파일로 나눈다.
-   - 구현 세션이 파일을 쓰기 전에 `supabase-postgres-best-practices` 스킬로 검사하고, Postgres MCP로 표의 행 수와 기존 인덱스를 확인한다.
+   - 구현 세션이 파일을 쓰기 전에 `supabase-postgres-best-practices` 스킬로 검사했다. Postgres MCP는 연결되지 않아 행 수와 기존 인덱스를 확인하지 못했다. 그래서 아래 배포 직전 확인을 둔다.
+   - 배포 직전 확인(2026-12-09 강석윤 님 PR 리뷰 P2): NSU-191을 배포하기 직전에 대상 DB에서 `SELECT count(*) FROM events;`, `SELECT pg_size_pretty(pg_table_size('events'));`, `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'events';`를 돌린다(runbook §2.3 D6). 행 수 10만 건 이하이고 표 크기 256MB 이하면 그대로 배포한다. 넘으면 V26의 CHECK를 `NOT VALID` + 다른 파일의 `VALIDATE CONSTRAINT`로, V28을 `CREATE INDEX CONCURRENTLY` 별도 파일로 바꾼 뒤 배포한다. 같은 이름의 인덱스가 이미 있으면 배포하지 않고 원인을 본다.
+     - 근거(2026-12-09 로컬 측정, PostgreSQL 18.6, 캐시가 따뜻한 상태, 행당 설명 500자): V26 CHECK와 V28 인덱스가 1만 행 0.005초, 10만 행(212MB) 0.03초, 100만 행(2.1GB) 0.2~0.25초. V27은 행 수와 관계없이 0.001초다. 캐시가 차가운 디스크에서는 표를 처음부터 읽어 더 걸린다. 256MB면 초당 125MB 디스크에서도 약 2초라 기준을 표 크기로도 둔다.
+     - 시연 서버는 공개 쓰기를 허용 목록 계정만 하게 막아(NSU-158) 행사가 시드와 팀 계정의 것뿐이다. 기준을 넘을 가능성은 작다.
 
 10. **행사 수정은 본문의 선택 필드 `revision`으로 버전을 비교한다.**
     - 응답: 모든 행사 응답(03 §3.5)에 `revision`(정수)을 더한다. 상세, 등록·수정·취소 응답, 내 행사 목록, 행사 찾기가 모두 같다.
-    - 요청: 수정(`PUT`) 본문에 `revision`(정수 \| `null`, 0 이상)을 더한다. 빠지거나 `null`이면 비교하지 않는다. 그래서 지금 화면의 `PUT`(`frontend/src/features/events/events-api.js`)이 그대로 동작한다. 음수와 소수는 `400 VALIDATION_ERROR`다. JSON 숫자만 받는다. 다른 정수 필드처럼 Jackson 기본 변환을 쓰면 `""`가 `null`로 읽혀 비교를 건너뛴다. 그래서 문자열(`""`, `"3"`)은 숫자 전용 변환(`JsonNumberOnlyDeserializer`와 같은 방식, 09 §2)으로 거절해 Spring 표준 400(`ProblemDetail`)이다. 필드를 빼거나 JSON `null`일 때만 비교하지 않는다.
+    - 요청: 수정(`PUT`) 본문에 `revision`(정수 \| `null`, 0 이상)을 더한다. 빠지거나 `null`일 때는 행사 찾기 공개 스위치(결정 13)를 따른다. 꺼져 있으면 비교하지 않아 지금 화면의 `PUT`(`frontend/src/features/events/events-api.js`)이 그대로 동작한다. 켜져 있으면 `400 VALIDATION_ERROR`다. 음수와 소수는 `400 VALIDATION_ERROR`다. JSON 숫자만 받는다. 다른 정수 필드처럼 Jackson 기본 변환을 쓰면 `""`가 `null`로 읽혀 비교를 건너뛴다. 그래서 문자열(`""`, `"3"`)은 숫자 전용 변환(`JsonNumberOnlyDeserializer`와 같은 방식, 09 §2)으로 거절해 Spring 표준 400(`ProblemDetail`)이다. 필드를 빼거나 JSON `null`일 때만 "보내지 않은 것"으로 본다.
     - 등록(`POST`)은 같은 본문 형식을 쓴다. `revision`의 형식은 검사하지만 값은 쓰지 않고, 멱등 키의 같은 본문 비교(03 §5.3.1)에도 넣지 않는다. 전에 모르는 필드로 무시하던 잘못된 `revision`이 `400`이 되지만, 지금 화면은 등록에 `revision`을 보내지 않는다.
     - 비교: 행을 잠근 뒤(`SELECT … FOR UPDATE`) 저장된 값과 비교한다. 다르면 `409 EVENT_CHANGED`("다른 곳에서 행사가 바뀌었습니다. 행사를 다시 불러와 주세요.")이고 아무것도 바꾸지 않는다.
     - 검사 순서: `… → 404 → 403 → 409 EVENT_ALREADY_STARTED·EVENT_CANCELLED → 409 EVENT_CHANGED → 400 EVENT_START_IN_PAST → 200`. 다른 화면이 취소했으면 `revision`도 다르지만, "취소됨"이 화면에 더 쓸모 있는 답이다.
@@ -132,11 +135,28 @@
     | `recommendation.eligibility.application` | `MatchingArtistCanViewPrivateEvent`(두 포트 구현) | 판정 메서드 공유 |
     | 행사 수정 | `Event`(`@Version`), `EventRequest`·`EventResponse`(`revision`), `EventService.update`(비교) | 결정 10 |
     | 장소 종류 | `VenueType`, `Event`·`EventContent`·`EventRequest`·`EventResponse`(`venueType`), 찾기 조건 `venueTypes` | [ADR 08](./08_event_venue_type.md) |
+    | 공개 스위치 | 설정 `event.search.enabled`, `EventSearchController`(꺼짐 `503`), 수정의 `revision` 필수 검사 | 결정 13 |
 
     - 패키지 의존은 `recommendation.eligibility → event` 하나다. `event`는 포트만 안다(ADR 04·06과 같다).
     - `EventAccess`는 열린 PR #370이 고친다. 목록은 행 단위 접근 판정(`Operation`)을 쓰지 않는다.
     - `CanViewPrivateEvent`는 테스트가 람다로 구현하는 함수형 인터페이스다. 메서드를 더하면 깨지므로 새 포트를 따로 둔다.
-    - 공유 파일은 머지 직전 한 커밋으로 고치고, 고치기 전에 지휘 세션에 알린다: `ErrorCode.java`(`EVENT_CHANGED`, 강석윤 님 파일), `OpenApiDocsIntegrationTest`(연산 수 +2), `lombok-style-files.txt`(새 파일). `SecurityConfig.java`와 `00_conventions.md`는 고치지 않는다.
+    - 공유 파일은 머지 직전 한 커밋으로 고치고, 고치기 전에 지휘 세션에 알린다: `ErrorCode.java`(`EVENT_CHANGED`, `EVENT_SEARCH_UNAVAILABLE`, 강석윤 님 파일), `OpenApiDocsIntegrationTest`(연산 수 +2), `lombok-style-files.txt`(새 파일). `SecurityConfig.java`와 `00_conventions.md`는 고치지 않는다.
+
+13. **행사 찾기는 공개 스위치 `event.search.enabled`(기본 꺼짐)를 켠 뒤에만 열린다. 켜면 수정의 `revision`이 필수가 된다.**
+    - 꺼짐: 두 찾기 API가 `503 EVENT_SEARCH_UNAVAILABLE`("지금은 행사 찾기를 쓸 수 없습니다.")다. 검사 순서는 `401` 다음, 파라미터 검사 전이다. 수정의 `revision`은 결정 10대로 선택이다.
+    - 켜짐: 찾기 API는 결정 1~9대로 동작한다. 수정(`PUT`) 본문에 `revision`이 없거나 `null`이면 `400 VALIDATION_ERROR`다. 본문 검증 단계에서 거절해 행을 읽지도 잠그지도 않는다. 등록(`POST`)은 그대로다(형식만 검사, 결정 10).
+    - 한 스위치로 묶는 이유: 찾기가 열리는 순간 옛 화면의 저장이 막혀 있어야, 공개 범위를 되돌린 행사가 목록에 나오지 않는다(03 §5.4). 스위치가 둘이면 찾기만 켜는 실수가 생길 수 있다.
+    - 켜는 것은 사람 승인이다. 순서와 확인(runbook §2.4 S17):
+      1. NSU-191 서버를 꺼진 채 배포한다.
+      2. 화면(NSU-229)을 배포한다: 수정 화면의 `revision` 전송과 `409 EVENT_CHANGED` 안내, 행사 찾기 화면.
+      3. 배포된 서버에서 확인한다. 수정 화면의 저장이 `200`이고 응답의 `revision`이 커진다. 같은 행사를 두 탭에서 열어 한 탭에서 저장한 뒤 다른 탭에서 저장하면 `409 EVENT_CHANGED` 안내가 나오고 행사가 바뀌지 않는다.
+      4. 켜고 서버를 다시 시작한다. 켠 뒤 `GET /api/v1/events`가 `200`이고, `revision`을 뺀 `PUT`이 `400 VALIDATION_ERROR`다.
+    - 켜기 전에 연 옛 탭(`revision`을 보내지 않는 화면)의 저장은 켠 뒤 `400`이고 행사는 바뀌지 않는다. 사용자가 새로고침하면 새 화면을 받는다. 3번 확인 뒤에 연 탭은 새 화면이라 해당하지 않는다.
+    - 경로를 없애지 않고 스위치를 검사한다. 찾기 컨트롤러를 빼면 `GET /api/v1/events`는 등록 경로의 `405`, `/region-counts`는 상세 경로에 맞아 `400 INVALID_EVENT_ID`가 된다. 재생 스위치(`503 PLAYBACK_UNAVAILABLE`, runbook S15)와 같은 방식이다.
+    - 설정은 서버가 시작할 때 읽는다(환경 변수 `EVENT_SEARCH_ENABLED`). 바꾸려면 다시 시작한다.
+    - 켠 뒤의 `400`은 00 §1(v1 안에서 기존 클라이언트를 깨지 않는다)의 예외다. v1의 클라이언트는 우리 화면 하나이고, 켜는 조건이 "화면이 `revision`을 보낸다"라 깨지는 것은 켜기 전에 연 옛 탭뿐이다. PR의 Breaking Change에 적는다.
+    - 다시 끄면 찾기가 `503`, `revision`은 다시 선택이다. 장애 대응용이고, 끈 동안에는 목록이 없어 되돌린 행사가 목록에 나오지 않는다.
+    - 2026-12-09 강석윤 님 PR 리뷰(P1 "이전 수정 화면이 남아 있는 동안 검색 API 공개 보류")에 따라 정했다. 후보와 선택은 아래 "비교: 행사 찾기를 여는 방법"(지휘 세션 결정 C).
 
 ### NSU-191이 하는 일과 하지 않는 일
 
@@ -145,7 +165,7 @@
 | 행사 찾기 목록과 지역별 개수(결정 1~9) | 이미 등록된 행사의 장소 종류 채우기([ADR 08](./08_event_venue_type.md) 결정 5) |
 | 행사 수정의 버전 비교(결정 10) | 행사 찾기 화면 연결, 수정 화면의 `revision` 전송, 등록·수정 화면의 장소 종류 선택(프런트, 이성범 님) |
 | 장소 종류 항목과 찾기 조건([ADR 08](./08_event_venue_type.md)) | SSOT `EVT-042` 개정, 용어집(지휘 세션) |
-| 노출 위험 재검토(결정 11) | 취소·삭제의 버전 비교, `revision` 필수 전환 |
+| 노출 위험 재검토(결정 11), 공개 스위치와 켠 뒤 `revision` 필수(결정 13) | 취소·삭제의 버전 비교, 스위치를 켜는 일(사람 승인, runbook S17) |
 | 15 계약, 03 §0·§1·§3.1·§3.3·§3.5·§3.6·§4·§5.3.1·§5.4·§8.3·§9·§11·§12.4 | AI 검색 문구에 장소 종류 잇기 |
 
 ## Context
@@ -345,6 +365,25 @@ class Event { @Version private Long revision; }          // 래퍼 타입. 새 �
 
 문서가 정했다. 00 §1은 v1 안에서 기존 클라이언트를 깨지 않는다. 03 §5.4는 "버전 비교를 선택 필드로 더해 호환을 유지한다"고 적었다. 지금 수정 화면이 `PUT`을 부른다(NSU-125).
 
+2026-12-09 결정 13이 이 표의 "필수" 열을 스위치 뒤로 옮겼다. 스위치가 꺼진 동안은 선택이고, 화면이 `revision`을 보내는 것을 확인하고 켠 뒤에는 필수다. 아래 "비교: 행사 찾기를 여는 방법".
+
+### 비교: 행사 찾기를 여는 방법
+
+배경: 지금 수정 화면은 `revision`을 보내지 않는다. NSU-191 서버를 배포하면 화면 연결과 관계없이 찾기 API가 열려, 옛 화면이 PUBLIC으로 되돌린 행사가 목록에 나올 수 있다(2026-12-09 강석윤 님 PR 리뷰 P1).
+
+| 관점 | A 배포 순서만 문서로 | B `revision` 바로 필수 + 화면 먼저 | C 공개 스위치(채택) |
+|---|---|---|---|
+| 정확성 | 순서를 어기면 되돌림이 그대로 생긴다 | 옛 탭의 저장을 서버가 막는다 | 옛 탭의 저장을 서버가 막는다. 켜기 전에는 찾기가 닫혀 있다 |
+| 보안(노출) | 배포와 화면 사이, 옛 탭이 되돌린 PRIVATE 행사가 목록에 나올 수 있다 | 막힌다 | 막힌다 |
+| 성능 | 차이 없음 | 차이 없음 | 차이 없음(설정을 시작할 때 한 번 읽는다) |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성 | 화면이 늘 때마다 순서를 다시 맞춘다 | 다른 클라이언트도 `revision`을 보내야 한다 | 켠 뒤에는 B와 같다. 스위치는 나중에 지울 수 있다 |
+| 운영 부담 | 사람이 순서를 지키고, 지켰는지 확인할 수단이 없다 | NSU-191 머지가 화면 PR 머지를 기다리고 그동안 충돌이 쌓인다 | 머지 순서가 자유롭다. 켜기 한 번(runbook S17) |
+| 사용자 경험 | 되돌림을 모르는 채 생길 수 있다 | 서버를 배포하는 순간 열려 있던 모든 탭의 저장이 `400`이다 | 켜는 순간 옛 탭만 `400`이고 새로고침하면 된다. 켜기 전에는 지금과 같다 |
+| 구현량 | 문서만 | 검증 1개, 계약 개정 | 스위치, 검증 1개, 계약 개정, 꺼짐·켜짐 테스트 |
+
+C가 이기는 관점: 피해 방지(찾기를 여는 것과 옛 탭 차단이 한 스위치라 순서를 어겨도 되돌린 행사가 목록에 나오지 않는다), 운영 부담(머지가 화면 일정에 묶이지 않고, runbook S14·S15와 같은 "꺼서 배포하고 확인 뒤 켬" 방식), 사용자 경험(B보다 영향 받는 탭이 적다).
+
 ### 설계 세션이 근거 문서와 권장안으로 정한 것
 
 | 정한 것 | 근거 |
@@ -365,8 +404,8 @@ class Event { @Version private Long revision; }          // 래퍼 타입. 새 �
 
 ## Consequences
 
-- 새 API가 둘 생긴다. 행사 응답에 `revision`과 `venueType`([ADR 08](./08_event_venue_type.md))이 늘고, 수정에 `409 EVENT_CHANGED`가 는다. `revision`을 보내지 않는 클라이언트는 동작이 같아 breaking change가 아니다(03 §12.4).
-- 화면이 `revision`을 보내기 전까지 03 §5.4의 공개 범위 되돌림 위험이 남는다. 목록이 생겨 되돌아간 행사는 주소 없이도 보인다. 행사 찾기 화면 연결과 수정 화면의 `revision` 전송을 같은 화면 요청에 넣는다.
+- 새 API가 둘 생긴다. 행사 응답에 `revision`과 `venueType`([ADR 08](./08_event_venue_type.md))이 늘고, 수정에 `409 EVENT_CHANGED`가 는다. 스위치가 꺼진 동안 `revision`을 보내지 않는 클라이언트는 동작이 같다. 스위치를 켠 뒤 `revision` 없는 수정이 `400`인 것은 breaking change다(결정 13, 03 §12.4).
+- 03 §5.4의 공개 범위 되돌림 위험은 스위치가 닫는다. 꺼진 동안은 목록이 없어 지금과 같고, 켠 뒤에는 `revision`을 보내지 않는 저장이 거절된다(결정 13). 화면 요청은 NSU-229다.
 - `revision`은 다른 화면의 동시 수정만 막는다. 새 필드를 모르는 오래된 화면의 저장(03 §5.4의 NSU-121 예)은 막지 못한다. 화면과 서버를 함께 배포하는 규칙은 그대로다.
 - `Event`에 `@Version`이 붙는다. 행 잠금 없이 행사를 바꾸는 길이 생기면, 동시에 바뀐 행사를 저장할 때 Hibernate가 `OptimisticLockException`(`500`)을 던진다. 새 쓰기 경로는 행 잠금을 거치거나 이 예외를 `409 EVENT_CHANGED`로 바꿔야 한다.
 - 시계를 고정한 테스트에서 같은 내용으로 수정하면 행이 바뀌지 않아 `revision`이 그대로일 수 있다. 버전 테스트는 내용을 바꾸거나 시계를 움직인다.
@@ -445,7 +484,8 @@ class Event { @Version private Long revision; }          // 래퍼 타입. 새 �
 - **offset 페이지**: 위 "비교: 페이지 방식".
 - **지역별 개수를 목록 응답에 넣기, 주지 않기**: 위 "비교: 지도와 총 건수".
 - **`If-Match`·`ETag`·`412`**: 위 "비교: 버전을 보내는 곳".
-- **`revision` 필수**: 위 "비교: `revision`을 필수로 할지".
+- **처음부터 `revision` 필수**: 위 "비교: `revision`을 필수로 할지". 스위치를 켠 뒤에만 필수로 바꿨다(결정 13).
+- **배포 순서만 문서로(A), 스위치 없이 바로 필수(B)**: 위 "비교: 행사 찾기를 여는 방법".
 - **필드 이름 `version`**: 13 API가 같은 뜻으로 `revision`을 쓴다. 같은 개념에 같은 이름을 쓴다.
 - **`/api/v1/events/search`**: 00 §2가 경로의 동사를 막는다.
 - **03에 새 절로 넣기**: 03이 900행을 넘고, 절 번호를 바꾸면 기존 링크가 깨진다.
@@ -457,8 +497,9 @@ class Event { @Version private Long revision; }          // 래퍼 타입. 새 �
 | 일 | 어디서 | 상태 |
 |---|---|---|
 | SSOT `EVT-042`에 장소 종류 선택 항목 | 지휘 세션(Linear) | 설계 리뷰 뒤 문장 초안을 보낸다([ADR 08](./08_event_venue_type.md)). `SEARCH-049`는 그대로 |
-| 행사 찾기 화면 연결(목록·지역별 개수, 장소 종류 조건), 수정 화면의 `revision` 전송과 `409 EVENT_CHANGED` 안내, 등록·수정 화면의 장소 종류 선택 | 프런트(이성범 님). 지휘 세션이 `#dev`에 요청 | 설계 확정 뒤 요청 파일 한 건 |
-| `revision` 필수 전환 | 화면이 `revision`을 보낸 뒤 | 이슈 없음 |
+| 행사 찾기 화면 연결(목록·지역별 개수, 장소 종류 조건), 수정 화면의 `revision` 전송과 `409 EVENT_CHANGED` 안내, 등록·수정 화면의 장소 종류 선택 | 프런트(이성범 님). 지휘 세션이 `#dev`에 요청 | NSU-229 |
+| 공개 스위치 켜기(결정 13의 순서와 확인) | 화면(NSU-229) 배포·확인 뒤, 사람 승인(runbook S17) | NSU-229 뒤 |
+| 스위치와 `revision` 선택 경로 지우기 | 켠 뒤 다시 끌 일이 없다고 정할 때 | 이슈 없음 |
 | 판정을 SQL로 옮기기(예시 표 대조 테스트와 함께) | 후보 WARN이 나오면 | 이슈 없음. `shortcut:` 주석 |
 | 노출 남용 대응(프로필 변경 한도 등) | 허용 로그에서 남용이 보이면 | 이슈 없음 |
 | 용어집 "행사 찾기" | 지휘 세션(Linear) | 설계 리뷰 뒤 |
@@ -471,3 +512,4 @@ class Event { @Version private Long revision; }          // 래퍼 타입. 새 �
 - 외부 공개 API 조사(`public-api-scout`)는 하지 않았다. 검색 데이터가 모두 우리 DB에 있다.
 - Context7로 확인한 것: Hibernate(`/hibernate/hibernate-orm`)의 6.6부터 바뀐 버전 엔티티 `merge`, `persist`의 버전 시작값, `PESSIMISTIC_WRITE`와 버전. Spring Framework의 요청 파라미터 쉼표 나누기와 중첩 트랜잭션 기본값. PostgreSQL(`/websites/postgresql`)의 `range_agg`·`@>`(SQL 판정안 검토), 상수 기본값 열 추가, `CREATE INDEX` 잠금. Spring Data JPA(`/spring-projects/spring-data-jpa`)의 `scroll`(`limit + 1`, keyset 조건).
 - Postgres MCP(`postgres_readonly`)는 로컬 DB가 꺼져 있어 쓰지 못했다(UNAVAILABLE). 표의 행 수와 기존 인덱스는 구현 세션이 마이그레이션 검사 때 확인한다.
+- 2026-12-09 강석윤 님 PR 리뷰(CHANGES_REQUESTED): P1 공개 조건은 지휘 세션이 C(공개 스위치)로 정해 결정 13을 더하고 결정 10을 고쳤다. P2 마이그레이션 잠금 시간은 결정 9에 배포 직전 확인을 더했다.

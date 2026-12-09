@@ -29,6 +29,7 @@
 | 행사 찾기 | `GET /api/v1/events` | 로그인 사용자(ARTIST·EVENT_PARTNER) | `200` + 목록(§5) |
 | 지역별 행사 수 | `GET /api/v1/events/region-counts` | 로그인 사용자 | `200` + 지역별 수(§6) |
 
+- **두 API는 공개 스위치 `event.search.enabled`(환경 변수 `EVENT_SEARCH_ENABLED`, 기본 `false`)를 켠 서버에서만 열린다.** 꺼져 있으면 `503 EVENT_SEARCH_UNAVAILABLE`이다(§7). 켜면 행사 수정의 `revision`이 필수가 된다(03 §5.4). 켜는 순서와 확인은 [ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13이다.
 - 모든 요청에 `Authorization: Bearer {accessToken}`이 필요하다(00 §7). 없으면 `401`이다.
 - 역할로 거절하지 않는다(`403` 없음). 호출자마다 보이는 행사가 다를 뿐이다(§2).
 - 읽기 요청이라 계정별 요청 한도(03 §5.7)를 쓰지 않는다. 시연 서버의 쓰기 제한(`403 DEMO_WRITE_NOT_ALLOWED`)도 해당하지 않는다.
@@ -181,11 +182,12 @@ Authorization: Bearer {accessToken}
 | 파라미터 검증 실패(§3.1·§3.2). 형식, 목록에 없는 코드, 지역 목록에 없는 지역 코드, 범위 밖 날짜, `startDateFrom` > `startDateTo`, 범위 밖이거나 정수가 아닌 `feeMin`, 빈 값, 값 하나 파라미터의 반복. 행사 찾기의 `size`·`cursor`(00 §5.1) | 400 | `VALIDATION_ERROR` |
 | 쿼리 문자열의 잘못된 퍼센트 인코딩(`%zz`). 디코딩 전에 거절된다(00 §8) | 400 | 없음. Spring 표준 `ProblemDetail` |
 | 서버 오류. PRIVATE 판정에 필요한 값을 읽지 못한 경우를 포함한다 | 500 | `INTERNAL_SERVER_ERROR` |
+| 공개 스위치가 꺼져 있다(§1) | 503 | `EVENT_SEARCH_UNAVAILABLE` |
 
 | 요청 | 순서 |
 |---|---|
-| 행사 찾기 | `401` → `400 VALIDATION_ERROR` → `200` |
-| 지역별 행사 수 | `401` → `400 VALIDATION_ERROR` → `200` |
+| 행사 찾기 | `401` → `503 EVENT_SEARCH_UNAVAILABLE` → `400 VALIDATION_ERROR` → `200` |
+| 지역별 행사 수 | `401` → `503 EVENT_SEARCH_UNAVAILABLE` → `400 VALIDATION_ERROR` → `200` |
 
 - `403`·`404`는 없다. 볼 수 없는 행사는 빠질 뿐이다.
 - 파라미터를 모두 검사한 뒤에 행사를 읽는다. 그래서 `400`은 행사가 있는지 드러내지 않는다. 지역 코드 검사는 공개된 지역 목록만 읽는다.
@@ -331,11 +333,12 @@ Authorization: Bearer {accessToken}
 | 지역별 행사 수 | 같은 조건으로 행사 찾기를 끝까지 넘긴 결과를 시·군·구별로 센 것과 같다. 판정에서 떨어진 PRIVATE은 세지 않는다. 행사가 없는 시·군·구는 없고, `regionCode` 오름차순이며, `total`은 `count`의 합이다. 맞는 행사가 없으면 `{"total": 0, "regions": []}`. `cursor=abc`·`size=abc`는 무시한다 |
 | 경로 | `GET /api/v1/events/region-counts`는 상세 조회로 가지 않는다(`400 INVALID_EVENT_ID` 아님). 등록(`POST /api/v1/events`)은 그대로다 |
 | 인증 | 두 API 모두 토큰이 없으면 `401`이다 |
+| 공개 스위치 | 꺼진 서버에서 두 API는 토큰이 있으면 `503 EVENT_SEARCH_UNAVAILABLE`, 없으면 `401`이다. 틀린 파라미터를 보내도 `503`이다. 켠 서버에서는 위 경우들이 그대로다 |
 | 한 스냅숏 | 요청 중간에 다른 트랜잭션이 커밋한 변경(행사 삭제, 본인확인, 일정 변경)은 그 요청의 결과에 섞이지 않는다. 목록 범위와 판정이 모두 첫 문장 시점의 값이다 |
 | 판정 실패 | 본인확인·프로필·판정할 행사·일정 조회가 예외면 `500 INTERNAL_SERVER_ERROR`다. 같은 장애에서 PRIVATE 행사가 있을 때와 없을 때 상태와 본문이 같다. 행사 한 건의 판정이 예외면 그 행사만 빠지고 ERROR 로그가 남는다 |
 | 문장 수 | 판정할 행사 0·1·50건, `size` 1·20에서 SQL 문장 수가 같다 |
 | 로그 | 남의 PRIVATE이 실린 페이지만 허용 INFO 한 줄이고, `eventIds`는 그 페이지의 행사뿐이다. PUBLIC과 자기 PRIVATE만 실린 페이지와 지역별 행사 수는 허용 로그가 없다. 행사마다 거부 로그가 없다. 판정할 행사가 1,001건이면 WARN 한 줄 |
-| 문서 | 생성된 OpenAPI에 두 연산이 있다. `genres`·`eventTypes`·`venueTypes`·`visibility`의 허용 값은 enum을 가리킨다. `nextCursor`는 문자열과 `null`을 허용한다. 두 연산에 `400`·`401` 오류 응답이 있다 |
+| 문서 | 생성된 OpenAPI에 두 연산이 있다. `genres`·`eventTypes`·`venueTypes`·`visibility`의 허용 값은 enum을 가리킨다. `nextCursor`는 문자열과 `null`을 허용한다. 두 연산에 `400`·`401`·`503` 오류 응답이 있다 |
 
 ## 12. 함께 바뀌는 문서
 
@@ -345,4 +348,4 @@ Authorization: Bearer {accessToken}
 | [00 공통 규칙](./00_conventions.md) | 바꾸지 않는다. cursor 방식(§5.1)을 그대로 쓰고 새 태그가 없다 | 없음 |
 | SSOT `EVT-042` | 장소 종류를 선택 항목으로 더한다(03 §3.3의 여섯 개 값). `SEARCH-049`는 이미 Venue Type을 두어 그대로다 | 설계 리뷰 뒤 지휘 세션이 반영 |
 | 용어집 (Linear) | "행사 찾기": 조건으로 행사를 찾는 목록(`SEARCH-049`). 추천 입력의 "검색 문구"와 다르다 | 설계 리뷰 뒤 지휘 세션이 반영 |
-| 프런트 | 행사 찾기 화면을 두 API에 연결한다. 조건은 §3의 파라미터, "더 보기"는 `cursor`와 `size=8`, 지도와 총 건수는 §6이다. 조건에 장소 종류(`venueTypes`)를 더한다. 수정 화면이 `revision`을 보내고 `409 EVENT_CHANGED`를 안내한다(03 §5.4). 등록·수정 화면에 장소 종류 선택을 함께 더한다(03 §12.4) | 이성범 님께 요청(지휘 세션) |
+| 프런트 | 행사 찾기 화면을 두 API에 연결한다. 조건은 §3의 파라미터, "더 보기"는 `cursor`와 `size=8`, 지도와 총 건수는 §6이다. 조건에 장소 종류(`venueTypes`)를 더한다. 수정 화면이 `revision`을 보내고 `409 EVENT_CHANGED`를 안내한다(03 §5.4). 등록·수정 화면에 장소 종류 선택을 함께 더한다(03 §12.4). 서버의 공개 스위치(§1)는 이 화면을 배포하고 확인한 뒤 켠다 | 이성범 님께 요청(지휘 세션), NSU-229 |

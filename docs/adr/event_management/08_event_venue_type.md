@@ -91,6 +91,7 @@
    - NULL 허용·기본값 없는 열 추가는 메타데이터만 바꾼다. 표를 다시 쓰지 않는다.
    - `CHECK`를 더하면 `ACCESS EXCLUSIVE` 잠금을 쥔 채 표를 한 번 읽어 검사한다(다시 쓰지는 않는다). 새 열이 모두 `NULL`이라 검사는 통과하지만, 읽는 시간만큼 읽기·쓰기를 막는다. `lock_timeout`은 잠금을 얻으려고 기다리는 시간만 끊는다.
    - 지금 표는 작아 V14와 같은 방식을 쓴다. 구현 세션이 머지 전에 행 수를 확인하고, 많으면 `NOT VALID`로 더한 뒤 다른 파일에서 `VALIDATE CONSTRAINT`(`SHARE UPDATE EXCLUSIVE`, 쓰기를 막지 않음)한다.
+   - 행 수 확인은 배포 직전 대상 DB에서 한다. 기준(10만 건·256MB 이하면 그대로, 넘으면 `NOT VALID` + `VALIDATE`)과 측정은 [ADR 07](./07_event_search_and_update_revision.md) 결정 9의 "배포 직전 확인"이다(runbook §2.3 D6).
    - 엔티티는 `@Enumerated(EnumType.STRING)`, 열 길이 32다(V14의 음악 조건 열과 같다).
    - NSU-191의 마이그레이션은 주제별 세 파일이다: `revision` 열, 행사 찾기 부분 인덱스(ADR 07 결정 9), 장소 종류. 번호는 머지 직전 main의 최대 번호 + 1부터 잇는다(ADR 07 결정 9).
 
