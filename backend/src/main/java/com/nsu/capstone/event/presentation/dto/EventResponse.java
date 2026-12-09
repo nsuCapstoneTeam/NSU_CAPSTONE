@@ -8,6 +8,7 @@ import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.VenueType;
 import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.event.domain.Vocal;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -30,6 +31,7 @@ public record EventResponse(
         String endTime,
         int performanceMinutes,
         String venue,
+        @Schema(types = {"string", "null"}) VenueType venueType,
         String regionCode,
         @Schema(types = {"string", "null"}) ArtistType artistType,
         List<Genre> genres,
@@ -43,7 +45,8 @@ public record EventResponse(
         Visibility visibility,
         Details details,
         String createdAt,
-        String updatedAt) {
+        String updatedAt,
+        long revision) {
 
     /** 선택정보(03 §3.4). 불리언 이름은 is로 시작한다(00 §2). 도메인 이름과 따로 둔다. */
     public record Details(
@@ -93,6 +96,7 @@ public record EventResponse(
                 TIME.format(end),
                 event.getPerformanceMinutes(),
                 event.getVenue(),
+                event.getVenueType(),
                 event.getRegionCode(),
                 event.getArtistType(),
                 event.getGenres().stream().sorted().toList(),
@@ -106,7 +110,8 @@ public record EventResponse(
                 event.getVisibility(),
                 Details.from(event.getDetails()),
                 format(event.getCreatedAt()),
-                format(event.getUpdatedAt()));
+                format(event.getUpdatedAt()),
+                event.getRevision());
     }
 
     private static String format(Instant instant) {

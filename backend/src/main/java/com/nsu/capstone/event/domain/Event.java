@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -54,6 +55,11 @@ public class Event {
 
     @Column(nullable = false, length = 200)
     private String venue;
+
+    /** 장소 종류(ADR event_management/08). null은 "정하지 않음"이다. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "venue_type", length = 32)
+    private VenueType venueType;
 
     @Column(name = "region_code", nullable = false, length = 5)
     private String regionCode;
@@ -108,6 +114,14 @@ public class Event {
 
     @Column(name = "deleted_at")
     private Instant deletedAt;
+
+    /**
+     * 행사의 버전(ADR event_management/07 결정 10). 저장할 때마다 Hibernate가 올린다. 래퍼 타입이라 새 행사는
+     * null이고, persist가 0으로 시작한다.
+     */
+    @Version
+    @Column(nullable = false)
+    private Long revision;
 
     /** 등록 멱등 키와 처음 본문의 해시(ADR event_management/03). 수정해도 바뀌지 않는다. */
     @Column(name = "idempotency_key", updatable = false)
@@ -171,6 +185,7 @@ public class Event {
         this.endAt = content.end().atZone(ZONE).toInstant();
         this.performanceMinutes = content.performanceMinutes();
         this.venue = content.venue();
+        this.venueType = content.venueType();
         this.regionCode = content.regionCode();
         this.artistType = content.artistType();
         this.genres = List.copyOf(content.genres());
