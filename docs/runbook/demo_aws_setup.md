@@ -284,4 +284,6 @@ OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
 ```
 
+`nginx-access-test.sh`는 인증서 만들기·단계 전환의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 간헐로 멈추면 그 출력을 그대로 남긴다.
+
 로컬 시험이 다루지 못하는 것: 실제 AWS 호출(스크립트는 문법 검사만), RDS에서 `rds_superuser`가 pgvector를 만드는 것(로컬 pgvector는 trusted가 아니라 시험이 미리 만든다), ElastiCache TLS·인증서, 실제 Slack 전송, 기기의 `.p12` 가져오기.

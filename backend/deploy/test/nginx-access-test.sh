@@ -35,14 +35,25 @@ check() { # 설명, 기대값, 실제값
   fi
 }
 
+# 출력은 숨기되 실패하면 stderr까지 보여 주고 멈춘다(원인을 볼 수 있게)
+quiet() {
+  local log="$TMP/quiet.log" rc=0
+  "$@" >"$log" 2>&1 || rc=$?
+  if (( rc != 0 )); then
+    echo "  실패  종료 코드 $rc: $*" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+}
+
 echo "== 시험용 인증서 만들기"
 export NSU_CA_DIR="$TMP/ca" OPENSSL
 NSU_CA_PASS="$("$OPENSSL" rand -hex 16)"; export NSU_CA_PASS
 NSU_P12_PASS="$("$OPENSSL" rand -hex 16)"; export NSU_P12_PASS
-"$HERE/ca/team-ca.sh" init >/dev/null 2>&1
-"$HERE/ca/team-ca.sh" issue alice >/dev/null 2>&1
-"$HERE/ca/team-ca.sh" issue bob >/dev/null 2>&1
-"$HERE/ca/team-ca.sh" revoke bob >/dev/null 2>&1
+quiet "$HERE/ca/team-ca.sh" init
+quiet "$HERE/ca/team-ca.sh" issue alice
+quiet "$HERE/ca/team-ca.sh" issue bob
+quiet "$HERE/ca/team-ca.sh" revoke bob
 
 mkdir -p "$TMP/tls" "$TMP/client-ca" "$TMP/access"
 "$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
