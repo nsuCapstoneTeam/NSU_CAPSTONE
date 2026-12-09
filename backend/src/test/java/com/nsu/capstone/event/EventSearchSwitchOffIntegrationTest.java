@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,16 @@ class EventSearchSwitchOffIntegrationTest extends EventIntegrationTestBase {
                 .asString();
     }
 
+    private long revisionOf(String id) throws Exception {
+        return objectMapper
+                .readTree(mockMvc.perform(get("/api/v1/events/" + id).header("Authorization", bearer(partner)))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("revision")
+                .asLong();
+    }
+
     @ParameterizedTest(name = "revision {0}")
     @ValueSource(strings = {"없음", "null"})
     @DisplayName("revision 없이 PRIVATE 행사를 PUBLIC으로 바꾸면 400 VALIDATION_ERROR이고 행사는 PRIVATE 그대로다")
@@ -87,6 +98,59 @@ class EventSearchSwitchOffIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
         assertThat(visibilityOf(id)).isEqualTo("PRIVATE");
+    }
+
+    @Test
+    @DisplayName("revision을 보내면 PRIVATE → PUBLIC이 200이고, PUBLIC → PRIVATE과 같은 공개 범위는 revision 없이도 200이다")
+    void otherTransitionsAreNotBlocked() throws Exception {
+        String id = registeredId(bodyWith("PRIVATE"));
+        Map<String, Object> keepPrivate = bodyWith("PRIVATE");
+        update(id, keepPrivate).andExpect(status().isOk());
+
+        Map<String, Object> publish = bodyWith("PUBLIC");
+        publish.put("revision", revisionOf(id));
+        update(id, publish).andExpect(status().isOk());
+        assertThat(visibilityOf(id)).isEqualTo("PUBLIC");
+
+        update(id, bodyWith("PUBLIC")).andExpect(status().isOk());
+        update(id, bodyWith("PRIVATE")).andExpect(status().isOk());
+        assertThat(visibilityOf(id)).isEqualTo("PRIVATE");
+    }
+
+    @Test
+    @DisplayName("취소한 행사는 409 EVENT_CANCELLED가 먼저다")
+    void cancelledComesBeforePublishCheck() throws Exception {
+        String id = registeredId(bodyWith("PRIVATE"));
+        mockMvc.perform(put("/api/v1/events/" + id + "/cancellation").header("Authorization", bearer(partner)))
+                .andExpect(status().isOk());
+
+        update(id, bodyWith("PUBLIC"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_CANCELLED"));
+    }
+
+    @Test
+    @DisplayName("시작한 행사는 409 EVENT_ALREADY_STARTED가 먼저다")
+    void startedComesBeforePublishCheck() throws Exception {
+        String id = registeredId(bodyWith("PRIVATE"));
+        clock.set(Instant.parse("2026-11-06T09:30:00Z"));
+
+        update(id, bodyWith("PUBLIC"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_ALREADY_STARTED"));
+    }
+
+    @Test
+    @DisplayName("본문의 시작이 지났어도 공개 전환 거절이 400 EVENT_START_IN_PAST보다 먼저다")
+    void publishCheckComesBeforeStartInPast() throws Exception {
+        String id = registeredId(bodyWith("PRIVATE"));
+        Map<String, Object> body = bodyWith("PUBLIC");
+        body.put("startDate", "2026-10-01");
+        body.put("endDate", "2026-10-01");
+
+        update(id, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
     @Test
