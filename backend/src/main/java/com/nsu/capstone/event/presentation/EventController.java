@@ -2,7 +2,9 @@ package com.nsu.capstone.event.presentation;
 
 import com.nsu.capstone.event.application.EventRegistrationService;
 import com.nsu.capstone.event.application.EventService;
+import com.nsu.capstone.event.config.EventSearchProperties;
 import com.nsu.capstone.event.domain.Event;
+import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.presentation.dto.EventRequest;
 import com.nsu.capstone.event.presentation.dto.EventResponse;
 import com.nsu.capstone.global.exception.BusinessException;
@@ -48,6 +50,7 @@ public class EventController {
 
     private final EventService eventService;
     private final EventRegistrationService registrationService;
+    private final EventSearchProperties searchProperties;
 
     @PostMapping
     @PreAuthorize("hasRole('EVENT_PARTNER')")
@@ -121,8 +124,13 @@ public class EventController {
     public EventResponse update(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody EventRequest request) {
         UUID id = eventId(eventId);
-        return EventResponse.from(
-                eventService.update(id, userId(jwt), request.toContent(), request.expectedRevision()));
+        EventContent content = request.toContent();
+        Long expectedRevision = request.expectedRevision();
+        // 행사 찾기가 열린 서버는 revision 없는 저장을 받지 않는다. 본문 형식 검사라 행사를 조회하기 전에 거절한다(03 §5.4·§9)
+        if (expectedRevision == null && searchProperties.enabled()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        return EventResponse.from(eventService.update(id, userId(jwt), content, expectedRevision));
     }
 
     @PutMapping("/{eventId}/cancellation")
