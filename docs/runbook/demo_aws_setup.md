@@ -3,7 +3,7 @@
 시연 서버의 AWS 자리(네트워크, RDS, ElastiCache, S3, 비밀값, EC2)를 만들고 확인하고 지우는 순서다(NSU-151). 구성과 이유는 ADR demo_environment/02 "시연 서버의 AWS 구성과 운영 기준"(NSU-150, PR #342)에 있고, 요구와 확인 방법은 [배포 요구사항](./demo_deployment.md) §2에 있다. backend 배포·롤백은 NSU-152가 이어서 쓴다.
 
 - 스크립트는 `backend/deploy/`에 있다. 계정 ID·이름을 넣지 않아 다른 계정에서도 그대로 다시 돌릴 수 있다.
-- **2026-12-08 기준** ③ 네트워크와 ⑤의 인스턴스 역할은 콘솔에서 만들었고 AWS CLI 조회로 확인했다. 이 스크립트들을 AWS에서 실행한 적은 없다. 나머지 단계는 하기 전이다. 실행하면 각 단계의 "확인" 결과를 날짜와 함께 적는다.
+- **2026-12-09 기준** 실제 시연 서버(팀원 소유 AWS Free 플랜 계정, 서울)는 ③~⑦을 **콘솔로 만들고 AWS CLI 조회와 서버 확인으로 검증**했다. 이 스크립트들(`10-network.sh`~`40-ec2.sh`)을 그 계정에서 실행한 적은 없다. 각 단계의 "실제 구성"과 "확인" 결과를 날짜와 함께 적었다. 시드·메일 등 값 입력과 backend 배포(NSU-152)는 아직이다.
 - 비밀값은 이 문서, 명령 인수, 셸 기록, Slack에 남기지 않는다. 스크립트는 값을 화면에 보이지 않게 입력받고 `file://`나 표준 입력으로 넘긴다.
 - 실행자는 운영자(강석윤, 예비 김동엽)다.
 
@@ -18,14 +18,23 @@
 
 1. root 사용자에 MFA를 켠다. 이후 root로 일상 작업을 하지 않는다.
 2. 결제 콘솔에서 받은 크레딧과 만료일을 적는다(값은 이 문서에 금액만).
-3. Budgets: 월 비용 예산 $80, 실제 50·80·100%와 예측 100% 알림을 운영자 두 명에게. 크레딧과 환불을 뺀 금액으로 설정한다.
-4. IAM Identity Center를 켜고(서울 리전) 운영자 사용자 두 명을 만든다. MFA를 요구한다. 권한 세트 `nsu-demo-admin`(AdministratorAccess, 세션 4시간)을 이 계정에 할당한다. D4의 초기화 권한은 이 권한 세트에 들어 있다.
-5. 운영자 PC에 AWS CLI v2를 설치하고 `aws configure sso --profile nsu-demo`(리전 `ap-northeast-2`)로 프로필을 만든다. 오래 쓰는 접근 키는 만들지 않는다.
-6. 확인: `aws sso login --profile nsu-demo` 뒤 `aws sts get-caller-identity --profile nsu-demo`가 운영자 역할을 보인다.
+3. Budgets: 월 비용 예산 $80, 실제·예측 각 50·80·100% 알림. 크레딧과 환불을 뺀 금액으로 설정한다. 실제 구성(2026-12-09): `nsu-demo-monthly`, 알림 6개 조회로 확인, 수신은 운영자 한 명의 메일.
+4. (설계) IAM Identity Center를 켜고(서울 리전) 운영자 사용자 두 명을 만든다. 실제 구성: 팀원 소유 계정에 운영자 개인 IAM 사용자 + MFA를 만들고 `aws login --profile nsu-demo`로 접속한다. 아래 설계는 Identity Center를 쓸 때의 방법이다. MFA를 요구한다. 권한 세트 `nsu-demo-admin`(AdministratorAccess, 세션 4시간)을 이 계정에 할당한다. D4의 초기화 권한은 이 권한 세트에 들어 있다.
+5. (설계, Identity Center일 때) 운영자 PC에 AWS CLI v2를 설치하고 `aws configure sso --profile nsu-demo`(리전 `ap-northeast-2`)로 프로필을 만든다. 오래 쓰는 접근 키는 만들지 않는다.
+6. 확인: `aws sso login --profile nsu-demo` 뒤 `aws sts get-caller-identity --profile nsu-demo`가 운영자 역할을 보인다. 실제 구성(개인 IAM 사용자)에서는 `aws login --profile nsu-demo` 뒤 같은 `sts get-caller-identity`가 그 사용자를 보인다.
 
 ## ② 도메인 (콘솔)
 
-Route 53에서 도메인을 산다. 호스팅 영역이 함께 생긴다. 구입 금액과 자동 갱신 상태를 적는다. 도메인 이름이 정해지면 N3의 HTTPS 주소가 된다.
+도메인 이름이 N3의 HTTPS 주소가 된다. 설계는 Route 53에서 사는 것이었다.
+
+**실제 구성(2026-12-09):** 도메인 `clapsound.me`는 GitHub 학생 팩의 Namecheap 혜택으로 받았다(첫 1년 무료, 2027-12-08까지, 자동 갱신 끔, 등록 정보 보호 켬). GitHub Pages 선택 항목은 필수라 고른 것이고 쓰지 않는다.
+
+1. Route 53에서 퍼블릭 호스팅 영역 `clapsound.me`를 만들고(월 $0.50) `Project=nsu-demo` 태그를 단다.
+2. 영역 안에 A 레코드(apex) → Elastic IP를 만든다.
+3. 영역이 알려 주는 NS 4개를 Namecheap의 도메인 관리 → Nameservers를 **Custom DNS**로 바꿔 넣고 저장한다(초록 체크 확인).
+4. 반영 확인: `dig +norec NS clapsound.me @a0.nic.me`가 awsdns 4개를 보인다(처음엔 `registrar-servers.com`이다. 이번에는 몇 분~한 시간 걸렸다).
+5. 서버 인증서용 Route 53 권한은 정책 `NSU-Demo-Ec2Runtime`에 `_acme-challenge` TXT만 바꾸는 문장을 더했다(⑤).
+6. 메일 발송(Resend)은 같은 영역에 DKIM TXT(`resend._domainkey`), CNAME(`rsend`, `send`), `_dmarc` TXT를 넣어 인증했다. 수신과 추적 하위 도메인은 끈다.
 
 ## ③ 네트워크 (요금 없음)
 
@@ -44,11 +53,17 @@ backend/deploy/aws/20-data.sh db
 backend/deploy/aws/20-data.sh cache
 ```
 
-- RDS: PostgreSQL 18.7, db.t4g.micro, gp3 20GiB, Single-AZ(2a), 공개 접근 끔, 자동 백업 7일, 삭제 보호 켬. 파라미터 그룹에 L1의 세 값을 넣는다. 관리자 비밀번호는 스크립트가 만들어 `/nsu-demo-admin/DB_MASTER_PASSWORD`에 둔다. 서버의 인스턴스 역할은 이 경로를 읽지 못한다.
+- RDS: PostgreSQL 18.7, db.t4g.micro, gp3 20GiB, Single-AZ(2a), 공개 접근 끔, 자동 백업 `NSU_PG_BACKUP_DAYS`일(기본 1, 아래 "실제 구성" 참고), 삭제 보호 켬. 파라미터 그룹에 L1의 세 값을 넣는다. 관리자 비밀번호는 스크립트가 만들어 `/nsu-demo-admin/DB_MASTER_PASSWORD`에 둔다. 서버의 인스턴스 역할은 이 경로를 읽지 못한다.
 - ElastiCache: Valkey 노드 1개(2a), TLS와 AUTH 토큰, 자동 백업 없음, 파라미터 그룹에 `noeviction`·`reserved-memory-percent 50`, 유지 관리 창 목 03:00 KST. AUTH 토큰은 `/nsu-demo/SPRING_DATA_REDIS_PASSWORD`에 둔다.
 - 끝나면 접속 주소를 `/nsu-demo/POSTGRES_HOST`·`REDIS_HOST` 등에 넣는다.
 
-확인: `status.sh`에서 RDS `public False`, `backup 7`, ElastiCache `tls True`, `auth True`, `snapshots 0`, 백업 목록이 비었다. 나머지(L1·D1·D3·D5)는 ⑦에서 본다.
+확인: `status.sh`에서 RDS `public False`, `backup 1`(Free 플랜) 또는 `backup 7`(유료), ElastiCache `tls True`, `auth True`, `snapshots 0`, 백업 목록이 비었다. 나머지(L1·D1·D3·D5)는 ⑦에서 본다.
+
+**실제 구성(2026-12-09, 콘솔):**
+
+- RDS `nsu-demo-db`: 18.7, db.t4g.micro, 관리자 `nsu_admin`, DB `capstone_db`, 사설, 삭제 보호, 파라미터 그룹 `nsu-demo-pg`, 서브넷 그룹 `nsu-demo-db-subnets`. **자동 백업은 1일이다.** Free 플랜이 7일을 거부했다(ADR 02의 7일과 다름). 시드·마이그레이션 전에는 수동 스냅샷으로 보완한다.
+- Valkey `nsu-demo-cache`: 9.1, cache.t4g.micro, TLS와 AUTH, 백업 0, 노드 1개. Valkey는 중지할 수 없고 삭제만 된다(RDS는 7일까지 중지 가능).
+- 겪은 일: 관리자 이름 오타(`nsu_admon`)는 이름을 바꿀 수 없어 삭제 후 `nsu_admin`으로 다시 만들었다. 콘솔로 만든 리소스는 `Project=nsu-demo` 태그를 직접 달아야 하고(EC2 인스턴스·볼륨은 처음에 빠졌다), 태그가 없으면 `teardown.sh`와 태그 편집기가 찾지 못한다.
 
 ## ⑤ S3·SSH 로그 그룹·인스턴스 역할·비밀값
 
@@ -100,6 +115,8 @@ ssh kang@<Elastic IP>
 
 t3.small(CPU 크레딧 standard: 초과 요금 없음), gp3 20GiB, Ubuntu 24.04, IMDSv2 필수(hop limit 2), Elastic IP. 운영자마다 계정을 따로 만들고 비밀번호 로그인은 끈다. 작업이 끝나면 `ssh-allow.sh remove kang`.
 
+**실제 구성(2026-12-09, 콘솔):** `i-…` t3.small, Ubuntu 24.04, 암호화한 gp3 20GiB, IMDSv2 필수(hop 2), CPU 크레딧 standard, Elastic IP(`Project` 태그), 역할 `nsu-demo-ec2`. **AWS 키 페어는 쓰지 않았다.** 고급 세부 정보의 사용자 데이터(cloud-init)로 운영자 계정(`kang`)과 운영자 PC의 공개키(`~/.ssh/id_ed25519.pub`)를 넣었다(개인키는 PC에만 있다). 22번은 `ssh-allow.sh` 대신 콘솔에서 보안 그룹 `nsu-demo-ec2`에 SSH 규칙(소스 내 IP)을 더했다 지웠다 한다. 작업이 없을 때는 22번을 닫아 둔다(밖에서 `nc -z <Elastic IP> 22`가 실패해야 한다).
+
 ### 6-2. 패키지
 
 ```bash
@@ -132,6 +149,7 @@ scp ~/.nsu-demo-ca/ca.crt ~/.nsu-demo-ca/crl.pem $H:/tmp/ && ssh $H 'sudo instal
 ```
 
 - 팀 CA는 운영자 PC에서 `backend/deploy/ca/team-ca.sh init`으로 만든다(CA 개인키는 PC에만, 서버에는 `ca.crt`·`crl.pem`만).
+- 기기마다 `team-ca.sh issue <이름>`(예: `kang-macbook`)으로 `.p12`를 만든다. CA 비밀번호를 먼저 묻고 이어서 `.p12` 비밀번호를 새로 정해 두 번 입력한다(4자 이상, CA 비밀번호와 다르게). Mac은 `open <이름>.p12`로 로그인 키체인에 설치한다. 서명 전에 실패하면(예: CA 비밀번호 오입력) 스크립트가 만든 폴더를 지우므로 같은 이름으로 다시 실행하면 된다. 서명 뒤 `.p12` 단계에서 실패하면(두 번 입력한 비밀번호가 다름 등) 이미 발급 기록이 있어 폴더가 남는다. 그때는 `team-ca.sh revoke <이름>` 뒤 새 이름으로 발급한다.
 - `/opt/nsu-demo/.env`에 비밀이 아닌 값만 둔다: `NSU_DEMO_DOMAIN=<도메인>`, `NSU_BACKEND_TAG=sha-<커밋>`(NSU-152).
 - RDS 인증서 묶음: `sudo curl -fsSo /opt/nsu-demo/rds-ca/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`. 있으면 psql이 `verify-full`로 붙는다.
 
@@ -174,9 +192,9 @@ aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryptio
 
 | 요구 | 기대 | 결과 |
 |---|---|---|
-| D5 | `server_version` 18로 시작, `pgvector` 0.8.6, 역할·DB별 `transaction_timeout` 설정 없음, 기본 `0` | |
-| L1 | `terse`, `none`, `-1` | |
-| PR #344 | `max_connections` 값(NSU-152의 `music.write-wait` 범위에 씀) | |
+| D5 | `server_version` 18로 시작, `pgvector` 0.8.6, 역할·DB별 `transaction_timeout` 설정 없음, 기본 `0` | 2026-12-09 충족: 18.7, pgvector 0.8.6, 설정 없음·기본 0 |
+| L1 | `terse`, `none`, `-1` | 2026-12-09 충족: terse, none, -1 |
+| PR #344 | `max_connections` 값(NSU-152의 `music.write-wait` 범위에 씀) | **78**(db.t4g.micro) → NSU-152에 전달 |
 
 ### 7-2. psql로 결과 확인 SQL 돌리기
 
@@ -206,13 +224,16 @@ curl -sI https://<도메인>/        # 403(팀 전용), Strict-Transport-Securit
 curl -sI --cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/issued/<이름>/client.key https://<도메인>/   # 200
 ```
 
+결과(2026-12-09, `clapsound.me`): 22번은 규칙을 지운 뒤 연결 안 됨, 8080·5432·6379 연결 안 됨, `http`는 301 → `https://clapsound.me/`, 인증서 없이 `https`는 403이고 `strict-transport-security: max-age=31536000`, 인증서(Let's Encrypt, 2027-03-08까지)를 주면 200, 브라우저에 `.p12`를 설치하고 접속하면 "시연 서버 준비 중입니다.", 서버의 `sudo certbot renew --dry-run` 성공. 8080은 서버에 듣는 것이 없어 약한 근거이고 backend 배포 뒤 다시 본다. 미검증: 팀 전용에서 폐기한 인증서, 휴대폰의 `.p12` 설치.
+
 ### 7-4. 비밀값 주입(AC2)과 Redis 대체 확인(D1·D3)
 
 - 서버에서 `sudo ls -l /run/nsu-demo/`가 `backend.env` 600 root를 보이고 `df /run`이 tmpfs다.
-- 인스턴스 역할로 `aws ssm get-parameters-by-path --path /nsu-demo --query 'Parameters[].Name'`이 되고, `--path /nsu-demo-admin`은 `AccessDenied`다.
+- 인스턴스 역할로 `aws ssm get-parameters-by-path --path /nsu-demo --query 'Parameters[].Name'`이 되고, `--path /nsu-demo-admin`은 `AccessDenied`다. 결과(2026-12-09): 환경 파일 14개, `/nsu-demo` 읽기 성공, `/nsu-demo-admin` `AccessDenied`.
 - backend 문자 로캘(S5, 첫 배포 때): 서버에서 `sudo docker compose -f /opt/nsu-demo/compose.yaml run --rm --no-deps --entrypoint java backend -XshowSettings:properties -version 2>&1 | grep sun.jnu.encoding`이 `UTF-8`이다.
 - 저장소 검사: `git ls-files | grep -E '(^|/)\.env$|\.p12$|\.key$'`와 `git grep -nE '(PASSWORD|SECRET|TOKEN|KEY)=[^$ ]{8,}'`가 비었다. 이미지·로그 검사는 NSU-152 첫 배포 때 한다.
 - ADR 02 "대체 확인" 1~4: `describe-cache-parameters`(`noeviction`·`50`), `describe-cache-clusters`(`SnapshotRetentionLimit` 0), 서버에서 아래 `rcli INFO memory`(`maxmemory` 약 256MiB)·`rcli INFO persistence`(`aof_enabled:0`), `reboot-cache-cluster` 뒤 확인 키 없음, 비밀번호 없는 `PING`이 `NOAUTH`. 5번(감시 시험)은 NSU-152 첫 배포 때.
+- 결과(2026-12-09): `PONG`, `maxmemory` 256.00M, `noeviction`, `aof_enabled:0`, 비밀번호 없이 `NOAUTH`, 콘솔에서 노드 재부팅 뒤 시험 키가 없다(`EXISTS`=0). 미확인: `describe-cache-parameters`·`describe-cache-clusters`로 한 조회(위 `INFO` 값이 같은 설정을 보여 준다).
 
 비밀번호를 명령에 쓰지 않고 환경 파일에서 읽어 붙는 방법(서버, root 셸):
 
@@ -231,6 +252,10 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 3. `available`이 되면 서버에서 복원본 주소로 `psql`을 붙여 표 수를 원본과 비교한다(환경 파일의 `POSTGRES_HOST`를 잠깐 바꾼 사본으로 `NSU_ENV_FILE`을 주어 `psql.sh`를 돌린다).
 4. 바로 지운다: `aws rds delete-db-instance --db-instance-identifier nsu-demo-db-restore --skip-final-snapshot --delete-automated-backups`, `aws rds delete-db-snapshot --db-snapshot-identifier nsu-demo-restore-test`.
 5. 걸린 시간과 결과를 적는다.
+
+결과(2026-12-09, 콘솔로 진행): 원본에 시험 표 `restore_check`(1행)를 만들고 수동 스냅샷 → 복원본 `nsu-demo-db-restore`(db.t4g.micro, 사설, 단일 AZ)를 만들어 서버에서 `POSTGRES_HOST`만 바꾼 환경 파일 사본으로 `psql.sh`를 돌렸다. 복원본과 원본 모두 `count`=1. 확인 뒤 복원본·수동 스냅샷·시험 표를 지웠다. 걸린 시간은 기록하지 못했다.
+
+주의: 콘솔로 복원하면 **보안 그룹이 `default`로 붙는다.** `nsu-demo-db`로 바꾸고(수정 → 즉시 적용) 나서야 서버가 접속한다. 복원본이 만든 자동 스냅샷(`rds:nsu-demo-db-restore-…`)은 인스턴스를 지운 뒤에도 잠시 남을 수 있어 조회로 확인하고 남으면 지운다. 시험 표는 Flyway가 빈 DB로 보도록 시험 뒤 지운다.
 
 ## ⑧ 정리
 
