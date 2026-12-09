@@ -19,8 +19,12 @@ cat > "$TMP/fake-docker" <<'SH'
 echo "$*" >> "$FAKE_LOG"
 case "$1" in
   pull) [[ -z "${FAKE_PULL_FAIL:-}" ]] || exit 1 ;;
-  image) echo "${FAKE_REVISION}" ;;
-  compose) [[ -z "${FAKE_COMPOSE_FAIL:-}" ]] || exit 1; echo "compose-env: $(tr "\n" " " < "$FAKE_DIR/.env")" >> "$FAKE_LOG" ;;
+  image) if [[ "$*" == *'{{.Id}}'* ]]; then echo "${FAKE_IMAGE_ID:-sha256:want}"; else echo "${FAKE_REVISION}"; fi ;;
+  inspect) echo "${FAKE_RUNNING_IMAGE:-${FAKE_IMAGE_ID:-sha256:want}}" ;;
+  compose)
+    if [[ "$*" == *" ps "* ]]; then echo fakecid; exit 0; fi
+    [[ -z "${FAKE_COMPOSE_FAIL:-}" ]] || exit 1
+    echo "compose-env: $(tr "\n" " " < "$FAKE_DIR/.env")shell-tag=${NSU_BACKEND_TAG:-}" >> "$FAKE_LOG" ;;
 esac
 SH
 cat > "$TMP/fake-curl" <<'SH'
@@ -40,9 +44,9 @@ touch "$TMP/backend.env"
 reset() {
   : > "$FAKE_LOG"
   rm -f "$TMP/dir/deploy.log"
-  printf 'NSU_DEMO_DOMAIN=demo.test\nNSU_BACKEND_TAG=sha-1111111\n' > "$TMP/dir/.env"
+  printf 'NSU_DEMO_DOMAIN=demo.test\nNSU_BACKEND_TAG=sha-1111111\nNSU_BACKEND_LAST_GOOD_TAG=sha-1111111\n' > "$TMP/dir/.env"
   : > "$TMP/dir/compose.yaml"
-  unset FAKE_CURL_DOWN FAKE_PULL_FAIL FAKE_COMPOSE_FAIL FAKE_HEALTH FAKE_DOCS FAKE_API
+  unset NSU_BACKEND_TAG FAKE_RUNNING_IMAGE FAKE_IMAGE_ID FAKE_CURL_DOWN FAKE_PULL_FAIL FAKE_COMPOSE_FAIL FAKE_HEALTH FAKE_DOCS FAKE_API
   export FAKE_REVISION="$REV"
 }
 run() {
@@ -56,18 +60,39 @@ echo "== 성공"
 reset
 check "성공 종료" 0 "$(ok sha-a812bc3)"
 check "태그 교체" "NSU_BACKEND_TAG=sha-a812bc3" "$(tagline)"
-check "직전 태그 보관" "NSU_BACKEND_PREVIOUS_TAG=sha-1111111" "$(grep '^NSU_BACKEND_PREVIOUS_TAG=' "$TMP/dir/.env")"
+check "확인 통과 태그 갱신" "NSU_BACKEND_LAST_GOOD_TAG=sha-a812bc3" "$(grep '^NSU_BACKEND_LAST_GOOD_TAG=' "$TMP/dir/.env")"
+check "직전 통과 태그 보관" "NSU_BACKEND_PREVIOUS_TAG=sha-1111111" "$(grep '^NSU_BACKEND_PREVIOUS_TAG=' "$TMP/dir/.env")"
 check "다른 줄 보존" "NSU_DEMO_DOMAIN=demo.test" "$(grep '^NSU_DEMO_DOMAIN=' "$TMP/dir/.env")"
 check "backend만 --force-recreate --no-deps" 1 "$(grep -c 'compose -f compose.yaml up -d --no-deps --force-recreate backend$' "$FAKE_LOG")"
 check "다시 만들 때 .env가 이미 새 태그" 1 "$(grep -c 'compose-env: .*NSU_BACKEND_TAG=sha-a812bc3' "$FAKE_LOG")"
 check "확인 기록 한 줄" 1 "$(grep -c "tag=sha-a812bc3 revision=$REV previous=sha-1111111 health=200 api-docs=404 api=401" "$TMP/dir/deploy.log")"
 check ".env 임시 파일 없음" 0 "$(find "$TMP/dir" -name '.env.*' | wc -l | tr -d ' ')"
 
+echo "== 셸에 다른 태그가 있어도 검증한 태그로 만든다(R1)"
+reset; export NSU_BACKEND_TAG=sha-9999999
+check "성공" 0 "$(ok sha-a812bc3)"
+check "compose가 받은 태그" 1 "$(grep -c 'shell-tag=sha-a812bc3$' "$FAKE_LOG")"
+check "셸 태그가 compose에 안 감" 0 "$(grep -c 'shell-tag=sha-9999999' "$FAKE_LOG" || true)"
+reset; export FAKE_RUNNING_IMAGE=sha256:other
+check "뜬 이미지가 검증한 이미지와 다르면 실패" 1 "$(ok sha-a812bc3)"
+check "  기록 안 남김" 0 "$(test -f "$TMP/dir/deploy.log" && echo 1 || echo 0)"
+check "  통과 태그 그대로" "NSU_BACKEND_LAST_GOOD_TAG=sha-1111111" "$(grep '^NSU_BACKEND_LAST_GOOD_TAG=' "$TMP/dir/.env")"
+
+echo "== 연속 실패 뒤에도 안내는 마지막 통과 태그(R2)"
+reset; export FAKE_HEALTH=503
+check "B 실패" 1 "$(ok sha-bbbbbbb)"
+export FAKE_REVISION=cccccccddddddddddddddddddddddddddddddddd
+check "C 실패" 1 "$(ok sha-ccccccc)"
+check "  안내가 실패한 B가 아닌 통과 태그 A" 1 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+check "  통과 태그 그대로 A" "NSU_BACKEND_LAST_GOOD_TAG=sha-1111111" "$(grep '^NSU_BACKEND_LAST_GOOD_TAG=' "$TMP/dir/.env")"
+export FAKE_REVISION="$REV"
+
 echo "== 롤백(같은 명령, 직전 태그)"
+reset; ok sha-a812bc3 >/dev/null
 export FAKE_REVISION=1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 check "롤백 성공" 0 "$(ok sha-1111111)"
 check "태그가 직전으로" "NSU_BACKEND_TAG=sha-1111111" "$(tagline)"
-check "직전 태그가 방금 쓴 태그로" "NSU_BACKEND_PREVIOUS_TAG=sha-a812bc3" "$(grep '^NSU_BACKEND_PREVIOUS_TAG=' "$TMP/dir/.env")"
+check "직전 통과 태그가 방금 쓴 태그로" "NSU_BACKEND_PREVIOUS_TAG=sha-a812bc3" "$(grep '^NSU_BACKEND_PREVIOUS_TAG=' "$TMP/dir/.env")"
 
 echo "== 인수 없음: 현재 태그로 다시 만들기"
 reset

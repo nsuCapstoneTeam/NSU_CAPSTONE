@@ -303,10 +303,11 @@ backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상
 
 - 메일·문자 발송(`RESEND_ENABLED`·`RESEND_API_KEY`·`RESEND_FROM_EMAIL`, `SOLAPI_ENABLED`·`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SOLAPI_FROM_NUMBER`)은 [Redis를 켜는 절차](./demo_deployment.md)를 끝낸 뒤 넣는다. 기본값이 꺼짐이라 그 전에는 넣지 않아도 서버가 뜬다(인증 코드 발송은 `503`).
 - 이미 compose가 고정하는 값은 Parameter Store에 넣지 않는다: `APP_ENVIRONMENT`, `SPRING_PROFILES_ACTIVE`, `SPRINGDOC_API_DOCS_ENABLED`, `SERVER_FORWARD_HEADERS_STRATEGY`, `LC_ALL`(compose의 `environment`가 환경 파일보다 우선한다).
-- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`·`LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)`·`NSU_LOGGING_LOCAL_MODE`·`SPRING_APPLICATION_JSON`·`DEBUG`·`TRACE`(L4, logging ADR Decision 9. `LOGGING_LEVEL_*`는 앱이 하한으로 올려 막지 않는다. ADR은 `com.nsu.capstone` 밖 로거의 `LOGGING_LEVEL_*`도 두지 않는 쪽이고, 두면 시작 때 ERROR 한 줄이 남는다. 그 줄은 사람이 H6에서 본다), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
+- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`·`LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)`·`NSU_LOGGING_LOCAL_MODE`·`SPRING_APPLICATION_JSON`·`DEBUG`·`TRACE`(L4, logging ADR Decision 9. `com.nsu.capstone` 밖 로거의 `LOGGING_LEVEL_*`(`LOGGING_LEVEL_ROOT` 포함)도 넣지 않는다. 앱 패키지 레벨 `LOGGING_LEVEL_COM_NSU_CAPSTONE*`는 ADR이 허용하므로 둘 수 있다), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
 
 ```bash
 sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
+sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE'   # 0
 ```
 
 ### 9-3. DB가 바뀌는 배포(AC4)
@@ -345,7 +346,7 @@ sudo /opt/nsu-demo/bin/deploy-backend.sh sha-<커밋 7자>        # 배포
 
 기대 출력의 마지막 줄: `<UTC 시각> tag=sha-… revision=<40자 커밋> previous=sha-… health=200 api-docs=404 api=401`. 같은 줄이 `/opt/nsu-demo/deploy.log`에 남는다(AC2의 서버 쪽 기록). 이 줄은 `/actuator/health` 200, `/v3/api-docs` 404(N8), 로그인 없는 API 401을 backend 포트(`127.0.0.1:8080`)로 직접 확인한 결과다.
 
-- **롤백**은 같은 명령에 직전 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <previous 태그>`. 직전 태그는 위 출력의 `previous=`와 `/opt/nsu-demo/.env`의 `NSU_BACKEND_PREVIOUS_TAG`에 있다.
+- **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다. 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다.
 - **환경 값을 바꾼 재시작**은 인수 없이 부른다(`restart`는 바뀐 값을 읽지 않는다). 같은 확인이 돈다.
 - **health가 실패하면** 스크립트가 자동으로 되돌리지 않는다(ADR 02). 루트 health는 DB·Redis를 포함하므로 먼저 Redis와 RDS가 정상인지 본다(`status.sh`, 7-4의 Redis 확인). 둘 다 정상이고 이번 이미지가 원인일 때만 롤백한다. 컨테이너는 health로 자동 재시작하지 않는다(재시작 정책은 프로세스 종료에만 반응한다).
 - **503이 잦으면(#381)** RDS `max_connections`가 78이다. `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=30000`을 `put-secret.sh --overwrite`로 넣고 `write-env.sh` 뒤 인수 없는 `deploy-backend.sh`로 backend만 다시 만든다.
@@ -359,6 +360,7 @@ sudo docker exec nsu-demo-backend-1 java -XshowSettings:properties -version 2>&1
 sudo docker compose -f /opt/nsu-demo/compose.yaml logs backend | grep -c '로그 보호 장치 확인 완료'  # 1 이상(L4)
 sudo docker inspect nsu-demo-backend-1 --format '{{.HostConfig.LogConfig.Config}}'          # max-size·max-file(L5)
 sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -c -E '^(JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE)$'   # 0
+sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE'   # 0
 sudo ss -ltn 'sport = :8080'                                                                  # 로컬 주소가 127.0.0.1:8080뿐
 nc -vz -w 5 <Elastic IP> 8080                                                                # 운영자 PC에서: 시간 초과
 sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋> | grep -c -i -E 'password|secret|token'   # 기반 이미지의 공개 키 줄 외에는 없다(0이 아니면 줄을 본다)
@@ -396,7 +398,7 @@ nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과�
 | 요구 | 명령 | 기대 |
 |---|---|---|
 | N8 | `for p in /v3/api-docs /v3/api-docs.yaml /scalar /scalar/scalar.js /actuator/health; do curl -s -o /dev/null -w "$p %{http_code}\n" "${C[@]}" https://$D$p; done` | 모두 404 |
-| N2 알 수 없는 Host | `curl -sk -o /dev/null -w '%{http_code}\n' --resolve evil.test:443:<Elastic IP> https://evil.test/` 와 `curl -sk -o /dev/null -w '%{http_code}\n' -H 'Host: evil.test' https://<Elastic IP>/` | `000`(핸드셰이크 거절), `421` 또는 `000` |
+| N2 알 수 없는 Host | ① `curl -sk -o /dev/null -w '%{http_code}\n' --resolve evil.test:443:<Elastic IP> https://evil.test/` ② 먼저 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" --resolve $D:443:<Elastic IP> https://$D/`, 이어서 같은 명령에 `-H 'Host: evil.test'`만 더한다(정상 SNI로 TLS를 맺고 Host만 바꾼다) | ① `000`(핸드셰이크 거절). ② 첫 응답은 정상 Host의 `200`, 둘째는 `421`. 둘이 다르면 서버가 정상 SNI를 받은 뒤 잘못된 Host를 거절한 것이다 |
 | N2 전달 헤더 | `sudo docker exec nsu-demo-nginx-1 nginx -T 2>/dev/null \| grep -c forwarded-headers.conf` | 1 이상. 위조 헤더가 덮어써지는 것은 `nginx-proxy-test.sh`(가짜 upstream)가 보이고, 서버에서는 서로 다른 IP의 한도 분리를 README "프록시 IP 신뢰 경계"의 방법으로 본다 |
 | N4 업로드 | `head -c 36700160 /dev/zero > /tmp/35m.bin; head -c 39845888 /dev/zero > /tmp/38m.bin;` 토큰 없이 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -H 'Content-Type: multipart/form-data; boundary=x' -X POST --data-binary @/tmp/35m.bin https://$D/api/v1/me/music`, 같은 방식으로 `PUT .../api/v1/me/music/<id>/copyright-registration`, 그리고 38MiB | 35MiB는 앱의 JSON `401`(nginx를 지나 앱의 `max-swallow-size`까지 통과), 38MiB는 nginx `413`(HTML). `Content-Type`을 multipart로 두는 이유: 그렇지 않으면 앱의 본문 필터(64KiB)가 인증보다 먼저 JSON `413`을 낸다. 이 `401`은 코드를 읽고 정한 기대값이고 실제 앱으로는 확인하지 못했다. 다르면 `-D -`로 응답 머리글(`X-Request-Id` 유무)을 보고 어느 쪽이 답했는지 가린다 |
 | N4 | `head -c 2097152 /dev/zero > /tmp/2m.bin; curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/2m.bin https://$D/api/v1/auth/login` | 413(nginx) |
@@ -405,7 +407,7 @@ nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과�
 | L3 | `curl -s -o /dev/null "${C[@]}" "https://$D/api/v1/auth/oauth/callback/google?code=FAKE-CODE&state=FAKE-STATE"`, `curl -s -o /dev/null "${C[@]}" "https://$D/events/1?code=FAKE-CODE"`, 그리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml stop backend` 뒤 같은 콜백 요청(502 또는 504), `deploy-backend.sh`(인수 없이)로 되살린 뒤 `sudo docker logs nsu-demo-nginx-1 2>&1 \| grep -c FAKE-` | 0 |
 | F1·F2 | 브라우저(팀 인증서)로 `https://$D/` 를 열고 로그인 화면이 보이는지, `/events/1` 같은 모르는 경로에서 새로 고침해도 화면이 나오는지 | 화면 표시, `Referrer-Policy: no-referrer` 응답 헤더 |
 
-- logging ADR Decision 9의 "upstream 소켓을 못 만드는" 시나리오(`worker_rlimit_nofile`을 낮춰 콜백 location에서 오류를 내는 것)는 로컬 시험과 이 표 모두에 넣지 않았다. 위 L3의 502·504 확인으로 대신하고, 이 한계를 결과에 적는다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
+- L3의 나머지 공개 전 시나리오(logging ADR Decision 9)는 같은 `FAKE-` 코드로 하나씩 확인하고 마지막에 `sudo docker logs nsu-demo-nginx-1 2>&1 | grep -c FAKE-`와 접근·오류 로그 전체에서 0을 확인한다. 격리된 검증 환경(공개 전, 팀 인증서만 통과)에서 한다. ① upstream 소켓 생성 실패: 콜백 location 요청 중 nginx 컨테이너의 `nofile` 한도를 낮춰(`docker run --ulimit nofile=` 등으로 만든 검증용 컨테이너) 오류를 내고 로그를 본다. ② 결과 화면의 JS·CSS 요청 실패: `/assets/<없는 파일>.js?code=FAKE-CODE`와 `.css`를 요청한다. ③ SPA 폴백 파일을 못 읽는 경우: 검증용 컨테이너에서 `index.html` 권한을 빼고 `/events/1?code=FAKE-CODE`를 요청한다. 로컬 시험(`nginx-proxy-test.sh`)은 ②의 없는 파일 요청과 502·504만 다루고 ①·③은 다루지 않으므로 결과 칸에 실행 여부를 적는다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
 - 폐기한 인증서가 400을 받는지와 휴대폰의 `.p12` 설치는 NSU-151이 첫 배포 때 확인하기로 남긴 것이다: `team-ca.sh revoke <이름>` 뒤 CRL을 올리고(6-3) 그 기기로 `https://$D/`가 `400`인지, 새 이름으로 발급해 휴대폰에 설치한 `.p12`로 화면이 열리는지 본다.
 
 ## 로컬 시험

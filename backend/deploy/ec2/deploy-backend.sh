@@ -9,6 +9,9 @@
 # - 순서: 태그 형식 → 환경 파일 → pull → 이미지 라벨의 커밋 대조 → .env의 NSU_BACKEND_TAG 교체 → 다시 만들기
 #         → /actuator/health 200 → /v3/api-docs 404(N8) → 로그인 없는 API 401.
 # - pull·라벨 대조가 실패하면 .env도 컨테이너도 건드리지 않는다.
+# - compose에는 검증한 태그를 NSU_BACKEND_TAG로 직접 준다(셸에 다른 값이 있어도 compose는 프로세스 환경을 .env보다 우선한다).
+#   성공을 기록하기 전에 뜬 컨테이너의 이미지가 방금 검증한 이미지와 같은지 대조한다.
+# - 확인을 끝까지 통과한 태그만 NSU_BACKEND_LAST_GOOD_TAG에 남긴다. 연속으로 실패해도 롤백 안내는 그 태그를 가리킨다.
 # - health가 안 돼도 자동으로 되돌리지 않는다(ADR 02: DB·Redis 문제를 이미지 문제로 오인하지 않는다).
 #   먼저 Redis·RDS를 확인하고, 둘 다 정상일 때만 출력된 직전 태그로 이 스크립트를 다시 부른다.
 # - 확인 기록은 화면과 $NSU_DEPLOY_DIR/deploy.log에 남긴다. 비밀 값은 다루지 않는다.
@@ -52,27 +55,43 @@ revision="$("${DOCKER[@]}" image inspect "$IMAGE:$tag" --format '{{index .Config
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$revision" == "${tag#sha-}"* ]] \
   || die "이미지 라벨의 커밋($revision)이 태그($tag)와 맞지 않습니다. 아무것도 바꾸지 않았습니다."
 
-# .env는 NSU_BACKEND_TAG 줄만 바꾸고 나머지(NSU_DEMO_DOMAIN 등)는 그대로 둔다. 새 파일로 쓴 뒤 이름을 바꾼다.
-tmp="$(mktemp "$DIR/.env.XXXXXX")"
-trap 'rm -f "$tmp"' EXIT
-{ [[ -f "$DOTENV" ]] && grep -v -E '^(NSU_BACKEND_TAG|NSU_BACKEND_PREVIOUS_TAG)=' "$DOTENV" || true; } > "$tmp"
-echo "NSU_BACKEND_TAG=$tag" >> "$tmp"
-previous="$current"
-[[ "$current" == "$tag" ]] && previous="$(env_get NSU_BACKEND_PREVIOUS_TAG)"
-[[ -n "$previous" ]] && echo "NSU_BACKEND_PREVIOUS_TAG=$previous" >> "$tmp"
-chmod --reference="$DOTENV" "$tmp" 2>/dev/null || chmod 644 "$tmp"
-mv -f "$tmp" "$DOTENV"
-trap - EXIT
+# .env는 지정한 키 줄만 바꾸고 나머지(NSU_DEMO_DOMAIN 등)는 그대로 둔다. 새 파일로 쓴 뒤 이름을 바꾼다.
+set_env() {
+  local tmp key
+  tmp="$(mktemp "$DIR/.env.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  { [[ -f "$DOTENV" ]] && grep -v -E "^($(IFS='|'; echo "${*%%=*}"))=" "$DOTENV" || true; } > "$tmp"
+  for key in "$@"; do echo "$key" >> "$tmp"; done
+  chmod --reference="$DOTENV" "$tmp" 2>/dev/null || chmod 644 "$tmp"
+  mv -f "$tmp" "$DOTENV"
+  trap - EXIT
+}
+
+# 되돌릴 곳: 확인을 통과한 마지막 태그. 지금 태그와 같으면 그 앞의 통과 태그.
+last_good="$(env_get NSU_BACKEND_LAST_GOOD_TAG)"
+prev_good="$(env_get NSU_BACKEND_PREVIOUS_TAG)"
+rollback_to="$last_good"
+[[ "$last_good" == "$tag" ]] && rollback_to="$prev_good"
+
+set_env "NSU_BACKEND_TAG=$tag"
 
 echo "backend를 다시 만듭니다: $tag"
-if ! (cd "$DIR" && "${DOCKER[@]}" compose -f compose.yaml up -d --no-deps --force-recreate backend); then
+if ! (cd "$DIR" && NSU_BACKEND_TAG="$tag" "${DOCKER[@]}" compose -f compose.yaml up -d --no-deps --force-recreate backend); then
   {
     echo "실패: backend를 다시 만들지 못했습니다. .env는 이미 ${tag}를 가리키고 컨테이너 상태는 알 수 없습니다."
     echo "  상태: docker compose -f $DIR/compose.yaml ps backend"
-    echo "  원인을 본 뒤(환경 파일·이미지·메모리) 같은 명령을 다시 하거나, 되돌리려면: $0 ${previous:-<직전 태그>}"
+    echo "  원인을 본 뒤(환경 파일·이미지·메모리) 같은 명령을 다시 하거나, 되돌리려면: $0 ${rollback_to:-<확인을 통과한 태그>}"
   } >&2
   exit 1
 fi
+
+# 뜬 컨테이너가 검증한 이미지로 만들어졌는지 본다(셸 환경·.env의 다른 태그가 섞이지 않았는지).
+want_id="$("${DOCKER[@]}" image inspect "$IMAGE:$tag" --format '{{.Id}}')"
+cid="$(cd "$DIR" && NSU_BACKEND_TAG="$tag" "${DOCKER[@]}" compose -f compose.yaml ps -q backend)"
+have_id=""
+[[ -z "$cid" ]] || have_id="$("${DOCKER[@]}" inspect "$cid" --format '{{.Image}}')"
+[[ -n "$want_id" && "$have_id" == "$want_id" ]] \
+  || die "뜬 backend 컨테이너의 이미지($have_id)가 검증한 $tag 이미지($want_id)와 다릅니다. 셸에 NSU_BACKEND_TAG가 설정돼 있는지 확인하세요."
 
 health=000
 deadline=$((SECONDS + WAIT))
@@ -85,7 +104,7 @@ if [[ "$health" != 200 ]]; then
   {
     echo "실패: ${WAIT}초 안에 /actuator/health가 200이 되지 않았습니다(마지막 $health). 자동으로 되돌리지 않았습니다."
     echo "  1) Redis(ElastiCache)와 RDS가 정상인지 먼저 봅니다(runbook ⑨). health는 DB·Redis를 포함해 그쪽 문제도 실패로 보입니다."
-    echo "  2) 둘 다 정상이고 이번 이미지가 원인으로 보일 때만 되돌립니다: $0 ${previous:-<직전 태그>}"
+    echo "  2) 둘 다 정상이고 이번 이미지가 원인으로 보일 때만 되돌립니다: $0 ${rollback_to:-<확인을 통과한 태그>}"
     echo "  로그: docker compose -f $DIR/compose.yaml logs --tail 100 backend"
   } >&2
   exit 1
@@ -96,6 +115,14 @@ docs="$(code "$BASE/v3/api-docs")"
 api="$(code "$BASE$API_PATH")"
 [[ "$api" == 401 ]] || die "로그인 없는 $API_PATH 요청이 401이 아닙니다($api)."
 
-line="$(date -u +%FT%TZ) tag=$tag revision=$revision previous=${previous:-없음} health=$health api-docs=$docs api=$api"
+line="$(date -u +%FT%TZ) tag=$tag revision=$revision previous=${rollback_to:-없음} health=$health api-docs=$docs api=$api"
+# 확인을 끝까지 통과한 지금에서야 되돌릴 곳을 갱신한다.
+if [[ "$last_good" != "$tag" ]]; then
+  if [[ -n "$last_good" ]]; then
+    set_env "NSU_BACKEND_PREVIOUS_TAG=$last_good" "NSU_BACKEND_LAST_GOOD_TAG=$tag"
+  else
+    set_env "NSU_BACKEND_LAST_GOOD_TAG=$tag"
+  fi
+fi
 echo "$line" | tee -a "$DIR/deploy.log"
 echo "확인 완료. 밖에서의 확인(nginx 경유·8080 차단)은 runbook ⑨를 따릅니다."
