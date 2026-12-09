@@ -66,6 +66,8 @@ jobs:
         run: ./gradlew test
       - name: 테스트 결과 보관
         if: always()
+        # 보관 실패가 테스트 판정을 바꾸지 않게 한다(ADR ci_lint/01 1절).
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: backend-test-results-${{ github.run_attempt }}

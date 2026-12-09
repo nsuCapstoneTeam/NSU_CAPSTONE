@@ -355,6 +355,52 @@ class CiWorkflowTest {
                                                 !stepsRunning(job, command).isEmpty()));
     }
 
+    /** 모든 job의 actions/upload-artifact step은 continue-on-error: true를 가진다. 업로드 step이 없으면 통과한다. */
+    static boolean uploadStepsNeverChangeVerdict(String workflowYaml) {
+        return workflow(workflowYaml).get("jobs") instanceof Map<?, ?> jobs
+                && jobs.values().stream()
+                        .filter(Map.class::isInstance)
+                        .map(job -> ((Map<?, ?>) job).get("steps"))
+                        .filter(List.class::isInstance)
+                        .flatMap(steps -> ((List<?>) steps).stream())
+                        .filter(step -> step instanceof Map<?, ?> map
+                                && map.get("uses") instanceof String uses
+                                && uses.split("@")[0].equalsIgnoreCase("actions/upload-artifact"))
+                        .allMatch(step -> Boolean.TRUE.equals(((Map<?, ?>) step).get("continue-on-error")));
+    }
+
+    /** ADR ci_lint/01 5절 8: 테스트 결과 보관이 실패해도 job 판정은 테스트 결과로만 정해진다. */
+    @Test
+    void 결과_업로드_실패는_job_판정을_바꾸지_않는다() throws IOException {
+        assertThat(uploadStepsNeverChangeVerdict(ciWorkflow()))
+                .as("모든 actions/upload-artifact step은 continue-on-error: true")
+                .isTrue();
+    }
+
+    @Test
+    void 업로드_step이_continue_on_error_없이_있으면_통과하지_못한다() {
+        String template = """
+                jobs:
+                  backend-test:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - run: ./gradlew test
+                      - uses: actions/upload-artifact@v7
+                        %s
+                """;
+
+        assertThat(uploadStepsNeverChangeVerdict(template.formatted("continue-on-error: true")))
+                .isTrue();
+        for (String key : List.of("name: 보관", "continue-on-error: false", "if: always()")) {
+            assertThat(uploadStepsNeverChangeVerdict(template.formatted(key)))
+                    .as(key)
+                    .isFalse();
+        }
+        assertThat(uploadStepsNeverChangeVerdict("jobs:\n  a:\n    steps:\n      - run: ./gradlew test\n"))
+                .as("업로드 step이 없으면 통과한다")
+                .isTrue();
+    }
+
     /** ADR ci_lint/01 5절 7: backend-log-safety를 지우거나 되돌려도 로그의 개인정보 검사는 남는다. */
     @Test
     void 로그_안전_테스트를_돌리는_job이_하나는_남는다() throws IOException {
