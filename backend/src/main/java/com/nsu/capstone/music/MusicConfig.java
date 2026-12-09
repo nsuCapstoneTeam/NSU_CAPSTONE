@@ -233,7 +233,17 @@ class MusicConfig {
                 registration.resendWait(),
                 registration.processingPoll().interval(),
                 registration.processingPoll().max());
-        return new AudioRegistrationRun(policy, gate, ai, store, attempts, transitions, rejections, alerts, notifier);
+        return new AudioRegistrationRun(
+                policy,
+                gate,
+                ai,
+                store,
+                attempts,
+                transitions,
+                rejections,
+                alerts,
+                notifier,
+                registration.deadlineMargin());
     }
 
     @Bean(destroyMethod = "stop")

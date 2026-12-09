@@ -38,6 +38,9 @@ class AudioRegistrationRun {
 
     private final ActiveNotifier notifier;
 
+    /** 점유가 끝나기 이만큼 전까지만 끝내는 쓰기를 다시 시도한다. 마지막 한 번이 점유 안에 끝나게 하는 여유다(ADR db_timeouts/02 Decision 3). */
+    private final Duration deadlineMargin;
+
     /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 결과 한 줄을 남기고 점유를 푼다(§5·§14). */
     void process(ClaimedRevision claimed) {
         try {
@@ -237,19 +240,18 @@ class AudioRegistrationRun {
     }
 
     private Ending release(ClaimedRevision claimed, Ending released) {
-        return endClaim(() -> attempts.release(claimed), released);
+        return endClaim(claimed, () -> attempts.release(claimed), released);
     }
 
     private Ending backOff(ClaimedRevision claimed, Duration retryAfter, Ending deferred) {
-        return endClaim(() -> attempts.backOff(claimed, retryAfter), deferred);
+        return endClaim(claimed, () -> attempts.backOff(claimed, retryAfter), deferred);
     }
 
     /**
-     * 점유를 끝내는 쓰기는 모두 여기를 지난다. DB 연결 대기로 실패하면 정한 쓰기를 바꾸지 않고 첫 실패부터 {@code backoff.base} 동안 같은
-     * 점유 토큰으로 다시 쓰고, 그래도 안 되면 점유 만료에 맡긴다(§9). 연결 대기가 아닌 실패는 그대로 올라간다.
+     * 점유를 끝내는 쓰기는 모두 여기를 지난다. DB 연결 대기로 실패하면 정한 쓰기를 바꾸지 않고 점유가 끝나기 {@code deadline-margin} 전까지
+     * 같은 점유 토큰으로 다시 쓰고, 그래도 안 되면 점유 만료에 맡긴다(§9). 이미 그 시각이 지났으면 한 번 쓰고 실패하면 포기한다. 연결 대기가 아닌 실패는 그대로 올라간다.
      */
-    private Ending endClaim(Runnable write, Ending written) {
-        Deadline giveUp = null;
+    private Ending endClaim(ClaimedRevision claimed, Runnable write, Ending written) {
         while (true) {
             try {
                 MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> {
@@ -258,10 +260,7 @@ class AudioRegistrationRun {
                 });
                 return written;
             } catch (BusinessException e) {
-                if (giveUp == null) {
-                    giveUp = Deadline.in(attempts.getBackoffBase());
-                }
-                if (giveUp.remainingMillis() == 0) {
+                if (claimed.leaseEnd().remainingMillis() <= deadlineMargin.toMillis()) {
                     return written.pending();
                 }
                 try {

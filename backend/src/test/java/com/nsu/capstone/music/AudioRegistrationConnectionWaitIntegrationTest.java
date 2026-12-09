@@ -171,9 +171,9 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
     }
 
     @Test
-    void 해제가_backoff_base_동안_계속_연결_대기로_실패하면_세지_않고_점유_만료에_맡긴다(CapturedOutput output) {
+    void 해제가_점유_끝_deadline_margin_전까지_계속_연결_대기로_실패하면_점유가_끝나기_전에_포기하고_만료에_맡긴다(CapturedOutput output) {
         ai.answer(201, READY);
-        attempts = spy(attemptsBackingOff(Duration.ofSeconds(2)));
+        attempts = spy(attemptsWith(Duration.ofSeconds(6), Duration.ofSeconds(10)));
         doAnswer(release -> {
                     List<Connection> held = takeAll();
                     try {
@@ -189,6 +189,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         run(exhaustedAtStart()).process(claimed);
 
         assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        assertThat(leaseHeld()).isTrue();
         verify(attempts, atLeast(2)).release(claimed);
         verify(attempts, never()).backOff(any(), any());
         assertThat(output.getAll().lines().filter(line -> line.contains("result=RELEASE_PENDING")))
@@ -304,9 +305,34 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
     }
 
     @Test
-    void BACKOFF_쓰기가_계속_연결_대기로_실패하면_세지_않은_것으로_남기고_점유_만료에_맡긴다(CapturedOutput output) {
+    void BACKOFF_쓰기가_backoff_base보다_길게_연결_대기로_실패해도_점유가_끝나기_전에_돌아오면_Retry_After를_지킨다() {
         ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
-        attempts = spy(attemptsBackingOff(Duration.ofSeconds(2)));
+        attempts = spy(attemptsWith(Duration.ofMinutes(10), Duration.ofSeconds(1)));
+        ClaimedRevision claimed = claim();
+        Deadline outage = Deadline.in(Duration.ofSeconds(3));
+        doAnswer(backOff -> {
+                    List<Connection> held = outage.remainingMillis() > 0 ? takeAll() : List.of();
+                    try {
+                        return backOff.callRealMethod();
+                    } finally {
+                        closeAll(held);
+                    }
+                })
+                .when(attempts)
+                .backOff(any(), any());
+
+        run(transactionManager).process(claimed);
+
+        assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
+        assertThat(secondsUntilNextAttempt()).isBetween(590.0, 600.0);
+        verify(attempts, atLeast(3)).backOff(any(), any());
+        verify(attempts, never()).release(any());
+    }
+
+    @Test
+    void BACKOFF_쓰기가_계속_연결_대기로_실패하면_점유가_끝나기_전에_포기하고_세지_않은_것으로_남긴다(CapturedOutput output) {
+        ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
+        attempts = spy(attemptsWith(Duration.ofSeconds(6), Duration.ofSeconds(10)));
         doAnswer(backOff -> {
                     List<Connection> held = takeAll();
                     try {
@@ -322,6 +348,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         run(transactionManager).process(claimed);
 
         assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        assertThat(leaseHeld()).isTrue();
         assertThat(output.getAll().lines().filter(line -> line.contains("result=RELEASE_PENDING")))
                 .singleElement()
                 .asString()
@@ -361,6 +388,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         assertThat(worker.isAlive()).isFalse();
         assertThat(escaped.get()).isNull();
         assertThat(attempt()).containsEntry("attempts", 0).containsEntry("lease_token", claimed.leaseToken());
+        assertThat(leaseHeld()).isTrue();
     }
 
     @Test
@@ -413,8 +441,17 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
     }
 
     private AudioRegistrationTable attemptsBackingOff(Duration base) {
+        return attemptsWith(Duration.ofMinutes(10), base);
+    }
+
+    private AudioRegistrationTable attemptsWith(Duration lease, Duration base) {
         return new AudioRegistrationTable(
-                jdbc, transactionManager, gate.eligibleSql(), 1, Duration.ofMinutes(10), base, Duration.ofHours(1));
+                jdbc, transactionManager, gate.eligibleSql(), 1, lease, base, Duration.ofHours(1));
+    }
+
+    private Boolean leaseHeld() {
+        return jdbcTemplate.queryForObject(
+                "SELECT lease_until > now() FROM music_audio_registrations WHERE music_id = ?", Boolean.class, musicId);
     }
 
     private AudioRegistrationRun run(PlatformTransactionManager transitionTransactions) {
@@ -432,7 +469,8 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
                 new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(3), false),
                 rejections,
                 alerts,
-                new ActiveNotifier(false, gate, client, attempts, alerts));
+                new ActiveNotifier(false, gate, client, attempts, alerts),
+                Duration.ofSeconds(3));
     }
 
     /** 전이 트랜잭션을 시작하는 순간에만 풀이 차 있다. */

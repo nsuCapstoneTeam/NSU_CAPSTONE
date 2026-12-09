@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
-import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -32,7 +30,6 @@ class AudioRegistrationTable {
 
     private final Duration lease;
 
-    @Getter(AccessLevel.PACKAGE)
     private final Duration backoffBase;
 
     private final Duration backoffMax;
@@ -328,7 +325,8 @@ class AudioRegistrationTable {
                 WHERE (music_audio_registrations.lease_until IS NULL
                         OR music_audio_registrations.lease_until < now())
                     AND music_audio_registrations.next_attempt_at <= now()
-                RETURNING ai_verdict, ai_verdict_reason, encode(generation_profile_sha256, 'hex') AS profile, attempts
+                RETURNING ai_verdict, ai_verdict_reason, encode(generation_profile_sha256, 'hex') AS profile, attempts,
+                    extract(epoch FROM lease_until - clock_timestamp()) AS lease_remaining_seconds
                 """)
                 .param("musicId", candidate.ref().musicId())
                 .param("audioRevision", candidate.ref().audioRevision())
@@ -352,7 +350,8 @@ class AudioRegistrationTable {
                 Optional.ofNullable(rs.getString("profile")).map(Sha256::new),
                 verdict,
                 rs.getInt("attempts"),
-                token);
+                token,
+                Deadline.in(Duration.ofMillis(Math.round(rs.getDouble("lease_remaining_seconds") * 1000))));
     }
 
     private static double seconds(Duration duration) {

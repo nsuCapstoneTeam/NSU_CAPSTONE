@@ -88,7 +88,8 @@ class AudioRegistrationConsentIntegrationTest extends EventIntegrationTestBase {
                 transitions,
                 rejections,
                 alerts,
-                new ActiveNotifier(false, gate, client, attempts, alerts));
+                new ActiveNotifier(false, gate, client, attempts, alerts),
+                Duration.ofSeconds(60));
     }
 
     /** 동의와 revision이 users를 참조하므로 다른 테스트 클래스의 사용자 정리가 막히지 않게 지운다. */
