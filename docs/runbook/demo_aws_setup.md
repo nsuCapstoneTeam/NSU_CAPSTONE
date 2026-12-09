@@ -155,7 +155,7 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
   && sudo install -m 644 ec2/nsu-demo-marker-watch.cron /etc/cron.d/nsu-demo-marker-watch \
-  && stage="$(sed -n "1s/^# 단계: //p" /opt/nsu-demo/nginx/access/current.conf 2>/dev/null)" \
+  && stage="$(sed -n "1s/^# 단계: //p" /opt/nsu-demo/nginx/access/current.conf 2>/dev/null || true)" \
   && sudo cp "/opt/nsu-demo/nginx/access/${stage:-team}.conf" /opt/nsu-demo/nginx/access/current.conf \
   && rm -rf /tmp/nsu-demo-upload'
 # CA가 아직 없으면 먼저 backend/deploy/ca/team-ca.sh init (아래 첫 항목)
