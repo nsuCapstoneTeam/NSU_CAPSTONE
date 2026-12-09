@@ -539,6 +539,60 @@ class VerifySummaryTest(VerifyFixture):
         self.assertEqual([], self.verify().warnings)
 
 
+class WeightsCommandTest(unittest.TestCase):
+    def entries(self, seconds):
+        return [line for line in shards.render_weights(seconds).splitlines() if line and not line.startswith("#")]
+
+    def test_only_classes_with_ten_or_more_raw_seconds_are_listed_and_ten_exactly_is_in(self):
+        entries = self.entries({"com.a.Nine": 9.99, "com.a.Ten": 10.0, "com.a.Big": 150.2})
+
+        self.assertEqual(["com.a.Big 150", "com.a.Ten 10"], entries)
+
+    def test_order_follows_raw_seconds_even_when_rounded_values_are_equal_then_names(self):
+        entries = self.entries({"com.a.B": 32.94, "com.a.A": 33.17, "com.a.D": 20.0, "com.a.C": 20.0})
+
+        self.assertEqual(["com.a.A 33", "com.a.B 33", "com.a.C 20", "com.a.D 20"], entries)
+
+    def test_seconds_are_rounded_half_up_to_integers(self):
+        entries = self.entries({"com.a.Up": 10.5, "com.a.Down": 10.49})
+
+        self.assertEqual(["com.a.Up 11", "com.a.Down 10"], entries)
+
+    def test_unlisted_classes_are_summarised_by_average_in_comments(self):
+        text = shards.render_weights({
+            "com.a.Slow": 50.0,
+            "com.a.OneIntegrationTest": 2.0, "com.a.TwoIntegrationTest": 3.0,
+            "com.a.UnitTest": 0.4, "com.a.OtherTest": 0.6, "com.a.ThirdTest": 0.5,
+        })
+        comments = [line for line in text.splitlines() if line.startswith("#")]
+
+        self.assertTrue(any("통합 테스트 2개" in line and "2.50초" in line for line in comments))
+        self.assertTrue(any("그 밖 3개" in line and "0.50초" in line for line in comments))
+        self.assertTrue(comments[0].startswith("# CI 테스트 묶음 가중치"))
+
+    def test_class_seconds_adds_nested_class_files_to_the_outer_class(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write_result(folder, "com.a.Outer", seconds=6.0)
+            write_result(folder, "com.a.Outer$Inner", seconds=4.5)
+            write_result(folder, "com.a.Other", seconds=1.0)
+
+            found = shards.class_seconds(folder)
+
+        self.assertEqual({"com.a.Outer": 10.5, "com.a.Other": 1.0}, found)
+
+    def test_weights_command_prints_the_file_and_fails_without_results(self):
+        with tempfile.TemporaryDirectory() as folder:
+            write_result(folder, "com.a.Slow", seconds=42.0)
+            code, out = run_cli("weights", "--results", folder)
+            self.assertEqual(0, code)
+            self.assertIn("com.a.Slow 42", out)
+
+        with tempfile.TemporaryDirectory() as empty:
+            code, out = run_cli("weights", "--results", empty)
+            self.assertEqual(1, code)
+            self.assertIn("::error::", out)
+
+
 class GitRepo:
     """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
 

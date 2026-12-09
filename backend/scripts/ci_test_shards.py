@@ -55,6 +55,7 @@ def detect_changes(event, head_sha, repo_dir):
         return True, "판정 중 오류가 나 전체를 돈다: %s" % error
 
 
+WEIGHT_TABLE_MIN_SECONDS = 10.0
 INTEGRATION_WEIGHT = 22
 OTHER_WEIGHT = 5
 
@@ -291,6 +292,35 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
     return VerifyReport(problems, warnings, "\n".join(lines))
 
 
+def class_seconds(results_dir):
+    """결과 XML 폴더에서 바깥 클래스별 시간 합(중첩 클래스 시간 포함)을 구한다."""
+    totals = {}
+    folder = Path(results_dir)
+    for path in sorted(folder.glob("TEST-*.xml")) if folder.is_dir() else []:
+        name = outer_class(path.name[len("TEST-"):-len(".xml")])
+        totals[name] = totals.get(name, 0.0) + float(ET.parse(str(path)).getroot().get("time", 0))
+    return totals
+
+
+def render_weights(seconds):
+    """가중치 파일 내용을 만든다. 반올림 전 10초 이상인 클래스만, 반올림 전 초의 큰 순서로 쓴다."""
+    listed = sorted((name for name, value in seconds.items() if value >= WEIGHT_TABLE_MIN_SECONDS),
+                    key=lambda name: (-seconds[name], name))
+    lines = [
+        "# CI 테스트 묶음 가중치: <클래스 전체 이름> <초(반올림한 정수)>. 반올림 전 10초 이상 걸린 바깥 클래스만 둔다.",
+        "# 출처: (결과를 낸 실행 번호와 커밋을 여기에 적는다). 중첩 클래스 시간은 바깥 클래스에 더했다.",
+        "# 다시 만들기: python3 backend/scripts/ci_test_shards.py weights --results <결과 XML 폴더>",
+        "# 표에 없는 클래스는 이름 기본값(IntegrationTest로 끝나면 2.2초, 그 밖 0.5초)을 쓴다.",
+    ]
+    lines += ["%s %d" % (name, int(seconds[name] + 0.5)) for name in listed]
+    unlisted = [name for name in seconds if seconds[name] < WEIGHT_TABLE_MIN_SECONDS]
+    for label, group, default in (("통합 테스트", [n for n in unlisted if n.rsplit(".", 1)[-1].endswith("IntegrationTest")], INTEGRATION_WEIGHT),
+                                  ("그 밖", [n for n in unlisted if not n.rsplit(".", 1)[-1].endswith("IntegrationTest")], OTHER_WEIGHT)):
+        average = "%.2f초" % (sum(seconds[n] for n in group) / len(group)) if group else "-"
+        lines.append("# 표에 넣지 않은 %s %d개 평균 %s(이름 기본값 %.1f초)" % (label, len(group), average, default / 10.0))
+    return "\n".join(lines) + "\n"
+
+
 def append_step_summary(text):
     """GITHUB_STEP_SUMMARY가 있으면 거기에도 덧붙인다."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -337,6 +367,15 @@ def run_verify(args):
     for problem in report.problems:
         print("::error::%s" % problem)
     return 1 if report.problems else 0
+
+
+def run_weights(args):
+    seconds = class_seconds(args.results)
+    if not seconds:
+        print("::error::결과 XML(TEST-*.xml)이 없다: %s" % args.results)
+        return 1
+    print(render_weights(seconds), end="")
+    return 0
 
 
 def run_includes(args):
@@ -389,6 +428,10 @@ def build_parser():
     verify.add_argument("--assigned", default=str(BACKEND_DIR / "build/ci-shard/assigned.txt"))
     verify.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
     verify.set_defaults(handler=run_verify)
+
+    weights = commands.add_parser("weights", help="결과 XML로 가중치 파일 내용 만들기")
+    weights.add_argument("--results", required=True)
+    weights.set_defaults(handler=run_weights)
     return parser
 
 
