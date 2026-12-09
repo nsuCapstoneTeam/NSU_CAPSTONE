@@ -27,8 +27,10 @@ current_stage() {
 }
 
 install_file() {
-  cp "$1" "$ACCESS_DIR/current.conf.new"
-  mv -f "$ACCESS_DIR/current.conf.new" "$ACCESS_DIR/current.conf"
+  # 명령이 겹쳐도 임시 파일을 공유하지 않는다
+  local tmp="$ACCESS_DIR/current.conf.new.$$"
+  cp "$1" "$tmp"
+  mv -f "$tmp" "$ACCESS_DIR/current.conf"
 }
 
 stage="${1:-}"

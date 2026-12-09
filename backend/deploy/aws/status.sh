@@ -29,8 +29,14 @@ aws rds describe-db-snapshots --snapshot-type manual --output table \
 section "ElastiCache"
 aws elasticache describe-replication-groups --output table \
   --query "ReplicationGroups[?starts_with(ReplicationGroupId, '$PROJECT')].{id:ReplicationGroupId,state:Status,node:CacheNodeType,tls:TransitEncryptionEnabled,auth:AuthTokenEnabled,snapshots:SnapshotRetentionLimit}"
-echo "백업(비어 있어야 D1): $(aws elasticache describe-snapshots --replication-group-id "$PROJECT-cache" \
-  --query 'Snapshots[].SnapshotName' --output text 2>/dev/null || echo 없음)"
+# 조회 실패(권한·통신)를 "없음"으로 보이게 하지 않는다. 그룹이 아직 없을 때만 없음으로 본다
+rc=0
+cache_snaps="$(aws elasticache describe-snapshots --replication-group-id "$PROJECT-cache" \
+  --query 'Snapshots[].SnapshotName' --output text 2>&1)" || rc=$?
+if (( rc != 0 )); then
+  if [[ "$cache_snaps" == *ReplicationGroupNotFound* ]]; then cache_snaps=""; else echo "$cache_snaps" >&2; exit "$rc"; fi
+fi
+echo "백업(비어 있어야 D1): ${cache_snaps:-없음}"
 
 section "Parameter Store (이름과 종류만)"
 for prefix in "/$PROJECT" "/$PROJECT-admin"; do

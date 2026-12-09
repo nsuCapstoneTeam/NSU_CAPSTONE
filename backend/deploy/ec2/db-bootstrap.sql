@@ -13,10 +13,12 @@
 \getenv app_user NSU_APP_USER
 \getenv app_password NSU_APP_PASSWORD
 
-SELECT (:'app_user' ~ '^[a-z_][a-z0-9_]*$' AND :'app_user' <> 'nsu_admin') AS app_user_ok \gset
+-- rdsadmin·pg_* 같은 서버 예약 역할이면 기존 역할의 비밀번호를 바꾸려 들 수 있어 거부한다
+SELECT (:'app_user' ~ '^[a-z_][a-z0-9_]*$' AND :'app_user' <> 'nsu_admin'
+        AND :'app_user' !~ '^(pg_|rds)' AND :'app_user' <> 'postgres') AS app_user_ok \gset
 \if :app_user_ok
 \else
-  DO $$ BEGIN RAISE EXCEPTION 'POSTGRES_USER가 없거나 올바르지 않습니다(영문 소문자·숫자·_)'; END $$;
+  DO $$ BEGIN RAISE EXCEPTION 'POSTGRES_USER가 없거나 올바르지 않습니다(영문 소문자·숫자·_, nsu_admin·postgres·rds*·pg_* 불가)'; END $$;
 \endif
 SELECT (length(:'app_password') >= 32) AS app_password_ok \gset
 \if :app_password_ok

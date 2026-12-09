@@ -76,6 +76,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
   if [[ "${args[$i]}" == -f ]]; then
     f="${args[$((i + 1))]:-}"
     [[ -r "$f" ]] || die "SQL 파일을 읽을 수 없습니다: $f"
+    # 컨테이너 마운트 대상은 절대 경로여야 한다. psql에도 같은 절대 경로를 넘긴다
+    f="$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"
+    args[$((i + 1))]="$f"
     mounts+=(-v "$f:$f:ro")
   fi
 done
@@ -83,6 +86,7 @@ if [[ -r "$RDS_CA" ]]; then
   tls=(-e PGSSLMODE=verify-full -e PGSSLROOTCERT=/rds-ca.pem)
   mounts+=(-v "$RDS_CA:/rds-ca.pem:ro")
 fi
+set -- ${args[@]+"${args[@]}"} # -f 경로를 절대 경로로 바꾼 인수를 psql에 넘긴다
 net=()
 [[ -z "${NSU_DOCKER_NET:-}" ]] || net=(--network "$NSU_DOCKER_NET")
 tty=(-i)

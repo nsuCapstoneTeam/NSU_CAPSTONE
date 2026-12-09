@@ -47,8 +47,13 @@ if [[ -z "$IGW_ID" ]]; then
   IGW_ID="$(aws ec2 create-internet-gateway \
     --tag-specifications "$(tag_spec internet-gateway "$PROJECT-igw")" \
     --query InternetGateway.InternetGatewayId --output text)"
-  aws ec2 attach-internet-gateway --internet-gateway-id "$IGW_ID" --vpc-id "$VPC_ID"
   log "인터넷 게이트웨이 만듦: $IGW_ID"
+fi
+# 만든 뒤 연결이 실패했다면 다시 실행할 때 이어서 연결한다
+if [[ -z "$(nz "$(aws ec2 describe-internet-gateways --internet-gateway-ids "$IGW_ID" \
+    --query "InternetGateways[0].Attachments[?VpcId=='$VPC_ID'].VpcId | [0]" --output text)")" ]]; then
+  aws ec2 attach-internet-gateway --internet-gateway-id "$IGW_ID" --vpc-id "$VPC_ID"
+  log "인터넷 게이트웨이를 VPC에 연결함: $IGW_ID"
 fi
 
 RT_ID="$(ec2_find describe-route-tables 'RouteTables[0].RouteTableId' "$PROJECT-public-rt")"
@@ -56,10 +61,19 @@ if [[ -z "$RT_ID" ]]; then
   RT_ID="$(aws ec2 create-route-table --vpc-id "$VPC_ID" \
     --tag-specifications "$(tag_spec route-table "$PROJECT-public-rt")" \
     --query RouteTable.RouteTableId --output text)"
+  log "공개 경로표 만듦: $RT_ID"
+fi
+# 경로와 서브넷 연결은 경로표가 이미 있어도 빠진 것만 채운다(만든 뒤 중간에 실패한 경우)
+if [[ -z "$(nz "$(aws ec2 describe-route-tables --route-table-ids "$RT_ID" \
+    --query "RouteTables[0].Routes[?DestinationCidrBlock=='0.0.0.0/0'].GatewayId | [0]" --output text)")" ]]; then
   aws ec2 create-route --route-table-id "$RT_ID" --destination-cidr-block 0.0.0.0/0 \
     --gateway-id "$IGW_ID" >/dev/null
+  log "기본 경로 추가: $RT_ID"
+fi
+if [[ -z "$(nz "$(aws ec2 describe-route-tables --route-table-ids "$RT_ID" \
+    --query "RouteTables[0].Associations[?SubnetId=='$PUBLIC_ID'].SubnetId | [0]" --output text)")" ]]; then
   aws ec2 associate-route-table --route-table-id "$RT_ID" --subnet-id "$PUBLIC_ID" >/dev/null
-  log "공개 경로표 만듦: $RT_ID"
+  log "공개 서브넷 연결: $RT_ID"
 fi
 aws ec2 modify-subnet-attribute --subnet-id "$PUBLIC_ID" --no-map-public-ip-on-launch
 

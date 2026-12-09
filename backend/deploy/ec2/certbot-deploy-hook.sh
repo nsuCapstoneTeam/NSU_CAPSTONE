@@ -18,7 +18,9 @@ install -m 600 "$SRC/privkey.pem" "$DST/privkey.pem.new"
 mv -f "$DST/fullchain.pem.new" "$DST/fullchain.pem"
 mv -f "$DST/privkey.pem.new" "$DST/privkey.pem"
 
-if docker compose -f "$COMPOSE" ps --status running --services 2>/dev/null | grep -qx nginx; then
+# 조회 실패(예: 환경 파일에 필수 값 없음)를 "nginx 없음"으로 보고 넘기지 않고 훅을 실패시킨다
+running="$(docker compose -f "$COMPOSE" ps --status running --services)"
+if grep -qx nginx <<< "$running"; then
   docker compose -f "$COMPOSE" exec -T nginx nginx -t
   docker compose -f "$COMPOSE" exec -T nginx nginx -s reload
 fi

@@ -64,8 +64,13 @@ fi
 if ! aws iam get-instance-profile --instance-profile-name "$ROLE" >/dev/null 2>&1; then
   aws iam create-instance-profile --instance-profile-name "$ROLE" \
     --tags "Key=Project,Value=$PROJECT" >/dev/null
-  aws iam add-role-to-instance-profile --instance-profile-name "$ROLE" --role-name "$ROLE"
   log "인스턴스 프로필 만듦: $ROLE"
+fi
+# 프로필만 만들고 역할 연결이 실패한 경우를 위해 연결은 따로 확인한다
+if [[ -z "$(nz "$(aws iam get-instance-profile --instance-profile-name "$ROLE" \
+    --query "InstanceProfile.Roles[?RoleName=='$ROLE'].RoleName | [0]" --output text)")" ]]; then
+  aws iam add-role-to-instance-profile --instance-profile-name "$ROLE" --role-name "$ROLE"
+  log "인스턴스 프로필에 역할 연결: $ROLE"
 fi
 
 ARN_PARAM="arn:aws:ssm:$AWS_REGION:$ACCOUNT_ID:parameter/$PROJECT"

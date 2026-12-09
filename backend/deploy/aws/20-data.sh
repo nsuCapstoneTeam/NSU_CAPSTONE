@@ -23,9 +23,22 @@ PG_BACKUP_DAYS="${NSU_PG_BACKUP_DAYS:-1}"
 DB_ID="$PROJECT-db"
 CACHE_ID="$PROJECT-cache"
 
+# 이미 있는 RDS도 준비될 때까지 기다린 뒤 접속 주소를 Parameter에 채운다(만든 뒤 저장 전에 멈춘 경우)
+publish_db() {
+  aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
+  local host
+  host="$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" \
+    --query 'DBInstances[0].Endpoint.Address' --output text)"
+  ssm_put_plain /nsu-demo/POSTGRES_HOST "$host"
+  ssm_put_plain /nsu-demo/POSTGRES_PORT 5432
+  ssm_put_plain /nsu-demo/POSTGRES_DB capstone_db
+  log "RDS 준비됨: $host"
+}
+
 create_db() {
   if aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then
     log "RDS 있음: $DB_ID"
+    publish_db
     return 0
   fi
   local family
@@ -81,20 +94,24 @@ create_db() {
     --copy-tags-to-snapshot \
     --tags $(tags_kv "$DB_ID") >/dev/null
   log "RDS 만드는 중(10분 안팎). 기다립니다"
-  aws rds wait db-instance-available --db-instance-identifier "$DB_ID"
+  publish_db
+}
 
+publish_cache() {
+  aws elasticache wait replication-group-available --replication-group-id "$CACHE_ID"
   local host
-  host="$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" \
-    --query 'DBInstances[0].Endpoint.Address' --output text)"
-  ssm_put_plain /nsu-demo/POSTGRES_HOST "$host"
-  ssm_put_plain /nsu-demo/POSTGRES_PORT 5432
-  ssm_put_plain /nsu-demo/POSTGRES_DB capstone_db
-  log "RDS 준비됨: $host"
+  host="$(aws elasticache describe-replication-groups --replication-group-id "$CACHE_ID" \
+    --query 'ReplicationGroups[0].NodeGroups[0].PrimaryEndpoint.Address' --output text)"
+  ssm_put_plain /nsu-demo/REDIS_HOST "$host"
+  ssm_put_plain /nsu-demo/REDIS_PORT 6379
+  ssm_put_plain /nsu-demo/SPRING_DATA_REDIS_SSL_ENABLED true
+  log "ElastiCache 준비됨: $host"
 }
 
 create_cache() {
   if aws elasticache describe-replication-groups --replication-group-id "$CACHE_ID" >/dev/null 2>&1; then
     log "ElastiCache 있음: $CACHE_ID"
+    publish_cache
     return 0
   fi
   local version family
@@ -147,15 +164,7 @@ create_cache() {
     --no-auto-minor-version-upgrade \
     --tags $(tags_kv "$CACHE_ID") >/dev/null
   log "ElastiCache 만드는 중(10분 안팎). 기다립니다"
-  aws elasticache wait replication-group-available --replication-group-id "$CACHE_ID"
-
-  local host
-  host="$(aws elasticache describe-replication-groups --replication-group-id "$CACHE_ID" \
-    --query 'ReplicationGroups[0].NodeGroups[0].PrimaryEndpoint.Address' --output text)"
-  ssm_put_plain /nsu-demo/REDIS_HOST "$host"
-  ssm_put_plain /nsu-demo/REDIS_PORT 6379
-  ssm_put_plain /nsu-demo/SPRING_DATA_REDIS_SSL_ENABLED true
-  log "ElastiCache 준비됨: $host"
+  publish_cache
 }
 
 case "${1:-}" in

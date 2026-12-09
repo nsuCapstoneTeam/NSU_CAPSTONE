@@ -148,8 +148,9 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
   && sudo install -m 644 ec2/nsu-demo-marker-watch.cron /etc/cron.d/nsu-demo-marker-watch \
-  && sudo cp nginx/access/team.conf /opt/nsu-demo/nginx/access/current.conf \
+  && { sudo test -e /opt/nsu-demo/nginx/access/current.conf || sudo cp nginx/access/team.conf /opt/nsu-demo/nginx/access/current.conf; } \
   && rm -rf /tmp/nsu-demo-upload'
+# CA가 아직 없으면 먼저 backend/deploy/ca/team-ca.sh init (아래 첫 항목)
 scp ~/.nsu-demo-ca/ca.crt ~/.nsu-demo-ca/crl.pem $H:/tmp/ && ssh $H 'sudo install -m 644 /tmp/ca.crt /tmp/crl.pem /opt/nsu-demo/nginx/client-ca/ && rm /tmp/ca.crt /tmp/crl.pem'
 ```
 
@@ -252,7 +253,9 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 ### 7-5. 백업 복구(AC4, 한 번만)
 
-1. `aws rds create-db-snapshot --db-instance-identifier nsu-demo-db --db-snapshot-identifier nsu-demo-restore-test`
+먼저 `export AWS_PROFILE=nsu-demo AWS_REGION=ap-northeast-2`로 이전 단계와 같은 프로필·서울 리전을 쓴다(없으면 기본 프로필이나 다른 계정에서 실행될 수 있다).
+
+1. `aws rds create-db-snapshot --db-instance-identifier nsu-demo-db --db-snapshot-identifier nsu-demo-restore-test` 뒤 `aws rds wait db-snapshot-available --db-snapshot-identifier nsu-demo-restore-test`(스냅샷이 `available`이 되기 전에는 복원할 수 없다)
 2. `aws rds restore-db-instance-from-db-snapshot --db-instance-identifier nsu-demo-db-restore --db-snapshot-identifier nsu-demo-restore-test --db-instance-class db.t4g.micro --db-subnet-group-name nsu-demo-db-subnets --vpc-security-group-ids <db 보안 그룹> --no-publicly-accessible --tags Key=Project,Value=nsu-demo`
 3. `available`이 되면 서버에서 복원본 주소로 `psql`을 붙여 표 수를 원본과 비교한다(환경 파일의 `POSTGRES_HOST`를 잠깐 바꾼 사본으로 `NSU_ENV_FILE`을 주어 `psql.sh`를 돌린다).
 4. 바로 지운다: `aws rds delete-db-instance --db-instance-identifier nsu-demo-db-restore --skip-final-snapshot --delete-automated-backups`, `aws rds delete-db-snapshot --db-snapshot-identifier nsu-demo-restore-test`.
@@ -269,6 +272,7 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 | 크레딧을 아낄 때 | `backend/deploy/aws/teardown.sh compute` | 네트워크, S3, Parameter Store, IAM, 로그 그룹 |
 | 환경 종료(초기화 runbook 1~6단계 뒤) | `backend/deploy/aws/teardown.sh all` | Route 53 호스팅 영역·도메인, Identity Center 사용자, Budgets(콘솔에서) |
 
+- `compute`는 DB를 지우고 S3는 남기므로 업로드 파일이 DB 기록 없이 남는다. 시연 데이터를 다시 쓰지 않을 때는 먼저 [초기화 runbook](./demo_reset.md)의 3단계(S3 객체)와 3-1단계(AI 서버 데이터)를 한다.
 - `all`은 S3 버킷이 비어 있지 않으면 멈춘다. 객체 삭제는 [초기화 runbook](./demo_reset.md) 3단계가 확인과 함께 한다.
 - 두 명령 모두 지울 목록을 보여 주고 `nsu-demo compute` 또는 `nsu-demo all`을 입력받는다.
 - 끝나면 태그 편집기에서 `Project=nsu-demo`를 찾고, 다음 날 Cost Explorer에서 그날 비용을 본다(ADR 02 종료 순서 4번).

@@ -65,7 +65,11 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
 python3 "$TMP/hook.py" "$HOOK_PORT" "$TMP/hook.out" &
 hook_pid=$!
-sleep 0.5
+# 수신기가 포트를 열 때까지 기다린다(고정 대기는 부하가 있으면 모자란다)
+for _ in $(seq 1 50); do
+  (exec 3<>"/dev/tcp/127.0.0.1/$HOOK_PORT") 2>/dev/null && break
+  sleep 0.1
+done
 
 write_env() { # 비밀번호
   cat > "$TMP/backend.env" <<EOF
@@ -124,6 +128,19 @@ vk SET ops:restart-marker 1 >/dev/null
 run_watch >/dev/null
 check "알림 상태 지움" no "$([[ -e "$TMP/state/marker-watch.tripped" ]] && echo yes || echo no)"
 
+echo "== webhook 주소가 아직 없음(알림을 못 보냈으면 보낸 것으로 기록하지 않는다)"
+docker start "$BE" >/dev/null
+vk DEL ops:restart-marker >/dev/null
+grep -v '^VERIFICATION_SLACK_WEBHOOK_URL=' "$TMP/backend.env" > "$TMP/backend.env.nohook"
+cp "$TMP/backend.env.nohook" "$TMP/backend.env"
+run_watch >/dev/null
+check "backend는 멈춤" false "$(backend_running)"
+check "알림 상태를 만들지 않음" no "$([[ -e "$TMP/state/marker-watch.tripped" ]] && echo yes || echo no)"
+write_env "$PASS"
+docker start "$BE" >/dev/null
+run_watch >/dev/null
+check "주소를 넣은 뒤 알림이 감" 2 "$(alerts)"
+
 echo "== 비밀번호가 틀림(오류 응답)"
 docker start "$BE" >/dev/null
 vk DEL ops:restart-marker >/dev/null
@@ -136,7 +153,7 @@ echo "== Redis 연결 안 됨"
 docker stop -t 1 "$VK" >/dev/null
 run_watch >/dev/null
 check "backend 그대로" true "$(backend_running)"
-check "알림 추가 없음" 1 "$(alerts)"
+check "알림 추가 없음" 2 "$(alerts)"
 
 echo
 if (( fails > 0 )); then echo "실패 ${fails}건"; exit 1; fi

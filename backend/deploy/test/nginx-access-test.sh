@@ -13,6 +13,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CURL="${CURL:-curl}"
+# 응답이 없을 때 무한정 기다리지 않고, 환경의 프록시 설정(https_proxy 등)을 타지 않는다
+CURL_OPTS=(--max-time 15 --noproxy '*')
 OPENSSL="${OPENSSL:-openssl}"
 NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.30.8-alpine}"
 DOMAIN=demo.test
@@ -78,24 +80,31 @@ docker run -d --name "$NAME" \
 
 P80="$(docker port "$NAME" 80/tcp | head -1 | sed 's/.*://')"
 P443="$(docker port "$NAME" 443/tcp | head -1 | sed 's/.*://')"
-for _ in $(seq 1 30); do
-  docker exec "$NAME" nginx -t >/dev/null 2>&1 && break
+# 설정 검사가 아니라 실제 HTTPS 응답(team 단계, 인증서 없음 = 403)이 올 때까지 기다린다
+ready=0
+for _ in $(seq 1 60); do
+  if [[ "$("$CURL" "${CURL_OPTS[@]}" -s -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:$P443:127.0.0.1" \
+      --cacert "$TMP/tls/fullchain.pem" "https://$DOMAIN:$P443/" || true)" == 403 ]]; then ready=1; break; fi
   sleep 0.5
 done
-sleep 1
+if (( ready == 0 )); then
+  echo "  실패  nginx가 30초 안에 HTTPS 요청에 응답하지 않았습니다" >&2
+  docker logs "$NAME" 2>&1 | tail -20 >&2
+  exit 1
+fi
 
 alice=(--cert "$NSU_CA_DIR/issued/alice/client.crt" --key "$NSU_CA_DIR/issued/alice/client.key")
 bob=(--cert "$NSU_CA_DIR/issued/bob/client.crt" --key "$NSU_CA_DIR/issued/bob/client.key")
 
 code() { # 경로, curl 추가 인수...
   local path="$1"; shift
-  "$CURL" -s -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:$P443:127.0.0.1" \
+  "$CURL" "${CURL_OPTS[@]}" -s -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:$P443:127.0.0.1" \
     --cacert "$TMP/tls/fullchain.pem" "$@" "https://$DOMAIN:$P443$path" || true
 }
 
 header() { # 경로, 헤더 이름, curl 추가 인수...
   local path="$1" name="$2"; shift 2
-  "$CURL" -s -o /dev/null -D - --resolve "$DOMAIN:$P443:127.0.0.1" \
+  "$CURL" "${CURL_OPTS[@]}" -s -o /dev/null -D - --resolve "$DOMAIN:$P443:127.0.0.1" \
     --cacert "$TMP/tls/fullchain.pem" "$@" "https://$DOMAIN:$P443$path" \
     | tr -d '\r' | awk -v n="$(echo "$name" | tr '[:upper:]' '[:lower:]')" \
       'BEGIN{FS=": "} tolower($1)==n {print $2}'
@@ -108,8 +117,8 @@ stage() {
 }
 
 echo "== 공통"
-check "80번은 HTTPS로 넘긴다" 301 "$("$CURL" -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$P80/a?b=1")"
-check "넘기는 주소" "https://$DOMAIN/a?b=1" "$("$CURL" -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$P80/a?b=1")"
+check "80번은 HTTPS로 넘긴다" 301 "$("$CURL" "${CURL_OPTS[@]}" -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$P80/a?b=1")"
+check "넘기는 주소" "https://$DOMAIN/a?b=1" "$("$CURL" "${CURL_OPTS[@]}" -s -o /dev/null -w '%{redirect_url}' "http://127.0.0.1:$P80/a?b=1")"
 check "HSTS(인증서 있음)" "max-age=31536000" "$(header / Strict-Transport-Security "${alice[@]}")"
 check "HSTS(403에도)" "max-age=31536000" "$(header / Strict-Transport-Security)"
 check "서버 버전 숨김" "nginx" "$(header / Server)"
@@ -134,10 +143,11 @@ stage closed
 check "인증서 없음 /" 403 "$(code /)"
 check "인증서 없음 /privacy" 200 "$(code /privacy)"
 check "인증서 없음 /privacy?x=1" 200 "$(code '/privacy?x=1')"
+check "인증서 없음 /PRIVACY(대소문자 다름)는 막음" 403 "$(code /PRIVACY)"
 check "인증서 없음 /privacy/" 403 "$(code /privacy/)"
 check "인증서 없음 /a%20/privacy" 403 "$(code /a%20/privacy)"
 check "인증서 없음 /privacy.html" 403 "$(code /privacy.html)"
-check "/privacy 본문이 안내 페이지" 1 "$("$CURL" -s --resolve "$DOMAIN:$P443:127.0.0.1" --cacert "$TMP/tls/fullchain.pem" "https://$DOMAIN:$P443/privacy" | grep -c '개인정보 처리방침 안내')"
+check "/privacy 본문이 안내 페이지" 1 "$("$CURL" "${CURL_OPTS[@]}" -s --resolve "$DOMAIN:$P443:127.0.0.1" --cacert "$TMP/tls/fullchain.pem" "https://$DOMAIN:$P443/privacy" | grep -c '개인정보 처리방침 안내')"
 check "유효한 인증서 /" 200 "$(code / "${alice[@]}")"
 
 echo "== 팀 전용으로 되돌리기"
@@ -147,12 +157,13 @@ check "유효한 인증서 /" 200 "$(code / "${alice[@]}")"
 
 echo "== 잘못된 단계 파일은 되돌린다"
 printf '# 단계: broken\nthis is not nginx;\n' > "$TMP/access/broken.conf"
-if NSU_ACCESS_DIR="$TMP/access" NSU_NGINX_EXEC="docker exec $NAME" \
-    "$HERE/nginx/set-access-stage.sh" broken >/dev/null 2>&1; then
-  check "알 수 없는 단계 이름 거절" 거절 수락
-else
-  check "알 수 없는 단계 이름 거절" 거절 거절
-fi
+# 문법이 올바른 설정 파일이 있어도 등록되지 않은 이름이면 종료 코드 2로 거절한다
+cp "$TMP/access/team.conf" "$TMP/access/unknown.conf"
+unknown_code=0
+NSU_ACCESS_DIR="$TMP/access" NSU_NGINX_EXEC="docker exec $NAME" \
+  "$HERE/nginx/set-access-stage.sh" unknown >/dev/null 2>&1 || unknown_code=$?
+check "알 수 없는 단계 이름 거절(종료 코드)" 2 "$unknown_code"
+cp "$TMP/access/current.conf" "$TMP/current.before"
 cp "$TMP/access/broken.conf" "$TMP/access/public.conf"
 if NSU_ACCESS_DIR="$TMP/access" NSU_NGINX_EXEC="docker exec $NAME" \
     "$HERE/nginx/set-access-stage.sh" public >/dev/null 2>&1; then
@@ -161,6 +172,7 @@ else
   check "nginx -t 실패 때 멈춤" 실패 실패
 fi
 check "되돌린 뒤 단계" "# 단계: team" "$(head -1 "$TMP/access/current.conf")"
+check "되돌린 뒤 설정 전체가 같음" 같음 "$(cmp -s "$TMP/current.before" "$TMP/access/current.conf" && echo 같음 || echo 다름)"
 check "되돌린 뒤 인증서 없음 /" 403 "$(code /)"
 
 echo

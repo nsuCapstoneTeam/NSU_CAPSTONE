@@ -18,7 +18,7 @@ SG="$(sg_id ec2)"
 
 rules_of() { # 운영자 이름 → 그 설명을 단 22번 규칙의 CIDR 목록
   aws ec2 describe-security-groups --group-ids "$SG" --output text \
-    --query "SecurityGroups[0].IpPermissions[?FromPort==\`22\`].IpRanges[?Description=='ssh-$1'].CidrIp[]"
+    --query "SecurityGroups[0].IpPermissions[?FromPort==\`22\`].IpRanges[] | [?Description=='ssh-$1'].CidrIp"
 }
 
 case "$action" in
@@ -32,7 +32,8 @@ case "$action" in
     ;;
   remove)
     [[ -n "$who" ]] || die "운영자 이름을 주세요"
-    for cidr in $(rules_of "$who"); do
+    cidrs="$(rules_of "$who")" # 조회 실패는 여기서 멈춘다(for 안의 명령 치환은 실패를 삼킨다)
+    for cidr in $cidrs; do
       aws ec2 revoke-security-group-ingress --group-id "$SG" --ip-permissions \
         "IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=$cidr}]" >/dev/null
       log "22번 닫음: $cidr ($who)"

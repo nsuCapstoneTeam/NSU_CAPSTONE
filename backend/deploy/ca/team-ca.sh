@@ -110,10 +110,11 @@ ca_enddate() {
 }
 
 # 오늘부터 CA가 끝나는 날까지 남은 일수 (CRL 다음 갱신 시각)
+# 올림한다: 내림하면 CRL이 클라이언트 인증서보다 최대 하루 먼저 끝나 그 사이 팀 접속이 막힌다
 days_until_ca_end() {
-  local days=$(( ($(ca_end_epoch) - $(date -u +%s)) / 86400 ))
-  (( days >= 1 )) || die "CA가 하루 안에 끝납니다. CA를 새로 만드세요"
-  echo "$days"
+  local secs=$(( $(ca_end_epoch) - $(date -u +%s) ))
+  (( secs >= 86400 )) || die "CA가 하루 안에 끝납니다. CA를 새로 만드세요"
+  echo $(( (secs + 86399) / 86400 ))
 }
 
 cmd_init() {
