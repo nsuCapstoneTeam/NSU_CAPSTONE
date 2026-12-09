@@ -56,9 +56,9 @@ quiet "$HERE/ca/team-ca.sh" issue bob
 quiet "$HERE/ca/team-ca.sh" revoke bob
 
 mkdir -p "$TMP/tls" "$TMP/client-ca" "$TMP/access"
-"$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+quiet "$OPENSSL" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN" \
-  -keyout "$TMP/tls/privkey.pem" -out "$TMP/tls/fullchain.pem" 2>/dev/null
+  -keyout "$TMP/tls/privkey.pem" -out "$TMP/tls/fullchain.pem"
 cp "$NSU_CA_DIR/ca.crt" "$NSU_CA_DIR/crl.pem" "$TMP/client-ca/"
 cp "$HERE"/nginx/access/*.conf "$TMP/access/"
 cp "$TMP/access/team.conf" "$TMP/access/current.conf"
