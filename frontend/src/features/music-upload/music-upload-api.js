@@ -2,6 +2,7 @@
 // 화면은 이 파일의 함수만 부릅니다. 실패하면 MusicUploadApiError를 던지고, code로 어떤 실패인지 구분합니다.
 // 서버 모드는 POST /api/v1/me/music (multipart/form-data). 체험 모드는 서버에 보내지 않고 올린 것처럼 응답만 만듭니다.
 import { errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
+import { saveDemoSong } from './demo-music-store.js';
 import { toFormData } from './music-upload-rules.js';
 
 export const MUSIC_PATH = '/api/v1/me/music';
@@ -113,13 +114,19 @@ function createDemoApi({ sleep, now, newId }) {
     mode: 'demo',
     async upload(form) {
       await sleep(600);
-      return toSong({
+      // 저작권 등록 정보 화면(NSU-199)도 이 곡을 찾을 수 있게 체험판 내 곡에 넣는다
+      const song = saveDemoSong({
         musicId: newId(),
         title: form.title.trim(),
+        isCover: false,
+        isOwnComposition: true,
+        hasThirdPartyRights: form.hasThirdPartyRights === true,
+        isCollectivelyManaged: false,
         rights: { basis: 'DECLARED', isRegistrationMatched: false, registrySource: null, isSuspended: false },
         audioStatus: 'PROCESSING',
         createdAt: now().toISOString(),
       });
+      return toSong(song);
     },
   };
 }

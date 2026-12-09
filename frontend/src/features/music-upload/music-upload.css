@@ -247,6 +247,12 @@
   gap: 4px 12px;
   font-size: 14px;
 }
+.mu-song-link {
+  flex-basis: 100%;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
 .mu-tags {
   display: flex;
   flex-wrap: wrap;

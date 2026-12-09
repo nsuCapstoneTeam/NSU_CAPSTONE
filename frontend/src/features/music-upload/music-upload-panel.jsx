@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
+import { musicCopyrightPath } from '../../routes.js';
 import {
   EMPTY_FORM,
   EMPTY_RIGHTS,
@@ -18,6 +19,14 @@ import './music-upload.css';
 // 마이페이지 '작업물' 메뉴의 곡 올리기 칸 (NSU-200, 계약 docs/api/04_music.md §2)
 // 곡 파일과 제목을 받고, 권리 질문 네 개·이용허락서·동의는 권리 확인 모달(rights-dialog.jsx)에서 한 번에 받는다.
 // 상태와 요청은 use-music-upload.js, 입력 규칙과 문구는 music-upload-rules.js에 있다.
+
+// 앱 안의 다른 주소로 이동: 주소를 바꾸고 app.jsx의 뒤로 가기 처리(popstate)가 그 화면을 보이게 한다
+function openInApp(event, path) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.history.pushState({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
 // api, identity: 테스트에서 바꿔 끼운다 (화면에서는 넘기지 않음)
 export default function MusicUploadPanel({ isDemo, active, api, identity }) {
   const upload = useMusicUpload({ isDemo, active, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
@@ -302,6 +311,14 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
                     </span>
                   ))}
                 </span>
+                {/* 저작권 등록 정보 내기 (NSU-199): 주소로 여는 화면이라 링크로 둔다(새 탭으로도 열림) */}
+                <a
+                  className="mu-song-link"
+                  href={musicCopyrightPath(song.musicId)}
+                  onClick={(event) => openInApp(event, musicCopyrightPath(song.musicId))}
+                >
+                  저작권 등록 정보 내기
+                </a>
               </li>
             ))}
           </ul>
