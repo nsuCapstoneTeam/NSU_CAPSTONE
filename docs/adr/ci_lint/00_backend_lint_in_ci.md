@@ -10,7 +10,7 @@
 
 PR마다 GitHub Actions에서 backend Java 코드에 Spotless 검사를, frontend 코드에 ESLint 검사를 돌리고, 실패하면 머지를 막는다. lint 판정은 도구가 하고 LLM 리뷰에 맡기지 않는다.
 
-- workflow 파일은 `.github/workflows/ci.yml`이고, job 이름은 `backend-lint`와 `frontend-lint`다. NSU-135는 같은 파일에 테스트 job을 추가한다.
+- workflow 파일은 `.github/workflows/ci.yml`이고, job 이름은 `backend-lint`와 `frontend-lint`다. NSU-135는 같은 파일에 테스트 job을 추가한다(job `backend-test`, [01](01_backend_full_test_in_ci.md)).
 - 트리거는 `pull_request`와 `main`의 `push`다. `pull_request_target`은 쓰지 않는다. `main` 실행은 모든 PR이 읽을 Gradle 캐시를 만든다.
 - 검사 명령은 `cd backend && ./gradlew spotlessCheck`다.
   - NSU-144부터 `backend-lint`는 김동엽 파일의 Lombok 스타일 검사 단계도 실행한다. 이 단계는 Gradle `test` 태스크로 검사 테스트만 돌리고(`./gradlew test --tests 'com.nsu.capstone.global.codestyle.*'`), 그래서 Gradle 컴파일을 포함한다([backend_code_style/00](../backend_code_style/00_lombok_usage.md#pr-검사ci)).
@@ -45,7 +45,7 @@ PR마다 GitHub Actions에서 backend Java 코드에 Spotless 검사를, fronten
 | checkout | `fetch-depth: 0` | 얕은 clone에는 `origin/main`이 없어 ratchet이 `No such reference`로 실패한다 |
 | JDK | `actions/setup-java`, Temurin 25 | `build.gradle`의 toolchain(Java 25)과 같다 |
 | Gradle | `gradle/actions/setup-gradle`, 캐시 설정은 기본값 | `main` 실행이 캐시를 쓰고, PR 실행은 읽기만 한다. PR이 쓴 캐시는 그 PR ref에만 보여 다른 PR이 쓰지 못하고, 저장소 캐시 한도(10 GB)만 채운다 |
-| `concurrency` | 같은 PR(또는 ref)의 이전 실행 취소 | push를 이어서 하면 마지막 커밋만 검사한다. `main` push에는 PR 번호가 없으므로 그룹 키는 PR 번호가 없을 때 ref를 쓴다 |
+| `concurrency` | 같은 PR의 이전 실행 취소. `main` push는 커밋마다 따로 실행 | PR에 push를 이어서 하면 마지막 커밋만 검사한다. `main` push에는 PR 번호가 없으므로 그룹 키는 PR 번호가 없을 때 커밋 SHA를 쓴다(2026-12-08 NSU-135에서 ref → SHA, [01](01_backend_full_test_in_ci.md)) |
 
 ### pre-push hook
 
@@ -124,7 +124,7 @@ ratchet을 고른 이유는 열린 브랜치와 충돌하지 않는다는 점이
 | Checkstyle·PMD·Error Prone | 처음부터 규칙을 많이 걸면 기존 코드에서 실패가 쏟아진다. Error Prone은 Java 25 호환을 따로 확인해야 한다 | Spotless가 자리 잡은 뒤, 리뷰에서 같은 결함 패턴이 반복될 때 |
 | Claude Code `PostToolUse` hook | pre-push와 겹친다. 자동 수정을 넣으면 Edit 직후 파일이 바뀌어 다음 Edit가 실패할 수 있다. `.claude/`는 커밋하지 않아 팀에 공유되지 않는다 | pre-push 실패가 PR마다 반복될 때 |
 | full commit SHA pinning | ADR-006과 같은 정책을 쓴다. 이 job은 secret 없이 읽기 권한만 쓴다 | ADR-006에서 SHA pinning을 정할 때 |
-| CI 전체 테스트 실행 | NSU-135의 범위다. NSU-144의 Lombok 스타일 검사 테스트만 `backend-lint`에서 돈다 | NSU-135 |
+| CI 전체 테스트 실행 | NSU-135의 범위다. NSU-144의 Lombok 스타일 검사 테스트만 `backend-lint`에서 돈다 | NSU-135에서 결정([01](01_backend_full_test_in_ci.md)) |
 
 ## 재사용
 

@@ -10,7 +10,7 @@
 
 ## 공개 전에 해 둘 것
 
-- [ ] NSU-150·151의 구성에서 데이터가 남는 곳을 모두 적는다: DB, Redis(영속 파일 포함), DB 백업·스냅샷, 업로드 버킷, AI 서버(등록한 곡의 데이터, 받은 음원 사본, 로그), 애플리케이션·프록시·PostgreSQL 로그, SSH 접속 기록(호스트의 인증 로그와 호스트 밖에 둔 곳), 외부 로그 저장소.
+- [ ] NSU-150·151의 구성에서 데이터가 남는 곳을 모두 적는다: DB, Redis(영속 파일 포함), DB 백업·스냅샷, 업로드 버킷, AI 서버(등록한 곡의 데이터, 받은 음원 사본, 로그), 애플리케이션·프록시·PostgreSQL 로그, SSH 접속 기록(호스트의 인증 로그와 호스트 밖에 둔 곳), 외부 로그 저장소. NSU-150의 구성에서 남는 곳은 [ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md) "데이터가 남는 곳과 환경 종료"에 적었다.
 - [ ] AI 서버에 남는 데이터와 지우는 방법, 실행자를 AI 담당과 정해 3-1단계에 적는다(NSU-63의 곡 등록이 배포에 있을 때).
 - [ ] 삭제 요청 한 건을 지우는 절차를 이 문서에 적는다. 적기 전에 배포 커밋의 마이그레이션에서 회원을 가리키는 표를 모두 확인한다. 테이블은 `main`의 V19(`music`·`music_audio_revisions`·`music_rights_licenses`)와 V20(`recommendation_results`·`recommendation_result_items`)이 정했다. 재생 주소(NSU-87)가 배포에 있으면 재생 기록 표 `audio_url_issuances`가 회원, 곡, 추천 결과 곡 행을 참조하므로 그 행들보다 먼저 지운다([ADR recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) D7·D9). 절차는 S3 객체, `recommendation_result_items`가 `music` 행을 참조하는 것, 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 먼저 비우는 순서(`music_upload/04` §4·§12)를 다룬다. 곡 삭제와 탈퇴 요청은 원본 음원을 7일 안에, AI 분석 결과(AI 서버에 남은 것 포함)를 30일 안에 지운다([ADR demo_environment/00](../adr/demo_environment/00_demo_signup_screen_and_notices.md) 부록 B 2번).
 - [ ] [창구 요청 기록](#창구-요청-기록)을 둘 곳 한 곳을 저장소 밖에 정한다. NSU-129 담당만 접근한다.

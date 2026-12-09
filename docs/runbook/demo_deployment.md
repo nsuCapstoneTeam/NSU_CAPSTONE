@@ -20,7 +20,7 @@
 
 **시연 서버는 2026-12-12부터 12-25까지 14일 동안 누구나 접속하게 연다. 비밀 링크는 쓰지 않는다**(2026-12-03 사용자 결정, 지휘 세션 전달. 원문: "12-12부터 14일간(12-25까지)", "비밀링크 말고 전체 오픈으로 해줘. (구현 안된 부분을 숨기지 마)"). 2026-12-02의 "외부에서 접속할 수 없게 띄운다"는 이 결정으로 바뀌었다. **12-12 09:00까지 §4 공개 시작 조건을 채우지 못하면 서버를 닫아 둔 채 시연하고, 다 채우는 대로 열어 12-25까지 공개한다**(2026-12-03 11:05 사용자 결정, 지휘 세션 전달). 검색창 즉시 추천(NSU-122) 배포도 이 조건에 든다(2026-12-03 11:12 사용자 결정, 지휘 세션 전달. 원문: "필수로"). 곡이 실제로 나와야 배포한 것으로 본다(2026-12-03 11:35 사용자 결정, 지휘 세션 전달). 확인 방법은 §4 "즉시 추천의 배포 기준"에 있다. 팀 목표는 12-10까지 채우는 것이다.
 
-**공개하기 전까지는 팀 밖에서 접속할 수 없게 띄운다.** 첫 배포부터 12-12 09:00까지이고, 조건을 채우지 못했으면 그 뒤에도 그렇다. §2의 "결과" 칸에는 배포한 서버에서만 볼 수 있는 확인이 있고, 그중 D2·S2·S5·S6은 12-11 리허설에서 본다. 80% 알림 확인(§3.2)은 서버 전체 이메일 한도를 잠시 낮추므로 공개한 서버에서 하면 방문자의 이메일 인증이 막힐 수 있다. "접속할 수 없다"는 팀 밖의 사람이 접속할 수 없다는 뜻이다. 접속은 IP 주소나 네트워크 위치가 아니라 팀원만 가진 자격으로 허용한다. 발표장 공용 Wi-Fi에서는 청중과 발표자의 공인 IP가 같을 수 있기 때문이다. 어떤 도구(VPN, 인증하는 터널이나 접근 프록시 등)를 쓸지는 NSU-150~152가 정하고 N5로 확인한다. 이 제한은 공개할 때 걷고, 12-25 밤에 접속을 다시 팀만으로 닫는다(누가 걷고 닫는지는 §3.5). 닫은 뒤에는 `/privacy`의 정적 안내 한 페이지만 누구나 볼 수 있게 남긴다(§3.5). NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다.
+**공개하기 전까지는 팀 밖에서 접속할 수 없게 띄운다.** 첫 배포부터 12-12 09:00까지이고, 조건을 채우지 못했으면 그 뒤에도 그렇다. §2의 "결과" 칸에는 배포한 서버에서만 볼 수 있는 확인이 있고, 그중 D2·S2·S5·S6은 12-11 리허설에서 본다. 80% 알림 확인(§3.2)은 서버 전체 이메일 한도를 잠시 낮추므로 공개한 서버에서 하면 방문자의 이메일 인증이 막힐 수 있다. "접속할 수 없다"는 팀 밖의 사람이 접속할 수 없다는 뜻이다. 접속은 IP 주소나 네트워크 위치가 아니라 팀원만 가진 자격으로 허용한다. 발표장 공용 Wi-Fi에서는 청중과 발표자의 공인 IP가 같을 수 있기 때문이다. 어떤 도구(VPN, 인증하는 터널이나 접근 프록시 등)를 쓸지는 NSU-150~152가 정하고 N5로 확인한다. NSU-150은 nginx 클라이언트 인증서로 정했다([ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md) "팀 전용 접속"). 이 제한은 공개할 때 걷고, 12-25 밤에 접속을 다시 팀만으로 닫는다(누가 걷고 닫는지는 §3.5). 닫은 뒤에는 `/privacy`의 정적 안내 한 페이지만 누구나 볼 수 있게 남긴다(§3.5). NSU-150~152를 12-10까지 끝낼 수 있는지는 강석윤 님에게 확인 중이다. 안 되면 발표자 노트북 로컬 실행을 검토한다.
 
 ## 2. 배포 요구사항
 
@@ -62,7 +62,7 @@
 | D5 | PostgreSQL 18과 pgvector 0.8.6. NSU-89의 업로드가 쓰는 `transaction_timeout`은 PostgreSQL 17부터 있다. DB·역할·연결에 이 값을 따로 두면 `0`이거나 2분(`music.transaction-timeout`) 이하여야 한다. 더 길면 곡 업로드와 등록 정보 제출이 `500`이고 곡 시드(A4)가 실패한다 | [backend README](../../backend/README.md), `music_upload/04` §5 | NSU-151 | `SHOW server_version`이 18로 시작한다. 앱의 DB 계정으로 본 `SHOW transaction_timeout`이 `0`이거나 2분 이하다 | |
 | D6 | NSU-191(PR #386)의 마이그레이션 V26(장소 종류 CHECK)과 V28(행사 찾기 부분 인덱스)은 표를 읽는 동안 `events`의 쓰기(V26은 읽기도)를 막는다. 그 배포 직전에 대상 DB에서 먼저 `SELECT to_regclass('public.events');`와 `SELECT version FROM flyway_schema_history WHERE version = '5';`(표가 없으면 생략)를 본다. `events`가 없고 V5 기록도 없으면 새 DB다. "새 DB, 기존 행사 없음"을 기록하고 배포한다. V5 기록이 있는데 표가 없으면 배포하지 않는다. 표가 있으면 `SELECT count(*) FROM events;`, `SELECT pg_size_pretty(pg_table_size('events'));`, `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'events';`를 돌린다. 행 수 10만 건 이하, 표 크기 256MB 이하, `idx_events_open_start_at` 없음이면 배포한다. 하나라도 어기면 배포하지 않고 NSU-191 설계 세션(없으면 지휘 세션)에 결과를 넘긴다. 마이그레이션을 다시 설계해야 한다 | [ADR event_management/07](../adr/event_management/07_event_search_and_update_revision.md) 결정 9 "배포 직전 확인", [ADR event_management/08](../adr/event_management/08_event_venue_type.md) 결정 8, [db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md) 결정 4 | NSU-151(배포 담당) | 쿼리 결과를 배포 기록에 남긴다 | |
 
-D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다(첫 배포면 그 절차의 예외다).
+시연 서버의 Redis는 ElastiCache라 D1의 `CONFIG GET`·데이터 폴더 확인과 D3의 "저절로 다시 뜨지 않는다"를 [ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md) "Redis" 절의 대체 확인과 재가동 표지 키 감시로 바꾼다. D1·D3의 확인은 Redis를 다시 시작하거나 멈춘다. 인증 코드를 한 통도 보내기 전에 끝내고, 끝난 뒤 §3.4 "Redis 재가동 절차"를 1번부터 해 재가동 표지 키를 넣는다(첫 배포면 그 절차의 예외다).
 
 ### 2.4 설정과 비밀 값
 
@@ -108,6 +108,69 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 시연 서버에 올리는 곡(A의 곡, B의 시드 곡, 추천 곡)은 모두 AI로 만든 음원을 쓴다. 배너와 가입 약관이 그렇게 알리기 때문이다. B의 곡 두 개는 AI로 만든 테스트 음원이다(NSU-129 본문).
 
 A와 A'는 같은 목록을 쓰므로 한 회차에 두 개를 쓰고, 회차는 최대 5번이다. B의 곡(A4) 말고 계정·프로필·일정·행사는 회차 시드(`DemoRoundSeed`)가 만든다. 범위·값·회차 계획은 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md)에 있다.
+
+#### 시연 서버에서 시드 jar 실행
+
+A3·A4의 시드를 시연 서버([ADR demo_environment/02](../adr/demo_environment/02_aws_demo_infrastructure.md#시드-실행))에서 돌리는 방법이다. backend와 같은 이미지·환경 파일·인스턴스 역할을 쓰는 일회성 컨테이너로 돌린다. NSU-151이 서버를 만든 뒤 12-11 리허설 전에 한 번 해 본다. 아직 실행해 보지 않았다.
+
+운영자 컴퓨터에서:
+
+1. 시연 서버에 배포한 이미지의 커밋을 확인한다(GHCR 태그 `sha-<커밋>`). 시드 jar는 이 커밋에서만 만든다(A3).
+2. 그 커밋을 따로 꺼내 시드 jar를 만든다. 작업 중인 폴더에서 만들면 다른 커밋의 코드가 섞일 수 있다.
+
+   ```bash
+   git fetch origin
+   git worktree add ../nsu-seed <커밋>
+   cd ../nsu-seed/backend && ./gradlew seedJar
+   # build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+   ```
+
+3. jar를 서버의 시드 폴더(예: `/opt/nsu-demo/seed`, 위치는 NSU-151이 정한다)에 SSH로 올린다(N7). 곡 시드(A4)면 MP3도 같은 폴더에 올린다.
+
+   ```bash
+   scp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar <운영자>@<서버>:/opt/nsu-demo/seed/
+   ```
+
+4. RDS 수동 스냅샷을 만든다(ADR 02 "백업과 복구"). 서버의 인스턴스 역할에는 RDS 권한이 없으므로 운영자 컴퓨터에서 `aws sso login` 뒤에 한다.
+
+   ```bash
+   aws rds create-db-snapshot --db-instance-identifier <인스턴스> --db-snapshot-identifier pre-seed-<날짜>-<회차>
+   aws rds wait db-snapshot-available --db-snapshot-identifier pre-seed-<날짜>-<회차>
+   ```
+
+서버에서:
+
+5. 재가동 표지 키가 있는지 본다(§3.4 "Redis 재가동 절차").
+6. backend 서비스 설정으로 일회성 컨테이너를 띄운다. `docker compose run`은 `-T`를 쓰지 않으면 호스트 쪽 표준출력이 터미널일 때만 컨테이너에 터미널을 붙인다(그래서 아래 명령 바깥에 `| cat`이나 `> 파일`을 붙이지 않는다. 아래 "12-10 점검"). `--service-ports` 없이는 포트를 열지 않는다. 시드가 스스로 HTTP 포트·Flyway·예약 작업을 끈다([backend README](../../backend/README.md#mock-본인확인-시드-jar)).
+
+   ```bash
+   # 회차 시드(DemoRoundSeed, A3): A, A', B, EVENT_PARTNER의 이메일과 비밀번호 8줄, 이어서 필수 약관 동의 4줄
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+     -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
+     -cp /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+     org.springframework.boot.loader.launch.PropertiesLauncher
+
+   # 본인확인 시드(IdentitySeed): 이메일, 이름
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+     -jar /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+
+   # 곡 시드(DemoMusicSeed, A4): 이메일, 곡 제목, MP3 경로(/seed/<파일>.mp3)
+   docker compose run --rm --no-deps \
+     -v /opt/nsu-demo/seed:/seed:ro --entrypoint java \
+     backend -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+     -Dloader.main=com.nsu.capstone.music.DemoMusicSeed \
+     -cp /seed/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+     org.springframework.boot.loader.launch.PropertiesLauncher
+   ```
+
+   입력값은 터미널에 직접 넣는다. 인코딩 옵션 세 개는 빼지 않는다(이유와 종료 코드는 [backend README "시연 회차 시드"](../../backend/README.md#시연-회차-시드)). 회차 시드와 본인확인 시드는 프롬프트를 띄우지만, 곡 시드는 프롬프트 없이 세 줄(이메일, 곡 제목, `/seed/<파일>.mp3`)을 차례로 읽는다. `-e`, `--env-file`, 명령 인수, 파일로 넘기지 않는다. 종료 코드는 backend README를 본다. 계정·행사 시드의 입력과 실행 순서는 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §8·§9를 따른다.
+7. 끝나면 시드 폴더를 비우고(`rm -f /opt/nsu-demo/seed/*`), `docker ps -a`에 남은 일회성 컨테이너가 없는지 본다. 운영자 컴퓨터에서는 원래 저장소 폴더로 돌아가 `git worktree remove ../nsu-seed`로 꺼낸 폴더를 지운다.
+
+조건: 런타임 이미지의 `PATH`에 `java`가 있어야 하고, 아래 "12-10 점검"을 하려면 `sh`도 있어야 한다(ADR 02 "시드 실행", NSU-152가 이미지를 정할 때의 조건). 시드 JVM이 backend와 함께 t3.small(2GiB)에서 돌므로, 리허설 전 시범 실행 때 메모리 사용량을 함께 본다. 시드 jar를 이미지에 넣거나 GHCR에 올리지 않는다.
 
 ### 2.6 화면 빌드·배포
 
@@ -163,14 +226,14 @@ NSU-201의 AI 추천 스위치 화면(마이페이지, NSU-201 계약 `docs/api/
 
 1. Redis 재가동 표지 키가 있는지 본다(없으면 §3.4 "Redis 재가동 절차"부터). 회차 시드, A'·B 본인확인 시드, B 곡 시드 두 번을 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) §8의 순서로 실행해 새 A·A'·B와 행사를 만들고 출력한 ID를 적는다. 회차 시드는 실행 전에 네 주소가 쓰기 허용 목록에 있는지 대조하고 새 주소가 DB에 없는지 확인하고(§8), 실행하는 팀원이 필수 약관 동의를 입력한다(§9). 결과를 못 받았으면 §8 "결과를 받지 못했을 때"를 따른다.
 2. [시연 대본](./demo_script.md) 1~5단계를 실행한다. 2단계의 KCP 테스트 본인확인(S2), 3단계 업로드 뒤 S3 객체(D2), 4단계(S5)가 배포 설정의 확인이다. 이어서 새 시드와 새 터미널로, 2단계를 할 수 없다고 보고 0 → 1 → "예비 계정 A'로 바꾸기" → 3 → 4 → 5를 한 번 해 본다.
-3. 80% Slack 알림(S6)을 확인한다. `auth.signup-verification.email-daily-limit`을 잠시 낮추고 backend를 재시작해 팀 메일로 코드를 보낸 뒤, 값을 되돌리고 다시 재시작한다. 알림을 한 번 보낸 이메일 창에서는 진짜 80% 알림이 다시 오지 않는다. 보냄 표지가 채널과 창으로만 남아(`VerificationAlertService`) 값을 되돌리거나 재시작해도 지워지지 않는다. 그래서 서버를 외부에 열거나 시연하는 때는 시험한 창이 끝난 뒤(다음 09:00 KST부터)로 둔다. 12-11 09:00 뒤에 시험하면 12-12 09:00부터 알림이 다시 온다.
+3. 80% Slack 알림(S6)을 확인한다. `auth.signup-verification.email-daily-limit`을 잠시 낮추고 backend 컨테이너를 바꿔(인수 없는 `deploy-backend.sh`가 `--force-recreate`로 한다. `restart`는 바뀐 값을 읽지 않는다) 팀 메일로 코드를 보낸 뒤, 값을 되돌리고 같은 방식으로 다시 바꾼다. 알림을 한 번 보낸 이메일 창에서는 진짜 80% 알림이 다시 오지 않는다. 보냄 표지가 채널과 창으로만 남아(`VerificationAlertService`) 값을 되돌리거나 재시작해도 지워지지 않는다. 그래서 서버를 외부에 열거나 시연하는 때는 시험한 창이 끝난 뒤(다음 09:00 KST부터)로 둔다. 12-11 09:00 뒤에 시험하면 12-12 09:00부터 알림이 다시 온다.
 4. 대본의 "리허설 완료 기준"을 확인하고, §2의 결과 칸을 채워 NSU-129에 남긴다.
 
 #### 12-10 점검: 출력을 돌린 실행의 거절
 
 [ADR demo_environment/03](../adr/demo_environment/03_demo_seed.md) 검증 9의 마지막 항목이다. 시연 서버의 컨테이너에서 출력을 돌린 회차 시드가 아무것도 묻지 않고 종료 코드 `2`로 끝나는지 한 번 본다. 입력을 읽기 전에 끝나므로 아무것도 만들지 않고 주소도 쓰지 않는다.
 
-- 시연 서버에서 시드를 돌리는 `docker compose run` 명령(NSU-150, PR #342 "시연 서버에서 시드 jar 실행" 5번, 머지 전)에서 `--entrypoint`와 뒤의 명령만 아래처럼 바꾼다. 컨테이너 터미널은 그대로 두고, 컨테이너 안에서 JVM의 표준출력만 돌린다.
+- 시연 서버에서 시드를 돌리는 `docker compose run` 명령(NSU-150, PR #342 "시연 서버에서 시드 jar 실행" 6번, 머지 전)에서 `--entrypoint`와 뒤의 명령만 아래처럼 바꾼다. 컨테이너 터미널은 그대로 두고, 컨테이너 안에서 JVM의 표준출력만 돌린다.
 - 명령 바깥에 `| cat`이나 `> 파일`을 붙이지 않는다. `docker compose run`은 호스트 쪽 표준출력이 터미널이 아니면 컨테이너의 터미널을 끈다(`-T`의 기본값이 호스트의 표준출력으로 정해진다). 그러면 JVM은 터미널이 아닌 입력으로 읽어 거절하지 않고 입력을 기다리고, 파이프라인의 종료 코드는 `cat`의 것이라 JVM의 `2`가 보이지 않는다.
 - 2026-12-06 로컬(Compose v5.6.1, 가짜 터미널)에서 확인했다. 바깥에 `| cat`을 붙이면 컨테이너의 표준입력·출력·오류가 모두 터미널이 아니었고, 컨테이너 안에서만 돌리면 표준출력만 터미널이 아니었으며 종료 코드 `2`가 그대로 나왔다. 배포 서버의 Compose 버전에서는 확인하지 않았다. 이 점검에서 본다.
 
@@ -195,14 +258,14 @@ echo "종료 코드: $?"
 - 새 터미널에서 시작한다.
 - 서버가 팀만 접속하는 상태면 발표장 네트워크에서 N5의 (1)·(3)·(4)를 다시 본다. 어느 상태든 발표자 기기에서 본인확인 창이 열리는지 본다.
 - Redis 재가동 표지 키가 있는지 본다(§3.4 "Redis 재가동 절차"). 없으면 그 절차부터 한다.
-- 한 IP에서 여러 명이 가입하면(서버를 외부에 연 경우) 한도를 올리고 서버를 다시 시작한다. 괄호는 시간당 기본값이다: `SIGNUP_SESSION_HOURLY_LIMIT`(30), `auth.signup-verification.ip-hourly-limit`(20), `auth.signup-verification.ip-email-hourly-limit`(10), `LOGIN_HOURLY_LIMIT`(30), `OAUTH_HOURLY_LIMIT`(30).
+- 한 IP에서 여러 명이 가입하면(서버를 외부에 연 경우) 한도를 올리고 backend 컨테이너를 바꾼다(ADR 02 "비밀값", `restart`는 바뀐 값을 읽지 않는다). 괄호는 시간당 기본값이다: `SIGNUP_SESSION_HOURLY_LIMIT`(30), `auth.signup-verification.ip-hourly-limit`(20), `auth.signup-verification.ip-email-hourly-limit`(10), `LOGIN_HOURLY_LIMIT`(30), `OAUTH_HOURLY_LIMIT`(30).
 - 서버 전체 이메일은 하루 80회다(Resend Free 하루 100통보다 작게 둔 값). 더 필요하면 요금제를 먼저 바꿔야 하고, 유료라 사람 승인이 필요하다.
-- 12-12에 올린 한도는 그날 시연이 끝나면 기본값으로 되돌리고 backend를 다시 시작한다. 공개가 12-25까지 이어지므로 올린 채 두지 않는다.
+- 12-12에 올린 한도는 그날 시연이 끝나면 기본값으로 되돌리고 같은 방식으로 backend 컨테이너를 바꾼다. 공개가 12-25까지 이어지므로 올린 채 두지 않는다.
 
 ### 3.4 장애가 나면
 
 1. 제공자 장애 Slack 알림이 오면 제공자 상태와 설정을 확인한다.
-2. 고친 뒤 장애 동안의 창에 쌓인 받는 곳·IP 카운터만 지운다([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "인증 메시지 발송 한도", 스크립트의 `destination`·`ip`·`ip-email` 종류). 서버 전체 카운터(`total-phone`·`total-email`)는 지우지 않는다. 이미 부른 발송을 센 값이라, 지우면 SMS 하루 상한과 Resend 하루 할당량을 넘길 수 있다. 명령은 [backend README "가입 한도 카운터 관리"](../../backend/README.md#가입-한도-카운터-관리)를 따른다.
+2. 고친 뒤 장애 동안의 창에 쌓인 받는 곳·IP 카운터만 지운다([ADR 00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "인증 메시지 발송 한도", 스크립트의 `destination`·`ip`·`ip-email` 종류). 서버 전체 카운터(`total-phone`·`total-email`)는 지우지 않는다. 이미 부른 발송을 센 값이라, 지우면 SMS 하루 상한과 Resend 하루 할당량을 넘길 수 있다. 명령은 [backend README "가입 한도 카운터 관리"](../../backend/README.md#가입-한도-카운터-관리)를 따르되, 시연 서버(ElastiCache)에서는 이 스크립트를 쓸 수 없다. 스크립트가 로컬 Compose의 `redis` 컨테이너(`docker compose exec redis redis-cli`)에만 붙고 원격 호스트·TLS·AUTH로 붙는 길이 없다. 원격 TLS 접속을 넣기 전(도구는 NSU-151·152나 별도 이슈)에는 카운터가 창이 끝나며 저절로 사라지기를 기다린다. 그동안 그 받는 곳·IP의 가입은 막힌다.
 3. 시연 중이면 미리 가입해 둔 팀 계정으로 넘어간다. 그 밖의 상황은 대본의 "예비 경로"를 따른다.
 
 Redis가 멈추면 가입·인증 발송·본인확인·행사 추천 생성·즉시 추천이 `503`이고 로그인은 된다. 즉시 추천의 응답은 `503 RATE_LIMIT_UNAVAILABLE`이다(NSU-122 `recommendation_generation/01` 7.1, PR #332).
@@ -215,8 +278,8 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 
 1. backend를 멈춘다. 3에서 다시 켤 때까지 서비스가 멈춘다.
 2. Redis를 켜고 재가동 표지 키를 만료 없이 넣는다(`SET ops:restart-marker 1`).
-3. 두 발송 채널을 끈 설정(`RESEND_ENABLED=false`, `SOLAPI_ENABLED=false`)으로 backend를 켠다. 인증 코드 발송은 `503`이다. 이 동안의 발송 시도가 쌓이면 제공자 장애 알림이 올 수 있다(코드로 읽었고 실행하지 않았다).
-4. 채널마다 3의 시각 뒤에 처음 시작하는 창(문자는 0시, 이메일은 09:00 KST)이 오면 그 채널을 켜고 backend를 다시 시작한다.
+3. 환경 파일을 두 발송 채널을 끈 설정(`RESEND_ENABLED=false`, `SOLAPI_ENABLED=false`)으로 다시 만들고 backend 컨테이너를 새로 만들어 켠다(인수 없는 `deploy-backend.sh`가 `--force-recreate`로 한다. `restart`만 하면 발송이 켜진 채 올라온다). 인증 코드 발송은 `503`이다. 이 동안의 발송 시도가 쌓이면 제공자 장애 알림이 올 수 있다(코드로 읽었고 실행하지 않았다).
+4. 채널마다 3의 시각 뒤에 처음 시작하는 창(문자는 0시, 이메일은 09:00 KST)이 오면 환경 파일에서 그 채널을 켜고 같은 방식으로 컨테이너를 바꾼다.
 
 예외는 하나다. 첫 배포이고 이 서버에 인증 코드를 한 번도 요청한 적이 없으면, 3에서 원래 설정으로 켜고 4는 하지 않는다. 요청한 적이 없다고 확실히 말할 수 없으면 예외로 보지 않는다.
 
@@ -228,7 +291,7 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 
 - 알림과 장애를 볼 사람: **결정 필요.** 발송 80% 알림과 제공자 장애 알림이 `#dev`에 온다. 12-25(금)는 공휴일이다.
 - 즉시 추천 장애: AI 지연·오류나 남용이 시연을 방해하면 위의 "알림과 장애를 볼 사람"이 판단해 nginx에서 `/api/v1/instant-recommendations`만 `503`으로 막는다(NSU-122 `recommendation_generation/01` Rationale 3·4, 2026-12-03 사용자 결정, PR #332). 같은 설계는 막는 동안 화면(NSU-126, 미구현)이 "지금은 추천을 만들 수 없어요"로 안내하게 한다. 서버는 닫지 않고 가입과 행사 열람은 계속 연다. 설정은 NSU-151·152가 맡는다. 막은 뒤 그 경로가 `503`이고 요청이 앱에 닿지 않으며 다른 API가 응답하는 것을 본다. 원인이 없어지면 설정을 되돌리고, 검증 범위 안의 조건으로 찾아 시연 곡 카드가 1건 이상 나오는 것을 본다. 후보 곡이 없으면 AI를 부르지 않고도 `200`과 빈 목록이라 상태 코드만으로는 회복을 알 수 없다. 응답이 `503 RATE_LIMIT_UNAVAILABLE`이면 AI가 아니라 요청 한도 확인이 실패한 것이다. backend의 로그로 가른다. `요청 한도 확인용 Redis를 쓸 수 없어 장애 동작으로 바꾼다`가 남았고 그 뒤에 `요청 한도 확인용 Redis를 쓸 수 있게 되어 Redis로 센다`가 없으면 Redis 장애이므로 이 차단이 아니라 §3.4를 따른다. Redis 장애 상태가 아니고 `요청 한도 확인 실행기가 가득 차거나 대기가 끊겨`로 시작하는 로그가 있으면 backend 과부하이므로 Redis를 다시 시작하지 않는다. 즉시 추천 요청이 몰린 것이 원인이면 이 차단을 쓴다.
-- 문자 비용: 서버 전체 SMS는 하루 300회라 14일 동안 최대 4,200건이다. SOLAPI 공개 단가(월 1만 건 미만은 건당 18원, VAT 별도, [단가표](https://solapi.com/guides/tiered-pricing) 2026-07-31 수정본)로는 75,600원(VAT 별도)이다. 실제 상한은 충전 금액이고, 충전은 사람 승인이다(S9).
+- 문자 비용: 서버 전체 SMS는 하루 300회라 14일 동안 카운터가 사라지지 않았을 때 최대 4,200건이다(ADR 02 "Redis"가 받아들인 노드 교체 뒤 감시가 알아채기 전의 추가 발송은 이 값에 들어 있지 않다). SOLAPI 공개 단가(월 1만 건 미만은 건당 18원, VAT 별도, [단가표](https://solapi.com/guides/tiered-pricing) 2026-07-31 수정본)로는 75,600원(VAT 별도)이다. 실제 상한은 충전 금액이고, 충전은 사람 승인이다(S9).
 - IP 하나는 시간당 20회까지 보낼 수 있어, 15시간이면 SMS 하루 한도를 채운다. 그러면 그날 모든 가입이 막힌다.
 - 삭제 요청: 처리방침의 창구로 온 요청은 NSU-129 담당자가 10일 안에 처리한다. 지우는 절차는 공개 전에 [초기화 runbook](./demo_reset.md)에 더한다(곡과 추천 결과의 테이블은 `main`의 V19·V20이다). 탈퇴 기능(NSU-167)이 배포에 없을 때의 탈퇴 요청은 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
 - AI 분석 동의의 창구 철회(처리방침 7번)는 [AI 분석 동의 창구 철회 runbook](./ai_consent_withdrawal.md)(NSU-201, PR #330)의 절차로 한다.
@@ -236,7 +299,7 @@ Redis를 켤 때(첫 배포, 장애 뒤, 의도한 재시작)는 아래 순서�
 - 12-25 밤에 접속을 다시 팀만으로 닫는다. 데이터는 초기화 날짜까지 남으므로 처리방침과 요청 메일은 계속 볼 수 있어야 한다. 같은 주소 `/privacy`가 자격 없는 기기에 정적 안내 한 페이지를 낸다. 나머지 화면과 `/api`는 팀 자격이 있는 기기만 접속한다.
   - 안내 페이지는 닫을 때 배포돼 있던 처리방침 화면의 문구(요청 메일 포함)를 옮긴 HTML 파일 하나다. 스크립트와 외부 자원을 부르지 않는다. 문구는 NSU-129 담당이 옮기고 서버 설정은 NSU-151·152가 맡는다.
   - 한 번 연 서버를 공개 기간 중에 다시 닫을 때도 같다. 이 페이지는 초기화 때 서버와 함께 사라진다.
-- 접속 제한을 걷는 실행(§4 "여는 순서" 5번)과 12-25 밤에 다시 닫는 실행을 맡을 사람: **결정 필요.** 닫은 뒤에는 팀 밖 기기에서 `/privacy`에 처리방침과 요청 메일이 보이고, 첫 화면과 `/api`에는 닿지 않는 것을 본다.
+- 접속 제한을 걷는 실행(§4 "여는 순서" 5번)과 12-25 밤에 다시 닫는 실행: 강석윤 님, 예비 김동엽 님(ADR 02 "팀 전용 접속"). 닫은 뒤에는 팀 밖 기기에서 `/privacy`에 처리방침과 요청 메일이 보이고, 첫 화면과 `/api`에는 닿지 않는 것을 본다.
 - 초기화 날짜: 졸업 작품 최종 평가 다음 날과 2026-12-26 중 늦은 날이다(2026-12-03 11:51 사용자 결정, 지휘 세션 전달, ADR [identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md) "외부 가입 데이터 삭제"). 평가가 일러도 공개 기간에는 서버를 지우지 않는다. 평가 일정은 미정이다.
 - 서버를 끄는 시점: **미정**. 2026-12-03에 사용자가 시연이 끝나면 서버를 끄겠다고 했고 시점은 정하지 않았다(지휘 세션 전달. 원문: "시연이 끝나면 서버를 끌 겁니다.", "서버를 끄는 시점: 미정"). 정해지기 전에는 위 순서대로 초기화 날짜까지 서버를 둔다. 시점을 정할 때 멈추기(데이터가 남음)인지 지우기(초기화)인지, `/privacy` 정적 안내를 둘 곳, 꺼 둔 동안 받은 열람·정정·삭제 요청의 처리, 초기화 날짜를 함께 정한다.
 

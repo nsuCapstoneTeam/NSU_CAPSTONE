@@ -1,0 +1,71 @@
+name: Backend image
+
+# PR: 이미지를 만들어 Trivy로 검사만 한다(올리지 않음). main push: 같은 이미지를 검사한 뒤 GHCR에 올린다.
+# 근거: ADR-006 §6(PR·main 역할 분리), §7(권한), §8(태그), §18(Trivy).
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - .github/workflows/backend-image.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# ADR-006 §7의 최소 권한. PR 실행에도 packages: write가 붙지만 이 job은 PR에서 올리지 않는다(아래 if).
+# 포크의 PR은 GitHub가 읽기 권한만 준다. 권한을 push 실행에만 주려면 job을 둘로 나누고 이미지를 artifact로 넘겨야 해서 하지 않았다(shortcut).
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: backend-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/nsucapstoneteam/nsu-capstone-backend
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      # shortcut: ADR-006 §6의 "Test" 단계는 이 워크플로 안에 넣지 않았다. 백엔드 전체 시험은 ci.yml(NSU-135)이 PR마다·main push마다 돈다.
+      # 이 워크플로는 그 통과를 기다리지 않으므로, main push 직후 이미지가 올라가도 같은 커밋의 CI가 아직 도는 중일 수 있다.
+      # 배포하는 커밋은 CI(backend-test)가 통과한 것인지 확인한다(runbook ⑨-1). 기다리게 하려면 workflow_run으로 바꾼다.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          file: backend/Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 수정 버전이 있는 HIGH·CRITICAL만 막는다(ADR-006 채택 변경, §18). 다른 Action과 달리 태그가 아니라 커밋으로 고정한다.
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      # 검사한 그 이미지에 태그만 붙여 올린다(build once, deploy many, ADR-006 §19).
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          SHORT="$(git rev-parse --short=7 HEAD)"
+          docker tag "$IMAGE:scan" "$IMAGE:sha-$SHORT"
+          docker tag "$IMAGE:scan" "$IMAGE:latest"
+          docker push "$IMAGE:sha-$SHORT"
+          docker push "$IMAGE:latest"
+          echo "pushed $IMAGE:sha-$SHORT ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
