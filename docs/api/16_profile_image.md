@@ -72,7 +72,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 ### 2.3 저장
 
 - 서버는 받은 파일을 다시 그려 JPEG 한 장으로 저장한다.
-  - EXIF 방향대로 바로 세운다.
+  - JPEG는 EXIF 방향대로 바로 세운다. PNG는 이미지 메타데이터를 읽지 않으므로(압축 텍스트가 상한 없이 풀린다) `eXIf` 방향을 반영하지 않고 저장된 픽셀 그대로 둔다.
   - 투명한 부분은 흰색으로 채운다.
   - 긴 변을 512px 이하로 줄인다. 작은 이미지는 키우지 않는다.
   - 품질 0.85, sRGB이고 메타데이터(EXIF·GPS·ICC·코멘트)를 남기지 않는다.
@@ -115,7 +115,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | multipart가 아닌 `PUT` 본문이 64KiB를 넘음(인증 전) | 413 | `REQUEST_BODY_TOO_LARGE`(00 §12) |
 | `PUT` 본문이 multipart가 아님. multipart 본문을 실은 `DELETE` | 415 | 없음. Spring 표준 `ProblemDetail` |
 | 프로필 요청 한도를 넘음 | 429 | `TOO_MANY_REQUESTS`, `Retry-After` 헤더 |
-| 서버 오류. 저장 결과를 확인하지 못함 | 500 | `INTERNAL_SERVER_ERROR` |
+| 서버 오류(디코딩 중 메모리 부족 같은 JVM 오류 포함). 저장 결과를 확인하지 못함 | 500 | `INTERNAL_SERVER_ERROR` |
 | 저장소를 쓰지 않게 설정한 서버(`PUT`). 저장소 오류 | 503 | `PROFILE_IMAGE_UNAVAILABLE` |
 | 처리 자리 대기나 잠금 대기가 3초를 넘음, 교착. `Retry-After` 없음 | 503 | `PROFILE_IMAGE_BUSY` |
 
@@ -153,7 +153,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | 1 | ARTIST·EVENT_PARTNER의 `PUT`은 `200`이고 응답 필드가 `profileImageUrl` 하나다. 응답 머리글이 `Cache-Control: no-store`다 |
 | 2 | 검사 순서(§2.2): 토큰 없음 `401`, 시연 허용 목록 밖 `403 DEMO_WRITE_NOT_ALLOWED`, JSON 본문 `415`(한도를 쓰지 않음), 다른 역할 `403`, 한도 초과 `429`, `SUSPENDED` `403`, 저장소 꺼짐 `503 PROFILE_IMAGE_UNAVAILABLE`, 자리 없음 `503 PROFILE_IMAGE_BUSY` |
 | 3 | §4의 `400` 경우마다 그 `code`다. 10MiB + 1바이트 파일은 `413`(`ProblemDetail`)이다 |
-| 4 | 저장된 이미지는 JPEG이고 긴 변이 512px 이하이며 메타데이터가 없다. EXIF 방향 8가지가 모두 바로 선다 |
+| 4 | 저장된 이미지는 JPEG이고 긴 변이 512px 이하이며 메타데이터가 없다. JPEG의 EXIF 방향 8가지가 모두 바로 선다. 디코딩 중 JVM 오류(`OutOfMemoryError` 등)는 `400`이 아니라 `500`이다 |
 | 5 | `DELETE`는 이미지가 있어도 없어도 `204`다. `SUSPENDED` 회원과 저장소를 끈 서버에서도 `204`다. multipart 본문을 실으면 토큰이 없어도 `415`다 |
 | 6 | 05·09 응답에 `profileImageUrl` 키가 늘 있다. 이미지가 없으면 `null`이다. 주소 만들기에 실패해도 `200`이고 그 칸만 `null`이다 |
 | 7 | EVENT_PARTNER는 `ACTIVE` ARTIST의 주소를 받고, `SUSPENDED` ARTIST의 주소는 받지 않는다 |
