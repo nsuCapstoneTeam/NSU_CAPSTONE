@@ -27,12 +27,7 @@ class ProfileImageSweeperSchedulingIntegrationTest extends ProfileImageIntegrati
     /** 저장소 기반 클래스는 예약 실행을 사실상 끄므로, 같은 LocalStack에 간격만 짧게 해서 붙는다. */
     @DynamicPropertySource
     static void storageWithShortSweepInterval(DynamicPropertyRegistry registry) {
-        var localStack = ProfileImageStorageIntegrationTestBase.LOCALSTACK;
-        registry.add("profile-image.storage.enabled", () -> "true");
-        registry.add("profile-image.storage.bucket", () -> ProfileImageStorageIntegrationTestBase.BUCKET);
-        registry.add("profile-image.storage.region", localStack::getRegion);
-        registry.add(
-                "profile-image.storage.endpoint", () -> localStack.getEndpoint().toString());
+        ProfileImageStorageIntegrationTestBase.storage(registry);
         registry.add("profile-image.sweep-interval", () -> "PT2S");
     }
 
