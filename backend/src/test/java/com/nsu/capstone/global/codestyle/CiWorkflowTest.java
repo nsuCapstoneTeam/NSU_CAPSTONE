@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -345,11 +346,37 @@ class CiWorkflowTest {
                 .isFalse();
     }
 
-    /** 최상위 권한은 contents: read뿐이고, 파일이 secrets 컨텍스트를 참조하지 않는다. */
+    /** 최상위 권한은 contents: read뿐이고, 파싱한 YAML의 문자열 값에서 Actions 표현식이 secrets 컨텍스트를 참조하지 않는다. */
     static boolean forkCodeGetsReadOnlyAccess(String workflowYaml) {
-        return Map.of("contents", "read").equals(workflow(workflowYaml).get("permissions"))
-                // secrets.X만 찾으면 secrets['X'], toJSON(secrets), 대문자 표기가 빠진다.
-                && !SECRETS_CONTEXT.matcher(workflowYaml).find();
+        Map<?, ?> workflow = workflow(workflowYaml);
+        return Map.of("contents", "read").equals(workflow.get("permissions")) && !referencesSecrets(workflow);
+    }
+
+    private static boolean referencesSecrets(Object node) {
+        if (node instanceof Map<?, ?> map) {
+            return map.entrySet().stream()
+                    .anyMatch(entry -> referencesSecrets(entry.getKey()) || referencesSecrets(entry.getValue()));
+        }
+        if (node instanceof List<?> list) {
+            return list.stream().anyMatch(CiWorkflowTest::referencesSecrets);
+        }
+        return node instanceof String text
+                && expressionsIn(text).stream()
+                        .anyMatch(expression ->
+                                SECRETS_CONTEXT.matcher(expression).find());
+    }
+
+    /** `${{`부터 다음 `}}`까지. `}}`가 없으면 문자열 끝까지 표현식으로 본다. */
+    private static List<String> expressionsIn(String text) {
+        List<String> expressions = new ArrayList<>();
+        int start = text.indexOf("${{");
+        while (start >= 0) {
+            int end = text.indexOf("}}", start);
+            int stop = end < 0 ? text.length() : end;
+            expressions.add(text.substring(start, stop));
+            start = text.indexOf("${{", stop);
+        }
+        return expressions;
     }
 
     /** ADR ci_lint/01 5절 7: 포크 PR의 코드가 돌아도 저장소에 쓰거나 비밀값을 읽을 수 없다. */
@@ -381,11 +408,29 @@ class CiWorkflowTest {
         for (String jobKey : List.of(
                 "env: {TOKEN: '${{ secrets.TOKEN }}'}",
                 "env: {TOKEN: \"${{ SECRETS['TOKEN'] }}\"}",
-                "env: {ALL: '${{ toJSON(secrets) }}'}")) {
+                "env: {ALL: '${{ toJSON(secrets) }}'}",
+                "steps: [{run: 'echo ${{ secrets.X'}]")) {
             assertThat(forkCodeGetsReadOnlyAccess(template.formatted(readOnly, jobKey)))
                     .as(jobKey)
                     .isFalse();
         }
+    }
+
+    @Test
+    void 주석이나_표현식_밖의_secrets_글자는_통과한다() {
+        String workflow = """
+                # This workflow uses no secrets
+                permissions:
+                  contents: read
+                jobs:
+                  backend-test:
+                    runs-on: ubuntu-latest
+                    steps:
+                      - name: secrets 없음
+                        run: echo "no secrets"
+                """;
+
+        assertThat(forkCodeGetsReadOnlyAccess(workflow)).isTrue();
     }
 
     /** 어느 job 하나는 건너뛰거나 실패를 무시할 수 없는 상태로 전체 테스트나 global.logging 테스트를 돌린다. */
