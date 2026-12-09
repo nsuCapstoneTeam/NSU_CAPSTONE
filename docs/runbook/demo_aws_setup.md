@@ -240,9 +240,12 @@ curl -sI --cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/i
 
 결과(2026-12-09, `clapsound.me`): 22번은 규칙을 지운 뒤 연결 안 됨, 8080·5432·6379 연결 안 됨, `http`는 301 → `https://clapsound.me/`, 인증서 없이 `https`는 403이고 `strict-transport-security: max-age=31536000`, 인증서(Let's Encrypt, 2027-03-08까지)를 주면 200, 브라우저에 `.p12`를 설치하고 접속하면 "시연 서버 준비 중입니다.", 서버의 `sudo certbot renew --dry-run` 성공. 8080은 서버에 듣는 것이 없어 약한 근거이고 backend 배포 뒤 다시 본다. 미검증: 팀 전용에서 폐기한 인증서, 휴대폰의 `.p12` 설치.
 
-SSH 접속 기록(N7). 대상 서버에 SSH 공개키로 로그인했다가 나오는 것을 한 번 하고, 그 기록이 호스트와 CloudWatch에 같은 계정·IP로 남는지 본다. 22번은 작업 때만 연다(`ssh-allow.sh` 또는 콘솔에서 '내 IP'를 추가했다가 닫는다). 로그를 읽는 SSH 연결도 로그인 기록을 남기므로 "마지막 몇 줄"로는 시험 세션을 고를 수 없다. 종료 줄(`session closed`)에는 출발지 IP가 없어 IP로 거르면 사라진다. 그래서 로그인 줄에서 내 IP의 sshd PID를 먼저 찾고, 그 PID로 로그인·종료 줄을 함께 고른다.
+SSH 접속 기록(N7). **사람 단계**(`aws`·`ssh`·`ssh-allow.sh`는 사람 확인 명령이다). 이미 구성된 EC2에서 시험 접속 한 건과 비밀번호 인증 거절을 확인하고, 그 기록이 호스트와 CloudWatch에 같은 계정·출발 IP·접속·종료 시각으로 남는지 본다. 개인 식별값(계정명·IP)은 기록에 옮기지 않고 결과(같음·다름)만 적는다.
+
+로그를 읽는 SSH 연결도 로그인 기록을 남기므로 "마지막 몇 줄"로는 시험 세션을 고를 수 없고, 종료 줄(`session closed`)에는 출발지 IP가 없어 IP로 거르면 사라진다. 그래서 로그인 줄에서 내 IP의 sshd PID를 먼저 찾고, 그 PID로 로그인·종료 줄을 함께 고른다.
 
 ```bash
+backend/deploy/aws/ssh-allow.sh add <운영자 이름>                              # 22번을 지금 내 IP에만 연다(콘솔에서 '내 IP' 규칙을 더해도 된다)
 ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password $H true   # 비밀번호 인증은 거절(Permission denied)
 date -u +%FT%TZ; ssh $H true; date -u +%FT%TZ                                 # 공개키 로그인·종료 한 번. 두 시각과 내 IP(curl -s https://checkip.amazonaws.com)를 적어 둔다
 # 서버 1: 시험 시각 근처의 내 IP 로그인 줄에서 PID를 찾는다(로그를 읽는 연결도 보이므로 시각으로 시험 세션을 고른다)
@@ -252,9 +255,10 @@ ssh $H 'sudo grep -F "sshd[<PID>]" /var/log/auth.log'
 # CloudWatch: 같은 PID 줄을 찾는다. 시각 범위는 시험 전후로 넉넉히 잡는다
 aws logs filter-log-events --profile nsu-demo --log-group-name /nsu-demo/ssh \
   --start-time <시작 epoch ms - 10분> --end-time <종료 epoch ms + 10분> --filter-pattern '"sshd[<PID>]"' --query 'events[].message' --output text
+backend/deploy/aws/ssh-allow.sh remove <운영자 이름>                           # 22번을 닫는다. 밖에서 nc -z <Elastic IP> 22가 실패해야 한다
 ```
 
-호스트와 CloudWatch 모두에서 같은 PID의 `Accepted publickey`(계정·IP)와 `session closed`가 보여야 한다. CloudWatch 에이전트에는 `timestamp_format`이 없어(`backend/deploy/ec2/cloudwatch-agent.json`) 이벤트 시각이 줄에 적힌 시각이 아니라 에이전트가 읽은 시각일 수 있다. 그래서 시각은 비교하지 않고, 줄 안의 PID·계정·IP로 대조하며 시각은 넉넉한 검색 범위로만 쓴다. 결과: **미검증**(공개키 로그인·종료 기록 대조는 아직 하지 않았다. 첫 배포 때 실제 로그로 한다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
+예상 결과: 비밀번호 인증은 `Permission denied`. 호스트와 CloudWatch 모두에서 같은 PID의 `Accepted publickey`(계정·IP)와 `session closed`가 보인다. 확인 방법: CloudWatch 에이전트에는 `timestamp_format`이 없어(`backend/deploy/ec2/cloudwatch-agent.json`) 이벤트 시각이 줄에 적힌 시각이 아니라 에이전트가 읽은 시각일 수 있다. 이벤트 시각은 검색 범위를 잡는 데만 쓰고, 호스트와 CloudWatch 로그 **메시지 본문**의 접속·종료 원래 시각이 서로 같고 위에서 적어 둔 시험 시각 안에 드는지 대조한다. 결과: **미검증**(N7 실제 대조는 첫 배포 때 석윤이 수행한다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
 
 ### 7-4. 비밀값 주입(AC2)과 Redis 대체 확인(D1·D3)
 
