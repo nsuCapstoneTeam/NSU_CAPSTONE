@@ -299,7 +299,7 @@ backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상
 
 - 메일·문자 발송(`RESEND_ENABLED`·`RESEND_API_KEY`·`RESEND_FROM_EMAIL`, `SOLAPI_ENABLED`·`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SOLAPI_FROM_NUMBER`)은 [Redis를 켜는 절차](./demo_deployment.md)를 끝낸 뒤 넣는다. 기본값이 꺼짐이라 그 전에는 넣지 않아도 서버가 뜬다(인증 코드 발송은 `503`).
 - 이미 compose가 고정하는 값은 Parameter Store에 넣지 않는다: `APP_ENVIRONMENT`, `SPRING_PROFILES_ACTIVE`, `SPRINGDOC_API_DOCS_ENABLED`, `SERVER_FORWARD_HEADERS_STRATEGY`, `LC_ALL`(compose의 `environment`가 환경 파일보다 우선한다).
-- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`·`LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)`·`NSU_LOGGING_LOCAL_MODE`·`SPRING_APPLICATION_JSON`·`DEBUG`·`TRACE`(L4, logging ADR Decision 9. `LOGGING_LEVEL_*`는 앱이 하한으로 올려 막지 않는다), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
+- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`·`LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)`·`NSU_LOGGING_LOCAL_MODE`·`SPRING_APPLICATION_JSON`·`DEBUG`·`TRACE`(L4, logging ADR Decision 9. `LOGGING_LEVEL_*`는 앱이 하한으로 올려 막지 않는다. ADR은 `com.nsu.capstone` 밖 로거의 `LOGGING_LEVEL_*`도 두지 않는 쪽이고, 두면 시작 때 ERROR 한 줄이 남는다. 그 줄은 사람이 H6에서 본다), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
 
 ```bash
 sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
@@ -329,6 +329,8 @@ scp backend/deploy/compose.yaml backend/deploy/nginx/demo.conf.template backend/
 ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ && sudo cp demo.conf.template forwarded-headers.conf /opt/nsu-demo/nginx/ \
   && sudo install -m 755 deploy-backend.sh write-env.sh /opt/nsu-demo/bin/ && rm -rf /tmp/nsu-demo-upload'
 ```
+
+이 목록에 없는 파일(`certbot-deploy-hook.sh`, `nginx/access/*.conf`, `set-access-stage.sh` 등)이 바뀌었으면 같은 방식으로 그 파일만 더한다(스크립트는 `install -m 755 … /opt/nsu-demo/bin/`, 설정은 `cp`).
 
 서버에서:
 
@@ -374,33 +376,33 @@ sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-
 ```bash
 # 운영자 PC, 배포한 커밋을 체크아웃한 저장소에서 (Node 24)
 cd frontend && npm ci && VITE_AUTH_API=server npm run build   # 값을 npm run build 앞에 둔다. 깨끗한 checkout에서 빌드한다(.env.local의 개발 값이 섞이지 않게)
-grep -l 'api/v1/auth/login' dist/assets/*.js | head -1   # 서버 모드 번들이면 파일이 나온다
 ssh $H 'rm -rf /tmp/nsu-demo-dist' && scp -r dist $H:/tmp/nsu-demo-dist
 # 서버: 자산을 먼저, index.html을 마지막에 둔다(옛 index가 없어진 자산을 가리키는 시간을 줄인다). html 폴더를 통째로 바꾸지 않는다
 ssh $H 'cd /tmp/nsu-demo-dist && for f in $(ls | grep -v "^index.html$"); do sudo cp -r "$f" /opt/nsu-demo/nginx/html/; done \
   && sudo cp index.html /opt/nsu-demo/nginx/html/ && sudo chmod -R a+rX /opt/nsu-demo/nginx/html && rm -rf /tmp/nsu-demo-dist'
 ```
 
+- 서버 모드로 빌드됐는지는 번들의 문자열로 가려내지 못한다(체험 모드 번들에도 같은 API 경로 문자열이 있다). 배포 뒤 브라우저에서 가입 화면에 체험 모드 안내가 없는 것으로 본다(F1, `sign-up-flow.jsx`가 체험 모드에서만 안내를 보인다).
 - 같은 출처라 화면은 `/api/...`를 상대 경로로 부른다. 글꼴은 번들(`@fontsource`)에 들어 있어 외부 글꼴 서버를 부르지 않는다(F4, 브라우저 개발자 도구의 Network에서 외부 요청이 없는지 본다).
 - 옛 해시 파일이 `assets`에 쌓인다. 시연 기간에는 두고 초기화 때 비운다.
 - nginx 설정이 바뀌었으면 `demo.conf.template`·`forwarded-headers.conf`를 9-4의 명령으로 올리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`로 다시 만든다(템플릿은 시작할 때만 읽는다). backend 없이도 nginx는 시작한다(`/api`는 502).
 
-nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과는 NSU-152 PR에 적는다). `H=<도메인>`, `C=(--cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/issued/<이름>/client.key)`로 둔다.
+nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과는 NSU-152 PR에 적는다). `D=<도메인>`(위의 `H`는 ssh 대상이라 따로 둔다), `C=(--cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/issued/<이름>/client.key)`로 둔다.
 
 | 요구 | 명령 | 기대 |
 |---|---|---|
-| N8 | `for p in /v3/api-docs /v3/api-docs.yaml /scalar /scalar/scalar.js /actuator/health; do curl -s -o /dev/null -w "$p %{http_code}\n" "${C[@]}" https://$H$p; done` | 모두 404 |
+| N8 | `for p in /v3/api-docs /v3/api-docs.yaml /scalar /scalar/scalar.js /actuator/health; do curl -s -o /dev/null -w "$p %{http_code}\n" "${C[@]}" https://$D$p; done` | 모두 404 |
 | N2 알 수 없는 Host | `curl -sk -o /dev/null -w '%{http_code}\n' --resolve evil.test:443:<Elastic IP> https://evil.test/` 와 `curl -sk -o /dev/null -w '%{http_code}\n' -H 'Host: evil.test' https://<Elastic IP>/` | `000`(핸드셰이크 거절), `421` 또는 `000` |
 | N2 전달 헤더 | `sudo docker exec nsu-demo-nginx-1 nginx -T 2>/dev/null \| grep -c forwarded-headers.conf` | 1 이상. 위조 헤더가 덮어써지는 것은 `nginx-proxy-test.sh`(가짜 upstream)가 보이고, 서버에서는 서로 다른 IP의 한도 분리를 README "프록시 IP 신뢰 경계"의 방법으로 본다 |
-| N4 업로드 | `head -c 36700160 /dev/zero > /tmp/35m.bin; head -c 39845888 /dev/zero > /tmp/38m.bin;` 토큰 없이 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/35m.bin https://$H/api/v1/me/music`, 같은 방식으로 `PUT .../api/v1/me/music/<id>/copyright-registration`, 그리고 38MiB | 35MiB는 앱의 JSON `401`(nginx를 지나 앱의 `max-swallow-size`까지 통과), 38MiB는 nginx `413` |
-| N4 | `head -c 2097152 /dev/zero > /tmp/2m.bin; curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/2m.bin https://$H/api/v1/auth/login` | 413(nginx) |
-| HSTS | `curl -sI "${C[@]}" https://$H/api/v1/auth/login \| grep -ci strict-transport-security` | 1(`max-age=31536000`, `includeSubDomains` 없음) |
+| N4 업로드 | `head -c 36700160 /dev/zero > /tmp/35m.bin; head -c 39845888 /dev/zero > /tmp/38m.bin;` 토큰 없이 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -H 'Content-Type: multipart/form-data; boundary=x' -X POST --data-binary @/tmp/35m.bin https://$D/api/v1/me/music`, 같은 방식으로 `PUT .../api/v1/me/music/<id>/copyright-registration`, 그리고 38MiB | 35MiB는 앱의 JSON `401`(nginx를 지나 앱의 `max-swallow-size`까지 통과), 38MiB는 nginx `413`(HTML). `Content-Type`을 multipart로 두는 이유: 그렇지 않으면 앱의 본문 필터(64KiB)가 인증보다 먼저 JSON `413`을 낸다. 이 `401`은 코드를 읽고 정한 기대값이고 실제 앱으로는 확인하지 못했다. 다르면 `-D -`로 응답 머리글(`X-Request-Id` 유무)을 보고 어느 쪽이 답했는지 가린다 |
+| N4 | `head -c 2097152 /dev/zero > /tmp/2m.bin; curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/2m.bin https://$D/api/v1/auth/login` | 413(nginx) |
+| HSTS | `curl -sI "${C[@]}" https://$D/api/v1/auth/login \| grep -ci strict-transport-security` | 1(`max-age=31536000`, `includeSubDomains` 없음) |
 | L2 | 위 요청 뒤 `sudo docker logs --tail 5 nsu-demo-nginx-1` | `시각 메서드 경로 상태 upstream상태 처리시간 요청ID` 한 줄, 쿼리·Referer 없음 |
-| L3 | `curl -s -o /dev/null "${C[@]}" "https://$H/api/v1/auth/oauth/callback/google?code=FAKE-CODE&state=FAKE-STATE"`, `curl -s -o /dev/null "${C[@]}" "https://$H/events/1?code=FAKE-CODE"`, 그리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml stop backend` 뒤 같은 콜백 요청(502 또는 504), `deploy-backend.sh`(인수 없이)로 되살린 뒤 `sudo docker logs nsu-demo-nginx-1 2>&1 \| grep -c FAKE-` | 0 |
-| F1·F2 | 브라우저(팀 인증서)로 `https://$H/` 를 열고 로그인 화면이 보이는지, `/events/1` 같은 모르는 경로에서 새로 고침해도 화면이 나오는지 | 화면 표시, `Referrer-Policy: no-referrer` 응답 헤더 |
+| L3 | `curl -s -o /dev/null "${C[@]}" "https://$D/api/v1/auth/oauth/callback/google?code=FAKE-CODE&state=FAKE-STATE"`, `curl -s -o /dev/null "${C[@]}" "https://$D/events/1?code=FAKE-CODE"`, 그리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml stop backend` 뒤 같은 콜백 요청(502 또는 504), `deploy-backend.sh`(인수 없이)로 되살린 뒤 `sudo docker logs nsu-demo-nginx-1 2>&1 \| grep -c FAKE-` | 0 |
+| F1·F2 | 브라우저(팀 인증서)로 `https://$D/` 를 열고 로그인 화면이 보이는지, `/events/1` 같은 모르는 경로에서 새로 고침해도 화면이 나오는지 | 화면 표시, `Referrer-Policy: no-referrer` 응답 헤더 |
 
 - logging ADR Decision 9의 "upstream 소켓을 못 만드는" 시나리오(`worker_rlimit_nofile`을 낮춰 콜백 location에서 오류를 내는 것)는 로컬 시험과 이 표 모두에 넣지 않았다. 위 L3의 502·504 확인으로 대신하고, 이 한계를 결과에 적는다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
-- 폐기한 인증서가 400을 받는지와 휴대폰의 `.p12` 설치는 NSU-151이 첫 배포 때 확인하기로 남긴 것이다: `team-ca.sh revoke <이름>` 뒤 CRL을 올리고(6-3) 그 기기로 `https://$H/`가 `400`인지, 새 이름으로 발급해 휴대폰에 설치한 `.p12`로 화면이 열리는지 본다.
+- 폐기한 인증서가 400을 받는지와 휴대폰의 `.p12` 설치는 NSU-151이 첫 배포 때 확인하기로 남긴 것이다: `team-ca.sh revoke <이름>` 뒤 CRL을 올리고(6-3) 그 기기로 `https://$D/`가 `400`인지, 새 이름으로 발급해 휴대폰에 설치한 `.p12`로 화면이 열리는지 본다.
 
 ## 로컬 시험
 
