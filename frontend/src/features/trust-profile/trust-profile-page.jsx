@@ -6,7 +6,7 @@ import { tokenStore } from '../auth/api/auth-token.js';
 import VerifiedBadge from '../my-page/components/verified-badge.jsx';
 import { badgeView } from '../my-page/verification-badge.js';
 import { createTrustProfileApi, verificationItemsOf } from './trust-profile-api.js';
-import { COPYRIGHT_NOTE, DEMO_ARTISTS, DISPLAY_ONLY_NOTE, demoTrustProfile, hasCopyright, trustErrorView } from './trust-profile-view.js';
+import { DEMO_ARTISTS, DISPLAY_ONLY_NOTE, copyrightNotes, demoTrustProfile, trustErrorView } from './trust-profile-view.js';
 import './trust-profile.css';
 
 // 행사 관계자가 보는 아티스트 확인 항목 (NSU-198, 계약 docs/api/01_trust_profile.md, 시연 5단계)
@@ -137,7 +137,14 @@ export default function TrustProfilePage({ artistId, onBack, onLogin, load = def
             ) : (
               <p className="tp-muted">아티스트가 실명 본인확인이나 등록부 대조를 마치면 여기에 보여요.</p>
             )}
-            {hasCopyright(state.profile) && <p className="tp-note">{COPYRIGHT_NOTE}</p>}
+            {copyrightNotes(state.profile).map((note) => (
+              <p
+                key={note}
+                className="tp-note"
+              >
+                {note}
+              </p>
+            ))}
           </>
         )}
 

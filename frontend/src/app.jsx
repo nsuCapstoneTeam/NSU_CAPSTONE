@@ -354,8 +354,9 @@ export default function App() {
                   <button
                     className="primary small"
                     onClick={() => {
-                      navigate('artist-login');
-                      // 주소로 연 행사 상세에서 로그인하면 그 행사로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
+                      // 아티스트 확인 항목은 행사 관계자가 보는 화면이라 행사 관계자 로그인으로 (본문 로그인 버튼과 같게, CodeRabbit 리뷰)
+                      navigate(page === 'artist-trust' ? 'organizer-login' : 'artist-login');
+                      // 주소로 연 화면(행사 상세 등)에서 로그인하면 그 화면으로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
                       if (hasRouteId(page)) setReturnTo(page);
                     }}
                   >

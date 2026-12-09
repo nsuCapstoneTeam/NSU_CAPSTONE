@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ERROR_MESSAGES, TrustProfileApiError, verificationItemsOf } from './trust-profile-api.js';
-import { DEMO_ARTISTS, demoTrustProfile, hasCopyright, trustErrorView } from './trust-profile-view.js';
+import { DEMO_ARTISTS, copyrightNotes, demoTrustProfile, trustErrorView } from './trust-profile-view.js';
 
 describe('trustErrorView', () => {
   it('404·400·연결 실패는 ERROR_MESSAGES 문구 그대로 (이슈 AC)', () => {
@@ -31,11 +31,32 @@ describe('체험판 예시', () => {
     assert.deepEqual(verificationItemsOf(a).listItems, ['실명 본인확인']);
     assert.deepEqual(verificationItemsOf(b).listItems, ['실명 본인확인', '시연용 가상 등록부와 일치']);
     assert.deepEqual(verificationItemsOf(c).listItems, []);
-    assert.equal(hasCopyright(b), true);
-    assert.equal(hasCopyright(a), false);
+    assert.equal(copyrightNotes(b).length, 1);
+    assert.deepEqual(copyrightNotes(a), []);
   });
 
   it('예시가 아닌 ID는 ARTIST_NOT_FOUND', async () => {
     await assert.rejects(demoTrustProfile('nope'), (e) => e instanceof TrustProfileApiError && e.code === 'ARTIST_NOT_FOUND');
+  });
+});
+
+describe('copyrightNotes (등록부마다 뜻이 다름)', () => {
+  const withCopyright = (...providers) => ({ verifications: [{ type: 'IDENTITY', provider: null }, ...providers.map((provider) => ({ type: 'COPYRIGHT', provider }))] });
+
+  it('DEMO는 가상 등록부라 실제 등록·실명 일치가 아니라고 말한다', () => {
+    const [note] = copyrightNotes(withCopyright('DEMO'));
+    assert.match(note, /팀이 만든 예시 등록부/);
+    assert.match(note, /실명 일치를 확인한 것은 아니에요/);
+    assert.doesNotMatch(note, /이름과 같다는 뜻/);
+  });
+
+  it('한국저작권위원회 등록부는 실명이 저작자·권리자 이름과 같다는 뜻', () => {
+    assert.match(copyrightNotes(withCopyright('COPYRIGHT_COMMISSION'))[0], /이름과 같다는 뜻/);
+  });
+
+  it('모르는 등록부는 실제 등록으로 보지 말라고 하고, 등록부마다 한 줄씩', () => {
+    const notes = copyrightNotes(withCopyright('DEMO', 'NEW_ONE', 'DEMO'));
+    assert.equal(notes.length, 2);
+    assert.match(notes[1], /보지 말아 주세요/);
   });
 });

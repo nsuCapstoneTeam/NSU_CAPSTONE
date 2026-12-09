@@ -22,10 +22,22 @@ export function trustErrorView(code) {
   };
 }
 
-// 등록부 일치(COPYRIGHT)가 있는지. 있으면 그 뜻을 덧붙인다 (계약 01 §4.3)
-export const hasCopyright = (profile) => (profile?.verifications ?? []).some((v) => v?.type === 'COPYRIGHT');
-export const COPYRIGHT_NOTE =
-  '등록부와 일치는 실명 본인확인 이름이 저작권 등록부의 저작자·권리자 이름과 같다는 뜻이에요. 올린 음원이 그 저작물인지 확인한 것은 아니에요.';
+// 등록부 일치(COPYRIGHT)의 뜻을 등록부(provider)마다 한 줄씩 (계약 01 §4.3, ADR identity_verification/00 표시 원칙)
+//   DEMO: 팀이 만든 가상 등록부라 실제 등록·실명 일치가 아님을 밝힌다 (CodeRabbit 리뷰)
+//   COPYRIGHT_COMMISSION: 실명이 등록부의 저작자·권리자 이름과 같다는 뜻
+//   모르는 등록부: 실제 등록부로 보이게 쓰지 않는다
+const COPYRIGHT_NOTES = {
+  DEMO: '시연용 가상 등록부와 일치는 팀이 만든 예시 등록부와 비교한 결과예요. 실제 저작권 등록이나 실명 일치를 확인한 것은 아니에요.',
+  COPYRIGHT_COMMISSION:
+    '등록부와 일치는 실명 본인확인 이름이 저작권 등록부의 저작자·권리자 이름과 같다는 뜻이에요. 올린 음원이 그 저작물인지 확인한 것은 아니에요.',
+};
+const UNKNOWN_COPYRIGHT_NOTE = '저작권 등록부와 일치는 어느 등록부와 비교했는지 이 화면이 알 수 없는 결과예요. 실제 저작권 등록을 확인한 것으로 보지 말아 주세요.';
+
+export function copyrightNotes(profile) {
+  const providers = [...new Set((profile?.verifications ?? []).filter((v) => v?.type === 'COPYRIGHT').map((v) => v.provider ?? ''))];
+  return providers.map((provider) => (Object.hasOwn(COPYRIGHT_NOTES, provider) ? COPYRIGHT_NOTES[provider] : UNKNOWN_COPYRIGHT_NOTE));
+}
+
 export const DISPLAY_ONLY_NOTE = '확인 항목은 표시만 하고 추천 순위에는 쓰지 않아요.';
 
 // ── 체험판 예시 (이 API에는 체험 모드가 없어 화면 쪽에 둔다). 시연 대본 5단계의 A·B와 같은 모양 ──
