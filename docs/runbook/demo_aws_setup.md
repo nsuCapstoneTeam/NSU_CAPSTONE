@@ -286,6 +286,7 @@ CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl backend/d
 OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/restart-marker-watch-test.sh
 OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
+backend/deploy/test/status-test.sh
 ```
 
 `nginx-access-test.sh`는 인증서 만들기(팀 CA·서버 인증서)의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 단계 전환 출력은 여전히 숨긴다. 간헐로 멈추면 그 출력을 그대로 남긴다.

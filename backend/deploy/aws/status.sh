@@ -30,7 +30,9 @@ section "ElastiCache"
 aws elasticache describe-replication-groups --output table \
   --query "ReplicationGroups[?starts_with(ReplicationGroupId, '$PROJECT')].{id:ReplicationGroupId,state:Status,node:CacheNodeType,tls:TransitEncryptionEnabled,auth:AuthTokenEnabled,snapshots:SnapshotRetentionLimit}"
 # 조회 실패(권한·통신)를 "없음"으로 보이게 하지 않는다. 그룹이 없을 때는 조회하지 않고, 있으면 실패 시 멈춘다
-if [[ -z "$(nz "$(aws elasticache describe-replication-groups --query "ReplicationGroups[?ReplicationGroupId=='$PROJECT-cache'].ReplicationGroupId | [0]" --output text)")" ]]; then
+cache_group="$(aws elasticache describe-replication-groups \
+  --query "ReplicationGroups[?ReplicationGroupId=='$PROJECT-cache'].ReplicationGroupId | [0]" --output text)"
+if [[ -z "$(nz "$cache_group")" ]]; then
   cache_snaps="(그룹 없음)"
 else
   cache_snaps="$(aws elasticache describe-snapshots --replication-group-id "$PROJECT-cache" \
