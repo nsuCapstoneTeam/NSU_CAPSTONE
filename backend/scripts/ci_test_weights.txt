@@ -1,26 +1,37 @@
 # CI 테스트 묶음 가중치: <클래스 전체 이름> <초(반올림한 정수)>. 반올림 전 10초 이상 걸린 바깥 클래스만 둔다.
-# 출처: main 실행 48259972129(커밋 5ec95600, 2026-12-09)의 결과 XML. 중첩 클래스 시간은 바깥 클래스에 더했다.
+# 출처: PR #400 첫 실행 48348922909(병합 커밋 3e0d238d, 2026-12-09)의 묶음 4개 결과 XML 합. 중첩 클래스 시간은 바깥 클래스에 더했다.
 # 다시 만들기: python3 backend/scripts/ci_test_shards.py weights --results <결과 XML 폴더>
 # 표에 없는 클래스는 이름 기본값(IntegrationTest로 끝나면 2.2초, 그 밖 0.5초)을 쓴다.
-com.nsu.capstone.demo.DemoRoundSeedJarIntegrationTest 339
-com.nsu.capstone.event.region.ProfileRegionMigrationIntegrationTest 164
-com.nsu.capstone.verification.identity.IdentitySeedJarIntegrationTest 101
-com.nsu.capstone.global.logging.LogStartupPrivacyTest 45
-com.nsu.capstone.global.logging.LogDeviceSelfCheckTest 39
-com.nsu.capstone.recommendation.result.RecommendationApiIntegrationTest 33
-com.nsu.capstone.music.DemoMusicSeedJarIntegrationTest 33
+com.nsu.capstone.demo.DemoRoundSeedJarIntegrationTest 279
+com.nsu.capstone.event.region.ProfileRegionMigrationIntegrationTest 261
+com.nsu.capstone.verification.identity.IdentitySeedJarIntegrationTest 103
+com.nsu.capstone.global.logging.LogStartupPrivacyTest 55
+com.nsu.capstone.global.logging.LogDeviceSelfCheckTest 48
+com.nsu.capstone.music.DemoMusicSeedJarIntegrationTest 45
+com.nsu.capstone.profileimage.ProfileImageUploadIntegrationTest 37
+com.nsu.capstone.recommendation.result.RecommendationApiIntegrationTest 34
+com.nsu.capstone.music.S3PrivateObjectStoreIntegrationTest 29
 com.nsu.capstone.ArtistOAuthSignupIntegrationTest 27
+com.nsu.capstone.profileimage.ProfileImageStartupTest 27
+com.nsu.capstone.DemoSignupTermsIntegrationTest 27
 com.nsu.capstone.music.AudioRegistrationRunIntegrationTest 26
-com.nsu.capstone.music.AudioUrlsIntegrationTest 26
-com.nsu.capstone.music.AiInputRejectionsIntegrationTest 24
-com.nsu.capstone.comment.CommentConcurrencyIntegrationTest 23
+com.nsu.capstone.NsuCapstoneApplicationTests 25
+com.nsu.capstone.music.AiInputRejectionsIntegrationTest 25
+com.nsu.capstone.comment.CommentConcurrencyIntegrationTest 24
+com.nsu.capstone.admin.AdminMirrorEnumTest 23
+com.nsu.capstone.music.AudioUrlsIntegrationTest 20
 com.nsu.capstone.artist.schedule.ArtistScheduleLockWaitApiIntegrationTest 19
-com.nsu.capstone.global.logging.LocalModeTest 16
+com.nsu.capstone.global.logging.LocalModeTest 15
 com.nsu.capstone.verification.externalaccount.application.ExternalAccountLockBusyIntegrationTest 15
-com.nsu.capstone.recommendation.result.InstantRecommendationApiIntegrationTest 14
-com.nsu.capstone.artist.profile.ArtistProfileConcurrencyIntegrationTest 14
-com.nsu.capstone.global.config.DatabaseTimeoutIntegrationTest 14
+com.nsu.capstone.recommendation.result.InstantRecommendationApiIntegrationTest 15
+com.nsu.capstone.recommendation.result.AudioUrlApiIntegrationTest 14
+com.nsu.capstone.global.codestyle.LogSafetyFilesTest 13
+com.nsu.capstone.global.config.DatabaseTimeoutIntegrationTest 13
+com.nsu.capstone.artist.profile.ArtistProfileConcurrencyIntegrationTest 13
 com.nsu.capstone.board.BoardPostConcurrencyIntegrationTest 13
-com.nsu.capstone.global.codestyle.LogSafetyFilesTest 12
-com.nsu.capstone.recommendation.result.AudioUrlApiIntegrationTest 12
-com.nsu.capstone.ClientIpTrustIntegrationTest 11
+com.nsu.capstone.ClientIpTrustIntegrationTest 12
+com.nsu.capstone.OAuthAuthorizationFlowIntegrationTest 11
+com.nsu.capstone.music.MusicUploadIntegrationTest 11
+com.nsu.capstone.SignupHardeningIntegrationTest 10
+# 표에 넣지 않은 통합 테스트 261개 평균 2.60초(이름 기본값 2.2초)
+# 표에 넣지 않은 그 밖 237개 평균 0.58초(이름 기본값 0.5초)

@@ -594,12 +594,44 @@ class WeightsCommandTest(unittest.TestCase):
 
 
 class RepositoryWeightsFileTest(unittest.TestCase):
-    def test_the_committed_weight_file_is_readable_and_lists_the_twenty_two_slow_classes(self):
-        weights = shards.read_weights(shards.SCRIPTS_DIR / "ci_test_weights.txt")
+    """가중치 파일은 다시 만드는 값이라 클래스 수나 초를 고정하지 않고 모양만 본다."""
 
-        self.assertEqual(22, len(weights))
-        self.assertEqual(3390, weights["com.nsu.capstone.demo.DemoRoundSeedJarIntegrationTest"])
-        self.assertEqual(1020, sum(weights.values()) // 10)
+    @staticmethod
+    def shape_problems(path):
+        weights = shards.read_weights(path)
+        problems = []
+        if not weights:
+            problems.append("가중치 줄이 하나도 없다")
+        for name, weight in weights.items():
+            if weight < 100:
+                problems.append("10초 미만이다: %s" % name)
+            if "$" in name:
+                problems.append("바깥 클래스가 아니다: %s" % name)
+        values = list(weights.values())
+        if any(earlier < later for earlier, later in zip(values, values[1:])):
+            problems.append("값이 줄어들기만 하지 않는다")
+        return problems
+
+    def problems_in(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "weights.txt"
+            path.write_text(text, encoding="utf-8")
+            return self.shape_problems(path)
+
+    def test_the_committed_weight_file_is_readable_and_has_the_expected_shape(self):
+        self.assertEqual([], self.shape_problems(shards.SCRIPTS_DIR / "ci_test_weights.txt"))
+
+    def test_a_weight_below_ten_seconds_is_a_wrong_shape(self):
+        self.assertTrue(self.problems_in("a.AIntegrationTest 5\n"))
+
+    def test_a_nested_class_name_is_a_wrong_shape(self):
+        self.assertTrue(self.problems_in("a.A$Inner 200\n"))
+
+    def test_weights_that_grow_are_a_wrong_shape(self):
+        self.assertTrue(self.problems_in("a.AIntegrationTest 100\na.BIntegrationTest 200\n"))
+
+    def test_equal_weights_in_reverse_name_order_are_not_a_wrong_shape(self):
+        self.assertEqual([], self.problems_in("a.BIntegrationTest 200\na.AIntegrationTest 200\n"))
 
 
 class GitRepo:
