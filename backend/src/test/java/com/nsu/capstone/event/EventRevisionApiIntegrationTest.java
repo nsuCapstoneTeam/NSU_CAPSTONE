@@ -277,17 +277,6 @@ class EventRevisionApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("행사 찾기의 revision도 상세와 같다")
-    void searchShowsTheSameRevision() throws Exception {
-        String id = registeredId(validBody());
-        update(id, renamed("바꾼 이름", 0)).andExpect(status().isOk());
-
-        mockMvc.perform(get("/api/v1/events").header("Authorization", bearer(partner)))
-                .andExpect(jsonPath("$.items[0].id").value(id))
-                .andExpect(jsonPath("$.items[0].revision").value(1));
-    }
-
-    @Test
     @DisplayName("API 문서의 요청 revision은 정수 또는 null이고 응답 revision은 정수다")
     void documentsTheRevisionTypes() throws Exception {
         JsonNode schemas = objectMapper

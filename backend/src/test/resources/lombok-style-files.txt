@@ -85,6 +85,7 @@ src/main/java/com/nsu/capstone/event/application/EventSlice.java
 src/main/java/com/nsu/capstone/event/application/RegionCounts.java
 src/main/java/com/nsu/capstone/event/config/EventConfig.java
 src/main/java/com/nsu/capstone/event/config/EventRegistrationProperties.java
+src/main/java/com/nsu/capstone/event/config/EventSearchProperties.java
 src/main/java/com/nsu/capstone/event/domain/ArtistType.java
 src/main/java/com/nsu/capstone/event/domain/CanonicalDigest.java
 src/main/java/com/nsu/capstone/event/domain/Event.java

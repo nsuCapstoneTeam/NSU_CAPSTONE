@@ -1,8 +1,11 @@
 package com.nsu.capstone.event.presentation;
 
 import com.nsu.capstone.event.application.EventSearchService;
+import com.nsu.capstone.event.config.EventSearchProperties;
 import com.nsu.capstone.event.presentation.dto.EventSliceResponse;
 import com.nsu.capstone.event.presentation.dto.RegionCountsResponse;
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -32,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class EventSearchController {
 
     private final EventSearchService eventSearchService;
+    private final EventSearchProperties properties;
 
     @GetMapping
     @EventSearchConditionParameters
@@ -48,9 +52,17 @@ public class EventSearchController {
     public EventSliceResponse search(
             @AuthenticationPrincipal Jwt jwt,
             @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> parameters) {
+        requireOpen();
         EventSearchParameters query = new EventSearchParameters(parameters);
         return EventSliceResponse.from(eventSearchService.search(
                 UUID.fromString(jwt.getSubject()), query.condition(), query.cursor(), query.size()));
+    }
+
+    /** 공개 스위치(15 §1)가 꺼져 있으면 파라미터를 읽기 전에 닫는다. 틀린 파라미터도 503이다(15 §7). */
+    private void requireOpen() {
+        if (!properties.enabled()) {
+            throw new BusinessException(ErrorCode.EVENT_SEARCH_UNAVAILABLE);
+        }
     }
 
     /** `cursor`·`size`는 이 API의 파라미터가 아니라 읽지 않는다. */

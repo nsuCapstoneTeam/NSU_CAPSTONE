@@ -15,11 +15,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 
 /** 행사 찾기(15 행사 찾기 API) 통합 테스트의 공통 준비. 아티스트와 행사는 03 §4의 예시를 따른다. */
+// 찾기 API는 공개 스위치(15 §1)를 켠 서버에서만 열린다. 이 값을 쓰는 테스트는 컨텍스트를 함께 쓴다
+@TestPropertySource(properties = "event.search.enabled=true")
 abstract class EventSearchTestBase extends EventIntegrationTestBase {
 
     /** 본인확인 행은 users를 참조한다. 다음 테스트의 준비가 users를 지울 수 있게 여기서 지운다. */
