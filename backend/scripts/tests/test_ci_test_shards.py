@@ -593,6 +593,15 @@ class WeightsCommandTest(unittest.TestCase):
             self.assertIn("::error::", out)
 
 
+class RepositoryWeightsFileTest(unittest.TestCase):
+    def test_the_committed_weight_file_is_readable_and_lists_the_twenty_two_slow_classes(self):
+        weights = shards.read_weights(shards.SCRIPTS_DIR / "ci_test_weights.txt")
+
+        self.assertEqual(22, len(weights))
+        self.assertEqual(3390, weights["com.nsu.capstone.demo.DemoRoundSeedJarIntegrationTest"])
+        self.assertEqual(1020, sum(weights.values()) // 10)
+
+
 class GitRepo:
     """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
 

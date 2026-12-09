@@ -1,0 +1,21 @@
+// CI 테스트 묶음용 init script (ADR ci_lint/02 3절 5).
+// 사용: ./gradlew test -I scripts/ci_test_shard.init.gradle -PshardIncludes=build/ci-shard/includes.txt
+// -PshardIncludes 파일의 각 줄(Ant식 클래스 파일 패턴)을 Test.include에 넣어 그 클래스만 돌린다.
+// -I만 주면 전체가 돌아 묶음마다 중복이 생기므로, 속성이 없거나 파일이 없거나 비어 있으면 빌드를 실패시킨다.
+allprojects {
+    tasks.withType(Test).configureEach { testTask ->
+        def listed = project.findProperty('shardIncludes')
+        if (listed == null) {
+            throw new GradleException('-PshardIncludes가 없다. 묶음 목록 파일 경로를 주어야 한다(없으면 전체가 돌아 묶음마다 중복된다)')
+        }
+        def listFile = project.file(listed)
+        if (!listFile.isFile()) {
+            throw new GradleException("묶음 목록 파일이 없다: ${listFile}")
+        }
+        def patterns = listFile.readLines('UTF-8').collect { it.trim() }.findAll { !it.isEmpty() }
+        if (patterns.isEmpty()) {
+            throw new GradleException("묶음 목록 파일이 비었다: ${listFile}")
+        }
+        patterns.each { testTask.include(it) }
+    }
+}
