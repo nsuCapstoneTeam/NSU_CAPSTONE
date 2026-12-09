@@ -297,7 +297,7 @@ backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상
 
 - 메일·문자 발송(`RESEND_ENABLED`·`RESEND_API_KEY`·`RESEND_FROM_EMAIL`, `SOLAPI_ENABLED`·`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SOLAPI_FROM_NUMBER`)은 [Redis를 켜는 절차](./demo_deployment.md)를 끝낸 뒤 넣는다. 기본값이 꺼짐이라 그 전에는 넣지 않아도 서버가 뜬다(인증 코드 발송은 `503`).
 - 이미 compose가 고정하는 값은 Parameter Store에 넣지 않는다: `APP_ENVIRONMENT`, `SPRING_PROFILES_ACTIVE`, `SPRINGDOC_API_DOCS_ENABLED`, `SERVER_FORWARD_HEADERS_STRATEGY`, `LC_ALL`(compose의 `environment`가 환경 파일보다 우선한다).
-- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`(L4), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). 환경 파일을 만든 뒤 이름만 센다(값은 나오지 않는다). 결과는 0이어야 한다.
+- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`(L4), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
 
 ```bash
 sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
