@@ -63,6 +63,13 @@ backend/deploy/aws/20-data.sh cache
 
 - RDS `nsu-demo-db`: 18.7, db.t4g.micro, 관리자 `nsu_admin`, DB `capstone_db`, 사설, 삭제 보호, 파라미터 그룹 `nsu-demo-pg`, 서브넷 그룹 `nsu-demo-db-subnets`. **자동 백업은 1일이다.** Free 플랜이 7일을 거부했다(ADR 02의 7일과 다름). 시드·마이그레이션 전에는 수동 스냅샷으로 보완한다.
 - Valkey `nsu-demo-cache`: 9.1, cache.t4g.micro, TLS와 AUTH, 백업 0, 노드 1개. Valkey는 중지할 수 없고 삭제만 된다(RDS는 7일까지 중지 가능).
+- 콘솔로 만들면 `20-data.sh`가 돌지 않아 Parameter Store의 `/nsu-demo/POSTGRES_DB`와 `/nsu-demo-admin/DB_MASTER_PASSWORD`가 자동으로 생기지 않는다. 7-1의 관리자 접속과 `write-env.sh` 전에 직접 넣는다. DB 이름은 `put-secret.sh POSTGRES_DB`(값 `capstone_db`)로 넣는다. 관리자 비밀번호는 `put-secret.sh`가 `/nsu-demo-admin`에 쓰지 못하므로 콘솔에서 정한 실제 값을 아래로 넣는다(값은 화면에 보이지 않고 명령 인수에 남지 않는다).
+
+  ```bash
+  f="$(umask 077; mktemp)"; printf 'RDS 관리자 비밀번호: '; read -rs pw; echo; printf '%s' "$pw" > "$f"; unset pw
+  aws ssm put-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --type SecureString --value "file://$f" \
+    --tags Key=Project,Value=nsu-demo --profile nsu-demo; rm -f "$f"
+  ```
 - 겪은 일: 관리자 이름 오타(`nsu_admon`)는 이름을 바꿀 수 없어 삭제 후 `nsu_admin`으로 다시 만들었다. 콘솔로 만든 리소스는 `Project=nsu-demo` 태그를 직접 달아야 하고(EC2 인스턴스·볼륨은 처음에 빠졌다), 태그가 없으면 `teardown.sh`와 태그 편집기가 찾지 못한다.
 
 ## ⑤ S3·SSH 로그 그룹·인스턴스 역할·비밀값
@@ -149,12 +156,13 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
   && sudo install -m 644 ec2/nsu-demo-marker-watch.cron /etc/cron.d/nsu-demo-marker-watch \
-  && { sudo test -e /opt/nsu-demo/nginx/access/current.conf || sudo cp nginx/access/team.conf /opt/nsu-demo/nginx/access/current.conf; } \
+  && { [ -f /opt/nsu-demo/nginx/access/current.conf ] || sudo cp /opt/nsu-demo/nginx/access/team.conf /opt/nsu-demo/nginx/access/current.conf; } \
   && rm -rf /tmp/nsu-demo-upload'
 # CA가 아직 없으면 먼저 backend/deploy/ca/team-ca.sh init (아래 첫 항목)
 scp ~/.nsu-demo-ca/ca.crt ~/.nsu-demo-ca/crl.pem $H:/tmp/ && ssh $H 'sudo install -m 644 /tmp/ca.crt /tmp/crl.pem /opt/nsu-demo/nginx/client-ca/ && rm /tmp/ca.crt /tmp/crl.pem'
 ```
 
+- 위 업로드는 `current.conf`가 없을 때(처음)만 `team.conf`를 복사하고, 있으면 건드리지 않는다. nginx가 이미 떠 있는 재배포에서 단계 파일을 고쳤다면 `sudo /opt/nsu-demo/bin/set-access-stage.sh <지금 단계>`(지금 단계는 `current.conf` 첫 줄)가 새 내용으로 교체·검사·다시 읽기를 하고(nginx를 띄운 뒤에 실행한다), 검사나 reload가 실패하면 이전 설정으로 되돌린다.
 - 팀 CA는 운영자 PC에서 `backend/deploy/ca/team-ca.sh init`으로 만든다(CA 개인키는 PC에만, 서버에는 `ca.crt`·`crl.pem`만).
 - 기기마다 `team-ca.sh issue <이름>`(예: `kang-macbook`)으로 `.p12`를 만든다. CA 비밀번호를 먼저 묻고 이어서 `.p12` 비밀번호를 새로 정해 두 번 입력한다(4자 이상, CA 비밀번호와 다르게). Mac은 `open <이름>.p12`로 로그인 키체인에 설치한다. 서명 전에 실패하면(예: CA 비밀번호 오입력) 스크립트가 만든 폴더를 지우므로 같은 이름으로 다시 실행하면 된다. 서명 뒤 `.p12` 단계에서 실패하면(두 번 입력한 비밀번호가 다름 등) 이미 발급 기록이 있어 폴더가 남는다. 그때는 `team-ca.sh revoke <이름>` 뒤 새 이름으로 발급한다.
 - `/opt/nsu-demo/.env`에 비밀이 아닌 값만 둔다: `NSU_DEMO_DOMAIN=<도메인>`, `NSU_BACKEND_TAG=sha-<커밋>`(NSU-152).
@@ -193,7 +201,7 @@ aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryptio
   | ssh kang@<Elastic IP> sudo /opt/nsu-demo/bin/psql.sh --admin -f /opt/nsu-demo/sql/db-bootstrap.sql
 ```
 
-`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 따라간다.
+`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 DB 계정은 따라간다. 이미 떠 있는 backend 컨테이너는 이전 비밀번호를 그대로 쓰므로 환경 파일을 다시 만들고 이 SQL을 돌린 뒤 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --force-recreate backend`로 컨테이너를 다시 만든다.
 
 출력에서 아래를 적는다.
 
@@ -233,12 +241,32 @@ curl -sI --cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/i
 
 결과(2026-12-09, `clapsound.me`): 22번은 규칙을 지운 뒤 연결 안 됨, 8080·5432·6379 연결 안 됨, `http`는 301 → `https://clapsound.me/`, 인증서 없이 `https`는 403이고 `strict-transport-security: max-age=31536000`, 인증서(Let's Encrypt, 2027-03-08까지)를 주면 200, 브라우저에 `.p12`를 설치하고 접속하면 "시연 서버 준비 중입니다.", 서버의 `sudo certbot renew --dry-run` 성공. 8080은 서버에 듣는 것이 없어 약한 근거이고 backend 배포 뒤 다시 본다. 미검증: 팀 전용에서 폐기한 인증서, 휴대폰의 `.p12` 설치.
 
+SSH 접속 기록(N7). **사람 단계**(`aws`·`ssh`·`ssh-allow.sh`는 사람 확인 명령이다). 이미 구성된 EC2에서 시험 접속 한 건과 비밀번호 인증 거절을 확인하고, 그 기록이 호스트와 CloudWatch에 같은 계정·출발 IP·접속·종료 시각으로 남는지 본다. 개인 식별값(계정명·IP)은 기록에 옮기지 않고 결과(같음·다름)만 적는다.
+
+로그를 읽는 SSH 연결도 로그인 기록을 남기므로 "마지막 몇 줄"로는 시험 세션을 고를 수 없고, 종료 줄(`session closed`)에는 출발지 IP가 없어 IP로 거르면 사라진다. 그래서 로그인 줄에서 내 IP의 sshd PID를 먼저 찾고, 그 PID로 로그인·종료 줄을 함께 고른다.
+
+```bash
+backend/deploy/aws/ssh-allow.sh add <운영자 이름>                              # 22번을 지금 내 IP에만 연다(콘솔에서 '내 IP' 규칙을 더해도 된다)
+ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password $H true   # 비밀번호 인증은 거절(Permission denied)
+date -u +%FT%TZ; ssh $H true; date -u +%FT%TZ                                 # 공개키 로그인·종료 한 번. 두 시각과 내 IP(curl -s https://checkip.amazonaws.com)를 적어 둔다
+# 서버 1: 시험 시각 근처의 내 IP 로그인 줄에서 PID를 찾는다(로그를 읽는 연결도 보이므로 시각으로 시험 세션을 고른다)
+ssh $H 'sudo grep "Accepted publickey" /var/log/auth.log | grep "<내 IP>" | tail -5'      # sshd[<PID>]를 적는다
+# 서버 2: 그 PID의 로그인·종료 줄을 함께 본다
+ssh $H 'sudo grep -F "sshd[<PID>]" /var/log/auth.log'
+# CloudWatch: 같은 PID 줄을 찾는다. 시각 범위는 시험 전후로 넉넉히 잡는다
+aws logs filter-log-events --profile nsu-demo --log-group-name /nsu-demo/ssh \
+  --start-time <시작 epoch ms - 10분> --end-time <종료 epoch ms + 10분> --filter-pattern '"sshd[<PID>]"' --query 'events[].message' --output text
+backend/deploy/aws/ssh-allow.sh remove <운영자 이름>                           # 22번을 닫는다(스크립트로 연 규칙만 지운다. 콘솔에서 더했다면 콘솔에서 그 규칙을 지운다). 밖에서 nc -z <Elastic IP> 22가 실패해야 한다
+```
+
+예상 결과: 비밀번호 인증은 `Permission denied`. 호스트와 CloudWatch 모두에서 같은 PID의 `Accepted publickey`(계정·IP)와 `session closed`가 보인다. 확인 방법: CloudWatch 에이전트에는 `timestamp_format`이 없어(`backend/deploy/ec2/cloudwatch-agent.json`) 이벤트 시각이 줄에 적힌 시각이 아니라 에이전트가 읽은 시각일 수 있다. 이벤트 시각은 검색 범위를 잡는 데만 쓰고, 호스트와 CloudWatch 로그 **메시지 본문**의 접속·종료 원래 시각이 서로 같고 위에서 적어 둔 시험 시각 안에 드는지 대조한다. 결과: **미검증**(N7 실제 대조는 첫 배포 때 석윤이 수행한다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
+
 ### 7-4. 비밀값 주입(AC2)과 Redis 대체 확인(D1·D3)
 
 - 서버에서 `sudo ls -l /run/nsu-demo/`가 `backend.env` 600 root를 보이고 `df /run`이 tmpfs다.
 - 인스턴스 역할로 `aws ssm get-parameters-by-path --path /nsu-demo --query 'Parameters[].Name'`이 되고, `--path /nsu-demo-admin`은 `AccessDenied`다. 결과(2026-12-09): 환경 파일 14개, `/nsu-demo` 읽기 성공, `/nsu-demo-admin` `AccessDenied`.
 - backend 문자 로캘(S5, 첫 배포 때): 서버에서 `sudo docker compose -f /opt/nsu-demo/compose.yaml run --rm --no-deps --entrypoint java backend -XshowSettings:properties -version 2>&1 | grep sun.jnu.encoding`이 `UTF-8`이다.
-- 저장소 검사: `git ls-files | grep -E '(^|/)\.env$|\.p12$|\.key$'`와 `git grep -nE '(PASSWORD|SECRET|TOKEN|KEY)=[^$ ]{8,}'`가 비었다. 이미지·로그 검사는 NSU-152 첫 배포 때 한다.
+- 저장소 검사: `git ls-files | grep -E '(^|/)\.env$|\.p12$|\.key$'`는 비어야 한다. `git grep -nE '(PASSWORD|SECRET|TOKEN|KEY)=[^$ ]{8,}'`는 비밀이 아닌 일치가 나온다. 일치한 줄을 하나씩 읽고 값이 실제 비밀이 아닌지 판단한다(결과 2026-12-09: 3줄, 모두 비밀 아님 — `backend/README.md`의 `비밀번호` 자리 표시, `restart-marker-watch.sh`의 공개 키 이름 `MARKER_KEY="ops:restart-marker"`, `admin_operator_keys.md`의 키를 만드는 명령). 이미지·로그 검사는 NSU-152 첫 배포 때 한다.
 - ADR 02 "대체 확인" 1~4: `describe-cache-parameters`(`noeviction`·`50`), `describe-cache-clusters`(`SnapshotRetentionLimit` 0), 서버에서 아래 `rcli INFO memory`(`maxmemory` 약 256MiB)·`rcli INFO persistence`(`aof_enabled:0`), `reboot-cache-cluster` 뒤 확인 키 없음, 비밀번호 없는 `PING`이 `NOAUTH`. 5번(감시 시험)은 NSU-152 첫 배포 때.
 - 결과(2026-12-09): `PONG`, `maxmemory` 256.00M, `noeviction`, `aof_enabled:0`, 비밀번호 없이 `NOAUTH`, 콘솔에서 노드 재부팅 뒤 시험 키가 없다(`EXISTS`=0). 미확인: `describe-cache-parameters`·`describe-cache-clusters`로 한 조회(위 `INFO` 값이 같은 설정을 보여 준다).
 
@@ -275,7 +303,9 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 - `compute`는 DB를 지우고 S3는 남기므로 업로드 파일이 DB 기록 없이 남는다. 시연 데이터를 다시 쓰지 않을 때는 먼저 [초기화 runbook](./demo_reset.md)의 3단계(S3 객체)와 3-1단계(AI 서버 데이터)를 한다.
 - `all`은 S3 버킷이 비어 있지 않으면 멈춘다. 객체 삭제는 [초기화 runbook](./demo_reset.md) 3단계가 확인과 함께 한다.
-- 두 명령 모두 지울 목록을 보여 주고 `nsu-demo compute` 또는 `nsu-demo all`을 입력받는다.
+- 두 명령 모두 Route 53의 A 레코드가 지울 Elastic IP를 가리키면 아무것도 지우기 전에 멈춘다. 주소가 반납돼 다른 곳에 재할당되면 도메인이 남의 서버를 가리키기 때문이다. **먼저 콘솔에서 서비스 도메인의 A 레코드를 지운 뒤** 실행한다(인증서 갱신용 TXT 레코드는 상관없다). 서버를 잠시만 끄고 같은 주소를 계속 쓰려면 `teardown.sh`가 아니라 콘솔에서 인스턴스만 중지한다.
+- 두 명령 모두 지울 목록(Project 태그가 있는 리소스, 수동 스냅샷, `all`이면 S3 버킷과 IAM 정책)을 보여 주고 `nsu-demo compute` 또는 `nsu-demo all`을 입력받는다. 이름만 같고 `Project` 태그가 없는 S3 버킷과 IAM 정책은 지우지 않는다(정책은 역할에서 떼기만 한다. 필요하면 콘솔에서 지운다). 콘솔로 만든 버킷·정책에는 `Project=nsu-demo` 태그가 있어야 지워진다.
+- 삭제 중에 멈췄다면(대기 시간 초과 등) 같은 명령을 다시 실행하면 된다. 이미 지우는 중인 RDS·Valkey는 삭제를 다시 요청하지 않고 끝나기를 기다린다.
 - 끝나면 태그 편집기에서 `Project=nsu-demo`를 찾고, 다음 날 Cost Explorer에서 그날 비용을 본다(ADR 02 종료 순서 4번).
 
 ## ⑨ backend 배포·롤백·확인 (NSU-152)
@@ -419,10 +449,18 @@ nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과�
 
 AWS 없이 Docker로 돌린다. 실행한 결과는 NSU-151 PR에 적는다.
 
+macOS(Homebrew)에서만 필요한 준비(시험 명령 앞에 한다). 시험 스크립트는 `CURL`·`OPENSSL`이 없으면 PATH의 `curl`·`openssl`을 쓰는데, macOS 기본 curl은 PEM 클라이언트 인증서를 못 쓸 수 있어(`nginx-access-test.sh` 머리 주석) OpenSSL 기반 curl이 필요하고, 기본 `openssl`이 맞지 않으면 Homebrew의 것을 지정한다. `restart-marker-watch.sh`는 호스트에서 `timeout`을 쓰므로 `timeout`이 없는 호스트(macOS 기본)에서는 GNU `timeout`이 PATH에 있어야 한다. 없으면 Redis 조회가 종료 코드 127로 실패해 "backend 멈춤"·"알림" 검사가 Redis 장애처럼 보이며 실패한다. `brew install coreutils`만으로는 `gtimeout`으로 설치되므로 `gnubin`을 PATH 앞에 둔다(운영 서버에는 해당 없음).
+
 ```bash
-CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/nginx-access-test.sh
-OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/restart-marker-watch-test.sh
-OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/write-env-compose-test.sh
+brew install coreutils curl openssl   # 이미 있으면 건너뛴다
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+export CURL=$(brew --prefix curl)/bin/curl OPENSSL=$(brew --prefix openssl)/bin/openssl   # 아래 시험 명령 앞에 둔다
+```
+
+```bash
+backend/deploy/test/nginx-access-test.sh
+backend/deploy/test/restart-marker-watch-test.sh
+backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
 backend/deploy/test/status-test.sh
 backend/deploy/test/deploy-backend-test.sh

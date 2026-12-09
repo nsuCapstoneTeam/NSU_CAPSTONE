@@ -27,10 +27,10 @@ fi
 
 make_subnet() { # 이름 CIDR 영역
   local id
-  id="$(subnet_id "$1")"
+  id="$(subnet_id "$1")" || return
   if [[ -z "$id" ]]; then
     id="$(aws ec2 create-subnet --vpc-id "$VPC_ID" --cidr-block "$2" --availability-zone "$3" \
-      --tag-specifications "$(tag_spec subnet "$PROJECT-$1")" --query Subnet.SubnetId --output text)"
+      --tag-specifications "$(tag_spec subnet "$PROJECT-$1")" --query Subnet.SubnetId --output text)" || return
     log "서브넷 만듦: $1 $id ($3)"
   else
     log "서브넷 있음: $1 $id"
@@ -79,11 +79,11 @@ aws ec2 modify-subnet-attribute --subnet-id "$PUBLIC_ID" --no-map-public-ip-on-l
 
 make_sg() { # 이름 설명
   local id
-  id="$(sg_id "$1")"
+  id="$(sg_id "$1")" || return
   if [[ -z "$id" ]]; then
     id="$(aws ec2 create-security-group --vpc-id "$VPC_ID" --group-name "$PROJECT-$1" \
       --description "$2" --tag-specifications "$(tag_spec security-group "$PROJECT-$1")" \
-      --query GroupId --output text)"
+      --query GroupId --output text)" || return
     log "보안 그룹 만듦: $1 $id"
   fi
   echo "$id"
@@ -108,9 +108,12 @@ allow --group-id "$SG_CACHE" --ip-permissions \
   "IpProtocol=tcp,FromPort=6379,ToPort=6379,UserIdGroupPairs=[{GroupId=$SG_EC2,Description=from-ec2}]"
 
 # DB·Redis 보안 그룹의 기본 나가는 규칙(모두 허용)을 지운다. 응답은 상태 기반이라 막히지 않는다.
+# 규칙이 이미 없으면(InvalidPermission.NotFound) 넘기고, 권한 오류 같은 나머지는 멈춘다.
 for sg in "$SG_DB" "$SG_CACHE"; do
-  aws ec2 revoke-security-group-egress --group-id "$sg" \
-    --ip-permissions 'IpProtocol=-1,IpRanges=[{CidrIp=0.0.0.0/0}]' >/dev/null 2>&1 || true
+  if ! out="$(aws ec2 revoke-security-group-egress --group-id "$sg" \
+      --ip-permissions 'IpProtocol=-1,IpRanges=[{CidrIp=0.0.0.0/0}]' 2>&1 >/dev/null)"; then
+    [[ "$out" == *InvalidPermission.NotFound* ]] || die "$out"
+  fi
 done
 
 log "끝. 확인: backend/deploy/aws/status.sh"

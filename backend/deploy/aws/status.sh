@@ -47,6 +47,9 @@ for prefix in "/$PROJECT" "/$PROJECT-admin"; do
 done
 
 section "S3 버킷 버전 관리(비어 있어야 D2)"
-for b in $(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$PROJECT-')].Name" --output text); do
-  echo "$b: $(aws s3api get-bucket-versioning --bucket "$b" --query Status --output text)"
+# 조회 실패(권한·통신)가 "버킷 없음"·"버전 관리 비어 있음"으로 보이지 않게 결과를 먼저 받는다
+buckets="$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$PROJECT-')].Name" --output text)"
+for b in $buckets; do
+  versioning="$(aws s3api get-bucket-versioning --bucket "$b" --query Status --output text)"
+  echo "$b: $versioning"
 done

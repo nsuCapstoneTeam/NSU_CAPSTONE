@@ -110,10 +110,11 @@ ca_enddate() {
 }
 
 # 오늘부터 CA가 끝나는 날까지 남은 일수 (CRL 다음 갱신 시각)
-# 올림한다: 내림하면 CRL이 클라이언트 인증서보다 최대 하루 먼저 끝나 그 사이 팀 접속이 막힌다
+# 올림한다: 내림하면 CRL이 클라이언트 인증서보다 최대 하루 먼저 끝나 그 사이 팀 접속이 막힌다.
+# 마지막 하루에도 폐기 목록은 갱신해야 하므로 만료된 CA만 거절한다
 days_until_ca_end() {
   local secs=$(( $(ca_end_epoch) - $(date -u +%s) ))
-  (( secs >= 86400 )) || die "CA가 하루 안에 끝납니다. CA를 새로 만드세요"
+  (( secs > 0 )) || die "CA가 이미 끝났습니다. CA를 새로 만드세요"
   echo $(( (secs + 86399) / 86400 ))
 }
 
@@ -143,11 +144,13 @@ cmd_issue() {
   valid_name "$name"
   require_ca
   local out="$CA_DIR/issued/$name"
+  ISSUE_OUT="$out"
   [[ ! -e "$out" ]] || die "이미 발급한 이름입니다: $name (폐기한 뒤 새 이름을 쓰세요)"
   umask 077
   mkdir -p "$out"
   # 서명 전에 실패하면(예: CA 비밀번호 오입력) 남은 폴더가 같은 이름의 재시도를 막는다. 서명 전이면 지운다
-  trap '[[ -s "$out/client.crt" ]] || rm -rf "$out"' EXIT
+  # (함수가 끝난 뒤 실행되는 트랩은 지역 변수를 읽지 못하므로 전역 ISSUE_OUT을 쓴다)
+  trap '[[ -s "$ISSUE_OUT/client.crt" ]] || rm -rf "$ISSUE_OUT"' EXIT
   "$OPENSSL" genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$out/client.key"
   "$OPENSSL" req -new -key "$out/client.key" -subj "/CN=$name/O=nsu-demo" -out "$out/client.csr"
   # shellcheck disable=SC2046

@@ -176,6 +176,50 @@ check "되돌린 뒤 단계" "# 단계: team" "$(head -1 "$TMP/access/current.co
 check "되돌린 뒤 설정 전체가 같음" 같음 "$(cmp -s "$TMP/current.before" "$TMP/access/current.conf" && echo 같음 || echo 다름)"
 check "되돌린 뒤 인증서 없음 /" 403 "$(code /)"
 
+echo "== reload가 실패하면 이전 단계로 되돌린다"
+# 감싸는 명령: RELOAD_FAILS 파일의 숫자만큼 reload를 실패시킨 뒤에는 그대로 실행한다
+cat > "$TMP/exec-wrap.sh" <<WRAP
+#!/usr/bin/env bash
+if [[ "\$*" == *"-s reload"* && -s "$TMP/reload-fails" ]]; then
+  n="\$(cat "$TMP/reload-fails")"
+  if (( n > 0 )); then echo \$((n - 1)) > "$TMP/reload-fails"; echo "가짜 reload 실패" >&2; exit 1; fi
+fi
+exec docker exec "\$@"
+WRAP
+chmod +x "$TMP/exec-wrap.sh"
+cp "$TMP/access/closed.conf" "$TMP/closed.valid"
+stage_wrapped() {
+  NSU_ACCESS_DIR="$TMP/access" NSU_NGINX_EXEC="$TMP/exec-wrap.sh $NAME" \
+    "$HERE/nginx/set-access-stage.sh" "$1" 2>&1 || true
+}
+echo 1 > "$TMP/reload-fails"
+msg="$(stage_wrapped closed)"
+check "reload가 한 번 실패해도 current.conf는 이전 단계" "# 단계: team" "$(head -1 "$TMP/access/current.conf")"
+check "되돌렸다고 알림" 1 "$(printf '%s' "$msg" | grep -c '이전 단계(team)로 되돌렸습니다')"
+echo 2 > "$TMP/reload-fails"
+msg="$(stage_wrapped closed)"
+check "되돌린 뒤 reload도 실패하면 단계를 알 수 없다고 알림" 1 "$(printf '%s' "$msg" | grep -c '접속 단계를 알 수 없으니')"
+check "그때도 current.conf는 이전 단계" "# 단계: team" "$(head -1 "$TMP/access/current.conf")"
+echo 0 > "$TMP/reload-fails"
+sleep 1
+check "복원 뒤 nginx는 팀 전용" 403 "$(code /)"
+
+echo "== 단계 변경은 한 번에 하나만(잠금)"
+lock_code=0
+mkdir "$TMP/access/.stage.lock"; echo "$$" > "$TMP/access/.stage.lock/pid"
+NSU_LOCK_TRIES=3 NSU_ACCESS_DIR="$TMP/access" NSU_NGINX_EXEC="docker exec $NAME" \
+  "$HERE/nginx/set-access-stage.sh" closed >/dev/null 2>&1 || lock_code=$?
+check "다른 호출이 잠금을 쥐고 있으면 그만둠(종료 코드 1)" 1 "$lock_code"
+check "그만둔 호출은 남의 잠금을 지우지 않음" yes "$([[ -d "$TMP/access/.stage.lock" ]] && echo yes || echo no)"
+check "그때 단계는 그대로" "# 단계: team" "$(head -1 "$TMP/access/current.conf")"
+rm -rf "$TMP/access/.stage.lock"
+# 죽은 프로세스가 남긴 잠금은 치우고 진행한다
+mkdir "$TMP/access/.stage.lock"; echo 99999999 > "$TMP/access/.stage.lock/pid"
+stage closed
+check "죽은 프로세스의 잠금은 치우고 진행" "# 단계: closed" "$(head -1 "$TMP/access/current.conf")"
+check "끝나면 잠금 폴더가 없음" no "$([[ -d "$TMP/access/.stage.lock" ]] && echo yes || echo no)"
+stage team
+
 echo
 if (( fails > 0 )); then
   echo "실패 ${fails}건"
