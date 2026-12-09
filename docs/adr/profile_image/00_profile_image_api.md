@@ -43,7 +43,8 @@
 |---|---|
 | 저장소 권한 | 곡과 같은 버킷(music_upload/01의 버킷 하나 결정)에 새 prefix `private/profile-images/`를 쓴다. 서버 역할에 그 prefix만 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject`를 주고, 버킷에 `s3:GetBucketVersioning`을 준다. `s3:ListBucket`은 필요 없다 |
 | 환경 변수 | `PROFILE_IMAGE_STORAGE_ENABLED`(기본 `false`), `PROFILE_IMAGE_STORAGE_BUCKET`, `PROFILE_IMAGE_STORAGE_REGION`(기본 `ap-northeast-2`) |
-| nginx | `location = /api/v1/me/profile-image`에 `client_max_body_size 11m`(파일 10MiB + multipart 경계). 다른 경로의 권장값은 그대로 |
+| nginx | `location = /api/v1/me/profile-image`에 `client_max_body_size 11m`(파일 10MiB + multipart 경계). 다른 경로의 권장값은 그대로. [배포 요구사항](../../runbook/demo_deployment.md) N4에 설정과 10MiB 경계 확인을 적었다 |
+| 메모리·처리 시간 | 저장소를 켜기 전에 배포 환경에서 진행형 JPEG(4:4:4, 50MP 가까이, scan 50개) 2건을 동시에 올려 앱 전체 RSS와 처리 시간을 잰다. 호스트 메모리 안에 들지 않으면 켜지 않고 `decode-slots`나 픽셀 상한을 다시 정한다(Rationale D4) |
 | 버킷 버전 관리 | 켠 적이 없어야 한다. 켠 적이 있으면 서버가 시작하지 않는다(지운 사진이 이전 버전으로 남기 때문) |
 | 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 운영 DB 버전은 **확인 필요**(#342·NSU-151) |
 | CSP | 지금은 CSP 머리글이 없다. 나중에 넣으면 `img-src`에 버킷 주소를 더한다 |
@@ -202,7 +203,7 @@ return RecommendationResponse.of(snapshot, images); // 없는 아티스트는 nu
 - 투명 영역은 흰 배경에 합친다. JPEG는 투명을 담지 못한다.
 - CMYK·YCCK JPEG는 형식 오류다. ImageIO가 색을 바르게 읽지 못한다. ICC 프로필은 버린다(sRGB로 가정). 색이 조금 달라질 수 있는 것은 알려진 한계다.
 - 픽셀 상한 50MP와 자리 2개는 실측으로 확정했다(2026-12-08, impl-nsu-130. 7,071×7,071 입력 2개 동시, temurin 25, G1, CPU 2개). 통째 디코딩은 RGBA8 PNG 2개에 힙 1,200MiB가 들고 RGBA16 PNG은 1개에 896MiB가 들어 맞지 않는다. `ImageReadParam.setSourceSubsampling`(배율 = 긴 변 / 1,024)으로 읽으면 모든 형식이 2개 동시에 힙 64~96MiB다. 그래서 상한을 낮추지 않고 코덱은 subsampling으로 읽는다. 출력은 긴 변 512px이라 화질 차이가 없다.
-- 진행형 JPEG의 계수 버퍼는 네이티브 메모리라 subsampling으로 줄지 않는다. 2개 동시 최대 RSS는 4:2:0이 461MiB, 4:4:4가 746MiB(JVM 자체 약 40MiB 포함)다. 시연 서버(t3.small, 2GiB)에 들어가지만 여유가 크지 않다. 앱 전체 RSS는 재지 않았다(알려진 한계).
+- 진행형 JPEG의 계수 버퍼는 네이티브 메모리라 subsampling으로 줄지 않는다. 2개 동시 최대 RSS는 4:2:0이 461MiB, 4:4:4가 746MiB(JVM 자체 약 40MiB 포함)다. 이 값은 디코딩 실험 프로세스의 최대 RSS다. 배포 앱 전체와 같은 호스트의 다른 서비스를 합친 메모리가 시연 서버(t3.small, 2GiB) 안에 드는지는 이 값으로 판단할 수 없다. 그래서 저장소를 켜기 전에 배포 환경에서 동시 업로드의 앱 전체 RSS와 처리 시간을 잰다("배포 때 필요한 것"). 앱 전체 RSS는 아직 재지 않았다(알려진 한계).
 - 같은 scan을 반복해 붙인 진행형 JPEG는 작은 파일로 디코딩 시간을 끝없이 늘린다(실측: 369KB, scan 1,010개, 1개에 145초). 그래서 디코딩 전에 SOS 마커(`FF DA`)를 세어 50개를 넘으면 형식 오류로 거절한다. 일반 진행형 JPEG는 scan이 10개 안팎이다. 상한은 실측으로 정했다(7,071×7,071 1개, 실제 코덱, CPU 2개): scan 10개 1.1~1.7초, 32개 3.2~3.7초, 50개 5.9~8.2초, 100개 9.3~13.7초. 100개는 자리 하나를 10초 넘게 잡고, 32개는 드문 인코더의 정상 파일을 거절할 여지가 커 50개로 정했다. 시연 서버(t3.small)에서는 재지 못해 더 느릴 수 있다(알려진 한계). 디코딩 시간 상한 뒤 중단하는 안은 ImageIO의 `abort`가 진행형 입력을 읽는 중에 듣는지 확인되지 않아 고르지 않았다. 새 `code`·설정 없이 기존 `UNSUPPORTED_PROFILE_IMAGE_FORMAT`을 쓴다. 화면은 다른 파일을 고르게 하면 된다.
 - 구현 감사(2026-12-08)로 방어를 두 겹으로 했다. 사전 검사는 SOS 마커와 함께 예약 마커(`FF DE`·`FF DF`·`FF F0`~`FF FD`)가 있는 JPEG를 거절한다(그 뒤에 scan을 숨겨 세기를 피할 수 있기 때문). 디코더에도 같은 scan 상한을 건다(`setSourceProgressivePasses`). 이미지 메타데이터는 읽지 않는다(PNG 압축 텍스트를 풀지 않음). EXIF 방향만 손으로 쓴 파서로 읽는다.
 
@@ -774,7 +775,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 |---|---|
 | R1 | 트랜잭션 안에서 `mine`·`ofArtists`를 부르면 `IllegalStateException`이다 |
 | R2 | `ofArtists`는 `ACTIVE` ARTIST만 돌려준다. `SUSPENDED`·`WITHDRAWN` ARTIST와 EVENT_PARTNER의 ID는 맵에 없다. 100명이어도 문장은 1개다(`StatementCounting`) |
-| R3 | 서명기에 예외를 넣으면 프로필 조회는 `200`, `profileImageUrl`은 `null`, ERROR 로그가 1번이다. 이미지 표 조회에 예외(연결 획득 실패)를 넣어도 각 응답의 원래 상태 코드(05·09 조회·수정, 추천 다시 보기, 즉시 추천은 `200`, 행사 추천 생성은 `201`, 02 §0.1)와 본문이 그대로이고 그 칸만 `null`이다. 저장소가 꺼져 있으면 이미지 표를 읽지 않는다(문장 수로 확인) |
+| R3 | 서명기에 예외를 넣으면 프로필 조회는 `200`, `profileImageUrl`은 `null`, ERROR 로그가 1번이다. 이미지 표 조회에 예외(연결 획득 실패)를 넣어도 각 응답의 원래 상태 코드(05·09 조회·수정, 즉시 추천은 `200`, 행사 추천 생성은 `201`, 02 §0.1)와 본문이 그대로이고 그 칸만 `null`이다. 추천 다시 보기(`GET …/latest`)는 아직 없어 NSU-86의 테스트 기준이 같은 경우를 맡는다. 저장소가 꺼져 있으면 이미지 표를 읽지 않는다(문장 수로 확인) |
 | R4 | 같은 키를 두 번 읽으면 같은 주소다. 시각을 서명 기간의 절반 넘게 옮기면 새 주소다. 서명에 쓴 자격 증명의 만료가 주소 만료보다 이르면, 남은 시간이 서명 기간의 절반 아래로 내려간 뒤의 조회는 새 자격 증명으로 만든 새 주소다. 만료를 알 수 없는 임시 자격 증명이면 늘 새 주소다 |
 | R5 | `PUT` 응답과 05·09 조회 응답의 `Cache-Control`이 `no-store`다 |
 | R6 | 05·09 응답의 필드 집합 테스트에 `profileImageUrl`이 있다. 글 프로필이 없고 이미지만 있으면 05 조회는 `name = null`, `updatedAt = null`, `profileImageUrl`은 주소다 |
@@ -856,7 +857,7 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
   - 서명 주소를 복사하면 최대 10분 볼 수 있고, 지운 뒤에도 이미 받은 이미지는 브라우저가 최대 10분 보여 줄 수 있다.
   - authentication/02 D4에 예외가 하나 더 생긴다(H2). 운영 DB가 PostgreSQL 18이어야 한다.
   - 첫 `PUT`과 겹친 `DELETE`는 `204`여도 이미지를 남길 수 있다(09 §5와 같은 READ COMMITTED 한계). 화면이 진행 중인 올리기를 기다린 뒤 지운다.
-- 진행형 JPEG의 네이티브 디코딩 메모리는 자리 2개에 최대 약 750MiB다(Rationale D4). 앱 전체 RSS는 재지 않았다.
+- 진행형 JPEG 2개 동시 디코딩 실험의 최대 RSS는 746MiB다(실험 프로세스, JVM 약 40MiB 포함, Rationale D4). 배포 앱 전체 RSS와 처리 시간은 재지 않았고, 저장소를 켜기 전에 배포 환경에서 잰다.
   - 유예 시간의 약 2배보다 오래 멈춘 요청이 PUT 직후 죽으면 객체가 남는다. 저장소를 끄면 정리 작업도 멈춘다.
 
 ## 넘기는 것
