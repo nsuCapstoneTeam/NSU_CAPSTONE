@@ -143,6 +143,8 @@ const ERRORS = {
   ],
   PROFILE_REQUIRED: ['profile', '프로필을 저장해야 댓글을 쓸 수 있어요. 댓글에는 프로필의 이름이 보여요.'],
   ACCESS_DENIED: ['keep', '이 계정은 지금 댓글을 쓰거나 고칠 수 없어요.'],
+  // 시연 서버 쓰기 차단 (00 §8, NSU-158): 허용 목록 밖 계정은 쓰기·답글·수정·삭제가 모두 막힌다
+  DEMO_WRITE_NOT_ALLOWED: ['keep', '시연 서버에서는 팀 계정만 댓글을 쓰고 고칠 수 있어요. 댓글은 볼 수 있어요.'],
   EVENT_NOT_FOUND: [null, '볼 수 없는 행사예요. 댓글을 불러오거나 쓸 수 없어요.'],
   COMMENT_NOT_FOUND: ['reload', '볼 수 없는 댓글이에요. 목록을 새로 불러왔어요.'],
   COMMENT_NOT_REPLYABLE: ['reload', '답글을 달 수 없는 댓글이에요. 목록을 새로 불러왔어요.'],

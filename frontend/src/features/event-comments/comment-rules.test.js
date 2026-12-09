@@ -164,3 +164,11 @@ describe('filterThreads', () => {
     assert.match(emptyFilterText('EVENT_PARTNER', true), /행사 관계자가 쓴 댓글이 없어요\. 아래 \[댓글 더 보기\]/);
   });
 });
+
+describe('시연 서버 쓰기 차단', () => {
+  it('403 DEMO_WRITE_NOT_ALLOWED는 입력을 그대로 두고 팀 계정만 쓸 수 있다고 안내한다', () => {
+    const { action, message } = commentErrorOf({ code: 'DEMO_WRITE_NOT_ALLOWED' }, 'write');
+    assert.equal(action, 'keep');
+    assert.match(message, /시연 서버에서는 팀 계정만/);
+  });
+});

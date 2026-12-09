@@ -4,7 +4,8 @@ import { BODY_MAX, bodyLength, bodyProblem } from '../comment-rules.js';
 // 댓글·답글·수정 입력 칸 (NSU-192)
 //   initial: 처음 적혀 있을 글 (수정할 때)
 //   submitLabel: 보내기 버튼 글자
-//   busy: 이 칸의 요청을 보내는 중. locked: 다른 요청을 보내는 중이라 잠시 못 보냄
+//   busy: 이 칸의 요청을 보내는 중. 그동안 글을 고칠 수 없다(보낸 글과 칸의 글이 달라지지 않게)
+//   locked: 다른 요청을 보내는 중이라 잠시 못 보냄
 //   disabled: 쓸 수 없음 (이름이 없을 때 등)
 //   onSubmit(text): 성공하면 true를 돌려준다. 성공하면 칸을 비우고, 실패하면 글을 그대로 둔다
 //   onCancel: 있으면 [취소] 버튼을 그린다
@@ -59,6 +60,8 @@ export default function CommentForm({
         maxLength={BODY_MAX * 2}
         placeholder={placeholder}
         disabled={disabled}
+        readOnly={busy}
+        aria-busy={busy}
         autoFocus={autoFocus}
         aria-invalid={tried && Boolean(problem)}
         aria-describedby={`${id}-foot`}
@@ -69,7 +72,7 @@ export default function CommentForm({
         id={`${id}-foot`}
       >
         <span className="ec-form-note">
-          {tried && problem ? <span className="error">{problem}</span> : children}
+          {tried && problem ? <span className="ec-error">{problem}</span> : children}
         </span>
         <span className={`ec-count${count > BODY_MAX ? ' is-over' : ''}`}>
           {count}/{BODY_MAX}

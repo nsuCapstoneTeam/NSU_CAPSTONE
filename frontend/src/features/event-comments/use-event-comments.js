@@ -7,35 +7,49 @@ import { tokenStore } from '../auth/api/auth-token.js';
 import { createCommentsApi } from './comments-api.js';
 import { appendPage, commentErrorOf, myDisplayName } from './comment-rules.js';
 
-// 체험 모드의 내 이름은 화면이 넘겨 준 값을 쓴다 (서버 모드는 내 프로필 API)
-let demoIdentity = { name: '나', role: 'ARTIST' };
+// 체험 모드의 내 프로필·역할·계정은 화면이 넘겨 준 값을 쓴다 (서버 모드는 내 프로필 API와 서버 판정)
+let demoIdentity = { profile: { name: '나', organization: null }, role: 'ARTIST', userId: null };
 const defaultApi = createCommentsApi({
   mode: AUTH_API_MODE,
   authHeader: () => tokenStore.authHeader(),
-  myName: () => demoIdentity.name,
+  myProfile: () => demoIdentity.profile,
   myRole: () => demoIdentity.role,
+  myUserId: () => demoIdentity.userId,
 });
 
-// eventId: 행사, role: 'ARTIST' | 'EVENT_PARTNER', demoName: 체험 모드에서 댓글에 보일 내 이름
-export function useEventComments({ eventId, role, demoName, api = defaultApi }) {
+// 답글 칸 하나의 상태
+//   items: 받은 페이지들(오래된순). loaded: 첫 페이지를 받았는지. nextCursor: 다음 페이지
+//   extra: 아직 받지 않은 페이지 뒤에 올 내 새 답글. 받은 페이지에 들어오면 뺀다
+const EMPTY_THREAD = { open: false, loading: false, loaded: false, items: [], extra: [], nextCursor: null };
+const withoutIds = (list, items) => list.filter((c) => !items.some((i) => i.id === c.id));
+
+// eventId: 행사, role: 'ARTIST' | 'EVENT_PARTNER'
+// demoProfile: 체험 모드의 내 프로필 { name, organization }, demoUserId: 체험 모드의 내 계정
+export function useEventComments({ eventId, role, demoProfile, demoUserId, api = defaultApi }) {
   // status: 'loading' | 'ready' | 'error'
   const [status, setStatus] = useState('loading');
   const [threads, setThreads] = useState([]);
   const [nextCursor, setNextCursor] = useState(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  // replies: { [댓글 id]: { open, items, nextCursor, loading } }
+  // replies: { [댓글 id]: EMPTY_THREAD 모양 }
   const [replies, setReplies] = useState({});
   // notice: { tone: 'ok' | 'error', text, target: 'top' | 댓글 id, action }
   const [notice, setNotice] = useState(null);
   // busy: 지금 보내는 쓰기 ('create', 'reply:<id>', 'edit:<id>', 'delete:<id>'). 하나만 보낸다
   const [busy, setBusy] = useState(null);
-  // 내 댓글 표시 이름: undefined(읽는 중) · null(프로필 없음) · 문자열
+  // 내 댓글 표시 이름: undefined(읽는 중) · null(프로필에 이름 없음) · 문자열
   const [myName, setMyName] = useState(undefined);
-  // 목록을 새로 부를 때마다 올려, 늦게 온 앞 응답을 버린다
+  // 내 프로필을 읽지 못함 (이름이 없는 것과 다름). 다시 읽을 수 있다
+  const [nameFailed, setNameFailed] = useState(false);
+  // 목록을 처음부터 다시 부를 때마다 올린다. 앞 세대의 응답(첫 페이지, 더 보기, 답글)은 버린다
   const loadSeq = useRef(0);
+  // 스레드 목록을 이 화면에서 바꿀 때마다 올린다. 읽는 사이에 바뀌었으면 받은 첫 페이지로 덮지 않고 다시 읽는다
+  const threadsRev = useRef(0);
   const alive = useRef(true);
 
-  if (api.mode !== 'server') demoIdentity = { name: demoName || '나', role };
+  if (api.mode !== 'server') {
+    demoIdentity = { profile: demoProfile ?? { name: '나', organization: null }, role, userId: demoUserId ?? null };
+  }
 
   useEffect(() => {
     alive.current = true;
@@ -44,37 +58,64 @@ export function useEventComments({ eventId, role, demoName, api = defaultApi }) 
     };
   }, []);
 
-  // 첫 페이지 불러오기. 답글은 닫힌 상태로 돌아간다
-  function fetchFirst() {
+  const messageOf = (error, phase) => {
+    const { action, message } = commentErrorOf(error, phase);
+    return { action, text: message };
+  };
+
+  // 첫 페이지 불러오기. 답글은 닫힌 상태로 돌아간다. 성공하면 받은 댓글 목록을, 실패하면 null을 돌려준다
+  async function fetchFirst() {
     const seq = (loadSeq.current += 1);
-    return api.listThreads(eventId).then(
-      (page) => {
-        if (!alive.current || seq !== loadSeq.current) return;
-        setThreads(page.items);
-        setNextCursor(page.nextCursor);
-        setReplies({});
-        setStatus('ready');
+    for (let tries = 0; ; tries += 1) {
+      const rev = threadsRev.current;
+      let page;
+      try {
+        page = await api.listThreads(eventId);
+      } catch (error) {
+        if (alive.current && seq === loadSeq.current) {
+          setStatus('error');
+          setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
+        }
+        return null;
+      }
+      if (!alive.current || seq !== loadSeq.current) return null;
+      // 읽는 동안 쓰기가 끝났으면 그 결과가 빠진 응답일 수 있다. 두 번까지 다시 읽는다
+      if (rev !== threadsRev.current && tries < 2) continue;
+      setThreads(page.items);
+      setNextCursor(page.nextCursor);
+      setReplies({});
+      setStatus('ready');
+      return page.items;
+    }
+  }
+
+  function loadMyName() {
+    api.myProfile(role).then(
+      (profile) => {
+        if (!alive.current) return;
+        setMyName(myDisplayName(role, profile));
+        setNameFailed(false);
       },
-      (error) => {
-        if (!alive.current || seq !== loadSeq.current) return;
-        setStatus('error');
-        setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
-      },
+      () => alive.current && setNameFailed(true),
     );
   }
 
   function reload() {
     setStatus('loading');
     setNotice(null);
+    if (nameFailed) retryName();
     return fetchFirst();
+  }
+
+  function retryName() {
+    setNameFailed(false);
+    setMyName(undefined);
+    loadMyName();
   }
 
   const onFirstLoad = useEffectEvent(() => {
     fetchFirst();
-    api.myProfile(role).then(
-      (profile) => alive.current && setMyName(myDisplayName(role, profile)),
-      () => alive.current && setMyName(null),
-    );
+    loadMyName();
   });
   useEffect(() => {
     onFirstLoad();
@@ -83,55 +124,54 @@ export function useEventComments({ eventId, role, demoName, api = defaultApi }) 
   // 다음 페이지: 받은 nextCursor를 그대로 넣는다. null이면 끝 (§5.3)
   async function loadMore() {
     if (!nextCursor || loadingMore) return;
+    const seq = loadSeq.current;
     setLoadingMore(true);
     try {
       const page = await api.listThreads(eventId, nextCursor);
-      if (!alive.current) return;
+      // 그사이 목록을 처음부터 다시 불렀으면 이 페이지와 cursor는 버린다
+      if (!alive.current || seq !== loadSeq.current) return;
       setThreads((list) => appendPage(list, page.items));
       setNextCursor(page.nextCursor);
     } catch (error) {
-      if (alive.current) setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
+      if (alive.current && seq === loadSeq.current) setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
     } finally {
       if (alive.current) setLoadingMore(false);
     }
   }
 
-  // 답글 열기·닫기. 처음 열 때 첫 페이지를 부른다
-  async function toggleReplies(commentId) {
+  // 답글 열기·닫기. 첫 페이지를 받은 적이 없으면(처음이거나 지난번에 실패) 부른다
+  function toggleReplies(commentId) {
     const current = replies[commentId];
     if (current?.open) {
-      setReplies((all) => ({ ...all, [commentId]: { ...current, open: false } }));
+      setReplies((all) => ({ ...all, [commentId]: { ...all[commentId], open: false } }));
       return;
     }
-    if (current?.items) {
-      setReplies((all) => ({ ...all, [commentId]: { ...current, open: true } }));
+    if (current?.loaded) {
+      setReplies((all) => ({ ...all, [commentId]: { ...all[commentId], open: true } }));
       return;
     }
-    await loadReplies(commentId, null);
+    loadReplies(commentId, null);
   }
 
   async function loadReplies(commentId, cursor) {
-    setReplies((all) => ({ ...all, [commentId]: { items: [], nextCursor: null, ...all[commentId], open: true, loading: true } }));
+    const seq = loadSeq.current;
+    setReplies((all) => ({ ...all, [commentId]: { ...EMPTY_THREAD, ...all[commentId], open: true, loading: true } }));
     try {
       const page = await api.listReplies(commentId, cursor);
-      if (!alive.current) return;
+      if (!alive.current || seq !== loadSeq.current) return;
       setReplies((all) => {
-        const prev = all[commentId] ?? { items: [] };
+        const prev = { ...EMPTY_THREAD, ...all[commentId] };
+        const items = cursor ? appendPage(prev.items, page.items) : page.items;
         return {
           ...all,
-          [commentId]: { open: true, loading: false, items: cursor ? appendPage(prev.items, page.items) : page.items, nextCursor: page.nextCursor },
+          [commentId]: { ...prev, loading: false, loaded: true, items, extra: withoutIds(prev.extra, items), nextCursor: page.nextCursor },
         };
       });
     } catch (error) {
-      if (!alive.current) return;
-      setReplies((all) => ({ ...all, [commentId]: { ...all[commentId], loading: false } }));
+      if (!alive.current || seq !== loadSeq.current) return;
+      setReplies((all) => ({ ...all, [commentId]: { ...EMPTY_THREAD, ...all[commentId], loading: false } }));
       setNotice({ tone: 'error', target: commentId, ...messageOf(error, 'read') });
     }
-  }
-
-  function messageOf(error, phase) {
-    const { action, message } = commentErrorOf(error, phase);
-    return { action, text: message };
   }
 
   // 쓰기 공통: 하나만 보내고, 실패하면 안내를 target 근처에 보인다. 성공하면 true
@@ -145,70 +185,106 @@ export function useEventComments({ eventId, role, demoName, api = defaultApi }) 
     } catch (error) {
       if (!alive.current) return false;
       const { action, text } = messageOf(error, 'write');
-      if (action === 'reload') await fetchFirst();
-      if (alive.current) setNotice({ tone: 'error', target, action, text });
+      let where = target;
+      if (action === 'reload') {
+        const items = await fetchFirst();
+        // 새로 부른 첫 페이지에 그 댓글이 없으면 안내를 볼 자리가 없으니 위쪽에 보인다
+        if (target !== 'top' && !(items ?? []).some((c) => c.id === target)) where = 'top';
+      }
+      if (alive.current) setNotice({ tone: 'error', target: where, action, text });
       return false;
     } finally {
       if (alive.current) setBusy(null);
     }
   }
 
+  // 답글 칸의 받은 목록과 새 답글 목록에 같은 변경을 한다
+  const editThread = (all, parentId, change) => {
+    const prev = all[parentId];
+    return prev ? { ...all, [parentId]: { ...prev, items: change(prev.items), extra: change(prev.extra ?? []) } } : all;
+  };
+
   // 최상위 댓글 쓰기: 작성 응답을 목록 맨 위에 넣는다 (§5.3)
   const create = (text) =>
     write('create', 'top', async () => {
       const comment = await api.create(eventId, text.trim());
-      if (alive.current) setThreads((list) => [comment, ...list.filter((c) => c.id !== comment.id)]);
+      if (!alive.current) return;
+      threadsRev.current += 1;
+      setThreads((list) => [comment, ...list.filter((c) => c.id !== comment.id)]);
     });
 
-  // 답글 쓰기: 답글 목록 끝에 붙이고 답글 수를 1 올린다
+  // 답글 쓰기: 답글 수를 1 올리고 답글 칸을 연다
+  //   모든 페이지를 받았으면 받은 목록 끝에 붙이고, 아니면 받지 않은 페이지 뒤에 오도록 따로 둔다(오래된순 유지)
+  //   첫 페이지를 받은 적이 없으면 지금 부른다
   const reply = (parentId, text) =>
     write(`reply:${parentId}`, parentId, async () => {
       const comment = await api.reply(parentId, text.trim());
       if (!alive.current) return;
+      const thread = replies[parentId];
+      threadsRev.current += 1;
       setReplies((all) => {
-        const prev = all[parentId] ?? { items: [], nextCursor: null };
-        return { ...all, [parentId]: { ...prev, open: true, loading: false, items: appendPage(prev.items, [comment]) } };
+        const prev = { ...EMPTY_THREAD, ...all[parentId], open: true };
+        return prev.loaded && !prev.nextCursor
+          ? { ...all, [parentId]: { ...prev, items: appendPage(prev.items, [comment]) } }
+          : { ...all, [parentId]: { ...prev, extra: appendPage(prev.extra, [comment]) } };
       });
       setThreads((list) => list.map((c) => (c.id === parentId ? { ...c, replyCount: (c.replyCount ?? 0) + 1 } : c)));
+      if (!thread?.loaded && !thread?.loading) loadReplies(parentId, null);
     });
 
-  // 수정: 응답으로 그 댓글을 바꾼다 (최상위·답글 모두)
+  // 수정: 응답으로 그 댓글을 바꾼다 (최상위·답글 모두). 답글 수도 응답의 최신 값을 쓴다
   const update = (comment, text) =>
     write(`edit:${comment.id}`, comment.parentId ?? comment.id, async () => {
       const next = await api.update(comment.id, text.trim());
       if (!alive.current) return;
+      threadsRev.current += 1;
       if (next.parentId) {
-        setReplies((all) => {
-          const prev = all[next.parentId];
-          return prev ? { ...all, [next.parentId]: { ...prev, items: prev.items.map((c) => (c.id === next.id ? next : c)) } } : all;
-        });
+        setReplies((all) => editThread(all, next.parentId, (list) => list.map((c) => (c.id === next.id ? next : c))));
       } else {
-        setThreads((list) => list.map((c) => (c.id === next.id ? { ...next, replyCount: c.replyCount } : c)));
+        setThreads((list) => list.map((c) => (c.id === next.id ? { ...next, replyCount: next.replyCount ?? c.replyCount } : c)));
       }
     });
 
-  // 삭제: 답글은 빼고 부모의 답글 수를 1 줄인다. 최상위 댓글은 답글이 있으면 "삭제된 댓글" 자리로, 없으면 뺀다 (§5.1)
+  // 삭제 (§5.1, §6)
+  //   답글: 빼고 부모의 답글 수를 1 줄인다. 지운 자리였던 부모에 답글이 남지 않으면 그 자리도 뺀다
+  //   최상위 댓글: 서버에 남은 답글을 다시 확인해, 있으면 "삭제된 댓글" 자리로 두고 없으면 뺀다.
+  //   확인하지 못하면 이 화면이 아는 답글 수로 정한다
   const remove = (comment) =>
     write(`delete:${comment.id}`, comment.parentId ?? comment.id, async () => {
       await api.remove(comment.id);
       if (!alive.current) return;
       if (comment.parentId) {
-        setReplies((all) => {
-          const prev = all[comment.parentId];
-          return prev ? { ...all, [comment.parentId]: { ...prev, items: prev.items.filter((c) => c.id !== comment.id) } } : all;
-        });
+        threadsRev.current += 1;
+        setReplies((all) => editThread(all, comment.parentId, (list) => list.filter((c) => c.id !== comment.id)));
         setThreads((list) =>
           list
             .map((c) => (c.id === comment.parentId ? { ...c, replyCount: Math.max(0, (c.replyCount ?? 1) - 1) } : c))
             .filter((c) => !(c.isDeleted && c.replyCount === 0)),
         );
-      } else {
-        setThreads((list) =>
-          list.flatMap((c) => {
-            if (c.id !== comment.id) return [c];
-            if (!c.replyCount) return [];
-            return [{ ...c, body: null, author: null, isMine: false, isDeleted: true, editedAt: null }];
-          }),
+        return;
+      }
+      let rest = null;
+      try {
+        rest = await api.listReplies(comment.id);
+      } catch {
+        rest = null;
+      }
+      if (!alive.current) return;
+      threadsRev.current += 1;
+      setThreads((list) =>
+        list.flatMap((c) => {
+          if (c.id !== comment.id) return [c];
+          const known = c.replyCount ?? 0;
+          const count = rest ? (rest.nextCursor ? Math.max(rest.items.length, known) : rest.items.length) : known;
+          if (!count) return [];
+          return [{ ...c, body: null, author: null, isMine: false, isDeleted: true, editedAt: null, replyCount: count }];
+        }),
+      );
+      if (rest) {
+        setReplies((all) =>
+          all[comment.id]
+            ? { ...all, [comment.id]: { ...all[comment.id], loaded: true, items: rest.items, extra: [], nextCursor: rest.nextCursor } }
+            : all,
         );
       }
     });
@@ -222,8 +298,10 @@ export function useEventComments({ eventId, role, demoName, api = defaultApi }) 
     notice,
     busy,
     myName,
+    nameFailed,
     isDemo: api.mode !== 'server',
     reload,
+    retryName,
     loadMore,
     toggleReplies,
     loadMoreReplies: (commentId) => loadReplies(commentId, replies[commentId]?.nextCursor ?? null),

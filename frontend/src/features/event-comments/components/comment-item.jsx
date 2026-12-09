@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   DELETED_TEXT,
+  appendPage,
   authorName,
   authorTags,
   bodyPreview,
@@ -24,6 +25,8 @@ export default function CommentItem({ comment, comments, canWrite, renderNotice 
   const time = formatCommentTime(comment.createdAt);
   const thread = isReply ? null : comments.replies[comment.id];
   const replyCount = comment.replyCount ?? 0;
+  // 받은 답글 뒤에, 아직 받지 않은 페이지 뒤에 올 내 새 답글을 붙여 보인다
+  const replyItems = thread ? appendPage(thread.items, thread.extra ?? []) : [];
 
   async function saveEdit(text) {
     const ok = await comments.update(comment, text);
@@ -175,7 +178,7 @@ export default function CommentItem({ comment, comments, canWrite, renderNotice 
 
       {!isReply && renderNotice(comment.id)}
 
-      {!isReply && (replyCount > 0 || replying || thread?.items?.length > 0) && (
+      {!isReply && (replyCount > 0 || replying || replyItems.length > 0) && (
         <div className="ec-thread">
           {replyCount > 0 && (
             <button
@@ -189,9 +192,9 @@ export default function CommentItem({ comment, comments, canWrite, renderNotice 
           )}
           {thread?.open && (
             <>
-              {thread.items.length > 0 && (
+              {replyItems.length > 0 && (
                 <ul className="ec-list ec-replies">
-                  {thread.items.map((item) => (
+                  {replyItems.map((item) => (
                     <CommentItem
                       key={item.id}
                       comment={item}

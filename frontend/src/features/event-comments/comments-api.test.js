@@ -114,7 +114,8 @@ describe('실패 (계약 §6·§7)', () => {
 
 describe('체험 모드', () => {
   let n = 0;
-  const demo = () => createCommentsApi({ mode: 'demo', newId: () => `id-${(n += 1)}`, myName: () => '나의 이름' });
+  const demo = (options = {}) =>
+    createCommentsApi({ mode: 'demo', newId: () => `id-${(n += 1)}`, myProfile: () => ({ name: '나의 이름', organization: null }), ...options });
 
   it('처음 열면 예시 댓글이 최신순이고, 지운 최상위 댓글은 답글이 있으면 자리로 남는다', async () => {
     const a = demo();
@@ -142,5 +143,28 @@ describe('체험 모드', () => {
     await rejectsWith(a.reply(mine.id, 'x'), 'COMMENT_NOT_REPLYABLE');
     const other = (await a.listThreads('e2')).items.find((c) => !c.isMine && !c.isDeleted);
     await rejectsWith(a.update(other.id, 'x'), 'ACCESS_DENIED');
+  });
+
+  it('내 댓글은 작성한 계정으로 정한다. 같은 탭에서 다른 계정으로 들어오면 고치거나 지울 수 없다', async () => {
+    let user = 'artist-1';
+    let role = 'ARTIST';
+    const a = demo({ myUserId: () => user, myRole: () => role });
+    const mine = await a.create('e3', '아티스트가 쓴 댓글');
+    assert.equal(mine.isMine, true);
+    user = 'partner-1';
+    role = 'EVENT_PARTNER';
+    const seen = (await a.listThreads('e3')).items.find((c) => c.id === mine.id);
+    assert.equal(seen.isMine, false);
+    await rejectsWith(a.update(mine.id, 'x'), 'ACCESS_DENIED');
+    await rejectsWith(a.remove(mine.id), 'ACCESS_DENIED');
+    user = 'artist-1';
+    assert.equal((await a.update(mine.id, '고친 댓글')).isMine, true);
+  });
+
+  it('행사 관계자의 작성자 이름은 소속을 먼저 쓴다 (§4.1)', async () => {
+    const a = demo({ myRole: () => 'EVENT_PARTNER', myProfile: () => ({ name: '김담당', organization: 'NSU 축제팀' }) });
+    assert.equal((await a.create('e4', '안녕하세요')).author.name, 'NSU 축제팀');
+    const b = demo({ myRole: () => 'EVENT_PARTNER', myProfile: () => ({ name: '김담당', organization: '' }) });
+    assert.equal((await b.create('e5', '안녕하세요')).author.name, '김담당');
   });
 });

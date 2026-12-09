@@ -1,4 +1,4 @@
-/* 공개 행사 댓글 (NSU-192). 색은 app.css 변수만 씁니다. 행사 상세 카드(.es-card) 안에 놓입니다 */
+/* 공개 행사 댓글 (NSU-192). 색은 app.css 변수만 씁니다(지우기 버튼 배경은 흰 글자와 대비를 맞춘 고정색). 행사 상세 카드(.es-card) 안에 놓입니다 */
 .ec-sr-only {
   position: absolute;
   width: 1px;
@@ -48,7 +48,7 @@
   font-variant-numeric: tabular-nums;
 }
 .ec-count.is-over {
-  color: #c93643;
+  color: var(--danger);
   font-weight: 700;
 }
 .primary.ec-small,
@@ -172,7 +172,10 @@
   font-size: 12px;
 }
 .text-button.ec-link.danger {
-  color: #c93643;
+  color: var(--danger);
+}
+.ec-error {
+  color: var(--danger);
 }
 .text-button.ec-link:disabled {
   opacity: 0.5;
@@ -235,8 +238,8 @@
   font-size: 13px;
 }
 .ec-notice.is-error {
-  border: 1px solid #c9364333;
-  color: #c93643;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  color: var(--danger);
 }
 .ec-notice p {
   flex: 1 1 260px;

@@ -9,11 +9,12 @@ import './event-comments.css';
 // 행사 상세 본문 맨 아래에 붙는다. 공개 행사에만 그린다 (부르는 쪽이 판단)
 //   eventId: 행사
 //   role: 'ARTIST' | 'EVENT_PARTNER' (내 표시 이름을 읽을 프로필)
-//   demoName: 체험 모드에서 내 댓글에 보일 이름
+//   demoProfile: 체험 모드의 내 프로필 { name, organization } (댓글 이름은 서버처럼 여기서 만든다)
+//   demoUserId: 체험 모드의 내 계정 (내 댓글인지 정할 때 씀)
 //   onLogin: 로그인 시간이 지났을 때 로그인 화면으로
-export default function EventComments({ eventId, role, demoName, onLogin, api }) {
-  const comments = useEventComments({ eventId, role, demoName, ...(api ? { api } : {}) });
-  const { status, threads, nextCursor, loadingMore, notice, busy, myName } = comments;
+export default function EventComments({ eventId, role, demoProfile, demoUserId, onLogin, api }) {
+  const comments = useEventComments({ eventId, role, demoProfile, demoUserId, ...(api ? { api } : {}) });
+  const { status, threads, nextCursor, loadingMore, notice, busy, myName, nameFailed } = comments;
   const canWrite = typeof myName === 'string';
   // 작성자 역할로 거르기: 'ALL' | 'ARTIST' | 'EVENT_PARTNER'. 불러온 스레드 안에서만 거른다
   const [filter, setFilter] = useState('ALL');
@@ -76,6 +77,17 @@ export default function EventComments({ eventId, role, demoName, onLogin, api })
               <>
                 댓글에 <strong>{myName}</strong> 이름으로 보여요.
               </>
+            ) : nameFailed ? (
+              <>
+                댓글에 보일 내 이름을 불러오지 못했어요.{' '}
+                <button
+                  type="button"
+                  className="text-button ec-link"
+                  onClick={comments.retryName}
+                >
+                  다시 불러오기
+                </button>
+              </>
             ) : (
               '댓글에 보일 내 이름을 확인하는 중이에요.'
             )}
@@ -85,7 +97,7 @@ export default function EventComments({ eventId, role, demoName, onLogin, api })
             placeholder="행사에 궁금한 점이나 하고 싶은 말을 적어 주세요."
             busy={busy === 'create'}
             locked={Boolean(busy) && busy !== 'create'}
-            disabled={myName === undefined}
+            disabled={!canWrite}
             onSubmit={create}
           />
         </>

@@ -3,7 +3,7 @@
 // 요청은 한 번만 보냅니다. 쓰기는 멱등 키가 없어 다시 보내면 댓글이 하나 더 생기므로(§6), 여기서 다시 보내지 않습니다.
 // 서버 모드는 행사 API처럼 VITE_AUTH_API=server일 때, 체험 모드는 이 탭의 메모리에만 둡니다(새로고침하면 사라짐).
 import { errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
-import { PAGE_SIZE, toComment, toPage } from './comment-rules.js';
+import { PAGE_SIZE, myDisplayName, toComment, toPage } from './comment-rules.js';
 
 const TIMEOUT_MS = 15000;
 
@@ -79,14 +79,14 @@ function createServerApi({ fetchImpl, authHeader, timeoutMs }) {
 
 // ── 체험 모드: 이 탭의 메모리에만 둔다. 서버와 같은 정렬·자리 규칙을 흉내 낸다 ──────────
 // 예시 댓글은 지어낸 것이다. 행사 찾기의 예시 행사마다 처음 열 때 두 개(하나는 답글 하나)를 만든다
-function createDemoApi({ now, newId, myName, myRole }) {
+function createDemoApi({ now, newId, myProfile, myRole, myUserId }) {
   const store = new Map(); // eventId → [댓글 행]
   const rowsOf = (eventId) => {
     if (!store.has(eventId)) {
       const at = (minutes) => new Date(now().getTime() - minutes * 60000).toISOString();
-      const first = { id: newId(), parentId: null, eventId, body: '리허설은 몇 시부터 할 수 있나요?', author: { role: 'ARTIST', name: '예시 아티스트', isEventOwner: false }, mine: false, deleted: false, createdAt: at(90), editedAt: null };
-      const reply = { id: newId(), parentId: first.id, eventId, body: '공연 2시간 전부터 30분 동안 할 수 있어요.', author: { role: 'EVENT_PARTNER', name: '예시 주최 단체', isEventOwner: true }, mine: false, deleted: false, createdAt: at(60), editedAt: null };
-      const second = { id: newId(), parentId: null, eventId, body: '음향 장비는 행사 측에서 준비하나요?', author: { role: 'EVENT_PARTNER', name: '다른 행사 관계자', isEventOwner: false }, mine: false, deleted: false, createdAt: at(30), editedAt: null };
+      const first = { id: newId(), parentId: null, eventId, body: '리허설은 몇 시부터 할 수 있나요?', author: { role: 'ARTIST', name: '예시 아티스트', isEventOwner: false }, ownerId: null, deleted: false, createdAt: at(90), editedAt: null };
+      const reply = { id: newId(), parentId: first.id, eventId, body: '공연 2시간 전부터 30분 동안 할 수 있어요.', author: { role: 'EVENT_PARTNER', name: '예시 주최 단체', isEventOwner: true }, ownerId: null, deleted: false, createdAt: at(60), editedAt: null };
+      const second = { id: newId(), parentId: null, eventId, body: '음향 장비는 행사 측에서 준비하나요?', author: { role: 'EVENT_PARTNER', name: '다른 행사 관계자', isEventOwner: false }, ownerId: null, deleted: false, createdAt: at(30), editedAt: null };
       store.set(eventId, [first, reply, second]);
     }
     return store.get(eventId);
@@ -104,7 +104,7 @@ function createDemoApi({ now, newId, myName, myRole }) {
       parentId: row.parentId,
       body: row.deleted ? null : row.body,
       author: row.deleted ? null : row.author,
-      isMine: !row.deleted && row.mine,
+      isMine: !row.deleted && isMineRow(row),
       isDeleted: row.deleted,
       createdAt: row.createdAt,
       editedAt: row.deleted ? null : row.editedAt,
@@ -116,7 +116,10 @@ function createDemoApi({ now, newId, myName, myRole }) {
     if (!trimmed || [...trimmed].length > 1000) throw new CommentsApiError('VALIDATION_ERROR', 400);
     return trimmed;
   };
-  const me = () => ({ role: myRole(), name: myName(), isEventOwner: false });
+  // 내 댓글인지는 작성할 때의 계정으로 정한다. 같은 탭에서 다른 계정으로 들어오면 내 댓글이 아니다
+  const isMineRow = (row) => row.ownerId !== null && row.ownerId === myUserId();
+  // 작성자 이름은 서버처럼 내 프로필에서 만든다 (§4.1: 행사 관계자는 소속을 먼저)
+  const me = () => ({ role: myRole(), name: myDisplayName(myRole(), myProfile()), isEventOwner: false });
 
   return {
     mode: 'demo',
@@ -130,21 +133,21 @@ function createDemoApi({ now, newId, myName, myRole }) {
       return page(liveReplies(row).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
     },
     async create(eventId, text) {
-      const row = { id: newId(), parentId: null, eventId, body: write(text), author: me(), mine: true, deleted: false, createdAt: now().toISOString(), editedAt: null };
+      const row = { id: newId(), parentId: null, eventId, body: write(text), author: me(), ownerId: myUserId(), deleted: false, createdAt: now().toISOString(), editedAt: null };
       rowsOf(eventId).push(row);
       return view(row);
     },
     async reply(commentId, text) {
       const parent = findRow(commentId);
       if (parent.parentId || parent.deleted) throw new CommentsApiError('COMMENT_NOT_REPLYABLE', 409);
-      const row = { id: newId(), parentId: parent.id, eventId: parent.eventId, body: write(text), author: me(), mine: true, deleted: false, createdAt: now().toISOString(), editedAt: null };
+      const row = { id: newId(), parentId: parent.id, eventId: parent.eventId, body: write(text), author: me(), ownerId: myUserId(), deleted: false, createdAt: now().toISOString(), editedAt: null };
       rowsOf(parent.eventId).push(row);
       return view(row);
     },
     async update(commentId, text) {
       const row = findRow(commentId);
       if (row.deleted) throw new CommentsApiError('COMMENT_NOT_FOUND', 404);
-      if (!row.mine) throw new CommentsApiError('ACCESS_DENIED', 403);
+      if (!isMineRow(row)) throw new CommentsApiError('ACCESS_DENIED', 403);
       const next = write(text);
       if (next !== row.body) {
         row.body = next;
@@ -155,12 +158,12 @@ function createDemoApi({ now, newId, myName, myRole }) {
     async remove(commentId) {
       const row = findRow(commentId);
       if (row.deleted) return null;
-      if (!row.mine) throw new CommentsApiError('ACCESS_DENIED', 403);
+      if (!isMineRow(row)) throw new CommentsApiError('ACCESS_DENIED', 403);
       row.deleted = true;
       return null;
     },
     async myProfile() {
-      return { name: myName(), organization: null };
+      return myProfile();
     },
   };
 }
@@ -172,10 +175,11 @@ export function createCommentsApi({
   timeoutMs = TIMEOUT_MS,
   now = () => new Date(),
   newId = () => crypto.randomUUID(),
-  myName = () => '나',
+  myProfile = () => ({ name: '나', organization: null }),
   myRole = () => 'ARTIST',
+  myUserId = () => 'me',
 } = {}) {
   return mode === 'server'
     ? createServerApi({ fetchImpl, authHeader, timeoutMs })
-    : createDemoApi({ now, newId, myName, myRole });
+    : createDemoApi({ now, newId, myProfile, myRole, myUserId });
 }
