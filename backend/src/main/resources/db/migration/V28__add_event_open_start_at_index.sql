@@ -3,6 +3,5 @@
 SET LOCAL lock_timeout = '3s';
 
 -- 취소·삭제한 행사는 목록에 없어 담지 않는다. 만드는 동안 쓰기를 막는다(읽기는 막지 않는다).
--- 머지 시점의 행 수가 많으면 V6의 규칙대로 CONCURRENTLY 별도 파일로 나눈다.
 CREATE INDEX idx_events_open_start_at ON events (start_at, id)
     WHERE deleted_at IS NULL AND status = 'OPEN';
