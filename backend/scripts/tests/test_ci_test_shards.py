@@ -98,6 +98,87 @@ class JudgeChangesTest(unittest.TestCase):
         self.assertIn("head", reason)
 
 
+class WeightsTest(unittest.TestCase):
+    def weights_file(self, text):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = Path(temp.name) / "ci_test_weights.txt"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_read_weights_skips_comments_and_blank_lines_and_converts_seconds_to_tenths(self):
+        path = self.weights_file("# 주석\n\ncom.a.SlowIntegrationTest 339\n  \ncom.b.LogTest 45\n")
+
+        self.assertEqual({"com.a.SlowIntegrationTest": 3390, "com.b.LogTest": 450}, shards.read_weights(path))
+
+    def test_read_weights_rejects_malformed_lines_and_names_the_line_number(self):
+        for bad in ("com.a.Foo", "com.a.Foo abc", "com.a.Foo 1 2", "com.a.Foo -3", "com.a.Foo 2.5"):
+            with self.subTest(line=bad):
+                path = self.weights_file("# 주석\ncom.a.Ok 10\n" + bad + "\n")
+                with self.assertRaises(ValueError) as caught:
+                    shards.read_weights(path)
+                self.assertIn("3", str(caught.exception))
+                self.assertIn(bad, str(caught.exception))
+
+    def test_read_weights_rejects_a_class_listed_twice(self):
+        path = self.weights_file("com.a.Foo 10\ncom.a.Foo 20\n")
+        with self.assertRaises(ValueError) as caught:
+            shards.read_weights(path)
+        self.assertIn("com.a.Foo", str(caught.exception))
+
+    def test_unlisted_classes_get_the_name_based_default_and_the_table_wins(self):
+        weights = {"com.a.FastIntegrationTest": 3000}
+
+        self.assertEqual(22, shards.class_weight("com.a.UserApiIntegrationTest", weights))
+        self.assertEqual(5, shards.class_weight("com.a.UserServiceTest", weights))
+        self.assertEqual(3000, shards.class_weight("com.a.FastIntegrationTest", weights))
+        self.assertEqual(5, shards.class_weight("com.a.IntegrationTestSupport", weights))
+
+
+class AssignShardsTest(unittest.TestCase):
+    CLASSES = ["com.x.Big", "com.x.MidA", "com.x.MidB", "com.x.LateIntegrationTest", "com.x.Tiny"]
+    WEIGHTS = {"com.x.Big": 3000, "com.x.MidA": 500, "com.x.MidB": 500}
+
+    def test_every_class_lands_in_exactly_one_shard(self):
+        result = shards.assign_shards(self.CLASSES, self.WEIGHTS, 3)
+
+        self.assertEqual(3, len(result))
+        flat = [name for shard in result for name in shard]
+        self.assertEqual(sorted(self.CLASSES), sorted(flat))
+
+    def test_heaviest_classes_go_first_to_the_lightest_shard_and_lowest_number_wins_a_tie(self):
+        result = shards.assign_shards(self.CLASSES, {"com.x.Big": 1000, "com.x.MidA": 500, "com.x.MidB": 500}, 2)
+
+        self.assertEqual([["com.x.Big", "com.x.LateIntegrationTest"], ["com.x.MidA", "com.x.MidB", "com.x.Tiny"]], result)
+
+    def test_equal_weights_are_ordered_by_full_class_name_not_simple_name(self):
+        result = shards.assign_shards(["com.b.ATest", "com.a.ZTest"], {}, 2)
+
+        self.assertEqual([["com.a.ZTest"], ["com.b.ATest"]], result)
+
+    def test_equal_weights_are_ordered_by_character_code_so_uppercase_comes_first(self):
+        result = shards.assign_shards(["com.q.alpha", "com.q.Beta"], {}, 2)
+
+        self.assertEqual([["com.q.Beta"], ["com.q.alpha"]], result)
+
+    def test_input_order_does_not_change_the_result(self):
+        expected = shards.assign_shards(self.CLASSES, self.WEIGHTS, 4)
+
+        self.assertEqual(expected, shards.assign_shards(list(reversed(self.CLASSES)), self.WEIGHTS, 4))
+        self.assertEqual(expected, shards.assign_shards(self.CLASSES[2:] + self.CLASSES[:2], self.WEIGHTS, 4))
+
+    def test_nested_classes_follow_their_outer_class(self):
+        result = shards.assign_shards(["com.x.Outer", "com.x.Outer$Inner", "com.x.Outer$Inner$Deep", "com.x.Other"], {}, 2)
+
+        self.assertEqual(sorted(["com.x.Outer", "com.x.Other"]), sorted(name for shard in result for name in shard))
+        self.assertEqual(1, sum("com.x.Outer" in shard for shard in result))
+
+    def test_a_new_class_without_a_table_entry_is_assigned_with_its_name_default(self):
+        result = shards.assign_shards(["com.x.Heavy", "com.x.NewApiIntegrationTest", "com.x.NewHelper"], {"com.x.Heavy": 1000}, 2)
+
+        self.assertEqual([["com.x.Heavy"], ["com.x.NewApiIntegrationTest", "com.x.NewHelper"]], result)
+
+
 class GitRepo:
     """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
 

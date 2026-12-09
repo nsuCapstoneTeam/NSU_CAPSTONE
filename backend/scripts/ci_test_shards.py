@@ -50,6 +50,51 @@ def detect_changes(event, head_sha, repo_dir):
         return True, "판정 중 오류가 나 전체를 돈다: %s" % error
 
 
+INTEGRATION_WEIGHT = 22
+OTHER_WEIGHT = 5
+
+
+def read_weights(path):
+    """가중치 파일을 읽어 {클래스 전체 이름: 0.1초 단위 정수 무게}를 돌려준다. 모양이 틀리면 ValueError."""
+    weights = {}
+    with open(path, encoding="utf-8") as lines:
+        for number, raw in enumerate(lines, start=1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            fields = line.split()
+            if len(fields) != 2 or not fields[1].isdigit():
+                raise ValueError("가중치 파일 %d번째 줄의 모양이 틀렸다(<클래스 전체 이름> <초(정수)>): %s" % (number, line))
+            if fields[0] in weights:
+                raise ValueError("가중치 파일 %d번째 줄에 같은 클래스가 또 있다: %s" % (number, fields[0]))
+            weights[fields[0]] = int(fields[1]) * 10
+    return weights
+
+
+def class_weight(name, weights):
+    """가중치 표가 이기고, 없으면 이름 기본값(IntegrationTest로 끝나면 2.2초, 아니면 0.5초)이다."""
+    if name in weights:
+        return weights[name]
+    return INTEGRATION_WEIGHT if name.rsplit(".", 1)[-1].endswith("IntegrationTest") else OTHER_WEIGHT
+
+
+def outer_class(name):
+    return name.split("$", 1)[0]
+
+
+def assign_shards(class_names, weights, count):
+    """바깥 클래스를 무게 순으로 가장 가벼운 묶음에 넣는다. 묶음마다 정렬한 바깥 클래스 이름 목록을 돌려준다."""
+    outers = sorted(set(outer_class(name) for name in class_names))
+    ordered = sorted(outers, key=lambda name: (-class_weight(name, weights), name))
+    loads = [0] * count
+    assigned = [[] for _ in range(count)]
+    for name in ordered:
+        lightest = loads.index(min(loads))
+        loads[lightest] += class_weight(name, weights)
+        assigned[lightest].append(name)
+    return [sorted(shard) for shard in assigned]
+
+
 def append_step_summary(text):
     """GITHUB_STEP_SUMMARY가 있으면 거기에도 덧붙인다."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
