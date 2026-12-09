@@ -155,14 +155,13 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
   && sudo install -m 644 ec2/nsu-demo-marker-watch.cron /etc/cron.d/nsu-demo-marker-watch \
-  && stage="$(sed -n "1s/^# 단계: //p" /opt/nsu-demo/nginx/access/current.conf 2>/dev/null || true)" \
-  && sudo cp "/opt/nsu-demo/nginx/access/${stage:-team}.conf" /opt/nsu-demo/nginx/access/current.conf \
+  && { [ -f /opt/nsu-demo/nginx/access/current.conf ] || sudo cp /opt/nsu-demo/nginx/access/team.conf /opt/nsu-demo/nginx/access/current.conf; } \
   && rm -rf /tmp/nsu-demo-upload'
 # CA가 아직 없으면 먼저 backend/deploy/ca/team-ca.sh init (아래 첫 항목)
 scp ~/.nsu-demo-ca/ca.crt ~/.nsu-demo-ca/crl.pem $H:/tmp/ && ssh $H 'sudo install -m 644 /tmp/ca.crt /tmp/crl.pem /opt/nsu-demo/nginx/client-ca/ && rm /tmp/ca.crt /tmp/crl.pem'
 ```
 
-- 위 업로드는 지금 단계(`current.conf` 첫 줄, 처음이면 `team`)의 설정 파일을 다시 `current.conf`로 복사한다. 단계 파일을 고친 뒤 다시 올리면 새 내용이 들어간다. nginx가 이미 떠 있는 재배포라면 복사만으로는 반영되지 않으므로 `sudo /opt/nsu-demo/bin/set-access-stage.sh <지금 단계>`로 검사하고 다시 읽힌다.
+- 위 업로드는 `current.conf`가 없을 때(처음)만 `team.conf`를 복사하고, 있으면 건드리지 않는다. nginx가 이미 떠 있는 재배포에서 단계 파일을 고쳤다면 `sudo /opt/nsu-demo/bin/set-access-stage.sh <지금 단계>`(지금 단계는 `current.conf` 첫 줄)가 새 내용으로 교체·검사·다시 읽기를 하고(nginx를 띄운 뒤에 실행한다), 검사나 reload가 실패하면 이전 설정으로 되돌린다.
 - 팀 CA는 운영자 PC에서 `backend/deploy/ca/team-ca.sh init`으로 만든다(CA 개인키는 PC에만, 서버에는 `ca.crt`·`crl.pem`만).
 - 기기마다 `team-ca.sh issue <이름>`(예: `kang-macbook`)으로 `.p12`를 만든다. CA 비밀번호를 먼저 묻고 이어서 `.p12` 비밀번호를 새로 정해 두 번 입력한다(4자 이상, CA 비밀번호와 다르게). Mac은 `open <이름>.p12`로 로그인 키체인에 설치한다. 서명 전에 실패하면(예: CA 비밀번호 오입력) 스크립트가 만든 폴더를 지우므로 같은 이름으로 다시 실행하면 된다. 서명 뒤 `.p12` 단계에서 실패하면(두 번 입력한 비밀번호가 다름 등) 이미 발급 기록이 있어 폴더가 남는다. 그때는 `team-ca.sh revoke <이름>` 뒤 새 이름으로 발급한다.
 - `/opt/nsu-demo/.env`에 비밀이 아닌 값만 둔다: `NSU_DEMO_DOMAIN=<도메인>`, `NSU_BACKEND_TAG=sha-<커밋>`(NSU-152).

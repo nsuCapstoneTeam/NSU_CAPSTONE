@@ -16,9 +16,15 @@ scope="${1:-}"
 [[ "$scope" == compute || "$scope" == all ]] || { sed -n '2,13p' "$0"; exit 2; }
 whoami_check
 
+DB_ID="$PROJECT-db"
+# 수동 스냅샷은 태그가 없다. 이 DB와 복구 시험 DB(-restore)의 것만 고르고, 확인 전에 목록을 보인다
+snaps="$(aws rds describe-db-snapshots --snapshot-type manual \
+  --query "DBSnapshots[?DBInstanceIdentifier=='$DB_ID' || DBInstanceIdentifier=='$DB_ID-restore'].DBSnapshotIdentifier" --output text)"
+
 echo "지울 리소스(계정 $(aws sts get-caller-identity --query Account --output text)):"
 aws resourcegroupstaggingapi get-resources --tag-filters "Key=Project,Values=$PROJECT" \
   --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n' | sort
+echo "지울 RDS 수동 스냅샷: ${snaps:-없음}"
 echo
 echo "되돌릴 수 없습니다. DB·Redis·업로드의 데이터가 모두 사라집니다."
 read -r -p "지우려면 '$PROJECT $scope' 입력: " answer
@@ -43,21 +49,17 @@ for alloc in $allocs; do
 done
 
 # --- RDS
-DB_ID="$PROJECT-db"
 had_db=0
-# 없다는 오류(NotFound)만 "없음"이다. 권한·통신 오류는 멈춘다(지우지 않고 성공으로 끝내지 않는다)
+# 없다는 오류 코드(DBInstanceNotFound, ReplicationGroupNotFound[Fault])만 "없음"이다. 권한·통신 오류는 멈춘다(지우지 않고 성공으로 끝내지 않는다)
 if out="$(aws rds describe-db-instances --db-instance-identifier "$DB_ID" 2>&1 >/dev/null)"; then
   had_db=1
   aws rds modify-db-instance --db-instance-identifier "$DB_ID" --no-deletion-protection --apply-immediately >/dev/null
   aws rds delete-db-instance --db-instance-identifier "$DB_ID" \
     --skip-final-snapshot --delete-automated-backups >/dev/null
   log "RDS 지우는 중: $DB_ID"
-elif [[ "$out" != *NotFound* ]]; then
+elif [[ "$out" != *"(DBInstanceNotFound)"* ]]; then
   die "RDS 조회 실패: $out"
 fi
-# "$PROJECT-"로 시작하는 DB의 것만(nsu-demo2-db 같은 다른 환경의 스냅샷은 건드리지 않는다)
-snaps="$(aws rds describe-db-snapshots --snapshot-type manual \
-  --query "DBSnapshots[?starts_with(DBInstanceIdentifier, '$PROJECT-')].DBSnapshotIdentifier" --output text)"
 for snap in $snaps; do
   aws rds delete-db-snapshot --db-snapshot-identifier "$snap" >/dev/null
   log "RDS 수동 스냅샷 지움: $snap"
@@ -70,7 +72,7 @@ if out="$(aws elasticache describe-replication-groups --replication-group-id "$C
   had_cache=1
   aws elasticache delete-replication-group --replication-group-id "$CACHE_ID" >/dev/null
   log "ElastiCache 지우는 중: $CACHE_ID"
-elif [[ "$out" != *NotFound* ]]; then
+elif [[ "$out" != *"(ReplicationGroupNotFound"* ]]; then
   die "ElastiCache 조회 실패: $out"
 fi
 
