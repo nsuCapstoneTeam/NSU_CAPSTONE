@@ -44,7 +44,7 @@ create_db() {
   local family
   family="$(nz "$(aws rds describe-db-engine-versions --engine postgres --engine-version "$PG_VERSION" \
     --query 'DBEngineVersions[0].DBParameterGroupFamily' --output text)")"
-  [[ -n "$family" ]] || die "PostgreSQL $PG_VERSION을 이 리전에서 쓸 수 없습니다(NSU_PG_VERSION 확인)"
+  [[ -n "$family" ]] || die "PostgreSQL ${PG_VERSION}을 이 리전에서 쓸 수 없습니다(NSU_PG_VERSION 확인)"
 
   confirm "RDS PostgreSQL $PG_VERSION db.t4g.micro, gp3 20GiB, Single-AZ($NSU_AZ)를 만듭니다. 월 약 \$21(ADR 02)."
 
