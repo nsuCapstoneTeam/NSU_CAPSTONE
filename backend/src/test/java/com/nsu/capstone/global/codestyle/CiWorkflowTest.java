@@ -24,7 +24,7 @@ import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
- * ADR logging/00 Decision 9, ci_lint/01 5절, ci_lint/02 7절: 로그 안전 테스트와 백엔드 전체 테스트(4묶음)가 PR마다 CI에서 돈다.
+ * ADR logging/00 Decision 9, ci_lint/01 5절, ci_lint/02 7절: 로그 안전 테스트와 백엔드 전체 테스트(5묶음)가 PR마다 CI에서 돈다.
  * 워크플로에서 job이 조용히 빠지면 실패한다.
  */
 @DisplayName("CI 워크플로")
@@ -170,7 +170,7 @@ class CiWorkflowTest {
 
     private static String validShardJobYaml() {
         return shardJobYaml(
-                "[1, 2, 3, 4]",
+                "[1, 2, 3, 4, 5]",
                 step(COMPILE_COMMAND, "backend", null),
                 step(INCLUDES_COMMAND, null, null),
                 step(SHARD_TEST_COMMAND, "backend", null),
