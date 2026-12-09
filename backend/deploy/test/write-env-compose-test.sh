@@ -113,6 +113,7 @@ check "nginx에는 비밀값 없음" 0 "$(NSU_ENV_FILE="$ENVF" dc config --forma
 echo "== Compose: backend 고정 값과 게시 범위(NSU-152)"
 cfg="$(NSU_ENV_FILE="$ENVF" dc config --format json)"
 jq_py() { printf '%s' "$cfg" | python3 -I -c "import json,sys; c=json.load(sys.stdin)['services']; $1"; }
+check "환경 DEMO·프로필 demo(S1)" "DEMO,demo" "$(jq_py "e=c['backend']['environment']; print(e['APP_ENVIRONMENT']+','+e['SPRING_PROFILES_ACTIVE'])")"
 check "API 문서 끔(N8)" false "$(jq_py "print(c['backend']['environment']['SPRINGDOC_API_DOCS_ENABLED'])")"
 check "프록시 신뢰 framework(N2)" framework "$(jq_py "print(c['backend']['environment']['SERVER_FORWARD_HEADERS_STRATEGY'])")"
 check "backend 8080은 127.0.0.1에만 게시" "127.0.0.1:8080" "$(jq_py "p=c['backend']['ports']; print(','.join(sorted(x['host_ip']+':'+str(x['published']) for x in p)))")"

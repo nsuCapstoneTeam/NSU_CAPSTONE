@@ -98,8 +98,7 @@ backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_HOLDER_NAME
 # (이 컴퓨터의 http는 예외). 켠 뒤 확인은 ADR ai_server_auth/00의 "켠 뒤 확인"을 따른다
 backend/deploy/aws/put-secret.sh RECOMMENDATION_AI_SERVICE_TOKEN
 backend/deploy/aws/put-secret.sh RECOMMENDATION_AI_BASE_URL
-# PORTONE_*, SOLAPI_*, RESEND_*, SIGNUP_VERIFICATION_HMAC_SECRET, 그 밖의 값은
-# 배포 요구사항 §2.4를 따라 NSU-152가 목록을 정한다
+# PORTONE_*, SIGNUP_*, 메일·문자 등 나머지 값과 넣지 않을 값은 ⑨-2가 정한다
 ```
 
 - 값을 바꿀 때는 `--overwrite`를 붙인다. Parameter Store가 이전 버전을 남긴다.
@@ -143,7 +142,7 @@ ssh $H 'sudo install -d -o root -m 755 /opt/nsu-demo/{bin,sql,nginx,rds-ca} && s
 ssh $H 'mkdir -p /tmp/nsu-demo-upload'
 scp -r backend/deploy/compose.yaml backend/deploy/nginx backend/deploy/ec2 $H:/tmp/nsu-demo-upload/
 ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
-  && sudo cp -r nginx/demo.conf.template nginx/access nginx/html nginx/privacy /opt/nsu-demo/nginx/ \
+  && sudo cp -r nginx/demo.conf.template nginx/forwarded-headers.conf nginx/access nginx/html nginx/privacy /opt/nsu-demo/nginx/ \
   && sudo install -m 755 ec2/*.sh /opt/nsu-demo/bin/ && sudo install -m 755 nginx/set-access-stage.sh /opt/nsu-demo/bin/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
@@ -273,6 +272,89 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 - 두 명령 모두 지울 목록을 보여 주고 `nsu-demo compute` 또는 `nsu-demo all`을 입력받는다.
 - 끝나면 태그 편집기에서 `Project=nsu-demo`를 찾고, 다음 날 Cost Explorer에서 그날 비용을 본다(ADR 02 종료 순서 4번).
 
+## ⑨ backend 배포·롤백·확인 (NSU-152)
+
+### 9-1. 이미지와 커밋의 대응(AC1)
+
+- main에 병합되면 `.github/workflows/backend-image.yml`이 `backend/Dockerfile`로 이미지를 만들고 Trivy로 검사한 뒤 `ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋 7자>`와 `latest`로 올린다. 서버는 `sha-` 태그만 쓴다(`latest`는 배포 스크립트가 거절한다).
+- 이미지에는 전체 커밋이 라벨 `org.opencontainers.image.revision`으로 찍힌다. 배포 스크립트가 태그와 이 라벨을 맞춰 보고, 맞지 않으면 아무것도 바꾸지 않는다.
+- **사람 단계(처음 한 번):** 첫 push 뒤 GitHub 조직의 Packages에서 `nsu-capstone-backend`를 public으로 바꾼다(ADR-006 §0, 서버가 인증 정보 없이 받는다). 확인: 로그아웃한 곳에서 `docker pull ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋>`이 된다.
+
+### 9-2. 남은 비밀값과 넣지 않을 값
+
+⑤의 값 외에 backend가 기본값 없이 요구하는 값을 넣는다(`write-env.sh`가 아래 이름이 하나라도 없으면 환경 파일을 만들지 않는다). 형식은 [backend README](../../backend/README.md)와 [배포 요구사항 §2.4](./demo_deployment.md)를 따른다.
+
+```bash
+backend/deploy/aws/put-secret.sh IDENTITY_VERIFICATION_PROVIDER   # PORTONE_TEST (S2)
+backend/deploy/aws/put-secret.sh PORTONE_API_SECRET
+backend/deploy/aws/put-secret.sh PORTONE_STORE_ID
+backend/deploy/aws/put-secret.sh PORTONE_CHANNEL_KEY
+backend/deploy/aws/put-secret.sh PORTONE_TEST_CHANNEL_PG_PROVIDER
+backend/deploy/aws/put-secret.sh PORTONE_TEST_CHANNEL_PG_MERCHANT_ID
+backend/deploy/aws/put-secret.sh SIGNUP_REQUIRED_TERMS            # 배포 커밋의 signup-terms.js와 같은 id:버전 네 쌍(S4)
+backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상 무작위
+```
+
+- 메일·문자 발송(`RESEND_ENABLED`·`RESEND_API_KEY`·`RESEND_FROM_EMAIL`, `SOLAPI_ENABLED`·`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SOLAPI_FROM_NUMBER`)은 [Redis를 켜는 절차](./demo_deployment.md)를 끝낸 뒤 넣는다. 기본값이 꺼짐이라 그 전에는 넣지 않아도 서버가 뜬다(인증 코드 발송은 `503`).
+- 이미 compose가 고정하는 값은 Parameter Store에 넣지 않는다: `APP_ENVIRONMENT`, `SPRING_PROFILES_ACTIVE`, `SPRINGDOC_API_DOCS_ENABLED`, `SERVER_FORWARD_HEADERS_STRATEGY`, `LC_ALL`(compose의 `environment`가 환경 파일보다 우선한다).
+- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`(L4), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). 환경 파일을 만든 뒤 이름만 센다(값은 나오지 않는다). 결과는 0이어야 한다.
+
+```bash
+sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
+```
+
+### 9-3. DB가 바뀌는 배포(AC4)
+
+마이그레이션(Flyway)은 backend가 시작할 때 앱 연결로 돈다. 새 이미지가 마이그레이션을 더하는지는 배포 전에 운영자 PC에서 본다.
+
+```bash
+git diff --name-only <지금 배포한 커밋> <새 커밋> -- backend/src/main/resources/db/migration
+```
+
+- **스냅샷은 필수다.** RDS 자동 백업은 1일뿐이라(⑥ 실제 구성), 위 명령에 파일이 나오면, 그리고 첫 배포(빈 DB)와 시드 전에는 수동 스냅샷을 만든다. `aws rds create-db-snapshot --db-snapshot-identifier nsu-demo-pre-<태그> --db-instance-identifier nsu-demo-db` 뒤 `aws rds wait db-snapshot-available --db-snapshot-identifier nsu-demo-pre-<태그>`(사람 단계). 만든 스냅샷은 보관한 뒤 시연이 끝나면 지운다.
+- **롤백 가능한 변경:** 표·컬럼을 더하거나 NULL을 허용하는 컬럼을 더하는 등 옛 이미지가 그대로 도는 변경. 이때는 이미지만 직전 태그로 되돌린다(9-4).
+- **이미지만 되돌리면 안 되는 변경:** 표·컬럼 삭제나 이름 변경, 제약 강화, 데이터 변환. 되돌리려면 스냅샷으로 복원하고(7-5의 절차와 보안 그룹 주의) `POSTGRES_HOST`를 새 인스턴스로 바꾼 뒤 직전 태그를 배포한다. 사람이 승인한 뒤에만 한다.
+- **확인하지 못한 것:** DB에 이미지보다 새 마이그레이션이 이미 적용돼 있을 때 옛 이미지가 시작하는지(Flyway가 이를 허용하는지)는 실행하지 않았다. 9-5의 롤백 시험에서 처음으로 본다.
+
+### 9-4. 배포와 롤백
+
+운영자 PC에서 6-3으로 파일을 올리고(`ec2/deploy-backend.sh`는 `ec2/*.sh`에 들어 있다) 서버에서:
+
+```bash
+sudo /opt/nsu-demo/bin/write-env.sh                           # 재부팅했거나 값을 바꾼 뒤
+sudo /opt/nsu-demo/bin/deploy-backend.sh sha-<커밋 7자>        # 배포
+```
+
+기대 출력의 마지막 줄: `<UTC 시각> tag=sha-… revision=<40자 커밋> previous=sha-… health=200 api-docs=404 api=401`. 같은 줄이 `/opt/nsu-demo/deploy.log`에 남는다(AC2의 서버 쪽 기록). 이 줄은 `/actuator/health` 200, `/v3/api-docs` 404(N8), 로그인 없는 API 401을 backend 포트(`127.0.0.1:8080`)로 직접 확인한 결과다.
+
+- **롤백**은 같은 명령에 직전 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <previous 태그>`. 직전 태그는 위 출력의 `previous=`와 `/opt/nsu-demo/.env`의 `NSU_BACKEND_PREVIOUS_TAG`에 있다.
+- **환경 값을 바꾼 재시작**은 인수 없이 부른다(`restart`는 바뀐 값을 읽지 않는다). 같은 확인이 돈다.
+- **health가 실패하면** 스크립트가 자동으로 되돌리지 않는다(ADR 02). 루트 health는 DB·Redis를 포함하므로 먼저 Redis와 RDS가 정상인지 본다(`status.sh`, 7-4의 Redis 확인). 둘 다 정상이고 이번 이미지가 원인일 때만 롤백한다. 컨테이너는 health로 자동 재시작하지 않는다(재시작 정책은 프로세스 종료에만 반응한다).
+- **503이 잦으면(#381)** RDS `max_connections`가 78이다. `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=30000`을 `put-secret.sh --overwrite`로 넣고 `write-env.sh` 뒤 인수 없는 `deploy-backend.sh`로 backend만 다시 만든다.
+- 값이 한 곳에서만 쓰이므로 이 스크립트는 `nginx`를 다시 만들지 않는다. nginx 설정을 바꾸면 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`를 따로 한다.
+
+### 9-5. 배포 직후 확인(사람 단계, 결과는 NSU-152 PR에 적는다)
+
+```bash
+sudo docker compose -f /opt/nsu-demo/compose.yaml ps backend                               # running
+sudo docker exec nsu-demo-backend-1 java -XshowSettings:properties -version 2>&1 | grep -E 'sun.jnu.encoding|file.encoding '   # 둘 다 UTF-8
+sudo docker compose -f /opt/nsu-demo/compose.yaml logs backend | grep -c '로그 보호 장치 확인 완료'  # 1 이상(L4)
+sudo docker inspect nsu-demo-backend-1 --format '{{.HostConfig.LogConfig.Config}}'          # max-size·max-file(L5)
+sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -c -E '^(JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*)$'   # 0
+sudo ss -ltn 'sport = :8080'                                                                  # 로컬 주소가 127.0.0.1:8080뿐
+nc -vz -w 5 <Elastic IP> 8080                                                                # 운영자 PC에서: 시간 초과
+sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋> | grep -c -i -E 'password|secret|token'   # 기반 이미지의 공개 키 줄 외에는 없다(0이 아니면 줄을 본다)
+```
+
+- 8080의 강한 근거는 세 가지가 함께 맞는 것이다: 서버에서 backend가 그 포트에 듣고(배포 스크립트의 health 200), 듣는 주소가 `127.0.0.1`뿐이고(`ss`), 밖에서는 닿지 않는다(`nc`). 보안 그룹만 막은 것이 아니라 host 쪽 게시 범위도 좁다는 뜻이다. 7-3의 "듣는 것이 없어 약한 근거"는 이것으로 대체한다.
+- **롤백 시험(AC3):** main에 병합된 서로 다른 두 커밋의 이미지가 생긴 뒤, 새 태그 → 직전 태그 → 새 태그 순으로 `deploy-backend.sh`를 부르고 각 마지막 줄을 기록한다. DB를 바꾸는 커밋이 낀 쌍으로도 한 번 해 본다(9-3의 확인하지 못한 것).
+
+| 때 | 태그 | 확인 줄(`deploy.log`) | 결과 |
+|---|---|---|---|
+| 첫 배포 | | | |
+| 롤백 | | | |
+| 다시 배포 | | | |
+
 ## 로컬 시험
 
 AWS 없이 Docker로 돌린다. 실행한 결과는 NSU-151 PR에 적는다.
@@ -282,6 +364,7 @@ CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl backend/d
 OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/restart-marker-watch-test.sh
 OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
+backend/deploy/test/deploy-backend-test.sh
 ```
 
 `nginx-access-test.sh`는 인증서 만들기(팀 CA·서버 인증서)의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 단계 전환 출력은 여전히 숨긴다. 간헐로 멈추면 그 출력을 그대로 남긴다.

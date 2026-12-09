@@ -50,6 +50,9 @@ services:
     # 두지 않는 값: SPRING_FLYWAY_URL·SPRING_FLYWAY_USER(S11), JAVA_TOOL_OPTIONS·LOG_*(L4), app.scheduling.enabled(S8),
     # music.ai-registration.notify-active.enabled 켜는 값(T42). 시험은 test/write-env-compose-test.sh.
     environment:
+      # 환경 값은 기본값이 없고 DEMO가 아니면 서버가 시작하지 않는다(S1). 프로필 demo는 이전 버전으로 되돌릴 때 필요하다.
+      APP_ENVIRONMENT: DEMO
+      SPRING_PROFILES_ACTIVE: demo
       # 가상 등록부 값에 한글이 있다. 이미지 기본 로캘이 C·POSIX면 값이 깨져 서버가 시작하지 않는다(배포 요구사항 S5).
       LC_ALL: C.UTF-8
       # 시연 서버는 API 문서를 열지 않는다(N8). nginx도 /v3/api-docs·/scalar를 막는다.
