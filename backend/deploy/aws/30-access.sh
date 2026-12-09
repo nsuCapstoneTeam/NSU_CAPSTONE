@@ -97,6 +97,14 @@ EOF
 )
   log "Route 53 권한 포함: $DOMAIN ($ZONE_ID)"
 else
+  # 이미 Route 53 문장이 들어간 정책을 도메인 없이 덮어쓰면 인증서 갱신 권한이 사라진다
+  if sids="$(aws iam get-role-policy --role-name "$ROLE" --policy-name "$PROJECT-ec2" \
+      --query 'PolicyDocument.Statement[].Sid' --output text 2>&1)"; then
+    [[ "$sids" != *AcmeChallengeOnly* ]] \
+      || die "역할 정책에 이미 Route 53 권한이 있습니다. 지우지 않으려면 NSU_DOMAIN을 넣고 다시 실행하세요"
+  elif [[ "$sids" != *"(NoSuchEntity)"* ]]; then
+    die "역할 정책 조회 실패: $sids"
+  fi
   log "NSU_DOMAIN 없음: Route 53 권한은 도메인을 산 뒤 다시 실행해 더합니다"
 fi
 

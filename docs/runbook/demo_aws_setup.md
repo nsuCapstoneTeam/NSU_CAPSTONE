@@ -240,12 +240,24 @@ curl -sI --cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/i
 
 결과(2026-12-09, `clapsound.me`): 22번은 규칙을 지운 뒤 연결 안 됨, 8080·5432·6379 연결 안 됨, `http`는 301 → `https://clapsound.me/`, 인증서 없이 `https`는 403이고 `strict-transport-security: max-age=31536000`, 인증서(Let's Encrypt, 2027-03-08까지)를 주면 200, 브라우저에 `.p12`를 설치하고 접속하면 "시연 서버 준비 중입니다.", 서버의 `sudo certbot renew --dry-run` 성공. 8080은 서버에 듣는 것이 없어 약한 근거이고 backend 배포 뒤 다시 본다. 미검증: 팀 전용에서 폐기한 인증서, 휴대폰의 `.p12` 설치.
 
+SSH 접속 기록(N7). 대상 서버에 SSH 공개키로 로그인했다가 나오는 것을 한 번 하고, 그 기록이 호스트와 CloudWatch에 같은 계정·IP·시각으로 남는지 본다. 22번은 작업 때만 연다(`ssh-allow.sh` 또는 콘솔에서 '내 IP'를 추가했다가 닫는다).
+
+```bash
+ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password $H true   # 비밀번호 인증은 거절(Permission denied)
+ssh $H true                                                                   # 공개키 로그인·종료 한 번
+ssh $H 'sudo grep -E "Accepted publickey|session (opened|closed)" /var/log/auth.log | tail -4'
+aws logs filter-log-events --profile nsu-demo --log-group-name /nsu-demo/ssh \
+  --filter-pattern '"Accepted publickey"' --query 'events[].message' --output text | tail -2
+```
+
+호스트 줄의 계정·접속 IP·시각이 CloudWatch 줄과 같아야 한다. 결과: **미검증**(공개키 로그인 기록 대조는 아직 하지 않았다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
+
 ### 7-4. 비밀값 주입(AC2)과 Redis 대체 확인(D1·D3)
 
 - 서버에서 `sudo ls -l /run/nsu-demo/`가 `backend.env` 600 root를 보이고 `df /run`이 tmpfs다.
 - 인스턴스 역할로 `aws ssm get-parameters-by-path --path /nsu-demo --query 'Parameters[].Name'`이 되고, `--path /nsu-demo-admin`은 `AccessDenied`다. 결과(2026-12-09): 환경 파일 14개, `/nsu-demo` 읽기 성공, `/nsu-demo-admin` `AccessDenied`.
 - backend 문자 로캘(S5, 첫 배포 때): 서버에서 `sudo docker compose -f /opt/nsu-demo/compose.yaml run --rm --no-deps --entrypoint java backend -XshowSettings:properties -version 2>&1 | grep sun.jnu.encoding`이 `UTF-8`이다.
-- 저장소 검사: `git ls-files | grep -E '(^|/)\.env$|\.p12$|\.key$'`와 `git grep -nE '(PASSWORD|SECRET|TOKEN|KEY)=[^$ ]{8,}'`가 비었다. 이미지·로그 검사는 NSU-152 첫 배포 때 한다.
+- 저장소 검사: `git ls-files | grep -E '(^|/)\.env$|\.p12$|\.key$'`는 비어야 한다. `git grep -nE '(PASSWORD|SECRET|TOKEN|KEY)=[^$ ]{8,}'`는 비밀이 아닌 일치가 나온다. 일치한 줄을 하나씩 읽고 값이 실제 비밀이 아닌지 판단한다(결과 2026-12-09: 3줄, 모두 비밀 아님 — `backend/README.md`의 `비밀번호` 자리 표시, `restart-marker-watch.sh`의 공개 키 이름 `MARKER_KEY="ops:restart-marker"`, `admin_operator_keys.md`의 키를 만드는 명령). 이미지·로그 검사는 NSU-152 첫 배포 때 한다.
 - ADR 02 "대체 확인" 1~4: `describe-cache-parameters`(`noeviction`·`50`), `describe-cache-clusters`(`SnapshotRetentionLimit` 0), 서버에서 아래 `rcli INFO memory`(`maxmemory` 약 256MiB)·`rcli INFO persistence`(`aof_enabled:0`), `reboot-cache-cluster` 뒤 확인 키 없음, 비밀번호 없는 `PING`이 `NOAUTH`. 5번(감시 시험)은 NSU-152 첫 배포 때.
 - 결과(2026-12-09): `PONG`, `maxmemory` 256.00M, `noeviction`, `aof_enabled:0`, 비밀번호 없이 `NOAUTH`, 콘솔에서 노드 재부팅 뒤 시험 키가 없다(`EXISTS`=0). 미확인: `describe-cache-parameters`·`describe-cache-clusters`로 한 조회(위 `INFO` 값이 같은 설정을 보여 준다).
 
@@ -282,7 +294,9 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 - `compute`는 DB를 지우고 S3는 남기므로 업로드 파일이 DB 기록 없이 남는다. 시연 데이터를 다시 쓰지 않을 때는 먼저 [초기화 runbook](./demo_reset.md)의 3단계(S3 객체)와 3-1단계(AI 서버 데이터)를 한다.
 - `all`은 S3 버킷이 비어 있지 않으면 멈춘다. 객체 삭제는 [초기화 runbook](./demo_reset.md) 3단계가 확인과 함께 한다.
-- 두 명령 모두 지울 목록을 보여 주고 `nsu-demo compute` 또는 `nsu-demo all`을 입력받는다.
+- 두 명령 모두 Route 53의 A 레코드가 지울 Elastic IP를 가리키면 아무것도 지우기 전에 멈춘다. 주소가 반납돼 다른 곳에 재할당되면 도메인이 남의 서버를 가리키기 때문이다. **먼저 콘솔에서 서비스 도메인의 A 레코드를 지운 뒤** 실행한다(인증서 갱신용 TXT 레코드는 상관없다). 서버를 잠시만 끄고 같은 주소를 계속 쓰려면 `teardown.sh`가 아니라 콘솔에서 인스턴스만 중지한다.
+- 두 명령 모두 지울 목록(Project 태그가 있는 리소스, 수동 스냅샷, `all`이면 S3 버킷과 IAM 정책)을 보여 주고 `nsu-demo compute` 또는 `nsu-demo all`을 입력받는다. 이름만 같고 `Project` 태그가 없는 S3 버킷과 IAM 정책은 지우지 않는다(정책은 역할에서 떼기만 한다. 필요하면 콘솔에서 지운다). 콘솔로 만든 버킷·정책에는 `Project=nsu-demo` 태그가 있어야 지워진다.
+- 삭제 중에 멈췄다면(대기 시간 초과 등) 같은 명령을 다시 실행하면 된다. 이미 지우는 중인 RDS·Valkey는 삭제를 다시 요청하지 않고 끝나기를 기다린다.
 - 끝나면 태그 편집기에서 `Project=nsu-demo`를 찾고, 다음 날 Cost Explorer에서 그날 비용을 본다(ADR 02 종료 순서 4번).
 
 ## 로컬 시험
