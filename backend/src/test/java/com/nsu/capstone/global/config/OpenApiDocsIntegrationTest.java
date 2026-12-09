@@ -169,7 +169,10 @@ class OpenApiDocsIntegrationTest {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(jsonPath("$.info.title").value("NSU_CAPSTONE API"))
                 .andExpect(jsonPath("$.info.description")
-                        .value(allOf(containsString("{code, message}"), containsString("500 INTERNAL_SERVER_ERROR"))));
+                        .value(allOf(
+                                containsString("{code, message}"),
+                                containsString("500 INTERNAL_SERVER_ERROR"),
+                                containsString("503 SERVER_BUSY"))));
     }
 
     @Test

@@ -39,7 +39,7 @@ class AdminAccessRecorder implements HandlerInterceptor {
         UUID subject = subject(request);
         UUID requestId = UUID.fromString(
                 RequestId.current().orElseThrow(() -> new IllegalStateException("요청 ID가 없어 접속기록을 남길 수 없다")));
-        // 기록하지 못하면 예외를 그대로 올려 핸들러를 부르지 않고 500이 된다
+        // 기록하지 못하면 예외를 그대로 올려 핸들러를 부르지 않는다. 응답은 처리기가 정한다(연결 대기 실패는 503 SERVER_BUSY, 그 밖은 500)
         transaction.executeWithoutResult(
                 status -> records.insert(ids.generate(), operator, requestId, route, subject, clock.instant()));
         return true;
