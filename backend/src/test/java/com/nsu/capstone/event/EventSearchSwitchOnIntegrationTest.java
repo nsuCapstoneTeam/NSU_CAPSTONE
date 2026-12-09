@@ -1,11 +1,13 @@
 package com.nsu.capstone.event;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.identity.domain.User;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,23 @@ class EventSearchSwitchOnIntegrationTest extends EventSearchTestBase {
         mockMvc.perform(get("/api/v1/events/" + id).header("Authorization", bearer(partner)))
                 .andExpect(jsonPath("$.name").value("2026 가을 축제 1일차 밴드 공연"))
                 .andExpect(jsonPath("$.revision").value(0));
+    }
+
+    /**
+     * 꺼진 서버에서 revision 없는 공개 전환이 막혀 PRIVATE으로 남은 행사(EventSearchSwitchOffIntegrationTest)가, 켠 서버에서
+     * 판정을 통과하지 못하는 사용자의 목록과 지역별 수에 나오지 않는다. 두 설정을 한 테스트에서 번갈아 띄우지 않고,
+     * 켠 설정의 컨텍스트에서 막힌 뒤의 상태(PRIVATE, 일정 없는 아티스트)만 확인한다.
+     */
+    @Test
+    @DisplayName("PRIVATE으로 남은 행사는 판정을 통과하지 못하는 사용자의 목록과 지역별 수에 나오지 않는다")
+    void privateEventStaysHiddenFromUnqualifiedViewer() throws Exception {
+        registeredId(weddingOn("2026-11-07"));
+        User artistWithoutSchedule = verifiedArtist("singer@example.com");
+
+        assertThat(foundIds(artistWithoutSchedule)).isEmpty();
+        perform("/api/v1/events/region-counts", artistWithoutSchedule)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
     }
 
     @Test
