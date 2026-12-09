@@ -1,16 +1,20 @@
 package com.nsu.capstone.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.nsu.capstone.ConnectionBorrowCountingConfiguration;
+import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.security.AuthTokenIssuer;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,10 +26,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.RequestBuilder;
 
 /**
@@ -48,6 +54,9 @@ class ConnectionWaitServerBusyIntegrationTest extends EventIntegrationTestBase {
 
     @MockitoBean(name = "musicStorageDeletesPermanently")
     private SmartInitializingSingleton storageStartupCheck;
+
+    @MockitoSpyBean
+    private EventRepository eventRepository;
 
     @Autowired
     private DataSource dataSource;
@@ -110,6 +119,21 @@ class ConnectionWaitServerBusyIntegrationTest extends EventIntegrationTestBase {
         assertThat(perform(eventRegistration("0192f3b0-7c1e-7a2b-9d4e-1a2b3c4d5e6f"))
                         .getStatus())
                 .isEqualTo(201);
+    }
+
+    @Test
+    void eventRegistrationAnswersServerBusyEvenWhenTheWaitFailureCarriesALockTimeoutState() throws Exception {
+        doThrow(new DataAccessResourceFailureException(
+                        "연결을 열지 못했다",
+                        new SQLTransientConnectionException("대기 상한 초과", new SQLException("잠금 대기", "55P03"))))
+                .when(eventRepository)
+                .findByEventPartnerIdAndIdempotencyKey(any(), any());
+
+        assertThat(perform(eventRegistration("0192f3b0-7c1e-7a2b-9d4e-1a2b3c4d5e70")))
+                .satisfies(response -> {
+                    assertThat(response.getStatus()).isEqualTo(503);
+                    assertThat(response.getContentAsString()).contains("\"code\":\"SERVER_BUSY\"");
+                });
     }
 
     @Test

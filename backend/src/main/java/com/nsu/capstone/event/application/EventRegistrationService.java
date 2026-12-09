@@ -6,6 +6,7 @@ import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.region.RegionRepository;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ConnectionWaitFailure;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import jakarta.persistence.EntityManager;
@@ -69,7 +70,8 @@ public class EventRegistrationService {
             requireKnownRegion(content);
             return registerWithKey(eventPartnerId, idempotencyKey, content);
         } catch (RuntimeException exception) {
-            if (hasSqlState(exception, TIMEOUT_STATES)) {
+            // 연결 대기 실패는 원인 사슬에 잠금 대기 SQLState가 있어도 처리기가 503 SERVER_BUSY로 답한다
+            if (!ConnectionWaitFailure.isCauseOf(exception) && hasSqlState(exception, TIMEOUT_STATES)) {
                 throw new BusinessException(ErrorCode.EVENT_REGISTRATION_UNAVAILABLE);
             }
             throw exception;
