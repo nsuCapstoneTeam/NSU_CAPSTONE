@@ -16,7 +16,9 @@ import CommentForm from './comment-form.jsx';
 //   renderNotice(target): 이 댓글 근처에 보일 안내
 export default function CommentItem({ comment, comments, canWrite, renderNotice }) {
   const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // 저장하지 못한 수정 글이 있으면 수정 칸을 연 채로 시작한다 (목록을 새로 불러 이 칸이 다시 그려진 경우)
+  const draft = comments.editDrafts?.[comment.id];
+  const [editing, setEditing] = useState(draft !== undefined);
   const [confirming, setConfirming] = useState(false);
   const [replying, setReplying] = useState(false);
   const { busy } = comments;
@@ -76,12 +78,16 @@ export default function CommentItem({ comment, comments, canWrite, renderNotice 
               <CommentForm
                 label={`${isReply ? '답글' : '댓글'} 고치기`}
                 initial={comment.body ?? ''}
+                startText={draft}
                 submitLabel="저장"
                 busy={busy === `edit:${comment.id}`}
                 locked={Boolean(busy) && busy !== `edit:${comment.id}`}
                 autoFocus
                 onSubmit={saveEdit}
-                onCancel={() => setEditing(false)}
+                onCancel={() => {
+                  setEditing(false);
+                  comments.clearDraft(comment.id);
+                }}
               />
             ) : (
               <>

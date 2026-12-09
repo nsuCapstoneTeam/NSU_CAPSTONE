@@ -51,6 +51,10 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
   const replyRequests = useRef({});
   // 답글 첫 페이지를 받은 칸. 오래된 화면 상태(클로저) 대신 이것으로 판단한다
   const repliesLoaded = useRef({});
+  // 이 화면에서 지운 댓글·답글 id. 지우기 전에 보낸 조회의 응답이 늦게 와도 다시 넣지 않는다
+  const removedIds = useRef(new Set());
+  // 저장하지 못한 수정 글 { [댓글 id]: 글 }. 실패 뒤 목록을 새로 불러 수정 칸이 사라져도 다시 열 때 이어 쓴다
+  const [editDrafts, setEditDrafts] = useState({});
   const alive = useRef(true);
 
   if (api.mode !== 'server') {
@@ -143,7 +147,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       const page = await api.listThreads(eventId, nextCursor);
       // 그사이 목록을 처음부터 다시 불렀으면 이 페이지와 cursor는 버린다
       if (!alive.current || seq !== loadSeq.current) return;
-      setThreads((list) => appendPage(list, page.items));
+      setThreads((list) => appendPage(list, page.items.filter((c) => !removedIds.current.has(c.id))));
       setNextCursor(page.nextCursor);
     } catch (error) {
       if (alive.current && seq === loadSeq.current) setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
@@ -183,7 +187,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       repliesLoaded.current[commentId] = true;
       setReplies((all) => {
         const prev = { ...EMPTY_THREAD, ...all[commentId] };
-        const items = cursor ? appendPage(prev.items, page.items) : page.items;
+        const fresh = page.items.filter((c) => !removedIds.current.has(c.id));
+        const items = cursor ? appendPage(prev.items, fresh) : fresh;
         return {
           ...all,
           [commentId]: { ...prev, loading: false, loaded: true, items, extra: withoutIds(prev.extra, items), nextCursor: page.nextCursor },
@@ -258,8 +263,9 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
     });
 
   // 수정: 응답으로 그 댓글을 바꾼다 (최상위·답글 모두). 답글 수도 응답의 최신 값을 쓴다
-  const update = (comment, text) =>
-    write(`edit:${comment.id}`, comment.parentId ?? comment.id, async () => {
+  //   실패하면 고친 글을 editDrafts에 남긴다. 목록을 새로 불러 답글 칸이 닫혔으면 그 칸을 다시 열어, 수정 칸이 그 글로 다시 열린다
+  async function update(comment, text) {
+    const ok = await write(`edit:${comment.id}`, comment.parentId ?? comment.id, async () => {
       const next = await api.update(comment.id, text.trim());
       if (!alive.current) return;
       if (next.parentId) {
@@ -268,6 +274,24 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
         setThreads((list) => list.map((c) => (c.id === next.id ? { ...next, replyCount: next.replyCount ?? c.replyCount } : c)));
       }
     });
+    if (!alive.current) return ok;
+    if (ok) {
+      clearDraft(comment.id);
+      return true;
+    }
+    setEditDrafts((all) => ({ ...all, [comment.id]: text }));
+    if (comment.parentId && !repliesLoaded.current[comment.parentId]) loadReplies(comment.parentId, null);
+    return false;
+  }
+
+  function clearDraft(commentId) {
+    setEditDrafts((all) => {
+      if (!(commentId in all)) return all;
+      const next = { ...all };
+      delete next[commentId];
+      return next;
+    });
+  }
 
   // 삭제 (§5.1, §6)
   //   답글: 빼고 부모의 답글 수를 1 줄인다. 지운 자리였던 부모에 답글이 남지 않으면 그 자리도 뺀다
@@ -277,6 +301,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
     write(`delete:${comment.id}`, comment.parentId ?? comment.id, async () => {
       await api.remove(comment.id);
       if (!alive.current) return;
+      removedIds.current.add(comment.id);
+      clearDraft(comment.id);
       if (comment.parentId) {
           setReplies((all) => editThread(all, comment.parentId, (list) => list.filter((c) => c.id !== comment.id)));
         setThreads((list) =>
@@ -347,5 +373,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
     update,
     remove,
     clearNotice: () => setNotice(null),
+    editDrafts,
+    clearDraft,
   };
 }

@@ -2,7 +2,8 @@ import { useId, useState } from 'react';
 import { BODY_MAX, bodyLength, bodyProblem } from '../comment-rules.js';
 
 // 댓글·답글·수정 입력 칸 (NSU-192)
-//   initial: 처음 적혀 있을 글 (수정할 때)
+//   initial: 고치기 전 글 (수정할 때). 바뀐 게 없으면 [저장]을 끈다
+//   startText: 칸에 처음 넣을 글. 없으면 initial (저장하지 못한 수정 글을 이어 쓸 때)
 //   submitLabel: 보내기 버튼 글자
 //   busy: 이 칸의 요청을 보내는 중. 그동안 글을 고칠 수 없다(보낸 글과 칸의 글이 달라지지 않게)
 //   locked: 다른 요청을 보내는 중이라 잠시 못 보냄
@@ -12,6 +13,7 @@ import { BODY_MAX, bodyLength, bodyProblem } from '../comment-rules.js';
 export default function CommentForm({
   label,
   initial = '',
+  startText,
   placeholder,
   submitLabel = '등록',
   busy = false,
@@ -22,7 +24,7 @@ export default function CommentForm({
   onCancel,
   children,
 }) {
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(startText ?? initial);
   // 보내기를 누른 뒤에만 문제를 보인다
   const [tried, setTried] = useState(false);
   const id = useId();
