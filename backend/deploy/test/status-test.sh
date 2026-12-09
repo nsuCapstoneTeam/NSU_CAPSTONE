@@ -63,4 +63,4 @@ check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
 check "(그룹 없음)이 나오지 않음" 0 "$(grep -c '(그룹 없음)' "$TMP/out")"
 
 echo
-if [[ $fails -eq 0 ]]; then echo "모두 통과"; else echo "실패 $fails건"; exit 1; fi
+if [[ $fails -eq 0 ]]; then echo "모두 통과"; else echo "실패 ${fails}건"; exit 1; fi
