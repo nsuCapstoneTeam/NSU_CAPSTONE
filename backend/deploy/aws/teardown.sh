@@ -32,8 +32,10 @@ if [[ -n "$ids" ]]; then
   aws ec2 terminate-instances --instance-ids $ids >/dev/null
   log "EC2 지우는 중: $ids"
 fi
-for alloc in $(aws ec2 describe-addresses --filters "Name=tag:Project,Values=$PROJECT" \
-    --query 'Addresses[].AllocationId' --output text); do
+# 조회는 먼저 변수에 받는다: for 안의 명령 치환은 조회 실패를 삼켜 빈 목록으로 보이게 한다
+allocs="$(aws ec2 describe-addresses --filters "Name=tag:Project,Values=$PROJECT" \
+  --query 'Addresses[].AllocationId' --output text)"
+for alloc in $allocs; do
   assoc="$(nz "$(aws ec2 describe-addresses --allocation-ids "$alloc" --query 'Addresses[0].AssociationId' --output text)")"
   [[ -z "$assoc" ]] || aws ec2 disassociate-address --association-id "$assoc"
   aws ec2 release-address --allocation-id "$alloc"
@@ -42,29 +44,36 @@ done
 
 # --- RDS
 DB_ID="$PROJECT-db"
+had_db=0
 if aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then
+  had_db=1
   aws rds modify-db-instance --db-instance-identifier "$DB_ID" --no-deletion-protection --apply-immediately >/dev/null
   aws rds delete-db-instance --db-instance-identifier "$DB_ID" \
     --skip-final-snapshot --delete-automated-backups >/dev/null
   log "RDS 지우는 중: $DB_ID"
 fi
-for snap in $(aws rds describe-db-snapshots --snapshot-type manual \
-    --query "DBSnapshots[?starts_with(DBInstanceIdentifier, '$PROJECT')].DBSnapshotIdentifier" --output text); do
+# "$PROJECT-"로 시작하는 DB의 것만(nsu-demo2-db 같은 다른 환경의 스냅샷은 건드리지 않는다)
+snaps="$(aws rds describe-db-snapshots --snapshot-type manual \
+  --query "DBSnapshots[?starts_with(DBInstanceIdentifier, '$PROJECT-')].DBSnapshotIdentifier" --output text)"
+for snap in $snaps; do
   aws rds delete-db-snapshot --db-snapshot-identifier "$snap" >/dev/null
   log "RDS 수동 스냅샷 지움: $snap"
 done
 
 # --- ElastiCache (마지막 백업을 만들지 않는다)
 CACHE_ID="$PROJECT-cache"
+had_cache=0
 if aws elasticache describe-replication-groups --replication-group-id "$CACHE_ID" >/dev/null 2>&1; then
+  had_cache=1
   aws elasticache delete-replication-group --replication-group-id "$CACHE_ID" >/dev/null
   log "ElastiCache 지우는 중: $CACHE_ID"
 fi
 
 log "삭제가 끝나기를 기다립니다(RDS·ElastiCache는 10분 안팎)"
 [[ -z "$ids" ]] || aws ec2 wait instance-terminated --instance-ids $ids
-aws rds wait db-instance-deleted --db-instance-identifier "$DB_ID" 2>/dev/null || true
-aws elasticache wait replication-group-deleted --replication-group-id "$CACHE_ID" 2>/dev/null || true
+# 지운 것만 기다린다. 시간 초과 같은 실패는 여기서 멈춘다(성공으로 보고하지 않는다)
+[[ "$had_db" == 0 ]] || aws rds wait db-instance-deleted --db-instance-identifier "$DB_ID"
+[[ "$had_cache" == 0 ]] || aws elasticache wait replication-group-deleted --replication-group-id "$CACHE_ID"
 
 if [[ "$scope" == compute ]]; then
   log "compute 끝. 남은 것: backend/deploy/aws/status.sh"
@@ -78,7 +87,8 @@ aws elasticache delete-cache-parameter-group --cache-parameter-group-name "$PROJ
 aws elasticache delete-cache-subnet-group --cache-subnet-group-name "$PROJECT-cache-subnets" 2>/dev/null || true
 
 # --- S3 (비어 있을 때만. 버전·삭제 표시까지 본다)
-for b in $(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$PROJECT-')].Name" --output text); do
+buckets="$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$PROJECT-')].Name" --output text)"
+for b in $buckets; do
   left="$(aws s3api list-object-versions --bucket "$b" --max-items 1 \
     --query 'length([Versions[], DeleteMarkers[]][])' --output text 2>/dev/null || echo "?")"
   [[ "$left" == 0 || "$left" == None ]] || die "버킷이 비어 있지 않습니다: $b. 초기화 runbook 3단계부터 하세요"
@@ -88,7 +98,8 @@ done
 
 # --- Parameter Store
 for prefix in "/$PROJECT" "/$PROJECT-admin"; do
-  for name in $(aws ssm get-parameters-by-path --path "$prefix" --query 'Parameters[].Name' --output text); do
+  names="$(aws ssm get-parameters-by-path --path "$prefix" --query 'Parameters[].Name' --output text)"
+  for name in $names; do
     aws ssm delete-parameter --name "$name"
     log "파라미터 지움: $name"
   done

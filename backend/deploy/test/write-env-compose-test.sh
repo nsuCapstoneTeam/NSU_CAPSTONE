@@ -51,8 +51,10 @@ run_write() {
 echo "== 환경 파일 만들기"
 out="$(run_write 2>&1)"
 ENVF="$TMP/run/nsu-demo/backend.env"
-check "파일 권한 600" 600 "$(stat -f %Lp "$ENVF" 2>/dev/null || stat -c %a "$ENVF")"
-check "폴더 권한 700" 700 "$(stat -f %Lp "$(dirname "$ENVF")" 2>/dev/null || stat -c %a "$(dirname "$ENVF")")"
+# GNU stat에서 -f는 파일 시스템 조회라 실패해도 stdout에 출력한다. GNU(-c)를 먼저 시도한다
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+check "파일 권한 600" 600 "$(mode_of "$ENVF")"
+check "폴더 권한 700" 700 "$(mode_of "$(dirname "$ENVF")")"
 check "값을 그대로 씀" "SPRING_DATA_REDIS_PASSWORD=$SECRET" "$(grep '^SPRING_DATA_REDIS_PASSWORD=' "$ENVF")"
 check "줄 수" 5 "$(wc -l < "$ENVF" | tr -d ' ')"
 check "한글 값을 C 로캘에서도 그대로 씀" "MUSIC_REGISTRY_DEMO_CLASSIFICATION=음악" "$(grep '^MUSIC_REGISTRY_DEMO_CLASSIFICATION=' "$ENVF")"

@@ -2,4 +2,4 @@
 # 켜고 끄기는 이 파일이 아니라 /etc/nsu-demo/marker-watch.enabled 파일로 한다(restart-marker-watch.sh 머리말).
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-* * * * * root /opt/nsu-demo/bin/restart-marker-watch.sh >> /var/log/nsu-demo-marker-watch.log 2>&1
+* * * * * root flock -n /run/nsu-demo-marker-watch.lock /opt/nsu-demo/bin/restart-marker-watch.sh >> /var/log/nsu-demo-marker-watch.log 2>&1

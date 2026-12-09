@@ -96,7 +96,9 @@ if [[ "${NSU_ALERT_DRY_RUN:-0}" == 1 ]]; then
 else
   webhook="$(env_value VERIFICATION_SLACK_WEBHOOK_URL)"
   if [[ -z "$webhook" ]]; then
+    # 알림을 못 보냈으면 보낸 것으로 기록하지 않는다(주소를 넣은 뒤 다음 실행에서 알린다)
     log "webhook 주소가 없어 알리지 못함"
+    exit 0
   else
     payload="$(printf '%s' "$text" | python3 -c 'import json,sys; print(json.dumps({"text": sys.stdin.read()}))')"
     # 주소는 명령 인수에 넣지 않고 curl 설정으로 표준 입력에서 넘긴다

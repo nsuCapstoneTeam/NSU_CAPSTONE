@@ -18,9 +18,10 @@ error_log /var/log/nginx/error.log error;
 
 # 닫음 단계: 정확히 /privacy인 요청만 인증서 없이 받는다.
 # $uri는 디코딩된 경로라 공백(%20) 등이 섞일 수 있어, 경로 판정을 따로 한 뒤 검증 결과와 합친다.
+# nginx의 문자열 map은 대소문자를 구분하지 않아(/PRIVACY도 일치) 대소문자를 구분하는 정규식으로 쓴다.
 map $uri $nsu_is_privacy {
-    /privacy 1;
-    default  0;
+    "~^/privacy$" 1;
+    default       0;
 }
 
 map "$nsu_is_privacy:$ssl_client_verify" $nsu_closed_deny {

@@ -58,12 +58,11 @@ require_vpc() {
 }
 
 # 비밀값을 담을 임시 파일. 권한 600, 끝나면 지운다. 값은 file:// 로 넘겨 명령 인수에 남기지 않는다.
-SECRET_TMP_DIR=""
+# 폴더와 정리 trap은 source 한 부모 셸에서 만든다. f="$(secret_file)" 처럼 명령 치환 안에서 만들면
+# 서브셸이 끝날 때 폴더가 지워져 반환된 경로의 파일이 이미 없다.
+SECRET_TMP_DIR="$(umask 077 && mktemp -d)"
+trap 'rm -rf "$SECRET_TMP_DIR"' EXIT
 secret_file() {
-  if [[ -z "$SECRET_TMP_DIR" ]]; then
-    SECRET_TMP_DIR="$(umask 077 && mktemp -d)"
-    trap 'rm -rf "$SECRET_TMP_DIR"' EXIT
-  fi
   (umask 077 && mktemp "$SECRET_TMP_DIR/s.XXXXXX")
 }
 
