@@ -46,7 +46,7 @@
    - Refresh Token 재발급: 이전 토큰을 지운 뒤 사용자 조회에서 실패한다. main에서는 다시 보내도 `401`이다([API 07](../../api/07_auth_tokens.md)). NSU-228이 머지되면 다시 보내 성공한다(db_timeouts/02).
    - 그 밖의 AC 경로는 반영하기 전에 실패하거나, 다시 보내도 결과가 같다. 행사 등록은 `Idempotency-Key`로, 곡 업로드는 같은 파일의 중복 확인으로 하나만 생긴다.
    - 위 목록은 경로를 다 세지 않는다. 모든 경로에 걸리는 규칙은 [00 §8](../../api/00_conventions.md#8-에러-형식)에 하나로 둔다. `SERVER_BUSY`는 "아무것도 반영되지 않았다"는 뜻이 아니고, `Retry-After`는 다시 보낼 수 있는 때이지 같은 요청을 반복해도 안전하다는 보장이 아니다. 다시 보내도 되는지는 그 API의 규칙(멱등 키, 일회용 값, 전체 교체)을 따른다.
-   - 규칙만으로 알기 어려운 경로는 계약에 적는다. 작업물 고르기는 저장을 커밋한 뒤 계정을 다시 읽다 실패할 수 있어, 다시 보내기 전에 지금 선택을 조회한다([API 06 §8](../../api/06_external_accounts.md#8-작업물-고르기)). OAuth 결과 교환은 결과 코드를 먼저 꺼내(일회용) 지운 뒤 사용자를 조회하므로, 같은 코드로 다시 보내면 `400 OAUTH_RESULT_INVALID`다. OAuth를 처음부터 시작한다([artist-oauth-signup](../../api/artist-oauth-signup.md)).
+   - 규칙만으로 알기 어려운 경로는 계약에 적는다. 작업물 고르기는 저장을 커밋한 뒤 계정을 다시 읽다 실패할 수 있어, 다시 보내기 전에 지금 선택을 조회한다([API 06 §8](../../api/06_external_accounts.md#8-작업물-고르기)). OAuth 결과 교환은 지금 결과 코드를 먼저 꺼내(일회용) 지운 뒤 사용자를 조회하므로, 같은 코드로 다시 보내면 `400 OAUTH_RESULT_INVALID`다. NSU-228(#388)이 머지되면 조회 뒤에 꺼내므로 다시 보내 성공할 수 있다. 머지 순서와 상관없이 맞도록, 프런트는 한 번 다시 보내고 `400`이면 OAuth를 처음부터 시작한다([artist-oauth-signup](../../api/artist-oauth-signup.md)). 계약의 그 줄은 NSU-228과 같은 줄이라 뒤에 머지하는 쪽이 맞춘다.
 
 7. **로그는 원인으로 나눈다.**
    - 사슬에서 찾은 `SQLTransientConnectionException`에 원인이 없으면 WARN 한 줄이다. 풀에 기록된 최근 연결 오류가 없다는 뜻이고, 대개 풀이 찬 것이다. 문장에는 예외 클래스 이름 사슬만 넣는다. 스택과 예외 메시지는 남기지 않는다.
@@ -311,6 +311,7 @@ class ConnectionWaitFailureHandler {
 | `admin/auth/AdminSecurityConfig.java` | javadoc의 "같은 500 본문" | 김동엽 |
 | `admin/auth/AdminAccessRecorder.java` | 주석의 "500이 된다" | 김동엽 |
 | `global/config/OpenApiConfig.java` | 첫 화면 설명에 `503 SERVER_BUSY` 한 줄([00 §10.1](../../api/00_conventions.md)) | 김동엽 |
+| `event/application/EventRegistrationService.java` | 연결 대기 실패를 잠금·문장 상한(`TIMEOUT_STATES`)보다 먼저 판정해 그대로 다시 던진다. 연결 대기 실패의 SQLState가 `null`이라 기존 판정이 `NullPointerException`(`500`)을 내던 것도 고친다(구현 중 발견) | 김동엽 |
 | `recommendation/result/AiMusicSearch.java` | `search`의 `catch (BusinessException)`에서 `ConnectionWaitFailure.isCauseOf`면 ERROR를 남기지 않고 다시 던진다(Decision 7) | 김동엽 |
 
 - `GlobalExceptionHandler`, `BusinessException`은 고치지 않는다.
