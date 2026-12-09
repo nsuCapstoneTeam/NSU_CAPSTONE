@@ -865,7 +865,7 @@ HTTP/1.1 400 Bad Request
 | 음악 조건 추천 입력 | 저장한 세 값이 snapshot의 음악 조건과 검색 문구에 들어간다(DB를 거쳐 확인) |
 | DB 제약 | `mood`·`tempo`·`vocal`·`venue_type`에 목록 밖 값·빈 문자열·소문자를 SQL로 넣으면 DB가 거절한다. 장르의 중복·2차원·하한이 1이 아닌 배열도 거절한다. `Event`의 enum 열마다 `CHECK`의 허용 값이 enum 값 전체와 같다 |
 | 생성 중 변경 | AI 응답을 기다리는 동안 행사를 취소하면 결과가 저장되고 `201`. 삭제하면 결과가 저장되고 `404`이며, 그 결과가 하루 5회 계산에 들어간다. `name`만 고치면 생성 응답의 `isEventChanged = false`, `endDate`를 고치면 `true`. 저장 직전 횟수 재확인에서 한도를 넘으면 행사를 지웠어도 `429`이고 저장하지 않는다 |
-| 비공개 | PRIVATE으로 등록할 수 있다. 등록자는 `200`, §4 조건에 맞지 않는 사용자는 `404`. 시작 전 `OPEN` 행사에서 `revision` 없이 PRIVATE을 PUBLIC으로 바꾸는 수정은 공개 스위치와 관계없이 `400 VALIDATION_ERROR`이고 행사는 PRIVATE 그대로다. 오래된 `revision`을 보내면 `409 EVENT_CHANGED`다. 취소·시작한 행사는 `revision`과 관계없이 `409 EVENT_CANCELLED`·`EVENT_ALREADY_STARTED`가 먼저다(§5.4·§9) |
+| 비공개 | PRIVATE으로 등록할 수 있다. 등록자는 `200`, §4 조건에 맞지 않는 사용자는 `404`. 시작 전 `OPEN` 행사에서 `revision` 없이 PRIVATE을 PUBLIC으로 바꾸는 수정은 공개 스위치와 관계없이 `400 VALIDATION_ERROR`이고 행사는 PRIVATE 그대로다. 오래된 `revision`을 보내면 `409 EVENT_CHANGED`다. 취소·시작한 행사는 이 `400`보다 `409 EVENT_CANCELLED`·`EVENT_ALREADY_STARTED`가 먼저다. 켠 서버에서 `revision`이 없으면 행사 상태를 보기 전에 `400`이다(§5.4·§9) |
 | PRIVATE 열람 조건 | §4 예시 표의 경우마다 결과가 같다. 조건마다 하나만 어긋나면 `404`: 실명 본인확인 없음(같은 아티스트가 본인확인을 마친 뒤에는 `200`), EVENT_PARTNER, 정지된 ARTIST, 프로필 없음, 지역·출연료 미입력, 행사가 정한 공연 형태의 미입력·불일치, 행사 시간대를 다 덮지 못한 `AVAILABLE`, 겹치는 `HOLD`·`BOOKED`·`UNAVAILABLE`, 지역 밖, 출연료 최소 > 예산 최대, 장르가 겹치지 않음, 프로필 장르 없음. 경계는 `200`: 출연료 최소 = 예산 최대, 맞닿은 `AVAILABLE` 두 개가 시간대를 덮음, 끝이 맞닿기만 한 `BOOKED`, 프로필에 행사의 시·도 코드만 있음. 취소·시작한 행사도 조건에 맞으면 `200`. 거부한 `404`의 본문은 없는 행사의 `404`와 같다. 판정 조회만 실패해도 `404`이고 본문이 같다. 행사를 읽은 뒤 삭제와 본인확인이 차례로 커밋되면 `404`다(한 스냅숏) |
 | 쓰기 잠금 | 등록자의 요청이 행을 잠근 동안 등록자가 아닌 사람의 수정·취소·삭제는 기다리지 않고 PUBLIC이면 `403`, PRIVATE이면 `404`다. 등록자의 다른 요청은 지금처럼 기다린다 |
 | 멱등 키 형식 | 키가 없으면 `VALIDATION_ERROR`이며 `ProblemDetail`이 아니다. 따옴표로 감싼 값, 대문자 UUID, UUID가 아닌 값도 `VALIDATION_ERROR`다. UUIDv4와 UUIDv7은 통과 |
@@ -947,6 +947,6 @@ HTTP/1.1 400 Bad Request
 
 - 되돌리기: NSU-191 서버를 배포한 뒤에는 서버를 NSU-191 전으로 되돌리지 않는다. 이전 서버는 `venueType`과 `revision`을 모르는 필드로 버리고 성공을 돌려준다([ADR 08](../adr/event_management/08_event_venue_type.md) 결정 7). 문제가 생기면 고쳐서 앞으로 배포한다.
 - 배포 경계: 이전 서버와 NSU-191 서버가 함께 행사를 쓰는 때가 없어야 한다. 이전 서버의 수정·취소는 `revision`을 올리지 않아, 그 사이 새 서버가 준 `revision`이 이전 서버의 변경 뒤에도 맞기 때문이다. 이전 서버를 멈춘 뒤 새 서버를 띄운다([ADR 08](../adr/event_management/08_event_venue_type.md) 결정 7).
-- 공개 범위를 되돌리는 저장은 서버가 `409`·`400`으로 막는다(§5.4). 행사 조건을 되돌려 PRIVATE 행사를 볼 수 있는 아티스트가 넓어지는 저장은 수정 화면이 `revision`을 보내야 막힌다. 그래서 행사 찾기 화면 연결과 수정 화면의 `revision` 전송을 한 요청(NSU-229)으로 보낸다. 서버는 그 화면을 배포·확인한 뒤 공개 스위치를 켠다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13, runbook S17).
+- 공개 범위를 되돌리는 저장은 서버가 `409`·`400`으로 막는다(§5.4). 행사 조건을 되돌려 PRIVATE 행사를 볼 수 있는 아티스트가 넓어지는 저장은 스위치가 꺼진 동안 막지 않고, 켠 뒤에는 `revision` 없는 저장이 모두 `400`이라 막힌다. 그래서 켜기 전에 수정 화면이 `revision`을 보내야 한다. 행사 찾기 화면 연결과 수정 화면의 `revision` 전송을 한 요청(NSU-229)으로 보낸다. 서버는 그 화면을 배포·확인한 뒤 공개 스위치를 켠다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13, runbook S17).
 - 이미 등록된 행사는 장소 종류가 `null`이고 `revision`이 0이다.
 - 등록 본문의 잘못된 `revision`(음수, 소수, 글자)은 전에는 무시했고 이제 `400`이다. 지금 화면은 등록에 `revision`을 보내지 않아 영향이 없다.
