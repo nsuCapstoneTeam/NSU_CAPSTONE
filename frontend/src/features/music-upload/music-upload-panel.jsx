@@ -8,6 +8,7 @@ import {
   audioFileProblem,
   durationNote,
   formProblems,
+  deletedSongView,
   rightsSummary,
   songTags,
   waitText,
@@ -30,7 +31,8 @@ function openInApp(event, path) {
 // api, identity: 테스트에서 바꿔 끼운다 (화면에서는 넘기지 않음)
 export default function MusicUploadPanel({ isDemo, active, api, identity }) {
   const upload = useMusicUpload({ isDemo, active, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
-  const { identityState, busy, retry, notice, waitUntil, waitSeconds, songs, listFailed, termsChanged, termsStale } = upload;
+  const { identityState, busy, retry, notice, waitUntil, waitSeconds, songs, listFailed, deletedSongs, processing, pollStopped, termsChanged, termsStale } =
+    upload;
   const [form, setForm] = useState(EMPTY_FORM);
   // 브라우저가 잰 길이(초). 모르면 null
   const [duration, setDuration] = useState(null);
@@ -294,7 +296,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
         }}
       />
 
-      {songs.length > 0 && (
+      {(songs.length > 0 || deletedSongs.length > 0) && (
         <div className="mu-songs">
           <h3>내 곡</h3>
           <ul>
@@ -323,6 +325,51 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
             ))}
           </ul>
           {listFailed && <p className="mu-hint">내 곡 목록을 불러오지 못해, 이 화면에서 올린 곡만 보여요.</p>}
+          {/* 분석 중 자동 갱신 (계약 §1.2): 5초마다 읽고, 3분이 지나거나 탭이 가려지면 멈추고 [새로 고침]을 둔다 */}
+          {processing && (
+            <p
+              className="mu-hint mu-refresh"
+              aria-live="polite"
+            >
+              {pollStopped ? '자동으로 새로 읽기를 멈췄어요. 분석 결과를 보려면 새로 고침해 주세요.' : '분석 중인 곡이 있어 5초마다 상태를 새로 읽어요.'}
+              {pollStopped && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={upload.refreshList}
+                >
+                  새로 고침
+                </button>
+              )}
+            </p>
+          )}
+          {listFailed && (
+            <button
+              type="button"
+              className="text-button mu-refresh-button"
+              onClick={upload.refreshList}
+            >
+              목록 다시 불러오기
+            </button>
+          )}
+          {deletedSongs.length > 0 && (
+            <div className="mu-deleted">
+              <h4>분석하지 못해 지운 곡</h4>
+              <ul>
+                {deletedSongs.map((item) => {
+                  const view = deletedSongView(item);
+                  return (
+                    <li key={item.musicId}>
+                      <strong>{view.title}</strong>
+                      <span className="mu-tag is-warn">{view.status}</span>
+                      {view.date && <small>{view.date}</small>}
+                      {view.guide && <p className="mu-hint">{view.guide}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </section>

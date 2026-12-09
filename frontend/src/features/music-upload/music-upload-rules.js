@@ -216,3 +216,43 @@ export function songTags(song) {
       : []),
   ];
 }
+
+// ── 내 곡 목록 (계약 §1.2 "화면이 할 일", NSU-207) ──────────────────────────
+export const POLL_INTERVAL_MS = 5000; // 분석 중인 곡이 있으면 5초마다 다시 읽는다
+export const POLL_LIMIT_MS = 3 * 60 * 1000; // 3분이 지나면 멈추고 [새로 고침]을 둔다
+
+// 받은 목록과 화면의 곡을 합친다.
+//   서버 목록이 기준이다. 목록에 없는 곡은 빼되, 이 화면에서 방금 올려 아직 목록에 안 들어온 곡(pendingIds)은 앞에 남긴다.
+//   AI가 거절해 지운 곡(deletedItems)은 방금 올린 곡이어도 뺀다 (Codex 리뷰)
+export function mergeMySongs(prev, list, pendingIds = new Set()) {
+  const inList = new Set(list.items.map((s) => s.musicId));
+  const deleted = new Set((list.deletedItems ?? []).map((d) => d.musicId));
+  const pending = prev.filter((s) => pendingIds.has(s.musicId) && !inList.has(s.musicId) && !deleted.has(s.musicId));
+  return [...pending, ...list.items];
+}
+
+export const hasProcessing = (songs) => songs.some((s) => s.audioStatus === 'PROCESSING');
+
+// 날짜만 "12월 9일" (한국 시간). 읽지 못하면 ''
+export function formatDay(isoText) {
+  const date = new Date(isoText ?? '');
+  if (!isoText || Number.isNaN(date.getTime())) return '';
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
+      .formatToParts(date)
+      .map(({ type, value }) => [type, value]),
+  );
+  return `${parts.month}월 ${parts.day}일`;
+}
+
+// AI가 분석하지 못해 지운 곡 한 줄 { title, status, date, guide }. 거절 기간은 적지 않는다 (계약 §1.2)
+//   모르는 deletedReason이면 제목, "삭제됨", 지운 날만. 음질을 평가하는 표현은 쓰지 않는다
+export function deletedSongView(item) {
+  const known = item?.deletedReason === 'AI_INPUT_REJECTED';
+  return {
+    title: typeof item?.title === 'string' ? item.title : '',
+    status: known ? '분석하지 못해 삭제됨' : '삭제됨',
+    date: formatDay(item?.deletedAt),
+    guide: known ? '원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요.' : '',
+  };
+}
