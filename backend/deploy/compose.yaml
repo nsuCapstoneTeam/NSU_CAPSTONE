@@ -1,0 +1,53 @@
+# 시연 서버 Compose (NSU-151 뼈대, NSU-152가 backend를 채운다).
+# 서버에서는 /opt/nsu-demo/compose.yaml에 두고, 같은 폴더의 .env에 비밀이 아닌 값만 둔다:
+#   NSU_DEMO_DOMAIN=<도메인>
+#   NSU_BACKEND_TAG=sha-<커밋>
+# ADR docs/adr/demo_environment/02_aws_demo_infrastructure.md
+#
+# - 비밀값은 backend에만 준다(/run의 환경 파일, ec2/write-env.sh가 만든다). nginx는 받지 않는다.
+# - 환경 파일이 없어도 nginx만 다시 만들 수 있다(required: false). 초기화 4단계
+#   `docker compose up -d --no-deps --force-recreate nginx`가 이것을 쓴다(ADR 02 "데이터가 남는 곳과 환경 종료").
+# - format: raw: 값의 따옴표와 $를 해석하지 않고 그대로 넘긴다(docker run --env-file과 같은 규칙).
+# - 재시작 정책은 nginx와 backend에만 unless-stopped(ADR 02 "health와 재시작 기준").
+# - 로그는 json-file 크기 제한(L5). 호스트 밖으로 보내지 않는다.
+
+name: nsu-demo
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  nginx:
+    image: nginx:1.30.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NSU_DEMO_DOMAIN: ${NSU_DEMO_DOMAIN:?NSU_DEMO_DOMAIN을 .env에 두세요}
+    volumes:
+      - ./nginx/demo.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/access:/etc/nginx/access:ro
+      - ./nginx/tls:/etc/nginx/tls:ro
+      - ./nginx/client-ca:/etc/nginx/client-ca:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+      - ./nginx/privacy:/usr/share/nginx/privacy:ro
+    logging: *logging
+
+  backend:
+    # NSU-152: 이미지 태그·포트(관리자 포트는 127.0.0.1에만)·임시 디렉터리·healthcheck를 채운다
+    image: ghcr.io/nsucapstoneteam/nsu-capstone-backend:${NSU_BACKEND_TAG:-unset}
+    restart: unless-stopped
+    env_file:
+      - path: ${NSU_ENV_FILE:-/run/nsu-demo/backend.env}
+        format: raw
+        required: false
+    environment:
+      # 가상 등록부 값에 한글이 있다. 이미지 기본 로캘이 C·POSIX면 값이 깨져 서버가 시작하지 않는다(배포 요구사항 S5).
+      LC_ALL: C.UTF-8
+    expose:
+      - "8080"
+    logging: *logging
