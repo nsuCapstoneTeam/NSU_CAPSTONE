@@ -201,7 +201,7 @@ aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryptio
   | ssh kang@<Elastic IP> sudo /opt/nsu-demo/bin/psql.sh --admin -f /opt/nsu-demo/sql/db-bootstrap.sql
 ```
 
-`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 DB 계정은 따라간다. 이미 떠 있는 backend 컨테이너는 이전 비밀번호를 그대로 쓰므로 환경 파일을 다시 만들고 이 SQL을 돌린 뒤 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --force-recreate backend`로 컨테이너를 다시 만든다.
+`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 DB 계정은 따라간다. 이미 떠 있는 backend 컨테이너는 이전 비밀번호를 그대로 쓰므로 비밀번호를 바꾸기 전에 재사용할 정상 태그를 정한다(`/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`, 9-4. 직전 배포가 실패했다면 `NSU_BACKEND_TAG`는 실패한 이미지일 수 있어 쓰지 않는다). 환경 파일을 다시 만들고 이 SQL을 돌린 뒤 `sudo /opt/nsu-demo/bin/deploy-backend.sh <그 정상 태그>`로 다시 만든다. 이 스크립트가 이미지 대조와 health·API 확인까지 하므로 마지막 줄(`health=200 api-docs=404 api=401`)로 새 비밀번호 연결을 확인한다.
 
 출력에서 아래를 적는다.
 
