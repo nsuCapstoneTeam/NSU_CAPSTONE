@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -131,18 +133,19 @@ class LogPrivacyTomcatIntegrationTest extends EventIntegrationTestBase {
      * Tomcat은 이것을 클라이언트 오류로 다루고 DEBUG로만 남긴다. 요청 ID 필터가 잡아 ERROR와 500으로 바꾸면 누구나 ERROR 경보를 만들 수 있다.
      * 테스트 환경에는 OAuth 제공자 설정이 없어, 같은 위치에서 파라미터를 읽는 테스트용 필터를 둔다.
      *
-     * <p>지금 동작 기록: 익명 요청의 최종 상태는 401이다. Tomcat이 400으로 /error를 디스패치하지만 보안 체인이 익명 /error를 거절하기
-     * 때문이다(ADR이 "지금 상태 기록"으로 남긴 부분). 계약 §8의 400과 다른 이 동작은 이 이슈(로그)의 범위가 아니라 별도 이슈로 다룬다
-     * (SecurityConfig, 설계 세션 결정). 로그 보호에는 영향이 없다. 별도 이슈에서 바꾸면 이 기대값을 함께 바꾼다.
+     * <p>최종 상태는 토큰 유무와 상관없이 Tomcat이 정한 400이다. 보안 체인이 ERROR 디스패치(/error)를 인증 없이 지나보내기 때문이다
+     * (ADR authentication/03 Decision 1).
      */
-    @Test
-    void 필터_체인_안에서_잘못된_퍼센트_인코딩_쿼리는_필터가_잡지_않아_ERROR_줄이_없다_지금_동작은_최종_401() throws IOException {
+    @ParameterizedTest(name = "토큰 있음={0}")
+    @ValueSource(booleans = {false, true})
+    void 필터_체인_안에서_잘못된_퍼센트_인코딩_쿼리는_필터가_잡지_않아_ERROR_줄이_없고_최종_400이다(boolean withToken) throws IOException {
+        String authorization = withToken ? "Authorization: " + bearer(partner) + "\r\n" : "";
         RawHttp.Response response = RawHttp.send(
                 port,
                 RawHttp.bytes("GET " + PARAMETER_PROBE + "?state=%ZZ" + Sentinel.EMAIL
-                        + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+                        + " HTTP/1.1\r\nHost: localhost\r\n" + authorization + "Connection: close\r\n\r\n"));
 
-        assertThat(response.status()).as("익명 요청의 최종 상태(익명 /error는 보안 체인이 거절)").isEqualTo(401);
+        assertThat(response.status()).as("최종 상태(Tomcat이 정한 상태)").isEqualTo(400);
         assertThat(capture.lines())
                 .as("필터가 Tomcat의 4xx 예외를 ERROR로 바꾸면 누구나 ERROR 경보를 만들 수 있다")
                 .noneMatch(line -> line.contains("\"level\":\"ERROR\""));
@@ -159,7 +162,7 @@ class LogPrivacyTomcatIntegrationTest extends EventIntegrationTestBase {
                 RawHttp.bytes("GET /api/v1/me/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
                         + Sentinel.EMAIL + "\u0085\r\nConnection: close\r\n\r\n"));
 
-        assertThat(response.status()).as("보안 체인이 거절한 실제 상태").isEqualTo(401);
+        assertThat(response.status()).as("방화벽이 거절한 실제 상태").isEqualTo(400);
         assertThat(capture.loggersContaining(Sentinel.EMAIL))
                 .as("가짜 값이 든 줄의 로거")
                 .isEmpty();
