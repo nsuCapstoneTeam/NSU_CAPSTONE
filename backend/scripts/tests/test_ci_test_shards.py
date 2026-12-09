@@ -1,8 +1,12 @@
 import contextlib
 import importlib.util
 import io
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("ci_test_shards", Path(__file__).resolve().parents[1] / "ci_test_shards.py")
 shards = importlib.util.module_from_spec(spec)
@@ -42,12 +46,245 @@ class GateTest(unittest.TestCase):
                 self.assertIn(result, reason)
 
 
+HEAD_SHA = "b" * 40
+BASE_SHA = "a" * 40
+
+
+class JudgeChangesTest(unittest.TestCase):
+    def judge(self, paths, event="pull_request", parents=(BASE_SHA, HEAD_SHA), head_sha=HEAD_SHA):
+        return shards.judge_changes(event, list(parents), head_sha, list(paths))
+
+    def test_backend_is_false_when_every_changed_path_is_under_frontend(self):
+        backend, reason = self.judge(["frontend/src/App.jsx", "frontend/package.json"])
+        self.assertFalse(backend)
+        self.assertIn("2", reason)
+        self.assertIn("frontend/", reason)
+
+    def test_backend_is_true_and_reason_names_the_first_path_outside_frontend(self):
+        backend, reason = self.judge(["frontend/a.js", "backend/build.gradle", "README.md"])
+        self.assertTrue(backend)
+        self.assertIn("backend/build.gradle", reason)
+        self.assertNotIn("README.md", reason)
+
+    def test_lookalike_paths_and_root_files_are_not_treated_as_frontend(self):
+        for path in ("frontend-old/a.js", "frontend", "frontendx/a.js", "README.md", "Frontend/a.js"):
+            with self.subTest(path=path):
+                backend, reason = self.judge(["frontend/a.js", path])
+                self.assertTrue(backend)
+                self.assertIn(path, reason)
+
+    def test_backend_is_true_when_no_file_changed(self):
+        backend, reason = self.judge([])
+        self.assertTrue(backend)
+        self.assertIn("바뀐 파일이 없", reason)
+
+    def test_backend_is_true_for_events_other_than_pull_request(self):
+        for event in ("push", "merge_group", "workflow_dispatch", ""):
+            with self.subTest(event=event):
+                backend, reason = self.judge(["frontend/a.js"], event=event)
+                self.assertTrue(backend)
+                self.assertIn("pull_request", reason)
+
+    def test_backend_is_true_when_head_is_not_a_two_parent_merge_commit(self):
+        for parents in ((), (BASE_SHA,), (BASE_SHA, HEAD_SHA, "c" * 40)):
+            with self.subTest(parents=len(parents)):
+                backend, reason = self.judge(["frontend/a.js"], parents=parents)
+                self.assertTrue(backend)
+                self.assertIn("부모", reason)
+
+    def test_backend_is_true_when_second_parent_is_not_the_pull_request_head(self):
+        backend, reason = self.judge(["frontend/a.js"], head_sha="d" * 40)
+        self.assertTrue(backend)
+        self.assertIn("head", reason)
+
+
+class GitRepo:
+    """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
+
+    def __init__(self, directory):
+        self.path = Path(directory)
+        self.path.mkdir(parents=True, exist_ok=True)
+        self.env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args):
+        command = ["git", "-c", "user.name=tester", "-c", "user.email=tester@example.com",
+                   "-c", "commit.gpgsign=false", "-c", "core.quotepath=true", *args]
+        done = subprocess.run(command, cwd=self.path, env=self.env, check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        return done.stdout.strip()
+
+    def write(self, relative, text="x\n"):
+        target = self.path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def merge_pull_request(self, branch):
+        """PR head(branch)를 main에 합친 병합 커밋을 만들고 PR head sha를 돌려준다. GitHub의 pull_request 병합 커밋을 흉내 낸다."""
+        head = self.git("rev-parse", branch)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", branch)
+        return head
+
+
+class DetectChangesTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = GitRepo(self.temp.name)
+        self.repo.write("backend/build.gradle")
+        self.repo.write("frontend/src/App.jsx")
+        self.repo.commit("base")
+        self.repo.git("checkout", "-q", "-b", "feature")
+
+    def merged_pull_request(self):
+        self.repo.git("checkout", "-q", "main")
+        return self.repo.merge_pull_request("feature")
+
+    def test_merge_commit_that_only_changes_frontend_files_is_backend_false(self):
+        self.repo.write("frontend/src/App.jsx", "changed\n")
+        self.repo.write("frontend/src/New.jsx")
+        self.repo.commit("frontend only")
+        head = self.merged_pull_request()
+
+        backend, reason = shards.detect_changes("pull_request", head, self.repo.path)
+
+        self.assertFalse(backend)
+        self.assertIn("2", reason)
+
+    def test_backend_is_true_when_the_pull_request_also_changes_a_backend_file(self):
+        self.repo.write("frontend/src/App.jsx", "changed\n")
+        self.repo.write("backend/build.gradle", "changed\n")
+        self.repo.commit("both")
+        head = self.merged_pull_request()
+
+        backend, reason = shards.detect_changes("pull_request", head, self.repo.path)
+
+        self.assertTrue(backend)
+        self.assertIn("backend/build.gradle", reason)
+
+    def test_changes_that_main_made_after_the_branch_point_do_not_count(self):
+        self.repo.write("frontend/src/App.jsx", "changed\n")
+        self.repo.commit("frontend only")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("backend/build.gradle", "main moved\n")
+        self.repo.commit("main moved on")
+        head = self.repo.merge_pull_request("feature")
+
+        backend, _ = shards.detect_changes("pull_request", head, self.repo.path)
+
+        self.assertFalse(backend)
+
+    def test_a_file_moved_from_backend_to_frontend_counts_as_a_backend_change(self):
+        self.repo.git("mv", "backend/build.gradle", "frontend/build.gradle")
+        self.repo.commit("move")
+        head = self.merged_pull_request()
+
+        backend, reason = shards.detect_changes("pull_request", head, self.repo.path)
+
+        self.assertTrue(backend)
+        self.assertIn("backend/build.gradle", reason)
+
+    def test_korean_file_names_under_frontend_are_read_as_plain_paths(self):
+        self.repo.write("frontend/src/한글 화면.jsx")
+        self.repo.commit("korean")
+        head = self.merged_pull_request()
+
+        backend, _ = shards.detect_changes("pull_request", head, self.repo.path)
+
+        self.assertFalse(backend)
+
+    def test_a_directory_that_is_not_a_git_repository_runs_everything_and_says_why(self):
+        with tempfile.TemporaryDirectory() as empty:
+            backend, reason = shards.detect_changes("pull_request", HEAD_SHA, empty)
+
+        self.assertTrue(backend)
+        self.assertIn("오류", reason)
+
+    def test_a_checkout_without_a_merge_commit_runs_everything(self):
+        self.repo.write("frontend/src/App.jsx", "changed\n")
+        head = self.repo.commit("frontend only, not merged")
+
+        backend, reason = shards.detect_changes("pull_request", head, self.repo.path)
+
+        self.assertTrue(backend)
+        self.assertIn("부모", reason)
+
+
 def run_cli(*arguments):
     """명령행처럼 main()을 부르고 (종료 코드, 표준출력)을 돌려준다."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = shards.main(list(arguments))
     return code, out.getvalue()
+
+
+class ChangesCliTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = GitRepo(Path(self.temp.name) / "repo")
+        self.repo.write("backend/build.gradle")
+        self.repo.write("frontend/App.jsx")
+        self.repo.commit("base")
+        self.repo.git("checkout", "-q", "-b", "feature")
+        self.repo.write("frontend/App.jsx", "changed\n")
+        self.repo.commit("frontend only")
+        self.repo.git("checkout", "-q", "main")
+        self.head = self.repo.merge_pull_request("feature")
+        self.output_file = Path(self.temp.name) / "github_output"
+        self.summary_file = Path(self.temp.name) / "summary.md"
+
+    def run_changes(self, with_files=True, event="pull_request"):
+        environment = {"GITHUB_OUTPUT": str(self.output_file), "GITHUB_STEP_SUMMARY": str(self.summary_file)} if with_files else {}
+        with mock.patch.dict(os.environ, environment):
+            if not with_files:
+                os.environ.pop("GITHUB_OUTPUT", None)
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            return run_cli("changes", "--event", event, "--head-sha", self.head, "--repo-dir", str(self.repo.path))
+
+    def test_changes_command_appends_backend_value_to_github_output_prints_it_and_writes_the_summary(self):
+        code, out = self.run_changes()
+
+        self.assertEqual(0, code)
+        self.assertEqual("backend=false\n", self.output_file.read_text(encoding="utf-8"))
+        self.assertIn("backend=false", out)
+        summary = self.summary_file.read_text(encoding="utf-8")
+        self.assertIn("false", summary)
+        self.assertIn("frontend/", summary)
+
+    def test_changes_command_keeps_existing_github_output_lines(self):
+        self.output_file.write_text("other=1\n", encoding="utf-8")
+
+        self.run_changes()
+
+        self.assertEqual("other=1\nbackend=false\n", self.output_file.read_text(encoding="utf-8"))
+
+    def test_changes_command_only_prints_when_github_files_are_not_set(self):
+        code, out = self.run_changes(with_files=False)
+
+        self.assertEqual(0, code)
+        self.assertIn("backend=false", out)
+        self.assertFalse(self.output_file.exists())
+
+    def test_changes_command_outputs_true_with_exit_zero_for_a_push_event(self):
+        code, out = self.run_changes(event="push")
+
+        self.assertEqual(0, code)
+        self.assertIn("backend=true", out)
+        self.assertEqual("backend=true\n", self.output_file.read_text(encoding="utf-8"))
+
+    def test_changes_command_exits_one_when_the_output_file_cannot_be_written(self):
+        self.output_file.mkdir()
+
+        code, out = self.run_changes()
+
+        self.assertEqual(1, code)
+        self.assertIn("GITHUB_OUTPUT", out)
 
 
 class GateCliTest(unittest.TestCase):
