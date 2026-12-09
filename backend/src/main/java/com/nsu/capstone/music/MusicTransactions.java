@@ -1,10 +1,10 @@
 package com.nsu.capstone.music;
 
 import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ConnectionWaitFailure;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import java.sql.SQLException;
-import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -152,13 +152,16 @@ class MusicTransactions {
     /**
      * 유스케이스 전체를 감싼다. DB 연결을 기다리다 끝난 실패는 어디서 났든 {@code unavailable}이다. Spring이 감싸는 타입은 호출 위치마다
      * 달라서 원인 사슬로 가른다(ADR music_upload/04 §5).
+     *
+     * <p>원인을 버리고 {@code unavailable}로 바꾸므로 HTTP 응답을 정하는 데 쓰지 않는다. 요청 처리 중 연결 대기 실패는 원인을 남긴 채 던져
+     * {@code ConnectionWaitFailureHandler}가 {@code 503 SERVER_BUSY}로 답하게 한다(ADR db_timeouts/03 Decision 5). HTTP 응답이 없는 백그라운드
+     * 작업(AI 음원 등록)에서만 쓴다.
      */
     static <T> T unlessConnectionWaitEnds(ErrorCode unavailable, Supplier<T> useCase) {
         try {
             return useCase.get();
         } catch (RuntimeException e) {
-            if (Stream.iterate((Throwable) e, Objects::nonNull, Throwable::getCause)
-                    .anyMatch(SQLTransientConnectionException.class::isInstance)) {
+            if (ConnectionWaitFailure.isCauseOf(e)) {
                 throw new BusinessException(unavailable);
             }
             throw e;

@@ -89,19 +89,18 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 요청_전부터_연결이_없으면_시연_쓰기_검사에서_500이고_연결이_돌아오면_다시_받는다() throws Exception {
+    void 요청_전부터_연결이_없으면_시연_쓰기_검사에서_503_SERVER_BUSY이고_연결이_돌아오면_다시_받는다() throws Exception {
         exhaustPool();
 
         HttpResponse<String> refused = upload();
 
-        assertThat(refused.statusCode()).isEqualTo(500);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("INTERNAL_SERVER_ERROR");
+        assertServerBusy(refused);
         releaseConnections();
         assertThat(upload().statusCode()).isEqualTo(201);
     }
 
     @Test
-    void 계정_상태를_읽은_뒤_연결이_없으면_트랜잭션_시작에서_503이고_자리가_돌아온다() throws Exception {
+    void 계정_상태를_읽은_뒤_연결이_없으면_트랜잭션_시작에서_503_SERVER_BUSY이고_자리가_돌아온다() throws Exception {
         doAnswer(invocation -> {
                     Object verified = invocation.callRealMethod();
                     exhaustPool();
@@ -113,29 +112,27 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
         HttpResponse<String> refused = upload();
 
-        assertThat(refused.statusCode()).isEqualTo(503);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("MUSIC_UPLOAD_UNAVAILABLE");
+        assertServerBusy(refused);
         assertThat(store.puts).isEmpty();
         releaseConnections();
         assertThat(upload().statusCode()).isEqualTo(201);
     }
 
     @Test
-    void 등록_정보_제출도_요청_전부터_연결이_없으면_500이다() throws Exception {
+    void 등록_정보_제출도_요청_전부터_연결이_없으면_503_SERVER_BUSY다() throws Exception {
         User named = namedArtist();
         String musicId = uploadSong(named);
         exhaustPool();
 
         HttpResponse<String> refused = submitRegistration(named, musicId);
 
-        assertThat(refused.statusCode()).isEqualTo(500);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("INTERNAL_SERVER_ERROR");
+        assertServerBusy(refused);
         releaseConnections();
         assertThat(submitRegistration(named, musicId).statusCode()).isEqualTo(200);
     }
 
     @Test
-    void 등록_정보_제출_중에_연결이_없어지면_503이고_자리가_돌아온다() throws Exception {
+    void 등록_정보_제출_중에_연결이_없어지면_503_SERVER_BUSY이고_자리가_돌아온다() throws Exception {
         User named = namedArtist();
         String musicId = uploadSong(named);
         store.reset();
@@ -150,11 +147,16 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
         HttpResponse<String> refused = submitRegistration(named, musicId);
 
-        assertThat(refused.statusCode()).isEqualTo(503);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("COPYRIGHT_REGISTRATION_BUSY");
+        assertServerBusy(refused);
         assertThat(store.puts).isEmpty();
         releaseConnections();
         assertThat(submitRegistration(named, musicId).statusCode()).isEqualTo(200);
+    }
+
+    private static void assertServerBusy(HttpResponse<String> refused) {
+        assertThat(refused.statusCode()).isEqualTo(503);
+        assertThat(refused.headers().firstValue("Retry-After")).contains("1");
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("SERVER_BUSY");
     }
 
     private User namedArtist() {
