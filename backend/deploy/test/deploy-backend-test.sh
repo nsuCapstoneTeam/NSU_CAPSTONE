@@ -19,8 +19,13 @@ cat > "$TMP/fake-docker" <<'SH'
 echo "$*" >> "$FAKE_LOG"
 case "$1" in
   pull) [[ -z "${FAKE_PULL_FAIL:-}" ]] || exit 1 ;;
-  image) if [[ "$*" == *'{{.Id}}'* ]]; then echo "${FAKE_IMAGE_ID:-sha256:want}"; else echo "${FAKE_REVISION}"; fi ;;
-  inspect) echo "${FAKE_RUNNING_IMAGE:-${FAKE_IMAGE_ID:-sha256:want}}" ;;
+  image)
+    id="${FAKE_IMAGE_ID:-sha256:want}"
+    # 첫 조회 뒤 태그가 다른 이미지로 바뀐 것을 흉내 낸다
+    if [[ -n "${FAKE_RETAG_AFTER_FIRST:-}" && -e "$FAKE_DIR/.retag" ]]; then id=sha256:retagged; fi
+    : > "$FAKE_DIR/.retag"
+    echo "${FAKE_REVISION} $id" ;;
+  inspect) if [[ -n "${FAKE_RETAG_AFTER_FIRST:-}" ]]; then echo sha256:retagged; else echo "${FAKE_RUNNING_IMAGE:-${FAKE_IMAGE_ID:-sha256:want}}"; fi ;;
   compose)
     if [[ "$*" == *" ps "* ]]; then echo fakecid; exit 0; fi
     [[ -z "${FAKE_COMPOSE_FAIL:-}" ]] || exit 1
@@ -46,7 +51,8 @@ reset() {
   rm -f "$TMP/dir/deploy.log"
   printf 'NSU_DEMO_DOMAIN=demo.test\nNSU_BACKEND_TAG=sha-1111111\nNSU_BACKEND_LAST_GOOD_TAG=sha-1111111\n' > "$TMP/dir/.env"
   : > "$TMP/dir/compose.yaml"
-  unset NSU_BACKEND_TAG FAKE_RUNNING_IMAGE FAKE_IMAGE_ID FAKE_CURL_DOWN FAKE_PULL_FAIL FAKE_COMPOSE_FAIL FAKE_HEALTH FAKE_DOCS FAKE_API
+  rm -f "$TMP/dir/.retag"
+  unset FAKE_RETAG_AFTER_FIRST NSU_BACKEND_TAG FAKE_RUNNING_IMAGE FAKE_IMAGE_ID FAKE_CURL_DOWN FAKE_PULL_FAIL FAKE_COMPOSE_FAIL FAKE_HEALTH FAKE_DOCS FAKE_API
   export FAKE_REVISION="$REV"
 }
 run() {
@@ -76,6 +82,11 @@ check "셸 태그가 compose에 안 감" 0 "$(grep -c 'shell-tag=sha-9999999' "$
 reset; export FAKE_RUNNING_IMAGE=sha256:other
 check "뜬 이미지가 검증한 이미지와 다르면 실패" 1 "$(ok sha-a812bc3)"
 check "  기록 안 남김" 0 "$(test -f "$TMP/dir/deploy.log" && echo 1 || echo 0)"
+check "  통과 태그 그대로" "NSU_BACKEND_LAST_GOOD_TAG=sha-1111111" "$(grep '^NSU_BACKEND_LAST_GOOD_TAG=' "$TMP/dir/.env")"
+
+reset; export FAKE_RETAG_AFTER_FIRST=1
+check "검증 뒤 태그가 바뀌면 실패(R1 재리뷰)" 1 "$(ok sha-a812bc3)"
+check "  성공 기록 안 남김" 0 "$(test -f "$TMP/dir/deploy.log" && echo 1 || echo 0)"
 check "  통과 태그 그대로" "NSU_BACKEND_LAST_GOOD_TAG=sha-1111111" "$(grep '^NSU_BACKEND_LAST_GOOD_TAG=' "$TMP/dir/.env")"
 
 echo "== 연속 실패 뒤에도 안내는 마지막 통과 태그(R2)"

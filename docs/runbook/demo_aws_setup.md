@@ -307,7 +307,7 @@ backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상
 
 ```bash
 sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
-sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE'   # 0
+sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE(_|$)'   # 0
 ```
 
 ### 9-3. DB가 바뀌는 배포(AC4)
@@ -360,7 +360,7 @@ sudo docker exec nsu-demo-backend-1 java -XshowSettings:properties -version 2>&1
 sudo docker compose -f /opt/nsu-demo/compose.yaml logs backend | grep -c '로그 보호 장치 확인 완료'  # 1 이상(L4)
 sudo docker inspect nsu-demo-backend-1 --format '{{.HostConfig.LogConfig.Config}}'          # max-size·max-file(L5)
 sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -c -E '^(JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE)$'   # 0
-sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE'   # 0
+sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE(_|$)'   # 0
 sudo ss -ltn 'sport = :8080'                                                                  # 로컬 주소가 127.0.0.1:8080뿐
 nc -vz -w 5 <Elastic IP> 8080                                                                # 운영자 PC에서: 시간 초과
 sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋> | grep -c -i -E 'password|secret|token'   # 기반 이미지의 공개 키 줄 외에는 없다(0이 아니면 줄을 본다)
@@ -407,7 +407,11 @@ nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과�
 | L3 | `curl -s -o /dev/null "${C[@]}" "https://$D/api/v1/auth/oauth/callback/google?code=FAKE-CODE&state=FAKE-STATE"`, `curl -s -o /dev/null "${C[@]}" "https://$D/events/1?code=FAKE-CODE"`, 그리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml stop backend` 뒤 같은 콜백 요청(502 또는 504), `deploy-backend.sh`(인수 없이)로 되살린 뒤 `sudo docker logs nsu-demo-nginx-1 2>&1 \| grep -c FAKE-` | 0 |
 | F1·F2 | 브라우저(팀 인증서)로 `https://$D/` 를 열고 로그인 화면이 보이는지, `/events/1` 같은 모르는 경로에서 새로 고침해도 화면이 나오는지 | 화면 표시, `Referrer-Policy: no-referrer` 응답 헤더 |
 
-- L3의 나머지 공개 전 시나리오(logging ADR Decision 9)는 같은 `FAKE-` 코드로 하나씩 확인하고 마지막에 `sudo docker logs nsu-demo-nginx-1 2>&1 | grep -c FAKE-`와 접근·오류 로그 전체에서 0을 확인한다. 격리된 검증 환경(공개 전, 팀 인증서만 통과)에서 한다. ① upstream 소켓 생성 실패: 콜백 location 요청 중 nginx 컨테이너의 `nofile` 한도를 낮춰(`docker run --ulimit nofile=` 등으로 만든 검증용 컨테이너) 오류를 내고 로그를 본다. ② 결과 화면의 JS·CSS 요청 실패: `/assets/<없는 파일>.js?code=FAKE-CODE`와 `.css`를 요청한다. ③ SPA 폴백 파일을 못 읽는 경우: 검증용 컨테이너에서 `index.html` 권한을 빼고 `/events/1?code=FAKE-CODE`를 요청한다. 로컬 시험(`nginx-proxy-test.sh`)은 ②의 없는 파일 요청과 502·504만 다루고 ①·③은 다루지 않으므로 결과 칸에 실행 여부를 적는다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
+- L3의 나머지 공개 전 시나리오(logging ADR Decision 9)는 같은 `FAKE-` 코드로 하나씩 확인하고, 마지막에 `sudo docker logs nsu-demo-nginx-1 2>&1 | grep -c FAKE-`(접근·오류 로그 전체)가 0인지 본다. 공개 전 격리된 검증 환경(팀 인증서만 통과)에서 하고 결과를 결과 칸에 적는다. 각 시나리오는 실제로 그 실패가 일어났다는 기준도 함께 적는다.
+  - ① upstream 소켓 생성 실패: 검증용 nginx 컨테이너를 낮은 `--ulimit nofile`로 띄워 콜백 요청이 502로 끝나고 오류 로그에 소켓 생성 실패 줄이 있는지 본다. nginx가 아예 뜨지 않거나 클라이언트 수락이 실패하는 경우는 이 시나리오가 아니다.
+  - ② 화면 자산 읽기 실패: 없는 자산 URL은 `try_files` 때문에 `index.html`로 폴백해 200이 될 수 있어 입증이 안 된다. 검증용 컨테이너에서 실제 자산 파일(`/assets/<해시>.js`) 권한을 빼고 `?code=FAKE-CODE`로 요청해 5xx(또는 403)가 나오는지 본다.
+  - ③ SPA 폴백 파일 읽기 실패: 같은 방식으로 `index.html` 권한을 빼고 `/events/1?code=FAKE-CODE`가 5xx(또는 403)인지 본다.
+  로컬 시험(`nginx-proxy-test.sh`)이 다루는 것은 OAuth 콜백·화면 location의 502·504와 가짜 `code`가 로그에 없는 것뿐이다. 위 ①~③은 로컬 시험에 없고 이 절차로만 확인한다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
 - 폐기한 인증서가 400을 받는지와 휴대폰의 `.p12` 설치는 NSU-151이 첫 배포 때 확인하기로 남긴 것이다: `team-ca.sh revoke <이름>` 뒤 CRL을 올리고(6-3) 그 기기로 `https://$D/`가 `400`인지, 새 이름으로 발급해 휴대폰에 설치한 `.p12`로 화면이 열리는지 본다.
 
 ## 로컬 시험

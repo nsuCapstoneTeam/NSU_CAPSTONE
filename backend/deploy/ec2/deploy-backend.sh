@@ -50,21 +50,25 @@ tag="${1:-$current}"
 echo "이미지를 받습니다: $IMAGE:$tag"
 "${DOCKER[@]}" pull "$IMAGE:$tag" >/dev/null || die "이미지를 받지 못했습니다(태그 오타이거나 아직 push 전이거나 패키지가 비공개). 아무것도 바꾸지 않았습니다."
 
-# 태그 sha-<커밋>이 이미지에 찍힌 커밋과 같은지 본다(AC1).
-revision="$("${DOCKER[@]}" image inspect "$IMAGE:$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
+# 태그 sha-<커밋>이 이미지에 찍힌 커밋과 같은지 본다(AC1). 커밋 라벨과 이미지 ID를 한 번의 inspect로 함께 읽어,
+# 이후 태그가 바뀌어도 여기서 검증한 ID만 기준으로 삼는다.
+inspected="$("${DOCKER[@]}" image inspect "$IMAGE:$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{.Id}}')"
+revision="${inspected%% *}"
+want_id="${inspected#* }"
 [[ "$revision" =~ ^[0-9a-f]{40}$ && "$revision" == "${tag#sha-}"* ]] \
   || die "이미지 라벨의 커밋($revision)이 태그($tag)와 맞지 않습니다. 아무것도 바꾸지 않았습니다."
 
 # .env는 지정한 키 줄만 바꾸고 나머지(NSU_DEMO_DOMAIN 등)는 그대로 둔다. 새 파일로 쓴 뒤 이름을 바꾼다.
+tmp=""
+trap 'rm -f "${tmp:-}"' EXIT
 set_env() {
-  local tmp key
+  local key
   tmp="$(mktemp "$DIR/.env.XXXXXX")"
-  trap 'rm -f "$tmp"' EXIT
   { [[ -f "$DOTENV" ]] && grep -v -E "^($(IFS='|'; echo "${*%%=*}"))=" "$DOTENV" || true; } > "$tmp"
   for key in "$@"; do echo "$key" >> "$tmp"; done
   chmod --reference="$DOTENV" "$tmp" 2>/dev/null || chmod 644 "$tmp"
   mv -f "$tmp" "$DOTENV"
-  trap - EXIT
+  tmp=""
 }
 
 # 되돌릴 곳: 확인을 통과한 마지막 태그. 지금 태그와 같으면 그 앞의 통과 태그.
@@ -86,7 +90,6 @@ if ! (cd "$DIR" && NSU_BACKEND_TAG="$tag" "${DOCKER[@]}" compose -f compose.yaml
 fi
 
 # 뜬 컨테이너가 검증한 이미지로 만들어졌는지 본다(셸 환경·.env의 다른 태그가 섞이지 않았는지).
-want_id="$("${DOCKER[@]}" image inspect "$IMAGE:$tag" --format '{{.Id}}')"
 cid="$(cd "$DIR" && NSU_BACKEND_TAG="$tag" "${DOCKER[@]}" compose -f compose.yaml ps -q backend)"
 have_id=""
 [[ -z "$cid" ]] || have_id="$("${DOCKER[@]}" inspect "$cid" --format '{{.Image}}')"
