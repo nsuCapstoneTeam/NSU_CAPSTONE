@@ -276,7 +276,7 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 ### 9-1. 이미지와 커밋의 대응(AC1)
 
-- main에 병합되면 `.github/workflows/backend-image.yml`이 `backend/Dockerfile`로 이미지를 만들고 Trivy로 검사한 뒤 `ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋 7자>`와 `latest`로 올린다. 서버는 `sha-` 태그만 쓴다(`latest`는 배포 스크립트가 거절한다).
+- main에 병합되면 `.github/workflows/backend-image.yml`이 `backend/Dockerfile`로 이미지를 만들고 Trivy로 검사한 뒤 `ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋 7자>`와 `latest`로 올린다. 서버는 `sha-` 태그만 쓴다(`latest`는 배포 스크립트가 거절한다). 이미지를 올리는 워크플로는 전체 시험(ci.yml의 `backend-test`)을 기다리지 않으므로, 배포할 커밋은 그 커밋의 `backend-test`가 통과했는지 GitHub에서 먼저 본다. Trivy는 수정 버전이 있는 HIGH·CRITICAL이 있으면 push를 막는다(ADR-006 채택 변경). 막히면 의존성을 패치 수준으로 올린다(`backend/build.gradle`의 `ext[...]` 세 줄이 그렇게 한 것이다).
 - 이미지에는 전체 커밋이 라벨 `org.opencontainers.image.revision`으로 찍힌다. 배포 스크립트가 태그와 이 라벨을 맞춰 보고, 맞지 않으면 아무것도 바꾸지 않는다.
 - **사람 단계(처음 한 번):** 첫 push 뒤 GitHub 조직의 Packages에서 `nsu-capstone-backend`를 public으로 바꾼다(ADR-006 §0, 서버가 인증 정보 없이 받는다). 확인: 로그아웃한 곳에서 `docker pull ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋>`이 된다.
 
