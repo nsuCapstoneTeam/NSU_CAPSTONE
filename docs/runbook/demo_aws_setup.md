@@ -105,8 +105,7 @@ backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_HOLDER_NAME
 # (이 컴퓨터의 http는 예외). 켠 뒤 확인은 ADR ai_server_auth/00의 "켠 뒤 확인"을 따른다
 backend/deploy/aws/put-secret.sh RECOMMENDATION_AI_SERVICE_TOKEN
 backend/deploy/aws/put-secret.sh RECOMMENDATION_AI_BASE_URL
-# PORTONE_*, SOLAPI_*, RESEND_*, SIGNUP_VERIFICATION_HMAC_SECRET, 그 밖의 값은
-# 배포 요구사항 §2.4를 따라 NSU-152가 목록을 정한다
+# PORTONE_*, SIGNUP_*, 메일·문자 등 나머지 값과 넣지 않을 값은 ⑨-2가 정한다
 ```
 
 - 값을 바꿀 때는 `--overwrite`를 붙인다. Parameter Store가 이전 버전을 남긴다.
@@ -142,6 +141,8 @@ sudo apt-get -y install redis-tools certbot python3-certbot-dns-route53 unzip
 
 ### 6-3. 파일 올리기
 
+**첫 설치 전용이다.** `nginx/html`("준비 중" 화면)과 `current.conf`(팀 전용 단계)를 덮어쓴다. 화면을 배포하거나 공개 단계로 바꾼 뒤에 다시 돌리면 화면이 "준비 중"으로, 단계가 팀 전용으로 되돌아간다. 이후 갱신은 9-4·9-6의 바뀐 파일만 올리는 명령을 쓴다.
+
 운영자 PC의 저장소 루트에서:
 
 ```bash
@@ -150,7 +151,7 @@ ssh $H 'sudo install -d -o root -m 755 /opt/nsu-demo/{bin,sql,nginx,rds-ca} && s
 ssh $H 'mkdir -p /tmp/nsu-demo-upload'
 scp -r backend/deploy/compose.yaml backend/deploy/nginx backend/deploy/ec2 $H:/tmp/nsu-demo-upload/
 ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ \
-  && sudo cp -r nginx/demo.conf.template nginx/access nginx/html nginx/privacy /opt/nsu-demo/nginx/ \
+  && sudo cp -r nginx/demo.conf.template nginx/forwarded-headers.conf nginx/access nginx/html nginx/privacy /opt/nsu-demo/nginx/ \
   && sudo install -m 755 ec2/*.sh /opt/nsu-demo/bin/ && sudo install -m 755 nginx/set-access-stage.sh /opt/nsu-demo/bin/ \
   && sudo install -m 644 ec2/db-bootstrap.sql /opt/nsu-demo/sql/ \
   && sudo install -D -m 644 ec2/cloudwatch-agent.json /opt/aws/amazon-cloudwatch-agent/etc/nsu-demo.json \
@@ -200,7 +201,7 @@ aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryptio
   | ssh kang@<Elastic IP> sudo /opt/nsu-demo/bin/psql.sh --admin -f /opt/nsu-demo/sql/db-bootstrap.sql
 ```
 
-`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 DB 계정은 따라간다. 이미 떠 있는 backend 컨테이너는 이전 비밀번호를 그대로 쓰므로 환경 파일을 다시 만들고 이 SQL을 돌린 뒤 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --force-recreate backend`로 컨테이너를 다시 만든다.
+`db-bootstrap.sql`이 하는 일: 앱 계정(`POSTGRES_USER`)을 만들고 비밀번호를 Parameter Store 값으로 맞춘다. 확장 `vector`·`btree_gist`를 만들고, 앱 계정을 DB 소유자로 한다(Flyway가 앱 계정으로 돈다, S11). 마지막에 확인 값을 출력한다. 다시 돌려도 된다. 비밀번호를 바꾼 뒤 `write-env.sh`와 함께 다시 돌리면 DB 계정은 따라간다. 이미 떠 있는 backend 컨테이너는 이전 비밀번호를 그대로 쓰므로 비밀번호를 바꾸기 전에 재사용할 정상 태그를 정한다(`/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`, 9-4. 직전 배포가 실패했다면 `NSU_BACKEND_TAG`는 실패한 이미지일 수 있어 쓰지 않는다). 환경 파일을 다시 만들고 이 SQL을 돌린 뒤 `sudo /opt/nsu-demo/bin/deploy-backend.sh <그 정상 태그>`로 다시 만든다. 이 스크립트가 이미지 대조와 health·API 확인까지 하므로 마지막 줄(`health=200 api-docs=404 api=401`)로 새 비밀번호 연결을 확인한다.
 
 출력에서 아래를 적는다.
 
@@ -307,6 +308,143 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 - 삭제 중에 멈췄다면(대기 시간 초과 등) 같은 명령을 다시 실행하면 된다. 이미 지우는 중인 RDS·Valkey는 삭제를 다시 요청하지 않고 끝나기를 기다린다.
 - 끝나면 태그 편집기에서 `Project=nsu-demo`를 찾고, 다음 날 Cost Explorer에서 그날 비용을 본다(ADR 02 종료 순서 4번).
 
+## ⑨ backend 배포·롤백·확인 (NSU-152)
+
+### 9-1. 이미지와 커밋의 대응(AC1)
+
+- main에 병합되면 `.github/workflows/backend-image.yml`이 `backend/Dockerfile`로 이미지를 만들고 Trivy로 검사한 뒤 `ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋 7자>`와 `latest`로 올린다. 서버는 `sha-` 태그만 쓴다(`latest`는 배포 스크립트가 거절한다). 이미지를 올리는 워크플로는 전체 시험(ci.yml의 `backend-test`)을 기다리지 않으므로, 배포할 커밋은 그 커밋의 `backend-test`가 통과했는지 GitHub에서 먼저 본다. Trivy는 수정 버전이 있는 HIGH·CRITICAL이 있으면 push를 막는다(ADR-006 채택 변경). 막히면 의존성을 패치 수준으로 올린다(처음에는 Spring Boot 4.1.1→4.1.3 올림이 그렇게 했다). OS 패키지가 걸리면 Dockerfile의 `apt-get upgrade` 줄이 보통 해결한다.
+- 이미지에는 전체 커밋이 라벨 `org.opencontainers.image.revision`으로 찍힌다. 배포 스크립트가 태그와 이 라벨을 맞춰 보고, 맞지 않으면 아무것도 바꾸지 않는다.
+- **사람 단계(처음 한 번):** 첫 push 뒤 GitHub 조직의 Packages에서 `nsu-capstone-backend`를 public으로 바꾼다(ADR-006 §0, 서버가 인증 정보 없이 받는다). 확인: 로그아웃한 곳에서 `docker pull ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋>`이 된다.
+
+### 9-2. 남은 비밀값과 넣지 않을 값
+
+⑤의 값 외에 backend가 기본값 없이 요구하는 값을 넣는다(`write-env.sh`가 아래 이름이 하나라도 없으면 환경 파일을 만들지 않는다). 형식은 [backend README](../../backend/README.md)와 [배포 요구사항 §2.4](./demo_deployment.md)를 따른다.
+
+```bash
+backend/deploy/aws/put-secret.sh IDENTITY_VERIFICATION_PROVIDER   # PORTONE_TEST (S2)
+backend/deploy/aws/put-secret.sh PORTONE_API_SECRET
+backend/deploy/aws/put-secret.sh PORTONE_STORE_ID
+backend/deploy/aws/put-secret.sh PORTONE_CHANNEL_KEY
+backend/deploy/aws/put-secret.sh PORTONE_TEST_CHANNEL_PG_PROVIDER
+backend/deploy/aws/put-secret.sh PORTONE_TEST_CHANNEL_PG_MERCHANT_ID
+backend/deploy/aws/put-secret.sh SIGNUP_REQUIRED_TERMS            # 배포 커밋의 signup-terms.js와 같은 id:버전 네 쌍(S4)
+backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상 무작위
+```
+
+- 메일·문자 발송(`RESEND_ENABLED`·`RESEND_API_KEY`·`RESEND_FROM_EMAIL`, `SOLAPI_ENABLED`·`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SOLAPI_FROM_NUMBER`)은 [Redis를 켜는 절차](./demo_deployment.md)를 끝낸 뒤 넣는다. 기본값이 꺼짐이라 그 전에는 넣지 않아도 서버가 뜬다(인증 코드 발송은 `503`).
+- 이미 compose가 고정하는 값은 Parameter Store에 넣지 않는다: `APP_ENVIRONMENT`, `SPRING_PROFILES_ACTIVE`, `SPRINGDOC_API_DOCS_ENABLED`, `SERVER_FORWARD_HEADERS_STRATEGY`, `LC_ALL`(compose의 `environment`가 환경 파일보다 우선한다).
+- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`·`LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)`·`NSU_LOGGING_LOCAL_MODE`·`SPRING_APPLICATION_JSON`·`DEBUG`·`TRACE`(L4, logging ADR Decision 9. `com.nsu.capstone` 밖 로거의 `LOGGING_LEVEL_*`(`LOGGING_LEVEL_ROOT` 포함)도 넣지 않는다. 앱 패키지 레벨 `LOGGING_LEVEL_COM_NSU_CAPSTONE*`는 ADR이 허용하므로 둘 수 있다), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
+
+```bash
+sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
+sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE(_|$)'   # 0
+```
+
+### 9-3. DB가 바뀌는 배포(AC4)
+
+마이그레이션(Flyway)은 backend가 시작할 때 앱 연결로 돈다. 새 이미지가 마이그레이션을 더하는지는 배포 전에 운영자 PC에서 본다.
+
+```bash
+git diff --name-only <지금 배포한 커밋> <새 커밋> -- backend/src/main/resources/db/migration
+```
+
+- **스냅샷은 필수다.** RDS 자동 백업은 1일뿐이라(⑥ 실제 구성), 위 명령에 파일이 나오면, 그리고 첫 배포(빈 DB)와 시드 전에는 수동 스냅샷을 만든다. `aws rds create-db-snapshot --db-snapshot-identifier nsu-demo-pre-<태그> --db-instance-identifier nsu-demo-db` 뒤 `aws rds wait db-snapshot-available --db-snapshot-identifier nsu-demo-pre-<태그>`(사람 단계). 만든 스냅샷은 보관한 뒤 시연이 끝나면 지운다.
+- **롤백 가능한 변경:** 표·컬럼을 더하거나 NULL을 허용하는 컬럼을 더하는 등 옛 이미지가 그대로 도는 변경. 이때는 이미지만 직전 태그로 되돌린다(9-4).
+- **이미지만 되돌리면 안 되는 변경:** 표·컬럼 삭제나 이름 변경, 제약 강화, 데이터 변환. 되돌리려면 스냅샷으로 복원하고(7-5의 절차와 보안 그룹 주의) `POSTGRES_HOST`를 새 인스턴스로 바꾼 뒤 직전 태그를 배포한다. 사람이 승인한 뒤에만 한다.
+- **확인하지 못한 것:** DB에 이미지보다 새 마이그레이션이 이미 적용돼 있을 때 옛 이미지가 시작하는지(Flyway가 이를 허용하는지)는 실행하지 않았다. 9-5의 롤백 시험에서 처음으로 본다.
+
+### 9-4. 배포와 롤백
+
+스크립트·설정이 바뀌었으면 바뀐 파일만 올린다(6-3을 다시 돌리지 않는다). 운영자 PC에서:
+
+```bash
+ssh $H 'mkdir -p /tmp/nsu-demo-upload'
+scp backend/deploy/compose.yaml backend/deploy/nginx/demo.conf.template backend/deploy/nginx/forwarded-headers.conf \
+  backend/deploy/ec2/deploy-backend.sh backend/deploy/ec2/write-env.sh $H:/tmp/nsu-demo-upload/
+ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ && sudo cp demo.conf.template forwarded-headers.conf /opt/nsu-demo/nginx/ \
+  && sudo install -m 755 deploy-backend.sh write-env.sh /opt/nsu-demo/bin/ && rm -rf /tmp/nsu-demo-upload'
+```
+
+이 목록에 없는 파일(`certbot-deploy-hook.sh`, `nginx/access/*.conf`, `set-access-stage.sh` 등)이 바뀌었으면 같은 방식으로 그 파일만 더한다(스크립트는 `install -m 755 … /opt/nsu-demo/bin/`, 설정은 `cp`).
+
+서버에서:
+
+```bash
+sudo /opt/nsu-demo/bin/write-env.sh                           # 재부팅했거나 값을 바꾼 뒤
+sudo /opt/nsu-demo/bin/deploy-backend.sh sha-<커밋 7자>        # 배포
+```
+
+기대 출력의 마지막 줄: `<UTC 시각> tag=sha-… revision=<40자 커밋> previous=sha-… health=200 api-docs=404 api=401`. 같은 줄이 `/opt/nsu-demo/deploy.log`에 남는다(AC2의 서버 쪽 기록). 이 줄은 `/actuator/health` 200, `/v3/api-docs` 404(N8), 로그인 없는 API 401을 backend 포트(`127.0.0.1:8080`)로 직접 확인한 결과다.
+
+- **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다. 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다.
+- **환경 값을 바꾼 재시작**은 인수 없이 부른다(`restart`는 바뀐 값을 읽지 않는다). 같은 확인이 돈다.
+- **health가 실패하면** 스크립트가 자동으로 되돌리지 않는다(ADR 02). 루트 health는 DB·Redis를 포함하므로 먼저 Redis와 RDS가 정상인지 본다(`status.sh`, 7-4의 Redis 확인). 둘 다 정상이고 이번 이미지가 원인일 때만 롤백한다. 컨테이너는 health로 자동 재시작하지 않는다(재시작 정책은 프로세스 종료에만 반응한다).
+- **503이 잦으면(#381)** RDS `max_connections`가 78이다. `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=30000`을 `put-secret.sh --overwrite`로 넣고 `write-env.sh` 뒤 인수 없는 `deploy-backend.sh`로 backend만 다시 만든다.
+- 값이 한 곳에서만 쓰이므로 이 스크립트는 `nginx`를 다시 만들지 않는다. nginx 설정을 바꾸면 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`를 따로 한다.
+
+### 9-5. 배포 직후 확인(사람 단계, 결과는 NSU-152 PR에 적는다)
+
+```bash
+sudo docker compose -f /opt/nsu-demo/compose.yaml ps backend                               # running
+sudo docker exec nsu-demo-backend-1 java -XshowSettings:properties -version 2>&1 | grep -E 'sun.jnu.encoding|file.encoding '   # 둘 다 UTF-8
+sudo docker compose -f /opt/nsu-demo/compose.yaml logs backend | grep -c '로그 보호 장치 확인 완료'  # 1 이상(L4)
+sudo docker inspect nsu-demo-backend-1 --format '{{.HostConfig.LogConfig.Config}}'          # max-size·max-file(L5)
+sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -c -E '^(JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE)$'   # 0
+sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -E '^LOGGING_LEVEL_' | grep -c -v -E '^LOGGING_LEVEL_COM_NSU_CAPSTONE(_|$)'   # 0
+sudo ss -ltn 'sport = :8080'                                                                  # 로컬 주소가 127.0.0.1:8080뿐
+nc -vz -w 5 <Elastic IP> 8080                                                                # 운영자 PC에서: 시간 초과
+sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋> | grep -c -i -E 'password|secret|token'   # 기반 이미지의 공개 키 줄 외에는 없다(0이 아니면 줄을 본다)
+```
+
+- 8080의 강한 근거는 세 가지가 함께 맞는 것이다: 서버에서 backend가 그 포트에 듣고(배포 스크립트의 health 200), 듣는 주소가 `127.0.0.1`뿐이고(`ss`), 밖에서는 닿지 않는다(`nc`). 보안 그룹만 막은 것이 아니라 host 쪽 게시 범위도 좁다는 뜻이다. 7-3의 "듣는 것이 없어 약한 근거"는 이것으로 대체한다.
+- **롤백 시험(AC3):** main에 병합된 서로 다른 두 커밋의 이미지가 생긴 뒤, 새 태그 → 직전 태그 → 새 태그 순으로 `deploy-backend.sh`를 부르고 각 마지막 줄을 기록한다. DB를 바꾸는 커밋이 낀 쌍으로도 한 번 해 본다(9-3의 확인하지 못한 것).
+
+| 때 | 태그 | 확인 줄(`deploy.log`) | 결과 |
+|---|---|---|---|
+| 첫 배포 | | | |
+| 롤백 | | | |
+| 다시 배포 | | | |
+
+### 9-6. 화면 배포와 nginx 확인
+
+화면은 배포하는 커밋에서 운영자 PC가 서버 모드로 빌드해 `nginx/html`에 올린다(F1). 이미지에 넣지 않는다(ADR-006 밖, 이후 과제).
+
+```bash
+# 운영자 PC, 배포한 커밋을 체크아웃한 저장소에서 (Node 24)
+cd frontend && npm ci && VITE_AUTH_API=server npm run build   # 값을 npm run build 앞에 둔다. 깨끗한 checkout에서 빌드한다(.env.local의 개발 값이 섞이지 않게)
+ssh $H 'rm -rf /tmp/nsu-demo-dist' && scp -r dist $H:/tmp/nsu-demo-dist
+# 서버: 자산을 먼저, index.html을 마지막에 둔다(옛 index가 없어진 자산을 가리키는 시간을 줄인다). html 폴더를 통째로 바꾸지 않는다
+ssh $H 'cd /tmp/nsu-demo-dist && for f in $(ls | grep -v "^index.html$"); do sudo cp -r "$f" /opt/nsu-demo/nginx/html/; done \
+  && sudo cp index.html /opt/nsu-demo/nginx/html/ && sudo chmod -R a+rX /opt/nsu-demo/nginx/html && rm -rf /tmp/nsu-demo-dist'
+```
+
+- 서버 모드로 빌드됐는지는 번들의 문자열로 가려내지 못한다(체험 모드 번들에도 같은 API 경로 문자열이 있다). 배포 뒤 브라우저에서 가입 화면에 체험 모드 안내가 없는 것으로 본다(F1, `sign-up-flow.jsx`가 체험 모드에서만 안내를 보인다).
+- 같은 출처라 화면은 `/api/...`를 상대 경로로 부른다. 글꼴은 번들(`@fontsource`)에 들어 있어 외부 글꼴 서버를 부르지 않는다(F4, 브라우저 개발자 도구의 Network에서 외부 요청이 없는지 본다).
+- 옛 해시 파일이 `assets`에 쌓인다. 시연 기간에는 두고 초기화 때 비운다.
+- nginx 설정이 바뀌었으면 `demo.conf.template`·`forwarded-headers.conf`를 9-4의 명령으로 올리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`로 다시 만든다(템플릿은 시작할 때만 읽는다). backend 없이도 nginx는 시작한다(`/api`는 502).
+
+nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과는 NSU-152 PR에 적는다). `D=<도메인>`(위의 `H`는 ssh 대상이라 따로 둔다), `C=(--cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/issued/<이름>/client.key)`로 둔다.
+
+| 요구 | 명령 | 기대 |
+|---|---|---|
+| N8 | `for p in /v3/api-docs /v3/api-docs.yaml /scalar /scalar/scalar.js /actuator/health; do curl -s -o /dev/null -w "$p %{http_code}\n" "${C[@]}" https://$D$p; done` | 모두 404 |
+| N2 알 수 없는 Host | ① `curl -sk -o /dev/null -w '%{http_code}\n' --resolve evil.test:443:<Elastic IP> https://evil.test/` ② 먼저 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" --resolve $D:443:<Elastic IP> https://$D/`, 이어서 같은 명령에 `-H 'Host: evil.test'`만 더한다(정상 SNI로 TLS를 맺고 Host만 바꾼다) | ① `000`(핸드셰이크 거절). ② 첫 응답은 정상 Host의 `200`, 둘째는 `421`. 둘이 다르면 서버가 정상 SNI를 받은 뒤 잘못된 Host를 거절한 것이다 |
+| N2 전달 헤더 | `sudo docker exec nsu-demo-nginx-1 nginx -T 2>/dev/null \| grep -c forwarded-headers.conf` | 1 이상. 위조 헤더가 덮어써지는 것은 `nginx-proxy-test.sh`(가짜 upstream)가 보이고, 서버에서는 서로 다른 IP의 한도 분리를 README "프록시 IP 신뢰 경계"의 방법으로 본다 |
+| N4 업로드 | `head -c 36700160 /dev/zero > /tmp/35m.bin; head -c 39845888 /dev/zero > /tmp/38m.bin;` 토큰 없이 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -H 'Content-Type: multipart/form-data; boundary=x' -X POST --data-binary @/tmp/35m.bin https://$D/api/v1/me/music`, 같은 방식으로 `PUT .../api/v1/me/music/<id>/copyright-registration`, 그리고 38MiB | 35MiB는 앱의 JSON `401`(nginx를 지나 앱의 `max-swallow-size`까지 통과), 38MiB는 nginx `413`(HTML). `Content-Type`을 multipart로 두는 이유: 그렇지 않으면 앱의 본문 필터(64KiB)가 인증보다 먼저 JSON `413`을 낸다. 이 `401`은 코드를 읽고 정한 기대값이고 실제 앱으로는 확인하지 못했다. 다르면 `-D -`로 응답 머리글(`X-Request-Id` 유무)을 보고 어느 쪽이 답했는지 가린다 |
+| N4 | `head -c 2097152 /dev/zero > /tmp/2m.bin; curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/2m.bin https://$D/api/v1/auth/login` | 413(nginx) |
+| HSTS | `curl -sI "${C[@]}" https://$D/api/v1/auth/login \| grep -ci strict-transport-security` | 1(`max-age=31536000`, `includeSubDomains` 없음) |
+| L2 | 위 요청 뒤 `sudo docker logs --tail 5 nsu-demo-nginx-1` | `시각 메서드 경로 상태 upstream상태 처리시간 요청ID` 한 줄, 쿼리·Referer 없음 |
+| L3 | `curl -s -o /dev/null "${C[@]}" "https://$D/api/v1/auth/oauth/callback/google?code=FAKE-CODE&state=FAKE-STATE"`, `curl -s -o /dev/null "${C[@]}" "https://$D/events/1?code=FAKE-CODE"`, 그리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml stop backend` 뒤 같은 콜백 요청(502 또는 504), `deploy-backend.sh`(인수 없이)로 되살린 뒤 `sudo docker logs nsu-demo-nginx-1 2>&1 \| grep -c FAKE-` | 0 |
+| F1·F2 | 브라우저(팀 인증서)로 `https://$D/` 를 열고 로그인 화면이 보이는지, `/events/1` 같은 모르는 경로에서 새로 고침해도 화면이 나오는지 | 화면 표시, `Referrer-Policy: no-referrer` 응답 헤더 |
+
+- L3의 나머지 공개 전 시나리오(logging ADR Decision 9)는 같은 `FAKE-` 코드로 하나씩 확인하고, 마지막에 `sudo docker logs nsu-demo-nginx-1 2>&1 | grep -c FAKE-`(접근·오류 로그 전체)가 0인지 본다. 공개 전 격리된 검증 환경(팀 인증서만 통과)에서 하고 결과를 결과 칸에 적는다. 각 시나리오는 실제로 그 실패가 일어났다는 기준도 함께 적는다.
+  - ① upstream 소켓 생성 실패: 콜백 location은 `error_log /dev/null`이라 이 실패는 nginx 오류 로그에 남지 않는다. 로그 설정과 독립적인 근거로 입증한다. 검증용 nginx 컨테이너를 낮은 `--ulimit nofile`과 `--cap-add SYS_PTRACE`로 띄우고, 컨테이너 안에서 `strace -f -e trace=socket -p <worker pid>`(필요하면 `strace` 설치)를 켠 채 콜백 요청을 보낸다. 기대 응답은 500이다(nginx 1.30.8은 upstream `socket()` 실패를 오류로 반환해 500으로 처리한다. 502는 연결 실패 때의 응답이라 이 시나리오의 기대값이 아니다). 근거는 같은 요청 시간대에 찍힌 `socket(AF_INET 또는 AF_INET6, SOCK_STREAM, ...) = -1 EMFILE`(또는 `ENFILE`) 줄이다. 이름 해석(resolver)은 `SOCK_DGRAM`(UDP) 소켓을 쓰므로 `SOCK_DGRAM` 실패 줄은 이 근거가 아니다. 응답 코드만으로는 단순 upstream 연결 실패와 구분되지 않는다. nginx가 아예 뜨지 않거나 클라이언트 수락이 실패하는 경우는 이 시나리오가 아니다.
+  - ② 화면 자산 읽기 실패: 없는 자산 URL은 `try_files` 때문에 `index.html`로 폴백해 200이 될 수 있어 입증이 안 된다. 검증용 컨테이너에서 실제 자산 파일(`/assets/<해시>.js`) 권한을 빼고 `?code=FAKE-CODE`로 요청해 5xx(또는 403)가 나오는지 본다.
+  - ③ SPA 폴백 파일 읽기 실패: 같은 방식으로 `index.html` 권한을 빼고 `/events/1?code=FAKE-CODE`가 5xx(또는 403)인지 본다.
+  ①~③ 모두 요청 전후의 `docker logs`(접근·오류 로그 전체, `2>&1`)를 같은 요청 기준으로 나란히 비교해 새로 생긴 줄에 `FAKE-`가 없는지 본다(총 0건). 공개 전(12-12 09:00 전)에 실행하고 실행 날짜·시나리오별 결과(상태 코드, `strace` 줄, `FAKE-` 건수)를 NSU-152 기록에 남긴다. 12-10 첫 배포의 조건은 아니다.
+  로컬 시험(`nginx-proxy-test.sh`)이 다루는 것은 OAuth 콜백·화면 location의 502·504와 가짜 `code`가 로그에 없는 것뿐이다. 위 ①~③은 로컬 시험에 없고 이 절차로만 확인한다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
+- 폐기한 인증서가 400을 받는지와 휴대폰의 `.p12` 설치는 NSU-151이 첫 배포 때 확인하기로 남긴 것이다: `team-ca.sh revoke <이름>` 뒤 CRL을 올리고(6-3) 그 기기로 `https://$D/`가 `400`인지, 새 이름으로 발급해 휴대폰에 설치한 `.p12`로 화면이 열리는지 본다.
+
 ## 로컬 시험
 
 AWS 없이 Docker로 돌린다. 실행한 결과는 NSU-151 PR에 적는다.
@@ -325,6 +463,8 @@ backend/deploy/test/restart-marker-watch-test.sh
 backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
 backend/deploy/test/status-test.sh
+backend/deploy/test/deploy-backend-test.sh
+CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/nginx-proxy-test.sh
 ```
 
 `nginx-access-test.sh`는 인증서 만들기(팀 CA·서버 인증서)의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 단계 전환 출력은 여전히 숨긴다. 간헐로 멈추면 그 출력을 그대로 남긴다.

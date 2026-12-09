@@ -15,13 +15,23 @@
 #   NSU_ENV_FILE        만들 파일 (기본 /run/nsu-demo/backend.env)
 #   NSU_PARAM_PATH      읽을 경로 (기본 /nsu-demo)
 #   NSU_AWS_CLI         aws 명령 (기본 aws)
-#   NSU_REQUIRED_KEYS   없으면 실패할 이름들 (기본 "POSTGRES_HOST REDIS_HOST SPRING_DATA_REDIS_PASSWORD")
+#   NSU_FORBIDDEN_PATTERN  있으면 실패할 이름의 정규식 (기본 DEFAULT_FORBIDDEN)
+#   NSU_REQUIRED_KEYS   없으면 실패할 이름들 (기본: backend가 기본값 없이 요구하거나 비어 있으면 시작·로그인이 안 되는 값.
+#                       아래 DEFAULT_REQUIRED 목록. 시험은 짧은 목록을 넘긴다)
 set -euo pipefail
 
 ENV_FILE="${NSU_ENV_FILE:-/run/nsu-demo/backend.env}"
 PARAM_PATH="${NSU_PARAM_PATH:-/nsu-demo}"
 read -r -a AWS_CLI <<< "${NSU_AWS_CLI:-aws}"
-REQUIRED="${NSU_REQUIRED_KEYS:-POSTGRES_HOST REDIS_HOST SPRING_DATA_REDIS_PASSWORD}"
+# 기본값 없는 ${...} 자리(application.properties·config/*.properties)와 인증 토큰 비밀. 이름만 있고 값은 Parameter Store에 있다.
+DEFAULT_REQUIRED="POSTGRES_HOST POSTGRES_USER SPRING_DATASOURCE_PASSWORD REDIS_HOST SPRING_DATA_REDIS_PASSWORD
+  JWT_ACCESS_TOKEN_SECRET IDENTITY_NAME_ENCRYPTION_KEY IDENTITY_VERIFICATION_PROVIDER
+  PORTONE_API_SECRET PORTONE_STORE_ID PORTONE_CHANNEL_KEY PORTONE_TEST_CHANNEL_PG_PROVIDER PORTONE_TEST_CHANNEL_PG_MERCHANT_ID
+  SIGNUP_REQUIRED_TERMS SIGNUP_VERIFICATION_HMAC_SECRET RECOMMENDATION_AI_BASE_URL"
+REQUIRED="${NSU_REQUIRED_KEYS:-$DEFAULT_REQUIRED}"
+# 시연 서버에 두지 않을 값(배포 요구사항 S8·S11·L4, T42, logging ADR Decision 9의 형식·파일·로컬 모드·디버그 변수).
+# 앱 패키지(com.nsu.capstone) 밖의 LOGGING_LEVEL_*(ROOT 포함)는 ADR 대로 막고, 앱 패키지 레벨(LOGGING_LEVEL_COM_NSU_CAPSTONE*)은 허용한다. 있으면 환경 파일을 만들지 않고 이름만 알린다.
+DEFAULT_FORBIDDEN='^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z0-9_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|LOGGING_LEVEL_(?!COM_NSU_CAPSTONE(?:_|$))[A-Z0-9_]*|DEBUG|TRACE|APP_SCHEDULING_ENABLED|[A-Z0-9_]*NOTIFY_?ACTIVE[A-Z0-9_]*)$'
 
 dir="$(dirname "$ENV_FILE")"
 (umask 077 && mkdir -p "$dir")
@@ -33,7 +43,7 @@ trap 'rm -f "$tmp"' EXIT
 # 값은 파이프로만 지나간다. CLI가 다음 쪽 읽기를 알아서 한다.
 "${AWS_CLI[@]}" ssm get-parameters-by-path --path "$PARAM_PATH" --with-decryption \
     --query 'Parameters[].[Name,Value]' --output json \
-  | NSU_REQUIRED_KEYS="$REQUIRED" python3 -c '
+  | NSU_REQUIRED_KEYS="$REQUIRED" NSU_FORBIDDEN_PATTERN="${NSU_FORBIDDEN_PATTERN:-$DEFAULT_FORBIDDEN}" python3 -c '
 import json, os, re, sys
 rows = json.load(sys.stdin) or []
 out, names = [], []
@@ -43,6 +53,8 @@ for name, value in rows:
         sys.exit(f"환경 변수 이름이 될 수 없는 파라미터: {name}")
     if any(c in value for c in "\r\n\0"):
         sys.exit(f"한 줄이 아닌 값은 넣을 수 없습니다: {key}")
+    if re.fullmatch(os.environ["NSU_FORBIDDEN_PATTERN"], key):
+        sys.exit(f"시연 서버에 두지 않는 값입니다: {key}")
     out.append(f"{key}={value}\n")
     names.append(key)
 missing = [k for k in os.environ["NSU_REQUIRED_KEYS"].split() if k not in names]
