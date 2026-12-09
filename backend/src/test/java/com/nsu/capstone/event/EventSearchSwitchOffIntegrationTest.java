@@ -19,4 +19,12 @@ class EventSearchSwitchOffIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("EVENT_SEARCH_UNAVAILABLE"))
                 .andExpect(jsonPath("$.message").value("지금은 행사 찾기를 쓸 수 없습니다."));
     }
+
+    @Test
+    @DisplayName("지역별 행사 수도 503 EVENT_SEARCH_UNAVAILABLE이다")
+    void regionCountsIsUnavailable() throws Exception {
+        mockMvc.perform(get("/api/v1/events/region-counts").header("Authorization", bearer(partner)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("EVENT_SEARCH_UNAVAILABLE"));
+    }
 }

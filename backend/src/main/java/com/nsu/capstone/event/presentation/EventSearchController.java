@@ -76,6 +76,7 @@ public class EventSearchController {
     public RegionCountsResponse regionCounts(
             @AuthenticationPrincipal Jwt jwt,
             @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> parameters) {
+        requireOpen();
         return RegionCountsResponse.from(eventSearchService.countByRegion(
                 UUID.fromString(jwt.getSubject()), new EventSearchParameters(parameters).condition()));
     }
