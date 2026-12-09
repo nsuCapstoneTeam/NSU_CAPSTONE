@@ -45,7 +45,7 @@
    - 전이 밖의 DB 문장(시도 중의 `holdBusy`·`clearBusy`·`rememberProfile`·`restoreBusy` 등)이 연결 대기로 실패해 `process()`의 catch까지 올라오면, 그 catch도 `BACKOFF` 대신 아래 해제(재시도 포함)로 보낸다. 작업 스레드의 시도에서 연결 대기 실패는 어디서 났든 세지 않는다는 규칙을 이 catch 한 곳이 맡는다. 연결 대기가 아닌 예외는 지금처럼 `BACKOFF`다. 각자 안에서 잡아 `BACKOFF`로 정하는 곳(게이트 `UNKNOWN`, 판정 기록 실패, 입력 거절 창구의 예외)은 그대로다(Excluded). 해제는 `lease_token` 조건이라, 커밋 뒤 단계의 연결 대기가 이 catch에 와도 이미 풀린 점유를 다시 바꾸지 않는다. (2026-12-09 review-pass 지적 반영. 처음 설계는 전이 트랜잭션만 다뤘다.)
    - `NOT_COUNTED`로 정한 해제가 DB 연결 대기로 실패해도 그 결정을 바꾸지 않는다. `AudioRegistrationRun` 안에서 점유를 끝내는 쓰기(`AudioRegistrationTable.release`·`backOff`)는 모두 한 메서드를 지난다. `AudioRegistrationJob`이 작업 풀 거절 때 바로 푸는 해제는 대상이 아니다(스케줄러 스레드에서 작업 풀이 찼을 때만 난다). `postpone`의 `NOT_COUNTED` 갈래, 위 `process()` catch, 입력 거절 창구 커밋 뒤의 해제, `ACTIVE_CONFLICT`의 해제가 대상이다. 입력 거절 뒤의 운영 알림(`alerts.inputRejected`)은 해제 결과와 상관없이 부른다.
      1. 해제(`AudioRegistrationTable.release`)가 연결 대기로 실패하면 1초 쉬고 같은 `lease_token`으로 다시 부른다. 해제 문장은 `lease_token`이 같을 때만 행을 바꾸므로 여러 번 불러도 결과가 같다.
-      2. 그 점유가 끝나기 `deadline-margin`(기본 60초) 전까지 되풀이한다. 점유 끝 시각은 점유 문장이 돌려준 남은 시간(`lease_until - now()`, DB 시각)을 점유한 순간 메모리 기한으로 바꿔 쓴다. 앱과 DB의 시계가 달라도 상한이 점유 밖으로 나가지 않는다. 여유를 `deadline-margin`으로 두는 이유는 마지막 한 번(1초 쉼 + 연결 대기 + 문장)이 점유 안에 끝나게 하려는 것이다. 이 여유는 이미 연결 대기 상한과 문장 상한의 합보다 길다(music_upload/06 §5). 해제와 `backOff` 모두 같은 상한이다. 그 안에 풀리면 `attempts`는 그대로이고 결과 로그는 지금처럼 `result=RELEASED`다. (2026-12-09 설계 리뷰 지적 2, 사용자 결정. 처음 상한은 `backoff.base`였다.)
+      2. 그 점유가 끝나기 `deadline-margin`(기본 60초) 전까지 되풀이한다. 점유 끝 시각은 점유 문장이 돌려준 남은 시간(`lease_until - clock_timestamp()`, DB 시각. `now()`는 트랜잭션 시작 시각이라 쓰지 않는다)을 점유한 순간 메모리 기한으로 바꿔 쓴다. 앱과 DB의 시계가 달라도 상한이 점유 밖으로 나가지 않는다. 여유를 `deadline-margin`으로 두는 이유는 마지막 한 번(1초 쉼 + 연결 대기 + 문장)이 점유 안에 끝나게 하려는 것이다. 이 여유는 이미 연결 대기 상한과 문장 상한의 합보다 길다(music_upload/06 §5). 해제와 `backOff` 모두 같은 상한이다. 그 안에 풀리면 `attempts`는 그대로이고 결과 로그는 지금처럼 `result=RELEASED`다. (2026-12-09 설계 리뷰 지적 2, 사용자 결정. 처음 상한은 `backoff.base`였다.)
      3. 그래도 실패하면 예외를 던지지 않고 점유를 lease 만료(10분)에 맡긴다. `attempts`는 그대로이고, warn 로그 `result=RELEASE_PENDING`을 남긴다. `process()`의 catch가 `BACKOFF`로 세는 길로 가지 않는다.
      4. 연결 대기 판별은 위 helper와 같은 판별을 쓴다. 연결 대기가 아닌 해제 실패는 지금처럼 예외로 올라가 `process()`의 catch가 `BACKOFF`를 시도한다.
      5. 쉬는 중에 서버가 작업 스레드를 끊으면 지금처럼 `INTERRUPTED`로 끝나고 점유는 lease 만료에 맡긴다.
@@ -225,6 +225,8 @@
 | `backend/src/main/java/com/nsu/capstone/music/AudioRegistrationRun.java` | `NOT_COUNTED` 해제의 연결 대기 재시도(Decision 3) | 김동엽 |
 | `backend/src/main/java/com/nsu/capstone/music/AudioRegistrationTable.java` | 점유 문장이 남은 lease 시간을 함께 돌려준다 | 김동엽 |
 | `backend/src/main/java/com/nsu/capstone/music/ClaimedRevision.java` | 점유 끝 기한(메모리)을 들고 다닌다 | 김동엽 |
+| `backend/src/main/java/com/nsu/capstone/music/MusicConfig.java` | `AudioRegistrationRun`에 `deadline-margin`을 넘긴다 | 김동엽 |
+| 기존 시험: `AudioRegistrationRunIntegrationTest`, `AudioRegistrationScenarioIntegrationTest`, `AudioRegistrationConsentIntegrationTest`, `AudioRegistrationInputRejectionIntegrationTest` | `AudioRegistrationRun` 생성자 인자 한 줄 | 김동엽 |
 | 기존 시험: `AuthTokenServiceTest`, `OAuthResultServiceTest`, `ArtistOAuthSignupServiceTest` | `find` stub과 새 동작 시험 | 강석윤(PR 특이사항) |
 | 새 시험 파일: `ConnectionWaitRetryIntegrationTest`, `AudioRegistrationConnectionWaitIntegrationTest` | 풀 고갈 회귀 시험(R1·R2·R3), A1 회귀 시험 | 새 파일 |
 
