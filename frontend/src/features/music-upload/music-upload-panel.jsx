@@ -30,7 +30,7 @@ function openInApp(event, path) {
 // api, identity: 테스트에서 바꿔 끼운다 (화면에서는 넘기지 않음)
 export default function MusicUploadPanel({ isDemo, active, api, identity }) {
   const upload = useMusicUpload({ isDemo, active, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
-  const { identityState, busy, retry, notice, waitUntil, waitSeconds, songs, termsChanged, termsStale } = upload;
+  const { identityState, busy, retry, notice, waitUntil, waitSeconds, songs, listFailed, termsChanged, termsStale } = upload;
   const [form, setForm] = useState(EMPTY_FORM);
   // 브라우저가 잰 길이(초). 모르면 null
   const [duration, setDuration] = useState(null);
@@ -296,7 +296,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
 
       {songs.length > 0 && (
         <div className="mu-songs">
-          <h3>이번에 올린 곡</h3>
+          <h3>내 곡</h3>
           <ul>
             {songs.map((song) => (
               <li key={song.musicId}>
@@ -322,7 +322,7 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
               </li>
             ))}
           </ul>
-          <p className="mu-hint">곡 목록은 아직 서버에서 불러오지 않아, 이 화면에서 올린 곡만 보여요.</p>
+          {listFailed && <p className="mu-hint">내 곡 목록을 불러오지 못해, 이 화면에서 올린 곡만 보여요.</p>}
         </div>
       )}
     </section>

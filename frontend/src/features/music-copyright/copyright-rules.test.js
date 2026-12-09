@@ -8,6 +8,7 @@ import {
   findSong,
   formProblems,
   listErrorOf,
+  DEMO_MATCH_SCOPE,
   MATCH_SCOPE,
   matchTitle,
   registrationNumberProblem,
@@ -65,6 +66,11 @@ describe('matchTitle', () => {
     assert.equal(matchTitle({ registrySource: 'COPYRIGHT_COMMISSION' }), '한국저작권위원회 등록부와 일치');
     assert.equal(matchTitle({ registrySource: 'SOMETHING_NEW' }), '저작권 등록부와 일치');
     assert.equal(matchTitle({ registrySource: null }), '저작권 등록부와 일치');
+  });
+
+  it('체험판 결과는 이름을 비교했다고 말하지 않는다', () => {
+    assert.match(DEMO_MATCH_SCOPE, /등록번호와 곡 제목만/);
+    assert.doesNotMatch(DEMO_MATCH_SCOPE, /검증 완료/);
   });
 
   it('"검증 완료"라고 쓰지 않는다', () => {

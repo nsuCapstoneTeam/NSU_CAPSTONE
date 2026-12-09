@@ -4,6 +4,7 @@ import { DEMO_REGISTRY } from '../music-upload/demo-music-store.js';
 import { songTags, waitText } from '../music-upload/music-upload-rules.js';
 import {
   CERTIFICATE_ACCEPT,
+  DEMO_MATCH_SCOPE,
   DEMO_SCOPE,
   MATCH_SCOPE,
   REGISTRATION_NUMBER_MAX,
@@ -170,7 +171,10 @@ function CopyrightForm({ musicId, onBack, onLogin, onIdentity, api }) {
               disabled={busy}
               aria-invalid={tried && Boolean(registrationNumberProblem(registrationNumber))}
               aria-describedby={`${ids}-number-note`}
-              onChange={(e) => setRegistrationNumber(e.target.value)}
+              onChange={(e) => {
+                setRegistrationNumber(e.target.value);
+                state.clearNotice();
+              }}
             />
             <small
               id={`${ids}-number-note`}
@@ -199,7 +203,10 @@ function CopyrightForm({ musicId, onBack, onLogin, onIdentity, api }) {
                 disabled={busy}
                 aria-labelledby={`${ids}-cert`}
                 aria-describedby={`${ids}-cert-note`}
-                onChange={(e) => setCertificate(e.target.files[0] ?? null)}
+                onChange={(e) => {
+                  setCertificate(e.target.files[0] ?? null);
+                  state.clearNotice();
+                }}
               />
             </label>
             {certificate ? (
@@ -282,7 +289,8 @@ function CopyrightForm({ musicId, onBack, onLogin, onIdentity, api }) {
             </span>
             <div>
               <h2>{matchTitle(song)}</h2>
-              <p>{MATCH_SCOPE}</p>
+              {/* 체험판은 등록번호와 곡 제목만 비교한다(본인확인 이름이 없음). 서버 결과만 이름 비교를 말한다 */}
+              <p>{isDemo ? DEMO_MATCH_SCOPE : MATCH_SCOPE}</p>
               {song.registrySource === 'DEMO' && <p className="cr-muted">{DEMO_SCOPE}</p>}
             </div>
           </section>

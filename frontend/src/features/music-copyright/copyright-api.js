@@ -5,7 +5,7 @@
 // 제출은 자동으로 다시 보내지 않는다. 다시 낼 때마다 등록부 조회 횟수를 쓰기 때문 (계약 §3.2 "화면이 할 일")
 import { errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
 import { DEMO_REGISTRY, demoSong, demoSongs, saveDemoSong } from '../music-upload/demo-music-store.js';
-import { MUSIC_PATH, toSong } from '../music-upload/music-upload-api.js';
+import { MUSIC_PATH, toMusicList, toSong } from '../music-upload/music-upload-api.js';
 import { toFormData } from './copyright-rules.js';
 
 // 등록부 조회와 등록증 저장을 기다린다. 서버의 외부 조회 시간 제한보다 넉넉히
@@ -21,16 +21,8 @@ export class CopyrightApiError extends Error {
   }
 }
 
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-// 목록 응답(계약 §1.2) → { items, deletedItems }. 모양이 다르면 null. 모양이 다른 곡 하나 때문에 목록 전체를 버리지 않는다
-export function toMusicList(data) {
-  if (!isObject(data) || !Array.isArray(data.items)) return null;
-  return {
-    items: data.items.map(toSong).filter(Boolean),
-    deletedItems: Array.isArray(data.deletedItems) ? data.deletedItems.filter((d) => isObject(d) && typeof d.musicId === 'string') : [],
-  };
-}
+// 목록 응답 해석은 곡 올리기와 같다 (계약 §1.2)
+export { toMusicList };
 
 export const copyrightPath = (musicId) => `${MUSIC_PATH}/${encodeURIComponent(musicId)}/copyright-registration`;
 

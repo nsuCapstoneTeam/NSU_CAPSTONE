@@ -25,8 +25,11 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
   const [notice, setNotice] = useState(null);
   // waitUntil: 429 뒤 다시 올릴 수 있는 시각(ms). 지나면 null
   const [waitUntil, setWaitUntil] = useState(null);
-  // 이번에 올린 곡 (곡 목록 API가 아직 없어 이 화면에서 올린 것만 보임, NSU-12)
+  // 내 곡: 메뉴가 보일 때마다 내 곡 목록(계약 §1.2, NSU-207)을 읽고, 이 화면에서 올린 곡을 더한다.
+  // 다른 화면(저작권 등록 정보)에 다녀와 이 칸이 다시 그려져도 목록이 돌아온다 (CodeRabbit 리뷰)
   const [songs, setSongs] = useState([]);
+  // 내 곡 목록을 읽지 못함 (이 화면에서 올린 곡만 보임)
+  const [listFailed, setListFailed] = useState(false);
   // waitSeconds: 다시 올릴 수 있을 때까지 남은 초 (1초마다 줄어듦, 화면 표시용)
   const [waitSeconds, setWaitSeconds] = useState(0);
   // 동의 문구가 바뀌었다는 응답을 받은 횟수. 바뀌면 화면이 동의 체크를 풀고 권리 확인 줄로 이동한다
@@ -58,6 +61,25 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
       cancelled = true;
     };
   }, [isDemo, identity, active]);
+
+  // 내 곡 목록: 메뉴가 보일 때마다 읽는다. 목록에 아직 없는 방금 올린 곡은 앞에 남긴다
+  useEffect(() => {
+    if (!active || !api.listMine) return undefined;
+    let cancelled = false;
+    api.listMine().then(
+      (list) => {
+        if (cancelled) return;
+        setSongs((prev) => [...prev.filter((s) => !list.items.some((i) => i.musicId === s.musicId)), ...list.items]);
+        setListFailed(false);
+      },
+      () => {
+        if (!cancelled) setListFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, active]);
 
   // 429의 Retry-After: 1초마다 남은 시간을 갱신하고, 지나면 다시 올릴 수 있게 푼다 (CodeRabbit 리뷰)
   useEffect(() => {
@@ -126,6 +148,7 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
     waitUntil,
     waitSeconds,
     songs,
+    listFailed,
     termsChanged,
     termsStale,
     submit,
