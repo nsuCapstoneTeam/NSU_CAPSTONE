@@ -311,20 +311,20 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 AWS 없이 Docker로 돌린다. 실행한 결과는 NSU-151 PR에 적는다.
 
+macOS(Homebrew)에서만 필요한 준비(시험 명령 앞에 한다). 시험 스크립트는 `CURL`·`OPENSSL`이 없으면 PATH의 `curl`·`openssl`을 쓰는데, macOS 기본 curl은 PEM 클라이언트 인증서를 못 쓸 수 있어(`nginx-access-test.sh` 머리 주석) OpenSSL 기반 curl이 필요하고, 기본 `openssl`이 맞지 않으면 Homebrew의 것을 지정한다. `restart-marker-watch.sh`는 호스트에서 `timeout`을 쓰므로 `timeout`이 없는 호스트(macOS 기본)에서는 GNU `timeout`이 PATH에 있어야 한다. 없으면 Redis 조회가 종료 코드 127로 실패해 "backend 멈춤"·"알림" 검사가 Redis 장애처럼 보이며 실패한다. `brew install coreutils`만으로는 `gtimeout`으로 설치되므로 `gnubin`을 PATH 앞에 둔다(운영 서버에는 해당 없음).
+
+```bash
+brew install coreutils curl openssl   # 이미 있으면 건너뛴다
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+export CURL=$(brew --prefix curl)/bin/curl OPENSSL=$(brew --prefix openssl)/bin/openssl   # 아래 시험 명령 앞에 둔다
+```
+
 ```bash
 backend/deploy/test/nginx-access-test.sh
 backend/deploy/test/restart-marker-watch-test.sh
 backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
 backend/deploy/test/status-test.sh
-```
-
-macOS(Homebrew)에서만 필요한 준비. 시험 스크립트는 `CURL`·`OPENSSL`이 없으면 PATH의 `curl`·`openssl`을 쓰는데, macOS 기본 curl은 PEM 클라이언트 인증서를 못 쓸 수 있어(`nginx-access-test.sh` 머리 주석) OpenSSL 기반 curl이 필요하고, 기본 `openssl`이 맞지 않으면 Homebrew의 것을 지정한다. `restart-marker-watch.sh`는 호스트에서 `timeout`을 쓰므로 `timeout`이 없는 호스트(macOS 기본)에서는 GNU `timeout`이 PATH에 있어야 한다. 없으면 Redis 조회가 종료 코드 127로 실패해 "backend 멈춤"·"알림" 검사가 Redis 장애처럼 보이며 실패한다. `brew install coreutils`만으로는 `gtimeout`으로 설치되므로 `gnubin`을 PATH 앞에 둔다(운영 서버에는 해당 없음).
-
-```bash
-brew install coreutils curl openssl   # 이미 있으면 건너뛴다
-export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
-export CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl   # 위 시험 명령 앞에 둔다
 ```
 
 `nginx-access-test.sh`는 인증서 만들기(팀 CA·서버 인증서)의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 단계 전환 출력은 여전히 숨긴다. 간헐로 멈추면 그 출력을 그대로 남긴다.
