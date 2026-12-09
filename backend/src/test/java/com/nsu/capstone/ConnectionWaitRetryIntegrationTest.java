@@ -3,6 +3,7 @@ package com.nsu.capstone;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -102,7 +103,7 @@ class ConnectionWaitRetryIntegrationTest {
     @Autowired
     OAuthResultService resultService;
 
-    @Autowired
+    @MockitoSpyBean
     OAuthSignupSessionStore signupSessionStore;
 
     @Autowired
@@ -210,6 +211,26 @@ class ConnectionWaitRetryIntegrationTest {
 
             assertThat(redisTemplate.hasKey(resultKey(code))).isFalse();
         }
+    }
+
+    @Test
+    void signupResultExchangeWhoseSessionLookupFailsKeepsTheResultForARetry() throws Exception {
+        String sessionId = "wait-" + UUID.randomUUID();
+        signupSessionStore.save(new OAuthSignupSession(
+                sessionId, OAuthProvider.GOOGLE, sessionId, sessionId + "@example.com", true, Instant.now()));
+        String code = resultStore.saveSignupRequired(sessionId, opaqueValueService.digest(NONCE));
+        doThrow(new IllegalStateException("조회 실패"))
+                .doCallRealMethod()
+                .when(signupSessionStore)
+                .findById(sessionId);
+
+        exchange(code, NONCE).andExpect(status().is5xxServerError());
+
+        assertThat(redisTemplate.hasKey(resultKey(code))).isTrue();
+        exchange(code, NONCE)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SIGNUP_REQUIRED"));
+        exchange(code, NONCE).andExpect(status().isBadRequest());
     }
 
     @Test
