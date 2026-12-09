@@ -13,10 +13,13 @@
 #
 # 환경 변수
 #   NSU_PG_VERSION      기본 18.7 (ADR 02)
+#   NSU_PG_BACKUP_DAYS  RDS 자동 백업 보존 일수. 기본 1. AWS Free 플랜은 7일을 거부한다(2026-12-09 실제 계정).
+#                       유료 플랜이면 ADR 02의 7을 준다
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 
 PG_VERSION="${NSU_PG_VERSION:-18.7}"
+PG_BACKUP_DAYS="${NSU_PG_BACKUP_DAYS:-1}"
 DB_ID="$PROJECT-db"
 CACHE_ID="$PROJECT-cache"
 
@@ -70,7 +73,7 @@ create_db() {
     --vpc-security-group-ids "$(sg_id db)" \
     --no-publicly-accessible --no-multi-az --availability-zone "$NSU_AZ" \
     --db-parameter-group-name "$PROJECT-pg" \
-    --backup-retention-period 7 \
+    --backup-retention-period "$PG_BACKUP_DAYS" \
     --preferred-backup-window 17:00-17:30 \
     --preferred-maintenance-window wed:18:00-wed:18:30 \
     --no-auto-minor-version-upgrade \
