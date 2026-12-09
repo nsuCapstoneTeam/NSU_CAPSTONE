@@ -420,7 +420,7 @@ Content-Type: application/json
 
 - `PUT`으로 전체를 교체한다. 등록과 같은 본문을 보내며, 선택정보, `artistType`, `mood`·`tempo`·`vocal`, `venueType`을 빼거나 `null`로 보내면 지운다.
 - **버전 비교**: 본문에 `revision`을 넣으면 서버가 저장된 행사의 `revision`과 비교한다. 다르면 다른 화면이 먼저 저장한 것이라 `409 EVENT_CHANGED`이고 행사를 바꾸지 않는다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 10).
-  - `revision`을 빼거나 `null`로 보낸 수정은 행사 찾기 공개 스위치([15 §1](./15_event_search.md#1-엔드포인트))를 따른다. 꺼진 서버에서는 비교하지 않고 나중 저장이 이긴다(이 필드를 모르는 화면이 깨지지 않게). 켠 서버에서는 `400 VALIDATION_ERROR`이고 행사를 바꾸지 않는다. 행사 찾기가 열린 뒤에는 `revision`을 보내지 않는 오래된 화면의 저장을 막기 위해서다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13).
+  - `revision`을 빼거나 `null`로 보낸 수정은 행사 찾기 공개 스위치([15 §1](./15_event_search.md#1-엔드포인트))를 따른다. 꺼진 서버에서는 비교하지 않고 나중 저장이 이긴다(이 필드를 모르는 화면이 깨지지 않게). 다만 저장된 `PRIVATE` 행사를 `PUBLIC`으로 바꾸는 수정은 `400 VALIDATION_ERROR`이고 행사를 바꾸지 않는다. 꺼진 동안 옛 화면이 되돌린 행사가 켠 뒤 목록에 나오지 않게 하기 위해서다. 켠 서버에서는 `revision` 없는 수정이 모두 `400 VALIDATION_ERROR`이고 행사를 바꾸지 않는다. 행사 찾기가 열린 뒤에는 `revision`을 보내지 않는 오래된 화면의 저장을 막기 위해서다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13).
   - 비교는 등록자의 행을 잠근 뒤 상태 검사(`409 EVENT_ALREADY_STARTED`·`EVENT_CANCELLED`) 다음, 시작 시각 검사(`400 EVENT_START_IN_PAST`) 전에 한다. 다른 화면이 행사를 취소했으면 `409 EVENT_CANCELLED`다.
   - 성공 응답의 `revision`이 다음 수정에 쓸 값이다.
   - 응답을 받지 못한 수정은 결과를 모른다. 서버에서 아직 처리 중일 수도 있다. 같은 `revision`으로 다시 보내면, 먼저 보낸 수정이 저장돼 `revision`이 커졌으면 `409 EVENT_CHANGED`다. 내용을 바꾼 수정은 `revision`을 키운다. 서버는 다시 보낸 요청과 다른 화면의 저장을 구분하지 않는다.
@@ -664,6 +664,7 @@ AI 서버의 응답을 기다리는 동안 등록자가 행사를 고치거나 �
 | 시작한 행사의 수정·취소·추천 생성 | 409 | `EVENT_ALREADY_STARTED` |
 | 취소한 행사의 수정·추천 생성 | 409 | `EVENT_CANCELLED` |
 | 수정 본문의 `revision`이 저장된 행사의 `revision`과 다름(§5.4) | 409 | `EVENT_CHANGED` |
+| 공개 스위치가 꺼진 서버에서 `revision` 없는 수정이 저장된 `PRIVATE` 행사를 `PUBLIC`으로 바꿈(§5.4). 행을 잠근 뒤 검사한다 | 400 | `VALIDATION_ERROR` |
 | 같은 `Idempotency-Key`로 먼저 저장한 등록과 다른 본문을 보냄(§5.3.1) | 422 | `IDEMPOTENCY_KEY_REUSED` |
 | 계정의 요청 한도를 넘음(§5.7). `Retry-After`를 붙인다 | 429 | `TOO_MANY_REQUESTS` |
 | 서버 오류 | 500 | `INTERNAL_SERVER_ERROR` |
@@ -675,7 +676,7 @@ AI 서버의 응답을 기다리는 동안 등록자가 행사를 고치거나 �
 |---|---|
 | 등록 | `401` → `400`(JSON 문법·타입, `ProblemDetail`) → `403`(역할) → `429` → `400 VALIDATION_ERROR`(키·본문) → 같은 키 확인(처리 중이면 기다리고, 상한을 넘으면 `503`). 저장된 행사가 있으면 `404`(삭제됨)·`422`(다른 본문)·`201`(같은 본문) → 새로 만드는 요청만 `400 EVENT_START_IN_PAST` → `201` |
 | 상세 | `401` → `400 INVALID_EVENT_ID` → `404` → `200` |
-| 수정 | `401` → `400`(JSON 문법·타입, `ProblemDetail`) → `429` → `400`(경로·본문 형식) → `404` → `403` → `409 EVENT_ALREADY_STARTED`·`EVENT_CANCELLED` → `409 EVENT_CHANGED` → `400 EVENT_START_IN_PAST` → `200` |
+| 수정 | `401` → `400`(JSON 문법·타입, `ProblemDetail`) → `429` → `400`(경로·본문 형식) → `404` → `403` → `409 EVENT_ALREADY_STARTED`·`EVENT_CANCELLED` → `409 EVENT_CHANGED`(`revision`을 보냄) 또는 `400 VALIDATION_ERROR`(꺼진 서버, `revision` 없이 PRIVATE → PUBLIC) → `400 EVENT_START_IN_PAST` → `200` |
 | 취소 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `200`(이미 취소됨, 시작 여부와 관계없음) → `409 EVENT_ALREADY_STARTED` → `200` |
 | 삭제 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `204` |
 | 추천 생성(§8.1) | `401` → `429`·`503 RATE_LIMIT_UNAVAILABLE`(계정별 요청 한도) → `400 INVALID_EVENT_ID` → `404` → `403` → `409` → 생성 잠금(`409 RECOMMENDATION_IN_PROGRESS`·`503 RECOMMENDATION_UNAVAILABLE`, 02 §5.1) → `429`(생성 횟수, 02 §5.2) → `201`. 그 뒤의 실패(매핑, AI, 저장)는 02 §5 |
@@ -852,7 +853,7 @@ HTTP/1.1 400 Bad Request
 | 장르 | 0개·4개·중복은 `400`. `["ROCK","POP"]` 요청은 `["POP","ROCK"]`으로 응답 |
 | 지역 | 목록에 없는 코드, 시·도 코드 2자리, 일반구 코드(`41111`)는 `400` |
 | 수정 | `details`를 빼면 선택정보가 모두 `null`. 본문의 `status`는 무시 |
-| 버전 | 새 행사의 `revision`은 0이다. 내용을 바꾼 수정과 취소 뒤에는 커진다. 이미 취소한 행사를 다시 취소하면 그대로다. 수정 본문의 `revision`이 저장된 값과 같으면 `200`, 다르면 `409 EVENT_CHANGED`이고 행사는 바뀌지 않는다. 빼거나 `null`이면 공개 스위치가 꺼진 서버에서는 비교하지 않고 `200`이다. 켠 서버에서는 `400 VALIDATION_ERROR`이고 행사가 바뀌지 않는다. 등록은 스위치와 관계없이 `revision` 없이 `201`이다. `-1`, `1.5`는 `VALIDATION_ERROR`, `""`·`"3"`은 `ProblemDetail` 400이고 등록 본문도 같다. 오래된 본문에 `"revision": ""`을 넣은 수정은 저장된 행사를 바꾸지 않는다. 등록 본문의 `"revision": 3`은 쓰지 않아 새 행사는 0이다. 내용을 바꾼 수정이 성공한 뒤 같은 본문·같은 `revision`을 다시 보내면 `409 EVENT_CHANGED`다. 취소된 행사를 옛 `revision`으로 고치면 `EVENT_CANCELLED`, 시작한 행사는 `EVENT_ALREADY_STARTED`다. 같은 `revision`의 수정 두 개를 동시에 보내면 하나는 `200`, 다른 하나는 `409 EVENT_CHANGED`다. 등록자가 아닌 사람이 보낸 수정은 `revision`과 관계없이 `403`·`404`다. 마이그레이션 전 행사는 0이다. 상세·내 행사 목록·행사 찾기의 `revision`이 같다 |
+| 버전 | 새 행사의 `revision`은 0이다. 내용을 바꾼 수정과 취소 뒤에는 커진다. 이미 취소한 행사를 다시 취소하면 그대로다. 수정 본문의 `revision`이 저장된 값과 같으면 `200`, 다르면 `409 EVENT_CHANGED`이고 행사는 바뀌지 않는다. 빼거나 `null`이면 공개 스위치가 꺼진 서버에서는 비교하지 않고 `200`이다. 켠 서버에서는 `400 VALIDATION_ERROR`이고 행사가 바뀌지 않는다. 꺼진 서버에서도 `revision` 없이 PRIVATE 행사를 PUBLIC으로 바꾸면 `400 VALIDATION_ERROR`이고 행사는 PRIVATE 그대로다. `revision`을 보내면 같은 전환이 `200`이고, PUBLIC → PRIVATE은 `revision` 없이도 `200`이다. 등록은 스위치와 관계없이 `revision` 없이 `201`이다. `-1`, `1.5`는 `VALIDATION_ERROR`, `""`·`"3"`은 `ProblemDetail` 400이고 등록 본문도 같다. 오래된 본문에 `"revision": ""`을 넣은 수정은 저장된 행사를 바꾸지 않는다. 등록 본문의 `"revision": 3`은 쓰지 않아 새 행사는 0이다. 내용을 바꾼 수정이 성공한 뒤 같은 본문·같은 `revision`을 다시 보내면 `409 EVENT_CHANGED`다. 취소된 행사를 옛 `revision`으로 고치면 `EVENT_CANCELLED`, 시작한 행사는 `EVENT_ALREADY_STARTED`다. 같은 `revision`의 수정 두 개를 동시에 보내면 하나는 `200`, 다른 하나는 `409 EVENT_CHANGED`다. 등록자가 아닌 사람이 보낸 수정은 `revision`과 관계없이 `403`·`404`다. 마이그레이션 전 행사는 0이다. 상세·내 행사 목록·행사 찾기의 `revision`이 같다 |
 | 잠금 | 시작한 `OPEN` 행사의 수정·취소·추천은 `409 EVENT_ALREADY_STARTED`. 취소된 행사의 수정·추천은 `EVENT_CANCELLED`, 취소는 `200`. 시작 전에 취소한 행사를 시작 뒤에 다시 취소해도 `200`. 시작한 행사의 시작을 미래로 바꾸는 수정도 `409` |
 | 삭제 | 삭제 뒤 등록자의 조회·수정·취소·추천·삭제가 모두 `404`. 삭제해도 추천 결과는 남고 하루 5회 계산에 들어간다 |
 | 열람 | 다른 사용자의 PUBLIC 조회 `200`. §4 조건에 맞지 않는 사용자의 PRIVATE 조회 `404`, 조건에 맞는 ARTIST의 PRIVATE 조회 `200`. 다른 사용자의 PUBLIC 수정 `403`. PRIVATE 수정·취소·삭제·추천 생성은 조건에 맞는 ARTIST도 `404` |
@@ -932,7 +933,7 @@ HTTP/1.1 400 Bad Request
 
 ### 12.4 행사 찾기, 장소 종류, 수정 버전 비교 (NSU-191, 2026-12-08)
 
-새 API와 선택 필드, 응답 필드, 오류 코드를 더한다. 공개 스위치가 꺼진 동안 지금 화면의 요청은 전과 같은 결과다. 예외는 등록 본문의 잘못된 `revision` 하나다. 스위치를 켠 뒤 `revision` 없는 수정이 `400`인 것은 breaking change다(아래 표와 끝 줄, 00 §1·§3, [ADR 07](../adr/event_management/07_event_search_and_update_revision.md), [ADR 08](../adr/event_management/08_event_venue_type.md)).
+새 API와 선택 필드, 응답 필드, 오류 코드를 더한다. 공개 스위치가 꺼진 동안 지금 화면의 요청은 전과 같은 결과다. 예외는 등록 본문의 잘못된 `revision`과, `revision` 없이 PRIVATE 행사를 PUBLIC으로 바꾸는 수정이다. 스위치를 켠 뒤 `revision` 없는 수정이 `400`인 것과 이 공개 전환의 `400`은 breaking change다(아래 표와 끝 줄, 00 §1·§3, [ADR 07](../adr/event_management/07_event_search_and_update_revision.md), [ADR 08](../adr/event_management/08_event_venue_type.md)).
 
 | 바뀌는 것 | 전 | 후 | 화면이 할 일 |
 |---|---|---|---|
@@ -941,6 +942,7 @@ HTTP/1.1 400 Bad Request
 | 행사 버전(§3.5) | 없음 | 응답 필드 `revision` | 받은 값을 보관한다 |
 | 수정의 버전 비교(§5.4) | 나중 저장이 이긴다 | 본문에 `revision`을 넣으면 비교하고, 다르면 `409 EVENT_CHANGED` | 받은 `revision`을 보내고, `409`면 안내한 뒤 다시 불러온다 |
 | 수정의 `revision` 필수(§5.4) | 없음 | 공개 스위치를 켠 서버에서 `revision` 없는 수정은 `400 VALIDATION_ERROR` | 스위치를 켜기 전에 위 줄을 배포한다. 켜기 전에 연 탭은 새로고침한다 |
+| 공개 전환의 `revision` 필수(§5.4) | 나중 저장이 이긴다 | 공개 스위치가 꺼진 서버에서도 `revision` 없이 PRIVATE → PUBLIC으로 바꾸는 수정은 `400 VALIDATION_ERROR` | `revision`을 보내는 화면(NSU-229)에서 바꾼다. 그 전의 화면으로는 PRIVATE 행사를 PUBLIC으로 바꿀 수 없다 |
 | 등록 본문의 `revision` | 모르는 필드로 무시 | 형식(0 이상 정수)만 검사하고 값은 쓰지 않는다. 같은 키의 본문 비교에도 넣지 않는다 | 없음 |
 
 - 되돌리기: NSU-191 서버를 배포한 뒤에는 서버를 NSU-191 전으로 되돌리지 않는다. 이전 서버는 `venueType`과 `revision`을 모르는 필드로 버리고 성공을 돌려준다([ADR 08](../adr/event_management/08_event_venue_type.md) 결정 7). 문제가 생기면 고쳐서 앞으로 배포한다.

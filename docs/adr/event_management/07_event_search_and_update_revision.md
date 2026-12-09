@@ -91,18 +91,22 @@
    - NSU-191의 마이그레이션은 세 파일이다: `revision` 열, 부분 인덱스, 장소 종류([ADR 08](./08_event_venue_type.md) 결정 8). 커밋과 PR 설명의 세 묶음(열람 판정, 버전 비교, 등록 계약 변경)에 맞춘다.
    - 번호는 머지 직전 main의 최대 번호 + 1부터 잇는다. 2026-12-08 #367(V24)과 #370(V25)이 머지된 뒤 V26(장소 종류), V27(`revision`), V28(행사 찾기 부분 인덱스)로 맞췄다. Flyway는 같은 번호를 기동에서 막고, git 충돌로는 드러나지 않는다.
    - 상수 기본값을 가진 열 추가는 표를 다시 쓰지 않는다. 기본값은 메타데이터에 두고 기존 행을 읽을 때 돌려준다(PostgreSQL 문서 `ALTER TABLE`, Context7 확인).
-   - 인덱스는 00 §5.1이 요구하는 정렬 값과 식별자 순서다. 부분 인덱스라 취소·삭제한 행사를 담지 않는다. 일반 `CREATE INDEX`는 만드는 동안 쓰기를 막는다(읽기는 막지 않는다). 머지 시점의 행 수가 많으면 V6의 규칙대로 `CONCURRENTLY` 별도 파일로 나눈다.
+   - 인덱스는 00 §5.1이 요구하는 정렬 값과 식별자 순서다. 부분 인덱스라 취소·삭제한 행사를 담지 않는다. 일반 `CREATE INDEX`는 만드는 동안 쓰기를 막는다(읽기는 막지 않는다). `CONCURRENTLY`는 앱 시작 마이그레이션에 넣지 않는다([db_timeouts/00](../db_timeouts/00_statement_and_socket_timeout.md) 결정 4, `DatabaseTimeoutRules`가 막는다).
    - 구현 세션이 파일을 쓰기 전에 `supabase-postgres-best-practices` 스킬로 검사했다. Postgres MCP는 연결되지 않아 행 수와 기존 인덱스를 확인하지 못했다. 그래서 아래 배포 직전 확인을 둔다.
-   - 배포 직전 확인(2026-12-09 강석윤 님 PR 리뷰 P2): NSU-191을 배포하기 직전에 대상 DB에서 `SELECT count(*) FROM events;`, `SELECT pg_size_pretty(pg_table_size('events'));`, `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'events';`를 돌린다(runbook §2.3 D6). 행 수 10만 건 이하이고 표 크기 256MB 이하면 그대로 배포한다. 넘으면 V26의 CHECK를 `NOT VALID` + 다른 파일의 `VALIDATE CONSTRAINT`로, V28을 `CREATE INDEX CONCURRENTLY` 별도 파일로 바꾼 뒤 배포한다. 같은 이름의 인덱스가 이미 있으면 배포하지 않고 원인을 본다.
+   - 배포 직전 확인(2026-12-09 강석윤 님 PR 리뷰 P2): NSU-191을 배포하기 직전에 대상 DB에서 `SELECT count(*) FROM events;`, `SELECT pg_size_pretty(pg_table_size('events'));`, `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'events';`를 돌린다(runbook §2.3 D6). 세 경우로 나눈다.
+     1. `events`가 없다(`SELECT to_regclass('public.events');`가 `NULL`): `flyway_schema_history`가 없거나 V5 행이 없으면 새 DB다. "새 DB, 기존 행사 없음"을 기록하고 배포한다. V5가 적용된 기록이 있는데 표가 없으면 배포하지 않는다.
+     2. 행 수 10만 건 이하이고 표 크기 256MB 이하이며 `idx_events_open_start_at`이 없다: 그대로 배포한다.
+     3. 기준을 넘거나 같은 이름의 인덱스가 이미 있다: 배포하지 않는다. 마이그레이션을 다시 설계한다(이 PR의 범위 밖이다). 다시 설계할 때는 db_timeouts/00 결정 4대로 큰 표의 인덱스와 `VALIDATE CONSTRAINT`를 운영자 psql 런북 단계로 나누고, V28이 미리 만든 인덱스와 부딪히지 않게 한다. 배포 전이라 Flyway 기록에 V26~V28이 없어 파일을 바꿀 수 있다.
+     - 기준을 넘는 경우를 지금 파일로 대비하지 않는 이유: 넘을 수 있는 DB가 없다. 시연 DB는 이 배포에서 새로 만들고(1번), 개발자 로컬 DB는 작다. 쓰이지 않을 대비 경로는 검증할 수 없어 틀린 채로 남기 쉽다.
      - 근거(2026-12-09 로컬 측정, PostgreSQL 18.6, 캐시가 따뜻한 상태, 행당 설명 500자): V26 CHECK와 V28 인덱스가 1만 행 0.005초, 10만 행(212MB) 0.03초, 100만 행(2.1GB) 0.2~0.25초. V27은 행 수와 관계없이 0.001초다. 캐시가 차가운 디스크에서는 표를 처음부터 읽어 더 걸린다. 256MB면 초당 125MB 디스크에서도 약 2초라 기준을 표 크기로도 둔다.
      - 시연 서버는 공개 쓰기를 허용 목록 계정만 하게 막아(NSU-158) 행사가 시드와 팀 계정의 것뿐이다. 기준을 넘을 가능성은 작다.
 
 10. **행사 수정은 본문의 선택 필드 `revision`으로 버전을 비교한다.**
     - 응답: 모든 행사 응답(03 §3.5)에 `revision`(정수)을 더한다. 상세, 등록·수정·취소 응답, 내 행사 목록, 행사 찾기가 모두 같다.
-    - 요청: 수정(`PUT`) 본문에 `revision`(정수 \| `null`, 0 이상)을 더한다. 빠지거나 `null`일 때는 행사 찾기 공개 스위치(결정 13)를 따른다. 꺼져 있으면 비교하지 않아 지금 화면의 `PUT`(`frontend/src/features/events/events-api.js`)이 그대로 동작한다. 켜져 있으면 `400 VALIDATION_ERROR`다. 음수와 소수는 `400 VALIDATION_ERROR`다. JSON 숫자만 받는다. 다른 정수 필드처럼 Jackson 기본 변환을 쓰면 `""`가 `null`로 읽혀 비교를 건너뛴다. 그래서 문자열(`""`, `"3"`)은 숫자 전용 변환(`JsonNumberOnlyDeserializer`와 같은 방식, 09 §2)으로 거절해 Spring 표준 400(`ProblemDetail`)이다. 필드를 빼거나 JSON `null`일 때만 "보내지 않은 것"으로 본다.
+    - 요청: 수정(`PUT`) 본문에 `revision`(정수 \| `null`, 0 이상)을 더한다. 빠지거나 `null`일 때는 행사 찾기 공개 스위치(결정 13)를 따른다. 꺼져 있으면 비교하지 않아 지금 화면의 `PUT`(`frontend/src/features/events/events-api.js`)이 그대로 동작한다. 다만 저장된 PRIVATE을 PUBLIC으로 바꾸는 수정은 `400 VALIDATION_ERROR`다(결정 13). 켜져 있으면 `revision` 없는 수정은 모두 `400 VALIDATION_ERROR`다. 음수와 소수는 `400 VALIDATION_ERROR`다. JSON 숫자만 받는다. 다른 정수 필드처럼 Jackson 기본 변환을 쓰면 `""`가 `null`로 읽혀 비교를 건너뛴다. 그래서 문자열(`""`, `"3"`)은 숫자 전용 변환(`JsonNumberOnlyDeserializer`와 같은 방식, 09 §2)으로 거절해 Spring 표준 400(`ProblemDetail`)이다. 필드를 빼거나 JSON `null`일 때만 "보내지 않은 것"으로 본다.
     - 등록(`POST`)은 같은 본문 형식을 쓴다. `revision`의 형식은 검사하지만 값은 쓰지 않고, 멱등 키의 같은 본문 비교(03 §5.3.1)에도 넣지 않는다. 전에 모르는 필드로 무시하던 잘못된 `revision`이 `400`이 되지만, 지금 화면은 등록에 `revision`을 보내지 않는다.
     - 비교: 행을 잠근 뒤(`SELECT … FOR UPDATE`) 저장된 값과 비교한다. 다르면 `409 EVENT_CHANGED`("다른 곳에서 행사가 바뀌었습니다. 행사를 다시 불러와 주세요.")이고 아무것도 바꾸지 않는다.
-    - 검사 순서: `… → 404 → 403 → 409 EVENT_ALREADY_STARTED·EVENT_CANCELLED → 409 EVENT_CHANGED → 400 EVENT_START_IN_PAST → 200`. 다른 화면이 취소했으면 `revision`도 다르지만, "취소됨"이 화면에 더 쓸모 있는 답이다.
+    - 검사 순서: `… → 404 → 403 → 409 EVENT_ALREADY_STARTED·EVENT_CANCELLED → 409 EVENT_CHANGED`(`revision`을 보냈을 때) 또는 `400 VALIDATION_ERROR`(보내지 않고 PRIVATE → PUBLIC, 결정 13) `→ 400 EVENT_START_IN_PAST → 200`. 다른 화면이 취소했으면 `revision`도 다르지만, "취소됨"이 화면에 더 쓸모 있는 답이다.
     - 늘어나는 때: 행을 바꾸는 쓰기마다 1 는다. 수정과 실제로 바뀐 취소는 `updatedAt`을 바꾸므로 성공할 때마다 는다. 삭제도 는다. 이미 취소된 행사의 취소는 행을 바꾸지 않으므로 그대로다. 새 행사는 0이다.
     - 계약(03 §3.5)은 증가 폭과, 같은 내용으로 고친 수정에서 커지는지를 약속하지 않는다. 화면은 받은 값을 그대로 보낸다.
     - 엔티티: `Event`에 JPA `@Version private Long revision;`(래퍼 타입)을 둔다.
@@ -146,6 +150,12 @@
     - 꺼짐: 두 찾기 API가 `503 EVENT_SEARCH_UNAVAILABLE`("지금은 행사 찾기를 쓸 수 없습니다.")다. 검사 순서는 `401` 다음, 파라미터 검사 전이다. 수정의 `revision`은 결정 10대로 선택이다.
     - 켜짐: 찾기 API는 결정 1~9대로 동작한다. 수정(`PUT`) 본문에 `revision`이 없거나 `null`이면 `400 VALIDATION_ERROR`다. 본문 검증 단계에서 거절해 행을 읽지도 잠그지도 않는다. 등록(`POST`)은 그대로다(형식만 검사, 결정 10).
     - 한 스위치로 묶는 이유: 찾기가 열리는 순간 옛 화면의 저장이 막혀 있어야, 공개 범위를 되돌린 행사가 목록에 나오지 않는다(03 §5.4). 스위치가 둘이면 찾기만 켜는 실수가 생길 수 있다.
+    - 꺼진 동안에도 공개 전환은 막는다(2026-12-09 설계 리뷰 지적): 스위치가 꺼진 서버에서 `revision` 없는 수정이 저장된 `PRIVATE` 행사를 `PUBLIC`으로 바꾸면 `400 VALIDATION_ERROR`("공개 범위를 PUBLIC으로 바꾸려면 revision이 필요하다")이고 행사는 바뀌지 않는다.
+      - 이유: 꺼진 동안 옛 탭이 PRIVATE 행사를 PUBLIC으로 되돌리면, 켠 뒤 첫 목록과 지역별 수에 그 행사가 나온다. 켜기 전의 두 탭 확인으로는 이미 되돌아간 행사를 찾을 수 없다. 장애 대응으로 껐다가 다시 켜는 때도 같다.
+      - 장치 하나: `EventService.update`가 행을 잠근 뒤 저장된 공개 범위와 본문의 공개 범위를 비교한다. 행 잠금 안이라 동시에 들어온 PRIVATE 전환과 엇갈리지 않는다. 검사 순서는 `409 EVENT_ALREADY_STARTED`·`EVENT_CANCELLED` 다음, `400 EVENT_START_IN_PAST` 앞이다. 등록자만 이 단계에 오므로 행사가 있는지 드러내지 않는다.
+      - `revision`을 보낸 수정은 이 검사를 받지 않는다(버전 비교가 옛 탭을 막는다). PUBLIC → PRIVATE은 숨기는 쪽이라 막지 않는다. 등록은 상관없다.
+      - 영향: 꺼진 동안 지금 수정 화면(NSU-229 전)으로는 PRIVATE 행사를 PUBLIC으로 바꿀 수 없다. NSU-229 화면은 `revision`을 보내므로 된다. 시연 서버는 NSU-191이 든 배포에서 처음 DB를 만들므로(NSU-151) 그 전에 되돌아간 행사는 없다.
+      - 경계: 옛 탭이 행사 조건(장르·지역·예산 등)을 되돌려 PRIVATE 행사를 볼 수 있는 아티스트가 넓어지는 경우는 막지 않는다. 넓어진 범위도 Access Policy가 허용한 아티스트뿐이고(결정 11), 공개 범위 되돌림처럼 모든 사용자에게 보이지 않는다. 켠 뒤에는 `revision` 필수로 막힌다.
     - 켜는 것은 사람 승인이다. 순서와 확인(runbook §2.4 S17):
       1. NSU-191 서버를 꺼진 채 배포한다.
       2. 화면(NSU-229)을 배포한다: 수정 화면의 `revision` 전송과 `409 EVENT_CHANGED` 안내, 행사 찾기 화면.
