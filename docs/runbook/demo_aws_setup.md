@@ -255,7 +255,7 @@ ssh $H 'sudo grep -F "sshd[<PID>]" /var/log/auth.log'
 # CloudWatch: 같은 PID 줄을 찾는다. 시각 범위는 시험 전후로 넉넉히 잡는다
 aws logs filter-log-events --profile nsu-demo --log-group-name /nsu-demo/ssh \
   --start-time <시작 epoch ms - 10분> --end-time <종료 epoch ms + 10분> --filter-pattern '"sshd[<PID>]"' --query 'events[].message' --output text
-backend/deploy/aws/ssh-allow.sh remove <운영자 이름>                           # 22번을 닫는다. 밖에서 nc -z <Elastic IP> 22가 실패해야 한다
+backend/deploy/aws/ssh-allow.sh remove <운영자 이름>                           # 22번을 닫는다(스크립트로 연 규칙만 지운다. 콘솔에서 더했다면 콘솔에서 그 규칙을 지운다). 밖에서 nc -z <Elastic IP> 22가 실패해야 한다
 ```
 
 예상 결과: 비밀번호 인증은 `Permission denied`. 호스트와 CloudWatch 모두에서 같은 PID의 `Accepted publickey`(계정·IP)와 `session closed`가 보인다. 확인 방법: CloudWatch 에이전트에는 `timestamp_format`이 없어(`backend/deploy/ec2/cloudwatch-agent.json`) 이벤트 시각이 줄에 적힌 시각이 아니라 에이전트가 읽은 시각일 수 있다. 이벤트 시각은 검색 범위를 잡는 데만 쓰고, 호스트와 CloudWatch 로그 **메시지 본문**의 접속·종료 원래 시각이 서로 같고 위에서 적어 둔 시험 시각 안에 드는지 대조한다. 결과: **미검증**(N7 실제 대조는 첫 배포 때 석윤이 수행한다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
@@ -312,11 +312,19 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 AWS 없이 Docker로 돌린다. 실행한 결과는 NSU-151 PR에 적는다.
 
 ```bash
-CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/nginx-access-test.sh
-OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/restart-marker-watch-test.sh
-OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/write-env-compose-test.sh
+backend/deploy/test/nginx-access-test.sh
+backend/deploy/test/restart-marker-watch-test.sh
+backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
 backend/deploy/test/status-test.sh
+```
+
+macOS(Homebrew)에서만 필요한 준비. 시험 스크립트는 `CURL`·`OPENSSL`이 없으면 PATH의 `curl`·`openssl`을 쓰는데, macOS 기본 curl은 PEM 클라이언트 인증서를 못 쓸 수 있어(`nginx-access-test.sh` 머리 주석) OpenSSL 기반 curl이 필요하고, 기본 `openssl`이 맞지 않으면 Homebrew의 것을 지정한다. `restart-marker-watch.sh`는 호스트에서 `timeout`을 쓰므로 `timeout`이 없는 호스트(macOS 기본)에서는 GNU `timeout`이 PATH에 있어야 한다. 없으면 Redis 조회가 종료 코드 127로 실패해 "backend 멈춤"·"알림" 검사가 Redis 장애처럼 보이며 실패한다. `brew install coreutils`만으로는 `gtimeout`으로 설치되므로 `gnubin`을 PATH 앞에 둔다(운영 서버에는 해당 없음).
+
+```bash
+brew install coreutils curl openssl   # 이미 있으면 건너뛴다
+export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+export CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl   # 위 시험 명령 앞에 둔다
 ```
 
 `nginx-access-test.sh`는 인증서 만들기(팀 CA·서버 인증서)의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 단계 전환 출력은 여전히 숨긴다. 간헐로 멈추면 그 출력을 그대로 남긴다.

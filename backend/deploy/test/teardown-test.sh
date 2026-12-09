@@ -15,7 +15,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # 환경 변수로 상태를 정한다: FAKE_DNS_HIT=1(A 레코드가 주소를 가리킴), FAKE_DELETING=1(RDS·Valkey 삭제 중),
-# FAKE_FAIL=<list-policy-tags|list-buckets|list-attached-role-policies>(그 조회가 AccessDenied로 실패),
+# FAKE_FAIL=<list-policy-tags|list-buckets|list-attached-role-policies|get-role>(그 조회가 AccessDenied로 실패),
+# FAKE_FAIL_NTH=<n>(list-policy-tags만 n번째 호출부터 실패: 사전 확인은 통과하고 삭제 중에 실패), FAKE_NOROLE=1(get-role이 NoSuchEntity),
 # 나머지는 고정: 인스턴스 없음, Elastic IP 한 개(1.2.3.4), 버킷 nsu-demo-tagged(태그 있음)·nsu-demo-other(없음),
 # 역할에 고객 관리형 정책 OwnedPolicy(태그 있음, 연결 0)·OtherPolicy(태그 없음)가 붙어 있다.
 mkdir -p "$TMP/bin"
@@ -39,9 +40,16 @@ case "$sub" in
   describe-replication-groups) [[ -z "${FAKE_DELETING:-}" ]] && echo available || echo deleting ;;
   list-buckets) echo "nsu-demo-tagged nsu-demo-other" ;;
   list-object-versions) echo 0 ;;
-  get-role) echo '{}' ;;
+  get-role)
+    if [[ -n "${FAKE_NOROLE:-}" ]]; then echo "An error occurred (NoSuchEntity) when calling the GetRole operation" >&2; exit 254; fi
+    echo '{}' ;;
   list-attached-role-policies) echo "arn:aws:iam::000000000000:policy/OwnedPolicy arn:aws:iam::000000000000:policy/OtherPolicy" ;;
-  list-policy-tags) [[ "$*" == *OwnedPolicy* ]] && echo 1 || echo 0 ;;
+  list-policy-tags)
+    if [[ -n "${FAKE_FAIL_NTH:-}" ]]; then
+      n=$(( $(cat "$FAKE_LOG.tags" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$FAKE_LOG.tags"
+      if (( n >= FAKE_FAIL_NTH )); then echo "An error occurred (AccessDenied) when calling the ListPolicyTags operation" >&2; exit 254; fi
+    fi
+    [[ "$*" == *OwnedPolicy* ]] && echo 1 || echo 0 ;;
   get-policy) echo 0 ;;
 esac
 exit 0
@@ -101,7 +109,7 @@ check "태그 없는 정책은 지우지 않음" 0 "$(calls 'delete-policy --pol
 check "태그 없는 정책은 역할에서 뗌" 1 "$(calls 'detach-role-policy --role-name nsu-demo-ec2 --policy-arn arn:aws:iam::000000000000:policy/OtherPolicy')"
 check "확인 목록에 정책 안내" 1 "$(grep -c '역할에서 떼기만 하는 IAM 정책(Project 태그 없음): OtherPolicy' "$TMP/out")"
 
-for failing in list-policy-tags list-buckets list-attached-role-policies; do
+for failing in list-policy-tags list-buckets list-attached-role-policies get-role; do
   echo "== all: $failing 조회가 실패하면 아무것도 지우지 않고 멈춘다"
   run all FAKE_FAIL=$failing
   check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
@@ -110,6 +118,18 @@ for failing in list-policy-tags list-buckets list-attached-role-policies; do
     check "$call 호출 없음" 0 "$(calls "$call")"
   done
 done
+
+echo "== all: 삭제 중 정책 태그 조회가 실패하면 정책을 역할에서 떼기 전에 멈춘다"
+rm -f "$TMP/log.tags"
+run all FAKE_FAIL_NTH=3
+check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+check "정책 떼기 호출 없음" 0 "$(calls detach-role-policy)"
+check "정책 삭제 호출 없음" 0 "$(calls delete-policy)"
+
+echo "== all: 역할이 없으면(NoSuchEntity) 건너뛰고 끝낸다"
+run all FAKE_NOROLE=1
+check "종료 코드" 0 "$rc"
+check "역할 삭제 호출 없음" 0 "$(calls delete-role)"
 
 echo
 if [[ $fails -eq 0 ]]; then echo "모두 통과"; else echo "실패 ${fails}건"; exit 1; fi

@@ -35,6 +35,13 @@ policy_owned() {
   (( n > 0 ))
 }
 ROLE="$PROJECT-ec2"
+# 없다는 오류 코드(NoSuchEntity)만 "역할 없음"이다. 권한·통신 오류는 멈춘다(역할·정책을 남긴 채 성공으로 끝내지 않는다)
+role_exists() {
+  local out
+  ! out="$(aws iam get-role --role-name "$ROLE" 2>&1)" || return 0
+  [[ "$out" == *"(NoSuchEntity)"* ]] || die "IAM 역할 조회 실패: $out"
+  return 1
+}
 
 echo "지울 리소스(계정 $(aws sts get-caller-identity --query Account --output text)):"
 echo "$tagged"
@@ -51,7 +58,7 @@ if [[ "$scope" == all ]]; then
     fi
   done
   echo "지울 S3 버킷: ${buckets:-없음}"
-  if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
+  if role_exists; then
     attached="$(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text)"
     for arn in $attached; do
       [[ "$arn" != arn:aws:iam::aws:policy/* ]] || continue
@@ -171,7 +178,7 @@ done
 aws logs delete-log-group --log-group-name "/$PROJECT/ssh" 2>/dev/null && log "로그 그룹 지움: /$PROJECT/ssh" || true
 
 # --- IAM
-if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
+if role_exists; then
   aws iam remove-role-from-instance-profile --instance-profile-name "$ROLE" --role-name "$ROLE" 2>/dev/null || true
   aws iam delete-instance-profile --instance-profile-name "$ROLE" 2>/dev/null || true
   # 정책 이름을 가정하지 않는다. 콘솔에서 만든 역할은 관리형 정책을 연결해 쓰고, 남아 있으면 delete-role이 실패한다.
@@ -180,10 +187,13 @@ if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   done
   attached="$(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text)"
   for arn in $attached; do
+    # 태그는 떼기 전에 조회한다: 뗀 뒤 조회가 실패하면 정책이 역할에서 빠진 채 남아 재실행이 찾지 못한다
+    owned=0
+    [[ "$arn" == arn:aws:iam::aws:policy/* ]] || ! policy_owned "$arn" || owned=1
     aws iam detach-role-policy --role-name "$ROLE" --policy-arn "$arn"
     [[ "$arn" != arn:aws:iam::aws:policy/* ]] || continue # AWS 관리 정책은 떼기만 한다
     # Project 태그가 없는 정책은 소유를 알 수 없으므로 떼기만 한다(필요하면 콘솔에서 지운다)
-    if ! policy_owned "$arn"; then
+    if [[ "$owned" == 0 ]]; then
       log "정책을 남깁니다(Project 태그 없음): ${arn##*/}"
       continue
     fi
