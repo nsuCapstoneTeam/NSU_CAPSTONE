@@ -83,15 +83,18 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
         setSongs((prev) => mergeMySongs(prev, list, pendingIds.current));
         setDeletedSongs(list.deletedItems);
         setListFailed(false);
-        if (restart) {
-          pollDeadline.current = null;
-          setPollStopped(false);
-        }
+        if (restart) restartPolling();
       },
       () => {
         if (alive.current && seq === listSeq.current) setListFailed(true);
       },
     );
+  }
+
+  // 자동 갱신을 처음부터: 지금부터 3분 뒤를 새 마감으로 둔다. 이미 돌고 있어도 마감만 늦춰 계속 돈다 (Codex 리뷰)
+  function restartPolling() {
+    pollDeadline.current = now() + POLL_LIMIT_MS;
+    setPollStopped(false);
   }
 
   // 메뉴가 보일 때마다 읽는다. 다른 화면(저작권 등록 정보)에 다녀와 이 칸이 다시 그려져도 목록이 돌아온다
@@ -105,6 +108,7 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
   // 분석 중인 곡이 있으면 5초마다 다시 읽는다. 분석 중인 곡이 없어지거나, 3분이 지나거나, 탭이 가려지면 멈춘다 (계약 §1.2)
   const processing = hasProcessing(songs);
   const onPollTick = useEffectEvent(() => {
+    if (!pollDeadline.current) pollDeadline.current = now() + POLL_LIMIT_MS;
     if (document.hidden || now() >= pollDeadline.current) {
       pollDeadline.current = null;
       setPollStopped(true);
@@ -161,8 +165,7 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
       pendingIds.current.add(song.musicId);
       setSongs((list) => [song, ...list.filter((s) => s.musicId !== song.musicId)]);
       // 새로 올린 곡은 분석 중이라 자동 갱신을 다시 시작한다
-      pollDeadline.current = null;
-      setPollStopped(false);
+      restartPolling();
       setNotice({
         tone: 'ok',
         text: isDemo

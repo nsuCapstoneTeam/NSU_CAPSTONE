@@ -296,7 +296,8 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
         }}
       />
 
-      {(songs.length > 0 || deletedSongs.length > 0) && (
+      {/* 목록을 읽지 못했을 때도 보여 안내와 [목록 다시 불러오기]를 쓸 수 있게 한다 (Codex 리뷰) */}
+      {(songs.length > 0 || deletedSongs.length > 0 || listFailed) && (
         <div className="mu-songs">
           <h3>내 곡</h3>
           <ul>
@@ -324,7 +325,11 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
               </li>
             ))}
           </ul>
-          {listFailed && <p className="mu-hint">내 곡 목록을 불러오지 못해, 이 화면에서 올린 곡만 보여요.</p>}
+          {listFailed && (
+            <p className="mu-hint">
+              {songs.length > 0 ? '내 곡 목록을 불러오지 못해, 이 화면에서 올린 곡만 보여요.' : '내 곡 목록을 불러오지 못했어요.'}
+            </p>
+          )}
           {/* 분석 중 자동 갱신 (계약 §1.2): 5초마다 읽고, 3분이 지나거나 탭이 가려지면 멈추고 [새로 고침]을 둔다 */}
           {processing && (
             <p
