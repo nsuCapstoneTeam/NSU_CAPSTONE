@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """CI backend 테스트 묶음 도구 (ADR ci_lint/02). 표준 라이브러리만 쓰고 Python 3.9에서 돈다."""
 import argparse
+from collections import namedtuple
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPTS_DIR.parents[1]
+BACKEND_DIR = REPO_ROOT / "backend"
 
 
 def judge_gate(changes, backend, shards):
@@ -95,6 +99,99 @@ def assign_shards(class_names, weights, count):
     return [sorted(shard) for shard in assigned]
 
 
+TEST_ANNOTATION = re.compile(r"^[ \t]*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.MULTILINE)
+TOP_LEVEL_ABSTRACT = re.compile(r"^(?:public\s+)?abstract\s+(?:sealed\s+)?class\b", re.MULTILINE)
+IGNORED_CLASS_NAMES = ("module-info", "package-info")
+
+
+def list_classes(classes_dir):
+    """클래스 폴더의 (바깥 클래스 이름 집합 U, 중첩 포함 모든 클래스 이름의 정렬 목록)을 돌려준다."""
+    root = Path(classes_dir)
+    names = []
+    if root.is_dir():
+        for path in root.rglob("*.class"):
+            name = path.relative_to(root).with_suffix("").as_posix().replace("/", ".")
+            if name.rsplit(".", 1)[-1] not in IGNORED_CLASS_NAMES:
+                names.append(name)
+    return set(outer_class(name) for name in names), sorted(names)
+
+
+def gradle_patterns(outer_names):
+    """바깥 클래스마다 Gradle Test.include 패턴 둘(Foo.class, Foo$*.class)을 만든다."""
+    patterns = []
+    for name in outer_names:
+        path = name.replace(".", "/")
+        patterns.append(path + ".class")
+        patterns.append(path + "$*.class")
+    return patterns
+
+
+def check_partition(class_files, shard_patterns):
+    """모든 .class 파일이 정확히 한 묶음의 패턴에만 걸리는지 확인하고, 어긴 것을 설명하는 문장 목록을 돌려준다.
+
+    패턴은 Ant식으로 읽는다. `*`는 `/`를 뺀 모든 문자이고 나머지는 글자 그대로다.
+    """
+    compiled = [[re.compile("[^/]*".join(re.escape(part) for part in pattern.split("*")) + "$")
+                 for pattern in patterns] for patterns in shard_patterns]
+    problems = []
+    for name in class_files:
+        path = name.replace(".", "/") + ".class"
+        matched = [number for number, patterns in enumerate(compiled, start=1)
+                   if any(regex.match(path) for regex in patterns)]
+        if len(matched) != 1:
+            where = "어느 묶음에도 걸리지 않는다" if not matched else "묶음 %s에 모두 걸린다" % ", ".join(str(n) for n in matched)
+            problems.append("%s: %s" % (name, where))
+    return problems
+
+
+def scan_test_sources(sources_dir):
+    """테스트 소스에서 테스트 주석이 줄 머리에 있는 비추상 파일의 클래스 전체 이름 집합을 돌려준다."""
+    root = Path(sources_dir)
+    found = set()
+    for path in root.rglob("*.java"):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if TEST_ANNOTATION.search(text) and not TOP_LEVEL_ABSTRACT.search(text):
+            found.add(path.relative_to(root).with_suffix("").as_posix().replace("/", "."))
+    return found
+
+
+def describe_names(names, limit=20):
+    """앞 limit개와 전체 건수를 한 문장으로 보여 준다."""
+    return "전체 %d건, 앞 %d개: %s" % (len(names), min(limit, len(names)), ", ".join(names[:limit]))
+
+
+class PlanError(Exception):
+    """묶음을 정할 수 없을 때 읽는 사람이 바로 알아볼 문장을 담는다."""
+
+
+Plan = namedtuple("Plan", "patterns assigned warnings sizes total")
+
+
+def plan_includes(classes_dir, sources_dir, weights_path, shard, count):
+    """이 묶음의 include 패턴과 배정 클래스를 정한다. 불변식이 깨지면 PlanError."""
+    if not 1 <= shard <= count:
+        raise PlanError("묶음 번호는 1~%d 사이여야 한다: %d" % (count, shard))
+    outer, class_files = list_classes(classes_dir)
+    if not outer:
+        raise PlanError("테스트 클래스 폴더가 없거나 비었다. 먼저 ./gradlew testClasses를 돌려야 한다: %s" % classes_dir)
+    missing = sorted(scan_test_sources(sources_dir) - outer)
+    if missing:
+        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s" % describe_names(missing))
+    weights = read_weights(weights_path)
+    split = assign_shards(sorted(outer), weights, count)
+    sizes = [len(names) for names in split]
+    if sum(sizes) != len(outer):
+        raise PlanError("묶음 크기의 합(%d)이 전체 클래스 수(%d)와 다르다" % (sum(sizes), len(outer)))
+    problems = check_partition(class_files, [gradle_patterns(names) for names in split])
+    if problems:
+        raise PlanError("모든 .class 파일이 정확히 한 묶음에만 걸려야 한다. %s" % describe_names(problems))
+    assigned = split[shard - 1]
+    if not assigned:
+        raise PlanError("묶음 %d가 비었다(전체 클래스 %d개, 묶음 %d개)" % (shard, len(outer), count))
+    warnings = ["::warning::가중치 표에 있으나 클래스가 없다: %s" % name for name in sorted(set(weights) - outer)]
+    return Plan(gradle_patterns(assigned), assigned, warnings, sizes, len(outer))
+
+
 def append_step_summary(text):
     """GITHUB_STEP_SUMMARY가 있으면 거기에도 덧붙인다."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -127,6 +224,23 @@ def run_changes(args):
     return 0
 
 
+def run_includes(args):
+    try:
+        plan = plan_includes(args.classes_dir, args.sources_dir, args.weights, args.shard, args.count)
+        out_dir = Path(args.out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "includes.txt").write_text("".join(pattern + "\n" for pattern in plan.patterns), encoding="utf-8")
+        (out_dir / "assigned.txt").write_text("".join(name + "\n" for name in plan.assigned), encoding="utf-8")
+    except (PlanError, ValueError, OSError) as error:
+        print("::error::묶음을 정하지 못했다: %s" % error)
+        return 1
+    for warning in plan.warnings:
+        print(warning)
+    print("묶음 %d/%d: 전체 클래스 %d개, 이 묶음 %d개(묶음 크기 %s)"
+          % (args.shard, args.count, plan.total, len(plan.assigned), ", ".join(str(size) for size in plan.sizes)))
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="CI backend 테스트 묶음 도구")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -141,6 +255,15 @@ def build_parser():
     changes.add_argument("--head-sha", required=True)
     changes.add_argument("--repo-dir", default=str(REPO_ROOT))
     changes.set_defaults(handler=run_changes)
+
+    includes = commands.add_parser("includes", help="이 묶음의 Gradle include 패턴 만들기")
+    includes.add_argument("--shard", type=int, required=True)
+    includes.add_argument("--of", type=int, required=True, dest="count")
+    includes.add_argument("--classes-dir", default=str(BACKEND_DIR / "build/classes/java/test"))
+    includes.add_argument("--sources-dir", default=str(BACKEND_DIR / "src/test/java"))
+    includes.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
+    includes.add_argument("--out-dir", default=str(BACKEND_DIR / "build/ci-shard"))
+    includes.set_defaults(handler=run_includes)
     return parser
 
 

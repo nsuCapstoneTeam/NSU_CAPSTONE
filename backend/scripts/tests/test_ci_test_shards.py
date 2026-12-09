@@ -179,6 +179,197 @@ class AssignShardsTest(unittest.TestCase):
         self.assertEqual([["com.x.Heavy"], ["com.x.NewApiIntegrationTest", "com.x.NewHelper"]], result)
 
 
+def touch_classes(root, *names):
+    for name in names:
+        target = Path(root) / (name + ".class")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"")
+
+
+class ClassFolderTest(unittest.TestCase):
+    def test_list_classes_finds_outer_classes_and_every_class_file_but_ignores_module_and_package_info(self):
+        with tempfile.TemporaryDirectory() as root:
+            touch_classes(root, "a/Foo", "a/Foo$Inner", "a/Foo$1", "a/Bar", "module-info", "a/package-info")
+            (Path(root) / "a" / "notes.txt").write_text("x", encoding="utf-8")
+
+            outer, files = shards.list_classes(root)
+
+        self.assertEqual({"a.Foo", "a.Bar"}, outer)
+        self.assertEqual(["a.Bar", "a.Foo", "a.Foo$1", "a.Foo$Inner"], files)
+
+    def test_gradle_patterns_has_the_class_file_and_its_nested_classes_for_each_outer_class(self):
+        self.assertEqual(
+            ["com/x/Foo.class", "com/x/Foo$*.class", "Top.class", "Top$*.class"],
+            shards.gradle_patterns(["com.x.Foo", "Top"]))
+
+
+class PartitionCheckTest(unittest.TestCase):
+    FILES = ["com.x.Foo", "com.x.Foo$Inner", "com.x.Foo$1", "com.x.FooBar", "com.x.FooBar$Inner", "com.x.FooBaz$Inner"]
+
+    def test_similarly_named_classes_are_matched_only_by_their_own_patterns(self):
+        split = [shards.gradle_patterns(["com.x.Foo"]), shards.gradle_patterns(["com.x.FooBar", "com.x.FooBaz"])]
+
+        self.assertEqual([], shards.check_partition(self.FILES, split))
+
+    def test_a_class_file_that_no_shard_pattern_matches_is_reported(self):
+        split = [shards.gradle_patterns(["com.x.Foo"]), shards.gradle_patterns(["com.x.FooBar"])]
+
+        problems = shards.check_partition(self.FILES, split)
+
+        self.assertEqual(1, len(problems))
+        self.assertIn("com.x.FooBaz$Inner", problems[0])
+
+    def test_a_class_file_matched_by_two_shards_is_reported(self):
+        split = [shards.gradle_patterns(["com.x.Foo", "com.x.FooBar"]), shards.gradle_patterns(["com.x.FooBar", "com.x.FooBaz"])]
+
+        problems = shards.check_partition(self.FILES, split)
+
+        self.assertEqual(2, len(problems))
+        self.assertTrue(all("com.x.FooBar" in problem for problem in problems))
+
+    def test_a_star_does_not_cross_package_separators(self):
+        problems = shards.check_partition(["com.x.Foo", "com.x.Foo.Sub$Inner"], [shards.gradle_patterns(["com.x.Foo"])])
+
+        self.assertEqual(1, len(problems))
+        self.assertIn("com.x.Foo.Sub$Inner", problems[0])
+
+
+class SourceScanTest(unittest.TestCase):
+    def scan(self, files):
+        with tempfile.TemporaryDirectory() as root:
+            for relative, text in files.items():
+                target = Path(root) / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            return shards.scan_test_sources(root)
+
+    def test_files_with_a_junit_test_annotation_at_the_start_of_a_line_are_test_classes(self):
+        files = {"com/x/FooTest.java": "class FooTest {\n    @Test\n    void a() {}\n}\n"}
+        for number, annotation in enumerate(("Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate")):
+            files["com/y/Kind%dTest.java" % number] = "class K {\n  @%s(3)\n  void a() {}\n}\n" % annotation
+
+        found = self.scan(files)
+
+        self.assertEqual({"com.x.FooTest", "com.y.Kind0Test", "com.y.Kind1Test", "com.y.Kind2Test",
+                          "com.y.Kind3Test", "com.y.Kind4Test"}, found)
+
+    def test_look_alike_annotations_comments_and_no_annotation_are_not_test_classes(self):
+        found = self.scan({
+            "com/x/Config.java": "@TestConfiguration\nclass Config {}\n",
+            "com/x/Instance.java": "@TestInstance(PER_CLASS)\nclass Instance {}\n",
+            "com/x/Commented.java": "class Commented {\n    // @Test\n    void a() {}\n}\n",
+            "com/x/Inline.java": "class Inline { void a() { call(@Test x); } }\n",
+            "com/x/Plain.java": "class Plain {}\n",
+            "com/x/Notes.txt": "@Test\n",
+        })
+
+        self.assertEqual(set(), found)
+
+    def test_abstract_base_classes_are_not_test_classes_but_nested_only_test_holders_are(self):
+        found = self.scan({
+            "com/x/BaseTest.java": "abstract class BaseTest {\n    @Test\n    void a() {}\n}\n",
+            "com/x/PublicBaseTest.java": "public abstract class PublicBaseTest {\n    @Test\n    void a() {}\n}\n",
+            "com/x/HolderTest.java": "class HolderTest {\n    abstract static class Helper {}\n    @Nested\n    class Case {\n        @Test\n        void a() {}\n    }\n}\n",
+        })
+
+        self.assertEqual({"com.x.HolderTest"}, found)
+
+
+class PlanFixture(unittest.TestCase):
+    """클래스 폴더, 테스트 소스, 가중치 파일을 임시 폴더에 만드는 공용 준비. 시험 메서드는 두지 않는다."""
+
+    CLASSES = ["com/a/One", "com/a/Two", "com/a/Two$Inner", "com/a/ThreeIntegrationTest", "com/a/Four", "com/a/Helper"]
+    TESTS = ["com/a/One", "com/a/Two", "com/a/ThreeIntegrationTest", "com/a/Four"]
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.classes = self.root / "classes"
+        self.sources = self.root / "sources"
+        self.weights = self.root / "weights.txt"
+        self.weights.write_text("# 표\ncom.a.Two 10\n", encoding="utf-8")
+        touch_classes(self.classes, *self.CLASSES)
+        for name in self.TESTS:
+            target = self.sources / (name + ".java")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("class X {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
+
+
+
+class PlanIncludesTest(PlanFixture):
+    def plan(self, shard, count):
+        return shards.plan_includes(self.classes, self.sources, self.weights, shard, count)
+
+    def test_each_shard_gets_its_assigned_classes_and_patterns_and_together_they_cover_every_outer_class(self):
+        first, second = self.plan(1, 2), self.plan(2, 2)
+
+        self.assertEqual(["com.a.Two"], first.assigned)
+        self.assertEqual(["com.a.Four", "com.a.Helper", "com.a.One", "com.a.ThreeIntegrationTest"], second.assigned)
+        self.assertEqual(["com/a/Two.class", "com/a/Two$*.class"], first.patterns)
+        self.assertEqual(shards.gradle_patterns(second.assigned), second.patterns)
+        self.assertEqual(5, first.total)
+        self.assertEqual(5, sum(first.sizes))
+        self.assertEqual([len(first.assigned), len(second.assigned)], first.sizes)
+
+    def test_shard_number_outside_the_range_is_rejected(self):
+        for shard in (0, 3, -1):
+            with self.subTest(shard=shard):
+                with self.assertRaises(shards.PlanError) as caught:
+                    self.plan(shard, 2)
+                self.assertIn("1~2", str(caught.exception))
+
+    def test_missing_or_empty_class_folder_is_rejected(self):
+        self.classes = self.root / "nothing"
+        with self.assertRaises(shards.PlanError) as caught:
+            self.plan(1, 2)
+        self.assertIn("클래스 폴더", str(caught.exception))
+
+    def test_a_source_test_class_missing_from_the_class_folder_is_rejected_and_listed(self):
+        (self.classes / "com/a/Four.class").unlink()
+
+        with self.assertRaises(shards.PlanError) as caught:
+            self.plan(1, 2)
+
+        self.assertIn("com.a.Four", str(caught.exception))
+
+    def test_many_missing_classes_show_the_first_twenty_and_the_total_count(self):
+        for number in range(25):
+            target = self.sources / ("com/z/Missing%02dTest.java" % number)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("class X {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
+
+        with self.assertRaises(shards.PlanError) as caught:
+            self.plan(1, 2)
+
+        message = str(caught.exception)
+        self.assertIn("25", message)
+        self.assertIn("com.z.Missing19Test", message)
+        self.assertNotIn("com.z.Missing20Test", message)
+
+    def test_an_empty_shard_is_rejected(self):
+        with self.assertRaises(shards.PlanError) as caught:
+            self.plan(9, 9)
+        self.assertIn("비었", str(caught.exception))
+
+    def test_weight_table_entries_without_a_class_are_returned_as_warnings(self):
+        self.weights.write_text("com.a.Two 10\ncom.a.Gone 50\n", encoding="utf-8")
+
+        plan = self.plan(1, 2)
+
+        self.assertEqual(1, len(plan.warnings))
+        self.assertIn("com.a.Gone", plan.warnings[0])
+
+    def test_overlapping_or_missing_patterns_are_rejected(self):
+        broken = [["com.a.One", "com.a.Two"], ["com.a.Two", "com.a.Four", "com.a.ThreeIntegrationTest"]]
+        with mock.patch.object(shards, "assign_shards", return_value=broken):
+            with self.assertRaises(shards.PlanError) as caught:
+                self.plan(1, 2)
+
+        self.assertIn("com.a.Two", str(caught.exception))
+        self.assertIn("com.a.Helper", str(caught.exception))
+
+
 class GitRepo:
     """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
 
@@ -366,6 +557,48 @@ class ChangesCliTest(unittest.TestCase):
 
         self.assertEqual(1, code)
         self.assertIn("GITHUB_OUTPUT", out)
+
+
+class IncludesCliTest(PlanFixture):
+    def run_includes(self, shard, count, weights=None):
+        self.out = self.root / "out"
+        return run_cli("includes", "--shard", str(shard), "--of", str(count),
+                       "--classes-dir", str(self.classes), "--sources-dir", str(self.sources),
+                       "--weights", str(weights or self.weights), "--out-dir", str(self.out))
+
+    def test_includes_command_writes_patterns_and_assigned_classes_and_reports_sizes(self):
+        code, out = self.run_includes(2, 2)
+
+        self.assertEqual(0, code)
+        self.assertEqual(
+            "\n".join(shards.gradle_patterns(["com.a.Four", "com.a.Helper", "com.a.One", "com.a.ThreeIntegrationTest"])) + "\n",
+            (self.out / "includes.txt").read_text(encoding="utf-8"))
+        self.assertEqual("com.a.Four\ncom.a.Helper\ncom.a.One\ncom.a.ThreeIntegrationTest\n",
+                         (self.out / "assigned.txt").read_text(encoding="utf-8"))
+        self.assertIn("1, 4", out)
+
+    def test_includes_command_prints_weight_warnings_but_still_succeeds(self):
+        self.weights.write_text("com.a.Gone 50\n", encoding="utf-8")
+
+        code, out = self.run_includes(1, 2)
+
+        self.assertEqual(0, code)
+        self.assertIn("::warning::", out)
+        self.assertIn("com.a.Gone", out)
+
+    def test_includes_command_exits_one_with_the_reason_and_writes_nothing_when_planning_fails(self):
+        code, out = self.run_includes(3, 2)
+
+        self.assertEqual(1, code)
+        self.assertIn("1~2", out)
+        self.assertFalse((self.out / "includes.txt").exists())
+
+    def test_includes_command_exits_one_when_the_weight_file_is_malformed_or_missing(self):
+        bad = self.root / "bad.txt"
+        bad.write_text("com.a.Foo\n", encoding="utf-8")
+
+        self.assertEqual(1, self.run_includes(1, 2, weights=bad)[0])
+        self.assertEqual(1, self.run_includes(1, 2, weights=self.root / "none.txt")[0])
 
 
 class GateCliTest(unittest.TestCase):
