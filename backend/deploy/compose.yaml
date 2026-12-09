@@ -1,4 +1,4 @@
-# 시연 서버 Compose (NSU-151 뼈대, NSU-152가 backend를 채운다).
+# 시연 서버 Compose (NSU-151 뼈대, NSU-152가 backend를 채웠다).
 # 서버에서는 /opt/nsu-demo/compose.yaml에 두고, 같은 폴더의 .env에 비밀이 아닌 값만 둔다:
 #   NSU_DEMO_DOMAIN=<도메인>
 #   NSU_BACKEND_TAG=sha-<커밋>
@@ -30,6 +30,7 @@ services:
       NSU_DEMO_DOMAIN: ${NSU_DEMO_DOMAIN:?NSU_DEMO_DOMAIN을 .env에 두세요}
     volumes:
       - ./nginx/demo.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/forwarded-headers.conf:/etc/nginx/forwarded-headers.conf:ro
       - ./nginx/access:/etc/nginx/access:ro
       - ./nginx/tls:/etc/nginx/tls:ro
       - ./nginx/client-ca:/etc/nginx/client-ca:ro
@@ -38,16 +39,27 @@ services:
     logging: *logging
 
   backend:
-    # NSU-152: 이미지 태그·포트(관리자 포트는 127.0.0.1에만)·임시 디렉터리·healthcheck를 채운다
+    # 이미지 태그는 .env의 NSU_BACKEND_TAG다. ec2/deploy-backend.sh가 바꾼다(AC1: 태그 sha-<커밋> = 이미지 라벨의 커밋).
     image: ghcr.io/nsucapstoneteam/nsu-capstone-backend:${NSU_BACKEND_TAG:-unset}
     restart: unless-stopped
     env_file:
       - path: ${NSU_ENV_FILE:-/run/nsu-demo/backend.env}
         format: raw
         required: false
+    # environment는 env_file보다 우선한다. 보안상 고정해야 하는 값은 Parameter Store 실수로 바뀌지 않게 여기에 둔다.
+    # 두지 않는 값: SPRING_FLYWAY_URL·SPRING_FLYWAY_USER(S11), JAVA_TOOL_OPTIONS·LOG_*(L4), app.scheduling.enabled(S8),
+    # music.ai-registration.notify-active.enabled 켜는 값(T42). 시험은 test/write-env-compose-test.sh.
     environment:
       # 가상 등록부 값에 한글이 있다. 이미지 기본 로캘이 C·POSIX면 값이 깨져 서버가 시작하지 않는다(배포 요구사항 S5).
       LC_ALL: C.UTF-8
+      # 시연 서버는 API 문서를 열지 않는다(N8). nginx도 /v3/api-docs·/scalar를 막는다.
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      # 앞단 nginx 한 곳만 믿고 X-Forwarded-*를 읽는다(N2). backend는 호스트 밖에 게시하지 않는다.
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
     expose:
       - "8080"
+    ports:
+      # 호스트 안에서만 닿는다(배포 스크립트·운영자의 curl). 호스트 밖에서는 8080이 열리지 않는다.
+      # 관리자 포트(ADMIN_SERVER_PORT)는 두지 않아 닫혀 있다. 열려면 127.0.0.1에만 게시한다.
+      - "127.0.0.1:8080:8080"
     logging: *logging

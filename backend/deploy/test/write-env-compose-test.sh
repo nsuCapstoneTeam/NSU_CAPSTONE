@@ -45,7 +45,7 @@ PY
 
 run_write() {
   LC_ALL=C NSU_ENV_FILE="$TMP/run/nsu-demo/backend.env" NSU_AWS_CLI="$TMP/fake-aws" \
-    "$HERE/ec2/write-env.sh"
+    NSU_REQUIRED_KEYS="${NSU_REQUIRED_KEYS-POSTGRES_HOST REDIS_HOST SPRING_DATA_REDIS_PASSWORD}" "$HERE/ec2/write-env.sh"
 }
 
 echo "== 환경 파일 만들기"
@@ -72,6 +72,10 @@ if run_write >/dev/null 2>&1; then check "줄바꿈 값 거절" 실패 성공; e
 python3 -c 'import json,sys; json.dump([["/nsu-demo/lower","x"]], open(sys.argv[1],"w"))' "$TMP/params.json"
 if run_write >/dev/null 2>&1; then check "변수 이름이 아닌 파라미터 거절" 실패 성공; else check "변수 이름이 아닌 파라미터 거절" 실패 실패; fi
 check "실패해도 이전 파일 그대로" "$before" "$(cat "$ENVF")"
+# 기본 필수 목록: 앞 3개만 있는 응답은 거절하고 빠진 이름을 알려 준다(비밀 값은 없다)
+python3 -c 'import json,sys; json.dump([["/nsu-demo/REDIS_HOST","x"],["/nsu-demo/POSTGRES_HOST","y"],["/nsu-demo/SPRING_DATA_REDIS_PASSWORD","z"]], open(sys.argv[1],"w"))' "$TMP/params.json"
+miss="$(NSU_REQUIRED_KEYS= LC_ALL=C NSU_ENV_FILE="$TMP/x/backend.env" NSU_AWS_CLI="$TMP/fake-aws" "$HERE/ec2/write-env.sh" 2>&1 >/dev/null || true)"
+check "기본 목록: 포트원·JWT·가입 값이 없으면 거절" 1 "$(printf '%s' "$miss" | grep -c -E 'PORTONE_API_SECRET.*JWT_ACCESS_TOKEN_SECRET|JWT_ACCESS_TOKEN_SECRET.*PORTONE_API_SECRET' || true)"
 
 echo "== Compose: backend가 값을 그대로 받음(format: raw)"
 mkdir -p "$TMP/proj"
@@ -105,6 +109,15 @@ check "컨테이너가 받은 값" "$SECRET" "$(NSU_ENV_FILE="$ENVF" dc run --rm
 check "컨테이너의 한글 값" "음악" "$(NSU_ENV_FILE="$ENVF" dc run --rm --no-deps backend printenv MUSIC_REGISTRY_DEMO_CLASSIFICATION 2>/dev/null | tr -d '\r')"
 check "backend 문자 로캘 UTF-8(S5)" "C.UTF-8" "$(NSU_ENV_FILE="$ENVF" dc run --rm --no-deps backend printenv LC_ALL 2>/dev/null | tr -d '\r')"
 check "nginx에는 비밀값 없음" 0 "$(NSU_ENV_FILE="$ENVF" dc config --format json | python3 -c 'import json,sys; print(int("SPRING_DATA_REDIS_PASSWORD" in json.load(sys.stdin)["services"]["nginx"].get("environment",{})))')"
+
+echo "== Compose: backend 고정 값과 게시 범위(NSU-152)"
+cfg="$(NSU_ENV_FILE="$ENVF" dc config --format json)"
+jq_py() { printf '%s' "$cfg" | python3 -I -c "import json,sys; c=json.load(sys.stdin)['services']; $1"; }
+check "API 문서 끔(N8)" false "$(jq_py "print(c['backend']['environment']['SPRINGDOC_API_DOCS_ENABLED'])")"
+check "프록시 신뢰 framework(N2)" framework "$(jq_py "print(c['backend']['environment']['SERVER_FORWARD_HEADERS_STRATEGY'])")"
+check "backend 8080은 127.0.0.1에만 게시" "127.0.0.1:8080" "$(jq_py "p=c['backend']['ports']; print(','.join(sorted(x['host_ip']+':'+str(x['published']) for x in p)))")"
+check "금지 값을 compose에 두지 않음(S8·S11·L4·T42)" 0 "$(printf '%s' "$cfg" | grep -c -i -E 'SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|LOG_(LEVEL|FILE)|scheduling|notify-active|NOTIFY_ACTIVE' || true)"
+check "nginx가 전달 헤더 파일을 받음" 1 "$(jq_py "print(int(any(v['target']=='/etc/nginx/forwarded-headers.conf' for v in c['nginx']['volumes'])))")"
 
 echo "== 환경 파일이 없어도 nginx만 다시 만듦(초기화 4단계)"
 export NSU_ENV_FILE="$TMP/없는/backend.env"

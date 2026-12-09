@@ -15,13 +15,19 @@
 #   NSU_ENV_FILE        만들 파일 (기본 /run/nsu-demo/backend.env)
 #   NSU_PARAM_PATH      읽을 경로 (기본 /nsu-demo)
 #   NSU_AWS_CLI         aws 명령 (기본 aws)
-#   NSU_REQUIRED_KEYS   없으면 실패할 이름들 (기본 "POSTGRES_HOST REDIS_HOST SPRING_DATA_REDIS_PASSWORD")
+#   NSU_REQUIRED_KEYS   없으면 실패할 이름들 (기본: backend가 기본값 없이 요구하거나 비어 있으면 시작·로그인이 안 되는 값.
+#                       아래 DEFAULT_REQUIRED 목록. 시험은 짧은 목록을 넘긴다)
 set -euo pipefail
 
 ENV_FILE="${NSU_ENV_FILE:-/run/nsu-demo/backend.env}"
 PARAM_PATH="${NSU_PARAM_PATH:-/nsu-demo}"
 read -r -a AWS_CLI <<< "${NSU_AWS_CLI:-aws}"
-REQUIRED="${NSU_REQUIRED_KEYS:-POSTGRES_HOST REDIS_HOST SPRING_DATA_REDIS_PASSWORD}"
+# 기본값 없는 ${...} 자리(application.properties·config/*.properties)와 인증 토큰 비밀. 이름만 있고 값은 Parameter Store에 있다.
+DEFAULT_REQUIRED="POSTGRES_HOST POSTGRES_USER SPRING_DATASOURCE_PASSWORD REDIS_HOST SPRING_DATA_REDIS_PASSWORD
+  JWT_ACCESS_TOKEN_SECRET IDENTITY_NAME_ENCRYPTION_KEY IDENTITY_VERIFICATION_PROVIDER
+  PORTONE_API_SECRET PORTONE_STORE_ID PORTONE_CHANNEL_KEY PORTONE_TEST_CHANNEL_PG_PROVIDER PORTONE_TEST_CHANNEL_PG_MERCHANT_ID
+  SIGNUP_REQUIRED_TERMS SIGNUP_VERIFICATION_HMAC_SECRET RECOMMENDATION_AI_BASE_URL"
+REQUIRED="${NSU_REQUIRED_KEYS:-$DEFAULT_REQUIRED}"
 
 dir="$(dirname "$ENV_FILE")"
 (umask 077 && mkdir -p "$dir")

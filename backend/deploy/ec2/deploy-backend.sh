@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# backend 배포·롤백 (NSU-152). ADR 02 "health와 재시작 기준", ADR-006 §19(SHA 롤백), 배포 요구사항 N8.
+# 이미지 태그 sha-<커밋>을 받아 backend만 다시 만들고, 뜬 뒤 확인 결과를 한 줄로 남긴다.
+#
+#   /opt/nsu-demo/bin/deploy-backend.sh sha-a812bc3      # 배포
+#   /opt/nsu-demo/bin/deploy-backend.sh <직전 태그>       # 롤백(같은 명령, 태그만 다르다)
+#   /opt/nsu-demo/bin/deploy-backend.sh                  # 같은 태그로 다시 만들기(환경 값이 바뀐 뒤)
+#
+# - 순서: 태그 형식 → 환경 파일 → pull → 이미지 라벨의 커밋 대조 → .env의 NSU_BACKEND_TAG 교체 → 다시 만들기
+#         → /actuator/health 200 → /v3/api-docs 404(N8) → 로그인 없는 API 401.
+# - pull·라벨 대조가 실패하면 .env도 컨테이너도 건드리지 않는다.
+# - health가 안 돼도 자동으로 되돌리지 않는다(ADR 02: DB·Redis 문제를 이미지 문제로 오인하지 않는다).
+#   먼저 Redis·RDS를 확인하고, 둘 다 정상일 때만 출력된 직전 태그로 이 스크립트를 다시 부른다.
+# - 확인 기록은 화면과 $NSU_DEPLOY_DIR/deploy.log에 남긴다. 비밀 값은 다루지 않는다.
+#
+# 환경 변수
+#   NSU_DEPLOY_DIR      compose.yaml과 .env가 있는 폴더 (기본 /opt/nsu-demo)
+#   NSU_ENV_FILE        backend 환경 파일 (기본 /run/nsu-demo/backend.env, compose와 같은 이름)
+#   NSU_DOCKER, NSU_CURL  docker·curl 명령 (시험에서 바꾼다)
+#   NSU_HEALTH_WAIT     health를 기다릴 초 (기본 120)
+#   NSU_HEALTH_INTERVAL 확인 간격 초 (기본 3)
+set -euo pipefail
+
+DIR="${NSU_DEPLOY_DIR:-/opt/nsu-demo}"
+ENV_FILE="${NSU_ENV_FILE:-/run/nsu-demo/backend.env}"
+read -r -a DOCKER <<< "${NSU_DOCKER:-docker}"
+read -r -a CURL <<< "${NSU_CURL:-curl}"
+WAIT="${NSU_HEALTH_WAIT:-120}"
+INTERVAL="${NSU_HEALTH_INTERVAL:-3}"
+IMAGE="ghcr.io/nsucapstoneteam/nsu-capstone-backend"
+BASE="http://127.0.0.1:8080"
+# 로그인 없이 부르면 401(JSON)이어야 하는 경로. 앞단 없이 backend가 직접 응답한다.
+API_PATH="/api/v1/me/music"
+DOTENV="$DIR/.env"
+
+die() { echo "실패: $*" >&2; exit 1; }
+env_get() { [[ -f "$DOTENV" ]] && grep -m1 -E "^$1=" "$DOTENV" | cut -d= -f2- || true; }
+code() { "${CURL[@]}" -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" 2>/dev/null || echo 000; }
+
+current="$(env_get NSU_BACKEND_TAG)"
+tag="${1:-$current}"
+[[ -n "$tag" ]] || die "태그가 없습니다. 인수로 sha-<커밋>을 주세요."
+[[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || die "태그 형식이 sha-<커밋 16진수 7~40자>가 아닙니다: $tag (latest는 쓰지 않습니다)"
+[[ -f "$ENV_FILE" ]] || die "환경 파일이 없습니다: $ENV_FILE. 먼저 sudo /opt/nsu-demo/bin/write-env.sh를 실행하세요."
+[[ -f "$DIR/compose.yaml" ]] || die "compose.yaml이 없습니다: $DIR"
+
+echo "이미지를 받습니다: $IMAGE:$tag"
+"${DOCKER[@]}" pull "$IMAGE:$tag" >/dev/null || die "이미지를 받지 못했습니다(태그 오타이거나 아직 push 전이거나 패키지가 비공개). 아무것도 바꾸지 않았습니다."
+
+# 태그 sha-<커밋>이 이미지에 찍힌 커밋과 같은지 본다(AC1).
+revision="$("${DOCKER[@]}" image inspect "$IMAGE:$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
+[[ "$revision" =~ ^[0-9a-f]{40}$ && "$revision" == "${tag#sha-}"* ]] \
+  || die "이미지 라벨의 커밋($revision)이 태그($tag)와 맞지 않습니다. 아무것도 바꾸지 않았습니다."
+
+# .env는 NSU_BACKEND_TAG 줄만 바꾸고 나머지(NSU_DEMO_DOMAIN 등)는 그대로 둔다. 새 파일로 쓴 뒤 이름을 바꾼다.
+tmp="$(mktemp "$DIR/.env.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+{ [[ -f "$DOTENV" ]] && grep -v -E '^(NSU_BACKEND_TAG|NSU_BACKEND_PREVIOUS_TAG)=' "$DOTENV" || true; } > "$tmp"
+echo "NSU_BACKEND_TAG=$tag" >> "$tmp"
+previous="$current"
+[[ "$current" == "$tag" ]] && previous="$(env_get NSU_BACKEND_PREVIOUS_TAG)"
+[[ -n "$previous" ]] && echo "NSU_BACKEND_PREVIOUS_TAG=$previous" >> "$tmp"
+chmod --reference="$DOTENV" "$tmp" 2>/dev/null || chmod 644 "$tmp"
+mv -f "$tmp" "$DOTENV"
+trap - EXIT
+
+echo "backend를 다시 만듭니다: $tag"
+(cd "$DIR" && "${DOCKER[@]}" compose -f compose.yaml up -d --no-deps --force-recreate backend)
+
+health=000
+deadline=$((SECONDS + WAIT))
+while :; do
+  health="$(code "$BASE/actuator/health")"
+  [[ "$health" == 200 || $SECONDS -ge $deadline ]] && break
+  sleep "$INTERVAL"
+done
+if [[ "$health" != 200 ]]; then
+  {
+    echo "실패: ${WAIT}초 안에 /actuator/health가 200이 되지 않았습니다(마지막 $health). 자동으로 되돌리지 않았습니다."
+    echo "  1) Redis(ElastiCache)와 RDS가 정상인지 먼저 봅니다(runbook ⑨). health는 DB·Redis를 포함해 그쪽 문제도 실패로 보입니다."
+    echo "  2) 둘 다 정상이고 이번 이미지가 원인으로 보일 때만 되돌립니다: $0 ${previous:-<직전 태그>}"
+    echo "  로그: docker compose -f $DIR/compose.yaml logs --tail 100 backend"
+  } >&2
+  exit 1
+fi
+
+docs="$(code "$BASE/v3/api-docs")"
+[[ "$docs" == 404 ]] || die "/v3/api-docs가 404가 아닙니다($docs). SPRINGDOC_API_DOCS_ENABLED가 꺼져 있는지 확인하세요(N8)."
+api="$(code "$BASE$API_PATH")"
+[[ "$api" == 401 ]] || die "로그인 없는 $API_PATH 요청이 401이 아닙니다($api)."
+
+line="$(date -u +%FT%TZ) tag=$tag revision=$revision previous=${previous:-없음} health=$health api-docs=$docs api=$api"
+echo "$line" | tee -a "$DIR/deploy.log"
+echo "확인 완료. 밖에서의 확인(nginx 경유·8080 차단)은 runbook ⑨를 따릅니다."
