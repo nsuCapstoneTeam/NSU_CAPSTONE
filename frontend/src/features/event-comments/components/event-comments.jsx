@@ -35,6 +35,15 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
         role="alert"
       >
         <p>{notice.text}</p>
+        {notice.action === 'refresh' && (
+          <button
+            type="button"
+            className="text-button ec-link"
+            onClick={comments.reload}
+          >
+            목록 새로 불러오기
+          </button>
+        )}
         {notice.action === 'login' && (
           <button
             type="button"
@@ -96,7 +105,7 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
             label="댓글 쓰기"
             placeholder="행사에 궁금한 점이나 하고 싶은 말을 적어 주세요."
             busy={busy === 'create'}
-            locked={Boolean(busy) && busy !== 'create'}
+            locked={(Boolean(busy) && busy !== 'create') || comments.listLoading}
             disabled={!canWrite}
             onSubmit={create}
           />
