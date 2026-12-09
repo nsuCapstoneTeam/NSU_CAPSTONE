@@ -9,6 +9,8 @@ import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -26,6 +28,31 @@ class ProfileImageStartupTest {
             .withBean(ProfileImageTable.class, () -> mock(ProfileImageTable.class))
             .withBean(Clock.class, Clock::systemUTC)
             .withBean(DataSource.class, ProfileImageStartupTest::serverDataSource);
+
+    private String previousAccessKey;
+    private String previousSecretKey;
+
+    /** 이 클래스만 따로 돌려도 앱의 S3 클라이언트가 LocalStack 자격 증명을 찾게 하고, 끝나면 되돌린다. */
+    @BeforeEach
+    void useFakeCredentials() {
+        previousAccessKey = System.getProperty("aws.accessKeyId");
+        previousSecretKey = System.getProperty("aws.secretAccessKey");
+        ProfileImageStorageIntegrationTestBase.useFakeCredentials();
+    }
+
+    @AfterEach
+    void restoreCredentials() {
+        restore("aws.accessKeyId", previousAccessKey);
+        restore("aws.secretAccessKey", previousSecretKey);
+    }
+
+    private static void restore(String key, String value) {
+        if (value == null) {
+            System.clearProperty(key);
+        } else {
+            System.setProperty(key, value);
+        }
+    }
 
     /** 4 × (api-call-timeout 15초 + connection-timeout 1초 + 6초) = 88초 */
     @Test

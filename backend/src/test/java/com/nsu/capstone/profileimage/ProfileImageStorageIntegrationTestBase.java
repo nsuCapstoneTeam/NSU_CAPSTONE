@@ -58,7 +58,7 @@ public abstract class ProfileImageStorageIntegrationTestBase extends ProfileImag
         useFakeCredentials();
     }
 
-    private static void useFakeCredentials() {
+    static void useFakeCredentials() {
         System.setProperty("aws.accessKeyId", LOCALSTACK.getAccessKey());
         System.setProperty("aws.secretAccessKey", LOCALSTACK.getSecretKey());
     }
