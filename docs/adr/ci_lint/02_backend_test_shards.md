@@ -1,0 +1,418 @@
+# ADR: backend 전체 테스트를 4개 묶음으로 나눠 동시에 돌리고, 프론트만 바꾼 PR은 건너뛴다
+
+- 상태: **Proposed** (PR 리뷰에서 확정)
+- 결정일: **2026-12-09** (NSU-231 설계 세션)
+- 위험도: MEDIUM (CI 구조 변경. 운영 코드, API, DB 변경 없음)
+- 관련: NSU-231(GitHub #396), [01 backend full test in CI](01_backend_full_test_in_ci.md)(이 ADR이 01의 1절 job 구성과 5절 단언 일부를 바꾼다), [00 backend lint in CI](00_backend_lint_in_ci.md), NSU-232(테스트 컨테이너 한 번만 띄우기와 DB 메모리 디스크, 후속), NSU-135(ruleset 교체, 별도 결정)
+
+---
+
+## Decision
+
+PR의 `backend-test`(28~32분)를 세 종류의 job으로 나눈다. 머지 필수 검사 이름 `backend-test`는 그대로이고, 테스트는 하나도 빼지 않는다. 예상 시간은 8~10분이다(계산값이며 첫 CI 실행으로 확인한다). 근거는 Context의 '묶음 계산'과 '준비 시간'이다.
+
+| job | 하는 일 | 도는 때 |
+|---|---|---|
+| `changes` | 이 PR이 `frontend/`만 바꿨는지 판정해 `backend` 값(`true` 또는 `false`)을 낸다 | 항상 |
+| `backend-test-shard` | 테스트 클래스를 4묶음으로 나눠 묶음마다 서버 한 대에서 동시에 돌린다 | `backend`가 `true`일 때 |
+| `backend-test` | 위 두 job의 결과를 모아 한 번 보고한다. 머지 필수 검사 이름이다 | 항상(`if: always()`) |
+
+결정은 여섯 가지다.
+
+1. `pull_request`에서 바뀐 경로가 모두 `frontend/` 아래이면 묶음을 건너뛰고 `backend-test`는 성공으로 보고한다. 그 밖은 모두 전체를 돈다. 판정이 불확실해도, `main` push여도, 문서만 바꿨어도 전체를 돈다.
+2. 묶음은 컴파일된 테스트 클래스를 가중치(실측 초)로 균형 맞춰 나눈다. 새 테스트 클래스는 자동으로 어느 한 묶음에 들어간다.
+3. 빠진 테스트가 없음을 세 겹으로 확인한다. 나누는 방식이 구성상 보장하고, 묶음마다 CI가 클래스 건수(중첩 테스트 클래스 포함)를 확인하고, 워크플로 테스트가 matrix 모양을 지킨다.
+4. `backend-test`는 정해진 두 경우에만 성공이다. 묶음이 하나라도 실패하거나 취소되면 실패다.
+5. `main` push는 항상 전체를 돈다.
+6. `backend-lint`, `backend-log-safety`, `frontend-lint`, `concurrency`, 권한은 바꾸지 않는다.
+
+NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
+
+| 완료 조건 | 이 문서 |
+|---|---|
+| 프론트만 바꾼 PR은 테스트를 돌리지 않고 `backend-test`가 통과한다 | 2절, 5절 표의 둘째 줄 |
+| 그 밖의 PR은 전체를 돌고, CI가 건수로 누락이 없음을 확인한다 | 3절, 4절. 여기서 건수는 클래스 건수다. 테스트 건수는 보고만 한다(4절) |
+| 묶음이 하나라도 실패하거나 취소되면 `backend-test`가 실패한다 | 5절 |
+| 첫 실행 시간을 재서 PR 본문에 적는다 | 마지막 절 '첫 CI 실행 기록' |
+
+### 1. job 구성
+
+```yaml
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: backend 테스트가 필요한 변경인지 판정
+        id: detect
+        run: >-
+          python3 backend/scripts/ci_test_shards.py changes
+          --event '${{ github.event_name }}'
+          --head-sha '${{ github.event.pull_request.head.sha }}'
+
+  backend-test-shard:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: 테스트 클래스 컴파일
+        working-directory: backend
+        run: ./gradlew testClasses
+      - name: 이 묶음의 테스트 클래스 정하기
+        run: python3 backend/scripts/ci_test_shards.py includes --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}
+      - name: 백엔드 테스트 묶음 ${{ matrix.shard }}
+        working-directory: backend
+        run: ./gradlew test -I scripts/ci_test_shard.init.gradle -PshardIncludes=build/ci-shard/includes.txt
+      - name: 묶음 검증과 요약
+        if: always()
+        run: python3 backend/scripts/ci_test_shards.py verify --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}
+      - name: 테스트 결과 보관
+        if: always()
+        # 보관 실패가 테스트 판정을 바꾸지 않게 한다(ADR ci_lint/01 1절).
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-results-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            backend/build/test-results/test
+            backend/build/reports/tests/test
+            backend/build/ci-shard
+          retention-days: 7
+
+  backend-test:
+    needs: [changes, backend-test-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: 필수 검사 판정
+        run: >-
+          python3 backend/scripts/ci_test_shards.py gate
+          --changes '${{ needs.changes.result }}'
+          --backend '${{ needs.changes.outputs.backend }}'
+          --shards '${{ needs.backend-test-shard.result }}'
+```
+
+| 항목 | 값 | 이유 |
+|---|---|---|
+| check 이름 | 집계 job의 id가 `backend-test`이고 `name:` 키가 없다 | 01과 같다. ruleset이 이 이름을 건다. 이름이 바뀌면 보고되지 않는 필수 검사가 생긴다 |
+| 묶음 job 이름 | `backend-test-shard` (화면에는 `backend-test-shard (1)`부터 `(4)`) | 필수 검사 이름과 겹치지 않는다 |
+| `fail-fast` | `false` | 묶음 하나가 실패해도 나머지가 끝까지 돌아 실패한 테스트를 한 번에 본다. 취소된 묶음은 결과 파일이 없다 |
+| 시간 제한 | `changes` 5분, 묶음 25분, `backend-test` 5분 | 묶음은 예상(8~10분)의 2배 이상이다. `backend-test`는 소스 받기가 멈춰도 5분 뒤 끝난다 |
+| `concurrency`, 권한 | 01 그대로(PR 번호 단위로 이전 실행 취소, `permissions: contents: read`) | 바꾸지 않는다. PR 파일 목록 API를 쓰지 않으므로 권한을 늘리지 않는다 |
+| 결과 보관 | 묶음마다 `backend-test-results-shard-<번호>-<시도>`, 7일. `continue-on-error: true`는 업로드 step에만 | 같은 이름으로 올리면 step이 실패하므로 묶음과 재실행마다 이름을 나눈다. 테스트가 성공했는데 보관 오류로 필수 검사가 실패하지 않게 한다 |
+| 묶음 job의 `defaults` | 두지 않는다. Gradle 명령만 `working-directory: backend`다 | 파이썬 스크립트는 저장소 루트에서 부르고, 기본 경로는 스크립트 위치에서 구한다 |
+
+### 2. 프론트만 바꾼 PR을 알아내는 방법 (`changes`)
+
+`changes`는 `backend=false`를 내는 조건을 하나로 좁히고, 그 밖은 모두 `true`(전체 실행)로 둔다. 판정이 틀렸을 때 잃는 것이 CI 시간뿐이어야 하기 때문이다.
+
+`backend=false`는 아래 세 조건을 모두 만족할 때만 나온다.
+
+1. 이벤트가 `pull_request`다.
+2. 체크아웃한 커밋(`HEAD`)의 부모가 정확히 둘이고(`git rev-list --parents -n 1 HEAD`), 두 번째 부모가 `--head-sha`(`github.event.pull_request.head.sha`)와 같다. 이 값이 맞아야 `HEAD`가 방금 push한 PR head와 base를 합친 커밋이라고 볼 수 있다.
+3. `git diff --no-renames --name-only -z HEAD^1 HEAD`가 돌려준 경로가 하나 이상이고, 모두 `frontend/`로 시작한다.
+
+- `HEAD^1`은 base다. 그래서 PR이 base 대비 바꾼 파일만 나온다. base에서 움직인 `main`의 다른 변경은 섞이지 않는다.
+- `--no-renames`는 `backend/`에서 `frontend/`로 옮긴 파일의 옛 경로가 빠지지 않게 한다. `-z`는 한글 경로가 따옴표로 감싸져 `frontend/`로 시작하지 않는 문자열로 읽히는 일을 막는다.
+- 그 밖은 모두 `true`다: `push`(`main`), `pull_request`가 아닌 이벤트, 부모 수나 sha가 기대와 다름, git 명령 오류, 바뀐 파일 없음. 판정 중 예외가 나도 `true`를 내고 이유를 요약에 쓴다. 스크립트 문법 오류나 파이썬 실행 불가는 job 실패로 드러나 `backend-test`가 실패한다.
+- 요약(`$GITHUB_STEP_SUMMARY`)에 `backend` 값과 이유(바뀐 파일 수, 첫 `frontend/` 밖 경로 또는 `true`로 둔 사유)를 쓴다.
+- 문서만 바꾼 PR은 건너뛰지 않는다. `backend/build.gradle`의 `test` 입력에 `docs/runbook/**`, `.env.example`, `.github/workflows/ci.yml`이 있고 테스트가 `docs/adr`의 파일도 읽는다(01).
+- 외부 action과 `gh api`를 쓰지 않는다. `git`과 파이썬 표준 라이브러리뿐이다.
+
+이 건너뛰기는 'backend 테스트가 `frontend/`의 파일을 읽지 않는다'는 전제 위에 있다. 2026-12-09에 `backend/src/main`, `backend/src/test`, `backend/build.gradle`을 검색해 `frontend/` 경로를 읽는 곳이 없음을 확인했다. 이 전제는 테스트 하나로 지킨다(7절 3번).
+
+### 3. 묶음을 나누는 방법
+
+묶음은 최상위 테스트 클래스 단위로 나눈다. 중첩 클래스(`Outer$Inner`, `@Nested`)는 바깥 클래스를 따라간다. 클래스 안의 테스트를 쪼개지 않으므로 클래스 안에서 일부만 빠질 수 없다.
+
+1. **나눌 대상**: `./gradlew testClasses` 뒤 `backend/build/classes/java/test`의 `.class` 파일이다. `build.gradle`이 `test` 작업의 클래스 폴더를 바꾸지 않으므로 Gradle이 실행 후보로 보는 집합과 같다. `module-info`와 `package-info`는 뺀다. 이 폴더에서 `$`가 없는 최상위 클래스의 집합을 U라 부른다(2026-12-09 현재 563개: 테스트가 있는 492개와 보조 클래스 71개). 테스트가 없는 보조 클래스도 함께 나눈다. 상속으로 테스트를 가져오는 클래스를 소스 검색이 놓쳐도 빠지지 않게 하려는 것이다.
+2. **무게**: 가중치 파일 `backend/scripts/ci_test_weights.txt`에 있으면 그 초를 쓴다. 없으면 이름 기본값이다(`…IntegrationTest`로 끝나면 2.2초, 아니면 0.5초). 파일에는 반올림 전 10초 이상 걸린 클래스 22개(합계 1,020초)를 `<클래스 전체 이름> <초>`로 둔다. 초는 정수로 반올림해 쓴다.
+3. **배정**: 무거운 클래스부터 가장 가벼운 묶음에 넣는다(탐욕법). 무게가 같으면 클래스 전체 이름의 문자 코드 순으로 먼저 넣고, 가장 가벼운 묶음이 둘 이상이면 번호가 작은 묶음에 넣는다. 무게는 0.1초 단위 정수로 계산한다(2.2초는 22, 표의 초는 10배). 소수로 계산하면 같은 합의 동률이 계산 순서에 따라 달라질 수 있다. 입력이 같으면 결과가 같으므로 묶음마다 따로 계산해도 같은 표가 나온다.
+4. **`includes` 명령**: 먼저 소스에서 독립적으로 찾은 '테스트가 있는 클래스'(4절 (b)의 규칙)가 모두 컴파일 결과 목록 U에 있는지 확인한다(없으면 실패하고 빠진 클래스를 보여 준다). 이 확인이 없으면 클래스를 모으는 코드가 한 클래스를 놓쳤을 때 그 클래스는 어느 묶음에도 배정되지 않고, 4절 (b)는 배정한 클래스만 보므로 아무 확인에도 걸리지 않는다. 그다음 N개 묶음 전체를 계산해 'U의 모든 클래스와 모든 `.class` 파일(중첩 클래스 포함)이 정확히 한 묶음의 패턴에 걸린다'를 확인하고(아니면 실패. 패턴은 Ant식으로 읽는다: `*`는 `/`를 뺀 모든 문자), 이 묶음의 Gradle include 패턴(`<경로>/Foo.class`와 `<경로>/Foo$*.class`)을 `backend/build/ci-shard/includes.txt`에, 배정한 클래스 이름을 `backend/build/ci-shard/assigned.txt`에 쓴다.
+5. **init script**: `backend/scripts/ci_test_shard.init.gradle`이 `-PshardIncludes`로 받은 파일의 각 줄을 `Test.include`에 넣는다. 경로는 `project.file()`로 읽어 `backend` 폴더 기준이다. `-PshardIncludes`가 없거나, 파일이 없거나, 비어 있으면 빌드를 실패시킨다(`-I`만 주면 전체가 돌아 묶음마다 중복이 생긴다). `build.gradle`은 고치지 않는다.
+
+묶음 수 N은 matrix 목록 하나에만 있다. 묶음 명령의 `--of`는 `strategy.job-total`에서 받아 matrix 길이와 항상 같다.
+
+### 4. 빠진 테스트가 없음을 확인하는 세 겹
+
+| 층 | 막는 것 | 확인하는 곳 |
+|---|---|---|
+| ① 구성 | 어느 묶음에도 없거나 두 묶음에 있는 클래스와 `.class` 파일(중첩 포함), 소스에 테스트가 있는데 컴파일 목록 U에 없는 클래스 | 파이썬 단위 시험(합집합이 전체와 같고, 서로 겹치지 않고, 같은 입력이면 같은 결과). 실제 클래스 폴더로는 `includes`가 매 실행마다 같은 검사를 한다 |
+| ② 묶음 검증 | `-I`나 `-P`가 빠져 전체가 도는 것, 배정했는데 실행되지 않은 클래스와 중첩 테스트 클래스 | `verify`(아래) |
+| ③ 워크플로 테스트 | matrix 번호가 빠지거나 `--of`가 matrix 길이와 다른 것, 묶음 명령에 `--tests`나 `-x`가 붙는 것 | `CiWorkflowTest`(7절) |
+
+`verify`는 묶음마다 아래 넷을 확인하고 하나라도 어기면 실패한다.
+
+- (a) 실행한 클래스는 모두 이 묶음에 배정한 클래스다. `-I`가 빠져 전체가 돌면 여기서 실패한다.
+- (b) 소스에 테스트가 있는 클래스 중 이 묶음에 배정한 것은 모두 실행됐다. '소스에 테스트가 있는 클래스'는 `backend/src/test/java`의 추상이 아닌 `.java` 파일 중 줄 머리에 `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`가 있는 것이다.
+- (c) 실행한 클래스가 0개이면 실패한다.
+- (d) 이 묶음에 배정한 바깥 클래스에 딸린 중첩 클래스 중, 컴파일된 클래스 파일에 JUnit 테스트 주석 이름(`Lorg/junit/jupiter/api/Test;`, `Lorg/junit/jupiter/params/ParameterizedTest;`, `Lorg/junit/jupiter/api/RepeatedTest;`, `Lorg/junit/jupiter/api/TestFactory;`, `Lorg/junit/jupiter/api/TestTemplate;`)이 든 것은 모두 결과 XML에 `$`가 든 전체 이름 그대로 있다. (b)는 바깥 클래스 단위라서 형제 중첩 클래스 하나가 빠져도 바깥 클래스의 다른 결과가 가려 주기 때문에 따로 둔다.
+
+(b)의 기준은 실제 데이터와 맞는다. 커밋 5ec95600의 소스에서 이 규칙으로 찾은 파일 492개가 결과 XML의 최상위 클래스 492개와 이름까지 같았다(추상 클래스에 `@Test`가 있는 파일 0개). 현재 트리(2015a668)에서도 492개가 같다.
+
+(d)의 기준도 실제 데이터와 맞는다. 현재 트리의 컴파일 결과에서 이 규칙으로 찾은 중첩 클래스 3개(`AudioUrlApiIntegrationTest$WhenPlaybackIsOff`, `ConnectionWaitRollbackIntegrationTest$ConnectionWaitOnly`, `ConnectionWaitRollbackIntegrationTest$Both`)가 결과 XML의 중첩 클래스 3개와 이름까지 같았다. `ConnectionWaitRollbackIntegrationTest`는 바깥 클래스에 직접 테스트가 없고 중첩 클래스 둘에만 있어, 바깥 클래스 단위의 (b)만으로는 둘 중 하나가 빠져도 알 수 없다. 한계: (d)는 클래스 파일에 직접 든 테스트 주석만 본다. 상속으로 가져온 테스트는 보지 못하고, JUnit이 실행하지 않는 구조(`private` 중첩 클래스 등)에 테스트 주석이 있으면 거짓 실패한다. 현재는 둘 다 0건이다.
+
+'건수'는 클래스 건수다. 요약에는 전체 클래스 수 U, 모든 묶음 크기의 합(U와 같아야 한다), 이 묶음에 배정한 클래스 수 A, 그중 소스에 테스트가 있는 클래스 수 E, 실제로 실행한 클래스 수 X, 배정한 바깥 클래스에 딸린 중첩 테스트 클래스 수와 그중 실행된 수, 테스트 건수를 쓴다. (a)와 (b)가 맞으면 E ⊆ X ⊆ A다. A에는 테스트가 없는 보조 클래스도 있어 A와 X는 다를 수 있다. 테스트 건수는 보고만 한다. JUnit 발견만 돌려 테스트 건수를 미리 세는 방법(dry-run)은 파라미터 테스트 건수가 실제 실행과 달라질 수 있어 거짓 실패 위험이 있으므로 쓰지 않는다.
+
+### 5. `backend-test`가 성공하는 조건
+
+`backend-test`는 `gate` 명령이 판정한다. 성공은 아래 두 경우뿐이고, 그 밖의 모든 조합은 실패다.
+
+| `changes` 결과 | `backend` 값 | `backend-test-shard` 결과 | 판정 | 뜻 |
+|---|---|---|---|---|
+| `success` | `'true'` | `success` | 성공 | 전체를 돌았고 모든 묶음이 통과했다 |
+| `success` | `'false'` | `skipped` | 성공 | 프론트만 바꾼 PR이라 묶음을 건너뛰었다 |
+| 위 두 줄이 아닌 모든 조합 | | | 실패 | 아래 예 |
+
+- 실패하는 예: 묶음이 `failure`나 `cancelled`, `backend`가 `'true'`인데 묶음이 `skipped`, `backend`가 `'false'`인데 묶음이 돌았음, `changes`가 `failure`·`cancelled`·`skipped`, `backend` 값이 비었거나 알 수 없는 값.
+- 건너뛴 것으로 보는 값은 정확히 문자열 `'false'`다. `'true'`가 아니면 건너뛴 것으로 보지 않는다.
+- `if: always()`인 이유: GitHub는 조건으로 건너뛴 job을 Success로 보고하고, 앞 job이 실패해서 건너뛴 job은 머지를 막지 못할 수 있다. 문서는 이런 필수 검사에 `always()`와 `needs`를 함께 쓰라고 한다.
+  - 문서가 일반적으로 권하는 `!cancelled()`는 쓰지 않는다. 취소된 실행에서 이 job이 건너뛰어지면 Success로 보일 수 있고, 취소된 실행이 어떻게 보고되는지는 문서에 없어 확인하지 못했다.
+  - 문서는 소스 받기 같은 작업에 `always()`를 쓰면 취소 때 멈출 수 있다고 경고한다. `timeout-minutes: 5`로 상한을 둔다.
+- `changes`와 `backend-test`의 `run`에 넣는 `${{ }}` 값은 모두 GitHub가 만든 짧은 값(이벤트 이름, 커밋 sha, `success` 같은 결과)과 `changes`가 쓴 `true`·`false`뿐이다. 브랜치 이름이나 PR 제목처럼 작성자가 정하는 글은 넣지 않으므로 명령에 끼어들 수 없다.
+- 판정 코드는 `ci_test_shards.py gate`로 떼어 모든 조합을 단위 시험한다.
+- 지금 ruleset의 필수 검사는 `backend-lint`, `frontend-lint`, `backend-log-safety`이고 `backend-test`는 아직 아니다(2026-12-09 조회, 01 4절, NSU-135). 지정하기 전에는 머지하는 쪽이 `gh pr checks`에서 `backend-test`의 통과를 직접 확인하고, 지정한 뒤에는 ruleset이 확인한다. 어느 쪽이든 읽는 이름은 `backend-test` 하나이고 판정 규칙은 같다.
+
+### 6. 결과 보고와 가중치 갱신
+
+- `verify`가 묶음 요약(`$GITHUB_STEP_SUMMARY`)에 표를 쓴다: 묶음 번호, 전체 클래스 수 U, 묶음 크기의 합, 배정·실행 클래스 수, 테스트 건수(통과·실패·건너뜀), 예측 초, 실측 초, 실측÷예측. 실패한 테스트는 `클래스 > 이름`으로 모아 쓴다.
+- 실측÷예측이 1.3을 넘거나 0.7 밑이면 `::warning::`을 낸다. 가중치 표에 있으나 클래스가 없는 항목(이름 변경, 삭제)은 `includes`가 `::warning::`으로 알린다. 둘 다 가중치가 낡았다는 신호이고, 정확성에는 영향이 없다.
+- 가중치는 `ci_test_shards.py weights --results <결과 XML 폴더>`로 다시 만든다. 입력은 가장 최근 `main` 실행의 묶음 artifact 4개의 결과 XML을 한 폴더에 모은 것이다. 표에 넣지 않은 클래스의 평균(통합 테스트, 그 밖)도 주석으로 함께 출력해 이름 기본값이 낡았는지 보게 한다. 10초 이상인지와 정렬은 반올림 전의 초로 정한다(9.99초는 뺀다). 큰 순서로 쓰고 같으면 이름순이다(33.17초와 32.94초는 둘 다 33으로 쓰이지만 앞의 것이 먼저다).
+- 다시 만드는 때: 경고가 두 번 연속 보이면 작은 PR로 갱신한다. 첫 실행의 묶음 요약에 경고가 있으면 이 이슈(NSU-231)가 그 실행의 결과로 한 번 갱신하고, 없으면 갱신하지 않는다. 그 뒤 정기 갱신을 맡을 사람은 정하지 않았다(결정 필요). 갱신이 늦어져도 테스트가 빠지지는 않는다.
+
+### 7. 테스트로 강제한다
+
+1. **파이썬 단위 시험** `backend/scripts/tests/test_ci_test_shards.py`: `backend-lint`의 `python3 -m unittest discover backend/scripts/tests`가 PR마다 돌린다(필수 검사). 다룰 것은 아래와 같다.
+   - `changes`: 모두 `frontend/` 아래이면 `false`. 한 경로라도 밖이면 `true`. 바뀐 파일 없음, `pull_request`가 아닌 이벤트(`push`, `merge_group`, 빈 값), 부모 수나 sha 불일치, git 오류, `backend/`에서 `frontend/`로 옮긴 파일, 한글 경로, 이름만 비슷한 경로(`frontend-old/…`, `frontend` 파일), 저장소 루트 파일은 각각 정해진 값(`true` 또는 `false`)을 낸다. 시험이 만드는 임시 git 저장소는 사용자·시스템 git 설정(`user.name`, `commit.gpgsign` 등)에 기대지 않는다. GitHub 러너에는 전역 설정이 없고 개발자 로컬에는 있기 때문이다.
+   - `gate`: 모든 조합. 성공은 위 표의 두 줄뿐이다.
+   - 묶음 배정: 합집합이 전체와 같고, 서로 겹치지 않고, 같은 입력이면 같은 결과이고, 중첩 클래스가 바깥 클래스를 따라가고, 새 클래스가 이름 기본값으로 배정되고, 가중치 표의 클래스는 실측 초를 쓴다.
+   - `includes`: 패턴 모양(`Foo.class`와 `Foo$*.class`), 모든 `.class` 파일(중첩 클래스, 이름이 비슷한 클래스 포함)이 정확히 한 묶음의 패턴에 걸림, 불변식이 깨지면 실패, 묶음이 비면 실패, 소스에 테스트가 있는데 컴파일 목록에 없는 클래스(실제 테스트 클래스 하나를 목록에서 뺀 입력)는 실패, 가중치 표에만 있고 클래스가 없는 항목은 경고.
+   - `verify`: (a), (b), (c), (d)를 각각 어기는 입력(형제 중첩 클래스 둘 중 하나의 결과만 있는 입력 포함), 결과 XML에서 클래스 이름 읽기(`testsuite`의 `name`은 `@DisplayName`이라 쓰지 않는다), 요약과 경고.
+   - `weights`: 반올림 전 10초 이상만 표에 넣는다(9.99초는 뺀다). 반올림 전 초의 큰 순서로 쓰고 같으면 이름순이다(33.17초가 32.94초보다 앞이다). 초는 정수로 반올림해 쓴다.
+2. **`CiWorkflowTest`**: 01 5절의 단언을 새 구조에 맞게 바꾼다. 같은 위협을 막는 단언은 지우지 않고 바꾼다.
+   - 허용하는 키: 01은 모든 job의 `needs`, `if`, `strategy`를 막았다. 이름이 정해진 job에만 정확한 값으로 푼다.
+     - `changes`: `outputs`(위 YAML의 값)만 더한다. `needs`, `if`, `strategy`는 없다.
+     - `backend-test-shard`: `needs: changes`, `if: needs.changes.outputs.backend == 'true'`, `strategy`는 `fail-fast: false`와 `matrix.shard`(1부터 N까지 빠짐없는 정수)뿐이다. job 단위 `defaults`는 없다. `working-directory: backend`는 Gradle step에만 둔다. 파이썬 스크립트는 저장소 루트에서 부르기 때문이다.
+     - `backend-test`: `needs`는 정확히 `changes`와 `backend-test-shard`이고 `if`는 `always()`다.
+     - 다른 job은 01 그대로다. 모든 job에서 job 단위 `continue-on-error`(묶음의 실패가 `needs.*.result`에서 성공으로 읽힌다), `name`, `ubuntu-latest`가 아닌 러너를 막고, step의 `env`와 `shell`도 계속 막는다.
+   - 명령: 01의 '`./gradlew test` 그대로'는 묶음 job의 정확한 명령으로 바꾼다. `./gradlew testClasses`, `includes`, `./gradlew test -I scripts/ci_test_shard.init.gradle -PshardIncludes=build/ci-shard/includes.txt`, `verify`(`if: always()`)를 이 순서로 돈다. `--tests`, `-x`, `|| true`를 붙이면 통과하지 못한다. `--of`는 `${{ strategy.job-total }}`다.
+   - `changes`는 `fetch-depth: 2`로 checkout한 뒤 위 YAML의 `changes` 명령을 돌고, `backend-test`는 checkout한 뒤 위 `gate` 명령을 돈다.
+   - 시간 제한: `changes`와 `backend-test`는 5분, 묶음은 25분 이하다(01의 45분 상한은 묶음 상한으로 바꾼다).
+   - 로그 안전(01 5절 7번): 단언은 '어느 job 하나가 `./gradlew test` 전체나 `global.logging` 필터를 정확히 그 명령으로 돌린다'였다. 묶음 job은 명령이 위 형태로 바뀌어 첫째 갈래를 채우지 못한다. 그래서 첫째 갈래를 '`backend-test-shard`가 위 명령, 위 matrix, `verify` step을 가진다'로 바꾸고 둘째 갈래(`backend-log-safety`의 `global.logging` 필터)는 그대로 둔다. 묶음들이 모든 클래스를 한 번씩 돈다는 근거는 3절과 4절이다.
+   - 그대로인 것: 트리거(`pull_request`는 하위 키 없음, `push`는 `branches: [main]`), `concurrency`, 권한과 비밀값, 업로드 step의 `continue-on-error`.
+   - 기존 시험의 입력: job 이름 `backend-test`, `changes`, `backend-test-shard`를 입력으로 쓰는 기존 시험은 새 규칙에 맞게 입력을 고친다. 예를 들어 `판정에_영향이_없는_키와_정리용_step은_통과한다`는 `runs-on`과 `steps`만 있는 `backend-test`를 통과로 보는데, 집계 job이 `needs`와 `if`를 요구하면 이 시험이 의도와 무관하게 실패한다. 입력의 job 이름을 임의 이름으로 바꾸거나 `backend-test` 입력에 `needs`와 `if`를 채우되, 시험이 막으려던 위협은 그대로 시험한다.
+3. **전제를 지키는 테스트**(`global.codestyle`): `backend/src/main/java`, `backend/src/test/java`, `backend/build.gradle`이 `frontend/` 폴더를 가리키는 경로(`../frontend` 등)를 담지 않는다. `backend-lint`가 PR마다 돌린다. 경로 문자열만 본다. 경로를 조립해 읽는 코드는 못 잡으며, 놓친 것은 `main` push 실행이 잡는다.
+
+경계: 이 테스트들은 `ci.yml`과 스크립트의 모양과 판정만 본다. PR의 코드가 `ci.yml`, 스크립트, 테스트를 함께 바꾸는 우회는 PR 리뷰가 본다(01 5절의 경계와 같다). `main` push가 전체를 돌아 마지막으로 잡는다.
+
+### 8. 넘어가는 순서
+
+1. 이 PR이 `main`에 들어가면 열린 PR은 다음 push(merge commit 갱신)부터 새 워크플로를 쓴다. 이미 끝난 실행은 옛 구조의 결과이고 `backend-test` 이름이 같아 머지 판단에 쓸 수 있다.
+2. `gh pr checks` 목록에 `changes`와 `backend-test-shard (1)`부터 `(4)`가 늘어난다. 프론트만 바꾼 PR에서는 건너뛴 묶음이 `skipping`으로 보이고 `backend-test`는 성공이다. 건너뛴 matrix job이 번호별로 펼쳐져 보이는지, 이름 틀 하나로 보이는지는 문서로 확인하지 못했다(첫 실행에서 확인한다). 머지 규칙(`AGENTS.md`)은 `gh pr checks`에 실패했거나 진행 중인 검사가 없는지만 보므로 이름이 늘어나도 그대로 쓴다. 저장소에서 `backend-test`를 이름으로 읽는 코드는 `CiWorkflowTest`뿐이다(2026-12-10 검색). 이름이 그대로라 `backend-test`를 언급한 다른 문서는 고치지 않는다.
+3. ruleset은 바꾸지 않는다. `backend-test`를 필수로 지정하는 일은 01 4절과 NSU-135를 따른다. 필수로 지정할 이름은 그때도 `backend-test` 하나다.
+4. 이 PR은 `.github/`와 `backend/`를 바꾸므로 PR의 CI는 전체 실행(`backend=true`) 경로만 보여 준다. 프론트만 바꾼 PR의 경로(`backend=false`)는 머지 전에 임시 draft PR 하나로 확인한다. base를 이 브랜치로 하고 `frontend/`에 **새 파일 하나**(예: `frontend/ci-probe-nsu231.txt`)만 더한 PR을 열어 `changes`의 요약, 건너뛴 묶음, 성공으로 보고된 `backend-test`를 확인한 뒤 닫고 브랜치를 지운다. 이 PR은 머지하지 않는다. 기존 프론트 파일은 건드리지 않는다. 프론트 코드는 프론트 담당이 고치고, 다른 프론트 PR과 겹치지 않게 하려는 것이다.
+5. 머지 규칙(`AGENTS.md`)의 '`main`을 합쳐 `backend-test`를 다시 통과' 조건과의 관계: 프론트만 바꾼 PR에 `main`을 합쳐 push하면 병합 커밋의 첫 부모(`HEAD^1`)가 최신 `main`이므로 바뀐 경로는 여전히 `frontend/`뿐이다. `changes`가 `backend=false`를 내고 `backend-test`는 건너뛴 채 성공한다. 프론트만 바꾼 변경은 backend 테스트에 영향을 주지 않는다는 전제(2절)가 있으므로, 이 성공을 'PR의 변경이 backend 테스트를 깨지 않는다'는 확인으로 본다. 다만 이 성공은 합쳐 들어온 `main` 자체의 backend 상태를 말해 주지 않는다. 그 `main` 커밋의 push 실행이 아직 돌고 있거나 곧 실패할 수 있고, 그 사이에 건너뛴 PR이 머지되면 `main`의 실패가 드러나기 전에 다음 머지가 나갈 수 있다. 예전 구조에서는 PR의 전체 테스트(약 30분)가 이 틈을 우연히 메웠다. 그래서 `backend-test`가 건너뛴 PR은 머지 직전에 머지 절차가 현재 `main` tip의 push 실행(`CI` 워크플로, `ci.yml`)을 조회한다. 끝나서 성공이면 머지하고, 진행 중이면 끝날 때까지 기다리고, 실패면 머지하지 않는다. 예: `gh run list --workflow ci.yml --branch main --commit <main tip sha> --json status,conclusion,url`(tip은 `git ls-remote origin refs/heads/main`으로 구한다). 이것은 `AGENTS.md`의 '머지 뒤 `main` CI가 실패하면 다음 머지를 멈춘다'를 이 경우에 한해 머지 앞으로 당긴 것이다. 기다리는 시간은 `main` 실행이 도는 동안(8~10분)뿐이다. 이 조건은 CI가 강제하지 못하므로 지휘 세션이 `AGENTS.md`(저장소에 올리지 않는 로컬 지시 파일)의 머지 규칙에 한 줄로 더한다. 이 PR은 `AGENTS.md`를 바꾸지 않는다.
+6. PR 본문 '검증 상세'의 `backend-test` 건수는 묶음 요약 4개(각 묶음의 클래스·테스트 건수)의 합으로 쓴다. 건너뛴 PR은 '건너뜀'과 `changes` 요약을 쓴다. 걸린 시간은 push부터 `backend-test`가 끝날 때까지다.
+
+---
+
+## Context
+
+- 2026-12-09 `main` 실행 48259972129(커밋 5ec95600): 테스트 5,025건, 최상위 클래스 492개(결과 파일 494개), 클래스 시간의 합 27분 35초, Gradle 테스트 step 28분 22초. 같은 날 `main` push 실행 7건은 24분 50초~33분 18초 걸렸다. 통합 테스트(`…IntegrationTest`) 254클래스가 23.7분(86%)이다. NSU-231 이슈 본문은 이 값을 '239클래스·23.2분(84%)'이라 적었다. 이 문서는 결과 파일 이름(`TEST-<클래스 전체 이름>.xml`)으로 분류해 다시 센 값을 쓴다. 이슈 쪽 분류 기준은 확인하지 못했다. 이슈의 '28~32분'은 이슈의 표현이고, 실제 범위는 위 `main` 실행 7건이다.
+- 느린 클래스 셋이 10분(36%)이다: `DemoRoundSeedJarIntegrationTest` 339초, `ProfileRegionMigrationIntegrationTest` 164초, `IdentitySeedJarIntegrationTest` 101초. 가장 느린 클래스가 5.6분이라 묶음을 몇 개로 나눠도 테스트 단계는 5.6분 밑으로 내려가지 않는다. 이 셋을 고치는 일은 이 ADR의 범위 밖이다.
+- 프론트만 바꾼 PR #383(프론트 12파일)에서도 `backend-test`가 30분 돌았다(NSU-231 이슈의 확인). 최근 `main` 커밋 80개 중 23개(약 29%)가 `frontend/`만 바꿨다(01, 2026-12-08 조회).
+- 묶음 계산: 현재 트리(2015a668)의 컴파일 결과 최상위 클래스 563개를 22개 표와 이름 기본값으로 탐욕 배정하고, 5ec95600 실행의 클래스별 실측 초를 묶음별로 더한 테스트 단계 시간이다. 563개는 테스트가 있는 492개와 보조 클래스 71개이고, 보조 클래스는 이름 기본값 0.5초를 받지만 실측은 0초다. 소스 스캔의 492개는 5ec95600 결과 XML의 바깥 클래스 492개와 이름까지 같다. 결과: 2묶음 최대 14.0분, 3묶음 9.6분(9.3·8.7·9.6), 4묶음 7.0분(6.9·7.0·6.8·6.9), 5묶음 5.7분, 6묶음 이상 5.6분이다(가장 큰 클래스가 바닥이다). 같은 무게의 클래스는 이름순으로 배정한다(3절). 동률을 처리하는 방식만 바꿔도 값이 달라진다. 이름 전체 순, 단순 이름 순, 대소문자 무시, 경로 형태의 이름 순, 이름 역순, 가벼운 묶음이 같을 때 번호가 큰 쪽, 소수 계산의 7가지로 바꿔 보면 22개 표가 있는 4묶음의 최대는 7.0~7.5분이었고, 표가 없으면 9.0~11.0분으로 크게 벌어졌다. 위 숫자는 3절의 순서로 계산한 값이다.
+- 준비 시간(같은 실행에서 잰 값): `backend-test` job은 28분 40초이고 Gradle 테스트 step은 28분 22초다. 클래스 시간의 합이 27분 35초(1,655초)이므로, Gradle 시작·컴파일·jar·테스트 엔진 시작이 약 47초, 러너 준비·checkout·JDK·결과 올리기·정리가 약 18초다. 묶음마다 이 약 1분이 반복된다.
+- 예상 시간: 4묶음은 7.0분에 준비 1.1분을 더한 8.1분이다. 클래스 시간에는 Spring 컨텍스트와 테스트 컨테이너를 처음 만드는 시간이 들어 있다. 묶음으로 나누면 이것을 묶음마다 다시 만드는 만큼 늘 수 있다. 이 늘어나는 양은 재지 못했고 1~2분으로 추정한다. 그래서 예상은 8~10분이다. 이슈를 시작할 때의 '약 10분'은 준비를 2.5~3분으로 짐작한 값이다. 이 문서는 같은 실행에서 잰 준비 1.1분을 쓴다. 결과(8~10분)는 사용자에게 안내된 '4묶음 약 8~10분'과 같은 범위다.
+- Gradle 묶음 실험(2026-12-09, Gradle 9.7.1, JDK 25): init script가 `Test.include`에 클래스 파일 경로를 넣게 하고 `./gradlew test -I <init> -PshardIncludes=<파일>`로 돌리자, 결과 XML이 `CiWorkflowTest`, `AudioUrlApiIntegrationTest`, `AudioUrlApiIntegrationTest$WhenPlaybackIsOff` 세 개뿐이었다. 목록에 넣은 클래스와 그 `@Nested`만 실행된 것이다. `build.gradle`에는 `useJUnitPlatform()`만 있고 `include`, `exclude`, `filter`, `maxParallelForks`가 없다.
+- 결과 XML의 `testsuite`의 `name` 속성은 `@DisplayName`이다(예: 'CI 워크플로'). 클래스 이름은 `TEST-<클래스 전체 이름>.xml` 파일 이름이나 `testcase`의 `classname`에서 읽는다. 중첩 클래스는 `Outer$Inner`로 따로 파일이 생기므로 `$` 앞의 바깥 클래스로 묶는다.
+- GitHub 문서([Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks), [Contexts](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts), [Expressions](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions)):
+  - 조건으로 건너뛴 job은 Success로 보고되고, 앞 job이 실패해 건너뛴 job은 머지를 막지 못할 수 있다. 필수 검사에는 `always()`와 `needs`를 쓴다.
+  - 워크플로 경로 필터나 브랜치 필터로 건너뛴 필수 검사는 Pending으로 남아 머지를 막는다.
+  - `needs.<job_id>.result`는 `success`, `failure`, `cancelled`, `skipped` 중 하나다. `strategy.job-total`은 matrix의 전체 job 수다(0부터 세지 않는다). `fail-fast`의 기본값은 `true`다.
+  - `pull_request` 실행은 PR head와 base를 합친 커밋에서 돈다(01 Context).
+- 제약: 저장소는 공개라 표준 러너가 무료이고 조직은 Free 요금제라 동시 job 한도가 20개다. 한 실행은 동시에 최대 7개(묶음 4개, `backend-lint`, `backend-log-safety`, `frontend-lint`)를 쓰고, `backend-test`는 묶음이 끝난 뒤에 돈다. `backend/**`를 바꾼 PR과 `main` push는 `backend-image.yml`의 `image` job 1개가 더해 8개다. 그래서 두 실행(16개)은 함께 돌지만 세 번째 실행(PR이든 `main` push든)부터는 일부 job이 기다린다.
+
+---
+
+## Rationale
+
+### 묶음을 나누는 방법
+
+| 관점 | 컴파일 결과 + 가중치 탐욕(선택) | 컴파일 결과 + 이름 해시 | 소스 스캔으로 만든 목록 | `--tests` 목록 |
+|---|---|---|---|---|
+| 정확성(빠진 테스트) | 컴파일된 클래스 파일을 전부 한 묶음씩에 넣는다. 빠지거나 겹치는 클래스가 구성상 없다 | 같다(같은 클래스 집합에서 나눈다) | 소스에 `@Test`가 없는 상속 테스트가 모든 묶음에서 빠질 수 있다 | 맞는 이름이 하나라도 있으면 맞지 않는 패턴은 오류 없이 무시된다. 이름 변경이나 오타로 클래스가 빠질 수 있다 |
+| 보안 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 성능(묶음 균형) | 4묶음 최대 7.0분(6.9·7.0·6.8·6.9) | 최대 9.3분(4.7·9.3·8.6·4.9). 느린 클래스 둘(164초, 101초)이 한 묶음에 몰린다 | 균형은 맞출 수 있으나 목록을 사람이 관리한다 | 같다 |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성(테스트가 늘 때) | 새 클래스는 이름 기본값으로 자동 배정된다. 가중치가 낡으면 균형만 나빠진다 | 자동 배정된다. 느린 클래스가 늘어도 균형을 못 맞춘다 | 목록에 넣지 않은 새 클래스가 빠진다 | 같다 |
+| 운영 부담 | 가중치 파일을 가끔 다시 만든다 | 없음 | 목록을 계속 맞춘다 | 같다 |
+| 사용자 경험 | 묶음별 예측·실측 표와 경고가 요약에 나온다 | 같은 요약을 쓸 수 있다 | 목록이 틀리면 빠진 이유를 찾기 어렵다 | 같다 |
+| 구현량 | 가장 크다(스크립트, init script, 가중치 파일, 시험) | 중간(가중치 파일 없음) | 중간 | 작다 |
+
+권장안이 이기는 관점: 정확성(누락이 구성상 없다), 성능(균형), 확장성. 지는 관점: 구현량, 운영 부담(가중치 파일).
+
+가중치 표의 크기는 4묶음의 균형으로 정했다(테스트 단계 묶음별 시간, 분).
+
+| 가중치 표 | 묶음별 시간 | 최대 |
+|---|---|---|
+| 없음(이름 기본값만) | 8.2 · 9.0 · 6.7 · 3.7 | 9.0 |
+| 30초 이상 7개 | 5.8 · 6.0 · 7.4 · 8.4 | 8.4 |
+| 10초 이상 22개(선택) | 6.9 · 7.0 · 6.8 · 6.9 | 7.0 |
+| 참고: 이름순으로 번갈아 | 4.3 · 4.2 · 5.3 · 13.7 | 13.7 |
+
+모든 묶음이 같은 시간이면 6.9분이다. 22개 표는 파일 22줄이고 그 이상값에 가장 가깝다. 표가 없으면 느린 클래스 셋이 모두 이름 기본값(2.2초)을 받아 이름 순서대로 흩어지므로, 균형이 우연에 좌우된다.
+
+### 프론트만 바꾼 PR을 건너뛰는 방법
+
+| 관점 | 같은 job 안의 `git diff`(선택) | `gh api`로 PR 파일 목록 | 외부 action(`dorny/paths-filter` 등) | 워크플로 경로 필터(`paths-ignore`) |
+|---|---|---|---|---|
+| 정확성 | 부모와 sha가 기대와 다르면 전체를 돈다. 판정 코드를 단위 시험한다 | API 응답에 의존한다. 실패하면 전체를 돌게 만들 수 있고 파일 목록이 여러 쪽이면 모두 읽어야 한다 | 외부 코드가 판정한다. 우리 규칙(모르면 전체)을 시험할 수 없다 | 필터에 걸린 필수 검사가 Pending으로 남아 머지가 막힌다(GitHub 문서) |
+| 보안 | 새 권한과 외부 코드가 없다 | 토큰 권한을 늘려야 할 수 있다(`pull-requests: read`) | 서드파티 코드가 PR 코드와 같은 job에서 돈다 | 차이 없음 |
+| 성능 | 얕은 clone(깊이 2)과 diff 한 번, 수 초 | API 호출 지연과 호출 한도 | action을 내려받아 실행한다, 수 초 | 없음 |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성(변경 파일이 많을 때) | Git이 계산한다 | 쪽 수만큼 호출이 늘어난다 | 같다 | 차이 없음 |
+| 운영 부담 | 우리 코드 하나 | 권한과 한도 관리 | action 버전 감시 | 없음 |
+| 사용자 경험 | 판정 이유를 요약에 쓴다 | 같다 | 같다 | 필수 검사 대기로 머지할 수 없다 |
+| 구현량 | 작은 함수 하나와 시험 | 비슷하다 | 가장 작다 | 가장 작다 |
+
+권장안이 이기는 관점: 정확성(Pending 없음, 모르면 전체), 보안(새 권한과 서드파티 없음), 운영 부담. 지는 관점: 구현량(action이 더 작다).
+
+### 묶음 수
+
+| 관점 | 3묶음 | 4묶음(선택) | 5묶음 |
+|---|---|---|---|
+| 정확성 | 차이 없음(같은 방식, 같은 확인) | 차이 없음 | 차이 없음 |
+| 보안 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 성능(테스트 단계 최대, 계산값) | 9.6분. 준비 1.1분을 더하면 10.7분이고, 컨텍스트 중복을 더하면 12~13분 | 7.0분. 준비를 더하면 8.1분이고, 중복을 더하면 9~10분 | 5.7분(가장 큰 클래스가 바닥에 가깝다). 준비를 더하면 6.8분이고, 중복을 더하면 8~9분 |
+| 메모리 | 차이 없음(묶음마다 러너 한 대) | 차이 없음 | 차이 없음 |
+| 확장성(동시 job 한도 20, `backend-image.yml`의 `image` 1개 포함) | 한 실행이 동시에 최대 7개. 두 실행(14개)까지 한도 안이고 세 번째부터 일부가 기다린다 | 최대 8개. 두 실행(16개)까지 한도 안이고 세 번째부터 일부가 기다린다 | 최대 9개. 두 실행(18개)까지 한도 안이고 세 번째부터 일부가 기다린다 |
+| 운영 부담 | matrix 값 하나. 묶음이 늘면 준비 시간이 반복되어 러너 총 시간이 늘지만 무료다 | 같다 | 같다. 한 묶음에는 느린 클래스 하나(339초)만 들어가 그 묶음의 나머지 시간은 남는다 |
+| 사용자 경험 | 목표(10분 안쪽)를 넘길 수 있다 | 목표 안쪽이다 | 목표 안쪽이다(4묶음보다 약 1.3분 빠르다) |
+| 구현량 | 같다 | 같다 | 같다 |
+
+권장안이 이기는 관점: 성능(10분 안쪽)과 확장성의 균형. 5묶음은 약 1.3분 빠르지만 동시 job 한도 여유가 줄고(두 실행이 18개) 준비 시간 중복이 늘어난다. 6묶음 이상은 5.6분 바닥에 막혀 5묶음(5.7분)과 거의 같다(느린 클래스 셋을 고치는 일은 범위 밖이다). 묶음 수는 matrix 목록 하나라서 첫 실행을 본 뒤 바꿀 수 있다. 첫 실행이 12분을 넘으면 원인을 적고 5묶음으로 올릴지 정한다(아래 첫 실행 기록).
+
+### `backend-test`를 모으는 방법
+
+| 관점 | `always()` + 진리표(선택) | `needs`만(기본 조건) | `!cancelled()` + 진리표 |
+|---|---|---|---|
+| 정확성 | 앞 job이 실패하거나 취소돼도 이 job이 돌아 실패로 보고한다 | 묶음이 실패하면 이 job이 건너뛰어져 문서상 Success로 보고된다. 필수 검사가 통과하는 구멍이다 | 실패는 잡는다. 취소된 실행에서 이 job이 건너뛰어지면 Success로 보일 수 있고, 문서에 이 경우가 없어 확인하지 못했다 |
+| 보안 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 성능 | 취소된 실행에서도 이 job이 수 초 돈다 | 차이 없음 | 차이 없음 |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 운영 부담 | 소스 받기가 취소 때 멈출 수 있다는 문서의 경고가 있다. `timeout-minutes: 5`로 막는다 | 없음 | 문서의 일반 권장 방식이다 |
+| 사용자 경험 | 취소하면 `backend-test`가 실패로 보인다(의도) | 실패한 묶음 옆에서 `backend-test`가 건너뜀·성공으로 보인다 | 취소하면 건너뜀으로 보인다 |
+| 구현량 | 판정 함수와 시험이 든다 | 가장 작다 | `always()`와 같다 |
+
+권장안이 이기는 관점: 정확성(확인하지 못한 구멍을 열어 두지 않는다). 지는 관점: 운영 부담(문서의 경고)이고 `timeout-minutes`로 줄인다.
+
+### `main` push
+
+| 관점 | 항상 전체(선택) | PR과 같은 판정 |
+|---|---|---|
+| 정확성 | 판정이 틀려도 `main`에서 잡는다. 머지 뒤 마지막 안전망이다 | 판정이 틀리면 잡을 곳이 없다 |
+| 보안 | 차이 없음 | 차이 없음 |
+| 성능 | `main` push마다 러너 시간이 약 33~40분(4묶음 합계)이 든다. 기다리는 사람은 없다 | frontend만 바꾼 머지에서 시간을 아낀다 |
+| 메모리 | 차이 없음 | 차이 없음 |
+| 확장성 | 머지가 몰리면 동시 job 한도를 PR 실행과 나눠 쓴다 | 차이가 작다 |
+| 운영 부담 | 이벤트 검사 한 줄 | 없음 |
+| 사용자 경험 | 머지 뒤 `main` 실행은 그대로 다음 머지의 안전 확인에 쓴다 | 같다 |
+| 구현량 | 같다 | 같다 |
+
+권장안이 이기는 관점: 정확성. 지는 관점: 성능(러너 시간, 무료이고 기다리는 사람이 없다).
+
+---
+
+## Consequences
+
+좋아지는 것:
+
+- backend를 바꾼 PR의 `backend-test`가 28~32분에서 8~10분이 된다(계산값).
+- 프론트만 바꾼 PR(최근 커밋의 약 29%)은 `backend-test`를 기다리지 않는다.
+- 비용은 0원이다(공개 저장소의 표준 러너).
+- 실패한 테스트가 묶음 요약에 `클래스 > 이름`으로 모여 보인다.
+
+나빠지거나 주의할 것:
+
+- 준비 시간(checkout, JDK, Gradle, 컴파일, jar, 약 1분)이 묶음마다 반복된다. 러너 총 시간이 약 29분에서 33~40분으로 늘지만 무료다.
+- 묶음마다 JVM, Spring 컨텍스트, 테스트 컨테이너를 새로 만든다. 한 번 만들어 나눠 쓰던 것을 묶음마다 다시 만들므로 테스트 단계 합계가 27.6분보다 늘 수 있다. 첫 실행으로 확인한다.
+- 동시 job 한도 20개: 한 실행이 동시에 최대 7개(묶음 4개, `backend-lint`, `backend-log-safety`, `frontend-lint`)를 쓴다. `backend-test`는 묶음이 끝난 뒤에 돈다. 세 번째 실행부터 일부 job이 기다린다(backend를 바꾼 PR과 `main` push는 `backend-image.yml`의 `image` job이 더해 한 실행이 8개). PR이 몰리면 시간이 늘 수 있다.
+- 클래스 사이의 실행 순서나 공유 상태에 기대는 테스트가 있으면 묶음에서 처음 드러날 수 있다. 그런 테스트는 원래 결함이다. 드러나면 목록과 메시지를 보고하고 따로 고친다.
+- 간헐 실패 후보: NSU-135의 2026-11-29 댓글(강석윤 님)은 `SignupSendRedisFailureIntegrationTest`의 `deadline` 경우(실제 Redis에 400ms 제한)가 부하가 걸리면 실패할 수 있다고 적었다. 첫 실행에서 묶음이 실패하면 이 시험을 먼저 의심한다. 자동 재시도는 하지 않는다(뺀 것).
+- 가중치 파일을 가끔 갱신해야 한다. 늦어져도 테스트가 빠지지는 않고 균형만 나빠진다.
+- 가장 큰 클래스(5.6분)가 하한이다. 더 줄이려면 느린 클래스 셋을 손봐야 한다(범위 밖).
+- `gh pr checks`의 목록이 늘어난다(8절 2번).
+- 건너뛴 프론트 PR을 머지하려면 현재 `main` tip의 push 실행이 끝나기를 기다려야 할 수 있다(8절 5번). `main`에 머지가 몰리면 프론트 PR도 앞선 `main` 실행(8~10분)을 기다린다.
+
+알려진 한계:
+
+- `backend-log-safety`는 바꾸지 않는다. 필수 검사를 `needs` 뒤로 옮기면 '앞 job 실패, 건너뜀, 성공' 구멍이 다시 생기기 때문이다. 그래서 프론트만 바꾼 PR도 이 job(약 4~5분)은 기다린다. 01 4절 4단계로 이 job을 지우면 사라진다.
+- 프론트 전용 건너뛰기는 'backend 테스트가 `frontend/`를 읽지 않는다'는 전제 위에 있다. 경로 문자열만 검사하는 테스트가 지키고, 놓친 것은 `main` push 실행이 잡는다.
+- PR의 코드가 판정 스크립트와 `ci.yml`을 함께 바꿀 수 있다. PR 리뷰가 보고, `main` push 실행이 마지막으로 잡는다(01 5절의 경계와 같다).
+- 테스트 건수는 보고만 하고, CI가 확인하는 것은 클래스 건수다. 묶음이 클래스 단위로만 나뉘므로 클래스 안의 일부만 빠질 수는 없다.
+- 테스트 소스에 `@Disabled`, `@EnabledIf`, `@DisabledIf`, `@Tag`가 하나도 없다(2026-12-09 검색). 클래스 전체를 `@Disabled`로 끄면 결과 XML이 생기지 않아 (b)가 실패할 수 있다. 결과 XML이 생기는지는 확인하지 못했다. 01대로 `@Disabled`로 덮는 변경은 PR 리뷰가 먼저 본다.
+- 실제 Actions에서만 확인되는 것이 있다: `strategy.job-total`과 `needs.*.result`의 값, `fetch-depth: 2`로 받은 병합 커밋의 부모, 건너뛴 matrix job이 `gh pr checks`와 PR 화면에 어떻게 보이는지, 묶음이 끝나고 `backend-test`가 시작하기 전에 합산 상태가 잠깐 Pending으로 보이는지. 문서와 지역 실험으로 확인할 수 없어 첫 실행에서 확인한다(아래 기록).
+- 건너뛴 프론트 PR의 성공은 합쳐 들어온 `main`의 backend 상태를 말해 주지 않는다. 이 틈은 CI가 아니라 머지 절차의 조회가 메운다(8절 5번). 그 조회는 `AGENTS.md`에 더해질 때까지 사람이 지켜야 하는 절차다.
+- 첫 CI 실행 전까지 시간은 계산값이다.
+
+## 뺀 것
+
+| 뺀 것 | 이유 | 다시 볼 시점 |
+|---|---|---|
+| JUnit 병렬 실행(`maxParallelForks`, `junit.jupiter.execution.parallel`) | 한 서버 안에서 컨테이너와 DB 상태를 나눠 쓰는 테스트가 서로 영향을 줄 수 있다. 서버 여러 대 방식을 택했다 | NSU-232 뒤 측정 |
+| PR에서 일부 테스트만 돌리기 | 테스트를 하나도 빼지 않는 것이 조건이다 | 없음 |
+| 자동 재시도 | 간헐 실패를 숨긴다 | 없음 |
+| 유료 러너 | 비용 0원이 조건이다 | 없음 |
+| 테스트 컨테이너 한 번만 띄우기, DB 메모리 디스크 | NSU-232 범위다 | NSU-232 |
+| `merge_group` 트리거, merge queue 켜기 | 범위 밖이다. `merge_group:`를 지금 넣어도 해는 없다(`changes`가 `pull_request`가 아닌 이벤트를 전체 실행으로 처리한다). 그래도 merge queue를 켜기 전에는 한 번도 실행되지 않는 설정이고, 트리거 단언(`CiWorkflowTest`, 01 5절)을 함께 바꿔야 한다. `merge_group`에서는 프론트 전용 건너뛰기도 적용되지 않는다. merge queue를 켜면 `backend-image.yml` 등 필수 검사 워크플로 전부가 `merge_group`을 받아야 하므로 그 이슈에서 함께 넣는다 | merge queue를 켤 때. `changes`에 `base_sha..head_sha`를 비교하는 갈래를 더할지 그때 정한다 |
+| 느린 클래스 셋 고치기 | 범위 밖이다. 6묶음 이상이 의미를 가지려면 먼저 필요하다 | 첫 실행 뒤 |
+| `backend-log-safety` 중복 제거 | 01 4절 4단계가 맡는다 | 01의 후속 PR |
+| ruleset 교체 | NSU-135가 맡는다 | NSU-135 |
+| `plan` job이 묶음을 정해 matrix로 넘기기 | 컴파일을 한 번 더 하거나 클래스를 artifact로 나눠야 한다. 묶음이 같은 입력에 같은 규칙을 적용해 같은 결과를 얻으므로 필요 없다 | 묶음 계산이 느려질 때 |
+| 문서만 바꾼 PR 건너뛰기 | 테스트가 `docs/runbook` 등을 읽는다 | 없음 |
+| `backend-test`가 묶음 결과를 내려받아 합산 | `actions/download-artifact`가 필요하고 실패 지점이 늘어난다. 묶음 안에서 클래스 건수를 확인한다 | 없음 |
+
+## 재사용
+
+- Gradle `Test.include`와 init script(`-I`), `git diff`, 파이썬 표준 라이브러리(`argparse`, `subprocess`, `xml.etree`, `unittest`).
+- `backend-lint`의 `python3 -m unittest discover backend/scripts/tests`(새 시험 파일이 자동으로 돈다), `CiWorkflowTest`의 YAML 읽기와 표현식 읽기 helper, 공식 `actions/upload-artifact`, 01의 `concurrency`와 권한. 새 action은 없다.
+- 새로 쓰는 것: 묶음 나누기와 판정 스크립트. `backend/scripts`, `.github/workflows`, `backend/build.gradle`을 검색했으나 묶음, 가중치, 바뀐 파일 판정 기능이 없다. Gradle `--tests`와 JUnit 병렬은 위 비교의 이유로, 서드파티 action은 보안과 권한 이유로 쓰지 않는다.
+
+## 되돌리기
+
+`backend-test` 이름이 그대로라 어느 경우에도 ruleset은 바꾸지 않는다.
+
+| 되돌리는 범위 | 방법 |
+|---|---|
+| 전부(job 하나로 복귀) | 이 PR을 되돌린다. 스크립트, 가중치 파일, init script, 새 단언도 함께 되돌아간다 |
+| 프론트 전용 건너뛰기만 끄기 | `changes`의 판정이 항상 `true`를 내게 고친다(단위 시험 수정). 묶음은 그대로 돈다 |
+| 묶음 병렬만 끄기 | matrix를 `[1]`로 줄인다. `--of`가 `strategy.job-total`이라 한 묶음이 전체를 돈다. 묶음 시간 제한과 그 단언을 45분으로 함께 올린다 |
+| 묶음 수 조정 | matrix 목록에 번호를 더하거나 뺀다. `--of`가 따라온다 |
+
+## 첫 CI 실행 기록(PR 본문에 적는다)
+
+- 묶음별 클래스·테스트 건수와 시간(요약 표). 네 묶음 결과 XML의 클래스 이름(중첩 클래스 포함)과 건수의 합을, 이 PR의 base에 가장 가까운 옛 구조 `main` push 실행(전체 직렬 실행)의 목록과 대조한 결과. 차이는 이 PR이 더하거나 바꾼 시험과 정확히 같아야 한다.
+- push부터 `backend-test`가 끝날 때까지의 시간과 28~32분과의 비교.
+- 묶음별 실측÷예측과 `::warning::`. 경고가 있으면 가중치를 갱신할지(6절)와 그 이유.
+- 12분을 넘으면 원인(준비 시간, 묶음 불균형, 컨텍스트와 컨테이너 중복)을 적고 묶음 수나 가중치를 조정한다.
+- 프론트 전용 경로(`backend=false`)를 확인한 임시 PR의 결과(8절 4번). 건너뛴 묶음이 `gh pr checks`와 PR 화면에서 어떻게 보였는지도 적는다.
+- 위 '실제 Actions에서만 확인되는 것'을 하나씩 확인한 결과(`changes` 요약과 `gate` 요약, `gh pr checks`).
