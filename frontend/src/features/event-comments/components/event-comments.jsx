@@ -19,6 +19,8 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
   // 작성자 역할로 거르기: 'ALL' | 'ARTIST' | 'EVENT_PARTNER'. 불러온 스레드 안에서만 거른다
   const [filter, setFilter] = useState('ALL');
   const shown = filterThreads(threads, filter);
+  // 첫 페이지를 읽지 못했어도 그 뒤에 쓴 내 댓글은 보인다 (목록은 [다시 불러오기]로 채운다)
+  const listShown = status !== 'loading';
 
   // 새 댓글을 썼는데 지금 거르기에 내 역할이 빠져 있으면, 방금 쓴 댓글이 보이도록 '전체'로 돌린다
   async function create(text) {
@@ -27,8 +29,11 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
     return ok;
   }
 
+  // 안내를 둘 자리: 그 댓글이 지금 목록에 보이지 않으면(거르기, 목록에서 빠짐) 위쪽에 보인다
+  const noticeTarget = notice && notice.target !== 'top' && !shown.some((c) => c.id === notice.target) ? 'top' : notice?.target;
+
   function renderNotice(target) {
-    if (!notice || notice.target !== target) return null;
+    if (!notice || noticeTarget !== target) return null;
     return (
       <div
         className={`ec-notice${notice.tone === 'error' ? ' is-error' : ''}`}
@@ -39,6 +44,7 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
           <button
             type="button"
             className="text-button ec-link"
+            disabled={Boolean(busy)}
             onClick={comments.reload}
           >
             목록 새로 불러오기
@@ -120,6 +126,7 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
         <button
           type="button"
           className="secondary ec-small"
+          disabled={Boolean(busy)}
           onClick={comments.reload}
         >
           다시 불러오기
@@ -130,7 +137,7 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
         <p className="es-none">아직 댓글이 없어요. 행사에 궁금한 점을 처음으로 남겨 보세요.</p>
       )}
 
-      {status === 'ready' && threads.length > 0 && (
+      {listShown && threads.length > 0 && (
         <div
           className="ec-filter"
           role="group"
@@ -150,7 +157,7 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
         </div>
       )}
 
-      {status === 'ready' && threads.length > 0 && shown.length === 0 && (
+      {listShown && threads.length > 0 && shown.length === 0 && (
         <p
           className="es-none ec-filter-empty"
           role="status"
@@ -159,7 +166,7 @@ export default function EventComments({ eventId, role, demoProfile, demoUserId, 
         </p>
       )}
 
-      {status === 'ready' && shown.length > 0 && (
+      {listShown && shown.length > 0 && (
         <ul className="ec-list">
           {shown.map((comment) => (
             <CommentItem

@@ -45,6 +45,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
   const loadSeq = useRef(0);
   // 첫 페이지를 읽는 중인 요청 수. 읽는 동안에는 쓰기를 막아, 늦게 온 첫 페이지가 쓰기 결과를 덮지 않게 한다
   const listFetching = useRef(0);
+  // 지금 보내는 쓰기. 쓰는 동안에는 첫 페이지를 새로 읽기 시작하지 않는다(busy 상태보다 먼저 바뀌는 값)
+  const writing = useRef(false);
   // 답글 칸마다 지금 진행 중인 답글 요청 표시. 같은 칸에는 하나만 보내고, 마지막 요청의 응답만 쓴다
   const replyRequests = useRef({});
   // 답글 첫 페이지를 받은 칸. 오래된 화면 상태(클로저) 대신 이것으로 판단한다
@@ -109,7 +111,9 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
     );
   }
 
+  // [다시 불러오기]: 쓰기를 보내는 중이면 시작하지 않는다. 그 쓰기보다 먼저 읽은 목록이 결과를 덮지 않게
   function reload() {
+    if (writing.current) return Promise.resolve(null);
     setStatus('loading');
     setNotice(null);
     if (nameFailed) retryName();
@@ -197,7 +201,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
   // 쓰기 공통: 하나만 보내고, 실패하면 안내를 target 근처에 보인다. 성공하면 true
   async function write(key, target, run) {
     // 다른 쓰기를 보내는 중이거나, 첫 페이지를 읽는 중이면 보내지 않는다
-    if (busy || listFetching.current > 0) return false;
+    if (writing.current || listFetching.current > 0) return false;
+    writing.current = true;
     setBusy(key);
     setNotice(null);
     try {
@@ -215,6 +220,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       if (alive.current) setNotice({ tone: 'error', target: where, action, text });
       return false;
     } finally {
+      writing.current = false;
       if (alive.current) setBusy(null);
     }
   }
@@ -276,7 +282,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
         setThreads((list) =>
           list
             .map((c) => (c.id === comment.parentId ? { ...c, replyCount: Math.max(0, (c.replyCount ?? 1) - 1) } : c))
-            .filter((c) => !(c.isDeleted && c.replyCount === 0)),
+            // 지운 답글의 부모만 본다. 부모가 지운 자리이고 남은 답글이 0이면 뺀다(답글 수를 확인하지 못한 자리는 둔다)
+            .filter((c) => !(c.id === comment.parentId && c.isDeleted && c.replyCount === 0 && !c.replyCountUnknown)),
         );
         return;
       }
@@ -294,7 +301,8 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
           const count = rest ? (rest.nextCursor ? Math.max(rest.items.length, known) : rest.items.length) : known;
           // 남은 답글이 없다고 확인했을 때만 뺀다. 확인하지 못하면 그사이 달린 답글이 있을 수 있어 자리를 둔다
           if (rest && !count) return [];
-          return [{ ...c, body: null, author: null, isMine: false, isDeleted: true, editedAt: null, replyCount: count }];
+          // 확인하지 못한 자리는 replyCountUnknown으로 표시해, 목록을 새로 부르기 전까지 빼지 않는다
+          return [{ ...c, body: null, author: null, isMine: false, isDeleted: true, editedAt: null, replyCount: count, replyCountUnknown: !rest }];
         }),
       );
       if (!rest) {
