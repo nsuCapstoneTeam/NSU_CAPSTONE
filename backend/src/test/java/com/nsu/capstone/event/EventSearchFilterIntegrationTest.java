@@ -63,6 +63,18 @@ class EventSearchFilterIntegrationTest extends EventSearchTestBase {
         expectInvalid("startDateTo=" + date);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"+02026-12-19", "12026-12-19", "-02026-12-19"})
+    @DisplayName("연도가 네 자리가 아닌 날짜는 목록과 지역별 개수 모두 400이다")
+    void rejectsDatesThatAreNotFourDigitYears(String date) throws Exception {
+        for (String name : List.of("startDateFrom", "startDateTo")) {
+            expectInvalid(name + "=" + date);
+            perform("/api/v1/events/region-counts", partner, name + "=" + date)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+    }
+
     @Test
     @DisplayName("시작 날짜의 앞뒤가 바뀌었거나 날짜를 두 번 보내면 400이다")
     void rejectsReversedOrRepeatedDates() throws Exception {

@@ -31,6 +31,8 @@ class EventSearchParameters {
     // 길이만 보면 NUL이 든 값이 DB까지 가 500이 된다
     private static final Pattern PROVINCE_CODE = Pattern.compile("\\d{2}");
     private static final Pattern DISTRICT_CODE = Pattern.compile("\\d{5}");
+    // LocalDate.parse가 받는 "+02026-12-19" 같은 부호·다섯 자리 연도를 먼저 막는다(15 §3, EventRequest의 DATE와 같은 패턴)
+    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     // 공연 가능 일정 API(11 §2.1)와 같은 날짜 범위
     private static final LocalDate MIN_DATE = LocalDate.of(2000, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2099, 12, 31);
@@ -100,6 +102,9 @@ class EventSearchParameters {
         String value = single(name);
         if (value == null) {
             return null;
+        }
+        if (!DATE.matcher(value).matches()) {
+            throw invalid();
         }
         try {
             LocalDate date = LocalDate.parse(value);
