@@ -224,7 +224,7 @@ HTTP/1.1 204 No Content
 | [05](./05_event_partner_profile.md) | §3에 `profileImageUrl`, §0·§4·§6·§7·§8 | 이 PR |
 | [09](./09_artist_profile.md) | §0의 "프로필 사진(NSU-130)" 행, 응답에 `profileImageUrl`, §8 | #372 머지 뒤 이 PR |
 | [02](./02_recommendation_trust_and_new_artist.md) | §0의 URL 형식을 이 문서로, §2.1 칸 설명, §8.3 즉시 추천 | #369(이 PR 뒤에 머지) |
-| [00](./00_conventions.md) | §12 세 번째 업로드 경로와 nginx 11MiB, §8 새 `code` | 머지 직전 한 커밋 |
+| [00](./00_conventions.md) | §12 세 번째 업로드 경로와 nginx 11MiB, §8 새 `code` | 이 PR(#362 머지 뒤) |
 | [recommendation_generation/00](../adr/recommendation_generation/00_recommendation_generation.md) | 프로필 이미지 주소 형식을 이 문서로 가리킴 | 머지 직전 |
 | 프론트(이성범 님) | 마이페이지 올리기·지우기, 프로필·추천 카드 표시, HEIC → JPEG 변환, 오류 처리 | 지휘 세션이 요청 |
 | 처리방침(NSU-133·NSU-165) | 수집 항목 "프로필 사진(선택)", 보관 "회원이 지우거나 탈퇴할 때까지" | 지휘 세션이 전달함 |

@@ -884,7 +884,7 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 | 3 | `ErrorCode`에 4개를 한 커밋으로 더한다(강석윤 님 파일, PR 특이사항) | 함. 병합 충돌은 양쪽 코드를 모두 남겼다 |
 | 4 | `OpenApiDocsIntegrationTest`의 개수를 병합 기준 + 2로, `profileImageUrl` 스키마를 `nullable` 문자열로 확인한다 | 함. 추천 응답의 `artist.profileImageUrl`도 nullable로 고쳤다 |
 | 5 | `lombok-style-files.txt`에 새 `src/main` 파일을 더한다 | 함 |
-| 6 | 00 §12에 세 번째 업로드 경로(이 경로)와 nginx 권장값(이 경로 11MiB)을, §8에 새 `code` 언급을 더한다 | 남음. 열린 PR #362가 00을 고친다. 그 PR 머지 뒤 또는 이 PR 머지 직전에 겹침을 확인하고 고친다 |
+| 6 | 00 §12에 세 번째 업로드 경로(이 경로)와 nginx 권장값(이 경로 11MiB)을, §8에 새 `code` 언급을 더한다 | 함(#362 머지 뒤 main e4ecdbb3 병합에서) |
 | 7 | 09: §0·§1·§3·§4·§8에 `profileImageUrl`과 이미지 삭제 규칙 | 함 |
 | 8 | 02: §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 | 이 PR에서 하지 않는다. #369가 이 PR 뒤에 머지되므로 그 PR이 맞춘다(2026-12-09 지휘 결정). 코드는 이미 02 §2.1(문자열 또는 `null`)대로다 |
 | 9 | recommendation_generation/00 546·931행을 16을 가리키게 | 함 |
