@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     TOO_MANY_REQUESTS("TOO_MANY_REQUESTS", HttpStatus.TOO_MANY_REQUESTS, "요청 한도를 초과했습니다."),
     RATE_LIMIT_UNAVAILABLE("RATE_LIMIT_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "요청 한도를 확인할 수 없습니다."),
+    SERVER_BUSY("SERVER_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "지금은 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     VALIDATION_ERROR("VALIDATION_ERROR", HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
     EMAIL_ALREADY_EXISTS("EMAIL_ALREADY_EXISTS", HttpStatus.CONFLICT, "이미 가입된 이메일입니다. 기존 로그인 방식을 사용해 주세요."),
     SIGNUP_SESSION_INVALID("SIGNUP_SESSION_INVALID", HttpStatus.BAD_REQUEST, "유효하지 않은 가입 세션입니다."),
