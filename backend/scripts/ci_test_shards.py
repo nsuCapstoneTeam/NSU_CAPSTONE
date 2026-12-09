@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parents[1]
@@ -101,6 +102,8 @@ def assign_shards(class_names, weights, count):
 
 TEST_ANNOTATION = re.compile(r"^[ \t]*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.MULTILINE)
 TOP_LEVEL_ABSTRACT = re.compile(r"^(?:public\s+)?abstract\s+(?:sealed\s+)?class\b", re.MULTILINE)
+SLOW_RATIO = 1.3
+FAST_RATIO = 0.7
 IGNORED_CLASS_NAMES = ("module-info", "package-info")
 
 
@@ -192,6 +195,102 @@ def plan_includes(classes_dir, sources_dir, weights_path, shard, count):
     return Plan(gradle_patterns(assigned), assigned, warnings, sizes, len(outer))
 
 
+Results = namedtuple("Results", "executed tests failures skipped seconds failed")
+
+
+def read_results(results_dir):
+    """Gradle 결과 XML을 읽는다. 클래스는 testcase의 classname(없으면 파일 이름)에서 읽고 testsuite의 name(@DisplayName)은 쓰지 않는다."""
+    executed, failed = set(), []
+    tests = failures = skipped = 0
+    seconds = 0.0
+    folder = Path(results_dir)
+    for path in sorted(folder.glob("TEST-*.xml")) if folder.is_dir() else []:
+        suite = ET.parse(str(path)).getroot()
+        tests += int(suite.get("tests", 0))
+        failures += int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+        skipped += int(suite.get("skipped", 0))
+        seconds += float(suite.get("time", 0))
+        cases = suite.findall("testcase")
+        executed.update(case.get("classname") for case in cases if case.get("classname"))
+        if not cases:
+            executed.add(path.name[len("TEST-"):-len(".xml")])
+        for case in cases:
+            if case.find("failure") is not None or case.find("error") is not None:
+                failed.append("%s > %s" % (case.get("classname") or path.name[len("TEST-"):-len(".xml")], case.get("name")))
+    return Results(executed, tests, failures, skipped, seconds, sorted(failed))
+
+
+JUNIT_TEST_DESCRIPTORS = tuple(b"L" + name.encode() + b";" for name in (
+    "org/junit/jupiter/api/Test", "org/junit/jupiter/params/ParameterizedTest", "org/junit/jupiter/api/RepeatedTest",
+    "org/junit/jupiter/api/TestFactory", "org/junit/jupiter/api/TestTemplate"))
+
+
+def nested_test_classes(classes_dir, class_files, assigned):
+    """배정한 바깥 클래스에 딸린 중첩 클래스 중 클래스 파일에 JUnit 테스트 주석이 든 것(익명·지역 클래스 제외)."""
+    found = []
+    for name in class_files:
+        if "$" not in name or outer_class(name) not in assigned or name.rsplit("$", 1)[1][:1].isdigit():
+            continue
+        content = (Path(classes_dir) / (name.replace(".", "/") + ".class")).read_bytes()
+        if any(descriptor in content for descriptor in JUNIT_TEST_DESCRIPTORS):
+            found.append(name)
+    return found
+
+
+VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
+
+
+def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_path, weights_path):
+    """한 묶음의 실행 결과가 배정과 맞는지 (a)~(d)로 확인한다."""
+    assigned = set(line.strip() for line in Path(assigned_path).read_text(encoding="utf-8").splitlines() if line.strip())
+    results = read_results(results_dir)
+    executed_outer = set(outer_class(name) for name in results.executed)
+    problems = []
+    unassigned = sorted(executed_outer - assigned)
+    if unassigned:
+        problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
+    not_run = sorted((scan_test_sources(sources_dir) & assigned) - executed_outer)
+    if not_run:
+        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s" % describe_names(not_run))
+    if not executed_outer:
+        problems.append("(c) 실행한 클래스가 0개다")
+    _, class_files = list_classes(classes_dir)
+    nested_missing = sorted(name for name in nested_test_classes(classes_dir, class_files, assigned)
+                            if name not in results.executed)
+    if nested_missing:
+        problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s" % describe_names(nested_missing))
+    weights = read_weights(weights_path)
+    outer, _ = list_classes(classes_dir)
+    sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
+    nested = nested_test_classes(classes_dir, class_files, assigned)
+    nested_ran = [name for name in nested if name in results.executed]
+    with_tests = scan_test_sources(sources_dir) & assigned
+    predicted = sum(class_weight(name, weights) for name in assigned) / 10.0
+    ratio = results.seconds / predicted if predicted else None
+    warnings = []
+    if ratio is not None and (ratio > SLOW_RATIO or ratio < FAST_RATIO):
+        warnings.append("::warning::묶음 %d의 실측÷예측이 %.2f다(%.1f 초과 또는 %.1f 미만). 가중치가 낡았을 수 있다"
+                        % (shard, ratio, SLOW_RATIO, FAST_RATIO))
+    rows = [
+        ("전체 클래스(U)", len(outer)),
+        ("묶음 크기의 합", sum(sizes)),
+        ("배정(A)", len(assigned)),
+        ("소스에 테스트가 있는 배정 클래스(E)", len(with_tests)),
+        ("실행(X)", len(executed_outer)),
+        ("중첩 테스트 클래스", "%d (실행 %d)" % (len(nested), len(nested_ran))),
+        ("테스트 건수", "통과 %d, 실패 %d, 건너뜀 %d"
+         % (results.tests - results.failures - results.skipped, results.failures, results.skipped)),
+        ("예측 초", "%.1f" % predicted),
+        ("실측 초", "%.1f" % results.seconds),
+        ("실측÷예측", "%.2f" % ratio if ratio is not None else "-"),
+    ]
+    lines = ["### 묶음 %d/%d 검증" % (shard, count), "", "| 항목 | 값 |", "|---|---|"]
+    lines += ["| %s | %s |" % row for row in rows]
+    if results.failed:
+        lines += ["", "실패한 테스트:"] + ["- %s" % name for name in results.failed]
+    return VerifyReport(problems, warnings, "\n".join(lines))
+
+
 def append_step_summary(text):
     """GITHUB_STEP_SUMMARY가 있으면 거기에도 덧붙인다."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -222,6 +321,22 @@ def run_changes(args):
             print("GITHUB_OUTPUT에 쓰지 못했다: %s" % error)
             return 1
     return 0
+
+
+def run_verify(args):
+    try:
+        report = verify_shard(args.shard, args.count, args.classes_dir, args.sources_dir, args.results_dir,
+                              args.assigned, args.weights)
+    except (ValueError, OSError, ET.ParseError) as error:
+        print("::error::묶음 검증을 하지 못했다: %s" % error)
+        return 1
+    print(report.summary)
+    append_step_summary(report.summary)
+    for warning in report.warnings:
+        print(warning)
+    for problem in report.problems:
+        print("::error::%s" % problem)
+    return 1 if report.problems else 0
 
 
 def run_includes(args):
@@ -264,6 +379,16 @@ def build_parser():
     includes.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
     includes.add_argument("--out-dir", default=str(BACKEND_DIR / "build/ci-shard"))
     includes.set_defaults(handler=run_includes)
+
+    verify = commands.add_parser("verify", help="묶음 실행 결과 검증과 요약")
+    verify.add_argument("--shard", type=int, required=True)
+    verify.add_argument("--of", type=int, required=True, dest="count")
+    verify.add_argument("--classes-dir", default=str(BACKEND_DIR / "build/classes/java/test"))
+    verify.add_argument("--sources-dir", default=str(BACKEND_DIR / "src/test/java"))
+    verify.add_argument("--results-dir", default=str(BACKEND_DIR / "build/test-results/test"))
+    verify.add_argument("--assigned", default=str(BACKEND_DIR / "build/ci-shard/assigned.txt"))
+    verify.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
+    verify.set_defaults(handler=run_verify)
     return parser
 
 

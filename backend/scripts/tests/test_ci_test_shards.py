@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest import mock
+from xml.sax.saxutils import quoteattr
 
 spec = importlib.util.spec_from_file_location("ci_test_shards", Path(__file__).resolve().parents[1] / "ci_test_shards.py")
 shards = importlib.util.module_from_spec(spec)
@@ -370,6 +371,174 @@ class PlanIncludesTest(PlanFixture):
         self.assertIn("com.a.Helper", str(caught.exception))
 
 
+def write_result(results_dir, class_name, cases=(("a", "pass"),), seconds=1.5, suite_name="표시 이름", classname_in_cases=True):
+    """TEST-<클래스>.xml을 쓴다. cases는 (이름, pass|fail|error|skip) 목록이다."""
+    counts = {"fail": 0, "error": 0, "skip": 0}
+    body = []
+    for name, status in cases:
+        counts[status] = counts.get(status, 0) + 1
+        child = {"fail": "<failure message='x'/>", "error": "<error message='x'/>", "skip": "<skipped/>"}.get(status, "")
+        classname = " classname=%s" % quoteattr(class_name) if classname_in_cases else ""
+        body.append("<testcase name=%s%s time='0.1'>%s</testcase>" % (quoteattr(name), classname, child))
+    xml = ("<?xml version='1.0' encoding='UTF-8'?>\n<testsuite name=%s tests='%d' skipped='%d' failures='%d' errors='%d' time='%s'>\n%s\n</testsuite>\n"
+           % (quoteattr(suite_name), len(cases), counts["skip"], counts["fail"], counts["error"], seconds, "\n".join(body)))
+    target = Path(results_dir) / ("TEST-%s.xml" % class_name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(xml, encoding="utf-8")
+
+
+class ReadResultsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.results = Path(temp.name)
+
+    def test_class_names_come_from_testcases_including_nested_classes_and_never_from_the_display_name(self):
+        write_result(self.results, "com.a.Foo", suite_name="푸 표시 이름")
+        write_result(self.results, "com.a.Foo$Inner", suite_name="안쪽")
+
+        self.assertEqual({"com.a.Foo", "com.a.Foo$Inner"}, shards.read_results(self.results).executed)
+
+    def test_the_file_name_names_the_class_when_the_suite_has_no_testcases(self):
+        write_result(self.results, "com.a.Empty", cases=())
+
+        self.assertEqual({"com.a.Empty"}, shards.read_results(self.results).executed)
+
+    def test_counts_times_and_failed_tests_are_summed_over_all_files(self):
+        write_result(self.results, "com.a.Foo", cases=(("ok", "pass"), ("bad", "fail"), ("skip", "skip")), seconds=2.5)
+        write_result(self.results, "com.a.Bar", cases=(("boom", "error"), ("fine", "pass")), seconds=1.0)
+
+        found = shards.read_results(self.results)
+
+        self.assertEqual(5, found.tests)
+        self.assertEqual(2, found.failures)
+        self.assertEqual(1, found.skipped)
+        self.assertAlmostEqual(3.5, found.seconds)
+        self.assertEqual(["com.a.Bar > boom", "com.a.Foo > bad"], found.failed)
+
+    def test_a_missing_folder_or_a_folder_without_results_has_no_classes(self):
+        self.assertEqual(set(), shards.read_results(self.results / "none").executed)
+        self.assertEqual(set(), shards.read_results(self.results).executed)
+
+
+TEST_ANNOTATION_BYTES = b"\x00Lorg/junit/jupiter/api/Test;\x00"
+
+
+class VerifyFixture(unittest.TestCase):
+    """verify 시험의 공용 준비. 시험 메서드는 두지 않는다."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.classes, self.sources, self.results = self.root / "classes", self.root / "sources", self.root / "results"
+        self.assigned_file = self.root / "assigned.txt"
+        self.weights = self.root / "weights.txt"
+        self.weights.write_text("com.a.One 10\n", encoding="utf-8")
+        for name in ("One", "Two", "Helper", "Other"):
+            touch_classes(self.classes, "com/a/" + name)
+        for name in ("Two$Left", "Two$Right", "Two$1", "Two$Case2"):
+            touch_classes(self.classes, "com/a/" + name)
+            (self.classes / "com/a" / (name + ".class")).write_bytes(TEST_ANNOTATION_BYTES)
+        touch_classes(self.classes, "com/a/Two$Support")
+        (self.classes / "com/a/Two$Support.class").write_bytes(b"no junit here")
+        for name in ("One", "Two", "Other"):
+            target = self.sources / ("com/a/%s.java" % name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("class X {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
+        self.assigned_file.write_text("com.a.Helper\ncom.a.One\ncom.a.Two\n", encoding="utf-8")
+        write_result(self.results, "com.a.One", seconds=3.0)
+        for nested in ("Two$Left", "Two$Right", "Two$Case2"):
+            write_result(self.results, "com.a." + nested, seconds=1.0)
+
+    def verify(self):
+        return shards.verify_shard(1, 2, self.classes, self.sources, self.results, self.assigned_file, self.weights)
+
+
+class VerifyShardTest(VerifyFixture):
+    def test_a_shard_that_ran_exactly_what_it_was_given_has_no_problems(self):
+        self.assertEqual([], self.verify().problems)
+
+    def test_a_class_that_ran_but_was_not_assigned_is_a_problem(self):
+        write_result(self.results, "com.a.Other")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertIn("com.a.Other", problems[0])
+
+    def test_an_assigned_test_class_that_did_not_run_is_a_problem(self):
+        (self.results / "TEST-com.a.One.xml").unlink()
+
+        problems = self.verify().problems
+
+        self.assertTrue(any("com.a.One" in problem for problem in problems))
+
+    def test_a_shard_that_ran_no_classes_is_a_problem(self):
+        for path in self.results.glob("*.xml"):
+            path.unlink()
+
+        problems = self.verify().problems
+
+        self.assertTrue(any("0개" in problem for problem in problems))
+
+    def test_a_sibling_nested_test_class_without_a_result_is_a_problem_even_if_the_outer_class_has_results(self):
+        (self.results / "TEST-com.a.Two$Right.xml").unlink()
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertIn("com.a.Two$Right", problems[0])
+
+    def test_anonymous_classes_and_nested_classes_without_a_junit_annotation_need_no_result(self):
+        # setUp의 Two$1(익명)과 Two$Support(주석 없음)에는 결과가 없는데도 문제가 없다.
+        self.assertEqual([], self.verify().problems)
+        self.assertFalse((self.results / "TEST-com.a.Two$1.xml").exists())
+
+
+class VerifySummaryTest(VerifyFixture):
+    def test_summary_table_has_class_counts_nested_counts_test_counts_and_times(self):
+        summary = self.verify().summary
+
+        for expected in ("묶음 1/2", "| 전체 클래스(U) | 4 |", "| 묶음 크기의 합 | 4 |", "| 배정(A) | 3 |",
+                         "| 소스에 테스트가 있는 배정 클래스(E) | 2 |", "| 실행(X) | 2 |",
+                         "| 중첩 테스트 클래스 | 3 (실행 3) |", "| 테스트 건수 | 통과 4, 실패 0, 건너뜀 0 |",
+                         "| 예측 초 | 11.0 |", "| 실측 초 | 6.0 |", "| 실측÷예측 | 0.55 |"):
+            self.assertIn(expected, summary)
+
+    def test_failed_tests_are_listed_as_class_greater_than_name_without_failing_verification(self):
+        write_result(self.results, "com.a.One", cases=(("ok", "pass"), ("bad", "fail")), seconds=3.0)
+
+        report = self.verify()
+
+        self.assertEqual([], report.problems)
+        self.assertIn("com.a.One > bad", report.summary)
+        self.assertIn("실패 1", report.summary)
+
+    def test_a_ratio_above_one_point_three_or_below_zero_point_seven_warns(self):
+        self.assertEqual(1, len(self.verify().warnings))
+        self.assertIn("0.55", self.verify().warnings[0])
+        self.assertTrue(self.verify().warnings[0].startswith("::warning::"))
+
+        self.weights.write_text("com.a.One 2\n", encoding="utf-8")
+        slow = self.verify().warnings
+
+        self.assertEqual(1, len(slow))
+        self.assertIn("2.00", slow[0])
+
+    def test_the_two_boundaries_themselves_do_not_warn(self):
+        self.weights.write_text("com.a.One 4\n", encoding="utf-8")
+
+        write_result(self.results, "com.a.One", seconds=3.5)
+        self.assertEqual([], self.verify().warnings)
+
+        write_result(self.results, "com.a.One", seconds=0.5)
+        self.assertEqual([], self.verify().warnings)
+
+        write_result(self.results, "com.a.One", seconds=3.0)
+        self.assertEqual([], self.verify().warnings)
+
+
 class GitRepo:
     """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
 
@@ -599,6 +768,47 @@ class IncludesCliTest(PlanFixture):
 
         self.assertEqual(1, self.run_includes(1, 2, weights=bad)[0])
         self.assertEqual(1, self.run_includes(1, 2, weights=self.root / "none.txt")[0])
+
+
+class VerifyCliTest(VerifyFixture):
+    def run_verify(self, assigned=None):
+        summary = self.root / "summary.md"
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+            code, out = run_cli("verify", "--shard", "1", "--of", "2", "--classes-dir", str(self.classes),
+                                "--sources-dir", str(self.sources), "--results-dir", str(self.results),
+                                "--assigned", str(assigned or self.assigned_file), "--weights", str(self.weights))
+        return code, out, summary
+
+    def test_verify_command_prints_and_saves_the_summary_and_exits_zero_when_everything_matches(self):
+        code, out, summary = self.run_verify()
+
+        self.assertEqual(0, code)
+        self.assertIn("| 실행(X) | 2 |", out)
+        self.assertIn("| 실행(X) | 2 |", summary.read_text(encoding="utf-8"))
+        self.assertIn("::warning::", out)
+
+    def test_verify_command_exits_one_and_prints_each_problem_when_a_class_did_not_run(self):
+        (self.results / "TEST-com.a.One.xml").unlink()
+
+        code, out, _ = self.run_verify()
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
+        self.assertIn("com.a.One", out)
+
+    def test_verify_command_does_not_fail_just_because_a_test_failed(self):
+        write_result(self.results, "com.a.One", cases=(("bad", "fail"),), seconds=3.0)
+
+        code, out, _ = self.run_verify()
+
+        self.assertEqual(0, code)
+        self.assertIn("com.a.One > bad", out)
+
+    def test_verify_command_exits_one_when_the_assigned_file_is_missing(self):
+        code, out, _ = self.run_verify(assigned=self.root / "none.txt")
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
 
 
 class GateCliTest(unittest.TestCase):
