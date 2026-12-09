@@ -247,6 +247,47 @@
   gap: 4px 12px;
   font-size: 14px;
 }
+.mu-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.mu-refresh .text-button,
+.mu-refresh-button {
+  padding: 2px 0;
+  font-size: 13px;
+}
+.mu-refresh-button {
+  justify-self: start;
+}
+.mu-deleted {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mu-deleted h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.mu-deleted li {
+  align-items: baseline;
+  justify-content: flex-start;
+}
+.mu-deleted small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.mu-deleted .mu-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.mu-song-link {
+  flex-basis: 100%;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
 .mu-tags {
   display: flex;
   flex-wrap: wrap;

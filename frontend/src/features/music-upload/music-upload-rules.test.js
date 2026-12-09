@@ -19,6 +19,10 @@ import {
   toFormData,
   uploadErrorOf,
   waitText,
+  deletedSongView,
+  formatDay,
+  hasProcessing,
+  mergeMySongs,
 } from './music-upload-rules.js';
 import { WARRANTY_VERSION } from './music-rights-warranty.js';
 
@@ -206,5 +210,50 @@ describe('문구 규칙 (DESIGN.md)', () => {
         assert.doesNotMatch(text, /[–—]/, `${name}: ${text}`);
       }
     }
+  });
+});
+
+describe('내 곡 목록 합치기 (계약 §1.2)', () => {
+  const song = (musicId, audioStatus = 'ACTIVE') => ({ musicId, title: musicId, audioStatus });
+
+  it('서버 목록이 기준이고, 목록에서 빠진 곡은 뺀다', () => {
+    const merged = mergeMySongs([song('a'), song('gone')], { items: [song('a', 'FAILED')], deletedItems: [] });
+    assert.deepEqual(merged.map((s) => [s.musicId, s.audioStatus]), [['a', 'FAILED']]);
+  });
+
+  it('방금 올려 아직 목록에 없는 곡은 앞에 남긴다', () => {
+    const merged = mergeMySongs([song('new', 'PROCESSING'), song('a')], { items: [song('a')], deletedItems: [] }, new Set(['new']));
+    assert.deepEqual(merged.map((s) => s.musicId), ['new', 'a']);
+  });
+
+  it('방금 올린 곡이어도 지운 곡 목록에 있으면 뺀다', () => {
+    const merged = mergeMySongs([song('new', 'PROCESSING')], { items: [], deletedItems: [{ musicId: 'new' }] }, new Set(['new']));
+    assert.deepEqual(merged, []);
+  });
+
+  it('분석 중인 곡이 있는지', () => {
+    assert.equal(hasProcessing([song('a'), song('b', 'PROCESSING')]), true);
+    assert.equal(hasProcessing([song('a')]), false);
+  });
+});
+
+describe('지운 곡 한 줄 (계약 §1.2)', () => {
+  it('AI가 거절해 지운 곡: 분석하지 못해 삭제됨, 지운 날, 다시 올리는 방법', () => {
+    const view = deletedSongView({ musicId: 'x', title: '겨울밤', deletedReason: 'AI_INPUT_REJECTED', deletedAt: '2026-10-19T15:20:00+09:00' });
+    assert.equal(view.status, '분석하지 못해 삭제됨');
+    assert.equal(view.date, '10월 19일');
+    assert.match(view.guide, /MP3로 다시 내보내/);
+    assert.doesNotMatch(view.guide + view.status, /음질|품질|7일/);
+  });
+
+  it('모르는 이유는 제목, 삭제됨, 날짜만', () => {
+    const view = deletedSongView({ musicId: 'x', title: '겨울밤', deletedReason: 'NEW', deletedAt: '2026-10-19T15:20:00+09:00' });
+    assert.equal(view.status, '삭제됨');
+    assert.equal(view.guide, '');
+  });
+
+  it('formatDay는 한국 시간 날짜, 읽지 못하면 빈 값', () => {
+    assert.equal(formatDay('2026-12-08T16:00:00Z'), '12월 9일');
+    assert.equal(formatDay('x'), '');
   });
 });

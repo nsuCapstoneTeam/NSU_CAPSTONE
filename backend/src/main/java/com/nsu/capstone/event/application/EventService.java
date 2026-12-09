@@ -15,6 +15,7 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -76,10 +77,23 @@ public class EventService {
                         eventPartnerId, now, pageable);
     }
 
+    /**
+     * `expectedRevision`이 있으면 저장된 버전과 비교해, 다른 화면이 먼저 저장한 행사를 덮어쓰지 않는다
+     * (ADR event_management/07 결정 10). 행을 잠근 뒤에 비교하므로 동시에 온 수정 중 하나만 통과한다.
+     */
     @Transactional
-    public Event update(UUID eventId, UUID userId, EventContent content) {
+    public Event update(UUID eventId, UUID userId, EventContent content, @Nullable Long expectedRevision) {
         requireKnownRegion(content);
         Event event = access.load(eventId, userId, Operation.UPDATE);
+        if (expectedRevision != null && !expectedRevision.equals(event.getRevision())) {
+            throw new BusinessException(ErrorCode.EVENT_CHANGED);
+        }
+        // 공개 스위치가 꺼진 서버에서도 오래된 화면이 숨긴 행사를 되돌려 공개하지 못하게 한다(ADR event_management/07 결정 13)
+        if (expectedRevision == null
+                && event.getVisibility() == Visibility.PRIVATE
+                && content.visibility() == Visibility.PUBLIC) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
         content.requireStartAfter(clock);
         event.replace(content, clock);
         return event;

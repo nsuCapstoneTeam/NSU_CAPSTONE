@@ -45,7 +45,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 /**
  * 05 §5, 09 §5: 지역 배열에는 FK가 없으므로, 행정구역 개편 마이그레이션이 배열 이전이나 다시 정규화하기를 빠뜨리면 이 테스트가 잡는다.
  * 지역 배열을 가진 두 표(EVENT_PARTNER·아티스트 프로필)를 함께 본다.
- * PR마다 자동으로 돌리는 CI는 아직 없다(NSU-135). 개편 PR 작성자가 직접 돌려 결과를 PR 설명에 적는다.
+ * PR마다 CI의 {@code backend-test} job이 이 테스트를 돌린다(NSU-135).
  *
  * <p>같은 컨테이너에 별도 데이터베이스를 두 표가 모두 있는 버전({@link #PROFILE_TABLES_VERSION})까지 만들고, 그 뒤의 버전마다
  * 그 시점의 지역 목록으로 여러 지역 조합을 담은 프로필을 넣은 뒤 한 버전을 적용하고 묶음 함수 {@code check_profile_regions()}를

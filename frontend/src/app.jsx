@@ -4,7 +4,7 @@ import brandMarkDark from './assets/clap-sound-mark-dark.svg';
 import teamLogo from './assets/hallaemallae-logo.png';
 import { INITIAL_PROFILE, INITIAL_POSTS } from './data/demo-data.js';
 import useStoredState from './hooks/use-stored-state.js';
-import { eventDetailPath, eventIdOf, navPageOf, pageOf, pathOf, titleOf } from './routes.js';
+import { hasRouteId, navPageOf, pageOf, pathWithId, routeIdOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
 // 모바일 본인확인 창에서 돌아온 주소를 첫 화면을 정하기 전에 /mypage로 바꿈 (NSU-149)
 import './features/identity-verification/identity-return.js';
@@ -50,6 +50,8 @@ const LOGIN_FLOW_PAGES = [
 const Matching = lazy(() => import('./features/matching/matching-page.jsx'));
 const EventSearch = lazy(() => import('./features/event-search/event-search-page.jsx'));
 const EventDetailPage = lazy(() => import('./features/event-search/event-detail-page.jsx'));
+const CopyrightPage = lazy(() => import('./features/music-copyright/copyright-page.jsx'));
+const TrustProfilePage = lazy(() => import('./features/trust-profile/trust-profile-page.jsx'));
 const Board = lazy(() => import('./features/board/board-page.jsx'));
 const MyPage = lazy(() => import('./features/my-page/my-page.jsx'));
 const ArtistLogin = lazy(() => import('./features/auth/components/artist-login.jsx'));
@@ -73,8 +75,17 @@ export default function App() {
   // 현재 화면 이름 (라우터 라이브러리 대신 상태로 전환)
   // 처음에는 주소로 정함 (/events로 열면 행사 찾기). 이후에는 navigate()가 화면과 주소를 함께 바꿈 (NSU-119)
   const [page, setPage] = useState(() => pageOf(window.location.pathname, { onLoad: true }));
-  // 주소로 연 행사 상세의 행사 ID (NSU-197). 주소 /events/{eventId}에서 읽음
-  const [eventId, setEventId] = useState(() => eventIdOf(window.location.pathname));
+  // 주소에 ID가 들어가는 화면의 ID, 화면마다 따로 (routes.js ID_PAGES)
+  //   행사 상세 /events/{eventId} (NSU-197), 저작권 등록 정보 /mypage/music/{musicId}/copyright (NSU-199),
+  //   아티스트 확인 항목 /artists/{artistId}/trust (NSU-198)
+  const [routeIds, setRouteIds] = useState(() => {
+    const first = pageOf(window.location.pathname);
+    const id = routeIdOf(first, window.location.pathname);
+    return id ? { [first]: id } : {};
+  });
+  const eventId = routeIds['event-detail'] ?? null;
+  const musicId = routeIds['music-copyright'] ?? null;
+  const artistId = routeIds['artist-trust'] ?? null;
   // 브라우저에 저장되는 상태들. 세 번째 값은 저장 실패 여부
   const [theme, setTheme, themeError] = useStoredState(
     'hallaemallae-theme',
@@ -176,8 +187,8 @@ export default function App() {
   // 화면만 바꾸고 로그인 상태는 건드리지 않음 (가입을 마치면 그때 예전 로그인이 끝남: profileAfterSignUp)
   function navigate(next, { replace = false } = {}) {
     showPage(next);
-    // 행사 상세는 주소에 행사 ID가 들어감 (로그인을 마치고 돌아올 때도 같은 행사)
-    const path = next === 'event-detail' && eventId ? eventDetailPath(eventId) : pathOf(next);
+    // ID가 들어가는 화면은 그 화면의 ID로 주소를 만듦 (로그인을 마치고 돌아올 때도 같은 행사·곡·아티스트)
+    const path = pathWithId(next, routeIds[next]);
     // 같은 화면을 다시 누르면 기록을 늘리지 않음
     if (replace || window.location.pathname === path) window.history.replaceState({ page: next }, '', path);
     else window.history.pushState({ page: next }, '', path);
@@ -186,17 +197,17 @@ export default function App() {
   // 기록을 따라 움직이는 것뿐이라 로그아웃 같은 부수 효과는 없음 (가입 화면으로 돌아가도 로그인 유지)
   const onHistoryMove = useEffectEvent(() => {
     const next = pageOf(window.location.pathname);
-    // 행사 상세끼리 오가면 화면 이름은 같아도 행사가 바뀜. 행사 ID가 실제로 바뀔 때만 화면을 새로 보임
-    const nextEventId = next === 'event-detail' ? eventIdOf(window.location.pathname) : null;
-    const eventChanged = next === 'event-detail' && page === 'event-detail' && nextEventId !== eventId;
-    if (nextEventId) setEventId(nextEventId);
+    // ID가 들어가는 화면끼리 오가면 화면 이름은 같아도 ID가 바뀜 (다른 행사·곡·아티스트). ID가 실제로 바뀔 때만 화면을 새로 보임
+    const nextId = routeIdOf(next, window.location.pathname);
+    const idChanged = hasRouteId(next) && next === page && nextId !== routeIds[next];
+    if (nextId) setRouteIds((ids) => ({ ...ids, [next]: nextId }));
     // 같은 화면 안의 이동(본문 바로가기 링크 #main-content 등)은 무시
-    if (next !== page || eventChanged) showPage(next);
+    if (next !== page || idChanged) showPage(next);
   });
   useEffect(() => {
     // 처음 연 주소를 정리 (모르는 주소·가입 완료는 홈 주소로)
     const first = pageOf(window.location.pathname, { onLoad: true });
-    const firstPath = first === 'event-detail' ? eventDetailPath(eventIdOf(window.location.pathname)) : pathOf(first);
+    const firstPath = pathWithId(first, routeIdOf(first, window.location.pathname));
     window.history.replaceState({ page: first }, '', firstPath + window.location.hash);
     // 화면이 바뀔 때 직접 맨 위로 올리므로, 브라우저가 예전 스크롤 위치로 옮기지 않게 함
     window.history.scrollRestoration = 'manual';
@@ -343,9 +354,10 @@ export default function App() {
                   <button
                     className="primary small"
                     onClick={() => {
-                      navigate('artist-login');
-                      // 주소로 연 행사 상세에서 로그인하면 그 행사로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
-                      if (page === 'event-detail') setReturnTo('event-detail');
+                      // 아티스트 확인 항목은 행사 관계자가 보는 화면이라 행사 관계자 로그인으로 (본문 로그인 버튼과 같게, CodeRabbit 리뷰)
+                      navigate(page === 'artist-trust' ? 'organizer-login' : 'artist-login');
+                      // 주소로 연 화면(행사 상세 등)에서 로그인하면 그 화면으로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
+                      if (hasRouteId(page)) setReturnTo(page);
                     }}
                   >
                     로그인
@@ -521,6 +533,9 @@ export default function App() {
                 key={eventId}
                 eventId={eventId}
                 notify={setNotice}
+                role={session.role}
+                myProfile={{ name: profile.name || session.name, organization: profile.organization ?? null }}
+                userId={session.userId ?? session.role}
                 onBack={() => navigate('events')}
                 onLogin={() => {
                   navigate('artist-login');
@@ -536,6 +551,56 @@ export default function App() {
                 }}
                 title="로그인하면 행사를 볼 수 있어요."
                 description="행사 상세는 로그인한 회원만 볼 수 있어요. 로그인하면 이 행사로 돌아와요."
+              />
+            )}{' '}
+            {/* 곡 저작권 등록 정보 (NSU-199): 주소에 담은 곡 ID로 엶. 곡을 올린 아티스트만 낼 수 있음 (곡 API §3) */}
+            {page === 'music-copyright' && session && (
+              <CopyrightPage
+                key={musicId}
+                musicId={musicId}
+                role={session.role}
+                onBack={() => {
+                  navigate('mypage');
+                  setMyPageTab('works');
+                }}
+                onIdentity={() => navigate('mypage')}
+                onLogin={() => {
+                  navigate('artist-login');
+                  setReturnTo('music-copyright');
+                }}
+              />
+            )}{' '}
+            {page === 'music-copyright' && !session && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('music-copyright');
+                }}
+                title="로그인하면 저작권 등록 정보를 낼 수 있어요."
+                description="곡을 올린 아티스트 계정으로 로그인해 주세요. 로그인하면 이 화면으로 돌아와요."
+              />
+            )}{' '}
+            {/* 아티스트 확인 항목 (NSU-198): 주소에 담은 아티스트 ID로 엶. Trust Profile API가 로그인을 요구함 (01 §2) */}
+            {page === 'artist-trust' && session && (
+              <TrustProfilePage
+                key={artistId}
+                artistId={artistId}
+                onBack={() => navigate('match')}
+                onLogin={() => {
+                  navigate('organizer-login');
+                  setReturnTo('artist-trust');
+                }}
+              />
+            )}{' '}
+            {page === 'artist-trust' && !session && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('artist-trust');
+                }}
+                loginPage="organizer-login"
+                title="로그인하면 아티스트 확인 항목을 볼 수 있어요."
+                description="행사 관계자 계정으로 로그인해 주세요. 로그인하면 이 화면으로 돌아와요."
               />
             )}{' '}
             {/* 개인정보 처리방침 (NSU-212): 로그인 없이 누구나 봄 */}

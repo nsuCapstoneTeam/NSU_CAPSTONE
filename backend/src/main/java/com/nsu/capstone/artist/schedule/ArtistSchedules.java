@@ -43,7 +43,7 @@ public class ArtistSchedules {
     private final ArtistWriteAccess writeAccess;
 
     /**
-     * 다른 모듈에 여는 유일한 메서드(11 §5.4). {@code [from, to]}와 겹치거나 맞닿는 일정을 아티스트별로 시작 순서대로 돌려준다. 일정이 없는 아티스트는 키가 없고, 지도와 목록은 null이 아니며
+     * 다른 모듈에 여는 일괄 조회(11 §5.4). {@code [from, to]}와 겹치거나 맞닿는 일정을 아티스트별로 시작 순서대로 돌려준다. 일정이 없는 아티스트는 키가 없고, 지도와 목록은 null이 아니며
      * 수정할 수 없다. 빈 입력이면 SQL 없이 빈 지도다. 인자나 원소가 null이면 {@code NullPointerException}, {@code from}이 {@code to}보다 늦으면
      * {@code IllegalArgumentException}이다.
      */
@@ -60,6 +60,15 @@ public class ArtistSchedules {
             return Map.of();
         }
         return table.findOverlapping(artistIds, from, to);
+    }
+
+    /**
+     * 다른 모듈에 여는 조회. 한 아티스트의 일정 중 {@code windows} 하나라도와 겹치거나 맞닿는 것을 시작 순서대로 돌려준다.
+     * 시간대 수와 관계없이 문장 하나다. {@code windows}가 비어도 문장 하나를 실행해 빈 목록을 돌려준다. 행사 찾기의 조회
+     * 순서와 횟수가 판정할 행사와 관계없어야 하기 때문이다(ADR event_management/07 결정 6·7).
+     */
+    public List<SavedArtistSchedule> findTouchingAny(UUID artistId, List<ScheduleWindow> windows) {
+        return table.findTouchingAny(artistId, windows);
     }
 
     /** 1~7건을 한 트랜잭션에서 모두 저장하거나 하나도 저장하지 않는다(11 §2.2). 응답은 요청과 같은 순서다. */

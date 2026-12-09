@@ -1,0 +1,17 @@
+# 빌드 맥락에서 뺀다: 결과물, 로컬 설정과 비밀 값, 배포 파일
+.gradle
+build
+bin
+out
+.idea
+*.iml
+.env
+.env.*
+*.pem
+*.p12
+*.key
+deploy
+scripts
+compose.yaml
+README.md
+**/*.log
