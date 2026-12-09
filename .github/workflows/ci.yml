@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -48,8 +48,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: 로그 안전 테스트
         working-directory: backend
-        # shortcut: global.logging 테스트만 돌린다. NSU-135가 전체 테스트를 CI에 올리면 그 job에 합친다.
+        # shortcut: global.logging 테스트만 돌린다. 머지 필수 검사를 backend-test로 바꾼 뒤 이 job을 지운다(ADR ci_lint/01 4절).
         run: ./gradlew test --tests 'com.nsu.capstone.global.logging.*'
+
+  backend-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: 백엔드 전체 테스트
+        working-directory: backend
+        run: ./gradlew test
+      - name: 테스트 결과 보관
+        if: always()
+        # 보관 실패가 테스트 판정을 바꾸지 않게 한다(ADR ci_lint/01 1절).
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-results-${{ github.run_attempt }}
+          path: |
+            backend/build/test-results/test
+            backend/build/reports/tests/test
+          retention-days: 7
 
   frontend-lint:
     runs-on: ubuntu-latest

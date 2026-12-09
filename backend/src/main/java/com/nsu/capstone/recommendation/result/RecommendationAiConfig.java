@@ -1,5 +1,6 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,7 +22,7 @@ import org.springframework.context.annotation.PropertySource;
 class RecommendationAiConfig {
 
     @Bean
-    AiMusicSearch aiMusicSearch(AiSearchProperties properties) {
-        return AiMusicSearch.create(properties);
+    AiMusicSearch aiMusicSearch(AiSearchProperties properties, AiServerAuth auth) {
+        return AiMusicSearch.create(properties, auth);
     }
 }

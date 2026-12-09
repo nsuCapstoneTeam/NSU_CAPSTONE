@@ -1,6 +1,6 @@
 plugins {
 	id 'java'
-	id 'org.springframework.boot' version '4.1.1'
+	id 'org.springframework.boot' version '4.1.3'
 	id 'io.spring.dependency-management' version '1.1.7'
 	id 'com.diffplug.spotless' version '8.11.0'
 }
@@ -97,6 +97,7 @@ tasks.named('test') {
 	inputs.dir('../docs/runbook').withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName('runbooks')
 	// 개발자 환경의 SPRING_FLYWAY_URL 같은 값이 테스트 컨텍스트의 Flyway를 외부 DB로 보내지 못하게 한다.
 	environment.keySet().removeIf { it.startsWith('SPRING_FLYWAY_') }
+	environment.keySet().removeIf { it.toUpperCase(Locale.ROOT).replaceAll(/[^A-Z0-9]/, '') ==~ /RECOMMENDATIONAISERVICETOKEN|AISERVER.*/ }
 }
 
 spotless {

@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.global.config.AppEnvironment;
 import com.nsu.capstone.global.config.DatabaseTimeoutValidation;
@@ -452,6 +453,11 @@ class MusicConfigTest {
     }
 
     static ApplicationContextRunner moduleRunner(HikariDataSource pool) {
+        return moduleRunnerWithoutAiServerAuth(pool).withBean(AiServerAuth.class, AiServerAuth::withoutToken);
+    }
+
+    /** 서비스 토큰까지 운영 설정 클래스로 조립하는 시험이 쓴다. */
+    static ApplicationContextRunner moduleRunnerWithoutAiServerAuth(HikariDataSource pool) {
         return new ApplicationContextRunner()
                 .withUserConfiguration(MusicConfig.class)
                 .withBean(DataSource.class, () -> pool)

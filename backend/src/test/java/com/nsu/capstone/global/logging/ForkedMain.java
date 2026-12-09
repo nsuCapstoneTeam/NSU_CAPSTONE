@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.Appender;
 import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.NsuCapstoneApplication;
+import com.nsu.capstone.global.aiserver.AiServerFixtures;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,6 +28,7 @@ import org.springframework.context.annotation.Bean;
  *
  * <ul>
  *   <li>light: 빈이 없는 앱
+ *   <li>ai-server: AI 서버 서비스 토큰 설정만 있는 앱
  *   <li>directory-probe: light와 같고, 시작한 작업 디렉터리와 그 안의 파일 이름을 출력하는 앱
  *   <li>attach-appender: 컨텍스트를 만드는 중 루트 로거에 어펜더를 하나 더 붙이는 앱
  *   <li>detach-root-appender: 컨텍스트를 만드는 중 콘솔 어펜더를 루트 로거에서 떼어 하위 로거에만 붙이는 앱
@@ -81,6 +83,7 @@ public final class ForkedMain {
             case "attach-jul-handler" -> AttachJulHandlerConfig.class;
             case "replace-uncaught-handler" -> ReplaceUncaughtHandlerConfig.class;
             case "app" -> NsuCapstoneApplication.class;
+            case "ai-server" -> AiServerFixtures.config();
             default -> throw new IllegalArgumentException("알 수 없는 실행 방식: " + mode);
         };
         // 전체 앱은 Security와 MVC 때문에 서블릿 웹 앱으로 띄운다(포트는 인자로 0을 준다)
