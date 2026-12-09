@@ -46,9 +46,9 @@
 | nginx | `location = /api/v1/me/profile-image`에 `client_max_body_size 11m`(파일 10MiB + multipart 경계). 다른 경로의 권장값은 그대로. [배포 요구사항](../../runbook/demo_deployment.md) N4에 설정과 10MiB 경계 확인을 적었다 |
 | 메모리·처리 시간 | 저장소를 켜기 전에 배포 환경에서 진행형 JPEG(4:4:4, 50MP 가까이, scan 50개) 2건을 동시에 올려 앱 전체 RSS와 처리 시간을 잰다. 호스트 메모리 안에 들지 않으면 켜지 않고 `decode-slots`나 픽셀 상한을 다시 정한다(Rationale D4) |
 | 버킷 버전 관리 | 켠 적이 없어야 한다. 켠 적이 있으면 서버가 시작하지 않는다(지운 사진이 이전 버전으로 남기 때문) |
-| 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 운영 DB 버전은 **확인 필요**(#342·NSU-151) |
+| 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 시연 DB는 [ADR demo_environment/02](../demo_environment/02_aws_demo_infrastructure.md) D5(#342)가 RDS PostgreSQL 18.7로 정했다. 서울 리전 주문 가능 여부는 NSU-151이 확인한다 |
 | CSP | 지금은 CSP 머리글이 없다. 나중에 넣으면 `img-src`에 버킷 주소를 더한다 |
-| 시연 초기화 | DB를 초기화하기 전에 시연 DB의 두 표(`profile_images`·`profile_image_deletions`)에 적힌 키를 모아 지운다. prefix 전체 삭제는 그 prefix를 시연 환경만 쓴다고 확인한 때만 한다([demo_reset](../../runbook/demo_reset.md)) |
+| 시연 초기화 | 시연 버킷은 시연 환경 전용이다([ADR demo_environment/02](../demo_environment/02_aws_demo_infrastructure.md), #342). 그래서 초기화 3단계가 `private/profile-images/`를 다른 업로드 접두어와 함께 통째로 비운다. 회원 한 명의 사진은 탈퇴 트리거가 지우고, 운영자가 행을 지울 때는 같은 트랜잭션에서 키를 삭제 대기열에 넣는다([demo_reset](../../runbook/demo_reset.md)) |
 | 요청 본문 버퍼링 | nginx의 이 경로에서 `proxy_request_buffering`을 켠 채로 둔다(nginx 기본값). 서버는 파트를 읽을 때부터 디코딩 자리를 잡으므로(계약 16 §2.2), 버퍼링을 끄면 본문을 천천히 보내는 요청 2개가 자리를 모두 잡아 다른 올리기가 `PROFILE_IMAGE_BUSY`가 된다(보안 리뷰 LOW, 2026-12-08). NSU-151에 같은 요구를 적는다 |
 | 저장소 끄기 | 켠 적이 있는 환경에서 `PROFILE_IMAGE_STORAGE_ENABLED=false`로 바꾸려면 삭제 대기열이 빈 뒤에 끈다. 꺼진 동안은 정리 작업이 돌지 않는다 |
 
@@ -488,7 +488,7 @@ DELETE /api/v1/me/profile-image
 | 09 응답·컨트롤러(`artist/profile`) | 같은 칸. `view`(54~66행)는 ARTIST면 `mine`, EVENT_PARTNER면 `ofArtists(List.of(id))` | 필드 집합 테스트(`ArtistProfileApiIntegrationTest` 38행). 계약 09는 #372 뒤 |
 | 추천 응답(#370 뒤) | `RecommendationResponse.Artist`의 칸을 `ProfileImageUrl`로. 행사 기준(`assemble`·`showNow`)과 즉시 추천(`RecommendationResponse::item`을 함께 씀)에서 스냅숏 뒤 `ofArtists` 한 번 | `CurrentFacts`는 그대로 |
 | 공유 파일(머지 직전 한 커밋) | `ErrorCode`(+4), `OpenApiDocsIntegrationTest`(병합 기준 + 2), `lombok-style-files.txt`, `.env.example`, `README.md` | `ErrorCode`는 강석윤 님 파일(PR 특이사항). `SecurityConfig`·`RequestBudget`·`user-request-limit.properties`는 바꾸지 않는다 |
-| 문서·runbook | 이 ADR, 계약 16·05(이 브랜치), 09·02·00 §8·§12, recommendation_generation/00 546·931행(머지 직전), runbook `demo_deployment`(nginx·IAM·환경 변수·PG 18·롤백 순서)·`demo_reset`(초기화 전 두 표에 적힌 키 지우기) | `demo_reset`은 #370·#342 뒤 |
+| 문서·runbook | 이 ADR, 계약 16·05(이 브랜치), 09·02·00 §8·§12, recommendation_generation/00 546·931행(머지 직전), runbook `demo_deployment`(nginx·IAM·환경 변수·PG 18·롤백 순서)·`demo_reset`(3단계 prefix 비우기, 회원 한 명 삭제, 창구 탈퇴) | 함(`demo_reset`은 #342 머지 뒤) |
 
 ### 타입 스케치
 
@@ -676,7 +676,7 @@ CREATE TRIGGER trg_users_erase_profile_image_on_withdrawal
 
 - upsert는 `INSERT … ON CONFLICT (user_id) DO UPDATE SET object_key = EXCLUDED.object_key, … RETURNING old.object_key` 한 문장이다. 첫 저장이면 `old.object_key`가 `null`이다. `BEFORE INSERT` 트리거는 충돌로 `UPDATE`가 되는 경우에도 먼저 돈다.
 - 역할은 `users`의 `CHECK`가 이미 ARTIST·EVENT_PARTNER로 막아 트리거가 보지 않는다.
-- 롤백(runbook): 앱만 되돌리면 표·트리거·객체가 남고 이미지가 보이지 않는다. 그동안 탈퇴한 회원의 키는 트리거가 대기열에 쌓고, 다시 배포하면 정리 작업이 지운다. 기능을 걷어 낼 때는 ① 앱을 되돌려 쓰기를 멈추고 ② 이 환경 DB의 두 표(`profile_images.object_key`와 `profile_image_deletions.object_key`)에 적힌 키만 지운 뒤 남은 키가 없는지 확인하고 ③ 앞으로 가는 마이그레이션으로 트리거 3개·함수 3개·표 2개를 지운다. `private/profile-images/` prefix 전체를 지우지 않는다. 같은 버킷·prefix를 다른 환경의 DB가 쓰면 그 환경의 이미지까지 지우고, 버전 관리가 없어 되살릴 수 없기 때문이다(리뷰 지적, 2026-12-08). prefix 전체 삭제는 그 prefix를 이 환경만 쓴다고 확인한 때만 한다. 정리 작업·철거·시연 초기화 모두 지우는 대상은 그 환경 DB가 적은 키뿐이다.
+- 롤백(runbook): 앱만 되돌리면 표·트리거·객체가 남고 이미지가 보이지 않는다. 그동안 탈퇴한 회원의 키는 트리거가 대기열에 쌓고, 다시 배포하면 정리 작업이 지운다. 기능을 걷어 낼 때는 ① 앱을 되돌려 쓰기를 멈추고 ② 이 환경 DB의 두 표(`profile_images.object_key`와 `profile_image_deletions.object_key`)에 적힌 키만 지운 뒤 남은 키가 없는지 확인하고 ③ 앞으로 가는 마이그레이션으로 트리거 3개·함수 3개·표 2개를 지운다. `private/profile-images/` prefix 전체를 지우지 않는다. 같은 버킷·prefix를 다른 환경의 DB가 쓰면 그 환경의 이미지까지 지우고, 버전 관리가 없어 되살릴 수 없기 때문이다(리뷰 지적, 2026-12-08). prefix 전체 삭제는 그 prefix를 이 환경만 쓴다고 확인한 때만 한다. 정리 작업과 철거가 지우는 대상은 그 환경 DB가 적은 키뿐이다. 시연 초기화는 버킷이 시연 환경 전용이라([ADR demo_environment/02](../demo_environment/02_aws_demo_infrastructure.md), #342) 이 조건을 만족하므로 prefix를 비운다([demo_reset](../../runbook/demo_reset.md) 3단계).
 
 ### 설정
 
@@ -837,7 +837,7 @@ DB·동시성·저장소가 관여하는 경우는 실제 PostgreSQL 18(Testcont
 | 주소는 로그에 남지 않는다 | `toString` 가림 | O2, R8 |
 | DB 함수는 세션의 search_path·임시 표에 기대지 않는다 | 함수마다 `SET search_path` 고정과 `TG_TABLE_SCHEMA` 한정 | W6, W7 |
 | 이미지 장애가 본 응답을 실패시키지 않는다 | `readSafely`와 서명 실패 `null`, 저장소 꺼짐이면 DB를 읽지 않음 | R3 |
-| 다른 환경의 이미지를 지우지 않는다 | 지우는 대상은 그 환경 DB가 적은 키뿐(정리 작업·철거·초기화). 같은 종류 지적이 두 번 나와(설계 리뷰 1·2차) ADR 안의 삭제 지시를 이 한 규칙으로 맞추고 prefix 전체 삭제는 "그 환경 전용 확인" 조건에서만 둔다 | Q1~Q5. 철거·초기화는 runbook 절차(테스트 밖) |
+| 다른 환경의 이미지를 지우지 않는다 | 지우는 대상은 그 환경 DB가 적은 키뿐(정리 작업·철거). 시연 초기화는 시연 전용 버킷이라 prefix를 비운다(#342). 같은 종류 지적이 두 번 나와(설계 리뷰 1·2차) ADR 안의 삭제 지시를 이 한 규칙으로 맞추고 prefix 전체 삭제는 "그 환경 전용 확인" 조건에서만 둔다 | Q1~Q5. 철거·초기화는 runbook 절차(테스트 밖) |
 | API 응답은 캐시하지 않는다 | Spring Security 기본 머리글 | R5 |
 | multipart 파서는 하나 | `MultipartParts` | O3 |
 | 원본·메타데이터를 남기지 않고 512px 이하만 | 다시 그리기, DB `CHECK` | I5, M1 |
@@ -888,7 +888,7 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 | 7 | 09: §0·§1·§3·§4·§8에 `profileImageUrl`과 이미지 삭제 규칙 | 함 |
 | 8 | 02: §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 | 남음. 열린 PR #369가 02를 고친다. 코드는 이미 02 §2.1(문자열 또는 `null`)대로다 |
 | 9 | recommendation_generation/00 546·931행을 16을 가리키게 | 함 |
-| 10 | 추천 응답 코드와 `demo_reset` | 추천 응답(행사 추천·즉시 추천)은 함. `demo_reset`은 남음(열린 PR #342가 고친다) |
+| 10 | 추천 응답 코드와 `demo_reset` | 함. 추천 응답(행사 추천·즉시 추천)은 1d00e8ff 병합 때, `demo_reset`(3단계 prefix 비우기, 회원 한 명 삭제, 창구 탈퇴)은 #342 머지 뒤 |
 | 11 | `backend/.env.example`·`backend/README.md`에 환경 변수 | 함(강석윤 님 파일, PR 특이사항) |
 | 12 | 유예 시간 하한을 다시 계산한다. #381로 4 × (15 + 1 + 6) = 88초 | 함. 테스트가 87초 실패, 88초 시작을 고정한다 |
 | 13 | 시연 쓰기 차단(#372)이 이미지 올리기·지우기를 `403 DEMO_WRITE_NOT_ALLOWED`로 막는지 테스트로 확인한다 | 함 |
