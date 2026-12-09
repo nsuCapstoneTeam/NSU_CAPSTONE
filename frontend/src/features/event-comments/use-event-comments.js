@@ -51,14 +51,22 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
   const replyRequests = useRef({});
   // 답글 첫 페이지를 받은 칸. 오래된 화면 상태(클로저) 대신 이것으로 판단한다
   const repliesLoaded = useRef({});
-  // 이 화면에서 지운 댓글·답글 id. 지우기 전에 보낸 조회의 응답이 늦게 와도 다시 넣지 않는다
+  // 이 화면에서 지운 답글 id. 지우기 전에 보낸 조회의 응답이 늦게 와도 다시 넣지 않는다
   const removedIds = useRef(new Set());
+  // 이 화면에서 지운 최상위 댓글 id. 답글이 남으면 서버가 "삭제된 댓글" 자리로 주므로 그 자리는 받고,
+  // 지우기 전에 읽은 옛 댓글이 오면 자리로 바꾸거나(답글이 있으면) 뺀다
+  const removedThreads = useRef(new Set());
   // 이 화면에서 고쳐 저장한 댓글·답글 { [id]: 수정 응답 }. 고치기 전에 보낸 조회의 응답이 늦게 와도 옛 글로 되돌리지 않는다
   const editedComments = useRef({});
   // 받은 페이지를 이 화면이 아는 최신 상태로 맞춘다: 지운 것은 빼고, 고친 것은 서버 값이 더 새롭지 않으면 고친 값을 쓴다
   const reconcile = (items) =>
     items
       .filter((c) => !removedIds.current.has(c.id))
+      .flatMap((c) => {
+        if (!removedThreads.current.has(c.id) || c.isDeleted) return [c];
+        if (!c.replyCount) return [];
+        return [{ ...c, body: null, author: null, isMine: false, isDeleted: true, editedAt: null }];
+      })
       .map((c) => {
         const mine = editedComments.current[c.id];
         if (!mine) return c;
@@ -105,6 +113,11 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
         },
         (error) => {
           if (alive.current && seq === loadSeq.current) {
+            // 새로 읽기를 시작하며 버린 답글 요청의 "불러오는 중"을 푼다. 답글 칸에서 다시 [답글 더 보기]를 누를 수 있게
+            replyRequests.current = {};
+            setReplies((all) =>
+              Object.fromEntries(Object.entries(all).map(([id, thread]) => [id, thread.loading ? { ...thread, loading: false } : thread])),
+            );
             setStatus('error');
             setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
           }
@@ -314,7 +327,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
     write(`delete:${comment.id}`, comment.parentId ?? comment.id, async () => {
       await api.remove(comment.id);
       if (!alive.current) return;
-      removedIds.current.add(comment.id);
+      (comment.parentId ? removedIds : removedThreads).current.add(comment.id);
       clearDraft(comment.id);
       if (comment.parentId) {
           setReplies((all) => editThread(all, comment.parentId, (list) => list.filter((c) => c.id !== comment.id)));
