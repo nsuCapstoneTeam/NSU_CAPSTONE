@@ -53,6 +53,18 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
   const repliesLoaded = useRef({});
   // 이 화면에서 지운 댓글·답글 id. 지우기 전에 보낸 조회의 응답이 늦게 와도 다시 넣지 않는다
   const removedIds = useRef(new Set());
+  // 이 화면에서 고쳐 저장한 댓글·답글 { [id]: 수정 응답 }. 고치기 전에 보낸 조회의 응답이 늦게 와도 옛 글로 되돌리지 않는다
+  const editedComments = useRef({});
+  // 받은 페이지를 이 화면이 아는 최신 상태로 맞춘다: 지운 것은 빼고, 고친 것은 서버 값이 더 새롭지 않으면 고친 값을 쓴다
+  const reconcile = (items) =>
+    items
+      .filter((c) => !removedIds.current.has(c.id))
+      .map((c) => {
+        const mine = editedComments.current[c.id];
+        if (!mine) return c;
+        const serverIsNewer = c.editedAt && mine.editedAt && c.editedAt > mine.editedAt;
+        return serverIsNewer ? c : { ...mine, replyCount: c.replyCount ?? mine.replyCount };
+      });
   // 저장하지 못한 수정 글 { [댓글 id]: 글 }. 실패 뒤 목록을 새로 불러 수정 칸이 사라져도 다시 열 때 이어 쓴다
   const [editDrafts, setEditDrafts] = useState({});
   const alive = useRef(true);
@@ -147,7 +159,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       const page = await api.listThreads(eventId, nextCursor);
       // 그사이 목록을 처음부터 다시 불렀으면 이 페이지와 cursor는 버린다
       if (!alive.current || seq !== loadSeq.current) return;
-      setThreads((list) => appendPage(list, page.items.filter((c) => !removedIds.current.has(c.id))));
+      setThreads((list) => appendPage(list, reconcile(page.items)));
       setNextCursor(page.nextCursor);
     } catch (error) {
       if (alive.current && seq === loadSeq.current) setNotice({ tone: 'error', target: 'top', ...messageOf(error, 'read') });
@@ -187,7 +199,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
       repliesLoaded.current[commentId] = true;
       setReplies((all) => {
         const prev = { ...EMPTY_THREAD, ...all[commentId] };
-        const fresh = page.items.filter((c) => !removedIds.current.has(c.id));
+        const fresh = reconcile(page.items);
         const items = cursor ? appendPage(prev.items, fresh) : fresh;
         return {
           ...all,
@@ -268,6 +280,7 @@ export function useEventComments({ eventId, role, demoProfile, demoUserId, api =
     const ok = await write(`edit:${comment.id}`, comment.parentId ?? comment.id, async () => {
       const next = await api.update(comment.id, text.trim());
       if (!alive.current) return;
+      editedComments.current[next.id] = next;
       if (next.parentId) {
         setReplies((all) => editThread(all, next.parentId, (list) => list.map((c) => (c.id === next.id ? next : c))));
       } else {
