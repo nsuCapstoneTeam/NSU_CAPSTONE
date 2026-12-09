@@ -47,8 +47,13 @@ class EventVenueTypeApiIntegrationTest extends EventIntegrationTestBase {
             JsonNode venueType = schemas.path(schema).path("properties").path("venueType");
             assertThat(venueType.path("type").toString()).as("%s의 타입", schema).contains("string", "null");
             List<String> allowed = new ArrayList<>();
-            venueType.path("enum").forEach(value -> allowed.add(value.asString(null)));
+            boolean[] hasJsonNull = {false};
+            venueType.path("enum").forEach(value -> {
+                hasJsonNull[0] |= value.isNull();
+                allowed.add(value.asString(null));
+            });
             assertThat(allowed).as("%s의 허용 값", schema).containsAll(CODES);
+            assertThat(hasJsonNull[0]).as("%s의 enum에 JSON null", schema).isTrue();
         }
     }
 
