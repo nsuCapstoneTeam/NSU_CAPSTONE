@@ -3,6 +3,7 @@
 #   1) 도메인 A 레코드가 Elastic IP를 가리키면 아무것도 지우기 전에 멈춘다
 #   2) 이미 삭제 중인 RDS·Valkey는 삭제를 다시 요청하지 않고 기다리기만 한다
 #   3) all은 Project 태그가 없는 S3 버킷·IAM 정책을 지우지 않는다
+#   4) all의 사전 조회(태그·버킷 목록·연결 정책)가 실패하면 아무것도 지우지 않고 멈춘다
 #
 #   backend/deploy/test/teardown-test.sh
 set -euo pipefail
@@ -14,6 +15,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # 환경 변수로 상태를 정한다: FAKE_DNS_HIT=1(A 레코드가 주소를 가리킴), FAKE_DELETING=1(RDS·Valkey 삭제 중),
+# FAKE_FAIL=<list-policy-tags|list-buckets|list-attached-role-policies>(그 조회가 AccessDenied로 실패),
 # 나머지는 고정: 인스턴스 없음, Elastic IP 한 개(1.2.3.4), 버킷 nsu-demo-tagged(태그 있음)·nsu-demo-other(없음),
 # 역할에 고객 관리형 정책 OwnedPolicy(태그 있음, 연결 0)·OtherPolicy(태그 없음)가 붙어 있다.
 mkdir -p "$TMP/bin"
@@ -21,6 +23,7 @@ cat >"$TMP/bin/aws" <<'AWS'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE_LOG"
 svc="$1"; sub="$2"
+if [[ "${FAKE_FAIL:-}" == "$sub" ]]; then echo "An error occurred (AccessDenied) when calling the $sub operation" >&2; exit 254; fi
 case "$sub" in
   get-caller-identity) [[ "$*" == *Account* ]] && echo 000000000000 || echo "arn:aws:iam::000000000000:user/test" ;;
   get-resources) printf 'arn:aws:ec2:r:0:instance/i-1\tarn:aws:s3:::nsu-demo-tagged\n' ;;
@@ -97,6 +100,16 @@ check "태그 있는 정책은 지움" 1 "$(calls 'delete-policy --policy-arn ar
 check "태그 없는 정책은 지우지 않음" 0 "$(calls 'delete-policy --policy-arn arn:aws:iam::000000000000:policy/OtherPolicy')"
 check "태그 없는 정책은 역할에서 뗌" 1 "$(calls 'detach-role-policy --role-name nsu-demo-ec2 --policy-arn arn:aws:iam::000000000000:policy/OtherPolicy')"
 check "확인 목록에 정책 안내" 1 "$(grep -c '역할에서 떼기만 하는 IAM 정책(Project 태그 없음): OtherPolicy' "$TMP/out")"
+
+for failing in list-policy-tags list-buckets list-attached-role-policies; do
+  echo "== all: $failing 조회가 실패하면 아무것도 지우지 않고 멈춘다"
+  run all FAKE_FAIL=$failing
+  check "종료 코드가 0이 아님" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+  check "끝 문구 없음" 0 "$(grep -c 'all 끝' "$TMP/out")"
+  for call in terminate-instances release-address delete-db-instance delete-replication-group delete-bucket detach-role-policy delete-policy delete-role; do
+    check "$call 호출 없음" 0 "$(calls "$call")"
+  done
+done
 
 echo
 if [[ $fails -eq 0 ]]; then echo "모두 통과"; else echo "실패 ${fails}건"; exit 1; fi

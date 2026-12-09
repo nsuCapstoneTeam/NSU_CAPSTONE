@@ -240,17 +240,19 @@ curl -sI --cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/i
 
 결과(2026-12-09, `clapsound.me`): 22번은 규칙을 지운 뒤 연결 안 됨, 8080·5432·6379 연결 안 됨, `http`는 301 → `https://clapsound.me/`, 인증서 없이 `https`는 403이고 `strict-transport-security: max-age=31536000`, 인증서(Let's Encrypt, 2027-03-08까지)를 주면 200, 브라우저에 `.p12`를 설치하고 접속하면 "시연 서버 준비 중입니다.", 서버의 `sudo certbot renew --dry-run` 성공. 8080은 서버에 듣는 것이 없어 약한 근거이고 backend 배포 뒤 다시 본다. 미검증: 팀 전용에서 폐기한 인증서, 휴대폰의 `.p12` 설치.
 
-SSH 접속 기록(N7). 대상 서버에 SSH 공개키로 로그인했다가 나오는 것을 한 번 하고, 그 기록이 호스트와 CloudWatch에 같은 계정·IP·시각으로 남는지 본다. 22번은 작업 때만 연다(`ssh-allow.sh` 또는 콘솔에서 '내 IP'를 추가했다가 닫는다).
+SSH 접속 기록(N7). 대상 서버에 SSH 공개키로 로그인했다가 나오는 것을 한 번 하고, 그 기록이 호스트와 CloudWatch에 같은 계정·IP·시각으로 남는지 본다. 22번은 작업 때만 연다(`ssh-allow.sh` 또는 콘솔에서 '내 IP'를 추가했다가 닫는다). 로그를 읽는 SSH 연결도 로그인 기록을 남기므로 "마지막 몇 줄"로는 시험 세션을 고를 수 없다. 시험 접속의 시작·종료 시각(UTC)과 내 공인 IP로 세션을 특정하고, 그 세션의 sshd PID로 로그인과 종료를 함께 찾는다.
 
 ```bash
 ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password $H true   # 비밀번호 인증은 거절(Permission denied)
-ssh $H true                                                                   # 공개키 로그인·종료 한 번
-ssh $H 'sudo grep -E "Accepted publickey|session (opened|closed)" /var/log/auth.log | tail -4'
+date -u +%FT%TZ; ssh $H true; date -u +%FT%TZ                                 # 공개키 로그인·종료 한 번. 두 시각과 내 IP(curl -s https://checkip.amazonaws.com)를 적어 둔다
+# 서버: 그 시간 구간의 시험 세션. 로그인 줄의 sshd[PID]와 IP를 확인하고 같은 PID의 session opened·closed를 찾는다
+ssh $H 'sudo grep -E "Accepted publickey|session (opened|closed)" /var/log/auth.log' | grep "<내 IP>"
+# CloudWatch: 같은 시간 구간(밀리초)의 로그인 줄. 호스트 줄의 PID·계정·IP·시각과 같은지 본다
 aws logs filter-log-events --profile nsu-demo --log-group-name /nsu-demo/ssh \
-  --filter-pattern '"Accepted publickey"' --query 'events[].message' --output text | tail -2
+  --start-time <시작 epoch ms> --end-time <종료 epoch ms> --filter-pattern '"sshd"' --query 'events[].message' --output text
 ```
 
-호스트 줄의 계정·접속 IP·시각이 CloudWatch 줄과 같아야 한다. 결과: **미검증**(공개키 로그인 기록 대조는 아직 하지 않았다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
+호스트의 로그인·종료 줄과 CloudWatch의 같은 PID 줄(`Accepted publickey`와 `session closed`)이 계정·IP·시각까지 같아야 한다. 로그 에이전트는 `/var/log/auth.log` 전체를 보내도록 설정돼 있다(`backend/deploy/ec2/cloudwatch-agent.json`). 결과: **미검증**(공개키 로그인 기록 대조는 아직 하지 않았다. 수신 확인은 12-09에 로그 그룹에 SSH 로그가 들어오는 것까지만 봤다).
 
 ### 7-4. 비밀값 주입(AC2)과 Redis 대체 확인(D1·D3)
 

@@ -25,10 +25,14 @@ snaps="$(aws rds describe-db-snapshots --snapshot-type manual \
 # 확인 목록과 삭제 대상은 같은 기준(Project 태그)이다. 이름 접두어만 같은 리소스는 지우지 않는다
 tagged="$(aws resourcegroupstaggingapi get-resources --tag-filters "Key=Project,Values=$PROJECT" \
   --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n' | sort)"
-# 고객 관리형 정책은 Project 태그가 있을 때만 지운다(없으면 역할에서 떼기만 한다)
+# 고객 관리형 정책은 Project 태그가 있을 때만 지운다(없으면 역할에서 떼기만 한다).
+# 태그 조회가 실패하면 소유를 알 수 없으므로 멈춘다(실패를 "태그 있음"으로 읽지 않는다)
 policy_owned() {
-  [[ "$(aws iam list-policy-tags --policy-arn "$1" \
-    --query "length(Tags[?Key=='Project' && Value=='$PROJECT'])" --output text)" != 0 ]]
+  local n
+  n="$(aws iam list-policy-tags --policy-arn "$1" \
+    --query "length(Tags[?Key=='Project' && Value=='$PROJECT'])" --output text)" || die "IAM 정책 태그 조회 실패: ${1##*/}"
+  [[ "$n" =~ ^[0-9]+$ ]] || die "IAM 정책 태그 조회 결과를 읽을 수 없습니다: ${1##*/}: $n"
+  (( n > 0 ))
 }
 ROLE="$PROJECT-ec2"
 
@@ -37,7 +41,9 @@ echo "$tagged"
 echo "지울 RDS 수동 스냅샷: ${snaps:-없음}"
 buckets=""
 if [[ "$scope" == all ]]; then
-  for b in $(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$PROJECT-')].Name" --output text); do
+  # 조회는 먼저 변수에 받는다: for 안의 명령 치환은 조회 실패를 삼켜 빈 목록으로 보이게 한다
+  names="$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$PROJECT-')].Name" --output text)"
+  for b in $names; do
     if grep -qxF "arn:aws:s3:::$b" <<<"$tagged"; then
       buckets+="$b "
     else
@@ -46,7 +52,8 @@ if [[ "$scope" == all ]]; then
   done
   echo "지울 S3 버킷: ${buckets:-없음}"
   if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
-    for arn in $(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text); do
+    attached="$(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text)"
+    for arn in $attached; do
       [[ "$arn" != arn:aws:iam::aws:policy/* ]] || continue
       if policy_owned "$arn"; then echo "지울 IAM 정책: ${arn##*/}"; else echo "역할에서 떼기만 하는 IAM 정책(Project 태그 없음): ${arn##*/}"; fi
     done
@@ -171,7 +178,8 @@ if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   for p in $(aws iam list-role-policies --role-name "$ROLE" --query 'PolicyNames' --output text); do
     aws iam delete-role-policy --role-name "$ROLE" --policy-name "$p"
   done
-  for arn in $(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text); do
+  attached="$(aws iam list-attached-role-policies --role-name "$ROLE" --query 'AttachedPolicies[].PolicyArn' --output text)"
+  for arn in $attached; do
     aws iam detach-role-policy --role-name "$ROLE" --policy-arn "$arn"
     [[ "$arn" != arn:aws:iam::aws:policy/* ]] || continue # AWS 관리 정책은 떼기만 한다
     # Project 태그가 없는 정책은 소유를 알 수 없으므로 떼기만 한다(필요하면 콘솔에서 지운다)
