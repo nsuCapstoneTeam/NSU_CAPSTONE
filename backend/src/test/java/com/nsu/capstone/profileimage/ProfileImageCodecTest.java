@@ -115,9 +115,9 @@ class ProfileImageCodecTest {
         assertThat(output.getAll()).contains("이미지를 읽지 못했다").contains("java.lang.IllegalStateException");
     }
 
-    /** JDK는 디코딩 중의 OutOfMemoryError를 IIOException으로 감싼다. 파일 문제가 아니라 서버 문제다. */
+    /** JDK는 디코딩 중의 OutOfMemoryError를 IIOException으로 감싼다. 파일 문제가 아니라 서버 문제라 400이 아니라 500으로 간다. */
     @Test
-    void 원인이_Error면_ERROR로_남긴다() {
+    void 원인이_Error면_서버_오류로_넘기고_ERROR로_남긴다() {
         Logger logger = (Logger) LoggerFactory.getLogger(ProfileImageCodec.class);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
         logs.start();
@@ -125,7 +125,8 @@ class ProfileImageCodecTest {
         try {
             assertThatThrownBy(() -> failingWith(new IIOException("읽기 실패", new OutOfMemoryError()))
                             .normalize(encode(filled(8, 8, Color.BLUE), "png")))
-                    .isInstanceOf(BusinessException.class);
+                    .isNotInstanceOf(BusinessException.class)
+                    .hasCauseInstanceOf(IIOException.class);
         } finally {
             logger.detachAppender(logs);
         }
