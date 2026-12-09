@@ -16,6 +16,7 @@
     "@fontsource/jua": "^5.3.0",
     "@fontsource/noto-sans-kr": "^5.3.1",
     "@fontsource/pacifico": "^5.3.0",
+    "@portone/browser-sdk": "0.2.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

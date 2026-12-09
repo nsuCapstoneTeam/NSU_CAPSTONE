@@ -17,6 +17,8 @@ export const ROUTES = {
   'artist-signup': '/signup/artist',
   'organizer-signup': '/signup/organizer',
   'signup-complete': '/signup/complete',
+  // 개인정보 처리방침 (NSU-212): 로그인 없이 열림. 시연 배너와 가입 화면이 새 탭으로 엶
+  privacy: '/privacy',
 };
 
 // 브라우저 탭·방문 기록에 보일 화면 이름
@@ -32,7 +34,31 @@ const TITLES = {
   'artist-signup': '아티스트 회원가입',
   'organizer-signup': '행사 관계자 회원가입',
   'signup-complete': '가입 완료',
+  privacy: '개인정보 처리방침',
+  'event-detail': '행사 상세',
 };
+
+// 행사 상세 (NSU-197): /events/{eventId}. 행사 목록 API가 아직 없어(NSU-191) 주소에 담은 ID로 엽니다.
+// 화면 이름은 'event-detail'이고, 주소는 ID가 있어야 만들 수 있어 ROUTES 표 밖에 둡니다.
+const EVENT_DETAIL = /^\/events\/([^/]+)\/?$/;
+
+// 주소 → 행사 ID. 행사 상세 주소가 아니면 null. ID는 해석하지 않고 그대로 넘깁니다(형식은 서버가 400으로 판정)
+export function eventIdOf(pathname = '') {
+  const match = EVENT_DETAIL.exec(`/${String(pathname).split(/[?#]/)[0].replace(/^\/+/, '')}`);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]) || null;
+  } catch {
+    return match[1];
+  }
+}
+
+// 행사 ID → 행사 상세 주소
+export const eventDetailPath = (eventId) => `/events/${encodeURIComponent(eventId)}`;
+
+// 주메뉴에서 강조할 메뉴: 메뉴에 없는 화면은 속한 메뉴로 (행사 상세 → 행사 찾기)
+const NAV_PARENT = { 'event-detail': 'events' };
+export const navPageOf = (page) => (Object.hasOwn(NAV_PARENT, page) ? NAV_PARENT[page] : page);
 
 // 주소를 직접 열거나 새로고침했을 때 바로 보여 주지 않는 화면 (가입 직후에만 의미가 있음) → 홈으로
 const NOT_ON_LOAD = new Set(['signup-complete']);
@@ -46,6 +72,7 @@ export const pathOf = (page) => (has(ROUTES, page) ? ROUTES[page] : '/');
 // 주소 → 화면 이름. 끝의 '/'와 대소문자는 무시하고, 모르는 주소면 'home'
 // onLoad: 처음 열거나 새로고침한 경우 (가입 완료처럼 흐름 중간 화면은 홈으로)
 export function pageOf(pathname = '/', { onLoad = false } = {}) {
+  if (eventIdOf(pathname)) return 'event-detail';
   const path = `/${String(pathname).toLowerCase().split(/[?#]/)[0].replace(/^\/+|\/+$/g, '')}`;
   const page = Object.keys(ROUTES).find((key) => ROUTES[key] === path) ?? 'home';
   return onLoad && NOT_ON_LOAD.has(page) ? 'home' : page;

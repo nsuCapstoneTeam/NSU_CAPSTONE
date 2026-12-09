@@ -19,7 +19,13 @@ import java.util.concurrent.Executors;
 final class FakeAiServer implements AutoCloseable {
 
     record RecordedRequest(
-            String method, String path, String contentType, String requestId, String upgrade, String body) {}
+            String method,
+            String path,
+            String contentType,
+            String requestId,
+            String upgrade,
+            String authorization,
+            String body) {}
 
     interface Reply {
         void send(HttpExchange exchange) throws IOException, InterruptedException;
@@ -93,6 +99,7 @@ final class FakeAiServer implements AutoCloseable {
                 exchange.getRequestHeaders().getFirst("Content-Type"),
                 exchange.getRequestHeaders().getFirst("X-Request-Id"),
                 exchange.getRequestHeaders().getFirst("Upgrade"),
+                exchange.getRequestHeaders().getFirst("Authorization"),
                 new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
         Reply reply = replies.size() > 1 ? replies.poll() : replies.peek();
         try {

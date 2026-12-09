@@ -38,7 +38,9 @@ public class EventAccess {
         /** 추천 입력(03 §8.1). 행사를 한 번 읽어 고정할 뿐이라 잠그지 않는다(03 §8.4). */
         RECOMMEND(Lock.NONE, Who.OWNER, State.OPEN_AND_NOT_STARTED),
         /** 댓글 읽기·쓰기(10 댓글 API). PUBLIC 행사만 통과하고 상태는 보지 않는다. 잠그지 않는다. */
-        COMMENT(Lock.NONE, Who.PUBLIC_ONLY, State.ANY);
+        COMMENT(Lock.NONE, Who.PUBLIC_ONLY, State.ANY),
+        /** 추천 결과 곡 재생(ADR recommendation_generation/03). 등록자만 하고, 취소·시작한 행사의 결과도 본다. 잠그지 않는다. */
+        RECOMMENDATION_RESULT(Lock.NONE, Who.OWNER, State.ANY);
 
         private enum Lock {
             NONE,

@@ -218,6 +218,53 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
         assertThat(catalog.activeCandidates()).isEmpty();
     }
 
+    /** 곡 하나의 사실을 읽는 비용은 아티스트 수에 비례하지 않는다. 재생할 때마다 부르는 읽기다. */
+    @Test
+    void doesNotJudgeEveryArtistToReadOneSong() {
+        UUID musicId = activeSong("첫 곡");
+        addTurnedOnArtists(1000);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+            long before = userRowsReadInThisSession();
+            assertThat(catalog.facts(List.of(musicId)).get(musicId).artistRecommendationEnabled())
+                    .isTrue();
+
+            assertThat(userRowsReadInThisSession() - before).isLessThan(10);
+        });
+    }
+
+    /** 기준 아티스트까지 모두 AI 추천을 켜고 곡을 가진 상태로 만든다. 통계를 갱신해 실행 계획이 크기를 알게 한다. */
+    private void addTurnedOnArtists(int count) {
+        jdbcTemplate.update("""
+                INSERT INTO users
+                SELECT (jsonb_populate_record(u, jsonb_build_object(
+                           'id', gen_random_uuid(), 'email', 'bulk' || n || '@example.com'))).*
+                FROM users u, generate_series(1, ?) AS n
+                WHERE u.id = ?
+                """, count, artist.getId());
+        jdbcTemplate.update("""
+                INSERT INTO music
+                    (id, artist_id, title, is_cover, is_own_composition, has_third_party_rights,
+                     is_collectively_managed, rights_basis, rights_warranty_version, rights_warranted_at,
+                     upload_sha256, audio_revision, created_at)
+                SELECT gen_random_uuid(), id, '다른 곡', FALSE, TRUE, FALSE, FALSE, 'DECLARED', 'v1', now(),
+                       sha256(convert_to(id::text, 'UTF8')), 1, now()
+                FROM users WHERE role = 'ARTIST' AND id <> ?
+                """, artist.getId());
+        jdbcTemplate.update("""
+                INSERT INTO ai_analysis_consents (id, artist_id, consent_version, consented_at)
+                SELECT gen_random_uuid(), id, 'v1', now() FROM users WHERE role = 'ARTIST'
+                """);
+        jdbcTemplate.execute("ANALYZE users, music, ai_analysis_consents, music_audio_revisions");
+    }
+
+    private long userRowsReadInThisSession() {
+        return jdbcTemplate.queryForObject(
+                "SELECT coalesce(sum(seq_tup_read + coalesce(idx_tup_fetch, 0)), 0) "
+                        + "FROM pg_stat_xact_user_tables WHERE relname = 'users'",
+                Long.class);
+    }
+
     private void turnOnRecommendation(User user) throws Exception {
         mockMvc.perform(put(AI_RECOMMENDATION)
                         .header("Authorization", bearer(user))

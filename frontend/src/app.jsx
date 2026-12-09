@@ -4,8 +4,10 @@ import brandMarkDark from './assets/clap-sound-mark-dark.svg';
 import teamLogo from './assets/hallaemallae-logo.png';
 import { INITIAL_PROFILE, INITIAL_POSTS } from './data/demo-data.js';
 import useStoredState from './hooks/use-stored-state.js';
-import { pageOf, pathOf, titleOf } from './routes.js';
+import { eventDetailPath, eventIdOf, navPageOf, pageOf, pathOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
+// 모바일 본인확인 창에서 돌아온 주소를 첫 화면을 정하기 전에 /mypage로 바꿈 (NSU-149)
+import './features/identity-verification/identity-return.js';
 import './app.css';
 import useAuthSession from './features/auth/use-auth-session.js';
 import { authSession, pageAfterLogin, profileForSession, quickLoginUserId } from './features/auth/auth-session.js';
@@ -14,6 +16,7 @@ import Icon from './components/common/icon.jsx';
 import MainNav from './components/common/main-nav.jsx';
 import PageLoading from './components/common/page-loading.jsx';
 import PageLoadBoundary from './components/common/page-load-boundary.jsx';
+import DemoBanner from './components/common/demo-banner.jsx';
 import Home from './features/home/home-page.jsx';
 import SignUpComplete from './features/auth/pages/sign-up-complete-page.jsx';
 import { STATUS_VALUES as SCHEDULE_STATUSES } from './features/my-page/availability.js';
@@ -46,6 +49,7 @@ const LOGIN_FLOW_PAGES = [
 // 코드를 받지 못했을 때 [다시 시도]로 돌아올 수 없음
 const Matching = lazy(() => import('./features/matching/matching-page.jsx'));
 const EventSearch = lazy(() => import('./features/event-search/event-search-page.jsx'));
+const EventDetailPage = lazy(() => import('./features/event-search/event-detail-page.jsx'));
 const Board = lazy(() => import('./features/board/board-page.jsx'));
 const MyPage = lazy(() => import('./features/my-page/my-page.jsx'));
 const ArtistLogin = lazy(() => import('./features/auth/components/artist-login.jsx'));
@@ -54,6 +58,7 @@ const SignupRoleSelect = lazy(() => import('./features/auth/components/signup-ro
 const ArtistSignUp = lazy(() => import('./features/auth/pages/artist-sign-up-page.jsx'));
 const OrganizerSignUp = lazy(() => import('./features/auth/pages/organizer-sign-up-page.jsx'));
 const AuthRequired = lazy(() => import('./features/auth/pages/auth-required-page.jsx'));
+const PrivacyPage = lazy(() => import('./features/auth/pages/privacy-page.jsx'));
 
 // 주 메뉴 [화면 key, 이름]
 const NAV_ITEMS = [
@@ -68,6 +73,8 @@ export default function App() {
   // 현재 화면 이름 (라우터 라이브러리 대신 상태로 전환)
   // 처음에는 주소로 정함 (/events로 열면 행사 찾기). 이후에는 navigate()가 화면과 주소를 함께 바꿈 (NSU-119)
   const [page, setPage] = useState(() => pageOf(window.location.pathname, { onLoad: true }));
+  // 주소로 연 행사 상세의 행사 ID (NSU-197). 주소 /events/{eventId}에서 읽음
+  const [eventId, setEventId] = useState(() => eventIdOf(window.location.pathname));
   // 브라우저에 저장되는 상태들. 세 번째 값은 저장 실패 여부
   const [theme, setTheme, themeError] = useStoredState(
     'hallaemallae-theme',
@@ -126,8 +133,14 @@ export default function App() {
   });
   // 관심 아티스트 id 목록 (추천 결과에만 있는 아티스트도 저장되므로 형식만 확인, NSU-139)
   const [saved, setSaved, savedError] = useStoredState('hm-mvp-saved-v1', [], isSavedArtistList);
-  // search: 마지막 매칭 검색 조건, notice: 화면 위 알림 문구
+  // search: 즉시 추천 상태(고르던 조건·진행 중 검색·마지막 결과, 계정별, NSU-126), notice: 화면 위 알림 문구
   const [search, setSearch] = useState(null);
+  // 즉시 추천의 로그인 세션 번호: 로그인·로그아웃마다 올려 앞 세션의 조건·결과·늦은 응답을 쓰지 않게 함 (NSU-126)
+  const [searchSession, setSearchSession] = useState(0);
+  function resetSearch() {
+    setSearch(null);
+    setSearchSession((n) => n + 1);
+  }
   // 마이페이지를 열 때 처음 보여 줄 탭 (보통 프로필). 외부 계정 연결에서 돌아왔으면 작업물
   const [myPageTab, setMyPageTab] = useState(() => startupLink.peek()?.tab ?? 'profile');
   const [notice, setNotice] = useState('');
@@ -163,7 +176,8 @@ export default function App() {
   // 화면만 바꾸고 로그인 상태는 건드리지 않음 (가입을 마치면 그때 예전 로그인이 끝남: profileAfterSignUp)
   function navigate(next, { replace = false } = {}) {
     showPage(next);
-    const path = pathOf(next);
+    // 행사 상세는 주소에 행사 ID가 들어감 (로그인을 마치고 돌아올 때도 같은 행사)
+    const path = next === 'event-detail' && eventId ? eventDetailPath(eventId) : pathOf(next);
     // 같은 화면을 다시 누르면 기록을 늘리지 않음
     if (replace || window.location.pathname === path) window.history.replaceState({ page: next }, '', path);
     else window.history.pushState({ page: next }, '', path);
@@ -172,23 +186,23 @@ export default function App() {
   // 기록을 따라 움직이는 것뿐이라 로그아웃 같은 부수 효과는 없음 (가입 화면으로 돌아가도 로그인 유지)
   const onHistoryMove = useEffectEvent(() => {
     const next = pageOf(window.location.pathname);
+    // 행사 상세끼리 오가면 화면 이름은 같아도 행사가 바뀜. 행사 ID가 실제로 바뀔 때만 화면을 새로 보임
+    const nextEventId = next === 'event-detail' ? eventIdOf(window.location.pathname) : null;
+    const eventChanged = next === 'event-detail' && page === 'event-detail' && nextEventId !== eventId;
+    if (nextEventId) setEventId(nextEventId);
     // 같은 화면 안의 이동(본문 바로가기 링크 #main-content 등)은 무시
-    if (next !== page) showPage(next);
+    if (next !== page || eventChanged) showPage(next);
   });
   useEffect(() => {
     // 처음 연 주소를 정리 (모르는 주소·가입 완료는 홈 주소로)
     const first = pageOf(window.location.pathname, { onLoad: true });
-    window.history.replaceState({ page: first }, '', pathOf(first) + window.location.hash);
+    const firstPath = first === 'event-detail' ? eventDetailPath(eventIdOf(window.location.pathname)) : pathOf(first);
+    window.history.replaceState({ page: first }, '', firstPath + window.location.hash);
     // 화면이 바뀔 때 직접 맨 위로 올리므로, 브라우저가 예전 스크롤 위치로 옮기지 않게 함
     window.history.scrollRestoration = 'manual';
     window.addEventListener('popstate', onHistoryMove);
     return () => window.removeEventListener('popstate', onHistoryMove);
   }, []);
-  // 매칭 화면에서 '행사 등록하러 가기' → 마이페이지 '내 행사' 탭으로 (NSU-95)
-  function openMyEvents() {
-    navigate('mypage');
-    setMyPageTab('events');
-  }
   // 관심 아티스트 저장/해제 토글
   function toggleSaved(id) {
     setSaved(
@@ -203,6 +217,7 @@ export default function App() {
   // 로그인을 마친 뒤: 프로필에 이름·역할 반영 → 돌아갈 화면(없으면 마이페이지)으로 이동
   // roleChanged: 로그인한 화면과 계정 역할이 달라 계정 역할로 들어감 (NSU-94 결정 2026-10-08)
   function finishLogin(nextSession, { roleChanged = false } = {}) {
+    resetSearch();
     // 같은 계정이면 저장한 프로필을 이어 쓰고, 다른 계정이면 그 계정의 초기 프로필로 시작
     setStoredProfile((current) => {
       const shown = profileForSession(nextSession, current, INITIAL_PROFILE);
@@ -231,6 +246,7 @@ export default function App() {
   // 가입 화면은 앞 프로필을 이어받지 않고 초기값에서 만든 프로필(가입 응답의 userId 포함)을 넘김
   function profileAfterSignUp(next) {
     endSession();
+    resetSearch();
     setStoredProfile(next);
   }
   // 가입 완료 → '프로필 채우러 가기': 새 계정으로 시작
@@ -250,6 +266,7 @@ export default function App() {
   // 로그아웃: 토큰과 세션을 지우고 홈으로 (프로필은 유지)
   function logout() {
     endSession();
+    resetSearch();
     navigate('home');
     setNotice('로그아웃했습니다.');
   }
@@ -262,6 +279,8 @@ export default function App() {
       >
         본문으로 이동
       </a>
+      {/* 시연 환경 배너 (NSU-212): 로그인 화면을 포함한 모든 화면에 늘 보임 */}
+      <DemoBanner />
       {/* 로그인 화면은 사진 배경을 화면 맨 위까지 채우기 위해 상단 메뉴·체험판 안내를 숨김 */}
       {!isLoginScreen && (
         <>
@@ -289,7 +308,7 @@ export default function App() {
               {/* 주 메뉴 + 스포트라이트 (NSU-181). 비로그인 상태로 마이페이지를 누르면 로그인 안내로 이동 */}
               <MainNav
                 items={NAV_ITEMS}
-                current={page}
+                current={navPageOf(page)}
                 onSelect={(key) => {
                   if (key === 'mypage' && !session) {
                     navigate('auth-required');
@@ -321,7 +340,14 @@ export default function App() {
                     <button className="text-button header-logout" onClick={logout}>로그아웃</button>
                   </div>
                 ) : (
-                  <button className="primary small" onClick={() => navigate('artist-login')}>
+                  <button
+                    className="primary small"
+                    onClick={() => {
+                      navigate('artist-login');
+                      // 주소로 연 행사 상세에서 로그인하면 그 행사로 돌아감 (위쪽 로그인 버튼도 같게, Codex 리뷰)
+                      if (page === 'event-detail') setReturnTo('event-detail');
+                    }}
+                  >
                     로그인
                   </button>
                 )}
@@ -380,12 +406,9 @@ export default function App() {
             {/* 아티스트 매칭·출연료 열람은 행사 관계자(EVENT_PARTNER) 기능 (EVT-041, ART-028) */}
             {page === 'match' && session?.role === 'organizer' && (
               <Matching
-                saved={saved}
-                toggleSaved={toggleSaved}
                 search={search}
                 setSearch={setSearch}
-                events={myEvents.events}
-                onGoToEvents={openMyEvents}
+                sessionKey={`${session?.userId ?? ''}#${searchSession}`}
               />
             )}{' '}
             {/* 아티스트이거나 비로그인이면 행사 관계자 로그인 안내 */}
@@ -492,6 +515,31 @@ export default function App() {
             )}{' '}
             {/* 행사 찾기 (NSU-116): 공개 행사를 지역별로 보기. 지금은 누구나 볼 수 있음 (로그인 필요 여부는 팀 확정 필요) */}
             {page === 'events' && <EventSearch notify={setNotice} />}{' '}
+            {/* 주소로 연 행사 상세 (NSU-197): 행사 API가 로그인을 요구함 (행사 API §4) */}
+            {page === 'event-detail' && session && (
+              <EventDetailPage
+                key={eventId}
+                eventId={eventId}
+                notify={setNotice}
+                onBack={() => navigate('events')}
+                onLogin={() => {
+                  navigate('artist-login');
+                  setReturnTo('event-detail');
+                }}
+              />
+            )}{' '}
+            {page === 'event-detail' && !session && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('event-detail');
+                }}
+                title="로그인하면 행사를 볼 수 있어요."
+                description="행사 상세는 로그인한 회원만 볼 수 있어요. 로그인하면 이 행사로 돌아와요."
+              />
+            )}{' '}
+            {/* 개인정보 처리방침 (NSU-212): 로그인 없이 누구나 봄 */}
+            {page === 'privacy' && <PrivacyPage />}{' '}
             {page === 'board' && (
               <Board
                 posts={posts}
@@ -521,7 +569,10 @@ export default function App() {
           <span>
             졸업 작품 MVP · 결제·정산 미제공
             <br />
-            데이터는 이 브라우저에만 저장됩니다.
+            {/* 서버 모드는 가입 정보 등이 시연 서버에 저장되므로 처리방침과 맞게 (ADR demo_environment/00 §2) */}
+            {AUTH_API_MODE === 'server'
+              ? '가입 정보처럼 서버에 연결한 내용은 시연 서버에 저장되고, 나머지 화면의 내용은 이 브라우저에만 저장됩니다.'
+              : '데이터는 이 브라우저에만 저장됩니다.'}
           </span>
         </div>
       </footer>

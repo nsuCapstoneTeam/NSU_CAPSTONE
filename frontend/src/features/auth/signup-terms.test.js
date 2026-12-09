@@ -1,8 +1,9 @@
 // 가입 약관 상수 테스트 (실행: node --test src/features/auth/signup-terms.test.js)
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { REQUIRED_TERM_VERSIONS, SIGNUP_TERMS, TERM_PLACEHOLDERS } from './signup-terms.js';
+import { REQUIRED_TERM_VERSIONS, SIGNUP_TERMS, TERM_PLACEHOLDERS, privacySections } from './signup-terms.js';
 
 // 약관 id → { 버전 → 짧은 이름·체크박스 문구·본문을 이어 붙인 값의 SHA-256 } (ADR demo_environment/00 §3)
 // 문구를 바꾸면 이 테스트가 실패합니다. 그 약관의 버전을 올리고 새 버전 줄을 더하세요. 이미 있는 줄은 고치지 않습니다.
@@ -48,6 +49,47 @@ describe('필수 약관 상수', () => {
   it('본문의 <…> 자리표시자는 모두 정해 둔 목록 안에 있다', () => {
     const text = JSON.stringify(SIGNUP_TERMS);
     for (const found of text.match(/<[^<>]+>/g) ?? []) {
+      assert.ok(TERM_PLACEHOLDERS.includes(found), found);
+    }
+  });
+});
+
+describe('개인정보 처리방침 (ADR demo_environment/00 부록 B, NSU-212)', () => {
+  const text = (sections) => JSON.stringify(sections);
+
+  it('11개 절이고, 2·5·6번은 가입 약관의 표·위탁 문장을 그대로 쓴다', () => {
+    const sections = privacySections();
+    assert.equal(sections.length, 11);
+    const privacy = SIGNUP_TERMS.find((t) => t.id === 'privacy');
+    const overseas = SIGNUP_TERMS.find((t) => t.id === 'overseas-transfer');
+    assert.deepEqual(sections[1].body[0], privacy.body.find((b) => b.type === 'table'));
+    assert.match(sections[4].body[0].text, /^<SMS 업체 법인명>\(CoolSMS/);
+    assert.deepEqual(sections[5].body[0], overseas.body.find((b) => b.type === 'table'));
+  });
+
+  it('재생(NSU-87)이 배포에 없으면 재생 주소 발급 기록 행과 원본 재생 주소 문장을 뺀다', () => {
+    assert.ok(!text(privacySections(false)).includes('재생 주소'));
+    assert.ok(text(privacySections(true)).includes('재생 주소 발급 기록'));
+    assert.ok(text(privacySections(true)).includes('원본 재생 주소는'));
+  });
+
+  it('9번 브라우저 저장 표의 행이 ADR 부록 B와 같다 (서버 모드의 행사는 서버에 저장하므로 빠짐, PR #358)', () => {
+    const adr = readFileSync(
+      new URL('../../../../docs/adr/demo_environment/00_demo_signup_screen_and_notices.md', import.meta.url),
+      'utf8',
+    );
+    const line = adr.split('\n').find((l) => l.includes('아직 서버에 연결하지 않은 화면('));
+    const [item, keep] = line.split('|').map((cell) => cell.trim()).filter(Boolean);
+    const rows = privacySections()
+      .flatMap((section) => section.body)
+      .filter((block) => block.type === 'table')
+      .flatMap((table) => table.rows);
+    assert.ok(rows.some(([a, b]) => a === item && b === keep), item);
+    assert.ok(!item.includes('행사'));
+  });
+
+  it('처리방침의 <…> 자리표시자도 정해 둔 목록 안에 있다', () => {
+    for (const found of text(privacySections(true)).match(/<[^<>]+>/g) ?? []) {
       assert.ok(TERM_PLACEHOLDERS.includes(found), found);
     }
   });

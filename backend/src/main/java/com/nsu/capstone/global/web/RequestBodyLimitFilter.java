@@ -24,7 +24,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 업로드 매핑의 multipart를 뺀 모든 요청의 본문을 64KiB로 제한한다(ADR request_body_limit/00, music_upload/04 §7.2). 순서는
- * 요청 ID 필터와 HTTP 관측 필터 다음이고, Spring FormContentFilter와 Spring Security보다 앞이다.
+ * 요청 ID 필터와 HTTP 관측 필터 다음이고, Spring Security보다 앞이다. Boot의 FormContentFilter는 꺼 두었다(ADR request_body_limit/01).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)

@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -56,6 +57,11 @@ class RecommendationViews {
             CurrentFacts now = currentFacts(ranking.musicIds());
             return RecommendationView.shown(ranking.retainActive(now.music()), now);
         });
+    }
+
+    /** 곡 하나의 지금 값으로 재생을 판정한다. 트랜잭션을 열지 않고 부르는 쪽의 것에서 읽는다. */
+    Optional<PlayableAudio> playable(MusicRevision stored) {
+        return RecommendationView.playable(stored, currentFacts(List.of(stored.musicId())));
     }
 
     private CurrentFacts currentFacts(Collection<UUID> musicIds) {
