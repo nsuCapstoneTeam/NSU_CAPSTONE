@@ -20,14 +20,14 @@ echo "$*" >> "$FAKE_LOG"
 case "$1" in
   pull) [[ -z "${FAKE_PULL_FAIL:-}" ]] || exit 1 ;;
   image) echo "${FAKE_REVISION}" ;;
-  compose) echo "compose-env: $(tr "\n" " " < "$FAKE_DIR/.env")" >> "$FAKE_LOG" ;;
+  compose) [[ -z "${FAKE_COMPOSE_FAIL:-}" ]] || exit 1; echo "compose-env: $(tr "\n" " " < "$FAKE_DIR/.env")" >> "$FAKE_LOG" ;;
 esac
 SH
 cat > "$TMP/fake-curl" <<'SH'
 #!/usr/bin/env bash
 url="${@: -1}"
 case "$url" in
-  */actuator/health) echo -n "${FAKE_HEALTH:-200}" ;;
+  */actuator/health) [[ -z "${FAKE_CURL_DOWN:-}" ]] || { echo -n 000; exit 7; }; echo -n "${FAKE_HEALTH:-200}" ;;
   */v3/api-docs) echo -n "${FAKE_DOCS:-404}" ;;
   *) echo -n "${FAKE_API:-401}" ;;
 esac
@@ -42,7 +42,7 @@ reset() {
   rm -f "$TMP/dir/deploy.log"
   printf 'NSU_DEMO_DOMAIN=demo.test\nNSU_BACKEND_TAG=sha-1111111\n' > "$TMP/dir/.env"
   : > "$TMP/dir/compose.yaml"
-  unset FAKE_PULL_FAIL FAKE_HEALTH FAKE_DOCS FAKE_API
+  unset FAKE_CURL_DOWN FAKE_PULL_FAIL FAKE_COMPOSE_FAIL FAKE_HEALTH FAKE_DOCS FAKE_API
   export FAKE_REVISION="$REV"
 }
 run() {
@@ -110,6 +110,14 @@ check "/v3/api-docs가 200이면 실패(N8)" 1 "$(ok sha-a812bc3)"
 check "  기록 안 남김" 0 "$(test -f "$TMP/dir/deploy.log" && echo 1 || echo 0)"
 reset; export FAKE_API=200
 check "로그인 없는 API가 401이 아니면 실패" 1 "$(ok sha-a812bc3)"
+
+reset; export FAKE_CURL_DOWN=1
+check "curl이 연결 실패(000, exit 7)여도 health 실패로 끝남" 1 "$(ok sha-a812bc3)"
+check "  마지막 코드가 000 하나로 보임" 1 "$(grep -c '마지막 000)' "$TMP/out")"
+reset; export FAKE_COMPOSE_FAIL=1
+check "compose 실패 시 실패" 1 "$(ok sha-a812bc3)"
+check "  직전 태그 되돌리기 안내" 1 "$(grep -c 'sha-1111111' "$TMP/out")"
+check "  확인 기록 안 남김" 0 "$(test -f "$TMP/dir/deploy.log" && echo 1 || echo 0)"
 
 echo
 if (( fails > 0 )); then echo "실패 ${fails}건"; exit 1; fi

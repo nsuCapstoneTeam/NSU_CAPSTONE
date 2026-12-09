@@ -35,7 +35,7 @@ DOTENV="$DIR/.env"
 
 die() { echo "실패: $*" >&2; exit 1; }
 env_get() { [[ -f "$DOTENV" ]] && grep -m1 -E "^$1=" "$DOTENV" | cut -d= -f2- || true; }
-code() { "${CURL[@]}" -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" 2>/dev/null || echo 000; }
+code() { local out; out="$("${CURL[@]}" -s -o /dev/null -w '%{http_code}' --max-time 5 "$@" 2>/dev/null || true)"; echo "${out:-000}"; }
 
 current="$(env_get NSU_BACKEND_TAG)"
 tag="${1:-$current}"
@@ -65,7 +65,14 @@ mv -f "$tmp" "$DOTENV"
 trap - EXIT
 
 echo "backend를 다시 만듭니다: $tag"
-(cd "$DIR" && "${DOCKER[@]}" compose -f compose.yaml up -d --no-deps --force-recreate backend)
+if ! (cd "$DIR" && "${DOCKER[@]}" compose -f compose.yaml up -d --no-deps --force-recreate backend); then
+  {
+    echo "실패: backend를 다시 만들지 못했습니다. .env는 이미 ${tag}를 가리키고 컨테이너 상태는 알 수 없습니다."
+    echo "  상태: docker compose -f $DIR/compose.yaml ps backend"
+    echo "  원인을 본 뒤(환경 파일·이미지·메모리) 같은 명령을 다시 하거나, 되돌리려면: $0 ${previous:-<직전 태그>}"
+  } >&2
+  exit 1
+fi
 
 health=000
 deadline=$((SECONDS + WAIT))

@@ -22,4 +22,4 @@ if docker compose -f "$COMPOSE" ps --status running --services 2>/dev/null | gre
   docker compose -f "$COMPOSE" exec -T nginx nginx -t
   docker compose -f "$COMPOSE" exec -T nginx nginx -s reload
 fi
-echo "certbot-deploy-hook: 인증서를 $DST에 넣었습니다"
+echo "certbot-deploy-hook: 인증서를 ${DST}에 넣었습니다"

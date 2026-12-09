@@ -134,6 +134,8 @@ sudo apt-get -y install redis-tools certbot python3-certbot-dns-route53 unzip
 
 ### 6-3. 파일 올리기
 
+**첫 설치 전용이다.** `nginx/html`("준비 중" 화면)과 `current.conf`(팀 전용 단계)를 덮어쓴다. 화면을 배포하거나 공개 단계로 바꾼 뒤에 다시 돌리면 화면이 "준비 중"으로, 단계가 팀 전용으로 되돌아간다. 이후 갱신은 9-4·9-6의 바뀐 파일만 올리는 명령을 쓴다.
+
 운영자 PC의 저장소 루트에서:
 
 ```bash
@@ -276,7 +278,7 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 ### 9-1. 이미지와 커밋의 대응(AC1)
 
-- main에 병합되면 `.github/workflows/backend-image.yml`이 `backend/Dockerfile`로 이미지를 만들고 Trivy로 검사한 뒤 `ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋 7자>`와 `latest`로 올린다. 서버는 `sha-` 태그만 쓴다(`latest`는 배포 스크립트가 거절한다). 이미지를 올리는 워크플로는 전체 시험(ci.yml의 `backend-test`)을 기다리지 않으므로, 배포할 커밋은 그 커밋의 `backend-test`가 통과했는지 GitHub에서 먼저 본다. Trivy는 수정 버전이 있는 HIGH·CRITICAL이 있으면 push를 막는다(ADR-006 채택 변경). 막히면 의존성을 패치 수준으로 올린다(`backend/build.gradle`의 `ext[...]` 세 줄이 그렇게 한 것이다).
+- main에 병합되면 `.github/workflows/backend-image.yml`이 `backend/Dockerfile`로 이미지를 만들고 Trivy로 검사한 뒤 `ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋 7자>`와 `latest`로 올린다. 서버는 `sha-` 태그만 쓴다(`latest`는 배포 스크립트가 거절한다). 이미지를 올리는 워크플로는 전체 시험(ci.yml의 `backend-test`)을 기다리지 않으므로, 배포할 커밋은 그 커밋의 `backend-test`가 통과했는지 GitHub에서 먼저 본다. Trivy는 수정 버전이 있는 HIGH·CRITICAL이 있으면 push를 막는다(ADR-006 채택 변경). 막히면 의존성을 패치 수준으로 올린다(처음에는 Spring Boot 4.1.1→4.1.3 올림이 그렇게 했다). OS 패키지가 걸리면 Dockerfile의 `apt-get upgrade` 줄이 보통 해결한다.
 - 이미지에는 전체 커밋이 라벨 `org.opencontainers.image.revision`으로 찍힌다. 배포 스크립트가 태그와 이 라벨을 맞춰 보고, 맞지 않으면 아무것도 바꾸지 않는다.
 - **사람 단계(처음 한 번):** 첫 push 뒤 GitHub 조직의 Packages에서 `nsu-capstone-backend`를 public으로 바꾼다(ADR-006 §0, 서버가 인증 정보 없이 받는다). 확인: 로그아웃한 곳에서 `docker pull ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋>`이 된다.
 
@@ -297,10 +299,10 @@ backend/deploy/aws/put-secret.sh SIGNUP_VERIFICATION_HMAC_SECRET  # 32자 이상
 
 - 메일·문자 발송(`RESEND_ENABLED`·`RESEND_API_KEY`·`RESEND_FROM_EMAIL`, `SOLAPI_ENABLED`·`SOLAPI_API_KEY`·`SOLAPI_API_SECRET`·`SOLAPI_FROM_NUMBER`)은 [Redis를 켜는 절차](./demo_deployment.md)를 끝낸 뒤 넣는다. 기본값이 꺼짐이라 그 전에는 넣지 않아도 서버가 뜬다(인증 코드 발송은 `503`).
 - 이미 compose가 고정하는 값은 Parameter Store에 넣지 않는다: `APP_ENVIRONMENT`, `SPRING_PROFILES_ACTIVE`, `SPRINGDOC_API_DOCS_ENABLED`, `SERVER_FORWARD_HEADERS_STRATEGY`, `LC_ALL`(compose의 `environment`가 환경 파일보다 우선한다).
-- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`(L4), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
+- **넣지 않을 값:** `SPRING_FLYWAY_URL`·`SPRING_FLYWAY_USER`(S11, 마이그레이션은 앱 연결로 돈다), `JAVA_TOOL_OPTIONS`·`JDK_JAVA_OPTIONS`·`LOG_*`·`LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)`·`NSU_LOGGING_LOCAL_MODE`·`SPRING_APPLICATION_JSON`·`DEBUG`·`TRACE`(L4, logging ADR Decision 9. `LOGGING_LEVEL_*`는 앱이 하한으로 올려 막지 않는다), `APP_SCHEDULING_ENABLED`(S8), `notify-active`를 켜는 값(T42). `write-env.sh`가 이 이름이 Parameter Store에 있으면 환경 파일을 만들지 않고 이름만 알린다. 만든 파일을 사람이 한 번 더 이름만 세어 본다(값은 나오지 않는다). 결과는 0이어야 한다.
 
 ```bash
-sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
+sudo cut -d= -f1 /run/nsu-demo/backend.env | grep -c -E '^(SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE|APP_SCHEDULING_ENABLED|.*NOTIFY.?ACTIVE.*)$'
 ```
 
 ### 9-3. DB가 바뀌는 배포(AC4)
@@ -318,7 +320,17 @@ git diff --name-only <지금 배포한 커밋> <새 커밋> -- backend/src/main/
 
 ### 9-4. 배포와 롤백
 
-운영자 PC에서 6-3으로 파일을 올리고(`ec2/deploy-backend.sh`는 `ec2/*.sh`에 들어 있다) 서버에서:
+스크립트·설정이 바뀌었으면 바뀐 파일만 올린다(6-3을 다시 돌리지 않는다). 운영자 PC에서:
+
+```bash
+ssh $H 'mkdir -p /tmp/nsu-demo-upload'
+scp backend/deploy/compose.yaml backend/deploy/nginx/demo.conf.template backend/deploy/nginx/forwarded-headers.conf \
+  backend/deploy/ec2/deploy-backend.sh backend/deploy/ec2/write-env.sh $H:/tmp/nsu-demo-upload/
+ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ && sudo cp demo.conf.template forwarded-headers.conf /opt/nsu-demo/nginx/ \
+  && sudo install -m 755 deploy-backend.sh write-env.sh /opt/nsu-demo/bin/ && rm -rf /tmp/nsu-demo-upload'
+```
+
+서버에서:
 
 ```bash
 sudo /opt/nsu-demo/bin/write-env.sh                           # 재부팅했거나 값을 바꾼 뒤
@@ -340,7 +352,7 @@ sudo docker compose -f /opt/nsu-demo/compose.yaml ps backend                    
 sudo docker exec nsu-demo-backend-1 java -XshowSettings:properties -version 2>&1 | grep -E 'sun.jnu.encoding|file.encoding '   # 둘 다 UTF-8
 sudo docker compose -f /opt/nsu-demo/compose.yaml logs backend | grep -c '로그 보호 장치 확인 완료'  # 1 이상(L4)
 sudo docker inspect nsu-demo-backend-1 --format '{{.HostConfig.LogConfig.Config}}'          # max-size·max-file(L5)
-sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -c -E '^(JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*)$'   # 0
+sudo docker inspect nsu-demo-backend-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | cut -d= -f1 | grep -c -E '^(JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_[A-Z_]*|LOGGING_(STRUCTURED_FORMAT_CONSOLE|FILE_NAME|FILE_PATH|CONFIG)|NSU_LOGGING_LOCAL_MODE|SPRING_APPLICATION_JSON|DEBUG|TRACE)$'   # 0
 sudo ss -ltn 'sport = :8080'                                                                  # 로컬 주소가 127.0.0.1:8080뿐
 nc -vz -w 5 <Elastic IP> 8080                                                                # 운영자 PC에서: 시간 초과
 sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-<커밋> | grep -c -i -E 'password|secret|token'   # 기반 이미지의 공개 키 줄 외에는 없다(0이 아니면 줄을 본다)
@@ -361,7 +373,8 @@ sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-
 
 ```bash
 # 운영자 PC, 배포한 커밋을 체크아웃한 저장소에서 (Node 24)
-cd frontend && VITE_AUTH_API=server npm ci && npm run build
+cd frontend && npm ci && VITE_AUTH_API=server npm run build   # 값을 npm run build 앞에 둔다. 깨끗한 checkout에서 빌드한다(.env.local의 개발 값이 섞이지 않게)
+grep -l 'api/v1/auth/login' dist/assets/*.js | head -1   # 서버 모드 번들이면 파일이 나온다
 ssh $H 'rm -rf /tmp/nsu-demo-dist' && scp -r dist $H:/tmp/nsu-demo-dist
 # 서버: 자산을 먼저, index.html을 마지막에 둔다(옛 index가 없어진 자산을 가리키는 시간을 줄인다). html 폴더를 통째로 바꾸지 않는다
 ssh $H 'cd /tmp/nsu-demo-dist && for f in $(ls | grep -v "^index.html$"); do sudo cp -r "$f" /opt/nsu-demo/nginx/html/; done \
@@ -370,7 +383,7 @@ ssh $H 'cd /tmp/nsu-demo-dist && for f in $(ls | grep -v "^index.html$"); do sud
 
 - 같은 출처라 화면은 `/api/...`를 상대 경로로 부른다. 글꼴은 번들(`@fontsource`)에 들어 있어 외부 글꼴 서버를 부르지 않는다(F4, 브라우저 개발자 도구의 Network에서 외부 요청이 없는지 본다).
 - 옛 해시 파일이 `assets`에 쌓인다. 시연 기간에는 두고 초기화 때 비운다.
-- nginx 설정이 바뀌었으면 `demo.conf.template`·`forwarded-headers.conf`를 6-3처럼 올리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`로 다시 만든다(템플릿은 시작할 때만 읽는다). backend 없이도 nginx는 시작한다(`/api`는 502).
+- nginx 설정이 바뀌었으면 `demo.conf.template`·`forwarded-headers.conf`를 9-4의 명령으로 올리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`로 다시 만든다(템플릿은 시작할 때만 읽는다). backend 없이도 nginx는 시작한다(`/api`는 502).
 
 nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과는 NSU-152 PR에 적는다). `H=<도메인>`, `C=(--cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/issued/<이름>/client.key)`로 둔다.
 
@@ -379,6 +392,7 @@ nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과�
 | N8 | `for p in /v3/api-docs /v3/api-docs.yaml /scalar /scalar/scalar.js /actuator/health; do curl -s -o /dev/null -w "$p %{http_code}\n" "${C[@]}" https://$H$p; done` | 모두 404 |
 | N2 알 수 없는 Host | `curl -sk -o /dev/null -w '%{http_code}\n' --resolve evil.test:443:<Elastic IP> https://evil.test/` 와 `curl -sk -o /dev/null -w '%{http_code}\n' -H 'Host: evil.test' https://<Elastic IP>/` | `000`(핸드셰이크 거절), `421` 또는 `000` |
 | N2 전달 헤더 | `sudo docker exec nsu-demo-nginx-1 nginx -T 2>/dev/null \| grep -c forwarded-headers.conf` | 1 이상. 위조 헤더가 덮어써지는 것은 `nginx-proxy-test.sh`(가짜 upstream)가 보이고, 서버에서는 서로 다른 IP의 한도 분리를 README "프록시 IP 신뢰 경계"의 방법으로 본다 |
+| N4 업로드 | `head -c 36700160 /dev/zero > /tmp/35m.bin; head -c 39845888 /dev/zero > /tmp/38m.bin;` 토큰 없이 `curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/35m.bin https://$H/api/v1/me/music`, 같은 방식으로 `PUT .../api/v1/me/music/<id>/copyright-registration`, 그리고 38MiB | 35MiB는 앱의 JSON `401`(nginx를 지나 앱의 `max-swallow-size`까지 통과), 38MiB는 nginx `413` |
 | N4 | `head -c 2097152 /dev/zero > /tmp/2m.bin; curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/2m.bin https://$H/api/v1/auth/login` | 413(nginx) |
 | HSTS | `curl -sI "${C[@]}" https://$H/api/v1/auth/login \| grep -ci strict-transport-security` | 1(`max-age=31536000`, `includeSubDomains` 없음) |
 | L2 | 위 요청 뒤 `sudo docker logs --tail 5 nsu-demo-nginx-1` | `시각 메서드 경로 상태 upstream상태 처리시간 요청ID` 한 줄, 쿼리·Referer 없음 |

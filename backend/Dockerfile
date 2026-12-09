@@ -21,6 +21,10 @@ FROM eclipse-temurin:25-jre@sha256:dfc3c9a1ed9f76349636383b3d207457dbf79738a392d
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.source="https://github.com/nsucapstoneteam/nsu_capstone" \
       org.opencontainers.image.revision="${GIT_SHA}"
+# 기반 이미지가 고정(다이제스트)이라 그 뒤에 나온 OS 보안 수정(예: libc6)은 들어오지 않고 Trivy 게이트가 막는다.
+# shortcut: 빌드 때 apt 보안 갱신을 받아 같은 커밋도 날짜에 따라 이미지가 달라질 수 있다(재현성 일부 포기). 서버는 한 번 받은 sha 태그를 그대로 쓰므로
+# 롤백은 영향이 없다. 기반 이미지 다이제스트를 올리면 이 줄이 필요 없는지 본다.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build --chown=app:app /out/app.jar /app/app.jar

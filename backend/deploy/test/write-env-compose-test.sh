@@ -73,7 +73,7 @@ python3 -c 'import json,sys; json.dump([["/nsu-demo/lower","x"]], open(sys.argv[
 if run_write >/dev/null 2>&1; then check "변수 이름이 아닌 파라미터 거절" 실패 성공; else check "변수 이름이 아닌 파라미터 거절" 실패 실패; fi
 check "실패해도 이전 파일 그대로" "$before" "$(cat "$ENVF")"
 # 금지 값(S8·S11·L4·T42): 있으면 거절하고 이름만 알린다(값은 화면에 없다)
-for bad in SPRING_FLYWAY_URL SPRING_FLYWAY_USER JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS LOG_LEVEL LOG_FORMAT APP_SCHEDULING_ENABLED MUSIC_AI_REGISTRATION_NOTIFY_ACTIVE_ENABLED MUSIC_AI_REGISTRATION_NOTIFYACTIVE_ENABLED; do
+for bad in SPRING_FLYWAY_URL SPRING_FLYWAY_USER JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS LOG_LEVEL LOG_FORMAT APP_SCHEDULING_ENABLED NSU_LOGGING_LOCAL_MODE SPRING_APPLICATION_JSON LOGGING_FILE_NAME LOGGING_FILE_PATH LOGGING_CONFIG LOGGING_STRUCTURED_FORMAT_CONSOLE DEBUG TRACE MUSIC_AI_REGISTRATION_NOTIFY_ACTIVE_ENABLED MUSIC_AI_REGISTRATION_NOTIFYACTIVE_ENABLED; do
   python3 -c 'import json,sys; json.dump([["/nsu-demo/REDIS_HOST","x"],["/nsu-demo/POSTGRES_HOST","y"],["/nsu-demo/SPRING_DATA_REDIS_PASSWORD","z"],["/nsu-demo/"+sys.argv[2],"SECRET-VALUE-9"]], open(sys.argv[1],"w"))' "$TMP/params.json" "$bad"
   out="$(run_write 2>&1 || true)"
   check "금지 값 거절 [$bad]" 1 "$(printf '%s' "$out" | grep -c "두지 않는 값입니다: $bad")"
@@ -125,7 +125,7 @@ check "환경 DEMO·프로필 demo(S1)" "DEMO,demo" "$(jq_py "e=c['backend']['en
 check "API 문서 끔(N8)" false "$(jq_py "print(c['backend']['environment']['SPRINGDOC_API_DOCS_ENABLED'])")"
 check "프록시 신뢰 framework(N2)" framework "$(jq_py "print(c['backend']['environment']['SERVER_FORWARD_HEADERS_STRATEGY'])")"
 check "backend 8080은 127.0.0.1에만 게시" "127.0.0.1:8080" "$(jq_py "p=c['backend']['ports']; print(','.join(sorted(x['host_ip']+':'+str(x['published']) for x in p)))")"
-check "금지 값을 compose에 두지 않음(S8·S11·L4·T42)" 0 "$(printf '%s' "$cfg" | grep -c -i -E 'SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|LOG_(LEVEL|FILE)|scheduling|notify-active|NOTIFY_ACTIVE' || true)"
+check "금지 값을 compose에 두지 않음(S8·S11·L4·T42)" 0 "$(printf '%s' "$cfg" | grep -c -i -E 'SPRING_FLYWAY_(URL|USER)|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|LOG_(LEVEL|FILE)|LOGGING_|SPRING_APPLICATION_JSON|scheduling|notify-active|NOTIFY_ACTIVE' || true)"
 check "nginx가 전달 헤더 파일을 받음" 1 "$(jq_py "print(int(any(v['target']=='/etc/nginx/forwarded-headers.conf' for v in c['nginx']['volumes'])))")"
 
 echo "== 환경 파일이 없어도 nginx만 다시 만듦(초기화 4단계)"

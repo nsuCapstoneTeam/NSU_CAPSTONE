@@ -138,7 +138,7 @@ check "/api 응답의 HSTS 값(includeSubDomains 없음)" "strict-transport-secu
 h="$(headers /)"
 check "화면 응답의 HSTS는 하나" 1 "$(printf '%s\n' "$h" | grep -ci '^strict-transport-security:')"
 check "화면 응답 Referrer-Policy(L3)" "referrer-policy: no-referrer" "$(printf '%s\n' "$h" | grep -i '^referrer-policy:')"
-check "403 응답에도 HSTS" 1 "$("$CURL" -s -o /dev/null -D - --resolve "$DOMAIN:$P443:127.0.0.1" --cacert "$TMP/tls/fullchain.pem" "https://$DOMAIN:$P443/api/v1/x" | grep -ci '^strict-transport-security:' || true)"
+check "인증서 없는 요청에도 HSTS(public 단계)" 1 "$("$CURL" -s -o /dev/null -D - --resolve "$DOMAIN:$P443:127.0.0.1" --cacert "$TMP/tls/fullchain.pem" "https://$DOMAIN:$P443/api/v1/x" | grep -ci '^strict-transport-security:' || true)"
 
 echo "== 화면 폴백(F2)"
 check "모르는 경로는 index.html" 1 "$(body '/events/42?code=FAKE-SPA-CODE' | grep -c index-fallback)"
@@ -168,6 +168,7 @@ check "upstream이 없으면 YouTube 콜백은 502" 502 "$(code '/api/v1/externa
 check "upstream이 없으면 /api도 502" 502 "$(code '/api/v1/x?code=FAKE-API-CODE')"
 sleep 1
 logs="$(docker logs "$PROXY" 2>&1)"
+check "양성 대조: 일반 /api 502 오류 줄에는 값이 남음(error_log /dev/null이 콜백에만 걸림)" 1 "$([[ "$(printf '%s' "$logs" | grep -c FAKE-API-CODE || true)" -ge 1 ]] && echo 1 || echo 0)"
 for v in FAKE-LOG-CODE FAKE-STATE FAKE-REFERER FAKE-CB-CODE FAKE-CB-STATE FAKE-YT-CODE FAKE-YT-STATE FAKE-SPA-CODE; do
   check "로그에 $v 없음" 0 "$(printf '%s' "$logs" | grep -c -- "$v" || true)"
 done
