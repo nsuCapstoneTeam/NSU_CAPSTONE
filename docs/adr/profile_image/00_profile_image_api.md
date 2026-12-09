@@ -5,7 +5,7 @@
 - 요구사항: SSOT `ART-027`(아티스트 프로필 항목에 프로필 이미지), `MVP-125`(마이페이지 EVENT_PARTNER 프로필 관리), `STORAGE-101`(Profile Image는 DB가 아니라 Object Storage에 두고 DB에는 Storage Key와 Metadata만), `SEC-118`(File Type Validation, Malware Scan, Signed URL, Rate Limiting. Malware Scan 적용 시점은 v1.28 초안), `SEC-120`(개인정보 최소화), `AUTH-162`(v1.25 초안, 2026-11-27 Slack Human Confirm: 탈퇴 때 DB 개인정보 즉시 파기, `SUSPENDED`는 파기하지 않음)
 - 관련
   - 이슈: [NSU-130](https://linear.app/nsu-capstone/issue/NSU-130). 뒤에 붙는 이슈: NSU-173(프로필 공개 범위 확대), NSU-167(회원 탈퇴, 강석윤 님), NSU-194(업로드 파일 Malware Scan), NSU-133·NSU-165(개인정보처리방침), NSU-86(추천 다시 보기), NSU-151(시연 배포)
-  - 계약: [16 프로필 이미지 API](../../api/16_profile_image.md)(새 문서), [05 EVENT_PARTNER 프로필](../../api/05_event_partner_profile.md) §0·§3(이 브랜치에서 고침), [09 아티스트 프로필](../../api/09_artist_profile.md) §0·§1·§3·§4·§8(이 브랜치에서 고침), [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(열린 PR #369가 고치는 파일이라 그 PR 머지 뒤에 고침, "머지 직전 할 일"), [00 공통 규칙](../../api/00_conventions.md) §3·§8·§12
+  - 계약: [16 프로필 이미지 API](../../api/16_profile_image.md)(새 문서), [05 EVENT_PARTNER 프로필](../../api/05_event_partner_profile.md) §0·§3(이 브랜치에서 고침), [09 아티스트 프로필](../../api/09_artist_profile.md) §0·§1·§3·§4·§8(이 브랜치에서 고침), [02 추천 응답](../../api/02_recommendation_trust_and_new_artist.md)(열린 PR #369가 고치는 파일이고 #369가 이 PR 뒤에 머지되므로, 프로필 사진 칸 설명은 #369가 더한다. "머지 직전 할 일" 8), [00 공통 규칙](../../api/00_conventions.md) §3·§8·§12
   - ADR: [recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md)(PR #370, NSU-87. D8 서명은 트랜잭션 밖, D9 탈퇴 트리거, D11 주소 가림과 캐시의 선례), [authentication/02](../authentication/02_account_withdrawal.md) D4, [music_upload/01](../music_upload/01_music_rights_verification.md)(버킷 하나), [music_upload/04](../music_upload/04_music_upload_write_path.md) §5·§7·§8(multipart·자리·저장소), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md)(시연 공개 쓰기), [request_body_limit/00](../request_body_limit/00_request_body_size_limit.md), [artist_profile/00](../artist_profile/00_artist_profile_api.md)·[event_partner_profile/00](../event_partner_profile/00_event_partner_profile_api.md)(사진을 NSU-130에 넘김), [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) 546·931행(`profileImageUrl`은 저장소가 생길 때까지 `null`)
   - 배포: [runbook](../../runbook/demo_deployment.md), [초기화 runbook](../../runbook/demo_reset.md)
 - 확인한 버전: Spring Boot 4.1.1, Java 25, AWS SDK for Java v2 BOM 2.59.15(`S3Presigner`는 이미 쓰는 `s3` artifact에 있다. Context7로 `presignGetObject`·`signatureDuration`을 확인했다), Apache Tika core 3.4.0(이미 씀), JDK ImageIO, PostgreSQL 18(`INSERT … ON CONFLICT DO UPDATE … RETURNING old.*`, Context7로 확인), LocalStack 4.12.0(테스트)
@@ -37,7 +37,7 @@
 
 ### 배포 때 필요한 것 (H5)
 
-머지는 2026-12-12 시연 뒤, #367·#370 머지 뒤다. 지금 배포 작업은 없다. 배포할 때 아래가 필요하며, PR의 "특이사항"(설정·배포 영향)에 같은 목록을 적는다.
+머지는 2026-12-12 시연 전이다(2026-12-09 사용자 결정). 순서는 #362 → #386 → 이 PR이다(#367·#370은 머지됨). 배포할 때 아래가 필요하며, PR의 "특이사항"(설정·배포 영향)에 같은 목록을 적는다.
 
 | 항목 | 내용 |
 |---|---|
@@ -88,7 +88,7 @@
 
 ### 시연 배포
 
-2026-12-12 공개 배포는 EC2 한 대에 nginx와 Spring Boot 컨테이너다. 이 기능은 시연 뒤에 머지하므로 그 배포에 들어가지 않는다. 저장소 스위치의 기본값은 꺼짐이라, 머지 뒤에도 켜기 전에는 `PUT`이 `503 PROFILE_IMAGE_UNAVAILABLE`이고 모든 `profileImageUrl`이 `null`이다.
+2026-12-12 공개 배포는 EC2 한 대에 nginx와 Spring Boot 컨테이너다. 이 기능은 시연 전에 머지하므로(2026-12-09 사용자 결정) 표와 트리거(마이그레이션)는 그 배포에 들어간다. 저장소 스위치의 기본값은 꺼짐이라, 켜기 전에는 `PUT`이 `503 PROFILE_IMAGE_UNAVAILABLE`이고 모든 `profileImageUrl`이 `null`이다.
 
 ## Synthesis decision (architect)
 
@@ -886,7 +886,7 @@ public-api-scout를 생략했다. 이미지 저장은 기존 S3 버킷, 형식 �
 | 5 | `lombok-style-files.txt`에 새 `src/main` 파일을 더한다 | 함 |
 | 6 | 00 §12에 세 번째 업로드 경로(이 경로)와 nginx 권장값(이 경로 11MiB)을, §8에 새 `code` 언급을 더한다 | 남음. 열린 PR #362가 00을 고친다. 그 PR 머지 뒤 또는 이 PR 머지 직전에 겹침을 확인하고 고친다 |
 | 7 | 09: §0·§1·§3·§4·§8에 `profileImageUrl`과 이미지 삭제 규칙 | 함 |
-| 8 | 02: §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 | 남음. 열린 PR #369가 02를 고친다. 코드는 이미 02 §2.1(문자열 또는 `null`)대로다 |
+| 8 | 02: §0의 "`artist.profileImageUrl`의 URL 형식"을 16을 가리키게, §2.1 칸 설명, §8.3 즉시 추천 | 이 PR에서 하지 않는다. #369가 이 PR 뒤에 머지되므로 그 PR이 맞춘다(2026-12-09 지휘 결정). 코드는 이미 02 §2.1(문자열 또는 `null`)대로다 |
 | 9 | recommendation_generation/00 546·931행을 16을 가리키게 | 함 |
 | 10 | 추천 응답 코드와 `demo_reset` | 함. 추천 응답(행사 추천·즉시 추천)은 1d00e8ff 병합 때, `demo_reset`(3단계 prefix 비우기, 회원 한 명 삭제, 창구 탈퇴)은 #342 머지 뒤 |
 | 11 | `backend/.env.example`·`backend/README.md`에 환경 변수 | 함(강석윤 님 파일, PR 특이사항) |

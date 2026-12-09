@@ -133,7 +133,7 @@ ARTIST·EVENT_PARTNER가 자기 프로필 이미지를 올리고, 바꾸고, 지
 | [09](./09_artist_profile.md) 아티스트 프로필 | ARTIST 본인, EVENT_PARTNER | 본인 이미지, `ACTIVE` ARTIST의 이미지 |
 | [02](./02_recommendation_trust_and_new_artist.md) §2.1 추천 결과의 `artist` | EVENT_PARTNER | `ACTIVE` ARTIST의 이미지 |
 
-- 09·02의 칸 설명은 그 문서의 열린 PR(09는 #372, 02는 #369·#370)이 머지된 뒤 같은 PR에서 더한다.
+- 09의 칸 설명은 이 PR에서 더했다. 02의 칸 설명은 이 PR 뒤에 머지되는 #369가 더한다.
 - 주소는 불투명한 문자열이다. 화면은 `<img src>`에 그대로 넣는다. 주소의 모양(호스트, 쿼리 매개변수, 만료 시각)을 읽거나 기대지 않는다.
 - 주소는 길어야 10분(설정값) 쓸 수 있다. 최소 유효 시간은 약속하지 않는다.
 - 불러오기에 실패하면 화면은 기본 이미지를 보여 준다. 새 주소가 필요하면 그 이미지 주인의 프로필만 한 번 다시 받는다. 자기 이미지는 05 조회나 09 자기 프로필, 추천 카드의 아티스트는 `GET /api/v1/artists/{artistId}/profile`(09)이다. 추천(02)은 다시 요청하지 않는다. 즉시 추천은 다시 요청할 때마다 검색을 새로 하고 한도를 쓰며, 행사 추천 생성도 한도를 쓰고 결과를 새로 저장하기 때문이다.
@@ -223,7 +223,7 @@ HTTP/1.1 204 No Content
 |---|---|---|
 | [05](./05_event_partner_profile.md) | §3에 `profileImageUrl`, §0·§4·§6·§7·§8 | 이 PR |
 | [09](./09_artist_profile.md) | §0의 "프로필 사진(NSU-130)" 행, 응답에 `profileImageUrl`, §8 | #372 머지 뒤 이 PR |
-| [02](./02_recommendation_trust_and_new_artist.md) | §0의 URL 형식을 이 문서로, §2.1 칸 설명, §8.3 즉시 추천 | #369·#370 머지 뒤 이 PR |
+| [02](./02_recommendation_trust_and_new_artist.md) | §0의 URL 형식을 이 문서로, §2.1 칸 설명, §8.3 즉시 추천 | #369(이 PR 뒤에 머지) |
 | [00](./00_conventions.md) | §12 세 번째 업로드 경로와 nginx 11MiB, §8 새 `code` | 머지 직전 한 커밋 |
 | [recommendation_generation/00](../adr/recommendation_generation/00_recommendation_generation.md) | 프로필 이미지 주소 형식을 이 문서로 가리킴 | 머지 직전 |
 | 프론트(이성범 님) | 마이페이지 올리기·지우기, 프로필·추천 카드 표시, HEIC → JPEG 변환, 오류 처리 | 지휘 세션이 요청 |
