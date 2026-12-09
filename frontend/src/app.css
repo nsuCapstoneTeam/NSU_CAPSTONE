@@ -17,6 +17,8 @@
   --blue-bright: #1682ff;
   --on-blue: #fff;
   --green: #18775e;
+  /* 오류·삭제 글자색. 다크 모드는 어두운 배경과 4.5:1 이상 대비 */
+  --danger: #c93643;
   --shadow: 0 15px 55px #163e7a0a;
   color: var(--ink);
   background: var(--bg);
@@ -35,6 +37,7 @@
   --blue-bright: #3491ff;
   --on-blue: #092039;
   --green: #80dbb9;
+  --danger: #ff8f99;
   --shadow: 0 16px 40px #0002;
 }
 /* 기본 요소 초기화 (글꼴·여백·링크·제목 등) */

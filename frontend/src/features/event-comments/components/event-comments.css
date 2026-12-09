@@ -1,0 +1,258 @@
+/* 공개 행사 댓글 (NSU-192). 색은 app.css 변수만 씁니다(지우기 버튼 배경은 흰 글자와 대비를 맞춘 고정색). 행사 상세 카드(.es-card) 안에 놓입니다 */
+.ec-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- 입력 칸 ---------- */
+.ec-who {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ec-who strong {
+  color: var(--ink);
+}
+.ec-form {
+  display: grid;
+  gap: 8px;
+}
+.ec-form textarea {
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.ec-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.ec-form-note {
+  flex: 1 1 220px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ec-form-note strong {
+  color: var(--ink);
+}
+.ec-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ec-count.is-over {
+  color: var(--danger);
+  font-weight: 700;
+}
+.primary.ec-small,
+.secondary.ec-small {
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.primary.ec-small:disabled,
+.secondary.ec-small:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.primary.ec-danger {
+  background: #c93643;
+  border-color: #c93643;
+  color: #fff;
+}
+
+/* ---------- 작성자 거르기 ---------- */
+.ec-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.ec-chip {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+.ec-chip:hover {
+  border-color: var(--blue);
+  color: var(--ink);
+}
+.ec-chip.is-on {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.ec-filter + .ec-list {
+  margin-top: 12px;
+}
+.ec-filter-empty {
+  margin-top: 12px;
+}
+
+/* ---------- 목록 ---------- */
+.ec-list {
+  display: grid;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ec-item {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.ec-item:last-child {
+  padding-bottom: 0;
+}
+.ec-comment {
+  display: grid;
+  gap: 6px;
+}
+.ec-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.ec-author {
+  font-size: 14px;
+}
+.ec-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ec-tag.is-owner {
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.ec-tag.is-mine {
+  background: var(--soft);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.ec-time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ec-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.ec-deleted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: italic;
+}
+.ec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.text-button.ec-link {
+  justify-self: start;
+  padding: 4px 0;
+  font-size: 12px;
+}
+.text-button.ec-link.danger {
+  color: var(--danger);
+}
+.ec-error {
+  color: var(--danger);
+}
+.text-button.ec-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 지우기 확인: 그 자리에서 묻는다 */
+.ec-confirm {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.ec-confirm p {
+  margin: 0;
+  font-size: 13px;
+}
+.ec-confirm .button-row {
+  display: flex;
+  gap: 8px;
+}
+
+/* 답글: 왼쪽 선으로 묶는다 */
+.ec-thread {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0 4px;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+}
+.ec-replies {
+  margin: 0;
+}
+.ec-item.is-reply {
+  padding: 12px 0;
+}
+.ec-item.is-reply:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+/* ---------- 상태 ---------- */
+.ec-loading {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ec-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.ec-notice.is-error {
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  color: var(--danger);
+}
+.ec-notice p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.ec-more {
+  margin-top: 16px;
+}
+.ec > .es-none {
+  margin-bottom: 0;
+}
+.ec .es-none + .ec-list,
+.ec .ec-form + .es-none,
+.ec .ec-form + .ec-loading {
+  margin-top: 16px;
+}
