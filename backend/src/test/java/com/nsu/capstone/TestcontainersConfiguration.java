@@ -1,12 +1,19 @@
 package com.nsu.capstone;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.nsu.capstone.identity.security.DemoWriteAccess;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -75,6 +82,19 @@ public class TestcontainersConfiguration {
                     () -> "service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1");
             registry.add("auth.jwt.access-token.secret", () -> TEST_JWT_SECRET);
         };
+    }
+
+    /**
+     * 시연 쓰기 차단의 계정 판정을 모두 허용으로 바꾼다. 다른 시험의 계정은 허용 목록에 없기 때문이다. 실제 판정을 보는 시험만
+     * {@code nsu.test.demo-write.real-decision=true}를 준다. 운영 코드는 이 값을 읽지 않는다.
+     */
+    @Bean
+    @Primary
+    @ConditionalOnProperty(name = "nsu.test.demo-write.real-decision", havingValue = "false", matchIfMissing = true)
+    DemoWriteAccess allowEveryDemoWrite() {
+        DemoWriteAccess access = mock(DemoWriteAccess.class);
+        when(access.allows(any())).thenReturn(true);
+        return access;
     }
 
     /** AI 곡 검색의 주소. 아무도 듣지 않는 포트라 시험이 실제 AI 서버를 부르지 않는다. */

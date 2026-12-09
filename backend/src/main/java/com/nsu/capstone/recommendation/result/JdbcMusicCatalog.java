@@ -66,7 +66,9 @@ class JdbcMusicCatalog implements MusicCatalog {
                 .sql("""
                         SELECT m.id, m.artist_id, m.title, m.deleted_at IS NOT NULL AS deleted, r.audio_revision,
                                m.rights_basis, m.suspended_at IS NOT NULL AS suspended, u.created_at,
-                               m.artist_id IN (%s) AS recommendation_enabled
+                               -- IN은 뷰를 아티스트 전체로 판정한다. 상관 EXISTS라야 이 곡들의 아티스트만 읽는다
+                               EXISTS (SELECT 1 FROM (%s) AS enabled (artist_id)
+                                       WHERE enabled.artist_id = m.artist_id) AS recommendation_enabled
                         FROM music m
                         JOIN users u ON u.id = m.artist_id
                         LEFT JOIN music_audio_revisions r ON r.music_id = m.id AND r.processing_status = 'ACTIVE'

@@ -17,7 +17,7 @@ import org.springframework.core.env.Environment;
  * Boot가 로그 레벨을 적용한 직후, 빈을 하나도 만들기 전에 돈다. 빈을 만드는 중에도 로그가 나오기 때문이다.
  */
 @Slf4j
-class LogSafetyListener implements ApplicationListener<ApplicationEnvironmentPreparedEvent>, Ordered {
+public class LogSafetyListener implements ApplicationListener<ApplicationEnvironmentPreparedEvent>, Ordered {
 
     private static final String OWN_PACKAGE = "com.nsu.capstone";
 
@@ -52,7 +52,7 @@ class LogSafetyListener implements ApplicationListener<ApplicationEnvironmentPre
         LogDeviceCheck.failIfUnsafe();
     }
 
-    static boolean isLocalMode(Environment environment) {
+    public static boolean isLocalMode(Environment environment) {
         return environment.getProperty(LOCAL_MODE_PROPERTY, Boolean.class, false);
     }
 

@@ -1,5 +1,7 @@
 package com.nsu.capstone.identity.config;
 
+import com.nsu.capstone.identity.security.DemoWriteAccess;
+import com.nsu.capstone.identity.security.DemoWriteFilter;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,11 +19,13 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import tools.jackson.databind.ObjectMapper;
 
 @Configuration
 @EnableMethodSecurity
@@ -97,6 +101,18 @@ public class SecurityConfig {
             signupEndpoints("artist"),
             signupEndpoints("event-partner"));
 
+    // 시연 서버에서 허용 목록 밖 계정도 쓸 수 있는 경로(ADR identity_verification/00 "공개 쓰기"). 여기에 없는 쓰기는 모두 막는다.
+    // 회원 탈퇴·탈퇴 재인증은 NSU-167이 여기와 DemoWriteBlockIntegrationTest의 목록에 더한다
+    private static final RequestMatcher DEMO_WRITE_OPEN_ENDPOINTS = new OrRequestMatcher(
+            PRE_LOGIN_SIGNUP_ENDPOINTS,
+            LOGIN_ENDPOINT,
+            TOKEN_ENDPOINTS,
+            OAUTH_RESULT_ENDPOINT,
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/me/identity-verification/attempts"),
+            PathPatternRequestMatcher.pathPattern(
+                    HttpMethod.PUT, "/api/v1/me/identity-verification/attempts/{identityVerificationId}/completion"),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/instant-recommendations"));
+
     private static RequestMatcher signupEndpoints(String rolePath) {
         String basePath = "/api/v1/auth/signup/" + rolePath;
         return new OrRequestMatcher(
@@ -114,6 +130,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            DemoWriteAccess demoWriteAccess,
+            ObjectMapper objectMapper,
             JwtAuthenticationConverter jwtAuthenticationConverter,
             JsonAuthenticationEntryPoint authenticationEntryPoint,
             JsonAccessDeniedHandler accessDeniedHandler,
@@ -160,6 +178,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
+
+        http.addFilterAfter(
+                new DemoWriteFilter(demoWriteAccess, DEMO_WRITE_OPEN_ENDPOINTS, objectMapper),
+                BearerTokenAuthenticationFilter.class);
 
         OAuthSecurityConfigurer oauthSecurityConfigurer = oauthSecurityConfigurerProvider.getIfAvailable();
         if (oauthSecurityConfigurer != null) {

@@ -28,11 +28,13 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.MusicConditions;
 import com.nsu.capstone.event.recommendation.EventFingerprint;
 import com.nsu.capstone.event.repository.EventRepository;
+import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.security.CapturedLogs;
+import com.nsu.capstone.music.AudioUrls;
 import com.nsu.capstone.music.domain.RightsBasis;
 import com.nsu.capstone.recommendation.eligibility.application.EligibilityFilter;
 import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
@@ -134,6 +136,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private RecommendationViews views;
 
     @MockitoSpyBean
+    private AudioUrls audioUrls;
+
+    @MockitoSpyBean
     private TrustProfileQueryService trustProfiles;
 
     @MockitoSpyBean
@@ -150,13 +155,15 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     private AiMusicSearch aiSearch;
 
     static AiMusicSearch aiSearch() {
-        return AiMusicSearch.create(new AiSearchProperties(
-                AI.baseUrl(),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(10),
-                Duration.ofSeconds(180),
-                Duration.ofSeconds(5),
-                100));
+        return AiMusicSearch.create(
+                new AiSearchProperties(
+                        AI.baseUrl(),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(180),
+                        Duration.ofSeconds(5),
+                        100),
+                AiServerAuth.withoutToken());
     }
 
     @BeforeEach
@@ -230,6 +237,28 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 .andExpect(jsonPath("$.recommendations").isEmpty());
 
         assertThat(savedResults()).isEqualTo(1);
+    }
+
+    /** P2: 재생 스위치(music.playback.enabled)는 기본이 꺼짐이고, 응답은 그 서버 상태를 알려 준다(02 §2.0). */
+    @Test
+    void tellsThatPlaybackIsOffWhenTheServerSwitchIsOff() throws Exception {
+        String eventId = registeredId(validBody());
+        when(catalog.activeCandidates()).thenReturn(List.of());
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isPlaybackEnabled").value(false));
+    }
+
+    @Test
+    void tellsThatPlaybackIsOnWhenTheServerSwitchIsOn() throws Exception {
+        String eventId = registeredId(validBody());
+        when(catalog.activeCandidates()).thenReturn(List.of());
+        doReturn(true).when(audioUrls).isEnabled();
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isPlaybackEnabled").value(true));
     }
 
     @Test
