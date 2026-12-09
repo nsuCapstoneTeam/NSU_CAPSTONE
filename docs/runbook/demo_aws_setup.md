@@ -93,7 +93,12 @@ backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_REGISTRATION_NUMBER
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_CLASSIFICATION
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_TITLE
 backend/deploy/aws/put-secret.sh MUSIC_REGISTRY_DEMO_HOLDER_NAME
-# PORTONE_*, SOLAPI_*, RESEND_*, SIGNUP_VERIFICATION_HMAC_SECRET, RECOMMENDATION_AI_BASE_URL, 그 밖의 값은
+# AI 서버 서비스 토큰(NSU-221, PR #371). 운영자 PC에서 `openssl rand -hex 48`로 만든 96자 값을 붙여 넣고,
+# AI 서버 쪽 비밀 저장소에도 같은 값을 먼저 둔 뒤 넣는다(안 그러면 AI 요청이 401). 값이 있으면 RECOMMENDATION_AI_BASE_URL은 https여야 한다
+# (이 컴퓨터의 http는 예외). 켠 뒤 확인은 ADR ai_server_auth/00의 "켠 뒤 확인"을 따른다
+backend/deploy/aws/put-secret.sh RECOMMENDATION_AI_SERVICE_TOKEN
+backend/deploy/aws/put-secret.sh RECOMMENDATION_AI_BASE_URL
+# PORTONE_*, SOLAPI_*, RESEND_*, SIGNUP_VERIFICATION_HMAC_SECRET, 그 밖의 값은
 # 배포 요구사항 §2.4를 따라 NSU-152가 목록을 정한다
 ```
 
