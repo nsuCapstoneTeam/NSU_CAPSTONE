@@ -43,7 +43,8 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
                                 "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'"))
                         .isInstanceOf(SQLException.class)
                         .hasMessageContaining("READ COMMITTED")
-                        .hasMessageContaining("repeatable read");
+                        .hasMessageContaining("repeatable read")
+                        .hasMessageContaining("프로필 이미지 파기");
             } finally {
                 connection.rollback();
                 connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
