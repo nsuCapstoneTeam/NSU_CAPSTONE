@@ -355,6 +355,39 @@ sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-
 | 롤백 | | | |
 | 다시 배포 | | | |
 
+### 9-6. 화면 배포와 nginx 확인
+
+화면은 배포하는 커밋에서 운영자 PC가 서버 모드로 빌드해 `nginx/html`에 올린다(F1). 이미지에 넣지 않는다(ADR-006 밖, 이후 과제).
+
+```bash
+# 운영자 PC, 배포한 커밋을 체크아웃한 저장소에서 (Node 24)
+cd frontend && VITE_AUTH_API=server npm ci && npm run build
+ssh $H 'rm -rf /tmp/nsu-demo-dist' && scp -r dist $H:/tmp/nsu-demo-dist
+# 서버: 자산을 먼저, index.html을 마지막에 둔다(옛 index가 없어진 자산을 가리키는 시간을 줄인다). html 폴더를 통째로 바꾸지 않는다
+ssh $H 'cd /tmp/nsu-demo-dist && for f in $(ls | grep -v "^index.html$"); do sudo cp -r "$f" /opt/nsu-demo/nginx/html/; done \
+  && sudo cp index.html /opt/nsu-demo/nginx/html/ && sudo chmod -R a+rX /opt/nsu-demo/nginx/html && rm -rf /tmp/nsu-demo-dist'
+```
+
+- 같은 출처라 화면은 `/api/...`를 상대 경로로 부른다. 글꼴은 번들(`@fontsource`)에 들어 있어 외부 글꼴 서버를 부르지 않는다(F4, 브라우저 개발자 도구의 Network에서 외부 요청이 없는지 본다).
+- 옛 해시 파일이 `assets`에 쌓인다. 시연 기간에는 두고 초기화 때 비운다.
+- nginx 설정이 바뀌었으면 `demo.conf.template`·`forwarded-headers.conf`를 6-3처럼 올리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml up -d --no-deps --force-recreate nginx`로 다시 만든다(템플릿은 시작할 때만 읽는다). backend 없이도 nginx는 시작한다(`/api`는 502).
+
+nginx 확인(사람 단계, 팀 인증서가 있는 운영자 PC에서. 결과는 NSU-152 PR에 적는다). `H=<도메인>`, `C=(--cert ~/.nsu-demo-ca/issued/<이름>/client.crt --key ~/.nsu-demo-ca/issued/<이름>/client.key)`로 둔다.
+
+| 요구 | 명령 | 기대 |
+|---|---|---|
+| N8 | `for p in /v3/api-docs /v3/api-docs.yaml /scalar /scalar/scalar.js /actuator/health; do curl -s -o /dev/null -w "$p %{http_code}\n" "${C[@]}" https://$H$p; done` | 모두 404 |
+| N2 알 수 없는 Host | `curl -sk -o /dev/null -w '%{http_code}\n' --resolve evil.test:443:<Elastic IP> https://evil.test/` 와 `curl -sk -o /dev/null -w '%{http_code}\n' -H 'Host: evil.test' https://<Elastic IP>/` | `000`(핸드셰이크 거절), `421` 또는 `000` |
+| N2 전달 헤더 | `sudo docker exec nsu-demo-nginx-1 nginx -T 2>/dev/null \| grep -c forwarded-headers.conf` | 1 이상. 위조 헤더가 덮어써지는 것은 `nginx-proxy-test.sh`(가짜 upstream)가 보이고, 서버에서는 서로 다른 IP의 한도 분리를 README "프록시 IP 신뢰 경계"의 방법으로 본다 |
+| N4 | `head -c 2097152 /dev/zero > /tmp/2m.bin; curl -s -o /dev/null -w '%{http_code}\n' "${C[@]}" -X POST --data-binary @/tmp/2m.bin https://$H/api/v1/auth/login` | 413(nginx) |
+| HSTS | `curl -sI "${C[@]}" https://$H/api/v1/auth/login \| grep -ci strict-transport-security` | 1(`max-age=31536000`, `includeSubDomains` 없음) |
+| L2 | 위 요청 뒤 `sudo docker logs --tail 5 nsu-demo-nginx-1` | `시각 메서드 경로 상태 upstream상태 처리시간 요청ID` 한 줄, 쿼리·Referer 없음 |
+| L3 | `curl -s -o /dev/null "${C[@]}" "https://$H/api/v1/auth/oauth/callback/google?code=FAKE-CODE&state=FAKE-STATE"`, `curl -s -o /dev/null "${C[@]}" "https://$H/events/1?code=FAKE-CODE"`, 그리고 `sudo docker compose -f /opt/nsu-demo/compose.yaml stop backend` 뒤 같은 콜백 요청(502 또는 504), `deploy-backend.sh`(인수 없이)로 되살린 뒤 `sudo docker logs nsu-demo-nginx-1 2>&1 \| grep -c FAKE-` | 0 |
+| F1·F2 | 브라우저(팀 인증서)로 `https://$H/` 를 열고 로그인 화면이 보이는지, `/events/1` 같은 모르는 경로에서 새로 고침해도 화면이 나오는지 | 화면 표시, `Referrer-Policy: no-referrer` 응답 헤더 |
+
+- logging ADR Decision 9의 "upstream 소켓을 못 만드는" 시나리오(`worker_rlimit_nofile`을 낮춰 콜백 location에서 오류를 내는 것)는 로컬 시험과 이 표 모두에 넣지 않았다. 위 L3의 502·504 확인으로 대신하고, 이 한계를 결과에 적는다. 서버 모드 화면에는 OAuth 결과 화면이 없어(N3) 결과 코드 화면은 화면 경로의 가짜 `code`로 대신한다.
+- 폐기한 인증서가 400을 받는지와 휴대폰의 `.p12` 설치는 NSU-151이 첫 배포 때 확인하기로 남긴 것이다: `team-ca.sh revoke <이름>` 뒤 CRL을 올리고(6-3) 그 기기로 `https://$H/`가 `400`인지, 새 이름으로 발급해 휴대폰에 설치한 `.p12`로 화면이 열리는지 본다.
+
 ## 로컬 시험
 
 AWS 없이 Docker로 돌린다. 실행한 결과는 NSU-151 PR에 적는다.
@@ -365,6 +398,7 @@ OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/restart-marker-watch-test.
 OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/write-env-compose-test.sh
 backend/deploy/test/psql-bootstrap-test.sh
 backend/deploy/test/deploy-backend-test.sh
+CURL=/opt/homebrew/opt/curl/bin/curl OPENSSL=/opt/homebrew/bin/openssl backend/deploy/test/nginx-proxy-test.sh
 ```
 
 `nginx-access-test.sh`는 인증서 만들기(팀 CA·서버 인증서)의 출력을 숨기지만, 실패하면 그 명령의 종료 코드와 stderr를 보인다. 단계 전환 출력은 여전히 숨긴다. 간헐로 멈추면 그 출력을 그대로 남긴다.
