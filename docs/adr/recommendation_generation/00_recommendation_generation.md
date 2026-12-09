@@ -331,14 +331,14 @@ record MusicFacts(UUID musicId, UUID artistId, String title, boolean deleted, Op
 |---|---|---|
 | 경로 | `POST {baseUrl}/internal/v1/recommendations/search` | 017 |
 | 요청 본문 | `{"canonicalText": "<keyphrase>", "candidates": [{"musicId": "<소문자 UUIDv7>", "audioRevision": <1 이상 정수>}]}`. `mappingVersion`은 넣지 않는다 | 017 요청 DTO, 2026-11-10 확정 3, 2026-12-01 확정 1 |
-| 헤더 | `X-Request-Id`(`RequestIdInterceptor`) | logging/00. 017의 요청 ID 항목은 미합의다 |
+| 헤더 | `X-Request-Id`(`RequestIdInterceptor`), `Authorization: Bearer`(서비스 토큰, [ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md)) | logging/00. 017의 요청 ID 항목은 미합의다. 서비스 토큰은 서버 협의 023(머리글은 Accepted, 일부 Proposed) |
 | client 생성 | 모듈 설정에서 `RestClient.builder()`로 만든다. `RestClient.Builder` 빈을 등록하지도 주입받지도 않는다 | `IdentityVerificationConfig` 선례. 빌더 빈이 기본 후보가 되면 Boot의 기본 빌더가 빠진다(NSU-161, `ExternalAccountConfig` 주석) |
 | 요청 팩토리 | `JdkClientHttpRequestFactory`. 연결 timeout은 `HttpClient`에, 읽기 timeout은 팩토리에 둔다 | Spring Framework 7(Context7 확인) |
 | HTTP 버전 | `HttpClient`를 `HTTP_1_1`로 고정한다 | JDK 기본값(`HTTP_2`)은 `http` 주소에 `Upgrade: h2c`를 붙인다. AI 서버(uvicorn)는 HTTP/2를 받지 않고, 업그레이드 요청을 실서버로 확인하지 않았다. 가짜 서버 테스트로는 드러나지 않는다. 호출량이 적어 `https`의 HTTP/2 다중화를 잃어도 영향이 작다(backend-verify, 2026-12-03) |
 | 응답 본문 상한 | 1 MiB(코드 상수, `shortcut:`). 상한 + 1바이트까지만 읽는다. 넘으면 성공 응답은 §8 위반(`503` + `ERROR`), 오류 응답은 `code = UNKNOWN`·`retryable` 없음으로 분류한다(§7.2 표의 그 줄을 따른다) | 100곡 응답은 수십 KB이고 `details`는 `null`만 받는다(§8 8번). 상한 없는 `readAllBytes()`는 힙을 고갈시킬 수 있다(backend-verify, 보안 리뷰 L1). `details`에 값이 생기면 다시 본다 |
 | 스레드 | 요청 스레드에서 동기로 부른다. 별도 실행기를 두지 않는다 | 010 "Spring은 AI를 동기로 호출하고 timeout을 두며" |
 | 설정 | `AiSearchProperties`(`@ConfigurationProperties("recommendation.ai")`). `config/recommendation-ai.properties`를 모듈 설정의 `@PropertySource`로 읽는다 | `IdentityVerificationConfig` 선례 |
-| 주소 | `recommendation.ai.base-url=${RECOMMENDATION_AI_BASE_URL}`, 기본값 없음. 절대 `http`·`https` URI이고 경로·쿼리가 없어야 서버가 뜬다. `https` 강제는 017 C12(서비스 인증·네트워크) 뒤로 미룬다(`shortcut:`) | `identity-verification.properties`의 기본값 없는 환경변수 선례, 017 C12 |
+| 주소 | `recommendation.ai.base-url=${RECOMMENDATION_AI_BASE_URL}`, 기본값 없음. 절대 `http`·`https` URI이고 경로·쿼리가 없어야 서버가 뜬다. 서비스 토큰이 설정돼 있으면 `https`(또는 이 컴퓨터의 `http`)만 받는다([ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md) §6) | `identity-verification.properties`의 기본값 없는 환경변수 선례, 017 C12 |
 | timeout | 연결 2초, 읽기 10초, 전체 25초. 모두 임시값이고 `shortcut:` 주석을 단다 | 010 "timeout 값과 전체 시간 한도는 측정 뒤 정한다", "코드 상수가 아니라 설정값으로 둔다" |
 | 결과 상한 | `recommendation.ai.result-limit=100`. 017 정책값이며 AI와 함께만 바꾼다고 설정 주석에 적는다. DDL CHECK에 넣지 않는다 | 017 "결과 상한은 100곡 정책이며 요청자가 임의 변경하는 필드로 두지 않는다", G7 |
 | 기동 검사 | `connect > 0`, `read > 0`, `recheck > 0`, `total ≥ connect + read`, `result-limit ≥ 1`, 주소에 userinfo·경로·쿼리·fragment가 없음, 주소에 포트가 있으면 1~65535. 어기면 서버가 뜨지 않는다. 오류 메시지에는 속성 이름만 담고 주소 값은 담지 않는다 | 설정 실수를 기동 때 잡는다 |
@@ -560,7 +560,7 @@ CREATE TABLE recommendation_result_items (
 |---|---|---|---|
 | NSU-88 생성 잠금 | `Recommendations.generate`: snapshot 다음, `quota.check` 전 | 사용자 잠금(잡지 못하면 `409 RECOMMENDATION_IN_PROGRESS`, Redis 불가 `503 RECOMMENDATION_UNAVAILABLE`), 커밋 뒤 잠금 해제, `ErrorCode.RECOMMENDATION_IN_PROGRESS`. 잠금 TTL은 AI 전체 timeout + 저장 + 응답 조립보다 길게 둔다(02 §5.1) | `quota`(횟수 검사·재확인), 두 인덱스(§9.1), 커밋 뒤 조립 순서 |
 | NSU-86 다시 보기 | `Recommendations.latest(eventId, callerId)` | `ResultTable.findLatest`, 취소·시작된 행사도 볼 수 있는 접근 검사, `404 RECOMMENDATION_NOT_FOUND`. 응답은 같은 `views.assemble`이다. `GET`이라 계정별 한도는 커버리지가 요구하지 않는다. 단다면 `MEMORY_FALLBACK`이어야 02 §7 "다시 보기는 정상 응답한다"가 Redis 장애에도 맞는다 | 최신 결과 인덱스, `StoredResult`, `RecommendationViews` |
-| NSU-87 재생 주소 | `Recommendations.audioUrl(...)` | `404 RECOMMENDATION_NOT_FOUND` → `409 RECOMMENDATION_OUTDATED` → `404 MUSIC_NOT_FOUND` 순서(02 §2.5). `ResultTable.findItem(resultId, musicId)`. S3 읽기 메서드와 `private/ai-samples/`의 `GetObject` 권한(IAM은 배포 전 사람 승인, music_upload/04) | `UNIQUE (result_id, music_id)` |
+| NSU-87 재생 주소 | `Recommendations.audioUrl(...)` | `404 RECOMMENDATION_NOT_FOUND` → `409 RECOMMENDATION_OUTDATED` → `404 MUSIC_NOT_FOUND` 순서(02 §2.5). `ResultTable.findItem(resultId, musicId)`. 서명 포트와 `private/ai-samples/`의 `GetObject` 권한(runbook D2). 2026-12-07 [ADR 03](./03_event_recommendation_playback.md)으로 정했다(서명은 music의 `AudioUrls`, 재생 스위치, 재생 기록 표) | `UNIQUE (result_id, music_id)` |
 | PR-B Audio 등록 | 곡 표의 `processing_status` | `PROCESSING` revision을 찾아 AI에 보내고 `ACTIVE`·`FAILED`로 바꾼다(music_upload/04 §4·§12). AI에 원본을 보내려면 S3 `GetObject` 권한이 필요하다(NSU-87과 같은 권한, 배포 전 사람 승인) | 없음. PR-A와 맞닿는 곳은 `JdbcMusicCatalog`의 ACTIVE 조건뿐이다. AI 입력 거절 처리(FAILED·곡 삭제·알림)는 music_upload/05(NSU-205)를 따른다 |
 | NSU-201 AI 추천 켜기·AI 분석 동의 저장(Q2 = A) | `JdbcMusicCatalog`의 SQL 조각 상수 | 켜기·끄기 API와 동의 기록(시각·약관 버전)을 만든다. PR-A가 먼저 머지되면 fail-closed 조각을 실제 조건으로 바꾸고 통합 테스트를 더한다. 그 이슈가 먼저 머지되면 PR-A가 실제 조건을 쓴다 | 조각 상수 하나 |
 | NSU-159 매핑 검증 | `KeyphraseVocabulary.VERIFIED_MAPPING_VERSION` | 검증된 버전을 넣는다. `MappingGate`는 바꾸지 않는다 | 관문 |
@@ -568,7 +568,7 @@ CREATE TABLE recommendation_result_items (
 | NSU-103 곡 교체·삭제 | 곡 완전 삭제 | 곡 하나를 완전히 지울 때는 그 곡의 결과 곡 행만 다룬다. 머리 행과 다른 곡 행은 남긴다(최신 결과, 요청자, 생성 시각, 횟수 보존). 지운 곡이 `excludedCount`에 들어가게 하는 방법(곡 행을 남기고 `music_id`를 비우기, 머리 행에 저장 곡 수 두기 등)과 곡 행의 `music_id` 인덱스는 그 이슈가 정한다 | `ON DELETE` 없는 FK |
 | NSU-167 탈퇴 | 탈퇴 ADR D4 표 | 두 표를 "남긴다"로 적는다(§12) | 자유 입력 칸 없는 결과 표 |
 | NSU-122 검색창 즉시 추천 | `AiMusicSearch` | 정했다: `AiMusicSearch`를 패키지 밖에 열지 않고, 같은 패키지의 `Recommendations.search`가 `rank()`(매핑 관문 → AI 검색)를 쓴다([01](./01_instant_recommendation.md)) | `rank()` |
-| NSU-129 시연 서버 | 공통 필터 | `403 DEMO_WRITE_NOT_ALLOWED`는 공통 필터가 한다. PR-A는 따로 검사하지 않는다 | — |
+| NSU-158 시연 서버 쓰기 차단 | 공통 필터 | `403 DEMO_WRITE_NOT_ALLOWED`는 공통 필터가 한다. PR-A는 따로 검사하지 않는다 | — |
 | 프론트 추천 결과 화면(이성범) | `frontend/src/features/matching/song-results.js`의 `CONDITION_LABELS` | 응답을 연결하기 전에 02 §2.3 값으로 맞춘다(NSU-63 "Eligibility 연결 전제") | 없음. PR-A는 프론트를 고치지 않는다 |
 | 후보 상한(AI 측정, 02 §1) | Eligibility 창구 조회의 `IN (:ids)` | 후보 규모가 정해지면 `= ANY(CAST(:ids AS uuid[]))` 바인딩과 그 규모의 통합 테스트를 정한다(NSU-63 "Eligibility 연결 전제") | 이 PR의 새 조회는 `= ANY`다(§9.3) |
 

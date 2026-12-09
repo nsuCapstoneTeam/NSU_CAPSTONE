@@ -341,6 +341,7 @@ src/main/java/com/nsu/capstone/music/MusicFormDocs.java
 src/main/java/com/nsu/capstone/music/MusicProperties.java
 src/main/java/com/nsu/capstone/music/MusicConfig.java
 src/main/java/com/nsu/capstone/music/MusicView.java
+src/main/java/com/nsu/capstone/music/MusicListView.java
 src/main/java/com/nsu/capstone/music/MusicTable.java
 src/main/java/com/nsu/capstone/music/MusicUploads.java
 src/main/java/com/nsu/capstone/music/RightsSuspensionRecords.java
@@ -422,6 +423,9 @@ src/main/java/com/nsu/capstone/music/InputRejections.java
 src/main/java/com/nsu/capstone/music/AudioRegistrationJob.java
 src/main/java/com/nsu/capstone/music/RegistrationAlerts.java
 src/main/java/com/nsu/capstone/music/ActiveNotifier.java
+src/main/java/com/nsu/capstone/global/aiserver/AiServerAuth.java
+src/main/java/com/nsu/capstone/global/aiserver/AiServerConfig.java
+src/main/java/com/nsu/capstone/global/aiserver/AiServerProperties.java
 src/main/java/com/nsu/capstone/board/application/BoardCategory.java
 src/main/java/com/nsu/capstone/board/application/BoardPost.java
 src/main/java/com/nsu/capstone/board/application/BoardPostKeyReusedException.java
@@ -439,3 +443,10 @@ src/main/java/com/nsu/capstone/board/presentation/dto/BoardPostResponse.java
 src/main/java/com/nsu/capstone/community/author/AuthorDisplay.java
 src/main/java/com/nsu/capstone/community/author/CommunityAuthors.java
 src/main/java/com/nsu/capstone/global/web/JsonStringOnlyDeserializer.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiConsentLocks.java
+src/main/java/com/nsu/capstone/music/AudioUrls.java
+src/main/java/com/nsu/capstone/music/SignedAudioUrl.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlIssuanceTable.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlResponse.java
+src/main/java/com/nsu/capstone/recommendation/result/IssuedAudioUrl.java
+src/main/java/com/nsu/capstone/recommendation/result/PlayableAudio.java

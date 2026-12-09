@@ -28,6 +28,7 @@ public enum ErrorCode {
     AUTHENTICATION_REQUIRED("AUTHENTICATION_REQUIRED", HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     REFRESH_TOKEN_INVALID("REFRESH_TOKEN_INVALID", HttpStatus.UNAUTHORIZED, "로그인이 만료되었거나 로그아웃되었습니다. 다시 로그인해 주세요."),
     ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    DEMO_WRITE_NOT_ALLOWED("DEMO_WRITE_NOT_ALLOWED", HttpStatus.FORBIDDEN, "시연 서버에서는 허용된 계정만 데이터를 바꿀 수 있습니다."),
     OAUTH_AUTHENTICATION_FAILED("OAUTH_AUTHENTICATION_FAILED", HttpStatus.UNAUTHORIZED, "OAuth 인증에 실패했습니다."),
     OAUTH_PROVIDER_UNAVAILABLE(
             "OAUTH_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "OAuth Provider에 연결할 수 없습니다."),
@@ -153,6 +154,10 @@ public enum ErrorCode {
             "AI_RECOMMENDATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     AI_RECOMMENDATION_STATE_CHANGED(
             "AI_RECOMMENDATION_STATE_CHANGED", HttpStatus.CONFLICT, "다른 곳에서 AI 추천 설정이 바뀌었습니다. 상태를 다시 확인해 주세요."),
+    INVALID_RECOMMENDATION_ID("INVALID_RECOMMENDATION_ID", HttpStatus.BAD_REQUEST, "추천 결과 ID 형식이 올바르지 않습니다."),
+    RECOMMENDATION_NOT_FOUND("RECOMMENDATION_NOT_FOUND", HttpStatus.NOT_FOUND, "추천 결과를 찾을 수 없습니다."),
+    RECOMMENDATION_OUTDATED("RECOMMENDATION_OUTDATED", HttpStatus.CONFLICT, "더 최근 추천 결과가 있습니다. 목록을 새로 불러와 주세요."),
+    PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 재생할 수 없습니다."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;

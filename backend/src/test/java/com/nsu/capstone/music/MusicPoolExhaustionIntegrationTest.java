@@ -45,7 +45,9 @@ import tools.jackson.databind.json.JsonMapper;
             "music.registry.demo.classification=음악",
             "music.registry.demo.title=봄비",
             "music.registry.demo.holder-name=가상작곡가",
-            "spring.datasource.hikari.connection-timeout=1000"
+            "spring.datasource.hikari.connection-timeout=1000",
+            "nsu.test.demo-write.real-decision=true",
+            "app.demo-write.allowed-emails=pool-artist@example.com,pool-named@example.com"
         })
 class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
@@ -87,13 +89,13 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 계정_상태를_읽을_연결이_없으면_503이고_연결이_돌아오면_다시_받는다() throws Exception {
+    void 요청_전부터_연결이_없으면_시연_쓰기_검사에서_500이고_연결이_돌아오면_다시_받는다() throws Exception {
         exhaustPool();
 
         HttpResponse<String> refused = upload();
 
-        assertThat(refused.statusCode()).isEqualTo(503);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("MUSIC_UPLOAD_UNAVAILABLE");
+        assertThat(refused.statusCode()).isEqualTo(500);
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("INTERNAL_SERVER_ERROR");
         releaseConnections();
         assertThat(upload().statusCode()).isEqualTo(201);
     }
@@ -119,15 +121,15 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 등록_정보_제출도_계정_상태를_읽을_연결이_없으면_503_COPYRIGHT_REGISTRATION_BUSY다() throws Exception {
+    void 등록_정보_제출도_요청_전부터_연결이_없으면_500이다() throws Exception {
         User named = namedArtist();
         String musicId = uploadSong(named);
         exhaustPool();
 
         HttpResponse<String> refused = submitRegistration(named, musicId);
 
-        assertThat(refused.statusCode()).isEqualTo(503);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("COPYRIGHT_REGISTRATION_BUSY");
+        assertThat(refused.statusCode()).isEqualTo(500);
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("INTERNAL_SERVER_ERROR");
         releaseConnections();
         assertThat(submitRegistration(named, musicId).statusCode()).isEqualTo(200);
     }

@@ -43,12 +43,13 @@ API 동작은 바꾸지 않고, 행사 규칙이 흩어진 세 곳을 각각 한
    | `CANCEL` | `PESSIMISTIC_WRITE` | 등록자 | 이미 취소면 시작 여부와 관계없이 통과, 아니면 시작 `409` |
    | `DELETE` | `PESSIMISTIC_WRITE` | 등록자 | 없음 |
    | `RECOMMEND` | 없음 | 등록자 | 취소 `409` → 시작 `409` |
+   | `RECOMMENDATION_RESULT` | 없음 | 등록자 | 없음 |
 
    - 판정은 package-private 순수 함수 `Operation.admit(event, userId, canViewPrivate, Clock clock)` 하나가 한다. 순서는 404(없음·삭제됨·볼 수 없음) → 403(등록자 아님) → 상태다. 시작 판정은 지금의 `Event.hasStarted(Clock)`을 그대로 쓴다. 그래서 `Event`를 바꾸지 않고, "시작했다"의 판정식이 둘로 늘지 않는다. 시험에서는 고정 `Clock`을 넘긴다.
    - NSU-127부터 PRIVATE 열람 판정(`CanViewPrivateEvent`)은 `VIEW`에서만 부른다. `VIEW`가 아닌 연산(앞으로 더할 연산 포함)에서 등록자가 아닌 사람의 PRIVATE 행사는 판정 없이 `404`이고, `403`은 PUBLIC 행사에만 나온다([ADR 06](./06_private_event_access_policy.md) 결정 15).
    - `load`는 연산에 맞는 조회 메서드를 고르고, 잠금을 얻은 뒤 `admit`을 부른다. 트랜잭션은 열지 않는다.
    - `EventAccessPolicy`는 `EventAccess`에 흡수돼 사라진다. **id로 행사 하나를 읽을 때** `CanViewPrivateEvent`를 부르는 곳은 `EventAccess` 하나다. 여러 행사를 거르는 목록 조회(NSU-127이 정할 아티스트용 목록 API 등)는 행 단위 판정으로 거를 수 없다. 그래서 같은 판정을 SQL 조건으로 따로 만들어야 하고, 둘이 어긋나지 않게 하는 일은 NSU-127 설계 몫이다. NSU-127은 목록을 NSU-191로 나눴다([ADR 06](./06_private_event_access_policy.md) 결정 9).
-   - 연산 표는 지금 있는 호출자만 담는다. 추천 다시 보기(`GET …/recommendations/latest`, NSU-86)와 곡 재생 주소(`…/audio-url`, NSU-87)는 등록자만, 404 → 403, 상태 검사 없음, 잠금 없음이다(02 §0.1, 03 §5.2). 지금 표의 어느 행과도 같지 않다. 그 API를 만들 때 연산 하나(예: `RECOMMENDATION_RESULT`)를 표에 더한다. `RECOMMEND`를 쓰면 취소한 행사의 결과를 다시 볼 수 없게 되고(`409`, 03 §8.4 위반), `VIEW`를 쓰면 `403`이 빠진다.
+   - 연산 표는 지금 있는 호출자만 담는다. 추천 다시 보기(`GET …/recommendations/latest`, NSU-86)와 곡 재생 주소(`…/audio-url`, NSU-87)는 등록자만, 404 → 403, 상태 검사 없음, 잠금 없음이다(02 §0.1, 03 §5.2). 기존 행 어느 것과도 같지 않아 연산 `RECOMMENDATION_RESULT`를 따로 둔다. `RECOMMEND`를 쓰면 취소한 행사의 결과를 다시 볼 수 없게 되고(`409`, 03 §8.4 위반), `VIEW`를 쓰면 `403`이 빠진다. 2026-12-07 NSU-87 설계가 이 행을 더했다([recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D6, 구현은 NSU-87 PR). 다시 보기(NSU-86)도 이 연산을 쓴다.
    - Repository를 직접 불러 이 길을 우회하는 것은 컴파일러가 막지 못한다. 코드 리뷰로 막는다(Rejected Alternatives 참고).
 7. **바꾸지 않는 것**
    - 엔티티와 매핑: `Event`, `EventDetails`
