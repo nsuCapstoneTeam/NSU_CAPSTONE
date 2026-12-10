@@ -3,40 +3,19 @@ package com.nsu.capstone.global.validation;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class MaxUtf8BytesValidatorTest {
 
     private final MaxUtf8BytesValidator validator = new MaxUtf8BytesValidator();
 
-    MaxUtf8BytesValidatorTest() {
-        validator.initialize(new MaxUtf8Bytes() {
-            @Override
-            public int value() {
-                return 72;
-            }
+    @MaxUtf8Bytes(72)
+    private String sample;
 
-            @Override
-            public String message() {
-                return "";
-            }
-
-            @Override
-            public Class<?>[] groups() {
-                return new Class<?>[0];
-            }
-
-            @SuppressWarnings("unchecked")
-            @Override
-            public Class<? extends jakarta.validation.Payload>[] payload() {
-                return new Class[0];
-            }
-
-            @Override
-            public Class<? extends java.lang.annotation.Annotation> annotationType() {
-                return MaxUtf8Bytes.class;
-            }
-        });
+    @BeforeEach
+    void setUp() throws NoSuchFieldException {
+        validator.initialize(getClass().getDeclaredField("sample").getAnnotation(MaxUtf8Bytes.class));
     }
 
     @Test

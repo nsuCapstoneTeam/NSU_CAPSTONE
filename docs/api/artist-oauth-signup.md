@@ -81,13 +81,16 @@ OAuth 콜백과 결과 교환은 OAuth를 시작한 브라우저에서만 성공
 
 `POST /api/v1/auth/signup/artist`와 `POST /api/v1/auth/signup/event-partner`의 `password`는 필수이고 8자 이상, UTF-8 72바이트 이하다. 72바이트는 BCrypt가 해싱에 쓰는 한도다. ASCII는 72자, 완성형 한글만 쓰면 24자까지 받는다.
 
+- 8자는 UTF-16 코드 단위로 센다(`😀` 한 개는 2로 센다).
 - 72바이트를 넘으면 해싱 전에 `400 VALIDATION_ERROR`이고, 가입 세션과 계정은 바뀌지 않는다. 같은 세션에서 비밀번호를 고쳐 다시 제출할 수 있다.
 - 두 가입 화면은 같은 상한을 안내하고 제출 전에 막는다.
 - 로그인 검증은 이번 계약에 포함하지 않는다(NSU-216).
+- OpenAPI 스키마에는 바이트 상한 키워드가 없어 Scalar에서는 `password` 설명으로 안내한다.
 
 ### 오류 응답
 
 애플리케이션 오류 응답은 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)의 `{code,message}` 형식이다.
+아래 표는 OAuth 최종 가입과 그 준비 API의 오류다. 일반가입 비밀번호 오류는 [일반가입 비밀번호](#일반가입-비밀번호)를 본다.
 
 | 조건 | code | HTTP |
 |---|---|---:|
