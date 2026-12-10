@@ -391,7 +391,7 @@ Authorization: Bearer {accessToken}
 | DB 제약 | 운영자 INSERT로 넣은 형식 밖 ID, `YOUTUBE` 행의 해시, 공백만인 제목, 61자 제목, 11번째 행은 거절된다 |
 | 요청 한도 | 추가·삭제가 `PERFORMANCE_VIDEO_LINK`를 함께 쓴다. 연달아 20건 다음은 `429`와 `Retry-After`. 조회는 세지 않는다. `UserRequestLimitCoverageIntegrationTest`가 두 매핑을 덮는다 |
 | 시연 서버 | 허용 목록 밖 계정의 추가·삭제는 `403 DEMO_WRITE_NOT_ALLOWED`, 조회는 통과 |
-| 표시 전용 | 모듈 밖 `src/main` 파일(Java, SQL, 설정)에 패키지 이름이나 테이블 이름 `performance_video_links`가 나오면 실패하는 소스 스캔 테스트(`ExternalAccountDisplayOnlyScanTest`와 같은 방식). `V30` 마이그레이션만 예외. 스캔이 모듈 안에서는 찾는지도 확인한다 |
+| 표시 전용 | 모듈 밖 `src/main` 파일(Java, SQL, 설정)에 패키지 이름이나 테이블 이름 `performance_video_links`가 나오면 실패하는 소스 스캔 테스트(`ExternalAccountDisplayOnlyScanTest`와 같은 방식). `V30` 마이그레이션만 예외. 스캔이 모듈 안에서는 찾는지도 확인한다 이 패키지의 운영 코드가 HTTP 클라이언트(`RestClient`, `WebClient`, `RestTemplate`, `java.net.http.HttpClient`, `java.net.URL`)를 쓰면 실패한다(ADR 01 9번) |
 | runbook | `docs/runbook/external_account_takedown.md`의 "공연 영상 링크 찾기"·"공연 영상 링크 삭제 SQL" 절 SQL을 실제 PostgreSQL에서 돌린다. 영상 ID로 찾은 행을 지우면 그 행만 사라지고 다른 아티스트의 같은 영상은 남는다. `\set` 줄에 줄 끝 주석이 없다(`ExternalAccountTakedownRunbookTest`와 같은 방식) |
 | 운영 관측 | 추가·조회·실패 경로에서 로그 출력 바이트에 제목과 주소(`videoId` 포함)가 없다. 잠금 초과 WARN에는 아티스트 ID와 SQLState만 있다 |
 | API 문서 | 세 동작이 태그 `공연 영상 링크`로 묶인다. 추가·삭제 응답에 `400`·`401`·`403`·`409`(추가)·`429`·`503`이 문서화되고 `429`에 `Retry-After` 헤더가 있다. 요청 본문의 두 필드가 필수다. `vimeoHash`는 `string`과 `null`을 허용 타입으로 적는다 |

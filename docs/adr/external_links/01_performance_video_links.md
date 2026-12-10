@@ -234,6 +234,7 @@ SSOT `AUTH-162`(v1.25 초안) 5항은 탈퇴 처리 안에서 DB의 개인정보
 | 구현량 | 없음 | HTTP 클라이언트, 시간 초과·재시도, 가짜 응답 테스트 | 나 + 키 설정 |
 
 - YouTube Developer Policies IV는 API Data를 "YouTube API 서비스를 통해 API Client에 제공된 데이터"로 정의한다. 사용자가 직접 넣은 주소·ID를 API Data로 보는 문장은 없다. 서버가 YouTube API를 부르지 않으면 30일 제한은 걸리지 않는다.
+- "서버가 부르지 않는다"는 테스트로 강제한다. 공연 영상 링크 패키지의 운영 코드가 HTTP 클라이언트(`RestClient`, `WebClient`, `RestTemplate`, `java.net.http.HttpClient`, `java.net.URL`)를 쓰면 실패한다. 10번의 표시 전용 검사와 같은 소스 검사 테스트에 둔다.
 - NSU-239가 어린이용 조회(3번 다)를 넣을 때 이 결정을 다시 정한다.
 
 ### 10. 표시 전용
