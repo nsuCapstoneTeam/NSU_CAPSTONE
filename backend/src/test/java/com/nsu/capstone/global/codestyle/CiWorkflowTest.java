@@ -25,7 +25,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * ADR logging/00 Decision 9, ci_lint/01 5절, ci_lint/02 7절: 로그 안전 테스트는 모든 PR마다, 백엔드 전체 테스트(5묶음)는
- * 프론트(`frontend/`)만 바꾼 PR을 뺀 모든 PR마다 CI에서 돈다. 워크플로에서 job이 조용히 빠지면 실패한다.
+ * 프론트엔드 폴더만 바꾼 PR을 뺀 모든 PR마다 CI에서 돈다. 워크플로에서 job이 조용히 빠지면 실패한다.
  */
 @DisplayName("CI 워크플로")
 class CiWorkflowTest {
