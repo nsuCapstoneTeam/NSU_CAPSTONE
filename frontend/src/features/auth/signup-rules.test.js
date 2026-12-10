@@ -45,6 +45,14 @@ describe('missingItems', () => {
     assert.deepEqual(labels({ ...doneEmail, emailVerified: false }), ['이메일 인증']);
   });
 
+  it('비밀번호는 UTF-8 72바이트까지만 허용한다 (영문 72자, 완성형 한글 24자)', () => {
+    const withPassword = (password) => labels({ ...doneEmail, password, passwordConfirm: password });
+    assert.deepEqual(withPassword('a'.repeat(72)), []);
+    assert.deepEqual(withPassword('가'.repeat(24)), []);
+    assert.deepEqual(withPassword('a'.repeat(73)), ['비밀번호 (72바이트 이하)']);
+    assert.deepEqual(withPassword('가'.repeat(25)), ['비밀번호 (72바이트 이하)']);
+  });
+
   it('비밀번호가 짧거나 확인이 다르면 알려 준다', () => {
     assert.deepEqual(labels({ ...doneEmail, password: 'abc', passwordConfirm: 'abc' }), ['비밀번호 (8자 이상)']);
     assert.deepEqual(labels({ ...doneEmail, passwordConfirm: 'different' }), ['비밀번호 확인 일치']);
