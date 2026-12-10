@@ -362,7 +362,7 @@ Authorization: Bearer {accessToken}
 
 프론트 코드는 이성범 님이 고친다. 요청 초안은 설계 세션이 지휘 세션에 넘긴다.
 
-- 서버 모드(`VITE_AUTH_API=server`)에서만 이 API를 쓴다. 체험(demo) 모드는 서버와 토큰이 없으므로 지금처럼 브라우저 저장을 쓴다. 재생기를 걷어내고 링크만 두는 것은 두 모드가 같다. 체험 모드의 브라우저 항목에는 `url`이 없으므로, 화면이 항목을 읽을 때 `platform`·`videoId`·`hash`로 §3 불변식의 정규 주소를 만든다(`YOUTUBE` → `https://www.youtube.com/watch?v={videoId}`, `VIMEO` → `https://vimeo.com/{videoId}`, 해시가 있으면 `https://vimeo.com/{videoId}/{hash}`).
+- 서버 모드(`VITE_AUTH_API=server`)에서만 이 API를 쓴다. 체험(demo) 모드는 서버와 토큰이 없으므로 지금처럼 브라우저 저장을 쓴다. 재생기를 걷어내고 링크만 두는 것은 두 모드가 같다. 체험 모드의 브라우저 항목에는 `url`이 없으므로, 화면이 항목을 읽을 때 `platform`·`videoId`·`hash`로 §3 불변식의 정규 주소를 만든다브라우저 항목의 `platform`은 `parseVideoUrl`이 저장한 소문자 값이다(`youtube` → `https://www.youtube.com/watch?v={videoId}`, `vimeo` → `https://vimeo.com/{videoId}`, 해시가 있으면 `https://vimeo.com/{videoId}/{hash}`). 기존 소문자 항목을 다시 읽었을 때 두 주소가 만들어지는지 화면 테스트로 확인한다.
 - 서버 모드의 마이페이지 "공연 영상"(`video-links.jsx`)은 브라우저 저장(`profile.videos`) 대신 이 API를 쓴다. 브라우저에 남은 옛 목록은 옮기지 않는다(공개 전 시험 데이터, ADR 01 Excluded).
 - 목록은 `GET /api/v1/artists/{내 artistId}/performance-video-links`로 읽고, 서버 순서 그대로 그린다.
 - 추가는 사용자가 넣은 주소를 그대로 `url`에 보낸다. 화면의 `parseVideoUrl` 검사는 빠른 안내로 남겨도 된다. 서버가 `400 PERFORMANCE_VIDEO_LINK_URL_INVALID`를 주면 지금의 주소 오류 문구를 보여 준다.

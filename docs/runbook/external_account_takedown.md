@@ -197,7 +197,7 @@ WHERE platform = :'platform'
 
 ### 공연 영상 링크 삭제 SQL
 
-줄마다 `\set` 두 줄만 바꿔서 `psql`로 실행한다. `link_id`와 `artist_id`는 "공연 영상 링크 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 링크 ID로 정한다. 아티스트 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않아 앱의 삭제도 잠금을 잡지 않는다.
+표 복원(ADR external_links/01 설계 상세) 중이라는 알림을 받았으면 복원이 끝났다는 알림까지 기다린다. 줄마다 `\set` 두 줄만 바꿔서 `psql`로 실행한다. `link_id`와 `artist_id`는 "공연 영상 링크 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 링크 ID로 정한다. 아티스트 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않아 앱의 삭제도 잠금을 잡지 않는다.
 
 ```sql
 \set ON_ERROR_STOP on
