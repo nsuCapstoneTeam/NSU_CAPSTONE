@@ -22,11 +22,11 @@
      - 확인한 방법: Tomcat 11.0.24 소스 jar(`tomcat-embed-core-11.0.24-sources.jar`)를 읽었다. chunked 본문은 `ChunkedInputFilter.end()`가 끝 chunk가 나올 때까지 `doRead`로 읽어 버린다. 버린 양이 `maxSwallowSize`를 넘으면 `BadRequestException`을 던져 연결을 닫는다. `Content-Length` 본문은 `IdentityInputFilter.end()`가 같은 일을 한다. 두 메서드 모두 연결의 읽기 버퍼를 다시 쓰고, 읽은 바이트를 모아 두지 않는다.
      - 구현에서 고정하는 테스트: 테스트 기준 11번. "`413`이 아니다"와 "읽지 않은 본문 뒤에도 같은 연결이 이어진다"를 고정한다. `max-swallow-size` 값 자체(2MiB)는 고정하지 않는다.
 3. **응답은 `413 REQUEST_BODY_TOO_LARGE`이고 본문은 `{code, message}`다**(00 §8, §12).
-   - 필터가 응답 본문을 직접 쓴다(`JsonAuthenticationEntryPoint`와 같은 방식). `sendError`는 쓰지 않는다. `/error` 디스패치가 인증을 요구해서 익명 요청은 `401`로 바뀌기 때문이다(logging/00 Decision 6, NSU-217).
+   - 필터가 응답 본문을 직접 쓴다(`JsonAuthenticationEntryPoint`와 같은 방식). `sendError`는 쓰지 않는다. `/error` 디스패치가 인증을 요구해서 익명 요청은 `401`로 바뀌기 때문이다(logging/00 Decision 6, NSU-217). 2026-12-07 NSU-217([authentication/03](../authentication/03_error_dispatch_real_status.md)) 뒤로는 `sendError(413)`도 `413`으로 나가지만 본문이 Boot 기본 오류 본문이라 `{code, message}`(Linear AC)가 아니다. 그래서 직접 쓰는 방식을 그대로 둔다.
    - 필터 체인 안(예: `FormContentFilter`)에서 난 초과 예외도 필터가 잡아 같은 응답을 쓴다. 이미 커밋된 응답은 바꿀 수 없으므로 예외를 삼키고 끝낸다. 예로 든 `FormContentFilter`는 [01](01_disable_form_content_filter.md)이 껐고, 이 규칙은 그대로다.
    - Spring MVC가 `@RequestBody`를 읽다가 난 초과는 `HttpMessageNotReadableException`의 원인 사슬에 남는다. `GlobalExceptionHandler`가 `handleHttpMessageNotReadable`을 재정의해, 원인 사슬에 이 예외가 있으면 같은 `413`을 낸다. 없으면 지금처럼 Spring 표준 `400`(`ProblemDetail`)이다.
    - 이 결정의 `413`(`REQUEST_BODY_TOO_LARGE`)은 요청의 `Accept`와 상관없이 `Content-Type: application/json`이다. 업로드 API의 `413`(04 §2.2)은 이 결정 밖이다. 필터는 직접 쓰므로 그렇다. 처리기 두 곳(`handleHttpMessageNotReadable`, `InvalidParameterException`)은 `413` 응답을 만드는 private 메서드 하나를 함께 쓰고, 그 메서드가 `Content-Type`을 명시한다. 명시하지 않으면 Spring이 `Accept`로 형식을 고른다. `ErrorResponse`는 `ProblemDetail`과 달리 맞는 형식이 없을 때의 대체 형식이 없다(Spring 7.0.9 `AbstractMessageConverterMethodProcessor`). 그래서 `Accept: text/html`인 요청은 `HttpMediaTypeNotAcceptableException`으로 처리기 응답을 쓰지 못한다(`ExceptionHandlerExceptionResolver`가 WARN을 남긴다). 그 뒤는 경로마다 다르다.
-     - JSON 경로: 원래 `HttpMessageNotReadableException`을 `DefaultHandlerExceptionResolver`가 받아 `sendError(400)`을 부른다. `/error`로 가서 익명이면 `401`이다.
+     - JSON 경로: 원래 `HttpMessageNotReadableException`을 `DefaultHandlerExceptionResolver`가 받아 `sendError(400)`을 부른다. `/error`로 가서 익명이면 `401`이다(NSU-217 뒤로는 익명도 `400`, Boot 기본 오류 응답).
      - 폼 경로: 받는 resolver가 없어 `InvalidParameterException`이 `ServletException`("Request processing failed")으로 감싸여 필터 체인을 거슬러 올라간다. 응답은 아직 커밋 전이라 아래 판정으로 이 필터가 같은 `413`을 쓴다. WARN은 남는다. 그래서 폼 경로에서 `Content-Type` 명시는 WARN을 없애는 역할만 하고, 이 회귀는 테스트 9가 아니라 테스트 12(WARN 없음)와 처리기 단위 테스트가 잡는다.
    - **초과 판정은 한 곳에 둔다.** `RequestBodyTooLargeException.isBodyTooLarge(Throwable)`가 원인 사슬에서 두 가지를 찾는다: 이 예외, 그리고 errorCode가 `413`인 Tomcat `InvalidParameterException`. 필터의 catch와 처리기 두 곳이 모두 이 메서드를 쓴다. 지금 Security 체인에는 `POST` 폼 본문을 파라미터로 읽는 곳이 없다(OAuth 콜백 필터는 `GET`만 받고, Bearer 토큰의 폼 본문 파라미터는 꺼져 있다. `OAuthSecurityConfigurer`, Spring Security 7.1.1 `DefaultBearerTokenResolver`). 이 판정은 그런 곳이 생겨도 형식이 바뀌지 않게 하려는 것이다.
    - **같은 `413`이 보장되는 범위.** 예외를 응답으로 바꾸는 곳은 두 곳이다. MVC 안은 `GlobalExceptionHandler`, 그 밖은 이 필터다. 두 곳 모두 위 판정을 쓴다.
@@ -39,8 +39,8 @@
    - Tomcat이 이 상한으로 거절하면 `InvalidParameterException`(errorCode `413`)이 난다. `GlobalExceptionHandler`가 이것을 같은 `413 REQUEST_BODY_TOO_LARGE`로 바꾼다.
    - 같은 예외의 나머지 경우(잘못된 퍼센트 인코딩, 파라미터 수 초과. Tomcat errorCode `400`)는 Spring 표준 `400`(`ProblemDetail`)으로 바꾼다. 잘못된 JSON과 같은 모양이고, `detail`은 고정 문구다. 지금은 둘 다 `500`과 ERROR 로그다.
    - 이 `400`은 폼 본문만이 아니라 쿼리 문자열에도 걸린다. Tomcat은 `getParameter*`를 처음 부를 때 쿼리 문자열부터 파싱하고, 같은 예외를 던진다(Tomcat 11.0.24 `Parameters.handleQueryParameters`). 그래서 `GET ...?page=%zz` 같은 요청도 컨트롤러가 파라미터를 읽으면 `500`이 아니라 `400`이다. 정상 클라이언트는 이런 값을 보내지 않으므로 바뀌는 응답은 잘못된 요청뿐이다. 실제 Tomcat 테스트로 고정한다.
-   - 이 `400`은 Spring MVC가 받는 Tomcat 파라미터 오류에만 걸린다. `PUT`·`PATCH`·`DELETE`의 폼 본문은 `FormContentFilter`가 MVC보다 먼저 읽고, 디코딩 오류(`HttpMessageNotReadableException`, Spring 7.0.9 `FormHttpMessageConverter.read`)는 이 필터를 지나 필터 밖으로 나간다. 결과는 이 결정 전과 같다: `RequestIdFilter`가 ERROR를 남기고 `500`으로 바꾸며, 익명 요청은 `/error`가 `401`로 막는다. 이 형식의 본문을 받는 API는 없어서 이번에는 바꾸지 않는다(2026-11-30 PR #275 사람 리뷰 지적으로 범위를 적음).
-   - 2026-12-05 NSU-189: [01](01_disable_form_content_filter.md)이 `FormContentFilter`를 꺼서 위 경로가 없어졌다. 위의 "`500`"은 실제 Tomcat에서 토큰이 있어도 `401`이었다(01 Context).
+   - 이 `400`은 Spring MVC가 받는 Tomcat 파라미터 오류에만 걸린다. `PUT`·`PATCH`·`DELETE`의 폼 본문은 `FormContentFilter`가 MVC보다 먼저 읽고, 디코딩 오류(`HttpMessageNotReadableException`, Spring 7.0.9 `FormHttpMessageConverter.read`)는 이 필터를 지나 필터 밖으로 나간다. 결과는 이 결정 전과 같다: `RequestIdFilter`가 ERROR를 남기고 `500`으로 바꾸며, 익명 요청은 `/error`가 `401`로 막는다(NSU-217 전 동작). 이 형식의 본문을 받는 API는 없어서 이번에는 바꾸지 않는다(2026-11-30 PR #275 사람 리뷰 지적으로 범위를 적음).
+   - 2026-12-05 NSU-189: [01](01_disable_form_content_filter.md)이 `FormContentFilter`를 꺼서 위 경로가 없어졌다. 위의 "`500`"은 실제 Tomcat에서 토큰이 있어도 `401`이었다(01 Context). 그 `/error`의 `401`은 2026-12-07 NSU-217([authentication/03](../authentication/03_error_dispatch_real_status.md))이 실제 상태로 바꿨다.
    - `server.tomcat.max-swallow-size`는 기본값(2MiB)을 둔다.
    - 2026-12-02 NSU-89: `40MB`로 올린다(사용자 결정). 업로드를 본문을 읽기 전에 거절해도(`401`·`403`·`429`·`503`) Tomcat이 남은 본문을 읽어 버린 뒤 닫아 응답이 브라우저에 닿게 하려는 것이다. nginx 뒤에서 2MiB가 넘는 본문이 Tomcat에 닿는 곳은 업로드 두 경로뿐이다([music_upload/04](../music_upload/04_music_upload_write_path.md) §11.2).
 5. **예외 경로는 지금 없다.** 예외를 거는 장치도 미리 만들지 않는다. 업로드(NSU-89)가 multipart를 켜면서 업로드 두 경로를 이 필터에서 뺀다(Consequences의 NSU-89 인계).
@@ -133,7 +133,7 @@ A를 고른다. 막아야 하는 곳(인증 전 JSON, `FormContentFilter`, 폼 �
 
 - `{code, message}`는 Linear AC다. `413`은 앱이 정한 상한이므로 00 §8의 공통 형식 대상이다.
 - chunked 초과는 Spring의 `HttpMessageNotReadableException`(원래 표준 `400` `ProblemDetail`, ADR-007 §4.4)을 거쳐 나온다. 원인이 본문 크기 초과인 경우 하나만 재정의한다. 같은 상황이 감지 경로에 따라 다른 형식이 되지 않게 하려는 것이다. 다른 원인의 `400`은 그대로 둔다.
-- 필터가 본문을 직접 쓰는 이유: `sendError(413)`은 `/error`로 디스패치되고, 지금 보안 설정은 익명 요청의 `/error`를 `401`로 막는다(logging/00 Decision 6). 로그인처럼 익명으로 부르는 경로에서 `413` 대신 `401`이 나가게 된다.
+- 필터가 본문을 직접 쓰는 이유: `sendError(413)`은 `/error`로 디스패치되고, 지금 보안 설정은 익명 요청의 `/error`를 `401`로 막는다(logging/00 Decision 6). 로그인처럼 익명으로 부르는 경로에서 `413` 대신 `401`이 나가게 된다. 2026-12-07 NSU-217([authentication/03](../authentication/03_error_dispatch_real_status.md)) 뒤로는 `413`이 그대로 나가지만 본문이 `{code, message}`가 아니므로 직접 쓰는 방식을 유지한다.
 - 체인 안의 예외를 받아 다시 쓸 때는 `resetBuffer()`를 쓴다. `reset()`은 `RequestIdFilter`가 먼저 붙인 `X-Request-Id` 헤더까지 지운다.
 
 ### 예외 타입
@@ -383,7 +383,7 @@ private static ResponseEntity<Object> requestBodyTooLarge() {
 
 - 프록시만(B), Jackson 상한만(C), DTO 검증(D), 엔드포인트별 장치(E): "막는 곳" 표.
 - 256KiB, 1MiB: "상한 값" 표.
-- `sendError(413)`: 익명 요청이 `401`로 바뀐다.
+- `sendError(413)`: 익명 요청이 `401`로 바뀐다. NSU-217 뒤로는 상태는 `413`이지만 본문이 `{code, message}`(Linear AC)가 아니다.
 - `413`을 `ProblemDetail`로: Linear AC가 `{code, message}`다. 앱이 정한 상한이라 00 §8의 공통 형식 대상이다.
 - `max-swallow-size` 줄이기: Tomcat은 이 양까지 읽은 뒤 닫으므로 워커가 읽는 양은 준다. 그러나 연결을 더 빨리 닫아 직접 연결한 클라이언트가 `413`을 읽지 못할 수 있다. 느린 전송은 프록시 버퍼링이 맡는다("Tomcat 설정").
 - 기존 예외 타입 재사용(`DataBufferLimitException` 등): "예외 타입" 절.

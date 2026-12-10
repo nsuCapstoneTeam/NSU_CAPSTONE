@@ -16,8 +16,8 @@ import tools.jackson.databind.JsonNode;
 class EventApiDocsFieldNamesIntegrationTest extends EventIntegrationTestBase {
 
     private JsonNode schemas() throws Exception {
-        String json = mockMvc.perform(get("/v3/api-docs"))
-            .andReturn().getResponse().getContentAsString();
+        String json =
+                mockMvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString();
         return objectMapper.readTree(json).path("components").path("schemas");
     }
 
@@ -33,15 +33,18 @@ class EventApiDocsFieldNamesIntegrationTest extends EventIntegrationTestBase {
     @Test
     @DisplayName("행사 응답 스키마의 필드 이름이 실제 응답 JSON과 같다")
     void eventResponseSchemaMatchesActualJson() throws Exception {
-        String json = register(partner, validBody()).andExpect(status().isCreated())
-            .andReturn().getResponse().getContentAsString();
+        String json = register(partner, validBody())
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
         JsonNode actual = objectMapper.readTree(json);
         JsonNode schemas = schemas();
         JsonNode properties = schemas.path("EventResponse").path("properties");
 
         assertThat(names(properties)).isEqualTo(names(actual));
         assertThat(names(resolve(schemas, properties.path("details")).path("properties")))
-            .isEqualTo(names(actual.path("details")));
+                .isEqualTo(names(actual.path("details")));
     }
 
     @Test
@@ -49,12 +52,14 @@ class EventApiDocsFieldNamesIntegrationTest extends EventIntegrationTestBase {
     @SuppressWarnings("unchecked")
     void eventRequestSchemaMatchesAcceptedBody() throws Exception {
         Map<String, Object> body = validBody();
+        body.put("venueType", "OUTDOOR");
+        body.put("revision", 0);
         register(partner, body).andExpect(status().isCreated());
         JsonNode schemas = schemas();
         JsonNode properties = schemas.path("EventRequest").path("properties");
 
         assertThat(names(properties)).isEqualTo(new TreeSet<>(body.keySet()));
         assertThat(names(resolve(schemas, properties.path("details")).path("properties")))
-            .isEqualTo(new TreeSet<>(((Map<String, Object>) body.get("details")).keySet()));
+                .isEqualTo(new TreeSet<>(((Map<String, Object>) body.get("details")).keySet()));
     }
 }

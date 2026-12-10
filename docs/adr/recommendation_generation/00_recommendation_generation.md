@@ -543,7 +543,7 @@ CREATE TABLE recommendation_result_items (
 | `isNewArtist` | 매칭 성사 0건(Offer 도메인이 없는 MVP는 모두 0건)이고 지금 < 활성화일 + 90일(정책값) | 02 §3 |
 | 추천 이유 | `MUSIC_SIMILARITY`와 `ELIGIBILITY`만 만든다. `TEMPO`·`RHYTHM`은 재료(`details`, 템포 비교 결과)가 없어 만들지 않는다 | 02 §2.2·§2.4 |
 | `matching.details` | `{}` | 02 §2.4가 `null` 조건 없는 객체로 정했다(예시 `{ }`). 00 §3은 필드를 생략하지 않고, `null`이 되는 조건을 계약에 불변식으로 적게 한다 |
-| `artist.profileImageUrl` | `null`. 프로필 이미지 저장소가 아직 없다 | 02 §2.1 "이미지가 없으면 `null`" |
+| `artist.profileImageUrl` | 응답을 만든 뒤 트랜잭션 밖에서 `ProfileImages.ofArtists`로 한 번에 읽는다. 이미지가 없거나, 곡 아티스트가 `ACTIVE`가 아니거나, 주소를 만들지 못하면 `null`이다([ADR profile_image/00](../profile_image/00_profile_image_api.md) D11, [16](../../api/16_profile_image.md) §5) | 02 §2.1 "이미지가 없으면 `null`" |
 | `trustProfile` | 남은 곡의 아티스트마다 하나다. 없으면 `IllegalStateException` → `500` | 02 §5 "부분 응답을 만들지 않는다" |
 | 표시 | 유사도 반올림(정수)과 `+09:00` 시각은 `RecommendationResponse`가 만든다 | 02 §2.4, 00 §3 |
 
@@ -928,7 +928,7 @@ NSU-63은 Spring과 AI 서버의 추천 연동이다. 접수에서 지휘 세션
 - 템포 비교와 상세 정보가 생기면 생성 당시 값을 저장하는 칸을 더하고, 다시 볼 때 다시 계산하지 않는다(02 §2.2). NSU-63 범위에 남는다(서버 협의 018 결정 2.4). PR-A는 형식이 정해지지 않아 미루고, 017 상세 schema(미결정 10)가 정해진 뒤 NSU-63의 다음 PR에서 AI 담당과 정한다. 그래서 PR-A 커밋 꼬리말은 `Refs: NSU-63`이다.
 - 지문 형식을 바꾸는 이슈(R4)는 `fingerprint_version`별 비교 규칙을 함께 정해야 한다. 정하지 않으면 옛 결과가 모두 `isEventChanged = true`가 된다.
 - 한 경로에 한도가 둘이라 `429`가 연달아 날 수 있다. 화면 동작은 같다(user_request_limit/00 Rationale 7).
-- `artist.profileImageUrl`은 프로필 이미지 저장소가 생길 때까지 `null`이다.
+- `artist.profileImageUrl`은 NSU-130이 채운다(ADR profile_image/00 D11). 이미지 조회나 서명이 실패해도 추천 응답은 그대로이고 그 칸만 `null`이다.
 - PR-A는 NSU-89 머지 뒤에 머지한다.
 - DB 문장 timeout이 없고(#316에서 다룬다), 연결 획득 대기가 Hikari 기본 30초라(NSU-175) 수집 스냅숏과 저장 트랜잭션은 AI 전체 마감보다 오래 걸릴 수 있다. 마감 예산은 첫 전송 뒤의 대기만 자르고, 재확인만 `Future.get`으로 자른다(§7.2). 기존 DB 설정이라 이 PR에서 바꾸지 않는다.
 - AI 호출에 서버 전체의 재시도 예산과 동시 호출 상한이 없다. AI가 느려지면 요청 스레드가 읽기 timeout만큼 묶인다. 호출 수는 사용자별 한도(공용 한도, 같은 행사 1분, 하루 5회)와 NSU-88 잠금만 줄인다. 호출량을 측정하면 다시 본다.

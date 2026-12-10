@@ -163,6 +163,10 @@ class EventRecommendationInputIntegrationTest extends EventIntegrationTestBase {
         Map<String, Object> moved = validBody();
         moved.put("endDate", "2026-11-07");
         moved.put("endTime", "18:00");
+        // 위에서 PRIVATE로 바꿨으므로 PUBLIC으로 되돌리는 수정은 revision이 필요하다(03 §5.4)
+        moved.put(
+                "revision",
+                jdbcTemplate.queryForObject("SELECT revision FROM events WHERE id = ?", Long.class, idOf(id)));
         replace(id, moved);
         assertThat(inputService
                         .snapshotForRecommendation(idOf(id), partner.getId())
