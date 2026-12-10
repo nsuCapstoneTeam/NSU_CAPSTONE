@@ -1,15 +1,15 @@
 # 게시판 API
 
-자유게시판에 게시글을 쓰고, 작성자가 자기 글을 지우는 API다. 목록과 상세는 NSU-59가 이 문서에 더한다.
+자유게시판에 게시글을 쓰고, 로그인한 사용자가 목록과 글 하나를 읽고, 작성자가 자기 글을 지우는 API다.
 
-- 구현 이슈: NSU-52
+- 구현 이슈: NSU-52(작성·삭제), NSU-59(목록·상세, §13)
 - 요구사항: SSOT v1.17.1(최종 승인. 현재 v1.31 초안에서도 아래 네 요구사항의 본문은 같다) `BOARD-141`(자유게시판. "아티스트와 행사 관계자가 자유롭게 모집·교류할 수 있는 공간"), `CMT-045`(행사 댓글의 작성자 규칙, 익명 금지. 게시글 쓰기 자격에 준용한다, 2026-12-07 사용자 결정), `SEC-118`(Rate Limiting. 작성·삭제는 계정별 요청 한도 `BOARD_POST`를 쓴다, §7.1), `SEC-120`(필요 없는 개인정보를 모으지 않는다. 작성자 이름을 게시글에 복사하지 않는다)
-- 결정 기록: [board_posts/00 게시글 작성과 작성자 삭제](../adr/board_posts/00_board_post_create.md)
+- 결정 기록: [board_posts/00 게시글 작성과 작성자 삭제](../adr/board_posts/00_board_post_create.md), [board_posts/01 게시글 목록과 상세](../adr/board_posts/01_board_post_list_and_detail.md)
 - 관련 계약: [10 행사 댓글 API](./10_event_comments.md) §2(쓰기 자격)·§3(본문 규칙)·§4.1(작성자 표시 이름)·§7.1(요청 한도), [03 행사 API](./03_events.md) §5.3.1(멱등 키)·§5.7(요청 한도), [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md) §2(담당자 이름·소속, 문자열 정규화), [09 아티스트 프로필 API](./09_artist_profile.md)(활동명), [08 실명 본인확인 API](./08_identity_verification.md)(`VERIFIED_ARTIST`), [11 공연 가능 일정 API](./11_artist_schedules.md)(문자열만 받는 필드)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
-> 상태: 2026-12-07 NSU-52 설계 세션에서 정했다.
+> 상태: 2026-12-07 NSU-52 설계 세션에서 정했다. 2026-12-10 NSU-59 설계 세션이 목록·상세(§13)와 작성 `201`의 `Location`을 더했다.
 
 ---
 
@@ -17,11 +17,12 @@
 
 | 이 문서가 정하는 것 | 정하지 않는 것 |
 |---|---|
-| 게시글 작성과 작성자 삭제(§1~§6) | 목록·상세(NSU-59가 이 문서에 더한다) |
-| 누가 쓰고 지우는지(§2), 작성자 표시 이름(§4.1) | 수정·신고(NSU-220) |
-| 중복 제출을 막는 멱등 키(§5) | 관리자 삭제, 사용자 차단(관리 기능 후속 이슈) |
-| 응답 상태와 검사 순서(§7), 저장과 동시성(§8) | 요청 한도 장치 자체([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)) |
-| 테스트 기준(§10) | 탈퇴한 작성자의 글 처리(NSU-167), 화면 디자인 |
+| 게시글 작성과 작성자 삭제(§1~§6) | 검색(제목·본문·작성자. 후속 이슈, ADR board_posts/01) |
+| 목록과 상세(§13) | 수정·신고(NSU-220) |
+| 누가 쓰고 읽고 지우는지(§2), 작성자 표시 이름(§4.1) | 관리자 삭제, 사용자 차단(관리 기능 후속 이슈) |
+| 중복 제출을 막는 멱등 키(§5) | 요청 한도 장치 자체([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)) |
+| 응답 상태와 검사 순서(§7), 저장과 동시성(§8) | 탈퇴한 작성자의 글 처리(NSU-167) |
+| 테스트 기준(§10) | 화면 디자인 |
 
 ## 1. 엔드포인트
 
@@ -29,11 +30,13 @@
 |---|---|---|---|
 | 게시글 작성 | `POST /api/v1/board-posts` | 쓰기 자격(§2) | `201` + 게시글(§4) |
 | 게시글 삭제 | `DELETE /api/v1/board-posts/{postId}` | 작성자 | `204` |
+| 게시글 목록 | `GET /api/v1/board-posts` | 로그인한 모든 사용자(§2) | `200` + 목록 한 쪽(§13.1) |
+| 게시글 상세 | `GET /api/v1/board-posts/{postId}` | 로그인한 모든 사용자(§2) | `200` + 게시글(§4) |
 
 - 모든 요청에 `Authorization: Bearer {accessToken}`이 필요하다(00 §7).
 - 작성은 `Idempotency-Key` 헤더가 필수다(§5).
 - `postId`는 소문자 하이픈 표기 UUID다(00 §6). 형식이 틀리면 `400 INVALID_BOARD_POST_ID`다.
-- 게시글 하나를 조회하는 API는 아직 없다. 그래서 `201`에 `Location`을 붙이지 않는다(10 §1과 같다). NSU-59가 상세 API를 만들 때 `Location: /api/v1/board-posts/{id}`를 더한다. 헤더를 더하는 것이라 이미 연결한 화면은 바뀌지 않는다.
+- 작성 `201`에는 `Location: /api/v1/board-posts/{id}`를 붙인다. 값은 상세(§13.2)의 경로이고, 같은 키로 다시 보내 받은 `201`(§5)도 같다. 처음(NSU-52)에는 상세 API가 없어 붙이지 않았고, NSU-59가 상세와 함께 더했다. 헤더를 더한 것이라 이미 연결한 화면은 바뀌지 않는다.
 - 태그 이름은 `게시판`이다(00 §10.1의 태그 목록).
 
 ## 2. 누가 쓰고 지우나
@@ -42,6 +45,7 @@
 |---|---|
 | 작성 | 계정이 `ACTIVE`이고, ARTIST면 `VERIFIED_ARTIST`이며, 자기 프로필이 있다 |
 | 삭제 | 작성자 본인. 계정 상태, 본인확인, 프로필을 보지 않는다 |
+| 읽기(목록·상세) | 로그인한 모든 사용자. 실명 본인확인을 하지 않은 ARTIST, 정지된 사용자, 프로필이 없는 사용자도 읽는다. 호출자의 계정 상태와 프로필은 보지 않는다(10 §2의 읽기와 같다) |
 
 - 쓰기 자격은 댓글(10 §2, `CMT-045`)과 같다(2026-12-07 사용자 결정). 같은 코드(`CommunityAuthors`)가 판정한다.
 - ARTIST와 EVENT_PARTNER 모두 두 분류(§3)에 쓴다. `BOARD-141`이 게시판을 "아티스트와 행사 관계자가 자유롭게 모집·교류할 수 있는 공간"으로 정했기 때문이다.
@@ -54,7 +58,8 @@
   - NSU-167이 들어간 뒤 탈퇴가 커밋된 다음에 시작한 작성·삭제는 인증 단계에서 `401 AUTHENTICATION_REQUIRED`다(07 §4, ADR authentication/02 D3). 지운 글은 탈퇴 처리가 정한다.
   - 인증을 통과한 작성이 `users` 행을 기다리다 탈퇴 커밋을 보면 `403 ACCESS_DENIED`다(§8.2).
   - NSU-167 전에는 탈퇴 상태의 토큰이 인증을 통과하므로 작성은 `403 ACCESS_DENIED`, 삭제는 §6대로 처리된다.
-- 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`, 00 §8)은 전역 필터(NSU-158)가 맡는다. 이 API는 따로 막지 않는다.
+- 토큰이 없으면 읽기도 `401 AUTHENTICATION_REQUIRED`다. 작성자 이름을 가입하지 않은 사람에게 보이지 않기 위해서다(§9).
+- 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`, 00 §8)은 전역 필터(NSU-158)가 맡는다. 이 API는 따로 막지 않는다. 읽기(`GET`)는 이 차단에 걸리지 않는다.
 
 ## 3. 요청 본문 (작성)
 
@@ -135,7 +140,7 @@
 - 지운 글은 어떤 응답에도 나오지 않는다(§6).
 - 모든 키는 항상 있다(00 §3).
 - 분류는 늘어날 수 있다(00 §3). 화면은 모르는 `category` 값을 받아도 깨지지 않게 한다.
-- NSU-59의 목록·상세도 이 모양을 쓴다.
+- 목록·상세(§13)도 이 모양을 쓴다. 목록도 본문을 전부 준다. `isMine`은 항목마다 호출자 기준이다.
 - 응답에는 필드가 더해질 수 있다(예: 수정 NSU-220의 `editedAt`). 필드를 더해도 있던 필드의 이름·타입·뜻은 바꾸지 않는다. 화면은 모르는 필드를 무시한다.
 - 작성자 id는 주지 않는다(10 §4와 같다). 작성자 프로필로 가는 길은 NSU-79가 정한다.
 
@@ -150,9 +155,9 @@
 - 이름은 읽을 때마다 지금 프로필에서 가져온다. 게시글에 복사해 두지 않는다. 그래서 프로필 이름을 바꾸면 지난 글에도 새 이름이 보인다.
 - `author.name`이 `null`인 경우는 둘이다. 작성자가 쓴 뒤에 프로필을 지웠거나, 탈퇴했다(`WITHDRAWN`). 화면은 고정 문구(예: "알 수 없는 사용자")를 보인다.
 - 정지(`SUSPENDED`)된 작성자의 글과 이름은 그대로 보인다. 정지된 계정의 글을 숨길지는 관리 기능(후속 이슈)에서 정한다.
-- 이 문서의 API에서는 이름이 작성자 자신에게만 간다(작성 응답). 다른 사용자에게는 NSU-59의 목록·상세부터 보인다. 다른 회원에게 보이는 작성자 이름은 그 전에 개인정보처리방침(NSU-133, NSU-165)에 넣는다(§9).
+- 작성 응답의 이름은 작성자 자신에게만 간다. 목록·상세(§13)의 이름은 로그인한 사용자 모두에게 보인다. 보이는 것은 이름 하나다. 프로필 열람 권한(09 §4.2의 다른 ARTIST `403`, 05 §0)은 바뀌지 않는다. 이 표시는 실사용자에게 게시판을 열기 전에 개인정보처리방침(NSU-133, NSU-165)에 넣는다(§9).
 - 화면은 글쓰기 화면에 "게시글에 'OO'로 표시됩니다"를 보인다. 쓰기 전에 표시 이름을 확인하게 하기 위해서다. 내 표시 이름은 내 프로필 조회(05 §3, 09 §3)의 값으로 같은 규칙에 따라 만든다.
-- 프로필 수정 화면의 안내(10 §4.1 "지금까지 쓴 댓글 N개에 'OO'로 표시됩니다")에 게시글을 더하는 일은 NSU-59가 한다(§12). 다른 사람에게 게시글의 이름이 보이는 것이 그때부터이기 때문이다.
+- 프로필 수정 화면은 표시 이름이 바뀌는 저장 전에, 지금까지 쓴 댓글과 게시글에 새 이름이 보인다고 안내한다(10 §4.1). 목록·상세(§13)부터 게시글의 이름이 다른 사람에게 보이기 때문이다.
 
 ## 5. 멱등 키
 
@@ -212,7 +217,7 @@ Content-Type: application/json
 - 작성자만 지운다. 삭제는 계정 상태와 프로필을 보지 않으므로 글 id를 알면 언제든 지울 수 있다(§2).
 - 지우면 제목·본문·내용 해시를 바로 비운다. 되살릴 수 없다. id, 작성자, 분류, 작성·삭제 시각, 멱등 키는 남는다. 남는 값의 보관 기간과 완전 삭제는 NSU-167과 관리 후속 이슈가 정한다.
 - 다시 지워도 `204`다.
-- 지운 글은 NSU-59의 목록·상세에 나오지 않는다. 작성자가 아닌 사람이 지운 글을 지우려 하면 `404 BOARD_POST_NOT_FOUND`다.
+- 지운 글은 목록·상세(§13)에 나오지 않는다. 작성자에게도 상세는 `404 BOARD_POST_NOT_FOUND`다. 작성자가 아닌 사람이 지운 글을 지우려 하면 `404 BOARD_POST_NOT_FOUND`다.
 - 지운 글의 키로 다시 작성하면 `404 BOARD_POST_NOT_FOUND`다(§5).
 - 수정은 아직 없다(NSU-220). 화면은 수정 버튼을 두지 않는다. 내용을 바꾸려면 지우고 다시 쓴다.
 
@@ -230,6 +235,8 @@ Content-Type: application/json
 |---|---|
 | 작성 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400`(JSON 문법·타입, `ProblemDetail`. 서버가 읽지 못하는 `Idempotency-Key`는 `VALIDATION_ERROR`) → `429 TOO_MANY_REQUESTS` → `400 VALIDATION_ERROR`(`Idempotency-Key` 없음·형식) → `403` 쓰기 자격(아래) → `400 VALIDATION_ERROR`(분류·제목·본문) → 같은 키의 글이 있으면 `404 BOARD_POST_NOT_FOUND`(지운 글) / `422 IDEMPOTENCY_KEY_REUSED`(다른 내용) / `201`(같은 내용, 그 글) → `201`(새 글) |
 | 삭제 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `429 TOO_MANY_REQUESTS` → `400 INVALID_BOARD_POST_ID` → `404 BOARD_POST_NOT_FOUND`(행 없음) → 작성자면 `204`(이미 지웠어도). 작성자가 아니면 `404 BOARD_POST_NOT_FOUND`(지운 글) → `403 ACCESS_DENIED` |
+| 목록 | `401` → `400 VALIDATION_ERROR`(`size`·`cursor`·`category`, §13.1) → `200` |
+| 상세 | `401` → `400 INVALID_BOARD_POST_ID` → `404 BOARD_POST_NOT_FOUND`(행 없음, 지운 글) → `200` |
 
 쓰기 자격은 다음 순서로 본다. `403 ACCESS_DENIED`(계정이 `ACTIVE`가 아님) → `403 IDENTITY_VERIFICATION_REQUIRED`(ARTIST가 `VERIFIED_ARTIST`가 아님) → `403 PROFILE_REQUIRED`(프로필 없음).
 
@@ -245,7 +252,7 @@ Content-Type: application/json
 
 **요청 한도**
 
-작성과 삭제는 계정마다 요청 한도를 받는다([00 §8](./00_conventions.md#8-에러-형식), [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)). 넘으면 `429 TOO_MANY_REQUESTS`이고 `Retry-After`를 붙인다.
+작성과 삭제는 계정마다 요청 한도를 받는다([00 §8](./00_conventions.md#8-에러-형식), [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)). 넘으면 `429 TOO_MANY_REQUESTS`이고 `Retry-After`를 붙인다. 목록과 상세는 한도를 쓰지 않는다(10의 두 목록과 같다).
 
 | 한도 | 요청 | 연달아 | 그 뒤 | 어떤 1시간에도 |
 |---|---|---|---|---|
@@ -274,12 +281,13 @@ Content-Type: application/json
 | `Idempotency-Key`가 없음, 형식이 틀림, 서버가 읽지 못하는 문자가 있음 | 400 | `VALIDATION_ERROR` |
 | 분류·제목·본문 규칙 위반(§3) | 400 | `VALIDATION_ERROR` |
 | JSON 문법 오류, 빈 요청 본문, 문자열이 아닌 `category`·`title`·`body` | 400 | Spring 표준 `ProblemDetail` |
-| 경로의 `postId` 형식 오류 | 400 | `INVALID_BOARD_POST_ID` |
+| 목록의 `size`·`cursor`·`category`가 규칙(§13.1)에 맞지 않음 | 400 | `VALIDATION_ERROR` |
+| 경로의 `postId` 형식 오류(삭제, 상세) | 400 | `INVALID_BOARD_POST_ID` |
 | 작성에서 계정이 `ACTIVE`가 아님(`SUSPENDED`. `WITHDRAWN`은 아래 참고) | 403 | `ACCESS_DENIED` |
 | 작성에서 ARTIST가 실명 본인확인을 하지 않음 | 403 | `IDENTITY_VERIFICATION_REQUIRED` |
 | 작성에서 자기 프로필이 없음 | 403 | `PROFILE_REQUIRED` |
 | 다른 사람의 글(지우지 않은 글)을 지움 | 403 | `ACCESS_DENIED` |
-| 글이 없음. 작성자가 아닌 사람이 지운 글을 지우려 함 | 404 | `BOARD_POST_NOT_FOUND` |
+| 글이 없음. 작성자가 아닌 사람이 지운 글을 지우려 함. 상세에서 지운 글(작성자 포함) | 404 | `BOARD_POST_NOT_FOUND` |
 | 지운 글의 `Idempotency-Key`로 다시 작성함 | 404 | `BOARD_POST_NOT_FOUND` |
 | 같은 `Idempotency-Key`로 먼저 저장한 글과 다른 내용을 보냄. 본문에 `postId`를 더한다(아래) | 422 | `IDEMPOTENCY_KEY_REUSED` |
 | 작성·삭제가 계정의 요청 한도를 넘음(§7.1). `Retry-After`를 붙인다 | 429 | `TOO_MANY_REQUESTS` |
@@ -287,9 +295,9 @@ Content-Type: application/json
 
 - `422 IDEMPOTENCY_KEY_REUSED`의 본문은 `code`·`message`에 `postId`(같은 키로 저장된 글의 `id`, 소문자 하이픈 표기 UUID 문자열)를 더한다(00 §8의 `code`별 추가 필드, 2026-12-07 사용자 결정). 응답을 잃은 작성자가 목록(NSU-59) 없이도 그 글을 지울 수 있게 하기 위해서다.
   - 키는 작성자마다 따로라 자기 글의 `id`만 돌아간다. 제목·본문은 넣지 않는다.
-  - 같은 키의 지운 글은 `404`라 `postId`가 없다. 쓰기 자격 `403`은 `422`보다 앞이라, 정지된 작성자는 `postId`를 받지 못한다(NSU-59 목록에서 지운다).
+  - 같은 키의 지운 글은 `404`라 `postId`가 없다. 쓰기 자격 `403`은 `422`보다 앞이라, 정지된 작성자는 `postId`를 받지 못한다(목록 §13.1에서 자기 글(`isMine`)을 찾아 지운다).
   - 이 API의 다른 오류 응답과 다른 API의 `422`(03 행사 등록)는 `{code, message}` 그대로다. `postId` 키를 `null`로도 내보내지 않는다.
-- 새 `code`: `INVALID_BOARD_POST_ID`("게시글 식별자 형식이 올바르지 않습니다."), `BOARD_POST_NOT_FOUND`("게시글을 찾을 수 없습니다."), `BOARD_POST_BUSY`("게시글을 처리하는 중이라 잠시 뒤에 확인해 주세요."). 댓글의 `INVALID_COMMENT_ID`·`COMMENT_NOT_FOUND`·`COMMENT_BUSY`와 같은 모양이다. NSU-59는 앞의 둘을 그대로 쓴다. 나머지 `code`는 이미 있다.
+- 새 `code`: `INVALID_BOARD_POST_ID`("게시글 식별자 형식이 올바르지 않습니다."), `BOARD_POST_NOT_FOUND`("게시글을 찾을 수 없습니다."), `BOARD_POST_BUSY`("게시글을 처리하는 중이라 잠시 뒤에 확인해 주세요."). 댓글의 `INVALID_COMMENT_ID`·`COMMENT_NOT_FOUND`·`COMMENT_BUSY`와 같은 모양이다. 목록·상세(§13)는 앞의 둘을 그대로 쓴다. 나머지 `code`는 이미 있다.
 - `PROFILE_REQUIRED`를 받으면 화면은 내 프로필 화면(05·09)으로 안내한다. `IDENTITY_VERIFICATION_REQUIRED`를 받으면 실명 본인확인(08)으로 안내한다.
 - 작성의 `503`은 §5의 간격 규칙대로 같은 키로 다시 보낸다. 삭제의 `5xx`도 다시 보낸다(§6).
 
@@ -327,7 +335,7 @@ Content-Type: application/json
 - 지운 글의 제목·본문·내용 해시는 지울 때 바로 비운다(§6). 남는 칸(id, 작성자, 분류, 시각, 키)의 보관 기간과 완전 삭제는 NSU-167과 관리 후속 이슈가 정한다.
 - 탈퇴한 작성자의 지우지 않은 글(제목·본문 포함)을 남길지와 보관 기간은 NSU-167이 정한다. SSOT `AUTH-162`(v1.25 초안) 5번의 즉시 파기 목록에 게시글이 없기 때문이다. 처리방침에 보유 기간을 적어야 하므로 실사용자에게 작성을 열기 전에 정한다.
 - 실사용자에게 작성을 열기 전에(프론트가 게시판을 서버에 연결해 공개하기 전에) 개인정보처리방침(NSU-133, NSU-165)에 수집 항목(작성자 계정, 분류, 제목, 본문, 작성 시각), 목적, 보유 기간을 넣는다. 작성 한 번으로 서버에 바로 저장되기 때문이다. 시연 서버는 허용 목록 밖 계정의 쓰기를 막으므로(§2) 이 조건 전에도 팀 계정으로 시연할 수 있다.
-- 다른 회원에게 보이는 작성자 표시 이름(§4.1)은 NSU-59를 실사용자에게 열기 전에 처리방침에 넣는다.
+- 다른 회원에게 보이는 작성자 표시 이름(§4.1, 목록·상세 §13)은 게시판을 실사용자에게 열기 전에 처리방침에 넣는다. 머지 조건이 아니라 공개 조건이다(댓글 10 §12와 같다). 시연 서버는 허용 계정만 프로필과 글을 쓰므로(§2) 보이는 이름은 팀 계정의 이름뿐이다.
 - 처리방침 9번의 브라우저 저장 목록(ADR demo_environment/00)에서는 프론트가 게시판을 서버에 연결할 때 게시판을 뺀다(#358이 행사를 뺀 것과 같다).
 - 화면은 글쓰기 화면에 "로그인한 사용자 모두가 볼 수 있어요"를 보인다.
 
@@ -360,15 +368,26 @@ DB가 관여하는 경우(FK, `CHECK`, 유니크, 동시 요청)는 실제 Postg
 | 쓰기와 탈퇴의 겹침 | 두 연결로 확인한다. 다른 연결이 작성자의 `users.status`를 `WITHDRAWN`으로 바꾸고 커밋하지 않은 동안 작성은 기다리고, 그 커밋 뒤 `403 ACCESS_DENIED`이며 행이 생기지 않는다. 반대로 작성 트랜잭션이 `users` 행을 잡은 동안 다른 연결의 상태 `UPDATE`는 그 커밋을 기다린다 |
 | 잠금 상한 | 다른 연결이 작성자의 `users` 행을 `FOR UPDATE`로 잡은 채 두면 작성은 약 3초 뒤 `503 BOARD_POST_BUSY`이고 행이 생기지 않는다. 연결은 풀로 돌아간다 |
 | 표시 이름 | ARTIST는 활동명, 소속 있는 EVENT_PARTNER는 소속, 소속 없는 EVENT_PARTNER는 담당자 이름이다. 같은 키로 다시 보내기 전에 프로필 이름을 바꾸면 응답에 새 이름이 보인다 |
-| 응답 | 모든 키가 있다. `isMine = true`다. `createdAt`은 `+09:00` 초 단위다. `Location` 헤더가 없다 |
+| 응답 | 모든 키가 있다. `isMine = true`다. `createdAt`은 `+09:00` 초 단위다. `Location` 헤더가 `/api/v1/board-posts/{id}`다. 같은 키·같은 내용으로 다시 보내 받은 `201`도 같은 `Location`이다 |
 | DB 제약 | DB에 직접 넣을 때 목록 밖 분류, 제어 문자나 U+2028이 든 제목, `CR`이 든 본문, 지웠는데 본문이 남은 행, 지우지 않았는데 내용 해시가 빈 행, 같은 작성자·같은 키의 두 번째 행은 거절된다 |
 | 스키마 | `BoardCategory` 값과 DB `CHECK`의 분류 목록이 같다. 제목·본문 길이 상수가 DB 열 길이와 같다 |
 | 요청 한도 | 작성·삭제를 섞은 6번째는 `429`이고 `Retry-After`는 남은 초(120 이하)다. 시각을 고정한 테스트에서만 `Retry-After: 120`을 기대한다. 깨진 JSON(`ProblemDetail`)과 U+0085가 든 키(`400`)는 한도를 쓰지 않고, 키·내용 `400`, 쓰기 자격 `403`, `404`는 1회를 쓴다 |
-| 공개 타입 | 패키지마다 `PublicSurfaceTest`가 공개 타입을 고정한다. `board.application`은 다섯(`BoardPosts`, `BoardPostView`, `BoardCategory`, `PostSubmission`, `BoardPostKeyReusedException`), `community.author`는 둘(`CommunityAuthors`, `AuthorDisplay`), `comment.application`은 셋(event_comments/00 결정 10)이다 |
+| 공개 타입 | 패키지마다 `PublicSurfaceTest`가 공개 타입을 고정한다. `board.application`은 여섯(`BoardPosts`, `BoardPostView`, `BoardCategory`, `PostSubmission`, `BoardPostKeyReusedException`, `BoardPostSlice`. 마지막은 NSU-59가 더했다), `community.author`는 둘(`CommunityAuthors`, `AuthorDisplay`), `comment.application`은 셋(event_comments/00 결정 10)이다 |
 | 댓글 회귀 | 작성자 규칙을 `community.author`로 옮긴 뒤에도 댓글 통합 테스트가 기대값을 바꾸지 않고 통과한다. `CommentBody`는 옮기기 전과 같은 입력에 같은 결과다 |
 | 트랜잭션 경계 | `CommunityAuthors`의 `requireWriter`와 `displayOf`를 트랜잭션 밖에서 부르면 바로 실패한다(`MANDATORY`) |
 | 로그 | 장치는 하나다. `board` 패키지의 로그 호출 인자를 식별자(`postId`·`userId`·`callerId`·`authorId`)와 예외 객체로만 제한하는 검사(`LogSafetyChecker`와 같은 파서를 쓰는 테스트)다. `draft.body()`·`title`·`requestHash`를 로그 인자로 넘긴 고정 예제에서 그 검사가 실패하는지 확인해 검사 자체를 검증한다. 기존 `LogSafetyChecker`는 `body`·`title`을 민감 이름으로 보지 않아 이것만으로는 막지 못한다 |
 | 문서 | 오류 표의 상태·`code`가 컨트롤러의 `@ApiResponse`와 같다. `Idempotency-Key`가 필수 헤더로, `category`가 enum으로, 세 필드가 필수로 문서에 나온다. 작성의 `422` 응답 스키마에 `postId`가 나온다. 태그는 `게시판`이다(`OpenApiDocsIntegrationTest`) |
+| 읽기 자격 | 토큰 없이 목록·상세는 `401`이다. 실명 본인확인을 하지 않은 ARTIST, 정지된 사용자, 프로필이 없는 사용자도 목록·상세가 `200`이다. 시연 서버에서 허용 목록 밖 계정도 목록·상세가 `200`이다 |
+| 목록 순서 | 작성 시각 내림차순이다. 저장한 시각(마이크로초)까지 같은 두 글은 `id` 내림차순이다(DB에 같은 `created_at`으로 직접 넣어 확인한다). 같은 초·다른 마이크로초의 두 글은 마이크로초 순서다 |
+| 목록 쪽 넘기기 | 글 5개를 `size=2`로 넘기면 2·2·1개이고 마지막 쪽의 `nextCursor`는 `null`이다. 딱 맞게 떨어질 때(글 4개, `size=2`) 둘째 쪽의 `nextCursor`가 `null`이다. 넘기는 사이에 앞쪽 글을 지우거나 새 글을 써도 다음 쪽의 항목이 겹치거나 빠지지 않는다. 글이 없으면 `items: []`, `nextCursor: null`이다 |
+| 분류 필터 | `category=RECRUITMENT`는 모집 글만, `FREE`는 자유 글만, 생략하면 둘 다다. 분류를 준 목록도 쪽 넘기기가 같다 |
+| 목록 쿼리 값 | `size`가 `0`, `101`, `-1`, `abc`, `1.5`, 빈 값이면 `400 VALIDATION_ERROR`다. `size` `1`과 `100`은 통과한다. `cursor`가 base64url이 아니거나, 버전이 `v1`이 아니거나, 칸 수가 다르거나, 시각이 범위 밖이거나, 다시 만든 값과 글자 하나라도 다르면(패딩 붙임 등) `400 VALIDATION_ERROR`다. `category`가 소문자(`free`), 목록 밖의 값, 빈 값이면 `400 VALIDATION_ERROR`다. 같은 이름을 두 번 보낸 `category`·`size`·`cursor`도 `400 VALIDATION_ERROR`다. 모르는 쿼리 파라미터는 무시한다 |
+| 지운 글 | 지운 글은 목록에서 빠진다. 지운 글의 상세는 작성자에게도 `404 BOARD_POST_NOT_FOUND`다. 없는 id는 `404`, 형식이 틀린 id(대문자, 하이픈 없음)는 `400 INVALID_BOARD_POST_ID`다 |
+| 목록·상세 응답 | 항목마다 §4의 모든 키가 있고, 본문은 저장한 값 전부다. 같은 쪽에서 호출자의 글은 `isMine = true`, 남의 글은 `false`다. `createdAt`은 `+09:00` 초 단위다. 상세는 같은 글의 목록 항목과 같은 값이다 |
+| 목록·상세의 작성자 이름 | 탈퇴한 작성자(`WITHDRAWN`)와 프로필을 지운 작성자는 `author.name = null`이고 `author.role`은 그대로다. 정지된 작성자의 이름은 보인다. ARTIST는 활동명, 소속 있는 EVENT_PARTNER는 소속, 소속 없는 EVENT_PARTNER는 담당자 이름이다. 프로필 이름을 바꾸면 지난 글에 새 이름이 보인다 |
+| 목록의 SQL 문장 수 | 작성자 1명의 글로 찬 쪽과 작성자 5명(두 역할 섞음)의 글로 찬 쪽의 SQL 문장 수가 같다(`StatementCountingConfiguration`). 작성자 이름 때문에 항목마다 문장이 늘지 않는다 |
+| 목록·상세와 요청 한도 | 목록·상세는 `BOARD_POST` 한도를 쓰지 않는다. 목록·상세를 10번 부른 뒤에도 작성이 `201`이고, 작성·삭제로 한도를 다 쓴 뒤에도 목록·상세는 `200`이다 |
+| 문서(목록·상세) | 목록·상세의 오류 표(§7.2) 상태·`code`가 `@ApiResponse`와 같다. 목록의 `size`가 정수(1~100, 기본 20)로, `category`가 enum으로 문서에 나온다. 작성 `201`에 `Location` 헤더가 문서에 나온다(`OpenApiDocsIntegrationTest`) |
 
 ## 11. 예시
 
@@ -386,6 +405,7 @@ Content-Type: application/json
 
 ```http
 HTTP/1.1 201 Created
+Location: /api/v1/board-posts/01a24ee2-6a98-7c4e-9b21-3f6d8a0e5c17
 
 {"id": "01a24ee2-6a98-7c4e-9b21-3f6d8a0e5c17", "category": "RECRUITMENT", "title": "12/20 송년회 어쿠스틱 듀오 찾습니다",
  "body": "남서울문화재단 송년회(12/20 19시)에서 30분 공연할 팀을 찾습니다.\n음향 장비는 준비되어 있습니다.",
@@ -424,7 +444,60 @@ Authorization: Bearer {작성자}
 HTTP/1.1 204 No Content
 ```
 
+목록 첫 쪽(분류 모집, 2개씩):
+
+```http
+GET /api/v1/board-posts?category=RECRUITMENT&size=2
+Authorization: Bearer {로그인한 사용자}
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"items": [
+  {"id": "01a24ee2-6a98-7c4e-9b21-3f6d8a0e5c17", "category": "RECRUITMENT", "title": "12/20 송년회 어쿠스틱 듀오 찾습니다",
+   "body": "남서울문화재단 송년회(12/20 19시)에서 30분 공연할 팀을 찾습니다.\n음향 장비는 준비되어 있습니다.",
+   "author": {"role": "EVENT_PARTNER", "name": "남서울문화재단"}, "isMine": false, "createdAt": "2026-12-07T14:03:11+09:00"},
+  {"id": "01a24a10-2c4d-7e8f-8a1b-5c6d7e8f9a0b", "category": "RECRUITMENT", "title": "주말 버스킹 함께할 베이시스트 구해요",
+   "body": "토요일 오후 홍대 앞 버스킹입니다.", "author": {"role": "ARTIST", "name": null}, "isMine": false,
+   "createdAt": "2026-12-06T21:40:02+09:00"}
+ ],
+ "nextCursor": "djE6MTc5NjU2MDgwMjEyMzQ1NjowMWEyNGExMC0yYzRkLTdlOGYtOGExYi01YzZkN2U4ZjlhMGI"}
+```
+
+다음 쪽은 받은 `nextCursor`를 그대로 넣는다. 분류도 같게 보낸다.
+
+```http
+GET /api/v1/board-posts?category=RECRUITMENT&size=2&cursor=djE6MTc5NjU2MDgwMjEyMzQ1NjowMWEyNGExMC0yYzRkLTdlOGYtOGExYi01YzZkN2U4ZjlhMGI
+Authorization: Bearer {로그인한 사용자}
+```
+
+상세:
+
+```http
+GET /api/v1/board-posts/01a24ee2-6a98-7c4e-9b21-3f6d8a0e5c17
+Authorization: Bearer {작성자}
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"id": "01a24ee2-6a98-7c4e-9b21-3f6d8a0e5c17", "category": "RECRUITMENT", "title": "12/20 송년회 어쿠스틱 듀오 찾습니다",
+ "body": "남서울문화재단 송년회(12/20 19시)에서 30분 공연할 팀을 찾습니다.\n음향 장비는 준비되어 있습니다.",
+ "author": {"role": "EVENT_PARTNER", "name": "남서울문화재단"}, "isMine": true, "createdAt": "2026-12-07T14:03:11+09:00"}
+```
+
+지운 글의 상세(작성자도 같다):
+
+```http
+HTTP/1.1 404 Not Found
+
+{"code": "BOARD_POST_NOT_FOUND", "message": "게시글을 찾을 수 없습니다."}
+```
+
 ## 12. 함께 바뀌는 문서와 코드
+
+아래 표와 §12.1은 NSU-52 PR(#367)의 것이다. NSU-59가 바꾸는 것은 §12.2에 있다.
 
 | 문서·코드 | 바꾸는 것 | 시점 |
 |---|---|---|
@@ -437,8 +510,8 @@ HTTP/1.1 204 No Content
 | `OpenApiDocsIntegrationTest` | 게시판 두 API의 오류 표, 필수 헤더·필드, 태그 확인을 더한다 | 이 PR |
 | `docs/api/00_conventions.md` §8 | 오류 본문에 `code`별 추가 필드를 둘 수 있다는 한 줄(첫 사례 §7.2 `postId`) | 이 PR(이 한 줄만 소유 예외, 2026-12-07 지휘 세션 승인. 그 밖의 §8은 §12.1) |
 | ADR event_comments/00 타입 스케치 | 작성자 파일을 `community.author`로 옮겼다는 주석 두 줄 | 이 PR |
-| 05 §0, 09 §0 | 표시 이름이 게시글 작성자 표시로도 로그인 사용자 모두에게 보인다는 한 줄 | NSU-59(다른 사람에게 보이기 시작할 때) |
-| 10 §4.1 | 프로필 수정 화면의 안내에 게시글을 더한다 | NSU-59 |
+| 05 §0, 09 §0 | 표시 이름이 게시글 작성자 표시로도 로그인 사용자 모두에게 보인다는 한 줄 | NSU-59 PR(§12.2) |
+| 10 §4.1 | 프로필 수정 화면의 안내에 게시글을 더한다 | NSU-59 PR(§12.2) |
 
 ### 12.1 머지 직전 반영
 
@@ -452,3 +525,64 @@ HTTP/1.1 204 No Content
 | Flyway 마이그레이션 | 번호를 main의 가장 큰 번호 + 1로 다시 맞춘다(지금은 임시 V24) |
 | `backend/src/test/resources/lombok-style-files.txt` | 새 파일을 더하고, 지우는 옛 파일 7개를 뺀다 |
 | 옛 파일 7개 | `CommentWriters`, `AccountCommentWriters`, `Writer`, `AuthorNames`, `ProfileAuthorNames`, `AuthorName`, `artist/schedule/JsonStringOnlyDeserializer`를 지운다 |
+
+### 12.2 NSU-59가 함께 바꾸는 것
+
+| 문서·코드 | 바꾸는 것 |
+|---|---|
+| 05 §0, 09 §0 | 표시 이름이 게시글 작성자 표시로도 로그인 사용자 모두에게 보인다는 한 줄 |
+| 10 §4.1 | 프로필 수정 화면의 안내에 게시글을 더한다 |
+| `BoardPostController` | 목록·상세 `GET` 두 개, 작성 `201`의 `Location` |
+| `PublicSurfaceTest` | `board.application` 공개 타입에 `BoardPostSlice`를 더한다 |
+| `OpenApiDocsIntegrationTest` | 목록·상세의 오류 표, `size`·`category` 문서 보정, 작성 `201`의 `Location` 확인(열린 PR #389도 고치는 파일이라 변경을 가장 작게 한다) |
+| `backend/src/test/resources/lombok-style-files.txt` | 새 운영 파일을 끝에 더한다. 가운데 줄은 고치지 않는다 |
+
+`SecurityConfig`, `ErrorCode`, `00_conventions.md`, Flyway 마이그레이션은 바꾸지 않는다.
+
+## 13. 목록과 상세
+
+NSU-59가 더했다. 결정 근거는 [ADR board_posts/01](../adr/board_posts/01_board_post_list_and_detail.md)에 있다.
+
+### 13.1 목록
+
+`GET /api/v1/board-posts`는 지우지 않은 글을 최신순으로 준다.
+
+| 쿼리 파라미터 | 필수 | 규칙 |
+|---|---|---|
+| `cursor` | X | 받은 `nextCursor`를 그대로 넣는다. 첫 쪽은 보내지 않는다(00 §5.1) |
+| `size` | X | 정수 1~100, 기본 20(00 §5.1) |
+| `category` | X | `RECRUITMENT` / `FREE`(§3). 대소문자를 구분한다. 보내지 않으면 두 분류 모두다 |
+
+```json
+{ "items": [ { "...": "게시글(§4)" } ], "nextCursor": "djE6MTc5NjU2MDgwMjEyMzQ1NjowMW..." }
+```
+
+- 응답은 00 §5.1의 cursor 방식이다. `items`는 `size`개 이하이고, `nextCursor = null`이면 더 볼 글이 없다. 전체 글 수는 주지 않는다.
+- 항목은 §4의 게시글 모양이고 본문을 전부 준다. `isMine`은 항목마다 호출자 기준이다.
+- 정렬은 `createdAt` 내림차순이고, 같으면 `id` 내림차순이다. 정렬에 쓰는 `createdAt`은 서버가 저장한 마이크로초 값이다. 응답의 `createdAt`은 초로 자른다(00 §4). 그래서 같은 초에 쓴 두 글은 응답 값이 같아도 저장한 시각 순서를 따르고, 저장한 시각까지 같을 때만 `id` 순서다(10 §5.1과 같다).
+- 지운 글(§6)은 빠진다. 자리로 남지 않는다.
+- `size`가 정수가 아니거나 1~100 밖이면, `cursor`의 형식이 틀리면, `category`가 목록 밖의 값이거나 대소문자가 다르거나 비었으면 `400 VALIDATION_ERROR`다. 같은 이름의 파라미터를 두 번 이상 보내도(예: `category=FREE&category=RECRUITMENT`) `400 VALIDATION_ERROR`다. 여러 분류를 한 번에 거르는 기능은 없다.
+- 모르는 쿼리 파라미터는 무시한다. 검색 파라미터는 없다(§0).
+
+**cursor**
+
+- 공통 규칙은 00 §5.1을 따른다. `cursor`는 불투명 문자열이고, 그것을 준 목록에서만 쓴다. 분류가 다른 목록에 넣은 결과는 계약이 아니다. 다음 쪽을 부를 때 `category`도 첫 쪽과 같게 보낸다.
+- `cursor`는 마지막 항목의 위치(저장한 작성 시각과 `id`)만 담는다. 그래서 넘기는 사이에 앞쪽 글이 지워져도 다음 쪽이 밀리거나 겹치지 않는다.
+- `nextCursor`가 있어도 다음 쪽이 빌 수 있다. 그사이 남은 글이 지워진 경우다.
+- 넘기는 사이에 새로 쓴 글은 첫 쪽 위쪽에 들어간다. 새로 고쳐야 보인다. 자기가 쓴 글은 작성 응답(`201`)으로 화면 맨 위에 넣는다.
+- 드물게, 작성 시각보다 저장(커밋)이 늦게 끝난 글은 이미 지나간 위치에 들어간다. 이 글은 새로 고쳐야 보인다(10 §5.3과 같다).
+
+### 13.2 상세
+
+`GET /api/v1/board-posts/{postId}`는 게시글 하나(§4)를 준다.
+
+- `postId`는 소문자 하이픈 표기 UUID다(00 §6). 형식이 틀리면 `400 INVALID_BOARD_POST_ID`다.
+- 글이 없거나 지웠으면 `404 BOARD_POST_NOT_FOUND`다. 작성자가 자기 글을 지운 뒤 불러도 `404`다(§6).
+- 작성 `201`의 `Location`(§1)이 이 경로를 가리킨다.
+
+### 13.3 같은 시점 읽기
+
+- 목록과 상세는 각각 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 글, 작성자 계정, 프로필을 읽는다(10 §8.1의 두 목록과 같다). 그래서 한 응답 안의 글과 작성자 이름은 같은 시점의 값이다.
+- 잠금을 잡지 않는다. 작성·삭제·정지·탈퇴와 서로 기다리지 않는다.
+- 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수는 작성자 수와 관계없이 같다(§10 "목록의 SQL 문장 수").
+- 목록은 V24의 부분 인덱스 두 개(전체 최신순, 분류별 최신순, 지운 글 제외)를 쓴다. 새 인덱스는 없다.
