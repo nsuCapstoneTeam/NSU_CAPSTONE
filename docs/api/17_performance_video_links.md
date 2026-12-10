@@ -362,7 +362,7 @@ Authorization: Bearer {accessToken}
 
 프론트 코드는 이성범 님이 고친다. 요청 초안은 설계 세션이 지휘 세션에 넘긴다.
 
-- 서버 모드(`VITE_AUTH_API=server`)에서만 이 API를 쓴다. 체험(demo) 모드는 서버와 토큰이 없으므로 지금처럼 브라우저 저장을 쓴다. 재생기를 걷어내고 링크만 두는 것은 두 모드가 같다.
+- 서버 모드(`VITE_AUTH_API=server`)에서만 이 API를 쓴다. 체험(demo) 모드는 서버와 토큰이 없으므로 지금처럼 브라우저 저장을 쓴다. 재생기를 걷어내고 링크만 두는 것은 두 모드가 같다. 체험 모드의 브라우저 항목에는 `url`이 없으므로, 화면이 항목을 읽을 때 `platform`·`videoId`·`hash`로 §3 불변식의 정규 주소를 만든다(`YOUTUBE` → `https://www.youtube.com/watch?v={videoId}`, `VIMEO` → `https://vimeo.com/{videoId}`, 해시가 있으면 `https://vimeo.com/{videoId}/{hash}`).
 - 서버 모드의 마이페이지 "공연 영상"(`video-links.jsx`)은 브라우저 저장(`profile.videos`) 대신 이 API를 쓴다. 브라우저에 남은 옛 목록은 옮기지 않는다(공개 전 시험 데이터, ADR 01 Excluded).
 - 목록은 `GET /api/v1/artists/{내 artistId}/performance-video-links`로 읽고, 서버 순서 그대로 그린다.
 - 추가는 사용자가 넣은 주소를 그대로 `url`에 보낸다. 화면의 `parseVideoUrl` 검사는 빠른 안내로 남겨도 된다. 서버가 `400 PERFORMANCE_VIDEO_LINK_URL_INVALID`를 주면 지금의 주소 오류 문구를 보여 준다.
@@ -394,7 +394,7 @@ Authorization: Bearer {accessToken}
 | 시연 서버 | 허용 목록 밖 계정의 추가·삭제는 `403 DEMO_WRITE_NOT_ALLOWED`, 조회는 통과 |
 | 표시 전용 | 모듈 밖 `src/main` 파일(Java, SQL, 설정)에 패키지 이름이나 테이블 이름 `performance_video_links`가 나오면 실패하는 소스 스캔 테스트(`ExternalAccountDisplayOnlyScanTest`와 같은 방식). `V30` 마이그레이션만 예외. 스캔이 모듈 안에서는 찾는지도 확인한다 |
 | 외부 호출 없음 | 이 패키지의 컴파일된 클래스를 ClassFile API로 읽어 허용 목록 밖 네트워크 타입·메서드(`URI.toURL()` 포함)를 참조하면 실패한다. 예시 클래스로 검사를 검증한다: `URI` 해석만 하는 클래스는 통과, `URI.toURL().openStream()`을 부르는 클래스는 실패(ADR 01 9번) |
-| 롤백과 복원 | 앱 없이 `users` UPDATE만으로 탈퇴 트리거가 링크를 지운다(롤백 동안의 탈퇴). 복원 절차(ADR 01 설계 상세)를 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`·EVENT_PARTNER 사용자의 백업 행으로 돌리면 앞의 둘만 옮겨지고, 아티스트당 11개가 되는 백업은 전체가 롤백되며, 끝난 뒤 삽입 가드가 켜져 있다 |
+| 롤백과 복원 | 앱 없이 `users` UPDATE만으로 탈퇴 트리거가 링크를 지운다(롤백 동안의 탈퇴). 복원 절차(ADR 01 설계 상세)를 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`·EVENT_PARTNER 사용자의 백업 행으로 돌리면 앞의 둘만 옮겨지고, 아티스트당 11개가 되는 백업은 전체가 롤백되며, 끝난 뒤 삽입 가드가 켜져 있다 신고 처리로 지운 링크의 `id`를 제외 목록으로 주면, 같은 아티스트의 다른 링크는 복원되고 그 링크는 복원 뒤에도 목록 API에 나오지 않는다 |
 | runbook | `docs/runbook/external_account_takedown.md`의 "공연 영상 링크 찾기"·"공연 영상 링크 삭제 SQL" 절 SQL을 실제 PostgreSQL에서 돌린다. 영상 ID로 찾은 행을 지우면 그 행만 사라지고 다른 아티스트의 같은 영상은 남는다. `\set` 줄에 줄 끝 주석이 없다(`ExternalAccountTakedownRunbookTest`와 같은 방식) 문서 검사: YouTube 권리 침해 신고는 "영상 링크"와 "공연 영상 링크 찾기" 두 조회를 모두 하고 둘 다 0줄일 때 종결한다고 적는다. 사칭 신고는 대상 아티스트의 줄만 지우고 대상을 모르면 지우지 않는다고 적는다 |
 | 운영 관측 | 추가·조회·실패 경로에서 로그 출력 바이트에 제목과 주소(`videoId` 포함)가 없다. 잠금 초과 WARN에는 아티스트 ID와 SQLState만 있다 |
 | API 문서 | 세 동작이 태그 `공연 영상 링크`로 묶인다. 추가·삭제 응답에 `400`·`401`·`403`·`409`(추가)·`429`·`503`이 문서화되고 `429`에 `Retry-After` 헤더가 있다. 요청 본문의 두 필드가 필수다. `vimeoHash`는 `string`과 `null`을 허용 타입으로 적는다 |
