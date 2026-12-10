@@ -10,6 +10,10 @@ export const SIGNUP_METHODS = ['email', 'google', 'kakao', 'naver'];
 // 비밀번호 최소 길이 (백엔드도 8자 이상: @Size(min = 8))
 export const PASSWORD_MIN = 8;
 
+// 비밀번호 최대 길이: UTF-8 72바이트 (백엔드 @MaxUtf8Bytes(72), bcrypt 한도). 완성형 한글은 한 글자 3바이트라 24자
+export const PASSWORD_MAX_BYTES = 72;
+const passwordBytes = (password) => new TextEncoder().encode(password || '').length;
+
 // 인증번호 규칙 (백엔드 auth.properties와 같은 값)
 export const OTP_TTL_SECONDS = 5 * 60; // 인증번호 유효시간 5분
 export const RESEND_COOLDOWN_SECONDS = 60; // 다시 받기는 보통 60초 뒤부터 (요청 제한 응답이 오면 Retry-After를 따름)
@@ -70,6 +74,8 @@ export function missingItems(state, today = new Date()) {
   if (state.method === 'email') {
     if ((state.password || '').length < PASSWORD_MIN) {
       missing.push({ id: 'signup-password', label: `비밀번호 (${PASSWORD_MIN}자 이상)` });
+    } else if (passwordBytes(state.password) > PASSWORD_MAX_BYTES) {
+      missing.push({ id: 'signup-password', label: `비밀번호 (${PASSWORD_MAX_BYTES}바이트 이하)` });
     } else if (state.password !== state.passwordConfirm) {
       missing.push({ id: 'signup-password-confirm', label: '비밀번호 확인 일치' });
     }

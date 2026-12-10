@@ -10,6 +10,7 @@ import { focusSignupField } from '../components/focus-signup-field.js';
 import { AUTH_API_MODE, DEMO_TAKEN_EMAIL, REQUIRED_TERM_VERSIONS, authApi, messageFor } from '../api/auth-api.js';
 import {
   OTP_TTL_SECONDS,
+  PASSWORD_MAX_BYTES,
   PASSWORD_MIN,
   RESEND_COOLDOWN_SECONDS,
   applyVerification,
@@ -360,7 +361,10 @@ export default function SignUpFlow({ role, navigate, notify, onComplete }) {
                         aria-describedby="signup-password-hint"
                         aria-invalid={invalid('signup-password')}
                       />
-                      <small id="signup-password-hint">{PASSWORD_MIN}자 이상 입력해 주세요.</small>
+                      <small id="signup-password-hint">
+                        {PASSWORD_MIN}자 이상, 최대 {PASSWORD_MAX_BYTES}바이트(UTF-8)까지 입력할 수 있어요. 완성형
+                        한글만 쓰면 최대 24자예요.
+                      </small>
                     </label>
                     <label>
                       <LabelText required>비밀번호 확인</LabelText>
