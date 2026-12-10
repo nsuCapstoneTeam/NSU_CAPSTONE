@@ -234,7 +234,11 @@ SSOT `AUTH-162`(v1.25 초안) 5항은 탈퇴 처리 안에서 DB의 개인정보
 | 구현량 | 없음 | HTTP 클라이언트, 시간 초과·재시도, 가짜 응답 테스트 | 나 + 키 설정 |
 
 - YouTube Developer Policies IV는 API Data를 "YouTube API 서비스를 통해 API Client에 제공된 데이터"로 정의한다. 사용자가 직접 넣은 주소·ID를 API Data로 보는 문장은 없다. 서버가 YouTube API를 부르지 않으면 30일 제한은 걸리지 않는다.
-- "서버가 부르지 않는다"는 테스트로 강제한다. 공연 영상 링크 패키지의 운영 코드가 HTTP 클라이언트(`RestClient`, `WebClient`, `RestTemplate`, `java.net.http.HttpClient`, `java.net.URL`)를 쓰면 실패한다. 10번의 표시 전용 검사와 같은 소스 검사 테스트에 둔다.
+- "서버가 부르지 않는다"는 컴파일된 클래스 검사로 강제한다. 소스 문자열 검사는 `URI.toURL().openStream()`처럼 금지 이름을 남기지 않는 호출을 놓친다(설계 리뷰 지적).
+  - 테스트가 공연 영상 링크 패키지의 컴파일된 클래스를 JDK ClassFile API(`java.lang.classfile`, Java 24부터 표준)로 읽어, 참조하는 모든 클래스와 메서드를 모은다.
+  - 허용 목록 방식이다. `java.net`에서는 `URI`와 `URISyntaxException`만 쓸 수 있고, `URI.toURL()`은 금지다. `java.net.http`, `java.nio.channels`, `org.springframework.web.client`, `org.springframework.web.reactive`, `okhttp3`, `org.apache.hc` 아래 타입을 참조하면 실패한다.
+  - 검사 자체도 검증한다. 테스트 전용 예시 클래스 두 개를 같은 검사에 넣어, `URI`로 주소만 해석하는 클래스는 통과하고 `URI.toURL().openStream()`을 부르는 클래스는 실패하는지 본다.
+  - 경계: 리플렉션으로 이름을 문자열로 만들어 부르는 호출은 이 검사가 잡지 못한다. 이 패키지는 리플렉션을 쓰지 않으므로 `java.lang.reflect`와 `Class.forName` 참조도 금지 목록에 넣는다.
 - NSU-239가 어린이용 조회(3번 다)를 넣을 때 이 결정을 다시 정한다.
 
 ### 10. 표시 전용
@@ -405,7 +409,14 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
 - 색인: 목록(`WHERE artist_id = ? ORDER BY created_at DESC, id DESC`)은 유일 제약 색인으로 행을 찾고 10개 이하를 메모리에서 정렬한다. 정렬용 색인은 더하지 않는다.
 - 잠금 순서: 추가는 `users` → advisory → 행, 탈퇴는 `users` → 행이다. 방향이 같아 교착이 없다. 트랜잭션 안에서 외부 호출을 하지 않는다.
 - 마이그레이션 잠금: `CREATE TABLE`의 FK와 `users` 트리거가 `users`에 `SHARE ROW EXCLUSIVE`를 잡는다. 빈 표 생성이라 잠금 시간은 짧고, 3초 안에 잡지 못하면 실패한다.
-- 롤백: 표를 지우면 입력된 링크가 사라진다. 되돌릴 때는 새 마이그레이션으로 트리거만 끄고 표는 남긴다(PR 설명에 적는다).
+- 롤백: 앱만 이전 버전으로 되돌린다. 표, 삽입 가드, 소유자 고정, 탈퇴 트리거는 그대로 둔다. 그래서 롤백 동안 탈퇴한 회원의 링크도 탈퇴 트리거가 지운다(트리거는 앱 없이 `users` UPDATE만으로 돈다, 계약 17 §9 "탈퇴와 트리거").
+  - 트리거만 끄는 마이그레이션은 쓰지 않는다. 끈 동안 끝난 탈퇴의 링크가 남고, 다시 켜도 이미 끝난 탈퇴에는 돌지 않는다(설계 리뷰 지적).
+  - `DROP TABLE`도 롤백으로 쓰지 않는다. 입력된 링크가 사라지고, Flyway 이력이 남아 같은 버전을 다시 배포해도 표가 생기지 않는다.
+  - 기능을 없애야 할 때만 새 forward 마이그레이션 하나로 트리거 → 함수 → 표를 함께 지운다. 표가 없으면 남는 링크도 없다. 이 절차를 PR 설명에 적는다.
+- 이 표만 백업에서 되돌리기: [artist_schedule/00](../artist_schedule/00_artist_schedule_api.md) 설계 상세의 "일정 표만 백업에서 되돌리기" 절차를 그대로 쓴다. 정지(`SUSPENDED`) 아티스트의 링크는 정상 백업에도 있고, 가드와 상한이 한 트리거라 `pg_restore --disable-triggers`를 쓰면 상한과 탈퇴 차단이 함께 꺼지기 때문이다(설계 리뷰 지적). 바꾸는 곳은 셋이다.
+  - 표 이름은 `performance_video_links`, 끄는 트리거는 `trg_performance_video_links_insert_guard` 하나다.
+  - 6단계 (b)는 "아티스트당 행이 10개를 넘는 곳이 없다"로 바꾼다. 같은 영상 중복은 유일 제약이 `INSERT`에서 검사한다.
+  - 3단계와 6단계 (a)는 그대로다. 옮기는 행은 지금 `ACTIVE`·`SUSPENDED`인 ARTIST의 행뿐이다.
 
 ### SQL 스케치
 
