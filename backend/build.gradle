@@ -1,6 +1,6 @@
 plugins {
 	id 'java'
-	id 'org.springframework.boot' version '4.1.1'
+	id 'org.springframework.boot' version '4.1.3'
 	id 'io.spring.dependency-management' version '1.1.7'
 	id 'com.diffplug.spotless' version '8.11.0'
 }
@@ -34,6 +34,15 @@ dependencies {
 	implementation 'com.fasterxml.uuid:java-uuid-generator:5.2.0'
 	implementation 'org.flywaydb:flyway-database-postgresql'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-scalar:3.1.1'
+	// 업로드 파일의 형식을 앞부분 바이트로 판별한다. 파서 모듈은 넣지 않는다(ADR music_upload/04 §10).
+	implementation 'org.apache.tika:tika-core:3.4.0'
+	// 업로드 원본과 권리 서류를 S3 비공개 버킷에 저장한다(ADR music_upload/04 §6).
+	implementation platform('software.amazon.awssdk:bom:2.59.15')
+	// 동기 S3Client만 쓴다. 비동기용 netty 클라이언트가 classpath에 있으면 Linux에서 Lettuce가 epoll을 시험하며
+	// JSON이 아닌 JVM 경고를 찍는다(ADR logging/00).
+	implementation('software.amazon.awssdk:s3') {
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+	}
 	compileOnly 'org.projectlombok:lombok'
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
@@ -55,6 +64,7 @@ dependencies {
 	testImplementation 'org.springframework.boot:spring-boot-starter-websocket-test'
 	testImplementation 'org.springframework.boot:spring-boot-testcontainers'
 	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+	testImplementation 'org.testcontainers:testcontainers-localstack'
 	testImplementation 'org.testcontainers:testcontainers-postgresql'
 	testImplementation 'com.knuddels:jtokkit:1.1.0'
 	testCompileOnly 'org.projectlombok:lombok'
@@ -64,6 +74,10 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// 알림 전송기를 바꾸지 않은 통합 테스트가 실행 환경의 실제 Webhook으로 보내지 않게 비운다.
+	// system property는 환경 변수의 모든 표기보다 우선한다. environment는 자식 프로세스용이다.
+	systemProperty 'operator-alert.slack-webhook-url', ''
+	environment 'VERIFICATION_SLACK_WEBHOOK_URL', ''
 	// Lombok 스타일 검사 테스트가 src/main/java 소스 원문을 읽는다. 컴파일 결과가 같은 소스 변경에도 test가 다시 실행된다.
 	inputs.dir('src/main/java')
 		.withPathSensitivity(PathSensitivity.RELATIVE)
@@ -80,6 +94,10 @@ tasks.named('test') {
 	inputs.file('../docs/runbook/evidence_verification.md')
 		.withPathSensitivity(PathSensitivity.RELATIVE)
 		.withPropertyName('evidenceVerificationRunbook')
+	inputs.dir('../docs/runbook').withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName('runbooks')
+	// 개발자 환경의 SPRING_FLYWAY_URL 같은 값이 테스트 컨텍스트의 Flyway를 외부 DB로 보내지 못하게 한다.
+	environment.keySet().removeIf { it.startsWith('SPRING_FLYWAY_') }
+	environment.keySet().removeIf { it.toUpperCase(Locale.ROOT).replaceAll(/[^A-Z0-9]/, '') ==~ /RECOMMENDATIONAISERVICETOKEN|AISERVER.*/ }
 }
 
 spotless {
@@ -88,4 +106,37 @@ spotless {
 	java {
 		palantirJavaFormat()
 	}
+}
+
+// 실명 본인확인 Mock 제공자와 시드 진입점은 서버 jar에 들어가면 안 되어 별도 소스 세트에 둔다(ADR identity_verification/01).
+// test는 이 출력을 classpath에 더해 같은 Mock을 쓴다. 서버 jar(bootJar)는 main 출력만 담는다.
+sourceSets {
+	seed {
+		java.srcDir 'src/seed/java'
+		compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+		runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
+	}
+	test {
+		compileClasspath += sourceSets.seed.output
+		runtimeClasspath += sourceSets.seed.output
+	}
+}
+
+// 시드 jar: 서버와 같은 빌드(같은 커밋)에서 만든다. 서버 코드와 seed 소스 세트를 함께 담고, 진입점이 다르다.
+tasks.register('seedJar', org.springframework.boot.gradle.tasks.bundling.BootJar) {
+	group = 'build'
+	description = '실명 본인확인 Mock 시드 jar(서버 jar와 같은 빌드, 시연 서버 안에서 실행한다)'
+	archiveClassifier = 'seed'
+	targetJavaVersion = JavaVersion.toVersion(java.toolchain.languageVersion.get().asInt())
+	mainClass = 'com.nsu.capstone.verification.identity.IdentitySeed'
+	// bootJar와 같이 개발용 라이브러리(devtools, docker-compose)는 담지 않는다.
+	classpath = sourceSets.seed.output + sourceSets.main.output + configurations.productionRuntimeClasspath
+}
+
+tasks.named('test') {
+	// 서버 jar에 seed 클래스가 없는지 빌드 결과를 열어 보고(ServerJarContentsTest), 시드 jar를 실제로 실행해 본다.
+	dependsOn tasks.named('bootJar'), tasks.named('seedJar')
+	systemProperty 'server.jar.path', tasks.named('bootJar').get().archiveFile.get().asFile.absolutePath
+	systemProperty 'seed.jar.path', tasks.named('seedJar').get().archiveFile.get().asFile.absolutePath
+	systemProperty 'seed.classes.dir', sourceSets.seed.java.classesDirectory.get().asFile.absolutePath
 }

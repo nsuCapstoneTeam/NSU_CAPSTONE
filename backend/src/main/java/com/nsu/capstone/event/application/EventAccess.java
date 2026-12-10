@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+@Slf4j
 public class EventAccess {
 
     /**
@@ -34,7 +36,11 @@ public class EventAccess {
         /** 삭제. 상태와 시작 여부를 보지 않는다(03 §5.6). */
         DELETE(Lock.WRITE, Who.OWNER, State.ANY),
         /** 추천 입력(03 §8.1). 행사를 한 번 읽어 고정할 뿐이라 잠그지 않는다(03 §8.4). */
-        RECOMMEND(Lock.NONE, Who.OWNER, State.OPEN_AND_NOT_STARTED);
+        RECOMMEND(Lock.NONE, Who.OWNER, State.OPEN_AND_NOT_STARTED),
+        /** 댓글 읽기·쓰기(10 댓글 API). PUBLIC 행사만 통과하고 상태는 보지 않는다. 잠그지 않는다. */
+        COMMENT(Lock.NONE, Who.PUBLIC_ONLY, State.ANY),
+        /** 추천 결과 곡 재생(ADR recommendation_generation/03). 등록자만 하고, 취소·시작한 행사의 결과도 본다. 잠그지 않는다. */
+        RECOMMENDATION_RESULT(Lock.NONE, Who.OWNER, State.ANY);
 
         private enum Lock {
             NONE,
@@ -43,7 +49,8 @@ public class EventAccess {
 
         private enum Who {
             VIEWER,
-            OWNER
+            OWNER,
+            PUBLIC_ONLY
         }
 
         private enum State {
@@ -67,13 +74,17 @@ public class EventAccess {
         }
 
         /**
-         * 이미 읽은 행사에 검사를 순서대로 적용하는 순수 함수다. ① 볼 수 없으면 404, ② 볼 수 있지만 등록자가
+         * 이미 읽은 행사에 검사를 순서대로 적용한다. ① 볼 수 없으면 404, ② 볼 수 있지만 등록자가
          * 아니면 403(등록자만 하는 일일 때), ③ 상태. 순서가 바뀌면 PRIVATE 행사의 존재가 드러나거나 취소된
          * 행사의 재취소가 409가 된다. 시작 판정은 {@link Event#hasStarted(Clock)}다.
+         * PRIVATE 열람 판정은 상세 조회에서만 부른다. 다른 연산에서 등록자가 아닌 사람의 PRIVATE 행사는 판정
+         * 없이 404다. 쓰기 트랜잭션은 행사와 판정 값을 한 시점으로 읽지 않기 때문이다(ADR event_management/06
+         * 결정 15).
          */
         void admit(Event event, UUID userId, CanViewPrivateEvent seat, Clock clock) {
             boolean owner = event.getEventPartnerId().equals(userId);
-            boolean visible = owner || event.getVisibility() == Visibility.PUBLIC || seat.canView(event, userId);
+            boolean visible = event.getVisibility() == Visibility.PUBLIC
+                    || (who != Who.PUBLIC_ONLY && (owner || (this == VIEW && grantsPrivateView(seat, event, userId))));
             if (!visible) {
                 throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
             }
@@ -95,20 +106,39 @@ public class EventAccess {
         }
     }
 
+    /**
+     * 판정이 예외로 끝나면 볼 수 없는 것으로 본다. 500으로 두면 등록자가 아닌 사람이 있는 PRIVATE 행사와 없는
+     * 행사를 상태 코드로 가를 수 있다(ADR event_management/06 결정 2).
+     */
+    private static boolean grantsPrivateView(CanViewPrivateEvent seat, Event event, UUID userId) {
+        try {
+            return seat.canView(event, userId);
+        } catch (RuntimeException cause) {
+            log.error("PRIVATE 행사 열람 판정에 실패해 거부했다: eventId={}, viewerId={}", event.getId(), userId, cause);
+            return false;
+        }
+    }
+
     private final EventRepository events;
     private final CanViewPrivateEvent seat;
     private final Clock clock;
 
     /**
      * 행사를 읽어 {@code operation}이 허용되는지 판정하고 돌려준다. 없거나 삭제됐으면 404다. UPDATE·CANCEL·
-     * DELETE는 행을 잠그고 읽는다(잠금은 트랜잭션이 필요하다). 잠금은 판정 전에 잡히므로 등록자가 아닌 사람의
-     * 요청도 잠깐 잠금을 잡았다가 404·403으로 끝난다. 트랜잭션은 열지 않고 부르는 쪽의 것을 쓴다.
+     * DELETE는 등록자면 행을 잠그고 읽는다(잠금은 트랜잭션이 필요하다). 등록자가 아닌 사람은 잠금 조회에서 행을
+     * 찾지 못해 잠그지 않고 읽은 뒤 404·403으로 끝난다. 잠그는 연산은 모두 등록자만 하는 일이어야 한다
+     * (ADR event_management/06 결정 7). 트랜잭션은 열지 않고 부르는 쪽의 것을 쓴다.
      */
     public Event load(UUID eventId, UUID userId, Operation operation) {
-        Optional<Event> found = operation.locksRow()
-                ? events.findWithLockByIdAndDeletedAtIsNull(eventId)
-                : events.findByIdAndDeletedAtIsNull(eventId);
-        Event event = found.orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+        Optional<Event> owned = operation.locksRow()
+                ? events.findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(eventId, userId)
+                : Optional.empty();
+        Event event = owned.or(() -> events.findByIdAndDeletedAtIsNull(eventId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.EVENT_NOT_FOUND));
+        // 두 조회 사이에 커밋된 자기 행사다. 잠그지 않은 행으로는 쓰지 않는다
+        if (operation.locksRow() && owned.isEmpty() && event.getEventPartnerId().equals(userId)) {
+            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
+        }
         operation.admit(event, userId, seat, clock);
         return event;
     }

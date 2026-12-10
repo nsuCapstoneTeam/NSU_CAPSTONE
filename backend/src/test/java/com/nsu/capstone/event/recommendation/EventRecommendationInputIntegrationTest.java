@@ -62,6 +62,33 @@ class EventRecommendationInputIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    @DisplayName("추천 결과 재생은 등록자만 하고, 취소하거나 시작한 행사도 통과한다")
+    void recommendationResultAccessIsForTheOwnerEvenAfterCancelOrStart() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+        String publicId = registeredId(validBody());
+        Map<String, Object> privateBody = validBody();
+        privateBody.put("visibility", "PRIVATE");
+        String privateId = registeredId(privateBody);
+        cancel(publicId);
+        clock.set(START);
+
+        inputService.requireRecommendationResultAccess(idOf(publicId), partner.getId());
+        inputService.requireRecommendationResultAccess(idOf(privateId), partner.getId());
+        assertThatThrownBy(() -> inputService.requireRecommendationResultAccess(idOf(publicId), artist.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ACCESS_DENIED));
+        assertThatThrownBy(() -> inputService.requireRecommendationResultAccess(idOf(privateId), artist.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.EVENT_NOT_FOUND));
+        assertThatThrownBy(() -> inputService.requireRecommendationResultAccess(UUID.randomUUID(), partner.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.EVENT_NOT_FOUND));
+    }
+
+    @Test
     @DisplayName("권한을 행사 상태보다 먼저 검사한다")
     void permissionIsCheckedBeforeEventState() throws Exception {
         User artist = newUser(UserRole.ARTIST, "artist@example.com");
@@ -147,6 +174,29 @@ class EventRecommendationInputIntegrationTest extends EventIntegrationTestBase {
                         .snapshotForRecommendation(idOf(id), partner.getId())
                         .fingerprint())
                 .isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("현재 지문은 취소하고 시작 시각이 지난 행사에도 돌려준다")
+    void currentFingerprintIsReturnedForACancelledAndStartedEventToo() throws Exception {
+        String id = registeredId(validBody());
+        EventFingerprint saved = inputService
+                .snapshotForRecommendation(idOf(id), partner.getId())
+                .fingerprint();
+        cancel(id);
+        clock.set(START);
+
+        assertThat(inputService.currentFingerprint(idOf(id), partner.getId())).contains(saved);
+    }
+
+    @Test
+    @DisplayName("삭제한 행사의 현재 지문은 빈 값이다")
+    void currentFingerprintOfADeletedEventIsEmpty() throws Exception {
+        String id = registeredId(validBody());
+        mockMvc.perform(delete("/api/v1/events/" + id).header("Authorization", bearer(partner)))
+                .andExpect(status().is2xxSuccessful());
+
+        assertThat(inputService.currentFingerprint(idOf(id), partner.getId())).isEmpty();
     }
 
     void replace(String id, Map<String, Object> body) throws Exception {

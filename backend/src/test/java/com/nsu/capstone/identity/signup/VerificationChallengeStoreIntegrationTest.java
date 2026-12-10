@@ -104,10 +104,7 @@ class VerificationChallengeStoreIntegrationTest {
             String id = "unresolved-" + recoverySeconds + "-" + channel + "-" + UUID.randomUUID();
             var session = saveSession(id);
             var timing = new com.nsu.capstone.identity.verification.config.VerificationTimingProperties(
-                    Duration.ofSeconds(3),
-                    Duration.ofSeconds(10),
-                    Duration.ofSeconds(recoverySeconds),
-                    Duration.ofSeconds(3));
+                    Duration.ofSeconds(3), Duration.ofSeconds(10), Duration.ofSeconds(recoverySeconds));
             var store = new RedisVerificationChallengeStore(
                     redisTemplate, verificationProperties, timing, mock(VerificationAlertService.class));
             Instant now = Instant.now();

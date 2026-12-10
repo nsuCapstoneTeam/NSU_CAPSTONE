@@ -1,5 +1,8 @@
 package com.nsu.capstone.identity.config;
 
+import com.nsu.capstone.identity.security.DemoWriteAccess;
+import com.nsu.capstone.identity.security.DemoWriteFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,15 +20,28 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import tools.jackson.databind.ObjectMapper;
 
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
+
+    // 컨테이너가 sendError·처리되지 않은 예외로 /error에 다시 보낸 요청(ERROR 디스패치)은 인증 없이 지나가게 한다. 클라이언트는 디스패치
+    // 유형을 정할 수 없고, 직접 부른 /error는 REQUEST 디스패치라 계속 401이다. 가짜 요청(WebInvocationPrivilegeEvaluator)은
+    // getDispatcherType()을 지원하지 않으므로 ERROR가 아닌 것으로 보고 나머지 규칙으로 판정한다(ADR authentication/03 Decision 1)
+    private static final RequestMatcher ERROR_DISPATCH_ENDPOINT = request -> {
+        try {
+            return request.getDispatcherType() == DispatcherType.ERROR;
+        } catch (UnsupportedOperationException e) {
+            return false;
+        }
+    };
 
     private static final RequestMatcher LOGIN_ENDPOINT =
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/login");
@@ -58,20 +74,56 @@ public class SecurityConfig {
     private static final RequestMatcher EVENT_PARTNER_PROFILE_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/event-partner-profile");
 
+    // 실명 본인확인 세 경로는 ARTIST 전용이다. 역할 검사를 경로 값 검사와 요청 제한보다 먼저 한다(08 §3 2번)
+    private static final RequestMatcher IDENTITY_VERIFICATION_ENDPOINTS =
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/identity-verification/**");
+
     // 09 §4.1 검사 순서도 같다. 역할(403)이 본문 검증(400)보다 앞이어야 한다
     private static final RequestMatcher ARTIST_PROFILE_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-profile");
 
-    // shortcut: API 문서 경로를 로그인 없이 연다(배포 서버 없음), 배포 설계(ADR-006) 때 막거나 끈다
+    // 11 §4 검사 순서도 같다. 역할(403)이 본문 검증(400)보다 앞이어야 한다
+    private static final RequestMatcher ARTIST_SCHEDULE_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-schedules"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/artist-schedules/**"));
+
+    /** 곡 API. 아티스트가 아닌 요청은 multipart 본문을 해석하기 전에 거절한다(ADR music_upload/04 §8) */
+    private static final RequestMatcher MUSIC_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/music"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/music/**"));
+
+    // 13 §4 검사 순서도 같다. 역할(403)이 본문 해석(400)보다 앞이어야 한다
+    private static final RequestMatcher AI_RECOMMENDATION_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/ai-recommendation");
+
+    // shortcut: API 문서 경로를 로그인 없이 연다, app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
+    // 배포는 SPRINGDOC_API_DOCS_ENABLED=false로 문서를 끄며, 이 값을 빠뜨리면 열린다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/v3/api-docs/**"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/scalar/**"));
+
+    // 배포 환경의 헬스 체크(로드밸런서·컨테이너)는 토큰 없이 부른다. 정확한 경로의 GET만 연다.
+    // 하위 경로(liveness·readiness·구성 요소)와 다른 actuator 주소는 배포 설계(NSU-150·152) 때 정한다
+    private static final RequestMatcher HEALTH_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.GET, "/actuator/health");
 
     private static final RequestMatcher PRE_LOGIN_SIGNUP_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/signup/artist/oauth/session"),
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/signup/artist/oauth"),
             signupEndpoints("artist"),
             signupEndpoints("event-partner"));
+
+    // 시연 서버에서 허용 목록 밖 계정도 쓸 수 있는 경로(ADR identity_verification/00 "공개 쓰기"). 여기에 없는 쓰기는 모두 막는다.
+    // 회원 탈퇴·탈퇴 재인증은 NSU-167이 여기와 DemoWriteBlockIntegrationTest의 목록에 더한다
+    private static final RequestMatcher DEMO_WRITE_OPEN_ENDPOINTS = new OrRequestMatcher(
+            PRE_LOGIN_SIGNUP_ENDPOINTS,
+            LOGIN_ENDPOINT,
+            TOKEN_ENDPOINTS,
+            OAUTH_RESULT_ENDPOINT,
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/me/identity-verification/attempts"),
+            PathPatternRequestMatcher.pathPattern(
+                    HttpMethod.PUT, "/api/v1/me/identity-verification/attempts/{identityVerificationId}/completion"),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/instant-recommendations"));
 
     private static RequestMatcher signupEndpoints(String rolePath) {
         String basePath = "/api/v1/auth/signup/" + rolePath;
@@ -90,23 +142,36 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
+            DemoWriteAccess demoWriteAccess,
+            ObjectMapper objectMapper,
             JwtAuthenticationConverter jwtAuthenticationConverter,
             JsonAuthenticationEntryPoint authenticationEntryPoint,
             JsonAccessDeniedHandler accessDeniedHandler,
             ObjectProvider<OAuthSecurityConfigurer> oauthSecurityConfigurerProvider)
             throws Exception {
         http.authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(ERROR_DISPATCH_ENDPOINT)
+                        .permitAll()
                         .requestMatchers(
                                 PRE_LOGIN_SIGNUP_ENDPOINTS,
                                 LOGIN_ENDPOINT,
                                 TOKEN_ENDPOINTS,
                                 OAUTH_PUBLIC_ENDPOINTS,
                                 EXTERNAL_ACCOUNT_CALLBACK_ENDPOINT,
-                                API_DOCS_ENDPOINTS)
+                                API_DOCS_ENDPOINTS,
+                                HEALTH_ENDPOINT)
                         .permitAll()
                         .requestMatchers(EVENT_PARTNER_PROFILE_ENDPOINT)
                         .hasRole("EVENT_PARTNER")
                         .requestMatchers(ARTIST_PROFILE_ENDPOINT)
+                        .hasRole("ARTIST")
+                        .requestMatchers(ARTIST_SCHEDULE_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(IDENTITY_VERIFICATION_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(MUSIC_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
                         .anyRequest()
                         .authenticated())
@@ -127,6 +192,10 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
+
+        http.addFilterAfter(
+                new DemoWriteFilter(demoWriteAccess, DEMO_WRITE_OPEN_ENDPOINTS, objectMapper),
+                BearerTokenAuthenticationFilter.class);
 
         OAuthSecurityConfigurer oauthSecurityConfigurer = oauthSecurityConfigurerProvider.getIfAvailable();
         if (oauthSecurityConfigurer != null) {

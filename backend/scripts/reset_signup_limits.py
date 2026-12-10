@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect or reset a single signup rate-limit kind/window using the container's redis-cli."""
+"""Inspect or reset a single signup rate-limit kind/window, or identity-verification account limits, using the container's redis-cli."""
 import argparse
 from datetime import datetime, timezone
 import getpass
@@ -12,13 +12,16 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import uuid
 from zoneinfo import ZoneInfo
 
 PREFIX = "signup:limit:v2:"
+# 본인확인은 서버의 계정별 요청 한도(BudgetLedger)를 쓴다. 시간 창이 없고 계정마다 키 하나다.
+IDENTITY_PREFIX = "user-request-limit:IDENTITY_VERIFICATION:"
 RECOVERY_SCRIPT = (Path(__file__).resolve().parents[1]
                    / "src/main/resources/redis/recover-unsent-signup-reservation.lua")
 KINDS = ("destination", "attempt", "ip", "ip-email", "total-phone", "total-email",
-         "session", "oauth", "login", "login-failure")
+         "session", "oauth", "login", "login-failure", "identity-verification")
 # Character.isWhitespace used by Java String.strip excludes nonbreaking spaces.
 JAVA_WHITESPACE = "\t\n\v\f\r\u001c\u001d\u001e\u001f \u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u2028\u2029\u205f\u3000"
 
@@ -63,6 +66,17 @@ def window_start(kind, value):
     return int(parsed.timestamp())
 
 
+def account_id(value):
+    """계정 ID는 사람을 직접 가리키지 않아 서버가 digest 없이 UUID 원문을 키로 쓴다."""
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError:
+        raise ValueError("--account는 하이픈이 있는 계정 UUID여야 합니다") from None
+    if "-" not in value:
+        raise ValueError("--account는 하이픈이 있는 계정 UUID여야 합니다")
+    return str(parsed)
+
+
 def secret_input(label):
     if sys.stdin.isatty():
         return getpass.getpass(label + ": ")
@@ -72,8 +86,29 @@ def secret_input(label):
     return value.rstrip("\r\n")
 
 
+def identity_selection(args):
+    if args.window_start is not None:
+        raise ValueError("본인확인 한도에는 시간 창이 없습니다. --window-start를 빼고 실행하세요")
+    if args.recipient or args.ip or args.channel:
+        raise ValueError("본인확인 한도는 --account 또는 --all-accounts로만 대상을 지정합니다")
+    account = getattr(args, "account", None)
+    if getattr(args, "all_accounts", False):
+        if account is not None:
+            raise ValueError("--account와 --all-accounts는 함께 지정하지 않습니다")
+        return IDENTITY_PREFIX + "*"
+    if account is None:
+        raise ValueError("본인확인 한도는 --account <계정 UUID> 또는 --all-accounts를 지정하세요")
+    return IDENTITY_PREFIX + account_id(account)
+
+
 def selection(args):
+    if args.kind == "identity-verification":
+        return identity_selection(args)
+    if args.window_start is None:
+        raise ValueError("--window-start가 필요합니다")
     start = window_start(args.kind, args.window_start)
+    if getattr(args, "account", None) is not None or getattr(args, "all_accounts", False):
+        raise ValueError("--account와 --all-accounts는 본인확인 한도에서만 사용합니다")
     if args.kind.startswith("total-"):
         if args.recipient or args.ip or args.channel:
             raise ValueError("서버 전체 한도에는 수신처/IP/channel을 지정하지 않습니다")
@@ -187,12 +222,15 @@ def reset(redis, pattern, apply=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    # 축약을 받으면 --all-account 같은 오타가 --all-accounts로 해석된다.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--kind", required=True, choices=KINDS)
-    parser.add_argument("--window-start", required=True, help="예: 2026-11-10T00:00:00+09:00")
+    parser.add_argument("--window-start", help="identity-verification 밖의 종류에 필수. 예: 2026-11-10T00:00:00+09:00")
     parser.add_argument("--channel", choices=("email", "phone"))
     parser.add_argument("--recipient", action="store_true", help="표준입력/숨김 프롬프트로 특정 수신처 지정")
     parser.add_argument("--ip", action="store_true", help="표준입력/숨김 프롬프트로 특정 IP 지정")
+    parser.add_argument("--account", help="본인확인 한도(identity-verification)에서 특정 계정 UUID 지정")
+    parser.add_argument("--all-accounts", action="store_true", help="본인확인 한도(identity-verification)의 모든 계정 지정")
     parser.add_argument("--container", help="미지정 시 이 저장소 Compose의 redis 사용")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--quiesced", action="store_true", help="대상 서버의 신규 발송·진행 중 요청을 중지했음을 확인")

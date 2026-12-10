@@ -9,6 +9,7 @@ import {
   EMPTY_EVENT,
   VISIBILITIES,
   budgetText,
+  musicConditionNames,
   endsNextDay,
   isPast,
   normalizeEvent,
@@ -226,6 +227,12 @@ export default function EventsTab({ myEvents, notify }) {
                         <dt>희망 장르</dt>
                         <dd>{event.genres.join(', ')}</dd>
                       </div>
+                      {musicConditionNames(event).length > 0 && (
+                        <div>
+                          <dt>음악 조건</dt>
+                          <dd>{musicConditionNames(event).join(', ')}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>예산</dt>
                         <dd>{budgetText(event)}</dd>

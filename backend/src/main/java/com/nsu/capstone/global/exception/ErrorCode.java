@@ -28,6 +28,7 @@ public enum ErrorCode {
     AUTHENTICATION_REQUIRED("AUTHENTICATION_REQUIRED", HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     REFRESH_TOKEN_INVALID("REFRESH_TOKEN_INVALID", HttpStatus.UNAUTHORIZED, "로그인이 만료되었거나 로그아웃되었습니다. 다시 로그인해 주세요."),
     ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    DEMO_WRITE_NOT_ALLOWED("DEMO_WRITE_NOT_ALLOWED", HttpStatus.FORBIDDEN, "시연 서버에서는 허용된 계정만 데이터를 바꿀 수 있습니다."),
     OAUTH_AUTHENTICATION_FAILED("OAUTH_AUTHENTICATION_FAILED", HttpStatus.UNAUTHORIZED, "OAuth 인증에 실패했습니다."),
     OAUTH_PROVIDER_UNAVAILABLE(
             "OAUTH_PROVIDER_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "OAuth Provider에 연결할 수 없습니다."),
@@ -38,6 +39,15 @@ public enum ErrorCode {
     INVALID_EVENT_ID("INVALID_EVENT_ID", HttpStatus.BAD_REQUEST, "행사 식별자 형식이 올바르지 않습니다."),
     EVENT_START_IN_PAST("EVENT_START_IN_PAST", HttpStatus.BAD_REQUEST, "행사 시작 시각은 지금보다 뒤여야 합니다."),
     EVENT_NOT_FOUND("EVENT_NOT_FOUND", HttpStatus.NOT_FOUND, "행사를 찾을 수 없습니다."),
+    INVALID_COMMENT_ID("INVALID_COMMENT_ID", HttpStatus.BAD_REQUEST, "댓글 식별자 형식이 올바르지 않습니다."),
+    COMMENT_NOT_FOUND("COMMENT_NOT_FOUND", HttpStatus.NOT_FOUND, "댓글을 찾을 수 없습니다."),
+    COMMENT_NOT_REPLYABLE("COMMENT_NOT_REPLYABLE", HttpStatus.CONFLICT, "이 댓글에는 답글을 달 수 없습니다."),
+    PROFILE_REQUIRED("PROFILE_REQUIRED", HttpStatus.FORBIDDEN, "프로필을 먼저 등록해 주세요."),
+    IDENTITY_VERIFICATION_REQUIRED("IDENTITY_VERIFICATION_REQUIRED", HttpStatus.FORBIDDEN, "실명 본인확인이 필요합니다."),
+    COMMENT_BUSY("COMMENT_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "댓글을 처리하는 중이라 잠시 뒤에 확인해 주세요."),
+    INVALID_BOARD_POST_ID("INVALID_BOARD_POST_ID", HttpStatus.BAD_REQUEST, "게시글 식별자 형식이 올바르지 않습니다."),
+    BOARD_POST_NOT_FOUND("BOARD_POST_NOT_FOUND", HttpStatus.NOT_FOUND, "게시글을 찾을 수 없습니다."),
+    BOARD_POST_BUSY("BOARD_POST_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "게시글을 처리하는 중이라 잠시 뒤에 확인해 주세요."),
     EVENT_ALREADY_STARTED("EVENT_ALREADY_STARTED", HttpStatus.CONFLICT, "이미 시작한 행사는 바꿀 수 없습니다."),
     EVENT_CANCELLED("EVENT_CANCELLED", HttpStatus.CONFLICT, "취소한 행사는 바꿀 수 없습니다."),
     IDEMPOTENCY_KEY_REUSED("IDEMPOTENCY_KEY_REUSED", HttpStatus.UNPROCESSABLE_ENTITY, "같은 멱등 키로 다른 내용의 등록을 보냈습니다."),
@@ -73,7 +83,81 @@ public enum ErrorCode {
             "EXTERNAL_PROVIDER_DISABLED", HttpStatus.SERVICE_UNAVAILABLE, "이 플랫폼 연결은 아직 사용할 수 없습니다."),
     EXTERNAL_ACCOUNT_BUSY(
             "EXTERNAL_ACCOUNT_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    // 실명 본인확인(API 08 §4)
+    INVALID_IDENTITY_VERIFICATION_ID(
+            "INVALID_IDENTITY_VERIFICATION_ID", HttpStatus.BAD_REQUEST, "본인확인 시도 ID 형식이 올바르지 않습니다."),
+    IDENTITY_VERIFICATION_ATTEMPT_NOT_FOUND(
+            "IDENTITY_VERIFICATION_ATTEMPT_NOT_FOUND", HttpStatus.NOT_FOUND, "본인확인 시도를 찾을 수 없습니다."),
+    IDENTITY_ALREADY_VERIFIED("IDENTITY_ALREADY_VERIFIED", HttpStatus.CONFLICT, "이미 실명 본인확인을 마쳤습니다."),
+    IDENTITY_VERIFICATION_ATTEMPT_EXPIRED(
+            "IDENTITY_VERIFICATION_ATTEMPT_EXPIRED", HttpStatus.CONFLICT, "본인확인 시간이 지났습니다. 처음부터 다시 시작해 주세요."),
+    IDENTITY_VERIFICATION_NOT_COMPLETED(
+            "IDENTITY_VERIFICATION_NOT_COMPLETED",
+            HttpStatus.CONFLICT,
+            "본인확인이 아직 끝나지 않았습니다. 창에서 마쳤다면 잠시 뒤 다시 확인해 주세요."),
+    IDENTITY_VERIFICATION_FAILED(
+            "IDENTITY_VERIFICATION_FAILED", HttpStatus.UNPROCESSABLE_ENTITY, "본인확인에 실패했습니다. 처음부터 다시 시작해 주세요."),
+    IDENTITY_VERIFICATION_REJECTED(
+            "IDENTITY_VERIFICATION_REJECTED", HttpStatus.UNPROCESSABLE_ENTITY, "지금은 본인확인을 받을 수 없습니다."),
+    IDENTITY_VERIFICATION_UNAVAILABLE(
+            "IDENTITY_VERIFICATION_UNAVAILABLE",
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "본인확인 서비스에 연결할 수 없습니다. 잠시 뒤 같은 요청을 다시 보내 주세요."),
     ARTIST_PROFILE_BUSY("ARTIST_PROFILE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    INVALID_ARTIST_SCHEDULE_ID("INVALID_ARTIST_SCHEDULE_ID", HttpStatus.BAD_REQUEST, "일정 ID 형식이 올바르지 않습니다."),
+    ARTIST_SCHEDULE_NOT_FOUND("ARTIST_SCHEDULE_NOT_FOUND", HttpStatus.NOT_FOUND, "일정을 찾을 수 없습니다."),
+    ARTIST_SCHEDULE_OVERLAP("ARTIST_SCHEDULE_OVERLAP", HttpStatus.CONFLICT, "다른 일정과 시간이 겹칩니다."),
+    ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED(
+            "ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "하루에 시작할 수 있는 일정 수를 넘었습니다."),
+    ARTIST_SCHEDULE_BUSY("ARTIST_SCHEDULE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    // 추천 생성(API 02 §5). 응답 문구는 고정이고 AI 서버의 원문을 담지 않는다
+    RECOMMENDATION_UNAVAILABLE(
+            "RECOMMENDATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 추천을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    RECOMMENDATION_TIMEOUT(
+            "RECOMMENDATION_TIMEOUT", HttpStatus.GATEWAY_TIMEOUT, "추천을 만드는 데 시간이 너무 오래 걸렸습니다. 잠시 후 다시 시도해 주세요."),
+    RECOMMENDATION_IN_PROGRESS("RECOMMENDATION_IN_PROGRESS", HttpStatus.CONFLICT, "추천을 만들고 있습니다. 끝난 뒤 다시 시도해 주세요."),
+    // 요청 본문 크기 상한(API 00 §12). RFC 9110 이름인 CONTENT_TOO_LARGE를 쓴다(PAYLOAD_TOO_LARGE는 옛 이름)
+    REQUEST_BODY_TOO_LARGE("REQUEST_BODY_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "요청 본문이 허용 크기를 넘었습니다."),
+    // 곡 업로드와 저작권 등록 정보 제출(API 04 §4)
+    INVALID_MUSIC_ID("INVALID_MUSIC_ID", HttpStatus.BAD_REQUEST, "곡 ID 형식이 올바르지 않습니다."),
+    UNSUPPORTED_AUDIO_FORMAT("UNSUPPORTED_AUDIO_FORMAT", HttpStatus.BAD_REQUEST, "지원하지 않는 음원 형식입니다. MP3 파일을 올려 주세요."),
+    RIGHTS_LICENSE_REQUIRED("RIGHTS_LICENSE_REQUIRED", HttpStatus.BAD_REQUEST, "다른 권리자가 있는 곡은 이용허락서를 함께 올려 주세요."),
+    COVER_MUSIC_NOT_ACCEPTED("COVER_MUSIC_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "커버곡은 아직 올릴 수 없습니다."),
+    THIRD_PARTY_COMPOSITION_NOT_ACCEPTED(
+            "THIRD_PARTY_COMPOSITION_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "작사·작곡·편곡을 직접 했고 그 권리를 가진 곡만 올릴 수 있습니다."),
+    COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED(
+            "COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED", HttpStatus.BAD_REQUEST, "신탁관리단체에 맡긴 곡은 아직 올릴 수 없습니다."),
+    UNSUPPORTED_LICENSE_FORMAT(
+            "UNSUPPORTED_LICENSE_FORMAT", HttpStatus.BAD_REQUEST, "이용허락서는 PDF, JPEG, PNG 파일만 올릴 수 있습니다."),
+    AUDIO_DURATION_OUT_OF_RANGE("AUDIO_DURATION_OUT_OF_RANGE", HttpStatus.BAD_REQUEST, "음원 길이는 56초 이상 60초 이하여야 합니다."),
+    UNSUPPORTED_CERTIFICATE_FORMAT(
+            "UNSUPPORTED_CERTIFICATE_FORMAT", HttpStatus.BAD_REQUEST, "등록증은 PDF, JPEG, PNG 파일만 올릴 수 있습니다."),
+    COPYRIGHT_REGISTRATION_MISMATCH("COPYRIGHT_REGISTRATION_MISMATCH", HttpStatus.BAD_REQUEST, "저작권 등록부와 일치하지 않습니다."),
+    IDENTITY_NAME_UNAVAILABLE("IDENTITY_NAME_UNAVAILABLE", HttpStatus.FORBIDDEN, "본인확인 이름이 없어 저작권 등록 정보를 낼 수 없습니다."),
+    MUSIC_NOT_FOUND("MUSIC_NOT_FOUND", HttpStatus.NOT_FOUND, "곡을 찾을 수 없습니다."),
+    MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
+    MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
+    MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
+    MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
+    COPYRIGHT_REGISTRATION_ALREADY_USED(
+            "COPYRIGHT_REGISTRATION_ALREADY_USED", HttpStatus.CONFLICT, "이미 다른 곡에 쓴 저작권 등록번호입니다."),
+    CERTIFICATE_TOO_LARGE("CERTIFICATE_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "등록증 파일은 5MiB 이하여야 합니다."),
+    LICENSE_TOO_LARGE("LICENSE_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE, "이용허락서 파일은 5MiB 이하여야 합니다."),
+    COPYRIGHT_REGISTRY_UNAVAILABLE(
+            "COPYRIGHT_REGISTRY_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "저작권 등록부를 조회할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    MUSIC_UPLOAD_UNAVAILABLE(
+            "MUSIC_UPLOAD_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 올릴 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    COPYRIGHT_REGISTRATION_BUSY(
+            "COPYRIGHT_REGISTRATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    // AI 추천 설정(API 13 §4)
+    AI_RECOMMENDATION_BUSY(
+            "AI_RECOMMENDATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    AI_RECOMMENDATION_STATE_CHANGED(
+            "AI_RECOMMENDATION_STATE_CHANGED", HttpStatus.CONFLICT, "다른 곳에서 AI 추천 설정이 바뀌었습니다. 상태를 다시 확인해 주세요."),
+    INVALID_RECOMMENDATION_ID("INVALID_RECOMMENDATION_ID", HttpStatus.BAD_REQUEST, "추천 결과 ID 형식이 올바르지 않습니다."),
+    RECOMMENDATION_NOT_FOUND("RECOMMENDATION_NOT_FOUND", HttpStatus.NOT_FOUND, "추천 결과를 찾을 수 없습니다."),
+    RECOMMENDATION_OUTDATED("RECOMMENDATION_OUTDATED", HttpStatus.CONFLICT, "더 최근 추천 결과가 있습니다. 목록을 새로 불러와 주세요."),
+    PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 재생할 수 없습니다."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;

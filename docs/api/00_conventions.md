@@ -2,7 +2,7 @@
 
 Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서는 이 문서의 규칙을 따르고, 예외가 있으면 해당 문서에 이유와 함께 적는다.
 
-> 상태: Trust Profile API(NSU-70) 설계에서 처음 정했다. §1 경로와 버전, §7 인증과 호출 주체는 이 문서가 들어간 PR #127의 리뷰에서 다른 Spring 담당자(Seokyun Kang)가 확인했다(2026-10-12). §8 에러 형식은 먼저 구현된 ADR-007과 달라 ADR-007에 맞췄다(2026-10-14 결정). §10 API 문서화와 프론트 전달은 NSU-102 설계에서 정했고 PR 리뷰에서 확정한다(2026-10-20). §11 요청 ID는 NSU-146 설계에서 정했고 PR 리뷰에서 확정한다(2026-11-11).
+> 상태: Trust Profile API(NSU-70) 설계에서 처음 정했다. §1 경로와 버전, §7 인증과 호출 주체는 이 문서가 들어간 PR #127의 리뷰에서 다른 Spring 담당자(Seokyun Kang)가 확인했다(2026-10-12). §8 에러 형식은 먼저 구현된 ADR-007과 달라 ADR-007에 맞췄다(2026-10-14 결정). §10 API 문서화와 프론트 전달은 NSU-102 설계에서 정했고 PR 리뷰에서 확정한다(2026-10-20). §11 요청 ID는 NSU-146 설계에서 정했고 PR 리뷰에서 확정한다(2026-11-11). §8의 서블릿 오류 처리 예외와 `400`·`401` 행의 인증 전 거절 문장은 NSU-217 설계에서 정했고 PR 리뷰에서 확정한다(2026-12-07).
 
 ---
 
@@ -15,7 +15,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 - API 버전은 URL 경로 접두사(`/api/v1`)로 표기한다. 헤더나 미디어 타입 버전은 쓰지 않는다.
 - v1 안에서는 필드 추가처럼 기존 클라이언트를 깨지 않는 변경만 한다. 필드 삭제, 타입 변경, 의미 변경이 필요하면 `/api/v2`를 연다.
 - 도메인 정책 버전(예: `reliability-v1`)은 API 버전과 독립적이다. 정책 버전이 바뀌어도 API 버전은 유지하고, 응답 본문의 필드로 정책 버전을 알린다.
-- 관리자 기능은 일반 사용자 API와 분리한다(SSOT `ADMIN-094`). 관리자 API의 경로와 인증은 별도 계약으로 정한다.
+- 관리자 기능은 일반 사용자 API와 분리한다(SSOT `ADMIN-094`). 관리자 API의 포트·경로·인증, 공개 포트의 본문 없는 `404`, 공개 API 문서 제외는 별도 계약으로 정한다. 이 문서의 §7·§8·§10과 다르면 그 계약을 따른다([12 §1](./12_admin_artist_view.md), ADR [admin_system/00](../adr/admin_system/00_admin_authentication_and_artist_view.md)).
 - `/api/v1/me/{자원}`은 토큰의 `sub` 사용자, 즉 호출자 자신의 자원을 가리킨다(예: `GET /api/v1/me/events`). 다른 사용자의 같은 자원을 가리키는 경로는 필요해질 때 따로 설계한다.
 
 ## 2. 명명
@@ -67,7 +67,27 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | 정렬 | 목록마다 API 문서에 정한다. 정렬 값이 같으면 식별자로 순서를 고정한다 |
 
 - 뒤쪽 페이지가 느려지지 않도록 필터·정렬과 같은 순서의 인덱스를 둔다. offset은 건너뛰는 행을 모두 읽기 때문이다.
-- 페이지를 넘기는 사이에 앞쪽 항목이 추가·삭제되면 같은 항목이 두 번 보이거나 빠질 수 있다. 이것이 문제가 되는 목록, 항목이 많아 깊은 페이지가 생기는 목록, 무한 스크롤로 넘기는 목록(DM, 댓글 등)은 그 API를 설계할 때 cursor 방식을 이 절에 더한다.
+- 페이지를 넘기는 사이에 앞쪽 항목이 추가·삭제되면 같은 항목이 두 번 보이거나 빠질 수 있다. 이것이 문제가 되는 목록, 항목이 많아 깊은 페이지가 생기는 목록, 무한 스크롤로 넘기는 목록(DM, 댓글 등)은 아래 cursor 방식을 쓴다.
+
+### 5.1 cursor 방식
+
+[10 행사 댓글](./10_event_comments.md#53-cursor-규칙)에서 처음 정했다(2026-11-22, NSU-128).
+
+| 항목 | 규칙 |
+|---|---|
+| 요청 파라미터 | `cursor`(선택, 문자열), `size`(선택, 기본 `20`, 최대 `100`) |
+| 응답 | `{"items": [...], "nextCursor": "..."}`. `items`는 `size`개 이하다 |
+| 다음 페이지 | 받은 `nextCursor`를 같은 목록 요청의 `cursor`에 그대로 넣는다. 첫 페이지는 `cursor` 없이 부른다 |
+| 끝 | `nextCursor = null`이면 더 볼 항목이 없다 |
+| 범위를 벗어난 값 | `size`가 정수가 아니거나 1보다 작거나 100보다 크면 `400 VALIDATION_ERROR`. 형식이 틀린 `cursor`도 `400 VALIDATION_ERROR` |
+| 전체 수 | 주지 않는다(`totalElements` 없음) |
+| 정렬 | 목록마다 API 문서에 정한다. 정렬 값이 같으면 식별자로 순서를 고정한다 |
+
+- `cursor`는 불투명 문자열이다. 클라이언트는 해석하거나 만들지 않는다. 형식은 예고 없이 바뀔 수 있다.
+- `cursor`는 그것을 준 목록에서만 쓴다.
+- `cursor`는 마지막 항목의 위치(정렬 값과 식별자)만 담는다. 그래서 넘기는 사이에 앞쪽 항목이 지워져도 다음 페이지가 밀리거나 겹치지 않는다.
+- `nextCursor`가 있어도 다음 페이지가 빌 수 있다. 그사이 남은 항목이 지워진 경우다.
+- 정렬 값과 식별자 순서의 인덱스를 둔다. 그러면 깊은 페이지도 앞쪽 행을 건너뛰며 읽지 않는다.
 
 ## 6. 식별자
 
@@ -84,13 +104,20 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 - `sub` = `users.id`(UUIDv7), `role` claim = `ARTIST` 또는 `EVENT_PARTNER`
 - 계정 상태(`ACTIVE`, `SUSPENDED`, `WITHDRAWN`)에 따른 로그인 허용 여부는 Auth/User 도메인이 정한다.
 - Access Token 만료 뒤 재발급과 로그아웃은 Refresh Token으로 한다([07 토큰 API](./07_auth_tokens.md)).
+- 관리자 API(`/api/admin/v1`)의 인증과 호출 주체는 이 절이 아니라 [12 §1](./12_admin_artist_view.md)을 따른다.
 
 ## 8. 에러 형식
 
 애플리케이션 오류 응답은 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)의 `{code, message}` 형식이다(2026-10-14 결정). 이 문서는 처음에 RFC 9457 Problem Details를 정했지만, 먼저 구현되어 프론트가 쓰고 있는 ADR-007에 맞췄다.
 
-- 대상: `BusinessException`, 요청 DTO 검증 실패, `401`·`403`, 예상하지 못한 `500`
-- 예외: 잘못된 JSON, 지원하지 않는 HTTP method처럼 Spring MVC가 직접 처리하는 표준 4xx는 프레임워크의 기존 응답(`ProblemDetail`)을 그대로 쓴다(ADR-007 §4.4). 클라이언트는 이 경우 HTTP 상태 코드로 분기한다.
+- 대상: `BusinessException`, 요청 DTO 검증 실패, `401`·`403`, 예상하지 못한 `500`. Spring MVC가 5xx로 처리하는 표준 예외(`HttpMessageNotWritableException`, `MissingPathVariableException` 등)도 `500 INTERNAL_SERVER_ERROR`로 답한다([logging/01](../adr/logging/01_server_error_exception_log.md) Decision 5).
+- 예외: 잘못된 JSON, Spring MVC가 읽는 쿼리·폼 파라미터의 잘못된 퍼센트 인코딩(아래 한정), 지원하지 않는 HTTP method처럼 Spring MVC가 직접 처리하는 표준 4xx는 프레임워크의 기존 응답(`ProblemDetail`)을 그대로 쓴다(ADR-007 §4.4). 클라이언트는 이 경우 HTTP 상태 코드로 분기한다.
+  - 퍼센트 인코딩 `400`의 범위: 쿼리 문자열과 `POST` 폼 본문이다. Tomcat이 파라미터로 파싱하다 내는 오류를 Spring MVC가 받는다([ADR request_body_limit/00](../adr/request_body_limit/00_request_body_size_limit.md) Decision 4).
+  - `PUT`·`PATCH`·`DELETE`의 폼 본문은 이 범위 밖이다. 이 형식의 본문을 받는 API는 없고, 서버는 multipart가 아닌 다른 지원하지 않는 `Content-Type`과 똑같이 다룬다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)). 인증 전에 읽지 않으므로 잘못 인코딩해도 응답이 달라지지 않고 ERROR 로그도 남지 않는다. 토큰이 필요한 사용자 API에 토큰 없이 보내면 `401`이다. `/api/admin/**`은 [12](./12_admin_artist_view.md) §1을 따른다(공개 포트는 본문 없는 `404`). 본문을 읽기 전의 검사(§12)를 지난 요청은, 본문을 받는 API면 `415`(`ProblemDetail`)이고 본문을 받지 않는 API면 본문을 무시하고 판정·처리한다.
+- 예외: 앱의 오류 처리기(`GlobalExceptionHandler`, `JsonAuthenticationEntryPoint`·`JsonAccessDeniedHandler`)를 거치지 않고 서블릿 오류 처리(`/error`)로 넘어간 응답은 실제 상태와 Spring Boot 기본 오류 본문을 쓴다. JSON 본문은 `timestamp`, `status`, `error`, `path`이고, `Accept: text/html`이면 Boot 기본 HTML 화면이다. 상태 코드만 계약이고 본문은 계약이 아니다. 클라이언트는 상태 코드로 분기한다([ADR authentication/03](../adr/authentication/03_error_dispatch_real_status.md), NSU-217).
+  - 앱이 처리하기 전에 거절된 요청이 여기에 든다. 토큰을 보냈는지와 상관없다. 예: Spring Security 방화벽이 거절한 경로(`;` 등)·비표준 HTTP 메서드·보안 처리가 읽는 헤더의 허용하지 않는 문자는 `400`, `TRACE`는 `405`, 인증 전에 읽힌 쿼리의 잘못된 퍼센트 인코딩 가운데 Tomcat이 상태를 정한 것(OAuth callback 등)은 `400`, 인증 전 필터에서 난 서버 오류는 `500`이다. 보안 처리가 상태를 직접 정한 거절은 그 상태다(예: OAuth 로그인 시작 주소의 잘못된 퍼센트 인코딩 쿼리는 Spring Security가 `500`으로 끝낸다). 정상 화면 흐름의 요청은 이런 `4xx`를 받지 않는다.
+  - 오류 응답을 만들다 실패하면(예: 경로 매개변수 `;x=%ZZ`처럼 디코딩할 수 없는 원래 주소, `Accept`의 제어 문자) 본문 없이 상태만 돌려준다. 상태는 원래 상태 그대로다(예: `TRACE`는 `405`). 앱의 오류 처리기가 이미 본문을 써서 내보낸 뒤의 실패는 그 본문이 남지만, 이때도 상태는 원래 상태다.
+  - 토큰이 필요한 경로에 토큰 없이 보낸 정상 형식의 요청은 그대로 `401 AUTHENTICATION_REQUIRED`다. 없는 경로도 토큰이 없으면 `401`이다.
 
 ```json
 {
@@ -105,39 +132,48 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | `message` | 계약 아님 | 사람이 읽는 문장. 문구가 바뀔 수 있으므로 파싱하지 않는다 |
 
 - HTTP 상태 코드는 응답 상태로만 알린다. 본문에 따로 넣지 않는다.
+- 오류 본문에는 `code`·`message` 밖에 그 `code`에만 쓰는 필드를 더할 수 있다. 더한 필드와 뜻은 그 API의 계약 문서가 정하고, 클라이언트는 모르는 필드를 무시한다(첫 사례: [14 §7.2](./14_board_posts.md#72-오류-표) `422 IDEMPOTENCY_KEY_REUSED`의 `postId`).
 
 공통 `code`:
 
 | HTTP | `code` | 상황 |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리가 거절하므로 다른 상태(예: `401`)가 될 수 있다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7) |
+| 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리(방화벽)가 거절한다. 상태는 같은 `400`이지만 본문은 이 형식이 아니다(위 서블릿 오류 처리 예외, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7). NSU-217 전에는 `401`이었다. 파일 업로드 API(04)의 multipart 본문을 읽을 수 없는 경우(경계 오류, 파트 수·파트 머리말·텍스트 파트 합계 상한 초과, 파일 이름의 제어 문자)도 같다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.4) |
 | 400 | `INVALID_{대상}` | 경로 값의 형식 오류 (예: `INVALID_ARTIST_ID`) |
-| 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류. 지금은 앱까지 도달한 요청 중 토큰 없이 보낸 요청이 주소·메서드·쿼리 형식 오류로 거절돼도 401이 나간다(서버 오류 응답 경로가 인증을 요구하는 지금 동작, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 6. NSU-147에서 다룬다). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
+| 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류. 인증 전에 주소·메서드·헤더·쿼리 형식 오류로 거절된 요청은 토큰과 상관없이 `401`이 아니라 실제 상태다(위 서블릿 오류 처리 예외, NSU-217). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
 | 401 | `REFRESH_TOKEN_INVALID` | 재발급에 쓴 Refresh Token이 없거나, 만료·사용·로그아웃됐거나, 사용자가 `ACTIVE`가 아님. 다시 로그인한다([07 §4](./07_auth_tokens.md#4-재발급)) |
 | 403 | `ACCESS_DENIED` | 인증은 됐지만 호출 주체에게 허용되지 않은 요청 |
-| 403 | `DEMO_WRITE_NOT_ALLOWED` | 시연 서버(`DEMO`)에서 허용 목록 밖 계정이 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 보냄. 인증(`401`) 바로 다음, 역할·본문 검사를 포함한 다른 모든 판정보다 먼저 검사한다. 본문을 읽기 전에 서버·프록시가 거절하는 요청 크기 초과(`413`, 04 §2.2)는 예외다. 가입·로그인·로그아웃·토큰 재발급·실명 본인확인·검색창 즉시 추천·회원 탈퇴는 제외한다([identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)) |
+| 403 | `DEMO_WRITE_NOT_ALLOWED` | 시연 서버(`DEMO`)에서 허용 목록 밖 계정이 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 보냄. 인증(`401`) 바로 다음, 역할·본문 검사를 포함한 다른 모든 판정보다 먼저 검사한다. 요청 본문 크기 초과(`413`)와 파일 업로드 API 밖의 `multipart/*` 요청(`415`)은 예외다. 어느 `413`·`415`가 이 검사보다 먼저인지는 §12와 04 §2.2가 정한다. 가입·로그인·로그아웃·토큰 재발급·실명 본인확인·검색창 즉시 추천·회원 탈퇴는 제외한다([identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)) |
 | 404 | `{대상}_NOT_FOUND` | 대상이 없거나 호출 주체에게 존재를 드러내지 않는 대상 |
+| 413 | `REQUEST_BODY_TOO_LARGE` | 요청 본문이 상한(64KiB)을 넘음. 앱은 본문을 끝까지 읽지 않고 거절한다. 판정 순서와 프록시가 거절한 `413`은 §12에 있다 |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 `Idempotency-Key`로 먼저 처리한 요청과 다른 본문을 보냄 |
 | 429 | `TOO_MANY_REQUESTS` | 요청 제한을 넘음. `Retry-After` 헤더에 다시 시도할 수 있을 때까지 남은 초를 준다. 이미 있는 기능별 code(예: `VERIFICATION_REQUEST_LIMIT_EXCEEDED`)는 그대로 쓴다 |
 | 500 | `INTERNAL_SERVER_ERROR` | 서버 오류. 예외 메시지·스택 트레이스 등 내부 정보를 담지 않는다 |
 | 503 | `RATE_LIMIT_UNAVAILABLE` | 요청 제한 카운터(Redis)를 쓸 수 없어 요청을 막음(fail-closed). `Retry-After`는 붙이지 않는다. 어느 경로가 막는지는 [signup-terms-and-send-limits §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)에 있다 |
 
 - 멱등 키(`Idempotency-Key` 헤더)는 [03 행사 등록 §5.3.1](./03_events.md#531-멱등-키)에서 처음 정했다(2026-10-18). 값은 따옴표 없는 소문자 하이픈 표기 UUID이고, 키는 호출자마다 따로다. 다른 생성 API가 멱등 키를 받게 되면 같은 헤더·값 형식과 `400 VALIDATION_ERROR`·`422 IDEMPOTENCY_KEY_REUSED` 규칙을 따른다.
+- 로그인한 사용자가 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)은 계정마다 요청 한도를 받는다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md), 2026-11-28). 요청마다 외부 비용이 드는 조회(외부 계정 작업물 후보)도 받는다. 한도를 넘으면 `429 TOO_MANY_REQUESTS`이고, `Retry-After`는 1건을 다시 보낼 수 있을 때까지 남은 초다.
+  - 세는 시점은 모든 API에서 같다. 토큰 `401`, 시연 서버 `403`, 역할 `403`, JSON 문법·타입 `400`(`ProblemDetail`) 다음이고, 경로·헤더·본문 검증 `400`과 업무 판정(`404`·`403`·`409`·`422`·`503`) 전이다.
+  - 앞의 거절은 세지 않고, 뒤의 거절은 1회로 센다. `429`로 거절된 요청은 세지 않는다.
+  - JSON 문법·타입 오류는 Spring MVC가 본문을 메서드 인자로 바꾸지 못한 `ProblemDetail` `400`이다. JSON 문법 오류, 필드 타입으로 바꿀 수 없는 값, 빈 본문이 들어간다. 지원하지 않는 `Content-Type`의 `415`도 같은 단계라 세지 않는다.
+  - 서버가 읽지 못하는 헤더도 같은 단계라 세지 않는다. 허용하지 않는 문자가 든 헤더를 MVC가 메서드 인자로 읽는 순간 보안 방화벽이 거절하고, 응답은 `400 VALIDATION_ERROR`다(첫 사례: [14 §7.1](./14_board_posts.md#71-검사-순서)의 `Idempotency-Key`).
+  - 역할 `403`과 JSON 문법·타입 `400`의 순서는 역할 검사 방식에 따라 다르다. URL 규칙·모듈 인터셉터는 JSON보다 먼저이고, `@PreAuthorize`는 JSON 다음이다.
+  - 한도와 API별 검사 순서는 각 계약 문서에 있다. Redis를 쓸 수 없을 때 한도마다 서버 메모리로 세거나 `503 RATE_LIMIT_UNAVAILABLE`로 막는다([signup-terms-and-send-limits §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
 
 구현 메모:
 
 - 응답은 `global/exception`의 `ErrorCode`·`ErrorResponse`·`GlobalExceptionHandler`가 만든다(ADR-007). 새 `code`는 `ErrorCode`에 추가한다.
 - 경로 값 형식 오류를 `INVALID_{대상}`으로 내려면, 컨트롤러가 값을 문자열로 받아 직접 검사하고 `BusinessException`을 던진다. 경로 변수를 `UUID` 타입으로 받으면 변환 실패가 Spring MVC 표준 400(`ProblemDetail`)이 된다.
+- 계정별 요청 한도는 컨트롤러 메서드에 `@UserRequestLimit(RequestBudget.X)`를 달아 건다. 익명으로 부를 수 없는 쓰기 매핑에 빠지면 `UserRequestLimitCoverageIntegrationTest`가 실패한다. 역할 검사는 URL 규칙·`@PreAuthorize`·모듈 인터셉터에 둔다. 서비스 코드에서 역할을 검사하면 그 거절도 한도를 쓴다.
 - `401`·`403`은 Spring Security 필터 체인에서 만들어지므로 `JsonAuthenticationEntryPoint`·`JsonAccessDeniedHandler`가 같은 형식을 낸다.
-- 공개 경로(로그인, 토큰 재발급·로그아웃, 가입, OAuth, 외부 계정 연결의 Google 콜백 `GET /api/v1/external-accounts/oauth/callback/youtube`, API 문서)를 뺀 경로에서 토큰 없는 요청은 HTTP 메서드와 관계없이 `401`이다. 서버는 Bearer 토큰으로만 인증하므로 CSRF 보호를 쓰지 않는다([ADR authentication/00](../adr/authentication/00_csrf_protection_for_bearer_api.md)).
+- 사용자 보안 체인은 서블릿 오류 처리(`ERROR` 디스패치)에 인증을 요구하지 않는다. 클라이언트가 `/error`를 직접 부르는 요청은 그대로 인증을 요구한다([ADR authentication/03](../adr/authentication/03_error_dispatch_real_status.md)).
+- 공개 경로(로그인, 토큰 재발급·로그아웃, 가입, OAuth, 외부 계정 연결의 Google 콜백 `GET /api/v1/external-accounts/oauth/callback/youtube`, API 문서)를 뺀 경로에서 토큰 없는 요청은 HTTP 메서드와 관계없이 `401`이다. 인증 전에 주소·메서드·헤더 형식 오류로 거절된 요청은 예외다(위 §8 서블릿 오류 처리 예외. 예: `;` 경로 `400`, `TRACE` `405`). 서버는 Bearer 토큰으로만 인증하므로 CSRF 보호를 쓰지 않는다([ADR authentication/00](../adr/authentication/00_csrf_protection_for_bearer_api.md)).
 
 ## 9. 아직 정하지 않은 규칙
 
 아래 규칙은 처음 필요한 API를 설계할 때 정하고 해당 절에 추가한다. 그 전까지 다른 API는 이 항목을 임의로 정하지 않는다.
 
-| 항목 | 정할 시점 | 기록할 곳 |
-|---|---|---|
-| cursor 방식 페이지네이션(파라미터 이름, 응답 형태) | cursor가 필요한 첫 목록 API(§5) | §5 |
+지금 남은 항목은 없다. cursor 방식 페이지네이션은 §5.1에 정했다(NSU-128).
 
 ## 10. API 문서화와 프론트 전달
 
@@ -149,7 +185,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 | Scalar(`/scalar`) | 구현된 API의 실제 요청·응답 모양과 직접 호출해 보는 화면 |
 
 - Scalar에 보이는 내용이 md와 다르면 계약 위반이다. 구현을 고치거나, 계약을 바꾸는 PR에서 md와 코드를 함께 고친다.
-- 화면은 `/scalar`, OpenAPI JSON은 `/v3/api-docs`다. 하위 경로(`/scalar/**`, `/v3/api-docs/**`)까지 로그인 없이 열린다. 배포 서버가 없는 동안 링크는 `http://localhost:8080/scalar`다.
+- 화면은 `/scalar`, OpenAPI JSON은 `/v3/api-docs`다. 로컬 기본 설정에서는 하위 경로(`/scalar/**`, `/v3/api-docs/**`)까지 로그인 없이 열린다. 링크는 `http://localhost:8080/scalar`다. 시연 배포 서버는 `SPRINGDOC_API_DOCS_ENABLED=false`로 문서를 끈다([ADR api_documentation/01](../adr/api_documentation/01_disable_api_docs_on_deploy.md)).
 
 ### 10.1 컨트롤러에 다는 것
 
@@ -159,8 +195,9 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 |---|---|
 | 인증 표시 | bearer JWT가 전역으로 걸려 있다. `SecurityConfig`에서 `permitAll`인 API의 컨트롤러에만 빈 `@SecurityRequirements`를 단다 |
 | 태그 | 컨트롤러마다 한글 `@Tag(name = "...")`를 단다. 같은 기능의 컨트롤러는 같은 이름을 쓴다 |
-| 에러 응답 | md 에러 표의 상태마다 `@ApiResponse`를 단다. 설명에는 그 상태로 오는 `code`를 쉼표로 나열하고, `content`에 `ErrorResponse` 스키마를 반드시 적는다. `content`를 빠뜨리면 springdoc가 메서드 반환 타입(예: `EventResponse`)을 에러 본문으로 적는다 |
+| 에러 응답 | md 에러 표의 상태마다 `@ApiResponse`를 단다. 설명에는 그 상태로 오는 `code`를 쉼표로 나열하고, `content`에 `ErrorResponse` 스키마를 반드시 적는다. `content`를 빠뜨리면 springdoc가 메서드 반환 타입(예: `EventResponse`)을 에러 본문으로 적는다. §8의 추가 필드를 담는 오류는 `ErrorResponse` 대신 그 필드를 포함한 스키마를 `content`에 적는다(예: [14 §7.2](./14_board_posts.md#72-오류-표) `422 IDEMPOTENCY_KEY_REUSED`의 `BoardPostKeyReusedResponse`) |
 | `401` | 인증이 필요한 컨트롤러에 클래스 단위로 한 번 단다 |
+| `429`와 요청 한도의 `503` | 손으로 달지 않는다. `@UserRequestLimit`을 읽어 문서가 `429`(`Retry-After` 헤더 포함)와, Redis 장애 때 막는 한도의 `503 RATE_LIMIT_UNAVAILABLE`을 만든다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 10번) |
 | `500` | 달지 않는다. 문서 첫 화면 설명에 "모든 API는 `500 INTERNAL_SERVER_ERROR`가 날 수 있다"고 적혀 있다 |
 | Spring 표준 `400` | 잘못된 JSON처럼 `ProblemDetail`로 끝나는 경우(§8)는 `400` 설명에 한 줄로 적는다 |
 | 성공 응답 | 에러 `@ApiResponse`(클래스 단위 `401` 포함)가 걸린 메서드는 성공 상태도 `@ApiResponse`로 적는다. springdoc는 명시한 응답이 있으면 `@ResponseStatus`가 없는 메서드의 `200`을 만들지 않는다. 성공 `@ApiResponse`에는 `content`를 적지 않는다. 그러면 반환 타입에서 스키마를 만든다 |
@@ -175,7 +212,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 )
 ```
 
-지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 아티스트 프로필
+지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정, 게시판
 
 - 계약을 바꾸는 PR은 md 에러 표와 `@ApiResponse`를 함께 고친다. 둘이 같은지 검사하는 테스트는 일부 API에만 있다(`OpenApiDocsIntegrationTest`의 `documentsErrorResponsesFromContract`, `documentsTokenResponsesFromContract`). 나머지는 PR 리뷰에서 확인한다.
 - 2026-10-20 기준 identity API(가입·로그인·OAuth)는 `@ApiResponse`가 없다. 병합 뒤 identity 담당자에게 handoff로 넘긴다. 나중에 만든 토큰 재발급·로그아웃(NSU-74)에는 달았다.
@@ -191,13 +228,33 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 
 서버는 요청마다 요청 ID를 만들어 응답의 `X-Request-Id` 헤더로 돌려준다. 결정 근거는 [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md)에 있다(NSU-146).
 
-- Spring 서버가 처리한 응답에는 성공, 오류(`{code, message}`와 Spring 표준 `ProblemDetail`), 리다이렉트(`302`)를 가리지 않고 있다.
+- Spring 서버가 처리한 응답에는 성공, 오류(`{code, message}`, Spring 표준 `ProblemDetail`, Spring Boot 기본 오류 본문), 리다이렉트(`302`)를 가리지 않고 있다.
 - 서버에 닿기 전에 끝난 응답에는 없다. 예: Tomcat이 앱에 넘기기 전에 거절한 요청, 서버가 꺼져 nginx가 직접 만든 `502`. 클라이언트는 헤더가 없을 수 있다고 보고 처리한다.
 - 값은 요청마다 다른 문자열이다. 지금은 UUID(§6의 소문자 하이픈 표기)지만 클라이언트는 형식에 기대지 않고 그대로 다룬다.
 - 요청에 `X-Request-Id`나 `traceparent` 헤더를 보내도 서버는 쓰지 않고 새로 만든다.
 - 에러 본문(§8)에는 넣지 않는다. 본문은 `{code, message}` 그대로다.
 - 같은 값이 서버 로그의 `requestId` 필드에 남는다. 문의를 받으면 이 값으로 그 요청의 로그를 찾는다.
-- 화면에 "문의 코드"로 보여 줄지와 사용자가 알릴 곳은 정하지 않았다. 문의 창구를 설계할 때 정한다.
+- 화면에 "문의 코드"로 보여 줄지와 사용자가 알릴 곳은 정하지 않았다. 문의 창구를 설계할 때 정한다. 예외: 로그인(OAuth) 결과 화면은 문의 코드를 보여 준다(2026-11-18 사람 결정, 아래 OAuth 항목).
 - 화면과 API가 같은 출처라(로컬 Vite 프록시, 배포 nginx) `fetch` 응답에서 `response.headers.get('X-Request-Id')`로 읽을 수 있다. 다른 출처에서 부르게 되면 `Access-Control-Expose-Headers: X-Request-Id`를 함께 설정한다.
-- 브라우저가 페이지 이동으로 받은 응답(OAuth `302` 등)의 헤더는 화면 코드가 읽을 수 없다. 개발자도구에서만 보인다.
+- 브라우저가 페이지 이동으로 받은 응답(OAuth `302` 등)의 헤더는 화면 코드가 읽을 수 없다. 개발자도구에서만 보인다. 그래서 OAuth 결과 화면으로 보내는 리다이렉트는 같은 값을 `requestId` 쿼리로도 싣는다([artist-oauth-signup.md](./artist-oauth-signup.md) "결과 화면 주소의 요청 ID", NSU-160).
 - 서버가 AI 서버를 부를 때도 같은 값을 `X-Request-Id`로 보낸다(Linear 서버 협의 017). AI client를 만드는 NSU-63부터 적용한다.
+
+## 12. 요청 본문 크기
+
+모든 API는 요청 본문을 64KiB(65,536바이트)까지 받는다. 넘으면 `413 REQUEST_BODY_TOO_LARGE`(`{code, message}`, §8)다. 결정 근거는 [ADR request_body_limit/00](../adr/request_body_limit/00_request_body_size_limit.md)에 있다(NSU-174).
+
+- 본문 형식(JSON, 폼)과 HTTP 메서드를 가리지 않는다. 정확히 65,536바이트는 받는다. `413`은 요청의 `Accept`와 상관없이 `Content-Type: application/json`이다.
+- `Content-Length`가 상한보다 크면 서버는 본문을 읽지 않고 거절한다. 앱에 닿은 요청에서는 인증(`401`)을 포함한 다른 모든 판정보다 먼저다. Tomcat이 앱에 넘기기 전에 거절하는 요청(§8의 `401` 행)은 그 거절이 먼저다.
+  - 이 절의 `Content-Length`와 chunked는 앱이 받은 요청의 형식이다. 배포 nginx 권장 구성(`proxy_request_buffering on`)은 본문을 다 받은 뒤 `Content-Length`를 붙여 넘긴다. 그래서 그런 nginx를 거친 요청은 chunked로 보내도 `Content-Length` 규칙을 따른다. 예: chunked 65,537바이트를 실은 `DELETE`는 인증 전에 `413`이고 처리되지 않는다.
+- `Content-Length` 없이 나눠 보낸 본문(chunked)은 서버가 읽다가 상한을 넘을 때 거절한다. 잘못된 JSON의 `400`과 같은 단계다. 그래서 본문을 읽기 전의 검사가 먼저다.
+  - 인증(`401`), 시연 서버 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`), URL 규칙과 모듈 인터셉터의 역할 검사(`403`).
+  - 외부 계정 API(06 §2)의 요청 한도도 계정별 요청 한도(NSU-100)로 옮겨 가 본문을 읽은 뒤에 센다. 그래서 chunked `413`은 어느 API에서도 한도를 쓰지 않는다.
+  - `PUT`·`PATCH`·`DELETE`의 폼 본문도 위 순서를 따른다. 이 형식의 본문을 받는 API가 없어 서버는 이 본문을 인증 전에 읽지 않고, 상한까지 읽지도 않는다. 그래서 앱에 chunked로 도착해 상한을 넘어도 `413`이 아니라 그 API의 응답(토큰이 없으면 `401`, 본문을 받는 API면 `415`, 본문을 받지 않는 API면 본문을 무시하고 처리한 결과)이 나간다([ADR request_body_limit/01](../adr/request_body_limit/01_disable_form_content_filter.md)).
+- 본문을 받지 않는 API(예: `@RequestBody`가 없는 `DELETE`)도 `Content-Length`가 상한보다 크면 위 규칙대로 `413`이다. 그 API의 응답이 그대로 나가는 경우는 길이를 미리 알 수 없고(chunked) 앱이 본문을 읽지 않는 요청뿐이다. 이때 남은 본문은 서버가 응답 뒤 읽어 버리고 메모리에 쌓지 않는다.
+- 두 경우 모두 `413`은 본문을 요청 값으로 바꾸기 전에 난다. `@PreAuthorize` 역할 검사, 요청 값 검증, 업무 판정과 그 뒤에 세는 요청 한도에 닿지 않는다.
+- API 문서의 검사 순서에는 `413`을 따로 적지 않는다. `413`의 자리는 이 절이 정한다.
+- `413`을 받은 요청은 처리되지 않았다. 멱등 키(03 §5.3.1)도 기록되지 않는다. 같은 본문으로 다시 보내도 결과가 같으므로 자동으로 다시 보내지 않는다.
+- 앞단 프록시(nginx)가 더 큰 본문(권장값 1MiB 초과, 업로드 두 경로는 37MiB 초과)을 먼저 거절하면, 응답은 `413`이지만 본문이 `{code, message}`가 아니고 `X-Request-Id`도 없다(§11). 클라이언트는 `413`을 상태 코드로 분기한다.
+- 파일 업로드 API(04 §1의 두 경로)의 multipart 요청에는 64KiB 상한과 위 판정 순서가 걸리지 않는다. 상한(파일 10MiB, 요청 36MiB)과 `413`의 형식·자리는 04 §2.2를 따른다.
+- 파일 업로드 API(04 §1의 두 경로) 밖의 경로에 `Content-Type: multipart/*` 요청을 보내면, 서버는 본문을 읽지 않고 `415`(Spring 표준 `ProblemDetail`)로 거절한다. 메서드(`GET` 포함)와 상관없고, 인증(`401`)을 포함한 다른 판정보다 먼저다. 다만 `Content-Length`가 64KiB를 넘으면 위 `413`이 먼저다. 그 경로가 multipart를 받지 않기 때문이다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.2, NSU-89).
+- 64KiB보다 큰 본문이 필요한 API를 만들면 그 API 계약과 위 ADR에 예외를 적는다.

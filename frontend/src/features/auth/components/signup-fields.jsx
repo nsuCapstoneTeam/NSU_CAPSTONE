@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { formatWait } from '../api/auth-api.js';
+import { laterUnlock } from '../signup-rules.js';
 
 // 회원가입 화면(아티스트·행사 관계자)에서 같이 쓰는 입력 부품
 // - CodeVerification: 휴대폰·이메일 인증 칸
@@ -15,8 +17,17 @@ import { useEffect, useState } from 'react';
 // - ttlSeconds: 인증번호 유효시간 (기본 60초) / resendSeconds: 다시 받기까지 기다릴 시간 (기본 = 유효시간)
 // - locked: true면 이메일·번호를 바꿀 수 없음 (가입 세션을 만든 뒤)
 // - demo: false면 '체험용' 안내 문구를 빼고 실제 발송 기준으로 안내
+//
+// 요청 제한 응답의 Retry-After (ADR demo_environment/00 §4, NSU-211)
+// - 발송·확인 오류에 Retry-After가 있으면 발송 버튼을 그 시간만큼 잠금 (발송에 한 번도 성공하지 않았어도)
+// - 잠금은 남은 초를 줄이지 않고 '풀리는 시각'으로 저장. 숨은 탭에서 타이머가 늦어져도 제때 풀림.
+//   이미 잠겨 있으면 새 시각이 더 늦을 때만 바꿈 (laterUnlock)
+// - 발송이 VERIFICATION_REQUEST_LIMIT_EXCEEDED면 인증번호 칸을 엶 (이미 받은 번호로 확인할 수 있게).
+//   유효시간이 남은 타이머는 두고, 없으면 타이머 없이 엶 (만료는 서버 응답이 정함)
 const twoDigits = (n) => String(n).padStart(2, '0');
 const clock = (s) => `${twoDigits(Math.floor(s / 60))}:${twoDigits(s % 60)}`;
+// 버튼에 보일 남은 시간: 1시간 미만은 00:00, 그 이상은 "H시간 M분"
+const waitLabel = (s) => (s < 3600 ? clock(s) : formatWait(s));
 
 export function CodeVerification({
   kind,
@@ -37,31 +48,55 @@ export function CodeVerification({
   const isPhone = kind === 'phone';
   const title = isPhone ? '휴대폰 인증' : '이메일 인증';
   const [codeRequested, setCodeRequested] = useState(false);
-  // seconds: 인증번호 남은 유효시간, cooldown: 다시 받기까지 남은 시간
-  const [seconds, setSeconds] = useState(0);
-  const [cooldown, setCooldown] = useState(0);
+  // expiresAt: 인증번호 유효시간이 끝나는 시각(ms, 타이머 없이 열었으면 null)
+  // unlockAt: 발송 버튼이 풀리는 시각(ms, 잠금 없으면 null). now: 남은 시간을 계산할 지금 시각(1초마다 갱신)
+  const [expiresAt, setExpiresAt] = useState(null);
+  const [unlockAt, setUnlockAt] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
   const [code, setCode] = useState('');
   // busy: 서버 응답을 기다리는 중인 동작 ('send' | 'confirm' | '')
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const expired = codeRequested && seconds === 0 && !verified;
+  const left = (at) => (at ? Math.max(0, Math.ceil((at - now) / 1000)) : 0);
+  // seconds: 인증번호 남은 유효시간, cooldown: 다시 받기까지 남은 시간
+  const seconds = left(expiresAt);
+  const cooldown = left(unlockAt);
+  const expired = codeRequested && expiresAt !== null && seconds === 0 && !verified;
 
-  // 인증번호 요청 후 1초마다 남은 시간을 줄임 (완료되거나 둘 다 0초가 되면 멈춤)
+  // 남은 시간이 있는 동안 1초마다 지금 시각을 갱신 (완료되거나 둘 다 0초가 되면 멈춤)
   useEffect(() => {
-    if (!codeRequested || verified || (seconds <= 0 && cooldown <= 0)) return undefined;
-    const timer = window.setTimeout(() => {
-      setSeconds((s) => Math.max(s - 1, 0));
-      setCooldown((c) => Math.max(c - 1, 0));
-    }, 1000);
+    if (verified || (seconds <= 0 && cooldown <= 0)) return undefined;
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000);
     return () => window.clearTimeout(timer);
-  }, [codeRequested, verified, seconds, cooldown]);
+  }, [verified, seconds, cooldown, now]);
+
+  // 이 칸이 화면에 있는지: 세션이 바뀌어 칸이 사라진 뒤 온 응답은 알림을 띄우지 않음
+  // useLayoutEffect: 칸을 지우는 커밋 안에서 바로 false가 되게 (useEffect 정리는 커밋 뒤에 늦게 돌아 그 사이 응답이 지나갈 수 있음)
+  const alive = useRef(false);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const say = (message) => {
+    if (alive.current) notify(message);
+  };
+
+  // 요청 제한 응답의 Retry-After(초)만큼 발송 버튼을 잠금. 이미 더 늦게까지 잠겨 있으면 그대로
+  function lockFor(retryAfterSeconds) {
+    if (!retryAfterSeconds) return;
+    const at = Date.now();
+    setNow(at);
+    setUnlockAt((saved) => laterUnlock(saved, at + retryAfterSeconds * 1000));
+  }
 
   function changeValue(next) {
     if (locked) return;
     onValueChange(next);
     setCodeRequested(false);
-    setSeconds(0);
-    setCooldown(0);
+    setExpiresAt(null);
+    setUnlockAt(null);
     setCode('');
     setError('');
     setVerified(false);
@@ -88,17 +123,27 @@ export function CodeVerification({
         await onSend();
       } catch (e) {
         setError(e?.message || '인증번호를 보내지 못했어요.');
+        lockFor(e?.retryAfterSeconds);
+        // 발송 한도: 앞서 보낸 번호를 받았을 수 있으니 입력칸을 엶. 유효시간이 남은 타이머는 그대로
+        if (e?.code === 'VERIFICATION_REQUEST_LIMIT_EXCEEDED') {
+          const at = Date.now();
+          setNow(at);
+          setCodeRequested(true);
+          setExpiresAt((saved) => (saved && saved > at ? saved : null));
+        }
         return;
       } finally {
         setBusy('');
       }
     }
+    const at = Date.now();
+    setNow(at);
     setCodeRequested(true);
     setVerified(false);
-    setSeconds(ttlSeconds);
-    setCooldown(resendSeconds);
+    setExpiresAt(at + ttlSeconds * 1000);
+    setUnlockAt((saved) => laterUnlock(saved, at + resendSeconds * 1000));
     setCode('');
-    notify(
+    say(
       demo
         ? `체험용 ${title} 입력칸을 열었습니다. 실제 인증번호는 발송되지 않습니다.`
         : `인증번호를 보냈어요. ${Math.round(ttlSeconds / 60)}분 안에 입력해 주세요.`,
@@ -121,22 +166,25 @@ export function CodeVerification({
         await onConfirm(code);
       } catch (e) {
         setError(e?.message || '인증번호를 확인하지 못했어요.');
+        // 하루 확인 한도: 같은 받는 곳은 발송도 막히므로 발송 버튼도 잠금
+        lockFor(e?.retryAfterSeconds);
         return;
       } finally {
         setBusy('');
       }
     }
+    if (!alive.current) return;
     setVerified(true);
-    notify(demo ? `체험용 ${title}이 완료되었습니다.` : `${title}이 완료되었습니다.`);
+    say(demo ? `체험용 ${title}이 완료되었습니다.` : `${title}이 완료되었습니다.`);
   }
 
-  // 요청 버튼 문구: 인증 완료 / 보내는 중 / 재전송까지 남은 시간 / 재전송 / 요청
+  // 요청 버튼 문구: 인증 완료 / 보내는 중 / 다시 받기까지 남은 시간 / 재전송 / 요청
   const sendLabel = verified
     ? '인증 완료'
     : busy === 'send'
       ? '보내는 중…'
-      : codeRequested && cooldown > 0
-        ? `${clock(cooldown)} 후 재전송`
+      : cooldown > 0
+        ? `${waitLabel(cooldown)} 후 ${codeRequested ? '재전송' : '요청'}`
         : codeRequested
           ? '인증번호 재전송'
           : '인증번호 요청';
@@ -183,7 +231,7 @@ export function CodeVerification({
             <button
               type="button"
               onClick={requestCode}
-              disabled={Boolean(busy) || (codeRequested && cooldown > 0) || verified}
+              disabled={Boolean(busy) || cooldown > 0 || verified}
             >
               {sendLabel}
             </button>
@@ -195,7 +243,7 @@ export function CodeVerification({
           <label>
             인증번호
             {/* 유효시간과 재요청 시간이 다를 때만 남은 유효시간을 따로 표시 (화면낭독기에는 매초 읽히지 않게 숨김) */}
-            {resendSeconds !== ttlSeconds && !expired && (
+            {resendSeconds !== ttlSeconds && expiresAt !== null && !expired && (
               <span className="signup-verification-timer" aria-hidden="true">
                 남은 시간 {clock(seconds)}
               </span>

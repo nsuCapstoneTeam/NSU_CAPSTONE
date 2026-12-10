@@ -45,20 +45,20 @@ public class RedisPublicRequestLimitStore {
     }
 
     public void signup(String ip) {
-        reserve("session", ip, properties.signupHourly());
+        reserve("session", digests.clientIpDigest(ip), properties.signupHourly());
     }
 
     public void oauth(String ip) {
-        reserve("oauth", ip, properties.oauthHourly());
+        reserve("oauth", digests.clientIpDigest(ip), properties.oauthHourly());
     }
 
-    private void reserve(String kind, String ip, int limit) {
+    private void reserve(String kind, String keyPart, int limit) {
         Window window = window();
         try {
             if (!Long.valueOf(1)
                     .equals(redis.execute(
                             RESERVE,
-                            List.of(key(kind, window, digests.clientIpDigest(ip))),
+                            List.of(key(kind, window, keyPart)),
                             Long.toString(window.ttlMillis()),
                             Integer.toString(limit)))) limited(window);
         } catch (DataAccessException exception) {

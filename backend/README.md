@@ -50,6 +50,8 @@ REDIS_COMMAND_TIMEOUT=1s
 REDIS_CONNECT_TIMEOUT=1s
 
 SIGNUP_VERIFICATION_HMAC_SECRET=
+APP_ENVIRONMENT=DEMO
+DEMO_WRITE_ALLOWED_EMAILS=
 SIGNUP_REQUIRED_TERMS=
 
 JWT_ACCESS_TOKEN_SECRET=
@@ -91,13 +93,23 @@ RESEND_FROM_EMAIL=
 
 AUDD_ENABLED=false
 AUDD_API_TOKEN=
+
+IDENTITY_VERIFICATION_PROVIDER=
+PORTONE_API_SECRET=
+PORTONE_STORE_ID=
+PORTONE_CHANNEL_KEY=
+PORTONE_TEST_CHANNEL_PG_PROVIDER=
+PORTONE_TEST_CHANNEL_PG_MERCHANT_ID=
+IDENTITY_NAME_ENCRYPTION_KEY=
 ```
 
 `.env`는 Docker Compose(PostgreSQL·Redis 컨테이너)만 읽고 Spring Boot 애플리케이션은 읽지 않는다. 애플리케이션이 쓰는 값(`POSTGRES_*`·`REDIS_PORT`처럼 컨테이너와 같아야 하는 값, `REDIS_COMMAND_TIMEOUT`, `JWT_ACCESS_TOKEN_SECRET` 등)은 셸에서 export하거나 IntelliJ Run Configuration 환경변수로 넘긴다. `.env`에만 적으면 각 설정의 기본값이 적용되고, 비밀값처럼 필수인 값은 기동에 실패한다.
 
 `POSTGRES_PASSWORD`에는 팀원별로 사용할 로컬 비밀번호를 직접 입력한다.
 `SIGNUP_VERIFICATION_HMAC_SECRET`에는 충분히 긴 임의의 비밀값을 입력하고 저장소에 커밋하지 않는다.
-`SIGNUP_REQUIRED_TERMS`는 `약관ID:버전`을 쉼표로 구분해 입력한다. 기본 환경은 `service`·`privacy` 2종이 필요하다(예시: `service:v1,privacy:v1`). `SPRING_PROFILES_ACTIVE=demo`로 `demo` Spring 프로필을 명시적으로 켜면 `demo-notice`·`overseas-transfer`도 필수다(예시: `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 활성 환경의 필수 ID가 빠지거나 중복·알 수 없는 ID가 있으면 기동에 실패한다. 버전 기본값은 없으며, 예시 버전 대신 실제 배포할 약관 버전을 넣고 화면과 맞춘다.
+`APP_ENVIRONMENT`는 서버 환경을 정하는 값이고 `DEMO`만 쓸 수 있다. 기본값이 없어 비었거나 다른 값이면 기동에 실패한다(실패 출력에 그 값을 적지 않는다).
+`DEMO_WRITE_ALLOWED_EMAILS`는 쓰기 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 할 수 있는 계정의 이메일이다(쉼표 구분). `DEMO`는 로컬 서버에도 적용되므로, 로컬에서 행사 등록·곡 업로드 같은 쓰기를 하려면 이메일 인증으로 가입한 계정의 주소를 여기에 넣고 애플리케이션 환경 변수로 넘긴다. 비어 있으면 가입·로그인·로그아웃·토큰 재발급·본인확인·즉시 추천을 뺀 쓰기가 모두 `403 DEMO_WRITE_NOT_ALLOWED`다. OAuth로 가입한 계정은 주소를 넣어도 허용되지 않는다. 앞뒤 공백과 대소문자는 무시하고 `+` 뒤 글자는 그대로 비교한다. 이메일 모양이 아닌 값이 있으면 기동에 실패한다(실패 출력에는 몇 번째 값인지만 적는다).
+`SIGNUP_REQUIRED_TERMS`는 `약관ID:버전`을 쉼표로 구분해 입력한다. 로컬을 포함한 모든 서버에서 `service`·`privacy`·`demo-notice`·`overseas-transfer` 4종이 필수다(예시: `service:v1,privacy:v1,demo-notice:v1,overseas-transfer:v1`). 필수 ID가 빠지거나 중복·알 수 없는 ID가 있으면 기동에 실패한다. 버전 기본값은 없으며, 예시 버전 대신 실제 배포할 약관 버전을 넣고 화면과 맞춘다. 예전의 `SPRING_PROFILES_ACTIVE=demo` 안내는 없어졌다. 환경은 `APP_ENVIRONMENT` 하나로 정한다. 다만 시연 서버 배포 설정에는 `SPRING_PROFILES_ACTIVE=demo`를 계속 둔다. NSU-105 이전 버전으로 앱만 되돌릴 때 그 버전은 이 프로필이 있어야 약관 4종 설정으로 뜬다. 지금 버전은 이 프로필을 읽지 않는다.
 
 세 가입 세션 생성 API는 `agreements`를 필수로 받고 약관 PUT은 제공하지 않는다. 인증 코드 발송 전에도 동의 기록을 확인하며, 최종 가입은 회원과 가입 시 동의 기록을 한 트랜잭션으로 저장한다. 이메일은 앞뒤 공백 제거·소문자화하고 전화번호는 숫자 정규형만 받는다. 상세 계약은 [가입 약관·한도](../docs/api/signup-terms-and-send-limits.md)를 따른다.
 
@@ -153,8 +165,166 @@ PostgreSQL 볼륨을 생성한 후 사용자, 비밀번호 또는 데이터베�
 | `EXTERNAL_ACCOUNT_SPOTIFY_ENABLED`, `..._CLIENT_ID`, `..._CLIENT_SECRET` | Spotify 연결. 개발 모드 앱 소유자의 Premium 승인 전까지 끈다 |
 
 - YouTube를 켰는데 필수 값이 비었거나, 연결용 클라이언트와 로그인 클라이언트(`GOOGLE_CLIENT_ID`)의 프로젝트 번호(클라이언트 ID 앞 숫자)가 같으면 앱이 뜨지 않는다. 같은 프로젝트면 연결 때 하는 토큰 폐기가 로그인 동의까지 지운다(ADR `external_links/00` 14번).
-- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. 이 로그를 알림으로 잇는 일은 운영에서 한다.
+- YouTube ID 확인 작업이 하루 한 번 돈다(한국 시간 04:30). 마지막 성공이 3일을 넘었거나, 성공 기록 없이 가장 오래된 확인이 10일을 넘었거나, 가장 오래된 확인이 20일을 넘으면 `ERROR` 로그가 남는다. `VERIFICATION_SLACK_WEBHOOK_URL`이 있으면 Slack 알림도 보낸다.
 - 신고 처리 절차는 [`docs/runbook/external_account_takedown.md`](../docs/runbook/external_account_takedown.md)에 있다.
+
+## 실명 본인확인 설정 (NSU-105)
+
+ARTIST가 마이페이지에서 받는 실명 본인확인(PortOne V2 + NHN KCP 테스트 채널)의 설정이다. 시연 서버의 본인확인은 모두 테스트 본인확인이다. 비밀값과 채널 값은 기본값이 없고 환경 변수로만 넣는다. 저장소에 값을 두지 않는다. 계약은 [실명 본인확인 API](../docs/api/08_identity_verification.md)다.
+
+| 환경 변수 | 뜻과 허용 값 |
+|---|---|
+| `APP_ENVIRONMENT` | 서버 환경. `DEMO`만 쓸 수 있고 기본값이 없다. 가입 약관 4종 필수도 이 값 하나로 정해진다 |
+| `IDENTITY_VERIFICATION_PROVIDER` | 본인확인 제공자. `PORTONE_TEST`만 쓸 수 있다. Mock은 설정 값이 아니라 시드 jar와 자동 테스트가 코드로만 쓴다 |
+| `PORTONE_API_SECRET` | PortOne V2 API Secret. 서버가 결과를 다시 조회할 때만 쓰고 응답·로그에 내보내지 않는다 |
+| `PORTONE_STORE_ID` | PortOne 상점 ID. 시도 시작 응답으로 브라우저에 공개되는 값이다 |
+| `PORTONE_CHANNEL_KEY` | 본인인증 채널 키. 시도 시작 응답으로 공개되는 값이고, PortOne 응답의 채널과 대조한다 |
+| `PORTONE_TEST_CHANNEL_PG_PROVIDER`, `PORTONE_TEST_CHANNEL_PG_MERCHANT_ID` | PortOne 응답의 `pgProvider`·`pgMerchantId`와 대조하는 테스트 채널 값. 대소문자까지 같아야 하고, 다르면 성공한 인증도 그 시도는 `REJECTED`가 된다. `pgProvider`는 콘솔 화면의 표시 이름이 아니라 PortOne API의 PG사 값(대문자 enum, 예: `KCP_V2`)이다. 처음 설정할 때는 실제 KCP 테스트 창으로 한 번 본인확인해 응답 값과 맞는지 확인한다 |
+| `IDENTITY_NAME_ENCRYPTION_KEY` | Mock 본인확인의 이름을 암호화하는 AES-256-GCM 키. 무작위 32바이트의 Base64다 |
+
+- 위 값이 비었거나, 환경 변수가 정해지지 않아 `${...}` 자리표시자 그대로이거나, 허용 값이 아니거나(제공자·환경), 이름 키가 Base64 32바이트가 아니면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 그 값은 없다.
+- 요청 한도는 시작과 완료를 합쳐 계정마다 세고, 기본은 연달아 10회, 그 뒤 6분마다 1회다. 속성 `user-request-limit.budgets.identity-verification.capacity`·`user-request-limit.budgets.identity-verification.refill-every`로 바꾼다. 옛 속성 `identity-verification.request-limit-per-hour`(환경 변수 포함)가 남아 있으면 앱이 뜨지 않는다. 한도는 Redis에 있고 Redis를 쓸 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이다. 한 계정의 한도는 아래 "가입 한도 카운터 관리"의 `identity-verification` 종류로 푼다.
+- 시도 유효 시간(기본 15분)은 속성 `identity-verification.attempt-lifetime`으로 바꾼다.
+- PortOne 비밀값과 채널 설정이 틀려도 앱은 뜬다(기동이 PortOne에 기대지 않게 하려는 결정이다). 배포 직후 임의의 32자 ID로 PortOne 단건 조회를 한 번 해서 `404`면 비밀값이 맞고 `401`·`403`이면 틀린 것이다. 실행 중의 같은 오류는 `ERROR` 로그로 남는다.
+- 로그와 예외에는 시도 ID와 이유(사람을 가리키지 않는 값)만 남는다. 이름·생년월일·CI·DI와 PortOne 응답 원문은 읽지도 남기지도 않는다.
+
+### Mock 본인확인 시드 jar
+
+Mock 본인확인은 HTTP로 만들 수 없다. 시연 서버 안에서 시드 jar를 돌려 지정한 ARTIST 한 명에게만 만든다. 서버 jar에는 Mock 제공자와 시드 진입점이 들어가지 않는다.
+
+```bash
+./gradlew seedJar
+# build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar (서버 jar와 같은 빌드에서 나온다)
+java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  -jar build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar
+# 이메일: (입력)
+# 이름: (입력해도 화면에 보이지 않는다)
+```
+
+- 서버와 같은 환경 변수(DB 접속 정보, 위 표의 값)를 주고 실행한다.
+- 이메일과 이름은 표준입력으로만 받는다. 인수와 환경 변수로는 받지 않는다. 인수는 프로세스 목록에, 환경 변수는 프로세스 환경(`/proc/<pid>/environ`)과 컨테이너 설정에 값이 남기 때문이다.
+- 터미널에서 실행해 프롬프트에 직접 입력한다. 이름을 명령줄이나 파일에 적어 흘려보내지 않는다(셸 기록이나 파일에 실명이 남는다).
+- 출력을 파이프나 파일로 돌리지 않는다. 돌리면 이름을 화면에서 가릴 수 없어 시드가 아무것도 읽지 않고 코드 `2`로 끝난다. `ssh`는 `-t`로 실행한다. 터미널 없이 직접 치면 이름이 화면에 보인다.
+- 인코딩 옵션 세 개를 빼지 않는다. 터미널에서 읽을 때 `stdin.encoding`이 UTF-8이 아니면 시드는 아무것도 읽지 않고 코드 `2`로 끝난다. 로캘이 UTF-8이 아닌 터미널에서는 친 한글 이름이 깨져 읽히기 때문이다. 그런 서버에서 `stdout.encoding`이 없으면 앱이 시작하지 않는다(코드 `1`).
+- 컨테이너로 돌리면 `docker run -it --rm …`처럼 터미널을 붙여 같은 프롬프트에 입력한다. 이메일·이름을 `-e`나 `--env-file`로 넘기지 않는다. Docker가 값을 컨테이너 설정에 `이름=값`으로 저장한다.
+- Flyway를 끄고 HTTP 포트와 actuator 관리 포트를 열지 않는다(`server.port=-1`, `management.server.port=-1`). 예약 작업(`@Scheduled`, 예: 04:30 외부 계정 확인 작업)도 하나도 등록하지 않는다(`app.scheduling.enabled=false`). 시드가 서버와 같은 시각에 그 작업을 돌려 다른 계정의 데이터를 바꾸지 않게 하기 위해서다. 모두 명령행 인수로 고정해서 `SERVER_PORT`·`MANAGEMENT_SERVER_PORT`·`APP_SCHEDULING_ENABLED` 같은 환경 변수나 설정 파일이 있어도 바뀌지 않는다. 스키마는 같은 버전의 서버가 이미 올려 둔 DB여야 한다.
+- 서버는 `app.scheduling.enabled`를 설정하지 않는다. 값이 없으면 예약 작업이 켜지고, `false`일 때만 꺼진다(오타나 빈 값이면 켜 둔다).
+- 기록은 HTTP와 같은 시작→완료 서비스 경로를 Mock 제공자로 지나 만든다. 이름은 암호화해 `MOCK` 기록에만 저장한다.
+- 종료 코드: `0` 이번 시도로 `MOCK` 기록을 만듦, `2` 터미널 입력 인코딩이 UTF-8이 아니거나, 터미널에서 출력을 돌려 실행했거나, 입력에 UTF-8로 읽을 수 없는 바이트(대체 문자 U+FFFD)가 있거나, 표준입력에서 이메일과 이름 두 줄을 받지 못했거나 이메일이 비었거나 이름 형식이 틀림, `3` 대상 ARTIST를 찾을 수 없거나 기록을 만들지 못함(이미 본인확인을 마친 계정, 시드가 도는 사이 같은 계정의 다른 본인확인이 먼저 확정됨 등), `4` 주 웹서버나 actuator 관리 서버가 HTTP 포트를 열어 중단(포트를 막지 못했을 때를 알아채는 점검이다), `5` 예약 작업이 하나라도 등록돼 있어 중단(다른 곳에 `@EnableScheduling`을 둬서 스위치가 듣지 않을 때를 알아채는 점검이다).
+- 이름은 시연용 가상 이름을 넣는다(ADR [identity_verification/01](../docs/adr/identity_verification/01_identity_verification_attempt_and_record.md) "Mock 시드 이름", 2026-12-02). 실제 사람의 이름을 넣지 않는다. 초기화 때 기록과 이름 키를 폐기한다.
+
+### 시연 회차 시드
+
+리허설과 시연의 회차마다 아티스트 A·예비 A'·B, EVENT_PARTNER, PRIVATE·PUBLIC 행사를 한 번에 만든다. 설계와 고정 값은 [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md)에 있다.
+
+```bash
+java -Dstdin.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  -Dloader.main=com.nsu.capstone.demo.DemoRoundSeed \
+  -cp build/libs/nsu-capstone-0.0.1-SNAPSHOT-seed.jar \
+  org.springframework.boot.loader.launch.PropertiesLauncher
+# A, A', B, EVENT_PARTNER 순서로 이메일과 비밀번호를 묻고(비밀번호는 화면에 보이지 않는다),
+# 앱이 뜬 뒤 필수 약관 4종의 동의를 묻는다
+```
+
+- 서버와 같은 환경 변수를 주고 시연 서버 안에서 실행한다. 값은 터미널에 직접 입력한다. 터미널이 아니면 같은 순서의 8줄과 이어지는 동의 4줄을 표준입력으로 읽는다. 값을 명령 인수·환경 변수·파일에 적지 않는다.
+- 이메일은 가입과 같은 형식 검사를 통과해야 한다. 비밀번호는 16자 이상, UTF-8 72바이트 이하이고 앞뒤에 공백이 없어야 한다.
+- 약관 동의: 시드가 필수 약관을 ID와 버전과 함께 하나씩 묻는다. 본문은 시연 서버의 가입 화면에서 먼저 본다. 약관마다 `동의`를 입력해야 하며, 하나라도 다른 값이거나 입력이 끝나면 아무것도 만들지 않는다. `동의`를 파일에 적어 흘려 넣지 않는다.
+- `-Dstdin.encoding` 등 세 인코딩 옵션을 빼지 않는다. 터미널에서 읽을 때 `stdin.encoding`이 UTF-8이 아니면 시드는 아무것도 읽지 않고 거절한다. 로캘이 UTF-8이 아닌 서버에서 `stdout.encoding`이 없으면 앱이 시작하지 않고(코드 `1`), `stderr.encoding`이 없으면 표준오류의 한글 안내가 `?`로 보인다.
+- 터미널에서는 프롬프트가 뜬 뒤에 한 줄씩 입력한다. 여러 줄을 한 번에 붙여 넣거나 프롬프트보다 먼저 치지 않는다. 가림이 켜지기 전에 도착한 비밀번호는 화면에 보인다.
+- 터미널에서 직접 입력할 때는 출력을 파이프나 파일로 돌리지 않는다. 돌리면 비밀번호를 가릴 수 없어 시드가 아무것도 읽지 않고 거절한다. 성공하면 화면의 `키=값` 6줄을 옮겨 적는다.
+- `ssh`는 `-t`, `docker exec`는 `-it`로 실행한다. 터미널 없이 직접 치면 비밀번호가 화면에 보인다.
+- `docker compose run`은 호스트 쪽 표준출력이 터미널이 아니면 컨테이너의 터미널도 끈다(`-T`의 기본값이 호스트의 표준출력으로 정해진다). 그래서 명령 바깥에 `| cat`이나 `> 파일`을 붙이지 않는다. 붙이면 시드가 터미널이 아닌 입력으로 읽어 비밀번호가 화면에 보인 채 입력을 기다리고, 파이프라인의 종료 코드는 `cat`의 것이다. 출력을 돌린 실행이 거절되는지는 컨테이너 안에서 JVM의 표준출력만 돌려 본다([배포 요구사항](../docs/runbook/demo_deployment.md#12-10-점검-출력을-돌린-실행의-거절)).
+- 모두 만들거나 하나도 만들지 않는다. 성공하면 `artistAId=`, `artistAReserveId=`, `artistBId=`, `eventPartnerId=`, `privateEventId=`, `publicEventId=` 6줄을 표준출력에 찍는다.
+- 종료 코드: `0` 모두 만듦, `2` 입력 8줄을 받지 못함·이메일이나 비밀번호 규칙 오류·터미널에서 출력을 돌림·터미널 입력 인코딩이 UTF-8이 아님·입력에 UTF-8로 읽을 수 없는 바이트(대체 문자 U+FFFD)가 있음·필수 약관 동의를 모두 받지 못함, `3` 이미 쓴 이메일·EVENT_PARTNER 계정의 역할이나 상태나 비밀번호 불일치·저장 거절, `4` HTTP 포트가 열림, `5` 예약 작업이 등록됨. `2`와 `3`은 남는 것이 없다.
+- 실행하기 전에 두 가지를 확인한다. 네 주소(A, A', B, EVENT_PARTNER)가 시연용 쓰기 허용 목록에 있는지 아래 "실행 전 허용 목록 대조"로 보고, A·A'·B 주소에 계정이 없는지 "계정 확인"의 1번으로 본다.
+- 이어서 A'와 B에 Mock 본인확인 시드를, B에 곡 시드를 실행한다. 모두 같은 인코딩 옵션을 붙인다(ADR §8).
+
+#### 실행 전 허용 목록 대조
+
+시드는 허용 목록을 읽지 않는다. 형식이 맞는 주소면 목록에 없어도 계정과 행사를 만들고 종료 코드 `0`으로 끝난다. 그 계정은 시연 서버의 쓰기 차단 필터(NSU-158)에 막혀 시연에서 쓰기를 하지 못한다. 시드가 이 설정을 읽지 않으므로, 실행하는 사람이 입력하기 전에 대조한다([배포 요구사항](../docs/runbook/demo_deployment.md) A1, [ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md) §8 1번).
+
+- 목록은 시연 서버의 쓰기 허용 목록 설정 `DEMO_WRITE_ALLOWED_EMAILS`(쉼표 구분)다. 값은 터미널에서 열어 보고 문서·채팅·명령 기록에 옮겨 적지 않는다.
+- 이번 회차에 쓸 주소를 목록에서 고른다. A와 A'는 같은 목록(`+demo-artist-NN`)에서 쓰지 않은 것을 하나씩, B는 B용 목록(`+demo-artist-b-NN`)에서 하나, EVENT_PARTNER는 A1의 시드 계정 주소를 쓴다.
+- 시드에 입력할 네 주소가 목록의 주소와 한 글자도 다르지 않은지 입력하기 전에 맞춰 본다. `+` 뒤 글자까지 본다. 필터는 앞뒤 공백과 대소문자만 무시한다.
+- 하나라도 목록에 없으면 그 주소로 실행하지 않는다. 이미 실행했다면 그 회차를 쓰지 않고 새 주소로 새 회차를 만든다(회차는 최대 5번이다).
+- 실행한 뒤에는 아래 "계정 확인" 1번의 `email` 열(A, A', B)이 대조한 주소와 같은지도 본다. 입력할 때의 오타를 여기서 알아챈다. EVENT_PARTNER 주소는 이 SQL에 나오지 않아 입력할 때의 대조로만 확인한다.
+
+#### 계정 확인과 결과를 받지 못했을 때
+
+회차 시드를 실행하기 전과, 연결이 끊겨 시드의 결과를 못 봤을 때 시연 서버의 DB를 읽어 확인한다([ADR demo_environment/03](../docs/adr/demo_environment/03_demo_seed.md) §8). 로그인 성공이나 상태 API로는 판정하지 않는다.
+
+- psql은 `-n`으로 연다. 입력한 주소가 psql의 명령 기록에 남지 않는다.
+- 이메일은 소문자로 적는다. 작은따옴표나 역슬래시가 있으면 붙이지 않는다([배포 요구사항](../docs/runbook/demo_deployment.md) §3.6 "입력값 확인").
+- 아래 SQL은 조회만 한다.
+
+1. 회차 시드
+
+   ```sql
+   \set ON_ERROR_STOP on
+   \set a_email 'A의 이메일'
+   \set reserve_email '예비 A의 이메일'
+   \set b_email 'B의 이메일'
+
+   -- 계정
+   SELECT email, id AS user_id FROM users
+   WHERE email IN (:'a_email', :'reserve_email', :'b_email');
+
+   -- A의 계정 행과 같은 트랜잭션에서 만든 행사
+   SELECT e.visibility, e.id AS event_id, e.event_partner_id
+   FROM users a JOIN events e ON e.xmin = a.xmin
+   WHERE a.email = :'a_email';
+   ```
+
+   - 실행하기 전: 계정이 0행이어야 한다. 아니면 이미 쓴 주소다. 그 주소로는 실행하지 않는다.
+   - 실행한 뒤: 계정 3행, 행사는 `PRIVATE` 1행과 `PUBLIC` 1행이면 저장됐다. `user_id`, `event_partner_id`, `event_id`가 출력 6줄의 값이다.
+   - 계정이 0행이면 저장되지 않았다. 같은 입력으로 다시 실행한다.
+   - 그 밖의 모양이면 이어 가지 않고 새 주소로 새 회차를 만든다.
+
+2. 본인확인 시드(A' 또는 B)
+
+   ```sql
+   \set artist_email 'A 예비 또는 B의 이메일'
+
+   SELECT u.id AS user_id, v.source, v.verified_at
+   FROM users u LEFT JOIN identity_verifications v ON v.user_id = u.id
+   WHERE u.email = :'artist_email';
+   ```
+
+   - `source`가 `MOCK`이면 저장됐다.
+   - `source`가 비어 있으면 저장되지 않았다. 다시 실행한다.
+   - `SANDBOX`면 그 계정에는 Mock 기록을 만들 수 없다. 그 회차를 쓰지 않고 새 회차를 만든다.
+
+3. 곡 시드
+
+   ```sql
+   \set b_email 'B의 이메일'
+
+   SELECT m.id, m.title, m.created_at
+   FROM users u JOIN music m ON m.artist_id = u.id
+   WHERE u.email = :'b_email' AND m.rights_basis = 'DEMO_SEED' AND m.deleted_at IS NULL
+   ORDER BY m.created_at;
+   ```
+
+   - 이번에 넣은 제목의 행이 있으면 저장됐다. 그 `id`가 `musicId`다.
+   - 없으면 다시 실행한다.
+
+앞 실행이 아직 돌고 있으면 없던 행이 뒤에 생길 수 있다. 다시 실행한 시드가 `0`이 아닌 코드로 끝나면 같은 SQL을 다시 읽는다. 같은 것은 두 번 만들어지지 않는다.
+
+## 추천 AI 검색 설정 (NSU-63)
+
+행사 추천 생성(`POST /api/v1/events/{eventId}/recommendations`)이 부르는 AI 서버 주소다. 기본값이 없어서, 추천 API를 쓰지 않는 로컬 실행에서도 값을 넣어야 앱이 뜬다.
+
+| 환경 변수 | 뜻과 허용 값 |
+|---|---|
+| `RECOMMENDATION_AI_BASE_URL` | AI 서버 주소. scheme, host, port만 쓴다(예: `http://localhost:8000`). 경로·쿼리·fragment·사용자 정보를 넣거나 포트가 1~65535 밖이면 앱이 뜨지 않는다. 실패 출력에는 속성 이름만 있고 주소 값은 없다 |
+| `RECOMMENDATION_AI_SERVICE_TOKEN` | 선택. AI 요청의 `Authorization: Bearer` 서비스 토큰이다. 비우면 머리글 없이 보낸다. 값은 b64token 문자로 끝의 `=`를 뺀 96자 이상, 전체 512자 이하다(`openssl rand -hex 48`). 값이 있으면 AI 주소(음원 등록을 꺼 두면 등록 주소는 보지 않는다)가 `https`이거나 `http://127.0.0.1`·`http://localhost`여야 하고 `LOG_LOCAL_MODE=true`와 함께 쓸 수 없다([ADR](../docs/adr/ai_server_auth/00_spring_ai_service_token.md)) |
+
+- 넣는 방법: `.env`는 Docker Compose만 읽는다(위 "로컬 환경변수 설정"). 앱에는 실행 환경 변수로 넘긴다.
+  - 셸: `set -a; source .env; set +a; ./gradlew bootRun` 또는 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000 ./gradlew bootRun`
+  - IntelliJ: Run Configuration의 Environment variables에 `RECOMMENDATION_AI_BASE_URL=http://localhost:8000`을 더한다.
+  - 시드 jar: 서버와 같은 애플리케이션 설정으로 뜨므로 이 값도 함께 넘긴다. 없으면 시드도 뜨지 않는다.
+- AI 검색을 쓰지 않는 로컬 실행: `http://localhost:8000`(AI 서버 로컬 기본 포트)을 넣는다. AI 서버가 떠 있지 않아도 앱은 정상으로 뜬다. 추천 생성이 AI를 불러야 하는 경우에만 `503 RECOMMENDATION_UNAVAILABLE`이다. 추천 대상 곡이 없으면 AI를 부르지 않고 `201 []`이다.
+- AI 서버를 함께 띄우는 방법은 AI 저장소(NSU_CAPSTONE_AI) README를 따른다.
 
 ## 운영 환경 데이터베이스 설정
 
@@ -216,7 +386,7 @@ IntelliJ Run Configuration의 환경변수에도 다음 이름으로 설정할 �
 
 | 환경변수 | 기본값 | 용도 |
 |---|---|---|
-| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략 |
+| `VERIFICATION_SLACK_WEBHOOK_URL` | 비어 있음 | `#dev` Incoming Webhook. 없으면 시작 시 WARN, 외부 알림만 생략. YouTube ID 확인 작업 경고에도 쓴다 |
 | `VERIFICATION_CONNECT_TIMEOUT` | `3s` | 인증 발송 제공자 연결 timeout |
 | `VERIFICATION_READ_TIMEOUT` | `10s` | 제공자 읽기 timeout |
 | `VERIFICATION_PENDING_RECOVERY` | `15s` | 미발송 예약은 발급부터 복구, 결과 미기록 코드는 발송 시작 기록부터 확인 가능. 재발송 제한 해제 시간이 아님 |
@@ -235,7 +405,7 @@ SMS·이메일 전체 한도 80%에서 WARN·Slack 알림을 보낸다. 제공�
 
 `python3 scripts/reset_signup_limits.py`는 Python 표준 라이브러리와 Redis 컨테이너의 `redis-cli`를 사용한다. 기본 대상은 이 저장소 Compose의 `redis`이고 `--container <ID/이름>`으로 특정 Redis 컨테이너를 지정할 수 있다. 새 패키지나 호스트 `redis-cli` 설치는 필요 없다.
 
-카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
+`identity-verification`을 뺀 종류의 카운터 키는 `signup:limit:v2:{종류}:{창 시작 epoch초}:{digest}`다. 외부 배포 전 로컬 테스트 단계에서만 v2로 전환했으며 기존 형식의 로컬 키는 TTL로 만료된다. 이전 형식의 카운터가 새 한도로 이어지는 이관은 수행하지 않는다. 세션·challenge·쿨다운 키는 이 전환으로 지우지 않는다.
 
 기본은 조회다. 예를 들어 서버 전체 SMS 하루 창을 확인하려면 다음을 실행한다.
 
@@ -249,7 +419,13 @@ python3 scripts/reset_signup_limits.py --kind total-phone --window-start 2026-11
 python3 scripts/reset_signup_limits.py --kind destination --window-start 2026-11-10T00:00:00+09:00 --channel email --recipient
 ```
 
-한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
+한도 종류는 `destination`, `attempt`, `ip`, `ip-email`, `total-phone`, `total-email`, `session`, `oauth`, `login`, `login-failure`, `identity-verification`이다. `attempt`·`login-failure`는 `--recipient --ip`를 함께 지정하거나 모두 생략한다. `login-failure`는 이메일이다. `identity-verification`(실명 본인확인의 시작·완료 합계)은 아래 문단을 따른다. `--account`·`--all-accounts`를 다른 종류(`total-phone`·`total-email` 포함)에 붙이면 스크립트가 거절한다. 받는 곳·확인 시도·SMS 전체의 하루 창은 Asia/Seoul 자정, 이메일 전체 하루 창은 09:00, 시간 창은 정각을 지정한다. 시간대가 없는 입력은 거절한다. 수신처/IP 옵션을 생략하면 그 종류·창의 전체 대상이다.
+
+`identity-verification`은 계정별 요청 한도라서 키가 `user-request-limit:IDENTITY_VERIFICATION:{계정 UUID}`이고 시간 창이 없다. `--window-start`를 붙이면 거절한다. 한 계정은 `--account <하이픈 있는 계정 UUID>`, 모든 계정은 `--all-accounts`로 지정하며 둘 중 하나가 필요하다. 옵션이 틀려 거절할 때는 Redis에 닿지 않고 아무 키도 지우지 않는다. 아래 명령은 조회이고, 지우려면 "실제 초기화 절차"대로 `--apply --quiesced`를 붙인다.
+
+```bash
+python3 scripts/reset_signup_limits.py --kind identity-verification --account <계정 UUID>
+```
 
 실제 초기화 절차:
 
@@ -435,6 +611,19 @@ backend/
 `ClientIpTrustIntegrationTest`는 위 설정 파일을 실제 nginx 컨테이너에 넣어 위조 헤더 차단을 확인하고, 별도의 프록시→backend 요청으로 서로 다른 IP의 실패 한도 분리를 확인한다. 실제 배포 네트워크의 접근 차단과 OAuth 제공자 로그인 검증을 대신하지 않는다.
 
 근거: [Spring 전달 헤더의 신뢰 경계](https://docs.spring.io/spring-framework/reference/7.1/web/webmvc/filters.html), [nginx proxy_set_header](https://nginx.org/en/docs/http/ngx_http_proxy_module.html). 확인: 2026-11-18.
+
+### 요청 본문 크기 상한 (NSU-174)
+
+앱은 모든 요청의 본문을 64KiB로 제한하고, 넘으면 `413 REQUEST_BODY_TOO_LARGE`를 돌려준다([ADR request_body_limit/00](../docs/adr/request_body_limit/00_request_body_size_limit.md), [API 공통 규칙 §12](../docs/api/00_conventions.md)). nginx에는 아래 값을 권장한다. 실제 프록시 설정과 배포 확인은 NSU-129에서 한다.
+
+- `/api/` 프록시 location에 `client_max_body_size 1m;`을 적는다. nginx 기본값과 같지만 location에 직접 적어, `http`·`server` 블록의 다른 값(`0`은 상한 없음)이 이 경로에 내려오지 않게 한다.
+- 앱 상한(64KiB)보다 크게 두는 이유: 64KiB~1MiB 본문은 앱이 `{code, message}`와 `X-Request-Id`가 있는 `413`으로 답한다. nginx가 거절한 `413`은 nginx 기본 HTML 본문이고 `X-Request-Id`가 없다.
+- `proxy_request_buffering`은 기본값(`on`)을 둔다. nginx가 본문을 다 받은 뒤 backend에 넘기므로, 느리게 보내는 클라이언트가 backend 스레드를 붙잡지 않는다.
+- 본문 수신 시간: `/api/` location에 `client_body_timeout 10s;`를 권장한다. nginx 기본값은 `60s`이고, 이 값은 전체 전송 시간이 아니라 두 번의 읽기 사이 간격에 걸린다. 앱은 본문 수신 시간 상한을 따로 두지 않는다(ADR Decision 9). 64KiB~1MiB 본문은 읽기 사이 10초 넘게 멈출 일이 드물어 정상 요청에 영향이 거의 없다.
+- 곡 업로드 두 경로(`POST /api/v1/me/music`, `PUT /api/v1/me/music/{musicId}/copyright-registration`)만 별도 location에서 `client_max_body_size 37m;`으로 올린다. 앱의 multipart 요청 상한(36MiB)보다 크게 두어, 36MiB를 넘는 본문도 nginx의 HTML `413`이 아니라 앱의 `413`으로 답하게 한다. 같은 두 location에 `proxy_read_timeout 150s;`도 둔다. 곡 쓰기는 S3 재시도로 트랜잭션 수명(2분)까지 걸릴 수 있어 nginx 기본 60초면 중간에 `504`로 끊긴다. 앱의 최악 응답 시간은 자리·허가 대기(각 3초) + 트랜잭션 수명(2분) + 롤백 정리 삭제 호출 1번(15초) = 141초이고, 이 합이 150초 이상이 되는 설정이면 앱이 시작하지 않는다. 이 값을 바꾸면 앱 상수도 함께 고친다(테스트가 두 값이 같은지 확인한다). 그 밖의 `/api/`는 `1m` 그대로다([ADR music_upload/04](../docs/adr/music_upload/04_music_upload_write_path.md) §7.1).
+- 배포 전제: 외부에서 닿는 환경은 모두 위 "단일 공개 nginx → 비공개 Spring" 구성이다([authentication/01](../docs/adr/authentication/01_oauth_browser_binding.md) Decision 5). Spring을 프록시 없이 바로 여는 구성에서는 위 시간 상한과 버퍼링이 없으므로 이 전제 밖이다.
+
+근거: [nginx client_max_body_size](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size), [nginx client_body_timeout](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_body_timeout), [nginx proxy_request_buffering](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering). 확인: 2026-11-28.
 
 ### NSU-123 배포와 롤백 순서
 

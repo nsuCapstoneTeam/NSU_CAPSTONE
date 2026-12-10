@@ -5,5 +5,7 @@ package com.nsu.capstone.music.domain;
  */
 public enum RightsBasis {
     DECLARED,
-    VERIFIED
+    VERIFIED,
+    /** 시연 서버에서 팀이 시드로 만든 곡. 아무도 신고·동의하지 않았다. */
+    DEMO_SEED
 }

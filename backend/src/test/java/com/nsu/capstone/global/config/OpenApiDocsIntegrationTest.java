@@ -9,11 +9,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.TestcontainersConfiguration;
+import com.nsu.capstone.artist.schedule.ArtistScheduleStatus;
+import com.nsu.capstone.board.application.BoardCategory;
+import com.nsu.capstone.board.presentation.dto.BoardPostRequest;
 import com.nsu.capstone.event.application.EventPeriod;
-import com.nsu.capstone.event.domain.ArtistType;
+import com.nsu.capstone.event.domain.EventContent;
 import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
-import com.nsu.capstone.event.domain.Visibility;
+import com.nsu.capstone.event.domain.Mood;
+import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.Vocal;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -99,14 +105,18 @@ class OpenApiDocsIntegrationTest {
         return types;
     }
 
-    /** 스키마의 enum 값. $ref면 components에서 찾아 읽는다. */
+    /** 스키마의 enum 코드값. $ref면 components에서 찾아 읽는다. null 허용은 {@link #allowsNull}이 따로 본다. */
     private List<String> enumValues(JsonNode docs, JsonNode schema) {
         String ref = schema.path("$ref").asString("");
         JsonNode resolved = ref.isEmpty()
                 ? schema
                 : docs.path("components").path("schemas").path(ref.substring(ref.lastIndexOf('/') + 1));
         List<String> values = new ArrayList<>();
-        resolved.path("enum").forEach(value -> values.add(value.asString()));
+        resolved.path("enum").forEach(value -> {
+            if (!value.isNull()) {
+                values.add(value.asString());
+            }
+        });
         return values;
     }
 
@@ -163,6 +173,17 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
+    @DisplayName("문서 첫 화면 설명에 요청 본문 상한 413과 프록시 413의 구분을 적는다")
+    void describesRequestBodyLimitOnFirstPage() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(jsonPath("$.info.description")
+                        .value(allOf(
+                                containsString("64KiB"),
+                                containsString("413 REQUEST_BODY_TOO_LARGE"),
+                                containsString("앞단 프록시가 먼저 거절한 `413`"))));
+    }
+
+    @Test
     @DisplayName("문서 첫 화면 설명에 모든 응답의 X-Request-Id 헤더를 적는다")
     void describesRequestIdHeaderOnFirstPage() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
@@ -199,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(21);
+        assertThat(otherApis).hasSize(45);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -238,17 +259,40 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/regions")) {
             return "지역";
         }
+        if (path.startsWith("/api/v1/me/music")) {
+            return "곡";
+        }
+        if (path.startsWith("/api/v1/me/ai-recommendation")) {
+            return "AI 추천 설정";
+        }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
         }
         if (path.startsWith("/api/v1/me/artist-profile") || path.equals("/api/v1/artists/{artistId}/profile")) {
             return "아티스트 프로필";
         }
+        if (path.startsWith("/api/v1/me/artist-schedules")) {
+            return "공연 가능 일정";
+        }
         if (path.contains("external-accounts")) {
             return "외부 계정";
         }
+        if (path.startsWith("/api/v1/me/identity-verification")) {
+            return "실명 본인확인";
+        }
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
+        }
+        if (path.endsWith("/recommendations")
+                || path.contains("/recommendations/")
+                || path.equals("/api/v1/instant-recommendations")) {
+            return "추천";
+        }
+        if (path.startsWith("/api/v1/board-posts")) {
+            return "게시판";
+        }
+        if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
+            return "댓글";
         }
         return "행사";
     }
@@ -269,12 +313,36 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 200 | ExternalAccountResponse
         delete | /api/v1/me/external-accounts/{externalAccountId} | 204 | ''
         get    | /api/v1/artists/{artistId}/external-accounts | 200 | ExternalAccountListResponse
+        get    | /api/v1/me/identity-verification       | 200 | IdentityStatusResponse
+        post   | /api/v1/me/identity-verification/attempts | 201 | StartedAttemptResponse
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion | 200 | IdentityStatusResponse
         get    | /api/v1/me/artist-profile              | 200 | ArtistProfileResponse
         put    | /api/v1/me/artist-profile              | 200 | ArtistProfileResponse
         delete | /api/v1/me/artist-profile              | 204 | ''
         get    | /api/v1/artists/{artistId}/profile     | 200 | ArtistProfileResponse
+        get    | /api/v1/me/artist-schedules            | 200 | ArtistScheduleListResponse
+        post   | /api/v1/me/artist-schedules            | 201 | ArtistScheduleListResponse
+        put    | /api/v1/me/artist-schedules/{artistScheduleId} | 200 | ArtistScheduleResponse
+        delete | /api/v1/me/artist-schedules/{artistScheduleId} | 204 | ''
+        post   | /api/v1/events/{eventId}/comments      | 201 | CommentResponse
+        get    | /api/v1/events/{eventId}/comments      | 200 | CommentSliceResponse
+        get    | /api/v1/comments/{commentId}/replies   | 200 | CommentSliceResponse
+        post   | /api/v1/comments/{commentId}/replies   | 201 | CommentResponse
+        put    | /api/v1/comments/{commentId}           | 200 | CommentResponse
+        delete | /api/v1/comments/{commentId}           | 204 | ''
+        post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
+        post   | /api/v1/instant-recommendations | 200 | InstantRecommendationResponse
+        get    | /api/v1/me/music | 200 | MusicListView
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 200 | AudioUrlResponse
+        post   | /api/v1/me/music | 201 | MusicView
+        put    | /api/v1/me/music/{musicId}/copyright-registration | 200 | MusicView
+        get    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
+        put    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
+        delete | /api/v1/me/ai-recommendation           | 204 | ''
+        post   | /api/v1/board-posts                    | 201 | BoardPostResponse
+        delete | /api/v1/board-posts/{postId}           | 204 | ''
         """)
-    @DisplayName("행사·지역·외부 계정·아티스트 프로필 API의 성공 상태와 응답 스키마를 적는다")
+    @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
         JsonNode responses = operation(method, path).path("responses");
 
@@ -282,6 +350,38 @@ class OpenApiDocsIntegrationTest {
                 .as("응답 상태 목록 %s", responses.propertyNames())
                 .isTrue();
         assertThat(schemaName(responses.path(status))).isEqualTo(schema);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post | /api/v1/me/music | file:binary,title:string,isCover:boolean,isOwnComposition:boolean,hasThirdPartyRights:boolean,isCollectivelyManaged:boolean,isRightsWarranted:boolean,rightsWarrantyVersion:string,licenseFiles:binary[] | file,title,isCover,isOwnComposition,hasThirdPartyRights,isCollectivelyManaged,isRightsWarranted,rightsWarrantyVersion
+        put  | /api/v1/me/music/{musicId}/copyright-registration | registrationNumber:string,certificate:binary | registrationNumber,certificate
+        """)
+    @DisplayName("곡 API의 multipart 파트 이름·타입·필수 여부를 계약(04 §2.1·§3.1)대로 적는다")
+    void documentsMusicMultipartParts(String method, String path, String parts, String required) throws Exception {
+        JsonNode body = operation(method, path).path("requestBody");
+        JsonNode media = body.path("content").path("multipart/form-data");
+        assertThat(media.isMissingNode()).as("requestBody %s", body).isFalse();
+        assertThat(body.path("required").asBoolean(false)).isTrue();
+        String ref = media.path("schema").path("$ref").asString("");
+        JsonNode form = ref.isEmpty() ? media.path("schema") : schema(ref.substring(ref.lastIndexOf('/') + 1));
+
+        Set<String> actualParts = new TreeSet<>();
+        for (Map.Entry<String, JsonNode> property : form.path("properties").properties()) {
+            actualParts.add(property.getKey() + ":" + partType(property.getValue()));
+        }
+        Set<String> actualRequired = new TreeSet<>();
+        form.path("required").forEach(name -> actualRequired.add(name.asString()));
+
+        assertThat(actualParts).containsExactlyInAnyOrder(parts.split(","));
+        assertThat(actualRequired).containsExactlyInAnyOrder(required.split(","));
+    }
+
+    private static String partType(JsonNode schema) {
+        if (type(schema).equals("array")) {
+            return partType(schema.path("items")) + "[]";
+        }
+        return schema.path("format").asString("").equals("binary") ? "binary" : type(schema);
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -299,10 +399,34 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works
         delete | /api/v1/me/external-accounts/{externalAccountId}
         get    | /api/v1/artists/{artistId}/external-accounts
+        get    | /api/v1/me/identity-verification
+        post   | /api/v1/me/identity-verification/attempts
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion
         get    | /api/v1/me/artist-profile
         put    | /api/v1/me/artist-profile
         delete | /api/v1/me/artist-profile
         get    | /api/v1/artists/{artistId}/profile
+        get    | /api/v1/me/artist-schedules
+        post   | /api/v1/me/artist-schedules
+        put    | /api/v1/me/artist-schedules/{artistScheduleId}
+        delete | /api/v1/me/artist-schedules/{artistScheduleId}
+        post   | /api/v1/events/{eventId}/comments
+        get    | /api/v1/events/{eventId}/comments
+        get    | /api/v1/comments/{commentId}/replies
+        post   | /api/v1/comments/{commentId}/replies
+        put    | /api/v1/comments/{commentId}
+        delete | /api/v1/comments/{commentId}
+        post   | /api/v1/events/{eventId}/recommendations
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
+        post   | /api/v1/instant-recommendations
+        get    | /api/v1/me/music
+        post   | /api/v1/me/music
+        put    | /api/v1/me/music/{musicId}/copyright-registration
+        get    | /api/v1/me/ai-recommendation
+        put    | /api/v1/me/ai-recommendation
+        delete | /api/v1/me/ai-recommendation
+        post   | /api/v1/board-posts
+        delete | /api/v1/board-posts/{postId}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -312,14 +436,18 @@ class OpenApiDocsIntegrationTest {
         assertThat(schemaName(unauthorized)).isEqualTo("ErrorResponse");
     }
 
+    /** {@code ErrorResponse}에 필드를 더한 본문을 쓰는 응답. 키는 "method path status"다. */
+    private static final Map<String, String> OWN_ERROR_BODIES =
+            Map.of("post /api/v1/board-posts 422", "BoardPostKeyReusedResponse");
+
     /** 기대 오류는 "상태=설명에 들어갈 낱말,…;상태=…" 형식이다. 03 행사 API §9의 표와 검사 순서를 옮겼다. */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', textBlock = """
-        post   | /api/v1/events                        | 400=VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;503=EVENT_REGISTRATION_UNAVAILABLE
+        post   | /api/v1/events                        | 400=VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=EVENT_REGISTRATION_UNAVAILABLE
         get    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;404=EVENT_NOT_FOUND
-        put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED
-        put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED
-        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND
+        put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED;429=TOO_MANY_REQUESTS
+        put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED;429=TOO_MANY_REQUESTS
+        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS
         get    | /api/v1/me/events                     | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         get    | /api/v1/regions                       | ''
         post   | /api/v1/me/external-accounts/authorizations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;409=EXTERNAL_ACCOUNT_CONNECTION_CHANGED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE
@@ -328,10 +456,37 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/external-accounts/{externalAccountId}/works | 400=INVALID_EXTERNAL_ACCOUNT_ID,VALIDATION_ERROR,EXTERNAL_ACCOUNT_WORK_NOT_CANDIDATE,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;409=EXTERNAL_ACCOUNT_WORKS_NOT_SUPPORTED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_UNAVAILABLE,EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         delete | /api/v1/me/external-accounts/{externalAccountId} | 400=INVALID_EXTERNAL_ACCOUNT_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EXTERNAL_ACCOUNT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=RATE_LIMIT_UNAVAILABLE,EXTERNAL_ACCOUNT_BUSY
         get    | /api/v1/artists/{artistId}/external-accounts | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED;404=ARTIST_NOT_FOUND
-        put    | /api/v1/me/artist-profile             | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;503=ARTIST_PROFILE_BUSY
-        delete | /api/v1/me/artist-profile             | 403=ACCESS_DENIED;503=ARTIST_PROFILE_BUSY
+        get    | /api/v1/me/identity-verification      | 403=ACCESS_DENIED
+        post   | /api/v1/me/identity-verification/attempts | 403=ACCESS_DENIED;409=IDENTITY_ALREADY_VERIFIED;429=TOO_MANY_REQUESTS;503=RATE_LIMIT_UNAVAILABLE
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion | 400=INVALID_IDENTITY_VERIFICATION_ID;403=ACCESS_DENIED;404=IDENTITY_VERIFICATION_ATTEMPT_NOT_FOUND;409=IDENTITY_VERIFICATION_ATTEMPT_EXPIRED,IDENTITY_VERIFICATION_NOT_COMPLETED;422=IDENTITY_VERIFICATION_FAILED,IDENTITY_VERIFICATION_REJECTED;429=TOO_MANY_REQUESTS;503=IDENTITY_VERIFICATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE
+        put    | /api/v1/me/artist-profile             | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_PROFILE_BUSY
+        delete | /api/v1/me/artist-profile             | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_PROFILE_BUSY
+        put    | /api/v1/me/event-partner-profile      | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS
+        delete | /api/v1/me/event-partner-profile      | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS
+        get    | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR;403=ACCESS_DENIED
+        post   | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
+        put    | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;404=ARTIST_SCHEDULE_NOT_FOUND;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
+        delete | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
+        post   | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        get    | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR;404=EVENT_NOT_FOUND
+        get    | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR;404=COMMENT_NOT_FOUND
+        post   | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;409=COMMENT_NOT_REPLYABLE;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        put    | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        delete | /api/v1/comments/{commentId}          | 400=INVALID_COMMENT_ID;403=ACCESS_DENIED;404=COMMENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
+        post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,RECOMMENDATION_IN_PROGRESS;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 400=INVALID_EVENT_ID,INVALID_RECOMMENDATION_ID,INVALID_MUSIC_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND,RECOMMENDATION_NOT_FOUND,MUSIC_NOT_FOUND;409=RECOMMENDATION_OUTDATED;429=TOO_MANY_REQUESTS;503=PLAYBACK_UNAVAILABLE
+        post   | /api/v1/instant-recommendations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;415=ProblemDetail;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        get    | /api/v1/me/music | 403=ACCESS_DENIED
+        post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED,MUSIC_AUDIO_REJECTED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
+        put    | /api/v1/me/music/{musicId}/copyright-registration | 400=INVALID_MUSIC_ID,VALIDATION_ERROR,UNSUPPORTED_CERTIFICATE_FORMAT,COPYRIGHT_REGISTRATION_MISMATCH;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,IDENTITY_NAME_UNAVAILABLE;404=MUSIC_NOT_FOUND;409=MUSIC_RIGHTS_SUSPENDED,COPYRIGHT_REGISTRATION_ALREADY_USED;413=CERTIFICATE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=COPYRIGHT_REGISTRY_UNAVAILABLE,COPYRIGHT_REGISTRATION_BUSY
+        get    | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED
+        put    | /api/v1/me/ai-recommendation          | 400=VALIDATION_ERROR,REQUIRED_TERMS_NOT_AGREED,ProblemDetail;403=ACCESS_DENIED;409=AI_RECOMMENDATION_STATE_CHANGED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
+        delete | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
+        post   | /api/v1/board-posts                   | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
+        delete | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
         """)
-    @DisplayName("행사·지역·외부 계정·아티스트 프로필 쓰기 API의 오류 상태와 code를 계약(03 §9, 06 §10, 09 §4.1)대로 적는다")
+    @DisplayName(
+            "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4, 13 §4)대로 적는다")
     void documentsErrorResponsesFromContract(String method, String path, String errors) throws Exception {
         Map<String, List<String>> expected = new TreeMap<>();
         for (String entry : errors.split(";")) {
@@ -352,8 +507,47 @@ class OpenApiDocsIntegrationTest {
         expected.forEach((status, words) -> {
             JsonNode response = responses.path(status);
             assertThat(response.path("description").asString("")).as(status).contains(words);
-            assertThat(schemaName(response)).as(status).isEqualTo("ErrorResponse");
+            // 설명에 낱말이 ProblemDetail뿐인 상태는 code 있는 오류가 없다
+            String body = words.equals(List.of("ProblemDetail")) ? "ProblemDetail" : "ErrorResponse";
+            body = OWN_ERROR_BODIES.getOrDefault(method + " " + path + " " + status, body);
+            assertThat(schemaName(response)).as(status).isEqualTo(body);
         });
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post | /api/v1/me/music
+        put  | /api/v1/me/music/{musicId}/copyright-registration
+        """)
+    @DisplayName("곡 업로드·등록 정보 제출의 413은 본문이 두 가지임을 적는다(04 §4)")
+    void documentsBothBodiesOfMusicTooLarge(String method, String path) throws Exception {
+        JsonNode content = operation(method, path).path("responses").path("413").path("content");
+
+        assertThat(content.propertyNames()).containsExactlyInAnyOrder("application/json", "application/problem+json");
+        assertThat(content.path("application/json").path("schema").path("$ref").asString(""))
+                .endsWith("/ErrorResponse");
+        assertThat(content.path("application/problem+json")
+                        .path("schema")
+                        .path("$ref")
+                        .asString(""))
+                .endsWith("/ProblemDetail");
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post   | /api/v1/me/identity-verification/attempts
+        put    | /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion
+        """)
+    @DisplayName("실명 본인확인의 429 응답에 Retry-After 헤더(정수, 초)를 적는다")
+    void documentsRetryAfterHeaderOfTooManyRequests(String method, String path) throws Exception {
+        JsonNode header = operation(method, path)
+                .path("responses")
+                .path("429")
+                .path("headers")
+                .path("Retry-After");
+
+        assertThat(header.isMissingNode()).as("429 응답 헤더 %s", header).isFalse();
+        assertThat(type(header.path("schema"))).isEqualTo("integer");
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -393,6 +587,42 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(key.path("in").asString("")).isEqualTo("header");
         assertThat(key.path("required").asBoolean(false)).isTrue();
+    }
+
+    @Test
+    @DisplayName("게시글 작성의 Idempotency-Key 헤더, 본문 세 필드, category 허용 값을 적는다(14 §3·§5)")
+    void documentsBoardPostRequest() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode key = parameter(operation("post", "/api/v1/board-posts"), "Idempotency-Key");
+        JsonNode request = docs.path("components").path("schemas").path("BoardPostRequest");
+        Set<String> required = new TreeSet<>();
+        request.path("required").forEach(field -> required.add(field.asString()));
+
+        assertThat(key.path("required").asBoolean(false)).isTrue();
+        assertThat(required).containsExactlyInAnyOrder("category", "title", "body");
+        assertThat(enumValues(docs, request.path("properties").path("category")))
+                .isEqualTo(names(BoardCategory.class));
+        // 문서 출력은 값을 문자열로 나열해도 같다. 그래서 enum을 가리키는지는 어노테이션으로 본다(00 §10.1)
+        Schema category = BoardPostRequest.class.getDeclaredField("category").getAnnotation(Schema.class);
+        assertThat(category.allowableValues()).isEmpty();
+        assertThat(category.implementation()).isEqualTo(BoardCategory.class);
+    }
+
+    @Test
+    @DisplayName("게시글 422 본문에는 postId가 있다(14 §7.2)")
+    void documentsPostIdOfBoardPostKeyReused() throws Exception {
+        assertThat(schema("BoardPostKeyReusedResponse").path("properties").propertyNames())
+                .containsExactlyInAnyOrder("code", "message", "postId");
+    }
+
+    @Test
+    @DisplayName("게시글 작성자 스키마는 댓글의 Author와 섞이지 않고, name만 null일 수 있다(14 §4)")
+    void documentsBoardPostAuthorSeparately() throws Exception {
+        JsonNode properties = schema("BoardPostAuthor").path("properties");
+
+        assertThat(properties.propertyNames()).containsExactlyInAnyOrder("role", "name");
+        assertThat(types(properties.path("name"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(types(properties.path("role"))).isNotEmpty().doesNotContain("null");
     }
 
     @Test
@@ -438,10 +668,16 @@ class OpenApiDocsIntegrationTest {
         "ArtistProfileResponse, updatedAt, string",
         "ArtistProfileRequest, bio, string",
         "ArtistProfileRequest, feeMin, integer",
-        "ArtistProfileRequest, feeMax, integer"
+        "ArtistProfileRequest, feeMax, integer",
+        "EventPartnerProfileResponse, name, string",
+        "EventPartnerProfileResponse, organization, string",
+        "EventPartnerProfileResponse, bio, string",
+        "EventPartnerProfileResponse, updatedAt, string",
+        "EventPartnerProfileRequest, organization, string",
+        "EventPartnerProfileRequest, bio, string"
     })
-    @DisplayName("null일 수 있는 아티스트 프로필 필드는 스키마 type에 null을 함께 적는다(09 §2, §3)")
-    void documentsNullableArtistProfileFields(String schemaName, String field, String type) throws Exception {
+    @DisplayName("null일 수 있는 아티스트·EVENT_PARTNER 프로필 필드는 스키마 type에 null을 함께 적는다(09 §2·§3, 05 §2·§3)")
+    void documentsNullableProfileFields(String schemaName, String field, String type) throws Exception {
         JsonNode property = schema(schemaName).path("properties").path(field);
 
         assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
@@ -455,13 +691,72 @@ class OpenApiDocsIntegrationTest {
         "ArtistProfileRequest, name",
         "ArtistProfileRequest, artistTypes",
         "ArtistProfileRequest, genres",
-        "ArtistProfileRequest, regionCodes"
+        "ArtistProfileRequest, regionCodes",
+        "EventPartnerProfileResponse, eventTypes",
+        "EventPartnerProfileResponse, regionCodes",
+        "EventPartnerProfileRequest, name",
+        "EventPartnerProfileRequest, eventTypes",
+        "EventPartnerProfileRequest, regionCodes"
     })
-    @DisplayName("null이 될 수 없는 아티스트 프로필 필드의 스키마 type에는 null을 적지 않는다")
-    void doesNotDocumentNullForNonNullableArtistProfileFields(String schemaName, String field) throws Exception {
+    @DisplayName("null이 될 수 없는 아티스트·EVENT_PARTNER 프로필 필드의 스키마 type에는 null을 적지 않는다")
+    void doesNotDocumentNullForNonNullableProfileFields(String schemaName, String field) throws Exception {
         JsonNode property = schema(schemaName).path("properties").path(field);
 
-        assertThat(types(property)).as(property.toString()).doesNotContain("null");
+        assertThat(types(property)).as(property.toString()).isNotEmpty().doesNotContain("null");
+    }
+
+    @Test
+    @DisplayName("공연 가능 일정 본문의 필수 필드를 계약(11 §2.2)대로 적는다")
+    void documentsArtistScheduleRequestFields() throws Exception {
+        Set<String> itemRequired = new TreeSet<>();
+        schema("ArtistScheduleRequest").path("required").forEach(field -> itemRequired.add(field.asString()));
+        Set<String> batchRequired = new TreeSet<>();
+        schema("ArtistScheduleBatchRequest").path("required").forEach(field -> batchRequired.add(field.asString()));
+
+        assertThat(itemRequired).containsExactlyInAnyOrder("startDate", "startTime", "endDate", "endTime", "status");
+        assertThat(batchRequired).containsExactly("items");
+    }
+
+    @ParameterizedTest(name = "{0}.title")
+    @CsvSource({"ArtistScheduleRequest", "ArtistScheduleResponse"})
+    @DisplayName("공연 가능 일정의 일정 이름은 스키마 type에 null을 함께 적는다(11 §3)")
+    void documentsNullableArtistScheduleTitle(String schemaName) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path("title");
+
+        assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder("string", "null");
+    }
+
+    @Test
+    @DisplayName("공연 가능 일정 요청의 상태는 BOOKED를 뺀 세 값만, 응답의 상태는 네 값을 적는다(11 §2.2)")
+    void documentsArtistScheduleStatusValues() throws Exception {
+        JsonNode docs = apiDocs();
+        List<String> requestable = names(ArtistScheduleStatus.class).stream()
+                .filter(name -> !name.equals("BOOKED"))
+                .toList();
+
+        assertThat(enumValues(
+                        docs, schema("ArtistScheduleRequest").path("properties").path("status")))
+                .isEqualTo(requestable);
+        assertThat(enumValues(
+                        docs,
+                        schema("ArtistScheduleResponse").path("properties").path("status")))
+                .isEqualTo(names(ArtistScheduleStatus.class));
+    }
+
+    @Test
+    @DisplayName("공연 가능 일정 조회의 from·to는 필수이고, 수정·삭제의 경로 변수 이름은 artistScheduleId다")
+    void documentsArtistScheduleParameters() throws Exception {
+        JsonNode list = operation("get", "/api/v1/me/artist-schedules");
+        for (String name : List.of("from", "to")) {
+            assertThat(parameter(list, name).path("required").asBoolean(false))
+                    .as(name)
+                    .isTrue();
+        }
+        for (String method : List.of("put", "delete")) {
+            JsonNode id =
+                    parameter(operation(method, "/api/v1/me/artist-schedules/{artistScheduleId}"), "artistScheduleId");
+            assertThat(id.path("in").asString("")).as(method).isEqualTo("path");
+        }
     }
 
     @ParameterizedTest
@@ -473,11 +768,14 @@ class OpenApiDocsIntegrationTest {
         assertThat(type(property)).as(property.toString()).isEqualTo("integer");
     }
 
+    /**
+     * EventContent의 enum 컴포넌트에서 뽑는다. 요청 본문 필드 이름은 컴포넌트 이름과 같다. 새 enum 필드의 @Schema를
+     * 빠뜨리면 이 목록에 자동으로 들어와 허용 값이 문서에 없다는 이유로 실패한다.
+     */
     static Stream<Arguments> codeFields() {
-        return Stream.of(
-                Arguments.of("eventType", EventType.class),
-                Arguments.of("artistType", ArtistType.class),
-                Arguments.of("visibility", Visibility.class));
+        return Arrays.stream(EventContent.class.getRecordComponents())
+                .filter(component -> component.getType().isEnum())
+                .map(component -> Arguments.of(component.getName(), component.getType()));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -492,6 +790,185 @@ class OpenApiDocsIntegrationTest {
                 .path(field);
 
         assertThat(enumValues(docs, property)).as(property.toString()).isEqualTo(names(type));
+    }
+
+    @Test
+    @DisplayName("즉시 추천 본문의 코드값 필드에 허용 값을 적는다(02 §8.2)")
+    void documentsAllowedValuesOfInstantRecommendationCodes() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode properties = docs.path("components")
+                .path("schemas")
+                .path("InstantRecommendationRequest")
+                .path("properties");
+
+        assertThat(enumValues(docs, properties.path("eventType"))).isEqualTo(names(EventType.class));
+        assertThat(enumValues(docs, properties.path("genres").path("items"))).isEqualTo(names(Genre.class));
+        assertThat(enumValues(docs, properties.path("mood"))).isEqualTo(names(Mood.class));
+        assertThat(enumValues(docs, properties.path("tempo"))).isEqualTo(names(Tempo.class));
+        assertThat(enumValues(docs, properties.path("vocal"))).isEqualTo(names(Vocal.class));
+    }
+
+    @Test
+    @DisplayName("즉시 추천의 415는 code 없는 ProblemDetail 본문임을 적는다(02 §8.4)")
+    void documentsInstantRecommendationUnsupportedMediaTypeAsProblemDetail() throws Exception {
+        JsonNode response = operation("post", "/api/v1/instant-recommendations")
+                .path("responses")
+                .path("415");
+
+        assertThat(response.path("description").asString("")).contains("code 없는 ProblemDetail");
+        assertThat(response.path("content").propertyNames()).containsExactly("application/problem+json");
+        assertThat(schemaName(response)).isEqualTo("ProblemDetail");
+    }
+
+    @Test
+    @DisplayName("즉시 추천 본문의 genres는 null을 허용하고 3개 이하의 중복 없는 배열이다(02 §8.2)")
+    void documentsOptionalGenresOfInstantRecommendation() throws Exception {
+        JsonNode genres =
+                schema("InstantRecommendationRequest").path("properties").path("genres");
+
+        assertThat(types(genres)).as(genres.toString()).containsExactlyInAnyOrder("array", "null");
+        assertThat(genres.path("maxItems").asInt()).as(genres.toString()).isEqualTo(3);
+        assertThat(genres.path("uniqueItems").asBoolean()).as(genres.toString()).isTrue();
+    }
+
+    /**
+     * 스키마가 null을 허용하는지. 기준(ADR event_management/05): type에 "null"이 있고 enum이 있으면 enum에도 null이
+     * 있거나, anyOf·oneOf에 {"type": "null"}이 있다. $ref만 있는 속성은 null을 적을 수 없어 허용하지 않는 것으로 본다.
+     */
+    private static boolean allowsNull(JsonNode property) {
+        boolean typeAllowsNull = typeNames(property).contains("null");
+        boolean hasEnum = property.has("enum");
+        boolean enumAllowsNull = false;
+        for (JsonNode value : property.path("enum")) {
+            enumAllowsNull |= value.isNull();
+        }
+        if (typeAllowsNull && (!hasEnum || enumAllowsNull)) {
+            return true;
+        }
+        for (String combinator : List.of("anyOf", "oneOf")) {
+            for (JsonNode branch : property.path(combinator)) {
+                if (typeNames(branch).contains("null")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<String> typeNames(JsonNode schema) {
+        JsonNode type = schema.path("type");
+        List<String> names = new ArrayList<>();
+        if (type.isArray()) {
+            type.forEach(name -> names.add(name.asString("")));
+        } else if (type.isString()) {
+            names.add(type.asString());
+        }
+        return names;
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "EventRequest,artistType",
+        "EventRequest,mood",
+        "EventRequest,tempo",
+        "EventRequest,vocal",
+        "EventResponse,artistType",
+        "EventResponse,mood",
+        "EventResponse,tempo",
+        "EventResponse,vocal",
+        "InstantRecommendationRequest,eventType",
+        "InstantRecommendationRequest,mood",
+        "InstantRecommendationRequest,tempo",
+        "InstantRecommendationRequest,vocal"
+    })
+    @DisplayName("고르지 않을 수 있는 코드값 필드는 문서에서 null을 허용한다")
+    void nullableCodeFieldsAcceptNull(String schemaName, String field) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(allowsNull(property)).as(property.toString()).isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "EventRequest,eventType",
+        "EventRequest,visibility",
+        "EventResponse,eventType",
+        "EventResponse,visibility"
+    })
+    @DisplayName("필수 코드값 필드는 문서에서 null을 허용하지 않는다")
+    void requiredCodeFieldsRejectNull(String schemaName, String field) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(allowsNull(property)).as(property.toString()).isFalse();
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "CommentResponse, parentId, string",
+        "CommentResponse, body, string",
+        "CommentResponse, editedAt, string",
+        "CommentResponse, replyCount, integer",
+        "Author, name, string",
+        "CommentSliceResponse, nextCursor, string"
+    })
+    @DisplayName("null일 수 있는 댓글 응답 필드는 스키마 type에 null을 함께 적는다(10 §4·§5)")
+    void documentsNullableCommentFields(String schemaName, String field, String type) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
+    }
+
+    @Test
+    @DisplayName("지운 댓글의 author는 문서에서 null을 허용한다(10 §4)")
+    void documentsNullableCommentAuthor() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode property = docs.path("components")
+                .path("schemas")
+                .path("CommentResponse")
+                .path("properties")
+                .path("author");
+
+        assertThat(acceptsNull(docs, property))
+                .as("%s → %s", property, docs.path("components").path("schemas").path("Author"))
+                .isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}.{1}")
+    @CsvSource({
+        "CommentResponse, id",
+        "CommentResponse, isMine",
+        "CommentResponse, isDeleted",
+        "CommentResponse, createdAt",
+        "CommentSliceResponse, items",
+        "Author, role",
+        "Author, isEventOwner"
+    })
+    @DisplayName("null이 될 수 없는 댓글 응답 필드의 스키마에는 null을 적지 않는다(10 §4·§5)")
+    void doesNotDocumentNullForNonNullableCommentFields(String schemaName, String field) throws Exception {
+        JsonNode property = schema(schemaName).path("properties").path(field);
+
+        assertThat(types(property)).as(property.toString()).isNotEmpty().doesNotContain("null");
+    }
+
+    /**
+     * 이 속성 자리에 null을 넣을 수 있는지. {@code $ref}가 있으면 가리키는 스키마도 null을 받아야 한다. JSON Schema는 {@code
+     * $ref}와 옆의 {@code type}을 함께 검사하기 때문이다.
+     */
+    private static boolean acceptsNull(JsonNode docs, JsonNode property) {
+        String ref = property.path("$ref").asString("");
+        if (ref.isEmpty()) {
+            for (String combinator : List.of("anyOf", "oneOf")) {
+                for (JsonNode branch : property.path(combinator)) {
+                    if (acceptsNull(docs, branch)) {
+                        return true;
+                    }
+                }
+            }
+            return typeNames(property).contains("null");
+        }
+        JsonNode target = docs.path("components").path("schemas").path(ref.substring(ref.lastIndexOf('/') + 1));
+        boolean siblingAccepts = !property.has("type") || typeNames(property).contains("null");
+        return siblingAccepts && acceptsNull(docs, target);
     }
 
     @Test
@@ -518,5 +995,68 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, period)).as(period.toString()).isEqualTo(names(EventPeriod.class));
         assertThat(type(parameter(operation, "page").path("schema"))).isEqualTo("integer");
         assertThat(type(parameter(operation, "size").path("schema"))).isEqualTo("integer");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/comments", "/api/v1/comments/{commentId}/replies"})
+    @DisplayName("댓글 두 목록의 size를 1~100, 기본 20인 정수로 적는다(10 §5)")
+    void documentsCommentPageSize(String path) throws Exception {
+        JsonNode size = parameter(operation("get", path), "size").path("schema");
+
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").isNumber()).as(size.toString()).isTrue();
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        post   | /api/v1/events
+        put    | /api/v1/me/event-partner-profile
+        delete | /api/v1/me/external-accounts/{externalAccountId}
+        post   | /api/v1/events/{eventId}/recommendations
+        get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
+        post   | /api/v1/instant-recommendations
+        post   | /api/v1/board-posts
+        delete | /api/v1/board-posts/{postId}
+        """)
+    @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
+    void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {
+        JsonNode tooManyRequests = operation(method, path).path("responses").path("429");
+
+        assertThat(type(tooManyRequests.path("headers").path("Retry-After").path("schema")))
+                .isEqualTo("integer");
+    }
+
+    @Test
+    @DisplayName("행사 추천 응답의 isPlaybackEnabled는 boolean이고 즉시 추천 응답에는 없다(02 §2.0)")
+    void documentsPlaybackFlagOfEventRecommendations() throws Exception {
+        JsonNode schemas = apiDocs().path("components").path("schemas");
+
+        assertThat(type(schemas.path("RecommendationResponse")
+                        .path("properties")
+                        .path("isPlaybackEnabled")))
+                .isEqualTo("boolean");
+        assertThat(schemas.path("InstantRecommendationResponse")
+                        .path("properties")
+                        .has("isPlaybackEnabled"))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("AI 추천 설정 응답의 consent는 Consent 객체 또는 null이다(13 §3)")
+    void documentsNullableAiRecommendationConsent() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode property = docs.path("components")
+                .path("schemas")
+                .path("AiRecommendationResponse")
+                .path("properties")
+                .path("consent");
+
+        assertThat(acceptsNull(docs, property))
+                .as("%s → %s", property, docs.path("components").path("schemas").path("Consent"))
+                .isTrue();
+        assertThat(property.path("oneOf").findValuesAsString("$ref")).containsExactly("#/components/schemas/Consent");
     }
 }

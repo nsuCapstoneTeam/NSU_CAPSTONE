@@ -42,6 +42,7 @@
 .signup-section h2 { margin: 0 0 4px; font-size: 18px; }
 .signup-section p { margin: 0; color: var(--muted); font-size: 12px; }
 .signup-form > label,
+.signup-lock > label,
 .signup-two-columns > label {
   display: grid;
   gap: 9px;
@@ -248,14 +249,6 @@
 }
 .signup-consent label { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .signup-consent input { width: auto; margin-top: 3px; }
-.signup-consent .signup-consent-all {
-  margin-bottom: 2px;
-  padding-bottom: 13px;
-  border-bottom: 1px solid var(--line);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 800;
-}
 .signup-note { margin: 18px 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .signup-next-step {
   display: grid;
@@ -332,6 +325,41 @@
   box-shadow: 0 0 0 3px rgba(201, 54, 67, 0.12);
 }
 
+/* 요청 중 잠금 묶음 (sign-up-flow.jsx): 모양 없이 안의 입력만 함께 잠금 (fieldset disabled) */
+.signup-lock {
+  display: contents;
+}
+
+/* 필수 약관 4종 (NSU-211): 제목, 약관마다 체크박스와 본문 보기 */
+.signup-consent-title {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+.signup-consent-title small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.signup-term {
+  display: grid;
+  gap: 8px;
+}
+.signup-consent label:has(input:disabled) {
+  opacity: 0.7;
+}
+
+/* 처리방침 링크 (NSU-212) */
+.signup-privacy-link {
+  width: fit-content;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 /* 약관 내용 보기 */
 .signup-terms {
   margin: -4px 0 4px 26px;
@@ -351,6 +379,51 @@
   border-radius: 10px;
   background: var(--surface);
   line-height: 1.7;
+}
+.signup-term-body {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  line-height: 1.7;
+}
+.signup-terms .signup-term-body p {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.signup-term-body ol,
+.signup-term-body ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.signup-term-table {
+  overflow-x: auto;
+}
+.signup-term-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.signup-term-table th,
+.signup-term-table td {
+  min-width: 6em;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  word-break: keep-all;
+}
+.signup-term-table th {
+  background: var(--soft);
+  color: var(--ink);
+  white-space: nowrap;
 }
 
 /* 빠진 항목 안내 카드: 화면 오른쪽 아래에 떠 있어 스크롤해도 계속 보임 */

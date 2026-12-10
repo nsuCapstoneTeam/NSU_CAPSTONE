@@ -115,10 +115,10 @@ Content-Type: application/json
 - 재사용 탐지(이미 쓴 토큰이 다시 오면 같은 계열을 모두 폐기)는 없다. 이미 쓴 토큰이 다시 와도 서버는 알아차리지 못하고 로그도 남기지 않는다. 토큰이 유출되면 공격자가 먼저 재발급해 계열을 가져가고, 피해자가 `401`을 받은 뒤 다시 로그인하거나 로그아웃해도 공격자 쪽 토큰은 끊기지 않는다(절대 만료까지). RFC 9700 §4.14.2가 공개 클라이언트에 요구하는 재사용 탐지 또는 sender-constrained 토큰을 지금은 충족하지 않으며, 사용자별 상한(§2)과 함께 후속 이슈로 설계한다.
 - 재발급·로그아웃에 요청 제한은 없다. SSOT `SEC-118` "Rate Limiting 최소 적용"의 의도한 예외다. 토큰이 256비트 난수라 추측으로 맞힐 수 없고, 두 경로는 Redis에 새 키를 늘리지 않는다(재발급은 하나를 지우고 하나를 만든다). 키를 늘리는 경로인 로그인은 로그인 한도가 막는다(§2 메모리).
 - Redis를 쓸 수 없으면 로그인은 Refresh Token 없이 성공하고(§3), 재발급·로그아웃은 `500 INTERNAL_SERVER_ERROR`다. OAuth 결과 교환과 같고, 가입 세션 저장의 `503 RATE_LIMIT_UNAVAILABLE`과는 다르다.
-- 재발급은 이전 토큰을 먼저 지우고 새 토큰을 만든다. 그 뒤 단계가 실패하면 `500`이고 이전 토큰은 이미 없으므로 다시 로그인해야 한다. 이런 단계는 Redis 저장, DB의 사용자 조회(DB 장애 중에는 커넥션 풀 기본 대기 30초 뒤 실패), Access Token 발급이다.
+- 재발급은 이전 토큰을 먼저 지우고 새 토큰을 만든다. 그 뒤 단계가 실패하면 `500`이고 이전 토큰은 이미 없으므로 다시 로그인해야 한다. 이런 단계는 Redis 저장, DB의 사용자 조회(DB 장애나 순간 풀 고갈 때는 연결 대기 상한(약 1초, [ADR db_timeouts/01](../adr/db_timeouts/01_connection_wait_timeout.md))이나 문장·응답 대기 상한(10초·30초, [ADR db_timeouts/00](../adr/db_timeouts/00_statement_and_socket_timeout.md)) 뒤 실패), Access Token 발급이다.
 - 재발급 응답을 클라이언트가 받지 못하면(새로고침, 모바일 연결 끊김, 클라이언트 timeout) 이전 토큰은 이미 쓰였으므로 다음 재발급은 `401`이고 다시 로그인해야 한다.
 - Lettuce는 응답을 받기 전에 연결이 끊긴 명령을 다시 연결한 뒤 다시 보낸다. 드물게 `GETDEL`이 두 번 실행되어 두 번째 결과(없음)로 `401`이 될 수 있다.
-- 로컬 compose의 Redis는 AOF 없이 RDB 스냅샷만 쓴다. 비정상 종료 뒤 마지막 스냅샷으로 돌아오면 그 뒤에 로그아웃하거나 쓴 토큰이 되살아난다. 배포 Redis의 `appendonly yes`·`appendfsync everysec`는 배포 설계(NSU-129)에서 정한다.
+- 로컬 compose의 Redis는 AOF 없이 RDB 스냅샷만 쓴다. 비정상 종료 뒤 마지막 스냅샷으로 돌아오면 그 뒤에 로그아웃하거나 쓴 토큰이 되살아난다. 시연 서버는 영속화를 끈다(`--save ''`, `--appendonly no`, [ADR demo_environment/01](../adr/demo_environment/01_demo_redis_without_persistence.md)).
 - OAuth 로그인(`POST /api/v1/auth/oauth/result`)은 비밀번호 로그인과 달리 Access Token만 주는 처리가 없다. 결과 코드를 꺼내 지운 뒤 Refresh Token을 저장하므로, 그 사이에 Redis가 멈추면 `500`이고 결과 코드는 이미 없다. 사용자는 OAuth를 처음부터 다시 시작한다. Redis가 처음부터 멈춰 있으면 결과 코드를 꺼내는 단계에서 실패한다.
 - 프론트 연동(만료 전 재발급, 로그아웃 시 이 API 호출)은 이 이슈 범위 밖이다.
 

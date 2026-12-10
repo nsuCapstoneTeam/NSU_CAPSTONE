@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.nsu.capstone.SignupTestTerms;
 import com.nsu.capstone.TestcontainersConfiguration;
+import com.nsu.capstone.global.alert.OperatorAlertSender;
 import com.nsu.capstone.identity.signup.SignupChallengeTestSupport;
 import com.nsu.capstone.identity.signup.SignupRateLimitKeys;
 import com.nsu.capstone.identity.signup.SignupSession;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,7 +31,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
-@SpringBootTest(properties = "auth.verification.alert.webhook-url=")
+@SpringBootTest(properties = "operator-alert.slack-webhook-url=")
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
 class VerificationAlertIntegrationTest {
@@ -40,20 +42,20 @@ class VerificationAlertIntegrationTest {
     SignupVerificationProperties limits;
 
     private static final Instant NOW = Instant.parse("2026-11-10T06:30:00Z");
-    private SlackWebhookClient slack;
+    private OperatorAlertSender slack;
 
     @BeforeEach
     void reset() {
         var keys = redis.keys("signup:alert:*");
         if (!keys.isEmpty()) redis.delete(keys);
-        slack = mock(SlackWebhookClient.class);
+        slack = mock(OperatorAlertSender.class);
         when(slack.enabled()).thenReturn(true);
+        when(slack.timeout()).thenReturn(Duration.ofSeconds(3));
         when(slack.send(anyString())).thenReturn(true);
     }
 
     private VerificationAlertService service(Instant now, ExecutorService executor) {
-        return new VerificationAlertService(
-                redis, slack, limits, SignupTestTerms.timing(), Clock.fixed(now, ZoneOffset.UTC), executor);
+        return new VerificationAlertService(redis, slack, limits, Clock.fixed(now, ZoneOffset.UTC), executor);
     }
 
     private static ExecutorService executor() {
@@ -127,6 +129,24 @@ class VerificationAlertIntegrationTest {
             idle(executor);
             verify(slack, times(1)).send(contains("count=240 limit=300"));
         }
+    }
+
+    @Test
+    void dedupeLeaseOutlivesTheSenderTimeoutWhileSending() throws Exception {
+        when(slack.timeout()).thenReturn(Duration.ofSeconds(30));
+        var leaseMillis = new AtomicLong();
+        when(slack.send(anyString())).thenAnswer(call -> {
+            String lease = redis.keys("signup:alert:quota:*:lease").iterator().next();
+            leaseMillis.set(redis.getExpire(lease, TimeUnit.MILLISECONDS));
+            return true;
+        });
+        var executor = executor();
+        try (var service = service(NOW, executor)) {
+            redis.opsForValue().set(counter(VerificationChannel.PHONE, NOW), "240", Duration.ofHours(1));
+            quota(service, VerificationChannel.PHONE, NOW);
+            idle(executor);
+        }
+        assertTrue(leaseMillis.get() > 30_000, "lease ttl: " + leaseMillis.get());
     }
 
     @Test
@@ -212,8 +232,8 @@ class VerificationAlertIntegrationTest {
                 .when(unreliable)
                 .execute(any(RedisScript.class), anyList(), any(Object[].class));
         var executor = executor();
-        try (var service = new VerificationAlertService(
-                unreliable, slack, limits, SignupTestTerms.timing(), Clock.fixed(NOW, ZoneOffset.UTC), executor)) {
+        try (var service =
+                new VerificationAlertService(unreliable, slack, limits, Clock.fixed(NOW, ZoneOffset.UTC), executor)) {
             service.providerFailure(VerificationChannel.PHONE);
             idle(executor);
             service.providerFailure(VerificationChannel.PHONE);
@@ -233,8 +253,7 @@ class VerificationAlertIntegrationTest {
         when(broken.execute(any(RedisScript.class), anyList(), any(Object[].class)))
                 .thenThrow(new QueryTimeoutException("unavailable"));
         var single = executor();
-        try (var service = new VerificationAlertService(
-                broken, slack, limits, SignupTestTerms.timing(), Clock.systemUTC(), single)) {
+        try (var service = new VerificationAlertService(broken, slack, limits, Clock.systemUTC(), single)) {
             assertDoesNotThrow(() -> quota(service, VerificationChannel.PHONE, NOW));
             idle(single);
             verify(slack, never()).send(anyString());

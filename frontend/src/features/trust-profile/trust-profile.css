@@ -1,0 +1,142 @@
+/* 아티스트 확인 항목 (NSU-198). 색은 app.css 변수만 씁니다. 정보 화면: 저작권 등록 정보(.cr-page)와 같은 머리·여백 */
+.tp-page {
+  display: grid;
+  gap: 20px;
+  max-width: 720px;
+  padding: 32px 0 64px;
+}
+.tp-back {
+  justify-self: start;
+  gap: 4px;
+  padding: 4px 0;
+  color: var(--muted);
+}
+.tp-back:hover {
+  color: var(--blue);
+}
+.tp-head h1 {
+  margin: 4px 0 6px;
+  font-size: 30px;
+  letter-spacing: -1px;
+  line-height: 1.3;
+}
+.tp-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+
+.tp-card {
+  display: grid;
+  gap: 16px;
+}
+.tp-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tp-summary h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.4px;
+}
+.tp-items {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tp-items li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.tp-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+}
+.tp-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+.tp-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.tp-error {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.tp-error-message {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.primary.tp-small,
+.secondary.tp-small {
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.tp-id {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tp-id code {
+  font-size: 12px;
+}
+
+.tp-demo {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.tp-demo p {
+  margin: 0 0 6px;
+}
+.tp-demo ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+.tp-demo a {
+  color: var(--blue);
+  font-weight: 700;
+}
+.tp-demo a[aria-current='page'] {
+  color: var(--ink);
+}
+.tp-demo small {
+  font-size: 12px;
+}

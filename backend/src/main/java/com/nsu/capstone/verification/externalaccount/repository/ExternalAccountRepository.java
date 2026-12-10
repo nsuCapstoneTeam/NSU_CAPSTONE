@@ -1,12 +1,16 @@
 package com.nsu.capstone.verification.externalaccount.repository;
 
+import com.nsu.capstone.verification.externalaccount.domain.AuditActor;
 import com.nsu.capstone.verification.externalaccount.domain.AuditEvent;
+import com.nsu.capstone.verification.externalaccount.domain.AuditEventType;
+import com.nsu.capstone.verification.externalaccount.domain.AuditReason;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccount;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountException;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountFailure;
 import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountProvider;
 import com.nsu.capstone.verification.externalaccount.domain.SelectedWork;
 import com.nsu.capstone.verification.externalaccount.domain.StaleWork;
+import com.nsu.capstone.verification.externalaccount.domain.YoutubeRefreshBacklog;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -46,6 +50,19 @@ public class ExternalAccountRepository {
             rs.getString("provider_account_id"),
             rs.getObject("connected_at", OffsetDateTime.class).toInstant(),
             rs.getObject("refreshed_at", OffsetDateTime.class).toInstant());
+
+    private static final RowMapper<AuditEvent> AUDIT_MAPPER = (rs, rowNum) -> {
+        String reason = rs.getString("reason");
+        return new AuditEvent(
+                rs.getObject("id", UUID.class),
+                rs.getObject("artist_id", UUID.class),
+                rs.getObject("external_account_id", UUID.class),
+                ExternalAccountProvider.valueOf(rs.getString("provider")),
+                AuditEventType.valueOf(rs.getString("event_type")),
+                AuditActor.valueOf(rs.getString("actor")),
+                reason == null ? null : AuditReason.valueOf(reason),
+                rs.getObject("occurred_at", OffsetDateTime.class).toInstant());
+    };
 
     private final JdbcClient jdbc;
 
@@ -190,6 +207,28 @@ public class ExternalAccountRepository {
                 .update();
     }
 
+    /** 감사 기록 한 페이지를 최근 것부터, 같은 시각이면 ID 역순으로 돌려준다. */
+    public List<AuditEvent> findAuditEvents(UUID artistId, int limit, long offset) {
+        return jdbc.sql("""
+                SELECT id, artist_id, external_account_id, provider, event_type, actor, reason, occurred_at
+                FROM external_account_audit_events
+                WHERE artist_id = :artistId
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT :limit OFFSET :offset""")
+                .param("artistId", artistId)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(AUDIT_MAPPER)
+                .list();
+    }
+
+    public long countAuditEvents(UUID artistId) {
+        return jdbc.sql("SELECT count(*) FROM external_account_audit_events WHERE artist_id = :artistId")
+                .param("artistId", artistId)
+                .query(Long.class)
+                .single();
+    }
+
     public Optional<ExternalAccount> findByArtistAndProvider(UUID artistId, ExternalAccountProvider provider) {
         return jdbc.sql("SELECT " + COLUMNS
                         + " FROM external_accounts WHERE artist_id = :artistId AND provider = :provider")
@@ -240,26 +279,22 @@ public class ExternalAccountRepository {
                 .list();
     }
 
-    /** 확인한 지 가장 오래된 YouTube 채널·영상 행의 시각. 실패 감시(3일·20일 ERROR 로그)가 쓴다. */
-    public Optional<Instant> findOldestYoutubeRefreshedAt() {
-        OffsetDateTime oldest = jdbc.sql("""
-                        SELECT min(refreshed_at) FROM (
+    /**
+     * 실패 감시(06 §11.1)가 쓰는 값을 SQL 한 번으로 읽는다: 가장 오래된 YouTube 채널·영상 행의 확인 시각과, {@code cutoff}보다
+     * 오래된 행의 수(감시 로그의 "대상 행 수").
+     */
+    public YoutubeRefreshBacklog findYoutubeRefreshBacklog(Instant cutoff) {
+        return jdbc.sql("""
+                        SELECT min(refreshed_at) AS oldest, count(*) FILTER (WHERE refreshed_at < :cutoff) AS due FROM (
                             SELECT refreshed_at FROM external_accounts WHERE provider = 'YOUTUBE'
                             UNION ALL
-                            SELECT refreshed_at FROM external_account_works) rows""").query(OffsetDateTime.class).single();
-        return Optional.ofNullable(oldest).map(OffsetDateTime::toInstant);
-    }
-
-    /** {@code cutoff}보다 오래된 YouTube 채널·영상 행의 수(감시 로그의 "대상 행 수"). */
-    public int countYoutubeRowsRefreshedBefore(Instant cutoff) {
-        Integer count = jdbc.sql("""
-                        SELECT (SELECT count(*) FROM external_accounts
-                                WHERE provider = 'YOUTUBE' AND refreshed_at < :cutoff)
-                             + (SELECT count(*) FROM external_account_works WHERE refreshed_at < :cutoff)""")
+                            SELECT refreshed_at FROM external_account_works) rows""")
                 .param("cutoff", OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
-                .query(Integer.class)
+                .query((rs, rowNum) -> new YoutubeRefreshBacklog(
+                        Optional.ofNullable(rs.getObject("oldest", OffsetDateTime.class))
+                                .map(OffsetDateTime::toInstant),
+                        rs.getInt("due")))
                 .single();
-        return count == null ? 0 : count;
     }
 
     /** 그 채널의 연결일 때만 확인 시각을 바꾼다. 그사이 다른 채널로 교체됐으면 {@code false}다. */
