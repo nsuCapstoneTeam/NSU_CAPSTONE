@@ -141,7 +141,7 @@ class MultipartFormPartsTomcatIntegrationTest extends EventIntegrationTestBase {
             assertInputError(send(PROBE, badEncoding));
 
             assertThat(capture.lines())
-                    .filteredOn(line -> line.contains("\"logger_name\":\"com.nsu.capstone.music.MultipartFormParts\""))
+                    .filteredOn(line -> line.contains("\"logger_name\":\"com.nsu.capstone.global.web.MultipartParts\""))
                     .hasSize(2)
                     .allMatch(line -> line.contains("\"level\":\"WARN\"") && line.contains("Exception"));
             assertThat(capture.lines()).noneMatch(line -> line.contains(email));

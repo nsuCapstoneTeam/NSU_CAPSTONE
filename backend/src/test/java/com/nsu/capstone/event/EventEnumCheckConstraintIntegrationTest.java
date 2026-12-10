@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.VenueType;
 import com.nsu.capstone.event.domain.Vocal;
 import jakarta.persistence.Column;
 import jakarta.persistence.Enumerated;
@@ -105,11 +106,12 @@ class EventEnumCheckConstraintIntegrationTest extends EventIntegrationTestBase {
         assertThat(allowed).as("%s의 CHECK 허용 값", column).containsExactlyInAnyOrderElementsOf(values);
     }
 
-    static Stream<Arguments> musicColumns() {
+    static Stream<Arguments> optionalCodeColumns() {
         return Stream.of(
                 Arguments.of("mood", names(Mood.values())),
                 Arguments.of("tempo", names(Tempo.values())),
-                Arguments.of("vocal", names(Vocal.values())));
+                Arguments.of("vocal", names(Vocal.values())),
+                Arguments.of("venue_type", names(VenueType.values())));
     }
 
     static List<String> names(Enum<?>[] values) {
@@ -117,9 +119,9 @@ class EventEnumCheckConstraintIntegrationTest extends EventIntegrationTestBase {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("musicColumns")
-    @DisplayName("음악 조건 열은 null과 목록의 코드를 받는다")
-    void musicColumnsAcceptNullAndEveryCode(String column, List<String> codes) {
+    @MethodSource("optionalCodeColumns")
+    @DisplayName("선택 코드 열은 null과 목록의 코드를 받는다")
+    void optionalColumnsAcceptNullAndEveryCode(String column, List<String> codes) {
         insertWith(column, null);
         for (String code : codes) {
             insertWith(column, code);
@@ -130,9 +132,9 @@ class EventEnumCheckConstraintIntegrationTest extends EventIntegrationTestBase {
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("musicColumns")
-    @DisplayName("음악 조건 열은 목록 밖 값, 빈 문자열, 소문자, 앞뒤 공백을 거절한다")
-    void musicColumnsRejectOtherValues(String column, List<String> codes) {
+    @MethodSource("optionalCodeColumns")
+    @DisplayName("선택 코드 열은 목록 밖 값, 빈 문자열, 소문자, 앞뒤 공백을 거절한다")
+    void optionalColumnsRejectOtherValues(String column, List<String> codes) {
         String first = codes.get(0);
         for (String value : List.of("NOT_A_CODE", "", first.toLowerCase(), " " + first, first + " ")) {
             assertThatThrownBy(() -> insertWith(column, value))

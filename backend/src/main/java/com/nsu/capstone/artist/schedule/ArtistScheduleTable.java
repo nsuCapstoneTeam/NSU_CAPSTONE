@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -115,6 +116,44 @@ class ArtistScheduleTable {
                         ArtistScheduleStatus.valueOf(rs.getString("status")),
                         UserText.tidy(rs.getString("title"))))
                 .list();
+    }
+
+    /**
+     * 한 아티스트의 일정 중 {@code windows}의 {@code [start, end]} 하나라도와 겹치거나 맞닿는 것을 시작 순으로 읽는다. 겹침 조건은
+     * {@link #findOverlapping}과 같다. 시간대는 배열 두 개로 넘겨 바인드 수가 시간대 수와 관계없다(PostgreSQL의 문장당
+     * 바인드 한도 65,535). 가장 이른 시간대보다 24시간 넘게 앞서 시작한 일정은 닿을 수 없어 인덱스 범위에서 뺀다.
+     */
+    List<SavedArtistSchedule> findTouchingAny(UUID userId, List<ScheduleWindow> windows) {
+        return jdbc.sql("""
+                        SELECT start_at AT TIME ZONE :zone AS start_local,
+                               end_at AT TIME ZONE :zone AS end_local,
+                               status
+                        FROM artist_schedules
+                        WHERE user_id = :userId
+                          AND start_at >= (SELECT min(s) FROM unnest(CAST(:starts AS timestamptz[])) AS t(s))
+                                          - make_interval(hours => :maxHours)
+                          AND EXISTS (
+                              SELECT 1
+                              FROM unnest(CAST(:starts AS timestamptz[]), CAST(:ends AS timestamptz[])) AS w(s, e)
+                              WHERE start_at <= w.e AND end_at >= w.s)
+                        ORDER BY start_at""")
+                .param("zone", Event.ZONE.getId())
+                .param("userId", userId)
+                .param("starts", instants(windows, ScheduleWindow::start))
+                .param("ends", instants(windows, ScheduleWindow::end))
+                .param("maxHours", (int) MAX_LENGTH_HOURS)
+                .query((rs, rowNum) -> new SavedArtistSchedule(
+                        rs.getObject("start_local", LocalDateTime.class),
+                        rs.getObject("end_local", LocalDateTime.class),
+                        ArtistScheduleStatus.valueOf(rs.getString("status"))))
+                .list();
+    }
+
+    private static String[] instants(List<ScheduleWindow> windows, Function<ScheduleWindow, LocalDateTime> side) {
+        return windows.stream()
+                .map(window ->
+                        side.apply(window).atZone(Event.ZONE).toOffsetDateTime().toString())
+                .toArray(String[]::new);
     }
 
     /**
