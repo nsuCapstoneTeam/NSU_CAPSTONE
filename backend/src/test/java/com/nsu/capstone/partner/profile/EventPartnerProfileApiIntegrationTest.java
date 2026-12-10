@@ -35,7 +35,8 @@ class EventPartnerProfileApiIntegrationTest extends EventPartnerProfileIntegrati
                 .getContentAsString();
 
         assertThat(fieldNames(json))
-                .containsExactlyInAnyOrder("name", "organization", "bio", "eventTypes", "regionCodes", "updatedAt");
+                .containsExactlyInAnyOrder(
+                        "name", "organization", "bio", "eventTypes", "regionCodes", "updatedAt", "profileImageUrl");
     }
 
     @Test

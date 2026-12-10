@@ -174,6 +174,38 @@ class SignupHardeningIntegrationTest {
     }
 
     @Test
+    void passwordOver72BytesIsRejectedWithoutConsumingSessionAndResubmitSucceeds() throws Exception {
+        for (UserRole role : List.of(UserRole.ARTIST, UserRole.EVENT_PARTNER)) {
+            String address = email();
+            String id = role == UserRole.ARTIST
+                    ? artists.createSession(address, "01012345678", SignupTestTerms.agreements(), ip())
+                            .signupSessionId()
+                    : partners.createSession(address, "01012345678", SignupTestTerms.agreements(), ip())
+                            .signupSessionId();
+            for (String field : List.of("emailVerified", "phoneVerified", "adultConfirmed")) {
+                redis.opsForHash().put(SignupRedisKeys.session(id), field, "true");
+            }
+            String path = role == UserRole.ARTIST ? "/api/v1/auth/signup/artist" : "/api/v1/auth/signup/event-partner";
+
+            for (String tooLong : List.of("A".repeat(73), "가".repeat(25))) {
+                mvc.perform(post(path)
+                                .contentType("application/json")
+                                .content("{\"signupSessionId\":\"" + id + "\",\"password\":\"" + tooLong + "\"}"))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+            }
+            assertTrue(sessions.findById(id).isPresent());
+            assertTrue(users.findByEmail(address).isEmpty());
+
+            mvc.perform(post(path)
+                            .contentType("application/json")
+                            .content("{\"signupSessionId\":\"" + id + "\",\"password\":\"" + "가".repeat(24) + "\"}"))
+                    .andExpect(status().isCreated());
+            assertTrue(users.findByEmail(address).isPresent());
+        }
+    }
+
+    @Test
     void oauthPreparationPreservesConsentAndRejectsDifferentAgreements() {
         String id = UUID.randomUUID().toString();
         oauthSessions.save(new OAuthSignupSession(id, OAuthProvider.GOOGLE, id, email(), true, Instant.now()));

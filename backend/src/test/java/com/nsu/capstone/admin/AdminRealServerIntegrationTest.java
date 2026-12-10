@@ -287,15 +287,20 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
     }
 
     @ParameterizedTest
-    @CsvSource({"TRACE, /api/admin/v1/unknown, /api/v1/unknown", "GET, /api/admin/v1/unknown;x=1, /api/v1/unknown;x=1"})
-    void 공개_포트의_컨테이너_거절_응답은_관리자가_아닌_같은_요청과_같다(String method, String adminPath, String otherPath) throws Exception {
+    @CsvSource({
+        "TRACE, /api/admin/v1/unknown, /api/v1/unknown, 405",
+        "GET, /api/admin/v1/unknown;x=1, /api/v1/unknown;x=1, 400"
+    })
+    void 공개_포트의_컨테이너_거절_응답은_관리자가_아닌_같은_요청과_같고_원래_상태다(String method, String adminPath, String otherPath, int expected)
+            throws Exception {
         AdminTestKey key = issueKeyTo("octocat");
 
         for (String authorization : new String[] {null, key.bearer()}) {
             HttpResponse<String> admin = send(method, publicPort, adminPath, authorization);
             HttpResponse<String> other = send(method, publicPort, otherPath, authorization);
 
-            assertThat(admin.statusCode()).isEqualTo(other.statusCode());
+            assertThat(admin.statusCode()).isEqualTo(expected);
+            assertThat(other.statusCode()).isEqualTo(expected);
             assertThat(withoutRequestDetails(admin.body())).isEqualTo(withoutRequestDetails(other.body()));
         }
         assertThat(accessRecordCount()).isZero();

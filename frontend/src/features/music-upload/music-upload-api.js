@@ -2,6 +2,7 @@
 // 화면은 이 파일의 함수만 부릅니다. 실패하면 MusicUploadApiError를 던지고, code로 어떤 실패인지 구분합니다.
 // 서버 모드는 POST /api/v1/me/music (multipart/form-data). 체험 모드는 서버에 보내지 않고 올린 것처럼 응답만 만듭니다.
 import { errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
+import { demoSongs, saveDemoSong } from './demo-music-store.js';
 import { toFormData } from './music-upload-rules.js';
 
 export const MUSIC_PATH = '/api/v1/me/music';
@@ -34,6 +35,15 @@ export function toSong(data) {
     isSuspended: rights.isSuspended === true,
     audioStatus: typeof data.audioStatus === 'string' ? data.audioStatus : null,
     createdAt: typeof data.createdAt === 'string' ? data.createdAt : null,
+  };
+}
+
+// 내 곡 목록 응답(계약 §1.2) → { items, deletedItems }. 모양이 다르면 null. 모양이 다른 곡 하나 때문에 목록 전체를 버리지 않는다
+export function toMusicList(data) {
+  if (!isObject(data) || !Array.isArray(data.items)) return null;
+  return {
+    items: data.items.map(toSong).filter(Boolean),
+    deletedItems: Array.isArray(data.deletedItems) ? data.deletedItems.filter((d) => isObject(d) && typeof d.musicId === 'string') : [],
   };
 }
 
@@ -86,8 +96,26 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs,
     return song;
   }
 
+  // 내 곡 목록 (계약 §1.2): GET /api/v1/me/music. 실패하면 MusicUploadApiError
+  async function listMine() {
+    let response;
+    let text;
+    try {
+      response = await fetchImpl(MUSIC_PATH, { method: 'GET', headers: { ...authHeader() } });
+      text = await response.text();
+    } catch {
+      throw new MusicUploadApiError('NETWORK_ERROR');
+    }
+    const data = parseJson(text);
+    if (!response.ok) throw new MusicUploadApiError(response.status === 401 ? 'AUTHENTICATION_REQUIRED' : errorCodeOf(data, response.status), response.status);
+    const list = toMusicList(data);
+    if (!list) throw new MusicUploadApiError('INVALID_RESPONSE', response.status);
+    return list;
+  }
+
   return {
     mode: 'server',
+    listMine,
     // onRetry(n, total): n번째로 다시 보낼 때 (화면 표시용)
     // 기다리는 동안 로그인 계정이 바뀌면 남은 재시도를 멈춘다 (다른 계정으로 올라가지 않게)
     async upload(form, { onRetry = () => {} } = {}) {
@@ -111,15 +139,25 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs,
 function createDemoApi({ sleep, now, newId }) {
   return {
     mode: 'demo',
+    // 체험판 내 곡 (예시 곡과 이 탭에서 올린 곡)
+    async listMine() {
+      return toMusicList({ items: demoSongs(), deletedItems: [] });
+    },
     async upload(form) {
       await sleep(600);
-      return toSong({
+      // 저작권 등록 정보 화면(NSU-199)도 이 곡을 찾을 수 있게 체험판 내 곡에 넣는다
+      const song = saveDemoSong({
         musicId: newId(),
         title: form.title.trim(),
+        isCover: false,
+        isOwnComposition: true,
+        hasThirdPartyRights: form.hasThirdPartyRights === true,
+        isCollectivelyManaged: false,
         rights: { basis: 'DECLARED', isRegistrationMatched: false, registrySource: null, isSuspended: false },
         audioStatus: 'PROCESSING',
         createdAt: now().toISOString(),
       });
+      return toSong(song);
     },
   };
 }

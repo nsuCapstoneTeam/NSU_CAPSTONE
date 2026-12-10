@@ -164,3 +164,29 @@ describe('체험 모드', () => {
     });
   });
 });
+
+describe('내 곡 목록 (계약 §1.2, NSU-207)', () => {
+  it('GET /api/v1/me/music, 로그인 헤더, 모양이 다른 곡은 빼고 받는다', async () => {
+    const { fetchImpl, calls } = fakeFetch({ status: 200, body: { items: [SONG, { bad: 1 }], deletedItems: [] } });
+    const list = await api(fetchImpl).listMine();
+    assert.equal(calls[0].path, MUSIC_PATH);
+    assert.equal(calls[0].method, 'GET');
+    assert.equal(calls[0].headers.Authorization, account);
+    assert.equal(list.items.length, 1);
+    assert.equal(list.items[0].musicId, SONG.musicId);
+  });
+
+  it('401, 응답 없음, 모양이 다른 응답', async () => {
+    await rejectsWith(api(fakeFetch({ status: 401 }).fetchImpl).listMine(), 'AUTHENTICATION_REQUIRED');
+    await rejectsWith(api(fakeFetch(new Error('down')).fetchImpl).listMine(), 'NETWORK_ERROR');
+    await rejectsWith(api(fakeFetch({ status: 200, body: { items: 'x' } }).fetchImpl).listMine(), 'INVALID_RESPONSE');
+  });
+
+  it('체험 모드는 예시 곡과 이 탭에서 올린 곡을 준다', async () => {
+    const demo = createMusicUploadApi({ mode: 'demo', sleep: async () => {}, newId: () => 'demo-new-1' });
+    await demo.upload({ ...EMPTY_FORM, title: '새 곡' });
+    const { items } = await demo.listMine();
+    assert.ok(items.some((s) => s.musicId === 'demo-new-1' && s.title === '새 곡'));
+    assert.ok(items.some((s) => s.title === '봄비'));
+  });
+});

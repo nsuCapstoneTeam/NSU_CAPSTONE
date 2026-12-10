@@ -3,6 +3,7 @@ package com.nsu.capstone.event.domain;
 import static com.nsu.capstone.event.EventContentFixtures.sample;
 import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetails;
 import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetailsNoMusic;
+import static com.nsu.capstone.event.EventContentFixtures.validBodyContent;
 import static com.nsu.capstone.event.EventContentFixtures.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,8 +38,13 @@ class EventContentRequestHashTest {
                         "e15358b78af180c845c0701352126e8e69109d70a64b70c35c342a3c0922371f"),
                 Arguments.of(
                         "세 음악 조건을 모두 고른 validBody()",
-                        sampleWithDetails(),
+                        validBodyContent(),
                         "beaae69ee0953047fb7b88ee0c8436847d244f9cf81efb5df403c3da761e4e10"),
+                // ADR event_management/08 결정 7: 위 정규 문자열 끝에 "9:venueType;7:OUTDOOR;"를 붙인 값(python으로 따로 계산)
+                Arguments.of(
+                        "validBody()에 장소 종류 OUTDOOR",
+                        sampleWithDetails(),
+                        "cbb75349936b3a2d597cc1ff591e9a9fc060753fa84cb663934a888b9f418d60"),
                 Arguments.of(
                         "mood만 CALM",
                         with(b -> b.mood = Mood.CALM),

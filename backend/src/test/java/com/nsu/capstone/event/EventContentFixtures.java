@@ -7,6 +7,7 @@ import com.nsu.capstone.event.domain.EventType;
 import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.Tempo;
+import com.nsu.capstone.event.domain.VenueType;
 import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.event.domain.Vocal;
 import java.time.LocalDateTime;
@@ -30,6 +31,7 @@ public final class EventContentFixtures {
         public LocalDateTime end = LocalDateTime.of(2026, 11, 6, 19, 0);
         public int performanceMinutes = 40;
         public String venue = "대운동장 특설 무대";
+        public VenueType venueType = null;
         public String regionCode = "11680";
         public ArtistType artistType = ArtistType.BAND;
         public List<Genre> genres = List.of(Genre.POP, Genre.ROCK);
@@ -51,6 +53,7 @@ public final class EventContentFixtures {
                     end,
                     performanceMinutes,
                     venue,
+                    venueType,
                     regionCode,
                     artistType,
                     genres,
@@ -79,13 +82,27 @@ public final class EventContentFixtures {
         return with(b -> b.details = fullDetails());
     }
 
-    /** EventIntegrationTestBase.validBody()와 같은 내용(details와 세 음악 조건 포함). */
+    /**
+     * EventIntegrationTestBase.validBody()와 같은 내용(details와 세 음악 조건 포함, 장소 종류 없음). NSU-191 전에
+     * 저장된 해시·지문을 고정한 golden의 입력이기도 하다.
+     */
+    public static EventContent validBodyContent() {
+        return with(b -> {
+            b.details = fullDetails();
+            b.mood = Mood.ENERGETIC;
+            b.tempo = Tempo.FAST;
+            b.vocal = Vocal.WITH_VOCALS;
+        });
+    }
+
+    /** 모든 선택 항목을 고른 본문. 컴포넌트를 하나씩 바꿔 끼우는 안전망 테스트의 바탕이다. */
     public static EventContent sampleWithDetails() {
         return with(b -> {
             b.details = fullDetails();
             b.mood = Mood.ENERGETIC;
             b.tempo = Tempo.FAST;
             b.vocal = Vocal.WITH_VOCALS;
+            b.venueType = VenueType.OUTDOOR;
         });
     }
 
@@ -114,6 +131,7 @@ public final class EventContentFixtures {
                 LocalDateTime.of(2026, 11, 6, 19, 10),
                 41,
                 "다른 장소",
+                VenueType.CAFE_BAR,
                 "11650",
                 ArtistType.DJ,
                 List.of(Genre.POP, Genre.JAZZ),

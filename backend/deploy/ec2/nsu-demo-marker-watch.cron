@@ -1,0 +1,5 @@
+# 시연 서버 Redis 재가동 표지 키 감시 (NSU-151). /etc/cron.d/nsu-demo-marker-watch 로 설치한다.
+# 켜고 끄기는 이 파일이 아니라 /etc/nsu-demo/marker-watch.enabled 파일로 한다(restart-marker-watch.sh 머리말).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root flock -n /run/nsu-demo-marker-watch.lock /opt/nsu-demo/bin/restart-marker-watch.sh >> /var/log/nsu-demo-marker-watch.log 2>&1
