@@ -21,7 +21,7 @@
 |---|---|
 | 추천 API와 다시 보기 API의 경로, 호출 권한과 거부 시 상태 코드, 저장, 다시 보기 범위, 동시 생성 제한(§0.1) | 추천 요청의 입력(요청 본문 없음)과 행사 상태(취소·시작·삭제)에 따른 처리. [03 §5.2·§8](./03_events.md#8-추천-요청과의-연동-nsu-58)이 정한다 |
 | 추천 결과를 만드는 순서와 AI 응답 검사(§1), 검색 문구(§1.0) | AI 곡 검색 API의 경로·필드 이름(서버 협의 017), 상세 정보의 형식(AI 담당이 Linear P-NSU-3 문서에 기록 예정) |
-| `recommendations[]` 원소의 틀, `matching`, `eligibility`, `isNewArtist`, `availability`(§2·§3) | `matching.details`의 하위 필드(위 AI 문서가 나온 뒤 정함), `artist.profileImageUrl`의 URL 형식 |
+| `recommendations[]` 원소의 틀, `matching`, `eligibility`, `isNewArtist`, `availability`(§2·§3) | `matching.details`의 하위 필드(위 AI 문서가 나온 뒤 정함) |
 | 저장하는 값, 다시 볼 때 계산하는 값과 빼는 곡(§4) | |
 | 곡 재생 주소 API와 요청 제한(§2.5) | |
 | 검색창 즉시 추천의 경로·입력·응답·오류·요청 한도(§8) | |
@@ -189,7 +189,7 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 | `music.title` | 문자열 | 곡 제목 |
 | `artistId` | UUID 문자열 | 곡 아티스트의 `users.id`. 화면은 이 값으로 아티스트 프로필을 연결한다 |
 | `artist.name` | 문자열 | 곡 아티스트의 활동명(SSOT `ART-027`) |
-| `artist.profileImageUrl` | 문자열 또는 `null` | 곡 아티스트의 프로필 이미지 URL. 이미지가 없으면 `null` |
+| `artist.profileImageUrl` | 문자열 또는 `null` | 곡 아티스트의 프로필 이미지 서명 주소. 주소의 모양·유효 시간·`null`이 되는 경우는 [16 프로필 이미지 API](./16_profile_image.md) §5가 정한다. 이미지가 없거나 주소를 만들지 못하면 `null`이고, 나머지 응답은 그대로다 |
 | `isNewArtist` | boolean | 응답 시점에 곡 아티스트가 신규 아티스트인지(§3). 순위에 쓰지 않는다 |
 | `availability` | enum | 응답 시점에 이 곡을 섭외·재생할 수 있는지(§4.2) |
 | `matching` | 객체 | 매칭 정보 (§2.4) |
@@ -203,6 +203,7 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 - 같은 아티스트의 곡이 여러 개면 같은 `trustProfile`이 여러 번 실린다.
 - 음원 버전(`audioRevision`)은 서버 사이에서만 쓰고 이 응답에는 내보내지 않는다.
 - `music`·`artist`는 화면이 추가 호출 없이 추천 카드를 그리기 위한 요약이다.
+- `artist.profileImageUrl`을 불러오지 못하면 화면은 기본 이미지를 보여 준다. 새 주소가 필요하면 추천을 다시 요청하지 않고 그 아티스트의 프로필(`GET /api/v1/artists/{artistId}/profile`, [09](./09_artist_profile.md))만 다시 받는다(16 §5).
 - 화면은 상위 10곡을 먼저 그리고, 더보기를 누르면 나머지를 펼친다. 더보기는 서버를 다시 호출하지 않는다. 추천 결과는 크기가 정책으로 고정된 응답이므로 페이지네이션하지 않는다(00 §5).
 
 ### 2.2 `matching.details`
@@ -677,7 +678,7 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 |---|---|
 | `recommendations` | §2.1 원소의 배열. 0~100개, `rank` 오름차순 |
 
-- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`·`isPlaybackEnabled`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다.
+- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`·`isPlaybackEnabled`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다. `artist.profileImageUrl`의 주소가 만료돼도 즉시 추천을 다시 요청하지 않는다. 다시 요청하면 검색을 새로 하고 한도(§8.5)를 쓰기 때문이다(16 §5).
 - 후보는 §1의 후보(삭제되지 않은 곡의 ACTIVE revision, AI 추천을 켠 아티스트의 곡) 가운데 계정·저작권 조건(§2.3)을 통과하고 아티스트 프로필이 있는 곡이다. 일정·지역·예산·공연 형태는 평가하지 않는다.
 - 후보가 0곡이면 AI를 부르지 않고 `200 {"recommendations": []}`다. 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
 - `eligibility.passedConditions`는 늘 `["ACCOUNT_ACTIVE", "COPYRIGHT_SATISFIED"]`다.
