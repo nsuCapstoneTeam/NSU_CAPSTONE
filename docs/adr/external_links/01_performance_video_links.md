@@ -1,0 +1,502 @@
+# ADR: 공연 영상 링크 저장과 열람
+
+- 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
+- 결정일: **2026-12-10** (NSU-234 설계 세션 design-nsu-234, 김동엽). Linear priority가 Medium이라 설계 후보 경쟁(architect)은 생략했다. 3번(재생 방식)은 약관과 사용자 결정([external_links/00](./00_external_account_links.md) 1번)에 닿아 지휘 세션을 거쳐 사용자가 정했다(2026-12-10). 나머지는 근거 문서와 아래 비교표로 이 세션이 정했다(2026-11-16 사용자 기준 "사용자 경험 우선, 차이가 없으면 권장안")
+- 관련: [17 공연 영상 링크 API](../../api/17_performance_video_links.md), [external_links/00](./00_external_account_links.md) 1·2·14번, [11 공연 가능 일정 API](../../api/11_artist_schedules.md), [09 아티스트 프로필 API](../../api/09_artist_profile.md) §4.2, [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [profile_image/00](../profile_image/00_profile_image_api.md) D9, [authentication/02](../authentication/02_account_withdrawal.md) D4, [runbook external_account_takedown](../../runbook/external_account_takedown.md)
+- 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile의 "외부 Portfolio", 관리 주체 `ACTIVE` ARTIST), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `SEC-120`(개인정보 최소화). SSOT v1.22 초안(팀 확인 전) ④(외부 플랫폼 정보는 화면 표시 전용, 분석·추천·AI 입력에 쓰지 않음)
+- 이슈: NSU-234(GitHub #403). 뒤 이슈: NSU-167(탈퇴), NSU-165(처리방침), NSU-173(다른 ARTIST·비로그인 공개), NSU-239(재생기 후속, 3번)
+
+---
+
+## Decision
+
+ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 서버에 저장하고, 본인과 EVENT_PARTNER가 그 목록을 본다. 서버는 주소에서 플랫폼과 영상 ID를 뽑아 저장하고, 외부 서비스를 부르지 않는다. 화면은 원래 사이트로 가는 링크만 보여 준다.
+
+| # | 정한 것 | 결정 | 정한 사람 |
+|---|---|---|---|
+| 1 | 이름과 자리 | 도메인 이름은 "공연 영상 링크"(performance video link)다. 경로는 `performance-video-links`, 표는 `performance_video_links`, 패키지는 `com.nsu.capstone.artist.performancevideo` 하나다. Scalar 태그는 `공연 영상 링크`다. ADR은 external_links/00 1번이 후속으로 남긴 일이라 이 폴더에 잇는다 | 설계 세션 |
+| 2 | 보는 사람과 경로 | 본인 ARTIST와 EVENT_PARTNER가 본다. 조회는 `GET /api/v1/artists/{artistId}/performance-video-links` 하나이고 본인도 이 경로로 읽는다(09 §4.2의 `ArtistReadAccess`). 추가는 `POST /api/v1/me/performance-video-links`, 삭제는 `DELETE /api/v1/me/performance-video-links/{performanceVideoLinkId}`다. 수정·순서 바꾸기·페이지네이션은 없다 | 설계 세션 |
+| 3 | 재생 방식 | 모든 화면에서 원래 사이트로 가는 링크만 둔다. 마이페이지 "공연 영상"의 재생기(iframe)도 걷어낸다. 재생기와 어린이용(Made for Kids) 조회는 후속 이슈 NSU-239다. 응답은 나중에 어린이용 여부 필드를 더해도 깨지지 않게 둔다 | 사용자(2026-12-10, 지휘 세션 경유) |
+| 4 | 저장 모양 | 플랫폼(`YOUTUBE`·`VIMEO`), 영상 ID, Vimeo 해시(선택), 제목(1~60자), 추가 시각을 저장한다. 사용자가 보낸 원래 주소는 저장하지 않는다. 응답의 `url`은 서버가 저장 값으로 만든 정규 주소다 | 설계 세션 |
+| 5 | 주소 해석 | 화면 `parseVideoUrl`과 같은 호스트·경로·ID 규칙으로 서버가 다시 해석한다. 서버는 RFC 3986(`java.net.URI`)으로 읽어 WHATWG가 고쳐 읽는 비정상 주소를 거절한다. 차이는 계약 17 §2.1에 적는다 | 설계 세션 |
+| 6 | 개수 상한과 중복 | 아티스트당 10개다. 같은 영상(플랫폼과 영상 ID가 같음)은 하나다. 중복은 `409 PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS`, 상한 초과는 `409 PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED`이고 중복을 먼저 본다. 상한은 아티스트별 advisory 잠금을 잡은 뒤 세는 `BEFORE INSERT` 트리거가 지키고(V13과 같은 방식), 중복은 유일 제약이 지킨다 | 설계 세션 |
+| 7 | 탈퇴 파기 | `users.status`가 `WITHDRAWN`이 되는 UPDATE의 같은 트랜잭션에서 DB 트리거가 그 사용자의 행을 지운다. 새 행은 삽입 가드 트리거가 `ACTIVE` ARTIST에게만 받는다. authentication/02 D4의 예외이며 #370 D9·profile_image/00 D9와 같은 기준이다 | 설계 세션(선례 기준) |
+| 8 | 요청 한도 | 새 묶음 `PERFORMANCE_VIDEO_LINK`(연달아 20건, 30초마다 1건, `MEMORY_FALLBACK`)을 추가·삭제가 함께 쓴다. 조회는 세지 않는다 | 설계 세션 |
+| 9 | 외부 호출 | 서버는 YouTube·Vimeo를 부르지 않는다. 제목은 아티스트가 쓰고, 영상이 실제로 있는지 확인하지 않는다. 그래서 YouTube API Data가 생기지 않고 external_links/00 14번의 30일 보관 제한이 걸리지 않는다 | 설계 세션 |
+| 10 | 표시 전용 | 공연 영상 링크는 화면에 보여 주기만 한다. 추천·신뢰 점수·AI 입력에 쓰지 않는다. 모듈 밖 운영 코드가 이 패키지나 표를 쓰면 실패하는 소스 스캔 테스트로 강제한다 | 설계 세션(SSOT v1.22 ④를 이 기능에 적용) |
+| 11 | 신고 처리 | 신고 API를 두지 않고 운영자가 runbook으로 행을 지운다(external_links/00 2번과 같다). 사유 코드와 감사 표는 두지 않고, 처리 기록은 runbook의 접수 기록에 남긴다 | 설계 세션 |
+| 12 | 쓰기 공통 | 추가는 `ACTIVE` ARTIST만, 삭제는 계정 상태와 관계없다. 다른 아티스트의 링크 ID 삭제는 `204`(아무것도 지우지 않음)다. 시연 서버 차단, 본문 64KiB 상한, `lock_timeout` 3초 → `503 PERFORMANCE_VIDEO_LINK_BUSY`는 09·11과 같다 | 설계 세션 |
+| 13 | 로그와 개인정보 | 제목과 주소(영상 ID 포함)는 로그에 남기지 않는다. 처리방침(NSU-165) 수집 항목에 "공연 영상 링크(플랫폼, 영상 ID, 제목), 보관: 회원이 지우거나 탈퇴할 때까지"를 더해 달라고 요청한다 | 설계 세션 |
+| 14 | API 문서 | 세 동작을 태그 `공연 영상 링크`로 묶고 `@ApiResponse`로 오류 응답을 문서화한다. `OpenApiDocsIntegrationTest`의 경로 수와 태그 대응에 더한다 | 설계 세션 |
+
+### 범위 밖
+
+재생기와 어린이용 조회(3번, NSU-239), 다른 ARTIST·비로그인 공개(NSU-173), 영상 파일 업로드, 썸네일·플랫폼 제목 가져오기(9번), 제목 수정과 순서 바꾸기(2번), 브라우저에 남은 옛 목록 옮기기(Excluded), 신고 API·관리자 화면(11번), 탈퇴 기능 자체(NSU-167), 처리방침 문구(NSU-165).
+
+## Context
+
+마이페이지 "작업물" 탭에는 "공연 영상" 기능이 이미 있다(`frontend/src/features/my-page/components/video-links.jsx`). 아티스트가 YouTube·Vimeo 주소와 제목을 넣으면 화면이 주소를 해석해(`video-link.js`의 `parseVideoUrl`) 브라우저 저장소(`profile.videos`)에만 둔다. 다른 기기와 EVENT_PARTNER는 볼 수 없다. 재생 버튼을 누르면 `youtube-nocookie.com`·`player.vimeo.com` 재생기(iframe)를 띄운다.
+
+NSU-37(외부 계정 연결)은 이 기능을 서버로 옮기는 일을 범위 밖으로 두었다(external_links/00 Excluded). 같은 ADR 1번은 사용자 결정으로 "바깥 링크만. 우리 화면 안에 재생기(iframe)를 넣지 않는다. 기존 마이페이지 '공연 영상'은 바꾸지 않고 후속으로 둔다"고 정했다. NSU-234가 그 후속이다.
+
+이 기능은 외부 계정 연결의 "작업물"(06, `external_account_works`)과 다르다.
+
+| | 공연 영상 링크(이 ADR) | 외부 계정 작업물(06) |
+|---|---|---|
+| 들어오는 길 | 아티스트가 주소를 직접 넣는다 | 연결한 YouTube 채널의 공개 영상 목록에서 고른다 |
+| 플랫폼 | YouTube, Vimeo | YouTube |
+| 서버의 외부 호출 | 없음 | YouTube Data API(목록·표시 정보) |
+| 제목 | 아티스트가 쓴다 | 표시할 때 YouTube에서 받는다(저장 안 함) |
+| 채널 제어권 확인 | 없음(남의 영상도 넣을 수 있다) | OAuth로 확인 |
+
+설계 전에 정해지지 않은 것은 다음과 같았다.
+
+- 보는 사람과 재생 방식. SSOT `ART-027`은 "외부 Portfolio"를 Artist Profile 항목으로 두고, `EVT-041`은 EVENT_PARTNER가 Artist Profile을 본다고 한다. 재생 방식은 1번 결정과 YouTube 정책에 걸린다.
+- 동시 추가에서도 10개를 지키는 장치, 탈퇴할 때 파기 방식, 요청 한도 묶음.
+- 서버가 플랫폼을 불러 제목·존재를 확인할지.
+
+## Rationale
+
+비교표의 관점은 정확성, 보안, 성능, 메모리, 확장성, 운영 부담, 사용자 경험, 구현량이다. 약관이 걸리는 결정은 "법·약관" 행을 더한다. 차이가 없는 관점도 행을 남긴다.
+
+### 1. 이름과 자리
+
+- "작업물"은 외부 계정에서 고른 영상(06)의 이름이라 쓰지 않는다. 화면 제목이 "공연 영상"이고 저장하는 것이 영상 파일이 아니라 링크라서 "공연 영상 링크"로 정했다. 용어집 추가는 지휘 세션에 요청한다(남은 일).
+- 폴더는 external_links를 잇는다. 1번(재생기 없음)과 2번(운영자 삭제)을 그대로 이어받는 후속 결정이기 때문이다.
+- 패키지는 `artist.schedule`·`artist.profile`처럼 `artist` 아래 하나다. 다른 모듈에 여는 타입은 없다(10번).
+
+### 2. 보는 사람과 경로
+
+보는 사람은 SSOT `ART-027`·`EVT-041`이 정한다(본인 관리, EVENT_PARTNER 열람). 다른 ARTIST·비로그인 공개는 09와 같이 NSU-173으로 둔다. 남은 선택은 본인 조회 경로를 따로 둘지였다.
+
+| 관점 | 가. 열람 경로 하나를 본인도 씀 (채택) | 나. `GET /me/performance-video-links`를 따로 둠 |
+|---|---|---|
+| 정확성 | 차이 없음 | 차이 없음 |
+| 보안 | 접근 규칙이 `ArtistReadAccess` 하나다(09·06과 같은 검증된 규칙) | 경로가 둘이라 접근 테스트가 두 벌이다 |
+| 성능 | 차이 없음(본인은 `users` 조회 없이 통과한다) | 차이 없음 |
+| 메모리 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 차이 없음 |
+| 운영 부담 | 문서·Scalar 경로가 하나 적다 | 경로 하나 더 |
+| 사용자 경험 | 차이 없음. 화면은 자기 `artistId`를 이미 안다(외부 계정 목록도 같은 방식) | 차이 없음 |
+| 구현량 | 컨트롤러 메서드 3개 | 4개 |
+
+수정(`PATCH`)과 순서 바꾸기는 화면에 없다. 제목을 고치려면 지우고 다시 넣는다. 많아야 10개라 페이지네이션은 두지 않는다(00 §5).
+
+### 3. 재생 방식 (2026-12-10 사용자 결정)
+
+모든 화면에서 원래 사이트로 가는 링크만 둔다. 마이페이지 "공연 영상"의 재생기도 걷어낸다. 사용자가 든 이유는 "새 탭으로 넘어가는 것은 MVP까지는 감수한다(큰 불편함이 아님)"이다. 재생기(어린이용 조회 포함)는 후속 이슈 NSU-239로 낸다.
+
+근거 문서(2026-12-10 확인):
+
+- YouTube API Services Developer Policies(https://developers.google.com/youtube/terms/developer-policies) III.E.4.j: "API Clients must look up the Made For Kids status of each YouTube video that it embeds on its site or app." "For each video that is designated Made For Kids, API Clients must turn off tracking". 조회 방법은 이 조항이 가리키는 안내서에 있다. 조항 자체는 API 이름을 적지 않는다.
+- 안내서 "Made for Kids status"(https://developers.google.com/youtube/data/guides/made_for_kids_status): "Using the YouTube Data API Service, call the videos.list endpoint". `part`에 `status`를 넣고 `status.madeForKids`를 읽는다.
+- YouTube 도움말 "Embed videos & playlists"(https://support.google.com/youtube/answer/171780): "The YouTube API Terms of Service and Developer Policies apply to all access and use of the YouTube embedded player." 키 없이 넣는 iframe을 빼는 문장은 없다. 정책 문서의 "API Client" 정의는 재생기를 이름으로 적지 않는다. 그래서 "단순 iframe도 III.E.4.j 대상"이라는 판단은 이 도움말 문장에 기댄다.
+- 같은 도움말은 개인 정보 보호 강화 모드(`youtube-nocookie.com`)를 적지만, 그것이 III.E.4.j의 추적 끄기를 대신한다는 문장은 없다.
+- external_links/00 1번(사용자 결정)과 SSOT v1.22 ⑤(초안, 외부 계정에서 고른 영상)도 재생기를 두지 않는다.
+- Vimeo 임베드 규칙은 확인하지 않았다.
+
+| 관점 | 가. 모든 화면 링크만 (채택) | 나. 마이페이지만 재생기 | 다. 재생기 + 어린이용 조회 | 라. 재생기, 조회 없음 |
+|---|---|---|---|---|
+| 정확성 | 지워진 영상은 원래 사이트에서 "없음"으로 보인다 | 가와 같다(본인 화면은 재생기 안 오류) | 조회 값이 최대 30일 늦을 수 있다 | 재생기 안 오류로 보인다 |
+| 보안 | 외부 스크립트를 넣지 않는다 | 마이페이지에 iframe(CSP `frame-src` 관리) | 나 + 서버의 Google API 키 | 나와 같다, 모든 화면 |
+| 법·약관 | III.E.4.j 대상이 아니다 | 마이페이지가 III.E.4.j를 지키지 않은 채 남는다 | 지킨다. API Data 30일 갱신·삭제 의무가 생긴다 | 모든 화면에서 III.E.4.j를 지키지 않는다 |
+| 성능 | 더 불러오는 것이 없다 | 누를 때 재생기 1~2MB | 추가할 때 Google 호출 1번(수백 ms, 장애 처리 필요) + 재생기 | 재생기 1~2MB |
+| 메모리 | 차이 없음 | 재생기를 연 탭이 수십 MB를 더 쓴다 | 나와 같다 | 나와 같다 |
+| 확장성 | 차이 없음 | 차이 없음 | 하루 할당량 10,000 units를 외부 계정 기능과 나눠 쓴다 | 차이 없음 |
+| 운영 부담 | 없음 | 공개 전 약관 점검에서 다시 걸린다 | 30일 재조회 작업, 키 교체, 할당량 감시 | 약관 위반 신고·차단 위험 |
+| 사용자 경험 | 새 탭으로 넘어간다 | 본인은 바로 보고, EVENT_PARTNER는 새 탭 | 모든 화면에서 바로 본다 | 다와 같다 |
+| 구현량 | 서버 변경 없음, 화면 iframe 제거 | 서버 변경 없음, 화면별 분기 | 서버 외부 연동·작업·테스트(이 PR 범위의 약 2배) | 서버 변경 없음 |
+
+NSU-239가 다를 고르면 응답에 어린이용 여부 필드를 더한다. 계약 17 §3은 응답에 필드가 더해질 수 있고 화면이 모르는 필드를 무시한다고 적는다. 기존 필드(`platform`, `videoId`, `vimeoHash`, `url`)는 그대로라 깨지지 않는다.
+
+### 4. 저장 모양
+
+| 관점 | 가. 플랫폼·ID·해시만 저장, 정규 주소는 서버가 만듦 (채택) | 나. 원래 주소도 저장해 그대로 돌려줌 |
+|---|---|---|
+| 정확성 | `youtu.be/ID`와 `watch?v=ID`를 같은 영상으로 본다(중복 판정이 ID로 정확하다) | 중복 판정에 ID를 따로 저장해야 한다. 응답 주소가 사용자마다 다른 모양이다 |
+| 보안 | 응답 `url`의 호스트가 `www.youtube.com`·`vimeo.com` 둘로 고정된다. 사용자 문자열을 링크로 내보내지 않는다 | 사용자 문자열이 링크가 된다. 화면이 `javascript:`·다른 호스트를 한 번 더 막아야 한다 |
+| 성능 | 차이 없음 | 차이 없음 |
+| 메모리 | 행이 수십 바이트다 | 행마다 주소 최대 2KB |
+| 확장성 | 차이 없음 | 차이 없음 |
+| 운영 부담 | runbook이 영상 ID로 바로 찾는다 | 주소 모양이 제각각이라 ID 칸이 없으면 찾기 어렵다 |
+| 사용자 경험 | 공유 주소의 시작 시각(`t`)·추적 쿼리(`si`)가 빠진다. 지금 화면도 ID만 쓰므로 바뀌는 것은 없다 | 시작 시각이 남는다 |
+| 개인정보 | 추적 쿼리(`si`: 공유한 사람 식별)를 저장하지 않는다 | 추적 쿼리를 저장하고 EVENT_PARTNER에게 보여 준다 |
+| 구현량 | 정규 주소 함수 하나 | 저장 칸 하나 |
+
+제목은 화면과 같이 60자다. 서버는 다른 사용자 입력 문자열(05 §2)처럼 코드포인트로 센다. 화면의 `maxLength`(UTF-16)가 더 엄격해서 화면에서 넣은 제목은 서버에서 거절되지 않는다.
+
+### 5. 주소 해석
+
+서버가 다시 해석하는 이유는 서버가 신뢰 경계이기 때문이다. 화면 검사만 믿으면 다른 클라이언트가 아무 문자열이나 저장할 수 있다.
+
+| 관점 | 가. RFC 3986(`java.net.URI`) + 화면과 같은 호스트·ID 규칙 (채택) | 나. WHATWG URL 구현을 서버에 들여옴 |
+|---|---|---|
+| 정확성 | 공유 버튼·주소창에서 복사한 주소는 화면과 결과가 같다. 빗금 없는 `https:youtu.be/ID`, 역슬래시, 주소 안의 탭·줄바꿈, 전각 호스트는 화면은 받고 서버는 거절한다 | 화면과 결과가 모든 입력에서 같다 |
+| 보안 | 표준 라이브러리다. 결과는 ID 정규식으로 다시 좁힌다 | 새 의존성(공급망)이 생긴다 |
+| 성능 | 차이 없음 | 차이 없음 |
+| 메모리 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 차이 없음 |
+| 운영 부담 | 차이를 계약에 적고 테스트로 묶는다 | 의존성 갱신 |
+| 사용자 경험 | 차이 나는 주소는 `400 PERFORMANCE_VIDEO_LINK_URL_INVALID`이고 화면의 주소 오류 문구가 뜬다. 정상 경로로 만들어지지 않는 주소라 겪기 어렵다 | 차이 없음 |
+| 구현량 | 해석 함수 하나와 단위 테스트 | 라이브러리 연동 |
+
+세부 규칙:
+
+- 경로 조각은 퍼센트 인코딩을 풀지 않는다(`URI.getRawPath()`). 화면의 `URL.pathname`도 풀지 않는다. 쿼리 `v`·`h`는 화면의 `searchParams.get`처럼 첫 값을 풀어서 본다.
+- ID 정규식은 전체 일치(`Matcher.matches()`)로 본다. Java의 `$`는 끝 줄바꿈 앞에서도 맞기 때문이다. DB `CHECK`가 한 번 더 막는다.
+- 화면의 `\w`는 ASCII다. 서버와 DB는 같은 집합을 `[A-Za-z0-9_-]`로 적는다. 정규식 엔진마다 `\w`의 범위가 달라질 수 있기 때문이다.
+- 주소는 앞뒤 공백을 지운 뒤 2,048자까지 해석한다. 화면에 길이 제한이 없어 서버가 정한다. 영상 주소에 필요한 길이보다 넉넉하고, 본문 64KiB 상한 안이다.
+
+### 6. 개수 상한과 중복
+
+상한 10개는 화면(`MAX_VIDEOS`)과 같다. 모든 작성 경로에 같은 상한이 걸려야 목록 응답 크기가 묶이고 페이지네이션 없이 갈 수 있다.
+
+| 관점 | 가. 아티스트별 advisory 잠금 + `BEFORE INSERT` 트리거가 셈 (채택) | 나. 앱이 `users` 행을 `FOR UPDATE`로 잡고 셈 | 다. 잠금 없이 앱이 셈 |
+|---|---|---|---|
+| 정확성 | 동시 추가에도 10개를 넘지 않는다. 운영자 SQL도 막는다 | API는 지키지만 운영자 SQL은 막지 못한다 | 동시 추가 두 개가 9개에서 모두 통과해 11개가 된다 |
+| 보안 | 차이 없음 | 차이 없음 | 상한을 넘는 행을 만들 수 있다 |
+| 성능 | 같은 아티스트의 추가만 줄을 선다. 잠금 대기는 3초 상한 | 프로필 저장·계정 작업까지 같은 줄에 선다 | 대기 없음 |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성 | 아티스트끼리는 서로 기다리지 않는다 | 가와 같다 | 가와 같다 |
+| 운영 부담 | V13과 같은 장치라 읽는 법이 같다. `READ COMMITTED` 밖의 추가는 트리거가 거절한다 | 작성 경로마다 잠금을 기억해야 한다 | 상한이 깨진 행을 손으로 정리한다 |
+| 사용자 경험 | 차이 없음(정상 사용에서는 대기가 없다) | 프로필 저장이 드물게 늦어진다 | 차이 없음 |
+| 구현량 | 트리거 함수 하나(V13을 본뜬다) | 앱 코드 | 가장 적다 |
+
+중복 처리:
+
+| 관점 | 가. `409 PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS` (채택) | 나. 이미 있는 행을 `200`으로 돌려줌(멱등) |
+|---|---|---|
+| 정확성 | 보낸 제목이 저장되지 않았다는 것을 알 수 있다 | 다른 제목을 보내도 성공처럼 보인다 |
+| 보안 | 차이 없음 | 차이 없음 |
+| 성능 | 차이 없음 | 차이 없음 |
+| 메모리 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 차이 없음 |
+| 운영 부담 | 차이 없음 | 차이 없음 |
+| 사용자 경험 | 지금 화면처럼 "이미 등록한 영상이에요."를 보여 준다. 응답을 못 받고 다시 보낸 경우도 이 응답과 목록 다시 읽기로 결과를 안다 | 화면이 중복을 알리지 못한다 |
+| 구현량 | 차이 없음 | 상태 코드 분기 |
+
+- 중복을 상한보다 먼저 본다. 10번째 추가의 응답을 받지 못해 다시 보낸 요청이 "상한 초과"가 아니라 "이미 등록함"을 받아야 화면이 앞 요청의 성공을 알 수 있다.
+- Vimeo 해시만 다른 주소는 같은 영상이다. 해시는 일부 공개 영상의 열람 키일 뿐 다른 영상을 가리키지 않는다.
+- 다른 아티스트가 같은 영상을 넣는 것은 막지 않는다. 합동 공연처럼 여러 아티스트가 같은 영상에 나올 수 있다.
+- 멱등 키는 두지 않는다. 다시 보낸 추가는 `409`로 끝나고 행이 늘지 않는다(11과 같은 방침).
+
+### 7. 탈퇴 파기
+
+SSOT `AUTH-162`(v1.25 초안) 5항은 탈퇴 처리 안에서 DB의 개인정보를 즉시 파기하게 한다. authentication/02 D4(강석윤 님, Proposed)는 "DB 트리거는 V11만, 나머지는 탈퇴 절차 코드가 지운다"이다. 그 뒤 #370 D9(재생 기록)와 profile_image/00 D9(H2, 2026-12-08 사용자 결정)가 "잠금 순서·보존 조건·삭제 순서가 없는 표"는 트리거로 지우는 예외를 두었다.
+
+| 관점 | 가. 계정 상태 트리거 (채택) | 나. 탈퇴 절차 코드가 지움(D4 문구) |
+|---|---|---|
+| 정확성 | 어느 경로로 탈퇴해도(API, 운영자 SQL) 같은 트랜잭션에서 지운다 | 탈퇴 경로마다 삭제를 기억해야 한다 |
+| 보안·개인정보 | 파기 누락 경로가 없다 | 운영자 SQL 탈퇴에서 빠질 수 있다 |
+| 성능 | 탈퇴 UPDATE에 `DELETE` 한 문장(행 10개 이하, 유일 제약의 색인 사용) | 같다 |
+| 메모리 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 차이 없음 |
+| 운영 부담 | D4의 "V11만 트리거"에 예외가 하나 더 생긴다(#370·#387과 같은 예외). D4 표에 행 추가를 요청한다 | NSU-167 담당이 호출 한 줄을 넣는다. 그 전까지 탈퇴해도 링크가 남는다 |
+| 사용자 경험 | 차이 없음 | 차이 없음 |
+| 구현량 | 트리거 함수 하나와 테스트 | 공개 삭제 메서드와 NSU-167 쪽 호출 |
+
+- 이 표에는 D4가 절차 코드를 고른 이유(잠금 순서·보존 조건·삭제 순서)가 없다. 보존할 기록이 없고, 다른 표가 이 표를 참조하지 않는다.
+- 강석윤 님이 #370·#387 리뷰에서 트리거 방식에 반대하면 이 결정도 다시 정한다.
+- 정지(`SUSPENDED`)는 지우지 않는다(`AUTH-162` 5항).
+- 삽입 가드가 함께 있어야 "탈퇴한 사용자의 행이 남지 않는다"가 성립한다. 추가가 `users` 행을 `FOR SHARE`로 잡고, 탈퇴 UPDATE는 그 잠금을 기다린 뒤 트리거로 커밋된 행을 지운다. 계약 17 §5.3에 순서별 결과가 있다.
+
+### 8. 요청 한도
+
+| 관점 | 가. 새 묶음 `PERFORMANCE_VIDEO_LINK` 20건/30초 (채택) | 나. `PROFILE` 묶음을 함께 씀 | 다. `ARTIST_SCHEDULE` 묶음을 함께 씀 | 라. 한도 없음 |
+|---|---|---|---|---|
+| 정확성 | 기능마다 따로 센다 | 영상 10개를 넣으면 프로필 저장이 한동안 `429`다 | 일정 입력과 영상 입력이 서로 막는다 | 차이 없음 |
+| 보안 | 추가·삭제 반복으로 DB 쓰기를 쏟는 것을 막는다 | 가와 같다 | 가와 같다 | 막지 못한다 |
+| 성능 | 한 아티스트의 쓰기가 잠금 대기로 DB 연결을 쥐는 수를 묶는다 | 가와 같다 | 가와 같다 | 묶지 못한다 |
+| 메모리 | Redis 키 하나(장애 때 메모리 버킷 하나) 더 | 차이 없음 | 차이 없음 | 없음 |
+| 확장성 | 차이 없음 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 운영 부담 | 설정 줄 2개와 ADR 표 행 | 없음 | 없음 | 없음 |
+| 사용자 경험 | 10개를 한 번에 넣고 몇 개를 지워도 걸리지 않는다 | 프로필 저장이 막힌다 | 일정 입력이 막힌다 | 차이 없음 |
+| 구현량 | enum 값 하나와 설정 | 가장 적다 | 가장 적다 | 없음 |
+
+- 숫자는 `ARTIST_SCHEDULE`과 같다(연달아 20건, 30초마다 1건). 영상 10개를 한 번에 넣고 일부를 바꿔도 연달아 20건 안에 든다.
+- 장애 동작은 `MEMORY_FALLBACK`이다. 외부 비용이 없는 DB 쓰기라 Redis가 멈췄다고 거절할 이유가 없다(user_request_limit/00의 기준).
+- 조회는 세지 않는다. 09·06의 열람과 같다.
+
+### 9. 외부 호출
+
+공개 API 검토(`public-api-scout`, public-apis 목록 2026-12-10): YouTube(OAuth)·Vimeo(OAuth) 공식 API, unfurlr(apiKey, 개인 호스팅), Video to Markdown이 나왔다. 두 플랫폼의 oEmbed는 목록에 없다. 외부 서비스의 무료 한도는 확인하지 않았다(채택하지 않아 문서를 읽지 않았다).
+
+| 관점 | 가. 외부 호출 없음 (채택) | 나. oEmbed로 제목·존재 확인 | 다. YouTube Data API로 확인 |
+|---|---|---|---|
+| 정확성 | 지워진 영상·비공개 영상도 저장된다. 원래 사이트에서 "없음"으로 보인다 | 저장할 때 있는지 안다(그 뒤 지워지는 것은 모른다) | 나와 같고 공개 상태까지 안다 |
+| 보안 | 서버가 외부로 나가지 않는다 | 사용자 입력으로 외부 요청을 만든다(정규 주소로만 부르면 SSRF는 없다) | Google API 키를 보관한다 |
+| 법·약관 | YouTube API Data가 생기지 않는다(아래) | YouTube oEmbed 응답이 API Data인지 확인하지 않았다 | 받은 값은 API Data라 30일 보관 제한(external_links/00 14번)이 걸린다 |
+| 성능 | 추가가 DB 작업만이다 | 추가마다 외부 왕복 수백 ms, 장애 때 시간 초과까지 기다린다 | 나와 같다 |
+| 메모리 | 차이 없음 | 차이 없음 | 차이 없음 |
+| 확장성 | 차이 없음 | 플랫폼의 요청 제한에 걸린다 | 하루 할당량 10,000 units를 외부 계정 기능과 나눠 쓴다 |
+| 운영 부담 | 없음 | 외부 장애 감시와 대체 동작 | 키 교체, 할당량 감시, 30일 재조회 |
+| 사용자 경험 | 제목을 직접 쓴다(지금 화면과 같다) | 제목을 자동으로 채울 수 있다 | 나와 같다 |
+| 구현량 | 없음 | HTTP 클라이언트, 시간 초과·재시도, 가짜 응답 테스트 | 나 + 키 설정 |
+
+- YouTube Developer Policies IV는 API Data를 "YouTube API 서비스를 통해 API Client에 제공된 데이터"로 정의한다. 사용자가 직접 넣은 주소·ID를 API Data로 보는 문장은 없다. 서버가 YouTube API를 부르지 않으면 30일 제한은 걸리지 않는다.
+- NSU-239가 어린이용 조회(3번 다)를 넣을 때 이 결정을 다시 정한다.
+
+### 10. 표시 전용
+
+SSOT v1.22 ④(초안)는 외부 플랫폼 정보를 화면 표시 전용으로 두고 분석·추천·AI 입력에 쓰지 않게 한다. 공연 영상 링크도 아티스트가 넣은 외부 플랫폼 정보다. 같은 원칙을 적용하고, 문서만이 아니라 테스트로 강제한다(`ExternalAccountDisplayOnlyScanTest`와 같은 방식).
+
+- 스캔 대상: 모듈 밖 `src/main`의 Java·SQL·설정 파일.
+- 금지 문자열: 패키지 이름 `artist.performancevideo`, 표 이름 `performance_video_links`.
+- 예외: 이 표를 만드는 `V30` 마이그레이션.
+- 스캔이 모듈 안 파일에서는 문자열을 찾는지 확인하는 자기 검사 테스트를 둔다(스캔이 아무것도 못 읽어 통과하는 것을 막는다).
+
+### 11. 신고 처리
+
+external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 우리는 영상 파일을 갖지 않고 링크만 가진다. 영상 자체가 문제면 플랫폼에 신고하고, 우리 링크는 운영자가 24시간 안에 지운다.
+
+- runbook `external_account_takedown.md`에 "공연 영상 링크" 절을 더한다(찾기, 지우기, 확인, 알림 문구).
+- 사유 코드와 감사 표는 두지 않는다. 외부 계정은 연결·해제 기록이 SSOT `AUDIT-099` 대상이라 감사 표가 있지만, 공연 영상 링크에는 그런 요구사항이 없다. 처리 기록은 runbook 처리 순서 1·7의 접수 기록에 남긴다.
+- 지운 링크를 다시 거는 것은 막지 않는다(2번과 같다).
+
+### 12. 쓰기 공통
+
+09·11의 규칙을 그대로 따른다. 검사 순서와 이유는 계약 17 §4에 있다.
+
+- 추가만 `ACTIVE`를 본다. 삭제와 조회는 계정 상태를 보지 않는다. 정보주체가 자기 정보를 지우는 것을 막지 않기 위해서다(개인정보보호법 §36).
+- 다른 아티스트의 링크 ID 삭제는 `204`다. `404`나 `403`을 주면 남의 링크 ID가 있는지 드러난다.
+- 시연 서버 차단은 전역 필터가 한다. 허용 목록에 더할 것은 없다.
+- 본문은 전역 64KiB 상한(00 §12)을 받는다.
+
+### 13. 로그와 개인정보
+
+- 제목은 아티스트가 쓴 자유 문자열이고 영상 ID는 개인을 찾는 단서가 될 수 있다. 로그에 남기지 않는다(09 §6과 같은 장치).
+- 처리방침 수집 항목은 NSU-165가 쓴다. 이 PR은 문안을 요청만 한다.
+
+### 14. API 문서
+
+- 태그 `공연 영상 링크`를 00 §10.1 목록에 더한다.
+- `OpenApiDocsIntegrationTest`: 인증이 필요한 동작 수(`otherApis`)에 3을 더한다(`GET`·`POST`·`DELETE`). `/api/v1/artists/` 아래 경로를 Trust Profile로 묶는 규칙보다 앞에 `performance-video-links` → `공연 영상 링크` 대응을 둔다.
+
+## 설계 상세
+
+### 모듈 지도
+
+| 파일(`com.nsu.capstone.artist.performancevideo`) | 하는 일 |
+|---|---|
+| `PerformanceVideoLinkController` | 세 경로. `POST`·`DELETE`에 `@UserRequestLimit(PERFORMANCE_VIDEO_LINK)`, `@PreAuthorize`(ARTIST) |
+| `PerformanceVideoLinkService` | 조회(`ArtistReadAccess`), 추가(계약 17 §5.1 순서), 삭제 |
+| `PerformanceVideoLinkRepository` | `JdbcClient`. advisory 잠금, 중복 확인, 저장, 삭제, 목록. SQLState 대응 |
+| `VideoUrlParser` | 주소 → `ParsedVideo`(플랫폼, 영상 ID, 해시). 상태가 없는 함수 |
+| `VideoPlatform` | `YOUTUBE`·`VIMEO`와 정규 주소 만들기 |
+| 요청·응답 record | `url`·`title`은 `JsonStringOnlyDeserializer`(11과 같다) |
+
+- 새 `src/main/java` 파일은 Lombok 권장 규칙을 따르고 `lombok-style-files.txt`에 더한다.
+- 바꾸는 공용 파일: `ErrorCode`(코드 5개), `RequestBudget`·`user-request-limit.properties`, `SecurityConfig`(`/api/v1/me/performance-video-links`·`/**` → ARTIST), `OpenApiDocsIntegrationTest`, `UserRequestLimitCoverageIntegrationTest`. `ErrorCode`·`SecurityConfig`는 강석윤 님이 만든 파일이라 PR 특이사항에 적는다.
+
+### 마이그레이션 스케치
+
+```sql
+-- V30__create_performance_video_links.sql (번호는 머지 직전 main 최대 + 1)
+-- FK를 만들고 users에 트리거를 걸 때 users 잠금이 필요하다. 3초 안에 얻지 못하면 마이그레이션을 실패시킨다.
+SET LOCAL lock_timeout = '3s';
+
+CREATE TABLE performance_video_links (
+    id         UUID        PRIMARY KEY,
+    artist_id  UUID        NOT NULL REFERENCES users (id),
+    platform   TEXT        NOT NULL,
+    video_id   TEXT        NOT NULL,
+    vimeo_hash TEXT,
+    title      VARCHAR(60) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    -- 같은 아티스트의 같은 영상은 하나. 목록·개수·탈퇴 삭제·FK가 이 색인의 앞 칸(artist_id)을 쓴다.
+    CONSTRAINT uq_performance_video_links_video UNIQUE (artist_id, platform, video_id),
+    CONSTRAINT ck_performance_video_links_platform CHECK (platform IN ('YOUTUBE', 'VIMEO')),
+    CONSTRAINT ck_performance_video_links_video_id CHECK (
+        (platform = 'YOUTUBE' AND video_id ~ '^[A-Za-z0-9_-]{11}$')
+        OR (platform = 'VIMEO' AND video_id ~ '^[0-9]{6,12}$')
+    ),
+    CONSTRAINT ck_performance_video_links_vimeo_hash CHECK (
+        vimeo_hash IS NULL OR (platform = 'VIMEO' AND vimeo_hash ~ '^[0-9a-f]{6,20}$')
+    ),
+    -- 제목은 앱이 앞뒤에서 지우는 글자(UserText.spacing)가 아닌 글자를 하나 이상 담는다(V13과 같은 식).
+    CONSTRAINT ck_performance_video_links_title CHECK (title ~ '[^\u0009-\u000D\u001C-\u0020\u00A0\u1680\u2000-\u200B\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]')
+);
+-- shortcut: (platform, video_id) 색인이 없어 runbook의 영상 ID 조회는 표 전체를 읽는다. 행이 10만 개를 넘으면 색인을 더한다.
+
+-- 트리거 함수는 search_path를 고정하고 표를 트리거가 걸린 표의 스키마(TG_TABLE_SCHEMA)로 한정한다(V11·V29와 같은 장치).
+
+-- 새 행: ACTIVE ARTIST만, 아티스트당 10개까지.
+CREATE FUNCTION performance_video_links_insert_guard() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    owner_id UUID;
+    link_count BIGINT;
+BEGIN
+    -- 세기는 잠금 뒤의 새 스냅숏에 기댄다. 높은 격리 수준은 앞 트랜잭션의 행을 놓치므로 거절한다(V13과 같다).
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION '공연 영상 링크 추가는 READ COMMITTED에서만 처리한다: %',
+            current_setting('transaction_isolation')
+            USING ERRCODE = 'invalid_transaction_state';
+    END IF;
+    -- 탈퇴 UPDATE와 순서를 정하려고 users를 FOR SHARE로 읽는다.
+    EXECUTE format('SELECT id FROM %I.users WHERE id = $1 AND role = ''ARTIST'' AND status = ''ACTIVE'' FOR SHARE',
+                   TG_TABLE_SCHEMA)
+        INTO owner_id USING NEW.artist_id;
+    IF owner_id IS NULL THEN
+        RAISE EXCEPTION '활성 아티스트만 공연 영상 링크를 추가한다'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'ck_performance_video_links_active_artist';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('performance_video_links:' || NEW.artist_id::text, 0));
+    EXECUTE format('SELECT count(*) FROM %I.performance_video_links WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        INTO link_count USING NEW.artist_id;
+    IF link_count >= 10 THEN
+        RAISE EXCEPTION '공연 영상 링크는 아티스트당 10개까지다'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'ck_performance_video_links_limit';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_performance_video_links_insert_guard
+    BEFORE INSERT ON performance_video_links
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_insert_guard();
+
+-- 가드는 INSERT에만 있으므로 주인을 바꾸는 UPDATE는 막는다.
+CREATE FUNCTION performance_video_links_keep_owner() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF NEW.artist_id <> OLD.artist_id THEN
+        RAISE EXCEPTION '공연 영상 링크의 주인은 바꿀 수 없다' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_performance_video_links_keep_owner
+    BEFORE UPDATE OF artist_id ON performance_video_links
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_keep_owner();
+
+-- 탈퇴(7번): 같은 트랜잭션에서 그 사용자의 행을 지운다.
+CREATE FUNCTION performance_video_links_erase_on_withdrawal() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    -- REPEATABLE READ에서는 탈퇴 스냅숏 뒤에 커밋된 행을 보지 못해 남길 수 있다.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION '탈퇴는 READ COMMITTED에서만 처리한다(공연 영상 링크 파기): %',
+            current_setting('transaction_isolation');
+    END IF;
+    EXECUTE format('DELETE FROM %I.performance_video_links WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        USING NEW.id;
+    RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
+    AFTER UPDATE OF status ON users
+    FOR EACH ROW
+    WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
+    EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
+```
+
+검토(`supabase-postgres-best-practices`):
+
+- 기본키: 앱이 만드는 UUIDv7이라 색인에 순서대로 쌓인다.
+- 문자열 타입: 형식이 `CHECK`로 묶이는 칸은 `TEXT`, 길이가 규칙인 제목만 `VARCHAR(60)`이다(V13·V29와 같다). PostgreSQL의 `VARCHAR(n)`은 글자(코드포인트) 수로 세서 서버 규칙과 같다.
+- FK 색인: `artist_id`가 유일 제약 색인의 첫 칸이라 따로 만들지 않는다.
+- 색인: 목록(`WHERE artist_id = ? ORDER BY created_at DESC, id DESC`)은 유일 제약 색인으로 행을 찾고 10개 이하를 메모리에서 정렬한다. 정렬용 색인은 더하지 않는다.
+- 잠금 순서: 추가는 `users` → advisory → 행, 탈퇴는 `users` → 행이다. 방향이 같아 교착이 없다. 트랜잭션 안에서 외부 호출을 하지 않는다.
+- 마이그레이션 잠금: `CREATE TABLE`의 FK와 `users` 트리거가 `users`에 `SHARE ROW EXCLUSIVE`를 잡는다. 빈 표 생성이라 잠금 시간은 짧고, 3초 안에 잡지 못하면 실패한다.
+- 롤백: 표를 지우면 입력된 링크가 사라진다. 되돌릴 때는 새 마이그레이션으로 트리거만 끄고 표는 남긴다(PR 설명에 적는다).
+
+### SQL 스케치
+
+```sql
+-- 추가 (한 트랜잭션, READ COMMITTED)
+SET LOCAL lock_timeout = '3s';
+-- ArtistWriteAccess.require(:me): SELECT … FROM users WHERE id = :me FOR SHARE
+SELECT pg_advisory_xact_lock(hashtextextended('performance_video_links:' || :me, 0));
+SELECT EXISTS (
+    SELECT 1 FROM performance_video_links
+    WHERE artist_id = :me AND platform = :platform AND video_id = :videoId
+);
+INSERT INTO performance_video_links (id, artist_id, platform, video_id, vimeo_hash, title, created_at)
+VALUES (:id, :me, :platform, :videoId, :vimeoHash, :title, :createdAt);
+
+-- 삭제
+SET LOCAL lock_timeout = '3s';
+DELETE FROM performance_video_links WHERE id = :linkId AND artist_id = :me;
+
+-- 목록 (대상 확인은 ArtistReadAccess)
+SELECT id, platform, video_id, vimeo_hash, title
+FROM performance_video_links
+WHERE artist_id = :artistId
+ORDER BY created_at DESC, id DESC;
+```
+
+SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED`, `23505` + `uq_performance_video_links_video` → `409 PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS`, `55P03`·`40P01` → `503 PERFORMANCE_VIDEO_LINK_BUSY`. 그 밖의 DB 오류는 `500`이다.
+
+## Consequences
+
+- 화면(이성범 님): 계약 17 §8대로 바뀐다. 브라우저 저장을 서버 호출로 바꾸고, 응답 키(`platform` 대문자, `vimeoHash`, 서버 `id`)를 맞추고, 마이페이지의 재생기를 걷어내 새 탭 링크로 바꾼다(3번). 요청은 지휘 세션이 Slack `#dev`로 한다.
+- EVENT_PARTNER 화면에 붙이는 일은 아티스트 프로필 화면이 이 API를 부르면 된다.
+- 탈퇴(NSU-167): 7번 트리거가 지운다. D3(탈퇴한 계정의 요청은 `401`)을 넣으면 계약 17 §9 "계정 상태"의 `WITHDRAWN` 기대값을 바꾼다.
+- 처리방침(NSU-165): 수집 항목을 더해야 실사용자에게 열 수 있다.
+- 남의 영상: 채널 제어권을 확인하지 않으므로 아티스트가 남의 공연 영상을 넣을 수 있다. 신고가 오면 runbook으로 지운다(11번). 확인 배지·신뢰 점수에 쓰지 않으므로(10번) 점수를 부풀릴 수는 없다.
+- 강석윤 님이 만든 `ErrorCode`·`SecurityConfig`를 고친다. PR 특이사항에 적는다.
+
+## Excluded
+
+| 뺀 것 | 이유 | 다시 볼 때 |
+|---|---|---|
+| 재생기(iframe)와 어린이용 조회 | 3번(2026-12-10 사용자 결정) | NSU-239(공연 영상을 화면 안에서 재생: YouTube 어린이용 여부 조회와 재생기) |
+| 브라우저에 남은 옛 목록 옮기기 | 공개 전이라 실제 사용자의 데이터가 없다. 옮기는 화면·API가 따로 필요하다 | 없음 |
+| 제목 수정(`PATCH`) | 화면에 없다. 지우고 다시 넣는다 | 화면이 수정을 넣을 때 |
+| 순서 바꾸기 | 화면에 없다. 최근 추가가 앞이다 | 화면이 끌어 놓기를 넣을 때 |
+| 플랫폼 제목·썸네일 가져오기 | 9번 | NSU-239 |
+| 영상 존재 확인 | 9번 | 같다 |
+| 영상 파일 업로드 | 저장·전송 비용과 저작권 책임이 생긴다. 공연 영상은 플랫폼 링크로 보여 준다 | 없음 |
+| 신고 API·감사 표 | 11번 | 관리자 기능(NSU-104) |
+| 응답의 `createdAt` | 화면이 쓰지 않는다. 순서는 응답 배열 순서로 준다 | 화면이 날짜를 보여 줄 때 |
+| 멱등 키 | 다시 보낸 추가는 `409`로 끝난다(6번) | 없음 |
+| 다른 ARTIST·비로그인 공개 | 09와 같이 NSU-173 | NSU-173 |
+
+## Reused
+
+| 재사용 | 출처 |
+|---|---|
+| `ArtistReadAccess`(열람 접근 규칙) | NSU-37(06), 09 §4.2 |
+| `ArtistWriteAccess`(쓰기 계정 확인, `users` 행 `FOR SHARE`) | NSU-119 |
+| `UserText`(제목 정리와 길이 규칙) | NSU-119, 05 §2 |
+| `JsonStringOnlyDeserializer` | 11(일정 이름) |
+| `UuidV7Generator` | 행사 등록 |
+| 아티스트별 advisory 잠금 + 세는 트리거, 삽입 가드, 소유자 고정 | V13(`artist_schedules`) |
+| 탈퇴 트리거 | V29(`profile_images`), #370 D9 |
+| `lock_timeout` 3초 → `503`, SQLState 대응 | 06 §11.3, 09, 11 |
+| `@UserRequestLimit`·`RequestBudget` | NSU-100(user_request_limit/00) |
+| 표시 전용 소스 스캔 | `ExternalAccountDisplayOnlyScanTest` |
+| 주소 해석 규칙 | 화면 `video-link.js` |
+| 로그 차단 장치 | ADR logging/00 Decision 7·8 |
+
+새 의존성은 없다. 주소 해석은 `java.net.URI`로 한다.
+
+## Rejected Alternatives
+
+| 대안 | 버린 이유 |
+|---|---|
+| 기존 `external_account_works`에 넣기 | 그 표는 연결된 YouTube 채널에서 고른 영상이고 연결이 지워지면 함께 지워진다. 직접 넣은 Vimeo 주소를 담을 수 없다 |
+| 아티스트 프로필(`artist_profiles`)의 JSON 칸 | 프로필 `PUT` 전체 교체와 섞여 동시 수정이 서로 덮는다. 개수·중복을 DB가 지킬 수 없다 |
+| 재생기 유지(3번 나·라) | III.E.4.j를 지키지 않은 채 남는다 |
+| 원래 주소 저장(4번 나) | 추적 쿼리 노출, 사용자 문자열을 링크로 내보냄 |
+| 상한을 앱만 검사(6번 나·다) | 운영자 SQL과 동시 추가가 상한을 넘긴다 |
+| 중복을 `200`으로(6번 나) | 다른 제목을 보내도 성공처럼 보인다 |
+| `PROFILE` 한도 묶음 공유(8번 나) | 영상을 넣으면 프로필 저장이 막힌다 |
+| 탈퇴 절차 코드가 지움(7번 나) | 탈퇴 경로마다 기억해야 하고, NSU-167 전에는 남는다 |
+| oEmbed·Data API 호출(9번 나·다) | 외부 장애가 추가를 막고, YouTube API Data 의무가 생긴다 |
+| WHATWG URL 라이브러리(5번 나) | 새 의존성. 차이 나는 주소는 정상 경로로 만들어지지 않는다 |
+
+## 남은 일
+
+| 할 일 | 맡는 곳 |
+|---|---|
+| authentication/02 D4 표에 공연 영상 링크 행 추가 | 강석윤 님(NSU-167). 요청 문안은 설계 세션이 지휘 세션에 넘긴다 |
+| 처리방침 수집 항목(공연 영상 링크: 플랫폼, 영상 ID, 제목. 보관: 회원이 지우거나 탈퇴할 때까지) | NSU-165. 지휘 세션이 Linear에 올린다 |
+| 용어집에 "공연 영상 링크" 추가(_Avoid_: 작업물, 영상 포트폴리오) | 지휘 세션이 Linear 용어집에 올린다 |
+| 화면 연결(계약 17 §8) | 이성범 님. 지휘 세션이 Slack `#dev`로 요청한다 |

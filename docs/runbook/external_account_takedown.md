@@ -158,3 +158,75 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 ## 같은 링크를 다시 걸 때
 
 지운 링크를 다시 거는 것을 막는 차단 기록은 두지 않는다(ADR 2번, 사용자 결정). 다시 걸면 이 절차로 다시 지운다. 반복되면 계정 조치(곡 신고의 반복 침해 조치, NSU-104)로 다룬다.
+
+## 공연 영상 링크
+
+공연 영상 링크는 아티스트가 마이페이지 "공연 영상"에 직접 넣은 YouTube·Vimeo 영상 주소다([17 공연 영상 링크 API](../api/17_performance_video_links.md)). 외부 계정 연결과 다른 표(`performance_video_links`)에 있다. 우리는 영상 파일을 갖지 않고 플랫폼과 영상 ID, 아티스트가 쓴 제목만 가진다.
+
+- 접수 창구, 처리 기한(24시간), 처리 순서 1·7(접수 기록과 회신)은 위와 같다.
+- 사유 코드와 운영자 감사 기록은 없다([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 11번). 신고 종류, 지운 행의 `id`, 처리 시각은 접수 기록에 적는다.
+- 영상 자체가 문제인 신고는 YouTube·Vimeo에 신고하도록 안내한다. 우리 링크를 지우는 일과 별개다.
+
+### 공연 영상 링크 찾기
+
+읽기만 하는 조회다. 신고된 링크에서 플랫폼과 영상 ID를 뽑는다.
+
+| 신고된 링크 | `platform` | 영상 ID 모양 |
+|---|---|---|
+| YouTube `https://www.youtube.com/watch?v=<영상 ID>`, `https://youtu.be/<영상 ID>`, `https://www.youtube.com/shorts/<영상 ID>` | `YOUTUBE` | 영문자·숫자·`-`·`_` 11자 |
+| Vimeo `https://vimeo.com/<영상 ID>`(뒤에 `/<해시>`가 붙을 수 있다) | `VIMEO` | 숫자 6~12자 |
+
+"대상 찾기"의 확인을 그대로 한다. ID가 위 모양인지 눈으로 확인하고, 작은따옴표·역슬래시가 하나라도 보이면 붙이지 않고 신고자에게 링크를 다시 받는다. `\set` 줄 끝에는 주석을 달지 않는다. `platform` 값은 `YOUTUBE`나 `VIMEO` 중 하나만 적는다.
+
+```sql
+\set platform 'YOUTUBE'
+\set video_id '여기에 영상 ID만'
+
+SELECT id, artist_id, platform, video_id, title, created_at
+FROM performance_video_links
+WHERE platform = :'platform'
+  AND video_id = :'video_id';
+```
+
+- 같은 영상을 여러 아티스트가 넣을 수 있어 여러 줄이 나올 수 있다. 권리 침해 신고면 모든 줄을 지운다. 사칭 신고(남의 공연 영상을 자기 것처럼 넣음)면 신고가 가리키는 아티스트의 줄만 지운다. 누구인지 알 수 없으면 24시간을 넘기지 않도록 모두 지우는 쪽을 먼저 고려한다.
+- 조회 결과가 없으면 이미 지워진 것이다. 신고자에게 그렇게 회신하고 끝낸다.
+- 이 조회는 표 전체를 읽는다. 아티스트당 10개라 표가 작다(ADR external_links/01 마이그레이션 스케치의 shortcut).
+
+### 공연 영상 링크 삭제 SQL
+
+줄마다 `\set` 두 줄만 바꿔서 `psql`로 실행한다. `link_id`와 `artist_id`는 "공연 영상 링크 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 링크 ID로 정한다. 아티스트 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않아 앱의 삭제도 잠금을 잡지 않는다.
+
+```sql
+\set ON_ERROR_STOP on
+\set link_id '00000000-0000-0000-0000-000000000000'
+\set artist_id '00000000-0000-0000-0000-000000000000'
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DELETE FROM performance_video_links
+WHERE id = (:'link_id')::uuid
+  AND artist_id = (:'artist_id')::uuid
+RETURNING id, artist_id, platform, video_id;
+COMMIT;
+```
+
+- `DELETE 1`과 지운 줄이 보이면 링크 1개를 지운 것이다. `DELETE 0`이면 그 링크가 이미 없다. 조회한 뒤 아티스트가 지운 경우다. "공연 영상 링크 찾기"부터 다시 한다.
+- 잠금을 5초 안에 얻지 못하면 실패한다. 다시 실행한다.
+
+### 공연 영상 링크 삭제 뒤 확인
+
+"공연 영상 링크 찾기" 조회를 다시 돌려 지운 줄이 없는지 본다. 목록 API는 DB를 바로 읽으므로 캐시를 지울 일은 없다. 그 아티스트의 프로필과 다른 공연 영상 링크는 그대로다.
+
+### 공연 영상 링크 알림 문구
+
+신고한 사람의 정보는 알리지 않는다. 운영자가 가입 이메일로 보낸다.
+
+> 제목: [CLAP SOUND] 공연 영상 링크를 지웠어요
+>
+> 안녕하세요, {이름}님.
+>
+> {권리 침해 | 사칭} 신고가 접수되어, 확인하는 동안 마이페이지 공연 영상에서 "{영상 제목}" 링크를 지웠어요. 다른 공연 영상과 계정 정보는 그대로예요.
+>
+> 본인의 영상이 맞는데 잘못 지워졌다고 생각하시면 404notfound.kdy@gmail.com으로 알려 주세요. 확인한 뒤 다시 등록하실 수 있어요. 같은 내용의 신고가 다시 들어오면 다시 지워질 수 있어요.
+
+지운 링크를 다시 넣는 것은 막지 않는다. 다시 넣으면 이 절차로 다시 지운다("같은 링크를 다시 걸 때"와 같다).
