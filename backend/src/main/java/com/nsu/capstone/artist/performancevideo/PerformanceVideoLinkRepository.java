@@ -8,6 +8,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** {@code performance_video_links} 표의 읽기·쓰기. */
 @Repository
@@ -15,6 +17,40 @@ import org.springframework.stereotype.Repository;
 class PerformanceVideoLinkRepository {
 
     private final JdbcClient jdbc;
+
+    /**
+     * 이 트랜잭션이 잠금을 기다리는 시간을 3초로 제한한다(17 §5.2). SET LOCAL이라 이 트랜잭션에만 적용되고, 트랜잭션 밖에서 부르면 아무것도
+     * 제한하지 못해 MANDATORY가 거절한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void limitLockWait() {
+        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+    }
+
+    /**
+     * 같은 아티스트의 추가를 한 줄로 세운다. 키는 삽입 가드 트리거({@code performance_video_links_insert_guard})의 잠금과 같아야 한다.
+     * 트랜잭션이 끝나면 풀리므로 MANDATORY가 트랜잭션 밖 호출을 거절한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockArtist(UUID artistId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('performance_video_links:' || :artistId, 0))")
+                .param("artistId", artistId)
+                .query()
+                .singleRow();
+    }
+
+    /** 같은 아티스트가 같은 영상을 이미 등록했는지 본다. Vimeo 해시는 보지 않는다(유일 제약과 같다). */
+    boolean exists(UUID artistId, ParsedVideo video) {
+        return jdbc.sql("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM performance_video_links
+                            WHERE artist_id = :artistId AND platform = :platform AND video_id = :videoId)""")
+                .param("artistId", artistId)
+                .param("platform", video.platform().name())
+                .param("videoId", video.videoId())
+                .query(Boolean.class)
+                .single();
+    }
 
     /** 링크 한 행을 넣는다. 상한·계정 상태는 삽입 가드 트리거가, 같은 영상은 유일 제약이 거절한다(17 §5.1). */
     void insert(UUID artistId, PerformanceVideoLink link, Instant createdAt) {
