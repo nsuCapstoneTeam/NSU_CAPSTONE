@@ -339,7 +339,7 @@ V33은 첫머리에서 `transaction_timeout`을 0으로 끈 뒤 10초로 건다.
 
 #### 배포 직전 확인
 
-V33을 담은 앱을 배포하기 직전에 대상 DB에서 다음을 차례로 돌린다(ADR event_management/07 결정 9, runbook §2.3 D6과 같은 방식). 결과는 배포 기록에 남긴다. 표나 기록이 없으면 그 표를 읽는 조회는 생략한다(없는 표를 읽으면 오류로 멈춘다). V33을 담은 이미지의 백엔드 컨테이너가 이미 떠 있거나 재시작을 되풀이하고 있으면(앞 배포가 실패했거나 같은 이미지를 다시 배포하는 경우), 먼저 `docker compose stop backend`로 멈추고 컨테이너가 `exited`가 된 뒤에 조회한다. 재시작 정책(`restart: unless-stopped`)이 V33을 다시 돌리는 도중에 읽으면 기록과 인덱스를 서로 다른 시점에 읽어, 정상 적용된 V33을 4번으로 잘못 볼 수 있다. 이전 이미지(이 PR 전)는 V33을 돌리지 않으므로 떠 있어도 된다.
+V33을 담은 앱을 배포하기 직전에 대상 DB에서 다음을 차례로 돌린다(ADR event_management/07 결정 9, runbook §2.3 D6과 같은 방식). 결과는 배포 기록에 남긴다. 표나 기록이 없으면 그 표를 읽는 조회는 생략한다(없는 표를 읽으면 오류로 멈춘다). 조회는 읽기 전용이며 앱을 멈추지 않는다. 정상으로 요청을 처리하는 백엔드는 멈추지 않고, 이미지를 내려받아 검증하는 것은 기존 배포 스크립트에 맡긴다. 앞 배포가 실패해 V33 이미지 컨테이너가 재시작을 되풀이하고 있을 때만(`docker compose ps`에서 `restarting`이거나 healthy가 아님) 그 컨테이너를 `docker compose stop backend`로 멈추고, `exited`가 된 뒤에 조회한다. 재시작 정책(`restart: unless-stopped`)이 V33을 다시 돌리는 도중에 읽으면 기록과 인덱스를 서로 다른 시점에 읽기 때문이다. 이 경우는 이미 서비스가 멈춰 있어 멈추는 비용이 없다.
 
 ```sql
 -- (가) 서버, 표와 기록이 있는지
@@ -368,7 +368,7 @@ SELECT indexname, indexdef FROM pg_indexes
 2. `board_posts`가 없다: Flyway 기록 표가 없거나 V24 기록이 없으면 V24 전의 DB(새 DB 포함)다. V24와 V33이 빈 표에 차례로 돈다. 배포한다. V24 기록이 있는데 표가 없으면 배포하지 않는다(5번).
 3. V24 기록이 `success = true`로 있고, V33 기록이 없고, 행 500건 이하, 표 1MB(1,048,576바이트. `pg_table_size`라 TOAST 포함) 이하, `idx_board_posts_category_latest`가 있고 `idx_board_posts_recruitment_latest`·`idx_board_posts_free_latest`가 없다: 배포한다. 표는 있는데 V24 성공 기록이 없으면(V24의 DDL은 커밋됐는데 기록이 커밋되지 않은 상태) Flyway가 V24부터 다시 돌다 표 이름 충돌로 실패하므로 5번이다.
 4. V24 기록이 `success = true`로 있고 V33 기록이 없는데 인덱스가 V33 모양이다(새 인덱스 둘이 정의대로 있고 옛 인덱스가 없다): V33이 커밋된 뒤 기록이 커밋되기 전에 앱이 멈춘 상태다("잠금과 순서"의 예외). 다음 순서로 V24 모양으로 되돌린다. 되돌리지 않고 배포하면 V33이 이름 충돌로 실패하고 컨테이너가 재시작을 되풀이한다.
-   1. 새 이미지 컨테이너가 멈춰 있는지(`exited`) 확인하고, (나)·(다)를 다시 읽어 여전히 이 상태인지 본다.
+   1. 새 이미지 컨테이너가 멈춰 있는지(`exited`) 확인한다. 4번 상태는 기동이 실패하는 상태라 정상 서비스 중인 백엔드가 아니다. (나)·(다)를 다시 읽어 여전히 이 상태인지 본다.
    2. 아래 "롤백"의 4번 복구 파일을 서버에 두고 `sudo /opt/nsu-demo/bin/psql.sh --write -X --single-transaction -f <복구 파일>`로 돌린다. `psql.sh`가 `ON_ERROR_STOP=1`을 넣고, `--single-transaction`이 파일 전체를 한 트랜잭션으로 감싼다. `-f`로 돌리는 psql은 연결이 끊기면 다시 접속하지 않고 끝난다. 그래서 일부 문장만 커밋되지 않는다. 대화형 psql에 문장을 붙여 넣지 않는다. 연결이 끊긴 뒤 다시 접속해 남은 `DROP INDEX`가 따로 커밋될 수 있다.
    3. 종료 코드가 0이 아니면 아무것도 바뀌지 않았다. (가)부터 다시 본다. 0이면 3번부터 다시 본다.
 5. 그 밖: 배포하지 않는다. 결과를 NSU-59 설계 세션(없으면 지휘 세션)에 넘긴다. V33 기록이 없으면 마이그레이션을 다시 설계한다(큰 표면 db_timeouts/00 결정 4대로 인덱스를 운영자 psql 단계 `CREATE INDEX CONCURRENTLY`로 나눈다). V33 기록이 있으면 적용된 파일은 체크섬 때문에 바꿀 수 없으므로 새 번호 마이그레이션으로 고친다.
@@ -396,13 +396,15 @@ SELECT indexname, indexdef FROM pg_indexes
   DROP INDEX idx_board_posts_free_latest;
   ```
 
-- 배포 직전 확인 4번의 복구 파일: 되돌림 SQL 앞에 상태 확인 블록을 붙인다. 4번 상태가 아니면(재시작한 V33이 성공했거나 이미 되돌렸다) 예외로 멈춰 파일 전체가 되돌아간다. 이 블록은 컨테이너를 멈춘 뒤의 두 번째 확인이다. 기록 행을 잠그지 않으므로, 멈추지 않은 컨테이너와의 경합은 컨테이너를 멈추는 것으로 막는다.
+- 배포 직전 확인 4번의 복구 파일: 되돌림 SQL 앞에 잠금과 상태 확인을 붙인다. 먼저 `LOCK TABLE flyway_schema_history IN SHARE MODE`로 기록 표를 잠근다. 이 락은 기록 행을 넣고 아직 커밋하지 않은 트랜잭션(`ROW EXCLUSIVE`)과 충돌하므로, 컨테이너가 끝난 뒤에도 DB에서 진행 중인 Flyway 기록 커밋이 끝날 때까지 기다린다(3초를 넘으면 `lock_timeout`으로 실패하고 아무것도 바뀌지 않는다). 락을 얻은 뒤의 확인 블록은 `READ COMMITTED`라 그때까지 커밋된 기록을 본다. 4번 상태가 아니면(재시작한 V33이 성공했거나 이미 되돌렸다) 예외로 멈춰 파일 전체가 되돌아간다. 복구가 끝날 때까지 새 기록도 들어오지 못한다.
 
   ```sql
   -- 배포 직전 확인 4번 전용. psql.sh --write -X --single-transaction -f 로만 돌린다
   SET LOCAL transaction_timeout = 0;
   SET LOCAL transaction_timeout = '10s';
   SET LOCAL lock_timeout = '3s';
+  -- 진행 중인 Flyway 기록 커밋이 있으면 끝날 때까지 기다린다(3초 넘으면 실패)
+  LOCK TABLE flyway_schema_history IN SHARE MODE;
   DO $$
   BEGIN
     IF EXISTS (SELECT 1 FROM flyway_schema_history WHERE description = 'replace board post category index') THEN
@@ -453,14 +455,14 @@ SELECT indexname, indexdef FROM pg_indexes
 
 #### 번호
 
-- V33을 쓴다. main의 가장 큰 번호는 V29이고, 열린 PR #420(V30)·#421(V31)·#423(V32)이 이 PR보다 먼저 머지되는 순서다(지휘 세션).
+- V33을 쓴다. main의 가장 큰 번호는 V29이고, 머지 순서는 #421(V31) → #423(V32) → #419(V33) → #420(V34)이고 V30은 비워 둔다(2026-12-11 지휘 세션. 늦게 머지되는 PR이 높은 번호).
 - Flyway `outOfOrder`가 꺼져 있다. 더 큰 번호가 적용된 DB에 작은 번호가 뒤늦게 오면 기동이 실패한다. 그래서 머지 직전에 main의 가장 큰 번호를 다시 보고, V32가 아니면 그 번호 + 1로 바꾼다. 이때 ADR·계약·PR 설명의 번호도 함께 바꾼다. 배포 직전 확인의 SQL은 V33 기록을 설명으로 찾으므로 바꾸지 않는다. 번호가 겹치면 CI에서 Flyway가 실패한다.
 
 #### 검사한 것과 못 한 것
 
 - `supabase-postgres-best-practices` 스킬로 검사했다. 부분 인덱스의 조건이 쿼리의 조건과 같다(query-partial-indexes). 가장 센 락을 맨 끝에 두어 짧게 잡는다(lock-short-transactions). V24 분류 인덱스는 같음 조건을 앞 열에 둔 모양이었지만(query-composite-indexes) generic plan의 다음 쪽에서 쓰이지 않아 부분 인덱스로 바꿨다.
 - PostgreSQL 문서(Context7)로 락 수준을 확인했다. `CREATE INDEX`는 `SHARE`, `DROP INDEX`는 `ACCESS EXCLUSIVE`다. `EXPLAIN (GENERIC_PLAN)`은 `$n` 자리표시자를 받는다. `transaction_timeout`이 `statement_timeout` 이하이면 `statement_timeout`을 쓰지 않는다는 것, 보통의 autovacuum은 충돌하는 락 요청에 중단되고 wraparound 방지 autovacuum은 중단되지 않는다는 것도 확인했다.
-- `transaction_timeout`과 Flyway의 동작은 일회용 컨테이너(PostgreSQL 18.6)와 Flyway CLI 12.4.0으로 확인했다("누적 10초를 DB로 강제하는 것"의 표). Flyway가 연결 둘을 쓰는 것은 바이트코드(`useSingleConnection`)와 마이그레이션 중 `pg_stat_activity`로 확인했다. PostgreSQL 16 이하의 실패는 돌려 보지 않았다. 모르는 설정 이름의 `SET`이 오류라는 PostgreSQL 동작에 기댄다. PostgreSQL 18이 커밋 처리 중 `transaction_timeout`을 끄는 것은 소스(`xact.c`)로 확인했다. `EXPLAIN (GENERIC_PLAN)`이 확장 쿼리 프로토콜에서 바인딩 값을 요구하는 것은 일회용 컨테이너의 psql `\bind`로 확인했다. 4번 복구 파일은 일회용 컨테이너에서 `psql -v ON_ERROR_STOP=1 --single-transaction -f`로 세 상태를 돌려 봤다. 4번 상태는 V24 모양으로 되돌아갔고, 되돌린 뒤 다시 돌리거나 V33 기록이 있으면 예외로 멈춰 인덱스가 그대로였다.
+- `transaction_timeout`과 Flyway의 동작은 일회용 컨테이너(PostgreSQL 18.6)와 Flyway CLI 12.4.0으로 확인했다("누적 10초를 DB로 강제하는 것"의 표). Flyway가 연결 둘을 쓰는 것은 바이트코드(`useSingleConnection`)와 마이그레이션 중 `pg_stat_activity`로 확인했다. PostgreSQL 16 이하의 실패는 돌려 보지 않았다. 모르는 설정 이름의 `SET`이 오류라는 PostgreSQL 동작에 기댄다. PostgreSQL 18이 커밋 처리 중 `transaction_timeout`을 끄는 것은 소스(`xact.c`)로 확인했다. `EXPLAIN (GENERIC_PLAN)`이 확장 쿼리 프로토콜에서 바인딩 값을 요구하는 것은 일회용 컨테이너의 psql `\bind`로 확인했다. 4번 복구 파일은 일회용 컨테이너에서 `psql -v ON_ERROR_STOP=1 --single-transaction -f`로 세 상태를 돌려 봤다. 4번 상태는 V24 모양으로 되돌아갔고, 되돌린 뒤 다시 돌리거나 V33 기록이 있으면 예외로 멈춰 인덱스가 그대로였다. 기록 표 잠금도 같은 방식으로 확인했다. 다른 연결이 기록 행을 넣고 커밋하지 않은 채 6초를 쥐면 복구 파일은 3초 뒤 `lock_timeout`으로 실패하고 인덱스는 그대로였다. 1.5초 뒤 커밋하면 복구 파일이 기다렸다가 확인 블록에서 기록을 보고 멈췄다.
 - Postgres MCP(`postgres_readonly`)는 연결되지 않았다(CONNECT_TIMEOUT). 로컬 개발 DB의 행 수와 인덱스를 보지 못했다. 대신 V24 파일을 그대로 적용한 일회용 컨테이너에서 확인했고, 배포 대상 DB는 배포 직전 확인이 본다.
 - 시연 RDS의 버전·설정은 runbook 기록(18.7, 역할·DB 설정 없음)으로만 안다. 배포 직전 확인 0번이 본다.
 
@@ -473,6 +475,7 @@ SELECT indexname, indexdef FROM pg_indexes
 - Claude 적대적 리뷰(Opus, effort max, 2026-12-11, 지휘 세션 요청): 지적 4건(Medium 1, Low 3)을 모두 반영했다. 롤백을 새 번호 파일로 하고 V33 파일을 남긴다(Medium). runbook 반영 전 배포를 "머지 전 필수"로 막는다. Flyway 두 커밋 사이의 상태를 배포 직전 확인 4번으로 다룬다. 기록을 설명으로 찾고, 표·기록이 있는지 먼저 본다. 근거 없는 주장 셋(EBS 처리량 10.88MB/s, 락 상대에서 빠진 autovacuum, 앞 테스트가 남긴 dead tuple)도 고쳤다.
 - 같은 종류의 지적(배포 허용 크기의 근거, 누적 10초를 넘을 때의 상태)이 세 번 이어져, 누적 10초를 `transaction_timeout`으로 DB가 강제하게 바꿨다("잠금과 순서", "누적 10초를 DB로 강제하는 것"). 결정이 바뀌어 설계 전체를 Codex 리뷰로 다시 받는다(같은 cycle의 full 리뷰).
 - Codex full 리뷰(2026-12-11, 결정이 바뀐 뒤 설계 전체): 지적 5건(High 2, Medium 3)을 모두 반영했다. 커밋 처리 중에는 타이머가 꺼진다는 경계를 적었다(High, 같은 종류라 메커니즘을 넓히지 않고 경계로 정리). 4번 전에 새 이미지 컨테이너를 멈추고 다시 읽으며, 복구 파일 첫머리에서 상태를 다시 확인한다(High). 복구는 `psql.sh --write -X --single-transaction -f`로만 한다. 표가 있는 DB의 배포·복구에 V24 성공 기록을 요구한다. 실행 계획의 `EXPLAIN`은 simple query 연결로 보낸다.
+- 확인 리뷰 1회차(2026-12-11): 지적 2건(High 2)을 반영했다. 컨테이너가 끝난 뒤에도 DB에서 진행 중인 Flyway 기록 커밋과 복구가 겹치는 것은, 복구 파일이 기록 표를 `SHARE` 모드로 잠가 막는다. 정상으로 서비스 중인 백엔드는 배포 직전 확인 때 멈추지 않고, 재시작을 되풀이하는 컨테이너만 멈춘다.
 
 ## 사용 예시와 타입 스케치
 
