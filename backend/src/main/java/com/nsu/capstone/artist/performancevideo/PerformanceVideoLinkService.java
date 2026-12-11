@@ -12,11 +12,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 class PerformanceVideoLinkService {
@@ -26,6 +28,8 @@ class PerformanceVideoLinkService {
 
     private static final String UNIQUE_VIOLATION = "23505";
     private static final String CHECK_VIOLATION = "23514";
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
+    private static final String DEADLOCK_DETECTED = "40P01";
     private static final String DUPLICATE_CONSTRAINT = "uq_performance_video_links_video";
     private static final String LIMIT_CONSTRAINT = "ck_performance_video_links_limit";
 
@@ -61,12 +65,15 @@ class PerformanceVideoLinkService {
             repository.insert(artistId, link, Instant.now(clock));
             return link;
         } catch (DataAccessException exception) {
-            throw translate(exception);
+            throw translate(exception, artistId);
         }
     }
 
-    /** DB가 거절한 이유를 응답 코드로 옮긴다(17 §5.2). 제약 이름까지 맞을 때만 409이고, 나머지는 그대로 올려 500이다. */
-    private static RuntimeException translate(DataAccessException exception) {
+    /**
+     * DB가 거절한 이유를 응답 코드로 옮긴다(17 §5.2). 제약 이름까지 맞을 때만 409이고, 잠금 대기 초과(55P03)와 교착(40P01)은 503이다.
+     * 나머지는 그대로 올려 500이다. 전역 핸들러는 BusinessException을 기록하지 않으므로 503은 여기서 남긴다. 제목과 주소는 남기지 않는다.
+     */
+    private static RuntimeException translate(DataAccessException exception, UUID artistId) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
             if (!(cause instanceof PSQLException postgres)) {
                 continue;
@@ -81,13 +88,23 @@ class PerformanceVideoLinkService {
             if (CHECK_VIOLATION.equals(state) && LIMIT_CONSTRAINT.equals(constraint)) {
                 return new BusinessException(ErrorCode.PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED);
             }
+            if (LOCK_NOT_AVAILABLE.equals(state) || DEADLOCK_DETECTED.equals(state)) {
+                log.warn("공연 영상 링크 잠금을 잡지 못했다: 아티스트 {}, SQLState {}", artistId, state);
+                return new BusinessException(ErrorCode.PERFORMANCE_VIDEO_LINK_BUSY);
+            }
         }
         return exception;
     }
 
     /** 다른 아티스트의 링크와 없는 링크는 지우지 않고 같은 204다(17 §4.4). */
+    @Transactional
     void delete(UUID artistId, UUID performanceVideoLinkId) {
-        repository.delete(artistId, performanceVideoLinkId);
+        repository.limitLockWait();
+        try {
+            repository.delete(artistId, performanceVideoLinkId);
+        } catch (DataAccessException exception) {
+            throw translate(exception, artistId);
+        }
     }
 
     /** 경로의 {@code performanceVideoLinkId}는 정규형 UUID(대소문자 구분 없음)만 받는다(17 §4.3). */

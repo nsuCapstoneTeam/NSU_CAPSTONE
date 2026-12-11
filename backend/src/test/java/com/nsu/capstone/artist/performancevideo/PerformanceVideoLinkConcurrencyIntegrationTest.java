@@ -1,0 +1,250 @@
+package com.nsu.capstone.artist.performancevideo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 17 §9 "동시성"과 "탈퇴와 트리거"의 겹침. 두 연결이 실제로 같은 잠금을 다툰다. */
+class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
+
+    /** 다른 스레드나 연결을 기다리는 테스트의 상한(초) */
+    private static final long WAIT_SECONDS = 10;
+
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    @Autowired
+    DataSource dataSource;
+
+    @Autowired
+    PerformanceVideoLinkService service;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    /** 스레드가 끝난 뒤에 부모 클래스의 정리가 돌게 한다. 안 기다리면 정리 뒤에 커밋된 행이 남을 수 있다. */
+    @AfterEach
+    void stopThreads() throws InterruptedException {
+        executor.shutdownNow();
+        executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void 아홉_개에서_동시에_추가한_두_요청은_201_하나와_LIMIT_EXCEEDED_하나이고_열_개다() throws Exception {
+        insertYoutubeRows(artist, 9);
+
+        HeldAdd first = holdAdd("https://vimeo.com/123456789");
+        Future<ResultActions> second =
+                executor.submit(() -> postLink(artist, body("https://vimeo.com/987654321", "둘")));
+        awaitLockWait("pg_advisory_xact_lock");
+        first.finish();
+
+        second.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED"));
+        assertThat(linkRows(artist)).isEqualTo(10);
+    }
+
+    @Test
+    void 같은_영상을_동시에_추가하면_201_하나와_ALREADY_EXISTS_하나다() throws Exception {
+        HeldAdd first = holdAdd("https://youtu.be/dQw4w9WgXcQ");
+        Future<ResultActions> second =
+                executor.submit(() -> postLink(artist, body("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "둘")));
+        awaitLockWait("pg_advisory_xact_lock");
+        first.finish();
+
+        second.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS"));
+        assertThat(linkRows(artist)).isOne();
+    }
+
+    @Test
+    void 다른_연결이_아티스트별_잠금을_3초_넘게_쥐면_추가는_503_BUSY이고_행이_없다() throws Exception {
+        try (HeldLock lock = new HeldLock(artistLock())) {
+            Future<ResultActions> post =
+                    executor.submit(() -> postLink(artist, body("https://youtu.be/dQw4w9WgXcQ", "축제")));
+            awaitLockWait("pg_advisory_xact_lock");
+
+            assertThat(post).as("잠금 대기 상한 안에 응답한다").succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
+            assertBusy(post.get());
+        }
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
+    void 다른_연결이_users_행을_UPDATE한_채면_추가는_3초만_기다리고_503이다() throws Exception {
+        try (HeldLock lock = new HeldLock("UPDATE users SET status = 'ACTIVE' WHERE id = '" + artist.getId() + "'")) {
+            Future<ResultActions> post =
+                    executor.submit(() -> postLink(artist, body("https://youtu.be/dQw4w9WgXcQ", "축제")));
+            awaitLockWait("FOR SHARE");
+
+            assertThat(post).as("잠금 대기 상한 안에 응답한다").succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
+            assertBusy(post.get());
+        }
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
+    void 다른_연결이_지울_행을_잠근_채면_삭제는_3초만_기다리고_503이며_행이_그대로다() throws Exception {
+        UUID id = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "축제");
+
+        try (HeldLock lock = new HeldLock("SELECT 1 FROM performance_video_links WHERE id = '" + id + "' FOR UPDATE")) {
+            Future<ResultActions> delete = executor.submit(() -> deleteLink(artist, id.toString()));
+            awaitLockWait("DELETE FROM performance_video_links");
+
+            assertThat(delete).as("잠금 대기 상한 안에 응답한다").succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
+            assertBusy(delete.get());
+        }
+
+        assertThat(linkRows(artist)).isOne();
+    }
+
+    @Test
+    void 추가가_users를_잡은_동안_탈퇴는_기다리고_추가가_커밋된_뒤_트리거가_새_행을_지운다() throws Exception {
+        HeldAdd add = holdAdd("https://youtu.be/dQw4w9WgXcQ");
+        Future<Integer> withdrawal = executor.submit(
+                () -> jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId()));
+        awaitLockWait("UPDATE users SET status");
+
+        add.finish();
+        assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isOne();
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
+    void 탈퇴가_users를_잡은_채_먼저_커밋되면_기다리던_추가는_403이고_행이_없다() throws Exception {
+        try (HeldLock withdrawal =
+                new HeldLock("UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'")) {
+            Future<ResultActions> post =
+                    executor.submit(() -> postLink(artist, body("https://youtu.be/dQw4w9WgXcQ", "축제")));
+            awaitLockWait("FOR SHARE");
+            withdrawal.commit();
+
+            post.get(WAIT_SECONDS, TimeUnit.SECONDS)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        }
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    private static void assertBusy(ResultActions result) throws Exception {
+        result.andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("PERFORMANCE_VIDEO_LINK_BUSY"))
+                .andExpect(header().doesNotExist("Retry-After"));
+    }
+
+    /** 이 아티스트의 아티스트별 잠금을 잡는 문장. 앱과 삽입 가드 트리거가 같은 키를 쓴다. */
+    private String artistLock() {
+        return "SELECT pg_advisory_xact_lock(hashtextextended('performance_video_links:' || '" + artist.getId()
+                + "', 0))";
+    }
+
+    /** 추가 트랜잭션을 열어 두고 커밋하지 않는다. 같은 서비스 메서드라 users 행 잠금과 아티스트별 잠금도 실제와 같다. */
+    private HeldAdd holdAdd(String url) throws Exception {
+        CountDownLatch added = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> transaction =
+                CompletableFuture.runAsync(() -> new TransactionTemplate(transactionManager)
+                        .executeWithoutResult(status -> {
+                            service.add(artist.getId(), new PerformanceVideoLinkRequest(url, "먼저"));
+                            added.countDown();
+                            if (!awaitRelease(release)) {
+                                // 정상 해제가 아니면 커밋하지 않는다. 실패한 테스트가 행을 남기지 않게 한다
+                                status.setRollbackOnly();
+                            }
+                        }));
+        assertThat(added.await(WAIT_SECONDS, TimeUnit.SECONDS)).as("추가가 실행됐다").isTrue();
+        return new HeldAdd(transaction, release);
+    }
+
+    private record HeldAdd(CompletableFuture<Void> transaction, CountDownLatch release) {
+
+        void finish() throws Exception {
+            release.countDown();
+            transaction.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private static boolean awaitRelease(CountDownLatch latch) {
+        try {
+            return latch.await(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** 다른 연결이 잠금을 쥔 채 커밋하지 않는다. {@link #commit()}은 커밋, {@link #close()}는 롤백해서 잠금을 푼다. */
+    private final class HeldLock implements AutoCloseable {
+
+        private final Connection connection;
+
+        HeldLock(String... statements) throws SQLException {
+            connection = dataSource.getConnection();
+            try {
+                connection.setAutoCommit(false);
+                try (Statement statement = connection.createStatement()) {
+                    for (String sql : statements) {
+                        statement.execute(sql);
+                    }
+                }
+            } catch (SQLException | RuntimeException exception) {
+                connection.close();
+                throw exception;
+            }
+        }
+
+        void commit() throws SQLException {
+            connection.commit();
+        }
+
+        @Override
+        public void close() throws SQLException {
+            try {
+                connection.rollback();
+            } finally {
+                connection.close();
+            }
+        }
+    }
+
+    /** 이 문장 조각을 가진 연결이 잠금을 기다리는 상태가 될 때까지 기다린다. 잠깐 자는 것으로 순서를 가정하지 않는다. */
+    private void awaitLockWait(String queryFragment) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (System.nanoTime() < deadline) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
+    }
+}
