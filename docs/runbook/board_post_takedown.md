@@ -4,7 +4,8 @@
 
 - 근거: [ADR board_posts/02](../adr/board_posts/02_board_post_edit.md) 결정 13(2026-12-12 사용자 결정), [14 게시판 API](../api/14_board_posts.md) §2·§6·§9
 - 신고 API, 관리자 삭제 API, 숨김(임시조치), 이의 제기는 만들지 않는다. NSU-193이 만든다. 그 전까지는 이 문서가 유일한 경로다.
-- 이 문서는 `edited_at` 열(V35, NSU-220)이 있는 DB를 기준으로 쓴다. 그 열이 없는 DB(NSU-220이 배포되기 전)에서는 세 SQL에서 `edited_at`을 뺀다: "대상 찾기"의 `SELECT` 목록, "삭제 SQL"의 `edited_at = NULL,` 줄, "삭제 뒤 확인"의 `num_nulls` 인자. 그때 확인 기준은 `emptied = 3`이다.
+- 이 문서는 `edited_at` 열(V35, NSU-220)이 있는 DB를 기준으로 쓴다. 그 열이 없는 DB(NSU-220이 배포되기 전)에서는 네 SQL에서 `edited_at`을 뺀다: "대상 찾기"의 `SELECT` 목록, "작성자 요청의 본인 확인과 대상"의 글 목록 `SELECT`, "삭제 SQL"의 `edited_at = NULL,` 줄, "삭제 뒤 확인"의 `num_nulls` 인자. 그때 확인 기준은 `emptied = 3`이다. "정정 SQL"은 그 열이 있는 DB에서만 쓴다. 복원 뒤 정정이 적용됐는지를 `edited_at`으로 가리기 때문이다("백업에서 복원한 뒤"). 정정 기한(10일) 안에 NSU-220을 배포한 뒤 처리한다.
+- SQL은 시연 서버에서 `sudo /opt/nsu-demo/bin/psql.sh --write`로 접속해 실행한다. 일회성 컨테이너라 접속을 끝내면 `psql` 명령 기록(`~/.psql_history`)도 컨테이너와 함께 지워진다. 운영자 PC 등 다른 `psql`로 실행하지 않는다.
 
 ## 쓰는 때
 
@@ -38,10 +39,10 @@ SSOT `CMT-047`(댓글 신고 사유 예)의 목록을 게시판에 맞춰 쓴다
 1. [창구 요청 기록](./demo_reset.md#창구-요청-기록)에 접수 시각과 요청 종류(신고면 사유, 아니면 "작성자 삭제 요청"·"작성자 정정 요구")를 적는다.
 2. 신고면 "대상 찾기"로, 작성자 요청이면 "작성자 요청의 본인 확인과 대상"으로 글 `id`를 정하고, 기록에 글 `id`를 적는다. 찾지 못하면 이미 지운 글이다. 보낸 사람에게 그렇게 회신하고 끝낸다.
 3. 신고면 "판단 기준"으로 정한다. 정정 요구면 "정정 SQL"의 미리 보기로 고칠 곳과 결과를 확인한다.
-4. 지우거나 고치기로 정했으면 SQL을 실행하기 전에 기록의 결과를 "삭제 승인"이나 "정정 승인"으로 적는다. 실행 뒤 기록하기 전에 장애가 나도 복원 뒤 다시 지울 목록에 들어가게 하기 위해서다("백업에서 복원한 뒤").
+4. 지우거나 고치기로 정했으면 SQL을 실행하기 전에 기록의 결과를 "삭제 승인"이나 "정정 승인"으로 적고, 처리 시각을 적는다(삭제는 그때 시각, 정정은 미리 보기의 `checked_at`). 실행 뒤 기록하기 전에 장애가 나도 복원 뒤 다시 지울 목록에 들어가게 하기 위해서다("백업에서 복원한 뒤").
 5. "삭제 SQL"(정정 요구면 "정정 SQL")을 실행하고 결과를 확인한 뒤 기록의 결과를 "지움"이나 "고침"으로 바꾼다.
 6. 작성자에게 알린다("작성자 알림"). 작성자가 직접 요청한 경우는 처리 완료 회신으로 대신한다.
-7. 보낸 사람에게 처리 결과를 회신하고, 기록에 처리 시각을 적는다.
+7. 보낸 사람에게 처리 결과를 회신한다. 결과가 "지우지 않음"이나 "이미 지운 글"이면 회신한 시각을 처리 시각에 적는다.
 
 ## 기록
 
@@ -53,7 +54,7 @@ SSOT `CMT-047`(댓글 신고 사유 예)의 목록을 게시판에 맞춰 쓴다
 | 요청 종류 | `CMT-047` 사유 하나, 또는 작성자 삭제 요청·작성자 정정 요구 |
 | 접수 시각 | 메일을 받은 시각 |
 | 결과 | 삭제 승인·정정 승인(SQL 실행 전) / 지움 / 고침 / 지우지 않음 / 이미 지운 글 |
-| 처리 시각 | 지운 시각, 또는 지우지 않기로 하고 회신한 시각 |
+| 처리 시각 | SQL 실행 전에 적는 시각(삭제는 그때 시각, 정정은 미리 보기의 `checked_at`), 또는 지우지 않기로 하고 회신한 시각 |
 
 - 글의 제목·본문 사본은 남기지 않는다(2026-12-12 사용자 결정). 신고자의 연락처와 보낸 내용, 작성자가 보낸 정정 문구, 작성자에게 보낸 알림 메일은 창구 메일함에만 있다. 저장소, 이슈, Slack에 옮기지 않는다.
 - 보관과 파기는 [창구 요청 기록](./demo_reset.md#창구-요청-기록)의 기준을 따른다.
@@ -94,7 +95,7 @@ SELECT u.id AS author_id, u.email, u.phone
 FROM users u
 WHERE u.email = :'author_email';
 
-SELECT p.id, xmin AS row_version, p.category, p.title, p.created_at, p.edited_at
+SELECT p.id, p.xmin AS row_version, p.category, p.title, p.created_at, p.edited_at
 FROM board_posts p
 JOIN users u ON u.id = p.author_id
 WHERE u.email = :'author_email'
@@ -104,7 +105,7 @@ ORDER BY p.created_at DESC;
 
 - 첫 조회가 한 줄이 아니면 계정을 찾지 못한 것이다. 보낸 사람에게 가입 이메일을 다시 받는다.
 - 확인 연락은 첫 조회의 `email`이나 `phone`으로 보낸다. 요청 메일의 보낸 사람 주소로 답장하는 것은 확인이 아니다.
-- 작성자가 고른 글의 `id`와 `row_version`을 "삭제 SQL"에 넣는다.
+- 다음 단계는 요청 종류로 나뉜다. 삭제 요청이면 작성자가 고른 글의 `id`와 `row_version`을 "삭제 SQL"에 넣는다. 정정 요구면 "삭제 SQL"을 쓰지 않고, 그 글의 `id`로 "정정 SQL"의 미리 보기부터 한다.
 
 ## 삭제 SQL
 
@@ -152,8 +153,9 @@ WHERE id = (:'post_id')::uuid;
 
 토큰이 만료된 정지 작성자 본인의 정정 요구에만 쓴다(2026-12-12 사용자 결정). 작성자가 보낸 문구로 제목이나 본문의 한 군데만 바꾼다. 그 밖에는 운영자가 글을 고치지 않는다(ADR 02 결정 1).
 
-- 작성자에게 받을 것: 고칠 칸(제목·본문), 지금 문구 그대로(한 줄), 새 문구(한 줄). 여러 군데면 한 군데씩 따로 실행한다.
-- 문구는 `\set`으로 넘긴다. 작은따옴표(`'`)는 두 번(`''`), 역슬래시(`\`)는 두 번(`\\`) 적는다. 줄바꿈이 든 문구는 받지 않고 줄마다 나눠 달라고 한다.
+- 작성자에게 받을 것: 고칠 칸(제목·본문), 지금 문구 그대로(한 줄), 새 문구(한 줄). 여러 군데면 한 군데씩 따로 실행한다. 같은 글의 다음 정정은 앞 건의 결과가 "고침"이 된 뒤에 한다.
+- 문구는 `\set`으로 적고 `\bind`로 넘긴다. 작은따옴표(`'`)는 두 번(`''`), 역슬래시(`\`)는 두 번(`\\`) 적는다. 줄바꿈이 든 문구는 받지 않고 줄마다 나눠 달라고 한다.
+- 문구가 개인정보일 수 있어 사본을 남기지 않는다. `\bind`로 넘긴 값은 SQL 문장에 들어가지 않아 DB 로그(오류가 난 문장 포함)에 남지 않는다(RDS 매개변수 그룹의 `log_statement = none`·`log_min_duration_statement = -1`, 기본값 `log_parameter_max_length_on_error = 0`). 정정 `UPDATE`는 V24 제약과 같은 조건을 먼저 걸러, 제약 오류(오류 내용에 행 전체가 실린다) 대신 `UPDATE 0`으로 끝난다. 명령 기록은 일회성 컨테이너와 함께 지워진다(머리말).
 - 분류는 바꾸지 않는다. 내용 해시(`request_hash`)는 앱의 수정과 같이 그대로 둔다(ADR 02 결정 8). `edited_at`은 지금 시각이 된다.
 - 새 문구가 사실인지 확인할 수 없거나 작성자가 새 문구를 주지 않으면, 같은 SQL에서 새 문구를 `(작성자 요청으로 가림)`으로 두어 그 부분만 가리거나 글 삭제를 제안한다. 어느 쪽인지 작성자에게 묻고 회신에 적는다.
 
@@ -165,21 +167,25 @@ WHERE id = (:'post_id')::uuid;
 \set old_text '지금 문구'
 \set new_text '새 문구'
 
-SELECT id,
-       xmin AS row_version,
-       array_length(string_to_array(target, :'old_text'), 1) - 1 AS matches,
-       replace(target, :'old_text', :'new_text') AS corrected,
-       char_length(replace(target, :'old_text', :'new_text')) AS corrected_length
+SELECT id, row_version, now() AS checked_at, matches, corrected, char_length(corrected) AS corrected_length
 FROM (
-    SELECT id, xmin, CASE :'field' WHEN 'title' THEN title WHEN 'body' THEN body END AS target
-    FROM board_posts
-    WHERE id = (:'post_id')::uuid
-      AND deleted_at IS NULL
-) t;
+    SELECT id,
+           xmin AS row_version,
+           array_length(string_to_array(target, $3::text), 1) - 1 AS matches,
+           replace(target, $3::text, $4::text) AS corrected
+    FROM (
+        SELECT id, xmin, CASE $2::text WHEN 'title' THEN title WHEN 'body' THEN body END AS target
+        FROM board_posts
+        WHERE id = $1::uuid
+          AND deleted_at IS NULL
+    ) t
+) u
+\bind :post_id :field :old_text :new_text \g
 ```
 
 - `matches`가 `1`이어야 한다. `0`이면 문구가 지금 글과 다르고, `2` 이상이면 어느 곳인지 정할 수 없다. 작성자에게 문구를 다시 받는다.
 - `corrected`를 눈으로 읽어 요구한 대로인지 본다. `corrected_length`가 제목은 100, 본문은 3000 이하여야 한다.
+- 고치기로 정했으면 `row_version`을 정정 SQL에, `checked_at`을 기록의 처리 시각에 적는다(처리 순서 4번).
 
 그다음 정정한다.
 
@@ -193,25 +199,43 @@ FROM (
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-UPDATE board_posts
-SET title = CASE :'field' WHEN 'title' THEN replace(title, :'old_text', :'new_text') ELSE title END,
-    body = CASE :'field' WHEN 'body' THEN replace(body, :'old_text', :'new_text') ELSE body END,
+UPDATE board_posts p
+SET title = CASE c.field WHEN 'title' THEN c.corrected ELSE p.title END,
+    body = CASE c.field WHEN 'body' THEN c.corrected ELSE p.body END,
     edited_at = now()
-WHERE id = (:'post_id')::uuid
-  AND xmin = (:'row_version')::xid
-  AND deleted_at IS NULL
-  AND :'field' IN ('title', 'body')
-  AND :'old_text' <> ''
-  AND :'old_text' <> :'new_text'
-  AND array_length(string_to_array(CASE :'field' WHEN 'title' THEN title ELSE body END, :'old_text'), 1) = 2
-  AND replace(CASE :'field' WHEN 'title' THEN title ELSE body END, :'old_text', :'new_text') !~ '^\s|\s$';
+FROM (
+    SELECT id,
+           $3::text AS field,
+           array_length(string_to_array(target, $4::text), 1) - 1 AS matches,
+           replace(target, $4::text, $5::text) AS corrected
+    FROM (
+        SELECT id, CASE $3::text WHEN 'title' THEN title WHEN 'body' THEN body END AS target
+        FROM board_posts
+        WHERE id = $1::uuid
+    ) t
+) c
+WHERE p.id = c.id
+  AND p.xmin = $2::xid
+  AND p.deleted_at IS NULL
+  AND $4::text <> ''
+  AND $4::text <> $5::text
+  AND c.matches = 1
+  AND c.corrected !~ '^\s|\s$'
+  AND char_length(btrim(c.corrected)) >= 1
+  AND CASE c.field
+        WHEN 'title' THEN char_length(c.corrected) <= 100 AND c.corrected !~ '[\x01-\x1f\x7f-\x9f\u2028\u2029]'
+        WHEN 'body' THEN char_length(c.corrected) <= 3000 AND c.corrected !~ '[\x01-\x08\x0b-\x1f\x7f-\x9f]'
+        ELSE false
+      END
+RETURNING p.id, p.edited_at
+\bind :post_id :row_version :field :old_text :new_text \g
 COMMIT;
 ```
 
 - `UPDATE 1`이면 고친 것이다. 미리 보기를 다시 실행하면 `matches`가 `0`이고 상세 화면에 새 문구가 보인다.
-- `UPDATE 0`이면 아무것도 바뀌지 않았다. 조건 하나가 맞지 않은 것이다: 지운 글, 그사이 고친 글(행 버전이 다름), 칸 이름이 틀림, 문구가 비었거나 새 문구와 같음, 문구가 한 번이 아님, 고친 값의 앞뒤가 공백. "대상 찾기"와 미리 보기로 이유를 가린다.
-- 제목 100자·본문 3000자를 넘거나, 제어 문자가 들거나, 고친 값이 비면 DB 제약(V24)이 오류로 거절하고 아무것도 바뀌지 않는다. `ROLLBACK;` 뒤 작성자에게 문구를 다시 받는다.
-- 앱의 수정과 다른 점: 앱은 앞뒤의 보이지 않는 글자까지 정리하지만(`UserText`), 이 SQL은 앞뒤 공백만 거절하고 나머지는 DB 제약과 미리 보기의 눈 확인에 맡긴다.
+- `UPDATE 0`이면 아무것도 바뀌지 않았다. 조건 하나가 맞지 않은 것이다: 지운 글, 그사이 고친 글(행 버전이 다름), 칸 이름이 틀림, 문구가 비었거나 새 문구와 같음, 문구가 한 번이 아님, 고친 값의 앞뒤가 공백이거나 비었음, 제목 100자·본문 3000자를 넘음, 제어 문자(제목은 탭과 U+2028·U+2029 포함)가 듦. "대상 찾기"와 미리 보기로 이유를 가리고, 문구 문제면 작성자에게 다시 받는다.
+- 오류(잠금 대기 5초 초과, 잘못된 `post_id`)면 아무것도 바뀌지 않는다. 같은 `psql` 접속에서 `ROLLBACK;`을 실행한 뒤 다시 실행한다.
+- 앱의 수정과 다른 점: 앱은 앞뒤의 보이지 않는 글자까지 정리하지만(`UserText`), 이 SQL은 앞뒤 공백만 거절하고 나머지는 V24 제약과 같은 조건과 미리 보기의 눈 확인에 맡긴다.
 
 ## 작성자 알림
 
@@ -234,10 +258,14 @@ WHERE p.id = (:'post_id')::uuid;
 
 ## 백업에서 복원한 뒤
 
-DB를 백업(RDS 자동 백업, 배포 전 수동 스냅샷)으로 되돌리면, 복원 시점 뒤에 지운 글이 다시 살아난다. 복원한 DB에서 게시판을 다시 열기 전에 다음을 한다.
+DB를 백업(RDS 자동 백업, 배포 전 수동 스냅샷)으로 되돌리면, 복원 시점 뒤에 지우거나 고친 글이 이전 내용으로 돌아간다. 복원한 DB에서 게시판을 다시 열기 전에 다음을 한다.
 
-1. [창구 요청 기록](./demo_reset.md#창구-요청-기록)에서 결과가 "삭제 승인"이나 "지움"인 건을 시각과 관계없이 모두 찾는다. "삭제 승인"은 SQL을 실행한 뒤 기록하기 전에 멈춘 건일 수 있다.
-2. 건마다 "삭제 SQL"에서 `AND xmin = ...` 줄을 빼고 실행한다. 복원한 행은 판단할 때와 행 버전이 달라, 지우기로 한 결정을 그대로 다시 적용한다. 이미 지운 글은 `UPDATE 0`이다. 작성자에게 다시 알리지는 않는다.
-3. 결과가 "정정 승인"이나 "고침"인 건은 창구 메일함의 정정 문구로 "정정 SQL"을 다시 실행한다. 이때도 `AND xmin = ...` 줄을 뺀다. 이미 고친 글은 문구가 없어 `UPDATE 0`이다.
-4. "삭제 승인"·"정정 승인"으로 남은 건은 결과를 "지움"·"고침"으로 바꾼다.
-5. 작성자가 앱에서 직접 한 수정·삭제는 기록이 없어 다시 적용하지 못한다. 복원 시점 뒤에 고치거나 지운 글이 이전 내용으로 돌아간다(ADR 02 "받아들인 위험").
+1. [창구 요청 기록](./demo_reset.md#창구-요청-기록)에서 결과가 "삭제 승인"·"지움"·"정정 승인"·"고침"인 건을 시각과 관계없이 모두 찾는다. 처리 시각 순서로 한 건씩 한다. "승인"으로 남은 건은 SQL을 실행한 뒤 기록하기 전에 멈췄을 수도, 실행하기 전에 멈췄을 수도 있다.
+2. "지움", 그리고 작성자 삭제 요청의 "삭제 승인": "삭제 SQL"에서 `AND xmin = ...` 줄을 빼고 실행한다. 지운 사실이나 작성자의 삭제 요청은 내용과 관계없이 그대로 다시 적용한다. 이미 지운 글은 `UPDATE 0`이다. 결과를 "지움"으로 두고, 작성자에게 다시 알리지 않는다.
+3. 신고의 "삭제 승인": 승인한 뒤 작성자가 글을 고쳤을 수 있다. 복원한 글을 "대상 찾기"로 다시 읽고 "판단 기준"으로 지금 내용을 다시 판단한다. 사유가 남아 있으면 새 `row_version`으로 "삭제 SQL"을 그대로(`xmin` 줄 포함) 실행해 "지움"으로 바꾸고 처리 순서 6번부터 잇는다. 사유가 없어졌으면 "지우지 않음"으로 바꾸고 신고자에게 회신한다. 이미 지운 글이면 "지움"으로 바꾼다.
+4. "정정 승인"·"고침": 복원한 글을 "대상 찾기"로 읽어 `edited_at`을 기록의 처리 시각(미리 보기의 `checked_at`)과 비교한다.
+   - `edited_at`이 처리 시각보다 뒤면 정정이 복원본에 들어 있다. 다시 실행하지 않고 결과를 "고침"으로 둔다. 정정은 앱에서 고칠 수 없는 정지 작성자의 글에만 하므로, 처리 시각 뒤의 수정 시각은 이 정정(또는 그 뒤의 정정)이 남긴 것이다. 정지가 풀린 작성자가 그 뒤에 앱에서 고쳤어도 그 내용이 더 새로우므로 건너뛰는 것이 맞다.
+   - `edited_at`이 비었거나 처리 시각보다 앞이면 정정이 빠졌다. 창구 메일함의 문구로 미리 보기부터 다시 하고, 새 `row_version`과 `checked_at`으로 "정정 SQL"을 실행한다(`xmin` 줄 포함). `UPDATE 1`일 때만 결과를 "고침"으로 바꾼다.
+   - 미리 보기의 `matches`가 `1`이 아니거나 결과가 요구와 다르면 실행하지 않는다. 결과를 바꾸지 않고, 게시판을 다시 열기 전에 NSU-129 담당과 정한다.
+5. 모든 건이 "지움"·"고침"·"지우지 않음"·"이미 지운 글" 가운데 하나가 된 뒤에 게시판을 다시 연다.
+6. 작성자가 앱에서 직접 한 수정·삭제는 기록이 없어 다시 적용하지 못한다. 복원 시점 뒤에 고치거나 지운 글이 이전 내용으로 돌아간다(ADR 02 "받아들인 위험").
