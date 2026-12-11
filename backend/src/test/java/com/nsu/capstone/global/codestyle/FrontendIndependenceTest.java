@@ -24,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 class FrontendIndependenceTest {
 
     private static final Pattern FRONTEND_PATH =
-            Pattern.compile("(?:\\.\\./)+frontend\\b|(?<![A-Za-z0-9._:/-])frontend/");
+            Pattern.compile("(?:\\.{1,2}/)*\\.\\./(?:\\.{1,2}/)*frontend\\b|(?<![A-Za-z0-9._:/-])frontend/");
 
     private static final Pattern PATH_CALL =
             Pattern.compile("(?:Path\\.of|Paths\\.get|new\\s+File|\\.resolve|\\.resolveSibling)\\s*\\(");
@@ -114,16 +114,26 @@ class FrontendIndependenceTest {
         return found;
     }
 
-    /** 여는 괄호 바로 뒤부터 짝이 맞는 닫는 괄호 앞까지의 글자. 짝이 없으면 끝까지. */
+    /**
+     * 여는 괄호 바로 뒤부터 짝이 맞는 닫는 괄호 앞까지의 글자. 짝이 없으면 끝까지.
+     * 문자열·텍스트 블록·문자 리터럴(build.gradle의 작은따옴표 문자열 포함) 안의 괄호는 세지 않는다.
+     */
     private static String argumentsFrom(String source, int start) {
         int depth = 1;
-        for (int i = start; i < source.length(); i++) {
+        int i = start;
+        while (i < source.length()) {
             char c = source.charAt(i);
-            if (c == '(') {
+            int end = i + 1;
+            if (source.startsWith("\"\"\"", i)) {
+                end = literalEnd(source, i + 3, "\"\"\"");
+            } else if (c == '"' || c == '\'') {
+                end = literalEnd(source, i + 1, String.valueOf(c));
+            } else if (c == '(') {
                 depth++;
             } else if (c == ')' && --depth == 0) {
                 return source.substring(start, i);
             }
+            i = end;
         }
         return source.substring(start);
     }
@@ -175,6 +185,16 @@ class FrontendIndependenceTest {
     }
 
     @Test
+    void 현재_폴더_구간이_섞인_상위_폴더_경로로_frontend를_가리켜도_위반이다() {
+        for (String source : List.of(
+                "Files.readString(Path.of(\".././frontend/package.json\"))",
+                "var p = \"./../frontend\";",
+                "var p = \"../././../frontend/dist\";")) {
+            assertThat(violations(source)).as(source).isNotEmpty();
+        }
+    }
+
+    @Test
     void frontend_폴더_아래_경로_문자열은_위반이다() {
         assertThat(violations("var p = \"frontend/package.json\";")).isNotEmpty();
         assertThat(violations("inputs.dir('frontend/src')")).isNotEmpty();
@@ -212,6 +232,25 @@ class FrontendIndependenceTest {
                 "assertThat(name).isEqualTo(\"frontend\")")) {
             assertThat(violations(source)).as(source).isEmpty();
         }
+    }
+
+    @Test
+    void 경로_호출_인자의_리터럴_안_괄호는_인자_깊이에_세지_않는다() {
+        for (String source : List.of(
+                "Path.of(\"reports(\"); log.info(\"frontend\");",
+                "Path.of(\"\"\"\n    a(\n    \"\"\"); log.info(\"frontend\");",
+                "new File(base, '('); log.info(\"frontend\");",
+                "def f = new File('reports('); println \"frontend\"")) {
+            assertThat(violations(source)).as(source).isEmpty();
+        }
+        assertThat(violations("Path.of(\"frontend\")")).isNotEmpty();
+    }
+
+    @Test
+    void build_gradle의_경로_호출_인자도_작은따옴표_리터럴_안_괄호를_세지_않는다(@TempDir Path root) throws IOException {
+        write(root.resolve("build.gradle"), "def reports = new File('reports(')\nprintln \"frontend\"\n");
+
+        assertThat(violations(root)).isEmpty();
     }
 
     @Test
