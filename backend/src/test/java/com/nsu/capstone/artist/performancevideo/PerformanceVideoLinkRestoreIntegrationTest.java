@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -164,6 +165,59 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 사고_DELETE_동안_남긴_신고_처리_기록의_영상은_사고를_되돌려도_목록에_나오지_않고_다른_영상은_돌아온다() throws Exception {
+        insertRow(artist, "YOUTUBE", "FFFFFFFFF01", null, "신고된 영상");
+        UUID kept = insertRow(artist, "YOUTUBE", "FFFFFFFFF02", null, "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, kept);
+        recordTakedown("FFFFFFFFF01", "");
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(kept.toString()));
+    }
+
+    @Test
+    void 사칭_대상을_남긴_신고_처리_기록은_그_아티스트의_행만_빼고_같은_영상의_다른_아티스트_행은_돌아온다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "restore-takedown-other@example.com");
+        insertRow(artist, "YOUTUBE", "GGGGGGGGG01", null, "사칭 영상");
+        UUID innocent = insertRow(other, "YOUTUBE", "GGGGGGGGG01", null, "함께 한 공연");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+        recordTakedown("GGGGGGGGG01", artist.getId().toString());
+
+        restore(backup);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+        getLinks(partner, other.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(innocent.toString()));
+    }
+
+    @Test
+    void 신고_처리_기록_뒤에_다시_넣은_같은_영상은_표를_복원하면_돌아온다() throws Exception {
+        recordTakedown("HHHHHHHHH01", "");
+        UUID readded = insertRow(artist, "YOUTUBE", "HHHHHHHHH01", null, "다시 넣은 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+
+        restore(backup);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(readded.toString()));
+    }
+
+    @Test
     void 백업_시각이_35일_넘게_지났으면_아무것도_옮기지_않고_롤백된다() {
         List<String> rows = List.of(backupRow(UUID.randomUUID(), artist.getId(), "DDDDDDDDD01"));
         OffsetDateTime backupAt = OffsetDateTime.now().minusDays(36);
@@ -279,6 +333,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                                 + " FOR SHARE");
                 beforeLock.accept(backupAt);
                 statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
+                statement.execute("LOCK TABLE performance_video_link_takedowns IN SHARE MODE");
                 statement.execute("""
                         DO $$
                         BEGIN
@@ -295,6 +350,10 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 }
                 statement.execute("DELETE FROM performance_video_links_restore r"
                         + " USING performance_video_link_deletions d WHERE r.id = d.id");
+                statement.execute("""
+                        DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t
+                        WHERE r.platform = t.platform AND r.video_id = t.video_id
+                          AND (t.artist_id IS NULL OR t.artist_id = r.artist_id) AND r.created_at <= t.recorded_at""");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
                 statement.execute("INSERT INTO performance_video_links SELECT * FROM performance_video_links_restore");
                 statement.execute("""
@@ -317,6 +376,11 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 throw e;
             }
         }
+    }
+
+    /** runbook "공연 영상 링크 신고 처리 기록" SQL로 YouTube 영상 하나를 기록한다. */
+    private void recordTakedown(String videoId, String targetArtistId) throws IOException {
+        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.recordSql("YOUTUBE", videoId, targetArtistId));
     }
 
     /** 지금 표의 행을 백업 파일의 행처럼 VALUES 한 줄씩 뜬다. */
