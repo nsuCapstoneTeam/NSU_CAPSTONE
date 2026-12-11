@@ -1,7 +1,7 @@
 # ADR: 관심 아티스트 — EVENT_PARTNER의 저장·목록·해제 (NSU-235)
 
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
-- 결정일: **2026-12-10** (김동엽, NSU-235 설계 세션 design-nsu-235). Linear priority가 Medium이라 설계 후보 경쟁(architect)은 하지 않았다(engineering-router 2.2절). 탈퇴 파기 장치(D11)는 2026-12-10 지휘 세션 결정이다. 근거는 V25·V29와 2026-12-08 사용자 결정(NSU-130 H2)이다. 나머지는 근거 문서와 이 문서의 비교표로 정했다
+- 결정일: **2026-12-10** (김동엽, NSU-235 설계 세션 design-nsu-235). Linear priority가 Medium이라 설계 후보 경쟁(architect)은 하지 않았다(engineering-router 2.2절). 탈퇴 파기 장치(D11)는 2026-12-10 지휘 세션이 정했고 2026-12-11 사용자가 결정했다(공연 영상 링크와 같은 D4 예외). 근거는 V25·V29와 2026-12-08 사용자 결정(NSU-130 H2)이다. 나머지는 근거 문서와 이 문서의 비교표로 정했다
 - 요구사항: SSOT 초안 `SEARCH-163`(관심 아티스트. 이 ADR과 함께 v1.33 초안으로 제안), `EVT-041`(EVENT_PARTNER 주요 기능), `MVP-125`(마이페이지), `ART-028`(출연료는 EVENT_PARTNER에게만 공개), `AUTH-162`(v1.25 초안, 2026-11-27 Slack Human Confirm: 탈퇴 때 DB 개인정보 즉시 파기, `SUSPENDED`는 파기하지 않음), `SEC-120`(개인정보 최소화)
 - 관련
   - 이슈: [NSU-235](https://linear.app/nsu-capstone/issue/NSU-235)(GitHub #404). 뒤에 붙는 이슈: NSU-167(회원 탈퇴, 강석윤 님), NSU-165·NSU-133(개인정보처리방침), NSU-173(프로필 공개 범위)
@@ -30,7 +30,7 @@
 8. **요청 한도는 새 `SAVED_ARTIST`다.** 연달아 20건, 그 뒤 10초마다 1건(1시간 최대 380건), Redis 장애 때 `MEMORY_FALLBACK`. 저장·해제가 함께 쓰고 목록은 쓰지 않는다. 시연 서버 쓰기 차단은 기존 전역 필터가 저장·해제에 건다.
 9. **표는 `saved_artists`(V31)다.** 기본 키 `(event_partner_id, artist_id)`, `users(id)`를 참조하는 FK 둘(`ON DELETE` 없음), 저장 시각 `saved_at`(서버 `Clock`). 인덱스는 목록용 `(event_partner_id, saved_at DESC, artist_id DESC)`와 아티스트 쪽 `(artist_id, event_partner_id)` 둘이다. 삽입 가드 트리거와 쌍 고정 트리거를 둔다.
 10. **저장은 `users` 두 행 → EVENT_PARTNER별 잠금 → INSERT 순서의 한 트랜잭션이다.** `READ COMMITTED`, `lock_timeout = '3s'`. `55P03`·`40P01`은 `503 SAVED_ARTIST_BUSY`다. 대상 확인은 이 모듈의 `FOR SHARE` 쿼리로 하고 `404 ARTIST_NOT_FOUND`를 낸다. `403`을 던지는 `ArtistWriteAccess`는 쓰지 않는다.
-11. **탈퇴하면 계정 상태 트리거가 같은 트랜잭션에서 지운다.** [authentication/02](../authentication/02_account_withdrawal.md) D4의 예외다(V25·V29와 같은 이유). 저장한 쪽과 저장된 쪽 모두 지운다. 조건은 V29와 같은 `NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN'`이다. `READ COMMITTED`가 아니면 예외다. 지울 행은 `(event_partner_id, artist_id)` 순서로 먼저 잠근다. authentication/02는 이 PR에서 고치지 않고 NSU-167에 표 행 추가를 요청한다.
+11. **탈퇴하면 계정 상태 트리거가 같은 트랜잭션에서 지운다.** [authentication/02](../authentication/02_account_withdrawal.md) D4의 예외다(V25·V29와 같은 이유, 2026-12-11 사용자 결정). 저장한 쪽과 저장된 쪽 모두 지운다. 조건은 V29와 같은 `NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN'`이다. `READ COMMITTED`가 아니면 예외다. 지울 행은 `(event_partner_id, artist_id)` 순서로 먼저 잠근다. authentication/02는 이 PR에서 고치지 않고 NSU-167에 표 행 추가를 요청한다.
 12. **OpenAPI 태그는 `관심 아티스트`다.** 00 §10.1 태그 목록에 더하고 `OpenApiDocsIntegrationTest`의 operation 수를 3 늘린다.
 
 ## Context
@@ -196,7 +196,7 @@
 - EVENT_PARTNER별 잠금은 상한 세기와 INSERT를 한 사람 안에서 차례로 만든다. 열(행 잠금)로는 "아직 없는 행"을 잠글 수 없어서 advisory lock을 쓴다(artist_schedule/00과 같은 방식).
 - 해제는 EVENT_PARTNER별 잠금을 잡지 않는다. 잡아도 화면이 순서를 지키지 않으면 겹침을 다 막지 못하고, 화면이 순서를 지키면 필요 없다. 겹침의 결과는 09 §5와 같게 계약에 적는다.
 
-### D11 탈퇴 파기 장치 (2026-12-10 지휘 결정)
+### D11 탈퇴 파기 장치 (2026-12-11 사용자 결정)
 
 | 관점 | (가) 계정 상태 트리거 (채택) | (나) NSU-167 탈퇴 절차가 직접 `DELETE` |
 |---|---|---|
@@ -209,7 +209,7 @@
 | 사용자 경험 | 차이 없음 | 차이 없음 |
 | 구현량 | 이 PR에 트리거와 테스트 | NSU-167에 |
 
-- 결정: (가). V25(재생 주소 발급 기록)와 V29(프로필 이미지)가 같은 이유로 예외를 두었고, 2026-12-08 사용자가 NSU-130 H2에서 V29를 정했다(지휘 세션 근거).
+- 결정: (가). V25(재생 주소 발급 기록)와 V29(프로필 이미지)가 같은 이유로 예외를 두었고, 2026-12-08 사용자가 NSU-130 H2에서 V29를 정했다. 2026-12-11 사용자가 이 D4 예외를 관심 아티스트(V31)에도 인정했다(공연 영상 링크와 같은 결정).
 - 이 ADR은 [authentication/02](../authentication/02_account_withdrawal.md)를 고치지 않는다(강석윤 님 파일). D4 표에 "관심 아티스트: 계정 상태 트리거(saved_artists/00 D11)" 행을 더하도록 NSU-167에 요청한다(넘기는 것).
 - 강석윤 님이 #370 리뷰에서 같은 방식의 트리거(recommendation_generation/03 D9)에 반대하면 이 결정을 다시 묻는다. 그때는 트리거를 지우고 탈퇴 절차가 부를 공개 메서드 하나를 더한다(profile_image/00과 같은 조건).
 - 저장한 쪽과 저장된 쪽을 한 함수가 `event_partner_id = $1 OR artist_id = $1`로 지운다. 한 사용자는 한쪽에만 나온다(삽입 가드가 역할을 확인한다). 역할로 나누지 않아도 결과가 같고 함수가 짧다.
