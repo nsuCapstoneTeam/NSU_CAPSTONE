@@ -311,46 +311,217 @@
 }
 
 /* 고른 음악 조건: 항목과 값 표, 그 조건으로 만든 영어 문구 */
-.tt-conditions {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 6px;
-  margin: 0;
-}
-.tt-conditions div {
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.tt-conditions dt {
+.tt-caption.is-muted {
   color: var(--muted);
   font-size: 12px;
 }
-.tt-conditions dd {
-  margin: 2px 0 0;
+/* 고른 음악 조건: 매칭 화면과 같은 체크박스 칩(instant-search.css)을 그림으로 (condition-board.jsx) */
+.tt-condition-board {
+  position: relative;
+  display: grid;
+  gap: 12px;
+}
+.tt-music-lead {
+  margin-top: 16px;
+}
+.tt-caption.is-green {
+  margin-top: 12px;
+  color: var(--green);
+  font-weight: 500;
+}
+.tt-caption.is-green + .tt-caption.is-muted {
+  margin-top: 6px;
+}
+/* 무대 조건판: 플래터 자리에서 타원으로 시작해 둥근 판으로 펴짐. 내용은 판이 다 펴진 뒤 나타남 */
+.tt-board-stage {
+  position: absolute;
+  /* 화면이 세로로 길어 무대 비율이 커져도 오른쪽으로 넘치지 않게 너비와 자리를 화면 안으로 묶음 */
+  --board-w: clamp(400px, calc(600px * var(--tt-fit, 1)), min(600px, 46vw));
+  top: 50%;
+  left: min(calc(50% + 290px * var(--tt-fit, 1)), calc(100% - 24px - var(--board-w) / 2));
+  width: var(--board-w);
+  padding: 22px 24px;
+  border: 1.5px solid var(--blue);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--blue) 14%, transparent);
+  color: var(--ink);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.8, 0.5);
+  transition:
+    transform 0.9s var(--cam-ease),
+    border-radius 0.9s var(--cam-ease),
+    opacity 0.3s ease;
+}
+.stage-track-matching[data-scene='music'] .tt-board-stage {
+  border-radius: 18px;
+  opacity: 1;
+  transform: translate(-50%, -50%);
+  transition-delay: 0.35s;
+}
+.tt-board-stage > .tt-condition-board {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.stage-track-matching[data-scene='music'] .tt-board-stage > .tt-condition-board {
+  opacity: 1;
+  transition-delay: 0.9s;
+}
+/* 플래터는 조건판이 되므로 이 장면에서는 흐려짐 */
+.stage-track-matching[data-scene='music'] .tt-view .tt-layer[data-part='platter'] {
+  opacity: 0;
+  transition-delay: 0.35s;
+}
+/* 문장 속 낱말 칸: 날아오는 동안 글자 없이 자리만 0에서 부드럽게 벌어지고(뒤 낱말이 밀려남), 꽂히면 잠깐 파란 글자 */
+/* instant-search.css의 '.instant-sentence span'(머리 글자) 모양을 받지 않게 같은 줄 글자로 */
+.instant-sentence .tt-slot,
+.instant-sentence .tt-slot-lead,
+.instant-sentence .tt-slot-word {
+  margin: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.instant-sentence .tt-slot {
+  display: inline-block;
+  vertical-align: top;
+  white-space: pre;
+  transition: color 0.45s ease;
+}
+.instant-sentence .tt-slot-lead,
+.instant-sentence .tt-slot-word {
+  display: inline;
+}
+/* 이음말은 꽂힐 때도 문장 색 (낱말만 잠깐 파랗게) */
+.instant-sentence .tt-slot.is-landed .tt-slot-lead {
+  color: var(--ink);
+}
+.instant-sentence .tt-slot.is-pending {
+  overflow: hidden;
+  color: transparent;
+  animation: tt-slot-open 0.36s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+.instant-sentence .tt-slot.is-landed {
+  color: var(--blue);
+  transition-duration: 0.16s;
+}
+@keyframes tt-slot-open {
+  from {
+    max-width: 0;
+  }
+  to {
+    max-width: 8em;
+  }
+}
+/* 마우스, 날아가는 낱말, 클릭 원 (condition-board.jsx가 transform·opacity만 바꿈) */
+.tt-board-motion {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.tt-board-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  fill: var(--ink);
+  stroke: var(--surface);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 3px rgb(0 13 38 / 0.3));
+  opacity: 0;
+  transition:
+    transform 0.55s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.3s ease;
+}
+.tt-board-ripple {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--blue);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  opacity: 0;
+}
+.tt-board-token {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  padding: 4px 10px;
+  border: 1.5px solid var(--blue);
+  border-radius: 999px;
+  background: var(--tint);
+  box-shadow: 0 10px 18px color-mix(in srgb, var(--blue) 25%, transparent);
+  color: var(--blue);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+}
+.tt-board-axes {
+  display: grid;
+  gap: 10px;
+}
+.tt-board-legend {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tt-board-legend:last-child {
+  margin-bottom: 0;
+}
+.tt-board-legend small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.tt-board-axis .instant-chip {
+  padding: 5px 11px;
+  cursor: default;
+}
+.tt-board-axis .instant-chip input {
+  pointer-events: none;
+}
+.tt-condition-board .instant-sentence p {
+  transition: color 200ms ease;
+}
+/* 앱 기본 p 색(흐림) 대신 본문 색. 빈 문장 안내만 흐리게 */
+.tt-condition-board .instant-sentence:not(.is-empty) p,
+.tt-board-legend {
+  color: var(--ink);
+}
+/* 필수 조건: 통과한 조건 목록 */
+.tt-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tt-checks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
-  word-break: keep-all;
 }
-.tt-keyphrase {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--blue) 10%, transparent);
-  color: var(--blue);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-.tt-note {
-  margin: 0;
-  word-break: keep-all;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--green) 10%, transparent);
-  color: var(--green);
-  font-size: 13px;
+.tt-checks li::before {
+  content: '';
+  width: 9px;
+  height: 5px;
+  margin-top: -3px;
+  border-bottom: 2px solid var(--green);
+  border-left: 2px solid var(--green);
+  transform: rotate(-45deg);
 }
 .tt-why > .stage-button {
   justify-self: start;
@@ -832,8 +1003,16 @@
   .sd-dial,
   .stage-track-matching[data-scene='similarity'] .sd-dial,
   .sd-dial.is-holding .sd-needle-value,
-  .sd-dial.is-settled .sd-needle-value {
+  .sd-dial.is-settled .sd-needle-value,
+  .tt-condition-board .instant-sentence p,
+  .tt-board-stage,
+  .tt-board-stage > .tt-condition-board,
+  .instant-sentence .tt-slot {
     transition: none;
+    animation: none;
+  }
+  .tt-board-motion {
+    display: none;
   }
   .mc-draw {
     stroke-dashoffset: 0;

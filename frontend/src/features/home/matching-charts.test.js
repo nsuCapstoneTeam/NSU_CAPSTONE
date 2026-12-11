@@ -32,7 +32,8 @@ test('순위가 내려갈수록 조건 화살표에서 더 벌어진다', () => 
 
 test('예시 검색 문구는 고른 조건의 영어 문구를 문장 틀 순서로 잇는다', () => {
   const english = Object.fromEntries(MATCHING_SAMPLE.conditions.map(([label, , phrase]) => [label, phrase]));
-  const order = ['분위기', '템포', '장르', '보컬', '행사 종류'];
+  // 문장 틀: [분위기] [템포] [연주곡] [장르들] music [보컬] [for 행사 종류]. 예시는 템포를 고르지 않고(준비 중) 보컬이 연주곡이라 장르 앞
+  const order = ['분위기', '보컬', '장르', '행사 종류'];
   const at = order.map((label) => MATCHING_SAMPLE.keyphrase.indexOf(english[label]));
   assert.ok(at.every((i) => i >= 0));
   assert.ok(at.every((i, n) => n === 0 || i > at[n - 1]));

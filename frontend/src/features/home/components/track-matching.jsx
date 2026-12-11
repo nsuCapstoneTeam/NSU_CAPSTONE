@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
-import { ConditionCard } from '../../matching/components/reason-slider.jsx';
-import SongRow from '../../matching/components/song-row.jsx';
-import useSongPlayer from '../../matching/use-song-player.js';
-import { buildSongResults } from '../../matching/song-results.js';
-import '../../matching/song-search.css';
-import { MATCHING_SAMPLE as SAMPLE } from '../matching-sample.js';
+import RecommendationList from '../../matching/components/recommendation-list.jsx';
+import { conditionNames } from '../../matching/recommendation-card.js';
+import { MATCHING_SAMPLE as SAMPLE, SAMPLE_PASSED, sampleRecommendations } from '../matching-sample.js';
 import {
   MACHINE_HEIGHT,
   MACHINE_WIDTH,
@@ -21,20 +18,17 @@ import {
   isUpright,
   partLift,
 } from '../turntable-scenes.js';
+import ConditionBoard from './condition-board.jsx';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
 import SimilarityDial from './similarity-dial.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
 import './track-matching.css';
 
-// 추천 결과 체험 데이터 (매칭 화면과 같은 값). 홈에서는 1~4위만 보여 줌
-const RESULTS = buildSongResults(new Date(0));
-const SHOWN = RESULTS.items.slice(0, 4);
-// 필수 조건 카드와 추천 결과 펼치기에 쓰는 행사 조건 (예시)
-const BASIS = {
-  tempo: 'FAST',
-  event: { title: '가을 캠퍼스 페스티벌', date: '2026-10-15', region: '서울', budget: 50 },
-};
+// 추천 결과 예시 카드 (매칭 화면과 같은 카드). 홈에서는 1~4위만 보여 줌
+const SHOWN = sampleRecommendations(4);
+// 필수 조건 장면에서 보여 줄 조건 이름
+const PASSED = conditionNames(SAMPLE_PASSED);
 
 // 턴테이블 그림을 쌓는 순서 (아래부터). 톤암은 띄운 부품 사이에 그려야 해서 세 자리에 두고 하나만 보여 줌
 const STACK = [
@@ -63,9 +57,6 @@ export default function TrackMatching({ sectionProps, navigate }) {
   const [fit, setFit] = useState(null);
   const viewRef = useRef(null);
   const stepsRef = useRef(null);
-  const player = useSongPlayer();
-  const [openId, setOpenId] = useState(null);
-  const [saved, setSaved] = useState([]);
   const current = SCENES[scene];
   const camera = cameraTransform(current);
   const cameraMs = cameraDuration(SCENES[move.from], current);
@@ -100,10 +91,6 @@ export default function TrackMatching({ sectionProps, navigate }) {
     observer.observe(view);
     return () => observer.disconnect();
   }, []);
-
-  function toggleSaved(id) {
-    setSaved((list) => (list.includes(id) ? list.filter((v) => v !== id) : [...list, id]));
-  }
 
   return (
     <section
@@ -166,6 +153,16 @@ export default function TrackMatching({ sectionProps, navigate }) {
           )}
           <SimilarityDial active={current.key === 'similarity'} />
         </div>
+        {/* 고른 음악 조건: 플래터가 펴져 된 조건판. 무대(1440×900)의 초점 자리(1010, 450)에 맞춰 놓되 글자는 키우거나 줄이지 않음 */}
+        <div
+          className="tt-board-stage"
+          style={{ '--tt-fit': fit ?? 1 }}
+        >
+          <ConditionBoard
+            active={current.key === 'music'}
+            startMs={1400}
+          />
+        </div>
       </div>
 
       <div
@@ -220,28 +217,16 @@ export default function TrackMatching({ sectionProps, navigate }) {
             still
           />
           <h3 className="tt-step-title">고른 음악 조건</h3>
-          <p className="tt-value">조건 {SAMPLE.conditions.length}가지가 영어 문구 한 줄로</p>
-          <div className="tt-why">
-            <h4>무엇과 비교해요?</h4>
-            <dl className="tt-conditions">
-              {SAMPLE.conditions.map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <p
-              className="tt-keyphrase"
-              lang="en"
-            >
-              {SAMPLE.keyphrase}
-            </p>
-            <p className="tt-caption">
-              행사 관계자가 고른 조건을 정해 둔 영어 낱말로 바꿔 한 문장으로 이어요. 고르지 않은 조건은 문장에서 빠지고, 행사
-              설명 글은 넣지 않아요.
-            </p>
-            <p className="tt-note">문구는 예시이며, 낱말은 AI 검증 결과에 따라 바뀔 수 있어요.</p>
+          <p className="tt-value">고른 조건을 한국어 한 문장으로</p>
+          <p className="tt-lead tt-music-lead">
+            플래터가 펴지며 음악 조건 판이 돼요. 조건을 고르면 그 낱말이 날아가 &apos;찾는 음악&apos; 문장 속 자기 자리에
+            들어가요. 고르는 순서와 상관없이 문장 속 자리는 늘 같아요.
+          </p>
+          <p className="tt-caption is-green">고르지 않은 조건은 문장에서 빠지고, 행사 설명 글은 넣지 않아요.</p>
+          <p className="tt-caption is-muted">음악 유사도에는 이 조건을 정해 둔 영어 문구로 바꿔 넣어요.</p>
+          {/* 좁은 화면: 무대 조건판 대신 글 블록 안에서 */}
+          <div className="tt-why is-narrow">
+            <ConditionBoard active={current.key === 'music'} />
           </div>
         </article>
 
@@ -276,16 +261,20 @@ export default function TrackMatching({ sectionProps, navigate }) {
             still
           />
           <h3 className="tt-step-title">필수 조건</h3>
-          <p className="tt-value">5개 모두 통과한 곡만 후보</p>
+          <p className="tt-value">{PASSED.length}가지를 모두 통과한 곡만 후보</p>
           <div className="tt-why">
             <h4>왜 이 곡이 목록에 있어요?</h4>
-            <ConditionCard
-              item={SHOWN[0]}
-              basis={BASIS}
-            />
+            <ul
+              className="tt-checks"
+              aria-label="1위 곡이 통과한 필수 조건"
+            >
+              {PASSED.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
             <p className="tt-caption">
-              음악 유사도를 구하기 전에, 아티스트 인증, 저작권, 일정, 지역, 예산 5가지를 모두 통과한 곡만 후보로 남겨요. 순위는
-              이 후보들끼리만 매겨요.
+              음악 유사도를 구하기 전에 이 조건을 모두 통과한 곡만 후보로 남겨요. 행사가 공연 형태를 정했다면 공연 형태도 봐요.
+              순위는 이 후보들끼리만 매겨요.
             </p>
           </div>
         </article>
@@ -298,23 +287,9 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <p className="tt-value">음악 유사도 순서대로 상위 10곡</p>
           <div className="tt-why">
             <h4>왜 이 순서예요?</h4>
-            <ol
-              className="song-list tt-songs"
-              aria-label="추천 곡 예시"
-            >
-              {SHOWN.map((item) => (
-                <SongRow
-                  key={item.music.id}
-                  item={item}
-                  expanded={openId === item.music.id}
-                  onToggle={() => setOpenId(openId === item.music.id ? null : item.music.id)}
-                  player={player}
-                  basis={BASIS}
-                  saved={saved.includes(item.artist.id)}
-                  onSave={() => toggleSaved(item.artist.id)}
-                />
-              ))}
-            </ol>
+            <div className="tt-songs">
+              <RecommendationList items={SHOWN} />
+            </div>
             <p className="tt-caption">
               음악 유사도가 높은 순서대로 상위 10곡을 먼저 보여 줘요. 더보기를 누르면 최대 100곡까지 볼 수 있어요.
             </p>
