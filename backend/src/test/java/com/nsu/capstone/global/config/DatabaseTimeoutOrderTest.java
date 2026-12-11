@@ -63,10 +63,39 @@ class DatabaseTimeoutOrderTest {
                 "V99__a.sql | SET statement_timeout = '5s'; | SET statement_timeout",
                 "V99__a.sql | SET SESSION lock_timeout TO '3s'; | SET SESSION lock_timeout",
                 "V99__a.sql | ALTER ROLE app SET statement_timeout = '5s'; | SET statement_timeout",
+                "V99__a.sql | SET transaction_timeout = '5s'; | SET transaction_timeout",
+                "V99__a.sql | ALTER DATABASE app SET transaction_timeout = '5s'; | SET transaction_timeout",
                 "src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java | set_config('statement_timeout', '3s', false) | false"
             })
     void 풀_연결에_남는_세션_수준_설정은_쓸_수_없다(String file, String content, String value) {
         assertSingleViolation(file, content, value);
+    }
+
+    /** 물려받은 타이머는 SET LOCAL로 줄지 않으므로 0으로 끈 뒤 건다(board_posts/01 "누적 10초를 DB로 강제하는 것"). */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "SET LOCAL transaction_timeout = '10s'; | '10s' 앞에",
+                "SET LOCAL transaction_timeout = 0; SELECT 1; | 0 바로 다음",
+                "SET LOCAL transaction_timeout = 0; | 0 바로 다음",
+                "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout = '11s'; | 11s",
+                "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout = '0s'; | 0s",
+                "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout TO '5s'; | 읽을 수 없다"
+            })
+    void 마이그레이션의_transaction_timeout은_0으로_끈_뒤_10초_이하로_건다(String content, String value) {
+        assertSingleViolation(MIGRATION, content, value);
+    }
+
+    @Test
+    void 주석의_transaction_timeout은_문장으로_보지_않는다() {
+        assertThat(DatabaseTimeoutRules.violations(MIGRATION, """
+                        -- transaction_timeout을 건 때부터 10초를 넘으면 끊는다.
+                        SET LOCAL transaction_timeout = 0;
+                        SET LOCAL transaction_timeout = '10s'; -- 누적 상한
+                        SET LOCAL lock_timeout = '3s';
+                        """)).isEmpty();
     }
 
     @ParameterizedTest

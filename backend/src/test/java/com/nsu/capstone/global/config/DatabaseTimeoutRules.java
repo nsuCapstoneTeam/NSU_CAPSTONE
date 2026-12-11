@@ -21,6 +21,9 @@ final class DatabaseTimeoutRules {
     /** 마이그레이션과 코드가 올릴 수 있는 가장 긴 문장 상한. 응답 대기 상한(30초)의 절반이다. */
     static final Duration MAX_STATEMENT_TIMEOUT = Duration.ofSeconds(15);
 
+    /** 마이그레이션 한 파일이 락을 쥘 수 있는 누적 시간(db_timeouts/00 결정 4). */
+    static final Duration MAX_MIGRATION_TRANSACTION_TIMEOUT = Duration.ofSeconds(10);
+
     private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
 
     private static final Pattern LOCAL_SET = Pattern.compile("(?i)\\bSET LOCAL (lock_timeout|statement_timeout)\\b");
@@ -34,7 +37,11 @@ final class DatabaseTimeoutRules {
 
     /** LOCAL 없는 SET(ALTER ... SET 포함)은 풀 연결에 남아 다음 요청에 걸린다. */
     private static final Pattern SESSION_LEVEL =
-            Pattern.compile("(?i)\\bSET (?:SESSION )?(?:lock_timeout|statement_timeout)\\b");
+            Pattern.compile("(?i)\\bSET (?:SESSION )?(?:lock_timeout|statement_timeout|transaction_timeout)\\b");
+
+    private static final Pattern TRANSACTION_TIMEOUT = Pattern.compile("(?i)SET LOCAL transaction_timeout\\b(.*)");
+
+    private static final Pattern LINE_COMMENT = Pattern.compile("--[^\\n]*");
 
     private static final Pattern SET_CONFIG = Pattern.compile("(?i)set_config\\('(?:lock_timeout|statement_timeout)'");
 
@@ -110,11 +117,60 @@ final class DatabaseTimeoutRules {
                         + "는 바인드 값과 리터럴 true로만 쓴다(false는 세션 수준 설정이다). " + ADR);
             }
         }
+        if (Path.of(file).normalize().startsWith(MIGRATIONS)) {
+            violations.addAll(transactionTimeoutViolations(file, source));
+        }
         if (Path.of(file).normalize().startsWith(MIGRATIONS)
                 && source.lines()
                         .filter(line -> !line.strip().startsWith("--"))
                         .anyMatch(line -> CONCURRENTLY.matcher(line).find())) {
             violations.add(file + ": CONCURRENTLY 문장은 마이그레이션에 넣지 않고 런북으로 한다. " + ADR);
+        }
+        return violations;
+    }
+
+    /**
+     * 물려받은 타이머는 SET LOCAL로 줄지 않으므로(board_posts/01 "누적 10초를 DB로 강제하는 것"), 값 문장 바로 앞은
+     * {@code = 0}이고 {@code = 0} 바로 다음은 값 문장이다.
+     */
+    private static List<String> transactionTimeoutViolations(String file, String source) {
+        List<String> violations = new ArrayList<>();
+        List<String> statements =
+                List.of(normalized(LINE_COMMENT.matcher(source).replaceAll("")).split(";"));
+        String previous = "";
+        for (int index = 0; index < statements.size(); index++) {
+            String statement = statements.get(index).strip();
+            Matcher set = TRANSACTION_TIMEOUT.matcher(statement);
+            boolean previousIsZero = previous.equalsIgnoreCase("SET LOCAL transaction_timeout=0");
+            previous = statement;
+            if (!set.matches()) {
+                continue;
+            }
+            if (set.group(1).equals("=0")) {
+                String next = index + 1 < statements.size()
+                        ? statements.get(index + 1).strip()
+                        : "";
+                Matcher nextSet = TRANSACTION_TIMEOUT.matcher(next);
+                if (!nextSet.matches() || nextSet.group(1).equals("=0")) {
+                    violations.add(file + ": SET LOCAL transaction_timeout = 0 바로 다음에 값을 거는 문장이 없다. " + ADR);
+                }
+                continue;
+            }
+            Matcher assigned = ASSIGNED_VALUE.matcher(set.group(1));
+            if (!assigned.matches()) {
+                violations.add(file + ": " + statement + " 값을 읽을 수 없다. '<n>s'나 '<n>ms'로 쓴다. " + ADR);
+                continue;
+            }
+            if (!previousIsZero) {
+                violations.add(file + ": " + statement + " 앞에 SET LOCAL transaction_timeout = 0이 없다."
+                        + " 물려받은 타이머가 줄지 않는다. " + ADR);
+            }
+            long amount = Long.parseLong(assigned.group(2));
+            Duration value = assigned.group(3).equals("s") ? Duration.ofSeconds(amount) : Duration.ofMillis(amount);
+            if (value.isZero() || value.compareTo(MAX_MIGRATION_TRANSACTION_TIMEOUT) > 0) {
+                violations.add(file + ": transaction_timeout " + assigned.group(1) + "은 1ms 이상 "
+                        + MAX_MIGRATION_TRANSACTION_TIMEOUT.toMillis() + "ms 이하여야 한다. " + ADR);
+            }
         }
         return violations;
     }
