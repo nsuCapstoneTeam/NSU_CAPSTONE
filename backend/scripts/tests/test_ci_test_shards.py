@@ -876,6 +876,16 @@ class VerifyInheritedTestsTest(VerifyFixture):
 
         self.assertIn("org/kit/CompatibilityKit.class", str(raised.exception))
 
+    def test_a_nested_class_that_only_inherits_tests_from_a_library_jar_parent_must_have_results(self):
+        self.add_library("kit.jar", {"org/kit/CompatibilityKit": {"flags": PUBLIC | ABSTRACT, "test": True}})
+        write_class(self.classes, "com/a/Two$Kit", super_name="org/kit/CompatibilityKit")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(d)"))
+        self.assertIn("com.a.Two$Kit", problems[0])
+
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
         write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
