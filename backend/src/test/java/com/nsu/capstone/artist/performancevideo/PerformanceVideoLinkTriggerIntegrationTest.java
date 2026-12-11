@@ -20,7 +20,8 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
     /** 이 표 말고도 users 탈퇴에 걸린 트리거. READ COMMITTED 검사를 이 표의 트리거 혼자 하는지 보려고 그 트랜잭션에서만 끈다. */
     private static final String OTHER_WITHDRAWAL_TRIGGERS = "trg_users_withdrawal_delete_artist_profile,"
             + " DISABLE TRIGGER trg_users_withdrawal_delete_audio_url_issuances,"
-            + " DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal";
+            + " DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal,"
+            + " DISABLE TRIGGER trg_users_erase_saved_artists_on_withdrawal";
 
     @Autowired
     DataSource dataSource;

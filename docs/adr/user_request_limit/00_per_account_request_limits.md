@@ -40,13 +40,16 @@
 | `RECOMMENDATION` | `POST /api/v1/events/{eventId}/recommendations`(행사 기준 추천 생성, NSU-63) | 5 | 3분마다 1 | 25 | `REJECT` |
 | `INSTANT_RECOMMENDATION` | `POST /api/v1/instant-recommendations`(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | `REJECT` |
 | `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
+| `SAVED_ARTIST` | `PUT`·`DELETE /api/v1/me/saved-artists/{artistId}`(관심 아티스트, NSU-235) | 20 | 10초마다 1 | 380 | `MEMORY_FALLBACK` |
 | `PERFORMANCE_VIDEO_LINK` | `POST /api/v1/me/performance-video-links`, `DELETE /api/v1/me/performance-video-links/{performanceVideoLinkId}`(공연 영상 링크, NSU-234) | 20 | 30초마다 1 | 140 | `MEMORY_FALLBACK` |
 
 \* 이 서버가 Redis로 세는 동안 어떤 1시간 구간에서도 넘지 않는 수다. `capacity` + 3600초 ÷ `refill-every`로 계산한다. 서버 메모리로 세는 동안(Redis 장애, 기동 직후 첫 탐침 전, 기한 초과 뒤 10초, 동시 호출 상한 거절)의 예외는 6번에 있다.
 
 - 숫자는 설정값이다(`config/user-request-limit.properties`). 측정한 최적값이 아니다. 장애 동작은 보안 결정이라 설정이 아니라 enum 상수에 둔다.
 - 용어: "요청 한도"는 코드의 `RequestBudget`(설정 `budgets`)이다. 기존 문서의 "요청 제한"과 같은 뜻이고, 06 §11.2의 "YouTube 하루 예산"과는 다른 개념이다.
-- `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다. `RECOMMENDATION`은 NSU-63(#321)에서 더했고 근거는 [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §4다. `BOARD_POST`는 NSU-52(#367)에서 더했고 근거는 [board_posts/00](../board_posts/00_board_post_create.md) 8번이다. `PERFORMANCE_VIDEO_LINK`는 NSU-234에서 더했고 근거는 [external_links/01](../external_links/01_performance_video_links.md) 8번이다.
+- `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다. `RECOMMENDATION`은 NSU-63(#321)에서 더했고 근거는 [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §4다. `BOARD_POST`는 NSU-52(#367)에서 더했고 근거는 [board_posts/00](../board_posts/00_board_post_create.md) 8번이다.
+- `SAVED_ARTIST`는 NSU-235에서 더하고 근거는 [saved_artists/00](../saved_artists/00_saved_artists_api.md) D8이다.
+- `PERFORMANCE_VIDEO_LINK`는 NSU-234에서 더했고 근거는 [external_links/01](../external_links/01_performance_video_links.md) 8번이다.
 
 ## Context
 
@@ -156,6 +159,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 - `ARTIST_SCHEDULE` 20건, 30초마다 1건(2026-11-30 설계 세션 결정, NSU-120이 먼저 머지되어 이 PR이 정했다): 달력은 일정을 하나씩 고치고 지운다(11 §1). 한 주 일정 7~14개를 이어서 고치는 흐름이 연달아 20건 안에 든다. `PROFILE`(10건, 2분마다 1)과 나눈 이유는 달력 편집이 프로필 저장을 막지 않게 하기 위해서다. 하루 96개 상한(11 §2.4)은 날마다 저장 수만 묶으므로 요청 빈도는 이 한도가 묶는다. 1시간 140건이면 추가 1건이 일정 7개라 최악 980행이다.
 - `COMMENT` 10건, 1분마다 1건: 대화가 이어질 때 막히지 않는다.
 - `BOARD_POST` 5건, 2분마다 1건(2026-12-07 NSU-52 설계 세션 결정): 작성·삭제가 함께 쓴다. 같은 키로 다시 보낸 작성도 1회라 자동 재시도 3번을 다 써도 글 하나에 4회로 연달아 5건 안이다. 1시간 최대 35건은 `EVENT_REGISTRATION`(25)과 `COMMENT`(70) 사이다(근거는 [board_posts/00](../board_posts/00_board_post_create.md) "요청 한도").
+- `SAVED_ARTIST` 20건, 10초마다 1건(2026-12-10 NSU-235 설계 세션 결정): 저장·해제가 함께 쓰고 목록 조회는 쓰지 않는다. 추천 결과(최대 100곡)를 훑으며 10~20명을 연달아 저장하는 흐름이 연달아 20건 안에 든다. 요청 하나가 짧은 쓰기 트랜잭션이고, 잘못 허용해도 피해가 관심 목록 한 행이라 Redis 장애 때 메모리로 센다(근거는 [saved_artists/00](../saved_artists/00_saved_artists_api.md) D8).
 - `PERFORMANCE_VIDEO_LINK` 20건, 30초마다 1건(2026-12-10 NSU-234 설계 세션 결정): 추가·삭제가 함께 쓴다. 영상 10개를 한 번에 넣고 몇 개를 바꿔도 연달아 20건 안에 든다. `PROFILE`과 나눈 이유는 영상 편집이 프로필 저장을 막지 않게 하기 위해서다. 저장 개수는 아티스트당 10개 상한(17 §5.1)이 묶으므로 1시간 140건이 행을 늘리지 않는다.
 - `IDENTITY_VERIFICATION` 10건, 6분마다 1건: 08의 평균(1시간 10회)과 같고, 어떤 1시간에도 20회를 넘지 않는다. 이전 정각 창도 경계를 끼면 20회가 들어왔다. 가장 긴 기다림은 최대 60분에서 6분으로 준다.
 - 같은 키로 다시 보낸 등록도 1회를 쓴다. 화면이 자동 재시도 3번(03 §5.3.1)을 다 쓰면 등록 한 번에 최대 4회다. 연달아 5건 안이라 평소 등록은 걸리지 않는다.

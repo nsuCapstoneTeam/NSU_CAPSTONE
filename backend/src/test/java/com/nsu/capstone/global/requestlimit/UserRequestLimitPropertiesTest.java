@@ -86,6 +86,9 @@ class UserRequestLimitPropertiesTest {
                                     RequestBudget.AUDIO_URL,
                                     new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(2))),
                             Map.entry(
+                                    RequestBudget.SAVED_ARTIST,
+                                    new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(10))),
+                            Map.entry(
                                     RequestBudget.PERFORMANCE_VIDEO_LINK,
                                     new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(30))));
             assertThat(properties.serverCount()).isEqualTo(1);

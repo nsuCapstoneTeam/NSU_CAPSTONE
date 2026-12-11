@@ -96,6 +96,11 @@ public class SecurityConfig {
     private static final RequestMatcher AI_RECOMMENDATION_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/ai-recommendation");
 
+    // 18 §1. 관심 아티스트는 EVENT_PARTNER 전용이다. 역할(403)이 경로 값 검사(400)·요청 제한보다 앞이어야 한다
+    private static final RequestMatcher SAVED_ARTIST_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
+
     // 17 §4.4 검사 순서도 같다. 역할(403)이 본문 해석(400)과 경로 값 검사보다 앞이어야 한다
     private static final RequestMatcher PERFORMANCE_VIDEO_LINK_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links"),
@@ -178,6 +183,8 @@ public class SecurityConfig {
                         .hasRole("ARTIST")
                         .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
+                        .requestMatchers(SAVED_ARTIST_ENDPOINTS)
+                        .hasRole("EVENT_PARTNER")
                         .requestMatchers(PERFORMANCE_VIDEO_LINK_ENDPOINTS)
                         .hasRole("ARTIST")
                         .anyRequest()

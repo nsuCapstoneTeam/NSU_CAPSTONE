@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(52);
+        assertThat(otherApis).hasSize(55);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -297,6 +297,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/board-posts")) {
             return "게시판";
         }
+        if (path.startsWith("/api/v1/me/saved-artists")) {
+            return "관심 아티스트";
+        }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
         }
@@ -352,6 +355,9 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/ai-recommendation           | 204 | ''
         post   | /api/v1/board-posts                    | 201 | BoardPostResponse
         delete | /api/v1/board-posts/{postId}           | 204 | ''
+        get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
+        put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
+        delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         """)
     @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
@@ -443,6 +449,9 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/ai-recommendation
         post   | /api/v1/board-posts
         delete | /api/v1/board-posts/{postId}
+        get    | /api/v1/me/saved-artists
+        put    | /api/v1/me/saved-artists/{artistId}
+        delete | /api/v1/me/saved-artists/{artistId}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -505,6 +514,9 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
         post   | /api/v1/board-posts                   | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
         delete | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
+        get    | /api/v1/me/saved-artists              | 400=VALIDATION_ERROR;403=ACCESS_DENIED
+        put    | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=ARTIST_NOT_FOUND;409=SAVED_ARTIST_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
+        delete | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
         """)
     @DisplayName(
             "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4, 13 §4)대로 적는다")
@@ -1055,6 +1067,8 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/instant-recommendations
         post   | /api/v1/board-posts
         delete | /api/v1/board-posts/{postId}
+        put    | /api/v1/me/saved-artists/{artistId}
+        delete | /api/v1/me/saved-artists/{artistId}
         post   | /api/v1/me/performance-video-links
         delete | /api/v1/me/performance-video-links/{performanceVideoLinkId}
         """)
@@ -1064,6 +1078,64 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(type(tooManyRequests.path("headers").path("Retry-After").path("schema")))
                 .isEqualTo("integer");
+    }
+
+    @Test
+    @DisplayName("관심 아티스트 목록의 page는 0 이상·기본 0, size는 1~100·기본 20인 정수로 적는다(18 §2.1)")
+    void documentsSavedArtistPageParameters() throws Exception {
+        JsonNode operation = operation("get", "/api/v1/me/saved-artists");
+        JsonNode page = parameter(operation, "page").path("schema");
+        JsonNode size = parameter(operation, "size").path("schema");
+
+        assertThat(type(page)).as(page.toString()).isEqualTo("integer");
+        assertThat(page.path("minimum").asInt(-1)).as(page.toString()).isZero();
+        assertThat(page.path("default").isNumber()).as(page.toString()).isTrue();
+        assertThat(page.path("default").asInt(-1)).as(page.toString()).isZero();
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").isNumber()).as(size.toString()).isTrue();
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
+    }
+
+    @Test
+    @DisplayName("관심 아티스트 항목의 name·profileImageUrl·feeMin·feeMax만 null을 허용한다(18 §2.2)")
+    void documentsNullableSavedArtistCardFields() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode properties = schema("SavedArtistCard").path("properties");
+
+        for (String field : List.of("name", "profileImageUrl", "feeMin", "feeMax")) {
+            assertThat(acceptsNull(docs, properties.path(field)))
+                    .as(field + " " + properties.path(field))
+                    .isTrue();
+        }
+        for (String field : List.of("artistTypes", "genres", "regionCodes")) {
+            assertThat(acceptsNull(docs, properties.path(field)))
+                    .as(field + " " + properties.path(field))
+                    .isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("관심 아티스트 항목의 trustProfile은 추천 응답(02)과 같은 스키마 컴포넌트를 참조한다(18 §2.2)")
+    void documentsSavedArtistTrustProfileAsSharedComponent() throws Exception {
+        Set<String> refs = new TreeSet<>();
+        for (Map.Entry<String, JsonNode> schema :
+                apiDocs().path("components").path("schemas").properties()) {
+            JsonNode trustProfile = schema.getValue().path("properties").path("trustProfile");
+            if (!trustProfile.isMissingNode()) {
+                refs.add(schema.getKey().replace("SavedArtistResponse", "")
+                        + trustProfile.path("$ref").asString(""));
+            }
+        }
+
+        String ref = schema("SavedArtistResponse")
+                .path("properties")
+                .path("trustProfile")
+                .path("$ref")
+                .asString("");
+        assertThat(ref).isNotEmpty();
+        assertThat(refs).as("trustProfile을 가진 스키마들").allMatch(entry -> entry.endsWith(ref));
     }
 
     @Test
