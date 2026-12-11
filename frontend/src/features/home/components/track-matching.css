@@ -346,7 +346,9 @@
   box-shadow: 0 12px 32px color-mix(in srgb, var(--blue) 14%, transparent);
   color: var(--ink);
   opacity: 0;
-  transform: translate(-50%, -50%) scale(calc(var(--board-scale, 1) * 0.8), calc(var(--board-scale, 1) * 0.5));
+  /* 접힌 자리: 지금 장면의 플래터 자리와 크기 (track-matching.jsx boardFold). 없으면 판 가운데에서 작은 타원 */
+  transform: translate(calc(-50% + var(--fold-dx, 0px)), calc(-50% + var(--fold-dy, 0px)))
+    scale(var(--fold-sx, calc(var(--board-scale, 1) * 0.8)), var(--fold-sy, calc(var(--board-scale, 1) * 0.5)));
   /* 장면을 떠날 때(되돌아가기): 내용이 먼저 사라지고(0.25초), 판이 다시 타원으로 접힌 뒤(0.8초) 흐려지며 플래터로 돌아감 */
   transition:
     transform 0.8s var(--cam-ease) 0.2s,

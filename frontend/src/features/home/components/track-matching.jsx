@@ -12,6 +12,7 @@ import {
   STAGE_HEIGHT,
   STAGE_WIDTH,
   armLayer,
+  boardFold,
   boardPlace,
   cameraDuration,
   cameraTransform,
@@ -161,7 +162,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         {/* 고른 음악 조건: 플래터가 펴져 된 조건판. 무대(1440×900)의 초점 자리(1010, 450)에 맞춰 놓되 글자는 키우거나 줄이지 않음 */}
         <div
           className="tt-board-stage"
-          style={boardPlace(viewSize)}
+          style={{ ...boardPlace(viewSize), ...boardFold(current, viewSize, fit, boardPlace(viewSize)) }}
         >
           <ConditionBoard
             active={current.key === 'music'}

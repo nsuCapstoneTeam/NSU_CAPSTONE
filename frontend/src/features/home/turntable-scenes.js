@@ -142,7 +142,7 @@ export const SCENES = [
 ];
 
 // 부품이 띄워졌을 때 무대에서의 가운데
-function partCenter(part, lifted) {
+export function partCenter(part, lifted) {
   const [x, y] = PART_CENTERS[part];
   return [MACHINE_X + x, MACHINE_Y + y - (lifted ? LIFT_PX[part] : 0)];
 }
@@ -211,5 +211,32 @@ export function boardPlace(view) {
     '--board-x': `${Math.round(textRight + BOARD_GAP + room / 2)}px`,
     '--board-w': `${width}px`,
     '--board-scale': scale.toFixed(3),
+  };
+}
+
+// 플래터 윗면 타원의 크기 (턴테이블 그림 좌표). platter 그림의 바깥 타원
+const PLATTER_ART_W = 228;
+// 조건판(가로가 긴 사각형)을 플래터 타원 비율로 접을 때 세로 배율 = 가로 배율 × 이 값
+const FOLD_FLATTEN = 0.68;
+// 조건판이 접혀 숨어 있을 자리: 지금 장면에서 플래터가 화면에 보이는 자리와 크기
+// 고른 음악 조건 장면을 떠날 때 판이 그 장면의 플래터 자리로 접혀 들어가고, 들어올 때 거기서 펴져 나옴
+// 음악 유사도 장면은 카메라가 CD를 크게 키워 플래터가 화면 밖이라 기본 자리(판 가운데)로 둠
+// view: 화면 크기, fit: 무대 배율, place: boardPlace 결과
+export function boardFold(scene, view, fit, place) {
+  if (!view || !fit || scene.key === 'music' || scene.key === 'similarity') return {};
+  const camera = cameraTransform(scene);
+  const [px, py] = partCenter('platter', scene.lift.includes('platter'));
+  const sx = camera.x + px * camera.zoom;
+  const sy = camera.y + py * camera.zoom;
+  const x = view.width / 2 + (sx - STAGE_WIDTH / 2) * fit;
+  const y = view.height / 2 + (sy - STAGE_HEIGHT / 2) * fit;
+  const width = parseFloat(place['--board-w']) || BOARD_W;
+  const left = parseFloat(place['--board-x']);
+  const scale = (PLATTER_ART_W * camera.zoom * fit) / width;
+  return {
+    '--fold-dx': `${Math.round(x - left)}px`,
+    '--fold-dy': `${Math.round(y - view.height / 2)}px`,
+    '--fold-sx': scale.toFixed(3),
+    '--fold-sy': (scale * FOLD_FLATTEN).toFixed(3),
   };
 }

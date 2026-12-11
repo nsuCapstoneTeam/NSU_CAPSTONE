@@ -27,6 +27,7 @@ import {
   partLift,
   sceneFocus,
   waveColor,
+  boardFold,
   boardPlace,
 } from './turntable-scenes.js';
 
@@ -161,4 +162,18 @@ test('무대 조건판은 글 블록 오른쪽 남는 자리를 채우되, 좁�
   assert.equal(small['--board-scale'], '1.000');
   assert.equal(small['--board-w'], '420px');
   assert.deepEqual(boardPlace(null), { '--board-x': '70%', '--board-w': '600px', '--board-scale': 1 });
+});
+
+test('조건판은 지금 장면의 플래터 자리로 접히고, 조건 장면과 음악 유사도 장면에서는 기본 자리', () => {
+  const view = { width: 1440, height: 900 };
+  const place = boardPlace(view);
+  const at = (key) => boardFold(SCENES.find((s) => s.key === key), view, 1, place);
+  assert.deepEqual(at('music'), {});
+  assert.deepEqual(at('similarity'), {});
+  const ranking = at('ranking');
+  // 순위 장면에서는 카메라가 톤암으로 가서 플래터가 판보다 왼쪽 위에 보임
+  assert.ok(parseFloat(ranking['--fold-dx']) < 0);
+  assert.ok(parseFloat(ranking['--fold-dy']) < 0);
+  assert.ok(Number(ranking['--fold-sy']) < Number(ranking['--fold-sx']));
+  assert.deepEqual(boardFold(SCENES[0], null, 1, place), {});
 });
