@@ -1,30 +1,46 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.net.http.HttpResponse;
 import java.security.SecureRandom;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionSystemException;
 import tools.jackson.databind.JsonNode;
 
 /** 곡 삭제 API(04 §1.3, ADR music_upload/09). PostgreSQL을 쓰고 저장소만 대역이다. */
@@ -45,6 +61,27 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @Autowired
+    private MusicRequestSlots slots;
+
+    @Autowired
+    private MusicProperties properties;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private ArtistWriteAccess artistAccess;
+
+    @Autowired
+    private DataSource dataSource;
+
+    @LocalServerPort
+    private int port;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -155,6 +192,131 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(operation.path("responses").propertyNames())
                 .containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "429", "503");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"not-a-uuid", "1-1-1-1-1"})
+    void 정규형_UUID가_아닌_곡_식별자는_400_INVALID_MUSIC_ID다(String raw) throws Exception {
+        deleteSong(artist, raw)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_MUSIC_ID"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
+    void ACTIVE가_아닌_아티스트도_본인확인_없이_자기_곡을_지운다(String accountStatus) throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", accountStatus, artist.getId());
+
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PROCESSING", "ACTIVE", "FAILED", "DEMO_SEED"})
+    void 처리_상태와_권리_근거와_상관없이_지운다(String state) throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        if (state.equals("DEMO_SEED")) {
+            jdbcTemplate.update(
+                    "UPDATE music SET rights_basis = 'DEMO_SEED', is_cover = NULL, is_own_composition = NULL,"
+                            + " has_third_party_rights = NULL, is_collectively_managed = NULL,"
+                            + " rights_warranty_version = NULL, rights_warranted_at = NULL WHERE id = ?",
+                    song.musicId());
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE music_audio_revisions SET processing_status = ? WHERE music_id = ?", state, song.musicId());
+        }
+
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+
+        assertThat(songRow(song.musicId())).containsEntry("deleted_reason", "ARTIST_DELETED");
+    }
+
+    @Test
+    void 같은_아티스트의_곡_쓰기가_잠금을_오래_쥐면_상한_안에_503_MUSIC_DELETE_BUSY이고_곡이_그대로다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        try (Connection holder = MusicFixtures.holdSongLock(dataSource, artist.getId())) {
+            long started = System.nanoTime();
+
+            deleteSong(artist, song.musicId().toString())
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("MUSIC_DELETE_BUSY"))
+                    .andExpect(header().doesNotExist("Retry-After"));
+
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+            holder.rollback();
+        }
+        assertThat(songRow(song.musicId())).containsEntry("deleted_at", null);
+    }
+
+    @Test
+    void 커밋_결과를_모르면_500이고_빠른_삭제를_하지_않는다() {
+        MusicTable.NewSong song = insertSong(artist);
+        store.reset();
+        MusicDeletions unsure = new MusicDeletions(
+                new MusicTransactions(
+                        slots, commitThenFail(), jdbc, artistAccess, store, properties.transactionTimeout()),
+                table,
+                properties.writeWait(),
+                true);
+
+        assertThatThrownBy(() -> unsure.delete(artist.getId(), song.musicId().toString()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_SERVER_ERROR));
+
+        assertThat(songRow(song.musicId())).containsEntry("deleted_reason", "ARTIST_DELETED");
+        assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void multipart_본문의_곡_삭제는_인증보다_먼저_415다() throws Exception {
+        mockMvc.perform(delete("/api/v1/me/music/" + UUID.randomUUID()).contentType(MediaType.MULTIPART_FORM_DATA))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    void 지운_곡은_목록과_곡_수에서_바로_빠지고_같은_파일로_새_곡을_올릴_수_있다() throws Exception {
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, artist.getId());
+        byte[] audio = MusicFixtures.lameMp3("mpeg1-stereo-60s");
+        String first = uploadedMusicId(audio);
+        insertSong(artist);
+        insertSong(artist);
+
+        deleteSong(artist, first).andExpect(status().isNoContent());
+
+        String body = mockMvc.perform(get("/api/v1/me/music").header("Authorization", bearer(artist)))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertThat(objectMapper.readTree(body).path("items").size()).isEqualTo(2);
+        assertThat(body).doesNotContain(first);
+        assertThat(uploadedMusicId(audio)).isNotEqualTo(first);
+    }
+
+    private String uploadedMusicId(byte[] audio) throws Exception {
+        HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), MusicRequests.validUpload(audio));
+        assertThat(response.statusCode()).isEqualTo(201);
+        return objectMapper.readTree(response.body()).path("musicId").asString();
+    }
+
+    private PlatformTransactionManager commitThenFail() {
+        return new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+                return transactionManager.getTransaction(definition);
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+                transactionManager.commit(status);
+                throw new TransactionSystemException("connection lost");
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+                transactionManager.rollback(status);
+            }
+        };
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
