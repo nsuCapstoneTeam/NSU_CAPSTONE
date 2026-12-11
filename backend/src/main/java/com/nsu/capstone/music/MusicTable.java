@@ -254,26 +254,6 @@ class MusicTable {
                 .map(ObjectKey::stored);
     }
 
-    /** 그 곡이 가리키는 객체 키 전부: 모든 revision의 원본, 이용허락서, 등록증 */
-    List<ObjectKey> findObjectKeys(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
-        return jdbc
-                .sql("""
-                        SELECT object_key FROM music_audio_revisions WHERE music_id = :musicId AND artist_id = :artistId
-                        UNION ALL
-                        SELECT object_key FROM music_rights_licenses WHERE music_id = :musicId AND artist_id = :artistId
-                        UNION ALL
-                        SELECT registration_certificate_key FROM music
-                        WHERE id = :musicId AND artist_id = :artistId AND registration_certificate_key IS NOT NULL
-                        """)
-                .param("musicId", musicId)
-                .param("artistId", artist.getArtistId())
-                .query(String.class)
-                .list()
-                .stream()
-                .map(ObjectKey::stored)
-                .toList();
-    }
-
     /**
      * 곡마다 지울 객체 키: 모든 revision의 원본, 이용허락서, 등록증(ADR music_upload/09 §5 3). 서류 보존 곡은 원본만 고른다. 키가 없는
      * 곡은 빠진다.

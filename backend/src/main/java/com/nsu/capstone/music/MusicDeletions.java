@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +40,7 @@ class MusicDeletions {
             }
             // 잠금 안에서 읽어, 먼저 커밋된 등록 정보 제출의 새 등록증도 지운다
             if (isStorageEnabled) {
-                table.findObjectKeys(artist, songId).forEach(scope::deleteAfterCommit);
+                table.findObjectKeys(List.of(songId)).values().forEach(keys -> keys.forEach(scope::deleteAfterCommit));
             }
             return null;
         });
