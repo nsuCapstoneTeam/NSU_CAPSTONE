@@ -480,9 +480,9 @@ class VerifyFixture(unittest.TestCase):
         self.assigned_file = self.root / "assigned.txt"
         self.weights = self.root / "weights.txt"
         self.weights.write_text("com.a.One 10\n", encoding="utf-8")
-        for name in ("One", "Two", "Other", "Two$Left", "Two$Right", "Two$1", "Two$Case2"):
+        for name in ("One", "Other", "Two$Left", "Two$Right", "Two$1", "Two$Case2"):
             write_class(self.classes, "com/a/" + name, test=True)
-        for name in ("Helper", "Two$Support"):
+        for name in ("Helper", "Two", "Two$Support"):
             write_class(self.classes, "com/a/" + name)
         for name in ("One", "Two", "Other"):
             target = self.sources / ("com/a/%s.java" % name)
@@ -495,6 +495,14 @@ class VerifyFixture(unittest.TestCase):
 
     def verify(self):
         return shards.verify_shard(1, 2, self.classes, self.sources, self.results, self.assigned_file, self.weights)
+
+    def assign(self, *names):
+        self.assigned_file.write_text("".join(name + "\n" for name in ("com.a.One", "com.a.Two") + names), encoding="utf-8")
+
+    def write_source(self, name, text):
+        target = self.sources / ("com/a/%s.java" % name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
 
 
 class VerifyShardTest(VerifyFixture):
@@ -569,14 +577,6 @@ class VerifyShardTest(VerifyFixture):
 
 
 class VerifyInheritedTestsTest(VerifyFixture):
-    def assign(self, *names):
-        self.assigned_file.write_text("".join(name + "\n" for name in ("com.a.One", "com.a.Two") + names), encoding="utf-8")
-
-    def write_source(self, name, text):
-        target = self.sources / ("com/a/%s.java" % name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-
     def test_a_concrete_class_that_only_inherits_tests_from_an_abstract_parent_must_have_results(self):
         write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
         write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest")
@@ -755,6 +755,44 @@ class VerifyInheritedTestsTest(VerifyFixture):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
         write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
         self.assign("com.a.LoopA")
+
+        self.assertEqual([], self.verify().problems)
+
+
+class VerifyOuterClassTest(VerifyFixture):
+    def test_an_outer_class_with_its_own_tests_must_have_its_own_result_even_if_a_nested_class_ran(self):
+        write_class(self.classes, "com/a/Outer", test=True)
+        write_class(self.classes, "com/a/Outer$Inner", test=True)
+        write_result(self.results, "com.a.Outer$Inner")
+        self.assign("com.a.Outer")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.Outer", problems[0])
+        self.assertNotIn("com.a.Outer$Inner", problems[0])
+
+    def test_an_outer_class_that_inherits_tests_must_have_its_own_result_even_if_a_nested_class_ran(self):
+        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/Outer", super_name="com/a/BaseTest")
+        write_class(self.classes, "com/a/Outer$Inner", test=True)
+        write_result(self.results, "com.a.Outer$Inner")
+        self.assign("com.a.Outer")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.Outer", problems[0])
+        self.assertNotIn("com.a.Outer$Inner", problems[0])
+
+    def test_an_outer_class_whose_tests_are_only_in_nested_classes_is_covered_by_a_nested_result(self):
+        self.write_source("Outer", "class Outer {\n  @Nested\n  class Inner {\n    @Test\n    void a() {}\n  }\n}\n")
+        write_class(self.classes, "com/a/Outer")
+        write_class(self.classes, "com/a/Outer$Inner", test=True)
+        write_result(self.results, "com.a.Outer$Inner")
+        self.assign("com.a.Outer")
 
         self.assertEqual([], self.verify().problems)
 

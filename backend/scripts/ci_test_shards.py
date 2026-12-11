@@ -295,9 +295,13 @@ def annotation_descriptors(headers):
         descriptors |= found
 
 
+TestClasses = namedtuple("TestClasses", "runnable by_class_file")
+
+
 def junit_test_classes(headers, names, source_tests=frozenset()):
-    """names 중 JUnit이 실행할 클래스: 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
-    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석(합성 주석 포함)이 든 것.
+    """names 중 JUnit이 실행할 클래스(runnable): 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
+    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석(합성 주석 포함)이 든 것(클래스 파일 규칙 ②).
+    by_class_file은 runnable 중 ②로 실행 대상인 것이다.
 
     source_tests의 클래스는 머리가 없어도(클래스 파일이 없거나 못 읽음) 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
     조상은 headers 안에서만 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
@@ -311,13 +315,10 @@ def junit_test_classes(headers, names, source_tests=frozenset()):
         seen.add(name)
         return bool(own.strings & descriptors) or any(has_test(parent, seen) for parent in own.parents)
 
-    def runs(name):
-        own = headers.get(name)
-        if own is None:
-            return name in source_tests
-        return not own.flags & (ACC_INTERFACE | ACC_ABSTRACT) and (name in source_tests or has_test(name, set()))
-
-    return set(name for name in names if runs(name))
+    concrete = set(name for name in names if name in headers and not headers[name].flags & (ACC_INTERFACE | ACC_ABSTRACT))
+    by_class_file = set(name for name in concrete if has_test(name, set()))
+    from_sources = set(name for name in names if name in source_tests and (name in concrete or name not in headers))
+    return TestClasses(by_class_file | from_sources, by_class_file)
 
 
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
@@ -334,12 +335,14 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
     outer, class_files = list_classes(classes_dir)
     headers, unreadable = read_headers(classes_dir, class_files)
-    runnable = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
-                                  scan_test_sources(sources_dir) & assigned)
+    tests = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
+                               scan_test_sources(sources_dir) & assigned)
+    runnable = tests.runnable
     if unreadable:
         problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
     with_tests = runnable & assigned
-    not_run = sorted(with_tests - executed_outer)
+    exact = with_tests & tests.by_class_file
+    not_run = sorted((exact - results.executed) | (with_tests - exact - executed_outer))
     if not_run:
         problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), KNOWN_LIMITS))
     if not executed_outer:
