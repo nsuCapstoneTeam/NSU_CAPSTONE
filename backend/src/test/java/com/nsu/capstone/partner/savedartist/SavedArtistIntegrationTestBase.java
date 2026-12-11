@@ -1,5 +1,9 @@
 package com.nsu.capstone.partner.savedartist;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -13,8 +17,12 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 abstract class SavedArtistIntegrationTestBase extends EventIntegrationTestBase {
+
+    static final String PATH = "/api/v1/me/saved-artists";
 
     /** 다른 스레드나 연결을 기다리는 테스트의 상한(초) */
     static final long WAIT_SECONDS = 10;
@@ -62,6 +70,31 @@ abstract class SavedArtistIntegrationTestBase extends EventIntegrationTestBase {
                 role == UserRole.ARTIST
                         ? User.createArtist(uuid, email, "hash", "01011112222")
                         : User.createEventPartner(uuid, email, "hash", "01011112222"));
+    }
+
+    /** 쿼리 파라미터는 이름, 값 순서로 준다. */
+    ResultActions list(User caller, String... params) throws Exception {
+        MockHttpServletRequestBuilder request = get(PATH).header("Authorization", bearer(caller));
+        for (int i = 0; i < params.length; i += 2) {
+            request.queryParam(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(request);
+    }
+
+    ResultActions save(User caller, String artistId) throws Exception {
+        return mockMvc.perform(put(PATH + "/" + artistId).header("Authorization", bearer(caller)));
+    }
+
+    ResultActions save(User caller, User savedArtist) throws Exception {
+        return save(caller, savedArtist.getId().toString());
+    }
+
+    ResultActions remove(User caller, String artistId) throws Exception {
+        return mockMvc.perform(delete(PATH + "/" + artistId).header("Authorization", bearer(caller)));
+    }
+
+    ResultActions remove(User caller, User savedArtist) throws Exception {
+        return remove(caller, savedArtist.getId().toString());
     }
 
     /** 이 문장 조각을 가진 연결이 잠금을 기다리는 상태가 될 때까지 기다린다. 잠깐 자는 것으로 순서를 가정하지 않는다. */
