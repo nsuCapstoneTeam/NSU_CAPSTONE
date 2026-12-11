@@ -14,6 +14,7 @@ import java.sql.Statement;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -173,6 +174,50 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         assertThat(guardTriggerState()).as("롤백된 뒤의 삽입 가드 트리거 상태").isEqualTo("O");
     }
 
+    @Test
+    void 시작_검사는_통과했지만_적재_중_35일_경계를_넘긴_백업은_표_잠금_뒤_거절되고_지운_링크가_목록에_나오지_않는다() throws Exception {
+        UUID deleted = insertRow(artist, "YOUTUBE", "EEEEEEEEE01", null, "지운 영상");
+        insertRow(artist, "YOUTUBE", "EEEEEEEEE02", null, "사고로 잃은 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", deleted);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+        UUID other = insertRow(artist, "YOUTUBE", "EEEEEEEEE03", null, "다른 영상");
+        OffsetDateTime backupAt = jdbcTemplate.queryForObject(
+                "SELECT now() - interval '35 days' + interval '3 seconds'", OffsetDateTime.class);
+        jdbcTemplate.update(
+                "UPDATE performance_video_link_deletions SET deleted_at = ?::timestamptz + interval '0.5 seconds'"
+                        + " WHERE id = ?",
+                backupAt,
+                deleted);
+
+        AtomicBoolean reachedLock = new AtomicBoolean();
+        Runnable otherDeletionAfterBoundary = () -> {
+            reachedLock.set(true);
+            for (int attempt = 0;
+                    attempt < 50
+                            && !jdbcTemplate.queryForObject(
+                                    "SELECT clock_timestamp() > ?::timestamptz + interval '35 days 1 second'",
+                                    Boolean.class,
+                                    backupAt);
+                    attempt++) {
+                jdbcTemplate.queryForObject("SELECT pg_sleep(0.2)::text", String.class);
+            }
+            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", other);
+            assertThat(recordCount(deleted)).as("다른 삭제의 정리가 지운 링크의 기록을 지웠다").isZero();
+        };
+
+        assertThatThrownBy(() -> restore(backup, backupAt, null, otherDeletionAfterBoundary))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("35일");
+
+        assertThat(reachedLock).as("시작 검사를 통과해 표 잠금 직전까지 갔다").isTrue();
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.items[?(@.id == '%s')]".formatted(deleted)).isEmpty());
+        assertThat(guardTriggerState()).as("롤백된 뒤의 삽입 가드 트리거 상태").isEqualTo("O");
+    }
+
     /**
      * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 실패하면 전체를 롤백하고 예외를 다시 던진다.
      *
@@ -191,6 +236,13 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
      * @param backupAt 백업을 뜬 시각. 지운 링크 기록은 35일치만 남으므로 35일 이상 지났으면 멈춘다.
      */
     private void restore(List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt)
+            throws SQLException {
+        restore(backupRows, backupAt, accidentAt, () -> {});
+    }
+
+    /** @param beforeLock 임시 표를 채운 뒤 표를 잠그기 전에, 복원 트랜잭션 밖에서 일어나는 일 */
+    private void restore(
+            List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt, Runnable beforeLock)
             throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
@@ -216,7 +268,15 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute(
                         "SELECT 1 FROM users WHERE id IN (SELECT artist_id FROM performance_video_links_restore)"
                                 + " FOR SHARE");
+                beforeLock.run();
                 statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
+                statement.execute("""
+                        DO $$
+                        BEGIN
+                            IF clock_timestamp() - '%s'::timestamptz >= interval '35 days' THEN
+                                RAISE EXCEPTION '표를 잠근 시각에 백업이 35일 이상 지나, 그 사이 정리된 지운 링크 기록으로 되살아남을 막을 수 없다';
+                            END IF;
+                        END $$""".formatted(backupAt));
                 if (accidentAt != null) {
                     try (PreparedStatement accident = connection.prepareStatement(
                             "DELETE FROM performance_video_link_deletions WHERE deleted_at = ?")) {
@@ -260,6 +320,11 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
 
     private static String backupRow(UUID id, UUID artistId, String videoId) {
         return "('%s', '%s', 'YOUTUBE', '%s', NULL, '백업 영상', now())".formatted(id, artistId, videoId);
+    }
+
+    private long recordCount(UUID id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM performance_video_link_deletions WHERE id = ?", Long.class, id);
     }
 
     private long totalRows() {
