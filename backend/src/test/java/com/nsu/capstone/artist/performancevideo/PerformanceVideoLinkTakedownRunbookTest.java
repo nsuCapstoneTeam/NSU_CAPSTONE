@@ -127,6 +127,20 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .contains("### 2.1 주소 해석");
     }
 
+    @Test
+    void 공연_영상_링크_찾기는_쿼리_이름도_퍼센트_인코딩을_풀고_퍼센트76을_v로_읽는다고_적는다() throws IOException {
+        String lookup = between(Files.readString(RUNBOOK), "### 공연 영상 링크 찾기", "```sql");
+
+        assertThat(lookup).contains("`=` 앞의 이름도 퍼센트 인코딩을 푼 뒤 비교하고").contains("`?%76=<영상 ID>`의 `%76`은 `v`다");
+    }
+
+    @Test
+    void 표_복원을_마치면_사고_시각_뒤_접수된_공연_영상_신고를_다시_조회한다고_적는다() throws IOException {
+        assertThat(section())
+                .contains("표만 백업에서 되돌리는 복원(ADR external_links/01 설계 상세)을 마친 운영자는")
+                .contains("사고 시각 뒤에 접수된 공연 영상 신고를 이 조회로 모두 다시 본다");
+    }
+
     private static String between(String text, String startMarker, String endMarker) {
         int start = text.indexOf(startMarker);
         assertThat(start).as("'" + startMarker + "'").isNotNegative();

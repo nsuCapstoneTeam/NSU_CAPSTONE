@@ -27,6 +27,7 @@ class VideoUrlParserTest {
                 arguments("https://www.youtube.com/embed/dQw4w9WgXcQ", YOUTUBE),
                 arguments("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", YOUTUBE),
                 arguments("https://youtube.com/?v=dQw4w9WgXcQ", YOUTUBE),
+                arguments("https://www.youtube.com/watch?%76=dQw4w9WgXcQ", YOUTUBE),
                 arguments("HTTP://YOUTU.BE/dQw4w9WgXcQ", YOUTUBE),
                 arguments("\u00A0\t\n https://youtu.be/dQw4w9WgXcQ\uFEFF\u3000", YOUTUBE),
                 arguments("https://youtu.be/dQw4w9WgXcQ?si=" + "a".repeat(2048 - 32), YOUTUBE),
