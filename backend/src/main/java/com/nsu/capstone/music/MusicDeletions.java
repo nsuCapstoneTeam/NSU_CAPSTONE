@@ -24,7 +24,10 @@ class MusicDeletions {
         UUID songId = parseMusicId(musicId);
         transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(artistId);
-            return table.deleteByArtist(artist, songId);
+            if (!table.deleteByArtist(artist, songId)) {
+                throw new BusinessException(ErrorCode.MUSIC_NOT_FOUND);
+            }
+            return null;
         });
     }
 

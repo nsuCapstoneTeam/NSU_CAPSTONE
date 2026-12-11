@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -29,6 +30,10 @@ import org.springframework.test.web.servlet.ResultActions;
 @Import(MusicUploadIntegrationTest.StoreDouble.class)
 @TestPropertySource(properties = {"music.storage.enabled=true", "music.storage.bucket=nsu103-test"})
 class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
+
+    /** 삭제가 바꾸는 칸. 바이트 배열 칸은 값으로 비교되지 않아 뺀다. */
+    private static final String SONG_STATE =
+            "SELECT id, deleted_at, deleted_reason, audio_revision, suspended_at FROM music ORDER BY id";
 
     @Autowired
     private MusicTransactions transactions;
@@ -71,6 +76,28 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM music_audio_revisions WHERE music_id = ?", Long.class, song.musicId()))
                 .isEqualTo(1L);
+    }
+
+    @Test
+    void 남의_곡_없는_곡_이미_지운_곡은_404_MUSIC_NOT_FOUND이고_어떤_행도_바뀌지_않는다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "delete-other@example.com");
+        MusicTable.NewSong othersSong = insertSong(other);
+        MusicTable.NewSong rejected = insertSong(artist);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'AI_INPUT_REJECTED', audio_revision = 2"
+                        + " WHERE id = ?",
+                rejected.musicId());
+        MusicTable.NewSong deletedTwice = insertSong(artist);
+        deleteSong(artist, deletedTwice.musicId().toString()).andExpect(status().isNoContent());
+        List<Map<String, Object>> before = jdbcTemplate.queryForList(SONG_STATE);
+
+        for (UUID target : List.of(othersSong.musicId(), UUID.randomUUID(), rejected.musicId(), deletedTwice.musicId())) {
+            deleteSong(artist, target.toString())
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("MUSIC_NOT_FOUND"));
+        }
+
+        assertThat(jdbcTemplate.queryForList(SONG_STATE)).isEqualTo(before);
     }
 
     private ResultActions deleteSong(User caller, String musicId) throws Exception {
