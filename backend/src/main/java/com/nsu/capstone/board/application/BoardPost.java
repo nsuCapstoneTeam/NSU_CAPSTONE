@@ -14,6 +14,11 @@ record BoardPost(
         Instant createdAt,
         @Nullable Instant editedAt) {
 
+    /** 정리한 분류·제목·본문이 저장된 값과 모두 같은지. */
+    boolean hasSameContent(PostDraft draft) {
+        return category == draft.category() && title.equals(draft.title()) && body.equals(draft.body());
+    }
+
     /** 고친 내용과 수정 시각을 담은 새 글. 작성자·작성 시각은 그대로다. */
     BoardPost edited(PostDraft draft, Instant editedAt) {
         return new BoardPost(id, authorId, draft.category(), draft.title(), draft.body(), createdAt, editedAt);

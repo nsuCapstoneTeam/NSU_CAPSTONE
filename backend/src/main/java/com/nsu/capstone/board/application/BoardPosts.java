@@ -91,6 +91,9 @@ public class BoardPosts {
         PostDraft draft = PostDraft.parse(submission);
         BoardPost post = store.lockOwnLive(postId, callerId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        if (post.hasSameContent(draft)) {
+            return view(post, callerId);
+        }
         // DB 값과 같도록 저장 전에 마이크로초로 자른다
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         store.update(postId, draft, now);
