@@ -8,8 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -102,12 +104,37 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 .andExpect(jsonPath("$.items[0].id").value(kept));
     }
 
+    @Test
+    void 사고_DELETE를_되돌리면_사고로_지운_링크는_돌아오고_그_전에_아티스트가_지운_링크는_돌아오지_않는다() throws Exception {
+        String deletedByArtist = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "지운 영상");
+        String lostByAccident = addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        deleteLink(artist, deletedByArtist).andExpect(status().isNoContent());
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid",
+                OffsetDateTime.class,
+                lostByAccident);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(lostByAccident));
+    }
+
     /**
      * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 실패하면 전체를 롤백하고 예외를 다시 던진다.
      *
      * @param backupRows 백업의 행(VALUES 한 줄씩)
      */
     private void restore(List<String> backupRows) throws SQLException {
+        restore(backupRows, null);
+    }
+
+    /** @param accidentAt 되돌릴 사고가 잘못된 DELETE였으면 그 기록의 지운 시각. TRUNCATE처럼 기록이 없는 사고면 null이다. */
+    private void restore(List<String> backupRows, OffsetDateTime accidentAt) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
@@ -126,6 +153,13 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                         "SELECT 1 FROM users WHERE id IN (SELECT artist_id FROM performance_video_links_restore)"
                                 + " FOR SHARE");
                 statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
+                if (accidentAt != null) {
+                    try (PreparedStatement accident = connection.prepareStatement(
+                            "DELETE FROM performance_video_link_deletions WHERE deleted_at = ?")) {
+                        accident.setObject(1, accidentAt);
+                        accident.executeUpdate();
+                    }
+                }
                 statement.execute("DELETE FROM performance_video_links_restore r"
                         + " USING performance_video_link_deletions d WHERE r.id = d.id");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
