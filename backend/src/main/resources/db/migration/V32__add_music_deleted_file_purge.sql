@@ -16,6 +16,9 @@ ALTER TABLE music
         OR (objects_purged_at IS NULL AND objects_purge_due_at IS NULL AND objects_purge_attempts = 0
             AND NOT objects_retain_documents));
 
+-- 배포 전에 지운 곡(AI 거절)도 정리 대상이다. 중단된 채 지운 곡은 문서를 남긴다. 트리거를 만들기 전에 채운다
+UPDATE music SET objects_retain_documents = true WHERE deleted_at IS NOT NULL AND suspended_at IS NOT NULL;
+
 -- 삭제하는 UPDATE에서만 그 순간의 권리 중단 여부를 남긴다. 그 밖의 UPDATE는 이 칸을 바꾸지 못한다
 CREATE FUNCTION music_retain_documents_on_delete() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
