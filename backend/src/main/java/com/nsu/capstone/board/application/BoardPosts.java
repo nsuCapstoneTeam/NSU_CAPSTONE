@@ -45,6 +45,11 @@ public class BoardPosts {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BoardPostView edit(UUID callerId, UUID postId, PostSubmission submission) {
+        return withLockCap(callerId, () -> doEdit(callerId, postId, submission));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(UUID callerId, UUID postId) {
         withLockCap(callerId, () -> {
             doDelete(callerId, postId);
@@ -80,6 +85,16 @@ public class BoardPosts {
     public BoardPostView get(UUID callerId, UUID postId) {
         BoardPost post = store.find(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
         return view(post, callerId);
+    }
+
+    private BoardPostView doEdit(UUID callerId, UUID postId, PostSubmission submission) {
+        PostDraft draft = PostDraft.parse(submission);
+        BoardPost post = store.lockOwnLive(postId, callerId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        // DB 값과 같도록 저장 전에 마이크로초로 자른다
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        store.update(postId, draft, now);
+        return view(post.edited(draft, now), callerId);
     }
 
     private void doDelete(UUID callerId, UUID postId) {

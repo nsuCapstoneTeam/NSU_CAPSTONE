@@ -12,4 +12,10 @@ record BoardPost(
         String title,
         String body,
         Instant createdAt,
-        @Nullable Instant editedAt) {}
+        @Nullable Instant editedAt) {
+
+    /** 고친 내용과 수정 시각을 담은 새 글. 작성자·작성 시각은 그대로다. */
+    BoardPost edited(PostDraft draft, Instant editedAt) {
+        return new BoardPost(id, authorId, draft.category(), draft.title(), draft.body(), createdAt, editedAt);
+    }
+}

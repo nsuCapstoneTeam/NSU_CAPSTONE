@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -94,6 +95,13 @@ public class BoardPostController {
         BoardPostResponse created = BoardPostResponse.from(posts.create(userId(jwt), key, submission));
         return ResponseEntity.created(URI.create("/api/v1/board-posts/" + created.id()))
                 .body(created);
+    }
+
+    @PutMapping("/{postId}")
+    public BoardPostResponse edit(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String postId, @RequestBody BoardPostRequest request) {
+        PostSubmission submission = new PostSubmission(request.category(), request.title(), request.body());
+        return BoardPostResponse.from(posts.edit(userId(jwt), postId(postId), submission));
     }
 
     @DeleteMapping("/{postId}")
