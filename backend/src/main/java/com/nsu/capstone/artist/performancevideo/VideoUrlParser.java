@@ -46,7 +46,10 @@ final class VideoUrlParser {
         return switch (host) {
             case "youtu.be" -> youtube(part(parts, 0));
             case "youtube.com", "youtube-nocookie.com" ->
-                youtube(YOUTUBE_ID_PATHS.contains(part(parts, 0)) ? part(parts, 1) : queryValue(query, "v"));
+                youtube(
+                        !parts.isEmpty() && YOUTUBE_ID_PATHS.contains(parts.get(0))
+                                ? part(parts, 1)
+                                : queryValue(query, "v"));
             case "vimeo.com" -> vimeo(part(parts, 0), part(parts, 1) != null ? part(parts, 1) : queryValue(query, "h"));
             case "player.vimeo.com" ->
                 "video".equals(part(parts, 0)) ? vimeo(part(parts, 1), queryValue(query, "h")) : Optional.empty();

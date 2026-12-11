@@ -26,6 +26,7 @@ class VideoUrlParserTest {
                 arguments("https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=30s", YOUTUBE),
                 arguments("https://www.youtube.com/embed/dQw4w9WgXcQ", YOUTUBE),
                 arguments("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", YOUTUBE),
+                arguments("https://youtube.com/?v=dQw4w9WgXcQ", YOUTUBE),
                 arguments("HTTP://YOUTU.BE/dQw4w9WgXcQ", YOUTUBE),
                 arguments("\u00A0\t\n https://youtu.be/dQw4w9WgXcQ\uFEFF\u3000", YOUTUBE),
                 arguments("https://youtu.be/dQw4w9WgXcQ?si=" + "a".repeat(2048 - 32), YOUTUBE),
@@ -65,6 +66,7 @@ class VideoUrlParserTest {
                 "https://\uFF59\uFF4F\uFF55\uFF54\uFF55.\uFF42\uFF45/dQw4w9WgXcQ",
                 "https://player.vimeo.com/76979871",
                 "https://www.m.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://youtube.com",
                 ""
             })
     void 받지_않는_주소는_해석하지_않는다(String url) {
