@@ -1405,6 +1405,35 @@ class GateCliTest(unittest.TestCase):
                              summary.read_text(encoding="utf-8"))
 
 
+class InitScriptTextTest(unittest.TestCase):
+    """init script는 파이썬 시험이 돌리지 못하므로 핵심 줄을 글자로 고정한다(ADR ci_lint/03 5절 1번)."""
+
+    ANCESTOR_WALK = "for (def d = desc.parent; d != null; d = d.parent) { if (d.className) chain << d.className }"
+
+    @staticmethod
+    def text(name):
+        path = Path(__file__).resolve().parents[1] / name
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    def test_discovery_script_registers_an_unfiltered_dry_run_task_and_records_it_and_the_test_task(self):
+        text = self.text("ci_test_discovery.init.gradle")
+
+        for expected in ("tasks.register('ciDiscoverTests', Test)", "t.dryRun = true", "ci-shard/discovered",
+                         "t.environment = base.environment", "t.systemProperties = base.systemProperties",
+                         "addTestListener", "ci-shard/discovered/record.tsv", "ci-shard/run-record.tsv",
+                         "tasks.named('test', Test) { t ->", "if (suite.parent == null)", self.ANCESTOR_WALK):
+            self.assertIn(expected, text)
+        for unexpected in (".include(", "t.doLast", "afterTest {", "afterSuite {"):
+            self.assertNotIn(unexpected, text)
+
+    def test_shard_script_applies_only_to_the_task_named_test_and_writes_no_classpath_file(self):
+        text = self.text("ci_test_shard.init.gradle")
+
+        self.assertIn("tasks.withType(Test).matching { it.name == 'test' }.configureEach", text)
+        self.assertNotIn("test-classpath.txt", text)
+        self.assertNotIn("classpathFile", text)
+
+
 class CallerGithubFilesTest(unittest.TestCase):
     def test_cli_tests_do_not_write_to_the_callers_step_summary_or_output_file(self):
         with tempfile.TemporaryDirectory() as folder:
