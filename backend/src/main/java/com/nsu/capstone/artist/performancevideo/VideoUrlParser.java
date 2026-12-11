@@ -2,13 +2,13 @@ package com.nsu.capstone.artist.performancevideo;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.springframework.util.StringUtils;
 
 /**
  * 사용자가 넣은 영상 주소를 화면 {@code parseVideoUrl}과 같은 호스트·경로·ID 규칙으로 해석한다(17 §2.1). 주소는 RFC 3986({@link URI})으로
@@ -104,9 +104,13 @@ final class VideoUrlParser {
         return null;
     }
 
+    /**
+     * {@code %xy}만 푼다. 화면은 {@code +}도 공백으로 바꾸지만 {@code +}와 공백 모두 ID·해시 형식에 없어 결과가 같다. {@code java.net.URLDecoder}는
+     * 외부 호출 없음 검사의 허용 목록(ADR external_links/01 9번) 밖이라 쓰지 않는다.
+     */
     private static String decode(String value) {
         try {
-            return URLDecoder.decode(value, StandardCharsets.UTF_8);
+            return StringUtils.uriDecode(value, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException exception) {
             return null;
         }
