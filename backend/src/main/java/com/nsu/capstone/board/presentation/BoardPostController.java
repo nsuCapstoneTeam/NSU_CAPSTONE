@@ -1,5 +1,6 @@
 package com.nsu.capstone.board.presentation;
 
+import com.nsu.capstone.board.application.BoardCategory;
 import com.nsu.capstone.board.application.BoardPostKeyReusedException;
 import com.nsu.capstone.board.application.BoardPosts;
 import com.nsu.capstone.board.application.PostSubmission;
@@ -123,8 +124,10 @@ public class BoardPostController {
             @RequestParam(required = false) String cursor,
             @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
                     @RequestParam(required = false)
-                    String size) {
-        return BoardPostSliceResponse.from(posts.list(userId(jwt), cursor, size));
+                    String size,
+            @Parameter(schema = @Schema(implementation = BoardCategory.class)) @RequestParam(required = false)
+                    String category) {
+        return BoardPostSliceResponse.from(posts.list(userId(jwt), cursor, size, category));
     }
 
     @GetMapping("/{postId}")

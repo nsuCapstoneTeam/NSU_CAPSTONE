@@ -18,6 +18,31 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 class BoardPostStore {
 
+    private static final String LATEST_FIRST = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String LATEST_AFTER = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND (created_at, id) < (:createdAt, :id)
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String CATEGORY_FIRST = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = :category
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String CATEGORY_AFTER = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = :category AND (created_at, id) < (:createdAt, :id)
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+
     private final JdbcClient jdbc;
 
     /**
@@ -93,32 +118,27 @@ class BoardPostStore {
     }
 
     /**
-     * 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. {@code after}가 있으면
-     * 그 위치 다음부터다. 첫 쪽과 다음 쪽의 문장을 따로 둔다(V24 부분 인덱스 {@code idx_board_posts_latest}).
+     * 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. {@code category}가 있으면
+     * 그 분류만, {@code after}가 있으면 그 위치 다음부터다. 네 경우의 문장을 따로 둔다. 분류를 {@code OR} 조건 하나로 합치면
+     * generic plan이 분류 인덱스를 고르지 못할 수 있다(ADR board_posts/01 결정 9).
      */
-    List<BoardPost> latest(@Nullable PostCursor after, int limit) {
-        if (after == null) {
-            return jdbc.sql("""
-                    SELECT id, author_id, category, title, body, created_at
-                    FROM board_posts
-                    WHERE deleted_at IS NULL
-                    ORDER BY created_at DESC, id DESC
-                    LIMIT :limit""")
-                    .param("limit", limit)
-                    .query(BoardPostStore::livePost)
-                    .list();
+    List<BoardPost> latest(@Nullable BoardCategory category, @Nullable PostCursor after, int limit) {
+        String sql;
+        if (category == null) {
+            sql = after == null ? LATEST_FIRST : LATEST_AFTER;
+        } else {
+            sql = after == null ? CATEGORY_FIRST : CATEGORY_AFTER;
         }
-        return jdbc.sql("""
-                SELECT id, author_id, category, title, body, created_at
-                FROM board_posts
-                WHERE deleted_at IS NULL AND (created_at, id) < (:createdAt, :id)
-                ORDER BY created_at DESC, id DESC
-                LIMIT :limit""")
-                .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))
-                .param("id", after.id())
-                .param("limit", limit)
-                .query(BoardPostStore::livePost)
-                .list();
+        JdbcClient.StatementSpec statement = jdbc.sql(sql).param("limit", limit);
+        if (category != null) {
+            statement = statement.param("category", category.name());
+        }
+        if (after != null) {
+            statement = statement
+                    .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))
+                    .param("id", after.id());
+        }
+        return statement.query(BoardPostStore::livePost).list();
     }
 
     /** 지우지 않은 글 하나. 지운 글과 없는 글은 비어 있다. */

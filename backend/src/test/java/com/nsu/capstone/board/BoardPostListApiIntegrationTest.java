@@ -146,6 +146,30 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(titles(second)).containsExactly("글 3", "글 2");
     }
 
+    @Test
+    void 분류를_주면_그_분류의_글만_주고_분류_목록도_쪽을_넘긴다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        String[] categories = {"RECRUITMENT", "FREE", "RECRUITMENT", "FREE", "RECRUITMENT"};
+        for (int i = 0; i < categories.length; i++) {
+            clock.set(NOW.plusSeconds(60L * (i + 1)));
+            postBoard(writer, UUID.randomUUID(), categories[i], categories[i] + " " + (i + 1), "본문")
+                    .andExpect(status().isCreated());
+        }
+
+        JsonNode first = json(listBoard(writer, "category=RECRUITMENT&size=2").andExpect(status().isOk()));
+        JsonNode second = json(listBoard(
+                        writer, "category=RECRUITMENT&size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+        JsonNode free = json(listBoard(writer, "category=FREE").andExpect(status().isOk()));
+        JsonNode all = json(listBoard(writer, "").andExpect(status().isOk()));
+
+        assertThat(titles(first)).containsExactly("RECRUITMENT 5", "RECRUITMENT 3");
+        assertThat(titles(second)).containsExactly("RECRUITMENT 1");
+        assertThat(second.get("nextCursor").isNull()).isTrue();
+        assertThat(titles(free)).containsExactly("FREE 4", "FREE 2");
+        assertThat(titles(all)).hasSize(5);
+    }
+
     private JsonNode json(ResultActions result) throws Exception {
         return objectMapper.readTree(result.andReturn().getResponse().getContentAsString());
     }
