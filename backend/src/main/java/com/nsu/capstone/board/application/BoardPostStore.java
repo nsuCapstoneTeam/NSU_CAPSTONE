@@ -1,11 +1,15 @@
 package com.nsu.capstone.board.application;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -13,6 +17,43 @@ import org.springframework.stereotype.Repository;
 @Repository
 @RequiredArgsConstructor
 class BoardPostStore {
+
+    private static final String LATEST_FIRST = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String LATEST_AFTER = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND (created_at, id) < (:createdAt, :id)
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String RECRUITMENT_FIRST = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = 'RECRUITMENT'
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String RECRUITMENT_AFTER = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = 'RECRUITMENT' AND (created_at, id) < (:createdAt, :id)
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String FREE_FIRST = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = 'FREE'
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String FREE_AFTER = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = 'FREE' AND (created_at, id) < (:createdAt, :id)
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
 
     private final JdbcClient jdbc;
 
@@ -86,6 +127,47 @@ class BoardPostStore {
                         .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
                         .update()
                 == 1;
+    }
+
+    /**
+     * 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. {@code category}가 있으면
+     * 그 분류만, {@code after}가 있으면 그 위치 다음부터다. 경우마다 문장을 따로 두고, 분류는 바인딩 값이 아니라 SQL
+     * 상수로 쓴다. 바인딩하면 generic plan이 분류 값을 몰라 최근 글이 한 분류에 몰릴 때 분류 인덱스 대신 최신순 인덱스를 훑으며
+     * 거른다(ADR board_posts/01 결정 9).
+     */
+    List<BoardPost> latest(@Nullable BoardCategory category, @Nullable PostCursor after, int limit) {
+        String sql = switch (category) {
+            case null -> after == null ? LATEST_FIRST : LATEST_AFTER;
+            case RECRUITMENT -> after == null ? RECRUITMENT_FIRST : RECRUITMENT_AFTER;
+            case FREE -> after == null ? FREE_FIRST : FREE_AFTER;
+        };
+        JdbcClient.StatementSpec statement = jdbc.sql(sql).param("limit", limit);
+        if (after != null) {
+            statement = statement
+                    .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))
+                    .param("id", after.id());
+        }
+        return statement.query(BoardPostStore::livePost).list();
+    }
+
+    /** 지우지 않은 글 하나. 지운 글과 없는 글은 비어 있다. */
+    Optional<BoardPost> find(UUID postId) {
+        return jdbc.sql("""
+                SELECT id, author_id, category, title, body, created_at
+                FROM board_posts WHERE id = :postId AND deleted_at IS NULL""")
+                .param("postId", postId)
+                .query(BoardPostStore::livePost)
+                .optional();
+    }
+
+    private static BoardPost livePost(ResultSet rs, int rowNum) throws SQLException {
+        return new BoardPost(
+                rs.getObject("id", UUID.class),
+                rs.getObject("author_id", UUID.class),
+                BoardCategory.valueOf(rs.getString("category")),
+                rs.getString("title"),
+                rs.getString("body"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
 
     /** 글의 작성자와 지운 시각. 지운 글도 읽는다. 삭제 판정(작성자 204, 남은 사람 403·404)에 쓴다. */

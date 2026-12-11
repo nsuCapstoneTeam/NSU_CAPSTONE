@@ -2,6 +2,7 @@ package com.nsu.capstone.board;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -98,6 +99,21 @@ public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestB
                 HASH);
     }
 
+    /** id와 저장 시각을 정해 지우지 않은 글을 SQL로 직접 넣는다. 같은 작성 시각의 정렬을 확인할 때 쓴다. */
+    protected void insertPostAt(User author, UUID id, String category, String title, Instant createdAt) {
+        jdbcTemplate.update(
+                "INSERT INTO board_posts (id, author_id, category, title, body, created_at, idempotency_key, request_hash)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                id,
+                author.getId(),
+                category,
+                title,
+                "본문",
+                Timestamp.from(createdAt),
+                UUID.randomUUID(),
+                HASH);
+    }
+
     /** 요청 본문 JSON을 그대로 보낸다. */
     protected ResultActions postBoardJson(User caller, String key, String json) throws Exception {
         var request = post("/api/v1/board-posts")
@@ -117,6 +133,16 @@ public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestB
 
     protected ResultActions deleteBoard(User caller, String postId) throws Exception {
         return mockMvc.perform(delete("/api/v1/board-posts/" + postId).header("Authorization", bearer(caller)));
+    }
+
+    protected ResultActions getBoard(User caller, String postId) throws Exception {
+        return mockMvc.perform(get("/api/v1/board-posts/" + postId).header("Authorization", bearer(caller)));
+    }
+
+    /** 목록을 부른다. {@code query}는 {@code ?} 뒤의 문자열 그대로다(빈 문자열이면 쿼리 없음). */
+    protected ResultActions listBoard(User caller, String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/board-posts" + (query.isEmpty() ? "" : "?" + query))
+                .header("Authorization", bearer(caller)));
     }
 
     public int postCount() {

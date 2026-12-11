@@ -10,16 +10,21 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** 자유게시판 글의 작성과 삭제(14 게시판 API). 모든 공개 메서드가 한 트랜잭션이다. */
+/** 자유게시판 글의 작성·삭제·목록·상세(14 게시판 API). 모든 공개 메서드가 DB를 한 트랜잭션에서 읽고 쓴다. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -32,6 +37,7 @@ public class BoardPosts {
     private final BoardPostStore store;
     private final UuidV7Generator ids;
     private final Clock clock;
+    private final PlatformTransactionManager transactions;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BoardPostView create(UUID callerId, UUID idempotencyKey, PostSubmission submission) {
@@ -44,6 +50,36 @@ public class BoardPosts {
             doDelete(callerId, postId);
             return null;
         });
+    }
+
+    /** 쿼리 값을 먼저 검사하고, 맞으면 한 스냅숏에서 읽는다. */
+    public BoardPostSlice list(
+            UUID callerId, @Nullable String rawCursor, @Nullable String rawSize, @Nullable String rawCategory) {
+        PageSize size = PageSize.parse(rawSize);
+        PostCursor cursor = PostCursor.parse(rawCursor);
+        BoardCategory category = rawCategory == null ? null : PostDraft.category(rawCategory);
+        // 격리 수준을 정한 트랜잭션은 시작할 때 연결을 빌린다. 틀린 값의 400이 연결을 빌리지 않게 검사를 트랜잭션 밖에 둔다
+        return readOnlySnapshot().execute(status -> page(callerId, category, cursor, size));
+    }
+
+    private BoardPostSlice page(
+            UUID callerId, @Nullable BoardCategory category, @Nullable PostCursor cursor, PageSize size) {
+        // 한 건 더 읽어 다음 쪽이 있는지 안다. 그래야 마지막 쪽 뒤에 빈 쪽이 오지 않는다
+        List<BoardPost> fetched = store.latest(category, cursor, size.value() + 1);
+        boolean hasNext = fetched.size() > size.value();
+        List<BoardPost> page = hasNext ? fetched.subList(0, size.value()) : fetched;
+        // 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수가 작성자 수와 관계없이 같다(14 §13.3)
+        Map<UUID, AuthorDisplay> authorsById = authors.displayOf(
+                page.stream().map(BoardPost::authorId).distinct().toList());
+        List<BoardPostView> items =
+                page.stream().map(post -> view(post, callerId, authorsById)).toList();
+        return new BoardPostSlice(items, hasNext ? PostCursor.of(page.getLast()).encode() : null);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BoardPostView get(UUID callerId, UUID postId) {
+        BoardPost post = store.find(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        return view(post, callerId);
     }
 
     private void doDelete(UUID callerId, UUID postId) {
@@ -109,8 +145,19 @@ public class BoardPosts {
         return view(existing.post(), callerId);
     }
 
+    private TransactionTemplate readOnlySnapshot() {
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        template.setReadOnly(true);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return template;
+    }
+
     private BoardPostView view(BoardPost post, UUID callerId) {
-        AuthorDisplay author = authors.displayOf(List.of(post.authorId())).get(post.authorId());
+        return view(post, callerId, authors.displayOf(List.of(post.authorId())));
+    }
+
+    private static BoardPostView view(BoardPost post, UUID callerId, Map<UUID, AuthorDisplay> authorsById) {
+        AuthorDisplay author = authorsById.get(post.authorId());
         return new BoardPostView(
                 post.id(),
                 post.category(),
