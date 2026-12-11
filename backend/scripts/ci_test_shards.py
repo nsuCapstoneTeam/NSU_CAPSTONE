@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""CI backend 테스트 묶음 도구 (ADR ci_lint/02). 표준 라이브러리만 쓰고 Python 3.9에서 돈다."""
+"""CI backend 테스트 묶음 도구 (ADR ci_lint/02, 03). 표준 라이브러리만 쓰고 Python 3.9에서 돈다."""
 import argparse
 from collections import namedtuple
 import os
 import re
-import struct
 import subprocess
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
-import zipfile
-import zlib
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parents[1]
@@ -104,10 +101,7 @@ def assign_shards(class_names, weights, count):
     return [sorted(shard) for shard in assigned]
 
 
-TEST_ANNOTATION = re.compile(r"^[ \t]*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.MULTILINE)
-TOP_LEVEL_ABSTRACT = re.compile(r"^(?:public\s+)?abstract\s+(?:sealed\s+)?class\b", re.MULTILINE)
 SLOW_RATIO = 1.3
-LIMITS_02 = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."
 KNOWN_LIMITS = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/03_test_discovery_check.md 4절을 본다."
 FAST_RATIO = 0.7
 IGNORED_CLASS_NAMES = ("module-info", "package-info")
@@ -151,17 +145,6 @@ def check_partition(class_files, shard_patterns):
             where = "어느 묶음에도 걸리지 않는다" if not matched else "묶음 %s에 모두 걸린다" % ", ".join(str(n) for n in matched)
             problems.append("%s: %s" % (name, where))
     return problems
-
-
-def scan_test_sources(sources_dir):
-    """테스트 소스에서 테스트 주석이 줄 머리에 있는 비추상 파일의 클래스 전체 이름 집합을 돌려준다."""
-    root = Path(sources_dir)
-    found = set()
-    for path in root.rglob("*.java"):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if TEST_ANNOTATION.search(text) and not TOP_LEVEL_ABSTRACT.search(text):
-            found.add(path.relative_to(root).with_suffix("").as_posix().replace("/", "."))
-    return found
 
 
 def describe_names(names, limit=20):
@@ -368,194 +351,6 @@ def check_discovery(discovered_dir, outer, results_dir=None):
     if unrecorded:
         problems.append("D6 발견 기록에 없는 발견 이름이 있다. 기록 코드가 깨졌다. %s. %s" % (describe_names(unrecorded), KNOWN_LIMITS))
     return DiscoveryCheck(problems, discovery.names, roots)
-
-
-JUNIT_TEST_DESCRIPTORS = frozenset("L%s;" % name for name in (
-    "org/junit/jupiter/api/Test", "org/junit/jupiter/params/ParameterizedTest", "org/junit/jupiter/api/RepeatedTest",
-    "org/junit/jupiter/api/TestFactory", "org/junit/jupiter/api/TestTemplate"))
-
-
-def nested_class_names(class_files, assigned):
-    """배정한 바깥 클래스에 딸린 중첩 클래스(익명·지역 클래스 제외)."""
-    return [name for name in class_files
-            if "$" in name and outer_class(name) in assigned and not name.rsplit("$", 1)[1][:1].isdigit()]
-
-
-CONSTANT_SIZES = {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
-ClassHeader = namedtuple("ClassHeader", "flags parents strings")
-ACC_INTERFACE, ACC_ABSTRACT, ACC_ANNOTATION = 0x0200, 0x0400, 0x2000
-
-
-def read_class_header(path):
-    """클래스 파일의 접근 플래그, 부모와 인터페이스 이름, 상수 풀의 Utf8 문자열 집합을 읽는다. 못 읽으면 ValueError."""
-    return class_header(Path(path).read_bytes(), path)
-
-
-def class_header(data, where):
-    if data[:4] != b"\xca\xfe\xba\xbe":
-        raise ValueError("CAFEBABE로 시작하지 않는다: %s" % where)
-    try:
-        return parse_class_header(data)
-    except (struct.error, IndexError, KeyError) as error:
-        raise ValueError("클래스 파일 머리가 잘렸거나 깨졌다: %s (%s)" % (where, error))
-
-
-def parse_class_header(data):
-    count = struct.unpack_from(">H", data, 8)[0]
-    utf8, class_names = {}, {}
-    offset, index = 10, 1
-    while index < count:
-        tag = data[offset]
-        if tag == 1:
-            length = struct.unpack_from(">H", data, offset + 1)[0]
-            utf8[index] = data[offset + 3:offset + 3 + length].decode("utf-8", "replace")
-            offset += 3 + length
-        else:
-            if tag == 7:
-                class_names[index] = struct.unpack_from(">H", data, offset + 1)[0]
-            offset += 1 + CONSTANT_SIZES[tag]
-        index += 2 if tag in (5, 6) else 1
-    flags, _, super_index, interface_count = struct.unpack_from(">HHHH", data, offset)
-    interfaces = struct.unpack_from(">%dH" % interface_count, data, offset + 8)
-    parents = [utf8[class_names[i]].replace("/", ".") for i in (super_index,) + interfaces if i]
-    return ClassHeader(flags, parents, frozenset(utf8.values()))
-
-
-def read_headers(classes_dir, class_files):
-    """class_files의 클래스 파일 머리를 한 번씩 읽는다. ({이름: 머리}, 읽지 못한 클래스 이름 집합)을 돌려준다."""
-    headers, unreadable = {}, set()
-    for name in class_files:
-        try:
-            headers[name] = read_class_header(Path(classes_dir) / (name.replace(".", "/") + ".class"))
-        except ValueError:
-            unreadable.add(name)
-    return headers, unreadable
-
-
-CLASS_DESCRIPTOR = re.compile(r"L([^;<>\[./][^;<>\[.]*);")
-
-
-def annotation_descriptors(starts, classpath):
-    """JUnit 테스트 주석 서술자에, 그 서술자를 (여러 단계로) 단 주석 타입의 서술자를 더한다.
-
-    주석 타입은 starts(클래스 파일 머리 목록)의 상수 풀에 든 서술자가 가리키는 것과, 그 주석 타입이 다시 가리키는 것을
-    classpath에서 찾는다.
-    """
-    annotations, seen = {}, set()
-    pending = [header.strings for header in starts]
-    while pending:
-        for text in pending.pop():
-            match = CLASS_DESCRIPTOR.fullmatch(text)
-            if match is None or text in seen:
-                continue
-            seen.add(text)
-            name = match.group(1).replace("/", ".")
-            header = classpath.header(name)
-            if header is not None and header.flags & ACC_ANNOTATION:
-                annotations[name] = header
-                pending.append(header.strings)
-    descriptors = set(JUNIT_TEST_DESCRIPTORS)
-    while True:
-        found = set("L%s;" % name.replace(".", "/") for name, header in annotations.items()
-                    if header.strings & descriptors)
-        if found <= descriptors:
-            return descriptors
-        descriptors |= found
-
-
-class Classpath:
-    """test runtime classpath 항목(폴더·jar)을 순서대로 찾아 클래스 파일 머리를 읽는다.
-
-    known({이름: 머리 또는 None})은 이미 아는 클래스다. 읽은 머리와 jar 항목 이름 목록은 한 번만 읽고 캐시한다.
-    """
-
-    def __init__(self, entries, known):
-        missing_jars = [entry for entry in entries if entry.endswith((".jar", ".zip")) and not Path(entry).exists()]
-        if missing_jars:
-            raise ValueError("classpath 파일에 적힌 jar가 디스크에 없다. %s" % describe_names(missing_jars))
-        self.entries = [(Path(entry), Path(entry).is_dir()) for entry in entries if Path(entry).exists()]
-        self.headers = dict(known)
-        self.jar_members = {}
-
-    def header(self, name):
-        """name(com.a.Foo 꼴)의 머리. classpath에 없으면 None이다."""
-        if name not in self.headers:
-            self.headers[name] = self.find(name)
-        return self.headers[name]
-
-    def find(self, name):
-        member = name.replace(".", "/") + ".class"
-        for entry, is_dir in self.entries:
-            if is_dir:
-                if (entry / member).is_file():
-                    return read_class_header(entry / member)
-            elif member in self.members(entry):
-                return class_header(read_jar(entry, lambda archive: archive.read(member)), "%s!/%s" % (entry, member))
-        return None
-
-    def members(self, jar):
-        if jar not in self.jar_members:
-            self.jar_members[jar] = read_jar(jar, lambda archive: frozenset(archive.namelist()))
-        return self.jar_members[jar]
-
-
-def read_jar(jar, read):
-    """jar를 열어 read(archive)의 값을 돌려준다. 깨진 jar면 ValueError."""
-    try:
-        with zipfile.ZipFile(str(jar)) as archive:
-            return read(archive)
-    except (zipfile.BadZipFile, zlib.error, OSError) as error:
-        raise ValueError("classpath의 jar를 읽지 못했다: %s (%s)" % (jar, error))
-
-
-def read_classpath(path):
-    """init script가 쓴 test 실행 classpath 파일(한 줄에 항목 하나)을 읽는다. 없거나 비면 ValueError."""
-    if not Path(path).is_file():
-        raise ValueError("classpath 파일이 없다: %s. ./gradlew test를 -I scripts/ci_test_shard.init.gradle과 함께 돌려야 생긴다"
-                         % path)
-    entries = [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
-    if not entries:
-        raise ValueError("classpath 파일이 비었다: %s" % path)
-    return entries
-
-
-def lineage_headers(names, classpath):
-    """names와 그 조상(부모·인터페이스, 여러 단계)의 머리 목록. classpath에 없는 것은 뺀다."""
-    found, pending = {}, list(names)
-    while pending:
-        name = pending.pop()
-        if name in found:
-            continue
-        found[name] = classpath.header(name)
-        if found[name] is not None:
-            pending.extend(found[name].parents)
-    return [header for header in found.values() if header is not None]
-
-
-TestClasses = namedtuple("TestClasses", "runnable by_class_file")
-
-
-def junit_test_classes(headers, names, source_tests, classpath):
-    """names 중 JUnit이 실행할 클래스(runnable): 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
-    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석(합성 주석 포함)이 든 것(클래스 파일 규칙 ②).
-    by_class_file은 runnable 중 ②로 실행 대상인 것이다.
-
-    source_tests의 클래스는 머리가 없어도(클래스 파일이 없거나 못 읽음) 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
-    조상은 classpath(headers 밖의 조상)에서 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
-    """
-    descriptors = annotation_descriptors(list(headers.values()) + lineage_headers(names, classpath), classpath)
-
-    def has_test(name, seen):
-        own = classpath.header(name)
-        if name in seen or own is None:
-            return False
-        seen.add(name)
-        return bool(own.strings & descriptors) or any(has_test(parent, seen) for parent in own.parents)
-
-    concrete = set(name for name in names if name in headers and not headers[name].flags & (ACC_INTERFACE | ACC_ABSTRACT))
-    by_class_file = set(name for name in concrete if has_test(name, set()))
-    from_sources = set(name for name in names if name in source_tests and (name in concrete or name not in headers))
-    return TestClasses(by_class_file | from_sources, by_class_file)
 
 
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")

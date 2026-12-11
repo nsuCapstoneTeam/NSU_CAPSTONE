@@ -4,14 +4,12 @@ import io
 import os
 from pathlib import Path
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 from xml.sax.saxutils import quoteattr
-import zipfile
 
 spec = importlib.util.spec_from_file_location("ci_test_shards", Path(__file__).resolve().parents[1] / "ci_test_shards.py")
 shards = importlib.util.module_from_spec(spec)
@@ -247,47 +245,6 @@ class PartitionCheckTest(unittest.TestCase):
 
         self.assertEqual(1, len(problems))
         self.assertIn("com.x.Foo.Sub$Inner", problems[0])
-
-
-class SourceScanTest(unittest.TestCase):
-    def scan(self, files):
-        with tempfile.TemporaryDirectory() as root:
-            for relative, text in files.items():
-                target = Path(root) / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(text, encoding="utf-8")
-            return shards.scan_test_sources(root)
-
-    def test_files_with_a_junit_test_annotation_at_the_start_of_a_line_are_test_classes(self):
-        files = {"com/x/FooTest.java": "class FooTest {\n    @Test\n    void a() {}\n}\n"}
-        for number, annotation in enumerate(("Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate")):
-            files["com/y/Kind%dTest.java" % number] = "class K {\n  @%s(3)\n  void a() {}\n}\n" % annotation
-
-        found = self.scan(files)
-
-        self.assertEqual({"com.x.FooTest", "com.y.Kind0Test", "com.y.Kind1Test", "com.y.Kind2Test",
-                          "com.y.Kind3Test", "com.y.Kind4Test"}, found)
-
-    def test_look_alike_annotations_comments_and_no_annotation_are_not_test_classes(self):
-        found = self.scan({
-            "com/x/Config.java": "@TestConfiguration\nclass Config {}\n",
-            "com/x/Instance.java": "@TestInstance(PER_CLASS)\nclass Instance {}\n",
-            "com/x/Commented.java": "class Commented {\n    // @Test\n    void a() {}\n}\n",
-            "com/x/Inline.java": "class Inline { void a() { call(@Test x); } }\n",
-            "com/x/Plain.java": "class Plain {}\n",
-            "com/x/Notes.txt": "@Test\n",
-        })
-
-        self.assertEqual(set(), found)
-
-    def test_abstract_base_classes_are_not_test_classes_but_nested_only_test_holders_are(self):
-        found = self.scan({
-            "com/x/BaseTest.java": "abstract class BaseTest {\n    @Test\n    void a() {}\n}\n",
-            "com/x/PublicBaseTest.java": "public abstract class PublicBaseTest {\n    @Test\n    void a() {}\n}\n",
-            "com/x/HolderTest.java": "class HolderTest {\n    abstract static class Helper {}\n    @Nested\n    class Case {\n        @Test\n        void a() {}\n    }\n}\n",
-        })
-
-        self.assertEqual({"com.x.HolderTest"}, found)
 
 
 class PlanFixture(unittest.TestCase):
@@ -705,57 +662,6 @@ class DiscoveryCheckTest(unittest.TestCase):
         self.assertEqual({"com.a.Helper", "com.a.Helper$Base"}, found.roots["com.a.Helper$Base$Checks"])
         self.assertIn("com.a.Two", found.roots)
         self.assertNotIn("com.a.Two", found.names)
-
-
-PUBLIC, INTERFACE, ABSTRACT, ANNOTATION = 0x0001, 0x0200, 0x0400, 0x2000
-
-
-def class_file(name, super_name="java/lang/Object", interfaces=(), flags=PUBLIC, test=False, leading_constants=(),
-               descriptors=()):
-    """머리만 있는 최소 클래스 파일. 이름은 com/a/Foo 꼴이고, test면 @Test 서술자 Utf8을 상수 풀에 넣는다.
-    descriptors의 문자열(예: Lcom/a/FastTest;)도 Utf8로 넣는다.
-
-    leading_constants는 상수 풀 맨 앞에 넣을 (항목 바이트, 차지하는 칸 수) 목록이다.
-    """
-    pool = []
-    next_index = [1]
-
-    def add(entry, slots=1):
-        pool.append(entry)
-        next_index[0] += slots
-        return next_index[0] - slots
-
-    def utf8(text):
-        data = text.encode()
-        return add(b"\x01" + struct.pack(">H", len(data)) + data)
-
-    def class_entry(text):
-        return add(b"\x07" + struct.pack(">H", utf8(text)))
-
-    for entry, slots in leading_constants:
-        add(entry, slots)
-    this_index, super_index = class_entry(name), class_entry(super_name)
-    interface_indexes = [class_entry(interface) for interface in interfaces]
-    if test:
-        utf8("Lorg/junit/jupiter/api/Test;")
-    for descriptor in descriptors:
-        utf8(descriptor)
-    return (b"\xca\xfe\xba\xbe" + struct.pack(">HHH", 0, 69, next_index[0]) + b"".join(pool)
-            + struct.pack(">HHHH", flags, this_index, super_index, len(interface_indexes))
-            + b"".join(struct.pack(">H", index) for index in interface_indexes) + struct.pack(">HHH", 0, 0, 0))
-
-
-def write_class(root, name, **header):
-    target = Path(root) / (name + ".class")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(class_file(name, **header))
-
-
-def write_jar(path, classes):
-    """classes의 {이름(com/a/Foo 꼴): class_file 인자 dict}로 라이브러리 jar를 만든다."""
-    with zipfile.ZipFile(str(path), "w") as jar:
-        for name, header in classes.items():
-            jar.writestr(name + ".class", class_file(name, **header))
 
 
 class VerifyFixture(unittest.TestCase):
