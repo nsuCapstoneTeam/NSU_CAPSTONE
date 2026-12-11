@@ -18,10 +18,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** 자유게시판 글의 작성·삭제·목록·상세(14 게시판 API). 모든 공개 메서드가 한 트랜잭션이다. */
+/** 자유게시판 글의 작성·삭제·목록·상세(14 게시판 API). 모든 공개 메서드가 DB를 한 트랜잭션에서 읽고 쓴다. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -34,6 +37,7 @@ public class BoardPosts {
     private final BoardPostStore store;
     private final UuidV7Generator ids;
     private final Clock clock;
+    private final PlatformTransactionManager transactions;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BoardPostView create(UUID callerId, UUID idempotencyKey, PostSubmission submission) {
@@ -48,12 +52,18 @@ public class BoardPosts {
         });
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    /** 쿼리 값을 먼저 검사하고, 맞으면 한 스냅숏에서 읽는다. */
     public BoardPostSlice list(
             UUID callerId, @Nullable String rawCursor, @Nullable String rawSize, @Nullable String rawCategory) {
         PageSize size = PageSize.parse(rawSize);
         PostCursor cursor = PostCursor.parse(rawCursor);
         BoardCategory category = rawCategory == null ? null : PostDraft.category(rawCategory);
+        // 격리 수준을 정한 트랜잭션은 시작할 때 연결을 빌린다. 틀린 값의 400이 연결을 빌리지 않게 검사를 트랜잭션 밖에 둔다
+        return readOnlySnapshot().execute(status -> page(callerId, category, cursor, size));
+    }
+
+    private BoardPostSlice page(
+            UUID callerId, @Nullable BoardCategory category, @Nullable PostCursor cursor, PageSize size) {
         // 한 건 더 읽어 다음 쪽이 있는지 안다. 그래야 마지막 쪽 뒤에 빈 쪽이 오지 않는다
         List<BoardPost> fetched = store.latest(category, cursor, size.value() + 1);
         boolean hasNext = fetched.size() > size.value();
@@ -133,6 +143,13 @@ public class BoardPosts {
             throw new BoardPostKeyReusedException(existing.post().id());
         }
         return view(existing.post(), callerId);
+    }
+
+    private TransactionTemplate readOnlySnapshot() {
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        template.setReadOnly(true);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return template;
     }
 
     private BoardPostView view(BoardPost post, UUID callerId) {
