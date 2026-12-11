@@ -836,6 +836,19 @@ class VerifyInheritedTestsTest(VerifyFixture):
         self.assertTrue(problems[0].startswith("(b)"))
         self.assertIn("com.a.SlowKitUserTest", problems[0])
 
+    def test_a_helper_whose_library_parent_has_no_test_annotation_needs_no_result(self):
+        self.add_library("spring.jar", {"org/spring/ApplicationContextInitializer": {"flags": PUBLIC | ABSTRACT}})
+        write_class(self.classes, "com/a/ContextHelper", super_name="org/spring/ApplicationContextInitializer")
+        self.assign("com.a.ContextHelper")
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_a_helper_whose_ancestor_is_not_on_the_classpath_needs_no_result(self):
+        write_class(self.classes, "com/a/TreeHelper", super_name="com/sun/source/util/TreeScanner")
+        self.assign("com.a.TreeHelper")
+
+        self.assertEqual([], self.verify().problems)
+
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
         write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
