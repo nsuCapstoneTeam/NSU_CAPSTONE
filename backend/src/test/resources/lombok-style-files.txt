@@ -370,6 +370,11 @@ src/main/java/com/nsu/capstone/music/DemoCopyrightRegistry.java
 src/main/java/com/nsu/capstone/music/RegistryLookup.java
 src/main/java/com/nsu/capstone/music/RegistryLookupQuota.java
 src/main/java/com/nsu/capstone/music/RegistrySource.java
+src/main/java/com/nsu/capstone/music/MusicDeletions.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFiles.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweeper.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweepConfig.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweepProperties.java
 src/main/java/com/nsu/capstone/music/MusicCopyrightVerificationSource.java
 src/main/java/com/nsu/capstone/recommendation/result/MusicRevision.java
 src/main/java/com/nsu/capstone/recommendation/result/RankedMusic.java

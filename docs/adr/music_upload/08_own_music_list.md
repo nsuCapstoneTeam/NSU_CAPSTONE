@@ -146,7 +146,7 @@ ORDER BY list, <목록별 정렬 시각> DESC, id DESC
 
 | 이슈 | 따를 것 |
 |---|---|
-| NSU-103(삭제·교체) | 사용자 삭제 사유를 `deletedItems`에 보일지 정하고, 보이면 `deletedReason` 값을 더한다. 원본 교체를 만들면 `SELECT_SONG`(revision 1을 붙인다)과 함께 목록의 `items`가 지금 쓰는 revision을 보게 바꾼다. 곡 삭제 API가 생기면 화면 요청에 `FAILED` 곡의 지우기를 더한다 |
+| NSU-103(곡 삭제) | 사용자가 지운 곡(`ARTIST_DELETED`)은 `deletedItems`에 보이지 않는다(2026-12-10, [music_upload/09](09_music_delete.md) §6). 화면 요청에 `FAILED` 곡의 삭제를 넣는다(04 §1.3). 원본 교체를 만들면 `SELECT_SONG`(revision 1을 붙인다)과 함께 목록의 `items`가 지금 쓰는 revision을 보게 바꾸는 일은 NSU-240이 맡는다 |
 | NSU-104(재생 중단) | 중단된 곡은 `items`에 `rights.isSuspended = true`로 남는다. 본인에게는 숨기지 않는다 |
 | NSU-167(탈퇴) | 탈퇴로 지운 곡은 목록에 나오지 않는다. D3을 넣으면 이 API의 탈퇴 계정 테스트를 `401`로 바꾼다 |
 | NSU-87(재생 주소, #370) | 목록에 재생 주소를 넣지 않는다. 아티스트가 자기 곡을 들어야 하면 재생 주소 API가 정한다 |
