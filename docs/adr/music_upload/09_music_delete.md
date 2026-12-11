@@ -155,7 +155,7 @@
   - 1·2차 리뷰가 같은 종류(중단과 삭제의 순서)를 지적했다. 경로를 하나씩 막지 않고, 판정을 삭제 쓰기의 행 잠금 한 곳(트리거)으로 옮겨 이 종류 전체를 닫았다.
 - **늦은 PUT이 없어 두 번 지우지 않는다.** 곡 파일은 서버가 PUT하고 곡 행은 PUT이 끝난 뒤 커밋된다. 프로필 이미지(profile_image/00 D8)는 브라우저가 서명 URL로 직접 올려, 삭제 뒤에 도착하는 PUT 때문에 두 번 지운다.
 - **배포 전에 지운 곡도 맡는다.** V32는 기존 행의 `objects_purged_at`을 비워 두므로, 이미 AI 거절로 지운 곡도 첫 실행에서 다시 지운다. 채워 넣는 작업이 없다. `AiInputRejections`의 `shortcut:` 주석("지우지 못한 객체는 WARN만 남는다")을 지운다.
-- **저장소를 끈 서버**: 삭제는 DB만 바꾸고 `204`다. S3 버킷 설정이 없어 부를 수 없고, 버킷의 영구 삭제 검사(music_upload/04 §6)도 저장소를 켤 때만 한다. 저장소를 다시 켜면 정리 작업이 밀린 곡을 지운다(행 상태로 판정하므로 놓치지 않는다). 쓰기 허가는 저장소와 상관없이 쓰므로, "쓰기 허가 수 < DB 최대 연결 수" 시작 검사(`musicWritePermitsFitConnectionPool`)를 저장소를 끈 서버에서도 하도록 바꾼다.
+- **저장소를 끈 서버**: 삭제는 DB만 바꾸고 `204`다. S3 버킷 설정이 없어 부를 수 없고, 버킷의 영구 삭제 검사(music_upload/04 §6)도 저장소를 켤 때만 한다. 저장소를 다시 켜면 정리 작업이 밀린 곡을 지운다(행 상태로 판정하므로 놓치지 않는다). 쓰기 허가는 저장소와 상관없이 쓰지만, "쓰기 허가 수 < DB 최대 연결 수" 시작 검사(`musicWritePermitsFitConnectionPool`)는 지금처럼 저장소를 켠 서버에서만 한다. 저장소를 끈 서버는 개발·테스트용이고(운영 서버는 저장소를 켠다), 다른 기능의 테스트가 DB 연결 1~2개로 연결 점유를 검증하므로 검사를 걸면 그 테스트가 뜨지 않는다(PR #423 첫 CI에서 7개 실패). 저장소를 끈 서버에서 쓰기 허가가 연결 수 이상이면 삭제가 몰릴 때 다른 API가 연결을 기다릴 수 있다. 개발·테스트 서버의 한계로 둔다.
 - 7일 기한(SSOT `AI-038`·`STORAGE-102`): 정상이면 커밋 직후, 실패해도 다음 1시간 안에 다시 지운다. S3가 며칠 동안 계속 실패하면 1시간마다 WARN이 남는다. 운영자는 그 WARN을 보고 처리한다. 기한을 지키지 못하는 경우가 둘 있다. 저장소를 끈 동안(운영 서버는 저장소를 켠다)과, 서류 보존 곡의 이용허락서·등록증(Q2 결정으로 남긴다. NSU-104가 정한다. 원본은 기한대로 지운다)이다. 앱 롤백으로 정리 작업이 멈춘 동안은 §7의 롤백 조건을 따른다. SSOT 반영은 §10에 적었다.
 
 ## 6. 읽는 쪽 영향
@@ -240,7 +240,7 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 | 컨트롤러 | `MusicController`에 `@DeleteMapping("/api/v1/me/music/{musicId}")`(이 컨트롤러는 클래스 수준 `@RequestMapping`이 없어 다른 메서드처럼 전체 경로를 적는다), `@ResponseStatus(NO_CONTENT)`, `@PreAuthorize("hasRole('ARTIST')")`, `@UserRequestLimit(RequestBudget.MUSIC)`, OpenAPI 응답 `204`·`400`·`401`·`403`·`404`·`409`·`429`·`503` |
 | 삭제 | 새 클래스 `MusicDeletions`(`CopyrightRegistrations`처럼 `parseMusicId`, 연결 대기 처리, `transactions.write`). SQL은 `MusicTable`에 메서드 둘(조건부 UPDATE, 0행일 때의 판정 조회) |
 | 오류 코드 | `ErrorCode.MUSIC_DELETE_BUSY`(`503`, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."). `COPYRIGHT_REGISTRATION_BUSY` 옆에 둔다 |
-| 정리 작업 | 새 클래스 `DeletedMusicFileSweeper`와 SQL을 가진 새 클래스 하나. 설정·전용 스케줄러 빈은 새 설정 클래스에 둔다. `MusicConfig`는 시작 검사 한 곳(§5 쓰기 허가)만 고친다 |
+| 정리 작업 | 새 클래스 `DeletedMusicFileSweeper`와 SQL을 가진 새 클래스 하나. 설정·전용 스케줄러 빈은 새 설정 클래스에 둔다. `MusicConfig`는 삭제 빈 하나만 더한다(시작 검사는 바꾸지 않는다. §5) |
 | 저장소 | `PrivateObjectStore.delete`가 삭제가 확인된 `Set<ObjectKey>`를 돌려준다(§5 4). `S3PrivateObjectStore`와 테스트 대역을 함께 고치고, 묶음 실패와 키별 실패를 둘 다 테스트한다. 기존 WARN 문구를 단정하는 `S3PrivateObjectStoreIntegrationTest`는 그대로 통과해야 한다 |
 | 설정 | `config/music.properties`에 `music.deleted-file-sweep.interval=PT1M`, `music.deleted-file-sweep.batch-size=100` |
 | 지울 주석 | `AiInputRejections`의 `shortcut:` 한 줄 |
@@ -371,7 +371,7 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 | 확장성 | 차이 없음 | 차이 없음 |
 | 운영 부담 | 장애로 저장소를 꺼도 사용자 삭제가 계속된다 | 그동안의 삭제 요청이 실패한다 |
 | 사용자 경험 | 삭제가 된다 | 삭제가 안 된다 |
-| 구현량 | 키를 넣지 않는 분기 하나, 시작 검사 조건 하나 | 분기 하나 |
+| 구현량 | 키를 넣지 않는 분기 하나 | 분기 하나 |
 
 ### 대기 상한 초과는 새 코드 `MUSIC_DELETE_BUSY`다
 
