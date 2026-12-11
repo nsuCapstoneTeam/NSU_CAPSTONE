@@ -28,10 +28,13 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -47,6 +50,7 @@ import tools.jackson.databind.JsonNode;
 /** 곡 삭제 API(04 §1.3, ADR music_upload/09). PostgreSQL을 쓰고 저장소만 대역이다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(MusicUploadIntegrationTest.StoreDouble.class)
+@ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(
         properties = {
             "music.storage.enabled=true",
@@ -414,6 +418,28 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         assertThat(songRow(song.musicId()))
                 .containsEntry("objects_purged_at", null)
                 .containsEntry("objects_purge_attempts", 1);
+    }
+
+    @Test
+    void 다섯_번을_넘게_맡고도_정리하지_못한_곡마다_WARN_한_줄을_남긴다(CapturedOutput output) throws Exception {
+        MusicTable.NewSong fifth = insertSong(artist);
+        MusicTable.NewSong sixth = insertSong(artist);
+        deleteSong(artist, fifth.musicId().toString()).andExpect(status().isNoContent());
+        deleteSong(artist, sixth.musicId().toString()).andExpect(status().isNoContent());
+        jdbcTemplate.update("UPDATE music SET objects_purge_attempts = 4 WHERE id = ?", fifth.musicId());
+        jdbcTemplate.update("UPDATE music SET objects_purge_attempts = 5 WHERE id = ?", sixth.musicId());
+        store.reset();
+        store.deleteRefusals.add(fifth.audioKey().getValue());
+        store.deleteRefusals.add(sixth.audioKey().getValue());
+
+        sweeper.sweep();
+
+        List<String> warnings = output.getAll()
+                .lines()
+                .filter(line -> line.contains("삭제한 곡의 파일을 여러 번 지우지 못했다"))
+                .toList();
+        assertThat(warnings).hasSize(1);
+        assertThat(warnings.getFirst()).contains("WARN", sixth.musicId().toString(), "attempts=6");
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -13,6 +14,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 @Slf4j
 @RequiredArgsConstructor
 class DeletedMusicFileSweeper {
+
+    /** 맡은 횟수가 이보다 많은데 정리하지 못한 곡은 WARN을 남긴다. 그 뒤로는 1시간마다 다시 맡는다. */
+    private static final int QUIET_ATTEMPTS = 5;
 
     private final DeletedMusicFiles files;
     private final MusicTable table;
@@ -38,9 +42,18 @@ class DeletedMusicFileSweeper {
                 claimed.stream().map(DeletedMusicFiles.ClaimedSong::musicId).toList();
         Map<UUID, List<ObjectKey>> keys = table.findObjectKeys(musicIds);
         Set<ObjectKey> deleted = delete(keys.values().stream().flatMap(Collection::stream).toList());
-        files.markPurged(musicIds.stream()
-                .filter(id -> deleted.containsAll(keys.getOrDefault(id, List.of())))
+        Map<Boolean, List<DeletedMusicFiles.ClaimedSong>> byPurged = claimed.stream()
+                .collect(Collectors.partitioningBy(
+                        song -> deleted.containsAll(keys.getOrDefault(song.musicId(), List.of()))));
+        files.markPurged(byPurged.get(true).stream()
+                .map(DeletedMusicFiles.ClaimedSong::musicId)
                 .toList());
+        byPurged.get(false).stream()
+                .filter(song -> song.attempts() > QUIET_ATTEMPTS)
+                .forEach(song -> log.warn(
+                        "삭제한 곡의 파일을 여러 번 지우지 못했다: musicId={}, attempts={}",
+                        song.musicId(),
+                        song.attempts()));
     }
 
     /** 예상하지 못한 예외도 아무것도 지우지 못한 것으로 본다. 빌릴 때 다음 시각을 이미 미뤄 두었다. */
