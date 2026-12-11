@@ -109,3 +109,26 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
     FOR EACH ROW
     WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
     EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
+
+-- 지운 링크 기록(ADR 15번): 표만 백업에서 되돌릴 때 이 id를 옮기지 않는다. 아티스트·영상·제목은 담지 않는다.
+-- shortcut: 기록을 지우지 않는다. 행이 100만 개를 넘으면 가장 오래된 백업보다 앞선 기록을 지운다.
+CREATE TABLE performance_video_link_deletions (
+    id         UUID        PRIMARY KEY,
+    deleted_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, deleted_at) VALUES ($1, now())'
+                   ' ON CONFLICT (id) DO NOTHING', TG_TABLE_SCHEMA)
+        USING OLD.id;
+    RETURN NULL;
+END $$;
+
+-- 본인 삭제, runbook 삭제, 탈퇴 트리거의 DELETE, 운영자 SQL이 모두 이 트리거를 지난다.
+CREATE TRIGGER trg_performance_video_links_record_deletion
+    AFTER DELETE ON performance_video_links
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_record_deletion();
