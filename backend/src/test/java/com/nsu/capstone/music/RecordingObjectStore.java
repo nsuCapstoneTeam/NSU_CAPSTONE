@@ -79,8 +79,11 @@ class RecordingObjectStore implements PrivateObjectStore {
         if (values.stream().anyMatch(deleteFailures::contains)) {
             throw new IllegalStateException("delete failed");
         }
+        // 실제 저장소처럼 응답에서 새로 만든 키를 돌려준다. 받은 인스턴스와 같다고 기대하면 안 된다
         return keys.stream()
-                .filter(key -> !deleteRefusals.contains(key.getValue()))
+                .map(ObjectKey::getValue)
+                .filter(value -> !deleteRefusals.contains(value))
+                .map(ObjectKey::stored)
                 .collect(Collectors.toSet());
     }
 

@@ -41,11 +41,13 @@ class DeletedMusicFileSweeper {
         List<UUID> musicIds =
                 claimed.stream().map(DeletedMusicFiles.ClaimedSong::musicId).toList();
         Map<UUID, List<ObjectKey>> keys = table.findObjectKeys(musicIds);
-        Set<ObjectKey> deleted =
+        Set<String> deleted =
                 delete(keys.values().stream().flatMap(Collection::stream).toList());
         Map<Boolean, List<DeletedMusicFiles.ClaimedSong>> byPurged = claimed.stream()
                 .collect(Collectors.partitioningBy(
-                        song -> deleted.containsAll(keys.getOrDefault(song.musicId(), List.of()))));
+                        song -> keys.getOrDefault(song.musicId(), List.of()).stream()
+                                .map(ObjectKey::getValue)
+                                .allMatch(deleted::contains)));
         files.markPurged(byPurged.get(true).stream()
                 .map(DeletedMusicFiles.ClaimedSong::musicId)
                 .toList());
@@ -55,10 +57,13 @@ class DeletedMusicFileSweeper {
                         log.warn("삭제한 곡의 파일을 여러 번 지우지 못했다: musicId={}, attempts={}", song.musicId(), song.attempts()));
     }
 
-    /** 예상하지 못한 예외도 아무것도 지우지 못한 것으로 본다. 빌릴 때 다음 시각을 이미 미뤄 두었다. */
-    private Set<ObjectKey> delete(List<ObjectKey> keys) {
+    /**
+     * 지운 키의 값을 돌려준다. {@link ObjectKey}는 값으로 비교하지 않으므로 값으로 맞춘다. 예상하지 못한 예외도 아무것도 지우지 못한 것으로
+     * 본다. 빌릴 때 다음 시각을 이미 미뤄 두었다.
+     */
+    private Set<String> delete(List<ObjectKey> keys) {
         try {
-            return store.delete(keys);
+            return store.delete(keys).stream().map(ObjectKey::getValue).collect(Collectors.toSet());
         } catch (RuntimeException e) {
             log.warn("삭제한 곡의 파일을 지우지 못했다. 키 {}개", keys.size(), e);
             return Set.of();
