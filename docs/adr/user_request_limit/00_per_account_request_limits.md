@@ -36,7 +36,7 @@
 | `COMMENT` | 댓글 작성·답글·수정·삭제(NSU-128) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `BOARD_POST` | 게시글 작성 `POST /api/v1/board-posts`, 삭제 `DELETE /api/v1/board-posts/{postId}`(NSU-52) | 5 | 2분마다 1 | 35 | `MEMORY_FALLBACK` |
 | `IDENTITY_VERIFICATION` | 본인확인 시작·완료(08, NSU-105) | 10 | 6분마다 1 | 20 | `REJECT` |
-| `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
+| `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89), 곡 삭제 `DELETE /api/v1/me/music/{musicId}`(NSU-103) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `RECOMMENDATION` | `POST /api/v1/events/{eventId}/recommendations`(행사 기준 추천 생성, NSU-63) | 5 | 3분마다 1 | 25 | `REJECT` |
 | `INSTANT_RECOMMENDATION` | `POST /api/v1/instant-recommendations`(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | `REJECT` |
 | `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
