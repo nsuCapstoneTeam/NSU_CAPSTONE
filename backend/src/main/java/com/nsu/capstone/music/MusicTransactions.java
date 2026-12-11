@@ -235,7 +235,7 @@ class MusicTransactions {
         }
 
         /** lock_timeout은 잠금 시도마다 새로 재므로, 시도마다 마감까지 남은 시간만 준다. */
-        private void limitLockWait() {
+        void limitLockWait() {
             long remaining = deadline.remainingMillis();
             if (remaining <= 0) {
                 // 0은 PostgreSQL에서 상한 없음이므로 걸지 않고 끝낸다

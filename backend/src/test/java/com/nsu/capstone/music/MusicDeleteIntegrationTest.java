@@ -50,6 +50,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -356,6 +357,42 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
             assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
             holder.rollback();
         }
+        assertThat(songRow(song.musicId())).containsEntry("deleted_at", null);
+    }
+
+    @Test
+    void 아티스트_잠금을_오래_기다린_뒤_곡_행이_잠겨_있어도_두_대기를_합쳐_상한_안에_503_MUSIC_DELETE_BUSY다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        Duration artistLockWait = properties.writeWait().minusSeconds(1);
+        MvcResult result;
+        Duration elapsed;
+        try (Connection rowHolder = dataSource.getConnection();
+                Connection artistHolder = MusicFixtures.holdSongLock(dataSource, artist.getId());
+                ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            rowHolder.setAutoCommit(false);
+            try (PreparedStatement lockRow =
+                    rowHolder.prepareStatement("SELECT 1 FROM music WHERE id = ? FOR UPDATE")) {
+                lockRow.setObject(1, song.musicId());
+                lockRow.executeQuery();
+            }
+            long started = System.nanoTime();
+            Future<MvcResult> deletion = executor.submit(
+                    () -> deleteSong(artist, song.musicId().toString()).andReturn());
+            MusicFixtures.awaitSongLockWaiters(jdbcTemplate, 1);
+            // 아티스트 잠금 대기가 상한의 대부분을 쓴 뒤에 풀어야 곡 행 대기가 남은 시간만 쓰는지 드러난다
+            Thread.sleep(Math.max(
+                    0,
+                    artistLockWait.toMillis()
+                            - Duration.ofNanos(System.nanoTime() - started).toMillis()));
+            artistHolder.rollback();
+            result = deletion.get(10, TimeUnit.SECONDS);
+            elapsed = Duration.ofNanos(System.nanoTime() - started);
+            rowHolder.rollback();
+        }
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(503);
+        assertThat(result.getResponse().getContentAsString()).contains("MUSIC_DELETE_BUSY");
+        assertThat(elapsed).isLessThan(properties.writeWait().plusSeconds(1));
         assertThat(songRow(song.musicId())).containsEntry("deleted_at", null);
     }
 

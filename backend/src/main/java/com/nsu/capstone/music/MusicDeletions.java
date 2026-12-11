@@ -32,6 +32,8 @@ class MusicDeletions {
         UUID songId = parseMusicId(musicId);
         return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(artistId);
+            // 곡 행 대기도 아티스트 잠금에 쓰고 남은 시간 안에서 끝낸다(ADR music_upload/09 §4)
+            scope.limitLockWait();
             boolean isSuspended = table.lockLiveSongSuspension(artist, songId)
                     .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
             if (isSuspended) {
