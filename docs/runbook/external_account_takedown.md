@@ -168,7 +168,7 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 공연 영상 링크는 아티스트가 마이페이지 "공연 영상"에 직접 넣은 YouTube·Vimeo 영상 주소다([17 공연 영상 링크 API](../api/17_performance_video_links.md)). 외부 계정 연결과 다른 표(`performance_video_links`)에 있다. 우리는 영상 파일을 갖지 않고 플랫폼과 영상 ID, 아티스트가 쓴 제목만 가진다.
 
 - 접수 창구, 처리 기한(24시간), 처리 순서 1·7(접수 기록과 회신)은 위와 같다.
-- 사유 코드와 운영자 감사 기록은 없다([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 11번). 신고 종류, 지운 행의 `id`, 처리 시각은 접수 기록에 적는다.
+- 사유 코드와 운영자 감사 기록은 없다([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 11번). 신고 종류, 지운 행의 `id`, 처리 시각은 접수 기록에 적는다. 지울 대상은 아래 "공연 영상 링크 신고 처리 기록"으로 DB에 35일 남긴다. 표 복원이 그 링크를 되살리지 않게 하기 위해서다.
 - 영상 자체가 문제인 신고는 YouTube·Vimeo에 신고하도록 안내한다. 우리 링크를 지우는 일과 별개다.
 - 사칭 신고는 접수할 때 신고자에게 사칭한 아티스트의 프로필 주소를 함께 받는다. 대상을 모르는 경우를 줄이기 위해서다.
 
@@ -208,9 +208,38 @@ WHERE platform = :'platform'
 - 사칭 신고(남의 공연 영상을 자기 것처럼 넣음)면 신고자에게 사칭한 아티스트의 프로필 주소를 받고, 그 주소의 아티스트 ID와 같은 `artist_id` 줄만 지운다. 다른 줄은 지우지 않는다.
 - 사칭 신고인데 대상 아티스트를 특정하지 못하면 신고자에게 프로필 주소를 다시 요청하고, 접수 기록에 "대상 확인 대기"와 요청 시각을 적는다.
 - 접수 뒤 24시간 안에 대상을 특정하지 못하면 그 영상 ID의 줄을 모두 지우고, 지운 줄의 아티스트마다 "공연 영상 링크 알림 문구"로 알린다(Spotify 절과 같은 기준, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 11번). 사칭하지 않은 아티스트는 마이페이지에서 바로 다시 추가할 수 있다. 지운 행의 `id`와 "대상 불명으로 모두 지움"을 접수 기록에 적는다.
-- 조회 결과가 없으면 이 표에서는 이미 지워진 것이다. YouTube 영상 권리 침해 신고는 위 "영상 링크" 조회도 0줄이어야 끝낸다. 두 조회 중 줄이 남은 쪽은 그 절의 절차로 지운다. 둘 다 0줄이면 신고자에게 회신하고 끝낸다.
-- 표만 백업에서 되돌리는 복원(ADR external_links/01 설계 상세)을 마친 운영자는, 사고 시각에 아직 처리 중이던 공연 영상 신고와 사고 시각 뒤에 처리(0줄로 종결 포함)한 공연 영상 신고를 이 조회로 모두 다시 본다. 접수 시각이 아니라 처리 상태로 고른다. 사고 전에 접수했어도 사고로 행이 사라진 동안 조회했으면 0줄이라 지우지 못했고, 지운 링크 기록도 없어 복원이 되살렸을 수 있다. 줄이 나오면 아래 삭제 SQL로 지우고 접수 기록에 다시 처리한 시각을 적는다.
+- 신고 처리 기록을 남긴 뒤의 조회에서 결과가 없으면 이 표에서는 이미 지워진 것이다. YouTube 영상 권리 침해 신고는 위 "영상 링크" 조회도 0줄이어야 끝낸다. 두 조회 중 줄이 남은 쪽은 그 절의 절차로 지운다. 둘 다 0줄이면 신고자에게 회신하고 끝낸다.
+- 지울 대상이 정해지면(권리 침해, 사칭 대상 특정, 사칭 대상 불명 24시간) 아래 "공연 영상 링크 신고 처리 기록"을 먼저 남기고 이 조회를 다시 돌린다. 나온 줄을 삭제 SQL로 지운다. 사고로 행이 사라진 동안 0줄이었던 링크도 기록이 있어 표 복원이 되살리지 않는다. 그래서 표 복원 뒤 신고를 다시 조회하는 단계는 없다.
 - 이 조회는 표 전체를 읽는다. 아티스트당 10개라 표가 작다(ADR external_links/01 마이그레이션 스케치의 shortcut).
+
+### 공연 영상 링크 신고 처리 기록
+
+지울 대상이 정해지면 "공연 영상 링크 찾기"의 마지막 조회와 삭제 SQL보다 먼저 이 SQL을 한 번 실행한다. 표만 백업에서 되돌리는 복원([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 15번)이 이 기록과 맞는 링크를 되살리지 않는다. 사고로 행이 사라진 동안 처리해 찾기 결과가 0줄이어도 기록이 남아 복원을 막는다.
+
+- `platform`과 `video_id`는 "공연 영상 링크 찾기"와 같은 값이다.
+- `target_artist_id`는 사칭 신고에서 특정한 아티스트 ID다. 권리 침해 신고와, 24시간 안에 사칭 대상을 특정하지 못해 모두 지우는 경우에는 빈 값(`''`)으로 둔다. 빈 값이면 그 영상의 모든 아티스트가 대상이다.
+- 기록 시각 이전에 추가된 링크만 대상이다. 신고 뒤 아티스트가 다시 넣은 링크는 막지 않는다(ADR external_links/01 11번).
+- 같은 트랜잭션에서 35일보다 오래된 기록을 지운다. 대상 아티스트가 탈퇴하면 DB가 그 아티스트의 기록을 지운다.
+- 표 복원이 진행 중이면 복원이 커밋될 때까지 기다리다 5초 뒤 실패할 수 있다. 실패하면 다시 실행한다.
+
+```sql
+\set ON_ERROR_STOP on
+\set platform 'YOUTUBE'
+\set video_id '여기에 영상 ID만'
+\set target_artist_id ''
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+DELETE FROM performance_video_link_takedowns
+WHERE recorded_at < now() - interval '35 days';
+INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
+VALUES (:'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now())
+RETURNING id, platform, video_id, artist_id, recorded_at;
+COMMIT;
+```
+
+- 기록 한 줄이 보이면 접수 기록에 기록 시각을 적는다. 그다음 "공연 영상 링크 찾기" 조회를 다시 돌려 나온 줄을 삭제 SQL로 지운다.
+- 없는 아티스트 ID를 넣으면 실패한다. 프로필 주소에서 아티스트 ID를 다시 확인한다.
 
 ### 공연 영상 링크 삭제 SQL
 
