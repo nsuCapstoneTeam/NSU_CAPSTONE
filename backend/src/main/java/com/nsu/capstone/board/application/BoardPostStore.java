@@ -30,16 +30,28 @@ class BoardPostStore {
             WHERE deleted_at IS NULL AND (created_at, id) < (:createdAt, :id)
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
-    private static final String CATEGORY_FIRST = """
+    private static final String RECRUITMENT_FIRST = """
             SELECT id, author_id, category, title, body, created_at
             FROM board_posts
-            WHERE deleted_at IS NULL AND category = :category
+            WHERE deleted_at IS NULL AND category = 'RECRUITMENT'
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
-    private static final String CATEGORY_AFTER = """
+    private static final String RECRUITMENT_AFTER = """
             SELECT id, author_id, category, title, body, created_at
             FROM board_posts
-            WHERE deleted_at IS NULL AND category = :category AND (created_at, id) < (:createdAt, :id)
+            WHERE deleted_at IS NULL AND category = 'RECRUITMENT' AND (created_at, id) < (:createdAt, :id)
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String FREE_FIRST = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = 'FREE'
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit""";
+    private static final String FREE_AFTER = """
+            SELECT id, author_id, category, title, body, created_at
+            FROM board_posts
+            WHERE deleted_at IS NULL AND category = 'FREE' AND (created_at, id) < (:createdAt, :id)
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
 
@@ -119,20 +131,17 @@ class BoardPostStore {
 
     /**
      * 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. {@code category}가 있으면
-     * 그 분류만, {@code after}가 있으면 그 위치 다음부터다. 네 경우의 문장을 따로 둔다. 분류를 {@code OR} 조건 하나로 합치면
-     * generic plan이 분류 인덱스를 고르지 못할 수 있다(ADR board_posts/01 결정 9).
+     * 그 분류만, {@code after}가 있으면 그 위치 다음부터다. 경우마다 문장을 따로 두고, 분류는 바인딩 값이 아니라 SQL
+     * 상수로 쓴다. 바인딩하면 generic plan이 분류 값을 몰라 최근 글이 한 분류에 몰릴 때 분류 인덱스 대신 최신순 인덱스를 훑으며
+     * 거른다(ADR board_posts/01 결정 9).
      */
     List<BoardPost> latest(@Nullable BoardCategory category, @Nullable PostCursor after, int limit) {
-        String sql;
-        if (category == null) {
-            sql = after == null ? LATEST_FIRST : LATEST_AFTER;
-        } else {
-            sql = after == null ? CATEGORY_FIRST : CATEGORY_AFTER;
-        }
+        String sql = switch (category) {
+            case null -> after == null ? LATEST_FIRST : LATEST_AFTER;
+            case RECRUITMENT -> after == null ? RECRUITMENT_FIRST : RECRUITMENT_AFTER;
+            case FREE -> after == null ? FREE_FIRST : FREE_AFTER;
+        };
         JdbcClient.StatementSpec statement = jdbc.sql(sql).param("limit", limit);
-        if (category != null) {
-            statement = statement.param("category", category.name());
-        }
         if (after != null) {
             statement = statement
                     .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))
