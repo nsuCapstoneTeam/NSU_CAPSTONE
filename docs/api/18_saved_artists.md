@@ -105,6 +105,7 @@ EVENT_PARTNER가 추천 결과나 아티스트 프로필에서 본 아티스트�
 - 대상 아티스트가 있는지, 어떤 상태인지 확인하지 않는다. 그래서 정지된 아티스트의 숨은 저장도 지울 수 있고, 응답으로 대상의 상태를 알 수 없다.
 - 호출자 계정 상태를 보지 않는다. 정지된 EVENT_PARTNER도 해제할 수 있다. 정보주체가 자기 정보를 지우는 요구(개인정보보호법 §36)를 막지 않기 위해서다. 해제는 정보를 줄이기만 하므로 정지된 계정에 허용해도 위험이 없다(09 §4.1 삭제와 같다).
 - 전체 해제나 여러 명을 한 번에 해제하는 요청은 없다.
+- 정지된 아티스트의 숨은 저장은 목록에 나오지 않으므로, 다른 기기에서는 화면이 그 `artistId`를 모를 수 있다. 이때 EVENT_PARTNER는 처리방침의 개인정보 열람·삭제 요구 창구로 관심 아티스트 삭제를 요구할 수 있다. 운영자는 본인 확인 뒤 그 EVENT_PARTNER의 저장 행을 지운다(숨은 행 포함, 정지 여부는 알리지 않는다). 절차는 ADR "넘기는 것"(운영 절차)에 있다. 탈퇴하면 모두 지워진다.
 
 ## 5. 응답 상태와 오류
 
@@ -117,7 +118,8 @@ EVENT_PARTNER가 추천 결과나 아티스트 프로필에서 본 아티스트�
 | 토큰 없음·만료·서명 오류 | 401 | `AUTHENTICATION_REQUIRED` |
 | 시연 서버(`DEMO`)에서 허용 목록 밖 계정의 저장·해제 | 403 | `DEMO_WRITE_NOT_ALLOWED` |
 | ARTIST가 부름(세 경로 모두) | 403 | `ACCESS_DENIED` |
-| 저장에서 호출자 계정이 `ACTIVE`가 아님(`SUSPENDED`·`WITHDRAWN`) | 403 | `ACCESS_DENIED` |
+| 저장에서 호출자 계정이 `ACTIVE`가 아님. `SUSPENDED`이거나, 인증을 통과한 뒤 저장 트랜잭션이 계정을 잠그고 다시 볼 때 탈퇴가 이미 커밋됨 | 403 | `ACCESS_DENIED` |
+| 탈퇴(`WITHDRAWN`)가 커밋된 뒤 기존 토큰으로 새로 시작한 요청(세 경로 모두). NSU-167의 공통 인증 검사가 정한다([authentication/02](../adr/authentication/02_account_withdrawal.md) D3, 07 §6) | 401 | `AUTHENTICATION_REQUIRED` |
 | 목록의 `page`·`size`가 정수가 아니거나 범위 밖 | 400 | `VALIDATION_ERROR` |
 | 저장·해제의 `artistId`가 정규형 UUID가 아님 | 400 | `INVALID_ARTIST_ID` |
 | 저장 대상이 없음, ARTIST가 아님, `ACTIVE`가 아님 | 404 | `ARTIST_NOT_FOUND` |
@@ -140,6 +142,7 @@ EVENT_PARTNER가 추천 결과나 아티스트 프로필에서 본 아티스트�
 - 이미 저장했는지는 상한보다 먼저 본다. 같은 요청을 다시 보내면 같은 결과(`204`)여야 하기 때문이다.
 - 해제는 계정 상태와 대상을 보지 않는다(§4).
 - 목록은 계정 상태를 보지 않는다. 본인 정보 조회가 계정 상태를 보지 않는 기존 규칙(01 §3, 09 §4.1의 본인 조회)과 같다. 정지된 EVENT_PARTNER도 만료 전 토큰(최대 30분)으로 자기 목록을 볼 수 있다(09 §6과 같은 받아들인 위험).
+- 이 문서에서 "계정 상태를 보지 않는다"는 정지(`SUSPENDED`)를 말한다. 탈퇴가 커밋된 뒤 새로 시작한 요청은 세 경로 모두 인증 단계에서 `401`이다(authentication/02 D3, NSU-167이 구현). NSU-167 전에는 탈퇴한 호출자의 저장이 계정 상태 확인에서 `403`이다. 탈퇴와 겹쳐 인증을 이미 통과한 저장도 계정 상태 확인에서 `403`이다(§6.3 표).
 - 시연 서버 검사(00 §8)는 인증 바로 다음이다. 전역 필터(NSU-158)가 `GET`·`HEAD`·`OPTIONS`가 아닌 요청을 거른다. 목록은 이 검사를 받지 않는다.
 - 저장·해제는 새 계정별 요청 한도 "관심 아티스트"(`SAVED_ARTIST`)를 함께 쓴다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 표, NSU-100). 연달아 20건, 그 뒤 10초마다 1건이다(1시간 최대 380건). 숫자는 설정값이다.
   - `429`보다 앞의 거절(`401`, 시연 서버 `403`, 역할 `403`)은 한도를 쓰지 않는다.
@@ -210,6 +213,7 @@ EVENT_PARTNER가 추천 결과나 아티스트 프로필에서 본 아티스트�
 - 저장 쌍(누가 누구를)은 로그에 남지 않는다.
   - 요청 완료 줄은 원본 주소가 아니라 경로 패턴(`/api/v1/me/saved-artists/{artistId}`)을 남긴다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 5).
   - 이 모듈의 로그 문장은 잠금 대기 초과·교착 WARN 하나다. 사용자·아티스트 식별자 없이 SQLSTATE만 남긴다.
+  - 배포 nginx 접근 로그는 메서드, 실제 경로, 상태를 남긴다(`nsu_access`). 그래서 어떤 아티스트 UUID에 저장·해제 요청이 있었는지는 nginx 줄에 남는다. 이것은 요청 줄의 경로를 남기기로 한 [logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7의 경계(사람 결정)를 따른 것이다. nginx 줄에는 계정 식별자가 없고, 같은 요청 ID로 이어지는 이 흐름의 앱 로그 줄에도 없다. 그래서 "누가" 저장했는지는 로그로 이어지지 않는다. nginx에서 이 경로를 가릴지는 ADR "넘기는 것"(지휘 세션 결정 대기)에 있다.
 - 출연료는 EVENT_PARTNER에게만 공개한다(`ART-028`). 이 API는 EVENT_PARTNER만 부르므로 09 열람과 같은 범위다.
 - 새로 모으는 개인정보(저장한 EVENT_PARTNER, 아티스트, 저장 시각)는 처리방침에 적는다(NSU-165, ADR "넘기는 것"). 해제하거나 탈퇴하면 바로 지운다.
 
@@ -357,7 +361,7 @@ DB가 관여하는 경우(동시 요청, 트리거, 상한, 조회 횟수)는 �
 |---|---|
 | 역할 | 토큰이 없으면 `401`. ARTIST는 `403 ACCESS_DENIED` |
 | 해제 | 저장한 뒤 해제하면 `204`이고 목록에서 빠진다. 저장하지 않은 아티스트, 없는 사용자, 정지된 아티스트를 해제해도 `204`다 |
-| 숨은 행 | 정지된 아티스트의 숨은 저장을 해제하면 행이 지워지고, 정지를 풀어도 목록에 나오지 않는다 |
+| 숨은 행 | 정지된 아티스트의 숨은 저장을 해제하면 행이 지워지고, 정지를 풀어도 목록에 나오지 않는다. `artistId`를 모르는 경우의 운영 절차 SQL(`DELETE FROM saved_artists WHERE event_partner_id = ?`)로 지운 뒤에도 정지를 풀면 목록에 나오지 않는다 |
 | 계정 상태 | `SUSPENDED` EVENT_PARTNER의 해제는 `204`이고 행이 지워진다 |
 | 본인만 | 한 EVENT_PARTNER의 해제가 다른 EVENT_PARTNER의 같은 아티스트 저장을 지우지 않는다 |
 | 형식 | `1-2-3-4-5`는 `400 INVALID_ARTIST_ID` |
@@ -369,7 +373,7 @@ DB가 관여하는 경우(동시 요청, 트리거, 상한, 조회 횟수)는 �
 | 기본 키 | 같은 쌍을 SQL로 두 번 INSERT하면 두 번째는 `23505`다 |
 | 삽입 가드 | SQL INSERT에서 EVENT_PARTNER 쪽이 `SUSPENDED`·`WITHDRAWN`·ARTIST이거나, 아티스트 쪽이 `SUSPENDED`·`WITHDRAWN`·EVENT_PARTNER이면 `23514`이고 행이 없다. 둘 다 `ACTIVE`이고 역할이 맞으면 들어간다. 같은 이름의 임시 표(`CREATE TEMP TABLE users`)에 두 사람을 `ACTIVE`로 넣고 `search_path`를 바꾼 연결에서도 거절된다 |
 | 쌍 고정 | 행의 `artist_id`나 `event_partner_id`를 다른 `ACTIVE` 사용자로 바꾸는 UPDATE는 `23514`이고 행이 그대로다. `saved_at`만 바꾸거나 `SET`에 같은 값을 넣은 UPDATE는 성공한다 |
-| 탈퇴 파기 | EVENT_PARTNER의 `status`를 `WITHDRAWN`으로 바꾸고 커밋하면 그 사람의 행이 모두 없다. 아티스트를 바꾸면 그 아티스트를 저장한 모든 EVENT_PARTNER의 행이 없다. 롤백하면 남는다. `SUSPENDED`로 바꾸면 남는다. 다른 사용자의 행은 그대로다. 이미 `WITHDRAWN`인 사용자를 다시 `WITHDRAWN`으로 바꾸는 UPDATE는 `REPEATABLE READ`에서도 성공한다. 같은 이름의 임시 표(`CREATE TEMP TABLE saved_artists`)를 만들고 `search_path`를 바꾼 연결에서 탈퇴해도 실제 표의 행이 지워지고 임시 표는 그대로다 |
+| 탈퇴 파기 | EVENT_PARTNER의 `status`를 `WITHDRAWN`으로 바꾸고 커밋하면 그 사람의 행이 모두 없다. 아티스트를 바꾸면 그 아티스트를 저장한 모든 EVENT_PARTNER의 행이 없다. 롤백하면 남는다. `SUSPENDED`로 바꾸면 남는다. 다른 사용자의 행은 그대로다. 이미 `WITHDRAWN`인 사용자를 다시 `WITHDRAWN`으로 바꾸는 `READ COMMITTED` UPDATE는 성공하고 행 변화가 없다. V31 트리거 정의(`pg_get_triggerdef`)에 `OLD.status IS DISTINCT FROM 'WITHDRAWN'` 조건이 있다. 같은 UPDATE를 `REPEATABLE READ`에서 하면 V11·V25 트리거(조건 `NEW.status = 'WITHDRAWN'`)가 거절해 전체가 롤백된다(기존 스키마 동작, V31이 바꾸지 않는다). 같은 이름의 임시 표(`CREATE TEMP TABLE saved_artists`)를 만들고 `search_path`를 바꾼 연결에서 탈퇴해도 실제 표의 행이 지워지고 임시 표는 그대로다 |
 | 격리 수준 | `REPEATABLE READ` 트랜잭션에서 `ACTIVE` 사용자를 `WITHDRAWN`으로 바꾸면 예외이고 상태와 행이 그대로다 |
 | 저장과 탈퇴 겹침 | 두 DB 연결로 EVENT_PARTNER 탈퇴와 아티스트 탈퇴를 각각 본다. (1) 탈퇴 UPDATE의 커밋을 보류한 채 저장을 다른 스레드에서 시작하면 기다린다. 탈퇴를 커밋하면 저장은 `ACCESS_DENIED`(EVENT_PARTNER 탈퇴) 또는 `ARTIST_NOT_FOUND`(아티스트 탈퇴)이고 행이 없다. (2) 저장이 두 `users` 행을 잡은 뒤 커밋을 보류한 채 탈퇴 UPDATE를 시작하면 기다린다. 저장을 커밋하면 탈퇴가 끝나고 행이 없다. 어느 경우도 교착(`40P01`)이 없다 |
 | 탈퇴끼리 | 행 (P1, A1), (P1, A2), (P2, A1), (P2, A2)를 둔다(PostgreSQL `uuid` 비교로 A1 < A2, P1 < P2가 되게 UUID를 고른다). 다른 연결이 정렬 순서상 뒤의 행 (P1, A2)를 `FOR UPDATE`로 쥔 채 P1을 탈퇴시키면, 탈퇴는 앞의 행 (P1, A1)을 잠근 채 기다린다(세 번째 연결의 `FOR UPDATE SKIP LOCKED`가 (P1, A1)을 건너뛴다). 앞의 행을 쥐면 탈퇴는 뒤의 행을 잠그지 않은 채 기다린다. 네 사용자의 탈퇴를 배리어로 동시에 출발시키고 20번 되풀이해도 교착 없이 모두 끝나고 행이 없다 |
