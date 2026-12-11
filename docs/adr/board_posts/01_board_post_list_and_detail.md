@@ -19,7 +19,7 @@
 6. **검색**: 서버 검색(제목·본문·작성자)은 넣지 않는다. AC와 `BOARD-141`의 최소 기능(등록, 목록 조회, 상세 조회)에 없고, 한국어 부분 검색에 맞는 인덱스는 Flyway 마이그레이션이 필요하다. 나중에 쿼리 파라미터를 더하는 것은 breaking change가 아니다.
 7. **같은 시점 읽기**: 목록과 상세는 각각 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 글과 작성자 표시 이름을 읽는다(댓글 목록, event_comments/00 결정 5와 같다). 작성자 이름은 한 쪽에 한 번 `CommunityAuthors.displayOf`로 모아 읽는다. 그래서 쪽 하나의 SQL 문장 수는 작성자 수와 관계없이 일정하다.
 8. **요청 한도**: 목록과 상세는 계정별 요청 한도를 쓰지 않는다(댓글의 두 목록과 같다, 10 §7.1). 외부 비용이 들거나 기록을 쓰는 `GET`에만 한도를 다는 프로젝트 규칙(ADR user_request_limit/00)을 따른다. 쪽 하나의 최악 비용, 남용을 알아챌 신호, 다시 볼 조건은 아래 "읽기 비용과 감지"에 있다.
-9. **인덱스와 문장**: 전체 목록은 V24의 `idx_board_posts_latest`를 쓴다. 분류 목록은 분류마다 부분 인덱스 `idx_board_posts_<분류 소문자>_latest`(`(created_at DESC, id DESC) WHERE deleted_at IS NULL AND category = '<분류>'`)를 쓴다. V33이 `RECRUITMENT`·`FREE`의 두 인덱스를 만들고, 쓰는 문장이 없어지는 V24의 `idx_board_posts_category_latest`를 같은 파일 끝에서 지운다. 문장은 분류 없음 2개와 분류마다 첫 쪽·다음 쪽 2개를 따로 두고, 분류 값을 SQL에 상수로 쓴다. 부분 인덱스의 조건은 문장에 같은 상수가 있어야 맞기 때문이다. 상수는 `BoardCategory`의 exhaustive `switch`가 고른 고정 SQL 문자열에서만 나온다. `(:category IS NULL OR category = :category)` 한 문장과 바인딩한 `category = :category`는 generic plan에서 분류 인덱스를 고르지 못한다("분류 목록의 실행 계획"). V24의 분류 인덱스는 상수 문장이어도 generic plan의 다음 쪽에서 쓰이지 않았다("다음 쪽 판정"). 근거, 잠금, 배포 직전 확인, 롤백, 분류를 더하는 규칙은 "분류마다 부분 인덱스(V33)"에 있다.
+9. **인덱스와 문장**: 전체 목록은 V24의 `idx_board_posts_latest`를 쓴다. 분류 목록은 분류마다 부분 인덱스 `idx_board_posts_<분류 소문자>_latest`(`(created_at DESC, id DESC) WHERE deleted_at IS NULL AND category = '<분류>'`)를 쓴다. V33이 `RECRUITMENT`·`FREE`의 두 인덱스를 만들고, 쓰는 문장이 없어지는 V24의 `idx_board_posts_category_latest`를 같은 파일 끝에서 지운다. 문장은 분류 없음 2개와 분류마다 첫 쪽·다음 쪽 2개를 따로 두고, 분류 값을 SQL에 상수로 쓴다. 부분 인덱스의 조건은 문장에 같은 상수가 있어야 맞기 때문이다. 상수는 `BoardCategory`의 exhaustive `switch`가 고른 고정 SQL 문자열에서만 나온다. `(:category IS NULL OR category = :category)` 한 문장과 바인딩한 `category = :category`는 generic plan에서 분류 인덱스를 고르지 못한다("분류 목록의 실행 계획"). V24의 분류 인덱스는 상수 문장이어도 generic plan의 다음 쪽에서 쓰이지 않았다("다음 쪽 판정"). 근거, 잠금과 누적 10초 강제(`transaction_timeout`), 배포 직전 확인, 롤백, 분류를 더하는 규칙은 "분류마다 부분 인덱스(V33)"에 있다.
 10. **모듈 경계**: `board.application`의 공개 타입에 목록 한 쪽(`BoardPostSlice`)을 더해 여섯이 된다. cursor와 쪽 크기 파싱은 댓글의 package-private 코드(`CommentCursor`, `PageSize`)와 같은 규칙의 사본을 `board.application` 안에 package-private로 둔다(아래 "cursor 코드를 두는 곳").
 11. **오류 코드**: 새 코드는 없다. `VALIDATION_ERROR`(쿼리 값), `INVALID_BOARD_POST_ID`, `BOARD_POST_NOT_FOUND`를 다시 쓴다(ADR board_posts/00 결정 10).
 12. **공개 조건**: 다른 회원에게 작성자 표시 이름과 글이 보이는 것은 이 API부터다. 14 §9의 "공개 전 조건" 넷(처리방침의 수집 항목, 처리방침의 표시 이름, 탈퇴한 작성자의 글 처리, 신고와 관리자 삭제)은 머지 조건이 아니라 실사용자에게 열기 전의 조건이다. 읽는 쪽은 따로 막는다. 외부 가입자가 읽는 시연 서버에는 처리방침에 표시 이름 문장이 들어가기 전에 팀도 게시글을 쓰지 않는다(14 §9 "읽는 쪽 조건"). "연다"는 허용 목록 밖 계정도 글을 쓸 수 있는 서버에서 게시판 API가 도는 것이다(14 §9). 댓글(10 §12)도 같은 방식으로 머지됐다.
@@ -260,8 +260,14 @@ V24와 V33의 비교(20만 행, 다음 쪽 `LIMIT 101`, cursor가 몰린 구간 
 
 #### V33 스케치
 
+파일 이름은 `V33__replace_board_post_category_index.sql`이다. 설명(`replace board post category index`)은 배포 직전 확인이 Flyway 기록을 찾는 열쇠라 바꾸지 않는다.
+
 ```sql
 -- 분류 목록(14 §13.3, ADR board_posts/01 결정 9). 분류마다 부분 인덱스를 두고 V24의 분류 인덱스를 지운다.
+-- transaction_timeout을 건 때부터 커밋까지 10초를 넘으면 DB가 연결을 끊고 파일 전체를 되돌린다(db_timeouts/00 결정 4의 누적 10초).
+-- 역할·DB·연결 설정에서 물려받아 이미 도는 타이머는 SET LOCAL로 줄지 않으므로, 먼저 끄고 다시 건다.
+SET LOCAL transaction_timeout = 0;
+SET LOCAL transaction_timeout = '10s';
 -- 3초 안에 락을 얻지 못하면 실패시킨다(V28과 같다).
 SET LOCAL lock_timeout = '3s';
 
@@ -280,51 +286,113 @@ DROP INDEX idx_board_posts_category_latest;
 - Flyway는 이 파일을 트랜잭션 하나로 돌린다. 잡은 락은 커밋까지 남는다.
 - `CREATE INDEX`(`CONCURRENTLY` 없음)는 표에 `SHARE` 락을 잡는다. 작성·삭제를 막고 목록·상세는 막지 않는다(PostgreSQL 문서 13.3.1).
 - `DROP INDEX`는 표에 `ACCESS EXCLUSIVE` 락을 잡아 읽기도 막는다. 그래서 맨 끝에 두어 이 락을 삭제부터 커밋까지만 잡는다(100만 행에서 삭제 0.33ms, 커밋 13ms).
-- `lock_timeout = '3s'`: 다른 트랜잭션이 표를 붙잡고 있으면 3초 뒤 실패한다. 락 대기열 뒤에 다른 요청이 줄 서지 않게 한다(V28과 같다). 실패하면 파일 전체가 되돌아가고 앱이 뜨지 않는다.
-- 시연 서버 배포는 컨테이너를 다시 만든다(`deploy-backend.sh`의 `--force-recreate`, runbook). 마이그레이션이 도는 동안 이 DB에 앱 요청이 없어, 락을 다툴 상대는 운영자 psql 같은 다른 연결뿐이다.
-- 누적 시간(db_timeouts/00 결정 4): 첫 잠금을 요청한 때부터 커밋까지 10초를 넘으면 런북으로 나눈다. 잠금 대기는 두 번 생길 수 있다. 첫 `CREATE INDEX`가 쓰기 트랜잭션을, 마지막 `DROP INDEX`가 읽기 트랜잭션을 각각 최대 3초 기다린다. 그래서 표를 읽고 인덱스를 만들고 커밋하는 데 남는 시간은 약 4초다. 시연 DB(RDS `db.t4g.micro`, ADR demo_environment/02)와 같은 환경에서 차가운 캐시로 잰 값은 없다. 그래서 잰 값 대신 여유로 정한다. 배포 직전 확인의 상한을 표 1MB로 둔다. 이 DB의 EBS 기본 처리량(약 10.88MB/s, 128KiB I/O 기준)으로 표를 두 번 읽으면 약 0.2초다. 실제 처리량이 그 10분의 1(약 1MB/s)이어도 약 2초라 4초 안에 든다. 캐시가 따뜻한 로컬 측정에서 1만 행(18MB)의 두 인덱스 생성이 약 10ms였으므로, 읽기 밖의 계산 비용은 1MB에서 무시할 만하다.
-- 1MB는 예상 누적 시간에 근거한 배포 기준이다. 누적 10초를 DB가 강제하지는 않는다. `statement_timeout`(10초)은 문장마다, `lock_timeout`(3초)은 잠금 대기마다 걸린다. 그래서 결과는 둘로 갈린다.
-  - 어느 한 문장이나 잠금 대기가 제한에 걸리면 파일 전체가 되돌아간다. 옛 인덱스가 남고 Flyway 기록에 V33이 없다. 앱 기동만 실패하므로 이전 이미지로 되돌리면 그대로 뜬다(아래 "롤백"). 다음 배포는 배포 직전 확인 2번부터 다시 본다.
-  - 어느 제한에도 걸리지 않고 누적만 10초를 넘으면 V33은 커밋된다. 이 DB는 V33 적용 상태이므로 다음 배포는 배포 직전 확인 0번을 따른다. 이전 이미지로 되돌려도 새 인덱스는 남는다(이전 앱은 목록을 읽지 않아 결과가 같다).
-  - 두 경우 모두 데이터(행)는 바뀌지 않는다. 피해는 그동안 작성·삭제(누적 10초를 넘는 동안)와 시연이 멈추는 것이다.
-- 같은 종류의 지적(배포 허용 크기의 근거)이 설계 리뷰 두 번 연속 나와, 처리량 추정을 고쳐 가는 대신 근거를 바꿨다. 잰 값이 없는 처리량에 기대지 않고 10배 여유를 두며, 넘어도 되돌아가는 실패라는 경계를 적었다. 시연 DB에서 차가운 캐시로 재는 일은 하지 않는다(시연 DB에서 실험할 수 없고, 같은 클래스 인스턴스를 띄우는 것은 유료다).
+- `lock_timeout = '3s'`: 다른 트랜잭션이 표를 붙잡고 있으면 3초 뒤 실패한다. 락 대기열 뒤에 다른 요청이 줄 서지 않게 한다(V28과 같다).
+- 락을 다툴 상대: 시연 서버 배포는 컨테이너를 다시 만든다(`deploy-backend.sh`의 `--force-recreate`, runbook). 그래서 마이그레이션이 도는 동안 이 DB에 앱 요청이 없다. 남는 상대는 운영자 psql과 autovacuum이다. 보통의 autovacuum은 충돌하는 락 요청이 오면 중단된다. wraparound 방지 autovacuum은 중단되지 않아, V33이 3초 뒤 실패하고 되돌아간다(PostgreSQL 문서 "Routine Vacuuming").
+- 누적 시간(db_timeouts/00 결정 4)은 DB가 강제한다. `transaction_timeout = '10s'`를 건 문장부터 커밋까지 10초를 넘으면 서버가 연결을 끊는다. 결정 4가 세는 구간(첫 잠금 요청부터 커밋까지)은 이 구간 안에 있다. 근거와 확인은 아래 "누적 10초를 DB로 강제하는 것"에 있다.
+- 그래서 V33의 결과는 둘뿐이다.
+  - 10초 안에 커밋: 새 인덱스 둘이 생기고 옛 인덱스가 없어진다. Flyway 기록에 V33이 있다.
+  - 어느 제한에든 걸림(락 대기 3초, 누적 10초, 이름 충돌, PostgreSQL 16 이하): 파일 전체가 되돌아가 V33을 돌리기 전 상태 그대로다(V24 상태에서 시작했으면 옛 인덱스가 남는다). Flyway 기록에 V33이 없다. 앱 기동만 실패하므로 이전 이미지로 되돌리면 그대로 뜬다(아래 "롤백"). 재시작 정책이 컨테이너를 다시 띄우면 V33도 다시 돌지만, 매번 이 두 결과 중 하나다. 다음 배포는 배포 직전 확인을 처음부터 다시 본다.
+  - 두 경우 모두 데이터(행)는 바뀌지 않는다. 이 표를 쓰는 다른 연결이 막히는 시간은 10초 이하다.
+- 예외는 Flyway의 두 커밋 사이다. Flyway는 기본값(transactional lock)에서 연결 둘을 쓴다. 이 파일은 한 연결에서 커밋하고, 기록 행은 advisory lock을 쥔 다른 연결의 트랜잭션이 그 직후에 커밋한다. 두 커밋 사이에 앱이 멈추면(호스트 재시작, `docker compose stop backend` 등) 인덱스는 V33 모양인데 기록이 없다. 다음 기동은 V33을 다시 돌리다 이름 충돌로 실패한다. 이 상태는 배포 직전 확인 4번이 찾아 되돌린다.
+- 배포 허용 크기(행 500건, 표 1MB)는 배포가 실패하지 않게 하는 사전 확인이다. 안전은 위 누적 10초가 맡는다. 기준을 넘는 DB에서 V33이 10초 안에 끝나지 않으면 전체가 되돌아가 배포가 실패할 뿐이다.
+  - 1MB는 잰 값 대신 여유로 정했다. 시연 DB(RDS `db.t4g.micro`, ADR demo_environment/02)와 같은 환경에서 차가운 캐시로 잰 값이 없다. 처리량이 1MB/s로 낮아도 표를 두 번 읽는 데 약 2초다. 락 대기 두 번(첫 `CREATE INDEX`가 쓰기 트랜잭션을, 마지막 `DROP INDEX`가 읽기 트랜잭션을 각각 최대 3초)을 더해도 약 8초라 10초 안이다.
+  - 캐시가 따뜻한 로컬 측정에서 1만 행(18MB)의 두 인덱스 생성이 약 10ms였다. 그래서 읽기 밖의 계산 비용은 1MB에서 무시할 만하다.
+- 같은 종류의 지적(배포 허용 크기의 근거, 누적 10초를 넘을 때의 상태)이 설계 리뷰 세 번 이어졌다. 처리량 추정을 고쳐 가는 대신 누적 10초를 DB가 강제하게 바꿨다(메커니즘). 크기 기준은 안전 경계에서 배포 실패를 피하는 사전 확인으로 바뀌었다. 시연 DB에서 차가운 캐시로 재는 일은 하지 않는다(시연 DB에서 실험할 수 없고, 같은 클래스 인스턴스를 띄우는 것은 유료다).
 - `CONCURRENTLY`를 쓰지 않는다. db_timeouts/00 결정 4가 앱 기동 마이그레이션에 넣지 않기로 정했고, 테스트가 막는다.
 - `IF [NOT] EXISTS`를 쓰지 않는다. 같은 이름의 인덱스가 이미 있거나 지울 인덱스가 없으면 DB가 예상과 다른 상태다. 조용히 넘어가지 않고 실패시켜 배포를 멈춘다.
 
+#### 누적 10초를 DB로 강제하는 것
+
+V33은 첫머리에서 `transaction_timeout`을 0으로 끈 뒤 10초로 건다. 넘으면 PostgreSQL이 연결을 끊고 트랜잭션 전체가 되돌아간다.
+
+확인(일회용 컨테이너 PostgreSQL 18.6, Flyway CLI 12.4.0. 앱의 Flyway와 같은 버전이다):
+
+| 확인한 것 | 결과 |
+|---|---|
+| 타이머가 시작하는 때 | `SET LOCAL` 문장부터 잰다. `BEGIN` 뒤 1초를 쉬고 2초로 건 트랜잭션은 그 뒤 1.5초를 더 쉬어도 끊기지 않았다 |
+| 넘었을 때 | `FATAL: terminating connection due to transaction timeout`. 연결이 끊기고, 그 트랜잭션에서 만든 인덱스는 남지 않았다 |
+| Flyway로 돌렸을 때 | `= 0` 뒤 `'2s'`로 걸고 인덱스를 만든 뒤 3초를 쉬는 파일은 "Migration ... failed! Changes successfully rolled back."으로 끝났다. Flyway 기록에 그 버전이 없고 인덱스도 없다. 1초만 쉬는 같은 모양의 파일은 적용됐다 |
+| 물려받은 타이머 | 역할에 `transaction_timeout = '1h'`를 건 계정으로 Flyway를 돌렸다. `SET LOCAL ... = '2s'`만 둔 파일은 3초를 쉬고도 적용됐다(이미 도는 1시간 타이머가 줄지 않았다). `= 0` 뒤 `= '2s'`를 둔 파일은 2초에 끊기고 되돌아갔다 |
+| Flyway의 연결 | 마이그레이션 중 연결이 둘이다. 하나는 advisory lock을 쥔 채 `idle in transaction`이고, 다른 하나가 파일을 돈다. `PostgreSQLDatabase.useSingleConnection()`은 transactional lock(기본값)이면 `false`다 |
+
+- 물려받은 타이머: PostgreSQL은 트랜잭션 안에서 이미 도는 타이머를 줄이지 않는다(music_upload/04 §5와 같은 동작). 곡 업로드(`MusicTransactions`)는 물려받은 값을 읽어 상한보다 길면 실패시킨다. V33은 SQL 파일이라 두 문장으로 끈 뒤 건다. 물려받은 값이 10초보다 짧으면 이 트랜잭션에서는 10초로 늘어난다. 시연 DB에는 역할·DB 설정이 없다(runbook demo_aws_setup.md D5, 2026-12-09 기록).
+- `statement_timeout`(10초)과의 관계: `transaction_timeout`이 `statement_timeout`보다 짧거나 같으면 PostgreSQL은 `statement_timeout`을 쓰지 않는다(PostgreSQL 17 문서). 문장 하나도 같은 10초 안이라 잃는 상한이 없다. 넘었을 때 문장 취소(ERROR) 대신 연결 끊김(FATAL)이 된다. 앱 기동 중이라 결과(기동 실패, 전체 되돌림)는 같다.
+- 버전: `transaction_timeout`은 PostgreSQL 17부터 있다. 16 이하에서는 첫 문장이 모르는 설정 이름으로 실패해 파일 전체가 되돌아간다(V24 상태 그대로, 기동 실패). 테스트(Testcontainers)와 로컬 compose는 18이다. 시연 RDS는 18.7로 기록돼 있다(runbook demo_aws_setup.md D5, 2026-12-09). 이 세션은 시연 DB에 접속하지 못해 직접 확인하지 못했다. 배포 직전 확인 0번이 본다.
+- 다른 ADR과의 관계: db_timeouts/00(Excluded 표)과 event_comments/00은 `transaction_timeout`을 전역·요청 설정으로 쓰지 않는다. 넘으면 세션을 끊어 풀의 연결을 버리기 때문이다. V33은 앱 기동 중 마이그레이션 트랜잭션 하나에만 건다. 넘으면 기동이 어차피 실패하므로 연결을 버리는 비용이 없다. 곡 업로드가 트랜잭션 하나에 거는 것(music_upload/04 §5)과 같은 범위다. db_timeouts/00 결정 4의 리뷰 규칙(예상 누적 시간이 10초를 넘으면 런북으로 나눈다)은 그대로 따르고, DB 강제는 그 위에 더한 것이다.
+
+| 관점 | 가. `transaction_timeout` 10초(채택) | 나. 넣지 않음(문장 10초·락 3초 + 배포 직전 확인) |
+|---|---|---|
+| 정확성 | 결과가 "10초 안에 커밋"과 "전체 되돌림" 둘뿐이다 | 문장·락 상한은 각각만 묶어, 누적 10초를 넘고도 커밋될 수 있다 |
+| 보안 | 차이 없음 | 차이 없음 |
+| 성능(락 보유) | 다른 연결의 작성·삭제가 막히는 시간이 10초 이하다 | 문장 셋이 각각 10초까지 돌 수 있어 약 30초까지 막힐 수 있다 |
+| 성능(연결) | 넘으면 연결 하나를 버린다. 기동 중이라 요청에 영향이 없다 | 연결을 버리지 않는다 |
+| 메모리 | 차이 없음 | 차이 없음 |
+| 확장성 | 표가 커져 10초를 넘으면 배포가 실패하고 되돌아간다. 런북 단계로 나눌 신호다 | 표가 커지면 막히는 시간이 약 30초까지 는다 |
+| 운영 부담 | PostgreSQL 17 이상이어야 한다(배포 직전 확인 0번). 마이그레이션 규칙 테스트가 하나 는다 | 배포 직전 확인의 크기 기준이 안전까지 떠맡는다 |
+| 사용자 경험 | 지금 배포 방식(컨테이너를 다시 만든다)에서는 마이그레이션 중 앱 요청이 없어 차이가 기동 시간뿐이다. 누적 10초를 넘는 DB에서는 배포가 실패해, 이전 이미지로 되돌릴 때까지 서비스가 멈춘다. 배포 직전 확인이 그런 DB를 미리 거른다 | 누적 10~30초인 DB에서도 배포가 성공한다(기동이 최대 약 30초 늦다). 대신 db_timeouts/00 결정 4를 어긴 채 지나간다. 앱을 띄운 채 마이그레이션하는 배포 방식이면 그동안 작성·삭제가 막힌다 |
+| 구현량 | 파일 두 줄과 규칙 테스트 | 없음 |
+
+- 권장 이유: 정확성(결과가 둘뿐이고 결정 4를 DB가 강제한다), 성능(락 보유 10초 이하), 운영 부담(크기 기준이 안전을 떠맡지 않는다)에서 가가 낫다. 나의 장점은 누적 10~30초인 DB에서도 배포가 성공하는 것이다. 그 구간은 결정 4가 런북으로 나누라고 한 구간이라 가는 그 구간을 실패로 드러낸다. 가의 비용은 PostgreSQL 17 이상이라는 조건(시연·테스트·로컬 DB가 모두 18)과, 그 구간의 DB에서 배포가 실패하는 것(배포 직전 확인이 미리 거른다)이다.
+- 사용자가 구현 전에 Codex 설계 리뷰를 한 번 더 받고 `transaction_timeout`을 지금 정하라고 했다(2026-12-11 "확실하게", 지휘 세션 경유). 설계 세션이 위 비교로 가를 정했고, 이 결정을 포함한 설계 전체를 다시 리뷰받는다.
+- Flyway 설정 `postgresql.transactional.lock=false`(연결 하나로 기록까지 한 트랜잭션에 묶는다)는 쓰지 않는다. 모든 마이그레이션의 잠금 방식을 바꾸는 설정이라 이 PR 범위를 넘는다. 두 커밋 사이의 상태는 배포 직전 확인 4번으로 다룬다.
+
 #### 배포 직전 확인
 
-V33을 담은 앱을 배포하기 직전에 대상 DB에서 다음을 돌린다(ADR event_management/07 결정 9, runbook §2.3 D6과 같은 방식).
+V33을 담은 앱을 배포하기 직전에 대상 DB에서 다음을 차례로 돌린다(ADR event_management/07 결정 9, runbook §2.3 D6과 같은 방식). 결과는 배포 기록에 남긴다. 표나 기록이 없으면 그 표를 읽는 조회는 생략한다(없는 표를 읽으면 오류로 멈춘다).
 
 ```sql
-SELECT to_regclass('public.board_posts');
-SELECT count(*) FROM board_posts;
-SELECT pg_size_pretty(pg_table_size('board_posts'));
-SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'board_posts';
+-- (가) 서버, 표와 기록이 있는지
+SHOW server_version_num;
+SELECT to_regclass('public.board_posts') AS board_posts,
+       to_regclass('public.flyway_schema_history') AS flyway_history;
+-- (나) 기록. flyway_history가 있을 때만. V33은 머지 때 번호가 바뀌어도 설명으로 찾는다
+SELECT version, description, success
+  FROM flyway_schema_history
+ WHERE version = '24' OR description = 'replace board post category index'
+ ORDER BY installed_rank;
+-- (다) 표. board_posts가 있을 때만
+SELECT count(*) AS row_count, pg_table_size('board_posts') AS table_bytes FROM board_posts;
+SELECT indexname, indexdef FROM pg_indexes
+ WHERE schemaname = 'public' AND tablename = 'board_posts'
+ ORDER BY indexname;
 ```
 
-0. V33이 이미 적용됐다(`flyway_schema_history`에 V33의 `success = true` 행이 있다): 새 인덱스 둘의 `indexdef`가 "분류를 더할 때"의 정의와 같고 `idx_board_posts_category_latest`가 없으면 배포한다. 크기는 보지 않는다(V33이 다시 돌지 않는다). V33 커밋 뒤 앱 기동만 실패해 같은 이미지로 다시 배포할 때와, 앱을 이전 이미지로 되돌렸다가 V33 이미지로 돌아올 때가 이 경우다. 기록과 인덱스가 어긋나면 배포하지 않는다.
-1. `board_posts`가 없다(`to_regclass`가 `NULL`): `flyway_schema_history`가 없거나 V24 행이 없으면 새 DB다. V24와 V33이 빈 표에 차례로 돈다. 배포한다. V24가 적용된 기록이 있는데 표가 없으면 배포하지 않는다.
-2. V33 기록이 없고, 행 500건 이하, 표 1MB 이하(`pg_table_size`, TOAST 포함), `idx_board_posts_category_latest`가 있고 `idx_board_posts_recruitment_latest`·`idx_board_posts_free_latest`가 없다: 배포한다.
-3. 그 밖: 배포하지 않는다. 마이그레이션을 다시 설계한다(이 PR 밖). 큰 표면 db_timeouts/00 결정 4대로 인덱스를 운영자 psql 단계(`CREATE INDEX CONCURRENTLY`)로 나눈다. 배포 전이라 Flyway 기록에 V33이 없어 파일을 바꿀 수 있다.
+번호 순서대로 보고, 처음 맞는 경우를 따른다.
+
+0. `server_version_num`이 170000보다 작다: 배포하지 않는다. V33의 첫 문장이 실패해 앱이 뜨지 않는다. 결과는 5번처럼 넘긴다.
+1. V33 기록(`success = true`)이 있다: V33이 다시 돌지 않으므로 크기는 보지 않는다.
+   - 새 인덱스 둘의 `indexdef`가 "분류를 더할 때"의 정의와 같고 `idx_board_posts_category_latest`가 없으면 배포한다. V33 커밋 뒤 앱 기동만 실패해 같은 이미지로 다시 배포할 때와, 이전 이미지로 되돌렸다가 돌아올 때가 이 경우다.
+   - 인덱스가 V24 모양이면(인덱스를 되돌리는 마이그레이션이 적용된 DB, 아래 "롤백") 이 이미지로 배포하지 않는다. 이 이미지는 V33을 다시 돌리지 않아 부분 인덱스가 생기지 않는다. 부분 인덱스를 다시 만드는 새 번호 마이그레이션을 담은 이미지로 배포한다.
+   - 그 밖의 모양이면 배포하지 않는다(5번).
+2. `board_posts`가 없다: Flyway 기록 표가 없거나 V24 기록이 없으면 V24 전의 DB(새 DB 포함)다. V24와 V33이 빈 표에 차례로 돈다. 배포한다. V24 기록이 있는데 표가 없으면 배포하지 않는다(5번).
+3. V33 기록이 없고, 행 500건 이하, 표 1MB(1,048,576바이트. `pg_table_size`라 TOAST 포함) 이하, `idx_board_posts_category_latest`가 있고 `idx_board_posts_recruitment_latest`·`idx_board_posts_free_latest`가 없다: 배포한다.
+4. V33 기록이 없는데 인덱스가 V33 모양이다(새 인덱스 둘이 정의대로 있고 옛 인덱스가 없다): V33이 커밋된 뒤 기록이 커밋되기 전에 앱이 멈춘 상태다("잠금과 순서"의 예외). 아래 "롤백"의 되돌림 SQL을 psql에서 `BEGIN`·`COMMIT`으로 감싸 돌려 V24 모양으로 되돌린 뒤, 3번부터 다시 본다. 되돌리지 않고 배포하면 V33이 이름 충돌로 실패하고 컨테이너가 재시작을 되풀이한다.
+5. 그 밖: 배포하지 않는다. 결과를 NSU-59 설계 세션(없으면 지휘 세션)에 넘긴다. V33 기록이 없으면 마이그레이션을 다시 설계한다(큰 표면 db_timeouts/00 결정 4대로 인덱스를 운영자 psql 단계 `CREATE INDEX CONCURRENTLY`로 나눈다). V33 기록이 있으면 적용된 파일은 체크섬 때문에 바꿀 수 없으므로 새 번호 마이그레이션으로 고친다.
 
 - 기준을 넘는 DB를 지금 파일로 대비하지 않는다. 그런 DB가 없다고 본다. 시연 서버는 게시판 쓰기를 허용 목록 계정만 하고(NSU-158), 개발자 로컬 DB는 작다. 쓰이지 않을 대비 경로는 검증할 수 없다.
-- 근거는 위 "잠금과 순서"의 누적 시간이다. 측정에서 1만 행이 약 18MB(행당 약 1.8KB)였으므로 500건은 약 0.9MB다. 행 수 기준은 크기 기준과 함께 본다. 시연 서버의 글은 허용 목록 계정만 쓰므로(NSU-158) 이 기준 안에 있을 것으로 본다. 확인은 배포 직전 확인이 한다.
-- 확인 순서와 SQL에 `SELECT version, success FROM flyway_schema_history WHERE version IN ('24', '33');`을 더한다.
-- 이 확인을 runbook에 넣는 일은 runbook을 맡은 강석윤 님에게 PR 스레드로 요청한다(함께 할 일). 이 PR은 runbook을 고치지 않는다.
+- 행 수 기준: 측정에서 1만 행이 약 18MB(행당 약 1.8KB)였으므로 500건은 약 0.9MB다. 행 수 기준은 크기 기준과 함께 본다.
+- 확인을 건너뛰어도 데이터는 바뀌지 않는다. V33은 10초 안에 커밋되거나 전체가 되돌아간다("잠금과 순서"). 건너뛴 대가는 셋이다. 0·3번을 놓치면 배포가 실패한다. 4번을 놓치면 컨테이너가 재시작을 되풀이한다. 1번의 둘째 경우를 놓치면 부분 인덱스 없이 목록이 떠, 다음 쪽 문제(몰린 구간을 읽고 버림)가 신호 없이 돌아온다.
+- 이 확인을 runbook에 넣는 일은 runbook을 맡은 강석윤 님에게 PR 스레드로 요청한다. 이 PR은 runbook을 고치지 않는다. 반영 전에 배포 담당이 이 확인을 모른 채 배포하지 않도록, PR 설명의 "머지 전 필수"에 "runbook에 반영됐거나, 배포 담당이 V33 배포 때 이 절을 따르기로 PR에 답했다"를 넣는다.
 
 #### 롤백
 
-- 1차는 앱만 이전 이미지로 되돌린다. Flyway 기본값(`ignoreMigrationPatterns=*:future`)이라 이전 앱은 V33이 적용된 DB로도 뜬다. 이전 앱(이 PR 전)은 목록을 읽지 않는다. 작성·삭제는 새 인덱스를 갱신할 뿐 결과가 같다.
-- 인덱스까지 되돌릴 때는 forward 마이그레이션을 쓴다. 앱도 이 PR 전으로 되돌린 경우에만 쓴다. 이 PR의 목록이 남은 채 되돌리면 다음 쪽 문제가 돌아온다. SQL은 PR 설명에 적는다.
+- 1차는 앱만 이전 이미지로 되돌린다. Flyway 기본값(`ignoreMigrationPatterns=*:future`)이라 이전 앱은 V33이 적용된 DB로도 뜬다. 이전 앱(이 PR 전)은 목록을 읽지 않는다. 작성·삭제는 새 인덱스를 갱신할 뿐 결과가 같다. 다시 이 이미지로 돌아올 때는 배포 직전 확인 1번이다.
+- 인덱스까지 되돌리는 것은 목록 API도 함께 뺄 때만 한다. 목록이 남은 채 되돌리면 다음 쪽 문제가 돌아온다. 이 PR 밖의 새 PR로 하고, 다음을 지킨다.
+  - V33 파일은 지우지 않는다. 지우면 적용된 V33이 로컬에 없다. 더 큰 번호가 있으면 V33은 future가 아니라 missing이 되어, Flyway 검증이 `Detected applied migration not resolved locally`로 기동을 막는다. CI는 빈 DB에서 돌아 이 실패를 잡지 못한다.
+  - 되돌림은 새 번호의 Flyway 파일로 한다. psql로 직접 돌리지 않는다. 기록(V33 적용)과 인덱스(V24 모양)가 어긋나고, `BEGIN` 없이 돌리면 `SET LOCAL`이 경고만 내고 듣지 않는다.
+  - 그 뒤 목록을 다시 올릴 때는 부분 인덱스를 만드는 새 번호 마이그레이션을 쓴다. V33은 다시 돌지 않는다(배포 직전 확인 1번의 두 번째 항목).
+- 되돌림 SQL(새 번호 파일의 본문. PR 설명에도 적는다. 배포 직전 확인 4번에서는 psql에서 `BEGIN`·`COMMIT`으로 감싸 돌린다):
 
   ```sql
+  SET LOCAL transaction_timeout = 0;
+  SET LOCAL transaction_timeout = '10s';
   SET LOCAL lock_timeout = '3s';
   CREATE INDEX idx_board_posts_category_latest ON board_posts (category, created_at DESC, id DESC) WHERE deleted_at IS NULL;
   DROP INDEX idx_board_posts_recruitment_latest;
   DROP INDEX idx_board_posts_free_latest;
   ```
 
-- 인덱스만 바뀌므로 잃는 데이터가 없다. V33이 배포 중에 실패하면(락 3초, 이름 충돌) 파일 전체가 되돌아가 V24 상태 그대로다.
+- 인덱스만 바뀌므로 잃는 데이터가 없다. V33이 배포 중에 실패하면(락 3초, 누적 10초, 이름 충돌, PostgreSQL 16 이하) 파일 전체가 되돌아가 V24 상태 그대로다. 예외는 배포 직전 확인 4번의 상태(인덱스는 V33 모양, 기록 없음)다. 그때는 기록에 V33이 없으므로 psql로 V24 모양에 맞춰야 기록과 인덱스가 맞는다.
 
 #### 분류를 더할 때
 
@@ -343,35 +411,40 @@ SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'board_posts';
 
 #### 구현과 테스트 기준
 
-- V33 파일: 위 스케치대로 쓴다. 파일 이름의 설명은 구현 세션이 정한다(예: `V33__replace_board_post_category_index.sql`). V24는 고치지 않는다.
+- V33 파일: 위 스케치대로 `V33__replace_board_post_category_index.sql`로 쓴다. V24는 고치지 않는다.
 - 인덱스 정의 검사: 위 "분류를 더할 때".
+- 마이그레이션 상한 규칙(`DatabaseTimeoutRules`, `DatabaseTimeoutOrderTest`): 마이그레이션의 `transaction_timeout`은 두 문장 짝으로만 쓴다. `SET LOCAL transaction_timeout = 0` 바로 다음 문장은 `SET LOCAL transaction_timeout = '<값>'`(1ms 이상 10초 이하, 기존 규칙처럼 `'<n>s'`·`'<n>ms'`)이고, 값 문장 바로 앞은 `= 0`이다. 앞의 0이 없으면 물려받은 타이머가 줄지 않아 상한이 듣지 않는다(위 표 "물려받은 타이머"). 세션 수준 `SET transaction_timeout`(`ALTER ... SET` 포함)은 기존 세션 수준 규칙처럼 막는다. V33 파일(설명 `replace_board_post_category_index`로 찾는다)의 첫 두 문장이 이 짝이고 값이 10초인지도 같은 테스트 클래스가 본다. 어긴 예(앞의 0 없음, 0 뒤 값 없음, `'11s'`, 세션 수준)를 파라미터 테스트로 먼저 실패시킨 뒤 규칙을 넣는다.
 - 실행 계획 테스트(새 통합 테스트): 분류 문장이 generic plan에서 그 분류의 부분 인덱스를 쓰는지 CI에서 매번 본다.
-  - 데이터: 테스트가 직접 넣는 3만 행 이하(지운 글을 포함한 표 전체). 몰린 구간을 건너는 두 방향, 즉 (1) 모집 다음 쪽의 cursor 바로 아래에 자유 글 구간, (2) 자유 다음 쪽의 cursor 바로 아래에 모집 글 구간이다. 넣은 뒤 `ANALYZE board_posts`를 돌린다.
-  - 3만 행 이하로 두는 이유: `ANALYZE`의 표본은 기본 3만 행(`default_statistics_target` 100)이다. 행이 그 이하면 모든 행을 읽어, 통계와 계획이 실행마다 같다.
+  - 데이터: 테스트가 직접 넣는 3만 행 이하(지운 글을 포함한 표 전체). 몰린 구간을 건너는 두 방향, 즉 (1) 모집 다음 쪽의 cursor 바로 아래에 자유 글 구간, (2) 자유 다음 쪽의 cursor 바로 아래에 모집 글 구간이다. 넣기 전에 트랜잭션 밖에서 `VACUUM board_posts`를 돌려 앞 테스트(`BoardPostIntegrationTestBase`의 `@AfterEach` `DELETE`)가 남긴 dead tuple을 치운다. 측정은 새 표에서 했기 때문이다. 넣은 뒤 `ANALYZE board_posts`를 돌린다.
+  - 3만 행 이하로 두는 이유: `ANALYZE`의 표본은 기본 3만 행(`default_statistics_target` 100)이다. 살아 있는 행이 그 이하면 모든 행이 표본에 들어가, 분포 통계가 실행마다 같다.
   - 문장: 목록 `GET`이 실제로 보낸 SQL을 `StatementLog`로 받아 쓴다. 사본을 두지 않는다. 그래서 `switch`가 분류마다 고른 문장까지 함께 확인한다. `?`는 형을 붙인 `$n`(`timestamptz`, `uuid`, `int`)으로 바꿔 `EXPLAIN (GENERIC_PLAN)`에 넣는다.
   - 기준: `EXPLAIN (GENERIC_PLAN, FORMAT JSON)`으로 본다. `BoardCategory.values()`의 분류마다 첫 쪽·다음 쪽 계획의 맨 위가 `Limit`이고, 그 바로 아래가 `idx_board_posts_<소문자>_latest`의 `Index Scan`(정방향)이며 `Filter`가 없다. 계획 어디에도 `Sort`와 `Bitmap` 노드가 없다. 다음 쪽은 cursor 비교 `ROW(created_at, id) < ROW($1, $2)`가 그 스캔의 `Index Cond`에 있다. 분류 없음 두 문장은 같은 모양으로 `idx_board_posts_latest`를 쓴다. 인덱스 이름과 `Filter`만 보면 분류 전체를 읽고 정렬하는 `Bitmap Heap Scan → Sort → Limit`도 통과하기 때문이다.
   - 실패 확인: V33 없이 먼저 돌려 실패 로그를 남긴다. V24에서는 (1)의 모집 다음 쪽과 (2)의 자유 다음 쪽이 `idx_board_posts_latest` + `Filter`라 실패한다(위 3만 행 측정).
   - 한계: 인덱스 선택만 본다. 시간과 버퍼는 CI에서 보지 않는다.
-- 따로 재측정하지 않는다. 위 측정은 V24 파일 그대로에 V33 스케치를 더한 것이다. 실제 V33 파일이 같은 인덱스라는 것은 인덱스 정의 검사가 `indexdef`를 글자까지 맞춰 보장하고, 인덱스 선택은 실행 계획 테스트가 매번 본다. PR 검증 상세에는 이 절의 측정과 두 테스트의 실패·통과 로그를 적는다.
+- 따로 재측정하지 않는다. 위 측정은 V24 파일 그대로에 V33 스케치를 더한 것이다. 실제 V33 파일이 같은 인덱스라는 것은 인덱스 정의 검사가 `indexdef`를 글자까지 맞춰 보장하고, 인덱스 선택은 실행 계획 테스트가 매번 본다. PR 검증 상세에는 이 절의 측정과 두 테스트의 실패·통과 로그를 적는다. 측정 출력도 이 기준의 모양이다. 분류 문장마다 `Limit` 바로 아래에서 그 분류의 부분 인덱스를 정방향으로 읽고, `Sort`·`Bitmap`·`Filter`가 없으며, 다음 쪽은 cursor 비교가 `Index Cond`에 있다.
 - 마이그레이션 검사: 구현 세션도 `supabase-postgres-best-practices`로 실제 파일을 검사하고, Postgres MCP를 다시 시도한다. 연결되지 않으면 N/A와 이유를 PR에 적는다.
 
 #### 번호
 
 - V33을 쓴다. main의 가장 큰 번호는 V29이고, 열린 PR #420(V30)·#421(V31)·#423(V32)이 이 PR보다 먼저 머지되는 순서다(지휘 세션).
-- Flyway `outOfOrder`가 꺼져 있다. 더 큰 번호가 적용된 DB에 작은 번호가 뒤늦게 오면 기동이 실패한다. 그래서 머지 직전에 main의 가장 큰 번호를 다시 보고, V32가 아니면 그 번호 + 1로 바꾼다. 번호가 겹치면 CI에서 Flyway가 실패한다.
+- Flyway `outOfOrder`가 꺼져 있다. 더 큰 번호가 적용된 DB에 작은 번호가 뒤늦게 오면 기동이 실패한다. 그래서 머지 직전에 main의 가장 큰 번호를 다시 보고, V32가 아니면 그 번호 + 1로 바꾼다. 이때 ADR·계약·PR 설명의 번호도 함께 바꾼다. 배포 직전 확인의 SQL은 V33 기록을 설명으로 찾으므로 바꾸지 않는다. 번호가 겹치면 CI에서 Flyway가 실패한다.
 
 #### 검사한 것과 못 한 것
 
 - `supabase-postgres-best-practices` 스킬로 검사했다. 부분 인덱스의 조건이 쿼리의 조건과 같다(query-partial-indexes). 가장 센 락을 맨 끝에 두어 짧게 잡는다(lock-short-transactions). V24 분류 인덱스는 같음 조건을 앞 열에 둔 모양이었지만(query-composite-indexes) generic plan의 다음 쪽에서 쓰이지 않아 부분 인덱스로 바꿨다.
-- PostgreSQL 문서(Context7)로 락 수준을 확인했다. `CREATE INDEX`는 `SHARE`, `DROP INDEX`는 `ACCESS EXCLUSIVE`다. `EXPLAIN (GENERIC_PLAN)`은 `$n` 자리표시자를 받는다.
+- PostgreSQL 문서(Context7)로 락 수준을 확인했다. `CREATE INDEX`는 `SHARE`, `DROP INDEX`는 `ACCESS EXCLUSIVE`다. `EXPLAIN (GENERIC_PLAN)`은 `$n` 자리표시자를 받는다. `transaction_timeout`이 `statement_timeout` 이하이면 `statement_timeout`을 쓰지 않는다는 것, 보통의 autovacuum은 충돌하는 락 요청에 중단되고 wraparound 방지 autovacuum은 중단되지 않는다는 것도 확인했다.
+- `transaction_timeout`과 Flyway의 동작은 일회용 컨테이너(PostgreSQL 18.6)와 Flyway CLI 12.4.0으로 확인했다("누적 10초를 DB로 강제하는 것"의 표). Flyway가 연결 둘을 쓰는 것은 바이트코드(`useSingleConnection`)와 마이그레이션 중 `pg_stat_activity`로 확인했다. PostgreSQL 16 이하의 실패는 돌려 보지 않았다. 모르는 설정 이름의 `SET`이 오류라는 PostgreSQL 동작에 기댄다.
 - Postgres MCP(`postgres_readonly`)는 연결되지 않았다(CONNECT_TIMEOUT). 로컬 개발 DB의 행 수와 인덱스를 보지 못했다. 대신 V24 파일을 그대로 적용한 일회용 컨테이너에서 확인했고, 배포 대상 DB는 배포 직전 확인이 본다.
+- 시연 RDS의 버전·설정은 runbook 기록(18.7, 역할·DB 설정 없음)으로만 안다. 배포 직전 확인 0번이 본다.
 
 ### 설계 리뷰 기록
 
 - 1회차(2026-12-10): Codex 리뷰가 두 번 실패해(companion exit 1) Claude 적대적 리뷰(Opus)로 대신했다. 지적 6건(Medium 2, Low 4)을 모두 반영했다. 14 §2 "상태가 바뀐 뒤의 기한", 14 §9 "공개 전 조건", 위 두 절, 함께 할 일의 NSU-167·NSU-133·165·관리 후속·읽기 보호 행, 실행 계획 확인 조건, 근거 문장 두 개(목록 방식의 성능, cursor 사본의 정확성)다.
 - 정지된 계정에 삭제용 제한 로그인을 열지는 사용자 결정으로 지휘 세션에 올렸고, 열지 않기로 정해졌다(2026-12-11 사용자 결정, 14 §2). 제한 로그인은 NSU-243에서 다시 본다.
 - 1회차 재시도(2026-12-11, Codex): 지적 5건(High 2, Medium 3)을 모두 반영했다. 공개 전 조건에 신고·관리자 삭제(ADR 00)를 넣었고, 외부 가입자가 읽는 시연 서버의 "읽는 쪽 조건"을 두었다. 토큰 기한을 설정값(`exp`, 기본 30분)으로 고쳤다. 101행을 돌려주는 행의 상한으로 바로잡고, 몰린 데이터·TOAST 본문·`SERIALIZE` 확인을 구현 세션에 맡겼다. 작성 `201` 뒤에는 첫 쪽을 다시 부르게 했다(14 §13.1).
-- 2회차(2026-12-11, HIGH 재설계): 결정 9와 "분류마다 부분 인덱스(V33)"를 grill cycle `20261211T130028Z-2933f4a4`로 다시 설계했다. 리뷰 결과는 받은 뒤 적는다.
+- 2회차(2026-12-11, HIGH 재설계): 결정 9와 "분류마다 부분 인덱스(V33)"를 grill cycle `20261211T130028Z-2933f4a4`로 다시 설계했다. Codex 리뷰 지적 4건(배포 허용 크기 256MB를 16MB로, 이미 적용된 DB의 확인, 실행 계획 기준을 JSON 노드로, 보장 범위를 좁힘), 확인 리뷰 1회차 1건(허용 크기를 1MB·500건으로), 2회차 1건(누적 10초를 넘을 때의 결과를 둘로 적음)을 모두 반영했다.
+- Claude 적대적 리뷰(Opus, effort max, 2026-12-11, 지휘 세션 요청): 지적 4건(Medium 1, Low 3)을 모두 반영했다. 롤백을 새 번호 파일로 하고 V33 파일을 남긴다(Medium). runbook 반영 전 배포를 "머지 전 필수"로 막는다. Flyway 두 커밋 사이의 상태를 배포 직전 확인 4번으로 다룬다. 기록을 설명으로 찾고, 표·기록이 있는지 먼저 본다. 근거 없는 주장 셋(EBS 처리량 10.88MB/s, 락 상대에서 빠진 autovacuum, 앞 테스트가 남긴 dead tuple)도 고쳤다.
+- 같은 종류의 지적(배포 허용 크기의 근거, 누적 10초를 넘을 때의 상태)이 세 번 이어져, 누적 10초를 `transaction_timeout`으로 DB가 강제하게 바꿨다("잠금과 순서", "누적 10초를 DB로 강제하는 것"). 결정이 바뀌어 설계 전체를 Codex 리뷰로 다시 받는다(같은 cycle의 full 리뷰).
 
 ## 사용 예시와 타입 스케치
 
@@ -417,7 +490,7 @@ LIMIT :limit;          -- size + 1개를 읽어 다음 쪽이 있는지 안다
 - `board.application`의 공개 타입이 여섯이 된다. `PublicSurfaceTest`와 14 §10 "공개 타입"을 함께 고친다.
 - 공유 파일 `OpenApiDocsIntegrationTest`와 `lombok-style-files.txt`를 고친다. 열린 PR #389도 두 파일을 고친다. 검사 목록은 끝에 줄만 더한다. `SecurityConfig`, `ErrorCode`, `00_conventions.md`는 고치지 않는다.
 - V33이 분류마다 부분 인덱스를 만들고 V24의 `idx_board_posts_category_latest`를 지운다. 작성·삭제가 갱신하는 목록 인덱스는 그대로 2개(전체 최신순 + 그 글의 분류 인덱스)다.
-- V33을 담은 앱을 시연 서버에 배포하기 전에 대상 DB에서 "배포 직전 확인"을 한다.
+- V33을 담은 앱을 시연 서버에 배포하기 전에 대상 DB에서 "배포 직전 확인"을 한다. runbook에 반영되거나 배포 담당이 이 절을 따르기로 PR에 답하기 전에는 머지하지 않는다(PR 설명 "머지 전 필수").
 - `BoardPostSchemaIntegrationTest`에 인덱스 정의 검사를, 새 통합 테스트로 목록의 실행 계획 검사를 더한다(14 §10).
 
 받아들인 위험:
@@ -431,15 +504,15 @@ LIMIT :limit;          -- size + 1개를 읽어 다음 쪽이 있는지 안다
 - 계정별 읽기 건수와 응답 크기는 기록하지 않는다(위 "읽기 비용과 감지").
 - cursor 코드 사본이 두 개다. 세 번째 목록이 생기면 공용으로 올린다.
 - 분류가 늘 때마다 목록 부분 인덱스가 하나씩 는다. 분류 목록은 `CHECK`로 묶여 지금 둘이다. 빠뜨리면 인덱스 정의 검사가 실패한다("분류마다 부분 인덱스(V33)").
-- V33은 배포 직전 확인의 기준(행 500건, 표 1MB, 또는 이미 적용됨) 안에서만 배포한다. 넘는 DB는 마이그레이션을 다시 설계한다.
+- V33은 PostgreSQL 17 이상에서만 적용된다(`transaction_timeout`). 배포 직전 확인의 기준(행 500건, 표 1MB)은 배포 실패를 피하는 사전 확인이다. 기준을 넘는 DB에서 V33이 10초 안에 끝나지 않으면 전체가 되돌아가 배포가 실패한다. 그런 DB는 마이그레이션을 다시 설계한다.
 
 함께 할 일(지휘 세션이 Linear·Slack에 올린다):
 
 | 대상 | 할 일 |
 |---|---|
 | 구현 세션 | 실제 쿼리(분류 없음 2개, 분류마다 첫 쪽·다음 쪽)의 계획을 Testcontainers에서 보고 PR 검증 상세에 적는다(ADR board_posts/00 V24 절이 요구한 재확인). 조건은 ADR 00과 같다: 20만 행(작성자 2,000명, 10% 지움), 모집 분류가 1%인 데이터와 20%인 데이터, `ANALYZE` 뒤, `SET plan_cache_mode = force_generic_plan`, 실제 SELECT 목록을 `PREPARE`해 `EXPLAIN (ANALYZE, BUFFERS) EXECUTE`. 쓴 인덱스, 걸러 낸 행 수, 버퍼 수를 적는다. 분류 인덱스를 고르지 않는 흔한 분류는 ADR 00처럼 걸러 낸 행 수로 판단한다. 데이터를 둘 더한다. (1) 최근 글이 한 분류에 몰린 데이터(예: 최근 1만 행이 모두 `FREE`)에서 `category=RECRUITMENT`의 첫 쪽·다음 쪽, (2) 본문이 최대 길이라 TOAST에 저장된 글. 둘 다 `size=100`으로 `EXPLAIN (ANALYZE, BUFFERS, SERIALIZE TEXT)`를 본다(본문을 TOAST에서 꺼내 직렬화하는 비용까지 잡는다). 기준: (1)에서 분류 목록이 `idx_board_posts_category_latest`를 쓴다. 쓰지 않으면 걸러 낸 행 수·버퍼 수·계획을 설계 세션에 보내고, 설계 세션이 쿼리 모양(결정 9)을 다시 정한다. 결과: 첫 쪽 충족, 다음 쪽은 V24에서 미충족("다음 쪽 판정")이라 V33으로 고친다(다음 행) |
-| 구현 세션(V33) | "분류마다 부분 인덱스(V33)"의 "구현과 테스트 기준"대로 V33 파일, 인덱스 정의 검사, 실행 계획 테스트를 만든다. 실행 계획 테스트는 V33 없이 먼저 돌려 실패 로그를 남긴다. PR 설명에 롤백 SQL과 배포 직전 확인을 적는다 |
-| 강석윤 님(runbook) | runbook §2.3에 V33의 배포 직전 확인 행(D6과 같은 모양)을 더해 달라고 PR 스레드 답글로 요청한다. 이 PR은 runbook을 고치지 않는다 |
+| 구현 세션(V33) | "분류마다 부분 인덱스(V33)"의 "구현과 테스트 기준"대로 V33 파일, 마이그레이션 상한 규칙, 인덱스 정의 검사, 실행 계획 테스트를 만든다. 규칙 테스트와 실행 계획 테스트는 먼저 실패 로그를 남긴다. PR 설명에 롤백 절차(새 번호 파일의 SQL)와 배포 직전 확인을 적는다 |
+| 강석윤 님(runbook) | runbook §2.3에 V33의 배포 직전 확인 행(D6과 같은 모양)을 더해 달라고 PR 스레드 답글로 요청한다. 이 PR은 runbook을 고치지 않는다. 반영되거나 배포 담당이 이 절을 따르기로 PR에 답하기 전에는 머지하지 않는다(PR 설명 "머지 전 필수") |
 | NSU-133, NSU-165 | 처리방침에 게시글의 수집 항목(작성자 계정, 분류, 제목, 본문, 작성 시각)·목적·보유 기간과 "게시글 작성자 표시 이름(ARTIST 활동명, EVENT_PARTNER 소속 또는 담당자 이름)이 로그인 사용자에게 보인다"를 넣는다. 두 이슈에 게시판 항목이 아직 없다(ADR board_posts/00 "함께 할 일"의 요청 포함). 공개 전에 끝낸다(14 §9의 정의. 시연 서버에서 프론트를 연결하는 것은 공개가 아니다) |
 | NSU-167 | 탈퇴 절차(ADR authentication/02 D4 표)에 `board_posts`를 넣을지 정한다. 지우지 않은 글의 제목·본문·내용 해시를 비울지, 남긴다면 보유 기간과 탈퇴 화면 안내를 어떻게 할지다. ADR board_posts/00 "함께 할 일"의 같은 요청이 이슈에 아직 없다. 공개 전 조건이다(14 §9) |
 | NSU-220, 관리 후속 이슈(관리자 삭제) | 신고와 관리자 삭제는 ADR board_posts/00 "받아들인 위험"이 정한 운영 공개 전 조건이다(14 §9 4번). 관리자 삭제는 토큰이 만료된 정지된 작성자의 삭제 요청(14 §2 "상태가 바뀐 뒤의 기한")도 처리한다 |
@@ -460,6 +533,7 @@ LIMIT :limit;          -- size + 1개를 읽어 다음 쪽이 있는지 안다
 | 읽기 요청 한도 | 외부 비용이 없고 기록을 쓰지 않는 `GET`이다(ADR user_request_limit/00). 댓글 목록과 같다. 비용과 감지는 "읽기 비용과 감지" | 그 절의 다시 볼 조건 |
 | V24 분류 인덱스 남기기 | V33 뒤 쓰는 문장이 없고, 작성·삭제마다 목록 인덱스 하나를 더 갱신한다("분류마다 부분 인덱스(V33)") | 분류를 앞 열로 찾는 새 쿼리가 생기면 |
 | `CREATE INDEX CONCURRENTLY` | 앱 기동 마이그레이션에 넣지 않는다(db_timeouts/00 결정 4). 지금 DB는 작아 잠금이 짧다 | 배포 직전 확인의 기준을 넘는 DB |
+| Flyway `postgresql.transactional.lock=false`(연결 하나로 기록까지 한 트랜잭션) | 모든 마이그레이션의 잠금 방식을 바꾸는 설정이라 이 PR 범위를 넘는다. 두 커밋 사이의 상태는 배포 직전 확인 4번이 다룬다 | 그 상태가 실제로 생기면 |
 | 지운 글의 상세(작성자에게) | 내용이 비어 쓸모가 없다 | - |
 | 외부 공개 API(`public-api-scout`) | 외부 데이터·서비스가 필요 없는 기능이다 | - |
 
@@ -470,7 +544,9 @@ LIMIT :limit;          -- size + 1개를 읽어 다음 쪽이 있는지 안다
 | `CommunityAuthors.displayOf`(NSU-52) | 쪽 하나의 작성자 표시 이름을 한 번에 읽는다 |
 | `BoardPostView`, `BoardPostResponse`(NSU-52) | 목록 항목과 상세의 응답 모양 |
 | V24 `idx_board_posts_latest` | 전체 최신순 목록 |
-| V28의 잠금 규칙(`lock_timeout` 3초)과 ADR event_management/07 결정 9의 배포 직전 확인 | V33의 잠금과 배포 직전 확인 |
+| V28의 잠금 규칙(`lock_timeout` 3초)과 ADR event_management/07 결정 9·runbook §2.3 D6의 배포 직전 확인 | V33의 잠금과 배포 직전 확인(조회 순서도 D6처럼 표·기록이 있는지 먼저 본다) |
+| PostgreSQL `transaction_timeout`(17+)과 music_upload/04 §5의 물려받은 타이머 분석 | V33의 누적 10초 강제와 앞의 `= 0`("누적 10초를 DB로 강제하는 것") |
+| `DatabaseTimeoutRules`, `DatabaseTimeoutOrderTest` | `transaction_timeout` 짝 규칙을 기존 마이그레이션 상한 검사에 더한다 |
 | `BoardPostController.postId`, `INVALID_BOARD_POST_ID`·`BOARD_POST_NOT_FOUND` | 상세의 경로 검사와 없는 글 |
 | 댓글 `CommentCursor`·`PageSize`의 규칙 | 같은 형식의 package-private 사본(위 "cursor 코드를 두는 곳") |
 | `StatementCountingConfiguration` | 작성자 수와 관계없이 쪽 하나의 SQL 문장 수가 같은지 확인 |
@@ -484,4 +560,6 @@ LIMIT :limit;          -- size + 1개를 읽어 다음 쪽이 있는지 안다
 - **분류 필터를 `OR` 한 문장으로**: generic plan에서 분류 인덱스를 고르지 못할 수 있다(결정 9).
 - **V24 인덱스 유지(다음 쪽을 받아들인 위험으로)**: 몰린 구간을 건너는 다음 쪽이 구간 크기에 비례해 느려진다("분류마다 부분 인덱스(V33)" 선택지 B).
 - **확장 통계**: generic plan의 다음 쪽에 효과가 없었다(선택지 C).
+- **`transaction_timeout` 없이 문장·락 상한과 크기 기준만**: 누적 10초를 넘고도 커밋될 수 있고, 작성·삭제가 약 30초까지 막힐 수 있다("누적 10초를 DB로 강제하는 것"의 나).
+- **인덱스 되돌림을 psql로 직접**: 기록(V33 적용)과 인덱스(V24 모양)가 어긋나고, `BEGIN` 없이 돌리면 `SET LOCAL`이 듣지 않는다("롤백").
 - **custom plan 강제**: 흔한 분류가 최근에만 드문 데이터에서 custom plan도 최신순 인덱스로 거른다. DB 설정이 코드 경로에 들어간다(선택지 E).
