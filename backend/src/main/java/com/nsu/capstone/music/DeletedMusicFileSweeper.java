@@ -44,10 +44,9 @@ class DeletedMusicFileSweeper {
         Set<String> deleted =
                 delete(keys.values().stream().flatMap(Collection::stream).toList());
         Map<Boolean, List<DeletedMusicFiles.ClaimedSong>> byPurged = claimed.stream()
-                .collect(Collectors.partitioningBy(
-                        song -> keys.getOrDefault(song.musicId(), List.of()).stream()
-                                .map(ObjectKey::getValue)
-                                .allMatch(deleted::contains)));
+                .collect(Collectors.partitioningBy(song -> keys.getOrDefault(song.musicId(), List.of()).stream()
+                        .map(ObjectKey::getValue)
+                        .allMatch(deleted::contains)));
         files.markPurged(byPurged.get(true).stream()
                 .map(DeletedMusicFiles.ClaimedSong::musicId)
                 .toList());

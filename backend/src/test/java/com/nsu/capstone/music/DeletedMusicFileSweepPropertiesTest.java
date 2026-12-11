@@ -24,4 +24,20 @@ class DeletedMusicFileSweepPropertiesTest {
         assertThatCode(() -> new DeletedMusicFileSweepProperties(Duration.ofMinutes(1), batchSize))
                 .doesNotThrowAnyException();
     }
+
+    /** 실패한 곡을 1시간 안에 다시 맡는다(ADR music_upload/09 §5). 너무 짧으면 빌리기 UPDATE가 쉬지 않고 나간다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0.01S", "PT0.999S", "PT1H0.001S", "PT2H"})
+    void 정리_주기가_1초보다_짧거나_1시간보다_길면_시작하지_않는다(String interval) {
+        assertThatThrownBy(() -> new DeletedMusicFileSweepProperties(Duration.parse(interval), 100))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("music.deleted-file-sweep.interval");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT1S", "PT1M", "PT1H"})
+    void 정리_주기가_1초와_1시간_사이면_시작한다(String interval) {
+        assertThatCode(() -> new DeletedMusicFileSweepProperties(Duration.parse(interval), 100))
+                .doesNotThrowAnyException();
+    }
 }
