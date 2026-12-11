@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 자유게시판 글의 작성과 삭제(14 게시판 API). 모든 공개 메서드가 한 트랜잭션이다. */
+/** 자유게시판 글의 작성·삭제·목록·상세(14 게시판 API). 모든 공개 메서드가 한 트랜잭션이다. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -44,6 +44,13 @@ public class BoardPosts {
             doDelete(callerId, postId);
             return null;
         });
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BoardPostView get(UUID callerId, UUID postId) {
+        BoardPost post =
+                store.find(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        return view(post, callerId);
     }
 
     private void doDelete(UUID callerId, UUID postId) {

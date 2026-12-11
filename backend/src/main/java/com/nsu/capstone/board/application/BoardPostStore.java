@@ -1,5 +1,7 @@
 package com.nsu.capstone.board.application;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -86,6 +88,26 @@ class BoardPostStore {
                         .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
                         .update()
                 == 1;
+    }
+
+    /** 지우지 않은 글 하나. 지운 글과 없는 글은 비어 있다. */
+    Optional<BoardPost> find(UUID postId) {
+        return jdbc.sql("""
+                SELECT id, author_id, category, title, body, created_at
+                FROM board_posts WHERE id = :postId AND deleted_at IS NULL""")
+                .param("postId", postId)
+                .query(BoardPostStore::livePost)
+                .optional();
+    }
+
+    private static BoardPost livePost(ResultSet rs, int rowNum) throws SQLException {
+        return new BoardPost(
+                rs.getObject("id", UUID.class),
+                rs.getObject("author_id", UUID.class),
+                BoardCategory.valueOf(rs.getString("category")),
+                rs.getString("title"),
+                rs.getString("body"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
 
     /** 글의 작성자와 지운 시각. 지운 글도 읽는다. 삭제 판정(작성자 204, 남은 사람 403·404)에 쓴다. */

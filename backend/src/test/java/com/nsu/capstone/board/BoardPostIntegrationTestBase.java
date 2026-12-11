@@ -2,6 +2,7 @@ package com.nsu.capstone.board;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -117,6 +118,16 @@ public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestB
 
     protected ResultActions deleteBoard(User caller, String postId) throws Exception {
         return mockMvc.perform(delete("/api/v1/board-posts/" + postId).header("Authorization", bearer(caller)));
+    }
+
+    protected ResultActions getBoard(User caller, String postId) throws Exception {
+        return mockMvc.perform(get("/api/v1/board-posts/" + postId).header("Authorization", bearer(caller)));
+    }
+
+    /** 목록을 부른다. {@code query}는 {@code ?} 뒤의 문자열 그대로다(빈 문자열이면 쿼리 없음). */
+    protected ResultActions listBoard(User caller, String query) throws Exception {
+        return mockMvc.perform(get("/api/v1/board-posts" + (query.isEmpty() ? "" : "?" + query))
+                .header("Authorization", bearer(caller)));
     }
 
     public int postCount() {

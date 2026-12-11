@@ -26,6 +26,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -107,6 +108,20 @@ public class BoardPostController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String postId) {
         posts.delete(userId(jwt), postId(postId));
+    }
+
+    @GetMapping("/{postId}")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_BOARD_POST_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "BOARD_POST_NOT_FOUND(없는 글, 지운 글)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public BoardPostResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable String postId) {
+        return BoardPostResponse.from(posts.get(userId(jwt), postId(postId)));
     }
 
     /** 이 컨트롤러만 {@code postId}를 더한 422 본문을 낸다. 전역 오류 형식(`ErrorResponse`)은 바꾸지 않는다. */
