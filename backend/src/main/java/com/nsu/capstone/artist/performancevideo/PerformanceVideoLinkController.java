@@ -1,5 +1,7 @@
 package com.nsu.capstone.artist.performancevideo;
 
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.identity.application.ArtistReadAccess;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.util.UUID;
@@ -32,6 +34,7 @@ public class PerformanceVideoLinkController {
 
     @PostMapping("/api/v1/me/performance-video-links")
     @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.PERFORMANCE_VIDEO_LINK)
     @ResponseStatus(HttpStatus.CREATED)
     public PerformanceVideoLinkResponse add(
             @AuthenticationPrincipal Jwt jwt, @RequestBody PerformanceVideoLinkRequest request) {
@@ -40,6 +43,7 @@ public class PerformanceVideoLinkController {
 
     @DeleteMapping("/api/v1/me/performance-video-links/{performanceVideoLinkId}")
     @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.PERFORMANCE_VIDEO_LINK)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String performanceVideoLinkId) {
         links.delete(
