@@ -270,10 +270,11 @@ def parse_class_header(data):
     return ClassHeader(flags, parents, any(descriptor in data for descriptor in JUNIT_TEST_DESCRIPTORS))
 
 
-def junit_test_classes(classes_dir, names):
-    """names 중 JUnit이 실행할 클래스: 추상도 인터페이스도 아니고, 자기나 조상(부모·인터페이스, 여러 단계)의
-    클래스 파일에 테스트 주석이 든 것.
+def junit_test_classes(classes_dir, names, source_tests=frozenset()):
+    """names 중 JUnit이 실행할 클래스: 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
+    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석이 든 것.
 
+    source_tests의 클래스는 클래스 파일이 없거나 못 읽어도 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
     조상은 classes_dir 안에서만 찾고, 폴더에 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
     (찾은 클래스 집합, 읽지 못한 클래스 파일의 클래스 이름 집합)을 돌려준다.
     """
@@ -296,9 +297,13 @@ def junit_test_classes(classes_dir, names):
         seen.add(name)
         return own.has_test or any(has_test(parent, seen) for parent in own.parents)
 
-    found = set(name for name in names if header(name) is not None
-                and not header(name).flags & (ACC_INTERFACE | ACC_ABSTRACT) and has_test(name, set()))
-    return found, unreadable
+    def runs(name):
+        own = header(name)
+        if own is None:
+            return name in source_tests
+        return not own.flags & (ACC_INTERFACE | ACC_ABSTRACT) and (name in source_tests or has_test(name, set()))
+
+    return set(name for name in names if runs(name)), unreadable
 
 
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
@@ -314,10 +319,11 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
     if unassigned:
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
     outer, class_files = list_classes(classes_dir)
-    runnable, unreadable = junit_test_classes(classes_dir, assigned | set(nested_class_names(class_files, assigned)))
+    runnable, unreadable = junit_test_classes(classes_dir, assigned | set(nested_class_names(class_files, assigned)),
+                                              scan_test_sources(sources_dir) & assigned)
     if unreadable:
         problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
-    with_tests = (scan_test_sources(sources_dir) | runnable) & assigned
+    with_tests = runnable & assigned
     not_run = sorted(with_tests - executed_outer)
     if not_run:
         problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s" % describe_names(not_run))

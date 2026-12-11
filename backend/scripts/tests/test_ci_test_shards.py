@@ -422,7 +422,7 @@ class ReadResultsTest(unittest.TestCase):
         self.assertEqual(set(), shards.read_results(self.results).executed)
 
 
-PUBLIC, INTERFACE, ABSTRACT = 0x0001, 0x0200, 0x0400
+PUBLIC, INTERFACE, ABSTRACT, ANNOTATION = 0x0001, 0x0200, 0x0400, 0x2000
 
 
 def class_file(name, super_name="java/lang/Object", interfaces=(), flags=PUBLIC, test=False, leading_constants=()):
@@ -535,6 +535,11 @@ class VerifyInheritedTestsTest(VerifyFixture):
     def assign(self, *names):
         self.assigned_file.write_text("".join(name + "\n" for name in ("com.a.One", "com.a.Two") + names), encoding="utf-8")
 
+    def write_source(self, name, text):
+        target = self.sources / ("com/a/%s.java" % name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
     def test_a_concrete_class_that_only_inherits_tests_from_an_abstract_parent_must_have_results(self):
         write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
         write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest")
@@ -574,6 +579,50 @@ class VerifyInheritedTestsTest(VerifyFixture):
         self.assign("com.a.BaseTest", "com.a.ContractTest")
 
         self.assertEqual([], self.verify().problems)
+
+    def test_an_interface_whose_source_has_tests_needs_no_result_when_its_implementation_ran(self):
+        self.write_source("RepositoryContract", "interface RepositoryContract {\n@Test\ndefault void a() {}\n}\n")
+        write_class(self.classes, "com/a/RepositoryContract", flags=PUBLIC | INTERFACE | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/RepositoryImplTest", interfaces=("com/a/RepositoryContract",))
+        write_result(self.results, "com.a.RepositoryImplTest")
+        self.assign("com.a.RepositoryContract", "com.a.RepositoryImplTest")
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_an_abstract_class_the_source_pattern_misses_needs_no_result_of_its_own(self):
+        self.write_source("NonSealedBaseTest", "public abstract non-sealed class NonSealedBaseTest {\n@Test\nvoid a() {}\n}\n")
+        write_class(self.classes, "com/a/NonSealedBaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        self.assign("com.a.NonSealedBaseTest")
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_a_composed_annotation_whose_source_has_test_at_a_line_start_needs_no_result(self):
+        self.write_source("FastTest", "@Target(METHOD)\n@Test\npublic @interface FastTest {\n}\n")
+        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
+        self.assign("com.a.FastTest")
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_a_concrete_class_with_tests_only_in_its_source_must_have_results(self):
+        self.write_source("SourceOnlyTest", "class SourceOnlyTest {\n@Test\nvoid a() {}\n}\n")
+        write_class(self.classes, "com/a/SourceOnlyTest")
+        self.assign("com.a.SourceOnlyTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.SourceOnlyTest", problems[0])
+
+    def test_a_source_test_class_without_a_class_file_must_have_results(self):
+        self.write_source("NoClassFileTest", "class NoClassFileTest {\n@Test\nvoid a() {}\n}\n")
+        self.assign("com.a.NoClassFileTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.NoClassFileTest", problems[0])
 
     def test_class_files_that_cannot_be_read_fail_verification_and_are_named(self):
         (self.classes / "com/a/NotAClass.class").write_bytes(b"not a class file")
