@@ -18,9 +18,11 @@ import com.nsu.capstone.identity.domain.UserStatus;
 import com.nsu.capstone.identity.presentation.dto.CreateEventPartnerSignupSessionResponse;
 import com.nsu.capstone.identity.presentation.dto.EventPartnerSignupResponse;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -83,6 +85,35 @@ class EventPartnerSignupControllerTest {
                 .andExpect(jsonPath("$.role").value("EVENT_PARTNER"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(content().string(not(containsString("password"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("passwordsOver72Utf8Bytes")
+    void rejectsPasswordOver72Utf8Bytes(String password) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/signup/event-partner")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"signupSessionId\":\"session-id\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("passwordsUpTo72Utf8Bytes")
+    void acceptsPasswordUpTo72Utf8Bytes(String password) throws Exception {
+        when(signupService.signup("session-id", password)).thenReturn(response());
+
+        mockMvc.perform(post("/api/v1/auth/signup/event-partner")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"signupSessionId\":\"session-id\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    static Stream<String> passwordsOver72Utf8Bytes() {
+        return Stream.of("A".repeat(73), "가".repeat(25));
+    }
+
+    static Stream<String> passwordsUpTo72Utf8Bytes() {
+        return Stream.of("A".repeat(72), "가".repeat(24));
     }
 
     private EventPartnerSignupResponse response() {

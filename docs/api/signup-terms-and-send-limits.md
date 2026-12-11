@@ -44,7 +44,7 @@
 
 - 환경은 서버 설정 `app.environment`(환경 변수 `APP_ENVIRONMENT`) 하나가 정한다. 값은 `DEMO` 하나이고 기본값이 없다(ADR [identity_verification/01](../adr/identity_verification/01_identity_verification_attempt_and_record.md) "환경"). 서버는 `DEMO`에서만 뜨므로 로컬 개발을 포함한 모든 서버가 위 4종을 `SIGNUP_REQUIRED_TERMS`에 설정한다. 버전 기본값은 없고 필수 ID 누락·중복·알 수 없는 ID는 기동 실패다. `DEMO`가 아닌 약관 집합은 운영 단계 ADR이 운영 환경을 정할 때 다시 둔다.
 - 서버 설정의 필수 약관이 하나라도 빠지거나 버전이 다르면 `400 REQUIRED_TERMS_NOT_AGREED`이고, 세션을 만들지 않고 메일·문자를 보내지 않는다. 같은 `id`가 두 번 오거나 모르는 `id`가 오면 기존 `400 TERMS_AGREEMENT_INVALID`다.
-- 서버는 동의를 받은 시각(세션 생성 요청을 처리한 시각)을 약관 ID·버전과 함께 가입 세션(Redis)에 둔다. OAuth 가입은 OAuth 가입 세션에 같은 값을 둔다. 최종 가입(`POST /api/v1/auth/signup/{역할}`, `POST /api/v1/auth/signup/artist/oauth`)이 성공할 때 그 값을 그대로 회원과 함께 DB에 저장한다. 동의 시각은 가입 완료 시각이 아니다.
+- 서버는 동의를 받은 시각(세션 생성 요청을 처리한 시각)을 약관 ID·버전과 함께 가입 세션(Redis)에 둔다. OAuth 가입은 OAuth 가입 세션에 같은 값을 둔다. 최종 가입(`POST /api/v1/auth/signup/{역할}`, `POST /api/v1/auth/signup/artist/oauth`)이 성공할 때 그 값을 그대로 회원과 함께 DB에 저장한다. 동의 시각은 가입 완료 시각이 아니다. 일반가입 최종 API의 비밀번호 규칙은 [일반가입 비밀번호](./artist-oauth-signup.md#일반가입-비밀번호)를 본다.
 - 중간에 그만둔 세션은 세션 TTL(30분)이 지나면 Redis에서 사라지고 DB에 동의 기록이 생기지 않는다.
 - OAuth 가입 준비의 재요청은 `agreements`도 비교한다. 같으면 `200`, 다르면 다른 필드가 다를 때와 같은 `400 VALIDATION_ERROR`다.
 
