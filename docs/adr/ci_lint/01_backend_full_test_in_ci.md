@@ -9,7 +9,7 @@
 
 ## Decision
 
-PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 `cd backend && ./gradlew test` 전체를 돌린다. 이 job을 머지 필수 검사로 지정하는 일은 `main`에서 통과를 확인한 뒤 저장소 ruleset에서 한다. (NSU-231로 바뀜) `backend-test`는 묶음 job들의 결과를 모으는 집계 job이고, 전체 테스트는 `backend-test-shard` 4개가 나눠 돈다. 구성은 [02](02_backend_test_shards.md) 1절이 정한다.
+PR과 `main` push마다 `.github/workflows/ci.yml`의 새 job `backend-test`가 `cd backend && ./gradlew test` 전체를 돌린다. 이 job을 머지 필수 검사로 지정하는 일은 `main`에서 통과를 확인한 뒤 저장소 ruleset에서 한다. (NSU-231로 바뀜) `backend-test`는 묶음 job들의 결과를 모으는 집계 job이고, 전체 테스트는 `backend-test-shard` 5개가 나눠 돈다(묶음 수는 02 1절의 matrix 목록이 정한다). 구성은 [02](02_backend_test_shards.md) 1절이 정한다.
 
 ### 1. job 구성
 
