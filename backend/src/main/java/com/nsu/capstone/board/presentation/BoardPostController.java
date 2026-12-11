@@ -14,6 +14,7 @@ import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -56,7 +57,13 @@ public class BoardPostController {
     @PostMapping
     @UserRequestLimit(RequestBudget.BOARD_POST)
     @ResponseStatus(HttpStatus.CREATED)
-    @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "201",
+            headers =
+                    @Header(
+                            name = "Location",
+                            description = "만든 글의 상세 경로. 같은 키로 다시 보내도 같다",
+                            schema = @Schema(types = "string")))
     @ApiResponse(
             responseCode = "400",
             description = "VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
