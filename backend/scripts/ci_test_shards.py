@@ -606,11 +606,8 @@ def verify_shard(shard, count, classes_dir, discovered_dir, results_dir, assigne
     if undiscovered:
         problems.append("(e) 발견하지 않은 이름이 실행됐다. 발견이 실제 실행보다 작다. %s. %s"
                         % (describe_names(undiscovered), KNOWN_LIMITS))
-    with_tests = set(outer_class(name) for name in expected)
-    nested = sorted(name for name in expected if "$" in name)
     weights = read_weights(weights_path)
     sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
-    nested_ran = [name for name in nested if name in results.executed]
     predicted = sum(class_weight(name, weights) for name in assigned) / 10.0
     ratio = results.seconds / predicted if predicted else None
     warnings = []
@@ -621,9 +618,10 @@ def verify_shard(shard, count, classes_dir, discovered_dir, results_dir, assigne
         ("전체 클래스(U)", len(outer)),
         ("묶음 크기의 합", sum(sizes)),
         ("배정(A)", len(assigned)),
-        ("테스트가 있는 바깥 클래스(E)", len(with_tests)),
-        ("실행(X)", len(executed_outer)),
-        ("중첩 테스트 클래스", "%d (실행 %d)" % (len(nested), len(nested_ran))),
+        ("발견(D)", len(discovery.names)),
+        ("돌았어야 할 이름(E)", "%d (중첩 %d)" % (len(expected), sum("$" in name for name in expected))),
+        ("실행(X)", "%d (중첩 %d)" % (len(results.executed), sum("$" in name for name in results.executed))),
+        ("성공·실패한 개별 테스트 줄(실행 기록)", len(ran_tests)),
         ("테스트 건수", "통과 %d, 실패 %d, 건너뜀 %d"
          % (results.tests - results.failures - results.skipped, results.failures, results.skipped)),
         ("예측 초", "%.1f" % predicted),

@@ -1013,14 +1013,15 @@ class VerifyShardTest(VerifyFixture):
         self.assertEqual([], self.verify().problems)
 
 class VerifySummaryTest(VerifyFixture):
-    def test_summary_table_has_class_counts_nested_counts_test_counts_and_times(self):
+    def test_summary_table_has_class_and_name_counts_executed_test_rows_test_counts_and_times(self):
         summary = self.verify().summary
 
-        for expected in ("묶음 1/2", "| 전체 클래스(U) | 4 |", "| 묶음 크기의 합 | 4 |", "| 배정(A) | 3 |",
-                         "| 테스트가 있는 바깥 클래스(E) | 2 |", "| 실행(X) | 2 |",
-                         "| 중첩 테스트 클래스 | 3 (실행 3) |", "| 테스트 건수 | 통과 4, 실패 0, 건너뜀 0 |",
+        for expected in ("묶음 1/2", "| 전체 클래스(U) | 4 |", "| 묶음 크기의 합 | 4 |", "| 배정(A) | 3 |", "| 발견(D) | 5 |",
+                         "| 돌았어야 할 이름(E) | 4 (중첩 3) |", "| 실행(X) | 4 (중첩 3) |",
+                         "| 성공·실패한 개별 테스트 줄(실행 기록) | 4 |", "| 테스트 건수 | 통과 4, 실패 0, 건너뜀 0 |",
                          "| 예측 초 | 11.0 |", "| 실측 초 | 6.0 |", "| 실측÷예측 | 0.55 |"):
             self.assertIn(expected, summary)
+        self.assertNotIn("중첩 테스트 클래스", summary)
 
     def test_failed_tests_are_listed_as_class_greater_than_name_without_failing_verification(self):
         write_result(self.results, "com.a.One", cases=(("ok", "pass"), ("bad", "fail")), seconds=3.0)
@@ -1436,8 +1437,8 @@ class VerifyCliTest(VerifyFixture):
         code, out, summary = self.run_verify()
 
         self.assertEqual(0, code)
-        self.assertIn("| 실행(X) | 2 |", out)
-        self.assertIn("| 실행(X) | 2 |", summary.read_text(encoding="utf-8"))
+        self.assertIn("| 실행(X) | 4 (중첩 3) |", out)
+        self.assertIn("| 실행(X) | 4 (중첩 3) |", summary.read_text(encoding="utf-8"))
         self.assertIn("::warning::", out)
 
     def test_verify_command_exits_one_and_prints_each_problem_when_a_class_did_not_run(self):
