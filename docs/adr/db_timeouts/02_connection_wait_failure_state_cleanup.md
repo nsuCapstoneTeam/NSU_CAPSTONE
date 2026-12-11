@@ -46,7 +46,7 @@
    - `NOT_COUNTED`로 정한 해제가 DB 연결 대기로 실패해도 그 결정을 바꾸지 않는다. `AudioRegistrationRun` 안에서 점유를 끝내는 쓰기(`AudioRegistrationTable.release`·`backOff`)는 모두 한 메서드를 지난다. `AudioRegistrationJob`이 작업 풀 거절 때 바로 푸는 해제는 대상이 아니다(스케줄러 스레드에서 작업 풀이 찼을 때만 난다). `postpone`의 `NOT_COUNTED` 갈래, 위 `process()` catch, 입력 거절 창구 커밋 뒤의 해제, `ACTIVE_CONFLICT`의 해제가 대상이다. 입력 거절 뒤의 운영 알림(`alerts.inputRejected`)은 해제 결과와 상관없이 부른다.
      1. 해제(`AudioRegistrationTable.release`)가 연결 대기로 실패하면 1초 쉬고 같은 `lease_token`으로 다시 부른다. 해제 문장은 `lease_token`이 같을 때만 행을 바꾸므로 여러 번 불러도 결과가 같다.
       2. 그 점유가 끝나기 `deadline-margin`(기본 60초) 전까지 되풀이한다. 점유 끝 시각은 점유 문장이 돌려준 남은 시간(`lease_until - clock_timestamp()`, DB 시각. `now()`는 트랜잭션 시작 시각이라 쓰지 않는다)을 점유한 순간 메모리 기한으로 바꿔 쓴다. 앱과 DB의 시계가 달라도 상한이 점유 밖으로 나가지 않는다. 여유를 `deadline-margin`으로 두는 이유는 마지막 한 번(1초 쉼 + 연결 대기 + 문장)이 점유 안에 끝나게 하려는 것이다. 이 여유는 이미 연결 대기 상한과 문장 상한의 합보다 길다(music_upload/06 §5). 해제와 `backOff` 모두 같은 상한이다. 그 안에 풀리면 `attempts`는 그대로이고 결과 로그는 지금처럼 `result=RELEASED`다. (2026-12-09 설계 리뷰 지적 2, 사용자 결정. 처음 상한은 `backoff.base`였다.)
-     3. 그래도 실패하면 예외를 던지지 않고 점유를 lease 만료(10분)에 맡긴다. `attempts`는 그대로이고, warn 로그 `result=RELEASE_PENDING`을 남긴다. `process()`의 catch가 `BACKOFF`로 세는 길로 가지 않는다.
+     3. 그래도 실패하면 재시도를 멈추고, 예외를 던지지 않고 점유를 lease 만료(10분)에 맡긴다. 멈춘 뒤 lease가 끝나기 전에 풀이 돌아와도 다시 쓰지 않는다(아래 "알려진 한계"). `attempts`는 그대로이고, warn 로그 `result=RELEASE_PENDING`을 남긴다. `process()`의 catch가 `BACKOFF`로 세는 길로 가지 않는다.
      4. 연결 대기 판별은 위 helper와 같은 판별을 쓴다. 연결 대기가 아닌 해제 실패는 지금처럼 예외로 올라가 `process()`의 catch가 `BACKOFF`를 시도한다.
      5. 쉬는 중에 서버가 작업 스레드를 끊으면 지금처럼 `INTERRUPTED`로 끝나고 점유는 lease 만료에 맡긴다.
      6. `BACKOFF`로 정한 쓰기(`backOff`)가 연결 대기로 실패해도 같은 방식으로 `backOff`를 다시 시도한다. 횟수 없는 해제로 바꾸지 않는다. 그래야 AI가 준 `Retry-After`와 backoff 간격을 지킨다. `backOff` 문장도 `lease_token`이 같을 때만 행을 바꾸고 점유를 비우므로, 다시 불러도 횟수가 두 번 늘지 않는다. 상한을 넘으면 해제와 같이 lease 만료에 맡기고 `result=RELEASE_PENDING intended=DEFERRED`를 남긴다(쓰지 못했으므로 횟수로 보지 않는다). 해제의 포기는 `intended=RELEASED`다. (2026-12-09 review-pass 확인 리뷰 참고 반영)
@@ -256,7 +256,7 @@
 11d. A1 입력 거절 해제: 창구 커밋 뒤 해제가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 점유가 풀리고 `alerts.inputRejected`가 한 번 불린다.
 11e. A1 `BACKOFF` 쓰기: `BACKOFF`로 정한 시도의 `backOff`가 연결 대기로 한 번 실패한 뒤 풀이 돌아오면 `attempts`가 정확히 1 늘고 `next_attempt_at`이 정한 간격(`Retry-After` 포함)을 따른다. 해제로 바뀌지 않는다.
 11f. A1 거절 답 뒤 되돌리기: AI가 PUT에 `429` + `Retry-After: 600`을 주고 되돌리기(`restoreBusy`)가 연결 대기로 한 번 실패하면, 시도가 끊기지 않고 `attempts`가 1 늘고 `next_attempt_at`이 약 600초 뒤(`backoff.max` 이하)다. `ai_busy_until`은 게이트가 쓴 값 그대로다. 연결 대기가 아닌 되돌리기 실패는 지금처럼 `process()`의 catch로 간다.
-11g. A1 점유 끝까지 재시도: `Retry-After`로 정한 `backOff`가 `backoff.base`보다 길게 연결 대기로 실패한 뒤 점유가 끝나기 전에 풀이 돌아오면, `attempts`가 정확히 1 늘고 `next_attempt_at`이 `Retry-After`를 따른다. 시험은 `backoff.base`를 lease보다 짧게 준다.
+11g. A1 점유 끝까지 재시도: `Retry-After`로 정한 `backOff`가 `backoff.base`보다 길게 연결 대기로 실패한 뒤, 재시도를 멈추는 시각(점유 끝 `deadline-margin` 전)보다 먼저 풀이 돌아오면 `attempts`가 정확히 1 늘고 `next_attempt_at`이 `Retry-After`를 따른다. 재시도를 멈춘 뒤 lease 만료 전에 풀이 돌아오는 경우는 이 시험의 범위가 아니다(11b의 포기, 알려진 한계). 시험은 `backoff.base`를 lease보다 짧게 주고, 풀 복구 시점을 타이머가 아니라 `backOff` 호출 순서로 정한다(1·2번째 호출은 연결 대기로 실패, 3번째 호출에서 복구).
 12. 기존 시험은 같은 이유로 통과해야 한다. `consume`만 stub한 단위 시험은 `find`가 비어 다른 이유로 `400`·`401`이 날 수 있다. 그런 시험은 `find`를 함께 stub하고, 오류 코드와 호출 순서로 이유를 확인한다.
 13. 구현 전에 1·5·9·11·11a가 `main`에서 실패하는 것을 먼저 본다(11c·11d는 고치기 전 코드에서 실패하는 것을 먼저 본다).
 
@@ -281,7 +281,7 @@
 
 - 순간 고갈 뒤 같은 Refresh Token·결과 코드로 다시 보내면 성공한다. 다시 로그인하거나 OAuth를 처음부터 하지 않는다.
 - OAuth 가입은 순간 고갈 뒤 바로 다시 보내면 된다.
-- AI 등록은 순간 고갈을 실패로 세지 않고 다음 tick에 이어진다. 끝내는 쓰기까지 연결 대기로 실패해도 점유가 끝나기 전에 풀이 돌아오면 정한 결과를 그대로 쓴다(`Retry-After` 포함).
+- AI 등록은 순간 고갈을 실패로 세지 않고 다음 tick에 이어진다. 끝내는 쓰기까지 연결 대기로 실패해도, 재시도를 멈추는 시각(점유 끝 `deadline-margin` 전)보다 먼저 풀이 돌아와 다시 쓴 쓰기가 성공하면 정한 결과를 그대로 쓴다(`Retry-After` 포함). 그 뒤에 풀이 돌아오는 경우는 아래 "알려진 한계"다.
 - 로그아웃이 진행 중인 재발급을 막지 못하는 창이 DB 조회만큼 좁아진다.
 
 나빠지는 것:
@@ -299,7 +299,7 @@
 - 응답은 지금처럼 `500`이다. 클라이언트는 응답만으로 다시 보내도 되는지 알 수 없다. NSU-226이 `503` + `Retry-After`로 바꾼다.
 - AI 등록에서 끝내는 쓰기가 점유 끝까지 연결 대기로 실패하면 점유는 lease(10분)가 끝난 뒤 풀린다(횟수 그대로). `max-in-flight=1`이면 그동안 다른 곡도 점유되지 않는다. 풀이 그만큼 차 있으면 점유 문장도 실패하므로 그 시간에는 어차피 점유할 수 없다.
 - 외부 계정 연결, 행사 추천 응답 조립, 판정 기록 실패 뒤의 `BACKOFF`, 게이트 `UNKNOWN`의 `BACKOFF`, 입력 거절 창구의 예외는 그대로다(Excluded). 이 셋은 연결 대기여도 각자 안에서 `BACKOFF`로 정한다.
-- AI가 준 `Retry-After`가 lease보다 길고 DB가 남은 점유 시간 내내 연결을 주지 못하면, lease 만료 뒤 첫 점유가 `Retry-After`보다 일찍 같은 곡의 PUT을 보낼 수 있다. 서버가 죽은 시도를 lease 만료 뒤 다시 시도하는 규칙(music_upload/06 §5)과 같은 경우로 본다. PUT 전에 보수적인 다음 시각을 미리 쓰는 안은 받지 않았다. `Retry-After`는 PUT 전에 알 수 없어 `backoff.max`(1시간)로 써야 하고, 그러면 서버가 죽은 시도까지 그만큼 늦어진다. 서버 메모리에 다음 시각을 들고 있는 안은 재시작과 다른 서버의 점유를 막지 못해 받지 않았다.
+- AI가 준 `Retry-After`가 lease보다 길고, 끝내는 쓰기가 재시도를 멈추는 시각(점유 끝 `deadline-margin` 전)까지 연결 대기로 실패하면, lease 만료 뒤 첫 점유가 `Retry-After`보다 일찍 같은 곡의 PUT을 보낼 수 있다. 재시도를 멈춘 뒤 lease 만료 전에 풀이 돌아와도 다음 시각은 저장되지 않으므로 이 경우도 포함한다. 예: 기본 lease 10분에 `Retry-After: 1200`이면 약 9분에 쓰기를 포기하고, 9분 30초에 풀이 돌아와도 10분 뒤 새 점유가 20분보다 일찍 PUT을 보낼 수 있다. 서버가 죽은 시도를 lease 만료 뒤 다시 시도하는 규칙(music_upload/06 §5)과 같은 경우로 본다. PUT 전에 보수적인 다음 시각을 미리 쓰는 안은 받지 않았다. `Retry-After`는 PUT 전에 알 수 없어 `backoff.max`(1시간)로 써야 하고, 그러면 서버가 죽은 시도까지 그만큼 늦어진다. 서버 메모리에 다음 시각을 들고 있는 안은 재시작과 다른 서버의 점유를 막지 못해 받지 않았다.
 - DB 접속 불가·인증 실패도 Hikari가 연결 대기 실패와 같은 예외로 알려 세지 않는다. 그동안은 점유 문장부터 실패해 AI를 부르지 않는다.
 
 다시 볼 조건:
