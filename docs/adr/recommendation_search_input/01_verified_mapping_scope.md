@@ -1,6 +1,6 @@
 # ADR: 검색 문구 매핑의 검증 범위 — AI 담당이 검증한 선택지로만 AI를 부른다
 
-- 상태: **Accepted** (2026-12-10). 서버 협의 022가 시연 범위에 한해 Accepted다. 022는 2026-12-09 [기한 공지](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796791844010149?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0) 뒤 이의 없음으로 확정했다(2026-12-10). 이의가 나오면 `VERIFIED_MAPPING_VERSION`을 0으로 되돌린다.
+- 상태: **Accepted** (2026-12-10). 서버 협의 022가 시연 범위에 한해 Accepted다. AI 담당이 2026-12-10 시연 범위에 한해 승인했다(Backend 김동엽이 직접 확인해 2026-12-11에 기록했다. Slack 스레드에 승인 답글은 없다).
 - 결정일: **2026-12-07** (NSU-159 설계 세션). 표현 방식은 2026-12-03 사용자 결정, 범위 값은 2026-12-07 AI 담당 회신이다.
 - 바꾸는 결정: [00](./00_canonical_keyphrase.md) 결정 6(검증 여부를 매핑 버전 번호 하나로 판정). 버전 비교는 그대로 두고 검증 범위를 더한다.
 - 관련: 서버 협의 016·017·[022](https://linear.app/nsu-capstone/document/022-검색-문구-매핑의-검증-범위시연용-제한-사용-705f81259883)(Accepted 2026-12-10, 시연 범위 한정), SSOT `AI-MATCH-050`(v1.20 초안 "Spring은 AI 담당이 검증한 매핑 버전으로만 AI를 부른다"), [02 추천 API §1.0·§5·§7·§8.4](../../api/02_recommendation_trust_and_new_artist.md#10-검색-문구), [recommendation_generation/01](../recommendation_generation/01_instant_recommendation.md) 결정 7·8.2절·9절, [AI 담당 회신 스레드(2026-12-07)](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796096977262739), [NSU-159 1단계 대조(2026-12-03)](https://linear.app/nsu-capstone/issue/NSU-159/%EA%B2%80%EC%83%89-%EB%AC%B8%EA%B5%AC-%EB%A7%A4%ED%95%91-ai-%EA%B2%80%EC%A6%9D-%EA%B2%B0%EA%B3%BC-%EB%B0%98%EC%98%81#comment-f7db2c8d), NSUAI-54, NSU-159, NSU-63, NSU-122, NSU-126
@@ -35,7 +35,7 @@
    - O01-0(`calm slow-tempo instrumental jazz music for a wedding`)은 템포 `SLOW`가 HOLD라 근거에서 뺀다.
    - 다섯 문장은 그 선택으로 `Keyphrase.of()`가 만든 문장과 글자 단위로 같다(1단계 대조). 고른 값은 문장에서 거꾸로 구했다. v1에서 각 문장을 만드는 선택은 하나뿐이다(`OTHER`는 고르지 않은 것과 같은 문장).
    - AI 담당 설명: 이 범위는 범위 안 모든 조합을 검증한 것이 아니고, 검색 품질을 보증하지도 않는다. "시연을 위한 제한된 매핑 사용"이며 "전체 운영 매핑 검증 완료"와 다르다(022 배경).
-   - 범위 안 선택으로 만들 수 있는 서로 다른 문장은 95개다. 범위를 정한 근거는 위 다섯 문장이다. 95개 전체는 2026-12-07 AI 담당이 Spring `KeyphraseVocabulary`(main `317095a`)로 만들어 실제 MSCLAP과 일회용 PostgreSQL에서 기술 검증했다(95 통과, 0 실패, [Slack 답글](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796635351177949?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0)). 기술 검증은 검색이 오류 없이 돌았다는 뜻이고 검색 품질 판정이 아니다. 이 기술 검증은 범위 안 문장이 오류 없이 돈다는 근거다. `VERIFIED_MAPPING_VERSION`을 1로 올리는 확정은 022 Accepted(2026-12-10, 기한 공지 뒤 이의 없음)가 맡는다.
+   - 범위 안 선택으로 만들 수 있는 서로 다른 문장은 95개다. 범위를 정한 근거는 위 다섯 문장이다. 95개 전체는 2026-12-07 AI 담당이 Spring `KeyphraseVocabulary`(main `317095a`)로 만들어 실제 MSCLAP과 일회용 PostgreSQL에서 기술 검증했다(95 통과, 0 실패, [Slack 답글](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796635351177949?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0)). 기술 검증은 검색이 오류 없이 돌았다는 뜻이고 검색 품질 판정이 아니다. 이 기술 검증은 범위 안 문장이 오류 없이 돈다는 근거다. `VERIFIED_MAPPING_VERSION`을 1로 올리는 확정은 022 Accepted(2026-12-10, AI 담당 승인)가 맡는다.
 3. **범위 밖이면 미검증과 같이 처리한다.** AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다. 행사 기준 추천(NSU-63)과 검색창 즉시 추천(NSU-122)이 같다.
    - `ErrorCode`, 응답 본문, 요청 검증(`400`)은 바꾸지 않는다. 화면이 할 일이 미검증 `503`과 같기 때문이다(recommendation_generation/01 결정 7).
    - 결과를 저장하지 않으므로 행사 기준 추천의 생성 횟수(02 §5.2)에 들지 않는다. 계정별 요청 한도(02 §5.3·§8.5)는 지금의 미검증 `503`처럼 1건을 쓴다.
@@ -61,8 +61,8 @@
 ### 022 Accepted (시연 범위 한정)
 
 - 범위의 정의(결정 1의 둘째 조건): 축마다 목록이고, 고른 값이 모두 목록 안이면 조합도 연다. 고르지 않은 축과 `OTHER`는 보지 않는다. 서버 협의 022 결정 2다. AI 담당이 2026-12-07 18:22 시연 범위에 한해 동의했고, 범위 안 95문장을 기술 검증했다(95 통과, 0 실패, [Slack 답글](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796635351177949?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0)).
-- 022 상태: 2026-12-10 시연 범위에 한해 Accepted다. AI 담당은 "`VERIFIED_MAPPING_VERSION = 0`은 최종 합의 전까지 그대로"라고 했고, "최종 합의 = 022 Accepted"인지 묻는 질문(2026-12-07, 12-08 재촉)에는 답이 없었다. 2026-12-09 사용자 결정으로 "12-10 12:00까지 이의가 없으면 시연 범위에 한해 Accepted"를 공지했고([기한 공지](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796791844010149?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0)), 기한 뒤 조회까지 이의가 없어 확정했다. AI 담당의 명시적 확인 답글은 없다.
-- 이의가 나오면 `VERIFIED_MAPPING_VERSION`을 0으로 되돌린다. 그러면 지금 `main`처럼 두 경로가 모두 `503`이다.
+- 022 상태: 2026-12-10 시연 범위에 한해 Accepted다. AI 담당이 시연 범위에 한해 승인했다(Backend 김동엽이 직접 확인해 2026-12-11에 기록했다. Slack 스레드에 승인 답글은 없다). 2026-12-09에 올린 [기한 공지](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796791844010149?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0)의 기한(12-10 12:00)까지 이의도 없었다.
+- 운영 안내: 문제가 생기면 `VERIFIED_MAPPING_VERSION`을 0으로 되돌린다. 그러면 이 PR 전처럼 두 경로가 모두 `503`으로 돌아간다.
 - 검색 품질: 이 ADR과 022가 여는 것은 "매핑 v1 문장을 시연 범위 안에서 AI에 보내도 된다"까지다. 전체 운영 검증 완료(022 결정 7)와 개별 문구의 검색 품질 판정은 들지 않는다. AI 담당도 이 동의를 정식 품질 검증 완료로 보지 않는다고 했다.
 
 ### 결정 출처
