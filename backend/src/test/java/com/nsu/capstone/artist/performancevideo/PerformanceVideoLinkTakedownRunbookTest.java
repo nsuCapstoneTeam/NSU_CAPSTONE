@@ -57,6 +57,17 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .containsExactly(vimeo);
     }
 
+    @Test
+    void 삭제_SQL로_지운_링크는_지운_링크_기록에_남는다() throws IOException {
+        UUID reported = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+
+        runDeleteSql(reported, artist.getId());
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE id = ?", Long.class, reported))
+                .isOne();
+    }
+
     /** 지울 행은 링크 ID와 아티스트 ID가 함께 정한다. 다른 줄의 아티스트 ID를 잘못 붙이면 아무것도 지우지 않는다. */
     @Test
     void 링크_ID와_아티스트_ID가_다른_줄이면_아무것도_지우지_않는다() throws IOException {

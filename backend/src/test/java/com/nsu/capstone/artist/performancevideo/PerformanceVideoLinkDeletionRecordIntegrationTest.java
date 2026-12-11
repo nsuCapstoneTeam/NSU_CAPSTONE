@@ -3,11 +3,21 @@ package com.nsu.capstone.artist.performancevideo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** 17 §5.1 "지운 링크 기록"과 §9 "지운 링크 기록". 링크가 어떤 경로로 지워져도 그 {@code id}와 지운 시각이 남는다(ADR external_links/01 15번). */
 class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
+
+    @Autowired
+    DataSource dataSource;
 
     @Test
     void API로_지운_링크는_id와_지운_시각이_기록된다() throws Exception {
@@ -16,6 +26,71 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         deleteLink(artist, id).andExpect(status().isNoContent());
 
         assertThat(recordedDeletions(UUID.fromString(id))).isOne();
+    }
+
+    @Test
+    void 아무것도_지우지_않은_API_삭제는_기록이_없다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "deletion-other@example.com");
+        UUID othersLink = insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "남의 영상");
+        UUID missing = UUID.randomUUID();
+
+        deleteLink(artist, othersLink.toString()).andExpect(status().isNoContent());
+        deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
+
+        assertThat(recordedDeletions(othersLink)).isZero();
+        assertThat(recordedDeletions(missing)).isZero();
+    }
+
+    @Test
+    void 탈퇴_트리거가_지운_링크도_기록된다() {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        changeStatus(artist, "WITHDRAWN");
+
+        assertThat(recordedDeletions(link)).isOne();
+    }
+
+    @Test
+    void 운영자_SQL로_지운_링크도_기록된다() {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", link);
+
+        assertThat(recordedDeletions(link)).isOne();
+    }
+
+    @Test
+    void 같은_이름의_임시_표가_있는_연결에서_지워도_실제_기록_표에_남는다() throws Exception {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute(
+                        "CREATE TEMP TABLE performance_video_link_deletions (id uuid, deleted_at timestamptz)");
+
+                statement.executeUpdate("DELETE FROM public.performance_video_links WHERE id = '" + link + "'");
+
+                try (ResultSet rows =
+                        statement.executeQuery("SELECT count(*) FROM pg_temp.performance_video_link_deletions")) {
+                    rows.next();
+                    assertThat(rows.getLong(1)).as("임시 표").isZero();
+                }
+            } finally {
+                statement.execute("DROP TABLE IF EXISTS pg_temp.performance_video_link_deletions");
+            }
+        }
+
+        assertThat(recordedDeletions(link)).as("실제 표").isOne();
+    }
+
+    @Test
+    void 기록_표에는_id와_지운_시각_두_칸만_있다() {
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT column_name FROM information_schema.columns"
+                                + " WHERE table_schema = 'public' AND table_name = 'performance_video_link_deletions'",
+                        String.class))
+                .containsExactlyInAnyOrder("id", "deleted_at");
     }
 
     private long recordedDeletions(UUID id) {
