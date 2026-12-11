@@ -88,6 +88,21 @@ class DatabaseTimeoutOrderTest {
         assertSingleViolation(MIGRATION, content, value);
     }
 
+    /** 설명이 배포 직전 확인의 조회 키라 파일을 설명으로 찾는다(board_posts/01 "V33 스케치"). */
+    @Test
+    void 게시글_분류_인덱스_교체_마이그레이션은_누적_10초를_첫_두_문장으로_건다() throws IOException {
+        List<Path> files = filesUnder("src/main/resources/db/migration", "__replace_board_post_category_index.sql");
+        assertThat(files).hasSize(1);
+        List<String> statements = Stream.of(Files.readString(files.getFirst())
+                        .replaceAll("--[^\n]*", "")
+                        .split(";"))
+                .map(statement -> statement.strip().replaceAll("\\s+", " "))
+                .toList();
+
+        assertThat(statements.subList(0, 2))
+                .containsExactly("SET LOCAL transaction_timeout = 0", "SET LOCAL transaction_timeout = '10s'");
+    }
+
     @Test
     void 주석의_transaction_timeout은_문장으로_보지_않는다() {
         assertThat(DatabaseTimeoutRules.violations(MIGRATION, """
