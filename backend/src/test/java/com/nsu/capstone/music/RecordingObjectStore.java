@@ -68,13 +68,14 @@ class RecordingObjectStore implements PrivateObjectStore {
     }
 
     @Override
-    public void delete(List<ObjectKey> keys) {
+    public Set<ObjectKey> delete(List<ObjectKey> keys) {
         List<String> values = keys.stream().map(ObjectKey::getValue).toList();
         deleteCalls.add(values);
         deletes.addAll(values);
         if (values.stream().anyMatch(deleteFailures::contains)) {
             throw new IllegalStateException("delete failed");
         }
+        return Set.copyOf(keys);
     }
 
     @Override
