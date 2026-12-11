@@ -42,6 +42,7 @@ public class PerformanceVideoLinkController {
     @PreAuthorize("hasRole('ARTIST')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String performanceVideoLinkId) {
-        links.delete(UUID.fromString(jwt.getSubject()), UUID.fromString(performanceVideoLinkId));
+        links.delete(
+                UUID.fromString(jwt.getSubject()), PerformanceVideoLinkService.parseLinkId(performanceVideoLinkId));
     }
 }

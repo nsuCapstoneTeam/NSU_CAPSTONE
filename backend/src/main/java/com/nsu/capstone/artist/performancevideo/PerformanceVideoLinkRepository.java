@@ -31,6 +31,13 @@ class PerformanceVideoLinkRepository {
                 .update();
     }
 
+    void delete(UUID artistId, UUID id) {
+        jdbc.sql("DELETE FROM performance_video_links WHERE id = :id AND artist_id = :artistId")
+                .param("id", id)
+                .param("artistId", artistId)
+                .update();
+    }
+
     /** 한 아티스트의 링크를 최근 추가 순으로 읽는다(17 §3). 많아야 10개라 정렬용 색인 없이 메모리에서 정렬한다. */
     List<PerformanceVideoLink> findByArtist(UUID artistId) {
         return jdbc.sql("""
