@@ -219,8 +219,8 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <h3 className="tt-step-title">고른 음악 조건</h3>
           <p className="tt-value">고른 조건을 한국어 한 문장으로</p>
           <p className="tt-lead tt-music-lead">
-            플래터가 펴지며 음악 조건 판이 돼요. 조건을 고르면 그 낱말이 날아가 &apos;찾는 음악&apos; 문장 속 자기 자리에
-            들어가요. 고르는 순서와 상관없이 문장 속 자리는 늘 같아요.
+            플래터가 펴지며 음악 조건 판이 돼요. 조건을 고르면 음표가 되어 아래 오선에 모이고, 다 고르면 함께 돌며
+            모여 한 문장이 돼요.
           </p>
           <p className="tt-caption is-green">고르지 않은 조건은 문장에서 빠지고, 행사 설명 글은 넣지 않아요.</p>
           <p className="tt-caption is-muted">음악 유사도에는 이 조건을 정해 둔 영어 문구로 바꿔 넣어요.</p>
