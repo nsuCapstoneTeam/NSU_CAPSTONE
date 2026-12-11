@@ -2,7 +2,7 @@
 
 AI 추천 서버를 시연용 AWS 환경에 올려 Spring이 곡 등록과 추천 검색을 부르게 하고, 평가 뒤에 지우는 순서다(NSU-230). Spring 쪽 서버는 [AWS 환경 구축·정리 절차](./demo_aws_setup.md), AI 서버 프로그램 자체는 AI 저장소의 `docs/guides/AI_SERVER_DEPLOYMENT_HANDOFF.md`를 본다.
 
-- **2026-12-11 기준** ①~⑤를 실행했고, 팀 계정으로 곡을 올려 검색에서 곡 카드가 나오는 것까지 확인했다. 허용 목록 밖 계정의 확인(⑥)과 ⑧ 정리는 하기 전이다(⑧의 DB SQL은 로컬 PostgreSQL 18에서만 확인).
+- **2026-12-11 기준** ①~⑤를 실행했고, 팀 계정으로 곡을 올려 검색에서 곡 카드가 나오는 것까지 확인했다. 허용 목록 밖 계정의 확인(⑥)과 ⑧ 정리는 하기 전이다(⑧의 DB SQL은 로컬 PostgreSQL 18에서만 확인). 같은 날 리뷰 뒤에 고친 ④의 비밀번호 전달 명령과 DB 연결 확인, ⑦의 데이터 초기화, ⑧의 순서는 서버에서 실행하지 않았다.
 - 비밀값은 이 문서, 명령 인수, 셸 기록, Slack에 남기지 않는다.
 - `<AI 공인 IP>`, `<AI 사설 IP>`, `<Spring 공인 IP>`는 EC2 콘솔에서 본다.
 
@@ -21,6 +21,8 @@ AI 추천 서버를 시연용 AWS 환경에 올려 Spring이 곡 등록과 추�
 
 ## ① 서버 만들기 (AI 계정 콘솔)
 
+먼저 VPC 피어링을 만든다. AI 계정의 VPC → 피어링 연결에서 요청자를 기본 VPC, 수락자를 "다른 계정"(Spring 계정 ID와 `nsu-demo` VPC ID)으로 요청한다. Spring 계정의 같은 화면에서 수락하고, 두 계정에서 상태가 `Active`인지 본다.
+
 1. 보안 그룹 `nsu-demo-ai`(기본 VPC). 인바운드는 두 줄뿐이다: TCP 8080 ← `<Spring 사설 IP>/32`, TCP 22 ← 운영자 공인 IP `/32`.
 2. EC2를 0절의 값으로 만든다. 키 페어 없이 만들고, 사용자 데이터에 운영자 계정과 SSH 공개키를 넣는다([구축 절차](./demo_aws_setup.md) 6-1과 같은 방법). c7i-flex.large가 없는 가용 영역이 있다(2026-12-11에는 2b·2d에만 있었다).
 3. 기본 VPC의 라우팅 테이블에 `10.80.0.0/16 → 피어링 연결`이 있는지 보고 없으면 넣는다.
@@ -30,7 +32,9 @@ Spring 인스턴스를 새로 만들면 사설 IP가 바뀌므로 1번의 8080 �
 ## ② DB까지 길 열기 (Spring 계정 콘솔)
 
 1. RDS 보안 그룹 `nsu-demo-db`에 인바운드 PostgreSQL(5432) ← `<AI 사설 IP>/32`를 더한다.
-2. Spring 서버 서브넷의 라우팅 테이블(`nsu-demo-public-rt`)에 `172.31.0.0/16 → 피어링 연결`을 더한다.
+2. `nsu-demo` VPC의 라우팅 테이블 **두 곳**에 `172.31.0.0/16 → 피어링 연결`을 더한다.
+   - `nsu-demo-public-rt`: Spring 서버의 서브넷이 쓴다. Spring → AI 요청이 이 길로 간다.
+   - VPC의 기본(main) 라우팅 테이블: RDS가 있는 사설 서브넷(`nsu-demo-private-a`·`private-c`)이 쓴다. 없으면 RDS의 응답이 AI 서버에 돌아가지 않는다.
 
 RDS는 비공개(`PubliclyAccessible=false`) 그대로다.
 
@@ -73,7 +77,7 @@ Spring backend를 한 번 배포해 RDS에 DB와 `vector` 확장이 있어야 �
    scp backend/deploy/ec2/ai-db-user.sql <계정>@<Spring 공인 IP>:/tmp/
    aws ssm get-parameter --name /nsu-demo-admin/AI_DB_PASSWORD --with-decryption --query Parameter.Value --output text \
      --profile nsu-demo --region ap-northeast-2 \
-     | ssh <계정>@<Spring 공인 IP> 'sudo sh -c "umask 077; read -r p; { grep -E \"^POSTGRES_(HOST|PORT|DB)=\" /run/nsu-demo/backend.env; echo POSTGRES_USER=nsu_ai; echo SPRING_DATASOURCE_PASSWORD=\$p; } > /run/nsu-demo/ai.env"'
+     | ssh <계정>@<Spring 공인 IP> 'sudo sh -c "set -e; umask 077; read -r p; [ -n \"\$p\" ]; { grep -E \"^POSTGRES_(HOST|PORT|DB)=\" /run/nsu-demo/backend.env; echo POSTGRES_USER=nsu_ai; echo SPRING_DATASOURCE_PASSWORD=\$p; } > /run/nsu-demo/ai.env"'
    ```
 
 3. RDS 관리자로 SQL을 실행하고 임시 파일을 지운다. 확인 값이 `f | t | f`(관리자 아님, 스키마 만들기 가능, `public`에는 못 만듦)이고 `exit=0`이다.
@@ -81,18 +85,24 @@ Spring backend를 한 번 배포해 RDS에 DB와 `vector` 확장이 있어야 �
    ```bash
    aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryption --query Parameter.Value --output text \
      --profile nsu-demo --region ap-northeast-2 \
-     | ssh <계정>@<Spring 공인 IP> 'sudo env NSU_ENV_FILE=/run/nsu-demo/ai.env /opt/nsu-demo/bin/psql.sh --admin -f /tmp/ai-db-user.sql; echo "exit=$?"; sudo rm -f /run/nsu-demo/ai.env /tmp/ai-db-user.sql'
+     | ssh <계정>@<Spring 공인 IP> 'sudo env NSU_ENV_FILE=/run/nsu-demo/ai.env /opt/nsu-demo/bin/psql.sh --admin -f /tmp/ai-db-user.sql; rc=$?; echo "exit=$rc"; sudo rm -f /run/nsu-demo/ai.env /tmp/ai-db-user.sql; exit $rc'
    ```
 
-4. AI 서버의 `.env`에 비밀번호 줄을 더한다.
+4. AI 서버의 `.env`에 비밀번호 줄을 더한다. 비밀번호를 받지 못하면 `.env`를 바꾸지 않고 실패로 끝난다.
 
    ```bash
    aws ssm get-parameter --name /nsu-demo-admin/AI_DB_PASSWORD --with-decryption --query Parameter.Value --output text \
      --profile nsu-demo --region ap-northeast-2 \
-     | ssh <계정>@<AI 공인 IP> 'sudo sh -c "read -r p; sed -i /^DB_PASSWORD=/d /opt/nsu-ai/.env; echo DB_PASSWORD=\$p >> /opt/nsu-ai/.env"'
+     | ssh <계정>@<AI 공인 IP> 'sudo sh -c "set -e; umask 077; read -r p; [ -n \"\$p\" ]; f=/opt/nsu-ai/.env; sed /^DB_PASSWORD=/d \$f > \$f.new; echo DB_PASSWORD=\$p >> \$f.new; mv \$f.new \$f"'
    ```
 
-5. migration을 돌리고 켠다.
+5. AI 서버에서 RDS까지 연결되는지 본다. `db-ok`가 나오지 않으면 ②를 다시 본다.
+
+   ```bash
+   ssh <계정>@<AI 공인 IP> "timeout 5 bash -c '</dev/tcp/<RDS 엔드포인트>/5432' && echo db-ok"
+   ```
+
+6. migration을 돌리고 켠다.
 
    ```bash
    ssh <계정>@<AI 공인 IP> 'cd /opt/nsu-ai && sudo docker compose run --rm --no-deps ai python -m scripts.database.migrate_embeddings && sudo docker compose up -d'
@@ -154,14 +164,40 @@ Spring은 실패한 곡을 간격을 늘려 가며(최대 1시간) 다시 보내
 - AI 서버는 재부팅하면 컨테이너가 다시 뜬다(`restart: unless-stopped`). 중지했다 켜면 공인 IP가 바뀐다. 사설 IP는 그대로라 Spring 설정은 고치지 않는다.
 - 로그: `cd /opt/nsu-ai && sudo docker compose logs --tail 100 ai`
 
+### 시연 중에 데이터를 초기화할 때
+
+초기화 날짜 전에 시연 DB를 비우거나 새로 만들 때는 AI 서버(EC2)를 남긴다.
+
+1. DB를 건드리기 전에 AI 서버의 컨테이너를 지운다(로그와 받은 음원 사본이 함께 사라진다).
+
+   ```bash
+   ssh <계정>@<AI 공인 IP> 'cd /opt/nsu-ai && sudo docker compose down'
+   ```
+
+2. AI의 곡 데이터를 지운다. DB를 새로 만들면 함께 사라진다. DB를 남기고 비우면 아래를 파일로 만들어 ④의 3번처럼 `psql.sh --admin -f`로 실행한다(임시 환경 파일 없이 기본값).
+
+   ```sql
+   SET ROLE nsu_ai;
+   DROP SCHEMA IF EXISTS ai_embeddings CASCADE;
+   ```
+
+3. Spring의 DB를 다시 준비한 뒤 ④의 2·3·5·6번을 한다(비밀번호는 그대로라 1·4번은 하지 않는다). RDS를 새로 만들어 주소나 보안 그룹이 바뀌었으면 먼저 ③의 `DB_HOST`와 ②의 1번을 고친다.
+4. ④의 "확인"을 하고, ⑥으로 곡 등록과 검색을 확인한다.
+
+AI EC2를 새로 만들었으면 사설 IP가 바뀐다. ②의 1번 규칙과 `RECOMMENDATION_AI_BASE_URL`(⑤)을 새 IP로 바꾼 뒤 ⑥을 확인한다.
+
 ## ⑧ 정리 (평가 뒤)
 
-데이터를 언제 지우는지는 [초기화 runbook](./demo_reset.md)을 따른다.
+데이터를 언제 지우는지와 SSH 접속 기록의 처리는 [초기화 runbook](./demo_reset.md)을 따른다. SSH 접속 기록은 AI 서버 안에만 있으므로 4번 전에 EC2를 종료하지 않는다.
 
 1. Spring의 `RECOMMENDATION_AI_BASE_URL`을 `http://ai.invalid`로 되돌리고 `MUSIC_AIREGISTRATION_ENABLED`를 지운 뒤 ⑤의 2번을 한다.
-2. AI 계정: EC2를 종료하고(디스크와 모델 캐시가 함께 사라진다) 보안 그룹 `nsu-demo-ai`와 `10.80.0.0/16` 경로를 지운다.
-3. Spring 계정: ②에서 더한 RDS 인바운드 규칙과 `172.31.0.0/16` 경로를 지운다. 두 계정의 VPC 피어링 연결도 지운다(한쪽에서 지우면 된다).
-4. RDS를 남겨 두면 AI 데이터와 계정을 지운다. 아래를 파일로 만들어 ④의 3번처럼 `psql.sh --admin -f`로 실행한다(임시 환경 파일 없이 기본값).
+2. AI 서버의 컨테이너를 지운다(로그와 받은 음원 사본이 함께 사라진다).
+
+   ```bash
+   ssh <계정>@<AI 공인 IP> 'cd /opt/nsu-ai && sudo docker compose down'
+   ```
+
+3. RDS를 남겨 두면 AI 데이터와 계정을 지운다. 아래를 파일로 만들어 ④의 3번처럼 `psql.sh --admin -f`로 실행한다(임시 환경 파일 없이 기본값).
 
    ```sql
    SET ROLE nsu_ai;
@@ -175,6 +211,8 @@ Spring은 실패한 곡을 간격을 늘려 가며(최대 1시간) 다시 보내
    DROP ROLE nsu_ai;
    ```
 
-5. Parameter Store `/nsu-demo-admin/AI_DB_PASSWORD`를 지운다.
+4. 초기화 runbook 4-2단계에서 AI 서버의 SSH 접속 기록을 처리한 뒤, AI 계정에서 EC2를 종료하고(디스크와 모델 캐시가 함께 사라진다) 보안 그룹 `nsu-demo-ai`와 `10.80.0.0/16` 경로를 지운다.
+5. Spring 계정: ②에서 더한 RDS 인바운드 규칙과 두 라우팅 테이블의 `172.31.0.0/16` 경로를 지운다. 두 계정의 VPC 피어링 연결도 지운다(한쪽에서 지우면 된다).
+6. Parameter Store `/nsu-demo-admin/AI_DB_PASSWORD`를 지운다.
 
 RDS 스냅샷에는 AI 데이터가 남는다. 스냅샷 삭제는 구축 절차의 정리를 따른다.
