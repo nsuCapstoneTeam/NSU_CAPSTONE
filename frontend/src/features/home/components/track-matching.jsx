@@ -101,6 +101,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
       {...sectionProps}
       className="stage-track stage-track-matching"
       data-scene={current.key}
+      data-from={SCENES[move.from].key}
       aria-labelledby="home-track-matching-title"
     >
       <div

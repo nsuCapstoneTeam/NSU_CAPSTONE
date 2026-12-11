@@ -347,20 +347,24 @@
   color: var(--ink);
   opacity: 0;
   transform: translate(-50%, -50%) scale(calc(var(--board-scale, 1) * 0.8), calc(var(--board-scale, 1) * 0.5));
+  /* 장면을 떠날 때(되돌아가기): 내용이 먼저 사라지고(0.25초), 판이 다시 타원으로 접힌 뒤(0.8초) 흐려지며 플래터로 돌아감 */
   transition:
-    transform 0.9s var(--cam-ease),
-    border-radius 0.9s var(--cam-ease),
-    opacity 0.3s ease;
+    transform 0.8s var(--cam-ease) 0.2s,
+    border-radius 0.8s var(--cam-ease) 0.2s,
+    opacity 0.35s ease 0.75s;
 }
 .stage-track-matching[data-scene='music'] .tt-board-stage {
   border-radius: 18px;
   opacity: 1;
   transform: translate(-50%, -50%) scale(var(--board-scale, 1));
-  transition-delay: 0.35s;
+  transition:
+    transform 0.9s var(--cam-ease) 0.35s,
+    border-radius 0.9s var(--cam-ease) 0.35s,
+    opacity 0.3s ease 0.35s;
 }
 .tt-board-stage > .tt-condition-board {
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.25s ease;
 }
 .stage-track-matching[data-scene='music'] .tt-board-stage > .tt-condition-board {
   opacity: 1;
@@ -369,7 +373,11 @@
 /* 플래터는 조건판이 되므로 이 장면에서는 흐려짐 */
 .stage-track-matching[data-scene='music'] .tt-view .tt-layer[data-part='platter'] {
   opacity: 0;
-  transition-delay: 0.35s;
+  transition-delay: 0s, 0.35s;
+}
+/* 이 장면을 떠날 때는 판이 다 접힌 뒤에 플래터가 다시 나타남 */
+.stage-track-matching[data-from='music']:not([data-scene='music']) .tt-view .tt-layer[data-part='platter'] {
+  transition-delay: 0s, 0.8s;
 }
 /* 조건판 아래 자리: 고르는 동안은 오선(음표가 모임), 다 고르면 완성 문장 */
 .tt-condition-board {
