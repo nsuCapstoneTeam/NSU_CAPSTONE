@@ -1423,6 +1423,25 @@ class VerifyCliTest(VerifyFixture):
         self.assertIn("::error::", out)
         self.assertIn("classpath 파일이 비었다", out)
 
+    def test_verify_command_exits_one_and_names_a_jar_on_the_classpath_that_does_not_exist(self):
+        gone = self.root / "gone.jar"
+        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
+            lines.write(str(gone) + "\n")
+
+        code, out, _ = self.run_verify()
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
+        self.assertIn(str(gone), out)
+
+    def test_verify_command_skips_a_folder_on_the_classpath_that_does_not_exist(self):
+        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
+            lines.write(str(self.root / "resources/test") + "\n")
+
+        code, out, _ = self.run_verify()
+
+        self.assertEqual(0, code, out)
+
     def test_verify_command_exits_one_when_the_assigned_file_is_missing(self):
         code, out, _ = self.run_verify(assigned=self.root / "none.txt")
 

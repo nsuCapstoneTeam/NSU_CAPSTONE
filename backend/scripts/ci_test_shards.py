@@ -326,6 +326,9 @@ class Classpath:
     """
 
     def __init__(self, entries, known):
+        missing_jars = [entry for entry in entries if entry.endswith((".jar", ".zip")) and not Path(entry).exists()]
+        if missing_jars:
+            raise ValueError("classpath 파일에 적힌 jar가 디스크에 없다. %s" % describe_names(missing_jars))
         self.entries = [(Path(entry), Path(entry).is_dir()) for entry in entries if Path(entry).exists()]
         self.headers = dict(known)
         self.jar_members = {}
