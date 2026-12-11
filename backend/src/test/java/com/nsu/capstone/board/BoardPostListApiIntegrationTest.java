@@ -41,6 +41,26 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(page.get("items").get(1).get("isMine").asBoolean()).isTrue();
     }
 
+    @Test
+    void size만큼_끊어_주고_nextCursor를_넘기면_다음_쪽이며_마지막_쪽의_nextCursor는_null이다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        for (int i = 1; i <= 5; i++) {
+            clock.set(NOW.plusSeconds(60L * i));
+            postBoard(writer, UUID.randomUUID(), "FREE", "글 " + i, "본문").andExpect(status().isCreated());
+        }
+
+        JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
+        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+        JsonNode third = json(listBoard(writer, "size=2&cursor=" + second.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(titles(first)).containsExactly("글 5", "글 4");
+        assertThat(titles(second)).containsExactly("글 3", "글 2");
+        assertThat(titles(third)).containsExactly("글 1");
+        assertThat(third.get("nextCursor").isNull()).isTrue();
+    }
+
     private JsonNode json(ResultActions result) throws Exception {
         return objectMapper.readTree(result.andReturn().getResponse().getContentAsString());
     }

@@ -120,10 +120,11 @@ public class BoardPostController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public BoardPostSliceResponse list(
             @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) String cursor,
             @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
                     @RequestParam(required = false)
                     String size) {
-        return BoardPostSliceResponse.from(posts.list(userId(jwt), size));
+        return BoardPostSliceResponse.from(posts.list(userId(jwt), cursor, size));
     }
 
     @GetMapping("/{postId}")

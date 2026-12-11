@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -91,14 +92,30 @@ class BoardPostStore {
                 == 1;
     }
 
-    /** 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. */
-    List<BoardPost> latest(int limit) {
+    /**
+     * 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. {@code after}가 있으면
+     * 그 위치 다음부터다. 첫 쪽과 다음 쪽의 문장을 따로 둔다(V24 부분 인덱스 {@code idx_board_posts_latest}).
+     */
+    List<BoardPost> latest(@Nullable PostCursor after, int limit) {
+        if (after == null) {
+            return jdbc.sql("""
+                    SELECT id, author_id, category, title, body, created_at
+                    FROM board_posts
+                    WHERE deleted_at IS NULL
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :limit""")
+                    .param("limit", limit)
+                    .query(BoardPostStore::livePost)
+                    .list();
+        }
         return jdbc.sql("""
                 SELECT id, author_id, category, title, body, created_at
                 FROM board_posts
-                WHERE deleted_at IS NULL
+                WHERE deleted_at IS NULL AND (created_at, id) < (:createdAt, :id)
                 ORDER BY created_at DESC, id DESC
                 LIMIT :limit""")
+                .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))
+                .param("id", after.id())
                 .param("limit", limit)
                 .query(BoardPostStore::livePost)
                 .list();
