@@ -10,8 +10,10 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -201,6 +203,38 @@ class MusicTable {
                 .update();
     }
 
+    /**
+     * 아티스트가 자기 곡을 지운다. 삭제하지 않았고 중단되지 않은 곡만 지우며, 지웠으면 true다(ADR music_upload/09 §4). 조건은 잠금 규칙 밖의
+     * 쓰기에 대한 마지막 방어선이다.
+     */
+    boolean deleteByArtist(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        UPDATE music
+                        SET deleted_at = now(), deleted_reason = 'ARTIST_DELETED', audio_revision = audio_revision + 1
+                        WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL AND suspended_at IS NULL
+                        """)
+                        .param("musicId", musicId)
+                        .param("artistId", artist.getArtistId())
+                        .update()
+                == 1;
+    }
+
+    /**
+     * 이 아티스트의 삭제하지 않은 곡 행을 잠그고 권리 중단됐는지 읽는다. 곡이 없으면 비어 있다. 잠금 없이 곡 행만 바꾸는 권리 중단·재개와 이 잠금으로
+     * 한 줄로 선다(ADR music_upload/09 §4).
+     */
+    Optional<Boolean> lockLiveSongSuspension(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT suspended_at IS NOT NULL FROM music
+                        WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL
+                        FOR NO KEY UPDATE
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .query(Boolean.class)
+                .optional();
+    }
+
     /** 그 revision의 원본 객체 키. 없는 revision이면 비어 있다. */
     Optional<ObjectKey> findAudioKey(UUID musicId, long audioRevision) {
         return jdbc.sql("""
@@ -227,24 +261,28 @@ class MusicTable {
                 .map(ObjectKey::stored);
     }
 
-    /** 그 곡이 가리키는 객체 키 전부: 모든 revision의 원본, 이용허락서, 등록증 */
-    List<ObjectKey> findObjectKeys(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
-        return jdbc
-                .sql("""
-                        SELECT object_key FROM music_audio_revisions WHERE music_id = :musicId AND artist_id = :artistId
+    /**
+     * 곡마다 지울 객체 키: 모든 revision의 원본, 이용허락서, 등록증(ADR music_upload/09 §5 3). 서류 보존 곡은 원본만 고른다. 키가 없는
+     * 곡은 빠진다.
+     */
+    Map<UUID, List<ObjectKey>> findObjectKeys(Collection<UUID> musicIds) {
+        Map<UUID, List<ObjectKey>> keys = new HashMap<>();
+        jdbc.sql("""
+                        SELECT r.music_id, r.object_key FROM music_audio_revisions r WHERE r.music_id IN (:ids)
                         UNION ALL
-                        SELECT object_key FROM music_rights_licenses WHERE music_id = :musicId AND artist_id = :artistId
+                        SELECT l.music_id, l.object_key FROM music_rights_licenses l JOIN music m ON m.id = l.music_id
+                        WHERE l.music_id IN (:ids) AND NOT m.objects_retain_documents
                         UNION ALL
-                        SELECT registration_certificate_key FROM music
-                        WHERE id = :musicId AND artist_id = :artistId AND registration_certificate_key IS NOT NULL
+                        SELECT m.id, m.registration_certificate_key FROM music m
+                        WHERE m.id IN (:ids) AND m.registration_certificate_key IS NOT NULL
+                            AND NOT m.objects_retain_documents
                         """)
-                .param("musicId", musicId)
-                .param("artistId", artist.getArtistId())
-                .query(String.class)
+                .param("ids", musicIds)
+                .query((rs, rowNum) -> Map.entry(rs.getObject(1, UUID.class), ObjectKey.stored(rs.getString(2))))
                 .list()
-                .stream()
-                .map(ObjectKey::stored)
-                .toList();
+                .forEach(row -> keys.computeIfAbsent(row.getKey(), id -> new ArrayList<>())
+                        .add(row.getValue()));
+        return keys;
     }
 
     /** 아티스트마다 등록정보 일치가 남은 곡의 등록부. 중단하거나 삭제한 곡은 뺀다. 한 번의 조회로 읽는다. */

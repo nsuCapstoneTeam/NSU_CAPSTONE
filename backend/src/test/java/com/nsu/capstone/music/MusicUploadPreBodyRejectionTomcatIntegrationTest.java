@@ -38,7 +38,7 @@ import org.springframework.test.context.TestPropertySource;
             "user-request-limit.budgets.music.refill-every=PT1H",
             "nsu.test.demo-write.real-decision=true",
             "app.demo-write.allowed-emails=prebody-unverified@example.com,prebody-verified@example.com,"
-                    + "prebody-registration@example.com,prebody-partner@example.com"
+                    + "prebody-registration@example.com,prebody-partner@example.com,prebody-delete@example.com"
         })
 class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationTestBase {
 
@@ -114,12 +114,36 @@ class MusicUploadPreBodyRejectionTomcatIntegrationTest extends EventIntegrationT
     }
 
     @Test
+    void 곡_삭제도_업로드와_같은_곡_API_한도를_쓰고_넘으면_Retry_After와_함께_429다() throws Exception {
+        User artist = newUser(UserRole.ARTIST, "prebody-delete@example.com");
+
+        assertThat(deleteSong(artist).statusCode()).isEqualTo(404);
+        HttpResponse<String> refused = submitRegistration(artist);
+
+        assertThat(refused.statusCode()).isEqualTo(429);
+        assertThat(refused.headers().firstValue("Retry-After")).isPresent();
+        assertThat(deleteSong(artist).statusCode()).isEqualTo(429);
+    }
+
+    @Test
     void EVENT_PARTNER의_곡_API_요청은_403이고_한도에_세지_않는다() throws Exception {
         User partner = newUser(UserRole.EVENT_PARTNER, "prebody-partner@example.com");
 
         assertThat(submitRegistration(partner).statusCode()).isEqualTo(403);
+        assertThat(deleteSong(partner).statusCode()).isEqualTo(403);
         assertThat(submitRegistration(partner).statusCode()).isEqualTo(403);
         assertThat(upload(partner).statusCode()).isEqualTo(403);
+    }
+
+    private HttpResponse<String> deleteSong(User caller) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/me/music/" + UUID.randomUUID()))
+                .header("Authorization", bearer(caller))
+                .DELETE()
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     private HttpResponse<String> submitRegistration(User caller) throws IOException, InterruptedException {

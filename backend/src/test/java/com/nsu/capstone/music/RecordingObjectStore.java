@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /** 저장소 대역. 부른 키를 순서대로 남기고, 정해 둔 키는 실패한다. */
 class RecordingObjectStore implements PrivateObjectStore {
@@ -37,8 +38,14 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     final Set<String> deleteFailures = ConcurrentHashMap.newKeySet();
 
+    /** 던지지 않고 지우지 못했다고 답할 키 */
+    final Set<String> deleteRefusals = ConcurrentHashMap.newKeySet();
+
     /** 올리기 전에 부른다. 요청을 저장 중에 멈춰 둘 때 쓴다. */
     volatile Runnable beforePut = () -> {};
+
+    /** 지우기 전에 부른다. 정리 작업을 저장소 호출 중에 멈춰 둘 때 쓴다. */
+    volatile Runnable beforeDelete = () -> {};
 
     @Override
     public boolean put(ObjectKey key, IncomingFile content, String contentType) {
@@ -68,13 +75,20 @@ class RecordingObjectStore implements PrivateObjectStore {
     }
 
     @Override
-    public void delete(List<ObjectKey> keys) {
+    public Set<ObjectKey> delete(List<ObjectKey> keys) {
+        beforeDelete.run();
         List<String> values = keys.stream().map(ObjectKey::getValue).toList();
         deleteCalls.add(values);
         deletes.addAll(values);
         if (values.stream().anyMatch(deleteFailures::contains)) {
             throw new IllegalStateException("delete failed");
         }
+        // 실제 저장소처럼 응답에서 새로 만든 키를 돌려준다. 받은 인스턴스와 같다고 기대하면 안 된다
+        return keys.stream()
+                .map(ObjectKey::getValue)
+                .filter(value -> !deleteRefusals.contains(value))
+                .map(ObjectKey::stored)
+                .collect(Collectors.toSet());
     }
 
     @Override
@@ -82,6 +96,7 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     void reset() {
         beforePut = () -> {};
+        beforeDelete = () -> {};
         puts.clear();
         contentTypes.clear();
         contents.clear();
@@ -93,5 +108,6 @@ class RecordingObjectStore implements PrivateObjectStore {
         failures.clear();
         existing.clear();
         deleteFailures.clear();
+        deleteRefusals.clear();
     }
 }

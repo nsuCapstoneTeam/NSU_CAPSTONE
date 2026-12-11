@@ -3,6 +3,7 @@ package com.nsu.capstone.music;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.music.domain.RightsBasis;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AccessLevel;
@@ -68,8 +69,7 @@ class AiInputRejections {
             return new Judgement(Outcome.KEPT, keepReason);
         }
         table.deleteForRejectedInput(artist, musicId);
-        // shortcut: 지우지 못한 객체는 WARN만 남는다, NSU-103의 정리 작업이 생기면 다시 본다
-        table.findObjectKeys(artist, musicId).forEach(scope::deleteAfterCommit);
+        table.findObjectKeys(List.of(musicId)).values().forEach(keys -> keys.forEach(scope::deleteAfterCommit));
         return new Judgement(Outcome.DELETED, null);
     }
 

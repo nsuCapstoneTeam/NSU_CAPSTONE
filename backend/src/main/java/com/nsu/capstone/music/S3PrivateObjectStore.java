@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -87,12 +89,13 @@ class S3PrivateObjectStore implements PrivateObjectStore {
     }
 
     @Override
-    public void delete(List<ObjectKey> keys) {
+    public Set<ObjectKey> delete(List<ObjectKey> keys) {
+        Set<ObjectKey> confirmed = new HashSet<>();
         // 객체 목록이 빈 DeleteObjects는 S3가 거절한다. 키가 없으면 묶음도 없다
         for (int from = 0; from < keys.size(); from += MAX_KEYS_PER_DELETE) {
             List<ObjectKey> batch = keys.subList(from, Math.min(from + MAX_KEYS_PER_DELETE, keys.size()));
             try {
-                deleteBatch(batch);
+                confirmed.addAll(deleteBatch(batch));
             } catch (SdkException e) {
                 // 실패한 묶음의 키는 여기서만 안다. 커밋 뒤 삭제라, 남는 객체를 줄이도록 나머지 묶음도 보낸다
                 // 키마다 예외를 붙이면 같은 스택이 묶음 크기만큼 남는다
@@ -100,17 +103,24 @@ class S3PrivateObjectStore implements PrivateObjectStore {
                 batch.forEach(key -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {}", key.getValue()));
             }
         }
+        return confirmed;
     }
 
-    private void deleteBatch(List<ObjectKey> keys) {
+    /** 저장소가 지우지 못했다고 답한 키를 뺀 나머지를 돌려준다. */
+    private List<ObjectKey> deleteBatch(List<ObjectKey> keys) {
         List<ObjectIdentifier> objects = keys.stream()
                 .map(key -> ObjectIdentifier.builder().key(key.getValue()).build())
                 .toList();
         // 키별 실패는 예외가 아니라 응답에 담겨 온다
+        Set<String> refused = new HashSet<>();
         s3.deleteObjects(request -> request.bucket(bucket)
                         .delete(delete -> delete.objects(objects).quiet(true)))
                 .errors()
-                .forEach(error -> log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {} ({})", error.key(), error.code()));
+                .forEach(error -> {
+                    log.warn("객체를 지우지 못해 정리 작업에 맡긴다: {} ({})", error.key(), error.code());
+                    refused.add(error.key());
+                });
+        return keys.stream().filter(key -> !refused.contains(key.getValue())).toList();
     }
 
     @Override

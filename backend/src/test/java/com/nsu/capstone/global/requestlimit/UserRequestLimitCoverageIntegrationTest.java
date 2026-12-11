@@ -111,6 +111,24 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 관심_아티스트_저장과_해제는_SAVED_ARTIST_한도를_쓴다() {
+        Map<String, RequestBudget> budgets = new LinkedHashMap<>();
+        appHandlers().forEach((info, handler) -> {
+            UserRequestLimit limit = handler.getMethodAnnotation(UserRequestLimit.class);
+            for (String path : info.getPatternValues()) {
+                if (path.startsWith("/api/v1/me/saved-artists") && limit != null) {
+                    budgets.put(info.getMethodsCondition().getMethods() + " " + path, limit.value());
+                }
+            }
+        });
+
+        assertThat(budgets)
+                .containsOnly(
+                        Map.entry("[PUT] /api/v1/me/saved-artists/{artistId}", RequestBudget.SAVED_ARTIST),
+                        Map.entry("[DELETE] /api/v1/me/saved-artists/{artistId}", RequestBudget.SAVED_ARTIST));
+    }
+
+    @Test
     void 행사_등록은_검사_대상에_들어_있다() {
         assertThat(targets(appHandlers())).contains("POST /api/v1/events");
     }
