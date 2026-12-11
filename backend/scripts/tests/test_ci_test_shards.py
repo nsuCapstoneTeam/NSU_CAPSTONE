@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -935,13 +936,22 @@ class RepositoryWeightsFileTest(unittest.TestCase):
         self.assertEqual([], self.problems_in("a.BIntegrationTest 200\na.AIntegrationTest 200\n"))
 
 
+GIT_REPOSITORY_VARIABLES = subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True, stdout=subprocess.PIPE,
+                                          universal_newlines=True).stdout.split()
+
+
+def without_git_repository_variables(environment):
+    """git hook처럼 GIT_DIR 등이 잡힌 곳에서 돌려도 다른 저장소를 보지 않게 저장소 지정 변수를 뺀 사본."""
+    return dict((key, value) for key, value in environment.items() if key not in GIT_REPOSITORY_VARIABLES)
+
+
 class GitRepo:
-    """임시 git 저장소. 사용자·시스템 git 설정에 기대지 않는다(러너에는 전역 설정이 없다)."""
+    """임시 git 저장소. 사용자·시스템 git 설정과 호출자의 저장소 지정 변수에 기대지 않는다(러너에는 전역 설정이 없다)."""
 
     def __init__(self, directory):
         self.path = Path(directory)
         self.path.mkdir(parents=True, exist_ok=True)
-        self.env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        self.env = dict(without_git_repository_variables(os.environ), GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
         self.git("init", "-q", "-b", "main")
 
     def git(self, *args):
@@ -968,8 +978,18 @@ class GitRepo:
         return head
 
 
-class DetectChangesTest(unittest.TestCase):
+class IsolatedGitTestCase(unittest.TestCase):
+    """detect_changes가 읽는 os.environ에서 저장소 지정 변수를 뺀다. 시험 메서드는 두지 않는다."""
+
     def setUp(self):
+        patcher = mock.patch.dict(os.environ, without_git_repository_variables(os.environ), clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class DetectChangesTest(IsolatedGitTestCase):
+    def setUp(self):
+        super().setUp()
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.repo = GitRepo(self.temp.name)
@@ -1052,6 +1072,23 @@ class DetectChangesTest(unittest.TestCase):
         self.assertIn("부모", reason)
 
 
+class CallerGitEnvironmentTest(unittest.TestCase):
+    def test_git_tests_pass_when_the_caller_points_git_dir_at_another_repository(self):
+        with tempfile.TemporaryDirectory() as folder:
+            other = GitRepo(Path(folder) / "other")
+            other.write("only.txt")
+            other_head = other.commit("other repository")
+            environment = dict(os.environ, GIT_DIR=str(other.path / ".git"))
+
+            done = subprocess.run([sys.executable, "-m", "unittest", "-q", "test_ci_test_shards.DetectChangesTest",
+                                   "test_ci_test_shards.ChangesCliTest"], cwd=str(Path(__file__).resolve().parent),
+                                  env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+
+            self.assertEqual(0, done.returncode, done.stdout)
+            self.assertEqual(other_head, other.git("rev-parse", "HEAD"))
+            self.assertEqual("1", other.git("rev-list", "--count", "--all"))
+
+
 def run_cli(*arguments):
     """명령행처럼 main()을 부르고 (종료 코드, 표준출력)을 돌려준다."""
     out = io.StringIO()
@@ -1060,8 +1097,9 @@ def run_cli(*arguments):
     return code, out.getvalue()
 
 
-class ChangesCliTest(unittest.TestCase):
+class ChangesCliTest(IsolatedGitTestCase):
     def setUp(self):
+        super().setUp()
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.repo = GitRepo(Path(self.temp.name) / "repo")
