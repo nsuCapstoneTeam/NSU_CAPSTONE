@@ -152,6 +152,7 @@ class MusicController {
 
     @DeleteMapping("/api/v1/me/music/{musicId}")
     @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.MUSIC)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@AuthenticationPrincipal Jwt caller, @PathVariable String musicId) {
         deletions.delete(UUID.fromString(caller.getSubject()), musicId);
