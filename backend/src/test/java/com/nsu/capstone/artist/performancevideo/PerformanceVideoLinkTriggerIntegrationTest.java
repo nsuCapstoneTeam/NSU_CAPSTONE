@@ -1,0 +1,212 @@
+package com.nsu.capstone.artist.performancevideo;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+import org.postgresql.util.PSQLException;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** 17 §5.1·§5.3과 §9 "탈퇴와 트리거"의 DB 장치(삽입 가드, 상한, 소유자 고정, 탈퇴 파기). 운영자 SQL처럼 앱을 거치지 않는다. */
+class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
+
+    /** 이 표 말고도 users 탈퇴에 걸린 트리거. READ COMMITTED 검사를 이 표의 트리거 혼자 하는지 보려고 그 트랜잭션에서만 끈다. */
+    private static final String OTHER_WITHDRAWAL_TRIGGERS = "trg_users_withdrawal_delete_artist_profile,"
+            + " DISABLE TRIGGER trg_users_withdrawal_delete_audio_url_issuances,"
+            + " DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal";
+
+    @Autowired
+    DataSource dataSource;
+
+    @Test
+    void 탈퇴하면_그_아티스트의_링크만_지워진다() {
+        User other = newUser(UserRole.ARTIST, "other-artist@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+        insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "같은 영상");
+
+        changeStatus(artist, "WITHDRAWN");
+
+        assertThat(linkRows(artist)).isZero();
+        assertThat(linkRows(other)).isOne();
+    }
+
+    @Test
+    void 정지하면_링크가_그대로다() {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+
+        changeStatus(artist, "SUSPENDED");
+
+        assertThat(linkRows(artist)).isOne();
+    }
+
+    @Test
+    void READ_COMMITTED가_아닌_트랜잭션의_탈퇴는_예외이고_상태와_링크가_그대로다() throws Exception {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE users DISABLE TRIGGER " + OTHER_WITHDRAWAL_TRIGGERS);
+                assertThatThrownBy(() -> statement.executeUpdate(
+                                "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'"))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("READ COMMITTED")
+                        .hasMessageContaining("공연 영상 링크 파기");
+            } finally {
+                connection.rollback();
+                connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+                connection.setAutoCommit(true);
+            }
+        }
+
+        assertThat(linkRows(artist)).isOne();
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM users WHERE id = ?", String.class, artist.getId()))
+                .isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void 같은_이름의_임시_표가_있는_연결에서_탈퇴해도_실제_표에서_지운다() throws Exception {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute("CREATE TEMP TABLE performance_video_links (artist_id uuid)");
+                statement.execute("INSERT INTO pg_temp.performance_video_links VALUES ('" + artist.getId() + "')");
+
+                statement.executeUpdate(
+                        "UPDATE public.users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'");
+
+                assertThat(count(statement, "pg_temp.performance_video_links"))
+                        .as("임시 표")
+                        .isOne();
+            } finally {
+                statement.execute("DROP TABLE IF EXISTS pg_temp.performance_video_links");
+            }
+        }
+
+        assertThat(linkRows(artist)).as("실제 표").isZero();
+    }
+
+    @Test
+    void 정지_탈퇴_계정과_EVENT_PARTNER의_행은_DB가_거절한다() {
+        User suspended = newUser(UserRole.ARTIST, "suspended@example.com");
+        User withdrawn = newUser(UserRole.ARTIST, "withdrawn@example.com");
+        changeStatus(suspended, "SUSPENDED");
+        changeStatus(withdrawn, "WITHDRAWN");
+
+        for (User owner : new User[] {suspended, withdrawn, partner}) {
+            assertThat(sqlState(() -> insertRow(owner, "YOUTUBE", YOUTUBE_ID, null, "영상")))
+                    .as(owner.getEmail())
+                    .isEqualTo("23514");
+        }
+    }
+
+    @Test
+    void 임시_users에_ACTIVE_행을_둔_연결에서도_실제로_정지된_아티스트의_행은_거절한다() throws Exception {
+        changeStatus(artist, "SUSPENDED");
+
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute("CREATE TEMP TABLE users (id uuid, role text, status text)");
+                statement.execute("INSERT INTO pg_temp.users VALUES ('" + artist.getId() + "', 'ARTIST', 'ACTIVE')");
+
+                assertThatThrownBy(() -> statement.executeUpdate("INSERT INTO public.performance_video_links"
+                                + " (id, artist_id, platform, video_id, title, created_at) VALUES (gen_random_uuid(), '"
+                                + artist.getId() + "', 'YOUTUBE', '" + YOUTUBE_ID + "', '영상', now())"))
+                        .isInstanceOfSatisfying(
+                                SQLException.class,
+                                e -> assertThat(e.getSQLState()).isEqualTo("23514"));
+            } finally {
+                statement.execute("DROP TABLE IF EXISTS pg_temp.users");
+            }
+        }
+    }
+
+    @Test
+    void 아티스트당_11번째_행은_상한_제약으로_거절된다() {
+        insertYoutubeRows(artist, 10);
+
+        assertThatThrownBy(() -> insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "11번째"))
+                .rootCause()
+                .isInstanceOfSatisfying(PSQLException.class, e -> {
+                    assertThat(e.getSQLState()).isEqualTo("23514");
+                    assertThat(e.getServerErrorMessage().getConstraint()).isEqualTo("ck_performance_video_links_limit");
+                });
+        assertThat(linkRows(artist)).isEqualTo(10);
+    }
+
+    @Test
+    void 다른_아티스트의_행은_상한에_세지_않는다() {
+        User other = newUser(UserRole.ARTIST, "other-artist@example.com");
+        insertYoutubeRows(other, 10);
+
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        assertThat(linkRows(artist)).isOne();
+    }
+
+    @Test
+    void READ_COMMITTED가_아닌_트랜잭션의_INSERT는_거절된다() throws Exception {
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            try (Statement statement = connection.createStatement()) {
+                assertThatThrownBy(() -> statement.executeUpdate("INSERT INTO performance_video_links"
+                                + " (id, artist_id, platform, video_id, title, created_at) VALUES (gen_random_uuid(), '"
+                                + artist.getId() + "', 'YOUTUBE', '" + YOUTUBE_ID + "', '영상', now())"))
+                        .isInstanceOfSatisfying(
+                                SQLException.class,
+                                e -> assertThat(e.getSQLState()).isEqualTo("25000"));
+            } finally {
+                connection.rollback();
+                connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+                connection.setAutoCommit(true);
+            }
+        }
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
+    void 행의_아티스트를_바꾸는_UPDATE는_거절된다() {
+        User other = newUser(UserRole.ARTIST, "other-artist@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+
+        assertThat(sqlState(() -> jdbcTemplate.update(
+                        "UPDATE performance_video_links SET artist_id = ? WHERE artist_id = ?",
+                        other.getId(),
+                        artist.getId())))
+                .isEqualTo("23514");
+        assertThat(linkRows(artist)).isOne();
+    }
+
+    /** 새 함수가 search_path 고정을 빠뜨리면 여기서 걸린다. */
+    @Test
+    void 트리거_함수는_모두_search_path를_고정한다() {
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT p.proname || ' ' || coalesce(array_to_string(p.proconfig, ';'), '')"
+                                + " FROM pg_proc p WHERE p.proname LIKE 'performance\\_video\\_links%'",
+                        String.class))
+                .containsExactlyInAnyOrder(
+                        "performance_video_links_insert_guard search_path=pg_catalog, pg_temp",
+                        "performance_video_links_keep_owner search_path=pg_catalog, pg_temp",
+                        "performance_video_links_erase_on_withdrawal search_path=pg_catalog, pg_temp");
+    }
+
+    private static long count(Statement statement, String table) throws SQLException {
+        try (ResultSet rows = statement.executeQuery("SELECT count(*) FROM " + table)) {
+            rows.next();
+            return rows.getLong(1);
+        }
+    }
+}

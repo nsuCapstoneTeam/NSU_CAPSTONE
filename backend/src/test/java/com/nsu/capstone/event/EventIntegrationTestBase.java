@@ -136,6 +136,7 @@ public abstract class EventIntegrationTestBase {
         jdbcTemplate.update("DELETE FROM event_partner_profiles");
         jdbcTemplate.update("DELETE FROM artist_profiles");
         jdbcTemplate.update("DELETE FROM artist_schedules");
+        jdbcTemplate.update("DELETE FROM performance_video_links");
         userRepository.deleteAll();
         partner = newUser(UserRole.EVENT_PARTNER, "partner@example.com");
     }

@@ -1,0 +1,111 @@
+-- 공연 영상 링크 (17 공연 영상 링크 API §5, ADR external_links/01).
+-- 한 행이 링크 하나다. artist_id가 users.id를 참조한다. FK에 ON DELETE를 두지 않는다.
+-- 원래 주소는 저장하지 않는다. 응답 url은 서버가 platform·video_id·vimeo_hash로 만든다(ADR 4번).
+
+-- FK를 만들 때 users에 SHARE ROW EXCLUSIVE 잠금이 필요하다. 3초 안에 얻지 못하면 마이그레이션을 실패시킨다.
+SET LOCAL lock_timeout = '3s';
+
+CREATE TABLE performance_video_links (
+    id         UUID        PRIMARY KEY,
+    artist_id  UUID        NOT NULL REFERENCES users (id),
+    platform   TEXT        NOT NULL,
+    video_id   TEXT        NOT NULL,
+    vimeo_hash TEXT,
+    title      VARCHAR(60) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    -- 같은 아티스트의 같은 영상은 하나다. 목록·개수·탈퇴 삭제·FK가 이 색인의 앞 칸(artist_id)을 쓴다.
+    CONSTRAINT uq_performance_video_links_video UNIQUE (artist_id, platform, video_id),
+    CONSTRAINT ck_performance_video_links_platform CHECK (platform IN ('YOUTUBE', 'VIMEO')),
+    -- 화면의 \w는 ASCII다. DB 정규식의 \w는 로캘에 따라 다른 글자를 포함할 수 있어 집합을 적는다.
+    CONSTRAINT ck_performance_video_links_video_id CHECK (
+        (platform = 'YOUTUBE' AND video_id ~ '^[A-Za-z0-9_-]{11}$')
+        OR (platform = 'VIMEO' AND video_id ~ '^[0-9]{6,12}$')
+    ),
+    CONSTRAINT ck_performance_video_links_vimeo_hash CHECK (
+        vimeo_hash IS NULL OR (platform = 'VIMEO' AND vimeo_hash ~ '^[0-9a-f]{6,20}$')
+    ),
+    -- 제목은 앱이 앞뒤에서 지우는 글자(UserText.spacing)가 아닌 글자를 하나 이상 담는다(V13 ck_artist_schedules_title과 같은 식).
+    CONSTRAINT ck_performance_video_links_title CHECK (
+        title ~ '[^\u0009-\u000D\u001C-\u0020\u00A0\u1680\u2000-\u200B\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF]'
+    )
+);
+-- shortcut: (platform, video_id) 색인이 없어 runbook의 영상 ID 조회는 표 전체를 읽는다. 행이 10만 개를 넘으면 색인을 더한다.
+
+-- 트리거 함수는 search_path를 고정하고 표를 트리거가 걸린 표의 스키마(TG_TABLE_SCHEMA)로 한정한다.
+-- 운영자 세션의 search_path나 같은 이름의 임시 표에 기대지 않기 위해서다(V11·V29와 같은 장치).
+
+-- 새 행은 ACTIVE ARTIST만, 아티스트당 10개까지 받는다(ADR 6·7번). 운영자 SQL처럼 앱을 거치지 않는 경로도 막는다.
+CREATE FUNCTION performance_video_links_insert_guard() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    owner_id UUID;
+    link_count BIGINT;
+BEGIN
+    -- 세기는 잠금 뒤의 새 스냅숏에 기댄다. 높은 격리 수준은 앞 트랜잭션의 행을 놓치므로 거절한다(V13과 같다).
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION '공연 영상 링크 추가는 READ COMMITTED에서만 처리한다: %',
+            current_setting('transaction_isolation')
+            USING ERRCODE = 'invalid_transaction_state';
+    END IF;
+    -- 탈퇴 UPDATE와 순서를 정하려고 users를 FOR SHARE로 읽는다.
+    EXECUTE format('SELECT id FROM %I.users WHERE id = $1 AND role = ''ARTIST'' AND status = ''ACTIVE'' FOR SHARE',
+                   TG_TABLE_SCHEMA)
+        INTO owner_id USING NEW.artist_id;
+    IF owner_id IS NULL THEN
+        RAISE EXCEPTION '활성 아티스트만 공연 영상 링크를 추가한다'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'ck_performance_video_links_active_artist';
+    END IF;
+    -- 키는 앱(PerformanceVideoLinkRepository.lockArtist)의 아티스트별 잠금과 같아야 한다.
+    PERFORM pg_advisory_xact_lock(hashtextextended('performance_video_links:' || NEW.artist_id::text, 0));
+    EXECUTE format('SELECT count(*) FROM %I.performance_video_links WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        INTO link_count USING NEW.artist_id;
+    IF link_count >= 10 THEN
+        RAISE EXCEPTION '공연 영상 링크는 아티스트당 10개까지다'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'ck_performance_video_links_limit';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_performance_video_links_insert_guard
+    BEFORE INSERT ON performance_video_links
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_insert_guard();
+
+-- 가드는 INSERT에만 있으므로 주인을 바꾸는 UPDATE는 막는다.
+CREATE FUNCTION performance_video_links_keep_owner() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF NEW.artist_id <> OLD.artist_id THEN
+        RAISE EXCEPTION '공연 영상 링크의 주인은 바꿀 수 없다' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_performance_video_links_keep_owner
+    BEFORE UPDATE OF artist_id ON performance_video_links
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_keep_owner();
+
+-- 탈퇴(ADR 7번): users.status가 WITHDRAWN이 되는 UPDATE의 같은 트랜잭션에서 그 사용자의 행을 지운다.
+CREATE FUNCTION performance_video_links_erase_on_withdrawal() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    -- REPEATABLE READ에서는 탈퇴 스냅숏 뒤에 커밋된 행을 보지 못해 남길 수 있다.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION '탈퇴는 READ COMMITTED에서만 처리한다(공연 영상 링크 파기): %',
+            current_setting('transaction_isolation');
+    END IF;
+    EXECUTE format('DELETE FROM %I.performance_video_links WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        USING NEW.id;
+    RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
+    AFTER UPDATE OF status ON users
+    FOR EACH ROW
+    WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
+    EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
