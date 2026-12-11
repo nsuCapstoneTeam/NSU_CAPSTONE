@@ -16,12 +16,11 @@ import tools.jackson.databind.JsonNode;
 class BoardPostCreateApiIntegrationTest extends BoardPostIntegrationTestBase {
 
     @Test
-    void 쓰기_자격이_있으면_201과_게시글을_돌려주고_Location은_없다() throws Exception {
+    void 쓰기_자격이_있으면_201과_게시글을_돌려주고_Location은_상세_경로다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
 
         var result = postBoard(writer, UUID.randomUUID(), "RECRUITMENT", " 송년회 듀오 ", "12/20 19시")
                 .andExpect(status().isCreated())
-                .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.category").value("RECRUITMENT"))
                 .andExpect(jsonPath("$.title").value("송년회 듀오"))
                 .andExpect(jsonPath("$.body").value("12/20 19시"))
@@ -31,6 +30,8 @@ class BoardPostCreateApiIntegrationTest extends BoardPostIntegrationTestBase {
                 .andReturn();
 
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertThat(result.getResponse().getHeader("Location"))
+                .isEqualTo("/api/v1/board-posts/" + body.get("id").asString());
         assertThat(body.propertyNames())
                 .containsExactlyInAnyOrderElementsOf(
                         Set.of("id", "category", "title", "body", "author", "isMine", "createdAt"));
@@ -49,6 +50,9 @@ class BoardPostCreateApiIntegrationTest extends BoardPostIntegrationTestBase {
 
         String again = postBoard(writer, key, "FREE", " 제목 ", "본문")
                 .andExpect(status().isCreated())
+                .andExpect(header().string(
+                        "Location",
+                        "/api/v1/board-posts/" + objectMapper.readTree(first).get("id").asString()))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();

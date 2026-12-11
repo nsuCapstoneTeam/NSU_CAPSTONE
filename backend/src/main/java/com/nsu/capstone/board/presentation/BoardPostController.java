@@ -16,6 +16,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.net.URI;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -72,14 +73,16 @@ public class BoardPostController {
             responseCode = "503",
             description = "BOARD_POST_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    public BoardPostResponse create(
+    public ResponseEntity<BoardPostResponse> create(
             @AuthenticationPrincipal Jwt jwt,
             @Parameter(required = true) @RequestHeader(value = "Idempotency-Key", required = false)
                     String idempotencyKey,
             @RequestBody BoardPostRequest request) {
         UUID key = idempotencyKey(idempotencyKey);
         PostSubmission submission = new PostSubmission(request.category(), request.title(), request.body());
-        return BoardPostResponse.from(posts.create(userId(jwt), key, submission));
+        BoardPostResponse created = BoardPostResponse.from(posts.create(userId(jwt), key, submission));
+        return ResponseEntity.created(URI.create("/api/v1/board-posts/" + created.id()))
+                .body(created);
     }
 
     @DeleteMapping("/{postId}")
