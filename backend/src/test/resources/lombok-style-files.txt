@@ -492,6 +492,10 @@ src/main/java/com/nsu/capstone/profileimage/ProfileImageWriter.java
 src/main/java/com/nsu/capstone/profileimage/ProfileImages.java
 src/main/java/com/nsu/capstone/profileimage/S3ProfileImageStore.java
 src/main/java/com/nsu/capstone/profileimage/SignedUrl.java
+src/main/java/com/nsu/capstone/board/application/BoardPostSlice.java
+src/main/java/com/nsu/capstone/board/application/PageSize.java
+src/main/java/com/nsu/capstone/board/application/PostCursor.java
+src/main/java/com/nsu/capstone/board/presentation/dto/BoardPostSliceResponse.java
 src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistList.java
 src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistSnapshotReader.java
 src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistView.java

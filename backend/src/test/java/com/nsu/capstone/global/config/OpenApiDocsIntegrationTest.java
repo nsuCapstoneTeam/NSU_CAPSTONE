@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(53);
+        assertThat(otherApis).hasSize(55);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -349,6 +349,8 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/ai-recommendation           | 204 | ''
         post   | /api/v1/board-posts                    | 201 | BoardPostResponse
         delete | /api/v1/board-posts/{postId}           | 204 | ''
+        get    | /api/v1/board-posts                    | 200 | BoardPostSliceResponse
+        get    | /api/v1/board-posts/{postId}           | 200 | BoardPostResponse
         get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
         put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
@@ -440,6 +442,8 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/ai-recommendation
         post   | /api/v1/board-posts
         delete | /api/v1/board-posts/{postId}
+        get    | /api/v1/board-posts
+        get    | /api/v1/board-posts/{postId}
         get    | /api/v1/me/saved-artists
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
@@ -502,6 +506,8 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
         post   | /api/v1/board-posts                   | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
         delete | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
+        get    | /api/v1/board-posts                   | 400=VALIDATION_ERROR
+        get    | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;404=BOARD_POST_NOT_FOUND
         get    | /api/v1/me/saved-artists              | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         put    | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=ARTIST_NOT_FOUND;409=SAVED_ARTIST_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
         delete | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
@@ -627,6 +633,32 @@ class OpenApiDocsIntegrationTest {
         Schema category = BoardPostRequest.class.getDeclaredField("category").getAnnotation(Schema.class);
         assertThat(category.allowableValues()).isEmpty();
         assertThat(category.implementation()).isEqualTo(BoardCategory.class);
+    }
+
+    @Test
+    @DisplayName("게시글 목록의 size를 1~100, 기본 20인 정수로, category를 허용 값으로 적고 다음 쪽 커서는 null일 수 있다(14 §13)")
+    void documentsBoardPostListQuery() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode list = operation("get", "/api/v1/board-posts");
+        JsonNode size = parameter(list, "size").path("schema");
+
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
+        assertThat(enumValues(docs, parameter(list, "category").path("schema"))).isEqualTo(names(BoardCategory.class));
+        assertThat(types(schema("BoardPostSliceResponse").path("properties").path("nextCursor")))
+                .containsExactlyInAnyOrder("string", "null");
+    }
+
+    @Test
+    @DisplayName("게시글 작성 201에 상세 경로 Location 헤더를 적는다(14 §5)")
+    void documentsLocationOfCreatedBoardPost() throws Exception {
+        JsonNode created =
+                operation("post", "/api/v1/board-posts").path("responses").path("201");
+
+        assertThat(type(created.path("headers").path("Location").path("schema")))
+                .isEqualTo("string");
     }
 
     @Test

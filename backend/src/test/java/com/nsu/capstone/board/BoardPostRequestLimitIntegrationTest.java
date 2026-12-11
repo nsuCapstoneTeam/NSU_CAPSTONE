@@ -50,6 +50,31 @@ class BoardPostRequestLimitIntegrationTest extends BoardPostIntegrationTestBase 
     }
 
     @Test
+    void 목록과_상세는_한도를_쓰지_않고_한도를_다_쓴_뒤에도_200이다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        String id = objectMapper
+                .readTree(postBoard(writer, UUID.randomUUID(), "FREE", "제목", "본문")
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asString();
+        for (int i = 0; i < 6; i++) {
+            listBoard(writer, "").andExpect(status().isOk());
+            getBoard(writer, id).andExpect(status().isOk());
+        }
+        postBoard(writer, UUID.randomUUID(), "FREE", "두 번째", "본문").andExpect(status().isCreated());
+
+        for (int i = 0; i < 3; i++) {
+            deleteBoard(writer, UUID.randomUUID().toString()).andExpect(status().isNotFound());
+        }
+        expectTooManyRequests(deleteBoard(writer, id));
+        listBoard(writer, "").andExpect(status().isOk());
+        getBoard(writer, id).andExpect(status().isOk());
+    }
+
+    @Test
     void 없는_글의_삭제_404도_1회를_쓴다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         for (int i = 0; i < 5; i++) {

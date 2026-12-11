@@ -23,7 +23,7 @@ class PublicSurfaceTest {
 
     @ParameterizedTest(name = "{0}")
     @CsvSource({
-        "com.nsu.capstone.board.application, BoardCategory BoardPostKeyReusedException BoardPostView BoardPosts PostSubmission",
+        "com.nsu.capstone.board.application, BoardCategory BoardPostKeyReusedException BoardPostSlice BoardPostView BoardPosts PostSubmission",
         "com.nsu.capstone.community.author, AuthorDisplay CommunityAuthors",
         "com.nsu.capstone.comment.application, CommentSlice CommentView EventComments"
     })
