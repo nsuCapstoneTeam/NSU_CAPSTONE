@@ -3,6 +3,8 @@ package com.nsu.capstone.partner.savedartist.presentation;
 import com.nsu.capstone.event.presentation.dto.PageResponse;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.identity.application.ArtistReadAccess;
 import com.nsu.capstone.partner.savedartist.application.SavedArtistList;
 import com.nsu.capstone.partner.savedartist.application.SavedArtists;
@@ -58,12 +60,14 @@ public class SavedArtistController {
     /** artistId를 문자열로 받는다. 변환을 MVC에 맡기면 INVALID_ARTIST_ID를 낼 수 없다. */
     @PutMapping("/{artistId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @UserRequestLimit(RequestBudget.SAVED_ARTIST)
     public void save(@AuthenticationPrincipal Jwt jwt, @PathVariable String artistId) {
         savedArtists.save(UUID.fromString(jwt.getSubject()), ArtistReadAccess.parseArtistId(artistId));
     }
 
     @DeleteMapping("/{artistId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @UserRequestLimit(RequestBudget.SAVED_ARTIST)
     public void remove(@AuthenticationPrincipal Jwt jwt, @PathVariable String artistId) {
         savedArtists.remove(UUID.fromString(jwt.getSubject()), ArtistReadAccess.parseArtistId(artistId));
     }

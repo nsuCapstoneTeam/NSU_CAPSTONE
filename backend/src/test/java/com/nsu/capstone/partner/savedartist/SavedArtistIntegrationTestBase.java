@@ -17,9 +17,16 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+// 한도를 확인하는 테스트(SavedArtistRequestLimitIntegrationTest)만 출시 값을 다시 적는다
+@TestPropertySource(
+        properties = {
+            "user-request-limit.budgets.saved-artist.capacity=1000",
+            "user-request-limit.budgets.saved-artist.refill-every=PT1S"
+        })
 abstract class SavedArtistIntegrationTestBase extends EventIntegrationTestBase {
 
     static final String PATH = "/api/v1/me/saved-artists";
