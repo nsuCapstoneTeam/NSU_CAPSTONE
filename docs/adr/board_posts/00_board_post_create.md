@@ -409,6 +409,7 @@ CREATE INDEX idx_board_posts_category_latest
   - 전체 목록의 첫 페이지와 다음 페이지는 `idx_board_posts_latest`의 index-only scan이다. 버퍼 5~6개이고, 다음 페이지는 `Index Cond: ROW(created_at, id) < ROW($1, $2)`다.
   - 모집 분류의 첫 페이지와 다음 페이지는 `idx_board_posts_category_latest`의 index-only scan이다. 버퍼 24개다.
   - 모집이 20%인 데이터에서는 플래너가 분류 인덱스 대신 `idx_board_posts_latest`를 읽으며 걸러 냈다(버퍼 10개, 걸러 낸 행 164개). 흔한 분류는 이쪽이 싸다. 두 경우 모두 빠르다. NSU-59는 실제 쿼리로 다시 확인한다.
+  - NSU-59(V33)가 분류 목록의 인덱스를 분류마다 부분 인덱스로 바꾸고 `idx_board_posts_category_latest`를 지웠다. generic plan의 분류 다음 쪽이 이 인덱스를 고르지 않았기 때문이다([ADR board_posts/01](./01_board_post_list_and_detail.md) "다음 쪽 판정", "분류마다 부분 인덱스(V33)").
   - 작성자 조회(`author_id = $1`)는 유니크 인덱스의 bitmap index scan이다(104행, 버퍼 104개).
   - 같은 키 다시 읽기는 유니크 인덱스, 삭제 `UPDATE`는 기본키 인덱스를 쓴다.
   - 크기: 표 35MB, 전체 목록 인덱스 13MB, 분류 인덱스 15MB, 유니크 인덱스 12MB.

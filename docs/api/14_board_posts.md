@@ -316,7 +316,7 @@ Content-Type: application/json
 - `createdAt`은 DB에 마이크로초까지 저장하고, 응답은 00 §4대로 초 단위다.
 - 삭제는 행을 지우지 않는다. `deleted_at`을 채우고 제목·본문·내용 해시를 비운다(§6). 같은 키로 다시 보낸 작성에 `404`를 주려면 키가 남아야 하기 때문이다. 작성자 조건이 든 `UPDATE` 한 문장으로 지우고, 바뀐 행이 없을 때만 그 글의 작성자와 삭제 여부를 읽어 §7.1의 응답을 고른다.
 - 작성과 삭제 트랜잭션은 잠금 하나를 3초까지만 기다린다(`SET LOCAL lock_timeout = '3s'`, 10 §8.1과 같은 방식). 잠금 하나를 3초 안에 잡지 못하면 `503 BOARD_POST_BUSY`다. 기다릴 수 있는 잠금은 작성이 `users` 행과 같은 키의 처리 중인 `INSERT`로 최대 2번(약 6초), 작성자의 삭제가 그 글의 행 1번이다. 작성자가 아닌 사람의 삭제는 `UPDATE`의 조건에 맞는 행이 없어 잠금을 기다리지 않는다. 계약이 보장하는 것은 잠금 하나당 3초다. 요청 전체의 상한은 두지 않는다. 클라이언트가 먼저 시간 초과를 내면 서버에서는 그 뒤에 저장될 수 있으므로, 화면은 시간 초과를 실패로 보지 않고 같은 키로 다시 보낸다(§5).
-- 분류 목록(`BoardCategory`)과 DB `CHECK`의 목록은 같아야 한다. 테스트가 둘을 비교한다(§10). 분류를 더할 때는 Flyway 마이그레이션으로 `CHECK`를 함께 바꾼다.
+- 분류 목록(`BoardCategory`)과 DB `CHECK`의 목록은 같아야 한다. 테스트가 둘을 비교한다(§10). 분류를 더할 때는 Flyway 마이그레이션으로 `CHECK`와 그 분류의 목록 부분 인덱스(§13.3)를 함께 바꾼다.
 
 ### 8.2 동시에 일어나는 일
 
@@ -384,7 +384,7 @@ DB가 관여하는 경우(FK, `CHECK`, 유니크, 동시 요청)는 실제 Postg
 | 표시 이름 | ARTIST는 활동명, 소속 있는 EVENT_PARTNER는 소속, 소속 없는 EVENT_PARTNER는 담당자 이름이다. 같은 키로 다시 보내기 전에 프로필 이름을 바꾸면 응답에 새 이름이 보인다 |
 | 응답 | 모든 키가 있다. `isMine = true`다. `createdAt`은 `+09:00` 초 단위다. `Location` 헤더가 `/api/v1/board-posts/{id}`다. 같은 키·같은 내용으로 다시 보내 받은 `201`도 같은 `Location`이다 |
 | DB 제약 | DB에 직접 넣을 때 목록 밖 분류, 제어 문자나 U+2028이 든 제목, `CR`이 든 본문, 지웠는데 본문이 남은 행, 지우지 않았는데 내용 해시가 빈 행, 같은 작성자·같은 키의 두 번째 행은 거절된다 |
-| 스키마 | `BoardCategory` 값과 DB `CHECK`의 분류 목록이 같다. 제목·본문 길이 상수가 DB 열 길이와 같다 |
+| 스키마 | `BoardCategory` 값과 DB `CHECK`의 분류 목록이 같다. 제목·본문 길이 상수가 DB 열 길이와 같다. 분류마다 목록 부분 인덱스(§13.3)가 하나씩 있고 정의가 ADR board_posts/01 "분류마다 부분 인덱스(V33)"와 글자까지 같다. V24의 `idx_board_posts_category_latest`는 없다 |
 | 요청 한도 | 작성·삭제를 섞은 6번째는 `429`이고 `Retry-After`는 남은 초(120 이하)다. 시각을 고정한 테스트에서만 `Retry-After: 120`을 기대한다. 깨진 JSON(`ProblemDetail`)과 U+0085가 든 키(`400`)는 한도를 쓰지 않고, 키·내용 `400`, 쓰기 자격 `403`, `404`는 1회를 쓴다 |
 | 공개 타입 | 패키지마다 `PublicSurfaceTest`가 공개 타입을 고정한다. `board.application`은 여섯(`BoardPosts`, `BoardPostView`, `BoardCategory`, `PostSubmission`, `BoardPostKeyReusedException`, `BoardPostSlice`. 마지막은 NSU-59가 더했다), `community.author`는 둘(`CommunityAuthors`, `AuthorDisplay`), `comment.application`은 셋(event_comments/00 결정 10)이다 |
 | 댓글 회귀 | 작성자 규칙을 `community.author`로 옮긴 뒤에도 댓글 통합 테스트가 기대값을 바꾸지 않고 통과한다. `CommentBody`는 옮기기 전과 같은 입력에 같은 결과다 |
@@ -400,6 +400,7 @@ DB가 관여하는 경우(FK, `CHECK`, 유니크, 동시 요청)는 실제 Postg
 | 목록·상세 응답 | 항목마다 §4의 모든 키가 있고, 본문은 저장한 값 전부다. 같은 쪽에서 호출자의 글은 `isMine = true`, 남의 글은 `false`다. `createdAt`은 `+09:00` 초 단위다. 상세는 같은 글의 목록 항목과 같은 값이다 |
 | 목록·상세의 작성자 이름 | 탈퇴한 작성자(`WITHDRAWN`)와 프로필을 지운 작성자는 `author.name = null`이고 `author.role`은 그대로다. 정지된 작성자의 이름은 보인다. ARTIST는 활동명, 소속 있는 EVENT_PARTNER는 소속, 소속 없는 EVENT_PARTNER는 담당자 이름이다. 프로필 이름을 바꾸면 지난 글에 새 이름이 보인다 |
 | 목록의 SQL 문장 수 | 두 역할 작성자가 한 명씩 쓴 글 2개의 쪽과 두 역할 작성자 스무 명이 쓴 글 20개의 쪽(`size=20`)의 SQL 문장 수가 같다(`StatementCountingConfiguration`). 작성자 이름 때문에 항목마다 문장이 늘지 않는다. 한 역할만 있는 쪽은 다른 역할의 프로필을 읽지 않아 문장이 적으므로, 두 쪽 모두 두 역할을 섞는다 |
+| 목록의 실행 계획 | 3만 행 이하의 테스트 데이터(몰린 구간을 건너는 두 방향)를 넣고 `ANALYZE`한 뒤, 목록 `GET`이 보낸 실제 SQL을 `EXPLAIN (GENERIC_PLAN)`으로 본다. 분류마다 첫 쪽·다음 쪽 문장이 그 분류의 부분 인덱스를 쓰고 `Filter`가 없다. 분류 없음 두 문장은 `idx_board_posts_latest`를 쓴다. V33 없이는 실패한다(ADR board_posts/01 "분류마다 부분 인덱스(V33)") |
 | 목록·상세의 한 시점 | 두 연결로 확인한다. 목록 GET이 글을 읽은 뒤(테스트 훅에서 멈춤) 다른 연결이 그 쪽 작성자의 프로필 이름을 바꾸고 커밋해도, 그 GET의 응답에는 바꾸기 전 이름이 보인다. 상세도 같다(§13.3) |
 | 목록·상세와 요청 한도 | 목록·상세는 `BOARD_POST` 한도를 쓰지 않는다. 목록·상세를 한도의 연달아 건수(설정값, 지금 5)보다 한 번 더 부른 뒤에도 작성이 `201`이고, 작성·삭제로 한도를 다 쓴 뒤에도 목록·상세는 `200`이다 |
 | 문서(목록·상세) | 목록·상세의 오류 표(§7.2) 상태·`code`가 `@ApiResponse`와 같다. 목록의 `size`가 정수(1~100, 기본 20)로, `category`가 enum으로 문서에 나온다. 작성 `201`에 `Location` 헤더가 문서에 나온다(`OpenApiDocsIntegrationTest`) |
@@ -551,8 +552,10 @@ HTTP/1.1 404 Not Found
 | `PublicSurfaceTest` | `board.application` 공개 타입에 `BoardPostSlice`를 더한다 |
 | `OpenApiDocsIntegrationTest` | 목록·상세의 오류 표, `size`·`category` 문서 보정, 작성 `201`의 `Location` 확인(열린 PR #389도 고치는 파일이라 변경을 가장 작게 한다) |
 | `backend/src/test/resources/lombok-style-files.txt` | 새 운영 파일을 끝에 더한다. 가운데 줄은 고치지 않는다 |
+| Flyway V33 | 분류마다 목록 부분 인덱스를 만들고 V24의 `idx_board_posts_category_latest`를 지운다(§13.3) |
+| `BoardPostSchemaIntegrationTest`, 목록 실행 계획 테스트 | §10 "스키마"·"목록의 실행 계획" |
 
-`SecurityConfig`, `ErrorCode`, `00_conventions.md`, Flyway 마이그레이션은 바꾸지 않는다.
+`SecurityConfig`, `ErrorCode`, `00_conventions.md`는 바꾸지 않는다. Flyway 마이그레이션은 V33 하나를 더하고, V24는 바꾸지 않는다.
 
 ## 13. 목록과 상세
 
@@ -600,4 +603,4 @@ NSU-59가 더했다. 결정 근거는 [ADR board_posts/01](../adr/board_posts/01
 - 목록과 상세는 각각 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 글, 작성자 계정, 프로필을 읽는다(10 §8.1의 두 목록과 같다). 그래서 한 응답 안의 글과 작성자 이름은 같은 시점의 값이다(§10 "목록·상세의 한 시점").
 - 잠금을 잡지 않는다. 작성·삭제·정지·탈퇴와 서로 기다리지 않는다.
 - 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수는 작성자 수와 관계없이 같다(§10 "목록의 SQL 문장 수").
-- 목록은 V24의 부분 인덱스 두 개(전체 최신순, 분류별 최신순, 지운 글 제외)를 쓴다. 새 인덱스는 없다.
+- 전체 목록은 V24의 `idx_board_posts_latest`(지운 글을 뺀 최신순)를 쓴다. 분류 목록은 V33의 분류마다 부분 인덱스(`idx_board_posts_recruitment_latest`, `idx_board_posts_free_latest`. 지운 글을 뺀 그 분류의 최신순)를 쓴다. 분류를 더하면 그 분류의 부분 인덱스도 함께 만든다(§8.1). 근거는 ADR board_posts/01 결정 9와 "분류마다 부분 인덱스(V33)"다.
