@@ -325,7 +325,7 @@ class Classpath:
     """
 
     def __init__(self, entries, known):
-        self.entries = [Path(entry) for entry in entries]
+        self.entries = [(Path(entry), Path(entry).is_dir()) for entry in entries if Path(entry).exists()]
         self.headers = dict(known)
         self.jar_members = {}
 
@@ -337,11 +337,11 @@ class Classpath:
 
     def find(self, name):
         member = name.replace(".", "/") + ".class"
-        for entry in self.entries:
-            if entry.is_dir():
+        for entry, is_dir in self.entries:
+            if is_dir:
                 if (entry / member).is_file():
                     return read_class_header(entry / member)
-            elif entry.is_file() and member in self.members(entry):
+            elif member in self.members(entry):
                 return class_header(read_jar(entry, lambda archive: archive.read(member)), "%s!/%s" % (entry, member))
         return None
 
