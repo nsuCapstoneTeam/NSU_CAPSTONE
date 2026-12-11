@@ -113,7 +113,7 @@ class MusicConfig {
     @Bean
     SmartInitializingSingleton musicWritePermitsFitConnectionPool(MusicProperties properties, DataSource dataSource) {
         return () -> {
-            // 저장소가 꺼져 있으면 업로드와 등록 정보 제출이 쓰기 허가 전에 503으로 끝난다(ADR §5)
+            // 저장소를 끈 서버는 개발·테스트용이라 검사하지 않는다(ADR music_upload/09 §5)
             if (!properties.storage().enabled()) {
                 return;
             }
@@ -309,6 +309,15 @@ class MusicConfig {
                 slots,
                 properties.license().maxSize().toBytes(),
                 lookups);
+    }
+
+    @Bean
+    MusicDeletions musicDeletions(MusicTransactions transactions, MusicTable table, MusicProperties properties) {
+        return new MusicDeletions(
+                transactions,
+                table,
+                properties.writeWait(),
+                properties.storage().enabled());
     }
 
     @Bean

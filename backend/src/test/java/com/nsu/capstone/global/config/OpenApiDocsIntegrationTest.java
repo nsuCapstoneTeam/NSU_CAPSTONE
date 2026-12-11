@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(54);
+        assertThat(otherApis).hasSize(55);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
