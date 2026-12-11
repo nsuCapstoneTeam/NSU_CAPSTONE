@@ -15,3 +15,18 @@ ALTER TABLE music
         deleted_at IS NOT NULL
         OR (objects_purged_at IS NULL AND objects_purge_due_at IS NULL AND objects_purge_attempts = 0
             AND NOT objects_retain_documents));
+
+-- 삭제하는 UPDATE에서만 그 순간의 권리 중단 여부를 남긴다. 그 밖의 UPDATE는 이 칸을 바꾸지 못한다
+CREATE FUNCTION music_retain_documents_on_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL THEN
+        NEW.objects_retain_documents := NEW.suspended_at IS NOT NULL;
+    ELSE
+        NEW.objects_retain_documents := OLD.objects_retain_documents;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_music_retain_documents_on_delete BEFORE UPDATE ON music
+    FOR EACH ROW EXECUTE FUNCTION music_retain_documents_on_delete();

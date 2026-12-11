@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -237,6 +238,38 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         purged.put("objects_purged_at", Timestamp.from(NOW));
         purged.put("objects_retain_documents", true);
         insert("music", purged);
+    }
+
+    @Test
+    void 문서_보존_칸은_삭제하는_순간의_권리_중단_여부만_따른다() {
+        Map<String, Object> suspended = with(declaredSong(), "suspended_at", Timestamp.from(NOW));
+        Map<String, Object> live = declaredSong();
+        insert("music", suspended);
+        insert("music", live);
+
+        softDelete(suspended.get("id"));
+        softDelete(live.get("id"));
+        assertThat(retainsDocuments(suspended.get("id"))).isTrue();
+        assertThat(retainsDocuments(live.get("id"))).isFalse();
+
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", live.get("id"));
+        jdbcTemplate.update("UPDATE music SET suspended_at = NULL WHERE id = ?", suspended.get("id"));
+        assertThat(retainsDocuments(suspended.get("id"))).isTrue();
+        assertThat(retainsDocuments(live.get("id"))).isFalse();
+
+        jdbcTemplate.update("UPDATE music SET objects_retain_documents = NOT objects_retain_documents");
+        assertThat(retainsDocuments(suspended.get("id"))).isTrue();
+        assertThat(retainsDocuments(live.get("id"))).isFalse();
+    }
+
+    private void softDelete(Object musicId) {
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'ARTIST_DELETED' WHERE id = ?", musicId);
+    }
+
+    private boolean retainsDocuments(Object musicId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT objects_retain_documents FROM music WHERE id = ?", Boolean.class, musicId);
     }
 
     private Map<String, Object> artistDeletedSong() {
