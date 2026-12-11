@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -9,6 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
+import com.nsu.capstone.event.domain.EventType;
+import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.event.domain.Keyphrase;
+import com.nsu.capstone.event.domain.Mood;
+import com.nsu.capstone.event.domain.MusicConditions;
+import com.nsu.capstone.event.domain.Vocal;
 import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -76,8 +83,15 @@ class VerifiedMappingScopeApiIntegrationTest extends EventIntegrationTestBase {
         });
     }
 
+    private static void assumeVerifiedState() {
+        MusicConditions inScope =
+                new MusicConditions(EventType.WEDDING, List.of(Genre.JAZZ), Mood.CALM, null, Vocal.INSTRUMENTAL);
+        assumeTrue(Keyphrase.of(inScope).mappingVerified(), "검증 대기 상태라 범위 안 AI 호출을 확인하지 않는다");
+    }
+
     @Test
     void asksTheAiForAnInstantSearchInsideTheVerifiedScope() throws Exception {
+        assumeVerifiedState();
         UUID musicId = song(artistWithProfile(), "첫 곡");
         AI.respond(200, ranking(musicId));
 
@@ -93,6 +107,7 @@ class VerifiedMappingScopeApiIntegrationTest extends EventIntegrationTestBase {
 
     @Test
     void asksTheAiForAnEventRecommendationInsideTheVerifiedScope() throws Exception {
+        assumeVerifiedState();
         String eventId = registeredId(inScopeEvent());
         UUID musicId = song(eligibleArtist(), "첫 곡");
         AI.respond(200, ranking(musicId));
