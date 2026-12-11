@@ -142,7 +142,7 @@ public class BoardPosts {
      * 올려 500과 오류 로그로 남긴다(14 계약 §8.1).
      */
     private <T> T withLockCap(UUID callerId, Supplier<T> action) {
-        // shortcut: 잠금 하나당 3초만 제한하고 요청 전체의 상한은 없다(작성은 최대 2번 약 6초), 계약 §8.1이 바뀌면 다시 본다
+        // shortcut: 잠금 하나당 3초만 제한하고 요청 전체의 상한은 없다(작성·수정은 최대 2번 약 6초), 계약 §8.1이 바뀌면 다시 본다
         store.limitLockWait();
         try {
             return action.get();
