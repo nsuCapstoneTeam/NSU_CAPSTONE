@@ -546,7 +546,7 @@ public-api-scout를 생략했다. 관심 아티스트는 우리 DB의 회원 사
   - 화면이 집합을 만들 때 항목 전체(최대 100개, Trust Profile 포함)를 받는다. 추천 응답과 비슷한 크기다. ID만 주는 경로는 두지 않았다(Excluded).
   - 목록을 넘기는 사이 저장·해제가 있으면 한 항목이 겹치거나 빠질 수 있다(00 §5의 offset 성질).
   - 숨은 저장은 다른 기기에서 API로 지울 수 없다(`artistId`를 모름). 처리방침 창구와 운영 절차로 지운다(넘기는 것). 정지 사실을 감추는 대가다.
-  - 배포 nginx 접근 로그에 저장·해제 대상 UUID가 남는다(계정 식별자는 없음). logging/00 Decision 7 경계를 따랐고, 가릴지는 지휘 세션 결정 대기다.
+  - 배포 nginx 접근 로그에 저장·해제 대상 UUID가 남는다(계정 식별자는 없음). logging/00 Decision 7 경계를 따라 받아들인다(2026-12-11 지휘 지시). 사용자 결정 목록에 올라 있어 바뀌면 문서를 고친다.
 
 ## 넘기는 것
 
@@ -557,8 +557,8 @@ public-api-scout를 생략했다. 관심 아티스트는 우리 DB의 회원 사
 | 용어집(CONTEXT) | "관심 아티스트(Saved Artist): EVENT_PARTNER가 나중에 다시 비교하려고 저장해 둔 Artist. 저장한 EVENT_PARTNER만 본다. Artist와 다른 회원은 알 수 없고 추천·Eligibility에 쓰지 않는다. _Avoid_: 즐겨찾기, 찜, 북마크(기능 이름으로), 관심 목록" |
 | NSU-165·NSU-133(처리방침) | 처리 항목 표에 "관심 아티스트 목록(저장한 EVENT_PARTNER, 아티스트, 저장 시각) / 관심 아티스트 다시 보기 / 해제하거나 탈퇴하면 바로 지웁니다. 그 전에는 <초기화 날짜>까지" 행을 더하고, 브라우저 저장 항목에서 관심 아티스트를 뺀다 |
 | 이성범 님(프론트) | 연결 요청(계약 18 §9): 엔드포인트, 응답 모양, 화면 id와 `artistId`의 차이, 집합 만들기, 오류, 처리방침 문구(`signup-terms.js` 300행과 처리 항목 표) |
-| 운영 절차(강석윤 님 영역 `docs/runbook/`, 지휘 세션이 전함) | 숨은 저장 삭제 요구: EVENT_PARTNER가 처리방침 창구로 관심 아티스트 삭제를 요구하면 본인 확인 뒤 `DELETE FROM saved_artists WHERE event_partner_id = :id`(전부) 또는 요구한 범위를 READ COMMITTED로 지운다. 응답에 정지 여부를 적지 않는다(계약 18 §4) |
-| 지휘 세션(결정 대기) | 배포 nginx 접근 로그(`nsu_access`의 `$uri`)에 저장·해제 대상 UUID가 남는다. logging/00 Decision 7 경계(사람 결정)는 경로를 남기기로 했다. 이 경로만 가리도록 NSU-129·강석윤 님께 요청할지 묻는다(설계 리뷰 1회차) |
+| 운영 절차(강석윤 님 영역 `docs/runbook/`, 지휘 세션이 전함) | 숨은 저장 삭제 요구: EVENT_PARTNER가 처리방침 창구로 관심 아티스트 삭제를 요구하면 본인 확인 뒤 `SELECT 1 FROM saved_artists WHERE event_partner_id = :id ORDER BY event_partner_id, artist_id FOR UPDATE`로 대상 행을 탈퇴 트리거(D11-2)와 같은 순서로 먼저 잠근 뒤, 같은 READ COMMITTED 트랜잭션에서 `DELETE FROM saved_artists WHERE event_partner_id = :id`로 지운다. 일부만 지울 때도 같은 순서로 잠근 뒤 지운다. 정렬 잠금 없이 여러 행을 지우면 같은 계정의 탈퇴와 교착할 수 있다(설계 리뷰 2회차). 응답에 정지 여부를 적지 않는다(계약 18 §4) |
+| 사용자 결정 목록(지휘 세션) | 배포 nginx 접근 로그(`nsu_access`의 `$uri`)에 저장·해제 대상 UUID가 남는 것을 현행대로 받아들인다(2026-12-11 지휘 지시, logging/00 Decision 7 경계). 사용자가 다르게 정하면(이 경로만 가림 요청, 또는 접근 로그의 ID 경로 전체 가림·보관 기간을 정할 후속 이슈) 이 행과 계약 18 §7을 고친다. 가리기로 하면 정상·오류 요청 모두 nginx 로그에 UUID가 없는 것을 배포 수용 기준으로 둔다 |
 | 강석윤 님(시연 문서) | [demo_environment/00](../demo_environment/00_demo_signup_screen_and_notices.md)의 같은 처리방침 문구(212행, 409행). 지휘 세션이 전한다 |
 
 ## 머지 직전 할 일
