@@ -9,12 +9,14 @@ import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -182,17 +184,15 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", deleted);
         jdbcTemplate.execute("TRUNCATE performance_video_links");
         UUID other = insertRow(artist, "YOUTUBE", "EEEEEEEEE03", null, "다른 영상");
-        OffsetDateTime backupAt = jdbcTemplate.queryForObject(
-                "SELECT now() - interval '35 days' + interval '3 seconds'", OffsetDateTime.class);
-        jdbcTemplate.update(
-                "UPDATE performance_video_link_deletions SET deleted_at = ?::timestamptz + interval '0.5 seconds'"
-                        + " WHERE id = ?",
-                backupAt,
-                deleted);
 
         AtomicBoolean reachedLock = new AtomicBoolean();
-        Runnable otherDeletionAfterBoundary = () -> {
+        Consumer<OffsetDateTime> otherDeletionAfterBoundary = backupAt -> {
             reachedLock.set(true);
+            jdbcTemplate.update(
+                    "UPDATE performance_video_link_deletions SET deleted_at = ?::timestamptz + interval '0.5 seconds'"
+                            + " WHERE id = ?",
+                    backupAt,
+                    deleted);
             for (int attempt = 0;
                     attempt < 50
                             && !jdbcTemplate.queryForObject(
@@ -206,9 +206,10 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
             assertThat(recordCount(deleted)).as("다른 삭제의 정리가 지운 링크의 기록을 지웠다").isZero();
         };
 
-        assertThatThrownBy(() -> restore(backup, backupAt, null, otherDeletionAfterBoundary))
+        assertThatThrownBy(() -> restore(
+                        backup, "now() - interval '35 days' + interval '2 seconds'", null, otherDeletionAfterBoundary))
                 .isInstanceOf(SQLException.class)
-                .hasMessageContaining("35일");
+                .hasMessageContaining("표를 잠근 시각에 백업이 35일 이상 지나");
 
         assertThat(reachedLock).as("시작 검사를 통과해 표 잠금 직전까지 갔다").isTrue();
         getLinks(partner, artist.getId().toString())
@@ -237,17 +238,25 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
      */
     private void restore(List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt)
             throws SQLException {
-        restore(backupRows, backupAt, accidentAt, () -> {});
+        restore(backupRows, "'%s'::timestamptz".formatted(backupAt), accidentAt, at -> {});
     }
 
-    /** @param beforeLock 임시 표를 채운 뒤 표를 잠그기 전에, 복원 트랜잭션 밖에서 일어나는 일 */
+    /**
+     * @param backupAtSql 백업 시각을 내는 SQL 식. 복원 트랜잭션 안에서 한 번 계산해, {@code now()} 기준 식이면 시작 검사가 지연과 관계없이 같은 결과를 낸다.
+     * @param beforeLock 임시 표를 채운 뒤 표를 잠그기 전에, 복원 트랜잭션 밖에서 일어나는 일. 계산한 백업 시각을 받는다.
+     */
     private void restore(
-            List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt, Runnable beforeLock)
+            List<String> backupRows, String backupAtSql, OffsetDateTime accidentAt, Consumer<OffsetDateTime> beforeLock)
             throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
                 statement.execute("SET LOCAL lock_timeout = '3s'");
+                OffsetDateTime backupAt;
+                try (ResultSet result = statement.executeQuery("SELECT " + backupAtSql)) {
+                    result.next();
+                    backupAt = result.getObject(1, OffsetDateTime.class);
+                }
                 statement.execute("""
                         DO $$
                         BEGIN
@@ -268,7 +277,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute(
                         "SELECT 1 FROM users WHERE id IN (SELECT artist_id FROM performance_video_links_restore)"
                                 + " FOR SHARE");
-                beforeLock.run();
+                beforeLock.accept(backupAt);
                 statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
                 statement.execute("""
                         DO $$
