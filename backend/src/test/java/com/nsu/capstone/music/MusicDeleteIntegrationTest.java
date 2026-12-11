@@ -100,6 +100,20 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         assertThat(jdbcTemplate.queryForList(SONG_STATE)).isEqualTo(before);
     }
 
+    @Test
+    void 권리_중단된_곡은_409_MUSIC_RIGHTS_SUSPENDED이고_행과_파일이_그대로다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", song.musicId());
+        List<Map<String, Object>> before = jdbcTemplate.queryForList(SONG_STATE);
+
+        deleteSong(artist, song.musicId().toString())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MUSIC_RIGHTS_SUSPENDED"));
+
+        assertThat(jdbcTemplate.queryForList(SONG_STATE)).isEqualTo(before);
+        assertThat(store.deletes).isEmpty();
+    }
+
     private ResultActions deleteSong(User caller, String musicId) throws Exception {
         return mockMvc.perform(delete("/api/v1/me/music/" + musicId).header("Authorization", bearer(caller)));
     }

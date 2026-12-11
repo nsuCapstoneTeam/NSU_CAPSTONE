@@ -25,7 +25,10 @@ class MusicDeletions {
         transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(artistId);
             if (!table.deleteByArtist(artist, songId)) {
-                throw new BusinessException(ErrorCode.MUSIC_NOT_FOUND);
+                // 행이 있는데 중단되지 않았으면 잠금 규칙 밖의 변경이 끼어든 것이라 404로 답한다
+                boolean isSuspended = table.isLiveSongSuspended(artist, songId).orElse(false);
+                throw new BusinessException(
+                        isSuspended ? ErrorCode.MUSIC_RIGHTS_SUSPENDED : ErrorCode.MUSIC_NOT_FOUND);
             }
             return null;
         });

@@ -214,6 +214,18 @@ class MusicTable {
                 == 1;
     }
 
+    /** 이 아티스트의 삭제하지 않은 곡이 권리 중단됐는지. 곡이 없으면 비어 있다. 삭제가 0행일 때 응답 코드만 가른다. */
+    Optional<Boolean> isLiveSongSuspended(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        SELECT suspended_at IS NOT NULL FROM music
+                        WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL
+                        """)
+                .param("musicId", musicId)
+                .param("artistId", artist.getArtistId())
+                .query(Boolean.class)
+                .optional();
+    }
+
     /** 그 revision의 원본 객체 키. 없는 revision이면 비어 있다. */
     Optional<ObjectKey> findAudioKey(UUID musicId, long audioRevision) {
         return jdbc.sql("""
