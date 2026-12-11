@@ -133,6 +133,16 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                         certificate.getValue());
     }
 
+    @Test
+    void 커밋_뒤_파일_삭제가_실패해도_204이고_곡은_지워져_있다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        store.deleteFailures.add(song.audioKey().getValue());
+
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+
+        assertThat(songRow(song.musicId())).containsEntry("deleted_reason", "ARTIST_DELETED");
+    }
+
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
         ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
         jdbcTemplate.update(

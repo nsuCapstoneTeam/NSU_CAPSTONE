@@ -20,6 +20,9 @@ class MusicDeletions {
 
     private final Duration writeWait;
 
+    /** 저장소를 끈 서버는 DB만 바꾸고, 저장소를 켜면 정리 작업이 지운다(ADR music_upload/09 §5). */
+    private final boolean isStorageEnabled;
+
     void delete(UUID artistId, String musicId) {
         UUID songId = parseMusicId(musicId);
         transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
@@ -31,7 +34,9 @@ class MusicDeletions {
                         isSuspended ? ErrorCode.MUSIC_RIGHTS_SUSPENDED : ErrorCode.MUSIC_NOT_FOUND);
             }
             // 잠금 안에서 읽어, 먼저 커밋된 등록 정보 제출의 새 등록증도 지운다
-            table.findObjectKeys(artist, songId).forEach(scope::deleteAfterCommit);
+            if (isStorageEnabled) {
+                table.findObjectKeys(artist, songId).forEach(scope::deleteAfterCommit);
+            }
             return null;
         });
     }
