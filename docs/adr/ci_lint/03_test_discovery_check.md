@@ -182,10 +182,10 @@
    - 실행 기록을 발견 기록 중 그 묶음 이름의 줄로 바꾸면(dry-run으로 돈 묶음의 기록) (c)가 실패한다.
    - 설계 때 (b)·(e)의 같은 변이를 run 48766143288의 artifact로 해 보았다(Context). 그 artifact에는 실행 기록이 없어 (c)·(f)의 변이는 이 PR의 artifact로 처음 한다.
 5. **실제 CI 한 번**: 다섯 묶음의 D가 같고, E 합이 D와 같고, 모든 묶음에서 E와 X가 같고, D6·(f)·기록 닫힘이 0건이고, 모든 묶음에 실행 기록이 있는지 본다(PR 본문).
-6. **Gradle 확인**(구현 때 한 번, init script를 고칠 때 다시). 실험 프로젝트 `backend/scripts/tests/gradle-shapes/`에 발견 init script를 돌리고, 규칙마다 보고한 이름을 본다. 이 프로젝트는 Context 2회차 실험의 `shapes2`이고, 1회차 `shapes`의 클래스를 모두 담는다. 명령(발견, 정상 실행, dry-run 세 경로, 제외 실행, 기록 지우기)과 기대 결과는 그 폴더의 `README.md`에 있다. CI는 이 확인을 돌리지 않는다. Maven Central에서 JUnit을 받고 Gradle 빌드를 따로 띄워야 하기 때문이다.
-   - 발견: D6이 `p.ConcreteParent$In`(뿌리 `p.ConcreteChild`)과 `p.AbstractParentWithNested$Inner`(뿌리 `p.ChildOfAbstractNested`) 두 줄만 잡는다. `p.Outer$Base$Checks`(같은 바깥의 두 뿌리)는 통과하고, 기록 닫힘은 0건이다.
+6. **Gradle 확인**(구현 때 한 번, init script를 고칠 때 다시). 실험 프로젝트 `backend/scripts/tests/gradle-shapes/`에 발견 init script를 돌리고, 규칙마다 보고한 이름을 본다. 이 프로젝트는 Context 2회차 실험의 `shapes2`이고, 1회차 `shapes`의 클래스를 모두 담는다. 명령(발견, 정상 실행, dry-run 세 경로, 제외 실행, 기록 지우기)과 기대 결과는 그 폴더의 `README.md`에 있다. 결과는 같은 폴더의 `check.py`가 `ci_test_shards.py`의 판정 함수로 읽는다. CI는 이 확인을 돌리지 않는다. Maven Central에서 JUnit을 받고 Gradle 빌드를 따로 띄워야 하기 때문이다.
+   - 발견: D6이 `p.ConcreteParent$In`(뿌리 `p.ConcreteChild`)과 `p.AbstractParentWithNested$Inner`(뿌리 `p.ChildOfAbstractNested`) 두 줄만 잡는다. `p.Outer$Base$Checks`(같은 바깥의 두 뿌리)는 통과하고, 기록 닫힘은 0건이다. 그 밖에는 클래스 템플릿 `p.ParamClass`의 D3 한 줄만 나온다(Context '모양 실험'과 같다).
    - 기록 지우기: 실행 기록 파일만 지우고 같은 명령을 다시 돌리면 `test`가 다시 돌고 기록이 생긴다. 옛 기록을 지울 수 없으면(쓰기 권한이 없는 폴더) 테스트를 시작하기 전에 작업이 실패한다.
-   - `test`: dry-run 세 경로(명령줄 `--test-dry-run`, JUnit 설정의 시스템 속성, `junit-platform.properties`)에서 (c)가 실패한다. 정상 실행에서 (f)는 `p.Other`(동적 테스트의 소스 URI)만 잡는다. `p.Outer$Base*`를 빼고 돌리면 (f)가 `p.Outer$Base$Checks`를, `p.Other`를 빼고 돌리면 `p.Other`를 잡는다.
+   - `test`: dry-run 세 경로(명령줄 `--test-dry-run`, JUnit 설정의 시스템 속성, `junit-platform.properties`)에서 (c)가 실패한다. 정상 실행에서 (f)는 `p.Other`(동적 테스트의 소스 URI)만 잡는다. `p.Outer$Base*`를 빼고 돌리면 (f)가 `p.Outer$Base$Checks`를, `p.Other`를 빼고 돌리면 `p.Other`를 잡는다. 이 프로젝트는 발견에서 D3에 걸린 클래스 템플릿을 일부러 담으므로, 정상 실행의 (e) `p.ParamClass`와 dry-run의 템플릿 이름(`Gradle Test Run :test`)으로 나는 (a)·(e)·(f)는 그 D3에서 온 것으로 읽는다(README).
    - 실패하는 테스트가 있어도 실행 기록이 남고, 그 줄의 결과가 `FAILURE`다.
    - 가짜 값을 넣은 `RECOMMENDATION_AI_SERVICE_TOKEN`, `SPRING_FLYWAY_URL`, `AISERVER_URL`, `VERIFICATION_SLACK_WEBHOOK_URL` 환경에서 발견 작업의 환경 변수에 앞의 셋이 없고 Webhook은 비어 있으며, 시스템 속성 `operator-alert.slack-webhook-url`이 비어 있다. 값은 출력하지 않고 이름과 비었는지만 본다.
 
