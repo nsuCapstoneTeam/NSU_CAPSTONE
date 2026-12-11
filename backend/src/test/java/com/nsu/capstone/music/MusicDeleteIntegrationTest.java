@@ -39,6 +39,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -601,8 +602,8 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                 "UPDATE music SET objects_purge_due_at = now() + interval '1 hour' WHERE id = ?", notYetDue.musicId());
         jdbcTemplate.update("UPDATE music SET objects_purged_at = now() WHERE id = ?", alreadyPurged.musicId());
 
-        List<DeletedMusicFiles.ClaimedSong> first = new DeletedMusicFiles(jdbc).claim(2);
-        List<DeletedMusicFiles.ClaimedSong> rest = new DeletedMusicFiles(jdbc).claim(100);
+        List<DeletedMusicFiles.ClaimedSong> first = new DeletedMusicFiles(jdbc, Duration.ofSeconds(45)).claim(2);
+        List<DeletedMusicFiles.ClaimedSong> rest = new DeletedMusicFiles(jdbc, Duration.ofSeconds(45)).claim(100);
 
         assertThat(first)
                 .extracting(DeletedMusicFiles.ClaimedSong::musicId)
@@ -617,6 +618,24 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         jdbcTemplate.update("UPDATE music SET deleted_at = " + when + " WHERE id = ?", song.musicId());
     }
 
+    @ParameterizedTest
+    @CsvSource({"PT2M15S, 130, 140", "PT45S, 55, 65"})
+    void 빌린_곡의_다음_시각은_재시도_간격과_인수_시간_가운데_긴_쪽만큼_미뤄진다(String lease, int fromSeconds, int toSeconds) throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+
+        assertThat(new DeletedMusicFiles(jdbc, Duration.parse(lease)).claim(1)).hasSize(1);
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT objects_purge_due_at BETWEEN now() + make_interval(secs => ?)"
+                                + " AND now() + make_interval(secs => ?) FROM music WHERE id = ?",
+                        Boolean.class,
+                        fromSeconds,
+                        toSeconds,
+                        song.musicId()))
+                .isTrue();
+    }
+
     @Test
     void 정리_작업_두_개가_함께_돌면_서로_다른_곡을_맡는다() throws Exception {
         MusicTable.NewSong first = insertSong(artist);
@@ -624,7 +643,7 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         deleteSong(artist, first.musicId().toString()).andExpect(status().isNoContent());
         deleteSong(artist, second.musicId().toString()).andExpect(status().isNoContent());
         store.reset();
-        DeletedMusicFiles otherServer = new DeletedMusicFiles(jdbc);
+        DeletedMusicFiles otherServer = new DeletedMusicFiles(jdbc, Duration.ofSeconds(45));
         TransactionTemplate claimOpen = new TransactionTemplate(transactionManager);
         CountDownLatch claimed = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -654,6 +673,43 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                         swept.licenses().getFirst().key().getValue());
         assertThat(songRow(swept.musicId()).get("objects_purged_at")).isNotNull();
         assertThat(songRow(heldId)).containsEntry("objects_purged_at", null).containsEntry("objects_purge_attempts", 1);
+    }
+
+    @Test
+    void 느린_저장소에서_묶음을_처리하는_동안_재시도_간격이_지나도_다른_정리_작업은_그_곡을_맡지_않는다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+        store.reset();
+        Duration lease =
+                new DeletedMusicFileSweepProperties(Duration.ofHours(1), 1000).claimLease(Duration.ofSeconds(15));
+        DeletedMusicFileSweeper slowServer =
+                new DeletedMusicFileSweeper(new DeletedMusicFiles(jdbc, lease), table, store, 1000, true);
+        CountDownLatch deleting = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        store.beforeDelete = () -> {
+            deleting.countDown();
+            awaitRelease(release);
+        };
+        List<DeletedMusicFiles.ClaimedSong> retaken;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> slow = executor.submit(slowServer::sweep);
+            assertThat(deleting.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                // 첫 재시도 간격(1분)이 지난 것으로 다음 시각을 당긴다
+                jdbcTemplate.update(
+                        "UPDATE music SET objects_purge_due_at = objects_purge_due_at - interval '61 seconds'"
+                                + " WHERE id = ?",
+                        song.musicId());
+                retaken = new DeletedMusicFiles(jdbc, lease).claim(1000);
+            } finally {
+                release.countDown();
+            }
+            slow.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(retaken).isEmpty();
+        assertThat(songRow(song.musicId()).get("objects_purged_at")).isNotNull();
+        assertThat(songRow(song.musicId())).containsEntry("objects_purge_attempts", 1);
     }
 
     @Test

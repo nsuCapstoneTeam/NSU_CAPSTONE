@@ -44,6 +44,9 @@ class RecordingObjectStore implements PrivateObjectStore {
     /** 올리기 전에 부른다. 요청을 저장 중에 멈춰 둘 때 쓴다. */
     volatile Runnable beforePut = () -> {};
 
+    /** 지우기 전에 부른다. 정리 작업을 저장소 호출 중에 멈춰 둘 때 쓴다. */
+    volatile Runnable beforeDelete = () -> {};
+
     @Override
     public boolean put(ObjectKey key, IncomingFile content, String contentType) {
         beforePut.run();
@@ -73,6 +76,7 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     @Override
     public Set<ObjectKey> delete(List<ObjectKey> keys) {
+        beforeDelete.run();
         List<String> values = keys.stream().map(ObjectKey::getValue).toList();
         deleteCalls.add(values);
         deletes.addAll(values);
@@ -92,6 +96,7 @@ class RecordingObjectStore implements PrivateObjectStore {
 
     void reset() {
         beforePut = () -> {};
+        beforeDelete = () -> {};
         puts.clear();
         contentTypes.clear();
         contents.clear();

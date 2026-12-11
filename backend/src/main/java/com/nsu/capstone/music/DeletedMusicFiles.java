@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -12,7 +13,13 @@ class DeletedMusicFiles {
 
     private final JdbcClient jdbc;
 
-    /** 정리할 곡을 빌리고 다음 시각을 먼저 미룬다. 서버 여러 대가 함께 돌아도 SKIP LOCKED로 나눈다. */
+    /** 빌린 곡의 다음 시각을 적어도 이만큼 미룬다. 처리 중인 곡을 다른 서버가 다시 맡지 않게 한다. */
+    private final Duration claimLease;
+
+    /**
+     * 정리할 곡을 빌리고 다음 시각을 재시도 간격과 인수 시간 가운데 긴 쪽만큼 먼저 미룬다. 서버 여러 대가 함께 돌아도 SKIP LOCKED로
+     * 나눈다.
+     */
     List<ClaimedSong> claim(int batchSize) {
         return jdbc.sql("""
                         WITH due AS MATERIALIZED (
@@ -24,13 +31,15 @@ class DeletedMusicFiles {
                             FOR NO KEY UPDATE SKIP LOCKED)
                         UPDATE music m
                         SET objects_purge_attempts = m.objects_purge_attempts + 1,
-                            objects_purge_due_at = now() + least(
-                                interval '1 minute' * power(2, least(m.objects_purge_attempts, 6)), interval '1 hour')
+                            objects_purge_due_at = now() + greatest(
+                                least(interval '1 minute' * power(2, least(m.objects_purge_attempts, 6)), interval '1 hour'),
+                                make_interval(secs => :leaseSeconds))
                         FROM due
                         WHERE m.id = due.id
                         RETURNING m.id, m.objects_purge_attempts
                         """)
                 .param("batchSize", batchSize)
+                .param("leaseSeconds", claimLease.toSeconds())
                 .query((rs, rowNum) ->
                         new ClaimedSong(rs.getObject("id", UUID.class), rs.getInt("objects_purge_attempts")))
                 .list();
