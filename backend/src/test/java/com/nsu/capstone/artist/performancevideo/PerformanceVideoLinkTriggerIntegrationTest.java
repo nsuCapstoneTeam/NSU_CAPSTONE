@@ -39,6 +39,22 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 탈퇴하면_그_아티스트를_대상으로_한_신고_처리_기록만_지워진다() {
+        User other = newUser(UserRole.ARTIST, "takedown-other@example.com");
+        String insert = "INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)"
+                + " VALUES ('YOUTUBE', ?, ?::uuid, now())";
+        jdbcTemplate.update(insert, YOUTUBE_ID, artist.getId());
+        jdbcTemplate.update(insert, YOUTUBE_ID, other.getId());
+        jdbcTemplate.update(insert, YOUTUBE_ID, null);
+
+        changeStatus(artist, "WITHDRAWN");
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT coalesce(artist_id::text, 'NULL') FROM performance_video_link_takedowns", String.class))
+                .containsExactlyInAnyOrder(other.getId().toString(), "NULL");
+    }
+
+    @Test
     void 정지하면_링크가_그대로다() {
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
 

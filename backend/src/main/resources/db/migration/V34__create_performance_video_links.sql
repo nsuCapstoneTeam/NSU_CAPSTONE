@@ -101,6 +101,9 @@ BEGIN
     END IF;
     EXECUTE format('DELETE FROM %I.performance_video_links WHERE artist_id = $1', TG_TABLE_SCHEMA)
         USING NEW.id;
+    -- 그 아티스트를 대상으로 한 신고 처리 기록도 지운다. 대상을 비운 기록은 아티스트를 가리키지 않아 남긴다.
+    EXECUTE format('DELETE FROM %I.performance_video_link_takedowns WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        USING NEW.id;
     RETURN NULL;
 END $$;
 
