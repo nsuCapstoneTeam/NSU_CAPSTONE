@@ -100,7 +100,7 @@
 | `objects_purge_due_at timestamptz` | 다음에 맡을 수 있는 시각. 비어 있으면 바로 맡는다 |
 | `objects_retain_documents boolean NOT NULL DEFAULT false` | 서류 보존 곡(아래)이다. 삭제하는 쓰기에서 DB 트리거만 정하고, 그 뒤에는 바뀌지 않는다 |
 
-1분마다(`music.deleted-file-sweep.interval`, 기본 `PT1M`) 다음을 한다.
+1분마다(`music.deleted-file-sweep.interval`, 기본 `PT1M`. 1초~1시간만 받고 범위 밖이면 서버 시작을 막는다. 상한 1시간은 아래 "실패해도 다음 1시간 안에 다시 지운다"에서 왔다) 다음을 한다.
 
 1. 저장소를 끈 서버(`music.storage.enabled=false`)면 아무것도 하지 않는다.
 2. 맡을 곡을 빌린다. 이 문장 하나로 커밋한다.
