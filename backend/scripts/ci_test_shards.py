@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parents[1]
@@ -341,15 +342,33 @@ class Classpath:
                 if (entry / member).is_file():
                     return read_class_header(entry / member)
             elif entry.is_file() and member in self.members(entry):
-                with zipfile.ZipFile(str(entry)) as archive:
-                    return class_header(archive.read(member), "%s!/%s" % (entry, member))
+                return class_header(read_jar(entry, lambda archive: archive.read(member)), "%s!/%s" % (entry, member))
         return None
 
     def members(self, jar):
         if jar not in self.jar_members:
-            with zipfile.ZipFile(str(jar)) as archive:
-                self.jar_members[jar] = frozenset(archive.namelist())
+            self.jar_members[jar] = read_jar(jar, lambda archive: frozenset(archive.namelist()))
         return self.jar_members[jar]
+
+
+def read_jar(jar, read):
+    """jar를 열어 read(archive)의 값을 돌려준다. 깨진 jar면 ValueError."""
+    try:
+        with zipfile.ZipFile(str(jar)) as archive:
+            return read(archive)
+    except (zipfile.BadZipFile, zlib.error, OSError) as error:
+        raise ValueError("classpath의 jar를 읽지 못했다: %s (%s)" % (jar, error))
+
+
+def read_classpath(path):
+    """init script가 쓴 test 실행 classpath 파일(한 줄에 항목 하나)을 읽는다. 없거나 비면 ValueError."""
+    if not Path(path).is_file():
+        raise ValueError("classpath 파일이 없다: %s. ./gradlew test를 -I scripts/ci_test_shard.init.gradle과 함께 돌려야 생긴다"
+                         % path)
+    entries = [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not entries:
+        raise ValueError("classpath 파일이 비었다: %s" % path)
+    return entries
 
 
 TestClasses = namedtuple("TestClasses", "runnable by_class_file")
@@ -392,7 +411,7 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
     outer, class_files = list_classes(classes_dir)
     headers, unreadable = read_headers(classes_dir, class_files)
-    entries = [line.strip() for line in Path(classpath_path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    entries = read_classpath(classpath_path)
     known = {**headers, **dict.fromkeys(unreadable)}
     tests = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
                                scan_test_sources(sources_dir) & assigned, Classpath(entries, known))

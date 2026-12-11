@@ -849,6 +849,33 @@ class VerifyInheritedTestsTest(VerifyFixture):
 
         self.assertEqual([], self.verify().problems)
 
+    def test_a_broken_jar_on_the_classpath_fails_verification_and_is_named(self):
+        broken = self.root / "broken.jar"
+        broken.write_bytes(b"not a jar")
+        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
+            lines.write(str(broken) + "\n")
+        write_class(self.classes, "com/a/KitTest", super_name="org/kit/CompatibilityKit")
+        self.assign("com.a.KitTest")
+
+        with self.assertRaises(ValueError) as raised:
+            self.verify()
+
+        self.assertIn(str(broken), str(raised.exception))
+
+    def test_a_broken_class_file_inside_a_library_jar_fails_verification_and_is_named(self):
+        jar = self.root / "cut.jar"
+        with zipfile.ZipFile(str(jar), "w") as archive:
+            archive.writestr("org/kit/CompatibilityKit.class", class_file("org/kit/CompatibilityKit", test=True)[:20])
+        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
+            lines.write(str(jar) + "\n")
+        write_class(self.classes, "com/a/KitTest", super_name="org/kit/CompatibilityKit")
+        self.assign("com.a.KitTest")
+
+        with self.assertRaises(ValueError) as raised:
+            self.verify()
+
+        self.assertIn("org/kit/CompatibilityKit.class", str(raised.exception))
+
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
         write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
@@ -1306,13 +1333,13 @@ class IncludesCliTest(PlanFixture):
 
 
 class VerifyCliTest(VerifyFixture):
-    def run_verify(self, assigned=None):
+    def run_verify(self, assigned=None, classpath=None):
         summary = self.root / "summary.md"
         with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
             code, out = run_cli("verify", "--shard", "1", "--of", "2", "--classes-dir", str(self.classes),
                                 "--sources-dir", str(self.sources), "--results-dir", str(self.results),
                                 "--assigned", str(assigned or self.assigned_file), "--weights", str(self.weights),
-                                "--classpath", str(self.classpath_file))
+                                "--classpath", str(classpath or self.classpath_file))
         return code, out, summary
 
     def test_verify_command_prints_and_saves_the_summary_and_exits_zero_when_everything_matches(self):
@@ -1339,6 +1366,24 @@ class VerifyCliTest(VerifyFixture):
 
         self.assertEqual(0, code)
         self.assertIn("com.a.One > bad", out)
+
+    def test_verify_command_exits_one_and_says_why_when_the_classpath_file_is_missing(self):
+        code, out, _ = self.run_verify(classpath=self.root / "none.txt")
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
+        self.assertIn("classpath 파일이 없다", out)
+        self.assertIn(str(self.root / "none.txt"), out)
+
+    def test_verify_command_exits_one_and_says_why_when_the_classpath_file_is_empty(self):
+        empty = self.root / "empty-classpath.txt"
+        empty.write_text("\n", encoding="utf-8")
+
+        code, out, _ = self.run_verify(classpath=empty)
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
+        self.assertIn("classpath 파일이 비었다", out)
 
     def test_verify_command_exits_one_when_the_assigned_file_is_missing(self):
         code, out, _ = self.run_verify(assigned=self.root / "none.txt")
