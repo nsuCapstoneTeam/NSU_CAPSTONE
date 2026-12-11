@@ -201,7 +201,7 @@ AI EC2를 새로 만들었으면 사설 IP가 바뀐다. ②의 1번 규칙과 `
 
    ```sql
    SET ROLE nsu_ai;
-   DROP SCHEMA ai_embeddings CASCADE;
+   DROP SCHEMA IF EXISTS ai_embeddings CASCADE;
    RESET ROLE;
    SELECT current_database() AS db, pg_get_userbyid(datdba) AS db_owner
      FROM pg_database WHERE datname = current_database() \gset
@@ -211,7 +211,7 @@ AI EC2를 새로 만들었으면 사설 IP가 바뀐다. ②의 1번 규칙과 `
    DROP ROLE nsu_ai;
    ```
 
-4. 초기화 runbook 4-2단계에서 AI 서버의 SSH 접속 기록을 처리한다. 사본을 남기면 아래 [SSH 접속 기록의 사본을 남길 때](#ssh-접속-기록의-사본을-남길-때)를 끝까지 한다. 그 뒤 AI 계정에서 EC2를 종료하고(디스크와 모델 캐시가 함께 사라진다. 떼어 낸 디스크는 따로 지운다) 보안 그룹 `nsu-demo-ai`와 `10.80.0.0/16` 경로를 지운다.
+4. 초기화 runbook 4-2단계에서 AI 서버의 SSH 접속 기록을 처리한다. 사본을 남기면 아래 [SSH 접속 기록의 사본을 남길 때](#ssh-접속-기록의-사본을-남길-때)를 끝까지 한다(4-2단계에서 이미 끝냈으면 다시 하지 않는다. 그때 떼어 낸 디스크는 지워졌다). 그 뒤 AI 계정에서 EC2를 종료하고(사본 절차를 하지 않았으면 디스크와 모델 캐시가 이때 함께 사라진다) 보안 그룹 `nsu-demo-ai`와 `10.80.0.0/16` 경로를 지운다.
 5. Spring 계정: ②에서 더한 RDS 인바운드 규칙과 두 라우팅 테이블의 `172.31.0.0/16` 경로를 지운다. 두 계정의 VPC 피어링 연결도 지운다(한쪽에서 지우면 된다).
 6. Parameter Store `/nsu-demo-admin/AI_DB_PASSWORD`를 지운다.
 
