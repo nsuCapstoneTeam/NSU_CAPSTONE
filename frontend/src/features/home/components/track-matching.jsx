@@ -12,6 +12,7 @@ import {
   STAGE_HEIGHT,
   STAGE_WIDTH,
   armLayer,
+  boardPlace,
   cameraDuration,
   cameraTransform,
   isDimmed,
@@ -55,6 +56,8 @@ export default function TrackMatching({ sectionProps, navigate }) {
   const scene = move.scene;
   // 무대(1440×900)를 화면에 맞추는 비율
   const [fit, setFit] = useState(null);
+  // 화면 크기 (무대 조건판의 자리와 배율을 정할 때 씀)
+  const [viewSize, setViewSize] = useState(null);
   const viewRef = useRef(null);
   const stepsRef = useRef(null);
   const current = SCENES[scene];
@@ -87,6 +90,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       setFit(Math.max(width / STAGE_WIDTH, height / STAGE_HEIGHT));
+      setViewSize({ width, height });
     });
     observer.observe(view);
     return () => observer.disconnect();
@@ -156,7 +160,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         {/* 고른 음악 조건: 플래터가 펴져 된 조건판. 무대(1440×900)의 초점 자리(1010, 450)에 맞춰 놓되 글자는 키우거나 줄이지 않음 */}
         <div
           className="tt-board-stage"
-          style={{ '--tt-fit': fit ?? 1 }}
+          style={boardPlace(viewSize)}
         >
           <ConditionBoard
             active={current.key === 'music'}

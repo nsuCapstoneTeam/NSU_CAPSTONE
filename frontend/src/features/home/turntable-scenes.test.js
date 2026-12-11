@@ -27,6 +27,7 @@ import {
   partLift,
   sceneFocus,
   waveColor,
+  boardPlace,
 } from './turntable-scenes.js';
 
 const scene = (key) => SCENES.find((s) => s.key === key);
@@ -149,4 +150,15 @@ test('음악 유사도 장면으로 들어가고 나올 때만 카메라가 천�
   assert.equal(cameraDuration(scene('similarity'), scene('music')), DIAL_CAMERA_MS);
   assert.equal(cameraDuration(scene('music'), scene('ranking')), CAMERA_MS);
   assert.ok(DIAL_CAMERA_MS > CAMERA_MS * 2);
+});
+
+test('무대 조건판은 글 블록 오른쪽 남는 자리를 채우되, 좁으면 배율 대신 너비를 줄인다', () => {
+  const wide = boardPlace({ width: 1440, height: 900 });
+  assert.equal(wide['--board-w'], '600px');
+  assert.ok(Number(wide['--board-scale']) > 1 && Number(wide['--board-scale']) <= 1.4);
+  assert.equal(boardPlace({ width: 2560, height: 1440 })['--board-scale'], '1.400');
+  const small = boardPlace({ width: 1024, height: 768 });
+  assert.equal(small['--board-scale'], '1.000');
+  assert.equal(small['--board-w'], '420px');
+  assert.deepEqual(boardPlace(null), { '--board-x': '70%', '--board-w': '600px', '--board-scale': 1 });
 });

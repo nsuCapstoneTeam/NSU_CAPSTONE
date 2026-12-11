@@ -34,13 +34,16 @@ function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 }
 
-// el을 root 기준 좌표로
+// el을 root 기준 좌표로. 무대 조건판은 배율(scale)을 걸어 그리므로 화면 px를 root 안 px로 되돌림
 function placeOf(root, el) {
   const base = root.getBoundingClientRect();
   const box = el.getBoundingClientRect();
-  const x = box.left - base.left;
-  const y = box.top - base.top;
-  return { x, y, w: box.width, h: box.height, cx: x + box.width / 2, cy: y + box.height / 2 };
+  const s = root.offsetWidth ? base.width / root.offsetWidth : 1;
+  const x = (box.left - base.left) / s;
+  const y = (box.top - base.top) / s;
+  const w = box.width / s;
+  const h = box.height / s;
+  return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
 }
 const at = (x, y, deg = 0) => `translate(${x - NOTE_W / 2}px, ${y - NOTE_H / 2}px) rotate(${deg}deg)`;
 

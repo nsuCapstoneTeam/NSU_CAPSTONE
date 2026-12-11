@@ -193,3 +193,23 @@ export function isUpright(scene, part) {
 export function isDimmed(scene, part) {
   return scene.on.length > 0 && !scene.on.includes(part);
 }
+
+// 무대 조건판: 글 블록 오른쪽 남는 자리를 거의 채우도록 크게. 600px 기준으로 그리고 넓은 화면에서는 배율만 키움(최대 1.4배)
+// 자리가 600px보다 좁으면 배율을 줄이지 않고(글자 12px 이상 유지) 판 너비만 줄임(최소 420px)
+// 글 블록 오른쪽 끝 = 8vw + min(500px, 40vw) (track-matching.css .tt-step). 좌우 56px, 위아래 60px씩 비움
+const BOARD_W = 600;
+const BOARD_MIN_W = 420;
+const BOARD_H = 480;
+const BOARD_GAP = 56;
+export function boardPlace(view) {
+  if (!view) return { '--board-x': '70%', '--board-w': `${BOARD_W}px`, '--board-scale': 1 };
+  const textRight = view.width * 0.08 + Math.min(500, view.width * 0.4);
+  const room = view.width - textRight - BOARD_GAP * 2;
+  const width = Math.round(Math.max(BOARD_MIN_W, Math.min(BOARD_W, room)));
+  const scale = Math.min(1.4, Math.max(1, Math.min(room / BOARD_W, (view.height - 120) / BOARD_H)));
+  return {
+    '--board-x': `${Math.round(textRight + BOARD_GAP + room / 2)}px`,
+    '--board-w': `${width}px`,
+    '--board-scale': scale.toFixed(3),
+  };
+}

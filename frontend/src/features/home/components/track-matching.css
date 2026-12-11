@@ -335,11 +335,10 @@
 /* 무대 조건판: 플래터 자리에서 타원으로 시작해 둥근 판으로 펴짐. 내용은 판이 다 펴진 뒤 나타남 */
 .tt-board-stage {
   position: absolute;
-  /* 화면이 세로로 길어 무대 비율이 커져도 오른쪽으로 넘치지 않게 너비와 자리를 화면 안으로 묶음 */
-  --board-w: clamp(400px, calc(600px * var(--tt-fit, 1)), min(600px, 46vw));
+  /* 자리와 배율은 화면 크기로 정함 (track-matching.jsx boardPlace). 글 블록 오른쪽 남는 자리를 거의 채움 */
   top: 50%;
-  left: min(calc(50% + 290px * var(--tt-fit, 1)), calc(100% - 24px - var(--board-w) / 2));
-  width: var(--board-w);
+  left: var(--board-x, 70%);
+  width: var(--board-w, 600px);
   padding: 22px 24px;
   border: 1.5px solid var(--blue);
   border-radius: 50%;
@@ -347,7 +346,7 @@
   box-shadow: 0 12px 32px color-mix(in srgb, var(--blue) 14%, transparent);
   color: var(--ink);
   opacity: 0;
-  transform: translate(-50%, -50%) scale(0.8, 0.5);
+  transform: translate(-50%, -50%) scale(calc(var(--board-scale, 1) * 0.8), calc(var(--board-scale, 1) * 0.5));
   transition:
     transform 0.9s var(--cam-ease),
     border-radius 0.9s var(--cam-ease),
@@ -356,7 +355,7 @@
 .stage-track-matching[data-scene='music'] .tt-board-stage {
   border-radius: 18px;
   opacity: 1;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--board-scale, 1));
   transition-delay: 0.35s;
 }
 .tt-board-stage > .tt-condition-board {
