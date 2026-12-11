@@ -111,7 +111,6 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
     EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
 
 -- 지운 링크 기록(ADR 15번): 표만 백업에서 되돌릴 때 이 id를 옮기지 않는다. 아티스트·영상·제목은 담지 않는다.
--- shortcut: 기록을 지우지 않는다. 행이 100만 개를 넘으면 가장 오래된 백업보다 앞선 기록을 지운다.
 CREATE TABLE performance_video_link_deletions (
     id         UUID        PRIMARY KEY,
     deleted_at TIMESTAMPTZ NOT NULL
@@ -125,6 +124,9 @@ BEGIN
     EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, deleted_at) VALUES ($1, now())'
                    ' ON CONFLICT (id) DO NOTHING', TG_TABLE_SCHEMA)
         USING OLD.id;
+    -- 35일보다 오래된 기록은 복원에 쓰이지 않는다(ADR 15번). 운영자 작업 없이 여기서 정리한다.
+    EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE deleted_at < now() - interval ''35 days''',
+                   TG_TABLE_SCHEMA);
     RETURN NULL;
 END $$;
 
