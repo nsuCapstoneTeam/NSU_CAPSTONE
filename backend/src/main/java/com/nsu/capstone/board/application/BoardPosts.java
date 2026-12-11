@@ -165,6 +165,7 @@ public class BoardPosts {
                 post.body(),
                 author,
                 post.authorId().equals(callerId),
-                post.createdAt());
+                post.createdAt(),
+                post.editedAt());
     }
 }
