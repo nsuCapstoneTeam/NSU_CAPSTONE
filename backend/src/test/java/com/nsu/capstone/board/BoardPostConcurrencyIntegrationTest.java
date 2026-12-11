@@ -230,12 +230,157 @@ class BoardPostConcurrencyIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(postCount()).isEqualTo(1);
     }
 
+    @Test
+    void 글_행이_잠겨_있으면_작성자의_수정은_3초쯤_뒤_503이고_글은_그대로다_작성자가_아닌_사람은_기다리지_않고_403이다()
+            throws Exception {
+        String id = createdId();
+        User stranger = partnerWithProfile("other@example.com", "다른 기획", "다른 기획사");
+        Timed busy;
+        Timed denied;
+        try (Connection other = dataSource.getConnection()) {
+            lock(other, "SELECT id FROM board_posts WHERE id = ?::uuid FOR UPDATE", id);
+            denied = timed(edit(stranger, id, "남이 고침"));
+            busy = timed(edit(writer, id, "고침"));
+            other.rollback();
+        }
+
+        assertThat(denied.response().getStatus()).isEqualTo(403);
+        assertThat(denied.waited()).isLessThan(Duration.ofMillis(2000));
+        assertBusy(busy);
+        assertThat(titleOf(id)).isEqualTo("제목");
+        assertThat(edit(writer, id, "고침").call().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void users_행이_잠겨_있으면_수정은_3초쯤_뒤_503이고_글은_그대로다() throws Exception {
+        String id = createdId();
+        Timed busy;
+        try (Connection other = dataSource.getConnection()) {
+            lock(
+                    other,
+                    "SELECT id FROM users WHERE id = ?::uuid FOR UPDATE",
+                    writer.getId().toString());
+            busy = timed(edit(writer, id, "고침"));
+            other.rollback();
+        }
+
+        assertBusy(busy);
+        assertThat(titleOf(id)).isEqualTo("제목");
+    }
+
+    @Test
+    void 같은_글의_수정_둘을_동시에_보내면_둘_다_200이고_마지막_저장_하나의_분류_제목_본문이_통째로_남는다() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            String id = createdId();
+
+            var results = race(
+                    () -> response(putBoard(writer, id, "FREE", "제목 A", "본문 A")),
+                    () -> response(putBoard(writer, id, "RECRUITMENT", "제목 B", "본문 B")));
+
+            assertThat(results.first().getStatus()).isEqualTo(200);
+            assertThat(results.second().getStatus()).isEqualTo(200);
+            assertThat(jdbcTemplate.queryForObject(
+                            "SELECT category || '/' || title || '/' || body FROM board_posts WHERE id = ?::uuid",
+                            String.class,
+                            id))
+                    .isIn("FREE/제목 A/본문 A", "RECRUITMENT/제목 B/본문 B");
+        }
+    }
+
+    @Test
+    void 지우는_트랜잭션이_커밋되기_전에_온_수정은_기다렸다가_404이고_지운_글은_그대로다() throws Exception {
+        String id = createdId();
+        try (Connection other = dataSource.getConnection()) {
+            lock(
+                    other,
+                    "UPDATE board_posts SET title = NULL, body = NULL, request_hash = NULL, edited_at = NULL,"
+                            + " deleted_at = now() WHERE id = ?::uuid",
+                    id);
+
+            Future<MockHttpServletResponse> edit = executor.submit(edit(writer, id, "고침"));
+            awaitBlockedBackend("FOR NO KEY UPDATE");
+            assertThat(edit.isDone()).isFalse();
+            other.commit();
+
+            assertThat(edit.get(5, TimeUnit.SECONDS).getStatus()).isEqualTo(404);
+        }
+        assertThat(isDeleted(id)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT title IS NULL AND edited_at IS NULL FROM board_posts WHERE id = ?::uuid",
+                        Boolean.class,
+                        id))
+                .isTrue();
+    }
+
+    @Test
+    void 수정_트랜잭션이_글_행을_잡은_동안에도_다른_연결의_FK_검사용_KEY_SHARE_잠금은_기다리지_않는다() throws Exception {
+        String id = createdId();
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            posts.edit(writer.getId(), UUID.fromString(id), new PostSubmission("FREE", "고침", "본문"));
+
+            try (Connection other = dataSource.getConnection()) {
+                other.setAutoCommit(false);
+                execute(other, "SELECT id FROM board_posts WHERE id = ?::uuid FOR KEY SHARE NOWAIT", id);
+                other.rollback();
+            } catch (SQLException e) {
+                throw new AssertionError("수정이 행의 키 잠금을 막았다: " + e.getSQLState(), e);
+            }
+        });
+        assertThat(titleOf(id)).isEqualTo("고침");
+    }
+
+    @Test
+    void 수정이_커밋되지_않은_동안_처음_키와_처음_내용의_작성은_기다리지_않고_글을_돌려준다() throws Exception {
+        UUID key = UUID.randomUUID();
+        String id = json(create(key, "제목").call()).get("id").asString();
+        try (Connection other = dataSource.getConnection()) {
+            lock(other, "SELECT id FROM board_posts WHERE id = ?::uuid FOR NO KEY UPDATE", id);
+
+            Timed again = timed(create(key, "제목"));
+            other.rollback();
+
+            assertThat(again.response().getStatus()).isEqualTo(201);
+            assertThat(json(again.response()).get("id").asString()).isEqualTo(id);
+            assertThat(again.waited()).isLessThan(Duration.ofMillis(2000));
+        }
+        assertThat(postCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 수정이_커밋되지_않은_동안_같은_키의_작성은_기다렸다가_커밋된_내용으로_201이다() throws Exception {
+        UUID key = UUID.randomUUID();
+        String id = json(create(key, "제목").call()).get("id").asString();
+        try (Connection other = dataSource.getConnection()) {
+            lock(
+                    other,
+                    "UPDATE board_posts SET title = '고친 제목', edited_at = now() WHERE id = ?::uuid",
+                    id);
+
+            Future<MockHttpServletResponse> again = executor.submit(create(key, "제목"));
+            awaitBlockedBackend("idempotency_key");
+            assertThat(again.isDone()).isFalse();
+            other.commit();
+
+            MockHttpServletResponse response = again.get(5, TimeUnit.SECONDS);
+            assertThat(response.getStatus()).isEqualTo(201);
+            assertThat(json(response).get("title").asString()).isEqualTo("고친 제목");
+        }
+    }
+
     private record Pair(MockHttpServletResponse first, MockHttpServletResponse second) {}
 
     private record Timed(MockHttpServletResponse response, Duration waited) {}
 
     private Callable<MockHttpServletResponse> create(UUID key, String title) {
         return () -> response(postBoard(writer, key, "FREE", title, "본문"));
+    }
+
+    private Callable<MockHttpServletResponse> edit(User caller, String id, String title) {
+        return () -> response(putBoard(caller, id, "FREE", title, "본문"));
+    }
+
+    private String titleOf(String id) {
+        return jdbcTemplate.queryForObject("SELECT title FROM board_posts WHERE id = ?::uuid", String.class, id);
     }
 
     private Callable<MockHttpServletResponse> remove(User caller, String id) {
