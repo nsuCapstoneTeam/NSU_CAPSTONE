@@ -2,6 +2,7 @@ package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 
 /** 곡 삭제 API(04 §1.3, ADR music_upload/09). PostgreSQL을 쓰고 저장소만 대역이다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -141,6 +143,18 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
 
         assertThat(songRow(song.musicId())).containsEntry("deleted_reason", "ARTIST_DELETED");
+    }
+
+    @Test
+    void API_문서에_곡_삭제와_응답_코드가_있다() throws Exception {
+        JsonNode operation = objectMapper
+                .readTree(mockMvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString())
+                .path("paths")
+                .path("/api/v1/me/music/{musicId}")
+                .path("delete");
+
+        assertThat(operation.path("responses").propertyNames())
+                .containsExactlyInAnyOrder("204", "400", "401", "403", "404", "409", "429", "503");
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
