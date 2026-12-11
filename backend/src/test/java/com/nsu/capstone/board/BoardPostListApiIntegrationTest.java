@@ -170,6 +170,26 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(titles(all)).hasSize(5);
     }
 
+    @Test
+    void 지운_글은_목록에서_빠진다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        clock.set(NOW.plusSeconds(60));
+        String deleted = objectMapper
+                .readTree(postBoard(writer, UUID.randomUUID(), "FREE", "지울 글", "본문")
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asString();
+        clock.set(NOW.plusSeconds(120));
+        postBoard(writer, UUID.randomUUID(), "FREE", "남는 글", "본문").andExpect(status().isCreated());
+        deleteBoard(writer, deleted).andExpect(status().isNoContent());
+
+        assertThat(titles(json(listBoard(writer, "").andExpect(status().isOk())))).containsExactly("남는 글");
+        assertThat(titles(json(listBoard(writer, "category=FREE").andExpect(status().isOk()))))
+                .containsExactly("남는 글");
+    }
+
     private JsonNode json(ResultActions result) throws Exception {
         return objectMapper.readTree(result.andReturn().getResponse().getContentAsString());
     }
