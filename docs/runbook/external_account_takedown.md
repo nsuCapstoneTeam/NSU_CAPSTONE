@@ -24,7 +24,11 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 ## 처리 순서
 
 1. 접수 시각, 신고자가 알려 준 링크, 신고 종류를 기록한다.
-2. 아래 "대상 찾기"로 지울 연결(`id`, `artist_id`, `provider`)을 찾는다. 찾지 못하면 이미 해제된 것이다. 신고자에게 그렇게 회신하고 끝낸다.
+2. 신고된 링크의 종류로 갈 곳을 고른다.
+   - YouTube 채널·Spotify 아티스트 링크: 아래 "대상 찾기"로 지울 연결(`id`, `artist_id`, `provider`)을 찾는다. 찾지 못하면 이미 해제된 것이다. 신고자에게 그렇게 회신하고 끝낸다.
+   - YouTube 영상 링크: "대상 찾기"의 "영상 링크" 조회와 아래 "공연 영상 링크 찾기" 조회를 모두 한다. 같은 영상이 두 표에 함께 있을 수 있다. 줄이 나온 쪽은 그 절의 절차로 지우고, 둘 다 0줄일 때만 회신하고 끝낸다.
+   - Vimeo 영상 링크: 외부 계정 연결에는 Vimeo가 없다. 바로 아래 "공연 영상 링크" 절로 간다.
+   - 공연 영상 링크 절로 간 줄은 3~6단계 대신 그 절의 절차를 따른다. 1·7단계(접수 기록과 회신)는 같다.
 3. 신고 종류에 맞는 사유 코드를 고른다.
 
 | 신고 | 사유 코드(`reason`) |
@@ -45,7 +49,7 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 |---|---|---|
 | YouTube 채널 `https://www.youtube.com/channel/<채널 ID>` | 채널 ID | 24자 |
 | Spotify 아티스트 `https://open.spotify.com/artist/<아티스트 ID>` | 아티스트 ID | 22자 |
-| YouTube 영상 `https://www.youtube.com/watch?v=<영상 ID>` | 영상 ID | 11자 |
+| YouTube 영상 `https://www.youtube.com/watch?v=<영상 ID>`(다른 모양의 주소는 "공연 영상 링크 찾기"의 규칙으로 뽑는다) | 영상 ID | 11자 |
 
 신고자가 준 링크는 믿을 수 없는 입력이다. ID 자리에 따옴표나 세미콜론이 든 링크를 보내 SQL을 끼워 넣을 수 있으므로 값을 SQL 문장에 붙여 넣지 않고 `\set` 변수로 넘긴다.
 
@@ -170,12 +174,22 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 
 ### 공연 영상 링크 찾기
 
-읽기만 하는 조회다. 신고된 링크에서 플랫폼과 영상 ID를 뽑는다.
+읽기만 하는 조회다. 신고된 링크에서 플랫폼과 영상 ID를 API와 같은 규칙([17 §2.1 주소 해석](../api/17_performance_video_links.md#21-주소-해석))으로 뽑는다. API가 저장한 영상은 그 영상을 넣을 때 쓴 원래 주소로 신고가 와도 이 규칙으로 찾을 수 있다.
 
-| 신고된 링크 | `platform` | 영상 ID 모양 |
-|---|---|---|
-| YouTube `https://www.youtube.com/watch?v=<영상 ID>`, `https://youtu.be/<영상 ID>`, `https://www.youtube.com/shorts/<영상 ID>`, `https://www.youtube.com/embed/<영상 ID>`, `https://www.youtube.com/live/<영상 ID>`, `https://www.youtube-nocookie.com/embed/<영상 ID>`(`www.` 대신 `m.`이거나 없어도 같다) | `YOUTUBE` | 영문자·숫자·`-`·`_` 11자 |
-| Vimeo `https://vimeo.com/<영상 ID>`(뒤에 `/<해시>`가 붙을 수 있다), `https://player.vimeo.com/video/<영상 ID>?h=<해시>` | `VIMEO` | 숫자 6~12자 |
+1. 호스트를 소문자로 읽고, 맨 앞의 `www.`나 `m.` 하나를 뗀다.
+2. 경로를 `/`로 나누고 빈 조각을 뺀다. 경로 조각의 퍼센트 인코딩은 풀지 않는다.
+3. 아래 표에서 호스트의 줄을 찾아 영상 ID를 고른다. 쿼리 값은 같은 이름의 첫 값이다.
+
+| 호스트(1 뒤) | `platform` | 영상 ID | 예 |
+|---|---|---|---|
+| `youtu.be` | `YOUTUBE` | 첫 조각 | `https://youtu.be/<영상 ID>?si=…` |
+| `youtube.com`, `youtube-nocookie.com` | `YOUTUBE` | 첫 조각이 `shorts`·`embed`·`live`면 둘째 조각, 아니면 쿼리 `v`(경로가 없어도 같다) | `https://www.youtube.com/watch?v=<영상 ID>&t=30`, `https://youtube.com/?v=<영상 ID>`, `https://m.youtube.com/shorts/<영상 ID>` |
+| `vimeo.com` | `VIMEO` | 첫 조각 | `https://vimeo.com/<영상 ID>`, `https://vimeo.com/<영상 ID>/<해시>` |
+| `player.vimeo.com`(첫 조각이 `video`) | `VIMEO` | 둘째 조각 | `https://player.vimeo.com/video/<영상 ID>?h=<해시>` |
+
+4. 쿼리 `v` 값에 `%`가 있으면 퍼센트 인코딩을 푼다. `%`와 뒤의 16진수 두 글자가 한 글자다(대소문자 무시). 영상 ID에 들 수 있는 글자는 `%30`~`%39` → `0`~`9`, `%41`~`%5A` → `A`~`Z`, `%61`~`%7A` → `a`~`z`, `%2D` → `-`, `%5F` → `_`이다. 예: `v=dQw4w9WgXc%51`은 `dQw4w9WgXcQ`다. 이 밖의 코드가 나오면 API가 받지 않는 주소다.
+5. 푼 영상 ID가 YouTube는 영문자·숫자·`-`·`_` 11자, Vimeo는 숫자 6~12자인지 본다.
+6. 표에 없는 호스트, 경로의 점 조각(`.`, `..`, `%2e` 등), 5의 모양이 아닌 ID는 API가 받지 않는 주소다(17 §2.1). 그런 주소로 저장된 링크는 없다. 신고된 링크를 브라우저로 열어 주소창의 주소로 다시 뽑거나, 신고자에게 영상 주소를 다시 받는다.
 
 "대상 찾기"의 확인을 그대로 한다. ID가 위 모양인지 눈으로 확인하고, 작은따옴표·역슬래시가 하나라도 보이면 붙이지 않고 신고자에게 링크를 다시 받는다. `\set` 줄 끝에는 주석을 달지 않는다. `platform` 값은 `YOUTUBE`나 `VIMEO` 중 하나만 적는다.
 
@@ -199,7 +213,7 @@ WHERE platform = :'platform'
 
 ### 공연 영상 링크 삭제 SQL
 
-표 복원(ADR external_links/01 설계 상세) 중이라는 알림을 받았으면 복원이 끝났다는 알림까지 기다린다. 줄마다 `\set` 두 줄만 바꿔서 `psql`로 실행한다. `link_id`와 `artist_id`는 "공연 영상 링크 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 링크 ID로 정한다. 아티스트 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않아 앱의 삭제도 잠금을 잡지 않는다.
+표 복원(ADR external_links/01 설계 상세)이 진행 중이면 이 SQL은 복원이 커밋될 때까지 표 잠금을 기다리다 5초 뒤 실패할 수 있다. 실패하면 다시 실행한다. 지운 행은 DB 트리거가 지운 링크 기록에 남기므로, 뒤에 표를 복원해도 되살아나지 않는다. 줄마다 `\set` 두 줄만 바꿔서 `psql`로 실행한다. `link_id`와 `artist_id`는 "공연 영상 링크 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 링크 ID로 정한다. 아티스트 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않아 앱의 삭제도 잠금을 잡지 않는다.
 
 ```sql
 \set ON_ERROR_STOP on

@@ -28,6 +28,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 서버에 �
 | 12 | 쓰기 공통 | 추가는 `ACTIVE` ARTIST만, 삭제는 계정 상태와 관계없다. 다른 아티스트의 링크 ID 삭제는 `204`(아무것도 지우지 않음)다. 시연 서버 차단, 본문 64KiB 상한, `lock_timeout` 3초 → `503 PERFORMANCE_VIDEO_LINK_BUSY`는 09·11과 같다 | 설계 세션 |
 | 13 | 로그와 개인정보 | 제목과 주소(영상 ID 포함)는 로그에 남기지 않는다. 처리방침(NSU-165) 수집 항목에 "공연 영상 링크(플랫폼, 영상 ID, 제목), 보관: 회원이 지우거나 탈퇴할 때까지"를 더해 달라고 요청한다 | 설계 세션 |
 | 14 | API 문서 | 세 동작을 태그 `공연 영상 링크`로 묶고 `@ApiResponse`로 오류 응답을 문서화한다. `OpenApiDocsIntegrationTest`의 경로 수와 태그 대응에 더한다 | 설계 세션 |
+| 15 | 지운 링크 기록 | 행이 지워질 때마다(본인 삭제, 신고 삭제, 탈퇴 트리거, 운영자 SQL) `AFTER DELETE` 트리거가 그 링크의 `id`와 지운 시각을 `performance_video_link_deletions`에 남긴다. 이 표만 백업에서 되돌릴 때 기록에 있는 `id`는 옮기지 않는다. 그래서 백업 뒤에 지운 링크가 되살아나지 않는다(계약 17 §6 보관 기준). 기록은 아티스트·영상·제목을 담지 않는다 | 설계 세션(PR #420 리뷰 지적) |
 
 ### 범위 밖
 
@@ -281,6 +282,29 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
 - 태그 `공연 영상 링크`를 00 §10.1 목록에 더한다.
 - `OpenApiDocsIntegrationTest`: 인증이 필요한 동작 수(`otherApis`)에 3을 더한다(`GET`·`POST`·`DELETE`). `/api/v1/artists/` 아래 경로를 Trust Profile로 묶는 규칙보다 앞에 `performance-video-links` → `공연 영상 링크` 대응을 둔다.
 
+### 15. 지운 링크 기록
+
+계약 17 §6은 보관 기간을 "회원이 지우거나 탈퇴할 때까지"로 둔다. 이 표만 백업에서 되돌리는 절차(설계 상세)가 백업 뒤에 지운 링크를 다시 넣으면 그 기준을 어긴다. 앱의 삭제는 행을 바로 지우므로, 지웠다는 사실을 따로 남기지 않으면 복원할 때 가려낼 근거가 없다. 처음 설계는 신고 삭제만 접수 기록의 `id` 목록으로 뺐고, 본인 삭제는 빠져 있었다(PR #420 리뷰 지적).
+
+| 관점 | 가. 지운 링크 기록 표 + 트리거 (채택) | 나. 신고 접수 기록의 `id`만 뺌(처음 설계) | 다. 지운 표시 칸(soft delete) | 라. 이 표는 백업에서 되돌리지 않음 |
+|---|---|---|---|---|
+| 정확성 | 모든 삭제 경로가 DB 안에서 기록된다 | 본인 삭제와 운영자 SQL 삭제가 되살아난다 | 지운 행이 표에 남아 목록·상한·유일 제약마다 조건이 붙는다 | 사고로 잃은 링크를 되돌릴 수 없다 |
+| 보안·개인정보 | 기록은 링크 `id`와 시각뿐이다. 영상 ID와 제목은 지울 때 사라진다 | 가와 같다 | 지운 영상 ID와 제목이 남아 보관 기준을 어긴다 | 차이 없음 |
+| 성능 | 삭제한 행마다 같은 트랜잭션에서 `INSERT` 한 줄(탈퇴는 10줄 이하) | 추가 비용 없음 | 조회마다 조건 하나 | 추가 비용 없음 |
+| 메모리 | 지운 링크 하나에 수십 바이트가 쌓인다 | 없음 | 지운 행 전체가 남는다 | 없음 |
+| 확장성 | 삭제 10만 번에 수 MB다 | 차이 없음 | 표가 계속 커진다 | 차이 없음 |
+| 운영 부담 | 복원에 제외 문장 하나. 신고 삭제를 멈추지 않는다 | 복원 동안 신고 삭제를 멈추고 접수 기록에서 `id`를 모은다 | 지운 행 정리 작업이 필요하다 | 사고 때 아티스트마다 다시 넣어 달라고 알린다 |
+| 사용자 경험 | 지운 링크는 다시 나오지 않고, 사고로 잃은 링크는 돌아온다 | 본인이 지운 링크가 EVENT_PARTNER에게 다시 보인다 | 가와 같다 | 사고 뒤 링크를 다시 넣어야 한다 |
+| 구현량 | 표 하나, 트리거 하나, 복원 테스트 수정 | 없음 | 모든 쿼리와 제약 수정 | 복원 절차와 테스트 삭제 |
+
+- 가를 고른다. 삭제를 앱·runbook·탈퇴 경로마다 기억하지 않고 표의 트리거 하나가 지킨다(7번과 같은 이유).
+- 기록은 `id`와 지운 시각만 담는다. `id`는 백업의 행과 맞춰 볼 때만 아티스트를 가리킨다. 시각은 운영자가 사고를 살필 때 본다.
+- `id`는 서버가 만드는 UUIDv7이라 다시 쓰이지 않는다. 그래서 복원은 기록에 있는 `id`를 지운 시각과 관계없이 모두 뺀다.
+- 기록은 지우지 않는다. 그보다 오래된 백업이 남아 있으면 기록이 필요하고(시연 서버의 수동 스냅샷은 시연이 끝날 때까지 둔다), 행이 작다. 기능을 없앨 때(롤백 절) 링크 표와 함께 지운다.
+- `TRUNCATE`는 행 트리거를 부르지 않아 기록이 남지 않는다. 앱과 runbook에는 `TRUNCATE`가 없다.
+- 잘못된 `DELETE`(사고)도 기록된다. 그 사고를 되돌릴 때는 복원 트랜잭션이 사고 트랜잭션의 기록만 먼저 지운다. 한 트랜잭션의 기록은 지운 시각이 같아 다른 삭제와 섞이지 않는다(설계 상세).
+- 데이터베이스 전체를 스냅샷으로 되돌리면 이 기록도 함께 되돌아가 막지 못한다. 그 경우는 다른 표와 같이 ADR [demo_environment/02](../demo_environment/02_aws_demo_infrastructure.md) "백업과 복구"의 기준을 따른다.
+
 ## 설계 상세
 
 ### 모듈 지도
@@ -403,6 +427,29 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
     FOR EACH ROW
     WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
     EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
+
+-- 지운 링크 기록(15번): 표만 백업에서 되돌릴 때 이 id를 옮기지 않는다. 아티스트·영상·제목은 담지 않는다.
+-- shortcut: 기록을 지우지 않는다. 행이 100만 개를 넘으면 가장 오래된 백업보다 앞선 기록을 지운다.
+CREATE TABLE performance_video_link_deletions (
+    id         UUID        PRIMARY KEY,
+    deleted_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, deleted_at) VALUES ($1, now())'
+                   ' ON CONFLICT (id) DO NOTHING', TG_TABLE_SCHEMA)
+        USING OLD.id;
+    RETURN NULL;
+END $$;
+
+-- 본인 삭제, runbook 삭제, 탈퇴 트리거의 DELETE, 운영자 SQL이 모두 이 트리거를 지난다.
+CREATE TRIGGER trg_performance_video_links_record_deletion
+    AFTER DELETE ON performance_video_links
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_record_deletion();
 ```
 
 검토(`supabase-postgres-best-practices`):
@@ -410,19 +457,21 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
 - 기본키: 앱이 만드는 UUIDv7이라 색인에 순서대로 쌓인다.
 - 문자열 타입: 형식이 `CHECK`로 묶이는 칸은 `TEXT`, 길이가 규칙인 제목만 `VARCHAR(60)`이다(V13·V29와 같다). PostgreSQL의 `VARCHAR(n)`은 글자(코드포인트) 수로 세서 서버 규칙과 같다.
 - FK 색인: `artist_id`가 유일 제약 색인의 첫 칸이라 따로 만들지 않는다.
+- 지운 링크 기록: 기본키 색인 하나다. 복원의 제외 문장이 기본키로 맞춘다. 삭제마다 같은 트랜잭션에서 한 줄을 넣으므로 삭제의 잠금 순서는 그대로다(기록 표는 다른 경로가 잠그지 않는다).
 - 색인: 목록(`WHERE artist_id = ? ORDER BY created_at DESC, id DESC`)은 유일 제약 색인으로 행을 찾고 10개 이하를 메모리에서 정렬한다. 정렬용 색인은 더하지 않는다.
 - 잠금 순서: 추가는 `users` → advisory → 행, 탈퇴는 `users` → 행이다. 방향이 같아 교착이 없다. 트랜잭션 안에서 외부 호출을 하지 않는다.
 - 마이그레이션 잠금: `CREATE TABLE`의 FK와 `users` 트리거가 `users`에 `SHARE ROW EXCLUSIVE`를 잡는다. 빈 표 생성이라 잠금 시간은 짧고, 3초 안에 잡지 못하면 실패한다.
-- 롤백: 앱만 이전 버전으로 되돌린다. 표, 삽입 가드, 소유자 고정, 탈퇴 트리거는 그대로 둔다. 그래서 롤백 동안 탈퇴한 회원의 링크도 탈퇴 트리거가 지운다(트리거는 앱 없이 `users` UPDATE만으로 돈다, 계약 17 §9 "탈퇴와 트리거").
+- 롤백: 앱만 이전 버전으로 되돌린다. 표, 삽입 가드, 소유자 고정, 탈퇴 트리거, 지운 링크 기록은 그대로 둔다. 그래서 롤백 동안 탈퇴한 회원의 링크도 탈퇴 트리거가 지우고, 이전 앱이 지운 링크도 기록된다(트리거는 앱 없이 `users` UPDATE만으로 돈다, 계약 17 §9 "탈퇴와 트리거").
   - 트리거만 끄는 마이그레이션은 쓰지 않는다. 끈 동안 끝난 탈퇴의 링크가 남고, 다시 켜도 이미 끝난 탈퇴에는 돌지 않는다(설계 리뷰 지적).
   - `DROP TABLE`도 롤백으로 쓰지 않는다. 입력된 링크가 사라지고, Flyway 이력이 남아 같은 버전을 다시 배포해도 표가 생기지 않는다.
-  - 기능을 없애야 할 때만 새 forward 마이그레이션 하나로 트리거 → 함수 → 표를 함께 지운다. 표가 없으면 남는 링크도 없다. 이 절차를 PR 설명에 적는다.
-- 이 표만 백업에서 되돌리기: [artist_schedule/00](../artist_schedule/00_artist_schedule_api.md) 설계 상세의 "일정 표만 백업에서 되돌리기" 절차를 그대로 쓴다. 정지(`SUSPENDED`) 아티스트의 링크는 정상 백업에도 있고, 가드와 상한이 한 트리거라 `pg_restore --disable-triggers`를 쓰면 상한과 탈퇴 차단이 함께 꺼지기 때문이다(설계 리뷰 지적). 바꾸는 곳은 셋이다.
-  - 표 이름은 `performance_video_links`, 끄는 트리거는 `trg_performance_video_links_insert_guard` 하나다.
+  - 기능을 없애야 할 때만 새 forward 마이그레이션 하나로 트리거 → 함수 → 표(지운 링크 기록 표 포함)를 함께 지운다. 표가 없으면 남는 링크도 없다. 이 절차를 PR 설명에 적는다.
+- 이 표만 백업에서 되돌리기: [artist_schedule/00](../artist_schedule/00_artist_schedule_api.md) 설계 상세의 "일정 표만 백업에서 되돌리기" 절차를 그대로 쓴다. 정지(`SUSPENDED`) 아티스트의 링크는 정상 백업에도 있고, 가드와 상한이 한 트리거라 `pg_restore --disable-triggers`를 쓰면 상한과 탈퇴 차단이 함께 꺼지기 때문이다(설계 리뷰 지적). 바꾸는 곳은 넷이다.
+  - 표 이름은 `performance_video_links`, 끄는 트리거는 `trg_performance_video_links_insert_guard` 하나다. 지운 링크 기록 트리거(`trg_performance_video_links_record_deletion`)는 켜 둔다.
   - 6단계 (b)는 "아티스트당 행이 10개를 넘는 곳이 없다"로 바꾼다. 같은 영상 중복은 유일 제약이 `INSERT`에서 검사한다.
   - 3단계와 6단계 (a)는 그대로다. 옮기는 행은 지금 `ACTIVE`·`SUSPENDED`인 ARTIST의 행뿐이다.
-  - 3단계 뒤에 한 단계를 더한다. 신고 처리로 지운 링크는 되살리지 않는다. 운영자가 신고 접수 기록에서 백업 시각 뒤에 지운 링크 `id` 목록을 두 번째 임시 표(`performance_video_links_taken_down`, `ON COMMIT DROP`)로 `\copy` 받고, 그 `id`의 행을 복원 임시 표에서 지운다. runbook이 지운 행의 `id`를 접수 기록에 적게 하는 이유다(설계 리뷰 지적). 목록이 비어 있어도 이 단계는 건너뛰지 않는다.
-  - 제외 목록을 뽑기 전에 신고 삭제를 멈춘다. 운영자는 신고 처리 담당에게 복원 시작을 알리고, 진행 중인 신고 삭제가 커밋되어 접수 기록에 `id`까지 적힌 것을 확인한 뒤 목록을 뽑는다. 복원을 커밋하고 `tgenabled`를 확인한 뒤 신고 삭제를 다시 연다. 신고 삭제는 3단계의 `users` 행 잠금을 잡지 않아, 목록을 읽은 뒤 커밋된 삭제를 DB 잠금으로는 막을 수 없기 때문이다(설계 리뷰 지적). 멈춘 시간도 신고 처리 기한 24시간에 든다.
+  - 4단계(표 잠금) 뒤, 5단계 전에 한 단계를 더한다. 백업 뒤에 지운 링크는 되살리지 않는다(15번). `DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d WHERE r.id = d.id`로 지운 링크 기록에 있는 `id`를 복원 임시 표에서 뺀다. 본인 삭제, 신고 삭제, 탈퇴 트리거의 삭제가 모두 이 기록에 있다. 이 단계는 건너뛰지 않는다.
+  - 되돌릴 사고가 잘못된 `DELETE`였으면 그 사고의 기록도 남아 있다. 그 기록은 회원이 지운 것이 아니므로, 위 제외 문장 바로 앞에 같은 트랜잭션에서 지운다: `DELETE FROM performance_video_link_deletions WHERE deleted_at = :'accident_at'`. 한 트랜잭션의 기록은 `deleted_at`(`now()`)이 모두 같다. 운영자는 지울 기록 수가 사고로 사라진 행 수와 같은지 먼저 센다. 사고가 `TRUNCATE`나 표 손상이면 기록이 없으므로 이 문장은 쓰지 않는다. 복원이 롤백되면 지운 기록도 돌아온다.
+  - 표 잠금 뒤에 읽는 이유: `READ COMMITTED`의 새 문장은 잠금 전에 커밋된 삭제를 모두 보고, 잠금 뒤의 삭제(API, runbook)는 복원이 커밋될 때까지 기다린다. 그래서 복원 동안 신고 삭제를 멈추거나 접수 기록에서 `id`를 모으지 않는다. 처음 설계는 신고 삭제를 멈추고 접수 기록의 `id` 목록을 뺐는데(설계 리뷰 지적), 본인 삭제를 놓쳐 이 단계로 바꿨다(PR #420 리뷰 지적). 기다리던 삭제는 앱이면 3초 뒤 `503 PERFORMANCE_VIDEO_LINK_BUSY`, runbook이면 5초 뒤 실패하고 다시 실행하면 된다.
 
 ### SQL 스케치
 
@@ -509,6 +558,9 @@ SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMAN
 | 탈퇴 절차 코드가 지움(7번 나) | 탈퇴 경로마다 기억해야 하고, NSU-167 전에는 남는다 |
 | oEmbed·Data API 호출(9번 나·다) | 외부 장애가 추가를 막고, YouTube API Data 의무가 생긴다 |
 | WHATWG URL 라이브러리(5번 나) | 새 의존성. 차이 나는 주소는 정상 경로로 만들어지지 않는다 |
+| 복원에서 신고 접수 기록의 `id`만 뺌(15번 나) | 본인이 지운 링크가 되살아난다(PR #420 리뷰 지적) |
+| 지운 표시 칸(15번 다) | 지운 영상 ID와 제목이 남아 보관 기준을 어긴다 |
+| 이 표를 백업에서 되돌리지 않음(15번 라) | 사고로 잃은 링크를 아티스트가 모두 다시 넣어야 한다 |
 
 ## 남은 일
 
