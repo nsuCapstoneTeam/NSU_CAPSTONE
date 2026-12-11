@@ -46,6 +46,9 @@ src/main/java/com/nsu/capstone/artist/profile/ArtistProfileTable.java
 src/main/java/com/nsu/capstone/artist/profile/ArtistProfiles.java
 src/main/java/com/nsu/capstone/artist/profile/JsonNumberOnlyDeserializer.java
 src/main/java/com/nsu/capstone/artist/profile/SavedArtistProfile.java
+src/main/java/com/nsu/capstone/artist/performancevideo/ParsedVideo.java
+src/main/java/com/nsu/capstone/artist/performancevideo/VideoPlatform.java
+src/main/java/com/nsu/capstone/artist/performancevideo/VideoUrlParser.java
 src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleBatchRequest.java
 src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleController.java
 src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleDraft.java
