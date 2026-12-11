@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import zipfile
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parents[1]
@@ -242,13 +243,16 @@ ACC_INTERFACE, ACC_ABSTRACT, ACC_ANNOTATION = 0x0200, 0x0400, 0x2000
 
 def read_class_header(path):
     """클래스 파일의 접근 플래그, 부모와 인터페이스 이름, 상수 풀의 Utf8 문자열 집합을 읽는다. 못 읽으면 ValueError."""
-    data = Path(path).read_bytes()
+    return class_header(Path(path).read_bytes(), path)
+
+
+def class_header(data, where):
     if data[:4] != b"\xca\xfe\xba\xbe":
-        raise ValueError("CAFEBABE로 시작하지 않는다: %s" % path)
+        raise ValueError("CAFEBABE로 시작하지 않는다: %s" % where)
     try:
         return parse_class_header(data)
     except (struct.error, IndexError, KeyError) as error:
-        raise ValueError("클래스 파일 머리가 잘렸거나 깨졌다: %s (%s)" % (path, error))
+        raise ValueError("클래스 파일 머리가 잘렸거나 깨졌다: %s (%s)" % (where, error))
 
 
 def parse_class_header(data):
@@ -295,21 +299,56 @@ def annotation_descriptors(headers):
         descriptors |= found
 
 
+class Classpath:
+    """test runtime classpath 항목(폴더·jar)을 순서대로 찾아 클래스 파일 머리를 읽는다.
+
+    known({이름: 머리 또는 None})은 이미 아는 클래스다. 읽은 머리와 jar 항목 이름 목록은 한 번만 읽고 캐시한다.
+    """
+
+    def __init__(self, entries, known):
+        self.entries = [Path(entry) for entry in entries]
+        self.headers = dict(known)
+        self.jar_members = {}
+
+    def header(self, name):
+        """name(com.a.Foo 꼴)의 머리. classpath에 없으면 None이다."""
+        if name not in self.headers:
+            self.headers[name] = self.find(name)
+        return self.headers[name]
+
+    def find(self, name):
+        member = name.replace(".", "/") + ".class"
+        for entry in self.entries:
+            if entry.is_dir():
+                if (entry / member).is_file():
+                    return read_class_header(entry / member)
+            elif entry.is_file() and member in self.members(entry):
+                with zipfile.ZipFile(str(entry)) as archive:
+                    return class_header(archive.read(member), "%s!/%s" % (entry, member))
+        return None
+
+    def members(self, jar):
+        if jar not in self.jar_members:
+            with zipfile.ZipFile(str(jar)) as archive:
+                self.jar_members[jar] = frozenset(archive.namelist())
+        return self.jar_members[jar]
+
+
 TestClasses = namedtuple("TestClasses", "runnable by_class_file")
 
 
-def junit_test_classes(headers, names, source_tests=frozenset()):
+def junit_test_classes(headers, names, source_tests, classpath):
     """names 중 JUnit이 실행할 클래스(runnable): 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
     자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석(합성 주석 포함)이 든 것(클래스 파일 규칙 ②).
     by_class_file은 runnable 중 ②로 실행 대상인 것이다.
 
     source_tests의 클래스는 머리가 없어도(클래스 파일이 없거나 못 읽음) 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
-    조상은 headers 안에서만 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
+    조상은 classpath(headers 밖의 조상)에서 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
     """
     descriptors = annotation_descriptors(headers)
 
     def has_test(name, seen):
-        own = headers.get(name)
+        own = classpath.header(name)
         if name in seen or own is None:
             return False
         seen.add(name)
@@ -324,7 +363,7 @@ def junit_test_classes(headers, names, source_tests=frozenset()):
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
 
 
-def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_path, weights_path):
+def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_path, weights_path, classpath_path):
     """한 묶음의 실행 결과가 배정과 맞는지 (a)~(d)로 확인한다."""
     assigned = set(line.strip() for line in Path(assigned_path).read_text(encoding="utf-8").splitlines() if line.strip())
     results = read_results(results_dir)
@@ -335,8 +374,10 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
     outer, class_files = list_classes(classes_dir)
     headers, unreadable = read_headers(classes_dir, class_files)
+    entries = [line.strip() for line in Path(classpath_path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    known = {**headers, **dict.fromkeys(unreadable)}
     tests = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
-                               scan_test_sources(sources_dir) & assigned)
+                               scan_test_sources(sources_dir) & assigned, Classpath(entries, known))
     runnable = tests.runnable
     if unreadable:
         problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
@@ -445,7 +486,7 @@ def run_changes(args):
 def run_verify(args):
     try:
         report = verify_shard(args.shard, args.count, args.classes_dir, args.sources_dir, args.results_dir,
-                              args.assigned, args.weights)
+                              args.assigned, args.weights, args.classpath)
     except (ValueError, OSError, ET.ParseError) as error:
         print("::error::묶음 검증을 하지 못했다: %s" % error)
         return 1
@@ -516,6 +557,7 @@ def build_parser():
     verify.add_argument("--results-dir", default=str(BACKEND_DIR / "build/test-results/test"))
     verify.add_argument("--assigned", default=str(BACKEND_DIR / "build/ci-shard/assigned.txt"))
     verify.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
+    verify.add_argument("--classpath", default=str(BACKEND_DIR / "build/ci-shard/test-classpath.txt"))
     verify.set_defaults(handler=run_verify)
 
     weights = commands.add_parser("weights", help="결과 XML로 가중치 파일 내용 만들기")

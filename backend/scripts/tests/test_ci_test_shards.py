@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 from xml.sax.saxutils import quoteattr
+import zipfile
 
 spec = importlib.util.spec_from_file_location("ci_test_shards", Path(__file__).resolve().parents[1] / "ci_test_shards.py")
 shards = importlib.util.module_from_spec(spec)
@@ -489,6 +490,13 @@ def write_class(root, name, **header):
     target.write_bytes(class_file(name, **header))
 
 
+def write_jar(path, classes):
+    """classes의 {이름(com/a/Foo 꼴): class_file 인자 dict}로 라이브러리 jar를 만든다."""
+    with zipfile.ZipFile(str(path), "w") as jar:
+        for name, header in classes.items():
+            jar.writestr(name + ".class", class_file(name, **header))
+
+
 class VerifyFixture(unittest.TestCase):
     """verify 시험의 공용 준비. 시험 메서드는 두지 않는다."""
 
@@ -500,6 +508,8 @@ class VerifyFixture(unittest.TestCase):
         self.assigned_file = self.root / "assigned.txt"
         self.weights = self.root / "weights.txt"
         self.weights.write_text("com.a.One 10\n", encoding="utf-8")
+        self.classpath_file = self.root / "test-classpath.txt"
+        self.classpath_file.write_text(str(self.classes) + "\n", encoding="utf-8")
         for name in ("One", "Other", "Two$Left", "Two$Right", "Two$1", "Two$Case2"):
             write_class(self.classes, "com/a/" + name, test=True)
         for name in ("Helper", "Two", "Two$Support"):
@@ -514,7 +524,15 @@ class VerifyFixture(unittest.TestCase):
             write_result(self.results, "com.a." + nested, seconds=1.0)
 
     def verify(self):
-        return shards.verify_shard(1, 2, self.classes, self.sources, self.results, self.assigned_file, self.weights)
+        return shards.verify_shard(1, 2, self.classes, self.sources, self.results, self.assigned_file, self.weights,
+                                   self.classpath_file)
+
+    def add_library(self, jar_name, classes):
+        """jar를 만들어 classpath 파일 끝에 더한다."""
+        jar = self.root / jar_name
+        write_jar(jar, classes)
+        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
+            lines.write(str(jar) + "\n")
 
     def assign(self, *names):
         self.assigned_file.write_text("".join(name + "\n" for name in ("com.a.One", "com.a.Two") + names), encoding="utf-8")
@@ -770,6 +788,28 @@ class VerifyInheritedTestsTest(VerifyFixture):
         self.assertEqual(1, len(problems))
         self.assertTrue(problems[0].startswith("(d)"))
         self.assertIn("com.a.Two$Fast", problems[0])
+
+    def test_a_class_that_only_inherits_tests_from_an_abstract_parent_in_a_library_jar_must_have_results(self):
+        self.add_library("kit.jar", {"org/kit/CompatibilityKit": {"flags": PUBLIC | ABSTRACT, "test": True}})
+        write_class(self.classes, "com/a/KitTest", super_name="org/kit/CompatibilityKit")
+        self.assign("com.a.KitTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.KitTest", problems[0])
+
+    def test_a_class_that_only_inherits_tests_from_an_interface_in_a_library_jar_must_have_results(self):
+        self.add_library("kit.jar", {"org/kit/ContractKit": {"flags": PUBLIC | INTERFACE | ABSTRACT, "test": True}})
+        write_class(self.classes, "com/a/ContractKitTest", interfaces=("org/kit/ContractKit",))
+        self.assign("com.a.ContractKitTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.ContractKitTest", problems[0])
 
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
@@ -1233,7 +1273,8 @@ class VerifyCliTest(VerifyFixture):
         with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
             code, out = run_cli("verify", "--shard", "1", "--of", "2", "--classes-dir", str(self.classes),
                                 "--sources-dir", str(self.sources), "--results-dir", str(self.results),
-                                "--assigned", str(assigned or self.assigned_file), "--weights", str(self.weights))
+                                "--assigned", str(assigned or self.assigned_file), "--weights", str(self.weights),
+                                "--classpath", str(self.classpath_file))
         return code, out, summary
 
     def test_verify_command_prints_and_saves_the_summary_and_exits_zero_when_everything_matches(self):
