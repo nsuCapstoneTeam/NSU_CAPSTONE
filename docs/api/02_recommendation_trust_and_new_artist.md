@@ -21,7 +21,7 @@
 |---|---|
 | 추천 API와 다시 보기 API의 경로, 호출 권한과 거부 시 상태 코드, 저장, 다시 보기 범위, 동시 생성 제한(§0.1) | 추천 요청의 입력(요청 본문 없음)과 행사 상태(취소·시작·삭제)에 따른 처리. [03 §5.2·§8](./03_events.md#8-추천-요청과의-연동-nsu-58)이 정한다 |
 | 추천 결과를 만드는 순서와 AI 응답 검사(§1), 검색 문구(§1.0) | AI 곡 검색 API의 경로·필드 이름(서버 협의 017), 상세 정보의 형식(AI 담당이 Linear P-NSU-3 문서에 기록 예정) |
-| `recommendations[]` 원소의 틀, `matching`, `eligibility`, `isNewArtist`, `availability`(§2·§3) | `matching.details`의 하위 필드(위 AI 문서가 나온 뒤 정함), `artist.profileImageUrl`의 URL 형식 |
+| `recommendations[]` 원소의 틀, `matching`, `eligibility`, `isNewArtist`, `availability`(§2·§3) | `matching.details`의 하위 필드(위 AI 문서가 나온 뒤 정함) |
 | 저장하는 값, 다시 볼 때 계산하는 값과 빼는 곡(§4) | |
 | 곡 재생 주소 API와 요청 제한(§2.5) | |
 | 검색창 즉시 추천의 경로·입력·응답·오류·요청 한도(§8) | |
@@ -72,7 +72,7 @@
 - 추천 1회당 AI 곡 검색은 1번이다. 1의 쌍은 나눠 보내지 않는다(서버 협의 012).
 - `retryable` 오류로 같은 요청을 다시 보내는 것(최대 1회, §5)은 같은 검색의 재시도다. 그래서 AI에 보내는 요청은 최대 2번이다(서버 협의 010).
 - 입력 후보 수의 상한은 반환 상한 100곡과 별개다. AI가 실제 성능·메모리·동시 요청을 측정한 뒤 NSUAI-15에 측정 환경과 함께 공개한다. Spring이 임의로 후보를 잘라 보내지 않는다. 상한 초과 시의 실패 응답은 §5를 따른다.
-- 1의 쌍이 없으면 AI를 호출하지 않고 `recommendations: []`로 응답한다. 이 빈 결과도 저장하고 생성 횟수(§5.2)에 든다. 다시 보기가 가장 최근 결과를 보여 주기 때문이다(§0.1). 검색 문구의 매핑이 검증되지 않았어도 같다(§1.0).
+- 1의 쌍이 없으면 AI를 호출하지 않고 `recommendations: []`로 응답한다. 이 빈 결과도 저장하고 생성 횟수(§5.2)에 든다. 다시 보기가 가장 최근 결과를 보여 주기 때문이다(§0.1). 검색 문구의 매핑이 검증되지 않았거나 고른 음악 조건이 검증 범위 밖이어도 같다(§1.0).
 - 곡을 아티스트로 묶지 않는다. 같은 아티스트의 곡이 여러 개 들어갈 수 있으며, 곡 수를 제한하지 않는다(서버 협의 007).
 - `trustProfile`, `eligibility`, `isNewArtist`, `matching.details`는 순위에 쓰지 않는다(`TRUST-153`).
 
@@ -83,7 +83,7 @@ Spring은 0의 snapshot에 담긴 음악 조건(행사 종류·장르·분위기
 - 행사 설명은 검색 문구에 넣지 않는다(SSOT `EVT-042` v1.17).
 - 문장 꼴과 매핑표는 위 ADR을 따른다. 예: `energetic fast-tempo electronic music with vocals for a university festival`.
 - 검색 문구와 그 문구를 만든 매핑 버전을 추천 결과와 함께 저장한다(§4.1). 매핑 버전은 AI 요청에 넣지 않고 `resultVersion`과 따로 둔다. 둘 다 추천 응답에는 내보내지 않는다. 문구는 AI 검증 결과에 따라 바뀌는 내부 값이라, 화면이 기대지 않게 하기 위해서다.
-- AI 담당이 검증한 매핑 버전으로만 AI를 부른다. 검증되지 않은 매핑이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`로 응답한다. 결과를 저장하지 않으므로 생성 횟수(§5.2)에 들지 않는다. 검색하지 못한 것을 "추천 0건"으로 돌려주지 않기 위해서다(§5, 서버 협의 010). 1의 쌍이 없으면 매핑을 보지 않고 `recommendations: []`다(§1).
+- AI 담당이 검증한 매핑 버전으로, 고른 음악 조건이 그 버전의 검증 범위 안일 때만 AI를 부른다. 검증 범위와 판정 규칙은 [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md)(서버 협의 022)을 따른다. 검증되지 않은 매핑이거나 검증 범위 밖이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`로 응답한다. 결과를 저장하지 않으므로 생성 횟수(§5.2)에 들지 않는다. 검색하지 못한 것을 "추천 0건"으로 돌려주지 않기 위해서다(§5, 서버 협의 010). 1의 쌍이 없으면 매핑을 보지 않고 `recommendations: []`다(§1).
 - 요청 템포는 사용자가 고른 템포다. 고르지 않았으면 요청 템포가 없고, 일치·불일치 설명을 만들지 않는다. 근거 없이 정밀 수치(예: `135 BPM`)를 만들지 않는다.
 - 일정·예산·지역 등 Eligibility는 Spring의 Event 데이터로 판정한다. 검색 문구가 하드필터 입력을 바꾸지 않는다.
 
@@ -189,7 +189,7 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 | `music.title` | 문자열 | 곡 제목 |
 | `artistId` | UUID 문자열 | 곡 아티스트의 `users.id`. 화면은 이 값으로 아티스트 프로필을 연결한다 |
 | `artist.name` | 문자열 | 곡 아티스트의 활동명(SSOT `ART-027`) |
-| `artist.profileImageUrl` | 문자열 또는 `null` | 곡 아티스트의 프로필 이미지 URL. 이미지가 없으면 `null` |
+| `artist.profileImageUrl` | 문자열 또는 `null` | 곡 아티스트의 프로필 이미지 서명 주소. 주소의 모양·유효 시간·`null`이 되는 경우는 [16 프로필 이미지 API](./16_profile_image.md) §5가 정한다. 이미지가 없거나 주소를 만들지 못하면 `null`이고, 나머지 응답은 그대로다 |
 | `isNewArtist` | boolean | 응답 시점에 곡 아티스트가 신규 아티스트인지(§3). 순위에 쓰지 않는다 |
 | `availability` | enum | 응답 시점에 이 곡을 섭외·재생할 수 있는지(§4.2) |
 | `matching` | 객체 | 매칭 정보 (§2.4) |
@@ -203,6 +203,7 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 - 같은 아티스트의 곡이 여러 개면 같은 `trustProfile`이 여러 번 실린다.
 - 음원 버전(`audioRevision`)은 서버 사이에서만 쓰고 이 응답에는 내보내지 않는다.
 - `music`·`artist`는 화면이 추가 호출 없이 추천 카드를 그리기 위한 요약이다.
+- `artist.profileImageUrl`을 불러오지 못하면 화면은 기본 이미지를 보여 준다. 새 주소가 필요하면 추천을 다시 요청하지 않고 그 아티스트의 프로필(`GET /api/v1/artists/{artistId}/profile`, [09](./09_artist_profile.md))만 다시 받는다(16 §5).
 - 화면은 상위 10곡을 먼저 그리고, 더보기를 누르면 나머지를 펼친다. 더보기는 서버를 다시 호출하지 않는다. 추천 결과는 크기가 정책으로 고정된 응답이므로 페이지네이션하지 않는다(00 §5).
 
 ### 2.2 `matching.details`
@@ -423,7 +424,7 @@ Authorization: Bearer {accessToken}
 | AI 곡 검색이 재시도 뒤에도 실패 | `503`, `code: RECOMMENDATION_UNAVAILABLE` (서버 협의 010) |
 | AI 응답 대기 시간 초과(재시도를 포함한 전체 시간 한도 초과 포함) | `504`, `code: RECOMMENDATION_TIMEOUT` (서버 협의 010) |
 | AI 응답이 계약을 어김(§1.2) | `503`, `code: RECOMMENDATION_UNAVAILABLE` |
-| 검색 문구의 매핑 버전이 검증되지 않음(§1.0) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않고 결과를 저장하지 않는다 |
+| 검색 문구의 매핑 버전이 검증되지 않았거나 고른 음악 조건이 검증 범위 밖(§1.0) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않고 결과를 저장하지 않는다 |
 | 후보 곡 수가 AI의 최대 후보 곡 수를 넘어 AI가 거부 | `503`, `code: RECOMMENDATION_UNAVAILABLE`. 서버 경보를 남긴다 |
 | Trust Profile 조합 실패 | `500 INTERNAL_SERVER_ERROR`. Trust Profile은 Spring DB에서 조회하므로 부분 응답을 만들지 않는다. 결과는 이미 저장했으므로 생성 횟수(§5.2)에 든다(§1) |
 | 같은 사용자의 추천을 생성하는 중(다른 행사 포함) | `409`, `code: RECOMMENDATION_IN_PROGRESS`. AI를 호출하지 않는다 (§5.1) |
@@ -558,7 +559,7 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | AI 응답에 보내지 않은 쌍, 중복 곡, 보낸 쌍 수와 100 중 작은 값과 다른 반환 개수, 순위 연속성·배열 순서 위반, 유효하지 않은 음악 유사도 또는 내림차순 위반, 형식이 다른 `resultVersion`, `details` 키 누락이나 `null`이 아닌 `details`가 있으면 `503`이다 | §1.2 |
 | 표시 유사도가 같은 곡은 AI 순서를 유지하고, Spring은 raw cosine을 요구하거나 동점 순서를 재계산하지 않는다 | §1.1·§1.2 |
 | 검색 문구는 snapshot의 음악 조건으로만 만들고 행사 설명을 넣지 않는다. 고르지 않은 조건에는 일치 설명을 만들지 않는다. 검색 문구가 Eligibility 입력을 바꾸지 않는다 | §1.0 |
-| AI 담당이 검증하지 않은 매핑 버전으로는 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다. 결과를 저장하지 않고 생성 횟수에 넣지 않는다. Eligibility를 통과한 쌍이 없으면 매핑과 관계없이 `201`과 `[]`다 | §1·§1.0 |
+| AI 담당이 검증하지 않은 매핑 버전이거나 고른 음악 조건이 그 버전의 검증 범위 밖이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다. 결과를 저장하지 않고 생성 횟수에 넣지 않는다. Eligibility를 통과한 쌍이 없으면 매핑과 관계없이 `201`과 `[]`다 | §1·§1.0 |
 | 상세 분석 실패와 요청 조건 없음이 구분되며, 분석된 측정값만 표시한다. 상세 분석 실패가 음악 순위를 바꾸지 않는다 | §2.2·§2.4 |
 | 반올림 전 음악 유사도, 단일 `resultVersion`, 검색 문구와 매핑 버전이 함께 저장되고 다시 보기에도 저장한 기준을 따른다 | §1.0·§2.4·§4.1 |
 | 템포 비교 기준(구간)을 바꾼 뒤에도 이미 저장한 추천을 다시 보면 생성 당시의 템포 비교 결과로 추천 이유를 만든다 | §2.2·§4.1 |
@@ -625,7 +626,7 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | 즉시 추천의 JSON 문법 오류와 `"mood": ["CALM"]`은 Spring 표준 `400`이고 한도를 쓰지 않는다 | §8.2·§8.5 |
 | ARTIST의 즉시 추천은 `403 ACCESS_DENIED`이고 한도를 쓰지 않는다 | §8.4·§8.5 |
 | 즉시 추천의 후보가 0곡이면 AI를 호출하지 않고 `200 {"recommendations": []}`다 | §8.3 |
-| 즉시 추천도 매핑이 검증되지 않았으면 AI를 호출하지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다 | §8.4 |
+| 즉시 추천도 매핑이 검증되지 않았거나 고른 음악 조건이 검증 범위 밖이면 AI를 호출하지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다 | §1.0·§8.4 |
 | 즉시 추천의 `passedConditions`는 `[ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED]`이고 `ELIGIBILITY` 문장은 §8.3의 문장이다 | §8.3 |
 | 같은 계정의 11번째 연속 즉시 추천은 `429 TOO_MANY_REQUESTS`와 1800초 이하의 `Retry-After`다 | §8.5 |
 | 즉시 추천의 한도를 셀 Redis에 접속할 수 없으면 `503 RATE_LIMIT_UNAVAILABLE`이고 AI를 호출하지 않는다 | §8.4·§8.5 |
@@ -652,8 +653,10 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 ### 8.2 요청 본문
 
 ```json
-{ "eventType": "UNIVERSITY_FESTIVAL", "genres": ["ELECTRONIC", "POP"], "mood": "ENERGETIC" }
+{ "eventType": "WEDDING", "genres": ["JAZZ"], "mood": "CALM", "vocal": "INSTRUMENTAL" }
 ```
+
+- 예시는 검증 범위 안 선택이다(근거 J01-0, [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md) 결정 2). 범위 밖 코드가 하나라도 섞이면 후보 곡이 있을 때 `503 RECOMMENDATION_UNAVAILABLE`이다(§1.0, §8.4).
 
 | 필드 | 타입 | 필수 | 값 |
 |---|---|---|---|
@@ -679,7 +682,7 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 |---|---|
 | `recommendations` | §2.1 원소의 배열. 0~100개, `rank` 오름차순 |
 
-- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`·`isPlaybackEnabled`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다.
+- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`·`isPlaybackEnabled`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다. `artist.profileImageUrl`의 주소가 만료돼도 즉시 추천을 다시 요청하지 않는다. 다시 요청하면 검색을 새로 하고 한도(§8.5)를 쓰기 때문이다(16 §5).
 - 후보는 §1의 후보(삭제되지 않은 곡의 ACTIVE revision, AI 추천을 켠 아티스트의 곡) 가운데 계정·저작권 조건(§2.3)을 통과하고 아티스트 프로필이 있는 곡이다. 일정·지역·예산·공연 형태는 평가하지 않는다.
 - 후보가 0곡이면 AI를 부르지 않고 `200 {"recommendations": []}`다. 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
 - `eligibility.passedConditions`는 늘 `["ACCOUNT_ACTIVE", "COPYRIGHT_SATISFIED"]`다.
@@ -701,13 +704,13 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | 계정별 요청 한도를 확인할 수 없음(Redis 접속 불가) | `503`, `code: RATE_LIMIT_UNAVAILABLE`. AI를 호출하지 않는다 |
 | 같은 계정의 즉시 추천이 진행 중 | `429`, `code: TOO_MANY_REQUESTS`, `Retry-After: 1`. AI를 호출하지 않는다 |
 | 서버 전체의 즉시 추천 동시 처리 수가 상한(설정값)에 닿음 | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
-| 검색 문구의 매핑이 검증되지 않음(§1.0의 기준) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
+| 검색 문구의 매핑 버전이 검증되지 않았거나 고른 음악 조건이 검증 범위 밖(§1.0) | `503`, `code: RECOMMENDATION_UNAVAILABLE`. AI를 호출하지 않는다 |
 | AI 곡 검색이 재시도 뒤에도 실패, AI 응답이 계약을 어김, 다시 보내기 전에 보낸 곡이 바뀜(§5, §5.4) | `503`, `code: RECOMMENDATION_UNAVAILABLE` |
 | AI 응답 대기 시간 초과, 전체 시간 한도 초과(§5.4) | `504`, `code: RECOMMENDATION_TIMEOUT` |
 | Trust Profile 조합 실패 | `500 INTERNAL_SERVER_ERROR`. 저장하지 않으므로 다시 보내면 새 검색이다 |
 | DB를 읽는 단계(후보 수집, 다시 보내기 전 다시 읽기, Trust Profile 조합 등)에서 DB 연결을 연결 대기 상한(약 1초) 안에 빌리지 못함 | `503`, `code: SERVER_BUSY`, `Retry-After: 1`([00 §8](./00_conventions.md#8-에러-형식)). 저장하지 않으므로 다시 보내면 새 검색이다 |
 
-- 검사 순서: 인증(`401`) → 본문 읽기(Spring 표준 `400`·`415`) → 역할(`403`) → 계정별 한도(`429`, `503 RATE_LIMIT_UNAVAILABLE`) → 음악 조건(`400 VALIDATION_ERROR`) → 같은 계정 진행 중(`429`) → 서버 전체 상한(`503`) → 후보 0곡(`200 []`) → 매핑 버전(`503`) → AI 검색(`503`, `504`).
+- 검사 순서: 인증(`401`) → 본문 읽기(Spring 표준 `400`·`415`) → 역할(`403`) → 계정별 한도(`429`, `503 RATE_LIMIT_UNAVAILABLE`) → 음악 조건(`400 VALIDATION_ERROR`) → 같은 계정 진행 중(`429`) → 서버 전체 상한(`503`) → 후보 0곡(`200 []`) → 매핑 버전·검증 범위(`503`) → AI 검색(`503`, `504`).
 - 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`)은 이 경로를 막지 않는다(00 §8).
 - `413`의 자리는 00 §12가 정한다.
 - `Content-Type: multipart/*` 요청의 `415`는 위 순서의 예외다. 공통 필터가 본문을 읽기 전에 거절하므로 인증(`401`)보다 먼저 난다(00 §12). 위 순서의 `415`는 그 밖의 미디어 타입(예: `application/vnd.example+json`)이다.

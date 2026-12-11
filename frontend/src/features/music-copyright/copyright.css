@@ -1,0 +1,254 @@
+/* 곡 저작권 등록 정보 (NSU-199). 색은 app.css 변수만 씁니다. 정보 화면: 행사 상세(.es-detail)와 같은 머리·여백 */
+.cr-page {
+  display: grid;
+  gap: 20px;
+  padding: 32px 0 64px;
+}
+.cr-back {
+  justify-self: start;
+  gap: 4px;
+  padding: 4px 0;
+  color: var(--muted);
+}
+.cr-back:hover {
+  color: var(--blue);
+}
+.cr-head h1 {
+  margin: 4px 0 6px;
+  font-size: 30px;
+  letter-spacing: -1px;
+  line-height: 1.3;
+  word-break: keep-all;
+}
+.cr-head p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+
+.cr-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 20px;
+  align-items: start;
+}
+.cr-page .panel h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+
+/* ---------- 곡 ---------- */
+.cr-song {
+  display: grid;
+  gap: 10px;
+}
+.cr-song h2 {
+  margin-bottom: 4px;
+}
+.cr-song-title {
+  font-size: 22px;
+  letter-spacing: -0.5px;
+  overflow-wrap: anywhere;
+}
+.cr-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cr-tag {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cr-tag.is-ok {
+  background: var(--tint);
+  color: var(--blue);
+}
+.cr-tag.is-warn {
+  color: var(--ink);
+}
+.cr-muted,
+.cr-muted p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.cr-id {
+  margin: 6px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cr-id code,
+.cr-demo code {
+  font-size: 12px;
+}
+
+/* ---------- 입력 ---------- */
+.cr-form {
+  display: grid;
+  gap: 18px;
+}
+.cr-form h2 {
+  margin-bottom: 0;
+}
+.cr-form label {
+  font-size: 13px;
+}
+.cr-field {
+  display: grid;
+  gap: 8px;
+}
+.cr-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.cr-note {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.cr-file {
+  min-height: 0;
+  padding: 16px;
+}
+.cr-picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cr-picked small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.cr-error {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: 12px;
+}
+.cr-problems {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--danger);
+  font-size: 13px;
+}
+.cr-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.cr-notice p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.text-button.cr-link {
+  padding: 4px 0;
+  font-size: 13px;
+}
+.cr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.cr-actions .primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.cr-wait {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 결과: 일치는 파랑 테두리와 체크, 불일치는 진한 글자 (빨강 경보처럼 보이지 않게) ---------- */
+.cr-result {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.cr-result h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.cr-result p {
+  margin: 0 0 6px;
+  max-width: 70ch;
+  font-size: 14px;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+.cr-result.is-match {
+  border-color: var(--blue);
+}
+.cr-result-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.cr-result.is-mismatch {
+  border-left: 4px solid var(--ink);
+}
+
+.cr-demo {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@media (max-width: 820px) {
+  .cr-layout {
+    grid-template-columns: 1fr;
+  }
+}
+.cr-file input {
+  font-size: 12px;
+}
+
+.cr-only-artist {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.cr-only-artist h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.cr-only-artist p {
+  margin: 0 0 6px;
+  color: var(--muted);
+}

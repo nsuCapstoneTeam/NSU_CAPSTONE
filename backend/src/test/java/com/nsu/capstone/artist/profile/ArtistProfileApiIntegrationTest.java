@@ -37,7 +37,15 @@ class ArtistProfileApiIntegrationTest extends ArtistProfileIntegrationTestBase {
 
         assertThat(fieldNames(json))
                 .containsExactlyInAnyOrder(
-                        "name", "bio", "artistTypes", "genres", "regionCodes", "feeMin", "feeMax", "updatedAt");
+                        "name",
+                        "bio",
+                        "artistTypes",
+                        "genres",
+                        "regionCodes",
+                        "feeMin",
+                        "feeMax",
+                        "updatedAt",
+                        "profileImageUrl");
     }
 
     @Test

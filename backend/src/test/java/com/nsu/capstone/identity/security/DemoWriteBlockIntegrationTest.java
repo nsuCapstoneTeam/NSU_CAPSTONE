@@ -3,7 +3,9 @@ package com.nsu.capstone.identity.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -22,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -179,6 +182,18 @@ class DemoWriteBlockIntegrationTest extends EventIntegrationTestBase {
         mockMvc.perform(post("/api/v1/events")).andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/events").header("Authorization", "Bearer not-a-token"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 허용_목록_밖_계정은_프로필_이미지를_올리거나_지우지_못한다() throws Exception {
+        String artist = bearer(newUser(UserRole.ARTIST, "outsider-artist@example.com"));
+
+        mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/me/profile-image")
+                        .file(new MockMultipartFile("image", new byte[] {1}))
+                        .header("Authorization", artist))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(BLOCKED));
+        expectBlocked(delete("/api/v1/me/profile-image").header("Authorization", artist));
     }
 
     @Test

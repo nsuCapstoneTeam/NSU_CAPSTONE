@@ -223,7 +223,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(45);
+        assertThat(otherApis).hasSize(49);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -268,6 +268,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/ai-recommendation")) {
             return "AI 추천 설정";
         }
+        if (path.startsWith("/api/v1/me/profile-image")) {
+            return "프로필 이미지";
+        }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
         }
@@ -303,6 +306,8 @@ class OpenApiDocsIntegrationTest {
     @ParameterizedTest(name = "{0} {1} → {2} {3}")
     @CsvSource(delimiter = '|', textBlock = """
         post   | /api/v1/events                         | 201 | EventResponse
+        get    | /api/v1/events                         | 200 | EventSliceResponse
+        get    | /api/v1/events/region-counts           | 200 | RegionCountsResponse
         get    | /api/v1/events/{eventId}               | 200 | EventResponse
         put    | /api/v1/events/{eventId}               | 200 | EventResponse
         put    | /api/v1/events/{eventId}/cancellation  | 200 | EventResponse
@@ -390,6 +395,8 @@ class OpenApiDocsIntegrationTest {
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', textBlock = """
         post   | /api/v1/events
+        get    | /api/v1/events
+        get    | /api/v1/events/region-counts
         get    | /api/v1/events/{eventId}
         put    | /api/v1/events/{eventId}
         put    | /api/v1/events/{eventId}/cancellation
@@ -447,8 +454,10 @@ class OpenApiDocsIntegrationTest {
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource(delimiter = '|', textBlock = """
         post   | /api/v1/events                        | 400=VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=EVENT_REGISTRATION_UNAVAILABLE
+        get    | /api/v1/events                        | 400=VALIDATION_ERROR;503=EVENT_SEARCH_UNAVAILABLE
+        get    | /api/v1/events/region-counts          | 400=VALIDATION_ERROR;503=EVENT_SEARCH_UNAVAILABLE
         get    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;404=EVENT_NOT_FOUND
-        put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED;429=TOO_MANY_REQUESTS
+        put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,EVENT_CHANGED;429=TOO_MANY_REQUESTS
         put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED;429=TOO_MANY_REQUESTS
         delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS
         get    | /api/v1/me/events                     | 400=VALIDATION_ERROR;403=ACCESS_DENIED

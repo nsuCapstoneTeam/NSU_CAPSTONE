@@ -45,7 +45,9 @@ class MappingGateTest {
 
         assertThat(logs.list)
                 .extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
-                .containsExactly(tuple(Level.WARN, "검증되지 않은 검색 문구 매핑이라 AI를 부르지 않았다: mappingVersion 7"));
+                .containsExactly(tuple(
+                        Level.WARN,
+                        "검증되지 않은 매핑이거나 검증 범위 밖 선택이라 AI를 부르지 않았다: mappingVersion 7, text a bright dance song"));
     }
 
     @Test

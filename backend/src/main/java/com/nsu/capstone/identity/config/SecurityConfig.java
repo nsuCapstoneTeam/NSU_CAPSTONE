@@ -2,6 +2,7 @@ package com.nsu.capstone.identity.config;
 
 import com.nsu.capstone.identity.security.DemoWriteAccess;
 import com.nsu.capstone.identity.security.DemoWriteFilter;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,6 +31,17 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
+
+    // 컨테이너가 sendError·처리되지 않은 예외로 /error에 다시 보낸 요청(ERROR 디스패치)은 인증 없이 지나가게 한다. 클라이언트는 디스패치
+    // 유형을 정할 수 없고, 직접 부른 /error는 REQUEST 디스패치라 계속 401이다. 가짜 요청(WebInvocationPrivilegeEvaluator)은
+    // getDispatcherType()을 지원하지 않으므로 ERROR가 아닌 것으로 보고 나머지 규칙으로 판정한다(ADR authentication/03 Decision 1)
+    private static final RequestMatcher ERROR_DISPATCH_ENDPOINT = request -> {
+        try {
+            return request.getDispatcherType() == DispatcherType.ERROR;
+        } catch (UnsupportedOperationException e) {
+            return false;
+        }
+    };
 
     private static final RequestMatcher LOGIN_ENDPOINT =
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/login");
@@ -138,6 +150,8 @@ public class SecurityConfig {
             ObjectProvider<OAuthSecurityConfigurer> oauthSecurityConfigurerProvider)
             throws Exception {
         http.authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(ERROR_DISPATCH_ENDPOINT)
+                        .permitAll()
                         .requestMatchers(
                                 PRE_LOGIN_SIGNUP_ENDPOINTS,
                                 LOGIN_ENDPOINT,

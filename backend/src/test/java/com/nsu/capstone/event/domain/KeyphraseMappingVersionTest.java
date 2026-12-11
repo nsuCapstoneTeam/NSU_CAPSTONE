@@ -17,12 +17,6 @@ class KeyphraseMappingVersionTest {
             new MusicConditions(EventType.WEDDING, List.of(Genre.JAZZ), Mood.CALM, null, null);
 
     @Test
-    @DisplayName("v1은 AI 담당이 아직 검증하지 않아 mappingVerified가 false다")
-    void versionOneIsNotVerifiedYet() {
-        assertThat(Keyphrase.of(CONDITIONS).mappingVerified()).isFalse();
-    }
-
-    @Test
     @DisplayName("문장은 그 문장을 만든 매핑 버전과 짝으로 다닌다")
     void aKeyphraseCarriesTheMappingVersionThatMadeIt() {
         assertThat(Keyphrase.of(CONDITIONS).mappingVersion()).isEqualTo(KeyphraseVocabulary.MAPPING_VERSION);
@@ -43,9 +37,9 @@ class KeyphraseMappingVersionTest {
         "2, 0, false",
         "0, 0, false",
     })
-    @DisplayName("지금 매핑 버전이 검증된 버전과 같을 때만 검증된 것이다(MAPPING_VERSION만 올리면 false)")
+    @DisplayName("버전이 다르면 검증 범위 안 선택이어도 검증된 것이 아니다(MAPPING_VERSION만 올리면 false)")
     void verifiedOnlyWhenTheVersionsMatch(int mappingVersion, int verifiedVersion, boolean expected) {
-        assertThat(KeyphraseVocabulary.isVerified(mappingVersion, verifiedVersion))
+        assertThat(KeyphraseVocabulary.isVerified(mappingVersion, verifiedVersion, CONDITIONS))
                 .isEqualTo(expected);
     }
 
