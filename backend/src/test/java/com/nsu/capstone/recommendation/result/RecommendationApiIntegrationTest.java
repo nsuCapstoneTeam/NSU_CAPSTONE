@@ -693,8 +693,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         openTheMappingGate();
         AI.respond(200, ranking(Map.entry(musicId, 90.0)));
 
-        useDefaultIsolation("= 'repeatable read'");
         try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
+            // 바꾸다 실패해도 아래 finally가 되돌리게 try 안에서 바꾼다.
+            useDefaultIsolation("= 'repeatable read'");
             assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
                     .isEqualTo("repeatable read");
             // 두 저장이 모두 요청자 잠금을 기다리기 시작한 뒤에 풀어, 어느 쪽도 앞 저장의 커밋 뒤에 기다리기 시작하지 않게 한다.
@@ -724,6 +725,8 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
      *
      * <p>연결을 모두 빌린 뒤에 비운다. 풀은 최대 크기를 넘겨 연결을 만들지 않으므로, 모두 빌린 동안에는 바꾸기 전 설정으로 만들던
      * 연결이 없다. 바로 비우면 그런 연결이 비운 뒤에 풀에 들어와 남아, 다음 시험이 바뀐 격리 수준을 물려받는다.
+     *
+     * <p>모두 빌리지 못해도 비운 뒤 예외를 던진다. 비우지 않으면 바꾸기 전 격리 수준의 연결이 풀에 남아 뒤 시험이 받는다.
      */
     private void useDefaultIsolation(String setting) throws SQLException, IOException {
         String database = jdbcTemplate.queryForObject("SELECT current_database()", String.class);
@@ -732,8 +735,8 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         List<Connection> borrowed = new ArrayList<>();
         try {
             borrowAll(pool, borrowed);
-            pool.getHikariPoolMXBean().softEvictConnections();
         } finally {
+            pool.getHikariPoolMXBean().softEvictConnections();
             for (Connection connection : borrowed) {
                 connection.close();
             }
