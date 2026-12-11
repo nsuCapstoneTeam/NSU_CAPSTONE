@@ -213,7 +213,7 @@ EVENT_PARTNER가 추천 결과나 아티스트 프로필에서 본 아티스트�
 - 저장 쌍(누가 누구를)은 로그에 남지 않는다.
   - 요청 완료 줄은 원본 주소가 아니라 경로 패턴(`/api/v1/me/saved-artists/{artistId}`)을 남긴다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 5).
   - 이 모듈의 로그 문장은 잠금 대기 초과·교착 WARN 하나다. 사용자·아티스트 식별자 없이 SQLSTATE만 남긴다.
-  - 배포 nginx 접근 로그는 메서드, 실제 경로, 상태를 남긴다(`nsu_access`). 그래서 어떤 아티스트 UUID에 저장·해제 요청이 있었는지는 nginx 줄에 남는다. 이것은 요청 줄의 경로를 남기기로 한 [logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7의 경계(사람 결정)를 따른 것이다. nginx 줄에는 계정 식별자가 없고, 같은 요청 ID로 이어지는 이 흐름의 앱 로그 줄에도 없다. 그래서 "누가" 저장했는지는 로그로 이어지지 않는다. 이 기록은 받아들인다(2026-12-11 지휘 지시). 사용자 결정 목록에 올라 있어, 가리기로 정해지면 이 문단과 ADR "넘기는 것"을 고치고 정상·오류 요청 모두 nginx 로그에 UUID가 없는 것을 배포 수용 기준으로 둔다.
+  - 배포 nginx 접근 로그는 메서드, 실제 경로, 상태를 남긴다(`nsu_access`). 그래서 어떤 아티스트 UUID에 저장·해제 요청이 있었는지는 nginx 줄에 남는다. 이것은 요청 줄의 경로를 남기기로 한 [logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7의 경계(사람 결정)를 따른 것이다. nginx 줄에는 계정 식별자가 없고, 같은 요청 ID로 이어지는 이 흐름의 앱 로그 줄에도 없다. 그래서 "누가" 저장했는지는 로그로 이어지지 않는다. 이 PR에서는 이 기록을 그대로 둔다(2026-12-11 사용자 결정). 접근 로그의 ID 경로 가림 여부와 보관 기간은 실사용자 공개 전에 NSU-244가 정한다.
 - 출연료는 EVENT_PARTNER에게만 공개한다(`ART-028`). 이 API는 EVENT_PARTNER만 부르므로 09 열람과 같은 범위다.
 - 새로 모으는 개인정보(저장한 EVENT_PARTNER, 아티스트, 저장 시각)는 처리방침에 적는다(NSU-165, ADR "넘기는 것"). 해제하거나 탈퇴하면 바로 지운다.
 
