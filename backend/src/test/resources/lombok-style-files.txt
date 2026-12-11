@@ -492,3 +492,12 @@ src/main/java/com/nsu/capstone/profileimage/ProfileImageWriter.java
 src/main/java/com/nsu/capstone/profileimage/ProfileImages.java
 src/main/java/com/nsu/capstone/profileimage/S3ProfileImageStore.java
 src/main/java/com/nsu/capstone/profileimage/SignedUrl.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistList.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistSnapshotReader.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistView.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtists.java
+src/main/java/com/nsu/capstone/partner/savedartist/presentation/SavedArtistController.java
+src/main/java/com/nsu/capstone/partner/savedartist/presentation/dto/SavedArtistCard.java
+src/main/java/com/nsu/capstone/partner/savedartist/presentation/dto/SavedArtistResponse.java
+src/main/java/com/nsu/capstone/partner/savedartist/repository/SavedArtistRow.java
+src/main/java/com/nsu/capstone/partner/savedartist/repository/SavedArtistTable.java
