@@ -61,16 +61,14 @@ public class BoardPosts {
         // 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수가 작성자 수와 관계없이 같다(14 §13.3)
         Map<UUID, AuthorDisplay> authorsById = authors.displayOf(
                 page.stream().map(BoardPost::authorId).distinct().toList());
-        List<BoardPostView> items = page.stream()
-                .map(post -> view(post, callerId, authorsById))
-                .toList();
+        List<BoardPostView> items =
+                page.stream().map(post -> view(post, callerId, authorsById)).toList();
         return new BoardPostSlice(items, hasNext ? PostCursor.of(page.getLast()).encode() : null);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BoardPostView get(UUID callerId, UUID postId) {
-        BoardPost post =
-                store.find(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        BoardPost post = store.find(postId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
         return view(post, callerId);
     }
 

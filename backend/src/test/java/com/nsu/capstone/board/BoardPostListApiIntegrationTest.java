@@ -51,10 +51,12 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         }
 
         JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
-        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
-                .andExpect(status().isOk()));
-        JsonNode third = json(listBoard(writer, "size=2&cursor=" + second.get("nextCursor").asString())
-                .andExpect(status().isOk()));
+        JsonNode second = json(
+                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
+        JsonNode third = json(
+                listBoard(writer, "size=2&cursor=" + second.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
 
         assertThat(titles(first)).containsExactly("글 5", "글 4");
         assertThat(titles(second)).containsExactly("글 3", "글 2");
@@ -74,8 +76,9 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         }
 
         JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
-        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
-                .andExpect(status().isOk()));
+        JsonNode second = json(
+                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
 
         assertThat(titles(second)).containsExactly("글 2", "글 1");
         assertThat(second.get("nextCursor").isNull()).isTrue();
@@ -90,8 +93,9 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         insertPostAt(writer, UUID.fromString("0192f3a4-0000-7000-8000-000000000001"), "FREE", "작은 id", same);
 
         JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
-        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
-                .andExpect(status().isOk()));
+        JsonNode second = json(
+                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
 
         assertThat(titles(first)).containsExactly("큰 id", "가운데");
         assertThat(titles(second)).containsExactly("작은 id");
@@ -139,8 +143,9 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         deleteBoard(writer, ids.get(4)).andExpect(status().isNoContent());
         clock.set(NOW.plusSeconds(600));
         postBoard(writer, UUID.randomUUID(), "FREE", "새 글", "본문").andExpect(status().isCreated());
-        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
-                .andExpect(status().isOk()));
+        JsonNode second = json(
+                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
 
         assertThat(titles(first)).containsExactly("글 5", "글 4");
         assertThat(titles(second)).containsExactly("글 3", "글 2");
@@ -158,7 +163,9 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
 
         JsonNode first = json(listBoard(writer, "category=RECRUITMENT&size=2").andExpect(status().isOk()));
         JsonNode second = json(listBoard(
-                        writer, "category=RECRUITMENT&size=2&cursor=" + first.get("nextCursor").asString())
+                        writer,
+                        "category=RECRUITMENT&size=2&cursor="
+                                + first.get("nextCursor").asString())
                 .andExpect(status().isOk()));
         JsonNode free = json(listBoard(writer, "category=FREE").andExpect(status().isOk()));
         JsonNode all = json(listBoard(writer, "").andExpect(status().isOk()));
@@ -185,7 +192,8 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         postBoard(writer, UUID.randomUUID(), "FREE", "남는 글", "본문").andExpect(status().isCreated());
         deleteBoard(writer, deleted).andExpect(status().isNoContent());
 
-        assertThat(titles(json(listBoard(writer, "").andExpect(status().isOk())))).containsExactly("남는 글");
+        assertThat(titles(json(listBoard(writer, "").andExpect(status().isOk()))))
+                .containsExactly("남는 글");
         assertThat(titles(json(listBoard(writer, "category=FREE").andExpect(status().isOk()))))
                 .containsExactly("남는 글");
     }

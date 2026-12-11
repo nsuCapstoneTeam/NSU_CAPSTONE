@@ -51,8 +51,9 @@ class BoardPostCreateApiIntegrationTest extends BoardPostIntegrationTestBase {
         String again = postBoard(writer, key, "FREE", " 제목 ", "본문")
                 .andExpect(status().isCreated())
                 .andExpect(header().string(
-                        "Location",
-                        "/api/v1/board-posts/" + objectMapper.readTree(first).get("id").asString()))
+                                "Location",
+                                "/api/v1/board-posts/"
+                                        + objectMapper.readTree(first).get("id").asString()))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();

@@ -55,7 +55,9 @@ class BoardPostReadSnapshotIntegrationTest extends BoardPostIntegrationTestBase 
         pauseBeforeAuthorNames();
 
         Future<MvcResult> list = executor.submit(() -> listBoard(reader, "").andReturn());
-        assertThat(postsRead.await(5, TimeUnit.SECONDS)).as("목록 요청이 글을 읽은 채 멈춘다").isTrue();
+        assertThat(postsRead.await(5, TimeUnit.SECONDS))
+                .as("목록 요청이 글을 읽은 채 멈춘다")
+                .isTrue();
         giveArtistProfile(artist, "새 이름");
         resume.countDown();
 
@@ -72,12 +74,18 @@ class BoardPostReadSnapshotIntegrationTest extends BoardPostIntegrationTestBase 
     void 상세는_글을_읽은_뒤_커밋된_작성자_이름_변경을_보지_않는다() throws Exception {
         pauseBeforeAuthorNames();
 
-        Future<MvcResult> detail = executor.submit(() -> getBoard(reader, postId).andReturn());
-        assertThat(postsRead.await(5, TimeUnit.SECONDS)).as("상세 요청이 글을 읽은 채 멈춘다").isTrue();
+        Future<MvcResult> detail =
+                executor.submit(() -> getBoard(reader, postId).andReturn());
+        assertThat(postsRead.await(5, TimeUnit.SECONDS))
+                .as("상세 요청이 글을 읽은 채 멈춘다")
+                .isTrue();
         giveArtistProfile(artist, "새 이름");
         resume.countDown();
 
-        assertThat(json(detail.get(10, TimeUnit.SECONDS)).get("author").get("name").asString())
+        assertThat(json(detail.get(10, TimeUnit.SECONDS))
+                        .get("author")
+                        .get("name")
+                        .asString())
                 .isEqualTo("옛 이름");
     }
 

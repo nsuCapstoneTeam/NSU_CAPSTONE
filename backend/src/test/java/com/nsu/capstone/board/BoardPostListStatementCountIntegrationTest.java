@@ -34,10 +34,12 @@ class BoardPostListStatementCountIntegrationTest extends BoardPostIntegrationTes
         listBoard(reader, "category=RECRUITMENT").andExpect(status().isOk());
 
         statementLog.clear();
-        listBoard(reader, "category=RECRUITMENT").andExpect(jsonPath("$.items.length()").value(2));
+        listBoard(reader, "category=RECRUITMENT")
+                .andExpect(jsonPath("$.items.length()").value(2));
         long twoItems = statementLog.count();
         statementLog.clear();
-        listBoard(reader, "category=FREE&size=20").andExpect(jsonPath("$.items.length()").value(20));
+        listBoard(reader, "category=FREE&size=20")
+                .andExpect(jsonPath("$.items.length()").value(20));
         long twentyItems = statementLog.count();
 
         assertThat(twoItems).as("두 역할 작성자 한 명씩, 글 2개 쪽의 SQL 수").isPositive();

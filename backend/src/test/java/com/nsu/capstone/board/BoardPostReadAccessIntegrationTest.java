@@ -46,8 +46,12 @@ class BoardPostReadAccessIntegrationTest extends BoardPostIntegrationTestBase {
         User withoutProfile = newUser(UserRole.EVENT_PARTNER, "noprofile@example.com");
 
         for (User reader : List.of(unverifiedArtist, suspended, withoutProfile)) {
-            listBoard(reader, "").andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(id));
-            getBoard(reader, id).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+            listBoard(reader, "")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].id").value(id));
+            getBoard(reader, id)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(id));
         }
     }
 }

@@ -27,7 +27,8 @@ class BoardPostAuthorNameIntegrationTest extends BoardPostIntegrationTestBase {
 
         assertThat(items.get(artistPost).get("author").get("role").asString()).isEqualTo("ARTIST");
         assertThat(items.get(artistPost).get("author").get("name").asString()).isEqualTo("새벽 밴드");
-        assertThat(items.get(organizationPost).get("author").get("name").asString()).isEqualTo("남서울문화재단");
+        assertThat(items.get(organizationPost).get("author").get("name").asString())
+                .isEqualTo("남서울문화재단");
         assertThat(items.get(contactPost).get("author").get("name").asString()).isEqualTo("박담당");
         for (String id : items.keySet()) {
             assertThat(detail(reader, id)).isEqualTo(items.get(id));
@@ -49,13 +50,19 @@ class BoardPostAuthorNameIntegrationTest extends BoardPostIntegrationTestBase {
 
         Map<String, JsonNode> items = items(reader);
 
-        assertThat(items.get(withdrawnPost).get("author").get("role").asString()).isEqualTo("EVENT_PARTNER");
+        assertThat(items.get(withdrawnPost).get("author").get("role").asString())
+                .isEqualTo("EVENT_PARTNER");
         assertThat(items.get(withdrawnPost).get("author").get("name").isNull()).isTrue();
-        assertThat(items.get(profileDeletedPost).get("author").get("role").asString()).isEqualTo("ARTIST");
-        assertThat(items.get(profileDeletedPost).get("author").get("name").isNull()).isTrue();
-        assertThat(items.get(suspendedPost).get("author").get("name").asString()).isEqualTo("정지 기획사");
-        assertThat(detail(reader, withdrawnPost).get("author").get("name").isNull()).isTrue();
-        assertThat(detail(reader, profileDeletedPost).get("author").get("name").isNull()).isTrue();
+        assertThat(items.get(profileDeletedPost).get("author").get("role").asString())
+                .isEqualTo("ARTIST");
+        assertThat(items.get(profileDeletedPost).get("author").get("name").isNull())
+                .isTrue();
+        assertThat(items.get(suspendedPost).get("author").get("name").asString())
+                .isEqualTo("정지 기획사");
+        assertThat(detail(reader, withdrawnPost).get("author").get("name").isNull())
+                .isTrue();
+        assertThat(detail(reader, profileDeletedPost).get("author").get("name").isNull())
+                .isTrue();
     }
 
     @Test

@@ -642,9 +642,11 @@ class OpenApiDocsIntegrationTest {
     @Test
     @DisplayName("게시글 작성 201에 상세 경로 Location 헤더를 적는다(14 §5)")
     void documentsLocationOfCreatedBoardPost() throws Exception {
-        JsonNode created = operation("post", "/api/v1/board-posts").path("responses").path("201");
+        JsonNode created =
+                operation("post", "/api/v1/board-posts").path("responses").path("201");
 
-        assertThat(type(created.path("headers").path("Location").path("schema"))).isEqualTo("string");
+        assertThat(type(created.path("headers").path("Location").path("schema")))
+                .isEqualTo("string");
     }
 
     @Test
