@@ -203,7 +203,10 @@ class MusicTable {
                 .update();
     }
 
-    /** 아티스트가 자기 곡을 지운다. 삭제하지 않았고 중단되지 않은 곡만 지우며, 지웠으면 true다(ADR music_upload/09 §4). */
+    /**
+     * 아티스트가 자기 곡을 지운다. 삭제하지 않았고 중단되지 않은 곡만 지우며, 지웠으면 true다(ADR music_upload/09 §4). 조건은 잠금 규칙 밖의
+     * 쓰기에 대한 마지막 방어선이다.
+     */
     boolean deleteByArtist(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
         return jdbc.sql("""
                         UPDATE music
@@ -216,11 +219,15 @@ class MusicTable {
                 == 1;
     }
 
-    /** 이 아티스트의 삭제하지 않은 곡이 권리 중단됐는지. 곡이 없으면 비어 있다. 삭제가 0행일 때 응답 코드만 가른다. */
-    Optional<Boolean> isLiveSongSuspended(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+    /**
+     * 이 아티스트의 삭제하지 않은 곡 행을 잠그고 권리 중단됐는지 읽는다. 곡이 없으면 비어 있다. 잠금 없이 곡 행만 바꾸는 권리 중단·재개와 이 잠금으로
+     * 한 줄로 선다(ADR music_upload/09 §4).
+     */
+    Optional<Boolean> lockLiveSongSuspension(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
         return jdbc.sql("""
                         SELECT suspended_at IS NOT NULL FROM music
                         WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL
+                        FOR NO KEY UPDATE
                         """)
                 .param("musicId", musicId)
                 .param("artistId", artist.getArtistId())

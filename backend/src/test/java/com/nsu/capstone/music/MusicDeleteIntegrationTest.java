@@ -27,10 +27,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -180,6 +182,84 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(jdbcTemplate.queryForList(SONG_STATE)).isEqualTo(before);
         assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void 재개_트랜잭션이_곡_행을_먼저_잠그고_커밋하면_기다렸던_삭제는_204이고_곡이_지워진다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", song.musicId());
+        int status;
+        try (Connection resume = dataSource.getConnection();
+                ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            resume.setAutoCommit(false);
+            try (PreparedStatement clear =
+                    resume.prepareStatement("UPDATE music SET suspended_at = NULL WHERE id = ?")) {
+                clear.setObject(1, song.musicId());
+                clear.executeUpdate();
+            }
+            Future<Integer> deletion = executor.submit(() -> deleteStatus(song));
+            awaitDoneOrLockWaiter(deletion, "suspended_at IS NOT NULL FROM music");
+            resume.commit();
+            status = deletion.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(status).isEqualTo(204);
+        assertThat(songRow(song.musicId()))
+                .containsEntry("deleted_reason", "ARTIST_DELETED")
+                .containsEntry("suspended_at", null);
+    }
+
+    @Test
+    void 삭제가_먼저_곡_행을_잠가_중단을_확인하면_재개는_삭제_트랜잭션이_끝난_뒤_적용된다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", song.musicId());
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Integer> resumed =
+                    transactions.write(Deadline.in(Duration.ofSeconds(10)), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
+                        assertThat(table.lockLiveSongSuspension(
+                                        scope.lockArtistOfAnyStatus(artist.getId()), song.musicId()))
+                                .contains(true);
+                        Future<Integer> resume = executor.submit(() -> jdbcTemplate.update(
+                                "UPDATE music SET suspended_at = NULL WHERE id = ?", song.musicId()));
+                        // 이 트랜잭션 안에서는 pg_stat_activity가 첫 조회의 모습으로 고정되므로 다른 연결에서 기다린다
+                        awaitOutside(executor.submit(() -> {
+                            MusicFixtures.awaitLockWaiter(jdbcTemplate, "SET suspended_at = NULL");
+                            return null;
+                        }));
+                        assertThat(resume.isDone()).isFalse();
+                        return resume;
+                    });
+
+            assertThat(resumed.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+        assertThat(songRow(song.musicId())).containsEntry("deleted_at", null).containsEntry("suspended_at", null);
+    }
+
+    private static void awaitOutside(Future<?> waiting) {
+        try {
+            waiting.get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new AssertionError(e.getCause() == null ? e : e.getCause());
+        }
+    }
+
+    /** 삭제가 끝나거나 곡 행 잠금을 기다릴 때까지 5초 안에서 기다린다. 잠금 없이 먼저 끝난 삭제는 그 응답으로 단정한다. */
+    private void awaitDoneOrLockWaiter(Future<?> pending, String queryPart) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (!pending.isDone()) {
+            Integer waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Integer.class,
+                    "%" + queryPart + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            assertThat(System.nanoTime()).as("삭제가 끝나지도 잠금을 기다리지도 않는다").isLessThan(deadline);
+            Thread.sleep(20);
+        }
     }
 
     @Test
