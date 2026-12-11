@@ -103,6 +103,38 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .contains("24시간 안에 대상을 특정하지 못하면 그 영상 ID의 줄을 모두 지우고");
     }
 
+    @Test
+    void 처리_순서_2단계는_YouTube_영상은_두_조회를_모두_하고_Vimeo_영상은_공연_영상_링크_절로_바로_간다고_적는다() throws IOException {
+        String step2 = between(Files.readString(RUNBOOK), "2. 신고된 링크의 종류로", "\n3. ");
+
+        assertThat(step2)
+                .contains("YouTube 영상 링크: \"대상 찾기\"의 \"영상 링크\" 조회와 아래 \"공연 영상 링크 찾기\" 조회를 모두 한다")
+                .contains("둘 다 0줄일 때만 회신하고 끝낸다")
+                .contains("Vimeo 영상 링크: 외부 계정 연결에는 Vimeo가 없다. 바로 아래 \"공연 영상 링크\" 절로 간다");
+    }
+
+    @Test
+    void 공연_영상_링크_찾기는_API_주소_해석을_링크하고_경로_없는_v와_퍼센트_인코딩_푸는_법을_적는다() throws IOException {
+        String lookup = between(Files.readString(RUNBOOK), "### 공연 영상 링크 찾기", "```sql");
+
+        assertThat(lookup)
+                .contains("(../api/17_performance_video_links.md#21-주소-해석)")
+                .contains("`https://youtube.com/?v=<영상 ID>`")
+                .contains("퍼센트 인코딩을 푼다")
+                .contains("`v=dQw4w9WgXc%51`은 `dQw4w9WgXcQ`다");
+        assertThat(Files.readString(Paths.get("../docs/api/17_performance_video_links.md")))
+                .as("링크한 계약 절")
+                .contains("### 2.1 주소 해석");
+    }
+
+    private static String between(String text, String startMarker, String endMarker) {
+        int start = text.indexOf(startMarker);
+        assertThat(start).as("'" + startMarker + "'").isNotNegative();
+        int end = text.indexOf(endMarker, start + startMarker.length());
+        assertThat(end).as("'" + startMarker + "' 뒤의 '" + endMarker + "'").isPositive();
+        return text.substring(start, end);
+    }
+
     private static String section() throws IOException {
         String runbook = Files.readString(RUNBOOK);
         int start = runbook.indexOf("## 공연 영상 링크");
