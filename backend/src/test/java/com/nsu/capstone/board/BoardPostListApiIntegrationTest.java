@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -59,6 +60,90 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(titles(second)).containsExactly("글 3", "글 2");
         assertThat(titles(third)).containsExactly("글 1");
         assertThat(third.get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void 글_수가_size로_딱_나뉘면_둘째_쪽의_nextCursor가_null이고_글이_없으면_빈_쪽이다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        JsonNode empty = json(listBoard(writer, "").andExpect(status().isOk()));
+        assertThat(empty.get("items")).isEmpty();
+        assertThat(empty.get("nextCursor").isNull()).isTrue();
+        for (int i = 1; i <= 4; i++) {
+            clock.set(NOW.plusSeconds(60L * i));
+            postBoard(writer, UUID.randomUUID(), "FREE", "글 " + i, "본문").andExpect(status().isCreated());
+        }
+
+        JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
+        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(titles(second)).containsExactly("글 2", "글 1");
+        assertThat(second.get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void 저장한_시각까지_같은_글은_id_내림차순이고_쪽_경계에서도_빠지지_않는다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        Instant same = Instant.parse("2026-10-18T01:00:00.123456Z");
+        insertPostAt(writer, UUID.fromString("0192f3a4-0000-7000-8000-000000000002"), "FREE", "가운데", same);
+        insertPostAt(writer, UUID.fromString("0192f3a4-0000-7000-8000-000000000003"), "FREE", "큰 id", same);
+        insertPostAt(writer, UUID.fromString("0192f3a4-0000-7000-8000-000000000001"), "FREE", "작은 id", same);
+
+        JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
+        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(titles(first)).containsExactly("큰 id", "가운데");
+        assertThat(titles(second)).containsExactly("작은 id");
+    }
+
+    @Test
+    void 같은_초에_쓴_글은_저장한_마이크로초_순서다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        insertPostAt(
+                writer,
+                UUID.fromString("0192f3a4-0000-7000-8000-000000000009"),
+                "FREE",
+                "앞선 마이크로초",
+                Instant.parse("2026-10-18T01:00:00.000001Z"));
+        insertPostAt(
+                writer,
+                UUID.fromString("0192f3a4-0000-7000-8000-000000000001"),
+                "FREE",
+                "늦은 마이크로초",
+                Instant.parse("2026-10-18T01:00:00.000002Z"));
+
+        JsonNode page = json(listBoard(writer, "").andExpect(status().isOk()));
+
+        assertThat(titles(page)).containsExactly("늦은 마이크로초", "앞선 마이크로초");
+        assertThat(page.get("items").get(0).get("createdAt").asString())
+                .isEqualTo(page.get("items").get(1).get("createdAt").asString());
+    }
+
+    @Test
+    void 넘기는_사이에_앞쪽_글을_지우거나_새_글을_써도_다음_쪽이_겹치거나_빠지지_않는다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        List<String> ids = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            clock.set(NOW.plusSeconds(60L * i));
+            ids.add(objectMapper
+                    .readTree(postBoard(writer, UUID.randomUUID(), "FREE", "글 " + i, "본문")
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString())
+                    .get("id")
+                    .asString());
+        }
+        JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
+
+        deleteBoard(writer, ids.get(4)).andExpect(status().isNoContent());
+        clock.set(NOW.plusSeconds(600));
+        postBoard(writer, UUID.randomUUID(), "FREE", "새 글", "본문").andExpect(status().isCreated());
+        JsonNode second = json(listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                .andExpect(status().isOk()));
+
+        assertThat(titles(first)).containsExactly("글 5", "글 4");
+        assertThat(titles(second)).containsExactly("글 3", "글 2");
     }
 
     private JsonNode json(ResultActions result) throws Exception {
