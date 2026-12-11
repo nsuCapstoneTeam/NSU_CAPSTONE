@@ -633,6 +633,7 @@ HTTP/1.1 404 Not Found
 | `BoardPosts`, `BoardPostView`, `BoardPost`, `BoardPostStore` | `edit`, `editedAt`, 행 잠금 조회와 내용 `UPDATE`, 모든 `SELECT`의 `edited_at`, 삭제의 `edited_at = NULL`(ADR board_posts/02 "사용 예시와 타입 스케치") |
 | `BoardPostResponse` | `editedAt`(`string` 또는 `null`) |
 | Flyway V35(`V35__add_board_post_edited_at.sql`) | `edited_at` 열 하나와 부분 적용 확인 블록(ADR board_posts/02 "V35 DDL 스케치"). 머지 순서가 바뀌면 번호만 main의 가장 큰 번호 + 1로 옮긴다. NSU-245 설계도 V35를 적었고, 그쪽이 구현을 시작할 때 옮긴다 |
+| 새 테스트 `BoardPostTakedownRunbookTest`(이름은 구현이 정한다) | §10 "runbook SQL". runbook 블록을 읽어 컨테이너 `psql`로 실행한다(`AdminRunbook` 방식). `build.gradle`은 이미 `docs/runbook` 폴더를 테스트 입력으로 두어 바꾸지 않는다 |
 | `BoardPostSchemaIntegrationTest`, 게시판 통합 테스트, `OpenApiDocsIntegrationTest` | §10의 수정 행. `OpenApiDocsIntegrationTest`는 열린 PR #420도 고치는 파일이라 줄만 더한다 |
 | ADR user_request_limit/00 | `BOARD_POST`를 쓰는 요청에 수정을 더한다(한도 표 행, 한도 설명, "API별 검사 순서" 표, 구현 범위 표) |
 | signup-terms-and-send-limits §1.6 | 서버 메모리로 세는 행의 게시글 작성·삭제에 수정을 더한다 |
