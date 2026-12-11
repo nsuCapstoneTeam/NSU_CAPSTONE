@@ -140,7 +140,20 @@ class SavedArtistSchemaIntegrationTest extends SavedArtistIntegrationTestBase {
 
     @Test
     void 인덱스_목록_SQL은_정렬과_같은_순서의_인덱스를_쓴다() throws Exception {
-        insertRow(partner, artist);
+        // 계획은 통계에 따라 달라진다. 행이 한두 개면 users부터 훑는 계획이 싸서, EVENT_PARTNER마다 저장이 많은 분포를 만들고 통계를 갱신한다
+        for (int i = 0; i < 150; i++) {
+            newUser(UserRole.ARTIST, "index-artist-" + i + "@example.com");
+        }
+        for (int i = 0; i < 3; i++) {
+            newUser(UserRole.EVENT_PARTNER, "index-partner-" + i + "@example.com");
+        }
+        jdbcTemplate.update("""
+                INSERT INTO saved_artists (event_partner_id, artist_id, saved_at)
+                SELECT p.id, a.id, now() - make_interval(mins => (random() * 100000)::int)
+                FROM users p CROSS JOIN users a
+                WHERE p.role = 'EVENT_PARTNER' AND a.role = 'ARTIST'""");
+        jdbcTemplate.execute("ANALYZE users");
+        jdbcTemplate.execute("ANALYZE saved_artists");
 
         assertThat(explain("SELECT s.artist_id, s.saved_at FROM saved_artists s JOIN users u ON u.id = s.artist_id"
                         + " WHERE s.event_partner_id = '" + partner.getId()

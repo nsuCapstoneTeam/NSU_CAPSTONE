@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,20 +82,23 @@ class SavedArtistWithdrawalConcurrencyIntegrationTest extends SavedArtistIntegra
 
     @Test
     void 탈퇴끼리_네_사용자가_동시에_탈퇴해도_교착_없이_모두_끝나고_행이_없다() throws Exception {
-        for (int round = 0; round < 20; round++) {
-            List<User> users = round == 0 ? List.of(p1, p2, a1, a2) : crossedUsers(round);
-            CyclicBarrier barrier = new CyclicBarrier(users.size());
-            List<CompletableFuture<String>> withdrawals = new ArrayList<>();
-            for (User user : users) {
-                withdrawals.add(CompletableFuture.supplyAsync(() -> withdrawAfter(barrier, user)));
-            }
-            for (CompletableFuture<String> withdrawal : withdrawals) {
-                assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS))
-                        .as("%d회차", round)
-                        .isEqualTo("OK");
-            }
-            for (User user : users) {
-                assertThat(rows(user)).as("%d회차", round).isZero();
+        // 공용 풀은 CPU 수에 따라 스레드가 4개보다 적을 수 있어, 배리어가 모두 모이지 못한다
+        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+            for (int round = 0; round < 20; round++) {
+                List<User> users = round == 0 ? List.of(p1, p2, a1, a2) : crossedUsers(round);
+                CyclicBarrier barrier = new CyclicBarrier(users.size());
+                List<CompletableFuture<String>> withdrawals = new ArrayList<>();
+                for (User user : users) {
+                    withdrawals.add(CompletableFuture.supplyAsync(() -> withdrawAfter(barrier, user), pool));
+                }
+                for (CompletableFuture<String> withdrawal : withdrawals) {
+                    assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS))
+                            .as("%d회차", round)
+                            .isEqualTo("OK");
+                }
+                for (User user : users) {
+                    assertThat(rows(user)).as("%d회차", round).isZero();
+                }
             }
         }
     }

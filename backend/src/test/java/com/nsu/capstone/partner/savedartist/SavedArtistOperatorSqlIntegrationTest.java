@@ -7,6 +7,8 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.SQLException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -43,24 +45,26 @@ class SavedArtistOperatorSqlIntegrationTest extends SavedArtistIntegrationTestBa
 
     @Test
     void 운영자_삭제와_탈퇴_겹침_동시에_출발해도_교착_없이_둘_다_끝나고_행이_없다() throws Exception {
-        for (int round = 0; round < 20; round++) {
-            User eventPartner = newUser(UserRole.EVENT_PARTNER, "partner-" + round + "@example.com");
-            for (int i = 0; i < 3; i++) {
-                insertRow(eventPartner, newUser(UserRole.ARTIST, "artist-" + round + "-" + i + "@example.com"));
-            }
-            CyclicBarrier barrier = new CyclicBarrier(2);
-            CompletableFuture<String> operator =
-                    CompletableFuture.supplyAsync(() -> runAfter(barrier, operatorDelete(eventPartner)));
-            CompletableFuture<String> withdrawal =
-                    CompletableFuture.supplyAsync(() -> runAfter(barrier, withdraw(eventPartner)));
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < 20; round++) {
+                User eventPartner = newUser(UserRole.EVENT_PARTNER, "partner-" + round + "@example.com");
+                for (int i = 0; i < 3; i++) {
+                    insertRow(eventPartner, newUser(UserRole.ARTIST, "artist-" + round + "-" + i + "@example.com"));
+                }
+                CyclicBarrier barrier = new CyclicBarrier(2);
+                CompletableFuture<String> operator =
+                        CompletableFuture.supplyAsync(() -> runAfter(barrier, operatorDelete(eventPartner)), pool);
+                CompletableFuture<String> withdrawal =
+                        CompletableFuture.supplyAsync(() -> runAfter(barrier, withdraw(eventPartner)), pool);
 
-            assertThat(operator.get(WAIT_SECONDS, TimeUnit.SECONDS))
-                    .as("%d회차 운영 SQL", round)
-                    .isEqualTo("OK");
-            assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS))
-                    .as("%d회차 탈퇴", round)
-                    .isEqualTo("OK");
-            assertThat(rows(eventPartner)).as("%d회차", round).isZero();
+                assertThat(operator.get(WAIT_SECONDS, TimeUnit.SECONDS))
+                        .as("%d회차 운영 SQL", round)
+                        .isEqualTo("OK");
+                assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS))
+                        .as("%d회차 탈퇴", round)
+                        .isEqualTo("OK");
+                assertThat(rows(eventPartner)).as("%d회차", round).isZero();
+            }
         }
     }
 
