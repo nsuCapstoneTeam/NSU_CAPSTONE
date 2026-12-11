@@ -202,7 +202,10 @@ Results = namedtuple("Results", "executed tests failures skipped seconds failed"
 
 
 def read_results(results_dir):
-    """Gradle 결과 XML을 읽는다. 클래스는 testcase의 classname(없으면 파일 이름)에서 읽고 testsuite의 name(@DisplayName)은 쓰지 않는다."""
+    """Gradle 결과 XML을 읽는다. 실행한 클래스는 testcase의 classname에서만 읽는다.
+
+    testcase가 없는 파일은 실행 증거로 쓰지 않고 건수·시간에만 더한다. testsuite의 name(@DisplayName)은 쓰지 않는다.
+    """
     executed, failed = set(), []
     tests = failures = skipped = 0
     seconds = 0.0
@@ -215,8 +218,6 @@ def read_results(results_dir):
         seconds += float(suite.get("time", 0))
         cases = suite.findall("testcase")
         executed.update(case.get("classname") for case in cases if case.get("classname"))
-        if not cases:
-            executed.add(path.name[len("TEST-"):-len(".xml")])
         for case in cases:
             if case.find("failure") is not None or case.find("error") is not None:
                 failed.append("%s > %s" % (case.get("classname") or path.name[len("TEST-"):-len(".xml")], case.get("name")))

@@ -400,10 +400,13 @@ class ReadResultsTest(unittest.TestCase):
 
         self.assertEqual({"com.a.Foo", "com.a.Foo$Inner"}, shards.read_results(self.results).executed)
 
-    def test_the_file_name_names_the_class_when_the_suite_has_no_testcases(self):
-        write_result(self.results, "com.a.Empty", cases=())
+    def test_a_suite_without_testcases_is_not_evidence_that_its_class_ran_but_its_time_still_counts(self):
+        write_result(self.results, "com.a.Empty", cases=(), seconds=2.0)
 
-        self.assertEqual({"com.a.Empty"}, shards.read_results(self.results).executed)
+        found = shards.read_results(self.results)
+
+        self.assertEqual(set(), found.executed)
+        self.assertAlmostEqual(2.0, found.seconds)
 
     def test_counts_times_and_failed_tests_are_summed_over_all_files(self):
         write_result(self.results, "com.a.Foo", cases=(("ok", "pass"), ("bad", "fail"), ("skip", "skip")), seconds=2.5)
@@ -523,6 +526,25 @@ class VerifyShardTest(VerifyFixture):
         for problem in problems:
             self.assertTrue(problem.endswith("판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."),
                             problem)
+
+    def test_an_assigned_test_class_whose_only_result_has_no_testcases_did_not_run(self):
+        write_result(self.results, "com.a.One", cases=())
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.One", problems[0])
+
+    def test_a_shard_whose_only_result_has_no_testcases_ran_no_classes(self):
+        for path in self.results.glob("*.xml"):
+            path.unlink()
+        write_result(self.results, "com.a.One", cases=())
+
+        problems = self.verify().problems
+
+        self.assertTrue(any(problem.startswith("(b)") and "com.a.One" in problem for problem in problems), problems)
+        self.assertTrue(any(problem.startswith("(c)") for problem in problems), problems)
 
     def test_a_shard_that_ran_no_classes_is_a_problem(self):
         for path in self.results.glob("*.xml"):
