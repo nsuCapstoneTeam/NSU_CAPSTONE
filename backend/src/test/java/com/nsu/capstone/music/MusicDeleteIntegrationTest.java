@@ -386,6 +386,21 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         assertThat(songRow(song.musicId()).get("objects_purged_at")).isNotNull();
     }
 
+    @Test
+    void 커밋_직후_삭제와_정리_작업은_같은_키를_고른다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        addLatestRevision(song, 2);
+        recordCertificate(song);
+        store.reset();
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+        List<String> fastPath = List.copyOf(store.deletes);
+        store.reset();
+
+        sweeper.sweep();
+
+        assertThat(store.deletes).hasSize(4).containsExactlyInAnyOrderElementsOf(fastPath);
+    }
+
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
         ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
         jdbcTemplate.update(
