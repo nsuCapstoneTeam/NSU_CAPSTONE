@@ -291,30 +291,26 @@ class SourceScanTest(unittest.TestCase):
 
 
 class PlanFixture(unittest.TestCase):
-    """클래스 폴더, 테스트 소스, 가중치 파일을 임시 폴더에 만드는 공용 준비. 시험 메서드는 두지 않는다."""
+    """클래스 폴더, 발견 결과, 가중치 파일을 임시 폴더에 만드는 공용 준비. 시험 메서드는 두지 않는다."""
 
     CLASSES = ["com/a/One", "com/a/Two", "com/a/Two$Inner", "com/a/ThreeIntegrationTest", "com/a/Four", "com/a/Helper"]
-    TESTS = ["com/a/One", "com/a/Two", "com/a/ThreeIntegrationTest", "com/a/Four"]
+    DISCOVERED = ["com.a.One", "com.a.Two$Inner", "com.a.ThreeIntegrationTest", "com.a.Four"]
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.classes = self.root / "classes"
-        self.sources = self.root / "sources"
+        self.discovered = self.root / "discovered"
         self.weights = self.root / "weights.txt"
         self.weights.write_text("# 표\ncom.a.Two 10\n", encoding="utf-8")
         touch_classes(self.classes, *self.CLASSES)
-        for name in self.TESTS:
-            target = self.sources / (name + ".java")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("class X {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
-
+        write_discovery(self.discovered, *self.DISCOVERED)
 
 
 class PlanIncludesTest(PlanFixture):
     def plan(self, shard, count):
-        return shards.plan_includes(self.classes, self.sources, self.weights, shard, count)
+        return shards.plan_includes(self.classes, self.discovered, self.weights, shard, count)
 
     def test_each_shard_gets_its_assigned_classes_and_patterns_and_together_they_cover_every_outer_class(self):
         first, second = self.plan(1, 2), self.plan(2, 2)
@@ -340,36 +336,37 @@ class PlanIncludesTest(PlanFixture):
             self.plan(1, 2)
         self.assertIn("클래스 폴더", str(caught.exception))
 
-    def test_a_source_test_class_missing_from_the_class_folder_is_rejected_and_listed(self):
-        (self.classes / "com/a/Four.class").unlink()
+    def test_a_broken_discovery_is_rejected_with_each_discovery_problem(self):
+        write_result(self.discovered, "com.a.One", cases=(("a()", "pass"),))
+        write_result(self.discovered, "Gradle Test Run :ciDiscoverTests", cases=(("ParamClass", "pass"),))
 
         with self.assertRaises(shards.PlanError) as caught:
             self.plan(1, 2)
 
-        self.assertIn("com.a.Four", str(caught.exception))
+        self.assertIn("D3", str(caught.exception))
+        self.assertIn("D4", str(caught.exception))
+        self.assertIn("com.a.One", str(caught.exception))
 
-    def test_the_missing_class_failure_points_to_the_known_limits_in_the_adr(self):
-        (self.classes / "com/a/Four.class").unlink()
-
-        with self.assertRaises(shards.PlanError) as caught:
-            self.plan(1, 2)
-
-        self.assertTrue(str(caught.exception).endswith(
-            "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."), str(caught.exception))
-
-    def test_many_missing_classes_show_the_first_twenty_and_the_total_count(self):
-        for number in range(25):
-            target = self.sources / ("com/z/Missing%02dTest.java" % number)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("class X {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
+    def test_many_discovered_names_outside_the_class_folder_show_the_first_twenty_and_the_total_count(self):
+        write_discovery(self.discovered, *(self.DISCOVERED + ["com.z.Missing%02dTest" % number for number in range(25)]))
 
         with self.assertRaises(shards.PlanError) as caught:
             self.plan(1, 2)
 
         message = str(caught.exception)
-        self.assertIn("25", message)
+        self.assertIn("D5", message)
+        self.assertIn("전체 25건", message)
         self.assertIn("com.z.Missing19Test", message)
         self.assertNotIn("com.z.Missing20Test", message)
+
+    def test_a_test_class_named_differently_from_its_source_file_is_not_rejected(self):
+        source = self.root / "sources" / "com/a/Tests.java"
+        source.parent.mkdir(parents=True)
+        source.write_text("class RealTest {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
+        touch_classes(self.classes, "com/a/RealTest")
+        write_discovery(self.discovered, *(self.DISCOVERED + ["com.a.RealTest"]))
+
+        self.assertIn("com.a.RealTest", self.plan(1, 2).assigned + self.plan(2, 2).assigned)
 
     def test_an_empty_shard_is_rejected(self):
         with self.assertRaises(shards.PlanError) as caught:
@@ -1385,7 +1382,7 @@ class IncludesCliTest(PlanFixture):
     def run_includes(self, shard, count, weights=None):
         self.out = self.root / "out"
         return run_cli("includes", "--shard", str(shard), "--of", str(count),
-                       "--classes-dir", str(self.classes), "--sources-dir", str(self.sources),
+                       "--classes-dir", str(self.classes), "--discovered-dir", str(self.discovered),
                        "--weights", str(weights or self.weights), "--out-dir", str(self.out))
 
     def test_includes_command_writes_patterns_and_assigned_classes_and_reports_sizes(self):
@@ -1414,6 +1411,16 @@ class IncludesCliTest(PlanFixture):
         self.assertEqual(1, code)
         self.assertIn("1~2", out)
         self.assertFalse((self.out / "includes.txt").exists())
+
+    def test_includes_command_exits_one_and_writes_nothing_when_the_discovery_folder_is_missing(self):
+        shutil.rmtree(str(self.discovered))
+
+        code, out = self.run_includes(1, 2)
+
+        self.assertEqual(1, code)
+        self.assertIn("D1 발견 폴더가 없다", out)
+        self.assertFalse((self.out / "includes.txt").exists())
+        self.assertFalse((self.out / "assigned.txt").exists())
 
     def test_includes_command_exits_one_when_the_weight_file_is_malformed_or_missing(self):
         bad = self.root / "bad.txt"

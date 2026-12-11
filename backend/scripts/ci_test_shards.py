@@ -176,16 +176,16 @@ class PlanError(Exception):
 Plan = namedtuple("Plan", "patterns assigned warnings sizes total")
 
 
-def plan_includes(classes_dir, sources_dir, weights_path, shard, count):
-    """이 묶음의 include 패턴과 배정 클래스를 정한다. 불변식이 깨지면 PlanError."""
+def plan_includes(classes_dir, discovered_dir, weights_path, shard, count):
+    """이 묶음의 include 패턴과 배정 클래스를 정한다. 발견 검사(D1, D3~D6)나 불변식이 깨지면 PlanError."""
     if not 1 <= shard <= count:
         raise PlanError("묶음 번호는 1~%d 사이여야 한다: %d" % (count, shard))
     outer, class_files = list_classes(classes_dir)
     if not outer:
         raise PlanError("테스트 클래스 폴더가 없거나 비었다. 먼저 ./gradlew testClasses를 돌려야 한다: %s" % classes_dir)
-    missing = sorted(scan_test_sources(sources_dir) - outer)
-    if missing:
-        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s. %s" % (describe_names(missing), LIMITS_02))
+    discovery_problems = check_discovery(discovered_dir, outer).problems
+    if discovery_problems:
+        raise PlanError("발견 검사에 실패했다. %s" % " / ".join(discovery_problems))
     weights = read_weights(weights_path)
     split = assign_shards(sorted(outer), weights, count)
     sizes = [len(names) for names in split]
@@ -723,7 +723,7 @@ def run_weights(args):
 
 def run_includes(args):
     try:
-        plan = plan_includes(args.classes_dir, args.sources_dir, args.weights, args.shard, args.count)
+        plan = plan_includes(args.classes_dir, args.discovered_dir, args.weights, args.shard, args.count)
         out_dir = Path(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "includes.txt").write_text("".join(pattern + "\n" for pattern in plan.patterns), encoding="utf-8")
@@ -757,7 +757,7 @@ def build_parser():
     includes.add_argument("--shard", type=int, required=True)
     includes.add_argument("--of", type=int, required=True, dest="count")
     includes.add_argument("--classes-dir", default=str(BACKEND_DIR / "build/classes/java/test"))
-    includes.add_argument("--sources-dir", default=str(BACKEND_DIR / "src/test/java"))
+    includes.add_argument("--discovered-dir", default=str(BACKEND_DIR / "build/ci-shard/discovered"))
     includes.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
     includes.add_argument("--out-dir", default=str(BACKEND_DIR / "build/ci-shard"))
     includes.set_defaults(handler=run_includes)
