@@ -115,13 +115,13 @@ class BoardPostStore {
     }
 
     /**
-     * 작성자의 지우지 않은 글을 지운다. 제목·본문·내용 해시를 비우고 지운 시각을 적는다. 조건(작성자, 지우지 않음)에 맞는 행이
+     * 작성자의 지우지 않은 글을 지운다. 제목·본문·내용 해시·수정 시각을 비우고 지운 시각을 적는다. 조건(작성자, 지우지 않음)에 맞는 행이
      * 없으면 그 행을 잠그지도 기다리지도 않는다. 바뀐 행이 하나면 true다.
      */
     boolean softDelete(UUID postId, UUID authorId, Instant now) {
         return jdbc.sql("""
                 UPDATE board_posts
-                SET title = NULL, body = NULL, request_hash = NULL, deleted_at = :now
+                SET title = NULL, body = NULL, request_hash = NULL, edited_at = NULL, deleted_at = :now
                 WHERE id = :postId AND author_id = :authorId AND deleted_at IS NULL""")
                         .param("postId", postId)
                         .param("authorId", authorId)

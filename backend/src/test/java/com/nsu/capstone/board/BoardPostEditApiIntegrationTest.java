@@ -243,6 +243,22 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 고친_글을_지우면_수정_시각도_제목_본문_내용_해시와_함께_비운다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        String id = createdId(writer, "FREE", "제목", "본문");
+        putBoard(writer, id, "FREE", "고친 제목", "고친 본문").andExpect(status().isOk());
+
+        deleteBoard(writer, id).andExpect(status().isNoContent());
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT num_nulls(title, body, request_hash, edited_at) = 4 AND deleted_at IS NOT NULL"
+                                + " FROM board_posts WHERE id = ?::uuid",
+                        Boolean.class,
+                        id))
+                .isTrue();
+    }
+
+    @Test
     void 분류만_다른_요청은_바꾼다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         String id = createdId(writer, "FREE", "제목", "본문");
