@@ -762,49 +762,49 @@ def write_jar(path, classes):
 
 
 class VerifyFixture(unittest.TestCase):
-    """verify 시험의 공용 준비. 시험 메서드는 두지 않는다."""
+    """verify 시험의 공용 준비. 시험 메서드는 두지 않는다.
+
+    클래스 폴더(U)는 com.a의 One, Other, Helper, Two다. 발견(D)은 One, Other, Two$Left, Two$Right, Two$Case2다.
+    배정(A)은 Helper, One, Two이고, E의 이름이 모두 돌아 결과 XML과 실행 기록에 있다.
+    """
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.classes, self.sources, self.results = self.root / "classes", self.root / "sources", self.root / "results"
+        self.classes, self.discovered, self.results = self.root / "classes", self.root / "discovered", self.root / "results"
         self.assigned_file = self.root / "assigned.txt"
         self.weights = self.root / "weights.txt"
         self.weights.write_text("com.a.One 10\n", encoding="utf-8")
-        self.classpath_file = self.root / "test-classpath.txt"
-        self.classpath_file.write_text(str(self.classes) + "\n", encoding="utf-8")
-        for name in ("One", "Other", "Two$Left", "Two$Right", "Two$1", "Two$Case2"):
-            write_class(self.classes, "com/a/" + name, test=True)
-        for name in ("Helper", "Two", "Two$Support"):
-            write_class(self.classes, "com/a/" + name)
-        for name in ("One", "Two", "Other"):
-            target = self.sources / ("com/a/%s.java" % name)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("class X {\n  @Test\n  void a() {}\n}\n", encoding="utf-8")
+        self.run_record = self.root / "run-record.tsv"
+        touch_classes(self.classes, *("com/a/" + name for name in (
+            "One", "Other", "Helper", "Two", "Two$Left", "Two$Right", "Two$1", "Two$Case2", "Two$Support")))
+        write_discovery(self.discovered, "com.a.One", "com.a.Other", "com.a.Two$Left", "com.a.Two$Right", "com.a.Two$Case2")
         self.assigned_file.write_text("com.a.Helper\ncom.a.One\ncom.a.Two\n", encoding="utf-8")
-        write_result(self.results, "com.a.One", seconds=3.0)
+        self.run_lines = []
+        self.ran("com.a.One", seconds=3.0)
         for nested in ("Two$Left", "Two$Right", "Two$Case2"):
-            write_result(self.results, "com.a." + nested, seconds=1.0)
+            self.ran("com.a." + nested, seconds=1.0)
+
+    def ran(self, name, cases=(("a", "pass"),), seconds=1.5, roots=(None,), result="SUCCESS"):
+        """name의 결과 XML을 쓰고 실행 기록에 roots가 name을 낸 줄을 더한다."""
+        write_result(self.results, name, cases=cases, seconds=seconds)
+        for root in roots:
+            self.run_lines += record_lines(name, root, result)
+        write_record(self.run_record, *self.run_lines)
+
+    def discover(self, *names, roots=None, extra=()):
+        """기본 발견에 names를 더해 발견 결과와 발견 기록을 다시 쓴다."""
+        write_discovery(self.discovered, "com.a.One", "com.a.Other", "com.a.Two$Left", "com.a.Two$Right",
+                        "com.a.Two$Case2", *names, roots=roots, extra=extra)
 
     def verify(self):
-        return shards.verify_shard(1, 2, self.classes, self.sources, self.results, self.assigned_file, self.weights,
-                                   self.classpath_file)
-
-    def add_library(self, jar_name, classes):
-        """jar를 만들어 classpath 파일 끝에 더한다."""
-        jar = self.root / jar_name
-        write_jar(jar, classes)
-        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
-            lines.write(str(jar) + "\n")
+        return shards.verify_shard(1, 2, self.classes, self.discovered, self.results, self.assigned_file, self.weights,
+                                   self.run_record)
 
     def assign(self, *names):
         self.assigned_file.write_text("".join(name + "\n" for name in ("com.a.One", "com.a.Two") + names), encoding="utf-8")
-
-    def write_source(self, name, text):
-        target = self.sources / ("com/a/%s.java" % name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        touch_classes(self.classes, *(name.replace(".", "/") for name in names))
 
 
 class VerifyShardTest(VerifyFixture):
@@ -812,37 +812,40 @@ class VerifyShardTest(VerifyFixture):
         self.assertEqual([], self.verify().problems)
 
     def test_a_class_that_ran_but_was_not_assigned_is_a_problem(self):
-        write_result(self.results, "com.a.Other")
+        self.ran("com.a.Other")
 
         problems = self.verify().problems
 
-        self.assertEqual(1, len(problems))
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("(a)"))
         self.assertIn("com.a.Other", problems[0])
 
-    def test_an_assigned_test_class_that_did_not_run_is_a_problem(self):
+    def test_an_assigned_test_class_that_did_not_run_is_a_problem_pointing_to_the_known_limits(self):
         (self.results / "TEST-com.a.One.xml").unlink()
 
         problems = self.verify().problems
 
-        self.assertTrue(any("com.a.One" in problem for problem in problems))
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.One", problems[0])
+        self.assertTrue(problems[0].endswith(shards.KNOWN_LIMITS), problems[0])
 
-    def test_b_and_d_problems_point_to_the_known_limits_in_the_adr(self):
-        (self.results / "TEST-com.a.One.xml").unlink()
-        (self.results / "TEST-com.a.Two$Right.xml").unlink()
+    def test_an_assigned_class_with_only_parameterized_tests_that_did_not_run_is_a_problem(self):
+        self.discover("com.a.Param")
+        self.assign("com.a.Param")
 
         problems = self.verify().problems
 
-        self.assertEqual(["(b)", "(d)"], sorted(problem[:3] for problem in problems))
-        for problem in problems:
-            self.assertTrue(problem.endswith("판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."),
-                            problem)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.Param", problems[0])
 
     def test_an_assigned_test_class_whose_only_result_has_no_testcases_did_not_run(self):
         write_result(self.results, "com.a.One", cases=())
 
         problems = self.verify().problems
 
-        self.assertEqual(1, len(problems))
+        self.assertEqual(1, len(problems), problems)
         self.assertTrue(problems[0].startswith("(b)"))
         self.assertIn("com.a.One", problems[0])
 
@@ -862,367 +865,152 @@ class VerifyShardTest(VerifyFixture):
 
         problems = self.verify().problems
 
-        self.assertTrue(any("0개" in problem for problem in problems))
+        self.assertTrue(any(problem.startswith("(c)") and "0개" in problem for problem in problems), problems)
 
-    def test_a_sibling_nested_test_class_without_a_result_is_a_problem_even_if_the_outer_class_has_results(self):
+    def test_a_sibling_nested_test_class_without_a_result_is_a_problem_even_if_the_other_sibling_ran(self):
         (self.results / "TEST-com.a.Two$Right.xml").unlink()
 
         problems = self.verify().problems
 
-        self.assertEqual(1, len(problems))
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("(b)"))
         self.assertIn("com.a.Two$Right", problems[0])
 
-    def test_anonymous_classes_and_nested_classes_without_a_junit_annotation_need_no_result(self):
-        # setUp의 Two$1(익명)과 Two$Support(주석 없음)에는 결과가 없는데도 문제가 없다.
-        self.assertEqual([], self.verify().problems)
-        self.assertFalse((self.results / "TEST-com.a.Two$1.xml").exists())
-
-
-class VerifyInheritedTestsTest(VerifyFixture):
-    def test_a_concrete_class_that_only_inherits_tests_from_an_abstract_parent_must_have_results(self):
-        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest")
-        self.assign("com.a.ChildTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.ChildTest", problems[0])
-
-    def test_a_concrete_class_that_only_inherits_tests_from_an_interface_must_have_results(self):
-        write_class(self.classes, "com/a/ContractTest", flags=PUBLIC | INTERFACE | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/ImplTest", interfaces=("com/a/ContractTest",))
-        self.assign("com.a.ImplTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.ImplTest", problems[0])
-
-    def test_tests_inherited_through_two_levels_of_ancestors_are_found(self):
-        write_class(self.classes, "com/a/RootBaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/MiddleBaseTest", super_name="com/a/RootBaseTest", flags=PUBLIC | ABSTRACT)
-        write_class(self.classes, "com/a/LeafTest", super_name="com/a/MiddleBaseTest")
-        self.assign("com.a.LeafTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertIn("com.a.LeafTest", problems[0])
-
-    def test_abstract_classes_and_interfaces_with_tests_need_no_results_of_their_own(self):
-        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/ContractTest", flags=PUBLIC | INTERFACE | ABSTRACT, test=True)
-        self.assign("com.a.BaseTest", "com.a.ContractTest")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_an_interface_whose_source_has_tests_needs_no_result_when_its_implementation_ran(self):
-        self.write_source("RepositoryContract", "interface RepositoryContract {\n@Test\ndefault void a() {}\n}\n")
-        write_class(self.classes, "com/a/RepositoryContract", flags=PUBLIC | INTERFACE | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/RepositoryImplTest", interfaces=("com/a/RepositoryContract",))
-        write_result(self.results, "com.a.RepositoryImplTest")
-        self.assign("com.a.RepositoryContract", "com.a.RepositoryImplTest")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_an_abstract_class_the_source_pattern_misses_needs_no_result_of_its_own(self):
-        self.write_source("NonSealedBaseTest", "public abstract non-sealed class NonSealedBaseTest {\n@Test\nvoid a() {}\n}\n")
-        write_class(self.classes, "com/a/NonSealedBaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        self.assign("com.a.NonSealedBaseTest")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_a_composed_annotation_whose_source_has_test_at_a_line_start_needs_no_result(self):
-        self.write_source("FastTest", "@Target(METHOD)\n@Test\npublic @interface FastTest {\n}\n")
-        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
-        self.assign("com.a.FastTest")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_a_concrete_class_with_tests_only_in_its_source_must_have_results(self):
-        self.write_source("SourceOnlyTest", "class SourceOnlyTest {\n@Test\nvoid a() {}\n}\n")
-        write_class(self.classes, "com/a/SourceOnlyTest")
-        self.assign("com.a.SourceOnlyTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.SourceOnlyTest", problems[0])
-
-    def test_a_source_test_class_without_a_class_file_must_have_results(self):
-        self.write_source("NoClassFileTest", "class NoClassFileTest {\n@Test\nvoid a() {}\n}\n")
-        self.assign("com.a.NoClassFileTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.NoClassFileTest", problems[0])
-
-    def test_class_files_that_cannot_be_read_fail_verification_and_are_named(self):
-        (self.classes / "com/a/NotAClass.class").write_bytes(b"not a class file")
-        (self.classes / "com/a/CutShort.class").write_bytes(class_file("com/a/CutShort", test=True)[:20])
-        (self.classes / "com/a/BrokenBaseTest.class").write_bytes(b"\xca\xfe\xba\xbe\x00")
-        write_class(self.classes, "com/a/OnBrokenBaseTest", super_name="com/a/BrokenBaseTest")
-        self.assign("com.a.NotAClass", "com.a.CutShort", "com.a.OnBrokenBaseTest")
-
-        problems = self.verify().problems
-
-        for name in ("com.a.NotAClass", "com.a.CutShort", "com.a.BrokenBaseTest"):
-            self.assertTrue(any(name in problem for problem in problems), (name, problems))
-
-    def test_nested_classes_follow_the_same_rule_inherited_tests_count_and_abstract_ones_need_no_result(self):
-        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/Two$Inherits", super_name="com/a/BaseTest")
-        write_class(self.classes, "com/a/Two$AbstractCase", flags=PUBLIC | ABSTRACT, test=True)
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(d)"))
-        self.assertIn("com.a.Two$Inherits", problems[0])
-        self.assertNotIn("com.a.Two$AbstractCase", problems[0])
-
-    def test_the_summary_counts_classes_with_inherited_tests_in_e(self):
-        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest")
-        write_result(self.results, "com.a.ChildTest")
-        self.assign("com.a.ChildTest")
-
-        report = self.verify()
-
-        self.assertEqual([], report.problems)
-        self.assertIn("| 테스트가 있는 바깥 클래스(E) | 3 |", report.summary)
-
-    def test_every_constant_pool_kind_is_skipped_by_its_size_and_long_and_double_take_two_slots(self):
-        constants = [(bytes([tag]) + bytes(size), 2 if tag in (5, 6) else 1)
-                     for tag, size in ((3, 4), (4, 4), (5, 8), (6, 8), (8, 2), (9, 4), (10, 4), (11, 4), (12, 4),
-                                       (15, 3), (16, 2), (17, 4), (18, 4), (19, 2), (20, 2))]
-        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True, leading_constants=constants)
-        write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest", leading_constants=constants)
-        self.assign("com.a.ChildTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.ChildTest", problems[0])
-
-    def test_a_class_that_only_uses_a_composed_test_annotation_must_have_results(self):
-        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
-        write_class(self.classes, "com/a/FastUserTest", descriptors=("Lcom/a/FastTest;",))
-        self.assign("com.a.FastUserTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.FastUserTest", problems[0])
-
-    def test_a_class_that_only_uses_a_two_level_composed_test_annotation_must_have_results(self):
-        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
-        write_class(self.classes, "com/a/Slow", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION,
-                    descriptors=("Lcom/a/FastTest;",))
-        write_class(self.classes, "com/a/SlowUserTest", descriptors=("Lcom/a/Slow;",))
-        self.assign("com.a.SlowUserTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.SlowUserTest", problems[0])
-
-    def test_a_plain_class_holding_a_test_annotation_name_does_not_make_its_users_test_classes(self):
-        write_class(self.classes, "com/a/TestingHelper", test=True)
-        write_class(self.classes, "com/a/UsesHelper", descriptors=("Lcom/a/TestingHelper;",))
-        self.assign("com.a.UsesHelper")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_a_nested_class_that_only_uses_a_composed_test_annotation_must_have_results(self):
-        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
-        write_class(self.classes, "com/a/Two$Fast", descriptors=("Lcom/a/FastTest;",))
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(d)"))
-        self.assertIn("com.a.Two$Fast", problems[0])
-
-    def test_a_class_that_only_inherits_tests_from_an_abstract_parent_in_a_library_jar_must_have_results(self):
-        self.add_library("kit.jar", {"org/kit/CompatibilityKit": {"flags": PUBLIC | ABSTRACT, "test": True}})
-        write_class(self.classes, "com/a/KitTest", super_name="org/kit/CompatibilityKit")
-        self.assign("com.a.KitTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.KitTest", problems[0])
-
-    def test_a_class_that_only_inherits_tests_from_an_interface_in_a_library_jar_must_have_results(self):
-        self.add_library("kit.jar", {"org/kit/ContractKit": {"flags": PUBLIC | INTERFACE | ABSTRACT, "test": True}})
-        write_class(self.classes, "com/a/ContractKitTest", interfaces=("org/kit/ContractKit",))
-        self.assign("com.a.ContractKitTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.ContractKitTest", problems[0])
-
-    def test_a_class_that_only_uses_a_composed_test_annotation_from_a_library_jar_must_have_results(self):
-        self.add_library("kit.jar", {"org/kit/KitTest": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "test": True}})
-        write_class(self.classes, "com/a/KitUserTest", descriptors=("Lorg/kit/KitTest;",))
-        self.assign("com.a.KitUserTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.KitUserTest", problems[0])
-
-    def test_a_class_that_only_uses_a_two_level_composed_test_annotation_from_library_jars_must_have_results(self):
-        self.add_library("outer.jar", {"org/kit/SlowKit": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION,
-                                                           "descriptors": ("Lorg/base/BaseKitTest;",)}})
-        self.add_library("base.jar", {"org/base/BaseKitTest": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION,
-                                                               "test": True}})
-        write_class(self.classes, "com/a/SlowKitUserTest", descriptors=("Lorg/kit/SlowKit;",))
-        self.assign("com.a.SlowKitUserTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.SlowKitUserTest", problems[0])
-
-    def test_a_helper_whose_library_parent_has_no_test_annotation_needs_no_result(self):
-        self.add_library("spring.jar", {"org/spring/ApplicationContextInitializer": {"flags": PUBLIC | ABSTRACT}})
-        write_class(self.classes, "com/a/ContextHelper", super_name="org/spring/ApplicationContextInitializer")
-        self.assign("com.a.ContextHelper")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_a_helper_whose_ancestor_is_not_on_the_classpath_needs_no_result(self):
-        write_class(self.classes, "com/a/TreeHelper", super_name="com/sun/source/util/TreeScanner")
-        self.assign("com.a.TreeHelper")
-
-        self.assertEqual([], self.verify().problems)
-
-    def test_a_broken_jar_on_the_classpath_fails_verification_and_is_named(self):
-        broken = self.root / "broken.jar"
-        broken.write_bytes(b"not a jar")
-        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
-            lines.write(str(broken) + "\n")
-        write_class(self.classes, "com/a/KitTest", super_name="org/kit/CompatibilityKit")
-        self.assign("com.a.KitTest")
-
-        with self.assertRaises(ValueError) as raised:
-            self.verify()
-
-        self.assertIn(str(broken), str(raised.exception))
-
-    def test_a_broken_class_file_inside_a_library_jar_fails_verification_and_is_named(self):
-        jar = self.root / "cut.jar"
-        with zipfile.ZipFile(str(jar), "w") as archive:
-            archive.writestr("org/kit/CompatibilityKit.class", class_file("org/kit/CompatibilityKit", test=True)[:20])
-        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
-            lines.write(str(jar) + "\n")
-        write_class(self.classes, "com/a/KitTest", super_name="org/kit/CompatibilityKit")
-        self.assign("com.a.KitTest")
-
-        with self.assertRaises(ValueError) as raised:
-            self.verify()
-
-        self.assertIn("org/kit/CompatibilityKit.class", str(raised.exception))
-
-    def test_a_nested_class_that_only_inherits_tests_from_a_library_jar_parent_must_have_results(self):
-        self.add_library("kit.jar", {"org/kit/CompatibilityKit": {"flags": PUBLIC | ABSTRACT, "test": True}})
-        write_class(self.classes, "com/a/Two$Kit", super_name="org/kit/CompatibilityKit")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(d)"))
-        self.assertIn("com.a.Two$Kit", problems[0])
-
-    def test_a_class_whose_library_parent_only_uses_a_library_composed_test_annotation_must_have_results(self):
-        self.add_library("lib.jar", {
-            "org/lib/LibTest": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "test": True},
-            "org/lib/KitBase": {"flags": PUBLIC | ABSTRACT, "descriptors": ("Lorg/lib/LibTest;",)}})
-        write_class(self.classes, "com/a/LibKitTest", super_name="org/lib/KitBase")
-        self.assign("com.a.LibKitTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.LibKitTest", problems[0])
-
-    def test_library_composed_annotations_that_annotate_each_other_are_resolved_through_the_cycle(self):
-        self.add_library("lib.jar", {
-            "org/lib/LoopA": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "descriptors": ("Lorg/lib/LoopB;",)},
-            "org/lib/LoopB": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "test": True,
-                              "descriptors": ("Lorg/lib/LoopA;",)},
-            "org/lib/LoopKitBase": {"flags": PUBLIC | ABSTRACT, "descriptors": ("Lorg/lib/LoopA;",)}})
-        write_class(self.classes, "com/a/LoopKitTest", super_name="org/lib/LoopKitBase")
-        self.assign("com.a.LoopKitTest")
-
-        problems = self.verify().problems
-
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.LoopKitTest", problems[0])
-
-    def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
-        write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
-        write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
-        self.assign("com.a.LoopA")
-
-        self.assertEqual([], self.verify().problems)
-
-
-class VerifyOuterClassTest(VerifyFixture):
     def test_an_outer_class_with_its_own_tests_must_have_its_own_result_even_if_a_nested_class_ran(self):
-        write_class(self.classes, "com/a/Outer", test=True)
-        write_class(self.classes, "com/a/Outer$Inner", test=True)
-        write_result(self.results, "com.a.Outer$Inner")
+        self.discover("com.a.Outer", "com.a.Outer$Inner")
         self.assign("com.a.Outer")
+        self.ran("com.a.Outer$Inner")
 
         problems = self.verify().problems
 
-        self.assertEqual(1, len(problems))
+        self.assertEqual(1, len(problems), problems)
         self.assertTrue(problems[0].startswith("(b)"))
         self.assertIn("com.a.Outer", problems[0])
         self.assertNotIn("com.a.Outer$Inner", problems[0])
 
-    def test_an_outer_class_that_inherits_tests_must_have_its_own_result_even_if_a_nested_class_ran(self):
-        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
-        write_class(self.classes, "com/a/Outer", super_name="com/a/BaseTest")
-        write_class(self.classes, "com/a/Outer$Inner", test=True)
-        write_result(self.results, "com.a.Outer$Inner")
-        self.assign("com.a.Outer")
+    def test_e_a_name_that_ran_but_was_not_discovered_is_a_problem(self):
+        self.ran("com.a.Two$Extra")
+
+        problems = [problem for problem in self.verify().problems if problem.startswith("(e)")]
+
+        self.assertEqual(1, len(problems), self.verify().problems)
+        self.assertIn("com.a.Two$Extra", problems[0])
+        self.assertTrue(problems[0].endswith(shards.KNOWN_LIMITS), problems[0])
+
+    def rerecord(self, result):
+        self.run_lines = []
+        for name in ("com.a.One", "com.a.Two$Left", "com.a.Two$Right", "com.a.Two$Case2"):
+            self.run_lines += record_lines(name, result=result)
+
+    def test_c_a_run_record_without_a_passed_or_failed_test_is_a_problem_even_if_every_name_has_a_result(self):
+        self.rerecord("SKIPPED")
+        self.run_lines.append(["suite", "composite", "SUCCESS", "com.a.One"])
+        write_record(self.run_record, *self.run_lines)
 
         problems = self.verify().problems
 
-        self.assertEqual(1, len(problems))
-        self.assertTrue(problems[0].startswith("(b)"))
-        self.assertIn("com.a.Outer", problems[0])
-        self.assertNotIn("com.a.Outer$Inner", problems[0])
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith("(c)"))
+        self.assertIn("dry-run", problems[0])
+
+    def test_c_only_failed_tests_or_skipped_and_passed_tests_together_count_as_a_run(self):
+        self.rerecord("FAILURE")
+        write_record(self.run_record, *self.run_lines)
+        self.assertEqual([], self.verify().problems)
+
+        self.rerecord("SKIPPED")
+        self.run_lines += record_lines("com.a.One", result="SUCCESS")
+        write_record(self.run_record, *self.run_lines)
+        self.assertEqual([], self.verify().problems)
+
+    def f_problems(self):
+        return [problem for problem in self.verify().problems if problem.startswith("(f)")]
+
+    def test_f_a_missing_or_malformed_run_record_is_a_problem(self):
+        for text in ("test\tleaf\n", None):
+            with self.subTest(text=text):
+                if text is None:
+                    self.run_record.unlink()
+                else:
+                    self.run_record.write_text(text, encoding="utf-8")
+
+                problems = self.f_problems()
+
+                self.assertEqual(1, len(problems), self.verify().problems)
+                self.assertIn(str(self.run_record), problems[0])
+                self.assertTrue(problems[0].endswith(shards.KNOWN_LIMITS), problems[0])
+
+    def test_f_a_run_record_that_breaks_the_closure_is_a_problem(self):
+        self.run_lines.append(["test", "leaf", "SUCCESS", "com.a.One"])
+        write_record(self.run_record, *self.run_lines)
+
+        problems = self.f_problems()
+
+        self.assertEqual(1, len(problems), self.verify().problems)
+        self.assertIn("com.a.One", problems[0])
+
+    def test_f_a_result_name_missing_from_the_run_record_is_a_problem(self):
+        write_result(self.results, "com.a.Other")
+        self.assign("com.a.Other")
+
+        problems = self.f_problems()
+
+        self.assertEqual(1, len(problems), self.verify().problems)
+        self.assertIn("com.a.Other", problems[0])
+
+    VARIANT_PATH = ["com.a.Helper$Base$Checks", "com.a.Helper$Variant", "com.a.Helper"]
+
+    def two_roots_in_one_outer(self):
+        """com.a.Helper$Base$Checks를 com.a.Helper($Variant를 거쳐)와 com.a.Helper$Base가 함께 낸다."""
+        self.discover("com.a.Helper$Base$Checks", roots={"com.a.Helper$Base$Checks": ["com.a.Helper$Base"]},
+                      extra=[["test", "leaf", "SKIPPED", self.VARIANT_PATH[0]] + self.VARIANT_PATH,
+                             ["suite", "composite", "SUCCESS"] + self.VARIANT_PATH,
+                             ["suite", "composite", "SUCCESS"] + self.VARIANT_PATH[1:],
+                             ["suite", "composite", "SUCCESS"] + self.VARIANT_PATH[2:]])
+        self.assign("com.a.Helper")
+        self.run_lines += [["test", "leaf", "SUCCESS", self.VARIANT_PATH[0]] + self.VARIANT_PATH,
+                           ["suite", "composite", "SUCCESS"] + self.VARIANT_PATH,
+                           ["suite", "composite", "SUCCESS"] + self.VARIANT_PATH[1:],
+                           ["suite", "composite", "SUCCESS"] + self.VARIANT_PATH[2:]]
+
+    def test_f_a_name_whose_run_roots_differ_from_its_discovered_roots_is_a_problem(self):
+        self.two_roots_in_one_outer()
+        self.ran("com.a.Helper$Base$Checks", roots=())
+        self.ran("com.a.Other", roots=(None, "com.a.Factory"))
+        self.assign("com.a.Helper", "com.a.Other")
+
+        problems = [problem for problem in self.f_problems() if "뿌리 클래스 집합이 실행과 발견에서 다르다" in problem]
+
+        self.assertEqual(1, len(problems), self.verify().problems)
+        for name in ("com.a.Helper$Base$Checks", "com.a.Helper$Base", "com.a.Other", "com.a.Factory"):
+            self.assertIn(name, problems[0])
+        self.assertTrue(problems[0].endswith(shards.KNOWN_LIMITS), problems[0])
+
+    def test_f_two_roots_in_one_outer_class_pass_when_both_ran(self):
+        self.two_roots_in_one_outer()
+        self.ran("com.a.Helper$Base$Checks", roots=("com.a.Helper$Base",))
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_the_five_false_failures_of_adr_02_need_no_result_when_junit_did_not_discover_them(self):
+        shapes = ("UsesTestTypeAsVariable", "OverridesTestWithoutAnnotation", "Two$InnerWithoutNested", "Two$PrivateNested",
+                  "TestInBlockComment", "Tests")
+        self.assign(*("com.a." + name for name in shapes if "$" not in name))
+        for name in shapes:
+            target = self.classes / ("com/a/%s.class" % name)
+            target.write_bytes(b"\xca\xfe\xba\xbeLorg/junit/jupiter/api/Test;")
+            source = self.root / "sources" / ("com/a/%s.java" % name)
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("class X {\n@Test\nvoid a() {}\n}\n", encoding="utf-8")
+
+        self.assertEqual([], self.verify().problems)
 
     def test_an_outer_class_whose_tests_are_only_in_nested_classes_is_covered_by_a_nested_result(self):
-        self.write_source("Outer", "class Outer {\n  @Nested\n  class Inner {\n    @Test\n    void a() {}\n  }\n}\n")
-        write_class(self.classes, "com/a/Outer")
-        write_class(self.classes, "com/a/Outer$Inner", test=True)
-        write_result(self.results, "com.a.Outer$Inner")
+        self.discover("com.a.Outer$Inner")
         self.assign("com.a.Outer")
+        self.ran("com.a.Outer$Inner")
 
         self.assertEqual([], self.verify().problems)
-
 
 class VerifySummaryTest(VerifyFixture):
     def test_summary_table_has_class_counts_nested_counts_test_counts_and_times(self):
@@ -1635,13 +1423,13 @@ class IncludesCliTest(PlanFixture):
 
 
 class VerifyCliTest(VerifyFixture):
-    def run_verify(self, assigned=None, classpath=None):
+    def run_verify(self, assigned=None, discovered=None):
         summary = self.root / "summary.md"
         with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
             code, out = run_cli("verify", "--shard", "1", "--of", "2", "--classes-dir", str(self.classes),
-                                "--sources-dir", str(self.sources), "--results-dir", str(self.results),
+                                "--discovered-dir", str(discovered or self.discovered), "--results-dir", str(self.results),
                                 "--assigned", str(assigned or self.assigned_file), "--weights", str(self.weights),
-                                "--classpath", str(classpath or self.classpath_file))
+                                "--run-record", str(self.run_record))
         return code, out, summary
 
     def test_verify_command_prints_and_saves_the_summary_and_exits_zero_when_everything_matches(self):
@@ -1669,42 +1457,12 @@ class VerifyCliTest(VerifyFixture):
         self.assertEqual(0, code)
         self.assertIn("com.a.One > bad", out)
 
-    def test_verify_command_exits_one_and_says_why_when_the_classpath_file_is_missing(self):
-        code, out, _ = self.run_verify(classpath=self.root / "none.txt")
+    def test_verify_command_exits_one_and_says_why_when_the_discovery_folder_is_missing(self):
+        code, out, _ = self.run_verify(discovered=self.root / "none")
 
         self.assertEqual(1, code)
-        self.assertIn("::error::", out)
-        self.assertIn("classpath 파일이 없다", out)
-        self.assertIn(str(self.root / "none.txt"), out)
-
-    def test_verify_command_exits_one_and_says_why_when_the_classpath_file_is_empty(self):
-        empty = self.root / "empty-classpath.txt"
-        empty.write_text("\n", encoding="utf-8")
-
-        code, out, _ = self.run_verify(classpath=empty)
-
-        self.assertEqual(1, code)
-        self.assertIn("::error::", out)
-        self.assertIn("classpath 파일이 비었다", out)
-
-    def test_verify_command_exits_one_and_names_a_jar_on_the_classpath_that_does_not_exist(self):
-        gone = self.root / "gone.jar"
-        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
-            lines.write(str(gone) + "\n")
-
-        code, out, _ = self.run_verify()
-
-        self.assertEqual(1, code)
-        self.assertIn("::error::", out)
-        self.assertIn(str(gone), out)
-
-    def test_verify_command_skips_a_folder_on_the_classpath_that_does_not_exist(self):
-        with open(str(self.classpath_file), "a", encoding="utf-8") as lines:
-            lines.write(str(self.root / "resources/test") + "\n")
-
-        code, out, _ = self.run_verify()
-
-        self.assertEqual(0, code, out)
+        self.assertIn("::error::D1 발견 폴더가 없다", out)
+        self.assertIn(str(self.root / "none"), out)
 
     def test_verify_command_exits_one_when_the_assigned_file_is_missing(self):
         code, out, _ = self.run_verify(assigned=self.root / "none.txt")

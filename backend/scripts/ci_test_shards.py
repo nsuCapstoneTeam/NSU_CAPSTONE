@@ -561,36 +561,53 @@ def junit_test_classes(headers, names, source_tests, classpath):
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
 
 
-def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_path, weights_path, classpath_path):
-    """한 묶음의 실행 결과가 배정과 맞는지 (a)~(d)로 확인한다."""
+def verify_shard(shard, count, classes_dir, discovered_dir, results_dir, assigned_path, weights_path, run_record_path):
+    """한 묶음의 실행 결과가 배정·발견과 맞는지 (a)~(c), (e), (f)와 D1~D6으로 확인한다(ADR ci_lint/03 3절)."""
     assigned = set(line.strip() for line in Path(assigned_path).read_text(encoding="utf-8").splitlines() if line.strip())
     results = read_results(results_dir)
     executed_outer = set(outer_class(name) for name in results.executed)
-    problems = []
+    outer, _ = list_classes(classes_dir)
+    discovery = check_discovery(discovered_dir, outer, results_dir)
+    problems = list(discovery.problems)
     unassigned = sorted(executed_outer - assigned)
     if unassigned:
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
-    outer, class_files = list_classes(classes_dir)
-    headers, unreadable = read_headers(classes_dir, class_files)
-    entries = read_classpath(classpath_path)
-    known = {**headers, **dict.fromkeys(unreadable)}
-    tests = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
-                               scan_test_sources(sources_dir) & assigned, Classpath(entries, known))
-    runnable = tests.runnable
-    if unreadable:
-        problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
-    with_tests = runnable & assigned
-    exact = with_tests & tests.by_class_file
-    not_run = sorted((exact - results.executed) | (with_tests - exact - executed_outer))
+    expected = set(name for name in discovery.names if outer_class(name) in assigned)
+    not_run = sorted(expected - results.executed)
     if not_run:
-        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), LIMITS_02))
-    if not executed_outer:
+        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), KNOWN_LIMITS))
+    try:
+        run_rows, run_error = read_record(run_record_path), None
+    except RecordError as error:
+        run_rows, run_error = [], error
+    ran_tests = [row for row in run_rows if row.kind == "test" and row.shape == "leaf" and row.result in ("SUCCESS", "FAILURE")]
+    if run_error is not None:
+        problems.append("(f) 실행 기록을 믿을 수 없다. %s. %s" % (run_error, KNOWN_LIMITS))
+    broken = record_closure(run_rows)
+    if broken:
+        problems.append("(f) 실행 기록이 기록 닫힘을 어긴다. %s. %s" % (describe_names(broken), KNOWN_LIMITS))
+    run_roots = record_roots(run_rows)
+    unrecorded = sorted(results.executed - set(run_roots))
+    if unrecorded and run_error is None:
+        problems.append("(f) 결과 XML에 있으나 실행 기록에 없는 이름이 있다. 이 묶음 test가 실행하지 않은 결과가 섞였다. %s. %s"
+                        % (describe_names(unrecorded), KNOWN_LIMITS))
+    differ = ["%s: 실행 {%s}, 발견 {%s}" % (name, ", ".join(sorted(run_roots[name])),
+                                          ", ".join(sorted(discovery.roots.get(name, ()))))
+              for name in sorted(results.executed & set(run_roots)) if run_roots[name] != discovery.roots.get(name, set())]
+    if differ:
+        problems.append("(f) 이름을 낸 뿌리 클래스 집합이 실행과 발견에서 다르다. 한 뿌리가 돌지 않았거나 "
+                        "다른 클래스가 이름을 채웠다. %s. %s" % (describe_names(differ), KNOWN_LIMITS))
+    if not results.executed:
         problems.append("(c) 실행한 클래스가 0개다")
-    nested = sorted(name for name in runnable if "$" in name)
-    nested_missing = [name for name in nested if name not in results.executed]
-    if nested_missing:
-        problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s. %s"
-                        % (describe_names(nested_missing), LIMITS_02))
+    elif not ran_tests:
+        problems.append("(c) 실행 기록에 성공하거나 실패한 개별 테스트가 없다. 묶음 test가 dry-run으로 돌았거나 실행 기록이 없다: %s"
+                        % run_record_path)
+    undiscovered = sorted(results.executed - discovery.names)
+    if undiscovered:
+        problems.append("(e) 발견하지 않은 이름이 실행됐다. 발견이 실제 실행보다 작다. %s. %s"
+                        % (describe_names(undiscovered), KNOWN_LIMITS))
+    with_tests = set(outer_class(name) for name in expected)
+    nested = sorted(name for name in expected if "$" in name)
     weights = read_weights(weights_path)
     sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
     nested_ran = [name for name in nested if name in results.executed]
@@ -683,8 +700,8 @@ def run_changes(args):
 
 def run_verify(args):
     try:
-        report = verify_shard(args.shard, args.count, args.classes_dir, args.sources_dir, args.results_dir,
-                              args.assigned, args.weights, args.classpath)
+        report = verify_shard(args.shard, args.count, args.classes_dir, args.discovered_dir, args.results_dir,
+                              args.assigned, args.weights, args.run_record)
     except (ValueError, OSError, ET.ParseError) as error:
         print("::error::묶음 검증을 하지 못했다: %s" % error)
         return 1
@@ -751,11 +768,11 @@ def build_parser():
     verify.add_argument("--shard", type=int, required=True)
     verify.add_argument("--of", type=int, required=True, dest="count")
     verify.add_argument("--classes-dir", default=str(BACKEND_DIR / "build/classes/java/test"))
-    verify.add_argument("--sources-dir", default=str(BACKEND_DIR / "src/test/java"))
+    verify.add_argument("--discovered-dir", default=str(BACKEND_DIR / "build/ci-shard/discovered"))
     verify.add_argument("--results-dir", default=str(BACKEND_DIR / "build/test-results/test"))
     verify.add_argument("--assigned", default=str(BACKEND_DIR / "build/ci-shard/assigned.txt"))
     verify.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
-    verify.add_argument("--classpath", default=str(BACKEND_DIR / "build/ci-shard/test-classpath.txt"))
+    verify.add_argument("--run-record", default=str(BACKEND_DIR / "build/ci-shard/run-record.tsv"))
     verify.set_defaults(handler=run_verify)
 
     weights = commands.add_parser("weights", help="결과 XML로 가중치 파일 내용 만들기")
