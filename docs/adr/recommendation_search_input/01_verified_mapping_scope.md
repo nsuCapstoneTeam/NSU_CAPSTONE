@@ -249,7 +249,8 @@ final class KeyphraseVocabulary {                 // package-private
 - 3의 기대값은 상태에 따라 갈린다. 검증 대기 상태면 모든 조합이 `false`다. 두 버전이 같고 0이 아닐 때만 근거 표로 구한다.
 - 근거 표에 검증 버전의 줄이 없으면 근거 코드는 빈 집합이다. `NullPointerException`을 내지 않는다. 7은 상태와 관계없이 돈다.
 - 1·5·6·8·9는 두 버전이 같고 0이 아닐 때만 돈다. 아니면 JUnit `Assumptions`로 건너뛰고 이유를 남긴다. 예시와 근거는 검증된 버전의 문장 규칙에 대한 것이라 대기 상태에는 기대값이 없다. 대기 상태의 판정은 3이 모든 조합으로 본다. 2·4·10은 그대로다.
-- 확인 방법: 운영 상수를 `Edit`으로 (매핑 2, 검증 1)과 (매핑 1, 검증 0)으로 잠시 바꿔 이 테스트 클래스만 돌리고 되돌린다. 지금 테스트는 앞의 것에서 3이 실패하고, 뒤의 것에서 `NullPointerException`이 난다.
+- 확인 방법: 운영 상수를 `Edit`으로 (매핑 2, 검증 1)과 (매핑 1, 검증 0)으로 잠시 바꿔 이 테스트 클래스만 돌리고 되돌린다. 고치기 전(`1477f99`)에는 앞의 것에서 3이 실패하고 뒤의 것에서 `NullPointerException`이 났다. 고친 뒤(`cc7144a`)에는 두 경우 모두 실패 없이 통과하고, 1·5·6·8·9 다섯 개가 건너뛰어진다.
+- 통합 테스트(`VerifiedMappingScopeApiIntegrationTest`)의 범위 안 두 테스트(AI를 부르고 `200`·`201`)도 같은 이유로 검증 상태에서만 돈다(`Keyphrase.mappingVerified()`가 `false`면 JUnit `Assumptions`로 건너뛴다). 문제가 생겨 `VERIFIED_MAPPING_VERSION`을 0으로 되돌리는 커밋도 CI `backend-test`를 통과해야 하기 때문이다(PR #369 CodeRabbit 리뷰, 2026-12-11). 범위 밖 `503` 테스트는 상태와 관계없이 돈다.
 11. 기존 `versionOneIsNotVerifiedYet`(`WEDDING`·`JAZZ`·`CALM` → `false`)는 지운다. 1과 2가 대신한다. `verifiedVersionNeverExceedsTheMappingVersion`과 출력 지문 테스트는 고치지 않고 그대로 통과한다(문장이 바뀌지 않는다).
 
 `MappingGate` 단위
