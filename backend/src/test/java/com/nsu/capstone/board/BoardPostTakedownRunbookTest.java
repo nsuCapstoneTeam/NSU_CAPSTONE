@@ -1,0 +1,355 @@
+package com.nsu.capstone.board;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.nsu.capstone.identity.domain.User;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.Container.ExecResult;
+import org.testcontainers.images.builder.Transferable;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/**
+ * runbook(docs/runbook/board_post_takedown.md)의 삭제·정정 SQL 블록을 문서에서 읽어 컨테이너의 {@code psql -f}로 실행한다
+ * (14 게시판 API §10 "runbook SQL"). 블록의 {@code \set 이름 값} 줄만 바꾼다. 문서가 말하는 실행 경로({@code \set},
+ * {@code \bind})까지 확인하려고 JDBC가 아니라 psql을 쓴다. AdminRunbook은 다른 패키지의 패키지 전용 클래스이고 문서 경로가
+ * 고정이라 쓰지 못했다.
+ *
+ * <p>runbook(.md)은 {@code backend/build.gradle}의 test 입력으로 등록되어 있다.
+ */
+class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
+
+    private static final Path RUNBOOK = Paths.get("../docs/runbook/board_post_takedown.md");
+    private static final String TITLE = "원래 제목";
+    private static final String BODY = "하나 둘 하나 셋";
+
+    @Autowired
+    PostgreSQLContainer postgres;
+
+    // ---- 삭제 SQL ----
+
+    @Test
+    void 삭제_SQL은_조회_때의_행_버전이면_고친_글도_지우고_네_칸을_비운다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        putBoard(writer(), id, "FREE", "고친 제목", BODY).andExpect(status().isOk());
+
+        Output deleted = runDelete(id, rowVersion(id));
+        Output checked = runSql(
+                "\\set post_id " + quoted(id) + "\n" + sqlBlocks("삭제 뒤 확인").get(0));
+
+        assertThat(deleted.exitCode()).as(deleted.stderr()).isZero();
+        assertThat(deleted.stdout()).contains("UPDATE 1");
+        assertThat(checked.exitCode()).as(checked.stderr()).isZero();
+        assertThat(checked.stdout()).containsPattern("\\|\\s+4\\s*\\n");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT deleted_at IS NOT NULL AND num_nulls(title, body, request_hash, edited_at) = 4"
+                                + " FROM board_posts WHERE id = ?::uuid",
+                        Boolean.class,
+                        id))
+                .isTrue();
+    }
+
+    @Test
+    void 삭제_SQL은_조회_뒤_작성자가_고친_글과_이미_지운_글에는_UPDATE_0이고_아무것도_바꾸지_않는다() throws Exception {
+        String edited = createdId(TITLE, BODY);
+        String staleVersion = rowVersion(edited);
+        putBoard(writer(), edited, "FREE", "고친 제목", BODY).andExpect(status().isOk());
+        String deleted = createdId("지울 제목", BODY);
+        String deletedVersion = rowVersion(deleted);
+        deleteBoard(writer(), deleted).andExpect(status().isNoContent());
+        String editedBefore = snapshot(edited);
+        String deletedBefore = snapshot(deleted);
+
+        Output stale = runDelete(edited, staleVersion);
+        Output already = runDelete(deleted, deletedVersion);
+
+        assertThat(stale.exitCode()).as(stale.stderr()).isZero();
+        assertThat(stale.stdout()).contains("UPDATE 0");
+        assertThat(already.stdout()).contains("UPDATE 0");
+        assertThat(snapshot(edited)).isEqualTo(editedBefore);
+        assertThat(snapshot(deleted)).isEqualTo(deletedBefore);
+    }
+
+    @Test
+    void 작성자_후보_조회는_지우지_않은_글의_행_버전을_보여_준다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        String deleted = createdId("지운 글", BODY);
+        deleteBoard(writer(), deleted).andExpect(status().isNoContent());
+        String candidates = sqlBlocks("작성자 요청의 본인 확인과 대상").get(0);
+
+        Output output = runSql(withValues(candidates, Map.of("author_email", quoted("writer@example.com"))));
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout().lines().filter(line -> line.contains(id)).toList())
+                .singleElement()
+                .satisfies(line -> assertThat(line).contains(" " + rowVersion(id) + " "));
+        assertThat(output.stdout()).doesNotContain(deleted);
+    }
+
+    @Test
+    void 복원_뒤_다시_실행하는_삭제는_행_버전_줄을_빼면_같은_글에_적용되고_한_번_더_하면_UPDATE_0이다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        String withoutVersion = sqlBlocks("삭제 SQL").get(0).replace("  AND xmin = (:'row_version')::xid\n", "");
+        assertThat(withoutVersion).doesNotContain("xmin");
+
+        Output first = runSql(withValues(withoutVersion, Map.of("post_id", quoted(id))));
+        Output second = runSql(withValues(withoutVersion, Map.of("post_id", quoted(id))));
+
+        assertThat(first.exitCode()).as(first.stderr()).isZero();
+        assertThat(first.stdout()).contains("UPDATE 1");
+        assertThat(second.stdout()).contains("UPDATE 0");
+    }
+
+    // ---- 정정 SQL ----
+
+    @Test
+    void 정정_SQL은_문구가_한_번이면_그_칸만_바꾸고_분류와_내용_해시는_그대로이며_수정_시각이_채워진다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        String hash = requestHash(id);
+        String preview = runPreview(id, "body", "하나 둘", "새 문구").stdout();
+
+        Output output = runCorrection(id, rowVersion(id), "body", "하나 둘", "새 문구");
+
+        assertThat(preview).containsPattern("\\|\\s+1\\s+\\|").contains("새 문구 하나 셋");
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 1");
+        assertThat(row(id)).isEqualTo(TITLE + "|새 문구 하나 셋|FREE|true");
+        assertThat(requestHash(id)).isEqualTo(hash);
+    }
+
+    @Test
+    void 정정_SQL은_작은따옴표가_든_문구도_고친다() throws Exception {
+        String id = createdId(TITLE, "Rock 그리고 Roll");
+
+        Output output = runCorrection(id, rowVersion(id), "body", "Rock 그리고 Roll", "Rock'n'Roll");
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 1");
+        assertThat(row(id)).isEqualTo(TITLE + "|Rock'n'Roll|FREE|true");
+    }
+
+    static Stream<Arguments> rejectedCorrections() {
+        return Stream.of(
+                Arguments.of("지금 문구가 0번", "body", "없는 문구", "새"),
+                Arguments.of("지금 문구가 2번", "body", "하나", "새"),
+                Arguments.of("지금 문구가 빈 값", "body", "", "새"),
+                Arguments.of("칸 이름이 title·body가 아님", "category", "FREE", "새"),
+                Arguments.of("새 문구가 지금 문구와 같음", "body", "셋", "셋"),
+                Arguments.of("고친 값의 앞이 공백", "body", "하나 둘", " 시작"),
+                Arguments.of("고친 값의 뒤가 공백", "body", "하나 셋", "끝 "),
+                Arguments.of("고친 값이 빈 값", "body", BODY, ""),
+                Arguments.of("제목 100자 초과", "title", "원래", "가".repeat(101)),
+                Arguments.of("제목에 탭", "title", "원래", "a\tb"),
+                Arguments.of("본문 3000자 초과", "body", "셋", "가".repeat(3001)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("rejectedCorrections")
+    void 정정_SQL은_조건이_맞지_않으면_제약_오류_없이_UPDATE_0이고_아무것도_바꾸지_않는다(String name, String field, String oldText, String newText)
+            throws Exception {
+        String id = createdId(TITLE, BODY);
+        String before = snapshot(id);
+
+        Output output = runCorrection(id, rowVersion(id), field, oldText, newText);
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 0");
+        assertThat(output.stderr()).isEmpty();
+        assertThat(snapshot(id)).isEqualTo(before);
+    }
+
+    @Test
+    void 정정_SQL은_조회_뒤_고친_글과_지운_글에는_UPDATE_0이다() throws Exception {
+        String edited = createdId(TITLE, BODY);
+        String staleVersion = rowVersion(edited);
+        putBoard(writer(), edited, "FREE", "고친 제목", BODY).andExpect(status().isOk());
+        String deleted = createdId("지울 제목", BODY);
+        String deletedVersion = rowVersion(deleted);
+        deleteBoard(writer(), deleted).andExpect(status().isNoContent());
+        String editedBefore = snapshot(edited);
+        String deletedBefore = snapshot(deleted);
+
+        Output stale = runCorrection(edited, staleVersion, "body", "하나 둘", "새 문구");
+        Output already = runCorrection(deleted, deletedVersion, "body", "하나 둘", "새 문구");
+
+        assertThat(stale.exitCode()).as(stale.stderr()).isZero();
+        assertThat(stale.stdout()).contains("UPDATE 0");
+        assertThat(already.stdout()).contains("UPDATE 0");
+        assertThat(snapshot(edited)).isEqualTo(editedBefore);
+        assertThat(snapshot(deleted)).isEqualTo(deletedBefore);
+    }
+
+    @Test
+    void 정정_SQL을_실행해도_서버_로그에_지금_문구와_새_문구가_남지_않는다() throws Exception {
+        String oldText = "OLDSECRET" + UUID.randomUUID().toString().substring(0, 8);
+        String newText = "NEWSECRET" + UUID.randomUUID().toString().substring(0, 8);
+        String id = createdId(TITLE, oldText + " 본문");
+
+        runPreview(id, "body", oldText, newText);
+        runCorrection(id, rowVersion(id), "body", oldText, newText);
+        runCorrection(id, rowVersion(id), "title", oldText, newText);
+        runCorrection(id, rowVersion(id), "title", "원래", newText + "가".repeat(100));
+        Output badId = runCorrection("not-a-uuid", "0", "body", oldText, newText);
+
+        assertThat(badId.exitCode()).isNotZero();
+        assertThat(badId.stderr()).contains("ERROR");
+        assertThat(postgres.getLogs()).doesNotContain(oldText).doesNotContain(newText);
+    }
+
+    // ---- 실행 ----
+
+    private Output runDelete(String id, String rowVersion) {
+        return runSql(withValues(
+                sqlBlocks("삭제 SQL").get(0), Map.of("post_id", quoted(id), "row_version", quoted(rowVersion))));
+    }
+
+    private Output runPreview(String id, String field, String oldText, String newText) {
+        return runSql(withValues(
+                sqlBlocks("정정 SQL").get(0),
+                Map.of(
+                        "post_id",
+                        quoted(id),
+                        "field",
+                        quoted(field),
+                        "old_text",
+                        quoted(oldText),
+                        "new_text",
+                        quoted(newText))));
+    }
+
+    private Output runCorrection(String id, String rowVersion, String field, String oldText, String newText) {
+        return runSql(withValues(
+                sqlBlocks("정정 SQL").get(1),
+                Map.of(
+                        "post_id", quoted(id),
+                        "row_version", quoted(rowVersion),
+                        "field", quoted(field),
+                        "old_text", quoted(oldText),
+                        "new_text", quoted(newText))));
+    }
+
+    /** {@code ## heading} 아래의 sql 블록을 문서 순서대로 돌려준다. */
+    private static List<String> sqlBlocks(String heading) {
+        String document;
+        try {
+            document = Files.readString(RUNBOOK);
+        } catch (IOException e) {
+            throw new UncheckedIOException("runbook을 읽지 못했다: " + RUNBOOK, e);
+        }
+        int start = document.indexOf("\n## " + heading + "\n");
+        assertThat(start).as("runbook에 '## " + heading + "'가 있다").isNotNegative();
+        int end = document.indexOf("\n## ", start + 1);
+        Matcher matcher = Pattern.compile("(?s)```sql\n(.*?)```")
+                .matcher(document.substring(start, end < 0 ? document.length() : end));
+        List<String> blocks = new ArrayList<>();
+        while (matcher.find()) {
+            blocks.add(matcher.group(1));
+        }
+        assertThat(blocks).as("'## " + heading + "' 아래 sql 블록").isNotEmpty();
+        return blocks;
+    }
+
+    /** 블록의 {@code \set} 줄 가운데 {@code values}에 있는 것만 바꾼다. 블록에 없는 이름이면 문서가 바뀐 것이다. */
+    private static String withValues(String sql, Map<String, String> values) {
+        Map<String, String> left = new LinkedHashMap<>(values);
+        StringBuilder result = new StringBuilder();
+        for (String line : sql.split("\n", -1)) {
+            String[] parts = line.split(" ", 3);
+            if (parts.length == 3 && parts[0].equals("\\set") && left.containsKey(parts[1])) {
+                line = "\\set " + parts[1] + " " + left.remove(parts[1]);
+            }
+            result.append(line).append('\n');
+        }
+        assertThat(left).as("블록에 \\set 줄이 없는 변수").isEmpty();
+        return result.toString();
+    }
+
+    /** 문자열 값의 {@code \set} 표기다. 작은따옴표는 두 번 적는다(runbook "정정 SQL"). */
+    private static String quoted(String value) {
+        return "'" + value.replace("'", "''") + "'";
+    }
+
+    private Output runSql(String sql) {
+        String path = "/tmp/runbook-" + UUID.randomUUID() + ".sql";
+        postgres.copyFileToContainer(Transferable.of(sql.getBytes(StandardCharsets.UTF_8)), path);
+        try {
+            ExecResult result = postgres.execInContainer(
+                    "psql", "-X", "-U", postgres.getUsername(), "-d", postgres.getDatabaseName(), "-f", path);
+            return new Output(result.getExitCode(), result.getStdout(), result.getStderr());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("psql 실행이 중단됐다", e);
+        }
+    }
+
+    private record Output(int exitCode, String stdout, String stderr) {}
+
+    // ---- 글 ----
+
+    private User writer;
+
+    private User writer() {
+        if (writer == null) {
+            writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        }
+        return writer;
+    }
+
+    private String createdId(String title, String body) throws Exception {
+        ResultActions created = postBoard(writer(), UUID.randomUUID(), "FREE", title, body);
+        return objectMapper
+                .readTree(created.andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asString();
+    }
+
+    private String rowVersion(String id) {
+        return jdbcTemplate.queryForObject("SELECT xmin::text FROM board_posts WHERE id = ?::uuid", String.class, id);
+    }
+
+    private String requestHash(String id) {
+        return jdbcTemplate.queryForObject("SELECT request_hash FROM board_posts WHERE id = ?::uuid", String.class, id);
+    }
+
+    /** 제목|본문|분류|수정 시각이 있는지. */
+    private String row(String id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT title || '|' || body || '|' || category || '|' || (edited_at IS NOT NULL)"
+                        + " FROM board_posts WHERE id = ?::uuid",
+                String.class,
+                id);
+    }
+
+    /** 행이 바뀌었는지 가린다. 행 버전, 칸 값, 지운 시각을 한 줄로 묶는다. */
+    private String snapshot(String id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT concat_ws('|', xmin::text, category, title, body, request_hash, edited_at, deleted_at)"
+                        + " FROM board_posts WHERE id = ?::uuid",
+                String.class,
+                id);
+    }
+}

@@ -231,8 +231,7 @@ class BoardPostConcurrencyIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
-    void 글_행이_잠겨_있으면_작성자의_수정은_3초쯤_뒤_503이고_글은_그대로다_작성자가_아닌_사람은_기다리지_않고_403이다()
-            throws Exception {
+    void 글_행이_잠겨_있으면_작성자의_수정은_3초쯤_뒤_503이고_글은_그대로다_작성자가_아닌_사람은_기다리지_않고_403이다() throws Exception {
         String id = createdId();
         User stranger = partnerWithProfile("other@example.com", "다른 기획", "다른 기획사");
         Timed busy;
@@ -351,10 +350,7 @@ class BoardPostConcurrencyIntegrationTest extends BoardPostIntegrationTestBase {
         UUID key = UUID.randomUUID();
         String id = json(create(key, "제목").call()).get("id").asString();
         try (Connection other = dataSource.getConnection()) {
-            lock(
-                    other,
-                    "UPDATE board_posts SET title = '고친 제목', edited_at = now() WHERE id = ?::uuid",
-                    id);
+            lock(other, "UPDATE board_posts SET title = '고친 제목', edited_at = now() WHERE id = ?::uuid", id);
 
             Future<MockHttpServletResponse> again = executor.submit(create(key, "제목"));
             awaitBlockedBackend("idempotency_key");

@@ -643,12 +643,18 @@ class OpenApiDocsIntegrationTest {
     void documentsBoardPostEdit() throws Exception {
         JsonNode edit = operation("put", "/api/v1/board-posts/{postId}");
         Set<String> parameters = new TreeSet<>();
-        edit.path("parameters").forEach(parameter -> parameters.add(parameter.path("name").asString()));
+        edit.path("parameters")
+                .forEach(parameter -> parameters.add(parameter.path("name").asString()));
         Set<String> required = new TreeSet<>();
         schema("BoardPostRequest").path("required").forEach(field -> required.add(field.asString()));
 
         assertThat(parameters).doesNotContain("Idempotency-Key");
-        assertThat(edit.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString(""))
+        assertThat(edit.path("requestBody")
+                        .path("content")
+                        .path("application/json")
+                        .path("schema")
+                        .path("$ref")
+                        .asString(""))
                 .endsWith("/BoardPostRequest");
         assertThat(required).containsExactlyInAnyOrder("category", "title", "body");
         assertThat(types(schema("BoardPostResponse").path("properties").path("editedAt")))

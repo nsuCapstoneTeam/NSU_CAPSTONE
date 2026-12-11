@@ -24,8 +24,8 @@ class BoardPostStoreIntegrationTest extends BoardPostIntegrationTestBase {
         PostWrite result = store.insert(id, partner.getId(), UUID.randomUUID(), draft, CREATED_AT);
 
         assertThat(result)
-                .isEqualTo(new PostWrite.Created(
-                        new BoardPost(id, partner.getId(), BoardCategory.RECRUITMENT, "제목", "본문\n둘째 줄", CREATED_AT, null)));
+                .isEqualTo(new PostWrite.Created(new BoardPost(
+                        id, partner.getId(), BoardCategory.RECRUITMENT, "제목", "본문\n둘째 줄", CREATED_AT, null)));
         assertThat(postCount()).isEqualTo(1);
     }
 

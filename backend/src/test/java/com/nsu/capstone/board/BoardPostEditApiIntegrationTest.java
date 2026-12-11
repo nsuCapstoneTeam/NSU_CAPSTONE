@@ -45,7 +45,8 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
                 .andExpect(jsonPath("$.title").value("새 제목"))
                 .andExpect(jsonPath("$.body").value("새 본문\n둘째 줄"))
                 .andExpect(jsonPath("$.isMine").value(true))
-                .andExpect(jsonPath("$.createdAt").value(created.get("createdAt").asString()))
+                .andExpect(
+                        jsonPath("$.createdAt").value(created.get("createdAt").asString()))
                 .andExpect(jsonPath("$.editedAt").value("2026-10-18T10:02:00+09:00")));
 
         assertThat(json(getBoard(writer, id)).get("editedAt").asString()).isEqualTo("2026-10-18T10:02:00+09:00");
@@ -166,7 +167,8 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
         putBoard(writer, UUID.randomUUID().toString(), "FREE", "제목", "본문")
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("BOARD_POST_NOT_FOUND"));
-        for (String malformed : new String[] {"abc", UUID.randomUUID().toString().toUpperCase(), "123"}) {
+        for (String malformed :
+                new String[] {"abc", UUID.randomUUID().toString().toUpperCase(), "123"}) {
             putBoard(writer, malformed, "FREE", "제목", "본문")
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_BOARD_POST_ID"));
@@ -301,10 +303,12 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
         putBoard(writer, ids.get(5), "FREE", "고친 글 5", "본문").andExpect(status().isOk());
         putBoard(writer, ids.get(2), "FREE", "고친 글 2", "본문").andExpect(status().isOk());
         JsonNode second = json(
-                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString()).andExpect(status().isOk()));
+                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
         putBoard(writer, ids.get(1), "FREE", "고친 글 1", "본문").andExpect(status().isOk());
         JsonNode third = json(
-                listBoard(writer, "size=2&cursor=" + second.get("nextCursor").asString()).andExpect(status().isOk()));
+                listBoard(writer, "size=2&cursor=" + second.get("nextCursor").asString())
+                        .andExpect(status().isOk()));
 
         assertThat(titles(first)).containsExactly("글 5", "글 4");
         assertThat(titles(second)).containsExactly("글 3", "고친 글 2");

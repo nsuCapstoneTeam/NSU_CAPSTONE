@@ -62,8 +62,7 @@ class BoardPostEditMigrationIntegrationTest extends BoardPostIntegrationTestBase
                         Integer.class,
                         MIGRATION_DESCRIPTION))
                 .isEqualTo(1);
-        assertThat(db.queryForObject(
-                        "SELECT edited_at FROM board_posts WHERE id = ?", OffsetDateTime.class, postId)
+        assertThat(db.queryForObject("SELECT edited_at FROM board_posts WHERE id = ?", OffsetDateTime.class, postId)
                         .toInstant())
                 .isEqualTo(OffsetDateTime.parse("2026-10-18T01:00:00.123456Z").toInstant());
     }
