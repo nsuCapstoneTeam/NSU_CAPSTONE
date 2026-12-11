@@ -141,6 +141,26 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 사고_DELETE_뒤_아티스트가_API로_다시_지운_링크는_사고를_되돌려도_목록에_나오지_않는다() throws Exception {
+        String deletedAgain = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "다시 지운 영상");
+        String lostByAccident = addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid",
+                OffsetDateTime.class,
+                lostByAccident);
+        deleteLink(artist, deletedAgain).andExpect(status().isNoContent());
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(lostByAccident));
+    }
+
+    @Test
     void 백업_시각이_35일_넘게_지났으면_아무것도_옮기지_않고_롤백된다() {
         List<String> rows = List.of(backupRow(UUID.randomUUID(), artist.getId(), "DDDDDDDDD01"));
         OffsetDateTime backupAt = OffsetDateTime.now().minusDays(36);

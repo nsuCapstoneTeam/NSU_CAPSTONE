@@ -69,7 +69,8 @@ class PerformanceVideoLinkRepository {
 
     /**
      * 0행을 지웠고 그 {@code id}의 행이 표에 없으면 같은 트랜잭션에서 직접 기록한다. 사고로 행이 사라진 동안에는 기록 트리거가 돌지 않아, 이 기록이 없으면 표
-     * 복원이 그 링크를 되살린다(ADR external_links/01 15번). 다른 아티스트의 남아 있는 행은 기록하지 않는다.
+     * 복원이 그 링크를 되살린다(ADR external_links/01 15번). 다른 아티스트의 남아 있는 행은 기록하지 않는다. 사고 {@code DELETE}가 남긴 기록이
+     * 이미 있으면 지운 시각을 이번 시각으로 바꿔, 복원이 사고 시각의 기록을 지울 때 이 삭제가 함께 지워지지 않게 한다.
      */
     void delete(UUID artistId, UUID id) {
         int deleted = jdbc.sql("DELETE FROM performance_video_links WHERE id = :id AND artist_id = :artistId")
@@ -81,7 +82,7 @@ class PerformanceVideoLinkRepository {
                             INSERT INTO performance_video_link_deletions (id, deleted_at)
                             SELECT :id, now()
                             WHERE NOT EXISTS (SELECT 1 FROM performance_video_links WHERE id = :id)
-                            ON CONFLICT (id) DO NOTHING""").param("id", id).update();
+                            ON CONFLICT (id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at""").param("id", id).update();
         }
     }
 
