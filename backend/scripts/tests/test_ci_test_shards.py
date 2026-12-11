@@ -513,6 +513,17 @@ class VerifyShardTest(VerifyFixture):
 
         self.assertTrue(any("com.a.One" in problem for problem in problems))
 
+    def test_b_and_d_problems_point_to_the_known_limits_in_the_adr(self):
+        (self.results / "TEST-com.a.One.xml").unlink()
+        (self.results / "TEST-com.a.Two$Right.xml").unlink()
+
+        problems = self.verify().problems
+
+        self.assertEqual(["(b)", "(d)"], sorted(problem[:3] for problem in problems))
+        for problem in problems:
+            self.assertTrue(problem.endswith("판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."),
+                            problem)
+
     def test_a_shard_that_ran_no_classes_is_a_problem(self):
         for path in self.results.glob("*.xml"):
             path.unlink()

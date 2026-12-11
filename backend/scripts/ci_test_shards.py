@@ -105,6 +105,7 @@ def assign_shards(class_names, weights, count):
 TEST_ANNOTATION = re.compile(r"^[ \t]*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.MULTILINE)
 TOP_LEVEL_ABSTRACT = re.compile(r"^(?:public\s+)?abstract\s+(?:sealed\s+)?class\b", re.MULTILINE)
 SLOW_RATIO = 1.3
+KNOWN_LIMITS = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."
 FAST_RATIO = 0.7
 IGNORED_CLASS_NAMES = ("module-info", "package-info")
 
@@ -339,13 +340,14 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
     with_tests = runnable & assigned
     not_run = sorted(with_tests - executed_outer)
     if not_run:
-        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s" % describe_names(not_run))
+        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), KNOWN_LIMITS))
     if not executed_outer:
         problems.append("(c) 실행한 클래스가 0개다")
     nested = sorted(name for name in runnable if "$" in name)
     nested_missing = [name for name in nested if name not in results.executed]
     if nested_missing:
-        problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s" % describe_names(nested_missing))
+        problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s. %s"
+                        % (describe_names(nested_missing), KNOWN_LIMITS))
     weights = read_weights(weights_path)
     sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
     nested_ran = [name for name in nested if name in results.executed]
