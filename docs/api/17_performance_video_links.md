@@ -82,6 +82,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭
 화면과 다른 점:
 
 - 화면은 WHATWG URL로 읽어 비정상 주소를 고쳐 읽는다. 예: `https:youtu.be/ID`(빗금 없음), 역슬래시, 주소 안의 탭·줄바꿈, 전각 문자 호스트. 서버는 RFC 3986으로 읽어 이런 주소를 `400 PERFORMANCE_VIDEO_LINK_URL_INVALID`로 거절한다. 공유 버튼이나 주소창에서 복사한 주소에는 나오지 않는 모양이다.
+- 화면은 경로의 점 조각(`.`, `..`과 그 퍼센트 인코딩 `%2e`·`%2e%2e`·`.%2e`·`%2e.`, 대소문자 무시)을 정리해 읽는다. 예: `https://vimeo.com/123456/../654321`을 화면은 `654321`로 읽는다. 서버는 4의 조각에 점 조각이 하나라도 있으면 `400 PERFORMANCE_VIDEO_LINK_URL_INVALID`로 거절한다. 화면과 다른 영상을 저장하지 않기 위해서다.
 - 화면의 `\w`는 ASCII 영문자·숫자·`_`이다. 서버와 DB는 `\w` 대신 같은 집합을 `[A-Za-z0-9_]`로 적는다(YouTube ID는 여기에 `-`를 더한 `[A-Za-z0-9_-]`. DB 정규식의 `\w`는 로캘에 따라 다른 글자를 포함할 수 있다).
 - 화면의 플랫폼 값(`youtube`·`vimeo`)과 해시 이름(`hash`)은 응답에서 `YOUTUBE`·`VIMEO`와 `vimeoHash`다(00 §2, §8).
 
@@ -378,7 +379,7 @@ Authorization: Bearer {accessToken}
 
 | 묶음 | 기준 |
 |---|---|
-| 주소 해석 | 화면 `video-link.test.js`의 사례를 서버 단위 테스트에 그대로 옮겨 같은 결과(플랫폼, 영상 ID, 해시)를 낸다. 다음 사례도 넣는다: `youtu.be`(쿼리 `si` 포함), `m.youtube.com/watch?v=`(`&t=` 포함), `youtube.com/shorts/`·`/embed/`·`/live/`, `youtube-nocookie.com/embed/`, `vimeo.com/{id}`, `vimeo.com/{id}/{hash}`, `vimeo.com/{id}?h=`, `player.vimeo.com/video/{id}?h=`, 틀린 해시는 해시 없이 받음, 앞뒤 공백·NBSP. 거절: 다른 호스트(`music.youtube.com` 포함), `ftp:`·`javascript:` scheme, 10자·12자 YouTube ID, 5자·13자 Vimeo ID, `%`가 든 ID, 2,049자 주소, `https:youtu.be/ID` |
+| 주소 해석 | 화면 `video-link.test.js`의 사례를 서버 단위 테스트에 그대로 옮겨 같은 결과(플랫폼, 영상 ID, 해시)를 낸다. 다음 사례도 넣는다: `youtu.be`(쿼리 `si` 포함), `m.youtube.com/watch?v=`(`&t=` 포함), `youtube.com/shorts/`·`/embed/`·`/live/`, `youtube-nocookie.com/embed/`, `vimeo.com/{id}`, `vimeo.com/{id}/{hash}`, `vimeo.com/{id}?h=`, `player.vimeo.com/video/{id}?h=`, 경로 없는 `youtube.com/?v=`, 틀린 해시는 해시 없이 받음, 앞뒤 공백·NBSP. 거절: 다른 호스트(`music.youtube.com` 포함), `ftp:`·`javascript:` scheme, 10자·12자 YouTube ID, 5자·13자 Vimeo ID, `%`가 든 ID, 2,049자 주소, `https:youtu.be/ID`, 경로 없는 `youtube.com`(`500`이 아니라 `400`), 점 조각(`vimeo.com/123456/../654321`, `%2E%2E` 포함) |
 | 정규 주소 | 응답 `url`은 §3 불변식의 세 모양뿐이고 보낸 쿼리(`si`, `t`)가 없다 |
 | 제목 | 60자는 통과, 61자는 `VALIDATION_ERROR`. 앞뒤 공백은 지워 저장된다. 공백만·폭 없는 공백만·빠짐·`null`은 `VALIDATION_ERROR`. 이모지 60개는 통과. NUL 문자는 `VALIDATION_ERROR` |
 | 형식 오류 | 깨진 JSON, `url`·`title` 자리의 숫자·불리언·객체는 Spring 표준 400(`ProblemDetail`)이고 행을 만들지 않는다 |
