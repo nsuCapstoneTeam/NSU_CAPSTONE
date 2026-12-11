@@ -164,7 +164,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 
 ### 6. Redis를 쓸 수 없을 때: PostgreSQL 전용 쓰기는 메모리 대체 (2026-11-28 사용자 결정)
 
-행사·프로필·댓글·게시글은 PostgreSQL에만 쓴다. §1.6의 막는 이유 두 가지("어차피 Redis가 필요하다", "외부 비용")가 맞지 않는다.
+행사·프로필·댓글·게시글·공연 영상 링크는 PostgreSQL에만 쓴다. §1.6의 막는 이유 두 가지("어차피 Redis가 필요하다", "외부 비용")가 맞지 않는다.
 
 | 관점 | 통과시킨다(`ADMIT`) | 서버 메모리 카운터 (채택) | 막는다(`503`) |
 |---|---|---|---|
@@ -332,6 +332,7 @@ public enum RequestBudget {
     PROFILE(OutagePolicy.MEMORY_FALLBACK),
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
     BOARD_POST(OutagePolicy.MEMORY_FALLBACK),
+    PERFORMANCE_VIDEO_LINK(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
     IDENTITY_VERIFICATION(OutagePolicy.REJECT);
     // COMMENT(MEMORY_FALLBACK)는 그 API가 들어올 때 더한다

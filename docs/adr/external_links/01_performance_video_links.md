@@ -3,7 +3,7 @@
 - 상태: **Proposed** (설계 리뷰와 PR 리뷰에서 확정)
 - 결정일: **2026-12-10** (NSU-234 설계 세션 design-nsu-234, 김동엽). Linear priority가 Medium이라 설계 후보 경쟁(architect)은 생략했다. 3번(재생 방식)은 약관과 사용자 결정([external_links/00](./00_external_account_links.md) 1번)에 닿아 지휘 세션을 거쳐 사용자가 정했다(2026-12-10). 나머지는 근거 문서와 아래 비교표로 이 세션이 정했다(2026-11-16 사용자 기준 "사용자 경험 우선, 차이가 없으면 권장안")
 - 관련: [17 공연 영상 링크 API](../../api/17_performance_video_links.md), [external_links/00](./00_external_account_links.md) 1·2·14번, [11 공연 가능 일정 API](../../api/11_artist_schedules.md), [09 아티스트 프로필 API](../../api/09_artist_profile.md) §4.2, [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [profile_image/00](../profile_image/00_profile_image_api.md) D9, [authentication/02](../authentication/02_account_withdrawal.md) D4, [runbook external_account_takedown](../../runbook/external_account_takedown.md)
-- 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile의 "외부 Portfolio", 관리 주체 `ACTIVE` ARTIST), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `SEC-120`(개인정보 최소화). SSOT v1.22 초안(팀 확인 전) ④(외부 플랫폼 정보는 화면 표시 전용, 분석·추천·AI 입력에 쓰지 않음)
+- 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile의 "외부 Portfolio", 관리 주체 `ACTIVE` ARTIST. 공연 영상 링크를 이 항목의 하나로 본다. SSOT에 적는 요청은 "남은 일"), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `SEC-120`(개인정보 최소화). SSOT v1.22 초안(팀 확인 전) ④(외부 플랫폼 정보는 화면 표시 전용, 분석·추천·AI 입력에 쓰지 않음)
 - 이슈: NSU-234(GitHub #403). 뒤 이슈: NSU-167(탈퇴), NSU-165(처리방침), NSU-173(다른 ARTIST·비로그인 공개), NSU-239(재생기 후속, 3번)
 
 ---
@@ -23,7 +23,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 서버에 �
 | 7 | 탈퇴 파기 | `users.status`가 `WITHDRAWN`이 되는 UPDATE의 같은 트랜잭션에서 DB 트리거가 그 사용자의 행을 지운다. 새 행은 삽입 가드 트리거가 `ACTIVE` ARTIST에게만 받는다. authentication/02 D4의 예외이며 #370 D9·profile_image/00 D9와 같은 기준이다 | 설계 세션(선례 기준) |
 | 8 | 요청 한도 | 새 묶음 `PERFORMANCE_VIDEO_LINK`(연달아 20건, 30초마다 1건, `MEMORY_FALLBACK`)을 추가·삭제가 함께 쓴다. 조회는 세지 않는다 | 설계 세션 |
 | 9 | 외부 호출 | 서버는 YouTube·Vimeo를 부르지 않는다. 제목은 아티스트가 쓰고, 영상이 실제로 있는지 확인하지 않는다. 그래서 YouTube API Data가 생기지 않고 external_links/00 14번의 30일 보관 제한이 걸리지 않는다 | 설계 세션 |
-| 10 | 표시 전용 | 공연 영상 링크는 화면에 보여 주기만 한다. 추천·신뢰 점수·AI 입력에 쓰지 않는다. 모듈 밖 운영 코드가 이 패키지나 표를 쓰면 실패하는 소스 스캔 테스트로 강제한다 | 설계 세션(SSOT v1.22 ④를 이 기능에 적용) |
+| 10 | 표시 전용 | 공연 영상 링크는 화면에 보여 주기만 한다. 추천·Trust Profile·AI 입력에 쓰지 않는다. 모듈 밖 운영 코드가 이 패키지나 표를 쓰면 실패하는 소스 스캔 테스트로 강제한다 | 설계 세션(SSOT v1.22 ④를 이 기능에 적용) |
 | 11 | 신고 처리 | 신고 API를 두지 않고 운영자가 runbook으로 행을 지운다(external_links/00 2번과 같다). 사유 코드와 감사 표는 두지 않고, 처리 기록은 runbook의 접수 기록에 남긴다 | 설계 세션 |
 | 12 | 쓰기 공통 | 추가는 `ACTIVE` ARTIST만, 삭제는 계정 상태와 관계없다. 다른 아티스트의 링크 ID 삭제는 `204`(아무것도 지우지 않음)다. 시연 서버 차단, 본문 64KiB 상한, `lock_timeout` 3초 → `503 PERFORMANCE_VIDEO_LINK_BUSY`는 09·11과 같다 | 설계 세션 |
 | 13 | 로그와 개인정보 | 제목과 주소(영상 ID 포함)는 로그에 남기지 않는다. 처리방침(NSU-165) 수집 항목에 "공연 영상 링크(플랫폼, 영상 ID, 제목), 보관: 회원이 지우거나 탈퇴할 때까지"를 더해 달라고 요청한다 | 설계 세션 |
@@ -61,7 +61,7 @@ NSU-37(외부 계정 연결)은 이 기능을 서버로 옮기는 일을 범위 
 
 ### 1. 이름과 자리
 
-- "작업물"은 외부 계정에서 고른 영상(06)의 이름이라 쓰지 않는다. 화면 제목이 "공연 영상"이고 저장하는 것이 영상 파일이 아니라 링크라서 "공연 영상 링크"로 정했다. 용어집 추가는 지휘 세션에 요청한다(남은 일).
+- "작업물"은 외부 계정에서 고른 영상(06)의 이름이라 쓰지 않는다. 화면 제목이 "공연 영상"이고 저장하는 것이 영상 파일이 아니라 링크라서 "공연 영상 링크"로 정했다. 용어집에 이 항목이 있다.
 - 폴더는 external_links를 잇는다. 1번(재생기 없음)과 2번(운영자 삭제)을 그대로 이어받는 후속 결정이기 때문이다.
 - 패키지는 `artist.schedule`·`artist.profile`처럼 `artist` 아래 하나다. 다른 모듈에 여는 타입은 없다(10번).
 
@@ -107,7 +107,7 @@ NSU-37(외부 계정 연결)은 이 기능을 서버로 옮기는 일을 범위 
 | 사용자 경험 | 새 탭으로 넘어간다 | 본인은 바로 보고, EVENT_PARTNER는 새 탭 | 모든 화면에서 바로 본다 | 다와 같다 |
 | 구현량 | 서버 변경 없음, 화면 iframe 제거 | 서버 변경 없음, 화면별 분기 | 서버 외부 연동·작업·테스트(이 PR 범위의 약 2배) | 서버 변경 없음 |
 
-NSU-239가 다를 고르면 응답에 어린이용 여부 필드를 더한다. 계약 17 §3은 응답에 필드가 더해질 수 있고 화면이 모르는 필드를 무시한다고 적는다. 기존 필드(`platform`, `videoId`, `vimeoHash`, `url`)는 그대로라 깨지지 않는다.
+NSU-239가 3번의 "다" 방식을 고르면 응답에 어린이용 여부 필드를 더한다. 계약 17 §3은 응답에 필드가 더해질 수 있고 화면이 모르는 필드를 무시한다고 적는다. 기존 필드(`platform`, `videoId`, `vimeoHash`, `url`)는 그대로라 깨지지 않는다.
 
 ### 4. 저장 모양
 
@@ -144,7 +144,7 @@ NSU-239가 다를 고르면 응답에 어린이용 여부 필드를 더한다. �
 
 - 경로 조각은 퍼센트 인코딩을 풀지 않는다(`URI.getRawPath()`). 화면의 `URL.pathname`도 풀지 않는다. 쿼리 `v`·`h`는 화면의 `searchParams.get`처럼 첫 값을 풀어서 본다.
 - ID 정규식은 전체 일치(`Matcher.matches()`)로 본다. Java의 `$`는 끝 줄바꿈 앞에서도 맞기 때문이다. DB `CHECK`가 한 번 더 막는다.
-- 화면의 `\w`는 ASCII다. 서버와 DB는 같은 집합을 `[A-Za-z0-9_-]`로 적는다. 정규식 엔진마다 `\w`의 범위가 달라질 수 있기 때문이다.
+- 화면의 `\w`는 ASCII 영문자·숫자·`_`다. 서버와 DB는 `\w` 대신 이 집합을 `[A-Za-z0-9_]`로 적는다(YouTube ID는 여기에 `-`를 더한 `[A-Za-z0-9_-]`). 정규식 엔진마다 `\w`의 범위가 달라질 수 있기 때문이다.
 - 주소는 앞뒤 공백을 지운 뒤 2,048자까지 해석한다. 화면에 길이 제한이 없어 서버가 정한다. 영상 주소에 필요한 길이보다 넉넉하고, 본문 64KiB 상한 안이다.
 
 ### 6. 개수 상한과 중복
@@ -284,14 +284,14 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
 | 파일(`com.nsu.capstone.artist.performancevideo`) | 하는 일 |
 |---|---|
 | `PerformanceVideoLinkController` | 세 경로. `POST`·`DELETE`에 `@UserRequestLimit(PERFORMANCE_VIDEO_LINK)`, `@PreAuthorize`(ARTIST) |
-| `PerformanceVideoLinkService` | 조회(`ArtistReadAccess`), 추가(계약 17 §5.1 순서), 삭제 |
-| `PerformanceVideoLinkRepository` | `JdbcClient`. advisory 잠금, 중복 확인, 저장, 삭제, 목록. SQLState 대응 |
+| `PerformanceVideoLinkService` | 조회(`ArtistReadAccess`), 추가(계약 17 §5.1 순서), 삭제, SQLState 대응 |
+| `PerformanceVideoLinkRepository` | `JdbcClient`. advisory 잠금, 중복 확인, 저장, 삭제, 목록 |
 | `VideoUrlParser` | 주소 → `ParsedVideo`(플랫폼, 영상 ID, 해시). 상태가 없는 함수 |
 | `VideoPlatform` | `YOUTUBE`·`VIMEO`와 정규 주소 만들기 |
 | 요청·응답 record | `url`·`title`은 `JsonStringOnlyDeserializer`(11과 같다) |
 
 - 새 `src/main/java` 파일은 Lombok 권장 규칙을 따르고 `lombok-style-files.txt`에 더한다.
-- 바꾸는 공용 파일: `ErrorCode`(코드 5개), `RequestBudget`·`user-request-limit.properties`, `SecurityConfig`(`/api/v1/me/performance-video-links`·`/**` → ARTIST), `OpenApiDocsIntegrationTest`, `UserRequestLimitCoverageIntegrationTest`. `ErrorCode`·`SecurityConfig`는 강석윤 님이 만든 파일이라 PR 특이사항에 적는다.
+- 바꾸는 공용 파일: `ErrorCode`(코드 5개), `RequestBudget`·`user-request-limit.properties`, `SecurityConfig`(`/api/v1/me/performance-video-links`·`/**` → ARTIST), `OpenApiDocsIntegrationTest`. `UserRequestLimitCoverageIntegrationTest`는 고치지 않아도 `@UserRequestLimit` 매핑을 모두 훑어 새 두 매핑을 덮는다. `ErrorCode`·`SecurityConfig`는 강석윤 님이 만든 파일이라 PR 특이사항에 적는다.
 
 ### 마이그레이션 스케치
 
@@ -453,7 +453,7 @@ SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMAN
 - EVENT_PARTNER 화면에 붙이는 일은 아티스트 프로필 화면이 이 API를 부르면 된다.
 - 탈퇴(NSU-167): 7번 트리거가 지운다. D3(탈퇴한 계정의 요청은 `401`)을 넣으면 계약 17 §9 "계정 상태"의 `WITHDRAWN` 기대값을 바꾼다.
 - 처리방침(NSU-165): 수집 항목을 더해야 실사용자에게 열 수 있다.
-- 남의 영상: 채널 제어권을 확인하지 않으므로 아티스트가 남의 공연 영상을 넣을 수 있다. 신고가 오면 runbook으로 지운다(11번). 확인 배지·신뢰 점수에 쓰지 않으므로(10번) 점수를 부풀릴 수는 없다.
+- 남의 영상: 채널 제어권을 확인하지 않으므로 아티스트가 남의 공연 영상을 넣을 수 있다. 신고가 오면 runbook으로 지운다(11번). 확인 배지·Trust Profile에 쓰지 않으므로(10번) 신뢰 정보를 부풀릴 수는 없다.
 - 강석윤 님이 만든 `ErrorCode`·`SecurityConfig`를 고친다. PR 특이사항에 적는다.
 
 ## Excluded
@@ -512,5 +512,5 @@ SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMAN
 |---|---|
 | authentication/02 D4 표에 공연 영상 링크 행 추가 | 강석윤 님(NSU-167). 요청 문안은 설계 세션이 지휘 세션에 넘긴다 |
 | 처리방침 수집 항목(공연 영상 링크: 플랫폼, 영상 ID, 제목. 보관: 회원이 지우거나 탈퇴할 때까지) | NSU-165. 지휘 세션이 Linear에 올린다 |
-| 용어집에 "공연 영상 링크" 추가(_Avoid_: 작업물, 영상 포트폴리오) | 지휘 세션이 Linear 용어집에 올린다 |
+| SSOT `AUTH-162` 5항 파기 대상과 `ART-027` "외부 Portfolio"에 공연 영상 링크를 적는다 | 지휘 세션이 Linear에 요청한다 |
 | 화면 연결(계약 17 §8) | 이성범 님. 지휘 세션이 Slack `#dev`로 요청한다 |

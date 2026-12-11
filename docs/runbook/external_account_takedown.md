@@ -173,8 +173,8 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 
 | 신고된 링크 | `platform` | 영상 ID 모양 |
 |---|---|---|
-| YouTube `https://www.youtube.com/watch?v=<영상 ID>`, `https://youtu.be/<영상 ID>`, `https://www.youtube.com/shorts/<영상 ID>` | `YOUTUBE` | 영문자·숫자·`-`·`_` 11자 |
-| Vimeo `https://vimeo.com/<영상 ID>`(뒤에 `/<해시>`가 붙을 수 있다) | `VIMEO` | 숫자 6~12자 |
+| YouTube `https://www.youtube.com/watch?v=<영상 ID>`, `https://youtu.be/<영상 ID>`, `https://www.youtube.com/shorts/<영상 ID>`, `https://www.youtube.com/embed/<영상 ID>`, `https://www.youtube.com/live/<영상 ID>`, `https://www.youtube-nocookie.com/embed/<영상 ID>`(`www.` 대신 `m.`이거나 없어도 같다) | `YOUTUBE` | 영문자·숫자·`-`·`_` 11자 |
+| Vimeo `https://vimeo.com/<영상 ID>`(뒤에 `/<해시>`가 붙을 수 있다), `https://player.vimeo.com/video/<영상 ID>?h=<해시>` | `VIMEO` | 숫자 6~12자 |
 
 "대상 찾기"의 확인을 그대로 한다. ID가 위 모양인지 눈으로 확인하고, 작은따옴표·역슬래시가 하나라도 보이면 붙이지 않고 신고자에게 링크를 다시 받는다. `\set` 줄 끝에는 주석을 달지 않는다. `platform` 값은 `YOUTUBE`나 `VIMEO` 중 하나만 적는다.
 
@@ -191,7 +191,7 @@ WHERE platform = :'platform'
 - 같은 영상을 여러 아티스트가 넣을 수 있어 여러 줄이 나올 수 있다. 함께 공연한 아티스트들이 같은 영상을 정당하게 넣을 수 있다.
 - 권리 침해 신고(영상 자체가 문제)면 모든 줄을 지운다.
 - 사칭 신고(남의 공연 영상을 자기 것처럼 넣음)면 신고자에게 사칭한 아티스트의 프로필 주소를 받고, 그 주소의 아티스트 ID와 같은 `artist_id` 줄만 지운다. 다른 줄은 지우지 않는다.
-- 사칭 신고인데 대상 아티스트를 특정하지 못하면 어느 줄도 지우지 않는다. 신고자에게 프로필 주소를 다시 요청하고, 접수 기록에 "대상 확인 대기"와 요청 시각을 적는다. 처리 기한 안에 특정하지 못했으면 그 사실도 접수 기록에 남긴다.
+- 사칭 신고인데 대상 아티스트를 특정하지 못하면 어느 줄도 지우지 않는다. 신고자에게 프로필 주소를 다시 요청하고, 접수 기록에 "대상 확인 대기"와 요청 시각을 적는다. 처리 기한 안에 특정하지 못했으면 그 사실도 접수 기록에 남긴다. Spotify 절처럼 모두 지우는 쪽을 먼저 고려하지 않는 이유는, 함께 공연한 아티스트들이 같은 영상을 정당하게 넣을 수 있어 모두 지우면 사칭하지 않은 아티스트의 링크까지 사라지기 때문이다.
 - 조회 결과가 없으면 이 표에서는 이미 지워진 것이다. YouTube 영상 권리 침해 신고는 위 "영상 링크" 조회도 0줄이어야 끝낸다. 두 조회 중 줄이 남은 쪽은 그 절의 절차로 지운다. 둘 다 0줄이면 신고자에게 회신하고 끝낸다.
 - 이 조회는 표 전체를 읽는다. 아티스트당 10개라 표가 작다(ADR external_links/01 마이그레이션 스케치의 shortcut).
 

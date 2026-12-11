@@ -3,10 +3,10 @@
 ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭제하고, 본인과 EVENT_PARTNER가 그 목록을 보는 API다. 서버는 영상 파일을 받지 않고 주소에서 뽑은 플랫폼과 영상 ID, 아티스트가 붙인 제목만 저장한다.
 
 - 구현 이슈: NSU-234(GitHub #403)
-- 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile의 "외부 Portfolio", 관리 주체 `ACTIVE` ARTIST), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `SEC-120`(개인정보 최소화)
+- 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile의 "외부 Portfolio", 관리 주체 `ACTIVE` ARTIST. 공연 영상 링크를 이 항목의 하나로 본다. SSOT에 적는 요청은 "남은 일"), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `SEC-120`(개인정보 최소화)
 - 결정 기록: [external_links/01 공연 영상 링크](../adr/external_links/01_performance_video_links.md). 바깥 링크 원칙은 [external_links/00](../adr/external_links/00_external_account_links.md) 1·2번을 잇는다
 - 관련 계약: [11 공연 가능 일정 API](./11_artist_schedules.md)(같은 모양의 본인 목록 추가·삭제, 잠금, 탈퇴 파기), [09 아티스트 프로필 API](./09_artist_profile.md) §4.2(열람 접근 규칙), [06 외부 계정 API](./06_external_accounts.md)(외부 계정이 고른 YouTube 영상. 이 API와 다른 데이터다), [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md) §2(문자열 규칙)
-- 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105). 이 문서는 "공연 영상 링크"라고 부른다(용어집 추가 요청은 ADR "남은 일"). 코드와 경로는 `performance-video-links`다. 외부 계정이 고른 영상은 "작업물"(06)이고 이 API와 섞어 부르지 않는다
+- 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105). 이 문서는 "공연 영상 링크"라고 부른다. 코드와 경로는 `performance-video-links`다. 외부 계정이 고른 영상은 "작업물"(06)이고 이 API와 섞어 부르지 않는다
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다. Scalar 태그 이름은 `공연 영상 링크`다(00 §10.1 목록에 더한다)
 
 > 상태: 2026-12-10 NSU-234 설계 세션(design-nsu-234)에서 정했다. 설계 리뷰 전이다.
@@ -82,7 +82,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭
 화면과 다른 점:
 
 - 화면은 WHATWG URL로 읽어 비정상 주소를 고쳐 읽는다. 예: `https:youtu.be/ID`(빗금 없음), 역슬래시, 주소 안의 탭·줄바꿈, 전각 문자 호스트. 서버는 RFC 3986으로 읽어 이런 주소를 `400 PERFORMANCE_VIDEO_LINK_URL_INVALID`로 거절한다. 공유 버튼이나 주소창에서 복사한 주소에는 나오지 않는 모양이다.
-- 화면의 `\w`는 ASCII 영문자·숫자·`_`이다. 서버와 DB는 같은 집합을 `[A-Za-z0-9_]`로 적는다(DB 정규식의 `\w`는 로캘에 따라 다른 글자를 포함할 수 있다).
+- 화면의 `\w`는 ASCII 영문자·숫자·`_`이다. 서버와 DB는 `\w` 대신 같은 집합을 `[A-Za-z0-9_]`로 적는다(YouTube ID는 여기에 `-`를 더한 `[A-Za-z0-9_-]`. DB 정규식의 `\w`는 로캘에 따라 다른 글자를 포함할 수 있다).
 - 화면의 플랫폼 값(`youtube`·`vimeo`)과 해시 이름(`hash`)은 응답에서 `YOUTUBE`·`VIMEO`와 `vimeoHash`다(00 §2, §8).
 
 ### 2.2 제목
@@ -273,7 +273,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭
 - 제목과 주소는 아티스트가 넣은 값이다. 로그에 남기지 않는다. 장치는 새로 만들지 않고 09 §6과 같은 장치(로그 ADR `logging/00` Decision 7·8)를 쓴다. 이 모듈의 로그 문장은 잠금 대기 초과·교착 WARN 하나다. 아티스트 ID와 SQLState만 남긴다. 검증은 실제 출력 바이트로 한다(§9 "운영 관측").
 - 응답은 이메일·휴대폰을 담지 않는다.
 - 서버는 YouTube·Vimeo를 부르지 않는다. 그래서 YouTube API Data가 생기지 않고, 외부 계정 ADR 14번의 30일 보관 제한이 걸리지 않는다(ADR 01 9번).
-- 공연 영상 링크는 표시 전용이다. 추천·신뢰 점수·AI 입력에 쓰지 않는다. 모듈 밖 운영 코드가 이 표와 패키지 이름을 쓰면 실패하는 테스트로 강제한다(ADR 01 10번, §9 "표시 전용").
+- 공연 영상 링크는 표시 전용이다. 추천·Trust Profile·AI 입력에 쓰지 않는다. 모듈 밖 운영 코드가 이 표와 패키지 이름을 쓰면 실패하는 테스트로 강제한다(ADR 01 10번, §9 "표시 전용").
 - 처리방침(NSU-165)의 수집 항목에 공연 영상 링크(플랫폼, 영상 ID, 제목)를 더한다. 보관 기간은 "회원이 지우거나 탈퇴할 때까지"다. 실사용자에게 열기 전에 끝낸다(ADR 01 "남은 일").
 
 ## 7. 예시
@@ -391,11 +391,11 @@ Authorization: Bearer {accessToken}
 | 탈퇴와 트리거 | 상태를 `WITHDRAWN`으로 바꾸면 같은 트랜잭션에서 그 아티스트의 행만 지워진다. `REPEATABLE READ`의 탈퇴는 예외로 롤백된다. 추가 트랜잭션이 `users`를 잡은 동안 탈퇴 UPDATE는 기다리고, 추가 커밋 뒤 트리거가 새 행을 지운다. 탈퇴가 먼저 커밋되면 추가는 `403`이다. 운영자 직접 INSERT도 탈퇴·정지 계정과 EVENT_PARTNER에게는 `23514`로 거절된다. `REPEATABLE READ`의 INSERT는 거절된다. `artist_id`를 바꾸는 UPDATE는 거절된다. 같은 이름의 임시 표(`users`·`performance_video_links`)를 만든 연결에서도 실제 표에 적용된다(V11·V29와 같은 검사) |
 | DB 제약 | 운영자 INSERT로 넣은 형식 밖 ID, `YOUTUBE` 행의 해시, 공백만인 제목, 61자 제목, 11번째 행은 거절된다 |
 | 요청 한도 | 추가·삭제가 `PERFORMANCE_VIDEO_LINK`를 함께 쓴다. 연달아 20건 다음은 `429`와 `Retry-After`. 조회는 세지 않는다. `UserRequestLimitCoverageIntegrationTest`가 두 매핑을 덮는다 |
-| 시연 서버 | 허용 목록 밖 계정의 추가·삭제는 `403 DEMO_WRITE_NOT_ALLOWED`, 조회는 통과 |
+| 시연 서버 | 허용 목록 밖 계정의 추가·삭제는 `403 DEMO_WRITE_NOT_ALLOWED`, 조회는 통과. 전역 `DemoWriteBlockIntegrationTest`가 모든 쓰기 매핑을 훑어 두 경로도 덮는다 |
 | 표시 전용 | 모듈 밖 `src/main` 파일(Java, SQL, 설정)에 패키지 이름이나 테이블 이름 `performance_video_links`가 나오면 실패하는 소스 스캔 테스트(`ExternalAccountDisplayOnlyScanTest`와 같은 방식). `V30` 마이그레이션만 예외. 스캔이 모듈 안에서는 찾는지도 확인한다 |
 | 외부 호출 없음 | 이 패키지의 컴파일된 클래스를 ClassFile API로 읽어 허용 목록 밖 네트워크 타입·메서드(`URI.toURL()` 포함)를 참조하면 실패한다. 예시 클래스로 검사를 검증한다: `URI` 해석만 하는 클래스는 통과, `URI.toURL().openStream()`을 부르는 클래스는 실패(ADR 01 9번) |
-| 롤백과 복원 | 앱 없이 `users` UPDATE만으로 탈퇴 트리거가 링크를 지운다(롤백 동안의 탈퇴). 복원 절차(ADR 01 설계 상세)를 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`·EVENT_PARTNER 사용자의 백업 행으로 돌리면 앞의 둘만 옮겨지고, 아티스트당 11개가 되는 백업은 전체가 롤백되며, 끝난 뒤 삽입 가드가 켜져 있다 신고 처리로 지운 링크의 `id`를 제외 목록으로 주면, 같은 아티스트의 다른 링크는 복원되고 그 링크는 복원 뒤에도 목록 API에 나오지 않는다 |
-| runbook | `docs/runbook/external_account_takedown.md`의 "공연 영상 링크 찾기"·"공연 영상 링크 삭제 SQL" 절 SQL을 실제 PostgreSQL에서 돌린다. 영상 ID로 찾은 행을 지우면 그 행만 사라지고 다른 아티스트의 같은 영상은 남는다. `\set` 줄에 줄 끝 주석이 없다(`ExternalAccountTakedownRunbookTest`와 같은 방식) 문서 검사: YouTube 권리 침해 신고는 "영상 링크"와 "공연 영상 링크 찾기" 두 조회를 모두 하고 둘 다 0줄일 때 종결한다고 적는다. 사칭 신고는 대상 아티스트의 줄만 지우고 대상을 모르면 지우지 않는다고 적는다 |
+| 롤백과 복원 | 앱 없이 `users` UPDATE만으로 탈퇴 트리거가 링크를 지운다(롤백 동안의 탈퇴). 복원 절차(ADR 01 설계 상세)를 `ACTIVE`·`SUSPENDED`·`WITHDRAWN`·EVENT_PARTNER 사용자의 백업 행으로 돌리면 앞의 둘만 옮겨지고, 아티스트당 11개가 되는 백업은 전체가 롤백되며, 끝난 뒤 삽입 가드가 켜져 있다. 신고 처리로 지운 링크의 `id`를 제외 목록으로 주면, 같은 아티스트의 다른 링크는 복원되고 그 링크는 복원 뒤에도 목록 API에 나오지 않는다 |
+| runbook | `docs/runbook/external_account_takedown.md`의 "공연 영상 링크 찾기"·"공연 영상 링크 삭제 SQL" 절 SQL을 실제 PostgreSQL에서 돌린다. 영상 ID로 찾은 행을 지우면 그 행만 사라지고 다른 아티스트의 같은 영상은 남는다. `\set` 줄에 줄 끝 주석이 없다(`ExternalAccountTakedownRunbookTest`와 같은 방식). 문서 검사: YouTube 권리 침해 신고는 "영상 링크"와 "공연 영상 링크 찾기" 두 조회를 모두 하고 둘 다 0줄일 때 종결한다고 적는다. 사칭 신고는 대상 아티스트의 줄만 지우고 대상을 모르면 지우지 않는다고 적는다 |
 | 운영 관측 | 추가·조회·실패 경로에서 로그 출력 바이트에 제목과 주소(`videoId` 포함)가 없다. 잠금 초과 WARN에는 아티스트 ID와 SQLState만 있다 |
 | API 문서 | 세 동작이 태그 `공연 영상 링크`로 묶인다. 추가·삭제 응답에 `400`·`401`·`403`·`409`(추가)·`429`·`503`이 문서화되고 `429`에 `Retry-After` 헤더가 있다. 요청 본문의 두 필드가 필수다. `vimeoHash`는 `string`과 `null`을 허용 타입으로 적는다 |
 
@@ -405,8 +405,8 @@ Authorization: Bearer {accessToken}
 |---|---|---|
 | [09](./09_artist_profile.md) §1 | "외부 링크는 이 API에 없다" 문장에 이 계약 링크를 더한다 | 함 |
 | [00](./00_conventions.md) §10.1 | 태그 목록에 `공연 영상 링크`를 더한다 | 함 |
-| [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) | 한도 표에 `PERFORMANCE_VIDEO_LINK` 행, 5번 근거, 구현 표 행 | 함 |
+| [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) | 한도 표에 `PERFORMANCE_VIDEO_LINK` 행, 5번 근거, 6번 PostgreSQL 전용 목록, enum 스케치, 구현 표 행 | 함 |
 | [ADR external_links/00](../adr/external_links/00_external_account_links.md) | Excluded "기존 공연 영상 서버 저장"과 1번에 ADR 01 링크 | 함 |
 | [runbook external_account_takedown](../runbook/external_account_takedown.md) | 공연 영상 링크 절(찾기, 지우기, 알림 문구) | 함 |
 | authentication/02 D4 표 | 공연 영상 링크 행 | 안 함. 담당자(NSU-167)에게 요청 |
-| 처리방침(NSU-165), 용어집 | 수집 항목, "공연 영상 링크" 용어 | 안 함. 지휘 세션이 Linear에 올린다 |
+| 처리방침(NSU-165), SSOT `AUTH-162`·`ART-027` | 수집 항목, 파기 대상과 외부 Portfolio에 공연 영상 링크 | 안 함. 지휘 세션이 Linear에 올린다 |
