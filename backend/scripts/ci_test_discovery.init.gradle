@@ -4,7 +4,7 @@
 // ciDiscoverTests는 test 작업의 클래스 폴더·classpath·JDK·환경 변수·시스템 속성을 복사하고, 묶음 필터 없이 dry-run으로 발견한다.
 // 발견 결과 XML과 발견 기록은 build/ci-shard/discovered(기록은 그 안의 record.tsv)에, test 작업의 실행 기록은 build/ci-shard/run-record.tsv에 쓴다.
 // 기록 한 줄은 이벤트 종류, 모양, 결과, 클래스 이름, 조상 클래스 이름들(가까운 것부터)을 탭으로 나눈다. 판단은 ci_test_shards.py가 한다.
-// 조상을 걷는 줄을 바꾸면 ADR ci_lint/03 5절 6번의 실험 프로젝트 확인을 다시 한다.
+// 조상을 걷는 줄을 바꾸면 ADR ci_lint/03 5절 6번의 실험 프로젝트(scripts/tests/gradle-shapes) 확인을 다시 한다.
 allprojects {
     pluginManager.withPlugin('java') {
         def attachRecorder = { Test t, def outFile ->
