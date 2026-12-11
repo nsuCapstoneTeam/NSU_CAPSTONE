@@ -471,6 +471,16 @@ class ReadRecordTest(unittest.TestCase):
 
                 self.assertIn(bad.replace(" ", "\t"), str(caught.exception))
 
+    def test_a_row_with_an_empty_name_or_ancestor_field_is_a_record_error(self):
+        for bad in (["test", "leaf", "SUCCESS", "", "p.A"], ["test", "leaf", "SUCCESS", "p.A", ""]):
+            with self.subTest(bad=bad):
+                write_record(self.path, "suite composite SUCCESS p.A", bad)
+
+                with self.assertRaises(shards.RecordError) as caught:
+                    shards.read_record(self.path)
+
+                self.assertIn("\t".join(bad), str(caught.exception))
+
     def test_a_missing_record_file_is_a_record_error_naming_the_path(self):
         with self.assertRaises(shards.RecordError) as caught:
             shards.read_record(self.path)
@@ -825,6 +835,17 @@ class VerifyShardTest(VerifyFixture):
         self.run_lines += record_lines("com.a.One", result="SUCCESS")
         write_record(self.run_record, *self.run_lines)
         self.assertEqual([], self.verify().problems)
+
+    def test_a_passed_row_with_an_empty_name_does_not_count_as_a_run(self):
+        self.rerecord("SKIPPED")
+        self.run_lines.append(["suite", "composite", "SUCCESS", "com.a.One"])
+        self.run_lines.append(["test", "leaf", "SUCCESS", "", "com.a.One"])
+        write_record(self.run_record, *self.run_lines)
+
+        problems = self.verify().problems
+
+        self.assertTrue(problems)
+        self.assertTrue(any("test\tleaf\tSUCCESS\t\tcom.a.One" in problem for problem in problems), problems)
 
     def f_problems(self):
         return [problem for problem in self.verify().problems if problem.startswith("(f)")]

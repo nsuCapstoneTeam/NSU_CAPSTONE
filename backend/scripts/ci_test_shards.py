@@ -274,7 +274,7 @@ def read_record(path):
             continue
         fields = line.split("\t")
         if (len(fields) < 4 or fields[0] not in RECORD_KINDS or fields[1] not in RECORD_SHAPES
-                or fields[2] not in RECORD_RESULTS):
+                or fields[2] not in RECORD_RESULTS or not all(fields[3:])):
             bad.append(line)
             continue
         rows.append(RecordRow(fields[0], fields[1], fields[2], tuple(fields[3:])))
