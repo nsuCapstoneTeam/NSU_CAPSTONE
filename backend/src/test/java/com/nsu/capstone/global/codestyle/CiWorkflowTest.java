@@ -19,6 +19,8 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -857,6 +859,7 @@ class CiWorkflowTest {
     /**
      * 모든 job과 step이 허용한 키만 쓰고 ubuntu-latest에서 돈다. 모르는 키는 거절한다.
      * changes, backend-test-shard, backend-test만 이름으로 정해진 키(needs, if, strategy, outputs)를 정확한 값으로 쓸 수 있다.
+     * backend-test-shard와 backend-test의 needs와 if는 빠져도 안 된다(strategy는 shardMatrixIsContiguous가 요구한다).
      */
     static boolean ciWorkflowUsesOnlyAllowedShape(String workflowYaml) {
         Map<?, ?> workflow = workflow(workflowYaml);
@@ -888,21 +891,18 @@ class CiWorkflowTest {
     }
 
     private static boolean shardJobKeysAreExact(Map<?, ?> job) {
-        return (!job.containsKey("needs") || CHANGES_JOB.equals(job.get("needs")))
-                && (!job.containsKey("if")
-                        || job.get("if") instanceof String condition
-                                && condition.strip().equals(SHARD_CONDITION))
+        return CHANGES_JOB.equals(job.get("needs"))
+                && job.get("if") instanceof String condition
+                && condition.strip().equals(SHARD_CONDITION)
                 && (!job.containsKey("strategy") || shardStrategyHasOnlyAllowedKeys(job.get("strategy")));
     }
 
     private static boolean gateJobKeysAreExact(Map<?, ?> job) {
-        return (!job.containsKey("needs")
-                        || job.get("needs") instanceof List<?> needs
-                                && needs.size() == 2
-                                && Set.copyOf(needs).equals(Set.of(CHANGES_JOB, SHARD_JOB)))
-                && (!job.containsKey("if")
-                        || job.get("if") instanceof String condition
-                                && condition.strip().equals("always()"));
+        return job.get("needs") instanceof List<?> needs
+                && needs.size() == 2
+                && Set.copyOf(needs).equals(Set.of(CHANGES_JOB, SHARD_JOB))
+                && job.get("if") instanceof String condition
+                && condition.strip().equals("always()");
     }
 
     private static boolean setsOnlyWorkingDirectory(Object defaults) {
@@ -1022,6 +1022,8 @@ class CiWorkflowTest {
         String template = """
                 jobs:
                   backend-test:
+                    needs: [changes, backend-test-shard]
+                    if: always()
                     runs-on: ubuntu-latest
                     steps:
                       %s
@@ -1135,6 +1137,25 @@ class CiWorkflowTest {
         }
         assertThat(ciWorkflowUsesOnlyAllowedShape(namedJobWorkflow("other-job", needs)))
                 .as("다른 이름의 job은 needs를 쓸 수 없다")
+                .isFalse();
+    }
+
+    /** ADR ci_lint/02 7절 2번: 집계 job의 if가 빠지면 묶음이 실패할 때 건너뜀이 되고, 필수 검사는 건너뜀을 통과로 읽는다. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "  backend-test-shard:\n    needs: changes\n",
+                "    if: needs.changes.outputs.backend == 'true'\n",
+                "  backend-test:\n    needs: [changes, backend-test-shard]\n",
+                "  backend-test:\n    needs: [changes, backend-test-shard]\n    if: always()\n"
+            })
+    void 묶음_job과_집계_job의_needs나_if가_빠지면_통과하지_못한다(String removed) throws IOException {
+        String workflow = ciWorkflow();
+        String kept = removed.substring(0, removed.lastIndexOf("\n    ") + 1);
+        assertThat(workflow).as("ci.yml에 지울 줄이 있다").contains(removed);
+
+        assertThat(ciWorkflowUsesOnlyAllowedShape(workflow.replace(removed, kept)))
+                .as("지운 줄: %s", removed.substring(kept.length()).strip())
                 .isFalse();
     }
 
