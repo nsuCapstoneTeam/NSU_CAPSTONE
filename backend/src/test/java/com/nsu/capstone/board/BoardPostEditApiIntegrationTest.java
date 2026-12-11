@@ -259,6 +259,68 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 고친_뒤_처음_키와_처음_내용으로_다시_보낸_작성은_201과_고친_글이고_고친_내용으로_보내면_422다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        UUID key = UUID.randomUUID();
+        String id = json(postBoard(writer, key, "RECRUITMENT", "A 제목", "A 본문").andExpect(status().isCreated()))
+                .get("id")
+                .asString();
+        String hash = jdbcTemplate.queryForObject(
+                "SELECT request_hash FROM board_posts WHERE id = ?::uuid", String.class, id);
+        clock.set(NOW.plusSeconds(60));
+        putBoard(writer, id, "FREE", "B 제목", "B 본문").andExpect(status().isOk());
+
+        postBoard(writer, key, "RECRUITMENT", "A 제목", "A 본문")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.category").value("FREE"))
+                .andExpect(jsonPath("$.title").value("B 제목"))
+                .andExpect(jsonPath("$.editedAt").value("2026-10-18T10:01:00+09:00"));
+        postBoard(writer, key, "FREE", "B 제목", "B 본문")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"))
+                .andExpect(jsonPath("$.postId").value(id));
+
+        assertThat(postCount()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT request_hash FROM board_posts WHERE id = ?::uuid", String.class, id))
+                .isEqualTo(hash);
+    }
+
+    @Test
+    void 목록을_넘기는_사이_글을_고쳐도_다음_쪽이_겹치거나_빠지지_않고_고친_글은_같은_자리에_나온다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        java.util.Map<Integer, String> ids = new java.util.HashMap<>();
+        for (int i = 1; i <= 5; i++) {
+            clock.set(NOW.plusSeconds(60L * i));
+            ids.put(i, createdId(writer, "FREE", "글 " + i, "본문"));
+        }
+        clock.set(NOW.plusSeconds(600));
+
+        JsonNode first = json(listBoard(writer, "size=2").andExpect(status().isOk()));
+        putBoard(writer, ids.get(5), "FREE", "고친 글 5", "본문").andExpect(status().isOk());
+        putBoard(writer, ids.get(2), "FREE", "고친 글 2", "본문").andExpect(status().isOk());
+        JsonNode second = json(
+                listBoard(writer, "size=2&cursor=" + first.get("nextCursor").asString()).andExpect(status().isOk()));
+        putBoard(writer, ids.get(1), "FREE", "고친 글 1", "본문").andExpect(status().isOk());
+        JsonNode third = json(
+                listBoard(writer, "size=2&cursor=" + second.get("nextCursor").asString()).andExpect(status().isOk()));
+
+        assertThat(titles(first)).containsExactly("글 5", "글 4");
+        assertThat(titles(second)).containsExactly("글 3", "고친 글 2");
+        assertThat(second.get("items").get(1).get("editedAt").asString()).isEqualTo("2026-10-18T10:10:00+09:00");
+        assertThat(titles(third)).containsExactly("고친 글 1");
+        assertThat(third.get("nextCursor").isNull()).isTrue();
+        assertThat(titles(json(listBoard(writer, "")))).containsExactly("고친 글 5", "글 4", "글 3", "고친 글 2", "고친 글 1");
+    }
+
+    private static List<String> titles(JsonNode page) {
+        List<String> titles = new java.util.ArrayList<>();
+        page.get("items").forEach(item -> titles.add(item.get("title").asString()));
+        return titles;
+    }
+
+    @Test
     void 분류만_다른_요청은_바꾼다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         String id = createdId(writer, "FREE", "제목", "본문");
