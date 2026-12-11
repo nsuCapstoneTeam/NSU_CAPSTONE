@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
@@ -27,6 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -309,9 +311,9 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
         ai.answer(429, Map.of("Retry-After", "600"), "{\"retryable\":true}");
         attempts = spy(attemptsWith(Duration.ofMinutes(10), Duration.ofSeconds(1)));
         ClaimedRevision claimed = claim();
-        Deadline outage = Deadline.in(Duration.ofSeconds(3));
+        AtomicInteger backOffCalls = new AtomicInteger();
         doAnswer(backOff -> {
-                    List<Connection> held = outage.remainingMillis() > 0 ? takeAll() : List.of();
+                    List<Connection> held = backOffCalls.incrementAndGet() <= 2 ? takeAll() : List.of();
                     try {
                         return backOff.callRealMethod();
                     } finally {
@@ -325,7 +327,7 @@ class AudioRegistrationConnectionWaitIntegrationTest extends EventIntegrationTes
 
         assertThat(attempt()).containsEntry("attempts", 1).containsEntry("lease_token", null);
         assertThat(secondsUntilNextAttempt()).isBetween(590.0, 600.0);
-        verify(attempts, atLeast(3)).backOff(any(), any());
+        verify(attempts, times(3)).backOff(any(), any());
         verify(attempts, never()).release(any());
     }
 
