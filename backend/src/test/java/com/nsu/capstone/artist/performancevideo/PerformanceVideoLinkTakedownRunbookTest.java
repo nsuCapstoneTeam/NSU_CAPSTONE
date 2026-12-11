@@ -117,10 +117,15 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .replace(":'video_id'", "'" + videoId + "'");
     }
 
-    private void runDeleteSql(UUID linkId, UUID artistId) throws IOException {
-        String sql = block(DELETE_BLOCK, "공연 영상 링크 삭제 SQL")
+    /** runbook "공연 영상 링크 삭제 SQL" 절의 SQL에 두 값을 넣은 것. */
+    static String deleteSql(UUID linkId, UUID artistId) throws IOException {
+        return block(DELETE_BLOCK, "공연 영상 링크 삭제 SQL")
                 .replace(":'link_id'", "'" + linkId + "'")
                 .replace(":'artist_id'", "'" + artistId + "'");
+    }
+
+    private void runDeleteSql(UUID linkId, UUID artistId) throws IOException {
+        String sql = deleteSql(linkId, artistId);
         jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
             try (Statement statement = connection.createStatement()) {
                 statement.execute(sql);

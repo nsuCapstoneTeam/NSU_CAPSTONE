@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * 17 §9 "롤백과 복원". 롤백은 앱만 되돌리고 표와 트리거는 남기므로, 앱 없이 {@code users} UPDATE만으로 탈퇴 트리거가 링크를 지워야 한다. 표만
- * 백업에서 되돌리는 절차(ADR external_links/01 설계 상세, artist_schedule/00의 절차에 신고 제외 단계를 더한 것)를 한 연결의 한 트랜잭션으로
+ * 백업에서 되돌리는 절차(ADR external_links/01 설계 상세, artist_schedule/00의 절차에 지운 링크 제외 단계를 더한 것)를 한 연결의 한 트랜잭션으로
  * 실행한다.
  */
 class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
@@ -44,14 +44,12 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         User withdrawn = newUser(UserRole.ARTIST, "restore-withdrawn@example.com");
         changeStatus(withdrawn, "WITHDRAWN");
 
-        restore(
-                List.of(
-                        backupRow(UUID.randomUUID(), artist.getId(), "AAAAAAAAA01"),
-                        backupRow(UUID.randomUUID(), suspended.getId(), "AAAAAAAAA02"),
-                        backupRow(UUID.randomUUID(), withdrawn.getId(), "AAAAAAAAA03"),
-                        backupRow(UUID.randomUUID(), partner.getId(), "AAAAAAAAA04"),
-                        backupRow(UUID.randomUUID(), UUID.randomUUID(), "AAAAAAAAA05")),
-                List.of());
+        restore(List.of(
+                backupRow(UUID.randomUUID(), artist.getId(), "AAAAAAAAA01"),
+                backupRow(UUID.randomUUID(), suspended.getId(), "AAAAAAAAA02"),
+                backupRow(UUID.randomUUID(), withdrawn.getId(), "AAAAAAAAA03"),
+                backupRow(UUID.randomUUID(), partner.getId(), "AAAAAAAAA04"),
+                backupRow(UUID.randomUUID(), UUID.randomUUID(), "AAAAAAAAA05")));
 
         assertThat(linkRows(artist)).isOne();
         assertThat(linkRows(suspended)).isOne();
@@ -66,38 +64,50 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
             rows.add(backupRow(UUID.randomUUID(), artist.getId(), "BBBBBBBBB%02d".formatted(n)));
         }
 
-        assertThatThrownBy(() -> restore(rows, List.of()))
-                .isInstanceOf(SQLException.class)
-                .hasMessageContaining("10개");
+        assertThatThrownBy(() -> restore(rows)).isInstanceOf(SQLException.class).hasMessageContaining("10개");
 
         assertThat(totalRows()).isZero();
         assertThat(guardTriggerState()).as("롤백된 뒤의 삽입 가드 트리거 상태").isEqualTo("O");
     }
 
     @Test
-    void 신고로_지운_링크의_id를_제외_목록으로_주면_그_링크만_복원되지_않고_목록_API에도_나오지_않는다() throws Exception {
-        UUID takenDown = UUID.randomUUID();
-        UUID restored = UUID.randomUUID();
+    void 백업_뒤에_runbook_삭제_SQL로_지운_링크는_표를_복원해도_목록에_나오지_않는다() throws Exception {
+        UUID takenDown = insertRow(artist, "YOUTUBE", "CCCCCCCCC01", null, "신고된 영상");
+        UUID restored = insertRow(artist, "YOUTUBE", "CCCCCCCCC02", null, "남긴 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.deleteSql(takenDown, artist.getId()));
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
 
-        restore(
-                List.of(
-                        backupRow(takenDown, artist.getId(), "CCCCCCCCC01"),
-                        backupRow(restored, artist.getId(), "CCCCCCCCC02")),
-                List.of(takenDown));
+        restore(backup);
 
-        getLinks(artist, artist.getId().toString())
+        getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(restored.toString()));
+    }
+
+    @Test
+    void 백업_뒤에_아티스트가_API로_지운_링크는_표를_복원해도_목록에_나오지_않는다() throws Exception {
+        String deleted = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "지운 영상");
+        String kept = addedId(artist, "https://youtu.be/AAAAAAAAA01", "남긴 영상");
+        List<String> backup = backupOfTable();
+        deleteLink(artist, deleted).andExpect(status().isNoContent());
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+
+        restore(backup);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(kept));
     }
 
     /**
      * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 실패하면 전체를 롤백하고 예외를 다시 던진다.
      *
      * @param backupRows 백업의 행(VALUES 한 줄씩)
-     * @param takenDownIds 신고 접수 기록에서 뽑은, 백업 뒤에 지운 링크 id
      */
-    private void restore(List<String> backupRows, List<UUID> takenDownIds) throws SQLException {
+    private void restore(List<String> backupRows) throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
@@ -115,14 +125,9 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute(
                         "SELECT 1 FROM users WHERE id IN (SELECT artist_id FROM performance_video_links_restore)"
                                 + " FOR SHARE");
-                statement.execute("CREATE TEMP TABLE performance_video_links_taken_down (id UUID PRIMARY KEY)"
-                        + " ON COMMIT DROP");
-                for (UUID id : takenDownIds) {
-                    statement.execute("INSERT INTO performance_video_links_taken_down VALUES ('" + id + "')");
-                }
-                statement.execute("DELETE FROM performance_video_links_restore r"
-                        + " USING performance_video_links_taken_down t WHERE r.id = t.id");
                 statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
+                statement.execute("DELETE FROM performance_video_links_restore r"
+                        + " USING performance_video_link_deletions d WHERE r.id = d.id");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
                 statement.execute("INSERT INTO performance_video_links SELECT * FROM performance_video_links_restore");
                 statement.execute("""
@@ -145,6 +150,14 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 throw e;
             }
         }
+    }
+
+    /** 지금 표의 행을 백업 파일의 행처럼 VALUES 한 줄씩 뜬다. */
+    private List<String> backupOfTable() {
+        return jdbcTemplate.queryForList(
+                "SELECT format('(%L, %L, %L, %L, %L, %L, %L)', id, artist_id, platform, video_id, vimeo_hash, title,"
+                        + " created_at) FROM performance_video_links",
+                String.class);
     }
 
     private static String backupRow(UUID id, UUID artistId, String videoId) {
