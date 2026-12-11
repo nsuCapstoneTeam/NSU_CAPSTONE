@@ -17,7 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * ADR ci_lint/02 7절 3번: backend 코드와 빌드가 frontend/ 폴더를 읽지 않는다.
  * frontend만 바뀐 PR은 backend 테스트를 건너뛰므로, backend가 frontend 파일을 읽으면 그 PR에서 깨짐을 놓친다.
- * 경로 문자열만 본다. 경로를 조립해 읽는 코드는 못 잡으며, 놓친 것은 main push 실행이 잡는다.
+ * 경로 문자열만 본다. Java 파일은 주석을 빼고 보고, build.gradle은 주석도 본다.
+ * 경로를 조립해 읽는 코드는 못 잡으며, 놓친 것은 main push 실행이 잡는다.
  */
 @DisplayName("backend의 frontend 폴더 독립")
 class FrontendIndependenceTest {
@@ -31,6 +32,51 @@ class FrontendIndependenceTest {
     private static final Pattern FRONTEND_LITERAL = Pattern.compile("\"frontend\"");
 
     static List<String> violations(String source) {
+        return pathViolations(withoutComments(source));
+    }
+
+    /** 주석을 공백으로 바꾼 Java 소스. 문자열·텍스트 블록·문자 리터럴 안의 주석 기호는 주석이 아니다. */
+    private static String withoutComments(String source) {
+        StringBuilder code = new StringBuilder(source.length());
+        int i = 0;
+        while (i < source.length()) {
+            int end;
+            if (source.startsWith("//", i)) {
+                end = source.indexOf('\n', i);
+                end = end < 0 ? source.length() : end;
+                code.append(' ');
+            } else if (source.startsWith("/*", i)) {
+                end = source.indexOf("*/", i + 2);
+                end = end < 0 ? source.length() : end + 2;
+                code.append(' ');
+            } else if (source.startsWith("\"\"\"", i)) {
+                end = literalEnd(source, i + 3, "\"\"\"");
+                code.append(source, i, end);
+            } else if (source.charAt(i) == '"' || source.charAt(i) == '\'') {
+                end = literalEnd(source, i + 1, String.valueOf(source.charAt(i)));
+                code.append(source, i, end);
+            } else {
+                end = i + 1;
+                code.append(source.charAt(i));
+            }
+            i = end;
+        }
+        return code.toString();
+    }
+
+    /** 닫는 기호 바로 뒤의 위치. 역슬래시 뒤 글자는 건너뛴다. 닫히지 않으면 소스 끝. */
+    private static int literalEnd(String source, int start, String close) {
+        for (int i = start; i < source.length(); i++) {
+            if (source.charAt(i) == '\\') {
+                i++;
+            } else if (source.startsWith(close, i)) {
+                return i + close.length();
+            }
+        }
+        return source.length();
+    }
+
+    private static List<String> pathViolations(String source) {
         List<String> found = new ArrayList<>(
                 FRONTEND_PATH.matcher(source).results().map(MatchResult::group).toList());
         PATH_CALL.matcher(source).results().forEach(call -> {
@@ -60,7 +106,9 @@ class FrontendIndependenceTest {
         for (Path file : files) {
             if (Files.isRegularFile(file)) {
                 String relative = backendRoot.relativize(file).toString().replace('\\', '/');
-                violations(Files.readString(file)).forEach(line -> found.add(relative + ": " + line));
+                String text = Files.readString(file);
+                List<String> fileViolations = relative.endsWith(".java") ? violations(text) : pathViolations(text);
+                fileViolations.forEach(line -> found.add(relative + ": " + line));
             }
         }
         return found;
@@ -105,6 +153,14 @@ class FrontendIndependenceTest {
                 .anyMatch(line -> line.startsWith("src/main/java/a/Bad.java: "))
                 .anyMatch(line -> line.startsWith("src/test/java/a/BadTest.java: "))
                 .anyMatch(line -> line.startsWith("build.gradle: "));
+    }
+
+    @Test
+    void 폴더_검사는_build_gradle의_주석은_보고_Java_파일의_주석은_보지_않는다(@TempDir Path root) throws IOException {
+        write(root.resolve("build.gradle"), "// frontend/x");
+        write(root.resolve("src/main/java/a/Commented.java"), "// frontend/x\nclass Commented {}");
+
+        assertThat(violations(root)).containsExactly("build.gradle: frontend/");
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -155,6 +211,43 @@ class FrontendIndependenceTest {
                 "log.info(\"frontend\")",
                 "assertThat(name).isEqualTo(\"frontend\")")) {
             assertThat(violations(source)).as(source).isEmpty();
+        }
+    }
+
+    @Test
+    void 설명_주석_안의_frontend_경로는_위반이_아니다() {
+        for (String source : List.of(
+                "/**\n * frontend/ 폴더를 읽지 않는다.\n */\nclass A {}",
+                "/* ../frontend 경로 */ class A {}",
+                "// Path.of(\"frontend\")는 쓰지 않는다\nclass A {}",
+                "class A {} // frontend/dist")) {
+            assertThat(violations(source)).as(source).isEmpty();
+        }
+    }
+
+    @Test
+    void 같은_줄의_주석_뒤에_있는_경로_사용은_위반이다() {
+        assertThat(violations("/* 설명 */ Path.of(\"../frontend/dist\");")).isNotEmpty();
+    }
+
+    @Test
+    void 문자열_안의_주석_기호_뒤에_있는_경로_사용은_위반이다() {
+        for (String source : List.of(
+                "String u = \"http://a\"; Path.of(\"../frontend/x\");",
+                "String s = \"/*\"; Path.of(\"../frontend/x\"); String t = \"*/\";",
+                "String e = \"a\\\"//\"; Path.of(\"../frontend/x\");",
+                "String b = \"a\\\\\"; Path.of(\"../frontend/x\"); // \"")) {
+            assertThat(violations(source)).as(source).isNotEmpty();
+        }
+    }
+
+    @Test
+    void 문자_리터럴과_텍스트_블록_뒤에_있는_경로_사용은_위반이다() {
+        for (String source : List.of(
+                "char q = '\"'; String u = \"http://a\"; Path.of(\"../frontend/x\");",
+                "String t = \"\"\"\n    a \"/* b\n    \"\"\";\nPath.of(\"../frontend/x\");",
+                "String t = \"\"\"\n    a \" b\n    // c \"\"\"; Path.of(\"../frontend/x\");")) {
+            assertThat(violations(source)).as(source).isNotEmpty();
         }
     }
 }
