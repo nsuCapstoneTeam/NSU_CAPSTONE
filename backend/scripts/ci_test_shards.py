@@ -182,7 +182,7 @@ def plan_includes(classes_dir, sources_dir, weights_path, shard, count):
         raise PlanError("테스트 클래스 폴더가 없거나 비었다. 먼저 ./gradlew testClasses를 돌려야 한다: %s" % classes_dir)
     missing = sorted(scan_test_sources(sources_dir) - outer)
     if missing:
-        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s" % describe_names(missing))
+        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s. %s" % (describe_names(missing), KNOWN_LIMITS))
     weights = read_weights(weights_path)
     split = assign_shards(sorted(outer), weights, count)
     sizes = [len(names) for names in split]

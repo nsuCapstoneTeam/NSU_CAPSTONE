@@ -346,6 +346,15 @@ class PlanIncludesTest(PlanFixture):
 
         self.assertIn("com.a.Four", str(caught.exception))
 
+    def test_the_missing_class_failure_points_to_the_known_limits_in_the_adr(self):
+        (self.classes / "com/a/Four.class").unlink()
+
+        with self.assertRaises(shards.PlanError) as caught:
+            self.plan(1, 2)
+
+        self.assertTrue(str(caught.exception).endswith(
+            "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."), str(caught.exception))
+
     def test_many_missing_classes_show_the_first_twenty_and_the_total_count(self):
         for number in range(25):
             target = self.sources / ("com/z/Missing%02dTest.java" % number)
