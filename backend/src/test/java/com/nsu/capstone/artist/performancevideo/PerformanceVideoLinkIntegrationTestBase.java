@@ -1,16 +1,26 @@
 package com.nsu.capstone.artist.performancevideo;
 
+import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.dao.DataAccessException;
+import org.springframework.test.web.servlet.ResultActions;
 
 abstract class PerformanceVideoLinkIntegrationTestBase extends EventIntegrationTestBase {
 
     static final String YOUTUBE_ID = "dQw4w9WgXcQ";
+    static final String MY_PATH = "/api/v1/me/performance-video-links";
 
     protected User artist;
 
@@ -41,6 +51,43 @@ abstract class PerformanceVideoLinkIntegrationTestBase extends EventIntegrationT
                 SELECT gen_random_uuid(), CAST(? AS uuid), 'YOUTUBE', 'AAAAAAAAA' || lpad(n::text, 2, '0'), '영상 ' || n,
                        now() + n * INTERVAL '1 second'
                 FROM generate_series(0, ? - 1) AS n""", owner.getId(), count);
+    }
+
+    static Map<String, Object> body(String url, String title) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("url", url);
+        body.put("title", title);
+        return body;
+    }
+
+    ResultActions postLink(User caller, Object body) throws Exception {
+        return postRaw(caller, objectMapper.writeValueAsString(body));
+    }
+
+    ResultActions postRaw(User caller, String json) throws Exception {
+        return mockMvc.perform(post(MY_PATH)
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(json));
+    }
+
+    ResultActions deleteLink(User caller, String performanceVideoLinkId) throws Exception {
+        return mockMvc.perform(delete(MY_PATH + "/" + performanceVideoLinkId).header("Authorization", bearer(caller)));
+    }
+
+    ResultActions getLinks(User caller, String artistId) throws Exception {
+        return mockMvc.perform(get("/api/v1/artists/" + artistId + "/performance-video-links")
+                .header("Authorization", bearer(caller)));
+    }
+
+    /** 추가하고 응답의 {@code id}를 돌려준다. */
+    String addedId(User caller, String url, String title) throws Exception {
+        String json = postLink(caller, body(url, title))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return objectMapper.readTree(json).get("id").asString();
     }
 
     long linkRows(User owner) {
