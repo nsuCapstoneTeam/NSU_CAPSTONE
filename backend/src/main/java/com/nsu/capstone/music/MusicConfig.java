@@ -113,7 +113,10 @@ class MusicConfig {
     @Bean
     SmartInitializingSingleton musicWritePermitsFitConnectionPool(MusicProperties properties, DataSource dataSource) {
         return () -> {
-            // 곡 삭제는 저장소를 꺼도 쓰기 허가를 쓴다(ADR music_upload/09 §5)
+            // 저장소를 끈 서버는 개발·테스트용이라 검사하지 않는다(ADR music_upload/09 §5)
+            if (!properties.storage().enabled()) {
+                return;
+            }
             int connections = unwrapPool(dataSource).getMaximumPoolSize();
             if (properties.writePermits() < 1 || properties.writePermits() >= connections) {
                 throw new IllegalStateException("music.write-permits는 1 이상이고 DB 최대 연결 수 " + connections + "보다 작아야 한다");
