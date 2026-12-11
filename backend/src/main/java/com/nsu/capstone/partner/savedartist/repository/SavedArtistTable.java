@@ -8,6 +8,8 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** saved_artists 표 접근. 목록과 개수는 지금 ACTIVE인 ARTIST의 저장만 본다(계약 18 §2.2). */
 @Repository
@@ -19,6 +21,28 @@ public class SavedArtistTable {
     /** 대상이 지금 ACTIVE ARTIST인지 보고, 그 users 행을 FOR SHARE로 잠가 정지·탈퇴가 이 트랜잭션을 기다리게 한다. */
     public boolean lockActiveArtist(UUID artistId) {
         return jdbc.sql("SELECT 1 FROM users WHERE id = :artistId AND role = 'ARTIST' AND status = 'ACTIVE' FOR SHARE")
+                .param("artistId", artistId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    /**
+     * 같은 EVENT_PARTNER의 저장을 한 줄로 세워 상한 검사와 삽입 사이에 다른 저장이 끼지 않게 한다(계약 18 §6.2 3번).
+     * 트랜잭션이 끝나면 풀린다. 트랜잭션 밖에서 부르면 바로 풀려 아무것도 막지 못하므로 MANDATORY가 거절한다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockEventPartner(UUID eventPartnerId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('saved_artists:' || :eventPartnerId, 0))")
+                .param("eventPartnerId", eventPartnerId)
+                .query()
+                .singleRow();
+    }
+
+    public boolean exists(UUID eventPartnerId, UUID artistId) {
+        return jdbc.sql(
+                        "SELECT 1 FROM saved_artists WHERE event_partner_id = :eventPartnerId AND artist_id = :artistId")
+                .param("eventPartnerId", eventPartnerId)
                 .param("artistId", artistId)
                 .query(Integer.class)
                 .optional()
