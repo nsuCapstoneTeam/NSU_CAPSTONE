@@ -367,6 +367,25 @@ class BoardPostConcurrencyIntegrationTest extends BoardPostIntegrationTestBase {
         }
     }
 
+    @Test
+    void 탈퇴가_커밋되지_않은_동안_수정은_기다리고_커밋_뒤_403이며_글은_그대로다() throws Exception {
+        String id = createdId();
+        try (Connection other = dataSource.getConnection()) {
+            lock(
+                    other,
+                    "UPDATE users SET status = 'WITHDRAWN' WHERE id = ?::uuid",
+                    writer.getId().toString());
+
+            Future<MockHttpServletResponse> edit = executor.submit(edit(writer, id, "고침"));
+            awaitBlockedBackend("FOR SHARE");
+            assertThat(edit.isDone()).isFalse();
+            other.commit();
+
+            assertThat(edit.get(5, TimeUnit.SECONDS).getStatus()).isEqualTo(403);
+        }
+        assertThat(titleOf(id)).isEqualTo("제목");
+    }
+
     private record Pair(MockHttpServletResponse first, MockHttpServletResponse second) {}
 
     private record Timed(MockHttpServletResponse response, Duration waited) {}
