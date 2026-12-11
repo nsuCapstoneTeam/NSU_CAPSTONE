@@ -60,6 +60,8 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         jdbcTemplate.update("DELETE FROM music_rights_licenses");
         jdbcTemplate.update("DELETE FROM music_audio_revisions");
         jdbcTemplate.update("DELETE FROM music");
+        jdbcTemplate.update("DELETE FROM identity_verifications");
+        jdbcTemplate.update("DELETE FROM identity_verification_attempts");
     }
 
     @Test
@@ -112,6 +114,60 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
         assertThat(jdbcTemplate.queryForList(SONG_STATE)).isEqualTo(before);
         assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void 커밋하면_그_곡의_모든_revision_원본과_이용허락서와_등록증을_지운다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        ObjectKey replacement = addLatestRevision(song, 2);
+        ObjectKey certificate = recordCertificate(song);
+        store.reset();
+
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+
+        assertThat(store.deletes)
+                .containsExactlyInAnyOrder(
+                        song.audioKey().getValue(),
+                        replacement.getValue(),
+                        song.licenses().getFirst().key().getValue(),
+                        certificate.getValue());
+    }
+
+    private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
+        ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
+        jdbcTemplate.update(
+                "INSERT INTO music_audio_revisions (music_id, artist_id, audio_revision, object_key, audio_format,"
+                        + " size_bytes, sha256, duration_micros, processing_status, created_at)"
+                        + " SELECT id, artist_id, ?, ?, 'MP3', 1, decode(?, 'hex'), 58000000, 'PROCESSING', now()"
+                        + " FROM music WHERE id = ?",
+                number,
+                key.getValue(),
+                randomSha256().hex(),
+                song.musicId());
+        jdbcTemplate.update("UPDATE music SET audio_revision = ? WHERE id = ?", number, song.musicId());
+        return key;
+    }
+
+    private ObjectKey recordCertificate(MusicTable.NewSong song) {
+        UUID ownerId = jdbcTemplate.queryForObject("SELECT artist_id FROM music WHERE id = ?", UUID.class, song.musicId());
+        MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, ownerId);
+        UUID verificationId = jdbcTemplate.queryForObject(
+                "SELECT id FROM identity_verifications WHERE user_id = ? ORDER BY verified_at DESC LIMIT 1",
+                UUID.class,
+                ownerId);
+        ObjectKey certificate = ObjectKey.rightsEvidence(UUID.randomUUID());
+        return transactions.write(Deadline.in(Duration.ofSeconds(3)), ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, scope -> {
+            table.recordRegistration(
+                    scope.lockArtist(ownerId),
+                    new MusicTable.Registration(
+                            song.musicId(),
+                            new RegistrationNumber("DEMO-C-2026-" + song.musicId().toString().substring(0, 6)),
+                            NOW,
+                            verificationId,
+                            certificate,
+                            RegistrySource.DEMO));
+            return certificate;
+        });
     }
 
     private ResultActions deleteSong(User caller, String musicId) throws Exception {

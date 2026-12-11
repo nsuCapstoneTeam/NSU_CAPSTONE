@@ -30,6 +30,8 @@ class MusicDeletions {
                 throw new BusinessException(
                         isSuspended ? ErrorCode.MUSIC_RIGHTS_SUSPENDED : ErrorCode.MUSIC_NOT_FOUND);
             }
+            // 잠금 안에서 읽어, 먼저 커밋된 등록 정보 제출의 새 등록증도 지운다
+            table.findObjectKeys(artist, songId).forEach(scope::deleteAfterCommit);
             return null;
         });
     }
