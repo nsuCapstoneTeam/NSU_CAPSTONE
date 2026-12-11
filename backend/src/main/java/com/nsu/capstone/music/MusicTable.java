@@ -274,16 +274,21 @@ class MusicTable {
                 .toList();
     }
 
-    /** 곡마다 지울 객체 키: 모든 revision의 원본, 이용허락서, 등록증(ADR music_upload/09 §5 3). 키가 없는 곡은 빠진다. */
+    /**
+     * 곡마다 지울 객체 키: 모든 revision의 원본, 이용허락서, 등록증(ADR music_upload/09 §5 3). 서류 보존 곡은 원본만 고른다. 키가 없는
+     * 곡은 빠진다.
+     */
     Map<UUID, List<ObjectKey>> findObjectKeys(Collection<UUID> musicIds) {
         Map<UUID, List<ObjectKey>> keys = new HashMap<>();
         jdbc.sql("""
                         SELECT r.music_id, r.object_key FROM music_audio_revisions r WHERE r.music_id IN (:ids)
                         UNION ALL
-                        SELECT l.music_id, l.object_key FROM music_rights_licenses l WHERE l.music_id IN (:ids)
+                        SELECT l.music_id, l.object_key FROM music_rights_licenses l JOIN music m ON m.id = l.music_id
+                        WHERE l.music_id IN (:ids) AND NOT m.objects_retain_documents
                         UNION ALL
                         SELECT m.id, m.registration_certificate_key FROM music m
                         WHERE m.id IN (:ids) AND m.registration_certificate_key IS NOT NULL
+                            AND NOT m.objects_retain_documents
                         """)
                 .param("ids", musicIds)
                 .query((rs, rowNum) -> Map.entry(rs.getObject(1, UUID.class), ObjectKey.stored(rs.getString(2))))

@@ -304,7 +304,7 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
     private String uploadedMusicId(byte[] audio) throws Exception {
         HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), MusicRequests.validUpload(audio));
-        assertThat(response.statusCode()).isEqualTo(201);
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
         return objectMapper.readTree(response.body()).path("musicId").asString();
     }
 
@@ -368,6 +368,22 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                 .containsEntry("objects_purge_attempts", 1)
                 .containsEntry("is_due_in_a_minute", true);
         assertThat(songRow(purged.musicId()).get("objects_purged_at")).isNotNull();
+    }
+
+    @Test
+    void 권리_중단된_채_지운_곡은_원본만_지우고_이용허락서와_등록증을_남긴_뒤_표시한다() {
+        MusicTable.NewSong song = insertSong(artist);
+        ObjectKey replacement = addLatestRevision(song, 2);
+        recordCertificate(song);
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", song.musicId());
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'ARTIST_DELETED' WHERE id = ?", song.musicId());
+        store.reset();
+
+        sweeper.sweep();
+
+        assertThat(store.deletes).containsExactlyInAnyOrder(song.audioKey().getValue(), replacement.getValue());
+        assertThat(songRow(song.musicId()).get("objects_purged_at")).isNotNull();
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
