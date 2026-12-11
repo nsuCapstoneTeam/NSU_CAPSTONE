@@ -135,10 +135,11 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 표_복원을_마치면_사고_시각_뒤_접수된_공연_영상_신고를_다시_조회한다고_적는다() throws IOException {
+    void 표_복원을_마치면_사고_시각에_처리_중이던_신고와_사고_뒤_처리한_신고를_처리_상태로_골라_다시_조회한다고_적는다() throws IOException {
         assertThat(section())
                 .contains("표만 백업에서 되돌리는 복원(ADR external_links/01 설계 상세)을 마친 운영자는")
-                .contains("사고 시각 뒤에 접수된 공연 영상 신고를 이 조회로 모두 다시 본다");
+                .contains("사고 시각에 아직 처리 중이던 공연 영상 신고와 사고 시각 뒤에 처리(0줄로 종결 포함)한 공연 영상 신고를" + " 이 조회로 모두 다시 본다")
+                .contains("접수 시각이 아니라 처리 상태로 고른다");
     }
 
     private static String between(String text, String startMarker, String endMarker) {
