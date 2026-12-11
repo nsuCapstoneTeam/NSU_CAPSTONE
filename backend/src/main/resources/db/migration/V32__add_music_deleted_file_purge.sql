@@ -33,3 +33,7 @@ $$;
 
 CREATE TRIGGER trg_music_retain_documents_on_delete BEFORE UPDATE ON music
     FOR EACH ROW EXECUTE FUNCTION music_retain_documents_on_delete();
+
+-- 정리 작업이 맡을 곡. 키는 정리 작업의 정렬과 같다. 정리를 마치면 인덱스에서 빠지므로 크기가 밀린 곡 수만큼이다
+CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_due_at, deleted_at)), id)
+    WHERE deleted_at IS NOT NULL AND objects_purged_at IS NULL;

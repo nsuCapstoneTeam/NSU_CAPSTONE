@@ -7,6 +7,8 @@ import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.security.SecureRandom;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.ConnectionCallback;
 
 /** V19 곡 테이블의 DB 제약(ADR music_upload/04 §4) */
 class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
@@ -213,6 +216,34 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
     @Test
     void 목록에_없는_삭제_사유는_거절한다() {
         assertRejectedBy("ck_music_deleted_reason", "music", with(deletedSong(), "deleted_reason", "USER_REQUEST"));
+    }
+
+    /** 정리 작업이 맡을 곡을 정렬 없이 범위로 읽고 LIMIT에서 멈춘다(ADR music_upload/09 §5, §7). */
+    @Test
+    void 정리_작업의_대상_조회는_부분_인덱스를_정렬_없이_읽는다() {
+        String plan = jdbcTemplate.execute((ConnectionCallback<String>) connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET enable_seqscan = off");
+                try (ResultSet rows = statement.executeQuery("""
+                        EXPLAIN SELECT id FROM music
+                        WHERE deleted_at IS NOT NULL AND objects_purged_at IS NULL
+                            AND COALESCE(objects_purge_due_at, deleted_at) <= now()
+                        ORDER BY COALESCE(objects_purge_due_at, deleted_at), id
+                        LIMIT 100""")) {
+                    StringBuilder lines = new StringBuilder();
+                    while (rows.next()) {
+                        lines.append(rows.getString(1)).append('\n');
+                    }
+                    return lines.toString();
+                }
+            } finally {
+                try (Statement reset = connection.createStatement()) {
+                    reset.execute("RESET enable_seqscan");
+                }
+            }
+        });
+
+        assertThat(plan).contains("idx_music_objects_purge_pending").doesNotContain("Sort");
     }
 
     @Test
