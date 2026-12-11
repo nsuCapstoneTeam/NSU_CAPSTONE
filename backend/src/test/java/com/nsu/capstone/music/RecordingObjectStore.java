@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /** 저장소 대역. 부른 키를 순서대로 남기고, 정해 둔 키는 실패한다. */
 class RecordingObjectStore implements PrivateObjectStore {
@@ -36,6 +37,9 @@ class RecordingObjectStore implements PrivateObjectStore {
     final Set<String> existing = ConcurrentHashMap.newKeySet();
 
     final Set<String> deleteFailures = ConcurrentHashMap.newKeySet();
+
+    /** 던지지 않고 지우지 못했다고 답할 키 */
+    final Set<String> deleteRefusals = ConcurrentHashMap.newKeySet();
 
     /** 올리기 전에 부른다. 요청을 저장 중에 멈춰 둘 때 쓴다. */
     volatile Runnable beforePut = () -> {};
@@ -75,7 +79,9 @@ class RecordingObjectStore implements PrivateObjectStore {
         if (values.stream().anyMatch(deleteFailures::contains)) {
             throw new IllegalStateException("delete failed");
         }
-        return Set.copyOf(keys);
+        return keys.stream()
+                .filter(key -> !deleteRefusals.contains(key.getValue()))
+                .collect(Collectors.toSet());
     }
 
     @Override
@@ -94,5 +100,6 @@ class RecordingObjectStore implements PrivateObjectStore {
         failures.clear();
         existing.clear();
         deleteFailures.clear();
+        deleteRefusals.clear();
     }
 }

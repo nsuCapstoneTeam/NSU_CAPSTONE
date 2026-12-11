@@ -347,6 +347,29 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         assertThat(songRow(song.musicId()).get("objects_purged_at")).isNotNull();
     }
 
+    @Test
+    void 키를_하나라도_지우지_못한_곡은_표시하지_않고_1분_뒤로_미루며_다른_곡은_표시한다() throws Exception {
+        MusicTable.NewSong refused = insertSong(artist);
+        MusicTable.NewSong purged = insertSong(artist);
+        deleteSong(artist, refused.musicId().toString()).andExpect(status().isNoContent());
+        deleteSong(artist, purged.musicId().toString()).andExpect(status().isNoContent());
+        store.reset();
+        store.deleteRefusals.add(refused.audioKey().getValue());
+
+        sweeper.sweep();
+
+        Map<String, Object> left = jdbcTemplate.queryForMap(
+                "SELECT objects_purged_at, objects_purge_attempts,"
+                        + " objects_purge_due_at BETWEEN now() + interval '50 seconds' AND now() + interval '70 seconds'"
+                        + " AS is_due_in_a_minute FROM music WHERE id = ?",
+                refused.musicId());
+        assertThat(left)
+                .containsEntry("objects_purged_at", null)
+                .containsEntry("objects_purge_attempts", 1)
+                .containsEntry("is_due_in_a_minute", true);
+        assertThat(songRow(purged.musicId()).get("objects_purged_at")).isNotNull();
+    }
+
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
         ObjectKey key = ObjectKey.aiSample(UUID.randomUUID());
         jdbcTemplate.update(
