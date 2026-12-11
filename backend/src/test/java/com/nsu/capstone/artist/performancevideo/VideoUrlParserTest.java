@@ -67,6 +67,9 @@ class VideoUrlParserTest {
                 "https://player.vimeo.com/76979871",
                 "https://www.m.youtube.com/watch?v=dQw4w9WgXcQ",
                 "https://youtube.com",
+                "https://vimeo.com/123456/../654321",
+                "https://www.youtube.com/shorts/./dQw4w9WgXcQ",
+                "https://vimeo.com/123456/%2E%2E/654321",
                 ""
             })
     void 받지_않는_주소는_해석하지_않는다(String url) {

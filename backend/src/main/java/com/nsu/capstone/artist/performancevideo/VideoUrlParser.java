@@ -24,6 +24,8 @@ final class VideoUrlParser {
     private static final Pattern VIMEO_HASH = Pattern.compile("[0-9a-f]{6,20}");
     private static final Pattern HOST_PREFIX = Pattern.compile("^(www\\.|m\\.)");
     private static final List<String> YOUTUBE_ID_PATHS = List.of("shorts", "embed", "live");
+    // 화면(WHATWG URL)은 점 조각을 정리해 다른 영상을 읽으므로 거절한다(17 §2.1 화면과 다른 점)
+    private static final Pattern DOT_SEGMENT = Pattern.compile("(?i)(\\.|%2e){1,2}");
 
     static Optional<ParsedVideo> parse(String raw) {
         String trimmed = trimLikeEcmaScript(raw);
@@ -42,6 +44,9 @@ final class VideoUrlParser {
         String host =
                 HOST_PREFIX.matcher(uri.getHost().toLowerCase(Locale.ROOT)).replaceFirst("");
         List<String> parts = segments(uri.getRawPath());
+        if (parts.stream().anyMatch(part -> DOT_SEGMENT.matcher(part).matches())) {
+            return Optional.empty();
+        }
         String query = uri.getRawQuery();
         return switch (host) {
             case "youtu.be" -> youtube(part(parts, 0));
