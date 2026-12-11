@@ -29,7 +29,17 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 아무것도_지우지_않은_API_삭제는_기록이_없다() throws Exception {
+    void 사고로_행이_사라진_뒤_API로_지운_링크도_기록된다() throws Exception {
+        String id = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "축제");
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+
+        deleteLink(artist, id).andExpect(status().isNoContent());
+
+        assertThat(recordedDeletions(UUID.fromString(id))).isOne();
+    }
+
+    @Test
+    void 없는_ID의_API_삭제는_기록되고_남아_있는_다른_아티스트의_링크는_기록되지_않고_남는다() throws Exception {
         User other = newUser(UserRole.ARTIST, "deletion-other@example.com");
         UUID othersLink = insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "남의 영상");
         UUID missing = UUID.randomUUID();
@@ -37,8 +47,9 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         deleteLink(artist, othersLink.toString()).andExpect(status().isNoContent());
         deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
 
-        assertThat(recordedDeletions(othersLink)).isZero();
-        assertThat(recordedDeletions(missing)).isZero();
+        assertThat(recordedDeletions(othersLink)).as("남의 링크 기록").isZero();
+        assertThat(linkRows(other)).as("남의 링크").isOne();
+        assertThat(recordedDeletions(missing)).as("없는 ID 기록").isOne();
     }
 
     @Test
