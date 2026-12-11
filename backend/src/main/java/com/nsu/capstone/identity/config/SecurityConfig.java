@@ -96,6 +96,11 @@ public class SecurityConfig {
     private static final RequestMatcher AI_RECOMMENDATION_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/ai-recommendation");
 
+    // 18 §1. 관심 아티스트는 EVENT_PARTNER 전용이다. 역할(403)이 경로 값 검사(400)·요청 제한보다 앞이어야 한다
+    private static final RequestMatcher SAVED_ARTIST_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
+
     // shortcut: API 문서 경로를 로그인 없이 연다, app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
     // 배포는 SPRINGDOC_API_DOCS_ENABLED=false로 문서를 끄며, 이 값을 빠뜨리면 열린다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
@@ -173,6 +178,8 @@ public class SecurityConfig {
                         .hasRole("ARTIST")
                         .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
+                        .requestMatchers(SAVED_ARTIST_ENDPOINTS)
+                        .hasRole("EVENT_PARTNER")
                         .anyRequest()
                         .authenticated())
                 // CSRF는 브라우저가 쿠키·세션 같은 자격 증명을 자동으로 붙일 때만 의미가 있다.
