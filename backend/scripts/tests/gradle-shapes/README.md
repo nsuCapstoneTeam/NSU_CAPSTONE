@@ -54,7 +54,7 @@ python3 scripts/tests/gradle-shapes/check.py --run
 - `-PjDry`
 - `-PpropsDir=props`
 
-세 경우 모두 `(c) 실행 기록에 성공하거나 실패한 개별 테스트가 없다`가 나온다(문제 6건).
+세 경우 모두 `(c) 실행 기록에 성공하거나 실패한 개별 테스트가 0건이다`로 시작하는 줄이 나온다(문제 6건).
 결과 XML에 템플릿 줄 `Gradle Test Run :test`가 남아 (a)·(e)·(f)도 이 이름으로 실패한다.
 
 ## 4. 제외 실행
