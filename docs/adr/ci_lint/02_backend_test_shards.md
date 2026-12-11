@@ -3,6 +3,7 @@
 - 상태: **Proposed** (PR 리뷰에서 확정)
 - 결정일: **2026-12-09** (NSU-231 설계 세션)
 - 변경: 2026-12-10 첫 CI 실행(4묶음, 11분 59초) 뒤 묶음을 4개에서 5개로 올리고 가중치 표를 갱신했다(Context의 '첫 CI 실행', Rationale의 '묶음 수')
+- 변경: 2026-12-11 PR #400 리뷰(강석윤 님)를 반영했다. ruleset이 아직 `backend-test`를 강제하지 않는다는 점을 Decision과 1절 표에 적고, `verify` (b)·(d)가 상속한 테스트를 보게 하고, 전제를 지키는 테스트가 Java 주석을 보지 않게 했다
 - 위험도: MEDIUM (CI 구조 변경. 운영 코드, API, DB 변경 없음)
 - 관련: NSU-231(GitHub #396), [01 backend full test in CI](01_backend_full_test_in_ci.md)(이 ADR이 01의 1절 job 구성과 5절 단언 일부를 바꾼다), [00 backend lint in CI](00_backend_lint_in_ci.md), NSU-232(테스트 컨테이너 한 번만 띄우기와 DB 메모리 디스크, 후속), NSU-135(ruleset 교체, 별도 결정)
 
@@ -10,13 +11,13 @@
 
 ## Decision
 
-PR의 `backend-test`(28~32분)를 세 종류의 job으로 나눈다. 머지 필수 검사 이름 `backend-test`는 그대로이고, 테스트는 하나도 빼지 않는다. 예상 시간은 약 9분이다(5묶음의 계산값). 실측은 4묶음으로 돈 첫 실행이 11분 59초, 5묶음으로 돈 실행이 8분 49초와 10분 9초였다(같은 코드의 두 실행). 근거는 Context의 '묶음 계산'과 '준비 시간'이다.
+PR의 `backend-test`(28~32분)를 세 종류의 job으로 나눈다. 머지할 때 보는 검사 이름 `backend-test`는 그대로이고, 테스트는 하나도 빼지 않는다. 지금 ruleset은 `backend-test`를 필수로 걸지 않는다(NSU-135 전). 그래서 묶음이 실패해도 GitHub가 머지를 자동으로 막지 않는다. 그때까지 머지 담당자가 `gh pr checks`에서 `backend-test` 통과를 직접 확인하고, 묶음을 건너뛴 PR은 8절 5번의 네 단계도 따른다(5절). 예상 시간은 약 9분이다(5묶음의 계산값). 실측은 4묶음으로 돈 첫 실행이 11분 59초, 5묶음으로 돈 실행이 8분 49초와 10분 9초였다(같은 코드의 두 실행). 근거는 Context의 '묶음 계산'과 '준비 시간'이다.
 
 | job | 하는 일 | 도는 때 |
 |---|---|---|
 | `changes` | 이 PR이 `frontend/`만 바꿨는지 판정해 `backend` 값(`true` 또는 `false`)을 낸다 | 항상 |
 | `backend-test-shard` | 테스트 클래스를 5묶음으로 나눠 묶음마다 서버 한 대에서 동시에 돌린다 | `backend`가 `true`일 때 |
-| `backend-test` | 위 두 job의 결과를 모아 한 번 보고한다. 머지 필수 검사 이름이다 | 항상(`if: always()`) |
+| `backend-test` | 위 두 job의 결과를 모아 한 번 보고한다. 머지할 때 보는 검사 이름이다(ruleset 필수 지정은 NSU-135 전이라 지금은 머지 담당자가 직접 확인한다) | 항상(`if: always()`) |
 
 결정은 여섯 가지다.
 
@@ -112,7 +113,7 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 
 | 항목 | 값 | 이유 |
 |---|---|---|
-| check 이름 | 집계 job의 id가 `backend-test`이고 `name:` 키가 없다 | 01과 같다. ruleset이 이 이름을 건다. 이름이 바뀌면 보고되지 않는 필수 검사가 생긴다 |
+| check 이름 | 집계 job의 id가 `backend-test`이고 `name:` 키가 없다 | 01과 같다. NSU-135에서 ruleset이 이 이름을 필수로 걸 예정이다. 그 전에는 머지 담당자가 이 이름의 통과를 직접 확인한다(5절, 8절 5번). 이름이 바뀌면 보고되지 않는 필수 검사가 생긴다 |
 | 묶음 job 이름 | `backend-test-shard` (화면에는 `backend-test-shard (1)`부터 `(5)`) | 필수 검사 이름과 겹치지 않는다 |
 | `fail-fast` | `false` | 묶음 하나가 실패해도 나머지가 끝까지 돌아 실패한 테스트를 한 번에 본다. 취소된 묶음은 결과 파일이 없다 |
 | 시간 제한 | `changes` 5분, 묶음 25분, `backend-test` 5분 | 묶음은 예상(약 9분)의 2배 이상이다. `backend-test`는 소스 받기가 멈춰도 5분 뒤 끝난다 |
@@ -146,7 +147,7 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 1. **나눌 대상**: `./gradlew testClasses` 뒤 `backend/build/classes/java/test`의 `.class` 파일이다. `build.gradle`이 `test` 작업의 클래스 폴더를 바꾸지 않으므로 Gradle이 실행 후보로 보는 집합과 같다. `module-info`와 `package-info`는 뺀다. 이 폴더에서 `$`가 없는 최상위 클래스의 집합을 U라 부른다(2026-12-09 현재 563개: 테스트가 있는 492개와 보조 클래스 71개). 테스트가 없는 보조 클래스도 함께 나눈다. 상속으로 테스트를 가져오는 클래스를 소스 검색이 놓쳐도 빠지지 않게 하려는 것이다.
 2. **무게**: 가중치 파일 `backend/scripts/ci_test_weights.txt`에 있으면 그 초를 쓴다. 없으면 이름 기본값이다(`…IntegrationTest`로 끝나면 2.2초, 아니면 0.5초). 파일에는 반올림 전 10초 이상 걸린 클래스 22개(합계 1,020초)를 `<클래스 전체 이름> <초>`로 둔다. 초는 정수로 반올림해 쓴다.
 3. **배정**: 무거운 클래스부터 가장 가벼운 묶음에 넣는다(탐욕법). 무게가 같으면 클래스 전체 이름의 문자 코드 순으로 먼저 넣고, 가장 가벼운 묶음이 둘 이상이면 번호가 작은 묶음에 넣는다. 무게는 0.1초 단위 정수로 계산한다(2.2초는 22, 표의 초는 10배). 소수로 계산하면 같은 합의 동률이 계산 순서에 따라 달라질 수 있다. 입력이 같으면 결과가 같으므로 묶음마다 따로 계산해도 같은 표가 나온다.
-4. **`includes` 명령**: 먼저 소스에서 독립적으로 찾은 '테스트가 있는 클래스'(4절 (b)의 규칙)가 모두 컴파일 결과 목록 U에 있는지 확인한다(없으면 실패하고 빠진 클래스를 보여 준다). 이 확인이 없으면 클래스를 모으는 코드가 한 클래스를 놓쳤을 때 그 클래스는 어느 묶음에도 배정되지 않고, 4절 (b)는 배정한 클래스만 보므로 아무 확인에도 걸리지 않는다. 그다음 N개 묶음 전체를 계산해 'U의 모든 클래스와 모든 `.class` 파일(중첩 클래스 포함)이 정확히 한 묶음의 패턴에 걸린다'를 확인하고(아니면 실패. 패턴은 Ant식으로 읽는다: `*`는 `/`를 뺀 모든 문자), 이 묶음의 Gradle include 패턴(`<경로>/Foo.class`와 `<경로>/Foo$*.class`)을 `backend/build/ci-shard/includes.txt`에, 배정한 클래스 이름을 `backend/build/ci-shard/assigned.txt`에 쓴다.
+4. **`includes` 명령**: 먼저 소스에서 독립적으로 찾은 '테스트가 있는 클래스'(4절 (b)의 ① 소스 규칙)가 모두 컴파일 결과 목록 U에 있는지 확인한다(없으면 실패하고 빠진 클래스를 보여 준다). 이 확인이 없으면 클래스를 모으는 코드가 한 클래스를 놓쳤을 때 그 클래스는 어느 묶음에도 배정되지 않고, 4절 (b)는 배정한 클래스만 보므로 아무 확인에도 걸리지 않는다. 그다음 N개 묶음 전체를 계산해 'U의 모든 클래스와 모든 `.class` 파일(중첩 클래스 포함)이 정확히 한 묶음의 패턴에 걸린다'를 확인하고(아니면 실패. 패턴은 Ant식으로 읽는다: `*`는 `/`를 뺀 모든 문자), 이 묶음의 Gradle include 패턴(`<경로>/Foo.class`와 `<경로>/Foo$*.class`)을 `backend/build/ci-shard/includes.txt`에, 배정한 클래스 이름을 `backend/build/ci-shard/assigned.txt`에 쓴다.
 5. **init script**: `backend/scripts/ci_test_shard.init.gradle`이 `-PshardIncludes`로 받은 파일의 각 줄을 `Test.include`에 넣는다. 경로는 `project.file()`로 읽어 `backend` 폴더 기준이다. `-PshardIncludes`가 없거나, 파일이 없거나, 비어 있으면 빌드를 실패시킨다(`-I`만 주면 전체가 돌아 묶음마다 중복이 생긴다). `build.gradle`은 고치지 않는다.
 
 묶음 수 N은 matrix 목록 하나에만 있다. 묶음 명령의 `--of`는 `strategy.job-total`에서 받아 matrix 길이와 항상 같다.
@@ -162,15 +163,17 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 `verify`는 묶음마다 아래 넷을 확인하고 하나라도 어기면 실패한다.
 
 - (a) 실행한 클래스는 모두 이 묶음에 배정한 클래스다. `-I`가 빠져 전체가 돌면 여기서 실패한다.
-- (b) 소스에 테스트가 있는 클래스 중 이 묶음에 배정한 것은 모두 실행됐다. '소스에 테스트가 있는 클래스'는 `backend/src/test/java`의 추상이 아닌 `.java` 파일 중 줄 머리에 `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`가 있는 것이다.
+- (b) 테스트가 있는 바깥 클래스 중 이 묶음에 배정한 것은 모두 실행됐다. '테스트가 있는 바깥 클래스'는 두 규칙의 합집합이다.
+  - ① 소스: `backend/src/test/java`의 추상이 아닌 `.java` 파일 중 줄 머리에 `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory`, `@TestTemplate`가 있는 것.
+  - ② 컴파일 결과: 추상 클래스도 인터페이스도 아닌 바깥 클래스 중, 자기 클래스 파일이나 조상(부모 클래스와 구현한 인터페이스, 여러 단계)의 클래스 파일에 (d)의 JUnit 테스트 주석 이름이 든 것. 조상은 테스트 클래스 폴더 안에서만 찾는다(라이브러리의 조상은 보지 않는다). JUnit은 추상 부모나 인터페이스의 `@Test`를 상속한 구체 클래스를 실행하므로, ①만으로는 그런 클래스의 결과가 빠져도 잡지 못한다(2026-12-11 PR #400 리뷰). 클래스 파일을 읽지 못하면 `verify`가 실패한다.
 - (c) 실행한 클래스가 0개이면 실패한다.
-- (d) 이 묶음에 배정한 바깥 클래스에 딸린 중첩 클래스 중, 컴파일된 클래스 파일에 JUnit 테스트 주석 이름(`Lorg/junit/jupiter/api/Test;`, `Lorg/junit/jupiter/params/ParameterizedTest;`, `Lorg/junit/jupiter/api/RepeatedTest;`, `Lorg/junit/jupiter/api/TestFactory;`, `Lorg/junit/jupiter/api/TestTemplate;`)이 든 것은 모두 결과 XML에 `$`가 든 전체 이름 그대로 있다. (b)는 바깥 클래스 단위라서 형제 중첩 클래스 하나가 빠져도 바깥 클래스의 다른 결과가 가려 주기 때문에 따로 둔다.
+- (d) 이 묶음에 배정한 바깥 클래스에 딸린 중첩 클래스(익명·지역 클래스 제외) 중, 추상 클래스도 인터페이스도 아니고 자기나 조상((b) ②와 같은 규칙)의 컴파일된 클래스 파일에 JUnit 테스트 주석 이름(`Lorg/junit/jupiter/api/Test;`, `Lorg/junit/jupiter/params/ParameterizedTest;`, `Lorg/junit/jupiter/api/RepeatedTest;`, `Lorg/junit/jupiter/api/TestFactory;`, `Lorg/junit/jupiter/api/TestTemplate;`)이 든 것은 모두 결과 XML에 `$`가 든 전체 이름 그대로 있다. (b)는 바깥 클래스 단위라서 형제 중첩 클래스 하나가 빠져도 바깥 클래스의 다른 결과가 가려 주기 때문에 따로 둔다.
 
 (b)의 기준은 실제 데이터와 맞는다. 커밋 5ec95600의 소스에서 이 규칙으로 찾은 파일 492개가 결과 XML의 최상위 클래스 492개와 이름까지 같았다(추상 클래스에 `@Test`가 있는 파일 0개). 현재 트리(2015a668)에서도 492개가 같다.
 
-(d)의 기준도 실제 데이터와 맞는다. 현재 트리의 컴파일 결과에서 이 규칙으로 찾은 중첩 클래스 3개(`AudioUrlApiIntegrationTest$WhenPlaybackIsOff`, `ConnectionWaitRollbackIntegrationTest$ConnectionWaitOnly`, `ConnectionWaitRollbackIntegrationTest$Both`)가 결과 XML의 중첩 클래스 3개와 이름까지 같았다. `ConnectionWaitRollbackIntegrationTest`는 바깥 클래스에 직접 테스트가 없고 중첩 클래스 둘에만 있어, 바깥 클래스 단위의 (b)만으로는 둘 중 하나가 빠져도 알 수 없다. 한계: (d)는 클래스 파일에 직접 든 테스트 주석만 본다. 상속으로 가져온 테스트는 보지 못하고, JUnit이 실행하지 않는 구조(`private` 중첩 클래스 등)에 테스트 주석이 있으면 거짓 실패한다. 현재는 둘 다 0건이다.
+(d)의 기준도 실제 데이터와 맞는다. 현재 트리의 컴파일 결과에서 이 규칙으로 찾은 중첩 클래스 3개(`AudioUrlApiIntegrationTest$WhenPlaybackIsOff`, `ConnectionWaitRollbackIntegrationTest$ConnectionWaitOnly`, `ConnectionWaitRollbackIntegrationTest$Both`)가 결과 XML의 중첩 클래스 3개와 이름까지 같았다. `ConnectionWaitRollbackIntegrationTest`는 바깥 클래스에 직접 테스트가 없고 중첩 클래스 둘에만 있어, 바깥 클래스 단위의 (b)만으로는 둘 중 하나가 빠져도 알 수 없다. 한계: (b) ②와 (d)는 클래스 파일에 든 테스트 주석 이름으로 판단한다. 상속한 테스트는 조상의 클래스 파일로 본다. JUnit이 실행하지 않는 구조(`@Nested`가 없는 inner 클래스 등도 포함)(`private` 중첩 클래스 등)에 테스트 주석이 있으면 거짓 실패한다. 현재는 둘 다 0건이다.
 
-'건수'는 클래스 건수다. 요약에는 전체 클래스 수 U, 모든 묶음 크기의 합(U와 같아야 한다), 이 묶음에 배정한 클래스 수 A, 그중 소스에 테스트가 있는 클래스 수 E, 실제로 실행한 클래스 수 X, 배정한 바깥 클래스에 딸린 중첩 테스트 클래스 수와 그중 실행된 수, 테스트 건수를 쓴다. (a)와 (b)가 맞으면 E ⊆ X ⊆ A다. A에는 테스트가 없는 보조 클래스도 있어 A와 X는 다를 수 있다. 테스트 건수는 보고만 한다. JUnit 발견만 돌려 테스트 건수를 미리 세는 방법(dry-run)은 파라미터 테스트 건수가 실제 실행과 달라질 수 있어 거짓 실패 위험이 있으므로 쓰지 않는다.
+'건수'는 클래스 건수다. 요약에는 전체 클래스 수 U, 모든 묶음 크기의 합(U와 같아야 한다), 이 묶음에 배정한 클래스 수 A, 그중 테스트가 있는 바깥 클래스 수 E((b)의 ①과 ②의 합집합), 실제로 실행한 클래스 수 X, 배정한 바깥 클래스에 딸린 중첩 테스트 클래스 수와 그중 실행된 수, 테스트 건수를 쓴다. (a)와 (b)가 맞으면 E ⊆ X ⊆ A다. A에는 테스트가 없는 보조 클래스도 있어 A와 X는 다를 수 있다. 테스트 건수는 보고만 한다. JUnit 발견만 돌려 테스트 건수를 미리 세는 방법(dry-run)은 파라미터 테스트 건수가 실제 실행과 달라질 수 있어 거짓 실패 위험이 있으므로 쓰지 않는다.
 
 ### 5. `backend-test`가 성공하는 조건
 
@@ -205,7 +208,7 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
    - `gate`: 모든 조합. 성공은 위 표의 두 줄뿐이다.
    - 묶음 배정: 합집합이 전체와 같고, 서로 겹치지 않고, 같은 입력이면 같은 결과이고, 중첩 클래스가 바깥 클래스를 따라가고, 새 클래스가 이름 기본값으로 배정되고, 가중치 표의 클래스는 실측 초를 쓴다.
    - `includes`: 패턴 모양(`Foo.class`와 `Foo$*.class`), 모든 `.class` 파일(중첩 클래스, 이름이 비슷한 클래스 포함)이 정확히 한 묶음의 패턴에 걸림, 불변식이 깨지면 실패, 묶음이 비면 실패, 소스에 테스트가 있는데 컴파일 목록에 없는 클래스(실제 테스트 클래스 하나를 목록에서 뺀 입력)는 실패, 가중치 표에만 있고 클래스가 없는 항목은 경고.
-   - `verify`: (a), (b), (c), (d)를 각각 어기는 입력(형제 중첩 클래스 둘 중 하나의 결과만 있는 입력 포함), 결과 XML에서 클래스 이름 읽기(`testsuite`의 `name`은 `@DisplayName`이라 쓰지 않는다), 요약과 경고.
+   - `verify`: (a), (b), (c), (d)를 각각 어기는 입력(형제 중첩 클래스 둘 중 하나의 결과만 있는 입력, 추상 부모나 인터페이스의 `@Test`만 상속한 구체 클래스의 결과가 빠진 입력, 조상이 두 단계인 입력 포함), 추상 클래스와 인터페이스 자신은 실행을 요구하지 않음, 읽지 못하는 클래스 파일은 실패, 결과 XML에서 클래스 이름 읽기(`testsuite`의 `name`은 `@DisplayName`이라 쓰지 않는다), 요약과 경고.
    - `weights`: 반올림 전 10초 이상만 표에 넣는다(9.99초는 뺀다). 반올림 전 초의 큰 순서로 쓰고 같으면 이름순이다(33.17초가 32.94초보다 앞이다). 초는 정수로 반올림해 쓴다.
 2. **`CiWorkflowTest`**: 01 5절의 단언을 새 구조에 맞게 바꾼다. 같은 위협을 막는 단언은 지우지 않고 바꾼다.
    - 허용하는 키: 01은 모든 job의 `needs`, `if`, `strategy`를 막았다. 이름이 정해진 job에만 정확한 값으로 푼다.
@@ -219,7 +222,11 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
    - 로그 안전(01 5절 7번): 단언은 '어느 job 하나가 `./gradlew test` 전체나 `global.logging` 필터를 정확히 그 명령으로 돌린다'였다. 묶음 job은 명령이 위 형태로 바뀌어 첫째 갈래를 채우지 못한다. 그래서 첫째 갈래를 '`backend-test-shard`가 위 명령, 위 matrix, `verify` step을 가진다'로 바꾸고 둘째 갈래(`backend-log-safety`의 `global.logging` 필터)는 그대로 둔다. 묶음들이 모든 클래스를 한 번씩 돈다는 근거는 3절과 4절이다.
    - 그대로인 것: 트리거(`pull_request`는 하위 키 없음, `push`는 `branches: [main]`), `concurrency`, 권한과 비밀값, 업로드 step의 `continue-on-error`.
    - 기존 시험의 입력: job 이름 `backend-test`, `changes`, `backend-test-shard`를 입력으로 쓰는 기존 시험은 새 규칙에 맞게 입력을 고친다. 예를 들어 `판정에_영향이_없는_키와_정리용_step은_통과한다`는 `runs-on`과 `steps`만 있는 `backend-test`를 통과로 보는데, 집계 job이 `needs`와 `if`를 요구하면 이 시험이 의도와 무관하게 실패한다. 입력의 job 이름을 임의 이름으로 바꾸거나 `backend-test` 입력에 `needs`와 `if`를 채우되, 시험이 막으려던 위협은 그대로 시험한다.
-3. **전제를 지키는 테스트**(`global.codestyle`): `backend/src/main/java`, `backend/src/test/java`, `backend/build.gradle`이 `frontend/` 폴더를 가리키는 경로(`../frontend` 등)를 담지 않는다. `backend-lint`가 PR마다 돌린다. 경로 문자열만 본다. 경로를 조립해 읽는 코드는 못 잡으며, 놓친 것은 `main` push 실행이 잡는다.
+3. **전제를 지키는 테스트**(`global.codestyle`): `backend/src/main/java`, `backend/src/test/java`, `backend/build.gradle`이 `frontend/` 폴더를 가리키는 경로(`../frontend` 등)를 담지 않는다. `backend-lint`가 PR마다 돌린다. 경로 문자열만 본다.
+   - Java 파일은 주석(`//`, `/* */`, Javadoc)을 빼고 본다. 실제 파일 접근이 없는 설명 주석이 CI를 실패시키지 않게 하려는 것이다(2026-12-10 run 48446798385에서 클래스 설명의 `frontend/` 한 단어로 `backend-lint`와 묶음 1이 실패했다).
+   - 문자열 리터럴(텍스트 블록 포함)과 문자 리터럴 안의 `//`, `/*`는 주석으로 보지 않는다. 그래서 주석 옆이나 뒤의 실제 경로 사용은 계속 잡힌다.
+   - `build.gradle`은 주석도 본다. Groovy는 슬래시 문자열 등 문자열 문법이 달라 주석을 가려내지 않는다.
+   - 경로를 조립해 읽는 코드는 못 잡으며, 놓친 것은 `main` push 실행이 잡는다.
 
 경계: 이 테스트들은 `ci.yml`과 스크립트의 모양과 판정만 본다. PR의 코드가 `ci.yml`, 스크립트, 테스트를 함께 바꾸는 우회는 PR 리뷰가 본다(01 5절의 경계와 같다). `main` push가 전체를 돌아 마지막으로 잡는다.
 
