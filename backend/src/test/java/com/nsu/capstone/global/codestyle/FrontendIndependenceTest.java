@@ -23,8 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("backend의 frontend 폴더 독립")
 class FrontendIndependenceTest {
 
-    private static final Pattern FRONTEND_PATH =
-            Pattern.compile("(?:\\.{1,2}/)*\\.\\./(?:\\.{1,2}/)*frontend\\b|(?<![A-Za-z0-9._:/-])frontend/");
+    private static final Pattern FRONTEND_PATH = Pattern.compile(
+            "(?:\\.{1,2}/)*\\.\\./(?:\\.{1,2}/)*frontend(?![A-Za-z0-9_.-])|(?<![A-Za-z0-9._:/-])frontend/");
 
     private static final Pattern PATH_CALL =
             Pattern.compile("(?:Path\\.of|Paths\\.get|new\\s+File|\\.resolve|\\.resolveSibling)\\s*\\(");
@@ -230,6 +230,16 @@ class FrontendIndependenceTest {
                 "Path.of(\"backend\").resolve(\"src\")",
                 "log.info(\"frontend\")",
                 "assertThat(name).isEqualTo(\"frontend\")")) {
+            assertThat(violations(source)).as(source).isEmpty();
+        }
+    }
+
+    @Test
+    void 상위_폴더를_거쳐도_이름이_frontend로_시작할_뿐인_폴더는_위반이_아니다() {
+        for (String source : List.of(
+                "var p = \"../frontend-old/package.json\";",
+                "Path.of(\"../frontend-old/package.json\")",
+                "var p = \"../frontend.bak/a\";")) {
             assertThat(violations(source)).as(source).isEmpty();
         }
     }
