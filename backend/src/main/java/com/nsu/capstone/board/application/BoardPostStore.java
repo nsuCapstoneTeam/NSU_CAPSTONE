@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -88,6 +89,19 @@ class BoardPostStore {
                         .param("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
                         .update()
                 == 1;
+    }
+
+    /** 지우지 않은 글을 저장한 작성 시각 내림차순, 같으면 id 내림차순으로 {@code limit}개까지 읽는다. */
+    List<BoardPost> latest(int limit) {
+        return jdbc.sql("""
+                SELECT id, author_id, category, title, body, created_at
+                FROM board_posts
+                WHERE deleted_at IS NULL
+                ORDER BY created_at DESC, id DESC
+                LIMIT :limit""")
+                .param("limit", limit)
+                .query(BoardPostStore::livePost)
+                .list();
     }
 
     /** 지우지 않은 글 하나. 지운 글과 없는 글은 비어 있다. */

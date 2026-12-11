@@ -6,6 +6,7 @@ import com.nsu.capstone.board.application.PostSubmission;
 import com.nsu.capstone.board.presentation.dto.BoardPostKeyReusedResponse;
 import com.nsu.capstone.board.presentation.dto.BoardPostRequest;
 import com.nsu.capstone.board.presentation.dto.BoardPostResponse;
+import com.nsu.capstone.board.presentation.dto.BoardPostSliceResponse;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -108,6 +110,20 @@ public class BoardPostController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String postId) {
         posts.delete(userId(jwt), postId(postId));
+    }
+
+    @GetMapping
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "VALIDATION_ERROR(cursor·size·category)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public BoardPostSliceResponse list(
+            @AuthenticationPrincipal Jwt jwt,
+            @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+                    @RequestParam(required = false)
+                    String size) {
+        return BoardPostSliceResponse.from(posts.list(userId(jwt), size));
     }
 
     @GetMapping("/{postId}")

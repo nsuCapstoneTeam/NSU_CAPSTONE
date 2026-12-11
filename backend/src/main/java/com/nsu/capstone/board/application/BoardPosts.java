@@ -10,10 +10,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -44,6 +46,22 @@ public class BoardPosts {
             doDelete(callerId, postId);
             return null;
         });
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public BoardPostSlice list(UUID callerId, @Nullable String rawSize) {
+        PageSize size = PageSize.parse(rawSize);
+        // 한 건 더 읽어 다음 쪽이 있는지 안다. 그래야 마지막 쪽 뒤에 빈 쪽이 오지 않는다
+        List<BoardPost> fetched = store.latest(size.value() + 1);
+        boolean hasNext = fetched.size() > size.value();
+        List<BoardPost> page = hasNext ? fetched.subList(0, size.value()) : fetched;
+        // 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수가 작성자 수와 관계없이 같다(14 §13.3)
+        Map<UUID, AuthorDisplay> authorsById = authors.displayOf(
+                page.stream().map(BoardPost::authorId).distinct().toList());
+        List<BoardPostView> items = page.stream()
+                .map(post -> view(post, callerId, authorsById))
+                .toList();
+        return new BoardPostSlice(items, hasNext ? PostCursor.of(page.getLast()).encode() : null);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -117,7 +135,11 @@ public class BoardPosts {
     }
 
     private BoardPostView view(BoardPost post, UUID callerId) {
-        AuthorDisplay author = authors.displayOf(List.of(post.authorId())).get(post.authorId());
+        return view(post, callerId, authors.displayOf(List.of(post.authorId())));
+    }
+
+    private static BoardPostView view(BoardPost post, UUID callerId, Map<UUID, AuthorDisplay> authorsById) {
+        AuthorDisplay author = authorsById.get(post.authorId());
         return new BoardPostView(
                 post.id(),
                 post.category(),
