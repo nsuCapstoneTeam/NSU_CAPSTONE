@@ -8,15 +8,10 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 /** 저장과 DB(계약 18 §10 "저장과 DB"). */
 class SavedArtistSchemaIntegrationTest extends SavedArtistIntegrationTestBase {
-
-    @Autowired
-    DataSource dataSource;
 
     @Test
     void 기본_키() {

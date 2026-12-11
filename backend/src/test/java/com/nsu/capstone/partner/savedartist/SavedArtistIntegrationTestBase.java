@@ -3,11 +3,24 @@ package com.nsu.capstone.partner.savedartist;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
 
 abstract class SavedArtistIntegrationTestBase extends EventIntegrationTestBase {
+
+    /** 다른 스레드나 연결을 기다리는 테스트의 상한(초) */
+    static final long WAIT_SECONDS = 10;
+
+    @Autowired
+    DataSource dataSource;
 
     protected User artist;
 
@@ -49,5 +62,76 @@ abstract class SavedArtistIntegrationTestBase extends EventIntegrationTestBase {
                 role == UserRole.ARTIST
                         ? User.createArtist(uuid, email, "hash", "01011112222")
                         : User.createEventPartner(uuid, email, "hash", "01011112222"));
+    }
+
+    /** 이 문장 조각을 가진 연결이 잠금을 기다리는 상태가 될 때까지 기다린다. 잠깐 자는 것으로 순서를 가정하지 않는다. */
+    void awaitLockWait(String queryFragment) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (System.nanoTime() < deadline) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
+    }
+
+    /** 다른 연결이 문장을 실행한 채 커밋하지 않는다. {@link #commit()}은 커밋, {@link #close()}는 롤백해서 잠금을 푼다. */
+    final class HeldLock implements AutoCloseable {
+
+        private final Connection connection;
+
+        HeldLock(String... statements) throws SQLException {
+            connection = dataSource.getConnection();
+            try {
+                connection.setAutoCommit(false);
+                for (String sql : statements) {
+                    execute(sql);
+                }
+            } catch (SQLException | RuntimeException exception) {
+                connection.rollback();
+                connection.close();
+                throw exception;
+            }
+        }
+
+        void execute(String sql) throws SQLException {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(sql);
+            }
+        }
+
+        /** 결과 행 수를 센다. */
+        int countRows(String sql) throws SQLException {
+            try (Statement statement = connection.createStatement();
+                    ResultSet rows = statement.executeQuery(sql)) {
+                int count = 0;
+                while (rows.next()) {
+                    count++;
+                }
+                return count;
+            }
+        }
+
+        void commit() throws SQLException {
+            connection.commit();
+        }
+
+        /** 두 번 불러도 된다. 기다리는 쪽을 먼저 풀려고 블록 안에서 닫는 테스트가 있다. */
+        @Override
+        public void close() throws SQLException {
+            if (connection.isClosed()) {
+                return;
+            }
+            try {
+                connection.rollback();
+            } finally {
+                connection.close();
+            }
+        }
     }
 }

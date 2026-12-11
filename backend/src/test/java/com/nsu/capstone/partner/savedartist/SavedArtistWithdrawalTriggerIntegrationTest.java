@@ -9,16 +9,11 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
 /** 탈퇴 파기와 격리 수준(계약 18 §6.3, §10 "탈퇴 파기"·"격리 수준"). */
 class SavedArtistWithdrawalTriggerIntegrationTest extends SavedArtistIntegrationTestBase {
-
-    @Autowired
-    DataSource dataSource;
 
     User otherPartner;
     User otherArtist;
