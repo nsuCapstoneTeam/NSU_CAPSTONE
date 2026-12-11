@@ -214,6 +214,35 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         assertRejectedBy("ck_music_deleted_reason", "music", with(deletedSong(), "deleted_reason", "USER_REQUEST"));
     }
 
+    @Test
+    void 파일_정리_칸은_삭제한_곡에만_쓰고_시도_횟수는_음수가_아니다() {
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted", "music", with(declaredSong(), "objects_purge_attempts", 1));
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted",
+                "music",
+                with(declaredSong(), "objects_purged_at", Timestamp.from(NOW)));
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted",
+                "music",
+                with(declaredSong(), "objects_purge_due_at", Timestamp.from(NOW)));
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted", "music", with(declaredSong(), "objects_retain_documents", true));
+        assertRejectedBy(
+                "ck_music_objects_purge_attempts", "music", with(artistDeletedSong(), "objects_purge_attempts", -1));
+
+        Map<String, Object> purged = artistDeletedSong();
+        purged.put("objects_purge_attempts", 3);
+        purged.put("objects_purge_due_at", Timestamp.from(NOW));
+        purged.put("objects_purged_at", Timestamp.from(NOW));
+        purged.put("objects_retain_documents", true);
+        insert("music", purged);
+    }
+
+    private Map<String, Object> artistDeletedSong() {
+        return with(deletedSong(), "deleted_reason", "ARTIST_DELETED");
+    }
+
     private Map<String, Object> license(Map<String, Object> song) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("id", uuidV7Generator.generate());
