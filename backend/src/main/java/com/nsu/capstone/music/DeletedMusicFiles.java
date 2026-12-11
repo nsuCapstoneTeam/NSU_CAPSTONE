@@ -31,7 +31,8 @@ class DeletedMusicFiles {
                         RETURNING m.id, m.objects_purge_attempts
                         """)
                 .param("batchSize", batchSize)
-                .query((rs, rowNum) -> new ClaimedSong(rs.getObject("id", UUID.class), rs.getInt("objects_purge_attempts")))
+                .query((rs, rowNum) ->
+                        new ClaimedSong(rs.getObject("id", UUID.class), rs.getInt("objects_purge_attempts")))
                 .list();
     }
 
@@ -43,9 +44,7 @@ class DeletedMusicFiles {
         jdbc.sql("""
                         UPDATE music SET objects_purged_at = now()
                         WHERE id IN (:ids) AND deleted_at IS NOT NULL AND objects_purged_at IS NULL
-                        """)
-                .param("ids", musicIds)
-                .update();
+                        """).param("ids", musicIds).update();
     }
 
     /** 빌린 곡과 이번까지 맡은 횟수 */

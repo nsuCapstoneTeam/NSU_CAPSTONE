@@ -32,6 +32,10 @@ class DeletedMusicFileSweepConfig {
             DeletedMusicFileSweepProperties properties,
             MusicProperties music) {
         return new DeletedMusicFileSweeper(
-                new DeletedMusicFiles(jdbc), table, store, properties.batchSize(), music.storage().enabled());
+                new DeletedMusicFiles(jdbc),
+                table,
+                store,
+                properties.batchSize(),
+                music.storage().enabled());
     }
 }

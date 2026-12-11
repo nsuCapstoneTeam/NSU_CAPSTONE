@@ -183,7 +183,8 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
     }
 
     private HttpResponse<String> deleteSong(String musicId) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/me/music/" + musicId))
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/me/music/" + musicId))
                 .header("Authorization", bearer(artist))
                 .DELETE()
                 .build();

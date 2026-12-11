@@ -35,8 +35,7 @@ class MusicDeletions {
             if (!table.deleteByArtist(artist, songId)) {
                 // 행이 있는데 중단되지 않았으면 잠금 규칙 밖의 변경이 끼어든 것이라 404로 답한다
                 boolean isSuspended = table.isLiveSongSuspended(artist, songId).orElse(false);
-                throw new BusinessException(
-                        isSuspended ? ErrorCode.MUSIC_RIGHTS_SUSPENDED : ErrorCode.MUSIC_NOT_FOUND);
+                throw new BusinessException(isSuspended ? ErrorCode.MUSIC_RIGHTS_SUSPENDED : ErrorCode.MUSIC_NOT_FOUND);
             }
             // 잠금 안에서 읽어, 먼저 커밋된 등록 정보 제출의 새 등록증도 지운다
             if (isStorageEnabled) {

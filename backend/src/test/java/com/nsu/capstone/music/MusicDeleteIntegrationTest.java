@@ -158,7 +158,8 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         deleteSong(artist, deletedTwice.musicId().toString()).andExpect(status().isNoContent());
         List<Map<String, Object>> before = jdbcTemplate.queryForList(SONG_STATE);
 
-        for (UUID target : List.of(othersSong.musicId(), UUID.randomUUID(), rejected.musicId(), deletedTwice.musicId())) {
+        for (UUID target :
+                List.of(othersSong.musicId(), UUID.randomUUID(), rejected.musicId(), deletedTwice.musicId())) {
             deleteSong(artist, target.toString())
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("MUSIC_NOT_FOUND"));
@@ -211,7 +212,10 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
     @Test
     void API_문서에_곡_삭제와_응답_코드가_있다() throws Exception {
         JsonNode operation = objectMapper
-                .readTree(mockMvc.perform(get("/v3/api-docs")).andReturn().getResponse().getContentAsString())
+                .readTree(mockMvc.perform(get("/v3/api-docs"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
                 .path("paths")
                 .path("/api/v1/me/music/{musicId}")
                 .path("delete");
@@ -468,7 +472,8 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         }
 
         assertThat(statuses).containsExactlyInAnyOrder(204, 404);
-        assertThat(((Number) songRow(song.musicId()).get("audio_revision")).longValue()).isEqualTo(2);
+        assertThat(((Number) songRow(song.musicId()).get("audio_revision")).longValue())
+                .isEqualTo(2);
     }
 
     @Test
@@ -565,11 +570,10 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         MusicTable.NewSong swept = heldId.equals(first.musicId()) ? second : first;
         assertThat(store.deletes)
                 .containsExactlyInAnyOrder(
-                        swept.audioKey().getValue(), swept.licenses().getFirst().key().getValue());
+                        swept.audioKey().getValue(),
+                        swept.licenses().getFirst().key().getValue());
         assertThat(songRow(swept.musicId()).get("objects_purged_at")).isNotNull();
-        assertThat(songRow(heldId))
-                .containsEntry("objects_purged_at", null)
-                .containsEntry("objects_purge_attempts", 1);
+        assertThat(songRow(heldId)).containsEntry("objects_purged_at", null).containsEntry("objects_purge_attempts", 1);
     }
 
     @Test
@@ -604,7 +608,10 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
     }
 
     private int deleteStatus(MusicTable.NewSong song) throws Exception {
-        return deleteSong(artist, song.musicId().toString()).andReturn().getResponse().getStatus();
+        return deleteSong(artist, song.musicId().toString())
+                .andReturn()
+                .getResponse()
+                .getStatus();
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
@@ -623,7 +630,8 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
     }
 
     private ObjectKey recordCertificate(MusicTable.NewSong song) {
-        UUID ownerId = jdbcTemplate.queryForObject("SELECT artist_id FROM music WHERE id = ?", UUID.class, song.musicId());
+        UUID ownerId =
+                jdbcTemplate.queryForObject("SELECT artist_id FROM music WHERE id = ?", UUID.class, song.musicId());
         MusicFixtures.recordSandboxVerification(jdbcTemplate, uuidV7Generator, ownerId);
         UUID verificationId = jdbcTemplate.queryForObject(
                 "SELECT id FROM identity_verifications WHERE user_id = ? ORDER BY verified_at DESC LIMIT 1",
@@ -635,7 +643,8 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                     scope.lockArtist(ownerId),
                     new MusicTable.Registration(
                             song.musicId(),
-                            new RegistrationNumber("DEMO-C-2026-" + song.musicId().toString().substring(0, 6)),
+                            new RegistrationNumber(
+                                    "DEMO-C-2026-" + song.musicId().toString().substring(0, 6)),
                             NOW,
                             verificationId,
                             certificate,

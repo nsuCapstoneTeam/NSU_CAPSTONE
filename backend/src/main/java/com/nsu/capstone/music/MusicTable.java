@@ -10,12 +10,12 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -273,7 +273,8 @@ class MusicTable {
                 .param("ids", musicIds)
                 .query((rs, rowNum) -> Map.entry(rs.getObject(1, UUID.class), ObjectKey.stored(rs.getString(2))))
                 .list()
-                .forEach(row -> keys.computeIfAbsent(row.getKey(), id -> new ArrayList<>()).add(row.getValue()));
+                .forEach(row -> keys.computeIfAbsent(row.getKey(), id -> new ArrayList<>())
+                        .add(row.getValue()));
         return keys;
     }
 
