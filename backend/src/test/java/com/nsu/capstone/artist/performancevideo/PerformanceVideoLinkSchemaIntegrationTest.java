@@ -2,6 +2,7 @@ package com.nsu.capstone.artist.performancevideo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** 17 §5.1 "DB가 지키는 것"과 §9 "DB 제약". 운영자 SQL처럼 앱을 거치지 않은 INSERT도 막힌다. */
@@ -46,6 +47,32 @@ class PerformanceVideoLinkSchemaIntegrationTest extends PerformanceVideoLinkInte
         assertThat(sqlState(() -> insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "가".repeat(61))))
                 .isEqualTo("22001");
         assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
+    void 신고_처리_기록은_대상_아티스트를_비울_수_있고_플랫폼과_있는_아티스트만_받는다() {
+        String insert = "INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)"
+                + " VALUES (?, ?, ?::uuid, now())";
+
+        assertThat(sqlState(() -> jdbcTemplate.update(insert, "YOUTUBE", YOUTUBE_ID, null)))
+                .isEqualTo("OK");
+        assertThat(sqlState(() -> jdbcTemplate.update(insert, "VIMEO", "76979871", artist.getId())))
+                .isEqualTo("OK");
+        assertThat(sqlState(() -> jdbcTemplate.update(insert, "TIKTOK", YOUTUBE_ID, null)))
+                .isEqualTo(CHECK_VIOLATION);
+        assertThat(sqlState(() -> jdbcTemplate.update(insert, "YOUTUBE", YOUTUBE_ID, UUID.randomUUID())))
+                .isEqualTo("23503");
+        assertThat(sqlState(() -> jdbcTemplate.update(insert, null, YOUTUBE_ID, null)))
+                .isEqualTo("23502");
+        assertThat(sqlState(() -> jdbcTemplate.update(insert, "YOUTUBE", null, null)))
+                .isEqualTo("23502");
+        assertThat(sqlState(() -> jdbcTemplate.update(
+                        "INSERT INTO performance_video_link_takedowns (platform, video_id) VALUES ('YOUTUBE', ?)",
+                        YOUTUBE_ID)))
+                .isEqualTo("23502");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_takedowns WHERE id IS NOT NULL", Long.class))
+                .isEqualTo(2);
     }
 
     @Test

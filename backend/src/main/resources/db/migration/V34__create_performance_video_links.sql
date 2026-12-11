@@ -134,3 +134,13 @@ END $$;
 CREATE TRIGGER trg_performance_video_links_record_deletion
     AFTER DELETE ON performance_video_links
     FOR EACH ROW EXECUTE FUNCTION performance_video_links_record_deletion();
+
+-- 신고 처리 기록(ADR 11·15번): runbook이 지울 대상을 먼저 남긴다. 표만 백업에서 되돌릴 때 이 기록에 맞고
+-- 기록 이전에 추가된 행은 옮기지 않는다. artist_id가 비면 그 영상의 모든 아티스트다. 35일 정리는 runbook SQL이 한다.
+CREATE TABLE performance_video_link_takedowns (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    platform    TEXT        NOT NULL CHECK (platform IN ('YOUTUBE', 'VIMEO')),
+    video_id    TEXT        NOT NULL,
+    artist_id   UUID        REFERENCES users (id),
+    recorded_at TIMESTAMPTZ NOT NULL
+);

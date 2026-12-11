@@ -33,6 +33,7 @@ abstract class PerformanceVideoLinkIntegrationTestBase extends EventIntegrationT
     @AfterEach
     void deletePerformanceVideoLinks() {
         jdbcTemplate.update("DELETE FROM performance_video_links");
+        jdbcTemplate.update("DELETE FROM performance_video_link_takedowns");
     }
 
     /** 운영자 SQL처럼 앱을 거치지 않고 한 행을 넣는다. */
