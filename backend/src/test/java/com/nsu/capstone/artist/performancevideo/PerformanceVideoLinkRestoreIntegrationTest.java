@@ -124,6 +124,19 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 .andExpect(jsonPath("$.items[0].id").value(lostByAccident));
     }
 
+    @Test
+    void 백업_시각이_35일_넘게_지났으면_아무것도_옮기지_않고_롤백된다() {
+        List<String> rows = List.of(backupRow(UUID.randomUUID(), artist.getId(), "DDDDDDDDD01"));
+        OffsetDateTime backupAt = OffsetDateTime.now().minusDays(36);
+
+        assertThatThrownBy(() -> restore(rows, backupAt, null))
+                .isInstanceOf(SQLException.class)
+                .hasMessageContaining("35일");
+
+        assertThat(totalRows()).isZero();
+        assertThat(guardTriggerState()).as("롤백된 뒤의 삽입 가드 트리거 상태").isEqualTo("O");
+    }
+
     /**
      * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 실패하면 전체를 롤백하고 예외를 다시 던진다.
      *
@@ -133,12 +146,27 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         restore(backupRows, null);
     }
 
-    /** @param accidentAt 되돌릴 사고가 잘못된 DELETE였으면 그 기록의 지운 시각. TRUNCATE처럼 기록이 없는 사고면 null이다. */
     private void restore(List<String> backupRows, OffsetDateTime accidentAt) throws SQLException {
+        restore(backupRows, OffsetDateTime.now(), accidentAt);
+    }
+
+    /** @param accidentAt 되돌릴 사고가 잘못된 DELETE였으면 그 기록의 지운 시각. TRUNCATE처럼 기록이 없는 사고면 null이다. */
+    /**
+     * @param backupAt 백업을 뜬 시각. 지운 링크 기록은 35일치만 남으므로 35일 이상 지났으면 멈춘다.
+     */
+    private void restore(List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt)
+            throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
                 statement.execute("SET LOCAL lock_timeout = '3s'");
+                statement.execute("""
+                        DO $$
+                        BEGIN
+                            IF now() - '%s'::timestamptz >= interval '35 days' THEN
+                                RAISE EXCEPTION '백업이 35일 이상 지나 지운 링크 기록으로 되살아남을 막을 수 없다';
+                            END IF;
+                        END $$""".formatted(backupAt));
                 statement.execute("CREATE TEMP TABLE performance_video_links_restore (LIKE performance_video_links)"
                         + " ON COMMIT DROP");
                 statement.execute("INSERT INTO performance_video_links_restore"
