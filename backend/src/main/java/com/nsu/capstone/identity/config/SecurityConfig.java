@@ -96,6 +96,11 @@ public class SecurityConfig {
     private static final RequestMatcher AI_RECOMMENDATION_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/ai-recommendation");
 
+    // 17 §4.4 검사 순서도 같다. 역할(403)이 본문 해석(400)과 경로 값 검사보다 앞이어야 한다
+    private static final RequestMatcher PERFORMANCE_VIDEO_LINK_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links/**"));
+
     // shortcut: API 문서 경로를 로그인 없이 연다, app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
     // 배포는 SPRINGDOC_API_DOCS_ENABLED=false로 문서를 끄며, 이 값을 빠뜨리면 열린다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
@@ -172,6 +177,8 @@ public class SecurityConfig {
                         .requestMatchers(MUSIC_ENDPOINTS)
                         .hasRole("ARTIST")
                         .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
+                        .hasRole("ARTIST")
+                        .requestMatchers(PERFORMANCE_VIDEO_LINK_ENDPOINTS)
                         .hasRole("ARTIST")
                         .anyRequest()
                         .authenticated())

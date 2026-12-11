@@ -3,6 +3,7 @@ package com.nsu.capstone.artist.performancevideo;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistReadAccess;
+import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.time.Clock;
@@ -30,6 +31,7 @@ class PerformanceVideoLinkService {
 
     private final PerformanceVideoLinkRepository repository;
     private final ArtistReadAccess readAccess;
+    private final ArtistWriteAccess writeAccess;
     private final UuidV7Generator uuidV7Generator;
     private final Clock clock;
 
@@ -47,6 +49,7 @@ class PerformanceVideoLinkService {
     PerformanceVideoLink add(UUID artistId, PerformanceVideoLinkRequest request) {
         repository.limitLockWait();
         try {
+            writeAccess.require(artistId);
             PerformanceVideoLinkDraft draft = request.toDraft();
             ParsedVideo video = draft.video();
             repository.lockArtist(artistId);
