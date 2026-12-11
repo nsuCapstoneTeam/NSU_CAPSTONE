@@ -152,6 +152,37 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 남의_글은_403이고_지운_글과_없는_id는_404이고_형식이_틀린_id는_400이며_어느_경우도_행을_바꾸지_않는다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        User other = partnerWithProfile("other@example.com", "다른 기획", "다른 기획사");
+        String id = createdId(writer, "FREE", "제목", "본문");
+        String untouched = rowVersion(id);
+
+        putBoard(other, id, "FREE", "남이 고침", "남이 고침")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        assertThat(rowVersion(id)).isEqualTo(untouched);
+
+        putBoard(writer, UUID.randomUUID().toString(), "FREE", "제목", "본문")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("BOARD_POST_NOT_FOUND"));
+        for (String malformed : new String[] {"abc", UUID.randomUUID().toString().toUpperCase(), "123"}) {
+            putBoard(writer, malformed, "FREE", "제목", "본문")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_BOARD_POST_ID"));
+        }
+
+        deleteBoard(writer, id).andExpect(status().isNoContent());
+        String deleted = rowVersion(id);
+        for (User caller : new User[] {writer, other}) {
+            putBoard(caller, id, "FREE", "지운 글 고침", "지운 글 고침")
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("BOARD_POST_NOT_FOUND"));
+        }
+        assertThat(rowVersion(id)).isEqualTo(deleted);
+    }
+
+    @Test
     void 분류만_다른_요청은_바꾼다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         String id = createdId(writer, "FREE", "제목", "본문");

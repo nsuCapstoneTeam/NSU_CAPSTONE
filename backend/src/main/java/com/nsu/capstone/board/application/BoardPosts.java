@@ -89,8 +89,7 @@ public class BoardPosts {
 
     private BoardPostView doEdit(UUID callerId, UUID postId, PostSubmission submission) {
         PostDraft draft = PostDraft.parse(submission);
-        BoardPost post = store.lockOwnLive(postId, callerId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.BOARD_POST_NOT_FOUND));
+        BoardPost post = store.lockOwnLive(postId, callerId).orElseThrow(() -> notEditable(postId, callerId));
         if (post.hasSameContent(draft)) {
             return view(post, callerId);
         }
@@ -98,6 +97,16 @@ public class BoardPosts {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         store.update(postId, draft, now);
         return view(post.edited(draft, now), callerId);
+    }
+
+    /**
+     * 작성자의 지우지 않은 글을 잠그지 못했다. 지운 글은 작성자에게도 없는 글과 같다. 지우지 않은 남의 글만 403이다(14 §7.1).
+     */
+    private BusinessException notEditable(UUID postId, UUID callerId) {
+        boolean othersLivePost = store.owner(postId)
+                .filter(owner -> owner.deletedAt() == null && !owner.authorId().equals(callerId))
+                .isPresent();
+        return new BusinessException(othersLivePost ? ErrorCode.ACCESS_DENIED : ErrorCode.BOARD_POST_NOT_FOUND);
     }
 
     private void doDelete(UUID callerId, UUID postId) {
