@@ -16,7 +16,7 @@
 1. **저장하는 사람은 EVENT_PARTNER뿐이다.** URL 규칙(`SecurityConfig`)과 `@PreAuthorize("hasRole('EVENT_PARTNER')")`가 막는다. ARTIST는 세 경로 모두 `403 ACCESS_DENIED`다.
 2. **저장 대상의 식별자는 `artistId`(= ARTIST의 `users.id`)다.** 추천 응답 `recommendations[].artistId`(02 §2.1)와 같은 값이다. 화면이 브라우저에 저장한 값은 서버로 옮기지 않는다.
 3. **엔드포인트는 셋이다.**
-   - `GET /api/v1/me/saved-artists?page&size`: 00 §5 offset 페이지, `PageResponse` 재사용. 정렬은 `savedAt` 내림차순, 같으면 `artistId` 내림차순.
+   - `GET /api/v1/me/saved-artists?page&size`: 00 §5 offset 페이지, `PageResponse` 재사용. 정렬은 DB에 기록한 저장 시각 내림차순, 그 시각이 정확히 같을 때만 `artistId` 내림차순(응답 `savedAt`은 초 단위라 화면은 서버 순서를 그대로 쓴다).
    - `PUT /api/v1/me/saved-artists/{artistId}`: 멱등. 새로 저장했든 이미 있었든 `204`. 처음 저장 시각을 지킨다. 본문 없음.
    - `DELETE /api/v1/me/saved-artists/{artistId}`: 멱등. 행이 없어도 `204`. 계정 상태와 대상을 보지 않는다(개인정보보호법 §36).
    - 한 명만 묻는 조회와 추천 응답의 `isSaved`는 두지 않는다. 화면은 목록(`size=100`)으로 집합을 만든다.
