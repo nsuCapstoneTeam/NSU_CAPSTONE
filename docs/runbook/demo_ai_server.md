@@ -57,7 +57,7 @@ Docker를 설치하고, `/opt/nsu-ai`에 compose 파일과 `.env`를 두고, 고
 ssh <계정>@<AI 공인 IP> "sudo sed -i 's/^DB_HOST=.*/DB_HOST=<RDS 엔드포인트>/' /opt/nsu-ai/.env"
 ```
 
-AI 코드를 바꿔 새 이미지를 낼 때는 `ai.env.example`의 `AI_IMAGE`와 `setup-server.sh`의 `AI_COMMIT`을 함께 바꾸고, 서버의 `/opt/nsu-ai/.env`도 고친다(설치 스크립트는 이미 있는 `.env`를 덮어쓰지 않는다).
+AI 코드를 바꿔 새 이미지를 낼 때는 `ai.env.example`의 `AI_IMAGE`와 `setup-server.sh`의 `AI_COMMIT`을 함께 바꾸고, 서버의 `/opt/nsu-ai/.env`도 고친다(설치 스크립트는 이미 있는 `.env`를 덮어쓰지 않는다). 그다음 설치 스크립트를 다시 돌린다. 이미지의 커밋이 `AI_COMMIT`과 다르면 멈추고, 모델 revision이 바뀌었으면 새 모델 파일도 hard link로 바꾼다. 설치 스크립트는 서버를 켜지 않으므로 ④의 6번(migration과 `up -d`)을 다시 한다.
 
 ## ④ DB 계정을 만들고 켜기
 
@@ -124,6 +124,15 @@ Spring backend를 한 번 배포해 RDS에 DB와 `vector` 확장이 있어야 �
 ## ⑤ Spring 연결
 
 음원 등록을 켜는 것은 사람 승인이다([배포 요구사항](./demo_deployment.md) S14, 2026-12-11 승인). ACTIVE 통지(`notify-active`)는 켜지 않는다.
+
+HTTP로 연결하는 동안에는 `RECOMMENDATION_AI_SERVICE_TOKEN`이 없어야 한다. 있으면 새 backend가 기동하지 못해 API 전체가 멈춘다. 먼저 이름만 조회해 `[]`인지 본다.
+
+```bash
+aws ssm describe-parameters --parameter-filters Key=Name,Values=/nsu-demo/RECOMMENDATION_AI_SERVICE_TOKEN \
+  --query 'Parameters[].Name' --profile nsu-demo --region ap-northeast-2
+```
+
+이름이 나오면 지운 뒤 진행한다(`aws ssm delete-parameter --name /nsu-demo/RECOMMENDATION_AI_SERVICE_TOKEN --profile nsu-demo --region ap-northeast-2`).
 
 1. 운영자 PC에서 값 두 개를 넣는다.
 

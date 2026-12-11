@@ -44,13 +44,17 @@ install -m 644 "$SRC/compose.yaml" "$HERE/compose.override.yaml" "$APP/"
 if [[ ! -f "$APP/.env" ]]; then
   token="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
   ip="$(curl -fsS -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/local-ipv4)"
-  (umask 077; sed "s/^AI_BIND_IP=.*/AI_BIND_IP=$ip/" "$HERE/ai.env.example" > "$APP/.env")
+  # 쓰다가 끊기면 다음 실행이 반쯤 쓴 .env를 그대로 쓴다. 임시 파일(권한 600)에 다 쓴 뒤 옮긴다.
+  tmp="$(mktemp "$APP/.env.XXXXXX")"
+  sed "s/^AI_BIND_IP=.*/AI_BIND_IP=$ip/" "$HERE/ai.env.example" > "$tmp"
+  mv "$tmp" "$APP/.env"
 fi
 
 echo "== 3/4 AI 이미지 받기 (약 3GB)"
 image="$(sed -n 's/^AI_IMAGE=//p' "$APP/.env")"
 docker pull "$image"
-echo "이미지 revision: $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+[[ "$revision" == "$AI_COMMIT" ]] || { echo "AI 이미지의 커밋($revision)과 AI_COMMIT($AI_COMMIT)이 다릅니다" >&2; exit 1; }
 
 echo "== 4/4 모델 내려받기 (약 1.2GB, 가장 오래 걸립니다)"
 # 모델 캐시는 개발 이미지의 도구로 채운다(AI 저장소 docs/guides/DEVELOPMENT_ENVIRONMENT.md).
@@ -64,12 +68,18 @@ dev run --rm --no-deps ai python -m scripts.embedding.validate_calibration_text_
 
 # AI 코드(AI_COMMIT)는 체크포인트의 실제 경로에서 revision을 읽는다. 모델 캐시의 symlink를 그대로 두면
 # blobs/ 경로로 풀려 음원 등록만 500(audio_checkpoint_revision_mismatch)이 된다. 같은 파일의 hard link로 바꾼다.
-checkpoint="$(docker volume inspect -f '{{.Mountpoint}}' nsu-ai_huggingface_cache)/hub/models--microsoft--msclap/snapshots/c47d441165daa21986ead0850660917636a81775/CLAP_weights_2023.pth"
-[[ -f "$checkpoint" ]] || { echo "모델 파일이 없습니다: $checkpoint" >&2; exit 1; }
-if [[ -L "$checkpoint" ]]; then
-  ln -f "$(readlink -f "$checkpoint")" "$checkpoint.tmp"
-  mv -fT "$checkpoint.tmp" "$checkpoint"
-fi
+# 모델 revision이 바뀌면 snapshot 폴더가 늘어나므로 revision을 적지 않고 모두 본다.
+snapshots="$(docker volume inspect -f '{{.Mountpoint}}' nsu-ai_huggingface_cache)/hub/models--microsoft--msclap/snapshots"
+found=0
+for checkpoint in "$snapshots"/*/CLAP_weights_2023.pth; do
+  [[ -f "$checkpoint" ]] || continue
+  found=1
+  if [[ -L "$checkpoint" ]]; then
+    ln -f "$(readlink -f "$checkpoint")" "$checkpoint.tmp"
+    mv -fT "$checkpoint.tmp" "$checkpoint"
+  fi
+done
+(( found )) || { echo "모델 파일이 없습니다: $snapshots" >&2; exit 1; }
 
 echo
 echo "설치 완료. 서버 사설 IP: $(sed -n 's/^AI_BIND_IP=//p' "$APP/.env")"
