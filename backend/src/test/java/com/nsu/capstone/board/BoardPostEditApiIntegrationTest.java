@@ -7,8 +7,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
@@ -79,6 +81,74 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.editedAt").value("2026-10-18T10:01:00+09:00"));
         assertThat(rowVersion(id)).isEqualTo(edited);
+    }
+
+    private static String raw(String category, String title, String body) {
+        return "{\"category\":" + category + ",\"title\":" + title + ",\"body\":" + body + "}";
+    }
+
+    /** 작성(14 §10 "분류"·"제목"·"본문"·"필드 타입")이 거절하는 입력. 수정도 같은 상태와 code로 거절해야 한다. */
+    private static List<String> rejectedByCreate() {
+        String ok = "\"본문\"";
+        String title = "\"제목\"";
+        return List.of(
+                "{}",
+                raw("null", title, ok),
+                raw("\"free\"", title, ok),
+                raw("\"NOTICE\"", title, ok),
+                raw("\"FREE\"", "\"\"", ok),
+                raw("\"FREE\"", "\"\\u00a0 \\u00a0\"", ok),
+                raw("\"FREE\"", "\"" + "😀".repeat(101) + "\"", ok),
+                raw("\"FREE\"", "\"a\\u0000b\"", ok),
+                raw("\"FREE\"", "\"a\\u0007b\"", ok),
+                raw("\"FREE\"", "\"a\\u0085b\"", ok),
+                raw("\"FREE\"", "\"a\\tb\"", ok),
+                raw("\"FREE\"", "\"a\\nb\"", ok),
+                raw("\"FREE\"", "\"\\tab\"", ok),
+                raw("\"FREE\"", "\"a\\u2028b\"", ok),
+                raw("\"FREE\"", "\"a\\u2029b\"", ok),
+                raw("\"FREE\"", "\"a\\ud800b\"", ok),
+                raw("\"FREE\"", title, "\"\""),
+                raw("\"FREE\"", title, "\"\\n \\t \\u00a0\""),
+                raw("\"FREE\"", title, "\"" + "😀".repeat(3001) + "\""),
+                raw("\"FREE\"", title, "\"a\\u0000b\""),
+                raw("\"FREE\"", title, "\"a\\u0007b\""),
+                raw("\"FREE\"", title, "\"a\\u0085b\""),
+                raw("\"FREE\"", title, "\"a\\ud800b\""),
+                raw("\"FREE\"", title, "null"),
+                "{\"category\":\"FREE\",\"title\":\"제목\"}",
+                raw("\"FREE\"", "123", ok),
+                raw("[\"FREE\"]", title, ok),
+                raw("\"FREE\"", title, "true"),
+                raw("\"FREE\"", "{}", ok),
+                "{깨진",
+                "");
+    }
+
+    private record Outcome(int status, String code) {}
+
+    private Outcome outcome(MockHttpServletResponse response) throws Exception {
+        String content = response.getContentAsString();
+        JsonNode code = content.startsWith("{") ? objectMapper.readTree(content).get("code") : null;
+        return new Outcome(response.getStatus(), code == null ? null : code.asString());
+    }
+
+    @Test
+    void 작성이_거절하는_입력은_수정도_같은_상태와_code로_거절하고_글을_바꾸지_않는다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        String id = createdId(writer, "FREE", "제목", "본문");
+        String untouched = rowVersion(id);
+
+        for (String json : rejectedByCreate()) {
+            Outcome created = outcome(postBoardJson(writer, UUID.randomUUID().toString(), json)
+                    .andReturn()
+                    .getResponse());
+            Outcome edited = outcome(putBoardJson(writer, id, json).andReturn().getResponse());
+
+            assertThat(created.status()).as("작성이 거절하는 입력: " + json).isEqualTo(400);
+            assertThat(edited).as("수정의 결과: " + json).isEqualTo(created);
+        }
+        assertThat(rowVersion(id)).isEqualTo(untouched);
     }
 
     @Test
