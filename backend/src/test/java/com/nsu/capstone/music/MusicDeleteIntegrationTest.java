@@ -499,6 +499,40 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 정리_작업은_기한이_지난_곡을_오래된_순으로_한_번에_정한_수만큼만_맡는다() throws Exception {
+        MusicTable.NewSong oldest = insertSong(artist);
+        MusicTable.NewSong older = insertSong(artist);
+        MusicTable.NewSong newest = insertSong(artist);
+        MusicTable.NewSong notYetDue = insertSong(artist);
+        MusicTable.NewSong alreadyPurged = insertSong(artist);
+        MusicTable.NewSong live = insertSong(artist);
+        for (MusicTable.NewSong song : List.of(oldest, older, newest, notYetDue, alreadyPurged)) {
+            deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+        }
+        setDeletedAt(oldest, "now() - interval '3 hours'");
+        setDeletedAt(older, "now() - interval '2 hours'");
+        setDeletedAt(newest, "now() - interval '1 hour'");
+        jdbcTemplate.update(
+                "UPDATE music SET objects_purge_due_at = now() + interval '1 hour' WHERE id = ?", notYetDue.musicId());
+        jdbcTemplate.update("UPDATE music SET objects_purged_at = now() WHERE id = ?", alreadyPurged.musicId());
+
+        List<DeletedMusicFiles.ClaimedSong> first = new DeletedMusicFiles(jdbc).claim(2);
+        List<DeletedMusicFiles.ClaimedSong> rest = new DeletedMusicFiles(jdbc).claim(100);
+
+        assertThat(first)
+                .extracting(DeletedMusicFiles.ClaimedSong::musicId)
+                .containsExactly(oldest.musicId(), older.musicId());
+        assertThat(rest).extracting(DeletedMusicFiles.ClaimedSong::musicId).containsExactly(newest.musicId());
+        assertThat(songRow(live.musicId())).containsEntry("objects_purge_attempts", 0);
+        assertThat(songRow(notYetDue.musicId())).containsEntry("objects_purge_attempts", 0);
+        assertThat(songRow(alreadyPurged.musicId())).containsEntry("objects_purge_attempts", 0);
+    }
+
+    private void setDeletedAt(MusicTable.NewSong song, String when) {
+        jdbcTemplate.update("UPDATE music SET deleted_at = " + when + " WHERE id = ?", song.musicId());
+    }
+
+    @Test
     void 정리_작업_두_개가_함께_돌면_서로_다른_곡을_맡는다() throws Exception {
         MusicTable.NewSong first = insertSong(artist);
         MusicTable.NewSong second = insertSong(artist);
