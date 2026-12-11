@@ -2,6 +2,7 @@
 // 사용: ./gradlew test -I scripts/ci_test_shard.init.gradle -PshardIncludes=build/ci-shard/includes.txt
 // -PshardIncludes 파일의 각 줄(Ant식 클래스 파일 패턴)을 Test.include에 넣어 그 클래스만 돌린다.
 // -I만 주면 전체가 돌아 묶음마다 중복이 생기므로, 속성이 없거나 파일이 없거나 비어 있으면 빌드를 실패시킨다.
+// 테스트 실행 classpath(순서 유지, 한 줄에 하나)를 build/ci-shard/test-classpath.txt에 쓴다. verify가 라이브러리의 조상과 합성 주석을 찾는 데 쓴다.
 allprojects {
     tasks.withType(Test).configureEach { testTask ->
         def listed = project.findProperty('shardIncludes')
@@ -17,5 +18,10 @@ allprojects {
             throw new GradleException("묶음 목록 파일이 비었다: ${listFile}")
         }
         patterns.each { testTask.include(it) }
+        def classpathFile = project.layout.buildDirectory.file('ci-shard/test-classpath.txt').get().asFile
+        testTask.doFirst { Test task ->
+            classpathFile.parentFile.mkdirs()
+            classpathFile.setText(task.classpath.files.collect { it.absolutePath + '\n' }.join(''), 'UTF-8')
+        }
     }
 }
