@@ -89,7 +89,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .contains("YouTube 영상 권리 침해 신고는 위 \"영상 링크\" 조회도 0줄이어야 끝낸다")
                 .contains("둘 다 0줄이면 신고자에게 회신하고 끝낸다")
                 .contains("그 주소의 아티스트 ID와 같은 `artist_id` 줄만 지운다")
-                .contains("대상 아티스트를 특정하지 못하면 어느 줄도 지우지 않는다");
+                .contains("24시간 안에 대상을 특정하지 못하면 그 영상 ID의 줄을 모두 지우고");
     }
 
     private static String section() throws IOException {
