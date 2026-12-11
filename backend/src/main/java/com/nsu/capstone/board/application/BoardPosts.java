@@ -88,6 +88,8 @@ public class BoardPosts {
     }
 
     private BoardPostView doEdit(UUID callerId, UUID postId, PostSubmission submission) {
+        // 쓰기 자격이 내용 검사와 글 조회보다 앞이다. 자격이 없는 사람은 글이 있는지, 누구 글인지 알 수 없다(14 §7.1)
+        authors.requireWriter(callerId);
         PostDraft draft = PostDraft.parse(submission);
         BoardPost post = store.lockOwnLive(postId, callerId).orElseThrow(() -> notEditable(postId, callerId));
         if (post.hasSameContent(draft)) {

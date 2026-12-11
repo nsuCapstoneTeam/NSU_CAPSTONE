@@ -182,6 +182,56 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(rowVersion(id)).isEqualTo(deleted);
     }
 
+    private void setStatus(User user, String status) {
+        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, user.getId());
+    }
+
+    @Test
+    void 쓰기_자격을_잃은_작성자의_수정은_403이고_글을_바꾸지_않으며_삭제는_된다() throws Exception {
+        User suspended = partnerWithProfile("suspended@example.com", "정지 기획", "정지 기획사");
+        User noProfile = partnerWithProfile("noprofile@example.com", "프로필 기획", "프로필 기획사");
+        User unverified = eligibleArtist("unverified@example.com", "본인확인 밴드");
+        String suspendedPost = createdId(suspended, "FREE", "제목", "본문");
+        String noProfilePost = createdId(noProfile, "FREE", "제목", "본문");
+        String unverifiedPost = createdId(unverified, "FREE", "제목", "본문");
+        setStatus(suspended, "SUSPENDED");
+        jdbcTemplate.update("DELETE FROM event_partner_profiles WHERE user_id = ?", noProfile.getId());
+        jdbcTemplate.update("DELETE FROM identity_verifications WHERE user_id = ?", unverified.getId());
+        String untouched = rowVersion(suspendedPost) + rowVersion(noProfilePost) + rowVersion(unverifiedPost);
+
+        putBoard(suspended, suspendedPost, "FREE", "새 제목", "새 본문")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        putBoard(noProfile, noProfilePost, "FREE", "새 제목", "새 본문")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+        putBoard(unverified, unverifiedPost, "FREE", "새 제목", "새 본문")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("IDENTITY_VERIFICATION_REQUIRED"));
+
+        assertThat(rowVersion(suspendedPost) + rowVersion(noProfilePost) + rowVersion(unverifiedPost))
+                .isEqualTo(untouched);
+        deleteBoard(suspended, suspendedPost).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void 쓰기_자격이_없으면_남의_글이나_없는_id에_틀린_내용을_보내도_403이고_자격이_있으면_400이다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        User noProfile = newUser(com.nsu.capstone.identity.domain.UserRole.EVENT_PARTNER, "noprofile@example.com");
+        String others = createdId(writer, "FREE", "제목", "본문");
+        User eligible = partnerWithProfile("eligible@example.com", "자격 기획", "자격 기획사");
+        String invalid = "{\"category\":\"FREE\",\"title\":\" \",\"body\":\"본문\"}";
+
+        for (String id : new String[] {others, UUID.randomUUID().toString()}) {
+            putBoardJson(noProfile, id, invalid)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("PROFILE_REQUIRED"));
+            putBoardJson(eligible, id, invalid)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+    }
+
     @Test
     void 분류만_다른_요청은_바꾼다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
