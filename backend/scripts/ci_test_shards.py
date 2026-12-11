@@ -287,10 +287,28 @@ def read_headers(classes_dir, class_files):
     return headers, unreadable
 
 
-def annotation_descriptors(headers):
-    """JUnit 테스트 주석 서술자에, 그 서술자를 단 headers 안의 주석 타입(여러 단계 합성 포함)의 서술자를 더한다."""
+CLASS_DESCRIPTOR = re.compile(r"L([^;<>\[./][^;<>\[.]*);")
+
+
+def annotation_descriptors(headers, classpath):
+    """JUnit 테스트 주석 서술자에, 그 서술자를 (여러 단계로) 단 주석 타입의 서술자를 더한다.
+
+    주석 타입은 headers의 클래스 파일에 든 서술자가 가리키는 것과, 그 주석 타입이 다시 가리키는 것을 classpath에서 찾는다.
+    """
+    annotations, seen = {}, set()
+    pending = [header.strings for header in headers.values()]
+    while pending:
+        for text in pending.pop():
+            match = CLASS_DESCRIPTOR.fullmatch(text)
+            if match is None or text in seen:
+                continue
+            seen.add(text)
+            name = match.group(1).replace("/", ".")
+            header = classpath.header(name)
+            if header is not None and header.flags & ACC_ANNOTATION:
+                annotations[name] = header
+                pending.append(header.strings)
     descriptors = set(JUNIT_TEST_DESCRIPTORS)
-    annotations = dict((name, header) for name, header in headers.items() if header.flags & ACC_ANNOTATION)
     while True:
         found = set("L%s;" % name.replace(".", "/") for name, header in annotations.items()
                     if header.strings & descriptors)
@@ -345,7 +363,7 @@ def junit_test_classes(headers, names, source_tests, classpath):
     source_tests의 클래스는 머리가 없어도(클래스 파일이 없거나 못 읽음) 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
     조상은 classpath(headers 밖의 조상)에서 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
     """
-    descriptors = annotation_descriptors(headers)
+    descriptors = annotation_descriptors(headers, classpath)
 
     def has_test(name, seen):
         own = classpath.header(name)

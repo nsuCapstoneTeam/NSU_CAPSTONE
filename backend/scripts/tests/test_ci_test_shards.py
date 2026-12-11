@@ -811,6 +811,31 @@ class VerifyInheritedTestsTest(VerifyFixture):
         self.assertTrue(problems[0].startswith("(b)"))
         self.assertIn("com.a.ContractKitTest", problems[0])
 
+    def test_a_class_that_only_uses_a_composed_test_annotation_from_a_library_jar_must_have_results(self):
+        self.add_library("kit.jar", {"org/kit/KitTest": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "test": True}})
+        write_class(self.classes, "com/a/KitUserTest", descriptors=("Lorg/kit/KitTest;",))
+        self.assign("com.a.KitUserTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.KitUserTest", problems[0])
+
+    def test_a_class_that_only_uses_a_two_level_composed_test_annotation_from_library_jars_must_have_results(self):
+        self.add_library("outer.jar", {"org/kit/SlowKit": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION,
+                                                           "descriptors": ("Lorg/base/BaseKitTest;",)}})
+        self.add_library("base.jar", {"org/base/BaseKitTest": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION,
+                                                               "test": True}})
+        write_class(self.classes, "com/a/SlowKitUserTest", descriptors=("Lorg/kit/SlowKit;",))
+        self.assign("com.a.SlowKitUserTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.SlowKitUserTest", problems[0])
+
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
         write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
