@@ -1349,6 +1349,16 @@ class IncludesCliTest(PlanFixture):
         self.assertFalse((self.out / "includes.txt").exists())
         self.assertFalse((self.out / "assigned.txt").exists())
 
+    def test_includes_command_exits_one_naming_the_file_and_writes_nothing_when_a_discovered_xml_is_broken(self):
+        (self.discovered / "TEST-p.A.xml").write_text('<?xml version="1.0"?>\n<testsuite name="p.A">', encoding="utf-8")
+
+        code, out = self.run_includes(1, 2)
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
+        self.assertIn("TEST-p.A.xml", out)
+        self.assertFalse((self.out / "includes.txt").exists())
+
     def test_includes_command_exits_one_when_the_weight_file_is_malformed_or_missing(self):
         bad = self.root / "bad.txt"
         bad.write_text("com.a.Foo\n", encoding="utf-8")
@@ -1398,6 +1408,15 @@ class VerifyCliTest(VerifyFixture):
         self.assertEqual(1, code)
         self.assertIn("::error::D1 발견 폴더가 없다", out)
         self.assertIn(str(self.root / "none"), out)
+
+    def test_verify_command_exits_one_naming_the_file_when_a_discovered_xml_is_broken(self):
+        (self.discovered / "TEST-p.A.xml").write_text('<?xml version="1.0"?>\n<testsuite name="p.A">', encoding="utf-8")
+
+        code, out, _ = self.run_verify()
+
+        self.assertEqual(1, code)
+        self.assertIn("::error::", out)
+        self.assertIn("TEST-p.A.xml", out)
 
     def test_verify_command_exits_one_when_the_assigned_file_is_missing(self):
         code, out, _ = self.run_verify(assigned=self.root / "none.txt")

@@ -231,7 +231,12 @@ def read_discovered(discovered_dir):
     if not paths:
         return Discovery("발견 폴더에 TEST-*.xml이 없다: %s. %s" % (folder, DISCOVER_FIRST), set(), [], set())
     names, unnamed, unskipped = set(), [], set()
-    cases = [case for path in paths for case in ET.parse(str(path)).getroot().findall("testcase")]
+    cases = []
+    for path in paths:
+        try:
+            cases += ET.parse(str(path)).getroot().findall("testcase")
+        except ET.ParseError as error:
+            return Discovery("발견 결과 XML을 읽지 못했다: %s (%s)" % (path, error), set(), [], set())
     if not cases:
         return Discovery("발견 결과의 testcase가 0개다: %s" % folder, set(), [], set())
     for case in cases:
