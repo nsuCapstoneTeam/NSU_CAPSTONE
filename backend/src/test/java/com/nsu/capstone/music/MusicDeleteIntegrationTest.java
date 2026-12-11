@@ -19,11 +19,18 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.net.http.HttpResponse;
 import java.security.SecureRandom;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +52,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /** 곡 삭제 API(04 §1.3, ADR music_upload/09). PostgreSQL을 쓰고 저장소만 대역이다. */
@@ -56,7 +64,8 @@ import tools.jackson.databind.JsonNode;
             "music.storage.enabled=true",
             "music.storage.bucket=nsu103-test",
             // 테스트가 정리 작업을 직접 부른다
-            "music.deleted-file-sweep.interval=PT1H"
+            "music.deleted-file-sweep.interval=PT1H",
+            "music.ai-rejection.delete-enabled=true"
         })
 class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
@@ -75,6 +84,9 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private DeletedMusicFileSweeper sweeper;
+
+    @Autowired
+    private AiInputRejections rejections;
 
     @Autowired
     private MusicRequestSlots slots;
@@ -440,6 +452,125 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                 .toList();
         assertThat(warnings).hasSize(1);
         assertThat(warnings.getFirst()).contains("WARN", sixth.musicId().toString(), "attempts=6");
+    }
+
+    @Test
+    void 같은_곡을_동시에_두_번_지우면_하나는_204_하나는_404이고_번호는_한_번만_오른다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        List<Integer> statuses;
+        try (Connection holder = MusicFixtures.holdSongLock(dataSource, artist.getId());
+                ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Integer> one = executor.submit(() -> deleteStatus(song));
+            Future<Integer> other = executor.submit(() -> deleteStatus(song));
+            MusicFixtures.awaitSongLockWaiters(jdbcTemplate, 2);
+            holder.rollback();
+            statuses = List.of(one.get(10, TimeUnit.SECONDS), other.get(10, TimeUnit.SECONDS));
+        }
+
+        assertThat(statuses).containsExactlyInAnyOrder(204, 404);
+        assertThat(((Number) songRow(song.musicId()).get("audio_revision")).longValue()).isEqualTo(2);
+    }
+
+    @Test
+    void 사용자_삭제와_AI_거절이_겹치면_하나만_곡을_지운다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        int status;
+        AiInputRejections.Outcome outcome;
+        try (Connection holder = MusicFixtures.holdSongLock(dataSource, artist.getId());
+                ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Integer> byArtist = executor.submit(() -> deleteStatus(song));
+            Future<AiInputRejections.Outcome> byAi = executor.submit(() -> rejections.reject(song.musicId(), 1));
+            MusicFixtures.awaitSongLockWaiters(jdbcTemplate, 2);
+            holder.rollback();
+            status = byArtist.get(10, TimeUnit.SECONDS);
+            outcome = byAi.get(10, TimeUnit.SECONDS);
+        }
+
+        Map<String, Object> row = songRow(song.musicId());
+        if (status == 204) {
+            assertThat(outcome).isEqualTo(AiInputRejections.Outcome.NOT_APPLICABLE);
+            assertThat(row).containsEntry("deleted_reason", "ARTIST_DELETED");
+        } else {
+            assertThat(status).isEqualTo(404);
+            assertThat(outcome).isEqualTo(AiInputRejections.Outcome.DELETED);
+            assertThat(row).containsEntry("deleted_reason", "AI_INPUT_REJECTED");
+        }
+        assertThat(((Number) row.get("audio_revision")).longValue()).isEqualTo(2);
+    }
+
+    @Test
+    void 정리_작업_두_개가_함께_돌면_서로_다른_곡을_맡는다() throws Exception {
+        MusicTable.NewSong first = insertSong(artist);
+        MusicTable.NewSong second = insertSong(artist);
+        deleteSong(artist, first.musicId().toString()).andExpect(status().isNoContent());
+        deleteSong(artist, second.musicId().toString()).andExpect(status().isNoContent());
+        store.reset();
+        DeletedMusicFiles otherServer = new DeletedMusicFiles(jdbc);
+        TransactionTemplate claimOpen = new TransactionTemplate(transactionManager);
+        CountDownLatch claimed = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        List<DeletedMusicFiles.ClaimedSong> held;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<List<DeletedMusicFiles.ClaimedSong>> holding = executor.submit(() -> claimOpen.execute(tx -> {
+                List<DeletedMusicFiles.ClaimedSong> songs = otherServer.claim(1);
+                claimed.countDown();
+                awaitRelease(release);
+                return songs;
+            }));
+            assertThat(claimed.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                sweeper.sweep();
+            } finally {
+                release.countDown();
+            }
+            held = holding.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(held).hasSize(1);
+        UUID heldId = held.getFirst().musicId();
+        MusicTable.NewSong swept = heldId.equals(first.musicId()) ? second : first;
+        assertThat(store.deletes)
+                .containsExactlyInAnyOrder(
+                        swept.audioKey().getValue(), swept.licenses().getFirst().key().getValue());
+        assertThat(songRow(swept.musicId()).get("objects_purged_at")).isNotNull();
+        assertThat(songRow(heldId))
+                .containsEntry("objects_purged_at", null)
+                .containsEntry("objects_purge_attempts", 1);
+    }
+
+    @Test
+    void 먼저_시작한_권리_중단이_삭제_커밋_뒤에_적용되면_서류를_남기지_않는다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        try (Connection suspension = dataSource.getConnection()) {
+            suspension.setAutoCommit(false);
+            try (Statement begin = suspension.createStatement()) {
+                begin.execute("SELECT 1");
+            }
+
+            deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+
+            try (PreparedStatement suspend =
+                    suspension.prepareStatement("UPDATE music SET suspended_at = now() WHERE id = ?")) {
+                suspend.setObject(1, song.musicId());
+                suspend.executeUpdate();
+            }
+            suspension.commit();
+        }
+
+        assertThat(songRow(song.musicId())).containsEntry("objects_retain_documents", false);
+    }
+
+    private static void awaitRelease(CountDownLatch release) {
+        try {
+            assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private int deleteStatus(MusicTable.NewSong song) throws Exception {
+        return deleteSong(artist, song.musicId().toString()).andReturn().getResponse().getStatus();
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
