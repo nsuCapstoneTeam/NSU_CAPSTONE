@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (설계 리뷰 전)
 - 결정일: **2026-12-10** (김동엽, NSU-103 설계 세션 design-nsu-103. 범위(Q1)는 지휘 세션 확정, 권리 중단된 곡의 삭제(Q2)는 2026-12-10 사용자 결정)
-- 관련: [04 곡 API](../../api/04_music.md) §1·§1.3·§2.3·§2.4·§3.2·§4·§5, [music_upload/02](./02_music_rights_documents.md) §8, [music_upload/04](./04_music_upload_write_path.md) §4·§5·§6, [music_upload/05](./05_audio_validation_split_and_ai_rejection.md) §5·§6·§11·§12, [music_upload/06](./06_ai_audio_registration.md) §17, [music_upload/08](./08_own_music_list.md) §10, [profile_image/00](../profile_image/00_profile_image_upload.md) D7·D8, [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [00 공통 규칙](../../api/00_conventions.md) §8·§12, SSOT `AI-032`·`AI-038`·`STORAGE-102`, 서버 협의 002·015·019, NSU-103(GitHub #145)·104·167·205·207·240·241·242
+- 관련: [04 곡 API](../../api/04_music.md) §1·§1.3·§2.3·§2.4·§3.2·§4·§5, [music_upload/02](./02_music_rights_documents.md) §8, [music_upload/04](./04_music_upload_write_path.md) §4·§5·§6, [music_upload/05](./05_audio_validation_split_and_ai_rejection.md) §5·§6·§11·§12, [music_upload/06](./06_ai_audio_registration.md) §17, [music_upload/08](./08_own_music_list.md) §10, [profile_image/00](../profile_image/00_profile_image_api.md) D7·D8, [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), [00 공통 규칙](../../api/00_conventions.md) §8·§12, SSOT `AI-032`·`AI-038`·`STORAGE-102`, 서버 협의 002·015·019, NSU-103(GitHub #145)·104·167·205·207·240·241·242
 
 ---
 
@@ -16,8 +16,8 @@
 | 호출 조건 | ARTIST. 계정 상태와 실명 본인확인을 보지 않는다. 요청 한도 `MUSIC`을 쓴다 | §3 |
 | 대상 | 호출자의 삭제하지 않은 곡. 없는 곡, 이미 삭제한 곡(사유 무관), 다른 아티스트의 곡은 `404 MUSIC_NOT_FOUND` | §3, Rationale |
 | 권리 중단된 곡 | `409 MUSIC_RIGHTS_SUSPENDED`. 곡과 서류를 그대로 둔다(2026-12-10 사용자 결정). NSU-104에서 다시 정한다 | §3 |
-| 삭제 동작 | 소프트 삭제. revision 행을 만들지 않는다(서버 협의 015 결정 3-7). 곡 행, 신고·동의 기록, 등록 칸, 권리 중단 기록은 남는다 | §4 |
-| 잠금·대기 | music_upload/04 §5의 잠금 순서. 쓰기 허가·잠금 대기가 3초를 넘으면 새 코드 `503 MUSIC_DELETE_BUSY` | §4 |
+| 삭제 동작 | 소프트 삭제. `audio_revision`만 1 올리고(서버 협의 015 결정 3-7) revision 행은 만들지 않는다(music_upload/04 §4). 곡 행, 신고·동의 기록, 등록 칸, 권리 중단 기록은 남는다 | §4 |
+| 잠금·대기 | music_upload/04 §5의 잠금 순서. 쓰기 허가·잠금 대기가 3초를 넘으면 새 코드 `503 MUSIC_DELETE_BUSY`. DB 연결 대기 초과는 등록 정보 제출과 같은 규칙 | §3, §4 |
 | 파일 | 커밋 직후 삭제(빠른 길) + 정리 작업(1분마다, 한 번에 100곡, 실패하면 1분부터 두 배씩 최대 1시간 간격) | §5 |
 | 정리 상태 | `music`에 칸 3개(`objects_purged_at`, `objects_purge_attempts`, `objects_purge_due_at`). 대기열 표를 두지 않는다 | §5, Rationale |
 | 저장소를 끈 서버 | 삭제는 `204`(DB만). S3를 부르지 않고 정리 작업도 쉰다. 저장소를 켜면 정리 작업이 밀린 곡을 지운다 | §5 |
@@ -39,7 +39,7 @@
 |---|---|---|
 | 0 | 본문 없음. `multipart/*` 본문이면 인증보다 먼저 `415`, 앱이 받은 `Content-Length`가 64KiB를 넘으면 그보다 먼저 `413 REQUEST_BODY_TOO_LARGE`(00 §12) | `415`·`413` |
 | 1 | 로그인 | `401 AUTHENTICATION_REQUIRED` |
-| 1-1 | 시연 서버(`DEMO`)에서 허용 목록 계정(NSU-158, `DemoWriteFilter`가 DELETE에도 걸린다) | `403 DEMO_WRITE_NOT_ALLOWED` |
+| 1-1 | 시연 서버(`DEMO`)에서는 허용 목록 계정만 통과(NSU-158, `DemoWriteFilter`가 DELETE에도 걸린다) | `403 DEMO_WRITE_NOT_ALLOWED` |
 | 1-2 | 곡 API 요청 한도(업로드와 같은 `MUSIC`). 역할 검사(검사 2)는 이보다 먼저 본다 | `429 TOO_MANY_REQUESTS`, `Retry-After` |
 | 2 | 역할이 ARTIST. 계정 상태는 보지 않는다 | `403 ACCESS_DENIED` |
 | 3 | `musicId` 형식 | `400 INVALID_MUSIC_ID` |
@@ -53,7 +53,7 @@
 - 삭제할 수 있는 곡: 처리 상태(`PROCESSING`·`ACTIVE`·`FAILED`)와 권리 근거(`DECLARED`·`VERIFIED`·`DEMO_SEED`)를 가리지 않는다. 시연 시드 곡은 시드가 곡마다 새 키로 파일을 올리므로(`DemoMusicSeed`) 지워도 다음 시드에 영향이 없다.
 - **이미 삭제한 곡은 `404`다.** AI 거절로 서버가 지운 곡도 같다. 화면은 `404`를 "이미 삭제됨"으로 보고 목록을 다시 부른다(Rationale).
 - **권리 중단된 곡은 `409 MUSIC_RIGHTS_SUSPENDED`다(2026-12-10 사용자 결정).** 분쟁 중인 곡의 이용허락서를 지울지 보존할지(music_upload/02 §8 남은 결정 5)가 정해지지 않았다. 지우면 되돌릴 수 없으므로 NSU-104가 정할 때까지 곡과 서류를 그대로 둔다. 허용으로 바꾸려면 이 검사와 정리 작업의 조건(§5) 하나씩을 함께 바꾼다.
-- DB 연결을 연결 대기 상한 안에 빌리지 못하면 등록 정보 제출과 같은 규칙을 따른다(04 §2.3 마지막 항목. #389 머지 전에는 `503 MUSIC_DELETE_BUSY`, 머지 뒤에는 공통 `503 SERVER_BUSY`).
+- DB 연결을 연결 대기 상한 안에 빌리지 못하면 등록 정보 제출과 같은 규칙을 따른다(04 §2.3 마지막 항목). 지금 main에서는 유스케이스 전체를 `MusicTransactions.unlessConnectionWaitEnds(MUSIC_DELETE_BUSY, …)`로 감싸 `503 MUSIC_DELETE_BUSY`다. 열린 PR #389(NSU-226)는 곡 쓰기의 이 감싸기를 없애고 연결 대기 실패를 전역 처리기의 공통 `503`으로 바꾼다. 두 PR 가운데 나중에 머지되는 쪽이 삭제 경로도 같은 규칙으로 맞추고, 계약 04 §1.3·§4·§5의 삭제 문장을 함께 고친다(§8).
 
 ## 4. 삭제 동작
 
@@ -69,10 +69,10 @@
    ```
 
 3. 1행이면 `findObjectKeys`(모든 revision의 원본, 이용허락서, 등록증)의 키를 `scope.deleteAfterCommit`에 넣는다. 저장소를 끈 서버는 넣지 않는다(§5).
-4. 0행이면 같은 트랜잭션에서 `SELECT suspended_at IS NOT NULL FROM music WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL`로 까닭을 가른다. 행이 있으면(중단된 곡) `409`, 없으면 `404`다. 롤백하므로 바뀐 것이 없다.
+4. 0행이면 같은 트랜잭션에서 `SELECT suspended_at IS NOT NULL FROM music WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL`로 까닭을 가른다. 값이 `true`면(중단된 곡) `409`, 행이 없으면 `404`다. 행이 있는데 `false`면 잠금 규칙 밖의 변경이 끼어든 것이므로 `404`로 답한다. 롤백하므로 바뀐 것이 없다.
 
 - 판정과 쓰기를 한 문장에 두어, 잠금 규칙을 따르지 않는 변경(운영자 SQL 등)이 끼어도 중단된 곡이나 이미 지운 곡을 지우지 않는다. 0행일 때의 조회는 응답 코드만 정한다.
-- revision 행을 만들지도 바꾸지도 않는다(015 결정 3-7, music_upload/04 §4). `PROCESSING` revision은 그대로 남지만 AI 등록 대상 조회(`eligibleSql`)가 `m.deleted_at IS NULL`과 `r.audio_revision = m.audio_revision`으로 빼고, 결과를 쓰는 `finishProcessing`도 삭제한 곡을 건너뛴다. 이미 원본을 읽고 있던 AI 등록 작업은 원본이 지워져 실패할 수 있고, 그 결과도 버려진다.
+- revision 행을 만들지도 바꾸지도 않는다(music_upload/04 §4. 서버 협의 015 결정 3-7은 삭제 때 번호를 올리는 것만 정한다). `PROCESSING` revision은 그대로 남지만 AI 등록 대상 조회(`eligibleSql`)가 `m.deleted_at IS NULL`과 `r.audio_revision = m.audio_revision`으로 빼고, 결과를 쓰는 `finishProcessing`도 삭제한 곡을 건너뛴다. 이미 원본을 읽고 있던 AI 등록 작업은 원본이 지워져 실패할 수 있고, 그 결과도 버려진다.
 - 커밋 결과를 모르면(music_upload/04 §6 Unknown) `500`이고 빠른 삭제를 하지 않는다. 실제로 커밋됐으면 정리 작업이 지운다. 커밋되지 않았으면 곡이 남아 있고 화면이 다시 부르면 된다.
 - 지운 키는 객체마다 새 UUID라(music_upload/04 §6 "키를 소유하는 규칙") 같은 파일로 다시 올린 새 곡의 객체와 겹치지 않는다.
 
@@ -84,7 +84,7 @@
 | 삭제와 AI 거절 창구(music_upload/05 §6) | 같은 잠금을 잡는다. 삭제가 먼저면 창구는 `NOT_APPLICABLE`, 창구가 먼저면 삭제가 `404`. 번호는 1만 오른다 |
 | 삭제와 등록 정보 제출 | 같은 잠금을 잡는다. 제출이 저장할 때 검사 4를 다시 확인해 `404`이고 등록증을 남기지 않는다(04 §3.2 검사 13) |
 | 삭제와 업로드 | 같은 잠금을 잡는다. 업로드의 곡 수 검사는 잠금 안에서 세므로 삭제 직후의 업로드는 빈 자리를 본다 |
-| 삭제와 AI 등록 결과 쓰기 | AI 등록은 revision 행만 바꾸고 아티스트 잠금을 잡지 않는다. 삭제는 revision 행을 건드리지 않으므로 서로 기다리지 않는다. 결과 쓰기는 삭제한 곡이면 건너뛴다 |
+| 삭제와 AI 등록 결과 쓰기 | 결과 쓰기(`RevisionTransitions`의 `activate`·`fail`)도 같은 아티스트 잠금을 잡아 한 줄로 선다(music_upload/06 §9). 삭제가 먼저 커밋되면 결과 쓰기의 조건부 UPDATE(`m.deleted_at IS NULL`)가 0행이라 `NOT_APPLICABLE`이고 점유만 푼다. 결과 쓰기가 먼저면 삭제가 그 뒤에 한다. 삭제가 잠금을 오래 쥐어 결과 쓰기가 대기 상한을 넘으면 그 시도는 `NOT_COUNTED`로 풀린다(06 §9). 잠금 없이 도는 것은 시도 표 점유뿐이다 |
 | 삭제와 정리 작업 | 정리 작업은 삭제한 곡의 행만 잠근다(`FOR NO KEY UPDATE SKIP LOCKED`). 삭제는 삭제하지 않은 곡의 행만 바꾸므로 같은 행을 다투지 않는다 |
 
 ## 5. 파일 삭제: 빠른 길과 정리 작업
@@ -122,11 +122,11 @@
 
    - `COALESCE(objects_purge_due_at, deleted_at) <= now()`는 "다음 시각이 없거나 지났다"와 같다(다음 시각이 없으면 `deleted_at`은 이미 지난 시각이다). 정렬과 같은 식으로 써서 부분 인덱스(§7)를 범위로 읽고 `LIMIT`에서 멈춘다.
 3. 빌린 곡들의 키를 한 번에 읽는다: `music_audio_revisions.object_key`, `music_rights_licenses.object_key`, `music.registration_certificate_key`(`music_id IN (:ids)`, `UNION ALL`). 두 표는 `music_id`로 시작하는 인덱스가 이미 있다(V19 `pk_music_audio_revisions`, `idx_music_rights_licenses_music_id`).
-4. 트랜잭션 밖에서 키를 지운다. `PrivateObjectStore.delete`는 지운(원래 없던 키 포함) 키 집합을 돌려주도록 바꾼다(`ProfileImageStore.deleteAll`과 같은 모양). 1,000개씩 나눠 부르는 것은 지금과 같다. 저장소 호출이 예외를 던지면 아무것도 지우지 못한 것으로 본다.
+4. 트랜잭션 밖에서 키를 지운다. `PrivateObjectStore.delete`는 삭제가 확인된 키(원래 없던 키 포함)의 집합을 돌려주도록 바꾼다. 1,000개씩 나눠 부르고, 한 묶음이 `SdkException`으로 실패해도 나머지 묶음을 보내는 것은 지금과 같다. 실패한 묶음의 키와 응답 `errors()`의 키는 집합에서 뺀다. 지금 키마다 남기는 WARN은 그대로 둔다. 빠른 길(커밋 뒤 삭제)은 결과를 쓰지 않는다. `ProfileImageStore.deleteAll`과 돌려주는 값은 같지만, 그쪽은 호출 실패를 예외로 던지고 이쪽은 묶음 실패를 집합에서 빼는 점이 다르다. 정리 작업은 예상하지 못한 예외도 "아무것도 지우지 못함"으로 본다.
 5. 키를 모두 지운 곡(키가 없던 곡 포함)만 표시한다: `UPDATE music SET objects_purged_at = now() WHERE id IN (:ids) AND deleted_at IS NOT NULL AND objects_purged_at IS NULL`.
 6. 표시하지 못한 곡 가운데 `objects_purge_attempts`가 5를 넘은 곡은 곡마다 WARN 한 줄(`musicId`, 횟수)을 남긴다.
 
-- 한 번에 100곡(`music.deleted-file-sweep.batch-size`, 1~1,000, 범위 밖이면 서버 시작을 막는다)이다. 곡마다 키가 많아야 7개라 한 번의 `DeleteObjects`(1,000개)에 든다.
+- 한 번에 100곡(`music.deleted-file-sweep.batch-size`, 1~1,000, 범위 밖이면 서버 시작을 막는다)이다. 곡마다 키가 많아야 7개라 기본값(키 700개 이하)이면 `DeleteObjects` 한 번(1,000개)에 든다. 더 크게 잡으면 4처럼 1,000개씩 나눠 부른다.
 - 빌릴 때 다음 시각을 먼저 미룬다. 작업 중 서버가 멈추면 그 곡은 미룬 시각(처음 1분, 그 뒤 2·4·8·16·32분, 최대 1시간)에 다른 서버가 다시 맡는다. 미룬 시각보다 오래 걸려 두 서버가 같은 곡을 지워도, 없는 키 삭제는 성공이고 표시는 조건부라 결과가 같다.
 - 서버 여러 대가 함께 돌아도 `SKIP LOCKED`로 나눈다. 정리 작업은 전용 스레드 하나(`ThreadPoolTaskScheduler`, `@Bean(defaultCandidate = false)`)에서 돈다. 느린 S3 호출이 다른 `@Scheduled` 작업(AI 등록 등)을 밀지 않게 하기 위해서다(profile_image/00과 같다).
 - 표시는 정리 작업만 한다. 빠른 길은 표시하지 않는다. 그래서 빠른 길이 성공한 곡도 정리 작업이 한 번 더 지운다(없는 키 삭제, 곡당 S3 호출 몫 하나). "표시된 곡은 키를 모두 지웠다"를 한 곳이 보장한다.
@@ -135,7 +135,7 @@
 - **늦은 PUT이 없어 두 번 지우지 않는다.** 곡 파일은 서버가 PUT하고 곡 행은 PUT이 끝난 뒤 커밋된다. 프로필 이미지(profile_image/00 D8)는 브라우저가 서명 URL로 직접 올려, 삭제 뒤에 도착하는 PUT 때문에 두 번 지운다.
 - **배포 전에 지운 곡도 맡는다.** V32는 기존 행의 `objects_purged_at`을 비워 두므로, 이미 AI 거절로 지운 곡도 첫 실행에서 다시 지운다. 채워 넣는 작업이 없다. `AiInputRejections`의 `shortcut:` 주석("지우지 못한 객체는 WARN만 남는다")을 지운다.
 - **저장소를 끈 서버**: 삭제는 DB만 바꾸고 `204`다. S3 버킷 설정이 없어 부를 수 없고, 버킷의 영구 삭제 검사(music_upload/04 §6)도 저장소를 켤 때만 한다. 저장소를 다시 켜면 정리 작업이 밀린 곡을 지운다(행 상태로 판정하므로 놓치지 않는다). 쓰기 허가는 저장소와 상관없이 쓰므로, "쓰기 허가 수 < DB 최대 연결 수" 시작 검사(`musicWritePermitsFitConnectionPool`)를 저장소를 끈 서버에서도 하도록 바꾼다.
-- 7일 기한(SSOT `AI-038`·`STORAGE-102`): 정상이면 커밋 직후, 실패해도 다음 1시간 안에 다시 지운다. S3가 며칠 동안 계속 실패하면 1시간마다 WARN이 남는다. 운영자는 그 WARN을 보고 처리한다.
+- 7일 기한(SSOT `AI-038`·`STORAGE-102`): 정상이면 커밋 직후, 실패해도 다음 1시간 안에 다시 지운다. S3가 며칠 동안 계속 실패하면 1시간마다 WARN이 남는다. 운영자는 그 WARN을 보고 처리한다. 기한을 지키지 못하는 경우가 둘 있다. 저장소를 끈 동안(운영 서버는 저장소를 켠다)과, 운영자 SQL로 권리 중단과 삭제가 함께 된 곡(Q2 결정으로 서류를 남긴다. NSU-104가 정한다)이다. SSOT 반영은 §10에 적었다.
 
 ## 6. 읽는 쪽 영향
 
@@ -193,12 +193,13 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 | 삭제 | 새 클래스 `MusicDeletions`(`CopyrightRegistrations`처럼 `parseMusicId`, 연결 대기 처리, `transactions.write`). SQL은 `MusicTable`에 메서드 둘(조건부 UPDATE, 0행일 때의 판정 조회) |
 | 오류 코드 | `ErrorCode.MUSIC_DELETE_BUSY`(`503`, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."). `COPYRIGHT_REGISTRATION_BUSY` 옆에 둔다 |
 | 정리 작업 | 새 클래스 `DeletedMusicFileSweeper`와 SQL을 가진 새 클래스 하나. 설정·전용 스케줄러 빈은 새 설정 클래스에 둔다. `MusicConfig`는 시작 검사 한 곳(§5 쓰기 허가)만 고친다 |
-| 저장소 | `PrivateObjectStore.delete`가 `Set<ObjectKey>`를 돌려준다. `S3PrivateObjectStore`와 테스트 대역을 함께 고친다 |
+| 저장소 | `PrivateObjectStore.delete`가 삭제가 확인된 `Set<ObjectKey>`를 돌려준다(§5 4). `S3PrivateObjectStore`와 테스트 대역을 함께 고치고, 묶음 실패와 키별 실패를 둘 다 테스트한다. 기존 WARN 문구를 단정하는 `S3PrivateObjectStoreIntegrationTest`는 그대로 통과해야 한다 |
 | 설정 | `config/music.properties`에 `music.deleted-file-sweep.interval=PT1M`, `music.deleted-file-sweep.batch-size=100` |
 | 지울 주석 | `AiInputRejections`의 `shortcut:` 한 줄 |
 | Lombok 검사 목록 | 새 `src/main/java` 파일을 `lombok-style-files.txt`에 더한다 |
 
-- 열린 PR과 겹치는 곳: #389가 `MusicTransactions`·`MusicUploads`·`ErrorCode`·`lombok-style-files.txt`를 고치고, #388이 `MusicConfig`를 고친다. 그래서 정리 작업은 `MusicConfig`가 아니라 새 설정 클래스에 두고, 나머지는 다른 줄을 고친다. 먼저 머지된 쪽에 맞춘다.
+- 열린 PR과 겹치는 곳: #389가 `MusicTransactions`·`MusicUploads`·`CopyrightRegistrations`·`ErrorCode`·`lombok-style-files.txt`를 고치고, #388이 `MusicConfig`를 고친다. 그래서 정리 작업은 `MusicConfig`가 아니라 새 설정 클래스에 두고, 나머지는 다른 줄을 고친다. 먼저 머지된 쪽에 맞춘다.
+- 연결 대기(§3 마지막 항목): 구현을 시작할 때 #389가 main에 있으면 `MusicDeletions`는 `unlessConnectionWaitEnds`로 감싸지 않고 전역 처리기를 따른다. 없으면 `CopyrightRegistrations`처럼 감싸 `MUSIC_DELETE_BUSY`로 답한다. 이 PR이 먼저 머지되면 #389가 `MusicDeletions`의 감싸기도 함께 없앤다(지휘 세션이 #389 세션에 알린다).
 
 ## 9. 테스트 기준
 
@@ -219,7 +220,8 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 이 PR이 고치는 문서:
 
 - 계약 04: 머리말, §0, §1 표와 본문 줄, §1.2(한도·화면 문장), 새 §1.3, §2.3·§2.4·§3.2의 "NSU-103 정리 작업" 문장, §4 머리말과 표, §5 삭제 행, §6 행.
-- music_upload/04 §4·§6·§12, music_upload/05 §5·§11·§12, music_upload/02 §8 남은 결정 5, music_upload/08 §10의 NSU-103 행: 이 ADR과 NSU-240·241·242로 고친다.
+- music_upload/04 §4·§5·§6·§12, music_upload/05 §5·§6·§11·§12, music_upload/02 §8 남은 결정 5, music_upload/08 §10의 NSU-103 행, music_upload/00·01의 "NSU-103 정리 작업"(어떤 곡도 가리키지 않는 파일): 이 ADR과 NSU-240·241·242로 고친다.
+- `docs/곡_권리_서식_샘플/00_작성_및_제출_안내.md`의 "곡 교체 절차": NSU-240으로 고친다.
 - user_request_limit/00: `MUSIC` 행에 삭제 경로를 더한다.
 
 고치지 않고 여기에만 적는 문서:
@@ -227,11 +229,15 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 | 문서 | 옛 문장 | 지금 맡는 곳 | 고치지 않는 이유 |
 |---|---|---|---|
 | music_upload/06 §17 NSU-103 행 | revision 2 이상과 이전 `ACTIVE` 처리 | NSU-240(교체) | 열린 PR #388이 같은 파일을 고친다. 그 PR이 머지된 뒤 NSU-240이 고친다 |
-| music_upload/00·01·03·07의 NSU-103 언급 | 교체·삭제·S3 정리 | 교체·교체 때 권리 재검증은 NSU-240, 주인 없는 파일은 NSU-241, 삭제와 삭제한 곡의 파일은 이 ADR | 역사 기록(결정 당시의 범위)이다 |
+| music_upload/00·01·03·07의 그 밖의 NSU-103 언급 | 교체·삭제·S3 정리 | 교체·교체 때 권리 재검증은 NSU-240, 주인 없는 파일은 NSU-241, 삭제와 삭제한 곡의 파일은 이 ADR | 결정 당시의 범위를 적은 기록이다. 지금 맡는 곳을 현재형으로 적은 문장만 위에서 고쳤다 |
 | `recommendation_generation/00`의 곡 삭제 문장 | 곡을 지우면 추천 결과 행을 어떻게 다룰지 | 해당 없음 | 소프트 삭제라 결과 행이 남고, 읽는 쪽이 삭제한 곡을 뺀다(§6). 추천 영역이다 |
 | `authentication/02_account_withdrawal.md` | 탈퇴 때 곡 처리 | NSU-167 | 강석윤 님 영역이다. §11 NSU-167 행을 따른다 |
 | `docs/runbook/demo_reset.md` | 초기화 때 객체 삭제 | 그대로 | 강석윤 님 영역이다. 시연 서버는 정리 작업과 별개로 초기화한다 |
-| `docs/곡_권리_서식_샘플/` | 서류 삭제 기한 | 그대로(7일) | 이 ADR이 7일을 지킨다 |
+| `docs/곡_권리_서식_샘플/` | 서류 삭제 기한 | 그대로(7일) | 이 ADR이 7일을 지킨다. 같은 문서의 "곡 교체 절차"는 NSU-240으로 고쳤다 |
+| music_upload/06 17·124·517·555·703행 | 교체(revision 2 이상, 이전 `ACTIVE`)와 AI 삭제 전달을 NSU-103으로 적음 | 교체는 NSU-240, AI 삭제 전달은 NSU-242 | 열린 PR #388이 같은 파일을 고친다. #388 머지 뒤 NSU-240이 고친다 |
+| music_upload/06 410·543·545·706·728행 | "NSU-103 머지 뒤 J1·J2를 다시 본다" | 이 PR 머지로 `FAILED` 곡을 지울 수 있게 되어 재검토 조건이 찬다 | 같은 이유. 재검토는 §11의 행을 따른다 |
+| `db_timeouts/00` 37행, `db_timeouts/01` 47행 | 곡 쓰기 경로와 연결 대기 응답 코드 목록에 삭제가 없음 | 삭제도 등록 정보 제출과 같다(§3) | 열린 PR #388·#389가 같은 파일을 고친다. 나중에 머지되는 PR이 삭제를 더한다 |
+| SSOT `AI-038`·`STORAGE-102`·`RIGHTS-161` | 곡 삭제에 예외가 없고, 중단된 곡도 지울 수 있다고 전제함 | 2026-12-10 사용자 결정: NSU-104 전까지 권리 중단된 곡은 삭제할 수 없고, 운영자가 중단된 채 지운 곡의 서류는 7일 규칙에서 빠진다 | SSOT는 이 레포 밖(Linear)이다. 리비전 규칙(0.4절, minor)에 따라 지휘 세션이 고친다 |
 
 ## 11. 후속 이슈가 따를 규칙
 
@@ -239,7 +245,9 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 |---|---|
 | NSU-240(원본·이용허락서 교체) | 교체도 `audio_revision`을 1 올리고 같은 잠금을 쓴다. 교체로 쓰지 않게 된 파일은 그 곡이 삭제되면 이 정리 작업이 모든 revision과 함께 지운다. 교체 중에 지운 파일(INACTIVE)의 기한은 NSU-240이 정한다. 교체로 revision이 많아져도 삭제의 빠른 길은 키 1,000개(`DeleteObjects` 한 번) 안이어야 한다(music_upload/04 §5 응답 시간 상한) |
 | NSU-241(주인 없는 파일 정리) | 삭제한 곡이 가리키는 키는 이 정리 작업이 맡는다. NSU-241은 어떤 곡도 가리키지 않는 키만 본다. 두 작업이 같은 키를 지워도 결과가 같다 |
-| NSU-242(AI 삭제 전달) | 삭제로 올린 `audio_revision`(015)이 전달할 삭제 revision이다. 사유와 상관없이 모든 삭제한 곡을 보내고, 배포 전에 지운 곡도 보낸다. 전달 상태는 정리 칸과 따로 둔다(파일 정리와 AI 전달은 실패 이유가 다르다) |
+| NSU-242(AI 삭제 전달) | 삭제로 올린 `audio_revision`(015)이 전달할 삭제 revision이다. 사유와 상관없이 모든 삭제한 곡을 보내고, 배포 전에 지운 곡도 보낸다. 전달 상태는 정리 칸과 따로 둔다(파일 정리와 AI 전달은 실패 이유가 다르다). SSOT `AI-038`의 임베딩 30일 기한은 이 PR을 배포한 날부터 간다. 그 안에 배포하지 못하면 AI-038 예외를 사용자에게 올린다 |
+| NSU-185(감사 기록 보관 기간) | 삭제한 곡의 행(제목, 권리 신고·동의 기록, 등록 칸)은 SSOT `AI-038`의 "별도의 법적·운영상 보존정책"을 따른다. 기간을 NSU-185가 정하기 전까지 지우지 않는다 |
+| music_upload/06 J1·J2 재검토 | 06 §9는 "NSU-103 머지 뒤" `FAILED` 판정(J1 실패 예산, J2 `400`·`413`·`415`)을 다시 보기로 했다. 이 PR 머지 뒤 지휘 세션이 맡을 이슈를 정한다 |
 | NSU-104(권리 중단) | 중단된 곡 삭제를 허용하면 §3의 검사 6과 §5 정리 작업의 `suspended_at IS NULL` 조건을 함께 바꾸고, 분쟁 서류 보존 기간을 정한다(music_upload/02 §8 남은 결정 5) |
 | NSU-167(탈퇴) | 탈퇴가 곡을 지우면 새 사유 값을 `ck_music_deleted_reason`에 더하고 소프트 삭제한다. 그러면 이 정리 작업이 파일을 지운다. 곡 행을 지우거나 등록 칸만 비우면 그 키는 정리 작업이 보지 못한다(등록증은 NSU-241 대상이 된다) |
 | 프론트 | §2와 계약 04 §1.3 "화면이 할 일"을 프론트 담당에게 Slack `#dev`로 요청한다. 이 PR은 `frontend/`를 고치지 않는다 |
@@ -247,8 +255,8 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 ## Context
 
 - NSU-103의 처음 범위는 원본·서류 교체, 삭제, S3 정리 전부였다. 12-11까지 머지하려고 2026-12-10에 범위를 나눴다(Q1 = B, 지휘 세션 확정): 이 이슈는 삭제 API와 삭제한 곡의 파일 정리, 교체는 NSU-240, 주인 없는 파일은 NSU-241, AI 삭제 전달은 NSU-242다.
-- SSOT `AI-038`: 곡 삭제는 즉시 후보 제외, 7일 이내 원본 삭제, 30일 이내 임베딩 삭제, 권리검증 이력·동의 기록은 별도 보존이다. `STORAGE-102`: 등록증·이용허락서도 원본과 같은 주기다.
-- 서버 협의 015 결정 3: 삭제할 때 `audioRevision`을 1 올리고 삭제 revision 행은 만들지 않는다(3-7). 019: AI 삭제 API는 시연(12-12) 뒤다.
+- SSOT `AI-038`: 곡 삭제는 즉시 후보 제외, 7일 이내 원본 삭제, 30일 이내 임베딩 삭제다. 권리검증 이력·동의 기록은 "별도의 법적·운영상 보존정책"을 따른다(기간은 NSU-185). `STORAGE-102`: 등록증·이용허락서도 원본과 같은 주기다.
+- 서버 협의 015 결정 3: 삭제도 `audioRevision`을 1 올린다(3-7). 삭제 번호에 revision 행을 두지 않는 것은 Spring 내부 결정이다(music_upload/04 §4). 019: AI 삭제 API는 시연(12-12) 뒤다.
 - AI 거절 창구(NSU-205)가 이미 소프트 삭제와 커밋 직후 삭제를 한다. 그 창구는 지우지 못한 파일을 `shortcut:`으로 남겨 두었고, music_upload/05 §12 조건 5가 이 정리 작업을 자동 삭제를 켜는 조건으로 두었다.
 - 프로필 이미지(profile_image/00 D8)가 DB 대기열 + `SKIP LOCKED` + 전용 스레드 정리 작업을 이미 운영한다.
 
@@ -351,7 +359,7 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 - 원본·이용허락서 교체: NSU-240.
 - 어떤 곡도 가리키지 않는 파일 정리(S3 목록 대조 또는 의도 기록): NSU-241. `ListBucket` 권한이 필요할 수 있어 배포 설정 영향이 있다.
 - AI 서버 삭제 전달: NSU-242(서버 협의 019가 시연 뒤로 미뤘다).
-- 곡 행을 실제로 지우는 삭제: `AI-038`이 권리검증 이력·동의 기록의 보존을 요구하고, 정리 작업이 키를 읽을 곳이 사라진다.
+- 곡 행을 실제로 지우는 삭제: `AI-038`이 권리검증 이력·동의 기록을 별도 보존정책에 맡기고(기간은 NSU-185), 정리 작업이 키를 읽을 곳이 사라진다.
 - 삭제 취소(되돌리기): 요구사항에 없다. 파일을 바로 지우므로 되돌릴 수 없다.
 - 하루 삭제 횟수 상한: 곡 API 요청 한도(`MUSIC`)와 3곡 한도로 충분하다.
 - 정리 작업 실패의 운영 알림: WARN 로그만 둔다. 알림이 필요하면 운영 알림 포트(operator_alert/00)로 따로 정한다.
