@@ -47,6 +47,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -718,11 +719,25 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertTheGenerationLockIsReleased();
     }
 
-    /** 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다. */
-    private void useDefaultIsolation(String setting) throws SQLException {
+    /**
+     * 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다.
+     *
+     * <p>연결을 모두 빌린 뒤에 비운다. 풀은 최대 크기를 넘겨 연결을 만들지 않으므로, 모두 빌린 동안에는 바꾸기 전 설정으로 만들던
+     * 연결이 없다. 바로 비우면 그런 연결이 비운 뒤에 풀에 들어와 남아, 다음 시험이 바뀐 격리 수준을 물려받는다.
+     */
+    private void useDefaultIsolation(String setting) throws SQLException, IOException {
         String database = jdbcTemplate.queryForObject("SELECT current_database()", String.class);
         jdbcTemplate.execute("ALTER DATABASE \"" + database + "\" SET default_transaction_isolation " + setting);
-        dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+        HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+        List<Connection> borrowed = new ArrayList<>();
+        try {
+            borrowAll(pool, borrowed);
+            pool.getHikariPoolMXBean().softEvictConnections();
+        } finally {
+            for (Connection connection : borrowed) {
+                connection.close();
+            }
+        }
     }
 
     private void awaitWaitingAdvisoryLocks(int expected) {
