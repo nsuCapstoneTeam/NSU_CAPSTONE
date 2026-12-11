@@ -24,8 +24,12 @@ class MusicDeletions {
     private final boolean isStorageEnabled;
 
     void delete(UUID artistId, String musicId) {
+        MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_DELETE_BUSY, () -> deleteOwnSong(artistId, musicId));
+    }
+
+    private Void deleteOwnSong(UUID artistId, String musicId) {
         UUID songId = parseMusicId(musicId);
-        transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
+        return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(artistId);
             if (!table.deleteByArtist(artist, songId)) {
                 // 행이 있는데 중단되지 않았으면 잠금 규칙 밖의 변경이 끼어든 것이라 404로 답한다
