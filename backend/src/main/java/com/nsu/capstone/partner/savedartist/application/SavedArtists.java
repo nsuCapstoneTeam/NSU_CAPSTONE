@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 관심 아티스트 저장·해제(계약 18 §3, §4, §6.2). */
@@ -29,7 +30,7 @@ public class SavedArtists {
     private final AccountWriteAccess accountWriteAccess;
     private final Clock clock;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void save(UUID eventPartnerId, UUID artistId) {
         table.limitLockWait();
         try {
