@@ -14,6 +14,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -270,6 +272,24 @@ class MusicTable {
                 .stream()
                 .map(ObjectKey::stored)
                 .toList();
+    }
+
+    /** 곡마다 지울 객체 키: 모든 revision의 원본, 이용허락서, 등록증(ADR music_upload/09 §5 3). 키가 없는 곡은 빠진다. */
+    Map<UUID, List<ObjectKey>> findObjectKeys(Collection<UUID> musicIds) {
+        Map<UUID, List<ObjectKey>> keys = new HashMap<>();
+        jdbc.sql("""
+                        SELECT r.music_id, r.object_key FROM music_audio_revisions r WHERE r.music_id IN (:ids)
+                        UNION ALL
+                        SELECT l.music_id, l.object_key FROM music_rights_licenses l WHERE l.music_id IN (:ids)
+                        UNION ALL
+                        SELECT m.id, m.registration_certificate_key FROM music m
+                        WHERE m.id IN (:ids) AND m.registration_certificate_key IS NOT NULL
+                        """)
+                .param("ids", musicIds)
+                .query((rs, rowNum) -> Map.entry(rs.getObject(1, UUID.class), ObjectKey.stored(rs.getString(2))))
+                .list()
+                .forEach(row -> keys.computeIfAbsent(row.getKey(), id -> new ArrayList<>()).add(row.getValue()));
+        return keys;
     }
 
     /** 아티스트마다 등록정보 일치가 남은 곡의 등록부. 중단하거나 삭제한 곡은 뺀다. 한 번의 조회로 읽는다. */

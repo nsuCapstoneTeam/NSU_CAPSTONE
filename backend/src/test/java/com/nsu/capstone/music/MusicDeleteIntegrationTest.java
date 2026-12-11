@@ -46,7 +46,13 @@ import tools.jackson.databind.JsonNode;
 /** 곡 삭제 API(04 §1.3, ADR music_upload/09). PostgreSQL을 쓰고 저장소만 대역이다. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(MusicUploadIntegrationTest.StoreDouble.class)
-@TestPropertySource(properties = {"music.storage.enabled=true", "music.storage.bucket=nsu103-test"})
+@TestPropertySource(
+        properties = {
+            "music.storage.enabled=true",
+            "music.storage.bucket=nsu103-test",
+            // 테스트가 정리 작업을 직접 부른다
+            "music.deleted-file-sweep.interval=PT1H"
+        })
 class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
     /** 삭제가 바꾸는 칸. 바이트 배열 칸은 값으로 비교되지 않아 뺀다. */
@@ -61,6 +67,9 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
     private RecordingObjectStore store;
+
+    @Autowired
+    private DeletedMusicFileSweeper sweeper;
 
     @Autowired
     private MusicRequestSlots slots;
@@ -317,6 +326,25 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
                 transactionManager.rollback(status);
             }
         };
+    }
+
+    @Test
+    void 정리_작업은_지운_곡의_모든_파일을_다시_지우고_정리를_표시한다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        ObjectKey replacement = addLatestRevision(song, 2);
+        ObjectKey certificate = recordCertificate(song);
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+        store.reset();
+
+        sweeper.sweep();
+
+        assertThat(store.deletes)
+                .containsExactlyInAnyOrder(
+                        song.audioKey().getValue(),
+                        replacement.getValue(),
+                        song.licenses().getFirst().key().getValue(),
+                        certificate.getValue());
+        assertThat(songRow(song.musicId()).get("objects_purged_at")).isNotNull();
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
