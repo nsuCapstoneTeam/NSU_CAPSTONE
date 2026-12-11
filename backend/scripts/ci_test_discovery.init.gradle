@@ -17,7 +17,7 @@ allprojects {
             }
             t.doFirst {
                 rows.clear()
-                outFile.get().asFile.delete()
+                java.nio.file.Files.deleteIfExists(outFile.get().asFile.toPath())
             }
             t.addTestListener(new TestListener() {
                 void beforeSuite(TestDescriptor suite) {}

@@ -1466,6 +1466,12 @@ class InitScriptTextTest(unittest.TestCase):
         for unexpected in (".include(", "t.doLast", "afterTest {", "afterSuite {"):
             self.assertNotIn(unexpected, text)
 
+    def test_discovery_script_deletes_the_old_record_with_files_delete_if_exists_so_a_failure_stops_the_task(self):
+        text = self.text("ci_test_discovery.init.gradle")
+
+        self.assertIn("Files.deleteIfExists", text)
+        self.assertNotIn(".delete()", text)
+
     def test_shard_script_applies_only_to_the_task_named_test_and_writes_no_classpath_file(self):
         text = self.text("ci_test_shard.init.gradle")
 
