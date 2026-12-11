@@ -17,6 +17,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -218,6 +219,26 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 복원이_표를_잠근_동안_runbook_신고_처리_기록_SQL은_기다리다_lock_timeout으로_실패하고_복원_뒤에는_남는다() throws Exception {
+        String recordSql = PerformanceVideoLinkTakedownRunbookTest.recordSql("YOUTUBE", "JJJJJJJJJ01", "")
+                .replace("lock_timeout = '5s'", "lock_timeout = '1s'");
+        assertThat(recordSql).as("runbook 기록 SQL의 잠금 대기를 줄였다").contains("lock_timeout = '1s'");
+        AtomicReference<String> duringRestore = new AtomicReference<>();
+
+        restore(
+                List.of(backupRow(UUID.randomUUID(), artist.getId(), "JJJJJJJJJ02")),
+                "now()",
+                null,
+                at -> {},
+                () -> duringRestore.set(runOnOwnConnection(recordSql)));
+
+        assertThat(duringRestore.get()).as("복원 중 기록 SQL의 SQLState").isEqualTo("55P03");
+        assertThat(runOnOwnConnection(recordSql)).as("복원 커밋 뒤 다시 실행").isEqualTo("OK");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .isOne();
+    }
+
+    @Test
     void 백업_시각이_35일_넘게_지났으면_아무것도_옮기지_않고_롤백된다() {
         List<String> rows = List.of(backupRow(UUID.randomUUID(), artist.getId(), "DDDDDDDDD01"));
         OffsetDateTime backupAt = OffsetDateTime.now().minusDays(36);
@@ -261,7 +282,11 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         };
 
         assertThatThrownBy(() -> restore(
-                        backup, "now() - interval '35 days' + interval '2 seconds'", null, otherDeletionAfterBoundary))
+                        backup,
+                        "now() - interval '35 days' + interval '2 seconds'",
+                        null,
+                        otherDeletionAfterBoundary,
+                        () -> {}))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("표를 잠근 시각에 백업이 35일 이상 지나");
 
@@ -292,15 +317,20 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
      */
     private void restore(List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt)
             throws SQLException {
-        restore(backupRows, "'%s'::timestamptz".formatted(backupAt), accidentAt, at -> {});
+        restore(backupRows, "'%s'::timestamptz".formatted(backupAt), accidentAt, at -> {}, () -> {});
     }
 
     /**
      * @param backupAtSql 백업 시각을 내는 SQL 식. 복원 트랜잭션 안에서 한 번 계산해, {@code now()} 기준 식이면 시작 검사가 지연과 관계없이 같은 결과를 낸다.
      * @param beforeLock 임시 표를 채운 뒤 표를 잠그기 전에, 복원 트랜잭션 밖에서 일어나는 일. 계산한 백업 시각을 받는다.
+     * @param afterLock 표를 잠근 뒤 커밋하기 전에, 복원 트랜잭션 밖에서 일어나는 일.
      */
     private void restore(
-            List<String> backupRows, String backupAtSql, OffsetDateTime accidentAt, Consumer<OffsetDateTime> beforeLock)
+            List<String> backupRows,
+            String backupAtSql,
+            OffsetDateTime accidentAt,
+            Consumer<OffsetDateTime> beforeLock,
+            Runnable afterLock)
             throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
@@ -334,6 +364,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 beforeLock.accept(backupAt);
                 statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
                 statement.execute("LOCK TABLE performance_video_link_takedowns IN SHARE MODE");
+                afterLock.run();
                 statement.execute("""
                         DO $$
                         BEGIN
@@ -381,6 +412,24 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     /** runbook "공연 영상 링크 신고 처리 기록" SQL로 YouTube 영상 하나를 기록한다. */
     private void recordTakedown(String videoId, String targetArtistId) throws IOException {
         jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.recordSql("YOUTUBE", videoId, targetArtistId));
+    }
+
+    /**
+     * runbook SQL을 psql처럼 새 연결에서 돌리고 SQLState를 돌려준다. 성공하면 "OK"다. BEGIN 뒤에 실패하면 열린 트랜잭션을 되돌린다.
+     */
+    private String runOnOwnConnection(String sql) {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute(sql);
+                return "OK";
+            } catch (SQLException e) {
+                statement.execute("ROLLBACK");
+                return e.getSQLState();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** 지금 표의 행을 백업 파일의 행처럼 VALUES 한 줄씩 뜬다. */
