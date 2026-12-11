@@ -240,14 +240,14 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 - `ck_music_deleted_reason_pair`(사유와 `deleted_at`은 함께 있다)는 그대로 둔다.
 - 트리거는 V11·V13·V29와 같은 방식(`BEFORE` 행 트리거, 함수 하나)이다. INSERT는 `deleted_at`이 비어 있어 CHECK가 표시를 `false`로 묶는다. 삭제를 되돌리는 UPDATE는 표시가 `true`면 CHECK에 걸린다(되돌리는 기능은 없다).
 - 잠금을 3초 안에 얻지 못하면 마이그레이션이 실패하고 서버가 뜨지 않는다. 다시 배포한다.
-- 번호: V30(design-nsu-234)·V31(design-nsu-235)이 예약돼 있다. Flyway `outOfOrder`가 꺼져 있어, PR 전에 앞 번호가 머지됐는지 보고 머지 순서가 바뀌면 나중 PR이 번호를 옮긴다.
+- 번호: V32. V31(design-nsu-235, #421)이 먼저 머지되고 이 PR이 뒤따른다. V30은 비워 둔다(#420은 V34로 옮겼다). Flyway는 번호 사이 빈칸을 허용한다. `outOfOrder`가 꺼져 있어 머지 순서가 번호 순서와 같아야 하므로, 머지 순서가 다시 바뀌면 나중 PR이 번호를 옮긴다.
 
 **롤백**
 
 - 앱만 이전 버전으로 되돌리는 것은 DB 면에서 안전하다. 이전 앱은 새 칸을 모르고, 새 칸은 기본값이 있어 이전 앱의 INSERT가 통과한다. 이전 앱의 삭제(AI 거절 창구)는 `AI_INPUT_REJECTED`만 쓴다. `ARTIST_DELETED` 행은 이전 앱의 목록에도 나오지 않는다(`deletedItems`가 사유로 거른다).
 - 단, 이전 앱에는 정리 작업이 없어 7일 기한을 지킬 것이 없다. 롤백 전에 `SELECT count(*), min(deleted_at) FROM music WHERE deleted_at IS NOT NULL AND objects_purged_at IS NULL`로 밀린 곡을 본다. 밀린 곡이 있으면 롤백한 동안 날마다 이 조회를 하고, 가장 오래된 곡이 삭제 뒤 6일이 되기 전에 새 버전을 다시 배포하거나 music_upload/05 §12 조건 5의 수동 파기 절차(삭제한 곡의 키를 §5 3의 조회로 골라 지운다. 서류 보존 곡은 원본 키만 나온다)를 한다. 롤백 중에 새로 지운 곡도 같다.
-- DB는 앞으로만 간다. 되돌려야 하면 V33으로 정리 칸 3개(`objects_purged_at`, `objects_purge_attempts`, `objects_purge_due_at`)와 그 CHECK·인덱스만 지운다. `objects_retain_documents` 칸, 트리거 `trg_music_retain_documents_on_delete`와 그 함수는 V33에서도 남긴다. 이 칸은 중단된 채 지운 뒤 재개한 곡을 서류 보존 곡으로 알아볼 유일한 기록이고(재개하면 `suspended_at`이 비어 다시 알 수 없다), 수동 파기 조회(§5 3)가 이 칸을 쓴다. 칸만 지우면 트리거가 없는 칸을 가리켜 이전 앱의 `music` UPDATE가 실패하므로 셋은 함께 남긴다. `ck_music_objects_purge_only_deleted`를 지우면 "삭제하지 않은 곡은 `false`" 검사를 별도 CHECK로 다시 건다. 셋을 지워야 하는 날이 오면 그 전에 보존 기록을 옮기고 수동 파기 조회를 바꾼다(NSU-104가 보존 기간을 정한 뒤).
-- 롤백 검증: 중단 → SQL 삭제 → 재개한 곡이 V33 뒤에도 `objects_retain_documents = true`이고, 수동 파기 조회가 그 곡의 원본 키만 돌려주며, 이전 앱의 곡 UPDATE(업로드·AI 거절 창구)가 성공한다.
+- DB는 앞으로만 간다. 되돌려야 하면 그때의 가장 큰 번호 다음 마이그레이션(롤백 마이그레이션)으로 정리 칸 3개(`objects_purged_at`, `objects_purge_attempts`, `objects_purge_due_at`)와 그 CHECK·인덱스만 지운다. `objects_retain_documents` 칸, 트리거 `trg_music_retain_documents_on_delete`와 그 함수는 롤백 마이그레이션에서도 남긴다. 이 칸은 중단된 채 지운 뒤 재개한 곡을 서류 보존 곡으로 알아볼 유일한 기록이고(재개하면 `suspended_at`이 비어 다시 알 수 없다), 수동 파기 조회(§5 3)가 이 칸을 쓴다. 칸만 지우면 트리거가 없는 칸을 가리켜 이전 앱의 `music` UPDATE가 실패하므로 셋은 함께 남긴다. `ck_music_objects_purge_only_deleted`를 지우면 "삭제하지 않은 곡은 `false`" 검사를 별도 CHECK로 다시 건다. 셋을 지워야 하는 날이 오면 그 전에 보존 기록을 옮기고 수동 파기 조회를 바꾼다(NSU-104가 보존 기간을 정한 뒤).
+- 롤백 검증: 중단 → SQL 삭제 → 재개한 곡이 롤백 마이그레이션 뒤에도 `objects_retain_documents = true`이고, 수동 파기 조회가 그 곡의 원본 키만 돌려주며, 이전 앱의 곡 UPDATE(업로드·AI 거절 창구)가 성공한다.
 - 사유 CHECK를 `AI_INPUT_REJECTED`만으로 되돌리는 것은 `ARTIST_DELETED` 행이 없을 때만 할 수 있다. 사용자가 지운 곡의 사유를 바꾸면 기록이 틀려지므로 그 행이 있으면 CHECK를 그대로 둔다.
 
 ## 8. 코드 위치
