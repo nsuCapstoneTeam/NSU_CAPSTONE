@@ -107,7 +107,8 @@ def assign_shards(class_names, weights, count):
 TEST_ANNOTATION = re.compile(r"^[ \t]*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.MULTILINE)
 TOP_LEVEL_ABSTRACT = re.compile(r"^(?:public\s+)?abstract\s+(?:sealed\s+)?class\b", re.MULTILINE)
 SLOW_RATIO = 1.3
-KNOWN_LIMITS = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."
+LIMITS_02 = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."
+KNOWN_LIMITS = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/03_test_discovery_check.md 4절을 본다."
 FAST_RATIO = 0.7
 IGNORED_CLASS_NAMES = ("module-info", "package-info")
 
@@ -184,7 +185,7 @@ def plan_includes(classes_dir, sources_dir, weights_path, shard, count):
         raise PlanError("테스트 클래스 폴더가 없거나 비었다. 먼저 ./gradlew testClasses를 돌려야 한다: %s" % classes_dir)
     missing = sorted(scan_test_sources(sources_dir) - outer)
     if missing:
-        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s. %s" % (describe_names(missing), KNOWN_LIMITS))
+        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s. %s" % (describe_names(missing), LIMITS_02))
     weights = read_weights(weights_path)
     split = assign_shards(sorted(outer), weights, count)
     sizes = [len(names) for names in split]
@@ -224,6 +225,149 @@ def read_results(results_dir):
             if case.find("failure") is not None or case.find("error") is not None:
                 failed.append("%s > %s" % (case.get("classname") or path.name[len("TEST-"):-len(".xml")], case.get("name")))
     return Results(executed, tests, failures, skipped, seconds, sorted(failed))
+
+
+def lost_name(name):
+    """D3: 클래스 이름이 비었거나 공백이 들었다."""
+    return not name or any(character.isspace() for character in name)
+
+
+DISCOVER_FIRST = "backend에서 ./gradlew testClasses ciDiscoverTests -I scripts/ci_test_discovery.init.gradle을 먼저 돌려야 한다"
+Discovery = namedtuple("Discovery", "problem names unnamed unskipped")
+
+
+def read_discovered(discovered_dir):
+    """발견 결과 XML을 읽는다. 클래스 이름은 testcase의 classname에서만 읽는다.
+
+    classname이 비었거나 공백이 든 줄(D3)은 unnamed에만 넣는다. unskipped는 '건너뜀'(skipped 자식)이 아닌 줄의 이름이다.
+    """
+    folder = Path(discovered_dir)
+    if not folder.is_dir():
+        return Discovery("발견 폴더가 없다: %s. %s" % (folder, DISCOVER_FIRST), set(), [], set())
+    paths = sorted(folder.glob("TEST-*.xml"))
+    if not paths:
+        return Discovery("발견 폴더에 TEST-*.xml이 없다: %s. %s" % (folder, DISCOVER_FIRST), set(), [], set())
+    names, unnamed, unskipped = set(), [], set()
+    cases = [case for path in paths for case in ET.parse(str(path)).getroot().findall("testcase")]
+    if not cases:
+        return Discovery("발견 결과의 testcase가 0개다: %s" % folder, set(), [], set())
+    for case in cases:
+        name = case.get("classname") or ""
+        if lost_name(name):
+            unnamed.append(name)
+            continue
+        names.add(name)
+        if case.find("skipped") is None:
+            unskipped.add(name)
+    return Discovery(None, names, sorted(unnamed), unskipped)
+
+
+RECORD_KINDS, RECORD_SHAPES, RECORD_RESULTS = ("test", "suite"), ("leaf", "composite"), ("SUCCESS", "FAILURE", "SKIPPED")
+
+
+class RecordError(Exception):
+    """기록 파일이 없거나 모양이 틀렸다."""
+
+
+class RecordRow(namedtuple("RecordRow", "kind shape result chain")):
+    """기록 한 줄. chain은 이 이벤트의 클래스 이름(넷째 칸)부터 조상들의 클래스 이름(가까운 것부터)이다."""
+
+    @property
+    def name(self):
+        return self.chain[0]
+
+    @property
+    def root(self):
+        return self.chain[-1]
+
+
+def read_record(path):
+    """발견·실행 기록(탭으로 나눈 줄)을 읽는다. 빈 줄은 건너뛴다."""
+    if not Path(path).is_file():
+        raise RecordError("기록 파일이 없다: %s" % path)
+    rows, bad = [], []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        fields = line.split("\t")
+        if (len(fields) < 4 or fields[0] not in RECORD_KINDS or fields[1] not in RECORD_SHAPES
+                or fields[2] not in RECORD_RESULTS):
+            bad.append(line)
+            continue
+        rows.append(RecordRow(fields[0], fields[1], fields[2], tuple(fields[3:])))
+    if bad:
+        raise RecordError("기록 파일에 모양이 틀린 줄이 있다: %s. %s" % (path, describe_names(bad)))
+    return rows
+
+
+def record_closure(rows):
+    """기록 닫힘을 어긴 것을 설명하는 문장 목록(ADR ci_lint/03 3절)."""
+    problems = ["조상이 없는 개별 테스트 줄: %s" % row.name
+                for row in rows if row.kind == "test" and row.shape == "leaf" and len(row.chain) < 2]
+    suite_chains = {}
+    for row in rows:
+        if row.kind == "suite":
+            chain = [name for index, name in enumerate(row.chain) if index == 0 or row.chain[index - 1] != name]
+            suite_chains.setdefault(row.name, []).append(chain)
+    for root in set(row.root for row in rows):
+        chains = suite_chains.get(root)
+        if not chains or any(chain != [root] for chain in chains):
+            problems.append("뿌리가 최상위 suite가 아니다: %s" % root)
+    return sorted(set(problems))
+
+
+DiscoveryCheck = namedtuple("DiscoveryCheck", "problems names roots")
+
+
+def record_roots(rows):
+    """{이름: 그 이름을 낸 뿌리 집합}."""
+    roots = {}
+    for row in rows:
+        roots.setdefault(row.name, set()).add(row.root)
+    return roots
+
+
+def check_discovery(discovered_dir, outer, results_dir=None):
+    """발견 검사 D1~D6(ADR ci_lint/03 3절). results_dir를 주면 D2도 한다.
+
+    D는 names, 발견 기록의 이름별 뿌리 집합은 roots로 돌려준다.
+    """
+    discovery = read_discovered(discovered_dir)
+    problems = []
+    if results_dir is not None and Path(results_dir).resolve() == Path(discovered_dir).resolve():
+        problems.append("D2 발견 폴더와 결과 폴더가 같다: %s. dry-run 결과를 실제 결과로 읽으면 (b)가 공허하게 통과한다"
+                        % Path(results_dir).resolve())
+    if discovery.problem:
+        return DiscoveryCheck(problems + ["D1 " + discovery.problem], set(), {})
+    if discovery.unnamed:
+        problems.append("D3 발견 결과에 클래스 이름을 잃은 줄이 있다(클래스 템플릿 등). classname %s. %s"
+                        % (describe_names(discovery.unnamed), KNOWN_LIMITS))
+    if discovery.unskipped:
+        problems.append("D4 발견 결과에 '건너뜀'이 아닌 줄이 있다. 발견 작업이 dry-run으로 돌지 않았다. %s"
+                        % describe_names(sorted(discovery.unskipped)))
+    unknown = sorted(name for name in discovery.names if outer_class(name) not in outer)
+    if unknown:
+        problems.append("D5 바깥 클래스가 클래스 폴더에 없는 발견 이름이 있다. 어느 묶음에도 배정되지 않는다. %s"
+                        % describe_names(unknown))
+    try:
+        rows = read_record(Path(discovered_dir) / "record.tsv")
+    except RecordError as error:
+        return DiscoveryCheck(problems + ["D6 발견 기록을 믿을 수 없다. %s. %s" % (error, KNOWN_LIMITS)], discovery.names, {})
+    roots = record_roots(rows)
+    broken = record_closure(rows)
+    if broken:
+        problems.append("D6 발견 기록이 기록 닫힘을 어긴다. 기록 코드가 조상을 끝까지 걷지 않았다. %s. %s"
+                        % (describe_names(broken), KNOWN_LIMITS))
+    foreign = sorted(set("%s → %s" % (row.root, row.name) for row in rows
+                         if not lost_name(row.name) and row.name != row.root and not row.name.startswith(row.root + "$")))
+    if foreign:
+        problems.append("D6 바깥 클래스가 다른 뿌리가 낸 이름이 있다(다른 최상위 클래스가 상속한 @Nested 등). "
+                        "@Nested 클래스를 실제로 도는 구체 클래스 안에 선언해야 한다. 뿌리 → 이름 %s. %s"
+                        % (describe_names(foreign), KNOWN_LIMITS))
+    unrecorded = sorted(discovery.names - set(roots))
+    if unrecorded:
+        problems.append("D6 발견 기록에 없는 발견 이름이 있다. 기록 코드가 깨졌다. %s. %s" % (describe_names(unrecorded), KNOWN_LIMITS))
+    return DiscoveryCheck(problems, discovery.names, roots)
 
 
 JUNIT_TEST_DESCRIPTORS = frozenset("L%s;" % name for name in (
@@ -439,14 +583,14 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
     exact = with_tests & tests.by_class_file
     not_run = sorted((exact - results.executed) | (with_tests - exact - executed_outer))
     if not_run:
-        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), KNOWN_LIMITS))
+        problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), LIMITS_02))
     if not executed_outer:
         problems.append("(c) 실행한 클래스가 0개다")
     nested = sorted(name for name in runnable if "$" in name)
     nested_missing = [name for name in nested if name not in results.executed]
     if nested_missing:
         problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s. %s"
-                        % (describe_names(nested_missing), KNOWN_LIMITS))
+                        % (describe_names(nested_missing), LIMITS_02))
     weights = read_weights(weights_path)
     sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
     nested_ran = [name for name in nested if name in results.executed]
