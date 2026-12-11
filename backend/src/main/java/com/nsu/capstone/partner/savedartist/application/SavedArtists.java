@@ -55,7 +55,7 @@ public class SavedArtists {
      * 그 저장 행을 지운다. 행이 없어도 끝난다. 대상과 호출자 계정 상태를 보지 않는다(정보주체의 삭제 요구, 계약 18 §4).
      * EVENT_PARTNER별 잠금은 잡지 않는다. 행 잠금은 3초까지만 기다린다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void remove(UUID eventPartnerId, UUID artistId) {
         table.limitLockWait();
         try {

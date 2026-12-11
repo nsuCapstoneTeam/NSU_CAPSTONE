@@ -9,6 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /** 해제 API(계약 18 §4, §10 "해제 API"). */
@@ -111,5 +115,37 @@ class SavedArtistRemoveApiIntegrationTest extends SavedArtistIntegrationTestBase
                     .andExpect(header().doesNotExist("Retry-After"));
         }
         assertThat(rows(partner)).isOne();
+    }
+
+    /**
+     * DB 기본 격리 수준이 REPEATABLE READ여도 해제는 READ COMMITTED로 돈다(계약 18 §6.2). 다른 연결이 같은 행을 지우고 커밋하기 전에 해제가 그
+     * 행을 기다리게 한다.
+     */
+    @Test
+    void 겹친_해제_DB_기본_격리_수준이_REPEATABLE_READ여도_다른_연결이_먼저_지우고_커밋하면_204이고_행이_없다() throws Exception {
+        insertRow(partner, artist);
+
+        int status;
+        useDefaultIsolation("= 'repeatable read'");
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                    .isEqualTo("repeatable read");
+            Future<Integer> removal;
+            try (HeldLock holder = new HeldLock("DELETE FROM saved_artists WHERE event_partner_id = '" + partner.getId()
+                    + "' AND artist_id = '" + artist.getId() + "'")) {
+                removal = requests.submit(
+                        () -> remove(partner, artist).andReturn().getResponse().getStatus());
+                awaitLockWait("artist_id = $2");
+                holder.commit();
+            }
+            status = removal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            useDefaultIsolation("TO DEFAULT");
+        }
+        assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                .isEqualTo("read committed");
+
+        assertThat(status).isEqualTo(204);
+        assertThat(rows(partner)).isZero();
     }
 }
