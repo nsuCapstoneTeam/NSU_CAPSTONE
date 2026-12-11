@@ -425,8 +425,10 @@ class ReadResultsTest(unittest.TestCase):
 PUBLIC, INTERFACE, ABSTRACT, ANNOTATION = 0x0001, 0x0200, 0x0400, 0x2000
 
 
-def class_file(name, super_name="java/lang/Object", interfaces=(), flags=PUBLIC, test=False, leading_constants=()):
+def class_file(name, super_name="java/lang/Object", interfaces=(), flags=PUBLIC, test=False, leading_constants=(),
+               descriptors=()):
     """머리만 있는 최소 클래스 파일. 이름은 com/a/Foo 꼴이고, test면 @Test 서술자 Utf8을 상수 풀에 넣는다.
+    descriptors의 문자열(예: Lcom/a/FastTest;)도 Utf8로 넣는다.
 
     leading_constants는 상수 풀 맨 앞에 넣을 (항목 바이트, 차지하는 칸 수) 목록이다.
     """
@@ -451,6 +453,8 @@ def class_file(name, super_name="java/lang/Object", interfaces=(), flags=PUBLIC,
     interface_indexes = [class_entry(interface) for interface in interfaces]
     if test:
         utf8("Lorg/junit/jupiter/api/Test;")
+    for descriptor in descriptors:
+        utf8(descriptor)
     return (b"\xca\xfe\xba\xbe" + struct.pack(">HHH", 0, 69, next_index[0]) + b"".join(pool)
             + struct.pack(">HHHH", flags, this_index, super_index, len(interface_indexes))
             + b"".join(struct.pack(">H", index) for index in interface_indexes) + struct.pack(">HHH", 0, 0, 0))
@@ -672,6 +676,47 @@ class VerifyInheritedTestsTest(VerifyFixture):
         self.assertEqual(1, len(problems))
         self.assertTrue(problems[0].startswith("(b)"))
         self.assertIn("com.a.ChildTest", problems[0])
+
+    def test_a_class_that_only_uses_a_composed_test_annotation_must_have_results(self):
+        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
+        write_class(self.classes, "com/a/FastUserTest", descriptors=("Lcom/a/FastTest;",))
+        self.assign("com.a.FastUserTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.FastUserTest", problems[0])
+
+    def test_a_class_that_only_uses_a_two_level_composed_test_annotation_must_have_results(self):
+        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
+        write_class(self.classes, "com/a/Slow", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION,
+                    descriptors=("Lcom/a/FastTest;",))
+        write_class(self.classes, "com/a/SlowUserTest", descriptors=("Lcom/a/Slow;",))
+        self.assign("com.a.SlowUserTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.SlowUserTest", problems[0])
+
+    def test_a_plain_class_holding_a_test_annotation_name_does_not_make_its_users_test_classes(self):
+        write_class(self.classes, "com/a/TestingHelper", test=True)
+        write_class(self.classes, "com/a/UsesHelper", descriptors=("Lcom/a/TestingHelper;",))
+        self.assign("com.a.UsesHelper")
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_a_nested_class_that_only_uses_a_composed_test_annotation_must_have_results(self):
+        write_class(self.classes, "com/a/FastTest", flags=PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, test=True)
+        write_class(self.classes, "com/a/Two$Fast", descriptors=("Lcom/a/FastTest;",))
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(d)"))
+        self.assertIn("com.a.Two$Fast", problems[0])
 
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")

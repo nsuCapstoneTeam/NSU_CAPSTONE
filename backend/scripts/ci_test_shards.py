@@ -222,7 +222,7 @@ def read_results(results_dir):
     return Results(executed, tests, failures, skipped, seconds, sorted(failed))
 
 
-JUNIT_TEST_DESCRIPTORS = tuple(b"L" + name.encode() + b";" for name in (
+JUNIT_TEST_DESCRIPTORS = frozenset("L%s;" % name for name in (
     "org/junit/jupiter/api/Test", "org/junit/jupiter/params/ParameterizedTest", "org/junit/jupiter/api/RepeatedTest",
     "org/junit/jupiter/api/TestFactory", "org/junit/jupiter/api/TestTemplate"))
 
@@ -234,12 +234,12 @@ def nested_class_names(class_files, assigned):
 
 
 CONSTANT_SIZES = {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
-ClassHeader = namedtuple("ClassHeader", "flags parents has_test")
-ACC_INTERFACE, ACC_ABSTRACT = 0x0200, 0x0400
+ClassHeader = namedtuple("ClassHeader", "flags parents strings")
+ACC_INTERFACE, ACC_ABSTRACT, ACC_ANNOTATION = 0x0200, 0x0400, 0x2000
 
 
 def read_class_header(path):
-    """클래스 파일의 접근 플래그, 부모와 인터페이스 이름, 테스트 주석 서술자가 들었는지를 읽는다. 못 읽으면 ValueError."""
+    """클래스 파일의 접근 플래그, 부모와 인터페이스 이름, 상수 풀의 Utf8 문자열 집합을 읽는다. 못 읽으면 ValueError."""
     data = Path(path).read_bytes()
     if data[:4] != b"\xca\xfe\xba\xbe":
         raise ValueError("CAFEBABE로 시작하지 않는다: %s" % path)
@@ -267,43 +267,55 @@ def parse_class_header(data):
     flags, _, super_index, interface_count = struct.unpack_from(">HHHH", data, offset)
     interfaces = struct.unpack_from(">%dH" % interface_count, data, offset + 8)
     parents = [utf8[class_names[i]].replace("/", ".") for i in (super_index,) + interfaces if i]
-    return ClassHeader(flags, parents, any(descriptor in data for descriptor in JUNIT_TEST_DESCRIPTORS))
+    return ClassHeader(flags, parents, frozenset(utf8.values()))
 
 
-def junit_test_classes(classes_dir, names, source_tests=frozenset()):
-    """names 중 JUnit이 실행할 클래스: 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
-    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석이 든 것.
-
-    source_tests의 클래스는 클래스 파일이 없거나 못 읽어도 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
-    조상은 classes_dir 안에서만 찾고, 폴더에 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
-    (찾은 클래스 집합, 읽지 못한 클래스 파일의 클래스 이름 집합)을 돌려준다.
-    """
+def read_headers(classes_dir, class_files):
+    """class_files의 클래스 파일 머리를 한 번씩 읽는다. ({이름: 머리}, 읽지 못한 클래스 이름 집합)을 돌려준다."""
     headers, unreadable = {}, set()
+    for name in class_files:
+        try:
+            headers[name] = read_class_header(Path(classes_dir) / (name.replace(".", "/") + ".class"))
+        except ValueError:
+            unreadable.add(name)
+    return headers, unreadable
 
-    def header(name):
-        if name not in headers:
-            path = Path(classes_dir) / (name.replace(".", "/") + ".class")
-            try:
-                headers[name] = read_class_header(path) if path.is_file() else None
-            except ValueError:
-                headers[name] = None
-                unreadable.add(name)
-        return headers[name]
+
+def annotation_descriptors(headers):
+    """JUnit 테스트 주석 서술자에, 그 서술자를 단 headers 안의 주석 타입(여러 단계 합성 포함)의 서술자를 더한다."""
+    descriptors = set(JUNIT_TEST_DESCRIPTORS)
+    annotations = dict((name, header) for name, header in headers.items() if header.flags & ACC_ANNOTATION)
+    while True:
+        found = set("L%s;" % name.replace(".", "/") for name, header in annotations.items()
+                    if header.strings & descriptors)
+        if found <= descriptors:
+            return descriptors
+        descriptors |= found
+
+
+def junit_test_classes(headers, names, source_tests=frozenset()):
+    """names 중 JUnit이 실행할 클래스: 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
+    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석(합성 주석 포함)이 든 것.
+
+    source_tests의 클래스는 머리가 없어도(클래스 파일이 없거나 못 읽음) 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
+    조상은 headers 안에서만 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
+    """
+    descriptors = annotation_descriptors(headers)
 
     def has_test(name, seen):
-        own = header(name)
+        own = headers.get(name)
         if name in seen or own is None:
             return False
         seen.add(name)
-        return own.has_test or any(has_test(parent, seen) for parent in own.parents)
+        return bool(own.strings & descriptors) or any(has_test(parent, seen) for parent in own.parents)
 
     def runs(name):
-        own = header(name)
+        own = headers.get(name)
         if own is None:
             return name in source_tests
         return not own.flags & (ACC_INTERFACE | ACC_ABSTRACT) and (name in source_tests or has_test(name, set()))
 
-    return set(name for name in names if runs(name)), unreadable
+    return set(name for name in names if runs(name))
 
 
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
@@ -319,8 +331,9 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
     if unassigned:
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
     outer, class_files = list_classes(classes_dir)
-    runnable, unreadable = junit_test_classes(classes_dir, assigned | set(nested_class_names(class_files, assigned)),
-                                              scan_test_sources(sources_dir) & assigned)
+    headers, unreadable = read_headers(classes_dir, class_files)
+    runnable = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
+                                  scan_test_sources(sources_dir) & assigned)
     if unreadable:
         problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
     with_tests = runnable & assigned
