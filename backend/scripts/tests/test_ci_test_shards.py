@@ -1472,6 +1472,12 @@ class InitScriptTextTest(unittest.TestCase):
         self.assertIn("Files.deleteIfExists", text)
         self.assertNotIn(".delete()", text)
 
+    def test_discovery_script_reruns_a_task_whose_record_is_missing_without_declaring_the_record_an_output(self):
+        text = self.text("ci_test_discovery.init.gradle")
+
+        self.assertIn("upToDateWhen", text)
+        self.assertNotIn("outputs.file", text)
+
     def test_shard_script_applies_only_to_the_task_named_test_and_writes_no_classpath_file(self):
         text = self.text("ci_test_shard.init.gradle")
 

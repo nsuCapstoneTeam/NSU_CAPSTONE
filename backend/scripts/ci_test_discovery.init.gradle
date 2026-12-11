@@ -15,6 +15,7 @@ allprojects {
                 for (def d = desc.parent; d != null; d = d.parent) { if (d.className) chain << d.className }
                 rows << ([event, desc.composite ? 'composite' : 'leaf', result.resultType.name()] + chain).join('\t')
             }
+            t.outputs.upToDateWhen { outFile.get().asFile.exists() }
             t.doFirst {
                 rows.clear()
                 java.nio.file.Files.deleteIfExists(outFile.get().asFile.toPath())
