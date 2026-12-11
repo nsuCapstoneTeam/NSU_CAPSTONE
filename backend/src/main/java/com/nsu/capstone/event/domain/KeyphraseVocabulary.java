@@ -2,7 +2,10 @@ package com.nsu.capstone.event.domain;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 검색 문구의 영어 문구와 문장 틀, 매핑 버전(ADR recommendation_search_input/00 결정 3~6). 문구를 바꾸면
@@ -15,18 +18,39 @@ final class KeyphraseVocabulary {
     static final int MAPPING_VERSION = 1;
 
     /** AI 담당이 검증한 매핑 버전. 0은 검증된 버전이 없다는 뜻이다. 검증 근거가 있을 때만 바꾼다. */
-    static final int VERIFIED_MAPPING_VERSION = 0;
+    static final int VERIFIED_MAPPING_VERSION = 1;
+
+    // VERIFIED_MAPPING_VERSION의 검증 범위(서버 협의 022). 넓히려면 AI 담당의 근거를 근거 테스트에 함께 더한다.
+    private static final Set<EventType> VERIFIED_EVENT_TYPES =
+            Collections.unmodifiableSet(EnumSet.of(EventType.WEDDING, EventType.CONCERT, EventType.SMALL_VENUE));
+    private static final Set<Genre> VERIFIED_GENRES =
+            Collections.unmodifiableSet(EnumSet.of(Genre.JAZZ, Genre.CLASSICAL));
+    private static final Set<Mood> VERIFIED_MOODS = Collections.unmodifiableSet(EnumSet.of(Mood.CALM, Mood.GRAND));
+    private static final Set<Tempo> VERIFIED_TEMPOS = Collections.unmodifiableSet(EnumSet.noneOf(Tempo.class));
+    private static final Set<Vocal> VERIFIED_VOCALS = Collections.unmodifiableSet(EnumSet.of(Vocal.INSTRUMENTAL));
 
     private static final String MUSIC = " music";
 
     private KeyphraseVocabulary() {}
 
     /**
-     * 검증된 매핑 버전과 같을 때만 검증된 것이다. 문구를 바꿔 {@link #MAPPING_VERSION}을 올리면 두 번호가 달라져
-     * 자동으로 검증되지 않은 것이 된다.
+     * 검증된 매핑 버전과 같고 고른 값이 모두 검증 범위 안일 때만 검증된 것이다. 문구를 바꿔 {@link #MAPPING_VERSION}을
+     * 올리면 두 번호가 달라져 범위와 관계없이 검증되지 않은 것이 된다. 고르지 않은 축과 행사 종류 OTHER는 문장에
+     * 들어가지 않으므로 보지 않는다.
      */
-    static boolean isVerified(int mappingVersion, int verifiedMappingVersion) {
-        return verifiedMappingVersion != 0 && mappingVersion == verifiedMappingVersion;
+    static boolean isVerified(int mappingVersion, int verifiedMappingVersion, MusicConditions conditions) {
+        return verifiedMappingVersion != 0
+                && mappingVersion == verifiedMappingVersion
+                && (conditions.eventType() == EventType.OTHER
+                        || unchosenOrIn(VERIFIED_EVENT_TYPES, conditions.eventType()))
+                && VERIFIED_GENRES.containsAll(conditions.genres())
+                && unchosenOrIn(VERIFIED_MOODS, conditions.mood())
+                && unchosenOrIn(VERIFIED_TEMPOS, conditions.tempo())
+                && unchosenOrIn(VERIFIED_VOCALS, conditions.vocal());
+    }
+
+    private static <T> boolean unchosenOrIn(Set<T> scope, T chosen) {
+        return chosen == null || scope.contains(chosen);
     }
 
     static String sentence(MusicConditions conditions) {

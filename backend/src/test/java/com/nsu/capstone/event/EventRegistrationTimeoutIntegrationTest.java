@@ -1,6 +1,6 @@
 package com.nsu.capstone.event;
 
-import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetails;
+import static com.nsu.capstone.event.EventContentFixtures.validBodyContent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -13,11 +13,11 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
-import javax.sql.DataSource;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -29,20 +29,26 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 같은 키의 처리 중인 요청을 기다리는 시간의 상한(03 행사 API §5.3.1). 상한을 0.5초로, DB 연결 풀을
  * 2개로 줄여, 기다리는 요청이 연결을 붙잡고 있지 않다는 것을 확인한다.
  */
-@TestPropertySource(properties = {
-    "event.registration.db-timeout=500ms",
-    "spring.datasource.hikari.maximum-pool-size=2",
-    "spring.datasource.hikari.connection-timeout=5000"
-})
+@TestPropertySource(
+        properties = {
+            "event.registration.db-timeout=500ms",
+            "spring.datasource.hikari.maximum-pool-size=2",
+            "spring.datasource.hikari.connection-timeout=5000"
+        })
 class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
 
-    @Autowired EventRegistrationService registrationService;
-    @Autowired PlatformTransactionManager transactionManager;
-    @Autowired DataSource dataSource;
+    @Autowired
+    EventRegistrationService registrationService;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    @Autowired
+    DataSource dataSource;
 
     HeldRegistration hold(String key) throws Exception {
         return new HeldRegistration(
-            transactionManager, registrationService, partner.getId(), UUID.fromString(key), sampleWithDetails());
+                transactionManager, registrationService, partner.getId(), UUID.fromString(key), validBodyContent());
     }
 
     @Test
@@ -52,8 +58,8 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
             long startedAt = System.nanoTime();
 
             register(partner, validBody(), key)
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
 
             long elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000;
             assertThat(elapsedMillis).as("상한 0.5초 안팎에 끝나야 한다").isLessThan(3_000);
@@ -66,14 +72,13 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
      */
     void awaitRegistrationWaitingOnLock() throws Exception {
         HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
-        try (Connection connection = DriverManager.getConnection(
-            pool.getJdbcUrl(), pool.getUsername(), pool.getPassword())) {
+        try (Connection connection =
+                DriverManager.getConnection(pool.getJdbcUrl(), pool.getUsername(), pool.getPassword())) {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (System.nanoTime() < deadline) {
                 try (Statement statement = connection.createStatement();
-                     ResultSet result = statement.executeQuery(
-                         "SELECT count(*) FROM pg_stat_activity "
-                             + "WHERE wait_event_type = 'Lock' AND query ILIKE 'insert into events%'")) {
+                        ResultSet result = statement.executeQuery("SELECT count(*) FROM pg_stat_activity "
+                                + "WHERE wait_event_type = 'Lock' AND query ILIKE 'insert into events%'")) {
                     result.next();
                     if (result.getInt(1) > 0) {
                         return;
@@ -101,11 +106,12 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
 
             // 기다리는 등록이 상한(0.5초)으로 연결을 돌려주면 이 요청이 연결을 얻어 끝난다.
             mockMvc.perform(get("/api/v1/regions").header("Authorization", bearer(partner)))
-                .andExpect(status().isOk());
+                    .andExpect(status().isOk());
 
-            waiting.orTimeout(10, TimeUnit.SECONDS).join()
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
+            waiting.orTimeout(10, TimeUnit.SECONDS)
+                    .join()
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
         }
     }
 
@@ -119,10 +125,10 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
         }
 
         register(partner, validBody(), key)
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.id").value(saved.getId().toString()));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(saved.getId().toString()));
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM events", Integer.class))
-            .isEqualTo(1);
+                .isEqualTo(1);
     }
 
     /** 다른 트랜잭션이 table에 ACCESS EXCLUSIVE 잠금을 잡고 close()까지 놓지 않는다. */
@@ -133,16 +139,16 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
 
         TableLock(String table) throws InterruptedException {
             CountDownLatch locked = new CountDownLatch(1);
-            this.holder = CompletableFuture.runAsync(() ->
-                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-                    jdbcTemplate.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE");
-                    locked.countDown();
-                    try {
-                        release.await(30, TimeUnit.SECONDS);
-                    } catch (InterruptedException exception) {
-                        Thread.currentThread().interrupt();
-                    }
-                }));
+            this.holder = CompletableFuture.runAsync(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(status -> {
+                        jdbcTemplate.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE");
+                        locked.countDown();
+                        try {
+                            release.await(30, TimeUnit.SECONDS);
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }));
             assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
         }
 
@@ -159,8 +165,8 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
             long startedAt = System.nanoTime();
 
             register(partner, validBody(), UUID.randomUUID().toString())
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
 
             assertThat((System.nanoTime() - startedAt) / 1_000_000).isLessThan(3_000);
         }
@@ -172,11 +178,12 @@ class EventRegistrationTimeoutIntegrationTest extends EventIntegrationTestBase {
             long startedAt = System.nanoTime();
 
             register(partner, validBody(), UUID.randomUUID().toString())
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("EVENT_REGISTRATION_UNAVAILABLE"));
 
             assertThat((System.nanoTime() - startedAt) / 1_000_000).isLessThan(3_000);
         }
-        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM events", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM events", Integer.class))
+                .isZero();
     }
 }

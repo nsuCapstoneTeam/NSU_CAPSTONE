@@ -5,7 +5,7 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 - 구현 이슈: NSU-119(GitHub #175)
 - 요구사항: SSOT v1.17.1(최종 승인) `ART-027`(Artist Profile, 관리 주체 `ACTIVE` ARTIST), `ART-028`(출연료 범위, EVENT_PARTNER에게만 공개), `EVT-041`(EVENT_PARTNER의 Artist Profile 열람), `AUTH-160`, `AI-MATCH-051`, `SEC-120`
 - 결정 기록: [artist_profile/00 아티스트 프로필 API](../adr/artist_profile/00_artist_profile_api.md), [event_management/06 PRIVATE 행사 열람 조건](../adr/event_management/06_private_event_access_policy.md)(§3 표의 열람 열)
-- 관련 계약: [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md)(같은 모양의 본인 프로필 API), [03 행사 API](./03_events.md) §3.3 분류 값·§7 지역 목록, [01 Trust Profile API](./01_trust_profile.md) §1~§3(열람 접근 규칙)
+- 관련 계약: [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md)(같은 모양의 본인 프로필 API), [03 행사 API](./03_events.md) §3.3 분류 값·§7 지역 목록, [01 Trust Profile API](./01_trust_profile.md) §1~§3(열람 접근 규칙), [16 프로필 이미지 API](./16_profile_image.md)(§3의 `profileImageUrl`)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다. Scalar 태그 이름은 `아티스트 프로필`이다(00 §10.1 목록에 더한다)
 
@@ -18,8 +18,8 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 | 이 문서가 정한다 | 이 문서가 정하지 않는다 |
 |---|---|
 | 자기 프로필의 조회·수정·삭제(§1~§4) | 다른 ARTIST·비로그인에게 공개(NSU-173) |
-| EVENT_PARTNER의 아티스트 프로필 열람(§1·§4) | 프로필 사진(NSU-130) |
-| 필드, 검증·정규화 규칙, 저장 전 프로필의 응답(§2·§3) | [공연 가능 일정 API](./11_artist_schedules.md)(NSU-120) |
+| EVENT_PARTNER의 아티스트 프로필 열람(§1·§4) | 프로필 이미지 올리기·지우기([16](./16_profile_image.md), NSU-130) |
+| 필드, 검증·정규화 규칙, 저장 전 프로필의 응답(§2·§3), 응답의 프로필 이미지 주소(§3) | [공연 가능 일정 API](./11_artist_schedules.md)(NSU-120) |
 | 응답 상태와 오류, 두 경로의 검사 순서(§4) | 추천 판정식(ADR recommendation_eligibility/00) |
 | 저장과 동시성, 탈퇴할 때 프로필 파기, 지역 개편(§5), 화면이 바꿀 것(§8), 테스트 기준(§9) | 탈퇴 기능 자체(탈퇴 API, 상태 변경, 토큰 무효화, 다른 표 파기, 재가입. NSU-167) |
 
@@ -39,7 +39,7 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 - `artistId`는 `role = ARTIST`인 사용자의 `users.id`다(00 §6). 정규형 UUID(8-4-4-4-12자리, 대소문자 구분 없음)만 받는다. `1-2-3-4-5` 같은 축약형은 `400 INVALID_ARTIST_ID`다(01 §1과 같다).
 - 프로필은 가입할 때 생기지 않는다. 처음 `PUT`하면 생기고, 그 뒤의 `PUT`은 전체를 교체한다.
 - `PUT`은 다시 보내도 저장 값이 같으므로 멱등 키 없이 다시 시도해도 된다. 같은 본문을 다시 보내도 `updatedAt`은 그 저장 시각으로 바뀐다.
-- `DELETE`는 프로필을 지운다. 프로필이 없어도 `204`다. 지운 뒤 조회는 저장 전과 같은 빈 값(§3)이고, 다시 `PUT`하면 새로 생긴다. 지운 뒤에는 그 아티스트의 곡이 추천에서 `PROFILE_MISSING`으로 빠진다. 저장된 추천을 다시 볼 때도 그 곡은 뺀다(02 §4.2의 "빼는 곡"에 더할 행, §10).
+- `DELETE`는 프로필을 지운다. 프로필이 없어도 `204`다. 지운 뒤 조회는 저장 전과 같은 빈 값(§3)이고, 다시 `PUT`하면 새로 생긴다. 프로필 이미지는 지우지 않는다. 이미지는 [16](./16_profile_image.md) §3의 `DELETE`나 탈퇴로만 지운다. 지운 뒤에는 그 아티스트의 곡이 추천에서 `PROFILE_MISSING`으로 빠진다. 저장된 추천을 다시 볼 때도 그 곡은 뺀다(02 §4.2의 "빼는 곡"에 더할 행, §10).
 - 열람은 본인 조회와 같은 본문(§3)을 돌려준다. 호출자에 따라 필드를 바꾸지 않는다.
 - 아티스트 프로필 화면의 신뢰 정보와 외부 링크는 이 API에 없다. 화면은 Trust Profile(01)과 외부 계정(06)을 함께 부른다.
 - 이 API는 REST 성숙도 2단계로 설계한다. 응답에 링크(HATEOAS)를 넣지 않는다.
@@ -92,11 +92,13 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 | `feeMin` | 정수 \| `null` | 출연료 최소(원) |
 | `feeMax` | 정수 \| `null` | 출연료 최대(원) |
 | `updatedAt` | 시각(00 §4) \| `null` | 마지막으로 저장한 시각. 저장이 겹치거나 서버 시계가 어긋나도 이전 저장 시각보다 이르지 않다(§5) |
+| `profileImageUrl` | 문자열 \| `null` | 그 아티스트의 프로필 이미지 서명 주소([16](./16_profile_image.md) §5). 이미지가 없거나 주소를 만들지 못하면 `null`. 열람에서는 대상이 `ACTIVE` ARTIST일 때만 준다 |
 
 불변식:
 
 - `updatedAt = null` ⇔ 프로필이 없음(저장 전이거나 삭제함) ⇔ `name = null`. 이때 `bio`·`feeMin`·`feeMax`는 `null`, 목록은 `[]`다.
 - 저장한 프로필은 `name ≠ null`이다.
+- `profileImageUrl`은 프로필 행과 따로 있다. 프로필이 없어도(`updatedAt = null`) 이미지가 있으면 주소가 있다.
 - `feeMin = null` ⇔ `feeMax = null`. 값이 있으면 `0 ≤ feeMin ≤ feeMax ≤ 1,000,000,000`이다.
 - `regionCodes`에는 시·도와 그 안의 시·군·구가 함께 있지 않고, 중복이 없으며, 세종은 `36`으로만 나온다.
 - 목록은 비어 있으면 `[]`다(00 §3). enum 값은 늘어날 수 있다(00 §3).
@@ -116,6 +118,8 @@ ARTIST가 자기 프로필(활동명, 소개, 공연 형태, 장르, 공연 가�
 ## 4. 응답 상태와 오류
 
 오류 본문은 ADR-007의 `{code, message}`다. `VALIDATION_ERROR`는 어느 필드가 틀렸는지 알려 주지 않는다(ADR-007 §4.2). 새 `code`는 `ARTIST_PROFILE_BUSY`(503) 하나다.
+
+프로필 이미지 정보를 읽거나 주소를 만들지 못해도 오류가 아니다. 두 경로 모두 응답은 그대로이고 `profileImageUrl`만 `null`이다. 서버는 ERROR 로그를 남긴다([16](./16_profile_image.md) §5).
 
 ### 4.1 내 프로필(`/api/v1/me/artist-profile`)
 
@@ -295,7 +299,7 @@ Authorization: Bearer {accessToken}
 | `503 ARTIST_PROFILE_BUSY` | 저장·삭제가 되지 않았다. 입력값을 그대로 두고 "잠시 후 다시 시도해 주세요"를 보여 준다. 자동으로 다시 보내지 않는다 |
 | 공연 형태 없음 | `artistTypes` 다중 선택 |
 | 채널 주소 | 외부 계정 연결(06, NSU-37)로 옮기거나 뺀다 |
-| 프로필 사진 | NSU-130 전까지 브라우저 저장 그대로 |
+| 프로필 사진 | 응답의 `profileImageUrl`로 보여 준다. 올리기·지우기는 [16](./16_profile_image.md) §2·§3, 이미지를 불러오지 못할 때와 `null`일 때의 처리는 16 §5 |
 | 브라우저 저장 | 조회는 `GET`, 저장은 `PUT`이고 `PUT` 응답으로 다시 그린다. 저장 전 `GET`은 빈 값(`updatedAt = null`)이다 |
 
 - 응답 값으로 "추천 후보가 되려면 공연 가능 지역과 출연료가 필요합니다" 같은 안내를 계산할 수 있다(§3 표).

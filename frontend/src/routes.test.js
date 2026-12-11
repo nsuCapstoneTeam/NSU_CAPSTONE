@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, eventDetailPath, eventIdOf, navPageOf, pageOf, pathOf, titleOf } from './routes.js';
+import {
+  ROUTES,
+  artistIdOf,
+  artistTrustPath,
+  eventDetailPath,
+  eventIdOf,
+  hasRouteId,
+  musicCopyrightPath,
+  musicIdOf,
+  navPageOf,
+  pageOf,
+  pathOf,
+  pathWithId,
+  routeIdOf,
+  titleOf,
+} from './routes.js';
 
 test('화면 이름과 주소가 서로 바뀐다', () => {
   for (const [page, path] of Object.entries(ROUTES)) {
@@ -70,4 +85,44 @@ test('행사 상세에서는 주메뉴의 행사 찾기를 강조하고, 다른 
   assert.equal(navPageOf('events'), 'events');
   assert.equal(navPageOf('mypage'), 'mypage');
   assert.equal(navPageOf('toString'), 'toString');
+});
+
+test('저작권 등록 정보는 /mypage/music/{musicId}/copyright이고 주메뉴는 마이페이지 (NSU-199)', () => {
+  const id = '0192f3c8-5d6e-7f80-9a1b-2c3d4e5f6a7b';
+  assert.equal(pageOf(`/mypage/music/${id}/copyright`), 'music-copyright');
+  assert.equal(pageOf(`/mypage/music/${id}/copyright/`, { onLoad: true }), 'music-copyright');
+  assert.equal(musicIdOf(`/mypage/music/${id}/copyright?x=1`), id);
+  assert.equal(musicIdOf(musicCopyrightPath('a b/c')), 'a b/c');
+  assert.equal(musicCopyrightPath(id), `/mypage/music/${id}/copyright`);
+  assert.equal(musicIdOf('/mypage'), null);
+  assert.equal(musicIdOf('/mypage/music/a'), null);
+  assert.equal(pageOf('/mypage/music/a'), 'home');
+  assert.equal(navPageOf('music-copyright'), 'mypage');
+  assert.equal(titleOf('music-copyright'), '저작권 등록 정보 · CLAP SOUND');
+});
+
+test('아티스트 확인 항목은 /artists/{artistId}/trust이고 주메뉴는 아티스트 매칭 (NSU-198)', () => {
+  const id = '0192f3a4-7b1c-7d2e-8f00-1a2b3c4d5e6f';
+  assert.equal(pageOf(`/artists/${id}/trust`), 'artist-trust');
+  assert.equal(pageOf(`/artists/${id}/trust/`, { onLoad: true }), 'artist-trust');
+  assert.equal(artistIdOf(`/artists/${id}/trust?from=demo`), id);
+  assert.equal(artistIdOf(artistTrustPath('a b/c')), 'a b/c');
+  assert.equal(artistIdOf('/artists'), null);
+  assert.equal(pageOf('/artists/a'), 'home');
+  assert.equal(navPageOf('artist-trust'), 'match');
+  assert.equal(titleOf('artist-trust'), '아티스트 확인 항목 · CLAP SOUND');
+});
+
+test('주소에 ID가 들어가는 화면은 한 표로 다룬다', () => {
+  assert.equal(hasRouteId('event-detail'), true);
+  assert.equal(hasRouteId('mypage'), false);
+  assert.equal(hasRouteId('toString'), false);
+  assert.equal(routeIdOf('event-detail', '/events/e1'), 'e1');
+  assert.equal(routeIdOf('music-copyright', '/events/e1'), null);
+  assert.equal(routeIdOf('mypage', '/mypage'), null);
+  assert.equal(pathWithId('event-detail', 'e1'), '/events/e1');
+  assert.equal(pathWithId('music-copyright', 'm1'), '/mypage/music/m1/copyright');
+  assert.equal(pathWithId('artist-trust', 'a1'), '/artists/a1/trust');
+  assert.equal(pathWithId('event-detail', null), pathOf('event-detail'));
+  assert.equal(pathWithId('mypage', 'x'), '/mypage');
 });
