@@ -2,7 +2,7 @@
 
 AI 추천 서버를 시연용 AWS 환경에 올려 Spring이 곡 등록과 추천 검색을 부르게 하고, 평가 뒤에 지우는 순서다(NSU-230). Spring 쪽 서버는 [AWS 환경 구축·정리 절차](./demo_aws_setup.md), AI 서버 프로그램 자체는 AI 저장소의 `docs/guides/AI_SERVER_DEPLOYMENT_HANDOFF.md`를 본다.
 
-- **2026-12-11 기준** ①~⑤를 실행했고, 팀 계정으로 곡을 올려 검색에서 곡 카드가 나오는 것까지 확인했다. 허용 목록 밖 계정의 확인(⑥)과 ⑧ 정리는 하기 전이다(⑧의 DB SQL은 로컬 PostgreSQL 18에서만 확인). 같은 날 리뷰 뒤에 고친 ④의 비밀번호 전달 명령과 DB 연결 확인, ⑦의 데이터 초기화, ⑧의 순서는 서버에서 실행하지 않았다.
+- **2026-12-11 기준** ①~⑤를 실행했고, 팀 계정으로 곡을 올려 검색에서 곡 카드가 나오는 것까지 확인했다. 허용 목록 밖 계정의 확인(⑥)과 ⑧ 정리는 하기 전이다(⑧의 DB SQL은 로컬 PostgreSQL 18에서만 확인). 같은 날 리뷰 뒤에 고친 ④의 DB 계정·비밀번호 전달 명령과 DB 연결 확인, ⑦의 데이터 초기화, ⑧의 순서와 SSH 접속 기록 수집은 서버에서 실행하지 않았다.
 - 비밀값은 이 문서, 명령 인수, 셸 기록, Slack에 남기지 않는다.
 - `<AI 공인 IP>`, `<AI 사설 IP>`, `<Spring 공인 IP>`는 EC2 콘솔에서 본다.
 
@@ -80,12 +80,12 @@ Spring backend를 한 번 배포해 RDS에 DB와 `vector` 확장이 있어야 �
      | ssh <계정>@<Spring 공인 IP> 'sudo sh -c "set -e; umask 077; read -r p; [ -n \"\$p\" ]; { grep -E \"^POSTGRES_(HOST|PORT|DB)=\" /run/nsu-demo/backend.env; echo POSTGRES_USER=nsu_ai; echo SPRING_DATASOURCE_PASSWORD=\$p; } > /run/nsu-demo/ai.env"'
    ```
 
-3. RDS 관리자로 SQL을 실행하고 임시 파일을 지운다. 확인 값이 `f | t | f`(관리자 아님, 스키마 만들기 가능, `public`에는 못 만듦)이고 `exit=0`이다.
+3. RDS 관리자로 SQL을 실행하고 임시 파일을 지운다. 확인 값이 `f | t | f`(관리자 아님, 스키마 만들기 가능, `public`에는 못 만듦)이고 `exit=0 cleanup=0`이다. `cleanup`이 0이 아니면 비밀번호가 든 `/run/nsu-demo/ai.env`가 남았을 수 있으므로 Spring 서버에서 지운다.
 
    ```bash
    aws ssm get-parameter --name /nsu-demo-admin/DB_MASTER_PASSWORD --with-decryption --query Parameter.Value --output text \
      --profile nsu-demo --region ap-northeast-2 \
-     | ssh <계정>@<Spring 공인 IP> 'sudo env NSU_ENV_FILE=/run/nsu-demo/ai.env /opt/nsu-demo/bin/psql.sh --admin -f /tmp/ai-db-user.sql; rc=$?; echo "exit=$rc"; sudo rm -f /run/nsu-demo/ai.env /tmp/ai-db-user.sql; exit $rc'
+     | ssh <계정>@<Spring 공인 IP> 'sudo env NSU_ENV_FILE=/run/nsu-demo/ai.env /opt/nsu-demo/bin/psql.sh --admin -f /tmp/ai-db-user.sql; rc=$?; sudo rm -f /run/nsu-demo/ai.env /tmp/ai-db-user.sql; rm_rc=$?; echo "exit=$rc cleanup=$rm_rc"; [ $rc -eq 0 ] && exit $rm_rc; exit $rc'
    ```
 
 4. AI 서버의 `.env`에 비밀번호 줄을 더한다. 비밀번호를 받지 못하면 `.env`를 바꾸지 않고 실패로 끝난다.
@@ -188,7 +188,7 @@ AI EC2를 새로 만들었으면 사설 IP가 바뀐다. ②의 1번 규칙과 `
 
 ## ⑧ 정리 (평가 뒤)
 
-데이터를 언제 지우는지와 SSH 접속 기록의 처리는 [초기화 runbook](./demo_reset.md)을 따른다. SSH 접속 기록은 AI 서버 안에만 있으므로 4번 전에 EC2를 종료하지 않는다.
+데이터를 언제 지우는지와 SSH 접속 기록의 처리는 [초기화 runbook](./demo_reset.md)을 따른다. SSH 접속 기록은 AI 서버의 디스크에만 있으므로 4번 전에 EC2를 종료하지 않는다.
 
 1. Spring의 `RECOMMENDATION_AI_BASE_URL`을 `http://ai.invalid`로 되돌리고 `MUSIC_AIREGISTRATION_ENABLED`를 지운 뒤 ⑤의 2번을 한다.
 2. AI 서버의 컨테이너를 지운다(로그와 받은 음원 사본이 함께 사라진다).
@@ -211,8 +211,31 @@ AI EC2를 새로 만들었으면 사설 IP가 바뀐다. ②의 1번 규칙과 `
    DROP ROLE nsu_ai;
    ```
 
-4. 초기화 runbook 4-2단계에서 AI 서버의 SSH 접속 기록을 처리한 뒤, AI 계정에서 EC2를 종료하고(디스크와 모델 캐시가 함께 사라진다) 보안 그룹 `nsu-demo-ai`와 `10.80.0.0/16` 경로를 지운다.
+4. 초기화 runbook 4-2단계에서 AI 서버의 SSH 접속 기록을 처리한다. 사본을 남기면 아래 [SSH 접속 기록의 사본을 남길 때](#ssh-접속-기록의-사본을-남길-때)를 끝까지 한다. 그 뒤 AI 계정에서 EC2를 종료하고(디스크와 모델 캐시가 함께 사라진다. 떼어 낸 디스크는 따로 지운다) 보안 그룹 `nsu-demo-ai`와 `10.80.0.0/16` 경로를 지운다.
 5. Spring 계정: ②에서 더한 RDS 인바운드 규칙과 두 라우팅 테이블의 `172.31.0.0/16` 경로를 지운다. 두 계정의 VPC 피어링 연결도 지운다(한쪽에서 지우면 된다).
 6. Parameter Store `/nsu-demo-admin/AI_DB_PASSWORD`를 지운다.
 
 RDS 스냅샷에는 AI 데이터가 남는다. 스냅샷 삭제는 구축 절차의 정리를 따른다.
+
+### SSH 접속 기록의 사본을 남길 때
+
+마지막 접속의 종료 기록은 접속을 끝낸 뒤에야 남는다. 그래서 AI 서버에 접속해 가져오지 않고, 서버를 중지한 뒤 디스크를 다른 서버에 붙여 읽는다.
+
+1. AI 서버의 SSH 접속을 모두 끝내고 보안 그룹 `nsu-demo-ai`의 22번 규칙을 지운다.
+2. AI 계정 콘솔에서 AI EC2를 **중지**한다(종료가 아니다). 이 뒤로 다시 켜지 않는다.
+3. 같은 가용 영역에 임시 EC2(Ubuntu 24.04, t3.micro, 새 키 페어, 22 ← 운영자 공인 IP `/32`만 여는 새 보안 그룹)를 만든다.
+4. 임시 EC2가 켜진 뒤에, 중지한 AI EC2의 루트 볼륨을 분리해 임시 EC2에 연결한다. 켜기 전에 연결하면 그 디스크로 부팅할 수 있다.
+5. 임시 EC2에서 읽기 전용으로 마운트한다. 장치 이름은 `lsblk`로 확인한다.
+
+   ```bash
+   sudo mount -o ro /dev/nvme1n1p1 /mnt
+   ```
+
+6. 운영자 PC에서 기록을 가져와 서버 밖의 접근이 제한된 곳에 둔다.
+
+   ```bash
+   (umask 077; ssh -i <키 파일> ubuntu@<임시 EC2 공인 IP> 'cd /mnt/var/log && sudo tar czf - auth.log*' > ai-auth-log.tar.gz)
+   ```
+
+7. 대조한다. 1-1단계 뒤 구간의 건수와 가장 이른·늦은 시각이 사본과 디스크에서 같고, 마지막 접속의 `Accepted publickey` 줄과 같은 `sshd[<PID>]`의 `session closed` 줄이 사본에 있어야 한다. 맞지 않으면 디스크를 지우지 않는다.
+8. 대조가 끝난 뒤에 임시 EC2를 종료하고, 떼어 낸 볼륨과 임시 보안 그룹·키 페어를 지운다.
