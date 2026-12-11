@@ -82,7 +82,11 @@ class DatabaseTimeoutOrderTest {
                 "SET LOCAL transaction_timeout = 0; | 0 바로 다음",
                 "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout = '11s'; | 11s",
                 "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout = '0s'; | 0s",
-                "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout TO '5s'; | 읽을 수 없다"
+                "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout TO '5s'; | 읽을 수 없다",
+                "SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout = '10s'; SELECT 1;"
+                        + " SET LOCAL transaction_timeout = 0; SET LOCAL transaction_timeout = '10s'; | 한 번만",
+                "SELECT set_config('transaction_timeout', '1h', true); | set_config('transaction_timeout'",
+                "RESET transaction_timeout; | RESET transaction_timeout"
             })
     void 마이그레이션의_transaction_timeout은_0으로_끈_뒤_10초_이하로_건다(String content, String value) {
         assertSingleViolation(MIGRATION, content, value);

@@ -41,9 +41,13 @@ final class DatabaseTimeoutRules {
 
     private static final Pattern TRANSACTION_TIMEOUT = Pattern.compile("(?i)SET LOCAL transaction_timeout\\b(.*)");
 
+    /** 물려받은 값으로 되돌려 누적 상한을 푼다. */
+    private static final Pattern RESET_TRANSACTION_TIMEOUT = Pattern.compile("(?i)RESET transaction_timeout\\b.*");
+
     private static final Pattern LINE_COMMENT = Pattern.compile("--[^\\n]*");
 
-    private static final Pattern SET_CONFIG = Pattern.compile("(?i)set_config\\('(?:lock_timeout|statement_timeout)'");
+    private static final Pattern SET_CONFIG =
+            Pattern.compile("(?i)set_config\\('(?:lock_timeout|statement_timeout|transaction_timeout)'");
 
     /** set_config로 상한을 거는 운영 파일. 새 파일을 더하려면 값의 순서를 리뷰에서 확인한다. */
     static final Set<Path> SET_CONFIG_FILES = Set.of(
@@ -138,8 +142,12 @@ final class DatabaseTimeoutRules {
         List<String> statements =
                 List.of(normalized(LINE_COMMENT.matcher(source).replaceAll("")).split(";"));
         String previous = "";
+        boolean valueSet = false;
         for (int index = 0; index < statements.size(); index++) {
             String statement = statements.get(index).strip();
+            if (RESET_TRANSACTION_TIMEOUT.matcher(statement).matches()) {
+                violations.add(file + ": " + statement + "는 누적 상한을 풀어 쓸 수 없다. " + ADR);
+            }
             Matcher set = TRANSACTION_TIMEOUT.matcher(statement);
             boolean previousIsZero = previous.equalsIgnoreCase("SET LOCAL transaction_timeout=0");
             previous = statement;
@@ -161,6 +169,10 @@ final class DatabaseTimeoutRules {
                 violations.add(file + ": " + statement + " 값을 읽을 수 없다. '<n>s'나 '<n>ms'로 쓴다. " + ADR);
                 continue;
             }
+            if (valueSet) {
+                violations.add(file + ": transaction_timeout 값은 한 파일에 한 번만 건다. 다시 걸면 누적 시간이 새로 시작된다. " + ADR);
+            }
+            valueSet = true;
             if (!previousIsZero) {
                 violations.add(file + ": " + statement + " 앞에 SET LOCAL transaction_timeout = 0이 없다."
                         + " 물려받은 타이머가 줄지 않는다. " + ADR);
