@@ -37,10 +37,19 @@ class DeletedMusicFileSweeper {
         List<UUID> musicIds =
                 claimed.stream().map(DeletedMusicFiles.ClaimedSong::musicId).toList();
         Map<UUID, List<ObjectKey>> keys = table.findObjectKeys(musicIds);
-        Set<ObjectKey> deleted = store.delete(
-                keys.values().stream().flatMap(Collection::stream).toList());
+        Set<ObjectKey> deleted = delete(keys.values().stream().flatMap(Collection::stream).toList());
         files.markPurged(musicIds.stream()
                 .filter(id -> deleted.containsAll(keys.getOrDefault(id, List.of())))
                 .toList());
+    }
+
+    /** 예상하지 못한 예외도 아무것도 지우지 못한 것으로 본다. 빌릴 때 다음 시각을 이미 미뤄 두었다. */
+    private Set<ObjectKey> delete(List<ObjectKey> keys) {
+        try {
+            return store.delete(keys);
+        } catch (RuntimeException e) {
+            log.warn("삭제한 곡의 파일을 지우지 못했다. 키 {}개", keys.size(), e);
+            return Set.of();
+        }
     }
 }

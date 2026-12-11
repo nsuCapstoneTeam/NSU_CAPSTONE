@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -399,6 +400,20 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
         sweeper.sweep();
 
         assertThat(store.deletes).hasSize(4).containsExactlyInAnyOrderElementsOf(fastPath);
+    }
+
+    @Test
+    void 저장소_삭제가_예상하지_못한_예외로_끝나면_던지지_않고_어떤_곡도_표시하지_않는다() throws Exception {
+        MusicTable.NewSong song = insertSong(artist);
+        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+        store.reset();
+        store.deleteFailures.add(song.audioKey().getValue());
+
+        assertThatCode(sweeper::sweep).doesNotThrowAnyException();
+
+        assertThat(songRow(song.musicId()))
+                .containsEntry("objects_purged_at", null)
+                .containsEntry("objects_purge_attempts", 1);
     }
 
     private ObjectKey addLatestRevision(MusicTable.NewSong song, long number) {
