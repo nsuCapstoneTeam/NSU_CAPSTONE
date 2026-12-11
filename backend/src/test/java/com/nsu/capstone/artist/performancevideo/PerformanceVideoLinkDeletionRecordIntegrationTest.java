@@ -114,6 +114,23 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
+    void 없는_ID를_API로_지워도_35일보다_오래된_기록은_지워지고_35일_안의_기록은_남는다() throws Exception {
+        UUID old = UUID.randomUUID();
+        UUID recent = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_deletions (id, deleted_at) VALUES (?, now() - interval '36 days')",
+                old);
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_deletions (id, deleted_at) VALUES (?, now() - interval '34 days')",
+                recent);
+
+        deleteLink(artist, UUID.randomUUID().toString()).andExpect(status().isNoContent());
+
+        assertThat(recordCount(old)).as("36일 전 기록").isZero();
+        assertThat(recordCount(recent)).as("34일 전 기록").isOne();
+    }
+
+    @Test
     void 기록_표에는_id와_지운_시각_두_칸만_있다() {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT column_name FROM information_schema.columns"
