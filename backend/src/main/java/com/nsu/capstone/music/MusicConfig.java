@@ -312,6 +312,11 @@ class MusicConfig {
     }
 
     @Bean
+    MusicDeletions musicDeletions(MusicTransactions transactions, MusicTable table, MusicProperties properties) {
+        return new MusicDeletions(transactions, table, properties.writeWait());
+    }
+
+    @Bean
     MusicUploads musicUploads(
             IdentityVerifications identities,
             MusicTransactions transactions,

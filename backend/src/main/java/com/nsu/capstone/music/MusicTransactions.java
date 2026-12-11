@@ -195,8 +195,8 @@ class MusicTransactions {
         }
 
         /**
-         * 서버가 스스로 곡을 바꿀 때 쓴다. 정지·탈퇴한 계정의 곡도 처리하므로 계정 상태를 보지 않는다(ADR music_upload/05 §6).
-         * 잠금 순서는 {@link #lockArtist}와 같다.
+         * 계정 상태를 보지 않는 쓰기(서버의 AI 거절 처리, 아티스트의 곡 삭제)에 쓴다. 정지·탈퇴한 계정의 곡도 처리한다(ADR
+         * music_upload/05 §6, 09 §4). 잠금 순서는 {@link #lockArtist}와 같다.
          */
         LockedMusicArtist lockArtistOfAnyStatus(UUID artistId) {
             limitLockWait();

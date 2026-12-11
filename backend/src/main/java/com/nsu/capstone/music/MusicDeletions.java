@@ -1,0 +1,38 @@
+package com.nsu.capstone.music;
+
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+
+/** 아티스트의 곡 삭제(04 §1.3). 검사 순서와 동시성은 ADR music_upload/09 §3·§4를 따른다. */
+@RequiredArgsConstructor
+class MusicDeletions {
+
+    private static final Pattern CANONICAL_UUID =
+            Pattern.compile("\\p{XDigit}{8}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{4}-\\p{XDigit}{12}");
+
+    private final MusicTransactions transactions;
+
+    private final MusicTable table;
+
+    private final Duration writeWait;
+
+    void delete(UUID artistId, String musicId) {
+        UUID songId = parseMusicId(musicId);
+        transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
+            MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(artistId);
+            return table.deleteByArtist(artist, songId);
+        });
+    }
+
+    /** 정규형 UUID(8-4-4-4-12자리)만 받는다. {@code CopyrightRegistrations}와 같은 검사다. */
+    private static UUID parseMusicId(String raw) {
+        if (!CANONICAL_UUID.matcher(raw).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_MUSIC_ID);
+        }
+        return UUID.fromString(raw);
+    }
+}

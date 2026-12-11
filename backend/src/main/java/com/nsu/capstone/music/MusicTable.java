@@ -201,6 +201,19 @@ class MusicTable {
                 .update();
     }
 
+    /** 아티스트가 자기 곡을 지운다. 삭제하지 않았고 중단되지 않은 곡만 지우며, 지웠으면 true다(ADR music_upload/09 §4). */
+    boolean deleteByArtist(MusicTransactions.LockedMusicArtist artist, UUID musicId) {
+        return jdbc.sql("""
+                        UPDATE music
+                        SET deleted_at = now(), deleted_reason = 'ARTIST_DELETED', audio_revision = audio_revision + 1
+                        WHERE id = :musicId AND artist_id = :artistId AND deleted_at IS NULL AND suspended_at IS NULL
+                        """)
+                        .param("musicId", musicId)
+                        .param("artistId", artist.getArtistId())
+                        .update()
+                == 1;
+    }
+
     /** 그 revision의 원본 객체 키. 없는 revision이면 비어 있다. */
     Optional<ObjectKey> findAudioKey(UUID musicId, long audioRevision) {
         return jdbc.sql("""

@@ -18,6 +18,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,6 +39,8 @@ class MusicController {
     private final MusicUploads uploads;
 
     private final CopyrightRegistrations registrations;
+
+    private final MusicDeletions deletions;
 
     private final MultipartConfigElement multipartLimits;
 
@@ -145,5 +148,12 @@ class MusicController {
             @AuthenticationPrincipal Jwt caller, @PathVariable String musicId, MultipartHttpServletRequest request) {
         return registrations.submit(
                 UUID.fromString(caller.getSubject()), musicId, new MultipartFormParts(request, multipartLimits));
+    }
+
+    @DeleteMapping("/api/v1/me/music/{musicId}")
+    @PreAuthorize("hasRole('ARTIST')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@AuthenticationPrincipal Jwt caller, @PathVariable String musicId) {
+        deletions.delete(UUID.fromString(caller.getSubject()), musicId);
     }
 }
