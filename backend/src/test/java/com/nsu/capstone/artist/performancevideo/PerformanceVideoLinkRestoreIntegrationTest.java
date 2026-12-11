@@ -105,6 +105,22 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 사고로_표가_비워진_뒤_아티스트가_API로_지운_링크는_표를_복원해도_목록에_나오지_않는다() throws Exception {
+        String deleted = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "지운 영상");
+        String kept = addedId(artist, "https://youtu.be/AAAAAAAAA01", "남긴 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+        deleteLink(artist, deleted).andExpect(status().isNoContent());
+
+        restore(backup);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(kept));
+    }
+
+    @Test
     void 사고_DELETE를_되돌리면_사고로_지운_링크는_돌아오고_그_전에_아티스트가_지운_링크는_돌아오지_않는다() throws Exception {
         String deletedByArtist = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "지운 영상");
         String lostByAccident = addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
