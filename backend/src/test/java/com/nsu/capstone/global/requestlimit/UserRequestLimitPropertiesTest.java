@@ -84,7 +84,10 @@ class UserRequestLimitPropertiesTest {
                                     new UserRequestLimitProperties.Budget(10, Duration.ofMinutes(30))),
                             Map.entry(
                                     RequestBudget.AUDIO_URL,
-                                    new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(2))));
+                                    new UserRequestLimitProperties.Budget(30, Duration.ofSeconds(2))),
+                            Map.entry(
+                                    RequestBudget.SAVED_ARTIST,
+                                    new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(10))));
             assertThat(properties.serverCount()).isEqualTo(1);
             assertThat(properties.memoryMaxEntries()).isEqualTo(10_000);
             assertThat(properties.redisRetryInterval()).isEqualTo(Duration.ofSeconds(10));

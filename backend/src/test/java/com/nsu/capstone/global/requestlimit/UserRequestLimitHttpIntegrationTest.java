@@ -51,7 +51,12 @@ import org.springframework.test.web.servlet.ResultActions;
             "user-request-limit.budgets.external-account.capacity=30",
             "user-request-limit.budgets.external-account.refill-every=PT20S",
             "user-request-limit.budgets.identity-verification.capacity=10",
-            "user-request-limit.budgets.identity-verification.refill-every=PT6M"
+            "user-request-limit.budgets.identity-verification.refill-every=PT6M",
+            // 이 클래스는 Redis가 정상일 때의 셈을 본다. 느린 CI에서 명령 하나가 운영 기본 기한(250ms)을 넘기면 원장이 장애 동작으로 바뀐다.
+            // 시계가 멈춰 있어 다시 볼 시각이 오지 않으므로, 남은 시험이 모두 장애 동작을 본다. 그래서 기한을 설정이 허용하는 가장 긴 값으로 둔다
+            "user-request-limit.redis-connect-timeout=PT4S",
+            "user-request-limit.redis-command-timeout=PT4S",
+            "user-request-limit.redis-total-timeout=PT5S"
         })
 class UserRequestLimitHttpIntegrationTest extends EventIntegrationTestBase {
 
