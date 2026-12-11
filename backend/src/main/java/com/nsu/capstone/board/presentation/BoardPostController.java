@@ -98,6 +98,7 @@ public class BoardPostController {
     }
 
     @PutMapping("/{postId}")
+    @UserRequestLimit(RequestBudget.BOARD_POST)
     public BoardPostResponse edit(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String postId, @RequestBody BoardPostRequest request) {
         PostSubmission submission = new PostSubmission(request.category(), request.title(), request.body());

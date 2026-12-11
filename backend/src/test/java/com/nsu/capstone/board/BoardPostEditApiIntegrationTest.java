@@ -233,6 +233,16 @@ class BoardPostEditApiIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 토큰이_없으면_401이다() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                                "/api/v1/board-posts/" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+    }
+
+    @Test
     void 분류만_다른_요청은_바꾼다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         String id = createdId(writer, "FREE", "제목", "본문");
