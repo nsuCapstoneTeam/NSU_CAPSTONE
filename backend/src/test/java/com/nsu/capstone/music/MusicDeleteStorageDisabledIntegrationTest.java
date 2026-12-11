@@ -19,7 +19,7 @@ import org.springframework.test.context.TestPropertySource;
 
 /** 저장소를 끈 서버의 곡 삭제(04 §1.3, ADR music_upload/09 §5). */
 @Import(MusicUploadIntegrationTest.StoreDouble.class)
-@TestPropertySource(properties = "music.storage.enabled=false")
+@TestPropertySource(properties = {"music.storage.enabled=false", "music.deleted-file-sweep.interval=PT1H"})
 class MusicDeleteStorageDisabledIntegrationTest extends EventIntegrationTestBase {
 
     @Autowired
@@ -30,6 +30,9 @@ class MusicDeleteStorageDisabledIntegrationTest extends EventIntegrationTestBase
 
     @Autowired
     private RecordingObjectStore store;
+
+    @Autowired
+    private DeletedMusicFileSweeper sweeper;
 
     @AfterEach
     void deleteRows() {
@@ -50,6 +53,22 @@ class MusicDeleteStorageDisabledIntegrationTest extends EventIntegrationTestBase
         assertThat(jdbcTemplate.queryForObject("SELECT deleted_reason FROM music WHERE id = ?", String.class, musicId))
                 .isEqualTo("ARTIST_DELETED");
         assertThat(store.deletes).isEmpty();
+    }
+
+    @Test
+    void 저장소를_끈_서버의_정리_작업은_곡을_맡지_않고_아무것도_지우지_않는다() {
+        User artist = newUser(UserRole.ARTIST, "sweep-disabled@example.com");
+        UUID musicId = insertSong(artist);
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'ARTIST_DELETED' WHERE id = ?", musicId);
+        store.reset();
+
+        sweeper.sweep();
+
+        assertThat(store.deletes).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT objects_purge_attempts FROM music WHERE id = ?", Integer.class, musicId))
+                .isZero();
     }
 
     private UUID insertSong(User owner) {

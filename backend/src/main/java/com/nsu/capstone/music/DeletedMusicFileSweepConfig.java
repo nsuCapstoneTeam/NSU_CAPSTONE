@@ -26,7 +26,12 @@ class DeletedMusicFileSweepConfig {
 
     @Bean
     DeletedMusicFileSweeper deletedMusicFileSweeper(
-            JdbcClient jdbc, MusicTable table, PrivateObjectStore store, DeletedMusicFileSweepProperties properties) {
-        return new DeletedMusicFileSweeper(new DeletedMusicFiles(jdbc), table, store, properties.batchSize());
+            JdbcClient jdbc,
+            MusicTable table,
+            PrivateObjectStore store,
+            DeletedMusicFileSweepProperties properties,
+            MusicProperties music) {
+        return new DeletedMusicFileSweeper(
+                new DeletedMusicFiles(jdbc), table, store, properties.batchSize(), music.storage().enabled());
     }
 }

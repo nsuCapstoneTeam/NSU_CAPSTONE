@@ -19,11 +19,17 @@ class DeletedMusicFileSweeper {
     private final PrivateObjectStore store;
     private final int batchSize;
 
+    /** 저장소를 끈 서버는 곡을 맡지 않는다. 저장소를 켜면 행 상태로 밀린 곡을 찾는다. */
+    private final boolean isStorageEnabled;
+
     @Scheduled(
             scheduler = "deletedMusicFileSweepScheduler",
             fixedDelayString = "${music.deleted-file-sweep.interval}",
             initialDelayString = "${music.deleted-file-sweep.interval}")
     void sweep() {
+        if (!isStorageEnabled) {
+            return;
+        }
         List<DeletedMusicFiles.ClaimedSong> claimed = files.claim(batchSize);
         if (claimed.isEmpty()) {
             return;
