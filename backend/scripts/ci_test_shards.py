@@ -400,8 +400,10 @@ def verify_shard(shard, count, classes_dir, discovered_dir, results_dir, assigne
     if not results.executed:
         problems.append("(c) 실행한 클래스가 0개다")
     elif not ran_tests:
-        problems.append("(c) 실행 기록에 성공하거나 실패한 개별 테스트가 없다. 묶음 test가 dry-run으로 돌았거나 실행 기록이 없다: %s"
-                        % run_record_path)
+        problems.append("(c) 실행 기록에 성공하거나 실패한 개별 테스트가 0건이다: %s. 묶음 test가 dry-run으로 돌았는지, "
+                        "이 묶음의 테스트가 모두 건너뛰어졌는지(@Disabled, 가정 실패, 조건부 실행), 호출이 0건인지"
+                        "(빈 스트림을 돌려주는 @TestFactory, allowZeroInvocations = true인 파라미터 테스트) 확인한다. "
+                        "실행 기록이 없으면 (f)가 함께 알린다. %s" % (run_record_path, KNOWN_LIMITS))
     undiscovered = sorted(results.executed - discovery.names)
     if undiscovered:
         problems.append("(e) 발견하지 않은 이름이 실행됐다. 발견이 실제 실행보다 작다. %s. %s"

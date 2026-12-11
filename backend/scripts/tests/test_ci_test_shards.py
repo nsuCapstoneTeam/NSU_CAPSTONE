@@ -826,6 +826,17 @@ class VerifyShardTest(VerifyFixture):
         self.assertTrue(problems[0].startswith("(c)"))
         self.assertIn("dry-run", problems[0])
 
+    def test_c_message_names_every_cause_of_zero_passed_or_failed_tests_and_points_to_known_limits(self):
+        self.rerecord("SKIPPED")
+        self.run_lines.append(["suite", "composite", "SUCCESS", "com.a.One"])
+        write_record(self.run_record, *self.run_lines)
+
+        problem = [problem for problem in self.verify().problems if problem.startswith("(c)")][0]
+
+        for cause in ("0건이다", "dry-run", "건너뛰어졌는지", "@TestFactory", "allowZeroInvocations"):
+            self.assertIn(cause, problem)
+        self.assertTrue(problem.endswith(shards.KNOWN_LIMITS), problem)
+
     def test_c_only_failed_tests_or_skipped_and_passed_tests_together_count_as_a_run(self):
         self.rerecord("FAILURE")
         write_record(self.run_record, *self.run_lines)
