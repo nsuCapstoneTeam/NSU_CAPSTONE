@@ -114,11 +114,11 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 | 항목 | 값 | 이유 |
 |---|---|---|
 | check 이름 | 집계 job의 id가 `backend-test`이고 `name:` 키가 없다 | 01과 같다. NSU-135에서 ruleset이 이 이름을 필수로 걸 예정이다. 그 전에는 머지 담당자가 이 이름의 통과를 직접 확인한다(5절, 8절 5번). 이름이 바뀌면 보고되지 않는 필수 검사가 생긴다 |
-| 묶음 job 이름 | `backend-test-shard` (화면에는 `backend-test-shard (1)`부터 `(5)`) | 필수 검사 이름과 겹치지 않는다 |
+| 묶음 job 이름 | `backend-test-shard` (화면에는 `backend-test-shard (1)`부터 `(5)`) | 머지할 때 보는 검사 이름 `backend-test`와 겹치지 않는다 |
 | `fail-fast` | `false` | 묶음 하나가 실패해도 나머지가 끝까지 돌아 실패한 테스트를 한 번에 본다. 취소된 묶음은 결과 파일이 없다 |
 | 시간 제한 | `changes` 5분, 묶음 25분, `backend-test` 5분 | 묶음은 예상(약 9분)의 2배 이상이다. `backend-test`는 소스 받기가 멈춰도 5분 뒤 끝난다 |
 | `concurrency`, 권한 | 01 그대로(PR 번호 단위로 이전 실행 취소, `permissions: contents: read`) | 바꾸지 않는다. PR 파일 목록 API를 쓰지 않으므로 권한을 늘리지 않는다 |
-| 결과 보관 | 묶음마다 `backend-test-results-shard-<번호>-<시도>`, 7일. `continue-on-error: true`는 업로드 step에만 | 같은 이름으로 올리면 step이 실패하므로 묶음과 재실행마다 이름을 나눈다. 테스트가 성공했는데 보관 오류로 필수 검사가 실패하지 않게 한다 |
+| 결과 보관 | 묶음마다 `backend-test-results-shard-<번호>-<시도>`, 7일. `continue-on-error: true`는 업로드 step에만 | 같은 이름으로 올리면 step이 실패하므로 묶음과 재실행마다 이름을 나눈다. 테스트가 성공했는데 보관 오류로 `backend-test`가 실패하지 않게 한다 |
 | 묶음 job의 `defaults` | 두지 않는다. Gradle 명령만 `working-directory: backend`다 | 파이썬 스크립트는 저장소 루트에서 부르고, 기본 경로는 스크립트 위치에서 구한다 |
 
 ### 2. 프론트만 바꾼 PR을 알아내는 방법 (`changes`)
@@ -169,7 +169,7 @@ NSU-231의 완료 조건과 이 문서의 대응은 아래와 같다.
 - (c) 실행한 클래스가 0개이면 실패한다.
 - (d) 이 묶음에 배정한 바깥 클래스에 딸린 중첩 클래스(익명·지역 클래스 제외) 중, 추상 클래스도 인터페이스도 아니고 자기나 조상((b) ②와 같은 규칙)의 컴파일된 클래스 파일에 JUnit 테스트 주석 이름(`Lorg/junit/jupiter/api/Test;`, `Lorg/junit/jupiter/params/ParameterizedTest;`, `Lorg/junit/jupiter/api/RepeatedTest;`, `Lorg/junit/jupiter/api/TestFactory;`, `Lorg/junit/jupiter/api/TestTemplate;`)이 든 것은 모두 결과 XML에 `$`가 든 전체 이름 그대로 있다. (b)는 바깥 클래스 단위라서 형제 중첩 클래스 하나가 빠져도 바깥 클래스의 다른 결과가 가려 주기 때문에 따로 둔다.
 
-(b)의 기준은 실제 데이터와 맞는다. 커밋 5ec95600의 소스에서 이 규칙으로 찾은 파일 492개가 결과 XML의 최상위 클래스 492개와 이름까지 같았다(추상 클래스에 `@Test`가 있는 파일 0개). 현재 트리(2015a668)에서도 492개가 같다.
+(b)의 기준은 실제 데이터와 맞는다. 커밋 5ec95600의 소스에서 이 규칙으로 찾은 파일 492개가 결과 XML의 최상위 클래스 492개와 이름까지 같았다(추상 클래스에 `@Test`가 있는 파일 0개). 현재 트리(2015a668)에서도 492개가 같다. 이 값은 ①만으로 잰 것이다. ②를 더한 뒤(3e9a2f15, 2026-12-11) 현재 트리의 컴파일 결과로 다시 재면 ① 532개, ② 531개, 합집합 532개다. ②에만 있는 클래스는 0개다(상속한 테스트만 있는 클래스가 아직 없다). ①에만 있는 1개는 바깥 클래스에 테스트가 없고 중첩 클래스에만 있는 `ConnectionWaitRollbackIntegrationTest`다. 같은 커밋의 CI 실행(run 48739249642)에서 묶음 다섯의 E 합은 532이고 모두 실행됐다.
 
 (d)의 기준도 실제 데이터와 맞는다. 현재 트리의 컴파일 결과에서 이 규칙으로 찾은 중첩 클래스 3개(`AudioUrlApiIntegrationTest$WhenPlaybackIsOff`, `ConnectionWaitRollbackIntegrationTest$ConnectionWaitOnly`, `ConnectionWaitRollbackIntegrationTest$Both`)가 결과 XML의 중첩 클래스 3개와 이름까지 같았다. `ConnectionWaitRollbackIntegrationTest`는 바깥 클래스에 직접 테스트가 없고 중첩 클래스 둘에만 있어, 바깥 클래스 단위의 (b)만으로는 둘 중 하나가 빠져도 알 수 없다. 한계: (b) ②와 (d)는 클래스 파일에 든 테스트 주석 이름으로 판단한다. 상속한 테스트는 조상의 클래스 파일로 본다. JUnit이 실행하지 않는 구조(`@Nested`가 없는 inner 클래스 등도 포함)(`private` 중첩 클래스 등)에 테스트 주석이 있으면 거짓 실패한다. 현재는 둘 다 0건이다.
 
