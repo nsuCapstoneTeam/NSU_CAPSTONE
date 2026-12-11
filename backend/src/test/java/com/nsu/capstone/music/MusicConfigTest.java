@@ -322,9 +322,13 @@ class MusicConfigTest {
                         .hasMessageContaining("music.storage.enabled"));
     }
 
+    /** 곡 삭제는 저장소를 꺼도 쓰기 허가를 쓴다(ADR music_upload/09 §5). */
     @Test
-    void 저장소를_끄면_작은_풀에서도_뜬다() {
-        moduleRunner(1).run(context -> assertThat(context).hasNotFailed());
+    void 저장소를_꺼도_쓰기_허가가_DB_최대_연결_수보다_작지_않으면_뜨지_않는다() {
+        moduleRunner(5).run(context -> assertThat(context).hasNotFailed());
+        moduleRunner(1)
+                .run(context ->
+                        assertThat(context).hasFailed().getFailure().hasMessageContaining("music.write-permits"));
     }
 
     @Test
