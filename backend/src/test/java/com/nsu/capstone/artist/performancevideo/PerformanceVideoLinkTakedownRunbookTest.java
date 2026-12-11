@@ -31,6 +31,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     private static final Path RUNBOOK = Paths.get("../docs/runbook/external_account_takedown.md");
     private static final Pattern LOOKUP_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 찾기.*?```sql\\n(.*?)```");
     private static final Pattern DELETE_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 삭제 SQL.*?```sql\\n(.*?)```");
+    private static final Pattern RECORD_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 기록.*?```sql\\n(.*?)```");
 
     @Test
     void 영상_ID로_찾은_행을_지우면_그_행만_사라지고_다른_아티스트의_같은_영상은_남는다() throws IOException {
@@ -80,8 +81,43 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
+    void 신고_처리_기록_SQL은_대상을_비우면_아티스트를_비우고_값을_주면_그_아티스트를_남긴다() throws IOException {
+        runRecordSql("YOUTUBE", YOUTUBE_ID, "");
+        runRecordSql("VIMEO", "76979871", artist.getId().toString());
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT platform || ' ' || video_id || ' ' || coalesce(artist_id::text, 'NULL')"
+                                + " FROM performance_video_link_takedowns WHERE recorded_at IS NOT NULL",
+                        String.class))
+                .containsExactlyInAnyOrder("YOUTUBE " + YOUTUBE_ID + " NULL", "VIMEO 76979871 " + artist.getId());
+    }
+
+    @Test
+    void 신고_처리_기록_SQL은_35일_넘은_기록을_지우고_35일_안의_기록은_남긴다() throws IOException {
+        UUID old = insertTakedown("now() - interval '36 days'");
+        UUID recent = insertTakedown("now() - interval '34 days'");
+
+        runRecordSql("YOUTUBE", YOUTUBE_ID, "");
+
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM performance_video_link_takedowns", UUID.class))
+                .contains(recent)
+                .doesNotContain(old)
+                .hasSize(2);
+    }
+
+    @Test
+    void 신고_처리_기록_SQL에_없는_아티스트_ID를_넣으면_실패하고_아무것도_남지_않는다() throws IOException {
+        String sql = recordSql("YOUTUBE", YOUTUBE_ID, UUID.randomUUID().toString());
+
+        assertThat(sqlState(() -> runScript(sql))).isEqualTo("23503");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .isZero();
+    }
+
+    @Test
     void 공연_영상_링크_절의_슬래시_명령_줄에는_줄_끝_주석이_없다() throws IOException {
         String section = section();
+        assertThat(section).as("신고 처리 기록 블록도 이 절 안이다").contains("\\set target_artist_id");
         List<String> offending = section.lines()
                 .filter(line -> line.startsWith("\\set") && line.contains("--"))
                 .toList();
@@ -135,11 +171,13 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 표_복원을_마치면_사고_시각에_처리_중이던_신고와_사고_뒤_처리한_신고를_처리_상태로_골라_다시_조회한다고_적는다() throws IOException {
-        assertThat(section())
-                .contains("표만 백업에서 되돌리는 복원(ADR external_links/01 설계 상세)을 마친 운영자는")
-                .contains("사고 시각에 아직 처리 중이던 공연 영상 신고와 사고 시각 뒤에 처리(0줄로 종결 포함)한 공연 영상 신고를" + " 이 조회로 모두 다시 본다")
-                .contains("접수 시각이 아니라 처리 상태로 고른다");
+    void 찾기_절은_신고_처리_기록을_먼저_남기고_조회를_다시_돌리며_복원_뒤_재조회_단계가_없다고_적는다() throws IOException {
+        String lookup = between(Files.readString(RUNBOOK), "### 공연 영상 링크 찾기", "### 공연 영상 링크 신고 처리 기록");
+
+        assertThat(lookup)
+                .contains("아래 \"공연 영상 링크 신고 처리 기록\"을 먼저 남기고 이 조회를 다시 돌린다")
+                .contains("표 복원 뒤 신고를 다시 조회하는 단계는 없다");
+        assertThat(section()).doesNotContain("처리 상태로 고른다");
     }
 
     private static String between(String text, String startMarker, String endMarker) {
@@ -171,8 +209,31 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .replace(":'artist_id'", "'" + artistId + "'");
     }
 
+    /** runbook "공연 영상 링크 신고 처리 기록" 절의 SQL에 세 값을 넣은 것. 대상 아티스트가 없으면 빈 문자열이다. */
+    static String recordSql(String platform, String videoId, String targetArtistId) throws IOException {
+        return block(RECORD_BLOCK, "공연 영상 링크 신고 처리 기록")
+                .replace(":'platform'", "'" + platform + "'")
+                .replace(":'video_id'", "'" + videoId + "'")
+                .replace(":'target_artist_id'", "'" + targetArtistId + "'");
+    }
+
+    private void runRecordSql(String platform, String videoId, String targetArtistId) throws IOException {
+        runScript(recordSql(platform, videoId, targetArtistId));
+    }
+
+    private UUID insertTakedown(String recordedAtSql) {
+        return jdbcTemplate.queryForObject(
+                "INSERT INTO performance_video_link_takedowns (platform, video_id, recorded_at)"
+                        + " VALUES ('YOUTUBE', 'AAAAAAAAA01', " + recordedAtSql + ") RETURNING id",
+                UUID.class);
+    }
+
     private void runDeleteSql(UUID linkId, UUID artistId) throws IOException {
-        String sql = deleteSql(linkId, artistId);
+        runScript(deleteSql(linkId, artistId));
+    }
+
+    /** runbook SQL을 psql처럼 한 연결에서 돌린다. */
+    void runScript(String sql) {
         jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
             try (Statement statement = connection.createStatement()) {
                 statement.execute(sql);
