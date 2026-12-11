@@ -16,6 +16,16 @@ shards = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shards)
 
 
+def setUpModule():
+    """CLI 시험이 호출자(CI backend-lint 등)의 GITHUB_STEP_SUMMARY·GITHUB_OUTPUT 대신 임시 파일에 쓰게 한다."""
+    folder = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(folder.cleanup)
+    patcher = mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(Path(folder.name) / "summary.md"),
+                                           "GITHUB_OUTPUT": str(Path(folder.name) / "output")})
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 class GateTest(unittest.TestCase):
     def test_gate_succeeds_when_all_shards_passed_or_were_skipped_for_frontend_only_change(self):
         self.assertTrue(shards.judge_gate("success", "true", "success")[0])
@@ -1072,17 +1082,21 @@ class DetectChangesTest(IsolatedGitTestCase):
         self.assertIn("부모", reason)
 
 
+def run_test_classes(environment, *class_names):
+    """이 파일의 시험 클래스를 주어진 환경의 새 프로세스에서 돌린다."""
+    return subprocess.run([sys.executable, "-m", "unittest", "-q"] + ["test_ci_test_shards." + name for name in class_names],
+                          cwd=str(Path(__file__).resolve().parent), env=environment,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+
+
 class CallerGitEnvironmentTest(unittest.TestCase):
     def test_git_tests_pass_when_the_caller_points_git_dir_at_another_repository(self):
         with tempfile.TemporaryDirectory() as folder:
             other = GitRepo(Path(folder) / "other")
             other.write("only.txt")
             other_head = other.commit("other repository")
-            environment = dict(os.environ, GIT_DIR=str(other.path / ".git"))
 
-            done = subprocess.run([sys.executable, "-m", "unittest", "-q", "test_ci_test_shards.DetectChangesTest",
-                                   "test_ci_test_shards.ChangesCliTest"], cwd=str(Path(__file__).resolve().parent),
-                                  env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+            done = run_test_classes(dict(os.environ, GIT_DIR=str(other.path / ".git")), "DetectChangesTest", "ChangesCliTest")
 
             self.assertEqual(0, done.returncode, done.stdout)
             self.assertEqual(other_head, other.git("rev-parse", "HEAD"))
@@ -1254,6 +1268,31 @@ class GateCliTest(unittest.TestCase):
         code, out = run_cli("gate", "--changes", "success", "--backend", "true", "--shards", "cancelled")
         self.assertEqual(1, code)
         self.assertIn("cancelled", out)
+
+    def test_gate_command_appends_its_reason_to_the_step_summary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            summary = Path(folder) / "summary.md"
+            with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+                run_cli("gate", "--changes", "success", "--backend", "true", "--shards", "cancelled")
+
+            self.assertEqual("### backend-test 판정\n\n" + shards.judge_gate("success", "true", "cancelled")[1] + "\n",
+                             summary.read_text(encoding="utf-8"))
+
+
+class CallerGithubFilesTest(unittest.TestCase):
+    def test_cli_tests_do_not_write_to_the_callers_step_summary_or_output_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            summary, output = Path(folder) / "summary.md", Path(folder) / "output"
+            summary.write_text("before\n", encoding="utf-8")
+            output.write_text("before\n", encoding="utf-8")
+            environment = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary), GITHUB_OUTPUT=str(output))
+
+            done = run_test_classes(environment, "GateCliTest", "ChangesCliTest", "IncludesCliTest", "VerifyCliTest",
+                                    "WeightsCommandTest")
+
+            self.assertEqual(0, done.returncode, done.stdout)
+            self.assertEqual("before\n", summary.read_text(encoding="utf-8"))
+            self.assertEqual("before\n", output.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
