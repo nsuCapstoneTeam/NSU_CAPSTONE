@@ -29,7 +29,7 @@ class FrontendIndependenceTest {
     private static final Pattern PATH_CALL =
             Pattern.compile("(?:Path\\.of|Paths\\.get|new\\s+File|\\.resolve|\\.resolveSibling)\\s*\\(");
 
-    private static final Pattern FRONTEND_LITERAL = Pattern.compile("\"frontend\"");
+    private static final Pattern FRONTEND_LITERAL = Pattern.compile("([\"'])frontend\\1");
 
     static List<String> violations(String source) {
         return pathViolations(withoutComments(source));
@@ -251,6 +251,15 @@ class FrontendIndependenceTest {
         write(root.resolve("build.gradle"), "def reports = new File('reports(')\nprintln \"frontend\"\n");
 
         assertThat(violations(root)).isEmpty();
+    }
+
+    @Test
+    void build_gradle의_경로_호출_인자가_작은따옴표_frontend_글자_그대로면_위반이다(@TempDir Path root) throws IOException {
+        write(
+                root.resolve("build.gradle"),
+                "def ui = new File('..', 'frontend')\ndef old = new File('..', 'frontend-old')\n");
+
+        assertThat(violations(root)).containsExactly("build.gradle: new File('..', 'frontend')");
     }
 
     @Test
