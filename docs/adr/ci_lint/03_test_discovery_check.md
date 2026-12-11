@@ -41,7 +41,7 @@
 - `build.gradle`은 고치지 않는다. `test`의 `dependsOn bootJar, seedJar`와 `include`·필터는 복사하지 않는다. 시스템 속성 중 jar 경로(`server.jar.path` 등)는 글자로만 따라오고, dry-run은 그 jar를 쓰지 않는다.
 - 입력(클래스 폴더, classpath)이 같으면 Gradle이 작업을 건너뛸 수 있다(UP-TO-DATE). 그래도 결과 XML은 작업의 출력이라 그대로 남고, 입력이 같으므로 발견 결과도 같다. CI의 묶음 job은 빈 작업 폴더에서 시작하므로 매번 돈다.
 - 묶음용 `ci_test_shard.init.gradle`은 적용 대상을 이름이 `test`인 작업으로 좁힌다. 두 init script를 함께 써도 발견 작업이 묶음 필터를 물려받지 않게 하려는 것이다. classpath 파일(`build/ci-shard/test-classpath.txt`) 쓰기는 지운다. `-PshardIncludes`가 없거나, 파일이 없거나, 비면 실패하는 동작은 그대로다.
-- 같은 init script가 이름이 `test`인 작업에도 같은 기록 코드를 붙인다. 실행 기록은 `build/ci-shard/run-record.tsv`이고 묶음 artifact(`build/ci-shard`)에 함께 올라간다. 두 작업 모두 시작할 때(`doFirst`) 옛 기록을 지우고, 최상위 suite가 끝날 때 쓴다. 그래서 최상위 suite가 끝나지 못하면(테스트 JVM이 죽는 등) 기록이 없어 D6이나 (f)가 실패한다. 테스트가 실패해도 최상위 suite는 끝나므로 기록은 남는다(Context 2회차 실험). `test` 작업이 UP-TO-DATE로 건너뛰어지면 옛 결과 XML과 옛 실행 기록이 함께 남는다. CI의 묶음 job은 빈 작업 폴더에서 시작하므로 매번 돈다.
+- 같은 init script가 이름이 `test`인 작업에도 같은 기록 코드를 붙인다. 실행 기록은 `build/ci-shard/run-record.tsv`이고 묶음 artifact(`build/ci-shard`)에 함께 올라간다. 두 작업 모두 시작할 때(`doFirst`) 옛 기록을 지우고, 최상위 suite가 끝날 때 쓴다. 그래서 최상위 suite가 끝나지 못하면(테스트 JVM이 죽는 등) 기록이 없어 D6이나 (f)가 실패한다. 테스트가 실패해도 최상위 suite는 끝나므로 기록은 남는다(Context 2회차 실험). `test` 작업이 UP-TO-DATE로 건너뛰어지면 옛 결과 XML과 옛 실행 기록이 함께 남는다. CI의 묶음 job은 빈 작업 폴더에서 시작하므로 매번 돈다. Gradle build cache는 기본값이 꺼짐이고(Context7 Gradle 문서), 저장소에 `gradle.properties`·`--build-cache`·`buildCache` 설정이 없다(2026-12-11 확인). 그래서 묶음 `test`는 캐시에서 복원되지 않고 실제로 돈다. 실행 기록은 작업 출력으로 선언하지 않으므로, build cache를 켜면 캐시에서 복원된 묶음에는 기록이 없어 (f)가 크게 실패한다. build cache를 켜려면 이 ADR을 다시 본다.
 
 ### 2. 어디서 돌리나
 
