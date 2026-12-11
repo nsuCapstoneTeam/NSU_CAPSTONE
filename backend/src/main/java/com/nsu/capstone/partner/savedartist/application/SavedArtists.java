@@ -51,6 +51,20 @@ public class SavedArtists {
     }
 
     /**
+     * 그 저장 행을 지운다. 행이 없어도 끝난다. 대상과 호출자 계정 상태를 보지 않는다(정보주체의 삭제 요구, 계약 18 §4).
+     * EVENT_PARTNER별 잠금은 잡지 않는다. 행 잠금은 3초까지만 기다린다.
+     */
+    @Transactional
+    public void remove(UUID eventPartnerId, UUID artistId) {
+        table.limitLockWait();
+        try {
+            table.delete(eventPartnerId, artistId);
+        } catch (DataAccessException exception) {
+            throw translate(exception);
+        }
+    }
+
+    /**
      * 잠금 대기 초과(55P03)와 교착(40P01)은 503이다. 나머지는 그대로 올려 500과 오류 로그로 남긴다.
      * 전역 핸들러는 BusinessException을 기록하지 않으므로 여기서 남긴다. 저장 쌍이 로그에 남지 않게 SQLState만 남긴다(계약 18 §7).
      */

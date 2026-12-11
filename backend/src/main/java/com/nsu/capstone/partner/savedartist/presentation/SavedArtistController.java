@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -59,6 +60,12 @@ public class SavedArtistController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void save(@AuthenticationPrincipal Jwt jwt, @PathVariable String artistId) {
         savedArtists.save(UUID.fromString(jwt.getSubject()), ArtistReadAccess.parseArtistId(artistId));
+    }
+
+    @DeleteMapping("/{artistId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void remove(@AuthenticationPrincipal Jwt jwt, @PathVariable String artistId) {
+        savedArtists.remove(UUID.fromString(jwt.getSubject()), ArtistReadAccess.parseArtistId(artistId));
     }
 
     private static int integer(String value, int defaultValue, int min, int max) {

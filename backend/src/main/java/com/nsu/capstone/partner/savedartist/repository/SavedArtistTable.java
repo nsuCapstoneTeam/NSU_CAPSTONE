@@ -69,6 +69,13 @@ public class SavedArtistTable {
                 .update();
     }
 
+    public void delete(UUID eventPartnerId, UUID artistId) {
+        jdbc.sql("DELETE FROM saved_artists WHERE event_partner_id = :eventPartnerId AND artist_id = :artistId")
+                .param("eventPartnerId", eventPartnerId)
+                .param("artistId", artistId)
+                .update();
+    }
+
     /** 정렬은 목록 인덱스와 같은 순서다(savedAt 내림차순, 같으면 artistId 내림차순). */
     public List<SavedArtistRow> findVisiblePage(UUID eventPartnerId, long offset, int limit) {
         return jdbc.sql("""
