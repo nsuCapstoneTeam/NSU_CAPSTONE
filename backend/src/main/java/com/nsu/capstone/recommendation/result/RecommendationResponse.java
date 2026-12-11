@@ -1,7 +1,9 @@
 package com.nsu.capstone.recommendation.result;
 
+import com.nsu.capstone.profileimage.ProfileImageUrl;
 import com.nsu.capstone.recommendation.eligibility.domain.EligibilityCondition;
 import com.nsu.capstone.trust.profile.domain.TrustProfile;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -36,30 +38,32 @@ record RecommendationResponse(
 
     record Music(String title) {}
 
-    record Artist(String name, String profileImageUrl) {}
+    record Artist(
+            String name, @Schema(types = {"string", "null"}) ProfileImageUrl profileImageUrl) {}
 
     record Matching(long musicSimilarity, Map<String, Object> details, List<RecommendationView.Reason> reasons) {}
 
     record Eligibility(List<EligibilityCondition> passedConditions) {}
 
-    static RecommendationResponse of(RecommendationView view, boolean isPlaybackEnabled) {
+    static RecommendationResponse of(
+            RecommendationView view, boolean isPlaybackEnabled, Map<UUID, ProfileImageUrl> profileImages) {
         return new RecommendationResponse(
                 view.recommendationId(),
                 timestamp(view.createdAt()),
                 view.eventChanged(),
                 view.excludedCount(),
                 isPlaybackEnabled,
-                view.items().stream().map(RecommendationResponse::item).toList());
+                view.items().stream().map(item -> item(item, profileImages)).toList());
     }
 
-    /** 유사도는 여기서만 정수로 반올림한다(02 §2.4). 프로필 이미지는 저장소가 아직 없어 늘 null이다. */
-    static Item item(RecommendationView.Item item) {
+    /** 유사도는 여기서만 정수로 반올림한다(02 §2.4). */
+    static Item item(RecommendationView.Item item, Map<UUID, ProfileImageUrl> profileImages) {
         return new Item(
                 item.rank(),
                 item.musicId(),
                 new Music(item.title()),
                 item.artistId(),
-                new Artist(item.artistName(), null),
+                new Artist(item.artistName(), profileImages.get(item.artistId())),
                 item.newArtist(),
                 item.availability(),
                 new Matching(Math.round(item.similarity()), Map.of(), item.reasons()),

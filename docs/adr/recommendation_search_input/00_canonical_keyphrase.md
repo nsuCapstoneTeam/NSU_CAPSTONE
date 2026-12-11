@@ -2,7 +2,7 @@
 
 - 상태: **Proposed** (PR 리뷰에서 확정)
 - 결정일: **2026-11-10** (NSU-11 설계 세션)
-- 후속 변경: [event_management/05](../event_management/05_event_music_conditions.md)(NSU-121, 2026-11-22)이 행사에 세 축을 선택 항목으로 저장하고 snapshot의 세 축을 `Event.musicConditions()`로 채웠다. NSU-121로 넘긴 두 가지(지문의 null·빈 목록 표기, enum ↔ DB `CHECK` 테스트)는 05에서 닫힌다.
+- 후속 변경: [event_management/05](../event_management/05_event_music_conditions.md)(NSU-121, 2026-11-22)이 행사에 세 축을 선택 항목으로 저장하고 snapshot의 세 축을 `Event.musicConditions()`로 채웠다. NSU-121로 넘긴 두 가지(지문의 null·빈 목록 표기, enum ↔ DB `CHECK` 테스트)는 05에서 닫힌다. [01](./01_verified_mapping_scope.md)(NSU-159, 2026-12-07)이 결정 6의 검증 판정에 검증 범위를 더했다.
 - 관련: 서버 협의 016(Accepted)·017(Accepted 2026-11-10, 필드 wire type 등 TBD는 남음), SSOT `AI-MATCH-050`·`EVT-042` v1.17, [02 추천 API §1·§1.0·§2.4·§4.1·§4.3](../../api/02_recommendation_trust_and_new_artist.md), [03 행사 API §3.3·§8](../../api/03_events.md), [ADR event_management/04](../event_management/04_event_content_invariants_and_access.md), AI 저장소 ADR-0009, [Slack AI 담당 답변 2026-11-10](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1794238184808299), NSU-11, NSU-121, NSU-122, NSU-63
 
 ---
@@ -114,6 +114,7 @@
    - 문구가 바뀌면 버전 가드 때문에 매핑 버전을 올려야 하고, 올리는 순간 두 번호가 달라져 자동으로 "검증되지 않음"이 된다. 그래서 한 번 검증된 뒤 문구만 바꾼 매핑이 검증된 것으로 남을 수 없다(설계 리뷰 2026-11-10).
    - `VERIFIED_MAPPING_VERSION`을 바꾸는 PR은 AI 담당이 그 버전을 검증한 결과(Slack·Linear 링크)를 근거로 단다. 검증 뒤 문구가 바뀌면 v2로 올리고, v2 검증 결과를 받은 뒤 이 값을 2로 바꾼다.
    - NSU-63은 검증되지 않은 매핑으로 AI를 부르지 않는다. 이를 테스트로 강제하고, 그때의 응답은 NSU-63이 정한다. 매핑 버전 저장은 사후 추적일 뿐, 검증 안 된 순위가 정상 결과로 보이는 것을 막지 못하기 때문이다(설계 리뷰 2026-11-10).
+   - 후속 변경(NSU-159, 2026-12-07): 검증 판정에 검증 범위를 더했다. 검증은 (매핑 버전, 검증 범위)의 짝이고, 고른 값이 모두 그 버전의 검증 범위 안일 때만 AI를 부른다. v1은 AI 담당이 준 범위 안에서 검증된 것으로 보고 `VERIFIED_MAPPING_VERSION`을 `1`로 바꾼다(위 "이 값은 `0`"을 대신한다). 범위 값과 판정 규칙은 [ADR 01](./01_verified_mapping_scope.md)에 있다.
 7. **snapshot은 음악 조건을 싣는다.** `EventSnapshot`은 `(eligibility, conditions, fingerprint)`이고 `AiEventSource`는 지운다. 행사 경로의 검색 문구는 `Keyphrase.of(snapshot.conditions())`로만 만든다(014 결정 4).
 8. **지문에서 `description`을 뺀다.** 지문은 "추천에 쓴 행사 정보"이고(02 §4.3), 행사 설명은 이제 추천에 쓰지 않는다(`EVT-042`). 지문에는 검색 문구가 아니라 고른 **코드**를 넣는다. 그래서 매핑 버전을 올려도 `isEventChanged`가 켜지지 않는다.
 9. **코드는 경계에서 바꾼다.** 문자열 코드는 `MusicChoice.parse`/`parseAll`이 enum으로 바꾼다. 목록 밖의 값은 `BusinessException(VALIDATION_ERROR)`, 곧 `400`이다. `parse(null)`은 `null`(고르지 않음)이고, `parseAll(null)`은 빈 목록(요청에서 장르를 생략한 경우)이다. 목록 안의 `null`과 중복은 `400`이다. `MusicConditions`를 만들 수 있으면 이미 유효하다. 검색 문구를 만드는 동안에는 예외가 나지 않는다.

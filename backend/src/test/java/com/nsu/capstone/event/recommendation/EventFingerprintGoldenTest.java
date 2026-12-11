@@ -1,8 +1,8 @@
 package com.nsu.capstone.event.recommendation;
 
 import static com.nsu.capstone.event.EventContentFixtures.sample;
-import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetails;
 import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetailsNoMusic;
+import static com.nsu.capstone.event.EventContentFixtures.validBodyContent;
 import static com.nsu.capstone.event.EventContentFixtures.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,7 +51,7 @@ class EventFingerprintGoldenTest {
                         "464134767296f7655279736775d4fa56f539b655abc311902806d50593900c47"),
                 Arguments.of(
                         "세 음악 조건을 모두 고른 validBody()",
-                        sampleWithDetails(),
+                        validBodyContent(),
                         "f069e1df08009138b64e3c52dfd2063edc8e09e1d20ad821c4f87c18edc792e6"),
                 Arguments.of(
                         "tempo만 SLOW",

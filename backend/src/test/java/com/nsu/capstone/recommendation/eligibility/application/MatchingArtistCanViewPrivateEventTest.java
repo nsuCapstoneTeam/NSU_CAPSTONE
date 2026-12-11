@@ -3,7 +3,9 @@ package com.nsu.capstone.recommendation.eligibility.application;
 import static com.nsu.capstone.event.EventContentFixtures.with;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -28,10 +30,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -250,7 +255,7 @@ class MatchingArtistCanViewPrivateEventTest {
         return new EligibilityFilter(
                 ids -> Map.of(viewer, new ArtistAccount(UserRole.ARTIST, UserStatus.ACTIVE)),
                 ids -> profile == null ? Map.of() : Map.of(viewer, profile),
-                (ids, from, to) -> slots.isEmpty() ? Map.of() : Map.of(viewer, slots),
+                RangeScheduleReader.of((ids, from, to) -> slots.isEmpty() ? Map.of() : Map.of(viewer, slots)),
                 meters);
     }
 
@@ -267,8 +272,83 @@ class MatchingArtistCanViewPrivateEventTest {
         MatchingArtistCanViewPrivateEvent seat = new MatchingArtistCanViewPrivateEvent(
                 identity,
                 ids -> profile == null ? Map.of() : Map.of(viewer, profile),
-                (ids, from, to) -> slots.isEmpty() ? Map.of() : Map.of(viewer, slots));
+                RangeScheduleReader.of((ids, from, to) -> slots.isEmpty() ? Map.of() : Map.of(viewer, slots)));
         return seat.canView(event, viewer);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    void 계약의_예시마다_목록의_일괄_판정이_행_판정과_같다(Case example) {
+        apply(example);
+        Event event = event();
+
+        assertThat(judgeAll(List.of(event))).isEqualTo(judge(event) ? Set.of(event.getId()) : Set.of());
+    }
+
+    @Test
+    void 일괄_판정은_실명_본인확인이나_프로필이_없으면_후보를_읽지_않는다() {
+        Supplier<List<Event>> candidates = () -> {
+            throw new AssertionError("후보를 읽으면 안 된다");
+        };
+        verified = false;
+        assertThat(seat().visibleAmong(viewer, candidates)).isEmpty();
+
+        verified = true;
+        profile = null;
+        assertThat(seat().visibleAmong(viewer, candidates)).isEmpty();
+    }
+
+    @Test
+    void 일괄_판정에서_한_행사의_판정이_실패하면_그_행사만_빼고_ERROR를_남긴다() {
+        Event healthy = event();
+        Event broken = spy(event());
+        doThrow(new IllegalStateException("깨진 행사")).when(broken).getGenres();
+
+        try (CapturedLogs logs = CapturedLogs.of(MatchingArtistCanViewPrivateEvent.class)) {
+            assertThat(judgeAll(List.of(broken, healthy))).containsExactly(healthy.getId());
+
+            assertThat(logs.linesStartingWith("PRIVATE 행사 목록 판정"))
+                    .singleElement()
+                    .asString()
+                    .startsWith("ERROR PRIVATE 행사 목록 판정에 실패해 그 행사를 뺐다: eventId=%s, viewerId=%s"
+                            .formatted(broken.getId(), viewer));
+        }
+    }
+
+    @Test
+    void 일괄_판정은_후보가_1000건을_넘을_때만_WARN을_남긴다() {
+        Event event = event();
+
+        try (CapturedLogs logs = CapturedLogs.of(MatchingArtistCanViewPrivateEvent.class)) {
+            judgeAll(Collections.nCopies(1000, event));
+            assertThat(logs.linesStartingWith("PRIVATE 행사 목록 판정")).isEmpty();
+
+            judgeAll(Collections.nCopies(1001, event));
+            assertThat(logs.linesStartingWith("PRIVATE 행사 목록 판정"))
+                    .containsExactly("WARN PRIVATE 행사 목록 판정 후보가 많다: candidates=1001");
+        }
+    }
+
+    private Set<UUID> judgeAll(List<Event> events) {
+        return seat().visibleAmong(viewer, () -> events);
+    }
+
+    /** 목록의 일괄 판정용. 일정은 지금의 `slots`를 준다. */
+    private MatchingArtistCanViewPrivateEvent seat() {
+        when(identity.isVerifiedArtist(viewer)).thenReturn(verified);
+        return new MatchingArtistCanViewPrivateEvent(
+                identity, ids -> profile == null ? Map.of() : Map.of(viewer, profile), new ArtistScheduleReader() {
+                    @Override
+                    public Map<UUID, List<ScheduleSlot>> findByArtistIds(
+                            Collection<UUID> artistIds, LocalDateTime from, LocalDateTime to) {
+                        throw new UnsupportedOperationException("일괄 판정은 행사 구간 목록으로 읽는다");
+                    }
+
+                    @Override
+                    public List<ScheduleSlot> findTouchingAny(UUID artistId, List<Event> events) {
+                        return slots;
+                    }
+                });
     }
 
     private Event event() {

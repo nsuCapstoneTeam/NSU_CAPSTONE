@@ -224,6 +224,7 @@ class EventContentTest {
                 once.end(),
                 once.performanceMinutes(),
                 once.venue(),
+                once.venueType(),
                 once.regionCode(),
                 once.artistType(),
                 once.genres(),

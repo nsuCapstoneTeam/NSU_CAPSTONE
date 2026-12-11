@@ -5,6 +5,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import com.nsu.capstone.profileimage.ProfileImages;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -37,6 +38,7 @@ class RecommendationController {
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     private final Recommendations recommendations;
+    private final ProfileImages profileImages;
 
     @PostMapping("/api/v1/events/{eventId}/recommendations")
     @UserRequestLimit(RequestBudget.RECOMMENDATION)
@@ -67,9 +69,14 @@ class RecommendationController {
             description = "RECOMMENDATION_TIMEOUT",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public RecommendationResponse generate(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
+        RecommendationView view = recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject()));
+        // 응답을 조립한 스냅숏이 끝난 뒤에 한 번 읽는다(ADR profile_image/00 D11)
         return RecommendationResponse.of(
-                recommendations.generate(eventId(eventId), UUID.fromString(jwt.getSubject())),
-                recommendations.isPlaybackEnabled());
+                view,
+                recommendations.isPlaybackEnabled(),
+                profileImages.ofArtists(view.items().stream()
+                        .map(RecommendationView.Item::artistId)
+                        .toList()));
     }
 
     @GetMapping("/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url")
