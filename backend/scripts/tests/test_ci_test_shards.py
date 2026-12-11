@@ -886,6 +886,34 @@ class VerifyInheritedTestsTest(VerifyFixture):
         self.assertTrue(problems[0].startswith("(d)"))
         self.assertIn("com.a.Two$Kit", problems[0])
 
+    def test_a_class_whose_library_parent_only_uses_a_library_composed_test_annotation_must_have_results(self):
+        self.add_library("lib.jar", {
+            "org/lib/LibTest": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "test": True},
+            "org/lib/KitBase": {"flags": PUBLIC | ABSTRACT, "descriptors": ("Lorg/lib/LibTest;",)}})
+        write_class(self.classes, "com/a/LibKitTest", super_name="org/lib/KitBase")
+        self.assign("com.a.LibKitTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.LibKitTest", problems[0])
+
+    def test_library_composed_annotations_that_annotate_each_other_are_resolved_through_the_cycle(self):
+        self.add_library("lib.jar", {
+            "org/lib/LoopA": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "descriptors": ("Lorg/lib/LoopB;",)},
+            "org/lib/LoopB": {"flags": PUBLIC | INTERFACE | ABSTRACT | ANNOTATION, "test": True,
+                              "descriptors": ("Lorg/lib/LoopA;",)},
+            "org/lib/LoopKitBase": {"flags": PUBLIC | ABSTRACT, "descriptors": ("Lorg/lib/LoopA;",)}})
+        write_class(self.classes, "com/a/LoopKitTest", super_name="org/lib/LoopKitBase")
+        self.assign("com.a.LoopKitTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.LoopKitTest", problems[0])
+
     def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
         write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
         write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
