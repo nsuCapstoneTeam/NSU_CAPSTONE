@@ -41,7 +41,7 @@
 - `build.gradle`은 고치지 않는다. `test`의 `dependsOn bootJar, seedJar`와 `include`·필터는 복사하지 않는다. 시스템 속성 중 jar 경로(`server.jar.path` 등)는 글자로만 따라오고, dry-run은 그 jar를 쓰지 않는다.
 - 입력(클래스 폴더, classpath)이 같으면 Gradle이 작업을 건너뛸 수 있다(UP-TO-DATE). 그래도 결과 XML은 작업의 출력이라 그대로 남고, 입력이 같으므로 발견 결과도 같다. CI의 묶음 job은 빈 작업 폴더에서 시작하므로 매번 돈다.
 - 묶음용 `ci_test_shard.init.gradle`은 적용 대상을 이름이 `test`인 작업으로 좁힌다. 두 init script를 함께 써도 발견 작업이 묶음 필터를 물려받지 않게 하려는 것이다. classpath 파일(`build/ci-shard/test-classpath.txt`) 쓰기는 지운다. `-PshardIncludes`가 없거나, 파일이 없거나, 비면 실패하는 동작은 그대로다.
-- 같은 init script가 이름이 `test`인 작업에도 같은 기록 코드를 붙인다. 실행 기록은 `build/ci-shard/run-record.tsv`이고 묶음 artifact(`build/ci-shard`)에 함께 올라간다. 두 작업 모두 시작할 때(`doFirst`) 옛 기록을 지우고, 최상위 suite가 끝날 때 쓴다. 그래서 최상위 suite가 끝나지 못하면(테스트 JVM이 죽는 등) 기록이 없어 D6이나 (f)가 실패한다. 테스트가 실패해도 최상위 suite는 끝나므로 기록은 남는다(Context 2회차 실험). `test` 작업이 UP-TO-DATE로 건너뛰어지면 옛 결과 XML과 옛 실행 기록이 함께 남는다. CI의 묶음 job은 빈 작업 폴더에서 시작하므로 매번 돈다. Gradle build cache는 기본값이 꺼짐이고(Context7 Gradle 문서), 저장소에 `gradle.properties`·`--build-cache`·`buildCache` 설정이 없다(2026-12-11 확인). 그래서 묶음 `test`는 캐시에서 복원되지 않고 실제로 돈다. 실행 기록은 작업 출력으로 선언하지 않으므로, build cache를 켜면 캐시에서 복원된 묶음에는 기록이 없어 (f)가 크게 실패한다. build cache를 켜려면 이 ADR을 다시 본다.
+- 같은 init script가 이름이 `test`인 작업에도 같은 기록 코드를 붙인다. 실행 기록은 `build/ci-shard/run-record.tsv`이고 묶음 artifact(`build/ci-shard`)에 함께 올라간다. 두 작업 모두 시작할 때(`doFirst`) 옛 기록을 `Files.deleteIfExists`로 지우고, 최상위 suite가 끝날 때 쓴다. 옛 기록을 지우지 못하면 테스트를 시작하기 전에 작업이 실패한다. 옛 기록이 남은 채 돌면 최상위 suite가 끝나지 못한 실행에도 기록이 있게 되기 때문이다. 그래서 최상위 suite가 끝나지 못하면(테스트 JVM이 죽는 등) 기록이 없어 D6이나 (f)가 실패한다. 테스트가 실패해도 최상위 suite는 끝나므로 기록은 남는다(Context 2회차 실험). `test` 작업이 UP-TO-DATE로 건너뛰어지면 옛 결과 XML과 옛 실행 기록이 함께 남는다. 기록 파일이 없으면 다른 입력이 같아도 두 작업 모두 다시 돈다(`outputs.upToDateWhen`으로 기록 파일이 있을 때만 건너뛴다). 그래서 로컬에서 기록 파일만 지우고 같은 명령을 다시 돌려도 기록이 다시 생긴다. CI의 묶음 job은 빈 작업 폴더에서 시작하므로 매번 돈다. Gradle build cache는 기본값이 꺼짐이고(Context7 Gradle 문서), 저장소에 `gradle.properties`·`--build-cache`·`buildCache` 설정이 없다(2026-12-11 확인). 그래서 묶음 `test`는 캐시에서 복원되지 않고 실제로 돈다. 실행 기록은 작업 출력으로 선언하지 않으므로, build cache를 켜면 캐시에서 복원된 묶음에는 기록이 없어 (f)가 크게 실패한다. build cache를 켜려면 이 ADR을 다시 본다.
 
 ### 2. 어디서 돌리나
 
@@ -160,7 +160,7 @@
 
 1. **파이썬 단위 시험** `backend/scripts/tests/test_ci_test_shards.py`(`backend-lint`가 PR마다 돌린다).
    - 발견 결과 읽기: `classname`과 '건너뜀' 여부를 읽고, D3 줄을 가려낸다.
-   - 기록 읽기: 두 기록을 같은 함수로 읽는다(종류, 모양, 결과, 이름, 조상 사슬).
+   - 기록 읽기: 두 기록을 같은 함수로 읽는다(종류, 모양, 결과, 이름, 조상 사슬). 클래스 이름이나 조상 칸이 빈 줄은 모양이 틀린 줄로 실패한다. 빈 이름 줄이 (c)의 실행 증거가 되지 않게 하려는 것이다.
    - 기록 닫힘: 조상 칸이 없는 개별 테스트 줄과, 뿌리가 최상위 suite가 아닌 줄(2회차 실험의 두 잘림 모양) 각각에서 실패한다. 이웃한 같은 이름이 되풀이되는 사슬(`p.Factory`, `p.Factory`)은 통과한다.
    - 발견 검사: D1~D6을 각각 어기는 입력은 실패한다. 클래스 템플릿 줄(`classname` `Gradle Test Run :ciDiscoverTests`, '건너뜀' 아님)은 D3 문장만 내고 D4로 보고하지 않는다. D6은 기록 파일 없음, 기록에 없는 발견 이름, 기록 닫힘 위반, 뿌리 밖 이름(`p.ConcreteParent$In`의 뿌리가 `p.ConcreteChild`) 각각에서 실패한다. 자기 이름이 뿌리인 줄, `Outer$Inner`의 뿌리가 `Outer`인 줄, `static` 중첩 클래스(`Outer$StaticNested`)가 자기 뿌리인 줄, 같은 바깥의 두 뿌리(`p.Outer$Base$Checks`의 뿌리 `p.Outer`, `p.Outer$Base`), 기록에만 있는 이름(`@Nested`만 가진 바깥 클래스의 suite)은 통과한다.
    - `verify` (b): 파라미터 테스트만 있는 클래스(발견에 '건너뜀' 한 줄)의 결과가 없으면 실패한다. 형제 중첩 클래스 둘 중 하나의 결과만 있으면 실패한다. 자기 테스트가 있는 바깥 클래스는 중첩 클래스 결과만 있으면 실패한다. 테스트가 `@Nested` 안에만 있는 바깥 클래스(발견에 `Outer$Inner`만 있다)는 중첩 클래스 결과로 통과한다.
@@ -168,23 +168,24 @@
    - `verify` (a): 02와 같다. (c): 결과가 없으면 실패한다(02와 같다). 실행 기록에 성공·실패한 개별 테스트 줄이 없으면, 배정 이름이 모두 있고 결과 XML에 '건너뜀'이 아닌 줄이 있어도 실패한다(JUnit 설정 경로의 dry-run 모양: 개별 테스트는 모두 `SKIPPED`이고 템플릿은 `suite`·`composite`·`SUCCESS`). `FAILURE` 줄만 있어도 통과한다. '건너뜀'과 성공이 섞이면 통과한다.
    - `verify` (f): 실행 기록 없음, 실행 기록의 닫힘 위반, 실행 기록에 없는 X 이름(결과 폴더에 실행하지 않은 클래스의 XML이 섞인 모양), 뿌리 집합이 다른 이름(`p.Outer$Base$Checks`의 실행 뿌리 `{p.Outer}`와 발견 뿌리 `{p.Outer, p.Outer$Base}`, `p.Other`의 실행 뿌리 `{p.Factory, p.Other}`와 발견 뿌리 `{p.Other}`) 각각에서 실패한다. 같은 바깥의 두 뿌리가 모두 돌면 통과한다.
    - 02의 거짓 실패 다섯 경우는 통과한다. 클래스 폴더에 그 클래스 파일이 있고(상수 풀에 주석 이름이 든 것 포함) 소스에 줄 머리 `@Test`가 있어도, 발견에 없으면 요구하지 않는다.
-   - `includes`: 발견 검사(D1, D3~D6)를 어기면 패턴 파일을 쓰기 전에 실패한다. 소스를 읽지 않으므로 소스에만 있는 클래스로 실패하지 않는다.
+   - `includes`: 발견 검사(D1, D3~D6)를 어기면 패턴 파일을 쓰기 전에 실패한다. 발견 XML이 깨져 읽지 못해도 그 파일 경로를 담은 발견 오류로 패턴 파일을 쓰기 전에 실패한다(traceback으로 끝나지 않는다). 소스를 읽지 않으므로 소스에만 있는 클래스로 실패하지 않는다.
    - 실패 문장이 이 ADR을 가리킨다. 요약에 D, E, X와 실행 기록의 성공·실패 개별 테스트 줄 수가 나온다.
-   - init script 글자: 발견용은 `ciDiscoverTests`를 등록하고 `dryRun`과 `ci-shard/discovered`를 담으며 `include`를 담지 않는다. `test`의 `environment`·`systemProperties`를 복사한다. `addTestListener`로 기록하고, 이름이 `test`인 작업에도 같은 기록 코드를 붙여 `run-record.tsv`를 쓴다. 기록은 `parent`가 없는 suite의 `afterSuite`에서 쓰고 `doLast`에서 쓰지 않는다. 조상을 걷는 줄(`for (def d = desc.parent; d != null; d = d.parent) { if (d.className) chain << d.className }`)을 글자 그대로 담는다. 묶음용은 이름이 `test`인 작업에만 적용되고 `test-classpath.txt`를 쓰지 않는다.
+   - init script 글자: 발견용은 `ciDiscoverTests`를 등록하고 `dryRun`과 `ci-shard/discovered`를 담으며 `include`를 담지 않는다. `test`의 `environment`·`systemProperties`를 복사한다. `addTestListener`로 기록하고, 이름이 `test`인 작업에도 같은 기록 코드를 붙여 `run-record.tsv`를 쓴다. 기록은 `parent`가 없는 suite의 `afterSuite`에서 쓰고 `doLast`에서 쓰지 않는다. 조상을 걷는 줄(`for (def d = desc.parent; d != null; d = d.parent) { if (d.className) chain << d.className }`)을 글자 그대로 담는다. 묶음용은 이름이 `test`인 작업에만 적용되고 `test-classpath.txt`를 쓰지 않는다. 옛 기록은 `Files.deleteIfExists`로 지우고 `.delete()`를 쓰지 않는다. 기록 파일이 있을 때만 UP-TO-DATE를 허용하는 `upToDateWhen`을 담고, 기록을 작업 출력(`outputs.file`)으로 선언하지 않는다.
    - 지우는 시험: 소스 스캔, 클래스 파일·상수 풀·jar·classpath 읽기, 상속·합성 주석 판정, `includes`의 소스 검사.
 2. **`CiWorkflowTest`**: 컴파일 명령 단언을 `./gradlew testClasses ciDiscoverTests -I scripts/ci_test_discovery.init.gradle`로, 묶음 test 명령 단언을 `./gradlew test -I scripts/ci_test_shard.init.gradle -I scripts/ci_test_discovery.init.gradle -PshardIncludes=build/ci-shard/includes.txt`로 바꾼다. 묶음 test step 바로 다음 step이 `verify`임을 단언하고, 둘 사이에 `run` step을 넣은 워크플로 글이 이 단언에 실패하는 시험을 더한다. 나머지(`includes`·`verify` 명령, `verify`의 `if: always()`, `--tests`·`-x`·`|| true` 금지)는 그대로다.
 3. **코드 변이**: 구현 세션이 코드를 `Edit`으로 깨고, 시험이 실패하는지 보고, `Edit`으로 되돌린다. 깰 곳은 열여섯이다: (b)를 바깥 이름으로 비교, (e) 끄기, D1 끄기, D2 끄기, D3을 D4 뒤로 옮기기, D4 끄기, D5 끄기, `includes`의 발견 검사 끄기, (c)의 성공·실패 개별 테스트 조건 끄기, D6의 뿌리 비교 끄기, D6의 기록 대조(기록 없음, 기록에 없는 이름) 끄기, (f)의 기록 대조(기록 없음, 기록에 없는 X 이름) 끄기, (f)의 뿌리 집합 비교 끄기, 기록 닫힘의 조상 조건 끄기, 기록 닫힘의 최상위 조건 끄기, `CiWorkflowTest`의 인접 단언 끄기.
 4. **실제 데이터 변이**: 이 PR의 첫 CI 실행의 묶음 artifact로 로컬에서 `verify`를 돌린다. 각각 새 사본으로 하고, 되돌리면 통과해야 한다.
+   - 준비: artifact에는 클래스 폴더(`build/classes/java/test`)가 없다. 그 실행이 체크아웃한 커밋(PR 실행이면 병합 커밋)과 같은 트리에서 `./gradlew testClasses`로 클래스 폴더를 만든다. 그다음 backend에서 `python3 scripts/ci_test_shards.py verify --shard <N> --of 5 --classes-dir build/classes/java/test --discovered-dir <사본>/ci-shard/discovered --results-dir <사본>/test-results/test --assigned <사본>/ci-shard/assigned.txt --run-record <사본>/ci-shard/run-record.tsv`로 변이하지 않은 사본이 통과하는지 먼저 본다.
    - 파라미터 테스트만 있는 클래스 하나(예: `com.nsu.capstone.music.DeadlineTest`)와 중첩 클래스 하나(`ConnectionWaitRollbackIntegrationTest$Both`)의 결과 XML을 지우면 (b)가 실패한다.
    - 한 클래스의 발견 XML을 지우면 (e)가 실패한다.
    - 실행 기록에서 한 클래스(`DeadlineTest`)의 줄을 지우면 (f)가 실패한다.
    - 실행 기록을 발견 기록 중 그 묶음 이름의 줄로 바꾸면(dry-run으로 돈 묶음의 기록) (c)가 실패한다.
    - 설계 때 (b)·(e)의 같은 변이를 run 48766143288의 artifact로 해 보았다(Context). 그 artifact에는 실행 기록이 없어 (c)·(f)의 변이는 이 PR의 artifact로 처음 한다.
 5. **실제 CI 한 번**: 다섯 묶음의 D가 같고, E 합이 D와 같고, 모든 묶음에서 E와 X가 같고, D6·(f)·기록 닫힘이 0건이고, 모든 묶음에 실행 기록이 있는지 본다(PR 본문).
-6. **Gradle 확인**(구현 때 한 번, init script를 고칠 때 다시). 저장소 밖 실험 프로젝트 둘(Context 모양 실험의 `shapes`와 2회차 실험의 `shapes2`)에 발견 init script를 돌리고, 규칙마다 보고한 이름을 본다.
-   - `shapes`의 발견: D6이 `p.ConcreteParent$In`(뿌리 `p.ConcreteChild`)과 `p.AbstractParentWithNested$Inner`(뿌리 `p.ChildOfAbstractNested`) 두 줄만 잡는다.
-   - `shapes2`의 발견: D6이 같은 두 줄만 잡고, `p.Outer$Base$Checks`(같은 바깥의 두 뿌리)는 통과한다. 기록 닫힘은 0건이다.
-   - `shapes2`의 `test`: dry-run 세 경로(명령줄 `--test-dry-run`, JUnit 설정의 시스템 속성, `junit-platform.properties`)에서 (c)가 실패한다. 정상 실행에서 (f)는 `p.Other`(동적 테스트의 소스 URI)만 잡는다. `p.Outer$Base*`를 빼고 돌리면 (f)가 `p.Outer$Base$Checks`를, `p.Other`를 빼고 돌리면 `p.Other`를 잡는다.
+6. **Gradle 확인**(구현 때 한 번, init script를 고칠 때 다시). 실험 프로젝트 `backend/scripts/tests/gradle-shapes/`에 발견 init script를 돌리고, 규칙마다 보고한 이름을 본다. 이 프로젝트는 Context 2회차 실험의 `shapes2`이고, 1회차 `shapes`의 클래스를 모두 담는다. 명령(발견, 정상 실행, dry-run 세 경로, 제외 실행, 기록 지우기)과 기대 결과는 그 폴더의 `README.md`에 있다. CI는 이 확인을 돌리지 않는다. Maven Central에서 JUnit을 받고 Gradle 빌드를 따로 띄워야 하기 때문이다.
+   - 발견: D6이 `p.ConcreteParent$In`(뿌리 `p.ConcreteChild`)과 `p.AbstractParentWithNested$Inner`(뿌리 `p.ChildOfAbstractNested`) 두 줄만 잡는다. `p.Outer$Base$Checks`(같은 바깥의 두 뿌리)는 통과하고, 기록 닫힘은 0건이다.
+   - 기록 지우기: 실행 기록 파일만 지우고 같은 명령을 다시 돌리면 `test`가 다시 돌고 기록이 생긴다. 옛 기록을 지울 수 없으면(쓰기 권한이 없는 폴더) 테스트를 시작하기 전에 작업이 실패한다.
+   - `test`: dry-run 세 경로(명령줄 `--test-dry-run`, JUnit 설정의 시스템 속성, `junit-platform.properties`)에서 (c)가 실패한다. 정상 실행에서 (f)는 `p.Other`(동적 테스트의 소스 URI)만 잡는다. `p.Outer$Base*`를 빼고 돌리면 (f)가 `p.Outer$Base$Checks`를, `p.Other`를 빼고 돌리면 `p.Other`를 잡는다.
    - 실패하는 테스트가 있어도 실행 기록이 남고, 그 줄의 결과가 `FAILURE`다.
    - 가짜 값을 넣은 `RECOMMENDATION_AI_SERVICE_TOKEN`, `SPRING_FLYWAY_URL`, `AISERVER_URL`, `VERIFICATION_SLACK_WEBHOOK_URL` 환경에서 발견 작업의 환경 변수에 앞의 셋이 없고 Webhook은 비어 있으며, 시스템 속성 `operator-alert.slack-webhook-url`이 비어 있다. 값은 출력하지 않고 이름과 비었는지만 본다.
 
@@ -240,7 +241,7 @@
   - Y: (a)가 실패했다. 묶음 밖 바깥 클래스 `p.AbstractParentWithNested`, `p.ConcreteParent`는 결과 이름 `p.AbstractParentWithNested$Inner`, `p.ConcreteParent$In`에서 왔다.
   - 클래스 템플릿 `p.ParamClass`: 발견 결과 파일 `TEST-Gradle-Test-Run--ciDiscoverTests.xml`에 `classname` `Gradle Test Run :ciDiscoverTests`, 이름 `ParamClass`, '건너뜀' 아님인 줄이 생겼다. 두 묶음 모두 D3에 걸렸고, X에서는 실행한 `p.ParamClass`가 발견에 없어 (e)도 실패했다.
 - 이벤트 귀속 실험(같은 날): Gradle `TestListener`로 테스트와 묶음(suite) 이벤트마다 (가장 바깥 클래스, 클래스) 짝을 모았다. 실험 프로젝트의 모든 모양에서 dry-run과 실제 실행의 짝 집합이 같았다(클래스 템플릿과 상속한 `@Nested` 포함). 현재 트리의 dry-run에서는 짝 535개, 가장 바깥 클래스 532개였고, 바깥이 서로 다른 짝(상속한 `@Nested`)은 0개였다. 같은 일을 하는 `afterTest`·`afterSuite` 클로저는 deprecated이고 Gradle 10에서 지운다는 경고가 났다(`addTestListener(TestListener)`로 바꾼다). 발견 작업이 UP-TO-DATE로 건너뛰어지자 listener가 돌지 않아 짝 파일이 생기지 않았다.
-- 설계 리뷰 2회차 실험(같은 날, 같은 Gradle·JUnit). 모양 실험 프로젝트의 사본(`shapes2`)에 세 클래스를 더했다. 같은 바깥 안의 두 뿌리 모양 `p.Outer`, 일반 `@Test`와 함께 소스 URI가 `class:p.Other`인 동적 컨테이너·테스트를 가진 `p.Factory`, 자기 `@Test`를 가진 `p.Other`다. 1절의 기록 코드를 발견 작업과 `test`에 붙여 돌렸다.
+- 설계 리뷰 2회차 실험(같은 날, 같은 Gradle·JUnit). 모양 실험 프로젝트의 사본(`shapes2`)에 세 클래스를 더했다. 이 사본은 PR #426 리뷰 뒤 `backend/scripts/tests/gradle-shapes/`로 저장소에 넣었다(5절 6번). 같은 바깥 안의 두 뿌리 모양 `p.Outer`, 일반 `@Test`와 함께 소스 URI가 `class:p.Other`인 동적 컨테이너·테스트를 가진 `p.Factory`, 자기 `@Test`를 가진 `p.Other`다. 1절의 기록 코드를 발견 작업과 `test`에 붙여 돌렸다.
   - dry-run 네 경로: Gradle `dryRun`과 명령줄 `--test-dry-run`에서는 결과 XML `testcase` 23개 중 '건너뜀'이 아닌 것이 1개(클래스 템플릿 줄)였다. JUnit 설정의 시스템 속성과 `junit-platform.properties`에서는 5개였다. 넷 모두 성공·실패한 개별 테스트 이벤트는 0건이었다. JUnit 설정 경로에서 템플릿 컨테이너는 `suite`·`composite`·`SUCCESS` 이벤트로 오고, Gradle이 결과 XML에 '건너뜀' 없는 `testcase`로 쓴다. 정상 실행은 `testcase` 29개 중 27개가 '건너뜀'이 아니고, 성공한 개별 테스트 이벤트가 21건이다. 설계 리뷰는 현재 트리에 JUnit 설정 경로를 적용해, 다섯 묶음의 '건너뜀'이 아닌 줄이 70·73·88·81·86개이고 실제로 성공한 테스트는 0건임을 재현했다.
   - 같은 바깥 안의 두 뿌리: 발견에서 `p.Outer$Base$Checks`의 뿌리는 `p.Outer`, `p.Outer$Base`이고, 정상 실행도 같다. `p.Outer$Base*`를 빼고 돌리면 결과 XML의 이름은 그대로 남지만 실행 뿌리가 `{p.Outer}`로 줄어 (f)가 잡는다. 제외 패턴은 `p.Outer$Base*`만 들었다. `p.Outer$Base`와 `p.Outer.Base`는 아무것도 빼지 않았다.
   - 동적 테스트의 소스 URI: 발견에서 `p.Other`의 뿌리는 `{p.Other}`다. 정상 실행에서는 `{p.Factory, p.Other}`라 (f)가 늘 잡고, 실행 기록의 기록 닫힘도 `p.Other`의 suite 사슬(`p.Other`, `p.Factory`) 때문에 실패한다. `p.Other`를 빼고 돌리면 실행 뿌리가 `{p.Factory}`가 되어 (f)가 잡는다.
