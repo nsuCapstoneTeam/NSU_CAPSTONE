@@ -3,6 +3,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -421,7 +422,44 @@ class ReadResultsTest(unittest.TestCase):
         self.assertEqual(set(), shards.read_results(self.results).executed)
 
 
-TEST_ANNOTATION_BYTES = b"\x00Lorg/junit/jupiter/api/Test;\x00"
+PUBLIC, INTERFACE, ABSTRACT = 0x0001, 0x0200, 0x0400
+
+
+def class_file(name, super_name="java/lang/Object", interfaces=(), flags=PUBLIC, test=False, leading_constants=()):
+    """머리만 있는 최소 클래스 파일. 이름은 com/a/Foo 꼴이고, test면 @Test 서술자 Utf8을 상수 풀에 넣는다.
+
+    leading_constants는 상수 풀 맨 앞에 넣을 (항목 바이트, 차지하는 칸 수) 목록이다.
+    """
+    pool = []
+    next_index = [1]
+
+    def add(entry, slots=1):
+        pool.append(entry)
+        next_index[0] += slots
+        return next_index[0] - slots
+
+    def utf8(text):
+        data = text.encode()
+        return add(b"\x01" + struct.pack(">H", len(data)) + data)
+
+    def class_entry(text):
+        return add(b"\x07" + struct.pack(">H", utf8(text)))
+
+    for entry, slots in leading_constants:
+        add(entry, slots)
+    this_index, super_index = class_entry(name), class_entry(super_name)
+    interface_indexes = [class_entry(interface) for interface in interfaces]
+    if test:
+        utf8("Lorg/junit/jupiter/api/Test;")
+    return (b"\xca\xfe\xba\xbe" + struct.pack(">HHH", 0, 69, next_index[0]) + b"".join(pool)
+            + struct.pack(">HHHH", flags, this_index, super_index, len(interface_indexes))
+            + b"".join(struct.pack(">H", index) for index in interface_indexes) + struct.pack(">HHH", 0, 0, 0))
+
+
+def write_class(root, name, **header):
+    target = Path(root) / (name + ".class")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(class_file(name, **header))
 
 
 class VerifyFixture(unittest.TestCase):
@@ -435,13 +473,10 @@ class VerifyFixture(unittest.TestCase):
         self.assigned_file = self.root / "assigned.txt"
         self.weights = self.root / "weights.txt"
         self.weights.write_text("com.a.One 10\n", encoding="utf-8")
-        for name in ("One", "Two", "Helper", "Other"):
-            touch_classes(self.classes, "com/a/" + name)
-        for name in ("Two$Left", "Two$Right", "Two$1", "Two$Case2"):
-            touch_classes(self.classes, "com/a/" + name)
-            (self.classes / "com/a" / (name + ".class")).write_bytes(TEST_ANNOTATION_BYTES)
-        touch_classes(self.classes, "com/a/Two$Support")
-        (self.classes / "com/a/Two$Support.class").write_bytes(b"no junit here")
+        for name in ("One", "Two", "Other", "Two$Left", "Two$Right", "Two$1", "Two$Case2"):
+            write_class(self.classes, "com/a/" + name, test=True)
+        for name in ("Helper", "Two$Support"):
+            write_class(self.classes, "com/a/" + name)
         for name in ("One", "Two", "Other"):
             target = self.sources / ("com/a/%s.java" % name)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -496,12 +531,113 @@ class VerifyShardTest(VerifyFixture):
         self.assertFalse((self.results / "TEST-com.a.Two$1.xml").exists())
 
 
+class VerifyInheritedTestsTest(VerifyFixture):
+    def assign(self, *names):
+        self.assigned_file.write_text("".join(name + "\n" for name in ("com.a.One", "com.a.Two") + names), encoding="utf-8")
+
+    def test_a_concrete_class_that_only_inherits_tests_from_an_abstract_parent_must_have_results(self):
+        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest")
+        self.assign("com.a.ChildTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.ChildTest", problems[0])
+
+    def test_a_concrete_class_that_only_inherits_tests_from_an_interface_must_have_results(self):
+        write_class(self.classes, "com/a/ContractTest", flags=PUBLIC | INTERFACE | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/ImplTest", interfaces=("com/a/ContractTest",))
+        self.assign("com.a.ImplTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.ImplTest", problems[0])
+
+    def test_tests_inherited_through_two_levels_of_ancestors_are_found(self):
+        write_class(self.classes, "com/a/RootBaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/MiddleBaseTest", super_name="com/a/RootBaseTest", flags=PUBLIC | ABSTRACT)
+        write_class(self.classes, "com/a/LeafTest", super_name="com/a/MiddleBaseTest")
+        self.assign("com.a.LeafTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertIn("com.a.LeafTest", problems[0])
+
+    def test_abstract_classes_and_interfaces_with_tests_need_no_results_of_their_own(self):
+        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/ContractTest", flags=PUBLIC | INTERFACE | ABSTRACT, test=True)
+        self.assign("com.a.BaseTest", "com.a.ContractTest")
+
+        self.assertEqual([], self.verify().problems)
+
+    def test_class_files_that_cannot_be_read_fail_verification_and_are_named(self):
+        (self.classes / "com/a/NotAClass.class").write_bytes(b"not a class file")
+        (self.classes / "com/a/CutShort.class").write_bytes(class_file("com/a/CutShort", test=True)[:20])
+        (self.classes / "com/a/BrokenBaseTest.class").write_bytes(b"\xca\xfe\xba\xbe\x00")
+        write_class(self.classes, "com/a/OnBrokenBaseTest", super_name="com/a/BrokenBaseTest")
+        self.assign("com.a.NotAClass", "com.a.CutShort", "com.a.OnBrokenBaseTest")
+
+        problems = self.verify().problems
+
+        for name in ("com.a.NotAClass", "com.a.CutShort", "com.a.BrokenBaseTest"):
+            self.assertTrue(any(name in problem for problem in problems), (name, problems))
+
+    def test_nested_classes_follow_the_same_rule_inherited_tests_count_and_abstract_ones_need_no_result(self):
+        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/Two$Inherits", super_name="com/a/BaseTest")
+        write_class(self.classes, "com/a/Two$AbstractCase", flags=PUBLIC | ABSTRACT, test=True)
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(d)"))
+        self.assertIn("com.a.Two$Inherits", problems[0])
+        self.assertNotIn("com.a.Two$AbstractCase", problems[0])
+
+    def test_the_summary_counts_classes_with_inherited_tests_in_e(self):
+        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True)
+        write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest")
+        write_result(self.results, "com.a.ChildTest")
+        self.assign("com.a.ChildTest")
+
+        report = self.verify()
+
+        self.assertEqual([], report.problems)
+        self.assertIn("| 테스트가 있는 바깥 클래스(E) | 3 |", report.summary)
+
+    def test_every_constant_pool_kind_is_skipped_by_its_size_and_long_and_double_take_two_slots(self):
+        constants = [(bytes([tag]) + bytes(size), 2 if tag in (5, 6) else 1)
+                     for tag, size in ((3, 4), (4, 4), (5, 8), (6, 8), (8, 2), (9, 4), (10, 4), (11, 4), (12, 4),
+                                       (15, 3), (16, 2), (17, 4), (18, 4), (19, 2), (20, 2))]
+        write_class(self.classes, "com/a/BaseTest", flags=PUBLIC | ABSTRACT, test=True, leading_constants=constants)
+        write_class(self.classes, "com/a/ChildTest", super_name="com/a/BaseTest", leading_constants=constants)
+        self.assign("com.a.ChildTest")
+
+        problems = self.verify().problems
+
+        self.assertEqual(1, len(problems))
+        self.assertTrue(problems[0].startswith("(b)"))
+        self.assertIn("com.a.ChildTest", problems[0])
+
+    def test_ancestors_that_point_back_to_each_other_are_visited_once(self):
+        write_class(self.classes, "com/a/LoopA", super_name="com/a/LoopB")
+        write_class(self.classes, "com/a/LoopB", super_name="com/a/LoopA")
+        self.assign("com.a.LoopA")
+
+        self.assertEqual([], self.verify().problems)
+
+
 class VerifySummaryTest(VerifyFixture):
     def test_summary_table_has_class_counts_nested_counts_test_counts_and_times(self):
         summary = self.verify().summary
 
         for expected in ("묶음 1/2", "| 전체 클래스(U) | 4 |", "| 묶음 크기의 합 | 4 |", "| 배정(A) | 3 |",
-                         "| 소스에 테스트가 있는 배정 클래스(E) | 2 |", "| 실행(X) | 2 |",
+                         "| 테스트가 있는 바깥 클래스(E) | 2 |", "| 실행(X) | 2 |",
                          "| 중첩 테스트 클래스 | 3 (실행 3) |", "| 테스트 건수 | 통과 4, 실패 0, 건너뜀 0 |",
                          "| 예측 초 | 11.0 |", "| 실측 초 | 6.0 |", "| 실측÷예측 | 0.55 |"):
             self.assertIn(expected, summary)

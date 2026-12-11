@@ -4,6 +4,7 @@ import argparse
 from collections import namedtuple
 import os
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -226,16 +227,78 @@ JUNIT_TEST_DESCRIPTORS = tuple(b"L" + name.encode() + b";" for name in (
     "org/junit/jupiter/api/TestFactory", "org/junit/jupiter/api/TestTemplate"))
 
 
-def nested_test_classes(classes_dir, class_files, assigned):
-    """배정한 바깥 클래스에 딸린 중첩 클래스 중 클래스 파일에 JUnit 테스트 주석이 든 것(익명·지역 클래스 제외)."""
-    found = []
-    for name in class_files:
-        if "$" not in name or outer_class(name) not in assigned or name.rsplit("$", 1)[1][:1].isdigit():
-            continue
-        content = (Path(classes_dir) / (name.replace(".", "/") + ".class")).read_bytes()
-        if any(descriptor in content for descriptor in JUNIT_TEST_DESCRIPTORS):
-            found.append(name)
-    return found
+def nested_class_names(class_files, assigned):
+    """배정한 바깥 클래스에 딸린 중첩 클래스(익명·지역 클래스 제외)."""
+    return [name for name in class_files
+            if "$" in name and outer_class(name) in assigned and not name.rsplit("$", 1)[1][:1].isdigit()]
+
+
+CONSTANT_SIZES = {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
+ClassHeader = namedtuple("ClassHeader", "flags parents has_test")
+ACC_INTERFACE, ACC_ABSTRACT = 0x0200, 0x0400
+
+
+def read_class_header(path):
+    """클래스 파일의 접근 플래그, 부모와 인터페이스 이름, 테스트 주석 서술자가 들었는지를 읽는다. 못 읽으면 ValueError."""
+    data = Path(path).read_bytes()
+    if data[:4] != b"\xca\xfe\xba\xbe":
+        raise ValueError("CAFEBABE로 시작하지 않는다: %s" % path)
+    try:
+        return parse_class_header(data)
+    except (struct.error, IndexError, KeyError) as error:
+        raise ValueError("클래스 파일 머리가 잘렸거나 깨졌다: %s (%s)" % (path, error))
+
+
+def parse_class_header(data):
+    count = struct.unpack_from(">H", data, 8)[0]
+    utf8, class_names = {}, {}
+    offset, index = 10, 1
+    while index < count:
+        tag = data[offset]
+        if tag == 1:
+            length = struct.unpack_from(">H", data, offset + 1)[0]
+            utf8[index] = data[offset + 3:offset + 3 + length].decode("utf-8", "replace")
+            offset += 3 + length
+        else:
+            if tag == 7:
+                class_names[index] = struct.unpack_from(">H", data, offset + 1)[0]
+            offset += 1 + CONSTANT_SIZES[tag]
+        index += 2 if tag in (5, 6) else 1
+    flags, _, super_index, interface_count = struct.unpack_from(">HHHH", data, offset)
+    interfaces = struct.unpack_from(">%dH" % interface_count, data, offset + 8)
+    parents = [utf8[class_names[i]].replace("/", ".") for i in (super_index,) + interfaces if i]
+    return ClassHeader(flags, parents, any(descriptor in data for descriptor in JUNIT_TEST_DESCRIPTORS))
+
+
+def junit_test_classes(classes_dir, names):
+    """names 중 JUnit이 실행할 클래스: 추상도 인터페이스도 아니고, 자기나 조상(부모·인터페이스, 여러 단계)의
+    클래스 파일에 테스트 주석이 든 것.
+
+    조상은 classes_dir 안에서만 찾고, 폴더에 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
+    (찾은 클래스 집합, 읽지 못한 클래스 파일의 클래스 이름 집합)을 돌려준다.
+    """
+    headers, unreadable = {}, set()
+
+    def header(name):
+        if name not in headers:
+            path = Path(classes_dir) / (name.replace(".", "/") + ".class")
+            try:
+                headers[name] = read_class_header(path) if path.is_file() else None
+            except ValueError:
+                headers[name] = None
+                unreadable.add(name)
+        return headers[name]
+
+    def has_test(name, seen):
+        own = header(name)
+        if name in seen or own is None:
+            return False
+        seen.add(name)
+        return own.has_test or any(has_test(parent, seen) for parent in own.parents)
+
+    found = set(name for name in names if header(name) is not None
+                and not header(name).flags & (ACC_INTERFACE | ACC_ABSTRACT) and has_test(name, set()))
+    return found, unreadable
 
 
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
@@ -250,22 +313,23 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
     unassigned = sorted(executed_outer - assigned)
     if unassigned:
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
-    not_run = sorted((scan_test_sources(sources_dir) & assigned) - executed_outer)
+    outer, class_files = list_classes(classes_dir)
+    runnable, unreadable = junit_test_classes(classes_dir, assigned | set(nested_class_names(class_files, assigned)))
+    if unreadable:
+        problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
+    with_tests = (scan_test_sources(sources_dir) | runnable) & assigned
+    not_run = sorted(with_tests - executed_outer)
     if not_run:
         problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s" % describe_names(not_run))
     if not executed_outer:
         problems.append("(c) 실행한 클래스가 0개다")
-    _, class_files = list_classes(classes_dir)
-    nested_missing = sorted(name for name in nested_test_classes(classes_dir, class_files, assigned)
-                            if name not in results.executed)
+    nested = sorted(name for name in runnable if "$" in name)
+    nested_missing = [name for name in nested if name not in results.executed]
     if nested_missing:
         problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s" % describe_names(nested_missing))
     weights = read_weights(weights_path)
-    outer, _ = list_classes(classes_dir)
     sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
-    nested = nested_test_classes(classes_dir, class_files, assigned)
     nested_ran = [name for name in nested if name in results.executed]
-    with_tests = scan_test_sources(sources_dir) & assigned
     predicted = sum(class_weight(name, weights) for name in assigned) / 10.0
     ratio = results.seconds / predicted if predicted else None
     warnings = []
@@ -276,7 +340,7 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
         ("전체 클래스(U)", len(outer)),
         ("묶음 크기의 합", sum(sizes)),
         ("배정(A)", len(assigned)),
-        ("소스에 테스트가 있는 배정 클래스(E)", len(with_tests)),
+        ("테스트가 있는 바깥 클래스(E)", len(with_tests)),
         ("실행(X)", len(executed_outer)),
         ("중첩 테스트 클래스", "%d (실행 %d)" % (len(nested), len(nested_ran))),
         ("테스트 건수", "통과 %d, 실패 %d, 건너뜀 %d"
