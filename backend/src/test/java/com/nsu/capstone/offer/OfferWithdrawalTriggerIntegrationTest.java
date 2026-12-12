@@ -165,6 +165,21 @@ class OfferWithdrawalTriggerIntegrationTest extends OfferIntegrationTestBase {
         }
     }
 
+    @Test
+    void 상태_트리거가_돌지_않고_탈퇴_상태가_된_등록자에_탈퇴_절차를_다시_부르면_그_등록자의_섭외_건이_지워지고_다른_등록자의_섭외_건은_남는다() {
+        jdbcTemplate.execute("ALTER TABLE users DISABLE TRIGGER trg_users_erase_offers_on_withdrawal");
+        try {
+            changeStatus(partner, "WITHDRAWN");
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE users ENABLE TRIGGER trg_users_erase_offers_on_withdrawal");
+        }
+        assertThat(pairs()).hasSize(4);
+
+        assertThat(withdrawAccount(partner)).isEqualTo("ALREADY_WITHDRAWN");
+
+        assertThat(pairs()).containsExactlyInAnyOrder(pair(otherPartner, artist), pair(otherPartner, otherArtist));
+    }
+
     private String withdrawAccount(User user) {
         return jdbcTemplate.queryForObject("SELECT withdraw_account(?)", String.class, user.getId());
     }
