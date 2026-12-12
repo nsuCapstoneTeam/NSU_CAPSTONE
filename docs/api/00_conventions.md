@@ -140,10 +140,10 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | 요청 본문·파라미터 검증 실패 (ADR-007). MVC가 요청 인자로 읽는 헤더(예: `Idempotency-Key`)에 허용하지 않는 문자(제어 문자 등)가 있어 서버가 읽기를 거절한 경우도 같다. `Authorization`처럼 보안 처리에서 먼저 읽는 헤더는 보안 처리(방화벽)가 거절한다. 상태는 같은 `400`이지만 본문은 이 형식이 아니다(위 서블릿 오류 처리 예외, [ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md) Decision 7). NSU-217 전에는 `401`이었다. 파일 업로드 API(04, 16)의 multipart 본문을 읽을 수 없는 경우(경계 오류, 파트 수·파트 머리말·텍스트 파트 합계 상한 초과, 파일 이름의 제어 문자)도 같다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.4) |
 | 400 | `INVALID_{대상}` | 경로 값의 형식 오류 (예: `INVALID_ARTIST_ID`) |
-| 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류. 인증 전에 주소·메서드·헤더·쿼리 형식 오류로 거절된 요청은 토큰과 상관없이 `401`이 아니라 실제 상태다(위 서블릿 오류 처리 예외, NSU-217). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
+| 401 | `AUTHENTICATION_REQUIRED` | 토큰 없음, 만료, 서명 오류, 탈퇴했거나 없는 계정의 토큰(공개 경로 제외, [ADR authentication/02](../adr/authentication/02_account_withdrawal.md) D3. 계정 조회가 DB 오류로 실패하면 `401`이 아니라 `500`이다). 인증 전에 주소·메서드·헤더·쿼리 형식 오류로 거절된 요청은 토큰과 상관없이 `401`이 아니라 실제 상태다(위 서블릿 오류 처리 예외, NSU-217). Tomcat이 앱에 넘기기 전에 거절하는 요청(예: 인코딩하지 않은 `\|`가 든 쿼리)은 Tomcat의 `400`이고 `X-Request-Id`도 없다(§11) |
 | 401 | `REFRESH_TOKEN_INVALID` | 재발급에 쓴 Refresh Token이 없거나, 만료·사용·로그아웃됐거나, 사용자가 `ACTIVE`가 아님. 다시 로그인한다([07 §4](./07_auth_tokens.md#4-재발급)) |
 | 403 | `ACCESS_DENIED` | 인증은 됐지만 호출 주체에게 허용되지 않은 요청 |
-| 403 | `DEMO_WRITE_NOT_ALLOWED` | 시연 서버(`DEMO`)에서 허용 목록 밖 계정이 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 보냄. 인증(`401`) 바로 다음, 역할·본문 검사를 포함한 다른 모든 판정보다 먼저 검사한다. 요청 본문 크기 초과(`413`)와 파일 업로드 API 밖의 `multipart/*` 요청(`415`)은 예외다. 어느 `413`·`415`가 이 검사보다 먼저인지는 §12와 04 §2.2가 정한다. 가입·로그인·로그아웃·토큰 재발급·실명 본인확인·검색창 즉시 추천·회원 탈퇴는 제외한다([identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)) |
+| 403 | `DEMO_WRITE_NOT_ALLOWED` | 시연 서버(`DEMO`)에서 허용 목록 밖 계정이 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)을 보냄. 인증(`401`) 바로 다음, 역할·본문 검사를 포함한 다른 모든 판정보다 먼저 검사한다. 요청 본문 크기 초과(`413`)와 파일 업로드 API 밖의 `multipart/*` 요청(`415`)은 예외다. 어느 `413`·`415`가 이 검사보다 먼저인지는 §12와 04 §2.2가 정한다. 가입·로그인·로그아웃·토큰 재발급·실명 본인확인·검색창 즉시 추천·회원 탈퇴(탈퇴 인증번호 발송 포함)는 제외한다([identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)) |
 | 404 | `{대상}_NOT_FOUND` | 대상이 없거나 호출 주체에게 존재를 드러내지 않는 대상 |
 | 413 | `REQUEST_BODY_TOO_LARGE` | 요청 본문이 상한(64KiB)을 넘음. 앱은 본문을 끝까지 읽지 않고 거절한다. 판정 순서와 프록시가 거절한 `413`은 §12에 있다 |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | 같은 `Idempotency-Key`로 먼저 처리한 요청과 다른 본문을 보냄 |
@@ -214,7 +214,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 )
 ```
 
-지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정, 게시판, 관심 아티스트
+지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정, 게시판, 관심 아티스트, 회원 탈퇴
 
 - 계약을 바꾸는 PR은 md 에러 표와 `@ApiResponse`를 함께 고친다. 둘이 같은지 검사하는 테스트는 일부 API에만 있다(`OpenApiDocsIntegrationTest`의 `documentsErrorResponsesFromContract`, `documentsTokenResponsesFromContract`). 나머지는 PR 리뷰에서 확인한다.
 - 2026-10-20 기준 identity API(가입·로그인·OAuth)는 `@ApiResponse`가 없다. 병합 뒤 identity 담당자에게 handoff로 넘긴다. 나중에 만든 토큰 재발급·로그아웃(NSU-74)에는 달았다.

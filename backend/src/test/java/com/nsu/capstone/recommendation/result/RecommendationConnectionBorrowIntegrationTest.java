@@ -1,5 +1,6 @@
 package com.nsu.capstone.recommendation.result;
 
+import static com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest.ACCOUNT_CHECK;
 import static com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest.EVENT_RECOMMENDATION_BORROWS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -81,7 +82,9 @@ class RecommendationConnectionBorrowIntegrationTest extends EventIntegrationTest
                         .header("Authorization", bearer(partner)))
                 .andExpect(status().isCreated());
 
-        assertThat(borrows.count() - before).isPositive().isLessThanOrEqualTo(EVENT_RECOMMENDATION_BORROWS);
+        assertThat(borrows.count() - before)
+                .isPositive()
+                .isLessThanOrEqualTo(EVENT_RECOMMENDATION_BORROWS + ACCOUNT_CHECK);
         assertThat(AI.requests()).hasSize(2);
     }
 

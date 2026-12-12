@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.nsu.capstone.TestcontainersConfiguration;
+import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.identity.repository.UserRepository;
 import com.nsu.capstone.identity.security.JwtAccessTokenService;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +59,9 @@ class ApiDocsDisabledIntegrationTest {
     @Autowired
     ApplicationContext applicationContext;
 
+    @Autowired
+    UserRepository userRepository;
+
     @ParameterizedTest(name = "{0}: 로그인 없음 {1}, 로그인 {2}")
     @CsvSource({
         "/v3/api-docs, 404, 404",
@@ -68,9 +73,9 @@ class ApiDocsDisabledIntegrationTest {
     void doesNotServeApiDocs(String path, int anonymousStatus, int loggedInStatus) throws Exception {
         assertNoSpecification(get(path), anonymousStatus);
 
-        String token = accessTokenService
-                .issue(UUID.randomUUID(), UserRole.EVENT_PARTNER)
-                .value();
+        UUID id = UUID.randomUUID();
+        userRepository.saveAndFlush(User.createEventPartner(id, id + "@example.com", null, "01000000000"));
+        String token = accessTokenService.issue(id, UserRole.EVENT_PARTNER).value();
         assertNoSpecification(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token), loggedInStatus);
     }
 

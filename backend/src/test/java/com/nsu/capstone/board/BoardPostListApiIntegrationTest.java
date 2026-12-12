@@ -33,7 +33,8 @@ class BoardPostListApiIntegrationTest extends BoardPostIntegrationTestBase {
         JsonNode newer = page.get("items").get(0);
         assertThat(newer.propertyNames())
                 .containsExactlyInAnyOrderElementsOf(
-                        Set.of("id", "category", "title", "body", "author", "isMine", "createdAt"));
+                        Set.of("id", "category", "title", "body", "author", "isMine", "createdAt", "editedAt"));
+        assertThat(newer.get("editedAt").isNull()).isTrue();
         assertThat(newer.get("body").asString()).isEqualTo("둘째 글 본문");
         assertThat(newer.get("author").get("role").asString()).isEqualTo("ARTIST");
         assertThat(newer.get("author").get("name").asString()).isEqualTo("새벽 밴드");

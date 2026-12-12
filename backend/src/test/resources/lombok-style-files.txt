@@ -150,6 +150,7 @@ src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitAdvice.java
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitConfig.java
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitOperationCustomizer.java
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitProperties.java
+src/main/java/com/nsu/capstone/global/text/LikePattern.java
 src/main/java/com/nsu/capstone/global/text/UserText.java
 src/main/java/com/nsu/capstone/global/web/BodyLimitedRequest.java
 src/main/java/com/nsu/capstone/global/web/ErrorBodyExposureValidation.java

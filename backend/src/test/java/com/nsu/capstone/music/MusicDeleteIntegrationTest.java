@@ -315,12 +315,12 @@ class MusicDeleteIntegrationTest extends EventIntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
-    void ACTIVE가_아닌_아티스트도_본인확인_없이_자기_곡을_지운다(String accountStatus) throws Exception {
+    @CsvSource({"SUSPENDED, 204", "WITHDRAWN, 401"})
+    void 정지한_아티스트는_본인확인_없이_자기_곡을_지우고_탈퇴한_계정의_토큰은_401이다(String accountStatus, int expected) throws Exception {
         MusicTable.NewSong song = insertSong(artist);
         jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", accountStatus, artist.getId());
 
-        deleteSong(artist, song.musicId().toString()).andExpect(status().isNoContent());
+        deleteSong(artist, song.musicId().toString()).andExpect(status().is(expected));
     }
 
     @ParameterizedTest

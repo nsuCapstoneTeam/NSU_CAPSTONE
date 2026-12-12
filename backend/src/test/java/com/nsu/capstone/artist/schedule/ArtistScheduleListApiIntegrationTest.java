@@ -97,7 +97,7 @@ class ArtistScheduleListApiIntegrationTest extends ArtistScheduleIntegrationTest
     }
 
     @Test
-    void 토큰이_없으면_401이고_EVENT_PARTNER는_403이며_정지나_탈퇴한_아티스트도_자기_일정을_조회한다() throws Exception {
+    void 토큰이_없거나_탈퇴했으면_401이고_EVENT_PARTNER는_403이며_정지한_아티스트는_자기_일정을_조회한다() throws Exception {
         UUID id = insert(artist, "2026-12-12 18:00:00+09", "2026-12-12 20:00:00+09", "AVAILABLE", null);
 
         mockMvc.perform(get(PATH).queryParam("from", "2026-12-12").queryParam("to", "2026-12-12"))
@@ -106,12 +106,12 @@ class ArtistScheduleListApiIntegrationTest extends ArtistScheduleIntegrationTest
         getSchedules(partner, "2026-12-12", "2026-12-12")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-        for (String accountStatus : new String[] {"SUSPENDED", "WITHDRAWN"}) {
-            changeStatus(artist, accountStatus);
-            getSchedules(artist, "2026-12-12", "2026-12-12")
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[0].id").value(id.toString()));
-        }
+        changeStatus(artist, "SUSPENDED");
+        getSchedules(artist, "2026-12-12", "2026-12-12")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(id.toString()));
+        changeStatus(artist, "WITHDRAWN");
+        getSchedules(artist, "2026-12-12", "2026-12-12").andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -300,6 +300,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/saved-artists")) {
             return "관심 아티스트";
         }
+        if (path.startsWith("/api/v1/me/withdrawal")) {
+            return "회원 탈퇴";
+        }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
         }
@@ -351,6 +354,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/ai-recommendation           | 200 | AiRecommendationResponse
         delete | /api/v1/me/ai-recommendation           | 204 | ''
         post   | /api/v1/board-posts                    | 201 | BoardPostResponse
+        put    | /api/v1/board-posts/{postId}           | 200 | BoardPostResponse
         delete | /api/v1/board-posts/{postId}           | 204 | ''
         get    | /api/v1/board-posts                    | 200 | BoardPostSliceResponse
         get    | /api/v1/board-posts/{postId}           | 200 | BoardPostResponse
@@ -448,6 +452,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/ai-recommendation
         delete | /api/v1/me/ai-recommendation
         post   | /api/v1/board-posts
+        put    | /api/v1/board-posts/{postId}
         delete | /api/v1/board-posts/{postId}
         get    | /api/v1/board-posts
         get    | /api/v1/board-posts/{postId}
@@ -512,6 +517,7 @@ class OpenApiDocsIntegrationTest {
         put    | /api/v1/me/ai-recommendation          | 400=VALIDATION_ERROR,REQUIRED_TERMS_NOT_AGREED,ProblemDetail;403=ACCESS_DENIED;409=AI_RECOMMENDATION_STATE_CHANGED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
         delete | /api/v1/me/ai-recommendation          | 403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=AI_RECOMMENDATION_BUSY
         post   | /api/v1/board-posts                   | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;422=IDEMPOTENCY_KEY_REUSED;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
+        put    | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
         delete | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=BOARD_POST_NOT_FOUND;429=TOO_MANY_REQUESTS;503=BOARD_POST_BUSY
         get    | /api/v1/board-posts                   | 400=VALIDATION_ERROR
         get    | /api/v1/board-posts/{postId}          | 400=INVALID_BOARD_POST_ID;404=BOARD_POST_NOT_FOUND
@@ -643,6 +649,30 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
+    @DisplayName("게시글 수정은 Idempotency-Key 없이 작성과 같은 본문 세 필드를 받고, 모든 글 응답의 editedAt은 문자열이거나 null이다(14 §14)")
+    void documentsBoardPostEdit() throws Exception {
+        JsonNode edit = operation("put", "/api/v1/board-posts/{postId}");
+        Set<String> parameters = new TreeSet<>();
+        edit.path("parameters")
+                .forEach(parameter -> parameters.add(parameter.path("name").asString()));
+        Set<String> required = new TreeSet<>();
+        schema("BoardPostRequest").path("required").forEach(field -> required.add(field.asString()));
+
+        assertThat(parameters).doesNotContain("Idempotency-Key");
+        assertThat(edit.path("requestBody")
+                        .path("content")
+                        .path("application/json")
+                        .path("schema")
+                        .path("$ref")
+                        .asString(""))
+                .endsWith("/BoardPostRequest");
+        assertThat(required).containsExactlyInAnyOrder("category", "title", "body");
+        assertThat(types(schema("BoardPostResponse").path("properties").path("editedAt")))
+                .containsExactlyInAnyOrder("string", "null");
+        assertThat(edit.path("tags").get(0).asString()).isEqualTo("게시판");
+    }
+
+    @Test
     @DisplayName("게시글 목록의 size를 1~100, 기본 20인 정수로, category를 허용 값으로 적고 다음 쪽 커서는 null일 수 있다(14 §13)")
     void documentsBoardPostListQuery() throws Exception {
         JsonNode docs = apiDocs();
@@ -656,6 +686,28 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, parameter(list, "category").path("schema"))).isEqualTo(names(BoardCategory.class));
         assertThat(types(schema("BoardPostSliceResponse").path("properties").path("nextCursor")))
                 .containsExactlyInAnyOrder("string", "null");
+    }
+
+    @Test
+    @DisplayName("게시글 목록의 q를 문자열(선택, minLength 1, maxLength 없음)로 적고 쿼리 전체를 받는 인자는 적지 않는다(14 §13.4)")
+    void documentsBoardPostSearchQuery() throws Exception {
+        JsonNode list = operation("get", "/api/v1/board-posts");
+        JsonNode query = parameter(list, "q");
+        JsonNode schema = query.path("schema");
+
+        assertThat(type(schema)).as(query.toString()).isEqualTo("string");
+        assertThat(query.path("required").asBoolean(false)).as(query.toString()).isFalse();
+        assertThat(schema.path("minLength").asInt(-1)).as(query.toString()).isEqualTo(1);
+        assertThat(schema.has("maxLength")).as(query.toString()).isFalse();
+        assertThat(query.path("description").asString())
+                .contains("앞뒤 공백을 지운 뒤 1~100자")
+                .contains("§13.4");
+        assertThat(list.path("responses").path("400").path("description").asString())
+                .contains("q");
+        List<String> names = new ArrayList<>();
+        list.path("parameters")
+                .forEach(parameter -> names.add(parameter.path("name").asString()));
+        assertThat(names).containsExactlyInAnyOrder("cursor", "size", "category", "q");
     }
 
     @Test
@@ -1079,6 +1131,7 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
         post   | /api/v1/instant-recommendations
         post   | /api/v1/board-posts
+        put    | /api/v1/board-posts/{postId}
         delete | /api/v1/board-posts/{postId}
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}

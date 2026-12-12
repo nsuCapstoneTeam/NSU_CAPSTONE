@@ -24,6 +24,16 @@ final class SignupSessionLua {
         end
         """;
 
+    /** 탈퇴 재인증 코드의 소유자. 가입 세션이 없으므로 아래 함수로 세션 검사를 건너뛴다. */
+    static final String WITHDRAWAL_OWNER_PREFIX = "withdrawal:reauth:";
+
+    /** {@code isWithdrawalOwner(sessionKey)}: {@code SignupRedisKeys.session(...)} 값이 탈퇴 재인증의 것인지 */
+    static final String WITHDRAWAL_OWNER = """
+        local function isWithdrawalOwner(sessionKey)
+            return string.find(sessionKey, 'signup:session:{%s', 1, true) == 1
+        end
+        """.formatted(WITHDRAWAL_OWNER_PREFIX);
+
     /** {@code signupVerifiedField(channel)} maps a {@code VerificationChannel.keyPart()} to its hash field. */
     static final String VERIFIED_FIELD = """
         local function signupVerifiedField(channel)
