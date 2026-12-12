@@ -112,6 +112,33 @@ describe('createDraftStore', () => {
     missing.prepare('u1', A);
     assert.equal(missing.discard(), false);
   });
+  it('처음 읽을 때 저장소에 닿지 못하면 남은 초안이 있는지 모른다고(unknown) 알리고, 지우기에 성공하면 풀린다', () => {
+    const storage = memoryStorage();
+    make(storage).prepare('u1', A);
+    let reachable = false;
+    const store = createDraftStore(
+      () => {
+        if (!reachable) throw new Error('blocked');
+        return storage;
+      },
+      () => ids[1],
+    );
+    assert.equal(store.restore('u1'), null);
+    assert.equal(store.unknown(), true);
+    assert.equal(store.discard(), false);
+    assert.equal(store.unknown(), true);
+    reachable = true;
+    assert.equal(store.discard(), true);
+    assert.equal(store.unknown(), false);
+    assert.equal(storage.getItem(DRAFT_KEY), null);
+  });
+  it('저장값이 깨진 것(JSON 오류)은 모르는 것이 아니라 없는 것으로 본다', () => {
+    const storage = memoryStorage();
+    storage.setItem(DRAFT_KEY, '{');
+    const store = make(storage);
+    assert.equal(store.restore('u1'), null);
+    assert.equal(store.unknown(), false);
+  });
   it('저장소를 아예 못 써도 이 탭에서는 같은 키', () => {
     const store = createDraftStore(
       () => {

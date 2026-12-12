@@ -37,16 +37,26 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
   };
   let loaded = false;
   let memory = null;
+  // 저장소에 남은 초안이 있는지 모름 (처음 읽을 때 저장소에 닿지 못함). 지우기에 성공하면 풀림
+  let unknown = false;
   // 지금 초안. 이 탭에서 처음 읽을 때만 저장소를 봄
   function current() {
     if (!loaded) {
       loaded = true;
-      try {
-        const raw = storage()?.getItem(DRAFT_KEY);
-        const value = raw ? JSON.parse(raw) : null;
-        memory = isDraft(value) ? value : null;
-      } catch {
+      const target = storage();
+      if (!target) {
+        unknown = true;
         memory = null;
+      } else {
+        try {
+          const raw = target.getItem(DRAFT_KEY);
+          const value = raw ? JSON.parse(raw) : null;
+          memory = isDraft(value) ? value : null;
+        } catch (error) {
+          // 읽기 자체가 막혔으면 남은 초안이 있는지 모름. 값이 깨진 것(JSON 오류)은 없는 것으로 봄
+          unknown = !(error instanceof SyntaxError);
+          memory = null;
+        }
       }
     }
     return memory;
@@ -69,6 +79,7 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
     if (!target) return false;
     try {
       target.removeItem(DRAFT_KEY);
+      unknown = false;
       return true;
     } catch {
       return false;
@@ -105,6 +116,8 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
       const draft = current();
       if (owns(draft, userId, key) && draft.locked) save({ ...draft, locked: false });
     },
+    // 저장소에 남은 초안이 있는지 모르는지 (처음 읽을 때 저장소에 닿지 못했고 아직 지우지 못함)
+    unknown: () => unknown,
     // 결과가 확정됨. 계정·키를 주면 그 요청의 초안일 때만, 주지 않으면(작성 취소, 로그아웃) 무엇이든 버림
     discard(userId, key) {
       if (userId === undefined) return clear();

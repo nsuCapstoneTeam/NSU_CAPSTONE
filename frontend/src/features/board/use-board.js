@@ -301,13 +301,14 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
   }
   // [취소]·[작성 취소]: 잠긴 작성이면 이미 저장됐을 수 있다고 알리고 키를 버림 (§5)
   // 남은 초안을 저장소에서 지우지 못했으면 잠금과 상관없이 새로고침하면 다시 열릴 수 있다고 알림
+  // (초안이 있었거나, 저장소를 읽지 못해 남은 초안이 있는지 모를 때)
   function cancelEditor() {
     if (editor?.status === 'sending') return;
     editSeq.current += 1;
     if (editor?.mode === 'create') {
-      const hadDraft = Boolean(keys?.restore(userId));
+      const mayRemain = Boolean(keys?.restore(userId)) || Boolean(keys?.unknown());
       const removed = keys ? keys.discard() : true;
-      const storageNote = hadDraft && !removed ? ' 브라우저 저장소를 지우지 못해 새로고침하면 이 글이 다시 열릴 수 있어요.' : '';
+      const storageNote = mayRemain && !removed ? ' 브라우저 저장소를 지우지 못해 새로고침하면 앞서 쓰던 글이 다시 열릴 수 있어요.' : '';
       if (editor.locked) {
         notify(`글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요.${storageNote}`);
         reload();
