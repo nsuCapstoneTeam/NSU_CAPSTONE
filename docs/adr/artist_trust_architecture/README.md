@@ -100,6 +100,10 @@ V1 실제 운영 정책값을 확정한 문서입니다.
 
 사업자등록·실연 참여·공식 발매·공연 활동을 운영자가 확인한 결과(증빙 확인 기록)의 저장, 취소, 감사 기록을 정한 ADR입니다(D46, NSU-33).
 
+### [11_evidence_verification_wishes.md](./11_evidence_verification_wishes.md)
+
+아티스트가 운영자의 증빙 확인을 받고 싶은 항목(증빙 확인 희망 항목)을 저장하는 API와 표를 정한 ADR입니다. 표시일 뿐 접수나 Verification이 아니며 Trust Profile과 확인 배지를 바꾸지 않습니다(D47, NSU-145 1단계).
+
 ---
 
 ## 4. 전체 시스템 한눈에 보기
