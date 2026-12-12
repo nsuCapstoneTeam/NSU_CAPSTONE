@@ -146,7 +146,7 @@
 
 ### 6.1 표
 
-`evidence_verification_wishes`(Flyway `V40`, 임시 번호. ADR "저장"에 전체 SQL이 있다)
+`evidence_verification_wishes`(Flyway `V38`. ADR "저장"에 전체 SQL이 있다)
 
 | 열 | 타입 | 규칙 |
 |---|---|---|
@@ -179,7 +179,7 @@
 
 - 정지(`SUSPENDED`)는 행을 지우지 않는다(SSOT `AUTH-162`: `SUSPENDED`는 파기하지 않는다). 정지된 아티스트는 새로 저장할 수 없고(§3), 조회와 삭제는 할 수 있다(§4).
 - 탈퇴하면 그 아티스트의 행을 즉시 지운다.
-- 지우는 장치는 계정 상태 트리거다. `users.status`가 `WITHDRAWN`으로 바뀌는 UPDATE의 같은 트랜잭션에서 트리거(`AFTER UPDATE OF status`, V40)가 지운다.
+- 지우는 장치는 계정 상태 트리거다. `users.status`가 `WITHDRAWN`으로 바뀌는 UPDATE의 같은 트랜잭션에서 트리거(`AFTER UPDATE OF status`, V38)가 지운다.
   - 조건은 V29·V31과 같다: `NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN'`.
   - 탈퇴 기능은 NSU-167이 만든다. 탈퇴 절차(`withdraw_account()`)가 상태를 바꾸면 이 트리거가 지운다.
   - 상태 트리거가 돌지 않은 채 `WITHDRAWN`이 된 계정(트리거를 끄고 바꾼 상태, 백업 복원)의 남은 행은 `withdraw_account()`를 다시 부르면 지운다(ADR 9번 "남은 행 정리").
@@ -344,11 +344,11 @@ DB가 관여하는 경우(동시 요청, 트리거, 격리 수준, 잠금 대기
 | 값 제약 | SQL INSERT의 `verification_type`이 세 값이 아니면(`COPYRIGHT` 등) `23514`다 |
 | 삽입 가드 | SQL INSERT에서 아티스트 쪽이 `SUSPENDED`·`WITHDRAWN`이거나 EVENT_PARTNER면 `23514`이고 행이 없다. `ACTIVE` ARTIST면 들어간다. 같은 이름의 임시 표(`CREATE TEMP TABLE users`)에 그 사용자를 `ACTIVE` ARTIST로 넣고 `search_path`를 바꾼 연결에서도 거절된다 |
 | 키 고정 | 행의 `artist_id`를 다른 `ACTIVE` ARTIST로 바꾸는 UPDATE와, `SUSPENDED` 아티스트의 기존 행에서 `verification_type`만 다른 허용 값으로 바꾸는 UPDATE는 `23514`이고 행이 그대로다. `wished_at`만 바꾸거나 `SET`에 같은 키 값을 넣은 UPDATE는 성공한다 |
-| 탈퇴 파기 | 아티스트의 `status`를 `WITHDRAWN`으로 바꾸고 커밋하면 그 아티스트의 행이 모두 없다. 롤백하면 남는다. `SUSPENDED`로 바꾸면 남는다. 다른 아티스트의 행은 그대로다. 이미 `WITHDRAWN`인 사용자를 다시 `WITHDRAWN`으로 바꾸는 `READ COMMITTED` UPDATE는 성공하고 행 변화가 없다. V40 트리거 정의(`pg_get_triggerdef`)에 `OLD.status IS DISTINCT FROM 'WITHDRAWN'` 조건이 있다. 같은 이름의 임시 표(`CREATE TEMP TABLE evidence_verification_wishes`)를 만들고 `search_path`를 바꾼 연결에서 탈퇴해도 실제 표의 행이 지워지고 임시 표는 그대로다 |
-| 격리 수준 | `REPEATABLE READ` 트랜잭션에서 `ACTIVE` 아티스트를 `WITHDRAWN`으로 바꾸면 예외이고 상태와 행이 그대로다. 같은 사건의 트리거는 이름 순서로 돌고 V40 트리거 이름이 `users`의 `AFTER UPDATE OF status` 트리거 가운데 가장 앞이라, 예외 메시지가 이 표의 파기를 가리킨다. 다른 표의 같은 시험(V25·V29·V31)은 V40 트리거를 끄고 자기 트리거의 메시지를 본다(ADR "저장"의 V40 주석) |
+| 탈퇴 파기 | 아티스트의 `status`를 `WITHDRAWN`으로 바꾸고 커밋하면 그 아티스트의 행이 모두 없다. 롤백하면 남는다. `SUSPENDED`로 바꾸면 남는다. 다른 아티스트의 행은 그대로다. 이미 `WITHDRAWN`인 사용자를 다시 `WITHDRAWN`으로 바꾸는 `READ COMMITTED` UPDATE는 성공하고 행 변화가 없다. V38 트리거 정의(`pg_get_triggerdef`)에 `OLD.status IS DISTINCT FROM 'WITHDRAWN'` 조건이 있다. 같은 이름의 임시 표(`CREATE TEMP TABLE evidence_verification_wishes`)를 만들고 `search_path`를 바꾼 연결에서 탈퇴해도 실제 표의 행이 지워지고 임시 표는 그대로다 |
+| 격리 수준 | `REPEATABLE READ` 트랜잭션에서 `ACTIVE` 아티스트를 `WITHDRAWN`으로 바꾸면 예외이고 상태와 행이 그대로다. 같은 사건의 트리거는 이름 순서로 돌고 V38 트리거 이름이 `users`의 `AFTER UPDATE OF status` 트리거 가운데 가장 앞이라, 예외 메시지가 이 표의 파기를 가리킨다. 다른 표의 같은 시험(V25·V29·V31)은 V38 트리거를 끄고 자기 트리거의 메시지를 본다(ADR "저장"의 V38 주석) |
 | 저장과 탈퇴 겹침 | 두 DB 연결로 본다. (1) 탈퇴 UPDATE의 커밋을 보류한 채 저장을 다른 스레드에서 시작하면 기다린다. 탈퇴를 커밋하면 저장은 `403 ACCESS_DENIED`이고 행이 없다. (2) 저장이 `users` 행을 잡은 뒤 커밋을 보류한 채 탈퇴 UPDATE를 시작하면 기다린다. 저장을 커밋하면 탈퇴가 끝나고 행이 없다. 어느 경우도 교착(`40P01`)이 없다 |
 | 저장과 정지 겹침 | 저장과 탈퇴 겹침과 같은 두 경우를 정지(`SUSPENDED`)로 본다. (1) 정지를 커밋하면 기다리던 저장은 `403 ACCESS_DENIED`이고 행이 없다. (2) 저장을 커밋하면 기다리던 정지가 끝나고 행은 남는다. 어느 경우도 교착이 없다 |
-| 삭제와 탈퇴 겹침 | 행이 셋인 아티스트에 대해 삭제 한 건과 그 계정의 탈퇴 UPDATE를 배리어로 같은 순간에 출발시키고 20번 되풀이한다. 교착 없이 둘 다 끝나고(삭제는 `204`) 행이 없다 |
+| 삭제와 탈퇴 겹침 | 행이 셋인 아티스트에 대해 삭제 한 건과 그 계정의 탈퇴 UPDATE를 배리어로 같은 순간에 출발시키고 20번 되풀이한다. 교착 없이 둘 다 끝나고(삭제는 `204`. 탈퇴가 먼저 커밋된 뒤 인증을 시작한 삭제는 `401`, §4) 행이 없다 |
 | 운영자 SQL과 탈퇴 겹침 | (1) 탈퇴 UPDATE의 커밋을 보류한 채 다른 연결에서 SQL INSERT하면 기다리고, 탈퇴를 커밋하면 `23514`이고 행이 없다. (2) SQL INSERT의 커밋을 보류한 채 탈퇴를 시작하면 기다리고, INSERT를 커밋하면 탈퇴가 끝나고 행이 없다 |
 | 남은 행 정리 | 병합 기준에 #428이 있으면 확인한다. 이 표의 트리거를 끈 채 아티스트의 상태를 `WITHDRAWN`으로 바꾸면 행이 남는다. `withdraw_account()`를 부르면 `ALREADY_WITHDRAWN`이고 행이 없다 |
 | 인덱스 | `enable_seqscan = off`에서 조회·삭제 SQL과 트리거의 삭제 문장과 같은 SQL의 `EXPLAIN`에 `Seq Scan`이 없다 |
@@ -361,7 +361,7 @@ DB가 관여하는 경우(동시 요청, 트리거, 격리 수준, 잠금 대기
 | 기록과 함께 | 증빙 확인 기록으로 `PERFORMANCE_PARTICIPATION` 하나를 남기고 세 항목을 희망하면, `verifications`에는 그 기록 하나만 있다 |
 | source | 애플리케이션 컨텍스트의 `VerificationSource` 빈 가운데 `verification.evidence.wish` 패키지의 클래스가 없다. 세 항목을 저장한 아티스트에 대해 `CompositeVerificationReader`가 돌려주는 항목이 저장 전과 같다 |
 | 스캔 | `EvidenceVerificationDisplayOnlyScanTest`에 더한다. (1) 모듈에서 `wish` 밖의 파일은 `evidence_verification_wishes`와 `verification.evidence.wish`를 쓰지 않는다. (2) `wish` 패키지의 파일은 `evidence_verifications`와 `evidence_verification_audit_events`를 쓰지 않는다. (3) 모듈에서 `wish` 밖의 파일에는 SQL 쓰기 문장(`INSERT INTO`, `UPDATE … SET`, `DELETE FROM`, `MERGE INTO` 형태, 대소문자 무관)이 없다. 단어만 맞추면 SQL 없는 `delete(...)` 선언과 주석에도 맞으므로, 패턴이 SQL 없는 선언·주석에는 맞지 않고 실제 SQL 문장에는 맞는지 따로 시험한다. (4) 모듈 밖 금지 규칙의 마이그레이션 예외는 V12와, 이름이 `__create_evidence_verification_wishes.sql`로 끝나는 파일 하나다(번호가 바뀌어도 맞는다). #428이 먼저 머지됐으면 그 `V35__account_withdrawal.sql`도 남는다 |
-| 값 집합 | 앱이 받는 값, V40 CHECK, V12 CHECK의 값 집합이 같다. CHECK는 `pg_get_constraintdef`로 읽는다 |
+| 값 집합 | 앱이 받는 값, V38 CHECK, V12 CHECK의 값 집합이 같다. CHECK는 `pg_get_constraintdef`로 읽는다 |
 
 **문서와 관측**
 

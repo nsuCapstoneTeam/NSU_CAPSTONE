@@ -74,6 +74,7 @@ CROSS JOIN LATERAL (VALUES
     ('evidence_verifications', (SELECT count(*) FROM evidence_verifications WHERE artist_id = t.id)),
     ('evidence_verification_audit_events',
         (SELECT count(*) FROM evidence_verification_audit_events WHERE artist_id = t.id)),
+    ('evidence_verification_wishes', (SELECT count(*) FROM evidence_verification_wishes WHERE artist_id = t.id)),
     ('identity_verifications', (SELECT count(*) FROM identity_verifications WHERE user_id = t.id)),
     ('identity_verification_attempts', (SELECT count(*) FROM identity_verification_attempts WHERE user_id = t.id)),
     ('ai_analysis_consents', (SELECT count(*) FROM ai_analysis_consents WHERE artist_id = t.id)),

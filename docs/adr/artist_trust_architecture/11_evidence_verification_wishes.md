@@ -26,7 +26,7 @@
 | 5 | 엔드포인트 | `GET /api/v1/me/evidence-verification-wishes`, 항목별 `PUT`·`DELETE …/{verificationType}`. 저장과 삭제는 멱등이고 `204`다 | 설계 세션(비교표) |
 | 6 | 요청 한도 | 새 `EVIDENCE_VERIFICATION_WISH`. 연달아 10건, 그 뒤 30초마다 1건(1시간 최대 130건), Redis 장애 때 `MEMORY_FALLBACK`. 저장·삭제가 함께 쓰고 조회는 쓰지 않는다 | 설계 세션(비교표) |
 | 7 | 부를 수 있는 사람 | ARTIST만. 저장은 `ACTIVE`만, 조회·삭제는 정지 여부와 무관하다(탈퇴 뒤 새 요청은 NSU-167 인증 단계의 `401`, 계약 21 §5). 실명 본인확인을 요구하지 않는다. 시연 서버 공개 쓰기 차단은 그대로 걸린다 | 근거 문서(01 §3, 18 §4, 개인정보보호법 §36), 설계 세션 |
-| 8 | 저장 | 새 표 `evidence_verification_wishes`(임시 V40). 기본 키 `(artist_id, verification_type)`, 값 CHECK, 삽입 가드, 키 고정. 쓰기 트랜잭션은 `READ COMMITTED`와 `lock_timeout = '3s'` | 설계 세션(V31 선례) |
+| 8 | 저장 | 새 표 `evidence_verification_wishes`(V38). 기본 키 `(artist_id, verification_type)`, 값 CHECK, 삽입 가드, 키 고정. 쓰기 트랜잭션은 `READ COMMITTED`와 `lock_timeout = '3s'` | 설계 세션(V31 선례) |
 | 9 | 정지와 탈퇴 | 정지는 행을 지우지 않는다. 탈퇴는 이 표의 계정 상태 트리거가 같은 트랜잭션에서 지운다 | 근거 문서(`AUTH-162`), 지휘 세션 지시(V31 방식) |
 | 10 | Trust Profile·배지와 분리 | 희망 항목은 `VerificationSource`가 아니고, 증빙 확인 기록 두 표와 연결하지 않는다. 원칙 테스트로 강제한다 | 지휘 세션(테스트로 강제) |
 | 11 | 모듈 위치 | `verification.evidence`의 하위 패키지 `wish`. 모듈의 나머지 코드(기록 읽기)는 이 패키지와 표를 모른다 | 설계 세션(비교표) |
@@ -227,6 +227,7 @@ A가 이기는 관점은 보안·개인정보, 운영 부담, 정확성이다. �
 - 남은 행 정리: #428의 `withdraw_account()`는 이미 탈퇴한 계정에 다시 부르면, 상태 트리거가 돌지 않은 채 `WITHDRAWN`이 된 계정(트리거를 끄고 바꾼 상태, 백업 복원)의 남은 행을 지운다. 트리거로 지우는 V11·V25·V29·V31의 표도 그 분기에서 다시 지운다. 이 표도 같은 분기에서 지운다. #428이 배포되기 전에는 창구 탈퇴가 runbook [demo_reset](../../runbook/demo_reset.md) "창구로 받은 탈퇴 요청"을 따른다. 그 절차가 이 표의 0건 확인과, 이미 `WITHDRAWN`인 계정의 남은 행 삭제를 맡는다(PR 리뷰 지적 반영).
   - 늦게 머지하는 PR이 더한다. #428이 늦으면 V35의 그 분기에 `DELETE FROM evidence_verification_wishes WHERE artist_id = p_user_id;` 한 줄을 더한다.
   - 이 PR이 늦으면 이 PR의 마이그레이션이 병합 기준의 `withdraw_account()`를 `CREATE OR REPLACE`로 다시 정의해 그 한 줄만 더하고, V35처럼 `search_path`를 다시 고정한다.
+  - 결과(2026-12-12): #428이 먼저 머지됐다(V36). V38이 V36 본문을 그대로 옮기고 그 한 줄만 더했다. 뒤에 이 함수를 다시 정의하는 마이그레이션은 V38 본문을 기준으로 한다. 그 줄이 빠지면 남은 행 시험(`AccountWithdrawalProcedureIntegrationTest`의 "상태 트리거가 돌지 않고 탈퇴 상태가 된 계정")이 실패한다.
   - 그 함수 본문은 다른 모듈의 표(`external_accounts`, `evidence_verifications` 등)를 부른다. 그래서 V35를 허용 목록에 둔 모든 모듈 스캔 시험(#428 기준 `EvidenceVerificationDisplayOnlyScanTest`, `ExternalAccountDisplayOnlyScanTest`)의 허용 목록에 이 PR의 마이그레이션을 더하고 함께 돌린다. 장치는 "V35를 허용하는 스캔은 탈퇴 함수를 다시 정의한 마이그레이션도 허용한다"이고, 머지 때 `git grep V35__account_withdrawal backend/src/test`로 대상을 찾는다(설계 리뷰 지적).
   - 시험은 #428의 "상태 트리거가 돌지 않고 탈퇴 상태가 된 계정" 시험의 끈 트리거 목록에 이 표의 트리거를 더하고 이 표의 행을 확인한다.
 - 이 PR은 authentication/02를 고치지 않는다(강석윤 님 문서). D4 표는 NSU-167에 넘긴다. 탈퇴 시험, `withdraw_account()`, runbook 확인 조회에 이 표를 더하는 일은 늦게 머지하는 쪽이 한다("넘기는 것").
@@ -389,7 +390,7 @@ class EvidenceVerificationWishTable {
 - 메서드의 접근 수준과 내부 값 타입(`Wish` 등)은 구현 세션이 기존 패턴(`SavedArtists`, `SavedArtistTable`)에 맞춰 정한다. 공개 타입을 늘리지 않는다. 트랜잭션 설정이 실제로 걸리는지는 동시 저장(같은 항목)과 겹친 삭제 시험(계약 21 §10)이 확인한다.
 - `wishedAt`은 앱 `Clock`으로 정한다. DB 기본값을 두지 않는다(V31과 같다).
 
-### 저장 (Flyway `V40`, 임시 번호)
+### 저장 (Flyway `V38`)
 
 ```sql
 -- 증빙 확인 희망 항목 (API 21, ADR artist_trust_architecture/11 D47).
@@ -474,7 +475,7 @@ CREATE TRIGGER trg_users_erase_evidence_verification_wishes_on_withdrawal
 ```
 
 - 이름은 모두 63바이트 안이다(가장 긴 `trg_users_erase_evidence_verification_wishes_on_withdrawal`이 58바이트).
-- `users`의 탈퇴 트리거는 이름 순서로 돈다(PostgreSQL 18 문서 37.1). 이 트리거는 다른 표를 건드리지 않으므로 순서와 상관없다. 격리 수준 검사의 예외 메시지는 `users`의 `AFTER UPDATE OF status` 트리거(V11·V25·V29·V31·V40) 가운데 이름이 가장 앞인 이 트리거가 낸다. #428의 `withdraw_account()`는 함수 첫머리에서 먼저 검사한다.
+- `users`의 탈퇴 트리거는 이름 순서로 돈다(PostgreSQL 18 문서 37.1). 이 트리거는 다른 표를 건드리지 않으므로 순서와 상관없다. 격리 수준 검사의 예외 메시지는 `users`의 `AFTER UPDATE OF status` 트리거(V11·V25·V29·V31·V38) 가운데 이름이 가장 앞인 이 트리거가 낸다. #428의 `withdraw_account()`는 함수 첫머리에서 먼저 검사한다.
 - 그래서 다른 표의 탈퇴 트리거가 `REPEATABLE READ`를 거절하는지 메시지로 보는 기존 시험 셋(`ProfileImageTriggerIntegrationTest`, `SavedArtistWithdrawalTriggerIntegrationTest`, `AudioUrlIssuancesSchemaIntegrationTest`)은 끄는 트리거 목록에 이 트리거를 더한다. 더하지 않으면 앞 둘은 메시지가 달라 실패하고, 뒤 하나는 이 트리거의 메시지로 통과해 자기 트리거를 확인하지 못한다. 이름을 뒤로 돌리는 안은 V29·V31의 이름 규칙(`trg_users_erase_<표>_on_withdrawal`)을 깨고, 그 뒤에 붙는 트리거가 생기면 같은 일이 되풀이되므로 쓰지 않는다.
 - 롤백: 표와 함수·트리거를 지우면 되돌아간다. 다만 희망 항목 데이터가 사라지므로, 배포 뒤 되돌릴 때는 표를 남기고 앱만 되돌린다(10의 롤백과 같은 방식). 정확한 순서는 PR 설명에 적는다.
 
@@ -501,13 +502,13 @@ DELETE FROM evidence_verification_wishes WHERE artist_id = '<아티스트 UUID>'
 
 | 파일 | 내용 |
 |---|---|
-| `db/migration/V40__create_evidence_verification_wishes.sql` | 새 표, 트리거 셋(임시 번호). #428이 먼저 머지됐으면 `withdraw_account()` 재정의(9번 "남은 행 정리") |
+| `db/migration/V38__create_evidence_verification_wishes.sql` | 새 표, 트리거 셋, `withdraw_account()` 재정의(#428이 먼저 머지됨. V36 본문에 이미 탈퇴 분기의 삭제 한 줄만 더함, 9번 "남은 행 정리") |
 | `verification/evidence/wish/**` | 컨트롤러, 응답, 서비스, 표 접근 |
 | `RequestBudget`, `config/user-request-limit.properties` | `EVIDENCE_VERIFICATION_WISH(MEMORY_FALLBACK)`, 10건·`PT30S`. 예산을 나열하는 테스트 고정값(`UserRequestLimitPropertiesTest`, `RedisFixture`)도 같은 자리에 더한다 |
 | `ErrorCode` | `INVALID_VERIFICATION_TYPE`(400, "증빙 확인 항목 값이 올바르지 않습니다."), `EVIDENCE_VERIFICATION_WISH_BUSY`(503). 다른 사람 파일, PR 특이사항 |
 | `SecurityConfig` | `EVIDENCE_VERIFICATION_WISH_ENDPOINTS`와 `hasRole("ARTIST")` 규칙. 다른 사람 파일, PR 특이사항 |
-| `EvidenceVerificationDisplayOnlyScanTest` | 마이그레이션 예외(이름 끝 `__create_evidence_verification_wishes.sql`. #428이 먼저 머지됐으면 그 `V35__account_withdrawal.sql` 예외와 함께 둔다), 하위 패키지 규칙(계약 21 §10) |
-| `ProfileImageTriggerIntegrationTest`, `SavedArtistWithdrawalTriggerIntegrationTest`, `AudioUrlIssuancesSchemaIntegrationTest` | `REPEATABLE READ` 탈퇴 시험이 끄는 트리거 목록에 V40 트리거를 더한다(위 V40 주석). 세 파일 모두 김동엽이 만들었다 |
+| `EvidenceVerificationDisplayOnlyScanTest` | 마이그레이션 예외(이름 끝 `__create_evidence_verification_wishes.sql`. #428의 `V36__account_withdrawal.sql` 예외와 함께 둔다), 하위 패키지 규칙(계약 21 §10) |
+| `ProfileImageTriggerIntegrationTest`, `SavedArtistWithdrawalTriggerIntegrationTest`, `AudioUrlIssuancesSchemaIntegrationTest` | `REPEATABLE READ` 탈퇴 시험이 끄는 트리거 목록에 V38 트리거를 더한다(위 V38 주석). 세 파일 모두 김동엽이 만들었다 |
 | `OpenApiDocsIntegrationTest` | operation 수(공개 API 밖 +3), 응답 상태·`401`·오류 `code` 표에 세 행씩, 태그 |
 | `UserRequestLimitCoverageIntegrationTest` | 저장·삭제 핸들러의 `EVIDENCE_VERIFICATION_WISH` |
 | `lombok-style-files.txt` | 새 `src/main` 파일 |
@@ -549,7 +550,7 @@ DELETE FROM evidence_verification_wishes WHERE artist_id = '<아티스트 UUID>'
 
 ## 마이그레이션 검사 (2026-12-12, supabase-postgres-best-practices)
 
-V40 설계를 `supabase-postgres-best-practices` 규칙(schema, lock, security, data)과 병합 대상 마이그레이션(main, #428의 V35)으로 검사했다. Postgres MCP(`postgres_readonly`)는 연결 실패로 쓰지 못했다(UNAVAILABLE). 기존 스키마는 마이그레이션 파일로 대조했고, 실제 동작은 구현 때 Testcontainers 시험(계약 21 §10)이 확인한다.
+V38(설계 때 임시 번호 V40) 설계를 `supabase-postgres-best-practices` 규칙(schema, lock, security, data)과 병합 대상 마이그레이션(main, #428의 V35, 머지 때 V36)으로 검사했다. Postgres MCP(`postgres_readonly`)는 연결 실패로 쓰지 못했다(UNAVAILABLE). 기존 스키마는 마이그레이션 파일로 대조했고, 실제 동작은 구현 때 Testcontainers 시험(계약 21 §10)이 확인한다.
 
 | 관점 | 결과 |
 |---|---|
@@ -562,7 +563,7 @@ V40 설계를 `supabase-postgres-best-practices` 규칙(schema, lock, security, 
 | 트랜잭션 길이 | 외부 호출 없이 문장 2~3개다. 잠금 하나에 3초 상한이 있다 |
 | 확인 후 삽입 경쟁 | `INSERT … ON CONFLICT DO NOTHING` 한 문장이라 경쟁이 없다 |
 | 보안 | 트리거 함수는 `SECURITY INVOKER`이고 `search_path`를 고정한다. 표는 `TG_TABLE_SCHEMA`로 한정하고 값은 `USING`으로 넘겨 주입 길이 없다. 새 권한(GRANT)이 없다. RLS는 쓰지 않는다. 이 저장소는 앱이 `sub`로 거르고, 계약 21 §10 "본인만" 시험이 확인한다 |
-| 트리거 순서 | PostgreSQL 18 문서 37.1(Context7): 같은 사건의 트리거는 이름의 알파벳 순서로 돈다. V40 트리거는 `users`의 `AFTER UPDATE OF status` 트리거(V11·V25·V29·V31·V40) 가운데 이름이 가장 앞이다 |
+| 트리거 순서 | PostgreSQL 18 문서 37.1(Context7): 같은 사건의 트리거는 이름의 알파벳 순서로 돈다. V38 트리거는 `users`의 `AFTER UPDATE OF status` 트리거(V11·V25·V29·V31·V38) 가운데 이름이 가장 앞이다 |
 | #428 대조(반영한 지적) | #428의 `withdraw_account()`는 이미 탈퇴한 계정에 다시 부르면 상태 트리거 표(V11·V25·V29·V31)의 남은 행도 지운다. 이 표가 빠져 있어 9번 "남은 행 정리"와 "넘기는 것" (4)를 더했다 |
 | 롤백 | 배포 뒤에는 표를 남기고 앱만 되돌린다(10과 같다). 배포 전이면 트리거, 함수, 표 순서로 지운다 |
 
@@ -581,7 +582,7 @@ public-api-scout를 생략했다. 1단계는 외부 데이터나 서비스를 �
 ## Consequences
 
 - 아티스트의 희망 항목이 기기와 브라우저를 바꿔도 남는다. 브라우저에 저장했던 값은 옮기지 않는다(계약 21 §9).
-- `users`에 탈퇴 트리거가 하나 더 생긴다(V11·V25·V29·V31·V40). 탈퇴 UPDATE가 DELETE 한 문장을 더 실행한다.
+- `users`에 탈퇴 트리거가 하나 더 생긴다(V11·V25·V29·V31·V38). 탈퇴 UPDATE가 DELETE 한 문장을 더 실행한다.
 - `verification.evidence` 모듈에 처음으로 앱 쓰기 코드가 생긴다. 하위 패키지 `wish`에만 있고, 기록 두 표의 "앱 쓰기 없음" 규칙은 스캔으로 지킨다.
 - 받아들인 위험:
   - 희망 항목을 저장해도 처리하는 사람이 없다. 화면 문구로 알린다(13번).
@@ -595,7 +596,7 @@ public-api-scout를 생략했다. 1단계는 외부 데이터나 서비스를 �
 
 | 대상 | 넘기는 내용 |
 |---|---|
-| NSU-167(강석윤 님, PR #428) | (1) [authentication/02](../authentication/02_account_withdrawal.md) D4 표에 행 추가: "`evidence_verification_wishes` \| V40 트리거가 상태 전환 때 그 아티스트의 행을 지운다([ADR artist_trust_architecture/11](../artist_trust_architecture/11_evidence_verification_wishes.md))." (2) runbook `account_withdrawal.md`의 확인 조회에 `('evidence_verification_wishes', (SELECT count(*) FROM evidence_verification_wishes WHERE artist_id = t.id))` 행 추가. (3) 탈퇴 절차 시험의 세 곳에 이 표 추가: `AccountWithdrawalProcedureIntegrationTest`의 `erasedRows`(`artist_id` 묶음), `AccountWithdrawalIntegrationTestBase.seededArtist`의 희망 항목 한 행(`erasedRows`는 표마다 지울 행이 있어야 한다), 같은 기반 클래스 `@AfterEach`의 지울 표 목록. (4) `withdraw_account()`의 이미 탈퇴 분기에 이 표의 삭제 한 줄, 같은 시험의 "상태 트리거가 돌지 않고 탈퇴 상태가 된 계정" 시험에 이 표의 트리거와 행(9번 "남은 행 정리"). 두 PR 중 늦게 머지하는 쪽이 (2), (3), (4)를 더한다. (2)를 먼저 넣으면 아직 없는 표 때문에 runbook의 확인 쿼리 전체가 `42P01`로 실패하기 때문이다(설계 리뷰 지적). 머지한 뒤 병합 기준의 스키마에서 그 runbook 확인 쿼리 전체가 실행되는지 확인한다. 이 PR이 늦으면 구현 세션이 더하고 PR 특이사항(다른 사람 파일과 함수)에 적는다. 요청은 지휘 세션이 전한다. 이 PR은 authentication/02를 고치지 않는다. runbook은 이 PR이 늦을 때만 (2)를 더한다(다른 사람 파일, PR 특이사항) |
+| NSU-167(강석윤 님, PR #428) | (1) [authentication/02](../authentication/02_account_withdrawal.md) D4 표에 행 추가: "`evidence_verification_wishes` \| V38 트리거가 상태 전환 때 그 아티스트의 행을 지운다([ADR artist_trust_architecture/11](../artist_trust_architecture/11_evidence_verification_wishes.md))." (2) runbook `account_withdrawal.md`의 확인 조회에 `('evidence_verification_wishes', (SELECT count(*) FROM evidence_verification_wishes WHERE artist_id = t.id))` 행 추가. (3) 탈퇴 절차 시험의 세 곳에 이 표 추가: `AccountWithdrawalProcedureIntegrationTest`의 `erasedRows`(`artist_id` 묶음), `AccountWithdrawalIntegrationTestBase.seededArtist`의 희망 항목 한 행(`erasedRows`는 표마다 지울 행이 있어야 한다), 같은 기반 클래스 `@AfterEach`의 지울 표 목록. (4) `withdraw_account()`의 이미 탈퇴 분기에 이 표의 삭제 한 줄, 같은 시험의 "상태 트리거가 돌지 않고 탈퇴 상태가 된 계정" 시험에 이 표의 트리거와 행(9번 "남은 행 정리"). 두 PR 중 늦게 머지하는 쪽이 (2), (3), (4)를 더한다. (2)를 먼저 넣으면 아직 없는 표 때문에 runbook의 확인 쿼리 전체가 `42P01`로 실패하기 때문이다(설계 리뷰 지적). 머지한 뒤 병합 기준의 스키마에서 그 runbook 확인 쿼리 전체가 실행되는지 확인한다. #428이 먼저 머지되어(2026-12-12) 이 PR이 (1)~(4)를 모두 더했다. (1)도 강석윤 님과 합의해(2026-12-12 #dev) 이 PR에서 고쳤다. 모두 다른 사람 파일과 함수라 PR 특이사항에 적는다. 확인 조회 전체는 `AccountWithdrawalRunbookTest`가 병합 기준 스키마에서 돌린다 |
 | SSOT | 위 "SSOT 반영"의 문장. 지휘 세션이 올린다 |
 | 용어집(CONTEXT) | "증빙 확인 희망 항목: 아티스트가 운영자의 증빙 확인을 받고 싶다고 표시해 둔 항목(사업자등록, 실연 참여, 공식 발매·공연 활동 중). 표시일 뿐 접수나 Verification이 아니며 Trust Profile과 확인 배지에 쓰지 않는다. 지금은 처리 절차가 없다. _Avoid_: 검증 신청, 인증 요청, 검토 접수, 서류 제출" |
 | NSU-165(처리방침) | 처리 항목 표에 "증빙 확인 희망 항목(사업자등록, 실연 참여, 공식 발매·공연 활동 중 고른 항목)과 저장 시각 / 아티스트가 표시한 항목을 기기와 상관없이 보여 주기 / 아티스트가 지우거나 탈퇴할 때까지(탈퇴하면 바로 파기)" 행을 더한다 |
@@ -608,16 +609,16 @@ public-api-scout를 생략했다. 1단계는 외부 데이터나 서비스를 �
 
 | # | 할 일 | 상태 |
 |---|---|---|
-| 1 | 마이그레이션 번호 V40은 임시다. 머지 직전에 지휘 세션이 알려 준 번호로 바꾼다. 시험은 번호가 아니라 설명(`create_evidence_verification_wishes`)으로 파일을 찾는다 | 머지 직전 |
-| 2 | 계약 번호 21은 임시다. 다른 PR과 겹치면 지휘 세션이 정한 번호로 바꾸고 링크를 고친다 | 머지 직전 |
-| 3 | `OpenApiDocsIntegrationTest`의 operation 수를 병합 기준 + 3으로, 상태 표에 세 행을 맞춘다 | 구현·머지 때 |
-| 4 | 00 §10.1 태그 목록에 `증빙 확인 희망 항목`을 더한다(공유 파일, 줄 추가만) | 머지 직전 |
-| 5 | `RequestBudget`·설정·테스트 고정값을 다른 PR도 고치면 늦게 머지하는 쪽이 모든 상수를 남긴다 | 머지 때 |
-| 6 | #428과 겹치는 곳(`EvidenceVerificationDisplayOnlyScanTest`의 마이그레이션 예외, user_request_limit/00 표와 근거 줄, 10, 01)은 `origin/main`을 merge해 양쪽을 남긴다(rebase 아님). 스캔 예외에는 V12, #428의 V35, 이 PR의 마이그레이션이 모두 남는다. `withdraw_account()`를 다시 정의했으면 V35를 허용하는 다른 스캔(`ExternalAccountDisplayOnlyScanTest` 등)에도 이 PR의 마이그레이션을 더한다(9번) | 머지 때 |
-| 7 | #428이 먼저 머지됐으면 병합 기준의 `withdraw_account()`로 탈퇴해도 행이 지워지는 시험을 돌리고, "넘기는 것" (2) runbook 확인 조회와 (3)의 세 곳에 이 표를 더한다. `withdraw_account()`를 다시 정의해 이미 탈퇴 분기에 이 표의 삭제를 더하고, 남은 행 시험에 이 표의 트리거와 행을 더한다("넘기는 것" (3)·(4), 9번) | 머지 때 |
-| 8 | PR 특이사항: `users` 표에 탈퇴 트리거 추가, `ErrorCode`·`SecurityConfig`·`demo_environment/00` 부록 A(다른 사람 파일), (#428이 먼저 머지됐으면) `withdraw_account()` 재정의, 탈퇴 절차 시험, runbook 확인 조회, 외부 계정 스캔 시험(다른 사람 함수·파일), 알려진 한계(처리 절차 없음) | PR 때 |
+| 1 | 마이그레이션 번호는 지휘 세션이 정한 V38이다(2026-12-12, #428 머지 뒤 #437 V37 다음). 시험은 번호가 아니라 설명(`create_evidence_verification_wishes`)으로 파일을 찾는다 | 함 |
+| 2 | 계약 번호는 21로 확정했다(지휘 세션, 2026-12-12) | 함 |
+| 3 | `OpenApiDocsIntegrationTest`의 operation 수를 병합 기준 + 3으로, 상태 표에 세 행을 맞춘다 | 함(#428 병합 기준 58 + 3 = 61). 뒤에 머지되는 PR이 있으면 다시 맞춘다 |
+| 4 | 00 §10.1 태그 목록에 `증빙 확인 희망 항목`을 더한다(공유 파일, 줄 추가만) | 함 |
+| 5 | `RequestBudget`·설정·테스트 고정값을 다른 PR도 고치면 늦게 머지하는 쪽이 모든 상수를 남긴다 | 함(#428의 `WITHDRAWAL`과 함께 남김) |
+| 6 | #428과 겹치는 곳(`EvidenceVerificationDisplayOnlyScanTest`의 마이그레이션 예외, user_request_limit/00 표와 근거 줄, 10, 01)은 `origin/main`을 merge해 양쪽을 남긴다(rebase 아님). 스캔 예외에는 V12, #428의 V36(설계 때 V35), 이 PR의 마이그레이션이 모두 남는다. `withdraw_account()`를 다시 정의했으므로 V36을 허용하는 다른 스캔(`ExternalAccountDisplayOnlyScanTest`)에도 이 PR의 마이그레이션을 더했다(9번) | 함 |
+| 7 | #428이 먼저 머지됐으면 병합 기준의 `withdraw_account()`로 탈퇴해도 행이 지워지는 시험을 돌리고, "넘기는 것" (2) runbook 확인 조회와 (3)의 세 곳에 이 표를 더한다. `withdraw_account()`를 다시 정의해 이미 탈퇴 분기에 이 표의 삭제를 더하고, 남은 행 시험에 이 표의 트리거와 행을 더한다("넘기는 것" (3)·(4), 9번) | 함 |
+| 8 | PR 특이사항: `users` 표에 탈퇴 트리거 추가, `ErrorCode`·`SecurityConfig`·`demo_environment/00` 부록 A(다른 사람 파일), (#428이 먼저 머지됐으면) `withdraw_account()` 재정의, 탈퇴 절차 시험, runbook 확인 조회, 외부 계정 스캔 시험(다른 사람 함수·파일), 알려진 한계(처리 절차 없음) | 함(PR 본문) |
 | 9 | [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 표와 5번에 `EVIDENCE_VERIFICATION_WISH` | 함(설계 커밋) |
-| 10 | 병합 기준에 `users`의 `AFTER UPDATE OF status` 트리거를 끄고 `REPEATABLE READ` 메시지를 보는 시험이 새로 생겼으면, 그 시험의 끄는 목록에도 V40 트리거를 더한다(V40 주석) | 머지 때 |
+| 10 | 병합 기준에 `users`의 `AFTER UPDATE OF status` 트리거를 끄고 `REPEATABLE READ` 메시지를 보는 시험이 새로 생겼으면, 그 시험의 끄는 목록에도 V38 트리거를 더한다(V38 주석) | 확인함(#428 병합 기준에 새 시험 없음. #428의 남은 행 시험은 함수의 다시 부르기를 보며 이 PR 트리거를 목록에 더했다) |
 
 ## 뺀 것
 
@@ -648,7 +649,7 @@ public-api-scout를 생략했다. 1단계는 외부 데이터나 서비스를 �
 | `VerificationType` | 항목 값과 응답 순서 |
 | `UserRequestLimit`·`RequestBudget` | 요청 한도 |
 | `DemoWriteFilter` | 시연 쓰기 차단(바꾸지 않음) |
-| V31의 트리거 모양(삽입 가드, 탈퇴 트리거, search_path 고정) | V40 |
+| V31의 트리거 모양(삽입 가드, 탈퇴 트리거, search_path 고정) | V38 |
 | `SavedArtists`의 `55P03`·`40P01` → `503` 변환, `SavedArtistTable.limitLockWait` | 서비스와 표 접근 |
 | `SavedArtistResponse`의 시각 문자열(+09:00, 초) | `wishedAt` |
 | `EvidenceVerificationDisplayOnlyScanTest` 방식 | 하위 패키지 규칙 |
