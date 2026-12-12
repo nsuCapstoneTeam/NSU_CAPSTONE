@@ -2,22 +2,6 @@
 -- ALTER TABLE과 트리거 생성이 다른 요청을 오래 막지 않게 잠금 대기를 3초로 둔다(V19·V32와 같은 이유).
 SET LOCAL lock_timeout = '3s';
 
--- 탈퇴가 지운 곡의 사유를 더한다. 파일은 삭제한 곡의 정리 작업이 지운다(ADR music_upload/09).
--- 본인확인 기록을 지우려면 곡의 참조를 비워야 한다. 나머지 등록 칸은 정리 작업이 등록증 키를 보도록 남기므로,
--- 삭제한 곡에 한해 본인확인 참조만 빈 상태를 허용한다.
-ALTER TABLE music
-    DROP CONSTRAINT ck_music_deleted_reason,
-    ADD CONSTRAINT ck_music_deleted_reason
-        CHECK (deleted_reason IN ('AI_INPUT_REJECTED', 'ARTIST_DELETED', 'ACCOUNT_WITHDRAWN')),
-    DROP CONSTRAINT ck_music_registration_all_or_none,
-    ADD CONSTRAINT ck_music_registration_all_or_none CHECK (
-        num_nonnulls(registration_number, registration_matched_at, registration_identity_verification_id,
-                     registration_certificate_key, registration_registry) IN (0, 5)
-        OR (deleted_at IS NOT NULL AND registration_identity_verification_id IS NULL
-            AND num_nonnulls(registration_number, registration_matched_at, registration_certificate_key,
-                             registration_registry) = 4)
-    );
-
 -- 작성자의 댓글을 찾는 인덱스(ADR event_comments/00)
 CREATE INDEX idx_event_comments_author ON event_comments (author_id);
 
@@ -75,13 +59,17 @@ BEGIN
         UPDATE users
         SET email = 'withdrawn:' || id, phone = 'WITHDRAWN', password_hash = NULL, updated_at = now()
         WHERE id = p_user_id AND (email <> 'withdrawn:' || id OR phone <> 'WITHDRAWN' OR password_hash IS NOT NULL);
-        -- 상태만 바꾼 계정(운영자가 직접 바꾼 경우 등): 상태 트리거가 돌지 않았으므로 프로필 이미지 잔여물을 여기서 같은 방식으로 치운다
-        -- (V29 profile_images_erase_on_withdrawal). 다른 표의 트리거 대상(아티스트 프로필·재생 기록·관심 아티스트)은 아래 삭제와 별개로
-        -- 상태를 바꿀 때 지워지므로 그 경로에서 남지 않는다.
+        -- 상태만 바꾼 계정(운영자가 직접 바꾼 경우 등, 백업 복원): 상태 트리거(V11·V25·V29·V31)가 돌지 않았으므로 그 표의 잔여물을
+        -- 여기서 같은 방식으로 치운다. 관심 아티스트는 V31 트리거와 같이 모든 행을 정렬된 순서로 먼저 잠근다.
         WITH erased AS (DELETE FROM profile_images WHERE user_id = p_user_id RETURNING object_key)
         INSERT INTO profile_image_deletions (object_key, due_at)
         SELECT object_key, now() FROM erased
         ON CONFLICT (object_key) DO NOTHING;
+        DELETE FROM artist_profiles WHERE user_id = p_user_id;
+        DELETE FROM audio_url_issuances WHERE user_id = p_user_id;
+        PERFORM 1 FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id
+        ORDER BY event_partner_id, artist_id FOR UPDATE;
+        DELETE FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
     END IF;
 
     DELETE FROM oauth_accounts WHERE user_id = p_user_id;
@@ -143,3 +131,20 @@ BEGIN
     EXECUTE format('ALTER FUNCTION %I.withdraw_account(uuid) SET search_path = pg_catalog, %I, pg_temp',
                    current_schema(), current_schema());
 END $$;
+
+-- 곡 표의 ACCESS EXCLUSIVE 잠금은 트랜잭션이 끝날 때까지 가므로, 제약 검증이 걸리는 이 문장을 마지막에 둬 곡 조회·쓰기가 기다리는 시간을 줄인다.
+-- 탈퇴가 지운 곡의 사유를 더한다. 파일은 삭제한 곡의 정리 작업이 지운다(ADR music_upload/09).
+-- 본인확인 기록을 지우려면 곡의 참조를 비워야 한다. 나머지 등록 칸은 정리 작업이 등록증 키를 보도록 남기므로,
+-- 삭제한 곡에 한해 본인확인 참조만 빈 상태를 허용한다.
+ALTER TABLE music
+    DROP CONSTRAINT ck_music_deleted_reason,
+    ADD CONSTRAINT ck_music_deleted_reason
+        CHECK (deleted_reason IN ('AI_INPUT_REJECTED', 'ARTIST_DELETED', 'ACCOUNT_WITHDRAWN')),
+    DROP CONSTRAINT ck_music_registration_all_or_none,
+    ADD CONSTRAINT ck_music_registration_all_or_none CHECK (
+        num_nonnulls(registration_number, registration_matched_at, registration_identity_verification_id,
+                     registration_certificate_key, registration_registry) IN (0, 5)
+        OR (deleted_at IS NOT NULL AND registration_identity_verification_id IS NULL
+            AND num_nonnulls(registration_number, registration_matched_at, registration_certificate_key,
+                             registration_registry) = 4)
+    );

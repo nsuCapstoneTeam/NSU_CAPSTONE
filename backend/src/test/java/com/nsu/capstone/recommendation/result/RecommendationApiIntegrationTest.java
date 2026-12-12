@@ -795,6 +795,30 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertTheGenerationLockIsReleased();
     }
 
+    /**
+     * 탈퇴(users 행 FOR UPDATE → 행사의 고유 키 칸 UPDATE)와 저장(행사 FOR KEY SHARE → users 대기)이 서로 기다리지 않아야 한다.
+     * 저장이 INSERT 전에 요청자 행을 먼저 잠그면 행사 잠금을 쥔 채 기다리는 일이 없다(PR 428 리뷰 P2-1).
+     */
+    @Test
+    void doesNotDeadlockWithAWithdrawalThatClearsTheEventKeyWhileSaving() throws Exception {
+        String eventId = registeredId(validBody());
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<MockHttpServletResponse> response = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", partner.getId());
+                Future<MockHttpServletResponse> request =
+                        requests.submit(() -> generate(eventId).andReturn().getResponse());
+                waitAtMost(request, Duration.ofSeconds(1));
+                jdbcTemplate.update(
+                        "UPDATE events SET idempotency_key = NULL, request_hash = NULL WHERE id = CAST(? AS uuid)",
+                        eventId);
+                return request;
+            });
+
+            assertThat(response.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(201);
+        }
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
     private static void waitAtMost(Future<?> request, Duration limit) {
         try {
             request.get(limit.toMillis(), TimeUnit.MILLISECONDS);

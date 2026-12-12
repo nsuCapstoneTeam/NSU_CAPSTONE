@@ -255,6 +255,31 @@ class WithdrawalApiIntegrationTest extends AccountWithdrawalIntegrationTestBase 
         assertThat(statusOf(user)).isEqualTo("WITHDRAWN");
     }
 
+    /** 숫자·불리언으로 보낸 값은 문자열로 바뀌어 검증까지 가지 않고 타입 오류가 된다(계약 19 §3). */
+    @Test
+    void 숫자나_불리언으로_보낸_재인증_값은_타입_오류이고_같은_값을_문자열로_보내면_통과한다() throws Exception {
+        User local = passwordAccount("local");
+        User social = socialAccount("social");
+        sendCode(social).andExpect(status().isNoContent());
+        String sent = sentCode();
+
+        for (String body : java.util.List.of(
+                "{\"password\": 12345678}", "{\"password\": true}", "{\"verificationCode\": " + sent + "}")) {
+            for (User user : java.util.List.of(local, social)) {
+                mockMvc.perform(post(PATH)
+                                .header("Authorization", bearer(user))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+        assertThat(statusOf(local)).isEqualTo("ACTIVE");
+        assertThat(statusOf(social)).isEqualTo("ACTIVE");
+
+        withdrawWith(local, Map.of("password", PASSWORD)).andExpect(status().isNoContent());
+        withdrawWith(social, Map.of("verificationCode", sent)).andExpect(status().isNoContent());
+    }
+
     @Test
     void 비밀번호와_인증번호는_로그에_남지_않는다(CapturedOutput output) throws Exception {
         User local = passwordAccount("local");

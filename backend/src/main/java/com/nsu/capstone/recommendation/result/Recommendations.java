@@ -302,6 +302,7 @@ class Recommendations {
         try {
             return save.execute(status -> {
                 results.limitLockWait();
+                results.lockRequesterAccount(draft.requestedBy());
                 quota.recheckInTransaction(draft.requestedBy(), draft.eventId());
                 // AI를 기다리는 동안 삭제됐거나 음원이 바뀐 곡은 저장하지 않는다(02 §1.2).
                 Ranking ranking = draft.ranking();

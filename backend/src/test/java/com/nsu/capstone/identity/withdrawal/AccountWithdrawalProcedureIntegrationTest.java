@@ -209,6 +209,30 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
     }
 
     @Test
+    void 상태_트리거가_돌지_않고_탈퇴_상태가_된_계정의_프로필_재생_기록_관심_아티스트는_다시_부르면_지워진다() {
+        User artist = seededArtist("artist");
+        List<String> triggers = List.of(
+                "trg_users_withdrawal_delete_artist_profile",
+                "trg_users_withdrawal_delete_audio_url_issuances",
+                "trg_users_erase_saved_artists_on_withdrawal");
+        triggers.forEach(trigger -> jdbcTemplate.execute("ALTER TABLE users DISABLE TRIGGER " + trigger));
+        try {
+            changeStatus(artist, "WITHDRAWN");
+        } finally {
+            triggers.forEach(trigger -> jdbcTemplate.execute("ALTER TABLE users ENABLE TRIGGER " + trigger));
+        }
+        assertThat(count("artist_profiles", "user_id", artist)).isOne();
+        assertThat(count("audio_url_issuances", "user_id", artist)).isPositive();
+        assertThat(count("saved_artists", "artist_id", artist)).isPositive();
+
+        assertThat(withdraw(artist.getId())).isEqualTo("ALREADY_WITHDRAWN");
+
+        assertThat(count("artist_profiles", "user_id", artist)).isZero();
+        assertThat(count("audio_url_issuances", "user_id", artist)).isZero();
+        assertThat(count("saved_artists", "artist_id", artist)).isZero();
+    }
+
+    @Test
     void 상태만_WITHDRAWN으로_바꾼_계정에_부르면_남은_데이터를_지운다() {
         User artist = seededArtist("artist");
         changeStatus(artist, "WITHDRAWN");

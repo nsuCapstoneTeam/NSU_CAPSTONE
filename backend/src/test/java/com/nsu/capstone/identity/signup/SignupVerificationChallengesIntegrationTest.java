@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -113,21 +115,34 @@ class SignupVerificationChallengesIntegrationTest {
         assertFalse(sessions.findById(session.signupSessionId()).orElseThrow().phoneVerified());
     }
 
+    /** 같은 번호에 두 용도의 코드를 모두 발급해도 서로 바꿔 낼 수 없고, 원래 코드는 통과한다(PR 428 리뷰 P3-7). */
     @Test
-    void withdrawalCodeCannotVerifySignupPhone() {
+    void withdrawalAndSignupCodesForTheSamePhoneAreNotInterchangeable() {
         SignupSession session = artist();
         String ip = ip();
-        String withdrawalPhone = phone();
-        challenges.issueForWithdrawal(UUID.randomUUID(), UserRole.ARTIST, withdrawalPhone, ip);
-        var code = ArgumentCaptor.forClass(String.class);
-        verify(smsSender).sendVerificationCode(any(), code.capture(), any());
+        UUID user = UUID.randomUUID();
+        challenges.issue(session.signupSessionId(), UserRole.ARTIST, VerificationChannel.PHONE, ip);
+        // 번호별 재요청 대기는 두 용도가 함께 쓴다. 코드 구분만 보려고 지운다.
+        redis.delete(redis.keys("signup:limit:cooldown:*"));
+        challenges.issueForWithdrawal(user, UserRole.ARTIST, session.phone(), ip);
+        var codes = ArgumentCaptor.forClass(String.class);
+        verify(smsSender, times(2)).sendVerificationCode(eq(session.phone()), codes.capture(), any());
+        String signupCode = codes.getAllValues().get(0);
+        String withdrawalCode = codes.getAllValues().get(1);
+        assumeTrue(!signupCode.equals(withdrawalCode), "두 코드가 우연히 같으면 구분할 수 없다");
 
         assertThrows(
                 BusinessException.class,
                 () -> challenges.confirm(
-                        session.signupSessionId(), UserRole.ARTIST, VerificationChannel.PHONE, code.getValue(), ip));
-
+                        session.signupSessionId(), UserRole.ARTIST, VerificationChannel.PHONE, withdrawalCode, ip));
         assertFalse(sessions.findById(session.signupSessionId()).orElseThrow().phoneVerified());
+        assertThrows(
+                BusinessException.class,
+                () -> challenges.consumeForWithdrawal(user, UserRole.ARTIST, session.phone(), signupCode, ip));
+
+        challenges.confirm(session.signupSessionId(), UserRole.ARTIST, VerificationChannel.PHONE, signupCode, ip);
+        assertTrue(sessions.findById(session.signupSessionId()).orElseThrow().phoneVerified());
+        challenges.consumeForWithdrawal(user, UserRole.ARTIST, session.phone(), withdrawalCode, ip);
     }
 
     @Test
