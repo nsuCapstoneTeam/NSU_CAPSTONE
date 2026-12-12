@@ -94,16 +94,18 @@ WHERE id = (:'post_id')::uuid;
 ```sql
 \set author_email 'someone@example.com'
 
-SELECT u.id AS author_id, u.email, u.phone
+SELECT u.id AS author_id, u.email, u.phone, u.status
 FROM users u
-WHERE u.email = :'author_email';
+WHERE u.email = lower(btrim($1::text))
+\bind :author_email \g
 
 SELECT p.id, p.xmin AS row_version, p.category, p.title, p.created_at, p.edited_at
 FROM board_posts p
 JOIN users u ON u.id = p.author_id
-WHERE u.email = :'author_email'
+WHERE u.email = lower(btrim($1::text))
   AND p.deleted_at IS NULL
-ORDER BY p.created_at DESC;
+ORDER BY p.created_at DESC
+\bind :author_email \g
 ```
 
 - 첫 조회가 한 줄이 아니면 계정을 찾지 못한 것이다. 보낸 사람에게 가입 이메일을 다시 받는다.

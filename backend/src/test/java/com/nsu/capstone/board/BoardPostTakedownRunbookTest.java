@@ -106,6 +106,45 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 본인_확인_조회는_가입_때처럼_공백을_지우고_소문자로_바꿔_계정과_글을_찾는다() throws Exception {
+        User owner = partnerWithProfile("owner@example.com", "소문자 기획", "소문자 기획사");
+        String id = postedId(owner, "소문자 글");
+
+        Output output = runSql(withValues(
+                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0), Map.of("author_email", quoted("  Owner@Example.COM "))));
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()
+                        .lines()
+                        .filter(line -> line.contains("owner@example.com"))
+                        .toList())
+                .singleElement()
+                .satisfies(line ->
+                        assertThat(line).contains(owner.getId().toString()).contains("ACTIVE"));
+        assertThat(output.stdout().lines().filter(line -> line.contains(id)).toList())
+                .hasSize(1);
+    }
+
+    @Test
+    void 본인_확인_조회는_작은따옴표가_든_이메일도_찾는다() throws Exception {
+        User owner = partnerWithProfile("o'brien@example.com", "따옴표 기획", "따옴표 기획사");
+        String id = postedId(owner, "따옴표 글");
+
+        Output output = runSql(withValues(
+                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0), Map.of("author_email", quoted("o'brien@example.com"))));
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()
+                        .lines()
+                        .filter(line -> line.contains("o'brien@example.com"))
+                        .toList())
+                .singleElement()
+                .satisfies(line -> assertThat(line).contains(owner.getId().toString()));
+        assertThat(output.stdout().lines().filter(line -> line.contains(id)).toList())
+                .hasSize(1);
+    }
+
+    @Test
     void 복원_뒤_다시_실행하는_삭제는_행_버전_줄을_빼면_같은_글에_적용되고_한_번_더_하면_UPDATE_0이다() throws Exception {
         String id = createdId(TITLE, BODY);
         String withoutVersion = sqlBlocks("삭제 SQL").get(0).replace("  AND xmin = (:'row_version')::xid\n", "");
@@ -429,6 +468,17 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         ResultActions created = postBoard(writer(), UUID.randomUUID(), "FREE", title, body);
         return objectMapper
                 .readTree(created.andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asString();
+    }
+
+    private String postedId(User author, String title) throws Exception {
+        return objectMapper
+                .readTree(postBoard(author, UUID.randomUUID(), "FREE", title, BODY)
+                        .andExpect(status().isCreated())
                         .andReturn()
                         .getResponse()
                         .getContentAsString())
