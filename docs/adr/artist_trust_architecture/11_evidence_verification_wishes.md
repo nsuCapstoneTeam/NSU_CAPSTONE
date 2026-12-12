@@ -592,7 +592,7 @@ public-api-scout를 생략했다. 1단계는 외부 데이터나 서비스를 �
 | 용어집(CONTEXT) | "증빙 확인 희망 항목: 아티스트가 운영자의 증빙 확인을 받고 싶다고 표시해 둔 항목(사업자등록, 실연 참여, 공식 발매·공연 활동 중). 표시일 뿐 접수나 Verification이 아니며 Trust Profile과 확인 배지에 쓰지 않는다. 지금은 처리 절차가 없다. _Avoid_: 검증 신청, 인증 요청, 검토 접수, 서류 제출" |
 | NSU-165(처리방침) | 처리 항목 표에 "증빙 확인 희망 항목(사업자등록, 실연 참여, 공식 발매·공연 활동 중 고른 항목)과 저장 시각 / 아티스트가 표시한 항목을 기기와 상관없이 보여 주기 / 아티스트가 지우거나 탈퇴할 때까지(탈퇴하면 바로 파기)" 행을 더한다 |
 | 이성범 님(프론트) | 연결 요청(계약 21 §9)과 `signup-terms.js` 개인정보 수집·이용 표의 같은 행. 약관 글자가 바뀌면 `privacy` 버전이 오르므로 서버의 `SIGNUP_REQUIRED_TERMS`와 같은 배포로 낸다(runbook demo_deployment S4)(보유 기간은 그 표의 방식대로 "아티스트가 지우거나 탈퇴하면 바로 지웁니다. 그 밖에는 `<초기화 날짜>`까지"). 초안은 지휘 세션 작업 폴더의 `frontend-request.md`다 |
-| 강석윤 님(시연 문서) | [demo_environment/00](../demo_environment/00_demo_signup_screen_and_notices.md) 부록 A 처리 항목 표의 같은 행(보유 기간은 위 `signup-terms.js`와 같은 문장). 지휘 세션이 전한다 |
+| 시연 문서(이 PR에서 더함) | [demo_environment/00](../demo_environment/00_demo_signup_screen_and_notices.md) 부록 A `privacy` 처리 항목 표의 같은 행(보유 기간은 위 `signup-terms.js`와 같은 문장). 강석윤 님 파일이지만 작은 수정은 우리 PR에서 직접 고친다(2026-12-15까지 사용자 지시, 강석윤 님 합의). PR 특이사항(다른 사람 파일)에 적는다 |
 | NSU-145(이슈에 남는 일) | 13번의 "서류를 받기 전에 갖출 것"과 범위 밖 항목 |
 
 ## 머지 직전 할 일
@@ -606,7 +606,7 @@ public-api-scout를 생략했다. 1단계는 외부 데이터나 서비스를 �
 | 5 | `RequestBudget`·설정·테스트 고정값을 다른 PR도 고치면 늦게 머지하는 쪽이 모든 상수를 남긴다 | 머지 때 |
 | 6 | #428과 겹치는 곳(`EvidenceVerificationDisplayOnlyScanTest`의 마이그레이션 예외, user_request_limit/00 표와 근거 줄, 10, 01)은 `origin/main`을 merge해 양쪽을 남긴다(rebase 아님). 스캔 예외에는 V12, #428의 V35, 이 PR의 마이그레이션이 모두 남는다. `withdraw_account()`를 다시 정의했으면 V35를 허용하는 다른 스캔(`ExternalAccountDisplayOnlyScanTest` 등)에도 이 PR의 마이그레이션을 더한다(9번) | 머지 때 |
 | 7 | #428이 먼저 머지됐으면 병합 기준의 `withdraw_account()`로 탈퇴해도 행이 지워지는 시험을 돌리고, "넘기는 것" (2) runbook 확인 조회와 (3)의 세 곳에 이 표를 더한다. `withdraw_account()`를 다시 정의해 이미 탈퇴 분기에 이 표의 삭제를 더하고, 남은 행 시험에 이 표의 트리거와 행을 더한다("넘기는 것" (3)·(4), 9번) | 머지 때 |
-| 8 | PR 특이사항: `users` 표에 탈퇴 트리거 추가, `ErrorCode`·`SecurityConfig`(다른 사람 파일), (#428이 먼저 머지됐으면) `withdraw_account()` 재정의, 탈퇴 절차 시험, runbook 확인 조회, 외부 계정 스캔 시험(다른 사람 함수·파일), 알려진 한계(처리 절차 없음) | PR 때 |
+| 8 | PR 특이사항: `users` 표에 탈퇴 트리거 추가, `ErrorCode`·`SecurityConfig`·`demo_environment/00` 부록 A(다른 사람 파일), (#428이 먼저 머지됐으면) `withdraw_account()` 재정의, 탈퇴 절차 시험, runbook 확인 조회, 외부 계정 스캔 시험(다른 사람 함수·파일), 알려진 한계(처리 절차 없음) | PR 때 |
 | 9 | [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md) 표와 5번에 `EVIDENCE_VERIFICATION_WISH` | 함(설계 커밋) |
 | 10 | 병합 기준에 `users`의 `AFTER UPDATE OF status` 트리거를 끄고 `REPEATABLE READ` 메시지를 보는 시험이 새로 생겼으면, 그 시험의 끄는 목록에도 V40 트리거를 더한다(V40 주석) | 머지 때 |
 
