@@ -1,6 +1,6 @@
 # ADR event_stage_plan/00: 행사 무대 도면 API
 
-- 상태: 제안(2026-12-12, NSU-258, 설계 세션 design-nsu-258). 설계 리뷰를 거쳐 확정한다.
+- 상태: 확정(2026-12-12, NSU-258, 설계 세션 design-nsu-258). Codex 설계 리뷰 grill 20261212T053452Z-3fc83f17: 1차 지적 8건, 확인 2건 반영 뒤 승인.
 - 계약: [docs/api/20_event_stage_plan.md](../../api/20_event_stage_plan.md)
 - 선례: [ADR profile_image/00](../profile_image/00_profile_image_api.md)(이하 "프로필 ADR"), 계약 [16](../../api/16_profile_image.md)
 - 관련: 계약 [03](../../api/03_events.md) §4·§5.6·§5.7, SSOT `STORAGE-101`·`SEC-118`(v1.28)·`SEC-120`·`EVT-042`, NSU-194(악성 파일 검사), [authentication/02](../authentication/02_account_withdrawal.md) D4·D8, PR #428(NSU-167 회원 탈퇴)
