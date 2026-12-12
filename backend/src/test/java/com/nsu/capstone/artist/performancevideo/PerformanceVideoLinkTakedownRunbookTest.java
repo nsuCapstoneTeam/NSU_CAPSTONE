@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -16,9 +17,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.ConnectionCallback;
 
 /**
@@ -35,6 +43,66 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     private static final Pattern LOOKUP_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 찾기.*?```sql\\n(.*?)```");
     private static final Pattern TAKEDOWN_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 SQL.*?```sql\\n(.*?)```");
     private static final Pattern VERIFY_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 뒤 확인.*?```sql\\n(.*?)```");
+
+    private static final long WAIT_SECONDS = 10;
+
+    @Autowired
+    DataSource dataSource;
+
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    /** 스레드가 끝난 뒤에 부모 클래스의 정리가 돌게 한다. */
+    @AfterEach
+    void stopThreads() throws InterruptedException {
+        executor.shutdownNow();
+        executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void 이미_탈퇴한_대상_아티스트를_주면_결과_줄도_기록도_삭제도_없다() throws IOException {
+        User withdrawn = newUser(UserRole.ARTIST, "runbook-withdrawn@example.com");
+        changeStatus(withdrawn, "WITHDRAWN");
+        UUID otherSame = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
+
+        List<Map<String, String>> rows =
+                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, withdrawn.getId().toString()));
+
+        assertThat(takedownResultRows(rows)).as("처리 결과 줄").isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("신고 처리 기록")
+                .isZero();
+        assertThat(ids()).as("남은 링크").containsExactly(otherSame);
+    }
+
+    @Test
+    void 신고_처리가_대상의_users_행을_잡은_동안_탈퇴는_기다리고_커밋되면_탈퇴_트리거가_그_기록을_지운다() throws Exception {
+        // 대상의 링크가 없어야 users 행 잠금만이 탈퇴를 기다리게 한다(링크가 있으면 삭제한 행 잠금이 먼저 막는다).
+        String sqlWithoutCommit =
+                takedownSql("YOUTUBE", YOUTUBE_ID, artist.getId().toString()).replace("COMMIT;", "");
+
+        try (Connection takedown = dataSource.getConnection();
+                Statement statement = takedown.createStatement()) {
+            statement.execute(sqlWithoutCommit);
+            Future<?> withdrawal = executor.submit(() -> changeStatus(artist, "WITHDRAWN"));
+            awaitLockWait("UPDATE users");
+            assertThat(withdrawal).as("신고 처리가 커밋되기 전의 탈퇴").isNotDone();
+            statement.execute("COMMIT");
+            withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_takedowns WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .as("탈퇴 뒤 그 아티스트를 대상으로 한 신고 처리 기록")
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .as("탈퇴 뒤 그 아티스트의 지운 링크 기록")
+                .isZero();
+    }
 
     @Test
     void 대상을_비우면_그_영상의_기록_이전_행이_모두_지워지고_다른_영상은_남으며_결과_줄과_지운_링크_기록이_남는다() throws IOException {
@@ -80,7 +148,9 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, artist.getId().toString()));
 
         assertThat(ids()).containsExactly(otherSame);
-        assertThat(rows).extracting(row -> row.get("link_id")).containsExactly(reported.toString());
+        assertThat(takedownResultRows(rows))
+                .extracting(row -> row.get("link_id"))
+                .containsExactly(reported.toString());
     }
 
     @Test
@@ -183,13 +253,35 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 신고_처리_SQL_블록은_링크_표를_먼저_잠그고_그_뒤에_신고_처리_기록을_쓴다() throws IOException {
+    void 신고_처리_SQL_블록은_대상_users_행을_먼저_잠그고_링크_표를_잠근_뒤_신고_처리_기록을_쓴다() throws IOException {
         String sql = block(TAKEDOWN_BLOCK, "공연 영상 링크 신고 처리 SQL");
 
+        int users = sql.indexOf("FROM users");
         int lock = sql.indexOf("LOCK TABLE performance_video_links");
+        assertThat(users).as("users 행 읽기").isNotNegative();
+        assertThat(sql.indexOf("FOR SHARE")).as("users 행 FOR SHARE").isGreaterThan(users);
+        assertThat(sql.indexOf("FOR SHARE")).isLessThan(lock);
         assertThat(lock).as("LOCK TABLE performance_video_links").isNotNegative();
         assertThat(lock).isLessThan(sql.indexOf("DELETE FROM performance_video_link_takedowns"));
         assertThat(lock).isLessThan(sql.indexOf("INSERT INTO performance_video_link_takedowns"));
+    }
+
+    @Test
+    void 신고_처리_절은_결과가_언제나_한_줄_이상이라고_적지_않고_탈퇴한_대상은_0줄이라고_적는다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        String takedown = between(runbook, "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+
+        assertThat(takedown)
+                .doesNotContain("결과는 언제나 한 줄 이상이다")
+                .contains("처리 결과가 0줄이면 대상 아티스트가 이미 탈퇴했다")
+                .contains("대상 아티스트의 `users` 행, 링크 표, 기록 표 순으로 잠근다");
+    }
+
+    @Test
+    void 신고_처리_뒤_확인은_신고_처리_SQL을_마치고_2분_뒤에_돌린다고_적는다() throws IOException {
+        String verify = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
+
+        assertThat(verify).contains("신고 처리 SQL을 마치고 2분 뒤에").contains("DB가 추가 트랜잭션을 1분 안으로 묶으므로");
     }
 
     @Test
@@ -251,6 +343,26 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         String lookup = between(Files.readString(RUNBOOK), "### 공연 영상 링크 찾기", "```sql");
 
         assertThat(lookup).contains("`=` 앞의 이름도 퍼센트 인코딩을 푼 뒤 비교하고").contains("`?%76=<영상 ID>`의 `%76`은 `v`다");
+    }
+
+    /** 신고 처리 SQL의 첫 결과(대상 아티스트의 id, status)를 빼고 처리 결과 줄만 남긴다. */
+    private static List<Map<String, String>> takedownResultRows(List<Map<String, String>> rows) {
+        return rows.stream().filter(row -> row.containsKey("takedown_id")).toList();
+    }
+
+    /** 다른 연결이 이 조각이 든 문장으로 잠금을 기다릴 때까지 기다린다. */
+    private void awaitLockWait(String queryFragment) throws InterruptedException {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
     }
 
     private static String between(String text, String startMarker, String endMarker) {
