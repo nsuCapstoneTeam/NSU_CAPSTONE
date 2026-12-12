@@ -12,6 +12,7 @@
 # - compose에는 검증한 태그를 NSU_BACKEND_TAG로 직접 준다(셸에 다른 값이 있어도 compose는 프로세스 환경을 .env보다 우선한다).
 #   성공을 기록하기 전에 뜬 컨테이너의 이미지가 방금 검증한 이미지와 같은지 대조한다.
 # - 확인을 끝까지 통과한 태그만 NSU_BACKEND_LAST_GOOD_TAG에 남긴다. 연속으로 실패해도 롤백 안내는 그 태그를 가리킨다.
+# - NSU_BACKEND_BOUNDARY_TAG(.env, 운영자가 적음)가 있으면 그 태그보다 앞서 배포된 태그는 롤백 대상으로 내지 않는다(runbook 9-3·9-4).
 # - health가 안 돼도 자동으로 되돌리지 않는다(ADR 02: DB·Redis 문제를 이미지 문제로 오인하지 않는다).
 #   먼저 Redis·RDS를 확인하고, 둘 다 정상일 때만 출력된 직전 태그로 이 스크립트를 다시 부른다.
 # - 확인 기록은 화면과 $NSU_DEPLOY_DIR/deploy.log에 남긴다. 비밀 값은 다루지 않는다.
@@ -77,6 +78,25 @@ prev_good="$(env_get NSU_BACKEND_PREVIOUS_TAG)"
 rollback_to="$last_good"
 [[ "$last_good" == "$tag" ]] && rollback_to="$prev_good"
 
+# 롤백 경계: 본문 해시에 선택 필드를 더한 배포(NSU-121·191·257)를 처음 올린 태그를 .env의 NSU_BACKEND_BOUNDARY_TAG에 적어 두면,
+# 그보다 앞서 배포된 태그는 되돌릴 곳으로 내지 않는다(되돌리면 값이 조용히 사라진다). 서버에는 git이 없으므로 deploy.log의 기록 순서로 앞뒤를 가른다.
+# 경계 태그가 이미 기록돼 있거나 지금 그 태그를 배포하는 중일 때만 걸러 낸다. 키가 없으면 걸러 내지 않는다.
+boundary="$(env_get NSU_BACKEND_BOUNDARY_TAG)"
+boundary_blocked=""
+if [[ -n "$boundary" && -n "$rollback_to" ]]; then
+  log="$DIR/deploy.log"
+  logged() { [[ -f "$log" ]] && grep -q -F " tag=$1 " "$log"; }
+  # 경계의 첫 기록 줄 이후에 기록된 태그인가
+  after_boundary() { [[ -f "$log" ]] && awk -v b=" tag=$boundary " -v c=" tag=$1 " 'index($0,b){s=1} s&&index($0,c){f=1} END{exit !f}' "$log"; }
+  if [[ "$tag" == "$boundary" ]] || logged "$boundary"; then
+    after_boundary "$rollback_to" || { rollback_to=""; boundary_blocked=1; }
+  fi
+fi
+rollback_hint() {
+  if [[ -n "$boundary_blocked" ]]; then echo "되돌릴 태그가 없습니다(경계 이전 태그($boundary 보다 앞)로는 되돌리지 않습니다. 고쳐서 앞으로 배포하세요)"
+  else echo "$0 ${rollback_to:-<확인을 통과한 태그>}"; fi
+}
+
 set_env "NSU_BACKEND_TAG=$tag"
 
 echo "backend를 다시 만듭니다: $tag"
@@ -84,7 +104,7 @@ if ! (cd "$DIR" && NSU_BACKEND_TAG="$tag" "${DOCKER[@]}" compose -f compose.yaml
   {
     echo "실패: backend를 다시 만들지 못했습니다. .env는 이미 ${tag}를 가리키고 컨테이너 상태는 알 수 없습니다."
     echo "  상태: docker compose -f $DIR/compose.yaml ps backend"
-    echo "  원인을 본 뒤(환경 파일·이미지·메모리) 같은 명령을 다시 하거나, 되돌리려면: $0 ${rollback_to:-<확인을 통과한 태그>}"
+    echo "  원인을 본 뒤(환경 파일·이미지·메모리) 같은 명령을 다시 하거나, 되돌리려면: $(rollback_hint)"
   } >&2
   exit 1
 fi
@@ -107,7 +127,7 @@ if [[ "$health" != 200 ]]; then
   {
     echo "실패: ${WAIT}초 안에 /actuator/health가 200이 되지 않았습니다(마지막 $health). 자동으로 되돌리지 않았습니다."
     echo "  1) Redis(ElastiCache)와 RDS가 정상인지 먼저 봅니다(runbook ⑨). health는 DB·Redis를 포함해 그쪽 문제도 실패로 보입니다."
-    echo "  2) 둘 다 정상이고 이번 이미지가 원인으로 보일 때만 되돌립니다: $0 ${rollback_to:-<확인을 통과한 태그>}"
+    echo "  2) 둘 다 정상이고 이번 이미지가 원인으로 보일 때만 되돌립니다: $(rollback_hint)"
     echo "  로그: docker compose -f $DIR/compose.yaml logs --tail 100 backend"
   } >&2
   exit 1
