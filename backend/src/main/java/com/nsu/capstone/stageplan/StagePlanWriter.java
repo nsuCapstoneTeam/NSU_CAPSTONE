@@ -80,7 +80,8 @@ class StagePlanWriter {
         }
         String objectKey = "private/event-stage-plans/" + UUID.randomUUID();
         // 올리기 자리는 저장소 PUT이 끝날 때까지, 디코딩 자리는 파싱부터 인코딩까지만 쥔다
-        NormalizedImage image = uploadSlots.within(ErrorCode.STAGE_PLAN_BUSY, () -> {
+        // 이미지는 이 안에서만 쥐고 길이만 내보낸다. 이후 짧은 트랜잭션과 응답 만들기가 배열을 붙들지 않는다(ADR D4 "메모리")
+        int byteSize = uploadSlots.within(ErrorCode.STAGE_PLAN_BUSY, () -> {
             NormalizedImage normalized = decodeSlots.within(ErrorCode.STAGE_PLAN_BUSY, () -> {
                 try (parts) {
                     return normalizer.normalize(bytes(filePart(parts.read())));
@@ -88,10 +89,10 @@ class StagePlanWriter {
             });
             table.recordIntent(objectKey, properties.intentGrace());
             put(objectKey, normalized);
-            return normalized;
+            return normalized.byteSize();
         });
-        commit(eventId, userId, objectKey, image).ifPresent(this::deleteNow);
-        return StagePlanResponse.of(image.byteSize(), signer.sign(objectKey).orElse(null));
+        commit(eventId, userId, objectKey, byteSize).ifPresent(this::deleteNow);
+        return StagePlanResponse.of(byteSize, signer.sign(objectKey).orElse(null));
     }
 
     /** 행사 상태와 시작 여부는 보지 않는다. 도면이 없어도, 저장소를 꺼도 성공이다. */
@@ -116,7 +117,7 @@ class StagePlanWriter {
     }
 
     /** @return 바뀌기 전의 객체 키 */
-    private Optional<String> commit(UUID eventId, UUID userId, String objectKey, NormalizedImage image) {
+    private Optional<String> commit(UUID eventId, UUID userId, String objectKey, int byteSize) {
         AtomicBoolean reachedCommit = new AtomicBoolean();
         try {
             return locked(() -> transaction.execute(status -> {
@@ -128,7 +129,7 @@ class StagePlanWriter {
                     log.warn("정리 작업이 먼저 가져간 키라 저장하지 않는다: {}", objectKey);
                     throw new BusinessException(ErrorCode.STAGE_PLAN_UNAVAILABLE);
                 }
-                Optional<String> oldKey = table.save(eventId, objectKey, image.byteSize());
+                Optional<String> oldKey = table.save(eventId, objectKey, byteSize);
                 reachedCommit.set(true);
                 return oldKey;
             }));
