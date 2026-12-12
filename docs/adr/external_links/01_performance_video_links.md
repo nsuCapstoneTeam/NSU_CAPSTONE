@@ -304,7 +304,7 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
 - `id`는 서버가 만드는 UUIDv7이라 다시 쓰이지 않고, 행의 아티스트는 바뀌지 않는다(소유자 고정 트리거). 그래서 복원은 `id`와 아티스트가 맞는 기록을 지운 시각과 관계없이 모두 뺀다.
 - 기본키는 `(id, artist_id)`다. 다른 아티스트가 같은 `id`로 남긴 기록이 소유자의 기록을 막거나 그 시각을 바꾸지 못한다.
 - 기록은 35일 동안 둔다. 복원에 필요한 것은 복원할 백업보다 뒤에 커밋된 삭제의 기록뿐이다. 그래서 이 표만 되돌리는 복원은 34일 안에 뜬 백업으로만 한다(설계 상세의 백업 시각 검사).
-- 보관(35일)과 복원 기간(34일) 사이의 하루는 기록 시각과 커밋 사이의 여유다. 기록 시각은 트랜잭션 시작 시각(`now()`)이라, 백업이 그 트랜잭션 도중에 시작되면 백업에는 행이 있고 기록 시각은 백업 시각보다 앞선다. 그 기록은 백업보다 먼저 35일에 닿는다. 하루 여유는 DB가 지킨다. 두 기록 표에 쓰는 모든 경로(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)는 `performance_video_links_bound_transaction` 함수를 지난다. 함수는 트랜잭션이 시작된 지 1시간이 지난 쓰기를 거절하고, 남은 수명(`transaction_timeout`)을 0으로 끈 뒤 지금부터 1시간으로 다시 건다. 이미 더 짧은 값이 걸려 있으면 트랜잭션 시작부터 그 값까지 남은 시간으로 다시 걸고, 남은 시간이 없으면 거절한다. 설정값만 보고 다시 걸기를 건너뛰지 않는 이유: 양수 타이머가 도는 중에 더 짧은 양수로 바꾸면 설정값만 바뀌고 실제 타이머는 줄지 않는다(PR #420 CodeRabbit). 설정값이 트랜잭션 중간에 걸렸으면 시작 기준으로 계산해 실제보다 일찍 끝날 수 있지만, 늦게 끝나지는 않는다. 그래서 기록 시각과 커밋 사이는 2시간을 넘지 않는다(PR #420 재리뷰 지적). 처음에는 "이 표를 쓰는 트랜잭션은 짧다"는 전제였는데, 운영자 SQL은 트랜잭션을 며칠 열어 둘 수 있고 DB 기본값은 수명 상한이 없다는 지적이 나왔다(PR #420 CodeRabbit). 같은 종류(기록 시각과 커밋 사이의 틈)의 두 번째 지적이라 전제를 DB 장치로 바꿨다. 1시간을 넘겨 열어 둔 운영자 트랜잭션의 링크 삭제와 탈퇴는 예외로 롤백된다. 이 함수는 `set_config('transaction_timeout', ...)`를 쓰므로 db_timeouts/00 테스트 기준 8-5의 허용 파일에 V34를 더했다(설정 이름은 `transaction_timeout`만, 세 번째 인자는 `true`만). 35일은 RDS 자동 백업의 최대 보관 기간이다(시연 서버 설정은 1일, ADR demo_environment/02 "백업과 복구").
+- 보관(35일)과 복원 기간(34일) 사이의 하루는 기록 시각과 커밋 사이의 여유다. 기록 시각은 트랜잭션 시작 시각(`now()`)이라, 백업이 그 트랜잭션 도중에 시작되면 백업에는 행이 있고 기록 시각은 백업 시각보다 앞선다. 그 기록은 백업보다 먼저 35일에 닿는다. 하루 여유는 DB가 지킨다. 두 기록 표에 쓰는 모든 경로(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)는 `performance_video_links_bound_transaction` 함수를 지난다. 함수는 트랜잭션이 시작된 지 1시간이 지난 쓰기를 거절하고, 트랜잭션마다 절대 마감 시각 하나를 두고(트랜잭션 안에서만 사는 설정 `performance_video_links.deadline`), 남은 수명(`transaction_timeout`)을 0으로 끈 뒤 그 마감까지 남은 시간으로 다시 건다. 처음 부를 때 마감은 지금부터 1시간이고, 이미 더 짧은 값이 걸려 있으면 트랜잭션 시작부터 그 값까지다. 다시 부를 때는 저장한 마감을 늦추지 않고 더 짧은 한도로 부를 때만 앞당긴다. 마감이 지났으면 거절한다. 처음에는 부를 때마다 설정값에서 시작 뒤 경과를 빼서, 행마다 부르는 트리거에서 경과가 거듭 빠져 여러 행 삭제가 1시간 전에 거절됐다(PR #420 CodeRabbit). 같은 장치(타이머 다시 걸기)의 두 번째 지적이라 경우를 덧대지 않고 절대 마감 하나로 일반화했다. 경계: 운영자가 함수 뒤에 `transaction_timeout`을 0으로 끄거나 이 설정을 직접 바꾸면 우회된다. 실수를 막는 장치이고 일부러 피하는 것은 막지 않는다. 설정값만 보고 다시 걸기를 건너뛰지 않는 이유: 양수 타이머가 도는 중에 더 짧은 양수로 바꾸면 설정값만 바뀌고 실제 타이머는 줄지 않는다(PR #420 CodeRabbit). 설정값이 트랜잭션 중간에 걸렸으면 시작 기준으로 계산해 실제보다 일찍 끝날 수 있지만, 늦게 끝나지는 않는다. 그래서 기록 시각과 커밋 사이는 2시간을 넘지 않는다(PR #420 재리뷰 지적). 처음에는 "이 표를 쓰는 트랜잭션은 짧다"는 전제였는데, 운영자 SQL은 트랜잭션을 며칠 열어 둘 수 있고 DB 기본값은 수명 상한이 없다는 지적이 나왔다(PR #420 CodeRabbit). 같은 종류(기록 시각과 커밋 사이의 틈)의 두 번째 지적이라 전제를 DB 장치로 바꿨다. 1시간을 넘겨 열어 둔 운영자 트랜잭션의 링크 삭제와 탈퇴는 예외로 롤백된다. 이 함수는 `set_config('transaction_timeout', ...)`를 쓰므로 db_timeouts/00 테스트 기준 8-5의 허용 파일에 V34를 더했다(설정 이름은 `transaction_timeout`만, 세 번째 인자는 `true`만). 35일은 RDS 자동 백업의 최대 보관 기간이다(시연 서버 설정은 1일, ADR demo_environment/02 "백업과 복구").
 - 정리는 DB가 한다. 기록 트리거가 새 기록을 넣을 때 `deleted_at`이 35일보다 오래된 기록을 같은 트랜잭션에서 지운다. 운영자가 따로 지우지 않는다. 기록 표가 35일치만 담아 작으므로 `deleted_at` 색인을 두지 않는다. 삭제가 35일 넘게 없으면 오래된 기록이 다음 삭제 때까지 남는다. 그 기록도 34일보다 오래된 백업과만 이어지고, 그런 백업으로는 이 표를 되돌리지 않는다.
 - 34일보다 오래된 수동 스냅샷이 남아 있어도 이 표만 되돌리는 데는 쓰지 않는다. 데이터베이스 전체를 되돌리는 경우는 아래 항목대로 다른 표와 같은 기준이다.
 - 기록은 "이 회원이 이 시각에 링크 하나를 지웠다"를 회원 번호와 함께 남긴다. 영상 ID와 제목은 없지만 백업 없이도 회원을 가리키므로, 처리방침(NSU-165)에 항목과 보유 기간(35일, 회원이 탈퇴하면 바로)을 더한다(남은 일). 탈퇴 트리거(7번)가 그 회원의 기록을 지운다. 탈퇴한 아티스트의 행은 복원하지 않으므로 기록이 필요 없다. 기능을 없앨 때(롤백 절) 링크 표와 함께 지운다.
@@ -511,30 +511,37 @@ BEGIN
     RETURN NULL;
 END $$;
 
--- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(15번). 시작 뒤 max_age가 지난 쓰기는 거절하고,
--- 남은 수명을 언제나 0으로 끈 뒤 다시 건다(설정값만 바뀌고 도는 타이머는 줄지 않으므로, V33과 같은 방식).
--- 다시 거는 값은 max_age와 (설정값 - 시작 뒤 경과) 중 짧은 쪽이다. 더 짧은 설정을 늘리지 않고, 남은 시간이 없으면 거절한다.
+-- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(15번). 시작 뒤 max_age가 지난 쓰기는 거절한다.
+-- 트랜잭션마다 절대 마감 시각 하나를 둔다(트랜잭션 안에서만 사는 설정 performance_video_links.deadline).
+-- 처음 부를 때: 마감 = least(지금 + max_age, 시작 + 이미 걸린 transaction_timeout). 다시 부를 때: least(저장한 마감, 지금 + max_age).
+-- 마감은 늦춰지지 않고, 경과 시간을 두 번 빼지도 않는다(행마다 부르는 트리거). 남은 시간이 없으면 거절한다.
+-- 다시 걸 때는 언제나 0으로 끈 뒤 남은 시간을 건다(설정값만 바뀌고 도는 타이머는 줄지 않으므로, V33과 같은 방식).
 CREATE FUNCTION performance_video_links_bound_transaction(max_age interval) RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
+    t timestamptz := clock_timestamp();
     current_limit interval := current_setting('transaction_timeout')::interval;
-    remaining interval := max_age;
+    stored text := current_setting('performance_video_links.deadline', true);
+    deadline timestamptz := t + max_age;
 BEGIN
-    IF clock_timestamp() - now() > max_age THEN
+    IF t - now() > max_age THEN
         RAISE EXCEPTION '트랜잭션이 시작된 지 %를 넘겨 공연 영상 링크를 쓸 수 없다', max_age
             USING ERRCODE = 'invalid_transaction_state';
     END IF;
-    IF current_limit > interval '0' THEN
-        remaining := least(max_age, current_limit - (clock_timestamp() - now()));
+    IF stored IS NOT NULL AND stored <> '' THEN
+        deadline := least(deadline, stored::timestamptz);
+    ELSIF current_limit > interval '0' THEN
+        deadline := least(deadline, now() + current_limit);
     END IF;
-    IF remaining < interval '1 millisecond' THEN
+    IF deadline - t < interval '1 millisecond' THEN
         RAISE EXCEPTION '트랜잭션 수명이 끝나 공연 영상 링크를 쓸 수 없다'
             USING ERRCODE = 'invalid_transaction_state';
     END IF;
+    PERFORM set_config('performance_video_links.deadline', deadline::text, true);
     PERFORM set_config('transaction_timeout', '0', true);
-    PERFORM set_config('transaction_timeout', floor(extract(epoch FROM remaining) * 1000)::bigint::text, true);
+    PERFORM set_config('transaction_timeout', floor(extract(epoch FROM deadline - t) * 1000)::bigint::text, true);
 END $$;
 
 -- 두 기록 표의 모든 쓰기(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)가 이 트리거를 지난다. BEFORE INSERT OR UPDATE, 1시간.
