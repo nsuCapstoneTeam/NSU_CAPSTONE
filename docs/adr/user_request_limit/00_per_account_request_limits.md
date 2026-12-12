@@ -41,6 +41,7 @@
 | `INSTANT_RECOMMENDATION` | `POST /api/v1/instant-recommendations`(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | `REJECT` |
 | `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
 | `SAVED_ARTIST` | `PUT`·`DELETE /api/v1/me/saved-artists/{artistId}`(관심 아티스트, NSU-235) | 20 | 10초마다 1 | 380 | `MEMORY_FALLBACK` |
+| `PERFORMANCE_VIDEO_LINK` | `POST /api/v1/me/performance-video-links`, `DELETE /api/v1/me/performance-video-links/{performanceVideoLinkId}`(공연 영상 링크, NSU-234) | 20 | 30초마다 1 | 140 | `MEMORY_FALLBACK` |
 | `EVIDENCE_VERIFICATION_WISH` | `PUT`·`DELETE /api/v1/me/evidence-verification-wishes/{verificationType}`(증빙 확인 희망 항목, NSU-145) | 10 | 30초마다 1 | 130 | `MEMORY_FALLBACK` |
 | `WITHDRAWAL` | `POST /api/v1/me/withdrawal`, `POST /api/v1/me/withdrawal/phone-verification/send`(회원 탈퇴, NSU-167) | 5 | 5분마다 1 | 17 | `MEMORY_FALLBACK` |
 
@@ -50,6 +51,7 @@
 - 용어: "요청 한도"는 코드의 `RequestBudget`(설정 `budgets`)이다. 기존 문서의 "요청 제한"과 같은 뜻이고, 06 §11.2의 "YouTube 하루 예산"과는 다른 개념이다.
 - `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다. `RECOMMENDATION`은 NSU-63(#321)에서 더했고 근거는 [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §4다. `BOARD_POST`는 NSU-52(#367)에서 더했고 근거는 [board_posts/00](../board_posts/00_board_post_create.md) 8번이다.
 - `SAVED_ARTIST`는 NSU-235에서 더하고 근거는 [saved_artists/00](../saved_artists/00_saved_artists_api.md) D8이다.
+- `PERFORMANCE_VIDEO_LINK`는 NSU-234에서 더했고 근거는 [external_links/01](../external_links/01_performance_video_links.md) 8번이다.
 - `EVIDENCE_VERIFICATION_WISH`는 NSU-145에서 더하고 근거는 [artist_trust_architecture/11](../artist_trust_architecture/11_evidence_verification_wishes.md) 6번이다.
 - `WITHDRAWAL`은 NSU-167에서 더했다. 탈퇴는 계정당 한 번이라 틀린 입력을 몇 번 고칠 만큼만 둔다. 비밀번호 실패와 문자 발송은 로그인·가입 인증의 한도가 따로 막으므로 Redis 장애 때 메모리로 센다([19 회원 탈퇴](../../api/19_account_withdrawal.md)).
 
@@ -162,6 +164,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 - `COMMENT` 10건, 1분마다 1건: 대화가 이어질 때 막히지 않는다.
 - `BOARD_POST` 5건, 2분마다 1건(2026-12-07 NSU-52 설계 세션 결정): 작성·삭제가 함께 쓴다. 수정(NSU-220)도 같은 한도를 쓴다. 수정은 지우고 다시 쓰기(2회)를 1회로 줄이므로 숫자는 그대로다([board_posts/02](../board_posts/02_board_post_edit.md) 결정 10). 같은 키로 다시 보낸 작성도 1회라 자동 재시도 3번을 다 써도 글 하나에 4회로 연달아 5건 안이다. 1시간 최대 35건은 `EVENT_REGISTRATION`(25)과 `COMMENT`(70) 사이다(근거는 [board_posts/00](../board_posts/00_board_post_create.md) "요청 한도").
 - `SAVED_ARTIST` 20건, 10초마다 1건(2026-12-10 NSU-235 설계 세션 결정): 저장·해제가 함께 쓰고 목록 조회는 쓰지 않는다. 추천 결과(최대 100곡)를 훑으며 10~20명을 연달아 저장하는 흐름이 연달아 20건 안에 든다. 요청 하나가 짧은 쓰기 트랜잭션이고, 잘못 허용해도 피해가 관심 목록 한 행이라 Redis 장애 때 메모리로 센다(근거는 [saved_artists/00](../saved_artists/00_saved_artists_api.md) D8).
+- `PERFORMANCE_VIDEO_LINK` 20건, 30초마다 1건(2026-12-10 NSU-234 설계 세션 결정): 추가·삭제가 함께 쓴다. 영상 10개를 한 번에 넣고 몇 개를 바꿔도 연달아 20건 안에 든다. `PROFILE`과 나눈 이유는 영상 편집이 프로필 저장을 막지 않게 하기 위해서다. 저장 개수는 아티스트당 10개 상한(17 §5.1)이 묶으므로 1시간 140건이 행을 늘리지 않는다.
 - `EVIDENCE_VERIFICATION_WISH` 10건, 30초마다 1건(2026-12-12 NSU-145 설계 세션 결정): 저장·삭제가 함께 쓰고 조회는 쓰지 않는다. 저장 버튼 한 번이 요청을 많아야 3건 보내므로 세 번 연달아 저장해도(9건) 연달아 10건 안에 든다. `PROFILE`(10건, 2분마다 1)과 나눈 이유는 같은 화면의 프로필 저장을 막지 않게 하기 위해서다(`ARTIST_SCHEDULE`과 같은 이유). 요청 하나가 짧은 쓰기 트랜잭션이고, 잘못 허용해도 피해가 아티스트당 많아야 3행인 표의 한 행이라 Redis 장애 때 메모리로 센다(근거는 [artist_trust_architecture/11](../artist_trust_architecture/11_evidence_verification_wishes.md) 6번).
 - `IDENTITY_VERIFICATION` 10건, 6분마다 1건: 08의 평균(1시간 10회)과 같고, 어떤 1시간에도 20회를 넘지 않는다. 이전 정각 창도 경계를 끼면 20회가 들어왔다. 가장 긴 기다림은 최대 60분에서 6분으로 준다.
 - 같은 키로 다시 보낸 등록도 1회를 쓴다. 화면이 자동 재시도 3번(03 §5.3.1)을 다 쓰면 등록 한 번에 최대 4회다. 연달아 5건 안이라 평소 등록은 걸리지 않는다.
@@ -170,7 +173,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 
 ### 6. Redis를 쓸 수 없을 때: PostgreSQL 전용 쓰기는 메모리 대체 (2026-11-28 사용자 결정)
 
-행사·프로필·댓글·게시글은 PostgreSQL에만 쓴다. §1.6의 막는 이유 두 가지("어차피 Redis가 필요하다", "외부 비용")가 맞지 않는다.
+행사·프로필·댓글·게시글·공연 영상 링크는 PostgreSQL에만 쓴다. §1.6의 막는 이유 두 가지("어차피 Redis가 필요하다", "외부 비용")가 맞지 않는다.
 
 | 관점 | 통과시킨다(`ADMIT`) | 서버 메모리 카운터 (채택) | 막는다(`503`) |
 |---|---|---|---|
@@ -338,6 +341,7 @@ public enum RequestBudget {
     PROFILE(OutagePolicy.MEMORY_FALLBACK),
     ARTIST_SCHEDULE(OutagePolicy.MEMORY_FALLBACK),
     BOARD_POST(OutagePolicy.MEMORY_FALLBACK),
+    PERFORMANCE_VIDEO_LINK(OutagePolicy.MEMORY_FALLBACK),
     EXTERNAL_ACCOUNT(OutagePolicy.REJECT),
     IDENTITY_VERIFICATION(OutagePolicy.REJECT);
     // COMMENT(MEMORY_FALLBACK)는 그 API가 들어올 때 더한다
@@ -484,6 +488,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 | NSU-52 게시판 | #367이 `BOARD_POST(MEMORY_FALLBACK)` 상수와 설정(5, `PT2M`), 작성·삭제 핸들러의 애너테이션, 14 §7.1 순서, §1.6 메모리 대체 행의 게시글을 더했다. `RequestBudget`·설정·`UserRequestLimitPropertiesTest`·`RedisFixture`의 같은 자리를 NSU-87(`AUDIO_URL`)도 고친다. 늦게 머지하는 쪽이 두 상수를 모두 남긴다 |
 | NSU-220 게시판 수정 | 수정 `PUT` 핸들러에 `BOARD_POST` 애너테이션을 달고 14 §7.1 순서에 `429`를 넣는다. 새 상수·설정은 없다([board_posts/02](../board_posts/02_board_post_edit.md) 결정 10) |
 | NSU-119 아티스트 프로필 | #254가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다(`PUT`·`DELETE /api/v1/me/artist-profile`에 `PROFILE`, 09 §4.1·§8·§9) |
+| NSU-234 공연 영상 링크 | 새 상수 `PERFORMANCE_VIDEO_LINK(MEMORY_FALLBACK)`와 설정(20, `PT30S`)을 추가·삭제 2개 핸들러에 단다(17 §4.4). 조회(`GET`)는 달지 않는다. `RequestBudget`·설정·`UserRequestLimitPropertiesTest`의 같은 자리를 다른 브랜치도 고치면 늦게 머지하는 쪽이 모든 상수를 남긴다 |
 | NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣었다. 08 계약·Linear AC·자체 한도 코드는 NSU-177이 옮기고 예외 목록을 비웠다(9번) |
 | 앞으로의 쓰기(곡 등록 NSU-89, 추천 생성 NSU-88, 검색창 즉시 추천 NSU-122 등) | 커버리지 테스트가 애너테이션을 요구한다. 기존 한도를 쓸지 새 상수를 만들지는 그 이슈가 정한다. 04·02 §5.2의 자체 한도는 그대로 둔다. 추천 생성은 공용 한도를 먼저 쓰고, 그 뒤 자체 한도(같은 행사 1분, 하루 5회)를 본다. 자체 한도에 걸린 요청도 공용 한도 1회를 쓴다. NSU-122는 `POST`라 커버리지가 요구하고, 새 상수 `INSTANT_RECOMMENDATION`을 쓴다([recommendation_generation/01](../recommendation_generation/01_instant_recommendation.md)) |
 

@@ -46,6 +46,17 @@ src/main/java/com/nsu/capstone/artist/profile/ArtistProfileTable.java
 src/main/java/com/nsu/capstone/artist/profile/ArtistProfiles.java
 src/main/java/com/nsu/capstone/artist/profile/JsonNumberOnlyDeserializer.java
 src/main/java/com/nsu/capstone/artist/profile/SavedArtistProfile.java
+src/main/java/com/nsu/capstone/artist/performancevideo/ParsedVideo.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLink.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkController.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkDraft.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkListResponse.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkRepository.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkRequest.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkResponse.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkService.java
+src/main/java/com/nsu/capstone/artist/performancevideo/VideoPlatform.java
+src/main/java/com/nsu/capstone/artist/performancevideo/VideoUrlParser.java
 src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleBatchRequest.java
 src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleController.java
 src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleDraft.java

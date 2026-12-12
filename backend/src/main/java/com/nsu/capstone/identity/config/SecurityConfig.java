@@ -103,6 +103,11 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
 
+    // 17 §4.4 검사 순서도 같다. 역할(403)이 본문 해석(400)과 경로 값 검사보다 앞이어야 한다
+    private static final RequestMatcher PERFORMANCE_VIDEO_LINK_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links/**"));
+
     // 계약 21 §1. 증빙 확인 희망 항목은 ARTIST 전용이다. 역할(403)이 경로 값 검사(400)·요청 제한보다 앞이어야 한다
     private static final RequestMatcher EVIDENCE_VERIFICATION_WISH_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern("/api/v1/me/evidence-verification-wishes"),
@@ -193,6 +198,8 @@ public class SecurityConfig {
                         .hasRole("ARTIST")
                         .requestMatchers(SAVED_ARTIST_ENDPOINTS)
                         .hasRole("EVENT_PARTNER")
+                        .requestMatchers(PERFORMANCE_VIDEO_LINK_ENDPOINTS)
+                        .hasRole("ARTIST")
                         .requestMatchers(EVIDENCE_VERIFICATION_WISH_ENDPOINTS)
                         .hasRole("ARTIST")
                         .anyRequest()

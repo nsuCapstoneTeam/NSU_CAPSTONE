@@ -120,6 +120,9 @@ final class RedisFixture {
                                 RequestBudget.SAVED_ARTIST,
                                 new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(10))),
                         Map.entry(
+                                RequestBudget.PERFORMANCE_VIDEO_LINK,
+                                new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(30))),
+                        Map.entry(
                                 RequestBudget.WITHDRAWAL,
                                 new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(5))),
                         Map.entry(

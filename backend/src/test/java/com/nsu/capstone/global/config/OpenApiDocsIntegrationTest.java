@@ -223,7 +223,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(64);
+        assertThat(otherApis).hasSize(67);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -289,6 +289,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/identity-verification")) {
             return "실명 본인확인";
         }
+        if (path.contains("performance-video-links")) {
+            return "공연 영상 링크";
+        }
         if (path.startsWith("/api/v1/artists/")) {
             return "Trust Profile";
         }
@@ -344,6 +347,9 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules            | 201 | ArtistScheduleListResponse
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 200 | ArtistScheduleResponse
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 204 | ''
+        get    | /api/v1/artists/{artistId}/performance-video-links | 200 | PerformanceVideoLinkListResponse
+        post   | /api/v1/me/performance-video-links     | 201 | PerformanceVideoLinkResponse
+        delete | /api/v1/me/performance-video-links/{performanceVideoLinkId} | 204 | ''
         post   | /api/v1/events/{eventId}/comments      | 201 | CommentResponse
         get    | /api/v1/events/{eventId}/comments      | 200 | CommentSliceResponse
         get    | /api/v1/comments/{commentId}/replies   | 200 | CommentSliceResponse
@@ -445,6 +451,9 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules
         put    | /api/v1/me/artist-schedules/{artistScheduleId}
         delete | /api/v1/me/artist-schedules/{artistScheduleId}
+        get    | /api/v1/artists/{artistId}/performance-video-links
+        post   | /api/v1/me/performance-video-links
+        delete | /api/v1/me/performance-video-links/{performanceVideoLinkId}
         post   | /api/v1/events/{eventId}/comments
         get    | /api/v1/events/{eventId}/comments
         get    | /api/v1/comments/{commentId}/replies
@@ -513,6 +522,9 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/me/artist-schedules          | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         put    | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;404=ARTIST_SCHEDULE_NOT_FOUND;409=ARTIST_SCHEDULE_OVERLAP,ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
         delete | /api/v1/me/artist-schedules/{artistScheduleId} | 400=INVALID_ARTIST_SCHEDULE_ID;403=ACCESS_DENIED;429=TOO_MANY_REQUESTS;503=ARTIST_SCHEDULE_BUSY
+        get    | /api/v1/artists/{artistId}/performance-video-links | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED;404=ARTIST_NOT_FOUND
+        post   | /api/v1/me/performance-video-links    | 400=VALIDATION_ERROR,PERFORMANCE_VIDEO_LINK_URL_INVALID,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;409=PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS,PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=PERFORMANCE_VIDEO_LINK_BUSY
+        delete | /api/v1/me/performance-video-links/{performanceVideoLinkId} | 400=INVALID_PERFORMANCE_VIDEO_LINK_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=PERFORMANCE_VIDEO_LINK_BUSY
         post   | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS;503=COMMENT_BUSY
         get    | /api/v1/events/{eventId}/comments     | 400=INVALID_EVENT_ID,VALIDATION_ERROR;404=EVENT_NOT_FOUND
         get    | /api/v1/comments/{commentId}/replies  | 400=INVALID_COMMENT_ID,VALIDATION_ERROR;404=COMMENT_NOT_FOUND
@@ -854,6 +866,20 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
+    @DisplayName("공연 영상 링크 추가 본문의 url·title은 필수이고, 응답의 vimeoHash만 null일 수 있다(17 §2·§3)")
+    void documentsPerformanceVideoLinkFields() throws Exception {
+        Set<String> required = new TreeSet<>();
+        schema("PerformanceVideoLinkRequest").path("required").forEach(field -> required.add(field.asString()));
+        JsonNode response = schema("PerformanceVideoLinkResponse").path("properties");
+
+        assertThat(required).containsExactly("title", "url");
+        assertThat(types(response.path("vimeoHash"))).containsExactlyInAnyOrder("string", "null");
+        for (String field : List.of("id", "platform", "videoId", "title", "url")) {
+            assertThat(types(response.path(field))).as(field).isNotEmpty().doesNotContain("null");
+        }
+    }
+
+    @Test
     @DisplayName("공연 가능 일정 요청의 상태는 BOOKED를 뺀 세 값만, 응답의 상태는 네 값을 적는다(11 §2.2)")
     void documentsArtistScheduleStatusValues() throws Exception {
         JsonNode docs = apiDocs();
@@ -1150,6 +1176,8 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/board-posts/{postId}
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/me/performance-video-links
+        delete | /api/v1/me/performance-video-links/{performanceVideoLinkId}
         put    | /api/v1/me/evidence-verification-wishes/{verificationType}
         delete | /api/v1/me/evidence-verification-wishes/{verificationType}
         """)

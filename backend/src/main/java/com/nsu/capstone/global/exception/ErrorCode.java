@@ -116,6 +116,18 @@ public enum ErrorCode {
     ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED(
             "ARTIST_SCHEDULE_DAILY_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "하루에 시작할 수 있는 일정 수를 넘었습니다."),
     ARTIST_SCHEDULE_BUSY("ARTIST_SCHEDULE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+
+    // Performance Video Link (17 공연 영상 링크 API §4)
+    INVALID_PERFORMANCE_VIDEO_LINK_ID(
+            "INVALID_PERFORMANCE_VIDEO_LINK_ID", HttpStatus.BAD_REQUEST, "공연 영상 링크 ID 형식이 올바르지 않습니다."),
+    PERFORMANCE_VIDEO_LINK_URL_INVALID(
+            "PERFORMANCE_VIDEO_LINK_URL_INVALID", HttpStatus.BAD_REQUEST, "YouTube 또는 Vimeo 영상 주소를 입력해 주세요."),
+    PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS(
+            "PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS", HttpStatus.CONFLICT, "이미 등록한 영상입니다."),
+    PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED(
+            "PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "영상은 10개까지 등록할 수 있습니다."),
+    PERFORMANCE_VIDEO_LINK_BUSY(
+            "PERFORMANCE_VIDEO_LINK_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     // 추천 생성(API 02 §5). 응답 문구는 고정이고 AI 서버의 원문을 담지 않는다
     RECOMMENDATION_UNAVAILABLE(
             "RECOMMENDATION_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 추천을 만들 수 없습니다. 잠시 후 다시 시도해 주세요."),
