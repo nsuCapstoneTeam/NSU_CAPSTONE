@@ -592,3 +592,31 @@
     transform: scaleY(calc(var(--h) * 0.5));
   }
 }
+
+/* 관심 아티스트 저장 (NSU-260): 저장하면 북마크를 채우고 파랑으로 */
+.rec-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.rec-save[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.rec-save[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.rec-save:disabled {
+  opacity: 0.6;
+}
+.rec-save:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}

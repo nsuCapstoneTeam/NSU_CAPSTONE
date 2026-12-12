@@ -47,8 +47,7 @@ export default function MyPage({
   schedules,
   setSchedules,
   myEvents,
-  saved,
-  toggleSaved,
+  savedArtists,
   notify,
   initialTab = 'profile',
 }) {
@@ -113,8 +112,7 @@ export default function MyPage({
     ),
     saved: (
       <SavedArtistsTab
-        saved={saved}
-        toggleSaved={toggleSaved}
+        savedArtists={savedArtists}
       />
     ),
   };
