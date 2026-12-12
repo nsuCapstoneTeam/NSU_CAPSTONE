@@ -2,14 +2,14 @@
 
 자유게시판에 게시글을 쓰고, 로그인한 사용자가 목록과 글 하나를 읽고, 작성자가 자기 글을 고치거나 지우는 API다.
 
-- 구현 이슈: NSU-52(작성·삭제), NSU-59(목록·상세, §13), NSU-220(수정, §14)
+- 구현 이슈: NSU-52(작성·삭제), NSU-59(목록·상세, §13), NSU-220(수정, §14), NSU-255(검색, §13.4)
 - 요구사항: SSOT v1.17.1(최종 승인. 현재 v1.33 초안은 `SEC-118`에 게시판과 관계없는 초안 문단(v1.21·v1.28)을 더한 것 말고는 아래 네 요구사항의 본문이 같다) `BOARD-141`(자유게시판. "아티스트와 행사 관계자가 자유롭게 모집·교류할 수 있는 공간"), `CMT-045`(행사 댓글의 작성자 규칙, 익명 금지. 게시글 쓰기 자격에 준용한다, 2026-12-07 사용자 결정), `SEC-118`(Rate Limiting. 작성·수정·삭제는 계정별 요청 한도 `BOARD_POST`를 쓴다, §7.1), `SEC-120`(필요 없는 개인정보를 모으지 않는다. 작성자 이름을 게시글에 복사하지 않는다)
-- 결정 기록: [board_posts/00 게시글 작성과 작성자 삭제](../adr/board_posts/00_board_post_create.md), [board_posts/01 게시글 목록과 상세](../adr/board_posts/01_board_post_list_and_detail.md), [board_posts/02 게시글 수정](../adr/board_posts/02_board_post_edit.md)
+- 결정 기록: [board_posts/00 게시글 작성과 작성자 삭제](../adr/board_posts/00_board_post_create.md), [board_posts/01 게시글 목록과 상세](../adr/board_posts/01_board_post_list_and_detail.md), [board_posts/02 게시글 수정](../adr/board_posts/02_board_post_edit.md), [board_posts/03 게시글 검색](../adr/board_posts/03_board_post_search.md)
 - 관련 계약: [10 행사 댓글 API](./10_event_comments.md) §2(쓰기 자격)·§3(본문 규칙)·§4.1(작성자 표시 이름)·§7.1(요청 한도), [03 행사 API](./03_events.md) §5.3.1(멱등 키)·§5.7(요청 한도), [05 EVENT_PARTNER 프로필 API](./05_event_partner_profile.md) §2(담당자 이름·소속, 문자열 정규화), [09 아티스트 프로필 API](./09_artist_profile.md)(활동명), [08 실명 본인확인 API](./08_identity_verification.md)(`VERIFIED_ARTIST`), [11 공연 가능 일정 API](./11_artist_schedules.md)(문자열만 받는 필드)
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
-> 상태: 2026-12-07 NSU-52 설계 세션에서 정했다. 2026-12-10 NSU-59 설계 세션이 목록·상세(§13)와 작성 `201`의 `Location`을 더했다. 2026-12-12 NSU-220 설계 세션이 작성자 수정(§14)과 응답의 `editedAt`을 더했다. 신고는 API 없이 운영자가 [runbook board_post_takedown](../runbook/board_post_takedown.md)으로 처리한다(ADR board_posts/02 결정 13). 신고 API와 관리자 삭제 API는 NSU-193이 만든다.
+> 상태: 2026-12-07 NSU-52 설계 세션에서 정했다. 2026-12-10 NSU-59 설계 세션이 목록·상세(§13)와 작성 `201`의 `Location`을 더했다. 2026-12-12 NSU-220 설계 세션이 작성자 수정(§14)과 응답의 `editedAt`을 더했다. 2026-12-12 NSU-255 설계 세션이 목록의 검색(§13.4)을 더했다. 신고는 API 없이 운영자가 [runbook board_post_takedown](../runbook/board_post_takedown.md)으로 처리한다(ADR board_posts/02 결정 13). 신고 API와 관리자 삭제 API는 NSU-193이 만든다.
 
 ---
 
@@ -17,7 +17,7 @@
 
 | 이 문서가 정하는 것 | 정하지 않는 것 |
 |---|---|
-| 게시글 작성과 작성자 삭제(§1~§6) | 검색(제목·본문·작성자. 후속 이슈, ADR board_posts/01) |
+| 게시글 작성과 작성자 삭제(§1~§6), 목록의 검색(§13.4) | 검색의 관련도 순서·강조 표시·결과 수(ADR board_posts/03) |
 | 목록과 상세(§13), 작성자 수정(§14) | 신고 API·관리자 삭제 API·숨김(NSU-193). 그 전의 신고는 운영자 절차(runbook board_post_takedown, §9) |
 | 누가 쓰고 읽고 지우는지(§2), 작성자 표시 이름(§4.1) | 관리자 삭제, 사용자 차단(관리 기능 후속 이슈) |
 | 중복 제출을 막는 멱등 키(§5) | 요청 한도 장치 자체([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)) |
@@ -247,7 +247,7 @@ Content-Type: application/json
 | 작성 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400`(JSON 문법·타입, `ProblemDetail`. 서버가 읽지 못하는 `Idempotency-Key`는 `VALIDATION_ERROR`) → `429 TOO_MANY_REQUESTS` → `400 VALIDATION_ERROR`(`Idempotency-Key` 없음·형식) → `403` 쓰기 자격(아래) → `400 VALIDATION_ERROR`(분류·제목·본문) → 같은 키의 글이 있으면 `404 BOARD_POST_NOT_FOUND`(지운 글) / `422 IDEMPOTENCY_KEY_REUSED`(다른 내용) / `201`(같은 내용, 그 글) → `201`(새 글) |
 | 수정 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `400`(JSON 문법·타입, `ProblemDetail`) → `429 TOO_MANY_REQUESTS` → `400 INVALID_BOARD_POST_ID` → `403` 쓰기 자격(아래) → `400 VALIDATION_ERROR`(분류·제목·본문) → `404 BOARD_POST_NOT_FOUND`(행 없음, 지운 글. 작성자도) → `403 ACCESS_DENIED`(작성자 아님) → `200` |
 | 삭제 | `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `429 TOO_MANY_REQUESTS` → `400 INVALID_BOARD_POST_ID` → `404 BOARD_POST_NOT_FOUND`(행 없음) → 작성자면 `204`(이미 지웠어도). 작성자가 아니면 `404 BOARD_POST_NOT_FOUND`(지운 글) → `403 ACCESS_DENIED` |
-| 목록 | `401` → `400 VALIDATION_ERROR`(`size`·`cursor`·`category`, §13.1) → `200` |
+| 목록 | `401` → `400`(쿼리의 퍼센트 인코딩이 틀림, `ProblemDetail`, §13.4) → `400 VALIDATION_ERROR`(`size`·`cursor`·`category`·`q`, §13.1·§13.4) → `200` |
 | 상세 | `401` → `400 INVALID_BOARD_POST_ID` → `404 BOARD_POST_NOT_FOUND`(행 없음, 지운 글) → `200` |
 
 쓰기 자격은 다음 순서로 본다. `403 ACCESS_DENIED`(계정이 `ACTIVE`가 아님) → `403 IDENTITY_VERIFICATION_REQUIRED`(ARTIST가 `VERIFIED_ARTIST`가 아님) → `403 PROFILE_REQUIRED`(프로필 없음).
@@ -294,7 +294,8 @@ Content-Type: application/json
 | `Idempotency-Key`가 없음, 형식이 틀림, 서버가 읽지 못하는 문자가 있음 | 400 | `VALIDATION_ERROR` |
 | 분류·제목·본문 규칙 위반(§3) | 400 | `VALIDATION_ERROR` |
 | JSON 문법 오류, 빈 요청 본문, 문자열이 아닌 `category`·`title`·`body` | 400 | Spring 표준 `ProblemDetail` |
-| 목록의 `size`·`cursor`·`category`가 규칙(§13.1)에 맞지 않음 | 400 | `VALIDATION_ERROR` |
+| 목록의 `size`·`cursor`·`category`·`q`가 규칙(§13.1·§13.4)에 맞지 않음. `q`를 두 번 이상 보냄 | 400 | `VALIDATION_ERROR` |
+| 목록 쿼리의 퍼센트 인코딩이 틀림(예: `q=%zz`, UTF-8이 아닌 바이트 `q=%ED%A0%80`) | 400 | Spring 표준 `ProblemDetail` |
 | 경로의 `postId` 형식 오류(수정, 삭제, 상세) | 400 | `INVALID_BOARD_POST_ID` |
 | 작성·수정에서 계정이 `ACTIVE`가 아님(`SUSPENDED`. `WITHDRAWN`은 아래 참고) | 403 | `ACCESS_DENIED` |
 | 작성·수정에서 ARTIST가 실명 본인확인을 하지 않음 | 403 | `IDENTITY_VERIFICATION_REQUIRED` |
@@ -424,6 +425,18 @@ DB가 관여하는 경우(FK, `CHECK`, 유니크, 동시 요청)는 실제 Postg
 | 목록·상세의 작성자 이름 | 탈퇴한 작성자(`WITHDRAWN`)와 프로필을 지운 작성자는 `author.name = null`이고 `author.role`은 그대로다. 정지된 작성자의 이름은 보인다. ARTIST는 활동명, 소속 있는 EVENT_PARTNER는 소속, 소속 없는 EVENT_PARTNER는 담당자 이름이다. 프로필 이름을 바꾸면 지난 글에 새 이름이 보인다 |
 | 목록의 SQL 문장 수 | 두 역할 작성자가 한 명씩 쓴 글 2개의 쪽과 두 역할 작성자 스무 명이 쓴 글 20개의 쪽(`size=20`)의 SQL 문장 수가 같다(`StatementCountingConfiguration`). 작성자 이름 때문에 항목마다 문장이 늘지 않는다. 한 역할만 있는 쪽은 다른 역할의 프로필을 읽지 않아 문장이 적으므로, 두 쪽 모두 두 역할을 섞는다 |
 | 목록의 실행 계획 | 앞 테스트가 남긴 dead tuple을 `VACUUM`으로 치운 뒤 3만 행 이하의 테스트 데이터(몰린 구간을 건너는 두 방향)를 넣고 `ANALYZE`한 뒤, 목록 `GET`이 보낸 실제 SQL을 simple query 프로토콜 연결에서 `EXPLAIN (GENERIC_PLAN)`으로 본다. 분류마다 첫 쪽·다음 쪽 계획이 `Limit` 바로 아래 그 분류의 부분 인덱스 `Index Scan`이고, `Filter`·`Sort`·`Bitmap` 노드가 없으며, 다음 쪽은 cursor 비교가 `Index Cond`에 있다. 분류 없음 두 문장은 같은 모양으로 `idx_board_posts_latest`를 쓴다. V33 없이는 실패한다(ADR board_posts/01 "분류마다 부분 인덱스(V33)") |
+| 검색 일치 | 제목, 본문, 작성자 표시 이름 가운데 하나에 검색어가 든 글만 나온다. 영문 대소문자가 달라도 맞는다(`Band`와 `bAND`). 가운데 공백도 글자다(`공연 모집`은 `공연모집`만 든 글에 맞지 않는다). 제목 끝과 본문 앞에 걸친 문자열은 맞지 않는다. `%`·`_`·`\`는 글자다. `100%`는 `100%`가 든 글에 맞고 `1000`만 든 글에 맞지 않는다. `a_c`는 `abc`에 맞지 않는다. `a\c`는 `a\c`가 든 글에 맞는다. 앞뒤 공백을 지운 값으로 찾는다 |
+| 검색과 목록 | 두 분류, 지운 글(지우기 전 제목·본문에 검색어가 있던 글), 정지된 작성자, 탈퇴한 작성자(`users.status`만 SQL로 바꾼 데이터. NSU-167 뒤에는 탈퇴하면 글이 지워진다), 프로필 없는 작성자의 글을 섞는다. 분류 없음·`RECRUITMENT`·`FREE`마다, 검색 결과를 `size=2`로 끝까지 넘긴 것이 같은 분류의 목록을 끝까지 넘긴 뒤 "검색 일치" 규칙으로 거른 것과 같은 글·같은 순서다. 지운 글은 나오지 않는다. 정지된 작성자의 글과 `author.name = null`인 글도 제목·본문으로 맞으면 나온다. 맞는 글이 없으면 `items: []`, `nextCursor: null`이다 |
+| 검색의 작성자 이름 | ARTIST 활동명, 소속 있는 EVENT_PARTNER의 소속, 소속 없는 EVENT_PARTNER의 담당자 이름으로 맞는다. 소속 있는 EVENT_PARTNER의 담당자 이름으로는 맞지 않는다. 소속이 빈 문자열이거나 공백뿐인 행(DB에 직접 넣는다)은 표시처럼 담당자 이름으로 맞는다. 탈퇴한 작성자와 프로필을 지운 작성자는 이름으로 맞지 않는다. 정지된 작성자는 이름으로 맞는다. 프로필 이름을 바꾸면 지난 글도 새 이름으로 맞고 옛 이름으로는 맞지 않는다. 이름에 든 `%`·`_`도 글자로 맞는다 |
+| 검색어 검사 | §10 "제목" 행의 거절 입력 가운데 HTTP로 보낼 수 있는 것(0자, 공백·NBSP만, 101자, NUL, 가운데·앞·뒤의 `LF`·`CR`·`TAB`, U+0007, U+0085, 가운데의 U+2028·U+2029)을 `q`로 보내면 `400 VALIDATION_ERROR`다. `q=`(빈 값)도 `400`이다. 100자(이모지 100개 포함)와 앞뒤에 공백을 붙인 100자는 `200`이다. 짝 없는 서로게이트는 UTF-8 쿼리로 보낼 수 없어 검색어 검사 단위 테스트(`String`에 넣어)에서 거절을 본다. `q=a&q=b`와 `q=a&q=a`는 `400 VALIDATION_ERROR`다. `q=a,b`는 `a,b`를 찾는다(`a`만 든 글은 나오지 않는다). 토큰 없이 `q=`·`q=%zz`를 보내면 `401`이다. 퍼센트 인코딩이 틀린 `q=%zz`와 UTF-8이 아닌 바이트 `q=%ED%A0%80`(서로게이트를 UTF-8 식으로 담은 것)은 토큰과 함께 실제 Tomcat으로 보내(`LogPrivacyTomcatIntegrationTest`와 같은 방식) `ProblemDetail` `400`이고 `200` 목록이 아닌지 확인한다(다르게 나오면 구현 세션이 설계 세션에 알린다). 틀린 `q`(빈 값, 101자)는 연결을 빌리지 않고 `400`이다(`BoardPostListValidationBorrowIntegrationTest`) |
+| 검색의 실행 계획 | ADR board_posts/03 "구현과 테스트 기준"의 실행 계획 테스트다. `VACUUM` 뒤 3,000행 이하를 넣고 `ANALYZE`한 뒤, 검색 `GET`이 보낸 실제 SQL을 simple query 연결에서 `force_custom_plan`으로 `EXPLAIN`한다. 분류 없음·모집·자유와 첫 쪽·다음 쪽마다, 드문 3글자 이상 검색어는 `BitmapOr` 아래에 `idx_board_posts_title_trgm`·`idx_board_posts_body_trgm`의 `Bitmap Index Scan`이 있고 `Seq Scan`이 없다. 흔한 검색어는 `Limit` 바로 아래가 그 분류의 목록 인덱스 `Index Scan`이고 `Sort`·`Bitmap` 노드가 없다. V35 없이는 실패한다 |
+| 검색의 한 시점 | 두 연결로 확인한다. 검색 `GET`이 작성자 이름 후보를 찾은 뒤(테스트 훅에서 멈춤) 다른 연결이 그 작성자의 프로필 이름을 바꾸고 커밋해도, 그 `GET`은 바꾸기 전 이름으로 맞은 글을 주고 응답의 `author.name`도 바꾸기 전 이름이다 |
+| 검색의 SQL 문장 | 이름으로 맞는 두 역할 작성자 2명의 쪽과 20명의 쪽(`size=20`)의 SQL 문장 수가 같다(`StatementCountingConfiguration`). 검색 트랜잭션의 첫 문장은 `transaction_timeout`을 `0`으로 끄는 `set_config`이고, 둘째 문장이 `transaction_timeout` 10초와 `plan_cache_mode = force_custom_plan`을 함께 건다. `q`가 없는 목록은 두 문장을 보내지 않는다. 검색의 글 문장에서 검색 조건(` AND (title ILIKE ? OR body ILIKE ? OR author_id = ANY(?))`)을 빼면 같은 분류·쪽의 목록 글 문장과 글자까지 같다 |
+| 검색어 로그 | 실제 Tomcat으로 표식 문자열이 든 검색 `200`과 검색어 `400`(101자)을 보낸 뒤, 앱 로그 어디에도 그 표식이 없다. §10 "로그" 행의 로그 호출 검사(`BoardPostLogArgumentsTest`)를 `community.author` 패키지로 넓히고, 허용 인자에 `candidateCount`(작성자 후보 수)를 더한다 |
+| 검색 인덱스 | `board_posts`에서 이름이 `_trgm`으로 끝나는 인덱스가 `idx_board_posts_title_trgm`·`idx_board_posts_body_trgm` 둘이고, 정의가 ADR board_posts/03 "V35 스케치"의 `indexdef`와 글자까지 같다. 테스트 DB에서 `show_trgm('공연장')`이 빈 배열이 아니다. V35의 첫 두 문장이 `transaction_timeout` 짝(10초)이고 `lock_timeout`이 3초다(`DatabaseTimeoutOrderTest`. 파일은 설명으로 찾는다) |
+| 검색의 수명 상한 | 검색 `GET`이 작성자 후보를 찾은 뒤(테스트 훅에서 멈춤) 그 트랜잭션의 `current_setting('transaction_timeout')`이 `10s`다. 훅에서 10초를 넘겨 멈추면 그 `GET`은 `500`이고, 이어지는 검색과 목록은 `200`이다(끊긴 연결이 풀에 남지 않는다). 역할 설정(`ALTER ROLE CURRENT_USER SET transaction_timeout = '30s'`, 테스트 끝에 `RESET`)으로 30초를 물려받은 연결에서도 같은 검색이 10초에 `500`이다(물려받은 타이머를 끄지 않으면 실패한다). 검색어 없는 목록 트랜잭션의 `transaction_timeout`은 `0`이다. `BoardPostStore`는 `DatabaseTimeoutRules.SET_CONFIG_FILES`에 있다 |
+| 트랜잭션 경계(검색) | `CommunityAuthors.idsNamedLike`를 트랜잭션 밖에서 부르면 바로 실패한다(`MANDATORY`) |
+| 문서(검색) | 목록의 `q`가 문자열(선택, `minLength` 1, `maxLength` 없음)로, 설명에 "앞뒤 공백을 지운 뒤 1~100자"와 §13.4가 함께 문서에 나오고, 목록 `400`의 설명에 `q`가 있다. 쿼리 전체를 받는 인자는 문서에 나오지 않는다(`OpenApiDocsIntegrationTest`) |
 | 목록·상세의 한 시점 | 두 연결로 확인한다. 목록 GET이 글을 읽은 뒤(테스트 훅에서 멈춤) 다른 연결이 그 쪽 작성자의 프로필 이름을 바꾸고 커밋해도, 그 GET의 응답에는 바꾸기 전 이름이 보인다. 상세도 같다(§13.3) |
 | 목록·상세와 요청 한도 | 목록·상세는 `BOARD_POST` 한도를 쓰지 않는다. 목록·상세를 한도의 연달아 건수(설정값, 지금 5)보다 한 번 더 부른 뒤에도 작성이 `201`이고, 작성·삭제로 한도를 다 쓴 뒤에도 목록·상세는 `200`이다 |
 | 문서(목록·상세) | 목록·상세의 오류 표(§7.2) 상태·`code`가 `@ApiResponse`와 같다. 목록의 `size`가 정수(1~100, 기본 20)로, `category`가 enum으로 문서에 나온다. 작성 `201`에 `Location` 헤더가 문서에 나온다(`OpenApiDocsIntegrationTest`) |
@@ -653,6 +666,7 @@ NSU-59가 더했다. 결정 근거는 [ADR board_posts/01](../adr/board_posts/01
 | `cursor` | X | 받은 `nextCursor`를 그대로 넣는다. 첫 쪽은 보내지 않는다(00 §5.1) |
 | `size` | X | 정수 1~100, 기본 20(00 §5.1) |
 | `category` | X | `RECRUITMENT` / `FREE`(§3). 대소문자를 구분한다. 보내지 않으면 두 분류 모두다 |
+| `q` | X | 검색어. 1~100자. 보내면 맞는 글만 준다(§13.4) |
 
 ```json
 { "items": [ { "...": "게시글(§4)" } ], "nextCursor": "djE6MTc5NjU2MDgwMjEyMzQ1NjowMW..." }
@@ -663,7 +677,7 @@ NSU-59가 더했다. 결정 근거는 [ADR board_posts/01](../adr/board_posts/01
 - 정렬은 `createdAt` 내림차순이고, 같으면 `id` 내림차순이다. 정렬에 쓰는 `createdAt`은 서버가 저장한 마이크로초 값이다. 응답의 `createdAt`은 초로 자른다(00 §4). 그래서 같은 초에 쓴 두 글은 응답 값이 같아도 저장한 시각 순서를 따르고, 저장한 시각까지 같을 때만 `id` 순서다(10 §5.1과 같다).
 - 지운 글(§6)은 빠진다. 자리로 남지 않는다.
 - `size`가 정수가 아니거나 1~100 밖이면, `cursor`의 형식이 틀리면, `category`가 목록 밖의 값이거나 대소문자가 다르거나 비었으면 `400 VALIDATION_ERROR`다. 같은 이름의 파라미터를 두 번 이상 보내도(예: `category=FREE&category=RECRUITMENT`) `400 VALIDATION_ERROR`다. 여러 분류를 한 번에 거르는 기능은 없다.
-- 모르는 쿼리 파라미터는 무시한다. 검색 파라미터는 없다(§0).
+- 모르는 쿼리 파라미터는 무시한다. 검색어 `q`는 §13.4에 있다.
 
 **cursor**
 
@@ -687,6 +701,47 @@ NSU-59가 더했다. 결정 근거는 [ADR board_posts/01](../adr/board_posts/01
 - 잠금을 잡지 않는다. 작성·수정·삭제·정지·탈퇴와 서로 기다리지 않는다.
 - 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수는 작성자 수와 관계없이 같다(§10 "목록의 SQL 문장 수").
 - 전체 목록은 V24의 `idx_board_posts_latest`(지운 글을 뺀 최신순)를 쓴다. 분류 목록은 V33의 분류마다 부분 인덱스(`idx_board_posts_recruitment_latest`, `idx_board_posts_free_latest`. 지운 글을 뺀 그 분류의 최신순)를 쓴다. 분류를 더하면 그 분류의 부분 인덱스도 함께 만든다(§8.1). 근거는 ADR board_posts/01 결정 9와 "분류마다 부분 인덱스(V33)"다.
+
+### 13.4 검색
+
+NSU-255가 더했다. 결정 근거는 [ADR board_posts/03](../adr/board_posts/03_board_post_search.md)에 있다.
+
+목록(§13.1)에 `q`를 함께 보내면 검색어에 맞는 글만 준다. 엔드포인트, 응답 모양, 정렬, `cursor`는 목록과 같다. 함께 바뀌는 코드와 문서, 겹치는 PR은 ADR board_posts/03에 있다.
+
+```http
+GET /api/v1/board-posts?q=%EB%B0%B4%EB%93%9C&category=RECRUITMENT&size=20
+```
+
+**맞는 글**
+
+- 제목, 본문, 작성자 표시 이름(§4.1) 가운데 하나라도 검색어를 포함하면 맞는다. 세 칸을 이어 붙여 찾지 않는다. 제목 끝과 본문 앞에 걸친 문자열은 맞지 않는다.
+- 검색어는 한 덩어리다. 가운데 공백도 글자라 `공연 모집`은 `공연모집`만 든 글에 맞지 않는다. 띄어 쓴 낱말을 따로 찾지 않는다.
+- 영문(A~Z) 대소문자는 구별하지 않는다. 다른 문자의 대소문자를 어떻게 맞출지는 계약하지 않는다(DB 로케일을 따른다). 유니코드 정규화를 하지 않으므로, 조합형과 완성형처럼 보이는 모양만 같은 글자는 맞지 않는다.
+- `%`, `_`, `\`도 글자로 찾는다.
+- 작성자 이름은 응답의 `author.name`과 같은 값으로만 맞는다. 소속이 있는 EVENT_PARTNER는 소속으로만 맞고, 담당자 이름으로는 맞지 않는다. `author.name = null`인 글(탈퇴한 작성자, 프로필이 없는 작성자)은 제목·본문으로만 맞는다. 정지된 작성자는 이름이 보이므로 이름으로도 맞는다.
+- 결과는 같은 `category`의 목록에서 맞는 글만 남긴 것이다. 지운 글은 나오지 않는다.
+
+**검색어 규칙**
+
+- 제목 규칙(§3)과 같다. 앞뒤 공백(NBSP, 폭 없는 공백 포함)을 지운 뒤 1~100자(코드포인트)여야 하고, 제어 문자(줄바꿈·탭 포함)와 U+2028·U+2029가 없어야 한다. 지운 뒤의 값으로 찾는다.
+- 어기면 `400 VALIDATION_ERROR`다. `q=`(빈 값)와 공백만 든 값도 `400`이다. 검색하지 않으려면 `q`를 빼고 보낸다.
+- `q`를 두 번 이상 보내면 같은 값이어도 `400 VALIDATION_ERROR`다(§13.1). 쉼표는 글자다. `q=a,b`는 `a,b`를 찾는다.
+- 검색어는 URL 인코딩해서 보낸다. 인코딩하지 않은 `+`는 공백으로 읽힌다. 퍼센트 인코딩이 틀리거나 UTF-8이 아닌 쿼리(예: `q=%zz`)는 Spring 표준 `400`(`ProblemDetail`, 00 §8)이다. 검색어를 버린 목록을 주지 않는다.
+
+**정렬과 쪽**
+
+- 정렬, `size`, `cursor`, 응답은 목록(§13.1)과 같다. 관련도 순서, 강조 표시, 결과 수는 없다.
+- 다음 쪽은 첫 쪽과 같은 `q`·`category`로 부른다. `q`나 `category`를 바꾸면 `cursor` 없이 첫 쪽부터 부른다. 다른 `q`로 받은 `cursor`를 넣은 결과는 계약이 아니다.
+- `nextCursor`가 있어도 다음 쪽이 빌 수 있다(§13.1과 같다).
+- 넘기는 사이에 아직 받지 않은 글의 제목·본문이나 작성자 이름이 바뀌면, 그 쪽을 받을 때의 값으로 맞는지 본다.
+
+**그 밖**
+
+- 같은 시점: 작성자 이름 찾기, 글 찾기, 응답의 작성자 이름 읽기가 읽기 전용 `REPEATABLE READ` 트랜잭션 하나다(§13.3). 이름으로 맞은 글과 응답의 이름이 같은 시점의 값이다.
+- 요청 한도: 쓰지 않는다(§7.1, 목록과 같다).
+- 로그: 검색어는 앱 로그에 남기지 않는다(§9). nginx 오류 로그의 남은 틈은 ADR board_posts/03 결정 11에 있다.
+- 비용: 쪽 하나는 게시글 표를 많아야 한 번 읽는다. trigram이 없거나 적은 검색어(1~2글자, 기호만 등)는 인덱스로 후보를 줄이지 못해 지운 글까지 표 전체를 순차로 읽고, 표가 커지면 느려질 수 있다. 응답 시간은 계약하지 않는다. 문장 하나가 10초를 넘거나, 수명 상한을 거는 문장부터 `COMMIT` 처리 시작까지의 구간에서 DB 타이머(10초)가 끝나면 `500`이다(커밋 처리에 들어간 뒤의 시간은 이 상한 밖이다. ADR db_timeouts/00 결정 3, ADR board_posts/03 결정 7. 그 앞의 연결 대여와 트랜잭션 시작은 이 상한 밖이다).
+- 인덱스: 제목·본문의 trigram GIN 부분 인덱스(V35, `idx_board_posts_title_trgm`·`idx_board_posts_body_trgm`)를 쓴다. 근거, 배포 직전 확인, 롤백은 ADR board_posts/03에 있다.
 
 ## 14. 수정
 

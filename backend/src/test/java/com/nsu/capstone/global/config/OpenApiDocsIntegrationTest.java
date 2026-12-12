@@ -679,6 +679,28 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
+    @DisplayName("게시글 목록의 q를 문자열(선택, minLength 1, maxLength 없음)로 적고 쿼리 전체를 받는 인자는 적지 않는다(14 §13.4)")
+    void documentsBoardPostSearchQuery() throws Exception {
+        JsonNode list = operation("get", "/api/v1/board-posts");
+        JsonNode query = parameter(list, "q");
+        JsonNode schema = query.path("schema");
+
+        assertThat(type(schema)).as(query.toString()).isEqualTo("string");
+        assertThat(query.path("required").asBoolean(false)).as(query.toString()).isFalse();
+        assertThat(schema.path("minLength").asInt(-1)).as(query.toString()).isEqualTo(1);
+        assertThat(schema.has("maxLength")).as(query.toString()).isFalse();
+        assertThat(query.path("description").asString())
+                .contains("앞뒤 공백을 지운 뒤 1~100자")
+                .contains("§13.4");
+        assertThat(list.path("responses").path("400").path("description").asString())
+                .contains("q");
+        List<String> names = new ArrayList<>();
+        list.path("parameters")
+                .forEach(parameter -> names.add(parameter.path("name").asString()));
+        assertThat(names).containsExactlyInAnyOrder("cursor", "size", "category", "q");
+    }
+
+    @Test
     @DisplayName("게시글 작성 201에 상세 경로 Location 헤더를 적는다(14 §5)")
     void documentsLocationOfCreatedBoardPost() throws Exception {
         JsonNode created =
