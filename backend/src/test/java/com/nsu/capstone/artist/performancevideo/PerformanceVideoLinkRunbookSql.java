@@ -43,6 +43,31 @@ final class PerformanceVideoLinkRunbookSql {
         return steps(rawBlock("### 공연 영상 링크 신고 처리 SQL"));
     }
 
+    static List<Step> verifySteps() throws IOException {
+        return steps(rawBlock("### 공연 영상 링크 신고 처리 뒤 확인"));
+    }
+
+    /** "신고 처리 뒤 확인" 절의 확인 SQL을 신고 처리 기록 ID 하나로 돌린다. */
+    static List<Map<String, String>> verify(JdbcTemplate jdbc, Object takedownId) throws IOException {
+        List<Step> steps = verifySteps();
+        Map<String, String> variables = Map.of("takedown_id", takedownId.toString());
+        return jdbc.execute(
+                (ConnectionCallback<List<Map<String, String>>>) connection -> run(connection, steps, variables));
+    }
+
+    /** "신고 처리 뒤 확인" 절의 대상 아티스트 상태 조회. 절 안의 들여쓴 두 번째 sql 블록이다. */
+    static List<Map<String, String>> targetStatus(JdbcTemplate jdbc, String targetArtistId) throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        int query = runbook.indexOf("SELECT status FROM users");
+        assertThat(query).as("runbook의 대상 상태 조회").isNotNegative();
+        int open = runbook.lastIndexOf("```sql\n", query) + 7;
+        List<Step> steps =
+                steps(runbook.substring(open, runbook.indexOf("```", open)).stripIndent());
+        Map<String, String> variables = Map.of("target_artist_id", targetArtistId);
+        return jdbc.execute(
+                (ConnectionCallback<List<Map<String, String>>>) connection -> run(connection, steps, variables));
+    }
+
     /** 제목 아래 첫 sql 블록의 본문. {@code \set}·{@code \bind} 줄도 그대로 둔다. */
     static String rawBlock(String heading) throws IOException {
         String runbook = Files.readString(RUNBOOK);

@@ -10,11 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,7 +44,6 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
     private static final Path RUNBOOK = Paths.get("../docs/runbook/external_account_takedown.md");
     private static final Pattern TAKEDOWN_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 SQL.*?```sql\\n(.*?)```");
-    private static final Pattern VERIFY_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 뒤 확인.*?```sql\\n(.*?)```");
 
     private static final long WAIT_SECONDS = 10;
 
@@ -196,7 +193,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         assertThat(ids()).containsExactly(later);
         assertThat(rows).extracting(row -> row.get("link_id")).containsOnlyNulls();
 
-        List<Map<String, String>> verified = runQuery(verifySql(rows.get(0).get("takedown_id")));
+        List<Map<String, String>> verified = verify(rows.get(0).get("takedown_id"));
         assertThat(ids()).containsExactly(later);
         assertThat(verified).extracting(row -> row.get("link_id")).containsOnlyNulls();
     }
@@ -218,8 +215,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
             assertThat(takedown.get(0).get("link_id")).as("신고 처리 SQL이 지운 줄").isNull();
             assertThat(ids()).as("신고 처리 SQL이 보지 못한 추가").hasSize(1);
 
-            List<Map<String, String>> verified =
-                    runQuery(verifySql(takedown.get(0).get("takedown_id")));
+            List<Map<String, String>> verified = verify(takedown.get(0).get("takedown_id"));
 
             assertThat(verified).hasSize(1);
             assertThat(verified.get(0).get("link_id")).as("확인 SQL이 지운 줄").isNotNull();
@@ -236,17 +232,17 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 "(SELECT recorded_at FROM performance_video_link_takedowns WHERE id = '" + takedownId
                         + "') - interval '1 minute'");
 
-        List<Map<String, String>> first = runQuery(verifySql(takedownId));
+        List<Map<String, String>> first = verify(takedownId);
         assertThat(first).hasSize(1);
         assertThat(first.get(0).get("link_id")).isEqualTo(missed.toString());
         assertThat(first.get(0).get("artist_id")).isEqualTo(artist.getId().toString());
         assertThat(ids()).isEmpty();
 
-        List<Map<String, String>> again = runQuery(verifySql(takedownId));
+        List<Map<String, String>> again = verify(takedownId);
         assertThat(again).hasSize(1);
         assertThat(again.get(0).get("link_id")).isNull();
 
-        assertThat(runQuery(verifySql(UUID.randomUUID()))).isEmpty();
+        assertThat(verify(UUID.randomUUID())).isEmpty();
     }
 
     @Test
@@ -389,10 +385,43 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
+    void 제목이_공연_영상_링크로_시작하는_모든_절의_코드_블록에는_값을_문장에_붙이는_psql_변수_꼴이_없다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        Matcher headings = Pattern.compile("(?m)^#{2,3} .*$").matcher(runbook);
+        List<Integer> starts = new ArrayList<>();
+        List<String> titles = new ArrayList<>();
+        while (headings.find()) {
+            starts.add(headings.start());
+            titles.add(headings.group());
+        }
+        Pattern pasted = Pattern.compile(":'[a-z_]+'");
+        List<String> offending = new ArrayList<>();
+        int checked = 0;
+        for (int index = 0; index < titles.size(); index++) {
+            if (!titles.get(index).startsWith("### 공연 영상 링크")) {
+                continue;
+            }
+            checked++;
+            int end = index + 1 < starts.size() ? starts.get(index + 1) : runbook.length();
+            Matcher codeBlocks = Pattern.compile("(?s)```.*?```").matcher(runbook.substring(starts.get(index), end));
+            while (codeBlocks.find()) {
+                Matcher found = pasted.matcher(codeBlocks.group());
+                while (found.find()) {
+                    offending.add(titles.get(index) + " " + found.group());
+                }
+            }
+        }
+
+        assertThat(checked).as("제목이 '공연 영상 링크'로 시작하는 절 수").isGreaterThanOrEqualTo(5);
+        assertThat(offending).as("값을 문장에 붙이는 `:'이름'` 꼴(\\bind로 넘겨야 한다)").isEmpty();
+    }
+
+    @Test
     void 신고_처리_뒤_확인_SQL의_takedown_id는_psql_변수로_넘기는_그대로다() throws IOException {
         assertThat(PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 뒤 확인"))
-                .contains("WHERE id = (:'takedown_id')::uuid")
-                .doesNotContain("\\bind");
+                .contains("WHERE id = $1::uuid")
+                .contains("\\bind :takedown_id \\g")
+                .doesNotContain(":'takedown_id'");
     }
 
     @Test
@@ -483,7 +512,10 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         String runbook = Files.readString(RUNBOOK);
         String verify = between(runbook, "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
 
-        assertThat(verify).contains("SELECT status FROM users WHERE id = (:'target_artist_id')::uuid;");
+        assertThat(verify)
+                .contains("SELECT status FROM users WHERE id = $1::uuid")
+                .contains("\\bind :target_artist_id \\g")
+                .doesNotContain(":'target_artist_id'");
         assertThat(runbook).doesNotContain("WHERE id = '<");
     }
 
@@ -539,9 +571,12 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
         changeStatus(artist, "WITHDRAWN");
 
-        assertThat(runQuery(verifySql(takedownId)))
-                .as("탈퇴가 신고 처리 기록을 지운 뒤의 확인 SQL")
-                .isEmpty();
+        assertThat(verify(takedownId)).as("탈퇴가 신고 처리 기록을 지운 뒤의 확인 SQL").isEmpty();
+        assertThat(PerformanceVideoLinkRunbookSql.targetStatus(
+                        jdbcTemplate, artist.getId().toString()))
+                .as("그때 runbook의 대상 상태 조회")
+                .extracting(row -> row.get("status"))
+                .containsExactly("WITHDRAWN");
     }
 
     /** 신고 처리 SQL의 첫 결과(대상 아티스트의 id, status)를 빼고 처리 결과 줄만 남긴다. */
@@ -590,41 +625,9 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         return PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, platform, videoId, targetArtistId);
     }
 
-    /** runbook "공연 영상 링크 신고 처리 뒤 확인" 절의 SQL에 신고 처리 기록 ID를 넣은 것. */
-    static String verifySql(Object takedownId) throws IOException {
-        return block(VERIFY_BLOCK, "공연 영상 링크 신고 처리 뒤 확인").replace(":'takedown_id'", "'" + takedownId + "'");
-    }
-
-    /** runbook SQL을 psql처럼 돌리고 그 안의 SELECT 결과 줄을 열 이름과 값(문자열)으로 돌려준다. */
-    List<Map<String, String>> runQuery(String sql) {
-        return jdbcTemplate.execute((ConnectionCallback<List<Map<String, String>>>) connection -> {
-            List<Map<String, String>> rows = new ArrayList<>();
-            try (Statement statement = connection.createStatement()) {
-                boolean hasResultSet = statement.execute(sql);
-                while (hasResultSet || statement.getUpdateCount() != -1) {
-                    if (hasResultSet) {
-                        try (ResultSet result = statement.getResultSet()) {
-                            while (result.next()) {
-                                Map<String, String> row = new LinkedHashMap<>();
-                                for (int column = 1;
-                                        column <= result.getMetaData().getColumnCount();
-                                        column++) {
-                                    row.put(result.getMetaData().getColumnLabel(column), result.getString(column));
-                                }
-                                rows.add(row);
-                            }
-                        }
-                    }
-                    hasResultSet = statement.getMoreResults();
-                }
-            } catch (SQLException e) {
-                try (Statement rollback = connection.createStatement()) {
-                    rollback.execute("ROLLBACK");
-                }
-                throw e;
-            }
-            return rows;
-        });
+    /** runbook "공연 영상 링크 신고 처리 뒤 확인" 절의 SQL을 신고 처리 기록 ID 하나로 돌린다. */
+    private List<Map<String, String>> verify(Object takedownId) throws IOException {
+        return PerformanceVideoLinkRunbookSql.verify(jdbcTemplate, takedownId);
     }
 
     private UUID insertLinkCreatedAt(User owner, String videoId, String createdAtSql) {
