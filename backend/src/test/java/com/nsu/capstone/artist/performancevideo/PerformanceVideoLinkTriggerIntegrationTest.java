@@ -41,6 +41,16 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
         assertThat(linkRows(other)).isOne();
     }
 
+    /** 17 §9 "롤백": 앱이 롤백돼 있어도 표와 트리거는 남으므로, 앱 없이 `users` UPDATE만으로 링크가 지워져야 한다. */
+    @Test
+    void 앱_없이_users_UPDATE만으로_탈퇴하면_트리거가_링크를_지운다() {
+        insertYoutubeRows(artist, 3);
+
+        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId());
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
     @Test
     void 탈퇴하면_그_아티스트를_대상으로_한_신고_처리_기록만_지워진다() {
         User other = newUser(UserRole.ARTIST, "takedown-other@example.com");
