@@ -160,6 +160,7 @@ Spring Boot 서비스 API 전체에 적용하는 규칙이다. 개별 API 문서
   - 서버가 읽지 못하는 헤더도 같은 단계라 세지 않는다. 허용하지 않는 문자가 든 헤더를 MVC가 메서드 인자로 읽는 순간 보안 방화벽이 거절하고, 응답은 `400 VALIDATION_ERROR`다(첫 사례: [14 §7.1](./14_board_posts.md#71-검사-순서)의 `Idempotency-Key`).
   - 역할 `403`과 JSON 문법·타입 `400`의 순서는 역할 검사 방식에 따라 다르다. URL 규칙·모듈 인터셉터는 JSON보다 먼저이고, `@PreAuthorize`는 JSON 다음이다.
   - 한도와 API별 검사 순서는 각 계약 문서에 있다. Redis를 쓸 수 없을 때 한도마다 서버 메모리로 세거나 `503 RATE_LIMIT_UNAVAILABLE`로 막는다([signup-terms-and-send-limits §1.6](./signup-terms-and-send-limits.md#16-redis를-쓸-수-없을-때)).
+- 무대 도면([20](./20_event_stage_plan.md) §6)의 기능별 `code`: `UNSUPPORTED_STAGE_PLAN_FORMAT`·`STAGE_PLAN_DIMENSIONS_OUT_OF_RANGE`(`400`), `STAGE_PLAN_UNAVAILABLE`·`STAGE_PLAN_BUSY`(`503`, `Retry-After` 없음). multipart 본문을 읽을 수 없으면 04·16과 같이 `400 VALIDATION_ERROR`다.
 
 구현 메모:
 
@@ -213,7 +214,7 @@ API를 새로 만들거나 바꿀 때 아래를 지킨다.
 )
 ```
 
-지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정, 게시판, 관심 아티스트, 회원 탈퇴
+지금 쓰는 태그 이름: 로그인, OAuth, 아티스트 가입, EVENT_PARTNER 가입, 행사, 지역, EVENT_PARTNER 프로필, Trust Profile, 외부 계정, 실명 본인확인, 아티스트 프로필, 공연 가능 일정, 댓글, 곡, AI 추천 설정, 게시판, 관심 아티스트, 회원 탈퇴, 행사 무대 도면
 
 - 계약을 바꾸는 PR은 md 에러 표와 `@ApiResponse`를 함께 고친다. 둘이 같은지 검사하는 테스트는 일부 API에만 있다(`OpenApiDocsIntegrationTest`의 `documentsErrorResponsesFromContract`, `documentsTokenResponsesFromContract`). 나머지는 PR 리뷰에서 확인한다.
 - 2026-10-20 기준 identity API(가입·로그인·OAuth)는 `@ApiResponse`가 없다. 병합 뒤 identity 담당자에게 handoff로 넘긴다. 나중에 만든 토큰 재발급·로그아웃(NSU-74)에는 달았다.
@@ -258,4 +259,5 @@ API를 구현하거나 바꾼 PR이 병합되면 Slack `#dev`에서 프론트 �
 - 앞단 프록시(nginx)가 더 큰 본문(권장값 1MiB 초과, 곡 업로드 두 경로는 37MiB 초과, 프로필 이미지 경로는 11MiB 초과)을 먼저 거절하면, 응답은 `413`이지만 본문이 `{code, message}`가 아니고 `X-Request-Id`도 없다(§11). 클라이언트는 `413`을 상태 코드로 분기한다.
 - 파일 업로드 API(04 §1의 두 경로와 [16](./16_profile_image.md)의 `PUT /api/v1/me/profile-image`)의 multipart 요청에는 64KiB 상한과 위 판정 순서가 걸리지 않는다. 상한(파일 10MiB, 요청 36MiB)과 `413`의 형식·자리는 04 §2.2와 16 §2.2를 따른다.
 - 파일 업로드 API(위 세 업로드 매핑) 밖의 요청이 `Content-Type: multipart/*`이면(같은 주소의 `DELETE` 포함), 서버는 본문을 읽지 않고 `415`(Spring 표준 `ProblemDetail`)로 거절한다. 메서드(`GET` 포함)와 상관없고, 인증(`401`)을 포함한 다른 판정보다 먼저다. 다만 `Content-Length`가 64KiB를 넘으면 위 `413`이 먼저다. 그 경로가 multipart를 받지 않기 때문이다([ADR music_upload/04](../adr/music_upload/04_music_upload_write_path.md) §7.2, NSU-89).
+- 무대 도면 `PUT /api/v1/events/{eventId}/stage-plan`([20](./20_event_stage_plan.md))도 파일 업로드 API다(네 번째 업로드 매핑). 위의 64KiB 예외와 `415` 예외는 이 매핑에도 같고, 상한(파일 10MiB, 요청 36MiB)과 `413`의 자리는 20 §2.2를 따른다. 앞단 nginx 권장값은 이 경로도 11MiB 초과 거절이다. 같은 주소의 `GET`·`DELETE`에 multipart 본문을 보내면 위 규칙대로 `415`다.
 - 64KiB보다 큰 본문이 필요한 API를 만들면 그 API 계약과 위 ADR에 예외를 적는다.

@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(58);
+        assertThat(otherApis).hasSize(61);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -267,6 +267,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/me/profile-image")) {
             return "프로필 이미지";
+        }
+        if (path.endsWith("/stage-plan")) {
+            return "행사 무대 도면";
         }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
@@ -358,6 +361,9 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
         put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
+        get    | /api/v1/events/{eventId}/stage-plan    | 200 | StagePlanResponse
+        put    | /api/v1/events/{eventId}/stage-plan    | 200 | StagePlanResponse
+        delete | /api/v1/events/{eventId}/stage-plan    | 204 | ''
         """)
     @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
@@ -373,6 +379,7 @@ class OpenApiDocsIntegrationTest {
     @CsvSource(delimiter = '|', textBlock = """
         post | /api/v1/me/music | file:binary,title:string,isCover:boolean,isOwnComposition:boolean,hasThirdPartyRights:boolean,isCollectivelyManaged:boolean,isRightsWarranted:boolean,rightsWarrantyVersion:string,licenseFiles:binary[] | file,title,isCover,isOwnComposition,hasThirdPartyRights,isCollectivelyManaged,isRightsWarranted,rightsWarrantyVersion
         put  | /api/v1/me/music/{musicId}/copyright-registration | registrationNumber:string,certificate:binary | registrationNumber,certificate
+        put  | /api/v1/events/{eventId}/stage-plan | file:binary | file
         """)
     @DisplayName("곡 API의 multipart 파트 이름·타입·필수 여부를 계약(04 §2.1·§3.1)대로 적는다")
     void documentsMusicMultipartParts(String method, String path, String parts, String required) throws Exception {

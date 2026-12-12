@@ -51,6 +51,7 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `saved_artists` | V31 트리거가 상태 전환 때 저장한 쪽과 저장된 쪽의 행을 지운다. |
 | `performance_video_links`, `performance_video_link_takedowns` | #420(V34)이 병합되면 그 트리거가 상태 전환 때 지운다. 병합할 때 탈퇴 시험과 운영자 runbook의 확인 조회에 두 표를 더한다. |
 | `profile_images` | V29 트리거가 상태 전환 때 행을 지우고 파일 키를 삭제 대기열에 넣는다([ADR profile_image/00](../profile_image/00_profile_image_api.md) D9). |
+| `event_stage_plans`, `event_stage_plan_deletions` | 행사를 소프트 삭제할 때(`events.deleted_at`, 탈퇴 포함) V37 트리거가 같은 트랜잭션에서 도면 행을 지우고 파일 키를 `event_stage_plan_deletions`에 넣는다. 파일은 정리 작업이 지운다. 행사 소프트 삭제는 `READ COMMITTED`여야 한다([ADR event_stage_plan/00](../event_stage_plan/00_event_stage_plan_api.md) D7). |
 | `audio_url_issuances` | V25 트리거가 상태 전환 때 그 회원이 받은 재생 기록을 지운다([ADR recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D9). |
 | `ai_analysis_consents`, `ai_recommendation_revisions` | 아티스트별 동의 잠금을 잡고 지운다([ADR ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md) 결정 7). |
 | `event_comments` | 그 회원이 쓴 댓글을 삭제 처리하고 본문을 비운다. 행과 답글의 위치는 남는다. |
