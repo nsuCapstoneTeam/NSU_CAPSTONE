@@ -17,7 +17,7 @@
 | 대상 | 호출자의 삭제하지 않은 곡. 없는 곡, 이미 삭제한 곡(사유 무관), 다른 아티스트의 곡은 `404 MUSIC_NOT_FOUND` | §3, Rationale |
 | 권리 중단된 곡 | `409 MUSIC_RIGHTS_SUSPENDED`. 곡과 서류를 그대로 둔다(2026-12-10 사용자 결정). NSU-104에서 다시 정한다. 삭제 전에 중단된 채 (운영자가) 지운 곡은 원본만 지우고 이용허락서·등록증을 남긴다 | §3, §5 |
 | 삭제 동작 | 소프트 삭제. `audio_revision`만 1 올리고(서버 협의 015 결정 3-7) revision 행은 만들지 않는다(music_upload/04 §4). 곡 행, 신고·동의 기록, 등록 칸, 권리 중단 기록은 남는다 | §4 |
-| 잠금·대기 | music_upload/04 §5의 잠금 순서. 쓰기 허가·잠금 대기가 3초를 넘으면 새 코드 `503 MUSIC_DELETE_BUSY`. DB 연결 대기 초과는 등록 정보 제출과 같은 규칙 | §3, §4 |
+| 잠금·대기 | music_upload/04 §5의 잠금 순서. 쓰기 허가·잠금 대기가 3초를 넘으면 새 코드 `503 MUSIC_DELETE_BUSY`. DB 연결 대기 초과는 공통 `503 SERVER_BUSY`(db_timeouts/03) | §3, §4 |
 | 파일 | 커밋 직후 삭제(빠른 길) + 정리 작업(1분마다, 한 번에 100곡, 실패하면 1분부터 두 배씩 최대 1시간 간격) | §5 |
 | 정리 상태 | `music`에 칸 4개(`objects_purged_at`, `objects_purge_attempts`, `objects_purge_due_at`, `objects_retain_documents`). 대기열 표를 두지 않는다 | §5, Rationale |
 | 저장소를 끈 서버 | 삭제는 `204`(DB만). S3를 부르지 않고 정리 작업도 쉰다. 저장소를 켜면 정리 작업이 밀린 곡을 지운다 | §5 |
@@ -53,7 +53,7 @@
 - 삭제할 수 있는 곡: 처리 상태(`PROCESSING`·`ACTIVE`·`FAILED`)와 권리 근거(`DECLARED`·`VERIFIED`·`DEMO_SEED`)를 가리지 않는다. 시연 시드 곡은 시드가 곡마다 새 키로 파일을 올리므로(`DemoMusicSeed`) 지워도 다음 시드에 영향이 없다.
 - **이미 삭제한 곡은 `404`다.** AI 거절로 서버가 지운 곡도 같다. 화면은 `404`를 "이미 삭제됨"으로 보고 목록을 다시 부른다(Rationale).
 - **권리 중단된 곡은 `409 MUSIC_RIGHTS_SUSPENDED`다(2026-12-10 사용자 결정).** 분쟁 중인 곡의 이용허락서를 지울지 보존할지(music_upload/02 §8 남은 결정 5)가 정해지지 않았다. 지우면 되돌릴 수 없으므로 NSU-104가 정할 때까지 곡과 서류를 그대로 둔다. 허용으로 바꾸면 이 검사만 뺀다. 중단된 곡을 지우는 쓰기는 DB 트리거가 서류 보존 곡으로 표시한다(§5).
-- DB 연결을 연결 대기 상한 안에 빌리지 못하면 등록 정보 제출과 같은 규칙을 따른다(04 §2.3 마지막 항목). 지금 main에서는 유스케이스 전체를 `MusicTransactions.unlessConnectionWaitEnds(MUSIC_DELETE_BUSY, …)`로 감싸 `503 MUSIC_DELETE_BUSY`다. 열린 PR #389(NSU-226)는 곡 쓰기의 이 감싸기를 없애고 연결 대기 실패를 전역 처리기의 공통 `503`으로 바꾼다. 두 PR 가운데 나중에 머지되는 쪽이 삭제 경로도 같은 규칙으로 맞추고, 계약 04 §1.3·§4·§5의 삭제 문장을 함께 고친다(§8).
+- DB 연결을 연결 대기 상한 안에 빌리지 못하면 등록 정보 제출과 같은 규칙을 따른다(04 §2.3 마지막 항목). 전역 처리기의 공통 `503 SERVER_BUSY`와 `Retry-After: 1`이다([db_timeouts/03](../db_timeouts/03_connection_wait_response.md) Decision 5). **2026-12-12 바뀜:** 이 PR(#423)이 먼저 머지돼 유스케이스 전체를 `MusicTransactions.unlessConnectionWaitEnds(MUSIC_DELETE_BUSY, …)`로 감싸 `503 MUSIC_DELETE_BUSY`였다. 나중에 머지된 #389(NSU-226)가 감싸기를 없애고 계약 04 §1.3·§4·§5의 삭제 문장을 함께 고쳤다(§8).
 
 ## 4. 삭제 동작
 
@@ -264,7 +264,7 @@ CREATE INDEX idx_music_objects_purge_pending ON music ((COALESCE(objects_purge_d
 | Lombok 검사 목록 | 새 `src/main/java` 파일을 `lombok-style-files.txt`에 더한다 |
 
 - 열린 PR과 겹치는 곳: #389가 `MusicTransactions`·`MusicUploads`·`CopyrightRegistrations`·`ErrorCode`·`lombok-style-files.txt`를 고치고, #388이 `MusicConfig`를 고친다. 그래서 정리 작업은 `MusicConfig`가 아니라 새 설정 클래스에 두고, 나머지는 다른 줄을 고친다. 먼저 머지된 쪽에 맞춘다.
-- 연결 대기(§3 마지막 항목): 구현을 시작할 때 #389가 main에 있으면 `MusicDeletions`는 `unlessConnectionWaitEnds`로 감싸지 않고 전역 처리기를 따른다. 없으면 `CopyrightRegistrations`처럼 감싸 `MUSIC_DELETE_BUSY`로 답한다. 이 PR이 먼저 머지되면 #389가 `MusicDeletions`의 감싸기도 함께 없앤다(지휘 세션이 #389 세션에 알린다).
+- 연결 대기(§3 마지막 항목): 구현을 시작할 때 #389가 main에 있으면 `MusicDeletions`는 `unlessConnectionWaitEnds`로 감싸지 않고 전역 처리기를 따른다. 없으면 `CopyrightRegistrations`처럼 감싸 `MUSIC_DELETE_BUSY`로 답한다. 이 PR이 먼저 머지되면 #389가 `MusicDeletions`의 감싸기도 함께 없앤다(지휘 세션이 #389 세션에 알린다). 이 PR이 먼저 머지됐고, #389가 감싸기를 없앴다(2026-12-12).
 
 ## 9. 테스트 기준
 

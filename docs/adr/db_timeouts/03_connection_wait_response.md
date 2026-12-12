@@ -25,7 +25,8 @@
    - `503`은 `ErrorCode`로 낸다. logging/01 Decision 5가 Spring 표준 예외(`ErrorResponseException`·`ResponseStatusException` 포함)의 5xx를 `500`으로 바꾸기 때문이다. 처리기는 표준 예외를 만들지 않고 `ErrorResponse.from(ErrorCode.SERVER_BUSY)`로 응답을 만든다.
 
 3. **보안 필터는 처리기에 닿지 않으므로 같은 응답을 직접 쓴다.**
-   - 시연 서버 쓰기 판정(`DemoWriteFilter`, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md) "공개 쓰기"): DB 오류를 잡는 자리 맨 앞에서 연결 대기 실패를 가른다. 연결 대기 실패면 `ConnectionWaitFailure.log`로 남기고, `Retry-After: 1`과 `SERVER_BUSY` 본문을 직접 쓰고 끝낸다. 그 밖의 DB 오류는 지금처럼 `500`이다.
+   - 탈퇴 확인(`WithdrawnAccountFilter`, [authentication/02](../authentication/02_account_withdrawal.md) D3): 인증한 요청마다 계정 행을 읽는다. DB 오류를 잡는 자리 맨 앞에서 연결 대기 실패를 가른다. 연결 대기 실패면 `ConnectionWaitFailure.log`로 남기고, `Retry-After: 1`과 `SERVER_BUSY` 본문을 직접 쓰고 끝낸다. 그 밖의 DB 오류는 지금처럼 `500`이다.
+   - 시연 서버 쓰기 판정(`DemoWriteFilter`, [identity_verification/00](../identity_verification/00_mvp_sandbox_identity_verification.md) "공개 쓰기")은 DB를 읽지 않는다. 탈퇴 확인이 읽은 계정 행을 쓴다. **2026-12-12 바뀜:** 처음에는 이 필터가 계정을 읽어 연결 대기 분기를 여기에 두었다. #428(NSU-167)이 계정 조회를 탈퇴 확인으로 옮겨, 분기도 그쪽으로 옮겼다.
    - 예외를 던지지 않는 이유는 필터의 기존 주석과 같다. 던지면 `/error` 디스패치가 응답을 만든다. PR #362(NSU-217) 전에는 그 디스패치가 익명이라 `401`이 되어 화면이 다시 로그인을 안내했다. #362가 머지된 뒤로는 실제 상태(`500`)를 받지만, Spring Boot 기본 오류 응답이라 `SERVER_BUSY`와 `Retry-After`가 없다. 어느 쪽이든 응답을 직접 쓴다.
    - 관리자 키 조회와 접속기록 저장(`AdminSecurityConfig`)은 실패를 이미 `HandlerExceptionResolver`로 넘긴다. 새 처리기가 받으므로 코드는 그대로이고 주석만 고친다.
    - 로그인은 컨트롤러가 부른 `LoginService` 안에서 인증한다. 연결 대기 실패가 `InternalAuthenticationServiceException`에 싸여 처리기로 오고, 새 처리기가 원인 사슬로 받는다.
@@ -40,7 +41,8 @@
    - 곡 업로드(`MusicUploads`)와 등록 정보 제출(`CopyrightRegistrations`)은 유스케이스 전체를 `MusicTransactions.unlessConnectionWaitEnds`로 감싸, 연결 대기 실패를 `503 MUSIC_UPLOAD_UNAVAILABLE`·`503 COPYRIGHT_REGISTRATION_BUSY`로 바꿨다(db_timeouts/01 Decision 4, music_upload/04 §5).
    - 이 감싸기는 원인을 버린다. 그대로 두면 새 처리기가 연결 대기 실패를 알아보지 못한다. 감싸기를 없애면 Decision 1의 공통 응답이 된다.
    - `MUSIC_UPLOAD_UNAVAILABLE`과 `COPYRIGHT_REGISTRATION_BUSY`는 자기 원인(처리 자리 대기, 쓰기 허가 대기 등)에 그대로 쓴다.
-   - `unlessConnectionWaitEnds`는 서명과 동작을 그대로 둔다. NSU-228이 AI 음원 등록(`RevisionTransitions`, HTTP 응답이 없는 백그라운드 작업)에 쓴다(db_timeouts/02 Decision 3). 판별만 `ConnectionWaitFailure.isCauseOf`로 옮긴다. javadoc에 "원인을 버리므로 HTTP 응답을 정하는 데 쓰지 않는다"를 적는다.
+   - 곡 삭제(`MusicDeletions`, [music_upload/09](../music_upload/09_music_delete.md))도 같은 감싸기로 연결 대기 실패를 `503 MUSIC_DELETE_BUSY`로 바꿨다(#423). 같은 이유로 감싸기를 없앤다(2026-12-12). `MUSIC_DELETE_BUSY`는 쓰기 허가·잠금 대기 초과에만 남는다.
+   - `unlessConnectionWaitEnds`는 서명과 동작을 그대로 둔다. 이 PR 뒤 운영 코드의 호출처는 없다. NSU-228이 AI 음원 등록(`RevisionTransitions`, HTTP 응답이 없는 백그라운드 작업)에 쓴다(db_timeouts/02 Decision 3). 판별만 `ConnectionWaitFailure.isCauseOf`로 옮긴다. javadoc에 "원인을 버리므로 HTTP 응답을 정하는 데 쓰지 않는다"를 적는다.
 
 6. **커밋한 뒤의 연결 대기 실패도 같은 `503`이다. 이미 반영된 것은 계약이 경로마다 적는다.**
    - 행사 추천: 결과 저장을 커밋한 뒤 응답을 만들다 실패하면 결과는 저장되어 생성 횟수에 든다. 1분 안에 다시 보내면 앞선 검사(행사 상태, 생성 잠금)를 통과한 뒤 생성 횟수 검사에서 `429`다. 그사이 행사가 취소되는 등 앞선 검사에 걸리면 그 응답(예: `409 EVENT_CANCELLED`)이 먼저다([API 02 §5](../../api/02_recommendation_trust_and_new_artist.md)). db_timeouts/01이 적은 기존 동작과 같고 응답만 `500`에서 바뀐다.
@@ -53,7 +55,7 @@
    - 사슬에서 찾은 `SQLTransientConnectionException`에 원인이 없으면 WARN 한 줄이다. 풀에 기록된 최근 연결 오류가 없다는 뜻이고, 대개 풀이 찬 것이다. 문장에는 예외 클래스 이름 사슬만 넣는다. 스택과 예외 메시지는 남기지 않는다.
      - 예: `DB 연결 대기 상한을 넘겨 503으로 응답했다: CannotCreateTransactionException > JDBCConnectionException > SQLTransientConnectionException`
    - 원인이 있으면 ERROR와 스택이다(`log.error("DB 연결 대기 상한을 넘겼고 풀에 최근 연결 오류가 기록돼 있어 503으로 응답했다", e)`). Hikari는 풀이 기록한 마지막 연결 오류(`lastConnectionFailure`)를 원인으로 단다. 새 연결 만들기 실패(DB 꺼짐, 인증 실패, 네트워크 끊김)와 기존 연결의 검증 실패(`PoolBase.isConnectionDead`)가 모두 기록되고, 새 연결을 만드는 데 성공하면 지워진다. 그래서 로그 문장은 원인을 "생성 실패"로 단정하지 않는다. 스택의 원인 예외가 어느 쪽인지 보여 준다. 지금 `handleUnexpectedException`의 ERROR와 같은 수준이다.
-   - 요청 하나의 연결 대기 실패는 처리기(또는 `DemoWriteFilter`)가 한 번만 남긴다. 기능 코드가 실패를 로그로 남기고 다시 던지는 자리는 `ConnectionWaitFailure.isCauseOf`가 참이면 남기지 않고 그대로 던진다. 지금 그런 자리는 `AiMusicSearch.search`의 `catch (BusinessException)` 하나다(원인을 품은 기능 예외를 만드는 곳이 여기뿐이다, Context "판정"). 남기면 같은 요청에 최종 응답과 다른 code(`RECOMMENDATION_UNAVAILABLE`)의 ERROR와 스택이 함께 남는다. 다른 AI 검색 실패의 ERROR는 그대로다.
+   - 요청 하나의 연결 대기 실패는 처리기(또는 `WithdrawnAccountFilter`)가 한 번만 남긴다. 기능 코드가 실패를 로그로 남기고 다시 던지는 자리는 `ConnectionWaitFailure.isCauseOf`가 참이면 남기지 않고 그대로 던진다. 지금 그런 자리는 `AiMusicSearch.search`의 `catch (BusinessException)` 하나다(원인을 품은 기능 예외를 만드는 곳이 여기뿐이다, Context "판정"). 남기면 같은 요청에 최종 응답과 다른 code(`RECOMMENDATION_UNAVAILABLE`)의 ERROR와 스택이 함께 남는다. 다른 AI 검색 실패의 ERROR는 그대로다.
    - 풀 상태(사용 중, 기다리는 수)는 남기지 않는다. Hikari가 그 값을 예외 메시지에 넣지만, 예외 메시지는 로그에 나가지 않는다(logging/00 Decision 7-4). 풀 지표는 NSU-175다.
 
 8. **code 이름은 `SERVER_BUSY`다.**
@@ -110,7 +112,7 @@
 | music_upload/08 | 내 곡 목록의 "DB 오류(연결 대기 초과 포함)는 `500`"에서 연결 대기만 `503 SERVER_BUSY`로 바뀐다 |
 | logging/01 | Decision 2(Spring 표준 예외의 5xx는 ERROR)와 Decision 5(그 응답은 `500`)는 그대로다. 연결 대기 실패는 표준 예외가 아니다. 지금은 "처리기가 따로 없는 예외"라 ERROR와 스택이다. 이 ADR은 전용 처리기를 두고, 원인 없는 고갈은 알려진 장애의 `503`처럼 WARN으로 남긴다("대상이 아닌 것"의 `BusinessException` 503과 같은 기준) |
 | logging/00 | Decision 7-4(예외 메시지를 로그에 내보내지 않는다)와 7-6(응답을 보낸 뒤의 예외)을 지킨다 |
-| event_management/06 | Decision 2(PRIVATE 행사와 없는 행사의 응답이 같다)를 지킨다. 상세 조회는 트랜잭션을 시작할 때 연결을 한 번만 빌린다. 그래서 연결 대기 실패는 행사를 읽기 전이고, 있는 PRIVATE 행사와 없는 행사가 같은 `503`이다. 판정 조회의 예외를 거부로 바꾸는 자리(`EventAccess`)는 원인을 남기지 않으므로 그대로 `404`다 |
+| event_management/06 | Decision 2(PRIVATE 행사와 없는 행사의 응답이 같다)를 지킨다. 상세 조회는 인증한 요청이면 탈퇴 확인이 계정 행을 읽을 때 한 번, 트랜잭션을 시작할 때 한 번 연결을 빌린다. 둘 다 행사를 읽기 전이다. 그래서 연결 대기 실패는 행사를 읽기 전이고, 있는 PRIVATE 행사와 없는 행사가 같은 `503`이다. 판정 조회의 예외를 거부로 바꾸는 자리(`EventAccess`)는 원인을 남기지 않으므로 그대로 `404`다 |
 
 ## Rationale
 
@@ -305,10 +307,11 @@ class ConnectionWaitFailureHandler {
 | `global/exception/ConnectionWaitFailure.java` | 새 파일 | 새 파일 |
 | `global/exception/ConnectionWaitFailureHandler.java` | 새 파일 | 새 파일 |
 | `global/exception/ErrorCode.java` | `SERVER_BUSY` 한 줄 | 강석윤 |
-| `identity/security/DemoWriteFilter.java` | DB 오류를 잡는 자리 맨 앞에 연결 대기 분기(Decision 3). 기존 주석은 둔다 | 강석윤 |
+| `identity/security/WithdrawnAccountFilter.java` | DB 오류를 잡는 자리 맨 앞에 연결 대기 분기(Decision 3). 기존 주석의 "/error 디스패치가 익명이라 401"을 #362 뒤의 사실(`500`)로 고친다. `DemoWriteFilter`는 #428 뒤로 DB를 읽지 않아 고치지 않는다 | 강석윤 |
 | `music/MusicTransactions.java` | 판별을 `ConnectionWaitFailure.isCauseOf`로 옮기고 javadoc 경고를 단다 | 김동엽 |
 | `music/MusicUploads.java` | `unlessConnectionWaitEnds` 감싸기 삭제 | 김동엽 |
 | `music/CopyrightRegistrations.java` | `unlessConnectionWaitEnds` 감싸기 삭제 | 김동엽 |
+| `music/MusicDeletions.java` | `unlessConnectionWaitEnds` 감싸기 삭제(#423 뒤) | 김동엽 |
 | `admin/auth/AdminSecurityConfig.java` | javadoc의 "같은 500 본문" | 김동엽 |
 | `admin/auth/AdminAccessRecorder.java` | 주석의 "500이 된다" | 김동엽 |
 | `global/config/OpenApiConfig.java` | 첫 화면 설명에 `503 SERVER_BUSY` 한 줄([00 §10.1](../../api/00_conventions.md)) | 김동엽 |
@@ -316,7 +319,7 @@ class ConnectionWaitFailureHandler {
 | `recommendation/result/AiMusicSearch.java` | `search`의 `catch (BusinessException)`에서 `ConnectionWaitFailure.isCauseOf`면 ERROR를 남기지 않고 다시 던진다(Decision 7) | 김동엽 |
 
 - `GlobalExceptionHandler`, `BusinessException`은 고치지 않는다.
-- 다른 사람이 만든 파일(`ErrorCode`, `DemoWriteFilter`, [API 07](../../api/07_auth_tokens.md), [artist-oauth-signup](../../api/artist-oauth-signup.md), [logging/01](../logging/01_server_error_exception_log.md))은 구현 PR의 특이사항에 적는다.
+- 다른 사람이 만든 파일(`ErrorCode`, `WithdrawnAccountFilter`, [API 07](../../api/07_auth_tokens.md), [artist-oauth-signup](../../api/artist-oauth-signup.md), [logging/01](../logging/01_server_error_exception_log.md))은 구현 PR의 특이사항에 적는다.
 
 ### 시험(구현 세션, tdd)
 
@@ -328,7 +331,7 @@ class ConnectionWaitFailureHandler {
    - 관리자 키 인증은 형식이 맞는 아는 키와 모르는 키의 응답(상태, 머리글, 본문)이 같다. 형식 밖 값은 DB를 보지 않으므로 `401`이다.
    - 기존 기대를 바꾼다. `RecommendationPoolExhaustionIntegrationTest`는 `500` → `503 SERVER_BUSY`다(AI 호출 0번과 저장 0건은 그대로). `MusicPoolExhaustionIntegrationTest`는 `MUSIC_UPLOAD_UNAVAILABLE`·`COPYRIGHT_REGISTRATION_BUSY`·시연 판정 `500` → `SERVER_BUSY`다.
 2. `Accept: text/html`로 보내도 JSON `503`이다.
-3. 행사 상세: 풀이 찼을 때 있는 PRIVATE 행사와 없는 행사의 응답(상태, 머리글, 본문)이 같다. 풀이 비었을 때 요청 하나가 연결을 한 번만 빌린다(`ConnectionBorrowCountingConfiguration`).
+3. 행사 상세: 풀이 찼을 때 있는 PRIVATE 행사와 없는 행사의 응답(상태, 머리글, 본문)이 같다. 풀이 비었을 때 인증한 요청 하나가 연결을 두 번 빌린다(탈퇴 확인 1번, 트랜잭션 시작 1번, `ConnectionBorrowCountingConfiguration`).
 4. 처리기 선택: 컨트롤러가 아래 예외를 던지면 모두 `503 SERVER_BUSY`와 `Retry-After: 1`이다.
    - `CannotCreateTransactionException` → `SQLTransientConnectionException`
    - `CannotGetJdbcConnectionException` → `SQLTransientConnectionException`
@@ -344,7 +347,7 @@ class ConnectionWaitFailureHandler {
 6. `ConnectionWaitFailure.isCauseOf`: `null` → 거짓, 그 예외 자체 → 참, 여러 겹 안 → 참, 관계없는 예외 → 거짓, 순환 사슬 → 끝난다.
 7. `MusicTransactions.unlessConnectionWaitEnds`: 연결 대기 실패면 받은 code의 `BusinessException`이고, 그 밖의 예외는 그대로 다시 던진다(NSU-228이 쓰는 동작을 묶는다).
 8. 로그(`OutputCaptureExtension`): 원인이 없는 실패는 WARN 한 줄에 클래스 이름 사슬만 있고, 스택과 예외 메시지가 없다. 원인이 있는 실패는 ERROR와 스택이다. 두 경우 모두 `GlobalExceptionHandler`의 "Unexpected server error"가 남지 않는다. 사슬에 연결 대기 실패가 없는 예외를 넘기면 ERROR와 스택이다.
-9. `DemoWriteFilter`의 응답이 처리기의 응답과 같다(상태, `Retry-After`, `Content-Type`, 본문).
+9. `WithdrawnAccountFilter`의 응답이 처리기의 응답과 같다(상태, `Retry-After`, `Content-Type`, 본문). 그 밖의 DB 오류는 `500`이다. 풀이 찬 실제 서버에서 인증한 요청이 `503 SERVER_BUSY`다. 곡 삭제도 풀이 차면 `503 SERVER_BUSY`와 `Retry-After: 1`이고, 연결이 돌아오면 같은 요청이 `204`다.
 10. 관리자 접속기록 저장이 연결 대기로 실패하면 `503 SERVER_BUSY`이고 조회가 일어나지 않는다(기존 `@MockitoSpyBean` 방식).
 11. 선택: 행사 추천의 커밋 뒤 실패. N번째 빌리기만 실패시키는 장치로, `503` 뒤 저장 1건과, 1분 안에 다시 보내면 앞선 검사(행사 상태, 생성 잠금)를 통과한 뒤 생성 횟수 검사에서 `429`인 것을 본다. 장치가 크면 생략하고 PR에 적는다.
 
@@ -376,7 +379,7 @@ class ConnectionWaitFailureHandler {
 - 커밋 뒤 실패도 `503`이라, 결과가 저장됐어도 "다시 시도"로 보인다(Decision 6). 계약이 경로마다 적는다.
 - 프론트가 `SERVER_BUSY`를 더하기 전까지 행사 화면과 로그인 화면의 안내가 "알 수 없는 문제"로 바뀐다(Rationale "화면 영향").
 - 연결 대기 응답이 바뀐다. 다른 경로는 `500`에서 `503 SERVER_BUSY`로, 곡 쓰기는 경로별 `503` code에서 `SERVER_BUSY`로 바뀐다. 곡 쓰기는 기존 code의 뜻이 좁아져 [00 공통 규칙](../../api/00_conventions.md)의 기준(enum 값의 의미 변경)으로 breaking change다. 구현 PR 특이사항에 적는다. 곡 업로드 화면은 모든 `5xx`를 같게 다시 보내므로 그대로다.
-- 응답을 만드는 곳이 둘이다(처리기와 `DemoWriteFilter`).
+- 응답을 만드는 곳이 둘이다(처리기와 `WithdrawnAccountFilter`).
 
 알려진 한계:
 
