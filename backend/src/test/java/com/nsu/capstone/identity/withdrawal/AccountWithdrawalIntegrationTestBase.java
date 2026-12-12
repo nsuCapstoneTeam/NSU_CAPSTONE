@@ -32,6 +32,7 @@ public abstract class AccountWithdrawalIntegrationTestBase extends EventIntegrat
             "identity_verification_attempts",
             "evidence_verifications",
             "evidence_verification_audit_events",
+            "evidence_verification_wishes",
             "external_accounts",
             "external_account_audit_events",
             "artist_schedules",
@@ -73,6 +74,7 @@ public abstract class AccountWithdrawalIntegrationTestBase extends EventIntegrat
                 """, uuidV7Generator.generate(), id);
         externalAccount(artist);
         evidence(artist);
+        evidenceVerificationWish(artist);
         UUID verification = identityVerification(artist);
         UUID live = registeredSong(artist, verification);
         UUID deleted = registeredSong(artist, verification);
@@ -164,6 +166,13 @@ public abstract class AccountWithdrawalIntegrationTestBase extends EventIntegrat
                     (id, artist_id, evidence_verification_id, verification_type, event_type, operator, occurred_at)
                 VALUES (?, ?, ?, 'OFFICIAL_ACTIVITY', 'GRANTED', 'octocat', now())
                 """, uuidV7Generator.generate(), artist.getId(), evidenceId);
+    }
+
+    protected void evidenceVerificationWish(User artist) {
+        jdbcTemplate.update("""
+                INSERT INTO evidence_verification_wishes (artist_id, verification_type, wished_at)
+                VALUES (?, 'BUSINESS_REGISTRATION', now())
+                """, artist.getId());
     }
 
     protected UUID identityVerification(User owner) {

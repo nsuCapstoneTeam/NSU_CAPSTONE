@@ -143,6 +143,9 @@ public enum ErrorCode {
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
     SAVED_ARTIST_BUSY("SAVED_ARTIST_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    EVIDENCE_VERIFICATION_WISH_BUSY(
+            "EVIDENCE_VERIFICATION_WISH_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    INVALID_VERIFICATION_TYPE("INVALID_VERIFICATION_TYPE", HttpStatus.BAD_REQUEST, "증빙 확인 항목 값이 올바르지 않습니다."),
     SAVED_ARTIST_LIMIT_EXCEEDED("SAVED_ARTIST_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "관심 아티스트는 100명까지 저장할 수 있습니다."),
     // 지원·섭외 요청(API 22 §8)
     INVALID_OFFER_ID("INVALID_OFFER_ID", HttpStatus.BAD_REQUEST, "섭외 건 식별자 형식이 올바르지 않습니다."),

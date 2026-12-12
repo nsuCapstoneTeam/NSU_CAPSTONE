@@ -24,6 +24,7 @@ public enum RequestBudget {
     AUDIO_URL(OutagePolicy.MEMORY_FALLBACK),
     SAVED_ARTIST(OutagePolicy.MEMORY_FALLBACK),
     OFFER(OutagePolicy.MEMORY_FALLBACK),
+    EVIDENCE_VERIFICATION_WISH(OutagePolicy.MEMORY_FALLBACK),
     WITHDRAWAL(OutagePolicy.MEMORY_FALLBACK);
 
     private final OutagePolicy outagePolicy;
