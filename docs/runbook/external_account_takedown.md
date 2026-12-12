@@ -220,16 +220,18 @@ WHERE platform = :'platform'
 
 지울 대상이 정해지면(권리 침해, 사칭 대상 특정, 사칭 대상 불명 24시간) 이 SQL을 한 번 실행한다. 한 트랜잭션에서 다음을 한다.
 
-1. 35일보다 오래된 신고 처리 기록을 지운다.
-2. 신고 처리 기록(`performance_video_link_takedowns`)을 한 줄 남긴다.
-3. 같은 문장에서 그 기록의 조건에 맞는 링크를 지운다. 조건은 플랫폼과 영상 ID가 같고, 대상 아티스트가 비었거나 같고, 기록 시각 이전에 추가된(`created_at <= recorded_at`) 행이다.
+1. 대상 아티스트가 있으면 그 `users` 행을 잠그고 상태를 본다.
+2. 35일보다 오래된 신고 처리 기록을 지운다.
+3. 신고 처리 기록(`performance_video_link_takedowns`)을 한 줄 남긴다. 대상 아티스트가 이미 탈퇴했으면 남기지 않는다.
+4. 같은 문장에서 그 기록의 조건에 맞는 링크를 지운다. 조건은 플랫폼과 영상 ID가 같고, 대상 아티스트가 비었거나 같고, 기록 시각 이전에 추가된(`created_at <= recorded_at`) 행이다.
 
 기록과 삭제가 한 트랜잭션이라 기록만 남고 지우지 않은 틈이 없다. 표만 백업에서 되돌리는 복원([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 15번)도 같은 조건으로 행을 빼므로, 지운 링크가 되살아나지 않는다. 사고로 행이 사라진 동안 실행해 지운 줄이 0개여도 기록이 남아 복원을 막는다.
 
 - `platform`과 `video_id`는 "공연 영상 링크 찾기"와 같은 값이다. 같은 확인(모양, 작은따옴표·역슬래시 없음)을 한다.
 - `target_artist_id`는 사칭 신고에서 특정한 아티스트 ID다. 권리 침해 신고와, 24시간 안에 사칭 대상을 특정하지 못한 경우에는 빈 값(`''`)으로 둔다. 빈 값이면 그 영상의 모든 아티스트가 대상이다.
 - 기록 시각 이전에 추가된 링크만 대상이다. 신고 뒤 아티스트가 다시 넣은 링크는 지우지 않는다(ADR external_links/01 11번).
-- 링크 표를 먼저 잠그고 기록 표를 쓴다. 표 복원과 같은 순서라 서로 기다리다 교착하지 않는다.
+- 대상 아티스트의 `users` 행, 링크 표, 기록 표 순으로 잠근다. 표 복원과 같은 순서라 서로 기다리다 교착하지 않는다.
+- 기록 표에 쓰는 트랜잭션은 DB가 1시간 안으로 묶는다. 이 SQL은 한 번에 끝까지 실행하고, `BEGIN` 뒤에 멈춰 두지 않는다.
 - 표 복원이 진행 중이면 복원이 커밋될 때까지 기다리다 5초 뒤 실패할 수 있다. 실패하면 아무것도 바뀌지 않았다. 다시 실행하면 복원된 행을 지운다.
 - 대상 아티스트가 탈퇴하면 DB가 그 아티스트의 기록을 지운다.
 - 아티스트 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않아 앱의 삭제도 잠금을 잡지 않는다.
@@ -242,12 +244,18 @@ WHERE platform = :'platform'
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SELECT id, status FROM users
+WHERE id = NULLIF(:'target_artist_id', '')::uuid
+FOR SHARE;
 LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
 DELETE FROM performance_video_link_takedowns
 WHERE recorded_at < now() - interval '35 days';
 WITH t AS (
     INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
-    VALUES (:'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now())
+    SELECT :'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now()
+    WHERE NOT EXISTS (
+        SELECT 1 FROM users
+        WHERE id = NULLIF(:'target_artist_id', '')::uuid AND status = 'WITHDRAWN')
     RETURNING id, platform, video_id, artist_id, recorded_at
 ), d AS (
     DELETE FROM performance_video_links l
@@ -263,7 +271,9 @@ FROM t LEFT JOIN d ON true;
 COMMIT;
 ```
 
-- 결과는 언제나 한 줄 이상이다. `takedown_id`와 `recorded_at`을 접수 기록에 적는다.
+- 첫 결과(`id`, `status`)는 대상 아티스트다. 빈 값이면 줄이 없다.
+- 처리 결과에 `takedown_id`와 `recorded_at`을 접수 기록에 적는다.
+- 처리 결과가 0줄이면 대상 아티스트가 이미 탈퇴했다(첫 결과의 `status`가 `WITHDRAWN`). 그 아티스트의 링크는 탈퇴 때 지워졌고 기록도 남기지 않았다. 접수 기록에 "대상 탈퇴"를 적고 회신한다.
 - `link_id`가 있는 줄은 지운 링크다. 그 줄의 `artist_id`와 `title`로 아티스트마다 알린다("공연 영상 링크 알림 문구").
 - `link_id`가 빈 한 줄만 나오면 지운 링크가 없다. 기록은 남았다. 아래 "신고 처리 뒤 확인"을 한 뒤 회신한다.
 - 없는 아티스트 ID를 넣으면 실패하고 아무것도 바뀌지 않는다. 프로필 주소에서 아티스트 ID를 다시 확인한다.
@@ -271,7 +281,7 @@ COMMIT;
 
 ### 공연 영상 링크 신고 처리 뒤 확인
 
-신고 처리 SQL 바로 뒤에, 받은 `takedown_id` 하나로 확인한다. 확인도 같은 기록의 조건만 쓴다. 신고 처리 SQL과 같은 순간에 커밋된 앱의 추가는 그 SQL이 보지 못했을 수 있어, 이 SQL이 남은 줄을 지운다. 기록 시각 뒤에 추가된 링크는 지우지 않는다.
+신고 처리 SQL을 마치고 2분 뒤에, 받은 `takedown_id` 하나로 확인한다. 확인도 같은 기록의 조건만 쓴다. 신고 처리 SQL이 시작될 때 아직 커밋되지 않은 앱의 추가는 그 SQL이 보지 못한다. DB가 추가 트랜잭션을 1분 안으로 묶으므로, 2분 뒤의 이 SQL이 남은 줄을 지운다. 기록 시각 뒤에 추가된 링크는 지우지 않는다.
 
 ```sql
 \set ON_ERROR_STOP on
