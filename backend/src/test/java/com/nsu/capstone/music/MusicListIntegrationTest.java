@@ -27,8 +27,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -284,13 +282,14 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
                 .containsExactly("DEMO_SEED");
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
-    void ACTIVE가_아닌_아티스트도_자기_곡을_본다(String accountStatus) throws Exception {
+    @Test
+    void 정지한_아티스트도_자기_곡을_보고_탈퇴한_계정의_토큰은_401이다() throws Exception {
         String musicId = upload(artist, SONG).path("musicId").asString();
-        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", accountStatus, artist.getId());
-
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
         assertThat(musicIds(artist, "items")).containsExactly(musicId);
+
+        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId());
+        assertThat(list(artist).statusCode()).isEqualTo(401);
     }
 
     @Test
@@ -305,7 +304,7 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 목록_한_번의_SQL_문장은_하나다() throws Exception {
+    void 목록_한_번의_SQL_문장은_인증의_계정_조회_뒤_하나다() throws Exception {
         upload(artist, SONG);
         rejections.reject(insertSong(artist, 1, "2026-10-17T00:00:00Z"), 1);
         String authorization = bearer(artist);
@@ -314,7 +313,9 @@ class MusicListIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = send(listRequest().header("Authorization", authorization));
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(statements.statements()).singleElement().asString().contains("UNION ALL");
+        assertThat(statements.statements()).hasSize(2);
+        assertThat(statements.statements().get(0)).contains("FROM users");
+        assertThat(statements.statements().get(1)).contains("UNION ALL");
     }
 
     @Test

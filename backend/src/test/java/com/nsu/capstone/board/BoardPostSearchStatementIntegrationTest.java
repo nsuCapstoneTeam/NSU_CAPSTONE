@@ -35,7 +35,10 @@ class BoardPostSearchStatementIntegrationTest extends BoardPostIntegrationTestBa
 
         statementLog.clear();
         search("밴드");
-        List<String> statements = statementLog.statements();
+        // 인증 바로 뒤의 탈퇴 계정 확인(ADR authentication/02 D3)이 users 조회 한 문장을 먼저 보낸다
+        List<String> statements = statementLog.statements().stream()
+                .filter(statement -> !statement.contains("FROM users WHERE id = ?"))
+                .toList();
 
         assertThat(statements.get(0)).isEqualTo("SELECT set_config('transaction_timeout', ?, true)");
         assertThat(statements.get(1))

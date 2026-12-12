@@ -64,7 +64,9 @@ class DemoWriteBlockIntegrationTest extends EventIntegrationTestBase {
             "POST /api/v1/auth/oauth/result",
             "POST /api/v1/me/identity-verification/attempts",
             "PUT /api/v1/me/identity-verification/attempts/{identityVerificationId}/completion",
-            "POST /api/v1/instant-recommendations");
+            "POST /api/v1/instant-recommendations",
+            "POST /api/v1/me/withdrawal",
+            "POST /api/v1/me/withdrawal/phone-verification/send");
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
@@ -151,12 +153,14 @@ class DemoWriteBlockIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 없는_계정의_토큰은_막힌다() throws Exception {
+    void 없는_계정의_토큰은_이_검사_전에_401이다() throws Exception {
         String token = jwtAccessTokenService
                 .issue(UUID.randomUUID(), UserRole.EVENT_PARTNER)
                 .value();
 
-        expectBlocked(post("/api/v1/events").header("Authorization", "Bearer " + token));
+        mockMvc.perform(post("/api/v1/events").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 
     @Test

@@ -55,6 +55,7 @@ final class DatabaseTimeoutRules {
             Path.of("src/main/java/com/nsu/capstone/event/application/EventRegistrationService.java"),
             Path.of("src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java"),
             Path.of("src/main/java/com/nsu/capstone/music/MusicTransactions.java"),
+            Path.of("src/main/java/com/nsu/capstone/identity/withdrawal/AccountWithdrawalService.java"),
             Path.of("src/main/java/com/nsu/capstone/board/application/BoardPostStore.java"));
 
     /** 허용한 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */

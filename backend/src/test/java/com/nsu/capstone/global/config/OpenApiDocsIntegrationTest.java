@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(56);
+        assertThat(otherApis).hasSize(58);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -296,6 +296,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/me/saved-artists")) {
             return "관심 아티스트";
+        }
+        if (path.startsWith("/api/v1/me/withdrawal")) {
+            return "회원 탈퇴";
         }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";

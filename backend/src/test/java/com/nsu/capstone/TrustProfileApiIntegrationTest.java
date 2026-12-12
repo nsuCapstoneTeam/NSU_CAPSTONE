@@ -150,13 +150,21 @@ class TrustProfileApiIntegrationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(UserStatus.class)
+    @EnumSource(value = UserStatus.class, names = "WITHDRAWN", mode = EnumSource.Mode.EXCLUDE)
     void artistGetsOwnProfileWhateverAccountStatus(UserStatus accountStatus) throws Exception {
         UUID artistId = saveArtist(accountStatus);
 
         mockMvc.perform(get(TRUST_PROFILE_PATH, artistId).header("Authorization", bearer(artistId, UserRole.ARTIST)))
                 .andExpect(status().isOk())
                 .andExpect(content().json(insufficientEvidenceProfile(artistId), JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void withdrawnArtistTokenIsRejected() throws Exception {
+        UUID artistId = saveArtist(UserStatus.WITHDRAWN);
+
+        mockMvc.perform(get(TRUST_PROFILE_PATH, artistId).header("Authorization", bearer(artistId, UserRole.ARTIST)))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -453,7 +461,15 @@ class TrustProfileApiIntegrationTest {
         return id;
     }
 
+    /** 토큰의 계정이 없으면 만든다. 계정 행이 없는 토큰은 인증에서 401이다. */
     private String bearer(UUID userId, UserRole role) {
+        if (!userRepository.existsById(userId)) {
+            userRepository.saveAndFlush(
+                    role == UserRole.ARTIST
+                            ? User.createArtist(userId, userId + "@example.com", null, "01000000000")
+                            : User.createEventPartner(userId, userId + "@example.com", null, "01000000000"));
+            createdUserIds.add(userId);
+        }
         return "Bearer " + accessTokenService.issue(userId, role).value();
     }
 
