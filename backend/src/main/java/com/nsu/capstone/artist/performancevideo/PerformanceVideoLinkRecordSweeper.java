@@ -7,7 +7,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** 지운 링크 기록과 신고 처리 기록 중 35일보다 오래된 것을 지운다(17 §5.3, ADR external_links/01 15번). */
+/** 지운 링크 기록과 신고 처리 기록 중 35일보다 오래된 것을 지운다(17 §6, ADR external_links/01 15번). */
 @Slf4j
 @Component
 @RequiredArgsConstructor
