@@ -77,6 +77,36 @@ class BoardPostSearchStatementIntegrationTest extends BoardPostIntegrationTestBa
     }
 
     @Test
+    void 다음_쪽의_검색_글_문장도_검색_조건만_빼면_같은_커서의_목록_글_문장과_글자까지_같다() throws Exception {
+        insertPost(reader, "FREE", "밴드 글 둘", "본문");
+        String condition = " AND (title ILIKE ? OR body ILIKE ? OR author_id = ANY(?))";
+        String cursor = objectMapper
+                .readTree(listBoard(reader, "size=1")
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("nextCursor")
+                .asString();
+        listBoard(reader, "size=1&cursor=" + cursor).andExpect(status().isOk());
+        statementLog.clear();
+        listBoard(reader, "size=1&cursor=" + cursor).andExpect(status().isOk());
+        String listSql = postStatement();
+
+        statementLog.clear();
+        mockMvc.perform(get("/api/v1/board-posts")
+                        .queryParam("q", "밴드")
+                        .queryParam("size", "1")
+                        .queryParam("cursor", cursor)
+                        .header("Authorization", bearer(reader)))
+                .andExpect(status().isOk());
+        String searchSql = postStatement();
+
+        assertThat(searchSql).contains(condition);
+        assertThat(searchSql.replace(condition, "")).isEqualTo(listSql);
+    }
+
+    @Test
     void 이름으로_맞는_두_역할_작성자_2명의_쪽과_20명의_쪽의_SQL_문장_수가_같다() throws Exception {
         insertPost(eligibleArtist("artist0@example.com", "새벽0 밴드"), "RECRUITMENT", "아티스트 모집", "본문");
         insertPost(partnerWithProfile("partner0@example.com", "담당0", "새벽0 재단"), "RECRUITMENT", "담당자 모집", "본문");
