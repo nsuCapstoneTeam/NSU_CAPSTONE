@@ -1,5 +1,6 @@
 package com.nsu.capstone.music;
 
+import static com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest.ACCOUNT_CHECK;
 import static com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest.REGISTRATION_SUBMIT_BORROWS;
 import static com.nsu.capstone.global.config.DatabaseConnectionWaitBudgetTest.SONG_UPLOAD_BORROWS;
 import static com.nsu.capstone.music.MusicFixtures.lameMp3;
@@ -90,7 +91,7 @@ class MusicConnectionBorrowIntegrationTest extends EventIntegrationTestBase {
 
         HttpResponse<String> response = MusicRequests.upload(port, bearer(artist), validUpload(SONG));
 
-        assertThat(borrows.count() - before).isPositive().isLessThanOrEqualTo(SONG_UPLOAD_BORROWS);
+        assertThat(borrows.count() - before).isPositive().isLessThanOrEqualTo(SONG_UPLOAD_BORROWS + ACCOUNT_CHECK);
         assertThat(response.statusCode()).isEqualTo(201);
         // 새로 올린 객체를 지웠다면 충돌 뒤 재판정까지 간 요청이다
         assertThat(store.deletes).isNotEmpty().isEqualTo(store.puts);
@@ -116,7 +117,9 @@ class MusicConnectionBorrowIntegrationTest extends EventIntegrationTestBase {
                 MusicRequests.registration(
                         "DEMO-C-2026-000001", HexFormat.of().parseHex("255044462d312e370a25e2e3cfd30a")));
 
-        assertThat(borrows.count() - before).isPositive().isLessThanOrEqualTo(REGISTRATION_SUBMIT_BORROWS);
+        assertThat(borrows.count() - before)
+                .isPositive()
+                .isLessThanOrEqualTo(REGISTRATION_SUBMIT_BORROWS + ACCOUNT_CHECK);
         assertThat(response.statusCode()).isEqualTo(200);
     }
 

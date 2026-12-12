@@ -126,17 +126,18 @@ class ArtistScheduleAddApiIntegrationTest extends ArtistScheduleIntegrationTestB
     }
 
     @Test
-    void 정지나_탈퇴한_아티스트의_추가는_본문이_틀려도_403이고_아무것도_저장하지_않는다() throws Exception {
-        for (String accountStatus : new String[] {"SUSPENDED", "WITHDRAWN"}) {
-            changeStatus(artist, accountStatus);
+    void 정지한_아티스트의_추가는_본문이_틀려도_403이고_탈퇴한_계정은_401이며_아무것도_저장하지_않는다() throws Exception {
+        changeStatus(artist, "SUSPENDED");
+        postSchedules(artist, batch(item("2026-12-12", "18:00", "20:00", "AVAILABLE")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        postSchedules(artist, batch())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
 
-            postSchedules(artist, batch(item("2026-12-12", "18:00", "20:00", "AVAILABLE")))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-            postSchedules(artist, batch())
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-        }
+        changeStatus(artist, "WITHDRAWN");
+        postSchedules(artist, batch(item("2026-12-12", "18:00", "20:00", "AVAILABLE")))
+                .andExpect(status().isUnauthorized());
         assertThat(scheduleRows(artist)).isZero();
     }
 

@@ -1,8 +1,10 @@
 package com.nsu.capstone.partner.profile.application;
 
+import com.nsu.capstone.global.text.LikePattern;
 import com.nsu.capstone.partner.profile.repository.EventPartnerProfileRepository;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -28,10 +30,23 @@ public class EventPartnerProfiles {
         }
         Map<UUID, String> names = new HashMap<>();
         repository.findNames(userIds).forEach(row -> {
-            boolean hasOrganization =
-                    row.organization() != null && !row.organization().isBlank();
-            names.put(row.userId(), hasOrganization ? row.organization() : row.name());
+            names.put(row.userId(), hasOrganization(row.organization()) ? row.organization() : row.name());
         });
         return names;
+    }
+
+    /**
+     * 보이는 이름({@link #displayNames})이 패턴에 맞는 사용자의 id. 소속이 있으면 소속만, 없으면 담당자 이름만 본다. 게시판
+     * 검색이 쓴다(14 §13.4).
+     */
+    public List<UUID> idsWithDisplayNameLike(LikePattern pattern) {
+        return repository.findNameHits(pattern).stream()
+                .filter(hit -> hasOrganization(hit.organization()) ? hit.organizationHit() : hit.nameHit())
+                .map(EventPartnerProfileRepository.NameHit::userId)
+                .toList();
+    }
+
+    private static boolean hasOrganization(String organization) {
+        return organization != null && !organization.isBlank();
     }
 }

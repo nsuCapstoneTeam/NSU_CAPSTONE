@@ -3,6 +3,7 @@ package com.nsu.capstone.artist.profile;
 import com.nsu.capstone.event.region.RegionNormalizer;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.text.LikePattern;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -30,12 +31,17 @@ public class ArtistProfiles {
     private final ArtistWriteAccess writeAccess;
     private final Clock clock;
 
-    /** 다른 모듈에 여는 유일한 메서드. 빈 입력이면 SQL 없이 빈 Map이다. 결과는 null이 아니고 수정할 수 없다. */
+    /** 다른 모듈에 여는 읽기 메서드. 빈 입력이면 SQL 없이 빈 Map이다. 결과는 null이 아니고 수정할 수 없다. */
     public Map<UUID, SavedArtistProfile> findByArtistIds(Collection<UUID> artistIds) {
         if (artistIds.isEmpty()) {
             return Map.of();
         }
         return table.findAll(artistIds);
+    }
+
+    /** 다른 모듈에 여는 검색용 읽기 메서드. 활동명이 패턴에 맞는 아티스트의 사용자 id다(게시판 검색, 14 §13.4). */
+    public List<UUID> idsWithNameLike(LikePattern pattern) {
+        return table.idsWithNameLike(pattern);
     }
 
     Optional<SavedArtistProfile> find(UUID artistId) {

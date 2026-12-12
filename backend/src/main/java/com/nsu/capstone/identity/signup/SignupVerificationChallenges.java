@@ -70,7 +70,37 @@ public class SignupVerificationChallenges {
         if (verified(session, channel)) {
             return;
         }
-        issueAndSend(session, expectedRole, channel, destination(session, channel), remoteAddress, deadline);
+        issueAndSend(
+                session.signupSessionId(),
+                expectedRole,
+                channel,
+                destination(session, channel),
+                remoteAddress,
+                deadline);
+    }
+
+    /**
+     * 탈퇴 재인증 코드를 보낸다(ADR authentication/02 D9). 가입과 같은 TTL·재전송 대기·발송 한도를 같은 키로 센다. 코드는 계정과 탈퇴 용도에 묶여
+     * 가입 인증이나 다른 계정에는 쓸 수 없다.
+     */
+    public void issueForWithdrawal(UUID userId, UserRole role, String phone, String remoteAddress) {
+        issueAndSend(
+                withdrawalOwner(userId), role, VerificationChannel.PHONE, phone, remoteAddress, preflight.deadline());
+    }
+
+    /** 탈퇴 재인증 코드를 확인하고 없앤다. 맞지 않으면 가입 인증과 같은 오류를 던진다. */
+    public void consumeForWithdrawal(UUID userId, UserRole role, String phone, String code, String remoteAddress) {
+        try {
+            verify(withdrawalOwner(userId), role, VerificationChannel.PHONE, phone, code, remoteAddress);
+        } catch (DataAccessException failure) {
+            log.warn("Redis 장애로 탈퇴 인증 확인을 막았습니다. 원인 타입: {}", failure.getClass().getName());
+            throw new BusinessException(ErrorCode.RATE_LIMIT_UNAVAILABLE);
+        }
+    }
+
+    /** 가입 세션 ID 자리에 쓰는 값. 가입 API는 세션을 먼저 찾으므로 이 값을 보내도 여기까지 오지 못한다. */
+    private static String withdrawalOwner(UUID userId) {
+        return SignupSessionLua.WITHDRAWAL_OWNER_PREFIX + userId;
     }
 
     /** Marks the channel verified when the code matches the latest delivered or recoverable challenge. */
@@ -90,7 +120,13 @@ public class SignupVerificationChallenges {
             if (verified(session, channel)) {
                 return;
             }
-            verify(session, expectedRole, channel, destination(session, channel), code, remoteAddress);
+            verify(
+                    session.signupSessionId(),
+                    expectedRole,
+                    channel,
+                    destination(session, channel),
+                    code,
+                    remoteAddress);
         } catch (DataAccessException failure) {
             log.warn("Redis 장애로 가입 인증 확인을 막았습니다. 원인 타입: {}", failure.getClass().getName());
             throw new BusinessException(ErrorCode.RATE_LIMIT_UNAVAILABLE);
@@ -106,7 +142,7 @@ public class SignupVerificationChallenges {
     }
 
     private void issueAndSend(
-            SignupSession session,
+            String ownerId,
             UserRole expectedRole,
             VerificationChannel channel,
             String destination,
@@ -115,8 +151,7 @@ public class SignupVerificationChallenges {
         String code = codeGenerator.generate();
         String generationId = UUID.randomUUID().toString();
         String destinationDigest = digestService.destinationDigest(channel, destination);
-        String codeDigest =
-                digestService.codeDigest(session.signupSessionId(), channel, destination, generationId, code);
+        String codeDigest = digestService.codeDigest(ownerId, channel, destination, generationId, code);
 
         String recipient = digestService.rateLimitDestinationDigest(channel, destination);
         ChallengeIssueResult result = preflight.await(
@@ -124,7 +159,7 @@ public class SignupVerificationChallenges {
                 () -> preflight
                         .challenges()
                         .issue(
-                                session.signupSessionId(),
+                                ownerId,
                                 expectedRole,
                                 channel,
                                 codeDigest,
@@ -138,8 +173,7 @@ public class SignupVerificationChallenges {
             case ALREADY_VERIFIED -> {
                 return;
             }
-            case ISSUED ->
-                send(session.signupSessionId(), channel, destination, code, generationId, recipient, deadline);
+            case ISSUED -> send(ownerId, channel, destination, code, generationId, recipient, deadline);
         }
     }
 
@@ -231,14 +265,13 @@ public class SignupVerificationChallenges {
     }
 
     private void verify(
-            SignupSession session,
+            String id,
             UserRole expectedRole,
             VerificationChannel channel,
             String destination,
             String code,
             String remoteAddress) {
         Instant now = Instant.now(clock);
-        String id = session.signupSessionId();
         String destinationDigest = digestService.destinationDigest(channel, destination);
         String recipient = digestService.rateLimitDestinationDigest(channel, destination);
         String ipDigest = digestService.clientIpDigest(remoteAddress);

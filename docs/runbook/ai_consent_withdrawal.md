@@ -41,7 +41,7 @@ FROM ai_analysis_consents WHERE artist_id = :artistId ORDER BY seq DESC LIMIT 3;
 ```
 
 - 행이 없거나 `role`이 `ARTIST`가 아니면 멈춘다. 아티스트 ID가 틀렸다.
-- `status = 'WITHDRAWN'`이면 실행하지 않는다. 철회 SQL은 탈퇴 계정에 아무것도 쓰지 않는다. 탈퇴 계정의 동의 기록을 지우는 일은 탈퇴 기능(NSU-167)이 머지될 때 그 트랜잭션에 들어간다(ADR 결정 7). 그 전까지는 기록이 남아 있다.
+- `status = 'WITHDRAWN'`이면 실행하지 않는다. 철회 SQL은 탈퇴 계정에 아무것도 쓰지 않는다. 탈퇴 계정의 동의 기록은 탈퇴 함수 `withdraw_account()`가 지운다(ADR 결정 7). 남은 행이 있으면 [운영자 탈퇴 절차](./account_withdrawal.md)를 다시 실행한다.
 - `ended_at`이 빈 행이 없으면(동의 이력이 아예 없는 경우 포함) 이미 꺼져 있다. 그래도 철회 SQL을 실행해도 된다. 앱의 끄기와 같이 `revision`만 1 오른다.
 
 ## 철회 SQL

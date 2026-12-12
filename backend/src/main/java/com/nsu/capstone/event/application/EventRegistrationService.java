@@ -7,6 +7,7 @@ import com.nsu.capstone.event.region.RegionRepository;
 import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.identity.application.AccountWriteAccess;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -32,15 +33,16 @@ public class EventRegistrationService {
     private static final String KEY_INDEX = "uk_events_partner_idempotency_key";
     private static final String UNIQUE_VIOLATION = "23505";
     private static final Set<String> TIMEOUT_STATES = Set.of(
-        "55P03", // lock_not_available: lock_timeout 초과
-        "57014" // query_canceled: statement_timeout 초과
-    );
+            "55P03", // lock_not_available: lock_timeout 초과
+            "57014" // query_canceled: statement_timeout 초과
+            );
 
     private final EventRepository eventRepository;
     private final RegionRepository regionRepository;
     private final UuidV7Generator idGenerator;
     private final Clock clock;
     private final EventRegistrationProperties properties;
+    private final AccountWriteAccess accountWriteAccess;
     private final TransactionTemplate writeTransaction;
     private final TransactionTemplate readTransaction;
 
@@ -48,18 +50,19 @@ public class EventRegistrationService {
     private EntityManager entityManager;
 
     EventRegistrationService(
-        EventRepository eventRepository,
-        RegionRepository regionRepository,
-        UuidV7Generator idGenerator,
-        Clock clock,
-        EventRegistrationProperties properties,
-        PlatformTransactionManager transactionManager
-    ) {
+            EventRepository eventRepository,
+            RegionRepository regionRepository,
+            UuidV7Generator idGenerator,
+            Clock clock,
+            EventRegistrationProperties properties,
+            AccountWriteAccess accountWriteAccess,
+            PlatformTransactionManager transactionManager) {
         this.eventRepository = eventRepository;
         this.regionRepository = regionRepository;
         this.idGenerator = idGenerator;
         this.clock = clock;
         this.properties = properties;
+        this.accountWriteAccess = accountWriteAccess;
         this.writeTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
@@ -85,8 +88,7 @@ public class EventRegistrationService {
             return replay(existing.get(), hash);
         }
         try {
-            return writeTransaction.execute(status ->
-                create(eventPartnerId, idempotencyKey, content, hash));
+            return writeTransaction.execute(status -> create(eventPartnerId, idempotencyKey, content, hash));
         } catch (RuntimeException exception) {
             if (!isKeyConflict(exception)) {
                 throw exception;
@@ -94,7 +96,8 @@ public class EventRegistrationService {
         }
         // 같은 키로 먼저 저장한 요청이 있다. 롤백한 뒤 새 트랜잭션에서 그 결과를 읽어 답한다.
         Event winner = find(eventPartnerId, idempotencyKey)
-            .orElseThrow(() -> new IllegalStateException("유니크 위반 뒤 키로 행사를 찾을 수 없다"));
+                // 그사이 탈퇴가 커밋돼 키를 비웠다. 쓰기 거절 계약과 같다
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
         return replay(winner, hash);
     }
 
@@ -119,8 +122,8 @@ public class EventRegistrationService {
     /** 키를 INSERT로 선점한 뒤 같은 트랜잭션에서 시작 시각을 검사한다. 지났으면 롤백한다. */
     private Event create(UUID eventPartnerId, UUID idempotencyKey, EventContent content, String hash) {
         applyTimeLimit();
-        Event event = Event.register(
-            idGenerator.generate(), eventPartnerId, content, clock, idempotencyKey, hash);
+        accountWriteAccess.requireNotWithdrawn(eventPartnerId);
+        Event event = Event.register(idGenerator.generate(), eventPartnerId, content, clock, idempotencyKey, hash);
         entityManager.persist(event);
         entityManager.flush();
         content.requireStartAfter(clock);
@@ -134,10 +137,11 @@ public class EventRegistrationService {
      */
     private void applyTimeLimit() {
         String millis = properties.dbTimeout().toMillis() + "ms";
-        entityManager.createNativeQuery(
-                "select set_config('lock_timeout', ?1, true), set_config('statement_timeout', ?1, true)")
-            .setParameter(1, millis)
-            .getSingleResult();
+        entityManager
+                .createNativeQuery(
+                        "select set_config('lock_timeout', ?1, true), set_config('statement_timeout', ?1, true)")
+                .setParameter(1, millis)
+                .getSingleResult();
     }
 
     private void requireKnownRegion(EventContent content) {
@@ -153,9 +157,9 @@ public class EventRegistrationService {
     private static boolean isKeyConflict(Throwable throwable) {
         for (Throwable cause = throwable; cause != null; cause = cause.getCause()) {
             if (cause instanceof SQLException sql
-                && UNIQUE_VIOLATION.equals(sql.getSQLState())
-                && sql.getMessage() != null
-                && sql.getMessage().contains(KEY_INDEX)) {
+                    && UNIQUE_VIOLATION.equals(sql.getSQLState())
+                    && sql.getMessage() != null
+                    && sql.getMessage().contains(KEY_INDEX)) {
                 return true;
             }
         }

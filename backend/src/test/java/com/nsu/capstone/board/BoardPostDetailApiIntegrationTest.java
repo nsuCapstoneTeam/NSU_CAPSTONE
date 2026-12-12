@@ -30,7 +30,8 @@ class BoardPostDetailApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(mine).isEqualTo(created);
         assertThat(others.propertyNames())
                 .containsExactlyInAnyOrderElementsOf(
-                        Set.of("id", "category", "title", "body", "author", "isMine", "createdAt"));
+                        Set.of("id", "category", "title", "body", "author", "isMine", "createdAt", "editedAt"));
+        assertThat(others.get("editedAt").isNull()).isTrue();
         assertThat(others.get("body").asString()).isEqualTo("본문\n둘째 줄");
         assertThat(others.get("author").get("role").asString()).isEqualTo("EVENT_PARTNER");
         assertThat(others.get("author").get("name").asString()).isEqualTo("새벽 기획사");

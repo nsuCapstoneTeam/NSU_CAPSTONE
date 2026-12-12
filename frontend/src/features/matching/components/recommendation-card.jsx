@@ -1,7 +1,8 @@
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
 import VerifiedBadge from '../../my-page/components/verified-badge.jsx';
 import { describeVerifications } from '../../my-page/verification-badge.js';
+import { genreShortName, genreWave, knownGenres } from '../genre-palette.js';
 import {
   availabilityNote,
   cardTags,
@@ -10,11 +11,42 @@ import {
   similarityText,
   trustSummary,
 } from '../recommendation-card.js';
+import { playbackText, progressPercent } from '../song-preview.js';
+import useMusicMotion from '../use-music-motion.js';
 
-// 추천 곡 카드 하나 (계약 02 §2.1, NSU-126·90). 즉시 추천에서는 곡 재생이 없어 재생 버튼을 두지 않는다(계약 §8.3)
+// 추천 곡 카드 하나 (계약 02 §2.1, NSU-90). Figma '아티스트 매칭 · 다시 짠 안'
+// 어두운 카드 위에 순위·재생 버튼·제목·아티스트·장르를 두고, 오른쪽 음악 유사도 뒤에만 장르 색 물결을 깐다.
 // item: recommendations[] 원소, expanded: 자세히 펼침, onToggle: 펼치기·접기
-export default function RecommendationCard({ item, expanded, onToggle }) {
+// genres: 이 아티스트의 장르 코드 (프로필에서, 모르면 []). 색과 장르 표시에만 쓴다
+// player: { active, playing, position, duration, viz, level, onToggle } 또는 null (곡 듣기를 쓸 수 없을 때)
+//   viz: 카드 몸통에 깔리는 음파 막대 높이 (song-preview.js waveBars), level(): 지금 들리는 소리 크기 (use-track-player.js)
+// 장르 색 물결 (viewBox 0 0 100 100). 가장자리는 세로 100마다 되풀이되는(카드 높이에서 길게 한 번 출렁이는) 곡선이고
+// 위아래로 넉넉히 길어서, 듣는 동안 위로 100만큼 옮기기를 되풀이하면 가장자리가 끊김 없이 위로 흐른다 (instant-search.css rec-surf)
+const WAVE_SHAPE = (() => {
+  const points = [];
+  for (let y = -10; y <= 210; y += 2.5) {
+    const x = 24 + 9 * Math.sin((2 * Math.PI * y) / 100);
+    points.push(`${x.toFixed(2)} ${y}`);
+  }
+  return `M${points.join(' L')} L100 210 L100 -10 Z`;
+})();
+// 물결 안의 색: 가로 200마다 장르 두 색이 되풀이되는 띠(x -200~100)를 물결 모양으로 잘라 보인다.
+// 듣는 동안 띠를 오른쪽으로 200만큼 옮기기를 되풀이해서 색이 왼쪽에서 오른쪽으로 끊김 없이 흐른다 (rec-wave-tint)
+// 멈춰 있을 때 보이는 구간(x 15~100)은 왼쪽이 from, 오른쪽이 to라서 예전 물결과 같아 보인다
+const TINT = { x: -200, width: 300 };
+const TINT_STOPS = [
+  [0, 'from'],
+  [1 / 3, 'to'],
+  [2 / 3, 'from'],
+  [1, 'to'],
+];
+
+export default function RecommendationCard({ item, expanded, onToggle, genres = [], player = null }) {
   const ids = useId();
+  const svgId = ids.replace(/[^a-zA-Z0-9_-]/g, '');
+  const gradientId = `rec-wave-${svgId}`;
+  const clipId = `rec-clip-${svgId}`;
+  const [imageFailed, setImageFailed] = useState(false);
   const similarity = similarityText(item.matching?.musicSimilarity);
   const note = availabilityNote(item.availability);
   const reasons = orderedReasons(item.matching?.reasons);
@@ -23,25 +55,115 @@ export default function RecommendationCard({ item, expanded, onToggle }) {
   const tags = cardTags(item);
   const badge = describeVerifications(item.trustProfile?.verifications ?? []);
   const name = item.artist?.name || '이름 없는 아티스트';
+  const title = item.music?.title || '제목 없는 곡';
+  const shownGenres = knownGenres(genres);
+  const wave = genreWave(shownGenres);
+  const image = !imageFailed && typeof item.artist?.profileImageUrl === 'string' ? item.artist.profileImageUrl : null;
+  const playing = Boolean(player?.active && player.playing);
+  const vizRef = useRef(null);
+  useMusicMotion({ playing, level: player?.level, barsRef: vizRef });
 
   return (
-    <li className={`rec-card${expanded ? ' is-open' : ''}`}>
-      <div className="rec-card-head">
+    <li
+      className={`rec-card${expanded ? ' is-open' : ''}${player?.active ? ' is-active' : ''}${playing ? ' is-playing' : ''}`}
+      style={{ '--wave-from': wave.from, '--wave-to': wave.to }}
+    >
+      <div className="rec-card-top">
+      <svg
+        className="rec-wave"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient
+            id={gradientId}
+            gradientUnits="userSpaceOnUse"
+            x1={TINT.x}
+            x2={TINT.x + TINT.width}
+            y1="0"
+            y2="0"
+          >
+            {TINT_STOPS.map(([offset, key]) => (
+              <stop
+                key={offset}
+                offset={offset}
+                stopColor={wave[key]}
+              />
+            ))}
+          </linearGradient>
+          <clipPath id={clipId}>
+            <path d={WAVE_SHAPE} />
+          </clipPath>
+        </defs>
+        {/* 물결: 듣는 동안 가장자리는 위로 흐르고(rec-wave-surf), 안의 색은 오른쪽으로 흐른다(rec-wave-tint). transform만 움직임 */}
+        <g className="rec-wave-surf">
+          <g clipPath={`url(#${clipId})`}>
+            <g className="rec-wave-tint">
+              <rect
+                x={TINT.x}
+                y="-10"
+                width={TINT.width}
+                height="220"
+                fill={`url(#${gradientId})`}
+              />
+            </g>
+          </g>
+        </g>
+      </svg>
+
+      {/* 카드 몸통의 음파: 들리는 소리에 맞춰 가운데부터 퍼지며 움직인다 (꾸밈, 실제 음원 분석 아님) */}
+      {player?.active && (
         <span
-          className="rec-rank"
-          aria-label={`${item.rank}위`}
-        >
-          {item.rank}
-        </span>
-        <span
-          className="rec-avatar"
+          className="rec-viz"
+          ref={vizRef}
           aria-hidden="true"
         >
-          {name.slice(0, 1)}
+          {player.viz.map((height, index) => (
+            <span
+              key={index}
+              style={{ '--h': height }}
+            />
+          ))}
         </span>
+      )}
+
+      <div className="rec-card-head">
+        <span className="rec-rank">
+          <span aria-hidden="true">{String(item.rank).padStart(2, '0')}</span>
+          <span className="rec-sr-only">{item.rank}위</span>
+        </span>
+        {player && (
+          <button
+            type="button"
+            className="rec-play"
+            aria-pressed={playing}
+            aria-label={`${title} 듣기`}
+            onClick={player.onToggle}
+          >
+            <Icon
+              name={playing ? 'pause' : 'play'}
+              size={20}
+            />
+          </button>
+        )}
         <div className="rec-title">
-          <h3 id={`${ids}-title`}>{item.music?.title || '제목 없는 곡'}</h3>
-          <p>
+          <h3 id={`${ids}-title`}>{title}</h3>
+          <p className="rec-artist">
+            <span
+              className="rec-avatar"
+              aria-hidden="true"
+            >
+              {image ? (
+                <img
+                  src={image}
+                  alt=""
+                  onError={() => setImageFailed(true)}
+                />
+              ) : (
+                name.slice(0, 1)
+              )}
+            </span>
             <span>{name}</span>
             <VerifiedBadge
               badgeItems={badge.badgeItems}
@@ -50,11 +172,24 @@ export default function RecommendationCard({ item, expanded, onToggle }) {
             />
             {item.isNewArtist && <span className="rec-new">신규</span>}
           </p>
-          {tags.length > 0 && (
+          {(shownGenres.length > 0 || tags.length > 0) && (
             <ul
               className="rec-tags"
-              aria-label="신뢰 정보 요약"
+              aria-label="아티스트 장르와 신뢰 정보 요약"
             >
+              {shownGenres.map((code) => (
+                <li
+                  key={code}
+                  className="is-genre"
+                >
+                  <span
+                    className="rec-genre-dot"
+                    style={{ background: `var(--genre-${code.toLowerCase()})` }}
+                    aria-hidden="true"
+                  />
+                  {genreShortName(code)}
+                </li>
+              ))}
               {tags.map((tag) => (
                 <li
                   key={tag.text}
@@ -66,26 +201,47 @@ export default function RecommendationCard({ item, expanded, onToggle }) {
             </ul>
           )}
         </div>
-        {similarity !== null && (
-          <p className="rec-similarity">
-            <span>음악 유사도</span>
-            <strong>{similarity}</strong>
-          </p>
-        )}
-        <button
-          type="button"
-          className="rec-toggle"
-          aria-expanded={expanded}
-          aria-controls={`${ids}-detail`}
-          aria-describedby={`${ids}-title`}
-          onClick={onToggle}
-        >
-          {expanded ? '접기' : '자세히'}
-          <Icon
-            name="chevron-down"
-            size={16}
-          />
-        </button>
+        <div className="rec-score">
+          {similarity !== null && (
+            <p className="rec-similarity">
+              <span>음악 유사도</span>
+              <strong>{similarity}</strong>
+            </p>
+          )}
+          <button
+            type="button"
+            className="rec-toggle"
+            aria-expanded={expanded}
+            aria-controls={`${ids}-detail`}
+            aria-describedby={`${ids}-title`}
+            onClick={onToggle}
+          >
+            {expanded ? '접기' : '자세히'}
+            <Icon
+              name="chevron-down"
+              size={16}
+            />
+          </button>
+        </div>
+      </div>
+
+      {player?.active && (
+        <div className="rec-progress">
+          <span
+            className="rec-seek"
+            role="progressbar"
+            aria-label={`${title} 재생 위치`}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(player.duration)}
+            aria-valuenow={Math.round(player.position)}
+            aria-valuetext={playbackText(player.position, player.duration)}
+          >
+            <span style={{ transform: `scaleX(${progressPercent(player.position, player.duration) / 100})` }} />
+          </span>
+          <time>{playbackText(player.position, player.duration)}</time>
+        </div>
+      )}
+
       </div>
 
       {note && (
