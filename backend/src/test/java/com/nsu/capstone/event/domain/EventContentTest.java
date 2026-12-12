@@ -174,6 +174,39 @@ class EventContentTest {
                 .isEqualTo(new EventDetails(null, null, true, "무선 2개", null, null, null, null, null, null));
     }
 
+    @Test
+    @DisplayName("장소 주소는 앞뒤 공백을 지우고, null·빈 문자열·공백뿐인 값은 null이 된다(ADR event_management/09 결정 2)")
+    void venueAddressIsNormalizedToNullOrStripped() {
+        for (String blank : Arrays.asList(null, "", "   ", "　")) {
+            assertThat(with(b -> b.venueAddress = blank).venueAddress())
+                    .as("값 [%s]", blank)
+                    .isNull();
+        }
+
+        assertThat(with(b -> b.venueAddress = "  서울 강남구 테헤란로 152  ").venueAddress())
+                .isEqualTo("서울 강남구 테헤란로 152");
+    }
+
+    static Stream<Arguments> venueAddressLengthAndNul() {
+        return Stream.of(
+                Arguments.of("공백을 지운 뒤 200자는 만들어진다", " " + "가".repeat(200) + " ", true),
+                Arguments.of("이모지로 정확히 200 code unit은 만들어진다", EMOJI.repeat(100), true),
+                Arguments.of("201자는 VALIDATION_ERROR", "가".repeat(201), false),
+                Arguments.of("이모지로 202 code unit은 VALIDATION_ERROR", EMOJI.repeat(101), false),
+                Arguments.of("NUL이 든 주소는 VALIDATION_ERROR", "서울\0", false));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("venueAddressLengthAndNul")
+    @DisplayName("장소 주소는 공백을 지운 뒤 200자(UTF-16 code unit) 이하이고 NUL이 없어야 한다")
+    void venueAddressLengthAndNulAreChecked(String label, String address, boolean accepted) {
+        if (accepted) {
+            assertThat(with(b -> b.venueAddress = address).venueAddress()).isNotNull();
+        } else {
+            assertValidationError(() -> with(b -> b.venueAddress = address));
+        }
+    }
+
     static Stream<Arguments> accepted() {
         return Stream.of(
                 Arguments.of("정확히 24시간", (Consumer<Builder>) b -> b.end = b.start.plusHours(24)),
@@ -225,6 +258,7 @@ class EventContentTest {
                 once.performanceMinutes(),
                 once.venue(),
                 once.venueType(),
+                once.venueAddress(),
                 once.regionCode(),
                 once.artistType(),
                 once.genres(),
