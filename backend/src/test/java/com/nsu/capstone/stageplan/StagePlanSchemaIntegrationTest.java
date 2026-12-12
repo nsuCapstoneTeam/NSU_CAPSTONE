@@ -11,7 +11,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** 무대 도면 표의 모양(ADR event_stage_plan/00 "표 V39"). */
+/** 무대 도면 표의 모양(ADR event_stage_plan/00 "표 V37"). */
 class StagePlanSchemaIntegrationTest extends StagePlanIntegrationTestBase {
 
     private static final String KEY = "private/event-stage-plans/0b0f3c1e-7d0a-4c55-9a53-2f6f0e0c9a11";
