@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -57,7 +58,7 @@ class BoardPostStore {
             LIMIT :limit""";
 
     /** 검색 문장은 목록 문장의 `WHERE` 끝에 조건 하나를 더한 것이다(ADR board_posts/03 "노출과 문장"). */
-    private static final String SEARCH_CONDITION = " AND (title ILIKE :pattern OR body ILIKE :pattern)";
+    private static final String SEARCH_CONDITION = " AND (title ILIKE :pattern OR body ILIKE :pattern OR author_id = ANY(:authorIds))";
 
     private static final String SEARCH_LATEST_FIRST = withSearch(LATEST_FIRST);
     private static final String SEARCH_LATEST_AFTER = withSearch(LATEST_AFTER);
@@ -159,15 +160,27 @@ class BoardPostStore {
         return read(jdbc.sql(sql), after, limit);
     }
 
-    /** {@link #latest}와 같되 검색어에 맞는 글만 읽는다(14 §13.4). */
+    /**
+     * {@link #latest}와 같되 제목·본문이 패턴에 맞거나 작성자가 {@code authorIds}에 든 글만 읽는다(14 §13.4). 작성자 id는 배열
+     * 하나로 넘긴다. 펼치면 바인딩 수가 후보 수만큼 늘고 문장 모양이 요청마다 달라진다.
+     */
     List<BoardPost> search(
-            @Nullable BoardCategory category, @Nullable PostCursor after, int limit, LikePattern pattern) {
+            @Nullable BoardCategory category,
+            @Nullable PostCursor after,
+            int limit,
+            LikePattern pattern,
+            Set<UUID> authorIds) {
         String sql = switch (category) {
             case null -> after == null ? SEARCH_LATEST_FIRST : SEARCH_LATEST_AFTER;
             case RECRUITMENT -> after == null ? SEARCH_RECRUITMENT_FIRST : SEARCH_RECRUITMENT_AFTER;
             case FREE -> after == null ? SEARCH_FREE_FIRST : SEARCH_FREE_AFTER;
         };
-        return read(jdbc.sql(sql).param("pattern", pattern.getValue()), after, limit);
+        return read(
+                jdbc.sql(sql)
+                        .param("pattern", pattern.getValue())
+                        .param("authorIds", authorIds.toArray(UUID[]::new)),
+                after,
+                limit);
     }
 
     private static List<BoardPost> read(JdbcClient.StatementSpec spec, @Nullable PostCursor after, int limit) {

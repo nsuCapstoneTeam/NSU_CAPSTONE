@@ -77,7 +77,7 @@ public class BoardPosts {
         // 한 건 더 읽어 다음 쪽이 있는지 안다. 그래야 마지막 쪽 뒤에 빈 쪽이 오지 않는다
         List<BoardPost> fetched = pattern == null
                 ? store.latest(category, cursor, size.value() + 1)
-                : store.search(category, cursor, size.value() + 1, pattern);
+                : store.search(category, cursor, size.value() + 1, pattern, authors.idsNamedLike(pattern));
         boolean hasNext = fetched.size() > size.value();
         List<BoardPost> page = hasNext ? fetched.subList(0, size.value()) : fetched;
         // 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수가 작성자 수와 관계없이 같다(14 §13.3)

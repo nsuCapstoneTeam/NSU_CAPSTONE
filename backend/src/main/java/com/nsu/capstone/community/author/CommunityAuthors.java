@@ -3,6 +3,7 @@ package com.nsu.capstone.community.author;
 import com.nsu.capstone.artist.profile.ArtistProfiles;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.text.LikePattern;
 import com.nsu.capstone.identity.application.AccountWriteAccess;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.identity.domain.UserStatus;
@@ -10,11 +11,14 @@ import com.nsu.capstone.identity.repository.UserAccountRow;
 import com.nsu.capstone.identity.repository.UserRepository;
 import com.nsu.capstone.partner.profile.application.EventPartnerProfiles;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -27,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CommunityAuthors {
+
+    private static final int ACCOUNT_BATCH = 1000;
 
     private final AccountWriteAccess accounts;
     private final IdentityVerifications identities;
@@ -61,6 +67,28 @@ public class CommunityAuthors {
         Map<UUID, AuthorDisplay> displays = new HashMap<>();
         rows.forEach(row -> displays.put(row.id(), new AuthorDisplay(row.role(), profileNames.get(row.id()))));
         return displays;
+    }
+
+    /**
+     * 표시 이름(14 §4.1)이 패턴에 맞는 작성자의 id. 탈퇴한 계정과 프로필이 없는 작성자는 이름이 없으므로 빠진다. 호출자의
+     * 스냅숏에서 읽는다(게시판 검색, 14 §13.4).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<UUID> idsNamedLike(LikePattern pattern) {
+        List<UUID> artistIds = artistProfiles.idsWithNameLike(pattern);
+        return accounts(artistIds).stream()
+                .filter(row -> row.role() == UserRole.ARTIST && row.status() != UserStatus.WITHDRAWN)
+                .map(UserAccountRow::id)
+                .collect(Collectors.toSet());
+    }
+
+    /** 후보가 많아도 한 문장의 바인딩이 커지지 않게 나눠 읽는다. */
+    private List<UserAccountRow> accounts(List<UUID> userIds) {
+        List<UserAccountRow> rows = new ArrayList<>();
+        for (int from = 0; from < userIds.size(); from += ACCOUNT_BATCH) {
+            rows.addAll(users.findAllByIdIn(userIds.subList(from, Math.min(from + ACCOUNT_BATCH, userIds.size()))));
+        }
+        return rows;
     }
 
     private boolean hasProfile(UUID userId, UserRole role) {
