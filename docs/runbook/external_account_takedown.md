@@ -225,8 +225,8 @@ WHERE platform = :'platform'
 
 지울 대상이 정해지면(권리 침해, 사칭 대상 특정, 사칭 대상 불명 24시간) 이 SQL을 한 번 실행한다. 한 트랜잭션에서 다음을 한다.
 
-1. 대상 아티스트가 있으면 그 `users` 행을 잠그고 상태를 본다.
-2. 신고 처리 기록(`performance_video_link_takedowns`)을 한 줄 남긴다. 대상 아티스트가 이미 탈퇴했으면 남기지 않는다.
+1. 대상 아티스트가 있으면 그 `users` 행을 잠그고 상태와 역할을 본다.
+2. 신고 처리 기록(`performance_video_link_takedowns`)을 한 줄 남긴다. 대상 ID가 아티스트(`ARTIST`)가 아니거나, 없는 계정이거나, 이미 탈퇴했으면 남기지 않는다.
 3. 같은 문장에서 그 기록의 조건에 맞는 링크를 지운다. 조건은 플랫폼과 영상 ID가 같고, 대상 아티스트가 비었거나 같고, 기록 시각 이전에 추가된(`created_at <= recorded_at`) 행이다.
 4. 마지막에 35일보다 오래된 신고 처리 기록을 지운다. 다른 트랜잭션이 잠근 기록은 건너뛴다.
 
@@ -251,16 +251,18 @@ WHERE platform = :'platform'
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SELECT id, status FROM users
+SELECT id, status, role FROM users
 WHERE id = NULLIF(:'target_artist_id', '')::uuid
 FOR SHARE;
 LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
 WITH t AS (
     INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
     SELECT :'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now()
-    WHERE NOT EXISTS (
+    WHERE NULLIF(:'target_artist_id', '') IS NULL
+       OR EXISTS (
         SELECT 1 FROM users
-        WHERE id = NULLIF(:'target_artist_id', '')::uuid AND status = 'WITHDRAWN')
+        WHERE id = NULLIF(:'target_artist_id', '')::uuid
+          AND role = 'ARTIST' AND status <> 'WITHDRAWN')
     RETURNING id, platform, video_id, artist_id, recorded_at
 ), d AS (
     DELETE FROM performance_video_links l
@@ -281,12 +283,13 @@ WHERE id IN (
 COMMIT;
 ```
 
-- 첫 결과(`id`, `status`)는 대상 아티스트다. 빈 값이면 줄이 없다.
-- 처리 결과가 0줄이면 대상 아티스트가 이미 탈퇴했다(첫 결과의 `status`가 `WITHDRAWN`). 그 아티스트의 링크는 탈퇴 때 지워졌고 기록도 남기지 않았다. 접수 기록에 "대상 탈퇴"를 적고 회신한다.
+- 첫 결과(`id`, `status`, `role`)는 대상 계정이다. 대상 ID가 빈 값이거나 없는 계정이면 줄이 없다.
+- 처리 결과가 0줄이면 첫 결과를 본다. 기록도 삭제도 하지 않았다.
+  - `role`이 `ARTIST`이고 `status`가 `WITHDRAWN`이면 대상 아티스트가 이미 탈퇴했다. 그 아티스트의 링크는 탈퇴 때 지워졌다. 접수 기록에 "대상 탈퇴"를 적고 회신한다.
+  - 첫 결과에 줄이 없거나 `role`이 `ARTIST`가 아니면 사칭 대상을 잘못 특정했다. 처리 완료로 회신하지 않는다. 접수 기록에 "대상 재확인"을 적고, 신고자에게 사칭한 아티스트의 프로필 주소를 다시 받는다. 받은 뒤 이 SQL을 다시 실행한다. 24시간 기준(위 "대상 확인 대기")은 처음 접수 시각부터 센다.
 - 처리 결과가 한 줄 이상이면 `takedown_id`와 `recorded_at`을 접수 기록에 적는다. 링크를 지웠든 안 지웠든 2분 뒤 아래 "신고 처리 뒤 확인"을 하고, 확인을 마친 뒤 신고자에게 회신한다. 신고 처리 SQL이 시작될 때 아직 커밋되지 않은 같은 영상의 링크가 남아 있을 수 있기 때문이다.
   - `link_id`가 있는 줄은 지운 링크다. 그 줄의 `artist_id`와 `title`로 아티스트마다 알린다("공연 영상 링크 알림 문구").
   - `link_id`가 빈 한 줄만 나오면 지운 링크가 없다. 기록은 남았다.
-- 없는 아티스트 ID를 넣으면 실패하고 아무것도 바뀌지 않는다. 프로필 주소에서 아티스트 ID를 다시 확인한다.
 - 지운 행은 DB 트리거가 지운 링크 기록에도 남긴다.
 
 ### 공연 영상 링크 신고 처리 뒤 확인
