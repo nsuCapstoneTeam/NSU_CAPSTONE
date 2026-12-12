@@ -9,6 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import java.time.Instant;
+import java.util.UUID;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
@@ -71,6 +74,78 @@ class BoardPostSearchApiIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(searchTitles("100%")).containsExactly("할인 100% 행사");
         assertThat(searchTitles("a_c")).containsExactly("a_c 파일");
         assertThat(searchTitles("a\\c")).containsExactly("경로 a\\c 입니다");
+    }
+
+    @Test
+    void 분류를_함께_주면_그_분류의_맞는_글만_나온다() throws Exception {
+        insertPost(reader, "FREE", "자유 밴드 글", "본문");
+        insertPost(reader, "RECRUITMENT", "구인 밴드 글", "본문");
+
+        assertThat(titles(searchWith("밴드", "category", "RECRUITMENT"))).containsExactly("구인 밴드 글");
+        assertThat(titles(searchWith("밴드", "category", "FREE"))).containsExactly("자유 밴드 글");
+        assertThat(searchTitles("밴드")).containsExactlyInAnyOrder("자유 밴드 글", "구인 밴드 글");
+    }
+
+    @Test
+    void 지운_글은_검색에_나오지_않는다() throws Exception {
+        insertPost(reader, "FREE", "지울 밴드 글", "본문");
+        insertPost(reader, "FREE", "남길 밴드 글", "본문");
+        jdbcTemplate.update(
+                "UPDATE board_posts SET title = NULL, body = NULL, request_hash = NULL, deleted_at = now() WHERE title = ?",
+                "지울 밴드 글");
+
+        assertThat(searchTitles("밴드")).containsExactly("남길 밴드 글");
+    }
+
+    @Test
+    void 맞는_글이_없으면_빈_쪽이고_다음_쪽_표시도_없다() throws Exception {
+        insertPost(reader, "FREE", "공연장 후기", "본문");
+
+        JsonNode page = objectMapper.readTree(search("없는말")
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+
+        assertThat(page.get("items")).isEmpty();
+        assertThat(page.get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void 커서로_맞는_글만_이어서_읽고_글_수가_쪽_크기의_배수여도_빈_쪽이_따로_오지_않는다() throws Exception {
+        Instant base = Instant.parse("2026-12-01T00:00:00Z");
+        for (int i = 0; i < 4; i++) {
+            insertPostAt(reader, UUID.randomUUID(), "FREE", "밴드 " + i, base.plusSeconds(i));
+            insertPostAt(reader, UUID.randomUUID(), "FREE", "공연 " + i, base.plusSeconds(10 + i));
+        }
+
+        JsonNode first = pageOf("밴드", "size", "2");
+        assertThat(titlesOf(first)).containsExactly("밴드 3", "밴드 2");
+        JsonNode second = pageOf("밴드", "size", "2", "cursor", first.get("nextCursor").asString());
+        assertThat(titlesOf(second)).containsExactly("밴드 1", "밴드 0");
+        assertThat(second.get("nextCursor").isNull()).isTrue();
+    }
+
+    private JsonNode pageOf(String q, String... extraNameValues) throws Exception {
+        return objectMapper.readTree(searchWith(q, extraNameValues)
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    }
+
+    private static List<String> titlesOf(JsonNode page) {
+        List<String> titles = new java.util.ArrayList<>();
+        page.get("items").forEach(item -> titles.add(item.get("title").asString()));
+        return titles;
+    }
+
+    private ResultActions searchWith(String query, String... extraNameValues) throws Exception {
+        var request = get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader));
+        for (int i = 0; i < extraNameValues.length; i += 2) {
+            request = request.queryParam(extraNameValues[i], extraNameValues[i + 1]);
+        }
+        return mockMvc.perform(request);
     }
 
     /** 검색어를 쿼리 파라미터로 보내고(MockMvc가 인코딩한다), 나온 글의 제목을 순서대로 돌려준다. */

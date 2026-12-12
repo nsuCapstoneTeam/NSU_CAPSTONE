@@ -44,6 +44,41 @@ class BoardPostSearchAuthorNameApiIntegrationTest extends BoardPostIntegrationTe
         assertThat(searchTitles("박담당")).containsExactly("소속 없는 글");
     }
 
+    @Test
+    void 탈퇴한_작성자와_프로필이_없는_작성자는_이름으로_맞지_않고_정지된_작성자는_맞는다() throws Exception {
+        User withdrawn = partnerWithProfile("withdrawn@example.com", "탈퇴 담당", "탈퇴 기획사");
+        User profileDeleted = eligibleArtist("deleted@example.com", "지운 밴드");
+        User suspended = partnerWithProfile("suspended@example.com", "정지 담당", "정지 기획사");
+        insertPost(withdrawn, "FREE", "탈퇴한 사람의 글", "본문");
+        insertPost(profileDeleted, "FREE", "프로필 지운 사람의 글", "본문");
+        insertPost(suspended, "FREE", "정지된 사람의 글", "본문");
+        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", withdrawn.getId());
+        jdbcTemplate.update("DELETE FROM artist_profiles WHERE user_id = ?", profileDeleted.getId());
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", suspended.getId());
+
+        assertThat(searchTitles("탈퇴 기획사")).isEmpty();
+        assertThat(searchTitles("지운 밴드")).isEmpty();
+        assertThat(searchTitles("정지 기획사")).containsExactly("정지된 사람의 글");
+    }
+
+    @Test
+    void 이름을_바꾸면_지난_글이_새_이름으로_맞는다() throws Exception {
+        User artist = eligibleArtist("artist@example.com", "옛 이름");
+        insertPost(artist, "FREE", "지난 글", "본문");
+        giveArtistProfile(artist, "새 이름");
+
+        assertThat(searchTitles("옛 이름")).isEmpty();
+        assertThat(searchTitles("새 이름")).containsExactly("지난 글");
+    }
+
+    @Test
+    void 이름과_제목에_모두_맞아도_글은_한_번만_나온다() throws Exception {
+        User artist = eligibleArtist("artist@example.com", "새벽 밴드");
+        insertPost(artist, "FREE", "새벽 밴드 합주", "새벽 본문");
+
+        assertThat(searchTitles("새벽")).containsExactly("새벽 밴드 합주");
+    }
+
     private List<String> searchTitles(String query) throws Exception {
         JsonNode page = objectMapper.readTree(search(query)
                 .andExpect(status().isOk())
