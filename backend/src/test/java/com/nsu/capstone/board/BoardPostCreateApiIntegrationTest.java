@@ -34,7 +34,8 @@ class BoardPostCreateApiIntegrationTest extends BoardPostIntegrationTestBase {
                 .isEqualTo("/api/v1/board-posts/" + body.get("id").asString());
         assertThat(body.propertyNames())
                 .containsExactlyInAnyOrderElementsOf(
-                        Set.of("id", "category", "title", "body", "author", "isMine", "createdAt"));
+                        Set.of("id", "category", "title", "body", "author", "isMine", "createdAt", "editedAt"));
+        assertThat(body.get("editedAt").isNull()).isTrue();
         assertThat(body.get("createdAt").asString()).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+09:00");
         assertThat(postCount()).isEqualTo(1);
     }

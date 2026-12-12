@@ -4,6 +4,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
@@ -128,6 +129,22 @@ public abstract class BoardPostIntegrationTestBase extends EventIntegrationTestB
         return postBoardJson(
                 caller,
                 key.toString(),
+                objectMapper.writeValueAsString(Map.of("category", category, "title", title, "body", body)));
+    }
+
+    /** 수정 요청 본문 JSON을 그대로 보낸다. */
+    protected ResultActions putBoardJson(User caller, String postId, String json) throws Exception {
+        return mockMvc.perform(put("/api/v1/board-posts/" + postId)
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(json));
+    }
+
+    protected ResultActions putBoard(User caller, String postId, String category, String title, String body)
+            throws Exception {
+        return putBoardJson(
+                caller,
+                postId,
                 objectMapper.writeValueAsString(Map.of("category", category, "title", title, "body", body)));
     }
 

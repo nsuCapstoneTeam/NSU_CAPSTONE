@@ -29,7 +29,7 @@ class DatabaseTimeoutOrderTest {
 
     private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
     private static final String MIGRATION = "src/main/resources/db/migration/V99__a.sql";
-    private static final String V34 = "src/main/resources/db/migration/V34__create_performance_video_links.sql";
+    private static final String V41 = "src/main/resources/db/migration/V41__create_performance_video_links.sql";
 
     @ParameterizedTest
     @CsvSource(
@@ -159,15 +159,15 @@ class DatabaseTimeoutOrderTest {
                 "V99__a.sql", "SET LOCAL lock_timeout = '9223372036854775808ms';", "9223372036854775808ms");
     }
 
-    /** V34도 다른 마이그레이션과 같다. 트랜잭션 수명은 커밋 때 검사로 묶으므로 transaction_timeout을 건드릴 일이 없다(db_timeouts/00 8-5). */
+    /** V41도 다른 마이그레이션과 같다. 트랜잭션 수명은 커밋 때 검사로 묶으므로 transaction_timeout을 건드릴 일이 없다(db_timeouts/00 8-5). */
     @Test
-    void V34도_transaction_timeout의_set_config를_쓸_수_없다() {
+    void V41도_transaction_timeout의_set_config를_쓸_수_없다() {
         assertSingleViolation(
-                V34, "SELECT set_config('transaction_timeout', '0', true);", "set_config('transaction_timeout'");
+                V41, "SELECT set_config('transaction_timeout', '0', true);", "set_config('transaction_timeout'");
     }
 
     @Test
-    void V34가_아닌_마이그레이션은_transaction_timeout의_set_config도_쓸_수_없다() {
+    void V41이_아닌_마이그레이션은_transaction_timeout의_set_config도_쓸_수_없다() {
         assertSingleViolation(
                 "src/main/resources/db/migration/V99__x.sql",
                 "SELECT set_config('transaction_timeout', '0', true);",

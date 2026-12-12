@@ -34,7 +34,7 @@
 | `ARTIST_SCHEDULE` | `POST /api/v1/me/artist-schedules`, `PUT`·`DELETE /api/v1/me/artist-schedules/{artistScheduleId}`(공연 가능 일정, NSU-120) | 20 | 30초마다 1 | 140 | `MEMORY_FALLBACK` |
 | `EXTERNAL_ACCOUNT` | `/api/v1/me/external-accounts/**`의 5개 핸들러(작업물 후보 `GET` 포함) | 30 | 20초마다 1 | 210 | `REJECT` |
 | `COMMENT` | 댓글 작성·답글·수정·삭제(NSU-128) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
-| `BOARD_POST` | 게시글 작성 `POST /api/v1/board-posts`, 삭제 `DELETE /api/v1/board-posts/{postId}`(NSU-52) | 5 | 2분마다 1 | 35 | `MEMORY_FALLBACK` |
+| `BOARD_POST` | 게시글 작성 `POST /api/v1/board-posts`, 삭제 `DELETE /api/v1/board-posts/{postId}`(NSU-52), 수정 `PUT /api/v1/board-posts/{postId}`(NSU-220) | 5 | 2분마다 1 | 35 | `MEMORY_FALLBACK` |
 | `IDENTITY_VERIFICATION` | 본인확인 시작·완료(08, NSU-105) | 10 | 6분마다 1 | 20 | `REJECT` |
 | `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89), 곡 삭제 `DELETE /api/v1/me/music/{musicId}`(NSU-103) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `RECOMMENDATION` | `POST /api/v1/events/{eventId}/recommendations`(행사 기준 추천 생성, NSU-63) | 5 | 3분마다 1 | 25 | `REJECT` |
@@ -158,7 +158,7 @@ GCRA는 토큰 버킷과 같은 결과를 숫자 하나로 계산한다. `T` = `
 - `EXTERNAL_ACCOUNT` 30건, 20초마다 1건: 06의 평균(10분 30번)과 같다. 이전 10분 고정 창도 경계를 끼면 몇 초 안에 60번이 들어왔다. 이 숫자도 어떤 10분 구간에서든 최대 60번(30 + 600 ÷ 20)이라 최악이 같다(Codex 심판 결함 A-1을 이렇게 정정했다. 종합안의 15건·40초는 평균을 절반으로 줄여 버렸다).
 - `ARTIST_SCHEDULE` 20건, 30초마다 1건(2026-11-30 설계 세션 결정, NSU-120이 먼저 머지되어 이 PR이 정했다): 달력은 일정을 하나씩 고치고 지운다(11 §1). 한 주 일정 7~14개를 이어서 고치는 흐름이 연달아 20건 안에 든다. `PROFILE`(10건, 2분마다 1)과 나눈 이유는 달력 편집이 프로필 저장을 막지 않게 하기 위해서다. 하루 96개 상한(11 §2.4)은 날마다 저장 수만 묶으므로 요청 빈도는 이 한도가 묶는다. 1시간 140건이면 추가 1건이 일정 7개라 최악 980행이다.
 - `COMMENT` 10건, 1분마다 1건: 대화가 이어질 때 막히지 않는다.
-- `BOARD_POST` 5건, 2분마다 1건(2026-12-07 NSU-52 설계 세션 결정): 작성·삭제가 함께 쓴다. 같은 키로 다시 보낸 작성도 1회라 자동 재시도 3번을 다 써도 글 하나에 4회로 연달아 5건 안이다. 1시간 최대 35건은 `EVENT_REGISTRATION`(25)과 `COMMENT`(70) 사이다(근거는 [board_posts/00](../board_posts/00_board_post_create.md) "요청 한도").
+- `BOARD_POST` 5건, 2분마다 1건(2026-12-07 NSU-52 설계 세션 결정): 작성·삭제가 함께 쓴다. 수정(NSU-220)도 같은 한도를 쓴다. 수정은 지우고 다시 쓰기(2회)를 1회로 줄이므로 숫자는 그대로다([board_posts/02](../board_posts/02_board_post_edit.md) 결정 10). 같은 키로 다시 보낸 작성도 1회라 자동 재시도 3번을 다 써도 글 하나에 4회로 연달아 5건 안이다. 1시간 최대 35건은 `EVENT_REGISTRATION`(25)과 `COMMENT`(70) 사이다(근거는 [board_posts/00](../board_posts/00_board_post_create.md) "요청 한도").
 - `SAVED_ARTIST` 20건, 10초마다 1건(2026-12-10 NSU-235 설계 세션 결정): 저장·해제가 함께 쓰고 목록 조회는 쓰지 않는다. 추천 결과(최대 100곡)를 훑으며 10~20명을 연달아 저장하는 흐름이 연달아 20건 안에 든다. 요청 하나가 짧은 쓰기 트랜잭션이고, 잘못 허용해도 피해가 관심 목록 한 행이라 Redis 장애 때 메모리로 센다(근거는 [saved_artists/00](../saved_artists/00_saved_artists_api.md) D8).
 - `PERFORMANCE_VIDEO_LINK` 20건, 30초마다 1건(2026-12-10 NSU-234 설계 세션 결정): 추가·삭제가 함께 쓴다. 영상 10개를 한 번에 넣고 몇 개를 바꿔도 연달아 20건 안에 든다. `PROFILE`과 나눈 이유는 영상 편집이 프로필 저장을 막지 않게 하기 위해서다. 저장 개수는 아티스트당 10개 상한(17 §5.1)이 묶으므로 1시간 140건이 행을 늘리지 않는다.
 - `IDENTITY_VERIFICATION` 10건, 6분마다 1건: 08의 평균(1시간 10회)과 같고, 어떤 1시간에도 20회를 넘지 않는다. 이전 정각 창도 경계를 끼면 20회가 들어왔다. 가장 긴 기다림은 최대 60분에서 6분으로 준다.
@@ -424,6 +424,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 | 댓글(NSU-128) | 10 §7.1의 순서에서 JSON 문법·타입 `400`과 역할 `403` 뒤에 `429`를 넣는다 | rebase 때 10에 넣는다 |
 | 게시글 작성(NSU-52) | `401` → DEMO → `400`(JSON 문법·타입, 서버가 읽지 못하는 `Idempotency-Key`) → **`429`** → `400 VALIDATION_ERROR`(키 없음·형식) → `403`(쓰기 자격) → `400 VALIDATION_ERROR`(분류·제목·본문) → `404`·`422`·`201`(같은 키) → `201` | 14 §7.1(NSU-52가 정했다) |
 | 게시글 삭제(NSU-52) | `401` → DEMO → **`429`** → `400 INVALID_BOARD_POST_ID` → `404` → `204`·`403` | 14 §7.1 |
+| 게시글 수정(NSU-220) | `401` → DEMO → `400`(JSON 문법·타입) → **`429`** → `400 INVALID_BOARD_POST_ID` → `403`(쓰기 자격) → `400 VALIDATION_ERROR`(분류·제목·본문) → `404` → `403` → `200` | 14 §7.1 |
 | 아티스트 프로필(NSU-119) | `401` → DEMO → `403`(역할) → `400`(JSON 문법·타입) → **`429`** → `403`(계정 상태) → `400 VALIDATION_ERROR` → `200`·`204` | 09 §4.1(#254 머지 뒤 NSU-100이 넣었다) |
 
 - 역할이 틀린 요청: ARTIST의 행사 등록은 `@PreAuthorize`가, EVENT_PARTNER의 외부 계정 요청은 인터셉터가, ARTIST의 EVENT_PARTNER 프로필 요청은 URL 규칙이 막는다. 셋 다 세지 않는다.
@@ -480,6 +481,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 | NSU-128 댓글 | `COMMENT(MEMORY_FALLBACK)` 상수와 설정(10, `PT1M`), 작성·답글·수정·삭제 4개 핸들러에 애너테이션, 10 §7.1 순서에 `429`, §1.6 표의 메모리 대체 행에 댓글이 이미 들어 있는지 확인. 128 ADR의 인계 문구는 작성·답글·수정이지만 삭제도 쓰기라 커버리지가 요구한다. `RequestBudget`의 같은 줄을 NSU-177도 고친다. 늦게 머지하는 쪽이 `COMMENT(MEMORY_FALLBACK)`과 `IDENTITY_VERIFICATION(REJECT)`를 모두 남기고 안내 주석을 지운다. #301이 먼저 머지되어 NSU-177이 main을 합치며 두 상수를 남기고 주석을 지웠다 |
 | NSU-120 아티스트 일정 | #282가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다. 새 상수 `ARTIST_SCHEDULE`(5번)을 추가·수정·삭제 3개 핸들러에 단다(11 §4·§9). 조회(`GET`)는 달지 않는다. 일정 개수 상한은 요청 빈도가 아니라 저장 개수의 상한이라 이 ADR이 정하지 않는다 |
 | NSU-52 게시판 | #367이 `BOARD_POST(MEMORY_FALLBACK)` 상수와 설정(5, `PT2M`), 작성·삭제 핸들러의 애너테이션, 14 §7.1 순서, §1.6 메모리 대체 행의 게시글을 더했다. `RequestBudget`·설정·`UserRequestLimitPropertiesTest`·`RedisFixture`의 같은 자리를 NSU-87(`AUDIO_URL`)도 고친다. 늦게 머지하는 쪽이 두 상수를 모두 남긴다 |
+| NSU-220 게시판 수정 | 수정 `PUT` 핸들러에 `BOARD_POST` 애너테이션을 달고 14 §7.1 순서에 `429`를 넣는다. 새 상수·설정은 없다([board_posts/02](../board_posts/02_board_post_edit.md) 결정 10) |
 | NSU-119 아티스트 프로필 | #254가 먼저 머지되어 NSU-100이 main을 병합하며 반영했다(`PUT`·`DELETE /api/v1/me/artist-profile`에 `PROFILE`, 09 §4.1·§8·§9) |
 | NSU-234 공연 영상 링크 | 새 상수 `PERFORMANCE_VIDEO_LINK(MEMORY_FALLBACK)`와 설정(20, `PT30S`)을 추가·삭제 2개 핸들러에 단다(17 §4.4). 조회(`GET`)는 달지 않는다. `RequestBudget`·설정·`UserRequestLimitPropertiesTest`의 같은 자리를 다른 브랜치도 고치면 늦게 머지하는 쪽이 모든 상수를 남긴다 |
 | NSU-105 본인확인(NSU-100이 먼저 머지될 때) | #245가 rebase 때 커버리지 예외 목록에 시작·완료 두 경로와 후속 이슈 키를 넣었다. 08 계약·Linear AC·자체 한도 코드는 NSU-177이 옮기고 예외 목록을 비웠다(9번) |
