@@ -28,7 +28,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 서버에 �
 | 12 | 쓰기 공통 | 추가는 `ACTIVE` ARTIST만, 삭제는 계정 상태와 관계없다. 다른 아티스트의 링크 ID 삭제는 `204`(아무것도 지우지 않음)다. 시연 서버 차단, 본문 64KiB 상한, `lock_timeout` 3초 → `503 PERFORMANCE_VIDEO_LINK_BUSY`는 09·11과 같다 | 설계 세션 |
 | 13 | 로그와 개인정보 | 제목과 주소(영상 ID 포함)는 로그에 남기지 않는다. 처리방침(NSU-165) 수집 항목에 "공연 영상 링크(플랫폼, 영상 ID, 제목), 보관: 회원이 지우거나 탈퇴할 때까지"를 더해 달라고 요청한다 | 설계 세션 |
 | 14 | API 문서 | 세 동작을 태그 `공연 영상 링크`로 묶고 `@ApiResponse`로 오류 응답을 문서화한다. `OpenApiDocsIntegrationTest`의 경로 수와 태그 대응에 더한다 | 설계 세션 |
-| 15 | 지운 링크 기록 | 행이 지워질 때마다(본인 삭제, 신고 삭제, 탈퇴 트리거, 운영자 SQL) `AFTER DELETE` 트리거가 그 링크의 `id`, 소유 아티스트, 플랫폼·영상 ID, 지운 시각을 `performance_video_link_deletions`에 남긴다. 앱의 삭제가 0행이고 그 `id`의 행이 표에 없으면(사고로 행이 사라진 동안의 삭제) 앱이 같은 트랜잭션에서 그 `id`와 요청한 아티스트를 기록한다. runbook의 신고 처리는 지울 대상(플랫폼, 영상 ID, 사칭이면 대상 아티스트)을 `performance_video_link_takedowns`에 기록하고, 같은 트랜잭션에서 그 기록의 조건으로 지운다. 이 표만 백업에서 되돌릴 때 지운 링크 기록과 `id`·아티스트가 모두 같은 행, 같은 아티스트가 그 행보다 나중에 만든(링크 `id`가 더 큰) 같은 영상 링크를 지운 기록이 있는 행, 신고 처리 기록에 맞고 그 기록 이전에 추가된 행은 옮기지 않는다. 그래서 백업 뒤에 지운 링크가 되살아나지 않고, 다른 아티스트의 삭제 요청은 복원 결과를 바꾸지 못한다(계약 17 §6 보관 기준). 지운 링크 기록은 제목을 담지 않는다. 두 기록 모두 35일이 지나면 지운다(만료 정리는 트랜잭션의 마지막에 하고 잠긴 기록은 건너뛴다). 이 표만 되돌리는 복원은 34일 안의 백업으로만 하고(기록 시각과 커밋 사이의 여유 하루), 표 잠금 뒤 현재 시각으로 다시 확인한다 | 설계 세션(PR #420 리뷰 지적 3회). 신고 처리 기록은 2026-12-12 사용자 결정. 지운 링크 기록의 플랫폼·영상 ID는 2026-12-12 지휘 결정(PR #420 Codex 지적) |
+| 15 | 지운 링크 기록 | 행이 지워질 때마다(본인 삭제, 신고 삭제, 탈퇴 트리거, 운영자 SQL) `AFTER DELETE` 트리거가 그 링크의 `id`, 소유 아티스트, 플랫폼·영상 ID, 등록 번호, 지운 시각을 `performance_video_link_deletions`에 남긴다. 앱의 삭제가 0행이고 그 `id`의 행이 표에 없으면(사고로 행이 사라진 동안의 삭제) 앱이 같은 트랜잭션에서 그 `id`와 요청한 아티스트를 기록한다. runbook의 신고 처리는 지울 대상(플랫폼, 영상 ID, 사칭이면 대상 아티스트)을 `performance_video_link_takedowns`에 기록하고, 같은 트랜잭션에서 그 기록의 조건으로 지운다. 이 표만 백업에서 되돌릴 때 지운 링크 기록과 `id`·아티스트가 모두 같은 행, 같은 아티스트가 그 행보다 나중에 넣은(DB가 매긴 등록 번호가 더 큰) 같은 영상 링크를 지운 기록이 있는 행, 신고 처리 기록에 맞고 그 기록 이전에 추가된 행은 옮기지 않는다. 그래서 백업 뒤에 지운 링크가 되살아나지 않고, 다른 아티스트의 삭제 요청은 복원 결과를 바꾸지 못한다(계약 17 §6 보관 기준). 지운 링크 기록은 제목을 담지 않는다. 두 기록 모두 35일이 지나면 지운다(만료 정리는 트랜잭션의 마지막에 하고 잠긴 기록은 건너뛴다). 이 표만 되돌리는 복원은 34일 안의 백업으로만 하고(기록 시각과 커밋 사이의 여유 하루), 표 잠금 뒤 현재 시각으로 다시 확인한다 | 설계 세션(PR #420 리뷰 지적 3회). 신고 처리 기록은 2026-12-12 사용자 결정. 지운 링크 기록의 플랫폼·영상 ID는 2026-12-12 지휘 결정(PR #420 Codex 지적) |
 
 ### 범위 밖
 
@@ -299,15 +299,16 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
 | 구현량 | 표 하나, 트리거 하나, 복원 테스트 수정 | 없음 | 모든 쿼리와 제약 수정 | 복원 절차와 테스트 삭제 |
 
 - 가를 고른다. 삭제를 앱·runbook·탈퇴 경로마다 기억하지 않고 표의 트리거 하나가 지킨다(7번과 같은 이유).
-- 기록은 `id`, 소유 아티스트(`artist_id`), 플랫폼·영상 ID, 지운 시각을 담는다. 시각은 운영자가 사고를 살필 때 본다. 제목은 담지 않는다.
+- 기록은 `id`, 소유 아티스트(`artist_id`), 플랫폼·영상 ID, 링크의 등록 번호(`link_seq`), 지운 시각을 담는다. 시각은 운영자가 사고를 살필 때 본다. 제목은 담지 않는다.
 - 아티스트를 함께 담는 이유: 사고로 행이 사라진 동안의 앱 삭제는 지울 행이 없어 소유자를 확인할 수 없다. 그래서 요청한 아티스트를 남기고, 복원은 `id`와 아티스트가 모두 맞을 때만 뺀다. 다른 아티스트가 사라진 링크의 `id`로 삭제를 보내도 그 기록은 백업의 행과 맞지 않아 복원 결과를 바꾸지 못한다(PR #420 재리뷰 지적). 처음에는 `id`만 담았다.
 - `id`는 서버가 만드는 UUIDv7이라 다시 쓰이지 않고, 행의 아티스트는 바뀌지 않는다(소유자 고정 트리거). 그래서 복원은 `id`와 아티스트가 맞는 기록을 지운 시각과 관계없이 모두 뺀다.
-- 플랫폼·영상 ID를 담는 이유: 사고로 행이 사라진 동안 아티스트가 같은 영상을 다시 넣었다가(새 `id`) 지우면, `id`로만 맞추는 기록은 백업의 옛 행을 빼지 못해 회원이 지운 영상이 복원 뒤 다시 보인다(PR #420 Codex 지적). 그래서 복원은 같은 아티스트가 백업 행보다 나중에 만든 같은 플랫폼·영상 ID의 링크를 지운 기록(`d.id > r.id`)이 있으면 그 행도 뺀다. 다시 넣고 지운 횟수와 상관없이 지운 영상은 되살아나지 않는다.
-  - 순서는 링크 `id`로 본다. `id`는 앱이 추가할 때 만드는 UUIDv7이라 앞 48비트가 만든 시각(밀리초)이고, PostgreSQL의 `uuid` 비교는 바이트 순서라 만든 순서와 같다. 같은 아티스트의 같은 영상은 한 번에 하나만 있으므로(유일 제약), 백업 행보다 `id`가 큰 같은 영상 링크는 백업 행이 사라진 뒤에 다시 넣은 것이다.
-  - 지운 시각(`deleted_at`)과 추가 시각(`created_at`)은 비교하지 않는다. 지운 시각은 사고 트랜잭션을 묶는 값이라 트랜잭션 시작 시각(`now()`)이고, 앱의 0행 삭제를 다시 보내면 이번 시각으로 바뀐다. 그래서 백업 행보다 먼저 시작한 운영자 트랜잭션이 다시 넣은 링크를 지우면 백업 행이 되살아나고, 지운 링크의 0행 삭제를 다시 보내면 지우지 않은 새 링크가 빠진다(PR #420 Codex 지적 2건). 링크 `id`는 어느 경로도 바꾸지 못한다. 시간 비교를 하나씩 고치지 않고 이 판단에서 시각을 뺐다(같은 종류의 다섯 번째 지적).
-  - 같은 영상을 지웠다가 백업 전에 다시 넣은 행은 그 기록보다 `id`가 커서 맞추지 않는다. 회원이 남긴 링크라 옮긴다.
-  - 경계: 앱 서버 시계가 거꾸로 가서 다시 넣은 링크의 `id`가 백업 행보다 작으면 백업 행이 되살아난다. 추가 시각(`created_at`)도 같은 시계라, 신고 처리 기록의 시계 경계(아래)와 같은 종류다. 서버는 NTP로 맞춘다.
-  - 앱의 0행 삭제는 지울 행이 없어 영상을 모른다. 이 기록은 플랫폼·영상 ID가 비어 있고(`NULL`, 둘 다 있거나 둘 다 없다) `id`로만 맞춘다. 사고로 사라진 행의 `id`로 지운 것이라 그것으로 충분하다.
+- 플랫폼·영상 ID를 담는 이유: 사고로 행이 사라진 동안 아티스트가 같은 영상을 다시 넣었다가(새 `id`) 지우면, `id`로만 맞추는 기록은 백업의 옛 행을 빼지 못해 회원이 지운 영상이 복원 뒤 다시 보인다(PR #420 Codex 지적). 그래서 복원은 같은 아티스트가 백업 행보다 나중에 넣은 같은 플랫폼·영상 ID의 링크를 지운 기록(`d.link_seq > r.seq`)이 있으면 그 행도 뺀다. 다시 넣고 지운 횟수와 상관없이 지운 영상은 되살아나지 않는다.
+  - 순서는 DB가 매기는 등록 번호(`seq`, `BIGINT GENERATED ALWAYS AS IDENTITY`)로 본다. 앱의 추가와 운영자 SQL 모두 DB가 번호를 매기고, 값을 직접 넣으려면 `OVERRIDING SYSTEM VALUE`를 써야 한다. 그 구문은 표 복원만 쓴다(백업 행의 번호를 그대로 옮긴다). 같은 아티스트의 같은 영상은 한 번에 하나만 있으므로(유일 제약), 백업 행보다 번호가 큰 같은 영상 링크는 백업 행이 사라진 뒤에 다시 넣은 것이다.
+  - 링크 `id`(UUIDv7) 순서는 쓰지 않는다. 같은 밀리초 안의 순서는 무작위 비트라 정해지지 않고, 운영자 SQL은 임의의 UUID를 넣을 수 있으며, 앱 서버 시계에도 기댄다(PR #420 Codex 지적, 같은 종류의 여섯 번째). 순서를 값의 모양에서 추론하지 않고, 모든 삽입 경로에서 DB가 매기는 번호 하나로 정했다.
+  - 지운 시각(`deleted_at`)과 추가 시각(`created_at`)은 비교하지 않는다. 지운 시각은 사고 트랜잭션을 묶는 값이라 트랜잭션 시작 시각(`now()`)이고, 앱의 0행 삭제를 다시 보내면 이번 시각으로 바뀐다. 그래서 백업 행보다 먼저 시작한 운영자 트랜잭션이 다시 넣은 링크를 지우면 백업 행이 되살아나고, 지운 링크의 0행 삭제를 다시 보내면 지우지 않은 새 링크가 빠진다(PR #420 Codex 지적 2건). 등록 번호는 어느 경로도 바꾸지 못한다. 시간 비교를 하나씩 고치지 않고 이 판단에서 시각을 뺐다(같은 종류의 다섯 번째 지적).
+  - 같은 영상을 지웠다가 백업 전에 다시 넣은 행은 그 기록보다 등록 번호가 커서 맞추지 않는다. 회원이 남긴 링크라 옮긴다.
+  - 경계: 데이터베이스 전체를 백업에서 되돌리면 시퀀스도 되돌아가 번호가 다시 쓰일 수 있다. 그때는 기록 표도 같은 시점으로 돌아가므로, 전체 복구 뒤에는 그 이전 백업으로 이 표만 되돌리지 않는다(전체 복구는 ADR demo_environment/02).
+  - 앱의 0행 삭제는 지울 행이 없어 영상을 모른다. 이 기록은 플랫폼·영상 ID·등록 번호가 비어 있고(`NULL`, 셋 다 있거나 셋 다 없다) `id`로만 맞춘다. 사고로 사라진 행의 `id`로 지운 것이라 그것으로 충분하다.
   - 경계: 기록이 남지 않는 사라짐(`TRUNCATE`, 표 손상) 뒤에 같은 영상을 다시 넣고 지운 경우는 막지 않는다. 사고 자체의 기록이 없어 복원이 사고와 재등록을 구분할 근거가 없다. 그런 사고는 데이터베이스 전체 복구(ADR demo_environment/02)로 다룬다.
   - 보관 기간, 35일 정리, 탈퇴 때 파기는 같은 행이라 다른 칸과 똑같다. 새 칸만 따로 남지 않는다.
 - 기본키는 `(id, artist_id)`다. 다른 아티스트가 같은 `id`로 남긴 기록이 소유자의 기록을 막거나 그 시각을 바꾸지 못한다.
@@ -338,6 +339,7 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
   - 35일은 RDS 자동 백업의 최대 보관 기간이다(시연 서버 설정은 1일, ADR demo_environment/02 "백업과 복구").
 - 정리는 DB가 한다. 지운 링크 기록에 쓴 트랜잭션이 커밋할 때, `deleted_at`이 35일보다 오래된 기록을 지운다(지연 제약 트리거 `trg_performance_video_link_deletions_cleanup`, 커밋 검사와 같은 방식). 행 트리거와 앱의 0행 기록 모두 이 트리거를 지난다. 운영자가 따로 지우지 않는다. 삭제가 35일 넘게 없으면 오래된 기록이 다음 삭제 때까지 남는다.
   - 정리는 `deleted_at` 색인으로 만료된 기록만 찾고, 한 번에 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛰고(`FOR UPDATE SKIP LOCKED`) 지운다. 앱의 0행 삭제는 행이 없는 `id`마다 기록을 남기므로 기록 수는 링크 상한(10개)으로 묶이지 않는다. 색인이 없으면 삭제 행마다 기록 표 전체를 읽는다. 잠긴 기록을 기다리면, 두 삭제가 각자 만료된 기록의 시각을 바꾼 뒤(같은 `id` 재삭제) 서로의 기록을 지우려다 교착해 한쪽이 `503`이 된다(PR #420 Codex 지적). 건너뛴 기록과 100개를 넘는 기록은 다음 삭제가 지운다. 34일보다 오래된 백업으로는 이 표를 되돌리지 않으므로 늦게 지워져도 복원 판단은 같다.
+  - 두 기록 표 중 지운 링크 기록에는 `artist_id` 색인도 둔다. 탈퇴 트리거가 `artist_id`로 기록을 찾는데, 0행 기록은 링크 상한으로 묶이지 않아 쌓인다. 색인이 없으면 링크가 없는 회원의 탈퇴도 표 전체를 읽고, 다른 파기와 합쳐 탈퇴 문장 상한(5초)을 넘으면 탈퇴 전체가 롤백된다(PR #420 Codex 지적).
   - 정리를 커밋 때 하는 이유: 트랜잭션 중간에 정리하면, 정리가 다른 아티스트의 만료 기록을 잠근 채 다음 삭제를 이어 간다. 그 아티스트의 탈퇴 트리거는 자기 기록을 모두 지워야 해서 그 잠금을 기다린다. 두 아티스트가 동시에 탈퇴하면 서로의 기록을 잠근 채 기다려 교착하고, 여러 아티스트의 링크를 지우는 신고 처리와 탈퇴도 링크 행과 기록 행을 거꾸로 잡아 교착한다(PR #420 Codex 지적). 커밋 때의 정리는 그 트랜잭션의 마지막 쓰기이고 잠긴 기록을 기다리지 않으므로 대기 고리에 들지 못한다. 정리가 잡은 잠금은 곧 커밋으로 풀린다. 탈퇴 경로만 정리를 건너뛰는 방법은 고르지 않았다. 신고 처리와 탈퇴의 교착이 남는다.
   - 만료 기록 정리의 공통 규칙: 트랜잭션의 마지막에 하고, 잠긴 기록은 기다리지 않고 건너뛴다. 신고 처리 기록의 정리(runbook 신고 처리 SQL의 마지막 문장)도 같다.
   - 경계: 운영자가 `SET CONSTRAINTS ALL IMMEDIATE`를 쓰면 정리가 문장 끝에 돌아 중간 정리가 된다(커밋 검사와 같은 경계). 한 트랜잭션이 기록을 여러 줄 쓰면 정리도 여러 번 돌지만, 두 번째부터는 색인 범위가 비어 지울 것이 없다.
@@ -348,11 +350,11 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
 - 잘못된 `DELETE`(사고)도 기록된다. 그 사고를 되돌릴 때는 복원 트랜잭션이 사고 트랜잭션의 기록만 먼저 지운다. 한 트랜잭션의 기록은 지운 시각이 같아 다른 삭제와 섞이지 않는다(설계 상세).
 - 사고로 행이 사라진 뒤 표 잠금 전까지는 행 트리거가 돌지 않는다. 지울 행이 없기 때문이다. 이때 아티스트가 그 링크를 앱으로 지우면 `204`를 받지만 기록이 없어 복원 뒤 다시 보인다(PR #420 재리뷰 지적). 그래서 앱의 삭제는 지운 행이 0개이고 그 `id`의 행이 표에 아예 없을 때 같은 트랜잭션에서 그 `id`와 요청한 아티스트를 직접 기록한다. 같은 `id`와 아티스트의 기록이 이미 있으면 지운 시각을 이번 시각으로 바꾼다. 다른 아티스트의 기록은 건드리지 않는다. 사고 `DELETE`가 남긴 기록(사고 시각)을 복원이 지울 때 이 삭제까지 지우지 않게 하기 위해서다. 정리 규칙(35일)도 트리거와 같다.
   - 행이 다른 아티스트의 것으로 남아 있으면 기록하지 않는다. 남의 링크를 복원에서 빼지 못하게 하기 위해서다.
-  - 요청한 아티스트가 탈퇴했으면 기록하지 않는다. 기록 전에 `users` 행을 `FOR SHARE`로 읽는다. 탈퇴 트리거가 기록을 지운 뒤 남은 유효 토큰으로 지우면 탈퇴한 회원 번호가 다시 35일 남기 때문이다(PR #420 CodeRabbit). 탈퇴가 이 삭제를 기다리면 커밋 뒤 탈퇴 트리거가 기록을 지운다. 정지(`SUSPENDED`) 계정의 삭제는 기록한다. 응답은 모두 `204`다.
+  - 요청한 아티스트가 탈퇴했으면 기록하지 않는다. 삭제는 링크 `DELETE`보다 먼저 `users` 행을 `FOR SHARE`로 읽는다(0행이든 아니든). 복원·탈퇴·신고 처리와 같은 `users` 행 → 링크 표 → 기록 표 순서다. 링크 표를 먼저 잡은 채 `users`를 기다리면, 탈퇴가 `users`를 잡고 복원이 링크 표 `SHARE ROW EXCLUSIVE`를 기다리는 동안 삭제·복원·탈퇴 트리거가 서로 기다려 교착할 수 있다(PR #420 Codex 지적). 탈퇴 트리거가 기록을 지운 뒤 남은 유효 토큰으로 지우면 탈퇴한 회원 번호가 다시 35일 남기 때문이다(PR #420 CodeRabbit). 탈퇴가 이 삭제를 기다리면 커밋 뒤 탈퇴 트리거가 기록을 지운다. 정지(`SUSPENDED`) 계정의 삭제는 기록한다. 응답은 모두 `204`다.
   - 없는 `id`(지어낸 값, 이미 지운 링크)도 기록된다. 기록은 `id`, 요청한 아티스트, 시각이고 35일 뒤 지워진다. 쌓이는 양은 요청 한도(30초마다 1건, 8번)가 묶는다.
   - 사고로 사라진 남의 링크 `id`를 다른 아티스트가 지우면, 그 기록의 아티스트가 백업 행의 소유자와 달라 복원은 그 링크를 되살린다. 사고 `DELETE`가 남긴 소유자의 기록도 시각이 바뀌지 않아, 복원이 사고 시각의 기록을 지울 때 함께 지워진다. 본인이 지운 링크는 기록의 아티스트가 소유자와 같아 빠진다.
 - runbook이 링크를 찾은 뒤 `id`로 지우면, 사고로 행이 사라진 동안에는 0줄이라 지울 `id`도, 지운 링크 기록도 없다. 그래서 신고 처리는 지울 대상을 신고 처리 기록(`performance_video_link_takedowns`)에 남긴다(2026-12-12 사용자 결정). 같은 종류(복원 때 지운 링크가 되살아남)의 지적이 세 번째라(PR #420 리뷰 2회, CodeRabbit 1회), 사람이 기억하는 단계(복원 뒤 신고 재조회)를 DB 기록으로 바꿨다.
-  - 담는 것: 플랫폼, 영상 ID, 대상 아티스트(사칭이면 그 아티스트, 권리 침해와 사칭 대상 불명이면 비움), 기록 시각. 신고자, 사유, 처리한 운영자는 담지 않는다. 감사 표가 아니다(11번).
+  - 담는 것: 플랫폼, 영상 ID, 대상 아티스트(사칭이면 그 아티스트, 권리 침해와 사칭 대상 불명이면 비움), 기록 시각. 영상 ID는 링크 표와 같은 플랫폼별 형식 `CHECK`를 지난다. 잘못 옮긴 ID나 예시 값은 기록되지 않고 SQL이 실패하므로, 0줄을 처리 완료로 회신하지 않는다(PR #420 Codex 지적). 신고자, 사유, 처리한 운영자는 담지 않는다. 감사 표가 아니다(11번).
   - 복원은 기록과 플랫폼·영상 ID가 같고, 기록의 아티스트가 비었거나 같고, 기록 시각 이전에 추가된(`created_at <= recorded_at`) 행을 옮기지 않는다. 신고 뒤 아티스트가 다시 넣은 링크는 막지 않으므로(11번) 되살린다.
   - 기록과 삭제는 runbook SQL 한 문장(한 트랜잭션)이다. 기록을 넣고, 같은 문장에서 그 기록의 조건(복원이 빼는 조건과 같다)으로 링크를 지운다. 확인과 다시 지우기도 기록 ID로만 건다. 결정(기록 표, 35일 보관, 탈퇴 때 삭제)은 그대로이고, 순서만 한 문장으로 묶었다(2026-12-12, PR #420 재리뷰 지적).
     - 처음에는 기록을 커밋한 뒤 찾기를 다시 돌려 줄마다 `id`로 지웠다. 그러면 기록 뒤에 다시 넣은 같은 영상도 지워지고, 찾기가 0줄이면 기록 없이 회신할 수 있었고, 기록과 삭제 사이에 뜬 백업에는 기록보다 늦게 만료될 행이 남았다.
@@ -421,6 +423,8 @@ SET LOCAL lock_timeout = '3s';
 
 CREATE TABLE performance_video_links (
     id         UUID        PRIMARY KEY,
+    -- 등록 번호(15번): 같은 영상 제외의 순서. 모든 삽입 경로에서 DB가 매긴다. 표 복원만 OVERRIDING SYSTEM VALUE로 옮긴다.
+    seq        BIGINT      GENERATED ALWAYS AS IDENTITY,
     artist_id  UUID        NOT NULL REFERENCES users (id),
     platform   TEXT        NOT NULL,
     video_id   TEXT        NOT NULL,
@@ -532,21 +536,25 @@ CREATE TABLE performance_video_link_deletions (
     artist_id  UUID        NOT NULL,
     platform   TEXT,
     video_id   TEXT,
+    link_seq   BIGINT,
     deleted_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (id, artist_id),
-    CHECK ((platform IS NULL) = (video_id IS NULL))
+    CHECK ((platform IS NULL) = (video_id IS NULL) AND (platform IS NULL) = (link_seq IS NULL))
 );
 CREATE INDEX idx_performance_video_link_deletions_deleted_at
     ON performance_video_link_deletions (deleted_at);
+-- 탈퇴 트리거가 artist_id로 찾는다. 0행 기록은 링크 상한으로 묶이지 않는다.
+CREATE INDEX idx_performance_video_link_deletions_artist_id
+    ON performance_video_link_deletions (artist_id);
 
 CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, platform, video_id, deleted_at)'
-                   ' VALUES ($1, $2, $3, $4, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
-        USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id;
+    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, platform, video_id, link_seq, deleted_at)'
+                   ' VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
+        USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id, OLD.seq;
     RETURN NULL;
 END $$;
 
@@ -608,7 +616,12 @@ CREATE TABLE performance_video_link_takedowns (
     platform    TEXT        NOT NULL CHECK (platform IN ('YOUTUBE', 'VIMEO')),
     video_id    TEXT        NOT NULL,
     artist_id   UUID        REFERENCES users (id),
-    recorded_at TIMESTAMPTZ NOT NULL
+    recorded_at TIMESTAMPTZ NOT NULL,
+    -- 링크 표와 같은 형식. 잘못 옮긴 영상 ID는 기록되지 않고 SQL이 실패한다.
+    CHECK (
+        (platform = 'YOUTUBE' AND video_id ~ '^[A-Za-z0-9_-]{11}$')
+        OR (platform = 'VIMEO' AND video_id ~ '^[0-9]{6,12}$')
+    )
 );
 
 CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
@@ -619,7 +632,7 @@ CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
 
 검토(`supabase-postgres-best-practices`):
 
-- 기본키: 앱이 만드는 UUIDv7이라 색인에 순서대로 쌓인다.
+- 기본키: 앱이 만드는 UUIDv7이라 색인에 순서대로 쌓인다. 등록 순서는 이 값이 아니라 `seq`(identity)로 본다(15번).
 - 문자열 타입: 형식이 `CHECK`로 묶이는 칸은 `TEXT`, 길이가 규칙인 제목만 `VARCHAR(60)`이다(V13·V29와 같다). PostgreSQL의 `VARCHAR(n)`은 글자(코드포인트) 수로 세서 서버 규칙과 같다.
 - FK 색인: `artist_id`가 유일 제약 색인의 첫 칸이라 따로 만들지 않는다.
 - 신고 처리 기록: 기본키 색인 하나다. 복원이 플랫폼·영상 ID로 맞추지만 35일치 신고라 작아 색인을 두지 않는다. `artist_id` FK 색인도 같은 이유로 두지 않는다(`users` 행은 지워지지 않고, 탈퇴 트리거의 정리만 이 칸으로 찾는다). FK는 runbook이 잘못 붙인 아티스트 ID를 막는다.
@@ -636,12 +649,13 @@ CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
     - 커밋 검사를 켜 둔 채 넣으면 행마다 지연 이벤트가 쌓여, 커밋 전의 `ENABLE TRIGGER`가 "pending trigger events"로 실패한다. 대량 적재는 1분 한도에도 걸린다.
     - 복원에는 1분 한도가 필요 없다. 그 한도는 신고 처리 SQL이 보지 못한 추가가 2분 뒤 확인 전에 끝나게 하려는 것이다(11번). 복원은 4단계에서 신고 처리 기록 표를 `SHARE`로 잠가, 복원이 커밋될 때까지 신고 처리가 기록을 남기지 못한다. 처음 설계에서도 1분 한도는 삽입 가드 안에 있어 복원에서 함께 꺼졌다.
   - 6단계 (b)는 "아티스트당 행이 10개를 넘는 곳이 없다"로 바꾼다. 같은 영상 중복은 유일 제약이 `INSERT`에서 검사한다.
+  - 5단계 `INSERT`는 `OVERRIDING SYSTEM VALUE`로 백업 행의 등록 번호(`seq`)를 그대로 옮긴다. 새 번호를 받으면 되살린 행이 사고 뒤에 넣은 같은 영상보다 나중 것으로 보여 같은 영상 제외(15번)가 틀어진다.
   - 3단계와 6단계 (a)는 그대로다. 옮기는 행은 지금 `ACTIVE`·`SUSPENDED`인 ARTIST의 행뿐이다.
   - 1단계에서 백업 시각을 받는다(`\set backup_at '…'`). 2단계 전에 `now() - :'backup_at'::timestamptz`가 34일 이상이면 예외로 멈춘다. 기록은 35일치만 남고, 기록 시각과 커밋 사이의 여유로 하루를 둔다(15번). 이 검사는 임시 표를 채우기 전에 빨리 멈추기 위한 것이다.
   - 4단계에서 `performance_video_links`를 잠근 바로 뒤 `LOCK TABLE performance_video_link_takedowns IN SHARE MODE`로 신고 처리 기록 표도 잠근다. 복원이 커밋될 때까지 신고 처리 기록과 그 정리가 기다린다(15번).
   - 4단계(표 잠금) 바로 뒤, 기록을 읽기 전에 같은 검사를 `clock_timestamp()`로 다시 한다. `now()`는 트랜잭션 시작 시각에 고정되므로, 적재하는 동안 34일 경계를 넘으면 잠금 전에 다른 삭제의 정리가 백업 뒤의 기록을 지웠을 수 있다(PR #420 재리뷰 지적). 잠금을 잡은 뒤에는 정리가 돌지 않으므로(15번) 이 검사를 통과하면 백업 뒤의 기록이 모두 남아 있다. 통과하지 못하면 예외로 멈추고 전체가 롤백된다.
   - 제외 문장들 뒤, 5단계(옮기기) 전에 지금 표에 남아 있는 행과 겹치는 백업 행을 임시 표에서 뺀다: `DELETE FROM performance_video_links_restore r USING performance_video_links l WHERE r.id = l.id OR (r.artist_id = l.artist_id AND r.platform = l.platform AND r.video_id = l.video_id)`. 사고가 일부 행만 지웠으면 남은 행이, 사고 뒤 같은 영상을 새로 넣었으면 새 행이 그대로 남는다. 빼지 않으면 기본키나 유일 제약에 걸려 사고로 지운 행까지 모두 롤백된다(PR #420 CodeRabbit). 상한 검사(6단계 (b))는 그대로 마지막에 한다.
-  - 4단계(표 잠금) 뒤, 5단계 전에 한 단계를 더한다. 백업 뒤에 지운 링크는 되살리지 않는다(15번). `DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d WHERE r.id = d.id AND r.artist_id = d.artist_id`로 지운 링크 기록과 `id`·아티스트가 모두 맞는 행을 복원 임시 표에서 뺀다. 본인 삭제, 신고 삭제, 탈퇴 트리거의 삭제가 모두 이 기록에 있다. 이어서 같은 아티스트가 백업 행보다 나중에 만든 같은 영상 링크를 지운 행을 뺀다: `DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d WHERE r.artist_id = d.artist_id AND r.platform = d.platform AND r.video_id = d.video_id AND d.id > r.id`. 사고 동안 다시 넣고 지운 영상이 되살아나지 않는다(15번). 이어서 신고 처리 기록에 맞는 행을 뺀다: `DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t WHERE r.platform = t.platform AND r.video_id = t.video_id AND (t.artist_id IS NULL OR t.artist_id = r.artist_id) AND r.created_at <= t.recorded_at`. 이 단계는 건너뛰지 않는다.
+  - 4단계(표 잠금) 뒤, 5단계 전에 한 단계를 더한다. 백업 뒤에 지운 링크는 되살리지 않는다(15번). `DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d WHERE r.id = d.id AND r.artist_id = d.artist_id`로 지운 링크 기록과 `id`·아티스트가 모두 맞는 행을 복원 임시 표에서 뺀다. 본인 삭제, 신고 삭제, 탈퇴 트리거의 삭제가 모두 이 기록에 있다. 이어서 같은 아티스트가 백업 행보다 나중에 만든 같은 영상 링크를 지운 행을 뺀다: `DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d WHERE r.artist_id = d.artist_id AND r.platform = d.platform AND r.video_id = d.video_id AND d.link_seq > r.seq`. 사고 동안 다시 넣고 지운 영상이 되살아나지 않는다(15번). 이어서 신고 처리 기록에 맞는 행을 뺀다: `DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t WHERE r.platform = t.platform AND r.video_id = t.video_id AND (t.artist_id IS NULL OR t.artist_id = r.artist_id) AND r.created_at <= t.recorded_at`. 이 단계는 건너뛰지 않는다.
   - 되돌릴 사고가 잘못된 `DELETE`였으면 그 사고의 기록도 남아 있다. 그 기록은 회원이 지운 것이 아니므로, 위 제외 문장 바로 앞에 같은 트랜잭션에서 지운다: `DELETE FROM performance_video_link_deletions WHERE deleted_at = :'accident_at'`. 한 트랜잭션의 기록은 `deleted_at`(`now()`)이 모두 같다. 운영자는 지울 기록 수를 먼저 센다. 사고로 사라진 행 수보다 많으면 멈춘다. 적은 것은 사고 뒤 아티스트가 앱으로 다시 지운 링크다(기록 시각이 그 삭제 시각으로 바뀌어 지워지지 않고 남는다, 15번). 사고가 `TRUNCATE`나 표 손상이면 기록이 없으므로 이 문장은 쓰지 않는다. 복원이 롤백되면 지운 기록도 돌아온다.
   - 표 잠금 뒤에 읽는 이유: `READ COMMITTED`의 새 문장은 잠금 전에 커밋된 삭제를 모두 보고, 잠금 뒤의 삭제(API, runbook)는 복원이 커밋될 때까지 기다린다. 그래서 복원 동안 신고 삭제를 멈추거나 접수 기록에서 `id`를 모으지 않는다. 처음 설계는 신고 삭제를 멈추고 접수 기록의 `id` 목록을 뺐는데(설계 리뷰 지적), 본인 삭제를 놓쳐 이 단계로 바꿨다(PR #420 리뷰 지적). 기다리던 삭제는 앱이면 3초 뒤 `503 PERFORMANCE_VIDEO_LINK_BUSY`, runbook이면 5초 뒤 실패하고 다시 실행하면 된다.
   - 사고로 행이 사라진 동안 앱으로 지운 링크는 앱이 기록했고, runbook으로 처리한 신고는 신고 처리 기록에 있다(15번). 그래서 복원을 커밋한 뒤 신고를 다시 조회하지 않는다. 처음에는 커밋 뒤 운영자가 신고를 다시 조회했는데, 고를 신고의 기준을 놓친 지적이 나와(PR #420 CodeRabbit) DB 기록으로 바꿨다(2026-12-12 사용자 결정).
@@ -736,8 +750,9 @@ SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMAN
 | 이 표를 백업에서 되돌리지 않음(15번 라) | 사고로 잃은 링크를 아티스트가 모두 다시 넣어야 한다 |
 | 사고 동안의 삭제를 nginx 접근 로그의 `DELETE` 경로로 대조 | 로그 보관·형식에 기대는 손작업이고, 놓치면 복원이 막지 못한다. 앱이 기록하면 복원 문장 하나가 그대로 뺀다 |
 | 지운 링크 기록에 `id`·아티스트만 담기 | 사고 동안 같은 영상을 다시 넣고 지우면 백업의 옛 행이 되살아난다(PR #420 Codex 지적). 플랫폼·영상 ID를 더했다 |
-| 같은 영상 제외를 지운 시각과 백업 행의 추가 시각으로 비교(`r.created_at < d.deleted_at`) | 지운 시각은 트랜잭션 시작 시각이고 0행 재삭제로 바뀐다. 오래 연 운영자 트랜잭션은 백업 행을 되살리고, 0행 재삭제는 지우지 않은 새 링크를 뺀다(PR #420 Codex 지적 2건). 링크 `id` 순서로 비교한다 |
-| 기록에 실제 삭제 시각(`clock_timestamp()`) 칸을 하나 더 둠 | 보관 항목이 늘고, 0행 재삭제가 시각을 바꾸는 문제는 남는다. 링크 `id` 순서는 새 칸 없이 둘 다 막는다 |
+| 같은 영상 제외를 지운 시각과 백업 행의 추가 시각으로 비교(`r.created_at < d.deleted_at`) | 지운 시각은 트랜잭션 시작 시각이고 0행 재삭제로 바뀐다. 오래 연 운영자 트랜잭션은 백업 행을 되살리고, 0행 재삭제는 지우지 않은 새 링크를 뺀다(PR #420 Codex 지적 2건). DB가 매기는 등록 번호 순서로 비교한다 |
+| 기록에 실제 삭제 시각(`clock_timestamp()`) 칸을 하나 더 둠 | 보관 항목이 늘고, 0행 재삭제가 시각을 바꾸는 문제는 남는다. 등록 번호 한 칸이 둘 다 막고, 시각보다 작은 정수다 |
+| 같은 영상 제외를 링크 `id`(UUIDv7) 순서로 비교 | 같은 밀리초 안의 순서는 무작위 비트이고, 운영자 SQL은 임의의 UUID를 넣을 수 있으며, 앱 서버 시계에 기댄다(PR #420 Codex 지적). DB가 모든 삽입 경로에서 매기는 등록 번호(`seq`)로 비교한다 |
 | 만료 기록 정리를 삭제 행마다 그 자리에서 함 | 정리가 다른 아티스트의 기록을 잠근 채 다음 삭제를 이어 가, 동시 탈퇴나 신고 처리와 탈퇴가 교착한다(PR #420 Codex 지적). 커밋 때 한다 |
 | 탈퇴 경로에서만 만료 정리를 건너뜀 | 신고 처리와 탈퇴의 교착이 남는다. 커밋 때 정리하면 모든 경로가 같다 |
 | 0행 삭제를 모두 기록(남의 링크 포함) | 다른 아티스트의 링크 `id`로 그 링크를 복원에서 뺄 수 있다. 행이 표에 없을 때만 기록한다 |
