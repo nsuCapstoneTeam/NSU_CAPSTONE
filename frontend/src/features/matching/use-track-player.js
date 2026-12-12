@@ -9,6 +9,7 @@ const LOOKAHEAD = 0.12; // 박자 소리를 미리 예약해 두는 시간(초)
 const TICK_MS = 200; // 재생 위치를 화면에 반영하는 간격
 
 // 짧은 박자 소리 하나 (accent: 마디의 첫 박 등 강한 박). out: 소리를 보낼 곳 (분석기)
+// 예약한 소리(oscillator)를 돌려줘서 멈출 때 끌 수 있게 한다
 function click(ctx, out, time, accent) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -19,6 +20,7 @@ function click(ctx, out, time, accent) {
   osc.connect(gain).connect(out);
   osc.start(time);
   osc.stop(time + 0.1);
+  return osc;
 }
 
 export default function useTrackPlayer() {
@@ -30,6 +32,7 @@ export default function useTrackPlayer() {
   const analyserRef = useRef(null); // 박자 소리의 크기를 재는 분석기 (화면의 음파가 소리에 맞춰 움직이게)
   const samplesRef = useRef(null);
   const beatRef = useRef(null); // { timer, startedAt, offset }
+  const voicesRef = useRef(new Set()); // 미리 예약해 두고 아직 끝나지 않은 박자 소리 (멈출 때 함께 끈다)
   const tickRef = useRef(null);
 
   // 지금 재생 위치(초)
@@ -42,13 +45,23 @@ export default function useTrackPlayer() {
     return beat.offset + (ctxRef.current.currentTime - beat.startedAt);
   }, [state.position]);
 
-  // 모든 소리를 멈춤 (위치는 호출한 쪽에서 정함)
+  // 모든 소리를 멈춤 (위치는 호출한 쪽에서 정함). 미리 예약한 박자 소리(최대 LOOKAHEAD초 앞)도 바로 끈다
   const silence = useCallback(() => {
     audioRef.current?.pause();
     if (beatRef.current) {
       clearInterval(beatRef.current.timer);
       beatRef.current = null;
     }
+    for (const osc of voicesRef.current) {
+      osc.onended = null;
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // 이미 끝났거나 닫힌 소리는 그대로 둔다
+      }
+    }
+    voicesRef.current.clear();
     clearInterval(tickRef.current);
   }, []);
 
@@ -90,7 +103,11 @@ export default function useTrackPlayer() {
     const schedule = () => {
       while (next < ctx.currentTime + LOOKAHEAD) {
         const cell = index % track.beats.length;
-        if (track.beats[cell]) click(ctx, out, next, cell % 4 === 0);
+        if (track.beats[cell]) {
+          const osc = click(ctx, out, next, cell % 4 === 0);
+          voicesRef.current.add(osc);
+          osc.onended = () => voicesRef.current.delete(osc);
+        }
         next += step;
         index += 1;
       }
