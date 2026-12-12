@@ -454,7 +454,7 @@ Content-Type: application/json
 - 그 행사를 만든 멱등 키로 다시 보낸 등록도 `404`다(§5.3.1).
 - 시작 전후, `OPEN`·`CANCELLED`와 관계없이 지울 수 있다.
 - 추천 결과는 지우지 않는다. 02 §5.2의 생성 횟수(같은 행사 1분 간격, 사용자당 하루 5회)는 저장된 추천 결과로 세므로, 결과를 지우면 "등록 → 추천 5회 → 삭제"를 반복해 제한을 피할 수 있기 때문이다.
-- 등록자에게 보이는 섭외 건(지원·섭외 요청, [22](./22_offers.md))이 상태와 관계없이 하나라도 있는 행사는 지울 수 없다. `409 EVENT_HAS_OFFERS`이고 행사를 바꾸지 않는다. 시작 전 `OPEN` 행사는 취소할 수 있다. 상대 계정이 정지돼 등록자에게 보이지 않는 섭외 건은 세지 않는다([ADR offers/00](../adr/offers/00_offers_and_applications.md) 결정 17).
+- 등록자에게 보이는 섭외 건(지원·섭외 요청, [22](./22_offers.md))이 상태와 관계없이 하나라도 있는 행사는 지울 수 없다. `409 EVENT_HAS_OFFERS`이고 행사를 바꾸지 않는다. 시작 전 `OPEN` 행사는 취소할 수 있다. 상대 계정이 정지돼 등록자에게 보이지 않는 섭외 건은 세지 않는다([ADR offers/00](../adr/offers/00_offers_and_applications.md) 결정 17). 이 확인이 상대 계정의 잠금을 3초 안에 잡지 못하면 `503 OFFER_BUSY`이고 행사를 바꾸지 않는다. 잠시 뒤 다시 보낸다.
 - 정하지 않은 것: 삭제한 행사의 보관 기간과 완전 삭제, EVENT_PARTNER가 탈퇴할 때 행사 처리.
 
 ### 5.7 요청 한도
@@ -664,6 +664,7 @@ AI 서버의 응답을 기다리는 동안 등록자가 행사를 고치거나 �
 | 시작한 행사의 수정·취소·추천 생성 | 409 | `EVENT_ALREADY_STARTED` |
 | 취소한 행사의 수정·추천 생성 | 409 | `EVENT_CANCELLED` |
 | 등록자에게 보이는 섭외 건(지원·섭외 요청)이 있는 행사의 삭제(§5.6, [22](./22_offers.md)) | 409 | `EVENT_HAS_OFFERS` |
+| 삭제가 섭외 건 상대 계정의 잠금을 3초 안에 잡지 못했거나 교착으로 끊김(§5.6). 행사를 바꾸지 않는다. `Retry-After` 없음 | 503 | `OFFER_BUSY` |
 | 수정 본문의 `revision`이 저장된 행사의 `revision`과 다름(§5.4) | 409 | `EVENT_CHANGED` |
 | 공개 스위치가 꺼진 서버에서 `revision` 없는 수정이 저장된 `PRIVATE` 행사를 `PUBLIC`으로 바꿈(§5.4). 행을 잠근 뒤 검사한다 | 400 | `VALIDATION_ERROR` |
 | 같은 `Idempotency-Key`로 먼저 저장한 등록과 다른 본문을 보냄(§5.3.1) | 422 | `IDEMPOTENCY_KEY_REUSED` |
@@ -679,7 +680,7 @@ AI 서버의 응답을 기다리는 동안 등록자가 행사를 고치거나 �
 | 상세 | `401` → `400 INVALID_EVENT_ID` → `404` → `200` |
 | 수정 | `401` → `400`(JSON 문법·타입, `ProblemDetail`) → `429` → `400`(경로·본문 형식) → `404` → `403` → `409 EVENT_ALREADY_STARTED`·`EVENT_CANCELLED` → `409 EVENT_CHANGED`(`revision`을 보냄) 또는 `400 VALIDATION_ERROR`(꺼진 서버, `revision` 없이 PRIVATE → PUBLIC) → `400 EVENT_START_IN_PAST` → `200` |
 | 취소 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `200`(이미 취소됨, 시작 여부와 관계없음) → `409 EVENT_ALREADY_STARTED` → `200` |
-| 삭제 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `409 EVENT_HAS_OFFERS` → `204` |
+| 삭제 | `401` → `429` → `400 INVALID_EVENT_ID` → `404` → `403` → `409 EVENT_HAS_OFFERS`·`503 OFFER_BUSY` → `204` |
 | 추천 생성(§8.1) | `401` → `429`·`503 RATE_LIMIT_UNAVAILABLE`(계정별 요청 한도) → `400 INVALID_EVENT_ID` → `404` → `403` → `409` → 생성 잠금(`409 RECOMMENDATION_IN_PROGRESS`·`503 RECOMMENDATION_UNAVAILABLE`, 02 §5.1) → `429`(생성 횟수, 02 §5.2) → `201`. 그 뒤의 실패(매핑, AI, 저장)는 02 §5 |
 | 내 행사 목록 | `401` → `403`(역할) → `400 VALIDATION_ERROR` → `200` |
 | 행사 찾기·지역별 행사 수 | [15](./15_event_search.md) §7 |

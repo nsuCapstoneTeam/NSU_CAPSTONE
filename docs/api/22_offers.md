@@ -235,6 +235,7 @@ Authorization: Bearer {accessToken}
 
 - `EVENT_CANCELLED`·`EVENT_ALREADY_STARTED`·`ARTIST_NOT_FOUND`·`IDENTITY_VERIFICATION_REQUIRED`·`PROFILE_REQUIRED`의 `message`는 기존 문구 그대로다. 화면은 `code`로 안내 문구를 고른다.
 - 이 표에 없는 공통 오류(DB 연결 대기 등)는 [00 §8](./00_conventions.md#8-에러-형식)을 따른다. `503 OFFER_BUSY`는 DB 연결을 빌린 뒤 잠금이나 동시 변경과 겹친 경우다.
+- 행사 삭제(03 §5.6)도 섭외 건 확인이 상대 계정의 잠금을 3초 안에 잡지 못하면 `503 OFFER_BUSY`다.
 - `503 OFFER_BUSY`를 받으면 잠시 뒤 다시 보낸다. 다시 보낸 요청은 그때의 상태로 답한다(예: 그사이 행사가 취소됐으면 `409 EVENT_CANCELLED`).
 - 섭외 건이 있는 행사의 삭제(`409 EVENT_HAS_OFFERS`)는 03 §5.6·§9에 있다.
 
