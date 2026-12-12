@@ -6,7 +6,7 @@
 
 ## 시작 전에
 
-- DB에 V41 마이그레이션이 적용돼 있어야 한다(아래 확인 조회가 V37의 `event_stage_plans`, V38의 `evidence_verification_wishes`, V39의 `offers`, V41의 `performance_video_links`·`performance_video_link_takedowns`·`performance_video_link_deletions`를 읽는다). 확인: `SELECT to_regclass('performance_video_links') IS NOT NULL;`이 `t`다. 판은 배포 커밋이 아니라 DB로 고른다. 앱 버전만 되돌린 배포에서도 DB의 `withdraw_account()`는 V40 정의라 `offers`를 지우고, V41 트리거는 공연 영상 링크와 두 기록을 지우며, 이 판의 확인 조회가 그것을 확인한다. DB에 V41이 없으면 이 판을 쓰지 않고, DB에 적용된 마지막 마이그레이션이 들어 있는 커밋의 이 문서 판(`git show <커밋>:docs/runbook/account_withdrawal.md`)을 따른다. 그 판이 없으면 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
+- DB에 V41 마이그레이션이 적용돼 있어야 한다(아래 확인 조회가 V37의 `event_stage_plans`, V38의 `evidence_verification_wishes`, V39의 `offers`, V41의 `performance_video_links`·`performance_video_link_takedowns`·`performance_video_link_deletions`를 읽는다). 확인: `SELECT to_regclass('performance_video_links') IS NOT NULL;`이 `t`다. 판은 배포 커밋이 아니라 DB로 고른다. 앱 버전만 되돌린 배포에서도 DB의 `withdraw_account()`는 V41 정의라 `offers`와 공연 영상 링크·두 기록을 이미 탈퇴한 계정에서도 지우고, V41 트리거는 상태 전환 때 공연 영상 링크와 두 기록을 지우며, 이 판의 확인 조회가 그것을 확인한다. DB에 V41이 없으면 이 판을 쓰지 않고, DB에 적용된 마지막 마이그레이션이 들어 있는 커밋의 이 문서 판(`git show <커밋>:docs/runbook/account_withdrawal.md`)을 따른다. 그 판이 없으면 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
 - 요청한 사람이 본인인지 확인한다.
 - 창구 요청 기록은 [초기화 runbook "창구 요청 기록"](./demo_reset.md#창구-요청-기록)을 따른다. 이메일과 전화번호는 저장소, 이슈, Slack에 옮기지 않는다.
 - 되돌릴 수 없다. 탈퇴한 계정은 다시 `ACTIVE`가 될 수 없다(DB가 거절한다).

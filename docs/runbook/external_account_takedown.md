@@ -427,3 +427,35 @@ ORDER BY last_deleted_at DESC
 - `taken_down`이 거짓이어도 회신 전에 접수 기록에서 그 영상 ID를 찾는다. 신고 뒤 아티스트가 같은 링크 `id`로 앱 삭제를 다시 보내면 지운 링크 기록의 지운 시각이 바뀌어, 신고 처리 기록(35일)이 먼저 지워질 수 있다. 접수 기록은 그 뒤에도 남는다.
 - 접수 기록은 신고 처리 기록과 같은 조건일 때만 일치로 본다. 플랫폼과 영상 ID가 같고, 사칭 대상이 적혀 있지 않거나(대상 불명, 저작권 등 영상 전체 신고) 문의한 아티스트다. 합동 공연 영상에서 다른 아티스트만 사칭 신고를 받았으면 일치가 아니다.
 - 다시 넣은 링크는 새 `id`와 새 등록 번호를 받는다. 옛 기록이 있어도 후속 표 복원의 제외 기준에서 빠지지 않는다(ADR 01 15·16번).
+
+### 공연 영상 링크 기록 만료 정리(앱 롤백 중)
+
+앱만 이전 버전으로 되돌린 동안에만 쓴다. 평소에는 앱의 예약 정리가 1시간마다 두 기록 표(지운 링크 기록, 신고 처리 기록)에서 35일보다 오래된 기록을 지운다. 이전 앱에는 이 예약 정리가 없어, 그대로 두면 회원 번호와 영상 ID가 든 기록이 보유 기간(35일)을 넘겨 남는다([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 마이그레이션 스케치 "롤백").
+
+- 앱을 되돌린 날부터 하루 한 번 실행한다. 새 앱을 다시 배포하면 예약 정리가 이어받으므로 멈춘다.
+- 하루 간격이라 34일보다 오래된 기록을 지운다. 그래야 어느 기록도 35일을 넘기지 않는다.
+- 값을 넣는 곳이 없다. 그대로 `psql`로 실행한다.
+- 다른 트랜잭션이 잠근 기록은 기다리지 않고 건너뛴다. 건너뛴 기록은 다음 실행이 지운다.
+- 잠금을 3초 안에 얻지 못하면(`55P03`) 아무것도 지우지 않고 끝난다. 다시 실행한다.
+
+```sql
+\set ON_ERROR_STOP on
+
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SET LOCAL lock_timeout = '3s';
+LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
+DELETE FROM performance_video_link_deletions
+WHERE (id, artist_id) IN (
+    SELECT id, artist_id FROM performance_video_link_deletions
+    WHERE deleted_at < now() - interval '34 days'
+    FOR UPDATE SKIP LOCKED);
+DELETE FROM performance_video_link_takedowns
+WHERE id IN (
+    SELECT id FROM performance_video_link_takedowns
+    WHERE recorded_at < now() - interval '34 days'
+    FOR UPDATE SKIP LOCKED);
+COMMIT;
+```
+
+- `DELETE n` 두 줄이 나온다. 첫 줄은 지운 링크 기록, 둘째 줄은 신고 처리 기록에서 지운 개수다. 기록 값은 출력하지 않는다.

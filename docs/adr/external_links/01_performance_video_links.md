@@ -202,6 +202,7 @@ SSOT `AUTH-162`(v1.25 초안) 5항은 탈퇴 처리 안에서 DB의 개인정보
 - 가를 2026-12-11 사용자 결정으로 확정했다(authentication/02 D4의 예외).
 - 강석윤 님이 #370·#387 리뷰에서 트리거 방식에 반대하면 이 결정도 다시 정한다.
 - 정지(`SUSPENDED`)는 지우지 않는다(`AUTH-162` 5항).
+- 트리거를 거치지 않고 상태만 `WITHDRAWN`이 된 계정(백업 복원, 트리거를 끈 상태 변경)에는 이 트리거가 다시 돌지 않는다. 그래서 V41이 `withdraw_account()`를 V40 정의 그대로 다시 정의하고, 이미 탈퇴 분기에 세 표 정리를 더한다(링크 → 신고 처리 기록 → 지운 링크 기록, 트리거와 같은 순서). 함수가 먼저 `users` 행을 `FOR UPDATE`로 잡으므로 잠금 순서도 트리거 경로와 같다. 탈퇴 runbook의 재실행(`ALREADY_WITHDRAWN`, "남은 데이터가 있었으면 이번에 지웠다")이 이 표들에도 성립한다. V38·V39·V40이 자기 표를 이 분기에 더한 방식과 같다(2026-12-13, PR #420 Codex 지적).
 - 삽입 가드가 함께 있어야 "탈퇴한 사용자의 행이 남지 않는다"가 성립한다. 추가가 `users` 행을 `FOR SHARE`로 잡고, 탈퇴 UPDATE는 그 잠금을 기다린 뒤 트리거로 커밋된 행을 지운다. 계약 17 §5.3에 순서별 결과가 있다.
 
 ### 8. 요청 한도
@@ -560,9 +561,9 @@ BEGIN
         USING NEW.id;
     -- 탈퇴한 아티스트의 지운 링크 기록과, 그 아티스트를 대상으로 한 신고 처리 기록도 지운다(15번).
     -- 탈퇴한 아티스트의 행은 복원하지 않는다. 위 DELETE가 남긴 기록도 여기서 지워진다.
-    EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE artist_id = $1', TG_TABLE_SCHEMA)
-        USING NEW.id;
     EXECUTE format('DELETE FROM %I.performance_video_link_takedowns WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        USING NEW.id;
+    EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE artist_id = $1', TG_TABLE_SCHEMA)
         USING NEW.id;
     RETURN NULL;
 END $$;
@@ -572,6 +573,11 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
     FOR EACH ROW
     WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
     EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
+
+-- 이미 탈퇴한 계정(7번): withdraw_account()를 V40 정의 그대로 다시 정의하고, 이미 탈퇴 분기 끝에 세 문장만 더한다.
+--     DELETE FROM performance_video_links WHERE artist_id = p_user_id;
+--     DELETE FROM performance_video_link_takedowns WHERE artist_id = p_user_id;
+--     DELETE FROM performance_video_link_deletions WHERE artist_id = p_user_id;
 
 -- 지운 링크 기록(15번): 표만 백업에서 되돌릴 때 id와 아티스트가 모두 맞는 행, 같은 아티스트가 그 행 추가 뒤 같은 영상을 지운 행을 옮기지 않는다.
 -- 제목은 담지 않는다. 앱의 0행 삭제는 요청한 아티스트를 남기고 영상을 모르므로 platform·video_id가 NULL이다.
@@ -717,6 +723,8 @@ CREATE TRIGGER trg_performance_video_link_takedowns_reject_update
 - 롤백: 앱만 이전 버전으로 되돌린다. 표, 삽입 가드, 소유자 고정, 탈퇴 트리거, 지운 링크 기록은 그대로 둔다. 그래서 롤백 동안 탈퇴한 회원의 링크도 탈퇴 트리거가 지우고, 이전 앱이 지운 링크도 기록된다(트리거는 앱 없이 `users` UPDATE만으로 돈다, 계약 17 §9 "탈퇴와 트리거").
   - 트리거만 끄는 마이그레이션은 쓰지 않는다. 끈 동안 끝난 탈퇴의 링크가 남고, 다시 켜도 이미 끝난 탈퇴에는 돌지 않는다(설계 리뷰 지적).
   - `DROP TABLE`도 롤백으로 쓰지 않는다. 입력된 링크가 사라지고, Flyway 이력이 남아 같은 버전을 다시 배포해도 표가 생기지 않는다.
+  - 앱만 되돌린 동안에는 예약 정리(15번)가 없다. 이전 앱에는 이 기능의 삭제·신고 경로도 없어 커밋 때 정리도 돌지 않는다. 그래서 운영자가 runbook "공연 영상 링크 기록 만료 정리(앱 롤백 중)"를 롤백한 날부터 하루 한 번 실행한다. 하루 간격이라 34일 기준으로 지워 어느 기록도 35일을 넘기지 않는다. 새 앱을 다시 배포하면 예약 정리가 이어받으므로 멈춘다(2026-12-13, PR #420 Codex 지적).
+  - 앱만 되돌릴 때 사라지는 이 기능의 장치는 예약 정리 하나다. 탈퇴 파기, 삽입 가드, 소유자·기록 고정, 지운 링크 기록, 커밋 검사, 만료 기록의 커밋 때 정리는 DB 트리거라 남는다. 로그 가림, 추가 시각, 트랜잭션 격리 지정, 0행 삭제 기록은 앱에 있지만 이전 앱에는 이 기능의 API가 없어 그 경로도 없다.
   - 기능을 없애야 할 때만 새 forward 마이그레이션 하나로 트리거 → 함수 → 표(지운 링크 기록 표, 신고 처리 기록 표 포함)를 함께 지운다. 표가 없으면 남는 링크도 없다. 이 절차를 PR 설명에 적는다.
 - 이 표만 백업에서 되돌리기: 이 PR에 두지 않는다(15번 "표 복원 절차는 후속 문서로"). 후속 문서가 나오기 전에는 데이터베이스 전체를 RDS 스냅샷이나 시점 복원으로 되돌린다(ADR demo_environment/02 "백업과 복구").
 
@@ -751,7 +759,7 @@ SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMAN
 
 - 화면(이성범 님): 계약 17 §8대로 바뀐다. 브라우저 저장을 서버 호출로 바꾸고, 응답 키(`platform` 대문자, `vimeoHash`, 서버 `id`)를 맞추고, 마이페이지의 재생기를 걷어내 새 탭 링크로 바꾼다(3번). 요청은 지휘 세션이 Slack `#dev`로 한다.
 - EVENT_PARTNER 화면에 붙이는 일은 아티스트 프로필 화면이 이 API를 부르면 된다.
-- 탈퇴(NSU-167, #428 머지): 7번 트리거가 상태 전환 때 지우고, `withdraw_account()`가 상태를 바꿀 때 함께 돈다. D3으로 탈퇴가 커밋된 뒤 시작한 요청은 `401`이다(계약 17 §4.4). `withdraw_account()`의 이미 탈퇴한 계정 정리에는 이 표들을 넣지 않는다. 트리거가 상태 `UPDATE`(운영자 직접 포함)마다 돌고, 앱 추가·0행 기록·신고 처리가 모두 `WITHDRAWN` 계정을 거절해 남을 행이 없다(탈퇴 시험으로 확인).
+- 탈퇴(NSU-167, #428 머지): 7번 트리거가 상태 전환 때 지우고, `withdraw_account()`가 상태를 바꿀 때 함께 돈다. D3으로 탈퇴가 커밋된 뒤 시작한 요청은 `401`이다(계약 17 §4.4). 트리거를 거치지 않고 상태만 `WITHDRAWN`이 된 계정(백업 복원, 트리거를 끈 상태 변경)은 `withdraw_account()`의 이미 탈퇴 분기가 세 표를 지운다(7번). 앱 추가·0행 기록·신고 처리는 모두 `WITHDRAWN` 계정을 거절한다(탈퇴 시험으로 확인).
 - 처리방침(NSU-165): 수집 항목을 더해야 실사용자에게 열 수 있다.
 - 남의 영상: 채널 제어권을 확인하지 않으므로 아티스트가 남의 공연 영상을 넣을 수 있다. 신고가 오면 runbook으로 지운다(11번). 확인 배지·Trust Profile에 쓰지 않으므로(10번) 신뢰 정보를 부풀릴 수는 없다.
 - 강석윤 님이 만든 `ErrorCode`·`SecurityConfig`를 고친다. PR 특이사항에 적는다.
