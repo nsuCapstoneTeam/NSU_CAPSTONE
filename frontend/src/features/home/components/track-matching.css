@@ -1,0 +1,1268 @@
+/* 홈 03 구간: 턴테이블 부품 확대와 항목별 그래프 (NSU-188, track-matching.jsx)
+   Figma '홈 로드맵 + 03 스크롤' 03 장면 0~5. 오른쪽 무대(1440×900)는 화면에 붙어 있고(sticky),
+   왼쪽 글 블록이 그 위로 지나가며 장면을 바꿉니다. 카메라·부품은 transform과 opacity만 움직입니다.
+   색은 파랑(곡·음악 유사도)과 홈 핫핑크(고른 조건·BPM)만 씁니다. (DESIGN.md 10.3 홈 예외)
+   무대 바닥의 빛만 주 메뉴 스포트라이트와 같은 색을 씁니다.
+   .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
+
+.stage-home .stage-track-matching {
+  --tt-move: 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* 카메라: 처음엔 느리게 출발해 점점 다가가다 부드럽게 멈춤 (확대 배율이 크게 바뀌어도 갑자기 커 보이지 않게) */
+  --cam-ease: cubic-bezier(0.65, 0, 0.25, 1);
+  display: block;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── 오른쪽 무대: 화면에 붙어 있음 ── */
+.tt-view {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tt-stage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1440px;
+  height: 900px;
+  transform: translate(-50%, -50%) scale(var(--tt-fit));
+}
+.tt-camera {
+  position: absolute;
+  inset: 0;
+  transform: translate(var(--cam-x), var(--cam-y)) scale(var(--cam-z));
+  transform-origin: 0 0;
+  transition: transform var(--cam-ms, 0.9s) var(--cam-ease);
+}
+.tt-machine {
+  position: absolute;
+}
+/* 무대 바닥 (turntable-floor.jsx): 주 메뉴 스포트라이트와 같은 빛. 라이트는 파랑, 다크는 따뜻한 조명색 (DESIGN.md 10.3) */
+.tt-floor {
+  --floor-light: #0866df;
+  --floor-beam: 0.16;
+  --floor-pool: 0.22;
+  --floor-shadow: #1b3a66;
+  --floor-shadow-opacity: 0.18;
+  --floor-grid: 0.16;
+  position: absolute;
+  top: -900px;
+  left: -700px;
+  width: 1900px;
+  height: 2100px;
+  overflow: visible;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .tt-floor {
+  --floor-light: #ffe9b0;
+  --floor-beam: 0.3;
+  --floor-pool: 0.5;
+  --floor-shadow: #000000;
+  --floor-shadow-opacity: 0.55;
+  --floor-grid: 0.22;
+}
+.tt-floor-beam-top {
+  stop-color: var(--floor-light);
+  stop-opacity: var(--floor-beam);
+}
+.tt-floor-beam-end {
+  stop-color: var(--floor-light);
+  stop-opacity: 0.02;
+}
+.tt-floor-pool-in {
+  stop-color: var(--floor-light);
+  stop-opacity: var(--floor-pool);
+}
+.tt-floor-pool-mid {
+  stop-color: var(--floor-light);
+  stop-opacity: calc(var(--floor-pool) * 0.35);
+}
+.tt-floor-pool-out {
+  stop-color: var(--floor-light);
+  stop-opacity: 0;
+}
+.tt-floor-shadow-in {
+  stop-color: var(--floor-shadow);
+  stop-opacity: var(--floor-shadow-opacity);
+}
+.tt-floor-shadow-out {
+  stop-color: var(--floor-shadow);
+  stop-opacity: 0;
+}
+.tt-floor-grid {
+  fill: none;
+  stroke: var(--blue);
+  stroke-opacity: var(--floor-grid);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tt-layer {
+  position: absolute;
+  inset: 0;
+  transform: translateY(var(--lift)) scaleY(var(--stand, 1));
+  transition:
+    transform var(--tt-move),
+    opacity 0.5s ease;
+}
+.tt-layer.is-dim {
+  opacity: 0.28;
+}
+.tt-layer.is-hidden {
+  display: none;
+}
+.tt-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.tt-art.is-dark {
+  display: none;
+}
+:root[data-theme='dark'] .tt-art.is-light {
+  display: none;
+}
+:root[data-theme='dark'] .tt-art.is-dark {
+  display: block;
+}
+/* 강조 그림은 평소 그림 위에 겹쳐 두고 opacity로만 바꿈 */
+.tt-art.is-accent {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+:is(.tt-layer, .tt-still).is-on > .tt-art.is-accent {
+  opacity: 1;
+}
+
+/* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave). 유리 CD 장면에서 물결이 돌고, 마지막 장면에서 CD가 돌아감
+   막대 색은 CD 유리 무늬 색(하늘, 파랑, 연보라, 분홍, 연분홍)을 둥글게 돌아가며 씀 (DESIGN.md 10.3 홈 예외) */
+.tt-wave {
+  --wave-0: #1d9fd6;
+  --wave-1: #0866df;
+  --wave-2: #7457e8;
+  --wave-3: #e0117a;
+  --wave-4: #f0609f;
+  opacity: 0.5;
+  pointer-events: none;
+}
+:root[data-theme='dark'] .tt-wave {
+  --wave-0: #7fdcff;
+  --wave-1: #80baff;
+  --wave-2: #b9a6ff;
+  --wave-3: #ff7cc4;
+  --wave-4: #ffb3dc;
+  opacity: 0.65;
+}
+.tt-wave-bar {
+  stroke-width: 0.9;
+  stroke-linecap: round;
+  animation: tt-wave var(--wave-ms) ease-in-out infinite;
+  animation-play-state: paused;
+}
+.tt-wave-turn,
+.tt-wave-drift,
+.tt-wave-spin,
+.tt-wave-thin {
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+.tt-wave-drift {
+  animation: tt-spin var(--drift-ms) linear infinite;
+  animation-play-state: paused;
+}
+.tt-wave-spin {
+  animation: tt-spin var(--spin-ms) linear infinite;
+  animation-play-state: paused;
+}
+/* 음악 유사도 장면: CD를 6배쯤 키워 계기판 바탕으로 씀. 유리 그림은 흐리게, 막대는 가늘게 (막대 사이가 메워지지 않게)
+   막대 두께는 scaleY로 카메라와 같은 시간 동안 천천히 줄임 */
+.tt-wave-thin {
+  transition: transform var(--cam-ms, 0.9s) var(--cam-ease);
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-thin {
+  transform: scaleY(0.36);
+}
+.tt-layer[data-part='record'] > img.tt-art {
+  transition: opacity var(--cam-ms, 0.9s) ease;
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer[data-part='record'] > img.tt-art {
+  opacity: 0;
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer[data-part='record'] > img.tt-art.is-accent {
+  opacity: 0.42;
+}
+/* 유리 CD 장면: CD가 서는 동안(카메라와 같은 0.9초) 한 바퀴 돌고, 그 뒤 천천히 계속 돎 */
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn {
+  animation: tt-spin var(--tt-move);
+}
+.stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-drift,
+:is(.tt-layer, .tt-still).is-on > .tt-wave .tt-wave-bar,
+.stage-track-matching[data-scene='results'] .tt-layer .tt-wave-spin,
+.stage-track-matching[data-scene='results'] .tt-layer .tt-wave-bar {
+  animation-play-state: running;
+}
+@keyframes tt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes tt-wave {
+  0%,
+  100% {
+    transform: scaleX(0.45);
+  }
+  50% {
+    transform: scaleX(1);
+  }
+}
+
+/* 부품 옆 짧은 표시: 카메라가 멈춘 뒤 나타남 */
+.tt-tag {
+  position: absolute;
+  padding: 4px 12px;
+  border: 1.5px solid var(--blue);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.3s ease;
+}
+.tt-tag.is-on {
+  opacity: 1;
+  transition-delay: 0.6s;
+}
+
+/* ── 왼쪽 글 블록: 무대 위로 지나감 ── */
+.tt-steps {
+  position: relative;
+  z-index: 1;
+  margin-top: -100vh;
+}
+.tt-step {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: min(500px, 40vw);
+  min-height: 110vh;
+  margin-left: 8vw;
+  padding: 48px 0;
+}
+.tt-step.is-intro {
+  min-height: 100vh;
+}
+.tt-title {
+  margin: 0 0 14px;
+  font-family: 'Gasoek One', 'Noto Sans KR', sans-serif;
+  font-size: clamp(44px, 5vw, 72px);
+  font-weight: 400;
+  line-height: 1.1;
+  word-break: keep-all;
+}
+.tt-lead {
+  margin: 0;
+  color: color-mix(in srgb, var(--ink) 78%, var(--muted));
+  font-size: 16px;
+  line-height: 1.7;
+  word-break: keep-all;
+}
+.tt-step-title {
+  margin: 0 0 8px;
+  font-size: clamp(32px, 3.2vw, 46px);
+  font-weight: 900;
+  line-height: 1.15;
+}
+.tt-value {
+  margin: 0;
+  color: var(--blue);
+  font-size: 16px;
+  font-weight: 700;
+}
+.tt-why {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.tt-why h4 {
+  margin: 0;
+  color: var(--blue);
+  font-size: 15px;
+  font-weight: 900;
+}
+.tt-caption {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+/* 고른 음악 조건: 항목과 값 표, 그 조건으로 만든 영어 문구 */
+.tt-caption.is-muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* 고른 음악 조건: 매칭 화면과 같은 체크박스 칩(instant-search.css)을 그림으로 (condition-board.jsx) */
+.tt-condition-board {
+  position: relative;
+  display: grid;
+  gap: 12px;
+}
+.tt-music-lead {
+  margin-top: 16px;
+}
+.tt-caption.is-green {
+  margin-top: 12px;
+  color: var(--green);
+  font-weight: 500;
+}
+.tt-caption.is-green + .tt-caption.is-muted {
+  margin-top: 6px;
+}
+/* 무대 조건판: 플래터 자리에서 타원으로 시작해 둥근 판으로 펴짐. 내용은 판이 다 펴진 뒤 나타남 */
+.tt-board-stage {
+  position: absolute;
+  /* 자리와 배율은 화면 크기로 정함 (track-matching.jsx boardPlace). 글 블록 오른쪽 남는 자리를 거의 채움 */
+  top: 50%;
+  left: var(--board-x, 70%);
+  width: var(--board-w, 600px);
+  padding: 22px 24px;
+  border: 1.5px solid var(--blue);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--blue) 14%, transparent);
+  color: var(--ink);
+  opacity: 0;
+  /* 접힌 자리: 지금 장면의 플래터 자리와 크기 (track-matching.jsx boardFold). 없으면 판 가운데에서 작은 타원 */
+  transform: translate(calc(-50% + var(--fold-dx, 0px)), calc(-50% + var(--fold-dy, 0px)))
+    scale(var(--fold-sx, calc(var(--board-scale, 1) * 0.8)), var(--fold-sy, calc(var(--board-scale, 1) * 0.5)));
+  /* 장면을 떠날 때(되돌아가기): 내용이 먼저 사라지고(0.25초), 판이 다시 타원으로 접힌 뒤(0.8초) 흐려지며 플래터로 돌아감 */
+  transition:
+    transform 0.8s var(--cam-ease) 0.2s,
+    border-radius 0.8s var(--cam-ease) 0.2s,
+    opacity 0.35s ease 0.75s;
+}
+.stage-track-matching[data-scene='music'] .tt-board-stage {
+  border-radius: 18px;
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(var(--board-scale, 1));
+  transition:
+    transform 0.9s var(--cam-ease) 0.35s,
+    border-radius 0.9s var(--cam-ease) 0.35s,
+    opacity 0.3s ease 0.35s;
+}
+.tt-board-stage > .tt-condition-board {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.stage-track-matching[data-scene='music'] .tt-board-stage > .tt-condition-board {
+  opacity: 1;
+  transition-delay: 0.9s;
+}
+/* 플래터는 조건판이 되므로 이 장면에서는 흐려짐 */
+.stage-track-matching[data-scene='music'] .tt-view .tt-layer[data-part='platter'] {
+  opacity: 0;
+  transition-delay: 0s, 0.35s;
+}
+/* 이 장면을 떠날 때는 판이 다 접힌 뒤에 플래터가 다시 나타남 */
+.stage-track-matching[data-from='music']:not([data-scene='music']) .tt-view .tt-layer[data-part='platter'] {
+  transition-delay: 0s, 0.8s;
+}
+/* 조건판 아래 자리: 고르는 동안은 오선(음표가 모임), 다 고르면 완성 문장 */
+.tt-condition-board {
+  --note-0: #3f72f2;
+  --note-1: #6a63f0;
+  --note-2: #8a4fe6;
+  --note-3: #b8379f;
+  --note-4: #e0117a;
+  /* 문장 글자용은 연한 바탕에서 4.5:1이 되게 조금 진하게 */
+  --note-text-0: #2f5fd6;
+  --note-text-1: #5a4fd8;
+  --note-text-2: #7a3fd0;
+  --note-text-3: #a52f8e;
+  --note-text-4: #c40f6a;
+}
+:root[data-theme='dark'] .tt-condition-board {
+  --note-text-0: #9db8ff;
+  --note-text-1: #b3adff;
+  --note-text-2: #c9a6ff;
+  --note-text-3: #f29ad9;
+  --note-text-4: #ff86bd;
+}
+.tt-board-axes {
+  transition: opacity 0.35s ease;
+}
+.tt-condition-board.is-gathering .tt-board-axes {
+  opacity: 0.2;
+}
+.tt-board-tray {
+  display: grid;
+  min-height: 86px;
+}
+.tt-board-staff-box {
+  padding: 10px 16px 14px;
+  border: 1.2px dashed var(--line);
+  border-radius: 14px;
+  background: var(--soft);
+}
+.tt-board-staff-box > span {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+}
+.tt-board-staff {
+  display: block;
+  width: 100%;
+  height: 41px;
+  overflow: visible;
+}
+.tt-board-staff line {
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.tt-board-note {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  overflow: visible;
+  fill: currentColor;
+  opacity: 0;
+  transition:
+    transform 0.4s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.25s ease;
+}
+.tt-board-note .is-hollow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+.tt-board-note.is-note-0 { color: var(--note-0); }
+.tt-board-note.is-note-1 { color: var(--note-1); }
+.tt-board-note.is-note-2 { color: var(--note-2); }
+.tt-board-note.is-note-3 { color: var(--note-3); }
+.tt-board-note.is-note-4 { color: var(--note-4); }
+.tt-note-word {
+  font-weight: inherit;
+}
+.tt-note-word.is-note-0 { color: var(--note-text-0); }
+.tt-note-word.is-note-1 { color: var(--note-text-1); }
+.tt-note-word.is-note-2 { color: var(--note-text-2); }
+.tt-note-word.is-note-3 { color: var(--note-text-3); }
+.tt-note-word.is-note-4 { color: var(--note-text-4); }
+/* 마우스, 음표, 클릭 원 (condition-board.jsx가 transform·opacity만 바꿈) */
+.tt-board-motion {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.tt-board-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  fill: var(--ink);
+  stroke: var(--surface);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 3px rgb(0 13 38 / 0.3));
+  opacity: 0;
+  transition:
+    transform 0.55s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.3s ease;
+}
+.tt-board-ripple {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--blue);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  opacity: 0;
+}
+.tt-board-axes {
+  display: grid;
+  gap: 8px;
+}
+.tt-board-legend {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tt-board-legend:last-child {
+  margin-bottom: 0;
+}
+.tt-board-legend small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+/* 모든 선택지를 보여 주므로(NSU-259로 범위를 넓힘) 판 안에서는 칩을 조금 좁게 둠. 글자는 12px 이상 그대로 */
+.tt-board-axis .instant-chips {
+  gap: 6px;
+}
+.tt-board-axis .instant-chip {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  cursor: default;
+}
+.tt-board-axis .instant-chip input {
+  pointer-events: none;
+}
+.tt-condition-board .instant-sentence p {
+  transition: color 200ms ease;
+}
+/* 앱 기본 p 색(흐림) 대신 본문 색. 빈 문장 안내만 흐리게 */
+.tt-condition-board .instant-sentence:not(.is-empty) p,
+.tt-board-legend {
+  color: var(--ink);
+}
+/* 필수 조건: 통과한 조건 목록 */
+.tt-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tt-checks li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.tt-checks li::before {
+  content: '';
+  width: 9px;
+  height: 5px;
+  margin-top: -3px;
+  border-bottom: 2px solid var(--green);
+  border-left: 2px solid var(--green);
+  transform: rotate(-45deg);
+}
+.tt-why > .stage-button {
+  justify-self: start;
+}
+.tt-songs {
+  margin: 0;
+}
+/* 좁은 화면에서만 보이는 부품 그림 */
+.tt-still {
+  display: none;
+}
+
+/* ── 그래프 (matching-charts.jsx) ── */
+.mc-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-size: 12px;
+}
+.mc-ink {
+  fill: var(--ink);
+}
+.mc-muted {
+  fill: var(--muted);
+}
+.mc-chart .is-bold {
+  font-weight: 700;
+}
+.mc-chart .is-13 {
+  font-size: 13px;
+}
+.mc-chart .is-14 {
+  font-size: 14px;
+}
+.mc-grid {
+  fill: var(--line);
+}
+.mc-axis,
+.mc-guide,
+.mc-arc {
+  fill: none;
+  stroke: var(--muted);
+}
+.mc-axis {
+  stroke-opacity: 0.6;
+  stroke-width: 1.2;
+}
+.mc-axis-fill {
+  fill: var(--muted);
+  fill-opacity: 0.6;
+}
+.mc-guide {
+  stroke-dasharray: 2 5;
+}
+.mc-arc {
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+.mc-dot {
+  fill: var(--ink);
+}
+.mc-chip {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+.mc-song-other {
+  fill: var(--ink);
+  fill-opacity: 0.55;
+}
+.mc-condition-line {
+  stroke: var(--home-pink);
+  stroke-width: 2.4;
+}
+.mc-condition-fill {
+  fill: var(--home-pink);
+}
+.mc-condition-text {
+  fill: var(--home-pink-text);
+}
+.mc-condition-dash,
+.mc-song-dash {
+  fill: none;
+  stroke-dasharray: 3 3;
+}
+.mc-condition-dash {
+  stroke: var(--home-pink);
+}
+.mc-song-dash {
+  stroke: var(--blue);
+}
+/* 음악 유사도 그림: 같은 공간 상자, CLAP 상자와 두 인코더(깔때기), 아이콘 */
+.mc-space {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+}
+.mc-clap-box {
+  fill: none;
+  stroke: var(--muted);
+  stroke-opacity: 0.6;
+  stroke-dasharray: 3 3;
+}
+.mc-encoder.is-condition {
+  fill: var(--home-pink);
+}
+.mc-encoder.is-song {
+  fill: var(--blue);
+}
+.mc-encoder-text {
+  font-size: 12px;
+  font-weight: 800;
+}
+.mc-encoder-text.is-condition {
+  fill: #ffffff;
+}
+.mc-encoder-text.is-song {
+  fill: var(--surface);
+}
+.mc-icon {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mc-icon.is-condition {
+  stroke: var(--home-pink);
+}
+.mc-icon.is-song {
+  stroke: var(--blue);
+}
+.mc-condition-text.is-phrase {
+  font-weight: 600;
+}
+.mc-phrase {
+  fill: var(--surface);
+  stroke: var(--home-pink);
+  stroke-dasharray: 3 3;
+}
+.mc-song-line {
+  stroke: var(--blue);
+  stroke-width: 2.4;
+}
+.mc-song-top {
+  fill: var(--blue);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.mc-song-text {
+  fill: var(--blue);
+}
+.mc-condition-text,
+.mc-song-text {
+  font-size: 12px;
+}
+.mc-sound {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.2;
+}
+/* 리듬 */
+.mc-panel {
+  fill: var(--soft);
+  stroke: var(--line);
+}
+
+/* 음악 유사도 그림: 1위 화살표(바늘)가 멈춘 뒤 곡 이름과 값이 나타남 (matching-charts.jsx SimilarityChart) */
+/* 사라질 때는 바로, 나타날 때만 천천히 */
+.mc-needle-value {
+  opacity: 0;
+}
+.mc-chart.is-settled .mc-needle-value {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+/* 순위 그래프 */
+.mc-gridline {
+  stroke: var(--line);
+}
+.mc-sim-line {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.mc-sim-dot {
+  fill: var(--blue);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+.mc-sim-text {
+  fill: var(--blue);
+}
+
+/* 순위 장면에 들어오면 선이 왼쪽에서 오른쪽으로 그려짐 */
+.mc-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.stage-track-matching[data-scene='ranking'] .mc-draw {
+  animation: mc-draw 1.4s ease-out 0.4s forwards;
+}
+@keyframes mc-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ── 음악 유사도 계기판 (similarity-dial.jsx): 크게 키운 CD 위에 겹치는 그림. 무대 좌표, 카메라 밖 ── */
+/* 무대는 화면 크기에 맞춰 줄거나 커지므로(--tt-fit), 글자는 화면에서 12px보다 작아지지 않게 함 */
+.sd-dial {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  font-family: 'Noto Sans KR', sans-serif;
+}
+/* 카메라가 CD를 거의 다 키웠을 때 나타남 (카메라 2.6초) */
+.stage-track-matching[data-scene='similarity'] .sd-dial {
+  opacity: 1;
+  transition: opacity 0.7s ease 2s;
+}
+.sd-dial text {
+  font-weight: 700;
+}
+/* 글자 둘레를 배경색으로 둘러 CD 막대 위에서도 읽히게 함 */
+.sd-small,
+.sd-label,
+.sd-theta,
+.sd-chip-text {
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-opacity: 0.8;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.sd-small {
+  font-size: max(15px, calc(12px / var(--tt-fit)));
+}
+.sd-label {
+  font-size: max(18px, calc(13px / var(--tt-fit)));
+}
+.sd-ink {
+  fill: var(--ink);
+}
+.sd-muted {
+  fill: var(--muted);
+}
+.sd-scrim-stop {
+  stop-color: var(--bg);
+}
+.sd-scrim-stop.is-full {
+  stop-opacity: 1;
+}
+.sd-scrim-stop.is-mid {
+  stop-opacity: 0.85;
+}
+.sd-scrim-stop.is-clear {
+  stop-opacity: 0;
+}
+/* CD 라벨 자리에 비치는 손글씨 CLAP (홈 첫 화면 CLAP SOUND와 같은 Pacifico, DESIGN.md 3) */
+.sd-dial .sd-clap {
+  fill: var(--ink);
+  opacity: 0.3;
+  font-family: 'Pacifico', cursive;
+  font-size: 128px;
+  font-weight: 400;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+:root[data-theme='dark'] .sd-dial .sd-clap {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--blue) 60%, transparent))
+    drop-shadow(0 0 18px color-mix(in srgb, var(--blue) 50%, transparent));
+}
+.sd-guide {
+  fill: none;
+  stroke: var(--ink);
+  stroke-opacity: 0.7;
+  stroke-width: 2;
+  stroke-dasharray: 2 8;
+}
+.sd-tick {
+  fill: var(--ink);
+  fill-opacity: 0.85;
+}
+.sd-condition-line {
+  stroke: var(--home-pink);
+  stroke-width: 5;
+}
+.sd-condition-fill {
+  fill: var(--home-pink);
+}
+.sd-condition-text {
+  fill: var(--home-pink-text);
+}
+.sd-song-line {
+  stroke: var(--blue);
+  stroke-width: 5;
+}
+.sd-song-top,
+.sd-song-fill {
+  fill: var(--blue);
+}
+.sd-song-text {
+  fill: var(--blue);
+}
+.sd-arc {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.sd-theta {
+  fill: var(--ink);
+  font-size: max(22px, calc(14px / var(--tt-fit)));
+}
+.sd-hub {
+  fill: var(--bg);
+  stroke: var(--ink);
+  stroke-opacity: 0.5;
+  stroke-width: 1.5;
+}
+.sd-chip {
+  fill: color-mix(in srgb, var(--home-pink) 16%, var(--bg));
+  stroke: var(--home-pink);
+  stroke-width: 1.5;
+}
+.sd-chip-text {
+  fill: var(--home-pink-text);
+  font-size: max(15px, calc(12px / var(--tt-fit)));
+}
+.sd-flow {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.sd-flow-fill {
+  fill: var(--muted);
+}
+.sd-condition-flow,
+.sd-song-flow {
+  fill: none;
+  stroke-width: 2.5;
+}
+.sd-condition-flow {
+  stroke: var(--home-pink);
+}
+.sd-song-flow {
+  stroke: var(--blue);
+}
+.sd-sound {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 1.6;
+}
+/* 두 인코더 네온 간판: 둥근 사각형 윤곽과 손글씨 이름에 역할 색 빛 (고른 조건 = 핫핑크, 곡 = 파랑). 빛은 움직이지 않음
+   빛은 다크에서만, 번짐 18px·불투명도 0.6 이하 (DESIGN.md 10.3.1과 같은 한도). 라이트는 색 테두리만 */
+.sd-sign.is-condition {
+  --neon: var(--home-pink);
+  --neon-core: var(--home-pink-text);
+}
+.sd-sign.is-song {
+  --neon: var(--blue);
+  --neon-core: var(--blue);
+}
+:root[data-theme='dark'] .sd-sign.is-condition {
+  --neon-core: #ffd3ea;
+}
+:root[data-theme='dark'] .sd-sign.is-song {
+  --neon-core: #dcecff;
+}
+.sd-sign-box {
+  fill: var(--bg);
+  fill-opacity: 0.9;
+  stroke: var(--neon-core);
+  stroke-width: 2.5;
+}
+:root[data-theme='dark'] .sd-sign-box {
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--neon) 60%, transparent))
+    drop-shadow(0 0 8px color-mix(in srgb, var(--neon) 60%, transparent))
+    drop-shadow(0 0 18px color-mix(in srgb, var(--neon) 45%, transparent));
+}
+.sd-dial .sd-sign-text {
+  fill: var(--neon-core);
+  font-family: 'Pacifico', cursive;
+  font-size: max(22px, calc(13px / var(--tt-fit)));
+  font-weight: 400;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+:root[data-theme='dark'] .sd-dial .sd-sign-text {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--neon) 60%, transparent))
+    drop-shadow(0 0 10px color-mix(in srgb, var(--neon) 50%, transparent));
+}
+/* 바늘이 순위 자리에 멈춰 있을 때(5위 ~ 2위를 들를 때와 1위에 멈춘 뒤)만 곡 이름과 값이 나타남. 사라질 때는 바로 */
+.sd-needle-value {
+  opacity: 0;
+}
+.sd-dial.is-holding .sd-needle-value,
+.sd-dial.is-settled .sd-needle-value {
+  opacity: 1;
+  transition: opacity 0.15s ease;
+}
+/* 음악 유사도 글 블록: 상자 없이 제목과 설명만. 넓은 화면에서는 무대 계기판이 그림을 맡음 */
+.tt-step.is-dial {
+  width: min(320px, 24vw);
+}
+.tt-dial-text {
+  margin: 16px 0 0;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.75;
+  word-break: keep-all;
+}
+.tt-dial-note {
+  margin: 12px 0 0;
+  color: var(--green);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.tt-why.is-narrow {
+  display: none;
+}
+
+/* ── 순위 장면: 톤암이 순위 그래프를 그림 (rank-arm.jsx, Figma '홈 03 순위 지진계') ── */
+/* 카메라가 톤암에 다가가는 동안(0.9초)은 원래 톤암을 보여 주고, 도착하면 같은 자리의 움직이는 톤암으로 바꿈 */
+.ra-arm {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  font-family: 'Noto Sans KR', sans-serif;
+  --ra-line: #142840;
+  --ra-text: var(--ink);
+  --ra-muted: var(--muted);
+  --ra-base: color-mix(in srgb, var(--blue) 30%, transparent);
+}
+:root[data-theme='dark'] .ra-arm {
+  --ra-line: rgba(238, 243, 251, 0.95);
+  --ra-text: #ffffff;
+  --ra-muted: #9fb0c8;
+  --ra-base: rgba(143, 211, 255, 0.3);
+}
+.stage-track-matching[data-scene='ranking'] .ra-arm {
+  opacity: 1;
+  transition: opacity 0s linear 0.9s;
+}
+.stage-track-matching[data-scene='ranking'] .tt-view .tt-layer[data-part='arm'] {
+  opacity: 0;
+  transition-delay: 0s, 0.9s;
+}
+/* 톤암 부품: 라이트·다크 색은 그림에서 뽑은 값 (arm-parts.js) */
+.ra-part path {
+  fill: var(--fl, none);
+  stroke: var(--sl, none);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root[data-theme='dark'] .ra-part path {
+  fill: var(--fd, none);
+  stroke: var(--sd, none);
+}
+.ra-line,
+.ra-joint {
+  fill: var(--arm-l);
+}
+:root[data-theme='dark'] :is(.ra-line, .ra-joint) {
+  fill: var(--arm-d);
+}
+.ra-pen-glow,
+.ra-pen {
+  fill: #ff3d9a;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ra-arm.is-pen .ra-pen-glow {
+  opacity: 0.25;
+}
+.ra-arm.is-pen .ra-pen {
+  opacity: 1;
+}
+/* 자: 쉬는 동안 사선 눈금, 재는 동안 세운 음파 막대 (transform만 바뀜) */
+.ra-tick {
+  opacity: 0;
+  fill: var(--tick-short-l);
+  transform: var(--tick);
+  transition:
+    transform 0.5s ease,
+    opacity 0.4s ease,
+    fill 0.4s ease;
+}
+.ra-tick.is-short,
+.ra-tick.is-long {
+  opacity: 1;
+}
+.ra-tick.is-long {
+  fill: var(--tick-long-l);
+}
+:root[data-theme='dark'] .ra-tick {
+  fill: var(--tick-short-d);
+}
+:root[data-theme='dark'] .ra-tick.is-long {
+  fill: var(--tick-long-d);
+}
+.ra-arm.is-wave .ra-tick {
+  opacity: 0.8;
+  fill: var(--wave-c);
+  transform: var(--wave);
+}
+/* 그래프: 막대는 둥근 바닥에서 위로 자라고, 점은 커지며 나타나고, 곡선은 앞 점에서 그어짐 */
+.ra-grid path {
+  fill: none;
+  stroke: #9eb0c7;
+  stroke-opacity: 0;
+  stroke-width: 1;
+  transition: stroke-opacity 0.4s ease;
+}
+.ra-grid text {
+  fill: var(--ra-muted);
+  font-size: max(13px, calc(12px / var(--tt-fit)));
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.ra-arm.is-measuring .ra-grid path {
+  stroke-opacity: 0.32;
+}
+.ra-arm.is-measuring .ra-grid text {
+  opacity: 1;
+}
+.ra-baseline {
+  fill: none;
+  stroke: var(--ra-base);
+  stroke-width: 1.75;
+}
+.ra-bar {
+  stroke-width: 3.8;
+  stroke-opacity: 0.6;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.4s ease;
+}
+.ra-bar.is-on {
+  stroke-dashoffset: 0;
+}
+.ra-dot {
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: transform 0.25s ease 0.15s;
+}
+.ra-dot.is-on {
+  transform: scale(1);
+}
+.ra-seg {
+  fill: none;
+  stroke: var(--ra-line);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.4s ease;
+}
+.ra-seg.is-on {
+  stroke-dashoffset: 0;
+}
+.ra-now,
+.ra-top {
+  fill: var(--ra-text);
+  font-weight: 700;
+}
+.ra-now {
+  font-size: max(16px, calc(12px / var(--tt-fit)));
+}
+.ra-top {
+  font-size: max(18px, calc(13px / var(--tt-fit)));
+  text-anchor: end;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ra-arm.is-top .ra-top {
+  opacity: 1;
+}
+.ra-labels text {
+  fill: var(--ra-muted);
+  font-size: max(14px, calc(12px / var(--tt-fit)));
+  text-anchor: middle;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ra-arm.is-labeled .ra-labels text {
+  opacity: 1;
+}
+/* 순위 글 블록: 상자 없이 제목과 설명만. 넓은 화면에서는 무대 그래프가 그림을 맡음 */
+.tt-step.is-rank {
+  width: min(264px, 22vw);
+}
+
+/* 화면 읽기에만 들리는 완성 문장 (넓은 화면). 좁은 화면은 글 블록 안 조건판의 문장이 읽히므로 숨김 */
+.tt-sr-sentence {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── 좁은 화면: 무대 없이 글 블록마다 부품 그림을 작게 ── */
+@media (max-width: 960px) {
+  .tt-view {
+    display: none;
+  }
+  .tt-steps {
+    margin-top: 0;
+  }
+  .tt-step,
+  .tt-step.is-intro,
+  .tt-step.is-dial,
+  .tt-step.is-rank {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 40px 20px;
+  }
+  .tt-still {
+    position: relative;
+    display: block;
+    width: 220px;
+    height: 150px;
+    margin-bottom: 12px;
+    overflow: hidden;
+  }
+  .tt-still > .tt-art {
+    left: calc(110px - var(--part-x) * 0.6);
+    top: calc(75px - var(--part-y) * 0.6);
+    width: 300px;
+    height: 420px;
+  }
+  .mc-draw {
+    stroke-dashoffset: 0;
+  }
+  .stage-track-matching[data-scene] .mc-draw {
+    animation: none;
+  }
+  .tt-why.is-narrow {
+    display: grid;
+  }
+  .tt-sr-sentence {
+    display: none;
+  }
+}
+
+/* 동작 줄이기: 카메라·부품·표시가 바로 바뀌고 선은 처음부터 그려져 있음 (공은 matching-charts.jsx에서 멈춤) */
+@media (prefers-reduced-motion: reduce) {
+  .tt-camera,
+  .tt-layer,
+  .tt-wave-thin,
+  .tt-layer[data-part='record'] > img.tt-art,
+  .tt-art.is-accent,
+  .tt-tag,
+  .tt-tag.is-on,
+  .sd-dial,
+  .stage-track-matching[data-scene='similarity'] .sd-dial,
+  .sd-dial.is-holding .sd-needle-value,
+  .sd-dial.is-settled .sd-needle-value,
+  .tt-condition-board .instant-sentence p,
+  .tt-board-stage,
+  .tt-board-stage > .tt-condition-board,
+  .tt-board-axes,
+  .stage-track-matching[data-scene='music'] .tt-board-stage,
+  .stage-track-matching[data-scene='music'] .tt-board-stage > .tt-condition-board,
+  .stage-track-matching[data-scene='music'] .tt-view .tt-layer[data-part='platter'],
+  .stage-track-matching[data-from='music']:not([data-scene='music']) .tt-view .tt-layer[data-part='platter'],
+  .stage-track-matching[data-scene='ranking'] .tt-view .tt-layer[data-part='arm'],
+  .ra-arm,
+  .ra-arm *,
+  .stage-track-matching[data-scene='ranking'] .ra-arm {
+    transition: none;
+  }
+  /* 조건판은 판, 마우스, 음표, 선택지 없이 완성 문장만 (DESIGN.md 10.6) */
+  .tt-board-motion,
+  .tt-board-axes {
+    display: none;
+  }
+  .mc-draw {
+    stroke-dashoffset: 0;
+  }
+  .stage-track-matching[data-scene] .mc-draw,
+  .tt-wave-bar,
+  .stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn,
+  .tt-wave-drift,
+  .tt-wave-spin {
+    animation: none;
+  }
+}
