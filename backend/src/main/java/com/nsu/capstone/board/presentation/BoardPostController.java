@@ -14,6 +14,7 @@ import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -126,8 +127,13 @@ public class BoardPostController {
     @ApiResponse(responseCode = "200")
     @ApiResponse(
             responseCode = "400",
-            description = "VALIDATION_ERROR(cursor·size·category)",
+            description = "VALIDATION_ERROR(cursor·size·category·q)",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @Parameter(
+            name = "q",
+            in = ParameterIn.QUERY,
+            description = "검색어. 앞뒤 공백을 지운 뒤 1~100자(14 §13.4)",
+            schema = @Schema(types = "string", minLength = 1))
     public BoardPostSliceResponse list(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String cursor,
