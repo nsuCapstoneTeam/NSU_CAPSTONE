@@ -41,8 +41,7 @@ class PerformanceVideoLinkAddApiIntegrationTest extends PerformanceVideoLinkInte
     @Test
     void 목록은_최근에_추가한_것이_앞이고_Vimeo_해시는_정규_주소에_들어간다() throws Exception {
         String youtube = addedId(artist, "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=30s", "축제");
-        // 시계가 고정이면 두 링크의 등록 시각이 같아 id 순서를 보게 된다. 시계를 앞으로만 옮겨 요청 한도(429)에 걸리지 않는다
-        clock.set(NOW.plusSeconds(1));
+        // 등록 시각은 DB 시각이라 따로 보낸 두 요청의 등록 시각이 다르다
         String vimeo = addedId(artist, "https://vimeo.com/123456789/abcdef1234", "단독 공연");
 
         getLinks(artist, artist.getId().toString())
@@ -77,12 +76,15 @@ class PerformanceVideoLinkAddApiIntegrationTest extends PerformanceVideoLinkInte
 
     @Test
     void 등록_시각이_같으면_id가_큰_것이_앞이다() throws Exception {
-        // 색인 순서(VIMEO < YOUTUBE)가 id 내림차순과 반대가 되게 먼저 넣는 쪽을 VIMEO로 한다
-        String first = addedId(artist, "https://vimeo.com/123456789", "먼저");
-        String second = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "나중");
+        // 앱의 추가는 DB 시각이라 등록 시각이 같을 수 없다. 운영자 SQL처럼 한 문장으로 같은 시각을 넣는다.
+        // 색인 순서(VIMEO < YOUTUBE)가 id 내림차순과 반대가 되게 큰 id를 YOUTUBE에 준다
+        String smaller = "00000000-0000-7000-8000-000000000001";
+        String larger = "00000000-0000-7000-8000-000000000002";
+        jdbcTemplate.update("""
+                INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)
+                VALUES (CAST(? AS uuid), ?, 'VIMEO', '123456789', '먼저', now()),
+                       (CAST(? AS uuid), ?, 'YOUTUBE', 'dQw4w9WgXcQ', '나중', now())""", smaller, artist.getId(), larger, artist.getId());
 
-        String larger = first.compareTo(second) > 0 ? first : second;
-        String smaller = larger.equals(first) ? second : first;
         getLinks(artist, artist.getId().toString())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value(larger))

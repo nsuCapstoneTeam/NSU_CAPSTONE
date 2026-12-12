@@ -1,8 +1,5 @@
 package com.nsu.capstone.artist.performancevideo;
 
-import java.time.Instant;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -55,18 +52,20 @@ class PerformanceVideoLinkRepository {
                 .single();
     }
 
-    /** 링크 한 행을 넣는다. 상한·계정 상태는 삽입 가드 트리거가, 같은 영상은 유일 제약이 거절한다(17 §5.1). */
-    void insert(UUID artistId, PerformanceVideoLink link, Instant createdAt) {
+    /**
+     * 링크 한 행을 넣는다. 상한·계정 상태는 삽입 가드 트리거가, 같은 영상은 유일 제약이 거절한다(17 §5.1). 등록 시각은 DB 시각이다. 신고 처리 기록의
+     * 시각({@code recorded_at})이 DB 시각이라, 앱 서버 시계가 어긋나도 신고 처리 앞뒤가 뒤집히지 않는다(ADR external_links/01 15번).
+     */
+    void insert(UUID artistId, PerformanceVideoLink link) {
         jdbc.sql("""
                         INSERT INTO performance_video_links (id, artist_id, platform, video_id, vimeo_hash, title, created_at)
-                        VALUES (:id, :artistId, :platform, :videoId, :vimeoHash, :title, :createdAt)""")
+                        VALUES (:id, :artistId, :platform, :videoId, :vimeoHash, :title, now())""")
                 .param("id", link.id())
                 .param("artistId", artistId)
                 .param("platform", link.platform().name())
                 .param("videoId", link.videoId())
                 .param("vimeoHash", link.vimeoHash())
                 .param("title", link.title())
-                .param("createdAt", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC))
                 .update();
     }
 

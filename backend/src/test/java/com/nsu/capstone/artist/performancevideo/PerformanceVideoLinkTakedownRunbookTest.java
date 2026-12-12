@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.performancevideo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.artist.performancevideo.PerformanceVideoLinkRunbookSql.Step;
 import com.nsu.capstone.identity.domain.User;
@@ -12,6 +13,8 @@ import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -195,6 +198,32 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
         List<Map<String, String>> verified = verify(rows.get(0).get("takedown_id"));
         assertThat(ids()).containsExactly(later);
+        assertThat(verified).extracting(row -> row.get("link_id")).containsOnlyNulls();
+    }
+
+    @Test
+    void 앱_시계가_DB보다_1시간_앞서도_API로_추가한_링크는_이어진_신고_처리가_지운다() throws Exception {
+        clock.set(Instant.now().plus(Duration.ofHours(1)));
+        postLink(artist, body("https://youtu.be/" + YOUTUBE_ID, "앱 시계가 앞선 링크")).andExpect(status().isCreated());
+
+        List<Map<String, String>> rows = takedown("YOUTUBE", YOUTUBE_ID, "");
+
+        assertThat(ids()).as("신고 처리 뒤 남은 링크").isEmpty();
+        assertThat(takedownResultRows(rows))
+                .extracting(row -> row.get("link_id"))
+                .doesNotContainNull();
+    }
+
+    @Test
+    void 앱_시계가_DB보다_1시간_뒤여도_신고_처리_뒤에_API로_추가한_링크는_확인_SQL_뒤에도_남는다() throws Exception {
+        clock.set(Instant.now().minus(Duration.ofHours(1)));
+        String takedownId = takedown("YOUTUBE", YOUTUBE_ID, "").get(0).get("takedown_id");
+        postLink(artist, body("https://youtu.be/" + YOUTUBE_ID, "신고 처리 뒤에 추가한 링크"))
+                .andExpect(status().isCreated());
+
+        List<Map<String, String>> verified = verify(takedownId);
+
+        assertThat(ids()).as("확인 SQL 뒤 남은 링크").hasSize(1);
         assertThat(verified).extracting(row -> row.get("link_id")).containsOnlyNulls();
     }
 
