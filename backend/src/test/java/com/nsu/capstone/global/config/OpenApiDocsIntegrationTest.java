@@ -223,7 +223,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(64);
+        assertThat(otherApis).hasSize(70);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -303,6 +303,12 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/saved-artists")) {
             return "관심 아티스트";
         }
+        if (path.endsWith("/applications")
+                || path.endsWith("/offers")
+                || path.startsWith("/api/v1/offers/")
+                || path.equals("/api/v1/me/offers")) {
+            return "섭외";
+        }
         if (path.startsWith("/api/v1/me/withdrawal")) {
             return "회원 탈퇴";
         }
@@ -367,6 +373,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
         put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
+        post   | /api/v1/events/{eventId}/applications | 201 | OfferResponse
+        post   | /api/v1/events/{eventId}/offers | 201 | OfferResponse
+        get    | /api/v1/events/{eventId}/offers | 200 | PageResponseEventOfferResponse
+        get    | /api/v1/me/offers                      | 200 | PageResponseMyOfferResponse
+        put    | /api/v1/offers/{offerId}/cancellation  | 204 | ''
+        put    | /api/v1/offers/{offerId}/rejection     | 204 | ''
         get    | /api/v1/me/evidence-verification-wishes | 200 | EvidenceVerificationWishListResponse
         put    | /api/v1/me/evidence-verification-wishes/{verificationType} | 204 | ''
         delete | /api/v1/me/evidence-verification-wishes/{verificationType} | 204 | ''
@@ -468,6 +480,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/events/{eventId}/applications
+        post   | /api/v1/events/{eventId}/offers
+        get    | /api/v1/events/{eventId}/offers
+        get    | /api/v1/me/offers
+        put    | /api/v1/offers/{offerId}/cancellation
+        put    | /api/v1/offers/{offerId}/rejection
         get    | /api/v1/me/evidence-verification-wishes
         put    | /api/v1/me/evidence-verification-wishes/{verificationType}
         delete | /api/v1/me/evidence-verification-wishes/{verificationType}
@@ -493,7 +511,7 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;404=EVENT_NOT_FOUND
         put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,EVENT_CHANGED;429=TOO_MANY_REQUESTS
         put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED;429=TOO_MANY_REQUESTS
-        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS
+        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_HAS_OFFERS;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
         get    | /api/v1/me/events                     | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         get    | /api/v1/regions                       | ''
         post   | /api/v1/me/external-accounts/authorizations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;409=EXTERNAL_ACCOUNT_CONNECTION_CHANGED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE
@@ -536,6 +554,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists              | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         put    | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=ARTIST_NOT_FOUND;409=SAVED_ARTIST_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
         delete | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
+        post   | /api/v1/events/{eventId}/applications | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND;409=EVENT_CANCELLED,EVENT_ALREADY_STARTED,OFFER_ALREADY_EXISTS,OFFER_REJECTED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        post   | /api/v1/events/{eventId}/offers | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EVENT_NOT_FOUND,ARTIST_NOT_FOUND;409=EVENT_CANCELLED,EVENT_ALREADY_STARTED,OFFER_ALREADY_EXISTS,OFFER_REJECTED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        get    | /api/v1/events/{eventId}/offers | 400=INVALID_EVENT_ID,VALIDATION_ERROR;403=ACCESS_DENIED;404=EVENT_NOT_FOUND
+        get    | /api/v1/me/offers | 400=VALIDATION_ERROR;403=ACCESS_DENIED
+        put    | /api/v1/offers/{offerId}/cancellation | 400=INVALID_OFFER_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=OFFER_NOT_FOUND;409=OFFER_ALREADY_CLOSED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        put    | /api/v1/offers/{offerId}/rejection | 400=INVALID_OFFER_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=OFFER_NOT_FOUND;409=OFFER_ALREADY_CLOSED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
         get    | /api/v1/me/evidence-verification-wishes | 403=ACCESS_DENIED
         put    | /api/v1/me/evidence-verification-wishes/{verificationType} | 400=INVALID_VERIFICATION_TYPE;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=EVIDENCE_VERIFICATION_WISH_BUSY
         delete | /api/v1/me/evidence-verification-wishes/{verificationType} | 400=INVALID_VERIFICATION_TYPE;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=EVIDENCE_VERIFICATION_WISH_BUSY
@@ -1150,6 +1174,10 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/board-posts/{postId}
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/events/{eventId}/applications
+        post   | /api/v1/events/{eventId}/offers
+        put    | /api/v1/offers/{offerId}/cancellation
+        put    | /api/v1/offers/{offerId}/rejection
         put    | /api/v1/me/evidence-verification-wishes/{verificationType}
         delete | /api/v1/me/evidence-verification-wishes/{verificationType}
         """)

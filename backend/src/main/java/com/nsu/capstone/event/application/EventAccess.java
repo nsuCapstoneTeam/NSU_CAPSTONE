@@ -40,7 +40,13 @@ public class EventAccess {
         /** 댓글 읽기·쓰기(10 댓글 API). PUBLIC 행사만 통과하고 상태는 보지 않는다. 잠그지 않는다. */
         COMMENT(Lock.NONE, Who.PUBLIC_ONLY, State.ANY),
         /** 추천 결과 곡 재생(ADR recommendation_generation/03). 등록자만 하고, 취소·시작한 행사의 결과도 본다. 잠그지 않는다. */
-        RECOMMENDATION_RESULT(Lock.NONE, Who.OWNER, State.ANY);
+        RECOMMENDATION_RESULT(Lock.NONE, Who.OWNER, State.ANY),
+        /** 지원(ADR offers/00 결정 6). 볼 수 있는 사람이 하고 취소·시작한 행사에는 못 한다. 잠그지 않는다. */
+        APPLY(Lock.NONE, Who.VIEWER, State.OPEN_AND_NOT_STARTED),
+        /** 섭외 요청 보내기(ADR offers/00 결정 6). */
+        OFFER(Lock.WRITE, Who.OWNER, State.OPEN_AND_NOT_STARTED),
+        /** 섭외 건 목록 읽기(결정 6). 등록자만 하고 행사 상태는 보지 않는다. */
+        OFFER_LIST(Lock.NONE, Who.OWNER, State.ANY);
 
         private enum Lock {
             NONE,
@@ -77,14 +83,15 @@ public class EventAccess {
          * 이미 읽은 행사에 검사를 순서대로 적용한다. ① 볼 수 없으면 404, ② 볼 수 있지만 등록자가
          * 아니면 403(등록자만 하는 일일 때), ③ 상태. 순서가 바뀌면 PRIVATE 행사의 존재가 드러나거나 취소된
          * 행사의 재취소가 409가 된다. 시작 판정은 {@link Event#hasStarted(Clock)}다.
-         * PRIVATE 열람 판정은 상세 조회에서만 부른다. 다른 연산에서 등록자가 아닌 사람의 PRIVATE 행사는 판정
-         * 없이 404다. 쓰기 트랜잭션은 행사와 판정 값을 한 시점으로 읽지 않기 때문이다(ADR event_management/06
-         * 결정 15).
+         * PRIVATE 열람 판정은 볼 수 있는 사람이 하는 연산(`Who.VIEWER`: 상세 조회 VIEW, 지원 APPLY)에서만 부른다. 다른 연산에서 등록자가 아닌 사람의
+         * PRIVATE 행사는 판정 없이 404다. 쓰기 트랜잭션은 행사와 판정 값을 한 시점으로 읽지 않기 때문이다. 지원은
+         * 호출하는 쪽이 REPEATABLE READ로 한 시점에서 읽는다(ADR offers/00 D7, event_management/06 결정 15).
          */
         void admit(Event event, UUID userId, CanViewPrivateEvent seat, Clock clock) {
             boolean owner = event.getEventPartnerId().equals(userId);
             boolean visible = event.getVisibility() == Visibility.PUBLIC
-                    || (who != Who.PUBLIC_ONLY && (owner || (this == VIEW && grantsPrivateView(seat, event, userId))));
+                    || (who != Who.PUBLIC_ONLY
+                            && (owner || (who == Who.VIEWER && grantsPrivateView(seat, event, userId))));
             if (!visible) {
                 throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
             }

@@ -99,6 +99,35 @@ class UserTextTest {
         assertThat(UserText.requiredMultiline("가\t나\n다", 100)).isEqualTo("가\t나\n다");
     }
 
+    @Test
+    void optionalMultilineNormalizesLineBreaksAndTrims() {
+        assertThat(UserText.optionalMultiline("  첫 줄\r\n둘째 줄\r  ", 100)).isEqualTo("첫 줄\n둘째 줄");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "\n\t ", "​"})
+    void optionalMultilineReturnsNullWhenNothingVisible(String blank) {
+        assertThat(UserText.optionalMultiline(blank, 100)).isNull();
+    }
+
+    @Test
+    void optionalMultilineReturnsNullForNull() {
+        assertThat(UserText.optionalMultiline(null, 100)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"가\007나", "가\205나", "가\013나", "가\014나", "가\177나", "\000", "\013"})
+    void optionalMultilineRejectsControlCharactersEvenWhenNothingVisible(String text) {
+        assertThatThrownBy(() -> UserText.optionalMultiline(text, 100)).satisfies(UserTextTest::isValidationError);
+    }
+
+    @Test
+    void optionalMultilineCountsCodePointsAgainstMax() {
+        assertThat(UserText.optionalMultiline("가".repeat(1000), 1000)).hasSize(1000);
+        assertThatThrownBy(() -> UserText.optionalMultiline("가".repeat(1001), 1000))
+                .satisfies(UserTextTest::isValidationError);
+    }
+
     private static void isValidationError(Throwable thrown) {
         assertThat(thrown).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR);

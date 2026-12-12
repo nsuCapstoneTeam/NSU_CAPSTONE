@@ -103,6 +103,14 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
 
+    // 22 §1. 지원·내 섭외 건 목록은 ARTIST 전용, 섭외 요청·행사의 섭외 건 목록은 EVENT_PARTNER 전용이다. 취소·거절은 로그인한 누구나
+    private static final RequestMatcher ARTIST_OFFER_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/events/*/applications"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/offers"));
+
+    private static final RequestMatcher EVENT_PARTNER_OFFER_ENDPOINTS =
+            PathPatternRequestMatcher.pathPattern("/api/v1/events/*/offers");
+
     // 계약 21 §1. 증빙 확인 희망 항목은 ARTIST 전용이다. 역할(403)이 경로 값 검사(400)·요청 제한보다 앞이어야 한다
     private static final RequestMatcher EVIDENCE_VERIFICATION_WISH_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern("/api/v1/me/evidence-verification-wishes"),
@@ -192,6 +200,10 @@ public class SecurityConfig {
                         .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
                         .requestMatchers(SAVED_ARTIST_ENDPOINTS)
+                        .hasRole("EVENT_PARTNER")
+                        .requestMatchers(ARTIST_OFFER_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(EVENT_PARTNER_OFFER_ENDPOINTS)
                         .hasRole("EVENT_PARTNER")
                         .requestMatchers(EVIDENCE_VERIFICATION_WISH_ENDPOINTS)
                         .hasRole("ARTIST")

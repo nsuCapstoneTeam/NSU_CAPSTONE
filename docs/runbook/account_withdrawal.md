@@ -6,7 +6,7 @@
 
 ## 시작 전에
 
-- 배포 커밋에 V38 마이그레이션이 있어야 한다(아래 확인 조회가 V37의 `event_stage_plans`와 V38의 `evidence_verification_wishes`를 읽는다). 없으면 이 문서를 쓰지 않고 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
+- 배포 커밋에 V39 마이그레이션이 있어야 한다(아래 확인 조회가 V37의 `event_stage_plans`, V38의 `evidence_verification_wishes`, V39의 `offers`를 읽는다). 없으면 이 문서를 쓰지 않고 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
 - 요청한 사람이 본인인지 확인한다.
 - 창구 요청 기록은 [초기화 runbook "창구 요청 기록"](./demo_reset.md#창구-요청-기록)을 따른다. 이메일과 전화번호는 저장소, 이슈, Slack에 옮기지 않는다.
 - 되돌릴 수 없다. 탈퇴한 계정은 다시 `ACTIVE`가 될 수 없다(DB가 거절한다).
@@ -83,6 +83,7 @@ CROSS JOIN LATERAL (VALUES
     ('ai_recommendation_revisions', (SELECT count(*) FROM ai_recommendation_revisions WHERE artist_id = t.id)),
     ('audio_url_issuances', (SELECT count(*) FROM audio_url_issuances WHERE user_id = t.id)),
     ('saved_artists', (SELECT count(*) FROM saved_artists WHERE event_partner_id = t.id OR artist_id = t.id)),
+    ('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id)),
     ('music(삭제 안 됨·본인확인 참조 남음)', (SELECT count(*) FROM music WHERE artist_id = t.id
         AND (deleted_at IS NULL OR registration_identity_verification_id IS NOT NULL))),
     ('events(삭제 안 됨·내용 남음)', (SELECT count(*) FROM events WHERE event_partner_id = t.id

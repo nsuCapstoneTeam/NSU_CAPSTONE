@@ -14,6 +14,7 @@ public abstract class AccountWithdrawalIntegrationTestBase extends EventIntegrat
     @AfterEach
     void deleteWithdrawalData() {
         for (String table : new String[] {
+            "offers",
             "saved_artists",
             "profile_images",
             "profile_image_deletions",
@@ -95,6 +96,11 @@ public abstract class AccountWithdrawalIntegrationTestBase extends EventIntegrat
         UUID event = event(host, null);
         saveArtist(host, artist);
         UUID result = recommendationResult(event, host, live);
+        jdbcTemplate.update("""
+                INSERT INTO offers (id, event_id, event_partner_id, artist_id, initiator, status, fee, message,
+                                    event_revision, created_at, closed_at)
+                VALUES (?, ?, ?, ?, 'ARTIST', 'SENT', 500000, '안녕하세요', 0, now(), NULL)
+                """, uuidV7Generator.generate(), event, host.getId(), id);
         // 아티스트 자신이 받은 재생 주소 기록(탈퇴 트리거가 user_id로 지운다)
         jdbcTemplate.update("""
                 INSERT INTO audio_url_issuances

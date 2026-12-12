@@ -148,6 +148,14 @@ public enum ErrorCode {
             "EVIDENCE_VERIFICATION_WISH_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     INVALID_VERIFICATION_TYPE("INVALID_VERIFICATION_TYPE", HttpStatus.BAD_REQUEST, "증빙 확인 항목 값이 올바르지 않습니다."),
     SAVED_ARTIST_LIMIT_EXCEEDED("SAVED_ARTIST_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "관심 아티스트는 100명까지 저장할 수 있습니다."),
+    // 지원·섭외 요청(API 22 §8)
+    INVALID_OFFER_ID("INVALID_OFFER_ID", HttpStatus.BAD_REQUEST, "섭외 건 식별자 형식이 올바르지 않습니다."),
+    OFFER_NOT_FOUND("OFFER_NOT_FOUND", HttpStatus.NOT_FOUND, "섭외 건을 찾을 수 없습니다."),
+    OFFER_ALREADY_EXISTS("OFFER_ALREADY_EXISTS", HttpStatus.CONFLICT, "이 행사와 아티스트 사이에 진행 중인 지원이나 섭외 요청이 있습니다."),
+    OFFER_REJECTED("OFFER_REJECTED", HttpStatus.CONFLICT, "상대가 거절한 요청은 다시 보낼 수 없습니다."),
+    OFFER_ALREADY_CLOSED("OFFER_ALREADY_CLOSED", HttpStatus.CONFLICT, "이미 취소되었거나 거절된 요청입니다."),
+    EVENT_HAS_OFFERS("EVENT_HAS_OFFERS", HttpStatus.CONFLICT, "지원이나 섭외 요청 기록이 있는 행사는 삭제할 수 없습니다."),
+    OFFER_BUSY("OFFER_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
     MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
     COPYRIGHT_REGISTRATION_ALREADY_USED(
