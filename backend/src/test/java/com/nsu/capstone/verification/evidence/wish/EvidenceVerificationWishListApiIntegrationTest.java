@@ -22,7 +22,9 @@ class EvidenceVerificationWishListApiIntegrationTest extends EvidenceVerificatio
 
     @Test
     void EVENT_PARTNER는_403_ACCESS_DENIED() throws Exception {
-        list(partner).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        list(partner)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
     }
 
     @Test
@@ -91,7 +93,9 @@ class EvidenceVerificationWishListApiIntegrationTest extends EvidenceVerificatio
 
     @Test
     void 저장이_없으면_200과_빈_items() throws Exception {
-        list(artist).andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray()).andExpect(
-                jsonPath("$.items").isEmpty());
+        list(artist)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.items").isEmpty());
     }
 }

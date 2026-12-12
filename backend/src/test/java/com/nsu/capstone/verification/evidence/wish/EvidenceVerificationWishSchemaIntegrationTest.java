@@ -82,8 +82,7 @@ class EvidenceVerificationWishSchemaIntegrationTest extends EvidenceVerification
                 .isInstanceOfSatisfying(
                         SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23514"));
         assertThat(jdbcTemplate.queryForList(
-                        "SELECT artist_id || ' ' || verification_type FROM evidence_verification_wishes",
-                        String.class))
+                        "SELECT artist_id || ' ' || verification_type FROM evidence_verification_wishes", String.class))
                 .containsExactly(artist.getId() + " BUSINESS_REGISTRATION");
     }
 
@@ -111,10 +110,9 @@ class EvidenceVerificationWishSchemaIntegrationTest extends EvidenceVerification
                 statement.execute("INSERT INTO pg_temp.users VALUES ('" + artist.getId() + "', 'ARTIST', 'ACTIVE')");
                 statement.execute("SET search_path = pg_temp, public");
 
-                assertThatThrownBy(() -> statement.executeUpdate(
-                                "INSERT INTO public.evidence_verification_wishes"
-                                        + " (artist_id, verification_type, wished_at) VALUES ('"
-                                        + artist.getId() + "', 'BUSINESS_REGISTRATION', now())"))
+                assertThatThrownBy(() -> statement.executeUpdate("INSERT INTO public.evidence_verification_wishes"
+                                + " (artist_id, verification_type, wished_at) VALUES ('"
+                                + artist.getId() + "', 'BUSINESS_REGISTRATION', now())"))
                         .isInstanceOfSatisfying(
                                 SQLException.class,
                                 e -> assertThat(e.getSQLState()).isEqualTo("23514"));
