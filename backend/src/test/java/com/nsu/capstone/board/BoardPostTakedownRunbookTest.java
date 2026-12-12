@@ -202,6 +202,24 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         assertThat(row(id)).isEqualTo(TITLE + "|Rock'n'Roll|FREE|true");
     }
 
+    @Test
+    void 정정_SQL은_따옴표_역슬래시_백틱이_든_문구를_그대로_받아_고치고_셸_명령으로_실행하지_않는다() throws Exception {
+        String marker = "/tmp/pwned-" + UUID.randomUUID();
+        String oldText = "a'b\\c`touch " + marker + "`";
+        String newText = "d'e\\f`touch " + marker + "`";
+        String id = createdId(TITLE, "앞 " + oldText + " 뒤");
+        suspend(writer());
+
+        Map<String, String> preview = previewRow(id, "body", oldText, newText);
+        Output output = runCorrection(id, rowVersion(id), "body", oldText, newText);
+
+        assertThat(preview).containsEntry("matches", "1");
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 1");
+        assertThat(row(id)).isEqualTo(TITLE + "|앞 " + newText + " 뒤|FREE|true");
+        assertThat(existsInContainer(marker)).as("표식 파일 " + marker).isFalse();
+    }
+
     static Stream<Arguments> rejectedCorrections() {
         return Stream.of(
                 Arguments.of("지금 문구가 0번", "body", "없는 문구", "새"),
@@ -335,27 +353,17 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     private Output runPreview(String id, String field, String oldText, String newText) {
         return runSql(withValues(
                 sqlBlocks("정정 SQL").get(0),
-                Map.of(
-                        "post_id",
-                        quoted(id),
-                        "field",
-                        quoted(field),
-                        "old_text",
-                        quoted(oldText),
-                        "new_text",
-                        quoted(newText))));
+                Map.of("post_id", quoted(id), "field", quoted(field)),
+                Map.of("old_text", oldText, "new_text", newText)));
     }
 
     /** 미리 보기를 csv로 실행해 첫 결과 행을 열 이름으로 매핑한다. */
     private Map<String, String> previewRow(String id, String field, String oldText, String newText) {
-        Output output = runSql("\\pset format csv\n"
-                + withValues(
-                        sqlBlocks("정정 SQL").get(0),
-                        Map.of(
-                                "post_id", quoted(id),
-                                "field", quoted(field),
-                                "old_text", quoted(oldText),
-                                "new_text", quoted(newText))));
+        Script script = withValues(
+                sqlBlocks("정정 SQL").get(0),
+                Map.of("post_id", quoted(id), "field", quoted(field)),
+                Map.of("old_text", oldText, "new_text", newText));
+        Output output = runSql(new Script("\\pset format csv\n" + script.sql(), script.stdin()));
         assertThat(output.exitCode()).as(output.stderr()).isZero();
         List<String> lines =
                 output.stdout().lines().filter(line -> !line.isBlank()).toList();
@@ -386,9 +394,8 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
                         "post_id", quoted(id),
                         "author_id", quoted(authorId),
                         "row_version", quoted(rowVersion),
-                        "field", quoted(field),
-                        "old_text", quoted(oldText),
-                        "new_text", quoted(newText))));
+                        "field", quoted(field)),
+                Map.of("old_text", oldText, "new_text", newText)));
     }
 
     private void suspend(User user) {
@@ -416,19 +423,36 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         return blocks;
     }
 
-    /** 블록의 {@code \set} 줄 가운데 {@code values}에 있는 것만 바꾼다. 블록에 없는 이름이면 문서가 바뀐 것이다. */
-    private static String withValues(String sql, Map<String, String> values) {
-        Map<String, String> left = new LinkedHashMap<>(values);
+    /** \set 줄만 바꾼다. 블록에 \prompt 줄이 없는 값은 문서가 바뀐 것이다. */
+    private static Script withValues(String sql, Map<String, String> setValues) {
+        return withValues(sql, setValues, Map.of());
+    }
+
+    /**
+     * {@code \set} 줄 가운데 {@code setValues}에 있는 것은 그 값으로 바꾸고(따옴표는 부르는 쪽이 붙인다), {@code \prompt} 줄의
+     * 변수 값은 블록에 나온 순서대로 표준 입력(값마다 한 줄)으로 모은다. 어느 쪽이든 블록에 줄이 없는 변수는 문서가 바뀐 것이다.
+     */
+    private static Script withValues(String sql, Map<String, String> setValues, Map<String, String> promptValues) {
+        Map<String, String> setLeft = new LinkedHashMap<>(setValues);
+        Map<String, String> promptLeft = new LinkedHashMap<>(promptValues);
         StringBuilder result = new StringBuilder();
+        StringBuilder stdin = new StringBuilder();
         for (String line : sql.split("\n", -1)) {
             String[] parts = line.split(" ", 3);
-            if (parts.length == 3 && parts[0].equals("\\set") && left.containsKey(parts[1])) {
-                line = "\\set " + parts[1] + " " + left.remove(parts[1]);
+            if (parts.length == 3 && parts[0].equals("\\set") && setLeft.containsKey(parts[1])) {
+                line = "\\set " + parts[1] + " " + setLeft.remove(parts[1]);
+            } else if (line.startsWith("\\prompt ")) {
+                String name = line.substring(line.lastIndexOf(' ') + 1);
+                assertThat(promptLeft).as("값을 주지 않은 \\prompt 줄: " + name).containsKey(name);
+                String value = promptLeft.remove(name);
+                assertThat(value).as("\\prompt 값은 한 줄이다: " + name).doesNotContain("\n");
+                stdin.append(value).append('\n');
             }
             result.append(line).append('\n');
         }
-        assertThat(left).as("블록에 \\set 줄이 없는 변수").isEmpty();
-        return result.toString();
+        assertThat(setLeft).as("블록에 \\set 줄이 없는 변수").isEmpty();
+        assertThat(promptLeft).as("블록에 \\prompt 줄이 없는 변수").isEmpty();
+        return new Script(result.toString(), stdin.toString());
     }
 
     /** 문자열 값의 {@code \set} 표기다. 작은따옴표는 두 번 적는다(runbook "정정 SQL"). */
@@ -437,11 +461,22 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     }
 
     private Output runSql(String sql) {
-        String path = "/tmp/runbook-" + UUID.randomUUID() + ".sql";
-        postgres.copyFileToContainer(Transferable.of(sql.getBytes(StandardCharsets.UTF_8)), path);
+        return runSql(new Script(sql, ""));
+    }
+
+    /** SQL 파일을 {@code psql -f}로 실행하고, 표준 입력({@code \prompt}가 읽는다)으로 값 파일을 준다. */
+    private Output runSql(Script script) {
+        String id = UUID.randomUUID().toString();
+        String sqlPath = "/tmp/runbook-" + id + ".sql";
+        String inputPath = "/tmp/runbook-" + id + ".in";
+        postgres.copyFileToContainer(Transferable.of(script.sql().getBytes(StandardCharsets.UTF_8)), sqlPath);
+        postgres.copyFileToContainer(Transferable.of(script.stdin().getBytes(StandardCharsets.UTF_8)), inputPath);
         try {
             ExecResult result = postgres.execInContainer(
-                    "psql", "-X", "-U", postgres.getUsername(), "-d", postgres.getDatabaseName(), "-f", path);
+                    "sh",
+                    "-c",
+                    "psql -X -U " + postgres.getUsername() + " -d " + postgres.getDatabaseName() + " -f " + sqlPath
+                            + " < " + inputPath);
             return new Output(result.getExitCode(), result.getStdout(), result.getStderr());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -450,6 +485,19 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
             throw new IllegalStateException("psql 실행이 중단됐다", e);
         }
     }
+
+    private boolean existsInContainer(String path) {
+        try {
+            return postgres.execInContainer("test", "-e", path).getExitCode() == 0;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("확인이 중단됐다", e);
+        }
+    }
+
+    private record Script(String sql, String stdin) {}
 
     private record Output(int exitCode, String stdout, String stderr) {}
 

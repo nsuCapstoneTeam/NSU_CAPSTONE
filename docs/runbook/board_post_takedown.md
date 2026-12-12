@@ -170,8 +170,8 @@ WHERE id = (:'post_id')::uuid;
 ```sql
 \set post_id '00000000-0000-0000-0000-000000000000'
 \set field 'body'
-\set old_text '지금 문구'
-\set new_text '새 문구'
+\prompt '지금 문구: ' old_text
+\prompt '새 문구: ' new_text
 
 SELECT id, row_version, now() AS checked_at, matches, new_present, corrected, char_length(corrected) AS corrected_length
 FROM (
@@ -203,8 +203,8 @@ FROM (
 \set author_id '00000000-0000-0000-0000-000000000000'
 \set row_version '0'
 \set field 'body'
-\set old_text '지금 문구'
-\set new_text '새 문구'
+\prompt '지금 문구: ' old_text
+\prompt '새 문구: ' new_text
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
