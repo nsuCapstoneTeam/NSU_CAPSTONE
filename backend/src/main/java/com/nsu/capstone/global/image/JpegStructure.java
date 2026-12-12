@@ -1,4 +1,4 @@
-package com.nsu.capstone.profileimage;
+package com.nsu.capstone.global.image;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;

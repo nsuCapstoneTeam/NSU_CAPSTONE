@@ -179,6 +179,16 @@ public enum ErrorCode {
     PROFILE_IMAGE_UNAVAILABLE(
             "PROFILE_IMAGE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 프로필 이미지를 저장할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
     PROFILE_IMAGE_BUSY("PROFILE_IMAGE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
+    // 행사 무대 도면(API 20 §6)
+    UNSUPPORTED_STAGE_PLAN_FORMAT(
+            "UNSUPPORTED_STAGE_PLAN_FORMAT", HttpStatus.BAD_REQUEST, "읽을 수 있는 JPEG·PNG 이미지만 올릴 수 있습니다."),
+    STAGE_PLAN_DIMENSIONS_OUT_OF_RANGE(
+            "STAGE_PLAN_DIMENSIONS_OUT_OF_RANGE",
+            HttpStatus.BAD_REQUEST,
+            "이미지가 너무 큽니다. 긴 변 8,192px, 5천만 화소 이하로 줄여 올려 주세요."),
+    STAGE_PLAN_UNAVAILABLE(
+            "STAGE_PLAN_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 무대 도면을 저장할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    STAGE_PLAN_BUSY("STAGE_PLAN_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;

@@ -4,8 +4,7 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("profile-image")
-record ProfileImageProperties(
-        Storage storage, Duration urlTtl, Duration intentGrace, int decodeSlots, Duration decodeSlotWait) {
+record ProfileImageProperties(Storage storage, Duration urlTtl, Duration intentGrace) {
 
     record Storage(
             boolean enabled,

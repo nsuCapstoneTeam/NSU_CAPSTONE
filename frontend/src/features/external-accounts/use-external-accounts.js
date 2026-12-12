@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AUTH_API_MODE } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
-import { followUpFor } from './account-rules.js';
+import { WORKS_MAYBE_SAVED, followUpFor } from './account-rules.js';
 import {
   ERROR_MESSAGES,
   ExternalAccountsApiError,
@@ -61,8 +61,9 @@ export function useExternalAccounts() {
   }, [usable, reload]);
 
   // 동작 하나를 실행한다. 실패하면 안내를 띄우고, 필요하면 목록을 다시 읽는다. { ok, value }를 돌려준다
+  // worksRequest: 작업물 고르기(PUT)면 true. SERVER_BUSY일 때 다시 보내지 않고 목록으로 저장 여부를 확인한다
   const perform = useCallback(
-    async (action, { okText } = {}) => {
+    async (action, { okText, worksRequest = false } = {}) => {
       setBusy(true);
       setNotice(null);
       try {
@@ -70,8 +71,9 @@ export function useExternalAccounts() {
         if (okText) setNotice({ tone: 'ok', text: okText });
         return { ok: true, value };
       } catch (error) {
-        setNotice({ tone: 'error', text: messageOf(error) });
-        if (followUpFor(error.code) === 'reload') await reload();
+        const maybeSaved = worksRequest && error.code === 'SERVER_BUSY';
+        setNotice({ tone: 'error', text: maybeSaved ? WORKS_MAYBE_SAVED : messageOf(error) });
+        if (followUpFor(error.code, { afterWorksRequest: worksRequest }) === 'reload') await reload();
         return { ok: false };
       } finally {
         setBusy(false);
@@ -124,7 +126,10 @@ export function useExternalAccounts() {
             current?.map((item) => (item.externalAccountId === updated.externalAccountId ? updated : item)),
           );
         },
-        { okText: workIds.length === 0 ? '고른 작업물을 모두 내렸어요.' : `작업물 ${workIds.length}개를 저장했어요.` },
+        {
+          okText: workIds.length === 0 ? '고른 작업물을 모두 내렸어요.' : `작업물 ${workIds.length}개를 저장했어요.`,
+          worksRequest: true,
+        },
       ),
   };
 }

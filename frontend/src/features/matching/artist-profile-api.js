@@ -1,7 +1,7 @@
 // 아티스트 프로필 열람 API 창구 (계약 docs/api/09_artist_profile.md §1·§3·§4.2, NSU-90)
 // 행사 관계자가 추천 결과의 아티스트 프로필을 본다. 결과 카드는 장르 색에, 프로필 보기(NSU-260)는 전체 값에 쓴다.
 // 체험(demo) 모드는 서버를 부르지 않고 예시 프로필을 돌려준다.
-import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf } from '../auth/api/auth-api.js';
+import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf, errorMessageOf } from '../auth/api/auth-api.js';
 import { demoArtistProfile } from './demo-instant-results.js';
 
 export const ERROR_MESSAGES = {
@@ -12,7 +12,7 @@ export const ERROR_MESSAGES = {
 
 export class ArtistProfileApiError extends Error {
   constructor(code, status = 0) {
-    super(ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR);
+    super(errorMessageOf(ERROR_MESSAGES, code, status));
     this.name = 'ArtistProfileApiError';
     this.code = code;
     this.status = status;

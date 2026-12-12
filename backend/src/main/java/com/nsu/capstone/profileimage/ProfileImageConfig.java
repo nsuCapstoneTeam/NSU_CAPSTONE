@@ -1,5 +1,7 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.image.ImageNormalizer;
 import com.zaxxer.hikari.HikariDataSource;
 import java.net.URI;
 import java.sql.SQLException;
@@ -27,14 +29,13 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 @EnableConfigurationProperties(ProfileImageProperties.class)
 class ProfileImageConfig {
 
-    @Bean
-    DecodeSlots decodeSlots(ProfileImageProperties properties) {
-        return new DecodeSlots(properties.decodeSlots(), properties.decodeSlotWait());
-    }
+    static final String NORMALIZER = "profileImageNormalizer";
 
-    @Bean
-    ProfileImageCodec profileImageCodec() {
-        return new ProfileImageCodec();
+    /** 출력 크기와 오류 코드가 기능마다 달라 이 모듈에만 넘긴다. 다른 기능의 정규화기와 섞이지 않게 이름으로만 받는다. */
+    @Bean(name = NORMALIZER, defaultCandidate = false)
+    ImageNormalizer profileImageNormalizer() {
+        return new ImageNormalizer(
+                512, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT, ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
     }
 
     /**
@@ -86,13 +87,6 @@ class ProfileImageConfig {
             Duration ttl = properties.urlTtl();
             if (ttl.compareTo(Duration.ofMinutes(1)) < 0 || ttl.compareTo(Duration.ofMinutes(10)) > 0) {
                 throw new IllegalStateException("profile-image.url-ttl은 1분 이상 10분 이하여야 한다: " + ttl);
-            }
-            if (properties.decodeSlots() < 1) {
-                throw new IllegalStateException("profile-image.decode-slots는 1 이상이어야 한다: " + properties.decodeSlots());
-            }
-            if (properties.decodeSlotWait().isNegative()) {
-                throw new IllegalStateException(
-                        "profile-image.decode-slot-wait는 음수일 수 없다: " + properties.decodeSlotWait());
             }
             // 올리기의 정상 경로(저장소 호출, DB 연결 대기, 문장 두 번)가 유예 시간 안에 끝나야 정리 작업과 겹치지 않는다
             Duration shortest = properties
