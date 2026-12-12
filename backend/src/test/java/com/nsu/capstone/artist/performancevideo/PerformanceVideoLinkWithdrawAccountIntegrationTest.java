@@ -90,6 +90,35 @@ class PerformanceVideoLinkWithdrawAccountIntegrationTest extends PerformanceVide
         assertThat(untargetedTakedownRows()).as("대상을 비운 신고 처리 기록").isOne();
     }
 
+    /** 상태만 바꾼 계정(백업 복원, 운영자 SQL)은 V41 트리거가 돌지 않았으므로 withdraw_account()가 세 표의 잔여물을 치운다(ADR 01 7번). */
+    @Test
+    void 트리거를_거치지_않고_상태만_WITHDRAWN이_된_계정은_withdraw_account가_세_표의_잔여물을_지우고_다시_불러도_오류가_없다() {
+        User other = newUser(UserRole.ARTIST, "withdraw-leftover-other@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+        insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "남의 영상");
+        insertExpiredRecord(artist, 10);
+        insertExpiredRecord(other, 10);
+        insertTakedown(artist, "YOUTUBE", YOUTUBE_ID);
+        insertTakedown(other, "YOUTUBE", OTHER_VIDEO_ID);
+        insertTakedown(null, "YOUTUBE", THIRD_VIDEO_ID);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.execute("SET LOCAL session_replication_role = replica");
+            jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId());
+        });
+        assertThat(linkRows(artist)).as("트리거가 돌지 않아 남은 링크").isOne();
+
+        assertThat(withdraw(artist)).isEqualTo("ALREADY_WITHDRAWN");
+
+        assertThat(linkRows(artist)).as("탈퇴한 아티스트의 링크").isZero();
+        assertThat(takedownRows(artist)).as("탈퇴한 아티스트를 대상으로 한 신고 처리 기록").isZero();
+        assertThat(deletionRows(artist)).as("탈퇴한 아티스트의 지운 링크 기록").isZero();
+        assertThat(linkRows(other)).as("다른 아티스트의 링크").isOne();
+        assertThat(takedownRows(other)).as("다른 아티스트를 대상으로 한 신고 처리 기록").isOne();
+        assertThat(deletionRows(other)).as("다른 아티스트의 지운 링크 기록").isOne();
+        assertThat(untargetedTakedownRows()).as("대상을 비운 신고 처리 기록").isOne();
+        assertThat(withdraw(artist)).as("두 번째 호출").isEqualTo("ALREADY_WITHDRAWN");
+    }
+
     @Test
     void 탈퇴_트랜잭션이_링크를_지워_생긴_기록은_같은_트랜잭션에서_지워지고_커밋_때_만료_정리와_커밋_검사가_돌아도_커밋된다() {
         User other = newUser(UserRole.ARTIST, "withdraw-expired-other@example.com");
