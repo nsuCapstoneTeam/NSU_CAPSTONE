@@ -210,8 +210,9 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 
 SELECT id, artist_id, platform, video_id, title, created_at
 FROM performance_video_links
-WHERE platform = :'platform'
-  AND video_id = :'video_id';
+WHERE platform = $1::text
+  AND video_id = $2::text
+\bind :platform :video_id \g
 ```
 
 - 같은 영상을 여러 아티스트가 넣을 수 있어 여러 줄이 나올 수 있다. 함께 공연한 아티스트들이 같은 영상을 정당하게 넣을 수 있다.
@@ -234,6 +235,7 @@ WHERE platform = :'platform'
 기록과 삭제가 한 트랜잭션이라 기록만 남고 지우지 않은 틈이 없다. 이 표만 백업에서 되돌리는 후속 절차([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 15번)도 같은 조건으로 행을 빼게 된다. 사고로 행이 사라진 동안 실행해 지운 줄이 0개여도 기록은 남는다.
 
 - `platform`과 `video_id`는 "공연 영상 링크 찾기"와 같은 값이다. 같은 확인(모양, 작은따옴표·역슬래시 없음)을 한다.
+- 세 값은 문장 끝의 `\bind … \g` 줄로 넘긴다(찾기 SQL도 같다). psql이 값을 SQL 문장에 붙여 보내면, 잠금 대기 초과 같은 오류가 날 때 PostgreSQL이 실패한 문장을 영상 ID·회원 번호와 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값 `error`). `\bind`로 넘긴 값은 로그에 남지 않는다(`log_parameter_max_length_on_error` 기본값 0, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 13번). `\bind` 줄을 지우거나 그 앞 문장 끝에 `;`를 붙이지 않는다. `;`가 있으면 값 없이 먼저 실행돼 실패한다.
 - `target_artist_id`는 사칭 신고에서 특정한 아티스트 ID다. 권리 침해 신고와, 24시간 안에 사칭 대상을 특정하지 못한 경우에는 빈 값(`''`)으로 둔다. 빈 값이면 그 영상의 모든 아티스트가 대상이다.
 - `target_artist_id`도 신고자가 보낸 프로필 주소에서 온 믿을 수 없는 입력이다. `\set` 줄에 붙이기 전에 값이 UUID 모양(16진수 소문자와 `-`로 된 36자, `8-4-4-4-12`)인지 눈으로 확인한다. 이 확인은 건너뛰지 않는다. 다른 문자가 하나라도 있으면(특히 작은따옴표 `'`, 역슬래시 `\`) 붙이지 않고 조회하지도 않는다. 신고자에게 프로필 주소를 다시 받는다. `::uuid` 변환은 psql이 `\set` 줄을 해석한 뒤에 돌므로 이 확인을 대신하지 못한다.
 - 기록 시각 이전에 추가된 링크만 대상이다. 신고 뒤 아티스트가 다시 넣은 링크는 지우지 않는다(ADR external_links/01 11번).
@@ -253,16 +255,17 @@ WHERE platform = :'platform'
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, status, role FROM users
-WHERE id = NULLIF(:'target_artist_id', '')::uuid
-FOR SHARE;
+WHERE id = NULLIF($1::text, '')::uuid
+FOR SHARE
+\bind :target_artist_id \g
 LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
 WITH t AS (
     INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
-    SELECT :'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now()
-    WHERE NULLIF(:'target_artist_id', '') IS NULL
+    SELECT $1::text, $2::text, NULLIF($3::text, '')::uuid, now()
+    WHERE NULLIF($3::text, '') IS NULL
        OR EXISTS (
         SELECT 1 FROM users
-        WHERE id = NULLIF(:'target_artist_id', '')::uuid
+        WHERE id = NULLIF($3::text, '')::uuid
           AND role = 'ARTIST' AND status <> 'WITHDRAWN')
     RETURNING id, platform, video_id, artist_id, recorded_at
 ), d AS (
@@ -275,7 +278,8 @@ WITH t AS (
     RETURNING l.id, l.artist_id, l.title
 )
 SELECT t.id AS takedown_id, t.recorded_at, d.id AS link_id, d.artist_id, d.title
-FROM t LEFT JOIN d ON true;
+FROM t LEFT JOIN d ON true
+\bind :platform :video_id :target_artist_id \g
 DELETE FROM performance_video_link_takedowns
 WHERE id IN (
     SELECT id FROM performance_video_link_takedowns
