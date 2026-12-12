@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.postgresql.util.PSQLException;
@@ -52,6 +53,26 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
         assertThat(jdbcTemplate.queryForList(
                         "SELECT coalesce(artist_id::text, 'NULL') FROM performance_video_link_takedowns", String.class))
                 .containsExactlyInAnyOrder(other.getId().toString(), "NULL");
+    }
+
+    @Test
+    void 탈퇴하면_그_아티스트의_지운_링크_기록이_남지_않고_다른_아티스트_기록은_남는다() {
+        User other = newUser(UserRole.ARTIST, "deletion-other@example.com");
+        UUID earlier = UUID.randomUUID();
+        UUID othersEarlier = UUID.randomUUID();
+        String insert = "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at) VALUES (?, ?, now())";
+        jdbcTemplate.update(insert, earlier, artist.getId());
+        jdbcTemplate.update(insert, othersEarlier, other.getId());
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "탈퇴로 지워질 영상");
+
+        changeStatus(artist, "WITHDRAWN");
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT id FROM performance_video_link_deletions WHERE artist_id IN (?, ?)",
+                        UUID.class,
+                        artist.getId(),
+                        other.getId()))
+                .containsExactly(othersEarlier);
     }
 
     @Test

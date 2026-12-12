@@ -53,12 +53,12 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 탈퇴_트리거가_지운_링크도_기록된다() {
+    void 탈퇴_트리거가_지운_링크의_기록은_탈퇴_함수가_바로_지운다() {
         UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
 
         changeStatus(artist, "WITHDRAWN");
 
-        assertThat(recordedDeletions(link)).isOne();
+        assertThat(recordedDeletions(link)).isZero();
     }
 
     @Test

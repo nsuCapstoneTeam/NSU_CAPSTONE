@@ -104,6 +104,9 @@ BEGIN
     -- 그 아티스트를 대상으로 한 신고 처리 기록도 지운다. 대상을 비운 기록은 아티스트를 가리키지 않아 남긴다.
     EXECUTE format('DELETE FROM %I.performance_video_link_takedowns WHERE artist_id = $1', TG_TABLE_SCHEMA)
         USING NEW.id;
+    -- 지운 링크 기록은 소유 아티스트가 있다. 위 링크 삭제로 새로 생긴 기록까지 지워야 하므로 링크 삭제 뒤에 한다.
+    EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE artist_id = $1', TG_TABLE_SCHEMA)
+        USING NEW.id;
     RETURN NULL;
 END $$;
 
