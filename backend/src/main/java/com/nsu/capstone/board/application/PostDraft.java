@@ -36,8 +36,8 @@ record PostDraft(BoardCategory category, String title, String body) {
         return UserText.required(raw, TITLE_MAX);
     }
 
-    /** 목록 밖의 값, 대소문자가 다른 값, 앞뒤 공백이 붙은 값은 거절한다. */
-    private static BoardCategory category(@Nullable String raw) {
+    /** 목록 밖의 값, 대소문자가 다른 값, 앞뒤 공백이 붙은 값은 거절한다. 작성과 목록이 같은 규칙을 쓴다. */
+    static BoardCategory category(@Nullable String raw) {
         return Arrays.stream(BoardCategory.values())
                 .filter(category -> category.name().equals(raw))
                 .findFirst()
