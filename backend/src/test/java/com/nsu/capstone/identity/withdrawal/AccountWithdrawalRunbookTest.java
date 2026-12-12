@@ -22,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class AccountWithdrawalRunbookTest extends AccountWithdrawalIntegrationTestBase {
 
     private static final Path RUNBOOK = Path.of("../docs/runbook/account_withdrawal.md");
+    private static final String MUSIC = "music(삭제 안 됨·본인확인 참조 남음)";
+    private static final String EVENTS = "events(삭제 안 됨·내용 남음)";
 
     @Autowired
     private DataSource dataSource;
@@ -55,7 +57,7 @@ class AccountWithdrawalRunbookTest extends AccountWithdrawalIntegrationTestBase 
 
         jdbcTemplate.update(
                 "UPDATE events SET description = '담당자 010-0000-0000' WHERE event_partner_id = ?", owner.getId());
-        assertThat(remaining(owner)).as("삭제됐지만 설명이 남은 행사").anyMatch(count -> count > 0);
+        assertThat(remaining(owner, EVENTS)).as("삭제됐지만 설명이 남은 행사").isPositive();
 
         User artist = seededArtist("artist");
         run(block("탈퇴"), artist);
@@ -65,15 +67,29 @@ class AccountWithdrawalRunbookTest extends AccountWithdrawalIntegrationTestBase 
                 "UPDATE music SET registration_identity_verification_id = ? WHERE artist_id = ? AND deleted_at IS NOT NULL",
                 verification,
                 artist.getId());
-        assertThat(remaining(artist)).as("삭제됐지만 본인확인 참조가 남은 곡").anyMatch(count -> count > 0);
+        assertThat(remaining(artist, MUSIC)).as("삭제됐지만 본인확인 참조가 남은 곡").isPositive();
     }
 
     private List<Long> remaining(User user) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                block("확인").replace(":'user_id'", "'" + user.getId() + "'").replace(";", ""));
-        return rows.stream()
+        return confirmRows(user).stream()
                 .map(row -> ((Number) row.get("remaining")).longValue())
                 .toList();
+    }
+
+    /** 확인 결과에서 그 항목 한 줄의 remaining. 다른 항목의 값이 섞이지 않는다. */
+    private long remaining(User user, String item) {
+        return confirmRows(user).stream()
+                .filter(row -> item.equals(row.get("item")))
+                .map(row -> ((Number) row.get("remaining")).longValue())
+                .reduce((a, b) -> {
+                    throw new AssertionError("항목이 둘 이상: " + item);
+                })
+                .orElseThrow(() -> new AssertionError("확인 결과에 항목이 없음: " + item));
+    }
+
+    private List<Map<String, Object>> confirmRows(User user) {
+        return jdbcTemplate.queryForList(
+                block("확인").replace(":'user_id'", "'" + user.getId() + "'").replace(";", ""));
     }
 
     private void run(String sql, User user) throws SQLException {
