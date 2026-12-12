@@ -172,19 +172,46 @@ class OfferSchemaIntegrationTest extends OfferIntegrationTestBase {
     }
 
     @Test
+    void 삽입_가드는_끝난_상태인데_닫힌_시각이_없는_새_행도_가드_이름으로_거절한다() throws Exception {
+        UUID eventId = newEvent();
+
+        assertThatThrownBy(() -> insertRaw(eventId, "0", "NULL", "'ARTIST'", "'CANCELLED'", "NULL"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("offers_insert_guard");
+        assertThat(offerRows()).isZero();
+    }
+
+    @Test
+    void 삽입_가드는_진행_중인데_닫힌_시각이_있는_새_행도_가드_이름으로_거절한다() throws Exception {
+        UUID eventId = newEvent();
+
+        assertThatThrownBy(() -> insertRaw(eventId, "0", "NULL", "'ARTIST'", "'SENT'", "now()"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("offers_insert_guard");
+        assertThat(offerRows()).isZero();
+    }
+
+    @Test
     void 변경_가드는_보낸_뒤_출연료_메시지_대상_시각을_바꾸지_못하게_한다() throws Exception {
         UUID eventId = newEvent();
         UUID offerId = UUID.randomUUID();
         insertOffer(offerId, eventId, partner, artist, "ARTIST", "SENT");
         User otherArtist = newUser(UserRole.ARTIST, "other-artist@example.com");
+        User otherPartner = newUser(UserRole.EVENT_PARTNER, "other-partner@example.com");
+        UUID otherEvent = newEvent(otherPartner);
+        String closing = "status = 'REJECTED', closed_at = now(), ";
 
         for (String set : new String[] {
+            closing + "id = '" + UUID.randomUUID() + "'",
+            closing + "event_id = '" + otherEvent + "'",
+            closing + "event_partner_id = '" + otherPartner.getId() + "'",
+            closing + "artist_id = '" + otherArtist.getId() + "'",
+            closing + "initiator = 'EVENT_PARTNER'",
+            closing + "fee = fee + 1",
+            closing + "message = '다른 메시지'",
+            closing + "event_revision = event_revision + 1",
+            closing + "created_at = created_at + interval '1 minute'",
             "fee = fee + 1",
-            "message = '다른 메시지'",
-            "artist_id = '" + otherArtist.getId() + "'",
-            "initiator = 'EVENT_PARTNER'",
-            "event_revision = event_revision + 1",
-            "created_at = created_at + interval '1 minute'",
             "status = 'SENT'"
         }) {
             assertThatThrownBy(() -> jdbcTemplate.update("UPDATE offers SET " + set + " WHERE id = ?", offerId))
@@ -213,6 +240,28 @@ class OfferSchemaIntegrationTest extends OfferIntegrationTestBase {
                         "UPDATE offers SET closed_at = closed_at + interval '1 minute' WHERE id = ?", rejected))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("offers_update_guard");
+    }
+
+    @Test
+    void 변경_가드는_진행_중인_채로_닫힌_시각만_채우는_변경도_가드_이름으로_거절한다() throws Exception {
+        UUID sent = UUID.randomUUID();
+        insertOffer(sent, newEvent(), partner, artist, "ARTIST", "SENT");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE offers SET closed_at = now() WHERE id = ?", sent))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("offers_update_guard");
+        assertThat(offerStatus(sent)).isEqualTo("SENT");
+    }
+
+    @Test
+    void 변경_가드는_상태만_끝내고_닫힌_시각을_비워_둔_변경도_가드_이름으로_거절한다() throws Exception {
+        UUID sent = UUID.randomUUID();
+        insertOffer(sent, newEvent(), partner, artist, "ARTIST", "SENT");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE offers SET status = 'CANCELLED' WHERE id = ?", sent))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("offers_update_guard");
+        assertThat(offerStatus(sent)).isEqualTo("SENT");
     }
 
     /** 제약 자체를 확인하려고 삽입 가드를 잠시 끈다. 끈 동안 다른 테스트가 같은 표에 쓰지 않는다(클래스 안에서 차례로 돈다). */
