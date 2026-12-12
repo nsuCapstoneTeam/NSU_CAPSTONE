@@ -43,8 +43,6 @@ DECLARE
     owner_id UUID;
     link_count BIGINT;
 BEGIN
-    -- 추가 트랜잭션을 1분으로 묶는다. 신고 처리 SQL이 시작될 때 아직 커밋되지 않은 추가는 기록 시각 뒤 2분 안에 끝나므로 확인을 2분 뒤에 돌린다(ADR 15번).
-    EXECUTE format('SELECT %I.performance_video_links_bound_transaction(interval ''1 minute'')', TG_TABLE_SCHEMA);
     -- 세기는 잠금 뒤의 새 스냅숏에 기댄다. 높은 격리 수준은 앞 트랜잭션의 행을 놓치므로 거절한다(V13과 같다).
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION '공연 영상 링크 추가는 READ COMMITTED에서만 처리한다: %',
@@ -142,53 +140,31 @@ BEGIN
     RETURN NULL;
 END $$;
 
--- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(ADR 15번). 시작 뒤 max_age가 지난 쓰기는 거절한다.
--- 트랜잭션마다 절대 마감 시각 하나를 둔다(트랜잭션 안에서만 사는 설정 performance_video_links.deadline).
--- 처음 부를 때: 마감 = least(지금 + max_age, 시작 + 이미 걸린 transaction_timeout). 다시 부를 때: least(저장한 마감, 지금 + max_age).
--- 마감은 늦춰지지 않고, 경과 시간을 두 번 빼지도 않는다(행마다 부르는 트리거). 남은 시간이 없으면 거절한다.
--- 다시 걸 때는 언제나 0으로 끈 뒤 남은 시간을 건다(설정값만 바뀌고 도는 타이머는 줄지 않으므로, V33과 같은 방식).
-CREATE FUNCTION performance_video_links_bound_transaction(max_age interval) RETURNS void
-LANGUAGE plpgsql
-SET search_path = pg_catalog, pg_temp
-AS $$
-DECLARE
-    t timestamptz := clock_timestamp();
-    current_limit interval := current_setting('transaction_timeout')::interval;
-    stored text := current_setting('performance_video_links.deadline', true);
-    deadline timestamptz := t + max_age;
-BEGIN
-    IF t - now() > max_age THEN
-        RAISE EXCEPTION '트랜잭션이 시작된 지 %를 넘겨 공연 영상 링크를 쓸 수 없다', max_age
-            USING ERRCODE = 'invalid_transaction_state';
-    END IF;
-    IF stored IS NOT NULL AND stored <> '' THEN
-        deadline := least(deadline, stored::timestamptz);
-    ELSIF current_limit > interval '0' THEN
-        deadline := least(deadline, now() + current_limit);
-    END IF;
-    IF deadline - t < interval '1 millisecond' THEN
-        RAISE EXCEPTION '트랜잭션 수명이 끝나 공연 영상 링크를 쓸 수 없다'
-            USING ERRCODE = 'invalid_transaction_state';
-    END IF;
-    PERFORM set_config('performance_video_links.deadline', deadline::text, true);
-    PERFORM set_config('transaction_timeout', '0', true);
-    PERFORM set_config('transaction_timeout', floor(extract(epoch FROM deadline - t) * 1000)::bigint::text, true);
-END $$;
-
--- 두 기록 표의 모든 쓰기(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)가 이 트리거를 지난다. BEFORE INSERT OR UPDATE, 1시간.
--- 삽입 가드는 맨 앞에서 같은 함수를 1분으로 부른다(신고 처리 뒤 확인을 2분 뒤에 돌리는 근거).
-CREATE FUNCTION performance_video_links_bound_record_write() RETURNS trigger
+-- 커밋 검사(15번): 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다. 커밋 때 시작 뒤 TG_ARGV[0]이 지났으면 커밋을 거절한다.
+-- 지연 제약 트리거라 트랜잭션 끝에 돈다. 트랜잭션 수명 설정은 읽지도 바꾸지도 않는다.
+CREATE FUNCTION performance_video_links_check_commit_age() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    EXECUTE format('SELECT %I.performance_video_links_bound_transaction(interval ''1 hour'')', TG_TABLE_SCHEMA);
-    RETURN NEW;
+    IF clock_timestamp() - now() > TG_ARGV[0]::interval THEN
+        RAISE EXCEPTION '트랜잭션이 시작된 지 %를 넘겨 공연 영상 링크 변경을 커밋할 수 없다', TG_ARGV[0]
+            USING ERRCODE = 'invalid_transaction_state';
+    END IF;
+    RETURN NULL;
 END $$;
 
-CREATE TRIGGER trg_performance_video_link_deletions_bound_transaction
-    BEFORE INSERT OR UPDATE ON performance_video_link_deletions
-    FOR EACH ROW EXECUTE FUNCTION performance_video_links_bound_record_write();
+-- 링크 추가는 1분(신고 처리 뒤 확인을 2분 뒤에 돌리는 근거).
+CREATE CONSTRAINT TRIGGER trg_performance_video_links_commit_age
+    AFTER INSERT ON performance_video_links
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_check_commit_age('1 minute');
+
+-- 두 기록 표의 모든 쓰기(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)는 1시간. 신고 처리 기록 표에도 같은 트리거를 둔다.
+CREATE CONSTRAINT TRIGGER trg_performance_video_link_deletions_commit_age
+    AFTER INSERT OR UPDATE ON performance_video_link_deletions
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_check_commit_age('1 hour');
 
 -- 본인 삭제, runbook 삭제, 탈퇴 트리거의 DELETE, 운영자 SQL이 모두 이 트리거를 지난다.
 CREATE TRIGGER trg_performance_video_links_record_deletion
@@ -205,6 +181,7 @@ CREATE TABLE performance_video_link_takedowns (
     recorded_at TIMESTAMPTZ NOT NULL
 );
 
-CREATE TRIGGER trg_performance_video_link_takedowns_bound_transaction
-    BEFORE INSERT OR UPDATE ON performance_video_link_takedowns
-    FOR EACH ROW EXECUTE FUNCTION performance_video_links_bound_record_write();
+CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
+    AFTER INSERT OR UPDATE ON performance_video_link_takedowns
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_check_commit_age('1 hour');

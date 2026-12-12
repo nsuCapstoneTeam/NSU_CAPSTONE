@@ -31,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
 
     private static final String GUARD_TRIGGER = "trg_performance_video_links_insert_guard";
+    private static final String COMMIT_AGE_TRIGGER = "trg_performance_video_links_commit_age";
 
     @Autowired
     DataSource dataSource;
@@ -62,6 +63,22 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         assertThat(linkRows(suspended)).isOne();
         assertThat(totalRows()).isEqualTo(2);
         assertThat(guardTriggerState()).as("삽입 가드 트리거 상태").isEqualTo("O");
+    }
+
+    @Test
+    void 복원이_끝나면_삽입_가드와_커밋_검사_트리거가_모두_켜져_있고_롤백된_복원도_그렇다() throws Exception {
+        restore(List.of(backupRow(UUID.randomUUID(), artist.getId(), "AAAAAAAAA01")));
+
+        assertThat(guardTriggerState()).as("복원 뒤 삽입 가드 트리거 상태").isEqualTo("O");
+        assertThat(commitAgeTriggerState()).as("복원 뒤 커밋 검사 트리거 상태").isEqualTo("O");
+
+        List<String> tooMany = new java.util.ArrayList<>();
+        for (int n = 0; n < 11; n++) {
+            tooMany.add(backupRow(UUID.randomUUID(), artist.getId(), "CCCCCCCCC%02d".formatted(n)));
+        }
+        assertThatThrownBy(() -> restore(tooMany)).isInstanceOf(SQLException.class);
+
+        assertThat(commitAgeTriggerState()).as("롤백된 복원 뒤 커밋 검사 트리거 상태").isEqualTo("O");
     }
 
     @Test
@@ -522,6 +539,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                         WHERE r.id = l.id
                            OR (r.artist_id = l.artist_id AND r.platform = l.platform AND r.video_id = l.video_id)""");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
+                statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + COMMIT_AGE_TRIGGER);
                 statement.execute("INSERT INTO performance_video_links SELECT * FROM performance_video_links_restore");
                 statement.execute("""
                         DO $$
@@ -537,6 +555,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                             END IF;
                         END $$""");
                 statement.execute("ALTER TABLE performance_video_links ENABLE TRIGGER " + GUARD_TRIGGER);
+                statement.execute("ALTER TABLE performance_video_links ENABLE TRIGGER " + COMMIT_AGE_TRIGGER);
                 connection.commit();
             } catch (SQLException e) {
                 connection.rollback();
@@ -587,6 +606,13 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
 
     private long totalRows() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_links", Long.class);
+    }
+
+    private String commitAgeTriggerState() {
+        return jdbcTemplate.queryForObject(
+                "SELECT tgenabled::text FROM pg_trigger WHERE tgname = ? AND tgrelid = 'performance_video_links'::regclass",
+                String.class,
+                COMMIT_AGE_TRIGGER);
     }
 
     private String guardTriggerState() {
