@@ -92,7 +92,7 @@ WHERE id = (:'post_id')::uuid;
 - 계정 조회의 `status`가 `SUSPENDED`일 때만 정정 요구를 이 문서로 처리한다. 그 밖이면 앱에서 고치도록 안내한다. 정정 SQL도 이 `author_id`와 정지 상태를 조건으로 건다.
 
 ```sql
-\set author_email 'someone@example.com'
+\prompt '가입 이메일: ' author_email
 
 SELECT u.id AS author_id, u.email, u.phone, u.status
 FROM users u

@@ -96,7 +96,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         deleteBoard(writer(), deleted).andExpect(status().isNoContent());
         String candidates = sqlBlocks("작성자 요청의 본인 확인과 대상").get(0);
 
-        Output output = runSql(withValues(candidates, Map.of("author_email", quoted("writer@example.com"))));
+        Output output = runSql(withValues(candidates, Map.of(), Map.of("author_email", "writer@example.com")));
 
         assertThat(output.exitCode()).as(output.stderr()).isZero();
         assertThat(output.stdout().lines().filter(line -> line.contains(id)).toList())
@@ -111,7 +111,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         String id = postedId(owner, "소문자 글");
 
         Output output = runSql(withValues(
-                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0), Map.of("author_email", quoted("  Owner@Example.COM "))));
+                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0), Map.of(), Map.of("author_email", "  Owner@Example.COM ")));
 
         assertThat(output.exitCode()).as(output.stderr()).isZero();
         assertThat(output.stdout()
@@ -131,7 +131,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         String id = postedId(owner, "따옴표 글");
 
         Output output = runSql(withValues(
-                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0), Map.of("author_email", quoted("o'brien@example.com"))));
+                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0), Map.of(), Map.of("author_email", "o'brien@example.com")));
 
         assertThat(output.exitCode()).as(output.stderr()).isZero();
         assertThat(output.stdout()
@@ -142,6 +142,21 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
                 .satisfies(line -> assertThat(line).contains(owner.getId().toString()));
         assertThat(output.stdout().lines().filter(line -> line.contains(id)).toList())
                 .hasSize(1);
+    }
+
+    @Test
+    void 본인_확인_조회는_백틱이_든_이메일을_셸_명령으로_실행하지_않고_계정을_찾지_못한다() throws Exception {
+        String marker = "/tmp/pwned-" + UUID.randomUUID();
+        partnerWithProfile("owner2@example.com", "백틱 기획", "백틱 기획사");
+
+        Output output = runSql(withValues(
+                sqlBlocks("작성자 요청의 본인 확인과 대상").get(0),
+                Map.of(),
+                Map.of("author_email", "`touch " + marker + "`@example.com")));
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout().split("\\(0 rows\\)", -1)).hasSize(3);
+        assertThat(existsInContainer(marker)).as("표식 파일 " + marker).isFalse();
     }
 
     @Test
