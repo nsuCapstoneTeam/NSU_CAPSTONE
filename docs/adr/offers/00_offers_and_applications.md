@@ -747,7 +747,7 @@ CREATE INDEX offers_event_partner_idx ON offers (event_partner_id);
 - 탈퇴 트리거(`AFTER UPDATE OF status ON users`, `WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')`):
   - `READ COMMITTED`가 아니면 예외(V31과 같은 문구 형식).
   - `SELECT 1 FROM offers WHERE event_partner_id = $1 OR artist_id = $1 ORDER BY id FOR UPDATE` 뒤 같은 조건으로 DELETE.
-- 롤백: 새 표와 트리거만 더한다. 되돌릴 때는 탈퇴 트리거 → 가드 → 표 순서로 지운다(섭외 건 데이터는 함께 사라진다). 기존 표의 열·제약은 바꾸지 않는다.
+- 롤백: 기본 롤백은 앱 버전만 이전으로 되돌리고 `offers` 표·트리거와 V39가 다시 정의한 `withdraw_account()`를 DB에 그대로 둔다. 이전 앱은 `offers`를 읽지 않고, Flyway 기본 설정(`ignoreMigrationPatterns=*:future`)이라 V39가 적용된 DB로도 뜬다. 남은 함수는 `offers`를 참조하므로 표만 지우면 운영자 탈퇴 절차(`withdraw_account()` 다시 부르기)가 실패한다. DB 객체까지 지워야 하면 새 forward 마이그레이션에서 먼저 `withdraw_account()`를 V38 정의(V38 파일의 `CREATE OR REPLACE FUNCTION`과 `search_path` DO 블록)로 되돌린 뒤 탈퇴 트리거 → 가드 → 표 순서로 지운다(섭외 건 데이터는 함께 사라진다). 기존 표의 열·제약은 바꾸지 않는다.
 
 ### SQL 스케치
 
