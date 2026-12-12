@@ -300,18 +300,19 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     setEditor((e) => (e && !e.locked && e.status === 'editing' ? { ...e, form: { ...e.form, ...patch }, error: null } : e));
   }
   // [취소]·[작성 취소]: 잠긴 작성이면 이미 저장됐을 수 있다고 알리고 키를 버림 (§5)
+  // 남은 초안을 저장소에서 지우지 못했으면 잠금과 상관없이 새로고침하면 다시 열릴 수 있다고 알림
   function cancelEditor() {
     if (editor?.status === 'sending') return;
     editSeq.current += 1;
     if (editor?.mode === 'create') {
+      const hadDraft = Boolean(keys?.restore(userId));
       const removed = keys ? keys.discard() : true;
+      const storageNote = hadDraft && !removed ? ' 브라우저 저장소를 지우지 못해 새로고침하면 이 글이 다시 열릴 수 있어요.' : '';
       if (editor.locked) {
-        notify(
-          removed
-            ? '글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요.'
-            : '글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요. 브라우저 저장소를 지우지 못해 새로고침하면 이 글이 다시 열릴 수 있어요.',
-        );
+        notify(`글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요.${storageNote}`);
         reload();
+      } else if (storageNote) {
+        notify(`작성을 취소했어요.${storageNote}`);
       }
     }
     setEditor(null);

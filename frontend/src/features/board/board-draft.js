@@ -61,12 +61,14 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
     }
     return draft;
   }
-  // 버림. 저장소에서 지우지 못했으면 false (새로고침하면 다시 열릴 수 있음)
+  // 버림. 저장소에 닿지 못했거나 지우지 못했으면 false (새로고침하면 다시 열릴 수 있음)
   function clear() {
     memory = null;
     loaded = true;
+    const target = storage();
+    if (!target) return false;
     try {
-      storage()?.removeItem(DRAFT_KEY);
+      target.removeItem(DRAFT_KEY);
       return true;
     } catch {
       return false;

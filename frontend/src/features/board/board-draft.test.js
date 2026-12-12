@@ -98,6 +98,20 @@ describe('createDraftStore', () => {
     assert.equal(store.discard(), false);
     assert.equal(store.restore('u1'), null);
   });
+  it('저장소에 닿지 못하면 discard가 false를 돌려준다 (지웠다고 하지 않음)', () => {
+    const blocked = createDraftStore(
+      () => {
+        throw new Error('blocked');
+      },
+      () => ids[0],
+    );
+    blocked.prepare('u1', A);
+    assert.equal(blocked.discard(), false);
+    assert.equal(blocked.restore('u1'), null);
+    const missing = createDraftStore(() => null, () => ids[0]);
+    missing.prepare('u1', A);
+    assert.equal(missing.discard(), false);
+  });
   it('저장소를 아예 못 써도 이 탭에서는 같은 키', () => {
     const store = createDraftStore(
       () => {
