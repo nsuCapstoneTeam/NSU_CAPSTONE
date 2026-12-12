@@ -46,7 +46,7 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `external_account_audit_events` | D6에 따라 탈퇴 트랜잭션에서 파기한다. |
 | `user_terms_agreements` | D7에 따라 탈퇴 트랜잭션에서 파기한다. |
 | `artist_schedules` | 상태 UPDATE 다음에 `DELETE FROM artist_schedules WHERE user_id = :id`로 파기한다. 아티스트별 일정 잠금은 잡지 않는다. 표와 삽입 가드 트리거는 NSU-120([PR #282](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/282))이 만든다. |
-| `events` | D8에 따라 소프트 삭제하고 자유 입력 칸을 비운다. |
+| `events` | D8에 따라 소프트 삭제하고 자유 입력 칸(장소 주소 `venue_address` 포함)을 비운다. |
 | 곡·AI Sample | D2를 따른다. 삭제 사유 `ACCOUNT_WITHDRAWN`으로 소프트 삭제하고, 본인확인 참조(`registration_identity_verification_id`)를 비운다. 파일은 삭제한 곡의 정리 작업이 지운다([ADR music_upload/09](../music_upload/09_music_delete.md)). 곡 행(`title`, 등록번호·등록부·대조 시각, 파일 해시)과 권리 서류·음원 revision 행은 남고, 권리 중단 상태에서 지운 곡의 서류 파일도 남는다. 보관 기준은 NSU-104·NSU-185가 정한다. |
 | `saved_artists` | V31 트리거가 상태 전환 때 저장한 쪽과 저장된 쪽의 행을 지운다. |
 | `performance_video_links`, `performance_video_link_takedowns` | #420(V34)이 병합되면 그 트리거가 상태 전환 때 지운다. 병합할 때 탈퇴 시험과 운영자 runbook의 확인 조회에 두 표를 더한다. |
@@ -74,7 +74,7 @@ NSU-33(PR #256)이 이 이슈에 맡긴 결정이다. `evidence_verifications`�
 탈퇴 시점의 처리만 정한다. 삭제한 행사의 일반 보관 기간과 완전 삭제는 NSU-97이 정한다. [NSU-97](https://linear.app/nsu-capstone/issue/NSU-97) · [행사 삭제 ADR](../event_management/02_event_soft_delete.md)
 
 - 탈퇴한 EVENT_PARTNER의 활성 행사는 소프트 삭제하고, 이미 삭제된 행사는 삭제 상태를 유지한다.
-- 개인정보가 들어갈 수 있는 자유 입력 칸 `description`, `other_conditions`, `rehearsal`, `stage_size`, `microphones`, `instruments`를 비운다. NOT NULL인 `name`·`venue`는 고정 대체값으로 바꾼다.
+- 개인정보가 들어갈 수 있는 자유 입력 칸 `description`, `other_conditions`, `rehearsal`, `stage_size`, `microphones`, `instruments`, `venue_address`(장소 주소, NSU-257 [ADR event_management/09](../event_management/09_event_venue_address.md) 결정 7)를 비운다. NOT NULL인 `name`·`venue`는 고정 대체값으로 바꾼다.
 - 구조화 값(행사 종류, 일시, 지역, 장르, 예산, 인원 등)과 `created_at`·`deleted_at`은 남긴다. 추천 생성 횟수는 추천 결과의 요청자와 생성 시각으로 세므로 그대로 유지된다.
 - 추천 결과 표는 아직 `main`에 없다. 그 표가 행사 값을 복제하면 같은 칸을 비우는 처리를 그 표를 만드는 이슈에서 더한다.
 - 새 UUID로 재가입한 사용자의 횟수까지 연결하는 정책은 범위 밖이다.

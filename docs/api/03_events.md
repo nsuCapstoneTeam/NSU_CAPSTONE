@@ -970,7 +970,7 @@ HTTP/1.1 400 Bad Request
 | 장소 주소(§3.1·§3.5) | 없음 | 선택 필드 `venueAddress`. 응답에는 항상 있다(값이 없으면 `null`) | 등록·수정 화면에 우편번호 서비스를 붙여 함께 더한다. 수정 화면은 받은 값을 그대로 보낸다 |
 
 - 되돌리기: NSU-257 서버를 배포한 뒤에는 서버를 NSU-257 전으로 되돌리지 않는다. 이전 서버는 `venueAddress`를 모르는 필드로 버리고 성공을 돌려준다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 5). 문제가 생기면 고쳐서 앞으로 배포한다.
-- 배포 경계: 이전 서버를 멈춘 뒤 새 서버를 띄운다. 화면은 모든 서버가 NSU-257 이상이 된 뒤 주소를 보낸다. 시연 서버 배포 절차(런북 §9-3~§9-5, `deploy-backend.sh`의 롤백 안내)에 이 경계가 들어간 뒤 머지하고, 첫 배포 때 최소 태그를 기록한다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 5).
-- 머지 순서: 이 변경은 탈퇴 기능(NSU-167, PR #428) 뒤에 머지한다. 탈퇴 때 주소를 비우는 절차가 주소를 쓰는 서버와 함께 배포되게 하기 위해서다(ADR 09 결정 7).
+- 배포 경계: 이전 서버를 멈춘 뒤 새 서버를 띄운다. 화면은 모든 서버가 NSU-257 이상이 된 뒤 주소를 보낸다. 이 되돌리기 경계는 시연 서버 배포 절차(런북 `demo_aws_setup.md` §9-3~§9-5, `deploy-backend.sh`)에 들어 있다. NSU-257을 담은 첫 태그를 배포하기 전에 롤백 경계 태그(`NSU_BACKEND_BOUNDARY_TAG`, 런북 §9-4)를 그 태그로 바꾼다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 5).
+- 탈퇴: 이 변경은 탈퇴 기능(NSU-167, PR #428) 뒤에 머지하고, 같은 변경에서 탈퇴 절차(`withdraw_account()`)가 탈퇴한 EVENT_PARTNER의 행사 주소를 비우게 한다. 주소를 쓰는 서버와 주소를 비우는 절차가 함께 배포되게 하기 위해서다(ADR 09 결정 7).
 - 좌표는 두지 않는다. 카카오 로컬 API 결과는 저장할 수 없다. 지도 핀은 후속이다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 3).
 - 이미 등록된 행사는 주소가 `null`이다. 채워 넣지 않는다.
