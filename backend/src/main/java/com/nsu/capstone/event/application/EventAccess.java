@@ -83,7 +83,7 @@ public class EventAccess {
          * 이미 읽은 행사에 검사를 순서대로 적용한다. ① 볼 수 없으면 404, ② 볼 수 있지만 등록자가
          * 아니면 403(등록자만 하는 일일 때), ③ 상태. 순서가 바뀌면 PRIVATE 행사의 존재가 드러나거나 취소된
          * 행사의 재취소가 409가 된다. 시작 판정은 {@link Event#hasStarted(Clock)}다.
-         * PRIVATE 열람 판정은 상세 조회(VIEW)와 지원(APPLY)에서만 부른다. 다른 연산에서 등록자가 아닌 사람의
+         * PRIVATE 열람 판정은 볼 수 있는 사람이 하는 연산(`Who.VIEWER`: 상세 조회 VIEW, 지원 APPLY)에서만 부른다. 다른 연산에서 등록자가 아닌 사람의
          * PRIVATE 행사는 판정 없이 404다. 쓰기 트랜잭션은 행사와 판정 값을 한 시점으로 읽지 않기 때문이다. 지원은
          * 호출하는 쪽이 REPEATABLE READ로 한 시점에서 읽는다(ADR offers/00 D7, event_management/06 결정 15).
          */
@@ -91,7 +91,7 @@ public class EventAccess {
             boolean owner = event.getEventPartnerId().equals(userId);
             boolean visible = event.getVisibility() == Visibility.PUBLIC
                     || (who != Who.PUBLIC_ONLY
-                            && (owner || ((this == VIEW || this == APPLY) && grantsPrivateView(seat, event, userId))));
+                            && (owner || (who == Who.VIEWER && grantsPrivateView(seat, event, userId))));
             if (!visible) {
                 throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
             }

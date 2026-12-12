@@ -55,7 +55,8 @@ class OfferListReader {
     MineSnapshot readForArtist(UUID artistId, OfferInitiator initiator, UUID eventId, long offset, int limit) {
         List<MyOfferRow> rows = table.findPageForArtist(artistId, initiator, eventId, offset, limit);
         long total = table.countForArtist(artistId, initiator, eventId);
-        boolean active = table.isActive(artistId);
+        boolean anyPrivate = rows.stream().anyMatch(row -> row.event().visibility() == Visibility.PRIVATE);
+        boolean active = !anyPrivate || table.isActive(artistId);
         List<UUID> candidates = !active
                 ? List.of()
                 : rows.stream()
