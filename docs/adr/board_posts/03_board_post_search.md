@@ -17,8 +17,8 @@
 3. **작성자 이름**: 응답의 `author.name`과 같은 값으로만 맞는다. ARTIST는 활동명, EVENT_PARTNER는 소속이 있으면 소속, 없으면 담당자 이름이다. 탈퇴한 작성자와 프로필이 없는 작성자(`author.name = null`)는 이름으로 맞지 않는다. 소속이 있는 EVENT_PARTNER의 담당자 이름(화면에 보이지 않는 이름)으로도 맞지 않는다. 정지된 작성자는 목록처럼 이름이 보이므로 이름으로 맞는다.
 4. **검색어 규칙**: 14 §3의 제목 규칙으로 정리하고 검사한다. 앞뒤 공백을 지운 뒤 1~100자(코드포인트)이고 제어 문자·U+2028·U+2029가 없어야 한다. 어기면 `400 VALIDATION_ERROR`다. `q=`(빈 값)와 공백만 든 값도 `400`이다. 검색하지 않으려면 `q`를 빼고 보낸다. `q`를 두 번 이상 보내면 `400 VALIDATION_ERROR`다. 쉼표는 글자다(`q=a,b`는 `a,b`를 찾는다). 퍼센트 인코딩이 틀린 쿼리는 00 §8대로 Spring 표준 `400`(`ProblemDetail`)이고, 검색어를 버린 목록을 주지 않는다.
 5. **노출**: 검색 결과는 같은 분류 목록의 부분 집합이다. 지운 글은 나오지 않는다. 정지된 작성자의 글은 목록처럼 나온다. `author.name`이 `null`인 글(탈퇴한 작성자, 프로필이 없는 작성자)도 목록에 있으면 나오고, 제목·본문으로만 맞는다. 탈퇴한 작성자의 글을 목록에 남길지는 NSU-167(#428)이 정하고 검색은 목록을 따른다(#428은 탈퇴할 때 그 사람의 글을 지운다). 검색 문장은 목록 문장에 조건 하나를 더해 만든다. 그래서 목록의 열·조건이 바뀌면 검색도 같이 바뀐다. 테스트가 "검색 결과 = 목록에서 맞는 글만 남긴 것"과 "검색 문장에서 검색 조건을 빼면 목록 문장"을 강제한다.
-6. **인덱스(V36)**: `pg_trgm` 확장과 trigram GIN 부분 인덱스 둘(`idx_board_posts_title_trgm`, `idx_board_posts_body_trgm`. `WHERE deleted_at IS NULL`, `fastupdate = off`)을 만든다. 3글자 이상의 드문 검색어는 두 인덱스와 V24의 작성자 유니크 인덱스를 비트맵 OR로 찾는다. 흔한 검색어는 목록 인덱스를 최신순으로 읽으며 거른다. 검색어에서 쓸 만한 trigram이 나오지 않으면(1~2글자, 기호·공백만 든 `---`, 한 글자 낱말만 든 `a-b`) 인덱스를 못 쓰거나 후보를 거의 줄이지 못한다. 그때 쪽 하나는 지우지 않은 글을 많아야 한 번 읽는다(받아들인 위험). 비용은 글자 수가 아니라 패턴에서 나오는 trigram으로 갈린다. V36은 끝에서 `board_posts`에 두 정의의 유효 인덱스가 있는지 확인하고, 아니면 파일 전체를 되돌린다(`IF NOT EXISTS`는 이름만 보고 지나가기 때문이다).
-7. **실행 계획**: 검색 트랜잭션의 첫 문장에서 `set_config('plan_cache_mode', 'force_custom_plan', true)`를 부른다. 그 트랜잭션 안의 문장만 검색어 값을 보고 계획을 세운다. generic plan은 검색어를 모른 채 최신순 인덱스를 거르는 계획을 골라, 드문 검색어가 10만 행에서 524ms 걸렸다(custom plan은 7ms 이하). 같은 트랜잭션에 수명 상한 10초(`transaction_timeout`)를 건다. `statement_timeout`(10초)은 문장마다 새로 재므로 문장 여러 개(프로필 둘, 후보 확인, 글, 표시 이름)의 합을 묶지 못한다. 넘으면 DB가 연결을 끊고 `500`이다. 거는 방식은 `MusicTransactions.limitLifetime`과 같다(물려받은 값이 0이면 10초를 걸고, 10초보다 길면 `500`). 그래서 검색 한 건이 연결을 쥐는 시간은 10초를 넘지 않는다. 검색어가 없는 목록은 두 설정 모두 부르지 않는다.
+6. **인덱스(V36)**: `pg_trgm` 확장과 trigram GIN 부분 인덱스 둘(`idx_board_posts_title_trgm`, `idx_board_posts_body_trgm`. `WHERE deleted_at IS NULL`, `fastupdate = off`)을 만든다. 3글자 이상의 드문 검색어는 두 인덱스와 V24의 작성자 유니크 인덱스를 비트맵 OR로 찾는다. 흔한 검색어는 목록 인덱스를 최신순으로 읽으며 거른다. 검색어에서 쓸 만한 trigram이 나오지 않으면(1~2글자, 기호·공백만 든 `---`, 한 글자 낱말만 든 `a-b`) 인덱스를 못 쓰거나 후보를 거의 줄이지 못한다. 그때 쪽 하나는 `board_posts`를 많아야 한 번 순차로 읽는다. 순차 읽기는 지운 글과 TOAST를 포함한 표 전체다(받아들인 위험). 비용은 글자 수가 아니라 패턴에서 나오는 trigram으로 갈린다. 두 인덱스는 이름이 아니라 정의 문자열(`pg_get_indexdef`) 두 개로 식별한다. 만드는 V36 끝, 배포 직전 확인, 지우는 롤백 SQL이 모두 같은 두 문자열로 판정한다(`IF NOT EXISTS`와 `DROP INDEX IF EXISTS`는 이름만 보기 때문이다).
+7. **실행 계획**: 검색 트랜잭션의 첫 문장에서 `set_config('plan_cache_mode', 'force_custom_plan', true)`를 부른다. 그 트랜잭션 안의 문장만 검색어 값을 보고 계획을 세운다. generic plan은 검색어를 모른 채 최신순 인덱스를 거르는 계획을 골라, 드문 검색어가 10만 행에서 524ms 걸렸다(custom plan은 7ms 이하). 같은 트랜잭션에 수명 상한 10초(`transaction_timeout`)를 건다. `statement_timeout`(10초)은 문장마다 새로 재므로 문장 여러 개(프로필 둘, 후보 확인, 글, 표시 이름)의 합을 묶지 못한다. 넘으면 DB가 연결을 끊고 `500`이다. 거는 방식은 V33의 머리와 같은 짝이다. 첫 문장이 `set_config('transaction_timeout', :zero, true)`로 물려받은 타이머를 끄고, 바로 다음 문장이 `set_config('transaction_timeout', :limit, true)`(10초)와 `plan_cache_mode`를 함께 건다. 두 문장 사이에 앱 코드는 없다. 물려받은 값(역할·DB·연결 옵션의 `transaction_timeout`)이 무엇이든 같은 10초가 걸리므로, 그 값 때문에 검색만 실패하는 길이 없다. 보장 범위: DB 타이머는 둘째 문장부터 커밋까지 10초를 묶는다. 그 앞(연결 대여, `BEGIN`과 격리 수준 설정, 첫 문장)은 앱 코드가 끼지 않는 드라이버 왕복이라 이 상한 밖이다. 검색어가 없는 목록은 두 문장을 보내지 않는다.
 8. **같은 시점 읽기**: 작성자 이름 찾기, 글 찾기, 쪽의 작성자 이름 읽기를 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 한다(ADR 01 결정 7과 같다). 그래서 이름으로 맞은 글과 응답의 이름이 같은 시점의 값이다.
 9. **모듈 경계**: board는 프로필 표를 읽지 않는다. `CommunityAuthors`에 "표시 이름이 검색어에 맞는 작성자 id"를 묻는 메서드(`MANDATORY`)를 더하고, 아티스트·EVENT_PARTNER 프로필 모듈이 각자 자기 표에서 찾는다. EVENT_PARTNER의 "소속이 있으면 소속" 판단은 `EventPartnerProfiles`의 한 메서드를 표시와 검색이 함께 쓴다. board는 받은 id를 배열 하나로 `author_id = ANY(:authorIds)`에 넘긴다. `board.application`(6개)과 `community.author`(2개)의 공개 타입 수는 그대로다.
 10. **요청 한도**: 쓰지 않는다. 외부 비용이 없고 기록을 쓰지 않는 `GET`에는 한도를 두지 않는다(ADR user_request_limit/00, ADR 01 결정 8). 비용 상한, 남용 신호, 다시 볼 조건은 "읽기 비용과 감지"에 있다.
@@ -131,8 +131,9 @@
 
 - 권장 이유: B는 측정에서 성능과 사용자 경험이 틀렸다. A·C·D는 성능이 같고, A만 영향 범위가 검색 트랜잭션 하나다.
 - ADR 01은 목록에 같은 설정(선택지 E)을 쓰지 않았다. 목록은 분류마다 부분 인덱스(V33)로 generic plan도 맞는 인덱스를 썼고, custom plan이 고치지 못하는 데이터도 있었다. 검색은 다르다. 좋은 계획이 값(드문 검색어인지, 3글자 이상인지)에 달려 generic plan 하나로 맞출 수 없다.
-- `set_config`는 읽기 전용 트랜잭션에서도 된다. 상한 규칙(`DatabaseTimeoutRules`)은 `plan_cache_mode`의 `set_config`를 보지 않는다. `transaction_timeout`의 `set_config`(결정 7)는 그 규칙이 허용한 파일(`SET_CONFIG_FILES`)에서 바인드 값과 리터럴 `true`로만 쓸 수 있다. 그래서 그 문장을 둘 `BoardPostStore`를 목록에 더한다.
+- `set_config`는 읽기 전용 트랜잭션에서도 된다. 상한 규칙(`DatabaseTimeoutRules`)은 `plan_cache_mode`의 `set_config`를 보지 않는다. `transaction_timeout`의 `set_config`(결정 7)는 그 규칙이 허용한 파일(`SET_CONFIG_FILES`)에서 바인드 값과 리터럴 `true`로만 쓸 수 있다. 그래서 그 문장을 둘 `BoardPostStore`를 목록에 더한다. `0`도 바인드 값(`:zero`)으로 넘긴다.
 - 트랜잭션 안에서 `set_config('transaction_timeout', …, true)`를 부르면 그때부터 타이머가 돈다. 일회용 컨테이너에서 1초를 건 뒤 0.6초씩 두 번 쉬면 `terminating connection due to transaction timeout`으로 연결이 끊겼다.
+- PostgreSQL은 이미 도는 타이머를 새 값으로 줄이지 않는다. 세션에 30초를 걸어 둔 연결에서 1초만 걸면 1.2초를 쉬어도 끊기지 않았고, `0`으로 먼저 끈 뒤 1초를 걸면 끊겼다(일회용 컨테이너). 그래서 끄는 문장을 먼저 둔다. `MusicTransactions.limitLifetime`(물려받은 값이 0일 때만 걸고, 길면 `500`)을 따르지 않은 이유다. 그 방식은 물려받은 값이 10초보다 긴 DB에서 모든 검색을 `500`으로 만든다(설계 리뷰 지적).
 
 ### 작성자 이름
 
@@ -171,12 +172,12 @@
 
 ### 읽기 비용과 감지
 
-- 쪽 하나의 상한: 지우지 않은 글을 많아야 한 번(인덱스 순서 또는 순차), 프로필 표 둘을 한 번씩, `users`를 후보 1,000명마다 한 번 읽는다. 돌려주는 행은 목록처럼 쪽 크기 + 1개다. 문장마다 10초(`statement_timeout`), 검색 트랜잭션 전체 10초(`transaction_timeout`, 결정 7)다. 넘으면 `500`이다(db_timeouts/00 결정 3). 그래서 검색 한 건이 연결을 쥐는 시간은 10초를 넘지 않는다. 검색어가 없는 목록은 지금처럼 문장마다 10초다.
+- 쪽 하나의 상한: 게시글을 많아야 한 번 읽는다. 인덱스 순서(흔한 검색어)면 지우지 않은 글이고, 순차(trigram이 없거나 적은 검색어)면 지운 글과 TOAST를 포함한 표 전체다(10.2만 행, 표 90MB에서 버퍼 약 1.3만). 그 밖에 프로필 표 둘을 한 번씩, `users`를 후보 1,000명마다 한 번 읽는다. 돌려주는 행은 목록처럼 쪽 크기 + 1개다. 문장마다 10초(`statement_timeout`), 검색 트랜잭션 전체 10초(`transaction_timeout`, 결정 7)다. 넘으면 `500`이다(db_timeouts/00 결정 3). 그래서 검색 한 건은 수명 상한을 거는 문장부터 커밋까지 10초 안에 끝나거나 `500`이다(보장 범위는 결정 7). 검색어가 없는 목록은 지금처럼 문장마다 10초다.
 - 가장 비싼 요청: trigram이 없거나 적은 드문 검색어(1~2글자, `---`, `a-b`. 10만 행 약 0.4~0.65초). 흔한 검색어가 오래된 글에만 있으면 최신순 인덱스를 거의 끝까지 읽는다(역시 한 번이지만 힙을 인덱스 순서로 읽어 순차보다 느릴 수 있다. 재지 않았다). 캐시가 빈 상태와 시연 RDS(db.t4g.micro)의 시간도 재지 않았다.
 - 지금 규모: 시연 서버는 허용 목록 계정만 글을 쓴다(14 §2). 글이 수십 건이면 어떤 검색도 1ms 안팎이다.
 - 한도를 두지 않는 이유: `SEC-118`(Rate Limiting)의 적용 범위는 ADR user_request_limit/00이 정했고, 그 규칙은 외부 비용이나 기록이 있는 `GET`에만 한도를 단다. 검색의 쪽 하나 최악 비용(trigram이 없거나 적은 드문 검색어의 한 번 읽기)은 목록보다 크다. 그 비용은 쪽마다 한 번 읽기와 검색 트랜잭션의 수명 상한 10초로 묶이고, 지금 규모(수십 건)에서는 1ms 안팎이다. 부하가 보이면 계정별 읽기 한도를 함께 본다(아래 "다시 볼 조건").
 - 알아챌 신호: 시연 서버 nginx 접근 로그(`nsu_access`)의 `/api/v1/board-posts` 처리 시간. 검색어는 쿼리라 그 로그에 없다(경로만 남는다). 작성자 후보가 1만 명을 넘으면 앱이 경고 로그(수만)를 남긴다.
-- 다시 볼 조건: 지우지 않은 글이 5만 건을 넘거나(trigram이 없는 드문 검색어가 약 0.2~0.3초가 되는 규모), 게시판 경로에서 1초를 넘는 요청이 이어지면 다시 잰다. 그때 2-gram 인덱스(pg_bigm 등)와 계정별 읽기 한도(ADR 01의 조건)를 함께 본다.
+- 다시 볼 조건: `pg_table_size('board_posts')`가 45MB를 넘거나(trigram이 없는 드문 검색어가 약 0.2~0.3초가 되는 크기), 게시판 경로에서 1초를 넘는 요청이 이어지면 다시 잰다. 순차 읽기는 지운 글도 읽으므로 지우지 않은 글 수가 아니라 표 크기로 본다. 그때 2-gram 인덱스(pg_bigm 등)와 계정별 읽기 한도(ADR 01의 조건)를 함께 본다.
 
 ### V36 마이그레이션
 
@@ -293,20 +294,22 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
   SET LOCAL transaction_timeout = 0;
   SET LOCAL transaction_timeout = '10s';
   SET LOCAL lock_timeout = '3s';
-  -- 두 이름이 board_posts의 인덱스가 아니면 아무것도 지우지 않고 멈춘다
+  -- 두 이름 가운데 있는 객체는 모두 V36 정의와 글자까지 같아야 지운다. 하나라도 다르면(다른 표, 같은 표의 다른 인덱스, 인덱스가 아닌 객체)
+  -- 첫 DROP 전에 멈춘다
   DO $$
   BEGIN
       IF EXISTS (SELECT 1
                    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                   LEFT JOIN pg_index i ON i.indexrelid = c.oid
                   WHERE n.nspname = 'public'
                     AND c.relname IN ('idx_board_posts_title_trgm', 'idx_board_posts_body_trgm')
-                    AND i.indrelid IS DISTINCT FROM 'public.board_posts'::regclass) THEN
-          RAISE EXCEPTION 'trigram 인덱스 이름을 board_posts가 아닌 객체가 쓴다';
+                    AND pg_get_indexdef(c.oid) IS DISTINCT FROM CASE c.relname
+                            WHEN 'idx_board_posts_title_trgm' THEN 'CREATE INDEX idx_board_posts_title_trgm ON public.board_posts USING gin (title gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)'
+                            ELSE 'CREATE INDEX idx_board_posts_body_trgm ON public.board_posts USING gin (body gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)' END) THEN
+          RAISE EXCEPTION 'trigram 인덱스 이름을 V36 정의와 다른 객체가 쓴다. 아무것도 지우지 않는다';
       END IF;
   END $$;
-  DROP INDEX IF EXISTS idx_board_posts_title_trgm;
-  DROP INDEX IF EXISTS idx_board_posts_body_trgm;
+  DROP INDEX IF EXISTS public.idx_board_posts_title_trgm;
+  DROP INDEX IF EXISTS public.idx_board_posts_body_trgm;
   ```
 
 - `DROP INDEX`는 `ACCESS EXCLUSIVE`라 커밋까지 읽기도 막지만, 지우기만 해 짧다. 확장은 남긴다. 다른 객체가 쓰지 않고, 남겨도 해가 없다.
@@ -361,6 +364,11 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
   4. 3글자 이상이어도 trigram이 없음: 비용을 글자 수가 아니라 trigram으로 나눠 다시 쓰고 측정했다. 길이 하한으로 막지 않고 수명 상한으로 묶는다.
   5. 짝 없는 서로게이트는 HTTP로 보낼 수 없음: 단위 테스트로 옮기고, HTTP는 UTF-8이 아닌 바이트의 `ProblemDetail` `400`을 본다.
   6. OpenAPI `maxLength`가 공백 붙은 100자를 막음: `maxLength`를 뺐다.
+- 2회차(전체 재리뷰, Codex, needs-attention, 4건). 모두 고쳤다.
+  1. 물려받은 `transaction_timeout`이 10초보다 길면 모든 검색이 `500`: 끄고 다시 거는 짝으로 바꿔 그 길을 없앴다(결정 7). 배포 확인 단계를 더하지 않았다.
+  2. 타이머가 연결 대여부터가 아님: 보장 범위(둘째 문장부터 커밋까지)를 결정 7과 14 §13.4에 적고, 첫 문장과 둘째 문장 사이에 앱 코드를 두지 않는다. 테스트는 물려받은 30초 연결에서도 10초에 끊기는지 본다.
+  3. 롤백이 같은 표의 다른 인덱스를 지울 수 있음: 1회차 1번과 같은 종류다. 사례 하나를 고치지 않고 장치를 일반화했다. 두 인덱스는 정의 문자열 두 개로만 식별하고, V36 끝·배포 직전 확인·롤백 SQL이 모두 그 문자열로 판정한다(결정 6). 롤백은 `public.`을 붙여 지운다.
+  4. 순차 읽기는 지운 글까지 읽음: 비용을 표 전체 순차 읽기로 다시 쓰고, 다시 볼 조건을 `pg_table_size`로 바꿨다.
 
 ## 사용 예시와 타입 스케치
 
@@ -378,7 +386,7 @@ public final class LikePattern {
 
 // board.application. rawQuery가 null이면 지금 목록과 같다
 // 400 VALIDATION_ERROR: size·cursor·category·q. 검사는 지금처럼 트랜잭션 밖에서 먼저 한다(틀린 값의 400이 연결을 빌리지 않는다).
-// 맞으면 readOnlySnapshot()(읽기 전용 REPEATABLE READ) 안에서 계획 설정·물려받은 수명 읽기 → 수명 10초 → 작성자 후보 → 글 → 표시 이름 순으로 읽는다
+// 맞으면 readOnlySnapshot()(읽기 전용 REPEATABLE READ) 안에서 물려받은 수명 끄기 → 수명 10초·계획 설정 → 작성자 후보 → 글 → 표시 이름 순으로 읽는다
 public BoardPostSlice list(UUID callerId, @Nullable String rawCursor, @Nullable String rawSize,
         @Nullable String rawCategory, @Nullable String rawQuery);
 
@@ -394,11 +402,11 @@ public List<UUID> idsWithDisplayNameLike(LikePattern pattern);
 ```
 
 ```sql
--- 검색 트랜잭션의 첫 문장(검색어가 있을 때만). 물려받은 transaction_timeout(ms)도 함께 읽는다
-SELECT set_config('plan_cache_mode', 'force_custom_plan', true),
-       (EXTRACT(EPOCH FROM current_setting('transaction_timeout')::interval) * 1000)::bigint;
--- 물려받은 값이 0일 때만(:limit = '10000ms'). 10초보다 길면 이 문장 없이 500이다(MusicTransactions.limitLifetime과 같다)
-SELECT set_config('transaction_timeout', :limit, true);
+-- 검색 트랜잭션의 첫 두 문장(검색어가 있을 때만). 사이에 앱 코드가 없다. :zero = '0', :limit = '10000ms'
+-- 1) 물려받은 타이머를 끈다. PostgreSQL은 도는 타이머를 새 값으로 줄이지 않는다
+SELECT set_config('transaction_timeout', :zero, true);
+-- 2) 이때부터 커밋까지 10초. 계획 설정도 함께 건다
+SELECT set_config('transaction_timeout', :limit, true), set_config('plan_cache_mode', 'force_custom_plan', true);
 
 -- 분류 없음, 첫 쪽. 목록 문장에 조건 하나를 더한다(분류·다음 쪽도 같다)
 SELECT id, author_id, category, title, body, created_at
@@ -447,7 +455,7 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 
 받아들인 위험:
 
-- trigram이 없거나 적은 드문 검색어(1~2글자, 기호만, 한 글자 낱말만)는 쪽마다 지우지 않은 글을 한 번 읽는다(10만 행 약 0.4~0.65초). 검색 한 건은 10초 안에 끝나거나 `500`이다. 다시 볼 조건이 있다("읽기 비용과 감지").
+- trigram이 없거나 적은 드문 검색어(1~2글자, 기호만, 한 글자 낱말만)는 쪽마다 표 전체(지운 글 포함)를 한 번 순차로 읽는다(10.2만 행·90MB에서 약 0.4~0.65초). 검색 한 건은 수명 상한을 거는 문장부터 커밋까지 10초 안에 끝나거나 `500`이다. 다시 볼 조건이 있다("읽기 비용과 감지").
 - 프론트 연결 뒤 앱을 롤백하는 동안, 새로 고치지 않은 화면에서 검색하면 걸러지지 않은 목록이 보일 수 있다("롤백"의 순서를 지켜도 열린 화면은 남는다). 막으려면 응답에 검색 적용 표시를 더해야 하는데, 롤백 몇 분 동안만 쓰는 필드를 계약에 계속 두는 것이다. 보이는 글은 목록과 같은 글이라 새로 드러나는 정보가 없다. 받아들인다.
 - 수명 상한(10초)을 넘은 검색은 DB가 그 연결을 끊는다. 풀이 새 연결로 바꾼다(곡 업로드와 같다).
 - 흔한 검색어가 오래된 글에만 있으면 최신순 인덱스를 거의 끝까지 읽는다. 재지 않았다.
@@ -511,4 +519,5 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 - **board SQL에서 프로필 조인**: 위 "작성자 이름"의 B. 표시 규칙이 두 곳이 된다.
 - **마이그레이션 안의 크기 검사(DO 블록으로 큰 표면 실패)**: 막는 결과(배포 실패)가 `transaction_timeout`과 같고, 기준이 적용된 파일에 굳어 바꾸려면 새 번호가 필요하다. 배포 직전 확인으로 둔다. V36 끝의 정의 확인 `DO` 블록은 이것과 다르다. 표 크기와 무관하고, 정의가 같은 DB에서는 늘 지나간다.
 - **응답에 검색 적용 표시(예: 받은 `q`를 돌려줌)**: 앱 롤백 중 열린 화면의 틈만 막는다. 롤백 몇 분을 위해 필드를 계약에 계속 두고, 보이는 글은 목록과 같다. 롤백 순서로 둔다.
+- **물려받은 값이 0일 때만 걸고 길면 `500`(`MusicTransactions.limitLifetime` 방식)**: 물려받은 값이 10초보다 긴 DB에서는 배포와 목록은 정상인데 검색만 모두 `500`이 된다. 끄고 다시 거는 짝(V33)은 그런 길이 없다.
 - **요청 전체 상한을 두지 않고 문장마다 10초만**: 문장 여러 개의 합이 10초를 넘어도 `200`이 될 수 있어 "검색 한 건 10초"가 성립하지 않는다(설계 리뷰 지적).
