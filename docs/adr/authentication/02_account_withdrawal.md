@@ -40,7 +40,7 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `users`, `oauth_accounts` | D1에 따라 회원 행의 식별 정보를 대체하고 로그인 수단을 제거한다. 이메일은 `withdrawn:<회원 UUID>`, 휴대폰은 `WITHDRAWN`이다. |
 | `artist_profiles` | [PR #254](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/254)의 V11 트리거로 탈퇴 트랜잭션에서 파기한다. |
 | `event_partner_profiles` | 탈퇴 트랜잭션에서 파기한다. [NSU-134](https://linear.app/nsu-capstone/issue/NSU-134) |
-| `external_accounts`, `external_account_works` | 기존 외부 계정 잠금과 조율해 연결을 파기한다. 작업물은 DB의 FK cascade를 따른다. 연결·해제 감사 기록은 D6을 따른다. [외부 계정 ADR](../external_links/00_external_account_links.md) |
+| `external_accounts`, `external_account_works` | 기존 외부 계정 잠금과 조율해 연결을 파기한다. 작업물은 DB의 FK cascade를 따른다. 연결·해제 감사 기록은 D6을 따른다. Redis의 표시 캐시(채널 이름·공개 영상 정보)는 탈퇴 때 지우지 않고 TTL(최대 1시간)로 만료되며, 지워진 연결을 API가 다시 보이는 경로는 없다. [외부 계정 ADR](../external_links/00_external_account_links.md) |
 | `identity_verifications`, `identity_verification_attempts` | 기록을 먼저, 그 기록이 참조한 시도 행을 다음에 파기한다. NSU-89의 등록정보 일치 FK가 도입된 경우 그 참조 처리도 선행한다. [PR #245](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/245) · [NSU-89](https://linear.app/nsu-capstone/issue/NSU-89) |
 | `evidence_verifications`, `evidence_verification_audit_events` | D5에 따라 탈퇴 트랜잭션에서 파기한다. [PR #256](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/256) |
 | `external_account_audit_events` | D6에 따라 탈퇴 트랜잭션에서 파기한다. |

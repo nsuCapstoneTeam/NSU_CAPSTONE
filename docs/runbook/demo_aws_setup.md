@@ -377,7 +377,7 @@ sudo /opt/nsu-demo/bin/deploy-backend.sh sha-<커밋 7자>        # 배포
 
 기대 출력의 마지막 줄: `<UTC 시각> tag=sha-… revision=<40자 커밋> previous=sha-… health=200 api-docs=404 api=401`. 같은 줄이 `/opt/nsu-demo/deploy.log`에 남는다(AC2의 서버 쪽 기록). 이 줄은 `/actuator/health` 200, `/v3/api-docs` 404(N8), 로그인 없는 API 401을 backend 포트(`127.0.0.1:8080`)로 직접 확인한 결과다.
 
-- **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다. 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다.
+- **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다. 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다. NSU-167(회원 탈퇴)이 없는 이미지로 되돌릴 때는 마지막 탈퇴 뒤 Access Token 유효 시간(30분)이 지났는지 먼저 본다. 탈퇴한 계정을 401로 막는 필터가 그 이미지에 없어서, 30분 안에는 탈퇴한 계정의 토큰이 다시 통과한다.
 - **환경 값을 바꾼 재시작**은 인수 없이 부른다(`restart`는 바뀐 값을 읽지 않는다). 같은 확인이 돈다.
 - **health가 실패하면** 스크립트가 자동으로 되돌리지 않는다(ADR 02). 루트 health는 DB·Redis를 포함하므로 먼저 Redis와 RDS가 정상인지 본다(`status.sh`, 7-4의 Redis 확인). 둘 다 정상이고 이번 이미지가 원인일 때만 롤백한다. 컨테이너는 health로 자동 재시작하지 않는다(재시작 정책은 프로세스 종료에만 반응한다).
 - **503이 잦으면(#381)** RDS `max_connections`가 78이다. `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=30000`을 `put-secret.sh --overwrite`로 넣고 `write-env.sh` 뒤 인수 없는 `deploy-backend.sh`로 backend만 다시 만든다.
