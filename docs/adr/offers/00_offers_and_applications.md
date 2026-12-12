@@ -5,8 +5,8 @@
 - 요구사항: SSOT `APP-057`(Application), `BOOKING-058`(Direct Offer), `BOOKING-059`(Counter Offer. 이번에는 "기존 Offer를 수정하지 않는다"만 쓴다), `DM-060`(외부 연락처 공유 허용), `DOMAIN-109`(Offer 상태), `EVT-041`(EVENT_PARTNER의 Direct Offer·지원자 관리), `EVT-044`(v1.27 초안. "Offer·섭외 당사자의 열람은 Offer 설계에서 정한다"), `RIGHTS-024`(`VERIFIED_ARTIST`), `ART-028`(출연료는 EVENT_PARTNER에게만 공개), `AUTH-162`(탈퇴 때 DB 개인정보 즉시 파기), `SEC-120`(개인정보 최소화)
 - 관련
   - 이슈: [NSU-256](https://linear.app/nsu-capstone/issue/NSU-256). 뒤에 붙는 일: NSU-167(회원 탈퇴, 강석윤 님), NSU-165·NSU-133(개인정보처리방침), 수락·Counter Offer(이슈 없음, "넘기는 것")
-  - 계약: [22 섭외 API](../../api/22_offers.md)(새 문서. 19는 회원 탈퇴 #428, 20·21은 다른 이슈가 쓴다), [03 행사 API](../../api/03_events.md) §0·§3.2·§3.4·§5.6·§9(이 PR은 §0 한 줄, §5.6 한 줄, §9 한 행만 고친다), [18 관심 아티스트 API](../../api/18_saved_artists.md) §2.2(아티스트 카드), [01 Trust Profile](../../api/01_trust_profile.md) §4, [10 댓글 API](../../api/10_event_comments.md) §3(본문 정규화), [00 공통 규칙](../../api/00_conventions.md) §2·§4·§5·§6·§8·§10.1·§12
-  - ADR: [event_management/06](../event_management/06_private_event_access_policy.md) 결정 15(이 ADR이 고친다), [event_management/02](../event_management/02_event_soft_delete.md) 16행(이 ADR이 적용한다), [saved_artists/00](../saved_artists/00_saved_artists_api.md) D10·D11(대상 확인, 탈퇴 트리거), [event_comments/00](../event_comments/00_public_event_comments.md)(쓰기 자격, `lock_timeout`, `503`), [authentication/02](../authentication/02_account_withdrawal.md) D4(예외를 하나 더한다), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md)(새 한도), [logging/00](../logging/00_structured_logs_and_request_id.md)
+  - 계약: [22 섭외 API](../../api/22_offers.md)(새 문서. 19는 회원 탈퇴 #428, 20·21은 다른 이슈가 쓴다), [03 행사 API](../../api/03_events.md) §0·§3.2·§3.4·§5.6·§9(이 PR은 §0 두 줄, §4 한 문장, §5.6 한 줄, §9 오류 표 한 행과 검사 순서 표 "삭제" 행을 고친다), [18 관심 아티스트 API](../../api/18_saved_artists.md) §2.2(아티스트 카드), [01 Trust Profile](../../api/01_trust_profile.md) §4, [10 댓글 API](../../api/10_event_comments.md) §3(본문 정규화), [00 공통 규칙](../../api/00_conventions.md) §2·§4·§5·§6·§8·§10.1·§12
+  - ADR: [event_management/06](../event_management/06_private_event_access_policy.md) 결정 15(이 ADR이 고친다), [event_management/02](../event_management/02_event_soft_delete.md) 16행(이 ADR이 적용한다), [event_management/04](../event_management/04_event_content_invariants_and_access.md)(판정을 부르는 연산에 `APPLY`를 더한다), [artist_schedule/00](../artist_schedule/00_artist_schedule_api.md) Consequences(결정 20), [saved_artists/00](../saved_artists/00_saved_artists_api.md) D10·D11(대상 확인, 탈퇴 트리거), [event_comments/00](../event_comments/00_public_event_comments.md)(쓰기 자격, `lock_timeout`, `503`), [authentication/02](../authentication/02_account_withdrawal.md) D4(예외를 하나 더한다), [user_request_limit/00](../user_request_limit/00_per_account_request_limits.md)(새 한도), [logging/00](../logging/00_structured_logs_and_request_id.md)
 - 확인한 버전: Spring Boot 4.1.1, Java 25, PostgreSQL 18. PostgreSQL 문서(Context7)로 네 가지를 확인했다. ① REPEATABLE READ는 트랜잭션에서 처음 실행한 일반 문장(`SET` 같은 유틸리티 문장 제외)의 스냅숏을 끝까지 쓴다. ② REPEATABLE READ에서 스냅숏 뒤에 커밋된 변경이 있는 행을 고치거나 잠그면 직렬화 실패(`40001`)다. ③ FK 검사는 참조하는 행을 `FOR KEY SHARE`로 잠근다. 이 잠금은 `FOR UPDATE`와 부딪히고 `FOR NO KEY UPDATE`와는 부딪히지 않는다. ④ 유일 인덱스에 같은 키를 동시에 넣으면 나중 쪽은 앞 트랜잭션이 끝날 때까지 기다린 뒤 `23505`다
 
 ---
@@ -54,6 +54,7 @@
     - 당사자가 아니어도 `404 OFFER_NOT_FOUND`다. 당사자가 반대쪽 연산을 부르면(보낸 쪽의 거절, 받은 쪽의 취소) `403 ACCESS_DENIED`다.
 11. **당사자는 PRIVATE 행사의 요약도 자기 섭외 건 목록에서 본다**(H6).
     - 요약은 행사명·일정·지역·장소·상태·공개 범위·선택정보(03 §3.4)다. 예산·설명·등록자 정보는 넣지 않는다.
+    - H6 (가)는 행사명·일정·지역·상태를 적었다. 장소·공개 범위·선택정보는 `BOOKING-058` 때문에 더했다. NSU-257이 더하는 `venueAddress`(주소)는 넣지 않는다. 자유 입력이라 개인정보가 들어갈 수 있고 탈퇴 때 비우는 칸이라, 257이 머지된 뒤 따로 정한다(지휘 세션). `BOOKING-058`은 섭외 건에 담을 최소 항목으로 공연일·공연시간·리허설시간·장소·교통·숙박·장비·특수조건을 둔다. 이 항목은 행사의 일정·장소·선택정보(03 §3.4)에 있다. 당사자도 PRIVATE 행사의 상세는 `404`일 수 있어 목록에서 봐야 판단할 수 있다.
     - 행사 상세(`GET /api/v1/events/{eventId}`)의 열람 규칙은 그대로다.
     - 요약은 지금의 행사 값이다. 보낸 뒤 행사가 바뀌었는지는 `isEventUpdated`로 알린다(보낼 때의 `revision`과 비교).
 12. **상태 바꾸기는 취소와 거절뿐이다**(H3). 수락(매칭 성사)과 Counter Offer는 후속이다.
@@ -78,6 +79,11 @@
     - 이 모듈의 로그 문장은 `503 OFFER_BUSY`가 될 때의 WARN 하나다. 사용자·행사 식별자 없이 SQLSTATE만 남긴다.
     - 지원의 판정 거부는 06 결정 8의 INFO 줄이 그대로 남는다(같은 판정이다). 열람 허용 INFO는 상세 조회에서만 남는다.
 19. **OpenAPI 태그 `섭외`를 00 §10.1 목록에 더하고 `OpenApiDocsIntegrationTest`의 operation 수를 6 늘린다.**
+20. **보내기와 지원은 아티스트 일정을 다시 확인하지 않는다**([artist_schedule/00](../artist_schedule/00_artist_schedule_api.md) Consequences가 Offer 설계에 맡긴 것).
+    - 섭외 건은 협의를 여는 요청이고 성사가 아니다. 일정이 막히는 것은 성사 때다.
+    - 일정은 아티스트가 스스로 적는 값이다. 막힌 시간에도 협의할지는 받는 아티스트가 정하고, 거절할 수 있다.
+    - 섭외 요청의 대상은 주로 추천 결과나 관심 아티스트에서 고른다. 추천 결과는 이미 일정 조건(Eligibility)을 통과한 아티스트다. PRIVATE 행사의 지원은 열람 판정(06)이 일정을 본다.
+    - 성사 때의 `BOOKED` 처리와 일정 재확인은 수락 설계가 정한다("넘기는 것").
 
 ## Context
 
@@ -98,7 +104,7 @@
 
 - 아티스트 마이페이지 "섭외 요청" 탭(`booking-requests-tab.jsx`)은 받은 요청 목록 자리만 있다. 행사명·일정·지역·요청 상태를 보여 주겠다고 적혀 있고 버튼은 없다.
 - 행사 상세의 "이 행사에 지원하기" 버튼(`event-detail.jsx` 187행)은 알림만 띄운다. 안내 문구는 "출연료는 지원할 때 적고, 행사 관계자와 협의해서 정해요"다.
-- 행사 관계자 쪽의 "섭외 요청 보내기" 버튼과 "받은 지원 보기" 화면은 없다. 관심 아티스트 탭 설명에만 "섭외 제안을 보내기 전에 다시 비교해 보세요"가 있다.
+- 등록자 쪽의 "섭외 요청 보내기" 버튼과 "받은 지원 보기" 화면은 없다. 관심 아티스트 탭 설명에만 "섭외 제안을 보내기 전에 다시 비교해 보세요"가 있다.
 
 ### 지금 코드 (2026-12-12 `main` d4819116)
 
@@ -133,7 +139,7 @@
 - 권장안이 이기는 관점: 정확성, 확장성, 사용자 경험.
 - 전문가라면: 받는 쪽만 있는 기능은 만들지 않는다. 보내는 쪽 API와 화면 요청을 함께 낸다.
 
-#### H2. 행사 관계자가 받은 지원을 보는 API를 이번에 만든다 (화면은 프론트에 요청)
+#### H2. 등록자가 받은 지원을 보는 API를 이번에 만든다 (화면은 프론트에 요청)
 
 - 결정: **(가)**. 2026-12-12 사용자(`nsu-256-offer-scope`).
 
@@ -190,7 +196,7 @@
 | 관점 | (가) VERIFIED_ARTIST | (나) ACTIVE 누구나 |
 |---|---|---|
 | 정확성 | 댓글(`CMT-045`)·PRIVATE 열람과 같은 기준 | 기준이 하나 더 생긴다 |
-| 보안 | 실명이 확인된 사람만 행사 관계자에게 금액·메시지를 보낸다 | 가짜 계정이 지원을 대량으로 보낼 수 있다 |
+| 보안 | 실명이 확인된 사람만 등록자에게 금액·메시지를 보낸다 | 가짜 계정이 지원을 대량으로 보낼 수 있다 |
 | 성능 | 쓰기마다 조회 1번(기존 `isVerifiedArtist`) | 없음 |
 | 메모리 | 차이 없음 | 차이 없음 |
 | 확장성 | 나중에 풀면 깨지지 않는 변경 | 나중에 조이면 기존 사용자를 막는 변경 |
@@ -272,7 +278,7 @@ SSOT `EVT-044`가 "Offer·섭외 당사자의 열람은 Offer 설계에서 정�
 
 #### H8. 섭외 건이 있는 행사의 삭제를 이번 PR에서 막는다
 
-- 결정: **(가)**. 2026-12-12 지휘 세션(근거: event_management/02 16행이 이미 정한 것이라 사용자에게 묻지 않음). 파일 범위: 03은 §5.6 한 줄 교체와 §9 오류 표 한 행 추가만, `EventService`는 삭제 메서드와 새 포트 인터페이스만 고친다(등록·수정 경로, 엔티티, DTO, `EventController`는 design-nsu-257 몫).
+- 결정: **(가)**. 2026-12-12 지휘 세션(근거: event_management/02 16행이 이미 정한 것이라 사용자에게 묻지 않음). 파일 범위: 03은 §5.6 한 줄 교체와 §9 오류 표 한 행 추가만, `EventService`는 삭제 메서드와 새 포트 인터페이스만 고친다(등록·수정 경로, 엔티티, DTO, `EventController`는 design-nsu-257 몫). 그 뒤 지휘 세션이 §9 검사 순서 표 "삭제" 행 한 줄도 확인했다(#389와 겹치지 않음). 03 §0 둘째 줄과 §4 323행은 문서 정합성 검사 뒤 지휘 세션에 알리고 고쳤다(06 결정 15와 맞추기).
 
 배경
 - ADR event_management/02 16행과 계약 03 §5.6이 "Offer가 생기면 Offer가 있는 행사는 삭제를 막고 취소만 허용한다"고 정했다. 이번 PR이 Offer(지원·섭외 요청)를 처음 만든다.
@@ -296,7 +302,7 @@ SSOT `EVT-044`가 "Offer·섭외 당사자의 열람은 Offer 설계에서 정�
 | 메모리 | 차이 없음 | 차이 없음 |
 | 확장성 | 수락(매칭 성사) 뒤에도 같은 규칙을 그대로 쓴다 | 수락을 만들 때 함께 넣어야 한다 |
 | 운영 부담 | 행사 모듈 파일 2개(EventService, 새 포트)와 03 두 줄. 257과 겹치는지 확인 필요 | 읽는 사람 없는 숨은 행(메시지·희망 출연료)이 탈퇴 전까지 남는다 |
-| 사용자 경험 | 아티스트의 지원·받은 요청이 사라지지 않고 "행사 취소"로 남는다. 행사 관계자는 그런 행사를 지우지 못하고 취소한다 | 행사 관계자가 행사를 지우면 아티스트 쪽 항목이 말없이 사라진다 |
+| 사용자 경험 | 아티스트의 지원·받은 요청이 사라지지 않고 "행사 취소"로 남는다. 등록자는 그런 행사를 지우지 못하고 취소한다 | 등록자가 행사를 지우면 아티스트 쪽 항목이 말없이 사라진다 |
 | 구현량 | 테스트 3~4개(삭제 409, 상태 무관, 숨은 요청은 세지 않음, 삭제·보내기 동시), 1시간 안팎 | 없음 |
 
 권장 이유: 정확성(확정 결정), 사용자 경험(말없이 사라지는 항목 방지). 257이 EventService 삭제나 03 §5.6·§9를 고치면 (나)로 하고 후속 항목을 만든다.
@@ -453,6 +459,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 
 - 권장안이 이기는 관점: 정확성, 사용자 경험. 이번 섭외 건은 협의를 여는 요청이고, 조건을 고정하는 일은 수락이 맡는다.
 - `isEventUpdated`는 추천 응답의 `isEventChanged`(02 §4.3, 03 §8.3)와 이름을 다르게 둔다. 추천은 추천에 쓰는 필드의 지문을 비교하고 값을 되돌리면 `false`다. 섭외 건은 행사의 `revision`을 비교해 이름·장소·선택정보·설명을 포함한 모든 수정과 취소에서 `true`가 되고, 되돌려도 `true`다. 아티스트는 장소와 선택정보가 바뀐 것도 알아야 하기 때문이다. 같은 이름에 다른 규칙을 두면 화면이 한쪽 규칙을 다른 쪽에 기대게 된다. 03 §3.5가 같은 내용으로 고친 수정에서 `revision`이 커지는지 약속하지 않으므로, 내용이 같아도 `true`일 수 있다.
+- `BOOKING-059`와의 관계: SSOT는 Offer를 고치지 않고 Revision으로 관리한다. 이 ADR의 섭외 건은 자기 값(출연료·메시지·대상)을 바꾸지 않는다(결정 13). 행사 조건은 행사의 지금 값을 가리키고, 협의 중 행사가 바뀌면 `isEventUpdated`로 알린다. 합의할 조건을 Revision에 고정하는 일은 수락·Counter Offer 설계가 맡는다("넘기는 것").
 
 ### D13 출연료는 필수
 
@@ -490,6 +497,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 ### D16 탈퇴 파기 (H5)
 
 - 트리거 모양은 V31과 같다(`SET search_path = pg_catalog, pg_temp`, `%I`와 `TG_TABLE_SCHEMA`, `READ COMMITTED` 검사, 정렬 잠금 뒤 DELETE).
+- authentication/02가 표마다 트리거를 두지 않은 이유는 advisory lock, 삭제 순서, 보존 조건을 트리거마다 나누면 잠금 순서를 대조하기 어렵다는 것이다(같은 ADR의 Rationale과 뺀 안). `offers`에는 셋 다 없다. advisory lock을 쓰지 않고, `offers`를 참조하는 표가 없고, 보존 조건이 없다. 트리거가 잡는 잠금은 탈퇴 절차가 이미 쥔 `users` 행 다음의 `offers` 행뿐이다. #428의 탈퇴 함수(V35 머리말)도 새 회원 표는 "이 함수 또는 V31처럼 자기 트리거"로 지운다고 적었고, V31(`saved_artists`)이 같은 길을 이미 쓴다.
 - 섭외 건은 행 하나에 두 당사자가 있다. 탈퇴한 쪽이 아티스트든 등록자든 그 사람이 들어 있는 행을 모두 지운다. 남은 쪽의 목록에서도 사라진다. 상대가 탈퇴한 섭외 건을 남기면 탈퇴한 사람의 메시지·희망 출연료가 상대에게 계속 보이기 때문이다(`AUTH-162`).
 - EVENT_PARTNER 탈퇴의 행사 소프트 삭제(authentication/02 D8)는 탈퇴 절차가 SQL로 하고 `EventService` 삭제를 거치지 않는다. 그래서 D17의 삭제 막기와 부딪히지 않는다.
 
@@ -512,6 +520,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
   - 섭외 요청은 같은 `FOR UPDATE`를 먼저 잡으므로 둘은 차례로 처리된다. 섭외 요청이 먼저면 삭제는 새 섭외 건을 보고 `409`다. 삭제가 먼저면 섭외 요청은 삭제된 행사를 보고 `404 EVENT_NOT_FOUND`다.
   - 지원은 INSERT 때 `FOR KEY SHARE`를 잡고, 이 잠금은 삭제의 `FOR UPDATE`와 부딪힌다. 지원이 먼저면 삭제는 새 섭외 건을 보고 `409`다. 삭제가 먼저면 지원은 REPEATABLE READ에서 스냅숏 뒤에 고쳐진 행을 잠그게 되어 `503 OFFER_BUSY`이고, 다시 보내면 `404 EVENT_NOT_FOUND`다.
   - 삽입 가드도 행사가 삭제되지 않았는지 본다. 그래서 "섭외 건이 있는 삭제된 행사"가 생기지 않는다.
+- 삭제 메서드 안에서 이 검사는 행사 행을 잠근 바로 뒤, 다른 정리(NSU-258이 더하는 도면 행 삭제 등)보다 먼저 한다. `409`면 아무것도 지우지 않는다.
 
 ## 설계 상세
 
@@ -631,9 +640,9 @@ public interface HasOffers {
 | `global/requestlimit/RequestBudget.java`, `config/user-request-limit.properties` | `OFFER`(줄 추가) | 김동엽 | #428과 같은 줄 근처 |
 | `lombok-style-files.txt`, `OpenApiDocsIntegrationTest.java` | 새 파일 목록, operation 수 | 김동엽 | |
 | `docs/api/22_offers.md`(새), 이 ADR(새) | 계약, 결정 | 이 PR | |
-| `docs/api/03_events.md` | §0 한 줄, §5.6 한 줄, §9 한 행 | 김동엽 | 나머지는 257 |
+| `docs/api/03_events.md` | §0 두 줄, §4 한 문장(323행), §5.6 한 줄, §9 오류 표 한 행과 검사 순서 표 "삭제" 행 | 김동엽 | 나머지는 257. §4 296행은 #389가 고치는 줄과 붙어 고치지 않는다 |
 | `docs/api/00_conventions.md` | §10.1 태그 | 김동엽 | #428도 같은 줄 |
-| ADR event_management/06, user_request_limit/00 | 결정 15, 한도 표 | 김동엽 | |
+| ADR event_management/06, 04, user_request_limit/00 | 결정 15, 판정 연산 한 문장(04), 한도 표 | 김동엽 | |
 
 - 새 code: `INVALID_OFFER_ID`(400), `OFFER_NOT_FOUND`(404), `OFFER_ALREADY_EXISTS`(409), `OFFER_REJECTED`(409), `OFFER_ALREADY_CLOSED`(409), `EVENT_HAS_OFFERS`(409), `OFFER_BUSY`(503).
 
@@ -792,8 +801,8 @@ LIMIT :size OFFSET :offset;
 
 | 뺀 것 | 이유 |
 |---|---|
-| 알림(앱·문자·메일) | 알림 기능이 없다. 외부 발송은 따로 HIGH 설계가 든다 |
-| DM·채팅 | `DM-060`은 외부 연락처 공유를 허용한다. 메시지 칸으로 연락처를 전할 수 있다 |
+| 알림(앱·문자·메일) | 알림 기능이 없다. `NOTIFY-093`은 Event 지원·Offer 알림을 둔다. 외부 발송은 따로 HIGH 설계가 든다 |
+| DM·채팅 | DM(`DM-060`, Event·Offer와 연결)은 DM 설계가 맡는다. 그 전에는 메시지 칸으로 연락처를 전할 수 있다(`DM-060`이 외부 연락처 공유를 허용한다) |
 | 수락(매칭 성사), Counter Offer(Revision), 계약·정산 | H3. 조건 고정, 행사 상태 전이와 함께 설계한다 |
 | 행사 상태 전이(`DOMAIN-108`의 `MATCHING`·`NEGOTIATING`·`MATCHED`) | 수락이 없어 행사 상태를 바꿀 일이 없다 |
 | 추천·Trust Profile·Eligibility에 섭외 건 쓰기 | SSOT가 정한 지표가 없다. 쓰려면 신뢰도 설계를 먼저 거친다 |
@@ -853,29 +862,32 @@ LIMIT :size OFFSET :offset;
 | 일 | 어디서 | 상태 |
 |---|---|---|
 | authentication/02 D4 표에 `offers` 행(계정 상태 트리거 예외) | NSU-167(강석윤 님) | 요청 본문을 설계 확정 뒤 지휘 세션에 보낸다 |
-| #428이 먼저 머지되면: `docs/runbook/account_withdrawal.md` 확인 SQL에 `('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id))` 행, `AccountWithdrawalProcedureIntegrationTest`의 지운 표 목록에 `offers` | 이 PR(머지 직전) | 강석윤 님 파일이라 PR 특이사항이다. 탈퇴 뒤 남은 개인정보 행을 세는 목록이라 빠지면 확인이 비게 된다 |
+| #428이 먼저 머지되면: `docs/runbook/account_withdrawal.md` 확인 SQL에 `('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id))` 행, `AccountWithdrawalProcedureIntegrationTest`의 지운 표 목록에 `offers`, `AccountWithdrawalIntegrationTestBase.deleteWithdrawalData` 목록에서 `offers`를 `events` 앞에(FK). 남은 행은 당사자 열이 둘이라 `event_partner_id = :id OR artist_id = :id`로 센다 | 이 PR(머지 직전) | 강석윤 님 파일이라 PR 특이사항이다. 탈퇴 뒤 남은 개인정보 행을 세는 목록이라 빠지면 확인이 비게 된다 |
 | 이 PR이 먼저 머지되면: 위 두 곳 | #428(강석윤 님) | 지휘 세션이 전한다 |
-| SSOT: `EVT-044`의 "Offer·섭외 당사자의 열람"을 결정 11로 채우기, `DOMAIN-109` 중 이번에 쓰는 상태 셋 | 지휘 세션(SSOT 0.4절 리비전 규칙) | 이 ADR 확정 뒤 |
+| SSOT: `EVT-044`의 "Offer·섭외 당사자의 열람"을 결정 11로 채우기, `DOMAIN-109` 중 이번에 쓰는 상태 셋, `AUTH-162` 5항의 파기 대상에 섭외 건(결정 16) | 지휘 세션(SSOT 0.4절 리비전 규칙) | 이 ADR 확정 뒤 |
 | 용어집: 지원, 섭외 요청, 섭외 건 | 지휘 세션(Linear 용어집) | 초안: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-256/glossary-draft.md` |
 | 개인정보처리방침의 처리 항목(메시지·출연료)과 보관 기간 | NSU-165·NSU-133 | 지휘 세션이 전한다 |
 | 화면: 지원하기, 내 섭외 건, 섭외 요청 보내기, 지원자 목록, 삭제 `409` 안내 | 이성범 님(Slack `#dev` 요청) | 초안: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-256/frontend-request.md` |
-| 수락·Counter Offer·행사 상태 전이 | 이슈 없음(묶음 이슈 항목 후보) | 지휘 세션이 정한다 |
-| `events` 칼럼 결합(아티스트 목록 SQL) | NSU-257 | 257이 칼럼을 바꾸면 이 쿼리를 함께 고친다 |
-| 알림 | 이슈 없음 | |
+| 수락·Counter Offer·행사 상태 전이. 함께 정할 것: 합의 조건을 Revision에 고정(`BOOKING-059`, D11), 성사 때 `BOOKED` 일정 처리(artist_schedule/00 Consequences의 세 안)와 일정 재확인(결정 20), 성사 뒤 당사자의 PRIVATE 상세 열람(06 Consequences) | 이슈 없음(묶음 이슈 항목 후보) | 지휘 세션이 정한다 |
+| `events` 칼럼 결합(아티스트 목록 SQL) | NSU-257 | 257이 칼럼을 바꾸면 이 쿼리를 함께 고친다. 257의 `venueAddress`를 행사 요약에 넣을지는 257이 머지된 뒤 따로 정한다(지휘 세션) |
+| 알림(`NOTIFY-093`의 Event 지원·Offer) | 이슈 없음 | 지휘 세션이 정한다 |
 
 ## 머지 직전 할 일
 
-1. 마이그레이션 번호: V37은 임시다. 지휘 세션이 머지 직전에 정한다(#428이 V35를 쓴다).
+1. 마이그레이션 번호: V37은 임시다. 지휘 세션이 머지 직전에 main의 가장 큰 번호 다음으로 정한다. 12-12 기준 다른 브랜치도 V34~V40을 임시로 쓴다(V35는 #428과 NSU-220 둘).
 2. `OpenApiDocsIntegrationTest`의 operation 수: 그때 main의 값에 6을 더한다.
-3. 00 §10.1 태그 줄: #428의 "회원 탈퇴"와 겹치면 둘 다 남긴다.
-4. `RequestBudget`·`user-request-limit.properties`·user_request_limit/00 표: #428과 같은 곳이라 둘 다 남긴다.
+3. 00 §10.1 태그 줄: #428(NSU-167), #420(NSU-234), NSU-145도 같은 줄에 태그를 더한다. 나중에 머지하는 PR이 모두 남긴다.
+4. `RequestBudget`·`user-request-limit.properties`·user_request_limit/00 표·`UserRequestLimitPropertiesTest`: #428, #420, NSU-145도 같은 자리에 줄을 더한다. 나중에 머지하는 PR이 모두 남긴다.
 5. 03: §5.6(457·458행)은 #428과, §9 오류 표와 검사 순서 표의 삭제 행은 NSU-257과 겹칠 수 있다. 나중에 머지하는 PR이 둘 다 남긴다.
 6. #428이 먼저 머지됐으면 runbook 확인 SQL과 탈퇴 테스트에 `offers`를 더한다("넘기는 것").
 7. PR 특이사항: 다른 사람 파일 `ErrorCode.java`·`SecurityConfig.java`(강석윤 님), 6번을 했으면 runbook·탈퇴 테스트(강석윤 님). `users` 표에 트리거를 더한다(탈퇴 흐름에 영향, H5). PR 요청 전에 바뀐 모든 파일의 작성자를 다시 확인한다.
+8. `EventService.delete`: NSU-258도 고친다(도면 행 삭제). 나중에 머지하는 쪽이 `EVENT_HAS_OFFERS` 검사를 다른 삭제보다 먼저 둔다(D17).
+9. #389(NSU-226)가 먼저 머지되면 22 §5의 공통 오류 줄이 00 §8의 `503 SERVER_BUSY`를 가리키는지 본다.
 
 ## 설계 과정 기록
 
 - 2026-12-12 위험도 HIGH(새 표·마이그레이션, 동시성, 인가, 데이터 삭제 규칙). Linear priority Medium이라 architect를 돌리지 않았다.
 - 지휘 세션에 올린 질문: H1~H6(14:31), H7(14:59), H8. 답: H1~H3은 사용자 결정(가·가·가), H4~H8은 지휘 세션 결정(모두 가). H7 조건은 테스트 두 개("원칙을 지키는 테스트" 1·2행)와, 06 결정 15를 고칠 때 원래 이유와 이번에 해당하지 않는 근거를 함께 적는 것이다.
 - 2026-12-12 계약 번호를 19에서 22로 바꿨다(#428이 19를 쓴다, 지휘 세션).
-- 근거 문서와 비교표로 설계 세션이 정한 것: 표 하나(D1), 상태 셋(D2), 경로(D3), 중복(D4·D4-1), 격리(D7), 잠금(D8), 페이지(D9), 보이는 범위(D10), 요약(D11), 출연료(D13), 한도(D14), 삭제를 막는 범위(D17).
+- 근거 문서와 비교표로 설계 세션이 정한 것: 표 하나(D1), 상태 셋(D2), 경로(D3), 중복(D4·D4-1), 격리(D7), 잠금(D8), 페이지(D9), 보이는 범위(D10), 요약(D11), 출연료(D13), 한도(D14), 삭제를 막는 범위(D17), 일정을 다시 확인하지 않음(결정 20).
+- 2026-12-12 문서 정합성 검사(축 3개) 지적 19건(High 0, Medium 7, Low 12)을 반영했다. 결정 11의 요약 항목을 `BOOKING-058`에 맞춰 넓힌 것, 결정 20, 표 밖 줄 수정(03 §0·§4, 04)은 지휘 세션에 알렸다.

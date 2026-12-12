@@ -52,7 +52,7 @@ Content-Type: application/json
 
 | 필드 | 타입 | 필수 | 규칙 |
 |---|---|---|---|
-| `fee` | 정수 | O | 제안하는 출연료(원). 0 이상 1,000,000,000 이하 |
+| `fee` | 정수 | O | 보내는 쪽이 적는 출연료(원). 0 이상 1,000,000,000 이하. 양측 협의를 위한 금액이고 결제·정산을 뜻하지 않는다(`BOOKING-058`) |
 | `message` | 문자열 \| `null` | | 정리(아래) 뒤 1,000자 이하. 정리 뒤 비면 `null`로 저장한다 |
 
 ### 2.2 섭외 요청 본문
@@ -164,7 +164,7 @@ Authorization: Bearer {accessToken}
 | `eventId` | 행사 UUID(00 §6) | 없으면 모든 행사 |
 
 - `eventId`가 정규형 UUID가 아니거나 빈 값이면 `400 VALIDATION_ERROR`다. 없는 행사나 볼 수 없는 행사여도 `200`과 빈 목록이다. 행사가 있는지 드러내지 않는다.
-- 행사 상세 화면은 `?eventId={eventId}&initiator=ARTIST`로 "이미 지원함"을 안다. 그 행사에 `SENT`인 지원이 있으면 지원 버튼 대신 상태를 보여 준다. 행사 상세 응답(03)은 바뀌지 않는다.
+- 행사 상세 화면은 `?eventId={eventId}`(`initiator` 없이)로 그 행사와의 섭외 건을 두 방향 모두 읽는다. 내 지원이 `SENT`면 지원 버튼 대신 상태를, 받은 섭외 요청이 `SENT`면 그 요청을 보여 준다. 받은 섭외 요청이 진행 중이면 지원은 `409 OFFER_ALREADY_EXISTS`이기 때문이다. 행사 상세 응답(03)은 바뀌지 않는다.
 - 행사가 삭제되지 않았고 등록자 계정이 `ACTIVE`인 섭외 건만 항목과 `totalElements`에 들어간다. 등록자가 정지되면 숨기고, 풀리면 돌아온다.
 - PRIVATE 행사도 자기 섭외 건이면 요약이 보인다. 행사 상세(`GET /api/v1/events/{eventId}`)의 열람 규칙은 그대로라, 상세로 가면 `404`일 수 있다.
 
@@ -183,7 +183,7 @@ Authorization: Bearer {accessToken}
 | `event.details` | 객체 | 선택정보(03 §3.4). 항상 객체이고 하위 필드는 `null`일 수 있다 |
 
 - 요약은 지금의 행사 값이다. 보낸 뒤 행사가 바뀌었는지는 `isEventUpdated`로 안다.
-- 예산, 설명, 등록자 식별자·프로필은 담지 않는다.
+- 예산, 설명, 등록자 식별자·프로필은 담지 않는다. NSU-257이 더하는 주소(`venueAddress`)도 지금은 담지 않는다(ADR 결정 11).
 - 행사가 시작했는지는 화면이 `startDate`·`startTime`과 지금 시각(Asia/Seoul)으로 판단한다.
 
 ## 4. 취소·거절
@@ -231,6 +231,7 @@ Authorization: Bearer {accessToken}
 | 서버 오류 | 500 | `INTERNAL_SERVER_ERROR` |
 
 - `EVENT_CANCELLED`·`EVENT_ALREADY_STARTED`·`ARTIST_NOT_FOUND`·`IDENTITY_VERIFICATION_REQUIRED`·`PROFILE_REQUIRED`의 `message`는 기존 문구 그대로다. 화면은 `code`로 안내 문구를 고른다.
+- 이 표에 없는 공통 오류(DB 연결 대기 등)는 [00 §8](./00_conventions.md#8-에러-형식)을 따른다. `503 OFFER_BUSY`는 DB 연결을 빌린 뒤 잠금이나 동시 변경과 겹친 경우다.
 - `503 OFFER_BUSY`를 받으면 잠시 뒤 다시 보낸다. 다시 보낸 요청은 그때의 상태로 답한다(예: 그사이 행사가 취소됐으면 `409 EVENT_CANCELLED`).
 - 섭외 건이 있는 행사의 삭제(`409 EVENT_HAS_OFFERS`)는 03 §5.6·§9에 있다.
 
@@ -399,12 +400,12 @@ Authorization: Bearer {accessToken}
 
 화면 모양은 프론트 담당이 정한다. 서버 쪽에서 필요한 연결만 적는다.
 
-- 행사 상세 "이 행사에 지원하기": `POST …/applications`. 들어올 때 `GET /api/v1/me/offers?eventId={eventId}&initiator=ARTIST`로 이미 보낸 지원이 있는지 본다. `403 IDENTITY_VERIFICATION_REQUIRED`는 본인확인 화면으로, `403 PROFILE_REQUIRED`는 프로필 화면으로 안내한다.
+- 행사 상세 "이 행사에 지원하기": `POST …/applications`. 들어올 때 `GET /api/v1/me/offers?eventId={eventId}`(`initiator` 없이)로 이 행사와의 섭외 건(내 지원, 받은 섭외 요청)을 본다. `403 IDENTITY_VERIFICATION_REQUIRED`는 본인확인 화면으로, `403 PROFILE_REQUIRED`는 프로필 화면으로 안내한다.
 - 아티스트 "섭외 요청" 탭: `GET /api/v1/me/offers?initiator=EVENT_PARTNER`. 받은 섭외 요청은 거절할 수 있고, 내 지원(`initiator=ARTIST`)은 취소할 수 있다.
 - 등록자: 행사의 지원자 목록 `GET /api/v1/events/{eventId}/offers?initiator=ARTIST`에서 거절한다. 아티스트 카드(추천 결과, 관심 아티스트)에서 `POST /api/v1/events/{eventId}/offers`로 섭외 요청을 보낸다.
 - 행사 삭제가 `409 EVENT_HAS_OFFERS`면 "지원·섭외 요청이 있는 행사는 삭제 대신 취소해 주세요"처럼 안내하고 취소로 이끈다.
 - `503 OFFER_BUSY`는 잠시 뒤 다시 시도하라고 안내한다.
-- `409 OFFER_ALREADY_EXISTS`를 받으면 목록을 다시 읽는다.
+- `409 OFFER_ALREADY_EXISTS`를 받으면 목록을 다시 읽는다. 아티스트 쪽은 `initiator` 없이 읽어야 받은 섭외 요청도 보인다.
 
 ## 10. 테스트 기준
 
@@ -422,8 +423,9 @@ Authorization: Bearer {accessToken}
 
 | 문서 | 바뀌는 곳 |
 |---|---|
-| [03 행사 API](./03_events.md) | §0 범위 표 한 줄, §5.6 삭제 규칙 한 줄, §9 오류 표 한 행(`EVENT_HAS_OFFERS`)과 검사 순서 표의 삭제 행 |
+| [03 행사 API](./03_events.md) | §0 범위 표 두 줄, §4 판정 연산 한 문장, §5.6 삭제 규칙 한 줄, §9 오류 표 한 행(`EVENT_HAS_OFFERS`)과 검사 순서 표의 삭제 행 |
 | [00 공통 규칙](./00_conventions.md) | §10.1 태그 목록에 `섭외` |
 | [ADR event_management/06](../adr/event_management/06_private_event_access_policy.md) | 결정 15: 판정을 `VIEW`와 `APPLY`에서 한다 |
+| [ADR event_management/04](../adr/event_management/04_event_content_invariants_and_access.md) | 판정을 부르는 연산에 `APPLY` |
 | [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) | 한도 표에 `OFFER` |
 | ADR authentication/02 D4 | 표에 `offers` 행(NSU-167에 요청, 이 PR에서는 고치지 않는다) |
