@@ -1,0 +1,18 @@
+# 시연 AI 서버(계정 B EC2)에서 AI 저장소의 compose.yaml에 겹쳐 쓴다 (NSU-230).
+# 서버의 /opt/nsu-ai에 compose.yaml(AI 저장소), 이 파일, .env를 함께 둔다. 절차: docs/runbook/demo_ai_server.md
+services:
+  ai:
+    # compose.yaml의 127.0.0.1:8000 게시에 VPC 사설 IP의 8080 게시를 더한다. Spring은 VPC 피어링으로
+    # http://<사설 IP>:8080을 부른다. 접근은 보안 그룹이 Spring EC2만 허용한다.
+    ports:
+      - "${AI_BIND_IP:?Set AI_BIND_IP to the private IP of this instance}:8080:8000"
+    # 재부팅이나 비정상 종료 뒤 다시 뜬다
+    restart: unless-stopped
+    environment:
+      # RDS는 TLS 연결만 받는다(rds.force_ssl=1)
+      PGSSLMODE: require
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

@@ -162,6 +162,7 @@ public final class AiServerAuth {
 - Spring 컨테이너 안의 `127.0.0.1`은 Spring 컨테이너 자신이라, AI가 다른 호스트에 있으면 루프백 예외는 쓰이지 않는다.
 - AI 주소가 `https`가 아닐 때 토큰을 어떻게 할지는 AI 담당 답이 올 때까지 보류다. 앞서 검토한 "Docker 서비스 이름 `http` 예외"는 노트북 Docker 안을 접으면서 지웠다(2026-12-07 지휘 세션).
 - 허용 IP는 토큰과 겹쳐 쓴다. AI 쪽 보안 그룹이 EC2의 Elastic IP만 받는 것은 배포 ADR `demo_environment/02`(PR #342)가 맡는다(§10).
+- **2026-12-11(NSU-230 사용자 결정):** AI 서버는 다른 AWS 계정의 EC2이고 Spring은 VPC 피어링의 사설 IP를 `http`로 부른다. 공개는 토큰을 비우고 한다(위 표의 둘째 줄, 마지막 칸). `https`와 토큰은 뒤에 더한다. 지금 AI 보안 그룹이 받는 것은 Elastic IP가 아니라 Spring의 사설 IP다([AI 서버 절차](../../runbook/demo_ai_server.md)).
 
 ---
 
