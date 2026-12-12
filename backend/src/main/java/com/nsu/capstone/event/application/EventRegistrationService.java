@@ -96,7 +96,8 @@ public class EventRegistrationService {
         }
         // 같은 키로 먼저 저장한 요청이 있다. 롤백한 뒤 새 트랜잭션에서 그 결과를 읽어 답한다.
         Event winner = find(eventPartnerId, idempotencyKey)
-                .orElseThrow(() -> new IllegalStateException("유니크 위반 뒤 키로 행사를 찾을 수 없다"));
+                // 그사이 탈퇴가 커밋돼 키를 비웠다. 쓰기 거절 계약과 같다
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
         return replay(winner, hash);
     }
 

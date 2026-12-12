@@ -187,6 +187,28 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
     }
 
     @Test
+    void 프로필_이미지_트리거가_돌지_않고_탈퇴_상태가_된_계정의_사진은_다시_부르면_대기열로_간다() {
+        User artist = seededArtist("artist");
+        String key = jdbcTemplate.queryForObject(
+                "SELECT object_key FROM profile_images WHERE user_id = ?", String.class, artist.getId());
+        // 상태 트리거 없이 상태만 바꾼 경우(운영자의 직접 UPDATE)를 만든다
+        jdbcTemplate.execute("ALTER TABLE users DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal");
+        try {
+            changeStatus(artist, "WITHDRAWN");
+        } finally {
+            jdbcTemplate.execute("ALTER TABLE users ENABLE TRIGGER trg_users_erase_profile_image_on_withdrawal");
+        }
+        assertThat(count("profile_images", "user_id", artist)).isOne();
+
+        assertThat(withdraw(artist.getId())).isEqualTo("ALREADY_WITHDRAWN");
+
+        assertThat(count("profile_images", "user_id", artist)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM profile_image_deletions WHERE object_key = ?", Long.class, key))
+                .isOne();
+    }
+
+    @Test
     void 상태만_WITHDRAWN으로_바꾼_계정에_부르면_남은_데이터를_지운다() {
         User artist = seededArtist("artist");
         changeStatus(artist, "WITHDRAWN");

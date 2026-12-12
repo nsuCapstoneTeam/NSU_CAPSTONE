@@ -2,8 +2,13 @@ package com.nsu.capstone.identity.withdrawal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.event.repository.EventRepository;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.domain.User;
@@ -16,12 +21,14 @@ import com.nsu.capstone.verification.externalaccount.domain.ExternalAccountProvi
 import com.nsu.capstone.verification.externalaccount.provider.ProviderProfile;
 import com.nsu.capstone.verification.externalaccount.redis.ProfileCache;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** 계정 행을 잠그지 않던 쓰기가 탈퇴한 계정의 데이터를 되살리지 않는다(ADR authentication/02 D3, Verification). */
 @TestPropertySource(
@@ -33,6 +40,9 @@ import org.springframework.test.context.TestPropertySource;
 class WithdrawalWriteOverlapIntegrationTest extends WithdrawalOverlapTestBase {
 
     private static final String SPOTIFY_ID = "4Z8W4fKeB5YxbusRsdQVPb";
+
+    @MockitoSpyBean
+    private EventRepository eventRepository;
 
     @Autowired
     private EventPartnerProfileService profileService;
@@ -51,6 +61,18 @@ class WithdrawalWriteOverlapIntegrationTest extends WithdrawalOverlapTestBase {
 
         assertThat(registration.get()).isEqualTo(403);
         assertThat(count("events", "event_partner_id", partner)).isZero();
+    }
+
+    @Test
+    void 같은_키_충돌_뒤_탈퇴로_키가_사라졌으면_500이_아니라_403이다() throws Exception {
+        String key = java.util.UUID.randomUUID().toString();
+        register(partner, validBody(), key).andExpect(status().isCreated());
+        // 충돌 뒤 다시 찾을 때는 탈퇴가 키를 비운 뒤라서 행을 찾지 못하는 상황
+        doReturn(Optional.empty()).when(eventRepository).findByEventPartnerIdAndIdempotencyKey(any(), any());
+
+        register(partner, validBody(), key)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
     }
 
     @Test

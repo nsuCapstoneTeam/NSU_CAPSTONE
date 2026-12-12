@@ -75,7 +75,13 @@ BEGIN
         UPDATE users
         SET email = 'withdrawn:' || id, phone = 'WITHDRAWN', password_hash = NULL, updated_at = now()
         WHERE id = p_user_id AND (email <> 'withdrawn:' || id OR phone <> 'WITHDRAWN' OR password_hash IS NOT NULL);
-        -- 상태만 바꾼 계정: 트리거가 이미 돌았으므로 그 표들은 남아 있지 않다
+        -- 상태만 바꾼 계정(운영자가 직접 바꾼 경우 등): 상태 트리거가 돌지 않았으므로 프로필 이미지 잔여물을 여기서 같은 방식으로 치운다
+        -- (V29 profile_images_erase_on_withdrawal). 다른 표의 트리거 대상(아티스트 프로필·재생 기록·관심 아티스트)은 아래 삭제와 별개로
+        -- 상태를 바꿀 때 지워지므로 그 경로에서 남지 않는다.
+        WITH erased AS (DELETE FROM profile_images WHERE user_id = p_user_id RETURNING object_key)
+        INSERT INTO profile_image_deletions (object_key, due_at)
+        SELECT object_key, now() FROM erased
+        ON CONFLICT (object_key) DO NOTHING;
     END IF;
 
     DELETE FROM oauth_accounts WHERE user_id = p_user_id;

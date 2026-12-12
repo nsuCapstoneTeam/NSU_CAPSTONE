@@ -80,8 +80,12 @@ CROSS JOIN LATERAL (VALUES
     ('ai_recommendation_revisions', (SELECT count(*) FROM ai_recommendation_revisions WHERE artist_id = t.id)),
     ('audio_url_issuances', (SELECT count(*) FROM audio_url_issuances WHERE user_id = t.id)),
     ('saved_artists', (SELECT count(*) FROM saved_artists WHERE event_partner_id = t.id OR artist_id = t.id)),
-    ('music(삭제 안 됨)', (SELECT count(*) FROM music WHERE artist_id = t.id AND deleted_at IS NULL)),
-    ('events(삭제 안 됨)', (SELECT count(*) FROM events WHERE event_partner_id = t.id AND deleted_at IS NULL)),
+    ('music(삭제 안 됨·본인확인 참조 남음)', (SELECT count(*) FROM music WHERE artist_id = t.id
+        AND (deleted_at IS NULL OR registration_identity_verification_id IS NOT NULL))),
+    ('events(삭제 안 됨·내용 남음)', (SELECT count(*) FROM events WHERE event_partner_id = t.id
+        AND (deleted_at IS NULL OR description <> '' OR venue <> '-' OR name <> '탈퇴한 회원의 행사'
+             OR num_nonnulls(other_conditions, rehearsal, stage_size, microphones, instruments,
+                             idempotency_key, request_hash) > 0))),
     ('event_comments(내용 남음)', (SELECT count(*) FROM event_comments WHERE author_id = t.id AND body IS NOT NULL)),
     ('board_posts(내용 남음)', (SELECT count(*) FROM board_posts WHERE author_id = t.id AND title IS NOT NULL))
 ) AS v(item, remaining)

@@ -85,6 +85,10 @@ class AccountWithdrawalService {
     /** 로그인과 같은 실패 한도로 센다. 훔친 Access Token으로 비밀번호를 계속 맞춰 보지 못한다. */
     private void requirePassword(Account account, String password, String remoteAddress) {
         String reservation = passwordLimits.login(account.email(), remoteAddress);
+        if (reservation == null) {
+            // Redis를 읽지 못하면 로그인은 계속하지만, 되돌릴 수 없는 탈퇴는 실패 한도 없이 비밀번호를 맞춰 보게 두지 않는다
+            throw new BusinessException(ErrorCode.RATE_LIMIT_UNAVAILABLE);
+        }
         if (!passwordEncoder.matches(password, account.passwordHash())) {
             throw new BusinessException(ErrorCode.WITHDRAWAL_PASSWORD_INVALID);
         }

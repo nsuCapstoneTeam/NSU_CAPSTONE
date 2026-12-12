@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -44,6 +45,27 @@ class AccountWithdrawalRunbookTest extends AccountWithdrawalIntegrationTestBase 
         run(block("탈퇴"), owner);
 
         assertThat(remaining(owner)).containsOnly(0L);
+    }
+
+    @Test
+    void 확인_조회는_삭제_시각만_채운_행사와_본인확인_참조가_남은_곡을_남은_것으로_본다() throws Exception {
+        User owner = seededEventPartner("owner");
+        run(block("탈퇴"), owner);
+        assertThat(remaining(owner)).containsOnly(0L);
+
+        jdbcTemplate.update(
+                "UPDATE events SET description = '담당자 010-0000-0000' WHERE event_partner_id = ?", owner.getId());
+        assertThat(remaining(owner)).as("삭제됐지만 설명이 남은 행사").anyMatch(count -> count > 0);
+
+        User artist = seededArtist("artist");
+        run(block("탈퇴"), artist);
+        assertThat(remaining(artist)).containsOnly(0L);
+        UUID verification = identityVerification(artist);
+        jdbcTemplate.update(
+                "UPDATE music SET registration_identity_verification_id = ? WHERE artist_id = ? AND deleted_at IS NOT NULL",
+                verification,
+                artist.getId());
+        assertThat(remaining(artist)).as("삭제됐지만 본인확인 참조가 남은 곡").anyMatch(count -> count > 0);
     }
 
     private List<Long> remaining(User user) {
