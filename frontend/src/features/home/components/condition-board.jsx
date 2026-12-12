@@ -3,6 +3,7 @@ import { AXES } from '../../matching/music-conditions.js';
 import { BOARD_STEPS, PHASE_MS, boardFrame, boardTimes, staffCount, staffOffset } from '../condition-board-steps.js';
 import { SAMPLE_PICKS, sampleSelection, sampleSentencePieces } from '../matching-sample.js';
 import '../../matching/instant-search.css';
+import useReducedMotion from '../../../hooks/use-reduced-motion.js';
 
 const DONE = boardFrame(BOARD_STEPS + 3);
 // 칩 [축, 코드] → 고르는 순서 번호
@@ -29,10 +30,6 @@ const NOTE_H = 40;
 // 오선 위 음표 높낮이 (가운데 줄 기준 px). 음표 머리가 아래에 있어 가운데보다 조금 위에 놓음
 const PITCH = [5, -8, 3, -12, -3];
 const STAFF_GAP = 10;
-
-function prefersReducedMotion() {
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-}
 
 // el을 root 기준 좌표로. 무대 조건판은 배율(scale)을 걸어 그리므로 화면 px를 root 안 px로 되돌림
 function placeOf(root, el) {
@@ -78,7 +75,11 @@ function gatherPath(from, center, index, total, radius) {
 // startMs: 장면이 켜진 뒤 첫 마우스 움직임까지 기다리는 시간 (무대에서는 판이 펴지는 동안)
 export default function ConditionBoard({ active, startMs = 400 }) {
   const [step, setStep] = useState(0);
-  const playing = active && !prefersReducedMotion();
+  // 움직임 줄이기: 시연 중에 켜도 바로 멈추고 완성 문장만 보임. 끄면 처음부터 다시
+  const reduce = useReducedMotion();
+  const playing = active && !reduce;
+  // 판의 크기 (보이지 않는 사본은 0). 판이 나타나거나 크기가 바뀌면 지금 단계의 자리를 다시 잼
+  const [boardWidth, setBoardWidth] = useState(0);
   const frame = playing ? boardFrame(step) : DONE;
   const { selection } = sampleSelection(frame.count);
   const showSentence = frame.phase === 'reveal' || frame.phase === 'done';
@@ -90,13 +91,21 @@ export default function ConditionBoard({ active, startMs = 400 }) {
   const sentenceRef = useRef(null);
 
   useEffect(() => {
-    if (!active || prefersReducedMotion()) return undefined;
+    if (!playing) return undefined;
     const timers = boardTimes(startMs).map((t, i) => setTimeout(() => setStep(i + 1), t));
     return () => {
       timers.forEach(clearTimeout);
       setStep(0);
     };
-  }, [active, startMs]);
+  }, [playing, startMs]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !('ResizeObserver' in window)) return undefined;
+    const observer = new ResizeObserver(([entry]) => setBoardWidth(Math.round(entry.contentRect.width)));
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
 
   // 마우스·음표·클릭 원·문장 옮기기 (칩과 오선의 자리를 재서)
   useLayoutEffect(() => {
@@ -105,7 +114,8 @@ export default function ConditionBoard({ active, startMs = 400 }) {
     const ripple = rippleRef.current;
     const notes = noteRefs.current.filter(Boolean);
     if (!root || !cursor || !ripple) return;
-    const stopAll = () => [ripple, ...notes].forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
+    const stopAll = () =>
+      [ripple, sentenceRef.current, ...notes].filter(Boolean).forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
     const hideNotes = () => notes.forEach((el) => { el.style.opacity = '0'; });
     if (!playing || frame.phase === 'idle' || frame.phase === 'done') {
       stopAll();
@@ -114,6 +124,8 @@ export default function ConditionBoard({ active, startMs = 400 }) {
       if (frame.phase === 'idle') cursor.style.transform = `translate(${root.clientWidth * 0.75}px, ${root.clientHeight + 24}px)`;
       return;
     }
+    // 숨은 사본(좁은 화면의 무대, 넓은 화면의 글 블록 안 판)은 크기가 0이라 자리를 재지 않음. 보이게 되면 boardWidth로 다시 잼
+    if (!boardWidth) return;
     const center = { x: root.clientWidth / 2, y: root.clientHeight / 2 };
     if (frame.phase === 'gather') {
       cursor.style.opacity = '0';
@@ -179,7 +191,7 @@ export default function ConditionBoard({ active, startMs = 400 }) {
         { duration: 480, easing: 'ease-out' },
       );
     }
-  }, [playing, frame.pick, frame.phase, onStaff, spread]);
+  }, [playing, frame.pick, frame.phase, onStaff, spread, boardWidth]);
 
   return (
     <div

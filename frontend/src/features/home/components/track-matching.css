@@ -1168,6 +1168,16 @@
   width: min(264px, 22vw);
 }
 
+/* 화면 읽기에만 들리는 완성 문장 (넓은 화면). 좁은 화면은 글 블록 안 조건판의 문장이 읽히므로 숨김 */
+.tt-sr-sentence {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* ── 좁은 화면: 무대 없이 글 블록마다 부품 그림을 작게 ── */
 @media (max-width: 960px) {
   .tt-view {
@@ -1208,6 +1218,9 @@
   .tt-why.is-narrow {
     display: grid;
   }
+  .tt-sr-sentence {
+    display: none;
+  }
 }
 
 /* 동작 줄이기: 카메라·부품·표시가 바로 바뀌고 선은 처음부터 그려져 있음 (공은 matching-charts.jsx에서 멈춤) */
@@ -1227,12 +1240,19 @@
   .tt-board-stage,
   .tt-board-stage > .tt-condition-board,
   .tt-board-axes,
+  .stage-track-matching[data-scene='music'] .tt-board-stage,
+  .stage-track-matching[data-scene='music'] .tt-board-stage > .tt-condition-board,
+  .stage-track-matching[data-scene='music'] .tt-view .tt-layer[data-part='platter'],
+  .stage-track-matching[data-from='music']:not([data-scene='music']) .tt-view .tt-layer[data-part='platter'],
+  .stage-track-matching[data-scene='ranking'] .tt-view .tt-layer[data-part='arm'],
   .ra-arm,
   .ra-arm *,
   .stage-track-matching[data-scene='ranking'] .ra-arm {
     transition: none;
   }
-  .tt-board-motion {
+  /* 조건판은 판, 마우스, 음표, 선택지 없이 완성 문장만 (DESIGN.md 10.6) */
+  .tt-board-motion,
+  .tt-board-axes {
     display: none;
   }
   .mc-draw {

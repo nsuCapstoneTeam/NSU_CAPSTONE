@@ -75,26 +75,30 @@ export const SAMPLE_PASSED = [
 ];
 
 // 추천 결과 장면의 예시 카드 (계약 02 §2.1 원소 모양). 곡과 점수는 음악 유사도 계기판과 같은 체험 데이터
+// artistId는 체험 Trust Profile과 같은 체험 아티스트 ID. 카드가 이 ID로 체험 프로필(장르 색)을 불러옴 (NSU-90)
 export function sampleRecommendations(count = 4) {
   return buildSongResults(new Date(0))
     .items.slice(0, count)
-    .map((item, index) => ({
-      rank: item.rank,
-      musicId: item.music.id,
-      music: { title: item.music.title },
-      artistId: item.artist.id,
-      artist: { name: item.artist.name, profileImageUrl: null },
-      isNewArtist: item.isNewArtist,
-      availability: item.availability,
-      matching: {
-        musicSimilarity: item.musicSimilarity,
-        details: {},
-        reasons: [
-          { item: 'MUSIC_SIMILARITY', text: '고른 음악 조건과 음악적으로 가까운 곡입니다.' },
-          { item: 'ELIGIBILITY', text: '필수 조건을 모두 통과했습니다.' },
-        ],
-      },
-      eligibility: { passedConditions: SAMPLE_PASSED },
-      trustProfile: demoTrustProfile(index),
-    }));
+    .map((item, index) => {
+      const trustProfile = demoTrustProfile(index);
+      return {
+        rank: item.rank,
+        musicId: item.music.id,
+        music: { title: item.music.title },
+        artistId: trustProfile.artistId,
+        artist: { name: item.artist.name, profileImageUrl: null },
+        isNewArtist: item.isNewArtist,
+        availability: item.availability,
+        matching: {
+          musicSimilarity: item.musicSimilarity,
+          details: {},
+          reasons: [
+            { item: 'MUSIC_SIMILARITY', text: '고른 음악 조건과 음악적으로 가까운 곡입니다.' },
+            { item: 'ELIGIBILITY', text: '필수 조건을 모두 통과했습니다.' },
+          ],
+        },
+        eligibility: { passedConditions: SAMPLE_PASSED },
+        trustProfile,
+      };
+    });
 }

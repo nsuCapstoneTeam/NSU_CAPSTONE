@@ -191,3 +191,14 @@ test('stageCropX: 화면이 무대보다 좁은 비율이면 양옆이 잘린 �
   const fit = 768 / 900;
   assert.equal(stageCropX(fit, { width: 1024, height: 768 }), 120);
 });
+
+test('boardFold: 순위 장면에서 카메라를 옮긴 만큼(shift) 접힘 자리도 함께 옮김', () => {
+  const view = { width: 1024, height: 768 };
+  const fit = 768 / 900;
+  const ranking = scene('ranking');
+  const place = boardPlace(view);
+  const base = boardFold(ranking, view, fit, place);
+  const moved = boardFold(ranking, view, fit, place, 120);
+  assert.equal(parseFloat(moved['--fold-dx']) - parseFloat(base['--fold-dx']), Math.round(120 * fit));
+  assert.equal(moved['--fold-dy'], base['--fold-dy']);
+});

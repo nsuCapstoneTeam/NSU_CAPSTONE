@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
 import RecommendationList from '../../matching/components/recommendation-list.jsx';
 import { conditionNames } from '../../matching/recommendation-card.js';
-import { MATCHING_SAMPLE as SAMPLE, SAMPLE_PASSED, sampleRecommendations } from '../matching-sample.js';
+import { MATCHING_SAMPLE as SAMPLE, SAMPLE_PASSED, SAMPLE_PICKS, sampleRecommendations, sampleSelection } from '../matching-sample.js';
 import {
   MACHINE_HEIGHT,
   MACHINE_WIDTH,
@@ -33,6 +33,8 @@ import './track-matching.css';
 const SHOWN = sampleRecommendations(4);
 // 필수 조건 장면에서 보여 줄 조건 이름
 const PASSED = conditionNames(SAMPLE_PASSED);
+// 조건판이 다 고른 뒤의 완성 문장 (넓은 화면에서는 무대 조건판이 화면 읽기에서 숨어 있어 글 블록에 따로 둠)
+const SAMPLE_SENTENCE = sampleSelection(SAMPLE_PICKS.length).sentence;
 
 // 턴테이블 그림을 쌓는 순서 (아래부터). 톤암은 띄운 부품 사이에 그려야 해서 세 자리에 두고 하나만 보여 줌
 const STACK = [
@@ -170,7 +172,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         {/* 고른 음악 조건: 플래터가 펴져 된 조건판. 무대(1440×900)의 초점 자리(1010, 450)에 맞춰 놓되 글자는 키우거나 줄이지 않음 */}
         <div
           className="tt-board-stage"
-          style={{ ...boardPlace(viewSize), ...boardFold(current, viewSize, fit, boardPlace(viewSize)) }}
+          style={{ ...boardPlace(viewSize), ...boardFold(current, viewSize, fit, boardPlace(viewSize), rankShift) }}
         >
           <ConditionBoard
             active={current.key === 'music'}
@@ -238,6 +240,8 @@ export default function TrackMatching({ sectionProps, navigate }) {
           </p>
           <p className="tt-caption is-green">고르지 않은 조건은 문장에서 빠지고, 행사 설명 글은 넣지 않아요.</p>
           <p className="tt-caption is-muted">음악 유사도에는 이 조건을 정해 둔 영어 문구로 바꿔 넣어요.</p>
+          {/* 넓은 화면: 화면 읽기용 완성 문장(눈에는 무대 조건판이 보여 줌). 좁은 화면은 아래 조건판의 문장을 읽으므로 숨김 */}
+          <p className="tt-sr-sentence">예시 조건판의 완성 문장: {SAMPLE_SENTENCE}</p>
           {/* 좁은 화면: 무대 조건판 대신 글 블록 안에서 */}
           <div className="tt-why is-narrow">
             <ConditionBoard active={current.key === 'music'} />

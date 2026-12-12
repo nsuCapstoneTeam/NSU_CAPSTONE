@@ -224,12 +224,12 @@ const FOLD_FLATTEN = 0.68;
 // 조건판이 접혀 숨어 있을 자리: 지금 장면에서 플래터가 화면에 보이는 자리와 크기
 // 고른 음악 조건 장면을 떠날 때 판이 그 장면의 플래터 자리로 접혀 들어가고, 들어올 때 거기서 펴져 나옴
 // 음악 유사도 장면은 카메라가 CD를 크게 키워 플래터가 화면 밖이라 기본 자리(판 가운데)로 둠
-// view: 화면 크기, fit: 무대 배율, place: boardPlace 결과
-export function boardFold(scene, view, fit, place) {
+// view: 화면 크기, fit: 무대 배율, place: boardPlace 결과, shift: 그 장면에서 카메라를 옆으로 옮긴 거리(무대 px, stageCropX)
+export function boardFold(scene, view, fit, place, shift = 0) {
   if (!view || !fit || scene.key === 'music' || scene.key === 'similarity') return {};
   const camera = cameraTransform(scene);
   const [px, py] = partCenter('platter', scene.lift.includes('platter'));
-  const sx = camera.x + px * camera.zoom;
+  const sx = camera.x + shift + px * camera.zoom;
   const sy = camera.y + py * camera.zoom;
   const x = view.width / 2 + (sx - STAGE_WIDTH / 2) * fit;
   const y = view.height / 2 + (sy - STAGE_HEIGHT / 2) * fit;
