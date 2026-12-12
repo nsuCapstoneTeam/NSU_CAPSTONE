@@ -45,11 +45,13 @@ class CiWorkflowTest {
     private static final String CHANGES_JOB = "changes";
     private static final String SHARD_JOB = "backend-test-shard";
     private static final String GATE_JOB = "backend-test";
-    private static final String COMPILE_COMMAND = "./gradlew testClasses";
+    private static final String COMPILE_COMMAND =
+            "./gradlew testClasses ciDiscoverTests -I scripts/ci_test_discovery.init.gradle";
     private static final String INCLUDES_COMMAND =
             "python3 backend/scripts/ci_test_shards.py includes --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}";
     private static final String SHARD_TEST_COMMAND =
-            "./gradlew test -I scripts/ci_test_shard.init.gradle" + " -PshardIncludes=build/ci-shard/includes.txt";
+            "./gradlew test -I scripts/ci_test_shard.init.gradle -I scripts/ci_test_discovery.init.gradle"
+                    + " -PshardIncludes=build/ci-shard/includes.txt";
     private static final String VERIFY_COMMAND =
             "python3 backend/scripts/ci_test_shards.py verify --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}";
     private static final String CHANGES_COMMAND = "python3 backend/scripts/ci_test_shards.py changes"
@@ -148,7 +150,10 @@ class CiWorkflowTest {
         return step.get("uses") instanceof String uses && uses.startsWith("actions/checkout@");
     }
 
-    /** jobs.backend-test-shard가 컴파일, includes, 묶음 테스트, verify(if: always())를 이 순서로 정확히 그 명령으로 돈다. */
+    /**
+     * jobs.backend-test-shard가 컴파일과 발견, includes, 묶음 테스트, verify(if: always())를 이 순서로 정확히 그 명령으로 돈다. verify는
+     * 묶음 테스트 바로 다음 step이다(ADR ci_lint/03 2절).
+     */
     static boolean shardJobRunsItsCommandsInOrder(String workflowYaml) {
         if (!(job(workflowYaml, SHARD_JOB).get("steps") instanceof List<?> steps)) {
             return false;
@@ -156,7 +161,7 @@ class CiWorkflowTest {
         int compile = stepIndex(steps, 0, COMPILE_COMMAND, "backend", false);
         int includes = compile < 0 ? -1 : stepIndex(steps, compile + 1, INCLUDES_COMMAND, null, false);
         int test = includes < 0 ? -1 : stepIndex(steps, includes + 1, SHARD_TEST_COMMAND, "backend", false);
-        return test >= 0 && stepIndex(steps, test + 1, VERIFY_COMMAND, null, true) >= 0;
+        return test >= 0 && stepIndex(steps, test + 1, VERIFY_COMMAND, null, true) == test + 1;
     }
 
     private static String step(String command, String workingDirectory, String condition) {
@@ -177,6 +182,19 @@ class CiWorkflowTest {
                 step(INCLUDES_COMMAND, null, null),
                 step(SHARD_TEST_COMMAND, "backend", null),
                 step(VERIFY_COMMAND, null, "always()"));
+    }
+
+    /** ADR ci_lint/03 2절: 묶음 테스트와 verify 사이의 step이 실행 기록이나 결과를 바꿀 수 없게 verify를 바로 다음에 둔다. */
+    @Test
+    void 묶음_테스트와_verify_사이에_step을_넣으면_통과하지_못한다() {
+        assertThat(shardJobRunsItsCommandsInOrder(shardJobYaml(
+                        "[1, 2]",
+                        step(COMPILE_COMMAND, "backend", null),
+                        step(INCLUDES_COMMAND, null, null),
+                        step(SHARD_TEST_COMMAND, "backend", null),
+                        step("rm -f build/ci-shard/run-record.tsv", "backend", "always()"),
+                        step(VERIFY_COMMAND, null, "always()"))))
+                .isFalse();
     }
 
     /** ADR ci_lint/02 7절 2번(명령): 01의 './gradlew test 그대로'를 묶음 job의 정확한 명령으로 바꿨다. */

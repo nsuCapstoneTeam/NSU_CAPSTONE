@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""CI backend 테스트 묶음 도구 (ADR ci_lint/02). 표준 라이브러리만 쓰고 Python 3.9에서 돈다."""
+"""CI backend 테스트 묶음 도구 (ADR ci_lint/02, 03). 표준 라이브러리만 쓰고 Python 3.9에서 돈다."""
 import argparse
 from collections import namedtuple
 import os
 import re
-import struct
 import subprocess
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
-import zipfile
-import zlib
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parents[1]
@@ -104,10 +101,8 @@ def assign_shards(class_names, weights, count):
     return [sorted(shard) for shard in assigned]
 
 
-TEST_ANNOTATION = re.compile(r"^[ \t]*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.MULTILINE)
-TOP_LEVEL_ABSTRACT = re.compile(r"^(?:public\s+)?abstract\s+(?:sealed\s+)?class\b", re.MULTILINE)
 SLOW_RATIO = 1.3
-KNOWN_LIMITS = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/02_backend_test_shards.md 4절을 본다."
+KNOWN_LIMITS = "판정이 틀릴 수 있는 경우(알려진 한계)는 docs/adr/ci_lint/03_test_discovery_check.md 4절을 본다."
 FAST_RATIO = 0.7
 IGNORED_CLASS_NAMES = ("module-info", "package-info")
 
@@ -152,17 +147,6 @@ def check_partition(class_files, shard_patterns):
     return problems
 
 
-def scan_test_sources(sources_dir):
-    """테스트 소스에서 테스트 주석이 줄 머리에 있는 비추상 파일의 클래스 전체 이름 집합을 돌려준다."""
-    root = Path(sources_dir)
-    found = set()
-    for path in root.rglob("*.java"):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if TEST_ANNOTATION.search(text) and not TOP_LEVEL_ABSTRACT.search(text):
-            found.add(path.relative_to(root).with_suffix("").as_posix().replace("/", "."))
-    return found
-
-
 def describe_names(names, limit=20):
     """앞 limit개와 전체 건수를 한 문장으로 보여 준다."""
     return "전체 %d건, 앞 %d개: %s" % (len(names), min(limit, len(names)), ", ".join(names[:limit]))
@@ -175,16 +159,16 @@ class PlanError(Exception):
 Plan = namedtuple("Plan", "patterns assigned warnings sizes total")
 
 
-def plan_includes(classes_dir, sources_dir, weights_path, shard, count):
-    """이 묶음의 include 패턴과 배정 클래스를 정한다. 불변식이 깨지면 PlanError."""
+def plan_includes(classes_dir, discovered_dir, weights_path, shard, count):
+    """이 묶음의 include 패턴과 배정 클래스를 정한다. 발견 검사(D1, D3~D6)나 불변식이 깨지면 PlanError."""
     if not 1 <= shard <= count:
         raise PlanError("묶음 번호는 1~%d 사이여야 한다: %d" % (count, shard))
     outer, class_files = list_classes(classes_dir)
     if not outer:
         raise PlanError("테스트 클래스 폴더가 없거나 비었다. 먼저 ./gradlew testClasses를 돌려야 한다: %s" % classes_dir)
-    missing = sorted(scan_test_sources(sources_dir) - outer)
-    if missing:
-        raise PlanError("소스에 테스트가 있는데 클래스 폴더에 없는 클래스가 있다. %s. %s" % (describe_names(missing), KNOWN_LIMITS))
+    discovery_problems = check_discovery(discovered_dir, outer).problems
+    if discovery_problems:
+        raise PlanError("발견 검사에 실패했다. %s" % " / ".join(discovery_problems))
     weights = read_weights(weights_path)
     split = assign_shards(sorted(outer), weights, count)
     sizes = [len(names) for names in split]
@@ -226,230 +210,206 @@ def read_results(results_dir):
     return Results(executed, tests, failures, skipped, seconds, sorted(failed))
 
 
-JUNIT_TEST_DESCRIPTORS = frozenset("L%s;" % name for name in (
-    "org/junit/jupiter/api/Test", "org/junit/jupiter/params/ParameterizedTest", "org/junit/jupiter/api/RepeatedTest",
-    "org/junit/jupiter/api/TestFactory", "org/junit/jupiter/api/TestTemplate"))
+def lost_name(name):
+    """D3: 클래스 이름이 비었거나 공백이 들었다."""
+    return not name or any(character.isspace() for character in name)
 
 
-def nested_class_names(class_files, assigned):
-    """배정한 바깥 클래스에 딸린 중첩 클래스(익명·지역 클래스 제외)."""
-    return [name for name in class_files
-            if "$" in name and outer_class(name) in assigned and not name.rsplit("$", 1)[1][:1].isdigit()]
+DISCOVER_FIRST = "backend에서 ./gradlew testClasses ciDiscoverTests -I scripts/ci_test_discovery.init.gradle을 먼저 돌려야 한다"
+Discovery = namedtuple("Discovery", "problem names unnamed unskipped")
 
 
-CONSTANT_SIZES = {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
-ClassHeader = namedtuple("ClassHeader", "flags parents strings")
-ACC_INTERFACE, ACC_ABSTRACT, ACC_ANNOTATION = 0x0200, 0x0400, 0x2000
+def read_discovered(discovered_dir):
+    """발견 결과 XML을 읽는다. 클래스 이름은 testcase의 classname에서만 읽는다.
 
-
-def read_class_header(path):
-    """클래스 파일의 접근 플래그, 부모와 인터페이스 이름, 상수 풀의 Utf8 문자열 집합을 읽는다. 못 읽으면 ValueError."""
-    return class_header(Path(path).read_bytes(), path)
-
-
-def class_header(data, where):
-    if data[:4] != b"\xca\xfe\xba\xbe":
-        raise ValueError("CAFEBABE로 시작하지 않는다: %s" % where)
-    try:
-        return parse_class_header(data)
-    except (struct.error, IndexError, KeyError) as error:
-        raise ValueError("클래스 파일 머리가 잘렸거나 깨졌다: %s (%s)" % (where, error))
-
-
-def parse_class_header(data):
-    count = struct.unpack_from(">H", data, 8)[0]
-    utf8, class_names = {}, {}
-    offset, index = 10, 1
-    while index < count:
-        tag = data[offset]
-        if tag == 1:
-            length = struct.unpack_from(">H", data, offset + 1)[0]
-            utf8[index] = data[offset + 3:offset + 3 + length].decode("utf-8", "replace")
-            offset += 3 + length
-        else:
-            if tag == 7:
-                class_names[index] = struct.unpack_from(">H", data, offset + 1)[0]
-            offset += 1 + CONSTANT_SIZES[tag]
-        index += 2 if tag in (5, 6) else 1
-    flags, _, super_index, interface_count = struct.unpack_from(">HHHH", data, offset)
-    interfaces = struct.unpack_from(">%dH" % interface_count, data, offset + 8)
-    parents = [utf8[class_names[i]].replace("/", ".") for i in (super_index,) + interfaces if i]
-    return ClassHeader(flags, parents, frozenset(utf8.values()))
-
-
-def read_headers(classes_dir, class_files):
-    """class_files의 클래스 파일 머리를 한 번씩 읽는다. ({이름: 머리}, 읽지 못한 클래스 이름 집합)을 돌려준다."""
-    headers, unreadable = {}, set()
-    for name in class_files:
+    classname이 비었거나 공백이 든 줄(D3)은 unnamed에만 넣는다. unskipped는 '건너뜀'(skipped 자식)이 아닌 줄의 이름이다.
+    """
+    folder = Path(discovered_dir)
+    if not folder.is_dir():
+        return Discovery("발견 폴더가 없다: %s. %s" % (folder, DISCOVER_FIRST), set(), [], set())
+    paths = sorted(folder.glob("TEST-*.xml"))
+    if not paths:
+        return Discovery("발견 폴더에 TEST-*.xml이 없다: %s. %s" % (folder, DISCOVER_FIRST), set(), [], set())
+    names, unnamed, unskipped = set(), [], set()
+    cases = []
+    for path in paths:
         try:
-            headers[name] = read_class_header(Path(classes_dir) / (name.replace(".", "/") + ".class"))
-        except ValueError:
-            unreadable.add(name)
-    return headers, unreadable
-
-
-CLASS_DESCRIPTOR = re.compile(r"L([^;<>\[./][^;<>\[.]*);")
-
-
-def annotation_descriptors(starts, classpath):
-    """JUnit 테스트 주석 서술자에, 그 서술자를 (여러 단계로) 단 주석 타입의 서술자를 더한다.
-
-    주석 타입은 starts(클래스 파일 머리 목록)의 상수 풀에 든 서술자가 가리키는 것과, 그 주석 타입이 다시 가리키는 것을
-    classpath에서 찾는다.
-    """
-    annotations, seen = {}, set()
-    pending = [header.strings for header in starts]
-    while pending:
-        for text in pending.pop():
-            match = CLASS_DESCRIPTOR.fullmatch(text)
-            if match is None or text in seen:
-                continue
-            seen.add(text)
-            name = match.group(1).replace("/", ".")
-            header = classpath.header(name)
-            if header is not None and header.flags & ACC_ANNOTATION:
-                annotations[name] = header
-                pending.append(header.strings)
-    descriptors = set(JUNIT_TEST_DESCRIPTORS)
-    while True:
-        found = set("L%s;" % name.replace(".", "/") for name, header in annotations.items()
-                    if header.strings & descriptors)
-        if found <= descriptors:
-            return descriptors
-        descriptors |= found
-
-
-class Classpath:
-    """test runtime classpath 항목(폴더·jar)을 순서대로 찾아 클래스 파일 머리를 읽는다.
-
-    known({이름: 머리 또는 None})은 이미 아는 클래스다. 읽은 머리와 jar 항목 이름 목록은 한 번만 읽고 캐시한다.
-    """
-
-    def __init__(self, entries, known):
-        missing_jars = [entry for entry in entries if entry.endswith((".jar", ".zip")) and not Path(entry).exists()]
-        if missing_jars:
-            raise ValueError("classpath 파일에 적힌 jar가 디스크에 없다. %s" % describe_names(missing_jars))
-        self.entries = [(Path(entry), Path(entry).is_dir()) for entry in entries if Path(entry).exists()]
-        self.headers = dict(known)
-        self.jar_members = {}
-
-    def header(self, name):
-        """name(com.a.Foo 꼴)의 머리. classpath에 없으면 None이다."""
-        if name not in self.headers:
-            self.headers[name] = self.find(name)
-        return self.headers[name]
-
-    def find(self, name):
-        member = name.replace(".", "/") + ".class"
-        for entry, is_dir in self.entries:
-            if is_dir:
-                if (entry / member).is_file():
-                    return read_class_header(entry / member)
-            elif member in self.members(entry):
-                return class_header(read_jar(entry, lambda archive: archive.read(member)), "%s!/%s" % (entry, member))
-        return None
-
-    def members(self, jar):
-        if jar not in self.jar_members:
-            self.jar_members[jar] = read_jar(jar, lambda archive: frozenset(archive.namelist()))
-        return self.jar_members[jar]
-
-
-def read_jar(jar, read):
-    """jar를 열어 read(archive)의 값을 돌려준다. 깨진 jar면 ValueError."""
-    try:
-        with zipfile.ZipFile(str(jar)) as archive:
-            return read(archive)
-    except (zipfile.BadZipFile, zlib.error, OSError) as error:
-        raise ValueError("classpath의 jar를 읽지 못했다: %s (%s)" % (jar, error))
-
-
-def read_classpath(path):
-    """init script가 쓴 test 실행 classpath 파일(한 줄에 항목 하나)을 읽는다. 없거나 비면 ValueError."""
-    if not Path(path).is_file():
-        raise ValueError("classpath 파일이 없다: %s. ./gradlew test를 -I scripts/ci_test_shard.init.gradle과 함께 돌려야 생긴다"
-                         % path)
-    entries = [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
-    if not entries:
-        raise ValueError("classpath 파일이 비었다: %s" % path)
-    return entries
-
-
-def lineage_headers(names, classpath):
-    """names와 그 조상(부모·인터페이스, 여러 단계)의 머리 목록. classpath에 없는 것은 뺀다."""
-    found, pending = {}, list(names)
-    while pending:
-        name = pending.pop()
-        if name in found:
+            cases += ET.parse(str(path)).getroot().findall("testcase")
+        except ET.ParseError as error:
+            return Discovery("발견 결과 XML을 읽지 못했다: %s (%s)" % (path, error), set(), [], set())
+    if not cases:
+        return Discovery("발견 결과의 testcase가 0개다: %s" % folder, set(), [], set())
+    for case in cases:
+        name = case.get("classname") or ""
+        if lost_name(name):
+            unnamed.append(name)
             continue
-        found[name] = classpath.header(name)
-        if found[name] is not None:
-            pending.extend(found[name].parents)
-    return [header for header in found.values() if header is not None]
+        names.add(name)
+        if case.find("skipped") is None:
+            unskipped.add(name)
+    return Discovery(None, names, sorted(unnamed), unskipped)
 
 
-TestClasses = namedtuple("TestClasses", "runnable by_class_file")
+RECORD_KINDS, RECORD_SHAPES, RECORD_RESULTS = ("test", "suite"), ("leaf", "composite"), ("SUCCESS", "FAILURE", "SKIPPED")
 
 
-def junit_test_classes(headers, names, source_tests, classpath):
-    """names 중 JUnit이 실행할 클래스(runnable): 추상도 인터페이스도 아니고, source_tests(소스 규칙 ①)에 들었거나
-    자기나 조상(부모·인터페이스, 여러 단계)의 클래스 파일에 테스트 주석(합성 주석 포함)이 든 것(클래스 파일 규칙 ②).
-    by_class_file은 runnable 중 ②로 실행 대상인 것이다.
+class RecordError(Exception):
+    """기록 파일이 없거나 모양이 틀렸다."""
 
-    source_tests의 클래스는 머리가 없어도(클래스 파일이 없거나 못 읽음) 넣는다(빠뜨리지 않고 크게 실패하는 쪽).
-    조상은 classpath(headers 밖의 조상)에서 찾고, 없는 조상에서 멈춘다. 같은 조상은 두 번 보지 않는다.
+
+class RecordRow(namedtuple("RecordRow", "kind shape result chain")):
+    """기록 한 줄. chain은 이 이벤트의 클래스 이름(넷째 칸)부터 조상들의 클래스 이름(가까운 것부터)이다."""
+
+    @property
+    def name(self):
+        return self.chain[0]
+
+    @property
+    def root(self):
+        return self.chain[-1]
+
+
+def read_record(path):
+    """발견·실행 기록(탭으로 나눈 줄)을 읽는다. 빈 줄은 건너뛴다."""
+    if not Path(path).is_file():
+        raise RecordError("기록 파일이 없다: %s" % path)
+    rows, bad = [], []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        fields = line.split("\t")
+        if (len(fields) < 4 or fields[0] not in RECORD_KINDS or fields[1] not in RECORD_SHAPES
+                or fields[2] not in RECORD_RESULTS or not all(fields[3:])):
+            bad.append(line)
+            continue
+        rows.append(RecordRow(fields[0], fields[1], fields[2], tuple(fields[3:])))
+    if bad:
+        raise RecordError("기록 파일에 모양이 틀린 줄이 있다: %s. %s" % (path, describe_names(bad)))
+    return rows
+
+
+def record_closure(rows):
+    """기록 닫힘을 어긴 것을 설명하는 문장 목록(ADR ci_lint/03 3절)."""
+    problems = ["조상이 없는 개별 테스트 줄: %s" % row.name
+                for row in rows if row.kind == "test" and row.shape == "leaf" and len(row.chain) < 2]
+    suite_chains = {}
+    for row in rows:
+        if row.kind == "suite":
+            chain = [name for index, name in enumerate(row.chain) if index == 0 or row.chain[index - 1] != name]
+            suite_chains.setdefault(row.name, []).append(chain)
+    for root in set(row.root for row in rows):
+        chains = suite_chains.get(root)
+        if not chains or any(chain != [root] for chain in chains):
+            problems.append("뿌리가 최상위 suite가 아니다: %s" % root)
+    return sorted(set(problems))
+
+
+DiscoveryCheck = namedtuple("DiscoveryCheck", "problems names roots")
+
+
+def record_roots(rows):
+    """{이름: 그 이름을 낸 뿌리 집합}."""
+    roots = {}
+    for row in rows:
+        roots.setdefault(row.name, set()).add(row.root)
+    return roots
+
+
+def check_discovery(discovered_dir, outer, results_dir=None):
+    """발견 검사 D1~D6(ADR ci_lint/03 3절). results_dir를 주면 D2도 한다.
+
+    D는 names, 발견 기록의 이름별 뿌리 집합은 roots로 돌려준다.
     """
-    descriptors = annotation_descriptors(list(headers.values()) + lineage_headers(names, classpath), classpath)
-
-    def has_test(name, seen):
-        own = classpath.header(name)
-        if name in seen or own is None:
-            return False
-        seen.add(name)
-        return bool(own.strings & descriptors) or any(has_test(parent, seen) for parent in own.parents)
-
-    concrete = set(name for name in names if name in headers and not headers[name].flags & (ACC_INTERFACE | ACC_ABSTRACT))
-    by_class_file = set(name for name in concrete if has_test(name, set()))
-    from_sources = set(name for name in names if name in source_tests and (name in concrete or name not in headers))
-    return TestClasses(by_class_file | from_sources, by_class_file)
+    discovery = read_discovered(discovered_dir)
+    problems = []
+    if results_dir is not None and Path(results_dir).resolve() == Path(discovered_dir).resolve():
+        problems.append("D2 발견 폴더와 결과 폴더가 같다: %s. dry-run 결과를 실제 결과로 읽으면 (b)가 공허하게 통과한다"
+                        % Path(results_dir).resolve())
+    if discovery.problem:
+        return DiscoveryCheck(problems + ["D1 " + discovery.problem], set(), {})
+    if discovery.unnamed:
+        problems.append("D3 발견 결과에 클래스 이름을 잃은 줄이 있다(클래스 템플릿 등). classname %s. %s"
+                        % (describe_names(discovery.unnamed), KNOWN_LIMITS))
+    if discovery.unskipped:
+        problems.append("D4 발견 결과에 '건너뜀'이 아닌 줄이 있다. 발견 작업이 dry-run으로 돌지 않았다. %s"
+                        % describe_names(sorted(discovery.unskipped)))
+    unknown = sorted(name for name in discovery.names if outer_class(name) not in outer)
+    if unknown:
+        problems.append("D5 바깥 클래스가 클래스 폴더에 없는 발견 이름이 있다. 어느 묶음에도 배정되지 않는다. %s"
+                        % describe_names(unknown))
+    try:
+        rows = read_record(Path(discovered_dir) / "record.tsv")
+    except RecordError as error:
+        return DiscoveryCheck(problems + ["D6 발견 기록을 믿을 수 없다. %s. %s" % (error, KNOWN_LIMITS)], discovery.names, {})
+    roots = record_roots(rows)
+    broken = record_closure(rows)
+    if broken:
+        problems.append("D6 발견 기록이 기록 닫힘을 어긴다. 기록 코드가 조상을 끝까지 걷지 않았다. %s. %s"
+                        % (describe_names(broken), KNOWN_LIMITS))
+    foreign = sorted(set("%s → %s" % (row.root, row.name) for row in rows
+                         if not lost_name(row.name) and row.name != row.root and not row.name.startswith(row.root + "$")))
+    if foreign:
+        problems.append("D6 바깥 클래스가 다른 뿌리가 낸 이름이 있다(다른 최상위 클래스가 상속한 @Nested 등). "
+                        "@Nested 클래스를 실제로 도는 구체 클래스 안에 선언해야 한다. 뿌리 → 이름 %s. %s"
+                        % (describe_names(foreign), KNOWN_LIMITS))
+    unrecorded = sorted(discovery.names - set(roots))
+    if unrecorded:
+        problems.append("D6 발견 기록에 없는 발견 이름이 있다. 기록 코드가 깨졌다. %s. %s" % (describe_names(unrecorded), KNOWN_LIMITS))
+    return DiscoveryCheck(problems, discovery.names, roots)
 
 
 VerifyReport = namedtuple("VerifyReport", "problems warnings summary")
 
 
-def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_path, weights_path, classpath_path):
-    """한 묶음의 실행 결과가 배정과 맞는지 (a)~(d)로 확인한다."""
+def verify_shard(shard, count, classes_dir, discovered_dir, results_dir, assigned_path, weights_path, run_record_path):
+    """한 묶음의 실행 결과가 배정·발견과 맞는지 (a)~(c), (e), (f)와 D1~D6으로 확인한다(ADR ci_lint/03 3절)."""
     assigned = set(line.strip() for line in Path(assigned_path).read_text(encoding="utf-8").splitlines() if line.strip())
     results = read_results(results_dir)
     executed_outer = set(outer_class(name) for name in results.executed)
-    problems = []
+    outer, _ = list_classes(classes_dir)
+    discovery = check_discovery(discovered_dir, outer, results_dir)
+    problems = list(discovery.problems)
     unassigned = sorted(executed_outer - assigned)
     if unassigned:
         problems.append("(a) 배정하지 않은 클래스가 실행됐다. %s" % describe_names(unassigned))
-    outer, class_files = list_classes(classes_dir)
-    headers, unreadable = read_headers(classes_dir, class_files)
-    entries = read_classpath(classpath_path)
-    known = {**headers, **dict.fromkeys(unreadable)}
-    tests = junit_test_classes(headers, assigned | set(nested_class_names(class_files, assigned)),
-                               scan_test_sources(sources_dir) & assigned, Classpath(entries, known))
-    runnable = tests.runnable
-    if unreadable:
-        problems.append("클래스 파일을 읽지 못했다(CAFEBABE로 시작하지 않거나 잘렸다). %s" % describe_names(sorted(unreadable)))
-    with_tests = runnable & assigned
-    exact = with_tests & tests.by_class_file
-    not_run = sorted((exact - results.executed) | (with_tests - exact - executed_outer))
+    expected = set(name for name in discovery.names if outer_class(name) in assigned)
+    not_run = sorted(expected - results.executed)
     if not_run:
         problems.append("(b) 배정한 테스트 클래스가 실행되지 않았다. %s. %s" % (describe_names(not_run), KNOWN_LIMITS))
-    if not executed_outer:
+    try:
+        run_rows, run_error = read_record(run_record_path), None
+    except RecordError as error:
+        run_rows, run_error = [], error
+    ran_tests = [row for row in run_rows if row.kind == "test" and row.shape == "leaf" and row.result in ("SUCCESS", "FAILURE")]
+    if run_error is not None:
+        problems.append("(f) 실행 기록을 믿을 수 없다. %s. %s" % (run_error, KNOWN_LIMITS))
+    broken = record_closure(run_rows)
+    if broken:
+        problems.append("(f) 실행 기록이 기록 닫힘을 어긴다. %s. %s" % (describe_names(broken), KNOWN_LIMITS))
+    run_roots = record_roots(run_rows)
+    unrecorded = sorted(results.executed - set(run_roots))
+    if unrecorded and run_error is None:
+        problems.append("(f) 결과 XML에 있으나 실행 기록에 없는 이름이 있다. 이 묶음 test가 실행하지 않은 결과가 섞였다. %s. %s"
+                        % (describe_names(unrecorded), KNOWN_LIMITS))
+    differ = ["%s: 실행 {%s}, 발견 {%s}" % (name, ", ".join(sorted(run_roots[name])),
+                                          ", ".join(sorted(discovery.roots.get(name, ()))))
+              for name in sorted(results.executed & set(run_roots)) if run_roots[name] != discovery.roots.get(name, set())]
+    if differ:
+        problems.append("(f) 이름을 낸 뿌리 클래스 집합이 실행과 발견에서 다르다. 한 뿌리가 돌지 않았거나 "
+                        "다른 클래스가 이름을 채웠다. %s. %s" % (describe_names(differ), KNOWN_LIMITS))
+    if not results.executed:
         problems.append("(c) 실행한 클래스가 0개다")
-    nested = sorted(name for name in runnable if "$" in name)
-    nested_missing = [name for name in nested if name not in results.executed]
-    if nested_missing:
-        problems.append("(d) 배정한 클래스에 딸린 중첩 테스트 클래스가 실행되지 않았다. %s. %s"
-                        % (describe_names(nested_missing), KNOWN_LIMITS))
+    elif not ran_tests:
+        problems.append("(c) 실행 기록에 성공하거나 실패한 개별 테스트가 0건이다: %s. 묶음 test가 dry-run으로 돌았는지, "
+                        "이 묶음의 테스트가 모두 건너뛰어졌는지(@Disabled, 가정 실패, 조건부 실행), 호출이 0건인지"
+                        "(빈 스트림을 돌려주는 @TestFactory, allowZeroInvocations = true인 파라미터 테스트) 확인한다. "
+                        "실행 기록이 없으면 (f)가 함께 알린다. %s" % (run_record_path, KNOWN_LIMITS))
+    undiscovered = sorted(results.executed - discovery.names)
+    if undiscovered:
+        problems.append("(e) 발견하지 않은 이름이 실행됐다. 발견이 실제 실행보다 작다. %s. %s"
+                        % (describe_names(undiscovered), KNOWN_LIMITS))
     weights = read_weights(weights_path)
     sizes = [len(names) for names in assign_shards(sorted(outer), weights, count)]
-    nested_ran = [name for name in nested if name in results.executed]
     predicted = sum(class_weight(name, weights) for name in assigned) / 10.0
     ratio = results.seconds / predicted if predicted else None
     warnings = []
@@ -460,9 +420,10 @@ def verify_shard(shard, count, classes_dir, sources_dir, results_dir, assigned_p
         ("전체 클래스(U)", len(outer)),
         ("묶음 크기의 합", sum(sizes)),
         ("배정(A)", len(assigned)),
-        ("테스트가 있는 바깥 클래스(E)", len(with_tests)),
-        ("실행(X)", len(executed_outer)),
-        ("중첩 테스트 클래스", "%d (실행 %d)" % (len(nested), len(nested_ran))),
+        ("발견(D)", len(discovery.names)),
+        ("돌았어야 할 이름(E)", "%d (중첩 %d)" % (len(expected), sum("$" in name for name in expected))),
+        ("실행(X)", "%d (중첩 %d)" % (len(results.executed), sum("$" in name for name in results.executed))),
+        ("성공·실패한 개별 테스트 줄(실행 기록)", len(ran_tests)),
         ("테스트 건수", "통과 %d, 실패 %d, 건너뜀 %d"
          % (results.tests - results.failures - results.skipped, results.failures, results.skipped)),
         ("예측 초", "%.1f" % predicted),
@@ -539,8 +500,8 @@ def run_changes(args):
 
 def run_verify(args):
     try:
-        report = verify_shard(args.shard, args.count, args.classes_dir, args.sources_dir, args.results_dir,
-                              args.assigned, args.weights, args.classpath)
+        report = verify_shard(args.shard, args.count, args.classes_dir, args.discovered_dir, args.results_dir,
+                              args.assigned, args.weights, args.run_record)
     except (ValueError, OSError, ET.ParseError) as error:
         print("::error::묶음 검증을 하지 못했다: %s" % error)
         return 1
@@ -564,7 +525,7 @@ def run_weights(args):
 
 def run_includes(args):
     try:
-        plan = plan_includes(args.classes_dir, args.sources_dir, args.weights, args.shard, args.count)
+        plan = plan_includes(args.classes_dir, args.discovered_dir, args.weights, args.shard, args.count)
         out_dir = Path(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "includes.txt").write_text("".join(pattern + "\n" for pattern in plan.patterns), encoding="utf-8")
@@ -598,7 +559,7 @@ def build_parser():
     includes.add_argument("--shard", type=int, required=True)
     includes.add_argument("--of", type=int, required=True, dest="count")
     includes.add_argument("--classes-dir", default=str(BACKEND_DIR / "build/classes/java/test"))
-    includes.add_argument("--sources-dir", default=str(BACKEND_DIR / "src/test/java"))
+    includes.add_argument("--discovered-dir", default=str(BACKEND_DIR / "build/ci-shard/discovered"))
     includes.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
     includes.add_argument("--out-dir", default=str(BACKEND_DIR / "build/ci-shard"))
     includes.set_defaults(handler=run_includes)
@@ -607,11 +568,11 @@ def build_parser():
     verify.add_argument("--shard", type=int, required=True)
     verify.add_argument("--of", type=int, required=True, dest="count")
     verify.add_argument("--classes-dir", default=str(BACKEND_DIR / "build/classes/java/test"))
-    verify.add_argument("--sources-dir", default=str(BACKEND_DIR / "src/test/java"))
+    verify.add_argument("--discovered-dir", default=str(BACKEND_DIR / "build/ci-shard/discovered"))
     verify.add_argument("--results-dir", default=str(BACKEND_DIR / "build/test-results/test"))
     verify.add_argument("--assigned", default=str(BACKEND_DIR / "build/ci-shard/assigned.txt"))
     verify.add_argument("--weights", default=str(SCRIPTS_DIR / "ci_test_weights.txt"))
-    verify.add_argument("--classpath", default=str(BACKEND_DIR / "build/ci-shard/test-classpath.txt"))
+    verify.add_argument("--run-record", default=str(BACKEND_DIR / "build/ci-shard/run-record.tsv"))
     verify.set_defaults(handler=run_verify)
 
     weights = commands.add_parser("weights", help="결과 XML로 가중치 파일 내용 만들기")
