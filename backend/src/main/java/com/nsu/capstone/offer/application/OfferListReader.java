@@ -56,16 +56,15 @@ class OfferListReader {
         List<MyOfferRow> rows = table.findPageForArtist(artistId, initiator, eventId, offset, limit);
         long total = table.countForArtist(artistId, initiator, eventId);
         boolean active = table.isActive(artistId);
-        Set<UUID> visible = active
-                ? privateEventVisibility.visibleAmong(
-                        artistId,
-                        rows.stream()
-                                .filter(row -> row.offer().status() != OfferStatus.SENT)
-                                .filter(row -> row.event().visibility() == Visibility.PRIVATE)
-                                .map(row -> row.offer().eventId())
-                                .distinct()
-                                .toList())
-                : Set.of();
+        List<UUID> candidates = !active
+                ? List.of()
+                : rows.stream()
+                        .filter(row -> row.offer().status() != OfferStatus.SENT)
+                        .filter(row -> row.event().visibility() == Visibility.PRIVATE)
+                        .map(row -> row.offer().eventId())
+                        .distinct()
+                        .toList();
+        Set<UUID> visible = candidates.isEmpty() ? Set.of() : privateEventVisibility.visibleAmong(artistId, candidates);
         List<MyOfferView> views = rows.stream()
                 .map(row -> new MyOfferView(row.offer(), row.event(), reduced(row, active, visible)))
                 .toList();

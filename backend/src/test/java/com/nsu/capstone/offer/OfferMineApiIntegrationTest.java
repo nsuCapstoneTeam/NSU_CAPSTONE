@@ -4,18 +4,31 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.event.application.PrivateEventVisibility;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.util.Collection;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /** 아티스트의 내 섭외 건 목록(계약 22 §3.2). */
 class OfferMineApiIntegrationTest extends OfferIntegrationTestBase {
+
+    @MockitoSpyBean
+    PrivateEventVisibility privateEventVisibility;
 
     @Test
     void 아티스트는_내_섭외_건을_행사_요약과_함께_본다() throws Exception {
@@ -247,6 +260,42 @@ class OfferMineApiIntegrationTest extends OfferIntegrationTestBase {
                 .doesNotContain("budgetMin")
                 .doesNotContain("description")
                 .doesNotContain("eventPartnerId");
+    }
+
+    @Test
+    void 판정은_한_페이지에서_끝난_PRIVATE_섭외_건을_모아_한_번만_부른다() throws Exception {
+        matchPrivateEvents(artist);
+        UUID first = newPrivateEvent();
+        UUID second = newPrivateEvent();
+        insertOffer(UUID.randomUUID(), first, partner, artist, "ARTIST", "CANCELLED");
+        insertOffer(UUID.randomUUID(), second, partner, artist, "EVENT_PARTNER", "REJECTED");
+        insertOffer(UUID.randomUUID(), newPrivateEvent(), partner, artist, "ARTIST", "SENT");
+        insertOffer(UUID.randomUUID(), newEvent(), partner, artist, "ARTIST", "CANCELLED");
+        clearInvocations(privateEventVisibility);
+
+        myOffers(artist)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(4));
+
+        ArgumentCaptor<Collection<UUID>> candidates = ArgumentCaptor.captor();
+        verify(privateEventVisibility, times(1)).visibleAmong(eq(artist.getId()), candidates.capture());
+        assertThat(candidates.getValue()).containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void 줄일_후보가_없거나_호출자가_ACTIVE가_아니면_판정을_부르지_않는다() throws Exception {
+        UUID privateEvent = newPrivateEvent();
+        insertOffer(UUID.randomUUID(), privateEvent, partner, artist, "ARTIST", "SENT");
+        insertOffer(UUID.randomUUID(), newEvent(), partner, artist, "ARTIST", "CANCELLED");
+        UUID ended = newPrivateEvent();
+        insertOffer(UUID.randomUUID(), ended, partner, artist, "ARTIST", "CANCELLED");
+        clearInvocations(privateEventVisibility);
+        String token = bearer(artist);
+        myOffers(artist, "eventId", privateEvent.toString()).andExpect(status().isOk());
+        changeStatus(artist, "SUSPENDED");
+        mockMvc.perform(get("/api/v1/me/offers").header("Authorization", token)).andExpect(status().isOk());
+
+        verify(privateEventVisibility, never()).visibleAmong(any(), any());
     }
 
     @Test
