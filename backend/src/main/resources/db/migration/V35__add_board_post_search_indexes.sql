@@ -25,6 +25,6 @@ BEGIN
            AND pg_get_indexdef(i.indexrelid) IN (
                'CREATE INDEX idx_board_posts_title_trgm ON public.board_posts USING gin (title gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)',
                'CREATE INDEX idx_board_posts_body_trgm ON public.board_posts USING gin (body gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)')) <> 2 THEN
-        RAISE EXCEPTION 'board_posts의 trigram 인덱스 둘이 V36 정의와 다르다(같은 이름의 다른 객체가 있을 수 있다)';
+        RAISE EXCEPTION 'board_posts의 trigram 인덱스 둘이 V35 정의와 다르다(같은 이름의 다른 객체가 있을 수 있다)';
     END IF;
 END $$;

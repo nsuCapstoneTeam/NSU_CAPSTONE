@@ -80,9 +80,9 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(trigrams).isNotEmpty();
     }
 
-    /** V36의 CREATE ... IF NOT EXISTS는 이름만 보므로, 끝의 확인이 다른 객체를 거른다(ADR board_posts/03 "잠금과 순서"). */
+    /** V35의 CREATE ... IF NOT EXISTS는 이름만 보므로, 끝의 확인이 다른 객체를 거른다(ADR board_posts/03 "잠금과 순서"). */
     @Test
-    void V36_끝의_정의_확인은_같은_이름의_다른_객체가_있으면_파일_전체를_되돌린다() throws Exception {
+    void V35_끝의_정의_확인은_같은_이름의_다른_객체가_있으면_파일_전체를_되돌린다() throws Exception {
         String migration = searchIndexMigration();
         try (Connection connection = jdbcTemplate.getDataSource().getConnection()) {
             connection.setAutoCommit(false);
@@ -94,7 +94,7 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
 
                 assertThatThrownBy(() -> statement.execute(migration))
                         .isInstanceOf(SQLException.class)
-                        .hasMessageContaining("trigram 인덱스 둘이 V36 정의와 다르다");
+                        .hasMessageContaining("trigram 인덱스 둘이 V35 정의와 다르다");
             } finally {
                 connection.rollback();
             }
@@ -102,7 +102,7 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
-    void V36_본문은_정의가_같은_DB에서는_다시_돌려도_지나간다() throws Exception {
+    void V35_본문은_정의가_같은_DB에서는_다시_돌려도_지나간다() throws Exception {
         String migration = searchIndexMigration();
         try (Connection connection = jdbcTemplate.getDataSource().getConnection()) {
             connection.setAutoCommit(false);
