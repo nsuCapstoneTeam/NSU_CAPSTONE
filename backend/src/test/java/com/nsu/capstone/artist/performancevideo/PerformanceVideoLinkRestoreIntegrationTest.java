@@ -499,6 +499,40 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 .andExpect(jsonPath("$.items.length()").value(0));
     }
 
+    /**
+     * 복원은 ADR 01의 {@code BEGIN ISOLATION LEVEL READ COMMITTED}로 시작한다. DB 기본 격리 수준이 REPEATABLE READ면 스냅숏이 적재 전에
+     * 고정돼, 적재하는 동안 커밋된 앱 삭제의 기록을 표 잠금 뒤에도 보지 못하고 그 링크를 되살린다.
+     */
+    @Test
+    void DB_기본_격리_수준이_REPEATABLE_READ여도_적재_중에_앱이_지운_링크는_복원되지_않는다() throws Exception {
+        UUID lost = UUID.randomUUID();
+        List<String> backup = List.of(backupRow(lost, artist.getId(), "AAAAAAAAA01"));
+
+        useDefaultIsolation(dataSource, "= 'repeatable read'");
+        try {
+            restore(
+                    backup,
+                    "now()",
+                    at -> {
+                        try {
+                            deleteLink(artist, lost.toString()).andExpect(status().isNoContent());
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    },
+                    () -> {});
+        } finally {
+            useDefaultIsolation(dataSource, "TO DEFAULT");
+        }
+
+        assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                .isEqualTo("read committed");
+        assertThat(totalRows()).as("복원된 행").isZero();
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
     private void restore(List<String> backupRows) throws SQLException {
         restore(backupRows, OffsetDateTime.now());
     }
@@ -511,7 +545,8 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     /**
-     * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 지운 링크 기록을 지우는 문장은 없다(16번).
+     * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신하고, 1단계의
+     * {@code BEGIN ISOLATION LEVEL READ COMMITTED}는 첫 문장 {@code SET TRANSACTION ISOLATION LEVEL READ COMMITTED}로 쓴다. 지운 링크 기록을 지우는 문장은 없다(16번).
      * 실패하면 전체를 롤백하고 예외를 다시 던진다.
      *
      * @param backupRows 백업의 행(VALUES 한 줄씩)
@@ -525,6 +560,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
+                statement.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
                 statement.execute("SET LOCAL lock_timeout = '3s'");
                 OffsetDateTime backupAt;
                 try (ResultSet result = statement.executeQuery("SELECT " + backupAtSql)) {

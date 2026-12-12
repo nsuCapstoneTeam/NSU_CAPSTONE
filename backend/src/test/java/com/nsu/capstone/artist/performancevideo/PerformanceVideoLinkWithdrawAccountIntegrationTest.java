@@ -107,6 +107,39 @@ class PerformanceVideoLinkWithdrawAccountIntegrationTest extends PerformanceVide
         assertThat(recordRows(othersRecent)).as("다른 아티스트의 35일 안 기록").isOne();
     }
 
+    /** 탈퇴가 링크 여럿을 지워 기록이 여러 줄 생겨도 만료 기록 정리는 트랜잭션당 한 번이라 100개까지다(ADR 01 15번 "경계"). */
+    @Test
+    void 링크가_여럿인_아티스트의_탈퇴는_다른_아티스트의_만료_기록을_100개까지만_지우고_성공한다() {
+        User other = newUser(UserRole.ARTIST, "withdraw-cleanup-other@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상 하나");
+        insertRow(artist, "YOUTUBE", OTHER_VIDEO_ID, null, "내 영상 둘");
+        insertExpiredRecords(other, 150);
+
+        String result = withdraw(artist);
+
+        assertThat(result).isEqualTo("WITHDRAWN");
+        assertThat(deletionRows(artist)).as("탈퇴한 아티스트의 기록").isZero();
+        assertThat(expiredRecords()).as("한 트랜잭션이 지우고 남은 만료 기록").isEqualTo(50);
+    }
+
+    private void insertExpiredRecords(User owner, int count) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.execute("SET LOCAL session_replication_role = replica");
+            jdbcTemplate.update(
+                    "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                            + " SELECT gen_random_uuid(), ?, now() - interval '40 days' - n * interval '1 second'"
+                            + " FROM generate_series(1, ?) AS n",
+                    owner.getId(),
+                    count);
+        });
+    }
+
+    private long expiredRecords() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM performance_video_link_deletions WHERE deleted_at < now() - interval '35 days'",
+                Long.class);
+    }
+
     /** 정리 트리거가 이 삽입에서 돌지 않게, 트리거를 끈 트랜잭션에서 {@code daysAgo}일 전 기록을 넣는다. */
     private UUID insertExpiredRecord(User owner, int daysAgo) {
         UUID id = UUID.randomUUID();

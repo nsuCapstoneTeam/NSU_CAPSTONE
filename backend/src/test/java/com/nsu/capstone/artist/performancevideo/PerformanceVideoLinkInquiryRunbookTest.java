@@ -192,6 +192,30 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         assertThat(videoIds(inquiry(reborn))).containsExactly(VIDEO_B);
     }
 
+    /** 특성 시험: 신고 뒤 같은 영상을 다시 넣으면 둘 다 참이고, 회신 표는 `listed_now`를 먼저 본다. */
+    @Test
+    void 신고_처리_뒤_같은_영상을_다시_넣으면_taken_down과_listed_now가_함께_참이다() throws Exception {
+        insertRow(artist, "YOUTUBE", VIDEO_A, null, "신고된 영상");
+        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.takedownSql("YOUTUBE", VIDEO_A, ""));
+        insertRow(artist, "YOUTUBE", VIDEO_A, null, "다시 넣은 영상");
+
+        assertThat(inquiry(artist)).singleElement().satisfies(row -> {
+            assertThat(row.get("taken_down")).isEqualTo("t");
+            assertThat(row.get("listed_now")).isEqualTo("t");
+        });
+    }
+
+    @Test
+    void 회신_표는_listed_now_줄이_taken_down_줄보다_앞이고_처음_맞는_줄로_회신한다고_적는다() throws IOException {
+        String section = section();
+        int listed = section.indexOf("| 둘째 조회의 줄이 `listed_now` 참 |");
+        int takenDown = section.indexOf("| 둘째 조회의 줄이 `listed_now` 거짓이고, `taken_down` 참이거나");
+        assertThat(listed).as("listed_now 줄").isNotNegative();
+        assertThat(takenDown).as("taken_down 줄").isNotNegative();
+        assertThat(listed).as("listed_now 줄이 앞이다").isLessThan(takenDown);
+        assertThat(section).contains("처음 맞는 줄로 회신한다");
+    }
+
     @Test
     void 운영자는_링크_표에_직접_넣지_않고_아티스트가_앱으로_다시_넣는다고_적는다() throws IOException {
         assertThat(section()).contains("운영자는 링크 표에 직접 넣지 않는다").contains("아티스트가 마이페이지 \"공연 영상\"에서 같은 주소로 다시 넣는 것이다");

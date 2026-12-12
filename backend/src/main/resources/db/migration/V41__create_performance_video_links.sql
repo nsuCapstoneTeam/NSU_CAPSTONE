@@ -160,11 +160,17 @@ END $$;
 
 -- 35일보다 오래된 기록은 복원에 쓰이지 않는다(ADR 15번). 운영자 작업 없이 커밋 때 정리한다(아래 지연 제약 트리거).
 -- 색인으로 만료된 기록만 찾고, 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛴다(기다리면 교착).
+-- 행 트리거라 한 트랜잭션이 기록을 여러 줄 쓰면 줄마다 돈다. 트랜잭션 범위 설정(set_config의 마지막 인자 true)에 표시를 남겨
+-- 한 트랜잭션에서는 한 번만 지운다. 안 그러면 밀린 만료 기록이 100개를 넘을 때 줄마다 100개씩 더 지워 한 커밋이 오래 걸린다.
 CREATE FUNCTION performance_video_links_cleanup_deletions() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
+    IF current_setting('nsu.pvl_deletions_cleanup_done', true) = 'on' THEN
+        RETURN NULL;
+    END IF;
+    PERFORM set_config('nsu.pvl_deletions_cleanup_done', 'on', true);
     EXECUTE format('DELETE FROM %1$I.performance_video_link_deletions WHERE (id, artist_id) IN ('
                    'SELECT id, artist_id FROM %1$I.performance_video_link_deletions'
                    ' WHERE deleted_at < now() - interval ''35 days'''

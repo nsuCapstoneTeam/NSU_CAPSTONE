@@ -29,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 17 §9 "runbook": runbook의 "공연 영상 링크 찾기"·"공연 영상 링크 신고 처리 SQL"·"공연 영상 링크 신고 처리 뒤 확인" 절 SQL을 실제 PostgreSQL에서 돌린다
@@ -49,6 +51,9 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
     @Autowired
     DataSource dataSource;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
@@ -253,6 +258,40 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .contains(recent)
                 .doesNotContain(old)
                 .hasSize(2);
+    }
+
+    /** 신고 처리 한 번이 여러 아티스트의 링크를 지워도 만료 기록 정리는 트랜잭션당 한 번이라 100개까지다(ADR 01 15번 "경계"). */
+    @Test
+    void 신고_처리_SQL이_여러_아티스트의_링크를_지워도_만료_기록은_100개까지만_지운다() throws IOException {
+        User other = newUser(UserRole.ARTIST, "takedown-cleanup-other@example.com");
+        User bystander = newUser(UserRole.ARTIST, "takedown-cleanup-bystander@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
+        insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
+        insertExpiredRecords(bystander, 150);
+
+        runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+
+        assertThat(linkRows(artist) + linkRows(other)).as("신고 처리가 지운 뒤 남은 링크").isZero();
+        assertThat(expiredRecords()).as("한 트랜잭션이 지우고 남은 만료 기록").isEqualTo(50);
+    }
+
+    /** 정리 트리거가 이 삽입에서 돌지 않게, 트리거를 끈 트랜잭션에서 만료 기록을 넣는다. */
+    private void insertExpiredRecords(User owner, int count) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.execute("SET LOCAL session_replication_role = replica");
+            jdbcTemplate.update(
+                    "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                            + " SELECT gen_random_uuid(), ?, now() - interval '40 days' - n * interval '1 second'"
+                            + " FROM generate_series(1, ?) AS n",
+                    owner.getId(),
+                    count);
+        });
+    }
+
+    private long expiredRecords() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM performance_video_link_deletions WHERE deleted_at < now() - interval '35 days'",
+                Long.class);
     }
 
     @Test
