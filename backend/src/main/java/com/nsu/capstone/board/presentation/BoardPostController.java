@@ -32,6 +32,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -94,6 +95,32 @@ public class BoardPostController {
         BoardPostResponse created = BoardPostResponse.from(posts.create(userId(jwt), key, submission));
         return ResponseEntity.created(URI.create("/api/v1/board-posts/" + created.id()))
                 .body(created);
+    }
+
+    @PutMapping("/{postId}")
+    @UserRequestLimit(RequestBudget.BOARD_POST)
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_BOARD_POST_ID, VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(작성자 아님·정지), IDENTITY_VERIFICATION_REQUIRED, PROFILE_REQUIRED,"
+                    + " DEMO_WRITE_NOT_ALLOWED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "BOARD_POST_NOT_FOUND(없는 글, 지운 글. 작성자도)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "BOARD_POST_BUSY(잠금 3초 대기 초과, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    public BoardPostResponse edit(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String postId, @RequestBody BoardPostRequest request) {
+        PostSubmission submission = new PostSubmission(request.category(), request.title(), request.body());
+        return BoardPostResponse.from(posts.edit(userId(jwt), postId(postId), submission));
     }
 
     @DeleteMapping("/{postId}")

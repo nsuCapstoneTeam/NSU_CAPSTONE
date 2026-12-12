@@ -101,6 +101,13 @@ export default function Matching({ search, setSearch, sessionKey }) {
                                 disabled={full}
                                 onChange={() => setSelection((prev) => toggleChoice(prev, axis.key, code))}
                               />
+                              {axis.key === 'genres' && (
+                                <span
+                                  className="genre-dot"
+                                  style={{ background: `var(--genre-${code.toLowerCase()})` }}
+                                  aria-hidden="true"
+                                />
+                              )}
                               {name}
                             </label>
                           );
@@ -238,10 +245,16 @@ export default function Matching({ search, setSearch, sessionKey }) {
                     <p>음악 조건은 순위를 정하는 데 쓰여서, 조건을 바꿔도 같은 결과일 수 있어요.</p>
                   </div>
                 ) : (
-                  <RecommendationList
-                    key={last.searchedAt}
-                    items={results.recommendations}
-                  />
+                  <>
+                    {state.isDemo && (
+                      <p className="rec-sound-note">체험판의 곡 듣기는 실제 곡 대신 그 곡의 박자를 짧은 소리로 들려줘요.</p>
+                    )}
+                    <RecommendationList
+                      key={last.searchedAt}
+                      items={results.recommendations}
+                      canPlay={state.isDemo}
+                    />
+                  </>
                 )}
               </>
             )}

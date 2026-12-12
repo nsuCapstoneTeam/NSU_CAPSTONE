@@ -45,6 +45,11 @@ public class BoardPosts {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BoardPostView edit(UUID callerId, UUID postId, PostSubmission submission) {
+        return withLockCap(callerId, () -> doEdit(callerId, postId, submission));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(UUID callerId, UUID postId) {
         withLockCap(callerId, () -> {
             doDelete(callerId, postId);
@@ -82,6 +87,30 @@ public class BoardPosts {
         return view(post, callerId);
     }
 
+    private BoardPostView doEdit(UUID callerId, UUID postId, PostSubmission submission) {
+        // 쓰기 자격이 내용 검사와 글 조회보다 앞이다. 자격이 없는 사람은 글이 있는지, 누구 글인지 알 수 없다(14 §7.1)
+        authors.requireWriter(callerId);
+        PostDraft draft = PostDraft.parse(submission);
+        BoardPost post = store.lockOwnLive(postId, callerId).orElseThrow(() -> notEditable(postId, callerId));
+        if (post.hasSameContent(draft)) {
+            return view(post, callerId);
+        }
+        // DB 값과 같도록 저장 전에 마이크로초로 자른다
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        store.update(postId, draft, now);
+        return view(post.edited(draft, now), callerId);
+    }
+
+    /**
+     * 작성자의 지우지 않은 글을 잠그지 못했다. 지운 글은 작성자에게도 없는 글과 같다. 지우지 않은 남의 글만 403이다(14 §7.1).
+     */
+    private BusinessException notEditable(UUID postId, UUID callerId) {
+        boolean othersLivePost = store.owner(postId)
+                .filter(owner -> owner.deletedAt() == null && !owner.authorId().equals(callerId))
+                .isPresent();
+        return new BusinessException(othersLivePost ? ErrorCode.ACCESS_DENIED : ErrorCode.BOARD_POST_NOT_FOUND);
+    }
+
     private void doDelete(UUID callerId, UUID postId) {
         if (store.softDelete(postId, callerId, clock.instant().truncatedTo(ChronoUnit.MICROS))) {
             return;
@@ -113,7 +142,7 @@ public class BoardPosts {
      * 올려 500과 오류 로그로 남긴다(14 계약 §8.1).
      */
     private <T> T withLockCap(UUID callerId, Supplier<T> action) {
-        // shortcut: 잠금 하나당 3초만 제한하고 요청 전체의 상한은 없다(작성은 최대 2번 약 6초), 계약 §8.1이 바뀌면 다시 본다
+        // shortcut: 잠금 하나당 3초만 제한하고 요청 전체의 상한은 없다(작성·수정은 최대 2번 약 6초), 계약 §8.1이 바뀌면 다시 본다
         store.limitLockWait();
         try {
             return action.get();
@@ -165,6 +194,7 @@ public class BoardPosts {
                 post.body(),
                 author,
                 post.authorId().equals(callerId),
-                post.createdAt());
+                post.createdAt(),
+                post.editedAt());
     }
 }
