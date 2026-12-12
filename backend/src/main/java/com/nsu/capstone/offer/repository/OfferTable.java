@@ -146,6 +146,20 @@ public class OfferTable {
         return statement;
     }
 
+    /**
+     * 행사의 섭외 건 중 아티스트가 ACTIVE인 것이 있으면 그 아티스트의 users 행을 id 순서로 FOR SHARE 잠그고 true다. 잠그는
+     * 순서를 정해 두면 정지·탈퇴를 처리하는 쪽과 교착하지 않는다.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockActiveArtistsOf(UUID eventId) {
+        return !jdbc.sql("""
+                        SELECT u.id FROM users u
+                         WHERE u.id IN (SELECT o.artist_id FROM offers o WHERE o.event_id = :eventId)
+                           AND u.status = 'ACTIVE'
+                         ORDER BY u.id
+                           FOR SHARE OF u""").param("eventId", eventId).query(UUID.class).list().isEmpty();
+    }
+
     /** 그 사용자가 지금 ACTIVE인지 잠그지 않고 읽는다. */
     public boolean isActive(UUID userId) {
         return jdbc.sql("SELECT 1 FROM users WHERE id = :userId AND status = 'ACTIVE'")

@@ -28,7 +28,7 @@ class EventViewLogTest {
     private final EventRepository repository = mock(EventRepository.class);
     private final EventAccess access = new EventAccess(repository, (event, viewerId) -> true, BEFORE_START);
     private final EventService service =
-            new EventService(repository, mock(RegionRepository.class), access, BEFORE_START);
+            new EventService(repository, mock(RegionRepository.class), access, BEFORE_START, mock(HasOffers.class));
 
     @Test
     @DisplayName("등록자가 아닌 사람의 PRIVATE 상세 조회는 INFO 한 줄을 남긴다")
