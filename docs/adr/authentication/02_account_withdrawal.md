@@ -33,7 +33,7 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 
 ### D4. 파기 실행 경로
 
-사용자 API와 운영자 처리 절차는 같은 DB 파기 규칙을 사용한다. 임의의 상태 변경 SQL은 완전한 탈퇴 처리로 취급하지 않는다. 운영자가 탈퇴를 처리할 때도 상태만 바꾸는 SQL을 쓰지 않고 같은 탈퇴 절차를 실행하도록 runbook에 적는다. 탈퇴 트랜잭션은 `READ COMMITTED`를 사용하며 아티스트 프로필(V11)·재생 기록(V25)·프로필 이미지(V29)·관심 아티스트(V31)·증빙 확인 희망 항목(V38)은 상태 전환 트리거가 처리한다. 그 밖의 데이터는 아래 순서 제약을 지키는 명시적 탈퇴 절차에서 처리한다. 탈퇴 절차는 먼저 `users` 상태를 `WITHDRAWN`으로 바꾸고(V11 트리거가 이때 실행된다), 그다음 다른 표를 지운다. 쓰기 경로가 `users` 행을 잠그고 `ACTIVE`를 확인하므로, 상태를 먼저 바꿔야 그사이 커밋된 쓰기를 뒤의 `DELETE`가 보고 지우고, 늦은 쓰기는 거절된다. 교착(`40P01`)으로 끊기면 탈퇴 전체가 롤백되므로 처음부터 다시 실행한다. 잠금이 겹치는 경로는 기존 모듈·운영 SQL과 순서를 맞추고, 잠금 대기에 상한을 둔다. 구체적인 잠금 획득 순서는 선행 PR 병합 후 구현 설계에서 대조한다.
+사용자 API와 운영자 처리 절차는 같은 DB 파기 규칙을 사용한다. 임의의 상태 변경 SQL은 완전한 탈퇴 처리로 취급하지 않는다. 운영자가 탈퇴를 처리할 때도 상태만 바꾸는 SQL을 쓰지 않고 같은 탈퇴 절차를 실행하도록 runbook에 적는다. 탈퇴 트랜잭션은 `READ COMMITTED`를 사용하며 아티스트 프로필(V11)·재생 기록(V25)·프로필 이미지(V29)·관심 아티스트(V31)·증빙 확인 희망 항목(V38)·섭외 건(V39)은 상태 전환 트리거가 처리한다. 그 밖의 데이터는 아래 순서 제약을 지키는 명시적 탈퇴 절차에서 처리한다. 탈퇴 절차는 먼저 `users` 상태를 `WITHDRAWN`으로 바꾸고(V11 트리거가 이때 실행된다), 그다음 다른 표를 지운다. 쓰기 경로가 `users` 행을 잠그고 `ACTIVE`를 확인하므로, 상태를 먼저 바꿔야 그사이 커밋된 쓰기를 뒤의 `DELETE`가 보고 지우고, 늦은 쓰기는 거절된다. 교착(`40P01`)으로 끊기면 탈퇴 전체가 롤백되므로 처음부터 다시 실행한다. 잠금이 겹치는 경로는 기존 모듈·운영 SQL과 순서를 맞추고, 잠금 대기에 상한을 둔다. 구체적인 잠금 획득 순서는 선행 PR 병합 후 구현 설계에서 대조한다.
 
 | 데이터 | 처리안 |
 | --- | --- |
@@ -46,9 +46,10 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `external_account_audit_events` | D6에 따라 탈퇴 트랜잭션에서 파기한다. |
 | `user_terms_agreements` | D7에 따라 탈퇴 트랜잭션에서 파기한다. |
 | `artist_schedules` | 상태 UPDATE 다음에 `DELETE FROM artist_schedules WHERE user_id = :id`로 파기한다. 아티스트별 일정 잠금은 잡지 않는다. 표와 삽입 가드 트리거는 NSU-120([PR #282](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/282))이 만든다. |
-| `events` | D8에 따라 소프트 삭제하고 자유 입력 칸을 비운다. |
+| `events` | D8에 따라 소프트 삭제하고 자유 입력 칸(장소 주소 `venue_address` 포함)을 비운다. |
 | 곡·AI Sample | D2를 따른다. 삭제 사유 `ACCOUNT_WITHDRAWN`으로 소프트 삭제하고, 본인확인 참조(`registration_identity_verification_id`)를 비운다. 파일은 삭제한 곡의 정리 작업이 지운다([ADR music_upload/09](../music_upload/09_music_delete.md)). 곡 행(`title`, 등록번호·등록부·대조 시각, 파일 해시)과 권리 서류·음원 revision 행은 남고, 권리 중단 상태에서 지운 곡의 서류 파일도 남는다. 보관 기준은 NSU-104·NSU-185가 정한다. |
 | `saved_artists` | V31 트리거가 상태 전환 때 저장한 쪽과 저장된 쪽의 행을 지운다. |
+| `offers` | V39 트리거가 상태 전환 때 그 회원이 보낸 섭외 건과 받은 섭외 건을 `id` 순서로 잠근 뒤 지운다. 명시적 절차를 고른 이유(advisory lock, 삭제 순서, 보존 조건)가 이 표에는 없어 상태 트리거로 처리한다([ADR offers/00](../offers/00_offers_and_applications.md) 결정 16). |
 | `performance_video_links`, `performance_video_link_takedowns`, `performance_video_link_deletions` | #420(V41)의 탈퇴 트리거가 상태 전환 때 그 아티스트의 링크, 그 아티스트를 대상으로 한 신고 처리 기록, 그 아티스트의 지운 링크 기록을 지운다(링크 → 신고 처리 기록 → 지운 링크 기록 순). 대상이 빈 신고 처리 기록은 회원을 가리키지 않아 남는다. 이미 탈퇴한 계정에는 남을 행이 없어 `withdraw_account()`의 잔여물 정리에 넣지 않는다([ADR external_links/01](../external_links/01_performance_video_links.md) 7번·15번). |
 | `profile_images` | V29 트리거가 상태 전환 때 행을 지우고 파일 키를 삭제 대기열에 넣는다([ADR profile_image/00](../profile_image/00_profile_image_api.md) D9). |
 | `event_stage_plans`, `event_stage_plan_deletions` | 행사를 소프트 삭제할 때(`events.deleted_at`, 탈퇴 포함) V37 트리거가 같은 트랜잭션에서 도면 행을 지우고 파일 키를 `event_stage_plan_deletions`에 넣는다. 파일은 정리 작업이 지운다. 행사 소프트 삭제는 `READ COMMITTED`여야 한다([ADR event_stage_plan/00](../event_stage_plan/00_event_stage_plan_api.md) D7). |
@@ -76,7 +77,7 @@ NSU-33(PR #256)이 이 이슈에 맡긴 결정이다. `evidence_verifications`�
 탈퇴 시점의 처리만 정한다. 삭제한 행사의 일반 보관 기간과 완전 삭제는 NSU-97이 정한다. [NSU-97](https://linear.app/nsu-capstone/issue/NSU-97) · [행사 삭제 ADR](../event_management/02_event_soft_delete.md)
 
 - 탈퇴한 EVENT_PARTNER의 활성 행사는 소프트 삭제하고, 이미 삭제된 행사는 삭제 상태를 유지한다.
-- 개인정보가 들어갈 수 있는 자유 입력 칸 `description`, `other_conditions`, `rehearsal`, `stage_size`, `microphones`, `instruments`를 비운다. NOT NULL인 `name`·`venue`는 고정 대체값으로 바꾼다.
+- 개인정보가 들어갈 수 있는 자유 입력 칸 `description`, `other_conditions`, `rehearsal`, `stage_size`, `microphones`, `instruments`, `venue_address`(장소 주소, NSU-257 [ADR event_management/09](../event_management/09_event_venue_address.md) 결정 7)를 비운다. NOT NULL인 `name`·`venue`는 고정 대체값으로 바꾼다.
 - 구조화 값(행사 종류, 일시, 지역, 장르, 예산, 인원 등)과 `created_at`·`deleted_at`은 남긴다. 추천 생성 횟수는 추천 결과의 요청자와 생성 시각으로 세므로 그대로 유지된다.
 - 추천 결과 표는 아직 `main`에 없다. 그 표가 행사 값을 복제하면 같은 칸을 비우는 처리를 그 표를 만드는 이슈에서 더한다.
 - 새 UUID로 재가입한 사용자의 횟수까지 연결하는 정책은 범위 밖이다.

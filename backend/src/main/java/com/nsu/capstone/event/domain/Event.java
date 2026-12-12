@@ -61,6 +61,10 @@ public class Event {
     @Column(name = "venue_type", length = 32)
     private VenueType venueType;
 
+    /** 장소 주소(ADR event_management/09). 선택 항목이고 null은 "주소 없음"이다. 좌표는 저장하지 않는다. */
+    @Column(name = "venue_address", length = 200)
+    private String venueAddress;
+
     @Column(name = "region_code", nullable = false, length = 5)
     private String regionCode;
 
@@ -186,6 +190,7 @@ public class Event {
         this.performanceMinutes = content.performanceMinutes();
         this.venue = content.venue();
         this.venueType = content.venueType();
+        this.venueAddress = content.venueAddress();
         this.regionCode = content.regionCode();
         this.artistType = content.artistType();
         this.genres = List.copyOf(content.genres());

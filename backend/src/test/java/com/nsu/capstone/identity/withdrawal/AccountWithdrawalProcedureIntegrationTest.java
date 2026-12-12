@@ -215,6 +215,7 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
                 "trg_users_withdrawal_delete_artist_profile",
                 "trg_users_withdrawal_delete_audio_url_issuances",
                 "trg_users_erase_saved_artists_on_withdrawal",
+                "trg_users_erase_offers_on_withdrawal",
                 "trg_users_erase_evidence_verification_wishes_on_withdrawal");
         triggers.forEach(trigger -> jdbcTemplate.execute("ALTER TABLE users DISABLE TRIGGER " + trigger));
         try {
@@ -225,6 +226,7 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
         assertThat(count("artist_profiles", "user_id", artist)).isOne();
         assertThat(count("audio_url_issuances", "user_id", artist)).isPositive();
         assertThat(count("saved_artists", "artist_id", artist)).isPositive();
+        assertThat(erasedRows(artist).get("offers")).isPositive();
         assertThat(count("evidence_verification_wishes", "artist_id", artist)).isPositive();
 
         assertThat(withdraw(artist.getId())).isEqualTo("ALREADY_WITHDRAWN");
@@ -232,6 +234,7 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
         assertThat(count("artist_profiles", "user_id", artist)).isZero();
         assertThat(count("audio_url_issuances", "user_id", artist)).isZero();
         assertThat(count("saved_artists", "artist_id", artist)).isZero();
+        assertThat(erasedRows(artist).get("offers")).isZero();
         assertThat(count("evidence_verification_wishes", "artist_id", artist)).isZero();
     }
 
@@ -421,6 +424,14 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
         }) {
             rows.put(table, count(table, "artist_id", artist));
         }
+        // 섭외 건은 당사자 열이 둘이다(보낸 쪽과 받은 쪽을 가리지 않고 지운다)
+        rows.put(
+                "offers",
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM offers WHERE event_partner_id = ? OR artist_id = ?",
+                        Long.class,
+                        artist.getId(),
+                        artist.getId()));
         return rows;
     }
 }

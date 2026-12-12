@@ -266,6 +266,7 @@ public final class DemoRoundSeed {
                 30,
                 "시연 공연장(가상)",
                 null,
+                null,
                 REGION,
                 null,
                 List.of(Genre.POP, Genre.BALLAD),
