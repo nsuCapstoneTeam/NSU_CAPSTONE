@@ -23,6 +23,7 @@ import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
@@ -73,13 +75,155 @@ public class ImageNormalizerTest {
             String format, int width, int height, int expectedWidth, int expectedHeight) {
         NormalizedImage result = codec.normalize(encode(filled(width, height, Color.BLUE), format));
 
-        assertThat(result.jpeg()).startsWith(0xFF, 0xD8, 0xFF);
+        assertThat(bytes(result)).startsWith(0xFF, 0xD8, 0xFF);
         assertThat(result.width()).isEqualTo(expectedWidth);
         assertThat(result.height()).isEqualTo(expectedHeight);
-        BufferedImage stored = decode(result.jpeg());
+        BufferedImage stored = decode(bytes(result));
         assertThat(stored.getWidth()).isEqualTo(expectedWidth);
         assertThat(stored.getHeight()).isEqualTo(expectedHeight);
         assertColor(stored, expectedWidth / 2, expectedHeight / 2, Color.BLUE);
+    }
+
+    /** 출력 512px는 옮기기 전과 같은 간격으로 읽는다. 프로필 이미지의 동작이 바뀌지 않는다(ADR event_stage_plan/00 C2). */
+    @ParameterizedTest(name = "{0}x{1}, 픽셀당 {2}바이트")
+    @CsvSource({
+        "100, 50, 4",
+        "1000, 500, 4",
+        "1024, 1024, 4",
+        "2047, 2047, 12",
+        "7000, 3500, 4",
+        "8192, 1, 4",
+        "7071, 7071, 8",
+        "8192, 6103, 8",
+        "4000, 3000, 3",
+    })
+    void 출력_512px의_건너뛰기_간격은_옮기기_전_식과_같다(int width, int height, int bytesPerPixel) {
+        int before = Math.max(1, Math.max(width, height) / 1024);
+
+        assertThat(ImageNormalizer.subsamplingStep(width, height, bytesPerPixel, 512))
+                .isEqualTo(before);
+    }
+
+    /** 출력 2,048px면 같은 식으로는 5,000만 화소를 그대로 펼친다. 펼친 버퍼를 48MiB 이하로 묶는 가장 작은 간격을 쓴다(ADR event_stage_plan/00 D4). */
+    @ParameterizedTest(name = "{0}x{1}, 픽셀당 {2}바이트")
+    @CsvSource({
+        "8000, 6000, 3",
+        "8000, 6000, 8",
+        "8000, 6000, 12",
+        "8192, 6103, 8",
+        "7071, 7071, 4",
+        "4096, 3072, 4",
+        "2048, 1536, 4",
+        "2047, 100, 12",
+        "8192, 1, 8",
+    })
+    void 출력_2048px는_펼친_버퍼가_48MiB_이하가_되는_가장_작은_간격이다(int width, int height, int bytesPerPixel) {
+        long budget = 48L * 1024 * 1024;
+        int step = ImageNormalizer.subsamplingStep(width, height, bytesPerPixel, 2048);
+
+        assertThat(bufferBytes(width, height, bytesPerPixel, step)).isLessThanOrEqualTo(budget);
+        int floor = Math.max(1, Math.max(width, height) / 4096);
+        if (step > floor) {
+            assertThat(bufferBytes(width, height, bytesPerPixel, step - 1)).isGreaterThan(budget);
+        }
+    }
+
+    private static long bufferBytes(int width, int height, int bytesPerPixel, int step) {
+        return (long) Math.ceilDiv(width, step) * Math.ceilDiv(height, step) * bytesPerPixel;
+    }
+
+    /**
+     * 펼친 버퍼를 머리말이 아니라 디코더가 실제로 만든 이미지로 잰다. 투명색(tRNS)이 든 16비트 RGB와 회색+투명 PNG는 원본보다 큰 이미지를
+     * 만든다(ADR event_stage_plan/00 C1).
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void 출력_2048px에서_실제로_펼친_버퍼는_48MiB_이하다(String kind, byte[] png) {
+        AtomicLong decodedBytes = new AtomicLong();
+        ImageNormalizer observed = new ImageNormalizer(2048, FORMAT_ERROR, DIMENSIONS_ERROR) {
+            @Override
+            BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+                BufferedImage pixels = super.decodePixels(reader, param);
+                decodedBytes.set(rasterBytes(pixels));
+                return pixels;
+            }
+        };
+
+        NormalizedImage result = observed.normalize(png);
+
+        assertThat(decodedBytes.get()).isBetween(1L, 48L * 1024 * 1024);
+        assertThat(Math.max(result.width(), result.height())).isLessThanOrEqualTo(2048);
+    }
+
+    static Stream<Arguments> 출력_2048px에서_실제로_펼친_버퍼는_48MiB_이하다() {
+        return Stream.of(
+                Arguments.of("RGB 8비트 8000x6000", rawPng(8000, 6000, 8, 2, null)),
+                Arguments.of("RGBA 16비트 8000x6000", rawPng(8000, 6000, 16, 6, null)),
+                Arguments.of("RGB 16비트 + tRNS 8000x6000", rawPng(8000, 6000, 16, 2, new byte[6])),
+                Arguments.of("회색+투명 8비트 8000x6000", rawPng(8000, 6000, 8, 4, null)));
+    }
+
+    /** 디코더가 만든 이미지의 래스터 바이트. 회색+투명은 밝기를 지키려고 만드는 4바이트 사본까지 센다. */
+    private static long rasterBytes(BufferedImage image) {
+        DataBuffer buffer = image.getRaster().getDataBuffer();
+        long bytes =
+                (long) buffer.getSize() * buffer.getNumBanks() * (DataBuffer.getDataTypeSize(buffer.getDataType()) / 8);
+        ColorModel model = image.getColorModel();
+        if (model.getColorSpace().getType() == ColorSpace.TYPE_GRAY && model.hasAlpha()) {
+            bytes += (long) image.getWidth() * image.getHeight() * 4;
+        }
+        return bytes;
+    }
+
+    /** 모든 픽셀이 0인 PNG. 메모리에 이미지를 만들지 않고 행을 하나씩 압축해 쓴다. */
+    static byte[] rawPng(int width, int height, int bitDepth, int colorType, byte[] transparency) {
+        int channels = switch (colorType) {
+            case 0 -> 1;
+            case 2 -> 3;
+            case 4 -> 2;
+            case 6 -> 4;
+            default -> throw new IllegalArgumentException("지원하지 않는 색 유형: " + colorType);
+        };
+        byte[] row = new byte[1 + width * channels * bitDepth / 8];
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (DeflaterOutputStream deflater = new DeflaterOutputStream(compressed)) {
+            for (int y = 0; y < height; y++) {
+                deflater.write(row);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        png.writeBytes(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'});
+        png.writeBytes(pngChunk(
+                "IHDR",
+                ByteBuffer.allocate(13)
+                        .putInt(width)
+                        .putInt(height)
+                        .put((byte) bitDepth)
+                        .put((byte) colorType)
+                        .put((byte) 0)
+                        .put((byte) 0)
+                        .put((byte) 0)
+                        .array()));
+        if (transparency != null) {
+            png.writeBytes(pngChunk("tRNS", transparency));
+        }
+        png.writeBytes(pngChunk("IDAT", compressed.toByteArray()));
+        png.writeBytes(pngChunk("IEND", new byte[0]));
+        return png.toByteArray();
+    }
+
+    private static byte[] pngChunk(String type, byte[] data) {
+        CRC32 crc = new CRC32();
+        crc.update(ascii(type));
+        crc.update(data);
+        return ByteBuffer.allocate(12 + data.length)
+                .putInt(data.length)
+                .put(ascii(type))
+                .put(data)
+                .putInt((int) crc.getValue())
+                .array();
     }
 
     @Test
@@ -88,7 +232,7 @@ public class ImageNormalizerTest {
 
         NormalizedImage result = codec.normalize(encode(transparent, "png"));
 
-        assertColor(decode(result.jpeg()), 10, 10, Color.WHITE);
+        assertColor(decode(bytes(result)), 10, 10, Color.WHITE);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -409,7 +553,7 @@ public class ImageNormalizerTest {
 
         assertThat(result.width()).isEqualTo(80);
         assertThat(result.height()).isEqualTo(40);
-        BufferedImage stored = decode(result.jpeg());
+        BufferedImage stored = decode(bytes(result));
         assertColor(stored, 20, 10, Color.RED);
         assertColor(stored, 60, 10, Color.GREEN);
         assertColor(stored, 20, 30, Color.BLUE);
@@ -479,7 +623,7 @@ public class ImageNormalizerTest {
                 0xFE,
                 ascii("secret comment"));
 
-        byte[] stored = codec.normalize(tagged).jpeg();
+        byte[] stored = bytes(codec.normalize(tagged));
 
         assertThat(new String(stored, StandardCharsets.ISO_8859_1))
                 .doesNotContain("Exif", "ICC_PROFILE", "secret comment");
@@ -489,7 +633,7 @@ public class ImageNormalizerTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void 회색_이미지의_밝기를_그대로_둔다(String kind, byte[] file) {
-        assertColor(decode(codec.normalize(file).jpeg()), 8, 8, new Color(128, 128, 128));
+        assertColor(decode(bytes(codec.normalize(file))), 8, 8, new Color(128, 128, 128));
     }
 
     static Stream<Arguments> 회색_이미지의_밝기를_그대로_둔다() {
@@ -569,7 +713,7 @@ public class ImageNormalizerTest {
         IndexColorModel palette = new IndexColorModel(1, 2, new byte[] {0, 0}, new byte[] {0, 0}, new byte[] {0, 0}, 0);
         BufferedImage allTransparent = new BufferedImage(16, 16, BufferedImage.TYPE_BYTE_BINARY, palette);
 
-        assertColor(decode(codec.normalize(encode(allTransparent, "png")).jpeg()), 8, 8, Color.WHITE);
+        assertColor(decode(bytes(codec.normalize(encode(allTransparent, "png")))), 8, 8, Color.WHITE);
     }
 
     @Test
@@ -582,7 +726,7 @@ public class ImageNormalizerTest {
         byte[] jpeg = withSegment(encode(filled(16, 16, new Color(128, 128, 128)), "jpeg"), 0xE2, payload);
 
         // 선형 RGB의 128은 sRGB로 188이다
-        assertColor(decode(codec.normalize(jpeg).jpeg()), 8, 8, new Color(188, 188, 188));
+        assertColor(decode(bytes(codec.normalize(jpeg))), 8, 8, new Color(188, 188, 188));
     }
 
     private static byte[] withSegment(byte[] jpeg, int marker, byte[] payload) {
@@ -617,6 +761,15 @@ public class ImageNormalizerTest {
             }
         }
         throw new IllegalStateException("마커가 없다: " + code);
+    }
+
+    /** 저장될 JPEG 바이트. 공개 API가 배열을 주지 않으므로 스트림으로 읽는다. */
+    static byte[] bytes(NormalizedImage image) {
+        try (InputStream in = image.openStream()) {
+            return in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     public static BufferedImage filled(int width, int height, Color color) {

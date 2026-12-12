@@ -1,5 +1,6 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.image.NormalizedImage;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -30,13 +31,13 @@ class S3ProfileImageStore implements ProfileImageStore, AutoCloseable {
     private final String bucket;
 
     @Override
-    public void put(String objectKey, byte[] jpeg) {
+    public void put(String objectKey, NormalizedImage image) {
         s3.putObject(
                 request -> request.bucket(bucket)
                         .key(objectKey)
                         .contentType("image/jpeg")
                         .cacheControl("private, no-cache"),
-                RequestBody.fromBytes(jpeg));
+                RequestBody.fromContentProvider(image::openStream, image.byteSize(), "image/jpeg"));
     }
 
     /** music 모듈의 같은 검사를 여기에도 둔다(music 저장소를 공개하지 않는다, ADR profile_image/00). */

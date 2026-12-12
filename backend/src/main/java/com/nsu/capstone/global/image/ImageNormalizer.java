@@ -9,7 +9,9 @@ import java.awt.color.ColorSpace;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
+import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
+import java.awt.image.SampleModel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -19,6 +21,7 @@ import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
@@ -42,6 +45,8 @@ public class ImageNormalizer {
     private static final int MAX_SCANS = 50;
 
     private static final float QUALITY = 0.85f;
+    /** 펼친 픽셀 버퍼의 상한. 넘으면 건너뛰는 간격을 늘린다 */
+    static final long PIXEL_BUFFER_BUDGET = 48L * 1024 * 1024;
 
     private final int maxOutputSide;
     private final ErrorCode formatError;
@@ -62,6 +67,18 @@ public class ImageNormalizer {
         } catch (IOException e) {
             throw new UncheckedIOException("이미지를 처리하지 못했다", e);
         }
+    }
+
+    /**
+     * 픽셀을 건너뛰는 간격. 출력의 두 배 안팎만 펼치는 간격에서 시작해, 펼친 픽셀 버퍼가 {@link #PIXEL_BUFFER_BUDGET} 이하가 될
+     * 때까지 늘린다(ADR event_stage_plan/00 D4).
+     */
+    static int subsamplingStep(int width, int height, int bytesPerPixel, int maxOutputSide) {
+        int step = Math.max(1, Math.max(width, height) / (maxOutputSide * 2));
+        while ((long) Math.ceilDiv(width, step) * Math.ceilDiv(height, step) * bytesPerPixel > PIXEL_BUFFER_BUDGET) {
+            step++;
+        }
+        return step;
     }
 
     /** 파일 앞 바이트로만 판별한다. 파일 이름과 Content-Type은 받지 않는다. */
@@ -91,7 +108,7 @@ public class ImageNormalizer {
                 }
                 ImageReadParam param = reader.getDefaultReadParam();
                 // 출력은 512px이라 그 두 배 안팎만 펼치면 된다. 힙 사용이 입력 크기를 따라가지 않는다
-                int step = Math.max(1, Math.max(width, height) / (maxOutputSide * 2));
+                int step = subsamplingStep(width, height, bytesPerPixel(reader), maxOutputSide);
                 param.setSourceSubsampling(step, step, 0, 0);
                 if (jpeg != null) {
                     // 마커 검사가 놓친 scan이 있어도 디코딩 시간은 상한 안에 남는다
@@ -128,6 +145,19 @@ public class ImageNormalizer {
         if (jpeg.scans() > MAX_SCANS || !jpeg.complete() || jpeg.components() == 4) {
             throw new BusinessException(formatError);
         }
+    }
+
+    /**
+     * 디코더가 실제로 만들 이미지의 픽셀 하나가 차지하는 바이트. 머리말의 원본 형식이 아니라 기본 출력 타입에서 읽는다. 4보다 작으면 4로
+     * 센다. 회색+투명은 밝기를 지키려고 4바이트 사본을 하나 더 만들므로 그만큼 더한다.
+     */
+    private static int bytesPerPixel(ImageReader reader) throws IOException {
+        ImageTypeSpecifier type = reader.getImageTypes(0).next();
+        SampleModel samples = type.getSampleModel();
+        int bytes = Math.max(4, samples.getNumDataElements() * DataBuffer.getDataTypeSize(samples.getDataType()) / 8);
+        ColorModel colors = type.getColorModel();
+        boolean grayWithAlpha = colors.getColorSpace().getType() == ColorSpace.TYPE_GRAY && colors.hasAlpha();
+        return grayWithAlpha ? bytes + 4 : bytes;
     }
 
     /** 픽셀을 펼치는 유일한 곳. 테스트가 호출 횟수와 펼친 크기를 본다. */

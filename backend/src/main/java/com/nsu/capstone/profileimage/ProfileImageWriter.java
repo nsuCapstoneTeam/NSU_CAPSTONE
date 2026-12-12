@@ -78,15 +78,15 @@ class ProfileImageWriter {
         });
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
-        put(objectKey, image.jpeg());
+        put(objectKey, image);
         commit(userId, objectKey, image).ifPresent(this::deleteNow);
         return new ProfileImageResponse(signer.sign(objectKey).orElse(null));
     }
 
     /** 실패하면 의도 행을 남긴 채 끝낸다. 올라갔는지 모르는 객체는 유예 시간 뒤에 정리 작업이 지운다. */
-    private void put(String objectKey, byte[] jpeg) {
+    private void put(String objectKey, NormalizedImage image) {
         try {
-            store.put(objectKey, jpeg);
+            store.put(objectKey, image);
         } catch (SdkException e) {
             log.error("프로필 이미지를 저장소에 올리지 못했다: {}", objectKey, e);
             throw new BusinessException(ErrorCode.PROFILE_IMAGE_UNAVAILABLE);

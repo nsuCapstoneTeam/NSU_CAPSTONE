@@ -88,7 +88,7 @@ class ProfileImageTable {
                 .param("objectKey", objectKey)
                 .param("width", image.width())
                 .param("height", image.height())
-                .param("byteSize", image.jpeg().length)
+                .param("byteSize", image.byteSize())
                 .query(String.class)
                 .optional();
     }

@@ -1,5 +1,6 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.image.NormalizedImage;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Optional;
@@ -9,7 +10,7 @@ import java.util.Set;
 class DisabledProfileImageStore implements ProfileImageStore {
 
     @Override
-    public void put(String objectKey, byte[] jpeg) {
+    public void put(String objectKey, NormalizedImage image) {
         throw new IllegalStateException("프로필 이미지 저장소가 꺼져 있다");
     }
 
