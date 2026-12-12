@@ -9,7 +9,6 @@ import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -161,103 +160,43 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 사고_DELETE_뒤_다른_아티스트가_API로_지운_같은_id는_사고_기록의_시각을_바꾸지_않아_사고를_되돌리면_링크가_돌아온다() throws Exception {
-        User other = newUser(UserRole.ARTIST, "restore-other-deleter2@example.com");
-        String link = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "내 영상");
+    void 사고_DELETE로_지운_링크는_표를_복원해도_목록에_나오지_않는다() throws Exception {
+        addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
         List<String> backup = backupOfTable();
         jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid AND artist_id = ?",
-                OffsetDateTime.class,
-                link,
-                artist.getId());
-        deleteLink(other, link).andExpect(status().isNoContent());
 
-        assertThat(jdbcTemplate.queryForObject(
-                        "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid AND artist_id = ?",
-                        OffsetDateTime.class,
-                        link,
-                        artist.getId()))
-                .as("사고 기록의 지운 시각")
-                .isEqualTo(accidentAt);
-
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(1))
-                .andExpect(jsonPath("$.items[0].id").value(link));
+                .andExpect(jsonPath("$.items.length()").value(0));
+        assertThat(totalRows()).as("복원이 옮긴 행").isZero();
     }
 
     @Test
-    void 사고_DELETE를_되돌리면_사고로_지운_링크는_돌아오고_그_전에_아티스트가_지운_링크는_돌아오지_않는다() throws Exception {
-        String deletedByArtist = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "지운 영상");
-        String lostByAccident = addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
-        List<String> backup = backupOfTable();
-        deleteLink(artist, deletedByArtist).andExpect(status().isNoContent());
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid",
-                OffsetDateTime.class,
-                lostByAccident);
-
-        restore(backup, accidentAt);
-
-        getLinks(partner, artist.getId().toString())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(1))
-                .andExpect(jsonPath("$.items[0].id").value(lostByAccident));
-    }
-
-    @Test
-    void 사고_DELETE_뒤_아티스트가_API로_다시_지운_링크는_사고를_되돌려도_목록에_나오지_않는다() throws Exception {
-        String deletedAgain = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "다시 지운 영상");
-        String lostByAccident = addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
-        List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid",
-                OffsetDateTime.class,
-                lostByAccident);
-        deleteLink(artist, deletedAgain).andExpect(status().isNoContent());
-
-        restore(backup, accidentAt);
-
-        getLinks(partner, artist.getId().toString())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(1))
-                .andExpect(jsonPath("$.items[0].id").value(lostByAccident));
-    }
-
-    @Test
-    void 사고_DELETE가_일부_행만_지웠으면_남은_행은_그대로고_지운_행만_돌아오며_롤백되지_않는다() throws Exception {
+    void 사고_DELETE가_일부_행만_지웠으면_남은_행은_그대로고_지운_행은_돌아오지_않으며_롤백되지_않는다() throws Exception {
         UUID lost = insertRow(artist, "YOUTUBE", "LLLLLLLLL01", null, "사고로 지운 영상");
         UUID remained = insertRow(artist, "YOUTUBE", "LLLLLLLLL02", null, "남은 영상");
         List<String> backup = backupOfTable();
         jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(2))
-                .andExpect(jsonPath("$.items[?(@.id == '%s')]".formatted(lost)).isNotEmpty())
-                .andExpect(
-                        jsonPath("$.items[?(@.id == '%s')]".formatted(remained)).isNotEmpty());
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(remained.toString()));
+        assertThat(recordCount(lost)).as("사고로 지운 링크의 기록은 그대로다").isOne();
     }
 
     @Test
-    void 사고_뒤_같은_영상을_새_id로_다시_넣었으면_새_행이_남고_백업_행은_옮기지_않으며_롤백되지_않는다() throws Exception {
-        UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+    void 표가_비워진_뒤_같은_영상을_새_id로_다시_넣었으면_새_행이_남고_백업_행은_옮기지_않으며_롤백되지_않는다() throws Exception {
+        insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 잃은 영상");
         List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
         UUID readded = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "다시 넣은 영상");
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -266,16 +205,14 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 사고_DELETE_동안_남긴_신고_처리_기록의_영상은_사고를_되돌려도_목록에_나오지_않고_다른_영상은_돌아온다() throws Exception {
+    void 표가_비워진_동안_남긴_신고_처리_기록의_영상은_표를_복원해도_목록에_나오지_않고_다른_영상은_돌아온다() throws Exception {
         insertRow(artist, "YOUTUBE", "FFFFFFFFF01", null, "신고된 영상");
-        UUID kept = insertRow(artist, "YOUTUBE", "FFFFFFFFF02", null, "사고로 지운 영상");
+        UUID kept = insertRow(artist, "YOUTUBE", "FFFFFFFFF02", null, "사고로 잃은 영상");
         List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, kept);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
         recordTakedown("FFFFFFFFF01", "");
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -349,7 +286,6 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         restore(
                 List.of(backupRow(UUID.randomUUID(), artist.getId(), "JJJJJJJJJ01")),
                 "now()",
-                null,
                 at -> {},
                 () -> duringRestore.set(runOnOwnConnection(recordSql)));
 
@@ -371,7 +307,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         List<String> rows = List.of(backupRow(UUID.randomUUID(), artist.getId(), "DDDDDDDDD01"));
         OffsetDateTime backupAt = OffsetDateTime.now().minusDays(34).minusSeconds(1);
 
-        assertThatThrownBy(() -> restore(rows, backupAt, null))
+        assertThatThrownBy(() -> restore(rows, backupAt))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("34일");
 
@@ -414,7 +350,6 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         assertThatThrownBy(() -> restore(
                         backup,
                         "now() - interval '34 days' + interval '2 seconds'",
-                        null,
                         otherDeletionAfterBoundary,
                         () -> {}))
                 .isInstanceOf(SQLException.class)
@@ -428,22 +363,15 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         assertThat(guardTriggerState()).as("롤백된 뒤의 삽입 가드 트리거 상태").isEqualTo("O");
     }
 
-    /**
-     * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 실패하면 전체를 롤백하고 예외를 다시 던진다.
-     *
-     * @param backupRows 백업의 행(VALUES 한 줄씩)
-     */
     @Test
-    void 사고_DELETE_뒤_같은_영상을_새_id로_다시_넣고_API로_지웠으면_사고를_되돌려도_백업의_옛_행은_옮기지_않는다() throws Exception {
-        UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+    void 표가_비워진_뒤_같은_영상을_새_id로_다시_넣고_API로_지웠으면_표를_복원해도_백업의_옛_행은_옮기지_않는다() throws Exception {
+        insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 잃은 영상");
         List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
         String readded = addedId(artist, "https://youtu.be/MMMMMMMMM01", "다시 넣은 영상");
         deleteLink(artist, readded).andExpect(status().isNoContent());
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -451,16 +379,14 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 아티스트가_영상을_지웠다가_백업_전에_다시_넣은_행은_사고를_되돌리면_옮겨진다() throws Exception {
+    void 아티스트가_영상을_지웠다가_백업_전에_다시_넣은_행은_표가_비워진_뒤_복원하면_옮겨진다() throws Exception {
         String first = addedId(artist, "https://youtu.be/MMMMMMMMM01", "처음 넣은 영상");
         deleteLink(artist, first).andExpect(status().isNoContent());
         UUID again = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "다시 넣은 영상");
         List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", again);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, again);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -475,11 +401,9 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         UUID othersLink = insertRow(other, "YOUTUBE", "MMMMMMMMM01", null, "남의 영상");
         List<String> backup = backupOfTable();
         jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", othersLink);
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", mine);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, mine);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -495,13 +419,9 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         String again = addedId(artist, "https://youtu.be/MMMMMMMMM01", "다시 넣은 영상");
         deleteLink(artist, first).andExpect(status().isNoContent());
         List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?::uuid", again);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid",
-                OffsetDateTime.class,
-                again);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -510,21 +430,19 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 오래_연_트랜잭션이_사고_뒤_다시_넣은_행을_지워도_그_영상의_백업_행은_복원되지_않는다() throws Exception {
+    void 오래_연_트랜잭션이_표가_비워진_뒤_다시_넣은_행을_지워도_그_영상의_백업_행은_복원되지_않는다() throws Exception {
         try (Connection longTransaction = dataSource.getConnection();
                 Statement statement = longTransaction.createStatement()) {
             longTransaction.setAutoCommit(false);
             statement.execute("SELECT now()");
-            UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+            insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 잃은 영상");
             List<String> backup = backupOfTable();
-            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-            OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                    "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+            jdbcTemplate.execute("TRUNCATE performance_video_links");
             UUID readded = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "다시 넣은 영상");
             statement.executeUpdate("DELETE FROM performance_video_links WHERE id = '" + readded + "'");
             longTransaction.commit();
 
-            restore(backup, accidentAt);
+            restore(backup);
         }
 
         getLinks(partner, artist.getId().toString())
@@ -537,22 +455,18 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         long savedLastValue =
                 jdbcTemplate.queryForObject("SELECT last_value FROM performance_video_links_seq", Long.class);
         try {
-            UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+            insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 잃은 영상");
             List<String> backup = backupOfTable();
-            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-            OffsetDateTime firstAccidentAt = jdbcTemplate.queryForObject(
-                    "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+            jdbcTemplate.execute("TRUNCATE performance_video_links");
             jdbcTemplate.queryForObject("SELECT setval('performance_video_links_seq', 1, false)", Long.class);
-            restore(backup, firstAccidentAt);
+            restore(backup);
             assertThat(linkRows(artist)).as("첫 복원").isOne();
 
-            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-            OffsetDateTime secondAccidentAt = jdbcTemplate.queryForObject(
-                    "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+            jdbcTemplate.execute("TRUNCATE performance_video_links");
             String readded = addedId(artist, "https://youtu.be/MMMMMMMMM01", "다시 넣은 영상");
             deleteLink(artist, readded).andExpect(status().isNoContent());
 
-            restore(backup, secondAccidentAt);
+            restore(backup);
 
             getLinks(partner, artist.getId().toString())
                     .andExpect(status().isOk())
@@ -567,11 +481,9 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
 
     @Test
     void 운영자_SQL이_더_작은_UUID로_다시_넣고_지운_같은_영상도_백업_행을_되살리지_않는다() throws Exception {
-        UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+        insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 잃은 영상");
         List<String> backup = backupOfTable();
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
         UUID smallerThanLost = UUID.fromString("00000000-0000-7000-8000-000000000001");
         jdbcTemplate.update(
                 "INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)"
@@ -580,7 +492,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 artist.getId());
         jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", smallerThanLost);
 
-        restore(backup, accidentAt);
+        restore(backup);
 
         getLinks(partner, artist.getId().toString())
                 .andExpect(status().isOk())
@@ -588,33 +500,27 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     private void restore(List<String> backupRows) throws SQLException {
-        restore(backupRows, null);
+        restore(backupRows, OffsetDateTime.now());
     }
 
-    private void restore(List<String> backupRows, OffsetDateTime accidentAt) throws SQLException {
-        restore(backupRows, OffsetDateTime.now(), accidentAt);
-    }
-
-    /** @param accidentAt 되돌릴 사고가 잘못된 DELETE였으면 그 기록의 지운 시각. TRUNCATE처럼 기록이 없는 사고면 null이다. */
     /**
      * @param backupAt 백업을 뜬 시각. 지운 링크 기록은 35일치만 남고 검사에 하루 여유를 두므로 34일 이상 지났으면 멈춘다.
      */
-    private void restore(List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt)
-            throws SQLException {
-        restore(backupRows, "'%s'::timestamptz".formatted(backupAt), accidentAt, at -> {}, () -> {});
+    private void restore(List<String> backupRows, OffsetDateTime backupAt) throws SQLException {
+        restore(backupRows, "'%s'::timestamptz".formatted(backupAt), at -> {}, () -> {});
     }
 
     /**
+     * ADR 01 설계 상세의 복원 절차. 1·2단계(임시 표와 {@code \copy})는 INSERT로 대신한다. 지운 링크 기록을 지우는 문장은 없다(16번).
+     * 실패하면 전체를 롤백하고 예외를 다시 던진다.
+     *
+     * @param backupRows 백업의 행(VALUES 한 줄씩)
      * @param backupAtSql 백업 시각을 내는 SQL 식. 복원 트랜잭션 안에서 한 번 계산해, {@code now()} 기준 식이면 시작 검사가 지연과 관계없이 같은 결과를 낸다.
      * @param beforeLock 임시 표를 채운 뒤 표를 잠그기 전에, 복원 트랜잭션 밖에서 일어나는 일. 계산한 백업 시각을 받는다.
      * @param afterLock 표를 잠근 뒤 커밋하기 전에, 복원 트랜잭션 밖에서 일어나는 일.
      */
     private void restore(
-            List<String> backupRows,
-            String backupAtSql,
-            OffsetDateTime accidentAt,
-            Consumer<OffsetDateTime> beforeLock,
-            Runnable afterLock)
+            List<String> backupRows, String backupAtSql, Consumer<OffsetDateTime> beforeLock, Runnable afterLock)
             throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
@@ -656,13 +562,6 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                                 RAISE EXCEPTION '표를 잠근 시각에 백업이 34일 이상 지나, 그 사이 정리된 지운 링크 기록으로 되살아남을 막을 수 없다';
                             END IF;
                         END $$""".formatted(backupAt));
-                if (accidentAt != null) {
-                    try (PreparedStatement accident = connection.prepareStatement(
-                            "DELETE FROM performance_video_link_deletions WHERE deleted_at = ?")) {
-                        accident.setObject(1, accidentAt);
-                        accident.executeUpdate();
-                    }
-                }
                 statement.execute("DELETE FROM performance_video_links_restore r"
                         + " USING performance_video_link_deletions d WHERE r.id = d.id AND r.artist_id = d.artist_id");
                 statement.execute("""
