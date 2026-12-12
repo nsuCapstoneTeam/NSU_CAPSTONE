@@ -211,6 +211,63 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 사고_DELETE가_일부_행만_지웠으면_남은_행은_그대로고_지운_행만_돌아오며_롤백되지_않는다() throws Exception {
+        UUID lost = insertRow(artist, "YOUTUBE", "LLLLLLLLL01", null, "사고로 지운 영상");
+        UUID remained = insertRow(artist, "YOUTUBE", "LLLLLLLLL02", null, "남은 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[?(@.id == '%s')]".formatted(lost)).isNotEmpty())
+                .andExpect(
+                        jsonPath("$.items[?(@.id == '%s')]".formatted(remained)).isNotEmpty());
+    }
+
+    @Test
+    void 사고_뒤_같은_영상을_새_id로_다시_넣었으면_새_행이_남고_백업_행은_옮기지_않으며_롤백되지_않는다() throws Exception {
+        UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+        UUID readded = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "다시 넣은 영상");
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(readded.toString()));
+    }
+
+    @Test
+    void 백업_뒤_영상이_바뀐_같은_id의_행은_남은_행이_그대로고_기본키_충돌로_롤백되지_않는다() throws Exception {
+        UUID changed = insertRow(artist, "YOUTUBE", "NNNNNNNNN01", null, "바뀐 영상");
+        insertRow(artist, "YOUTUBE", "NNNNNNNNN02", null, "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("UPDATE performance_video_links SET video_id = 'NNNNNNNNN03' WHERE id = ?", changed);
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE video_id = 'NNNNNNNNN02'");
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT max(deleted_at) FROM performance_video_link_deletions WHERE artist_id = ?",
+                OffsetDateTime.class,
+                artist.getId());
+
+        restore(backup, accidentAt);
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT video_id FROM performance_video_links WHERE artist_id = ? ORDER BY video_id",
+                        String.class,
+                        artist.getId()))
+                .containsExactly("NNNNNNNNN02", "NNNNNNNNN03");
+    }
+
+    @Test
     void 사고_DELETE_동안_남긴_신고_처리_기록의_영상은_사고를_되돌려도_목록에_나오지_않고_다른_영상은_돌아온다() throws Exception {
         insertRow(artist, "YOUTUBE", "FFFFFFFFF01", null, "신고된 영상");
         UUID kept = insertRow(artist, "YOUTUBE", "FFFFFFFFF02", null, "사고로 지운 영상");
@@ -460,6 +517,10 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                         DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t
                         WHERE r.platform = t.platform AND r.video_id = t.video_id
                           AND (t.artist_id IS NULL OR t.artist_id = r.artist_id) AND r.created_at <= t.recorded_at""");
+                statement.execute("""
+                        DELETE FROM performance_video_links_restore r USING performance_video_links l
+                        WHERE r.id = l.id
+                           OR (r.artist_id = l.artist_id AND r.platform = l.platform AND r.video_id = l.video_id)""");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
                 statement.execute("INSERT INTO performance_video_links SELECT * FROM performance_video_links_restore");
                 statement.execute("""
