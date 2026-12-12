@@ -1069,6 +1069,33 @@ class OpenApiDocsIntegrationTest {
         assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
     }
 
+    @ParameterizedTest(name = "Details.{0}")
+    @CsvSource({
+        "rehearsal, string",
+        "stageSize, string",
+        "isPaProvided, boolean",
+        "microphones, string",
+        "instruments, string",
+        "isWaitingRoomProvided, boolean",
+        "isMealProvided, boolean",
+        "isTransportationFeeProvided, boolean",
+        "isAccommodationProvided, boolean",
+        "otherConditions, string"
+    })
+    @DisplayName("행사 응답 선택정보(details)의 하위 필드는 스키마 type에 null을 함께 적는다(03 §3.4, 22 §3.2)")
+    void documentsNullableEventDetailsFields(String field, String type) throws Exception {
+        JsonNode docs = apiDocs();
+        String ref = schema("EventResponse")
+                .path("properties")
+                .path("details")
+                .path("$ref")
+                .asString("");
+        JsonNode details = docs.path("components").path("schemas").path(ref.substring(ref.lastIndexOf('/') + 1));
+        JsonNode property = details.path("properties").path(field);
+
+        assertThat(types(property)).as("%s → %s", ref, property).containsExactlyInAnyOrder(type, "null");
+    }
+
     @Test
     @DisplayName("지운 댓글의 author는 문서에서 null을 허용한다(10 §4)")
     void documentsNullableCommentAuthor() throws Exception {

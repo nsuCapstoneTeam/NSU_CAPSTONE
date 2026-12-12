@@ -88,16 +88,16 @@ public record EventRequest(
         BigDecimal revision) {
 
     public record Details(
-            String rehearsal,
-            String stageSize,
-            Boolean isPaProvided,
-            String microphones,
-            String instruments,
-            Boolean isWaitingRoomProvided,
-            Boolean isMealProvided,
-            Boolean isTransportationFeeProvided,
-            Boolean isAccommodationProvided,
-            String otherConditions) {}
+            @Schema(types = {"string", "null"}) String rehearsal,
+            @Schema(types = {"string", "null"}) String stageSize,
+            @Schema(types = {"boolean", "null"}) Boolean isPaProvided,
+            @Schema(types = {"string", "null"}) String microphones,
+            @Schema(types = {"string", "null"}) String instruments,
+            @Schema(types = {"boolean", "null"}) Boolean isWaitingRoomProvided,
+            @Schema(types = {"boolean", "null"}) Boolean isMealProvided,
+            @Schema(types = {"boolean", "null"}) Boolean isTransportationFeeProvided,
+            @Schema(types = {"boolean", "null"}) Boolean isAccommodationProvided,
+            @Schema(types = {"string", "null"}) String otherConditions) {}
 
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     private static final Pattern TIME = Pattern.compile("([01]\\d|2[0-3]):[0-5]\\d");
