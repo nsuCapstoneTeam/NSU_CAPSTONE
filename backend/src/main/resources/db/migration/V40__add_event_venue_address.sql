@@ -7,9 +7,9 @@ SET LOCAL lock_timeout = '3s';
 -- 배포 뒤 문제가 생기면 고쳐서 앞으로 배포하고, 서버는 NSU-257 전으로 되돌리지 않는다(ADR 09 결정 5).
 ALTER TABLE events ADD COLUMN venue_address VARCHAR(200);
 
--- 탈퇴 절차(ADR authentication/02 D4·D8)가 장소 주소도 비운다(ADR event_management/09 결정 7). V36의 함수를 그대로 두고
+-- 탈퇴 절차(ADR authentication/02 D4·D8)가 장소 주소도 비운다(ADR event_management/09 결정 7). 머지 시점 main의 가장 최근 정의(V39)를 그대로 두고
 -- 행사 UPDATE의 SET에 venue_address = NULL, 다시 실행 조건에 venue_address를 더한 것만 다르다.
--- CREATE OR REPLACE는 함수 설정(search_path)도 새로 정하므로 V36처럼 다시 고정한다.
+-- CREATE OR REPLACE는 함수 설정(search_path)도 새로 정하므로 V39처럼 다시 고정한다.
 CREATE OR REPLACE FUNCTION withdraw_account(p_user_id UUID) RETURNS TEXT
 LANGUAGE plpgsql
 AS $$
@@ -32,7 +32,7 @@ BEGIN
     END IF;
 
     -- 식별 정보 대체(D1). 원래 값에서 파생하지 않고, '@'가 없어 가입에서 쓸 수 없는 값이다.
-    -- 상태가 바뀔 때 아티스트 프로필·재생 기록·프로필 이미지·관심 아티스트 트리거(V11·V25·V29·V31)가 함께 돈다.
+    -- 상태가 바뀔 때 아티스트 프로필·재생 기록·프로필 이미지·관심 아티스트·섭외 건 트리거(V11·V25·V29·V31·V39)가 함께 돈다.
     IF v_status <> 'WITHDRAWN' THEN
         UPDATE users
         SET status = 'WITHDRAWN', email = 'withdrawn:' || id, phone = 'WITHDRAWN', password_hash = NULL,
@@ -42,7 +42,7 @@ BEGIN
         UPDATE users
         SET email = 'withdrawn:' || id, phone = 'WITHDRAWN', password_hash = NULL, updated_at = now()
         WHERE id = p_user_id AND (email <> 'withdrawn:' || id OR phone <> 'WITHDRAWN' OR password_hash IS NOT NULL);
-        -- 상태만 바꾼 계정(운영자가 직접 바꾼 경우 등, 백업 복원): 상태 트리거(V11·V25·V29·V31)가 돌지 않았으므로 그 표의 잔여물을
+        -- 상태만 바꾼 계정(운영자가 직접 바꾼 경우 등, 백업 복원): 상태 트리거(V11·V25·V29·V31·V39)가 돌지 않았으므로 그 표의 잔여물을
         -- 여기서 같은 방식으로 치운다. 관심 아티스트는 V31 트리거와 같이 모든 행을 정렬된 순서로 먼저 잠근다.
         WITH erased AS (DELETE FROM profile_images WHERE user_id = p_user_id RETURNING object_key)
         INSERT INTO profile_image_deletions (object_key, due_at)
@@ -50,9 +50,14 @@ BEGIN
         ON CONFLICT (object_key) DO NOTHING;
         DELETE FROM artist_profiles WHERE user_id = p_user_id;
         DELETE FROM audio_url_issuances WHERE user_id = p_user_id;
+        -- 섭외 건(결정 16): V39 트리거 offers_erase_on_withdrawal과 같은 조건·같은 잠금 순서(id)로 먼저 잠그고 지운다.
+        -- 상태 트리거 순서와 같게 관심 아티스트보다 먼저 한다(두 표가 같은 두 당사자를 가리켜 거꾸로 잠그면 교착한다).
+        PERFORM 1 FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id ORDER BY id FOR UPDATE;
+        DELETE FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
         PERFORM 1 FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id
         ORDER BY event_partner_id, artist_id FOR UPDATE;
         DELETE FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
+        DELETE FROM evidence_verification_wishes WHERE artist_id = p_user_id;
     END IF;
 
     DELETE FROM oauth_accounts WHERE user_id = p_user_id;
