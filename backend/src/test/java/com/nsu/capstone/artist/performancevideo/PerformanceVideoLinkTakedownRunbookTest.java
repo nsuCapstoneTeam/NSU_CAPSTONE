@@ -139,6 +139,19 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
+    void 신고_처리_SQL이_지운_링크의_기록에는_그_행의_플랫폼과_영상_ID가_남는다() throws IOException {
+        UUID reported = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+
+        runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT platform || '/' || video_id FROM performance_video_link_deletions WHERE id = ?",
+                        String.class,
+                        reported))
+                .isEqualTo("YOUTUBE/" + YOUTUBE_ID);
+    }
+
+    @Test
     void 대상_아티스트를_주면_그_아티스트의_행만_지워지고_같은_영상의_다른_아티스트_행은_남는다() throws IOException {
         User other = newUser(UserRole.ARTIST, "runbook-target@example.com");
         UUID reported = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "사칭 영상");

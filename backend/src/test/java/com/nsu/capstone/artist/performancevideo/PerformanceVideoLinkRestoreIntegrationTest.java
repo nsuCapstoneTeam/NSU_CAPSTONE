@@ -452,6 +452,61 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
      *
      * @param backupRows 백업의 행(VALUES 한 줄씩)
      */
+    @Test
+    void 사고_DELETE_뒤_같은_영상을_새_id로_다시_넣고_API로_지웠으면_사고를_되돌려도_백업의_옛_행은_옮기지_않는다() throws Exception {
+        UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+        String readded = addedId(artist, "https://youtu.be/MMMMMMMMM01", "다시 넣은 영상");
+        deleteLink(artist, readded).andExpect(status().isNoContent());
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
+    void 아티스트가_영상을_지웠다가_백업_전에_다시_넣은_행은_사고를_되돌리면_옮겨진다() throws Exception {
+        String first = addedId(artist, "https://youtu.be/MMMMMMMMM01", "처음 넣은 영상");
+        deleteLink(artist, first).andExpect(status().isNoContent());
+        UUID again = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "다시 넣은 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", again);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, again);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(again.toString()));
+    }
+
+    @Test
+    void 다른_아티스트가_같은_영상을_지운_기록은_이_아티스트의_행에_영향이_없다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "restore-other-video@example.com");
+        UUID mine = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "내 영상");
+        UUID othersLink = insertRow(other, "YOUTUBE", "MMMMMMMMM01", null, "남의 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", othersLink);
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", mine);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, mine);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(mine.toString()));
+        assertThat(linkRows(other)).as("다른 아티스트의 지운 행").isZero();
+    }
+
     private void restore(List<String> backupRows) throws SQLException {
         restore(backupRows, null);
     }
@@ -530,6 +585,10 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 }
                 statement.execute("DELETE FROM performance_video_links_restore r"
                         + " USING performance_video_link_deletions d WHERE r.id = d.id AND r.artist_id = d.artist_id");
+                statement.execute("""
+                        DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d
+                        WHERE r.artist_id = d.artist_id AND r.platform = d.platform AND r.video_id = d.video_id
+                          AND r.created_at < d.deleted_at""");
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t
                         WHERE r.platform = t.platform AND r.video_id = t.video_id

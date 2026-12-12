@@ -147,6 +147,12 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         changeStatus(artist, "WITHDRAWN");
 
         assertThat(recordedDeletions(link)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .as("플랫폼·영상 ID가 든 기록까지 그 아티스트의 기록 전부")
+                .isZero();
     }
 
     @Test
@@ -227,12 +233,75 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 기록_표에는_id와_소유_아티스트와_지운_시각_세_칸만_있다() {
+    void API로_지운_링크의_기록에는_플랫폼과_영상_ID가_남고_제목은_남지_않는다() throws Exception {
+        String id = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "축제");
+
+        deleteLink(artist, id).andExpect(status().isNoContent());
+
+        assertThat(recordedVideo(UUID.fromString(id))).isEqualTo("YOUTUBE/" + YOUTUBE_ID);
+    }
+
+    @Test
+    void 행이_없는_id의_API_삭제는_플랫폼과_영상_ID가_둘_다_NULL인_기록을_남긴다() throws Exception {
+        UUID missing = UUID.randomUUID();
+
+        deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
+
+        assertThat(recordedVideo(missing)).isEqualTo("null/null");
+    }
+
+    @Test
+    void 같은_id를_다시_지우면_지운_시각만_바뀌고_먼저_남은_플랫폼과_영상_ID는_그대로다() throws Exception {
+        String id = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "축제");
+        deleteLink(artist, id).andExpect(status().isNoContent());
+        jdbcTemplate.update(
+                "UPDATE performance_video_link_deletions SET deleted_at = now() - interval '1 day' WHERE id = ?",
+                UUID.fromString(id));
+
+        deleteLink(artist, id).andExpect(status().isNoContent());
+
+        assertThat(recordedVideo(UUID.fromString(id))).isEqualTo("YOUTUBE/" + YOUTUBE_ID);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT deleted_at > now() - interval '1 hour' FROM performance_video_link_deletions WHERE id = ?",
+                        Boolean.class,
+                        UUID.fromString(id)))
+                .isTrue();
+    }
+
+    @Test
+    void 운영자_SQL로_지운_Vimeo_링크의_기록에도_플랫폼과_영상_ID가_남는다() {
+        UUID link = insertRow(artist, "VIMEO", "76979871", null, "영상");
+
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", link);
+
+        assertThat(recordedVideo(link)).isEqualTo("VIMEO/76979871");
+    }
+
+    @Test
+    void 기록_표에는_id와_소유_아티스트와_플랫폼과_영상_ID와_지운_시각_다섯_칸만_있고_제목_칸은_없다() {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT column_name FROM information_schema.columns"
                                 + " WHERE table_schema = 'public' AND table_name = 'performance_video_link_deletions'",
                         String.class))
-                .containsExactlyInAnyOrder("id", "artist_id", "deleted_at");
+                .containsExactlyInAnyOrder("id", "artist_id", "platform", "video_id", "deleted_at");
+    }
+
+    @Test
+    void 기록_표의_플랫폼과_영상_ID_칸은_TEXT이고_NULL을_받는다() {
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT column_name || ':' || data_type || ':' || is_nullable FROM information_schema.columns"
+                                + " WHERE table_schema = 'public' AND table_name = 'performance_video_link_deletions'"
+                                + " AND column_name IN ('platform', 'video_id')",
+                        String.class))
+                .containsExactlyInAnyOrder("platform:text:YES", "video_id:text:YES");
+    }
+
+    @Test
+    void 기록_표는_플랫폼과_영상_ID가_둘_다_있거나_둘_다_없어야_한다() {
+        assertThat(sqlStateOfInsert("'YOUTUBE', NULL")).as("플랫폼만").isEqualTo("23514");
+        assertThat(sqlStateOfInsert("NULL, 'dQw4w9WgXcQ'")).as("영상 ID만").isEqualTo("23514");
+        assertThat(sqlStateOfInsert("NULL, NULL")).as("둘 다 없음").isNull();
+        assertThat(sqlStateOfInsert("'YOUTUBE', 'dQw4w9WgXcQ'")).as("둘 다 있음").isNull();
     }
 
     @Test
@@ -277,6 +346,29 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
             }
         }
         throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
+    }
+
+    /** 기록 표에 platform, video_id 값을 넣어 보고 실패한 SQLSTATE를 돌려준다(성공이면 null). */
+    private String sqlStateOfInsert(String platformAndVideoId) {
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO performance_video_link_deletions (id, artist_id, platform, video_id, deleted_at)"
+                            + " VALUES ('" + UUID.randomUUID() + "', '" + artist.getId() + "', " + platformAndVideoId
+                            + ", now())");
+            return null;
+        } catch (org.springframework.dao.DataAccessException e) {
+            return ((java.sql.SQLException) org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e))
+                    .getSQLState();
+        }
+    }
+
+    /** 기록의 "플랫폼/영상 ID"다. 두 칸이 NULL이면 "null"이다. */
+    private String recordedVideo(UUID id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT coalesce(platform, 'null') || '/' || coalesce(video_id, 'null')"
+                        + " FROM performance_video_link_deletions WHERE id = ?",
+                String.class,
+                id);
     }
 
     private long recordCount(UUID id) {

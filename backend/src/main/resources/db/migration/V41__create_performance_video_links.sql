@@ -116,14 +116,18 @@ CREATE TRIGGER trg_users_erase_performance_video_links_on_withdrawal
     WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
     EXECUTE FUNCTION performance_video_links_erase_on_withdrawal();
 
--- 지운 링크 기록(ADR 15번): 표만 백업에서 되돌릴 때 (id, 소유 아티스트)가 같은 행을 옮기지 않는다. 영상·제목은 담지 않는다.
--- 앱의 0행 삭제는 요청한 아티스트로 기록하므로 다른 아티스트가 남의 링크 id를 지워도 그 아티스트의 행은 제외되지 않는다.
+-- 지운 링크 기록(ADR 15번): 표만 백업에서 되돌릴 때 (id, 소유 아티스트)가 같은 행, 같은 아티스트가 그 행을 추가한 뒤 같은 영상을 지운 행을 옮기지 않는다.
+-- 제목은 담지 않는다. 앱의 0행 삭제는 요청한 아티스트로 기록하고 영상을 모르므로 platform·video_id가 NULL이다.
+-- 그래서 다른 아티스트가 남의 링크 id를 지워도 그 아티스트의 행은 제외되지 않는다.
 -- 탈퇴한 사용자의 기록은 탈퇴 함수가 지우므로 외래키는 두지 않는다.
 CREATE TABLE performance_video_link_deletions (
     id         UUID        NOT NULL,
     artist_id  UUID        NOT NULL,
+    platform   TEXT,
+    video_id   TEXT,
     deleted_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (id, artist_id)
+    PRIMARY KEY (id, artist_id),
+    CHECK ((platform IS NULL) = (video_id IS NULL))
 );
 
 CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
@@ -131,9 +135,9 @@ LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, deleted_at) VALUES ($1, $2, now())'
-                   ' ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
-        USING OLD.id, OLD.artist_id;
+    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, platform, video_id, deleted_at)'
+                   ' VALUES ($1, $2, $3, $4, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
+        USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id;
     -- 35일보다 오래된 기록은 복원에 쓰이지 않는다(ADR 15번). 운영자 작업 없이 여기서 정리한다.
     EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE deleted_at < now() - interval ''35 days''',
                    TG_TABLE_SCHEMA);
