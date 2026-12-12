@@ -315,6 +315,16 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         });
     }
 
+    @Test
+    void 영상_링크_절은_사칭_대상을_특정하면_그_아티스트_줄만_지운다는_기준을_적는다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        int start = runbook.indexOf("### 영상 링크");
+        String videoLinks = runbook.substring(start, runbook.indexOf("\n## ", start));
+
+        assertThat(videoLinks).contains("사칭 신고에서 대상 아티스트를 특정했으면: `artist_id`가 그 아티스트인 줄만 지운다");
+        assertThat(runbook).contains("사칭 대상을 특정했으면 그 아티스트의 줄만");
+    }
+
     /** 문서의 '### 영상 링크' 조회를 psql 변수 없이 돌릴 수 있게 바꾼다. */
     private static String videoLookupSql(String videoId) throws IOException {
         Matcher block = VIDEO_LOOKUP_BLOCK.matcher(Files.readString(RUNBOOK));

@@ -356,6 +356,24 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
+    void 신고_처리_SQL_절은_대상_ID가_UUID_모양인지_눈으로_확인하라고_적고_psql이_변환보다_먼저_값을_해석한다고_적는다() throws IOException {
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+
+        assertThat(takedown)
+                .contains("값이 UUID 모양(16진수 소문자와 `-`로 된 36자")
+                .contains("`::uuid` 변환은 psql이 `\\set` 줄을 해석한 뒤에 돌므로");
+    }
+
+    @Test
+    void 신고_처리_뒤_확인의_상태_조회는_psql_변수를_쓰고_값을_붙여_넣는_SQL이_runbook에_없다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        String verify = between(runbook, "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
+
+        assertThat(verify).contains("SELECT status FROM users WHERE id = (:'target_artist_id')::uuid;");
+        assertThat(runbook).doesNotContain("WHERE id = '<");
+    }
+
+    @Test
     void 사칭은_대상_아티스트_줄만_지운다고_적는다() throws IOException {
         assertThat(section())
                 .contains("그 주소의 아티스트 ID를 `target_artist_id`에 넣는다")
