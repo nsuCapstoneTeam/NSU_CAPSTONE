@@ -487,7 +487,7 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;404=EVENT_NOT_FOUND
         put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,EVENT_CHANGED;429=TOO_MANY_REQUESTS
         put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED;429=TOO_MANY_REQUESTS
-        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS
+        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_HAS_OFFERS;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
         get    | /api/v1/me/events                     | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         get    | /api/v1/regions                       | ''
         post   | /api/v1/me/external-accounts/authorizations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;409=EXTERNAL_ACCOUNT_CONNECTION_CHANGED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE

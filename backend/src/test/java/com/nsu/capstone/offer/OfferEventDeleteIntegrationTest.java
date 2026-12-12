@@ -88,6 +88,31 @@ class OfferEventDeleteIntegrationTest extends OfferIntegrationTestBase {
         assertNotDeleted(eventId);
     }
 
+    @Test
+    void 정지된_아티스트의_계정_행이_잠겨_있으면_삭제는_잠금_대기_한도_뒤_503이고_행사는_남는다() throws Exception {
+        UUID eventId = newEvent();
+        insertOffer(UUID.randomUUID(), eventId, partner, artist, "ARTIST", "SENT");
+        changeStatus(artist, "SUSPENDED");
+
+        try (HeldLock accountChange =
+                new HeldLock("UPDATE users SET status = 'SUSPENDED' WHERE id = '" + artist.getId() + "'")) {
+            var deletion = CompletableFuture.supplyAsync(() -> {
+                try {
+                    var response = deleteEvent(eventId).andReturn().getResponse();
+                    return response.getStatus() + " " + response.getContentAsString();
+                } catch (Exception exception) {
+                    throw new IllegalStateException(exception);
+                }
+            });
+            awaitLockWait("users");
+
+            assertThat(deletion.get(WAIT_SECONDS, TimeUnit.SECONDS))
+                    .startsWith("503")
+                    .contains("OFFER_BUSY");
+        }
+        assertNotDeleted(eventId);
+    }
+
     private ResultActions deleteEvent(UUID eventId) throws Exception {
         return mockMvc.perform(delete("/api/v1/events/" + eventId).header("Authorization", bearer(partner)));
     }

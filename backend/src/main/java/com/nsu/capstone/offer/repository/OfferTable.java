@@ -166,6 +166,7 @@ public class OfferTable {
         if (visible) {
             return true;
         }
+        limitLockWait();
         return jdbc.sql("""
                         SELECT u.status FROM users u
                          WHERE u.id IN (SELECT o.artist_id FROM offers o WHERE o.event_id = :eventId)
