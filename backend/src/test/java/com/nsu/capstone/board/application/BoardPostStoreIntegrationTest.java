@@ -24,8 +24,8 @@ class BoardPostStoreIntegrationTest extends BoardPostIntegrationTestBase {
         PostWrite result = store.insert(id, partner.getId(), UUID.randomUUID(), draft, CREATED_AT);
 
         assertThat(result)
-                .isEqualTo(new PostWrite.Created(
-                        new BoardPost(id, partner.getId(), BoardCategory.RECRUITMENT, "제목", "본문\n둘째 줄", CREATED_AT)));
+                .isEqualTo(new PostWrite.Created(new BoardPost(
+                        id, partner.getId(), BoardCategory.RECRUITMENT, "제목", "본문\n둘째 줄", CREATED_AT, null)));
         assertThat(postCount()).isEqualTo(1);
     }
 
@@ -130,7 +130,7 @@ class BoardPostStoreIntegrationTest extends BoardPostIntegrationTestBase {
 
         assertThat(again)
                 .isEqualTo(new PostWrite.Existing(
-                        new BoardPost(firstId, partner.getId(), BoardCategory.FREE, "처음 제목", "처음 본문", CREATED_AT),
+                        new BoardPost(firstId, partner.getId(), BoardCategory.FREE, "처음 제목", "처음 본문", CREATED_AT, null),
                         first.requestHash()));
         assertThat(postCount()).isEqualTo(1);
     }

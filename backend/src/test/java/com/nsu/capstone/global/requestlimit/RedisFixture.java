@@ -120,6 +120,9 @@ final class RedisFixture {
                                 RequestBudget.SAVED_ARTIST,
                                 new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(10))),
                         Map.entry(
+                                RequestBudget.WITHDRAWAL,
+                                new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(5))),
+                        Map.entry(
                                 RequestBudget.EVIDENCE_VERIFICATION_WISH,
                                 new UserRequestLimitProperties.Budget(10, Duration.ofSeconds(30)))),
                 serverCount,

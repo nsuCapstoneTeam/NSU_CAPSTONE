@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
@@ -95,15 +96,15 @@ class CommentWriteApiIntegrationTest extends CommentIntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
-    void 계정이_ACTIVE가_아니면_403_ACCESS_DENIED이고_행이_생기지_않는다(String status) throws Exception {
+    @CsvSource({"SUSPENDED, 403, ACCESS_DENIED", "WITHDRAWN, 401, AUTHENTICATION_REQUIRED"})
+    void 정지_계정은_403이고_탈퇴_계정은_401이며_행이_생기지_않는다(String status, int expectedStatus, String code) throws Exception {
         User other = partnerWithProfile("other@example.com", "박담당", "다른재단");
         String eventId = publicEventId();
         setStatus(other, status);
 
         postComment(other, eventId, "주차 가능한가요?")
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.code").value(code));
         assertThat(commentCount()).isZero();
     }
 

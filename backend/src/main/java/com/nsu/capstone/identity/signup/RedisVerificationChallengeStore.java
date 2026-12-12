@@ -85,16 +85,21 @@ class RedisVerificationChallengeStore implements VerificationChallengeStore {
         """;
 
     private static final DefaultRedisScript<List> ISSUE_SCRIPT = new DefaultRedisScript<>(
-            WRITE_SCRIPT + SignupSessionLua.VERIFIED_FIELD + REFUND_SCRIPT + RECOVERABLE_SCRIPT + recoveryScript()
-                    + """
-        local sessionTtl = redis.call('PTTL', KEYS[1])
-        if sessionTtl <= 0 or redis.call('HGET', KEYS[1], 'role') ~= ARGV[1] then
-            return {1}
+            WRITE_SCRIPT + SignupSessionLua.VERIFIED_FIELD + SignupSessionLua.WITHDRAWAL_OWNER + REFUND_SCRIPT
+                    + RECOVERABLE_SCRIPT + recoveryScript() + """
+        local sessionTtl
+        if isWithdrawalOwner(KEYS[1]) then
+            sessionTtl = tonumber(ARGV[7])
+        else
+            sessionTtl = redis.call('PTTL', KEYS[1])
+            if sessionTtl <= 0 or redis.call('HGET', KEYS[1], 'role') ~= ARGV[1] then
+                return {1}
+            end
+            if redis.call('HGET', KEYS[1], 'requiredTermsAgreed') ~= 'true'
+                or not redis.call('HGET', KEYS[1], 'agreedAt')
+                or (redis.call('HGET', KEYS[1], 'agreements') or '') == '' then return {5} end
+            if redis.call('HGET', KEYS[1], signupVerifiedField(ARGV[2])) == 'true' then return {2} end
         end
-        if redis.call('HGET', KEYS[1], 'requiredTermsAgreed') ~= 'true'
-            or not redis.call('HGET', KEYS[1], 'agreedAt')
-            or (redis.call('HGET', KEYS[1], 'agreements') or '') == '' then return {5} end
-        if redis.call('HGET', KEYS[1], signupVerifiedField(ARGV[2])) == 'true' then return {2} end
 
         local counterCount = tonumber(ARGV[12])
         local lastCounter = 6 + counterCount
@@ -171,13 +176,14 @@ class RedisVerificationChallengeStore implements VerificationChallengeStore {
         """,
             List.class);
 
-    private static final DefaultRedisScript<Long> START_SCRIPT =
-            new DefaultRedisScript<>(WRITE_SCRIPT + SignupSessionLua.VERIFIED_FIELD + """
+    private static final DefaultRedisScript<Long> START_SCRIPT = new DefaultRedisScript<>(
+            WRITE_SCRIPT + SignupSessionLua.VERIFIED_FIELD + SignupSessionLua.WITHDRAWAL_OWNER + """
         if redis.call('HGET', KEYS[1], 'generationId') ~= ARGV[1] then return 0 end
         if redis.call('HGET', KEYS[1], 'dispatching') == 'true' then return 0 end
         local deliveryKey = redis.call('HGET', KEYS[1], 'deliveryKey')
         if deliveryKey and (deliveryKey ~= KEYS[4] or redis.call('GET', KEYS[4]) ~= KEYS[3]) then return 0 end
-        if redis.call('PTTL', KEYS[2]) <= 0 or redis.call('HGET', KEYS[2], signupVerifiedField(ARGV[3])) == 'true' then return 0 end
+        if not isWithdrawalOwner(KEYS[2])
+            and (redis.call('PTTL', KEYS[2]) <= 0 or redis.call('HGET', KEYS[2], signupVerifiedField(ARGV[3])) == 'true') then return 0 end
         local reserveUntil = tonumber(redis.call('HGET', KEYS[1], 'recoverAt'))
         if reserveUntil <= tonumber(ARGV[4]) then return 0 end
         local raw = redis.call('GET', KEYS[3])
@@ -206,10 +212,12 @@ class RedisVerificationChallengeStore implements VerificationChallengeStore {
         """, List.class);
 
     private static final DefaultRedisScript<List> VERIFY_SCRIPT = new DefaultRedisScript<>(
-            WRITE_SCRIPT + SignupSessionLua.VERIFIED_FIELD + REFUND_SCRIPT + RECOVERABLE_SCRIPT + """
-        if redis.call('EXISTS', KEYS[1]) == 0
-            or redis.call('HGET', KEYS[1], 'role') ~= ARGV[1] then return {2} end
-        if redis.call('HGET', KEYS[1], signupVerifiedField(ARGV[2])) == 'true' then
+            WRITE_SCRIPT + SignupSessionLua.VERIFIED_FIELD + SignupSessionLua.WITHDRAWAL_OWNER + REFUND_SCRIPT
+                    + RECOVERABLE_SCRIPT + """
+        local withdrawal = isWithdrawalOwner(KEYS[1])
+        if not withdrawal and (redis.call('EXISTS', KEYS[1]) == 0
+            or redis.call('HGET', KEYS[1], 'role') ~= ARGV[1]) then return {2} end
+        if not withdrawal and redis.call('HGET', KEYS[1], signupVerifiedField(ARGV[2])) == 'true' then
             discardUnsent(KEYS[4], KEYS[6])
             releaseDelivery(KEYS[4], redis.call('HGET', KEYS[4], 'generationId'), KEYS[6])
             redis.call('DEL', KEYS[2], KEYS[4], KEYS[5])
@@ -269,9 +277,10 @@ class RedisVerificationChallengeStore implements VerificationChallengeStore {
         discardUnsent(KEYS[4], KEYS[6])
         releaseDelivery(KEYS[4], redis.call('HGET', KEYS[4], 'generationId'), KEYS[6])
         redis.call('DEL', KEYS[2], KEYS[4], KEYS[5])
-        redis.call('HSET', KEYS[1], signupVerifiedField(ARGV[2]), 'true')
+        if not withdrawal then redis.call('HSET', KEYS[1], signupVerifiedField(ARGV[2]), 'true') end
         return {0}
-        """, List.class);
+        """,
+            List.class);
 
     private static final DefaultRedisScript<Long> FINISH_SCRIPT =
             new DefaultRedisScript<>(WRITE_SCRIPT + REFUND_SCRIPT + """

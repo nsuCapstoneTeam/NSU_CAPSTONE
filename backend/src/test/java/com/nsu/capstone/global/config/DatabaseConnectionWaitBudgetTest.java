@@ -31,8 +31,8 @@ public class DatabaseConnectionWaitBudgetTest {
     public static final int REGISTRATION_SUBMIT_BORROWS = 5;
     public static final int EVENT_RECOMMENDATION_BORROWS = 7;
     private static final int INSTANT_RECOMMENDATION_BORROWS = 3;
-    /** 쓰기 요청의 시연 쓰기 판정(#372 DemoWriteFilter). 즉시 추천은 허용 경로라 읽지 않는다. */
-    private static final int DEMO_WRITE_CHECK = 1;
+    /** 인증한 요청의 계정 조회 한 번(탈퇴 확인 WithdrawnAccountFilter). 시연 쓰기 판정(#372)도 이 조회의 결과를 쓴다. */
+    public static final int ACCOUNT_CHECK = 1;
     /** 생성 잠금을 쥔 동안: 행사 추천에서 잠금 앞의 snapshot을 뺀다(ADR Rationale "예산"). */
     private static final int BORROWS_UNDER_GENERATION_LOCK = EVENT_RECOMMENDATION_BORROWS - 1;
 
@@ -138,7 +138,7 @@ public class DatabaseConnectionWaitBudgetTest {
                 violations,
                 "곡 업로드",
                 connectionWait
-                        .multipliedBy(SONG_UPLOAD_BORROWS + DEMO_WRITE_CHECK)
+                        .multipliedBy(SONG_UPLOAD_BORROWS + ACCOUNT_CHECK)
                         .plus(musicWorstResponse)
                         .plus(requestLimitStep),
                 musicFrontLimit);
@@ -147,7 +147,7 @@ public class DatabaseConnectionWaitBudgetTest {
                 violations,
                 "등록 정보 제출",
                 connectionWait
-                        .multipliedBy(REGISTRATION_SUBMIT_BORROWS + DEMO_WRITE_CHECK)
+                        .multipliedBy(REGISTRATION_SUBMIT_BORROWS + ACCOUNT_CHECK)
                         .plus(musicWorstResponse)
                         .plus(requestLimitStep)
                         .plus(redisStep),
@@ -157,7 +157,7 @@ public class DatabaseConnectionWaitBudgetTest {
                 violations,
                 "행사 추천",
                 connectionWait
-                        .multipliedBy(EVENT_RECOMMENDATION_BORROWS + DEMO_WRITE_CHECK)
+                        .multipliedBy(EVENT_RECOMMENDATION_BORROWS + ACCOUNT_CHECK)
                         .plus(aiTotal)
                         .plus(SAVE_LOCK_WAIT)
                         .plus(requestLimitStep)
@@ -167,7 +167,7 @@ public class DatabaseConnectionWaitBudgetTest {
                 violations,
                 "즉시 추천",
                 connectionWait
-                        .multipliedBy(INSTANT_RECOMMENDATION_BORROWS)
+                        .multipliedBy(INSTANT_RECOMMENDATION_BORROWS + ACCOUNT_CHECK)
                         .plus(aiTotal)
                         .plus(requestLimitStep),
                 API_FRONT_LIMIT);

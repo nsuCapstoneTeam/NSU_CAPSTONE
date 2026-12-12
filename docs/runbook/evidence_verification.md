@@ -135,7 +135,7 @@ WHERE artist_id = (:'artist_id')::uuid
 
 ## 기록 SQL
 
-먼저 그 아티스트·항목의 잠금을 잡고, 그다음 문장에서 기록 행을 넣고 `GRANTED` 감사 기록을 남긴다. 둘은 함께 커밋되거나 함께 실패한다. 같은 아티스트·항목의 기록과 취소는 이 잠금으로 한 번에 하나만 돈다. 잠금 뒤의 문장은 앞 작업이 커밋한 감사 기록을 본다.
+먼저 그 계정 행(`users`, `FOR SHARE`)과 아티스트·항목의 잠금을 이 순서로 잡고(회원 탈퇴와 같은 순서라 겹쳐도 교착하지 않는다), 그다음 문장에서 기록 행을 넣고 `GRANTED` 감사 기록을 남긴다. 둘은 함께 커밋되거나 함께 실패한다. 같은 아티스트·항목의 기록과 취소는 이 잠금으로 한 번에 하나만 돈다. 잠금 뒤의 문장은 앞 작업이 커밋한 감사 기록을 본다.
 
 - `users`에서 `role = 'ARTIST'`이고 `status = 'ACTIVE'`인 행만 골라 넣는다.
 - 같은 아티스트·항목의 기록이 이미 있으면 넣지 않고, 감사 기록도 남기지 않는다.
@@ -155,6 +155,8 @@ WHERE artist_id = (:'artist_id')::uuid
 BEGIN;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '5s';
+-- 계정 행을 먼저 잠근다. 회원 탈퇴와 같은 순서라 겹쳐도 교착하지 않는다
+SELECT 1 FROM users WHERE id = (:'artist_id')::uuid FOR SHARE;
 SELECT pg_advisory_xact_lock(hashtextextended(
     'evidence_verification:' || (:'artist_id')::uuid::text || ':' || :'verification_type', 0));
 
@@ -202,6 +204,8 @@ COMMIT;
 BEGIN;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '5s';
+-- 계정 행을 먼저 잠근다. 회원 탈퇴와 같은 순서라 겹쳐도 교착하지 않는다
+SELECT 1 FROM users WHERE id = (:'artist_id')::uuid FOR SHARE;
 SELECT pg_advisory_xact_lock(hashtextextended(
     'evidence_verification:' || (:'artist_id')::uuid::text || ':' || :'verification_type', 0));
 

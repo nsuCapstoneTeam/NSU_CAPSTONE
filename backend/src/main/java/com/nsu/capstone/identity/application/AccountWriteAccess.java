@@ -33,4 +33,17 @@ public class AccountWriteAccess {
                 .map(UserRole::valueOf)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
     }
+
+    /**
+     * 계정이 없거나 탈퇴했으면 403 {@code ACCESS_DENIED}다. 정지 계정은 통과한다. 상태 확인 없이 쓰던 경로가 탈퇴한 계정의 데이터를
+     * 되살리지 않게 {@link #requireActive}와 같은 잠금을 잡는다(ADR authentication/02 D3).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireNotWithdrawn(UUID userId) {
+        jdbc.sql("SELECT 1 FROM users WHERE id = :userId AND status <> 'WITHDRAWN' FOR SHARE")
+                .param("userId", userId)
+                .query(Integer.class)
+                .optional()
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
+    }
 }

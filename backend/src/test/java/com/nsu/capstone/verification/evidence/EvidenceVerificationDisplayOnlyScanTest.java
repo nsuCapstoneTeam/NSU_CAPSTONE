@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -28,14 +29,19 @@ class EvidenceVerificationDisplayOnlyScanTest {
                     + "|UPDATE\\s+(?:[\\w.\"]+\\s+(?:(?:AS\\s+)?[\\w\"]+\\s+)?)?SET)\\b",
             Pattern.CASE_INSENSITIVE);
 
-    /** 이 모듈이 만든 마이그레이션만 테이블 이름을 쓸 수 있다. 희망 항목 표의 마이그레이션은 번호가 바뀌어도 맞게 이름 끝으로 고른다. */
-    private static final String V12 = "src/main/resources/db/migration/V12__create_evidence_verifications.sql";
+    /**
+     * 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D5)만 테이블 이름을 쓸 수 있다. 희망 항목 표의
+     * 마이그레이션은 번호가 바뀌어도 맞게 이름 끝으로 고른다.
+     */
+    private static final Set<String> ALLOWED_MIGRATIONS = Set.of(
+            "src/main/resources/db/migration/V12__create_evidence_verifications.sql",
+            "src/main/resources/db/migration/V36__account_withdrawal.sql");
 
     private static final String WISH_MIGRATION_SUFFIX = "__create_evidence_verification_wishes.sql";
 
     private static boolean isAllowedMigration(Path path) {
         String name = path.toString().replace('\\', '/');
-        return name.equals(V12)
+        return ALLOWED_MIGRATIONS.contains(name)
                 || (name.startsWith("src/main/resources/db/migration/") && name.endsWith(WISH_MIGRATION_SUFFIX));
     }
 

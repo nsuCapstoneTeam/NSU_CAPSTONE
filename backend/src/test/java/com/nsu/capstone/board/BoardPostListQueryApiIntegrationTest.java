@@ -95,7 +95,7 @@ class BoardPostListQueryApiIntegrationTest extends BoardPostIntegrationTestBase 
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"size=1", "size=100", "category=RECRUITMENT", "category=FREE", "q=검색어&sort=old"})
+    @ValueSource(strings = {"size=1", "size=100", "category=RECRUITMENT", "category=FREE", "sort=old"})
     void 경계의_size와_목록의_분류와_모르는_파라미터는_통과한다(String query) throws Exception {
         insertPostAt(reader, UUID.randomUUID(), "FREE", "글", Instant.parse("2026-10-18T01:00:00Z"));
 

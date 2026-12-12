@@ -98,7 +98,7 @@ ARTIST가 자기 AI 추천 참여를 켜고(AI 분석 동의) 끄고(동의 철�
 | 토큰 없음·만료·서명 오류 | 401 | `AUTHENTICATION_REQUIRED` |
 | 시연 서버(`DEMO`)에서 허용 목록 밖 계정의 켜기·끄기 | 403 | `DEMO_WRITE_NOT_ALLOWED` |
 | EVENT_PARTNER가 부름 | 403 | `ACCESS_DENIED` |
-| 켜기에서 계정이 `ACTIVE`가 아님(`SUSPENDED`·`WITHDRAWN`) | 403 | `ACCESS_DENIED` |
+| 켜기에서 계정이 `ACTIVE`가 아님(`SUSPENDED`, 또는 인증을 통과한 뒤 탈퇴와 겹침). 탈퇴가 커밋된 뒤 시작한 요청은 인증 단계에서 `401` | 403 | `ACCESS_DENIED` |
 | `consentVersion` 빠짐·`null`·빈 값·64자 초과, `revision` 빠짐·`null`·음수 | 400 | `VALIDATION_ERROR` |
 | `consentVersion`이 지금 버전이 아님 | 400 | `REQUIRED_TERMS_NOT_AGREED` |
 | JSON 문법 오류, 필드 타입으로 바꿀 수 없는 값 | 400 | 없음. Spring 표준 `ProblemDetail`(ADR-007 §4.4) |

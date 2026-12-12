@@ -8,8 +8,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.json.JsonCompareMode;
 
 /** 계약 08 §2.1, §10 "상태 조회" 행. */
@@ -43,11 +41,10 @@ class IdentityVerificationStatusApiIntegrationTest extends IdentityVerificationA
                                 JsonCompareMode.STRICT));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"SUSPENDED", "WITHDRAWN"})
-    void 계정이_ACTIVE가_아니어도_본인_기록을_보여_준다(String accountStatus) throws Exception {
+    @Test
+    void 정지한_계정에도_본인_기록을_보여_주고_탈퇴한_계정의_토큰은_401이다() throws Exception {
         recordVerifiedAt(Instant.parse("2026-11-17T05:03:12Z"));
-        jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", accountStatus, artist.getId());
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
 
         getStatus(artist)
                 .andExpect(status().isOk())
@@ -55,5 +52,8 @@ class IdentityVerificationStatusApiIntegrationTest extends IdentityVerificationA
                         .json(
                                 "{\"isVerified\":true,\"verifiedAt\":\"2026-11-17T14:03:12+09:00\"}",
                                 JsonCompareMode.STRICT));
+
+        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId());
+        getStatus(artist).andExpect(status().isUnauthorized());
     }
 }

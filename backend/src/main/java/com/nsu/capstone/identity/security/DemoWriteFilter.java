@@ -9,8 +9,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -25,7 +23,6 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>빈으로 등록하지 않는다. 필터 빈은 서블릿 컨테이너에도 등록돼 인증 전에 한 번 더 돈다.
  */
-@Slf4j
 @RequiredArgsConstructor
 public class DemoWriteFilter extends OncePerRequestFilter {
 
@@ -45,16 +42,9 @@ public class DemoWriteFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        boolean allowed;
-        try {
-            allowed = access.allows(authentication.getName());
-        } catch (DataAccessException e) {
-            // 던지면 /error 디스패치가 익명이라 401이 되어 화면이 다시 로그인을 안내한다
-            log.error("시연 서버 쓰기 허용 계정을 확인하지 못했습니다", e);
-            write(response, ErrorCode.INTERNAL_SERVER_ERROR);
-            return;
-        }
-        if (!allowed) {
+        // 계정 행은 앞의 WithdrawnAccountFilter가 읽었다
+        String passwordLoginEmail = (String) request.getAttribute(WithdrawnAccounts.PASSWORD_LOGIN_EMAIL);
+        if (!access.allows(passwordLoginEmail)) {
             write(response, ErrorCode.DEMO_WRITE_NOT_ALLOWED);
             return;
         }

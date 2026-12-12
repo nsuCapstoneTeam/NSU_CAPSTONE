@@ -28,7 +28,7 @@ record PostDraft(BoardCategory category, String title, String body) {
      * 제목은 한 줄이다. 정리하기 전에 제어 문자와 줄·문단 구분자(U+2028, U+2029)를 거절한다. 탭·줄바꿈은 공백이기도 해서
      * 정리 뒤에 보면 앞뒤에 있던 것이 조용히 지워진다(14 §3).
      */
-    private static String title(@Nullable String raw) {
+    static String title(@Nullable String raw) {
         if (raw != null
                 && raw.codePoints().anyMatch(cp -> Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
