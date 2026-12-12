@@ -4,7 +4,7 @@
 
 - 근거: [ADR board_posts/02](../adr/board_posts/02_board_post_edit.md) 결정 13(2026-12-12 사용자 결정), [14 게시판 API](../api/14_board_posts.md) §2·§6·§9
 - 신고 API, 관리자 삭제 API, 숨김(임시조치), 이의 제기는 만들지 않는다. NSU-193이 만든다. 그 전까지는 이 문서가 유일한 경로다.
-- 이 문서는 `edited_at` 열(V35, NSU-220)이 있는 DB를 기준으로 쓴다. 그 열이 없는 DB(NSU-220이 배포되기 전)에서는 네 SQL에서 `edited_at`을 뺀다: "대상 찾기"의 `SELECT` 목록, "작성자 요청의 본인 확인과 대상"의 글 목록 `SELECT`, "삭제 SQL"의 `edited_at = NULL,` 줄, "삭제 뒤 확인"의 `num_nulls` 인자. 그때 확인 기준은 `emptied = 3`이다. "정정 SQL"은 그 열이 있는 DB에서만 쓴다. 복원 뒤 정정이 적용됐는지를 `edited_at`으로 가리기 때문이다("백업에서 복원한 뒤"). 정정 기한(10일) 안에 NSU-220을 배포한 뒤 처리한다.
+- 이 문서는 `edited_at` 열(V35, NSU-220)이 있는 DB를 기준으로 쓴다. 그 열이 없는 DB(NSU-220이 배포되기 전)에서는 네 SQL에서 `edited_at`을 뺀다: "대상 찾기"의 `SELECT` 목록, "작성자 요청의 본인 확인과 대상"의 글 목록 `SELECT`, "삭제 SQL"의 `edited_at = NULL,` 줄, "삭제 뒤 확인"의 `num_nulls` 인자. 그때 확인 기준은 `emptied = 3`이다. "정정 SQL"은 `edited_at`을 채우므로 그 열이 있는 DB에서만 쓴다. 정정 기한(10일) 안에 NSU-220을 배포한 뒤 처리한다.
 - SQL은 시연 서버에서 `sudo /opt/nsu-demo/bin/psql.sh --write`로 접속해 실행한다. 일회성 컨테이너라 접속을 끝내면 `psql` 명령 기록(`~/.psql_history`)도 컨테이너와 함께 지워진다. 운영자 PC 등 다른 `psql`로 실행하지 않는다.
 
 ## 쓰는 때
@@ -167,11 +167,12 @@ WHERE id = (:'post_id')::uuid;
 \set old_text '지금 문구'
 \set new_text '새 문구'
 
-SELECT id, row_version, now() AS checked_at, matches, corrected, char_length(corrected) AS corrected_length
+SELECT id, row_version, now() AS checked_at, matches, new_present, corrected, char_length(corrected) AS corrected_length
 FROM (
     SELECT id,
            xmin AS row_version,
            array_length(string_to_array(target, $3::text), 1) - 1 AS matches,
+           strpos(target, $4::text) > 0 AS new_present,
            replace(target, $3::text, $4::text) AS corrected
     FROM (
         SELECT id, xmin, CASE $2::text WHEN 'title' THEN title WHEN 'body' THEN body END AS target
@@ -184,6 +185,7 @@ FROM (
 ```
 
 - `matches`가 `1`이어야 한다. `0`이면 문구가 지금 글과 다르고, `2` 이상이면 어느 곳인지 정할 수 없다. 작성자에게 문구를 다시 받는다.
+- `new_present`는 새 문구가 지금 글에 이미 있는지다. 처음 정정할 때는 참고만 하고, 복원 뒤 다시 적용할지 가릴 때 쓴다("백업에서 복원한 뒤" 4번).
 - `corrected`를 눈으로 읽어 요구한 대로인지 본다. `corrected_length`가 제목은 100, 본문은 3000 이하여야 한다.
 - 고치기로 정했으면 `row_version`을 정정 SQL에, `checked_at`을 기록의 처리 시각에 적는다(처리 순서 4번).
 
@@ -263,9 +265,9 @@ DB를 백업(RDS 자동 백업, 배포 전 수동 스냅샷)으로 되돌리면,
 1. [창구 요청 기록](./demo_reset.md#창구-요청-기록)에서 결과가 "삭제 승인"·"지움"·"정정 승인"·"고침"인 건을 시각과 관계없이 모두 찾는다. 처리 시각 순서로 한 건씩 한다. "승인"으로 남은 건은 SQL을 실행한 뒤 기록하기 전에 멈췄을 수도, 실행하기 전에 멈췄을 수도 있다.
 2. "지움", 그리고 작성자 삭제 요청의 "삭제 승인": "삭제 SQL"에서 `AND xmin = ...` 줄을 빼고 실행한다. 지운 사실이나 작성자의 삭제 요청은 내용과 관계없이 그대로 다시 적용한다. 이미 지운 글은 `UPDATE 0`이다. 결과를 "지움"으로 두고, 작성자에게 다시 알리지 않는다.
 3. 신고의 "삭제 승인": 승인한 뒤 작성자가 글을 고쳤을 수 있다. 복원한 글을 "대상 찾기"로 다시 읽고 "판단 기준"으로 지금 내용을 다시 판단한다. 사유가 남아 있으면 새 `row_version`으로 "삭제 SQL"을 그대로(`xmin` 줄 포함) 실행해 "지움"으로 바꾸고 처리 순서 6번부터 잇는다. 사유가 없어졌으면 "지우지 않음"으로 바꾸고 신고자에게 회신한다. 이미 지운 글이면 "지움"으로 바꾼다.
-4. "정정 승인"·"고침": 복원한 글을 "대상 찾기"로 읽어 `edited_at`을 기록의 처리 시각(미리 보기의 `checked_at`)과 비교한다.
-   - `edited_at`이 처리 시각보다 뒤면 정정이 복원본에 들어 있다. 다시 실행하지 않고 결과를 "고침"으로 둔다. 정정은 앱에서 고칠 수 없는 정지 작성자의 글에만 하므로, 처리 시각 뒤의 수정 시각은 이 정정(또는 그 뒤의 정정)이 남긴 것이다. 정지가 풀린 작성자가 그 뒤에 앱에서 고쳤어도 그 내용이 더 새로우므로 건너뛰는 것이 맞다.
-   - `edited_at`이 비었거나 처리 시각보다 앞이면 정정이 빠졌다. 창구 메일함의 문구로 미리 보기부터 다시 하고, 새 `row_version`과 `checked_at`으로 "정정 SQL"을 실행한다(`xmin` 줄 포함). `UPDATE 1`일 때만 결과를 "고침"으로 바꾼다.
-   - 미리 보기의 `matches`가 `1`이 아니거나 결과가 요구와 다르면 실행하지 않는다. 결과를 바꾸지 않고, 게시판을 다시 열기 전에 NSU-129 담당과 정한다.
+4. "정정 승인"·"고침": 정정이 복원본에 들어 있는지를 수정 시각이 아니라 글 내용으로 가린다. 같은 글의 정정이 여럿이면 처리 시각 순서대로 한 건씩, 앞 건을 끝낸 뒤 다음 건을 본다. 건마다 창구 메일함의 문구(칸, 지금 문구, 새 문구)로 "정정 SQL"의 미리 보기를 실행한다.
+   - `matches`가 `1`이고 `new_present`가 `false`일 때만 정정이 빠진 것으로 보고 다시 실행한다. 미리 보기의 `corrected`가 요구대로인지 본 뒤 새 `row_version`으로 "정정 SQL"을 실행한다(`xmin` 줄 포함). `UPDATE 1`일 때만 결과를 "고침"으로 바꾼다.
+   - 그 밖(`matches`가 `0`이거나 `2` 이상, `new_present`가 `true`, 행이 나오지 않음)은 실행하지 않는다. 사람이 복원한 글과 창구 메일함의 문구를 대조해 정한다. 요구한 자리에 새 문구가 이미 들어 있으면 결과를 "고침"으로 둔다. 그렇지 않거나 판단이 서지 않으면 결과를 바꾸지 않고, 게시판을 다시 열기 전에 NSU-129 담당과 정한다.
+   - 수정 시각(`edited_at`)으로 가리지 않는 이유: 앞 건을 다시 적용하면 `edited_at`이 지금 시각이 되어, 같은 글의 다음 건이 이미 들어 있는 것처럼 보인다. 새 문구가 지금 문구를 품는 정정("서울역" → "서울역 2번 출구")은 적용 뒤에도 `matches`가 `1`이지만 `new_present`가 `true`라 사람 확인으로 가므로 두 번 적용되지 않는다.
 5. 모든 건이 "지움"·"고침"·"지우지 않음"·"이미 지운 글" 가운데 하나가 된 뒤에 게시판을 다시 연다.
 6. 작성자가 앱에서 직접 한 수정·삭제는 기록이 없어 다시 적용하지 못한다. 복원 시점 뒤에 고치거나 지운 글이 이전 내용으로 돌아간다(ADR 02 "받아들인 위험").

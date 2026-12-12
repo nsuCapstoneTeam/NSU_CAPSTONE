@@ -137,6 +137,19 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 정정_미리_보기는_새_문구가_이미_글에_있는지_보여_준다() throws Exception {
+        String id = createdId(TITLE, BODY);
+
+        Map<String, String> before = previewRow(id, "body", "하나 둘", "새 문구");
+        Output corrected = runCorrection(id, rowVersion(id), "body", "하나 둘", "새 문구");
+        Map<String, String> after = previewRow(id, "body", "하나 둘", "새 문구");
+
+        assertThat(before).containsEntry("matches", "1").containsEntry("new_present", "f");
+        assertThat(corrected.stdout()).contains("UPDATE 1");
+        assertThat(after).containsEntry("matches", "0").containsEntry("new_present", "t");
+    }
+
+    @Test
     void 정정_SQL은_작은따옴표가_든_문구도_고친다() throws Exception {
         String id = createdId(TITLE, "Rock 그리고 Roll");
 
@@ -234,6 +247,33 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
                         quoted(oldText),
                         "new_text",
                         quoted(newText))));
+    }
+
+    /** 미리 보기를 csv로 실행해 첫 결과 행을 열 이름으로 매핑한다. */
+    private Map<String, String> previewRow(String id, String field, String oldText, String newText) {
+        Output output = runSql("\\pset format csv\n"
+                + withValues(
+                        sqlBlocks("정정 SQL").get(0),
+                        Map.of(
+                                "post_id", quoted(id),
+                                "field", quoted(field),
+                                "old_text", quoted(oldText),
+                                "new_text", quoted(newText))));
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        List<String> lines =
+                output.stdout().lines().filter(line -> !line.isBlank()).toList();
+        int header = 0;
+        while (header < lines.size() && !lines.get(header).contains("matches")) {
+            header++;
+        }
+        assertThat(header).as("csv 머리줄(matches 열)").isLessThan(lines.size() - 1);
+        String[] names = lines.get(header).split(",");
+        String[] values = lines.get(header + 1).split(",");
+        Map<String, String> row = new LinkedHashMap<>();
+        for (int i = 0; i < names.length && i < values.length; i++) {
+            row.put(names[i], values[i]);
+        }
+        return row;
     }
 
     private Output runCorrection(String id, String rowVersion, String field, String oldText, String newText) {
