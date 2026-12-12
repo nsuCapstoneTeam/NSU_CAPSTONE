@@ -61,6 +61,7 @@
       - 판정은 목록과 같은 REPEATABLE READ 트랜잭션에서, 줄일 후보(끝난 섭외 건의 PRIVATE 행사)만 모아 기존 일괄 판정 포트 `CanViewPrivateEvents.visibleAmong`을 한 번 부른다. 상세 조회와 같은 판정이다(06 결정 1·3). 행사 한 건의 판정 예외는 그 요약만 줄인다(포트 동작). 판정에 필요한 조회가 실패하면 목록 조회 실패와 같이 `500`이다.
       - 행사 모듈에 새 공개 메서드 하나를 둔다: `PrivateEventVisibility.visibleAmong(viewerId, eventIds)`(새 파일 `event/application/PrivateEventVisibility.java`, 이름은 구현 때 정함). 행사를 id로 일괄로 읽어 `CanViewPrivateEvents`에 넘기고, 볼 수 있는 행사 id를 돌려준다. offers는 `Event` 엔티티를 받지 않는다. `EventService`·`EventSearchService`는 고치지 않는다.
       - NSU-257의 `venueAddress`가 나중에 요약에 들어가면 같은 규칙으로 `null`로 준다.
+    - **호출자 계정이 `ACTIVE`가 아니면 PRIVATE 행사의 요약은 모두 줄인다**(설계 리뷰 3회차 지적). 정지된 계정도 이미 받은 Access Token으로 만료까지 목록을 읽을 수 있다(재발급만 `ACTIVE`를 본다). 그동안 상대는 그 섭외 건을 볼 수도 끝낼 수도 없으므로, 섭외 건 상태와 판정에 관계없이 장소·선택정보를 주지 않는다. 항목과 개수는 그대로다(자기 섭외 기록은 읽는다). 호출자 상태는 목록과 같은 트랜잭션에서 잠그지 않고 읽는다.
 12. **상태 바꾸기는 취소와 거절뿐이다**(H3). 수락(매칭 성사)과 Counter Offer는 후속이다.
     - 같은 상태로 다시 보내면 `204`, 다른 끝 상태면 `409 OFFER_ALREADY_CLOSED`이다.
     - 행사 상태와 관계없이 된다. 취소한 행사나 시작한 행사의 섭외 건도 정리할 수 있다.
@@ -88,6 +89,12 @@
     - 일정은 아티스트가 스스로 적는 값이다. 막힌 시간에도 협의할지는 받는 아티스트가 정하고, 거절할 수 있다.
     - 섭외 요청의 대상은 주로 추천 결과나 관심 아티스트에서 고른다. 추천 결과는 이미 일정 조건(Eligibility)을 통과한 아티스트다. PRIVATE 행사의 지원은 열람 판정(06)이 일정을 본다.
     - 성사 때의 `BOOKED` 처리와 일정 재확인은 수락 설계가 정한다("넘기는 것").
+21. **`AUDIT-099`의 "Offer 생성/변경" 감사 기록은 섭외 건 행 자체다**(설계 리뷰 3회차 지적).
+    - 이번 범위의 변경은 `SENT` → `CANCELLED`·`REJECTED` 한 번뿐이다. 변경 가드(`offers_update_guard`)가 그 밖의 UPDATE를 모두 막는다. 그래서 행 하나가 생성과 변경을 모두 담는다.
+    - 사건 종류와 시각: 생성은 `created_at`, 변경은 `status`와 `closed_at`다. 행위자: 생성은 `initiator` 쪽 당사자(지원이면 `artist_id`, 섭외 요청이면 행사의 등록자), `CANCELLED`는 보낸 쪽, `REJECTED`는 받은 쪽이다. 섭외 건 id와 두 당사자가 행에 있다.
+    - 롤백된 요청은 행을 남기지 않는다. 같은 상태 재요청(`204`)은 UPDATE하지 않으므로 `closed_at`이 바뀌지 않는다.
+    - 탈퇴하면 그 사람의 섭외 건이 지워진다(결정 16). 탈퇴 계정의 감사 기록을 탈퇴 트랜잭션에서 파기하는 외부 계정 감사([authentication/02](../authentication/02_account_withdrawal.md) D6)와 같다. 탈퇴하지 않은 계정의 감사 기록 보관 기간은 NSU-185가 정한다.
+    - 별도 감사 표를 두지 않는 이유: 변경이 한 번뿐이라 행과 같은 내용을 두 번 쓰게 되고, 두 기록이 어긋날 수 있다. 한 행에 여러 변경이 생기는 수락·Counter Offer 설계에서 별도 감사 표를 정한다("넘기는 것").
 
 ## Context
 
@@ -543,7 +550,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
   - 섭외 요청은 같은 쓰기 잠금을 먼저 잡으므로 둘은 차례로 처리된다. 섭외 요청이 먼저면 삭제는 새 섭외 건을 보고 `409`다. 삭제가 먼저면 섭외 요청은 삭제된 행사를 보고 `404 EVENT_NOT_FOUND`다.
   - 지원의 삽입 가드는 행사 행을 `FOR SHARE`로 읽고, 이 잠금은 삭제의 쓰기 잠금과 부딪힌다. 지원이 먼저면 삭제는 지원이 커밋될 때까지 기다린 뒤 새 섭외 건을 보고 `409`다. 삭제가 먼저면 지원은 REPEATABLE READ에서 스냅숏 뒤에 고쳐진 행을 잠그게 되어 `503 OFFER_BUSY`이고, 다시 보내면 `404 EVENT_NOT_FOUND`다. FK 검사의 `FOR KEY SHARE`만으로는 둘이 부딪히지 않아 둘 다 성공한다(설계 리뷰 1회차 지적).
   - 삽입 가드도 행사가 삭제되지 않았는지 본다. 그래서 "섭외 건이 있는 삭제된 행사"가 생기지 않는다.
-- 삭제와 정지 해제가 겹칠 때: 포트는 그 행사 섭외 건의 아티스트 `users` 행을 `id` 순서로 `FOR SHARE` 잠근 뒤 `ACTIVE`를 본다. 정지 해제가 먼저 커밋되면 삭제는 해제된 상태를 보고 `409`다. 삭제가 먼저 잠그면 정지 해제는 삭제가 끝날 때까지 기다린다. 잠그지 않으면 검사 뒤 풀린 정지로 다시 보인 섭외 건이 삭제와 함께 사라진다(설계 리뷰 1회차 지적).
+- 삭제와 정지 해제가 겹칠 때: 포트는 먼저 잠그지 않고 `ACTIVE` 아티스트의 섭외 건이 있는지 본다. 있으면 바로 `409`다. 이때는 다른 아티스트의 계정 잠금을 기다리지 않는다(설계 리뷰 3회차 지적: 거절할 근거가 있는데 행사 쓰기 잠금을 쥔 채 기다리면 같은 행사의 지원이 `503`이 된다). 없을 때만 그 행사 섭외 건의 아티스트 `users` 행을 중복 없이 `id` 순서로 `FOR SHARE` 잠근 뒤 `ACTIVE`를 다시 본다. 정지 해제가 먼저 커밋되면 삭제는 해제된 상태를 보고 `409`다. 삭제가 먼저 잠그면 정지 해제는 삭제가 끝날 때까지 기다린다. 잠그지 않으면 검사 뒤 풀린 정지로 다시 보인 섭외 건이 삭제와 함께 사라진다(설계 리뷰 1회차 지적).
 - 삭제 메서드 안에서 이 검사는 행사 행을 잠근 바로 뒤, 다른 정리(NSU-258이 더하는 도면 행 삭제 등)보다 먼저 한다. `409`면 아무것도 지우지 않는다.
 
 ## 설계 상세
@@ -579,10 +586,13 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 
 1. 트랜잭션 전: `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `429 TOO_MANY_REQUESTS` → `400 INVALID_OFFER_ID`. 본문이 없어 JSON 단계가 없다.
 2. `lock_timeout` → `requireActive`(`403 ACCESS_DENIED`).
-3. 섭외 건 행을 `FOR UPDATE OF o`로 읽는다. 조건은 호출자가 당사자이고, 행사가 삭제되지 않았고, 두 당사자가 `ACTIVE`인 것이다. 없으면 `404 OFFER_NOT_FOUND`.
-4. 취소는 보낸 쪽, 거절은 받은 쪽만 한다. 아니면 `403 ACCESS_DENIED`.
-5. 이미 같은 상태면 `204`(UPDATE 없음). 다른 끝 상태면 `409 OFFER_ALREADY_CLOSED`.
-6. `UPDATE offers SET status = ..., closed_at = now()` → `204`.
+3. 섭외 건을 잠그지 않고 읽어 상대를 찾는다. 조건은 호출자가 당사자이고 행사가 삭제되지 않은 것이다. 없으면 `404 OFFER_NOT_FOUND`.
+4. 상대 `users` 행을 `FOR SHARE`로 읽는다(호출자 행은 2번이 이미 잠갔다). `ACTIVE`가 아니면 `404 OFFER_NOT_FOUND`.
+5. 섭외 건 행을 `FOR UPDATE OF o`로 다시 읽는다. 당사자는 바뀌지 않으므로(변경 가드) 3번의 상대가 그대로다.
+6. 취소는 보낸 쪽, 거절은 받은 쪽만 한다. 아니면 `403 ACCESS_DENIED`.
+7. 이미 같은 상태면 `204`(UPDATE 없음). 다른 끝 상태면 `409 OFFER_ALREADY_CLOSED`.
+8. `UPDATE offers SET status = ..., closed_at = now()` → `204`.
+- 두 당사자의 `users` 행을 섭외 건보다 먼저 잠근다. 정지는 `users` 행만 바꾸고, 탈퇴는 `users` 행을 바꾼 뒤 섭외 건을 잠그므로(D16) 순서가 같아 고리가 없다. 상대 정지가 먼저 커밋되면 4번에서 `404`다. 거절·취소가 먼저 상대 행을 잠그면 정지는 거절·취소가 커밋될 때까지 기다린다. 그래서 숨은 섭외 건은 바뀌지 않는다(결정 10, 설계 리뷰 3회차 지적).
 
 등록자 목록(`GET /api/v1/events/{eventId}/offers`, `readOnly`, `REPEATABLE READ`):
 
@@ -594,8 +604,9 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 아티스트 목록(`GET /api/v1/me/offers`, `readOnly`, `REPEATABLE READ`):
 
 1. `401` → `403 ACCESS_DENIED`(역할) → `400 VALIDATION_ERROR`(`initiator`·`eventId`·`page`·`size`).
-2. 섭외 건과 행사 요약을 조인 한 번으로 읽고 개수를 센다. 호출자 계정 상태는 보지 않는다.
-3. 그 페이지에서 끝난 섭외 건(`CANCELLED`·`REJECTED`)의 PRIVATE 행사만 모아, 같은 트랜잭션에서 `PrivateEventVisibility.visibleAmong(artistId, eventIds)`를 한 번 부른다. 결과에 없는 행사의 요약은 `venue`·`details`를 `null`로 준다(결정 11). 후보가 없으면 부르지 않는다.
+2. 섭외 건과 행사 요약을 조인 한 번으로 읽고 개수를 센다. 호출자 계정 상태는 항목과 개수에 쓰지 않는다.
+3. 호출자 `users` 상태를 같은 트랜잭션에서 읽는다(잠그지 않음). `ACTIVE`가 아니면 그 페이지의 PRIVATE 행사 요약을 모두 줄이고 판정은 부르지 않는다(결정 11).
+4. `ACTIVE`면 그 페이지에서 끝난 섭외 건(`CANCELLED`·`REJECTED`)의 PRIVATE 행사만 모아, 같은 트랜잭션에서 `PrivateEventVisibility.visibleAmong(artistId, eventIds)`를 한 번 부른다. 결과에 없는 행사의 요약은 `venue`·`details`를 `null`로 준다(결정 11). 후보가 없으면 부르지 않는다.
 
 행사 삭제(`DELETE /api/v1/events/{eventId}`, `EventService`의 삭제 메서드만 바뀐다):
 
@@ -725,14 +736,18 @@ CREATE INDEX offers_event_partner_idx ON offers (event_partner_id);
 
 ```sql
 -- HasOffers: 등록자에게 보이는 섭외 건이 있는지(D17). 행사 행은 부른 쪽이 이미 쓰기 잠금으로 잡았다.
--- 아티스트 users 행을 id 순서로 공유 잠가, 검사 뒤 정지가 풀려 다시 보인 섭외 건이 삭제와 함께 사라지지 않게 한다.
--- 결과에 'ACTIVE'가 하나라도 있으면 참이다
+-- 1단계: ACTIVE 아티스트의 섭외 건이 있으면 바로 참이다. 잠그지 않는다(삭제를 거절하는 쪽이라 그 뒤 정지돼도 안전하다)
+SELECT EXISTS (
+  SELECT 1 FROM offers o JOIN users a ON a.id = o.artist_id AND a.status = 'ACTIVE'
+  WHERE o.event_id = :eventId
+);
+-- 2단계(1단계가 거짓이고 섭외 건이 있을 때만): 숨은 섭외 건의 아티스트 users 행을 중복 없이 id 순서로 공유 잠근 뒤
+-- ACTIVE를 다시 본다. 검사 뒤 정지가 풀려 다시 보인 섭외 건이 삭제와 함께 사라지지 않게 한다. 'ACTIVE'가 하나라도 있으면 참이다
 SELECT a.status
-FROM offers o
-JOIN users a ON a.id = o.artist_id
-WHERE o.event_id = :eventId
+FROM users a
+WHERE a.id IN (SELECT o.artist_id FROM offers o WHERE o.event_id = :eventId)
 ORDER BY a.id
-FOR SHARE OF a;
+FOR SHARE;
 
 -- 등록자 목록. 행사는 EventAccess가 읽었으므로 isEventUpdated는 그 revision과 비교한다
 SELECT o.id, o.artist_id, o.initiator, o.status, o.fee, o.message, o.event_revision, o.created_at, o.closed_at
@@ -791,16 +806,16 @@ LIMIT :size OFFSET :offset;
 | 3 | 스냅숏 뒤에 커밋된 행사 취소·삭제는 지원을 막는다(D7) | PostgreSQL 통합: 지원이 행사를 읽은 뒤 INSERT 전에, 실제 `EventService`의 취소를 다른 트랜잭션으로 커밋하면 지원은 `503 OFFER_BUSY`이고 행이 없다. 다시 보내면 `409 EVENT_CANCELLED`다. 삭제도 같고 다시 보내면 `404 EVENT_NOT_FOUND`다. 끼워 넣기는 06 "같은 스냅숏" 테스트처럼 테스트 빈에서 한다 | 지원 격리를 READ COMMITTED로 바꾸면 취소 경우가 `201`이 되어 실패. 삽입 가드의 행사 행 잠금을 `FOR KEY SHARE`로 낮추면 6행의 두 순서 경우가 실패 |
 | 4 | 같은 쌍의 진행 중 섭외 건은 하나다(결정 4) | PostgreSQL 통합: 같은 아티스트의 지원 두 건, 같은 쌍의 지원과 섭외 요청을 동시에 보내면 하나만 `201`이고 나머지는 `409 OFFER_ALREADY_EXISTS`다. 행은 하나다 | 부분 유일 인덱스를 빼면 실패 |
 | 5 | 상대가 거절한 방향으로는 다시 보낼 수 없고, 거절과 겹쳐도 거절 뒤 상태로 답한다(D4-1) | 통합: 거절 뒤 같은 방향은 `409 OFFER_REJECTED`, 반대 방향은 `201`, 자기가 취소한 뒤 같은 방향은 `201`이다. PostgreSQL 통합: 거절이 섭외 건 행을 잠근 채 커밋 전에 멈춘 동안 같은 방향의 섭외 요청을 보내면, 거절이 끝난 뒤 `409 OFFER_REJECTED`이고 새 행이 없다. PostgreSQL 통합: 지원 A가 스냅숏을 잡은 뒤 멈춘 동안 같은 아티스트의 지원 B가 커밋되고 등록자가 B를 거절하면, A는 재개 뒤 `409 OFFER_REJECTED`이고 새 행이 없다 | 같은 쌍 확인에서 `FOR SHARE`를 빼면 `409 OFFER_ALREADY_EXISTS`가 되어 실패. `offers_no_resend_after_rejection`을 빼면 A가 `201`이 되어 실패 |
-| 6 | 섭외 건이 있는 행사는 지울 수 없다(H8, D17) | HTTP 통합: 보이는 섭외 건이 `SENT`·`CANCELLED`·`REJECTED` 중 무엇이든 등록자의 삭제는 `409 EVENT_HAS_OFFERS`이고 행사가 남는다. 같은 행사의 취소는 된다. 아티스트가 정지돼 숨은 섭외 건만 있으면 삭제는 `204`다. PostgreSQL 통합: 섭외 요청이나 지원이 INSERT 뒤 커밋 전에 멈춘 동안 삭제를 보내면 삭제는 기다린 뒤 `409`다. 삭제가 먼저 커밋되면 섭외 요청은 `404 EVENT_NOT_FOUND`, 지원은 `503 OFFER_BUSY`이고 다시 보내면 `404`다. 어느 순서든 "지원 `201`과 삭제 `204`"가 함께 나오지 않는다(실제 `EventService` 삭제). 정지된 아티스트의 섭외 건만 있는 행사에서 삭제가 포트의 `users` 잠금을 잡은 뒤 멈춘 동안 정지를 풀면, 해제는 삭제가 끝날 때까지 기다린다. 정지 해제가 먼저 커밋되면 삭제는 `409`다 | 삭제 메서드에서 포트 호출을 빼면 실패. 포트 SQL에서 `ACTIVE` 조건을 빼면 숨은 섭외 건 경우가 실패. 포트 SQL에서 `FOR SHARE OF a`를 빼면 정지 해제 경우가 실패 |
-| 7 | 숨은 섭외 건은 보이지도, 세지도, 바뀌지도 않는다(D10) | HTTP 통합: 아티스트를 정지하면 등록자 목록의 항목과 `totalElements`에서 빠지고 등록자의 거절은 `404 OFFER_NOT_FOUND`다. 정지를 풀면 원래 자리로 돌아온다. 등록자를 정지하면 아티스트 목록에서 같다. 숨은 섭외 건만 있던 행사를 지운 뒤 정지를 풀어도 아티스트 목록에 나오지 않는다 | 목록 SQL에서 `ACTIVE` 조인이나 `deleted_at` 조건을 빼면 실패 |
+| 6 | 섭외 건이 있는 행사는 지울 수 없다(H8, D17) | HTTP 통합: 보이는 섭외 건이 `SENT`·`CANCELLED`·`REJECTED` 중 무엇이든 등록자의 삭제는 `409 EVENT_HAS_OFFERS`이고 행사가 남는다. 같은 행사의 취소는 된다. 아티스트가 정지돼 숨은 섭외 건만 있으면 삭제는 `204`다. PostgreSQL 통합: 섭외 요청이나 지원이 INSERT 뒤 커밋 전에 멈춘 동안 삭제를 보내면 삭제는 기다린 뒤 `409`다. 삭제가 먼저 커밋되면 섭외 요청은 `404 EVENT_NOT_FOUND`, 지원은 `503 OFFER_BUSY`이고 다시 보내면 `404`다. 어느 순서든 "지원 `201`과 삭제 `204`"가 함께 나오지 않는다(실제 `EventService` 삭제). 정지된 아티스트의 섭외 건만 있는 행사에서 삭제가 포트의 `users` 잠금을 잡은 뒤 멈춘 동안 정지를 풀면, 해제는 삭제가 끝날 때까지 기다린다. 정지 해제가 먼저 커밋되면 삭제는 `409`다. `ACTIVE` 아티스트 A와 정지된 아티스트 B의 섭외 건이 있는 행사에서 B의 `users` 행을 다른 트랜잭션이 잠근 채 멈춰 있어도 삭제는 기다리지 않고 `409`다 | 삭제 메서드에서 포트 호출을 빼면 실패. 포트 SQL에서 `ACTIVE` 조건을 빼면 숨은 섭외 건 경우가 실패. 2단계에서 `FOR SHARE`를 빼면 정지 해제 경우가 실패. 1단계를 빼면 B 잠금 경우가 잠금 대기로 실패 |
+| 7 | 숨은 섭외 건은 보이지도, 세지도, 바뀌지도 않는다(D10) | HTTP 통합: 아티스트를 정지하면 등록자 목록의 항목과 `totalElements`에서 빠지고 등록자의 거절은 `404 OFFER_NOT_FOUND`다. 정지를 풀면 원래 자리로 돌아온다. 등록자를 정지하면 아티스트 목록에서 같다. 숨은 섭외 건만 있던 행사를 지운 뒤 정지를 풀어도 아티스트 목록에 나오지 않는다. PostgreSQL 통합: 등록자의 거절이 상대 `users` 행을 잠근 뒤 멈춘 동안 아티스트를 정지하면 정지는 거절이 커밋될 때까지 기다린다(`pg_stat_activity`). 정지가 먼저 커밋되면 거절은 `404`이고 행은 `SENT` 그대로다 | 목록 SQL에서 `ACTIVE` 조인이나 `deleted_at` 조건을 빼면 실패. 취소·거절에서 상대 `users` 잠금을 빼면 정지 먼저 경우가 실패 |
 | 8 | 탈퇴하면 그 사람의 섭외 건이 같은 트랜잭션에서 지워진다(H5, D16) | PostgreSQL 통합: 아티스트·등록자를 각각 `WITHDRAWN`으로 바꾸면 그 사람이 보낸 것과 받은 것이 모두 지워지고 다른 사람들의 섭외 건은 남는다. REPEATABLE READ 트랜잭션에서 바꾸면 예외다. `users_keep_withdrawn` 때문에 되돌릴 수 없으므로 테스트마다 새 사용자를 쓴다 | 트리거를 빼면 실패 |
-| 9 | DB가 마지막 방어선이다(결정 15) | PostgreSQL 통합(SQL 직접): 정지된 아티스트, 삭제된 행사, 등록자 불일치, `SENT`가 아닌 새 행의 INSERT는 `23514`(`offers_insert_guard`)다. `fee`·`message`·당사자를 바꾸는 UPDATE와 `REJECTED` → `SENT`는 `23514`(`offers_update_guard`)다. 같은 쌍의 두 번째 `SENT`와, 같은 방향에 `REJECTED`가 있는 쌍의 `SENT`는 `23505`다 | 가드 조건을 하나씩 빼면 해당 경우가 실패 |
+| 9 | DB가 마지막 방어선이다(결정 15) | PostgreSQL 통합(SQL 직접): 정지된 아티스트, 삭제된 행사, 등록자 불일치, `SENT`가 아닌 새 행의 INSERT는 `23514`(`offers_insert_guard`)다. `fee`·`message`·당사자·`created_at`을 바꾸는 UPDATE, `REJECTED` → `SENT`, `CANCELLED` → `REJECTED`, 끝난 행의 `closed_at` 변경은 `23514`(`offers_update_guard`)다. 이 가드가 결정 21의 감사 기록을 지킨다. 같은 쌍의 두 번째 `SENT`와, 같은 방향에 `REJECTED`가 있는 쌍의 `SENT`는 `23505`다 | 가드 조건을 하나씩 빼면 해당 경우가 실패 |
 | 10 | 판정은 `VIEW`·`APPLY`에서만 돈다(06 결정 15) | 단위 `EventAccessTest`: `VIEW`·`APPLY`가 아닌 연산은 PRIVATE·PUBLIC 모두 포트를 부르지 않는다(`verifyNoInteractions`). `APPLY`는 등록자에게는 부르지 않고 다른 사람에게는 부르며, 판정 실패와 예외는 `404`다. 행을 잠그는 연산은 모두 등록자 연산이다(기존 불변식 테스트가 `OFFER`도 돈다). `OFFER_LIST`는 행사 상태를 보지 않는다 | `APPLY`를 판정 조건에서 빼거나 `OFFER`를 넣으면 실패 |
 | 11 | 행사 모듈은 offers 모듈을 모른다(결정 17) | 단위(`global.codestyle`): `com/nsu/capstone/event/**`의 Java 소스에 `com.nsu.capstone.offer` import가 없다(주석 제외) | `EventService`가 offers 클래스를 import하면 실패 |
 | 12 | 응답과 로그에 연락처, 출연료·메시지가 새지 않는다(결정 18) | HTTP 통합: 두 목록 항목의 필드 집합이 계약 22와 같다(이메일·휴대폰·등록자 식별자 없음). 단위: `503` WARN에 SQLSTATE만 있고, 테스트가 넣은 메시지 문구와 출연료가 로그 어디에도 없다. `LogSafetyChecker`는 새 파일도 검사한다(목록 없이 전체) | 응답 DTO에 필드를 더하거나 로그에 본문을 넣으면 실패 |
 | 13 | 요청 한도 `OFFER`는 쓰기 넷이 함께 쓰고 목록은 쓰지 않는다(D14) | 통합: 지원·섭외 요청·취소·거절을 섞어 연달아 20건을 보내면 21번째가 `429`이고 `Retry-After`가 있다. 목록은 한도를 쓰지 않는다 | 한 경로에서 한도를 빼면 실패 |
 | 14 | 행사 요약은 지금 값이고, 바뀌었으면 알린다(D11) | 통합: 보낸 뒤 등록자가 행사를 고치면 두 목록의 `isEventUpdated`가 `true`이고 아티스트 목록의 요약은 고친 값이다. 고치지 않으면 `false`다 | `event_revision` 저장을 빼면 실패 |
-| 15 | 끝난 섭외 건의 PRIVATE 행사 요약은 판정을 통과하지 못하면 장소·선택정보가 없다(결정 11) | HTTP 통합: PUBLIC 행사에 지원 → 거절(또는 취소) → 등록자가 PRIVATE으로 바꾸고 장소를 고친다. 조건에 맞지 않는 아티스트의 목록 항목은 `venue`·`details`가 `null`이고 행사명·일정·지역·상태는 있다. 같은 경우에 조건에 맞는 아티스트는 새 장소와 선택정보를 본다. `SENT`인 섭외 건은 조건과 관계없이 새 장소를 본다. PUBLIC 행사의 끝난 섭외 건은 그대로다. 판정 창구가 한 행사에 예외를 내면 그 요약만 줄인다. 한 페이지에서 판정 포트는 한 번만 불린다 | 상태 조건을 빼면 `SENT` 경우가, 판정 호출을 빼면 조건에 맞는 경우나 맞지 않는 경우가 실패 |
+| 15 | 끝난 섭외 건의 PRIVATE 행사 요약은 판정을 통과하지 못하면 장소·선택정보가 없다(결정 11) | HTTP 통합: PUBLIC 행사에 지원 → 거절(또는 취소) → 등록자가 PRIVATE으로 바꾸고 장소를 고친다. 조건에 맞지 않는 아티스트의 목록 항목은 `venue`·`details`가 `null`이고 행사명·일정·지역·상태는 있다. 같은 경우에 조건에 맞는 아티스트는 새 장소와 선택정보를 본다. `SENT`인 섭외 건은 조건과 관계없이 새 장소를 본다. PUBLIC 행사의 끝난 섭외 건은 그대로다. 판정 창구가 한 행사에 예외를 내면 그 요약만 줄인다. 한 페이지에서 판정 포트는 한 번만 불린다. 아티스트를 정지한 뒤 그 전에 받은 Access Token으로 목록을 읽으면 항목은 그대로이고 `SENT`인 PRIVATE 행사도 `venue`·`details`가 `null`이며 판정 포트는 불리지 않는다. 같은 섭외 건을 `eventId`로 걸러 읽어도 줄인 요약 한 건이 같게 나온다 | 상태 조건을 빼면 `SENT` 경우가, 판정 호출을 빼면 조건에 맞는 경우나 맞지 않는 경우가 실패 |
 
 - 계약 22의 오류 표·검사 순서·예시는 계약 22 "테스트 기준"대로 테스트한다. 위 표는 그중 설계 원칙만 모았다.
 - 동시성 테스트는 Testcontainers PostgreSQL에서 돈다. 잠금 대기는 `pg_stat_activity`의 `wait_event_type = 'Lock'`으로 확인한 뒤 다음 단계로 간다(시간으로 기다리지 않는다).
@@ -906,7 +921,7 @@ LIMIT :size OFFSET :offset;
 | 용어집: 지원, 섭외 요청, 섭외 건 | 지휘 세션(Linear 용어집) | 초안: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-256/glossary-draft.md` |
 | 개인정보처리방침의 처리 항목(메시지·출연료)과 보관 기간 | NSU-165·NSU-133 | 지휘 세션이 전한다 |
 | 화면: 지원하기, 내 섭외 건, 섭외 요청 보내기, 지원자 목록, 삭제 `409` 안내 | 이성범 님(Slack `#dev` 요청) | 초안: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-256/frontend-request.md` |
-| 수락·Counter Offer·행사 상태 전이. 함께 정할 것: 합의 조건을 Revision에 고정(`BOOKING-059`, D11), 성사 때 `BOOKED` 일정 처리(artist_schedule/00 Consequences의 세 안)와 일정 재확인(결정 20), 성사 뒤 당사자의 PRIVATE 상세 열람(06 Consequences) | 이슈 없음(묶음 이슈 항목 후보) | 지휘 세션이 정한다 |
+| 수락·Counter Offer·행사 상태 전이. 함께 정할 것: 합의 조건을 Revision에 고정(`BOOKING-059`, D11), 성사 때 `BOOKED` 일정 처리(artist_schedule/00 Consequences의 세 안)와 일정 재확인(결정 20), 성사 뒤 당사자의 PRIVATE 상세 열람(06 Consequences), 한 섭외 건에 변경이 여러 번 생길 때의 별도 감사 표(결정 21) | 이슈 없음(묶음 이슈 항목 후보) | 지휘 세션이 정한다 |
 | `events` 칼럼 결합(아티스트 목록 SQL) | NSU-257 | 257이 칼럼을 바꾸면 이 쿼리를 함께 고친다. 257의 `venueAddress`를 행사 요약에 넣을지는 257이 머지된 뒤 따로 정한다(지휘 세션). 넣으면 끝난 PRIVATE 섭외 건에서는 결정 11대로 `null`이다 |
 | 알림(`NOTIFY-093`의 Event 지원·Offer) | 이슈 없음 | 지휘 세션이 정한다 |
 
@@ -933,3 +948,6 @@ LIMIT :size OFFSET :offset;
   - ① 행사 쓰기 잠금이 `FOR NO KEY UPDATE`라 FK의 `FOR KEY SHARE`와 부딪히지 않았다 → 삽입 가드가 행사 행을 `FOR SHARE`로 읽는다. ② 스냅숏 뒤 생기고 거절된 지원을 보지 못했다 → 두 번째 부분 유일 인덱스. ①②는 같은 종류(스냅숏이 놓치는 것)라 한 건씩 막지 않고 규칙마다 DB 장치를 두는 표로 일반화했다(D7 "스냅숏이 놓치는 것").
   - ③ PRIVATE 전환 뒤 과거 당사자의 요약 → 계약·화면 안내(D11). ④ 삭제 검사 뒤 정지 해제 → 포트가 아티스트 `users` 행을 공유 잠금(D17). ⑤ 응답 유실 뒤 재전송 → `409` 보장을 `SENT`인 동안으로 한정, 화면 자동 재전송 금지. ⑥ 이미지 주소는 트랜잭션 뒤 `ofArtists`(계약 §3 시점 보장에서 제외). ⑦ `EVENT_HAS_OFFERS` 문구에서 취소 유도를 빼고, 화면은 시작 전 `OPEN`에서만 취소를 제안.
 - 2026-12-12 확인 리뷰(2회차)는 승인(지적 0건). 그 뒤 지휘 세션이 사용자 결정 `nsu-256-ended-offer-private-summary`(1번)을 전했다. 결정 11을 고쳐 끝난 섭외 건의 PRIVATE 행사 요약을 판정으로 줄인다(리뷰 지적 ③을 안내가 아니라 응답 범위로 닫음). 결정이 바뀌어 설계 전체를 다시 리뷰받는다(`full 결정 11`).
+- 2026-12-12 전체 재리뷰(3회차, `full 결정 11`): 지적 5건(high 2, medium 3). 구조 지적 0. 모두 고쳤다.
+  - ① `AUDIT-099` Offer 생성/변경 감사 → 섭외 건 행 자체가 감사 기록이고 변경 가드가 지킨다(결정 21, 테스트 9행). ② 정지된 아티스트가 남은 Access Token으로 PRIVATE 장소를 읽음 → 호출자가 `ACTIVE`가 아니면 PRIVATE 요약을 모두 줄인다(결정 11, 테스트 15행). ③ 상대 정지와 거절이 겹치면 숨은 섭외 건이 바뀜 → 취소·거절이 상대 `users` 행을 섭외 건보다 먼저 공유 잠금(테스트 7행). ④ `eventId` 필터와 줄인 요약의 계약 충돌 → 계약 §3.2 문장을 "내 목록을 행사 id로 거른다"로 고침. ⑤ 삭제가 거절 근거가 있어도 모든 아티스트 잠금을 기다림 → `HasOffers` 2단계(ACTIVE 있으면 잠금 없이 `409`, 없을 때만 잠금, D17·테스트 6행).
+  - ②③④는 결정 11·10의 범위 안에서 장치를 더한 것이고, ①은 새 결정 21이다. 사용자 결정(결정 11)과 H1~H8은 바뀌지 않았다.
