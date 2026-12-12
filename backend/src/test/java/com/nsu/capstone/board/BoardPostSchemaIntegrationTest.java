@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.board.application.BoardCategory;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +18,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /** API를 거치지 않고 SQL로 직접 넣어도 DB가 잘못된 모양을 막는다(14 게시판 API §8.1, §10 "DB 제약"). */
@@ -71,6 +78,47 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
         List<String> trigrams = jdbcTemplate.queryForList("SELECT unnest(show_trgm('공연장'))", String.class);
 
         assertThat(trigrams).isNotEmpty();
+    }
+
+    /** V36의 CREATE ... IF NOT EXISTS는 이름만 보므로, 끝의 확인이 다른 객체를 거른다(ADR board_posts/03 "잠금과 순서"). */
+    @Test
+    void V36_끝의_정의_확인은_같은_이름의_다른_객체가_있으면_파일_전체를_되돌린다() throws Exception {
+        String migration = searchIndexMigration();
+        try (Connection connection = jdbcTemplate.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("ALTER INDEX idx_board_posts_body_trgm RENAME TO idx_board_posts_body_trgm_old");
+                statement.execute("CREATE TABLE other_board_posts (body text)");
+                statement.execute("CREATE INDEX idx_board_posts_body_trgm ON other_board_posts USING gin (body gin_trgm_ops)");
+
+                assertThatThrownBy(() -> statement.execute(migration))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("trigram 인덱스 둘이 V36 정의와 다르다");
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    void V36_본문은_정의가_같은_DB에서는_다시_돌려도_지나간다() throws Exception {
+        String migration = searchIndexMigration();
+        try (Connection connection = jdbcTemplate.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(migration);
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    /** 번호가 바뀌어도 찾도록 설명(add_board_post_search_indexes)으로 파일을 고른다. */
+    private static String searchIndexMigration() throws IOException {
+        Resource[] files = new PathMatchingResourcePatternResolver()
+                .getResources("classpath:db/migration/V*__add_board_post_search_indexes.sql");
+        assertThat(files).hasSize(1);
+        return files[0].getContentAsString(StandardCharsets.UTF_8);
     }
 
     @Test
