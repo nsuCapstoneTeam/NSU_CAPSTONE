@@ -22,9 +22,10 @@ class ExternalAccountDisplayOnlyScanTest {
     private static final Path MODULE = Paths.get("src/main/java/com/nsu/capstone/verification/externalaccount");
     private static final List<String> FORBIDDEN = List.of("verification.externalaccount", "external_account");
 
-    /** 이 모듈이 만든 마이그레이션만 테이블 이름을 쓸 수 있다. */
-    private static final Set<String> ALLOWED_MIGRATIONS =
-            Set.of("src/main/resources/db/migration/V10__create_external_accounts.sql");
+    /** 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D6)만 테이블 이름을 쓸 수 있다. */
+    private static final Set<String> ALLOWED_MIGRATIONS = Set.of(
+            "src/main/resources/db/migration/V10__create_external_accounts.sql",
+            "src/main/resources/db/migration/V35__account_withdrawal.sql");
 
     @Test
     void 모듈_밖_운영_파일은_외부_계정_패키지나_테이블_이름을_문자열로도_쓰지_않는다() throws IOException {

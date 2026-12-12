@@ -33,11 +33,11 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 
 ### D4. 파기 실행 경로
 
-사용자 API와 운영자 처리 절차는 같은 DB 파기 규칙을 사용한다. 임의의 상태 변경 SQL은 완전한 탈퇴 처리로 취급하지 않는다. 운영자가 탈퇴를 처리할 때도 상태만 바꾸는 SQL을 쓰지 않고 같은 탈퇴 절차를 실행하도록 runbook에 적는다. 탈퇴 트랜잭션은 `READ COMMITTED`를 사용하며 아티스트 프로필은 V11의 기존 트리거가 처리한다. 그 밖의 데이터는 아래 순서 제약을 지키는 명시적 탈퇴 절차에서 처리한다. 탈퇴 절차는 먼저 `users` 상태를 `WITHDRAWN`으로 바꾸고(V11 트리거가 이때 실행된다), 그다음 다른 표를 지운다. 쓰기 경로가 `users` 행을 잠그고 `ACTIVE`를 확인하므로, 상태를 먼저 바꿔야 그사이 커밋된 쓰기를 뒤의 `DELETE`가 보고 지우고, 늦은 쓰기는 거절된다. 교착(`40P01`)으로 끊기면 탈퇴 전체가 롤백되므로 처음부터 다시 실행한다. 잠금이 겹치는 경로는 기존 모듈·운영 SQL과 순서를 맞추고, 잠금 대기에 상한을 둔다. 구체적인 잠금 획득 순서는 선행 PR 병합 후 구현 설계에서 대조한다.
+사용자 API와 운영자 처리 절차는 같은 DB 파기 규칙을 사용한다. 임의의 상태 변경 SQL은 완전한 탈퇴 처리로 취급하지 않는다. 운영자가 탈퇴를 처리할 때도 상태만 바꾸는 SQL을 쓰지 않고 같은 탈퇴 절차를 실행하도록 runbook에 적는다. 탈퇴 트랜잭션은 `READ COMMITTED`를 사용하며 아티스트 프로필(V11)·재생 기록(V25)·프로필 이미지(V29)·관심 아티스트(V31)는 상태 전환 트리거가 처리한다. 그 밖의 데이터는 아래 순서 제약을 지키는 명시적 탈퇴 절차에서 처리한다. 탈퇴 절차는 먼저 `users` 상태를 `WITHDRAWN`으로 바꾸고(V11 트리거가 이때 실행된다), 그다음 다른 표를 지운다. 쓰기 경로가 `users` 행을 잠그고 `ACTIVE`를 확인하므로, 상태를 먼저 바꿔야 그사이 커밋된 쓰기를 뒤의 `DELETE`가 보고 지우고, 늦은 쓰기는 거절된다. 교착(`40P01`)으로 끊기면 탈퇴 전체가 롤백되므로 처음부터 다시 실행한다. 잠금이 겹치는 경로는 기존 모듈·운영 SQL과 순서를 맞추고, 잠금 대기에 상한을 둔다. 구체적인 잠금 획득 순서는 선행 PR 병합 후 구현 설계에서 대조한다.
 
 | 데이터 | 처리안 |
 | --- | --- |
-| `users`, `oauth_accounts` | D1에 따라 회원 행의 식별 정보를 대체하고 로그인 수단을 제거한다. |
+| `users`, `oauth_accounts` | D1에 따라 회원 행의 식별 정보를 대체하고 로그인 수단을 제거한다. 이메일은 `withdrawn:<회원 UUID>`, 휴대폰은 `WITHDRAWN`이다. |
 | `artist_profiles` | [PR #254](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/254)의 V11 트리거로 탈퇴 트랜잭션에서 파기한다. |
 | `event_partner_profiles` | 탈퇴 트랜잭션에서 파기한다. [NSU-134](https://linear.app/nsu-capstone/issue/NSU-134) |
 | `external_accounts`, `external_account_works` | 기존 외부 계정 잠금과 조율해 연결을 파기한다. 작업물은 DB의 FK cascade를 따른다. 연결·해제 감사 기록은 D6을 따른다. [외부 계정 ADR](../external_links/00_external_account_links.md) |
@@ -47,7 +47,15 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `user_terms_agreements` | D7에 따라 탈퇴 트랜잭션에서 파기한다. |
 | `artist_schedules` | 상태 UPDATE 다음에 `DELETE FROM artist_schedules WHERE user_id = :id`로 파기한다. 아티스트별 일정 잠금은 잡지 않는다. 표와 삽입 가드 트리거는 NSU-120([PR #282](https://github.com/nsuCapstoneTeam/NSU_CAPSTONE/pull/282))이 만든다. |
 | `events` | D8에 따라 소프트 삭제하고 자유 입력 칸을 비운다. |
-| 곡·AI Sample | D2를 따른다. |
+| 곡·AI Sample | D2를 따른다. 삭제 사유 `ACCOUNT_WITHDRAWN`으로 소프트 삭제하고, 본인확인 참조(`registration_identity_verification_id`)를 비운다. 파일은 삭제한 곡의 정리 작업이 지운다([ADR music_upload/09](../music_upload/09_music_delete.md)). 곡 행(`title`, 등록번호·등록부·대조 시각, 파일 해시)과 권리 서류·음원 revision 행은 남고, 권리 중단 상태에서 지운 곡의 서류 파일도 남는다. 보관 기준은 NSU-104·NSU-185가 정한다. |
+| `saved_artists` | V31 트리거가 상태 전환 때 저장한 쪽과 저장된 쪽의 행을 지운다. |
+| `performance_video_links`, `performance_video_link_takedowns` | #420(V34)이 병합되면 그 트리거가 상태 전환 때 지운다. 병합할 때 탈퇴 시험과 운영자 runbook의 확인 조회에 두 표를 더한다. |
+| `profile_images` | V29 트리거가 상태 전환 때 행을 지우고 파일 키를 삭제 대기열에 넣는다([ADR profile_image/00](../profile_image/00_profile_image_api.md) D9). |
+| `audio_url_issuances` | V25 트리거가 상태 전환 때 그 회원이 받은 재생 기록을 지운다([ADR recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D9). |
+| `ai_analysis_consents`, `ai_recommendation_revisions` | 아티스트별 동의 잠금을 잡고 지운다([ADR ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md) 결정 7). |
+| `event_comments` | 그 회원이 쓴 댓글을 삭제 처리하고 본문을 비운다. 행과 답글의 위치는 남는다. |
+| `board_posts` | 그 회원이 쓴 글을 삭제 처리하고 제목·본문·내용 해시를 비운다. |
+| `recommendation_results`, `recommendation_result_items`, `admin_operators`, `admin_api_keys`, `admin_access_records` | 남긴다. |
 
 ### D5. 증빙 확인 기록
 
@@ -93,6 +101,13 @@ Bearer 인증을 통과한 현재 회원을 탈퇴 대상으로 삼는다. 일�
 | D8 (원안 Q1) | 소프트 삭제, 자유 입력 칸 비움 | 같음. 비울 칸과 남길 칸을 열 이름으로 지정. 일반 보관 기간은 NSU-97 |
 | D9 (원안 Q4) 재인증 | 비밀번호 / 휴대폰 인증번호. 발송 비용은 의견 요청 | 같음. 가입 인증 한도를 그대로 사용 |
 | D9 API | `DELETE /api/v1/me` | `POST /api/v1/me/withdrawal` |
+
+### 구현에서 정한 것 (2026-12-12, NSU-167)
+
+- 파기 절차는 DB 함수 `withdraw_account(uuid)`(V35) 하나다. 사용자 API와 [운영자 runbook](../../runbook/account_withdrawal.md)이 같은 함수를 부른다. `READ COMMITTED`가 아니면 예외를 던진다.
+- 잠금 순서는 `users` 행 → 각 표다. advisory lock이 필요한 표(외부 계정, 증빙, 곡, AI 동의)는 기존 쓰기 경로와 같은 키를 쓴다. 외부 계정 저장과 운영자의 증빙·외부 계정 SQL은 advisory lock보다 `users` 행 잠금을 먼저 잡도록 바꿨다.
+- 댓글과 게시글은 내용을 비운다. API 탈퇴는 `ACTIVE`만 받고, 정지된 회원은 창구에서 운영자가 처리한다(2026-12-12 사용자 결정). 비운 글은 분쟁의 증거로도 남지 않는다. 숨긴 채 일정 기간 보관하는 방식은 실사용 공개 전에 검토한다.
+- 탈퇴한 계정은 다른 상태로 되돌릴 수 없다(DB 트리거).
 
 ## Context
 

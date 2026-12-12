@@ -59,7 +59,7 @@ class IdentityVerificationStartApiIntegrationTest extends IdentityVerificationAp
 
     @Test
     void 계정이_ACTIVE가_아니면_시작은_403_ACCESS_DENIED이고_시도가_생기지_않는다() throws Exception {
-        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", artist.getId());
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", artist.getId());
 
         assertError(start(artist), 403, "ACCESS_DENIED");
 

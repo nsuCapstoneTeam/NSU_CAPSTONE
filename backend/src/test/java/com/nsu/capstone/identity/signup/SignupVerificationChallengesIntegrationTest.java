@@ -95,6 +95,41 @@ class SignupVerificationChallengesIntegrationTest {
         assertFalse(hasChallenge(session, VerificationChannel.EMAIL));
     }
 
+    /** 탈퇴 재인증 코드는 가입 세션과 다른 소유자에 묶여 서로 쓸 수 없다(ADR authentication/02 D9). */
+    @Test
+    void signupPhoneCodeCannotConfirmWithdrawal() {
+        SignupSession session = artist();
+        String ip = ip();
+        challenges.issue(session.signupSessionId(), UserRole.ARTIST, VerificationChannel.PHONE, ip);
+        var code = ArgumentCaptor.forClass(String.class);
+        verify(smsSender).sendVerificationCode(eq(session.phone()), code.capture(), any());
+
+        var failure = assertThrows(
+                BusinessException.class,
+                () -> challenges.consumeForWithdrawal(
+                        UUID.randomUUID(), UserRole.ARTIST, session.phone(), code.getValue(), ip));
+
+        assertEquals(ErrorCode.VERIFICATION_CODE_EXPIRED, failure.getErrorCode());
+        assertFalse(sessions.findById(session.signupSessionId()).orElseThrow().phoneVerified());
+    }
+
+    @Test
+    void withdrawalCodeCannotVerifySignupPhone() {
+        SignupSession session = artist();
+        String ip = ip();
+        String withdrawalPhone = phone();
+        challenges.issueForWithdrawal(UUID.randomUUID(), UserRole.ARTIST, withdrawalPhone, ip);
+        var code = ArgumentCaptor.forClass(String.class);
+        verify(smsSender).sendVerificationCode(any(), code.capture(), any());
+
+        assertThrows(
+                BusinessException.class,
+                () -> challenges.confirm(
+                        session.signupSessionId(), UserRole.ARTIST, VerificationChannel.PHONE, code.getValue(), ip));
+
+        assertFalse(sessions.findById(session.signupSessionId()).orElseThrow().phoneVerified());
+    }
+
     @Test
     void phoneCodeGoesToSessionPhoneAndVerifiesIt() {
         SignupSession session = artist();

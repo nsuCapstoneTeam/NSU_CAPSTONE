@@ -77,6 +77,12 @@ public class ExternalAccountRepository {
         // SET LOCAL이라 이 트랜잭션에만 적용되고, 잠금을 쥐는 트랜잭션은 DB 작업만 하는 짧은 것이다(외부 호출은 밖에서 한다).
         jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
         try {
+            // 탈퇴는 계정 행을 먼저 잠그고 이 advisory 잠금을 잡는다. 같은 순서로 잡아야 교착하지 않는다.
+            // 상태는 여기서 보지 않는다. 연결을 새로 저장하는 쪽만 탈퇴를 거절한다.
+            jdbc.sql("SELECT 1 FROM users WHERE id = :artistId FOR SHARE")
+                    .param("artistId", artistId)
+                    .query()
+                    .listOfRows();
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('extacct:' || :artistId, 0))")
                     .param("artistId", artistId.toString())
                     .query()

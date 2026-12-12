@@ -297,6 +297,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/saved-artists")) {
             return "관심 아티스트";
         }
+        if (path.startsWith("/api/v1/me/withdrawal")) {
+            return "회원 탈퇴";
+        }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
         }

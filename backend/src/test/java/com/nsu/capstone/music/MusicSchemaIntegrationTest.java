@@ -213,6 +213,25 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         return with(declaredSong(), "deleted_at", Timestamp.from(NOW));
     }
 
+    /** 탈퇴는 본인확인 기록을 지우면서 삭제한 곡의 참조만 비운다. 등록증 키는 정리 작업이 보도록 남는다(NSU-167). */
+    @Test
+    void 삭제한_곡만_등록_칸에서_본인확인_참조를_비울_수_있다() {
+        assertRejectedBy(
+                "ck_music_registration_all_or_none",
+                "music",
+                with(registeredSong(), "registration_identity_verification_id", null));
+        Map<String, Object> withoutKey = with(registeredSong(), "registration_identity_verification_id", null);
+        withoutKey.put("registration_certificate_key", null);
+        withoutKey.put("deleted_at", Timestamp.from(NOW));
+        withoutKey.put("deleted_reason", "ACCOUNT_WITHDRAWN");
+        assertRejectedBy("ck_music_registration_all_or_none", "music", withoutKey);
+
+        Map<String, Object> withdrawn = with(registeredSong(), "registration_identity_verification_id", null);
+        withdrawn.put("deleted_at", Timestamp.from(NOW));
+        withdrawn.put("deleted_reason", "ACCOUNT_WITHDRAWN");
+        insert("music", withdrawn);
+    }
+
     @Test
     void 목록에_없는_삭제_사유는_거절한다() {
         assertRejectedBy("ck_music_deleted_reason", "music", with(deletedSong(), "deleted_reason", "USER_REQUEST"));
