@@ -58,7 +58,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         assertThat(found.get(0).get("status")).isEqualTo("ACTIVE");
 
         assertThat(query(statements.get(0), "nobody@example.com")).isEmpty();
-        assertThat(query(statements.get(1), "nobody@example.com")).isEmpty();
+        assertThat(query(statements.get(1), UUID.randomUUID().toString())).isEmpty();
     }
 
     @Test
@@ -67,7 +67,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_A, "1 day");
         insertRecord(other, "YOUTUBE", VIDEO_B, "1 day");
 
-        assertThat(videoIds(inquiry("artist@example.com"))).containsExactly(VIDEO_A);
+        assertThat(videoIds(inquiry(artist))).containsExactly(VIDEO_A);
     }
 
     @Test
@@ -75,7 +75,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_A, "34 days");
         insertRecord(artist, "YOUTUBE", VIDEO_B, "36 days");
 
-        assertThat(videoIds(inquiry("artist@example.com"))).containsExactly(VIDEO_A);
+        assertThat(videoIds(inquiry(artist))).containsExactly(VIDEO_A);
     }
 
     @Test
@@ -83,7 +83,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_A, "1 day");
         insertRecord(artist, null, null, "1 day");
 
-        assertThat(inquiry("artist@example.com")).hasSize(1);
+        assertThat(inquiry(artist)).hasSize(1);
     }
 
     @Test
@@ -91,7 +91,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_A, "5 days");
         insertRecord(artist, "YOUTUBE", VIDEO_A, "1 day");
 
-        assertThat(videoIds(inquiry("artist@example.com"))).containsExactly(VIDEO_A);
+        assertThat(videoIds(inquiry(artist))).containsExactly(VIDEO_A);
     }
 
     @Test
@@ -99,7 +99,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_A, "1 day");
         insertTakedown(VIDEO_A, null);
 
-        assertThat(inquiry("artist@example.com"))
+        assertThat(inquiry(artist))
                 .singleElement()
                 .satisfies(row -> assertThat(row.get("taken_down")).isEqualTo("t"));
     }
@@ -109,7 +109,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_A, "1 day");
         insertTakedown(VIDEO_A, artist);
 
-        assertThat(inquiry("artist@example.com"))
+        assertThat(inquiry(artist))
                 .singleElement()
                 .satisfies(row -> assertThat(row.get("taken_down")).isEqualTo("t"));
     }
@@ -121,7 +121,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_B, "1 day");
         insertTakedown(VIDEO_B, other);
 
-        assertThat(inquiry("artist@example.com"))
+        assertThat(inquiry(artist))
                 .extracting(row -> row.get("video_id") + "/" + row.get("taken_down"))
                 .containsExactlyInAnyOrder(VIDEO_A + "/f", VIDEO_B + "/f");
     }
@@ -132,7 +132,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         insertRecord(artist, "YOUTUBE", VIDEO_B, "1 day");
         insertRow(artist, "YOUTUBE", VIDEO_A, null, "다시 넣은 영상");
 
-        assertThat(inquiry("artist@example.com"))
+        assertThat(inquiry(artist))
                 .extracting(row -> row.get("video_id") + "/" + row.get("listed_now"))
                 .containsExactlyInAnyOrder(VIDEO_A + "/t", VIDEO_B + "/f");
     }
@@ -145,7 +145,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         jdbcTemplate.update(
                 "UPDATE performance_video_link_deletions SET deleted_at = now() - interval '31 days' WHERE id = ?",
                 link);
-        assertThat(inquiry("artist@example.com"))
+        assertThat(inquiry(artist))
                 .singleElement()
                 .satisfies(row -> assertThat(row.get("taken_down")).as("신고 직후").isEqualTo("t"));
 
@@ -168,11 +168,28 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
                 .as("다음 신고 처리 SQL의 35일 정리가 지운 신고 처리 기록")
                 .isZero();
 
-        assertThat(inquiry("artist@example.com")).singleElement().satisfies(row -> {
+        assertThat(inquiry(artist)).singleElement().satisfies(row -> {
             assertThat(row.get("video_id")).isEqualTo(VIDEO_A);
             assertThat(row.get("taken_down")).as("신고 처리 기록이 없어 거짓").isEqualTo("f");
             assertThat(row.get("listed_now")).isEqualTo("f");
         });
+    }
+
+    /** 문의 접수 뒤 탈퇴하고 같은 이메일로 재가입하면 이메일로 찾은 기록은 새 계정의 것이다(재가입하면 artist_id가 바뀐다). */
+    @Test
+    void 탈퇴_뒤_같은_이메일로_재가입한_새_계정의_기록은_옛_artist_id로_찾아도_나오지_않는다() throws IOException {
+        insertRecord(artist, "YOUTUBE", VIDEO_A, "1 day");
+        jdbcTemplate.queryForObject("SELECT withdraw_account(?)", String.class, artist.getId());
+        User reborn = newUser(UserRole.ARTIST, "artist@example.com");
+        insertRecord(reborn, "YOUTUBE", VIDEO_B, "1 day");
+
+        assertThat(query(inquiryStatements().get(0), "artist@example.com"))
+                .as("이메일로 찾으면 새 계정이다")
+                .singleElement()
+                .satisfies(row -> assertThat(row.get("artist_id"))
+                        .isEqualTo(reborn.getId().toString()));
+        assertThat(inquiry(artist)).as("옛 계정의 artist_id").isEmpty();
+        assertThat(videoIds(inquiry(reborn))).containsExactly(VIDEO_B);
     }
 
     @Test
@@ -188,6 +205,16 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
     @Test
     void 신고로_지운_영상은_이_절차로_되살리지_않는다고_적는다() throws IOException {
         assertThat(section()).contains("이 절차로 되살리지 않는다");
+    }
+
+    @Test
+    void 둘째_조회는_이메일이_아니라_본인_확인을_마친_계정의_artist_id로_찾는다고_적는다() throws IOException {
+        assertThat(section()).contains("둘째 조회는 이메일이 아니라 본인 확인을 마친 계정의 `artist_id`로 찾는다");
+    }
+
+    @Test
+    void 다른_아티스트만_사칭_신고를_받았으면_접수_기록의_일치가_아니라고_적는다() throws IOException {
+        assertThat(section()).contains("다른 아티스트만 사칭 신고를 받았으면 일치가 아니다");
     }
 
     @Test
@@ -240,21 +267,21 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         });
     }
 
-    /** 둘째 조회(영상별 줄)의 결과. */
-    private List<Map<String, String>> inquiry(String email) throws IOException {
-        return query(inquiryStatements().get(1), email);
+    /** 둘째 조회(영상별 줄)의 결과. 본인 확인을 마친 계정의 artist_id로 찾는다. */
+    private List<Map<String, String>> inquiry(User owner) throws IOException {
+        return query(inquiryStatements().get(1), owner.getId().toString());
     }
 
     private static List<String> videoIds(List<Map<String, String>> rows) {
         return rows.stream().map(row -> row.get("video_id")).toList();
     }
 
-    private List<Map<String, String>> query(String sql, String email) {
+    private List<Map<String, String>> query(String sql, String parameter) {
         return jdbcTemplate.execute((ConnectionCallback<List<Map<String, String>>>) connection -> {
             List<Map<String, String>> rows = new ArrayList<>();
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 for (int index = 1; index <= statement.getParameterMetaData().getParameterCount(); index++) {
-                    statement.setString(index, email);
+                    statement.setString(index, parameter);
                 }
                 try (ResultSet result = statement.executeQuery()) {
                     while (result.next()) {
@@ -270,27 +297,28 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         });
     }
 
-    /** 절의 sql 블록을 `\bind :artist_email \g` 줄 단위의 문장 둘로 나누고 `$1`을 `?`로 바꾼다. `\prompt` 줄은 뺀다. */
+    /**
+     * 절의 sql 블록 둘을 문장 하나씩으로 읽는다. 첫 블록(이메일, `$1::text`)과 둘째 블록(artist_id, `$1::uuid`)의 `$1`을 `?`로 바꾸고
+     * `\prompt`·`\bind` 줄은 뺀다.
+     */
     private static List<String> inquiryStatements() throws IOException {
-        Matcher block = Pattern.compile("(?s)```sql\\n(.*?)```").matcher(section());
-        assertThat(block.find()).as("문의 처리 절의 sql 블록").isTrue();
+        Matcher blocks = Pattern.compile("(?s)```sql\\n(.*?)```").matcher(section());
         List<String> statements = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        for (String line : block.group(1).split("\\n")) {
-            if (line.startsWith("\\prompt ")) {
-                continue;
+        while (blocks.find()) {
+            StringBuilder statement = new StringBuilder();
+            for (String line : blocks.group(1).split("\\n")) {
+                if (!line.startsWith("\\prompt ") && !line.startsWith("\\bind ")) {
+                    statement.append(line).append('\n');
+                }
             }
-            if (line.startsWith("\\bind :artist_email \\g")) {
-                statements.add(current.toString().replace("$1::text", "?::text"));
-                current.setLength(0);
-            } else {
-                current.append(line).append('\n');
-            }
+            statements.add(statement.toString());
         }
-        assertThat(statements).as("\\bind로 끝나는 문장").hasSize(2);
-        assertThat(statements)
-                .allSatisfy(sql -> assertThat(sql).contains("?::text").doesNotContain("$1"));
-        return statements;
+        assertThat(statements).as("문의 처리 절의 sql 블록(첫 조회, 둘째 조회)").hasSize(2);
+        assertThat(statements.get(0)).contains("$1::text");
+        assertThat(statements.get(1)).contains("$1::uuid");
+        return statements.stream()
+                .map(sql -> sql.replaceAll("\\$1::(text|uuid)", "?::$1"))
+                .toList();
     }
 
     private static String section() throws IOException {
