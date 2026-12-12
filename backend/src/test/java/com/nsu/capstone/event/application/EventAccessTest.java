@@ -1,9 +1,12 @@
 package com.nsu.capstone.event.application;
 
 import static com.nsu.capstone.event.EventContentFixtures.with;
+import static com.nsu.capstone.event.application.EventAccess.Operation.APPLY;
 import static com.nsu.capstone.event.application.EventAccess.Operation.CANCEL;
 import static com.nsu.capstone.event.application.EventAccess.Operation.COMMENT;
 import static com.nsu.capstone.event.application.EventAccess.Operation.DELETE;
+import static com.nsu.capstone.event.application.EventAccess.Operation.OFFER;
+import static com.nsu.capstone.event.application.EventAccess.Operation.OFFER_LIST;
 import static com.nsu.capstone.event.application.EventAccess.Operation.RECOMMEND;
 import static com.nsu.capstone.event.application.EventAccess.Operation.RECOMMENDATION_RESULT;
 import static com.nsu.capstone.event.application.EventAccess.Operation.UPDATE;
@@ -132,7 +135,30 @@ class EventAccessTest {
                 Arguments.of(COMMENT, OWNER, PUBLIC, false, true, true, null),
                 Arguments.of(COMMENT, OTHER, PUBLIC, false, true, true, null),
                 Arguments.of(COMMENT, OWNER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
-                Arguments.of(COMMENT, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND));
+                Arguments.of(COMMENT, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 지원(ADR offers/00 결정 6): 볼 수 있으면 하고, 취소 409 → 시작 409. PRIVATE 판정은 VIEW와 APPLY에서 돈다
+                Arguments.of(APPLY, OTHER, PUBLIC, false, false, false, null),
+                Arguments.of(APPLY, OTHER, PUBLIC, false, true, false, EVENT_CANCELLED),
+                Arguments.of(APPLY, OTHER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
+                Arguments.of(APPLY, OTHER, PUBLIC, false, true, true, EVENT_CANCELLED),
+                Arguments.of(APPLY, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(APPLY, OTHER, PRIVATE, true, false, false, null),
+                Arguments.of(APPLY, OTHER, PRIVATE, true, true, false, EVENT_CANCELLED),
+                Arguments.of(APPLY, OWNER, PRIVATE, false, false, false, null),
+                // 섭외 요청 보내기(결정 6): 등록자만 하고, 취소 409 → 시작 409. 행을 잠근다
+                Arguments.of(OFFER, OWNER, PUBLIC, false, false, false, null),
+                Arguments.of(OFFER, OWNER, PRIVATE, false, false, false, null),
+                Arguments.of(OFFER, OWNER, PUBLIC, false, true, false, EVENT_CANCELLED),
+                Arguments.of(OFFER, OWNER, PUBLIC, false, false, true, EVENT_ALREADY_STARTED),
+                Arguments.of(OFFER, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
+                Arguments.of(OFFER, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(OFFER, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND),
+                // 섭외 건 목록(결정 6): 등록자만 보고 행사 상태는 보지 않는다. 잠그지 않는다
+                Arguments.of(OFFER_LIST, OWNER, PUBLIC, false, true, true, null),
+                Arguments.of(OFFER_LIST, OWNER, PRIVATE, false, false, true, null),
+                Arguments.of(OFFER_LIST, OTHER, PUBLIC, false, false, false, ACCESS_DENIED),
+                Arguments.of(OFFER_LIST, OTHER, PRIVATE, false, false, false, EVENT_NOT_FOUND),
+                Arguments.of(OFFER_LIST, OTHER, PRIVATE, true, false, false, EVENT_NOT_FOUND));
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -186,7 +212,7 @@ class EventAccessTest {
                         // 거절은 표가 본다
                     }
 
-                    if (operation == VIEW && viewer.equals(OTHER) && visibility == PRIVATE) {
+                    if ((operation == VIEW || operation == APPLY) && viewer.equals(OTHER) && visibility == PRIVATE) {
                         verify(seat).canView(any(), eq(OTHER));
                     } else {
                         verifyNoInteractions(seat);
@@ -245,9 +271,10 @@ class EventAccessTest {
             assertThat(access.load(event.getId(), OWNER, operation)).isSameAs(event);
         }
 
-        verify(repository, times(4))
-                .findByIdAndDeletedAtIsNull(event.getId()); // VIEW, RECOMMEND, COMMENT, RECOMMENDATION_RESULT
-        verify(repository, times(3)) // UPDATE, CANCEL, DELETE
+        verify(repository, times(6))
+                .findByIdAndDeletedAtIsNull(
+                        event.getId()); // VIEW, RECOMMEND, COMMENT, RECOMMENDATION_RESULT, APPLY, OFFER_LIST
+        verify(repository, times(4)) // UPDATE, CANCEL, DELETE, OFFER
                 .findWithLockByIdAndEventPartnerIdAndDeletedAtIsNull(event.getId(), OWNER);
         verifyNoMoreInteractions(repository);
     }
@@ -263,7 +290,7 @@ class EventAccessTest {
         when(repository.findByIdAndDeletedAtIsNull(event.getId())).thenReturn(Optional.of(event));
         EventAccess access = new EventAccess(repository, (e, v) -> false, BEFORE_START);
 
-        for (Operation operation : new Operation[] {UPDATE, CANCEL, DELETE}) {
+        for (Operation operation : new Operation[] {UPDATE, CANCEL, DELETE, OFFER}) {
             assertThatThrownBy(() -> access.load(event.getId(), OWNER, operation))
                     .as("%s", operation)
                     .isInstanceOfSatisfying(
