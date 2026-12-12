@@ -42,11 +42,11 @@ class BoardPostSearchPlanIntegrationTest extends BoardPostIntegrationTestBase {
 
     private User reader;
 
-    /** 앞 테스트의 DELETE가 남긴 dead tuple을 치운 새 표에 3,000행을 넣는다. VACUUM은 트랜잭션 밖에서만 돈다. */
+    /** 앞 테스트가 남긴 dead tuple과 빈 쪽이 통계를 흐리지 않게 표를 비운 새 파일에 3,000행을 넣는다. */
     @BeforeEach
     void data() {
         reader = partnerWithProfile("reader@example.com", "읽는 담당", "읽는 기획사");
-        jdbcTemplate.execute("VACUUM board_posts");
+        jdbcTemplate.execute("TRUNCATE board_posts");
         jdbcTemplate.update("""
                 INSERT INTO board_posts
                     (id, author_id, category, title, body, created_at, deleted_at, idempotency_key, request_hash)
