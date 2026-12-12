@@ -146,6 +146,8 @@ check "/api 아래 모르는 경로는 폴백이 아니라 upstream 응답" 0 "$
 
 echo "== N4 본문 크기"
 head -c $((2 * 1024 * 1024)) /dev/zero > "$TMP/2m.bin"
+head -c $((10 * 1024 * 1024 + 1024)) /dev/zero > "$TMP/10m.bin"
+head -c $((12 * 1024 * 1024)) /dev/zero > "$TMP/12m.bin"
 head -c $((35 * 1024 * 1024)) /dev/zero > "$TMP/35m.bin"
 head -c $((38 * 1024 * 1024)) /dev/zero > "$TMP/38m.bin"
 check "/api 2MiB는 413" 413 "$(code /api/v1/x -X POST --data-binary @"$TMP/2m.bin")"
@@ -153,8 +155,11 @@ check "업로드 POST /api/v1/me/music 35MiB 통과" 200 "$(code /api/v1/me/musi
 check "업로드 PUT .../copyright-registration 35MiB 통과" 200 "$(code /api/v1/me/music/abc-1/copyright-registration -X PUT --data-binary @"$TMP/35m.bin")"
 check "업로드 38MiB는 413" 413 "$(code /api/v1/me/music -X POST --data-binary @"$TMP/38m.bin")"
 check "다른 /me/music 하위 경로는 1m" 413 "$(code /api/v1/me/music/abc-1 -X PUT --data-binary @"$TMP/2m.bin")"
+check "프로필 사진 PUT 10MiB+1KiB 통과" 200 "$(code /api/v1/me/profile-image -X PUT --data-binary @"$TMP/10m.bin")"
+check "프로필 사진 12MiB는 413" 413 "$(code /api/v1/me/profile-image -X PUT --data-binary @"$TMP/12m.bin")"
+check "프로필 사진 경로 뒤에 /가 붙으면 1m" 413 "$(code /api/v1/me/profile-image/ -X PUT --data-binary @"$TMP/2m.bin")"
 conf="$(docker exec "$PROXY" nginx -T 2>/dev/null)"
-check "설정: client_body_timeout 10s는 /api/ 계열에" 3 "$(printf '%s' "$conf" | grep -c 'client_body_timeout 10s')"
+check "설정: client_body_timeout 10s는 /api/ 계열에" 4 "$(printf '%s' "$conf" | grep -c 'client_body_timeout 10s')"
 check "설정: proxy_read_timeout 150s는 업로드 두 곳에" 2 "$(printf '%s' "$conf" | grep -c 'proxy_read_timeout 150s')"
 check "설정: proxy_request_buffering을 끄지 않음" 0 "$(printf '%s' "$conf" | grep -c 'proxy_request_buffering' || true)"
 

@@ -100,7 +100,7 @@ EC2·RDS·ElastiCache는 같은 가용 영역(`2a`)에 둔다. 영역 사이 전
 | EC2 → RDS | 5432 | RDS 보안 그룹이 EC2 보안 그룹만 허용 | DB 계정 비밀번호, TLS | D5·L1 |
 | EC2 → ElastiCache | 6379 | ElastiCache 보안 그룹이 EC2 보안 그룹만 허용 | AUTH 토큰, TLS(ElastiCache는 TLS를 켜야 AUTH를 쓸 수 있다) | D3 |
 | EC2 → S3·Parameter Store·CloudWatch Logs·Route 53 | 443 | 인터넷 경유 | EC2 인스턴스 역할(키 환경 변수 없음) | D2·S3·N7 |
-| EC2 → AI 서버 | 443 | AI 쪽 보안 그룹이 EC2의 Elastic IP만 허용 | HTTPS와 `Authorization: Bearer` 서비스 토큰(`RECOMMENDATION_AI_SERVICE_TOKEN`, [ADR ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md), 서버 협의 023). 켜는 순서와 확인은 runbook S16 | S10·S16 |
+| EC2 → AI 서버 | 443 | AI 쪽 보안 그룹이 EC2의 Elastic IP만 허용 | HTTPS와 `Authorization: Bearer` 서비스 토큰(`RECOMMENDATION_AI_SERVICE_TOKEN`, [ADR ai_server_auth/00](../ai_server_auth/00_spring_ai_service_token.md), 서버 협의 023). 켜는 순서와 확인은 runbook S16. **2026-12-11 시연 구성(NSU-230)은 다르다: VPC 피어링 사설망의 8080 `http`, AI 보안 그룹은 EC2의 사설 IP만 허용, 토큰 없음. HTTPS와 토큰은 뒤에 더한다([AI 서버 절차](../../runbook/demo_ai_server.md))** | S10·S16 |
 | EC2 → GHCR | 443 | 인터넷 | 없음(public 이미지) | ADR-006 |
 | EC2 → PortOne·SOLAPI·Resend·Slack | 443 | 인터넷 | 각 서비스의 키 | S2·S6·S9 |
 | 운영자 → AWS API | 443 | | 개인 IAM 사용자(MFA), 짧게 쓰는 자격(`aws login`) | D4 |
@@ -343,6 +343,6 @@ A를 고른다(강석윤 님). 예산 안이고, 시연 뒤 운영 구성에 가
 | D5 | RDS PostgreSQL 18.7 + pgvector 0.8.6. `transaction_timeout`은 기본 0 |
 | S1~S2, S4~S12, S14 | Parameter Store 값과 Compose 환경 파일 |
 | S3 | Parameter Store 표준 SecureString |
-| S10 | AI 서버(김진솔 님 계정)의 HTTPS 주소. backend 1대 |
+| S10 | AI 서버(김진솔 님 계정)의 주소. 2026-12-11부터는 사설망 `http`다(위 경계 표). backend 1대 |
 | S13 | EBS 20GiB의 임시 디렉터리 |
 | F1~F4 | 화면 빌드와 nginx(NSU-152). 같은 출처 |
