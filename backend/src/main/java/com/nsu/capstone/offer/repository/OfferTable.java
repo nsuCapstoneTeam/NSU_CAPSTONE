@@ -1,5 +1,8 @@
 package com.nsu.capstone.offer.repository;
 
+import com.nsu.capstone.event.domain.EventDetails;
+import com.nsu.capstone.event.domain.EventStatus;
+import com.nsu.capstone.event.domain.Visibility;
 import com.nsu.capstone.offer.domain.OfferInitiator;
 import com.nsu.capstone.offer.domain.OfferStatus;
 import java.sql.ResultSet;
@@ -94,6 +97,64 @@ public class OfferTable {
                 .single();
     }
 
+    private static final String MINE_FROM = """
+             FROM offers o
+             JOIN events e ON e.id = o.event_id AND e.deleted_at IS NULL
+             JOIN users p ON p.id = o.event_partner_id AND p.status = 'ACTIVE'
+            WHERE o.artist_id = :artistId""";
+
+    /** 아티스트의 섭외 건 중 행사가 지워지지 않고 등록자가 ACTIVE인 것의 한 페이지. 정렬은 등록자 목록과 같다. */
+    public List<MyOfferRow> findPageForArtist(
+            UUID artistId, OfferInitiator initiator, UUID eventId, long offset, int limit) {
+        return mine(
+                        "SELECT " + COLUMNS + """
+                                , e.name AS e_name, e.status AS e_status, e.visibility AS e_visibility,
+                                e.start_at AS e_start_at, e.end_at AS e_end_at,
+                                e.performance_minutes AS e_performance_minutes, e.region_code AS e_region_code,
+                                e.venue AS e_venue, e.revision AS e_revision,
+                                e.rehearsal, e.stage_size, e.pa_provided, e.microphones, e.instruments,
+                                e.waiting_room_provided, e.meal_provided, e.transportation_fee_provided,
+                                e.accommodation_provided, e.other_conditions
+                                """ + MINE_FROM,
+                        " ORDER BY o.created_at DESC, o.id DESC LIMIT :limit OFFSET :offset",
+                        artistId,
+                        initiator,
+                        eventId)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(OfferTable::myRow)
+                .list();
+    }
+
+    public long countForArtist(UUID artistId, OfferInitiator initiator, UUID eventId) {
+        return mine("SELECT count(*)" + MINE_FROM, "", artistId, initiator, eventId)
+                .query(Long.class)
+                .single();
+    }
+
+    private JdbcClient.StatementSpec mine(
+            String select, String tail, UUID artistId, OfferInitiator initiator, UUID eventId) {
+        String filters = (initiator == null ? "" : " AND o.initiator = :initiator")
+                + (eventId == null ? "" : " AND o.event_id = :eventId");
+        JdbcClient.StatementSpec statement = jdbc.sql(select + filters + tail).param("artistId", artistId);
+        if (initiator != null) {
+            statement = statement.param("initiator", initiator.name());
+        }
+        if (eventId != null) {
+            statement = statement.param("eventId", eventId);
+        }
+        return statement;
+    }
+
+    /** 그 사용자가 지금 ACTIVE인지 잠그지 않고 읽는다. */
+    public boolean isActive(UUID userId) {
+        return jdbc.sql("SELECT 1 FROM users WHERE id = :userId AND status = 'ACTIVE'")
+                .param("userId", userId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
     /** 같은 행사·아티스트의 진행 중(SENT) 섭외 건이 있는지 잠금 없이 본다. */
     public boolean hasSent(UUID eventId, UUID artistId) {
         return jdbc.sql("SELECT 1 FROM offers WHERE event_id = :eventId AND artist_id = :artistId AND status = 'SENT'")
@@ -175,6 +236,32 @@ public class OfferTable {
                 .param("status", status.name())
                 .param("offerId", offerId)
                 .update();
+    }
+
+    private static MyOfferRow myRow(ResultSet rows, int number) throws SQLException {
+        EventDetails details = new EventDetails(
+                rows.getString("rehearsal"),
+                rows.getString("stage_size"),
+                rows.getObject("pa_provided", Boolean.class),
+                rows.getString("microphones"),
+                rows.getString("instruments"),
+                rows.getObject("waiting_room_provided", Boolean.class),
+                rows.getObject("meal_provided", Boolean.class),
+                rows.getObject("transportation_fee_provided", Boolean.class),
+                rows.getObject("accommodation_provided", Boolean.class),
+                rows.getString("other_conditions"));
+        OfferEventRow event = new OfferEventRow(
+                rows.getString("e_name"),
+                EventStatus.valueOf(rows.getString("e_status")),
+                Visibility.valueOf(rows.getString("e_visibility")),
+                rows.getTimestamp("e_start_at").toInstant(),
+                rows.getTimestamp("e_end_at").toInstant(),
+                rows.getInt("e_performance_minutes"),
+                rows.getString("e_region_code"),
+                rows.getString("e_venue"),
+                rows.getLong("e_revision"),
+                details);
+        return new MyOfferRow(row(rows, number), event);
     }
 
     private static OfferRow row(ResultSet rows, int number) throws SQLException {

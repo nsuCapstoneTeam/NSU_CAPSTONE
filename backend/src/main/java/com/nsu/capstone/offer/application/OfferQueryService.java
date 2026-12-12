@@ -20,6 +20,14 @@ public class OfferQueryService {
     private final OfferListReader reader;
     private final ProfileImages profileImages;
 
+    /** 아티스트가 자기 섭외 건을 본다. {@code initiator}·{@code eventId}가 null이면 거르지 않는다. */
+    public Page<MyOfferView> myOffers(UUID artistId, OfferInitiator initiator, UUID eventId, int page, int size) {
+        PageRequest request = PageRequest.of(page, size);
+        OfferListReader.MineSnapshot snapshot =
+                reader.readForArtist(artistId, initiator, eventId, request.getOffset(), size);
+        return new PageImpl<>(snapshot.views(), request, snapshot.total());
+    }
+
     /** 등록자가 자기 행사의 섭외 건을 본다. {@code initiator}가 null이면 둘 다다. */
     public Page<EventOfferView> eventOffers(
             UUID eventPartnerId, UUID eventId, OfferInitiator initiator, int page, int size) {

@@ -10,6 +10,7 @@ import com.nsu.capstone.offer.application.OfferQueryService;
 import com.nsu.capstone.offer.application.OfferWrites;
 import com.nsu.capstone.offer.presentation.dto.ApplicationRequest;
 import com.nsu.capstone.offer.presentation.dto.EventOfferResponse;
+import com.nsu.capstone.offer.presentation.dto.MyOfferResponse;
 import com.nsu.capstone.offer.presentation.dto.OfferRequest;
 import com.nsu.capstone.offer.presentation.dto.OfferResponse;
 import com.nsu.capstone.offer.repository.OfferRow;
@@ -90,6 +91,24 @@ public class OfferController {
                         OfferListParams.page(page),
                         OfferListParams.size(size)),
                 EventOfferResponse::from);
+    }
+
+    @GetMapping("/api/v1/me/offers")
+    @ApiResponse(responseCode = "200")
+    public PageResponse<MyOfferResponse> myOffers(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) String initiator,
+            @RequestParam(required = false) String eventId,
+            @RequestParam(required = false) String page,
+            @RequestParam(required = false) String size) {
+        return PageResponse.from(
+                offerQueryService.myOffers(
+                        UUID.fromString(jwt.getSubject()),
+                        OfferListParams.initiator(initiator),
+                        OfferListParams.eventId(eventId),
+                        OfferListParams.page(page),
+                        OfferListParams.size(size)),
+                MyOfferResponse::from);
     }
 
     @PutMapping("/api/v1/offers/{offerId}/cancellation")
