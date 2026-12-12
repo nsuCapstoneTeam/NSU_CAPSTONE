@@ -36,6 +36,9 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     PerformanceVideoLinkRepository repository;
 
     @Autowired
+    PerformanceVideoLinkService service;
+
+    @Autowired
     PlatformTransactionManager transactionManager;
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
@@ -94,6 +97,21 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
                         artist.getId()))
                 .as("탈퇴한 아티스트의 기록")
                 .isZero();
+    }
+
+    @Test
+    void 인증을_통과한_뒤_탈퇴한_아티스트의_없는_링크_삭제는_예외_없이_끝나고_기록이_없으며_활성_아티스트는_기록된다() {
+        UUID missing = UUID.randomUUID();
+        service.delete(artist.getId(), missing);
+        assertThat(recordedDeletions(missing)).as("활성 아티스트의 0행 삭제 기록(대조)").isOne();
+
+        User withdrawn = newUser(UserRole.ARTIST, "deletion-withdrawn@example.com");
+        changeStatus(withdrawn, "WITHDRAWN");
+        UUID withdrawnMissing = UUID.randomUUID();
+
+        service.delete(withdrawn.getId(), withdrawnMissing);
+
+        assertThat(recordedDeletions(withdrawnMissing)).as("탈퇴한 아티스트의 0행 삭제 기록").isZero();
     }
 
     @Test
