@@ -417,6 +417,14 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
         }) {
             rows.put(table, count(table, "artist_id", artist));
         }
+        // 섭외 건은 당사자 열이 둘이다(보낸 쪽과 받은 쪽을 가리지 않고 지운다)
+        rows.put(
+                "offers",
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM offers WHERE event_partner_id = ? OR artist_id = ?",
+                        Long.class,
+                        artist.getId(),
+                        artist.getId()));
         return rows;
     }
 }
