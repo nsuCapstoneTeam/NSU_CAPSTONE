@@ -71,7 +71,9 @@ class BoardPostSearchTomcatIntegrationTest extends BoardPostIntegrationTestBase 
         assertThat(found.status()).as("양성 대조: 검색이 200이어야 한다").isEqualTo(200);
         assertThat(tooLong.status()).as("양성 대조: 101자 이상은 400이어야 한다").isEqualTo(400);
         assertThat(capture.loggersContaining(Sentinel.EMAIL)).as("표식이 든 줄의 로거").isEmpty();
-        assertThat(capture.loggersContaining("sentinel-dup-7c1f")).as("표식이 든 줄의 로거").isEmpty();
+        assertThat(capture.loggersContaining("sentinel-dup-7c1f"))
+                .as("표식이 든 줄의 로거")
+                .isEmpty();
     }
 
     private RawHttp.Response send(String query, User caller) throws IOException {

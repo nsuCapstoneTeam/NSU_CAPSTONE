@@ -35,9 +35,8 @@ class BoardPostSearchSnapshotIntegrationTest extends BoardPostIntegrationTestBas
                 .when(profiles)
                 .idsWithNameLike(any());
 
-        JsonNode page = objectMapper.readTree(mockMvc.perform(get("/api/v1/board-posts")
-                        .queryParam("q", "옛이름")
-                        .header("Authorization", bearer(reader)))
+        JsonNode page = objectMapper.readTree(mockMvc.perform(
+                        get("/api/v1/board-posts").queryParam("q", "옛이름").header("Authorization", bearer(reader)))
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse()
@@ -45,6 +44,7 @@ class BoardPostSearchSnapshotIntegrationTest extends BoardPostIntegrationTestBas
 
         assertThat(page.get("items")).hasSize(1);
         assertThat(page.get("items").get(0).get("title").asString()).isEqualTo("지난 글");
-        assertThat(page.get("items").get(0).get("author").get("name").asString()).isEqualTo("옛이름밴드");
+        assertThat(page.get("items").get(0).get("author").get("name").asString())
+                .isEqualTo("옛이름밴드");
     }
 }

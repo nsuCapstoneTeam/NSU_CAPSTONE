@@ -13,8 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.IllegalTransactionStateException;
 import tools.jackson.databind.JsonNode;
 
 /** 작성자 표시 이름으로 찾기(14 게시판 API §13.4 "맞는 글", §10 "검색의 작성자 이름"). */
@@ -129,6 +129,7 @@ class BoardPostSearchAuthorNameApiIntegrationTest extends BoardPostIntegrationTe
     }
 
     private ResultActions search(String query) throws Exception {
-        return mockMvc.perform(get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader)));
+        return mockMvc.perform(
+                get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader)));
     }
 }

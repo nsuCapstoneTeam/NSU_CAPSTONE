@@ -43,13 +43,19 @@ class BoardPostSearchQueryValidationApiIntegrationTest extends BoardPostIntegrat
                 "가\u2029나",
             })
     void 규칙을_어긴_검색어는_400_VALIDATION_ERROR다(String query) throws Exception {
-        search(query).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        search(query)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
     @Test
     void 코드포인트_101개의_검색어는_400_VALIDATION_ERROR다() throws Exception {
-        search("가".repeat(101)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        search("😀".repeat(101)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        search("가".repeat(101))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        search("😀".repeat(101))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
     }
 
     @Test
@@ -87,7 +93,8 @@ class BoardPostSearchQueryValidationApiIntegrationTest extends BoardPostIntegrat
     }
 
     private ResultActions search(String query) throws Exception {
-        return mockMvc.perform(get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader)));
+        return mockMvc.perform(
+                get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader)));
     }
 
     private List<String> titles(ResultActions result) throws Exception {

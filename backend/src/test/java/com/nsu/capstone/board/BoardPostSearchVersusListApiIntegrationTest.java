@@ -100,7 +100,9 @@ class BoardPostSearchVersusListApiIntegrationTest extends BoardPostIntegrationTe
                     .getResponse()
                     .getContentAsString());
             page.get("items").forEach(items::add);
-            cursor = page.get("nextCursor").isNull() ? null : page.get("nextCursor").asString();
+            cursor = page.get("nextCursor").isNull()
+                    ? null
+                    : page.get("nextCursor").asString();
         } while (cursor != null);
         return items;
     }

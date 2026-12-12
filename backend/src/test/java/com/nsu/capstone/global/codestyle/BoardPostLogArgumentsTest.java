@@ -38,10 +38,11 @@ class BoardPostLogArgumentsTest {
 
     /** 검색어가 든 값이 로그로 나가지 않게 board와, 작성자 이름을 읽는 community.author를 함께 본다(14 §13.4). */
     private static final List<Path> ROOTS = List.of(
-            Path.of("src/main/java/com/nsu/capstone/board"), Path.of("src/main/java/com/nsu/capstone/community/author"));
+            Path.of("src/main/java/com/nsu/capstone/board"),
+            Path.of("src/main/java/com/nsu/capstone/community/author"));
+
     private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error");
-    private static final Set<String> IDENTIFIERS =
-            Set.of("postId", "userId", "callerId", "authorId", "candidateCount");
+    private static final Set<String> IDENTIFIERS = Set.of("postId", "userId", "callerId", "authorId", "candidateCount");
 
     @Test
     void board와_community_author_패키지의_로그_호출은_식별자와_예외_객체만_넘긴다() throws IOException {

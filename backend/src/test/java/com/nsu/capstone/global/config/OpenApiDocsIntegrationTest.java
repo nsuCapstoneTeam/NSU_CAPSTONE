@@ -662,10 +662,14 @@ class OpenApiDocsIntegrationTest {
         assertThat(query.path("required").asBoolean(false)).as(query.toString()).isFalse();
         assertThat(schema.path("minLength").asInt(-1)).as(query.toString()).isEqualTo(1);
         assertThat(schema.has("maxLength")).as(query.toString()).isFalse();
-        assertThat(query.path("description").asString()).contains("앞뒤 공백을 지운 뒤 1~100자").contains("§13.4");
-        assertThat(list.path("responses").path("400").path("description").asString()).contains("q");
+        assertThat(query.path("description").asString())
+                .contains("앞뒤 공백을 지운 뒤 1~100자")
+                .contains("§13.4");
+        assertThat(list.path("responses").path("400").path("description").asString())
+                .contains("q");
         List<String> names = new ArrayList<>();
-        list.path("parameters").forEach(parameter -> names.add(parameter.path("name").asString()));
+        list.path("parameters")
+                .forEach(parameter -> names.add(parameter.path("name").asString()));
         assertThat(names).containsExactlyInAnyOrder("cursor", "size", "category", "q");
     }
 

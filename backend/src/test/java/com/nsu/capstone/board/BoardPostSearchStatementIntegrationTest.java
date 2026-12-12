@@ -72,7 +72,9 @@ class BoardPostSearchStatementIntegrationTest extends BoardPostIntegrationTestBa
             String searchSql = postStatement();
 
             assertThat(searchSql).as("분류 '" + category + "'").contains(condition);
-            assertThat(searchSql.replace(condition, "")).as("분류 '" + category + "'").isEqualTo(listSql);
+            assertThat(searchSql.replace(condition, ""))
+                    .as("분류 '" + category + "'")
+                    .isEqualTo(listSql);
         }
     }
 

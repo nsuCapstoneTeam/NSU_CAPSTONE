@@ -5,13 +5,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.JsonNode;
-import java.time.Instant;
-import java.util.UUID;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
@@ -121,7 +120,8 @@ class BoardPostSearchApiIntegrationTest extends BoardPostIntegrationTestBase {
 
         JsonNode first = pageOf("밴드", "size", "2");
         assertThat(titlesOf(first)).containsExactly("밴드 3", "밴드 2");
-        JsonNode second = pageOf("밴드", "size", "2", "cursor", first.get("nextCursor").asString());
+        JsonNode second =
+                pageOf("밴드", "size", "2", "cursor", first.get("nextCursor").asString());
         assertThat(titlesOf(second)).containsExactly("밴드 1", "밴드 0");
         assertThat(second.get("nextCursor").isNull()).isTrue();
     }
@@ -154,7 +154,8 @@ class BoardPostSearchApiIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     private ResultActions search(String query) throws Exception {
-        return mockMvc.perform(get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader)));
+        return mockMvc.perform(
+                get("/api/v1/board-posts").queryParam("q", query).header("Authorization", bearer(reader)));
     }
 
     private List<String> titles(ResultActions result) throws Exception {

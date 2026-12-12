@@ -13,7 +13,6 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,7 +88,9 @@ class BoardPostSearchPlanIntegrationTest extends BoardPostIntegrationTestBase {
     @Test
     void 흔한_검색어는_Limit_바로_아래에서_그_분류의_목록_인덱스를_정방향으로_읽고_Sort와_Bitmap이_없다() throws Exception {
         for (String category : List.of("", "RECRUITMENT", "FREE")) {
-            String index = category.isEmpty() ? "idx_board_posts_latest" : "idx_board_posts_" + category.toLowerCase() + "_latest";
+            String index = category.isEmpty()
+                    ? "idx_board_posts_latest"
+                    : "idx_board_posts_" + category.toLowerCase() + "_latest";
             for (boolean next : List.of(false, true)) {
                 String label = "분류 '" + category + "' " + (next ? "다음" : "첫") + " 쪽";
                 List<String> nodes = nodesOf(COMMON, category, next);
@@ -110,11 +111,12 @@ class BoardPostSearchPlanIntegrationTest extends BoardPostIntegrationTestBase {
                     List.of(pattern(term), pattern(term), AUTHORS_NONE, "21"));
         }
         // 맞는 글이 적어도 다음 쪽 문장이 나가도록, 그 분류의 목록에서 cursor와 위치 값을 얻는다
-        JsonNode listed = objectMapper.readTree(listBoard(reader, "size=1" + (category.isEmpty() ? "" : "&category=" + category))
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getContentAsString());
+        JsonNode listed =
+                objectMapper.readTree(listBoard(reader, "size=1" + (category.isEmpty() ? "" : "&category=" + category))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString());
         JsonNode last = listed.get("items").get(0);
         search(term, category, listed.get("nextCursor").asString());
         return explain(
@@ -135,9 +137,7 @@ class BoardPostSearchPlanIntegrationTest extends BoardPostIntegrationTestBase {
 
     private JsonNode search(String term, String category, String cursor) throws Exception {
         statementLog.clear();
-        var request = get("/api/v1/board-posts")
-                .queryParam("q", term)
-                .header("Authorization", bearer(reader));
+        var request = get("/api/v1/board-posts").queryParam("q", term).header("Authorization", bearer(reader));
         if (!category.isEmpty()) {
             request = request.queryParam("category", category);
         }
@@ -173,9 +173,10 @@ class BoardPostSearchPlanIntegrationTest extends BoardPostIntegrationTestBase {
                         postgres.getPassword());
                 Statement statement = connection.createStatement()) {
             statement.execute("SET plan_cache_mode = force_custom_plan");
-            statement.execute("PREPARE search_plan(" + String.join(", ", types) + ") AS " + numbered(sql, types.size()));
-            try (ResultSet result =
-                    statement.executeQuery("EXPLAIN (FORMAT JSON) EXECUTE search_plan(" + String.join(", ", values) + ")")) {
+            statement.execute(
+                    "PREPARE search_plan(" + String.join(", ", types) + ") AS " + numbered(sql, types.size()));
+            try (ResultSet result = statement.executeQuery(
+                    "EXPLAIN (FORMAT JSON) EXECUTE search_plan(" + String.join(", ", values) + ")")) {
                 result.next();
                 List<String> nodes = new ArrayList<>();
                 collect(objectMapper.readTree(result.getString(1)).get(0).get("Plan"), nodes);
@@ -198,7 +199,10 @@ class BoardPostSearchPlanIntegrationTest extends BoardPostIntegrationTestBase {
 
     private static void collect(JsonNode node, List<String> nodes) {
         String type = node.get("Node Type").asString();
-        nodes.add(node.has("Index Name") ? type + " using " + node.get("Index Name").asString() : type);
+        nodes.add(
+                node.has("Index Name")
+                        ? type + " using " + node.get("Index Name").asString()
+                        : type);
         for (JsonNode child : node.path("Plans")) {
             collect(child, nodes);
         }

@@ -52,8 +52,10 @@ class PostDraftTest {
     @Test
     void 검색어로_쓰는_제목_검사는_짝_없는_서로게이트를_거절하고_앞뒤_공백을_지운다() {
         for (String term : new String[] {"가" + (char) 0xD83D + "나", "" + (char) 0xDC00, "가".repeat(101)}) {
-            assertThatThrownBy(() -> PostDraft.title(term)).isInstanceOfSatisfying(BusinessException.class, thrown ->
-                    assertThat(thrown.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+            assertThatThrownBy(() -> PostDraft.title(term))
+                    .isInstanceOfSatisfying(
+                            BusinessException.class,
+                            thrown -> assertThat(thrown.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
         }
         assertThat(PostDraft.title("  밴드\u00a0")).isEqualTo("밴드");
     }

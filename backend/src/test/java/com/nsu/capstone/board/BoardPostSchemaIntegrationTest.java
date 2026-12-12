@@ -89,7 +89,8 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
             try (Statement statement = connection.createStatement()) {
                 statement.execute("ALTER INDEX idx_board_posts_body_trgm RENAME TO idx_board_posts_body_trgm_old");
                 statement.execute("CREATE TABLE other_board_posts (body text)");
-                statement.execute("CREATE INDEX idx_board_posts_body_trgm ON other_board_posts USING gin (body gin_trgm_ops)");
+                statement.execute(
+                        "CREATE INDEX idx_board_posts_body_trgm ON other_board_posts USING gin (body gin_trgm_ops)");
 
                 assertThatThrownBy(() -> statement.execute(migration))
                         .isInstanceOf(SQLException.class)

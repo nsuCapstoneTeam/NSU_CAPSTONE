@@ -58,7 +58,8 @@ class BoardPostStore {
             LIMIT :limit""";
 
     /** 검색 문장은 목록 문장의 `WHERE` 끝에 조건 하나를 더한 것이다(ADR board_posts/03 "노출과 문장"). */
-    private static final String SEARCH_CONDITION = " AND (title ILIKE :pattern OR body ILIKE :pattern OR author_id = ANY(:authorIds))";
+    private static final String SEARCH_CONDITION =
+            " AND (title ILIKE :pattern OR body ILIKE :pattern OR author_id = ANY(:authorIds))";
 
     private static final String SEARCH_LATEST_FIRST = withSearch(LATEST_FIRST);
     private static final String SEARCH_LATEST_AFTER = withSearch(LATEST_AFTER);
@@ -196,9 +197,7 @@ class BoardPostStore {
             case FREE -> after == null ? SEARCH_FREE_FIRST : SEARCH_FREE_AFTER;
         };
         return read(
-                jdbc.sql(sql)
-                        .param("pattern", pattern.getValue())
-                        .param("authorIds", authorIds.toArray(UUID[]::new)),
+                jdbc.sql(sql).param("pattern", pattern.getValue()).param("authorIds", authorIds.toArray(UUID[]::new)),
                 after,
                 limit);
     }
