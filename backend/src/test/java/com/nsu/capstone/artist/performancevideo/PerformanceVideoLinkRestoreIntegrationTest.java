@@ -78,11 +78,11 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 백업_뒤에_runbook_삭제_SQL로_지운_링크는_표를_복원해도_목록에_나오지_않는다() throws Exception {
+    void 백업_뒤에_runbook_신고_처리_SQL로_지운_링크는_표를_복원해도_목록에_나오지_않는다() throws Exception {
         UUID takenDown = insertRow(artist, "YOUTUBE", "CCCCCCCCC01", null, "신고된 영상");
         UUID restored = insertRow(artist, "YOUTUBE", "CCCCCCCCC02", null, "남긴 영상");
         List<String> backup = backupOfTable();
-        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.deleteSql(takenDown, artist.getId()));
+        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.takedownSql("YOUTUBE", "CCCCCCCCC01", ""));
         jdbcTemplate.execute("TRUNCATE performance_video_links");
 
         restore(backup);
@@ -285,23 +285,30 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 복원이_표를_잠근_동안_runbook_신고_처리_기록_SQL은_기다리다_lock_timeout으로_실패하고_복원_뒤에는_남는다() throws Exception {
-        String recordSql = PerformanceVideoLinkTakedownRunbookTest.recordSql("YOUTUBE", "JJJJJJJJJ01", "")
+    void 복원이_표를_잠근_동안_runbook_신고_처리_SQL은_lock_timeout으로_실패하고_교착이_아니며_복원_뒤에는_복원된_행을_지운다() throws Exception {
+        String recordSql = PerformanceVideoLinkTakedownRunbookTest.takedownSql("YOUTUBE", "JJJJJJJJJ01", "")
                 .replace("lock_timeout = '5s'", "lock_timeout = '1s'");
-        assertThat(recordSql).as("runbook 기록 SQL의 잠금 대기를 줄였다").contains("lock_timeout = '1s'");
+        assertThat(recordSql).as("runbook 신고 처리 SQL의 잠금 대기를 줄였다").contains("lock_timeout = '1s'");
         AtomicReference<String> duringRestore = new AtomicReference<>();
 
         restore(
-                List.of(backupRow(UUID.randomUUID(), artist.getId(), "JJJJJJJJJ02")),
+                List.of(backupRow(UUID.randomUUID(), artist.getId(), "JJJJJJJJJ01")),
                 "now()",
                 null,
                 at -> {},
                 () -> duringRestore.set(runOnOwnConnection(recordSql)));
 
-        assertThat(duringRestore.get()).as("복원 중 기록 SQL의 SQLState").isEqualTo("55P03");
+        assertThat(duringRestore.get())
+                .as("복원 중 신고 처리 SQL의 SQLState(교착은 40P01)")
+                .isEqualTo("55P03");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("실패한 신고 처리 SQL은 기록을 남기지 않았다")
+                .isZero();
+        assertThat(totalRows()).as("복원된 행").isOne();
         assertThat(runOnOwnConnection(recordSql)).as("복원 커밋 뒤 다시 실행").isEqualTo("OK");
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
                 .isOne();
+        assertThat(totalRows()).as("복원된 행을 지웠다").isZero();
     }
 
     @Test
@@ -477,9 +484,9 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         }
     }
 
-    /** runbook "공연 영상 링크 신고 처리 기록" SQL로 YouTube 영상 하나를 기록한다. */
+    /** runbook "공연 영상 링크 신고 처리 SQL"로 YouTube 영상 하나를 신고 처리한다(맞는 행이 있으면 함께 지운다). */
     private void recordTakedown(String videoId, String targetArtistId) throws IOException {
-        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.recordSql("YOUTUBE", videoId, targetArtistId));
+        jdbcTemplate.execute(PerformanceVideoLinkTakedownRunbookTest.takedownSql("YOUTUBE", videoId, targetArtistId));
     }
 
     /**
