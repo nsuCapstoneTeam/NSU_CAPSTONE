@@ -203,6 +203,27 @@ export FAKE_HEALTH=503 FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
 check "경계 이전 태그를 다시 배포한 뒤 다음 배포 실패" 1 "$(ok sha-bbbbbbb)"
 check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
 unset FAKE_HEALTH
+# R2-1: 경계 태그의 첫 이미지 받기가 실패해 기록이 없는 채 수정 태그를 처음 배포: 경계 확인 불가라 후보를 숨긴다
+reset; echo "NSU_BACKEND_BOUNDARY_TAG=$B" >> "$TMP/dir/.env"
+export FAKE_PULL_FAIL=1
+check "경계 첫 이미지 받기 실패" 1 "$(ok $B)"
+unset FAKE_PULL_FAIL
+export FAKE_HEALTH=503 FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
+check "경계 기록 없이 수정 태그 실패" 1 "$(ok sha-bbbbbbb)"
+check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+check "  확인할 수 없다는 안내" 1 "$(grep -c '확인할 수 없' "$TMP/out")"
+unset FAKE_HEALTH
+check "경계 기록 없이 수정 태그 성공" 0 "$(ok sha-bbbbbbb)"
+check "  previous=없음" 1 "$(grep -c "tag=sha-bbbbbbb .* previous=없음 " "$TMP/dir/deploy.log")"
+# R2-2: 로그 이력 없이 .env만 이어 쓰던 서버. 경계 시작 때 기존 통과 태그를 경계 이전으로 남겨, 뒤에 다시 배포해도 제외
+reset; echo "NSU_BACKEND_BOUNDARY_TAG=$B" >> "$TMP/dir/.env"
+check "로그 없이 경계 배포 성공" 0 "$(ok $B)"
+export FAKE_REVISION=1111111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+check "경계 이전 태그를 직접 재배포" 0 "$(ok sha-1111111)"
+export FAKE_HEALTH=503 FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
+check "다음 배포 실패" 1 "$(ok sha-bbbbbbb)"
+check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+unset FAKE_HEALTH
 export FAKE_REVISION="$REV"
 
 echo
