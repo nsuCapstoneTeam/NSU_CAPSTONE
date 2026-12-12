@@ -54,6 +54,30 @@ public class OfferTable {
                 .isPresent();
     }
 
+    /** 같은 행사·아티스트의 진행 중(SENT) 섭외 건이 있는지 보고, 있으면 그 행을 FOR SHARE로 잠근다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockSentOffer(UUID eventId, UUID artistId) {
+        return jdbc.sql("SELECT 1 FROM offers WHERE event_id = :eventId AND artist_id = :artistId AND status = 'SENT'"
+                        + " FOR SHARE")
+                .param("eventId", eventId)
+                .param("artistId", artistId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** 같은 행사·아티스트에 그 방향으로 보낸 섭외 건이 거절된 적이 있는지 본다. */
+    public boolean hasRejected(UUID eventId, UUID artistId, OfferInitiator initiator) {
+        return jdbc.sql("SELECT 1 FROM offers WHERE event_id = :eventId AND artist_id = :artistId"
+                        + " AND initiator = :initiator AND status = 'REJECTED'")
+                .param("eventId", eventId)
+                .param("artistId", artistId)
+                .param("initiator", initiator.name())
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
     /** 새 섭외 건을 SENT로 넣고 저장된 행을 돌려준다. 보낸 시각은 DB 시각이다. */
     @Transactional(propagation = Propagation.MANDATORY)
     public OfferRow insert(

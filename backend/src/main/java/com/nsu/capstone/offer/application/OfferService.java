@@ -51,6 +51,12 @@ public class OfferService {
         if (!table.lockActiveUser(event.getEventPartnerId(), "EVENT_PARTNER")) {
             throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
         }
+        if (table.lockSentOffer(eventId, artistId)) {
+            throw new BusinessException(ErrorCode.OFFER_ALREADY_EXISTS);
+        }
+        if (table.hasRejected(eventId, artistId, OfferInitiator.ARTIST)) {
+            throw new BusinessException(ErrorCode.OFFER_REJECTED);
+        }
         return table.insert(
                 uuidV7Generator.generate(),
                 eventId,

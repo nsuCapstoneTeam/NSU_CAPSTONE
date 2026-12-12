@@ -225,4 +225,47 @@ class OfferApplyApiIntegrationTest extends OfferIntegrationTestBase {
         assertThat(jdbcTemplate.queryForObject("SELECT event_revision FROM offers", Long.class))
                 .isEqualTo(revision);
     }
+
+    @Test
+    void 같은_행사에_진행_중인_지원이_있으면_409이다() throws Exception {
+        UUID eventId = newEvent();
+        apply(artist, eventId, FEE_ONLY).andExpect(status().isCreated());
+
+        apply(artist, eventId, FEE_ONLY)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OFFER_ALREADY_EXISTS"));
+
+        assertThat(offerRows()).isEqualTo(1);
+    }
+
+    @Test
+    void 받은_섭외_요청이_진행_중이면_지원은_409이다() throws Exception {
+        UUID eventId = newEvent();
+        insertOffer(UUID.randomUUID(), eventId, partner, artist, "EVENT_PARTNER", "SENT");
+
+        apply(artist, eventId, FEE_ONLY)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OFFER_ALREADY_EXISTS"));
+    }
+
+    @Test
+    void 거절당한_지원이_있으면_다시_지원할_수_없다() throws Exception {
+        UUID eventId = newEvent();
+        insertOffer(UUID.randomUUID(), eventId, partner, artist, "ARTIST", "REJECTED");
+
+        apply(artist, eventId, FEE_ONLY)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OFFER_REJECTED"));
+    }
+
+    @Test
+    void 취소한_지원이나_거절한_섭외_요청_뒤에는_지원할_수_있다() throws Exception {
+        UUID cancelledApplication = newEvent();
+        UUID rejectedOffer = newEvent();
+        insertOffer(UUID.randomUUID(), cancelledApplication, partner, artist, "ARTIST", "CANCELLED");
+        insertOffer(UUID.randomUUID(), rejectedOffer, partner, artist, "EVENT_PARTNER", "REJECTED");
+
+        apply(artist, cancelledApplication, FEE_ONLY).andExpect(status().isCreated());
+        apply(artist, rejectedOffer, FEE_ONLY).andExpect(status().isCreated());
+    }
 }
