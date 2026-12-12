@@ -176,13 +176,14 @@ BEGIN
         ON CONFLICT (object_key) DO NOTHING;
         DELETE FROM artist_profiles WHERE user_id = p_user_id;
         DELETE FROM audio_url_issuances WHERE user_id = p_user_id;
+        -- 섭외 건(결정 16): V39 트리거 offers_erase_on_withdrawal과 같은 조건·같은 잠금 순서(id)로 먼저 잠그고 지운다.
+        -- 상태 트리거 순서와 같게 관심 아티스트보다 먼저 한다(두 표가 같은 두 당사자를 가리켜 거꾸로 잠그면 교착한다).
+        PERFORM 1 FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id ORDER BY id FOR UPDATE;
+        DELETE FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
         PERFORM 1 FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id
         ORDER BY event_partner_id, artist_id FOR UPDATE;
         DELETE FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
         DELETE FROM evidence_verification_wishes WHERE artist_id = p_user_id;
-        -- 섭외 건(결정 16): V39 트리거 offers_erase_on_withdrawal과 같은 조건·같은 잠금 순서(id)로 먼저 잠그고 지운다.
-        PERFORM 1 FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id ORDER BY id FOR UPDATE;
-        DELETE FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
     END IF;
 
     DELETE FROM oauth_accounts WHERE user_id = p_user_id;

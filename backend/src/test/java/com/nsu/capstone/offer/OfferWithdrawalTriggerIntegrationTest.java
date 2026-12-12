@@ -1,6 +1,7 @@
 package com.nsu.capstone.offer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.identity.domain.User;
@@ -10,6 +11,10 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,6 +120,49 @@ class OfferWithdrawalTriggerIntegrationTest extends OfferIntegrationTestBase {
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM users WHERE id = ?", String.class, partner.getId()))
                 .isEqualTo("ACTIVE");
         assertThat(pairs()).hasSize(4);
+    }
+
+    @Test
+    void 이미_탈퇴한_계정에_탈퇴_절차를_다시_부르면_관심_아티스트보다_섭외_건을_먼저_잠가_트리거와_순서가_같다() throws Exception {
+        jdbcTemplate.update(
+                "INSERT INTO saved_artists (event_partner_id, artist_id, saved_at) VALUES (?, ?, now())",
+                partner.getId(),
+                artist.getId());
+        UUID heldOffer = jdbcTemplate.queryForObject(
+                "SELECT id FROM offers WHERE event_partner_id = ? AND artist_id = ?",
+                UUID.class,
+                partner.getId(),
+                artist.getId());
+        List<String> triggers =
+                List.of("trg_users_erase_offers_on_withdrawal", "trg_users_erase_saved_artists_on_withdrawal");
+        triggers.forEach(trigger -> jdbcTemplate.execute("ALTER TABLE users DISABLE TRIGGER " + trigger));
+        try {
+            changeStatus(artist, "WITHDRAWN");
+        } finally {
+            triggers.forEach(trigger -> jdbcTemplate.execute("ALTER TABLE users ENABLE TRIGGER " + trigger));
+        }
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (HeldLock offerHolder = new HeldLock("SELECT 1 FROM offers WHERE id = '" + heldOffer + "' FOR UPDATE")) {
+            Future<String> withdrawal = executor.submit(() -> withdrawAccount(artist));
+            awaitLockWait("withdraw_account");
+
+            assertThatCode(() -> {
+                        try (HeldLock savedArtistProbe =
+                                new HeldLock("SELECT 1 FROM saved_artists WHERE event_partner_id = '" + partner.getId()
+                                        + "' AND artist_id = '" + artist.getId() + "' FOR UPDATE NOWAIT")) {
+                            assertThat(savedArtistProbe).isNotNull();
+                        }
+                    })
+                    .as("탈퇴 절차가 섭외 건에서 막힌 동안 관심 아티스트 행은 아직 잠기지 않았다")
+                    .doesNotThrowAnyException();
+
+            offerHolder.close();
+            assertThat(withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo("ALREADY_WITHDRAWN");
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS);
+            jdbcTemplate.update("DELETE FROM saved_artists");
+        }
     }
 
     private String withdrawAccount(User user) {
