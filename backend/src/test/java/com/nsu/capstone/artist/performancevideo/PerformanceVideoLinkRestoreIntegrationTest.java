@@ -554,6 +554,39 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 시퀀스가_되감긴_뒤_복원해도_다음_번호는_복원한_행보다_커서_다시_넣고_지운_영상의_백업_행은_되살아나지_않는다() throws Exception {
+        long savedLastValue = jdbcTemplate.queryForObject(
+                "SELECT last_value FROM performance_video_links_seq", Long.class);
+        try {
+            UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+            List<String> backup = backupOfTable();
+            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+            OffsetDateTime firstAccidentAt = jdbcTemplate.queryForObject(
+                    "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+            jdbcTemplate.queryForObject("SELECT setval('performance_video_links_seq', 1, false)", Long.class);
+            restore(backup, firstAccidentAt);
+            assertThat(linkRows(artist)).as("첫 복원").isOne();
+
+            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+            OffsetDateTime secondAccidentAt = jdbcTemplate.queryForObject(
+                    "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+            String readded = addedId(artist, "https://youtu.be/MMMMMMMMM01", "다시 넣은 영상");
+            deleteLink(artist, readded).andExpect(status().isNoContent());
+
+            restore(backup, secondAccidentAt);
+
+            getLinks(partner, artist.getId().toString())
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items.length()").value(0));
+        } finally {
+            jdbcTemplate.queryForObject(
+                    "SELECT setval('performance_video_links_seq', GREATEST(last_value, ?)) FROM performance_video_links_seq",
+                    Long.class,
+                    savedLastValue);
+        }
+    }
+
+    @Test
     void 운영자_SQL이_더_작은_UUID로_다시_넣고_지운_같은_영상도_백업_행을_되살리지_않는다() throws Exception {
         UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
         List<String> backup = backupOfTable();
@@ -667,9 +700,13 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                            OR (r.artist_id = l.artist_id AND r.platform = l.platform AND r.video_id = l.video_id)""");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + COMMIT_AGE_TRIGGER);
-                statement.execute("INSERT INTO performance_video_links OVERRIDING SYSTEM VALUE"
+                statement.execute("INSERT INTO performance_video_links"
                         + " SELECT id, seq, artist_id, platform, video_id, vimeo_hash, title, created_at"
                         + " FROM performance_video_links_restore");
+                statement.execute("SELECT setval('performance_video_links_seq', GREATEST("
+                        + "(SELECT last_value FROM performance_video_links_seq),"
+                        + " (SELECT coalesce(max(seq), 0) FROM performance_video_links),"
+                        + " (SELECT coalesce(max(link_seq), 0) FROM performance_video_link_deletions)))");
                 statement.execute("""
                         DO $$
                         BEGIN
