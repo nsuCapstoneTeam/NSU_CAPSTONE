@@ -23,8 +23,10 @@ class EvidenceVerificationDisplayOnlyScanTest {
     private static final Path MODULE = Paths.get("src/main/java/com/nsu/capstone/verification/evidence");
     private static final Path WISH = MODULE.resolve("wish");
     private static final List<String> FORBIDDEN = List.of("verification.evidence", "evidence_verification");
-    private static final Pattern WRITE_STATEMENT =
-            Pattern.compile("\\b(INSERT|UPDATE|DELETE)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WRITE_STATEMENT = Pattern.compile(
+            "\\b(?:INSERT\\s+INTO|DELETE\\s+FROM|MERGE\\s+INTO"
+                    + "|UPDATE\\s+(?:[\\w.\"]+\\s+(?:(?:AS\\s+)?[\\w\"]+\\s+)?)?SET)\\b",
+            Pattern.CASE_INSENSITIVE);
 
     /** 이 모듈이 만든 마이그레이션만 테이블 이름을 쓸 수 있다. 희망 항목 표의 마이그레이션은 번호가 바뀌어도 맞게 이름 끝으로 고른다. */
     private static final String V12 = "src/main/resources/db/migration/V12__create_evidence_verifications.sql";
@@ -123,6 +125,27 @@ class EvidenceVerificationDisplayOnlyScanTest {
             assertThat(files.filter(Files::isRegularFile).filter(path -> matches(path, WRITE_STATEMENT)))
                     .isNotEmpty();
         }
+    }
+
+    @Test
+    void 쓰기_문장_패턴은_SQL_없는_선언과_주석에_맞지_않는다() {
+        List<String> notSql = List.of(
+                "void delete(UUID artistId, VerificationType type) {", "// 삭제는 delete로 한다", "/** update 하지 않는다 */");
+
+        assertThat(notSql).noneMatch(line -> WRITE_STATEMENT.matcher(line).find());
+    }
+
+    @Test
+    void 쓰기_문장_패턴은_실제_SQL_쓰기_문장에_맞는다() {
+        List<String> sql = List.of(
+                "INSERT INTO t (a) VALUES (1)",
+                "UPDATE t SET a = 1",
+                "UPDATE users u SET a = 1",
+                "DELETE FROM t WHERE a = 1",
+                "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2",
+                "delete\n  from t");
+
+        assertThat(sql).allMatch(statement -> WRITE_STATEMENT.matcher(statement).find());
     }
 
     private static boolean mentions(Path path, List<String> words) {
