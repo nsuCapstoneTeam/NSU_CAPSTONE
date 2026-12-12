@@ -42,6 +42,8 @@ function placeOf(root, el) {
   const h = box.height / s;
   return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
 }
+// 페이지가 열린 뒤 start ms부터 지난 시간 (msSince(0)은 지금 시각)
+const msSince = (start) => performance.now() - start;
 const at = (x, y, deg = 0) => `translate(${x - NOTE_W / 2}px, ${y - NOTE_H / 2}px) rotate(${deg}deg)`;
 
 // 오선에 모인 음표가 판 가운데를 축으로 원으로 퍼졌다가, 시계 방향으로 돌며 가운데로 모이는 길 (키프레임)
@@ -89,6 +91,8 @@ export default function ConditionBoard({ active, startMs = 400 }) {
   const rippleRef = useRef(null);
   const noteRefs = useRef([]);
   const sentenceRef = useRef(null);
+  // 지금 단계가 시작된 시각. 판 크기가 바뀌어 자리를 다시 잴 때 움직임을 처음부터가 아니라 지난 시간만큼 이어서 보임
+  const phaseStartRef = useRef(0);
 
   useEffect(() => {
     if (!playing) return undefined;
@@ -107,6 +111,10 @@ export default function ConditionBoard({ active, startMs = 400 }) {
     return () => observer.disconnect();
   }, []);
 
+  useLayoutEffect(() => {
+    phaseStartRef.current = msSince(0);
+  }, [step]);
+
   // 마우스·음표·클릭 원·문장 옮기기 (칩과 오선의 자리를 재서)
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -117,6 +125,14 @@ export default function ConditionBoard({ active, startMs = 400 }) {
     const stopAll = () =>
       [ripple, sentenceRef.current, ...notes].filter(Boolean).forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
     const hideNotes = () => notes.forEach((el) => { el.style.opacity = '0'; });
+    // 키프레임 움직임을 새로 걸되, 같은 단계를 다시 그리는 경우(판 크기 바뀜)는 앞 움직임을 지우고 지난 시간만큼 앞으로 감
+    const elapsed = msSince(phaseStartRef.current);
+    const play = (el, frames, options) => {
+      el.getAnimations().forEach((a) => a.cancel());
+      const animation = el.animate(frames, options);
+      animation.currentTime = Math.min(elapsed, options.duration);
+      return animation;
+    };
     if (!playing || frame.phase === 'idle' || frame.phase === 'done') {
       stopAll();
       hideNotes();
@@ -135,18 +151,21 @@ export default function ConditionBoard({ active, startMs = 400 }) {
       const radius = Math.min(150, center.y - 40);
       notes.forEach((el, k) => {
         const from = { x: lines.cx + staffOffset(k, notes.length, lines.w), y: lines.y + STAFF_GAP * 2 + PITCH[k % PITCH.length] - 12 };
-        el.animate(gatherPath(from, center, k, notes.length, radius), { duration: PHASE_MS.gather, easing: 'linear', fill: 'forwards' });
+        play(el, gatherPath(from, center, k, notes.length, radius), { duration: PHASE_MS.gather, easing: 'linear', fill: 'forwards' });
       });
       return;
     }
     if (frame.phase === 'reveal') {
+      // 돌며 모인 음표의 움직임(fill: forwards)을 지워야 opacity 0이 먹어 문장과 겹치지 않음
+      notes.forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
       hideNotes();
       const box = sentenceRef.current;
       if (!box) return;
       const p = placeOf(root, box);
       const dx = center.x - p.cx;
       const dy = center.y - p.cy;
-      box.animate(
+      play(
+        box,
         [
           { transform: `translate(${dx}px, ${dy}px) scale(0.4)`, opacity: 0 },
           { transform: `translate(${dx}px, ${dy}px) scale(1)`, opacity: 1, offset: 0.25 },
@@ -183,7 +202,8 @@ export default function ConditionBoard({ active, startMs = 400 }) {
       }
     });
     if (frame.phase === 'lift') {
-      ripple.animate(
+      play(
+        ripple,
         [
           { transform: `translate(${box.cx - 20}px, ${box.cy - 20}px) scale(0.2)`, opacity: 0.9 },
           { transform: `translate(${box.cx - 20}px, ${box.cy - 20}px) scale(1)`, opacity: 0 },
