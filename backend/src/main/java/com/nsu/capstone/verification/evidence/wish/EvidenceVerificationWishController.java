@@ -52,11 +52,7 @@ public class EvidenceVerificationWishController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void save(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable
-                    @Schema(
-                            allowableValues = {"BUSINESS_REGISTRATION", "PERFORMANCE_PARTICIPATION", "OFFICIAL_ACTIVITY"
-                            })
-                    String verificationType) {
+            @PathVariable @Schema(implementation = EvidenceVerificationWishType.class) String verificationType) {
         wishes.save(UUID.fromString(jwt.getSubject()), EvidenceVerificationWishes.parse(verificationType));
     }
 
@@ -78,11 +74,7 @@ public class EvidenceVerificationWishController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void delete(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable
-                    @Schema(
-                            allowableValues = {"BUSINESS_REGISTRATION", "PERFORMANCE_PARTICIPATION", "OFFICIAL_ACTIVITY"
-                            })
-                    String verificationType) {
+            @PathVariable @Schema(implementation = EvidenceVerificationWishType.class) String verificationType) {
         wishes.delete(UUID.fromString(jwt.getSubject()), EvidenceVerificationWishes.parse(verificationType));
     }
 

@@ -11,7 +11,7 @@ public record EvidenceVerificationWishListResponse(List<Item> items) {
 
     @Schema(name = "EvidenceVerificationWishItem")
     public record Item(
-            @Schema(allowableValues = {"BUSINESS_REGISTRATION", "PERFORMANCE_PARTICIPATION", "OFFICIAL_ACTIVITY"})
+            @Schema(implementation = EvidenceVerificationWishType.class)
             VerificationType verificationType,
 
             String wishedAt) {}
