@@ -115,8 +115,8 @@ class EvidenceVerificationWishOverlapIntegrationTest extends EvidenceVerificatio
                     }));
 
             assertThat(results.get(0).get(WAIT_SECONDS, TimeUnit.SECONDS))
-                    .as("%d회차 삭제", round)
-                    .isEqualTo(204);
+                    .as("%d회차 삭제(탈퇴가 먼저 끝나면 탈퇴한 계정의 토큰이라 401)", round)
+                    .isIn(204, 401);
             assertThat(results.get(1).get(WAIT_SECONDS, TimeUnit.SECONDS))
                     .as("%d회차 탈퇴", round)
                     .isOne();

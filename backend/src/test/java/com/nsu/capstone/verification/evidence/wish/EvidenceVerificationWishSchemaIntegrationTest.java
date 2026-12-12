@@ -131,7 +131,7 @@ class EvidenceVerificationWishSchemaIntegrationTest extends EvidenceVerification
     }
 
     @Test
-    void 값_집합_앱이_받는_값_V40_CHECK_V12_CHECK가_같다() {
+    void 값_집합_앱이_받는_값_V38_CHECK_V12_CHECK가_같다() {
         Set<String> app = Arrays.stream(EvidenceVerificationWishType.values())
                 .map(Enum::name)
                 .collect(Collectors.toSet());

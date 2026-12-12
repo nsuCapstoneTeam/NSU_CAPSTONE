@@ -110,7 +110,7 @@ class EvidenceVerificationWishWithdrawalTriggerIntegrationTest extends EvidenceV
             connection.setAutoCommit(false);
             connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             try (Statement statement = connection.createStatement()) {
-                // V40 트리거는 이름이 users의 AFTER UPDATE OF status 트리거 가운데 가장 앞이라 먼저 예외를 낸다
+                // V38 트리거는 이름이 users의 AFTER UPDATE OF status 트리거 가운데 가장 앞이라 먼저 예외를 낸다
                 assertThatThrownBy(() -> statement.executeUpdate(
                                 "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'"))
                         .isInstanceOf(SQLException.class)
