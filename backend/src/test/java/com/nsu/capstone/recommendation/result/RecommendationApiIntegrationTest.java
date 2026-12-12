@@ -807,7 +807,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                 jdbcTemplate.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", partner.getId());
                 Future<MockHttpServletResponse> request =
                         requests.submit(() -> generate(eventId).andReturn().getResponse());
-                waitAtMost(request, Duration.ofSeconds(1));
+                awaitRequestWaitingForALock(request);
+                // 잠금 강도를 명시한다. 저장이 행사 행을 먼저 쥐었다면 여기서 서로 기다려 교착이 난다.
+                jdbcTemplate.queryForList("SELECT id FROM events WHERE id = CAST(? AS uuid) FOR UPDATE", eventId);
                 jdbcTemplate.update(
                         "UPDATE events SET idempotency_key = NULL, request_hash = NULL WHERE id = CAST(? AS uuid)",
                         eventId);
@@ -817,6 +819,28 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
             assertThat(response.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(201);
         }
         assertThat(savedResults()).isEqualTo(1);
+    }
+
+    /** 요청이 이 트랜잭션이 쥔 잠금을 실제로 기다릴 때까지 기다린다. 먼저 끝나면 시험이 잘못된 것이다. */
+    private void awaitRequestWaitingForALock(Future<?> request) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (System.nanoTime() < deadline) {
+            Integer waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity"
+                            + " WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                    Integer.class);
+            if (waiting != null && waiting >= 1) {
+                return;
+            }
+            assertThat(request.isDone()).as("잠금을 기다리지 않고 끝났다").isFalse();
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }
+        throw new AssertionError("요청이 잠금을 기다리지 않았다");
     }
 
     private static void waitAtMost(Future<?> request, Duration limit) {
