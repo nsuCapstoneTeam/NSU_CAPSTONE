@@ -16,7 +16,7 @@
 | D4 | 사진은 서버가 다시 그려 긴 변 2,048px 이하 JPEG(품질 0.85, 메타데이터 없음)로 저장한다. 펼친 픽셀 버퍼는 48MiB 이하로 묶고, 넘으면 픽셀을 건너뛰며 읽는다 |
 | D5 | 프로필 이미지의 코덱·디코딩 자리를 `global/image`로 옮겨 함께 쓴다. 디코딩 자리는 서버마다 2개를 두 기능이 나눈다 |
 | D6 | 저장소·서명·정리 작업 코드는 `stageplan`에 복사한다(`shortcut:`). 같은 버킷의 `private/event-stage-plans/` prefix, 설정과 켜고 끄기는 따로다 |
-| D7 | 표 `event_stage_plans`와 삭제 대기열 `event_stage_plan_deletions`(V39, 임시 번호)를 만든다. 도면 행이 지워지거나 키가 바뀌면 트리거가 옛 키를 대기열에 넣고, 행사를 소프트 삭제하면 `events` 트리거가 같은 트랜잭션에서 도면 행을 지운다(READ COMMITTED만 허용) |
+| D7 | 표 `event_stage_plans`와 삭제 대기열 `event_stage_plan_deletions`(V37)를 만든다. 도면 행이 지워지거나 키가 바뀌면 트리거가 옛 키를 대기열에 넣고, 행사를 소프트 삭제하면 `events` 트리거가 같은 트랜잭션에서 도면 행을 지운다(READ COMMITTED만 허용) |
 | D8 | 올리기는 본문을 읽기 전에 짧은 트랜잭션으로 행사를 판정하고, 저장은 프로필 ADR D7의 순서(의도 기록 → 저장소 PUT → 짧은 트랜잭션에서 재판정·의도 회수·upsert → 옛 객체 삭제)를 따른다 |
 | D9 | `GET`은 도면이 없으면 `200 {"stagePlan": null}`이다. 판정과 행 조회는 한 스냅숏(REPEATABLE READ 읽기 전용)이고 서명은 트랜잭션 밖에서 한다 |
 | D10 | `PUT`·`DELETE`는 행사 변경 한도 `EVENT_CHANGE`를 행사 수정·취소·삭제와 함께 쓴다. `GET`은 한도가 없다 |
@@ -361,7 +361,7 @@ DELETE /api/v1/events/{eventId}/stage-plan
 | `global/image/`(새 패키지) | `ImageNormalizer`(← `ProfileImageCodec`), `JpegStructure`, `NormalizedImage`, `DecodeSlots`, `ImageDecodeConfig`, `ImageDecodeProperties` | 두 기능이 쓰는 공개 타입 |
 | `profileimage/` | 코덱·자리를 `global/image`에서 받도록 바꾼다. 동작은 그대로 | 김동엽 파일 |
 | `config/stage-plan.properties`(새), `config/image-decode.properties`(새), `config/profile-image.properties` | 아래 "설정". 프로필 이미지의 자리 두 줄은 `image-decode`로 옮긴다 | |
-| `db/migration/V39__create_event_stage_plans.sql` | 표 2개, 함수 4개, 트리거 5개, PostgreSQL 18 검사 | 번호는 머지 직전에 정한다 |
+| `db/migration/V37__create_event_stage_plans.sql` | 표 2개, 함수 4개, 트리거 5개, PostgreSQL 18 검사 | 번호는 #428(V36) 머지 뒤 정했다 |
 | 공유 파일(머지 직전 한 커밋) | `ErrorCode`(+4), `OpenApiDocsIntegrationTest`(이 경로의 multipart 분기, 프로필 이미지 분기와 같은 모양), `lombok-style-files.txt`(옮긴 경로와 새 파일) | `ErrorCode`는 강석윤 님 파일(PR 특이사항). `SecurityConfig`(`anyRequest().authenticated()`가 덮음)·`RequestBudget`은 바꾸지 않는다 |
 | 문서 | 이 ADR, 계약 20, 00 §8·§12(줄만 더함) | 03은 바꾸지 않는다 |
 
@@ -444,7 +444,7 @@ class StagePlanTable {
 - 두 기능의 `ImageNormalizer`는 출력 크기와 오류 코드가 다르다. 빈 이름이 섞이지 않게 각 모듈 설정이 만들고 그 모듈에만 넘긴다(예: `@Bean(defaultCandidate = false)`와 `@Qualifier`). `DecodeSlots`는 빈 하나다.
 - 저장소 클래스와 서명은 트랜잭션 안에서 부르면 `IllegalStateException`을 던진다(`ProfileImages.requireNoTransaction`과 같은 검사).
 
-### 표 V39 (초안)
+### 표 V37
 
 ```sql
 -- 행사 무대 도면 (API 20, ADR event_stage_plan/00).
@@ -688,7 +688,7 @@ image-decode.slot-wait=PT3S
 | # | 내용 | 받는 곳 |
 |---|---|---|
 | N1 | SSOT `EVT-042` 선택 정보에 행 추가 초안: "무대 도면: 행사당 한 장, JPG·PNG 10MB 이하, 서버가 긴 변 2,048px JPEG로 다시 그려 저장, 행사 상세를 볼 수 있는 사람이 본다. PDF는 악성 파일 검사(NSU-194) 뒤 결정" | 지휘 세션(Linear) |
-| N2 | authentication/02 D4 표 행: "행사 소프트 삭제(탈퇴 포함): V39 트리거가 같은 트랜잭션에서 `event_stage_plans` 행을 지우고 키를 `event_stage_plan_deletions`에 넣는다. 객체는 정리 작업이 지운다. 행사 소프트 삭제는 READ COMMITTED여야 한다" | 강석윤 님(PR 요청 때 문장 파일) |
+| N2 | authentication/02 D4 표 행: "행사 소프트 삭제(탈퇴 포함): V37 트리거가 같은 트랜잭션에서 `event_stage_plans` 행을 지우고 키를 `event_stage_plan_deletions`에 넣는다. 객체는 정리 작업이 지운다. 행사 소프트 삭제는 READ COMMITTED여야 한다" | 반영함. #428 뒤 PR이 각자 D4 행과 탈퇴 시험을 더하기로 강석윤 님과 합의(2026-12-12 #dev)해 이 PR이 D4 표 행, runbook 확인 조회, 탈퇴 시험을 더했다 |
 | N3 | NSU-194에 넣을 문장(파일: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-258/nsu-194-sentence.md`) | 지휘 세션(Linear 댓글) |
 | N4 | `.env.example`: `STAGE_PLAN_STORAGE_ENABLED=false`, `STAGE_PLAN_STORAGE_BUCKET=`, `STAGE_PLAN_STORAGE_REGION=ap-northeast-2`. 배포 runbook의 nginx(H3)·IAM(H2)·초기화(H4) 문장 | 강석윤 님 |
 | N5 | 화면 요청(안내 문구 "JPG · PNG, 10MB 이하", `accept`, PDF 미리 보기 분기 제거, 등록·수정·상세 흐름, 오류 안내). 파일: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-258/frontend-request.md` | 지휘 세션(Slack, 이성범 님) |
@@ -697,12 +697,12 @@ image-decode.slot-wait=PT3S
 
 ## 머지 직전 할 일
 
-1. 마이그레이션 번호: 열린 PR(#420 V34, #428·#433 V35)과 main을 다시 보고 다음 빈 번호로 바꾼다. 이 ADR·계약·코드 주석의 `V39`와 "넘기는 것" N2(authentication/02 D4 표 행)의 번호도 확정 번호로 바꾼다.
+1. 마이그레이션 번호: 끝남. #428(V36) 머지 뒤 지휘 세션이 정한 순서(#437 V37 → #439 V38 → #441 V39 → #436 V40 → #420 V41)에 따라 V37로 바꿨다. ADR·코드 주석과 N2 문장도 V37이다.
 2. 공유 파일 커밋 하나: `ErrorCode`(+4), `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`. 같은 파일을 바꾸는 열린 PR과 3-way 병합(`git merge-file`)으로 충돌을 본다.
 3. `00_conventions.md`: #389·#420·#428도 바꾼다. 줄만 더했으므로 병합 때 §8·§12 줄의 자리만 맞춘다.
 4. design-nsu-257이 먼저 머지되면 행사 판정(`EventAccess`)·삭제 코드가 바뀌었는지 보고 E1·E2를 다시 돌린다.
-5. PR #428이 먼저 머지되면 탈퇴로 행사를 지울 때 도면이 지워지는지 테스트를 하나 더한다.
-6. NSU-256(ADR D17)이 `EventService.delete`에 "요청·지원이 있는 행사는 `409 EVENT_HAS_OFFERS`" 검사를 넣는다. 이 PR은 `EventService`를 고치지 않고, 도면은 `events.deleted_at` 트리거(D7)가 지우므로 순서는 "409 검사 → 행사 소프트 삭제(트리거가 도면 삭제)"가 된다. 나중에 머지하는 PR이 "409면 도면 행과 대기열이 그대로"를 테스트로 확인한다.
+5. 끝남. PR #428이 먼저 머지되어 `withdraw_account()`로 탈퇴할 때 도면 행·저장소 파일이 정리되는지 시험을 더했다.
+6. NSU-256(ADR D17)이 `EventService.delete`에 "요청·지원이 있는 행사는 `409 EVENT_HAS_OFFERS`" 검사를 넣는다. 이 PR은 `EventService`를 고치지 않고, 도면은 `events.deleted_at` 트리거(D7)가 지우므로 순서는 "409 검사 → 행사 소프트 삭제(트리거가 도면 삭제)"가 된다. 나중에 머지하는 PR이 "409면 도면 행과 대기열이 그대로"를 테스트로 확인한다. 이 PR이 먼저 머지되므로 NSU-256(#441)이 넣는다.
 
 ## 설계 리뷰 반영 (grill 20261212T053452Z-3fc83f17, 1차)
 

@@ -67,6 +67,8 @@ CROSS JOIN LATERAL (VALUES
     ('artist_profiles', (SELECT count(*) FROM artist_profiles WHERE user_id = t.id)),
     ('event_partner_profiles', (SELECT count(*) FROM event_partner_profiles WHERE user_id = t.id)),
     ('profile_images', (SELECT count(*) FROM profile_images WHERE user_id = t.id)),
+    ('event_stage_plans', (SELECT count(*) FROM event_stage_plans p JOIN events e ON e.id = p.event_id
+        WHERE e.event_partner_id = t.id)),
     ('artist_schedules', (SELECT count(*) FROM artist_schedules WHERE user_id = t.id)),
     ('external_accounts', (SELECT count(*) FROM external_accounts WHERE artist_id = t.id)),
     ('external_account_works', (SELECT count(*) FROM external_account_works WHERE artist_id = t.id)),
@@ -99,6 +101,7 @@ ORDER BY v.item;
 - 곡의 음원과 권리 서류 파일: DB에서는 바로 삭제한 곡이 되고, 파일은 서버의 정리 작업이 지운다([ADR music_upload/09](../adr/music_upload/09_music_delete.md)). 권리 중단 상태에서 지워진 곡의 문서는 남는다.
 - 곡 행: 삭제 처리만 한다. 제목, 등록번호(공개 등록부와 이어질 수 있다), 파일 해시, 권리 서류·음원 revision 행은 남고, 권리 중단 상태에서 지운 곡의 서류 파일도 남는다. 보관 기준은 NSU-104·NSU-185가 정한다. 요청자에게 곡 정보를 모두 지웠다고 알리지 않는다.
 - 프로필 사진 파일: 삭제 대기열에 들어가고 서버의 정리 작업이 지운다.
+- 행사 무대 도면 파일: 행사를 지울 때 삭제 대기열에 들어가고 서버의 정리 작업이 지운다([ADR event_stage_plan/00](../adr/event_stage_plan/00_event_stage_plan_api.md) D7).
 - AI 서버의 음원 임베딩: 지우는 연동이 아직 없다(NSU-242).
 - 추천 결과, 삭제한 행사의 구조화 값(일시·지역·예산 등), 댓글·게시글의 빈 행, 관리자 접속기록은 남는다.
 - 로그, 백업, 문자·메일·본인확인 외부 서비스의 기록은 이 SQL이 지우지 않는다.
