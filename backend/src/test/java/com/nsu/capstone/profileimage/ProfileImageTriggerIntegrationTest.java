@@ -37,8 +37,9 @@ class ProfileImageTriggerIntegrationTest extends ProfileImageIntegrationTestBase
             connection.setAutoCommit(false);
             connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
             try (Statement statement = connection.createStatement()) {
-                // 아티스트 프로필 트리거(V11)도 같은 검사를 해서, 이 트랜잭션에서만 끄고 이미지 트리거 혼자 막는지 본다
+                // 아티스트 프로필 트리거(V11)와 섭외 건 파기 트리거(V37)도 같은 검사를 해서, 이 트랜잭션에서만 끄고 이미지 트리거 혼자 막는지 본다
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_artist_profile");
+                statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_erase_offers_on_withdrawal");
                 assertThatThrownBy(() -> statement.executeUpdate(
                                 "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'"))
                         .isInstanceOf(SQLException.class)
