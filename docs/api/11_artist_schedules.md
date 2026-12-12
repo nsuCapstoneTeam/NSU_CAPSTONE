@@ -283,7 +283,7 @@ ARTIST가 자기 공연 가능 일정을 조회·추가·수정·삭제하는 AP
   - 일정 `UPDATE`는 가드를 거치지 않고 `users`를 잠그지 않는다. 그래서 운영자 UPDATE와 탈퇴는 일정 행 하나만 두고 기다리며 교착이 없다. 소유자(`user_id`)를 바꾸는 UPDATE는 거절한다(ADR "탈퇴 시 파기").
 - 순서를 바꾸거나(삭제 → 상태 변경) `REPEATABLE READ` 이상으로 돌리면, 기다리는 동안 커밋된 일정이 남을 수 있다.
 - 일정 모듈에 탈퇴용 공개 메서드는 없다. 탈퇴 절차가 위 SQL을 직접 실행한다(ADR 결정 11).
-- 탈퇴는 DB 함수 `withdraw_account()`(V35)가 이 `DELETE`를 실행한다. 운영자가 SQL로 상태만 `WITHDRAWN`으로 바꾼 계정은 [운영자 탈퇴 절차](../runbook/account_withdrawal.md)를 다시 실행해 남은 일정을 지운다.
+- 탈퇴는 DB 함수 `withdraw_account()`(V36)가 이 `DELETE`를 실행한다. 운영자가 SQL로 상태만 `WITHDRAWN`으로 바꾼 계정은 [운영자 탈퇴 절차](../runbook/account_withdrawal.md)를 다시 실행해 남은 일정을 지운다.
 - 탈퇴 트랜잭션이 `users` 행을 쥐는 동안의 일정 저장은 `503 ARTIST_SCHEDULE_BUSY`로 끝날 수 있다. 정상 동작이다.
 
 ### 5.4 추천 Eligibility가 읽는 값

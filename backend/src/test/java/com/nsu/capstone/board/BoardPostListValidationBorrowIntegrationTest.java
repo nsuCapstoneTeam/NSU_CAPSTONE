@@ -25,7 +25,7 @@ class BoardPostListValidationBorrowIntegrationTest extends BoardPostIntegrationT
     ConnectionBorrowCountingConfiguration.BorrowCounter borrows;
 
     @Test
-    void 코드포인트_101개의_검색어도_연결을_빌리지_않고_400이다() throws Exception {
+    void 코드포인트_101개의_검색어도_탈퇴_확인_외에_연결을_빌리지_않고_400이다() throws Exception {
         User reader = partnerWithProfile("reader@example.com", "읽는 담당", "읽는 기획사");
 
         int before = borrows.count();
@@ -33,7 +33,7 @@ class BoardPostListValidationBorrowIntegrationTest extends BoardPostIntegrationT
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
-        assertThat(borrows.count() - before).as("연결 대여 횟수").isZero();
+        assertThat(borrows.count() - before).as("연결 대여 횟수(탈퇴 계정 확인 1회)").isEqualTo(1);
     }
 
     @ParameterizedTest

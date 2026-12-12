@@ -104,7 +104,7 @@ Bearer 인증을 통과한 현재 회원을 탈퇴 대상으로 삼는다. 일�
 
 ### 구현에서 정한 것 (2026-12-12, NSU-167)
 
-- 파기 절차는 DB 함수 `withdraw_account(uuid)`(V35) 하나다. 사용자 API와 [운영자 runbook](../../runbook/account_withdrawal.md)이 같은 함수를 부른다. `READ COMMITTED`가 아니면 예외를 던진다.
+- 파기 절차는 DB 함수 `withdraw_account(uuid)`(V36) 하나다. 사용자 API와 [운영자 runbook](../../runbook/account_withdrawal.md)이 같은 함수를 부른다. `READ COMMITTED`가 아니면 예외를 던진다.
 - 잠금 순서는 `users` 행 → 각 표다. advisory lock이 필요한 표(외부 계정, 증빙, 곡, AI 동의)는 기존 쓰기 경로와 같은 키를 쓴다. 외부 계정 저장과 운영자의 증빙·외부 계정 SQL은 advisory lock보다 `users` 행 잠금을 먼저 잡도록 바꿨다.
 - 댓글과 게시글은 내용을 비운다. API 탈퇴는 `ACTIVE`만 받고, 정지된 회원은 창구에서 운영자가 처리한다(2026-12-12 사용자 결정). 비운 글은 분쟁의 증거로도 남지 않는다. 숨긴 채 일정 기간 보관하는 방식은 실사용 공개 전에 검토한다.
 - 탈퇴한 계정은 다른 상태로 되돌릴 수 없다(DB 트리거).
