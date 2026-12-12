@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(62);
+        assertThat(otherApis).hasSize(64);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -302,6 +302,9 @@ class OpenApiDocsIntegrationTest {
                 || path.startsWith("/api/v1/offers/")
                 || path.equals("/api/v1/me/offers")) {
             return "섭외";
+        }
+        if (path.startsWith("/api/v1/me/withdrawal")) {
+            return "회원 탈퇴";
         }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
@@ -700,6 +703,28 @@ class OpenApiDocsIntegrationTest {
         assertThat(enumValues(docs, parameter(list, "category").path("schema"))).isEqualTo(names(BoardCategory.class));
         assertThat(types(schema("BoardPostSliceResponse").path("properties").path("nextCursor")))
                 .containsExactlyInAnyOrder("string", "null");
+    }
+
+    @Test
+    @DisplayName("게시글 목록의 q를 문자열(선택, minLength 1, maxLength 없음)로 적고 쿼리 전체를 받는 인자는 적지 않는다(14 §13.4)")
+    void documentsBoardPostSearchQuery() throws Exception {
+        JsonNode list = operation("get", "/api/v1/board-posts");
+        JsonNode query = parameter(list, "q");
+        JsonNode schema = query.path("schema");
+
+        assertThat(type(schema)).as(query.toString()).isEqualTo("string");
+        assertThat(query.path("required").asBoolean(false)).as(query.toString()).isFalse();
+        assertThat(schema.path("minLength").asInt(-1)).as(query.toString()).isEqualTo(1);
+        assertThat(schema.has("maxLength")).as(query.toString()).isFalse();
+        assertThat(query.path("description").asString())
+                .contains("앞뒤 공백을 지운 뒤 1~100자")
+                .contains("§13.4");
+        assertThat(list.path("responses").path("400").path("description").asString())
+                .contains("q");
+        List<String> names = new ArrayList<>();
+        list.path("parameters")
+                .forEach(parameter -> names.add(parameter.path("name").asString()));
+        assertThat(names).containsExactlyInAnyOrder("cursor", "size", "category", "q");
     }
 
     @Test

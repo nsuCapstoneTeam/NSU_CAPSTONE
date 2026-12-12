@@ -42,7 +42,13 @@ class IdentityVerificationService {
         Instant now = clock.instant();
         IdentityVerificationAttempt attempt = IdentityVerificationAttempt.pending(
                 new IdentityVerificationId(ids.generate()), userId, now, now.plus(settings.attemptLifetime()));
-        repository.insertAttempt(attempt);
+        try {
+            repository.insertAttempt(attempt);
+        } catch (CannotAcquireLockException | QueryTimeoutException timeout) {
+            // 계정 행을 다른 트랜잭션이 쥐고 있어 3초를 넘겼다. 시도는 만들어지지 않았다(롤백).
+            log.warn("본인확인 시도 저장이 시간 안에 끝나지 않았다. 이유: {}", timeout.getClass().getSimpleName());
+            throw failure(IDENTITY_VERIFICATION_UNAVAILABLE);
+        }
         return new StartedAttempt(
                 attempt.id().external(), settings.storeId(), settings.channelKey(), attempt.expiresAt());
     }

@@ -49,7 +49,7 @@ Authorization: Bearer {accessToken}
 | `ARTIST`가 자기 것이 아닌 `artistId`를 요청 | 403 | `ACCESS_DENIED` |
 | `EVENT_PARTNER` 호출이고 대상이 다음 중 하나: 존재하지 않음, `role = EVENT_PARTNER`, `status = WITHDRAWN`, `status = SUSPENDED` | 404 | `ARTIST_NOT_FOUND` |
 | `EVENT_PARTNER` 호출이고 대상이 `status = ACTIVE`인 `ARTIST` | 200 | — |
-| `ARTIST` 본인 호출 | 200 | — |
+| `ARTIST` 본인 호출(탈퇴한 계정의 토큰은 인증에서 `401`) | 200 | — |
 | 서버 오류 | 500 | `INTERNAL_SERVER_ERROR` |
 
 - 정지·탈퇴·역할 차이를 모두 `404`로 응답해, 이 API로 계정 제재 여부나 사용자 역할을 알아낼 수 없게 한다. 계정 제재는 Risk Signal이 아니며 추천에서는 Eligibility로 처리한다(04 D41).

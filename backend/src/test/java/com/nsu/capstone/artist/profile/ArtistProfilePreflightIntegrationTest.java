@@ -81,7 +81,8 @@ class ArtistProfilePreflightIntegrationTest {
     @Test
     void jacksonAndSpringdocReadPackagePrivateRecords() throws Exception {
         mockMvc.perform(post("/probe/echo")
-                        .with(jwt())
+                        // 탈퇴 확인이 subject의 계정을 읽는다
+                        .with(jwt().jwt(token -> token.subject(saveUser().toString())))
                         .contentType(APPLICATION_JSON)
                         .content("{\"name\":\"가나다\",\"items\":[\"x\",\"y\"]}"))
                 .andExpect(status().isOk())

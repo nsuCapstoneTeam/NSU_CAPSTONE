@@ -1,5 +1,6 @@
 package com.nsu.capstone.board.application;
 
+import com.nsu.capstone.global.text.LikePattern;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -7,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -55,7 +57,24 @@ class BoardPostStore {
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
 
+    /** 검색 문장은 목록 문장의 `WHERE` 끝에 조건 하나를 더한 것이다(ADR board_posts/03 "노출과 문장"). */
+    private static final String SEARCH_CONDITION =
+            " AND (title ILIKE :pattern OR body ILIKE :pattern OR author_id = ANY(:authorIds))";
+
+    private static final String SEARCH_LATEST_FIRST = withSearch(LATEST_FIRST);
+    private static final String SEARCH_LATEST_AFTER = withSearch(LATEST_AFTER);
+    private static final String SEARCH_RECRUITMENT_FIRST = withSearch(RECRUITMENT_FIRST);
+    private static final String SEARCH_RECRUITMENT_AFTER = withSearch(RECRUITMENT_AFTER);
+    private static final String SEARCH_FREE_FIRST = withSearch(FREE_FIRST);
+    private static final String SEARCH_FREE_AFTER = withSearch(FREE_AFTER);
+
+    private static final String SEARCH_LIFETIME = "10000ms";
+
     private final JdbcClient jdbc;
+
+    private static String withSearch(String listSql) {
+        return listSql.replace("\nORDER BY", SEARCH_CONDITION + "\nORDER BY");
+    }
 
     /**
      * 이 트랜잭션이 잠금 하나를 3초까지만 기다리게 한다. 작성·삭제 트랜잭션이 첫 문장으로 부른다(14 계약 §8.1).
@@ -63,6 +82,24 @@ class BoardPostStore {
      */
     void limitLockWait() {
         jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+    }
+
+    /**
+     * 검색 트랜잭션의 첫 두 문장이다. 앱 코드를 사이에 두지 않는다. 물려받은 {@code transaction_timeout} 타이머를 끄고(PostgreSQL은
+     * 도는 타이머를 새 값으로 줄이지 않는다), 이때부터 {@code COMMIT} 처리 시작까지 10초를 건다. 문장마다 재는
+     * {@code statement_timeout}은 문장 여러 개의 합을 묶지 못한다. 같은 문장에서 {@code plan_cache_mode}도 건다. generic plan은
+     * 검색어를 모른 채 최신순 인덱스를 훑으며 거른다(ADR board_posts/03 결정 7).
+     */
+    void limitSearchLifetime() {
+        jdbc.sql("SELECT set_config('transaction_timeout', :zero, true)")
+                .param("zero", "0")
+                .query(String.class)
+                .single();
+        jdbc.sql("""
+                SELECT set_config('transaction_timeout', :limit, true), set_config('plan_cache_mode', 'force_custom_plan', true)""")
+                .param("limit", SEARCH_LIFETIME)
+                .query((rs, rowNum) -> rs.getString(1))
+                .single();
     }
 
     /**
@@ -142,7 +179,32 @@ class BoardPostStore {
             case RECRUITMENT -> after == null ? RECRUITMENT_FIRST : RECRUITMENT_AFTER;
             case FREE -> after == null ? FREE_FIRST : FREE_AFTER;
         };
-        JdbcClient.StatementSpec statement = jdbc.sql(sql).param("limit", limit);
+        return read(jdbc.sql(sql), after, limit);
+    }
+
+    /**
+     * {@link #latest}와 같되 제목·본문이 패턴에 맞거나 작성자가 {@code authorIds}에 든 글만 읽는다(14 §13.4). 작성자 id는 배열
+     * 하나로 넘긴다. 펼치면 바인딩 수가 후보 수만큼 늘고 문장 모양이 요청마다 달라진다.
+     */
+    List<BoardPost> search(
+            @Nullable BoardCategory category,
+            @Nullable PostCursor after,
+            int limit,
+            LikePattern pattern,
+            Set<UUID> authorIds) {
+        String sql = switch (category) {
+            case null -> after == null ? SEARCH_LATEST_FIRST : SEARCH_LATEST_AFTER;
+            case RECRUITMENT -> after == null ? SEARCH_RECRUITMENT_FIRST : SEARCH_RECRUITMENT_AFTER;
+            case FREE -> after == null ? SEARCH_FREE_FIRST : SEARCH_FREE_AFTER;
+        };
+        return read(
+                jdbc.sql(sql).param("pattern", pattern.getValue()).param("authorIds", authorIds.toArray(UUID[]::new)),
+                after,
+                limit);
+    }
+
+    private static List<BoardPost> read(JdbcClient.StatementSpec spec, @Nullable PostCursor after, int limit) {
+        JdbcClient.StatementSpec statement = spec.param("limit", limit);
         if (after != null) {
             statement = statement
                     .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))

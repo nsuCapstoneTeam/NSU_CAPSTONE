@@ -135,12 +135,12 @@ class ArtistProfileApiIntegrationTest extends ArtistProfileIntegrationTestBase {
     }
 
     @Test
-    void WITHDRAWN_아티스트의_PUT은_403이고_행이_생기지_않는다() throws Exception {
+    void WITHDRAWN_아티스트의_PUT은_401이고_행이_생기지_않는다() throws Exception {
         changeStatus(artist, "WITHDRAWN");
 
         putProfile(artist, validProfile())
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
 
         assertThat(profileRows(artist)).isZero();
     }

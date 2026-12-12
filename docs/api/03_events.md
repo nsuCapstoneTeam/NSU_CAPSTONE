@@ -455,7 +455,7 @@ Content-Type: application/json
 - 시작 전후, `OPEN`·`CANCELLED`와 관계없이 지울 수 있다.
 - 추천 결과는 지우지 않는다. 02 §5.2의 생성 횟수(같은 행사 1분 간격, 사용자당 하루 5회)는 저장된 추천 결과로 세므로, 결과를 지우면 "등록 → 추천 5회 → 삭제"를 반복해 제한을 피할 수 있기 때문이다.
 - 등록자에게 보이는 섭외 건(지원·섭외 요청, [22](./22_offers.md))이 상태와 관계없이 하나라도 있는 행사는 지울 수 없다. `409 EVENT_HAS_OFFERS`이고 행사를 바꾸지 않는다. 시작 전 `OPEN` 행사는 취소할 수 있다. 상대 계정이 정지돼 등록자에게 보이지 않는 섭외 건은 세지 않는다([ADR offers/00](../adr/offers/00_offers_and_applications.md) 결정 17). 이 확인이 상대 계정의 잠금을 3초 안에 잡지 못하면 `503 OFFER_BUSY`이고 행사를 바꾸지 않는다. 잠시 뒤 다시 보낸다.
-- 정하지 않은 것: 삭제한 행사의 보관 기간과 완전 삭제, EVENT_PARTNER가 탈퇴할 때 행사 처리.
+- 정하지 않은 것: 삭제한 행사의 보관 기간과 완전 삭제. EVENT_PARTNER가 탈퇴할 때의 행사 처리는 [ADR authentication/02](../adr/authentication/02_account_withdrawal.md) D8이다.
 
 ### 5.7 요청 한도
 

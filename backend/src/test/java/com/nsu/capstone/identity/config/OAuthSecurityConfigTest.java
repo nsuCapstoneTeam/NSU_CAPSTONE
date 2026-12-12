@@ -12,6 +12,7 @@ import com.nsu.capstone.identity.application.OAuthResultService;
 import com.nsu.capstone.identity.presentation.OAuthResultController;
 import com.nsu.capstone.identity.presentation.dto.OAuthResultResponse;
 import com.nsu.capstone.identity.security.DemoWriteAccess;
+import com.nsu.capstone.identity.security.WithdrawnAccounts;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -50,6 +51,9 @@ class OAuthSecurityConfigTest {
 
     @MockitoBean
     DemoWriteAccess demoWriteAccess;
+
+    @MockitoBean
+    WithdrawnAccounts withdrawnAccounts;
 
     @MockitoBean
     PasswordEncoder passwordEncoder;

@@ -44,6 +44,8 @@ import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -793,6 +795,60 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
         assertThat(savedResults()).isZero();
         assertTheGenerationLockIsReleased();
+    }
+
+    /**
+     * 탈퇴(users 행 FOR UPDATE → 행사의 고유 키 칸 UPDATE)와 저장(행사 FOR KEY SHARE → users 대기)이 서로 기다리지 않아야 한다.
+     * 저장이 INSERT 전에 요청자 행을 먼저 잠그면 행사 잠금을 쥔 채 기다리는 일이 없다(PR 428 리뷰 P2-1).
+     */
+    @Test
+    void doesNotDeadlockWithAWithdrawalThatClearsTheEventKeyWhileSaving() throws Exception {
+        String eventId = registeredId(validBody());
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<MockHttpServletResponse> response = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", partner.getId());
+                int holderPid = jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<MockHttpServletResponse> request =
+                        requests.submit(() -> generate(eventId).andReturn().getResponse());
+                awaitBlockedBy(holderPid, request);
+                // 잠금 강도를 명시한다. 저장이 행사 행을 먼저 쥐었다면 여기서 서로 기다려 교착이 난다.
+                jdbcTemplate.queryForList("SELECT id FROM events WHERE id = CAST(? AS uuid) FOR UPDATE", eventId);
+                jdbcTemplate.update(
+                        "UPDATE events SET idempotency_key = NULL, request_hash = NULL WHERE id = CAST(? AS uuid)",
+                        eventId);
+                return request;
+            });
+
+            assertThat(response.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(201);
+        }
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
+    /** 잠금을 쥔 연결({@code holderPid})이 다른 연결을 막을 때까지 기다린다. 요청이 먼저 끝나면 시험이 잘못된 것이다. */
+    private void awaitBlockedBy(int holderPid, Future<?> request) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        // 잠금을 쥔 트랜잭션과 따로 자동 커밋 연결로 조회해 매번 새 상태를 읽는다.
+        try (Connection observer = dataSource.getConnection();
+                PreparedStatement blocked = observer.prepareStatement(
+                        "SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))")) {
+            while (System.nanoTime() < deadline) {
+                blocked.setInt(1, holderPid);
+                try (ResultSet rows = blocked.executeQuery()) {
+                    rows.next();
+                    if (rows.getInt(1) >= 1) {
+                        return;
+                    }
+                }
+                assertThat(request.isDone()).as("잠금을 기다리지 않고 끝났다").isFalse();
+                Thread.sleep(20);
+            }
+        } catch (SQLException failed) {
+            throw new IllegalStateException(failed);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+        throw new AssertionError("요청이 잠금을 기다리지 않았다");
     }
 
     private static void waitAtMost(Future<?> request, Duration limit) {
