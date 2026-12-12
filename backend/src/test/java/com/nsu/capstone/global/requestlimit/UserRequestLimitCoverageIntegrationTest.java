@@ -129,6 +129,28 @@ class UserRequestLimitCoverageIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
+    void 증빙_확인_희망_항목_저장과_삭제는_EVIDENCE_VERIFICATION_WISH_한도를_쓴다() {
+        Map<String, RequestBudget> budgets = new LinkedHashMap<>();
+        appHandlers().forEach((info, handler) -> {
+            UserRequestLimit limit = handler.getMethodAnnotation(UserRequestLimit.class);
+            for (String path : info.getPatternValues()) {
+                if (path.startsWith("/api/v1/me/evidence-verification-wishes") && limit != null) {
+                    budgets.put(info.getMethodsCondition().getMethods() + " " + path, limit.value());
+                }
+            }
+        });
+
+        assertThat(budgets)
+                .containsOnly(
+                        Map.entry(
+                                "[PUT] /api/v1/me/evidence-verification-wishes/{verificationType}",
+                                RequestBudget.EVIDENCE_VERIFICATION_WISH),
+                        Map.entry(
+                                "[DELETE] /api/v1/me/evidence-verification-wishes/{verificationType}",
+                                RequestBudget.EVIDENCE_VERIFICATION_WISH));
+    }
+
+    @Test
     void 행사_등록은_검사_대상에_들어_있다() {
         assertThat(targets(appHandlers())).contains("POST /api/v1/events");
     }

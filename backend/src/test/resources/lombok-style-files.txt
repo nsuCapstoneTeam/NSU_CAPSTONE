@@ -525,3 +525,9 @@ src/main/java/com/nsu/capstone/stageplan/StagePlanUrl.java
 src/main/java/com/nsu/capstone/stageplan/StagePlanWriter.java
 src/main/java/com/nsu/capstone/stageplan/StoredStagePlan.java
 src/main/java/com/nsu/capstone/stageplan/UploadSlots.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/EvidenceVerificationWishController.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/EvidenceVerificationWishListResponse.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/EvidenceVerificationWishTable.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/EvidenceVerificationWishType.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/EvidenceVerificationWishes.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/Wish.java

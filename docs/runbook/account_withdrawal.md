@@ -6,7 +6,7 @@
 
 ## 시작 전에
 
-- 배포 커밋에 V37 마이그레이션이 있어야 한다(아래 확인 조회가 V37의 `event_stage_plans`를 읽는다). 없으면 이 문서를 쓰지 않고 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
+- 배포 커밋에 V38 마이그레이션이 있어야 한다(아래 확인 조회가 V37의 `event_stage_plans`와 V38의 `evidence_verification_wishes`를 읽는다). 없으면 이 문서를 쓰지 않고 [초기화 runbook의 순서](./demo_reset.md#창구로-받은-탈퇴-요청)를 따른다.
 - 요청한 사람이 본인인지 확인한다.
 - 창구 요청 기록은 [초기화 runbook "창구 요청 기록"](./demo_reset.md#창구-요청-기록)을 따른다. 이메일과 전화번호는 저장소, 이슈, Slack에 옮기지 않는다.
 - 되돌릴 수 없다. 탈퇴한 계정은 다시 `ACTIVE`가 될 수 없다(DB가 거절한다).
@@ -76,6 +76,7 @@ CROSS JOIN LATERAL (VALUES
     ('evidence_verifications', (SELECT count(*) FROM evidence_verifications WHERE artist_id = t.id)),
     ('evidence_verification_audit_events',
         (SELECT count(*) FROM evidence_verification_audit_events WHERE artist_id = t.id)),
+    ('evidence_verification_wishes', (SELECT count(*) FROM evidence_verification_wishes WHERE artist_id = t.id)),
     ('identity_verifications', (SELECT count(*) FROM identity_verifications WHERE user_id = t.id)),
     ('identity_verification_attempts', (SELECT count(*) FROM identity_verification_attempts WHERE user_id = t.id)),
     ('ai_analysis_consents', (SELECT count(*) FROM ai_analysis_consents WHERE artist_id = t.id)),
