@@ -126,6 +126,51 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 사고로_표가_비워진_뒤_다른_아티스트가_API로_지운_같은_id는_표를_복원해도_그_링크를_목록에서_빼지_않는다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "restore-other-deleter@example.com");
+        String link = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "내 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.execute("TRUNCATE performance_video_links");
+        deleteLink(other, link).andExpect(status().isNoContent());
+
+        restore(backup);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(link));
+    }
+
+    @Test
+    void 사고_DELETE_뒤_다른_아티스트가_API로_지운_같은_id는_사고_기록의_시각을_바꾸지_않아_사고를_되돌리면_링크가_돌아온다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "restore-other-deleter2@example.com");
+        String link = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "내 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE artist_id = ?", artist.getId());
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid AND artist_id = ?",
+                OffsetDateTime.class,
+                link,
+                artist.getId());
+        deleteLink(other, link).andExpect(status().isNoContent());
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid AND artist_id = ?",
+                        OffsetDateTime.class,
+                        link,
+                        artist.getId()))
+                .as("사고 기록의 지운 시각")
+                .isEqualTo(accidentAt);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(link));
+    }
+
+    @Test
     void 사고_DELETE를_되돌리면_사고로_지운_링크는_돌아오고_그_전에_아티스트가_지운_링크는_돌아오지_않는다() throws Exception {
         String deletedByArtist = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "지운 영상");
         String lostByAccident = addedId(artist, "https://youtu.be/AAAAAAAAA01", "사고로 지운 영상");
@@ -204,6 +249,27 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
+    void 신고_처리_기록_시각이_백업_시각보다_앞서도_기록_이전에_추가된_행은_복원되지_않고_기록은_남는다() throws Exception {
+        jdbcTemplate.update("INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)"
+                + " VALUES ('YOUTUBE', 'KKKKKKKKK01', NULL, now() - interval '1 hour')");
+        UUID beforeRecord = UUID.randomUUID();
+        List<String> backup =
+                List.of("('%s', '%s', 'YOUTUBE', 'KKKKKKKKK01', NULL, '백업 영상', now() - interval '2 hours')"
+                        .formatted(beforeRecord, artist.getId()));
+
+        restore(backup);
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_takedowns WHERE video_id = 'KKKKKKKKK01'",
+                        Long.class))
+                .as("신고 처리 기록")
+                .isOne();
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
+    @Test
     void 신고_처리_기록_뒤에_다시_넣은_같은_영상은_표를_복원하면_돌아온다() throws Exception {
         recordTakedown("HHHHHHHHH01", "");
         UUID readded = insertRow(artist, "YOUTUBE", "HHHHHHHHH01", null, "다시 넣은 영상");
@@ -239,20 +305,20 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 백업_시각이_35일_넘게_지났으면_아무것도_옮기지_않고_롤백된다() {
+    void 백업_시각이_34일_1초_넘게_지났으면_35일보다_짧아도_아무것도_옮기지_않고_롤백된다() {
         List<String> rows = List.of(backupRow(UUID.randomUUID(), artist.getId(), "DDDDDDDDD01"));
-        OffsetDateTime backupAt = OffsetDateTime.now().minusDays(36);
+        OffsetDateTime backupAt = OffsetDateTime.now().minusDays(34).minusSeconds(1);
 
         assertThatThrownBy(() -> restore(rows, backupAt, null))
                 .isInstanceOf(SQLException.class)
-                .hasMessageContaining("35일");
+                .hasMessageContaining("34일");
 
         assertThat(totalRows()).isZero();
         assertThat(guardTriggerState()).as("롤백된 뒤의 삽입 가드 트리거 상태").isEqualTo("O");
     }
 
     @Test
-    void 시작_검사는_통과했지만_적재_중_35일_경계를_넘긴_백업은_표_잠금_뒤_거절되고_지운_링크가_목록에_나오지_않는다() throws Exception {
+    void 시작_검사는_통과했지만_적재_중_34일_경계를_넘긴_백업은_표_잠금_뒤_거절되고_지운_링크가_목록에_나오지_않는다() throws Exception {
         UUID deleted = insertRow(artist, "YOUTUBE", "EEEEEEEEE01", null, "지운 영상");
         insertRow(artist, "YOUTUBE", "EEEEEEEEE02", null, "사고로 잃은 영상");
         List<String> backup = backupOfTable();
@@ -271,24 +337,26 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
             for (int attempt = 0;
                     attempt < 50
                             && !jdbcTemplate.queryForObject(
-                                    "SELECT clock_timestamp() > ?::timestamptz + interval '35 days 1 second'",
+                                    "SELECT clock_timestamp() > ?::timestamptz + interval '34 days 1 second'",
                                     Boolean.class,
                                     backupAt);
                     attempt++) {
                 jdbcTemplate.queryForObject("SELECT pg_sleep(0.2)::text", String.class);
             }
             jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", other);
-            assertThat(recordCount(deleted)).as("다른 삭제의 정리가 지운 링크의 기록을 지웠다").isZero();
+            assertThat(recordCount(deleted))
+                    .as("34일 검사에 하루 여유를 두어 35일 정리가 아직 이 기록을 지우지 않았다")
+                    .isOne();
         };
 
         assertThatThrownBy(() -> restore(
                         backup,
-                        "now() - interval '35 days' + interval '2 seconds'",
+                        "now() - interval '34 days' + interval '2 seconds'",
                         null,
                         otherDeletionAfterBoundary,
                         () -> {}))
                 .isInstanceOf(SQLException.class)
-                .hasMessageContaining("표를 잠근 시각에 백업이 35일 이상 지나");
+                .hasMessageContaining("표를 잠근 시각에 백업이 34일 이상 지나");
 
         assertThat(reachedLock).as("시작 검사를 통과해 표 잠금 직전까지 갔다").isTrue();
         getLinks(partner, artist.getId().toString())
@@ -313,7 +381,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
 
     /** @param accidentAt 되돌릴 사고가 잘못된 DELETE였으면 그 기록의 지운 시각. TRUNCATE처럼 기록이 없는 사고면 null이다. */
     /**
-     * @param backupAt 백업을 뜬 시각. 지운 링크 기록은 35일치만 남으므로 35일 이상 지났으면 멈춘다.
+     * @param backupAt 백업을 뜬 시각. 지운 링크 기록은 35일치만 남고 검사에 하루 여유를 두므로 34일 이상 지났으면 멈춘다.
      */
     private void restore(List<String> backupRows, OffsetDateTime backupAt, OffsetDateTime accidentAt)
             throws SQLException {
@@ -344,8 +412,8 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute("""
                         DO $$
                         BEGIN
-                            IF now() - '%s'::timestamptz >= interval '35 days' THEN
-                                RAISE EXCEPTION '백업이 35일 이상 지나 지운 링크 기록으로 되살아남을 막을 수 없다';
+                            IF now() - '%s'::timestamptz >= interval '34 days' THEN
+                                RAISE EXCEPTION '백업이 34일 이상 지나 지운 링크 기록으로 되살아남을 막을 수 없다';
                             END IF;
                         END $$""".formatted(backupAt));
                 statement.execute("CREATE TEMP TABLE performance_video_links_restore (LIKE performance_video_links)"
@@ -368,8 +436,8 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute("""
                         DO $$
                         BEGIN
-                            IF clock_timestamp() - '%s'::timestamptz >= interval '35 days' THEN
-                                RAISE EXCEPTION '표를 잠근 시각에 백업이 35일 이상 지나, 그 사이 정리된 지운 링크 기록으로 되살아남을 막을 수 없다';
+                            IF clock_timestamp() - '%s'::timestamptz >= interval '34 days' THEN
+                                RAISE EXCEPTION '표를 잠근 시각에 백업이 34일 이상 지나, 그 사이 정리된 지운 링크 기록으로 되살아남을 막을 수 없다';
                             END IF;
                         END $$""".formatted(backupAt));
                 if (accidentAt != null) {
@@ -380,7 +448,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                     }
                 }
                 statement.execute("DELETE FROM performance_video_links_restore r"
-                        + " USING performance_video_link_deletions d WHERE r.id = d.id");
+                        + " USING performance_video_link_deletions d WHERE r.id = d.id AND r.artist_id = d.artist_id");
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t
                         WHERE r.platform = t.platform AND r.video_id = t.video_id

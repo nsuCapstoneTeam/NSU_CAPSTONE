@@ -69,9 +69,10 @@ class PerformanceVideoLinkRepository {
 
     /**
      * 0행을 지웠고 그 {@code id}의 행이 표에 없으면 같은 트랜잭션에서 직접 기록한다. 사고로 행이 사라진 동안에는 기록 트리거가 돌지 않아, 이 기록이 없으면 표
-     * 복원이 그 링크를 되살린다(ADR external_links/01 15번). 다른 아티스트의 남아 있는 행은 기록하지 않는다. 사고 {@code DELETE}가 남긴 기록이
-     * 이미 있으면 지운 시각을 이번 시각으로 바꿔, 복원이 사고 시각의 기록을 지울 때 이 삭제가 함께 지워지지 않게 한다. 35일보다 오래된 기록은
-     * 기록 트리거와 같이 정리한다.
+     * 복원이 그 링크를 되살린다(ADR external_links/01 15번). 기록의 소유 아티스트는 요청한 아티스트다. 이 요청자가 링크의 주인이 아니어도 주인의
+     * 행은 {@code (id, artist_id)}가 달라 복원에서 제외되지 않고, 주인의 사고 {@code DELETE} 기록도 건드리지 않는다. 다른 아티스트의 남아 있는 행은
+     * 기록하지 않는다. 같은 {@code (id, artist_id)} 기록이 이미 있으면 지운 시각을 이번 시각으로 바꿔, 복원이 사고 시각의 기록을 지울 때 이 삭제가
+     * 함께 지워지지 않게 한다. 35일보다 오래된 기록은 기록 트리거와 같이 정리한다.
      */
     void delete(UUID artistId, UUID id) {
         int deleted = jdbc.sql("DELETE FROM performance_video_links WHERE id = :id AND artist_id = :artistId")
@@ -80,10 +81,10 @@ class PerformanceVideoLinkRepository {
                 .update();
         if (deleted == 0) {
             jdbc.sql("""
-                            INSERT INTO performance_video_link_deletions (id, deleted_at)
-                            SELECT :id, now()
+                            INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)
+                            SELECT :id, :artistId, now()
                             WHERE NOT EXISTS (SELECT 1 FROM performance_video_links WHERE id = :id)
-                            ON CONFLICT (id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at""").param("id", id).update();
+                            ON CONFLICT (id, artist_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at""").param("id", id).param("artistId", artistId).update();
             jdbc.sql("DELETE FROM performance_video_link_deletions WHERE deleted_at < now() - interval '35 days'")
                     .update();
         }
