@@ -132,8 +132,9 @@ CREATE TRIGGER trg_users_erase_offers_on_withdrawal
     WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')
     EXECUTE FUNCTION offers_erase_on_withdrawal();
 
--- 탈퇴 절차 withdraw_account()를 다시 만든다(V36 본문 그대로, ELSE 가지에 섭외 건 파기만 더했다. 결정 16).
+-- 탈퇴 절차 withdraw_account()를 다시 만든다(V38 본문 그대로, ELSE 가지에 섭외 건 파기만 더했다. 결정 16).
 -- 상태 트리거가 돌지 않고 WITHDRAWN이 된 계정에 남은 섭외 건도 이미 탈퇴한 계정으로 다시 부르면 지운다.
+-- 바로 앞 마이그레이션(V38)이 더한 증빙 확인 희망 항목 정리 줄을 지우지 않도록 V38의 함수를 기준으로 쓴다.
 -- CREATE OR REPLACE는 함수의 SET 설정을 지우므로 V36의 search_path 고정을 아래에서 다시 건다.
 CREATE OR REPLACE FUNCTION withdraw_account(p_user_id UUID) RETURNS TEXT
 LANGUAGE plpgsql
@@ -178,6 +179,7 @@ BEGIN
         PERFORM 1 FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id
         ORDER BY event_partner_id, artist_id FOR UPDATE;
         DELETE FROM saved_artists WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
+        DELETE FROM evidence_verification_wishes WHERE artist_id = p_user_id;
         -- 섭외 건(결정 16): V39 트리거 offers_erase_on_withdrawal과 같은 조건·같은 잠금 순서(id)로 먼저 잠그고 지운다.
         PERFORM 1 FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id ORDER BY id FOR UPDATE;
         DELETE FROM offers WHERE event_partner_id = p_user_id OR artist_id = p_user_id;
@@ -236,7 +238,7 @@ BEGIN
     RETURN CASE WHEN v_status = 'WITHDRAWN' THEN 'ALREADY_WITHDRAWN' ELSE 'WITHDRAWN' END;
 END $$;
 
--- 부른 세션의 search_path나 같은 이름의 임시 표에 기대지 않게, 마이그레이션한 스키마로 고정하고 pg_temp를 뒤에 둔다
+-- CREATE OR REPLACE는 함수 설정(proconfig)을 지우므로 V36과 같은 방식으로 search_path를 다시 고정한다
 DO $$
 BEGIN
     EXECUTE format('ALTER FUNCTION %I.withdraw_account(uuid) SET search_path = pg_catalog, %I, pg_temp',
