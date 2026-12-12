@@ -25,7 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /**
- * 수정 시각 열 마이그레이션(V35)의 부분 적용(14 게시판 API §10, ADR board_posts/02 "V35 DDL 스케치"). Flyway는 파일과 기록 행을
+ * 수정 시각 열 마이그레이션(V34)의 부분 적용(14 게시판 API §10, ADR board_posts/02 "V34 DDL 스케치"). Flyway는 파일과 기록 행을
  * 다른 연결에서 커밋하므로, 열만 남고 기록이 없는 DB를 별도 데이터베이스에 만든다. 번호는 머지 직전에 바뀌므로 설명으로 찾는다.
  */
 class BoardPostEditMigrationIntegrationTest extends BoardPostIntegrationTestBase {
@@ -83,7 +83,7 @@ class BoardPostEditMigrationIntegrationTest extends BoardPostIntegrationTestBase
         JdbcTemplate db = new JdbcTemplate(target);
         db.execute("ALTER TABLE board_posts ADD COLUMN edited_at " + definition);
 
-        assertThatThrownBy(() -> migrate(target, null)).hasMessageContaining("edited_at 정의가 V35와 다르다");
+        assertThatThrownBy(() -> migrate(target, null)).hasMessageContaining("edited_at 정의가 V34와 다르다");
 
         assertThat(db.queryForObject(
                         "SELECT count(*) FROM flyway_schema_history WHERE description = ?",

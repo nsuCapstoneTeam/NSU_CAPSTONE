@@ -4,7 +4,7 @@
 
 - 근거: [ADR board_posts/02](../adr/board_posts/02_board_post_edit.md) 결정 13(2026-12-12 사용자 결정), [14 게시판 API](../api/14_board_posts.md) §2·§6·§9
 - 신고 API, 관리자 삭제 API, 숨김(임시조치), 이의 제기는 만들지 않는다. NSU-193이 만든다. 그 전까지는 이 문서가 유일한 경로다.
-- 이 문서는 `edited_at` 열(V35, NSU-220)이 있는 DB를 기준으로 쓴다. 그 열이 없는 DB(NSU-220이 배포되기 전)에서는 네 SQL에서 `edited_at`을 뺀다: "대상 찾기"의 `SELECT` 목록, "작성자 요청의 본인 확인과 대상"의 글 목록 `SELECT`, "삭제 SQL"의 `edited_at = NULL,` 줄, "삭제 뒤 확인"의 `num_nulls` 인자. 그때 확인 기준은 `emptied = 3`이다. "정정 SQL"은 `edited_at`을 채우므로 그 열이 있는 DB에서만 쓴다. 정정 기한(10일) 안에 NSU-220을 배포한 뒤 처리한다.
+- 이 문서는 `edited_at` 열(V34, NSU-220)이 있는 DB를 기준으로 쓴다. 그 열이 없는 DB(NSU-220이 배포되기 전)에서는 네 SQL에서 `edited_at`을 뺀다: "대상 찾기"의 `SELECT` 목록, "작성자 요청의 본인 확인과 대상"의 글 목록 `SELECT`, "삭제 SQL"의 `edited_at = NULL,` 줄, "삭제 뒤 확인"의 `num_nulls` 인자. 그때 확인 기준은 `emptied = 3`이다. "정정 SQL"은 `edited_at`을 채우므로 그 열이 있는 DB에서만 쓴다. 정정 기한(10일) 안에 NSU-220을 배포한 뒤 처리한다.
 - SQL은 시연 서버에서 `sudo /opt/nsu-demo/bin/psql.sh --write`로 접속해 실행한다. 일회성 컨테이너라 접속을 끝내면 `psql` 명령 기록(`~/.psql_history`)도 컨테이너와 함께 지워진다. 운영자 PC 등 다른 `psql`로 실행하지 않는다.
 - 백업에서 복원한 DB에 붙을 때는 [runbook demo_aws_setup](./demo_aws_setup.md) 7-5처럼 `POSTGRES_HOST`를 복원본으로 바꾼 환경 파일 사본을 `NSU_ENV_FILE`로 주어 `psql.sh --write`를 실행한다. SQL을 실행하기 전에 `\conninfo`로 붙은 호스트가 복원본인지 확인한다.
 

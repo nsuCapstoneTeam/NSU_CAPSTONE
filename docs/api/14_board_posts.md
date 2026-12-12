@@ -318,7 +318,7 @@ Content-Type: application/json
 
 ### 8.1 저장
 
-- 새 테이블 `board_posts`에 둔다. DDL 스케치와 근거는 [ADR board_posts/00](../adr/board_posts/00_board_post_create.md)에 있다. 수정 시각 열 `edited_at`(V35)은 [ADR board_posts/02](../adr/board_posts/02_board_post_edit.md)에 있다.
+- 새 테이블 `board_posts`에 둔다. DDL 스케치와 근거는 [ADR board_posts/00](../adr/board_posts/00_board_post_create.md)에 있다. 수정 시각 열 `edited_at`(V34)은 [ADR board_posts/02](../adr/board_posts/02_board_post_edit.md)에 있다.
 - DB `CHECK`도 분류 목록, 제목·본문의 제어 문자(제목은 U+2028·U+2029 포함)와 길이, 공백(U+0020)만 있는 값, 내용 해시 형식, 지운 글의 빈 칸(제목·본문·내용 해시가 모두 비었는지)을 강제한다. (작성자, 멱등 키)는 DB 유니크다. 앞뒤 공백 정리, NBSP 같은 다른 공백 문자로 본 "보이는 글자" 검사, 짝 없는 서로게이트는 앱만 검사한다. DB는 앱의 검사가 빠져도 깨지면 안 되는 불변식만 막는다. 수정 시각(`edited_at`)에는 `CHECK`가 없다. 지운 글의 수정 시각을 비우는 것은 앱이 지킨다(ADR board_posts/02 "지운 글의 수정 시각").
 - 작성자 이름과 본인확인 여부는 저장하지 않는다. 읽을 때 그 주인(프로필, 본인확인)에서 계산한다.
 - 작성은 `READ COMMITTED` 트랜잭션 하나다. 호출자의 `users` 행을 `FOR SHARE`로 잠가 쓰기 자격을 확인하고, 내용을 정리한 뒤, (작성자, 키)가 겹치면 아무것도 하지 않는 `INSERT`로 저장한다. 저장하지 않았으면 같은 키의 글을 다시 읽어 §5의 표대로 응답한다.
@@ -394,7 +394,7 @@ DB가 관여하는 경우(FK, `CHECK`, 유니크, 동시 요청)는 실제 Postg
 | 같은 키 처리 중 | 다른 연결이 같은 작성자·같은 키로 `INSERT`하고 커밋하지 않은 동안, 작성은 약 3초 뒤 `503 BOARD_POST_BUSY`이고 행이 생기지 않는다. `Retry-After` 헤더는 없다 |
 | 수정 중 같은 키 작성 | 키 K·내용 A로 쓴 글에 두 지점을 각각 만든다. ① 다른 연결이 그 행을 `FOR NO KEY UPDATE`로 잠그기만 하고 멈춘 동안 K·A로 보낸 작성은 기다리지 않고 `201`과 A다. 그 연결이 B로 `UPDATE`하고 커밋하면 글은 B이고 행은 하나다. ② 다른 연결이 B로 `UPDATE`하고 커밋하지 않은 동안 K·A로 보낸 작성은 기다린다. 그 연결이 커밋하면 작성은 `201`과 B이고 행은 하나다. 3초 넘게 커밋하지 않으면 작성은 `503 BOARD_POST_BUSY`이고 행은 하나다 |
 | runbook SQL | [runbook board_post_takedown](../runbook/board_post_takedown.md)의 SQL 블록을 문서에서 읽어 `\set` 값만 바꾸고 컨테이너의 `psql`로 실행한다(`AdminRunbook`과 같은 방식). 삭제: 조회 때의 행 버전이면 `UPDATE 1`이고 `emptied = 4`, 그사이 고친 글(행 버전이 다름)과 지운 글은 `UPDATE 0`이다. 작성자 후보 조회는 `row_version`을 보여 준다. 정정: 문구가 한 번이면 `UPDATE 1`이고 그 부분만 바뀌며 분류·`request_hash`는 그대로, `edited_at`이 채워진다. 작은따옴표가 든 문구도 고친다. 문구가 0번·2번·빈 값, 행 버전이 다름, 칸 이름이 `title`·`body`가 아님, 고친 값의 앞뒤가 공백, 제목 100자 초과, 제목의 탭, 지운 글이면 오류 없이 `UPDATE 0`이다. 이 경우들과 오류 하나(잘못된 `post_id`)를 실행한 뒤 컨테이너의 서버 로그에 지금 문구·새 문구가 없다. 복원 뒤 다시 실행(`xmin` 줄을 뺀 삭제)도 같은 글에 한 번 더 적용된다. 정정 미리 보기의 `new_present`는 정정 전 `false`, 정정 뒤(`matches = 0`) `true`다. 미리 보기의 `corrected_md5`는 고친 값의 MD5이고, "정정 뒤 확인"의 `saved_as_previewed`는 정정 전 `false`, 정정 뒤 `true`다. 새 문구가 지금 문구를 품는 정정(`오후 3시` → `오후 3시 30분`)은 정정 뒤에도 미리 보기 `matches`가 `1`이다. 정정은 작성자가 정지 상태이고 `author_id`가 맞을 때만 `UPDATE 1`이고, 정지되지 않은 작성자의 글이나 다른 `author_id`면 `UPDATE 0`이다. 겹치는 문구('111'에서 '11')는 미리 보기 `matches = 2`이고 정정은 `UPDATE 0`이다. 본인 확인 조회는 대문자와 앞뒤 공백이 섞인 가입 이메일, 작은따옴표가 든 주소로도 계정(`status` 포함)과 글 목록을 찾는다. 가입 이메일과 정정의 지금 문구·새 문구는 `\prompt`로 받으며(테스트는 표준 입력으로 넣는다), 작은따옴표·역슬래시·백틱이 든 값도 글자 그대로 쓰이고 셸 명령이 실행되지 않는다 |
-| V35 부분 적용 | V35 전 스키마에 `edited_at TIMESTAMPTZ` 열만 손으로 더하고(기록 없음) 마이그레이션을 돌리면 성공하고 V35 기록이 남으며, 미리 넣은 값이 그대로다. 같은 자리에 `edited_at TIMESTAMP`(시간대 없음), `TIMESTAMPTZ(0)`(정밀도가 낮음), `NOT NULL`·기본값이 있는 열을 두면 마이그레이션이 실패하고 기록이 없다 |
+| V34 부분 적용 | V34 전 스키마에 `edited_at TIMESTAMPTZ` 열만 손으로 더하고(기록 없음) 마이그레이션을 돌리면 성공하고 V34 기록이 남으며, 미리 넣은 값이 그대로다. 같은 자리에 `edited_at TIMESTAMP`(시간대 없음), `TIMESTAMPTZ(0)`(정밀도가 낮음), `NOT NULL`·기본값이 있는 열을 두면 마이그레이션이 실패하고 기록이 없다 |
 | 삭제 | 작성자의 삭제는 `204`이고, 다시 지워도 `204`다. 지운 행의 제목·본문·내용 해시는 DB에서 `NULL`이고 `deleted_at`이 채워진다. 다른 사람의 삭제는 `403 ACCESS_DENIED`, 다른 사람이 지운 글을 지우면 `404`, 없는 id는 `404`, 형식이 틀린 id는 `400 INVALID_BOARD_POST_ID`다. 정지된 작성자, 프로필을 지운 작성자도 자기 글을 지운다 |
 | 삭제와 잠금 | 다른 연결이 글 행을 잠근 채 두면 작성자의 삭제는 약 3초 뒤 `503 BOARD_POST_BUSY`이고 글은 그대로다. 작성자가 아닌 사람의 삭제는 기다리지 않고 바로 `403`이다. 다른 연결이 작성자의 `users` 행을 `FOR UPDATE`로 잡은 동안에도 삭제는 기다리지 않고 `204`다 |
 | 동시 삭제 | 같은 글의 삭제 두 개를 같은 순간에 출발시키면 둘 다 `204`다 |
@@ -632,7 +632,7 @@ HTTP/1.1 404 Not Found
 | `BoardPostController` | 수정 `PUT` 하나와 그 `@ApiResponse`. 멱등 키 검사 코드는 옮기거나 고치지 않는다. NSU-245가 그 검사를 `global.web`으로 옮길 계획이라 같은 파일을 고친다. 뒤에 머지하는 쪽이 main을 합친다 |
 | `BoardPosts`, `BoardPostView`, `BoardPost`, `BoardPostStore` | `edit`, `editedAt`, 행 잠금 조회와 내용 `UPDATE`, 모든 `SELECT`의 `edited_at`, 삭제의 `edited_at = NULL`(ADR board_posts/02 "사용 예시와 타입 스케치") |
 | `BoardPostResponse` | `editedAt`(`string` 또는 `null`) |
-| Flyway V35(`V35__add_board_post_edited_at.sql`) | `edited_at` 열 하나와 부분 적용 확인 블록(ADR board_posts/02 "V35 DDL 스케치"). 머지 순서가 바뀌면 번호만 main의 가장 큰 번호 + 1로 옮긴다. NSU-245 설계도 V35를 적었고, 그쪽이 구현을 시작할 때 옮긴다 |
+| Flyway V34(`V34__add_board_post_edited_at.sql`) | `edited_at` 열 하나와 부분 적용 확인 블록(ADR board_posts/02 "V34 DDL 스케치"). 번호는 머지 직전 main의 가장 큰 번호(V33) + 1이다 |
 | 새 테스트 `BoardPostTakedownRunbookTest`(이름은 구현이 정한다) | §10 "runbook SQL". runbook 블록을 읽어 컨테이너 `psql`로 실행한다(`AdminRunbook` 방식). `build.gradle`은 이미 `docs/runbook` 폴더를 테스트 입력으로 두어 바꾸지 않는다 |
 | `BoardPostSchemaIntegrationTest`, 게시판 통합 테스트, `OpenApiDocsIntegrationTest` | §10의 수정 행. `OpenApiDocsIntegrationTest`는 열린 PR #420도 고치는 파일이라 줄만 더한다 |
 | ADR user_request_limit/00 | `BOARD_POST`를 쓰는 요청에 수정을 더한다(한도 표 행, 한도 설명, "API별 검사 순서" 표, 구현 범위 표) |

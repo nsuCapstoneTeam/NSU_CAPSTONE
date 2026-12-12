@@ -21,6 +21,6 @@ BEGIN
           AND NOT attnotnull
           AND NOT atthasdef
     ) THEN
-        RAISE EXCEPTION 'board_posts.edited_at 정의가 V35와 다르다: timestamptz(마이크로초), NULL 허용, 기본값 없음이어야 한다';
+        RAISE EXCEPTION 'board_posts.edited_at 정의가 V34와 다르다: timestamptz(마이크로초), NULL 허용, 기본값 없음이어야 한다';
     END IF;
 END $$;
