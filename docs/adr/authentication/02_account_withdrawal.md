@@ -49,7 +49,7 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `events` | D8에 따라 소프트 삭제하고 자유 입력 칸을 비운다. |
 | 곡·AI Sample | D2를 따른다. 삭제 사유 `ACCOUNT_WITHDRAWN`으로 소프트 삭제하고, 본인확인 참조(`registration_identity_verification_id`)를 비운다. 파일은 삭제한 곡의 정리 작업이 지운다([ADR music_upload/09](../music_upload/09_music_delete.md)). 곡 행(`title`, 등록번호·등록부·대조 시각, 파일 해시)과 권리 서류·음원 revision 행은 남고, 권리 중단 상태에서 지운 곡의 서류 파일도 남는다. 보관 기준은 NSU-104·NSU-185가 정한다. |
 | `saved_artists` | V31 트리거가 상태 전환 때 저장한 쪽과 저장된 쪽의 행을 지운다. |
-| `performance_video_links`, `performance_video_link_takedowns` | #420(V34)이 병합되면 그 트리거가 상태 전환 때 지운다. 병합할 때 탈퇴 시험과 운영자 runbook의 확인 조회에 두 표를 더한다. |
+| `performance_video_links`, `performance_video_link_takedowns`, `performance_video_link_deletions` | #420(V41)의 탈퇴 트리거가 상태 전환 때 그 아티스트의 링크, 그 아티스트를 대상으로 한 신고 처리 기록, 그 아티스트의 지운 링크 기록을 지운다(링크 → 신고 처리 기록 → 지운 링크 기록 순). 대상이 빈 신고 처리 기록은 회원을 가리키지 않아 남는다. 이미 탈퇴한 계정에는 남을 행이 없어 `withdraw_account()`의 잔여물 정리에 넣지 않는다([ADR external_links/01](../external_links/01_performance_video_links.md) 7번·15번). |
 | `profile_images` | V29 트리거가 상태 전환 때 행을 지우고 파일 키를 삭제 대기열에 넣는다([ADR profile_image/00](../profile_image/00_profile_image_api.md) D9). |
 | `audio_url_issuances` | V25 트리거가 상태 전환 때 그 회원이 받은 재생 기록을 지운다([ADR recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D9). |
 | `ai_analysis_consents`, `ai_recommendation_revisions` | 아티스트별 동의 잠금을 잡고 지운다([ADR ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md) 결정 7). |
