@@ -22,10 +22,21 @@ class ExternalAccountDisplayOnlyScanTest {
     private static final Path MODULE = Paths.get("src/main/java/com/nsu/capstone/verification/externalaccount");
     private static final List<String> FORBIDDEN = List.of("verification.externalaccount", "external_account");
 
-    /** 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D6)만 테이블 이름을 쓸 수 있다. */
+    /**
+     * 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D6)만 테이블 이름을 쓸 수 있다. 증빙 확인 희망 항목의
+     * 마이그레이션은 탈퇴 파기 절차를 다시 정의하므로(ADR artist_trust_architecture/11 9번) 번호가 바뀌어도 맞게 이름 끝으로 고른다.
+     */
     private static final Set<String> ALLOWED_MIGRATIONS = Set.of(
             "src/main/resources/db/migration/V10__create_external_accounts.sql",
             "src/main/resources/db/migration/V36__account_withdrawal.sql");
+
+    private static final String WISH_MIGRATION_SUFFIX = "__create_evidence_verification_wishes.sql";
+
+    private static boolean isAllowedMigration(Path path) {
+        String name = path.toString().replace('\\', '/');
+        return ALLOWED_MIGRATIONS.contains(name)
+                || (name.startsWith("src/main/resources/db/migration/") && name.endsWith(WISH_MIGRATION_SUFFIX));
+    }
 
     @Test
     void 모듈_밖_운영_파일은_외부_계정_패키지나_테이블_이름을_문자열로도_쓰지_않는다() throws IOException {
@@ -33,7 +44,7 @@ class ExternalAccountDisplayOnlyScanTest {
         try (Stream<Path> files = Files.walk(MAIN)) {
             violations = files.filter(Files::isRegularFile)
                     .filter(path -> !path.startsWith(MODULE))
-                    .filter(path -> !ALLOWED_MIGRATIONS.contains(path.toString().replace('\\', '/')))
+                    .filter(path -> !isAllowedMigration(path))
                     .filter(ExternalAccountDisplayOnlyScanTest::mentionsForbidden)
                     .map(Path::toString)
                     .toList();

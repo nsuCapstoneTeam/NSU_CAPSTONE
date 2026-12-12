@@ -1,4 +1,4 @@
-package com.nsu.capstone.profileimage;
+package com.nsu.capstone.global.image;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
@@ -9,7 +9,9 @@ import java.awt.color.ColorSpace;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
+import java.awt.image.DataBuffer;
 import java.awt.image.Raster;
+import java.awt.image.SampleModel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -19,19 +21,22 @@ import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MimeTypes;
 
-/** 올린 파일을 저장 형식으로 바꾼다(ADR profile_image/00 D3·D4). */
+/** 신뢰하지 않는 JPEG·PNG를 다시 그린다. 형식은 앞 바이트로만 가른다(ADR profile_image/00 D3·D4, event_stage_plan/00 D4·D5). */
 @Slf4j
-class ProfileImageCodec {
+@RequiredArgsConstructor
+public class ImageNormalizer {
 
     private static final Set<String> SUPPORTED_TYPES = Set.of("image/jpeg", "image/png");
     private static final int MAX_INPUT_SIDE = 8192;
@@ -39,15 +44,21 @@ class ProfileImageCodec {
     /** 일반 진행형 JPEG는 scan이 10개 안팎이다. 설정값이 아니다(ADR D4). */
     private static final int MAX_SCANS = 50;
 
-    private static final int MAX_OUTPUT_SIDE = 512;
     private static final float QUALITY = 0.85f;
+    /** 펼친 픽셀 버퍼의 상한. 넘으면 건너뛰는 간격을 늘린다 */
+    static final long PIXEL_BUFFER_BUDGET = 48L * 1024 * 1024;
 
-    NormalizedImage normalize(byte[] source) {
+    private final int maxOutputSide;
+    private final ErrorCode formatError;
+    private final ErrorCode dimensionsError;
+
+    /** @throws BusinessException formatError·dimensionsError. JVM 오류는 IllegalStateException(500) */
+    public NormalizedImage normalize(byte[] source) {
         try {
             boolean isJpeg = "image/jpeg".equals(requireSupportedFormat(source));
             JpegStructure jpeg = isJpeg ? JpegStructure.of(source) : null;
             BufferedImage image = keepGrayBrightness(read(source, jpeg));
-            double scale = Math.min(1.0, (double) MAX_OUTPUT_SIDE / Math.max(image.getWidth(), image.getHeight()));
+            double scale = Math.min(1.0, (double) maxOutputSide / Math.max(image.getWidth(), image.getHeight()));
             BufferedImage resized =
                     resize(image, Math.max(1, (int) Math.round(image.getWidth() * scale)), Math.max(1, (int)
                             Math.round(image.getHeight() * scale)));
@@ -58,13 +69,25 @@ class ProfileImageCodec {
         }
     }
 
+    /**
+     * 픽셀을 건너뛰는 간격. 출력의 두 배 안팎만 펼치는 간격에서 시작해, 펼친 픽셀 버퍼가 {@link #PIXEL_BUFFER_BUDGET} 이하가 될
+     * 때까지 늘린다(ADR event_stage_plan/00 D4).
+     */
+    static int subsamplingStep(int width, int height, int bytesPerPixel, int maxOutputSide) {
+        int step = Math.max(1, Math.max(width, height) / (maxOutputSide * 2));
+        while ((long) Math.ceilDiv(width, step) * Math.ceilDiv(height, step) * bytesPerPixel > PIXEL_BUFFER_BUDGET) {
+            step++;
+        }
+        return step;
+    }
+
     /** 파일 앞 바이트로만 판별한다. 파일 이름과 Content-Type은 받지 않는다. */
-    private static String requireSupportedFormat(byte[] source) throws IOException {
+    private String requireSupportedFormat(byte[] source) throws IOException {
         String type = MimeTypes.getDefaultMimeTypes()
                 .detect(new ByteArrayInputStream(source), new Metadata())
                 .toString();
         if (!SUPPORTED_TYPES.contains(type)) {
-            throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+            throw new BusinessException(formatError);
         }
         return type;
     }
@@ -85,7 +108,7 @@ class ProfileImageCodec {
                 }
                 ImageReadParam param = reader.getDefaultReadParam();
                 // 출력은 512px이라 그 두 배 안팎만 펼치면 된다. 힙 사용이 입력 크기를 따라가지 않는다
-                int step = Math.max(1, Math.max(width, height) / (MAX_OUTPUT_SIDE * 2));
+                int step = subsamplingStep(width, height, bytesPerPixel(reader), maxOutputSide);
                 param.setSourceSubsampling(step, step, 0, 0);
                 if (jpeg != null) {
                     // 마커 검사가 놓친 scan이 있어도 디코딩 시간은 상한 안에 남는다
@@ -101,7 +124,7 @@ class ProfileImageCodec {
             // 깨진 파일에서 ImageIO는 IOException 말고도 여러 실행 예외를 던진다
             failIfServerError(e);
             log.warn("이미지를 읽지 못했다: {}", e.getClass().getName());
-            throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+            throw new BusinessException(formatError);
         }
     }
 
@@ -118,10 +141,23 @@ class ProfileImageCodec {
         }
     }
 
-    private static void requireReadableJpeg(JpegStructure jpeg) {
+    private void requireReadableJpeg(JpegStructure jpeg) {
         if (jpeg.scans() > MAX_SCANS || !jpeg.complete() || jpeg.components() == 4) {
-            throw new BusinessException(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+            throw new BusinessException(formatError);
         }
+    }
+
+    /**
+     * 디코더가 실제로 만들 이미지의 픽셀 하나가 차지하는 바이트. 머리말의 원본 형식이 아니라 기본 출력 타입에서 읽는다. 4보다 작으면 4로
+     * 센다. 회색+투명은 밝기를 지키려고 4바이트 사본을 하나 더 만들므로 그만큼 더한다.
+     */
+    private static int bytesPerPixel(ImageReader reader) throws IOException {
+        ImageTypeSpecifier type = reader.getImageTypes(0).next();
+        SampleModel samples = type.getSampleModel();
+        int bytes = Math.max(4, samples.getNumDataElements() * DataBuffer.getDataTypeSize(samples.getDataType()) / 8);
+        ColorModel colors = type.getColorModel();
+        boolean grayWithAlpha = colors.getColorSpace().getType() == ColorSpace.TYPE_GRAY && colors.hasAlpha();
+        return grayWithAlpha ? bytes + 4 : bytes;
     }
 
     /** 픽셀을 펼치는 유일한 곳. 테스트가 호출 횟수와 펼친 크기를 본다. */
@@ -129,9 +165,9 @@ class ProfileImageCodec {
         return reader.read(0, param);
     }
 
-    private static void requireDimensionsInRange(int width, int height) {
+    private void requireDimensionsInRange(int width, int height) {
         if (Math.max(width, height) > MAX_INPUT_SIDE || (long) width * height > MAX_INPUT_PIXELS) {
-            throw new BusinessException(ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
+            throw new BusinessException(dimensionsError);
         }
     }
 

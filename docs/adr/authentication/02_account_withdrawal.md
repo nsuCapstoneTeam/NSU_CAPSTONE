@@ -33,7 +33,7 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 
 ### D4. 파기 실행 경로
 
-사용자 API와 운영자 처리 절차는 같은 DB 파기 규칙을 사용한다. 임의의 상태 변경 SQL은 완전한 탈퇴 처리로 취급하지 않는다. 운영자가 탈퇴를 처리할 때도 상태만 바꾸는 SQL을 쓰지 않고 같은 탈퇴 절차를 실행하도록 runbook에 적는다. 탈퇴 트랜잭션은 `READ COMMITTED`를 사용하며 아티스트 프로필(V11)·재생 기록(V25)·프로필 이미지(V29)·관심 아티스트(V31)는 상태 전환 트리거가 처리한다. 그 밖의 데이터는 아래 순서 제약을 지키는 명시적 탈퇴 절차에서 처리한다. 탈퇴 절차는 먼저 `users` 상태를 `WITHDRAWN`으로 바꾸고(V11 트리거가 이때 실행된다), 그다음 다른 표를 지운다. 쓰기 경로가 `users` 행을 잠그고 `ACTIVE`를 확인하므로, 상태를 먼저 바꿔야 그사이 커밋된 쓰기를 뒤의 `DELETE`가 보고 지우고, 늦은 쓰기는 거절된다. 교착(`40P01`)으로 끊기면 탈퇴 전체가 롤백되므로 처음부터 다시 실행한다. 잠금이 겹치는 경로는 기존 모듈·운영 SQL과 순서를 맞추고, 잠금 대기에 상한을 둔다. 구체적인 잠금 획득 순서는 선행 PR 병합 후 구현 설계에서 대조한다.
+사용자 API와 운영자 처리 절차는 같은 DB 파기 규칙을 사용한다. 임의의 상태 변경 SQL은 완전한 탈퇴 처리로 취급하지 않는다. 운영자가 탈퇴를 처리할 때도 상태만 바꾸는 SQL을 쓰지 않고 같은 탈퇴 절차를 실행하도록 runbook에 적는다. 탈퇴 트랜잭션은 `READ COMMITTED`를 사용하며 아티스트 프로필(V11)·재생 기록(V25)·프로필 이미지(V29)·관심 아티스트(V31)·증빙 확인 희망 항목(V38)은 상태 전환 트리거가 처리한다. 그 밖의 데이터는 아래 순서 제약을 지키는 명시적 탈퇴 절차에서 처리한다. 탈퇴 절차는 먼저 `users` 상태를 `WITHDRAWN`으로 바꾸고(V11 트리거가 이때 실행된다), 그다음 다른 표를 지운다. 쓰기 경로가 `users` 행을 잠그고 `ACTIVE`를 확인하므로, 상태를 먼저 바꿔야 그사이 커밋된 쓰기를 뒤의 `DELETE`가 보고 지우고, 늦은 쓰기는 거절된다. 교착(`40P01`)으로 끊기면 탈퇴 전체가 롤백되므로 처음부터 다시 실행한다. 잠금이 겹치는 경로는 기존 모듈·운영 SQL과 순서를 맞추고, 잠금 대기에 상한을 둔다. 구체적인 잠금 획득 순서는 선행 PR 병합 후 구현 설계에서 대조한다.
 
 | 데이터 | 처리안 |
 | --- | --- |
@@ -51,6 +51,8 @@ DEMO 서버의 공개 쓰기 검사는 탈퇴 요청과 탈퇴 재인증(인증�
 | `saved_artists` | V31 트리거가 상태 전환 때 저장한 쪽과 저장된 쪽의 행을 지운다. |
 | `performance_video_links`, `performance_video_link_takedowns`, `performance_video_link_deletions` | #420(V41)의 탈퇴 트리거가 상태 전환 때 그 아티스트의 링크, 그 아티스트를 대상으로 한 신고 처리 기록, 그 아티스트의 지운 링크 기록을 지운다(링크 → 신고 처리 기록 → 지운 링크 기록 순). 대상이 빈 신고 처리 기록은 회원을 가리키지 않아 남는다. 이미 탈퇴한 계정에는 남을 행이 없어 `withdraw_account()`의 잔여물 정리에 넣지 않는다([ADR external_links/01](../external_links/01_performance_video_links.md) 7번·15번). |
 | `profile_images` | V29 트리거가 상태 전환 때 행을 지우고 파일 키를 삭제 대기열에 넣는다([ADR profile_image/00](../profile_image/00_profile_image_api.md) D9). |
+| `event_stage_plans`, `event_stage_plan_deletions` | 행사를 소프트 삭제할 때(`events.deleted_at`, 탈퇴 포함) V37 트리거가 같은 트랜잭션에서 도면 행을 지우고 파일 키를 `event_stage_plan_deletions`에 넣는다. 파일은 정리 작업이 지운다. 행사 소프트 삭제는 `READ COMMITTED`여야 한다([ADR event_stage_plan/00](../event_stage_plan/00_event_stage_plan_api.md) D7). |
+| `evidence_verification_wishes` | V38 트리거가 상태 전환 때 그 아티스트의 행을 지운다. 트리거 없이 상태만 `WITHDRAWN`이 된 계정은 `withdraw_account()`의 이미 탈퇴 분기가 지운다([ADR artist_trust_architecture/11](../artist_trust_architecture/11_evidence_verification_wishes.md) 9번). |
 | `audio_url_issuances` | V25 트리거가 상태 전환 때 그 회원이 받은 재생 기록을 지운다([ADR recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D9). |
 | `ai_analysis_consents`, `ai_recommendation_revisions` | 아티스트별 동의 잠금을 잡고 지운다([ADR ai_recommendation_optin/00](../ai_recommendation_optin/00_ai_recommendation_optin_and_consent.md) 결정 7). |
 | `event_comments` | 그 회원이 쓴 댓글을 삭제 처리하고 본문을 비운다. 행과 답글의 위치는 남는다. |

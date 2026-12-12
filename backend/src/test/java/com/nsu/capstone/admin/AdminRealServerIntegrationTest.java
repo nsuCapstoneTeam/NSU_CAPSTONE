@@ -5,16 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.nsu.capstone.global.logging.LogCapture;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import javax.sql.DataSource;
 import org.apache.catalina.connector.Connector;
 import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.Test;
@@ -65,6 +69,9 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
 
     @Autowired
     private Environment environment;
+
+    @Autowired
+    private DataSource dataSource;
 
     // 서버가 응답하지 않을 때 CI job 제한까지 매달리지 않게 시간 제한을 둔다
     private final HttpClient http =
@@ -148,6 +155,79 @@ class AdminRealServerIntegrationTest extends AdminIntegrationTestBase {
         }
 
         assertJsonError(response, 500, "INTERNAL_SERVER_ERROR");
+    }
+
+    /** 키 조회가 연결을 얻지 못하면 처리기와 같은 503이다. 보안 필터의 실패라 `HandlerExceptionResolver`로 넘긴다(계약 12 §6, ADR db_timeouts/03 결정 3). */
+    @Test
+    void 풀을_모두_빌린_채_등록된_키로_부르면_503_SERVER_BUSY이고_연결이_돌아오면_200이다() throws Exception {
+        AdminTestKey key = issueKeyTo("octocat");
+        User artist = newUser(UserRole.ARTIST, "artist@example.com");
+        String path = "/api/admin/v1/artists/" + artist.getId();
+
+        TimedResponse busy = whilePoolIsExhausted(key.bearer(), path);
+
+        busy.assertServerBusy();
+        assertThat(send("GET", REAL_ADMIN_PORT, path, key.bearer()).statusCode())
+                .isEqualTo(200);
+    }
+
+    /** 키 조회 전에 연결을 기다리다 실패하므로 키가 등록됐는지 응답으로 드러나지 않는다(계약 12 §6). */
+    @Test
+    void 풀을_모두_빌린_채_모르는_키로_불러도_등록된_키와_같은_503이다() throws Exception {
+        AdminTestKey known = issueKeyTo("octocat");
+        AdminTestKey unknown = AdminTestKey.generate();
+
+        TimedResponse knownBusy = whilePoolIsExhausted(known.bearer(), SUMMARY);
+        TimedResponse unknownBusy = whilePoolIsExhausted(unknown.bearer(), SUMMARY);
+
+        unknownBusy.assertServerBusy();
+        assertThat(unknownBusy.observable()).isEqualTo(knownBusy.observable());
+    }
+
+    /** 형식 밖 값은 DB를 보지 않으므로 풀이 차 있어도 401이다(계약 12 §6). */
+    @Test
+    void 풀을_모두_빌린_채_형식_밖_값으로_부르면_401_AUTHENTICATION_REQUIRED다() throws Exception {
+        HttpResponse<String> response =
+                whilePoolIsExhausted("Bearer not-an-admin-key", SUMMARY).response();
+
+        assertJsonError(response, 401, "AUTHENTICATION_REQUIRED");
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+    }
+
+    private TimedResponse whilePoolIsExhausted(String authorization, String path) throws Exception {
+        int size = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+        List<Connection> held = new ArrayList<>();
+        try {
+            for (int i = 0; i < size; i++) {
+                held.add(dataSource.getConnection());
+            }
+            long startedAt = System.nanoTime();
+            HttpResponse<String> response = send("GET", REAL_ADMIN_PORT, path, authorization);
+            return new TimedResponse(response, Duration.ofNanos(System.nanoTime() - startedAt));
+        } finally {
+            for (Connection connection : held) {
+                connection.close();
+            }
+        }
+    }
+
+    private record TimedResponse(HttpResponse<String> response, Duration elapsed) {
+
+        void assertServerBusy() {
+            assertJsonError(response, 503, "SERVER_BUSY");
+            assertThat(response.headers().firstValue("Retry-After")).hasValue("1");
+            assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+            assertThat(elapsed).isLessThan(Duration.ofSeconds(5));
+        }
+
+        /** 오류 본문은 code와 message뿐이라 요청마다 다른 필드가 없다. */
+        List<Object> observable() {
+            return List.of(
+                    response.statusCode(),
+                    response.headers().allValues("Retry-After"),
+                    response.headers().allValues("Content-Type"),
+                    response.body());
+        }
     }
 
     @Test

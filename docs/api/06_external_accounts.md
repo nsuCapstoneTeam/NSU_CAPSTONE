@@ -274,6 +274,7 @@ YouTube 계정만 받는다.
   2. 잠금 안(§11.3): 계정이 아직 있는지와 지금 고른 영상을 다시 읽는다. 요청한 각 ID는 "다시 읽은 기존 선택"이나 "1에서 받은 후보"에 있어야 한다. 없으면 `400 EXTERNAL_ACCOUNT_WORK_NOT_CANDIDATE`이고 아무것도 바뀌지 않는다. 1에서 기존 선택이던 영상을 그사이 ID 확인 작업이 지운 경우가 여기에 걸린다. 계정이 해제됐으면 `404 EXTERNAL_ACCOUNT_NOT_FOUND`다.
 - 응답의 제목·썸네일은 저장과 별개로 §6.5 규칙(캐시, 실패하면 `null`)을 따른다. 저장은 외부 호출 없이 끝나도, 응답을 만들 때 캐시가 비어 있으면 표시 정보 호출이 있을 수 있다.
 - 전체를 바꾼다(PUT). 새로 고른 영상의 `refreshed_at`은 지금이다. 이미 고른 영상은 기존 `refreshed_at`을 유지한다. 응답은 §6.2 계정 하나다.
+- 저장을 커밋한 뒤 응답을 만들려고 계정을 다시 읽다가 DB 연결을 빌리지 못하면 `503 SERVER_BUSY`이고 선택은 이미 바뀌었다(00 §8, [ADR db_timeouts/03](../adr/db_timeouts/03_connection_wait_response.md) Decision 6). 프론트는 같은 요청을 바로 다시 보내지 않고 §6 조회로 지금 선택을 확인한 뒤 필요하면 다시 고른다. 다른 탭이 그사이 바꾼 선택을 이전 요청으로 덮어쓰지 않기 위해서다.
 - 11개 이상, 중복, 빈 문자열은 `400 VALIDATION_ERROR`.
 - Spotify 계정이면 `409 EXTERNAL_ACCOUNT_WORKS_NOT_SUPPORTED`.
 

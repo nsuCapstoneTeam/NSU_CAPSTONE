@@ -22,7 +22,8 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
     private static final String OTHER_WITHDRAWAL_TRIGGERS = "trg_users_withdrawal_delete_artist_profile,"
             + " DISABLE TRIGGER trg_users_withdrawal_delete_audio_url_issuances,"
             + " DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal,"
-            + " DISABLE TRIGGER trg_users_erase_saved_artists_on_withdrawal";
+            + " DISABLE TRIGGER trg_users_erase_saved_artists_on_withdrawal,"
+            + " DISABLE TRIGGER trg_users_erase_evidence_verification_wishes_on_withdrawal";
 
     @Autowired
     DataSource dataSource;

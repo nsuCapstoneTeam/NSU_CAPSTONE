@@ -27,10 +27,13 @@ export function displayNameOf(account) {
 
 // 오류가 난 뒤에 할 일: 'reload'(목록을 다시 읽음) | 'none'(안내만)
 // afterConnectRequest: 연결 요청(POST)을 보낸 뒤의 오류. 같은 state는 다시 못 보내므로 목록으로 결과를 확인한다 (§5.4)
-export function followUpFor(code, { afterConnectRequest = false } = {}) {
+// afterWorksRequest: 작업물 고르기(PUT)를 보낸 뒤의 오류. 서버가 바빴으면(SERVER_BUSY) 저장됐을 수 있어
+//   다시 보내지 않고 목록으로 결과를 확인한다 (백엔드 NSU-226 요청 4번, NSU-261)
+export function followUpFor(code, { afterConnectRequest = false, afterWorksRequest = false } = {}) {
   if (afterConnectRequest && (code === 'NETWORK_ERROR' || code === 'EXTERNAL_PROVIDER_UNAVAILABLE')) {
     return 'reload';
   }
+  if (afterWorksRequest && code === 'SERVER_BUSY') return 'reload';
   const RELOAD = [
     'EXTERNAL_ACCOUNT_CONNECTION_CHANGED',
     'EXTERNAL_ACCOUNT_NOT_FOUND',
@@ -38,3 +41,6 @@ export function followUpFor(code, { afterConnectRequest = false } = {}) {
   ];
   return RELOAD.includes(code) ? 'reload' : 'none';
 }
+
+// 작업물 고르기가 SERVER_BUSY로 끝났을 때의 안내. 목록을 다시 읽은 뒤 보인다 (NSU-261)
+export const WORKS_MAYBE_SAVED = '서버가 바빠 응답을 받지 못했어요. 저장됐을 수도 있어 목록을 다시 불러왔으니 고른 작업물을 확인해 주세요.';

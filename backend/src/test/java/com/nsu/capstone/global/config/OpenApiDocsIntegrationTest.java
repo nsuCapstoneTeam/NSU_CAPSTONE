@@ -169,7 +169,10 @@ class OpenApiDocsIntegrationTest {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(jsonPath("$.info.title").value("NSU_CAPSTONE API"))
                 .andExpect(jsonPath("$.info.description")
-                        .value(allOf(containsString("{code, message}"), containsString("500 INTERNAL_SERVER_ERROR"))));
+                        .value(allOf(
+                                containsString("{code, message}"),
+                                containsString("500 INTERNAL_SERVER_ERROR"),
+                                containsString("503 SERVER_BUSY"))));
     }
 
     @Test
@@ -220,7 +223,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(61);
+        assertThat(otherApis).hasSize(67);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -268,6 +271,9 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/profile-image")) {
             return "프로필 이미지";
         }
+        if (path.endsWith("/stage-plan")) {
+            return "행사 무대 도면";
+        }
         if (path.startsWith("/api/v1/me/event-partner-profile")) {
             return "EVENT_PARTNER 프로필";
         }
@@ -302,6 +308,9 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.startsWith("/api/v1/me/withdrawal")) {
             return "회원 탈퇴";
+        }
+        if (path.startsWith("/api/v1/me/evidence-verification-wishes")) {
+            return "증빙 확인 희망 항목";
         }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
@@ -364,6 +373,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
         put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
+        get    | /api/v1/me/evidence-verification-wishes | 200 | EvidenceVerificationWishListResponse
+        put    | /api/v1/me/evidence-verification-wishes/{verificationType} | 204 | ''
+        delete | /api/v1/me/evidence-verification-wishes/{verificationType} | 204 | ''
+        get    | /api/v1/events/{eventId}/stage-plan    | 200 | StagePlanResponse
+        put    | /api/v1/events/{eventId}/stage-plan    | 200 | StagePlanResponse
+        delete | /api/v1/events/{eventId}/stage-plan    | 204 | ''
         """)
     @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
@@ -379,6 +394,7 @@ class OpenApiDocsIntegrationTest {
     @CsvSource(delimiter = '|', textBlock = """
         post | /api/v1/me/music | file:binary,title:string,isCover:boolean,isOwnComposition:boolean,hasThirdPartyRights:boolean,isCollectivelyManaged:boolean,isRightsWarranted:boolean,rightsWarrantyVersion:string,licenseFiles:binary[] | file,title,isCover,isOwnComposition,hasThirdPartyRights,isCollectivelyManaged,isRightsWarranted,rightsWarrantyVersion
         put  | /api/v1/me/music/{musicId}/copyright-registration | registrationNumber:string,certificate:binary | registrationNumber,certificate
+        put  | /api/v1/events/{eventId}/stage-plan | file:binary | file
         """)
     @DisplayName("곡 API의 multipart 파트 이름·타입·필수 여부를 계약(04 §2.1·§3.1)대로 적는다")
     void documentsMusicMultipartParts(String method, String path, String parts, String required) throws Exception {
@@ -461,6 +477,9 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        get    | /api/v1/me/evidence-verification-wishes
+        put    | /api/v1/me/evidence-verification-wishes/{verificationType}
+        delete | /api/v1/me/evidence-verification-wishes/{verificationType}
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -529,6 +548,9 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists              | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         put    | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=ARTIST_NOT_FOUND;409=SAVED_ARTIST_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
         delete | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
+        get    | /api/v1/me/evidence-verification-wishes | 403=ACCESS_DENIED
+        put    | /api/v1/me/evidence-verification-wishes/{verificationType} | 400=INVALID_VERIFICATION_TYPE;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=EVIDENCE_VERIFICATION_WISH_BUSY
+        delete | /api/v1/me/evidence-verification-wishes/{verificationType} | 400=INVALID_VERIFICATION_TYPE;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=EVIDENCE_VERIFICATION_WISH_BUSY
         """)
     @DisplayName(
             "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4, 13 §4)대로 적는다")
@@ -1156,6 +1178,8 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/me/saved-artists/{artistId}
         post   | /api/v1/me/performance-video-links
         delete | /api/v1/me/performance-video-links/{performanceVideoLinkId}
+        put    | /api/v1/me/evidence-verification-wishes/{verificationType}
+        delete | /api/v1/me/evidence-verification-wishes/{verificationType}
         """)
     @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
     void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {
@@ -1236,6 +1260,37 @@ class OpenApiDocsIntegrationTest {
                         .path("properties")
                         .has("isPlaybackEnabled"))
                 .isFalse();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"put", "delete"})
+    @DisplayName("증빙 확인 희망 항목의 경로 변수 verificationType은 문자열이고 허용 값이 세 값이다(21 §10)")
+    void documentsEvidenceVerificationWishPathVariable(String method) throws Exception {
+        JsonNode schema = parameter(
+                        operation(method, "/api/v1/me/evidence-verification-wishes/{verificationType}"),
+                        "verificationType")
+                .path("schema");
+
+        assertThat(type(schema)).isEqualTo("string");
+        assertThat(enumValues(apiDocs(), schema))
+                .containsExactly("BUSINESS_REGISTRATION", "PERFORMANCE_PARTICIPATION", "OFFICIAL_ACTIVITY");
+    }
+
+    @Test
+    @DisplayName("증빙 확인 희망 항목 응답의 items[].verificationType은 허용 값이 세 값이다(21 §10)")
+    void documentsEvidenceVerificationWishItemType() throws Exception {
+        JsonNode property =
+                schema("EvidenceVerificationWishItem").path("properties").path("verificationType");
+
+        assertThat(enumValues(apiDocs(), property))
+                .containsExactly("BUSINESS_REGISTRATION", "PERFORMANCE_PARTICIPATION", "OFFICIAL_ACTIVITY");
+        assertThat(schema("EvidenceVerificationWishListResponse")
+                        .path("properties")
+                        .path("items")
+                        .path("items")
+                        .path("$ref")
+                        .asString(""))
+                .endsWith("/EvidenceVerificationWishItem");
     }
 
     @Test

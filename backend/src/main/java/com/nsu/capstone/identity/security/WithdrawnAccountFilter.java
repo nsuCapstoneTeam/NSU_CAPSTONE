@@ -1,5 +1,6 @@
 package com.nsu.capstone.identity.security;
 
+import com.nsu.capstone.global.exception.ConnectionWaitFailure;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import jakarta.servlet.FilterChain;
@@ -10,6 +11,7 @@ import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -48,12 +50,16 @@ public class WithdrawnAccountFilter extends OncePerRequestFilter {
         try {
             withdrawn = accounts.isWithdrawnOrMissing(authentication.getName(), request);
         } catch (DataAccessException e) {
-            // 401로 답하면 DB 장애에 화면이 로그아웃한다. 던져도 /error 디스패치가 익명이라 401이 된다
+            if (ConnectionWaitFailure.isCauseOf(e)) {
+                // 처리기에 닿지 않으므로 ConnectionWaitFailureHandler와 같은 응답을 직접 쓴다(ADR db_timeouts/03 Decision 3)
+                ConnectionWaitFailure.log(e);
+                response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(ConnectionWaitFailure.RETRY_AFTER_SECONDS));
+                write(response, ErrorCode.SERVER_BUSY);
+                return;
+            }
+            // 401로 답하면 DB 장애에 화면이 로그아웃한다. 던지면 /error 디스패치가 Spring Boot 기본 오류 응답(500)을 만든다
             log.error("계정의 탈퇴 여부를 확인하지 못했습니다", e);
-            ErrorCode error = ErrorCode.INTERNAL_SERVER_ERROR;
-            response.setStatus(error.getHttpStatus().value());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            objectMapper.writeValue(response.getOutputStream(), ErrorResponse.from(error));
+            write(response, ErrorCode.INTERNAL_SERVER_ERROR);
             return;
         }
         if (withdrawn) {
@@ -62,5 +68,11 @@ public class WithdrawnAccountFilter extends OncePerRequestFilter {
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private void write(HttpServletResponse response, ErrorCode error) throws IOException {
+        response.setStatus(error.getHttpStatus().value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        objectMapper.writeValue(response.getOutputStream(), ErrorResponse.from(error));
     }
 }

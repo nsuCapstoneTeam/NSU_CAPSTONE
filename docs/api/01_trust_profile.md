@@ -116,6 +116,7 @@ Authorization: Bearer {accessToken}
 - 증빙 확인 기록은 표시 전용이다. 곡 업로드·`VERIFIED_ARTIST` 권한·추천 Eligibility의 근거가 아니다.
 - 증빙 확인 기록은 취소하기 전까지 유효하다. 취소하면 다음 조회부터 빠지고, 취소 사실과 사유는 내보내지 않는다. 다시 넣으려면 운영자가 증빙을 다시 확인해 새로 기록한다.
 - 증빙 접수 창구는 아직 없다(NSU-145). 그 전에는 시연 서버의 팀 계정에만 기록하므로 세 항목은 시연 데이터다. 시연 DB에만 있고 운영 DB로 옮기지 않는다.
+- 아티스트가 마이페이지에서 저장하는 증빙 확인 희망 항목([21](./21_evidence_verification_wishes.md))은 접수나 Verification이 아니다. `verifications`에 넣지 않고 이 응답을 바꾸지 않는다([artist_trust_architecture/11](../adr/artist_trust_architecture/11_evidence_verification_wishes.md) D47).
 - YouTube는 OAuth 연결이 제어권 확인이다. 연결하면 넣고, 해제하면 다음 조회부터 뺀다. Spotify 주소 연결은 넣지 않는다(아래 Spotify 항목). 연결한 계정과 작업물 링크는 [06 외부 계정 API](./06_external_accounts.md)(NSU-37·79)가 보여 주며, 그 조회 API는 `verifications`를 바꾸지 않는다. YouTube Music 아티스트 채널은 `YOUTUBE`로 표시한다.
 - `SOUNDCLOUD`는 지금 나오지 않는다. SoundCloud 약관이 아티스트 전용 프로필에 API 사용을 금지해 SoundCloud 연결을 만들지 않았다([external_links/00](../adr/external_links/00_external_account_links.md) 13번). 값은 계약에 남긴다(enum 삭제는 깨지는 변경, 00 §3). 클라이언트는 이 값을 받아도 처리할 수 있어야 한다.
 - 제어권 확인 기준과 한계(관리 권한만 있는 사람, 진짜 채널인지는 확인하지 못함)는 [external_links/00](../adr/external_links/00_external_account_links.md) 5번에 있다. 화면은 "채널 제어권 확인"으로 표시하고 "인증"이라고 쓰지 않는다. `EXTERNAL_ACCOUNT`만으로는 확인 배지를 켜지 않는다(같은 ADR 5-2번).

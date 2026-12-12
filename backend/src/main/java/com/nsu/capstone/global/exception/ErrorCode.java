@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     TOO_MANY_REQUESTS("TOO_MANY_REQUESTS", HttpStatus.TOO_MANY_REQUESTS, "요청 한도를 초과했습니다."),
     RATE_LIMIT_UNAVAILABLE("RATE_LIMIT_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "요청 한도를 확인할 수 없습니다."),
+    SERVER_BUSY("SERVER_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "지금은 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."),
     VALIDATION_ERROR("VALIDATION_ERROR", HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
     EMAIL_ALREADY_EXISTS("EMAIL_ALREADY_EXISTS", HttpStatus.CONFLICT, "이미 가입된 이메일입니다. 기존 로그인 방식을 사용해 주세요."),
     SIGNUP_SESSION_INVALID("SIGNUP_SESSION_INVALID", HttpStatus.BAD_REQUEST, "유효하지 않은 가입 세션입니다."),
@@ -155,6 +156,9 @@ public enum ErrorCode {
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
     SAVED_ARTIST_BUSY("SAVED_ARTIST_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    EVIDENCE_VERIFICATION_WISH_BUSY(
+            "EVIDENCE_VERIFICATION_WISH_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    INVALID_VERIFICATION_TYPE("INVALID_VERIFICATION_TYPE", HttpStatus.BAD_REQUEST, "증빙 확인 항목 값이 올바르지 않습니다."),
     SAVED_ARTIST_LIMIT_EXCEEDED("SAVED_ARTIST_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "관심 아티스트는 100명까지 저장할 수 있습니다."),
     MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
     MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
@@ -188,6 +192,16 @@ public enum ErrorCode {
     PROFILE_IMAGE_UNAVAILABLE(
             "PROFILE_IMAGE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 프로필 이미지를 저장할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
     PROFILE_IMAGE_BUSY("PROFILE_IMAGE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
+    // 행사 무대 도면(API 20 §6)
+    UNSUPPORTED_STAGE_PLAN_FORMAT(
+            "UNSUPPORTED_STAGE_PLAN_FORMAT", HttpStatus.BAD_REQUEST, "읽을 수 있는 JPEG·PNG 이미지만 올릴 수 있습니다."),
+    STAGE_PLAN_DIMENSIONS_OUT_OF_RANGE(
+            "STAGE_PLAN_DIMENSIONS_OUT_OF_RANGE",
+            HttpStatus.BAD_REQUEST,
+            "이미지가 너무 큽니다. 긴 변 8,192px, 5천만 화소 이하로 줄여 올려 주세요."),
+    STAGE_PLAN_UNAVAILABLE(
+            "STAGE_PLAN_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 무대 도면을 저장할 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
+    STAGE_PLAN_BUSY("STAGE_PLAN_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "이미지를 처리하는 요청이 많습니다. 잠시 뒤 다시 시도해 주세요."),
     INTERNAL_SERVER_ERROR("INTERNAL_SERVER_ERROR", HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
     private final String code;

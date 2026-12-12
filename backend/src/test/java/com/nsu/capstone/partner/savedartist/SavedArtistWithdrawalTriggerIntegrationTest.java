@@ -140,6 +140,8 @@ class SavedArtistWithdrawalTriggerIntegrationTest extends SavedArtistIntegration
             try (Statement statement = connection.createStatement()) {
                 // 다른 탈퇴 트리거(V11·V25·V29)도 같은 검사를 해서, 이 트랜잭션에서만 끄고 관심 아티스트 트리거 혼자 막는지 본다
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_artist_profile");
+                statement.execute(
+                        "ALTER TABLE users DISABLE TRIGGER trg_users_erase_evidence_verification_wishes_on_withdrawal");
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_audio_url_issuances");
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal");
                 statement.execute(
