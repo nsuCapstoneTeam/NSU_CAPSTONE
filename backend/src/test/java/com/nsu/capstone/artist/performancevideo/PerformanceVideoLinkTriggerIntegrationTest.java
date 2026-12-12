@@ -239,7 +239,9 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
                         "performance_video_links_insert_guard search_path=pg_catalog, pg_temp",
                         "performance_video_links_keep_owner search_path=pg_catalog, pg_temp",
                         "performance_video_links_erase_on_withdrawal search_path=pg_catalog, pg_temp",
-                        "performance_video_links_record_deletion search_path=pg_catalog, pg_temp");
+                        "performance_video_links_record_deletion search_path=pg_catalog, pg_temp",
+                        "performance_video_links_bound_transaction search_path=pg_catalog, pg_temp",
+                        "performance_video_links_bound_record_write search_path=pg_catalog, pg_temp");
     }
 
     private static long count(Statement statement, String table) throws SQLException {

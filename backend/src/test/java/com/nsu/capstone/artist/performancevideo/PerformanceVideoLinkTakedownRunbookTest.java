@@ -180,6 +180,32 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
+    void 신고_처리_SQL이_끝날_때_커밋되지_않은_추가는_0줄이고_그_추가가_커밋된_뒤_확인_SQL이_그_줄을_지운다() throws Exception {
+        try (Connection adding = dataSource.getConnection();
+                Statement addition = adding.createStatement()) {
+            addition.execute("BEGIN");
+            addition.execute(
+                    "INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)"
+                            + " VALUES (gen_random_uuid(), '" + artist.getId() + "', 'YOUTUBE', '" + YOUTUBE_ID
+                            + "', '진행 중인 추가', now())");
+
+            List<Map<String, String>> takedown = takedownResultRows(runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, "")));
+            addition.execute("COMMIT");
+
+            assertThat(takedown).hasSize(1);
+            assertThat(takedown.get(0).get("link_id")).as("신고 처리 SQL이 지운 줄").isNull();
+            assertThat(ids()).as("신고 처리 SQL이 보지 못한 추가").hasSize(1);
+
+            List<Map<String, String>> verified =
+                    runQuery(verifySql(takedown.get(0).get("takedown_id")));
+
+            assertThat(verified).hasSize(1);
+            assertThat(verified.get(0).get("link_id")).as("확인 SQL이 지운 줄").isNotNull();
+            assertThat(ids()).isEmpty();
+        }
+    }
+
+    @Test
     void 확인_SQL은_신고_처리_뒤_들어온_기록_이전_행을_지우고_줄을_돌려주며_다시_돌리면_빈_한_줄이고_없는_ID면_줄이_없다() throws IOException {
         String takedownId =
                 runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, "")).get(0).get("takedown_id");

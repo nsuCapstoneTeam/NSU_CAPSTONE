@@ -43,6 +43,8 @@ DECLARE
     owner_id UUID;
     link_count BIGINT;
 BEGIN
+    -- 추가 트랜잭션을 1분으로 묶는다. 신고 처리 SQL이 시작될 때 아직 커밋되지 않은 추가는 기록 시각 뒤 2분 안에 끝나므로 확인을 2분 뒤에 돌린다(ADR 15번).
+    EXECUTE format('SELECT %I.performance_video_links_bound_transaction(interval ''1 minute'')', TG_TABLE_SCHEMA);
     -- 세기는 잠금 뒤의 새 스냅숏에 기댄다. 높은 격리 수준은 앞 트랜잭션의 행을 놓치므로 거절한다(V13과 같다).
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION '공연 영상 링크 추가는 READ COMMITTED에서만 처리한다: %',
@@ -140,6 +142,41 @@ BEGIN
     RETURN NULL;
 END $$;
 
+-- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(ADR 15번). 시작 뒤 max_age가 지난 쓰기는 거절하고,
+-- 남은 수명을 지금부터 max_age로 다시 건다. 이미 max_age 이하로 걸려 있으면 그대로 둔다.
+-- 이미 도는 타이머는 값만 줄여서는 다시 돌지 않으므로 0으로 끈 뒤 다시 건다(V33과 같은 방식).
+CREATE FUNCTION performance_video_links_bound_transaction(max_age interval) RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    current_limit interval := current_setting('transaction_timeout')::interval;
+BEGIN
+    IF clock_timestamp() - now() > max_age THEN
+        RAISE EXCEPTION '트랜잭션이 시작된 지 %를 넘겨 공연 영상 링크를 쓸 수 없다', max_age
+            USING ERRCODE = 'invalid_transaction_state';
+    END IF;
+    IF current_limit = interval '0' OR current_limit > max_age THEN
+        PERFORM set_config('transaction_timeout', '0', true);
+        PERFORM set_config('transaction_timeout', (extract(epoch FROM max_age) * 1000)::bigint::text, true);
+    END IF;
+END $$;
+
+-- 두 기록 표의 모든 쓰기(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)가 이 트리거를 지난다. BEFORE INSERT OR UPDATE, 1시간.
+-- 삽입 가드는 맨 앞에서 같은 함수를 1분으로 부른다(신고 처리 뒤 확인을 2분 뒤에 돌리는 근거).
+CREATE FUNCTION performance_video_links_bound_record_write() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    EXECUTE format('SELECT %I.performance_video_links_bound_transaction(interval ''1 hour'')', TG_TABLE_SCHEMA);
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_performance_video_link_deletions_bound_transaction
+    BEFORE INSERT OR UPDATE ON performance_video_link_deletions
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_bound_record_write();
+
 -- 본인 삭제, runbook 삭제, 탈퇴 트리거의 DELETE, 운영자 SQL이 모두 이 트리거를 지난다.
 CREATE TRIGGER trg_performance_video_links_record_deletion
     AFTER DELETE ON performance_video_links
@@ -154,3 +191,7 @@ CREATE TABLE performance_video_link_takedowns (
     artist_id   UUID        REFERENCES users (id),
     recorded_at TIMESTAMPTZ NOT NULL
 );
+
+CREATE TRIGGER trg_performance_video_link_takedowns_bound_transaction
+    BEFORE INSERT OR UPDATE ON performance_video_link_takedowns
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_bound_record_write();
