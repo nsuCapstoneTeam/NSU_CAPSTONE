@@ -50,6 +50,7 @@
 - 관리자 키는 사용자 API(`/api/v1/**`)에서 인증으로 인정하지 않는다. 인증이 필요한 사용자 API는 401이다.
 - 권한은 `OPERATOR` 하나다. 운영자별 권한 범위는 없다.
 - 운영자 신원은 GitHub 아이디(`^[A-Za-z0-9-]{1,39}$`)다. 증빙 감사 기록의 `operator`와 같은 형식이다.
+- 형식이 맞는 키는 DB에서 조회한다. 그 조회가 DB 연결을 연결 대기 상한(약 1초) 안에 빌리지 못하면 아는 키든 모르는 키든 `503 SERVER_BUSY`와 `Retry-After: 1`이다(00 §8). 접속기록은 남기지 않는다. 형식 밖 값은 DB를 보지 않으므로 그대로 `401`이다.
 
 ### 1.4 에러 형식과 검사 순서
 
@@ -60,9 +61,9 @@
 | 순서 | 검사 | 실패하면 |
 |---|---|---|
 | 1 | 들어온 포트가 관리자 포트다 | 404, 본문 없음 |
-| 2 | 관리자 키 인증(§1.3) | 401 `AUTHENTICATION_REQUIRED` |
+| 2 | 관리자 키 인증(§1.3) | 401 `AUTHENTICATION_REQUIRED`. 키 조회의 연결 대기는 503 `SERVER_BUSY`(§1.3) |
 | 3 | 경로가 `/api/admin/**`다 | 403 `ACCESS_DENIED` |
-| 4 | 접속기록 저장(§1.5) | 500 `INTERNAL_SERVER_ERROR` |
+| 4 | 접속기록 저장(§1.5) | 500 `INTERNAL_SERVER_ERROR`. 연결 대기는 503 `SERVER_BUSY` |
 | 5 | 경로 변수(엔드포인트마다) | 400 `INVALID_{대상}`(00 §8, 예: `INVALID_ARTIST_ID`) |
 | 6 | 쿼리 파라미터·본문 | 400 `VALIDATION_ERROR` |
 | 7 | 대상이 있다 | 404 `{대상}_NOT_FOUND` |
@@ -77,7 +78,7 @@
 
 ### 1.5 접속기록
 
-- 관리자 엔드포인트를 처리하기 전에 요청마다 접속기록 한 행을 DB에 커밋한다. 기록하지 못하면 엔드포인트를 처리하지 않고 `500 INTERNAL_SERVER_ERROR`다.
+- 관리자 엔드포인트를 처리하기 전에 요청마다 접속기록 한 행을 DB에 커밋한다. 기록하지 못하면 엔드포인트를 처리하지 않고 `500 INTERNAL_SERVER_ERROR`다. DB 연결을 연결 대기 상한(약 1초) 안에 빌리지 못해 기록하지 못하면 `503 SERVER_BUSY`와 `Retry-After: 1`이다(00 §8).
 - 남기는 것: 운영자, 키 ID, 요청 ID(§1.6), 시각, 수행 업무(메서드와 경로 패턴, `HEAD` 포함, 예: `GET /api/admin/v1/artists/{artistId}`), 대상 아티스트(경로의 `artistId`가 §2의 형식에 맞을 때).
 - 인증에 실패한 요청(401)과 공개 포트의 404는 남기지 않는다. 형식이 틀린 `artistId`(400)는 대상 없이 남긴다.
 - 접속지(IP)는 SSH 접속 기록이 맡는다. 앱이 보는 주소는 터널 끝(`127.0.0.1`)이다. 요청과 SSH 세션은 운영자 계정과 시각으로 잇는다. 운영자는 동시에 터널을 하나만 열고, 겹친 시간의 요청은 월 점검에서 후보 IP와 확인 결과로 남긴다(runbook "접속기록 점검").
@@ -178,6 +179,7 @@
 | 공개 포트로 온 요청 | 404 | 없음(본문 없음) |
 | 관리자 키가 없거나 인증되지 않음(§1.3) | 401 | `AUTHENTICATION_REQUIRED` |
 | 접속기록 저장 실패 | 500 | `INTERNAL_SERVER_ERROR` |
+| 키 조회·접속기록 저장·조회에서 DB 연결을 연결 대기 상한(약 1초) 안에 빌리지 못함. `Retry-After: 1`(00 §8) | 503 | `SERVER_BUSY` |
 | `artistId`가 정규형 UUID가 아님(§2) | 400 | `INVALID_ARTIST_ID` |
 | `page`·`size`가 숫자가 아니거나 범위 밖(00 §5) | 400 | `VALIDATION_ERROR` |
 | 계정이 없거나 역할이 `ARTIST`가 아님 | 404 | `ARTIST_NOT_FOUND` |
@@ -196,8 +198,8 @@ DB가 관여하는 경우(접속기록, 키 상태, 정렬, 페이지, 스냅샷
 |---|---|
 | 공개 포트 | 세 경로 모두 키 없이, 유효한 관리자 키로, 사용자 JWT로 부르면 404이고 본문이 없다. 접속기록 행이 생기지 않는다. `X-Forwarded-Port`·`X-Forwarded-Host`·`Forwarded`(`by="_x:<관리자 포트>"` 포함) 헤더를 관리자 포트로 꾸며도 404다. 관리자 포트를 설정하지 않은 앱에서도 404다. 컨테이너·firewall이 거절하는 요청(`TRACE`, `;` 경로)은 관리자 경로가 아닌 같은 요청과 상태·본문이 같고 접속기록이 없다 |
 | 관리자 포트의 다른 경로 | `/api/v1/artists/{id}/trust-profile`, `/actuator/health`, `/v3/api-docs`, `/.well-known/oauth-protected-resource`는 키 없이 401, 유효한 관리자 키로 403이다 |
-| 인증 | 헤더 없음, `Basic`, 빈 `Bearer`, `nsuadm_`이 없는 값, 길이가 틀린 값, 모르는 키, 만료된 키(`Clock`을 옮김), 폐기 UPDATE 바로 다음 요청, 비활성 운영자의 키, ARTIST·EVENT_PARTNER JWT는 모두 `401 AUTHENTICATION_REQUIRED`다. `?access_token=`과 폼 본문의 키도 401이다. 관리자 키로 부른 사용자 API(`/api/v1/me/events` 등)는 401이다. 어느 응답에도 `Set-Cookie`가 없다 |
-| 접속기록 | 200 응답 하나에 행 하나가 생기고 운영자, 키 ID, 요청 ID, 경로 패턴, 대상, 시각이 맞다. 응답의 `X-Request-Id`가 행의 요청 ID와 같다. 형식이 틀린 `artistId`(400)는 대상이 `null`인 행, 없는 아티스트(404)는 대상이 있는 행을 남긴다. 401은 행을 남기지 않는다. 저장이 실패하면 500이고 조회가 일어나지 않는다 |
+| 인증 | 헤더 없음, `Basic`, 빈 `Bearer`, `nsuadm_`이 없는 값, 길이가 틀린 값, 모르는 키, 만료된 키(`Clock`을 옮김), 폐기 UPDATE 바로 다음 요청, 비활성 운영자의 키, ARTIST·EVENT_PARTNER JWT는 모두 `401 AUTHENTICATION_REQUIRED`다. `?access_token=`과 폼 본문의 키도 401이다. 관리자 키로 부른 사용자 API(`/api/v1/me/events` 등)는 401이다. 풀의 연결을 모두 빌린 채 형식이 맞는 아는 키와 모르는 키로 부르면 둘 다 `503 SERVER_BUSY`와 `Retry-After: 1`이고 본문이 같다(형식 밖 값은 DB를 보지 않아 `401`). 어느 응답에도 `Set-Cookie`가 없다 |
+| 접속기록 | 200 응답 하나에 행 하나가 생기고 운영자, 키 ID, 요청 ID, 경로 패턴, 대상, 시각이 맞다. 응답의 `X-Request-Id`가 행의 요청 ID와 같다. 형식이 틀린 `artistId`(400)는 대상이 `null`인 행, 없는 아티스트(404)는 대상이 있는 행을 남긴다. 401은 행을 남기지 않는다. 저장이 실패하면 500이고 조회가 일어나지 않는다. 저장할 때 연결 대기 상한을 넘기면 503 `SERVER_BUSY`이고 조회가 일어나지 않는다 |
 | 검사 순서 | 형식이 틀린 `artistId`는 키가 없으면 401, 있으면 `INVALID_ARTIST_ID`다. 형식이 틀린 `artistId`와 `size=0`을 함께 보내면 `INVALID_ARTIST_ID`다. `size=abc`는 `ProblemDetail`이 아니라 `VALIDATION_ERROR`다. `page=-1`, `size=0`, `size=101`은 `VALIDATION_ERROR`, `size=100`은 통과다. 없는 ID와 EVENT_PARTNER의 ID는 `ARTIST_NOT_FOUND`다. 축약형 `1-2-3-4-5`는 `INVALID_ARTIST_ID`이고 접속기록의 대상이 `null`이다 |
 | 없는 경로·메서드 | 관리자 키로 부른 `/api/admin/v1/unknown`은 404, `POST /api/admin/v1/artists/{artistId}`는 405이고 둘 다 접속기록이 없다. 키 없이 부르면 401이다 관리자 키로 보낸 `HEAD /api/admin/v1/artists/{artistId}`는 `GET`과 같은 상태이고 `HEAD` 접속기록 한 행을 남긴다. `OPTIONS`는 `200`이고 기록이 없다. GET·HEAD·POST·PUT·PATCH·DELETE·OPTIONS·TRACE 어느 메서드도 `500`이 아니다 |
 | 시작 검사 | 관리자 포트가 공개 포트와 같거나 1~65535 밖이면 컨텍스트가 시작하지 않는다. 관리자 주소를 해석할 수 없으면(뒤 공백, 따옴표, 없는 호스트 이름) 컨텍스트가 시작하지 않는다 |

@@ -39,11 +39,6 @@ class CopyrightRegistrations {
     private final RegistryLookupQuota lookups;
 
     MusicView submit(UUID artistId, String musicId, FormParts parts) {
-        return MusicTransactions.unlessConnectionWaitEnds(
-                ErrorCode.COPYRIGHT_REGISTRATION_BUSY, () -> checkAndRegister(artistId, musicId, parts));
-    }
-
-    private MusicView checkAndRegister(UUID artistId, String musicId, FormParts parts) {
         requireActiveArtist(artistId);
         UUID songId = parseMusicId(musicId);
         MusicTable.OwnSong song = requireOwnSong(artistId, songId);

@@ -43,7 +43,7 @@
 - 요청 한도를 쓰지 않는다. 다른 본인 조회도 한도를 쓰지 않는다(11 §4). 곡 API 한도(`MUSIC`)를 쓰면 목록을 다시 부를 때마다 업로드 예산이 준다. 한 번의 비용은 SQL 한 문장이다(§5).
 - 본문이 없다. `multipart/*` 본문을 보내면 인증보다 먼저 `415`다. 앱이 받은 `Content-Length`가 64KiB를 넘으면 `RequestBodyLimitFilter`가 그보다 먼저 `413 REQUEST_BODY_TOO_LARGE`로 거절한다(00 §12). `MultipartEndpoints`가 메서드와 경로로 multipart를 받는 요청을 가르므로, 같은 경로의 `GET`은 받는 요청이 아니다.
 - DB만 읽는다. 저장소를 쓰지 않게 설정한 서버(`music.storage.enabled=false`)에서도 `200`이다. 시연 서버의 쓰기 차단(NSU-158)은 조회에 걸리지 않는다.
-- DB 오류(연결 대기 초과 포함)는 `500 INTERNAL_SERVER_ERROR`다. 다른 본인 조회와 같다.
+- DB 오류는 `500 INTERNAL_SERVER_ERROR`다. 다른 본인 조회와 같다. 연결 대기 초과는 [db_timeouts/03](../db_timeouts/03_connection_wait_response.md)대로 `503 SERVER_BUSY`와 `Retry-After: 1`이다(2026-12-09 바뀜, 처음에는 `500`).
 - `SecurityConfig`가 기본 응답 헤더를 바꾸지 않으므로 Spring Security의 기본 캐시 금지 헤더(`Cache-Control: no-cache, no-store, max-age=0, must-revalidate`)가 붙는다. 화면이 다시 부를 때 캐시된 응답을 받지 않는다.
 
 ## 4. 응답
@@ -271,7 +271,7 @@ ORDER BY list, <목록별 정렬 시각> DESC, id DESC
 - 재생 주소: 재생 주소 API(02 §2.5, NSU-87)가 맡는다.
 - 저장소 객체 키, 파일 SHA-256, `audioRevision`, 등록번호: 서버 사이에서만 쓰거나(04 §1.1) 화면에 필요 없다.
 - 요청 한도: 다른 본인 조회처럼 쓰지 않는다(11 §4). `MUSIC` 한도를 쓰면 목록이 업로드 예산을 줄인다.
-- 조회 전용 `503` 오류 코드: DB 연결 대기 초과는 다른 본인 조회처럼 `500`이다. 화면은 둘 다 "잠시 뒤 다시"로 처리한다. 공유 파일 `ErrorCode`를 고치지 않는다.
+- 조회 전용 `503` 오류 코드: 연결 대기 초과는 모든 API가 함께 쓰는 `503 SERVER_BUSY`다([db_timeouts/03](../db_timeouts/03_connection_wait_response.md), 2026-12-09. 처음에는 다른 본인 조회처럼 `500`이었다). 조회만의 code는 만들지 않는다.
 - 새 인덱스·마이그레이션: 두 갈래 모두 기존 인덱스를 탄다(§5). 자동 삭제를 켤 때 다시 본다(Consequences).
 - 앱 밖 알림: music_upload/05 §9가 하지 않기로 했다.
 - 외부 공개 API: 외부 데이터·서비스가 필요 없어 public-apis 목록을 보지 않았다.

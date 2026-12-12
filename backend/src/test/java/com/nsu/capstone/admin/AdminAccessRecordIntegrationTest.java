@@ -2,16 +2,19 @@ package com.nsu.capstone.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.admin.artist.application.AdminArtistQueryService;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.SQLTransientConnectionException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +24,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,7 +38,7 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
 
     private static final String SUMMARY = "/api/admin/v1/artists/{artistId}";
 
-    @Autowired
+    @MockitoSpyBean
     private PlatformTransactionManager transactionManager;
 
     @MockitoSpyBean
@@ -120,6 +123,20 @@ class AdminAccessRecordIntegrationTest extends AdminIntegrationTestBase {
         withAccessRecordWritesBlocked(() -> adminGet(artist.getId().toString())
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR")));
+
+        verify(queryService, never()).view(any());
+    }
+
+    @Test
+    void 접속기록을_저장할_연결을_기다리다_실패하면_503_SERVER_BUSY이고_조회하지_않는다() throws Exception {
+        doThrow(new CannotCreateTransactionException("연결을 열지 못했다", new SQLTransientConnectionException("대기 상한 초과")))
+                .when(transactionManager)
+                .getTransaction(any());
+
+        adminGet(artist.getId().toString())
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(jsonPath("$.code").value("SERVER_BUSY"));
 
         verify(queryService, never()).view(any());
     }
