@@ -179,6 +179,7 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 - 사유 코드와 운영자 감사 기록은 없다([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 11번). 신고 종류, 신고 처리 기록 ID, 지운 행의 `id`, 처리 시각은 접수 기록에 적는다. 지우기는 아래 "공연 영상 링크 신고 처리 SQL" 하나로 한다. 이 SQL은 지울 대상을 DB에 35일 기록하고, 같은 트랜잭션에서 그 기록의 조건으로 링크를 지운다. 표 복원이 그 링크를 되살리지 않게 하기 위해서다.
 - 영상 자체가 문제인 신고는 YouTube·Vimeo에 신고하도록 안내한다. 우리 링크를 지우는 일과 별개다.
 - 사칭 신고는 접수할 때 신고자에게 사칭한 아티스트의 프로필 주소를 함께 받는다. 대상을 모르는 경우를 줄이기 위해서다.
+- 아티스트가 링크가 사라졌다고 문의하면 아래 "공연 영상 링크 문의 처리"로 한다. 잘못 지운 링크는 표 복원으로 되살리지 않는다.
 
 ### 공연 영상 링크 찾기
 
@@ -351,3 +352,60 @@ COMMIT;
 > 신고된 계정을 특정하지 못해, 같은 영상을 등록한 모든 아티스트의 링크를 지웠어요. 직접 공연하신 영상이면 마이페이지 공연 영상에서 바로 다시 등록하실 수 있어요. 궁금한 점은 404notfound.kdy@gmail.com으로 알려 주세요.
 
 지운 링크를 다시 넣는 것은 막지 않는다. 다시 넣으면 이 절차로 다시 지운다("같은 링크를 다시 걸 때"와 같다).
+
+### 공연 영상 링크 문의 처리
+
+아티스트가 "공연 영상 링크가 사라졌다"고 문의할 때 쓴다. 잘못된 `DELETE`(운영자 실수 등)로 지운 링크는 표 복원으로 되살리지 않는다. 그 아티스트 본인의 문의가 오면 이 절차로 기록을 확인하고, 아티스트가 앱에서 다시 넣게 한다([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 16번, 2026-12-13 사용자 결정).
+
+- 운영자는 링크 표에 직접 넣지 않는다. 지운 링크 기록에는 제목과 Vimeo 해시가 없고, 앱의 추가가 주소 해석·제목 규칙·개수 상한·중복을 모두 확인한다. 되살리기는 아티스트가 마이페이지 "공연 영상"에서 같은 주소로 다시 넣는 것이다.
+- 누가 지웠는지(본인, 운영자)는 가리지 않는다. 기록에는 지운 사유와 주체가 없다.
+- 두 기록 표는 바꾸거나 지우지 않는다.
+
+1. 접수 시각과 문의 내용을 기록한다(처리 순서 1과 같다).
+2. 아래 첫 조회로 계정을 찾는다. 보낸 메일 주소가 가입 이메일과 같다는 것만으로 본인으로 보지 않는다. 첫 조회의 `email`이나 `phone`으로 따로 연락해 본인인지 확인한다([runbook board_post_takedown](./board_post_takedown.md) "작성자 요청의 본인 확인과 대상"과 같은 방식). 확인한 방법과 시각을 기록한다.
+3. 본인 확인을 마친 뒤 둘째 조회 결과로 아래 표대로 회신한다. 결과(영상 ID)는 본인 확인한 연락처로만 보낸다. 요청 메일의 보낸 사람 주소로 답장하지 않는다.
+
+요청 메일에 적힌 가입 이메일은 믿을 수 없는 값이라 `\set`으로 적지 않고 `\prompt`로 받는다. `\prompt` 줄을 먼저 하나만 입력하고, 안내가 나오면 이메일 한 줄을 그대로 붙여 넣는다. 그다음 나머지 SQL을 붙여 넣는다. 값은 `\bind` 매개변수로만 쓰인다. 읽기만 하는 조회다.
+
+```sql
+\prompt '가입 이메일: ' artist_email
+
+SELECT u.id AS artist_id, u.email, u.phone, u.role, u.status
+FROM users u
+WHERE u.email = lower(btrim($1::text))
+\bind :artist_email \g
+
+SELECT d.platform, d.video_id, max(d.deleted_at) AS last_deleted_at,
+       EXISTS (
+           SELECT 1 FROM performance_video_link_takedowns t
+           WHERE t.platform = d.platform
+             AND t.video_id = d.video_id
+             AND (t.artist_id IS NULL OR t.artist_id = d.artist_id)
+       ) AS taken_down,
+       EXISTS (
+           SELECT 1 FROM performance_video_links l
+           WHERE l.artist_id = d.artist_id
+             AND l.platform = d.platform
+             AND l.video_id = d.video_id
+       ) AS listed_now
+FROM performance_video_link_deletions d
+JOIN users u ON u.id = d.artist_id
+WHERE u.email = lower(btrim($1::text))
+  AND d.platform IS NOT NULL
+  AND d.deleted_at > now() - interval '35 days'
+GROUP BY d.artist_id, d.platform, d.video_id
+ORDER BY last_deleted_at DESC
+\bind :artist_email \g
+```
+
+| 결과 | 회신 |
+|---|---|
+| 첫 조회가 한 줄이 아님 | 계정을 찾지 못했다. 가입 이메일을 다시 받는다 |
+| 첫 조회의 `status`가 `SUSPENDED` | 정지 중에는 링크를 넣을 수 없다고 회신한다(추가는 `ACTIVE` 아티스트만) |
+| 둘째 조회의 줄이 `taken_down` 참 | 신고로 지운 영상이다. 이 절차로 되살리지 않는다. 신고가 잘못됐다는 이의면 그 신고의 접수 기록을 다시 확인하는 일로 넘긴다("공연 영상 링크 알림 문구") |
+| 둘째 조회의 줄이 `listed_now` 참 | 이미 목록에 있다고 회신한다 |
+| 둘째 조회의 줄이 둘 다 거짓 | 지운 시각과 정규 주소(`https://www.youtube.com/watch?v=<영상 ID>`, `https://vimeo.com/<영상 ID>`)를 알려 주고, 마이페이지 "공연 영상"에서 다시 넣어 달라고 회신한다. 제목은 기록에 없어 아티스트가 다시 쓴다. 해시가 있는 비공개 Vimeo 영상은 아티스트가 가진 원래 주소로 넣는다 |
+| 둘째 조회가 0줄 | 35일 안에 이 계정에서 지운 링크 기록이 없다. 그렇게 회신하고, 기억하는 영상은 마이페이지에서 다시 넣을 수 있다고 안내한다 |
+
+- 플랫폼이 빈 기록(사고로 행이 사라진 동안의 앱 삭제)은 영상을 몰라 나오지 않는다.
+- 다시 넣은 링크는 새 `id`와 새 등록 번호를 받는다. 옛 기록이 있어도 뒤의 표 복원에서 빠지지 않는다(ADR 01 16번).
