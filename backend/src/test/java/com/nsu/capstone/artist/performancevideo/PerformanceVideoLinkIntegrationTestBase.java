@@ -36,11 +36,15 @@ abstract class PerformanceVideoLinkIntegrationTestBase extends EventIntegrationT
         artist = newUser(UserRole.ARTIST, "artist@example.com");
     }
 
-    /** 링크가 users를 참조하므로 다른 테스트 클래스의 사용자 정리가 막히지 않게 지운다. */
+    /**
+     * 링크가 users를 참조하므로 다른 테스트 클래스의 사용자 정리가 막히지 않게 지운다. 링크를 지우면 지운 링크 기록이 생기고 기록 표는 외래키가 없어
+     * 사용자 정리로 지워지지 않으므로, 링크를 지운 뒤에 기록 표도 비운다. 안 비우면 만료 기록 100개 한도 시험이 앞 시험이 남긴 만료 기록에 흔들린다.
+     */
     @AfterEach
     void deletePerformanceVideoLinks() {
         jdbcTemplate.update("DELETE FROM performance_video_links");
         jdbcTemplate.update("DELETE FROM performance_video_link_takedowns");
+        jdbcTemplate.update("DELETE FROM performance_video_link_deletions");
     }
 
     /** 운영자 SQL처럼 앱을 거치지 않고 한 행을 넣는다. */
