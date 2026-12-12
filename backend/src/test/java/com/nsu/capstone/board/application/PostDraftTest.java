@@ -48,6 +48,16 @@ class PostDraftTest {
         }
     }
 
+    /** 검색어(14 §13.4)는 제목 검사를 그대로 쓴다. 짝 없는 서로게이트는 UTF-8 쿼리로 보낼 수 없어 String으로 직접 넣는다. */
+    @Test
+    void 검색어로_쓰는_제목_검사는_짝_없는_서로게이트를_거절하고_앞뒤_공백을_지운다() {
+        for (String term : new String[] {"가" + (char) 0xD83D + "나", "" + (char) 0xDC00, "가".repeat(101)}) {
+            assertThatThrownBy(() -> PostDraft.title(term)).isInstanceOfSatisfying(BusinessException.class, thrown ->
+                    assertThat(thrown.getErrorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+        }
+        assertThat(PostDraft.title("  밴드\u00a0")).isEqualTo("밴드");
+    }
+
     @Test
     void 제목_100자는_이모지여도_코드포인트로_세어_통과한다() {
         assertThat(PostDraft.parse(new PostSubmission("FREE", "😀".repeat(100), "본문"))
