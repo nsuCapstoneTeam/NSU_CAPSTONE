@@ -71,7 +71,7 @@ try {
 |---|---|---|---|---|
 | 1 | 바깥 트랜잭션이 있으면 `IllegalStateException` | 없음 | 없음 | 기다리지 않는다 |
 | 2 | 허가를 기다린다 | 잡음 | 없음 | 마감까지 남은 시간. 넘으면 `BusinessException(busy)` |
-| 3 | `getTransaction` | 잡음 | 빌림 | Hikari `connectionTimeout`(마감 밖). 넘으면 업로드·등록 정보 제출은 경로별 `503`(ADR 04 §5) |
+| 3 | `getTransaction` | 잡음 | 빌림 | Hikari `connectionTimeout`(마감 밖). 넘으면 `503 SERVER_BUSY`([db_timeouts/03](../db_timeouts/03_connection_wait_response.md), 2026-12-09. 그 전에는 경로별 `503`, ADR 04 §5) |
 | 4 | 수명 상한(`transaction_timeout`)을 확인해 걸고, `lock_timeout`을 남은 시간으로 건다. 남은 시간이 없으면 본문을 시작하지 않고 `busy` | 잡음 | 잡음 | 없음(잠금을 잡지 않는 문장) |
 | 5 | 본문. 잠금 메서드는 잠금 문장마다 `lock_timeout`을 남은 시간으로 다시 건다 | 잡음 | 잡음 | 잠금 시도마다 남은 시간 |
 | 6 | 커밋 또는 롤백. 돌아올 때 연결은 풀에 있다(D3) | 잡음 | 돌려줌 | 트랜잭션 전체는 `transaction_timeout` |
