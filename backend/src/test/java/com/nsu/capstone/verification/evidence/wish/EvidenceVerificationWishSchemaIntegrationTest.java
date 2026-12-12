@@ -8,6 +8,7 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -131,8 +132,9 @@ class EvidenceVerificationWishSchemaIntegrationTest extends EvidenceVerification
 
     @Test
     void 값_집합_앱이_받는_값_V40_CHECK_V12_CHECK가_같다() {
-        Set<String> app =
-                EvidenceVerificationWishes.WISHABLE.stream().map(Enum::name).collect(Collectors.toSet());
+        Set<String> app = Arrays.stream(EvidenceVerificationWishType.values())
+                .map(Enum::name)
+                .collect(Collectors.toSet());
 
         assertThat(checkValues("evidence_verification_wishes", "ck_evidence_verification_wishes_type"))
                 .isEqualTo(app);

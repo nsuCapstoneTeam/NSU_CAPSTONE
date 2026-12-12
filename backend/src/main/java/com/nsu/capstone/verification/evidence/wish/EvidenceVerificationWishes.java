@@ -1,18 +1,13 @@
 package com.nsu.capstone.verification.evidence.wish;
 
-import static com.nsu.capstone.trust.profile.domain.VerificationType.BUSINESS_REGISTRATION;
-import static com.nsu.capstone.trust.profile.domain.VerificationType.OFFICIAL_ACTIVITY;
-import static com.nsu.capstone.trust.profile.domain.VerificationType.PERFORMANCE_PARTICIPATION;
-
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.ArtistWriteAccess;
 import com.nsu.capstone.trust.profile.domain.VerificationType;
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,15 +30,12 @@ class EvidenceVerificationWishes {
     private final ArtistWriteAccess artistWriteAccess;
     private final Clock clock;
 
-    /** 받는 값. 응답 순서는 VerificationType 선언 순서(01 §4.3)다. */
-    static final Set<VerificationType> WISHABLE =
-            EnumSet.of(BUSINESS_REGISTRATION, PERFORMANCE_PARTICIPATION, OFFICIAL_ACTIVITY);
-
-    /** 정확히 세 값만 받는다(대소문자 구분). 받은 값은 응답과 로그에 넣지 않는다(계약 21 §7). */
+    /** {@link EvidenceVerificationWishType}의 값만 받는다(대소문자 구분). 받은 값은 응답과 로그에 넣지 않는다(계약 21 §7). */
     static VerificationType parse(String raw) {
-        return WISHABLE.stream()
+        return Arrays.stream(EvidenceVerificationWishType.values())
                 .filter(type -> type.name().equals(raw))
                 .findFirst()
+                .map(type -> VerificationType.valueOf(type.name()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_VERIFICATION_TYPE));
     }
 
