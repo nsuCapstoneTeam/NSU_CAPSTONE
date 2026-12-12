@@ -80,17 +80,20 @@ rollback_to="$last_good"
 
 # 롤백 경계: 본문 해시에 선택 필드를 더한 배포(NSU-121·191·257)를 처음 올린 태그를 .env의 NSU_BACKEND_BOUNDARY_TAG에 적어 두면,
 # 그보다 앞서 배포된 태그는 되돌릴 곳으로 내지 않는다(되돌리면 값이 조용히 사라진다). 서버에는 git이 없으므로 deploy.log의 기록 순서로 앞뒤를 가른다.
-# 경계 태그가 이미 기록돼 있거나 지금 그 태그를 배포하는 중일 때만 걸러 낸다. 키가 없으면 걸러 내지 않는다.
+# 경계 태그를 처음 배포하려는 순간 deploy.log에 `boundary-start` 줄을 남겨, 그 배포가 health에서 실패해도 경계에 닿았음을 기억한다.
+# 되돌릴 곳은 경계 첫 기록 줄 이후에만 나오고 그 앞에는 한 번도 나오지 않은 태그여야 한다(경계 이전 태그를 뒤에 다시 배포해도 제외).
+# 경계 태그가 기록에 없고 지금 배포하는 태그도 아니면(경계에 아직 안 닿음) 걸러 내지 않는다. 키가 없어도 걸러 내지 않는다.
 boundary="$(env_get NSU_BACKEND_BOUNDARY_TAG)"
 boundary_blocked=""
-if [[ -n "$boundary" && -n "$rollback_to" ]]; then
-  log="$DIR/deploy.log"
-  logged() { [[ -f "$log" ]] && grep -q -F " tag=$1 " "$log"; }
-  # 경계의 첫 기록 줄 이후에 기록된 태그인가
-  after_boundary() { [[ -f "$log" ]] && awk -v b=" tag=$boundary " -v c=" tag=$1 " 'index($0,b){s=1} s&&index($0,c){f=1} END{exit !f}' "$log"; }
-  if [[ "$tag" == "$boundary" ]] || logged "$boundary"; then
-    after_boundary "$rollback_to" || { rollback_to=""; boundary_blocked=1; }
-  fi
+log="$DIR/deploy.log"
+boundary_reached=""
+if [[ -n "$boundary" ]]; then
+  if [[ "$tag" == "$boundary" ]] || { [[ -f "$log" ]] && grep -q -F " tag=$boundary " "$log"; }; then boundary_reached=1; fi
+fi
+if [[ -n "$boundary_reached" && -n "$rollback_to" ]]; then
+  # 후보가 경계 첫 줄 앞에 없고 뒤에 있으면 통과
+  awk -v b=" tag=$boundary " -v c=" tag=$rollback_to " 'index($0,b){s=1} index($0,c){ if(s) after=1; else before=1 } END{exit !(after && !before)}' "$log" 2>/dev/null \
+    || { rollback_to=""; boundary_blocked=1; }
 fi
 rollback_hint() {
   if [[ -n "$boundary_blocked" ]]; then echo "되돌릴 태그가 없습니다(경계 이전 태그($boundary 보다 앞)로는 되돌리지 않습니다. 고쳐서 앞으로 배포하세요)"
@@ -98,6 +101,10 @@ rollback_hint() {
 }
 
 set_env "NSU_BACKEND_TAG=$tag"
+# 경계 태그를 처음 배포하려는 순간을 남긴다(이 배포가 중간에 실패해도 경계에 닿은 것으로 본다).
+if [[ -n "$boundary" && "$tag" == "$boundary" ]] && ! { [[ -f "$log" ]] && grep -q -F " tag=$boundary " "$log"; }; then
+  echo "$(date -u +%FT%TZ) boundary-start tag=$tag (경계 배포 시작)" >> "$log"
+fi
 
 echo "backend를 다시 만듭니다: $tag"
 if ! (cd "$DIR" && NSU_BACKEND_TAG="$tag" "${DOCKER[@]}" compose -f compose.yaml up -d --no-deps --force-recreate backend); then

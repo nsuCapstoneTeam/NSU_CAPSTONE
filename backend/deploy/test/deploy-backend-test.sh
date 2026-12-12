@@ -182,6 +182,29 @@ check "  PREVIOUS가 경계 이전이면 previous=없음" 1 "$(grep -c "tag=$B .
 reset
 check "키가 없으면 지금처럼 직전 태그 안내" 1 "$(FAKE_HEALTH=503 ok sha-a812bc3 >/dev/null; grep -c 'deploy-backend.sh sha-1111111' "$TMP/out")"
 
+# R1-1: 경계 태그가 뜬 뒤 health 실패 → 수정 태그로 전진. 경계 이전 태그로 되돌리라고 하지 않는다
+reset; echo "NSU_BACKEND_BOUNDARY_TAG=$B" >> "$TMP/dir/.env"
+printf 'x tag=sha-1111111 revision=r previous=없음 health=200\n' > "$TMP/dir/deploy.log"
+export FAKE_HEALTH=503
+check "경계 첫 배포 health 실패" 1 "$(ok $B)"
+check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+unset FAKE_HEALTH
+export FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
+export FAKE_HEALTH=503
+check "수정 태그도 실패" 1 "$(ok sha-bbbbbbb)"
+check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+unset FAKE_HEALTH
+check "수정 태그 성공" 0 "$(ok sha-bbbbbbb)"
+check "  previous=없음" 1 "$(grep -c "tag=sha-bbbbbbb .* previous=없음 " "$TMP/dir/deploy.log")"
+# R1-2: 경계 이전에 배포된 태그를 경계 뒤에 다시 배포해도 되돌릴 곳으로 내지 않는다
+reset; printf 'NSU_BACKEND_BOUNDARY_TAG=%s\nNSU_BACKEND_TAG=sha-1111111\nNSU_BACKEND_LAST_GOOD_TAG=sha-1111111\nNSU_BACKEND_PREVIOUS_TAG=%s\n' "$B" "$B" > "$TMP/dir/.env"
+printf 'x tag=sha-1111111 revision=r previous=없음 health=200\nx tag=%s revision=r previous=없음 health=200\nx tag=sha-1111111 revision=r previous=%s health=200\n' "$B" "$B" > "$TMP/dir/deploy.log"
+export FAKE_HEALTH=503 FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
+check "경계 이전 태그를 다시 배포한 뒤 다음 배포 실패" 1 "$(ok sha-bbbbbbb)"
+check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+unset FAKE_HEALTH
+export FAKE_REVISION="$REV"
+
 echo
 if (( fails > 0 )); then echo "실패 ${fails}건"; exit 1; fi
 echo "모두 통과"

@@ -373,17 +373,23 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ && sudo c
 
 ```bash
 sudo /opt/nsu-demo/bin/write-env.sh                           # 재부팅했거나 값을 바꾼 뒤
+# 롤백 경계 태그(NSU-121·191·257을 처음 담는 태그)를 배포하기 전이면 아래 '롤백 경계 기록'을 먼저 한다
 sudo /opt/nsu-demo/bin/deploy-backend.sh sha-<커밋 7자>        # 배포
 ```
 
 기대 출력의 마지막 줄: `<UTC 시각> tag=sha-… revision=<40자 커밋> previous=sha-… health=200 api-docs=404 api=401`. 같은 줄이 `/opt/nsu-demo/deploy.log`에 남는다(AC2의 서버 쪽 기록). 이 줄은 `/actuator/health` 200, `/v3/api-docs` 404(N8), 로그인 없는 API 401을 backend 포트(`127.0.0.1:8080`)로 직접 확인한 결과다.
 
 - **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다(롤백 경계 기록이 있으면 `.env` 값이 아니라 출력된 안내와 `previous=`를 따른다). 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다.
-- **롤백 경계 기록:** 위 배포(NSU-121·191·257)를 서버에 처음 올린 태그를 `/opt/nsu-demo/.env`에 적는다. 셋 중 가장 나중 배포의 첫 태그를 쓴다(NSU-257을 담은 첫 태그가 올라가면 그 태그로 바꾼다). 롤백 대상이 그 태그보다 앞이면 롤백 대상으로 쓰지 않고 성공 줄 `previous=`에도 적지 않는다(`없음`).
+- **롤백 경계 기록:** 위 배포(NSU-121·191·257)를 서버에 처음 올리는 태그를 **배포하기 전에** `/opt/nsu-demo/.env`에 적는다(새 `deploy-backend.sh`를 올린 뒤, 그 태그를 배포하는 명령보다 먼저). 셋 중 가장 나중 배포의 첫 태그를 쓴다(NSU-257을 담은 첫 태그가 정해지면 그 태그로 바꾼다). 롤백 대상이 그 태그보다 앞이면 롤백 대상으로 쓰지 않고 성공 줄 `previous=`에도 적지 않는다(`없음`).
 
   ```bash
-  echo 'NSU_BACKEND_BOUNDARY_TAG=sha-<경계 태그>' | sudo tee -a /opt/nsu-demo/.env   # 이미 있으면 그 줄을 고친다
+  # 이미 줄이 있으면 새로 더하지 않고 그 줄을 고친다
+  sudo grep -q '^NSU_BACKEND_BOUNDARY_TAG=' /opt/nsu-demo/.env && sudo sed -i 's/^NSU_BACKEND_BOUNDARY_TAG=.*/NSU_BACKEND_BOUNDARY_TAG=sha-<경계 태그>/' /opt/nsu-demo/.env \
+    || echo 'NSU_BACKEND_BOUNDARY_TAG=sha-<경계 태그>' | sudo tee -a /opt/nsu-demo/.env
+  sudo grep '^NSU_BACKEND_BOUNDARY_TAG=' /opt/nsu-demo/.env   # 정확히 한 줄이어야 한다
   ```
+
+  이 값이 있으면 `deploy-backend.sh`는 `deploy.log`의 기록 순서로 경계 이전 태그를 되돌릴 곳으로 내지 않는다(실패 안내와 성공 줄 `previous=`가 `없음`이 되고 '고쳐서 앞으로 배포' 안내가 나온다). 경계 태그를 처음 배포하려는 순간 `deploy.log`에 `boundary-start` 줄이 남아, 그 배포가 health에서 실패해도 경계에 닿은 것으로 본다. 경계 이전에 배포된 태그는 경계 뒤에 다시 배포해도 되돌릴 곳으로 나오지 않는다. 경계 태그가 `deploy.log`에 없고 배포하는 중도 아니면 걸러 내지 않는다. 키를 잘못 적으면 걸러 내지 않으므로 위 확인 명령으로 값을 본다.
 
   이 값이 있으면 `deploy-backend.sh`는 `deploy.log`에서 그 태그보다 앞서 배포된 태그를 되돌릴 곳으로 내지 않는다(실패 안내와 성공 줄 `previous=`가 `없음`이 되고 '고쳐서 앞으로 배포' 안내가 나온다). 경계 태그의 배포 기록이 `deploy.log`에 있어야 걸러 낸다.
 - **환경 값을 바꾼 재시작**은 인수 없이 부른다(`restart`는 바뀐 값을 읽지 않는다). 같은 확인이 돈다.
