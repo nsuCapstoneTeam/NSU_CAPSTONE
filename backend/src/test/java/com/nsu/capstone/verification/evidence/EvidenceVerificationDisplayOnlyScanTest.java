@@ -7,7 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
-import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -21,11 +21,21 @@ class EvidenceVerificationDisplayOnlyScanTest {
 
     private static final Path MAIN = Paths.get("src/main");
     private static final Path MODULE = Paths.get("src/main/java/com/nsu/capstone/verification/evidence");
+    private static final Path WISH = MODULE.resolve("wish");
     private static final List<String> FORBIDDEN = List.of("verification.evidence", "evidence_verification");
+    private static final Pattern WRITE_STATEMENT =
+            Pattern.compile("\\b(INSERT|UPDATE|DELETE)\\b", Pattern.CASE_INSENSITIVE);
 
-    /** 이 모듈이 만든 마이그레이션만 테이블 이름을 쓸 수 있다. */
-    private static final Set<String> ALLOWED_MIGRATIONS =
-            Set.of("src/main/resources/db/migration/V12__create_evidence_verifications.sql");
+    /** 이 모듈이 만든 마이그레이션만 테이블 이름을 쓸 수 있다. 희망 항목 표의 마이그레이션은 번호가 바뀌어도 맞게 이름 끝으로 고른다. */
+    private static final String V12 = "src/main/resources/db/migration/V12__create_evidence_verifications.sql";
+
+    private static final String WISH_MIGRATION_SUFFIX = "__create_evidence_verification_wishes.sql";
+
+    private static boolean isAllowedMigration(Path path) {
+        String name = path.toString().replace('\\', '/');
+        return name.equals(V12)
+                || (name.startsWith("src/main/resources/db/migration/") && name.endsWith(WISH_MIGRATION_SUFFIX));
+    }
 
     @Test
     void 모듈_밖_운영_파일은_증빙_확인_패키지나_테이블_이름을_문자열로도_쓰지_않는다() throws IOException {
@@ -33,7 +43,7 @@ class EvidenceVerificationDisplayOnlyScanTest {
         try (Stream<Path> files = Files.walk(MAIN)) {
             violations = files.filter(Files::isRegularFile)
                     .filter(path -> !path.startsWith(MODULE))
-                    .filter(path -> !ALLOWED_MIGRATIONS.contains(path.toString().replace('\\', '/')))
+                    .filter(path -> !isAllowedMigration(path))
                     .filter(EvidenceVerificationDisplayOnlyScanTest::mentionsForbidden)
                     .map(Path::toString)
                     .toList();
@@ -54,6 +64,82 @@ class EvidenceVerificationDisplayOnlyScanTest {
         }
 
         assertThat(hits).isNotEmpty();
+    }
+
+    @Test
+    void 희망_항목_마이그레이션_예외는_파일_하나뿐이다() throws IOException {
+        try (Stream<Path> files = Files.walk(MAIN.resolve("resources/db/migration"))) {
+            assertThat(files.filter(path -> path.toString().endsWith(WISH_MIGRATION_SUFFIX)))
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void 모듈에서_wish_밖의_파일은_희망_항목_표와_패키지를_쓰지_않는다() throws IOException {
+        List<String> violations;
+        try (Stream<Path> files = Files.walk(MODULE)) {
+            violations = files.filter(Files::isRegularFile)
+                    .filter(path -> !path.startsWith(WISH))
+                    .filter(path ->
+                            mentions(path, List.of("evidence_verification_wishes", "verification.evidence.wish")))
+                    .map(Path::toString)
+                    .toList();
+        }
+
+        assertThat(violations).as("희망 항목에 닿는 wish 밖 파일").isEmpty();
+    }
+
+    @Test
+    void wish_패키지의_파일은_기록_표를_쓰지_않는다() throws IOException {
+        List<String> violations;
+        try (Stream<Path> files = Files.walk(WISH)) {
+            violations = files.filter(Files::isRegularFile)
+                    .filter(path ->
+                            mentions(path, List.of("evidence_verifications", "evidence_verification_audit_events")))
+                    .map(Path::toString)
+                    .toList();
+        }
+
+        assertThat(violations).as("기록 표에 닿는 wish 파일").isEmpty();
+    }
+
+    @Test
+    void 모듈에서_wish_밖의_파일에는_SQL_쓰기_문장이_없다() throws IOException {
+        List<String> violations;
+        try (Stream<Path> files = Files.walk(MODULE)) {
+            violations = files.filter(Files::isRegularFile)
+                    .filter(path -> !path.startsWith(WISH))
+                    .filter(path -> matches(path, WRITE_STATEMENT))
+                    .map(Path::toString)
+                    .toList();
+        }
+
+        assertThat(violations).as("SQL 쓰기 문장이 있는 wish 밖 파일").isEmpty();
+    }
+
+    @Test
+    void 쓰기_문장_스캔이_실제로_wish_안의_쓰기_문장을_찾을_수_있다() throws IOException {
+        try (Stream<Path> files = Files.walk(WISH)) {
+            assertThat(files.filter(Files::isRegularFile).filter(path -> matches(path, WRITE_STATEMENT)))
+                    .isNotEmpty();
+        }
+    }
+
+    private static boolean mentions(Path path, List<String> words) {
+        try {
+            String content = Files.readString(path);
+            return words.stream().anyMatch(content::contains);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean matches(Path path, Pattern pattern) {
+        try {
+            return pattern.matcher(Files.readString(path)).find();
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static boolean mentionsForbidden(Path path) {

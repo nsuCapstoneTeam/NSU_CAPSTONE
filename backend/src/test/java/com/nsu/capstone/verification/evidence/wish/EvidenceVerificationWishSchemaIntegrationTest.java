@@ -8,6 +8,11 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /** 저장과 DB(계약 21 §10 "저장과 DB"). */
@@ -122,5 +127,30 @@ class EvidenceVerificationWishSchemaIntegrationTest extends EvidenceVerification
             }
         }
         assertThat(rows(artist)).isZero();
+    }
+
+    @Test
+    void 값_집합_앱이_받는_값_V40_CHECK_V12_CHECK가_같다() {
+        Set<String> app =
+                EvidenceVerificationWishes.WISHABLE.stream().map(Enum::name).collect(Collectors.toSet());
+
+        assertThat(checkValues("evidence_verification_wishes", "ck_evidence_verification_wishes_type"))
+                .isEqualTo(app);
+        assertThat(checkValues("evidence_verifications", "ck_evidence_verifications_type"))
+                .isEqualTo(app);
+    }
+
+    private Set<String> checkValues(String table, String constraint) {
+        String definition = jdbcTemplate.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = ?::regclass AND conname = ?",
+                String.class,
+                table,
+                constraint);
+        Matcher matcher = Pattern.compile("'([A-Z_]+)'").matcher(definition);
+        Set<String> values = new HashSet<>();
+        while (matcher.find()) {
+            values.add(matcher.group(1));
+        }
+        return values;
     }
 }
