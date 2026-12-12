@@ -1,23 +1,23 @@
 # ADR: 자유게시판 게시글 검색
 
 - 상태: **Proposed** (PR 리뷰에서 확정)
-- 결정일: **2026-12-12** (NSU-255 설계 세션, 김동엽). Linear priority가 Medium이라 pstack architect는 돌리지 않았다. Flyway 마이그레이션(V36)과 계약 추가가 있어 위험도는 HIGH다(`AGENTS.md` 개발 워크플로).
+- 결정일: **2026-12-12** (NSU-255 설계 세션, 김동엽). Linear priority가 Medium이라 pstack architect는 돌리지 않았다. Flyway 마이그레이션(V35)과 계약 추가가 있어 위험도는 HIGH다(`AGENTS.md` 개발 워크플로).
 - 관련: [14 게시판 API](../../api/14_board_posts.md) §0·§7·§10·§13.4, [00 공통 규칙 §5.1·§8](../../api/00_conventions.md), [15 행사 찾기 API §3.2](../../api/15_event_search.md)(쿼리를 그대로 읽는 선례), [ADR board_posts/01](./01_board_post_list_and_detail.md) 결정 3·6·7·8·9와 "분류마다 부분 인덱스(V33)", [ADR db_timeouts/00 결정 3·4](../db_timeouts/00_statement_and_socket_timeout.md), [ADR user_request_limit/00](../user_request_limit/00_per_account_request_limits.md), SSOT `BOARD-141`·`SEC-120`, NSU-255, NSU-59, NSU-220
-- 선행 PR: 없다. 목록·상세(NSU-59, #419)와 V33은 main에 있다(2026-12-12 `f67c875d` 기준). 같은 파일을 고치는 게시글 수정(NSU-220, #433)과 회원 탈퇴(NSU-167, #428)는 열려 있다(아래 "번호와 겹치는 PR").
+- 선행 PR: 없다. 목록·상세(NSU-59, #419)와 V33은 main에 있다(2026-12-12 `f67c875d` 기준). 같은 파일을 고치는 게시글 수정(NSU-220, #433)은 2026-12-12 머지되어(`f0f22d16`) 이 브랜치에 합쳤다. 회원 탈퇴(NSU-167, #428)는 열려 있다(아래 "번호와 겹치는 PR").
 - 번호: `board_posts/02`는 NSU-220(#433)의 `02_board_post_edit.md`가 쓴다. 그래서 이 ADR은 03이다.
 
 ---
 
 ## Decision
 
-목록 API(`GET /api/v1/board-posts`)에 검색어 `q`를 더한다. 새 엔드포인트, 응답 필드, 오류 코드는 없다. 제목·본문의 trigram GIN 부분 인덱스 둘을 V36으로 더한다.
+목록 API(`GET /api/v1/board-posts`)에 검색어 `q`를 더한다. 새 엔드포인트, 응답 필드, 오류 코드는 없다. 제목·본문의 trigram GIN 부분 인덱스 둘을 V35으로 더한다.
 
 1. **모양**: `q`(선택)를 `category`·`cursor`·`size`와 함께 받는다. 정렬, 쪽 크기, cursor, 응답(`{items, nextCursor}`), 지운 글을 빼는 규칙은 목록과 같다. 결과는 같은 분류의 목록에서 맞는 글만 남긴 것이다. 관련도 순서, 강조 표시, 결과 수는 없다. `q`를 보내지 않으면 지금 목록과 같다.
 2. **맞는 글**: 제목, 본문, 작성자 표시 이름(14 §4.1) 가운데 하나라도 검색어를 포함하면 맞는다. 검색어는 한 덩어리로 찾는다(가운데 공백도 글자다). 세 칸을 이어 붙여 찾지 않는다. 영문(A~Z) 대소문자는 구별하지 않는다(PostgreSQL `ILIKE`). 다른 문자의 대소문자 처리는 DB 로케일을 따르고 계약하지 않는다. `%`·`_`·`\`는 와일드카드가 아니라 글자다.
 3. **작성자 이름**: 응답의 `author.name`과 같은 값으로만 맞는다. ARTIST는 활동명, EVENT_PARTNER는 소속이 있으면 소속, 없으면 담당자 이름이다. 탈퇴한 작성자와 프로필이 없는 작성자(`author.name = null`)는 이름으로 맞지 않는다. 소속이 있는 EVENT_PARTNER의 담당자 이름(화면에 보이지 않는 이름)으로도 맞지 않는다. 정지된 작성자는 목록처럼 이름이 보이므로 이름으로 맞는다.
 4. **검색어 규칙**: 14 §3의 제목 규칙으로 정리하고 검사한다. 앞뒤 공백을 지운 뒤 1~100자(코드포인트)이고 제어 문자·U+2028·U+2029가 없어야 한다. 어기면 `400 VALIDATION_ERROR`다. `q=`(빈 값)와 공백만 든 값도 `400`이다. 검색하지 않으려면 `q`를 빼고 보낸다. `q`를 두 번 이상 보내면 `400 VALIDATION_ERROR`다. 쉼표는 글자다(`q=a,b`는 `a,b`를 찾는다). 퍼센트 인코딩이 틀린 쿼리는 00 §8대로 Spring 표준 `400`(`ProblemDetail`)이고, 검색어를 버린 목록을 주지 않는다.
 5. **노출**: 검색 결과는 같은 분류 목록의 부분 집합이다. 지운 글은 나오지 않는다. 정지된 작성자의 글은 목록처럼 나온다. `author.name`이 `null`인 글(탈퇴한 작성자, 프로필이 없는 작성자)도 목록에 있으면 나오고, 제목·본문으로만 맞는다. 탈퇴한 작성자의 글을 목록에 남길지는 NSU-167(#428)이 정하고 검색은 목록을 따른다(#428은 탈퇴할 때 그 사람의 글을 지운다). 검색 문장은 목록 문장에 조건 하나를 더해 만든다. 그래서 목록의 열·조건이 바뀌면 검색도 같이 바뀐다. 테스트가 "검색 결과 = 목록에서 맞는 글만 남긴 것"과 "검색 문장에서 검색 조건을 빼면 목록 문장"을 강제한다.
-6. **인덱스(V36)**: `pg_trgm` 확장과 trigram GIN 부분 인덱스 둘(`idx_board_posts_title_trgm`, `idx_board_posts_body_trgm`. `WHERE deleted_at IS NULL`, `fastupdate = off`)을 만든다. 3글자 이상의 드문 검색어는 두 인덱스와 V24의 작성자 유니크 인덱스를 비트맵 OR로 찾는다. 흔한 검색어는 목록 인덱스를 최신순으로 읽으며 거른다. 검색어에서 쓸 만한 trigram이 나오지 않으면(1~2글자, 기호·공백만 든 `---`, 한 글자 낱말만 든 `a-b`) 인덱스를 못 쓰거나 후보를 거의 줄이지 못한다. 그때 쪽 하나는 `board_posts`를 많아야 한 번 순차로 읽는다. 순차 읽기는 지운 글과 TOAST를 포함한 표 전체다(받아들인 위험). 비용은 글자 수가 아니라 패턴에서 나오는 trigram으로 갈린다. 두 인덱스는 이름이 아니라 정의 문자열(`pg_get_indexdef`) 두 개로 식별한다. 만드는 V36 끝, 배포 직전 확인, 지우는 롤백 SQL이 모두 같은 두 문자열로 판정한다(`IF NOT EXISTS`와 `DROP INDEX IF EXISTS`는 이름만 보기 때문이다).
+6. **인덱스(V35)**: `pg_trgm` 확장과 trigram GIN 부분 인덱스 둘(`idx_board_posts_title_trgm`, `idx_board_posts_body_trgm`. `WHERE deleted_at IS NULL`, `fastupdate = off`)을 만든다. 3글자 이상의 드문 검색어는 두 인덱스와 V24의 작성자 유니크 인덱스를 비트맵 OR로 찾는다. 흔한 검색어는 목록 인덱스를 최신순으로 읽으며 거른다. 검색어에서 쓸 만한 trigram이 나오지 않으면(1~2글자, 기호·공백만 든 `---`, 한 글자 낱말만 든 `a-b`) 인덱스를 못 쓰거나 후보를 거의 줄이지 못한다. 그때 쪽 하나는 `board_posts`를 많아야 한 번 순차로 읽는다. 순차 읽기는 지운 글과 TOAST를 포함한 표 전체다(받아들인 위험). 비용은 글자 수가 아니라 패턴에서 나오는 trigram으로 갈린다. 두 인덱스는 이름이 아니라 정의 문자열(`pg_get_indexdef`) 두 개로 식별한다. 만드는 V35 끝, 배포 직전 확인, 지우는 롤백 SQL이 모두 같은 두 문자열로 판정한다(`IF NOT EXISTS`와 `DROP INDEX IF EXISTS`는 이름만 보기 때문이다).
 7. **실행 계획**: 검색 트랜잭션의 첫 문장에서 `set_config('plan_cache_mode', 'force_custom_plan', true)`를 부른다. 그 트랜잭션 안의 문장만 검색어 값을 보고 계획을 세운다. generic plan은 검색어를 모른 채 최신순 인덱스를 거르는 계획을 골라, 드문 검색어가 10만 행에서 524ms 걸렸다(custom plan은 7ms 이하). 같은 트랜잭션에 수명 상한 10초(`transaction_timeout`)를 건다. `statement_timeout`(10초)은 문장마다 새로 재므로 문장 여러 개(프로필 둘, 후보 확인, 글, 표시 이름)의 합을 묶지 못한다. 넘으면 DB가 연결을 끊고 `500`이다. 거는 방식은 V33의 머리와 같은 짝이다. 첫 문장이 `set_config('transaction_timeout', :zero, true)`로 물려받은 타이머를 끄고, 바로 다음 문장이 `set_config('transaction_timeout', :limit, true)`(10초)와 `plan_cache_mode`를 함께 건다. 두 문장 사이에 앱 코드는 없다. 물려받은 값(역할·DB·연결 옵션의 `transaction_timeout`)이 무엇이든 같은 10초가 걸리므로, 그 값 때문에 검색만 실패하는 길이 없다. 보장 범위: DB 타이머는 둘째 문장에서 타이머를 건 때부터 `COMMIT` 처리 시작까지 10초를 묶는다(V33 설명과 같은 끝점). 그 구간에서 타이머가 끝나면 DB가 연결을 끊고 `500`이다. PostgreSQL은 커밋을 확정하는 처리 안에서 타이머를 끄므로, 그 지점을 지난 뒤 커밋이 길어진 요청은 10초를 넘어도 `200`일 수 있다. 그 앞(연결 대여, `BEGIN`과 격리 수준 설정, 첫 문장)은 앱 코드가 끼지 않는 드라이버 왕복이라 이 상한 밖이다. 검색어가 없는 목록은 두 문장을 보내지 않는다.
 8. **같은 시점 읽기**: 작성자 이름 찾기, 글 찾기, 쪽의 작성자 이름 읽기를 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 한다(ADR 01 결정 7과 같다). 그래서 이름으로 맞은 글과 응답의 이름이 같은 시점의 값이다.
 9. **모듈 경계**: board는 프로필 표를 읽지 않는다. `CommunityAuthors`에 "표시 이름이 검색어에 맞는 작성자 id"를 묻는 메서드(`MANDATORY`)를 더하고, 아티스트·EVENT_PARTNER 프로필 모듈이 각자 자기 표에서 찾는다. EVENT_PARTNER의 "소속이 있으면 소속" 판단은 `EventPartnerProfiles`의 한 메서드를 표시와 검색이 함께 쓴다. board는 받은 id를 배열 하나로 `author_id = ANY(:authorIds)`에 넘긴다. `board.application`(6개)과 `community.author`(2개)의 공개 타입 수는 그대로다.
@@ -75,7 +75,7 @@
 | 프로필 이름 찾기(프로필 10만, 인덱스 없음) | 20~40ms |
 | 로케일 | `en_US.utf8`·`C.UTF-8`(libc)은 `show_trgm('공연장')`이 4개다. libc `C`와 builtin(ctype `C`)은 빈 배열이라 한글 검색이 인덱스를 못 쓴다(결과는 같다) |
 
-3,000행(V24·V33·V36 모양의 인덱스, 짧은 한국어 글, `ANALYZE` 뒤)에서 검색 문장 6개의 custom plan 모양도 봤다. 검색어는 넷이다(드문 5글자 40건, 흔한 4글자 630건, 흔한 2글자 1,171건, 드문 2글자 0건). 작성자 배열은 빈 것과 3명이다. 48개 계획이 아래 셋으로 나뉜다.
+3,000행(V24·V33·V35 모양의 인덱스, 짧은 한국어 글, `ANALYZE` 뒤)에서 검색 문장 6개의 custom plan 모양도 봤다. 검색어는 넷이다(드문 5글자 40건, 흔한 4글자 630건, 흔한 2글자 1,171건, 드문 2글자 0건). 작성자 배열은 빈 것과 3명이다. 48개 계획이 아래 셋으로 나뉜다.
 
 | 검색어 | 분류 없음·모집·자유, 첫 쪽·다음 쪽 |
 |---|---|
@@ -94,7 +94,7 @@
 | 확장성 | 드문 검색어의 비용이 글 수와 거의 무관하다. trigram이 없거나 적은 검색어만 글 수에 비례한다 | 모든 드문 검색어가 글 수에 비례한다 | A와 비슷 | 1글자만 글 수에 비례 |
 | 운영 부담 | 마이그레이션 하나와 배포 직전 확인. 신뢰 확장이고 RDS가 지원한다 | 없음 | A와 같다 | 테스트·로컬 이미지와 RDS에 없다. 이미지(강석윤 님 영역)와 배포 DB부터 바꿔야 한다 |
 | 사용자 경험 | 대부분 검색이 바로 나온다. trigram이 없거나 적은 드문 검색어만 글이 많아지면 느려진다 | 글이 늘수록 모든 검색이 느려진다 | A와 비슷 | 가장 고르다 |
-| 구현량 | V36, 인덱스 정의 검사, 실행 계획 테스트 | 가장 적다 | A와 같다 | 이미지·배포 변경까지 |
+| 구현량 | V35, 인덱스 정의 검사, 실행 계획 테스트 | 가장 적다 | A와 같다 | 이미지·배포 변경까지 |
 
 - 권장 이유: 정확성·보안은 같다. 성능·확장성·사용자 경험에서 A가 B보다 낫고, D는 지금 쓸 수 없다. 검색이 쓰기보다 많은 화면이라 C보다 GIN을 고른다. A의 비용은 쓰기 약 1ms와 디스크다. 게시글 쓰기는 계정별 한도(`BOARD_POST`, 한 시간 35건)로 묶여 있다.
 - `fastupdate = off`: 쓰기마다 바로 인덱스에 넣는다. 켜면 대기 목록에 모았다가 한꺼번에 넣어, 가끔 한 쓰기가 길어지고 대기 목록이 길면 검색도 그만큼 더 읽는다. 게시글 쓰기는 적어 쓰기마다 넣는 비용(약 1ms)이 작다.
@@ -179,9 +179,9 @@
 - 알아챌 신호: 시연 서버 nginx 접근 로그(`nsu_access`)의 `/api/v1/board-posts` 처리 시간. 검색어는 쿼리라 그 로그에 없다(경로만 남는다). 작성자 후보가 1만 명을 넘으면 앱이 경고 로그(수만)를 남긴다.
 - 다시 볼 조건: `pg_table_size('board_posts')`가 45MB를 넘거나(trigram이 없는 드문 검색어가 약 0.2~0.3초가 되는 크기), 게시판 경로에서 1초를 넘는 요청이 이어지면 다시 잰다. 순차 읽기는 지운 글도 읽으므로 지우지 않은 글 수가 아니라 표 크기로 본다. 그때 2-gram 인덱스(pg_bigm 등)와 계정별 읽기 한도(ADR 01의 조건)를 함께 본다.
 
-### V36 마이그레이션
+### V35 마이그레이션
 
-#### V36 스케치
+#### V35 스케치
 
 ```sql
 -- 게시글 검색(14 §13.4, ADR board_posts/03 결정 6). 제목·본문의 trigram 부분 인덱스를 둔다.
@@ -211,7 +211,7 @@ BEGIN
            AND pg_get_indexdef(i.indexrelid) IN (
                'CREATE INDEX idx_board_posts_title_trgm ON public.board_posts USING gin (title gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)',
                'CREATE INDEX idx_board_posts_body_trgm ON public.board_posts USING gin (body gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)')) <> 2 THEN
-        RAISE EXCEPTION 'board_posts의 trigram 인덱스 둘이 V36 정의와 다르다(같은 이름의 다른 객체가 있을 수 있다)';
+        RAISE EXCEPTION 'board_posts의 trigram 인덱스 둘이 V35 정의와 다르다(같은 이름의 다른 객체가 있을 수 있다)';
     END IF;
 END $$;
 ```
@@ -231,13 +231,13 @@ CREATE INDEX idx_board_posts_title_trgm ON public.board_posts USING gin (title g
 - `CREATE EXTENSION`은 `board_posts`를 잠그지 않는다.
 - 첫 `CREATE INDEX`가 `board_posts`에 `SHARE` 락을 잡고 커밋까지 쥔다. 작성·수정·삭제(`ROW EXCLUSIVE`)는 기다리고, 목록·상세·검색(`ACCESS SHARE`)은 막히지 않는다. 3초 넘게 기다린 쓰기는 앱의 잠금 상한으로 `503 BOARD_POST_BUSY`다(14 §7.2).
 - 락을 3초 안에 얻지 못하거나(`lock_timeout`), `SET`부터 커밋 시작까지 10초를 넘으면(`transaction_timeout`) 파일 전체가 되돌아간다. 앱이 뜨지 않아 배포가 실패하고 데이터는 바뀌지 않는다(V33과 같다, ADR 01 "잠금과 순서").
-- Flyway는 마이그레이션과 기록을 연결 둘로 따로 커밋한다(ADR 01 "잠금과 순서"). V36이 커밋된 뒤 기록이 커밋되기 전에 앱이 멈추면 다음 기동에서 V36이 다시 돈다. `IF NOT EXISTS`라 확장·인덱스가 그대로 지나가고 기록만 남는다. V33처럼 사람이 돌리는 복구 파일이 필요 없다.
+- Flyway는 마이그레이션과 기록을 연결 둘로 따로 커밋한다(ADR 01 "잠금과 순서"). V35이 커밋된 뒤 기록이 커밋되기 전에 앱이 멈추면 다음 기동에서 V35이 다시 돈다. `IF NOT EXISTS`라 확장·인덱스가 그대로 지나가고 기록만 남는다. V33처럼 사람이 돌리는 복구 파일이 필요 없다.
 - 이미 인덱스가 있어도 `CREATE INDEX IF NOT EXISTS`는 표에 `SHARE` 락을 잡은 뒤 이름을 본다(일회용 컨테이너의 `pg_locks`로 확인). 만들 것이 없어 바로 커밋되므로 짧다.
-- `IF NOT EXISTS`는 이름만 본다. 같은 스키마의 다른 표·객체가 그 이름을 쓰거나, 정의가 다르거나, 무효 인덱스여도 지나간다. 그래서 V36 끝의 `DO` 블록이 `board_posts`에 두 정의의 유효 인덱스가 있는지 보고, 아니면 예외로 파일 전체를 되돌린다. 일회용 컨테이너에서 다른 표에 `idx_board_posts_body_trgm`을 둔 경우 `already exists, skipping` 뒤 이 블록이 실패하는 것과, 정의가 같은 DB에서는 지나가는 것을 확인했다. 배포 직전 확인은 같은 판정을 배포 전에 미리 하고, CI의 인덱스 정의 검사가 빈 DB에서 정의를 본다. `DO` 블록은 V8·V29가 먼저 썼다.
+- `IF NOT EXISTS`는 이름만 본다. 같은 스키마의 다른 표·객체가 그 이름을 쓰거나, 정의가 다르거나, 무효 인덱스여도 지나간다. 그래서 V35 끝의 `DO` 블록이 `board_posts`에 두 정의의 유효 인덱스가 있는지 보고, 아니면 예외로 파일 전체를 되돌린다. 일회용 컨테이너에서 다른 표에 `idx_board_posts_body_trgm`을 둔 경우 `already exists, skipping` 뒤 이 블록이 실패하는 것과, 정의가 같은 DB에서는 지나가는 것을 확인했다. 배포 직전 확인은 같은 판정을 배포 전에 미리 하고, CI의 인덱스 정의 검사가 빈 DB에서 정의를 본다. `DO` 블록은 V8·V29가 먼저 썼다.
 
 #### 배포 직전 확인
 
-V36을 담은 앱을 배포하기 직전에 대상 DB에서 아래를 차례로 돌린다. 방식은 ADR 01 "배포 직전 확인"과 같다. 읽기 전용이고, 앱을 멈추지 않으며, 결과(조회 값과 판정 번호)를 배포 기록에 남긴다. 표나 기록이 없으면 그 표를 읽는 조회는 생략한다. 앞 배포가 실패해 V36 이미지 컨테이너가 재시작을 되풀이하면, ADR 01의 첫머리대로 기존 롤백(`deploy-backend.sh <V36 전 정상 태그>`)으로 V36 파일이 없는 이미지로 바꾼 뒤 (나)·(다)를 다시 읽어 판정한다.
+V35을 담은 앱을 배포하기 직전에 대상 DB에서 아래를 차례로 돌린다. 방식은 ADR 01 "배포 직전 확인"과 같다. 읽기 전용이고, 앱을 멈추지 않으며, 결과(조회 값과 판정 번호)를 배포 기록에 남긴다. 표나 기록이 없으면 그 표를 읽는 조회는 생략한다. 앞 배포가 실패해 V35 이미지 컨테이너가 재시작을 되풀이하면, ADR 01의 첫머리대로 기존 롤백(`deploy-backend.sh <V35 전 정상 태그>`)으로 V35 파일이 없는 이미지로 바꾼 뒤 (나)·(다)를 다시 읽어 판정한다.
 
 ```sql
 -- (가) 서버, 표와 기록, 확장, 로케일
@@ -247,7 +247,7 @@ SELECT to_regclass('public.board_posts') AS board_posts,
 SELECT name, installed_version FROM pg_available_extensions WHERE name = 'pg_trgm';
 SELECT has_database_privilege('<앱 DB 계정>', current_database(), 'CREATE') AS can_create_extension;
 SELECT datlocprovider, datctype FROM pg_database WHERE datname = current_database();
--- (나) 기록. flyway_history가 있을 때만. V33·V36은 번호가 바뀌어도 설명으로 찾는다
+-- (나) 기록. flyway_history가 있을 때만. V33·V35은 번호가 바뀌어도 설명으로 찾는다
 SELECT version, description, success
   FROM flyway_schema_history
  WHERE version = '24'
@@ -265,36 +265,36 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
  ORDER BY c.relname;
 ```
 
-번호 순서대로 보고, 처음 맞는 경우를 따른다. 그 전에, (다)에 `on_table`이 `board_posts`가 아닌 행(다른 표의 인덱스, 또는 `relkind`가 `i`가 아닌 객체)이 있으면 번호와 상관없이 5번이다. V36은 그 이름을 지나간 뒤 끝의 확인에서 실패하고, 롤백 SQL도 그 객체를 건드리면 안 된다.
+번호 순서대로 보고, 처음 맞는 경우를 따른다. 그 전에, (다)에 `on_table`이 `board_posts`가 아닌 행(다른 표의 인덱스, 또는 `relkind`가 `i`가 아닌 객체)이 있으면 번호와 상관없이 5번이다. V35은 그 이름을 지나간 뒤 끝의 확인에서 실패하고, 롤백 SQL도 그 객체를 건드리면 안 된다.
 
-0. 표가 있는데 V33 기록이 없다: V33이 같은 배포에서 먼저 돈다. ADR 01 "배포 직전 확인"을 먼저 따르고, 그 절이 배포하라고 할 때만 아래로 내려온다. 두 기준(V33의 행 500건·1MB와 아래 4번)을 모두 만족해야 배포한다. 표가 이미 있고 V36 기록이 없으므로 3번(새 DB)이 아니라 4번(기존 표의 인덱스 상태와 크기 기준)으로 판정한다.
-1. `pg_trgm` 행이 없다(확장을 쓸 수 없는 서버): 배포하지 않는다(5번). 행이 있고 `installed_version`이 비었는데 `can_create_extension`이 거짓이면, DB 관리 계정으로 `CREATE EXTENSION IF NOT EXISTS pg_trgm;`을 먼저 돌린 뒤 (가)부터 다시 본다. 확장이 있으면 V36의 `CREATE EXTENSION`은 권한 없이도 지나간다(일회용 컨테이너에서 확인).
-2. V36 기록(`success = true`)이 있다: V36은 다시 돌지 않는다. 인덱스 둘의 `indexdef`가 위 정의와 같고 `indisvalid`가 참이면 배포한다. 아니면 5번이다.
-3. `board_posts`가 없다: Flyway 기록 표가 없거나 V24 기록이 없으면 새 DB다. V24·V33·V36이 빈 표에 차례로 돈다. 배포한다. V24 기록이 있는데 표가 없으면 5번이다.
-4. V24 기록이 `success = true`로 있고 V36 기록이 없다.
+0. 표가 있는데 V33 기록이 없다: V33이 같은 배포에서 먼저 돈다. ADR 01 "배포 직전 확인"을 먼저 따르고, 그 절이 배포하라고 할 때만 아래로 내려온다. 두 기준(V33의 행 500건·1MB와 아래 4번)을 모두 만족해야 배포한다. 표가 이미 있고 V35 기록이 없으므로 3번(새 DB)이 아니라 4번(기존 표의 인덱스 상태와 크기 기준)으로 판정한다.
+1. `pg_trgm` 행이 없다(확장을 쓸 수 없는 서버): 배포하지 않는다(5번). 행이 있고 `installed_version`이 비었는데 `can_create_extension`이 거짓이면, DB 관리 계정으로 `CREATE EXTENSION IF NOT EXISTS pg_trgm;`을 먼저 돌린 뒤 (가)부터 다시 본다. 확장이 있으면 V35의 `CREATE EXTENSION`은 권한 없이도 지나간다(일회용 컨테이너에서 확인).
+2. V35 기록(`success = true`)이 있다: V35은 다시 돌지 않는다. 인덱스 둘의 `indexdef`가 위 정의와 같고 `indisvalid`가 참이면 배포한다. 아니면 5번이다.
+3. `board_posts`가 없다: Flyway 기록 표가 없거나 V24 기록이 없으면 새 DB다. V24·V33·V35이 빈 표에 차례로 돈다. 배포한다. V24 기록이 있는데 표가 없으면 5번이다.
+4. V24 기록이 `success = true`로 있고 V35 기록이 없다.
    - (다)가 빈 결과이고, 행 1,000건 이하, 표 1MB(1,048,576바이트, TOAST 포함) 이하: 배포한다.
-   - 인덱스 둘이 위 정의와 같고 `indisvalid`가 참이다(V36이 커밋된 뒤 기록 전에 멈춘 DB, 또는 운영자가 미리 만든 DB): 크기와 관계없이 배포한다. V36은 지나가고 기록만 남는다. 지나갈 때 `SHARE` 락을 짧게 잡는다.
+   - 인덱스 둘이 위 정의와 같고 `indisvalid`가 참이다(V35이 커밋된 뒤 기록 전에 멈춘 DB, 또는 운영자가 미리 만든 DB): 크기와 관계없이 배포한다. V35은 지나가고 기록만 남는다. 지나갈 때 `SHARE` 락을 짧게 잡는다.
    - 그 밖(크기 초과, 인덱스 하나만 있음, 정의가 다름, `indisvalid`가 거짓): 5번이다.
 5. 그 밖: 배포하지 않는다. 결과를 NSU-255 설계 세션(없으면 지휘 세션)에 넘긴다. 큰 표라면 db_timeouts/00 결정 4대로 운영자 psql 단계를 따로 설계한다. 출발점은 확장을 먼저 만들고 위 정의 그대로의 두 인덱스를 `CREATE INDEX CONCURRENTLY`로 만든 뒤 4번 둘째 경우로 다시 판정하는 것이다. 이 경로는 검증하지 않았다.
 
 - 기준: 1만 행(표 8,984kB)에서 본문 인덱스가 0.66초였다. 1,000건·1MB는 그 10분의 1 아래라, 시연 RDS가 로컬보다 몇 배 느려도 10초에 넉넉히 들어간다. 행 수와 크기를 함께 본다(짧은 글이 많으면 행 수, 긴 글이 많으면 크기가 먼저 걸린다).
-- 확인을 건너뛰어도 데이터는 바뀌지 않는다. 건너뛴 대가는 배포 실패(1·4·5번)다. 실패한 이미지가 재시작을 되풀이하면 그때마다 V36이 다시 돌아 쓰기를 최대 10초씩 막는다. 배포 담당이 이전 이미지로 롤백하면 멈춘다.
+- 확인을 건너뛰어도 데이터는 바뀌지 않는다. 건너뛴 대가는 배포 실패(1·4·5번)다. 실패한 이미지가 재시작을 되풀이하면 그때마다 V35이 다시 돌아 쓰기를 최대 10초씩 막는다. 배포 담당이 이전 이미지로 롤백하면 멈춘다.
 - 배포 뒤 확인: `SELECT show_trgm('공연장');`이 빈 배열이 아니다. 비었으면 DB 로케일이 한글 trigram을 만들지 못하는 것이다(측정의 로케일 행). 결과는 맞지만 한글 검색이 인덱스를 쓰지 못한다. 배포 기록에 남기고 NSU-255 설계 세션(없으면 지휘 세션)에 알린다. (가)의 `datlocprovider`가 `c`(libc)이고 `datctype`이 UTF-8 로케일(`C`·`POSIX`가 아님)이면 측정상 비지 않는다.
 - 시연 배포 runbook §2.3 D9 행이 이 절을 가리킨다(이 PR이 더한다).
 - 배포 전 조건(앱 밖): 이 PR의 이미지를 시연 서버에 올리기 전에, 시연 서버에 적용된 nginx 설정의 `/api/v1/board-posts` 경로에 `error_log /dev/null;`이 있는지 본다. 이 PR이 `demo.conf.template`에 그 블록을 더하므로, 서버의 nginx 설정을 이 PR의 템플릿으로 다시 만든 뒤에 이미지를 올린다(결정 11).
 
 #### 롤백
 
-- 1차는 앱만 이전 이미지로 되돌린다. Flyway 기본값(`ignoreMigrationPatterns=*:future`)이라 이전 앱은 V36이 적용된 DB로도 뜬다. 이전 앱은 검색을 하지 않는다. 작성·수정·삭제는 새 인덱스를 갱신할 뿐 결과가 같다. 다시 이 이미지로 돌아올 때 배포 직전 확인을 처음부터 한다(V36 기록이 있으면 2번).
+- 1차는 앱만 이전 이미지로 되돌린다. Flyway 기본값(`ignoreMigrationPatterns=*:future`)이라 이전 앱은 V35이 적용된 DB로도 뜬다. 이전 앱은 검색을 하지 않는다. 작성·수정·삭제는 새 인덱스를 갱신할 뿐 결과가 같다. 다시 이 이미지로 돌아올 때 배포 직전 확인을 처음부터 한다(V35 기록이 있으면 2번).
 - 화면이 `q`를 보내기 시작한 뒤(프론트 연결 뒤)에는 앱만 되돌리면 안 된다. 이전 앱은 `q`를 모르는 파라미터로 무시해, 검색 화면에 걸러지지 않은 목록을 `200`으로 준다. 응답 모양이 같아 화면은 구별하지 못한다. 그래서 그 뒤의 앱 롤백은 화면 번들을 검색 연결 전 번들로 먼저 되돌리고(demo_aws_setup 9-6), 그다음 앱을 되돌린다. 남는 틈은 받아들인 위험에 있다.
-- 인덱스까지 지우는 것은 검색 API도 함께 뺄 때만 한다. 이 PR 밖의 새 PR로 하고 ADR 01 "롤백"의 규칙을 따른다. V36 파일은 지우지 않는다. 새 번호의 Flyway 파일로 지운다. psql로 직접 돌리지 않는다.
+- 인덱스까지 지우는 것은 검색 API도 함께 뺄 때만 한다. 이 PR 밖의 새 PR로 하고 ADR 01 "롤백"의 규칙을 따른다. V35 파일은 지우지 않는다. 새 번호의 Flyway 파일로 지운다. psql로 직접 돌리지 않는다.
 - 지우는 SQL(새 번호 파일의 본문, PR 설명에도 적는다):
 
   ```sql
   SET LOCAL transaction_timeout = 0;
   SET LOCAL transaction_timeout = '10s';
   SET LOCAL lock_timeout = '3s';
-  -- 두 이름 가운데 있는 객체는 모두 V36 정의와 글자까지 같아야 지운다. 하나라도 다르면(다른 표, 같은 표의 다른 인덱스, 인덱스가 아닌 객체)
+  -- 두 이름 가운데 있는 객체는 모두 V35 정의와 글자까지 같아야 지운다. 하나라도 다르면(다른 표, 같은 표의 다른 인덱스, 인덱스가 아닌 객체)
   -- 첫 DROP 전에 멈춘다
   DO $$
   BEGIN
@@ -305,7 +305,7 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
                     AND pg_get_indexdef(c.oid) IS DISTINCT FROM CASE c.relname
                             WHEN 'idx_board_posts_title_trgm' THEN 'CREATE INDEX idx_board_posts_title_trgm ON public.board_posts USING gin (title gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)'
                             ELSE 'CREATE INDEX idx_board_posts_body_trgm ON public.board_posts USING gin (body gin_trgm_ops) WITH (fastupdate=off) WHERE (deleted_at IS NULL)' END) THEN
-          RAISE EXCEPTION 'trigram 인덱스 이름을 V36 정의와 다른 객체가 쓴다. 아무것도 지우지 않는다';
+          RAISE EXCEPTION 'trigram 인덱스 이름을 V35 정의와 다른 객체가 쓴다. 아무것도 지우지 않는다';
       END IF;
   END $$;
   DROP INDEX IF EXISTS public.idx_board_posts_title_trgm;
@@ -313,20 +313,20 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
   ```
 
 - `DROP INDEX`는 `ACCESS EXCLUSIVE`라 커밋까지 읽기도 막지만, 지우기만 해 짧다. 확장은 남긴다. 다른 객체가 쓰지 않고, 남겨도 해가 없다.
-- 인덱스만 바뀌므로 잃는 데이터가 없다. V36이 배포 중에 실패하면 파일 전체가 되돌아가 V36 전 상태 그대로다.
+- 인덱스만 바뀌므로 잃는 데이터가 없다. V35이 배포 중에 실패하면 파일 전체가 되돌아가 V35 전 상태 그대로다.
 
 #### 구현과 테스트 기준
 
-- V36 파일: 위 스케치대로 `V36__add_board_post_search_indexes.sql`로 쓴다.
+- V35 파일: 위 스케치대로 `V35__add_board_post_search_indexes.sql`로 쓴다.
 - 인덱스 정의 검사(`BoardPostSchemaIntegrationTest`): `board_posts`에서 이름이 `_trgm`으로 끝나는 인덱스의 집합이 둘이고, `indexdef`가 위 정의와 글자까지 같다. 테스트 DB에서 `show_trgm('공연장')`이 빈 배열이 아니다(이미지의 로케일이 바뀌면 실패한다).
 - 마이그레이션 상한 규칙(`DatabaseTimeoutOrderTest`): V33 검사처럼 설명(`add_board_post_search_indexes`)으로 파일을 찾아, 첫 두 문장이 `transaction_timeout` 짝이고 값이 10초이며 `lock_timeout`이 3초인지 본다. 번호가 바뀌어도 테스트는 그대로다.
 - 실행 계획 테스트(새 통합 테스트, 14 §10 "검색의 실행 계획"):
   - 데이터: `VACUUM board_posts` 뒤 3,000행 이하를 넣는다. 드문 3글자 이상 낱말이 든 글 수십 건, 흔한 낱말이 든 글 20% 안팎, 두 분류, 지운 글 10%다. 넣은 뒤 `ANALYZE board_posts`. 살아 있는 행이 `ANALYZE` 표본(3만 행)보다 적어 통계가 실행마다 같다.
   - 문장: 검색 `GET`이 실제로 보낸 SQL을 `StatementLog`로 받는다. `preferQueryMode=simple` 연결에서 `?`를 형을 붙인 `$n`으로 바꿔 `PREPARE`하고, `SET plan_cache_mode = force_custom_plan` 뒤 `EXPLAIN (FORMAT JSON) EXECUTE`로 값(패턴, 작성자 배열, 쪽 크기, cursor)을 넣어 본다.
   - 기준: 분류 없음·모집·자유와 첫 쪽·다음 쪽마다, 드문 검색어는 계획 안에 `BitmapOr`가 있고 그 아래에 `idx_board_posts_title_trgm`과 `idx_board_posts_body_trgm`의 `Bitmap Index Scan`이 있으며 `Seq Scan`이 없다. 흔한 검색어는 `Limit` 바로 아래가 그 분류의 목록 인덱스(분류 없음은 `idx_board_posts_latest`)의 `Index Scan`이고 `Sort`·`Bitmap` 노드가 없다.
-  - 실패 확인: V36 없이 먼저 돌려 드문 검색어 기준이 실패하는 로그를 남긴다. 계획을 받지 못한 오류는 RED로 치지 않는다.
+  - 실패 확인: V35 없이 먼저 돌려 드문 검색어 기준이 실패하는 로그를 남긴다. 계획을 받지 못한 오류는 RED로 치지 않는다.
   - 한계: 인덱스 선택만 본다. 시간과 버퍼는 CI에서 보지 않는다. trigram이 없거나 적은 검색어(1~2글자, 기호만)의 모양은 기준에 넣지 않는다(한 번 읽기는 어느 계획이든 같고, 비용은 수명 상한이 묶는다).
-- V36 끝의 정의 확인(`BoardPostSchemaIntegrationTest`): 트랜잭션 안에서 기존 본문 인덱스의 이름을 바꾸고, 다른 표에 `idx_board_posts_body_trgm` 이름의 인덱스를 둔 뒤 V36 파일 본문(머리의 `SET LOCAL` 포함)을 돌리면 예외로 실패한다. 끝에 되돌린다. 정의가 같은 테스트 DB에서는 같은 본문이 지나간다.
+- V35 끝의 정의 확인(`BoardPostSchemaIntegrationTest`): 트랜잭션 안에서 기존 본문 인덱스의 이름을 바꾸고, 다른 표에 `idx_board_posts_body_trgm` 이름의 인덱스를 둔 뒤 V35 파일 본문(머리의 `SET LOCAL` 포함)을 돌리면 예외로 실패한다. 끝에 되돌린다. 정의가 같은 테스트 DB에서는 같은 본문이 지나간다.
 - 수명 상한(14 §10 "검색의 수명 상한"): 먼저 실패 로그를 남긴다. `DatabaseTimeoutRules.SET_CONFIG_FILES`에 `BoardPostStore`를 더한다.
 - 검색어 테스트, 노출 비교, 작성자 이름, 한 시점, 문장 수, 로그, 문서: 14 §10의 검색 행들이다.
 - 기존 테스트 고침: `BoardPostListQueryApiIntegrationTest`의 "모르는 파라미터는 통과한다" 예시 `q=검색어&sort=old`는 `q`가 이제 아는 파라미터라 `sort=old`처럼 모르는 이름만 남긴다. `BoardPostListValidationBorrowIntegrationTest`의 틀린 값에 `q=`와 101자 `q`를 더한다(연결을 빌리지 않고 `400`). #428이 이 테스트의 기준을 바꾸므로 나중에 머지하는 쪽이 둘을 합친다. `BoardPostLogArgumentsTest`는 위 "사용 예시"대로 넓힌다.
@@ -334,12 +334,12 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
 
 #### 번호와 겹치는 PR
 
-- 임시 번호 V36이다. 2026-12-12 main의 가장 큰 번호는 V33이고, 열린 PR이 V34(#420), V35(#428), V35(#433)를 쓴다. 다른 worktree도 임시 번호 V37~V39를 잡고 있다. Flyway `outOfOrder`가 꺼져 있어, 머지 직전에 main의 가장 큰 번호 + 1로 바꾼다. 그때 ADR·계약·PR 설명의 번호도 함께 바꾼다. 배포 직전 확인과 상한 규칙 테스트는 설명으로 찾으므로 바꾸지 않는다.
+- 번호는 V35다. 2026-12-12 게시글 수정(#433)이 V34로 먼저 머지된 뒤, main의 가장 큰 번호 + 1로 정했다(지휘 세션). Flyway `outOfOrder`가 꺼져 있어 이 PR보다 늦게 머지되는 PR(#428·#420 등)이 번호를 옮긴다. 개발 중에는 임시 번호 V36을 썼다. 배포 직전 확인과 상한 규칙 테스트는 파일을 설명으로 찾으므로 번호와 무관하다.
 - 겹치는 파일(2026-12-12 `gh pr list`와 worktree 기준). 모두 텍스트 충돌이고, 나중에 머지하는 쪽이 양쪽을 살린다.
 
 | PR | 이 PR과 함께 고치는 것 | 합칠 때 볼 것 |
 |---|---|---|
-| #433(NSU-220 수정) | 14(머리말, §0, §7.2, 파일 끝의 §14), `BoardPostStore`·`BoardPosts`·컨트롤러, `BoardPostSchemaIntegrationTest`, `OpenApiDocsIntegrationTest` | 검색 문장이 #433의 SELECT 열(`edited_at`)을 함께 쓰고 검색 응답에 `editedAt`이 오는지(문장 비교 테스트). 14는 §13.4 뒤에 §14를 둔다 |
+| #433(NSU-220 수정) | 14(머리말, §0, §7.2, 파일 끝의 §14), `BoardPostStore`·`BoardPosts`·컨트롤러, `BoardPostSchemaIntegrationTest`, `OpenApiDocsIntegrationTest` | 검색 문장이 #433의 SELECT 열(`edited_at`)을 함께 쓰고 검색 응답에 `editedAt`이 오는지(문장 비교 테스트). 14는 §13.4 뒤에 §14를 둔다. 2026-12-12 머지되어 이 브랜치에 합쳤다(검색 문장 6개가 `edited_at`을 함께 읽는다) |
 | #428(NSU-167 탈퇴) | 14(§2·§6·§9), `OpenApiDocsIntegrationTest`, `BoardPostListValidationBorrowIntegrationTest` | 탈퇴하면 글이 지워진다. 검색 테스트의 "탈퇴한 작성자" 글은 `users.status`만 바꾼 데이터로 만든다 |
 | #420 | `OpenApiDocsIntegrationTest`, `lombok-style-files.txt`, `DatabaseTimeoutOrderTest`, V34 | 상한 규칙 테스트에 두 파일의 검사를 함께 둔다 |
 | #389 | `OpenApiDocsIntegrationTest`, `lombok-style-files.txt` | 목록 줄을 함께 둔다 |
@@ -358,7 +358,7 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
 ### 설계 리뷰 기록
 
 - grill cycle `20261212T053131Z-1ea2815d` 1회차(Codex, needs-attention, 6건). 모두 고쳤다.
-  1. 같은 이름의 다른 객체: V36 끝에 정의 확인 `DO` 블록, 배포 직전 확인 (다)를 `public` 전체에서 찾기, 롤백 SQL에 같은 확인. `IF NOT EXISTS`가 지나가는 경우 전체(다른 표, 다른 정의, 무효)를 한 장치로 막는다.
+  1. 같은 이름의 다른 객체: V35 끝에 정의 확인 `DO` 블록, 배포 직전 확인 (다)를 `public` 전체에서 찾기, 롤백 SQL에 같은 확인. `IF NOT EXISTS`가 지나가는 경우 전체(다른 표, 다른 정의, 무효)를 한 장치로 막는다.
   2. 앱만 롤백하면 검색이 전체 목록으로 보임: 롤백 순서(화면 번들 먼저)와 받아들인 위험.
   3. 문장마다 10초로는 요청 전체를 묶지 못함: 결정 7에 검색 트랜잭션의 `transaction_timeout` 10초를 더했다(설계 결정 변경).
   4. 3글자 이상이어도 trigram이 없음: 비용을 글자 수가 아니라 trigram으로 나눠 다시 쓰고 측정했다. 길이 하한으로 막지 않고 수명 상한으로 묶는다.
@@ -367,7 +367,7 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
 - 2회차(전체 재리뷰, Codex, needs-attention, 4건). 모두 고쳤다.
   1. 물려받은 `transaction_timeout`이 10초보다 길면 모든 검색이 `500`: 끄고 다시 거는 짝으로 바꿔 그 길을 없앴다(결정 7). 배포 확인 단계를 더하지 않았다.
   2. 타이머가 연결 대여부터가 아님: 보장 범위(둘째 문장부터 커밋까지)를 결정 7과 14 §13.4에 적고, 첫 문장과 둘째 문장 사이에 앱 코드를 두지 않는다. 테스트는 물려받은 30초 연결에서도 10초에 끊기는지 본다.
-  3. 롤백이 같은 표의 다른 인덱스를 지울 수 있음: 1회차 1번과 같은 종류다. 사례 하나를 고치지 않고 장치를 일반화했다. 두 인덱스는 정의 문자열 두 개로만 식별하고, V36 끝·배포 직전 확인·롤백 SQL이 모두 그 문자열로 판정한다(결정 6). 롤백은 `public.`을 붙여 지운다.
+  3. 롤백이 같은 표의 다른 인덱스를 지울 수 있음: 1회차 1번과 같은 종류다. 사례 하나를 고치지 않고 장치를 일반화했다. 두 인덱스는 정의 문자열 두 개로만 식별하고, V35 끝·배포 직전 확인·롤백 SQL이 모두 그 문자열로 판정한다(결정 6). 롤백은 `public.`을 붙여 지운다.
   4. 순차 읽기는 지운 글까지 읽음: 비용을 표 전체 순차 읽기로 다시 쓰고, 다시 볼 조건을 `pg_table_size`로 바꿨다.
 - 3회차(확인, Codex, needs-attention, 1건): 상한의 끝점이 "커밋까지"로 부정확했다. 결정 7, "읽기 비용과 감지", Consequences, 14 §13.4를 "`COMMIT` 처리 시작까지"로 맞췄다(V33 설명과 같다).
 
@@ -435,7 +435,7 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 
 | 파일 | 바꾸는 것 |
 |---|---|
-| `V36__add_board_post_search_indexes.sql`(새 파일) | 확장과 인덱스 둘 |
+| `V35__add_board_post_search_indexes.sql`(새 파일) | 확장과 인덱스 둘 |
 | `global/text/LikePattern.java`(새 파일) | 이스케이프한 패턴. `lombok-style-files.txt`에 더한다 |
 | `BoardPostController` | `q` 읽기, 반복 검사, 문서 보정 |
 | `BoardPosts`, `BoardPostStore`, `PostDraft` | `list`의 `rawQuery`, 계획 설정과 수명 상한(`set_config`), 검색 문장 6개, 제목 검사 재사용 |
@@ -451,7 +451,7 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 - 목록 API가 `q`를 받는다. 추가라 연결한 화면이 깨지지 않는다. 지금 `q`를 보내던 클라이언트는 없다(화면은 서버에 검색어를 보내지 않는다).
 - 작성·수정·삭제마다 GIN 둘을 갱신한다(쓰기 한 건 약 1ms 안팎). 디스크는 10만 행에서 약 120~145MB 는다.
 - 공개 타입은 `global.text.LikePattern` 하나가 는다. board·community의 공개 타입은 그대로다.
-- V36을 담은 앱을 시연 서버에 배포하기 전에 대상 DB에서 "배포 직전 확인"을 한다. runbook에 반영되거나 배포 담당이 이 절을 따르기로 PR에 답하기 전에는 머지하지 않는다(PR 설명 "머지 전 필수").
+- V35을 담은 앱을 시연 서버에 배포하기 전에 대상 DB에서 "배포 직전 확인"을 한다. runbook에 반영되거나 배포 담당이 이 절을 따르기로 PR에 답하기 전에는 머지하지 않는다(PR 설명 "머지 전 필수").
 - 이 PR의 이미지를 시연 서버에 올리기 전에 서버의 nginx 설정을 이 PR의 템플릿(`/api/v1/board-posts`의 `error_log /dev/null;`)으로 다시 만들어야 한다(결정 11, PR 설명에 적는다).
 
 받아들인 위험:
@@ -472,7 +472,7 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 | 대상 | 할 일 |
 |---|---|
 | 구현 세션 | "구현과 테스트 기준"과 14 §10의 검색 행대로 만든다. 실행 계획 테스트와 상한 규칙 테스트는 먼저 실패 로그를 남긴다. PR 설명에 롤백 SQL과 배포 직전 확인, "머지 전 필수"를 적는다 |
-| 강석윤 님(배포) 또는 사용자 결정 | (1) 시연 배포 runbook §2.3에 V36의 배포 직전 확인 행(D7과 같은 모양, 이 ADR "배포 직전 확인"과 "배포 뒤 확인"을 가리킨다)이 필요하다. (2) nginx 설정(`backend/deploy/nginx/demo.conf.template`)에서 게시판 목록 경로(`/api/v1/board-posts`)의 오류 로그를 `/dev/null`로 보내야 검색어가 오류 로그에 남지 않는다(결정 11, ADR logging/00의 OAuth 콜백과 같은 방식). 둘 다 강석윤 님이 만든 파일이다. 2026-12-12 사용자와 강석윤 님의 합의(12-15까지, 설계 결정이 필요 없는 작은 수정은 우리 PR에서 직접 고친다)와 사용자 승인에 따라 이 PR이 (1) D9 행(롤백 순서 포함)과 (2) nginx 블록(과 `nginx-proxy-test.sh`의 기대 개수)을 고친다. PR 설명의 특이사항에 "다른 사람 파일 수정"으로 적는다. 서버의 nginx 설정을 다시 만드는 것은 배포 때 한다("배포 직전 확인") |
+| 강석윤 님(배포) 또는 사용자 결정 | (1) 시연 배포 runbook §2.3에 V35의 배포 직전 확인 행(D7과 같은 모양, 이 ADR "배포 직전 확인"과 "배포 뒤 확인"을 가리킨다)이 필요하다. (2) nginx 설정(`backend/deploy/nginx/demo.conf.template`)에서 게시판 목록 경로(`/api/v1/board-posts`)의 오류 로그를 `/dev/null`로 보내야 검색어가 오류 로그에 남지 않는다(결정 11, ADR logging/00의 OAuth 콜백과 같은 방식). 둘 다 강석윤 님이 만든 파일이다. 2026-12-12 사용자와 강석윤 님의 합의(12-15까지, 설계 결정이 필요 없는 작은 수정은 우리 PR에서 직접 고친다)와 사용자 승인에 따라 이 PR이 (1) D9 행(롤백 순서 포함)과 (2) nginx 블록(과 `nginx-proxy-test.sh`의 기대 개수)을 고친다. PR 설명의 특이사항에 "다른 사람 파일 수정"으로 적는다. 서버의 nginx 설정을 다시 만드는 것은 배포 때 한다("배포 직전 확인") |
 | 프론트(이성범 님) | 연결 요청 초안은 `nsu-command/work/design-nsu-255/frontend-request.md`에 있다. 이 PR이 머지 준비가 되면 지휘 세션이 `#dev`에 올린다 |
 
 ## Excluded
@@ -503,8 +503,8 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 | `CommunityAuthors`의 `ids` 규칙, `EventPartnerProfiles`의 표시 규칙, `UserRepository.findAllByIdIn` | 작성자 이름 찾기 |
 | Spring Data JPA `EscapeCharacter` | LIKE 이스케이프 |
 | 15의 `EventSearchParameters` 방식(쿼리를 `MultiValueMap`으로 읽기) | 반복 `q` 거절 |
-| V33의 머리 세 줄(`transaction_timeout` 짝, `lock_timeout`), V1·V13의 `CREATE EXTENSION IF NOT EXISTS` | V36 |
-| ADR 01 "배포 직전 확인"·"롤백"의 방식 | V36의 배포 직전 확인과 롤백 |
+| V33의 머리 세 줄(`transaction_timeout` 짝, `lock_timeout`), V1·V13의 `CREATE EXTENSION IF NOT EXISTS` | V35 |
+| ADR 01 "배포 직전 확인"·"롤백"의 방식 | V35의 배포 직전 확인과 롤백 |
 | `BoardPostListPlanIntegrationTest`의 방식(`StatementLog` → simple query 연결의 `EXPLAIN`) | 검색 실행 계획 테스트 |
 | `LogPrivacyTomcatIntegrationTest`, `StatementCountingConfiguration` | 검색어 로그 검사, 문장 수 검사 |
 
@@ -518,7 +518,7 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 - **제목·본문을 합친 인덱스 하나(`title || E'\n' || body`)**: 검색어에 줄바꿈이 없어 결과는 같고 인덱스가 하나로 준다. 다만 쿼리의 식이 인덱스 식과 글자까지 같아야 하고, 검색어 규칙이 줄바꿈을 허용하도록 바뀌면 두 칸에 걸친 일치가 조용히 생긴다. 제목 인덱스는 본문의 약 10분의 1이라 아끼는 것이 작다.
 - **generic plan 그대로**: 위 "실행 계획"의 B. 드문 검색어 524ms.
 - **board SQL에서 프로필 조인**: 위 "작성자 이름"의 B. 표시 규칙이 두 곳이 된다.
-- **마이그레이션 안의 크기 검사(DO 블록으로 큰 표면 실패)**: 막는 결과(배포 실패)가 `transaction_timeout`과 같고, 기준이 적용된 파일에 굳어 바꾸려면 새 번호가 필요하다. 배포 직전 확인으로 둔다. V36 끝의 정의 확인 `DO` 블록은 이것과 다르다. 표 크기와 무관하고, 정의가 같은 DB에서는 늘 지나간다.
+- **마이그레이션 안의 크기 검사(DO 블록으로 큰 표면 실패)**: 막는 결과(배포 실패)가 `transaction_timeout`과 같고, 기준이 적용된 파일에 굳어 바꾸려면 새 번호가 필요하다. 배포 직전 확인으로 둔다. V35 끝의 정의 확인 `DO` 블록은 이것과 다르다. 표 크기와 무관하고, 정의가 같은 DB에서는 늘 지나간다.
 - **응답에 검색 적용 표시(예: 받은 `q`를 돌려줌)**: 앱 롤백 중 열린 화면의 틈만 막는다. 롤백 몇 분을 위해 필드를 계약에 계속 두고, 보이는 글은 목록과 같다. 롤백 순서로 둔다.
 - **물려받은 값이 0일 때만 걸고 길면 `500`(`MusicTransactions.limitLifetime` 방식)**: 물려받은 값이 10초보다 긴 DB에서는 배포와 목록은 정상인데 검색만 모두 `500`이 된다. 끄고 다시 거는 짝(V33)은 그런 길이 없다.
 - **요청 전체 상한을 두지 않고 문장마다 10초만**: 문장 여러 개의 합이 10초를 넘어도 `200`이 될 수 있어 "검색 한 건 10초"가 성립하지 않는다(설계 리뷰 지적).
