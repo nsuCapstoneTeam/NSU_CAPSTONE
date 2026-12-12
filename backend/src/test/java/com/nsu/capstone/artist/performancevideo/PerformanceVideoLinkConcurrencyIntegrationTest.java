@@ -122,6 +122,17 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
     }
 
     @Test
+    void 다른_연결이_요청자의_users_행을_FOR_UPDATE로_잡으면_없는_ID_삭제도_3초만_기다리고_503이다() throws Exception {
+        try (HeldLock lock = new HeldLock("SELECT 1 FROM users WHERE id = '" + artist.getId() + "' FOR UPDATE")) {
+            Future<ResultActions> delete = executor.submit(() -> deleteLink(artist, UUID.randomUUID().toString()));
+            awaitLockWait("FOR SHARE");
+
+            assertThat(delete).as("잠금 대기 상한 안에 응답한다").succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
+            assertBusy(delete.get());
+        }
+    }
+
+    @Test
     void 추가가_users를_잡은_동안_탈퇴는_기다리고_추가가_커밋된_뒤_트리거가_새_행을_지운다() throws Exception {
         HeldAdd add = holdAdd("https://youtu.be/dQw4w9WgXcQ");
         Future<Integer> withdrawal = executor.submit(
