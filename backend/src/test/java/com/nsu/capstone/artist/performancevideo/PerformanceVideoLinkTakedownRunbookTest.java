@@ -302,6 +302,79 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         assertThat(expiredRecords()).as("한 트랜잭션이 지우고 남은 만료 기록").isEqualTo(50);
     }
 
+    @Test
+    void 롤백_중_만료_정리_SQL은_34일보다_오래된_두_표_기록을_지우고_34일_안_기록은_남긴다() throws IOException {
+        UUID oldDeletion = insertDeletionRecord(artist, "now() - interval '34 days 1 hour'");
+        UUID recentDeletion = insertDeletionRecord(artist, "now() - interval '33 days 23 hours'");
+        UUID oldTakedown = insertTakedown("now() - interval '34 days 1 hour'");
+        UUID recentTakedown = insertTakedown("now() - interval '33 days 23 hours'");
+
+        PerformanceVideoLinkRunbookSql.expiredCleanup(jdbcTemplate);
+
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM performance_video_link_deletions", UUID.class))
+                .as("지운 링크 기록")
+                .containsExactly(recentDeletion)
+                .doesNotContain(oldDeletion);
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM performance_video_link_takedowns", UUID.class))
+                .as("신고 처리 기록")
+                .containsExactly(recentTakedown)
+                .doesNotContain(oldTakedown);
+    }
+
+    @Test
+    void 롤백_중_만료_정리_SQL은_다른_트랜잭션이_잡은_만료_기록을_기다리지_않고_건너뛴다() throws Exception {
+        UUID lockedDeletion = insertDeletionRecord(artist, "now() - interval '40 days'");
+        UUID freeDeletion = insertDeletionRecord(artist, "now() - interval '40 days'");
+        UUID lockedTakedown = insertTakedown("now() - interval '40 days'");
+        UUID freeTakedown = insertTakedown("now() - interval '40 days'");
+
+        try (Connection holder = dataSource.getConnection();
+                Statement statement = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            statement.execute(
+                    "SELECT 1 FROM performance_video_link_deletions WHERE id = '" + lockedDeletion + "' FOR UPDATE");
+            statement.execute(
+                    "SELECT 1 FROM performance_video_link_takedowns WHERE id = '" + lockedTakedown + "' FOR UPDATE");
+            Instant start = Instant.now();
+
+            PerformanceVideoLinkRunbookSql.expiredCleanup(jdbcTemplate);
+
+            assertThat(Duration.between(start, Instant.now())).as("정리에 걸린 시간").isLessThan(Duration.ofSeconds(2));
+            holder.rollback();
+        }
+
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM performance_video_link_deletions", UUID.class))
+                .as("지운 링크 기록")
+                .containsExactly(lockedDeletion)
+                .doesNotContain(freeDeletion);
+        assertThat(jdbcTemplate.queryForList("SELECT id FROM performance_video_link_takedowns", UUID.class))
+                .as("신고 처리 기록")
+                .containsExactly(lockedTakedown)
+                .doesNotContain(freeTakedown);
+    }
+
+    @Test
+    void 롤백_중_만료_정리_절은_하루_한_번_실행하고_새_앱을_배포하면_멈춘다고_적는다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        String section = runbook.substring(runbook.indexOf("### 공연 영상 링크 기록 만료 정리(앱 롤백 중)"));
+
+        assertThat(section).contains("앱을 되돌린 날부터 하루 한 번 실행한다").contains("새 앱을 다시 배포하면 예약 정리가 이어받으므로 멈춘다");
+    }
+
+    /** 정리 트리거가 이 삽입에서 돌지 않게 트리거를 끈 트랜잭션에서 지운 링크 기록을 넣는다. */
+    private UUID insertDeletionRecord(User owner, String deletedAtSql) {
+        UUID id = UUID.randomUUID();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.execute("SET LOCAL session_replication_role = replica");
+            jdbcTemplate.update(
+                    "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at) VALUES (?, ?, "
+                            + deletedAtSql + ")",
+                    id,
+                    owner.getId());
+        });
+        return id;
+    }
+
     /** 정리 트리거가 이 삽입에서 돌지 않게, 트리거를 끈 트랜잭션에서 만료 기록을 넣는다. */
     private void insertExpiredRecords(User owner, int count) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
@@ -441,7 +514,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
             }
         }
 
-        assertThat(checked).as("제목이 '공연 영상 링크'로 시작하는 절 수").isGreaterThanOrEqualTo(5);
+        assertThat(checked).as("제목이 '공연 영상 링크'로 시작하는 절 수").isGreaterThanOrEqualTo(6);
         assertThat(offending).as("값을 문장에 붙이는 `:'이름'` 꼴(\\bind로 넘겨야 한다)").isEmpty();
     }
 

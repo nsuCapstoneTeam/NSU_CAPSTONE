@@ -47,6 +47,12 @@ final class PerformanceVideoLinkRunbookSql {
         return steps(rawBlock("### 공연 영상 링크 신고 처리 뒤 확인"));
     }
 
+    /** "기록 만료 정리(앱 롤백 중)" 절의 SQL을 한 연결에서 끝까지 돌린다. */
+    static void expiredCleanup(JdbcTemplate jdbc) throws IOException {
+        List<Step> steps = steps(rawBlock("### 공연 영상 링크 기록 만료 정리(앱 롤백 중)"));
+        jdbc.execute((ConnectionCallback<List<Map<String, String>>>) connection -> run(connection, steps, Map.of()));
+    }
+
     /** "신고 처리 뒤 확인" 절의 확인 SQL을 신고 처리 기록 ID 하나로 돌린다. */
     static List<Map<String, String>> verify(JdbcTemplate jdbc, Object takedownId) throws IOException {
         List<Step> steps = verifySteps();
