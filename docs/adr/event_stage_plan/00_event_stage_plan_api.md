@@ -28,7 +28,7 @@
 |---|---|---|
 | H1 | 환경 변수 `STAGE_PLAN_STORAGE_ENABLED`(기본 `false`), `STAGE_PLAN_STORAGE_BUCKET`(프로필 이미지와 같은 버킷), `STAGE_PLAN_STORAGE_REGION`(기본 `ap-northeast-2`). `.env.example`에 넣을 줄은 "넘기는 것" N4 | 강석윤 님 |
 | H2 | 앱 IAM 역할에 `private/event-stage-plans/*`의 `PutObject`·`GetObject`·`DeleteObject`. 기동 검사가 버킷의 `GetBucketVersioning`을 부르므로 그 권한도 필요하다(프로필 이미지 저장소를 켠 역할이면 이미 있다). 초기화 운영자 역할도 이 prefix를 지울 수 있어야 한다 | 강석윤 님 |
-| H3 | nginx에 이 경로의 본문 상한 11MiB(`location ~ ^/api/v1/events/[^/]+/stage-plan$ { client_max_body_size 11m; }`, 버퍼링 켬) | 강석윤 님 |
+| H3 | nginx에 이 경로 블록을 더한다: `location ~ ^/api/v1/events/[^/]+/stage-plan$ { client_max_body_size 11m; client_body_timeout 10s; proxy_pass $nsu_backend; }`. 정규식 location은 `/api/` 블록의 `proxy_pass`를 이어받지 않으므로 `proxy_pass`를 꼭 넣는다(곡 업로드 블록과 같은 모양, 버퍼링은 기본값 on). 배포 뒤 nginx를 거쳐 `PUT`·`GET`·`DELETE`가 각각 `200`·`200`·`204`인지 확인한다 | 강석윤 님 |
 | H4 | 시연 초기화 3단계에서 `private/event-stage-plans/` prefix를 비운다(`demo_reset`) | 강석윤 님 |
 | H5 | 저장소를 켜기 전에 메모리를 잰다(D4 "메모리"). 구현 세션이 잰 값을 PR에 적는다 | 구현 세션 |
 | H6 | 마이그레이션은 PostgreSQL 18 이상이 필요하다(프로필 이미지 V29와 같은 조건, 시연 RDS 18.7) | 확인만 |
@@ -86,6 +86,7 @@
 - 권장안이 이기는 관점: 사용자 경험(화면이 이미 아티스트에게 보여 주는 구조), 정확성(행사 정보와 같은 열람 규칙 하나).
 - 전문가라면: 도면은 행사 정보의 일부이므로 행사 상세와 같은 규칙을 따르고, 개인정보는 업로드 단계에서 위치 정보를 지워 줄인다.
 - 등록자가 아닌 사람이 PRIVATE 행사의 도면을 받으면 행사 상세 열람과 같은 INFO 로그를 남긴다(ADR event_management/06 결정 8과 같은 기록).
+- 공개 범위(03의 `visibility`)와 도면은 따로 바뀐다(D1). 서버는 두 요청을 묶지 않으므로 계약 20 §9가 화면의 순서를 정한다. 좁힐 때(PUBLIC → PRIVATE)는 행사 수정이 성공한 뒤 도면을 보내고, 넓힐 때(PRIVATE → PUBLIC)는 도면 교체·삭제가 성공한 뒤 행사 수정을 보낸다. 앞 요청이 실패하거나 결과를 모르면 뒤 요청을 보내지 않고 두 자원을 다시 읽는다. 이미 발급한 주소는 공개 범위를 좁혀도 남은 시간(최대 10분) 동안 열린다(16과 같은 한계).
 
 ### D3 형식: 검사 전까지 JPEG·PNG만 (사용자 결정 Q2)
 
@@ -130,11 +131,11 @@
 **픽셀 버퍼 상한(48MiB)**. 입력 상한(긴 변 8,192px, 5,000만 화소)은 프로필 이미지와 같다. 프로필 이미지는 출력이 512px이라 건너뛰는 간격(step)이 `max(1, ⌊긴 변 / 1,024⌋)`이고, 펼친 이미지가 늘 2,047×2,047 이하였다. 도면은 출력이 2,048px이라 같은 식이면 5,000만 화소를 그대로 펼친다(16비트 RGBA PNG면 약 400MB). 그래서 간격을 다음처럼 정한다.
 
 - `step₀ = max(1, ⌊긴 변 / (2 × 출력 긴 변)⌋)`
-- `⌈W / step⌉ × ⌈H / step⌉ × b ≤ 48MiB`가 될 때까지 step을 1씩 늘린다. `b`는 펼친 픽셀 하나의 바이트 수(머리말의 원본 형식에서 읽고, 4보다 작으면 4로 센다)다. 회색+투명 PNG는 밝기 보존 변환(`keepGrayBrightness`)이 4바이트 사본을 하나 더 만들므로 그만큼 더한다.
+- `⌈W / step⌉ × ⌈H / step⌉ × b ≤ 48MiB`가 될 때까지 step을 1씩 늘린다. `b`는 디코더가 실제로 만들 출력 이미지의 픽셀 하나의 바이트 수다. 머리말의 원본 형식이 아니라, `ImageReader`가 기본 출력으로 쓸 타입(`getImageTypes(0)`의 첫 값)의 샘플 모델에서 읽는다(4보다 작으면 4로 센다). PNG의 `tRNS`는 메타데이터를 생략해도 읽히므로, 투명색이 있는 16비트 RGB PNG는 원본 6바이트가 아니라 출력 8바이트로 센다. 회색+투명 PNG는 밝기 보존 변환(`keepGrayBrightness`)이 4바이트 사본을 하나 더 만들므로 그만큼 더한다.
 - 프로필 이미지는 2,047²×8 = 약 33.5MB라 늘 `step₀`에서 끝난다. 동작이 바뀌지 않는다(테스트 C2).
 - 건너뛰어 읽으면 1px 굵기의 선이 흐려지거나 끊길 수 있다. 계약 20 §2.1이 화면에 2,048px로 줄여 올리기를 권하는 이유다.
 
-**메모리**. 자리 하나의 힙은 원본 바이트 10MiB + 펼친 픽셀 48MiB 이하 + 출력 16MiB(2,048²×4) + 인코딩 버퍼로 약 80~90MiB다. 자리 2개가 모두 도면이면 약 160~180MiB다(프로필 이미지만 쓸 때는 프로필 ADR D4 실측 64~96MiB). 진행형 JPEG의 네이티브 메모리(프로필 ADR D4 실측: 2개 동시 461MiB(4:2:0)·746MiB(4:4:4))는 자리 수가 그대로라 늘지 않는다(D5). 구현 세션은 50MP JPEG·16비트 PNG 두 장을 동시에 올려 힙 최대치와 RSS를 재고(H5), 힙이 200MiB를 넘으면 설계 세션에 알린다. 그때의 대안은 상한을 32MiB로 낮추기다.
+**메모리**. 자리 하나의 힙은 원본 바이트 10MiB + 펼친 픽셀 48MiB 이하 + 출력 16MiB(2,048²×4) + 인코딩 버퍼로 약 80~90MiB다. 자리 2개가 모두 도면이면 약 160~180MiB다(프로필 이미지만 쓸 때는 프로필 ADR D4 실측 64~96MiB). 진행형 JPEG의 네이티브 메모리(프로필 ADR D4 실측: 2개 동시 461MiB(4:2:0)·746MiB(4:4:4))는 자리 수가 그대로라 늘지 않는다(D5). 다시 그린 JPEG는 저장소 PUT이 끝날 때까지 힙에 남으므로, 자리를 놓은 뒤 저장을 기다리는 도면 수를 "올리기 자리"(서버마다 4개, 3초 대기 뒤 `503 STAGE_PLAN_BUSY`)로 묶는다. 올리기 자리는 디코딩 자리보다 먼저 잡고 저장소 PUT이 끝나면 놓는다. 저장을 기다리는 바이트는 4 × JPEG 한 장(실제로는 수 MB, CHECK 상한 10MiB)으로 40MiB 이하다. 구현 세션은 50MP JPEG·16비트 PNG 두 장을 동시에 올리고, 저장소 응답을 늦춘 채 여러 장이 디코딩을 마치는 경우까지 힙 최대치와 RSS를 재고(H5), 힙이 200MiB를 넘으면 설계 세션에 알린다. 그때의 대안은 상한을 32MiB로 낮추기다.
 
 ### D5 코덱과 디코딩 자리를 `global/image`로 옮겨 함께 쓰기
 
@@ -151,7 +152,7 @@
 
 - 권장안이 이기는 관점: 메모리(2GiB 서버의 네이티브 최대치 유지), 보안(디코더 방어가 한 곳).
 - 전문가라면: 신뢰하지 않는 입력을 펼치는 디코더는 한 벌만 두고, 동시성은 기능별이 아니라 서버 자원 기준으로 묶는다.
-- 옮기는 것: `ProfileImageCodec` → `ImageNormalizer`(출력 긴 변·형식 오류·크기 오류를 생성자로), `JpegStructure`, `NormalizedImage`, `DecodeSlots`(바쁨 오류를 호출마다 받는다). 설정 `profile-image.decode-slots`·`decode-slot-wait`와 그 기동 검사는 `image-decode.slots`·`slot-wait`로 옮긴다. 기본값(2, 3초)은 그대로다.
+- 옮기는 것: `ProfileImageCodec` → `ImageNormalizer`(출력 긴 변·형식 오류·크기 오류를 생성자로), `JpegStructure`, `NormalizedImage`, `DecodeSlots`(바쁨 오류를 호출마다 받는다). 설정 `profile-image.decode-slots`·`decode-slot-wait`와 그 기동 검사(1 이상, 음수 아님)는 `image-decode.slots`·`slot-wait`로 옮긴다. 기본값(2, 3초)은 그대로다. 옛 키가 환경(속성 파일, 환경 변수 `PROFILE_IMAGE_DECODE_SLOTS` 등)에 남아 있으면 서버를 띄우지 않고 새 키 이름을 안내한다. 낮춰 둔 값이 조용히 기본값 2로 바뀌지 않게 하려는 것이다. 지금 저장소의 설정·배포 문서에는 옛 키를 덮어쓰는 곳이 없다.
 - 프로필 이미지 파일은 김동엽이 만든 파일이다. 옮겨도 프로필 이미지 동작과 계약 16은 바뀌지 않는다.
 
 ### D6 저장소·서명·정리 작업은 복사
@@ -282,7 +283,8 @@ PUT /api/v1/events/{eventId}/stage-plan (multipart, 파트 file)
        55P03·40P01 → 503 STAGE_PLAN_BUSY
      커밋(잠금을 놓는다)
   7  503 STAGE_PLAN_UNAVAILABLE (저장소 꺼짐)
-  8  503 STAGE_PLAN_BUSY (공유 디코딩 자리 2개가 3초 안에 비지 않음. 자리는 9~12 동안 잡는다)
+  8  503 STAGE_PLAN_BUSY (도면 올리기 자리 4개, 이어서 공유 디코딩 자리 2개가 각각 3초 안에 비지 않음.
+                         디코딩 자리는 9~12, 올리기 자리는 9~13의 저장소 PUT이 끝날 때까지 잡는다)
   9  파트 읽기: 400 VALIDATION_ERROR (본문 오류, file 없음·두 번·텍스트 파트, 다른 파트)
               413 ProblemDetail (파일 10MiB 초과, 요청 36MiB 초과)
  10  400 UNSUPPORTED_STAGE_PLAN_FORMAT (앞 바이트가 JPEG·PNG가 아님, Tika. PDF도 여기)
@@ -291,6 +293,7 @@ PUT /api/v1/events/{eventId}/stage-plan (multipart, 파트 file)
      → step 계산(48MiB), EXIF 방향, 흰 배경, 긴 변 2,048 이하, JPEG 0.85. 임시 파일을 지우고 자리를 놓는다
  13  의도 기록: INSERT event_stage_plan_deletions(새 키, due = now + grace) 자동 커밋
      저장소 PUT(트랜잭션 밖, Content-Type·Cache-Control 메타데이터). 실패 → 503 STAGE_PLAN_UNAVAILABLE
+     PUT이 끝나면(성공·실패 모두) 올리기 자리를 놓고 JPEG 참조를 버린다
  14  트랜잭션(READ COMMITTED):
        SET LOCAL lock_timeout = '3s'
        EventAccess.load(eventId, 나, UPDATE) → 404·403·409(6과 같다)
@@ -380,9 +383,11 @@ public class ImageNormalizer {
     static int subsamplingStep(int width, int height, int bytesPerPixel, int maxOutputSide) { … }
 }
 
-/** 다시 그린 JPEG. global/image 밖에서는 만들 수 없다(생성자가 패키지 전용) */
+/** 다시 그린 JPEG. global/image 밖에서는 만들 수 없고(생성자가 패키지 전용) 바이트를 바꿀 수 없다.
+ *  내부 배열의 참조를 밖으로 주지 않는다: 읽기 전용 스트림과 길이만 연다(사본을 만들지 않아 메모리가 늘지 않는다). */
 public final class NormalizedImage {
-    public byte[] jpeg() { … }  public int width() { … }  public int height() { … }
+    public InputStream openStream() { … }   // new ByteArrayInputStream(jpeg)
+    public int byteSize() { … }  public int width() { … }  public int height() { … }
 }
 
 /** 서버 전체에서 동시에 파싱·디코딩하는 수를 묶는다. 프로필 이미지와 무대 도면이 함께 쓴다 */
@@ -408,8 +413,11 @@ class StagePlanController {
 }
 
 record StagePlanResponse(@Schema(types = {"object", "null"}) StagePlan stagePlan) {
-    record StagePlan(String contentType, int byteSize, @Schema(types = {"string", "null"}) String url) {}
+    record StagePlan(String contentType, int byteSize, @Schema(types = {"string", "null"}) StagePlanUrl url) {}
 }
+
+/** 서명 주소. JSON에는 문자열 하나로 나가고 toString은 주소를 가린다(ProfileImageUrl과 같은 장치) */
+record StagePlanUrl(@JsonValue String value) { @Override public String toString() { return "StagePlanUrl[***]"; } }
 
 interface StagePlanStore {
     /** 다시 그린 이미지만 받는다. 올린 바이트를 그대로 넘길 길이 없다(D3) */
@@ -572,13 +580,15 @@ stage-plan.storage.api-call-timeout=PT15S
 stage-plan.url-ttl=PT10M
 stage-plan.intent-grace=PT15M
 stage-plan.sweep-interval=PT1M
+stage-plan.upload-slots=4
+stage-plan.upload-slot-wait=PT3S
 
 # config/image-decode.properties (ImageDecodeConfig가 읽는다. profile-image.decode-slots·decode-slot-wait를 옮긴 것)
 image-decode.slots=2
 image-decode.slot-wait=PT3S
 ```
 
-기동 검사는 프로필 이미지와 같다: `url-ttl` 1~10분, `intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 6초)`, 켜면 버킷 이름 필수, 버킷 버전 관리가 한 번도 켜지지 않았음(`GetBucketVersioning` 빈 응답), `image-decode.slots ≥ 1`, `slot-wait` 음수 아님. 정리 작업은 전용 스케줄러 빈(`defaultCandidate = false`)에서 돈다.
+기동 검사는 프로필 이미지와 같다: `url-ttl` 1~10분, `intent-grace ≥ 4 × (api-call-timeout + Hikari connection-timeout + 6초)`, 켜면 버킷 이름 필수, 버킷 버전 관리가 한 번도 켜지지 않았음(`GetBucketVersioning` 빈 응답), `image-decode.slots ≥ 1`, `slot-wait` 음수 아님, `stage-plan.upload-slots ≥ 1`, `upload-slot-wait` 음수 아님, 옛 키 `profile-image.decode-slots`·`decode-slot-wait`가 없음(D5). 정리 작업은 전용 스케줄러 빈(`defaultCandidate = false`)에서 돈다.
 
 ### 테스트 기준
 
@@ -603,11 +613,15 @@ image-decode.slot-wait=PT3S
 | Q1 | 정리 작업은 프로필 이미지 정리 작업과 같은 규칙(1,000개, `SKIP LOCKED`, 지수 대기, 두 번 지우기, 5번 넘게 실패하면 WARN)을 이 표에 적용한다. 저장소가 꺼져 있으면 아무것도 하지 않는다 |
 | W1 | 같은 행사의 `PUT` 두 개를 동시에 보내면 도면 행은 하나이고, 진 쪽의 객체 키는 대기열에 있다 |
 | W2 | `PUT` 저장과 행사 삭제가 겹쳐도 지운 행사에 도면 행이 남지 않는다(어느 쪽이 먼저든) |
-| C1 | `ImageNormalizer(2048, …)`: 긴 변 2,048 이하 출력, 메타데이터 없음, EXIF 방향, 투명 → 흰색. 8,000×6,000 RGB·16비트 RGBA PNG·회색+투명 PNG에서 펼친 버퍼가 48MiB 이하다(`decodePixels`가 받은 매개변수로 확인) |
+| C1 | `ImageNormalizer(2048, …)`: 긴 변 2,048 이하 출력, 메타데이터 없음, EXIF 방향, 투명 → 흰색. 8,000×6,000 RGB·16비트 RGBA PNG·`tRNS`가 있는 16비트 RGB PNG·회색+투명 PNG에서 실제로 디코딩된 `BufferedImage`의 래스터 바이트(회색 변환 사본 포함)가 48MiB 이하다. 매개변수가 아니라 디코딩 결과의 크기로 확인한다 |
 | C2 | `ImageNormalizer(512, …)`의 step은 모든 크기에서 옮기기 전 식(`max(1, ⌊긴 변 / 1,024⌋)`)과 같다. 프로필 이미지의 기존 코덱 테스트가 그대로 통과한다 |
 | C3 | 자리는 하나를 함께 쓴다. 프로필 이미지가 2개를 잡으면 도면이 `STAGE_PLAN_BUSY`, 도면이 2개를 잡으면 프로필 이미지가 `PROFILE_IMAGE_BUSY`다 |
 | S1 | 기동 검사: `stage-plan.url-ttl` 범위, `intent-grace` 하한, 켰는데 버킷이 없음, 버전 관리가 켜진 버킷, `image-decode.slots` 0이면 서버가 뜨지 않는다 |
-| M1 | (수동, H5) 50MP JPEG·16비트 PNG 두 장 동시 올리기의 힙 최대치와 RSS를 PR에 적는다 |
+| M1 | (수동, H5) 50MP JPEG·16비트 PNG 두 장 동시 올리기와, 저장소 응답을 늦춘 채 6장 이상을 연달아 올리는 경우의 힙 최대치와 RSS를 PR에 적는다 |
+| P8 | 올리기 자리 4개가 모두 저장소 PUT을 기다리는 동안 다섯 번째 `PUT`은 3초 뒤 `503 STAGE_PLAN_BUSY`이고 파트를 디코딩하지 않는다. PUT이 실패해도 자리가 돌아온다 |
+| G3 | 서명 주소가 든 `StagePlanResponse`의 `toString()`에 주소·서명 값이 없다. JSON에는 주소 문자열이 그대로 나간다 |
+| C4 | `NormalizedImage`는 `byte[]`를 돌려주는 공개 메서드가 없다(리플렉션). `openStream()`으로 읽은 바이트를 바꿔도 다시 연 스트림과 저장소가 받는 바이트가 같다 |
+| S2 | `profile-image.decode-slots`(속성이나 환경 변수)가 남아 있으면 서버가 뜨지 않고, 메시지에 `image-decode.slots`가 있다 |
 
 ### API 계약 검토 (`api-and-interface-design`)
 
@@ -637,7 +651,7 @@ image-decode.slot-wait=PT3S
 | 제약 | 키 모양·크기 CHECK, 키 UNIQUE. 새 표라 기존 행 검사·잠금 문제가 없다(schema-constraints) |
 | 함수 보안 | `SECURITY DEFINER`를 쓰지 않는다. `search_path` 고정, `TG_TABLE_SCHEMA`로 표를 한정한다 |
 | 마이그레이션 잠금 | FK와 `events` 트리거가 `events`에 `SHARE ROW EXCLUSIVE`를 잡는다. `lock_timeout` 3초로 오래 막지 않는다. 데이터 이관이 없다 |
-| 롤백 | 앱을 이전 버전으로 되돌려도 표·트리거는 남아도 된다(행사 삭제가 빈 표에서 `DELETE` 1번). 지우려면 트리거 → 함수 → 표 순으로 `DROP`하고, 그 전에 대기열의 키를 저장소에서 지운다 |
+| 롤백 | 앱을 이전 버전으로 되돌려도 표·트리거는 남아도 된다(행사 삭제가 빈 표에서 `DELETE` 1번). 표를 지우려면: (1) `STAGE_PLAN_STORAGE_ENABLED=false`로 새 올리기를 막고 `api-call-timeout` + 진행 중 요청 시간이 지나기를 기다린다. (2) `event_stage_plans.object_key`와 `event_stage_plan_deletions.object_key`의 합집합을 뽑아 저장소에서 지우고, 키마다 지워졌는지(`HeadObject` 404) 확인한다. 현재 도면의 키는 대기열에 없고 도면 표에만 있다. (3) 그 뒤 트리거 → 함수 → 표 순으로 `DROP`한다. 실패한 키가 있으면 `DROP`하지 않는다 |
 | 반영한 지적 | 없음(검토 항목을 모두 만족) |
 
 ### 원칙을 지키는 테스트
@@ -650,6 +664,8 @@ image-decode.slot-wait=PT3S
 | 행사 소프트 삭제는 READ COMMITTED에서만 | E2 |
 | 원래 파일 이름을 저장하거나 로그에 남기지 않는다 | 눈에 띄는 파일 이름으로 올린 뒤 로그 출력과 표의 열 목록(스키마 테스트)에 없음을 확인 |
 | 프로필 이미지 동작은 그대로 | C2와 프로필 이미지 기존 테스트 |
+| 서명 주소가 로그에 나가지 않는다 | 응답의 주소 칸 타입이 `toString`을 가리는 `StagePlanUrl`이다(G3) |
+| 저장할 JPEG는 만든 뒤 바뀌지 않는다 | `NormalizedImage`가 배열 참조를 주지 않는다(C4) |
 | 디코딩 자리는 서버 전체에 하나 | C3, `DecodeSlots` 빈이 하나 |
 | 새 `src/main` 파일은 Lombok 규칙 | 기존 `codestyle` 검사(`lombok-style-files.txt`에 옮긴 경로와 새 파일) |
 
@@ -663,7 +679,8 @@ image-decode.slot-wait=PT3S
   - 저장소·서명·정리 코드가 두 벌이다(D6, `shortcut:`).
   - 행사를 소프트 삭제하는 모든 코드는 READ COMMITTED여야 한다(D7). 어기면 트리거가 실패시켜 테스트에서 드러난다.
   - 지운 도면도 이미 받은 브라우저에서는 최대 10분 보일 수 있고, 주소를 복사해 넘기면 남은 시간 동안 열린다(16과 같다).
-  - 힙 사용 최대치가 프로필 이미지만 쓸 때보다 약 90MiB 늘 수 있다. 저장소를 켜기 전에 잰다(H5).
+  - 힙 사용 최대치가 프로필 이미지만 쓸 때보다 약 90MiB(+저장 대기 40MiB 이하) 늘 수 있다. 저장소를 켜기 전에 잰다(H5).
+  - 공개 범위와 도면을 함께 바꿀 때의 순서는 화면이 지킨다(D2). 서버는 두 요청을 하나로 묶지 않는다.
 
 ## 넘기는 것
 
@@ -684,6 +701,19 @@ image-decode.slot-wait=PT3S
 3. `00_conventions.md`: #389·#420·#428도 바꾼다. 줄만 더했으므로 병합 때 §8·§12 줄의 자리만 맞춘다.
 4. design-nsu-257이 먼저 머지되면 행사 판정(`EventAccess`)·삭제 코드가 바뀌었는지 보고 E1·E2를 다시 돌린다.
 5. PR #428이 먼저 머지되면 탈퇴로 행사를 지울 때 도면이 지워지는지 테스트를 하나 더한다.
+
+## 설계 리뷰 반영 (grill 20261212T053452Z-3fc83f17, 1차)
+
+| 지적 | 처리 |
+|---|---|
+| 공개 범위와 도면을 함께 바꿀 때 순서에 따라 비공개 도면이 노출 | 고침. 계약 20 §9에 좁힐 때·넓힐 때 순서와 실패 시 다시 읽기를 정했다(D2) |
+| 철거 절차가 현재 도면의 객체를 빠뜨림 | 고침. DB 검토 "롤백"에 쓰기 중단 → 두 표 키의 합집합 삭제·확인 → `DROP` 순서를 적었다 |
+| nginx 예시에 `proxy_pass`가 없음 | 고침. H3에 `proxy_pass $nsu_backend`와 배포 뒤 확인을 넣었다 |
+| PNG `tRNS`로 실제 버퍼가 머리말 계산보다 큼 | 고침. `b`를 디코더의 기본 출력 타입에서 읽고, C1을 디코딩 결과 크기로 확인한다(D4) |
+| 디코딩 뒤 저장을 기다리는 JPEG에 상한이 없음 | 고침. 도면 올리기 자리 4개(3초 대기 뒤 BUSY)를 디코딩 자리보다 먼저 잡고 저장소 PUT 뒤 놓는다(D4, P8, M1) |
+| 응답 record의 `toString`이 서명 주소를 노출 | 고침. 주소 칸을 `StagePlanUrl`(가리는 `toString`)로 바꿨다(G3) |
+| `NormalizedImage`의 배열이 바뀔 수 있음 | 고침. 배열 참조 대신 읽기 전용 스트림과 길이만 연다(C4) |
+| 설정 키 이전이 낮춘 값을 조용히 기본값으로 되돌림 | 고침. 옛 키가 남아 있으면 기동 실패와 새 키 안내(D5, S2) |
 
 ## Excluded
 
