@@ -9,15 +9,40 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 17 §5.1 "지운 링크 기록"과 §9 "지운 링크 기록". 링크가 어떤 경로로 지워져도 그 {@code id}와 지운 시각이 남는다(ADR external_links/01 15번). */
 class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
 
+    private static final long WAIT_SECONDS = 10;
+
     @Autowired
     DataSource dataSource;
+
+    @Autowired
+    PerformanceVideoLinkRepository repository;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
+
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    /** 스레드가 끝난 뒤에 부모 클래스의 정리가 돌게 한다. */
+    @AfterEach
+    void stopThreads() throws InterruptedException {
+        executor.shutdownNow();
+        executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
 
     @Test
     void API로_지운_링크는_id와_지운_시각이_기록된다() throws Exception {
@@ -50,6 +75,69 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         assertThat(recordedDeletions(othersLink)).as("남의 링크 기록").isZero();
         assertThat(linkRows(other)).as("남의 링크").isOne();
         assertThat(recordedDeletions(missing)).as("없는 ID 기록").isOne();
+    }
+
+    @Test
+    void 탈퇴한_아티스트의_유효한_토큰으로_없는_링크를_지워도_204이고_기록은_남지_않는다() throws Exception {
+        UUID missing = UUID.randomUUID();
+        changeStatus(artist, "WITHDRAWN");
+
+        deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
+
+        assertThat(recordedDeletions(missing)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .as("탈퇴한 아티스트의 기록")
+                .isZero();
+    }
+
+    @Test
+    void 정지한_아티스트의_없는_링크_삭제는_기록된다() throws Exception {
+        UUID missing = UUID.randomUUID();
+        changeStatus(artist, "SUSPENDED");
+
+        deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
+
+        assertThat(recordedDeletions(missing)).isOne();
+    }
+
+    @Test
+    void 삭제가_users_행을_잡은_동안_탈퇴는_기다리고_삭제가_커밋되면_탈퇴_트리거가_그_기록을_지운다() throws Exception {
+        UUID missing = UUID.randomUUID();
+        AtomicReference<Future<?>> withdrawal = new AtomicReference<>();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            repository.delete(artist.getId(), missing);
+            withdrawal.set(executor.submit(() -> changeStatus(artist, "WITHDRAWN")));
+            awaitLockWait("UPDATE users");
+            assertThat(withdrawal.get()).as("삭제가 커밋되기 전의 탈퇴").isNotDone();
+        });
+
+        withdrawal.get().get(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertThat(recordedDeletions(missing)).as("탈퇴 뒤 기록").isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM users WHERE id = ?", String.class, artist.getId()))
+                .isEqualTo("WITHDRAWN");
+    }
+
+    @Test
+    void 탈퇴가_users_행을_잡은_동안_삭제는_기다리고_탈퇴가_커밋되면_기록하지_않는다() throws Exception {
+        UUID missing = UUID.randomUUID();
+
+        try (Connection withdrawal = dataSource.getConnection();
+                Statement statement = withdrawal.createStatement()) {
+            withdrawal.setAutoCommit(false);
+            statement.executeUpdate("UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'");
+            Future<?> delete = executor.submit(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(status -> repository.delete(artist.getId(), missing)));
+            awaitLockWait("FOR SHARE");
+            assertThat(delete).as("탈퇴가 커밋되기 전의 삭제").isNotDone();
+            withdrawal.commit();
+            delete.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertThat(recordedDeletions(missing)).isZero();
     }
 
     @Test
@@ -169,6 +257,26 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         assertThat(jdbcTemplate.queryForList(
                         "SELECT artist_id FROM performance_video_link_deletions WHERE id = ?", UUID.class, link))
                 .containsExactly(artist.getId());
+    }
+
+    /** 다른 연결이 이 조각이 든 문장으로 잠금을 기다릴 때까지 기다린다. */
+    private void awaitLockWait(String queryFragment) {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
     }
 
     private long recordCount(UUID id) {
