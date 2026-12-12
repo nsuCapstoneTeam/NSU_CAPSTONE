@@ -2,11 +2,18 @@ package com.nsu.capstone.verification.evidence.wish;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
 import com.nsu.capstone.identity.domain.UserRole;
+import java.sql.Timestamp;
+import java.time.Instant;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
 
 abstract class EvidenceVerificationWishIntegrationTestBase extends EventIntegrationTestBase {
 
@@ -35,6 +42,27 @@ abstract class EvidenceVerificationWishIntegrationTestBase extends EventIntegrat
                         + " VALUES (?, ?, now())",
                 user.getId(),
                 verificationType);
+    }
+
+    ResultActions save(User caller, String verificationType) throws Exception {
+        return mockMvc.perform(put(PATH + "/" + verificationType).header("Authorization", bearer(caller)));
+    }
+
+    ResultActions remove(User caller, String verificationType) throws Exception {
+        return mockMvc.perform(delete(PATH + "/" + verificationType).header("Authorization", bearer(caller)));
+    }
+
+    ResultActions list(User caller) throws Exception {
+        return mockMvc.perform(get(PATH).header("Authorization", bearer(caller)));
+    }
+
+    void insertRow(User user, String verificationType, Instant wishedAt) {
+        jdbcTemplate.update(
+                "INSERT INTO evidence_verification_wishes (artist_id, verification_type, wished_at)"
+                        + " VALUES (?, ?, ?)",
+                user.getId(),
+                verificationType,
+                Timestamp.from(wishedAt));
     }
 
     void changeStatus(User user, String status) {
