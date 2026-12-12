@@ -354,6 +354,7 @@ git diff --name-only <지금 배포한 커밋> <새 커밋> -- backend/src/main/
 - **스냅샷은 필수다.** RDS 자동 백업은 1일뿐이라(⑥ 실제 구성), 위 명령에 파일이 나오면, 그리고 첫 배포(빈 DB)와 시드 전에는 수동 스냅샷을 만든다. `aws rds create-db-snapshot --db-snapshot-identifier nsu-demo-pre-<태그> --db-instance-identifier nsu-demo-db` 뒤 `aws rds wait db-snapshot-available --db-snapshot-identifier nsu-demo-pre-<태그>`(사람 단계). 만든 스냅샷은 보관한 뒤 시연이 끝나면 지운다.
 - **롤백 가능한 변경:** 표·컬럼을 더하거나 NULL을 허용하는 컬럼을 더하는 등 옛 이미지가 그대로 도는 변경. 이때는 이미지만 직전 태그로 되돌린다(9-4).
 - **이미지만 되돌리면 안 되는 변경:** 표·컬럼 삭제나 이름 변경, 제약 강화, 데이터 변환. 되돌리려면 스냅샷으로 복원하고(7-5의 절차와 보안 그룹 주의) `POSTGRES_HOST`를 새 인스턴스로 바꾼 뒤 직전 태그를 배포한다. 사람이 승인한 뒤에만 한다.
+- **본문 해시에 선택 필드를 더한 배포(NSU-121, NSU-191, NSU-257)는 그 이전 태그로 되돌리지 않는다. 문제가 생기면 고쳐서 앞으로 배포한다.** 되돌리면 선택 필드 값이 조용히 사라지고 같은 멱등 키로 다시 등록하면 422가 된다(ADR event_management/05 R5, 08 결정 7, NSU-257 ADR 09 결정 5).
 - **확인하지 못한 것:** DB에 이미지보다 새 마이그레이션이 이미 적용돼 있을 때 옛 이미지가 시작하는지(Flyway가 이를 허용하는지)는 실행하지 않았다. 9-5의 롤백 시험에서 처음으로 본다.
 
 ### 9-4. 배포와 롤백
@@ -374,12 +375,25 @@ ssh $H 'cd /tmp/nsu-demo-upload && sudo cp compose.yaml /opt/nsu-demo/ && sudo c
 
 ```bash
 sudo /opt/nsu-demo/bin/write-env.sh                           # 재부팅했거나 값을 바꾼 뒤
+# 롤백 경계 태그(NSU-121·191·257을 처음 담는 태그)를 배포하기 전이면 아래 '롤백 경계 기록'을 먼저 한다
 sudo /opt/nsu-demo/bin/deploy-backend.sh sha-<커밋 7자>        # 배포
 ```
 
 기대 출력의 마지막 줄: `<UTC 시각> tag=sha-… revision=<40자 커밋> previous=sha-… health=200 api-docs=404 api=401`. 같은 줄이 `/opt/nsu-demo/deploy.log`에 남는다(AC2의 서버 쪽 기록). 이 줄은 `/actuator/health` 200, `/v3/api-docs` 404(N8), 로그인 없는 API 401을 backend 포트(`127.0.0.1:8080`)로 직접 확인한 결과다.
 
-- **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다. 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다. NSU-167(회원 탈퇴)이 없는 이미지로 되돌릴 때는 조건 없이 서명 키를 새 값으로 바꾸고, 같은 재시작에서 그 이미지를 올린다. 탈퇴한 계정을 401로 막는 필터가 그 이미지에 없어서, 키를 두면 탈퇴한 계정의 기존 토큰이 다시 통과한다. 토큰 수명이 지났는지 기다리거나 마지막 탈퇴 시각을 따로 확인하는 방식은 쓰지 않는다. 서명 키를 바꾸면 이전 토큰이 모두 거절되어 회원이 다시 로그인한다. 키 교체 절차는 [demo_reset.md](./demo_reset.md)의 "창구로 받은 탈퇴 요청" 2단계에서 서명 키를 새 값으로 바꾸는 부분과 같다.
+- **롤백**은 같은 명령에 확인을 통과한 마지막 태그를 준다: `sudo /opt/nsu-demo/bin/deploy-backend.sh <통과한 태그>`. 그 태그는 `/opt/nsu-demo/.env`의 `NSU_BACKEND_LAST_GOOD_TAG`(지금 태그와 같으면 `NSU_BACKEND_PREVIOUS_TAG`)에 있고 실패 때 출력되는 안내와 성공 줄의 `previous=`도 같은 값이다(롤백 경계 기록이 있으면 `.env` 값이 아니라 출력된 안내와 `previous=`를 따른다). 배포가 연속으로 실패해도 실패한 태그로는 갱신되지 않는다. NSU-167(회원 탈퇴)이 없는 이미지로 되돌릴 때는 조건 없이 서명 키를 새 값으로 바꾸고, 같은 재시작에서 그 이미지를 올린다(올릴 태그는 위 규칙으로 정한 것이다. 롤백 경계 기록이 있으면 출력된 안내와 `previous=`가 `없음`일 때 되돌릴 곳이 없으므로 이 절차도 하지 않고 고쳐서 앞으로 배포한다). 탈퇴한 계정을 401로 막는 필터가 그 이미지에 없어서, 키를 두면 탈퇴한 계정의 기존 토큰이 다시 통과한다. 토큰 수명이 지났는지 기다리거나 마지막 탈퇴 시각을 따로 확인하는 방식은 쓰지 않는다. 서명 키를 바꾸면 이전 토큰이 모두 거절되어 회원이 다시 로그인한다. 키 교체 절차는 [demo_reset.md](./demo_reset.md)의 "창구로 받은 탈퇴 요청" 2단계에서 서명 키를 새 값으로 바꾸는 부분과 같다.
+- **롤백 경계 기록:** 위 배포(NSU-121·191·257)를 서버에 처음 올리는 태그를 **배포하기 전에** `/opt/nsu-demo/.env`에 적는다(새 `deploy-backend.sh`를 올린 뒤, 그 태그를 배포하는 명령보다 먼저). 셋 중 가장 나중 배포의 첫 태그를 쓴다(NSU-257을 담은 첫 태그가 정해지면 그 태그로 바꾼다). 롤백 대상이 그 태그보다 앞이면 롤백 대상으로 쓰지 않고 성공 줄 `previous=`에도 적지 않는다(`없음`). 앞으로 이전 이미지가 새 데이터를 지키지 못하는 배포가 또 생기면, 그 변경을 처음 담은 태그를 배포하기 전에 `NSU_BACKEND_BOUNDARY_TAG`를 그 태그로 바꾼다(NSU-121·191·257은 그 예다).
+
+  ```bash
+  # 이미 줄이 있으면 새로 더하지 않고 그 줄을 고친다
+  sudo grep -q '^NSU_BACKEND_BOUNDARY_TAG=' /opt/nsu-demo/.env && sudo sed -i 's/^NSU_BACKEND_BOUNDARY_TAG=.*/NSU_BACKEND_BOUNDARY_TAG=sha-<경계 태그>/' /opt/nsu-demo/.env \
+    || echo 'NSU_BACKEND_BOUNDARY_TAG=sha-<경계 태그>' | sudo tee -a /opt/nsu-demo/.env
+  sudo grep '^NSU_BACKEND_BOUNDARY_TAG=' /opt/nsu-demo/.env   # 정확히 한 줄이어야 한다
+  ```
+
+  이 값이 있으면 `deploy-backend.sh`는 `deploy.log`의 기록 순서로 경계 이전 태그를 되돌릴 곳으로 내지 않는다(실패 안내와 성공 줄 `previous=`가 `없음`이 되고 '고쳐서 앞으로 배포' 안내가 나온다). 경계 태그를 처음 배포하려는 순간 `deploy.log`에 `boundary-pre`(그때의 통과 태그)와 `boundary-start` 줄이 남아, 그 배포가 health에서 실패해도 경계에 닿은 것으로 보고 로그 이력이 없던 서버의 기존 태그도 경계 이전으로 기억한다. 경계 이전에 배포된 태그는 경계 뒤에 다시 배포해도 되돌릴 곳으로 나오지 않는다. 경계 태그가 `deploy.log`에 없고 배포하는 중도 아니면(예: 경계 태그의 첫 이미지 받기가 실패한 뒤 수정 태그를 배포) 후보가 경계 이전인지 확인할 수 없어 되돌릴 곳을 내지 않는다. 이 경우 수정 태그 C를 처음 배포하기 전에 `NSU_BACKEND_BOUNDARY_TAG`를 C로 바꾸고 위 확인 명령으로 한 줄인지 본다. C를 B 설정 그대로 먼저 배포한 뒤 바꾸면 그 전 성공 태그가 경계 이전으로 기록되지 않아 되돌릴 곳으로 다시 나올 수 있다. 키 줄이 있는데 값이 비었거나 `sha-<커밋>` 형식이 아니면 스크립트가 배포 전에 멈추므로(아무것도 바꾸지 않는다) 위 확인 명령으로 값을 본다. 키 이름을 틀리면 키가 없는 것과 같아 보호가 꺼지므로 확인 명령의 출력이 한 줄인지 본다.
+
+  이 판정은 `deploy.log`의 기록에만 기댄다. 그래서 (1) 경계 뒤에는 이 서버의 `deploy.log`에 없는 옛 커밋의 태그를 새로 배포하지 않는다(기록이 없는 태그는 경계 이전인지 알 수 없어 다음 배포에서 되돌릴 곳으로 나올 수 있다). (2) `deploy.log`를 지우거나 비우지 않는다(비운 뒤 경계 태그를 다시 배포하면 그때의 통과 태그가 경계 이전으로 기록된다).
 - **환경 값을 바꾼 재시작**은 인수 없이 부른다(`restart`는 바뀐 값을 읽지 않는다). 같은 확인이 돈다.
 - **health가 실패하면** 스크립트가 자동으로 되돌리지 않는다(ADR 02). 루트 health는 DB·Redis를 포함하므로 먼저 Redis와 RDS가 정상인지 본다(`status.sh`, 7-4의 Redis 확인). 둘 다 정상이고 이번 이미지가 원인일 때만 롤백한다. 컨테이너는 health로 자동 재시작하지 않는다(재시작 정책은 프로세스 종료에만 반응한다).
 - **503이 잦으면(#381)** RDS `max_connections`가 78이다. `SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=30000`을 `put-secret.sh --overwrite`로 넣고 `write-env.sh` 뒤 인수 없는 `deploy-backend.sh`로 backend만 다시 만든다.
@@ -400,7 +414,7 @@ sudo docker history --no-trunc ghcr.io/nsucapstoneteam/nsu-capstone-backend:sha-
 ```
 
 - 8080의 강한 근거는 세 가지가 함께 맞는 것이다: 서버에서 backend가 그 포트에 듣고(배포 스크립트의 health 200), 듣는 주소가 `127.0.0.1`뿐이고(`ss`), 밖에서는 닿지 않는다(`nc`). 보안 그룹만 막은 것이 아니라 host 쪽 게시 범위도 좁다는 뜻이다. 7-3의 "듣는 것이 없어 약한 근거"는 이것으로 대체한다.
-- **롤백 시험(AC3):** main에 병합된 서로 다른 두 커밋의 이미지가 생긴 뒤, 새 태그 → 직전 태그 → 새 태그 순으로 `deploy-backend.sh`를 부르고 각 마지막 줄을 기록한다. DB를 바꾸는 커밋이 낀 쌍으로도 한 번 해 본다(9-3의 확인하지 못한 것).
+- **롤백 시험(AC3):** main에 병합된 서로 다른 두 커밋의 이미지가 생긴 뒤, 새 태그 → 직전 태그 → 새 태그 순으로 `deploy-backend.sh`를 부르고 각 마지막 줄을 기록한다. DB를 바꾸는 커밋이 낀 쌍으로도 한 번 해 본다(9-3의 확인하지 못한 것). 태그 쌍은 9-4의 롤백 경계(`NSU_BACKEND_BOUNDARY_TAG`)를 넘지 않게 고른다. 새 태그와 직전 태그가 모두 경계 태그 이후여야 한다.
 
 | 때 | 태그 | 확인 줄(`deploy.log`) | 결과 |
 |---|---|---|---|
