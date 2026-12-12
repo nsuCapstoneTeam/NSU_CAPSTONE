@@ -117,12 +117,11 @@ final class DatabaseTimeoutRules {
         boolean allowed = SET_CONFIG_FILES.contains(Path.of(file).normalize());
         while (!runbook && setConfig.find()) {
             if (Path.of(file).normalize().equals(TRANSACTION_LIFETIME_MIGRATION)) {
-                int end = content.indexOf(';', setConfig.start());
-                String statement = content.substring(setConfig.start(), end < 0 ? content.length() : end);
+                SetConfigCall call = setConfigCall(content, setConfig.start());
                 if (!setConfig.group().equalsIgnoreCase("set_config('transaction_timeout'")
-                        || !statement.stripTrailing().toLowerCase().endsWith(",true)")) {
-                    violations.add(
-                            file + ": " + statement + "는 transaction_timeout만 리터럴 true로 쓴다(false는 세션 수준 설정이다). " + ADR);
+                        || !call.lastArgument().equalsIgnoreCase("true")) {
+                    violations.add(file + ": " + call.text()
+                            + "는 transaction_timeout만 리터럴 true로 쓴다(false는 세션 수준 설정이다). " + ADR);
                 }
             } else if (!allowed) {
                 violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
@@ -203,6 +202,34 @@ final class DatabaseTimeoutRules {
     /** 연속 공백과 줄바꿈을 한 칸으로, '(' ')' ',' '=' 둘레는 빈칸 없이 맞춘다. 서식 차이가 아래 정규식을 비켜 가지 않게 한다. */
     private static String normalized(String text) {
         return text.replaceAll("\\s+", " ").replaceAll(" ?([(),=]) ?", "$1");
+    }
+
+    /** set_config 호출 하나의 글자와 마지막 최상위 인자. 같은 문장에 호출이 여럿이어도 호출마다 본다. */
+    private record SetConfigCall(String text, String lastArgument) {}
+
+    /** start의 set_config( 여는 괄호부터 짝이 맞는 닫는 괄호까지 읽는다. 따옴표 안의 괄호와 쉼표는 세지 않는다. */
+    private static SetConfigCall setConfigCall(String content, int start) {
+        int open = content.indexOf('(', start);
+        int depth = 0;
+        int lastArgumentStart = open + 1;
+        boolean quoted = false;
+        for (int index = open; index < content.length(); index++) {
+            char current = content.charAt(index);
+            if (current == '\'') {
+                quoted = !quoted;
+            } else if (quoted) {
+                continue;
+            } else if (current == '(') {
+                depth++;
+            } else if (current == ',' && depth == 1) {
+                lastArgumentStart = index + 1;
+            } else if (current == ')' && --depth == 0) {
+                return new SetConfigCall(
+                        content.substring(start, index + 1),
+                        content.substring(lastArgumentStart, index).strip());
+            }
+        }
+        return new SetConfigCall(content.substring(start), "");
     }
 
     /** 위반 위치부터 ';' 앞까지. 맞춘 내용은 한 줄이라 길이도 자른다. */

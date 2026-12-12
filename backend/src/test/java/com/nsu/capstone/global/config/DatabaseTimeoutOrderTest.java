@@ -177,6 +177,14 @@ class DatabaseTimeoutOrderTest {
     }
 
     @Test
+    void V34의_한_문장에_섞인_set_config도_호출마다_세_번째_인자를_본다() {
+        assertSingleViolation(
+                V34,
+                "SELECT set_config('transaction_timeout', '0', false), set_config('transaction_timeout', '1s', true);",
+                "set_config('transaction_timeout','0',false)");
+    }
+
+    @Test
     void V34도_transaction_timeout_말고는_set_config를_쓸_수_없다() {
         assertSingleViolation(
                 V34, "SELECT set_config('statement_timeout', '1s', true);", "set_config('statement_timeout'");
