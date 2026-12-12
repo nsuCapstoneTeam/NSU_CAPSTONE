@@ -70,7 +70,7 @@ public class EvidenceVerificationWishController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "403",
-            description = "ACCESS_DENIED(ARTIST가 아니거나 계정이 ACTIVE가 아님), DEMO_WRITE_NOT_ALLOWED(시연 서버 허용 목록 밖)",
+            description = "ACCESS_DENIED(ARTIST가 아님), DEMO_WRITE_NOT_ALLOWED(시연 서버 허용 목록 밖)",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(
             responseCode = "503",
