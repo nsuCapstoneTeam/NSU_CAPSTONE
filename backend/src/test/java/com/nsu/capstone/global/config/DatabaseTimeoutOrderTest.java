@@ -29,6 +29,7 @@ class DatabaseTimeoutOrderTest {
 
     private static final String ADR = "docs/adr/db_timeouts/00_statement_and_socket_timeout.md";
     private static final String MIGRATION = "src/main/resources/db/migration/V99__a.sql";
+    private static final String V34 = "src/main/resources/db/migration/V34__create_performance_video_links.sql";
 
     @ParameterizedTest
     @CsvSource(
@@ -156,6 +157,37 @@ class DatabaseTimeoutOrderTest {
     void 읽을_수_없을_만큼_큰_값은_그_문장의_위반으로_남긴다() {
         assertSingleViolation(
                 "V99__a.sql", "SET LOCAL lock_timeout = '9223372036854775808ms';", "9223372036854775808ms");
+    }
+
+    /** 트랜잭션 수명 함수가 쓰는 V34만 transaction_timeout 전용 set_config를 쓴다(db_timeouts/00 테스트 기준 8-5). */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SELECT set_config('transaction_timeout', '0', true);",
+                "SELECT set_config('transaction_timeout', (extract(epoch FROM max_age) * 1000)::bigint::text, true);"
+            })
+    void V34는_transaction_timeout의_set_config를_리터럴_true로_쓸_수_있다(String sql) {
+        assertThat(DatabaseTimeoutRules.violations(V34, sql)).isEmpty();
+    }
+
+    @Test
+    void V34도_세션_수준_false는_거절한다() {
+        assertSingleViolation(
+                V34, "SELECT set_config('transaction_timeout', '0', false);", "set_config('transaction_timeout'");
+    }
+
+    @Test
+    void V34도_transaction_timeout_말고는_set_config를_쓸_수_없다() {
+        assertSingleViolation(
+                V34, "SELECT set_config('statement_timeout', '1s', true);", "set_config('statement_timeout'");
+    }
+
+    @Test
+    void V34가_아닌_마이그레이션은_transaction_timeout의_set_config도_쓸_수_없다() {
+        assertSingleViolation(
+                "src/main/resources/db/migration/V99__x.sql",
+                "SELECT set_config('transaction_timeout', '0', true);",
+                "set_config('transaction_timeout'");
     }
 
     @Test

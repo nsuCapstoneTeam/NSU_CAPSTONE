@@ -59,6 +59,10 @@ final class DatabaseTimeoutRules {
     /** 허용한 파일에서 읽을 수 있는 형식. 값은 바인드 변수이고, 세 번째 인자 false(세션 수준)는 쓸 수 없다. */
     private static final Pattern BOUND_LOCAL = Pattern.compile("(?i),(?:\\?\\d*|:\\w+),true\\)");
 
+    /** 트랜잭션 수명 함수가 transaction_timeout을 거는 마이그레이션. 이 파일만 이름이 transaction_timeout인 set_config를 쓴다. */
+    private static final Path TRANSACTION_LIFETIME_MIGRATION =
+            Path.of("src/main/resources/db/migration/V34__create_performance_video_links.sql");
+
     private static final Pattern CONCURRENTLY = Pattern.compile("(?i)\\bCONCURRENTLY\\b");
 
     private static final Pattern STATEMENT_TIMEOUT_OPTION = Pattern.compile("(?i)\\bstatement_timeout\\s*=");
@@ -112,7 +116,15 @@ final class DatabaseTimeoutRules {
         Matcher setConfig = SET_CONFIG.matcher(content);
         boolean allowed = SET_CONFIG_FILES.contains(Path.of(file).normalize());
         while (!runbook && setConfig.find()) {
-            if (!allowed) {
+            if (Path.of(file).normalize().equals(TRANSACTION_LIFETIME_MIGRATION)) {
+                int end = content.indexOf(';', setConfig.start());
+                String statement = content.substring(setConfig.start(), end < 0 ? content.length() : end);
+                if (!setConfig.group().equalsIgnoreCase("set_config('transaction_timeout'")
+                        || !statement.stripTrailing().toLowerCase().endsWith(",true)")) {
+                    violations.add(
+                            file + ": " + statement + "는 transaction_timeout만 리터럴 true로 쓴다(false는 세션 수준 설정이다). " + ADR);
+                }
+            } else if (!allowed) {
                 violations.add(file + ": " + setConfig.group() + ")를 쓸 수 있는 파일은 " + SET_CONFIG_FILES + "뿐이다. " + ADR);
             } else if (!BOUND_LOCAL
                     .matcher(content)
