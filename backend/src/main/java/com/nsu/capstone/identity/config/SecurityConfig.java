@@ -101,6 +101,14 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
 
+    // 22 §1. 지원·내 섭외 건 목록은 ARTIST 전용, 섭외 요청·행사의 섭외 건 목록은 EVENT_PARTNER 전용이다. 취소·거절은 로그인한 누구나
+    private static final RequestMatcher ARTIST_OFFER_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/events/*/applications"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/offers"));
+
+    private static final RequestMatcher EVENT_PARTNER_OFFER_ENDPOINTS =
+            PathPatternRequestMatcher.pathPattern("/api/v1/events/*/offers");
+
     // shortcut: API 문서 경로를 로그인 없이 연다, app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
     // 배포는 SPRINGDOC_API_DOCS_ENABLED=false로 문서를 끄며, 이 값을 빠뜨리면 열린다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
@@ -179,6 +187,10 @@ public class SecurityConfig {
                         .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
                         .requestMatchers(SAVED_ARTIST_ENDPOINTS)
+                        .hasRole("EVENT_PARTNER")
+                        .requestMatchers(ARTIST_OFFER_ENDPOINTS)
+                        .hasRole("ARTIST")
+                        .requestMatchers(EVENT_PARTNER_OFFER_ENDPOINTS)
                         .hasRole("EVENT_PARTNER")
                         .anyRequest()
                         .authenticated())
