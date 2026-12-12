@@ -206,6 +206,37 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 정정_미리_보기의_corrected_md5는_고친_값의_MD5다() throws Exception {
+        String id = createdId(TITLE, "회의는 오후 3시에 시작");
+        suspend(writer());
+
+        Map<String, String> preview = previewRow(id, "body", "오후 3시", "오후 3시 30분");
+
+        String expected = jdbcTemplate.queryForObject(
+                "SELECT md5(replace(body, '오후 3시', '오후 3시 30분')) FROM board_posts WHERE id = ?::uuid",
+                String.class,
+                id);
+        assertThat(preview).containsEntry("corrected_md5", expected);
+    }
+
+    @Test
+    void 정정_뒤_확인은_새_문구가_지금_문구를_품어도_저장된_값이_미리_본_값과_같으면_true다() throws Exception {
+        String id = createdId(TITLE, "회의는 오후 3시에 시작");
+        suspend(writer());
+        String corrected = previewRow(id, "body", "오후 3시", "오후 3시 30분").get("corrected_md5");
+
+        String beforeConfirm = confirmLine(id, "body", corrected);
+        Output output = runCorrection(id, rowVersion(id), "body", "오후 3시", "오후 3시 30분");
+        String afterConfirm = confirmLine(id, "body", corrected);
+        Map<String, String> after = previewRow(id, "body", "오후 3시", "오후 3시 30분");
+
+        assertThat(output.stdout()).contains("UPDATE 1");
+        assertThat(beforeConfirm).endsWith(",f");
+        assertThat(afterConfirm).endsWith(",t");
+        assertThat(after).containsEntry("matches", "1");
+    }
+
+    @Test
     void 정정_SQL은_작은따옴표가_든_문구도_고친다() throws Exception {
         String id = createdId(TITLE, "Rock 그리고 Roll");
         suspend(writer());
@@ -411,6 +442,20 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
                         "row_version", quoted(rowVersion),
                         "field", quoted(field)),
                 Map.of("old_text", oldText, "new_text", newText)));
+    }
+
+    /** 정정 뒤 확인 블록을 csv로 실행해 글의 결과 행을 돌려준다. */
+    private String confirmLine(String id, String field, String correctedMd5) {
+        Script script = withValues(
+                sqlBlocks("정정 SQL").get(2),
+                Map.of("post_id", quoted(id), "field", quoted(field), "corrected_md5", quoted(correctedMd5)));
+        Output output = runSql(new Script("\\pset format csv\n" + script.sql(), script.stdin()));
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        return output.stdout()
+                .lines()
+                .filter(line -> line.startsWith(id))
+                .findFirst()
+                .orElseThrow();
     }
 
     private void suspend(User user) {
