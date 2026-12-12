@@ -8,6 +8,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @RequiredArgsConstructor
 class PerformanceVideoLinkRepository {
+
+    private static final int EXPIRED_BATCH = 100;
 
     private final JdbcClient jdbc;
 
@@ -92,6 +95,39 @@ class PerformanceVideoLinkRepository {
                             WHERE NOT EXISTS (SELECT 1 FROM performance_video_links WHERE id = :id)
                               AND NOT EXISTS (SELECT 1 FROM users WHERE id = :artistId AND status = 'WITHDRAWN')
                             ON CONFLICT (id, artist_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at""").param("id", id).param("artistId", artistId).update();
+        }
+    }
+
+    /**
+     * 35일보다 오래된 지운 링크 기록과 신고 처리 기록을 각각 100개까지 지운다(예약 정리 한 묶음, ADR external_links/01 15번). 지운 링크 기록 정리 트리거가
+     * 쓰는 기준과 같다. 링크 표를 `ROW EXCLUSIVE`로 잠근 뒤에 지운다. 후속 표 복원 절차가 링크 표를 `SHARE ROW EXCLUSIVE`로 잠근 동안에는 기다리다
+     * `lock_timeout`으로 끝나, 복원이 보는 기록을 지우지 못한다. 다른 트랜잭션이 잠근 기록은 건너뛴다(`SKIP LOCKED`, 기다리면 앱의 삭제와 교착한다).
+     * 앱의 삭제와 같은 `READ COMMITTED`로 지정한다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    ExpiredRecordsDeleted deleteExpiredRecords() {
+        jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+        jdbc.sql("LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE").update();
+        int deletions = jdbc.sql("""
+                        DELETE FROM performance_video_link_deletions
+                        WHERE (id, artist_id) IN (
+                            SELECT id, artist_id FROM performance_video_link_deletions
+                            WHERE deleted_at < now() - interval '35 days'
+                            ORDER BY deleted_at LIMIT :batch FOR UPDATE SKIP LOCKED)""").param("batch", EXPIRED_BATCH).update();
+        int takedowns = jdbc.sql("""
+                        DELETE FROM performance_video_link_takedowns
+                        WHERE id IN (
+                            SELECT id FROM performance_video_link_takedowns
+                            WHERE recorded_at < now() - interval '35 days'
+                            ORDER BY recorded_at LIMIT :batch FOR UPDATE SKIP LOCKED)""").param("batch", EXPIRED_BATCH).update();
+        return new ExpiredRecordsDeleted(deletions, takedowns);
+    }
+
+    /** 한 묶음이 지운 개수. 한 표라도 묶음을 채웠으면 만료 기록이 더 남았을 수 있다. */
+    record ExpiredRecordsDeleted(int deletions, int takedowns) {
+
+        boolean mayHaveMore() {
+            return deletions >= EXPIRED_BATCH || takedowns >= EXPIRED_BATCH;
         }
     }
 

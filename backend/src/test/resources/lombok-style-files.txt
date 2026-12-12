@@ -51,6 +51,7 @@ src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLink.java
 src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkController.java
 src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkDraft.java
 src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkListResponse.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkRecordSweeper.java
 src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkRepository.java
 src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkRequest.java
 src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkResponse.java

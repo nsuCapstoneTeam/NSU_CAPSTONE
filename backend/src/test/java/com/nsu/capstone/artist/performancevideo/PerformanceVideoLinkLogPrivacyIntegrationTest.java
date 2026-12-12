@@ -14,8 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 
 /**
- * 17 §9 "운영 관측", ADR external_links/01 13번: 제목과 주소(영상 ID 포함)는 로그에 남지 않고, 이 모듈의 로그 문장은 잠금 대기 초과 WARN
- * 하나이며 아티스트 ID와 SQLState만 담는다. 가짜 값을 넣고 배포 설정 인코더가 만든 출력 바이트를 본다.
+ * 17 §9 "운영 관측", ADR external_links/01 13번: 제목과 주소(영상 ID 포함)는 로그에 남지 않고, 이 모듈의 로그 문장은 잠금 대기 초과·교착 WARN
+ * 둘이다. API의 WARN은 아티스트 ID와 SQLState만, 기록 예약 정리의 WARN은 SQLState만 담는다. 가짜 값을 넣고 배포 설정 인코더가 만든 출력 바이트를 본다.
  */
 class PerformanceVideoLinkLogPrivacyIntegrationTest extends PerformanceVideoLinkIntegrationTestBase {
 
@@ -28,6 +28,9 @@ class PerformanceVideoLinkLogPrivacyIntegrationTest extends PerformanceVideoLink
 
     @Autowired
     DataSource dataSource;
+
+    @Autowired
+    PerformanceVideoLinkRecordSweeper sweeper;
 
     @Test
     void 잠금_대기_초과_503의_WARN_로그에는_아티스트_ID와_SQLState만_남는다() throws Exception {
@@ -54,6 +57,37 @@ class PerformanceVideoLinkLogPrivacyIntegrationTest extends PerformanceVideoLink
             assertThat(warnings).as("잠금 대기 초과 WARN 줄").hasSize(1);
             assertNoSentinel(capture);
         }
+    }
+
+    @Test
+    void 기록_예약_정리의_잠금_대기_초과_WARN_로그에는_SQLState만_남고_성공한_실행은_로그가_없다() throws Exception {
+        String recordedId = jdbcTemplate.queryForObject("SELECT gen_random_uuid()::text", String.class);
+        try (LogCapture capture = LogCapture.start(environment);
+                Connection holder = dataSource.getConnection()) {
+            sweeper.sweep();
+            assertThat(sweeperLines(capture)).as("잠금이 없을 때 정리 실행이 남긴 줄").isEmpty();
+
+            holder.setAutoCommit(false);
+            try (Statement statement = holder.createStatement()) {
+                statement.execute("LOCK TABLE performance_video_links IN SHARE ROW EXCLUSIVE MODE");
+                sweeper.sweep();
+            } finally {
+                holder.rollback();
+            }
+
+            List<String> warnings = sweeperLines(capture);
+            assertThat(warnings).as("정리 실행의 WARN 줄").hasSize(1);
+            assertThat(warnings.get(0)).contains("\"level\":\"WARN\"").contains("55P03");
+            assertThat(warnings.get(0))
+                    .doesNotContain(artist.getId().toString())
+                    .doesNotContain(recordedId);
+        }
+    }
+
+    private static List<String> sweeperLines(LogCapture capture) {
+        return capture.lines().stream()
+                .filter(line -> line.contains("PerformanceVideoLinkRecordSweeper"))
+                .toList();
     }
 
     @Test
