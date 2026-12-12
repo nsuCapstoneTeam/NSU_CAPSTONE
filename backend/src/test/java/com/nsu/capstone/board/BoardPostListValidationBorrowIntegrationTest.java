@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.ConnectionBorrowCountingConfiguration;
 import com.nsu.capstone.identity.domain.User;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,8 +21,20 @@ class BoardPostListValidationBorrowIntegrationTest extends BoardPostIntegrationT
     @Autowired
     ConnectionBorrowCountingConfiguration.BorrowCounter borrows;
 
+    @Test
+    void 코드포인트_101개의_검색어도_연결을_빌리지_않고_400이다() throws Exception {
+        User reader = partnerWithProfile("reader@example.com", "읽는 담당", "읽는 기획사");
+
+        int before = borrows.count();
+        listBoard(reader, "q=" + "가".repeat(101))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        assertThat(borrows.count() - before).as("연결 대여 횟수").isZero();
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"size=abc", "cursor=!!!", "category=NOTICE"})
+    @ValueSource(strings = {"size=abc", "cursor=!!!", "category=NOTICE", "q=", "q=a&q=b"})
     void 틀린_쿼리_값은_연결을_빌리지_않고_400이다(String query) throws Exception {
         User reader = partnerWithProfile("reader@example.com", "읽는 담당", "읽는 기획사");
 
