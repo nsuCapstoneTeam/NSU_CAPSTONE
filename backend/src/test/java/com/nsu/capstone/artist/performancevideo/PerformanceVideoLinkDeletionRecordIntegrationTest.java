@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -360,6 +361,159 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
             return ((java.sql.SQLException) org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e))
                     .getSQLState();
         }
+    }
+
+    @Test
+    void 기록_표에_deleted_at_색인이_있다() {
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'"
+                                + " AND tablename = 'performance_video_link_deletions'",
+                        String.class))
+                .anySatisfy(definition -> assertThat(definition).contains("(deleted_at)"));
+    }
+
+    @Test
+    void 다른_연결이_만료_기록의_시각을_바꾼_채_커밋하지_않았어도_삭제는_기다리지_않고_커밋된다() throws Exception {
+        UUID expired = insertExpiredRecord(36);
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        try (Connection redeleting = dataSource.getConnection()) {
+            redeleting.setAutoCommit(false);
+            touchRecord(redeleting, expired);
+
+            deleteLinkWithLockTimeout(link, "1s");
+
+            assertThat(linkRows(artist)).as("삭제된 링크").isZero();
+            assertThat(recordedDeletions(link)).as("삭제 기록").isOne();
+            redeleting.commit();
+        }
+        assertThat(recordCount(expired)).as("시각이 바뀐 기록").isOne();
+    }
+
+    @Test
+    void 없는_ID의_API_삭제도_다른_연결이_만료_기록의_시각을_바꾼_채여도_기다리지_않고_커밋된다() throws Exception {
+        UUID expired = insertExpiredRecord(36);
+        UUID missing = UUID.randomUUID();
+
+        try (Connection redeleting = dataSource.getConnection()) {
+            redeleting.setAutoCommit(false);
+            touchRecord(redeleting, expired);
+
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbcTemplate.execute("SET LOCAL lock_timeout = '1s'");
+                repository.delete(artist.getId(), missing);
+            });
+
+            assertThat(recordedDeletions(missing)).as("삭제 기록").isOne();
+            redeleting.commit();
+        }
+    }
+
+    @Test
+    void 두_연결이_각자_만료_기록의_시각을_바꾼_뒤_다른_링크를_지워도_교착_없이_둘_다_커밋된다() throws Exception {
+        UUID expiredOne = insertExpiredRecord(36);
+        UUID expiredTwo = insertExpiredRecord(37);
+        UUID linkOne = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상 하나");
+        UUID linkTwo = insertRow(artist, "YOUTUBE", "AAAAAAAAA02", null, "영상 둘");
+        CountDownLatch bothTouched = new CountDownLatch(2);
+
+        Future<?> one = executor.submit(() -> touchThenDelete(expiredOne, linkOne, bothTouched));
+        Future<?> two = executor.submit(() -> touchThenDelete(expiredTwo, linkTwo, bothTouched));
+
+        one.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        two.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
+    void 만료_기록이_100개를_넘으면_한_번의_삭제는_100개만_지우고_나머지는_다음_삭제가_지우며_35일_안의_기록은_남는다() {
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " SELECT gen_random_uuid(), ?, now() - interval '40 days' - n * interval '1 second'"
+                        + " FROM generate_series(1, 150) AS n",
+                artist.getId());
+        UUID recent = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " VALUES (?, ?, now() - interval '34 days')",
+                recent,
+                artist.getId());
+        UUID first = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상 하나");
+        UUID second = insertRow(artist, "YOUTUBE", "AAAAAAAAA02", null, "영상 둘");
+
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", first);
+        assertThat(expiredRecords()).as("첫 삭제 뒤 남은 만료 기록").isEqualTo(50);
+
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", second);
+        assertThat(expiredRecords()).as("둘째 삭제 뒤 남은 만료 기록").isZero();
+        assertThat(recordCount(recent)).as("35일 안의 기록").isOne();
+    }
+
+    @Test
+    void 없는_ID의_API_삭제도_만료_기록을_100개까지만_지운다() throws Exception {
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " SELECT gen_random_uuid(), ?, now() - interval '40 days' - n * interval '1 second'"
+                        + " FROM generate_series(1, 150) AS n",
+                artist.getId());
+
+        deleteLink(artist, UUID.randomUUID().toString()).andExpect(status().isNoContent());
+        assertThat(expiredRecords()).as("첫 삭제 뒤 남은 만료 기록").isEqualTo(50);
+
+        deleteLink(artist, UUID.randomUUID().toString()).andExpect(status().isNoContent());
+        assertThat(expiredRecords()).as("둘째 삭제 뒤 남은 만료 기록").isZero();
+    }
+
+    private UUID insertExpiredRecord(int daysAgo) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " VALUES (?, ?, now() - ? * interval '1 day')",
+                id,
+                artist.getId(),
+                daysAgo);
+        return id;
+    }
+
+    /** 같은 id·아티스트를 다시 지운 것처럼 기록의 시각을 바꾼다. 커밋하지 않으면 그 기록 행은 잠긴 채다. */
+    private void touchRecord(Connection connection, UUID id) throws java.sql.SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE performance_video_link_deletions SET deleted_at = now()" + " WHERE id = '"
+                    + id + "' AND artist_id = '" + artist.getId() + "'");
+        }
+    }
+
+    private void deleteLinkWithLockTimeout(UUID link, String lockTimeout) throws java.sql.SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.execute("SET LOCAL lock_timeout = '" + lockTimeout + "'");
+            statement.executeUpdate("DELETE FROM performance_video_links WHERE id = '" + link + "'");
+            connection.commit();
+        }
+    }
+
+    private void touchThenDelete(UUID expired, UUID link, CountDownLatch bothTouched) {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.execute("SET LOCAL lock_timeout = '5s'");
+            touchRecord(connection, expired);
+            bothTouched.countDown();
+            if (!bothTouched.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("상대 연결이 기록을 바꾸지 못했다");
+            }
+            statement.executeUpdate("DELETE FROM performance_video_links WHERE id = '" + link + "'");
+            connection.commit();
+        } catch (java.sql.SQLException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private long expiredRecords() {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM performance_video_link_deletions WHERE deleted_at < now() - interval '35 days'",
+                Long.class);
     }
 
     /** 기록의 "플랫폼/영상 ID"다. 두 칸이 NULL이면 "null"이다. */

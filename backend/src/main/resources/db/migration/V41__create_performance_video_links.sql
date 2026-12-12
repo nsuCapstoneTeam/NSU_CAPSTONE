@@ -129,6 +129,9 @@ CREATE TABLE performance_video_link_deletions (
     PRIMARY KEY (id, artist_id),
     CHECK ((platform IS NULL) = (video_id IS NULL))
 );
+-- 35일 정리가 만료된 기록만 찾는 색인이다. 없으면 삭제마다 이 표 전체를 읽는다.
+CREATE INDEX idx_performance_video_link_deletions_deleted_at
+    ON performance_video_link_deletions (deleted_at);
 
 CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
 LANGUAGE plpgsql
@@ -139,8 +142,11 @@ BEGIN
                    ' VALUES ($1, $2, $3, $4, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
         USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id;
     -- 35일보다 오래된 기록은 복원에 쓰이지 않는다(ADR 15번). 운영자 작업 없이 여기서 정리한다.
-    EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE deleted_at < now() - interval ''35 days''',
-                   TG_TABLE_SCHEMA);
+    -- 색인으로 만료된 기록만 찾고, 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛴다(기다리면 교착).
+    EXECUTE format('DELETE FROM %1$I.performance_video_link_deletions WHERE (id, artist_id) IN ('
+                   'SELECT id, artist_id FROM %1$I.performance_video_link_deletions'
+                   ' WHERE deleted_at < now() - interval ''35 days'''
+                   ' ORDER BY deleted_at LIMIT 100 FOR UPDATE SKIP LOCKED)', TG_TABLE_SCHEMA);
     RETURN NULL;
 END $$;
 
