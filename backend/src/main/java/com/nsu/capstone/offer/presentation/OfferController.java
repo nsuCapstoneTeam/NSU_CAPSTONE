@@ -1,12 +1,15 @@
 package com.nsu.capstone.offer.presentation;
 
+import com.nsu.capstone.event.presentation.dto.PageResponse;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import com.nsu.capstone.offer.application.OfferQueryService;
 import com.nsu.capstone.offer.application.OfferWrites;
 import com.nsu.capstone.offer.presentation.dto.ApplicationRequest;
+import com.nsu.capstone.offer.presentation.dto.EventOfferResponse;
 import com.nsu.capstone.offer.presentation.dto.OfferRequest;
 import com.nsu.capstone.offer.presentation.dto.OfferResponse;
 import com.nsu.capstone.offer.repository.OfferRow;
@@ -20,10 +23,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,6 +45,7 @@ public class OfferController {
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     private final OfferWrites offerWrites;
+    private final OfferQueryService offerQueryService;
 
     @PostMapping("/api/v1/events/{eventId}/applications")
     @ResponseStatus(HttpStatus.CREATED)
@@ -65,6 +71,25 @@ public class OfferController {
                 request.fee(),
                 request.message());
         return OfferResponse.of(offer, offer.eventRevision());
+    }
+
+    @GetMapping("/api/v1/events/{eventId}/offers")
+    @ApiResponse(responseCode = "200")
+    public PageResponse<EventOfferResponse> eventOffers(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String eventId,
+            @RequestParam(required = false) String initiator,
+            @RequestParam(required = false) String page,
+            @RequestParam(required = false) String size) {
+        UUID event = eventId(eventId);
+        return PageResponse.from(
+                offerQueryService.eventOffers(
+                        UUID.fromString(jwt.getSubject()),
+                        event,
+                        OfferListParams.initiator(initiator),
+                        OfferListParams.page(page),
+                        OfferListParams.size(size)),
+                EventOfferResponse::from);
     }
 
     @PutMapping("/api/v1/offers/{offerId}/cancellation")

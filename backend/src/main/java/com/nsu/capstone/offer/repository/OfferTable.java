@@ -5,6 +5,8 @@ import com.nsu.capstone.offer.domain.OfferStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -64,6 +66,32 @@ public class OfferTable {
                 .query(Integer.class)
                 .optional()
                 .isPresent();
+    }
+
+    /** 행사의 섭외 건 중 아티스트가 ACTIVE인 것의 한 페이지. 정렬은 보낸 시각 내림차순, 같으면 id 내림차순이다. */
+    public List<OfferRow> findPageForEvent(UUID eventId, OfferInitiator initiator, long offset, int limit) {
+        return jdbc.sql("SELECT " + COLUMNS + """
+                         FROM offers o JOIN users a ON a.id = o.artist_id AND a.role = 'ARTIST' AND a.status = 'ACTIVE'
+                        WHERE o.event_id = :eventId AND (CAST(:initiator AS VARCHAR) IS NULL OR o.initiator = :initiator)
+                        ORDER BY o.created_at DESC, o.id DESC
+                        LIMIT :limit OFFSET :offset""")
+                .param("eventId", eventId)
+                .param("initiator", initiator == null ? null : initiator.name(), Types.VARCHAR)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(OfferTable::row)
+                .list();
+    }
+
+    public long countForEvent(UUID eventId, OfferInitiator initiator) {
+        return jdbc.sql("""
+                        SELECT count(*)
+                         FROM offers o JOIN users a ON a.id = o.artist_id AND a.role = 'ARTIST' AND a.status = 'ACTIVE'
+                        WHERE o.event_id = :eventId AND (CAST(:initiator AS VARCHAR) IS NULL OR o.initiator = :initiator)""")
+                .param("eventId", eventId)
+                .param("initiator", initiator == null ? null : initiator.name(), Types.VARCHAR)
+                .query(Long.class)
+                .single();
     }
 
     /** 같은 행사·아티스트의 진행 중(SENT) 섭외 건이 있는지 잠금 없이 본다. */

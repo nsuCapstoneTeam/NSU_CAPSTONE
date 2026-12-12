@@ -16,7 +16,7 @@ public record SavedArtistCard(
         @Schema(types = {"integer", "null"}) Long feeMax) {
 
     /** 프로필이 없으면 09 §3의 빈 값이다. 이미지는 프로필과 따로 있다. */
-    static SavedArtistCard of(SavedArtistProfile profile, ProfileImageUrl profileImageUrl) {
+    public static SavedArtistCard of(SavedArtistProfile profile, ProfileImageUrl profileImageUrl) {
         if (profile == null) {
             return new SavedArtistCard(null, profileImageUrl, List.of(), List.of(), List.of(), null, null);
         }

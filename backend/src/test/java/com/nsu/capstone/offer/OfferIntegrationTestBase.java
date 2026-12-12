@@ -1,6 +1,7 @@
 package com.nsu.capstone.offer;
 
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -124,6 +125,23 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
                 .header("Authorization", bearer(caller))
                 .contentType(APPLICATION_JSON)
                 .content(json));
+    }
+
+    ResultActions eventOffers(User caller, UUID eventId, String... params) throws Exception {
+        return list("/api/v1/events/" + eventId + "/offers", caller, params);
+    }
+
+    ResultActions myOffers(User caller, String... params) throws Exception {
+        return list("/api/v1/me/offers", caller, params);
+    }
+
+    /** 쿼리 파라미터는 이름, 값 순서로 준다. */
+    private ResultActions list(String path, User caller, String... params) throws Exception {
+        var request = get(path).header("Authorization", bearer(caller));
+        for (int i = 0; i < params.length; i += 2) {
+            request.queryParam(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(request);
     }
 
     String offerBody(User target, String feeAndMessage) {
