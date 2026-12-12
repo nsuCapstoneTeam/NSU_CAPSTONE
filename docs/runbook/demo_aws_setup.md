@@ -295,6 +295,8 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 주의: 콘솔로 복원하면 **보안 그룹이 `default`로 붙는다.** `nsu-demo-db`로 바꾸고(수정 → 즉시 적용) 나서야 서버가 접속한다. 복원본이 만든 자동 스냅샷(`rds:nsu-demo-db-restore-…`)은 인스턴스를 지운 뒤에도 잠시 남을 수 있어 조회로 확인하고 남으면 지운다. 시험 표는 Flyway가 빈 DB로 보도록 시험 뒤 지운다.
 
+게시판이 있는 서버를 복원본으로 다시 열 때는 그 전에 [runbook board_post_takedown](./board_post_takedown.md)의 "백업에서 복원한 뒤"로 삭제·정정한 게시글을 다시 적용한다. 복원 기준점 뒤에 지우거나 고친 글이 이전 내용으로 돌아오기 때문이다.
+
 ## ⑧ 정리
 
 | 때 | 명령 | 남는 것 |
@@ -351,7 +353,7 @@ git diff --name-only <지금 배포한 커밋> <새 커밋> -- backend/src/main/
 
 - **스냅샷은 필수다.** RDS 자동 백업은 1일뿐이라(⑥ 실제 구성), 위 명령에 파일이 나오면, 그리고 첫 배포(빈 DB)와 시드 전에는 수동 스냅샷을 만든다. `aws rds create-db-snapshot --db-snapshot-identifier nsu-demo-pre-<태그> --db-instance-identifier nsu-demo-db` 뒤 `aws rds wait db-snapshot-available --db-snapshot-identifier nsu-demo-pre-<태그>`(사람 단계). 만든 스냅샷은 보관한 뒤 시연이 끝나면 지운다.
 - **롤백 가능한 변경:** 표·컬럼을 더하거나 NULL을 허용하는 컬럼을 더하는 등 옛 이미지가 그대로 도는 변경. 이때는 이미지만 직전 태그로 되돌린다(9-4).
-- **이미지만 되돌리면 안 되는 변경:** 표·컬럼 삭제나 이름 변경, 제약 강화, 데이터 변환. 되돌리려면 스냅샷으로 복원하고(7-5의 절차와 보안 그룹 주의) `POSTGRES_HOST`를 새 인스턴스로 바꾼 뒤 직전 태그를 배포한다. 사람이 승인한 뒤에만 한다.
+- **이미지만 되돌리면 안 되는 변경:** 표·컬럼 삭제나 이름 변경, 제약 강화, 데이터 변환. 되돌리려면 스냅샷으로 복원하고(7-5의 절차와 보안 그룹 주의) `POSTGRES_HOST`를 새 인스턴스로 바꾸고, 게시판을 다시 열기 전에 [runbook board_post_takedown](./board_post_takedown.md)의 "백업에서 복원한 뒤"로 삭제·정정한 게시글을 다시 적용한 뒤 직전 태그를 배포한다. 사람이 승인한 뒤에만 한다.
 - **확인하지 못한 것:** DB에 이미지보다 새 마이그레이션이 이미 적용돼 있을 때 옛 이미지가 시작하는지(Flyway가 이를 허용하는지)는 실행하지 않았다. 9-5의 롤백 시험에서 처음으로 본다.
 
 ### 9-4. 배포와 롤백
