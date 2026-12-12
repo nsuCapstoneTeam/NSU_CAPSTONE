@@ -365,7 +365,11 @@ COMMIT;
 2. 아래 첫 조회로 계정을 찾는다. 보낸 메일 주소가 가입 이메일과 같다는 것만으로 본인으로 보지 않는다. 첫 조회의 `email`이나 `phone`으로 따로 연락해 본인인지 확인한다([runbook board_post_takedown](./board_post_takedown.md) "작성자 요청의 본인 확인과 대상"과 같은 방식). 확인한 방법과 시각을 기록한다.
 3. 본인 확인을 마친 뒤 둘째 조회 결과로 아래 표대로 회신한다. 결과(영상 ID)는 본인 확인한 연락처로만 보낸다. 요청 메일의 보낸 사람 주소로 답장하지 않는다.
 
-요청 메일에 적힌 가입 이메일은 믿을 수 없는 값이라 `\set`으로 적지 않고 `\prompt`로 받는다. `\prompt` 줄을 먼저 하나만 입력하고, 안내가 나오면 이메일 한 줄을 그대로 붙여 넣는다. 그다음 나머지 SQL을 붙여 넣는다. 값은 `\bind` 매개변수로만 쓰인다. 읽기만 하는 조회다.
+첫 조회와 둘째 조회는 따로 실행한다. 둘째 조회는 이메일이 아니라 본인 확인을 마친 계정의 `artist_id`로 찾는다. 두 조회 사이에 그 계정이 탈퇴하고 같은 이메일로 새 계정이 가입하면, 이메일로 찾은 기록은 본인 확인한 사람이 아닌 새 계정의 것이기 때문이다(재가입하면 `artist_id`가 바뀐다).
+
+요청 메일에 적힌 가입 이메일은 믿을 수 없는 값이라 `\set`으로 적지 않고 `\prompt`로 받는다. `\prompt` 줄을 먼저 하나만 입력하고, 안내가 나오면 값 한 줄을 그대로 붙여 넣는다. 그다음 나머지 SQL을 붙여 넣는다. 값은 `\bind` 매개변수로만 쓰인다. 두 조회 모두 읽기만 한다.
+
+첫 조회(2단계, 계정 찾기):
 
 ```sql
 \prompt '가입 이메일: ' artist_email
@@ -374,6 +378,12 @@ SELECT u.id AS artist_id, u.email, u.phone, u.role, u.status
 FROM users u
 WHERE u.email = lower(btrim($1::text))
 \bind :artist_email \g
+```
+
+둘째 조회(3단계, 본인 확인 뒤). `\prompt`에는 첫 조회에서 본인 확인한 줄의 `artist_id`를 붙여 넣는다:
+
+```sql
+\prompt '본인 확인한 artist_id: ' artist_id
 
 SELECT d.platform, d.video_id, max(d.deleted_at) AS last_deleted_at,
        EXISTS (
@@ -389,24 +399,24 @@ SELECT d.platform, d.video_id, max(d.deleted_at) AS last_deleted_at,
              AND l.video_id = d.video_id
        ) AS listed_now
 FROM performance_video_link_deletions d
-JOIN users u ON u.id = d.artist_id
-WHERE u.email = lower(btrim($1::text))
+WHERE d.artist_id = $1::uuid
   AND d.platform IS NOT NULL
   AND d.deleted_at > now() - interval '35 days'
 GROUP BY d.artist_id, d.platform, d.video_id
 ORDER BY last_deleted_at DESC
-\bind :artist_email \g
+\bind :artist_id \g
 ```
 
 | 결과 | 회신 |
 |---|---|
 | 첫 조회가 한 줄이 아님 | 계정을 찾지 못했다. 가입 이메일을 다시 받는다 |
 | 첫 조회의 `status`가 `SUSPENDED` | 정지 중에는 링크를 넣을 수 없다고 회신한다(추가는 `ACTIVE` 아티스트만) |
-| 둘째 조회의 줄이 `taken_down` 참이거나, 접수 기록(메일함)에 그 영상 ID의 신고 처리가 있음 | 신고로 지운 영상이다. 이 절차로 되살리지 않는다. 신고가 잘못됐다는 이의면 그 신고의 접수 기록을 다시 확인하는 일로 넘긴다("공연 영상 링크 알림 문구") |
+| 둘째 조회의 줄이 `taken_down` 참이거나, 접수 기록(메일함)에 일치하는 신고 처리가 있음(아래 목록) | 신고로 지운 영상이다. 이 절차로 되살리지 않는다. 신고가 잘못됐다는 이의면 그 신고의 접수 기록을 다시 확인하는 일로 넘긴다("공연 영상 링크 알림 문구") |
 | 둘째 조회의 줄이 `listed_now` 참 | 이미 목록에 있다고 회신한다 |
-| 둘째 조회의 줄이 둘 다 거짓이고 접수 기록에도 그 영상의 신고 처리가 없음 | 지운 시각과 정규 주소(`https://www.youtube.com/watch?v=<영상 ID>`, `https://vimeo.com/<영상 ID>`)를 알려 주고, 마이페이지 "공연 영상"에서 다시 넣어 달라고 회신한다. 제목은 기록에 없어 아티스트가 다시 쓴다. 해시가 있는 비공개 Vimeo 영상은 아티스트가 가진 원래 주소로 넣는다 |
+| 둘째 조회의 줄이 둘 다 거짓이고 접수 기록에도 일치하는 신고 처리가 없음 | 지운 시각과 정규 주소(`https://www.youtube.com/watch?v=<영상 ID>`, `https://vimeo.com/<영상 ID>`)를 알려 주고, 마이페이지 "공연 영상"에서 다시 넣어 달라고 회신한다. 제목은 기록에 없어 아티스트가 다시 쓴다. 해시가 있는 비공개 Vimeo 영상은 아티스트가 가진 원래 주소로 넣는다 |
 | 둘째 조회가 0줄 | 35일 안에 이 계정에서 지운 링크 기록이 없다. 그렇게 회신하고, 기억하는 영상은 마이페이지에서 다시 넣을 수 있다고 안내한다 |
 
 - 플랫폼이 빈 기록(사고로 행이 사라진 동안의 앱 삭제)은 영상을 몰라 나오지 않는다.
 - `taken_down`이 거짓이어도 회신 전에 접수 기록에서 그 영상 ID를 찾는다. 신고 뒤 아티스트가 같은 링크 `id`로 앱 삭제를 다시 보내면 지운 링크 기록의 지운 시각이 바뀌어, 신고 처리 기록(35일)이 먼저 지워질 수 있다. 접수 기록은 그 뒤에도 남는다.
+- 접수 기록은 신고 처리 기록과 같은 조건일 때만 일치로 본다. 플랫폼과 영상 ID가 같고, 사칭 대상이 적혀 있지 않거나(대상 불명, 저작권 등 영상 전체 신고) 문의한 아티스트다. 합동 공연 영상에서 다른 아티스트만 사칭 신고를 받았으면 일치가 아니다.
 - 다시 넣은 링크는 새 `id`와 새 등록 번호를 받는다. 옛 기록이 있어도 뒤의 표 복원에서 빠지지 않는다(ADR 01 16번).
