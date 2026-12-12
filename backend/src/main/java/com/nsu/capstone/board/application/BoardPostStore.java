@@ -21,37 +21,37 @@ import org.springframework.stereotype.Repository;
 class BoardPostStore {
 
     private static final String LATEST_FIRST = """
-            SELECT id, author_id, category, title, body, created_at
+            SELECT id, author_id, category, title, body, created_at, edited_at
             FROM board_posts
             WHERE deleted_at IS NULL
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
     private static final String LATEST_AFTER = """
-            SELECT id, author_id, category, title, body, created_at
+            SELECT id, author_id, category, title, body, created_at, edited_at
             FROM board_posts
             WHERE deleted_at IS NULL AND (created_at, id) < (:createdAt, :id)
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
     private static final String RECRUITMENT_FIRST = """
-            SELECT id, author_id, category, title, body, created_at
+            SELECT id, author_id, category, title, body, created_at, edited_at
             FROM board_posts
             WHERE deleted_at IS NULL AND category = 'RECRUITMENT'
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
     private static final String RECRUITMENT_AFTER = """
-            SELECT id, author_id, category, title, body, created_at
+            SELECT id, author_id, category, title, body, created_at, edited_at
             FROM board_posts
             WHERE deleted_at IS NULL AND category = 'RECRUITMENT' AND (created_at, id) < (:createdAt, :id)
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
     private static final String FREE_FIRST = """
-            SELECT id, author_id, category, title, body, created_at
+            SELECT id, author_id, category, title, body, created_at, edited_at
             FROM board_posts
             WHERE deleted_at IS NULL AND category = 'FREE'
             ORDER BY created_at DESC, id DESC
             LIMIT :limit""";
     private static final String FREE_AFTER = """
-            SELECT id, author_id, category, title, body, created_at
+            SELECT id, author_id, category, title, body, created_at, edited_at
             FROM board_posts
             WHERE deleted_at IS NULL AND category = 'FREE' AND (created_at, id) < (:createdAt, :id)
             ORDER BY created_at DESC, id DESC
@@ -122,7 +122,7 @@ class BoardPostStore {
                 .update();
         if (inserted == 1) {
             return new PostWrite.Created(
-                    new BoardPost(id, authorId, draft.category(), draft.title(), draft.body(), createdAt));
+                    new BoardPost(id, authorId, draft.category(), draft.title(), draft.body(), createdAt, null));
         }
         return sameKey(authorId, key);
     }
@@ -130,7 +130,7 @@ class BoardPostStore {
     /** 같은 (작성자, 키)로 먼저 저장된 글. 충돌한 {@code INSERT}가 앞 트랜잭션의 커밋을 기다린 뒤라 그 행이 보인다. */
     private PostWrite sameKey(UUID authorId, UUID key) {
         return jdbc.sql("""
-                SELECT id, category, title, body, created_at, deleted_at, request_hash
+                SELECT id, category, title, body, created_at, edited_at, deleted_at, request_hash
                 FROM board_posts WHERE author_id = :authorId AND idempotency_key = :key""")
                 .param("authorId", authorId)
                 .param("key", key)
@@ -144,20 +144,21 @@ class BoardPostStore {
                             BoardCategory.valueOf(rs.getString("category")),
                             rs.getString("title"),
                             rs.getString("body"),
-                            rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                            rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                            instant(rs, "edited_at"));
                     return new PostWrite.Existing(post, rs.getString("request_hash"));
                 })
                 .single();
     }
 
     /**
-     * 작성자의 지우지 않은 글을 지운다. 제목·본문·내용 해시를 비우고 지운 시각을 적는다. 조건(작성자, 지우지 않음)에 맞는 행이
+     * 작성자의 지우지 않은 글을 지운다. 제목·본문·내용 해시·수정 시각을 비우고 지운 시각을 적는다. 조건(작성자, 지우지 않음)에 맞는 행이
      * 없으면 그 행을 잠그지도 기다리지도 않는다. 바뀐 행이 하나면 true다.
      */
     boolean softDelete(UUID postId, UUID authorId, Instant now) {
         return jdbc.sql("""
                 UPDATE board_posts
-                SET title = NULL, body = NULL, request_hash = NULL, deleted_at = :now
+                SET title = NULL, body = NULL, request_hash = NULL, edited_at = NULL, deleted_at = :now
                 WHERE id = :postId AND author_id = :authorId AND deleted_at IS NULL""")
                         .param("postId", postId)
                         .param("authorId", authorId)
@@ -212,10 +213,41 @@ class BoardPostStore {
         return statement.query(BoardPostStore::livePost).list();
     }
 
+    /**
+     * 작성자의 지우지 않은 글 행을 잠그고 읽는다. 조건(작성자, 지우지 않음)에 맞는 행이 없으면 잠그지도 기다리지도 않는다.
+     * {@code FOR NO KEY UPDATE}는 키 열을 바꾸지 않는 쓰기라서, 이 행을 가리키는 표의 FK 검사({@code FOR KEY SHARE})를 막지
+     * 않는다.
+     */
+    Optional<BoardPost> lockOwnLive(UUID postId, UUID authorId) {
+        return jdbc.sql("""
+                SELECT id, author_id, category, title, body, created_at, edited_at
+                FROM board_posts
+                WHERE id = :postId AND author_id = :authorId AND deleted_at IS NULL
+                FOR NO KEY UPDATE""")
+                .param("postId", postId)
+                .param("authorId", authorId)
+                .query(BoardPostStore::livePost)
+                .optional();
+    }
+
+    /** 잠근 글의 분류·제목·본문과 수정 시각을 바꾼다. 작성 시각, 멱등 키, 내용 해시는 그대로다. */
+    void update(UUID postId, PostDraft draft, Instant editedAt) {
+        jdbc.sql("""
+                UPDATE board_posts
+                SET category = :category, title = :title, body = :body, edited_at = :editedAt
+                WHERE id = :postId""")
+                .param("category", draft.category().name())
+                .param("title", draft.title())
+                .param("body", draft.body())
+                .param("editedAt", OffsetDateTime.ofInstant(editedAt, ZoneOffset.UTC))
+                .param("postId", postId)
+                .update();
+    }
+
     /** 지우지 않은 글 하나. 지운 글과 없는 글은 비어 있다. */
     Optional<BoardPost> find(UUID postId) {
         return jdbc.sql("""
-                SELECT id, author_id, category, title, body, created_at
+                SELECT id, author_id, category, title, body, created_at, edited_at
                 FROM board_posts WHERE id = :postId AND deleted_at IS NULL""")
                 .param("postId", postId)
                 .query(BoardPostStore::livePost)
@@ -229,7 +261,13 @@ class BoardPostStore {
                 BoardCategory.valueOf(rs.getString("category")),
                 rs.getString("title"),
                 rs.getString("body"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                instant(rs, "edited_at"));
+    }
+
+    private static @Nullable Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
     }
 
     /** 글의 작성자와 지운 시각. 지운 글도 읽는다. 삭제 판정(작성자 204, 남은 사람 403·404)에 쓴다. */

@@ -261,6 +261,50 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void edited_at은_시간대를_가진_마이크로초_timestamp이고_NULL을_허용하며_기본값이_없다() {
+        List<Map<String, Object>> columns = jdbcTemplate.queryForList("""
+                SELECT data_type, is_nullable, column_default, datetime_precision
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'board_posts' AND column_name = 'edited_at'""");
+
+        assertThat(columns).hasSize(1);
+        assertThat(columns.getFirst())
+                .containsEntry("data_type", "timestamp with time zone")
+                .containsEntry("is_nullable", "YES")
+                .containsEntry("column_default", null)
+                .containsEntry("datetime_precision", 6);
+    }
+
+    /** 이전 내용을 담을 열이 생기면 실패한다(이력을 남기지 않는 결정, ADR board_posts/02 결정 9). */
+    @Test
+    void board_posts의_열은_V24의_아홉_열과_edited_at뿐이고_edited_at을_쓰는_CHECK와_인덱스가_없다() {
+        List<String> columns = jdbcTemplate.queryForList("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'board_posts'""", String.class);
+        List<String> constraints = jdbcTemplate.queryForList(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'board_posts'::regclass",
+                String.class);
+        List<String> indexes = jdbcTemplate.queryForList(
+                "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'board_posts'",
+                String.class);
+
+        assertThat(columns)
+                .containsExactlyInAnyOrder(
+                        "id",
+                        "author_id",
+                        "category",
+                        "title",
+                        "body",
+                        "created_at",
+                        "deleted_at",
+                        "idempotency_key",
+                        "request_hash",
+                        "edited_at");
+        assertThat(constraints).noneMatch(definition -> definition.contains("edited_at"));
+        assertThat(indexes).noneMatch(definition -> definition.contains("edited_at"));
+    }
+
+    @Test
     void 제목_101자와_본문_3001자는_거절한다() {
         assertThatThrownBy(() -> insertPost(partner, "FREE", "😀".repeat(101), "본문"))
                 .isInstanceOf(DataIntegrityViolationException.class);
