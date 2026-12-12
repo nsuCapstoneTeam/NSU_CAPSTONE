@@ -324,6 +324,7 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
     - 2단계 커밋: `PREPARE TRANSACTION`은 지연 검사를 그때 돌리고, `COMMIT PREPARED`는 나중에 할 수 있다. `max_prepared_transactions` 기본값 0이면 꺼져 있다. 이 값을 켠 DB에서는 이 검사가 커밋 시각을 묶지 못한다.
     - 한도를 넘기면 커밋이 거절되고 트랜잭션 전체가 롤백된다. 연결은 끊기지 않는다.
     - 멈춘 트랜잭션을 정해진 시간에 끊어 잠금을 풀던 부수 효과는 없다. 이 장치의 목적이 아니다. 잠금 대기는 기존 상한(문장 상한, `lock_timeout`, runbook의 `lock_timeout`)이 맡는다.
+    - 표 소유자가 `ALTER TABLE ... DISABLE TRIGGER`로 끄면 검사하지 않는다. 표만 되돌리는 복원(설계 상세)이 링크 표의 커밋 검사를 이렇게 끄고 다시 켠다.
     - 검사는 커밋 처리 직전에 돈다. 검사와 커밋 기록을 쓰는 사이의 짧은 간격은 묶지 않는다. 하루 여유에 비해 무시할 크기다.
   - `transaction_timeout`을 쓰지 않으므로 db_timeouts/00 테스트 기준 8-5의 V34 허용(`set_config('transaction_timeout', ...)`)을 없앤다. V34도 다른 마이그레이션처럼 이 `set_config`를 쓸 수 없다.
   - 35일은 RDS 자동 백업의 최대 보관 기간이다(시연 서버 설정은 1일, ADR demo_environment/02 "백업과 복구").
@@ -595,7 +596,9 @@ CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
   - `DROP TABLE`도 롤백으로 쓰지 않는다. 입력된 링크가 사라지고, Flyway 이력이 남아 같은 버전을 다시 배포해도 표가 생기지 않는다.
   - 기능을 없애야 할 때만 새 forward 마이그레이션 하나로 트리거 → 함수 → 표(지운 링크 기록 표, 신고 처리 기록 표 포함)를 함께 지운다. 표가 없으면 남는 링크도 없다. 이 절차를 PR 설명에 적는다.
 - 이 표만 백업에서 되돌리기: [artist_schedule/00](../artist_schedule/00_artist_schedule_api.md) 설계 상세의 "일정 표만 백업에서 되돌리기" 절차를 그대로 쓴다. 정지(`SUSPENDED`) 아티스트의 링크는 정상 백업에도 있고, 가드와 상한이 한 트리거라 `pg_restore --disable-triggers`를 쓰면 상한과 탈퇴 차단이 함께 꺼지기 때문이다(설계 리뷰 지적). 바꾸는 곳은 아래 항목들이다.
-  - 표 이름은 `performance_video_links`, 끄는 트리거는 `trg_performance_video_links_insert_guard` 하나다. 지운 링크 기록 트리거(`trg_performance_video_links_record_deletion`)는 켜 둔다.
+  - 표 이름은 `performance_video_links`, 끄는 트리거는 삽입 가드 `trg_performance_video_links_insert_guard`와 커밋 검사 `trg_performance_video_links_commit_age` 두 개다. 둘 다 5단계 `INSERT` 바로 앞에서 끄고 바로 뒤에서 켠다. 지운 링크 기록 트리거(`trg_performance_video_links_record_deletion`)는 켜 둔다.
+    - 커밋 검사를 켜 둔 채 넣으면 행마다 지연 이벤트가 쌓여, 커밋 전의 `ENABLE TRIGGER`가 "pending trigger events"로 실패한다. 대량 적재는 1분 한도에도 걸린다.
+    - 복원에는 1분 한도가 필요 없다. 그 한도는 신고 처리 SQL이 보지 못한 추가가 2분 뒤 확인 전에 끝나게 하려는 것이다(11번). 복원은 4단계에서 신고 처리 기록 표를 `SHARE`로 잠가, 복원이 커밋될 때까지 신고 처리가 기록을 남기지 못한다. 처음 설계에서도 1분 한도는 삽입 가드 안에 있어 복원에서 함께 꺼졌다.
   - 6단계 (b)는 "아티스트당 행이 10개를 넘는 곳이 없다"로 바꾼다. 같은 영상 중복은 유일 제약이 `INSERT`에서 검사한다.
   - 3단계와 6단계 (a)는 그대로다. 옮기는 행은 지금 `ACTIVE`·`SUSPENDED`인 ARTIST의 행뿐이다.
   - 1단계에서 백업 시각을 받는다(`\set backup_at '…'`). 2단계 전에 `now() - :'backup_at'::timestamptz`가 34일 이상이면 예외로 멈춘다. 기록은 35일치만 남고, 기록 시각과 커밋 사이의 여유로 하루를 둔다(15번). 이 검사는 임시 표를 채우기 전에 빨리 멈추기 위한 것이다.
