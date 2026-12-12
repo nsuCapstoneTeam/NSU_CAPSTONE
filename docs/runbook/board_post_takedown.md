@@ -174,7 +174,7 @@ SELECT id, row_version, now() AS checked_at, matches, new_present, corrected, ch
 FROM (
     SELECT id,
            xmin AS row_version,
-           array_length(string_to_array(target, $3::text), 1) - 1 AS matches,
+           CASE WHEN strpos(target, $3::text) = 0 THEN 0 WHEN strpos(substr(target, strpos(target, $3::text) + 1), $3::text) = 0 THEN 1 ELSE 2 END AS matches,
            strpos(target, $4::text) > 0 AS new_present,
            replace(target, $3::text, $4::text) AS corrected
     FROM (
@@ -212,7 +212,7 @@ SET title = CASE c.field WHEN 'title' THEN c.corrected ELSE p.title END,
 FROM (
     SELECT id,
            $3::text AS field,
-           array_length(string_to_array(target, $4::text), 1) - 1 AS matches,
+           CASE WHEN strpos(target, $4::text) = 0 THEN 0 WHEN strpos(substr(target, strpos(target, $4::text) + 1), $4::text) = 0 THEN 1 ELSE 2 END AS matches,
            replace(target, $4::text, $5::text) AS corrected
     FROM (
         SELECT id, CASE $3::text WHEN 'title' THEN title WHEN 'body' THEN body END AS target

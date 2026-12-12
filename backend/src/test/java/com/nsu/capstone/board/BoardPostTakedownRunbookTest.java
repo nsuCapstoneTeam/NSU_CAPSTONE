@@ -217,6 +217,21 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 정정_SQL은_겹치는_문구를_두_자리로_세어_미리_보기는_2이고_정정은_UPDATE_0이다() throws Exception {
+        String id = createdId(TITLE, "가111나");
+        suspend(writer());
+        String before = snapshot(id);
+
+        Map<String, String> preview = previewRow(id, "body", "11", "22");
+        Output output = runCorrection(id, rowVersion(id), "body", "11", "22");
+
+        assertThat(preview).containsEntry("matches", "2");
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 0");
+        assertThat(snapshot(id)).isEqualTo(before);
+    }
+
+    @Test
     void 정정_SQL은_작성자가_정지되지_않았으면_UPDATE_0이고_글은_그대로다() throws Exception {
         String id = createdId(TITLE, BODY);
         String before = snapshot(id);
