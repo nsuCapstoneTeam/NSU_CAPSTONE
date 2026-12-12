@@ -61,6 +61,23 @@ class OfferApplyConcurrencyIntegrationTest extends OfferIntegrationTestBase {
     }
 
     @Test
+    void 같은_쌍의_섭외_요청이_커밋_전이면_지원은_기다린_뒤_409다() throws Exception {
+        UUID eventId = newEvent();
+        MvcResult result;
+        try (HeldLock first =
+                new HeldLock(sentApplicationInsert(eventId).replace("'ARTIST', 'SENT'", "'EVENT_PARTNER', 'SENT'"))) {
+            CompletableFuture<MvcResult> second = applyAsync(eventId);
+            awaitLockWait("INSERT INTO offers");
+            first.commit();
+            result = second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(result.getResponse().getContentAsString()).contains("OFFER_ALREADY_EXISTS");
+        assertThat(offerRows()).isEqualTo(1);
+    }
+
+    @Test
     void 앞의_지원이_롤백되면_기다리던_지원이_201이다() throws Exception {
         UUID eventId = newEvent();
         MvcResult result;
