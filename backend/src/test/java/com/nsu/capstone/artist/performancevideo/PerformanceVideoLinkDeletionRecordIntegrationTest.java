@@ -100,11 +100,15 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         UUID old = UUID.randomUUID();
         UUID recent = UUID.randomUUID();
         jdbcTemplate.update(
-                "INSERT INTO performance_video_link_deletions (id, deleted_at) VALUES (?, now() - interval '36 days')",
-                old);
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " VALUES (?, ?, now() - interval '36 days')",
+                old,
+                artist.getId());
         jdbcTemplate.update(
-                "INSERT INTO performance_video_link_deletions (id, deleted_at) VALUES (?, now() - interval '34 days')",
-                recent);
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " VALUES (?, ?, now() - interval '34 days')",
+                recent,
+                artist.getId());
         UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
 
         jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", link);
@@ -118,11 +122,15 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         UUID old = UUID.randomUUID();
         UUID recent = UUID.randomUUID();
         jdbcTemplate.update(
-                "INSERT INTO performance_video_link_deletions (id, deleted_at) VALUES (?, now() - interval '36 days')",
-                old);
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " VALUES (?, ?, now() - interval '36 days')",
+                old,
+                artist.getId());
         jdbcTemplate.update(
-                "INSERT INTO performance_video_link_deletions (id, deleted_at) VALUES (?, now() - interval '34 days')",
-                recent);
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " VALUES (?, ?, now() - interval '34 days')",
+                recent,
+                artist.getId());
 
         deleteLink(artist, UUID.randomUUID().toString()).andExpect(status().isNoContent());
 
@@ -131,12 +139,36 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 기록_표에는_id와_지운_시각_두_칸만_있다() {
+    void 기록_표에는_id와_소유_아티스트와_지운_시각_세_칸만_있다() {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT column_name FROM information_schema.columns"
                                 + " WHERE table_schema = 'public' AND table_name = 'performance_video_link_deletions'",
                         String.class))
-                .containsExactlyInAnyOrder("id", "deleted_at");
+                .containsExactlyInAnyOrder("id", "artist_id", "deleted_at");
+    }
+
+    @Test
+    void 기록_표의_기본키는_id와_artist_id_두_칸이고_외래키는_없다() {
+        assertThat(jdbcTemplate.queryForList("""
+                        SELECT a.attname FROM pg_index i
+                        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+                        WHERE i.indrelid = 'public.performance_video_link_deletions'::regclass AND i.indisprimary""", String.class)).containsExactlyInAnyOrder("id", "artist_id");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'public.performance_video_link_deletions'::regclass"
+                                + " AND contype = 'f'",
+                        Long.class))
+                .isZero();
+    }
+
+    @Test
+    void 링크를_지우면_기록에_소유_아티스트가_남는다() {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", link);
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT artist_id FROM performance_video_link_deletions WHERE id = ?", UUID.class, link))
+                .containsExactly(artist.getId());
     }
 
     private long recordCount(UUID id) {
