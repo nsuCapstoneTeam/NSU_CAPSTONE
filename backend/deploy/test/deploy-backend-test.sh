@@ -224,6 +224,22 @@ export FAKE_HEALTH=503 FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
 check "다음 배포 실패" 1 "$(ok sha-bbbbbbb)"
 check "  경계 이전 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
 unset FAKE_HEALTH
+# 동엽 리뷰 1: 경계 키 줄의 값이 비었거나 형식이 틀리면 배포 전에 멈춘다
+for bad in '' 'sha-<경계 태그>'; do
+  reset; echo "NSU_BACKEND_BOUNDARY_TAG=$bad" >> "$TMP/dir/.env"
+  check "경계 키 값이 [$bad]이면 배포를 멈춤" 1 "$(ok sha-a812bc3)"
+  check "  형식 안내" 1 "$(grep -c 'NSU_BACKEND_BOUNDARY_TAG 값이' "$TMP/out")"
+  check "  컨테이너 건드리지 않음" 0 "$(grep -c '^compose' "$FAKE_LOG" || true)"
+  check "  .env 그대로" "NSU_BACKEND_TAG=sha-1111111" "$(tagline)"
+done
+# 동엽 리뷰 3: 경계를 뒤 태그로 옮김. 옛 경계 뒤에 통과한 태그도 새 경계 앞이면 되돌릴 곳으로 내지 않는다
+reset; printf 'NSU_BACKEND_BOUNDARY_TAG=sha-bbbbbbb\nNSU_BACKEND_TAG=sha-1111111\nNSU_BACKEND_LAST_GOOD_TAG=sha-1111111\nNSU_BACKEND_PREVIOUS_TAG=%s\n' "$B" > "$TMP/dir/.env"
+printf 'x boundary-start tag=%s (경계 배포 시작)\nx tag=%s revision=r previous=없음 health=200\nx tag=sha-1111111 revision=r previous=%s health=200\n' "$B" "$B" "$B" > "$TMP/dir/deploy.log"
+export FAKE_HEALTH=503 FAKE_REVISION=bbbbbbbccccccccccccccccccccccccccccccccc
+check "새 경계 태그 첫 배포 실패" 1 "$(ok sha-bbbbbbb)"
+check "  옛 경계 뒤 태그로 되돌리라고 안내하지 않음" 0 "$(grep -c 'deploy-backend.sh sha-1111111' "$TMP/out" || true)"
+check "  앞으로 배포하라는 안내" 1 "$(grep -c '경계 이전' "$TMP/out")"
+unset FAKE_HEALTH
 export FAKE_REVISION="$REV"
 
 echo

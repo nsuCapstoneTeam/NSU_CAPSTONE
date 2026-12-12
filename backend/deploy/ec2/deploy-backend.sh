@@ -45,6 +45,11 @@ current="$(env_get NSU_BACKEND_TAG)"
 tag="${1:-$current}"
 [[ -n "$tag" ]] || die "태그가 없습니다. 인수로 sha-<커밋>을 주세요."
 [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ ]] || die "태그 형식이 sha-<커밋 16진수 7~40자>가 아닙니다: $tag (latest는 쓰지 않습니다)"
+# 경계 키 줄이 있는데 값이 비었거나 형식이 다르면 보호가 꺼진 채 배포하지 않는다(키가 없으면 걸러 내지 않는다).
+if [[ -f "$DOTENV" ]] && grep -q -E '^NSU_BACKEND_BOUNDARY_TAG=' "$DOTENV"; then
+  [[ "$(env_get NSU_BACKEND_BOUNDARY_TAG)" =~ ^sha-[0-9a-f]{7,40}$ ]] \
+    || die "NSU_BACKEND_BOUNDARY_TAG 값이 sha-<커밋> 형식이 아닙니다: '$(env_get NSU_BACKEND_BOUNDARY_TAG)'. 아무것도 바꾸지 않았습니다(runbook 9-4)."
+fi
 [[ -f "$ENV_FILE" ]] || die "환경 파일이 없습니다: $ENV_FILE. 먼저 sudo /opt/nsu-demo/bin/write-env.sh를 실행하세요."
 [[ -f "$DIR/compose.yaml" ]] || die "compose.yaml이 없습니다: $DIR"
 
