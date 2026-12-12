@@ -124,7 +124,8 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
     @Test
     void 다른_연결이_요청자의_users_행을_FOR_UPDATE로_잡으면_없는_ID_삭제도_3초만_기다리고_503이다() throws Exception {
         try (HeldLock lock = new HeldLock("SELECT 1 FROM users WHERE id = '" + artist.getId() + "' FOR UPDATE")) {
-            Future<ResultActions> delete = executor.submit(() -> deleteLink(artist, UUID.randomUUID().toString()));
+            Future<ResultActions> delete =
+                    executor.submit(() -> deleteLink(artist, UUID.randomUUID().toString()));
             awaitLockWait("FOR SHARE");
 
             assertThat(delete).as("잠금 대기 상한 안에 응답한다").succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
@@ -171,7 +172,8 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
 
             UUID holderLink = UUID.randomUUID();
             holder.execute("INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)"
-                    + " VALUES ('" + holderLink + "', '" + artist.getId() + "', 'YOUTUBE', 'AAAAAAAAA01', '먼저 쥔 추가', now())");
+                    + " VALUES ('" + holderLink + "', '" + artist.getId()
+                    + "', 'YOUTUBE', 'AAAAAAAAA01', '먼저 쥔 추가', now())");
             holder.commit();
 
             UUID waited = operatorInsert.get(WAIT_SECONDS, TimeUnit.SECONDS);

@@ -555,8 +555,8 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
 
     @Test
     void 시퀀스가_되감긴_뒤_복원해도_다음_번호는_복원한_행보다_커서_다시_넣고_지운_영상의_백업_행은_되살아나지_않는다() throws Exception {
-        long savedLastValue = jdbcTemplate.queryForObject(
-                "SELECT last_value FROM performance_video_links_seq", Long.class);
+        long savedLastValue =
+                jdbcTemplate.queryForObject("SELECT last_value FROM performance_video_links_seq", Long.class);
         try {
             UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
             List<String> backup = backupOfTable();
