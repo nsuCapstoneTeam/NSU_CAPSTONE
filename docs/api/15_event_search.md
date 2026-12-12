@@ -4,7 +4,7 @@
 
 - 구현 이슈: NSU-191
 - 요구사항: SSOT `SEARCH-049`(검색 조건, "PRIVATE는 Access Policy를 통과한 Event만 반환한다"), `EVT-043`·`EVT-044` v1.27(열람 권한과 Access Policy), `EVT-042` 개정 초안(장소 종류, 2026-12-08 사용자 결정)
-- 결정 기록: [ADR event_management/07 행사 찾기와 수정 버전 비교](../adr/event_management/07_event_search_and_update_revision.md), [ADR event_management/06 PRIVATE 행사 열람 조건](../adr/event_management/06_private_event_access_policy.md), [ADR event_management/08 행사 장소 종류](../adr/event_management/08_event_venue_type.md)
+- 결정 기록: [ADR event_management/07 행사 찾기와 수정 버전 비교](../adr/event_management/07_event_search_and_update_revision.md), [ADR event_management/06 PRIVATE 행사 열람 조건](../adr/event_management/06_private_event_access_policy.md), [ADR event_management/08 행사 장소 종류](../adr/event_management/08_event_venue_type.md), [ADR event_management/09 행사 장소 주소](../adr/event_management/09_event_venue_address.md)(NSU-257: 목록 원소에 `venueAddress`가 함께 나온다. 지역별 행사 수에는 없다)
 - 관련 계약: [03 행사 API](./03_events.md) §3.3(분류 값)·§3.5(행사 응답)·§4(열람 권한)·§7(지역 목록), [11 공연 가능 일정 API](./11_artist_schedules.md) §2.1(날짜 범위), [10 행사 댓글 API](./10_event_comments.md) §5.3(cursor)
 - 용어: 이 기능은 "행사 찾기"다. 추천 입력의 "검색 문구"(03 §8.2)와 다르다. [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md) §5.1(cursor 방식). 에러 형식은 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다. Scalar 태그는 기존 `행사`를 쓴다

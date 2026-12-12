@@ -49,6 +49,8 @@ public record EventRequest(
                 types = {"string", "null"})
         String venueType,
 
+        @Schema(types = {"string", "null"}) String venueAddress,
+
         @Schema(requiredMode = REQUIRED) String regionCode,
 
         @Schema(
@@ -117,6 +119,7 @@ public record EventRequest(
                 intValue(performanceMinutes),
                 required(venue),
                 venueType == null ? null : enumValue(VenueType.class, venueType),
+                venueAddress,
                 required(regionCode),
                 artistType == null ? null : enumValue(ArtistType.class, artistType),
                 required(genres).stream()

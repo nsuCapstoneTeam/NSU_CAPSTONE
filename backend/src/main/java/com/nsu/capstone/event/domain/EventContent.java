@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
  * 등록·수정 본문을 검사해 얻은 행사 내용. 시간대는 Asia/Seoul 벽시계 값이다.
  * genres는 03 §3.3 표의 순서로 정렬되어 있다. mood·tempo·vocal은 선택 항목이고 null은 "고르지 않음"이다
  * (ADR event_management/05). venueType도 선택 항목이고 null은 "정하지 않음"이다(ADR event_management/08).
+ * venueAddress도 선택 항목이고 null은 "주소 없음"이다(ADR event_management/09).
  */
 public record EventContent(
         String name,
@@ -22,6 +23,7 @@ public record EventContent(
         int performanceMinutes,
         String venue,
         VenueType venueType,
+        String venueAddress,
         String regionCode,
         ArtistType artistType,
         List<Genre> genres,
@@ -51,6 +53,7 @@ public record EventContent(
         // 공연시간의 상한이 시간대 길이라서 시간대 검사가 먼저다.
         check(performanceMinutes >= 1 && performanceMinutes <= window.toMinutes());
         venue = requiredText(venue, 200);
+        venueAddress = optionalText(venueAddress, 200);
         check(REGION_CODE.matcher(nonNull(regionCode)).matches());
         genres = inTableOrder(genres);
         check(0 <= budgetMin && budgetMin <= budgetMax && budgetMax <= MAX_BUDGET);
@@ -96,6 +99,7 @@ public record EventContent(
                 .tagged("tempo", tempo)
                 .tagged("vocal", vocal)
                 .tagged("venueType", venueType)
+                .taggedText("venueAddress", venueAddress)
                 .hex();
     }
 

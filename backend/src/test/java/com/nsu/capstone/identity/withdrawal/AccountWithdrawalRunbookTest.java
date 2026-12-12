@@ -70,6 +70,18 @@ class AccountWithdrawalRunbookTest extends AccountWithdrawalIntegrationTestBase 
         assertThat(remaining(artist, MUSIC)).as("삭제됐지만 본인확인 참조가 남은 곡").isPositive();
     }
 
+    @Test
+    void 확인_조회는_장소_주소만_남은_삭제한_행사를_남은_것으로_본다() throws Exception {
+        User owner = seededEventPartner("owner");
+        run(block("탈퇴"), owner);
+        assertThat(remaining(owner)).containsOnly(0L);
+
+        jdbcTemplate.update(
+                "UPDATE events SET venue_address = '서울 강남구 테헤란로 152' WHERE event_partner_id = ?", owner.getId());
+
+        assertThat(remaining(owner, EVENTS)).as("삭제됐지만 장소 주소가 남은 행사").isPositive();
+    }
+
     private List<Long> remaining(User user) {
         return confirmRows(user).stream()
                 .map(row -> ((Number) row.get("remaining")).longValue())

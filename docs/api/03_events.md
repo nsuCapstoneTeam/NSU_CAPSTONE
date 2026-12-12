@@ -2,14 +2,14 @@
 
 EVENT_PARTNER가 행사를 등록·조회·수정·취소·삭제하는 API와, 저장된 행사를 추천 요청의 입력으로 쓰는 규칙이다.
 
-- 구현 이슈: NSU-54 (행사 일정·행사 정보 CRUD), NSU-58 (행사 정보와 추천 요청 연동), NSU-99 (등록 멱등 키, 선택정보 불리언 이름), NSU-121 (음악 조건 선택값 저장), NSU-127 (PRIVATE 열람 판정), NSU-191 (행사 찾기, 장소 종류, 수정 버전 비교)
-- 요구사항: SSOT v1.16(2026-10-18 문서 전체 최종 승인) `EVT-041`~`EVT-044`, `SEC-100`, `DOMAIN-108`, `AI-MATCH-050`·`051`, `ART-028`·`029`. 음악 조건(§3.1·§3.3)은 `EVT-042` v1.17(승인)과 v1.20(초안)을 따른다. 지금 문서 전체 최종 승인 리비전은 v1.17.1이다. 장소 종류(§3.1·§3.3)는 2026-12-08 사용자 결정(`EVT-042` 개정 초안, NSU-191)을 따른다
-- 결정 기록: [00 행사 단위와 시간대](../adr/event_management/00_event_unit_and_time_window.md), [01 지역 코드 표준](../adr/event_management/01_region_code_standard.md), [02 행사 소프트 삭제](../adr/event_management/02_event_soft_delete.md), [03 행사 등록 멱등 키](../adr/event_management/03_event_registration_idempotency_key.md), [05 행사 음악 조건](../adr/event_management/05_event_music_conditions.md), [06 PRIVATE 행사 열람 조건](../adr/event_management/06_private_event_access_policy.md), [07 행사 찾기와 수정 버전 비교](../adr/event_management/07_event_search_and_update_revision.md), [08 행사 장소 종류](../adr/event_management/08_event_venue_type.md)
+- 구현 이슈: NSU-54 (행사 일정·행사 정보 CRUD), NSU-58 (행사 정보와 추천 요청 연동), NSU-99 (등록 멱등 키, 선택정보 불리언 이름), NSU-121 (음악 조건 선택값 저장), NSU-127 (PRIVATE 열람 판정), NSU-191 (행사 찾기, 장소 종류, 수정 버전 비교), NSU-257 (장소 주소)
+- 요구사항: SSOT v1.16(2026-10-18 문서 전체 최종 승인) `EVT-041`~`EVT-044`, `SEC-100`, `DOMAIN-108`, `AI-MATCH-050`·`051`, `ART-028`·`029`. 음악 조건(§3.1·§3.3)은 `EVT-042` v1.17(승인)과 v1.20(초안)을 따른다. 지금 문서 전체 최종 승인 리비전은 v1.17.1이다. 장소 종류(§3.1·§3.3)는 2026-12-08 사용자 결정(`EVT-042` 개정 초안, NSU-191)을 따른다. 장소 주소(§3.1·§3.5)는 2026-12-12 사용자 결정(NSU-257, `EVT-042` 개정 초안 예정)을 따른다
+- 결정 기록: [00 행사 단위와 시간대](../adr/event_management/00_event_unit_and_time_window.md), [01 지역 코드 표준](../adr/event_management/01_region_code_standard.md), [02 행사 소프트 삭제](../adr/event_management/02_event_soft_delete.md), [03 행사 등록 멱등 키](../adr/event_management/03_event_registration_idempotency_key.md), [05 행사 음악 조건](../adr/event_management/05_event_music_conditions.md), [06 PRIVATE 행사 열람 조건](../adr/event_management/06_private_event_access_policy.md), [07 행사 찾기와 수정 버전 비교](../adr/event_management/07_event_search_and_update_revision.md), [08 행사 장소 종류](../adr/event_management/08_event_venue_type.md), [09 행사 장소 주소](../adr/event_management/09_event_venue_address.md)
 - 관련 계약: [15 행사 찾기](./15_event_search.md), [02 추천 응답](./02_recommendation_trust_and_new_artist.md), 서버 협의 [012](https://linear.app/nsu-capstone/document/012-clap-음악-유사도-기반-곡-추천-흐름-c7c809f92cba)·[014](https://linear.app/nsu-capstone/document/014-추천-생성-잠금재생-동의-확인행사-snapshot-f9e2dfcf426f)·[016](https://linear.app/nsu-capstone/document/016-spring-canonical-검색-입력-생성-및-ai-입력-책임-분리-29ac49c33ada)·[017](https://linear.app/nsu-capstone/document/017-spring-canonical-검색-입력-기반-ai-recommend-server-요청응답-계약-f96a57425124). 검색 문구의 재료(§8.2)와 지문(§8.3)은 SSOT v1.17(2026-11-05 승인) `AI-MATCH-050`·`EVT-042`와 [ADR recommendation_search_input/00](../adr/recommendation_search_input/00_canonical_keyphrase.md)을 따른다
 - 용어: [용어집 (CONTEXT)](https://linear.app/nsu-capstone/document/용어집-context-475370673105)
 - 공통 규칙: [00_conventions.md](./00_conventions.md). 에러 형식과 공통 `code`는 [ADR-007](../adr/ADR-007-spring-backend-global-exception-handling.md)을 따른다
 
-> 상태: 2026-10-18 NSU-54·58 설계 세션에서 정했다. 같은 날 Codex 설계 리뷰의 지적 4건(PRIVATE 열람, 동시 수정, 생성 중 행사 변경, 오류 형식)을 반영했다(§4, §5.4, §8.4, §12). PR 리뷰의 지적 2건(취소 검사 순서, 수정·취소 동시 요청)도 반영했다(§5.4, §9). 같은 날 NSU-99 설계 세션에서 이 문서의 검토 지적 4건을 반영해 등록 멱등 키(§5.3.1), 선택정보 불리언 이름(§3.4), 다시 보낸 삭제(§5.6), 지역 목록의 페이지네이션 예외(§7)를 더했다. 이름 변경과 키 필수화는 breaking change다(§12.1). 2026-11-22 NSU-121 설계 세션에서 음악 조건 선택 필드 `mood`·`tempo`·`vocal`을 더했다(§3.1·§3.3·§3.5·§5.3.1·§8). 선택 필드 추가라 breaking change가 아니다. 2026-12-02 NSU-127 설계 세션에서 PRIVATE 열람 조건(§4)을 정하고, 등록자가 아닌 사람의 수정·취소·삭제가 행을 잠그지 않게 했다(§5.4). 응답 모양과 오류 코드는 그대로라 breaking change가 아니다(§12.3). 2026-12-08 NSU-191 설계 세션에서 행사 찾기([15](./15_event_search.md))를 더하고, 장소 종류 선택 필드 `venueType`(§3.1·§3.3·§3.5)과 행사 수정의 버전 비교(`revision`, `409 EVENT_CHANGED`, §3.1·§3.5·§5.4·§9)를 넣었다. 선택 필드·응답 필드·오류 코드 추가라 breaking change가 아니다. 2026-12-09 강석윤 님 PR 리뷰에 따라 행사 찾기 공개 스위치를 더했다. 스위치를 켠 뒤 `revision` 없는 수정이 `400`인 것과, 꺼진 동안에도 `revision` 없이 PRIVATE 행사를 PUBLIC으로 바꾸는 수정이 `400`인 것이 breaking change다(§5.4·§12.4).
+> 상태: 2026-10-18 NSU-54·58 설계 세션에서 정했다. 같은 날 Codex 설계 리뷰의 지적 4건(PRIVATE 열람, 동시 수정, 생성 중 행사 변경, 오류 형식)을 반영했다(§4, §5.4, §8.4, §12). PR 리뷰의 지적 2건(취소 검사 순서, 수정·취소 동시 요청)도 반영했다(§5.4, §9). 같은 날 NSU-99 설계 세션에서 이 문서의 검토 지적 4건을 반영해 등록 멱등 키(§5.3.1), 선택정보 불리언 이름(§3.4), 다시 보낸 삭제(§5.6), 지역 목록의 페이지네이션 예외(§7)를 더했다. 이름 변경과 키 필수화는 breaking change다(§12.1). 2026-11-22 NSU-121 설계 세션에서 음악 조건 선택 필드 `mood`·`tempo`·`vocal`을 더했다(§3.1·§3.3·§3.5·§5.3.1·§8). 선택 필드 추가라 breaking change가 아니다. 2026-12-02 NSU-127 설계 세션에서 PRIVATE 열람 조건(§4)을 정하고, 등록자가 아닌 사람의 수정·취소·삭제가 행을 잠그지 않게 했다(§5.4). 응답 모양과 오류 코드는 그대로라 breaking change가 아니다(§12.3). 2026-12-08 NSU-191 설계 세션에서 행사 찾기([15](./15_event_search.md))를 더하고, 장소 종류 선택 필드 `venueType`(§3.1·§3.3·§3.5)과 행사 수정의 버전 비교(`revision`, `409 EVENT_CHANGED`, §3.1·§3.5·§5.4·§9)를 넣었다. 선택 필드·응답 필드·오류 코드 추가라 breaking change가 아니다. 2026-12-09 강석윤 님 PR 리뷰에 따라 행사 찾기 공개 스위치를 더했다. 스위치를 켠 뒤 `revision` 없는 수정이 `400`인 것과, 꺼진 동안에도 `revision` 없이 PRIVATE 행사를 PUBLIC으로 바꾸는 수정이 `400`인 것이 breaking change다(§5.4·§12.4). 2026-12-12 NSU-257 설계 세션에서 장소 주소 선택 필드 `venueAddress`(§3.1·§3.5)를 더했다. 카카오 로컬 API 결과는 저장할 수 없어 좌표는 저장하지 않고 응답에도 두지 않는다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 3). 선택 필드 추가라 breaking change가 아니다(§12.5).
 
 ---
 
@@ -67,6 +67,7 @@ EVENT_PARTNER가 행사를 등록·조회·수정·취소·삭제하는 API와, 
 | `performanceMinutes` | 정수 | O | 1 이상, 시간대 길이(분) 이하 | 공연시간 |
 | `venue` | 문자열 | O | 1~200자 | 장소 |
 | `venueType` | enum \| `null` | | §3.3 장소 종류. 하나만. `null`이거나 빠지면 "정하지 않음" | 장소 종류 (NSU-191, 개정 초안) |
+| `venueAddress` | 문자열 \| `null` | | 앞뒤 공백을 지운 뒤 200자 이하. NUL 문자 불가. 빈 문자열·공백만 있으면 `null`로 저장한다. `null`이거나 빠지면 "주소 없음" | 장소 주소 (NSU-257, 개정 초안 예정) |
 | `regionCode` | 문자열 | O | 지역 목록(§7)에 있는 시·군·구 코드 5자리 | 지역 |
 | `artistType` | enum \| `null` | | §3.3 공연 형태. `null`이거나 빠지면 "상관없음" | 희망 Artist Type |
 | `genres` | enum 배열 | O | §3.3 장르. 1~3개, 중복 불가 | 희망 Genre |
@@ -93,6 +94,7 @@ EVENT_PARTNER가 행사를 등록·조회·수정·취소·삭제하는 API와, 
 - 세 값은 §3.3의 코드와 대소문자까지 같아야 한다. 빈 문자열 `""`, 소문자(`"energetic"`), 앞뒤 공백이 있는 값(`" CALM"`), 목록에 없는 값은 `400 VALIDATION_ERROR`다. 빈 문자열은 "고르지 않음"이 아니다. 숫자·불리언은 Jackson이 문자열로 바꾼 뒤 목록에 없는 값이라 같은 `400 VALIDATION_ERROR`다.
 - 세 필드에는 값 하나만 보낸다. 배열·객체를 보내면 필드 타입으로 바꿀 수 없어 Spring 표준 400(`ProblemDetail`)이다(위 역직렬화 규칙).
 - 장소 종류(`venueType`)도 선택 항목이다([ADR 08](../adr/event_management/08_event_venue_type.md)). 고르지 않으면 필드를 빼거나 `null`로 보낸다. 값 규칙(대소문자, 빈 문자열, 배열·객체)은 위 세 값과 같다. 장소(`venue`)는 그대로 필수이고, 장소 종류가 장소 글을 대신하지 않는다.
+- 장소 주소(`venueAddress`)도 선택 항목이다([ADR 09](../adr/event_management/09_event_venue_address.md)). 화면은 카카오 우편번호 서비스에서 고른 도로명 주소를 보내고, 도로명 주소가 없으면 지번 주소를 보낸다. `regionCode`는 같은 검색 결과의 시군구 코드로 만든다. 일반구는 끝자리를 0으로 바꿔 시로 올린다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 1). 서버는 주소가 실제로 있는지, `regionCode`와 맞는지 검사하지 않고, 주소로 `regionCode`를 고치지도 않는다. 좌표는 받지도 저장하지도 않는다(본문의 `venueLat`·`venueLng`는 계약에 없는 필드라 무시한다). 장소(`venue`)는 그대로 필수이고 상세 위치(건물 안 무대 등)를 적는다. 지번·우편번호·상세 주소 칸은 따로 없다.
 
 ### 3.2 시간대
 
@@ -241,7 +243,7 @@ EVENT_PARTNER가 행사를 등록·조회·수정·취소·삭제하는 API와, 
 | `id` | UUID 문자열 | 행사 식별자 |
 | `eventPartnerId` | UUID 문자열 | 등록한 EVENT_PARTNER의 `users.id` |
 | `status` | enum | `OPEN` / `CANCELLED`(§5.1) |
-| 요청 필드 전부 | §3.1 | `details`는 항상 객체다. `artistType`·`mood`·`tempo`·`vocal`·`venueType`은 고르지 않았으면 `null`이다(필드를 생략하지 않는다) |
+| 요청 필드 전부 | §3.1 | `details`는 항상 객체다. `artistType`·`mood`·`tempo`·`vocal`·`venueType`은 고르지 않았으면, `venueAddress`는 주소가 없으면 `null`이다(필드를 생략하지 않는다) |
 | `createdAt` | 시각(00 §4) | 등록 시각 |
 | `updatedAt` | 시각(00 §4) | 마지막으로 수정·취소한 시각 |
 | `revision` | 정수 | 행사의 버전. 등록하면 `0`이다. 수정·취소로 행사가 바뀌면 커진다. 이미 취소한 행사를 다시 취소하면 그대로다. 증가 폭과, 같은 내용으로 고친 수정에서 커지는지는 약속하지 않는다. 화면은 값을 계산하거나 비교하지 않고 받은 값을 수정 본문에 그대로 넣는다(§5.4) |
@@ -250,6 +252,7 @@ EVENT_PARTNER가 행사를 등록·조회·수정·취소·삭제하는 API와, 
 - PUBLIC 행사는 다른 사용자에게도 예산을 포함해 모두 보인다. 행사 찾기([15](./15_event_search.md), `SEARCH-049`)가 Price를 검색 조건으로 쓰기 때문이다.
 - 삭제 정보(`deletedAt` 등)는 내보내지 않는다.
 - 음악 조건은 코드로만 내보낸다. 검색 문구와 매핑 버전은 내보내지 않는다.
+- 장소 주소의 공개 범위는 다른 필드와 같다. PRIVATE 행사의 주소는 상세 조회가 `200`인 사람에게만 나간다(§4). 지역별 행사 수([15](./15_event_search.md) §6)에는 없다.
 
 ### 3.6 불변식
 
@@ -265,6 +268,7 @@ EVENT_PARTNER가 행사를 등록·조회·수정·취소·삭제하는 API와, 
 8. `mood`·`tempo`·`vocal`은 각각 `null`이거나 §3.3 목록의 코드 하나다. `null` ⇔ 고르지 않음.
 9. `venueType`은 `null`이거나 §3.3 목록의 코드 하나다. `null` ⇔ 정하지 않음.
 10. `revision`은 0 이상의 정수이고 같은 행사에서 줄지 않는다.
+11. `venueAddress`는 `null`이거나, 앞뒤 공백이 없고 NUL 문자가 없는 1~200자 글이다.
 
 ## 4. 열람 권한
 
@@ -397,7 +401,7 @@ Content-Type: application/json
 - 등록의 SQL 문장마다 잠금 대기와 실행 시간에 상한(설정값, 기본 3초)이 있다. 같은 키의 처리 중인 요청을 기다리는 INSERT도 여기에 든다. 넘으면 행사를 저장하지 않고 `503 EVENT_REGISTRATION_UNAVAILABLE`이다. 먼저 보낸 요청이 멈춰도 기다리는 요청들이 DB 연결을 붙잡고 있지 않게 하기 위해서다.
 - 상한은 트랜잭션 전체가 아니라 문장마다 걸린다. 등록에서 오래 기다릴 수 있는 문장은 같은 키의 INSERT 하나라서, 실제 대기는 상한 남짓이다.
 - `503`에는 `Retry-After`를 붙이지 않는다. 서버도 언제 풀릴지 모르기 때문이다. 화면은 다른 `5xx`처럼 아래 간격 규칙에 따라 같은 키로 다시 보낸다.
-- 본문은 검증과 정규화(§3.1·§3.3·§3.4)를 마친 값으로 비교한다. 앞뒤 공백, 필드 순서, `genres`의 순서, `artistType`·`mood`·`tempo`·`vocal`·`venueType`이나 `details`를 뺐는지 `null`로 보냈는지, 선택정보의 빈 문자열과 `null`만 다른 본문은 같은 본문이다. 서버가 무시하는 필드(§3.1, 등록의 `revision` 포함)는 비교하지 않는다.
+- 본문은 검증과 정규화(§3.1·§3.3·§3.4)를 마친 값으로 비교한다. 앞뒤 공백, 필드 순서, `genres`의 순서, `artistType`·`mood`·`tempo`·`vocal`·`venueType`·`venueAddress`나 `details`를 뺐는지 `null`로 보냈는지, 선택정보와 `venueAddress`의 빈 문자열과 `null`만 다른 본문은 같은 본문이다. 서버가 무시하는 필드(§3.1, 등록의 `revision` 포함)는 비교하지 않는다.
 - 시작 시각 검사(`EVENT_START_IN_PAST`)는 같은 키의 요청을 정리한 뒤, 행사를 새로 만드는 요청에만 한다(§9). 먼저 보낸 요청이 이미 저장했거나 아직 처리 중이면 다시 보낸 요청은 그 결과를 받으므로, 그사이 시작 시각이 지나도 `201`이다.
 - 본문 해시는 §8.3의 `isEventChanged` 지문과 다르다. 지문은 추천 입력 필드만 담고, 본문 해시는 본문 전체를 담는다.
 - 본문 해시는 필드가 늘어도 이미 저장된 값과 맞게 만든다([ADR 05](../adr/event_management/05_event_music_conditions.md) 결정 4·5). 음악 조건처럼 나중에 더한 선택 필드는 고른 값만 해시에 들어간다.
@@ -405,6 +409,7 @@ Content-Type: application/json
   - NSU-121 전에는 `mood` 등이 모르는 필드로 무시됐다. 그때의 키로 음악 조건을 담아 다시 보내면 저장된 행사와 본문이 달라 `422 IDEMPOTENCY_KEY_REUSED`다. 배포 전에 저장된 키라면 처음과 똑같은 JSON이어도 그렇다.
   - NSU-121 전 서버는 음악 조건을 모르는 필드로 버린다. 그 서버가 음악 조건을 담은 등록·수정을 받으면 값을 저장하지 않고 `201`·`200`을 돌려줄 수 있고, 새 서버가 저장한 키에는 `422`를 돌려줄 수 있다. 화면이 아니어도 Scalar나 다른 클라이언트가 음악 조건을 보낼 수 있다. 그래서 NSU-121 서버를 배포한 뒤에는 서버를 NSU-121 전으로 되돌리지 않고, 음악 조건을 보내는 화면은 모든 서버가 NSU-121 이상일 때만 연다(ADR 05 R5).
   - 장소 종류(NSU-191)도 같다. NSU-191 전에 저장된 키로 장소 종류 없이 같은 본문을 다시 보내면 `201`, 장소 종류를 더해 보내면 `422 IDEMPOTENCY_KEY_REUSED`다. NSU-191 서버를 배포한 뒤에는 서버를 NSU-191 전으로 되돌리지 않는다([ADR 08](../adr/event_management/08_event_venue_type.md) 결정 7).
+  - 장소 주소(NSU-257)도 같다. NSU-257 전에 저장된 키로 주소 없이 같은 본문을 다시 보내면 `201`, 주소를 더해 보내면 `422 IDEMPOTENCY_KEY_REUSED`다. NSU-257 서버를 배포한 뒤에는 서버를 NSU-257 전으로 되돌리지 않는다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 5).
 
 **화면이 할 일**
 
@@ -418,7 +423,7 @@ Content-Type: application/json
 
 ### 5.4 수정
 
-- `PUT`으로 전체를 교체한다. 등록과 같은 본문을 보내며, 선택정보, `artistType`, `mood`·`tempo`·`vocal`, `venueType`을 빼거나 `null`로 보내면 지운다.
+- `PUT`으로 전체를 교체한다. 등록과 같은 본문을 보내며, 선택정보, `artistType`, `mood`·`tempo`·`vocal`, `venueType`, `venueAddress`를 빼거나 `null`로 보내면 지운다.
 - **버전 비교**: 본문에 `revision`을 넣으면 서버가 저장된 행사의 `revision`과 비교한다. 다르면 다른 화면이 먼저 저장한 것이라 `409 EVENT_CHANGED`이고 행사를 바꾸지 않는다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 10).
   - `revision`을 빼거나 `null`로 보낸 수정은 행사 찾기 공개 스위치([15 §1](./15_event_search.md#1-엔드포인트))를 따른다. 꺼진 서버에서는 비교하지 않고 나중 저장이 이긴다(이 필드를 모르는 화면이 깨지지 않게). 다만 저장된 `PRIVATE` 행사를 `PUBLIC`으로 바꾸는 수정은 `400 VALIDATION_ERROR`이고 행사를 바꾸지 않는다. 꺼진 동안 옛 화면이 되돌린 행사가 켠 뒤 목록에 나오지 않게 하기 위해서다. 켠 서버에서는 `revision` 없는 수정이 모두 `400 VALIDATION_ERROR`이고 행사를 바꾸지 않는다. 행사 찾기가 열린 뒤에는 `revision`을 보내지 않는 오래된 화면의 저장을 막기 위해서다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13).
   - 비교는 등록자의 행을 잠근 뒤 상태 검사(`409 EVENT_ALREADY_STARTED`·`EVENT_CANCELLED`) 다음, 시작 시각 검사(`400 EVENT_START_IN_PAST`) 전에 한다. 다른 화면이 행사를 취소했으면 `409 EVENT_CANCELLED`다.
@@ -428,7 +433,7 @@ Content-Type: application/json
   - 추천에 쓴 값이 바뀐 것은 따로 지문(§8.3)이 알려 준다.
 - 등록자의 수정·취소·삭제는 행을 잠근 뒤(`SELECT … FOR UPDATE`) 상태를 검사하고 바꾼다. 수정과 취소가 동시에 들어오면 먼저 잠근 요청이 끝난 뒤 다른 요청이 바뀐 상태를 본다. 취소가 먼저 끝나면 수정은 `409 EVENT_CANCELLED`이고, 수정이 취소된 행사를 덮어쓰거나 `OPEN`으로 되돌리지 못한다. 이 행 잠금은 동시에 처리되는 요청만 차례로 세우며, 오래된 화면이 보낸 본문은 막지 못한다(아래 공개 범위 항목).
 - 등록자가 아닌 사람의 수정·취소·삭제는 행을 잠그지 않는다. 잠금 조회에 등록자 조건을 넣어, 등록자가 아니면 행을 잠그지도 등록자의 잠금을 기다리지도 않고 `403`·`404`로 끝난다([ADR 06](../adr/event_management/06_private_event_access_policy.md) 결정 7).
-- 나중에 필드를 더하면, 그 필드를 모르는 이전 화면이 저장할 때 새 필드가 지워질 수 있다. 예를 들어 음악 조건(NSU-121)을 모르는 화면이 저장하면 고른 분위기·템포·보컬이 지워진다. 화면과 서버를 함께 배포한다. 장소 종류(`venueType`, NSU-191)도 같다. 등록 화면과 수정 화면에 함께 더하고, 수정 화면은 받은 값을 그대로 보낸다. 버전 비교는 다른 화면이 먼저 저장한 경우만 막는다. 새 필드를 모르는 화면이 최신 `revision`으로 저장하면 새 필드가 지워진다.
+- 나중에 필드를 더하면, 그 필드를 모르는 이전 화면이 저장할 때 새 필드가 지워질 수 있다. 예를 들어 음악 조건(NSU-121)을 모르는 화면이 저장하면 고른 분위기·템포·보컬이 지워진다. 화면과 서버를 함께 배포한다. 장소 종류(`venueType`, NSU-191)와 장소 주소(`venueAddress`, NSU-257)도 같다. 등록 화면과 수정 화면에 함께 더하고, 수정 화면은 받은 값을 그대로 보낸다. 버전 비교는 다른 화면이 먼저 저장한 경우만 막는다. 새 필드를 모르는 화면이 최신 `revision`으로 저장하면 새 필드가 지워진다.
 - 공개 범위도 같다. 한 화면에서 PRIVATE으로 바꾼 뒤 이를 모르는 다른 화면에서 저장하면 PUBLIC으로 돌아가, 숨기려던 행사가 다른 사용자에게 보일 수 있다. 행사 찾기([15](./15_event_search.md))가 생기면 이 행사는 주소를 모르는 사용자의 목록에도 나온다. 그래서 서버가 두 겹으로 막는다. 수정 화면이 `revision`을 보내면 이 저장은 `409 EVENT_CHANGED`다. `revision`이 없으면 PRIVATE → PUBLIC 수정은 공개 스위치와 관계없이 `400`이다(위 항목). 두 경우 모두 행사는 PRIVATE으로 남는다. 행사 찾기 화면 연결과 함께 수정 화면이 `revision`을 보내게 한다(§12.4). 남는 경우는 행사 조건(장르·지역·예산 등)이 오래된 화면의 값으로 돌아가 PRIVATE 행사를 볼 수 있는 아티스트가 넓어지는 것이다. 스위치가 꺼진 동안은 이것을 막지 않고, 켠 뒤에는 `revision` 없는 저장이 모두 `400`이라 막힌다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 11·13).
 
 **화면이 할 일**
@@ -623,7 +628,7 @@ Authorization: Bearer {accessToken}
 
 | 바뀌면 `true` | 바뀌어도 `false` |
 |---|---|
-| `startDate`, `startTime`, `endDate`, `endTime`, `performanceMinutes`, `regionCode`, `budgetMin`, `budgetMax`, `artistType`, `eventType`, `genres`, `mood`, `tempo`, `vocal` | `name`, `venue`, `venueType`, `expectedAudience`, `visibility`, `details`, `description` |
+| `startDate`, `startTime`, `endDate`, `endTime`, `performanceMinutes`, `regionCode`, `budgetMin`, `budgetMax`, `artistType`, `eventType`, `genres`, `mood`, `tempo`, `vocal` | `name`, `venue`, `venueType`, `venueAddress`, `expectedAudience`, `visibility`, `details`, `description` |
 
 - `genres`는 순서와 관계없이 같은 집합이면 같은 값이다.
 - 값을 바꿨다가 원래대로 되돌리면 `false`다(02 §4.3).
@@ -717,6 +722,7 @@ Content-Type: application/json
   "performanceMinutes": 40,
   "venue": "대운동장 특설 무대",
   "venueType": "OUTDOOR",
+  "venueAddress": "서울 강남구 테헤란로 152",
   "regionCode": "11680",
   "artistType": "BAND",
   "genres": ["ROCK", "POP"],
@@ -762,6 +768,7 @@ Location: /api/v1/events/0192f3a4-7b1c-7d2e-8f00-1a2b3c4d5e6f
   "performanceMinutes": 40,
   "venue": "대운동장 특설 무대",
   "venueType": "OUTDOOR",
+  "venueAddress": "서울 강남구 테헤란로 152",
   "regionCode": "11680",
   "artistType": "BAND",
   "genres": ["POP", "ROCK"],
@@ -859,9 +866,10 @@ HTTP/1.1 400 Bad Request
 | 열람 | 다른 사용자의 PUBLIC 조회 `200`. §4 조건에 맞지 않는 사용자의 PRIVATE 조회 `404`, 조건에 맞는 ARTIST의 PRIVATE 조회 `200`. 다른 사용자의 PUBLIC 수정 `403`. PRIVATE 수정·취소·삭제·추천 생성은 조건에 맞는 ARTIST도 `404` |
 | 역할 | ARTIST의 등록·내 행사 목록은 `403`. ARTIST가 멱등 키 없이 등록해도 `403`(역할을 키보다 먼저 검사) |
 | 목록 | 시작 = 지금인 행사는 `PAST`. `UPCOMING` 오름차순, `PAST` 내림차순. `size = 101`은 `400`, 끝을 넘은 `page`는 `items: []` |
-| 지문 | `name`·`details`·`description` 수정은 `isEventChanged = false`, `endDate`·`regionCode` 수정은 `true`. `genres` 순서만 바꾸면 `false`. `mood`만 바꾸면 `true`, 고르지 않음 → 값도 `true`. 음악 조건을 고르지 않은 행사의 지문은 NSU-121 전 값과 같다. `venueType`만 바꾸면 `false`다 |
+| 지문 | `name`·`details`·`description` 수정은 `isEventChanged = false`, `endDate`·`regionCode` 수정은 `true`. `genres` 순서만 바꾸면 `false`. `mood`만 바꾸면 `true`, 고르지 않음 → 값도 `true`. 음악 조건을 고르지 않은 행사의 지문은 NSU-121 전 값과 같다. `venueType`만 바꾸면 `false`다. `venueAddress`만 바꿔도 `false`다 |
 | 음악 조건 | 세 값을 보내면 같은 값으로 저장·응답한다(상세·내 행사 목록 포함). 빼거나 `null`이면 응답에 `null`. `""`, `"energetic"`, `" CALM"`, `"NOISE"`는 `VALIDATION_ERROR`이며 `ProblemDetail`이 아니다. `["CALM"]`은 `ProblemDetail` 400. `PUT`에서 빼면 지워진다. 생성된 OpenAPI 스키마에서 `mood`·`tempo`·`vocal`·`artistType`은 요청·응답 모두 enum 값과 `null`을 허용한다 |
 | 장소 종류 | 6개 값마다 같은 값으로 저장·응답한다(상세·내 행사 목록·행사 찾기 포함). 빼거나 `null`이면 응답에 `null`. `""`, `"outdoor"`, `" OUTDOOR"`, `"HALL"`은 `VALIDATION_ERROR`이며 `ProblemDetail`이 아니다. `["OUTDOOR"]`는 `ProblemDetail` 400. `PUT`에서 빼면 지워진다. 추천 snapshot·검색 문구에 들어가지 않는다. 생성된 OpenAPI 스키마에서 요청·응답 모두 enum 값과 `null`을 허용한다. 마이그레이션 전 행사는 `null`이다 |
+| 장소 주소 | 보낸 주소가 앞뒤 공백을 지운 값으로 저장·응답된다(상세·내 행사 목록·행사 찾기 포함). 빼거나 `null`·`""`·공백만 보내면 응답에 `null`. 201자와 NUL 문자는 `VALIDATION_ERROR`이며 `ProblemDetail`이 아니다. `PUT`에서 빼면 지워진다. 본문에 `venueLat`·`venueLng`를 넣어도 성공하고 응답에 좌표 필드가 없다. 추천 snapshot·검색 문구에 들어가지 않는다. 생성된 OpenAPI 스키마에서 요청·응답 모두 문자열과 `null`을 허용한다. 마이그레이션 전 행사는 `null`이다 |
 | 음악 조건 추천 입력 | 저장한 세 값이 snapshot의 음악 조건과 검색 문구에 들어간다(DB를 거쳐 확인) |
 | DB 제약 | `mood`·`tempo`·`vocal`·`venue_type`에 목록 밖 값·빈 문자열·소문자를 SQL로 넣으면 DB가 거절한다. 장르의 중복·2차원·하한이 1이 아닌 배열도 거절한다. `Event`의 enum 열마다 `CHECK`의 허용 값이 enum 값 전체와 같다 |
 | 생성 중 변경 | AI 응답을 기다리는 동안 행사를 취소하면 결과가 저장되고 `201`. 삭제하면 결과가 저장되고 `404`이며, 그 결과가 하루 5회 계산에 들어간다. `name`만 고치면 생성 응답의 `isEventChanged = false`, `endDate`를 고치면 `true`. 저장 직전 횟수 재확인에서 한도를 넘으면 행사를 지웠어도 `429`이고 저장하지 않는다 |
@@ -869,7 +877,7 @@ HTTP/1.1 400 Bad Request
 | PRIVATE 열람 조건 | §4 예시 표의 경우마다 결과가 같다. 조건마다 하나만 어긋나면 `404`: 실명 본인확인 없음(같은 아티스트가 본인확인을 마친 뒤에는 `200`), EVENT_PARTNER, 정지된 ARTIST, 프로필 없음, 지역·출연료 미입력, 행사가 정한 공연 형태의 미입력·불일치, 행사 시간대를 다 덮지 못한 `AVAILABLE`, 겹치는 `HOLD`·`BOOKED`·`UNAVAILABLE`, 지역 밖, 출연료 최소 > 예산 최대, 장르가 겹치지 않음, 프로필 장르 없음. 경계는 `200`: 출연료 최소 = 예산 최대, 맞닿은 `AVAILABLE` 두 개가 시간대를 덮음, 끝이 맞닿기만 한 `BOOKED`, 프로필에 행사의 시·도 코드만 있음. 취소·시작한 행사도 조건에 맞으면 `200`. 거부한 `404`의 본문은 없는 행사의 `404`와 같다. 판정 조회만 실패해도 `404`이고 본문이 같다. 행사를 읽은 뒤 삭제와 본인확인이 차례로 커밋되면 `404`다(한 스냅숏) |
 | 쓰기 잠금 | 등록자의 요청이 행을 잠근 동안 등록자가 아닌 사람의 수정·취소·삭제는 기다리지 않고 PUBLIC이면 `403`, PRIVATE이면 `404`다. 등록자의 다른 요청은 지금처럼 기다린다 |
 | 멱등 키 형식 | 키가 없으면 `VALIDATION_ERROR`이며 `ProblemDetail`이 아니다. 따옴표로 감싼 값, 대문자 UUID, UUID가 아닌 값도 `VALIDATION_ERROR`다. UUIDv4와 UUIDv7은 통과 |
-| 다시 보낸 등록 | 같은 키·같은 본문이면 `201`, 같은 `id`와 `Location`이며 행사는 1건이다. 앞뒤 공백·`genres` 순서·`details` 생략만 다른 본문도 같은 본문이다. `mood`·`tempo`·`vocal`을 뺀 본문과 `null`로 보낸 본문도 같은 본문이다. NSU-121 전에 저장한 키로 음악 조건 없이 다시 보내면 `201`, 음악 조건을 더해 보내면 `422`다. `venueType`도 같다(빼거나 `null`이면 같은 본문, NSU-191 전에 저장한 키로 장소 종류를 더해 보내면 `422`). 등록 본문의 `revision`은 비교하지 않는다 |
+| 다시 보낸 등록 | 같은 키·같은 본문이면 `201`, 같은 `id`와 `Location`이며 행사는 1건이다. 앞뒤 공백·`genres` 순서·`details` 생략만 다른 본문도 같은 본문이다. `mood`·`tempo`·`vocal`을 뺀 본문과 `null`로 보낸 본문도 같은 본문이다. NSU-121 전에 저장한 키로 음악 조건 없이 다시 보내면 `201`, 음악 조건을 더해 보내면 `422`다. `venueType`도 같다(빼거나 `null`이면 같은 본문, NSU-191 전에 저장한 키로 장소 종류를 더해 보내면 `422`). `venueAddress`도 같다(빼거나 `null`·`""`·공백만이면 같은 본문, NSU-257 전에 저장한 키로 주소를 더해 보내면 `422`). 등록 본문의 `revision`은 비교하지 않는다 |
 | 키 재사용 | 같은 키로 `name`만 바꿔 보내면 `422 IDEMPOTENCY_KEY_REUSED`이고 행사는 바뀌지 않는다. 다른 사용자가 같은 키로 등록하면 각자 `201`이다 |
 | 다시 보낸 시점 | 등록 뒤 수정했으면 수정된 행사로 `201`, 취소했으면 `status = CANCELLED`인 행사로 `201`. 삭제했으면 본문이 달라도 `404`. 시작 시각이 지난 뒤 다시 보내도 `201`(시계를 고정해 테스트). `400`으로 실패한 요청의 키로 고친 본문을 보내면 `201` |
 | 동시 등록 | 같은 키·같은 본문의 등록 두 개를 동시에 보내면 행사는 1건이고, 두 응답 모두 `201`과 같은 `id`다. 같은 키에 본문이 다른 등록 두 개를 동시에 보내면 하나는 `201`, 다른 하나는 `422`다. 어느 경우도 `500`이 아니다 |
@@ -895,6 +903,8 @@ HTTP/1.1 400 Bad Request
 | [15 행사 찾기](./15_event_search.md) | 새 문서. 행사 찾기와 지역별 행사 수 | 이 변경에 포함(NSU-191) |
 | SSOT `EVT-042` (minor) | 장소 종류를 선택 항목으로 더한다(§3.3의 6개 값). `SEARCH-049`는 그대로다 | 지휘 세션이 반영(NSU-191) |
 | 프런트 | 등록·수정 화면에 장소 종류 선택을 함께 더한다. 수정 화면이 받은 `revision`을 보내고 `409 EVENT_CHANGED`를 안내한다(§5.4). 행사 찾기 화면을 15에 연결한다 | 이성범 님께 요청(지휘 세션, NSU-191) |
+| SSOT `EVT-042` (minor) | 장소 주소를 선택 항목으로 더한다. 좌표는 두지 않는다 | 지휘 세션이 반영(NSU-257) |
+| 프런트 | 등록·수정 화면에 카카오 우편번호 서비스를 붙여 `venueAddress`와 `regionCode`를 같은 검색 결과로 보낸다. 수정 화면은 받은 주소를 그대로 보낸다. `venueAddress`는 고른 검색 결과로만 채우고 검색 칸에 적은 글은 보내지 않는다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 1의 표). [주소 찾기] 옆에 카카오로 전송된다는 안내를 두고, 처리방침에 그 전송이 들어간 뒤 배포한다. 지도는 지금처럼 지역만 보여 준다(핀은 후속) | 이성범 님께 요청(지휘 세션, NSU-257) |
 
 ### 12.1 등록 멱등 키와 불리언 이름 (NSU-99, 2026-10-18)
 
@@ -950,3 +960,17 @@ HTTP/1.1 400 Bad Request
 - 공개 범위를 되돌리는 저장은 서버가 `409`·`400`으로 막는다(§5.4). 행사 조건을 되돌려 PRIVATE 행사를 볼 수 있는 아티스트가 넓어지는 저장은 스위치가 꺼진 동안 막지 않고, 켠 뒤에는 `revision` 없는 저장이 모두 `400`이라 막힌다. 그래서 켜기 전에 수정 화면이 `revision`을 보내야 한다. 행사 찾기 화면 연결과 수정 화면의 `revision` 전송을 한 요청(NSU-229)으로 보낸다. 서버는 그 화면을 배포·확인한 뒤 공개 스위치를 켠다([ADR 07](../adr/event_management/07_event_search_and_update_revision.md) 결정 13, runbook S17).
 - 이미 등록된 행사는 장소 종류가 `null`이고 `revision`이 0이다.
 - 등록 본문의 잘못된 `revision`(음수, 소수, 글자)은 전에는 무시했고 이제 `400`이다. 지금 화면은 등록에 `revision`을 보내지 않아 영향이 없다.
+
+### 12.5 장소 주소 (NSU-257, 2026-12-12)
+
+선택 필드를 더한다. 지금 화면의 요청은 전과 같은 결과라 breaking change가 아니다(00 §3, [ADR 09](../adr/event_management/09_event_venue_address.md)).
+
+| 바뀌는 것 | 전 | 후 | 화면이 할 일 |
+|---|---|---|---|
+| 장소 주소(§3.1·§3.5) | 없음 | 선택 필드 `venueAddress`. 응답에는 항상 있다(값이 없으면 `null`) | 등록·수정 화면에 우편번호 서비스를 붙여 함께 더한다. 수정 화면은 받은 값을 그대로 보낸다 |
+
+- 되돌리기: NSU-257 서버를 배포한 뒤에는 서버를 NSU-257 전으로 되돌리지 않는다. 이전 서버는 `venueAddress`를 모르는 필드로 버리고 성공을 돌려준다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 5). 문제가 생기면 고쳐서 앞으로 배포한다.
+- 배포 경계: 이전 서버를 멈춘 뒤 새 서버를 띄운다. 화면은 모든 서버가 NSU-257 이상이 된 뒤 주소를 보낸다. 이 되돌리기 경계는 시연 서버 배포 절차(런북 `demo_aws_setup.md` §9-3~§9-5, `deploy-backend.sh`)에 들어 있다. NSU-257을 담은 첫 태그를 배포하기 전에 롤백 경계 태그(`NSU_BACKEND_BOUNDARY_TAG`, 런북 §9-4)를 그 태그로 바꾼다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 5).
+- 탈퇴: 이 변경은 탈퇴 기능(NSU-167, PR #428) 뒤에 머지하고, 같은 변경에서 탈퇴 절차(`withdraw_account()`)가 탈퇴한 EVENT_PARTNER의 행사 주소를 비우게 한다. 주소를 쓰는 서버와 주소를 비우는 절차가 함께 배포되게 하기 위해서다(ADR 09 결정 7).
+- 좌표는 두지 않는다. 카카오 로컬 API 결과는 저장할 수 없다. 지도 핀은 후속이다([ADR 09](../adr/event_management/09_event_venue_address.md) 결정 3).
+- 이미 등록된 행사는 주소가 `null`이다. 채워 넣지 않는다.

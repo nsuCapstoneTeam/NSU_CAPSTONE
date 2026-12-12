@@ -84,7 +84,7 @@ CROSS JOIN LATERAL (VALUES
         AND (deleted_at IS NULL OR registration_identity_verification_id IS NOT NULL))),
     ('events(삭제 안 됨·내용 남음)', (SELECT count(*) FROM events WHERE event_partner_id = t.id
         AND (deleted_at IS NULL OR description <> '' OR venue <> '-' OR name <> '탈퇴한 회원의 행사'
-             OR num_nonnulls(other_conditions, rehearsal, stage_size, microphones, instruments,
+             OR num_nonnulls(venue_address, other_conditions, rehearsal, stage_size, microphones, instruments,
                              idempotency_key, request_hash) > 0))),
     ('event_comments(내용 남음)', (SELECT count(*) FROM event_comments WHERE author_id = t.id AND body IS NOT NULL)),
     ('board_posts(내용 남음)', (SELECT count(*) FROM board_posts WHERE author_id = t.id AND title IS NOT NULL))
