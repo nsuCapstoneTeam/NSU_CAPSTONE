@@ -214,7 +214,8 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
         List<String> triggers = List.of(
                 "trg_users_withdrawal_delete_artist_profile",
                 "trg_users_withdrawal_delete_audio_url_issuances",
-                "trg_users_erase_saved_artists_on_withdrawal");
+                "trg_users_erase_saved_artists_on_withdrawal",
+                "trg_users_erase_offers_on_withdrawal");
         triggers.forEach(trigger -> jdbcTemplate.execute("ALTER TABLE users DISABLE TRIGGER " + trigger));
         try {
             changeStatus(artist, "WITHDRAWN");
@@ -224,12 +225,14 @@ class AccountWithdrawalProcedureIntegrationTest extends AccountWithdrawalIntegra
         assertThat(count("artist_profiles", "user_id", artist)).isOne();
         assertThat(count("audio_url_issuances", "user_id", artist)).isPositive();
         assertThat(count("saved_artists", "artist_id", artist)).isPositive();
+        assertThat(erasedRows(artist).get("offers")).isPositive();
 
         assertThat(withdraw(artist.getId())).isEqualTo("ALREADY_WITHDRAWN");
 
         assertThat(count("artist_profiles", "user_id", artist)).isZero();
         assertThat(count("audio_url_issuances", "user_id", artist)).isZero();
         assertThat(count("saved_artists", "artist_id", artist)).isZero();
+        assertThat(erasedRows(artist).get("offers")).isZero();
     }
 
     @Test
