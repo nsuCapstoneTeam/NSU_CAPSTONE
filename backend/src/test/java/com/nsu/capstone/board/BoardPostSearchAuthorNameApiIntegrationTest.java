@@ -1,19 +1,27 @@
 package com.nsu.capstone.board;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.community.author.CommunityAuthors;
+import com.nsu.capstone.global.text.LikePattern;
 import com.nsu.capstone.identity.domain.User;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
 /** 작성자 표시 이름으로 찾기(14 게시판 API §13.4 "맞는 글", §10 "검색의 작성자 이름"). */
 class BoardPostSearchAuthorNameApiIntegrationTest extends BoardPostIntegrationTestBase {
+
+    @Autowired
+    CommunityAuthors authors;
 
     private User reader;
 
@@ -77,6 +85,36 @@ class BoardPostSearchAuthorNameApiIntegrationTest extends BoardPostIntegrationTe
         insertPost(artist, "FREE", "새벽 밴드 합주", "새벽 본문");
 
         assertThat(searchTitles("새벽")).containsExactly("새벽 밴드 합주");
+    }
+
+    @Test
+    void 소속이_공백뿐인_행사_담당자는_표시처럼_담당자_이름으로_맞는다() throws Exception {
+        User blank = partnerWithProfile("blank@example.com", "공백담당", "x");
+        jdbcTemplate.update("UPDATE event_partner_profiles SET organization = '   ' WHERE user_id = ?", blank.getId());
+        User empty = partnerWithProfile("empty@example.com", "빈칸담당", "x");
+        jdbcTemplate.update("UPDATE event_partner_profiles SET organization = '' WHERE user_id = ?", empty.getId());
+        insertPost(blank, "FREE", "공백 소속 글", "본문");
+        insertPost(empty, "FREE", "빈 소속 글", "본문");
+
+        assertThat(searchTitles("공백담당")).containsExactly("공백 소속 글");
+        assertThat(searchTitles("빈칸담당")).containsExactly("빈 소속 글");
+    }
+
+    @Test
+    void 이름에_든_퍼센트와_밑줄도_글자로_맞는다() throws Exception {
+        User percent = eligibleArtist("percent@example.com", "100%_밴드");
+        User plain = eligibleArtist("plain@example.com", "1000밴드");
+        insertPost(percent, "FREE", "퍼센트 글", "본문");
+        insertPost(plain, "FREE", "평범한 글", "본문");
+
+        assertThat(searchTitles("100%")).containsExactly("퍼센트 글");
+        assertThat(searchTitles("0%_밴")).containsExactly("퍼센트 글");
+    }
+
+    @Test
+    void 트랜잭션_밖에서_작성자_후보를_찾으면_바로_실패한다() {
+        assertThatThrownBy(() -> authors.idsNamedLike(LikePattern.containing("새벽")))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     private List<String> searchTitles(String query) throws Exception {
