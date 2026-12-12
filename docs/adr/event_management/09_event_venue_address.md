@@ -99,6 +99,7 @@
    | #428이 먼저(머지 조건, 기본. 실제로 이 순서로 머지됐다) | 이 PR | 마이그레이션에서 `withdraw_account()`를 `CREATE OR REPLACE`로 다시 만들어 `venue_address`를 `NULL`로 비우고, 다시 실행 조건에 더한다. 같은 마이그레이션에서 V36처럼 `ALTER FUNCTION withdraw_account(uuid) SET search_path = pg_catalog, <마이그레이션한 스키마>, pg_temp`를 다시 적용한다(`CREATE OR REPLACE`는 `SET` 절이 없으면 함수의 설정을 지운다). 운영 문서의 확인 SQL, 탈퇴 테스트, 파기 표(authentication/02 D4·D8)도 고친다. 강석윤 님 파일을 고치므로 PR 특이사항에 적는다 |
    | 이 PR이 먼저(예외, 위 조건을 채운 뒤) | #428(강석윤 님) | 함수, 다시 실행 조건, 확인 SQL, 테스트에 `venue_address`를 더한다 |
 
+   - 함수를 다시 만들 때는 머지 직전 main에서 가장 나중에 정의된 `withdraw_account()`를 복사한다. 이 PR보다 먼저 머지되는 PR(예: #439)도 같은 함수를 `CREATE OR REPLACE`로 다시 정의할 수 있어, V36을 그대로 복사하면 그 PR이 더한 파기 줄이 사라진다. 지휘 세션이 이 PR 차례 직전에 main을 다시 합치라고 알리면, 그때 함수 본문을 최신 정의로 다시 맞춘다.
    - 어느 쪽이든 "탈퇴 뒤 `venue_address`가 `NULL`" 통합 테스트로 강제한다. 함수를 다시 만들면 #428의 `AccountWithdrawalProcedureIntegrationTest`(함수의 `search_path` 설정 검사 포함)가 바꾸지 않은 채 통과해야 한다.
    - 배포 뒤 확인 SQL: `SELECT count(*) FROM events e JOIN users u ON u.id = e.event_partner_id WHERE u.status = 'WITHDRAWN' AND e.venue_address IS NOT NULL`이 0이다. PR 설명의 배포 확인 항목에 적는다.
    - 파기 표(authentication/02 D4의 `events` 행과 D8의 비울 칸 목록)에는 이 PR이 `venue_address`를 더한다. 강석윤 님 문서지만 작은 수정이라 이 PR에서 직접 고치고 PR 특이사항에 적는다(2026-12-12 `#dev` 합의).
