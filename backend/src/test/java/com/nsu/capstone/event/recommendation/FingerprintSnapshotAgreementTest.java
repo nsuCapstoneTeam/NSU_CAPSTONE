@@ -58,6 +58,7 @@ class FingerprintSnapshotAgreementTest {
             entry("performanceMinutes", Role.ELIGIBILITY),
             entry("venue", Role.NONE),
             entry("venueType", Role.NONE),
+            entry("venueAddress", Role.NONE),
             entry("regionCode", Role.ELIGIBILITY),
             entry("artistType", Role.ELIGIBILITY),
             entry("genres", Role.MUSIC_CONDITIONS),

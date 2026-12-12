@@ -56,6 +56,22 @@ final class CanonicalDigest {
         return this;
     }
 
+    /**
+     * 문자열 값을 가진 이름표 구역 항목. {@link #tagged(String, Enum)}과 같은 이름표 집합을 쓰므로 같은 이름표를
+     * 두 번 쓰면 값이 null이어도 {@link IllegalStateException}이다. 값이 null이면 아무것도 쓰지 않는다.
+     * 길이는 {@link String#length()}(UTF-16 단위)다.
+     */
+    CanonicalDigest taggedText(String tag, String value) {
+        if (!tags.add(tag)) {
+            throw new IllegalStateException("같은 이름표를 두 번 쓸 수 없다: " + tag);
+        }
+        if (value != null) {
+            appendToken(tag);
+            appendToken(value);
+        }
+        return this;
+    }
+
     private void appendToken(String value) {
         canonical.append(value.length()).append(':').append(value).append(';');
     }

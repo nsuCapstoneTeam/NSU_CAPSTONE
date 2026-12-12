@@ -47,6 +47,7 @@ class EventRequestTest {
         BigDecimal performanceMinutes = new BigDecimal("40");
         String venue = "대운동장 특설 무대";
         String venueType = null;
+        String venueAddress = null;
         String regionCode = "11680";
         String artistType = "BAND";
         List<String> genres = List.of("ROCK", "POP");
@@ -73,6 +74,7 @@ class EventRequestTest {
                     performanceMinutes,
                     venue,
                     venueType,
+                    venueAddress,
                     regionCode,
                     artistType,
                     genres,

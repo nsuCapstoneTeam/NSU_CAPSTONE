@@ -4,11 +4,13 @@ import static com.nsu.capstone.event.EventContentFixtures.sample;
 import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetails;
 import static com.nsu.capstone.event.EventContentFixtures.sampleWithDetailsNoMusic;
 import static com.nsu.capstone.event.EventContentFixtures.validBodyContent;
+import static com.nsu.capstone.event.EventContentFixtures.validBodyWithVenueTypeContent;
 import static com.nsu.capstone.event.EventContentFixtures.with;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nsu.capstone.event.EventContentFixtures.Builder;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -43,8 +45,13 @@ class EventContentRequestHashTest {
                 // ADR event_management/08 결정 7: 위 정규 문자열 끝에 "9:venueType;7:OUTDOOR;"를 붙인 값(python으로 따로 계산)
                 Arguments.of(
                         "validBody()에 장소 종류 OUTDOOR",
-                        sampleWithDetails(),
+                        validBodyWithVenueTypeContent(),
                         "cbb75349936b3a2d597cc1ff591e9a9fc060753fa84cb663934a888b9f418d60"),
+                // ADR event_management/09 결정 5: 위 정규 문자열 끝에 "12:venueAddress;15:서울 강남구 테헤란로 152;"를 붙인 값(python으로 따로 계산)
+                Arguments.of(
+                        "validBody()에 장소 종류 OUTDOOR와 장소 주소",
+                        sampleWithDetails(),
+                        "db10eaf1510d62d9bf4d99bae97147f29805c07924acc46beca0db666efb0c39"),
                 Arguments.of(
                         "mood만 CALM",
                         with(b -> b.mood = Mood.CALM),
@@ -116,6 +123,7 @@ class EventContentRequestHashTest {
                 Arguments.of("mood", (Consumer<Builder>) b -> b.mood = Mood.ENERGETIC),
                 Arguments.of("tempo", (Consumer<Builder>) b -> b.tempo = Tempo.FAST),
                 Arguments.of("vocal", (Consumer<Builder>) b -> b.vocal = Vocal.WITH_VOCALS),
+                Arguments.of("venueAddress", (Consumer<Builder>) b -> b.venueAddress = "서울 강남구 테헤란로 152"),
                 Arguments.of("budgetMin", (Consumer<Builder>) b -> b.budgetMin = 300001),
                 Arguments.of("budgetMax", (Consumer<Builder>) b -> b.budgetMax = 500001),
                 Arguments.of("expectedAudience", (Consumer<Builder>) b -> b.expectedAudience = 801),
@@ -173,6 +181,16 @@ class EventContentRequestHashTest {
                 with(b -> b.details = new EventDetails("가", "나;다", null, null, null, null, null, null, null, null));
 
         assertThat(first.requestHash()).isNotEqualTo(second.requestHash());
+    }
+
+    @Test
+    @DisplayName("장소 주소를 빼거나 비우거나 공백만 보낸 본문은 주소가 없는 본문과 해시가 같고, 앞뒤 공백만 다른 주소도 같다")
+    void blankVenueAddressHashesLikeNoAddress() {
+        for (String blank : Arrays.asList(null, "", "  ")) {
+            assertThat(with(b -> b.venueAddress = blank).requestHash()).isEqualTo(sample().requestHash());
+        }
+        assertThat(with(b -> b.venueAddress = " 서울 강남구 테헤란로 152 ").requestHash())
+                .isEqualTo(with(b -> b.venueAddress = "서울 강남구 테헤란로 152").requestHash());
     }
 
     @Test

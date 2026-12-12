@@ -32,6 +32,7 @@ public final class EventContentFixtures {
         public int performanceMinutes = 40;
         public String venue = "대운동장 특설 무대";
         public VenueType venueType = null;
+        public String venueAddress = null;
         public String regionCode = "11680";
         public ArtistType artistType = ArtistType.BAND;
         public List<Genre> genres = List.of(Genre.POP, Genre.ROCK);
@@ -54,6 +55,7 @@ public final class EventContentFixtures {
                     performanceMinutes,
                     venue,
                     venueType,
+                    venueAddress,
                     regionCode,
                     artistType,
                     genres,
@@ -103,6 +105,18 @@ public final class EventContentFixtures {
             b.tempo = Tempo.FAST;
             b.vocal = Vocal.WITH_VOCALS;
             b.venueType = VenueType.OUTDOOR;
+            b.venueAddress = "서울 강남구 테헤란로 152";
+        });
+    }
+
+    /** {@link #validBodyContent()}에 장소 종류 OUTDOOR만 더한 본문. NSU-257 전에 저장된 해시를 고정한 golden의 입력이다. */
+    public static EventContent validBodyWithVenueTypeContent() {
+        return with(b -> {
+            b.details = fullDetails();
+            b.mood = Mood.ENERGETIC;
+            b.tempo = Tempo.FAST;
+            b.vocal = Vocal.WITH_VOCALS;
+            b.venueType = VenueType.OUTDOOR;
         });
     }
 
@@ -132,6 +146,7 @@ public final class EventContentFixtures {
                 41,
                 "다른 장소",
                 VenueType.CAFE_BAR,
+                "서울 서초구 서초대로 301",
                 "11650",
                 ArtistType.DJ,
                 List.of(Genre.POP, Genre.JAZZ),
