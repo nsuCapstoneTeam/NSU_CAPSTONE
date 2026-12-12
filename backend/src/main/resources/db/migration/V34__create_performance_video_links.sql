@@ -143,23 +143,29 @@ BEGIN
 END $$;
 
 -- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(ADR 15번). 시작 뒤 max_age가 지난 쓰기는 거절하고,
--- 남은 수명을 지금부터 max_age로 다시 건다. 이미 max_age 이하로 걸려 있으면 그대로 둔다.
--- 이미 도는 타이머는 값만 줄여서는 다시 돌지 않으므로 0으로 끈 뒤 다시 건다(V33과 같은 방식).
+-- 남은 수명을 언제나 0으로 끈 뒤 다시 건다(설정값만 바뀌고 도는 타이머는 줄지 않으므로, V33과 같은 방식).
+-- 다시 거는 값은 max_age와 (설정값 - 시작 뒤 경과) 중 짧은 쪽이다. 더 짧은 설정을 늘리지 않고, 남은 시간이 없으면 거절한다.
 CREATE FUNCTION performance_video_links_bound_transaction(max_age interval) RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     current_limit interval := current_setting('transaction_timeout')::interval;
+    remaining interval := max_age;
 BEGIN
     IF clock_timestamp() - now() > max_age THEN
         RAISE EXCEPTION '트랜잭션이 시작된 지 %를 넘겨 공연 영상 링크를 쓸 수 없다', max_age
             USING ERRCODE = 'invalid_transaction_state';
     END IF;
-    IF current_limit = interval '0' OR current_limit > max_age THEN
-        PERFORM set_config('transaction_timeout', '0', true);
-        PERFORM set_config('transaction_timeout', (extract(epoch FROM max_age) * 1000)::bigint::text, true);
+    IF current_limit > interval '0' THEN
+        remaining := least(max_age, current_limit - (clock_timestamp() - now()));
     END IF;
+    IF remaining < interval '1 millisecond' THEN
+        RAISE EXCEPTION '트랜잭션 수명이 끝나 공연 영상 링크를 쓸 수 없다'
+            USING ERRCODE = 'invalid_transaction_state';
+    END IF;
+    PERFORM set_config('transaction_timeout', '0', true);
+    PERFORM set_config('transaction_timeout', floor(extract(epoch FROM remaining) * 1000)::bigint::text, true);
 END $$;
 
 -- 두 기록 표의 모든 쓰기(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)가 이 트리거를 지난다. BEFORE INSERT OR UPDATE, 1시간.

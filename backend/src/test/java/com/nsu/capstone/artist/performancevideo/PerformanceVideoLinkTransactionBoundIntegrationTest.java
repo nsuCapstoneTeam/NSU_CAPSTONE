@@ -166,34 +166,42 @@ class PerformanceVideoLinkTransactionBoundIntegrationTest extends PerformanceVid
     }
 
     @Test
-    void 이미_더_짧게_걸린_수명은_기록_쓰기와_링크_추가_뒤에도_그대로다() {
-        java.util.List<String> limits = new java.util.ArrayList<>();
+    void 이미_더_짧게_걸린_수명은_기록_쓰기와_링크_추가_뒤에도_늘지_않는다() {
+        java.util.List<Long> limits = new java.util.ArrayList<>();
 
         String state = runInTransaction(statement -> {
             statement.execute("SET LOCAL transaction_timeout = '10s'");
             statement.execute(INSERT_DELETION.formatted(artist.getId()));
-            limits.add(timeoutSetting(statement));
+            limits.add(timeoutMillis(statement));
             statement.execute(INSERT_TAKEDOWN);
-            limits.add(timeoutSetting(statement));
+            limits.add(timeoutMillis(statement));
             statement.execute(INSERT_LINK.formatted(artist.getId()));
-            limits.add(timeoutSetting(statement));
+            limits.add(timeoutMillis(statement));
         });
 
         assertThat(state).isEqualTo("OK");
-        assertThat(limits).containsExactly("10s", "10s", "10s");
+        // 다시 걸 때 시작 뒤 경과만큼 줄어드므로 10초 "이하"이고, 0(상한 없음)이 아니다.
+        assertThat(limits).allSatisfy(limit -> assertThat(limit).isPositive().isLessThanOrEqualTo(10_000));
     }
 
     @Test
-    void 세션_값이_2분이면_기록_쓰기는_그대로_2분이고_링크_추가는_1분으로_줄어든다() throws SQLException {
+    void 세션_값이_2분이면_기록_쓰기는_2분_이하이고_링크_추가는_1분_이하다() throws SQLException {
         try (Connection connection = dataSource.getConnection();
                 Statement statement = connection.createStatement()) {
             try {
                 statement.execute("SET transaction_timeout = '2min'");
                 statement.execute("BEGIN");
                 statement.execute(INSERT_DELETION.formatted(artist.getId()));
-                assertThat(timeoutSetting(statement)).as("기록 쓰기 뒤").isEqualTo("2min");
+                // 설정값에서 경과만큼 줄어든 값이다. 1시간으로 늘어나지 않는다.
+                assertThat(timeoutMillis(statement))
+                        .as("기록 쓰기 뒤(ms)")
+                        .isPositive()
+                        .isLessThanOrEqualTo(120_000);
                 statement.execute(INSERT_LINK.formatted(artist.getId()));
-                assertThat(timeoutSetting(statement)).as("링크 추가 뒤").isEqualTo("1min");
+                assertThat(timeoutMillis(statement))
+                        .as("링크 추가 뒤(ms)")
+                        .isPositive()
+                        .isLessThanOrEqualTo(60_000);
                 statement.execute("ROLLBACK");
             } finally {
                 statement.execute("ROLLBACK");
@@ -230,10 +238,52 @@ class PerformanceVideoLinkTransactionBoundIntegrationTest extends PerformanceVid
         }
     }
 
+    @Test
+    void 도는_타이머가_길어도_설정값이_더_짧으면_링크_추가는_그_설정값으로_끊긴다() {
+        String state = runInSession("1h", statement -> {
+            statement.execute("SET LOCAL transaction_timeout = '3s'");
+            statement.execute(INSERT_LINK.formatted(artist.getId()));
+            statement.execute("SELECT pg_sleep(4.5)");
+        });
+
+        assertThat(state).as("설정값만 줄고 도는 타이머가 1시간이면 끊기지 않는다").isEqualTo(TRANSACTION_TIMEOUT);
+    }
+
+    @Test
+    void 도는_타이머가_길어도_설정값이_더_짧으면_기록_쓰기는_그_설정값으로_끊긴다() {
+        String state = runInSession("1h", statement -> {
+            statement.execute("SET LOCAL transaction_timeout = '3s'");
+            statement.execute(INSERT_DELETION.formatted(artist.getId()));
+            statement.execute("SELECT pg_sleep(4.5)");
+        });
+
+        assertThat(state).as("설정값만 줄고 도는 타이머가 1시간이면 끊기지 않는다").isEqualTo(TRANSACTION_TIMEOUT);
+    }
+
+    @Test
+    void 설정값보다_더_오래_지난_트랜잭션의_쓰기는_거절한다() {
+        String state = runInSession("5s", statement -> {
+            statement.execute("SELECT pg_sleep(2.5)");
+            statement.execute("SET LOCAL transaction_timeout = '2s'");
+            statement.execute(INSERT_LINK.formatted(artist.getId()));
+        });
+
+        assertThat(state).as("남은 시간이 없는 쓰기").isEqualTo(INVALID_TRANSACTION_STATE);
+    }
+
     private static String timeoutSetting(Statement statement) throws SQLException {
         try (ResultSet result = statement.executeQuery("SHOW transaction_timeout")) {
             result.next();
             return result.getString(1);
+        }
+    }
+
+    /** 이 트랜잭션의 transaction_timeout을 밀리초로 돌려준다. 0이면 상한이 없다. */
+    private static long timeoutMillis(Statement statement) throws SQLException {
+        try (ResultSet result = statement.executeQuery(
+                "SELECT floor(extract(epoch FROM current_setting('transaction_timeout')::interval) * 1000)::bigint")) {
+            result.next();
+            return result.getLong(1);
         }
     }
 
@@ -254,6 +304,40 @@ class PerformanceVideoLinkTransactionBoundIntegrationTest extends PerformanceVid
     private static void rollbackQuietly(Connection connection) {
         try {
             connection.rollback();
+        } catch (SQLException ignored) {
+            // transaction_timeout이 연결을 끊은 뒤라 되돌릴 것이 없다
+        }
+    }
+
+    /**
+     * 세션 값을 건 연결에서 BEGIN 뒤 블록을 돌리고 커밋해 "OK"를, DB 오류면 그 SQLState를 돌려준다. 끊긴 연결은 풀이
+     * 버리므로 세션 값은 남지 않는다.
+     */
+    private String runInSession(String sessionTimeout, SqlBlock block) {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute("SET transaction_timeout = '" + sessionTimeout + "'");
+                statement.execute("BEGIN");
+                block.run(statement);
+                statement.execute("COMMIT");
+                return "OK";
+            } catch (SQLException e) {
+                return e.getSQLState();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            } finally {
+                resetQuietly(statement);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void resetQuietly(Statement statement) {
+        try {
+            statement.execute("ROLLBACK");
+            statement.execute("RESET transaction_timeout");
         } catch (SQLException ignored) {
             // transaction_timeout이 연결을 끊은 뒤라 되돌릴 것이 없다
         }
