@@ -6,6 +6,9 @@ import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.offer.application.OfferService;
+import com.nsu.capstone.offer.presentation.dto.ApplicationRequest;
+import com.nsu.capstone.offer.presentation.dto.OfferResponse;
+import com.nsu.capstone.offer.repository.OfferRow;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -17,7 +20,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -35,6 +40,17 @@ public class OfferController {
 
     private final OfferService offerService;
 
+    @PostMapping("/api/v1/events/{eventId}/applications")
+    @ResponseStatus(HttpStatus.CREATED)
+    @UserRequestLimit(RequestBudget.OFFER)
+    @ApiResponse(responseCode = "201")
+    public OfferResponse apply(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody ApplicationRequest request) {
+        OfferRow offer = offerService.apply(
+                UUID.fromString(jwt.getSubject()), eventId(eventId), request.fee(), request.message());
+        return OfferResponse.of(offer, offer.eventRevision());
+    }
+
     @PutMapping("/api/v1/offers/{offerId}/cancellation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @UserRequestLimit(RequestBudget.OFFER)
@@ -49,6 +65,13 @@ public class OfferController {
     @ApiResponse(responseCode = "204")
     public void reject(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
         offerService.reject(UUID.fromString(jwt.getSubject()), offerId(offerId));
+    }
+
+    private static UUID eventId(String value) {
+        if (!LOWERCASE_UUID.matcher(value).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_EVENT_ID);
+        }
+        return UUID.fromString(value);
     }
 
     /** 경로 값은 문자열로 받아 직접 검사한다. UUID 타입으로 받으면 변환 실패가 Spring 표준 400이 된다(00 §8). */

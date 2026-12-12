@@ -1,11 +1,19 @@
 package com.nsu.capstone.offer.application;
 
+import com.nsu.capstone.artist.profile.ArtistProfiles;
+import com.nsu.capstone.event.application.EventAccess;
+import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.application.AccountWriteAccess;
+import com.nsu.capstone.identity.support.UuidV7Generator;
+import com.nsu.capstone.offer.domain.OfferInitiator;
 import com.nsu.capstone.offer.domain.OfferStatus;
 import com.nsu.capstone.offer.repository.OfferRow;
 import com.nsu.capstone.offer.repository.OfferTable;
+import com.nsu.capstone.verification.identity.IdentityVerifications;
+import java.math.BigDecimal;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -19,6 +27,40 @@ public class OfferService {
 
     private final OfferTable table;
     private final AccountWriteAccess accountWriteAccess;
+    private final IdentityVerifications identities;
+    private final ArtistProfiles artistProfiles;
+    private final EventAccess eventAccess;
+    private final UuidV7Generator uuidV7Generator;
+
+    /**
+     * 아티스트가 행사에 지원한다. 한 시점(REPEATABLE READ)에서 읽고, 계정 상태 → 본인확인 → 프로필 → 본문 → 행사 → 등록자
+     * 계정 순으로 확인한 뒤 넣는다(ADR offers/00 D7).
+     */
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public OfferRow apply(UUID artistId, UUID eventId, BigDecimal fee, String message) {
+        table.limitLockWait();
+        accountWriteAccess.requireActive(artistId);
+        if (!identities.isVerifiedArtist(artistId)) {
+            throw new BusinessException(ErrorCode.IDENTITY_VERIFICATION_REQUIRED);
+        }
+        if (!artistProfiles.findByArtistIds(Set.of(artistId)).containsKey(artistId)) {
+            throw new BusinessException(ErrorCode.PROFILE_REQUIRED);
+        }
+        OfferContent content = OfferContent.of(fee, message);
+        Event event = eventAccess.load(eventId, artistId, EventAccess.Operation.APPLY);
+        if (!table.lockActiveUser(event.getEventPartnerId(), "EVENT_PARTNER")) {
+            throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
+        }
+        return table.insert(
+                uuidV7Generator.generate(),
+                eventId,
+                event.getEventPartnerId(),
+                artistId,
+                OfferInitiator.ARTIST,
+                content.fee(),
+                content.message(),
+                event.getRevision());
+    }
 
     /** 보낸 쪽이 취소한다. */
     @Transactional(isolation = Isolation.READ_COMMITTED)

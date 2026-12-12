@@ -43,6 +43,47 @@ public class OfferTable {
                 .isPresent();
     }
 
+    /** 그 사용자가 지금 ACTIVE이고 그 역할이면 그 users 행을 FOR SHARE로 잠그고 true다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockActiveUser(UUID userId, String role) {
+        return jdbc.sql("SELECT 1 FROM users WHERE id = :userId AND status = 'ACTIVE' AND role = :role FOR SHARE")
+                .param("userId", userId)
+                .param("role", role)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** 새 섭외 건을 SENT로 넣고 저장된 행을 돌려준다. 보낸 시각은 DB 시각이다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OfferRow insert(
+            UUID id,
+            UUID eventId,
+            UUID eventPartnerId,
+            UUID artistId,
+            OfferInitiator initiator,
+            long fee,
+            String message,
+            long eventRevision) {
+        return jdbc.sql("""
+                        INSERT INTO offers (id, event_id, event_partner_id, artist_id, initiator, status, fee, message,
+                                            event_revision)
+                        VALUES (:id, :eventId, :eventPartnerId, :artistId, :initiator, 'SENT', :fee, :message,
+                                :eventRevision)
+                        RETURNING id, event_id, event_partner_id, artist_id, initiator, status, fee, message,
+                                  event_revision, created_at, closed_at""")
+                .param("id", id)
+                .param("eventId", eventId)
+                .param("eventPartnerId", eventPartnerId)
+                .param("artistId", artistId)
+                .param("initiator", initiator.name())
+                .param("fee", fee)
+                .param("message", message)
+                .param("eventRevision", eventRevision)
+                .query(OfferTable::row)
+                .single();
+    }
+
     /** 호출자가 당사자이고 행사가 지워지지 않은 섭외 건을 잠그지 않고 읽는다. */
     public Optional<OfferRow> findVisibleToParty(UUID offerId, UUID callerId) {
         return jdbc.sql("SELECT " + COLUMNS + """
