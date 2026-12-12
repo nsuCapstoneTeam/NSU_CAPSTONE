@@ -22,7 +22,7 @@
 8. **같은 시점 읽기**: 작성자 이름 찾기, 글 찾기, 쪽의 작성자 이름 읽기를 읽기 전용 `REPEATABLE READ` 트랜잭션 하나에서 한다(ADR 01 결정 7과 같다). 그래서 이름으로 맞은 글과 응답의 이름이 같은 시점의 값이다.
 9. **모듈 경계**: board는 프로필 표를 읽지 않는다. `CommunityAuthors`에 "표시 이름이 검색어에 맞는 작성자 id"를 묻는 메서드(`MANDATORY`)를 더하고, 아티스트·EVENT_PARTNER 프로필 모듈이 각자 자기 표에서 찾는다. EVENT_PARTNER의 "소속이 있으면 소속" 판단은 `EventPartnerProfiles`의 한 메서드를 표시와 검색이 함께 쓴다. board는 받은 id를 배열 하나로 `author_id = ANY(:authorIds)`에 넘긴다. `board.application`(6개)과 `community.author`(2개)의 공개 타입 수는 그대로다.
 10. **요청 한도**: 쓰지 않는다. 외부 비용이 없고 기록을 쓰지 않는 `GET`에는 한도를 두지 않는다(ADR user_request_limit/00, ADR 01 결정 8). 비용 상한, 남용 신호, 다시 볼 조건은 "읽기 비용과 감지"에 있다.
-11. **로그**: 검색어는 앱 로그에 남기지 않는다. 이름이나 연락처가 들어갈 수 있다(14 §9와 같은 이유). 테스트가 실제 Tomcat으로 강제한다. nginx 접근 로그는 쿼리 없이 경로만 남긴다(ADR logging/00). nginx 오류 로그는 앱이 502·504를 낼 때 쿼리가 든 요청 줄을 남길 수 있다. 막으려면 게시판 목록 경로의 nginx `error_log /dev/null`이 필요하다. nginx 설정은 강석윤 님 영역이라 이 PR은 고치지 않는다("함께 할 일").
+11. **로그**: 검색어는 앱 로그에 남기지 않는다. 이름이나 연락처가 들어갈 수 있다(14 §9와 같은 이유). 테스트가 실제 Tomcat으로 강제한다. nginx 접근 로그는 쿼리 없이 경로만 남긴다(ADR logging/00). nginx 오류 로그는 앱이 502·504를 낼 때 쿼리가 든 요청 줄을 남길 수 있다. 막으려면 게시판 목록 경로의 nginx `error_log /dev/null`이 필요하다. 이 PR이 `backend/deploy/nginx/demo.conf.template`에 `location = /api/v1/board-posts`(`error_log /dev/null`)를 더한다.
 12. **오류 코드**: 새 코드는 없다. `VALIDATION_ERROR`와 Spring 표준 `ProblemDetail`을 다시 쓴다.
 13. **외부 서비스**: 쓰지 않는다. 외부 데이터·서비스가 필요 없는 기능이라 `public-api-scout`는 돌리지 않았다.
 
@@ -280,8 +280,8 @@ SELECT c.relname, c.relkind, i.indrelid::regclass AS on_table, i.indisvalid, pg_
 - 기준: 1만 행(표 8,984kB)에서 본문 인덱스가 0.66초였다. 1,000건·1MB는 그 10분의 1 아래라, 시연 RDS가 로컬보다 몇 배 느려도 10초에 넉넉히 들어간다. 행 수와 크기를 함께 본다(짧은 글이 많으면 행 수, 긴 글이 많으면 크기가 먼저 걸린다).
 - 확인을 건너뛰어도 데이터는 바뀌지 않는다. 건너뛴 대가는 배포 실패(1·4·5번)다. 실패한 이미지가 재시작을 되풀이하면 그때마다 V36이 다시 돌아 쓰기를 최대 10초씩 막는다. 배포 담당이 이전 이미지로 롤백하면 멈춘다.
 - 배포 뒤 확인: `SELECT show_trgm('공연장');`이 빈 배열이 아니다. 비었으면 DB 로케일이 한글 trigram을 만들지 못하는 것이다(측정의 로케일 행). 결과는 맞지만 한글 검색이 인덱스를 쓰지 못한다. 배포 기록에 남기고 NSU-255 설계 세션(없으면 지휘 세션)에 알린다. (가)의 `datlocprovider`가 `c`(libc)이고 `datctype`이 UTF-8 로케일(`C`·`POSIX`가 아님)이면 측정상 비지 않는다.
-- 이 절은 시연 배포 runbook이 가리켜야 한다. runbook은 강석윤 님 영역이라 이 PR에서 고치지 않는다("함께 할 일").
-- 배포 전 조건(앱 밖): 이 PR의 이미지를 시연 서버에 올리기 전에 nginx `backend/deploy/nginx/demo.conf.template`의 `/api/v1/board-posts` 경로에 `error_log /dev/null;`이 있는지 설정에서 본다. 없으면 올리지 않는다(결정 11). 머지 조건은 아니다(2026-12-12 지휘 결정).
+- 시연 배포 runbook §2.3 D9 행이 이 절을 가리킨다(이 PR이 더한다).
+- 배포 전 조건(앱 밖): 이 PR의 이미지를 시연 서버에 올리기 전에, 시연 서버에 적용된 nginx 설정의 `/api/v1/board-posts` 경로에 `error_log /dev/null;`이 있는지 본다. 이 PR이 `demo.conf.template`에 그 블록을 더하므로, 서버의 nginx 설정을 이 PR의 템플릿으로 다시 만든 뒤에 이미지를 올린다(결정 11).
 
 #### 롤백
 
@@ -452,7 +452,7 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 - 작성·수정·삭제마다 GIN 둘을 갱신한다(쓰기 한 건 약 1ms 안팎). 디스크는 10만 행에서 약 120~145MB 는다.
 - 공개 타입은 `global.text.LikePattern` 하나가 는다. board·community의 공개 타입은 그대로다.
 - V36을 담은 앱을 시연 서버에 배포하기 전에 대상 DB에서 "배포 직전 확인"을 한다. runbook에 반영되거나 배포 담당이 이 절을 따르기로 PR에 답하기 전에는 머지하지 않는다(PR 설명 "머지 전 필수").
-- 이 PR의 이미지를 시연 서버에 올리기 전에 nginx의 `/api/v1/board-posts` 경로에 `error_log /dev/null;`이 들어가 있어야 한다(결정 11, PR 설명에 적는다). 머지 조건은 아니다.
+- 이 PR의 이미지를 시연 서버에 올리기 전에 서버의 nginx 설정을 이 PR의 템플릿(`/api/v1/board-posts`의 `error_log /dev/null;`)으로 다시 만들어야 한다(결정 11, PR 설명에 적는다).
 
 받아들인 위험:
 
@@ -465,14 +465,14 @@ WHERE name ILIKE :pattern OR organization ILIKE :pattern;
 - 제목 끝과 본문 앞에 걸친 문자열은 찾지 못한다. 지금 화면(이어 붙인 문자열)과 다르다. 프론트 요청에 적는다.
 - 조합형·완성형처럼 유니코드 정규화가 다른 글자는 서로 맞지 않는다(Excluded).
 - DB 로케일이 한글 trigram을 만들지 못하면 한글 검색이 인덱스 없이 돈다. 결과는 같다. 배포 뒤 확인이 본다.
-- nginx 설정이 바뀌기 전에는, 앱이 502·504를 낸 게시판 목록 요청의 검색어가 nginx 오류 로그에 남을 수 있다(결정 11). 행사 찾기(15) 같은 다른 쿼리 `GET`과 같은 틈이다.
+- 서버의 nginx 설정을 이 PR의 템플릿으로 다시 만들기 전에는, 앱이 502·504를 낸 게시판 목록 요청의 검색어가 nginx 오류 로그에 남을 수 있다(결정 11). 행사 찾기(15) 같은 다른 쿼리 `GET`과 같은 틈이다.
 
 함께 할 일(지휘 세션이 Linear·Slack에 올린다):
 
 | 대상 | 할 일 |
 |---|---|
 | 구현 세션 | "구현과 테스트 기준"과 14 §10의 검색 행대로 만든다. 실행 계획 테스트와 상한 규칙 테스트는 먼저 실패 로그를 남긴다. PR 설명에 롤백 SQL과 배포 직전 확인, "머지 전 필수"를 적는다 |
-| 강석윤 님(배포) 또는 사용자 결정 | (1) 시연 배포 runbook §2.3에 V36의 배포 직전 확인 행(D7과 같은 모양, 이 ADR "배포 직전 확인"과 "배포 뒤 확인"을 가리킨다)이 필요하다. (2) nginx 설정(`backend/deploy/nginx/demo.conf.template`)에서 게시판 목록 경로(`/api/v1/board-posts`)의 오류 로그를 `/dev/null`로 보내야 검색어가 오류 로그에 남지 않는다(결정 11, ADR logging/00의 OAuth 콜백과 같은 방식). 둘 다 강석윤 님 영역이라 이 PR은 고치지 않는다. 2026-12-12 지휘 세션이 강석윤 님에게 요청하기로 정했다(요청 글은 지휘 세션이 올린다). (1)은 머지 조건(PR 설명 "머지 전 필수"), (2)는 이 PR의 이미지를 시연 서버에 올리기 전 조건이다. 롤백 순서(화면 번들 먼저, "롤백")도 함께 요청한다 |
+| 강석윤 님(배포) 또는 사용자 결정 | (1) 시연 배포 runbook §2.3에 V36의 배포 직전 확인 행(D7과 같은 모양, 이 ADR "배포 직전 확인"과 "배포 뒤 확인"을 가리킨다)이 필요하다. (2) nginx 설정(`backend/deploy/nginx/demo.conf.template`)에서 게시판 목록 경로(`/api/v1/board-posts`)의 오류 로그를 `/dev/null`로 보내야 검색어가 오류 로그에 남지 않는다(결정 11, ADR logging/00의 OAuth 콜백과 같은 방식). 둘 다 강석윤 님이 만든 파일이다. 2026-12-12 사용자와 강석윤 님의 합의(12-15까지, 설계 결정이 필요 없는 작은 수정은 우리 PR에서 직접 고친다)와 사용자 승인에 따라 이 PR이 (1) D9 행(롤백 순서 포함)과 (2) nginx 블록(과 `nginx-proxy-test.sh`의 기대 개수)을 고친다. PR 설명의 특이사항에 "다른 사람 파일 수정"으로 적는다. 서버의 nginx 설정을 다시 만드는 것은 배포 때 한다("배포 직전 확인") |
 | 프론트(이성범 님) | 연결 요청 초안은 `nsu-command/work/design-nsu-255/frontend-request.md`에 있다. 이 PR이 머지 준비가 되면 지휘 세션이 `#dev`에 올린다 |
 
 ## Excluded
