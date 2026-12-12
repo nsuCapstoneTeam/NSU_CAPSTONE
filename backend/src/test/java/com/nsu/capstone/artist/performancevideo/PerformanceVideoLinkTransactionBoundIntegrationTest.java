@@ -2,6 +2,8 @@ package com.nsu.capstone.artist.performancevideo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.identity.domain.User;
+import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -49,6 +51,113 @@ class PerformanceVideoLinkTransactionBoundIntegrationTest extends PerformanceVid
         });
 
         assertThat(state).isEqualTo(INVALID_TRANSACTION_STATE);
+    }
+
+    @Test
+    void 한_트랜잭션에서_함수를_수천_번_불러도_거절되지_않고_남은_수명은_1시간_이하다() {
+        AtomicLong millis = new AtomicLong();
+
+        String state = runInTransaction(statement -> {
+            statement.execute("SELECT pg_sleep(1)");
+            // 선택 목록의 함수는 행마다 평가된다(행마다 부르는 트리거와 같다). 서브쿼리로 감싸면 한 번만 평가될 수 있다.
+            statement.execute("SELECT count(performance_video_links_bound_transaction(interval '1 hour'))"
+                    + " FROM generate_series(1, 5000)");
+            millis.set(timeoutMillis(statement));
+        });
+
+        assertThat(state).as("행마다 부르는 트리거처럼 거듭 불러도 경과가 거듭 빠지지 않는다").isEqualTo("OK");
+        assertThat(millis.get()).as("transaction_timeout(ms)").isPositive().isLessThanOrEqualTo(3_600_000);
+    }
+
+    @Test
+    void 시작한_뒤_기다린_트랜잭션에서_여러_아티스트의_링크_여러_행을_한_번에_지워도_거절되지_않고_기록이_모두_남는다() {
+        User second = newUser(UserRole.ARTIST, "bound-second@example.com");
+        User third = newUser(UserRole.ARTIST, "bound-third@example.com");
+        insertYoutubeRows(artist, 10);
+        insertYoutubeRows(second, 10);
+        insertYoutubeRows(third, 10);
+
+        String state = runInTransaction(statement -> {
+            statement.execute("SELECT pg_sleep(1)");
+            statement.execute("DELETE FROM performance_video_links WHERE artist_id IN ('" + artist.getId() + "', '"
+                    + second.getId() + "', '" + third.getId() + "')");
+        });
+
+        assertThat(state).isEqualTo("OK");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE artist_id IN (?, ?, ?)",
+                        Long.class,
+                        artist.getId(),
+                        second.getId(),
+                        third.getId()))
+                .as("지운 링크 기록")
+                .isEqualTo(30L);
+    }
+
+    @Test
+    void 시작한_뒤_기다린_트랜잭션에서_runbook_신고_처리_SQL이_여러_아티스트의_같은_영상을_지워도_거절되지_않는다() {
+        User second = newUser(UserRole.ARTIST, "bound-second@example.com");
+        User third = newUser(UserRole.ARTIST, "bound-third@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+        insertRow(second, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+        insertRow(third, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+
+        String state = runInTransaction(statement -> {
+            statement.execute("SELECT pg_sleep(1)");
+            statement.execute(PerformanceVideoLinkTakedownRunbookTest.takedownSql("YOUTUBE", YOUTUBE_ID, "")
+                    .replace("COMMIT;", ""));
+        });
+
+        assertThat(state).isEqualTo("OK");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE artist_id IN (?, ?, ?)",
+                        Long.class,
+                        artist.getId(),
+                        second.getId(),
+                        third.getId()))
+                .as("지운 링크 기록")
+                .isEqualTo(3L);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("신고 처리 기록")
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void 링크를_추가한_뒤_같은_트랜잭션에서_기록을_쓰면_1분_마감이_늘지_않는다() {
+        AtomicLong millis = new AtomicLong();
+
+        String state = runInTransaction(statement -> {
+            statement.execute(INSERT_LINK.formatted(artist.getId()));
+            statement.execute(INSERT_DELETION.formatted(artist.getId()));
+            millis.set(timeoutMillis(statement));
+        });
+
+        assertThat(state).isEqualTo("OK");
+        assertThat(millis.get()).as("transaction_timeout(ms)").isPositive().isLessThanOrEqualTo(60_000);
+    }
+
+    @Test
+    void 앞_트랜잭션이_커밋된_뒤_같은_연결의_새_트랜잭션은_앞의_마감을_이어받지_않는다() throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            try {
+                statement.execute("BEGIN");
+                statement.execute("SELECT performance_video_links_bound_transaction(interval '1 second')");
+                statement.execute("COMMIT");
+                statement.execute("SELECT pg_sleep(1.2)");
+
+                statement.execute("BEGIN");
+                statement.execute("SELECT performance_video_links_bound_transaction(interval '1 hour')");
+                assertThat(timeoutMillis(statement))
+                        .as("새 트랜잭션의 마감(ms), 앞 트랜잭션의 지난 마감이 남으면 거절되거나 0에 가깝다")
+                        .isGreaterThanOrEqualTo(3_500_000)
+                        .isLessThanOrEqualTo(3_600_000);
+                statement.execute("COMMIT");
+            } finally {
+                statement.execute("ROLLBACK");
+                statement.execute("RESET transaction_timeout");
+            }
+        }
     }
 
     @Test

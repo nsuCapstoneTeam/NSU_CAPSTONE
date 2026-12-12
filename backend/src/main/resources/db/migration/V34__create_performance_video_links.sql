@@ -142,30 +142,37 @@ BEGIN
     RETURN NULL;
 END $$;
 
--- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(ADR 15번). 시작 뒤 max_age가 지난 쓰기는 거절하고,
--- 남은 수명을 언제나 0으로 끈 뒤 다시 건다(설정값만 바뀌고 도는 타이머는 줄지 않으므로, V33과 같은 방식).
--- 다시 거는 값은 max_age와 (설정값 - 시작 뒤 경과) 중 짧은 쪽이다. 더 짧은 설정을 늘리지 않고, 남은 시간이 없으면 거절한다.
+-- 기록 시각(트랜잭션 시작)과 커밋 사이를 묶는다(ADR 15번). 시작 뒤 max_age가 지난 쓰기는 거절한다.
+-- 트랜잭션마다 절대 마감 시각 하나를 둔다(트랜잭션 안에서만 사는 설정 performance_video_links.deadline).
+-- 처음 부를 때: 마감 = least(지금 + max_age, 시작 + 이미 걸린 transaction_timeout). 다시 부를 때: least(저장한 마감, 지금 + max_age).
+-- 마감은 늦춰지지 않고, 경과 시간을 두 번 빼지도 않는다(행마다 부르는 트리거). 남은 시간이 없으면 거절한다.
+-- 다시 걸 때는 언제나 0으로 끈 뒤 남은 시간을 건다(설정값만 바뀌고 도는 타이머는 줄지 않으므로, V33과 같은 방식).
 CREATE FUNCTION performance_video_links_bound_transaction(max_age interval) RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
+    t timestamptz := clock_timestamp();
     current_limit interval := current_setting('transaction_timeout')::interval;
-    remaining interval := max_age;
+    stored text := current_setting('performance_video_links.deadline', true);
+    deadline timestamptz := t + max_age;
 BEGIN
-    IF clock_timestamp() - now() > max_age THEN
+    IF t - now() > max_age THEN
         RAISE EXCEPTION '트랜잭션이 시작된 지 %를 넘겨 공연 영상 링크를 쓸 수 없다', max_age
             USING ERRCODE = 'invalid_transaction_state';
     END IF;
-    IF current_limit > interval '0' THEN
-        remaining := least(max_age, current_limit - (clock_timestamp() - now()));
+    IF stored IS NOT NULL AND stored <> '' THEN
+        deadline := least(deadline, stored::timestamptz);
+    ELSIF current_limit > interval '0' THEN
+        deadline := least(deadline, now() + current_limit);
     END IF;
-    IF remaining < interval '1 millisecond' THEN
+    IF deadline - t < interval '1 millisecond' THEN
         RAISE EXCEPTION '트랜잭션 수명이 끝나 공연 영상 링크를 쓸 수 없다'
             USING ERRCODE = 'invalid_transaction_state';
     END IF;
+    PERFORM set_config('performance_video_links.deadline', deadline::text, true);
     PERFORM set_config('transaction_timeout', '0', true);
-    PERFORM set_config('transaction_timeout', floor(extract(epoch FROM remaining) * 1000)::bigint::text, true);
+    PERFORM set_config('transaction_timeout', floor(extract(epoch FROM deadline - t) * 1000)::bigint::text, true);
 END $$;
 
 -- 두 기록 표의 모든 쓰기(행 트리거, 앱의 0행 기록, runbook 신고 처리 SQL)가 이 트리거를 지난다. BEFORE INSERT OR UPDATE, 1시간.
