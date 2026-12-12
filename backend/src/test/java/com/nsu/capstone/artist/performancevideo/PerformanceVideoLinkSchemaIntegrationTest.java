@@ -124,17 +124,21 @@ class PerformanceVideoLinkSchemaIntegrationTest extends PerformanceVideoLinkInte
     }
 
     @Test
-    void 등록_번호는_DB가_넣은_순서대로_매기고_값을_직접_넣으면_거절된다() {
+    void 등록_번호는_DB가_넣은_순서대로_매기고_직접_넣은_값은_무시한다() {
         UUID first = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "첫째");
         UUID second = insertRow(artist, "VIMEO", "76979871", null, "둘째");
+        UUID withOwnNumber = UUID.randomUUID();
 
         assertThat(registrationNumber(first)).isLessThan(registrationNumber(second));
         assertThat(sqlState(() -> jdbcTemplate.update(
                         "INSERT INTO performance_video_links (id, seq, artist_id, platform, video_id, title, created_at)"
                                 + " VALUES (?, 1, ?, 'YOUTUBE', 'AAAAAAAAA99', '제목', now())",
-                        UUID.randomUUID(),
+                        withOwnNumber,
                         artist.getId())))
-                .isEqualTo("428C9");
+                .isEqualTo("OK");
+        assertThat(registrationNumber(withOwnNumber))
+                .as("넣은 1은 덮어쓰고 가드가 매긴다")
+                .isGreaterThan(registrationNumber(second));
     }
 
     @Test

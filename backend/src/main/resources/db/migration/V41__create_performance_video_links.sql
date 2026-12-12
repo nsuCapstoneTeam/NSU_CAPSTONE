@@ -5,10 +5,14 @@
 -- FK를 만들 때 users에 SHARE ROW EXCLUSIVE 잠금이 필요하다. 3초 안에 얻지 못하면 마이그레이션을 실패시킨다.
 SET LOCAL lock_timeout = '3s';
 
+-- 등록 번호(ADR 15번)의 전용 시퀀스. 삽입 가드가 아티스트별 잠금을 잡은 뒤에 번호를 받는다.
+CREATE SEQUENCE performance_video_links_seq;
+
 CREATE TABLE performance_video_links (
     id         UUID        PRIMARY KEY,
-    -- 등록 번호(ADR 15번): 같은 영상 제외의 순서. 모든 삽입 경로에서 DB가 매긴다. 표 복원만 OVERRIDING SYSTEM VALUE로 옮긴다.
-    seq        BIGINT      GENERATED ALWAYS AS IDENTITY,
+    -- 등록 번호(ADR 15번): 같은 영상 제외의 순서. 삽입 가드가 잠금 뒤 performance_video_links_seq에서 매긴다(넣은 값은 덮어씀).
+    -- 표 복원은 가드를 끄고 백업 행의 번호를 옮긴 뒤 시퀀스를 올린다.
+    seq        BIGINT      NOT NULL,
     artist_id  UUID        NOT NULL REFERENCES users (id),
     platform   TEXT        NOT NULL,
     video_id   TEXT        NOT NULL,
@@ -61,6 +65,8 @@ BEGIN
     END IF;
     -- 키는 앱(PerformanceVideoLinkRepository.lockArtist)의 아티스트별 잠금과 같아야 한다.
     PERFORM pg_advisory_xact_lock(hashtextextended('performance_video_links:' || NEW.artist_id::text, 0));
+    -- 등록 번호는 잠금 뒤에 매긴다(15번 불변식 (1)). 기본값(identity)은 잠금 전에 정해져 기다린 INSERT가 더 작은 번호를 받는다.
+    NEW.seq := nextval(format('%I.performance_video_links_seq', TG_TABLE_SCHEMA));
     EXECUTE format('SELECT count(*) FROM %I.performance_video_links WHERE artist_id = $1', TG_TABLE_SCHEMA)
         INTO link_count USING NEW.artist_id;
     IF link_count >= 10 THEN

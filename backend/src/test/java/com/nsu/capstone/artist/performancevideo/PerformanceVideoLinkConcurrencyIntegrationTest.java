@@ -151,6 +151,29 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
         assertThat(linkRows(artist)).isZero();
     }
 
+    @Test
+    void 아티스트별_잠금을_기다린_운영자_INSERT는_그_사이_잠금을_먼저_쥔_추가보다_큰_등록_번호를_받는다() throws Exception {
+        try (HeldLock holder = new HeldLock(artistLock())) {
+            Future<UUID> operatorInsert =
+                    executor.submit(() -> insertRow(artist, "YOUTUBE", "BBBBBBBBB01", null, "기다린 운영자 INSERT"));
+            awaitLockWait("INSERT INTO performance_video_links");
+
+            UUID holderLink = UUID.randomUUID();
+            holder.execute("INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)"
+                    + " VALUES ('" + holderLink + "', '" + artist.getId() + "', 'YOUTUBE', 'AAAAAAAAA01', '먼저 쥔 추가', now())");
+            holder.commit();
+
+            UUID waited = operatorInsert.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertThat(registrationNumber(waited))
+                    .as("잠금 뒤에 매긴 번호는 먼저 커밋한 추가보다 크다")
+                    .isGreaterThan(registrationNumber(holderLink));
+        }
+    }
+
+    private long registrationNumber(UUID link) {
+        return jdbcTemplate.queryForObject("SELECT seq FROM performance_video_links WHERE id = ?", Long.class, link);
+    }
+
     private static void assertBusy(ResultActions result) throws Exception {
         result.andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PERFORMANCE_VIDEO_LINK_BUSY"))
@@ -215,6 +238,12 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
             } catch (SQLException | RuntimeException exception) {
                 connection.close();
                 throw exception;
+            }
+        }
+
+        void execute(String sql) throws SQLException {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(sql);
             }
         }
 
