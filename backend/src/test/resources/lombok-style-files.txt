@@ -474,11 +474,13 @@ src/main/java/com/nsu/capstone/recommendation/result/IssuedAudioUrl.java
 src/main/java/com/nsu/capstone/recommendation/result/PlayableAudio.java
 src/main/java/com/nsu/capstone/global/web/MultipartParts.java
 src/main/java/com/nsu/capstone/profileimage/ClaimedDeletion.java
-src/main/java/com/nsu/capstone/profileimage/DecodeSlots.java
+src/main/java/com/nsu/capstone/global/image/DecodeSlots.java
+src/main/java/com/nsu/capstone/global/image/ImageDecodeConfig.java
+src/main/java/com/nsu/capstone/global/image/ImageDecodeProperties.java
 src/main/java/com/nsu/capstone/profileimage/DisabledProfileImageStore.java
-src/main/java/com/nsu/capstone/profileimage/JpegStructure.java
-src/main/java/com/nsu/capstone/profileimage/NormalizedImage.java
-src/main/java/com/nsu/capstone/profileimage/ProfileImageCodec.java
+src/main/java/com/nsu/capstone/global/image/ImageNormalizer.java
+src/main/java/com/nsu/capstone/global/image/JpegStructure.java
+src/main/java/com/nsu/capstone/global/image/NormalizedImage.java
 src/main/java/com/nsu/capstone/profileimage/ProfileImageConfig.java
 src/main/java/com/nsu/capstone/profileimage/ProfileImageController.java
 src/main/java/com/nsu/capstone/profileimage/ProfileImageProperties.java

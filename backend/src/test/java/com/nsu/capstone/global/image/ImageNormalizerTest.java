@@ -1,4 +1,4 @@
-package com.nsu.capstone.profileimage;
+package com.nsu.capstone.global.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,11 +52,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
-/** 이미지 처리(ADR profile_image/00 테스트 기준 I). */
+/** 이미지 처리(ADR profile_image/00 테스트 기준 I, event_stage_plan/00 C2). 출력 512px 설정은 프로필 이미지의 값이다. */
 @ExtendWith(OutputCaptureExtension.class)
-class ProfileImageCodecTest {
+public class ImageNormalizerTest {
 
-    private final ProfileImageCodec codec = new ProfileImageCodec();
+    private static final ErrorCode FORMAT_ERROR = ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT;
+    private static final ErrorCode DIMENSIONS_ERROR = ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE;
+
+    private final ImageNormalizer codec = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR);
 
     @ParameterizedTest(name = "{0} {1}x{2} -> {3}x{4}")
     @CsvSource({
@@ -91,7 +94,7 @@ class ProfileImageCodecTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void JPEG와_PNG가_아닌_파일은_형식_오류다(String kind, byte[] file) {
-        assertRejected(file, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        assertRejected(file, FORMAT_ERROR);
     }
 
     static Stream<Arguments> JPEG와_PNG가_아닌_파일은_형식_오류다() {
@@ -118,7 +121,7 @@ class ProfileImageCodecTest {
     /** JDK는 디코딩 중의 OutOfMemoryError를 IIOException으로 감싼다. 파일 문제가 아니라 서버 문제라 400이 아니라 500으로 간다. */
     @Test
     void 원인이_Error면_서버_오류로_넘기고_ERROR로_남긴다() {
-        Logger logger = (Logger) LoggerFactory.getLogger(ProfileImageCodec.class);
+        Logger logger = (Logger) LoggerFactory.getLogger(ImageNormalizer.class);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
         logs.start();
         logger.addAppender(logs);
@@ -137,8 +140,8 @@ class ProfileImageCodecTest {
         });
     }
 
-    private static ProfileImageCodec failingWith(Exception failure) {
-        return new ProfileImageCodec() {
+    private static ImageNormalizer failingWith(Exception failure) {
+        return new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 if (failure instanceof IOException io) {
@@ -174,15 +177,15 @@ class ProfileImageCodecTest {
     @ParameterizedTest
     @CsvSource({"8193, 1", "1, 8193", "7072, 7071", "65000, 65000"})
     void 크기를_넘는_이미지는_머리말만_보고_거절한다(int width, int height) {
-        assertRejected(jpegClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
-        assertRejected(pngClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
+        assertRejected(jpegClaiming(width, height), DIMENSIONS_ERROR);
+        assertRejected(pngClaiming(width, height), DIMENSIONS_ERROR);
     }
 
     /** 통째로 펼치면 입력 하나에 힙 수백 MiB가 든다(ADR D4 실측). 건너뛰며 읽는다. */
     @Test
     void 큰_이미지는_긴_변_2048px_아래로_건너뛰며_펼친다() {
         AtomicInteger decodedLongSide = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 BufferedImage pixels = super.decodePixels(reader, param);
@@ -202,7 +205,7 @@ class ProfileImageCodecTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void 끝까지_읽을_수_없거나_CMYK_YCCK면_형식_오류다(String kind, byte[] file) {
-        assertRejected(file, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        assertRejected(file, FORMAT_ERROR);
     }
 
     static Stream<Arguments> 끝까지_읽을_수_없거나_CMYK_YCCK면_형식_오류다() {
@@ -262,7 +265,7 @@ class ProfileImageCodecTest {
     @Test
     void scan이_51개면_디코더를_부르지_않고_거절한다() {
         AtomicInteger decodes = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 decodes.incrementAndGet();
@@ -273,7 +276,7 @@ class ProfileImageCodecTest {
         assertThatThrownBy(() -> observed.normalize(progressiveJpeg(64, 64, 51)))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FORMAT_ERROR));
         assertThat(decodes).hasValue(0);
     }
 
@@ -284,7 +287,7 @@ class ProfileImageCodecTest {
     @Test
     void 예약_마커_뒤에_scan을_숨긴_JPEG는_디코더를_부르지_않고_거절한다() {
         AtomicInteger decodes = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 decodes.incrementAndGet();
@@ -295,7 +298,7 @@ class ProfileImageCodecTest {
         assertThatThrownBy(() -> observed.normalize(jpegHidingScans(0x02, 60)))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FORMAT_ERROR));
         assertThat(decodes).hasValue(0);
     }
 
@@ -304,7 +307,7 @@ class ProfileImageCodecTest {
     @ValueSource(
             ints = {0xDE, 0xDF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD})
     void 확장_마커_뒤에_scan을_숨긴_JPEG도_거절한다(int marker) {
-        assertRejected(jpegHidingScans(marker, 60), ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        assertRejected(jpegHidingScans(marker, 60), FORMAT_ERROR);
     }
 
     /** restart 간격 1인 scan 뒤에 이 마커(길이 65535로 읽힌다)를 두고 그 안에 scan을 넣는다. */
@@ -337,7 +340,7 @@ class ProfileImageCodecTest {
     @Test
     void 디코더에도_scan_상한을_건다() {
         AtomicInteger lastPass = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 lastPass.set(param.getSourceMaxProgressivePass());
@@ -616,7 +619,7 @@ class ProfileImageCodecTest {
         throw new IllegalStateException("마커가 없다: " + code);
     }
 
-    static BufferedImage filled(int width, int height, Color color) {
+    public static BufferedImage filled(int width, int height, Color color) {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         graphics.setColor(color);
@@ -625,7 +628,7 @@ class ProfileImageCodecTest {
         return image;
     }
 
-    static byte[] encode(BufferedImage image, String format) {
+    public static byte[] encode(BufferedImage image, String format) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try {
             assertThat(ImageIO.write(image, format, bytes))

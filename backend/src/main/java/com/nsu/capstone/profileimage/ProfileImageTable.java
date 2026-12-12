@@ -1,5 +1,6 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.image.NormalizedImage;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
