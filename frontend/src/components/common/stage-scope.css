@@ -26,7 +26,6 @@
   --stage-glass-line: rgb(20 40 64 / 0.08);
   --stage-track: rgb(20 40 64 / 0.1);
   --stage-cd-shadow: 0 34px 70px rgb(22 62 122 / 0.25);
-  --stage-chrome: rgb(255 255 255 / 0.82);
   --stage-coral: #e8505b;
   --stage-coral-soft: rgb(232 80 91 / 0.08);
   position: relative;
@@ -53,7 +52,6 @@
   --stage-glass-line: rgb(255 255 255 / 0.14);
   --stage-track: rgb(255 255 255 / 0.16);
   --stage-cd-shadow: 0 40px 80px rgb(0 0 0 / 0.5);
-  --stage-chrome: rgb(19 33 55 / 0.78);
   --stage-coral: #ff8a5b;
   --stage-coral-soft: rgb(255 138 91 / 0.12);
 }
@@ -162,20 +160,6 @@
 }
 .stage-button.is-organizer:hover {
   box-shadow: 0 10px 24px rgb(232 80 91 / 0.25);
-}
-
-/* 유리 카드 */
-.stage-glass {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 18px 20px;
-  border: 1px solid var(--stage-glass-line);
-  border-radius: 15px;
-  background: var(--stage-glass);
-  backdrop-filter: blur(16px) saturate(1.2);
-  box-shadow: var(--stage-panel-shadow);
 }
 
 /* 원형 점수 막대: style에 --value(0~100)를 넣어 사용 */

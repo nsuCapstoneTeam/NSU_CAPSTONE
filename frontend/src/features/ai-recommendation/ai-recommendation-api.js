@@ -1,7 +1,7 @@
 // AI 추천 설정 API 창구 (계약 docs/api/13_ai_recommendation_settings.md, NSU-215)
 // 화면은 이 파일의 함수만 부릅니다. 실패하면 AiRecommendationApiError를 던지고, code로 어떤 실패인지 구분합니다.
 // 서버 연결 모드(VITE_AUTH_API=server)는 서버를 부르고, 체험(demo) 모드는 이 브라우저에만 저장합니다.
-import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf, formatWait, parseRetryAfter } from '../auth/api/auth-api.js';
+import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf, errorMessageOf, formatWait, parseRetryAfter } from '../auth/api/auth-api.js';
 import { CONSENT_VERSION } from './ai-analysis-consent.js';
 
 // 화면에 보일 한국어 안내. 공통 오류(로그인 필요, 권한 없음, 요청 한도 등)는 로그인 쪽 문구를 그대로 쓴다
@@ -15,7 +15,7 @@ export const ERROR_MESSAGES = {
 
 export class AiRecommendationApiError extends Error {
   constructor(code, status = 0, retryAfterSeconds = null) {
-    const base = ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR;
+    const base = errorMessageOf(ERROR_MESSAGES, code, status);
     super(
       code === 'TOO_MANY_REQUESTS' && retryAfterSeconds
         ? `요청이 너무 많아요. ${formatWait(retryAfterSeconds)} 뒤에 다시 시도해 주세요.`

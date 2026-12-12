@@ -1,24 +1,28 @@
 // 아티스트 확인 항목 화면의 판단 규칙과 체험판 예시 (NSU-198, 계약 docs/api/01_trust_profile.md)
 // 화면 없이 값만 다루는 순수 함수 (실행 테스트: node --test src/features/trust-profile/trust-profile-view.test.js)
 // 항목 이름은 verificationItemsOf()(→ ../my-page/verification-badge.js)가 정한다. 여기서 이름을 새로 만들지 않는다
+import { errorMessageOf } from '../auth/api/auth-api.js';
 import { ERROR_MESSAGES, TrustProfileApiError } from './trust-profile-api.js';
 
 // 실패 → 화면 안내 { message, hint, action }
 //   message: ERROR_MESSAGES 문구 그대로 (이슈 AC)
 //   hint: 이 화면에서 덧붙이는 한 줄 (없으면 '')
 //   action: 'retry'(다시 불러오기) · 'login' · null
-const RETRY = new Set(['NETWORK_ERROR', 'INTERNAL_SERVER_ERROR', 'UNKNOWN_ERROR']);
+// 다시 불러오면 나아질 수 있는 실패. 표에 없는 code와 5xx도 다시 불러오기를 보인다 (SERVER_BUSY는 NSU-261)
+const RETRY = new Set(['NETWORK_ERROR', 'INTERNAL_SERVER_ERROR', 'SERVER_BUSY', 'UNKNOWN_ERROR']);
 const HINTS = {
   ARTIST_NOT_FOUND: '주소의 아티스트 ID를 확인해 주세요. 활동을 멈춘 계정도 찾을 수 없어요.',
   INVALID_ARTIST_ID: '주소의 아티스트 ID 형식이 맞지 않아요.',
   ACCESS_DENIED: '아티스트 계정은 자기 확인 항목만 볼 수 있어요. 다른 아티스트는 행사 관계자 계정으로 볼 수 있어요.',
 };
 
-export function trustErrorView(code) {
+// status: 응답의 HTTP 상태 (모르면 0). 표에 없는 code의 문구를 고를 때 쓴다
+export function trustErrorView(code, status = 0) {
+  const retry = RETRY.has(code) || !ERROR_MESSAGES[code] || status >= 500;
   return {
-    message: ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR,
+    message: errorMessageOf(ERROR_MESSAGES, code, status),
     hint: HINTS[code] ?? '',
-    action: code === 'AUTHENTICATION_REQUIRED' ? 'login' : RETRY.has(code) || !ERROR_MESSAGES[code] ? 'retry' : null,
+    action: code === 'AUTHENTICATION_REQUIRED' ? 'login' : retry ? 'retry' : null,
   };
 }
 

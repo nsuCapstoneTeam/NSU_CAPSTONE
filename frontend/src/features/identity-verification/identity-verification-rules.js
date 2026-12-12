@@ -33,12 +33,14 @@ const ACTIONS = {
   RATE_LIMIT_UNAVAILABLE: ['stop', '지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요.'],
   TOO_MANY_REQUESTS: ['stop', '요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요.'],
   NETWORK_ERROR: ['stop', '서버에 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요.'],
+  // DB 연결이 꽉 참 (503, 백엔드 NSU-226, NSU-261). 완료 요청이면 결과를 모르니 같은 ID로 [다시 확인]
+  SERVER_BUSY: ['stop', '서버가 바빠 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.'],
   INVALID_RESPONSE: ['stop', '서버 응답을 읽지 못했어요. 잠시 뒤 다시 시도해 주세요.'],
 };
 const UNKNOWN = ['stop', '알 수 없는 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.'];
 
 // 완료 요청에서 결과를 모르는 실패. 시도는 열려 있고 완료는 같은 결과를 주므로(계약 08 §5) 같은 ID로 다시 확인하게 한다
-const RECHECK_ON_COMPLETE = new Set(['RATE_LIMIT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 'NETWORK_ERROR', 'INVALID_RESPONSE']);
+const RECHECK_ON_COMPLETE = new Set(['RATE_LIMIT_UNAVAILABLE', 'TOO_MANY_REQUESTS', 'NETWORK_ERROR', 'SERVER_BUSY', 'INVALID_RESPONSE']);
 
 // 창을 여는 동안 로그인 시간이 지난 완료(401). 시도는 만료 전이면 열려 있으므로(계약 08 §6),
 // 다시 로그인한 뒤 같은 ID로 완료하게 한다. 공통 재발급(POST /api/v1/auth/refresh)이 생기면 그쪽으로 옮긴다

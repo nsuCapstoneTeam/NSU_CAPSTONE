@@ -81,6 +81,10 @@ describe('followUpFor (오류 뒤에 할 일)', () => {
     assert.equal(followUpFor('NETWORK_ERROR', { afterConnectRequest: true }), 'reload');
     assert.equal(followUpFor('EXTERNAL_PROVIDER_UNAVAILABLE', { afterConnectRequest: true }), 'reload');
   });
+  it('작업물 고르기가 SERVER_BUSY면 저장됐을 수 있어 다시 보내지 않고 목록으로 확인한다 (NSU-261)', () => {
+    assert.equal(followUpFor('SERVER_BUSY', { afterWorksRequest: true }), 'reload');
+    assert.equal(followUpFor('SERVER_BUSY'), 'none');
+  });
   it('그 밖의 오류는 안내만 하고 다시 읽지 않는다', () => {
     assert.equal(followUpFor('YOUTUBE_CHANNEL_NOT_FOUND'), 'none');
     assert.equal(followUpFor('TOO_MANY_REQUESTS'), 'none');

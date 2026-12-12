@@ -135,6 +135,8 @@ class AudioUrlIssuancesSchemaIntegrationTest extends EventIntegrationTestBase {
             // V11의 같은 검사가 먼저 걸리지 않도록 이 트랜잭션 안에서만 끈다(롤백하면 되돌아간다)
             try (Statement statement = connection.createStatement()) {
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_artist_profile");
+                statement.execute(
+                        "ALTER TABLE users DISABLE TRIGGER trg_users_erase_evidence_verification_wishes_on_withdrawal");
             }
             try (PreparedStatement update = connection.prepareStatement("UPDATE users SET status = ? WHERE id = ?")) {
                 update.setString(1, "WITHDRAWN");

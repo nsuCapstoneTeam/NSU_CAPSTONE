@@ -171,6 +171,14 @@ public class EventController {
             responseCode = "404",
             description = "EVENT_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "EVENT_HAS_OFFERS",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "OFFER_BUSY",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String eventId) {
         eventService.delete(eventId(eventId), userId(jwt));
         return ResponseEntity.noContent().build();

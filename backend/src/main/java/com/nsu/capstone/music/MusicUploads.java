@@ -54,11 +54,6 @@ class MusicUploads {
     }
 
     MusicView upload(UUID artistId, FormParts parts) {
-        return MusicTransactions.unlessConnectionWaitEnds(
-                ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> checkAndReceive(artistId, parts));
-    }
-
-    private MusicView checkAndReceive(UUID artistId, FormParts parts) {
         requireVerifiedArtist(artistId);
         if (!storageEnabled) {
             throw new BusinessException(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE);

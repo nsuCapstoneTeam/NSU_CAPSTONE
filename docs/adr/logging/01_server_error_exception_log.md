@@ -45,6 +45,7 @@ Spring Framework 7.0.9의 `ResponseEntityExceptionHandler`가 5xx로 답하는 �
 
 - `BusinessException`의 5xx(`ErrorCode`가 503인 것): `handleBusinessException`이 처리하고 `handleExceptionInternal`을 거치지 않는다. 외부 플랫폼 무응답 같은 알려진 장애는 그 서비스가 WARN으로 남긴다. 그대로 둔다.
 - 처리기가 따로 없는 예외: `handleUnexpectedException`이 지금도 ERROR와 스택을 남긴다. 그대로 둔다.
+- DB 연결 대기 실패(원인 사슬에 `SQLTransientConnectionException`이 있는 예외): 전용 처리기가 `503 SERVER_BUSY`로 답하고 직접 남긴다. 원인 없는 고갈은 WARN, 풀에 최근 연결 오류가 기록된 실패는 ERROR와 스택이다([db_timeouts/03](../db_timeouts/03_connection_wait_response.md) Decision 7, 2026-12-09).
 
 ## Context
 

@@ -27,7 +27,7 @@ public class OpenApiConfig implements InitializingBean {
         오류 응답 본문은 `{code, message}`(`ErrorResponse`)다. 클라이언트는 `code`로 분기하고, \
         `message`는 문구가 바뀔 수 있으므로 파싱하지 않는다.
 
-        모든 API는 `500 INTERNAL_SERVER_ERROR`가 날 수 있다.
+        모든 API는 `500 INTERNAL_SERVER_ERROR`가 날 수 있다. DB 연결을 기다리다 실패하면 `503 SERVER_BUSY`와 `Retry-After`다.
 
         요청 본문이 64KiB를 넘으면 `413 REQUEST_BODY_TOO_LARGE`다. \
         앞단 프록시가 먼저 거절한 `413`은 `{code, message}`가 아닐 수 있으므로, 클라이언트는 `413`을 상태 코드로 분기한다.

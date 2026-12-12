@@ -51,16 +51,16 @@ public record EventResponse(
 
     /** 선택정보(03 §3.4). 불리언 이름은 is로 시작한다(00 §2). 도메인 이름과 따로 둔다. */
     public record Details(
-            String rehearsal,
-            String stageSize,
-            Boolean isPaProvided,
-            String microphones,
-            String instruments,
-            Boolean isWaitingRoomProvided,
-            Boolean isMealProvided,
-            Boolean isTransportationFeeProvided,
-            Boolean isAccommodationProvided,
-            String otherConditions) {
+            @Schema(types = {"string", "null"}) String rehearsal,
+            @Schema(types = {"string", "null"}) String stageSize,
+            @Schema(types = {"boolean", "null"}) Boolean isPaProvided,
+            @Schema(types = {"string", "null"}) String microphones,
+            @Schema(types = {"string", "null"}) String instruments,
+            @Schema(types = {"boolean", "null"}) Boolean isWaitingRoomProvided,
+            @Schema(types = {"boolean", "null"}) Boolean isMealProvided,
+            @Schema(types = {"boolean", "null"}) Boolean isTransportationFeeProvided,
+            @Schema(types = {"boolean", "null"}) Boolean isAccommodationProvided,
+            @Schema(types = {"string", "null"}) String otherConditions) {
 
         static Details from(EventDetails details) {
             return new Details(

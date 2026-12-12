@@ -150,7 +150,7 @@ identity_verification/00은 "시연 서버는 외부 가입을 받되, 공개되
 
 이 AC는 결정과 구조로 이미 성립한다. 06 D26은 Verification 결과, 공연 결과 원장, 매칭 결과를 한 표에 섞지 않고, 04 D39와 `TRUST-153`은 신뢰 정보를 순위에 쓰지 않는다. v1.9부터 순위는 음악 유사도(AI의 CLAP 결과)만 쓰고, Spring에는 Matching Score 코드가 없다.
 
-이번 변경이 이 경계를 지키는지는 원칙 테스트로 강제한다. external_links/00 3번의 `ExternalAccountDisplayOnlyScanTest`와 같은 방식이다. 모듈 밖 `src/main` 파일(Java, SQL, 설정)에 `verification.evidence`나 `evidence_verification`이 문자열로라도 나오면 실패한다. V12 마이그레이션만 예외다. Trust Profile에는 Spring이 `VerificationSource` 구현을 주입하므로 이 모듈을 import할 일이 없다.
+이번 변경이 이 경계를 지키는지는 원칙 테스트로 강제한다. external_links/00 3번의 `ExternalAccountDisplayOnlyScanTest`와 같은 방식이다. 모듈 밖 `src/main` 파일(Java, SQL, 설정)에 `verification.evidence`나 `evidence_verification`이 문자열로라도 나오면 실패한다. V12 마이그레이션과 증빙 확인 희망 항목 표를 만드는 마이그레이션(`…__create_evidence_verification_wishes.sql`, [11](./11_evidence_verification_wishes.md) D47)만 예외다. 회원 탈퇴(NSU-167, PR #428)는 `evidence_verifications`를 지우는 V35를 예외에 더한다. Trust Profile에는 Spring이 `VerificationSource` 구현을 주입하므로 이 모듈을 import할 일이 없다.
 
 추천 결과 조합 코드가 신뢰 정보를 순위에 쓰지 않는다는 강제는 그 코드가 생길 때 그 이슈에서 한다. NSU-18은 닫지 않고 추천 조합 이슈에 붙인다(2026-11-22 지휘 세션 결정).
 
@@ -237,6 +237,7 @@ identity_verification/00은 "시연 서버는 외부 가입을 받되, 공개되
 - 공개하는 것은 `VerificationSource` 구현 하나다(`EvidenceVerificationSource`). 인터페이스는 `trust`에 있고 Spring이 주입한다. 다른 모듈은 이 모듈을 import하지 않는다.
 - 읽기는 `JdbcClient`로 한다(`ExternalAccountRepository` 선례). JPA 엔티티와 쓰기 메서드를 두지 않는다.
 - DB의 `verification_type` 문자열은 `VerificationType`으로 바로 바꾼다. 세 값만 담기는 것은 DB CHECK가 보장하므로 모듈 전용 enum이나 별도 검사를 두지 않는다. 앱에 쓰기 경로가 없어 값을 받을 입구가 없기 때문이다.
+- 하위 패키지 `verification.evidence.wish`는 증빙 확인 희망 항목(D47, [11](./11_evidence_verification_wishes.md))을 맡는다. 앱이 값을 받는 입구라서 세 값을 앱에서도 검사한다. 이 하위 패키지는 자기 표 `evidence_verification_wishes`만 쓰고, 이 ADR의 두 표를 읽거나 쓰지 않는다. 위 "쓰기 메서드를 두지 않는다"와 "앱에 쓰기 경로가 없다"는 이 ADR의 두 표에 대한 규칙이다. 희망 항목의 HTTP 엔드포인트는 다른 모듈이 import하지 않는다.
 - 새 `src/main/java` 파일은 Lombok 규칙을 따르고 `lombok-style-files.txt`에 더한다.
 
 ### 저장 (Flyway `V12`)
@@ -331,6 +332,7 @@ v1.24 초안(minor, 팀 확인 전)이다. 승인 리비전 본문은 고치지 
 - 확인 배지: 프론트 규칙(`frontend/src/features/my-page/verification-badge.js`, NSU-110)은 `BUSINESS_REGISTRATION`이 있으면 배지를 파랗게 한다. `PERFORMANCE_PARTICIPATION`·`OFFICIAL_ACTIVITY`는 항목 이름이 없어 둘 다 "확인된 항목"으로 목록에만 보인다. 기록이 생기면 이 규칙이 처음으로 동작한다. 그래서 시연 팀 계정에 `BUSINESS_REGISTRATION`을 기록하면 배지가 파랗게 된다. external_links/00 5-2번은 "당분간 배지를 켜는 길은 NSU-105·NSU-89"라고 했으므로 세 번째 길이 생긴다. 2026-11-22 기준 Trust Profile을 배지로 보여 주는 화면은 아직 없고, 첫 화면은 추천 결과 화면(NSU-90)이다. 5-2번은 사용자가 정한 것이라 따른다(결정 12번). 이 PR에서 `verification-badge.js`의 `BUSINESS_REGISTRATION`을 배지를 켜지 않는 항목으로 바꾸고, `PERFORMANCE_PARTICIPATION`·`OFFICIAL_ACTIVITY`에 목록 이름("실연 참여 확인", "공식 활동 확인")을 붙인다. 이름이 없으면 두 항목이 똑같이 "확인된 항목"으로 보여 구분할 수 없기 때문이다. 세 항목이 배지를 켤지는 NSU-145와 팀이 정한다.
 - 시연 데이터 표시: 시연 서버 배너는 지금 본인확인만 테스트라고 알린다. 배너에 증빙 확인 기록도 넣을지는 시연 준비(NSU-129)가 정한다. 넣기 전에는 지어낸 사실을 기록하지 않는다(6번).
 - NSU-145는 이 두 표와 runbook 위에 접수 창구, 항목별 인정 증빙과 확인 기준, 서류 보관·파기, 반려, 감사 기록의 근거(증빙 참조), 배지 기준, (필요하면) 사업자등록 만료·재확인과 국세청 API를 더한다. 표의 열이나 CHECK 값(새 증빙 항목)을 더하는 변경이고 기존 데이터를 바꾸지 않는다.
+  - 2026-12-12 NSU-145 1단계는 증빙 확인 희망 항목의 저장만 만들었다([11](./11_evidence_verification_wishes.md), D47). 희망 항목은 이 두 표와 연결하지 않는다. 나머지는 NSU-145에 남는다. 6번과 12번은 바뀌지 않는다.
 - NSU-167은 탈퇴 때 이 두 표를 파기할지와 방식을 정한다. 감사 행을 지우면 "동시성"의 사건 수 검사가 깨지므로, "동시성"의 경계와 전제를 따른다: 다시 `ACTIVE`가 될 수 없는 `WITHDRAWN` 계정만 지우고(`SUSPENDED`는 지우지 않는다), 같은 잠금을 잡는다. 상태 표는 개인을 가리키는 표시 정보라 파기 대상 후보이고, 감사 표는 감사 로그 보관 정책과 함께 정한다. NSU-119의 상태 트리거 방식(`artist_profile/00` 13번, `users.status`가 `WITHDRAWN`으로 바뀌는 UPDATE에서 지움)을 그대로 쓸 수 있다.
 - NSU-35(프론트 제출 화면)는 제출 경로가 생기는 NSU-145에 묶는다(2026-11-22 지휘 세션 결정).
 

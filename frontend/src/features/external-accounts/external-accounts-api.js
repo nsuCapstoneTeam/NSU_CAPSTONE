@@ -1,7 +1,7 @@
 // 외부 계정 연결 API 창구 (API 계약 docs/api/06_external_accounts.md)
 // 화면은 이 파일의 함수만 부릅니다. 실패하면 ExternalAccountsApiError를 던지고, code로 어떤 실패인지 구분합니다.
 // 서버 연결 모드(VITE_AUTH_API=server)에서만 쓰입니다. 체험(demo) 모드에는 이 API가 없습니다.
-import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf } from '../auth/api/auth-api.js';
+import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf, errorMessageOf } from '../auth/api/auth-api.js';
 
 // 화면에 보일 한국어 안내. 공통 오류(로그인 필요, 권한 없음, 서버 문제 등)는 로그인 쪽 문구를 그대로 쓴다.
 // "인증", "소유권 인증 완료"라고 쓰지 않는다: YouTube는 채널 제어권 확인, Spotify는 프로필 연결일 뿐이다(API 06 §6.2)
@@ -35,7 +35,7 @@ export const ERROR_MESSAGES = {
 
 export class ExternalAccountsApiError extends Error {
   constructor(code, status = 0, retryAfterSeconds = null) {
-    super(ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR);
+    super(errorMessageOf(ERROR_MESSAGES, code, status));
     this.name = 'ExternalAccountsApiError';
     this.code = code;
     this.status = status;

@@ -2,6 +2,9 @@ package com.nsu.capstone.profileimage;
 
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.image.DecodeSlots;
+import com.nsu.capstone.global.image.ImageNormalizer;
+import com.nsu.capstone.global.image.NormalizedImage;
 import com.nsu.capstone.global.web.MultipartParts;
 import com.nsu.capstone.identity.application.AccountWriteAccess;
 import jakarta.servlet.http.Part;
@@ -14,8 +17,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -24,7 +27,6 @@ import software.amazon.awssdk.core.exception.SdkException;
 /** 이미지를 바꾸고 지우는 순서를 정한다. 트랜잭션 안에서는 저장소를 부르지 않는다(ADR profile_image/00 D7). */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 class ProfileImageWriter {
 
     /** PostgreSQL SQL state: lock_timeout 초과(55P03), 교착(40P01) */
@@ -34,10 +36,30 @@ class ProfileImageWriter {
     private final TransactionTemplate transaction;
     private final ProfileImageStore store;
     private final ProfileImageProperties properties;
-    private final ProfileImageCodec codec;
+    private final ImageNormalizer normalizer;
     private final DecodeSlots decodeSlots;
     private final ProfileImageSigner signer;
     private final AccountWriteAccess accounts;
+
+    /** 정규화기 빈이 기본 후보가 아니라서 이름을 지정해야 한다. Lombok은 매개변수의 @Qualifier를 생성자로 옮기지 않아 손으로 쓴다. */
+    ProfileImageWriter(
+            ProfileImageTable table,
+            TransactionTemplate transaction,
+            ProfileImageStore store,
+            ProfileImageProperties properties,
+            @Qualifier(ProfileImageConfig.NORMALIZER) ImageNormalizer normalizer,
+            DecodeSlots decodeSlots,
+            ProfileImageSigner signer,
+            AccountWriteAccess accounts) {
+        this.table = table;
+        this.transaction = transaction;
+        this.store = store;
+        this.properties = properties;
+        this.normalizer = normalizer;
+        this.decodeSlots = decodeSlots;
+        this.signer = signer;
+        this.accounts = accounts;
+    }
 
     /** 의도 기록 → 저장소 PUT → 짧은 트랜잭션 순서다. 저장소에 올린 키는 모두 먼저 DB에 적힌다. */
     ProfileImageResponse replace(UUID userId, MultipartParts parts) {
@@ -49,22 +71,22 @@ class ProfileImageWriter {
             throw new BusinessException(ErrorCode.PROFILE_IMAGE_UNAVAILABLE);
         }
         // 자리는 파싱부터 인코딩까지만 잡는다. 임시 파일은 자리를 놓기 전에 지운다
-        NormalizedImage image = decodeSlots.within(() -> {
+        NormalizedImage image = decodeSlots.within(ErrorCode.PROFILE_IMAGE_BUSY, () -> {
             try (parts) {
-                return codec.normalize(bytes(imagePart(parts.read())));
+                return normalizer.normalize(bytes(imagePart(parts.read())));
             }
         });
         String objectKey = "private/profile-images/" + UUID.randomUUID();
         table.recordIntent(objectKey, properties.intentGrace());
-        put(objectKey, image.jpeg());
+        put(objectKey, image);
         commit(userId, objectKey, image).ifPresent(this::deleteNow);
         return new ProfileImageResponse(signer.sign(objectKey).orElse(null));
     }
 
     /** 실패하면 의도 행을 남긴 채 끝낸다. 올라갔는지 모르는 객체는 유예 시간 뒤에 정리 작업이 지운다. */
-    private void put(String objectKey, byte[] jpeg) {
+    private void put(String objectKey, NormalizedImage image) {
         try {
-            store.put(objectKey, jpeg);
+            store.put(objectKey, image);
         } catch (SdkException e) {
             log.error("프로필 이미지를 저장소에 올리지 못했다: {}", objectKey, e);
             throw new BusinessException(ErrorCode.PROFILE_IMAGE_UNAVAILABLE);

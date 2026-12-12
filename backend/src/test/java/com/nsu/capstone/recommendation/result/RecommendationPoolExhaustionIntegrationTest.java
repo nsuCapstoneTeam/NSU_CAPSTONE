@@ -6,11 +6,17 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.global.aiserver.AiServerAuth;
+import com.nsu.capstone.global.exception.ConnectionWaitFailure;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import com.nsu.capstone.music.domain.RightsBasis;
@@ -22,16 +28,17 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -70,7 +77,7 @@ class RecommendationPoolExhaustionIntegrationTest extends EventIntegrationTestBa
                 AiServerAuth.withoutToken());
     }
 
-    private final List<Connection> held = new ArrayList<>();
+    private final List<Connection> held = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void resetAi() {
@@ -93,8 +100,9 @@ class RecommendationPoolExhaustionIntegrationTest extends EventIntegrationTestBa
 
         long startedAt = System.nanoTime();
         generate(eventId)
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "1"))
+                .andExpect(jsonPath("$.code").value("SERVER_BUSY"));
         Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
 
         releaseConnections();
@@ -104,6 +112,43 @@ class RecommendationPoolExhaustionIntegrationTest extends EventIntegrationTestBa
         // 연결이 돌아오면 같은 요청이 AI까지 간다. 위의 0건이 준비 부족 때문이 아니라는 확인이다.
         generate(eventId).andExpect(status().isCreated());
         assertThat(AI.requests()).hasSize(1);
+    }
+
+    /** 재확인이 연결을 기다리다 실패해도 응답은 SERVER_BUSY이고, 같은 요청에 다른 code의 ERROR와 스택이 함께 남지 않는다(ADR db_timeouts/03 Decision 7). */
+    @Test
+    void answersServerBusyWithoutAnAiSearchErrorLogWhenTheRecheckWaitsForAConnection() throws Exception {
+        String eventId = registeredId(validBody());
+        AI.reply(exchange -> {
+            try {
+                exhaustPool();
+            } catch (SQLException failed) {
+                throw new IOException("연결 풀을 비우지 못했다", failed);
+            }
+            FakeAiServer.write(exchange, 503, RETRYABLE_ERROR);
+        });
+        AI.respond(200, rankingOfOneEligibleSong());
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        root.addAppender(logs);
+        try {
+            generate(eventId)
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "1"))
+                    .andExpect(jsonPath("$.code").value("SERVER_BUSY"));
+        } finally {
+            root.detachAppender(logs);
+        }
+
+        assertThat(logs.list)
+                .filteredOn(log -> log.getLevel().isGreaterOrEqual(Level.ERROR))
+                .extracting(ILoggingEvent::getLoggerName)
+                .doesNotContain(AiMusicSearch.class.getName());
+        assertThat(logs.list)
+                .filteredOn(log -> log.getLoggerName().equals(ConnectionWaitFailure.class.getName()))
+                .hasSize(1);
+        releaseConnections();
+        assertThat(savedResults()).isZero();
     }
 
     private void exhaustPool() throws SQLException {
@@ -154,6 +199,9 @@ class RecommendationPoolExhaustionIntegrationTest extends EventIntegrationTestBa
     private int savedResults() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM recommendation_results", Integer.class);
     }
+
+    private static final String RETRYABLE_ERROR = """
+            {"code":"MODEL_UNAVAILABLE","message":"Model is loading.","retryable":true,"requestId":"req-example"}""";
 
     private static FakeAiServer startAi() {
         try {

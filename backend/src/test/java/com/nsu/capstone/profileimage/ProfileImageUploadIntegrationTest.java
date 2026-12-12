@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.global.image.ImageNormalizer;
+import com.nsu.capstone.global.image.ImageNormalizerTest;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.awt.Color;
@@ -69,8 +71,8 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
     @MockitoSpyBean
     private ProfileImageStore objectStore;
 
-    @MockitoSpyBean
-    private ProfileImageCodec codec;
+    @MockitoSpyBean(name = ProfileImageConfig.NORMALIZER)
+    private ImageNormalizer codec;
 
     @Test
     void 처음_올리면_다시_그린_JPEG를_저장하고_행을_만든다() {
@@ -415,7 +417,7 @@ class ProfileImageUploadIntegrationTest extends ProfileImageStorageIntegrationTe
     }
 
     static byte[] photo(int width, int height) {
-        return ProfileImageCodecTest.encode(ProfileImageCodecTest.filled(width, height, Color.BLUE), "png");
+        return ImageNormalizerTest.encode(ImageNormalizerTest.filled(width, height, Color.BLUE), "png");
     }
 
     ResponseEntity<String> upload(User caller, byte[] file) {

@@ -36,6 +36,8 @@ export const ERROR_MESSAGES = {
   AUTHENTICATION_REQUIRED: '로그인이 필요해요. 다시 로그인해 주세요.',
   ACCESS_DENIED: '이 기능을 쓸 수 있는 권한이 없어요.',
   INTERNAL_SERVER_ERROR: '서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.',
+  // DB 연결이 꽉 차 처리하지 못함 (503 + Retry-After, 백엔드 NSU-226·PR #389, NSU-261)
+  SERVER_BUSY: '서버가 바빠 처리하지 못했어요. 잠시 후 다시 시도해 주세요.',
   NETWORK_ERROR: '서버에 연결할 수 없어요. 백엔드가 켜져 있는지 확인해 주세요.',
   OAUTH_NOT_READY: '간편가입은 아직 준비 중이에요. 이메일로 가입해 주세요.',
   TOO_MANY_REQUESTS: '요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요.',
@@ -70,19 +72,26 @@ export function formatWait(seconds) {
   return rest ? `${hours}시간 ${rest}분` : `${hours}시간`;
 }
 
-// 오류 코드(+ 남은 시간) → 화면 문구
-function messageOf(code, retryAfterSeconds) {
+// 오류 코드 → 문구 표(table)의 문구. 표에 없는 code라도 HTTP 상태가 5xx면 '잠시 후 다시' 안내 (NSU-261)
+// 서버에 새 code가 생겨도 표를 먼저 고치지 않아도 되게 한다. table은 ERROR_MESSAGES를 펼쳐 만든 표도 받는다
+export function errorMessageOf(table, code, status = 0) {
+  if (code && Object.hasOwn(table, code)) return table[code];
+  return status >= 500 ? table.INTERNAL_SERVER_ERROR : table.UNKNOWN_ERROR;
+}
+
+// 오류 코드(+ 남은 시간, 상태) → 화면 문구
+function messageOf(code, retryAfterSeconds, status) {
   if (retryAfterSeconds && WAIT_MESSAGES[code]) {
     return WAIT_MESSAGES[code].replace('{wait}', formatWait(retryAfterSeconds));
   }
-  return ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR;
+  return errorMessageOf(ERROR_MESSAGES, code, status);
 }
 
 // API 실패를 나타내는 오류. code로 어떤 실패인지 구분합니다.
 // retryAfterSeconds: 요청 제한 응답의 Retry-After(초). 있으면 문구에 남은 시간이 들어감
 export class AuthApiError extends Error {
   constructor(code, status = 0, retryAfterSeconds = null) {
-    super(messageOf(code, retryAfterSeconds));
+    super(messageOf(code, retryAfterSeconds, status));
     this.name = 'AuthApiError';
     this.code = code;
     this.status = status;

@@ -2,6 +2,7 @@ package com.nsu.capstone.recommendation.result;
 
 import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ConnectionWaitFailure;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.logging.RequestIdExecutors;
 import com.nsu.capstone.global.logging.RequestIdInterceptor;
@@ -152,6 +153,10 @@ class AiMusicSearch implements AutoCloseable {
                 }
             }
         } catch (BusinessException failure) {
+            // 연결 대기 실패는 응답을 만드는 자리(ConnectionWaitFailureHandler)가 한 번만 남긴다(ADR db_timeouts/03 Decision 7)
+            if (ConnectionWaitFailure.isCauseOf(failure)) {
+                throw failure;
+            }
             log.error("AI 곡 검색에 실패했다: 응답 {}, 시도 {}회, 후보 {}곡", failure.getErrorCode(), attempt, sent.size(), failure);
             throw failure;
         }

@@ -25,12 +25,8 @@ class MusicDeletions {
     private final boolean isStorageEnabled;
 
     void delete(UUID artistId, String musicId) {
-        MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_DELETE_BUSY, () -> deleteOwnSong(artistId, musicId));
-    }
-
-    private Void deleteOwnSong(UUID artistId, String musicId) {
         UUID songId = parseMusicId(musicId);
-        return transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
+        transactions.write(Deadline.in(writeWait), ErrorCode.MUSIC_DELETE_BUSY, scope -> {
             MusicTransactions.LockedMusicArtist artist = scope.lockArtistOfAnyStatus(artistId);
             // 곡 행 대기도 아티스트 잠금에 쓰고 남은 시간 안에서 끝낸다(ADR music_upload/09 §4)
             scope.limitLockWait();

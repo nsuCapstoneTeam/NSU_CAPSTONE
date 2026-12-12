@@ -60,3 +60,16 @@ describe('copyrightNotes (등록부마다 뜻이 다름)', () => {
     assert.match(notes[1], /보지 말아 주세요/);
   });
 });
+
+describe('trustErrorView: 서버가 바쁠 때 (NSU-261)', () => {
+  it('SERVER_BUSY는 그 문구와 다시 불러오기를 보인다', () => {
+    const view = trustErrorView('SERVER_BUSY');
+    assert.equal(view.message, ERROR_MESSAGES.SERVER_BUSY);
+    assert.equal(view.action, 'retry');
+  });
+  it('표에 없는 code라도 5xx면 서버 문제 문구와 다시 불러오기', () => {
+    const view = trustErrorView('SOME_NEW_CODE', 503);
+    assert.equal(view.message, ERROR_MESSAGES.INTERNAL_SERVER_ERROR);
+    assert.equal(view.action, 'retry');
+  });
+});

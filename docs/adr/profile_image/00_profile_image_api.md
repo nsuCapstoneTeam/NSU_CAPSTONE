@@ -44,7 +44,7 @@
 | 저장소 권한 | 곡과 같은 버킷(music_upload/01의 버킷 하나 결정)에 새 prefix `private/profile-images/`를 쓴다. 서버 역할에 그 prefix만 `s3:PutObject`·`s3:GetObject`·`s3:DeleteObject`를 주고, 버킷에 `s3:GetBucketVersioning`을 준다. `s3:ListBucket`은 필요 없다 |
 | 환경 변수 | `PROFILE_IMAGE_STORAGE_ENABLED`(기본 `false`), `PROFILE_IMAGE_STORAGE_BUCKET`, `PROFILE_IMAGE_STORAGE_REGION`(기본 `ap-northeast-2`) |
 | nginx | `location = /api/v1/me/profile-image`에 `client_max_body_size 11m`(파일 10MiB + multipart 경계). 다른 경로의 권장값은 그대로. [배포 요구사항](../../runbook/demo_deployment.md) N4에 설정과 10MiB 경계 확인을 적었다 |
-| 메모리·처리 시간 | 저장소를 켜기 전에 배포 환경에서 진행형 JPEG(4:4:4, 50MP 가까이, scan 50개) 2건을 동시에 올려 앱 전체 RSS와 처리 시간을 잰다. 호스트 메모리 안에 들지 않으면 켜지 않고 `decode-slots`나 픽셀 상한을 다시 정한다(Rationale D4) |
+| 메모리·처리 시간 | 저장소를 켜기 전에 배포 환경에서 진행형 JPEG(4:4:4, 50MP 가까이, scan 50개) 2건을 동시에 올려 앱 전체 RSS와 처리 시간을 잰다. 호스트 메모리 안에 들지 않으면 켜지 않고 `image-decode.slots`나 픽셀 상한을 다시 정한다(Rationale D4) |
 | 버킷 버전 관리 | 켠 적이 없어야 한다. 켠 적이 있으면 서버가 시작하지 않는다(지운 사진이 이전 버전으로 남기 때문) |
 | 운영 DB | PostgreSQL 18이어야 한다(`RETURNING old`). 18 미만이면 마이그레이션이 실패한다. 시연 DB는 [ADR demo_environment/02](../demo_environment/02_aws_demo_infrastructure.md) D5(#342)가 RDS PostgreSQL 18.7로 정했다. 서울 리전 주문 가능 여부는 NSU-151이 확인한다 |
 | CSP | 지금은 CSP 머리글이 없다. 나중에 넣으면 `img-src`에 버킷 주소를 더한다 |
@@ -691,10 +691,12 @@ profile-image.storage.api-call-attempt-timeout=PT5S
 profile-image.storage.api-call-timeout=PT15S
 # 서명 기간. 1분~10분(기동 때 검사)
 profile-image.url-ttl=PT10M
-# 서버마다 두는 디코딩 자리와 기다림 상한(구현 첫 단계의 메모리 실측으로 확정)
-profile-image.decode-slots=2
-profile-image.decode-slot-wait=PT3S
-# 기동 검사: decode-slots ≥ 1, decode-slot-wait ≥ 0. 위 상한은 두지 않는다(실측은 2개 기준, Rationale D4)
+# 서버마다 두는 디코딩 자리와 기다림 상한(구현 첫 단계의 메모리 실측으로 확정).
+# 무대 도면과 함께 쓰므로 config/image-decode.properties에 있다(NSU-258, ADR event_stage_plan/00 D5).
+image-decode.slots=2
+image-decode.slot-wait=PT3S
+# 기동 검사: image-decode.slots ≥ 1, image-decode.slot-wait ≥ 0. 위 상한은 두지 않는다(실측은 2개 기준, Rationale D4)
+# 옛 키 profile-image.decode-slots·decode-slot-wait(환경 변수 PROFILE_IMAGE_DECODE_SLOTS 등)가 남아 있으면 서버가 뜨지 않는다
 # 의도 행을 정리 작업이 건드리기까지의 시간. 기동 검사: ≥ 4 × (api-call-timeout + Hikari connection-timeout + 6초)
 profile-image.intent-grace=PT15M
 profile-image.sweep-interval=PT1M

@@ -126,7 +126,7 @@ public class AdminSecurityConfig {
                 response);
     }
 
-    /** 키 조회의 DB 오류는 보안 필터에서 나 `@RestControllerAdvice`에 닿지 않는다. 같은 500 본문이 되도록 넘긴다(계약 12 §1.4). */
+    /** 키 조회의 DB 오류는 보안 필터에서 나 `@RestControllerAdvice`에 닿지 않는다. 처리기가 만드는 응답(연결 대기 실패는 503 SERVER_BUSY, 그 밖은 500)이 되도록 넘긴다(계약 12 §1.4). */
     static Filter databaseFailureFilter(HandlerExceptionResolver errors) {
         return (request, response, chain) -> {
             try {

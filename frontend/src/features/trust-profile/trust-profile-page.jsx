@@ -18,8 +18,8 @@ const serverApi = createTrustProfileApi({ authHeader: () => tokenStore.authHeade
 const defaultLoad = AUTH_API_MODE === 'server' ? (id) => serverApi.getTrustProfile(id) : demoTrustProfile;
 
 export default function TrustProfilePage({ artistId, onBack, onLogin, load = defaultLoad, isDemo = AUTH_API_MODE !== 'server' }) {
-  // { status: 'loading' | 'ready' | 'error', profile, code }
-  const [state, setState] = useState({ status: 'loading', profile: null, code: null });
+  // { status: 'loading' | 'ready' | 'error', profile, code, httpStatus }
+  const [state, setState] = useState({ status: 'loading', profile: null, code: null, httpStatus: 0 });
   // 다시 불러오기를 누를 때마다 올려 효과를 다시 돌린다
   const [attempt, setAttempt] = useState(0);
   const ids = useId();
@@ -28,10 +28,12 @@ export default function TrustProfilePage({ artistId, onBack, onLogin, load = def
     let cancelled = false;
     load(artistId).then(
       (profile) => {
-        if (!cancelled) setState({ status: 'ready', profile, code: null });
+        if (!cancelled) setState({ status: 'ready', profile, code: null, httpStatus: 0 });
       },
       (error) => {
-        if (!cancelled) setState({ status: 'error', profile: null, code: error?.code ?? 'UNKNOWN_ERROR' });
+        if (!cancelled) {
+          setState({ status: 'error', profile: null, code: error?.code ?? 'UNKNOWN_ERROR', httpStatus: error?.status ?? 0 });
+        }
       },
     );
     return () => {
@@ -41,7 +43,7 @@ export default function TrustProfilePage({ artistId, onBack, onLogin, load = def
 
   const items = state.profile ? verificationItemsOf(state.profile) : null;
   const view = items ? badgeView(items) : null;
-  const error = state.status === 'error' ? trustErrorView(state.code) : null;
+  const error = state.status === 'error' ? trustErrorView(state.code, state.httpStatus) : null;
 
   return (
     <section
@@ -85,7 +87,7 @@ export default function TrustProfilePage({ artistId, onBack, onLogin, load = def
                 type="button"
                 className="secondary tp-small"
                 onClick={() => {
-                  setState({ status: 'loading', profile: null, code: null });
+                  setState({ status: 'loading', profile: null, code: null, httpStatus: 0 });
                   setAttempt((n) => n + 1);
                 }}
               >
