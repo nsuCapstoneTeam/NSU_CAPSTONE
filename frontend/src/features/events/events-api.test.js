@@ -269,3 +269,11 @@ test('체험 상세: 이 브라우저에 저장한 행사를 id로 찾고, 없�
   assert.deepEqual(await api.get('e-1'), saved);
   await assert.rejects(api.get('nope'), (e) => e.code === 'EVENT_NOT_FOUND');
 });
+
+test('서버가 바쁘면(SERVER_BUSY) 다시 시도 안내, 표에 없는 code도 5xx면 다시 시도 안내 (NSU-261)', () => {
+  const busy = noticeFor(new EventsApiError('SERVER_BUSY', 503));
+  assert.equal(busy.action, 'retry');
+  assert.equal(noticeFor(new EventsApiError('SOME_NEW_CODE', 502)), busy);
+  assert.equal(new EventsApiError('SOME_NEW_CODE', 502).message, busy.title);
+  assert.equal(noticeFor(new EventsApiError('SOME_NEW_CODE', 400)).title, '알 수 없는 문제가 생겼어요.');
+});

@@ -3,7 +3,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AuthApiError,
+  ERROR_MESSAGES,
   REQUIRED_TERM_VERSIONS,
+  errorMessageOf,
   createAuthApi,
   demoUserId,
   formatWait,
@@ -321,5 +323,26 @@ describe('데모 세션 생성의 약관 검사 (계약 §1.1)', () => {
   it('4종을 모두 맞게 보내면 세션을 만든다', async () => {
     const { signupSessionId } = await start(AGREED);
     assert.ok(signupSessionId);
+  });
+});
+
+// 서버가 바쁠 때 (503 SERVER_BUSY, 백엔드 NSU-226, NSU-261)
+describe('SERVER_BUSY와 표에 없는 5xx 안내', () => {
+  it('SERVER_BUSY는 잠시 후 다시 시도하라고 안내한다', () => {
+    const error = new AuthApiError('SERVER_BUSY', 503, 1);
+    assert.equal(error.message, ERROR_MESSAGES.SERVER_BUSY);
+    assert.match(error.message, /잠시 후 다시/);
+  });
+  it('표에 없는 code라도 5xx면 서버 문제 안내, 4xx면 알 수 없는 문제 안내', () => {
+    assert.equal(new AuthApiError('SOME_NEW_CODE', 503).message, ERROR_MESSAGES.INTERNAL_SERVER_ERROR);
+    assert.equal(new AuthApiError('SOME_NEW_CODE', 400).message, ERROR_MESSAGES.UNKNOWN_ERROR);
+    assert.equal(new AuthApiError('SOME_NEW_CODE').message, ERROR_MESSAGES.UNKNOWN_ERROR);
+  });
+  it('errorMessageOf: 펼쳐 만든 표의 문구를 먼저 쓰고, 객체 기본 속성 이름은 code로 보지 않는다', () => {
+    const table = { ...ERROR_MESSAGES, ONLY_HERE: '여기만 있는 문구' };
+    assert.equal(errorMessageOf(table, 'ONLY_HERE', 503), '여기만 있는 문구');
+    assert.equal(errorMessageOf(table, 'SERVER_BUSY', 503), ERROR_MESSAGES.SERVER_BUSY);
+    assert.equal(errorMessageOf(table, 'toString', 500), ERROR_MESSAGES.INTERNAL_SERVER_ERROR);
+    assert.equal(errorMessageOf(table, undefined, 0), ERROR_MESSAGES.UNKNOWN_ERROR);
   });
 });

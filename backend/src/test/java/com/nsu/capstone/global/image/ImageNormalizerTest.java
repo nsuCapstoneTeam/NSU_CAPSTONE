@@ -1,4 +1,4 @@
-package com.nsu.capstone.profileimage;
+package com.nsu.capstone.global.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,6 +23,7 @@ import java.awt.image.Raster;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.DeflaterOutputStream;
@@ -52,11 +54,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
-/** 이미지 처리(ADR profile_image/00 테스트 기준 I). */
+/** 이미지 처리(ADR profile_image/00 테스트 기준 I, event_stage_plan/00 C2). 출력 512px 설정은 프로필 이미지의 값이다. */
 @ExtendWith(OutputCaptureExtension.class)
-class ProfileImageCodecTest {
+public class ImageNormalizerTest {
 
-    private final ProfileImageCodec codec = new ProfileImageCodec();
+    private static final ErrorCode FORMAT_ERROR = ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT;
+    private static final ErrorCode DIMENSIONS_ERROR = ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE;
+
+    private final ImageNormalizer codec = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR);
 
     @ParameterizedTest(name = "{0} {1}x{2} -> {3}x{4}")
     @CsvSource({
@@ -70,13 +75,155 @@ class ProfileImageCodecTest {
             String format, int width, int height, int expectedWidth, int expectedHeight) {
         NormalizedImage result = codec.normalize(encode(filled(width, height, Color.BLUE), format));
 
-        assertThat(result.jpeg()).startsWith(0xFF, 0xD8, 0xFF);
+        assertThat(bytes(result)).startsWith(0xFF, 0xD8, 0xFF);
         assertThat(result.width()).isEqualTo(expectedWidth);
         assertThat(result.height()).isEqualTo(expectedHeight);
-        BufferedImage stored = decode(result.jpeg());
+        BufferedImage stored = decode(bytes(result));
         assertThat(stored.getWidth()).isEqualTo(expectedWidth);
         assertThat(stored.getHeight()).isEqualTo(expectedHeight);
         assertColor(stored, expectedWidth / 2, expectedHeight / 2, Color.BLUE);
+    }
+
+    /** 출력 512px는 옮기기 전과 같은 간격으로 읽는다. 프로필 이미지의 동작이 바뀌지 않는다(ADR event_stage_plan/00 C2). */
+    @ParameterizedTest(name = "{0}x{1}, 픽셀당 {2}바이트")
+    @CsvSource({
+        "100, 50, 4",
+        "1000, 500, 4",
+        "1024, 1024, 4",
+        "2047, 2047, 12",
+        "7000, 3500, 4",
+        "8192, 1, 4",
+        "7071, 7071, 8",
+        "8192, 6103, 8",
+        "4000, 3000, 3",
+    })
+    void 출력_512px의_건너뛰기_간격은_옮기기_전_식과_같다(int width, int height, int bytesPerPixel) {
+        int before = Math.max(1, Math.max(width, height) / 1024);
+
+        assertThat(ImageNormalizer.subsamplingStep(width, height, bytesPerPixel, 512))
+                .isEqualTo(before);
+    }
+
+    /** 출력 2,048px면 같은 식으로는 5,000만 화소를 그대로 펼친다. 펼친 버퍼를 48MiB 이하로 묶는 가장 작은 간격을 쓴다(ADR event_stage_plan/00 D4). */
+    @ParameterizedTest(name = "{0}x{1}, 픽셀당 {2}바이트")
+    @CsvSource({
+        "8000, 6000, 3",
+        "8000, 6000, 8",
+        "8000, 6000, 12",
+        "8192, 6103, 8",
+        "7071, 7071, 4",
+        "4096, 3072, 4",
+        "2048, 1536, 4",
+        "2047, 100, 12",
+        "8192, 1, 8",
+    })
+    void 출력_2048px는_펼친_버퍼가_48MiB_이하가_되는_가장_작은_간격이다(int width, int height, int bytesPerPixel) {
+        long budget = 48L * 1024 * 1024;
+        int step = ImageNormalizer.subsamplingStep(width, height, bytesPerPixel, 2048);
+
+        assertThat(bufferBytes(width, height, bytesPerPixel, step)).isLessThanOrEqualTo(budget);
+        int floor = Math.max(1, Math.max(width, height) / 4096);
+        if (step > floor) {
+            assertThat(bufferBytes(width, height, bytesPerPixel, step - 1)).isGreaterThan(budget);
+        }
+    }
+
+    private static long bufferBytes(int width, int height, int bytesPerPixel, int step) {
+        return (long) Math.ceilDiv(width, step) * Math.ceilDiv(height, step) * bytesPerPixel;
+    }
+
+    /**
+     * 펼친 버퍼를 머리말이 아니라 디코더가 실제로 만든 이미지로 잰다. 투명색(tRNS)이 든 16비트 RGB와 회색+투명 PNG는 원본보다 큰 이미지를
+     * 만든다(ADR event_stage_plan/00 C1).
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void 출력_2048px에서_실제로_펼친_버퍼는_48MiB_이하다(String kind, byte[] png) {
+        AtomicLong decodedBytes = new AtomicLong();
+        ImageNormalizer observed = new ImageNormalizer(2048, FORMAT_ERROR, DIMENSIONS_ERROR) {
+            @Override
+            BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
+                BufferedImage pixels = super.decodePixels(reader, param);
+                decodedBytes.set(rasterBytes(pixels));
+                return pixels;
+            }
+        };
+
+        NormalizedImage result = observed.normalize(png);
+
+        assertThat(decodedBytes.get()).isBetween(1L, 48L * 1024 * 1024);
+        assertThat(Math.max(result.width(), result.height())).isLessThanOrEqualTo(2048);
+    }
+
+    static Stream<Arguments> 출력_2048px에서_실제로_펼친_버퍼는_48MiB_이하다() {
+        return Stream.of(
+                Arguments.of("RGB 8비트 8000x6000", rawPng(8000, 6000, 8, 2, null)),
+                Arguments.of("RGBA 16비트 8000x6000", rawPng(8000, 6000, 16, 6, null)),
+                Arguments.of("RGB 16비트 + tRNS 8000x6000", rawPng(8000, 6000, 16, 2, new byte[6])),
+                Arguments.of("회색+투명 8비트 8000x6000", rawPng(8000, 6000, 8, 4, null)));
+    }
+
+    /** 디코더가 만든 이미지의 래스터 바이트. 회색+투명은 밝기를 지키려고 만드는 4바이트 사본까지 센다. */
+    private static long rasterBytes(BufferedImage image) {
+        DataBuffer buffer = image.getRaster().getDataBuffer();
+        long bytes =
+                (long) buffer.getSize() * buffer.getNumBanks() * (DataBuffer.getDataTypeSize(buffer.getDataType()) / 8);
+        ColorModel model = image.getColorModel();
+        if (model.getColorSpace().getType() == ColorSpace.TYPE_GRAY && model.hasAlpha()) {
+            bytes += (long) image.getWidth() * image.getHeight() * 4;
+        }
+        return bytes;
+    }
+
+    /** 모든 픽셀이 0인 PNG. 메모리에 이미지를 만들지 않고 행을 하나씩 압축해 쓴다. */
+    static byte[] rawPng(int width, int height, int bitDepth, int colorType, byte[] transparency) {
+        int channels = switch (colorType) {
+            case 0 -> 1;
+            case 2 -> 3;
+            case 4 -> 2;
+            case 6 -> 4;
+            default -> throw new IllegalArgumentException("지원하지 않는 색 유형: " + colorType);
+        };
+        byte[] row = new byte[1 + width * channels * bitDepth / 8];
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (DeflaterOutputStream deflater = new DeflaterOutputStream(compressed)) {
+            for (int y = 0; y < height; y++) {
+                deflater.write(row);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        png.writeBytes(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'});
+        png.writeBytes(pngChunk(
+                "IHDR",
+                ByteBuffer.allocate(13)
+                        .putInt(width)
+                        .putInt(height)
+                        .put((byte) bitDepth)
+                        .put((byte) colorType)
+                        .put((byte) 0)
+                        .put((byte) 0)
+                        .put((byte) 0)
+                        .array()));
+        if (transparency != null) {
+            png.writeBytes(pngChunk("tRNS", transparency));
+        }
+        png.writeBytes(pngChunk("IDAT", compressed.toByteArray()));
+        png.writeBytes(pngChunk("IEND", new byte[0]));
+        return png.toByteArray();
+    }
+
+    private static byte[] pngChunk(String type, byte[] data) {
+        CRC32 crc = new CRC32();
+        crc.update(ascii(type));
+        crc.update(data);
+        return ByteBuffer.allocate(12 + data.length)
+                .putInt(data.length)
+                .put(ascii(type))
+                .put(data)
+                .putInt((int) crc.getValue())
+                .array();
     }
 
     @Test
@@ -85,13 +232,13 @@ class ProfileImageCodecTest {
 
         NormalizedImage result = codec.normalize(encode(transparent, "png"));
 
-        assertColor(decode(result.jpeg()), 10, 10, Color.WHITE);
+        assertColor(decode(bytes(result)), 10, 10, Color.WHITE);
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void JPEG와_PNG가_아닌_파일은_형식_오류다(String kind, byte[] file) {
-        assertRejected(file, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        assertRejected(file, FORMAT_ERROR);
     }
 
     static Stream<Arguments> JPEG와_PNG가_아닌_파일은_형식_오류다() {
@@ -118,7 +265,7 @@ class ProfileImageCodecTest {
     /** JDK는 디코딩 중의 OutOfMemoryError를 IIOException으로 감싼다. 파일 문제가 아니라 서버 문제라 400이 아니라 500으로 간다. */
     @Test
     void 원인이_Error면_서버_오류로_넘기고_ERROR로_남긴다() {
-        Logger logger = (Logger) LoggerFactory.getLogger(ProfileImageCodec.class);
+        Logger logger = (Logger) LoggerFactory.getLogger(ImageNormalizer.class);
         ListAppender<ILoggingEvent> logs = new ListAppender<>();
         logs.start();
         logger.addAppender(logs);
@@ -137,8 +284,8 @@ class ProfileImageCodecTest {
         });
     }
 
-    private static ProfileImageCodec failingWith(Exception failure) {
-        return new ProfileImageCodec() {
+    private static ImageNormalizer failingWith(Exception failure) {
+        return new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 if (failure instanceof IOException io) {
@@ -174,15 +321,15 @@ class ProfileImageCodecTest {
     @ParameterizedTest
     @CsvSource({"8193, 1", "1, 8193", "7072, 7071", "65000, 65000"})
     void 크기를_넘는_이미지는_머리말만_보고_거절한다(int width, int height) {
-        assertRejected(jpegClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
-        assertRejected(pngClaiming(width, height), ErrorCode.PROFILE_IMAGE_DIMENSIONS_OUT_OF_RANGE);
+        assertRejected(jpegClaiming(width, height), DIMENSIONS_ERROR);
+        assertRejected(pngClaiming(width, height), DIMENSIONS_ERROR);
     }
 
     /** 통째로 펼치면 입력 하나에 힙 수백 MiB가 든다(ADR D4 실측). 건너뛰며 읽는다. */
     @Test
     void 큰_이미지는_긴_변_2048px_아래로_건너뛰며_펼친다() {
         AtomicInteger decodedLongSide = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 BufferedImage pixels = super.decodePixels(reader, param);
@@ -202,7 +349,7 @@ class ProfileImageCodecTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void 끝까지_읽을_수_없거나_CMYK_YCCK면_형식_오류다(String kind, byte[] file) {
-        assertRejected(file, ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        assertRejected(file, FORMAT_ERROR);
     }
 
     static Stream<Arguments> 끝까지_읽을_수_없거나_CMYK_YCCK면_형식_오류다() {
@@ -262,7 +409,7 @@ class ProfileImageCodecTest {
     @Test
     void scan이_51개면_디코더를_부르지_않고_거절한다() {
         AtomicInteger decodes = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 decodes.incrementAndGet();
@@ -273,7 +420,7 @@ class ProfileImageCodecTest {
         assertThatThrownBy(() -> observed.normalize(progressiveJpeg(64, 64, 51)))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FORMAT_ERROR));
         assertThat(decodes).hasValue(0);
     }
 
@@ -284,7 +431,7 @@ class ProfileImageCodecTest {
     @Test
     void 예약_마커_뒤에_scan을_숨긴_JPEG는_디코더를_부르지_않고_거절한다() {
         AtomicInteger decodes = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 decodes.incrementAndGet();
@@ -295,7 +442,7 @@ class ProfileImageCodecTest {
         assertThatThrownBy(() -> observed.normalize(jpegHidingScans(0x02, 60)))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
-                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT));
+                        e -> assertThat(e.getErrorCode()).isEqualTo(FORMAT_ERROR));
         assertThat(decodes).hasValue(0);
     }
 
@@ -304,7 +451,7 @@ class ProfileImageCodecTest {
     @ValueSource(
             ints = {0xDE, 0xDF, 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB, 0xFC, 0xFD})
     void 확장_마커_뒤에_scan을_숨긴_JPEG도_거절한다(int marker) {
-        assertRejected(jpegHidingScans(marker, 60), ErrorCode.UNSUPPORTED_PROFILE_IMAGE_FORMAT);
+        assertRejected(jpegHidingScans(marker, 60), FORMAT_ERROR);
     }
 
     /** restart 간격 1인 scan 뒤에 이 마커(길이 65535로 읽힌다)를 두고 그 안에 scan을 넣는다. */
@@ -337,7 +484,7 @@ class ProfileImageCodecTest {
     @Test
     void 디코더에도_scan_상한을_건다() {
         AtomicInteger lastPass = new AtomicInteger();
-        ProfileImageCodec observed = new ProfileImageCodec() {
+        ImageNormalizer observed = new ImageNormalizer(512, FORMAT_ERROR, DIMENSIONS_ERROR) {
             @Override
             BufferedImage decodePixels(ImageReader reader, ImageReadParam param) throws IOException {
                 lastPass.set(param.getSourceMaxProgressivePass());
@@ -406,7 +553,7 @@ class ProfileImageCodecTest {
 
         assertThat(result.width()).isEqualTo(80);
         assertThat(result.height()).isEqualTo(40);
-        BufferedImage stored = decode(result.jpeg());
+        BufferedImage stored = decode(bytes(result));
         assertColor(stored, 20, 10, Color.RED);
         assertColor(stored, 60, 10, Color.GREEN);
         assertColor(stored, 20, 30, Color.BLUE);
@@ -476,7 +623,7 @@ class ProfileImageCodecTest {
                 0xFE,
                 ascii("secret comment"));
 
-        byte[] stored = codec.normalize(tagged).jpeg();
+        byte[] stored = bytes(codec.normalize(tagged));
 
         assertThat(new String(stored, StandardCharsets.ISO_8859_1))
                 .doesNotContain("Exif", "ICC_PROFILE", "secret comment");
@@ -486,7 +633,7 @@ class ProfileImageCodecTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource
     void 회색_이미지의_밝기를_그대로_둔다(String kind, byte[] file) {
-        assertColor(decode(codec.normalize(file).jpeg()), 8, 8, new Color(128, 128, 128));
+        assertColor(decode(bytes(codec.normalize(file))), 8, 8, new Color(128, 128, 128));
     }
 
     static Stream<Arguments> 회색_이미지의_밝기를_그대로_둔다() {
@@ -566,7 +713,7 @@ class ProfileImageCodecTest {
         IndexColorModel palette = new IndexColorModel(1, 2, new byte[] {0, 0}, new byte[] {0, 0}, new byte[] {0, 0}, 0);
         BufferedImage allTransparent = new BufferedImage(16, 16, BufferedImage.TYPE_BYTE_BINARY, palette);
 
-        assertColor(decode(codec.normalize(encode(allTransparent, "png")).jpeg()), 8, 8, Color.WHITE);
+        assertColor(decode(bytes(codec.normalize(encode(allTransparent, "png")))), 8, 8, Color.WHITE);
     }
 
     @Test
@@ -579,7 +726,7 @@ class ProfileImageCodecTest {
         byte[] jpeg = withSegment(encode(filled(16, 16, new Color(128, 128, 128)), "jpeg"), 0xE2, payload);
 
         // 선형 RGB의 128은 sRGB로 188이다
-        assertColor(decode(codec.normalize(jpeg).jpeg()), 8, 8, new Color(188, 188, 188));
+        assertColor(decode(bytes(codec.normalize(jpeg))), 8, 8, new Color(188, 188, 188));
     }
 
     private static byte[] withSegment(byte[] jpeg, int marker, byte[] payload) {
@@ -616,7 +763,16 @@ class ProfileImageCodecTest {
         throw new IllegalStateException("마커가 없다: " + code);
     }
 
-    static BufferedImage filled(int width, int height, Color color) {
+    /** 저장될 JPEG 바이트. 공개 API가 배열을 주지 않으므로 스트림으로 읽는다. */
+    static byte[] bytes(NormalizedImage image) {
+        try (InputStream in = image.openStream()) {
+            return in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public static BufferedImage filled(int width, int height, Color color) {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         graphics.setColor(color);
@@ -625,7 +781,7 @@ class ProfileImageCodecTest {
         return image;
     }
 
-    static byte[] encode(BufferedImage image, String format) {
+    public static byte[] encode(BufferedImage image, String format) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try {
             assertThat(ImageIO.write(image, format, bytes))

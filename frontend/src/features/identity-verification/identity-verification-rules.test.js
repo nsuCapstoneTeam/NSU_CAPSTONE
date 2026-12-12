@@ -94,3 +94,11 @@ describe('문구', () => {
     }
   });
 });
+
+describe('failureAction: 서버가 바쁠 때 (NSU-261)', () => {
+  it('시작에서는 안내만, 완료에서는 결과를 모르니 같은 ID로 다시 확인', () => {
+    assert.equal(failureAction({ code: 'SERVER_BUSY' }, 'start').next, 'stop');
+    assert.equal(failureAction({ code: 'SERVER_BUSY' }, 'complete').next, 'recheck');
+    assert.match(failureAction({ code: 'SERVER_BUSY' }, 'start').message, /서버가 바빠/);
+  });
+});

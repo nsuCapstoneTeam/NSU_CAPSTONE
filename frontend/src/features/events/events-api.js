@@ -36,6 +36,8 @@ export const EVENT_ERRORS = {
   DEMO_WRITE_NOT_ALLOWED: { title: '이 계정으로는 행사를 등록할 수 없어요.', body: '시연 서버에서는 팀 계정만 행사를 등록할 수 있어요.' },
   EVENT_REGISTRATION_UNAVAILABLE: NETWORK,
   INTERNAL_SERVER_ERROR: NETWORK,
+  // DB 연결이 꽉 참 (503, 백엔드 NSU-226, NSU-261). 5xx라 자동 재시도(1·2·4초) 뒤에 이 안내가 보인다
+  SERVER_BUSY: NETWORK,
   NETWORK_ERROR: NETWORK,
   ACCOUNT_CHANGED: {
     title: '로그인한 계정이 바뀌어 등록을 멈췄어요.',
@@ -46,17 +48,21 @@ export const EVENT_ERRORS = {
   UNKNOWN_ERROR: { title: '알 수 없는 문제가 생겼어요.', body: '잠시 뒤 다시 시도해 주세요.' },
 };
 
+// 오류 코드 → 화면 안내. 표에 없는 code라도 HTTP 상태가 5xx면 다시 시도 안내 (NSU-261)
+const noticeOf = (code, status) =>
+  (code && Object.hasOwn(EVENT_ERRORS, code) ? EVENT_ERRORS[code] : null) ??
+  (status >= 500 ? NETWORK : EVENT_ERRORS.UNKNOWN_ERROR);
+
 // 행사 API 실패. code로 어떤 실패인지 구분하고, notice()로 화면 안내를 얻음
 export class EventsApiError extends Error {
   constructor(code, status = 0) {
-    const notice = EVENT_ERRORS[code] ?? EVENT_ERRORS.UNKNOWN_ERROR;
-    super(notice.title);
+    super(noticeOf(code, status).title);
     this.name = 'EventsApiError';
     this.code = code;
     this.status = status;
   }
   notice() {
-    return EVENT_ERRORS[this.code] ?? EVENT_ERRORS.UNKNOWN_ERROR;
+    return noticeOf(this.code, this.status);
   }
 }
 export const noticeFor = (error) =>

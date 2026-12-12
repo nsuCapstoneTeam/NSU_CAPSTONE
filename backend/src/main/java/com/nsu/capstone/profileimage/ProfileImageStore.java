@@ -1,5 +1,6 @@
 package com.nsu.capstone.profileimage;
 
+import com.nsu.capstone.global.image.NormalizedImage;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Optional;
@@ -9,7 +10,7 @@ import java.util.Set;
 interface ProfileImageStore {
 
     /** Content-Type과 Cache-Control 메타데이터를 함께 쓴다. */
-    void put(String objectKey, byte[] jpeg);
+    void put(String objectKey, NormalizedImage image);
 
     /** 지운 객체가 이전 버전으로 남는 버킷이거나 확인하지 못하면 {@link IllegalStateException}을 던진다. */
     void requirePermanentDeletes();
