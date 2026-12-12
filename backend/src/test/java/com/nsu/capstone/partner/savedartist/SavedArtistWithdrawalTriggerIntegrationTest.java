@@ -142,6 +142,7 @@ class SavedArtistWithdrawalTriggerIntegrationTest extends SavedArtistIntegration
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_artist_profile");
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_withdrawal_delete_audio_url_issuances");
                 statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_erase_profile_image_on_withdrawal");
+                statement.execute("ALTER TABLE users DISABLE TRIGGER trg_users_erase_offers_on_withdrawal");
                 assertThatThrownBy(() -> statement.executeUpdate(
                                 "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + partner.getId() + "'"))
                         .isInstanceOf(SQLException.class)
