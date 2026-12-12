@@ -254,14 +254,14 @@ class OfferSchemaIntegrationTest extends OfferIntegrationTestBase {
     }
 
     @Test
-    void 변경_가드는_상태만_끝내고_닫힌_시각을_비워_둔_변경도_가드_이름으로_거절한다() throws Exception {
+    void 변경_가드는_상태만_끝내는_변경에_닫힌_시각을_트리거가_채운다() throws Exception {
         UUID sent = UUID.randomUUID();
         insertOffer(sent, newEvent(), partner, artist, "ARTIST", "SENT");
 
-        assertThatThrownBy(() -> jdbcTemplate.update("UPDATE offers SET status = 'CANCELLED' WHERE id = ?", sent))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessageContaining("offers_update_guard");
-        assertThat(offerStatus(sent)).isEqualTo("SENT");
+        jdbcTemplate.update("UPDATE offers SET status = 'CANCELLED' WHERE id = ?", sent);
+
+        assertThat(offerStatus(sent)).isEqualTo("CANCELLED");
+        assertThat(offerClosed(sent)).isTrue();
     }
 
     /** 제약 자체를 확인하려고 삽입 가드를 잠시 끈다. 끈 동안 다른 테스트가 같은 표에 쓰지 않는다(클래스 안에서 차례로 돈다). */

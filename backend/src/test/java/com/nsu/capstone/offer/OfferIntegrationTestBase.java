@@ -120,13 +120,16 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
 
     /**
      * 앱을 거치지 않고 섭외 건 한 행을 넣는다(운영자 SQL처럼). 새 행은 SENT여야 하므로(삽입 가드) 끝난 상태는 SENT로 넣은
-     * 뒤 바꾼다(변경 가드가 허용하는 유일한 전이).
+     * 뒤 바꾼다(변경 가드가 허용하는 유일한 전이). 보낸 시각과 닫은 시각은 트리거가 정한다(ADR offers/00 결정 22).
      */
     void insertOffer(UUID offerId, UUID eventId, User eventPartner, User offerArtist, String initiator, String status) {
         insertOfferAt(offerId, eventId, eventPartner, offerArtist, initiator, status, "now()");
     }
 
-    /** {@link #insertOffer}와 같고 보낸 시각을 SQL 식(예: {@code '2026-10-18 10:00:00+09'})으로 정한다. */
+    /**
+     * {@link #insertOffer}와 같고 보낸 시각을 SQL 식(예: {@code '2026-10-18 10:00:00+09'})으로 정한다. 정렬 테스트가 같은 시각이나
+     * 정해 둔 순서를 만들려고 쓰므로, 트리거가 정한 시각을 사용자 트리거를 잠시 끄고 바꾼다.
+     */
     void insertOfferAt(
             UUID offerId,
             UUID eventId,
@@ -138,14 +141,22 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
         jdbcTemplate.update(
                 "INSERT INTO offers (id, event_id, event_partner_id, artist_id, initiator, status, fee, message,"
                         + " event_revision, created_at, closed_at)"
-                        + " VALUES (?, ?, ?, ?, ?, 'SENT', 500000, '안녕하세요', 0, " + createdAtSql + ", NULL)",
+                        + " VALUES (?, ?, ?, ?, ?, 'SENT', 500000, '안녕하세요', 0, now(), NULL)",
                 offerId,
                 eventId,
                 eventPartner.getId(),
                 offerArtist.getId(),
                 initiator);
+        if (!"now()".equals(createdAtSql)) {
+            jdbcTemplate.execute("ALTER TABLE offers DISABLE TRIGGER USER");
+            try {
+                jdbcTemplate.update("UPDATE offers SET created_at = " + createdAtSql + " WHERE id = ?", offerId);
+            } finally {
+                jdbcTemplate.execute("ALTER TABLE offers ENABLE TRIGGER USER");
+            }
+        }
         if (!"SENT".equals(status)) {
-            jdbcTemplate.update("UPDATE offers SET status = ?, closed_at = now() WHERE id = ?", status, offerId);
+            jdbcTemplate.update("UPDATE offers SET status = ? WHERE id = ?", status, offerId);
         }
     }
 

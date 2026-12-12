@@ -12,7 +12,7 @@ CREATE TABLE offers (
     fee              BIGINT      NOT NULL,
     message          TEXT,
     event_revision   BIGINT      NOT NULL,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at       TIMESTAMPTZ NOT NULL,
     closed_at        TIMESTAMPTZ,
     CONSTRAINT offers_pkey PRIMARY KEY (id),
     CONSTRAINT ck_offers_initiator CHECK (initiator IN ('ARTIST', 'EVENT_PARTNER')),
@@ -40,6 +40,7 @@ CREATE INDEX offers_event_partner_idx ON offers (event_partner_id);
 -- 세션의 search_path나 같은 이름의 임시 표에 기대지 않기 위해서다(V29·V31과 같은 장치).
 
 -- 삽입 가드(결정 15): 두 당사자가 ACTIVE이고 역할이 맞고, 행사가 지워지지 않았고 등록자가 맞고, 새 행이 SENT인지 본다.
+-- created_at은 이 트리거가 잠금을 모두 얻은 뒤 정한다. 열 기본값과 now()는 잠금 대기 전 시각이다(결정 22).
 -- 지원은 REPEATABLE READ라 앱 쿼리가 스냅숏 뒤 변경을 못 본다. 그래서 최신 값을 보는 이 가드가 마지막 방어선이다(D7).
 -- 행사 행은 FOR SHARE다. FK 검사의 FOR KEY SHARE는 행사 쓰기 잠금(FOR NO KEY UPDATE)과 부딪히지 않는다.
 -- 잠금 순서는 등록자 users, 아티스트 users, 행사 순서다(D8).
@@ -66,6 +67,7 @@ BEGIN
         RAISE EXCEPTION '섭외 건 삽입 가드(offers_insert_guard): 당사자가 ACTIVE이고 역할이 맞아야 하고, 지워지지 않은 행사의 등록자가 보내야 하고, 새 행은 SENT여야 한다'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'offers_insert_guard';
     END IF;
+    NEW.created_at := clock_timestamp();
     RETURN NEW;
 END $$;
 
@@ -74,7 +76,7 @@ CREATE TRIGGER trg_offers_before_insert
     FOR EACH ROW
     EXECUTE FUNCTION offers_require_valid_insert();
 
--- 변경 가드(결정 15·21): SENT에서 CANCELLED·REJECTED로만 바뀌고 나머지 열은 그대로다.
+-- 변경 가드(결정 15·21): SENT에서 CANCELLED·REJECTED로만 바뀌고 나머지 열은 그대로다. closed_at은 이 트리거가 정한다(결정 22).
 -- 이번 범위의 변경은 이 한 번뿐이라 행 자체가 AUDIT-099의 생성·변경 감사 기록이다(결정 21). users를 잠그지 않는다
 CREATE FUNCTION offers_require_valid_update() RETURNS trigger
 LANGUAGE plpgsql
@@ -83,7 +85,6 @@ AS $$
 BEGIN
     IF OLD.status <> 'SENT'
        OR NEW.status NOT IN ('CANCELLED', 'REJECTED')
-       OR NEW.closed_at IS NULL
        OR NEW.id IS DISTINCT FROM OLD.id
        OR NEW.event_id IS DISTINCT FROM OLD.event_id
        OR NEW.event_partner_id IS DISTINCT FROM OLD.event_partner_id
@@ -96,6 +97,7 @@ BEGIN
         RAISE EXCEPTION '섭외 건 변경 가드(offers_update_guard): SENT에서 CANCELLED·REJECTED로만 바뀌고 나머지 열은 바꿀 수 없다'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'offers_update_guard';
     END IF;
+    NEW.closed_at := clock_timestamp();
     RETURN NEW;
 END $$;
 

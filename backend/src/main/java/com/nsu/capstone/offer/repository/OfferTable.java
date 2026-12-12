@@ -261,7 +261,7 @@ public class OfferTable {
     }
 
     public void close(UUID offerId, OfferStatus status) {
-        jdbc.sql("UPDATE offers SET status = :status, closed_at = now() WHERE id = :offerId")
+        jdbc.sql("UPDATE offers SET status = :status WHERE id = :offerId")
                 .param("status", status.name())
                 .param("offerId", offerId)
                 .update();
