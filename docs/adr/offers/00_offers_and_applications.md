@@ -712,7 +712,7 @@ CREATE TABLE offers (
     fee              BIGINT      NOT NULL,
     message          TEXT,
     event_revision   BIGINT      NOT NULL,
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at       TIMESTAMPTZ NOT NULL,  -- 삽입 가드가 넣는다(결정 22)
     closed_at        TIMESTAMPTZ,
     CONSTRAINT offers_pkey PRIMARY KEY (id),
     CONSTRAINT ck_offers_initiator CHECK (initiator IN ('ARTIST', 'EVENT_PARTNER')),
