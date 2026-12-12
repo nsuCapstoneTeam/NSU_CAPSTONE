@@ -44,6 +44,35 @@ class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
         assertThat(latest).containsAllEntriesOf(byCategory);
     }
 
+    /** 검색 인덱스(ADR board_posts/03 결정 6). 배포 직전 확인과 롤백 SQL이 같은 두 문자열로 판정한다. */
+    @Test
+    void 검색_인덱스는_제목과_본문의_trigram_GIN_부분_인덱스_둘이고_정의가_글자까지_같다() {
+        Map<String, String> trigram = jdbcTemplate
+                .query(
+                        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'"
+                                + " AND tablename = 'board_posts' AND indexname LIKE '%\\_trgm'",
+                        (rs, rowNum) -> Map.entry(rs.getString("indexname"), rs.getString("indexdef")))
+                .stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+
+        assertThat(trigram)
+                .containsExactlyInAnyOrderEntriesOf(Map.of(
+                        "idx_board_posts_title_trgm",
+                        "CREATE INDEX idx_board_posts_title_trgm ON public.board_posts USING gin (title gin_trgm_ops)"
+                                + " WITH (fastupdate=off) WHERE (deleted_at IS NULL)",
+                        "idx_board_posts_body_trgm",
+                        "CREATE INDEX idx_board_posts_body_trgm ON public.board_posts USING gin (body gin_trgm_ops)"
+                                + " WITH (fastupdate=off) WHERE (deleted_at IS NULL)"));
+    }
+
+    /** 이미지의 로케일이 바뀌어 한글 trigram이 비면 한글 검색이 인덱스를 못 쓴다(ADR board_posts/03 "배포 뒤 확인"). */
+    @Test
+    void 테스트_DB는_한글_trigram을_만든다() {
+        List<String> trigrams = jdbcTemplate.queryForList("SELECT unnest(show_trgm('공연장'))", String.class);
+
+        assertThat(trigrams).isNotEmpty();
+    }
+
     @Test
     void 모양이_맞는_글은_들어간다() {
         insertPost(partner, "RECRUITMENT", "송년회 듀오 찾습니다 😀", "첫 줄\n둘째\t줄");
