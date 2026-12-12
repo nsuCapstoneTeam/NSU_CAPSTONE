@@ -328,7 +328,9 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
     - 검사는 커밋 처리 직전에 돈다. 검사와 커밋 기록을 쓰는 사이의 짧은 간격은 묶지 않는다. 하루 여유에 비해 무시할 크기다.
   - `transaction_timeout`을 쓰지 않으므로 db_timeouts/00 테스트 기준 8-5의 V34 허용(`set_config('transaction_timeout', ...)`)을 없앤다. V34도 다른 마이그레이션처럼 이 `set_config`를 쓸 수 없다.
   - 35일은 RDS 자동 백업의 최대 보관 기간이다(시연 서버 설정은 1일, ADR demo_environment/02 "백업과 복구").
-- 정리는 DB가 한다. 기록 트리거가 새 기록을 넣을 때 `deleted_at`이 35일보다 오래된 기록을 같은 트랜잭션에서 지운다. 운영자가 따로 지우지 않는다. 기록 표가 35일치만 담아 작으므로 `deleted_at` 색인을 두지 않는다. 삭제가 35일 넘게 없으면 오래된 기록이 다음 삭제 때까지 남는다. 그 기록도 34일보다 오래된 백업과만 이어지고, 그런 백업으로는 이 표를 되돌리지 않는다.
+- 정리는 DB가 한다. 기록 트리거가 새 기록을 넣을 때 `deleted_at`이 35일보다 오래된 기록을 같은 트랜잭션에서 지운다. 운영자가 따로 지우지 않는다. 삭제가 35일 넘게 없으면 오래된 기록이 다음 삭제 때까지 남는다.
+  - 정리는 `deleted_at` 색인으로 만료된 기록만 찾고, 한 번에 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛰고(`FOR UPDATE SKIP LOCKED`) 지운다. 앱의 0행 삭제는 행이 없는 `id`마다 기록을 남기므로 기록 수는 링크 상한(10개)으로 묶이지 않는다. 색인이 없으면 삭제 행마다 기록 표 전체를 읽는다. 잠긴 기록을 기다리면, 두 삭제가 각자 만료된 기록의 시각을 바꾼 뒤(같은 `id` 재삭제) 서로의 기록을 지우려다 교착해 한쪽이 `503`이 된다(PR #420 Codex 지적). 건너뛴 기록과 100개를 넘는 기록은 다음 삭제가 지운다. 34일보다 오래된 백업으로는 이 표를 되돌리지 않으므로 늦게 지워져도 복원 판단은 같다.
+  - 정리를 별도 배치로 옮기지 않는다. 표 복원은 링크 표를 잠가 정리를 멈추게 해서 백업 뒤 기록이 남아 있음을 보장한다(아래 "T2 뒤에는 정리가 돌지 않는다"). 링크 표 잠금을 기다리지 않는 배치는 이 보장을 깬다. 그 기록도 34일보다 오래된 백업과만 이어지고, 그런 백업으로는 이 표를 되돌리지 않는다.
 - 34일보다 오래된 수동 스냅샷이 남아 있어도 이 표만 되돌리는 데는 쓰지 않는다. 데이터베이스 전체를 되돌리는 경우는 아래 항목대로 다른 표와 같은 기준이다.
 - 기록은 "이 회원이 이 시각에 링크 하나를 지웠다"를 회원 번호와 함께 남긴다. 영상 ID와 제목은 없지만 백업 없이도 회원을 가리키므로, 처리방침(NSU-165)에 항목과 보유 기간(35일, 회원이 탈퇴하면 바로)을 더한다(남은 일). 탈퇴 트리거(7번)가 그 회원의 기록을 지운다. 탈퇴한 아티스트의 행은 복원하지 않으므로 기록이 필요 없다. 기능을 없앨 때(롤백 절) 링크 표와 함께 지운다.
 - `TRUNCATE`는 행 트리거를 부르지 않아 기록이 남지 않는다. 앱과 runbook에는 `TRUNCATE`가 없다.
@@ -519,6 +521,8 @@ CREATE TABLE performance_video_link_deletions (
     deleted_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (id, artist_id)
 );
+CREATE INDEX idx_performance_video_link_deletions_deleted_at
+    ON performance_video_link_deletions (deleted_at);
 
 CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
 LANGUAGE plpgsql
@@ -529,8 +533,11 @@ BEGIN
                    ' ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
         USING OLD.id, OLD.artist_id;
     -- 35일보다 오래된 기록은 복원에 쓰이지 않는다(15번). 운영자 작업 없이 여기서 정리한다.
-    EXECUTE format('DELETE FROM %I.performance_video_link_deletions WHERE deleted_at < now() - interval ''35 days''',
-                   TG_TABLE_SCHEMA);
+    -- 색인으로 만료된 기록만 찾고, 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛴다(기다리면 교착).
+    EXECUTE format('DELETE FROM %1$I.performance_video_link_deletions WHERE (id, artist_id) IN ('
+                   'SELECT id, artist_id FROM %1$I.performance_video_link_deletions'
+                   ' WHERE deleted_at < now() - interval ''35 days'''
+                   ' ORDER BY deleted_at LIMIT 100 FOR UPDATE SKIP LOCKED)', TG_TABLE_SCHEMA);
     RETURN NULL;
 END $$;
 
@@ -587,7 +594,7 @@ CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
 - 문자열 타입: 형식이 `CHECK`로 묶이는 칸은 `TEXT`, 길이가 규칙인 제목만 `VARCHAR(60)`이다(V13·V29와 같다). PostgreSQL의 `VARCHAR(n)`은 글자(코드포인트) 수로 세서 서버 규칙과 같다.
 - FK 색인: `artist_id`가 유일 제약 색인의 첫 칸이라 따로 만들지 않는다.
 - 신고 처리 기록: 기본키 색인 하나다. 복원이 플랫폼·영상 ID로 맞추지만 35일치 신고라 작아 색인을 두지 않는다. `artist_id` FK 색인도 같은 이유로 두지 않는다(`users` 행은 지워지지 않고, 탈퇴 트리거의 정리만 이 칸으로 찾는다). FK는 runbook이 잘못 붙인 아티스트 ID를 막는다.
-- 지운 링크 기록: 기본키 `(id, artist_id)` 색인 하나다. 복원의 제외 문장이 기본키로 맞춘다. 탈퇴 트리거의 정리는 `artist_id`로 찾지만 35일치라 작아 색인을 더하지 않는다. FK는 두지 않는다. 쓰는 곳이 트리거와 앱뿐이고 탈퇴 때 지운다. 삭제마다 같은 트랜잭션에서 한 줄을 넣으므로 삭제의 잠금 순서는 그대로다(기록 표는 다른 경로가 잠그지 않는다).
+- 지운 링크 기록: 기본키 `(id, artist_id)` 색인과 `deleted_at` 색인 두 개다. 복원의 제외 문장이 기본키로 맞추고, 35일 정리가 `deleted_at` 색인으로 만료된 기록만 찾는다(15번). 탈퇴 트리거의 정리는 `artist_id`로 찾지만 기본키 색인의 첫 칸이 `id`라 쓰지 못한다. 탈퇴는 드물어 색인을 더하지 않는다. FK는 두지 않는다. 쓰는 곳이 트리거와 앱뿐이고 탈퇴 때 지운다. 삭제마다 같은 트랜잭션에서 한 줄을 넣으므로 삭제의 잠금 순서는 그대로다(기록 표는 다른 경로가 잠그지 않는다).
 - 색인: 목록(`WHERE artist_id = ? ORDER BY created_at DESC, id DESC`)은 유일 제약 색인으로 행을 찾고 10개 이하를 메모리에서 정렬한다. 정렬용 색인은 더하지 않는다.
 - 잠금 순서: 추가는 `users` → advisory → 행, 탈퇴는 `users` → 행이다. 방향이 같아 교착이 없다. runbook 신고 처리는 링크 표 → 기록 표 순으로 잡아 복원과 같다(15번). 기록 `INSERT`의 FK가 `users` 행에 거는 `FOR KEY SHARE`는 탈퇴 `UPDATE`(키가 아닌 칸)와 충돌하지 않는다. 트랜잭션 안에서 외부 호출을 하지 않는다.
 - 마이그레이션 잠금: `CREATE TABLE`의 FK와 `users` 트리거가 `users`에 `SHARE ROW EXCLUSIVE`를 잡는다. 빈 표 생성이라 잠금 시간은 짧고, 3초 안에 잡지 못하면 실패한다.
