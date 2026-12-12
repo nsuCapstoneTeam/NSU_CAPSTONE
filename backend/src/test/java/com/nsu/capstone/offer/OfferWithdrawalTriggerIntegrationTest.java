@@ -51,6 +51,20 @@ class OfferWithdrawalTriggerIntegrationTest extends OfferIntegrationTestBase {
     }
 
     @Test
+    void 탈퇴_절차로_아티스트가_탈퇴하면_그_아티스트의_지원과_받은_섭외_요청이_지워지고_다른_아티스트의_섭외_건은_남는다() {
+        assertThat(withdrawAccount(artist)).isEqualTo("WITHDRAWN");
+
+        assertThat(pairs()).containsExactlyInAnyOrder(pair(partner, otherArtist), pair(otherPartner, otherArtist));
+    }
+
+    @Test
+    void 탈퇴_절차로_등록자가_탈퇴하면_그_등록자가_보낸_섭외_요청과_행사에_온_지원이_지워지고_다른_등록자의_섭외_건은_남는다() {
+        assertThat(withdrawAccount(partner)).isEqualTo("WITHDRAWN");
+
+        assertThat(pairs()).containsExactlyInAnyOrder(pair(otherPartner, artist), pair(otherPartner, otherArtist));
+    }
+
+    @Test
     void 정지하면_섭외_건이_남는다() {
         changeStatus(partner, "SUSPENDED");
         changeStatus(artist, "SUSPENDED");
@@ -99,6 +113,10 @@ class OfferWithdrawalTriggerIntegrationTest extends OfferIntegrationTestBase {
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM users WHERE id = ?", String.class, partner.getId()))
                 .isEqualTo("ACTIVE");
         assertThat(pairs()).hasSize(4);
+    }
+
+    private String withdrawAccount(User user) {
+        return jdbcTemplate.queryForObject("SELECT withdraw_account(?)", String.class, user.getId());
     }
 
     private List<String> pairs() {
