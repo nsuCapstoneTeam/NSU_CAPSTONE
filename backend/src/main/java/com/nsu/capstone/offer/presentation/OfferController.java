@@ -5,7 +5,7 @@ import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
-import com.nsu.capstone.offer.application.OfferService;
+import com.nsu.capstone.offer.application.OfferWrites;
 import com.nsu.capstone.offer.presentation.dto.ApplicationRequest;
 import com.nsu.capstone.offer.presentation.dto.OfferResponse;
 import com.nsu.capstone.offer.repository.OfferRow;
@@ -38,7 +38,7 @@ public class OfferController {
     private static final Pattern LOWERCASE_UUID =
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
-    private final OfferService offerService;
+    private final OfferWrites offerWrites;
 
     @PostMapping("/api/v1/events/{eventId}/applications")
     @ResponseStatus(HttpStatus.CREATED)
@@ -46,7 +46,7 @@ public class OfferController {
     @ApiResponse(responseCode = "201")
     public OfferResponse apply(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody ApplicationRequest request) {
-        OfferRow offer = offerService.apply(
+        OfferRow offer = offerWrites.apply(
                 UUID.fromString(jwt.getSubject()), eventId(eventId), request.fee(), request.message());
         return OfferResponse.of(offer, offer.eventRevision());
     }
@@ -56,7 +56,7 @@ public class OfferController {
     @UserRequestLimit(RequestBudget.OFFER)
     @ApiResponse(responseCode = "204")
     public void cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
-        offerService.cancel(UUID.fromString(jwt.getSubject()), offerId(offerId));
+        offerWrites.cancel(UUID.fromString(jwt.getSubject()), offerId(offerId));
     }
 
     @PutMapping("/api/v1/offers/{offerId}/rejection")
@@ -64,7 +64,7 @@ public class OfferController {
     @UserRequestLimit(RequestBudget.OFFER)
     @ApiResponse(responseCode = "204")
     public void reject(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
-        offerService.reject(UUID.fromString(jwt.getSubject()), offerId(offerId));
+        offerWrites.reject(UUID.fromString(jwt.getSubject()), offerId(offerId));
     }
 
     private static UUID eventId(String value) {

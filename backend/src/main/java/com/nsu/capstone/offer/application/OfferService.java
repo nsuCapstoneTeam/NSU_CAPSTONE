@@ -68,6 +68,19 @@ public class OfferService {
                 event.getRevision());
     }
 
+    /**
+     * 같은 쌍이 이미 있어 보내기가 실패한 뒤, 새 트랜잭션에서 이유를 다시 읽는다. 진행 중인 섭외 건이 있으면
+     * OFFER_ALREADY_EXISTS, 보내는 방향으로 거절된 적이 있으면 OFFER_REJECTED, 둘 다 아니면(그 사이 취소됐으면)
+     * OFFER_BUSY다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, readOnly = true)
+    public ErrorCode reasonForDuplicate(UUID eventId, UUID artistId, OfferInitiator initiator) {
+        if (table.hasSent(eventId, artistId)) {
+            return ErrorCode.OFFER_ALREADY_EXISTS;
+        }
+        return table.hasRejected(eventId, artistId, initiator) ? ErrorCode.OFFER_REJECTED : ErrorCode.OFFER_BUSY;
+    }
+
     /** 보낸 쪽이 취소한다. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void cancel(UUID userId, UUID offerId) {
