@@ -44,6 +44,14 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
         giveArtistProfile(artist, "노을밴드");
     }
 
+    /** 지원할 수 있는 아티스트를 하나 더 만든다. */
+    User newArtist(String email) {
+        User created = newUser(UserRole.ARTIST, email);
+        verifyIdentity(created);
+        giveArtistProfile(created, "활동명 " + email);
+        return created;
+    }
+
     /** 이 아티스트에게 SANDBOX 실명 본인확인 기록을 직접 만든다. */
     void verifyIdentity(User user) {
         UUID attemptId = uuidV7Generator.generate();
@@ -89,10 +97,22 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
      * 뒤 바꾼다(변경 가드가 허용하는 유일한 전이).
      */
     void insertOffer(UUID offerId, UUID eventId, User eventPartner, User offerArtist, String initiator, String status) {
+        insertOfferAt(offerId, eventId, eventPartner, offerArtist, initiator, status, "now()");
+    }
+
+    /** {@link #insertOffer}와 같고 보낸 시각을 SQL 식(예: {@code '2026-10-18 10:00:00+09'})으로 정한다. */
+    void insertOfferAt(
+            UUID offerId,
+            UUID eventId,
+            User eventPartner,
+            User offerArtist,
+            String initiator,
+            String status,
+            String createdAtSql) {
         jdbcTemplate.update(
                 "INSERT INTO offers (id, event_id, event_partner_id, artist_id, initiator, status, fee, message,"
                         + " event_revision, created_at, closed_at)"
-                        + " VALUES (?, ?, ?, ?, ?, 'SENT', 500000, '안녕하세요', 0, now(), NULL)",
+                        + " VALUES (?, ?, ?, ?, ?, 'SENT', 500000, '안녕하세요', 0, " + createdAtSql + ", NULL)",
                 offerId,
                 eventId,
                 eventPartner.getId(),
