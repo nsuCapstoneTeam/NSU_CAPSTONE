@@ -1,0 +1,61 @@
+package com.nsu.capstone.offer.presentation;
+
+import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.exception.ErrorResponse;
+import com.nsu.capstone.global.requestlimit.RequestBudget;
+import com.nsu.capstone.global.requestlimit.UserRequestLimit;
+import com.nsu.capstone.offer.application.OfferService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@ApiResponse(
+        responseCode = "401",
+        description = "AUTHENTICATION_REQUIRED",
+        content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+@Tag(name = "섭외")
+@RequiredArgsConstructor
+public class OfferController {
+
+    private static final Pattern LOWERCASE_UUID =
+            Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+
+    private final OfferService offerService;
+
+    @PutMapping("/api/v1/offers/{offerId}/cancellation")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @UserRequestLimit(RequestBudget.OFFER)
+    @ApiResponse(responseCode = "204")
+    public void cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
+        offerService.cancel(UUID.fromString(jwt.getSubject()), offerId(offerId));
+    }
+
+    @PutMapping("/api/v1/offers/{offerId}/rejection")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @UserRequestLimit(RequestBudget.OFFER)
+    @ApiResponse(responseCode = "204")
+    public void reject(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
+        offerService.reject(UUID.fromString(jwt.getSubject()), offerId(offerId));
+    }
+
+    /** 경로 값은 문자열로 받아 직접 검사한다. UUID 타입으로 받으면 변환 실패가 Spring 표준 400이 된다(00 §8). */
+    private static UUID offerId(String value) {
+        if (!LOWERCASE_UUID.matcher(value).matches()) {
+            throw new BusinessException(ErrorCode.INVALID_OFFER_ID);
+        }
+        return UUID.fromString(value);
+    }
+}

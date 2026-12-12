@@ -1,11 +1,14 @@
 package com.nsu.capstone.offer;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.web.servlet.ResultActions;
 
 /** 섭외 건 통합 테스트의 공통 준비(ADR offers/00, 계약 22). */
 abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
@@ -55,6 +58,27 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
 
     void changeStatus(User user, String status) {
         jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, user.getId());
+    }
+
+    ResultActions putOffer(User caller, UUID offerId, String action) throws Exception {
+        return mockMvc.perform(put("/api/v1/offers/" + offerId + "/" + action).header("Authorization", bearer(caller)));
+    }
+
+    ResultActions reject(User caller, UUID offerId) throws Exception {
+        return putOffer(caller, offerId, "rejection");
+    }
+
+    ResultActions cancel(User caller, UUID offerId) throws Exception {
+        return putOffer(caller, offerId, "cancellation");
+    }
+
+    String offerStatus(UUID offerId) {
+        return jdbcTemplate.queryForObject("SELECT status FROM offers WHERE id = ?", String.class, offerId);
+    }
+
+    boolean offerClosed(UUID offerId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT closed_at IS NOT NULL FROM offers WHERE id = ?", Boolean.class, offerId);
     }
 
     long offerRows() {
