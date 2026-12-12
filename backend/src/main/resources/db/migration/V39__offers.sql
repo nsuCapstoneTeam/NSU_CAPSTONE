@@ -1,4 +1,4 @@
--- 섭외 건: 지원과 섭외 요청 (API 22, ADR offers/00). 번호 37은 임시다(머지 때 맞춘다).
+-- 섭외 건: 지원과 섭외 요청 (API 22, ADR offers/00).
 -- FK를 만들고 users에 트리거를 걸 때 users·events 잠금이 필요하다. 3초 안에 얻지 못하면 마이그레이션을 실패시킨다.
 SET LOCAL lock_timeout = '3s';
 
