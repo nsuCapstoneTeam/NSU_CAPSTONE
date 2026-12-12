@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -41,6 +42,17 @@ class StagePlanDecodeSlotSharingIntegrationTest extends StagePlanUploadTestBase 
     @BeforeAll
     static void createProfileBucket() {
         S3.createBucket(bucket -> bucket.bucket(PROFILE_BUCKET));
+    }
+
+    /** 올린 프로필 이미지 행이 users를 참조해 다음 테스트의 사용자 정리가 막히므로, 행과 버킷 객체를 지운다. */
+    @AfterEach
+    void deleteProfileImages() {
+        jdbcTemplate.update("DELETE FROM profile_images");
+        jdbcTemplate.update("DELETE FROM profile_image_deletions");
+        S3.listObjectsV2(request -> request.bucket(PROFILE_BUCKET))
+                .contents()
+                .forEach(object -> S3.deleteObject(
+                        request -> request.bucket(PROFILE_BUCKET).key(object.key())));
     }
 
     @DynamicPropertySource

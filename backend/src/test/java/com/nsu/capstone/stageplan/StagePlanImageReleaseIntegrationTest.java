@@ -1,6 +1,7 @@
 package com.nsu.capstone.stageplan;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -40,12 +41,15 @@ class StagePlanImageReleaseIntegrationTest extends StagePlanUploadTestBase {
         UPLOADED.set(null);
         AtomicBoolean checked = new AtomicBoolean();
         AtomicBoolean released = new AtomicBoolean();
+        AtomicBoolean collectorRan = new AtomicBoolean();
         doAnswer(call -> {
                     WeakReference<NormalizedImage> image = UPLOADED.get();
                     if (image != null) {
                         for (int i = 0; i < 5 && image.get() != null; i++) {
+                            WeakReference<Object> control = unreferenced();
                             System.gc();
                             Thread.sleep(50);
+                            collectorRan.compareAndSet(false, control.get() == null);
                         }
                         released.set(image.get() == null);
                         checked.set(true);
@@ -59,7 +63,14 @@ class StagePlanImageReleaseIntegrationTest extends StagePlanUploadTestBase {
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(checked).as("PUT 뒤에 짧은 트랜잭션이 시작됐다").isTrue();
+        // -XX:+DisableExplicitGC 같은 설정이면 System.gc()가 약한 참조를 비우지 않는다. 제어 객체도 남았으면 판정하지 않는다
+        assumeTrue(released.get() || collectorRan.get(), "System.gc()가 약한 참조를 비우지 않아 수거 여부를 판정할 수 없다");
         assertThat(released).as("짧은 트랜잭션 안에서 정규화한 이미지가 수거 가능했다").isTrue();
+    }
+
+    /** 만들자마자 강한 참조를 놓는 제어 객체. System.gc()가 실제로 약한 참조를 비우는지 가린다. */
+    private static WeakReference<Object> unreferenced() {
+        return new WeakReference<>(new Object());
     }
 
     @TestConfiguration(proxyBeanMethods = false)
