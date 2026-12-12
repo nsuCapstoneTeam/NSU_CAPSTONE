@@ -42,6 +42,30 @@ public class RedisOAuthResultStore implements OAuthResultStore {
     }
 
     @Override
+    public Optional<OAuthResult> find(String code) {
+        if (code == null || code.isBlank()) {
+            return Optional.empty();
+        }
+        String value = redisTemplate.opsForValue().get(OAuthRedisKeys.result(opaqueValueService.digest(code)));
+        if (value == null) {
+            return Optional.empty();
+        }
+        Optional<OAuthResult> result = parse(value);
+        if (result.isEmpty()) {
+            discard(code);
+        }
+        return result;
+    }
+
+    @Override
+    public void discard(String code) {
+        if (code == null || code.isBlank()) {
+            return;
+        }
+        redisTemplate.delete(OAuthRedisKeys.result(opaqueValueService.digest(code)));
+    }
+
+    @Override
     public Optional<OAuthResult> consume(String code) {
         if (code == null || code.isBlank()) {
             return Optional.empty();
@@ -67,7 +91,7 @@ public class RedisOAuthResultStore implements OAuthResultStore {
         return code;
     }
 
-    /** 읽을 수 없는 값(배포 전 형식, 깨진 값)은 이미 지워졌으므로 일회용 결과가 없는 것과 같게 본다. */
+    /** 읽을 수 없는 값(배포 전 형식, 깨진 값)은 지우고 일회용 결과가 없는 것과 같게 본다. */
     private Optional<OAuthResult> parse(String value) {
         String[] parts = value.split(SEPARATOR, 3);
         if (parts.length != 3) {

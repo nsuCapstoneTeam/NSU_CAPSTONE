@@ -3,6 +3,7 @@ package com.nsu.capstone.identity.application;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nsu.capstone.global.exception.BusinessException;
@@ -53,18 +54,20 @@ class OAuthResultServiceTest {
             value = ErrorCode.class,
             names = {"OAUTH_AUTHENTICATION_FAILED", "OAUTH_PROVIDER_UNAVAILABLE", "EMAIL_ALREADY_EXISTS"})
     void storedCallbackFailureKeepsItsErrorCode(ErrorCode stored) {
-        when(resultStore.consume(CODE)).thenReturn(Optional.of(OAuthResult.error(stored, DIGEST)));
+        storedResult(OAuthResult.error(stored, DIGEST));
 
         assertEquals(stored, exchangeError());
+        verify(resultStore).consume(CODE);
     }
 
     @Test
     void accountMissingAtExchangeIsAnExchangeFailure() {
         UUID userId = UUID.randomUUID();
-        when(resultStore.consume(CODE)).thenReturn(Optional.of(OAuthResult.login(userId, DIGEST)));
+        storedResult(OAuthResult.login(userId, DIGEST));
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
 
         assertEquals(ErrorCode.OAUTH_RESULT_INVALID, exchangeError());
+        verify(resultStore).discard(CODE);
     }
 
     @Test
@@ -72,10 +75,16 @@ class OAuthResultServiceTest {
         UUID userId = UUID.randomUUID();
         User user = mock(User.class);
         when(user.getStatus()).thenReturn(UserStatus.SUSPENDED);
-        when(resultStore.consume(CODE)).thenReturn(Optional.of(OAuthResult.login(userId, DIGEST)));
+        storedResult(OAuthResult.login(userId, DIGEST));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
 
         assertEquals(ErrorCode.OAUTH_RESULT_INVALID, exchangeError());
+        verify(resultStore).discard(CODE);
+    }
+
+    private void storedResult(OAuthResult result) {
+        when(resultStore.find(CODE)).thenReturn(Optional.of(result));
+        when(resultStore.consume(CODE)).thenReturn(Optional.of(result));
     }
 
     private ErrorCode exchangeError() {

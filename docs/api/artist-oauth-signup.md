@@ -20,7 +20,7 @@ OAuth 콜백과 결과 교환은 OAuth를 시작한 브라우저에서만 성공
 |---|---|
 | `GET /api/v1/auth/oauth/authorization/{provider}` | Provider로 `302`. 응답에 결합 쿠키 `__Host-NSU_OAUTH_BINDING`(`HttpOnly; Secure; SameSite=Lax; Path=/`, `Domain` 없음, 7분)을 내린다. 쿠키를 쓰는 응답은 이것뿐이다 |
 | `GET /api/v1/auth/oauth/callback/{registrationId}` | 쿠키 nonce가 그 흐름의 것과 맞을 때만 처리한다. 맞으면 결과 코드(성공, 또는 결합 확인 뒤의 오류)를 그 흐름에 묶어 `?code=`로 프런트에 보낸다. 맞지 않거나 쿠키가 없거나 인가 요청이 없으면, 인가 요청을 소비하지 않고 결과 코드 없이 `?error=OAUTH_AUTHENTICATION_FAILED`로 보낸다. 어느 경우든 `requestId`를 함께 싣는다(아래 "결과 화면 주소의 요청 ID") |
-| `POST /api/v1/auth/oauth/result` | 결과 코드를 꺼내고(일회용) 쿠키 nonce가 맞을 때만 응답한다. 요청 본문의 `code`가 없거나 공백이면 `400 VALIDATION_ERROR`다. 보낸 코드에 맞는 저장 결과가 없으면(만료·이미 사용 포함) `400 OAUTH_RESULT_INVALID`다. 쿠키 nonce가 맞지 않거나 쿠키가 없을 때도 같은 `400 OAUTH_RESULT_INVALID`다. 콜백 뒤 교환 전에 계정이 없어지거나 활성 상태가 아니게 된 `LOGIN` 결과도 `400 OAUTH_RESULT_INVALID`다(NSU-160). 콜백에서 저장한 실패 결과는 저장한 오류 코드 그대로 돌려준다. 결합 쿠키를 쓰거나 지우지 않는다(`Set-Cookie` 없음). 쿠키는 7분 뒤 만료된다. 늦게 도착한 응답이 같은 브라우저에서 새로 시작한 흐름의 쿠키를 지우지 못하게 하기 위해서다 |
+| `POST /api/v1/auth/oauth/result` | 결과 코드를 읽어 쿠키 nonce가 맞는지 확인하고, 결과 종류별 조회(`LOGIN`은 계정, `SIGNUP_REQUIRED`는 가입 세션)를 마친 뒤 꺼낸다(일회용). 쿠키 nonce가 맞을 때만 응답한다. 요청 본문의 `code`가 없거나 공백이면 `400 VALIDATION_ERROR`다. 보낸 코드에 맞는 저장 결과가 없으면(만료·이미 사용 포함) `400 OAUTH_RESULT_INVALID`다. 쿠키 nonce가 맞지 않거나 쿠키가 없을 때도 같은 `400 OAUTH_RESULT_INVALID`다. 콜백 뒤 교환 전에 계정이 없어지거나 활성 상태가 아니게 된 `LOGIN` 결과도 `400 OAUTH_RESULT_INVALID`다(NSU-160). 거절한 결과(쿠키 불일치 포함)는 지운다. 계정·가입 세션 조회가 실패하면 결과가 남아 같은 코드로 다시 교환할 수 있다([ADR db_timeouts/02](../adr/db_timeouts/02_connection_wait_failure_state_cleanup.md)). 쿠키 nonce가 맞는 요청이 조회하는 동안 같은 코드를 쿠키 nonce가 맞지 않는 요청이 보내 결과가 지워지면, 두 요청 모두 `400 OAUTH_RESULT_INVALID`이고 토큰은 발급되지 않는다. 사용자는 OAuth를 처음부터 다시 한다. 콜백에서 저장한 실패 결과는 저장한 오류 코드 그대로 돌려준다. 결합 쿠키를 쓰거나 지우지 않는다(`Set-Cookie` 없음). 쿠키는 7분 뒤 만료된다. 늦게 도착한 응답이 같은 브라우저에서 새로 시작한 흐름의 쿠키를 지우지 못하게 하기 위해서다 |
 
 - 프런트가 할 일은 없다. 프런트와 API가 같은 출처라서 브라우저가 쿠키를 자동으로 보낸다(`fetch` 기본값). `credentials: 'include'`를 쓸 필요가 없다.
 - 배포 전제: nginx가 `https://<도메인>/`에서 React를, `/api/`에서 Spring을 제공한다(같은 출처, HTTPS, HTTP→HTTPS 전환과 HSTS). 프록시는 `X-Forwarded-Proto`·`X-Forwarded-Host`를 넘기고 Spring은 `server.forward-headers-strategy=framework`를 쓴다. 이 설정은 신뢰 프록시에서만 요청을 받는 환경에 한정한다. nginx가 외부 `Forwarded`를 제거하고 `X-Forwarded-For`를 `$remote_addr`로 덮어쓰며 host·proto·port를 직접 설정한다. 전달 헤더를 덧붙이는 설정은 사용하지 않는다. 백엔드 포트의 외부 직접 접근을 차단한다. 구체적인 설정·배포 점검은 [backend README](../../backend/README.md#프록시-ip-신뢰-경계)를 따른다. 로컬 개발은 Vite 프록시로 같은 출처를 만들고, HTTP 개발에서만 `auth.oauth.binding-cookie-secure=false`로 개발용 쿠키 이름 `NSU_OAUTH_BINDING_DEV`를 쓴다.
@@ -153,8 +153,9 @@ User는 UUIDv7, ARTIST/ACTIVE, password_hash=NULL이다. 기존 schema를 변경
 OAuthAccount 삽입 실패는 User 삽입도 롤백한다. 실패한 트랜잭션에서 조회·저장을 계속하지 않는다.
 알려진 두 UNIQUE 제약의 SQLSTATE 23505만 중복 오류로 변환한다.
 
-- 확정 rollback 완료 통지에만 해당 소유자의 claim을 해제한다. 가입 인증 상태는 남겨 TTL 내 재시도한다.
-- commit 결과 UNKNOWN 또는 완료 통지 없는 예외에서는 즉시 해제하지 않고 유한 lease를 유지한다.
+- 확정 rollback 완료 통지를 받으면 해당 소유자의 claim을 해제한다. 가입 인증 상태는 남겨 TTL 내 재시도한다.
+- 가입 트랜잭션을 시작하지 못하면(`CannotCreateTransactionException`, 예: DB 연결 대기 초과) 쓴 것이 없으므로 바로 해당 소유자의 claim을 해제하고 원래 오류로 응답한다. 가입 인증 상태는 남아 바로 재시도할 수 있다([ADR db_timeouts/02](../adr/db_timeouts/02_connection_wait_failure_state_cleanup.md)).
+- commit 결과 UNKNOWN 또는 완료 통지 없는 그 밖의 예외에서는 즉시 해제하지 않고 유한 lease를 유지한다.
 - commit 이후 현재 소유자가 OAuth/Signup 상태, 두 채널 challenge, claim을 원자적으로 삭제한다. 받는 곳 단위 cooldown과 한도 카운터는 지우지 않고 TTL로 사라진다.
 - 이전 소유자는 교체된 claim의 상태를 해제·삭제할 수 없다. 반복 정리는 안전하다.
 - Redis 정리 실패나 소유권 만료는 DB 성공을 취소하지 않는다. 남은 상태는 기존 TTL로 만료된다.

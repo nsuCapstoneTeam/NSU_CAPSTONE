@@ -133,7 +133,8 @@ class AudioRegistrationRunIntegrationTest extends EventIntegrationTestBase {
                 transitions,
                 rejections,
                 alerts,
-                new ActiveNotifier(notifyActive, gate, client, attempts, alerts));
+                new ActiveNotifier(notifyActive, gate, client, attempts, alerts),
+                Duration.ofSeconds(60));
     }
 
     @Test

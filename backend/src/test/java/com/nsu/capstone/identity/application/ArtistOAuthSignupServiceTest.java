@@ -13,9 +13,12 @@ import com.nsu.capstone.identity.repository.*;
 import com.nsu.capstone.identity.repository.UserTermsAgreementRepository;
 import com.nsu.capstone.identity.signup.OAuthSignupStateStore;
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.NestedTransactionNotSupportedException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -49,6 +52,26 @@ class ArtistOAuthSignupServiceTest {
         assertThrows(IllegalStateException.class, () -> service.signup("session"));
         verify(states, never()).release(anyString(), anyString());
         verify(states, never()).cleanup(anyString(), anyString());
+    }
+
+    @Test
+    void transactionThatNeverStartedReleasesItsOwnClaimAndKeepsTheOriginalException() {
+        when(opaque.generate()).thenReturn("owner");
+        when(states.claim("session", "owner", UserRole.ARTIST)).thenReturn(claimed);
+        for (CannotCreateTransactionException failure : List.of(
+                new CannotCreateTransactionException("연결 대기 실패"),
+                new NestedTransactionNotSupportedException("하위 타입"))) {
+            doThrow(failure).when(persistence).createArtist(eq(claimed), any());
+
+            assertSame(failure, assertThrows(CannotCreateTransactionException.class, () -> service.signup("session")));
+        }
+        verify(states, times(2)).release("session", "owner");
+        verify(states, never()).cleanup(anyString(), anyString());
+
+        doThrow(new IllegalStateException()).when(states).release("session", "owner");
+        CannotCreateTransactionException failure = new CannotCreateTransactionException("연결 대기 실패");
+        doThrow(failure).when(persistence).createArtist(eq(claimed), any());
+        assertSame(failure, assertThrows(CannotCreateTransactionException.class, () -> service.signup("session")));
     }
 
     @Test

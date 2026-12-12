@@ -1,6 +1,7 @@
 package com.nsu.capstone.music;
 
 import com.nsu.capstone.global.exception.BusinessException;
+import com.nsu.capstone.global.exception.ErrorCode;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.function.Function;
@@ -16,6 +17,8 @@ import org.springframework.dao.DuplicateKeyException;
 @Slf4j
 @RequiredArgsConstructor
 class AudioRegistrationRun {
+
+    private static final Duration CLAIM_WRITE_RETRY_PAUSE = Duration.ofSeconds(1);
 
     private final AttemptPolicy policy;
 
@@ -35,6 +38,9 @@ class AudioRegistrationRun {
 
     private final ActiveNotifier notifier;
 
+    /** 점유가 끝나기 이만큼 전까지만 끝내는 쓰기를 다시 시도한다. 마지막 한 번이 점유 안에 끝나게 하는 여유다(ADR db_timeouts/02 Decision 3). */
+    private final Duration deadlineMargin;
+
     /** 트랜잭션 밖의 작업 스레드에서 부른다. 어떻게 끝나든 결과 한 줄을 남기고 점유를 푼다(§5·§14). */
     void process(ClaimedRevision claimed) {
         try {
@@ -46,26 +52,51 @@ class AudioRegistrationRun {
             }
             logEnding(claimed, carryOut(claimed, result));
         } catch (RuntimeException e) {
-            if (Thread.currentThread().isInterrupted()) {
-                leaveToExpiry(claimed);
+            // 전이 밖의 DB 문장이 연결을 기다리다 만 것도 세지 않는다(ADR db_timeouts/02 Decision 3)
+            if (Thread.currentThread().isInterrupted() || !waitedForConnection(e)) {
+                deferFailed(claimed, e);
                 return;
             }
-            // 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
-            logEnding(
-                    log.atWarn().setCause(e),
-                    claimed,
-                    new Ending(
-                            Level.WARN,
-                            "DEFERRED",
-                            true,
-                            "error=" + e.getClass().getSimpleName()));
-            attempts.backOff(claimed, Duration.ZERO);
+            try {
+                logEnding(
+                        claimed,
+                        release(claimed, Ending.released("error=" + e.getClass().getSimpleName())));
+            } catch (RuntimeException releaseFailure) {
+                deferFailed(claimed, releaseFailure);
+            }
+        }
+    }
+
+    private void deferFailed(ClaimedRevision claimed, RuntimeException failure) {
+        if (Thread.currentThread().isInterrupted()) {
+            leaveToExpiry(claimed);
+            return;
+        }
+        Ending ending = new Ending(
+                Level.WARN, "DEFERRED", true, "error=" + failure.getClass().getSimpleName());
+        try {
+            ending = backOff(claimed, Duration.ZERO, ending);
+        } finally {
+            // 쓰기가 실패해도 원인은 남긴다. 예외 메시지에는 S3 키 같은 값이 담길 수 있어 문장에는 종류만 넣는다. cause의 메시지는 배포 로그 출력기가 뺀다(logging/00)
+            logEnding(log.atLevel(ending.level()).setCause(failure), claimed, ending);
+        }
+    }
+
+    /** 판별 규칙을 따로 두지 않고 helper에 묻는다. helper는 연결 대기일 때만 받은 예외를 다른 예외로 바꿔 던진다. */
+    private static boolean waitedForConnection(RuntimeException failure) {
+        try {
+            MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> {
+                throw failure;
+            });
+            return false;
+        } catch (RuntimeException translated) {
+            return translated != failure;
         }
     }
 
     /** 서버가 내려가며 끊은 시도는 실패로 세지 않고 점유가 만료되게 둔다(§5). */
     private void leaveToExpiry(ClaimedRevision claimed) {
-        logEnding(claimed, new Ending(Level.INFO, "INTERRUPTED", false, ""));
+        logEnding(claimed, Ending.interrupted());
     }
 
     private Ending carryOut(ClaimedRevision claimed, AttemptResult result) {
@@ -118,8 +149,7 @@ class AudioRegistrationRun {
             return postpone(claimed, ifNotApplied, Duration.ZERO, "error=" + e.getErrorCode());
         } catch (DuplicateKeyException e) {
             // 후보에서 빠지는 곡이라 만나지 않아야 한다. uk_music_audio_revisions_active가 최종 방어선이다
-            attempts.release(claimed);
-            return new Ending(Level.ERROR, "ACTIVE_CONFLICT", false, "");
+            return release(claimed, new Ending(Level.ERROR, "ACTIVE_CONFLICT", false, ""));
         }
     }
 
@@ -186,9 +216,9 @@ class AudioRegistrationRun {
                     Duration.ZERO,
                     "error=" + e.getClass().getSimpleName());
         }
-        attempts.release(claimed);
+        // 거절한 곡은 다시 점유되지 않아, 해제가 어떻게 끝나든 알리도록 먼저 부른다
         alerts.inputRejected(outcome, reason);
-        return new Ending(Level.INFO, "INPUT_REJECTED_" + outcome, false, "");
+        return release(claimed, new Ending(Level.INFO, "INPUT_REJECTED_" + outcome, false, ""));
     }
 
     /** 원본 무결성은 AI의 판정이 아니라 기록하지 않는다. */
@@ -204,15 +234,43 @@ class AudioRegistrationRun {
 
     private Ending postpone(ClaimedRevision claimed, AttemptResult.DeferKind kind, Duration retryAfter, String detail) {
         return switch (kind) {
-            case BACKOFF -> {
-                attempts.backOff(claimed, retryAfter);
-                yield new Ending(Level.INFO, "DEFERRED", true, detail);
-            }
-            case NOT_COUNTED -> {
-                attempts.release(claimed);
-                yield new Ending(Level.INFO, "RELEASED", false, detail);
-            }
+            case BACKOFF -> backOff(claimed, retryAfter, new Ending(Level.INFO, "DEFERRED", true, detail));
+            case NOT_COUNTED -> release(claimed, Ending.released(detail));
         };
+    }
+
+    private Ending release(ClaimedRevision claimed, Ending released) {
+        return endClaim(claimed, () -> attempts.release(claimed), released);
+    }
+
+    private Ending backOff(ClaimedRevision claimed, Duration retryAfter, Ending deferred) {
+        return endClaim(claimed, () -> attempts.backOff(claimed, retryAfter), deferred);
+    }
+
+    /**
+     * 점유를 끝내는 쓰기는 모두 여기를 지난다. DB 연결 대기로 실패하면 정한 쓰기를 바꾸지 않고 점유가 끝나기 {@code deadline-margin} 전까지
+     * 같은 점유 토큰으로 다시 쓰고, 그래도 안 되면 점유 만료에 맡긴다(§9). 이미 그 시각이 지났으면 한 번 쓰고 실패하면 포기한다. 연결 대기가 아닌 실패는 그대로 올라간다.
+     */
+    private Ending endClaim(ClaimedRevision claimed, Runnable write, Ending written) {
+        while (true) {
+            try {
+                MusicTransactions.unlessConnectionWaitEnds(ErrorCode.MUSIC_UPLOAD_UNAVAILABLE, () -> {
+                    write.run();
+                    return null;
+                });
+                return written;
+            } catch (BusinessException e) {
+                if (claimed.leaseEnd().remainingMillis() <= deadlineMargin.toMillis()) {
+                    return written.pending();
+                }
+                try {
+                    pause(CLAIM_WRITE_RETRY_PAUSE);
+                } catch (IllegalStateException interrupted) {
+                    // 서버가 내려가며 끊으면 leaveToExpiry처럼 점유 만료에 맡긴다(§5)
+                    return Ending.interrupted();
+                }
+            }
+        }
     }
 
     private AttemptResult attempt(ClaimedRevision claimed) {
@@ -297,7 +355,7 @@ class AudioRegistrationRun {
         return gated(claimed, state, RegistrationSendGate.Call.PUT, allowed -> {
             AudioEmbeddingClient.RegisterReply reply = ai.register(claimed.ref(), audio);
             if (reply.refusedUnprocessed()) {
-                attempts.restoreBusy(claimed, allowed.mark().orElseThrow());
+                restoreBusy(claimed, allowed.mark().orElseThrow());
             }
             switch (reply.observation()) {
                 case RegisterObservation.Processing processing -> {
@@ -312,6 +370,25 @@ class AudioRegistrationRun {
             }
             return policy.onRegister(state, reply.observation());
         });
+    }
+
+    /**
+     * DB 연결 대기로 되돌리지 못해도 AI의 답대로 간다. 여기서 끊으면 해제로 끝나 AI가 준 {@code Retry-After}를 잃는다. 표시는 게이트가 쓴 기한까지
+     * 남는다(ADR db_timeouts/02 Decision 3).
+     */
+    private void restoreBusy(ClaimedRevision claimed, RegistrationSendGate.BusyMark mark) {
+        try {
+            attempts.restoreBusy(claimed, mark);
+        } catch (RuntimeException e) {
+            if (Thread.currentThread().isInterrupted() || !waitedForConnection(e)) {
+                throw e;
+            }
+            log.warn(
+                    "AI 처리 중 표시를 되돌리지 못해 기한까지 둔다. musicId={} audioRevision={} error={}",
+                    claimed.ref().musicId(),
+                    claimed.ref().audioRevision(),
+                    e.getClass().getSimpleName());
+        }
     }
 
     /** 모든 HTTP 호출 직전에 확인하고, 허락할 때만 {@code send}를 부른다(§6). */
@@ -333,6 +410,20 @@ class AudioRegistrationRun {
 
     /** 시도가 끝날 때 남기는 한 줄의 내용. {@code counted}는 이번 시도를 실패로 셌는지다. */
     private record Ending(Level level, String result, boolean counted, String detail) {
+
+        private static Ending interrupted() {
+            return new Ending(Level.INFO, "INTERRUPTED", false, "");
+        }
+
+        private static Ending released(String detail) {
+            return new Ending(Level.INFO, "RELEASED", false, detail);
+        }
+
+        /** 점유를 끝내는 쓰기를 하지 못해 센 것이 없다. 남기려던 결과는 {@code intended}에 둔다. */
+        private Ending pending() {
+            Level pendingLevel = level == Level.ERROR ? level : Level.WARN;
+            return new Ending(pendingLevel, "RELEASE_PENDING", false, (detail + " intended=" + result).strip());
+        }
 
         private Ending warn(String more) {
             return new Ending(Level.WARN, result, counted, (detail + " " + more).strip());

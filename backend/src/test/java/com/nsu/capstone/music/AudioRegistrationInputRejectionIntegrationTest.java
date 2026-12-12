@@ -104,7 +104,8 @@ class AudioRegistrationInputRejectionIntegrationTest extends EventIntegrationTes
                 new RevisionTransitions(transactions, songs, attempts, Duration.ofSeconds(3), false),
                 rejections,
                 alerts,
-                new ActiveNotifier(false, gate, client, attempts, alerts));
+                new ActiveNotifier(false, gate, client, attempts, alerts),
+                Duration.ofSeconds(60));
     }
 
     @AfterEach

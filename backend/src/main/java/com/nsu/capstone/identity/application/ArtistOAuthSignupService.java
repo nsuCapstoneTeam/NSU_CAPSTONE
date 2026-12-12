@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @Service
 public class ArtistOAuthSignupService {
@@ -66,6 +67,10 @@ public class ArtistOAuthSignupService {
         ArtistSignupResponse response;
         try {
             response = persistence.createArtist(state, () -> releaseAfterRollback(id, owner));
+        } catch (CannotCreateTransactionException exception) {
+            // 트랜잭션을 시작하지 못했으면 쓴 것이 없어 바로 다시 가입할 수 있게 claim을 푼다(ADR db_timeouts/02)
+            releaseUnstarted(id, owner);
+            throw exception;
         } catch (RuntimeException exception) {
             // Outside the failed transaction; classify only known UNIQUE violations.
             for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
@@ -90,6 +95,16 @@ public class ArtistOAuthSignupService {
                     exception.getClass().getSimpleName());
         }
         return response;
+    }
+
+    private void releaseUnstarted(String id, String owner) {
+        try {
+            stateStore.release(id, owner);
+        } catch (RuntimeException exception) {
+            log.warn(
+                    "OAuth 가입 트랜잭션을 시작하지 못했고 claim 해제도 실패했다 ({}). lease가 끝나면 풀린다",
+                    exception.getClass().getSimpleName());
+        }
     }
 
     private void releaseAfterRollback(String id, String owner) {
