@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +30,15 @@ import org.springframework.transaction.annotation.Transactional;
  * 댓글과 게시판이 함께 쓰는 작성자 규칙(10 행사 댓글 API §2·§4.1, 14 게시판 API §2·§4.1). 두 메서드 모두 호출자의
  * 트랜잭션 안에서만 부른다. 트랜잭션 밖에서 부르면 바로 실패한다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CommunityAuthors {
 
     private static final int ACCOUNT_BATCH = 1000;
+
+    /** 작성자 후보가 이 수를 넘으면 경고한다. 후보 id 배열이 커지고 `users` 확인이 길어진다(ADR board_posts/03). */
+    private static final int CANDIDATE_WARNING = 10_000;
 
     private final AccountWriteAccess accounts;
     private final IdentityVerifications identities;
@@ -76,8 +81,15 @@ public class CommunityAuthors {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Set<UUID> idsNamedLike(LikePattern pattern) {
-        Set<UUID> ids = new HashSet<>(namedLike(artistProfiles.idsWithNameLike(pattern), UserRole.ARTIST));
-        ids.addAll(namedLike(partnerProfiles.idsWithDisplayNameLike(pattern), UserRole.EVENT_PARTNER));
+        List<UUID> artistCandidates = artistProfiles.idsWithNameLike(pattern);
+        List<UUID> partnerCandidates = partnerProfiles.idsWithDisplayNameLike(pattern);
+        int candidateCount = artistCandidates.size() + partnerCandidates.size();
+        if (candidateCount > CANDIDATE_WARNING) {
+            // 후보 수만 남긴다. 검색어와 이름은 개인정보를 담을 수 있다
+            log.warn("게시글 검색의 작성자 후보가 많다: {}명", candidateCount);
+        }
+        Set<UUID> ids = new HashSet<>(namedLike(artistCandidates, UserRole.ARTIST));
+        ids.addAll(namedLike(partnerCandidates, UserRole.EVENT_PARTNER));
         return ids;
     }
 

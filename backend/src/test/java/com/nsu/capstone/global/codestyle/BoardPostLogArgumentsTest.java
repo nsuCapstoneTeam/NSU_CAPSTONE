@@ -36,17 +36,23 @@ import org.junit.jupiter.api.Test;
  */
 class BoardPostLogArgumentsTest {
 
-    private static final Path BOARD = Path.of("src/main/java/com/nsu/capstone/board");
+    /** 검색어가 든 값이 로그로 나가지 않게 board와, 작성자 이름을 읽는 community.author를 함께 본다(14 §13.4). */
+    private static final List<Path> ROOTS = List.of(
+            Path.of("src/main/java/com/nsu/capstone/board"), Path.of("src/main/java/com/nsu/capstone/community/author"));
     private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error");
-    private static final Set<String> IDENTIFIERS = Set.of("postId", "userId", "callerId", "authorId");
+    private static final Set<String> IDENTIFIERS =
+            Set.of("postId", "userId", "callerId", "authorId", "candidateCount");
 
     @Test
-    void board_패키지의_로그_호출은_식별자와_예외_객체만_넘긴다() throws IOException {
+    void board와_community_author_패키지의_로그_호출은_식별자와_예외_객체만_넘긴다() throws IOException {
         List<String> violations = new ArrayList<>();
-        try (Stream<Path> files = Files.walk(BOARD)) {
-            for (Path path :
-                    files.filter(file -> file.toString().endsWith(".java")).toList()) {
-                violationsIn(Files.readString(path)).forEach(line -> violations.add(path.getFileName() + ":" + line));
+        for (Path root : ROOTS) {
+            try (Stream<Path> files = Files.walk(root)) {
+                for (Path path :
+                        files.filter(file -> file.toString().endsWith(".java")).toList()) {
+                    violationsIn(Files.readString(path))
+                            .forEach(line -> violations.add(path.getFileName() + ":" + line));
+                }
             }
         }
 
@@ -64,6 +70,7 @@ class BoardPostLogArgumentsTest {
                         log.info("이어 붙임 " + title);
                         log.atInfo().addArgument(title).log("제목 {}");
                         log.info("식별자 {} {}", postId, userId);
+                        log.warn("작성자 후보 수 {}", candidateCount);
                         try {
                             work();
                         } catch (RuntimeException failure) {
@@ -75,7 +82,7 @@ class BoardPostLogArgumentsTest {
                 }
                 """;
 
-        assertThat(violationsIn(source)).containsExactly(3, 4, 5, 6, 7, 13, 15);
+        assertThat(violationsIn(source)).containsExactly(3, 4, 5, 6, 7, 14, 16);
     }
 
     /** {@code log}의 호출 가운데 {@link #isSafe}가 아닌 것의 줄 번호를 돌려준다. */
