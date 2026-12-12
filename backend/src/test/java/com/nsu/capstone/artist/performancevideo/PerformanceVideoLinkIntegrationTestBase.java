@@ -12,6 +12,7 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.dao.DataAccessException;
@@ -98,6 +99,20 @@ abstract class PerformanceVideoLinkIntegrationTestBase extends EventIntegrationT
 
     void changeStatus(User user, String status) {
         jdbcTemplate.update("UPDATE users SET status = ? WHERE id = ?", status, user.getId());
+    }
+
+    /** 다른 연결이 이 조각이 든 문장으로 잠금을 기다리거나 {@code future}가 끝날 때까지 기다린다. 기다릴 일이 없는 구현은 끝나는 것도 정상이다. */
+    void awaitLockWaitOrDone(String queryFragment, Future<?> future) throws InterruptedException {
+        for (int attempt = 0; attempt < 30 && !future.isDone(); attempt++) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(100);
+        }
     }
 
     /** 실행한 문장이 DB 오류로 끝나면 그 SQLState, 성공하면 "OK"다. */

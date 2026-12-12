@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -252,6 +253,33 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .contains(recent)
                 .doesNotContain(old)
                 .hasSize(2);
+    }
+
+    @Test
+    void 대상을_비운_신고_처리_SQL은_탈퇴와_링크와_만료_기록을_엇갈려_잡아도_교착_없이_둘_다_성공한다() throws Exception {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+        insertExpiredTakedown(artist);
+
+        List<String> failures = takedownWhileWithdrawing(takedownSql("YOUTUBE", YOUTUBE_ID, ""), artist);
+
+        assertThat(failures).as("교착이나 잠금 시간 초과로 실패한 연결").isEmpty();
+        assertThat(ids()).as("남은 링크").isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_takedowns WHERE artist_id = ?",
+                        Long.class,
+                        artist.getId()))
+                .as("탈퇴한 아티스트의 신고 처리 기록")
+                .isZero();
+    }
+
+    @Test
+    void 만료_기록_정리를_앞에_둔_옛_신고_처리_SQL은_같은_순서에서_교착한다() throws Exception {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+        insertExpiredTakedown(artist);
+
+        List<String> failures = takedownWhileWithdrawing(oldTakedownSql("YOUTUBE", YOUTUBE_ID, ""), artist);
+
+        assertThat(failures).as("옛 SQL의 실패").anyMatch(failure -> failure.endsWith("40P01"));
     }
 
     @Test
@@ -524,6 +552,79 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 UUID.class,
                 owner.getId(),
                 videoId);
+    }
+
+    /** 그 아티스트를 대상으로 한 36일 지난 신고 처리 기록을 넣는다(탈퇴 트리거가 지우는 기록). */
+    private void insertExpiredTakedown(User target) {
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)"
+                        + " VALUES ('YOUTUBE', 'AAAAAAAAA01', ?, now() - interval '36 days')",
+                target.getId());
+    }
+
+    /**
+     * 신고 처리 SQL을 링크 삭제 문장({@code WITH t AS}) 앞까지 한 연결에서 돌린 뒤, 다른 연결에서 {@code target}을 탈퇴시키고(잠금을 기다리거나 끝날
+     * 때까지), 나머지를 돌린다. 앞부분에서 만료 기록을 잡는 구현은 탈퇴가 링크를 지운 뒤 그 기록을 기다리는 사이 링크를 기다리게 된다. 실패한 연결의
+     * SQLState를 "신고 처리 40P01"처럼 모아 돌려준다.
+     */
+    private List<String> takedownWhileWithdrawing(String sql, User target) throws Exception {
+        int cut = sql.indexOf("WITH t AS");
+        assertThat(cut).as("링크 삭제 문장").isPositive();
+        List<String> failures = new CopyOnWriteArrayList<>();
+        try (Connection takedown = dataSource.getConnection();
+                Statement statement = takedown.createStatement()) {
+            statement.execute(sql.substring(0, cut));
+            Future<?> withdrawal = executor.submit(() -> {
+                String state = sqlState(() -> changeStatus(target, "WITHDRAWN"));
+                if (!"OK".equals(state)) {
+                    failures.add("탈퇴 " + state);
+                }
+            });
+            awaitLockWaitOrDone("UPDATE users", withdrawal);
+            try {
+                statement.execute(sql.substring(cut));
+            } catch (SQLException e) {
+                failures.add("신고 처리 " + e.getSQLState());
+                statement.execute("ROLLBACK");
+            }
+            withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+        return failures;
+    }
+
+    /** 만료 기록 정리를 링크 삭제 앞에 두었던 옛 runbook의 신고 처리 SQL. 교착을 재현하는 용도다. */
+    private static String oldTakedownSql(String platform, String videoId, String targetArtistId) {
+        return """
+                BEGIN;
+                SET LOCAL lock_timeout = '5s';
+                SELECT id, status FROM users
+                WHERE id = NULLIF(:'target_artist_id', '')::uuid
+                FOR SHARE;
+                LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
+                DELETE FROM performance_video_link_takedowns
+                WHERE recorded_at < now() - interval '35 days';
+                WITH t AS (
+                    INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
+                    SELECT :'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now()
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM users
+                        WHERE id = NULLIF(:'target_artist_id', '')::uuid AND status = 'WITHDRAWN')
+                    RETURNING id, platform, video_id, artist_id, recorded_at
+                ), d AS (
+                    DELETE FROM performance_video_links l
+                    USING t
+                    WHERE l.platform = t.platform
+                      AND l.video_id = t.video_id
+                      AND (t.artist_id IS NULL OR l.artist_id = t.artist_id)
+                      AND l.created_at <= t.recorded_at
+                    RETURNING l.id, l.artist_id, l.title
+                )
+                SELECT t.id AS takedown_id, t.recorded_at, d.id AS link_id, d.artist_id, d.title
+                FROM t LEFT JOIN d ON true;
+                COMMIT;
+                """.replace(":'platform'", "'" + platform + "'")
+                .replace(":'video_id'", "'" + videoId + "'")
+                .replace(":'target_artist_id'", "'" + targetArtistId + "'");
     }
 
     private UUID insertTakedown(String recordedAtSql) {

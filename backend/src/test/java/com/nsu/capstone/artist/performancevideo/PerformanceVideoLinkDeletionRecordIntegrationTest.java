@@ -598,20 +598,6 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         }
     }
 
-    /** 다른 연결이 잠금을 기다리거나 이미 끝날 때까지 기다린다. 끝나는 것도 정상이다(기다릴 일이 없는 구현). */
-    private void awaitLockWaitOrDone(String queryFragment, Future<?> future) throws InterruptedException {
-        for (int attempt = 0; attempt < 30 && !future.isDone(); attempt++) {
-            Long waiting = jdbcTemplate.queryForObject(
-                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
-                    Long.class,
-                    "%" + queryFragment + "%");
-            if (waiting != null && waiting > 0) {
-                return;
-            }
-            Thread.sleep(100);
-        }
-    }
-
     private UUID insertExpiredRecord(int daysAgo) {
         UUID id = UUID.randomUUID();
         insertWithoutTriggers(
