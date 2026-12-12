@@ -2,6 +2,7 @@ package com.nsu.capstone.board;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.StatementCountingConfiguration;
@@ -40,6 +41,79 @@ class BoardPostSearchStatementIntegrationTest extends BoardPostIntegrationTestBa
         assertThat(statements.get(1))
                 .isEqualTo("SELECT set_config('transaction_timeout', ?, true), "
                         + "set_config('plan_cache_mode', 'force_custom_plan', true)");
+    }
+
+    @Test
+    void 검색어가_없는_목록은_set_config를_보내지_않는다() throws Exception {
+        listBoard(reader, "").andExpect(status().isOk());
+
+        statementLog.clear();
+        listBoard(reader, "").andExpect(status().isOk());
+
+        assertThat(statementLog.countContaining("set_config")).isZero();
+    }
+
+    @Test
+    void 검색의_글_문장에서_검색_조건을_빼면_같은_분류와_쪽의_목록_글_문장과_글자까지_같다() throws Exception {
+        String condition = " AND (title ILIKE ? OR body ILIKE ? OR author_id = ANY(?))";
+        for (String category : List.of("", "RECRUITMENT", "FREE")) {
+            String categoryQuery = category.isEmpty() ? "" : "category=" + category;
+            listBoard(reader, categoryQuery).andExpect(status().isOk());
+            statementLog.clear();
+            listBoard(reader, categoryQuery).andExpect(status().isOk());
+            String listSql = postStatement();
+
+            statementLog.clear();
+            var request = get("/api/v1/board-posts").queryParam("q", "밴드").header("Authorization", bearer(reader));
+            if (!category.isEmpty()) {
+                request = request.queryParam("category", category);
+            }
+            mockMvc.perform(request).andExpect(status().isOk());
+            String searchSql = postStatement();
+
+            assertThat(searchSql).as("분류 '" + category + "'").contains(condition);
+            assertThat(searchSql.replace(condition, "")).as("분류 '" + category + "'").isEqualTo(listSql);
+        }
+    }
+
+    @Test
+    void 이름으로_맞는_두_역할_작성자_2명의_쪽과_20명의_쪽의_SQL_문장_수가_같다() throws Exception {
+        insertPost(eligibleArtist("artist0@example.com", "새벽0 밴드"), "RECRUITMENT", "아티스트 모집", "본문");
+        insertPost(partnerWithProfile("partner0@example.com", "담당0", "새벽0 재단"), "RECRUITMENT", "담당자 모집", "본문");
+        for (int i = 1; i <= 20; i++) {
+            User author = i % 2 == 0
+                    ? eligibleArtist("artist" + i + "@example.com", "새벽" + i + " 밴드")
+                    : partnerWithProfile("partner" + i + "@example.com", "담당" + i, "새벽" + i + " 재단");
+            insertPost(author, "FREE", "자유 " + i, "본문");
+        }
+        search("새벽");
+
+        statementLog.clear();
+        mockMvc.perform(get("/api/v1/board-posts")
+                        .queryParam("q", "새벽")
+                        .queryParam("category", "RECRUITMENT")
+                        .header("Authorization", bearer(reader)))
+                .andExpect(jsonPath("$.items.length()").value(2));
+        long twoItems = statementLog.count();
+        statementLog.clear();
+        mockMvc.perform(get("/api/v1/board-posts")
+                        .queryParam("q", "새벽")
+                        .queryParam("category", "FREE")
+                        .queryParam("size", "20")
+                        .header("Authorization", bearer(reader)))
+                .andExpect(jsonPath("$.items.length()").value(20));
+        long twentyItems = statementLog.count();
+
+        assertThat(twoItems).isPositive();
+        assertThat(twentyItems).as("작성자 20명 쪽의 SQL 수").isEqualTo(twoItems);
+    }
+
+    /** 가장 최근에 기록된 board_posts 글 목록 문장. */
+    private String postStatement() {
+        return statementLog.statements().stream()
+                .filter(sql -> sql.contains("FROM board_posts"))
+                .findFirst()
+                .orElseThrow();
     }
 
     private void search(String query) throws Exception {
