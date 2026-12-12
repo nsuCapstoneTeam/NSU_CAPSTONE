@@ -8,7 +8,9 @@ import com.nsu.capstone.identity.domain.UserRole;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -194,12 +196,12 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     void 링크를_지우면_35일보다_오래된_기록은_지워지고_35일_안의_기록은_남는다() {
         UUID old = UUID.randomUUID();
         UUID recent = UUID.randomUUID();
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " VALUES (?, ?, now() - interval '36 days')",
                 old,
                 artist.getId());
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " VALUES (?, ?, now() - interval '34 days')",
                 recent,
@@ -216,12 +218,12 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     void 없는_ID를_API로_지워도_35일보다_오래된_기록은_지워지고_35일_안의_기록은_남는다() throws Exception {
         UUID old = UUID.randomUUID();
         UUID recent = UUID.randomUUID();
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " VALUES (?, ?, now() - interval '36 days')",
                 old,
                 artist.getId());
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " VALUES (?, ?, now() - interval '34 days')",
                 recent,
@@ -364,6 +366,70 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
+    void 만료_기록_정리는_기록_표의_INSERT_UPDATE_뒤_커밋_때_도는_지연_제약_트리거이고_기록_함수에는_정리_문장이_없다() {
+        assertThat(jdbcTemplate.queryForList("""
+                        SELECT c.relname || ' ' || t.tgname
+                               || ' ' || CASE WHEN t.tgtype & 2 <> 0 THEN 'BEFORE' ELSE 'AFTER' END
+                               || ' ' || concat_ws('+',
+                                      CASE WHEN t.tgtype & 4 <> 0 THEN 'INSERT' END,
+                                      CASE WHEN t.tgtype & 16 <> 0 THEN 'UPDATE' END,
+                                      CASE WHEN t.tgtype & 8 <> 0 THEN 'DELETE' END)
+                               || ' constraint=' || (t.tgconstraint <> 0)
+                               || ' deferrable=' || t.tgdeferrable
+                               || ' initdeferred=' || t.tginitdeferred
+                        FROM pg_trigger t
+                        JOIN pg_class c ON c.oid = t.tgrelid
+                        JOIN pg_proc p ON p.oid = t.tgfoid
+                        WHERE p.proname = 'performance_video_links_cleanup_deletions'""", String.class))
+                .containsExactly("performance_video_link_deletions trg_performance_video_link_deletions_cleanup"
+                        + " AFTER INSERT+UPDATE constraint=true deferrable=true initdeferred=true");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT prosrc FROM pg_proc WHERE proname = 'performance_video_links_record_deletion'",
+                        String.class))
+                .doesNotContain("SKIP LOCKED")
+                .doesNotContain("DELETE FROM");
+    }
+
+    @Test
+    void 링크를_지운_트랜잭션_도중에는_만료_기록이_남아_있고_커밋_뒤에_지워진다() throws Exception {
+        UUID expired = insertExpiredRecord(36);
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            statement.executeUpdate("DELETE FROM performance_video_links WHERE id = '" + link + "'");
+
+            try (ResultSet rows = statement.executeQuery(
+                    "SELECT count(*) FROM performance_video_link_deletions WHERE id = '" + expired + "'")) {
+                rows.next();
+                assertThat(rows.getLong(1)).as("같은 트랜잭션 안에서 본 만료 기록").isOne();
+            }
+
+            connection.commit();
+        }
+
+        assertThat(recordCount(expired)).as("커밋 뒤 만료 기록").isZero();
+        assertThat(recordedDeletions(link)).as("지운 링크 기록").isOne();
+    }
+
+    @Test
+    void 없는_ID의_API_삭제_트랜잭션_도중에도_만료_기록은_남아_있고_커밋_뒤에_지워진다() {
+        UUID expired = insertExpiredRecord(36);
+        UUID missing = UUID.randomUUID();
+        AtomicReference<Long> insideTransaction = new AtomicReference<>();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            repository.delete(artist.getId(), missing);
+            insideTransaction.set(recordCount(expired));
+        });
+
+        assertThat(insideTransaction.get()).as("커밋 전 만료 기록").isOne();
+        assertThat(recordCount(expired)).as("커밋 뒤 만료 기록").isZero();
+        assertThat(recordedDeletions(missing)).as("지운 링크 기록").isOne();
+    }
+
+    @Test
     void 기록_표에_deleted_at_색인이_있다() {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'"
@@ -427,13 +493,13 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
 
     @Test
     void 만료_기록이_100개를_넘으면_한_번의_삭제는_100개만_지우고_나머지는_다음_삭제가_지우며_35일_안의_기록은_남는다() {
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " SELECT gen_random_uuid(), ?, now() - interval '40 days' - n * interval '1 second'"
                         + " FROM generate_series(1, 150) AS n",
                 artist.getId());
         UUID recent = UUID.randomUUID();
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " VALUES (?, ?, now() - interval '34 days')",
                 recent,
@@ -451,7 +517,7 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
 
     @Test
     void 없는_ID의_API_삭제도_만료_기록을_100개까지만_지운다() throws Exception {
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " SELECT gen_random_uuid(), ?, now() - interval '40 days' - n * interval '1 second'"
                         + " FROM generate_series(1, 150) AS n",
@@ -464,9 +530,91 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         assertThat(expiredRecords()).as("둘째 삭제 뒤 남은 만료 기록").isZero();
     }
 
+    /** 정리 트리거가 커밋 때 바로 지우지 않게, 트리거를 끈 트랜잭션에서 만료 기록을 넣는다. */
+    private void insertWithoutTriggers(String sql, Object... args) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.execute("SET LOCAL session_replication_role = replica");
+            jdbcTemplate.update(sql, args);
+        });
+    }
+
+    @Test
+    void 링크가_남은_두_아티스트가_서로의_만료_기록이_섞인_채_엇갈려_탈퇴해도_교착_없이_둘_다_커밋되고_기록이_모두_지워진다() throws Exception {
+        User other = newUser(UserRole.ARTIST, "deletion-withdraw-other@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+        insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "남의 영상");
+        insertWithoutTriggers(
+                "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
+                        + " SELECT gen_random_uuid(), CASE WHEN n % 2 = 0 THEN CAST(? AS uuid) ELSE CAST(? AS uuid) END,"
+                        + " now() - interval '40 days' - n * interval '1 second'"
+                        + " FROM generate_series(1, 240) AS n",
+                artist.getId(), other.getId());
+        List<String> failures = new CopyOnWriteArrayList<>();
+
+        try (Connection first = dataSource.getConnection();
+                Statement firstStatement = first.createStatement()) {
+            first.setAutoCommit(false);
+            firstStatement.execute("SET LOCAL lock_timeout = '8s'");
+            firstStatement.executeUpdate(
+                    "DELETE FROM performance_video_links WHERE artist_id = '" + artist.getId() + "'");
+            Future<?> second = executor.submit(() -> withdrawInOwnTransaction(other, failures));
+            awaitLockWaitOrDone("UPDATE users", second);
+
+            try {
+                firstStatement.executeUpdate(
+                        "UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'");
+                first.commit();
+            } catch (java.sql.SQLException e) {
+                failures.add("첫 연결 " + e.getSQLState());
+                first.rollback();
+            }
+            second.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertThat(failures).as("교착이나 잠금 시간 초과로 실패한 연결").isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM performance_video_link_deletions WHERE artist_id IN (?, ?)",
+                        Long.class,
+                        artist.getId(),
+                        other.getId()))
+                .as("두 아티스트의 기록")
+                .isZero();
+    }
+
+    private void withdrawInOwnTransaction(User user, List<String> failures) {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(false);
+            try {
+                statement.execute("SET LOCAL lock_timeout = '8s'");
+                statement.executeUpdate("UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + user.getId() + "'");
+                connection.commit();
+            } catch (java.sql.SQLException e) {
+                failures.add("둘째 연결 " + e.getSQLState());
+                connection.rollback();
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** 다른 연결이 잠금을 기다리거나 이미 끝날 때까지 기다린다. 끝나는 것도 정상이다(기다릴 일이 없는 구현). */
+    private void awaitLockWaitOrDone(String queryFragment, Future<?> future) throws InterruptedException {
+        for (int attempt = 0; attempt < 30 && !future.isDone(); attempt++) {
+            Long waiting = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
+                    Long.class,
+                    "%" + queryFragment + "%");
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+    }
+
     private UUID insertExpiredRecord(int daysAgo) {
         UUID id = UUID.randomUUID();
-        jdbcTemplate.update(
+        insertWithoutTriggers(
                 "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)"
                         + " VALUES (?, ?, now() - ? * interval '1 day')",
                 id,

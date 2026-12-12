@@ -141,8 +141,16 @@ BEGIN
     EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, platform, video_id, deleted_at)'
                    ' VALUES ($1, $2, $3, $4, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
         USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id;
-    -- 35일보다 오래된 기록은 복원에 쓰이지 않는다(ADR 15번). 운영자 작업 없이 여기서 정리한다.
-    -- 색인으로 만료된 기록만 찾고, 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛴다(기다리면 교착).
+    RETURN NULL;
+END $$;
+
+-- 35일보다 오래된 기록은 복원에 쓰이지 않는다(ADR 15번). 운영자 작업 없이 커밋 때 정리한다(아래 지연 제약 트리거).
+-- 색인으로 만료된 기록만 찾고, 100개까지, 다른 트랜잭션이 잠근 기록은 건너뛴다(기다리면 교착).
+CREATE FUNCTION performance_video_links_cleanup_deletions() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
     EXECUTE format('DELETE FROM %1$I.performance_video_link_deletions WHERE (id, artist_id) IN ('
                    'SELECT id, artist_id FROM %1$I.performance_video_link_deletions'
                    ' WHERE deleted_at < now() - interval ''35 days'''
@@ -175,6 +183,13 @@ CREATE CONSTRAINT TRIGGER trg_performance_video_link_deletions_commit_age
     AFTER INSERT OR UPDATE ON performance_video_link_deletions
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION performance_video_links_check_commit_age('1 hour');
+
+-- 만료 기록 정리(15번)는 트랜잭션의 마지막에 한다. 중간에 하면 다른 아티스트의 만료 기록을 잠근 채 다음 문장을 이어 가
+-- 동시 탈퇴나 신고 처리와 탈퇴가 서로의 기록을 기다리다 교착할 수 있다.
+CREATE CONSTRAINT TRIGGER trg_performance_video_link_deletions_cleanup
+    AFTER INSERT OR UPDATE ON performance_video_link_deletions
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION performance_video_links_cleanup_deletions();
 
 -- 본인 삭제, runbook 삭제, 탈퇴 트리거의 DELETE, 운영자 SQL이 모두 이 트리거를 지난다.
 CREATE TRIGGER trg_performance_video_links_record_deletion

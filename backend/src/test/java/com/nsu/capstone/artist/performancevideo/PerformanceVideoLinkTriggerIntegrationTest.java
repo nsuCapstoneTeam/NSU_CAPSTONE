@@ -240,6 +240,7 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
                         "performance_video_links_keep_owner search_path=pg_catalog, pg_temp",
                         "performance_video_links_erase_on_withdrawal search_path=pg_catalog, pg_temp",
                         "performance_video_links_record_deletion search_path=pg_catalog, pg_temp",
+                        "performance_video_links_cleanup_deletions search_path=pg_catalog, pg_temp",
                         "performance_video_links_check_commit_age search_path=pg_catalog, pg_temp");
     }
 
