@@ -1,13 +1,22 @@
 package com.nsu.capstone.stageplan;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.nsu.capstone.event.EventIntegrationTestBase.MutableClock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
@@ -54,6 +63,27 @@ class StagePlanSignerTest {
 
         assertThat(url.toString()).doesNotContain("secretvalue");
         assertThat(new SignedUrl(url.value(), start).toString()).doesNotContain("secretvalue");
+    }
+
+    @Test
+    void 서명에_실패하면_빈_결과이고_예외는_밖으로_나오지_않으며_오류는_한_번만_남기고_객체_키는_적지_않는다() {
+        String objectKey = "private/event-stage-plans/00000000-0000-4000-8000-000000000000";
+        StagePlanStore store = mock(StagePlanStore.class);
+        when(store.presign(anyString(), any())).thenThrow(new IllegalStateException("서명 실패"));
+        StagePlanSigner signer = new StagePlanSigner(store, TTL, clock);
+        Logger logger = (Logger) LoggerFactory.getLogger(StagePlanSigner.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThat(signer.sign(objectKey)).isEmpty();
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        assertThat(logs.list).hasSize(1);
+        assertThat(logs.list.getFirst().getLevel()).isEqualTo(Level.ERROR);
+        assertThat(logs.list.getFirst().getFormattedMessage()).doesNotContain(objectKey);
     }
 
     private StagePlanUrl sign(StagePlanSigner signer, Duration afterStart) {
