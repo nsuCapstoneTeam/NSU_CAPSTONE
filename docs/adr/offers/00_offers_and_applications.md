@@ -70,7 +70,7 @@
     - `message`: 선택. 10 §3과 같은 정규화 뒤 1000자 이하다. 정규화 뒤 비면 `null`로 저장한다.
     - 연락처 칸은 두지 않는다. 메시지에 연락처를 적는 것은 막지 않는다(`DM-060`).
 14. **요청 한도는 새 `OFFER`다.** 연달아 20건, 그 뒤 1분마다 1건(1시간 최대 80건), Redis 장애 때 `MEMORY_FALLBACK`이다. 지원·섭외 요청 보내기·취소·거절이 함께 쓴다. 목록은 쓰지 않는다.
-15. **표는 `offers`(V37. 머지 때 번호를 다시 정한다)다.** 열과 인덱스는 "마이그레이션 스케치"에 있다.
+15. **표는 `offers`(V39)다.** 열과 인덱스는 "마이그레이션 스케치"에 있다.
     - 삽입 가드: 당사자 둘이 `ACTIVE`이고 역할이 맞는지, 행사가 삭제되지 않았고 등록자가 맞는지, 새 행이 `SENT`인지 본다.
     - 변경 가드: `SENT`에서 `CANCELLED`·`REJECTED`로만 바뀌고 나머지 열은 그대로다.
 16. **탈퇴하면 계정 상태 트리거가 같은 트랜잭션에서 지운다**(H5, [authentication/02](../authentication/02_account_withdrawal.md) D4의 예외).
@@ -679,7 +679,7 @@ public interface HasOffers {
 
 | 파일 | 바꾸는 것 | 처음 만든 사람 | 나눔 |
 |---|---|---|---|
-| `db/migration/V37__offers.sql`(새) | 표, 인덱스, 가드, 탈퇴 트리거 | 이 PR | |
+| `db/migration/V39__offers.sql`(새) | 표, 인덱스, 가드, 탈퇴 트리거 | 이 PR | |
 | `offer/**`(새) | 위 모듈 지도 | 이 PR | |
 | `event/application/EventAccess.java`, `EventAccessTest.java` | 연산 3개, 판정 조건 | 김동엽 | 이 세션(지휘 허용) |
 | `event/application/HasOffers.java`(새) | 포트 | 이 PR | |
@@ -697,7 +697,7 @@ public interface HasOffers {
 
 - 새 code: `INVALID_OFFER_ID`(400), `OFFER_NOT_FOUND`(404), `OFFER_ALREADY_EXISTS`(409), `OFFER_REJECTED`(409), `OFFER_ALREADY_CLOSED`(409), `EVENT_HAS_OFFERS`(409), `OFFER_BUSY`(503).
 
-### 마이그레이션 스케치 (V37)
+### 마이그레이션 스케치 (V39)
 
 ```sql
 SET LOCAL lock_timeout = '3s';
@@ -943,7 +943,7 @@ LIMIT :size OFFSET :offset;
 
 ## 머지 직전 할 일
 
-1. 마이그레이션 번호: V37은 임시다. 지휘 세션이 머지 직전에 main의 가장 큰 번호 다음으로 정한다. 12-12 기준 다른 브랜치도 V34~V40을 임시로 쓴다(V35는 #428과 NSU-220 둘).
+1. 마이그레이션 번호: V39로 정했다(2026-12-12 지휘 세션. 머지 순서 #437 V37 → #439 V38 → #441 V39). 순서가 바뀌면 지휘 세션이 다시 알린다.
 2. `OpenApiDocsIntegrationTest`의 operation 수: 그때 main의 값에 6을 더한다.
 3. 00 §10.1 태그 줄: #428(NSU-167), #420(NSU-234), NSU-145도 같은 줄에 태그를 더한다. 나중에 머지하는 PR이 모두 남긴다.
 4. `RequestBudget`·`user-request-limit.properties`·user_request_limit/00 표·`UserRequestLimitPropertiesTest`: #428, #420, NSU-145도 같은 자리에 줄을 더한다. 나중에 머지하는 PR이 모두 남긴다.

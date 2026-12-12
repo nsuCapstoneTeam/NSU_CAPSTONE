@@ -80,6 +80,7 @@ CROSS JOIN LATERAL (VALUES
     ('ai_recommendation_revisions', (SELECT count(*) FROM ai_recommendation_revisions WHERE artist_id = t.id)),
     ('audio_url_issuances', (SELECT count(*) FROM audio_url_issuances WHERE user_id = t.id)),
     ('saved_artists', (SELECT count(*) FROM saved_artists WHERE event_partner_id = t.id OR artist_id = t.id)),
+    ('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id)),
     ('music(삭제 안 됨·본인확인 참조 남음)', (SELECT count(*) FROM music WHERE artist_id = t.id
         AND (deleted_at IS NULL OR registration_identity_verification_id IS NOT NULL))),
     ('events(삭제 안 됨·내용 남음)', (SELECT count(*) FROM events WHERE event_partner_id = t.id
