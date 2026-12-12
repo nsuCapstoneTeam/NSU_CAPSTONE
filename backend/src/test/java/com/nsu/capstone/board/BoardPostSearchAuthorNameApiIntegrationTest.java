@@ -32,6 +32,18 @@ class BoardPostSearchAuthorNameApiIntegrationTest extends BoardPostIntegrationTe
         assertThat(searchTitles("새벽")).containsExactly("구인 글");
     }
 
+    @Test
+    void 행사_담당자는_소속이_있으면_소속으로만_맞고_없으면_이름으로_맞는다() throws Exception {
+        User withOrganization = partnerWithProfile("org@example.com", "김담당", "남서울문화재단");
+        User withoutOrganization = partnerWithProfile("noorg@example.com", "박담당", null);
+        insertPost(withOrganization, "FREE", "소속 있는 글", "본문 하나");
+        insertPost(withoutOrganization, "FREE", "소속 없는 글", "본문 둘");
+
+        assertThat(searchTitles("남서울")).containsExactly("소속 있는 글");
+        assertThat(searchTitles("김담당")).isEmpty();
+        assertThat(searchTitles("박담당")).containsExactly("소속 없는 글");
+    }
+
     private List<String> searchTitles(String query) throws Exception {
         JsonNode page = objectMapper.readTree(search(query)
                 .andExpect(status().isOk())

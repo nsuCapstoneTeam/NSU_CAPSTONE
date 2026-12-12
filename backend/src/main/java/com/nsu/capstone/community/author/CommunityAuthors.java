@@ -14,6 +14,7 @@ import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,9 +76,15 @@ public class CommunityAuthors {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Set<UUID> idsNamedLike(LikePattern pattern) {
-        List<UUID> artistIds = artistProfiles.idsWithNameLike(pattern);
-        return accounts(artistIds).stream()
-                .filter(row -> row.role() == UserRole.ARTIST && row.status() != UserStatus.WITHDRAWN)
+        Set<UUID> ids = new HashSet<>(namedLike(artistProfiles.idsWithNameLike(pattern), UserRole.ARTIST));
+        ids.addAll(namedLike(partnerProfiles.idsWithDisplayNameLike(pattern), UserRole.EVENT_PARTNER));
+        return ids;
+    }
+
+    /** 프로필이 맞은 사용자 중 그 역할의, 탈퇴하지 않은 계정만 남긴다. */
+    private Set<UUID> namedLike(List<UUID> profileUserIds, UserRole role) {
+        return accounts(profileUserIds).stream()
+                .filter(row -> row.role() == role && row.status() != UserStatus.WITHDRAWN)
                 .map(UserAccountRow::id)
                 .collect(Collectors.toSet());
     }
