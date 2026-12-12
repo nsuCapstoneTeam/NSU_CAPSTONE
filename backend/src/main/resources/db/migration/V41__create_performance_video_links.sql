@@ -80,20 +80,22 @@ CREATE TRIGGER trg_performance_video_links_insert_guard
     BEFORE INSERT ON performance_video_links
     FOR EACH ROW EXECUTE FUNCTION performance_video_links_insert_guard();
 
--- 가드는 INSERT에만 있으므로 주인을 바꾸는 UPDATE는 막는다.
+-- 가드는 INSERT에만 있으므로 식별 칸을 바꾸는 UPDATE는 막는다(15번 복원 전제). 바꿀 수 있는 칸은 제목과 Vimeo 해시뿐이다.
 CREATE FUNCTION performance_video_links_keep_owner() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    IF NEW.artist_id <> OLD.artist_id THEN
-        RAISE EXCEPTION '공연 영상 링크의 주인은 바꿀 수 없다' USING ERRCODE = 'check_violation';
+    IF (NEW.id, NEW.artist_id, NEW.platform, NEW.video_id, NEW.seq, NEW.created_at)
+       IS DISTINCT FROM (OLD.id, OLD.artist_id, OLD.platform, OLD.video_id, OLD.seq, OLD.created_at) THEN
+        RAISE EXCEPTION '공연 영상 링크의 주인, 영상, 등록 번호, 추가 시각은 바꿀 수 없다. 지우고 다시 넣는다'
+            USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
 END $$;
 
 CREATE TRIGGER trg_performance_video_links_keep_owner
-    BEFORE UPDATE OF artist_id ON performance_video_links
+    BEFORE UPDATE ON performance_video_links
     FOR EACH ROW EXECUTE FUNCTION performance_video_links_keep_owner();
 
 -- 탈퇴(ADR 7번): users.status가 WITHDRAWN이 되는 UPDATE의 같은 트랜잭션에서 그 사용자의 행을 지운다.
@@ -227,3 +229,33 @@ CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age
     AFTER INSERT OR UPDATE ON performance_video_link_takedowns
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION performance_video_links_check_commit_age('1 hour');
+
+-- 두 기록 표의 고정(15번 복원 전제): 지운 링크 기록은 지운 시각만 바꿀 수 있다(앱의 0행 기록이 시각을 바꾼다).
+CREATE FUNCTION performance_video_link_deletions_keep_record() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF (NEW.id, NEW.artist_id, NEW.platform, NEW.video_id, NEW.link_seq)
+       IS DISTINCT FROM (OLD.id, OLD.artist_id, OLD.platform, OLD.video_id, OLD.link_seq) THEN
+        RAISE EXCEPTION '지운 링크 기록은 지운 시각만 바꿀 수 있다' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER trg_performance_video_link_deletions_keep_record
+    BEFORE UPDATE ON performance_video_link_deletions
+    FOR EACH ROW EXECUTE FUNCTION performance_video_link_deletions_keep_record();
+
+-- 신고 처리 기록은 바꿀 수 없다. 고칠 것이 있으면 새 신고 처리 SQL로 다시 기록한다.
+CREATE FUNCTION performance_video_link_takedowns_reject_update() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION '신고 처리 기록은 바꿀 수 없다' USING ERRCODE = 'check_violation';
+END $$;
+
+CREATE TRIGGER trg_performance_video_link_takedowns_reject_update
+    BEFORE UPDATE ON performance_video_link_takedowns
+    FOR EACH ROW EXECUTE FUNCTION performance_video_link_takedowns_reject_update();

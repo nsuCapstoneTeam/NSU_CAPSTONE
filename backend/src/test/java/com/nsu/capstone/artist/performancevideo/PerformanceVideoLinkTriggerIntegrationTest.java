@@ -229,12 +229,127 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
         assertThat(linkRows(artist)).isOne();
     }
 
+    @Test
+    void 행의_영상_ID를_바꾸는_UPDATE는_거절되고_행이_그대로다() {
+        assertLinkUpdateRejected("video_id = 'AAAAAAAAA01'");
+    }
+
+    @Test
+    void 행의_플랫폼과_영상_ID를_함께_바꾸는_UPDATE는_거절되고_행이_그대로다() {
+        assertLinkUpdateRejected("platform = 'VIMEO', video_id = '123456789'");
+    }
+
+    @Test
+    void 행의_등록_번호를_바꾸는_UPDATE는_거절되고_행이_그대로다() {
+        assertLinkUpdateRejected("seq = seq + 1000000");
+    }
+
+    @Test
+    void 행의_추가_시각을_바꾸는_UPDATE는_거절되고_행이_그대로다() {
+        assertLinkUpdateRejected("created_at = created_at + interval '1 day'");
+    }
+
+    @Test
+    void 행의_id를_바꾸는_UPDATE는_거절되고_행이_그대로다() {
+        assertLinkUpdateRejected("id = gen_random_uuid()");
+    }
+
+    @Test
+    void 제목만_바꾸는_UPDATE는_성공한다() {
+        UUID id = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "옛 제목");
+
+        jdbcTemplate.update("UPDATE performance_video_links SET title = '새 제목' WHERE id = ?", id);
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT title FROM performance_video_links WHERE id = ?", String.class, id))
+                .isEqualTo("새 제목");
+    }
+
+    @Test
+    void 지운_링크_기록의_영상_ID를_바꾸는_UPDATE는_거절되고_기록이_그대로다() {
+        assertDeletionUpdateRejected("video_id = 'AAAAAAAAA01'");
+    }
+
+    @Test
+    void 지운_링크_기록의_등록_번호를_바꾸는_UPDATE는_거절되고_기록이_그대로다() {
+        assertDeletionUpdateRejected("link_seq = link_seq + 1000000");
+    }
+
+    @Test
+    void 지운_링크_기록의_지운_시각을_바꾸는_UPDATE는_성공한다() {
+        UUID id = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", id);
+
+        jdbcTemplate.update(
+                "UPDATE performance_video_link_deletions SET deleted_at = deleted_at + interval '1 hour' WHERE id = ?",
+                id);
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT deleted_at > now() FROM performance_video_link_deletions WHERE id = ?",
+                        Boolean.class,
+                        id))
+                .isTrue();
+    }
+
+    @Test
+    void 신고_처리_기록의_영상_ID를_바꾸는_UPDATE는_거절되고_기록이_그대로다() {
+        assertTakedownUpdateRejected("video_id = 'AAAAAAAAA01'");
+    }
+
+    @Test
+    void 신고_처리_기록의_기록_시각을_바꾸는_UPDATE는_거절되고_기록이_그대로다() {
+        assertTakedownUpdateRejected("recorded_at = recorded_at + interval '1 day'");
+    }
+
+    private void assertDeletionUpdateRejected(String setClause) {
+        UUID id = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", id);
+        String selectRow = "SELECT id, artist_id, platform, video_id, link_seq, deleted_at"
+                + " FROM performance_video_link_deletions WHERE id = ?";
+        var before = jdbcTemplate.queryForMap(selectRow, id);
+
+        assertThat(sqlState(() -> jdbcTemplate.update(
+                        "UPDATE performance_video_link_deletions SET " + setClause + " WHERE id = ?", id)))
+                .isEqualTo("23514");
+
+        assertThat(jdbcTemplate.queryForMap(selectRow, id)).as("지운 링크 기록").isEqualTo(before);
+    }
+
+    private void assertTakedownUpdateRejected(String setClause) {
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)"
+                        + " VALUES ('YOUTUBE', ?, ?, now())",
+                YOUTUBE_ID,
+                artist.getId());
+        String selectRow =
+                "SELECT id, platform, video_id, artist_id, recorded_at" + " FROM performance_video_link_takedowns";
+        var before = jdbcTemplate.queryForMap(selectRow);
+
+        assertThat(sqlState(() -> jdbcTemplate.update("UPDATE performance_video_link_takedowns SET " + setClause)))
+                .isEqualTo("23514");
+
+        assertThat(jdbcTemplate.queryForMap(selectRow)).as("신고 처리 기록").isEqualTo(before);
+    }
+
+    private void assertLinkUpdateRejected(String setClause) {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "내 영상");
+        String selectRow =
+                "SELECT id, platform, video_id, seq, created_at FROM performance_video_links" + " WHERE artist_id = ?";
+        var before = jdbcTemplate.queryForMap(selectRow, artist.getId());
+
+        assertThat(sqlState(() -> jdbcTemplate.update(
+                        "UPDATE performance_video_links SET " + setClause + " WHERE artist_id = ?", artist.getId())))
+                .isEqualTo("23514");
+
+        assertThat(jdbcTemplate.queryForMap(selectRow, artist.getId())).as("행").isEqualTo(before);
+    }
+
     /** 새 함수가 search_path 고정을 빠뜨리면 여기서 걸린다. */
     @Test
     void 트리거_함수는_모두_search_path를_고정한다() {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT p.proname || ' ' || coalesce(array_to_string(p.proconfig, ';'), '')"
-                                + " FROM pg_proc p WHERE p.proname LIKE 'performance\\_video\\_links%'",
+                                + " FROM pg_proc p WHERE p.proname LIKE 'performance\\_video\\_link%'",
                         String.class))
                 .containsExactlyInAnyOrder(
                         "performance_video_links_insert_guard search_path=pg_catalog, pg_temp",
@@ -242,7 +357,9 @@ class PerformanceVideoLinkTriggerIntegrationTest extends PerformanceVideoLinkInt
                         "performance_video_links_erase_on_withdrawal search_path=pg_catalog, pg_temp",
                         "performance_video_links_record_deletion search_path=pg_catalog, pg_temp",
                         "performance_video_links_cleanup_deletions search_path=pg_catalog, pg_temp",
-                        "performance_video_links_check_commit_age search_path=pg_catalog, pg_temp");
+                        "performance_video_links_check_commit_age search_path=pg_catalog, pg_temp",
+                        "performance_video_link_deletions_keep_record search_path=pg_catalog, pg_temp",
+                        "performance_video_link_takedowns_reject_update search_path=pg_catalog, pg_temp");
     }
 
     private static long count(Statement statement, String table) throws SQLException {

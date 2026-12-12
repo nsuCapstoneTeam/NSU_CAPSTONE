@@ -266,27 +266,6 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     }
 
     @Test
-    void 백업_뒤_영상이_바뀐_같은_id의_행은_남은_행이_그대로고_기본키_충돌로_롤백되지_않는다() throws Exception {
-        UUID changed = insertRow(artist, "YOUTUBE", "NNNNNNNNN01", null, "바뀐 영상");
-        insertRow(artist, "YOUTUBE", "NNNNNNNNN02", null, "사고로 지운 영상");
-        List<String> backup = backupOfTable();
-        jdbcTemplate.update("UPDATE performance_video_links SET video_id = 'NNNNNNNNN03' WHERE id = ?", changed);
-        jdbcTemplate.update("DELETE FROM performance_video_links WHERE video_id = 'NNNNNNNNN02'");
-        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
-                "SELECT max(deleted_at) FROM performance_video_link_deletions WHERE artist_id = ?",
-                OffsetDateTime.class,
-                artist.getId());
-
-        restore(backup, accidentAt);
-
-        assertThat(jdbcTemplate.queryForList(
-                        "SELECT video_id FROM performance_video_links WHERE artist_id = ? ORDER BY video_id",
-                        String.class,
-                        artist.getId()))
-                .containsExactly("NNNNNNNNN02", "NNNNNNNNN03");
-    }
-
-    @Test
     void 사고_DELETE_동안_남긴_신고_처리_기록의_영상은_사고를_되돌려도_목록에_나오지_않고_다른_영상은_돌아온다() throws Exception {
         insertRow(artist, "YOUTUBE", "FFFFFFFFF01", null, "신고된 영상");
         UUID kept = insertRow(artist, "YOUTUBE", "FFFFFFFFF02", null, "사고로 지운 영상");
