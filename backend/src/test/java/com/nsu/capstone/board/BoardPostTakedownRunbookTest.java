@@ -127,6 +127,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         String hash = requestHash(id);
         String preview = runPreview(id, "body", "하나 둘", "새 문구").stdout();
 
+        suspend(writer());
         Output output = runCorrection(id, rowVersion(id), "body", "하나 둘", "새 문구");
 
         assertThat(preview).containsPattern("\\|\\s+1\\s+\\|").contains("새 문구 하나 셋");
@@ -141,6 +142,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         String id = createdId(TITLE, BODY);
 
         Map<String, String> before = previewRow(id, "body", "하나 둘", "새 문구");
+        suspend(writer());
         Output corrected = runCorrection(id, rowVersion(id), "body", "하나 둘", "새 문구");
         Map<String, String> after = previewRow(id, "body", "하나 둘", "새 문구");
 
@@ -152,6 +154,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     @Test
     void 정정_SQL은_작은따옴표가_든_문구도_고친다() throws Exception {
         String id = createdId(TITLE, "Rock 그리고 Roll");
+        suspend(writer());
 
         Output output = runCorrection(id, rowVersion(id), "body", "Rock 그리고 Roll", "Rock'n'Roll");
 
@@ -180,6 +183,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     void 정정_SQL은_조건이_맞지_않으면_제약_오류_없이_UPDATE_0이고_아무것도_바꾸지_않는다(String name, String field, String oldText, String newText)
             throws Exception {
         String id = createdId(TITLE, BODY);
+        suspend(writer());
         String before = snapshot(id);
 
         Output output = runCorrection(id, rowVersion(id), field, oldText, newText);
@@ -201,6 +205,7 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         String editedBefore = snapshot(edited);
         String deletedBefore = snapshot(deleted);
 
+        suspend(writer());
         Output stale = runCorrection(edited, staleVersion, "body", "하나 둘", "새 문구");
         Output already = runCorrection(deleted, deletedVersion, "body", "하나 둘", "새 문구");
 
@@ -212,12 +217,50 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
     }
 
     @Test
+    void 정정_SQL은_작성자가_정지되지_않았으면_UPDATE_0이고_글은_그대로다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        String before = snapshot(id);
+
+        Output output = runCorrectionAs(id, rowVersion(id), writer().getId().toString(), "body", "하나 둘", "새 문구");
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 0");
+        assertThat(snapshot(id)).isEqualTo(before);
+    }
+
+    @Test
+    void 정정_SQL은_정지된_작성자가_아닌_다른_사용자의_author_id면_UPDATE_0이고_글은_그대로다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        suspend(writer());
+        String before = snapshot(id);
+
+        Output output = runCorrectionAs(id, rowVersion(id), UUID.randomUUID().toString(), "body", "하나 둘", "새 문구");
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 0");
+        assertThat(snapshot(id)).isEqualTo(before);
+    }
+
+    @Test
+    void 정정_SQL은_작성자가_정지됐고_author_id가_맞으면_고친다() throws Exception {
+        String id = createdId(TITLE, BODY);
+        suspend(writer());
+
+        Output output = runCorrectionAs(id, rowVersion(id), writer().getId().toString(), "body", "하나 둘", "새 문구");
+
+        assertThat(output.exitCode()).as(output.stderr()).isZero();
+        assertThat(output.stdout()).contains("UPDATE 1");
+        assertThat(row(id)).isEqualTo(TITLE + "|새 문구 하나 셋|FREE|true");
+    }
+
+    @Test
     void 정정_SQL을_실행해도_서버_로그에_지금_문구와_새_문구가_남지_않는다() throws Exception {
         String oldText = "OLDSECRET" + UUID.randomUUID().toString().substring(0, 8);
         String newText = "NEWSECRET" + UUID.randomUUID().toString().substring(0, 8);
         String id = createdId(TITLE, oldText + " 본문");
 
         runPreview(id, "body", oldText, newText);
+        suspend(writer());
         runCorrection(id, rowVersion(id), "body", oldText, newText);
         runCorrection(id, rowVersion(id), "title", oldText, newText);
         runCorrection(id, rowVersion(id), "title", "원래", newText + "가".repeat(100));
@@ -276,15 +319,26 @@ class BoardPostTakedownRunbookTest extends BoardPostIntegrationTestBase {
         return row;
     }
 
+    /** 글 작성자의 author_id로 정정한다. 작성자가 정지되어 있어야 고쳐진다. */
     private Output runCorrection(String id, String rowVersion, String field, String oldText, String newText) {
+        return runCorrectionAs(id, rowVersion, writer().getId().toString(), field, oldText, newText);
+    }
+
+    private Output runCorrectionAs(
+            String id, String rowVersion, String authorId, String field, String oldText, String newText) {
         return runSql(withValues(
                 sqlBlocks("정정 SQL").get(1),
                 Map.of(
                         "post_id", quoted(id),
+                        "author_id", quoted(authorId),
                         "row_version", quoted(rowVersion),
                         "field", quoted(field),
                         "old_text", quoted(oldText),
                         "new_text", quoted(newText))));
+    }
+
+    private void suspend(User user) {
+        jdbcTemplate.update("UPDATE users SET status = 'SUSPENDED' WHERE id = ?", user.getId());
     }
 
     /** {@code ## heading} 아래의 sql 블록을 문서 순서대로 돌려준다. */

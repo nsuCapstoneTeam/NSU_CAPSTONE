@@ -197,6 +197,7 @@ FROM (
 ```sql
 \set ON_ERROR_STOP on
 \set post_id '00000000-0000-0000-0000-000000000000'
+\set author_id '00000000-0000-0000-0000-000000000000'
 \set row_version '0'
 \set field 'body'
 \set old_text '지금 문구'
@@ -222,6 +223,8 @@ FROM (
 WHERE p.id = c.id
   AND p.xmin = $2::xid
   AND p.deleted_at IS NULL
+  AND p.author_id = $6::uuid
+  AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.author_id AND u.status = 'SUSPENDED')
   AND $4::text <> ''
   AND $4::text <> $5::text
   AND c.matches = 1
@@ -233,7 +236,7 @@ WHERE p.id = c.id
         ELSE false
       END
 RETURNING p.id, p.edited_at
-\bind :post_id :row_version :field :old_text :new_text \g
+\bind :post_id :row_version :field :old_text :new_text :author_id \g
 COMMIT;
 ```
 
