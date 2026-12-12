@@ -130,12 +130,28 @@ describe('서버 창구: 작성', () => {
     await rejectsWith(api(fetchImpl).create(BODY, { key: KEY, shouldContinue: () => false }), 'STOPPED', { uncertain: true });
     assert.equal(calls.length, 1);
   });
+  it('기다리는 사이 토큰이 다른 계정으로 바뀌면(화면이 아직 열려 있어도) 보내지 않고 멈춘다', async () => {
+    let account = 'u1';
+    const { fetchImpl, calls } = fakeFetch(new TypeError('offline'), { status: 201, body: POST });
+    const board = createBoardApi({
+      fetchImpl,
+      authHeader: () => ({ Authorization: `Bearer ${account}` }),
+      accountOf: () => account,
+      sleep: async () => {
+        account = 'u2';
+      },
+    });
+    await rejectsWith(board.create(BODY, { key: KEY, shouldContinue: () => true }), 'STOPPED', { uncertain: true });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].headers.Authorization, 'Bearer u1');
+  });
   it('같은 계정이 토큰만 새로 받으면 새 헤더로 계속 보낸다', async () => {
     token = 'Bearer t';
     const { fetchImpl, calls } = fakeFetch(new TypeError('offline'), { status: 201, body: POST });
     const board = createBoardApi({
       fetchImpl,
       authHeader: () => ({ Authorization: token }),
+      accountOf: () => 'u1',
       sleep: async () => {
         token = 'Bearer refreshed';
       },

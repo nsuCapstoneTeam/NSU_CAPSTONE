@@ -14,7 +14,10 @@ import { useBoard } from './use-board.js';
 import './board.css';
 
 // 서버 모드 창구 (계약 docs/api/14_board_posts.md, NSU-264)
-const serverApi = createBoardApi({ authHeader: () => tokenStore.authHeader() });
+const serverApi = createBoardApi({
+  authHeader: () => tokenStore.authHeader(),
+  accountOf: () => tokenStore.read()?.userId ?? null,
+});
 
 // 체험 모드 창구: 이 브라우저의 글(app.jsx의 posts)을 씀. 화면을 그린 뒤마다 지금 값으로 바꿔 둠
 // 저장할 때도 바로 바꿔, 저장 직후 목록을 다시 읽어도 새 글이 보이게 함

@@ -35,7 +35,7 @@ function parseJson(text) {
 const enc = encodeURIComponent;
 const postPath = (id) => `/api/v1/board-posts/${enc(id)}`;
 
-function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs }) {
+function createServerApi({ fetchImpl, authHeader, accountOf, sleep, retryDelays, timeoutMs }) {
   async function request(method, path, { body, headers = {} } = {}) {
     const auth = authHeader();
     const controller = new AbortController();
@@ -82,10 +82,13 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs 
 
   // 응답을 못 받거나 5xx면 간격을 늘려 다시 보냄
   // onRetry(n, total): n번째로 다시 보낼 때 (화면 표시용)
-  // shouldContinue(): 기다린 뒤 계속 보내도 되는지. 화면이 닫혔거나 계정이 바뀌면 false → STOPPED
-  //   (토큰만 새로 받은 같은 계정은 계속 보냄. 보낼 때마다 지금 로그인 헤더를 씀)
+  // 기다린 뒤 다시 보내기 직전에 멈춤 → STOPPED
+  //   - shouldContinue()가 false: 화면이 닫힘
+  //   - 지금 토큰의 계정(accountOf)이 처음 보낼 때와 다름: 다른 계정의 토큰으로 보내지 않음
+  //   토큰만 새로 받은 같은 계정은 계속 보냄. 보낼 때마다 지금 로그인 헤더를 씀
   async function withRetry(send, { onRetry = () => {}, shouldContinue = () => true } = {}) {
     let uncertain = false;
+    const owner = accountOf();
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await send();
@@ -97,7 +100,7 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs 
         }
         onRetry(attempt + 1, retryDelays.length);
         await sleep(retryDelays[attempt]);
-        if (!shouldContinue()) {
+        if (!shouldContinue() || accountOf() !== owner) {
           const stopped = new BoardApiError('STOPPED');
           stopped.uncertain = true;
           throw stopped;
@@ -223,9 +226,11 @@ export function createDemoBoardApi({ posts, setPosts, me, now = () => new Date()
 export function createBoardApi({
   fetchImpl = (...args) => fetch(...args),
   authHeader = () => ({}),
+  // 지금 로그인 토큰의 계정 ID (다시 보내기 전에 비교, 모르면 null)
+  accountOf = () => null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   retryDelays = [1000, 2000, 4000],
   timeoutMs = TIMEOUT_MS,
 } = {}) {
-  return createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs });
+  return createServerApi({ fetchImpl, authHeader, accountOf, sleep, retryDelays, timeoutMs });
 }
