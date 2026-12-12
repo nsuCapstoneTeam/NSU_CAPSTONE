@@ -37,7 +37,7 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
   };
   let loaded = false;
   let memory = null;
-  // 저장소에 남은 초안이 있는지 모름 (처음 읽을 때 저장소에 닿지 못함). 지우기에 성공하면 풀림
+  // 저장소에 남은 초안이 있는지 모름 (처음 읽을 때 저장소에 닿지 못했거나, 지우기에 실패함). 지우기에 성공하면 풀림
   let unknown = false;
   // 지금 초안. 이 탭에서 처음 읽을 때만 저장소를 봄
   function current() {
@@ -72,16 +72,21 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
     return draft;
   }
   // 버림. 저장소에 닿지 못했거나 지우지 못했으면 false (새로고침하면 다시 열릴 수 있음)
+  // 실패하면 저장소에 남은 초안이 있는지 모른다고 기억함 (읽기 전에 지우기가 실패한 경우 포함)
   function clear() {
     memory = null;
     loaded = true;
     const target = storage();
-    if (!target) return false;
+    if (!target) {
+      unknown = true;
+      return false;
+    }
     try {
       target.removeItem(DRAFT_KEY);
       unknown = false;
       return true;
     } catch {
+      unknown = true;
       return false;
     }
   }
@@ -116,7 +121,7 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
       const draft = current();
       if (owns(draft, userId, key) && draft.locked) save({ ...draft, locked: false });
     },
-    // 저장소에 남은 초안이 있는지 모르는지 (처음 읽을 때 저장소에 닿지 못했고 아직 지우지 못함)
+    // 저장소에 남은 초안이 있는지 모르는지 (저장소를 읽거나 지우지 못했고, 그 뒤 지우기에 성공하지 못함)
     unknown: () => unknown,
     // 결과가 확정됨. 계정·키를 주면 그 요청의 초안일 때만, 주지 않으면(작성 취소, 로그아웃) 무엇이든 버림
     discard(userId, key) {

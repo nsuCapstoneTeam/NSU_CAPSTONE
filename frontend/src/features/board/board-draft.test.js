@@ -132,6 +132,34 @@ describe('createDraftStore', () => {
     assert.equal(store.unknown(), false);
     assert.equal(storage.getItem(DRAFT_KEY), null);
   });
+  it('읽기 전에 지우기가 실패해도(로그아웃 때 등) 남은 초안이 있는지 모른다고 기억한다', () => {
+    const storage = memoryStorage();
+    make(storage).prepare('u1', A);
+    let reachable = false;
+    const store = createDraftStore(
+      () => {
+        if (!reachable) throw new Error('blocked');
+        return storage;
+      },
+      () => ids[1],
+    );
+    assert.equal(store.discard(), false);
+    assert.equal(store.unknown(), true);
+    reachable = true;
+    assert.equal(store.restore('u1'), null);
+    assert.equal(store.unknown(), true);
+    assert.equal(store.discard(), true);
+    assert.equal(store.unknown(), false);
+    assert.equal(storage.getItem(DRAFT_KEY), null);
+  });
+  it('지우기가 예외를 내도 모른다고 기억한다', () => {
+    const storage = memoryStorage();
+    const store = make(storage);
+    store.prepare('u1', A);
+    storage.failRemove = true;
+    assert.equal(store.discard(), false);
+    assert.equal(store.unknown(), true);
+  });
   it('저장값이 깨진 것(JSON 오류)은 모르는 것이 아니라 없는 것으로 본다', () => {
     const storage = memoryStorage();
     storage.setItem(DRAFT_KEY, '{');
