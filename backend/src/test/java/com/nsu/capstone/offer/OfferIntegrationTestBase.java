@@ -52,6 +52,31 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
         return created;
     }
 
+    /**
+     * 이 아티스트를 {@link #validBody()}의 PRIVATE 행사의 열람 조건에 맞게 만든다(BAND, ROCK, 서울, 출연료 범위, 행사 시간대
+     * 일정). 본인확인은 {@link #createArtist()}가 이미 했다.
+     */
+    void matchPrivateEvents(User user) {
+        jdbcTemplate.update(
+                "UPDATE artist_profiles SET artist_types = '{BAND}', genres = '{ROCK}', region_codes = '{11}',"
+                        + " fee_min = 300000, fee_max = 800000 WHERE user_id = ?",
+                user.getId());
+        jdbcTemplate.update(
+                "INSERT INTO artist_schedules (id, user_id, start_at, end_at, status, title) "
+                        + "VALUES (?, ?, CAST(? AS timestamptz), CAST(? AS timestamptz), 'AVAILABLE', NULL)",
+                uuidV7Generator.generate(),
+                user.getId(),
+                "2026-11-06 17:00:00+09",
+                "2026-11-06 20:00:00+09");
+    }
+
+    /** 등록자 `partner`의 PRIVATE 행사를 API로 등록하고 id를 돌려준다. */
+    UUID newPrivateEvent() throws Exception {
+        var body = validBody();
+        body.put("visibility", "PRIVATE");
+        return UUID.fromString(registeredId(body));
+    }
+
     /** 이 아티스트에게 SANDBOX 실명 본인확인 기록을 직접 만든다. */
     void verifyIdentity(User user) {
         UUID attemptId = uuidV7Generator.generate();
@@ -82,6 +107,7 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
     @AfterEach
     void deleteOffers() {
         jdbcTemplate.update("DELETE FROM offers");
+        jdbcTemplate.update("DELETE FROM artist_schedules");
         jdbcTemplate.update("DELETE FROM artist_profiles");
         jdbcTemplate.update("DELETE FROM identity_verifications");
         jdbcTemplate.update("DELETE FROM identity_verification_attempts");
