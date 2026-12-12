@@ -360,7 +360,7 @@ DB가 관여하는 경우(동시 요청, 트리거, 격리 수준, 잠금 대기
 | Trust Profile 응답 | 세 항목을 저장하기 전과 뒤에 그 아티스트의 Trust Profile(`GET /api/v1/artists/{artistId}/trust-profile`) 응답 본문이 같다(앱 `Clock` 고정). EVENT_PARTNER가 부른 응답과 본인이 부른 응답 모두 같고, `verifications`에 세 항목이 없다 |
 | 기록과 함께 | 증빙 확인 기록으로 `PERFORMANCE_PARTICIPATION` 하나를 남기고 세 항목을 희망하면, `verifications`에는 그 기록 하나만 있다 |
 | source | 애플리케이션 컨텍스트의 `VerificationSource` 빈 가운데 `verification.evidence.wish` 패키지의 클래스가 없다. 세 항목을 저장한 아티스트에 대해 `CompositeVerificationReader`가 돌려주는 항목이 저장 전과 같다 |
-| 스캔 | `EvidenceVerificationDisplayOnlyScanTest`에 더한다. (1) 모듈에서 `wish` 밖의 파일은 `evidence_verification_wishes`와 `verification.evidence.wish`를 쓰지 않는다. (2) `wish` 패키지의 파일은 `evidence_verifications`와 `evidence_verification_audit_events`를 쓰지 않는다. (3) 모듈에서 `wish` 밖의 파일에는 SQL 쓰기 문장(`INSERT`, `UPDATE`, `DELETE`, 대소문자 무관)이 없다. (4) 모듈 밖 금지 규칙의 마이그레이션 예외는 V12와, 이름이 `__create_evidence_verification_wishes.sql`로 끝나는 파일 하나다(번호가 바뀌어도 맞는다). #428이 먼저 머지됐으면 그 `V35__account_withdrawal.sql`도 남는다 |
+| 스캔 | `EvidenceVerificationDisplayOnlyScanTest`에 더한다. (1) 모듈에서 `wish` 밖의 파일은 `evidence_verification_wishes`와 `verification.evidence.wish`를 쓰지 않는다. (2) `wish` 패키지의 파일은 `evidence_verifications`와 `evidence_verification_audit_events`를 쓰지 않는다. (3) 모듈에서 `wish` 밖의 파일에는 SQL 쓰기 문장(`INSERT INTO`, `UPDATE … SET`, `DELETE FROM`, `MERGE INTO` 형태, 대소문자 무관)이 없다. 단어만 맞추면 SQL 없는 `delete(...)` 선언과 주석에도 맞으므로, 패턴이 SQL 없는 선언·주석에는 맞지 않고 실제 SQL 문장에는 맞는지 따로 시험한다. (4) 모듈 밖 금지 규칙의 마이그레이션 예외는 V12와, 이름이 `__create_evidence_verification_wishes.sql`로 끝나는 파일 하나다(번호가 바뀌어도 맞는다). #428이 먼저 머지됐으면 그 `V35__account_withdrawal.sql`도 남는다 |
 | 값 집합 | 앱이 받는 값, V40 CHECK, V12 CHECK의 값 집합이 같다. CHECK는 `pg_get_constraintdef`로 읽는다 |
 
 **문서와 관측**
