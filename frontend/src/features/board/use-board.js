@@ -1,10 +1,21 @@
 // 자유게시판 상태와 요청 (계약 docs/api/14_board_posts.md, NSU-264)
 // 목록(분류·검색·[더 보기]), 상세, 작성·수정 편집기, 삭제를 맡습니다.
 //   - 목록을 처음부터 다시 부를 때마다 seq를 올리고, 앞 요청의 늦은 응답은 버림 (§13.4)
+//   - 상세·수정 폼 조회도 세대(detailSeq·editSeq)를 두어, 늦게 온 응답이 그 뒤의 저장·화면을 덮지 않게 함
 //   - 작성이 201이면 첫 쪽을 다시 부름. 받은 글을 목록에 끼워 넣지 않음 (§13.1)
 //   - 작성 키는 draft(board-draft.js)가 계정·재전송 본문과 함께 sessionStorage에 둠 (서버 모드만, §5)
+//     완료 처리는 보낼 때의 계정·키에만 적용함 (그사이 다른 계정의 초안을 건드리지 않게)
 import { useEffect, useRef, useState } from 'react';
-import { appendPage, boardErrorOf, formProblem, myDisplayName, requestBody, searchTerm } from './board-rules.js';
+import {
+  LOCKED_SUFFIX,
+  appendPage,
+  boardErrorOf,
+  formProblem,
+  isRetryable,
+  myDisplayName,
+  requestBody,
+  searchTerm,
+} from './board-rules.js';
 
 const SEARCH_DELAY_MS = 300;
 const LOCKED_NOTE = '앞서 보낸 글의 결과를 아직 몰라요. [다시 시도]를 누르면 같은 글로 확인해요.';
@@ -40,13 +51,21 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
   const [detail, setDetail] = useState(null);
   // editor: { mode: 'create'|'edit', postId, form, status: 'loading'|'editing'|'sending', locked, retrying, error, savedPostId } | null
   const [editor, setEditor] = useState(() => restoredEditor(keys, userId));
-  // 내 표시 이름: undefined(읽는 중·못 읽음) · null(프로필에 이름 없음) · 문자열
+  // 내 표시 이름: undefined(읽는 중) · null(프로필에 이름 없음) · 문자열. nameFailed: 읽지 못함
   const [myName, setMyName] = useState(isServer ? undefined : demoName || '나');
+  const [nameFailed, setNameFailed] = useState(false);
   const seq = useRef(0);
+  // 상세 조회 세대: 수정 저장이나 다른 글 열기로 올림. 그 전에 시작한 상세 응답은 버림
+  const detailSeq = useRef(0);
+  // 편집기 세대: 편집기를 열고 닫을 때마다 올림. 그 전에 시작한 수정 폼 조회의 응답은 버림
+  const editSeq = useRef(0);
+  // 작성 요청이 진행 중인지 (편집기 상태와 따로, 보내는 동안 다시 열거나 보내지 않게)
+  const creating = useRef(false);
   const searchTimer = useRef(null);
   const alive = useRef(true);
+  const stillHere = () => alive.current;
 
-  // 첫 쪽 불러오기. 앞서 보낸 목록 요청의 응답은 버림
+  // 첫 쪽 불러오기. 앞서 보낸 목록 요청(첫 쪽·[더 보기])의 응답은 버림
   function fetchFirst() {
     const id = (seq.current += 1);
     const { category: cat, q } = filters.current;
@@ -63,19 +82,22 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     );
   }
   function reload() {
-    setList((l) => ({ ...l, status: 'loading', error: null, moreError: null }));
+    setList((l) => ({ ...l, status: 'loading', loadingMore: false, error: null, moreError: null }));
     return fetchFirst();
+  }
+
+  function loadMyName() {
+    setNameFailed(false);
+    api.myProfile(role).then(
+      (profile) => alive.current && setMyName(myDisplayName(role, profile)),
+      () => alive.current && setNameFailed(true),
+    );
   }
 
   useEffect(() => {
     alive.current = true;
     fetchFirst();
-    if (isServer) {
-      api.myProfile(role).then(
-        (profile) => alive.current && setMyName(myDisplayName(role, profile)),
-        () => {},
-      );
-    }
+    if (isServer) loadMyName();
     return () => {
       alive.current = false;
       clearTimeout(searchTimer.current);
@@ -137,17 +159,23 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
           ? l.items.filter((p) => p.id !== post.id)
           : l.items.map((p) => (p.id === post.id ? post : p)),
     }));
+  // 상세·편집기를 그 글일 때만 닫음
+  const closeIfShowing = (id) => {
+    setDetail((d) => (d?.id === id ? null : d));
+    setEditor((e) => (e?.mode === 'edit' && e.postId === id ? null : e));
+  };
 
   // ── 상세 ──
   function refreshDetail(id) {
+    const token = (detailSeq.current += 1);
     api.detail(id).then(
       (post) => {
-        if (!alive.current) return;
+        if (!alive.current || token !== detailSeq.current) return;
         setDetail((d) => (d?.id === id ? { ...d, post, status: 'ready' } : d));
         replaceInList(post);
       },
       (error) => {
-        if (!alive.current) return;
+        if (!alive.current || token !== detailSeq.current) return;
         const { action, message } = boardErrorOf(error, 'detail');
         if (action === 'gone') {
           setDetail((d) => (d?.id === id ? { ...d, post: null, status: 'gone' } : d));
@@ -160,25 +188,32 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     );
   }
   function openDetail(post) {
-    setEditor(null);
+    editSeq.current += 1;
+    setEditor((e) => (e?.mode === 'edit' ? null : e));
     setDetail({ id: post.id, post, status: 'loading', deleting: false, retrying: null, error: null });
     refreshDetail(post.id);
   }
   function closeDetail() {
+    detailSeq.current += 1;
+    editSeq.current += 1;
     setEditor((e) => (e?.mode === 'edit' ? null : e));
     setDetail(null);
   }
 
   // ── 삭제 (§6): 응답을 못 받거나 5xx면 다시 보냄. 404는 이미 지운 것 ──
+  // 진행·오류·닫기는 이 글의 상세에만 적용하고, 지운 뒤에는 목록을 다시 불러 지우기 전 목록 응답을 버림
   async function removePost(id) {
-    setDetail((d) => d && { ...d, deleting: true, retrying: null, error: null });
+    const onThis = (change) => setDetail((d) => (d?.id === id ? change(d) : d));
+    onThis((d) => ({ ...d, deleting: true, retrying: null, error: null }));
     try {
       const { saved } = await api.remove(id, {
-        onRetry: (n, total) => alive.current && setDetail((d) => d && { ...d, retrying: { n, total } }),
+        onRetry: (n, total) => alive.current && onThis((d) => ({ ...d, retrying: { n, total } })),
+        shouldContinue: stillHere,
       });
       if (!alive.current) return;
       removeFromList(id);
-      setDetail(null);
+      closeIfShowing(id);
+      reload();
       notify(
         saved
           ? '게시글을 삭제했습니다.'
@@ -189,16 +224,21 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
       const { action, message } = boardErrorOf(error, 'delete');
       if (action === 'gone') {
         removeFromList(id);
-        setDetail(null);
+        closeIfShowing(id);
+        reload();
         notify(message);
         return;
       }
-      setDetail((d) => d && { ...d, deleting: false, retrying: null, error: { message, action } });
+      onThis((d) => ({ ...d, deleting: false, retrying: null, error: { message, action } }));
     }
   }
 
   // ── 편집기 ──
+  // 새 글: 보내는 중이면 다시 열지 않음 (편집기 상태와 따로 creating으로 봄)
   function openCreate() {
+    if (creating.current) return;
+    editSeq.current += 1;
+    detailSeq.current += 1;
     const restored = restoredEditor(keys, userId);
     setDetail(null);
     setEditor(
@@ -215,31 +255,42 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
   }
   // 수정 폼을 열 때 상세를 다시 불러 지금 내용으로 채움 (§14.4)
   function openEdit(post) {
+    const token = (editSeq.current += 1);
+    // 열기 전에 시작한 상세 조회는 이 폼의 내용을 덮지 않게 버림
+    detailSeq.current += 1;
     const form = { category: post.category ?? 'RECRUITMENT', title: post.title, body: post.body };
     setEditor({ mode: 'edit', postId: post.id, form, status: 'loading', locked: false, retrying: null, error: null, savedPostId: null });
     api.detail(post.id).then(
       (fresh) => {
-        if (!alive.current) return;
+        if (!alive.current || token !== editSeq.current) return;
         setEditor((e) =>
           e?.postId === post.id && e.status === 'loading'
             ? { ...e, status: 'editing', form: { category: fresh.category ?? form.category, title: fresh.title, body: fresh.body } }
             : e,
         );
-        setDetail((d) => (d?.id === post.id ? { ...d, post: fresh } : d));
+        setDetail((d) => (d?.id === post.id ? { ...d, post: fresh, status: 'ready' } : d));
+        replaceInList(fresh);
       },
       (error) => {
         if (!alive.current) return;
         const { action, message } = boardErrorOf(error, 'detail');
         if (action === 'gone') {
-          setEditor(null);
-          setDetail(null);
+          // 지운 글은 목록에서 빼고, 이 폼이 아직 열려 있을 때만 화면을 닫음
           removeFromList(post.id);
+          if (token !== editSeq.current) return;
+          closeIfShowing(post.id);
           notify('이미 지운 글이에요.');
           return;
         }
+        if (token !== editSeq.current) return;
         setEditor((e) =>
           e?.postId === post.id
-            ? { ...e, status: 'editing', error: { message: `${message} 지금 보이는 내용은 앞서 받은 내용이에요.`, action: 'keep' } }
+            ? {
+                ...e,
+                status: 'editing',
+                // 로그인 만료는 [로그인하기]를 그대로 보임
+                error: action === 'login' ? { message, action } : { message: `${message} 지금 보이는 내용은 앞서 받은 내용이에요.`, action: 'keep' },
+              }
             : e,
         );
       },
@@ -250,10 +301,16 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
   }
   // [취소]·[작성 취소]: 잠긴 작성이면 이미 저장됐을 수 있다고 알리고 키를 버림 (§5)
   function cancelEditor() {
+    if (editor?.status === 'sending') return;
+    editSeq.current += 1;
     if (editor?.mode === 'create') {
-      keys?.discard();
+      const removed = keys ? keys.discard() : true;
       if (editor.locked) {
-        notify('글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요.');
+        notify(
+          removed
+            ? '글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요.'
+            : '글이 이미 저장됐을 수 있어요. 목록에서 확인해 주세요. 브라우저 저장소를 지우지 못해 새로고침하면 이 글이 다시 열릴 수 있어요.',
+        );
         reload();
       }
     }
@@ -264,15 +321,18 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
   async function submitCreate() {
     let body = requestBody(editor.form);
     let key = null;
+    const wasLocked = editor.locked;
     if (keys) {
       const prepared = keys.prepare(userId, body);
       key = prepared.key;
       body = prepared.body;
     }
-    setEditor((e) => ({ ...e, status: 'sending', form: { ...body }, retrying: null, error: null, savedPostId: null }));
+    creating.current = true;
+    setEditor((e) => ({ ...e, status: 'sending', locked: Boolean(keys), form: { ...body }, retrying: null, error: null, savedPostId: null }));
     try {
-      const { saved } = await api.create(body, { key, onRetry });
-      keys?.discard();
+      const { saved } = await api.create(body, { key, onRetry, shouldContinue: stillHere });
+      // 화면이 닫혔어도 이 요청의 초안이면 결과를 적용
+      keys?.discard(userId, key);
       if (!alive.current) return;
       setEditor(null);
       notify(
@@ -289,19 +349,25 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
       reload();
     } catch (error) {
       const { action, message } = boardErrorOf(error, 'create');
-      if (action === 'retry') keys?.lock();
-      if (action === 'settled' || action === 'gone') keys?.discard();
+      const settled = action === 'settled' || action === 'gone';
+      // 이번 시도나 앞선 시도가 응답을 잃었거나 5xx면 저장됐을 수 있음: 잠근 채로 둠
+      const maybeSaved = !settled && (wasLocked || error.uncertain || isRetryable(error) || error.code === 'STOPPED');
+      if (settled) keys?.discard(userId, key);
+      else if (maybeSaved) keys?.lock(userId, key);
+      else keys?.unlock(userId, key);
       if (!alive.current) return;
       setEditor((e) =>
         e && {
           ...e,
           status: 'editing',
           retrying: null,
-          locked: action === 'retry' ? true : action === 'settled' || action === 'gone' ? false : e.locked,
-          error: { message, action },
+          locked: Boolean(keys) && maybeSaved,
+          error: { message: maybeSaved && action !== 'retry' ? `${message} ${LOCKED_SUFFIX}` : message, action },
           savedPostId: error.postId ?? null,
         },
       );
+    } finally {
+      creating.current = false;
     }
   }
 
@@ -310,15 +376,16 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     const body = requestBody(editor.form);
     setEditor((e) => ({ ...e, status: 'sending', form: { ...body }, retrying: null, error: null }));
     try {
-      const { post, saved } = await api.update(id, body, { onRetry });
+      const { post, saved } = await api.update(id, body, { onRetry, shouldContinue: stillHere });
       if (!alive.current) return;
-      if (post) {
-        replaceInList(post);
-        setDetail((d) => (d?.id === id ? { ...d, post, status: 'ready', error: null } : d));
-      } else {
-        refreshDetail(id);
-      }
-      setEditor(null);
+      // 저장 전에 시작한 상세 조회의 응답은 버림
+      detailSeq.current += 1;
+      if (post) setDetail((d) => (d?.id === id ? { ...d, post, status: 'ready', error: null } : d));
+      else refreshDetail(id);
+      // 검색 중이면 고친 글이 검색어에 맞는지 서버가 다시 정하게 첫 쪽을 다시 부름
+      if (filters.current.q) reload();
+      else if (post) replaceInList(post);
+      setEditor((e) => (e?.mode === 'edit' && e.postId === id ? null : e));
       notify(
         !isServer && !saved
           ? '게시글이 화면에는 반영됐지만 브라우저 저장에 실패했습니다. 새로고침하면 사라질 수 있습니다.'
@@ -330,25 +397,26 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
       if (!alive.current) return;
       const { action, message } = boardErrorOf(error, 'update');
       if (action === 'gone') {
-        setEditor(null);
-        setDetail(null);
         removeFromList(id);
+        closeIfShowing(id);
         notify(message);
         return;
       }
-      setEditor((e) => e && { ...e, status: 'editing', retrying: null, error: { message, action } });
+      setEditor((e) => (e?.postId === id ? { ...e, status: 'editing', retrying: null, error: { message, action } } : e));
     }
   }
 
   // [게시글 저장]·[수정 저장]·[다시 시도]. 보내는 동안에는 다시 보내지 않음
   function submit() {
-    if (!editor || editor.status !== 'editing') return;
+    if (!editor || editor.status !== 'editing' || creating.current) return;
     if (!editor.locked) {
       const problem = formProblem(editor.form);
       if (problem) {
         setEditor((e) => ({ ...e, error: { message: problem, action: 'keep' } }));
         return;
       }
+      // 새 글은 게시글에 보일 이름을 확인한 뒤에만 보냄 (§4.1)
+      if (editor.mode === 'create' && typeof myName !== 'string') return;
     }
     if (editor.mode === 'create') submitCreate();
     else submitEdit();
@@ -360,22 +428,20 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     if (!id) return;
     setEditor((e) => ({ ...e, status: 'sending', error: null }));
     try {
-      await api.remove(id, { onRetry });
+      await api.remove(id, { onRetry, shouldContinue: stillHere });
       if (!alive.current) return;
-      setEditor((e) => e && { ...e, status: 'editing', retrying: null, savedPostId: null, error: { message: '이미 저장된 글을 지웠어요.', action: 'keep' } });
+      setEditor((e) => e && { ...e, status: 'editing', retrying: null, savedPostId: null, error: null });
+      notify('이미 저장된 글을 지웠습니다.');
       reload();
     } catch (error) {
       if (!alive.current) return;
       const { action, message } = boardErrorOf(error, 'delete');
-      setEditor((e) =>
-        e && {
-          ...e,
-          status: 'editing',
-          retrying: null,
-          savedPostId: action === 'gone' ? null : e.savedPostId,
-          error: { message, action: action === 'gone' ? 'keep' : action },
-        },
-      );
+      if (action === 'gone') {
+        setEditor((e) => e && { ...e, status: 'editing', retrying: null, savedPostId: null, error: null });
+        notify(message);
+        return;
+      }
+      setEditor((e) => e && { ...e, status: 'editing', retrying: null, error: { message, action } });
     }
   }
 
@@ -387,6 +453,8 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     detail,
     editor,
     myName,
+    nameFailed,
+    sendingCreate: editor?.mode === 'create' && editor.status === 'sending',
     changeCategory,
     changeQuery,
     loadMore,
@@ -400,5 +468,6 @@ export function useBoard({ api, draft = null, userId, role, demoName, notify }) 
     cancelEditor,
     submit,
     removeSavedPost,
+    loadMyName,
   };
 }

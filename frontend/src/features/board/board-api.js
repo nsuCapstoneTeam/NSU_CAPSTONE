@@ -3,6 +3,7 @@
 //   - server: VITE_AUTH_API=server일 때. 로그인 토큰을 붙이고, 작성에는 작성 키(Idempotency-Key)를 붙임
 //   - demo: 체험 모드. 지금처럼 이 브라우저(localStorage)의 글을 씀
 // 작성·수정·삭제는 응답을 못 받거나 5xx면 1·2·4초 뒤 3번까지 같은 요청을 다시 보냄 (§5, §6, §14.4)
+// 다시 보낸 끝에 실패하면 오류에 uncertain: true를 붙임 (앞선 시도가 응답을 잃었거나 5xx라 저장됐을 수 있음)
 import { errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
 import { isRetryable, listPath, toPage, toPost } from './board-rules.js';
 
@@ -17,6 +18,8 @@ export class BoardApiError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
     // 422 IDEMPOTENCY_KEY_REUSED: 같은 키로 이미 저장된 글 (§7.2)
     this.postId = postId;
+    // 앞선 시도 가운데 응답을 잃었거나 5xx인 것이 있어, 그 요청이 저장됐을 수 있음
+    this.uncertain = false;
   }
 }
 
@@ -33,8 +36,8 @@ const enc = encodeURIComponent;
 const postPath = (id) => `/api/v1/board-posts/${enc(id)}`;
 
 function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs }) {
-  // auth: 이 요청에 붙일 로그인 헤더 (다시 보낼 때는 처음 헤더를 계속 씀)
-  async function request(method, path, { body, headers = {}, auth = authHeader() } = {}) {
+  async function request(method, path, { body, headers = {} } = {}) {
+    const auth = authHeader();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
@@ -46,22 +49,29 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs 
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
-      // 본문을 읽다 끊겨도 응답을 못 받은 것으로 봄
+    } catch {
+      clearTimeout(timer);
+      throw new BoardApiError('NETWORK_ERROR');
+    }
+    // 상태는 받았는데 본문을 읽다 끊기면 본문 없이 상태로 판정 (4xx를 응답 없음으로 바꿔 다시 보내지 않게)
+    try {
       text = await response.text();
     } catch {
-      throw new BoardApiError('NETWORK_ERROR');
+      text = '';
     } finally {
       clearTimeout(timer);
     }
     const data = parseJson(text);
     if (!response.ok) {
-      // code 없는 400(Spring ProblemDetail)은 입력 오류, 401은 로그인 만료
+      // code 없는 400(Spring ProblemDetail)은 입력 오류, 401은 로그인 만료, 429는 요청 한도
       const code =
         response.status === 401
           ? 'AUTHENTICATION_REQUIRED'
           : response.status === 400 && !data?.code
             ? 'VALIDATION_ERROR'
-            : errorCodeOf(data, response.status);
+            : response.status === 429 && !data?.code
+              ? 'TOO_MANY_REQUESTS'
+              : errorCodeOf(data, response.status);
       throw new BoardApiError(code, response.status, {
         retryAfterSeconds: parseRetryAfter(response.headers?.get('retry-after') ?? undefined),
         postId: typeof data?.postId === 'string' && data.postId ? data.postId : null,
@@ -70,19 +80,28 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs 
     return data;
   }
 
-  // 응답을 못 받거나 5xx면 간격을 늘려 다시 보냄. 기다리는 사이 계정이 바뀌면 멈춤
+  // 응답을 못 받거나 5xx면 간격을 늘려 다시 보냄
   // onRetry(n, total): n번째로 다시 보낼 때 (화면 표시용)
-  async function withRetry(send, onRetry = () => {}) {
-    const auth = authHeader();
-    const sameAccount = () => JSON.stringify(authHeader()) === JSON.stringify(auth);
+  // shouldContinue(): 기다린 뒤 계속 보내도 되는지. 화면이 닫혔거나 계정이 바뀌면 false → STOPPED
+  //   (토큰만 새로 받은 같은 계정은 계속 보냄. 보낼 때마다 지금 로그인 헤더를 씀)
+  async function withRetry(send, { onRetry = () => {}, shouldContinue = () => true } = {}) {
+    let uncertain = false;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await send(auth);
+        return await send();
       } catch (error) {
-        if (!isRetryable(error) || attempt >= retryDelays.length) throw error;
+        if (isRetryable(error)) uncertain = true;
+        if (!isRetryable(error) || attempt >= retryDelays.length) {
+          if (error instanceof BoardApiError) error.uncertain = uncertain;
+          throw error;
+        }
         onRetry(attempt + 1, retryDelays.length);
         await sleep(retryDelays[attempt]);
-        if (!sameAccount()) throw new BoardApiError('ACCOUNT_CHANGED');
+        if (!shouldContinue()) {
+          const stopped = new BoardApiError('STOPPED');
+          stopped.uncertain = true;
+          throw stopped;
+        }
       }
     }
   }
@@ -105,21 +124,21 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays, timeoutMs 
       return readPost(await request('GET', postPath(id)));
     },
     // 작성: 201이면 글 (모양이 달라도 저장은 됐으므로 post: null로 성공)
-    async create(body, { key, onRetry } = {}) {
-      const data = await withRetry(
-        (auth) => request('POST', '/api/v1/board-posts', { body, auth, headers: { 'Idempotency-Key': key } }),
+    async create(body, { key, onRetry, shouldContinue } = {}) {
+      const data = await withRetry(() => request('POST', '/api/v1/board-posts', { body, headers: { 'Idempotency-Key': key } }), {
         onRetry,
-      );
+        shouldContinue,
+      });
       return { post: toPost(data), saved: true };
     },
     // 수정 (§14): 같은 본문을 다시 보내도 결과가 같음
-    async update(id, body, { onRetry } = {}) {
-      const data = await withRetry((auth) => request('PUT', postPath(id), { body, auth }), onRetry);
+    async update(id, body, { onRetry, shouldContinue } = {}) {
+      const data = await withRetry(() => request('PUT', postPath(id), { body }), { onRetry, shouldContinue });
       return { post: toPost(data), saved: true };
     },
     // 삭제 (§6): 다시 지워도 204
-    async remove(id, { onRetry } = {}) {
-      await withRetry((auth) => request('DELETE', postPath(id), { auth }), onRetry);
+    async remove(id, { onRetry, shouldContinue } = {}) {
+      await withRetry(() => request('DELETE', postPath(id)), { onRetry, shouldContinue });
       return { saved: true };
     },
     // 내 프로필(게시글 표시 이름을 만드는 값, §4.1)

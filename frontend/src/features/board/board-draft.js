@@ -1,8 +1,13 @@
 // 게시글 작성 키 (Idempotency-Key, 계약 docs/api/14_board_posts.md §5, NSU-264)
 // 키는 보낸 계정(userId)과 재전송 본문에 묶어 sessionStorage에 둡니다. 새로고침 뒤에도 같은 키로 이어 보냅니다.
-//   - 보내기 직전에 재전송 본문을 지금 보낼 본문으로 바꿈 (잠긴 키는 바꾸지 않음)
-//   - 응답을 받지 못했거나 5xx면 잠금: 글이 저장됐을 수 있어 같은 본문으로만 다시 보냄
-//   - 결과가 확정되면(201·422·404, 계정 바뀜, 작성 취소) 키를 버림
+//   - 보내기 직전에 재전송 본문을 지금 보낼 본문으로 바꾸고 잠금. 응답 전에 새로고침해도 잠긴 채로 되살아남
+//     (잠긴 키는 본문을 바꾸지 않고, 저장된 본문 그대로 다시 보냄)
+//   - 저장되지 않았음이 확정된 응답(400, 403, 첫 시도의 429 등)이면 잠금을 풂 (unlock)
+//   - 결과가 확정되면(201·422·404, 작성 취소, 로그아웃) 키를 버림 (discard)
+//   - lock·unlock·discard에 계정과 키를 주면, 지금 초안이 그 요청의 것일 때만 바꿈
+//     (A 계정의 늦은 응답이 B 계정의 초안을 지우거나 잠그지 않게)
+// 이 탭 안에서는 메모리 값이 기준이고, 저장소는 새로고침 뒤 되살릴 때만 읽음
+//   (저장소 쓰기·지우기가 실패해도 이 탭은 최신 값을 씀)
 // (실행 테스트: node --test src/features/board/board-draft.test.js)
 export const DRAFT_KEY = 'hm-board-create-v1';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -30,60 +35,78 @@ export function createDraftStore(getStorage, newId = () => crypto.randomUUID()) 
       return null;
     }
   };
-  // 저장소를 못 쓸 때도 이 탭에서는 같은 키를 쓰게
+  let loaded = false;
   let memory = null;
-  const read = () => {
-    try {
-      const raw = storage()?.getItem(DRAFT_KEY);
-      if (raw) {
-        const value = JSON.parse(raw);
-        if (isDraft(value)) return value;
+  // 지금 초안. 이 탭에서 처음 읽을 때만 저장소를 봄
+  function current() {
+    if (!loaded) {
+      loaded = true;
+      try {
+        const raw = storage()?.getItem(DRAFT_KEY);
+        const value = raw ? JSON.parse(raw) : null;
+        memory = isDraft(value) ? value : null;
+      } catch {
+        memory = null;
       }
-    } catch {
-      // 읽지 못하면 memory를 씀
     }
     return memory;
-  };
-  const write = (draft) => {
+  }
+  function save(draft) {
     memory = draft;
+    loaded = true;
     try {
       storage()?.setItem(DRAFT_KEY, JSON.stringify(draft));
     } catch {
       // 기억하지 못해도 이 탭에서는 memory로 이어 감
     }
     return draft;
-  };
-  function discard() {
+  }
+  // 버림. 저장소에서 지우지 못했으면 false (새로고침하면 다시 열릴 수 있음)
+  function clear() {
     memory = null;
+    loaded = true;
     try {
       storage()?.removeItem(DRAFT_KEY);
+      return true;
     } catch {
-      // 지울 수 없으면 다음 restore가 다른 계정 것을 버림
+      return false;
     }
   }
+  const owns = (draft, userId, key) => Boolean(draft && draft.userId === String(userId) && draft.key === key);
+
   // 이 계정의 남은 작성. 다른 계정 것이면 버림 (다른 계정으로 보내면 그 계정의 새 글이 되므로)
   function restore(userId) {
-    const draft = read();
+    const draft = current();
     if (!draft) return null;
     if (draft.userId !== String(userId)) {
-      discard();
+      clear();
       return null;
     }
     return draft;
   }
+
   return {
     restore,
-    discard,
-    // 보내기 직전: 키(없으면 새로)와 재전송 본문을 정해 돌려줌. 잠긴 키면 저장된 본문 그대로
+    // 보내기 직전: 키(없으면 새로)와 재전송 본문을 정하고 잠가서 돌려줌. 잠긴 키면 저장된 본문 그대로
     prepare(userId, body) {
       const draft = restore(userId);
       if (draft?.locked) return draft;
-      return write({ key: draft?.key ?? String(newId()).toLowerCase(), userId: String(userId), body, locked: false });
+      return save({ key: draft?.key ?? String(newId()).toLowerCase(), userId: String(userId), body, locked: true });
     },
-    // 응답을 받지 못했거나 5xx: 결과가 확정될 때까지 본문을 잠금
-    lock() {
-      const draft = read();
-      return draft ? write({ ...draft, locked: true }) : null;
+    // 결과를 모름(응답을 잃었거나 5xx): 잠근 채로 둠
+    lock(userId, key) {
+      const draft = current();
+      if (owns(draft, userId, key) && !draft.locked) save({ ...draft, locked: true });
+    },
+    // 저장되지 않았음이 확정됨: 입력을 고쳐 같은 키로 다시 보낼 수 있게 풂
+    unlock(userId, key) {
+      const draft = current();
+      if (owns(draft, userId, key) && draft.locked) save({ ...draft, locked: false });
+    },
+    // 결과가 확정됨. 계정·키를 주면 그 요청의 초안일 때만, 주지 않으면(작성 취소, 로그아웃) 무엇이든 버림
+    discard(userId, key) {
+      if (userId === undefined) return clear();
+      return owns(current(), userId, key) ? clear() : true;
     },
   };
 }

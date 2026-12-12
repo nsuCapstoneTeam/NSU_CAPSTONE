@@ -7,9 +7,17 @@ function memoryStorage() {
   const map = new Map();
   return {
     map,
+    failWrite: false,
+    failRemove: false,
     getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
+    setItem(k, v) {
+      if (this.failWrite) throw new Error('quota');
+      map.set(k, String(v));
+    },
+    removeItem(k) {
+      if (this.failRemove) throw new Error('blocked');
+      map.delete(k);
+    },
   };
 }
 const ids = ['3B9D6F2A-8C41-4E57-A0D3-7E2F19C4B685', '11111111-2222-4333-8444-555555555555'];
@@ -19,17 +27,20 @@ const make = (storage) => {
 };
 const A = { category: 'FREE', title: '제목', body: '내용' };
 const B = { category: 'FREE', title: '고친 제목', body: '내용' };
+const stored = (storage) => JSON.parse(storage.getItem(DRAFT_KEY));
 
 describe('createDraftStore', () => {
-  it('처음 보낼 때 소문자 키를 만들고 계정·본문과 함께 둔다', () => {
+  it('보내기 직전에 소문자 키를 만들고 계정·본문과 함께 잠가 둔다 (응답 전에 새로고침해도 잠김)', () => {
     const storage = memoryStorage();
     const draft = make(storage).prepare('u1', A);
     assert.equal(draft.key, ids[0].toLowerCase());
-    assert.deepEqual(JSON.parse(storage.getItem(DRAFT_KEY)), { key: draft.key, userId: 'u1', body: A, locked: false });
+    assert.deepEqual(stored(storage), { key: draft.key, userId: 'u1', body: A, locked: true });
+    assert.equal(make(storage).restore('u1').locked, true);
   });
-  it('잠기지 않은 키는 같은 키로 본문만 바꾼다 (400 뒤 고쳐 보냄)', () => {
+  it('저장되지 않았음이 확정되면(unlock) 같은 키로 본문을 바꿔 보낼 수 있다', () => {
     const store = make(memoryStorage());
     const first = store.prepare('u1', A);
+    store.unlock('u1', first.key);
     const second = store.prepare('u1', B);
     assert.equal(second.key, first.key);
     assert.deepEqual(second.body, B);
@@ -37,15 +48,23 @@ describe('createDraftStore', () => {
   it('잠긴 키는 저장된 본문 그대로 다시 보낸다', () => {
     const store = make(memoryStorage());
     store.prepare('u1', A);
-    store.lock();
     const again = store.prepare('u1', B);
     assert.deepEqual(again.body, A);
     assert.equal(again.locked, true);
   });
-  it('새로고침 뒤에도 같은 키 (저장소에서 되살림)', () => {
+  it('lock·unlock·discard는 그 계정·키의 초안에만 적용한다 (다른 계정의 늦은 응답)', () => {
     const storage = memoryStorage();
-    const key = make(storage).prepare('u1', A).key;
-    assert.equal(make(storage).restore('u1').key, key);
+    const store = make(storage);
+    const a = store.prepare('u1', A);
+    store.discard();
+    const b = store.prepare('u2', B);
+    store.unlock('u2', b.key);
+    store.lock('u1', a.key);
+    assert.equal(store.restore('u2').locked, false);
+    store.discard('u1', a.key);
+    assert.equal(store.restore('u2').key, b.key);
+    store.discard('u2', b.key);
+    assert.equal(store.restore('u2'), null);
   });
   it('다른 계정이면 버린다', () => {
     const storage = memoryStorage();
@@ -60,7 +79,26 @@ describe('createDraftStore', () => {
     store.discard();
     assert.notEqual(store.prepare('u1', A).key, first);
   });
-  it('저장소를 못 써도 이 탭에서는 같은 키', () => {
+  it('저장소 쓰기가 실패해도 이 탭은 최신 본문을 잠근다', () => {
+    const storage = memoryStorage();
+    const store = make(storage);
+    const first = store.prepare('u1', A);
+    store.unlock('u1', first.key);
+    storage.failWrite = true;
+    store.prepare('u1', B);
+    store.lock('u1', first.key);
+    assert.deepEqual(store.restore('u1').body, B);
+    assert.deepEqual(store.prepare('u1', A).body, B);
+  });
+  it('저장소에서 지우지 못해도 이 탭에서는 다시 열리지 않고, 실패를 알린다', () => {
+    const storage = memoryStorage();
+    const store = make(storage);
+    store.prepare('u1', A);
+    storage.failRemove = true;
+    assert.equal(store.discard(), false);
+    assert.equal(store.restore('u1'), null);
+  });
+  it('저장소를 아예 못 써도 이 탭에서는 같은 키', () => {
     const store = createDraftStore(
       () => {
         throw new Error('blocked');

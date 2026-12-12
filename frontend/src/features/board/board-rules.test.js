@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   appendPage,
   authorName,
+  clipCodePoints,
   boardErrorOf,
   canEdit,
   categoryLabel,
@@ -116,6 +117,15 @@ describe('formProblem · requestBody', () => {
   });
 });
 
+describe('clipCodePoints', () => {
+  it('코드포인트로 세어 자른다 (이모지 하나 = 1자)', () => {
+    assert.equal(clipCodePoints('😀'.repeat(51), 100), '😀'.repeat(51));
+    assert.equal([...clipCodePoints('😀'.repeat(120), 100)].length, 100);
+    assert.equal(clipCodePoints('가나다라', 3), '가나다');
+    assert.equal(clipCodePoints(null, 3), '');
+  });
+});
+
 describe('postDate', () => {
   it('한국 날짜로 보인다', () => {
     assert.equal(postDate('2026-12-07T23:30:00Z'), '2026-12-08');
@@ -133,7 +143,8 @@ describe('boardErrorOf', () => {
   });
   it('작성: 422·계정 바뀜은 확정, 404는 지운 글', () => {
     assert.equal(boardErrorOf({ code: 'IDEMPOTENCY_KEY_REUSED', status: 422 }, 'create').action, 'settled');
-    assert.equal(boardErrorOf({ code: 'ACCOUNT_CHANGED' }, 'create').action, 'settled');
+    assert.equal(boardErrorOf({ code: 'STOPPED' }, 'create').action, 'retry');
+    assert.equal(boardErrorOf({ code: 'STOPPED' }, 'update').action, 'keep');
     assert.deepEqual(boardErrorOf({ code: 'BOARD_POST_NOT_FOUND', status: 404 }, 'create'), {
       action: 'gone',
       message: '이미 지운 글이에요.',

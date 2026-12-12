@@ -125,19 +125,58 @@ describe('서버 창구: 작성', () => {
     const { fetchImpl } = fakeFetch({ status: 422, body: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'x', postId: ID } });
     await rejectsWith(api(fetchImpl).create(BODY, { key: KEY }), 'IDEMPOTENCY_KEY_REUSED', { postId: ID });
   });
-  it('기다리는 사이 계정이 바뀌면 멈춘다', async () => {
+  it('기다리는 사이 화면이 닫히거나 계정이 바뀌면(shouldContinue false) 멈추고, 저장됐을 수 있다고 알린다', async () => {
+    const { fetchImpl, calls } = fakeFetch(new TypeError('offline'), { status: 201, body: POST });
+    await rejectsWith(api(fetchImpl).create(BODY, { key: KEY, shouldContinue: () => false }), 'STOPPED', { uncertain: true });
+    assert.equal(calls.length, 1);
+  });
+  it('같은 계정이 토큰만 새로 받으면 새 헤더로 계속 보낸다', async () => {
     token = 'Bearer t';
     const { fetchImpl, calls } = fakeFetch(new TypeError('offline'), { status: 201, body: POST });
     const board = createBoardApi({
       fetchImpl,
       authHeader: () => ({ Authorization: token }),
       sleep: async () => {
-        token = 'Bearer other';
+        token = 'Bearer refreshed';
       },
     });
-    await rejectsWith(board.create(BODY, { key: KEY }), 'ACCOUNT_CHANGED');
-    assert.equal(calls.length, 1);
+    const result = await board.create(BODY, { key: KEY });
+    assert.equal(result.post.id, ID);
+    assert.deepEqual(
+      calls.map((c) => c.headers.Authorization),
+      ['Bearer t', 'Bearer refreshed'],
+    );
     token = 'Bearer t';
+  });
+  it('응답을 잃은 뒤 다시 보낸 시도가 429면 멈추고, 앞 시도가 저장됐을 수 있다고(uncertain) 알린다', async () => {
+    const { fetchImpl, calls } = fakeFetch(new TypeError('offline'), {
+      status: 429,
+      body: { code: 'TOO_MANY_REQUESTS' },
+      headers: { 'retry-after': '120' },
+    });
+    await rejectsWith(api(fetchImpl).create(BODY, { key: KEY }), 'TOO_MANY_REQUESTS', { uncertain: true, retryAfterSeconds: 120 });
+    assert.equal(calls.length, 2);
+  });
+  it('첫 시도의 429는 저장되지 않은 것이다 (uncertain false)', async () => {
+    const { fetchImpl } = fakeFetch({ status: 429, body: { code: 'TOO_MANY_REQUESTS' } });
+    await rejectsWith(api(fetchImpl).create(BODY, { key: KEY }), 'TOO_MANY_REQUESTS', { uncertain: false });
+  });
+  it('상태를 받은 뒤 본문 읽기가 끊기면 상태로 판정한다 (4xx는 다시 보내지 않음)', async () => {
+    const calls = [];
+    const broken = (status) => ({
+      ok: false,
+      status,
+      headers: { get: (name) => (name.toLowerCase() === 'retry-after' ? '30' : null) },
+      text: async () => {
+        throw new TypeError('body lost');
+      },
+    });
+    const fetchImpl = async (path, init) => {
+      calls.push({ path, ...init });
+      return broken(429);
+    };
+    await rejectsWith(api(fetchImpl).create(BODY, { key: KEY }), 'TOO_MANY_REQUESTS', { status: 429, retryAfterSeconds: 30 });
+    assert.equal(calls.length, 1);
   });
 });
 

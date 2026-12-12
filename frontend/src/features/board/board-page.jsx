@@ -6,7 +6,7 @@ import { AUTH_API_MODE } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
 import { createBoardApi, createDemoBoardApi } from './board-api.js';
 import { boardDraft } from './board-draft.js';
-import { CATEGORY_TABS, QUERY_MAX, authorName, categoryLabel, postDate } from './board-rules.js';
+import { CATEGORY_TABS, QUERY_MAX, authorName, categoryLabel, clipCodePoints, postDate } from './board-rules.js';
 import ActionNotice from './components/action-notice.jsx';
 import PostDetail from './components/post-detail.jsx';
 import PostEditor from './components/post-editor.jsx';
@@ -88,6 +88,8 @@ function BoardScreen({ api, draft, userId, role, demoName, notify, onLogin, onPr
     <PostEditor
       editor={editor}
       myName={board.myName}
+      nameFailed={board.nameFailed}
+      onRetryName={board.loadMyName}
       onChange={board.changeForm}
       onSubmit={board.submit}
       onCancel={board.cancelEditor}
@@ -154,14 +156,14 @@ function BoardScreen({ api, draft, userId, role, demoName, notify, onLogin, onPr
             type="search"
             aria-label="게시글 검색"
             placeholder="제목, 내용, 작성자 검색"
-            maxLength={QUERY_MAX}
             value={board.query}
-            onChange={(e) => board.changeQuery(e.target.value)}
+            onChange={(e) => board.changeQuery(clipCodePoints(e.target.value, QUERY_MAX))}
           />
         </form>
         <button
           className="primary"
           onClick={board.openCreate}
+          disabled={board.sendingCreate}
         >
           글쓰기 ＋
         </button>

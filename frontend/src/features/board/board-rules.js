@@ -83,6 +83,14 @@ export function listPath({ category = null, q = null, cursor = null, size = PAGE
   return `/api/v1/board-posts?${params}`;
 }
 
+// 입력칸 글자 수 제한: 코드포인트로 셈 (HTML maxLength는 UTF-16 단위라 이모지가 든 글을 서버보다 일찍 막음, §3)
+export function clipCodePoints(text, max) {
+  const value = String(text ?? '');
+  if (value.length <= max) return value;
+  const points = [...value];
+  return points.length <= max ? value : points.slice(0, max).join('');
+}
+
 // 보낼 본문: 앞뒤 공백을 지운 세 필드 (최종 정리는 서버, §3)
 export const requestBody = ({ category, title, body }) => ({
   category,
@@ -134,7 +142,8 @@ const WRITE_ERRORS = {
   INVALID_BOARD_POST_ID: ['gone', '이미 지운 글이에요.'],
   BOARD_POST_NOT_FOUND: ['gone', '이미 지운 글이에요.'],
   IDEMPOTENCY_KEY_REUSED: ['settled', '이미 저장된 글이 있어요. 필요 없으면 아래에서 그 글을 지워 주세요.'],
-  ACCOUNT_CHANGED: ['settled', '로그인한 계정이 바뀌어 보내기를 멈췄어요. 글이 이미 저장됐을 수 있어요.'],
+  // 기다리는 사이 화면이 닫혔거나 계정이 바뀌어 다시 보내기를 멈춤. 작성은 저장됐을 수 있어 잠근 채로 둠
+  STOPPED: ['retry', '보내기를 멈췄어요. 글이 이미 저장됐을 수 있어 내용을 잠갔어요. [다시 시도]를 누르면 같은 글로 확인해요.'],
   TOO_MANY_REQUESTS: ['keep', '요청이 너무 많아요. 잠시 뒤 [다시 시도]를 눌러 주세요. 적은 내용은 그대로 있어요.'],
 };
 const ACCESS_DENIED = {
@@ -147,6 +156,9 @@ const LOST = {
   update: '응답을 받지 못했어요. [다시 시도]를 누르면 같은 내용으로 다시 보내요.',
   delete: '응답을 받지 못했어요. [다시 시도]를 눌러 다시 지워 주세요.',
 };
+
+// 작성이 앞선 시도에서 저장됐을 수 있어 잠갔을 때 덧붙이는 문장 (§5)
+export const LOCKED_SUFFIX = '앞서 보낸 글이 이미 저장됐을 수 있어 내용을 잠갔어요. [다시 시도]를 누르면 같은 글로 확인해요.';
 
 export function boardErrorOf(error = {}, phase = 'read') {
   const { code, retryAfterSeconds = null } = error;
@@ -162,8 +174,8 @@ export function boardErrorOf(error = {}, phase = 'read') {
     return { action: 'keep', message: `요청이 너무 많아요. ${formatWait(retryAfterSeconds)} 뒤에 [다시 시도]를 눌러 주세요. 적은 내용은 그대로 있어요.` };
   }
   if (code === 'ACCESS_DENIED') return { action: 'keep', message: ACCESS_DENIED[phase] };
-  if (phase !== 'create' && code === 'ACCOUNT_CHANGED') {
-    return { action: 'keep', message: '로그인한 계정이 바뀌어 보내기를 멈췄어요.' };
+  if (phase !== 'create' && code === 'STOPPED') {
+    return { action: 'keep', message: '보내기를 멈췄어요. 다시 시도해 주세요.' };
   }
   const known = WRITE_ERRORS[code];
   if (known) return { action: known[0], message: known[1] };
