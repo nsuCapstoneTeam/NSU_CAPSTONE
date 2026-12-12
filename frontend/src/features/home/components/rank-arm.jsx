@@ -159,6 +159,7 @@ export default function RankArm({ active = false, shift = 0 }) {
       </g>
 
       {/* 순위 그래프: 눈금선은 가로, 막대는 세로로 둥근 바닥에서 점까지, 점을 잇는 선은 부드러운 곡선 */}
+      {/* 처음에는 다 그린 마지막 장(data-step=LAST)과 맞게 is-on을 붙여 둠. 움직임 줄이기면 placeArm이 이 장을 건너뛰어도 그래프가 보임 */}
       <g className="ra-graph">
         {GRID_VALUES.map((value) => (
           <g
@@ -181,7 +182,7 @@ export default function RankArm({ active = false, shift = 0 }) {
         {POINTS.map(([x, y], i) => (
           <line
             key={`bar-${x}`}
-            className="ra-bar"
+            className="ra-bar is-on"
             data-rank={i + 1}
             x1={BASES[i][0]}
             y1={BASES[i][1]}
@@ -194,7 +195,7 @@ export default function RankArm({ active = false, shift = 0 }) {
         {CURVE.map((d, i) => (
           <path
             key={d}
-            className="ra-seg"
+            className="ra-seg is-on"
             data-rank={i + 2}
             d={d}
             pathLength="1"
@@ -203,7 +204,7 @@ export default function RankArm({ active = false, shift = 0 }) {
         {POINTS.map(([x, y], i) => (
           <circle
             key={`dot-${x}`}
-            className="ra-dot"
+            className="ra-dot is-on"
             data-rank={i + 1}
             cx={x}
             cy={y}
