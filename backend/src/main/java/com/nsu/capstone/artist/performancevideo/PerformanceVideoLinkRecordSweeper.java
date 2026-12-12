@@ -22,6 +22,7 @@ class PerformanceVideoLinkRecordSweeper {
     private final PerformanceVideoLinkRepository repository;
 
     @Scheduled(
+            scheduler = PerformanceVideoLinkSweepConfig.SCHEDULER,
             fixedDelayString = "${performance-video-link.record-sweep-interval:PT1H}",
             initialDelayString = "${performance-video-link.record-sweep-interval:PT1H}")
     void sweep() {
