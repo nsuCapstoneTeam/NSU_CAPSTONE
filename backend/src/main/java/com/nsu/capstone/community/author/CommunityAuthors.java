@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -88,17 +87,9 @@ public class CommunityAuthors {
             // 후보 수만 남긴다. 검색어와 이름은 개인정보를 담을 수 있다
             log.warn("게시글 검색의 작성자 후보가 많다: {}명", candidateCount);
         }
-        Set<UUID> ids = new HashSet<>(namedLike(artistCandidates, UserRole.ARTIST));
-        ids.addAll(namedLike(partnerCandidates, UserRole.EVENT_PARTNER));
+        Set<UUID> ids = new HashSet<>(ids(accounts(artistCandidates), UserRole.ARTIST));
+        ids.addAll(ids(accounts(partnerCandidates), UserRole.EVENT_PARTNER));
         return ids;
-    }
-
-    /** 프로필이 맞은 사용자 중 그 역할의, 탈퇴하지 않은 계정만 남긴다. */
-    private Set<UUID> namedLike(List<UUID> profileUserIds, UserRole role) {
-        return accounts(profileUserIds).stream()
-                .filter(row -> row.role() == role && row.status() != UserStatus.WITHDRAWN)
-                .map(UserAccountRow::id)
-                .collect(Collectors.toSet());
     }
 
     /** 후보가 많아도 한 문장의 바인딩이 커지지 않게 나눠 읽는다. */
