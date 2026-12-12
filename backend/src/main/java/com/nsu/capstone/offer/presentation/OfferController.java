@@ -8,12 +8,14 @@ import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.offer.application.OfferQueryService;
 import com.nsu.capstone.offer.application.OfferWrites;
+import com.nsu.capstone.offer.domain.OfferInitiator;
 import com.nsu.capstone.offer.presentation.dto.ApplicationRequest;
 import com.nsu.capstone.offer.presentation.dto.EventOfferResponse;
 import com.nsu.capstone.offer.presentation.dto.MyOfferResponse;
 import com.nsu.capstone.offer.presentation.dto.OfferRequest;
 import com.nsu.capstone.offer.presentation.dto.OfferResponse;
 import com.nsu.capstone.offer.repository.OfferRow;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -132,9 +134,14 @@ public class OfferController {
     public PageResponse<EventOfferResponse> eventOffers(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String eventId,
-            @RequestParam(required = false) String initiator,
-            @RequestParam(required = false) String page,
-            @RequestParam(required = false) String size) {
+            @Parameter(schema = @Schema(implementation = OfferInitiator.class)) @RequestParam(required = false)
+                    String initiator,
+            @Parameter(schema = @Schema(types = "integer", minimum = "0", defaultValue = "0"))
+                    @RequestParam(required = false)
+                    String page,
+            @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+                    @RequestParam(required = false)
+                    String size) {
         UUID event = eventId(eventId);
         return PageResponse.from(
                 offerQueryService.eventOffers(
@@ -158,10 +165,16 @@ public class OfferController {
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public PageResponse<MyOfferResponse> myOffers(
             @AuthenticationPrincipal Jwt jwt,
-            @RequestParam(required = false) String initiator,
-            @RequestParam(required = false) String eventId,
-            @RequestParam(required = false) String page,
-            @RequestParam(required = false) String size) {
+            @Parameter(schema = @Schema(implementation = OfferInitiator.class)) @RequestParam(required = false)
+                    String initiator,
+            @Parameter(schema = @Schema(types = "string", format = "uuid")) @RequestParam(required = false)
+                    String eventId,
+            @Parameter(schema = @Schema(types = "integer", minimum = "0", defaultValue = "0"))
+                    @RequestParam(required = false)
+                    String page,
+            @Parameter(schema = @Schema(types = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+                    @RequestParam(required = false)
+                    String size) {
         return PageResponse.from(
                 offerQueryService.myOffers(
                         UUID.fromString(jwt.getSubject()),

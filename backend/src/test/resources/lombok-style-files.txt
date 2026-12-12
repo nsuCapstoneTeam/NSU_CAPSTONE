@@ -524,6 +524,7 @@ src/main/java/com/nsu/capstone/offer/domain/OfferInitiator.java
 src/main/java/com/nsu/capstone/offer/domain/OfferStatus.java
 src/main/java/com/nsu/capstone/offer/presentation/OfferController.java
 src/main/java/com/nsu/capstone/offer/presentation/OfferListParams.java
+src/main/java/com/nsu/capstone/offer/presentation/OfferOpenApiConfig.java
 src/main/java/com/nsu/capstone/offer/presentation/dto/ApplicationRequest.java
 src/main/java/com/nsu/capstone/offer/presentation/dto/EventOfferResponse.java
 src/main/java/com/nsu/capstone/offer/presentation/dto/MyOfferResponse.java

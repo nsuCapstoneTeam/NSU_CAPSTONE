@@ -4,6 +4,7 @@ import com.nsu.capstone.event.domain.Event;
 import com.nsu.capstone.offer.domain.OfferInitiator;
 import com.nsu.capstone.offer.domain.OfferStatus;
 import com.nsu.capstone.offer.repository.OfferRow;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
@@ -16,9 +17,9 @@ public record OfferResponse(
         OfferInitiator initiator,
         OfferStatus status,
         long fee,
-        String message,
+        @Schema(types = {"string", "null"}) String message,
         String createdAt,
-        String closedAt,
+        @Schema(types = {"string", "null"}) String closedAt,
         boolean isEventUpdated) {
 
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx");

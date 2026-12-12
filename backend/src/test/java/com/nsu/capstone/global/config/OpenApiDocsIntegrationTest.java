@@ -1293,6 +1293,67 @@ class OpenApiDocsIntegrationTest {
                 .endsWith("/EvidenceVerificationWishItem");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"OfferResponse", "EventOfferResponse", "MyOfferResponse"})
+    @DisplayName("섭외 건의 message·closedAt은 null을 허용하고 createdAt은 허용하지 않는다(22 §2.4)")
+    void documentsNullableOfferFields(String schemaName) throws Exception {
+        JsonNode properties = schema(schemaName).path("properties");
+
+        assertThat(types(properties.path("message"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(types(properties.path("closedAt"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(allowsNull(properties.path("createdAt"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("내 섭외 목록의 행사 요약은 venue와 details가 null을 허용한다(22 §3.2)")
+    void documentsNullableOfferEventSummaryFields() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode properties = schema("EventSummary").path("properties");
+
+        assertThat(types(properties.path("venue"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(acceptsNull(docs, properties.path("details")))
+                .as(properties.path("details").toString())
+                .isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/offers", "/api/v1/me/offers"})
+    @DisplayName("섭외 목록의 page는 0 이상·기본 0, size는 1~100·기본 20인 정수로 적는다(22 §3)")
+    void documentsOfferListPageParameters(String path) throws Exception {
+        JsonNode operation = operation("get", path);
+        JsonNode page = parameter(operation, "page").path("schema");
+        JsonNode size = parameter(operation, "size").path("schema");
+
+        assertThat(type(page)).as(page.toString()).isEqualTo("integer");
+        assertThat(page.path("minimum").asInt(-1)).as(page.toString()).isZero();
+        assertThat(page.path("default").asInt(-1)).as(page.toString()).isZero();
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/offers", "/api/v1/me/offers"})
+    @DisplayName("섭외 목록의 initiator는 ARTIST·EVENT_PARTNER만 허용 값으로 적는다(22 §3)")
+    void documentsOfferListInitiatorParameter(String path) throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode initiator = parameter(docs.path("paths").path(path).path("get"), "initiator")
+                .path("schema");
+
+        assertThat(enumValues(docs, initiator)).as(initiator.toString()).containsExactly("ARTIST", "EVENT_PARTNER");
+    }
+
+    @Test
+    @DisplayName("내 섭외 목록의 eventId는 UUID 문자열로 적는다(22 §3.2)")
+    void documentsMyOffersEventIdParameter() throws Exception {
+        JsonNode eventId =
+                parameter(operation("get", "/api/v1/me/offers"), "eventId").path("schema");
+
+        assertThat(type(eventId)).as(eventId.toString()).isEqualTo("string");
+        assertThat(eventId.path("format").asString("")).as(eventId.toString()).isEqualTo("uuid");
+    }
+
     @Test
     @DisplayName("AI 추천 설정 응답의 consent는 Consent 객체 또는 null이다(13 §3)")
     void documentsNullableAiRecommendationConsent() throws Exception {

@@ -22,9 +22,9 @@ public record MyOfferResponse(
         OfferInitiator initiator,
         OfferStatus status,
         long fee,
-        String message,
+        @Schema(types = {"string", "null"}) String message,
         String createdAt,
-        String closedAt,
+        @Schema(types = {"string", "null"}) String closedAt,
         boolean isEventUpdated,
         EventSummary event) {
 
@@ -41,7 +41,7 @@ public record MyOfferResponse(
             int performanceMinutes,
             String regionCode,
             @Schema(types = {"string", "null"}) String venue,
-            @Schema(nullable = true) EventResponse.Details details) {}
+            EventResponse.Details details) {}
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
