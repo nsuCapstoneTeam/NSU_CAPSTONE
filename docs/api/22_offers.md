@@ -108,8 +108,8 @@ Content-Type: application/json
 | `status` | enum | `SENT`(보냄) / `CANCELLED`(보낸 쪽이 취소) / `REJECTED`(받은 쪽이 거절). 수락을 만들면 값이 더해진다(00 §3). 화면은 모르는 값을 "알 수 없음"으로 보여 준다 |
 | `fee` | 정수 | 보낼 때 적은 출연료(원). 보낸 뒤 바뀌지 않는다 |
 | `message` | 문자열 \| `null` | 정리한 메시지. 보낸 뒤 바뀌지 않는다 |
-| `createdAt` | 시각(00 §4) | 보낸 시각 |
-| `closedAt` | 시각 \| `null` | 섭외 건이 끝난 시각. 지금은 취소·거절한 시각이다. `SENT`면 `null` |
+| `createdAt` | 시각(00 §4) | 보낸 시각. 서버가 보내기에 필요한 잠금을 모두 얻은 뒤의 시각이다 |
+| `closedAt` | 시각 \| `null` | 섭외 건이 끝난 시각. 지금은 취소·거절을 저장한 시각이다. `SENT`면 `null` |
 | `isEventUpdated` | 불리언 | 보낸 뒤 행사가 수정·취소됐는지. 행사의 `revision`(03 §3.5)을 보낼 때의 값과 비교한다. 이름·장소·선택정보·설명의 수정도 `true`이고, 값을 되돌려도 `true`다. 같은 내용으로 고친 수정에도 `true`일 수 있다. 추천 응답의 `isEventChanged`(03 §8.3)와 규칙이 다르다 |
 
 - 행사가 취소되거나 시작해도 `status`는 바뀌지 않는다. 행사 상태는 아티스트 목록의 행사 요약(§3.2)과 행사 상세로 본다.
@@ -406,8 +406,14 @@ Authorization: Bearer {accessToken}
 화면 모양은 프론트 담당이 정한다. 서버 쪽에서 필요한 연결만 적는다.
 
 - 행사 상세 "이 행사에 지원하기": `POST …/applications`. 들어올 때 `GET /api/v1/me/offers?eventId={eventId}`(`initiator` 없이)로 이 행사와의 섭외 건(내 지원, 받은 섭외 요청)을 본다. `403 IDENTITY_VERIFICATION_REQUIRED`는 본인확인 화면으로, `403 PROFILE_REQUIRED`는 프로필 화면으로 안내한다.
-- 아티스트 "섭외 요청" 탭: `GET /api/v1/me/offers?initiator=EVENT_PARTNER`. 받은 섭외 요청은 거절할 수 있고, 내 지원(`initiator=ARTIST`)은 취소할 수 있다.
-- 등록자: 행사의 지원자 목록 `GET /api/v1/events/{eventId}/offers?initiator=ARTIST`에서 거절한다. 아티스트 카드(추천 결과, 관심 아티스트)에서 `POST /api/v1/events/{eventId}/offers`로 섭외 요청을 보낸다.
+- 아티스트 "섭외 요청" 탭:
+  - 받은 섭외 요청: `GET /api/v1/me/offers?initiator=EVENT_PARTNER`로 읽고, 항목의 `id`로 `PUT /api/v1/offers/{offerId}/rejection`을 부른다.
+  - 내 지원(보낸 목록): `GET /api/v1/me/offers?initiator=ARTIST`로 읽고, 항목의 `id`로 `PUT /api/v1/offers/{offerId}/cancellation`을 부른다.
+  - `initiator`를 빼면 둘 다 온다.
+- 등록자:
+  - 받은 지원(지원자 목록): `GET /api/v1/events/{eventId}/offers?initiator=ARTIST`로 읽고, 항목의 `id`로 `PUT /api/v1/offers/{offerId}/rejection`을 부른다.
+  - 보낸 섭외 요청: 같은 경로를 `initiator=EVENT_PARTNER`로 읽고, 항목의 `id`로 `PUT /api/v1/offers/{offerId}/cancellation`을 부른다.
+  - 섭외 요청은 아티스트 카드(추천 결과, 관심 아티스트)에서 `POST /api/v1/events/{eventId}/offers`로 보낸다.
 - 행사 삭제가 `409 EVENT_HAS_OFFERS`면 지원·섭외 요청 기록이 있어 지울 수 없다고 안내한다. 취소는 시작 전 `OPEN` 행사에서만 제안한다. 이미 시작했거나 취소된 행사는 기록으로 남는다고 안내한다.
 - PRIVATE을 고르거나 PRIVATE으로 바꾸는 화면에, 진행 중인 지원·섭외 요청의 아티스트는 행사 요약(장소·선택정보 포함)을 계속 본다는 안내를 둔다(§3.2).
 - 아티스트 목록에서 `event.venue`가 `null`이면 줄인 요약이다. 장소·선택정보 자리에 "볼 수 없는 정보"처럼 안내한다(§3.2).

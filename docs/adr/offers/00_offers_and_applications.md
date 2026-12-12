@@ -95,6 +95,19 @@
     - 롤백된 요청은 행을 남기지 않는다. 같은 상태 재요청(`204`)은 UPDATE하지 않으므로 `closed_at`이 바뀌지 않는다.
     - 탈퇴하면 그 사람의 섭외 건이 지워진다(결정 16). 탈퇴 계정의 감사 기록을 탈퇴 트랜잭션에서 파기하는 외부 계정 감사([authentication/02](../authentication/02_account_withdrawal.md) D6)와 같다. 탈퇴하지 않은 계정의 감사 기록 보관 기간은 NSU-185가 정한다.
     - 별도 감사 표를 두지 않는 이유: 변경이 한 번뿐이라 행과 같은 내용을 두 번 쓰게 되고, 두 기록이 어긋날 수 있다. 한 행에 여러 변경이 생기는 수락·Counter Offer 설계에서 별도 감사 표를 정한다("넘기는 것").
+22. **섭외 건의 시각(`created_at`·`closed_at`)은 DB 트리거가 잠금을 모두 얻은 뒤의 `clock_timestamp()`로 정한다**(강석윤 님 PR 리뷰, 2026-12-12).
+    - 삽입 가드는 두 `users` 행과 행사 행을 `FOR SHARE`로 잡은 뒤 `NEW.created_at`에 넣는다. 변경 가드는 전이를 확인한 뒤 `NEW.closed_at`에 넣는다. 앱이 준 값은 덮어쓴다.
+    - 시각을 한 곳(트리거)에서 정하므로 호출 경로가 잠금을 어디서 잡든 같다. 감사 기록(결정 21)과 목록 정렬(결정 9)이 같은 값을 쓴다.
+    - 함수를 고른 근거(PostgreSQL 18 문서 9.9.5 Current Date/Time):
+
+      | 함수 | 돌려주는 시각 | 잠금을 기다린 쓰기에서 |
+      |---|---|---|
+      | `now()`(= `transaction_timestamp()`) | 트랜잭션 시작 | 앞 문장의 잠금 대기 전 시각이다. 나중에 저장된 건이 더 이른 시각을 가질 수 있다 |
+      | `statement_timestamp()` | 그 문장을 받은 때 | 같은 문장 안의 대기(삽입 가드의 `FOR SHARE`) 전 시각이다 |
+      | 열 기본값의 `clock_timestamp()` | 기본값을 계산한 때 | 기본값은 `BEFORE` 트리거보다 먼저 계산되어 가드의 잠금 대기 전 시각이다 |
+      | 트리거 안의 `clock_timestamp()`(채택) | 그 줄을 실행한 때 | 가드가 잠금을 얻은 뒤다. 취소·거절은 섭외 건 행을 `FOR UPDATE`로 잡은 뒤 UPDATE하므로 UPDATE 자체는 기다리지 않는다 |
+
+    - 경계: 이 시각은 커밋 시각이 아니다. 시각을 정한 뒤에도 유일 인덱스 확인과 커밋이 남는다. 그래서 거의 같은 때 끝난 두 건은 커밋 순서와 시각 순서가 다를 수 있다(그 사이 시간만큼). 넘기는 사이 겹침은 D9가 이미 받아들였다.
 
 ## Context
 
@@ -591,7 +604,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 5. 섭외 건 행을 `FOR UPDATE OF o`로 다시 읽는다. 조건은 3번과 같다(id, 호출자가 당사자, 행사의 `deleted_at IS NULL`). 없으면 `404 OFFER_NOT_FOUND`이고 아무것도 바꾸지 않는다. 3번과 4번 사이에 행사 삭제와 상대의 정지 해제가 차례로 커밋될 수 있기 때문이다(설계 리뷰 4회차 지적). 당사자는 바뀌지 않으므로(변경 가드) 3번의 상대가 그대로다.
 6. 취소는 보낸 쪽, 거절은 받은 쪽만 한다. 아니면 `403 ACCESS_DENIED`.
 7. 이미 같은 상태면 `204`(UPDATE 없음). 다른 끝 상태면 `409 OFFER_ALREADY_CLOSED`.
-8. `UPDATE offers SET status = ..., closed_at = now()` → `204`.
+8. `UPDATE offers SET status = ...` → `204`. `closed_at`은 변경 가드가 넣는다(결정 22).
 - 두 당사자의 `users` 행을 섭외 건보다 먼저 잠근다. 정지는 `users` 행만 바꾸고, 탈퇴는 `users` 행을 바꾼 뒤 섭외 건을 잠그므로(D16) 순서가 같아 고리가 없다. 상대 정지가 먼저 커밋되면 4번에서 `404`다. 거절·취소가 먼저 상대 행을 잠그면 정지는 거절·취소가 커밋될 때까지 기다린다. 그래서 숨은 섭외 건은 바뀌지 않는다(결정 10, 설계 리뷰 3회차 지적).
 
 등록자 목록(`GET /api/v1/events/{eventId}/offers`, `readOnly`, `REPEATABLE READ`):
@@ -726,8 +739,9 @@ CREATE INDEX offers_event_partner_idx ON offers (event_partner_id);
   - 등록자 `users` 행이 `EVENT_PARTNER`·`ACTIVE`(`FOR SHARE`), 아티스트 `users` 행이 `ARTIST`·`ACTIVE`(`FOR SHARE`).
   - `events` 행이 `id = NEW.event_id AND event_partner_id = NEW.event_partner_id AND deleted_at IS NULL`(`FOR SHARE`. FK 검사의 `FOR KEY SHARE`는 행사 쓰기 잠금과 부딪히지 않아 쓰지 않는다. D7).
   - `NEW.status = 'SENT' AND NEW.closed_at IS NULL`.
+  - 세 잠금을 얻은 뒤 `NEW.created_at := clock_timestamp()`(결정 22).
   - 아니면 `RAISE ... USING ERRCODE = 'check_violation', CONSTRAINT = 'offers_insert_guard'`.
-- 변경 가드(`BEFORE UPDATE`): `OLD.status = 'SENT'`, `NEW.status IN ('CANCELLED', 'REJECTED')`, `NEW.closed_at IS NOT NULL`, 나머지 열은 `OLD`와 같다. 아니면 `check_violation`(`offers_update_guard`).
+- 변경 가드(`BEFORE UPDATE`): `OLD.status = 'SENT'`, `NEW.status IN ('CANCELLED', 'REJECTED')`, 나머지 열은 `OLD`와 같다. 아니면 `check_violation`(`offers_update_guard`). 맞으면 `NEW.closed_at := clock_timestamp()`(결정 22).
 - 탈퇴 트리거(`AFTER UPDATE OF status ON users`, `WHEN (NEW.status = 'WITHDRAWN' AND OLD.status IS DISTINCT FROM 'WITHDRAWN')`):
   - `READ COMMITTED`가 아니면 예외(V31과 같은 문구 형식).
   - `SELECT 1 FROM offers WHERE event_partner_id = $1 OR artist_id = $1 ORDER BY id FOR UPDATE` 뒤 같은 조건으로 DELETE.
@@ -809,7 +823,7 @@ LIMIT :size OFFSET :offset;
 | 5 | 상대가 거절한 방향으로는 다시 보낼 수 없고, 거절과 겹쳐도 거절 뒤 상태로 답한다(D4-1) | 통합: 거절 뒤 같은 방향은 `409 OFFER_REJECTED`, 반대 방향은 `201`, 자기가 취소한 뒤 같은 방향은 `201`이다. PostgreSQL 통합: 거절이 섭외 건 행을 잠근 채 커밋 전에 멈춘 동안 같은 방향의 섭외 요청을 보내면, 거절이 끝난 뒤 `409 OFFER_REJECTED`이고 새 행이 없다. PostgreSQL 통합: 지원 A가 스냅숏을 잡은 뒤 멈춘 동안 같은 아티스트의 지원 B가 커밋되고 등록자가 B를 거절하면, A는 재개 뒤 `409 OFFER_REJECTED`이고 새 행이 없다 | 같은 쌍 확인에서 `FOR SHARE`를 빼면 `409 OFFER_ALREADY_EXISTS`가 되어 실패. `offers_no_resend_after_rejection`을 빼면 A가 `201`이 되어 실패 |
 | 6 | 섭외 건이 있는 행사는 지울 수 없다(H8, D17) | HTTP 통합: 보이는 섭외 건이 `SENT`·`CANCELLED`·`REJECTED` 중 무엇이든 등록자의 삭제는 `409 EVENT_HAS_OFFERS`이고 행사가 남는다. 같은 행사의 취소는 된다. 아티스트가 정지돼 숨은 섭외 건만 있으면 삭제는 `204`다. PostgreSQL 통합: 섭외 요청이나 지원이 INSERT 뒤 커밋 전에 멈춘 동안 삭제를 보내면 삭제는 기다린 뒤 `409`다. 삭제가 먼저 커밋되면 섭외 요청은 `404 EVENT_NOT_FOUND`, 지원은 `503 OFFER_BUSY`이고 다시 보내면 `404`다. 어느 순서든 "지원 `201`과 삭제 `204`"가 함께 나오지 않는다(실제 `EventService` 삭제). 정지된 아티스트의 섭외 건만 있는 행사에서 삭제가 포트의 `users` 잠금을 잡은 뒤 멈춘 동안 정지를 풀면, 해제는 삭제가 끝날 때까지 기다린다. 정지 해제가 먼저 커밋되면 삭제는 `409`다. `ACTIVE` 아티스트 A와 정지된 아티스트 B의 섭외 건이 있는 행사에서 B의 `users` 행을 다른 트랜잭션이 잠근 채 멈춰 있어도 삭제는 기다리지 않고 `409`다. 정지된 아티스트의 섭외 건만 있는 행사에서 그 `users` 행을 다른 트랜잭션이 잠근 채 멈춰 있으면 삭제는 약 3초 뒤 `503 OFFER_BUSY`이고 행사는 남는다 | 삭제 메서드에서 포트 호출을 빼면 실패. 포트 SQL에서 `ACTIVE` 조건을 빼면 숨은 섭외 건 경우가 실패. 2단계에서 `FOR SHARE`를 빼면 정지 해제 경우가 실패. 1단계를 빼면 B 잠금 경우가 잠금 대기로 실패. 포트의 `lock_timeout`을 빼면 `503` 경우가 10초 뒤 `500`으로 실패 |
 | 7 | 숨은 섭외 건은 보이지도, 세지도, 바뀌지도 않는다(D10) | HTTP 통합: 아티스트를 정지하면 등록자 목록의 항목과 `totalElements`에서 빠지고 등록자의 거절은 `404 OFFER_NOT_FOUND`다. 정지를 풀면 원래 자리로 돌아온다. 등록자를 정지하면 아티스트 목록에서 같다. 숨은 섭외 건만 있던 행사를 지운 뒤 정지를 풀어도 아티스트 목록에 나오지 않는다. PostgreSQL 통합: 등록자의 거절이 상대 `users` 행을 잠근 뒤 멈춘 동안 아티스트를 정지하면 정지는 거절이 커밋될 때까지 기다린다(`pg_stat_activity`). 정지가 먼저 커밋되면 거절은 `404`이고 행은 `SENT` 그대로다. 정지된 아티스트의 `SENT` 지원만 있는 행사에서 거절이 3번을 지난 뒤 멈춘 동안 행사 삭제(`204`)와 정지 해제가 차례로 커밋되면, 거절은 `404`이고 행은 `SENT` 그대로다 | 목록 SQL에서 `ACTIVE` 조인이나 `deleted_at` 조건을 빼면 실패. 취소·거절에서 상대 `users` 잠금을 빼면 정지 먼저 경우가 실패. 5번 조회에서 `deleted_at` 조건을 빼면 삭제 뒤 정지 해제 경우가 실패 |
-| 8 | 탈퇴하면 그 사람의 섭외 건이 같은 트랜잭션에서 지워진다(H5, D16) | PostgreSQL 통합: 아티스트·등록자를 각각 `WITHDRAWN`으로 바꾸면 그 사람이 보낸 것과 받은 것이 모두 지워지고 다른 사람들의 섭외 건은 남는다. REPEATABLE READ 트랜잭션에서 바꾸면 예외다. `users_keep_withdrawn` 때문에 되돌릴 수 없으므로 테스트마다 새 사용자를 쓴다 | 트리거를 빼면 실패 |
+| 8 | 탈퇴하면 그 사람의 섭외 건이 같은 트랜잭션에서 지워진다(H5, D16) | PostgreSQL 통합: 아티스트·등록자를 각각 `WITHDRAWN`으로 바꾸면 그 사람이 보낸 것과 받은 것이 모두 지워지고 다른 사람들의 섭외 건은 남는다. REPEATABLE READ 트랜잭션에서 바꾸면 예외다. `users_keep_withdrawn` 때문에 되돌릴 수 없으므로 테스트마다 새 사용자를 쓴다. #428이 머지되면 같은 확인을 `withdraw_account()`로 아티스트·등록자 각각 한다(PR 리뷰 지적) | 트리거를 빼면 실패 |
 | 9 | DB가 마지막 방어선이다(결정 15) | PostgreSQL 통합(SQL 직접): 정지된 아티스트, 삭제된 행사, 등록자 불일치, `SENT`가 아닌 새 행의 INSERT는 `23514`(`offers_insert_guard`)다. `fee`·`message`·당사자·`created_at`을 바꾸는 UPDATE, `REJECTED` → `SENT`, `CANCELLED` → `REJECTED`, 끝난 행의 `closed_at` 변경은 `23514`(`offers_update_guard`)다. 이 가드가 결정 21의 감사 기록을 지킨다. 같은 쌍의 두 번째 `SENT`와, 같은 방향에 `REJECTED`가 있는 쌍의 `SENT`는 `23505`다 | 가드 조건을 하나씩 빼면 해당 경우가 실패 |
 | 10 | 판정은 `VIEW`·`APPLY`에서만 돈다(06 결정 15) | 단위 `EventAccessTest`: `VIEW`·`APPLY`가 아닌 연산은 PRIVATE·PUBLIC 모두 포트를 부르지 않는다(`verifyNoInteractions`). `APPLY`는 등록자에게는 부르지 않고 다른 사람에게는 부르며, 판정 실패와 예외는 `404`다. 행을 잠그는 연산은 모두 등록자 연산이다(기존 불변식 테스트가 `OFFER`도 돈다). `OFFER_LIST`는 행사 상태를 보지 않는다 | `APPLY`를 판정 조건에서 빼거나 `OFFER`를 넣으면 실패 |
 | 11 | 행사 모듈은 offers 모듈을 모른다(결정 17) | 단위(`global.codestyle`): `com/nsu/capstone/event/**`의 Java 소스에 `com.nsu.capstone.offer` import가 없다(주석 제외) | `EventService`가 offers 클래스를 import하면 실패 |
@@ -817,6 +831,7 @@ LIMIT :size OFFSET :offset;
 | 13 | 요청 한도 `OFFER`는 쓰기 넷이 함께 쓰고 목록은 쓰지 않는다(D14) | 통합: 지원·섭외 요청·취소·거절을 섞어 연달아 20건을 보내면 21번째가 `429`이고 `Retry-After`가 있다. 목록은 한도를 쓰지 않는다 | 한 경로에서 한도를 빼면 실패 |
 | 14 | 행사 요약은 지금 값이고, 바뀌었으면 알린다(D11) | 통합: 보낸 뒤 등록자가 행사를 고치면 두 목록의 `isEventUpdated`가 `true`이고 아티스트 목록의 요약은 고친 값이다. 고치지 않으면 `false`다 | `event_revision` 저장을 빼면 실패 |
 | 15 | 끝난 섭외 건의 PRIVATE 행사 요약은 판정을 통과하지 못하면 장소·선택정보가 없다(결정 11) | HTTP 통합: PUBLIC 행사에 지원 → 거절(또는 취소) → 등록자가 PRIVATE으로 바꾸고 장소를 고친다. 조건에 맞지 않는 아티스트의 목록 항목은 `venue`·`details`가 `null`이고 행사명·일정·지역·상태는 있다. 같은 경우에 조건에 맞는 아티스트는 새 장소와 선택정보를 본다. `SENT`인 섭외 건은 조건과 관계없이 새 장소를 본다. PUBLIC 행사의 끝난 섭외 건은 그대로다. 판정 창구가 한 행사에 예외를 내면 그 요약만 줄인다. 한 페이지에서 판정 포트는 한 번만 불린다. 아티스트를 정지한 뒤 그 전에 받은 Access Token으로 목록을 읽으면 항목은 그대로이고 `SENT`인 PRIVATE 행사도 `venue`·`details`가 `null`이며 판정 포트는 불리지 않는다. 같은 섭외 건을 `eventId`로 걸러 읽어도 줄인 요약 한 건이 같게 나온다 | 상태 조건을 빼면 `SENT` 경우가, 판정 호출을 빼면 조건에 맞는 경우나 맞지 않는 경우가 실패 |
+| 16 | 섭외 건의 시각은 잠금을 얻은 뒤의 시각이다(결정 22) | PostgreSQL 통합: 다른 트랜잭션 L이 당사자 `users` 행을 `FOR UPDATE`로 잡은 채 멈춘 동안 보내기 A가 그 잠금을 기다린다. 그사이 같은 목록에 들어갈 B가 커밋된다. 테스트가 DB 시계(`clock_timestamp()`)를 읽은 뒤 L을 끝내면 A가 커밋된다. A의 `created_at`은 읽은 시계보다 늦고 목록은 A, B 순서다. 기다림이 INSERT 문 안(삽입 가드의 잠금)에서 일어나는 경우를 하나 넣는다. 취소·거절도 같다: L이 상대 `users` 행을 잡은 동안 기다린 취소의 `closed_at`은 L을 끝내기 전 읽은 시계보다 늦다. SQL로 `created_at`·`closed_at`을 넣어도 트리거 값이 남는다 | 트리거의 `clock_timestamp()`를 `now()`로 바꾸면 모든 경우가, `statement_timestamp()`로 바꾸면 INSERT 문 안 대기 경우가 실패 |
 
 - 계약 22의 오류 표·검사 순서·예시는 계약 22 "테스트 기준"대로 테스트한다. 위 표는 그중 설계 원칙만 모았다.
 - 동시성 테스트는 Testcontainers PostgreSQL에서 돈다. 잠금 대기는 `pg_stat_activity`의 `wait_event_type = 'Lock'`으로 확인한 뒤 다음 단계로 간다(시간으로 기다리지 않는다).
@@ -916,7 +931,7 @@ LIMIT :size OFFSET :offset;
 | 일 | 어디서 | 상태 |
 |---|---|---|
 | authentication/02 D4 표에 `offers` 행(계정 상태 트리거 예외) | 이 PR(#428 머지 뒤) | 다른 사람 파일 수정으로 PR 특이사항에 적는다 |
-| #428이 먼저 머지되면: `docs/runbook/account_withdrawal.md` 확인 SQL에 `('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id))` 행, `AccountWithdrawalProcedureIntegrationTest`의 지운 표 목록에 `offers`, `AccountWithdrawalIntegrationTestBase.deleteWithdrawalData` 목록에서 `offers`를 `events` 앞에(FK). 남은 행은 당사자 열이 둘이라 `event_partner_id = :id OR artist_id = :id`로 센다 | 이 PR(머지 직전) | 강석윤 님 파일이라 PR 특이사항이다. 탈퇴 뒤 남은 개인정보 행을 세는 목록이라 빠지면 확인이 비게 된다 |
+| #428이 먼저 머지되면: `docs/runbook/account_withdrawal.md` 확인 SQL에 `('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id))` 행, `AccountWithdrawalProcedureIntegrationTest`의 지운 표 목록에 `offers`, `AccountWithdrawalIntegrationTestBase.deleteWithdrawalData` 목록에서 `offers`를 `events` 앞에(FK). 남은 행은 당사자 열이 둘이라 `event_partner_id = :id OR artist_id = :id`로 센다. `withdraw_account()`로 아티스트와 등록자를 각각 탈퇴시켜 그 사람이 보낸 것·받은 것이 모두 지워지고 다른 사람 것은 남는지 보는 통합 테스트(지금 8행 테스트는 `users.status`를 직접 바꾼다, PR 리뷰 지적) | 이 PR(머지 직전) | 강석윤 님 파일이라 PR 특이사항이다. 탈퇴 뒤 남은 개인정보 행을 세는 목록이라 빠지면 확인이 비게 된다 |
 | 이 PR이 먼저 머지되면: 위 두 곳 | #428(강석윤 님) | 지휘 세션이 전한다 |
 | SSOT: `EVT-044`의 "Offer·섭외 당사자의 열람"을 결정 11로 채우기, `DOMAIN-109` 중 이번에 쓰는 상태 셋, `AUTH-162` 5항의 파기 대상에 섭외 건(결정 16) | 지휘 세션(SSOT 0.4절 리비전 규칙) | 이 ADR 확정 뒤 |
 | 용어집: 지원, 섭외 요청, 섭외 건 | 지휘 세션(Linear 용어집) | 초안: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-256/glossary-draft.md` |
@@ -933,7 +948,7 @@ LIMIT :size OFFSET :offset;
 3. 00 §10.1 태그 줄: #428(NSU-167), #420(NSU-234), NSU-145도 같은 줄에 태그를 더한다. 나중에 머지하는 PR이 모두 남긴다.
 4. `RequestBudget`·`user-request-limit.properties`·user_request_limit/00 표·`UserRequestLimitPropertiesTest`: #428, #420, NSU-145도 같은 자리에 줄을 더한다. 나중에 머지하는 PR이 모두 남긴다.
 5. 03: §5.6(457·458행)은 #428과, §9 오류 표와 검사 순서 표의 삭제 행은 NSU-257과 겹칠 수 있다. 나중에 머지하는 PR이 둘 다 남긴다.
-6. #428이 먼저 머지됐으면 runbook 확인 SQL과 탈퇴 테스트에 `offers`를 더한다("넘기는 것").
+6. #428이 먼저 머지됐으면 runbook 확인 SQL과 탈퇴 테스트에 `offers`를 더하고, `withdraw_account()`로 양쪽 탈퇴를 확인한다("넘기는 것"). authentication/02 D4 표에 `offers` 행을 더한다. 병합 커밋에서 `backend-test`를 다시 통과한다.
 7. PR 특이사항: 다른 사람 파일 `ErrorCode.java`·`SecurityConfig.java`(강석윤 님), 6번을 했으면 runbook·탈퇴 테스트(강석윤 님). `users` 표에 트리거를 더한다(탈퇴 흐름에 영향, H5). PR 요청 전에 바뀐 모든 파일의 작성자를 다시 확인한다.
 8. `EventService.delete`: NSU-258도 고친다(도면 행 삭제). 나중에 머지하는 쪽이 `EVENT_HAS_OFFERS` 검사를 다른 삭제보다 먼저 둔다(D17).
 9. #389(NSU-226)가 먼저 머지되면 22 §5의 공통 오류 줄이 00 §8의 `503 SERVER_BUSY`를 가리키는지 본다.
