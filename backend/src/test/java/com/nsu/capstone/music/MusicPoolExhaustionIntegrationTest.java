@@ -12,6 +12,9 @@ import com.nsu.capstone.verification.identity.IdentityFixtures;
 import com.nsu.capstone.verification.identity.IdentityVerifications;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -66,6 +69,9 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
     @MockitoSpyBean
     private IdentityVerifications identities;
+
+    @MockitoSpyBean
+    private MusicDeletions deletions;
 
     private final List<Connection> held = Collections.synchronizedList(new ArrayList<>());
 
@@ -157,6 +163,36 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
         assertThat(refused.statusCode()).isEqualTo(503);
         assertThat(refused.headers().firstValue("Retry-After")).contains("1");
         assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("SERVER_BUSY");
+    }
+
+    @Test
+    void 곡_삭제_중에_연결이_없어지면_503_MUSIC_DELETE_BUSY이고_연결이_돌아오면_지워진다() throws Exception {
+        String musicId = JSON.readTree(upload().body()).path("musicId").asString();
+        doAnswer(invocation -> {
+                    exhaustPool();
+                    return invocation.callRealMethod();
+                })
+                .doCallRealMethod()
+                .when(deletions)
+                .delete(artist.getId(), musicId);
+
+        HttpResponse<String> refused = deleteSong(musicId);
+
+        assertThat(refused.statusCode()).isEqualTo(503);
+        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("MUSIC_DELETE_BUSY");
+        releaseConnections();
+        assertThat(deleteSong(musicId).statusCode()).isEqualTo(204);
+    }
+
+    private HttpResponse<String> deleteSong(String musicId) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(
+                        URI.create("http://localhost:" + port + "/api/v1/me/music/" + musicId))
+                .header("Authorization", bearer(artist))
+                .DELETE()
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     private User namedArtist() {

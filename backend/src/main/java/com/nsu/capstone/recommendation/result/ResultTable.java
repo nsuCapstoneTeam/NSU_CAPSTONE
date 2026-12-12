@@ -51,6 +51,18 @@ class ResultTable {
         jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
     }
 
+    /**
+     * INSERT의 외래 키 검사보다 먼저 요청자 행을 잠근다. 탈퇴는 users 행을 잠근 뒤 행사 행을 바꾸므로, 저장이 행사 행의 잠금을 쥔 채
+     * users를 기다리면 서로 기다린다(ADR authentication/02 D3).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void lockRequesterAccount(UUID requester) {
+        jdbc.sql("SELECT 1 FROM users WHERE id = :requester FOR KEY SHARE")
+                .param("requester", requester)
+                .query(Integer.class)
+                .optional();
+    }
+
     /** 같은 요청자의 저장을 한 줄로 세운다. 트랜잭션이 끝나면 풀린다. */
     @Transactional(propagation = Propagation.MANDATORY)
     void lockRequester(UUID requester) {

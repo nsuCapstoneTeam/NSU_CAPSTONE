@@ -2,7 +2,7 @@
 // 화면은 이 파일의 함수만 부릅니다. 실패하면 InstantRecommendationApiError를 던지고, code로 어떤 실패인지 구분합니다.
 // 서버 연결 모드(VITE_AUTH_API=server)는 서버를 부르고, 체험(demo) 모드는 예시 결과(demo-instant-results.js)를 돌려줍니다.
 // 요청은 한 번만 보냅니다. 429·503·504와 시간 초과도 자동으로 다시 보내지 않습니다(계약 §8.4, 다시 보낸 요청도 한도를 씀).
-import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
+import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorCodeOf, errorMessageOf, parseRetryAfter } from '../auth/api/auth-api.js';
 import { buildDemoInstantResults } from './demo-instant-results.js';
 import { hasCondition, toRequestBody } from './music-conditions.js';
 
@@ -48,7 +48,7 @@ export class InstantRecommendationApiError extends Error {
     const message =
       code === 'TOO_MANY_REQUESTS' && retryAfterSeconds
         ? `요청이 많아요. ${formatRetryAt(retryAtOf(now, retryAfterSeconds))}부터 다시 검색할 수 있어요.`
-        : ERROR_MESSAGES[code] || ERROR_MESSAGES.UNKNOWN_ERROR;
+        : errorMessageOf(ERROR_MESSAGES, code, status);
     super(message);
     this.name = 'InstantRecommendationApiError';
     this.code = code;

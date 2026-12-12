@@ -455,7 +455,7 @@ Content-Type: application/json
 - 시작 전후, `OPEN`·`CANCELLED`와 관계없이 지울 수 있다.
 - 추천 결과는 지우지 않는다. 02 §5.2의 생성 횟수(같은 행사 1분 간격, 사용자당 하루 5회)는 저장된 추천 결과로 세므로, 결과를 지우면 "등록 → 추천 5회 → 삭제"를 반복해 제한을 피할 수 있기 때문이다.
 - Offer가 생기면 Offer가 있는 행사는 삭제를 막고 취소만 허용하는 규칙을 더한다.
-- 정하지 않은 것: 삭제한 행사의 보관 기간과 완전 삭제, EVENT_PARTNER가 탈퇴할 때 행사 처리.
+- 정하지 않은 것: 삭제한 행사의 보관 기간과 완전 삭제. EVENT_PARTNER가 탈퇴할 때의 행사 처리는 [ADR authentication/02](../adr/authentication/02_account_withdrawal.md) D8이다.
 
 ### 5.7 요청 한도
 

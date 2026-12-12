@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -30,6 +31,7 @@ import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.SdkResponse;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.interceptor.Context;
 import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
@@ -39,7 +41,9 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.s3.model.BucketVersioningStatus;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /** S3 키와 조건부 저장은 LocalStack으로 확인한다(ADR music_upload/04 §6, §13). */
@@ -254,6 +258,46 @@ class S3PrivateObjectStoreIntegrationTest {
         assertThat(leftovers).noneMatch(line -> line.contains(lastKey));
         // JSON 로그는 예외 메시지를 빼므로 타입으로 본다
         assertThat(output.getAll()).contains("software.amazon.awssdk.core.exception.SdkClientException");
+    }
+
+    /** 정리 작업은 돌려받은 키로만 곡의 정리를 표시한다(ADR music_upload/09 §5). */
+    @Test
+    void 삭제가_확인된_키만_돌려주고_실패한_묶음과_저장소가_거절한_키는_뺀다() {
+        String bucket = newBucket();
+        List<ObjectKey> keys = new ArrayList<>(putObjects(bucket, 1002));
+        ObjectKey missing = ObjectKey.aiSample(UUID.randomUUID());
+        keys.add(missing);
+        ObjectKey refused = keys.get(1001);
+
+        Set<ObjectKey> confirmed;
+        try (S3Client failing = localStackClient()
+                .overrideConfiguration(config -> config.addExecutionInterceptor(new ExecutionInterceptor() {
+                    @Override
+                    public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes attributes) {
+                        if (context.request() instanceof DeleteObjectsRequest request
+                                && request.delete().objects().size() == 1000) {
+                            throw SdkClientException.create("첫 묶음 실패");
+                        }
+                    }
+
+                    @Override
+                    public SdkResponse modifyResponse(Context.ModifyResponse context, ExecutionAttributes attributes) {
+                        if (context.response() instanceof DeleteObjectsResponse response) {
+                            return response.toBuilder()
+                                    .errors(S3Error.builder()
+                                            .key(refused.getValue())
+                                            .code("AccessDenied")
+                                            .build())
+                                    .build();
+                        }
+                        return context.response();
+                    }
+                }))
+                .build()) {
+            confirmed = new S3PrivateObjectStore(failing, bucket, Duration.ofSeconds(30)).delete(keys);
+        }
+
+        assertThat(confirmed).containsExactlyInAnyOrder(keys.get(1000), missing);
     }
 
     /** 키마다 예외를 붙이면 1,000개 묶음 하나가 같은 스택을 1,000번 남긴다. */

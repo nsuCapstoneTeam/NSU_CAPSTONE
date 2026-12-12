@@ -146,6 +146,8 @@ check "/api 아래 모르는 경로는 폴백이 아니라 upstream 응답" 0 "$
 
 echo "== N4 본문 크기"
 head -c $((2 * 1024 * 1024)) /dev/zero > "$TMP/2m.bin"
+head -c $((10 * 1024 * 1024 + 1024)) /dev/zero > "$TMP/10m.bin"
+head -c $((12 * 1024 * 1024)) /dev/zero > "$TMP/12m.bin"
 head -c $((35 * 1024 * 1024)) /dev/zero > "$TMP/35m.bin"
 head -c $((38 * 1024 * 1024)) /dev/zero > "$TMP/38m.bin"
 check "/api 2MiB는 413" 413 "$(code /api/v1/x -X POST --data-binary @"$TMP/2m.bin")"
@@ -153,8 +155,11 @@ check "업로드 POST /api/v1/me/music 35MiB 통과" 200 "$(code /api/v1/me/musi
 check "업로드 PUT .../copyright-registration 35MiB 통과" 200 "$(code /api/v1/me/music/abc-1/copyright-registration -X PUT --data-binary @"$TMP/35m.bin")"
 check "업로드 38MiB는 413" 413 "$(code /api/v1/me/music -X POST --data-binary @"$TMP/38m.bin")"
 check "다른 /me/music 하위 경로는 1m" 413 "$(code /api/v1/me/music/abc-1 -X PUT --data-binary @"$TMP/2m.bin")"
+check "프로필 사진 PUT 10MiB+1KiB 통과" 200 "$(code /api/v1/me/profile-image -X PUT --data-binary @"$TMP/10m.bin")"
+check "프로필 사진 12MiB는 413" 413 "$(code /api/v1/me/profile-image -X PUT --data-binary @"$TMP/12m.bin")"
+check "프로필 사진 경로 뒤에 /가 붙으면 1m" 413 "$(code /api/v1/me/profile-image/ -X PUT --data-binary @"$TMP/2m.bin")"
 conf="$(docker exec "$PROXY" nginx -T 2>/dev/null)"
-check "설정: client_body_timeout 10s는 /api/ 계열에" 3 "$(printf '%s' "$conf" | grep -c 'client_body_timeout 10s')"
+check "설정: client_body_timeout 10s는 /api/ 계열에" 5 "$(printf '%s' "$conf" | grep -c 'client_body_timeout 10s')"
 check "설정: proxy_read_timeout 150s는 업로드 두 곳에" 2 "$(printf '%s' "$conf" | grep -c 'proxy_read_timeout 150s')"
 check "설정: proxy_request_buffering을 끄지 않음" 0 "$(printf '%s' "$conf" | grep -c 'proxy_request_buffering' || true)"
 
@@ -166,10 +171,11 @@ cb="$(code '/api/v1/auth/oauth/callback/google?code=FAKE-CB-CODE&state=FAKE-CB-S
 check "upstream이 없으면 OAuth 콜백은 게이트웨이 오류(502 또는 504)" 1 "$([[ "$cb" == 502 || "$cb" == 504 ]] && echo 1 || echo 0)"
 check "upstream이 없으면 YouTube 콜백은 502" 502 "$(code '/api/v1/external-accounts/oauth/callback/youtube?code=FAKE-YT-CODE&state=FAKE-YT-STATE')"
 check "upstream이 없으면 /api도 502" 502 "$(code '/api/v1/x?code=FAKE-API-CODE')"
+check "upstream이 없으면 게시판 목록도 502" 502 "$(code '/api/v1/board-posts?q=FAKE-BOARD-QUERY')"
 sleep 1
 logs="$(docker logs "$PROXY" 2>&1)"
 check "양성 대조: 일반 /api 502 오류 줄에는 값이 남음(error_log /dev/null이 콜백에만 걸림)" 1 "$([[ "$(printf '%s' "$logs" | grep -c FAKE-API-CODE || true)" -ge 1 ]] && echo 1 || echo 0)"
-for v in FAKE-LOG-CODE FAKE-STATE FAKE-REFERER FAKE-CB-CODE FAKE-CB-STATE FAKE-YT-CODE FAKE-YT-STATE FAKE-SPA-CODE; do
+for v in FAKE-LOG-CODE FAKE-STATE FAKE-REFERER FAKE-CB-CODE FAKE-CB-STATE FAKE-YT-CODE FAKE-YT-STATE FAKE-SPA-CODE FAKE-BOARD-QUERY; do
   check "로그에 $v 없음" 0 "$(printf '%s' "$logs" | grep -c -- "$v" || true)"
 done
 line="$(printf '%s\n' "$logs" | grep -E ' GET /api/v1/x 200 ' | head -1)"

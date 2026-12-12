@@ -86,7 +86,7 @@ WHERE w.provider_work_id = :'video_id';
 
 ## 삭제 SQL
 
-한 트랜잭션에서 아티스트 잠금을 먼저 잡고, 연결 행을 지우고, 운영자 감사 기록을 남긴다. 고른 영상(`external_account_works`)은 계정을 지울 때 함께 지워진다.
+한 트랜잭션에서 계정 행(`users`, `FOR SHARE`)과 아티스트 잠금을 이 순서로 먼저 잡고, 연결 행을 지우고, 운영자 감사 기록을 남긴다. 고른 영상(`external_account_works`)은 계정을 지울 때 함께 지워진다.
 
 - 잠금 키는 앱의 연결·고르기·해제와 같다(ADR 8번). 잠금을 잡지 않으면 같은 순간의 본인 요청과 엇갈릴 수 있다.
 - 잠금을 5초 안에 얻지 못하면 실패한다. 실패하면 다시 실행한다.
@@ -104,6 +104,8 @@ WHERE w.provider_work_id = :'video_id';
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- 계정 행을 먼저 잠근다. 회원 탈퇴와 같은 순서라 겹쳐도 교착하지 않는다
+SELECT 1 FROM users WHERE id = (:'artist_id')::uuid FOR SHARE;
 SELECT pg_advisory_xact_lock(hashtextextended('extacct:' || (:'artist_id')::uuid::text, 0));
 
 WITH deleted AS (

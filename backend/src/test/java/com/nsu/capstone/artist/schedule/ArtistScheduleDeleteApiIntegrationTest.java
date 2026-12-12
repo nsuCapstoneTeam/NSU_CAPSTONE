@@ -36,16 +36,14 @@ class ArtistScheduleDeleteApiIntegrationTest extends ArtistScheduleIntegrationTe
     }
 
     @Test
-    void 정지나_탈퇴한_아티스트도_자기_일정을_지울_수_있다() throws Exception {
-        for (String accountStatus : new String[] {"SUSPENDED", "WITHDRAWN"}) {
-            UUID id = insert(artist, "2026-12-12 18:00:00+09", "2026-12-12 20:00:00+09", "AVAILABLE", null);
-            changeStatus(artist, accountStatus);
+    void 정지한_아티스트는_자기_일정을_지울_수_있고_탈퇴한_계정의_토큰은_401이다() throws Exception {
+        UUID id = insert(artist, "2026-12-12 18:00:00+09", "2026-12-12 20:00:00+09", "AVAILABLE", null);
+        changeStatus(artist, "SUSPENDED");
+        deleteSchedule(artist, id.toString()).andExpect(status().isNoContent());
+        assertThat(scheduleRows(artist)).isZero();
 
-            deleteSchedule(artist, id.toString()).andExpect(status().isNoContent());
-
-            assertThat(scheduleRows(artist)).as(accountStatus).isZero();
-            changeStatus(artist, "ACTIVE");
-        }
+        changeStatus(artist, "WITHDRAWN");
+        deleteSchedule(artist, id.toString()).andExpect(status().isUnauthorized());
     }
 
     @Test

@@ -2,9 +2,7 @@ package com.nsu.capstone.identity.security;
 
 import com.nsu.capstone.identity.signup.SignupIdentityNormalizer;
 import java.util.Set;
-import java.util.UUID;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,21 +13,14 @@ import org.springframework.stereotype.Component;
 @EnableConfigurationProperties(DemoWriteProperties.class)
 public class DemoWriteAccess {
 
-    private final JdbcClient jdbc;
     private final Set<String> allowedEmails;
 
-    DemoWriteAccess(JdbcClient jdbc, DemoWriteProperties properties) {
-        this.jdbc = jdbc;
+    DemoWriteAccess(DemoWriteProperties properties) {
         this.allowedEmails = Set.copyOf(properties.allowedEmails());
     }
 
-    /** {@code userId}는 서명을 확인한 Access Token의 subject다. 디코더가 UUID만 받는다(JwtConfig). */
-    public boolean allows(String userId) {
-        return jdbc.sql("SELECT email FROM users WHERE id = :userId AND password_hash IS NOT NULL")
-                .param("userId", UUID.fromString(userId))
-                .query(String.class)
-                .optional()
-                .map(email -> allowedEmails.contains(SignupIdentityNormalizer.email(email)))
-                .orElse(false);
+    /** {@code passwordLoginEmail}은 비밀번호로 가입한 계정의 이메일이다. 소셜 가입 계정이면 null이다. */
+    public boolean allows(String passwordLoginEmail) {
+        return passwordLoginEmail != null && allowedEmails.contains(SignupIdentityNormalizer.email(passwordLoginEmail));
     }
 }

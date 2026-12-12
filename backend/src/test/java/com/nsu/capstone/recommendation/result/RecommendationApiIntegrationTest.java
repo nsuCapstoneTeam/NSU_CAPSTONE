@@ -44,9 +44,12 @@ import com.zaxxer.hikari.HikariPoolMXBean;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -692,8 +695,9 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         openTheMappingGate();
         AI.respond(200, ranking(Map.entry(musicId, 90.0)));
 
-        useDefaultIsolation("= 'repeatable read'");
         try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
+            // 바꾸다 실패해도 아래 finally가 되돌리게 try 안에서 바꾼다.
+            useDefaultIsolation("= 'repeatable read'");
             assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
                     .isEqualTo("repeatable read");
             // 두 저장이 모두 요청자 잠금을 기다리기 시작한 뒤에 풀어, 어느 쪽도 앞 저장의 커밋 뒤에 기다리기 시작하지 않게 한다.
@@ -718,11 +722,27 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         assertTheGenerationLockIsReleased();
     }
 
-    /** 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다. */
-    private void useDefaultIsolation(String setting) throws SQLException {
+    /**
+     * 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다.
+     *
+     * <p>연결을 모두 빌린 뒤에 비운다. 풀은 최대 크기를 넘겨 연결을 만들지 않으므로, 모두 빌린 동안에는 바꾸기 전 설정으로 만들던
+     * 연결이 없다. 바로 비우면 그런 연결이 비운 뒤에 풀에 들어와 남아, 다음 시험이 바뀐 격리 수준을 물려받는다.
+     *
+     * <p>모두 빌리지 못해도 비운 뒤 예외를 던진다. 비우지 않으면 바꾸기 전 격리 수준의 연결이 풀에 남아 뒤 시험이 받는다.
+     */
+    private void useDefaultIsolation(String setting) throws SQLException, IOException {
         String database = jdbcTemplate.queryForObject("SELECT current_database()", String.class);
         jdbcTemplate.execute("ALTER DATABASE \"" + database + "\" SET default_transaction_isolation " + setting);
-        dataSource.unwrap(HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+        HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+        List<Connection> borrowed = new ArrayList<>();
+        try {
+            borrowAll(pool, borrowed);
+        } finally {
+            pool.getHikariPoolMXBean().softEvictConnections();
+            for (Connection connection : borrowed) {
+                connection.close();
+            }
+        }
     }
 
     private void awaitWaitingAdvisoryLocks(int expected) {
@@ -775,6 +795,60 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
         }
         assertThat(savedResults()).isZero();
         assertTheGenerationLockIsReleased();
+    }
+
+    /**
+     * 탈퇴(users 행 FOR UPDATE → 행사의 고유 키 칸 UPDATE)와 저장(행사 FOR KEY SHARE → users 대기)이 서로 기다리지 않아야 한다.
+     * 저장이 INSERT 전에 요청자 행을 먼저 잠그면 행사 잠금을 쥔 채 기다리는 일이 없다(PR 428 리뷰 P2-1).
+     */
+    @Test
+    void doesNotDeadlockWithAWithdrawalThatClearsTheEventKeyWhileSaving() throws Exception {
+        String eventId = registeredId(validBody());
+        try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+            Future<MockHttpServletResponse> response = new TransactionTemplate(transactionManager).execute(status -> {
+                jdbcTemplate.queryForList("SELECT id FROM users WHERE id = ? FOR UPDATE", partner.getId());
+                int holderPid = jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<MockHttpServletResponse> request =
+                        requests.submit(() -> generate(eventId).andReturn().getResponse());
+                awaitBlockedBy(holderPid, request);
+                // 잠금 강도를 명시한다. 저장이 행사 행을 먼저 쥐었다면 여기서 서로 기다려 교착이 난다.
+                jdbcTemplate.queryForList("SELECT id FROM events WHERE id = CAST(? AS uuid) FOR UPDATE", eventId);
+                jdbcTemplate.update(
+                        "UPDATE events SET idempotency_key = NULL, request_hash = NULL WHERE id = CAST(? AS uuid)",
+                        eventId);
+                return request;
+            });
+
+            assertThat(response.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(201);
+        }
+        assertThat(savedResults()).isEqualTo(1);
+    }
+
+    /** 잠금을 쥔 연결({@code holderPid})이 다른 연결을 막을 때까지 기다린다. 요청이 먼저 끝나면 시험이 잘못된 것이다. */
+    private void awaitBlockedBy(int holderPid, Future<?> request) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        // 잠금을 쥔 트랜잭션과 따로 자동 커밋 연결로 조회해 매번 새 상태를 읽는다.
+        try (Connection observer = dataSource.getConnection();
+                PreparedStatement blocked = observer.prepareStatement(
+                        "SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))")) {
+            while (System.nanoTime() < deadline) {
+                blocked.setInt(1, holderPid);
+                try (ResultSet rows = blocked.executeQuery()) {
+                    rows.next();
+                    if (rows.getInt(1) >= 1) {
+                        return;
+                    }
+                }
+                assertThat(request.isDone()).as("잠금을 기다리지 않고 끝났다").isFalse();
+                Thread.sleep(20);
+            }
+        } catch (SQLException failed) {
+            throw new IllegalStateException(failed);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+        throw new AssertionError("요청이 잠금을 기다리지 않았다");
     }
 
     private static void waitAtMost(Future<?> request, Duration limit) {

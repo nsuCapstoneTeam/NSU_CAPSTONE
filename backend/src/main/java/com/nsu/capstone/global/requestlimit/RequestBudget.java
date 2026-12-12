@@ -21,7 +21,9 @@ public enum RequestBudget {
     IDENTITY_VERIFICATION(OutagePolicy.REJECT),
     RECOMMENDATION(OutagePolicy.REJECT),
     INSTANT_RECOMMENDATION(OutagePolicy.REJECT),
-    AUDIO_URL(OutagePolicy.MEMORY_FALLBACK);
+    AUDIO_URL(OutagePolicy.MEMORY_FALLBACK),
+    SAVED_ARTIST(OutagePolicy.MEMORY_FALLBACK),
+    WITHDRAWAL(OutagePolicy.MEMORY_FALLBACK);
 
     private final OutagePolicy outagePolicy;
 }

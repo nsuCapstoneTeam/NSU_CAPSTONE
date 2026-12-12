@@ -28,6 +28,9 @@ public enum ErrorCode {
     INVALID_LOGIN_CREDENTIALS("INVALID_LOGIN_CREDENTIALS", HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     AUTHENTICATION_REQUIRED("AUTHENTICATION_REQUIRED", HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     REFRESH_TOKEN_INVALID("REFRESH_TOKEN_INVALID", HttpStatus.UNAUTHORIZED, "로그인이 만료되었거나 로그아웃되었습니다. 다시 로그인해 주세요."),
+    WITHDRAWAL_PASSWORD_INVALID("WITHDRAWAL_PASSWORD_INVALID", HttpStatus.BAD_REQUEST, "비밀번호가 올바르지 않습니다."),
+    WITHDRAWAL_METHOD_MISMATCH("WITHDRAWAL_METHOD_MISMATCH", HttpStatus.CONFLICT, "이 계정에서 쓸 수 없는 본인 확인 방법입니다."),
+    WITHDRAWAL_BUSY("WITHDRAWAL_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "탈퇴를 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요."),
     ACCESS_DENIED("ACCESS_DENIED", HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
     DEMO_WRITE_NOT_ALLOWED("DEMO_WRITE_NOT_ALLOWED", HttpStatus.FORBIDDEN, "시연 서버에서는 허용된 계정만 데이터를 바꿀 수 있습니다."),
     OAUTH_AUTHENTICATION_FAILED("OAUTH_AUTHENTICATION_FAILED", HttpStatus.UNAUTHORIZED, "OAuth 인증에 실패했습니다."),
@@ -140,6 +143,8 @@ public enum ErrorCode {
     MUSIC_NOT_FOUND("MUSIC_NOT_FOUND", HttpStatus.NOT_FOUND, "곡을 찾을 수 없습니다."),
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
+    SAVED_ARTIST_BUSY("SAVED_ARTIST_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    SAVED_ARTIST_LIMIT_EXCEEDED("SAVED_ARTIST_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "관심 아티스트는 100명까지 저장할 수 있습니다."),
     MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
     MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
     COPYRIGHT_REGISTRATION_ALREADY_USED(
@@ -152,6 +157,7 @@ public enum ErrorCode {
             "MUSIC_UPLOAD_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 올릴 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
     COPYRIGHT_REGISTRATION_BUSY(
             "COPYRIGHT_REGISTRATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    MUSIC_DELETE_BUSY("MUSIC_DELETE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     // AI 추천 설정(API 13 §4)
     AI_RECOMMENDATION_BUSY(
             "AI_RECOMMENDATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),

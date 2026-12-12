@@ -1,5 +1,6 @@
 package com.nsu.capstone.verification.externalaccount.application;
 
+import com.nsu.capstone.identity.application.AccountWriteAccess;
 import com.nsu.capstone.identity.application.ArtistReadAccess;
 import com.nsu.capstone.identity.application.UserIdGenerator;
 import com.nsu.capstone.identity.domain.UserRole;
@@ -68,6 +69,7 @@ public class ExternalAccountService {
     private final SingleFlight candidateFlight = new SingleFlight();
 
     private final ArtistReadAccess artistReadAccess;
+    private final AccountWriteAccess accountWriteAccess;
     private final DisplayInfoLoader displayInfoLoader;
     private final ExternalAccountRepository repository;
     private final AuthorizationStore authorizationStore;
@@ -369,6 +371,7 @@ public class ExternalAccountService {
     private ConnectResult save(
             UUID artistId, ExternalAccountProvider provider, String providerAccountId, UUID expectedExternalAccountId) {
         LockedArtist locked = repository.lockArtist(artistId);
+        accountWriteAccess.requireNotWithdrawn(artistId);
         Instant now = clock.instant();
         Optional<ExternalAccount> current = repository.findByArtistAndProvider(artistId, provider);
         // 1. 지금 연결이 새로 확인한 계정과 같다: id·고른 영상·연결 시각은 그대로 두고 확인 시각만 지금으로 바꾼다.

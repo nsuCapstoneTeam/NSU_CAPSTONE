@@ -99,7 +99,7 @@ server {
     location ^~ /scalar      { return 404; }
     location ^~ /actuator    { return 404; }
 
-    # N4: 업로드 두 경로만 37m·150s. 그 밖의 /api/는 1m·10s이고 요청 본문 버퍼링은 기본값(on)을 둔다.
+    # N4: 곡 업로드 두 경로는 37m·150s, 프로필 사진은 11m. 그 밖의 /api/는 1m·10s이고 요청 본문 버퍼링은 기본값(on)을 둔다.
     location = /api/v1/me/music {
         client_max_body_size 37m;
         proxy_read_timeout 150s;
@@ -111,6 +111,13 @@ server {
         proxy_pass $nsu_backend;
     }
 
+    # 앱의 파일 상한 10MiB에 multipart 경계를 더한 값(ADR profile_image/00). location은 /api/의 설정을 이어받지 않아 10s를 다시 둔다.
+    location = /api/v1/me/profile-image {
+        client_max_body_size 11m;
+        client_body_timeout 10s;
+        proxy_pass $nsu_backend;
+    }
+
     # L3: code·state가 쿼리로 오는 OAuth 콜백은 오류 로그를 저장하지 않는다.
     location ^~ /api/v1/auth/oauth/callback/ {
         error_log /dev/null;
@@ -119,6 +126,14 @@ server {
         proxy_pass $nsu_backend;
     }
     location = /api/v1/external-accounts/oauth/callback/youtube {
+        error_log /dev/null;
+        client_max_body_size 1m;
+        client_body_timeout 10s;
+        proxy_pass $nsu_backend;
+    }
+
+    # L3: 게시판 검색어(q)가 쿼리로 온다. 오류 로그를 저장하지 않는다(ADR board_posts/03 결정 11). location은 /api/의 설정을 이어받지 않아 같은 값을 다시 둔다.
+    location = /api/v1/board-posts {
         error_log /dev/null;
         client_max_body_size 1m;
         client_body_timeout 10s;

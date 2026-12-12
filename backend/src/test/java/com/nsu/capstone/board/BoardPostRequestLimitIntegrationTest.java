@@ -50,6 +50,54 @@ class BoardPostRequestLimitIntegrationTest extends BoardPostIntegrationTestBase 
     }
 
     @Test
+    void 수정도_같은_한도를_쓰고_작성_수정_삭제를_섞은_6번째는_429이며_깨진_JSON은_쓰지_않는다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        String id = objectMapper
+                .readTree(postBoard(writer, UUID.randomUUID(), "FREE", "제목", "본문")
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asString();
+        for (int i = 0; i < 8; i++) {
+            putBoardJson(writer, id, "{깨진 JSON").andExpect(status().isBadRequest());
+        }
+        putBoard(writer, id, "FREE", "고친 제목", "본문").andExpect(status().isOk());
+        putBoard(writer, id, "FREE", "고친 제목", "본문").andExpect(status().isOk());
+        putBoardJson(writer, id, "{}").andExpect(status().isBadRequest());
+        putBoard(writer, UUID.randomUUID().toString(), "FREE", "제목", "본문").andExpect(status().isNotFound());
+
+        expectTooManyRequests(putBoard(writer, id, "FREE", "여섯 번째", "본문"));
+        expectTooManyRequests(deleteBoard(writer, id));
+    }
+
+    @Test
+    void 목록과_상세는_한도를_쓰지_않고_한도를_다_쓴_뒤에도_200이다() throws Exception {
+        User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
+        String id = objectMapper
+                .readTree(postBoard(writer, UUID.randomUUID(), "FREE", "제목", "본문")
+                        .andExpect(status().isCreated())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("id")
+                .asString();
+        for (int i = 0; i < 6; i++) {
+            listBoard(writer, "").andExpect(status().isOk());
+            getBoard(writer, id).andExpect(status().isOk());
+        }
+        postBoard(writer, UUID.randomUUID(), "FREE", "두 번째", "본문").andExpect(status().isCreated());
+
+        for (int i = 0; i < 3; i++) {
+            deleteBoard(writer, UUID.randomUUID().toString()).andExpect(status().isNotFound());
+        }
+        expectTooManyRequests(deleteBoard(writer, id));
+        listBoard(writer, "").andExpect(status().isOk());
+        getBoard(writer, id).andExpect(status().isOk());
+    }
+
+    @Test
     void 없는_글의_삭제_404도_1회를_쓴다() throws Exception {
         User writer = partnerWithProfile("writer@example.com", "새벽 기획", "새벽 기획사");
         for (int i = 0; i < 5; i++) {

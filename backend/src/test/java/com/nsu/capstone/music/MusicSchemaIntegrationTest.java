@@ -1,11 +1,14 @@
 package com.nsu.capstone.music;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.nsu.capstone.event.EventIntegrationTestBase;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.security.SecureRandom;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -15,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.ConnectionCallback;
 
 /** V19 곡 테이블의 DB 제약(ADR music_upload/04 §4) */
 class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
@@ -209,9 +213,117 @@ class MusicSchemaIntegrationTest extends EventIntegrationTestBase {
         return with(declaredSong(), "deleted_at", Timestamp.from(NOW));
     }
 
+    /** 탈퇴는 본인확인 기록을 지우면서 삭제한 곡의 참조만 비운다. 등록증 키는 정리 작업이 보도록 남는다(NSU-167). */
+    @Test
+    void 삭제한_곡만_등록_칸에서_본인확인_참조를_비울_수_있다() {
+        assertRejectedBy(
+                "ck_music_registration_all_or_none",
+                "music",
+                with(registeredSong(), "registration_identity_verification_id", null));
+        Map<String, Object> withoutKey = with(registeredSong(), "registration_identity_verification_id", null);
+        withoutKey.put("registration_certificate_key", null);
+        withoutKey.put("deleted_at", Timestamp.from(NOW));
+        withoutKey.put("deleted_reason", "ACCOUNT_WITHDRAWN");
+        assertRejectedBy("ck_music_registration_all_or_none", "music", withoutKey);
+
+        Map<String, Object> withdrawn = with(registeredSong(), "registration_identity_verification_id", null);
+        withdrawn.put("deleted_at", Timestamp.from(NOW));
+        withdrawn.put("deleted_reason", "ACCOUNT_WITHDRAWN");
+        insert("music", withdrawn);
+    }
+
     @Test
     void 목록에_없는_삭제_사유는_거절한다() {
         assertRejectedBy("ck_music_deleted_reason", "music", with(deletedSong(), "deleted_reason", "USER_REQUEST"));
+    }
+
+    /** 정리 작업이 맡을 곡을 정렬 없이 범위로 읽고 LIMIT에서 멈춘다(ADR music_upload/09 §5, §7). */
+    @Test
+    void 정리_작업의_대상_조회는_부분_인덱스를_정렬_없이_읽는다() {
+        String plan = jdbcTemplate.execute((ConnectionCallback<String>) connection -> {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET enable_seqscan = off");
+                try (ResultSet rows = statement.executeQuery("""
+                        EXPLAIN SELECT id FROM music
+                        WHERE deleted_at IS NOT NULL AND objects_purged_at IS NULL
+                            AND COALESCE(objects_purge_due_at, deleted_at) <= now()
+                        ORDER BY COALESCE(objects_purge_due_at, deleted_at), id
+                        LIMIT 100""")) {
+                    StringBuilder lines = new StringBuilder();
+                    while (rows.next()) {
+                        lines.append(rows.getString(1)).append('\n');
+                    }
+                    return lines.toString();
+                }
+            } finally {
+                try (Statement reset = connection.createStatement()) {
+                    reset.execute("RESET enable_seqscan");
+                }
+            }
+        });
+
+        assertThat(plan).contains("idx_music_objects_purge_pending").doesNotContain("Sort");
+    }
+
+    @Test
+    void 파일_정리_칸은_삭제한_곡에만_쓰고_시도_횟수는_음수가_아니다() {
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted", "music", with(declaredSong(), "objects_purge_attempts", 1));
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted",
+                "music",
+                with(declaredSong(), "objects_purged_at", Timestamp.from(NOW)));
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted",
+                "music",
+                with(declaredSong(), "objects_purge_due_at", Timestamp.from(NOW)));
+        assertRejectedBy(
+                "ck_music_objects_purge_only_deleted", "music", with(declaredSong(), "objects_retain_documents", true));
+        assertRejectedBy(
+                "ck_music_objects_purge_attempts", "music", with(artistDeletedSong(), "objects_purge_attempts", -1));
+
+        Map<String, Object> purged = artistDeletedSong();
+        purged.put("objects_purge_attempts", 3);
+        purged.put("objects_purge_due_at", Timestamp.from(NOW));
+        purged.put("objects_purged_at", Timestamp.from(NOW));
+        purged.put("objects_retain_documents", true);
+        insert("music", purged);
+    }
+
+    @Test
+    void 문서_보존_칸은_삭제하는_순간의_권리_중단_여부만_따른다() {
+        Map<String, Object> suspended = with(declaredSong(), "suspended_at", Timestamp.from(NOW));
+        Map<String, Object> live = declaredSong();
+        insert("music", suspended);
+        insert("music", live);
+
+        softDelete(suspended.get("id"));
+        softDelete(live.get("id"));
+        assertThat(retainsDocuments(suspended.get("id"))).isTrue();
+        assertThat(retainsDocuments(live.get("id"))).isFalse();
+
+        jdbcTemplate.update("UPDATE music SET suspended_at = now() WHERE id = ?", live.get("id"));
+        jdbcTemplate.update("UPDATE music SET suspended_at = NULL WHERE id = ?", suspended.get("id"));
+        assertThat(retainsDocuments(suspended.get("id"))).isTrue();
+        assertThat(retainsDocuments(live.get("id"))).isFalse();
+
+        jdbcTemplate.update("UPDATE music SET objects_retain_documents = NOT objects_retain_documents");
+        assertThat(retainsDocuments(suspended.get("id"))).isTrue();
+        assertThat(retainsDocuments(live.get("id"))).isFalse();
+    }
+
+    private void softDelete(Object musicId) {
+        jdbcTemplate.update(
+                "UPDATE music SET deleted_at = now(), deleted_reason = 'ARTIST_DELETED' WHERE id = ?", musicId);
+    }
+
+    private boolean retainsDocuments(Object musicId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT objects_retain_documents FROM music WHERE id = ?", Boolean.class, musicId);
+    }
+
+    private Map<String, Object> artistDeletedSong() {
+        return with(deletedSong(), "deleted_reason", "ARTIST_DELETED");
     }
 
     private Map<String, Object> license(Map<String, Object> song) {

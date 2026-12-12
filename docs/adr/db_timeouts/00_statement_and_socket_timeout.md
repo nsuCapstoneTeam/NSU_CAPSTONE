@@ -30,6 +30,7 @@
    |---|---|---|---|
    | 행사 등록 | 문장·잠금 3초(`set_config`, `event.registration.db-timeout`) | `503 EVENT_REGISTRATION_UNAVAILABLE` | event_management/03 |
    | 본인확인 확정 | 문장·잠금 3초(`set_config`) | `503 IDENTITY_VERIFICATION_UNAVAILABLE` | identity_verification/01 |
+   | 회원 탈퇴 | 잠금 3초, 문장 5초(`set_config`). 교착과 잠금 대기 초과는 모두 3번까지 시도한다 | `503 WITHDRAWAL_BUSY` | authentication/02 |
    | 외부 계정 쓰기 | 잠금 3초(`SET LOCAL`) | `503 EXTERNAL_ACCOUNT_BUSY` | external_links/00 |
    | 아티스트 프로필 쓰기 | 잠금 3초 | `503 ARTIST_PROFILE_BUSY` | artist_profile/00 |
    | 아티스트 일정 쓰기 | 잠금 3초 | `503 ARTIST_SCHEDULE_BUSY` | artist_schedule/00 |

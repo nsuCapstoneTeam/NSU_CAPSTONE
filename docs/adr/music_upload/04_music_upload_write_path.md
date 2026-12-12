@@ -18,7 +18,7 @@
 | 모듈 경계 | 새 곡 코드는 `com.nsu.capstone.music` 한 패키지에 두고 모든 타입을 package-private으로 한다. 다른 모듈이 import하는 새 곡 타입은 없다. 전역에 새로 여는 public 타입은 `global.web.MultipartEndpoint`(애너테이션) 하나다 |
 | multipart 수신 | `spring.servlet.multipart.resolve-lazily=true`. 컨트롤러는 요청을 `FormParts` 어댑터로 감싸 넘기고, 파싱은 첫 파트를 읽을 때 시작한다. 업로드 경로 밖의 multipart 요청은 본문을 읽기 전에 `415`다 |
 | 데이터 | 마이그레이션 1개. 표 3개(`music`, `music_audio_revisions`, `music_rights_licenses`)와 `identity_verifications`의 `UNIQUE (id, user_id)` |
-| 잠금 | 곡을 바꾸는 모든 쓰기는 `users` FOR SHARE → `pg_advisory_xact_lock(hashtextextended('music:' \|\| artist_id, 0))` 순서다. NSU-103(삭제·교체)과 NSU-104(중단)도 같다 |
+| 잠금 | 곡을 바꾸는 모든 쓰기는 `users` FOR SHARE → `pg_advisory_xact_lock(hashtextextended('music:' \|\| artist_id, 0))` 순서다. NSU-103(삭제), NSU-240(교체), NSU-104(중단)도 같다 |
 | 대기 상한 | 요청마다 마감 시각 하나(기본 3초)를 쓰기 허가를 기다릴 때 정하고, 모든 잠금 대기와 재판정이 남은 시간만 쓴다. 파싱 자리를 기다리는 상한(기본 3초)과 DB 연결을 빌리는 상한(Hikari `connectionTimeout`)은 따로다(§5) |
 | 동시 처리 | 서버마다 파싱 자리(기본 8)와 쓰기 허가(기본 4). 임시 디스크는 "파싱 자리 × 36MiB" 이하, DB 연결은 "쓰기 허가 수" 이하로 묶인다 |
 | 커밋 결과 | DB가 롤백했다고 답한 경우만 S3 객체를 지운다(허용 목록). 나머지는 결과를 모르는 것으로 보고 남긴다 |
@@ -122,12 +122,12 @@ MusicView view = transactions.write(scope -> {
 
 **그 밖의 데이터 규칙**
 
-- `upload_sha256`은 곡을 만든 업로드의 파일 해시이고 바꾸지 않는다. revision의 `sha256`과 따로 둔다. NSU-103이 원본을 교체해도 재업로드 판정 키가 흔들리지 않는다. 교체 뒤의 재업로드 판정은 NSU-103이 정한다.
-- revision 번호는 서버 협의 015 결정 3을 따른다. `music.audio_revision`은 이 곡에 마지막으로 발급한 번호다. 업로드는 이 값을 1로 만들고 revision 1 행을 `PROCESSING`으로 넣는다. 교체와 삭제는 NSU-103이 §5의 잠금 안에서 1 올린다. 삭제로 올린 번호에는 파일이 없으므로 revision 행을 만들지 않는다(015 결정 3-7).
+- `upload_sha256`은 곡을 만든 업로드의 파일 해시이고 바꾸지 않는다. revision의 `sha256`과 따로 둔다. 원본을 교체(NSU-240)해도 재업로드 판정 키가 흔들리지 않는다. 교체 뒤의 재업로드 판정은 NSU-240이 정한다.
+- revision 번호는 서버 협의 015 결정 3을 따른다. `music.audio_revision`은 이 곡에 마지막으로 발급한 번호다. 업로드는 이 값을 1로 만들고 revision 1 행을 `PROCESSING`으로 넣는다. 교체(NSU-240)와 삭제(NSU-103, [music_upload/09](09_music_delete.md))는 §5의 잠금 안에서 1 올린다(015 결정 3-7). 삭제로 올린 번호에는 파일이 없으므로 revision 행을 만들지 않는다(Spring 내부 결정).
 - 015 Consequences의 "곡 행을 잠근 뒤 1 올린다"는 §5의 아티스트 잠금이 맡는다. 같은 아티스트의 곡 쓰기를 모두 한 줄로 세우므로 곡 행 잠금보다 넓다.
 - 곡마다 `ACTIVE` revision은 하나다(015 결정 3-9). `uk_music_audio_revisions_active (music_id) WHERE processing_status = 'ACTIVE'`가 최종 방어선이다. NSU-89는 `ACTIVE`를 쓰지 않지만, 표를 만들 때 규칙을 함께 둔다.
-- 추천 후보(NSU-48 `MusicCandidate.audioRevision`)와 재생은 `ACTIVE` revision을 쓴다. 응답의 `audioStatus`는 NSU-89에서 revision 1 하나뿐이라 그 행의 상태다. 교체 중(새 revision이 `PROCESSING`·`FAILED`)에 어느 행을 보일지는 NSU-103이 ADR music_upload/03 §6 2와 함께 정한다.
-- S3 키는 `music_audio_revisions.object_key`, `music_rights_licenses.object_key`, `music.registration_certificate_key` 세 칸에서만 참조한다. NSU-103 정리 작업은 이 세 칸으로 판정한다. "두 접두어 아래에서 이 세 칸 어디도 가리키지 않고 정리 유예가 지난 키"와 "삭제한 곡(`deleted_at`이 있음)이 이 세 칸으로 가리키는 키"를 지운다. 뒤의 것은 사유와 상관없이 삭제 뒤 7일 안이다(SSOT `AI-038`, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11).
+- 추천 후보(NSU-48 `MusicCandidate.audioRevision`)와 재생은 `ACTIVE` revision을 쓴다. 응답의 `audioStatus`는 NSU-89에서 revision 1 하나뿐이라 그 행의 상태다. 교체 중(새 revision이 `PROCESSING`·`FAILED`)에 어느 행을 보일지는 NSU-240이 ADR music_upload/03 §6 2와 함께 정한다.
+- S3 키는 `music_audio_revisions.object_key`, `music_rights_licenses.object_key`, `music.registration_certificate_key` 세 칸에서만 참조한다. 정리 작업은 이 세 칸으로 판정한다. 삭제한 곡(`deleted_at`이 있음)이 이 세 칸으로 가리키는 키는 사유와 상관없이 삭제 뒤 7일 안에 지운다(SSOT `AI-038`, [music_upload/09](09_music_delete.md) §5, NSU-103). 두 접두어 아래에서 이 세 칸 어디도 가리키지 않고 정리 유예가 지난 키는 NSU-241이 지운다.
 - 파일 이름은 어디에도 저장하지 않는다.
 
 **칸의 소유자** (쓰는 이슈는 하나다)
@@ -137,7 +137,7 @@ MusicView view = transactions.write(scope -> {
 | `music` 행 추가(`audio_revision` = 1), 신고·동의·`upload_sha256`, revision 1 행 | NSU-89 업로드 | 재업로드 판정, 응답, NSU-63 후보 |
 | 등록 칸 5개 | NSU-89 등록 정보 제출 | 응답, `COPYRIGHT` source |
 | `suspended_at` | NSU-104 | 응답, 등록 검사 7, `COPYRIGHT`, NSU-63 |
-| `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | NSU-103. AI 입력 거절 삭제는 NSU-205 창구 | 모든 "삭제하지 않은 곡" 조건 |
+| `deleted_at`, `audio_revision` 증가(교체·삭제), revision 2 이상 | 삭제는 NSU-103([music_upload/09](09_music_delete.md)), 교체와 revision 2 이상은 NSU-240. AI 입력 거절 삭제는 NSU-205 창구 | 모든 "삭제하지 않은 곡" 조건 |
 | `processing_status` | NSU-63 PR-B(`RevisionTransitions`: `ACTIVE`와 입력 거절이 아닌 `FAILED`, music_upload/06). 입력 거절의 `FAILED`는 NSU-205 창구 `AiInputRejections`(music_upload/05) | 응답 `audioStatus` |
 | `deleted_reason` | NSU-205 창구(`AI_INPUT_REJECTED`). 다른 삭제 사유는 그 경로가 더한다 | 업로드 검사 5-1, 곡 목록 표시(NSU-207) |
 | `rights_basis = 'VERIFIED'` | 미래 검사(지금은 없음) | 응답, NSU-48 `EligibilityFilter` |
@@ -151,7 +151,7 @@ NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`
 1. `ArtistWriteAccess.require(artistId)`(`users` 행을 `role = 'ARTIST' AND status = 'ACTIVE'`로 `FOR SHARE`). `write`의 프로그래밍 트랜잭션 안에서 부르므로 `MANDATORY` 전파가 채워진다. 부르기 전에 `lock_timeout`을 남은 시간으로 건다. 행이 없으면 `403 ACCESS_DENIED`다. 커밋할 때까지 계정 상태 변경을 막는다.
 2. `pg_advisory_xact_lock(hashtextextended('music:' || :artistId, 0))`. 같은 아티스트의 곡 쓰기를 한 줄로 세운다.
 
-- 업로드와 등록 정보 제출이 같은 순서를 쓰므로 교착이 없다. NSU-103(삭제·교체)과 NSU-104(중단)도 이 순서를 따르면 곡 수·재업로드·중단 불변식을 깨지 않는다.
+- 업로드와 등록 정보 제출이 같은 순서를 쓰므로 교착이 없다. NSU-103(삭제), NSU-240(교체), NSU-104(중단)도 이 순서를 따르면 곡 수·재업로드·중단 불변식을 깨지 않는다.
 - 잠금 증표 `LockedMusicArtist`는 `Scope`의 잠금 메서드(`lockArtist`, AI 입력 거절 창구용 시스템 잠금 — music_upload/05 §6)만 만들고 artistId를 가진다. `write`가 끝나면 무효다. `MusicTable`의 쓰기와 잠금 안 조회(`findLiveUpload`, `countLiveSongs`)는 이 증표를 받는다. 두 조회를 잠금 밖으로 옮기는 실수를 시그니처가 막는다.
 - 3곡 상한은 설정값이 아니라 상수다(SSOT `AI-032`, 04 §2.2가 3으로 정했다).
 
@@ -205,17 +205,17 @@ NSU-201 판정 뷰(`ai_recommendation_status`)가 `rights_basis`·`suspended_at`
 | `getTransaction` 뒤 `set_config`나 body가 던짐(COMMIT을 보낸 적 없음) | RolledBack | 기록한 키를 지운다. 롤백이 실패해도 지운다. 연결과 쓰기 허가를 놓은 뒤 지운다(ADR 07) |
 | `commit()`이 `UnexpectedRollbackException`을 던짐 | RolledBack | 지운다 |
 | `commit()` 예외의 원인에 서버 응답이 있는 `PSQLException`(`getServerErrorMessage() != null`)이 있고 SQLState가 `23xxx`·`40001`·`40P01` | RolledBack | 지운다 |
-| 그 밖 전부(`08xxx`, `25P04`, `40003`, `57P0x`, 서버 응답 없는 예외, `SQLException` 없음) | Unknown | 남긴다. ERROR 한 줄(메시지 없음)과 `500`. NSU-103 정리 작업이 유예 뒤 지운다 |
-| 커밋 성공 | Committed | 쓰기 허가를 놓은 뒤 `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN, 정리 작업이 지운다 |
+| 그 밖 전부(`08xxx`, `25P04`, `40003`, `57P0x`, 서버 응답 없는 예외, `SQLException` 없음) | Unknown | 남긴다. ERROR 한 줄(메시지 없음)과 `500`. NSU-241 정리 작업이 유예 뒤 지운다. 곡 삭제의 커밋 결과 미상은 [music_upload/09](09_music_delete.md) §5의 정리 작업이 지운다 |
+| 커밋 성공 | Committed | 쓰기 허가를 놓은 뒤 `deleteAfterCommit`에 넣은 키를 지운다. 실패하면 WARN. 삭제한 곡의 키는 [music_upload/09](09_music_delete.md) §5, 그 밖의 키는 NSU-241 정리 작업이 지운다 |
 
-- **지우는 방법**: 지울 키(최대 6개)를 `DeleteObjects` 한 번으로 지운다(`apiCallTimeout` 15초 한 번). 키마다 `DeleteObject`를 차례로 부르면 마지막 PUT이 실패한 업로드의 정리에만 6 × 15초가 더 걸려, 트랜잭션 수명과 합쳐 nginx 150초를 넘고 앱 응답 전에 `504`가 난다(§5 응답 시간 상한). 응답의 키별 실패(`Errors`)와 호출 자체의 실패는 키마다 WARN을 남기고 정리 작업에 맡긴다(지금과 같은 처리). 권한은 `s3:DeleteObject` 그대로다. 버전 관리를 켜지 않은 버킷이라 `versionId` 없이 지운다.
+- **지우는 방법**: 지울 키(최대 6개)를 `DeleteObjects` 한 번으로 지운다(`apiCallTimeout` 15초 한 번). 키마다 `DeleteObject`를 차례로 부르면 마지막 PUT이 실패한 업로드의 정리에만 6 × 15초가 더 걸려, 트랜잭션 수명과 합쳐 nginx 150초를 넘고 앱 응답 전에 `504`가 난다(§5 응답 시간 상한). 응답의 키별 실패(`Errors`)와 호출 자체의 실패는 키마다 WARN을 남기고 정리 작업에 맡긴다(지금과 같은 처리. 삭제한 곡의 키는 [music_upload/09](09_music_delete.md) §5, 그 밖의 키는 NSU-241). 권한은 `s3:DeleteObject` 그대로다. 버전 관리를 켜지 않은 버킷이라 `versionId` 없이 지운다.
 
 - 허용 목록 방식이다. "롤백이 확실하다"는 서버 응답이 있는 경우만 지우고, 모르는 경우는 모두 남긴다. `57P01`(관리자 종료)·`40003`(완료 상태 모름)·`25P04`(트랜잭션 시간 초과)처럼 커밋됐을 수 있는 경우에 원본을 지우면, 커밋된 곡이 없는 파일을 가리킨다(04 §2.4).
 - 바깥 트랜잭션에 참여하지 않는다. `status.isNewTransaction()`이 아니면 `IllegalStateException`이다. 바깥 트랜잭션에 섞이면 커밋 시점을 이 메서드가 모른다.
 - 이 트랜잭션에는 `TransactionSynchronization`을 등록하지 않는다. Spring `commit()`은 물리 커밋 뒤 `afterCommit` 콜백의 예외도 던질 수 있어서, 등록하면 "커밋 성공"이 "커밋 실패"로 보인다.
 - **키를 소유하는 규칙**: 키는 서버가 만든 UUID로 만들고, PUT하기 전에 기록한다. PUT에는 `If-None-Match: *`를 붙인다. `412`(이미 있는 객체)면 실패로 처리하되 키는 기록에 남겨 롤백 때 지운다(2026-12-03, 구현 리뷰 backend-verify 지적 반영). SDK 재시도가 켜져 있어(§5), 첫 PUT이 저장된 뒤 응답을 잃으면 재시도가 `412`를 받는다. 그 객체는 이 요청이 올린 것이므로 기록에서 빼면 실명 서류가 남는다(04 §2.4 위반). 키는 요청·파일마다 새로 만든 UUID라 다른 요청의 객체와 겹치지 않는다. 그래서 `412`를 "남의 객체"로 보지 않고, 대신 키가 요청마다·파일마다 다름을 테스트로 고정한다. PutObject의 SDK 재시도를 끄는 안은 일시적인 S3 `5xx`에 업로드가 바로 실패하고 §5의 재시도 시간 계산을 바꿔서, 그대로 두고 NSU-103에 맡기는 안은 그 전까지 서류가 남아서 쓰지 않는다. 응답을 잃은 PUT도 객체가 생겼을 수 있으므로 기록에 남겨 롤백 때 지운다. 없는 키의 `DeleteObject`는 성공으로 끝나 해가 없다. LocalStack이 `If-None-Match`를 지원하는지는 구현 때 확인하고, 지원하지 않으면 그 분기는 저장소 대역으로 테스트한다(확인 필요).
 - 파일 여러 개 중 가운데 PUT이 실패하면 body가 던지므로 RolledBack이고, 기록한 키(올린 것과 실패한 것)를 모두 지운다.
-- **버킷 버전 관리는 한 번도 켜지 않은 상태여야 한다**(2026-12-03, PR 전 Codex 리뷰 지적 반영). 버전 관리를 켠 버킷(`Enabled`·`Suspended`)에서는 `versionId` 없는 `DeleteObject`가 삭제 표식만 더한다. 그러면 실명·서명이 든 이전 서류가 이전 버전으로 남아 04 §2.4·§3.3의 삭제가 지켜지지 않는다. `music.storage.enabled=true`면 서버가 시작할 때 `GetBucketVersioning`으로 확인한다. 상태가 비어 있지 않거나 확인 호출이 실패하면 서버 시작을 막는다(fail-closed). IAM에 `s3:GetBucketVersioning`을 더한다. `versionId`를 기록해 그 버전을 지우는 안은 쓰지 않는다. 응답을 잃은 PUT(위 `412` 경우)은 `versionId`를 모르고, NSU-103 정리 작업도 버전 목록 조회·버전 삭제 권한이 더 필요하기 때문이다.
+- **버킷 버전 관리는 한 번도 켜지 않은 상태여야 한다**(2026-12-03, PR 전 Codex 리뷰 지적 반영). 버전 관리를 켠 버킷(`Enabled`·`Suspended`)에서는 `versionId` 없는 `DeleteObject`가 삭제 표식만 더한다. 그러면 실명·서명이 든 이전 서류가 이전 버전으로 남아 04 §2.4·§3.3의 삭제가 지켜지지 않는다. `music.storage.enabled=true`면 서버가 시작할 때 `GetBucketVersioning`으로 확인한다. 상태가 비어 있지 않거나 확인 호출이 실패하면 서버 시작을 막는다(fail-closed). IAM에 `s3:GetBucketVersioning`을 더한다. `versionId`를 기록해 그 버전을 지우는 안은 쓰지 않는다. 응답을 잃은 PUT(위 `412` 경우)은 `versionId`를 모르고, 정리 작업(NSU-103·241)도 버전 목록 조회·버전 삭제 권한이 더 필요하기 때문이다.
 
 ## 7. multipart 경계
 
@@ -471,12 +471,12 @@ multipart를 켜면 Boot는 `MultipartConfigElement`를 DispatcherServlet 전체
 
 | 이슈 | 따를 것 |
 |---|---|
-| NSU-103(삭제·교체) | §5의 잠금 순서. `deleted_at`, `music.audio_revision` 증가(교체·삭제마다 1, 서버 협의 015 결정 3), revision 2 이상만 쓴다. 교체 중에 응답 `audioStatus`가 어느 revision을 보일지는 ADR 03 §6 2와 함께 정한다. 정리 작업은 §4의 세 키 칸으로 판정해, 어디도 가리키지 않는 키와 삭제한 곡이 가리키는 키(사유와 상관없이 7일 안, [music_upload/05](05_audio_validation_split_and_ai_rejection.md) §11)를 지운다. 커밋 결과 분류(§6)를 재사용한다 |
+| NSU-103(곡 삭제. 2026-12-10에 교체는 NSU-240, 주인 없는 키 정리는 NSU-241로 나눔) | [music_upload/09](09_music_delete.md). §5의 잠금 순서, `deleted_at`과 `music.audio_revision` 증가(서버 협의 015 결정 3), 커밋 결과 분류(§6) 재사용. 삭제한 곡이 가리키는 키는 사유와 상관없이 그 ADR의 정리 작업이 7일 안에 지운다. 교체(revision 2 이상, 교체 중 응답 `audioStatus`, ADR 03 §6 2)는 NSU-240, §4의 세 키 칸 어디도 가리키지 않는 키는 NSU-241이 맡는다 |
 | NSU-104(중단) | §5의 잠금 순서. `suspended_at` 칸은 V19에 있고(NULL이 아니면 중단) 그 칸에 쓰는 기능과 중단 기록 표는 NSU-104가 만든다. NSU-104 전에는 시연 런북의 운영자 SQL이 같은 잠금 순서로 쓴다(NSU-129). `RightsSuspensionRecords`의 빈 구현을 실제 구현으로 바꾼다 |
 | NSU-63(AI 처리) | music_upload/06이 등록을 맡는다. 인계 포트 없이 `processing_status = 'PROCESSING'`인 revision을 DB에서 찾아 AI에 보내고 `ACTIVE`·`FAILED`로 바꾼다. 곡마다 `ACTIVE`는 하나다(§4). 원본은 `PrivateObjectStore.read`로 읽고 `private/ai-samples/`의 `GetObject` 권한을 더한다(06 §8). AI 입력 거절의 `FAILED`와 곡 삭제는 music 창구 `AiInputRejections`가 한다([music_upload/05](05_audio_validation_split_and_ai_rejection.md)) |
-| NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록증 객체는 정리 작업이 지운다 |
+| NSU-167(탈퇴·파기) | [authentication/02](../authentication/02_account_withdrawal.md)의 파기 표가 이 순서를 이미 적었다. `registration_identity_verification_id` FK가 본인확인 행 삭제를 막는다. 본인확인 행을 지우기 전에 그 아티스트 곡의 등록 칸 5개를 함께 비운다(CHECK가 다섯을 함께 요구한다). 등록 칸만 비우면 등록증 객체는 NSU-241 정리 작업이 지우고, 곡을 소프트 삭제하면 [music_upload/09](09_music_delete.md) §5의 정리 작업이 지운다(그 ADR §11) |
 | NSU-190(M4A) | ADR 00의 M4A 측정기, `ck_music_audio_revisions_format`에 `'M4A'`를 더하는 마이그레이션, 04 §2.1·§2.2의 M4A 문장 복원을 함께 한다. 서버 협의 013 확정과 AI decoder 변경이 먼저다 |
-| NSU-129(시연 공개) | S3 버킷은 버전 관리를 켜지 않고 만들고, Spring 역할에 `s3:GetBucketVersioning`을 준다(§6 시작 검사). 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터는 NSU-158이 만들었다. 이 필터가 없는 버전의 업로드 API는 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자. NFC로 맞춰 비교한다)와 `music.registry.provider=DEMO`. 시드 곡 B는 `DEMO_SEED`이고 등록 칸 5개를 비운다(§9). 가상 번호는 1건이고 검사 9가 다른 곡의 같은 번호를 `409`로 막으므로, 리허설마다 새 B를 만든다(NSU-129 결정). 남은 객체: NSU-103 정리 작업 전에는 커밋 결과를 모르는(Unknown) 요청의 원본과 커밋 뒤 삭제에 실패한 객체를 지우는 작업이 없다. 그래서 시연 서버를 초기화할 때 DB와 함께 두 접두어(`private/ai-samples/`, `private/rights-evidence/`)의 객체를 모두 지운다(2026-12-03, 구현 리뷰 질문에 답함) |
+| NSU-129(시연 공개) | S3 버킷은 버전 관리를 켜지 않고 만들고, Spring 역할에 `s3:GetBucketVersioning`을 준다(§6 시작 검사). 검사 1-1(`DEMO_WRITE_NOT_ALLOWED`) 필터는 NSU-158이 만들었다. 이 필터가 없는 버전의 업로드 API는 외부에서 접속할 수 있는 서버에 배포하지 않는다(04 §2.2). 가상 등록부 값 4개(§9의 제약: 번호 `DEMO-` 접두어, 분류 음악, 이름은 B의 Mock 시드 이름과 같은 글자. NFC로 맞춰 비교한다)와 `music.registry.provider=DEMO`. 시드 곡 B는 `DEMO_SEED`이고 등록 칸 5개를 비운다(§9). 가상 번호는 1건이고 검사 9가 다른 곡의 같은 번호를 `409`로 막으므로, 리허설마다 새 B를 만든다(NSU-129 결정). 남은 객체: NSU-241 정리 작업 전에는 커밋 결과를 모르는(Unknown) 요청의 원본과 커밋 뒤 삭제에 실패한 객체를 지우는 작업이 없다. 그래서 시연 서버를 초기화할 때 DB와 함께 두 접두어(`private/ai-samples/`, `private/rights-evidence/`)의 객체를 모두 지운다(2026-12-03, 구현 리뷰 질문에 답함) |
 | NSU-194(Malware Scan) | §11.1. 검사는 측정 단계(§8, 잠금 밖, 쓰기 허가 전)에 끼운다 |
 | NSU-195(등록부 실연동) | §9의 `OdcloudCopyrightRegistry` 규칙. `provider = ODCLOUD`를 더하고 일치한 곡은 `COPYRIGHT_COMMISSION`. 공공데이터포털 일일 호출 한도와 등록부 조회 한도의 Redis 장애 상한(§9)을 비교한다 |
 
@@ -678,7 +678,7 @@ Tomcat은 파트를 이미 디스크에 쓴다(`file-size-threshold=0`). 앱이 
 | 이 PR에서 `OdcloudCopyrightRegistry`까지 만들기 | 응답 필드 뜻을 서비스 키 발급 뒤에야 확인할 수 있다. 추측한 필드로 만들면 테스트가 추측을 굳히고 다시 고쳐야 한다(§9, NSU-195) |
 | 등록부 출처를 시연 배너로만 알리기 | 같은 DB에 가상·실제 등록부 대조 결과가 함께 남을 수 있어 배너로 구분하지 못한다(§9) |
 | 가상 등록부를 HTTP 요청이나 관리자 API로 켜기, 가상 레코드 값을 요청으로 받기 | 외부에 열린 시연 서버에서 누구나 원하는 이름·번호로 일치를 만들 수 있다. 설정과 시작 검사로만 켠다 |
-| 버킷 버전 관리 아래에서 `versionId`로 지우기 | 응답을 잃은 PUT은 `versionId`를 모른다. NSU-103 정리 작업에 버전 목록·버전 삭제 권한이 더 필요하다(§6) |
+| 버킷 버전 관리 아래에서 `versionId`로 지우기 | 응답을 잃은 PUT은 `versionId`를 모른다. 정리 작업(NSU-103·241)에 버전 목록·버전 삭제 권한이 더 필요하다(§6) |
 | 파싱 자리를 Spring `cleanupMultipart`에 맡기기 | 응답 처리 뒤에 돌아, 자리를 놓은 뒤에도 임시 파일이 남는다(§5) |
 | 가상 번호 형식을 제한하지 않기 | 실제 등록번호와 같은 값을 넣으면 실제 번호를 낸 사람이 가상 레코드와 일치한다. `DEMO-` 접두어를 시작 검사로 강제한다 |
 | nginx `proxy_read_timeout`을 정리 시간까지 늘리기(예: 240초) | 키마다 삭제하면 최악 응답이 트랜잭션 2분 + 6 × 15초로 늘어, 실패를 알리는 데 4분 가까이 걸리고 nginx·Tomcat 스레드도 그만큼 잡는다. 키 수가 늘면 값을 다시 고쳐야 한다(§6 지우는 방법) |

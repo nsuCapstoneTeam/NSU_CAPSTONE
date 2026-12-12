@@ -32,7 +32,7 @@
    | 곡 업로드 `POST /api/v1/me/music` | 150초 | 147초 | 292초 |
    | 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration` | 150초 | 149초 | 323초 |
    | 행사 추천 `POST /api/v1/events/{eventId}/recommendations` | 60초 | 39초 | 271초 |
-   | 즉시 추천 `POST /api/v1/instant-recommendations` | 60초 | 29초 | 116초 |
+   | 즉시 추천 `POST /api/v1/instant-recommendations` | 60초 | 30초 | 146초 |
    | 생성 잠금의 여유(NSU-88) | 30초 | 9초 | 183초 |
 
    - 풀만 찬 경우 기다리던 요청은 다른 요청이 막 돌려준 연결을 넘겨받는다. Hikari는 연결을 돌려받을 때 마지막 사용 시각을 새로 적고(`PoolEntry.recycle`) 기다리는 요청에 바로 넘긴다(`ConcurrentBag.requite`). 마지막 사용 뒤 500ms가 지나지 않은 연결은 확인하지 않으므로(`HikariPool.getConnection`), 넘겨받은 연결은 확인 없이 쓴다. 남는 연결이 있으면 기다리지 않고 받고, 확인은 빈 문장 한 번의 왕복(ms 단위)이다. 그래서 연결을 한 번 빌리는 데 `connection-timeout`을 넘지 않는다.
@@ -40,7 +40,7 @@
 
 3. **예산은 시험으로 강제한다. 시작 검증에는 넣지 않는다.**
    - 예산 시험: 커밋한 설정 파일의 값으로 Rationale "예산" 표의 부등식 여섯 개와 `250ms ≤ validation-timeout < connection-timeout`을 확인한다. db_timeouts/00의 `DatabaseTimeoutOrderTest`처럼 파일을 읽는다. 백엔드 CI(`backend-lint`)도 `DatabaseTimeoutOrderTest`와 같은 단계에서 이 시험을 돌린다. 설정 줄이 지워져 Hikari 기본값(연결 확인 5초)으로 돌아가는 회귀를 PR에서 잡기 위해서다.
-   - 빌리는 횟수 시험: 곡 업로드, 등록 정보 제출, 행사 추천의 요청 하나가 실제로 빌리는 연결 수를 센다. 예산 시험이 쓰는 횟수 이하여야 한다. 즉시 추천은 3번에 여유가 30초 넘게 남아 재지 않는다.
+   - 빌리는 횟수 시험: 곡 업로드, 등록 정보 제출, 행사 추천의 요청 하나가 실제로 빌리는 연결 수를 센다. 예산 시험이 쓰는 횟수 이하여야 한다. 즉시 추천은 4번(계정 조회 포함)에 여유가 29초 남아 재지 않는다.
    - 되돌리기 시험: Decision 5의 두 되돌리기 값으로 앱 컨텍스트가 뜨고, 실제 풀에 그 값이 걸린다.
    - 시작 검증은 두지 않는다. 채택 값 일치(`DatabaseTimeoutValidation` 방식)와 부등식 검사(`MusicProperties` 방식)는 모두 되돌리기 값(30000)에서 앱을 띄우지 않는다.
 
@@ -86,7 +86,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 | M5 서로 다른 EVENT_PARTNER 6명이 동시에 행사 추천 | AI 동시 6건, 모두 `201` | 재지 않음 |
 
 - 실패는 `GlobalExceptionHandler`의 ERROR 로그(`SQLTransientConnectionException`)로 남는다.
-- M1은 snapshot 조회에서, M2는 저장 트랜잭션에서, M3는 즉시 추천의 snapshot에서, M4는 행사 조회에서 실패했다. JWT 인증은 DB를 쓰지 않는다.
+- M1은 snapshot 조회에서, M2는 저장 트랜잭션에서, M3는 즉시 추천의 snapshot에서, M4는 행사 조회에서 실패했다. JWT 인증은 DB를 쓰지 않았다(측정 당시. 지금은 인증한 요청마다 계정 조회가 1번 있다, Decision 2).
 - M2에서 요청은 AI를 기다리는 동안 연결을 쥐지 않는다(recommendation_generation/00 "AI를 기다리는 동안에는 하나도 잡지 않는다"). 그래서 고갈은 AI 앞뒤의 짧은 DB 단계에서만 걸린다.
 - M5: 행사 경로에는 서버 전체 동시 상한이 없다. 즉시 추천만 서버 전체 4건으로 묶는다(recommendation_generation/01 §7.3).
 - 30초는 앞단 상한보다 길어질 수 있다. 행사 추천은 연결을 8번 빌리므로, 빌릴 때마다 30초 가까이 기다리면 nginx `/api/` 기본 60초를 넘는다. 그러면 nginx가 먼저 `504`로 끊고 서버는 계속 일한다.
@@ -104,15 +104,15 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 
 | 경로 | 빌리는 곳 | 횟수 |
 |---|---|---|
-| 곡 업로드(`MusicUploads.upload`) | 시연 쓰기 판정(#372 `DemoWriteFilter`, 머지 전), `MusicTable.isActiveArtist`, `IdentityVerifications.isVerifiedArtist`, 쓰기 트랜잭션, 같은 파일 충돌 뒤 재판정 트랜잭션 | 5 |
-| 등록 정보 제출(`CopyrightRegistrations.submit`) | 시연 쓰기 판정, `MusicTable.isActiveArtist`, `MusicTable.findOwnSong`, 본인확인 조회(`IdentityVerifications.registryMatchIdentity`), `MusicTable.isRegistrationNumberUsed`, 저장 트랜잭션 | 6 |
-| 행사 추천(`Recommendations.createAndShow`) | 시연 쓰기 판정, snapshot, 횟수 확인 2문장(`quota.check`, 트랜잭션 밖), 후보 수집, 재확인(AI에 다시 보내기 전, 별도 스레드), 저장, 응답 조립 | 8 |
-| 즉시 추천(`Recommendations.search`) | snapshot, 재확인(AI에 다시 보내기 전), 결과 조회(`showNow`). 시연 쓰기 판정은 허용 경로라 읽지 않는다 | 3 |
+| 곡 업로드(`MusicUploads.upload`) | 계정 조회(탈퇴 확인 `WithdrawnAccountFilter`, 시연 쓰기 판정도 이 조회를 쓴다), `MusicTable.isActiveArtist`, `IdentityVerifications.isVerifiedArtist`, 쓰기 트랜잭션, 같은 파일 충돌 뒤 재판정 트랜잭션 | 5 |
+| 등록 정보 제출(`CopyrightRegistrations.submit`) | 계정 조회, `MusicTable.isActiveArtist`, `MusicTable.findOwnSong`, 본인확인 조회(`IdentityVerifications.registryMatchIdentity`), `MusicTable.isRegistrationNumberUsed`, 저장 트랜잭션 | 6 |
+| 행사 추천(`Recommendations.createAndShow`) | 계정 조회, snapshot, 횟수 확인 2문장(`quota.check`, 트랜잭션 밖), 후보 수집, 재확인(AI에 다시 보내기 전, 별도 스레드), 저장, 응답 조립 | 8 |
+| 즉시 추천(`Recommendations.search`) | 계정 조회, snapshot, 재확인(AI에 다시 보내기 전), 결과 조회(`showNow`) | 4 |
 
 - 곡 경로에서 연결을 빌리지 않는 단계: 요청 한도(Redis, 장애 때 메모리로 대신), 정지 확인(메모리), 등록부 조회 횟수(Redis), 등록부 조회(`DEMO`는 메모리, `NONE`이면 `503`). 등록 정보 제출의 중복은 `409`로 끝나고 다시 시도하지 않는다.
 - 재확인은 AI에 다시 보내기 전에만 돈다. 다시 보내기는 많아야 1번이라 재확인도 많아야 1번이다(`AiRetryPolicy`). 재확인 시간은 AI 전체 마감(25초) 안에 들지만 보수적으로 따로 센다.
 - 거절로 끝나는 경로는 위 횟수보다 적다. 예: 본인확인이 안 된 계정은 `isActiveArtist`를 한 번 더 읽고 거절한다.
-- 시연 쓰기 판정은 #372가 더한다(쓰기 요청마다 `users`를 한 번 읽는다, identity_verification/00 "공개 쓰기"). 아직 머지 전이지만 예산에 넣는다.
+- 인증한 요청은 계정의 `users` 행을 한 번 읽는다(탈퇴 확인, authentication/02 D3, NSU-167). 시연 쓰기 판정(#372, identity_verification/00 "공개 쓰기")도 이 조회의 결과를 써서 쓰기 요청의 횟수는 그대로다. 즉시 추천은 이 1번이 늘어 위 표의 29초가 30초가 된다.
 
 ## Rationale
 
@@ -149,7 +149,7 @@ DB 연결 풀(최대 10개)이 모두 쓰이면 새 요청은 연결을 30초 �
 | 곡 업로드 | 5ct + 141 + 1 < 150 | 147 | 152 ✗ | 167 ✗ | 292 ✗ |
 | 등록 정보 제출 | 6ct + 141 + 2 < 150 | 149 | 155 ✗ | 173 ✗ | 323 ✗ |
 | 행사 추천 | 8ct + 25 + 3 + 3 < 60 | 39 | 47 | 71 ✗ | 271 ✗ |
-| 즉시 추천 | 3ct + 25 + 1 < 60 | 29 | 32 | 41 | 116 ✗ |
+| 즉시 추천 | 4ct + 25 + 1 < 60 | 30 | 34 | 46 | 146 ✗ |
 | 생성 잠금 여유 | 6ct + 3 ≤ 30 | 9 | 15 | 33 ✗ | 183 ✗ |
 | AI 등록 점유 여유 | ct + 10 < 60 | 11 | 12 | 15 | 40 |
 

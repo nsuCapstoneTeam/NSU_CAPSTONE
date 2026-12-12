@@ -47,7 +47,10 @@ class IdentityVerificationRepository {
     private final UuidV7Generator uuidV7Generator;
 
     // shortcut: 만료 시도 정리 없음, 운영 단계 ADR에서 보관 기간과 정리 작업을 정할 때
+    @Transactional
     void insertAttempt(IdentityVerificationAttempt attempt) {
+        limitStatementTime();
+        lockActiveAccount(attempt.userId());
         jdbc.sql("""
                         INSERT INTO identity_verification_attempts
                             (id, user_id, status, rejection_reason, created_at, expires_at, closed_at)
@@ -85,6 +88,7 @@ class IdentityVerificationRepository {
             IdentitySource source,
             byte[] mockNameCiphertext) {
         limitStatementTime();
+        lockActiveAccount(userId);
         int closed = jdbc.sql("""
                         UPDATE identity_verification_attempts
                         SET status = 'VERIFIED', closed_at = :now
@@ -111,6 +115,18 @@ class IdentityVerificationRepository {
                     .update();
         }
         return findVerification(userId);
+    }
+
+    /**
+     * 계정 행을 {@code FOR SHARE}로 잠그고 {@code ACTIVE}인지 본다. 트랜잭션이 끝날 때까지 탈퇴가 기다리고, 탈퇴가 먼저면 그 커밋 뒤의
+     * 상태로 판정해 거절한다(ADR authentication/02 D3).
+     */
+    private void lockActiveAccount(UUID userId) {
+        jdbc.sql("SELECT 1 FROM users WHERE id = :userId AND status = 'ACTIVE' FOR SHARE")
+                .param("userId", userId)
+                .query(Integer.class)
+                .optional()
+                .orElseThrow(() -> new IdentityVerificationException(IdentityVerificationReason.ACCOUNT_NOT_ACTIVE));
     }
 
     /**

@@ -200,7 +200,28 @@
   opacity: 0.8;
 }
 
-/* 추천 곡 카드 */
+/* 장르 색 (genre-palette.js와 같은 값, Figma '아티스트 매칭 · 다시 짠 안') */
+.match-stage {
+  --genre-pop: #f2a8cf;
+  --genre-ballad: #bba4eb;
+  --genre-rock: #cceb83;
+  --genre-hiphop: #ee976c;
+  --genre-rnb_soul: #dca0c4;
+  --genre-jazz: #ebb576;
+  --genre-electronic: #79dce9;
+  --genre-acoustic: #b7d197;
+  --genre-classical: #e7d9bb;
+  --genre-trot: #f7b977;
+}
+.instant-chip .genre-dot,
+.rec-genre-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* 추천 곡 카드 (NSU-90): 어두운 카드 + 오른쪽 장르 색 물결. 글자는 물결 밖의 카드 바탕 위에 둔다 */
 .rec-list {
   display: grid;
   gap: 12px;
@@ -209,69 +230,182 @@
   list-style: none;
 }
 .rec-card {
-  padding: 16px 18px;
+  /* 순위 칸 너비: 몸통 음파와 재생 바가 재생 버튼 다음에서 시작하도록 함께 쓴다 */
+  --rank-w: 23px;
+  /* 재생 버튼·재생 바·듣는 카드 테두리 색. 라이트는 흰 카드 위에서 3:1 이상 보이게 진하게 섞고, 다크는 장르 색 그대로 */
+  --play-ink: color-mix(in srgb, var(--wave-from) 40%, var(--ink));
+  --play-on: #ffffff;
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-radius: 16px;
   background: var(--surface);
 }
 .match-stage .rec-card {
   border-color: var(--stage-glass-line);
-  background: var(--stage-glass);
-  backdrop-filter: blur(16px) saturate(1.2);
 }
-.rec-card.is-open {
-  border-color: var(--blue);
+:root[data-theme='dark'] .rec-card {
+  --play-ink: var(--wave-from);
+  --play-on: #15172a;
 }
-/* 머리: 순위·아바타·제목이 한 줄, 폭이 모자라면 유사도·자세히(더 좁으면 제목도)가 다음 줄로 내려간다.
-   제목은 12em(카드가 더 좁으면 카드 폭)보다 줄어들지 않는다 */
+.rec-card.is-active {
+  border-color: var(--play-ink);
+}
+.rec-card-top {
+  position: relative;
+  padding: 18px 20px;
+}
+.rec-wave {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: min(42%, 380px);
+  height: 100%;
+  pointer-events: none;
+}
+/* 듣는 동안: 물결 가장자리는 위로 흐르고, 안의 색은 왼쪽에서 오른쪽으로 흐른다. 물결 모양(폭)은 그대로 */
+.rec-card.is-playing .rec-wave-surf {
+  animation: rec-surf 7s linear infinite;
+}
+.rec-card.is-playing .rec-wave-tint {
+  animation: rec-tint 8s linear infinite;
+}
+@keyframes rec-surf {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100px);
+  }
+}
+@keyframes rec-tint {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(200px);
+  }
+}
+/* 카드 몸통의 음파: 재생 버튼 뒤에서 물결 앞까지, 글자 뒤에 옅게 깔린다 */
+.rec-viz {
+  position: absolute;
+  top: 12px;
+  right: min(36%, 330px);
+  bottom: 12px;
+  left: calc(20px + var(--rank-w) + 76px);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.rec-card.is-playing .rec-viz {
+  opacity: 0.24;
+}
+.rec-viz span {
+  flex: 1;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--wave-from);
+  transform: scaleY(0.08);
+  transform-origin: 50% 50%;
+}
 .rec-card-head {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 10px 16px;
 }
 .rec-rank,
-.rec-avatar,
-.rec-similarity,
-.rec-toggle {
+.rec-play,
+.rec-score {
   flex: none;
 }
 .rec-rank {
-  min-width: 1.6em;
-  color: var(--blue);
-  font-size: 20px;
+  min-width: var(--rank-w);
+  color: var(--muted);
+  font-size: 14px;
   font-weight: 800;
   text-align: center;
 }
-.rec-avatar {
+.rec-play {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2px solid var(--play-ink);
   border-radius: 50%;
-  background: var(--tint);
-  color: var(--blue);
-  font-weight: 800;
+  background: transparent;
+  color: var(--play-ink);
+}
+.rec-play[aria-pressed='true'] {
+  background: var(--play-ink);
+  color: var(--play-on);
+}
+/* 화면 읽기 프로그램에만 들리는 글자 (예: 순위 '1위') */
+.rec-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rec-play:focus-visible,
+.rec-toggle:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
 }
 .rec-title {
-  flex: 1 1 12em;
+  flex: 1 1 14em;
   min-width: min(12em, 100%);
+  max-width: 58%;
 }
 .rec-title h3 {
   overflow: hidden;
-  margin: 0 0 3px;
-  font-size: 15px;
+  margin: 0 0 6px;
+  font-size: 19px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rec-title p {
+.rec-artist {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.rec-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--wave-from);
+  border-radius: 50%;
+  background: var(--soft);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.rec-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rec-new {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 700;
 }
 .rec-tags {
   display: flex;
@@ -282,65 +416,96 @@
   list-style: none;
 }
 .rec-tags li {
-  padding: 3px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--soft);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
 .rec-tags li.is-risk {
-  border-color: #c93643;
   color: #c93643;
 }
-.rec-new {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--blue);
-  color: var(--on-blue);
-  font-size: 12px;
-  font-weight: 700;
+.rec-score {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
 }
 .rec-similarity {
   display: grid;
-  justify-items: end;
-  margin: 0 0 0 auto;
+  margin: 0;
 }
 .rec-similarity span {
   color: var(--muted);
   font-size: 12px;
 }
 .rec-similarity strong {
-  font-size: 22px;
+  font-size: 24px;
   line-height: 1.1;
 }
 .rec-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--soft);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
-}
-.rec-toggle:hover {
-  border-color: var(--blue);
 }
 .rec-card.is-open .rec-toggle svg {
   transform: rotate(180deg);
 }
+.rec-progress {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(62% - var(--rank-w) - 76px);
+  margin: 12px 0 0 calc(var(--rank-w) + 76px);
+}
+/* 재생 바: 들은 만큼 장르 색으로 찬다 (채움은 transform만) */
+.rec-seek {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.rec-seek span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--play-ink);
+  transform-origin: 0 50%;
+  transition: transform 0.2s linear;
+}
+.rec-progress time {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .rec-note {
-  margin: 12px 0 0;
+  margin: 0 20px 16px;
 }
 .rec-detail {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
-  margin-top: 14px;
-  padding-top: 14px;
+  padding: 16px 20px 18px;
   border-top: 1px solid var(--line);
 }
 .rec-detail[hidden] {
@@ -348,8 +513,7 @@
 }
 .rec-detail h4 {
   margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 .rec-reasons {
@@ -358,9 +522,9 @@
   margin: 0;
 }
 .rec-reasons dt {
+  color: var(--muted);
   font-size: 12px;
   font-weight: 700;
-  color: var(--blue);
 }
 .rec-reasons dd {
   margin: 2px 0 0;
@@ -388,4 +552,43 @@
   width: 100%;
   margin-top: 14px;
 }
+.rec-sound-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
 
+/* 좁은 화면: 물결을 오른쪽 띠로 줄이고, 글자는 띠 앞에서 끝나게 한다. 음악 유사도는 다음 줄로 */
+@media (max-width: 720px) {
+  .rec-wave {
+    width: 16%;
+  }
+  .rec-viz {
+    right: 16%;
+  }
+  .rec-card-head,
+  .rec-progress {
+    padding-right: 14%;
+  }
+  .rec-title,
+  .rec-progress {
+    max-width: none;
+  }
+  .rec-progress {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-card.is-playing .rec-wave-surf,
+  .rec-card.is-playing .rec-wave-tint {
+    animation: none;
+  }
+  .rec-viz,
+  .rec-seek span {
+    transition: none;
+  }
+  .rec-viz span {
+    transform: scaleY(calc(var(--h) * 0.5));
+  }
+}

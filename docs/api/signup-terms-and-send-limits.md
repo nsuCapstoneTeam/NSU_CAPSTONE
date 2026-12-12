@@ -62,6 +62,7 @@
 | 서버 전체 | 이메일 | 하루 80회 | Asia/Seoul 09:00부터 다음 날 09:00까지 [시작, 끝) |
 | 재전송 쿨다운 | 정규화한 받는 곳·채널 | 60초 | 발급을 허용한 요청부터 60초. 확정 실패에도 유지 |
 
+- 회원 탈퇴의 휴대폰 인증번호([19 회원 탈퇴](./19_account_withdrawal.md))도 같은 한도를 같은 카운터로 센다.
 - 넘으면 기존 `429 VERIFICATION_REQUEST_LIMIT_EXCEEDED`다(확인 시도 한도는 기존 `429 VERIFICATION_ATTEMPT_LIMIT_EXCEEDED`). 응답 헤더 `Retry-After`에 걸린 한도의 창이 끝날 때까지 남은 초를 준다. 여러 한도에 걸리면 가장 늦게 풀리는 값이다. 60초 쿨다운에 걸려도 남은 초를 준다.
 - 요청 IP는 서버가 해석한 원격 주소를 쓴다. 리버스 프록시 뒤에 배포할 때는 프록시가 외부에서 들어온 전달 헤더를 제거하고 신뢰할 수 있는 클라이언트 주소를 설정해야 한다. 백엔드 직접 접근을 막고, 서로 다른 클라이언트가 실제로 별도 IP 한도로 계산되는지 배포 환경에서 확인한다.
 - 재전송 쿨다운은 정규화한 받는 곳·채널 단위다. 메일·SMS를 합쳐 IP 시간당 20회, 그중 메일은 10회까지다. 세션을 바꿔도 같은 수신처의 쿨다운·결과 미정 제한을 우회할 수 없다. 정상 쿨다운은 60초지만 결과 미정·다른 한도가 있으면 더 오래 기다릴 수 있다.
@@ -191,7 +192,7 @@
 | 가입 세션 생성·OAuth 시작·콜백(§1.4) | 막는다 | 세션 생성은 `503 RATE_LIMIT_UNAVAILABLE`, OAuth는 `error=RATE_LIMIT_UNAVAILABLE`로 리다이렉트 | 세션·인가 요청 자체가 Redis에 있어 어차피 만들 수 없다 |
 | 본인확인 시작·완료(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6·9번, [08 §9](./08_identity_verification.md#9-요청-제한)) | 막는다. PortOne을 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | PortOne 재조회 남용을 막는다 |
 | 로그인(§1.5) | 한도 검사 없이 비밀번호를 확인한다(fail-open). `WARN` 로그 | 평소와 같다. 단 Refresh Token은 Redis에 저장하므로 주지 않는다([07 §3](./07_auth_tokens.md#3-토큰을-주는-응답)) | Redis가 멈춘 동안에도 팀이 로그인할 수 있게 한다. 그동안은 비밀번호 추측과 bcrypt 남용을 막지 못한다 |
-| 로그인 사용자의 행사 등록·수정·취소·삭제, EVENT_PARTNER·아티스트 프로필 수정·삭제, 공연 가능 일정 추가·수정·삭제(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 댓글(NSU-128)과 게시글 작성·삭제(NSU-52)도 같다 | 서버 메모리 카운터로 센다. 서버마다 한도를 서버 수(`user-request-limit.server-count`)로 나눈다 | 평소와 같다. 넘으면 `429 TOO_MANY_REQUESTS` | PostgreSQL에만 쓰는 요청이라 Redis가 없어도 처리할 수 있다. 막으면 Redis 장애가 쓰기 장애가 된다 |
+| 로그인 사용자의 행사 등록·수정·취소·삭제, EVENT_PARTNER·아티스트 프로필 수정·삭제, 공연 가능 일정 추가·수정·삭제(계정별 요청 한도, [ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md) 6번). 댓글(NSU-128)과 게시글 작성·수정·삭제(NSU-52, NSU-220)도 같다 | 서버 메모리 카운터로 센다. 서버마다 한도를 서버 수(`user-request-limit.server-count`)로 나눈다 | 평소와 같다. 넘으면 `429 TOO_MANY_REQUESTS` | PostgreSQL에만 쓰는 요청이라 Redis가 없어도 처리할 수 있다. 막으면 Redis 장애가 쓰기 장애가 된다 |
 | 외부 계정 연결의 `/me/external-accounts/**`(계정별 요청 한도, [06 §11.2](./06_external_accounts.md#112-요청-제한과-youtube-하루-예산)) | 막는다. 외부 제공자를 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | 연결 진행 상태도 Redis에 있어 어차피 실패하고, 요청마다 YouTube units가 든다 |
 | 로그인 사용자의 추천 생성 `POST /api/v1/events/{eventId}/recommendations`(계정별 요청 한도, [02 §5.3](./02_recommendation_trust_and_new_artist.md#53-계정별-요청-한도)) | 막는다. AI를 부르지 않는다 | `503 RATE_LIMIT_UNAVAILABLE`, `Retry-After` 없음 | 요청마다 AI 추론 비용이 든다. 생성 잠금(02 §5.1)도 Redis라 어차피 생성할 수 없다 |
 

@@ -378,9 +378,10 @@ YouTube 할당량(하루 10,000 units, 태평양 시간 자정 초기화)은 프
 
 ### 11.3 아티스트 잠금
 
-한 아티스트의 외부 계정 행을 바꾸는 모든 트랜잭션은 먼저 같은 잠금을 잡는다(ADR 8번).
+한 아티스트의 외부 계정 행을 바꾸는 모든 트랜잭션은 같은 잠금을 잡는다(ADR 8번). 회원 탈퇴가 계정 행(`users`)을 먼저 잠그고 이 잠금을 잡으므로(authentication/02 D4), 이 트랜잭션도 `users` 행을 `FOR SHARE`로 먼저 잠근 뒤 이 잠금을 잡는다. 순서가 다르면 겹친 탈퇴와 교착한다.
 
 ```sql
+SELECT 1 FROM users WHERE id = :artistId FOR SHARE;
 SELECT pg_advisory_xact_lock(hashtextextended('extacct:' || :artistId, 0));
 ```
 

@@ -2,6 +2,8 @@ package com.nsu.capstone.identity.config;
 
 import com.nsu.capstone.identity.security.DemoWriteAccess;
 import com.nsu.capstone.identity.security.DemoWriteFilter;
+import com.nsu.capstone.identity.security.WithdrawnAccountFilter;
+import com.nsu.capstone.identity.security.WithdrawnAccounts;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
@@ -96,6 +98,11 @@ public class SecurityConfig {
     private static final RequestMatcher AI_RECOMMENDATION_ENDPOINT =
             PathPatternRequestMatcher.pathPattern("/api/v1/me/ai-recommendation");
 
+    // 18 §1. 관심 아티스트는 EVENT_PARTNER 전용이다. 역할(403)이 경로 값 검사(400)·요청 제한보다 앞이어야 한다
+    private static final RequestMatcher SAVED_ARTIST_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
+
     // shortcut: API 문서 경로를 로그인 없이 연다, app.environment에 운영 환경 값이 생길 때 다시 본다(ADR api_documentation/01)
     // 배포는 SPRINGDOC_API_DOCS_ENABLED=false로 문서를 끄며, 이 값을 빠뜨리면 열린다
     private static final RequestMatcher API_DOCS_ENDPOINTS = new OrRequestMatcher(
@@ -114,7 +121,7 @@ public class SecurityConfig {
             signupEndpoints("event-partner"));
 
     // 시연 서버에서 허용 목록 밖 계정도 쓸 수 있는 경로(ADR identity_verification/00 "공개 쓰기"). 여기에 없는 쓰기는 모두 막는다.
-    // 회원 탈퇴·탈퇴 재인증은 NSU-167이 여기와 DemoWriteBlockIntegrationTest의 목록에 더한다
+    // 회원 탈퇴와 탈퇴 재인증은 어느 계정이든 자기 정보를 지울 수 있어야 해서 연다(ADR authentication/02 D3)
     private static final RequestMatcher DEMO_WRITE_OPEN_ENDPOINTS = new OrRequestMatcher(
             PRE_LOGIN_SIGNUP_ENDPOINTS,
             LOGIN_ENDPOINT,
@@ -123,7 +130,19 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/me/identity-verification/attempts"),
             PathPatternRequestMatcher.pathPattern(
                     HttpMethod.PUT, "/api/v1/me/identity-verification/attempts/{identityVerificationId}/completion"),
-            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/instant-recommendations"));
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/instant-recommendations"),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/me/withdrawal"),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/me/withdrawal/phone-verification/send"));
+
+    // 로그인 없이 부르는 경로. 탈퇴한 계정의 토큰이 붙어 와도 막지 않는다(ADR authentication/02 D3)
+    private static final RequestMatcher PUBLIC_ENDPOINTS = new OrRequestMatcher(
+            PRE_LOGIN_SIGNUP_ENDPOINTS,
+            LOGIN_ENDPOINT,
+            TOKEN_ENDPOINTS,
+            OAUTH_PUBLIC_ENDPOINTS,
+            EXTERNAL_ACCOUNT_CALLBACK_ENDPOINT,
+            API_DOCS_ENDPOINTS,
+            HEALTH_ENDPOINT);
 
     private static RequestMatcher signupEndpoints(String rolePath) {
         String basePath = "/api/v1/auth/signup/" + rolePath;
@@ -143,6 +162,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             DemoWriteAccess demoWriteAccess,
+            WithdrawnAccounts withdrawnAccounts,
             ObjectMapper objectMapper,
             JwtAuthenticationConverter jwtAuthenticationConverter,
             JsonAuthenticationEntryPoint authenticationEntryPoint,
@@ -152,14 +172,7 @@ public class SecurityConfig {
         http.authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(ERROR_DISPATCH_ENDPOINT)
                         .permitAll()
-                        .requestMatchers(
-                                PRE_LOGIN_SIGNUP_ENDPOINTS,
-                                LOGIN_ENDPOINT,
-                                TOKEN_ENDPOINTS,
-                                OAUTH_PUBLIC_ENDPOINTS,
-                                EXTERNAL_ACCOUNT_CALLBACK_ENDPOINT,
-                                API_DOCS_ENDPOINTS,
-                                HEALTH_ENDPOINT)
+                        .requestMatchers(PUBLIC_ENDPOINTS)
                         .permitAll()
                         .requestMatchers(EVENT_PARTNER_PROFILE_ENDPOINT)
                         .hasRole("EVENT_PARTNER")
@@ -173,6 +186,8 @@ public class SecurityConfig {
                         .hasRole("ARTIST")
                         .requestMatchers(AI_RECOMMENDATION_ENDPOINT)
                         .hasRole("ARTIST")
+                        .requestMatchers(SAVED_ARTIST_ENDPOINTS)
+                        .hasRole("EVENT_PARTNER")
                         .anyRequest()
                         .authenticated())
                 // CSRF는 브라우저가 쿠키·세션 같은 자격 증명을 자동으로 붙일 때만 의미가 있다.
@@ -194,8 +209,11 @@ public class SecurityConfig {
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)));
 
         http.addFilterAfter(
-                new DemoWriteFilter(demoWriteAccess, DEMO_WRITE_OPEN_ENDPOINTS, objectMapper),
+                new WithdrawnAccountFilter(withdrawnAccounts, PUBLIC_ENDPOINTS, authenticationEntryPoint, objectMapper),
                 BearerTokenAuthenticationFilter.class);
+        http.addFilterAfter(
+                new DemoWriteFilter(demoWriteAccess, DEMO_WRITE_OPEN_ENDPOINTS, objectMapper),
+                WithdrawnAccountFilter.class);
 
         OAuthSecurityConfigurer oauthSecurityConfigurer = oauthSecurityConfigurerProvider.getIfAvailable();
         if (oauthSecurityConfigurer != null) {

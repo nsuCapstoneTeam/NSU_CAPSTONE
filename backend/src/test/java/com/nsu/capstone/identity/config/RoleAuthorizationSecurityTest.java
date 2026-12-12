@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.security.DemoWriteAccess;
+import com.nsu.capstone.identity.security.WithdrawnAccounts;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -54,6 +55,9 @@ class RoleAuthorizationSecurityTest {
 
     @MockitoBean
     DemoWriteAccess demoWriteAccess;
+
+    @MockitoBean
+    WithdrawnAccounts withdrawnAccounts;
 
     @MockitoBean
     PasswordEncoder passwordEncoder;

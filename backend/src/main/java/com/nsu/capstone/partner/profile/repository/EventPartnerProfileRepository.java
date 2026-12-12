@@ -1,5 +1,6 @@
 package com.nsu.capstone.partner.profile.repository;
 
+import com.nsu.capstone.global.text.LikePattern;
 import com.nsu.capstone.partner.profile.application.ProfileContent;
 import java.sql.Array;
 import java.sql.SQLException;
@@ -44,6 +45,24 @@ public class EventPartnerProfileRepository {
                 .param("userIds", userIds.toArray(UUID[]::new))
                 .query((rs, rowNum) -> new ProfileNames(
                         rs.getObject("user_id", UUID.class), rs.getString("name"), rs.getString("organization")))
+                .list();
+    }
+
+    /** 이름·소속이 패턴에 맞는지를 칸마다 적은 한 행. 어느 칸이 보이는 이름인지는 호출자가 정한다. */
+    public record NameHit(UUID userId, String organization, boolean nameHit, boolean organizationHit) {}
+
+    /** 이름이나 소속이 패턴에 맞는 프로필의 사용자와 칸별 일치 여부. */
+    public List<NameHit> findNameHits(LikePattern pattern) {
+        return jdbc.sql("""
+                SELECT user_id, organization, name ILIKE :pattern AS name_hit, organization ILIKE :pattern AS organization_hit
+                FROM event_partner_profiles
+                WHERE name ILIKE :pattern OR organization ILIKE :pattern""")
+                .param("pattern", pattern.getValue())
+                .query((rs, rowNum) -> new NameHit(
+                        rs.getObject("user_id", UUID.class),
+                        rs.getString("organization"),
+                        rs.getBoolean("name_hit"),
+                        rs.getBoolean("organization_hit")))
                 .list();
     }
 

@@ -102,12 +102,12 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
         turnOff(partner).andExpect(status().isForbidden());
     }
 
-    /** 탈퇴가 먼저 커밋되면 끄기는 아무것도 남기지 않는다. 탈퇴가 지운 revision 행이 되살아나면 안 된다. */
+    /** 탈퇴가 커밋된 뒤의 끄기는 인증에서 거절된다. 탈퇴가 지운 revision 행이 되살아나면 안 된다. */
     @Test
     void turningOffAWithdrawnAccountWritesNothing() throws Exception {
         changeStatus(artist, "WITHDRAWN");
 
-        turnOff(artist).andExpect(status().isNoContent());
+        turnOff(artist).andExpect(status().isUnauthorized());
 
         assertThat(revisionRows(artist)).isZero();
     }

@@ -152,6 +152,7 @@ src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitAdvice.java
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitConfig.java
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitOperationCustomizer.java
 src/main/java/com/nsu/capstone/global/requestlimit/UserRequestLimitProperties.java
+src/main/java/com/nsu/capstone/global/text/LikePattern.java
 src/main/java/com/nsu/capstone/global/text/UserText.java
 src/main/java/com/nsu/capstone/global/web/BodyLimitedRequest.java
 src/main/java/com/nsu/capstone/global/web/ErrorBodyExposureValidation.java
@@ -372,6 +373,11 @@ src/main/java/com/nsu/capstone/music/DemoCopyrightRegistry.java
 src/main/java/com/nsu/capstone/music/RegistryLookup.java
 src/main/java/com/nsu/capstone/music/RegistryLookupQuota.java
 src/main/java/com/nsu/capstone/music/RegistrySource.java
+src/main/java/com/nsu/capstone/music/MusicDeletions.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFiles.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweeper.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweepConfig.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweepProperties.java
 src/main/java/com/nsu/capstone/music/MusicCopyrightVerificationSource.java
 src/main/java/com/nsu/capstone/recommendation/result/MusicRevision.java
 src/main/java/com/nsu/capstone/recommendation/result/RankedMusic.java
@@ -489,3 +495,16 @@ src/main/java/com/nsu/capstone/profileimage/ProfileImageWriter.java
 src/main/java/com/nsu/capstone/profileimage/ProfileImages.java
 src/main/java/com/nsu/capstone/profileimage/S3ProfileImageStore.java
 src/main/java/com/nsu/capstone/profileimage/SignedUrl.java
+src/main/java/com/nsu/capstone/board/application/BoardPostSlice.java
+src/main/java/com/nsu/capstone/board/application/PageSize.java
+src/main/java/com/nsu/capstone/board/application/PostCursor.java
+src/main/java/com/nsu/capstone/board/presentation/dto/BoardPostSliceResponse.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistList.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistSnapshotReader.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtistView.java
+src/main/java/com/nsu/capstone/partner/savedartist/application/SavedArtists.java
+src/main/java/com/nsu/capstone/partner/savedartist/presentation/SavedArtistController.java
+src/main/java/com/nsu/capstone/partner/savedartist/presentation/dto/SavedArtistCard.java
+src/main/java/com/nsu/capstone/partner/savedartist/presentation/dto/SavedArtistResponse.java
+src/main/java/com/nsu/capstone/partner/savedartist/repository/SavedArtistRow.java
+src/main/java/com/nsu/capstone/partner/savedartist/repository/SavedArtistTable.java
