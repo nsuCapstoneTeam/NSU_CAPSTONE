@@ -52,6 +52,27 @@ public class OfferController {
     @ResponseStatus(HttpStatus.CREATED)
     @UserRequestLimit(RequestBudget.OFFER)
     @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID, VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description =
+                    "ACCESS_DENIED(역할·계정 상태), DEMO_WRITE_NOT_ALLOWED, IDENTITY_VERIFICATION_REQUIRED, PROFILE_REQUIRED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "EVENT_CANCELLED, EVENT_ALREADY_STARTED, OFFER_ALREADY_EXISTS, OFFER_REJECTED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "OFFER_BUSY(잠금 3초 대기 초과나 동시 변경과의 겹침, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public OfferResponse apply(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody ApplicationRequest request) {
         OfferRow offer = offerWrites.apply(
@@ -63,6 +84,26 @@ public class OfferController {
     @ResponseStatus(HttpStatus.CREATED)
     @UserRequestLimit(RequestBudget.OFFER)
     @ApiResponse(responseCode = "201")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID, VALIDATION_ERROR. 잘못된 JSON·타입은 code 없는 ProblemDetail",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(역할·계정 상태·다른 등록자의 PUBLIC 행사), DEMO_WRITE_NOT_ALLOWED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND, ARTIST_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "EVENT_CANCELLED, EVENT_ALREADY_STARTED, OFFER_ALREADY_EXISTS, OFFER_REJECTED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "OFFER_BUSY(잠금 3초 대기 초과나 동시 변경과의 겹침, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public OfferResponse offer(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody OfferRequest request) {
         OfferRow offer = offerWrites.offer(
@@ -76,6 +117,18 @@ public class OfferController {
 
     @GetMapping("/api/v1/events/{eventId}/offers")
     @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_EVENT_ID, VALIDATION_ERROR(initiator·page·size가 틀림)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(EVENT_PARTNER가 아니거나 다른 등록자의 PUBLIC 행사)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "EVENT_NOT_FOUND(없음, 삭제됨, 다른 등록자의 PRIVATE 행사)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public PageResponse<EventOfferResponse> eventOffers(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String eventId,
@@ -95,6 +148,14 @@ public class OfferController {
 
     @GetMapping("/api/v1/me/offers")
     @ApiResponse(responseCode = "200")
+    @ApiResponse(
+            responseCode = "400",
+            description = "VALIDATION_ERROR(initiator·eventId·page·size가 틀림)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(ARTIST가 아님)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public PageResponse<MyOfferResponse> myOffers(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String initiator,
@@ -115,6 +176,26 @@ public class OfferController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @UserRequestLimit(RequestBudget.OFFER)
     @ApiResponse(responseCode = "204")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_OFFER_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(당사자의 반대쪽 연산·계정 상태), DEMO_WRITE_NOT_ALLOWED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "OFFER_NOT_FOUND(없음, 당사자가 아님, 숨음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "OFFER_ALREADY_CLOSED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "OFFER_BUSY(잠금 3초 대기 초과나 동시 변경과의 겹침, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
         offerWrites.cancel(UUID.fromString(jwt.getSubject()), offerId(offerId));
     }
@@ -123,6 +204,26 @@ public class OfferController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @UserRequestLimit(RequestBudget.OFFER)
     @ApiResponse(responseCode = "204")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_OFFER_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED(당사자의 반대쪽 연산·계정 상태), DEMO_WRITE_NOT_ALLOWED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "OFFER_NOT_FOUND(없음, 당사자가 아님, 숨음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "OFFER_ALREADY_CLOSED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "OFFER_BUSY(잠금 3초 대기 초과나 동시 변경과의 겹침, Retry-After 없음)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public void reject(@AuthenticationPrincipal Jwt jwt, @PathVariable String offerId) {
         offerWrites.reject(UUID.fromString(jwt.getSubject()), offerId(offerId));
     }

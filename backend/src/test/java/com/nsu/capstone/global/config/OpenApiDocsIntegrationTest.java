@@ -220,7 +220,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(55);
+        assertThat(otherApis).hasSize(61);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -297,6 +297,12 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/saved-artists")) {
             return "관심 아티스트";
         }
+        if (path.endsWith("/applications")
+                || path.endsWith("/offers")
+                || path.startsWith("/api/v1/offers/")
+                || path.equals("/api/v1/me/offers")) {
+            return "섭외";
+        }
         if (path.startsWith("/api/v1/comments/") || path.endsWith("/comments")) {
             return "댓글";
         }
@@ -354,6 +360,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
         put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
+        post   | /api/v1/events/{eventId}/applications | 201 | OfferResponse
+        post   | /api/v1/events/{eventId}/offers | 201 | OfferResponse
+        get    | /api/v1/events/{eventId}/offers | 200 | PageResponseEventOfferResponse
+        get    | /api/v1/me/offers                      | 200 | PageResponseMyOfferResponse
+        put    | /api/v1/offers/{offerId}/cancellation  | 204 | ''
+        put    | /api/v1/offers/{offerId}/rejection     | 204 | ''
         """)
     @DisplayName("행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 성공 상태와 응답 스키마를 적는다")
     void documentsSuccessStatusAndSchema(String method, String path, String status, String schema) throws Exception {
@@ -447,6 +459,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/events/{eventId}/applications
+        post   | /api/v1/events/{eventId}/offers
+        get    | /api/v1/events/{eventId}/offers
+        get    | /api/v1/me/offers
+        put    | /api/v1/offers/{offerId}/cancellation
+        put    | /api/v1/offers/{offerId}/rejection
         """)
     @DisplayName("인증이 필요한 API에 401 AUTHENTICATION_REQUIRED를 적는다")
     void documentsUnauthorizedResponse(String method, String path) throws Exception {
@@ -511,6 +529,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists              | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         put    | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=ARTIST_NOT_FOUND;409=SAVED_ARTIST_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
         delete | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
+        post   | /api/v1/events/{eventId}/applications | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND;409=EVENT_CANCELLED,EVENT_ALREADY_STARTED,OFFER_ALREADY_EXISTS,OFFER_REJECTED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        post   | /api/v1/events/{eventId}/offers | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EVENT_NOT_FOUND,ARTIST_NOT_FOUND;409=EVENT_CANCELLED,EVENT_ALREADY_STARTED,OFFER_ALREADY_EXISTS,OFFER_REJECTED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        get    | /api/v1/events/{eventId}/offers | 400=INVALID_EVENT_ID,VALIDATION_ERROR;403=ACCESS_DENIED;404=EVENT_NOT_FOUND
+        get    | /api/v1/me/offers | 400=VALIDATION_ERROR;403=ACCESS_DENIED
+        put    | /api/v1/offers/{offerId}/cancellation | 400=INVALID_OFFER_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=OFFER_NOT_FOUND;409=OFFER_ALREADY_CLOSED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        put    | /api/v1/offers/{offerId}/rejection | 400=INVALID_OFFER_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=OFFER_NOT_FOUND;409=OFFER_ALREADY_CLOSED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
         """)
     @DisplayName(
             "행사·지역·외부 계정·실명 본인확인·아티스트 프로필·공연 가능 일정·댓글·곡·AI 추천 설정 API의 오류 상태와 code를 계약(03 §9, 04 §4, 06 §10, 08 §4, 09 §4.1, 10 §7.2, 11 §4, 13 §4)대로 적는다")
@@ -1075,6 +1099,10 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/board-posts/{postId}
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/events/{eventId}/applications
+        post   | /api/v1/events/{eventId}/offers
+        put    | /api/v1/offers/{offerId}/cancellation
+        put    | /api/v1/offers/{offerId}/rejection
         """)
     @DisplayName("요청 한도의 429에 Retry-After 헤더를 정수로 적는다")
     void documentsRetryAfterHeaderOnTooManyRequests(String method, String path) throws Exception {
