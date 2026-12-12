@@ -76,6 +76,7 @@
 16. **탈퇴하면 계정 상태 트리거가 같은 트랜잭션에서 지운다**(H5, [authentication/02](../authentication/02_account_withdrawal.md) D4의 예외).
     - 탈퇴한 사람이 보낸 것과 받은 것을 모두 지운다. `READ COMMITTED`가 아니면 예외다. 지울 행은 `id` 순서로 먼저 잠근다.
     - authentication/02 D4 표의 `offers` 행은 이 PR이 더한다(2026-12-12 지휘 세션 전달, 강석윤 님과 합의). 그 문서를 고치는 #428이 머지된 뒤 main을 합치고 넣는다. PR을 낼 때 #428 전이면 PR 본문 "머지 전 필수"에 둔다.
+    - 상태만 `WITHDRAWN`으로 바뀌어 트리거가 돌지 않은 계정(운영자가 상태만 바꾼 경우, 백업 복원)도 `withdraw_account()`를 다시 부르면 섭외 건이 지워진다. V39가 이 함수를 `CREATE OR REPLACE`로 다시 만들어, 이미 탈퇴한 계정을 치우는 가지에 트리거와 같은 잠금·삭제를 더한다(D16).
 17. **섭외 건이 있는 행사는 지울 수 없다**(H8, [event_management/02](../event_management/02_event_soft_delete.md) 16행 적용).
     - 등록자 목록에 보이는 섭외 건이 상태와 관계없이 하나라도 있으면 `DELETE /api/v1/events/{eventId}`는 `409 EVENT_HAS_OFFERS`다. 행사 취소는 된다.
     - 행사 모듈이 질문 모양의 포트(`HasOffers`, 이름은 구현 때 정함)를 두고 offers 모듈이 구현한다(`CanViewPrivateEvent`와 같은 방향이라 모듈 순환이 없다). `EventService`의 삭제 메서드는 행사 행을 잠근 뒤 이 포트를 한 번 부른다.
@@ -542,6 +543,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 - 트리거 모양은 V31과 같다(`SET search_path = pg_catalog, pg_temp`, `%I`와 `TG_TABLE_SCHEMA`, `READ COMMITTED` 검사, 정렬 잠금 뒤 DELETE).
 - authentication/02가 표마다 트리거를 두지 않은 이유는 advisory lock, 삭제 순서, 보존 조건을 트리거마다 나누면 잠금 순서를 대조하기 어렵다는 것이다(같은 ADR의 Rationale과 뺀 안). `offers`에는 셋 다 없다. advisory lock을 쓰지 않고, `offers`를 참조하는 표가 없고, 보존 조건이 없다. 트리거가 잡는 잠금은 탈퇴 절차가 이미 쥔 `users` 행 다음의 `offers` 행뿐이다. #428의 탈퇴 함수(V35 머리말)도 새 회원 표는 "이 함수 또는 V31처럼 자기 트리거"로 지운다고 적었고, V31(`saved_artists`)이 같은 길을 이미 쓴다.
 - 섭외 건은 행 하나에 두 당사자가 있다. 탈퇴한 쪽이 아티스트든 등록자든 그 사람이 들어 있는 행을 모두 지운다. 남은 쪽의 목록에서도 사라진다. 상대가 탈퇴한 섭외 건을 남기면 탈퇴한 사람의 메시지·희망 출연료가 상대에게 계속 보이기 때문이다(`AUTH-162`).
+- 다시 부른 탈퇴(`ALREADY_WITHDRAWN`)도 지운다. V36의 `withdraw_account()`는 상태만 바뀐 계정에서 상태 트리거 표(V11·V25·V29·V31)의 남은 행을 직접 지우고, runbook은 이 반환을 "남은 데이터가 있었으면 이번에 지웠다"로 적는다. `offers`만 빠지면 runbook 확인 SQL에 섭외 건이 남는다. 그래서 V39가 함수를 다시 만들어 그 가지에 `offers`를 더한다(본문은 V36과 같고 그 가지에 몇 줄만 더한다. 함수의 `search_path` 설정도 V36처럼 다시 건다). 뒤에 이 함수를 다시 만드는 마이그레이션은 이 줄을 남겨야 한다. 탈퇴 절차 테스트의 "트리거가 돌지 않은 계정" 목록에 이 트리거를 더해 지킨다(구현 리뷰에서 찾음, 2026-12-12).
 - EVENT_PARTNER 탈퇴의 행사 소프트 삭제(authentication/02 D8)는 탈퇴 절차가 SQL로 하고 `EventService` 삭제를 거치지 않는다. 그래서 D17의 삭제 막기와 부딪히지 않는다.
 
 ### D17 삭제를 막는 섭외 건의 범위 (H8 세부)
