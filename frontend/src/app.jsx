@@ -6,6 +6,7 @@ import { INITIAL_PROFILE, INITIAL_POSTS } from './data/demo-data.js';
 import useStoredState from './hooks/use-stored-state.js';
 import { hasRouteId, navPageOf, pageOf, pathWithId, routeIdOf, titleOf } from './routes.js';
 import { startupLink } from './features/external-accounts/startup-link.js';
+import { boardDraft } from './features/board/board-draft.js';
 // 모바일 본인확인 창에서 돌아온 주소를 첫 화면을 정하기 전에 /mypage로 바꿈 (NSU-149)
 import './features/identity-verification/identity-return.js';
 import './app.css';
@@ -169,6 +170,11 @@ export default function App() {
   useEffect(() => {
     document.title = titleOf(page);
   }, [page]);
+  // 로그아웃하거나 로그인이 끝나면 보내던 게시글의 작성 키를 버림 (게시판 계약 §5, NSU-264)
+  const signedIn = Boolean(session);
+  useEffect(() => {
+    if (!signedIn) boardDraft.discard();
+  }, [signedIn]);
   // 화면만 바꿈: 로그인 흐름 밖으로 나가면 돌아갈 화면을 잊고, 맨 위로 스크롤 후 본문에 포커스
   function showPage(next) {
     if (!LOGIN_FLOW_PAGES.includes(next)) setReturnTo(null);
@@ -605,12 +611,32 @@ export default function App() {
             )}{' '}
             {/* 개인정보 처리방침 (NSU-212): 로그인 없이 누구나 봄 */}
             {page === 'privacy' && <PrivacyPage />}{' '}
-            {page === 'board' && (
+            {/* 자유게시판 (NSU-264): 서버 모드는 게시판 API가 로그인을 요구함 (게시판 계약 §2) */}
+            {page === 'board' && (AUTH_API_MODE !== 'server' || session) && (
               <Board
                 posts={posts}
                 setPosts={setPosts}
                 profile={profile}
                 notify={setNotice}
+                session={session}
+                onLogin={() => {
+                  navigate(session?.role === 'organizer' ? 'organizer-login' : 'artist-login');
+                  setReturnTo('board');
+                }}
+                onProfile={() => {
+                  navigate('mypage');
+                  setMyPageTab('profile');
+                }}
+              />
+            )}{' '}
+            {page === 'board' && AUTH_API_MODE === 'server' && !session && (
+              <AuthRequired
+                navigate={(next) => {
+                  navigate(next);
+                  setReturnTo('board');
+                }}
+                title="로그인하면 자유게시판을 볼 수 있어요."
+                description="자유게시판은 로그인한 회원만 볼 수 있어요. 로그인하면 이 화면으로 돌아와요."
               />
             )}
           </Suspense>
