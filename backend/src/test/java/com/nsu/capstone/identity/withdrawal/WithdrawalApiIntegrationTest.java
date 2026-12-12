@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.identity.signup.OtpCodeGenerator;
 import com.nsu.capstone.identity.verification.port.SmsSender;
 import java.sql.Connection;
 import java.sql.Statement;
@@ -35,6 +37,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** 탈퇴 API와 재인증(API 19, ADR authentication/02 D9). */
@@ -61,6 +64,9 @@ class WithdrawalApiIntegrationTest extends AccountWithdrawalIntegrationTestBase 
 
     @MockitoBean
     private SmsSender smsSender;
+
+    @MockitoSpyBean
+    private OtpCodeGenerator otpCodeGenerator;
 
     /** 재전송 대기와 발송·오답 횟수가 다른 테스트로 넘어가지 않게 지운다. */
     @BeforeEach
@@ -259,8 +265,10 @@ class WithdrawalApiIntegrationTest extends AccountWithdrawalIntegrationTestBase 
     @Test
     void 숫자나_불리언으로_보낸_재인증_값은_타입_오류이고_같은_값을_문자열로_보내면_통과한다() throws Exception {
         User local = passwordAccount("local");
-        // 첫 자리가 0이면 JSON 숫자 문법 오류로도 400이 되어 역직렬화기가 빠져도 통과하므로 0이 아닌 번호를 쓴다
-        User social = socialAccountWithCodeNotStartingWithZero();
+        // 첫 자리가 0이면 JSON 숫자 문법 오류로도 400이 되어 역직렬화기가 빠져도 통과하므로 0이 아닌 번호로 고정한다
+        doReturn("483917").when(otpCodeGenerator).generate();
+        User social = socialAccount("social");
+        sendCode(social).andExpect(status().isNoContent());
         String sent = sentCode();
 
         for (String body : java.util.List.of(
@@ -326,18 +334,6 @@ class WithdrawalApiIntegrationTest extends AccountWithdrawalIntegrationTestBase 
                 VALUES (?, ?, 'KAKAO', ?, now())
                 """, uuidV7Generator.generate(), user.getId(), UUID.randomUUID().toString());
         return user;
-    }
-
-    /** 발송한 인증번호의 첫 자리가 0이 아닌 소셜 계정을 만든다. 마지막으로 발송한 번호가 {@link #sentCode()}로 읽힌다. */
-    private User socialAccountWithCodeNotStartingWithZero() throws Exception {
-        for (int attempt = 0; attempt < 50; attempt++) {
-            User user = socialAccount("social-nonzero-" + attempt);
-            sendCode(user).andExpect(status().isNoContent());
-            if (sentCode().charAt(0) != '0') {
-                return user;
-            }
-        }
-        throw new AssertionError("첫 자리가 0이 아닌 인증번호가 나오지 않았다");
     }
 
     private ResultActions withdrawWith(User user, Map<String, String> body) throws Exception {
