@@ -1,10 +1,13 @@
 package com.nsu.capstone.offer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -23,12 +26,100 @@ class OfferEventDeleteIntegrationTest extends OfferIntegrationTestBase {
         assertNotDeleted(eventId);
     }
 
+    @Test
+    void 끝난_섭외_건도_행사_삭제를_막는다() throws Exception {
+        UUID cancelled = newEvent();
+        UUID rejected = newEvent();
+        insertOffer(UUID.randomUUID(), cancelled, partner, artist, "ARTIST", "CANCELLED");
+        insertOffer(UUID.randomUUID(), rejected, partner, artist, "EVENT_PARTNER", "REJECTED");
+
+        deleteEvent(cancelled)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_HAS_OFFERS"));
+        deleteEvent(rejected)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_HAS_OFFERS"));
+    }
+
+    @Test
+    void 섭외_건이_없는_행사와_다른_행사의_섭외_건만_있는_행사는_삭제된다() throws Exception {
+        UUID withoutOffers = newEvent();
+        UUID other = newEvent();
+        UUID target = newEvent();
+        insertOffer(UUID.randomUUID(), other, partner, artist, "ARTIST", "SENT");
+
+        deleteEvent(withoutOffers).andExpect(status().isNoContent());
+        deleteEvent(target).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void 정지된_아티스트의_섭외_건은_세지_않아_삭제되고_정지가_풀린_뒤에는_삭제할_수_없다() throws Exception {
+        UUID deleted = newEvent();
+        UUID kept = newEvent();
+        insertOffer(UUID.randomUUID(), deleted, partner, artist, "ARTIST", "SENT");
+        insertOffer(UUID.randomUUID(), kept, partner, artist, "ARTIST", "SENT");
+        changeStatus(artist, "SUSPENDED");
+
+        deleteEvent(deleted).andExpect(status().isNoContent());
+
+        changeStatus(artist, "ACTIVE");
+        deleteEvent(kept)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EVENT_HAS_OFFERS"));
+    }
+
+    @Test
+    void 삭제가_아티스트_정지의_커밋을_기다리고_정지가_커밋되면_삭제된다() throws Exception {
+        UUID eventId = newEvent();
+        insertOffer(UUID.randomUUID(), eventId, partner, artist, "ARTIST", "SENT");
+
+        try (HeldLock suspension =
+                new HeldLock("UPDATE users SET status = 'SUSPENDED' WHERE id = '" + artist.getId() + "'")) {
+            var deletion = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return deleteEvent(eventId).andReturn().getResponse().getStatus();
+                } catch (Exception exception) {
+                    throw new IllegalStateException(exception);
+                }
+            });
+            awaitLockWait("FOR SHARE OF u");
+            assertThat(deletion).isNotDone();
+
+            suspension.commit();
+
+            assertThat(deletion.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(204);
+        }
+    }
+
+    @Test
+    void 삭제가_기다리던_정지가_롤백되면_아티스트가_ACTIVE라_409이고_행사는_남는다() throws Exception {
+        UUID eventId = newEvent();
+        insertOffer(UUID.randomUUID(), eventId, partner, artist, "ARTIST", "SENT");
+
+        try (HeldLock suspension =
+                new HeldLock("UPDATE users SET status = 'SUSPENDED' WHERE id = '" + artist.getId() + "'")) {
+            var deletion = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return deleteEvent(eventId).andReturn().getResponse().getStatus();
+                } catch (Exception exception) {
+                    throw new IllegalStateException(exception);
+                }
+            });
+            awaitLockWait("FOR SHARE OF u");
+
+            suspension.close();
+
+            assertThat(deletion.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(409);
+        }
+        assertNotDeleted(eventId);
+    }
+
     private ResultActions deleteEvent(UUID eventId) throws Exception {
         return mockMvc.perform(delete("/api/v1/events/" + eventId).header("Authorization", bearer(partner)));
     }
 
     private void assertNotDeleted(UUID eventId) {
-        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                         "SELECT deleted_at IS NULL FROM events WHERE id = ?", Boolean.class, eventId))
                 .isTrue();
     }
