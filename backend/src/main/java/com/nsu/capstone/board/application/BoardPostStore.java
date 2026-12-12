@@ -67,6 +67,8 @@ class BoardPostStore {
     private static final String SEARCH_FREE_FIRST = withSearch(FREE_FIRST);
     private static final String SEARCH_FREE_AFTER = withSearch(FREE_AFTER);
 
+    private static final String SEARCH_LIFETIME = "10000ms";
+
     private final JdbcClient jdbc;
 
     private static String withSearch(String listSql) {
@@ -79,6 +81,24 @@ class BoardPostStore {
      */
     void limitLockWait() {
         jdbc.sql("SET LOCAL lock_timeout = '3s'").update();
+    }
+
+    /**
+     * 검색 트랜잭션의 첫 두 문장이다. 앱 코드를 사이에 두지 않는다. 물려받은 {@code transaction_timeout} 타이머를 끄고(PostgreSQL은
+     * 도는 타이머를 새 값으로 줄이지 않는다), 이때부터 {@code COMMIT} 처리 시작까지 10초를 건다. 문장마다 재는
+     * {@code statement_timeout}은 문장 여러 개의 합을 묶지 못한다. 같은 문장에서 {@code plan_cache_mode}도 건다. generic plan은
+     * 검색어를 모른 채 최신순 인덱스를 훑으며 거른다(ADR board_posts/03 결정 7).
+     */
+    void limitSearchLifetime() {
+        jdbc.sql("SELECT set_config('transaction_timeout', :zero, true)")
+                .param("zero", "0")
+                .query(String.class)
+                .single();
+        jdbc.sql("""
+                SELECT set_config('transaction_timeout', :limit, true), set_config('plan_cache_mode', 'force_custom_plan', true)""")
+                .param("limit", SEARCH_LIFETIME)
+                .query((rs, rowNum) -> rs.getString(1))
+                .single();
     }
 
     /**

@@ -65,7 +65,12 @@ public class BoardPosts {
         BoardCategory category = rawCategory == null ? null : PostDraft.category(rawCategory);
         LikePattern pattern = rawQuery == null ? null : LikePattern.containing(PostDraft.title(rawQuery));
         // 격리 수준을 정한 트랜잭션은 시작할 때 연결을 빌린다. 틀린 값의 400이 연결을 빌리지 않게 검사를 트랜잭션 밖에 둔다
-        return readOnlySnapshot().execute(status -> page(callerId, category, cursor, size, pattern));
+        return readOnlySnapshot().execute(status -> {
+            if (pattern != null) {
+                store.limitSearchLifetime();
+            }
+            return page(callerId, category, cursor, size, pattern);
+        });
     }
 
     private BoardPostSlice page(
