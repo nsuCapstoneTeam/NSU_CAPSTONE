@@ -950,7 +950,7 @@ LIMIT :size OFFSET :offset;
 5. 03: §5.6(457·458행)은 #428과, §9 오류 표와 검사 순서 표의 삭제 행은 NSU-257과 겹칠 수 있다. 나중에 머지하는 PR이 둘 다 남긴다.
 6. #428이 먼저 머지됐으면 runbook 확인 SQL과 탈퇴 테스트에 `offers`를 더하고, `withdraw_account()`로 양쪽 탈퇴를 확인한다("넘기는 것"). authentication/02 D4 표에 `offers` 행을 더한다. 병합 커밋에서 `backend-test`를 다시 통과한다.
 7. PR 특이사항: 다른 사람 파일 `ErrorCode.java`·`SecurityConfig.java`(강석윤 님), 6번을 했으면 runbook·탈퇴 테스트(강석윤 님). `users` 표에 트리거를 더한다(탈퇴 흐름에 영향, H5). PR 요청 전에 바뀐 모든 파일의 작성자를 다시 확인한다.
-8. `EventService.delete`: NSU-258도 고친다(도면 행 삭제). 나중에 머지하는 쪽이 `EVENT_HAS_OFFERS` 검사를 다른 삭제보다 먼저 둔다(D17).
+8. `EventService.delete`: NSU-258도 고친다(도면 행 삭제). 나중에 머지하는 쪽이 `EVENT_HAS_OFFERS` 검사를 다른 삭제보다 먼저 둔다(D17). #437(NSU-258)이 먼저 머지되면 이 PR이 "삭제가 `409`면 도면 행과 삭제 대기열이 그대로"인 테스트를 더한다(#437 머지 전 필수 2번).
 9. #389(NSU-226)가 먼저 머지되면 22 §5의 공통 오류 줄이 00 §8의 `503 SERVER_BUSY`를 가리키는지 본다.
 
 ## 설계 과정 기록
