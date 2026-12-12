@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +24,10 @@ abstract class StagePlanUploadTestBase extends StagePlanStorageIntegrationTestBa
     @LocalServerPort
     private int port;
 
+    int port() {
+        return port;
+    }
+
     static byte[] photo(int width, int height) {
         return ImageNormalizerTest.encode(ImageNormalizerTest.filled(width, height, Color.BLUE), "png");
     }
@@ -29,6 +35,24 @@ abstract class StagePlanUploadTestBase extends StagePlanStorageIntegrationTestBa
     ResponseEntity<String> upload(User caller, String eventId, byte[] file) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("file", attachment(file));
+        return send(caller, eventId, body);
+    }
+
+    /** 파일 이름과 파트의 Content-Type을 지정해 올린다. */
+    ResponseEntity<String> uploadAs(User caller, String eventId, byte[] file, String fileName, String contentType) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(contentType));
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add(
+                "file",
+                new HttpEntity<>(
+                        new ByteArrayResource(file) {
+                            @Override
+                            public String getFilename() {
+                                return fileName;
+                            }
+                        },
+                        headers));
         return send(caller, eventId, body);
     }
 
