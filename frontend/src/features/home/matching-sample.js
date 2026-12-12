@@ -8,7 +8,7 @@ export const MATCHING_SAMPLE = {
   // 1위 곡의 음악 유사도 (0~100 변환 공식은 NSUAI-12에서 정함)
   similarity: 86,
   // 행사 관계자가 고른 음악 조건. [항목, 화면 이름, 영어 문구]
-  // 지금 고를 수 있는 조건만 씀(music-conditions.js NOT_READY 밖). 템포는 축 전체가 준비 중이라 고르지 않음
+  // 조건판(condition-board.jsx)은 모든 선택지를 보여 주고(NSU-259로 범위를 넓힘), 예시로 이 조건들을 고름. 템포는 고르지 않음
   // 영어 문구는 Spring 매핑 v1과 같음 (docs/adr/recommendation_search_input/00_canonical_keyphrase.md, AI 검증 전)
   conditions: [
     ['행사 종류', '결혼식', 'for a wedding'],

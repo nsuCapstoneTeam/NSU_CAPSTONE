@@ -19,9 +19,11 @@ import {
   isDimmed,
   isUpright,
   partLift,
+  stageCropX,
 } from '../turntable-scenes.js';
 import ConditionBoard from './condition-board.jsx';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
+import RankArm from './rank-arm.jsx';
 import SimilarityDial from './similarity-dial.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
@@ -65,6 +67,8 @@ export default function TrackMatching({ sectionProps, navigate }) {
   const camera = cameraTransform(current);
   const cameraMs = cameraDuration(SCENES[move.from], current);
   const arm = armLayer(current);
+  // 순위 장면은 Figma처럼 그래프가 글 블록 오른쪽에 오도록, 화면이 좁아 무대 양옆이 잘리면 잘린 만큼 무대 그림을 오른쪽으로 옮김
+  const rankShift = current.key === 'ranking' ? stageCropX(fit, viewSize) : 0;
 
   useEffect(() => {
     const steps = [...(stepsRef.current?.querySelectorAll('[data-scene]') ?? [])];
@@ -117,7 +121,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <div
             className="tt-camera"
             style={{
-              '--cam-x': `${camera.x}px`,
+              '--cam-x': `${camera.x + rankShift}px`,
               '--cam-y': `${camera.y}px`,
               '--cam-z': camera.zoom,
               '--cam-ms': `${cameraMs}ms`,
@@ -158,6 +162,10 @@ export default function TrackMatching({ sectionProps, navigate }) {
             )),
           )}
           <SimilarityDial active={current.key === 'similarity'} />
+          <RankArm
+            active={current.key === 'ranking'}
+            shift={rankShift}
+          />
         </div>
         {/* 고른 음악 조건: 플래터가 펴져 된 조건판. 무대(1440×900)의 초점 자리(1010, 450)에 맞춰 놓되 글자는 키우거나 줄이지 않음 */}
         <div
@@ -237,7 +245,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
         </article>
 
         <article
-          className="tt-step"
+          className="tt-step is-rank"
           data-scene="3"
         >
           <TurntableLayer
@@ -247,7 +255,12 @@ export default function TrackMatching({ sectionProps, navigate }) {
           />
           <h3 className="tt-step-title">순위</h3>
           <p className="tt-value">음악 유사도가 높은 순서로 최대 100곡</p>
-          <div className="tt-why">
+          {/* 넓은 화면: 무대에서 톤암이 순위 그래프를 그림 (rank-arm.jsx). 그림 내용은 이 글과 RankChart 설명에 있음 */}
+          <p className="tt-dial-text">톤암이 후보 곡의 음악 유사도를 하나씩 재며 순위 그래프를 그려요.</p>
+          <p className="tt-dial-note">순서를 정하는 데는 음악 유사도만 써요.</p>
+          <p className="tt-caption is-muted">후보는 다음 부품의 필수 조건으로 미리 걸러져요. (예시 데이터)</p>
+          {/* 좁은 화면: 무대 그래프 대신 상자 안 그림 */}
+          <div className="tt-why is-narrow">
             <h4>순서는 어떻게 정해요?</h4>
             <RankChart />
             <p className="tt-caption">

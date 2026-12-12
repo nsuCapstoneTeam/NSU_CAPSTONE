@@ -500,10 +500,10 @@
 }
 .tt-board-axes {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .tt-board-legend {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   font-size: 13px;
   font-weight: 700;
 }
@@ -516,8 +516,13 @@
   font-size: 12px;
   font-weight: 400;
 }
+/* 모든 선택지를 보여 주므로(NSU-259로 범위를 넓힘) 판 안에서는 칩을 조금 좁게 둠. 글자는 12px 이상 그대로 */
+.tt-board-axis .instant-chips {
+  gap: 6px;
+}
 .tt-board-axis .instant-chip {
-  padding: 5px 11px;
+  padding: 4px 10px;
+  font-size: 12.5px;
   cursor: default;
 }
 .tt-board-axis .instant-chip input {
@@ -987,6 +992,182 @@
   display: none;
 }
 
+/* ── 순위 장면: 톤암이 순위 그래프를 그림 (rank-arm.jsx, Figma '홈 03 순위 지진계') ── */
+/* 카메라가 톤암에 다가가는 동안(0.9초)은 원래 톤암을 보여 주고, 도착하면 같은 자리의 움직이는 톤암으로 바꿈 */
+.ra-arm {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  font-family: 'Noto Sans KR', sans-serif;
+  --ra-line: #142840;
+  --ra-text: var(--ink);
+  --ra-muted: var(--muted);
+  --ra-base: color-mix(in srgb, var(--blue) 30%, transparent);
+}
+:root[data-theme='dark'] .ra-arm {
+  --ra-line: rgba(238, 243, 251, 0.95);
+  --ra-text: #ffffff;
+  --ra-muted: #9fb0c8;
+  --ra-base: rgba(143, 211, 255, 0.3);
+}
+.stage-track-matching[data-scene='ranking'] .ra-arm {
+  opacity: 1;
+  transition: opacity 0s linear 0.9s;
+}
+.stage-track-matching[data-scene='ranking'] .tt-view .tt-layer[data-part='arm'] {
+  opacity: 0;
+  transition-delay: 0s, 0.9s;
+}
+/* 톤암 부품: 라이트·다크 색은 그림에서 뽑은 값 (arm-parts.js) */
+.ra-part path {
+  fill: var(--fl, none);
+  stroke: var(--sl, none);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root[data-theme='dark'] .ra-part path {
+  fill: var(--fd, none);
+  stroke: var(--sd, none);
+}
+.ra-line,
+.ra-joint {
+  fill: var(--arm-l);
+}
+:root[data-theme='dark'] :is(.ra-line, .ra-joint) {
+  fill: var(--arm-d);
+}
+.ra-pen-glow,
+.ra-pen {
+  fill: #ff3d9a;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ra-arm.is-pen .ra-pen-glow {
+  opacity: 0.25;
+}
+.ra-arm.is-pen .ra-pen {
+  opacity: 1;
+}
+/* 자: 쉬는 동안 사선 눈금, 재는 동안 세운 음파 막대 (transform만 바뀜) */
+.ra-tick {
+  opacity: 0;
+  fill: var(--tick-short-l);
+  transform: var(--tick);
+  transition:
+    transform 0.5s ease,
+    opacity 0.4s ease,
+    fill 0.4s ease;
+}
+.ra-tick.is-short,
+.ra-tick.is-long {
+  opacity: 1;
+}
+.ra-tick.is-long {
+  fill: var(--tick-long-l);
+}
+:root[data-theme='dark'] .ra-tick {
+  fill: var(--tick-short-d);
+}
+:root[data-theme='dark'] .ra-tick.is-long {
+  fill: var(--tick-long-d);
+}
+.ra-arm.is-wave .ra-tick {
+  opacity: 0.8;
+  fill: var(--wave-c);
+  transform: var(--wave);
+}
+/* 그래프: 막대는 둥근 바닥에서 위로 자라고, 점은 커지며 나타나고, 곡선은 앞 점에서 그어짐 */
+.ra-grid path {
+  fill: none;
+  stroke: #9eb0c7;
+  stroke-opacity: 0;
+  stroke-width: 1;
+  transition: stroke-opacity 0.4s ease;
+}
+.ra-grid text {
+  fill: var(--ra-muted);
+  font-size: max(13px, calc(12px / var(--tt-fit)));
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.ra-arm.is-measuring .ra-grid path {
+  stroke-opacity: 0.32;
+}
+.ra-arm.is-measuring .ra-grid text {
+  opacity: 1;
+}
+.ra-baseline {
+  fill: none;
+  stroke: var(--ra-base);
+  stroke-width: 1.75;
+}
+.ra-bar {
+  stroke-width: 3.8;
+  stroke-opacity: 0.6;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.4s ease;
+}
+.ra-bar.is-on {
+  stroke-dashoffset: 0;
+}
+.ra-dot {
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  transition: transform 0.25s ease 0.15s;
+}
+.ra-dot.is-on {
+  transform: scale(1);
+}
+.ra-seg {
+  fill: none;
+  stroke: var(--ra-line);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 0.4s ease;
+}
+.ra-seg.is-on {
+  stroke-dashoffset: 0;
+}
+.ra-now,
+.ra-top {
+  fill: var(--ra-text);
+  font-weight: 700;
+}
+.ra-now {
+  font-size: max(16px, calc(12px / var(--tt-fit)));
+}
+.ra-top {
+  font-size: max(18px, calc(13px / var(--tt-fit)));
+  text-anchor: end;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ra-arm.is-top .ra-top {
+  opacity: 1;
+}
+.ra-labels text {
+  fill: var(--ra-muted);
+  font-size: max(14px, calc(12px / var(--tt-fit)));
+  text-anchor: middle;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ra-arm.is-labeled .ra-labels text {
+  opacity: 1;
+}
+/* 순위 글 블록: 상자 없이 제목과 설명만. 넓은 화면에서는 무대 그래프가 그림을 맡음 */
+.tt-step.is-rank {
+  width: min(264px, 22vw);
+}
+
 /* ── 좁은 화면: 무대 없이 글 블록마다 부품 그림을 작게 ── */
 @media (max-width: 960px) {
   .tt-view {
@@ -997,7 +1178,8 @@
   }
   .tt-step,
   .tt-step.is-intro,
-  .tt-step.is-dial {
+  .tt-step.is-dial,
+  .tt-step.is-rank {
     width: auto;
     min-height: 0;
     margin: 0;
@@ -1044,7 +1226,10 @@
   .tt-condition-board .instant-sentence p,
   .tt-board-stage,
   .tt-board-stage > .tt-condition-board,
-  .tt-board-axes {
+  .tt-board-axes,
+  .ra-arm,
+  .ra-arm *,
+  .stage-track-matching[data-scene='ranking'] .ra-arm {
     transition: none;
   }
   .tt-board-motion {

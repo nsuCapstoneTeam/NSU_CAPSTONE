@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AXES, splitOptions } from '../../matching/music-conditions.js';
+import { AXES } from '../../matching/music-conditions.js';
 import { BOARD_STEPS, PHASE_MS, boardFrame, boardTimes, staffCount, staffOffset } from '../condition-board-steps.js';
 import { SAMPLE_PICKS, sampleSelection, sampleSentencePieces } from '../matching-sample.js';
 import '../../matching/instant-search.css';
@@ -191,8 +191,9 @@ export default function ConditionBoard({ active, startMs = 400 }) {
         aria-hidden="true"
         inert
       >
+        {/* 홈은 넓힌 범위를 보여 줌: 매칭 화면의 '준비 중'(NOT_READY)과 상관없이 모든 선택지를 그림 (NSU-259로 모두 열림) */}
         {AXES.map((axis) => {
-          const { ready } = splitOptions(axis);
+          const ready = axis.options;
           return (
             <div
               key={axis.key}
@@ -200,7 +201,7 @@ export default function ConditionBoard({ active, startMs = 400 }) {
             >
               <p className="tt-board-legend">
                 {axis.label}
-                <small>{ready.length === 0 ? '준비 중' : axis.multiple ? `${axis.max}개까지` : '하나만'}</small>
+                <small>{axis.multiple ? `${axis.max}개까지` : '하나만'}</small>
               </p>
               {ready.length > 0 && (
                 <div className="instant-chips">

@@ -122,11 +122,14 @@ export const SCENES = [
     on: ['platter'],
     tags: [],
   },
+  // 순위: Figma '홈 03 순위 지진계'와 같은 카메라(3.5배). 톤암 그림 좌표 → 무대 좌표가 rank-arm.js ART_MATRIX와 같아지도록
+  // 띄운 톤암 가운데(초점)를 RANK_ANCHOR에 둠. 그 위에 톤암이 순위 그래프를 그림 (rank-arm.jsx)
   {
     key: 'ranking',
     lift: ['record', 'platter', 'arm'],
     focus: 'arm',
-    zoom: 2.4,
+    zoom: 3.5,
+    anchor: [767.75, 164.01],
     on: ['arm'],
     tags: [],
   },
@@ -239,4 +242,11 @@ export function boardFold(scene, view, fit, place) {
     '--fold-sx': scale.toFixed(3),
     '--fold-sy': (scale * FOLD_FLATTEN).toFixed(3),
   };
+}
+
+// 무대(1440×900)를 화면을 덮도록 키웠을 때 왼쪽(오른쪽도 같음)이 잘리는 폭 (무대 px). 잘리지 않으면 0
+// fit: 무대 배율, view: 화면 크기
+export function stageCropX(fit, view) {
+  if (!fit || !view) return 0;
+  return Math.max(0, Math.round(((STAGE_WIDTH * fit - view.width) / 2 / fit) * 10) / 10);
 }

@@ -29,6 +29,7 @@ import {
   waveColor,
   boardFold,
   boardPlace,
+  stageCropX,
 } from './turntable-scenes.js';
 
 const scene = (key) => SCENES.find((s) => s.key === key);
@@ -74,7 +75,11 @@ test('음악 유사도 장면은 선 CD를 계기판 자리에 계기판 크기�
   assert.ok(Math.abs(fx * zoom + x - DIAL_CENTER[0]) < 0.1);
   assert.ok(Math.abs(fy * zoom + y - DIAL_CENTER[1]) < 0.1);
   assert.ok(Math.abs(CD_FACE_RADIUS * zoom - DIAL_CD_RADIUS) < 0.01);
-  assert.ok(SCENES.filter((v) => v !== s).every((v) => !v.anchor));
+  // 초점 자리를 따로 정하는 장면은 음악 유사도(계기판)와 순위(Figma 카메라, rank-arm.test.js)뿐
+  assert.deepEqual(
+    SCENES.filter((v) => v.anchor).map((v) => v.key),
+    ['similarity', 'ranking'],
+  );
 });
 
 test('CD 파형 막대 색은 이웃한 두 색을 섞으며 한 바퀴 돌아 처음 색으로 온다', () => {
@@ -176,4 +181,13 @@ test('조건판은 지금 장면의 플래터 자리로 접히고, 조건 장면
   assert.ok(parseFloat(ranking['--fold-dy']) < 0);
   assert.ok(Number(ranking['--fold-sy']) < Number(ranking['--fold-sx']));
   assert.deepEqual(boardFold(SCENES[0], null, 1, place), {});
+});
+
+test('stageCropX: 화면이 무대보다 좁은 비율이면 양옆이 잘린 폭(무대 px), 아니면 0', () => {
+  assert.equal(stageCropX(null, null), 0);
+  assert.equal(stageCropX(1, { width: 1440, height: 900 }), 0);
+  assert.equal(stageCropX(4 / 3, { width: 1920, height: 1200 }), 0);
+  // 1024×768: 배율 0.853, 무대 너비 1228.8px → 한쪽 102.4px 잘림 = 무대 120px
+  const fit = 768 / 900;
+  assert.equal(stageCropX(fit, { width: 1024, height: 768 }), 120);
 });
