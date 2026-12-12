@@ -5,10 +5,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -183,6 +186,60 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
         }
     }
 
+    /**
+     * DB 기본 격리 수준이 REPEATABLE READ여도 추가는 READ COMMITTED로 돈다(계약 17 §5.1, 18 §6.2와 같다). 삽입 가드 트리거가
+     * READ COMMITTED가 아닌 트랜잭션의 추가를 거절하기 때문이다.
+     */
+    @Test
+    void DB_기본_격리_수준이_REPEATABLE_READ여도_추가는_201이다() throws Exception {
+        useDefaultIsolation("= 'repeatable read'");
+        try {
+            assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                    .isEqualTo("repeatable read");
+
+            postLink(artist, body("https://youtu.be/dQw4w9WgXcQ", "축제")).andExpect(status().isCreated());
+        } finally {
+            useDefaultIsolation("TO DEFAULT");
+        }
+        assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                .isEqualTo("read committed");
+
+        assertThat(linkRows(artist)).isOne();
+    }
+
+    /**
+     * DB 기본 격리 수준이 REPEATABLE READ여도 삭제는 READ COMMITTED로 돈다(계약 17 §5.1). 다른 연결이 같은 링크를 지우고 커밋하기 전에
+     * 삭제가 그 행을 기다리게 한다.
+     */
+    @Test
+    void 겹친_삭제_DB_기본_격리_수준이_REPEATABLE_READ여도_다른_연결이_먼저_지우고_커밋하면_204이고_행이_없다() throws Exception {
+        UUID id = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "축제");
+
+        int status;
+        useDefaultIsolation("= 'repeatable read'");
+        try {
+            assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                    .isEqualTo("repeatable read");
+            Future<Integer> removal;
+            try (HeldLock holder = new HeldLock("DELETE FROM performance_video_links WHERE id = '" + id + "'")) {
+                removal = executor.submit(() -> deleteLink(artist, id.toString())
+                        .andReturn()
+                        .getResponse()
+                        .getStatus());
+                awaitLockWait("DELETE FROM performance_video_links");
+                holder.commit();
+            }
+            status = removal.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            useDefaultIsolation("TO DEFAULT");
+        }
+        assertThat(jdbcTemplate.queryForObject("SHOW default_transaction_isolation", String.class))
+                .isEqualTo("read committed");
+
+        assertThat(status).isEqualTo(204);
+        assertThat(linkRows(artist)).isZero();
+    }
+
     private long registrationNumber(UUID link) {
         return jdbcTemplate.queryForObject("SELECT seq FROM performance_video_links WHERE id = ?", Long.class, link);
     }
@@ -269,6 +326,29 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
             try {
                 connection.rollback();
             } finally {
+                connection.close();
+            }
+        }
+    }
+
+    /**
+     * 이 DB의 기본 격리 수준을 바꾸고, 풀의 연결을 새로 열게 한다. SavedArtistIntegrationTestBase와 같은 방법이다(그 클래스는 다른 패키지의
+     * 패키지 전용이라 쓸 수 없다).
+     *
+     * <p>연결을 모두 빌린 뒤에 비운다. 바로 비우면 바꾸기 전 설정으로 만들던 연결이 비운 뒤에 풀에 들어와 남아, 다음 테스트가 바뀐 격리 수준을 물려받는다.
+     */
+    private void useDefaultIsolation(String setting) throws SQLException {
+        String database = jdbcTemplate.queryForObject("SELECT current_database()", String.class);
+        jdbcTemplate.execute("ALTER DATABASE \"" + database + "\" SET default_transaction_isolation " + setting);
+        HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+        List<Connection> borrowed = new ArrayList<>();
+        try {
+            while (borrowed.size() < pool.getMaximumPoolSize()) {
+                borrowed.add(pool.getConnection());
+            }
+            pool.getHikariPoolMXBean().softEvictConnections();
+        } finally {
+            for (Connection connection : borrowed) {
                 connection.close();
             }
         }

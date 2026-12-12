@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
@@ -48,8 +49,9 @@ class PerformanceVideoLinkService {
     /**
      * 추가(17 §5.1). 같은 아티스트의 추가를 잠금으로 세운 뒤 중복을 먼저 보고, 상한은 삽입 가드 트리거가 센다. 중복이 상한보다 먼저인 것은
      * 응답을 받지 못해 다시 보낸 10번째 추가가 "이미 등록함"을 받게 하기 위해서다(17 §4.4).
+     * 격리 수준은 DB 기본값에 맡기지 않고 {@code READ COMMITTED}로 지정한다. 삽입 가드 트리거가 그 밖의 추가를 거절한다(17 §5.1).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     PerformanceVideoLink add(UUID artistId, PerformanceVideoLinkRequest request) {
         repository.limitLockWait();
         try {
@@ -96,8 +98,11 @@ class PerformanceVideoLinkService {
         return exception;
     }
 
-    /** 다른 아티스트의 링크와 없는 링크는 지우지 않고 같은 204다(17 §4.4). */
-    @Transactional
+    /**
+     * 다른 아티스트의 링크와 없는 링크는 지우지 않고 같은 204다(17 §4.4). 겹친 삭제가 40001이 아니라 204가 되도록 {@code READ COMMITTED}로
+     * 지정한다(17 §5.1).
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     void delete(UUID artistId, UUID performanceVideoLinkId) {
         repository.limitLockWait();
         try {
