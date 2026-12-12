@@ -18,6 +18,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,6 +39,8 @@ class MusicController {
     private final MusicUploads uploads;
 
     private final CopyrightRegistrations registrations;
+
+    private final MusicDeletions deletions;
 
     private final MultipartConfigElement multipartLimits;
 
@@ -145,5 +148,34 @@ class MusicController {
             @AuthenticationPrincipal Jwt caller, @PathVariable String musicId, MultipartHttpServletRequest request) {
         return registrations.submit(
                 UUID.fromString(caller.getSubject()), musicId, new MultipartFormParts(request, multipartLimits));
+    }
+
+    @DeleteMapping("/api/v1/me/music/{musicId}")
+    @PreAuthorize("hasRole('ARTIST')")
+    @UserRequestLimit(RequestBudget.MUSIC)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204")
+    @ApiResponse(
+            responseCode = "400",
+            description = "INVALID_MUSIC_ID",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "403",
+            description = "ACCESS_DENIED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "404",
+            description = "MUSIC_NOT_FOUND",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "409",
+            description = "MUSIC_RIGHTS_SUSPENDED",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(
+            responseCode = "503",
+            description = "MUSIC_DELETE_BUSY",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    void delete(@AuthenticationPrincipal Jwt caller, @PathVariable String musicId) {
+        deletions.delete(UUID.fromString(caller.getSubject()), musicId);
     }
 }

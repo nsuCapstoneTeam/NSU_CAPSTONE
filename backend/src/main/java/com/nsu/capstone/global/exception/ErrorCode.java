@@ -139,6 +139,8 @@ public enum ErrorCode {
     MUSIC_NOT_FOUND("MUSIC_NOT_FOUND", HttpStatus.NOT_FOUND, "곡을 찾을 수 없습니다."),
     MUSIC_ALREADY_UPLOADED("MUSIC_ALREADY_UPLOADED", HttpStatus.CONFLICT, "이미 올린 곡입니다."),
     MUSIC_LIMIT_EXCEEDED("MUSIC_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "곡은 3개까지 올릴 수 있습니다."),
+    SAVED_ARTIST_BUSY("SAVED_ARTIST_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    SAVED_ARTIST_LIMIT_EXCEEDED("SAVED_ARTIST_LIMIT_EXCEEDED", HttpStatus.CONFLICT, "관심 아티스트는 100명까지 저장할 수 있습니다."),
     MUSIC_RIGHTS_SUSPENDED("MUSIC_RIGHTS_SUSPENDED", HttpStatus.CONFLICT, "권리 신고로 중단된 곡입니다."),
     MUSIC_AUDIO_REJECTED("MUSIC_AUDIO_REJECTED", HttpStatus.CONFLICT, "분석하지 못해 삭제한 파일입니다. 다시 내보낸 파일이나 다른 파일을 올려 주세요."),
     COPYRIGHT_REGISTRATION_ALREADY_USED(
@@ -151,6 +153,7 @@ public enum ErrorCode {
             "MUSIC_UPLOAD_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 올릴 수 없습니다. 잠시 뒤 다시 시도해 주세요."),
     COPYRIGHT_REGISTRATION_BUSY(
             "COPYRIGHT_REGISTRATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
+    MUSIC_DELETE_BUSY("MUSIC_DELETE_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     // AI 추천 설정(API 13 §4)
     AI_RECOMMENDATION_BUSY(
             "AI_RECOMMENDATION_BUSY", HttpStatus.SERVICE_UNAVAILABLE, "다른 변경을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),

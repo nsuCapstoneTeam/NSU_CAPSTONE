@@ -3,6 +3,13 @@ package com.nsu.capstone.board;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.board.application.BoardCategory;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,6 +17,32 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 /** API를 거치지 않고 SQL로 직접 넣어도 DB가 잘못된 모양을 막는다(14 게시판 API §8.1, §10 "DB 제약"). */
 class BoardPostSchemaIntegrationTest extends BoardPostIntegrationTestBase {
+
+    /** 분류를 더하는 마이그레이션이 그 분류의 부분 인덱스를 빠뜨리지 않게 한다(ADR board_posts/01 "분류를 더할 때"). */
+    @Test
+    void 목록_인덱스는_최신순_하나와_분류마다_부분_인덱스_하나이고_정의가_글자까지_같다() {
+        Map<String, String> latest = jdbcTemplate
+                .query(
+                        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'"
+                                + " AND tablename = 'board_posts' AND indexname LIKE '%\\_latest'",
+                        (rs, rowNum) -> Map.entry(rs.getString("indexname"), rs.getString("indexdef")))
+                .stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Map<String, String> byCategory = new LinkedHashMap<>();
+        for (BoardCategory category : BoardCategory.values()) {
+            String name = "idx_board_posts_" + category.name().toLowerCase(Locale.ROOT) + "_latest";
+            byCategory.put(
+                    name,
+                    "CREATE INDEX " + name + " ON public.board_posts USING btree (created_at DESC, id DESC)"
+                            + " WHERE ((deleted_at IS NULL) AND ((category)::text = '" + category.name() + "'::text))");
+        }
+
+        List<String> names = new ArrayList<>(byCategory.keySet());
+        names.add("idx_board_posts_latest");
+
+        assertThat(latest.keySet()).containsExactlyInAnyOrderElementsOf(names);
+        assertThat(latest).containsAllEntriesOf(byCategory);
+    }
 
     @Test
     void 모양이_맞는_글은_들어간다() {

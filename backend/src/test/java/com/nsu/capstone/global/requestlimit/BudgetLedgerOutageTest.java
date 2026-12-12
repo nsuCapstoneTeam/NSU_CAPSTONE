@@ -227,6 +227,8 @@ class BudgetLedgerOutageTest {
         CountDownLatch probeHeld = redis.holdCalls();
         try (SpendBurst burst = SpendBurst.start(ledger, RequestBudget.EVENT_REGISTRATION, UUID::randomUUID, 20)) {
             burst.awaitDone(19);
+            // 탐침의 Redis 작업은 실행기 스레드에서 나머지 19건보다 늦게 시작할 수 있다. Redis에 들어간 것을 본 뒤에 센다
+            awaitRedisCalls(2);
             int callsWhileProbeHeld = redis.calls();
             probeHeld.countDown();
             burst.awaitDone(20);

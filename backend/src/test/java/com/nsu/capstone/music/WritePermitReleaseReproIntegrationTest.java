@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -77,8 +78,8 @@ class WritePermitReleaseReproIntegrationTest extends EventIntegrationTestBase {
         }
 
         @Override
-        public void delete(List<ObjectKey> keys) {
-            super.delete(keys);
+        public Set<ObjectKey> delete(List<ObjectKey> keys) {
+            Set<ObjectKey> confirmed = super.delete(keys);
             if (isArmed.compareAndSet(true, false)) {
                 deleting.countDown();
                 try {
@@ -88,6 +89,7 @@ class WritePermitReleaseReproIntegrationTest extends EventIntegrationTestBase {
                     throw new IllegalStateException("삭제 대기가 중단됐다", e);
                 }
             }
+            return confirmed;
         }
     }
 

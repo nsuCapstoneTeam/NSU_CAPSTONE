@@ -71,6 +71,32 @@ function trustProfileOf(index) {
   };
 }
 
+// 체험 모드의 아티스트 프로필 (계약 09 §3과 같은 모양, NSU-90). 결과 카드의 장르 색과 프로필 보기가 쓴다
+// 예시 아티스트마다 장르·공연 형태·지역·출연료를 정해 둔다. 실제 프로필이 아니다
+const DEMO_GENRES = [
+  ['ROCK'], ['BALLAD', 'CLASSICAL'], ['JAZZ'], ['HIPHOP', 'RNB_SOUL'], ['ELECTRONIC'], ['POP', 'BALLAD'],
+  ['JAZZ', 'CLASSICAL'], ['POP'], ['ELECTRONIC', 'HIPHOP'], ['ACOUSTIC'], ['RNB_SOUL'], ['ACOUSTIC', 'BALLAD'],
+  ['POP', 'ELECTRONIC'], ['ROCK', 'ACOUSTIC'], ['TROT'], ['CLASSICAL'], ['JAZZ', 'RNB_SOUL'], ['ROCK', 'POP'],
+];
+const DEMO_TYPES = [['BAND'], ['SOLO'], ['BAND'], ['DUO_GROUP'], ['DJ'], ['SOLO']];
+
+export function demoArtistProfile(artistId) {
+  const match = /^0192f3a4-0000-7000-8000-(\d{12})$/.exec(artistId ?? '');
+  const index = match ? Number(match[1]) - 1 : -1;
+  if (index < 0 || index >= ARTIST_NAMES.length) return null;
+  return {
+    name: ARTIST_NAMES[index],
+    bio: `${ARTIST_NAMES[index]}의 예시 소개예요. 체험판이라 실제 아티스트 정보가 아니에요.`,
+    artistTypes: DEMO_TYPES[index % DEMO_TYPES.length],
+    genres: DEMO_GENRES[index],
+    regionCodes: index % 2 ? ['11', '41'] : ['11'],
+    feeMin: 300000 + (index % 4) * 200000,
+    feeMax: 800000 + (index % 4) * 300000,
+    updatedAt: '2026-12-01T10:00:00+09:00',
+    profileImageUrl: null,
+  };
+}
+
 // 요청 본문(고른 조건) → { recommendations: [...] } (최대 20곡, rank 오름차순, 유사도는 같거나 작아짐)
 export { trustProfileOf as demoTrustProfile };
 

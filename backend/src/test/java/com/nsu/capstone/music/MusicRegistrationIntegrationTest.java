@@ -8,6 +8,7 @@ import static com.nsu.capstone.music.MusicRequests.validUpload;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -294,6 +295,38 @@ class MusicRegistrationIntegrationTest extends EventIntegrationTestBase {
         HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
 
         assertRejected(response, 404, "MUSIC_NOT_FOUND");
+    }
+
+    @Test
+    void 등록부를_조회하는_사이_아티스트가_곡을_지우면_저장_전에_404이고_등록증을_올리지_않는다() throws Exception {
+        duringLookup(() -> assertThat(deleteStatus()).isEqualTo(204));
+
+        HttpResponse<String> response = submit(artist, musicId, registration(NUMBER, PDF));
+
+        assertRejected(response, 404, "MUSIC_NOT_FOUND");
+    }
+
+    @Test
+    void 등록_정보_제출이_먼저_커밋된_곡을_지우면_새_등록증도_지운다() throws Exception {
+        HttpResponse<String> submitted = submit(artist, musicId, registration(NUMBER, PDF));
+        assertThat(submitted.statusCode()).isEqualTo(200);
+        List<String> certificates = List.copyOf(store.puts);
+
+        assertThat(deleteStatus()).isEqualTo(204);
+
+        assertThat(certificates).hasSize(1);
+        assertThat(store.deletes).containsAll(certificates);
+    }
+
+    private int deleteStatus() {
+        try {
+            return mockMvc.perform(delete("/api/v1/me/music/" + musicId).header("Authorization", bearer(artist)))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
