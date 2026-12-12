@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import RecommendationCard from './recommendation-card.jsx';
 import { FIRST_PAGE } from '../recommendation-card.js';
-import { previewTrackOf } from '../song-preview.js';
+import { previewTrackOf, waveBars } from '../song-preview.js';
 import { useArtistProfiles } from '../use-artist-profiles.js';
 import useTrackPlayer from '../use-track-player.js';
+
+const VIZ_BARS = 40; // 카드 몸통에 깔리는 음파 막대 수
 
 // 추천 곡 목록 (NSU-126·90): 상위 10곡 → 더보기(서버를 다시 부르지 않음, 계약 02 §2.1)
 // items: recommendations[] (rank 오름차순), canPlay: 곡 듣기를 쓸 수 있는지 (지금은 체험 모드만, song-preview.js)
@@ -35,6 +37,8 @@ export default function RecommendationList({ items, canPlay = false }) {
                   playing: active && player.playing,
                   position: active ? player.position : 0,
                   duration: track.duration,
+                  viz: active ? waveBars(track, VIZ_BARS) : [],
+                  level: player.level,
                   onToggle: () => player.toggle(track),
                 }
               }

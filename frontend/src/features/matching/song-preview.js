@@ -33,3 +33,16 @@ export function progressPercent(position, duration) {
   if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return 0;
   return Math.min(100, Math.max(0, (position / duration) * 100));
 }
+
+// 듣는 카드에 보일 음파 막대 높이 (0.25~1). 곡마다 같고, 실제 음원을 분석한 값이 아니라 꾸밈이다
+// 박자가 있는 칸은 높게, 없는 칸은 낮게 해서 들리는 박자와 모양을 맞춘다
+export const WAVE_BARS = 32;
+export function waveBars(track, count = WAVE_BARS) {
+  if (!track) return [];
+  const seed = hashOf(track.key);
+  return Array.from({ length: count }, (_, i) => {
+    const onBeat = track.beats?.[i % 16] ? 1 : 0;
+    const wobble = ((seed >> (i % 13)) & 7) / 7;
+    return Math.round((0.25 + onBeat * 0.45 + wobble * 0.3) * 100) / 100;
+  });
+}

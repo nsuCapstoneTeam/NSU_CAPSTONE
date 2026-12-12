@@ -8,15 +8,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const LOOKAHEAD = 0.12; // 박자 소리를 미리 예약해 두는 시간(초)
 const TICK_MS = 200; // 재생 위치를 화면에 반영하는 간격
 
-// 짧은 박자 소리 하나 (accent: 마디의 첫 박 등 강한 박)
-function click(ctx, time, accent) {
+// 짧은 박자 소리 하나 (accent: 마디의 첫 박 등 강한 박). out: 소리를 보낼 곳 (분석기)
+function click(ctx, out, time, accent) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.frequency.value = accent ? 880 : 620;
   gain.gain.setValueAtTime(0.0001, time);
   gain.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.2, time + 0.005);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.08);
-  osc.connect(gain).connect(ctx.destination);
+  osc.connect(gain).connect(out);
   osc.start(time);
   osc.stop(time + 0.1);
 }
@@ -27,6 +27,8 @@ export default function useTrackPlayer() {
   const trackRef = useRef(null);
   const audioRef = useRef(null);
   const ctxRef = useRef(null);
+  const analyserRef = useRef(null); // 박자 소리의 크기를 재는 분석기 (화면의 음파가 소리에 맞춰 움직이게)
+  const samplesRef = useRef(null);
   const beatRef = useRef(null); // { timer, startedAt, offset }
   const tickRef = useRef(null);
 
@@ -73,13 +75,22 @@ export default function useTrackPlayer() {
     if (!ctxRef.current) ctxRef.current = new AudioCtx();
     const ctx = ctxRef.current;
     ctx.resume?.();
+    if (!analyserRef.current) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.6;
+      analyser.connect(ctx.destination);
+      analyserRef.current = analyser;
+      samplesRef.current = new Uint8Array(analyser.fftSize);
+    }
+    const out = analyserRef.current;
     const step = 60 / track.bpm / 4; // 16칸 중 한 칸의 길이
     let index = Math.ceil(offset / step);
     let next = ctx.currentTime + (index * step - offset);
     const schedule = () => {
       while (next < ctx.currentTime + LOOKAHEAD) {
         const cell = index % track.beats.length;
-        if (track.beats[cell]) click(ctx, next, cell % 4 === 0);
+        if (track.beats[cell]) click(ctx, out, next, cell % 4 === 0);
         next += step;
         index += 1;
       }
@@ -133,6 +144,18 @@ export default function useTrackPlayer() {
     [pause, play, state.key, state.playing, state.position],
   );
 
+  // 지금 들리는 소리의 크기 (0~1). 박자 소리를 재생할 때만 재고, 음원(url)이나 멈춘 동안은 0
+  // 음원은 다른 주소에서 오면 분석할 수 없어서(CORS) 재지 않는다
+  const level = useCallback(() => {
+    const analyser = analyserRef.current;
+    if (!analyser || !beatRef.current) return 0;
+    const samples = samplesRef.current;
+    analyser.getByteTimeDomainData(samples);
+    let peak = 0;
+    for (const value of samples) peak = Math.max(peak, Math.abs(value - 128));
+    return peak / 128;
+  }, []);
+
   // 멈추고 곡 선택도 지움 (새로 추천받을 때 등)
   const stop = useCallback(() => {
     silence();
@@ -149,5 +172,5 @@ export default function useTrackPlayer() {
     [silence],
   );
 
-  return { ...state, play, pause, toggle, stop };
+  return { ...state, play, pause, toggle, stop, level };
 }

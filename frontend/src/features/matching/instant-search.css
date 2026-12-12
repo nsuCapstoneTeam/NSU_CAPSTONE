@@ -253,6 +253,55 @@
   height: 100%;
   pointer-events: none;
 }
+/* 듣는 동안: 물결 가장자리는 위로 흐르고, 안의 색은 왼쪽에서 오른쪽으로 흐른다. 물결 모양(폭)은 그대로 */
+.rec-card.is-playing .rec-wave-surf {
+  animation: rec-surf 7s linear infinite;
+}
+.rec-card.is-playing .rec-wave-tint {
+  animation: rec-tint 8s linear infinite;
+}
+@keyframes rec-surf {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100px);
+  }
+}
+@keyframes rec-tint {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(200px);
+  }
+}
+/* 카드 몸통의 음파: 재생 버튼 뒤에서 물결 앞까지, 글자 뒤에 옅게 깔린다 */
+.rec-viz {
+  position: absolute;
+  top: 12px;
+  right: min(36%, 330px);
+  bottom: 12px;
+  left: calc(20px + 1.6em + 76px);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.rec-card.is-playing .rec-viz {
+  opacity: 0.24;
+}
+.rec-viz span {
+  flex: 1;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--wave-from);
+  transform: scaleY(0.08);
+  transform-origin: 50% 50%;
+}
 .rec-card-head {
   position: relative;
   display: flex;
@@ -405,21 +454,25 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: calc(56% - 1.6em - 76px);
+  max-width: calc(62% - 1.6em - 76px);
   margin: 12px 0 0 calc(1.6em + 76px);
 }
-.rec-progress-track {
+/* 재생 바: 들은 만큼 장르 색으로 찬다 (채움은 transform만) */
+.rec-seek {
+  position: relative;
   flex: 1;
+  height: 4px;
   overflow: hidden;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
 }
-.rec-progress-track span {
-  display: block;
-  height: 100%;
+.rec-seek span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--wave-from);
-  transition: width 0.2s linear;
+  transform-origin: 0 50%;
+  transition: transform 0.2s linear;
 }
 .rec-progress time {
   flex: none;
@@ -492,6 +545,10 @@
   .rec-wave {
     width: 16%;
   }
+  .rec-viz {
+    right: 16%;
+    left: 20px;
+  }
   .rec-card-head,
   .rec-progress {
     padding-right: 14%;
@@ -506,7 +563,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rec-progress-track span {
+  .rec-card.is-playing .rec-wave-surf,
+  .rec-card.is-playing .rec-wave-tint {
+    animation: none;
+  }
+  .rec-viz,
+  .rec-seek span {
     transition: none;
+  }
+  .rec-viz span {
+    transform: scaleY(calc(var(--h) * 0.5));
   }
 }
