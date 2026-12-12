@@ -1,6 +1,7 @@
 package com.nsu.capstone.artist.performancevideo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nsu.capstone.identity.domain.User;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -132,7 +134,7 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             repository.delete(artist.getId(), missing);
             withdrawal.set(executor.submit(() -> changeStatus(artist, "WITHDRAWN")));
-            awaitLockWait("UPDATE users");
+            awaitLockWait("UPDATE users", withdrawal.get());
             assertThat(withdrawal.get()).as("삭제가 커밋되기 전의 탈퇴").isNotDone();
         });
 
@@ -140,6 +142,40 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         assertThat(recordedDeletions(missing)).as("탈퇴 뒤 기록").isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT status FROM users WHERE id = ?", String.class, artist.getId()))
                 .isEqualTo("WITHDRAWN");
+    }
+
+    /** 트랜잭션 안에서는 pg_stat_activity가 첫 조회 때의 모습으로 굳기 때문에, 탈퇴가 늦게 시작해도 잠금 대기를 보아야 한다. */
+    @Test
+    void 트랜잭션_안에서_기다려도_첫_조회_뒤에_시작한_탈퇴의_잠금_대기를_본다() throws Exception {
+        UUID missing = UUID.randomUUID();
+        AtomicReference<Future<?>> withdrawal = new AtomicReference<>();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            repository.delete(artist.getId(), missing);
+            withdrawal.set(executor.submit(() -> {
+                sleepQuietly(1_000);
+                changeStatus(artist, "WITHDRAWN");
+            }));
+            awaitLockWait("UPDATE users", withdrawal.get());
+        });
+
+        withdrawal.get().get(WAIT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void 잠금을_기다리기_전에_작업이_예외로_끝나면_그_예외를_원인으로_붙여_바로_실패한다() {
+        Future<?> failed = executor.submit(() -> {
+            throw new IllegalStateException("연결을 얻지 못했다");
+        });
+
+        long startedAt = System.nanoTime();
+        assertThatThrownBy(() -> awaitLockWait("UPDATE users", failed))
+                .isInstanceOf(AssertionError.class)
+                .hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasRootCauseMessage("연결을 얻지 못했다");
+        assertThat(TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedAt))
+                .as("대기 한도를 다 기다리지 않는다")
+                .isLessThan(WAIT_SECONDS);
     }
 
     @Test
@@ -152,7 +188,7 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
             statement.executeUpdate("UPDATE users SET status = 'WITHDRAWN' WHERE id = '" + artist.getId() + "'");
             Future<?> delete = executor.submit(() -> new TransactionTemplate(transactionManager)
                     .executeWithoutResult(status -> repository.delete(artist.getId(), missing)));
-            awaitLockWait("FOR SHARE");
+            awaitLockWait("FOR SHARE", delete);
             assertThat(delete).as("탈퇴가 커밋되기 전의 삭제").isNotDone();
             withdrawal.commit();
             delete.get(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -349,9 +385,19 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
                 .containsExactly(artist.getId());
     }
 
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** 다른 연결이 이 조각이 든 문장으로 잠금을 기다릴 때까지 기다린다. */
-    private void awaitLockWait(String queryFragment) {
+    private void awaitLockWait(String queryFragment, Future<?> blocked) {
         for (int attempt = 0; attempt < 100; attempt++) {
+            jdbcTemplate.queryForList("SELECT pg_stat_clear_snapshot()");
             Long waiting = jdbcTemplate.queryForObject(
                     "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE ?",
                     Long.class,
@@ -359,14 +405,25 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
             if (waiting != null && waiting > 0) {
                 return;
             }
-            try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e);
+            if (blocked.isDone()) {
+                throw blockedEndedWithoutWaiting(queryFragment, blocked);
             }
+            sleepQuietly(100);
         }
         throw new AssertionError("잠금을 기다리는 문장이 없다: " + queryFragment);
+    }
+
+    /** 잠금을 기다리지 않고 끝난 작업이 예외로 끝났으면 그 예외를 원인으로 붙인다. */
+    private static AssertionError blockedEndedWithoutWaiting(String queryFragment, Future<?> blocked) {
+        try {
+            blocked.get();
+        } catch (ExecutionException e) {
+            return new AssertionError("잠금을 기다리기 전에 작업이 예외로 끝났다: " + queryFragment, e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+        return new AssertionError("잠금을 기다리지 않고 작업이 끝났다: " + queryFragment);
     }
 
     /** 기록 표에 platform, video_id 값을 넣어 보고 실패한 SQLSTATE를 돌려준다(성공이면 null). */
