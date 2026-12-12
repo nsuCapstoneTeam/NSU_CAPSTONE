@@ -371,6 +371,34 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         assertThat(lookup).contains("`=` 앞의 이름도 퍼센트 인코딩을 푼 뒤 비교하고").contains("`?%76=<영상 ID>`의 `%76`은 `v`다");
     }
 
+    @Test
+    void 신고_처리_절은_링크를_지웠든_안_지웠든_확인을_마친_뒤_신고자에게_회신한다고_적는다() throws IOException {
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+
+        assertThat(takedown).contains("링크를 지웠든 안 지웠든").contains("확인을 마친 뒤 신고자에게 회신한다");
+    }
+
+    @Test
+    void 신고_처리_뒤_확인_절은_확인이_0줄일_때_대상_탈퇴_분기를_적는다() throws IOException {
+        String verify = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
+
+        assertThat(verify).contains("`WITHDRAWN`이면 신고 처리 뒤 확인 전에 탈퇴했다").contains("\"대상 탈퇴\"");
+    }
+
+    @Test
+    void 대상을_지정한_신고_처리_뒤_대상이_탈퇴하면_확인_SQL은_0줄이다() throws IOException {
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "사칭 영상");
+        List<Map<String, String>> takedown = takedownResultRows(
+                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, artist.getId().toString())));
+        String takedownId = takedown.get(0).get("takedown_id");
+
+        changeStatus(artist, "WITHDRAWN");
+
+        assertThat(runQuery(verifySql(takedownId)))
+                .as("탈퇴가 신고 처리 기록을 지운 뒤의 확인 SQL")
+                .isEmpty();
+    }
+
     /** 신고 처리 SQL의 첫 결과(대상 아티스트의 id, status)를 빼고 처리 결과 줄만 남긴다. */
     private static List<Map<String, String>> takedownResultRows(List<Map<String, String>> rows) {
         return rows.stream().filter(row -> row.containsKey("takedown_id")).toList();
