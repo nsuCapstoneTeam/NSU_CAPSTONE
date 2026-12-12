@@ -227,8 +227,10 @@ class PerformanceVideoLinkCommitAgeIntegrationTest extends PerformanceVideoLinkI
 
         String state = runInTransaction(statement -> {
             statement.execute("SELECT pg_sleep(1)");
-            statement.execute(PerformanceVideoLinkTakedownRunbookTest.takedownSql("YOUTUBE", YOUTUBE_ID, "")
-                    .replace("COMMIT;", ""));
+            PerformanceVideoLinkRunbookSql.run(
+                    statement.getConnection(),
+                    PerformanceVideoLinkRunbookSql.withoutCommit(PerformanceVideoLinkRunbookSql.takedownSteps()),
+                    PerformanceVideoLinkRunbookSql.takedownVariables("YOUTUBE", YOUTUBE_ID, ""));
         });
 
         assertThat(state).isEqualTo("OK");

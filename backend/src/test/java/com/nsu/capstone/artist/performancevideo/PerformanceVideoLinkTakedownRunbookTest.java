@@ -2,6 +2,7 @@ package com.nsu.capstone.artist.performancevideo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.artist.performancevideo.PerformanceVideoLinkRunbookSql.Step;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
@@ -24,6 +25,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -43,7 +45,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegrationTestBase {
 
     private static final Path RUNBOOK = Paths.get("../docs/runbook/external_account_takedown.md");
-    private static final Pattern LOOKUP_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 찾기.*?```sql\\n(.*?)```");
     private static final Pattern TAKEDOWN_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 SQL.*?```sql\\n(.*?)```");
     private static final Pattern VERIFY_BLOCK = Pattern.compile("(?s)### 공연 영상 링크 신고 처리 뒤 확인.*?```sql\\n(.*?)```");
 
@@ -71,7 +72,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID otherSame = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
 
         List<Map<String, String>> rows =
-                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, withdrawn.getId().toString()));
+                takedown("YOUTUBE", YOUTUBE_ID, withdrawn.getId().toString());
 
         assertThat(takedownResultRows(rows)).as("처리 결과 줄").isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
@@ -83,12 +84,16 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     @Test
     void 신고_처리가_대상의_users_행을_잡은_동안_탈퇴는_기다리고_커밋되면_탈퇴_트리거가_그_기록을_지운다() throws Exception {
         // 대상의 링크가 없어야 users 행 잠금만이 탈퇴를 기다리게 한다(링크가 있으면 삭제한 행 잠금이 먼저 막는다).
-        String sqlWithoutCommit =
-                takedownSql("YOUTUBE", YOUTUBE_ID, artist.getId().toString()).replace("COMMIT;", "");
+        List<Step> withoutCommit =
+                PerformanceVideoLinkRunbookSql.withoutCommit(PerformanceVideoLinkRunbookSql.takedownSteps());
 
         try (Connection takedown = dataSource.getConnection();
                 Statement statement = takedown.createStatement()) {
-            statement.execute(sqlWithoutCommit);
+            PerformanceVideoLinkRunbookSql.run(
+                    takedown,
+                    withoutCommit,
+                    PerformanceVideoLinkRunbookSql.takedownVariables(
+                            "YOUTUBE", YOUTUBE_ID, artist.getId().toString()));
             Future<?> withdrawal = executor.submit(() -> changeStatus(artist, "WITHDRAWN"));
             awaitLockWait("UPDATE users");
             assertThat(withdrawal).as("신고 처리가 커밋되기 전의 탈퇴").isNotDone();
@@ -117,14 +122,12 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID kept = insertRow(artist, "VIMEO", "76979871", null, "다른 영상");
         UUID otherSame = insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
 
-        List<Map<String, String>> found = jdbcTemplate.queryForList(lookupSql("YOUTUBE", YOUTUBE_ID)).stream()
-                .map(row -> Map.of("id", row.get("id").toString()))
-                .toList();
+        List<Map<String, String>> found = lookup("YOUTUBE", YOUTUBE_ID);
         assertThat(found)
                 .extracting(row -> row.get("id"))
                 .containsExactlyInAnyOrder(reported.toString(), otherSame.toString());
 
-        List<Map<String, String>> rows = runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+        List<Map<String, String>> rows = takedown("YOUTUBE", YOUTUBE_ID, "");
 
         assertThat(ids()).containsExactly(kept);
         assertThat(rows)
@@ -148,7 +151,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     void 신고_처리_SQL이_지운_링크의_기록에는_그_행의_플랫폼과_영상_ID가_남는다() throws IOException {
         UUID reported = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
 
-        runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+        takedown("YOUTUBE", YOUTUBE_ID, "");
 
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT platform || '/' || video_id FROM performance_video_link_deletions WHERE id = ?",
@@ -164,7 +167,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID otherSame = insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
 
         List<Map<String, String>> rows =
-                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, artist.getId().toString()));
+                takedown("YOUTUBE", YOUTUBE_ID, artist.getId().toString());
 
         assertThat(ids()).containsExactly(otherSame);
         assertThat(takedownResultRows(rows))
@@ -174,7 +177,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
     @Test
     void 맞는_행이_0개여도_신고_처리_기록이_남고_결과는_link_id가_빈_한_줄이다() throws IOException {
-        List<Map<String, String>> rows = runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+        List<Map<String, String>> rows = takedown("YOUTUBE", YOUTUBE_ID, "");
 
         assertThat(rows).hasSize(1);
         assertThat(rows.get(0).get("link_id")).isNull();
@@ -189,7 +192,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     void 기록_시각_뒤에_추가된_같은_영상_행은_신고_처리_SQL과_확인_SQL_둘_다에서_남는다() throws IOException {
         UUID later = insertLinkCreatedAt(artist, YOUTUBE_ID, "now() + interval '1 hour'");
 
-        List<Map<String, String>> rows = runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+        List<Map<String, String>> rows = takedown("YOUTUBE", YOUTUBE_ID, "");
         assertThat(ids()).containsExactly(later);
         assertThat(rows).extracting(row -> row.get("link_id")).containsOnlyNulls();
 
@@ -208,7 +211,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                             + " VALUES (gen_random_uuid(), '" + artist.getId() + "', 'YOUTUBE', '" + YOUTUBE_ID
                             + "', '진행 중인 추가', now())");
 
-            List<Map<String, String>> takedown = takedownResultRows(runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, "")));
+            List<Map<String, String>> takedown = takedownResultRows(takedown("YOUTUBE", YOUTUBE_ID, ""));
             addition.execute("COMMIT");
 
             assertThat(takedown).hasSize(1);
@@ -226,8 +229,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
     @Test
     void 확인_SQL은_신고_처리_뒤_들어온_기록_이전_행을_지우고_줄을_돌려주며_다시_돌리면_빈_한_줄이고_없는_ID면_줄이_없다() throws IOException {
-        String takedownId =
-                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, "")).get(0).get("takedown_id");
+        String takedownId = takedown("YOUTUBE", YOUTUBE_ID, "").get(0).get("takedown_id");
         UUID missed = insertLinkCreatedAt(
                 artist,
                 YOUTUBE_ID,
@@ -252,7 +254,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID old = insertTakedown("now() - interval '36 days'");
         UUID recent = insertTakedown("now() - interval '34 days'");
 
-        runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+        takedown("YOUTUBE", YOUTUBE_ID, "");
 
         assertThat(jdbcTemplate.queryForList("SELECT id FROM performance_video_link_takedowns", UUID.class))
                 .contains(recent)
@@ -269,7 +271,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
         insertExpiredRecords(bystander, 150);
 
-        runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, ""));
+        takedown("YOUTUBE", YOUTUBE_ID, "");
 
         assertThat(linkRows(artist) + linkRows(other)).as("신고 처리가 지운 뒤 남은 링크").isZero();
         assertThat(expiredRecords()).as("한 트랜잭션이 지우고 남은 만료 기록").isEqualTo(50);
@@ -299,7 +301,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
         insertExpiredTakedown(artist);
 
-        List<String> failures = takedownWhileWithdrawing(takedownSql("YOUTUBE", YOUTUBE_ID, ""), artist);
+        List<String> failures = takedownWhileWithdrawing(PerformanceVideoLinkRunbookSql.takedownSteps(), artist);
 
         assertThat(failures).as("교착이나 잠금 시간 초과로 실패한 연결").isEmpty();
         assertThat(ids()).as("남은 링크").isEmpty();
@@ -316,7 +318,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
         insertExpiredTakedown(artist);
 
-        List<String> failures = takedownWhileWithdrawing(oldTakedownSql("YOUTUBE", YOUTUBE_ID, ""), artist);
+        List<String> failures = takedownWhileWithdrawing(oldTakedownSteps(), artist);
 
         assertThat(failures).as("옛 SQL의 실패").anyMatch(failure -> failure.endsWith("40P01"));
     }
@@ -326,7 +328,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
 
         List<Map<String, String>> rows =
-                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, UUID.randomUUID().toString()));
+                takedown("YOUTUBE", YOUTUBE_ID, UUID.randomUUID().toString());
 
         assertThat(takedownResultRows(rows)).as("처리 결과 줄").isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
@@ -341,7 +343,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
 
         List<Map<String, String>> rows =
-                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, partner.getId().toString()));
+                takedown("YOUTUBE", YOUTUBE_ID, partner.getId().toString());
 
         assertThat(rows).as("첫 결과는 대상 계정의 역할을 보여 준다").anyMatch(row -> "EVENT_PARTNER".equals(row.get("role")));
         assertThat(takedownResultRows(rows)).as("처리 결과 줄").isEmpty();
@@ -356,9 +358,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         UUID vimeo = insertRow(artist, "VIMEO", "76979871", "abcdef1234", "Vimeo 영상");
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "YouTube 영상");
 
-        assertThat(jdbcTemplate.queryForList(lookupSql("VIMEO", "76979871")))
-                .extracting(row -> row.get("id"))
-                .containsExactly(vimeo);
+        assertThat(lookup("VIMEO", "76979871")).extracting(row -> row.get("id")).containsExactly(vimeo.toString());
     }
 
     @Test
@@ -374,6 +374,25 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
         assertThat(section.lines().filter(line -> line.startsWith("\\set"))).hasSizeGreaterThanOrEqualTo(7);
         assertThat(offending).isEmpty();
+    }
+
+    @Test
+    void 찾기와_신고_처리_SQL은_값을_문장에_붙이지_않고_bind_줄로_넘긴다() throws IOException {
+        String lookup = PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 찾기");
+        String takedown = PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 SQL");
+
+        assertThat(lookup).doesNotContain(":'platform'", ":'video_id'").contains("\\bind :platform :video_id \\g");
+        assertThat(takedown)
+                .doesNotContain(":'platform'", ":'video_id'", ":'target_artist_id'")
+                .contains("\\bind :target_artist_id \\g")
+                .contains("\\bind :platform :video_id :target_artist_id \\g");
+    }
+
+    @Test
+    void 신고_처리_뒤_확인_SQL의_takedown_id는_psql_변수로_넘기는_그대로다() throws IOException {
+        assertThat(PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 뒤 확인"))
+                .contains("WHERE id = (:'takedown_id')::uuid")
+                .doesNotContain("\\bind");
     }
 
     @Test
@@ -515,7 +534,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     void 대상을_지정한_신고_처리_뒤_대상이_탈퇴하면_확인_SQL은_0줄이다() throws IOException {
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "사칭 영상");
         List<Map<String, String>> takedown = takedownResultRows(
-                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, artist.getId().toString())));
+                takedown("YOUTUBE", YOUTUBE_ID, artist.getId().toString()));
         String takedownId = takedown.get(0).get("takedown_id");
 
         changeStatus(artist, "WITHDRAWN");
@@ -561,18 +580,14 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         return next < 0 ? runbook.substring(start) : runbook.substring(start, next);
     }
 
-    private static String lookupSql(String platform, String videoId) throws IOException {
-        return block(LOOKUP_BLOCK, "공연 영상 링크 찾기")
-                .replace(":'platform'", "'" + platform + "'")
-                .replace(":'video_id'", "'" + videoId + "'");
+    private List<Map<String, String>> lookup(String platform, String videoId) throws IOException {
+        return PerformanceVideoLinkRunbookSql.lookup(jdbcTemplate, platform, videoId);
     }
 
-    /** runbook "공연 영상 링크 신고 처리 SQL" 절의 SQL에 세 값을 넣은 것. 대상 아티스트가 없으면 빈 문자열이다. */
-    static String takedownSql(String platform, String videoId, String targetArtistId) throws IOException {
-        return block(TAKEDOWN_BLOCK, "공연 영상 링크 신고 처리 SQL")
-                .replace(":'platform'", "'" + platform + "'")
-                .replace(":'video_id'", "'" + videoId + "'")
-                .replace(":'target_artist_id'", "'" + targetArtistId + "'");
+    /** runbook "공연 영상 링크 신고 처리 SQL" 절의 SQL을 세 값으로 돌린다. 대상 아티스트가 없으면 빈 문자열이다. */
+    private List<Map<String, String>> takedown(String platform, String videoId, String targetArtistId)
+            throws IOException {
+        return PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, platform, videoId, targetArtistId);
     }
 
     /** runbook "공연 영상 링크 신고 처리 뒤 확인" 절의 SQL에 신고 처리 기록 ID를 넣은 것. */
@@ -630,17 +645,20 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     /**
-     * 신고 처리 SQL을 링크 삭제 문장({@code WITH t AS}) 앞까지 한 연결에서 돌린 뒤, 다른 연결에서 {@code target}을 탈퇴시키고(잠금을 기다리거나 끝날
+     * 신고 처리 SQL을 링크 삭제 문장({@code WITH t AS}) 앞 단계까지 한 연결에서 돌린 뒤, 다른 연결에서 {@code target}을 탈퇴시키고(잠금을 기다리거나 끝날
      * 때까지), 나머지를 돌린다. 앞부분에서 만료 기록을 잡는 구현은 탈퇴가 링크를 지운 뒤 그 기록을 기다리는 사이 링크를 기다리게 된다. 실패한 연결의
      * SQLState를 "신고 처리 40P01"처럼 모아 돌려준다.
      */
-    private List<String> takedownWhileWithdrawing(String sql, User target) throws Exception {
-        int cut = sql.indexOf("WITH t AS");
+    private List<String> takedownWhileWithdrawing(List<Step> steps, User target) throws Exception {
+        int cut = IntStream.range(0, steps.size())
+                .filter(index -> steps.get(index).sql().contains("WITH t AS"))
+                .findFirst()
+                .orElse(-1);
         assertThat(cut).as("링크 삭제 문장").isPositive();
+        Map<String, String> variables = PerformanceVideoLinkRunbookSql.takedownVariables("YOUTUBE", YOUTUBE_ID, "");
         List<String> failures = new CopyOnWriteArrayList<>();
-        try (Connection takedown = dataSource.getConnection();
-                Statement statement = takedown.createStatement()) {
-            statement.execute(sql.substring(0, cut));
+        try (Connection takedown = dataSource.getConnection()) {
+            PerformanceVideoLinkRunbookSql.run(takedown, steps.subList(0, cut), variables);
             Future<?> withdrawal = executor.submit(() -> {
                 String state = sqlState(() -> changeStatus(target, "WITHDRAWN"));
                 if (!"OK".equals(state)) {
@@ -649,33 +667,33 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
             });
             awaitLockWaitOrDone("UPDATE users", withdrawal);
             try {
-                statement.execute(sql.substring(cut));
+                PerformanceVideoLinkRunbookSql.run(takedown, steps.subList(cut, steps.size()), variables);
             } catch (SQLException e) {
                 failures.add("신고 처리 " + e.getSQLState());
-                statement.execute("ROLLBACK");
             }
             withdrawal.get(WAIT_SECONDS, TimeUnit.SECONDS);
         }
         return failures;
     }
 
-    /** 만료 기록 정리를 링크 삭제 앞에 두었던 옛 runbook의 신고 처리 SQL. 교착을 재현하는 용도다. */
-    private static String oldTakedownSql(String platform, String videoId, String targetArtistId) {
-        return """
+    /** 만료 기록 정리를 링크 삭제 앞에 두었던 옛 runbook의 신고 처리 SQL(지금 runbook과 같은 `\bind` 꼴). 교착을 재현하는 용도다. */
+    private static List<Step> oldTakedownSteps() {
+        return PerformanceVideoLinkRunbookSql.steps("""
                 BEGIN;
                 SET LOCAL lock_timeout = '5s';
                 SELECT id, status FROM users
-                WHERE id = NULLIF(:'target_artist_id', '')::uuid
-                FOR SHARE;
+                WHERE id = NULLIF($1::text, '')::uuid
+                FOR SHARE
+                \\bind :target_artist_id \\g
                 LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
                 DELETE FROM performance_video_link_takedowns
                 WHERE recorded_at < now() - interval '35 days';
                 WITH t AS (
                     INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
-                    SELECT :'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now()
+                    SELECT $1::text, $2::text, NULLIF($3::text, '')::uuid, now()
                     WHERE NOT EXISTS (
                         SELECT 1 FROM users
-                        WHERE id = NULLIF(:'target_artist_id', '')::uuid AND status = 'WITHDRAWN')
+                        WHERE id = NULLIF($3::text, '')::uuid AND status = 'WITHDRAWN')
                     RETURNING id, platform, video_id, artist_id, recorded_at
                 ), d AS (
                     DELETE FROM performance_video_links l
@@ -687,11 +705,10 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                     RETURNING l.id, l.artist_id, l.title
                 )
                 SELECT t.id AS takedown_id, t.recorded_at, d.id AS link_id, d.artist_id, d.title
-                FROM t LEFT JOIN d ON true;
+                FROM t LEFT JOIN d ON true
+                \\bind :platform :video_id :target_artist_id \\g
                 COMMIT;
-                """.replace(":'platform'", "'" + platform + "'")
-                .replace(":'video_id'", "'" + videoId + "'")
-                .replace(":'target_artist_id'", "'" + targetArtistId + "'");
+                """);
     }
 
     private UUID insertTakedown(String recordedAtSql) {
