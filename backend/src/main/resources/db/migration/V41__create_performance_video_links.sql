@@ -7,6 +7,8 @@ SET LOCAL lock_timeout = '3s';
 
 CREATE TABLE performance_video_links (
     id         UUID        PRIMARY KEY,
+    -- 등록 번호(ADR 15번): 같은 영상 제외의 순서. 모든 삽입 경로에서 DB가 매긴다. 표 복원만 OVERRIDING SYSTEM VALUE로 옮긴다.
+    seq        BIGINT      GENERATED ALWAYS AS IDENTITY,
     artist_id  UUID        NOT NULL REFERENCES users (id),
     platform   TEXT        NOT NULL,
     video_id   TEXT        NOT NULL,
@@ -125,22 +127,26 @@ CREATE TABLE performance_video_link_deletions (
     artist_id  UUID        NOT NULL,
     platform   TEXT,
     video_id   TEXT,
+    link_seq   BIGINT,
     deleted_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (id, artist_id),
-    CHECK ((platform IS NULL) = (video_id IS NULL))
+    CHECK ((platform IS NULL) = (video_id IS NULL) AND (platform IS NULL) = (link_seq IS NULL))
 );
 -- 35일 정리가 만료된 기록만 찾는 색인이다. 없으면 삭제마다 이 표 전체를 읽는다.
 CREATE INDEX idx_performance_video_link_deletions_deleted_at
     ON performance_video_link_deletions (deleted_at);
+-- 탈퇴 트리거가 artist_id로 찾는다. 0행 기록은 링크 상한으로 묶이지 않아 쌓이므로 색인이 없으면 탈퇴마다 표 전체를 읽는다.
+CREATE INDEX idx_performance_video_link_deletions_artist_id
+    ON performance_video_link_deletions (artist_id);
 
 CREATE FUNCTION performance_video_links_record_deletion() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, platform, video_id, deleted_at)'
-                   ' VALUES ($1, $2, $3, $4, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
-        USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id;
+    EXECUTE format('INSERT INTO %I.performance_video_link_deletions (id, artist_id, platform, video_id, link_seq, deleted_at)'
+                   ' VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT (id, artist_id) DO NOTHING', TG_TABLE_SCHEMA)
+        USING OLD.id, OLD.artist_id, OLD.platform, OLD.video_id, OLD.seq;
     RETURN NULL;
 END $$;
 
@@ -203,7 +209,12 @@ CREATE TABLE performance_video_link_takedowns (
     platform    TEXT        NOT NULL CHECK (platform IN ('YOUTUBE', 'VIMEO')),
     video_id    TEXT        NOT NULL,
     artist_id   UUID        REFERENCES users (id),
-    recorded_at TIMESTAMPTZ NOT NULL
+    recorded_at TIMESTAMPTZ NOT NULL,
+    -- 링크 표와 같은 형식. 잘못 옮긴 영상 ID는 기록되지 않고 SQL이 실패한다.
+    CHECK (
+        (platform = 'YOUTUBE' AND video_id ~ '^[A-Za-z0-9_-]{11}$')
+        OR (platform = 'VIMEO' AND video_id ~ '^[0-9]{6,12}$')
+    )
 );
 
 CREATE CONSTRAINT TRIGGER trg_performance_video_link_takedowns_commit_age

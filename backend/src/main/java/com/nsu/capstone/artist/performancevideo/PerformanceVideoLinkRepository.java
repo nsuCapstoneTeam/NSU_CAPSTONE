@@ -75,16 +75,17 @@ class PerformanceVideoLinkRepository {
      * 함께 지워지지 않게 한다. 요청한 아티스트가 탈퇴했으면 기록하지 않는다(탈퇴 트리거가 지운 기록이 남은 토큰으로 되살아나지 않게). 35일보다 오래된 기록의 정리는 기록 표의 지연 제약 트리거가 커밋 때 한다(기다리면 교착하므로 트랜잭션 중간에 하지 않는다).
      */
     void delete(UUID artistId, UUID id) {
+        // 탈퇴 UPDATE와 순서를 정한다. 잠금은 users → 링크 → 기록 순이다(탈퇴 트리거·복원·신고 처리와 같다). 링크 표를 먼저 잡은 채 users를
+        // 기다리면 다른 연결과 서로 기다릴 수 있어, 지울 행이 있든 없든 users를 먼저 잡는다. 다음 문장은 새 스냅숏이라 잠금을 기다린 뒤의 탈퇴가 보인다.
+        jdbc.sql("SELECT 1 FROM users WHERE id = :artistId FOR SHARE")
+                .param("artistId", artistId)
+                .query()
+                .listOfRows();
         int deleted = jdbc.sql("DELETE FROM performance_video_links WHERE id = :id AND artist_id = :artistId")
                 .param("id", id)
                 .param("artistId", artistId)
                 .update();
         if (deleted == 0) {
-            // 탈퇴 UPDATE와 순서를 정한다. 잠금은 users → 기록 순이다(탈퇴 트리거와 같다). 다음 문장은 새 스냅숏이라 잠금을 기다린 뒤의 탈퇴가 보인다.
-            jdbc.sql("SELECT 1 FROM users WHERE id = :artistId FOR SHARE")
-                    .param("artistId", artistId)
-                    .query()
-                    .listOfRows();
             jdbc.sql("""
                             INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at)
                             SELECT :id, :artistId, now()

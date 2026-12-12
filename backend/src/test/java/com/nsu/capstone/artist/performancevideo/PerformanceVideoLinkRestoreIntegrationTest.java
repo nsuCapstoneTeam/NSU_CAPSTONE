@@ -17,6 +17,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
@@ -32,6 +33,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
 
     private static final String GUARD_TRIGGER = "trg_performance_video_links_insert_guard";
     private static final String COMMIT_AGE_TRIGGER = "trg_performance_video_links_commit_age";
+    private static final AtomicLong BACKUP_SEQ = new AtomicLong(1_000_000);
 
     @Autowired
     DataSource dataSource;
@@ -328,8 +330,8 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 + " VALUES ('YOUTUBE', 'KKKKKKKKK01', NULL, now() - interval '1 hour')");
         UUID beforeRecord = UUID.randomUUID();
         List<String> backup =
-                List.of("('%s', '%s', 'YOUTUBE', 'KKKKKKKKK01', NULL, '백업 영상', now() - interval '2 hours')"
-                        .formatted(beforeRecord, artist.getId()));
+                List.of("('%s', %d, '%s', 'YOUTUBE', 'KKKKKKKKK01', NULL, '백업 영상', now() - interval '2 hours')"
+                        .formatted(beforeRecord, BACKUP_SEQ.incrementAndGet(), artist.getId()));
 
         restore(backup);
 
@@ -551,6 +553,28 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 .andExpect(jsonPath("$.items.length()").value(0));
     }
 
+    @Test
+    void 운영자_SQL이_더_작은_UUID로_다시_넣고_지운_같은_영상도_백업_행을_되살리지_않는다() throws Exception {
+        UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+        UUID smallerThanLost = UUID.fromString("00000000-0000-7000-8000-000000000001");
+        jdbcTemplate.update(
+                "INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)"
+                        + " VALUES (?, ?, 'YOUTUBE', 'MMMMMMMMM01', '다시 넣은 영상', now())",
+                smallerThanLost,
+                artist.getId());
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", smallerThanLost);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
     private void restore(List<String> backupRows) throws SQLException {
         restore(backupRows, null);
     }
@@ -599,7 +623,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute("CREATE TEMP TABLE performance_video_links_restore (LIKE performance_video_links)"
                         + " ON COMMIT DROP");
                 statement.execute("INSERT INTO performance_video_links_restore"
-                        + " (id, artist_id, platform, video_id, vimeo_hash, title, created_at) VALUES "
+                        + " (id, seq, artist_id, platform, video_id, vimeo_hash, title, created_at) VALUES "
                         + String.join(", ", backupRows));
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r
@@ -632,7 +656,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d
                         WHERE r.artist_id = d.artist_id AND r.platform = d.platform AND r.video_id = d.video_id
-                          AND d.id > r.id""");
+                          AND d.link_seq > r.seq""");
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t
                         WHERE r.platform = t.platform AND r.video_id = t.video_id
@@ -643,7 +667,9 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                            OR (r.artist_id = l.artist_id AND r.platform = l.platform AND r.video_id = l.video_id)""");
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + GUARD_TRIGGER);
                 statement.execute("ALTER TABLE performance_video_links DISABLE TRIGGER " + COMMIT_AGE_TRIGGER);
-                statement.execute("INSERT INTO performance_video_links SELECT * FROM performance_video_links_restore");
+                statement.execute("INSERT INTO performance_video_links OVERRIDING SYSTEM VALUE"
+                        + " SELECT id, seq, artist_id, platform, video_id, vimeo_hash, title, created_at"
+                        + " FROM performance_video_links_restore");
                 statement.execute("""
                         DO $$
                         BEGIN
@@ -693,13 +719,14 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
     /** 지금 표의 행을 백업 파일의 행처럼 VALUES 한 줄씩 뜬다. */
     private List<String> backupOfTable() {
         return jdbcTemplate.queryForList(
-                "SELECT format('(%L, %L, %L, %L, %L, %L, %L)', id, artist_id, platform, video_id, vimeo_hash, title,"
-                        + " created_at) FROM performance_video_links",
+                "SELECT format('(%L, %L, %L, %L, %L, %L, %L, %L)', id, seq, artist_id, platform, video_id, vimeo_hash,"
+                        + " title, created_at) FROM performance_video_links",
                 String.class);
     }
 
     private static String backupRow(UUID id, UUID artistId, String videoId) {
-        return "('%s', '%s', 'YOUTUBE', '%s', NULL, '백업 영상', now())".formatted(id, artistId, videoId);
+        return "('%s', %d, '%s', 'YOUTUBE', '%s', NULL, '백업 영상', now())"
+                .formatted(id, BACKUP_SEQ.incrementAndGet(), artistId, videoId);
     }
 
     private long recordCount(UUID id) {

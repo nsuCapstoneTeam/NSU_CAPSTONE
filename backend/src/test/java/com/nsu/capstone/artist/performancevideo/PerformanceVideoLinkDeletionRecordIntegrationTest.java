@@ -179,6 +179,32 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
+    void 지울_링크가_있어도_삭제는_링크_행을_잡기_전에_users_행의_잠금을_기다린다() throws Exception {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        try (Connection holder = dataSource.getConnection();
+                Statement statement = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            statement.execute("SELECT 1 FROM users WHERE id = '" + artist.getId() + "' FOR NO KEY UPDATE");
+            Future<?> delete = executor.submit(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(status -> repository.delete(artist.getId(), link)));
+
+            awaitLockWait("FOR SHARE", delete);
+
+            assertThat(jdbcTemplate.queryForList(
+                            "SELECT id FROM performance_video_links WHERE id = ? FOR UPDATE SKIP LOCKED",
+                            UUID.class,
+                            link))
+                    .as("기다리는 동안 삭제가 링크 행을 잡지 않았다")
+                    .containsExactly(link);
+            holder.commit();
+            delete.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        assertThat(linkRows(artist)).isZero();
+    }
+
+    @Test
     void 탈퇴가_users_행을_잡은_동안_삭제는_기다리고_탈퇴가_커밋되면_기록하지_않는다() throws Exception {
         UUID missing = UUID.randomUUID();
 
@@ -335,12 +361,12 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 기록_표에는_id와_소유_아티스트와_플랫폼과_영상_ID와_지운_시각_다섯_칸만_있고_제목_칸은_없다() {
+    void 기록_표에는_id와_소유_아티스트와_플랫폼과_영상_ID와_등록_번호와_지운_시각_여섯_칸만_있고_제목_칸은_없다() {
         assertThat(jdbcTemplate.queryForList(
                         "SELECT column_name FROM information_schema.columns"
                                 + " WHERE table_schema = 'public' AND table_name = 'performance_video_link_deletions'",
                         String.class))
-                .containsExactlyInAnyOrder("id", "artist_id", "platform", "video_id", "deleted_at");
+                .containsExactlyInAnyOrder("id", "artist_id", "platform", "video_id", "link_seq", "deleted_at");
     }
 
     @Test
@@ -354,11 +380,12 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 기록_표는_플랫폼과_영상_ID가_둘_다_있거나_둘_다_없어야_한다() {
-        assertThat(sqlStateOfInsert("'YOUTUBE', NULL")).as("플랫폼만").isEqualTo("23514");
-        assertThat(sqlStateOfInsert("NULL, 'dQw4w9WgXcQ'")).as("영상 ID만").isEqualTo("23514");
-        assertThat(sqlStateOfInsert("NULL, NULL")).as("둘 다 없음").isNull();
-        assertThat(sqlStateOfInsert("'YOUTUBE', 'dQw4w9WgXcQ'")).as("둘 다 있음").isNull();
+    void 기록_표는_플랫폼과_영상_ID와_등록_번호가_셋_다_있거나_셋_다_없어야_한다() {
+        assertThat(sqlStateOfInsert("'YOUTUBE', NULL, NULL")).as("플랫폼만").isEqualTo("23514");
+        assertThat(sqlStateOfInsert("NULL, 'dQw4w9WgXcQ', NULL")).as("영상 ID만").isEqualTo("23514");
+        assertThat(sqlStateOfInsert("NULL, NULL, 5")).as("등록 번호만").isEqualTo("23514");
+        assertThat(sqlStateOfInsert("NULL, NULL, NULL")).as("셋 다 없음").isNull();
+        assertThat(sqlStateOfInsert("'YOUTUBE', 'dQw4w9WgXcQ', 5")).as("셋 다 있음").isNull();
     }
 
     @Test
@@ -383,6 +410,30 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
         assertThat(jdbcTemplate.queryForList(
                         "SELECT artist_id FROM performance_video_link_deletions WHERE id = ?", UUID.class, link))
                 .containsExactly(artist.getId());
+    }
+
+    @Test
+    void 링크를_지우면_기록에_그_링크의_등록_번호가_남는다() {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+        Long seq =
+                jdbcTemplate.queryForObject("SELECT seq FROM performance_video_links WHERE id = ?", Long.class, link);
+
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", link);
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT link_seq FROM performance_video_link_deletions WHERE id = ?", Long.class, link))
+                .containsExactly(seq);
+    }
+
+    @Test
+    void 앱의_0행_삭제_기록에는_등록_번호가_없다() throws Exception {
+        UUID missing = UUID.randomUUID();
+
+        deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
+
+        assertThat(jdbcTemplate.queryForList(
+                        "SELECT link_seq FROM performance_video_link_deletions WHERE id = ?", Long.class, missing))
+                .containsExactly((Long) null);
     }
 
     private static void sleepQuietly(long millis) {
@@ -430,7 +481,7 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     private String sqlStateOfInsert(String platformAndVideoId) {
         try {
             jdbcTemplate.update(
-                    "INSERT INTO performance_video_link_deletions (id, artist_id, platform, video_id, deleted_at)"
+                    "INSERT INTO performance_video_link_deletions (id, artist_id, platform, video_id, link_seq, deleted_at)"
                             + " VALUES ('" + UUID.randomUUID() + "', '" + artist.getId() + "', " + platformAndVideoId
                             + ", now())");
             return null;
