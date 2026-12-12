@@ -27,6 +27,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -133,8 +134,9 @@ public class BoardPostController {
                     @RequestParam(required = false)
                     String size,
             @Parameter(schema = @Schema(implementation = BoardCategory.class)) @RequestParam(required = false)
-                    String category) {
-        return BoardPostSliceResponse.from(posts.list(userId(jwt), cursor, size, category));
+                    String category,
+            @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> query) {
+        return BoardPostSliceResponse.from(posts.list(userId(jwt), cursor, size, category, query.getFirst("q")));
     }
 
     @GetMapping("/{postId}")

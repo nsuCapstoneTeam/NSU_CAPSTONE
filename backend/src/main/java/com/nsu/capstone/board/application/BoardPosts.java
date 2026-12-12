@@ -4,6 +4,7 @@ import com.nsu.capstone.community.author.AuthorDisplay;
 import com.nsu.capstone.community.author.CommunityAuthors;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
+import com.nsu.capstone.global.text.LikePattern;
 import com.nsu.capstone.identity.support.UuidV7Generator;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -52,20 +53,31 @@ public class BoardPosts {
         });
     }
 
-    /** 쿼리 값을 먼저 검사하고, 맞으면 한 스냅숏에서 읽는다. */
+    /** 쿼리 값을 먼저 검사하고, 맞으면 한 스냅숏에서 읽는다. {@code rawQuery}가 있으면 검색어에 맞는 글만 읽는다. */
     public BoardPostSlice list(
-            UUID callerId, @Nullable String rawCursor, @Nullable String rawSize, @Nullable String rawCategory) {
+            UUID callerId,
+            @Nullable String rawCursor,
+            @Nullable String rawSize,
+            @Nullable String rawCategory,
+            @Nullable String rawQuery) {
         PageSize size = PageSize.parse(rawSize);
         PostCursor cursor = PostCursor.parse(rawCursor);
         BoardCategory category = rawCategory == null ? null : PostDraft.category(rawCategory);
+        LikePattern pattern = rawQuery == null ? null : LikePattern.containing(PostDraft.title(rawQuery));
         // 격리 수준을 정한 트랜잭션은 시작할 때 연결을 빌린다. 틀린 값의 400이 연결을 빌리지 않게 검사를 트랜잭션 밖에 둔다
-        return readOnlySnapshot().execute(status -> page(callerId, category, cursor, size));
+        return readOnlySnapshot().execute(status -> page(callerId, category, cursor, size, pattern));
     }
 
     private BoardPostSlice page(
-            UUID callerId, @Nullable BoardCategory category, @Nullable PostCursor cursor, PageSize size) {
+            UUID callerId,
+            @Nullable BoardCategory category,
+            @Nullable PostCursor cursor,
+            PageSize size,
+            @Nullable LikePattern pattern) {
         // 한 건 더 읽어 다음 쪽이 있는지 안다. 그래야 마지막 쪽 뒤에 빈 쪽이 오지 않는다
-        List<BoardPost> fetched = store.latest(category, cursor, size.value() + 1);
+        List<BoardPost> fetched = pattern == null
+                ? store.latest(category, cursor, size.value() + 1)
+                : store.search(category, cursor, size.value() + 1, pattern);
         boolean hasNext = fetched.size() > size.value();
         List<BoardPost> page = hasNext ? fetched.subList(0, size.value()) : fetched;
         // 작성자 이름은 한 쪽에 한 번 모아 읽는다. 쪽 하나의 SQL 문장 수가 작성자 수와 관계없이 같다(14 §13.3)
