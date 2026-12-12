@@ -224,9 +224,9 @@ WHERE platform = :'platform'
 지울 대상이 정해지면(권리 침해, 사칭 대상 특정, 사칭 대상 불명 24시간) 이 SQL을 한 번 실행한다. 한 트랜잭션에서 다음을 한다.
 
 1. 대상 아티스트가 있으면 그 `users` 행을 잠그고 상태를 본다.
-2. 35일보다 오래된 신고 처리 기록을 지운다.
-3. 신고 처리 기록(`performance_video_link_takedowns`)을 한 줄 남긴다. 대상 아티스트가 이미 탈퇴했으면 남기지 않는다.
-4. 같은 문장에서 그 기록의 조건에 맞는 링크를 지운다. 조건은 플랫폼과 영상 ID가 같고, 대상 아티스트가 비었거나 같고, 기록 시각 이전에 추가된(`created_at <= recorded_at`) 행이다.
+2. 신고 처리 기록(`performance_video_link_takedowns`)을 한 줄 남긴다. 대상 아티스트가 이미 탈퇴했으면 남기지 않는다.
+3. 같은 문장에서 그 기록의 조건에 맞는 링크를 지운다. 조건은 플랫폼과 영상 ID가 같고, 대상 아티스트가 비었거나 같고, 기록 시각 이전에 추가된(`created_at <= recorded_at`) 행이다.
+4. 마지막에 35일보다 오래된 신고 처리 기록을 지운다. 다른 트랜잭션이 잠근 기록은 건너뛴다.
 
 기록과 삭제가 한 트랜잭션이라 기록만 남고 지우지 않은 틈이 없다. 표만 백업에서 되돌리는 복원([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 15번)도 같은 조건으로 행을 빼므로, 지운 링크가 되살아나지 않는다. 사고로 행이 사라진 동안 실행해 지운 줄이 0개여도 기록이 남아 복원을 막는다.
 
@@ -235,6 +235,7 @@ WHERE platform = :'platform'
 - `target_artist_id`도 신고자가 보낸 프로필 주소에서 온 믿을 수 없는 입력이다. `\set` 줄에 붙이기 전에 값이 UUID 모양(16진수 소문자와 `-`로 된 36자, `8-4-4-4-12`)인지 눈으로 확인한다. 이 확인은 건너뛰지 않는다. 다른 문자가 하나라도 있으면(특히 작은따옴표 `'`, 역슬래시 `\`) 붙이지 않고 조회하지도 않는다. 신고자에게 프로필 주소를 다시 받는다. `::uuid` 변환은 psql이 `\set` 줄을 해석한 뒤에 돌므로 이 확인을 대신하지 못한다.
 - 기록 시각 이전에 추가된 링크만 대상이다. 신고 뒤 아티스트가 다시 넣은 링크는 지우지 않는다(ADR external_links/01 11번).
 - 대상 아티스트의 `users` 행, 링크 표, 기록 표 순으로 잠근다. 표 복원과 같은 순서라 서로 기다리다 교착하지 않는다.
+- 오래된 기록 정리는 링크를 지운 뒤 마지막에 한다. 앞에 두면 탈퇴와 서로 기다리다 교착할 수 있다(ADR external_links/01 15번).
 - 기록 표에 쓴 트랜잭션은 시작한 지 1시간이 지나 커밋하면 DB가 커밋을 거절한다. 이 SQL은 한 번에 끝까지 실행하고, `BEGIN` 뒤에 멈춰 두지 않는다.
 - 표 복원이 진행 중이면 복원이 커밋될 때까지 기다리다 5초 뒤 실패할 수 있다. 실패하면 아무것도 바뀌지 않았다. 다시 실행하면 복원된 행을 지운다.
 - 대상 아티스트가 탈퇴하면 DB가 그 아티스트의 기록을 지운다.
@@ -252,8 +253,6 @@ SELECT id, status FROM users
 WHERE id = NULLIF(:'target_artist_id', '')::uuid
 FOR SHARE;
 LOCK TABLE performance_video_links IN ROW EXCLUSIVE MODE;
-DELETE FROM performance_video_link_takedowns
-WHERE recorded_at < now() - interval '35 days';
 WITH t AS (
     INSERT INTO performance_video_link_takedowns (platform, video_id, artist_id, recorded_at)
     SELECT :'platform', :'video_id', NULLIF(:'target_artist_id', '')::uuid, now()
@@ -272,6 +271,11 @@ WITH t AS (
 )
 SELECT t.id AS takedown_id, t.recorded_at, d.id AS link_id, d.artist_id, d.title
 FROM t LEFT JOIN d ON true;
+DELETE FROM performance_video_link_takedowns
+WHERE id IN (
+    SELECT id FROM performance_video_link_takedowns
+    WHERE recorded_at < now() - interval '35 days'
+    FOR UPDATE SKIP LOCKED);
 COMMIT;
 ```
 
