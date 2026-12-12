@@ -283,15 +283,33 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 신고_처리_SQL에_없는_아티스트_ID를_넣으면_실패하고_기록도_링크_삭제도_없다() throws IOException {
+    void 신고_처리_SQL에_없는_아티스트_ID를_넣으면_결과_줄도_기록도_링크_삭제도_없다() throws IOException {
         UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
-        String sql = takedownSql("YOUTUBE", YOUTUBE_ID, UUID.randomUUID().toString());
 
-        assertThat(sqlState(() -> runQuery(sql))).isEqualTo("23503");
+        List<Map<String, String>> rows =
+                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, UUID.randomUUID().toString()));
 
-        assertThat(ids()).containsExactly(link);
+        assertThat(takedownResultRows(rows)).as("처리 결과 줄").isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("신고 처리 기록")
                 .isZero();
+        assertThat(ids()).as("남은 링크").containsExactly(link);
+    }
+
+    @Test
+    void 신고_처리_SQL의_대상_ID가_행사_담당자_계정이면_결과_줄도_기록도_링크_삭제도_없다() throws IOException {
+        User partner = newUser(UserRole.EVENT_PARTNER, "runbook-partner@example.com");
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        List<Map<String, String>> rows =
+                runQuery(takedownSql("YOUTUBE", YOUTUBE_ID, partner.getId().toString()));
+
+        assertThat(rows).as("첫 결과는 대상 계정의 역할을 보여 준다").anyMatch(row -> "EVENT_PARTNER".equals(row.get("role")));
+        assertThat(takedownResultRows(rows)).as("처리 결과 줄").isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("신고 처리 기록")
+                .isZero();
+        assertThat(ids()).as("남은 링크").containsExactly(link);
     }
 
     @Test
@@ -340,8 +358,18 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
         assertThat(takedown)
                 .doesNotContain("결과는 언제나 한 줄 이상이다")
-                .contains("처리 결과가 0줄이면 대상 아티스트가 이미 탈퇴했다")
+                .contains("`role`이 `ARTIST`이고 `status`가 `WITHDRAWN`이면 대상 아티스트가 이미 탈퇴했다")
                 .contains("대상 아티스트의 `users` 행, 링크 표, 기록 표 순으로 잠근다");
+    }
+
+    @Test
+    void 신고_처리_절은_대상이_아티스트가_아니거나_없으면_대상_재확인으로_적고_처리_완료로_회신하지_않는다고_적는다() throws IOException {
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+
+        assertThat(takedown)
+                .contains("`role`이 `ARTIST`가 아니면 사칭 대상을 잘못 특정했다")
+                .contains("처리 완료로 회신하지 않는다")
+                .contains("\"대상 재확인\"");
     }
 
     @Test
