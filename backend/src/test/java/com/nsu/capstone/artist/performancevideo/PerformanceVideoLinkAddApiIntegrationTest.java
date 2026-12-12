@@ -3,6 +3,8 @@ package com.nsu.capstone.artist.performancevideo;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
+import java.util.UUID;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 
@@ -49,6 +51,40 @@ class PerformanceVideoLinkAddApiIntegrationTest extends PerformanceVideoLinkInte
                 .andExpect(jsonPath("$.items[0].url").value("https://vimeo.com/123456789/abcdef1234"))
                 .andExpect(jsonPath("$.items[1].id").value(youtube))
                 .andExpect(jsonPath("$.items[1].url").value("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    }
+
+    @Test
+    void 등록_시각_순서와_UUID_순서가_반대여도_등록_시각이_늦은_것이_앞이다() throws Exception {
+        // 요청 한도가 시계를 쓰므로 시계를 되돌리는 API 요청은 429가 된다. 운영자 SQL처럼 시각과 id를 정해 넣는다
+        UUID smallerId = UUID.fromString("00000000-0000-7000-8000-000000000001");
+        UUID largerId = UUID.fromString("00000000-0000-7000-8000-000000000002");
+        insertRowAt(smallerId, YOUTUBE_ID, "늦게 등록", Duration.ofHours(1));
+        insertRowAt(largerId, "AAAAAAAAA01", "일찍 등록", Duration.ZERO);
+
+        getLinks(artist, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(smallerId.toString()))
+                .andExpect(jsonPath("$.items[1].id").value(largerId.toString()));
+    }
+
+    private void insertRowAt(UUID id, String videoId, String title, Duration afterNow) {
+        jdbcTemplate.update("""
+                INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)
+                VALUES (?, ?, 'YOUTUBE', ?, ?, now() + CAST(? AS interval))""", id, artist.getId(), videoId, title, afterNow.toSeconds() + " seconds");
+    }
+
+    @Test
+    void 등록_시각이_같으면_id가_큰_것이_앞이다() throws Exception {
+        // 색인 순서(VIMEO < YOUTUBE)가 id 내림차순과 반대가 되게 먼저 넣는 쪽을 VIMEO로 한다
+        String first = addedId(artist, "https://vimeo.com/123456789", "먼저");
+        String second = addedId(artist, "https://youtu.be/dQw4w9WgXcQ", "나중");
+
+        String larger = first.compareTo(second) > 0 ? first : second;
+        String smaller = larger.equals(first) ? second : first;
+        getLinks(artist, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(larger))
+                .andExpect(jsonPath("$.items[1].id").value(smaller));
     }
 
     @Test
