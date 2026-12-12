@@ -310,7 +310,7 @@ SET LOCAL lock_timeout = '5s';
 WITH t AS (
     SELECT id, platform, video_id, artist_id, recorded_at
     FROM performance_video_link_takedowns
-    WHERE id = (:'takedown_id')::uuid
+    WHERE id = $1::uuid
 ), d AS (
     DELETE FROM performance_video_links l
     USING t
@@ -321,18 +321,20 @@ WITH t AS (
     RETURNING l.id, l.artist_id, l.title
 )
 SELECT t.id AS takedown_id, t.recorded_at, d.id AS link_id, d.artist_id, d.title
-FROM t LEFT JOIN d ON true;
+FROM t LEFT JOIN d ON true
+\bind :takedown_id \g
 COMMIT;
 ```
 
 - `link_id`가 빈 한 줄이면 끝났다. 신고자에게 회신한다.
 - `link_id`가 있는 줄은 이번에 지운 링크다. 그 아티스트에게도 알린다. 이 SQL을 다시 실행해 빈 한 줄이 나오면 끝낸다.
 - 아무 줄도 나오지 않으면 접수 기록의 대상 아티스트 ID(`target_artist_id`)부터 본다.
-  - 대상 아티스트 ID가 있으면 아래 SQL로 상태를 본다. 값을 SQL 문장에 붙여 넣지 않고 `\set`으로 넘기며, 붙이기 전에 신고 처리 SQL과 같은 UUID 모양 확인을 한다.
+  - 대상 아티스트 ID가 있으면 아래 SQL로 상태를 본다. 값을 SQL 문장에 붙여 넣지 않고 `\set`과 `\bind`로 넘기며(신고 처리 SQL과 같은 이유), 붙이기 전에 신고 처리 SQL과 같은 UUID 모양 확인을 한다.
 
     ```sql
     \set target_artist_id '00000000-0000-0000-0000-000000000000'
-    SELECT status FROM users WHERE id = (:'target_artist_id')::uuid;
+    SELECT status FROM users WHERE id = $1::uuid
+    \bind :target_artist_id \g
     ```
 
     `WITHDRAWN`이면 신고 처리 뒤 확인 전에 탈퇴했다. 탈퇴 때 DB가 그 아티스트의 링크와 이 신고 처리 기록을 함께 지웠다. 접수 기록에 "대상 탈퇴"를 적고 신고자에게 회신한다.
