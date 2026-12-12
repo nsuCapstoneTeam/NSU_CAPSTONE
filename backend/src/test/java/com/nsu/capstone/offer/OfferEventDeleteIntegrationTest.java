@@ -69,7 +69,7 @@ class OfferEventDeleteIntegrationTest extends OfferIntegrationTestBase {
     }
 
     @Test
-    void 삭제가_아티스트_정지의_커밋을_기다리고_정지가_커밋되면_삭제된다() throws Exception {
+    void 정지가_커밋되기_전이면_아티스트가_아직_ACTIVE라_기다리지_않고_409이고_행사는_남는다() throws Exception {
         UUID eventId = newEvent();
         insertOffer(UUID.randomUUID(), eventId, partner, artist, "ARTIST", "SENT");
 
@@ -82,32 +82,6 @@ class OfferEventDeleteIntegrationTest extends OfferIntegrationTestBase {
                     throw new IllegalStateException(exception);
                 }
             });
-            awaitLockWait("FOR SHARE OF u");
-            assertThat(deletion).isNotDone();
-
-            suspension.commit();
-
-            assertThat(deletion.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(204);
-        }
-    }
-
-    @Test
-    void 삭제가_기다리던_정지가_롤백되면_아티스트가_ACTIVE라_409이고_행사는_남는다() throws Exception {
-        UUID eventId = newEvent();
-        insertOffer(UUID.randomUUID(), eventId, partner, artist, "ARTIST", "SENT");
-
-        try (HeldLock suspension =
-                new HeldLock("UPDATE users SET status = 'SUSPENDED' WHERE id = '" + artist.getId() + "'")) {
-            var deletion = CompletableFuture.supplyAsync(() -> {
-                try {
-                    return deleteEvent(eventId).andReturn().getResponse().getStatus();
-                } catch (Exception exception) {
-                    throw new IllegalStateException(exception);
-                }
-            });
-            awaitLockWait("FOR SHARE OF u");
-
-            suspension.close();
 
             assertThat(deletion.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(409);
         }

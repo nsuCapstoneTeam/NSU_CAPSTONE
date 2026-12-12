@@ -15,6 +15,6 @@ class OfferEventGuard implements HasOffers {
 
     @Override
     public boolean exists(UUID eventId) {
-        return table.lockActiveArtistsOf(eventId);
+        return table.hasVisibleOffers(eventId);
     }
 }

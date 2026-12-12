@@ -147,17 +147,31 @@ public class OfferTable {
     }
 
     /**
-     * 행사의 섭외 건 중 아티스트가 ACTIVE인 것이 있으면 그 아티스트의 users 행을 id 순서로 FOR SHARE 잠그고 true다. 잠그는
-     * 순서를 정해 두면 정지·탈퇴를 처리하는 쪽과 교착하지 않는다.
+     * 행사에 보이는(아티스트가 ACTIVE인) 섭외 건이 있는지 본다. 먼저 잠그지 않고 보아, 있으면 다른 아티스트의 계정 잠금을
+     * 기다리지 않고 true다. 없을 때만 그 행사 섭외 건의 아티스트 users 행을 중복 없이 id 순서로 FOR SHARE 잠근 뒤 ACTIVE를
+     * 다시 본다. 잠그면 정지 해제가 이 트랜잭션이 끝날 때까지 기다리고, 잠그는 순서를 정해 두면 정지·탈퇴를 처리하는 쪽과
+     * 교착하지 않는다(ADR offers/00 D17).
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean lockActiveArtistsOf(UUID eventId) {
-        return !jdbc.sql("""
-                        SELECT u.id FROM users u
+    public boolean hasVisibleOffers(UUID eventId) {
+        boolean visible = jdbc.sql("""
+                        SELECT 1 FROM users u
                          WHERE u.id IN (SELECT o.artist_id FROM offers o WHERE o.event_id = :eventId)
                            AND u.status = 'ACTIVE'
+                         LIMIT 1""")
+                .param("eventId", eventId)
+                .query(Integer.class)
+                .optional()
+                .isPresent();
+        if (visible) {
+            return true;
+        }
+        return jdbc.sql("""
+                        SELECT u.status FROM users u
+                         WHERE u.id IN (SELECT o.artist_id FROM offers o WHERE o.event_id = :eventId)
                          ORDER BY u.id
-                           FOR SHARE OF u""").param("eventId", eventId).query(UUID.class).list().isEmpty();
+                           FOR SHARE OF u""").param("eventId", eventId).query(String.class).list().stream()
+                .anyMatch("ACTIVE"::equals);
     }
 
     /** 그 사용자가 지금 ACTIVE인지 잠그지 않고 읽는다. */
