@@ -188,7 +188,7 @@ class ConnectionWaitServerBusyIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void eventDetailBorrowsOneConnectionWhenThePoolIsFree() throws Exception {
+    void eventDetailBorrowsTwoConnectionsWhenThePoolIsFree() throws Exception {
         java.util.Map<String, Object> body = validBody();
         body.put("visibility", "PRIVATE");
         String privateId = registeredId(body);
@@ -197,7 +197,8 @@ class ConnectionWaitServerBusyIntegrationTest extends EventIntegrationTestBase {
 
         perform(get("/api/v1/events/{id}", privateId).header("Authorization", bearer(artist)));
 
-        assertThat(borrows.count() - before).isEqualTo(1);
+        // 탈퇴 확인 필터의 계정 조회 1번 + 처리기 트랜잭션 시작 1번(ADR db_timeouts/01 연결을 빌리는 횟수)
+        assertThat(borrows.count() - before).isEqualTo(2);
     }
 
     /** 시연 서버 쓰기 판정(DemoWriteFilter)이 처리기와 같은 응답을 쓰는지 본다(ADR db_timeouts/03 시험 9). */
