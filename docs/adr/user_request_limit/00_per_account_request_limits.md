@@ -42,6 +42,7 @@
 | `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
 | `SAVED_ARTIST` | `PUT`·`DELETE /api/v1/me/saved-artists/{artistId}`(관심 아티스트, NSU-235) | 20 | 10초마다 1 | 380 | `MEMORY_FALLBACK` |
 | `PERFORMANCE_VIDEO_LINK` | `POST /api/v1/me/performance-video-links`, `DELETE /api/v1/me/performance-video-links/{performanceVideoLinkId}`(공연 영상 링크, NSU-234) | 20 | 30초마다 1 | 140 | `MEMORY_FALLBACK` |
+| `WITHDRAWAL` | `POST /api/v1/me/withdrawal`, `POST /api/v1/me/withdrawal/phone-verification/send`(회원 탈퇴, NSU-167) | 5 | 5분마다 1 | 17 | `MEMORY_FALLBACK` |
 
 \* 이 서버가 Redis로 세는 동안 어떤 1시간 구간에서도 넘지 않는 수다. `capacity` + 3600초 ÷ `refill-every`로 계산한다. 서버 메모리로 세는 동안(Redis 장애, 기동 직후 첫 탐침 전, 기한 초과 뒤 10초, 동시 호출 상한 거절)의 예외는 6번에 있다.
 
@@ -50,6 +51,7 @@
 - `COMMENT`는 그 API가 main에 들어올 때 상수와 설정을 더한다("구현 범위와 순서"). `IDENTITY_VERIFICATION`은 NSU-177에서 더했다. `RECOMMENDATION`은 NSU-63(#321)에서 더했고 근거는 [recommendation_generation/00](../recommendation_generation/00_recommendation_generation.md) §4다. `BOARD_POST`는 NSU-52(#367)에서 더했고 근거는 [board_posts/00](../board_posts/00_board_post_create.md) 8번이다.
 - `SAVED_ARTIST`는 NSU-235에서 더하고 근거는 [saved_artists/00](../saved_artists/00_saved_artists_api.md) D8이다.
 - `PERFORMANCE_VIDEO_LINK`는 NSU-234에서 더했고 근거는 [external_links/01](../external_links/01_performance_video_links.md) 8번이다.
+- `WITHDRAWAL`은 NSU-167에서 더했다. 탈퇴는 계정당 한 번이라 틀린 입력을 몇 번 고칠 만큼만 둔다. 비밀번호 실패와 문자 발송은 로그인·가입 인증의 한도가 따로 막으므로 Redis 장애 때 메모리로 센다([19 회원 탈퇴](../../api/19_account_withdrawal.md)).
 
 ## Context
 

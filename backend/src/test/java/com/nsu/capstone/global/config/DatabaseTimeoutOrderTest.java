@@ -108,6 +108,24 @@ class DatabaseTimeoutOrderTest {
                 .containsExactly("SET LOCAL transaction_timeout = 0", "SET LOCAL transaction_timeout = '10s'");
     }
 
+    /** V33과 같이 설명이 배포 직전 확인의 조회 키라 파일을 설명으로 찾는다. 번호가 바뀌어도 이 테스트는 그대로다(board_posts/03 "V35 마이그레이션"). */
+    @Test
+    void 게시글_검색_인덱스_마이그레이션은_누적_10초와_락_3초를_첫_세_문장으로_건다() throws IOException {
+        List<Path> files = filesUnder("src/main/resources/db/migration", "__add_board_post_search_indexes.sql");
+        assertThat(files).hasSize(1);
+        List<String> statements = Stream.of(Files.readString(files.getFirst())
+                        .replaceAll("--[^\n]*", "")
+                        .split(";"))
+                .map(statement -> statement.strip().replaceAll("\\s+", " "))
+                .toList();
+
+        assertThat(statements.subList(0, 3))
+                .containsExactly(
+                        "SET LOCAL transaction_timeout = 0",
+                        "SET LOCAL transaction_timeout = '10s'",
+                        "SET LOCAL lock_timeout = '3s'");
+    }
+
     @Test
     void 주석의_transaction_timeout은_문장으로_보지_않는다() {
         assertThat(DatabaseTimeoutRules.violations(MIGRATION, """

@@ -3,6 +3,7 @@ package com.nsu.capstone.artist.profile;
 import com.nsu.capstone.artist.profile.SavedArtistProfile.FeeRange;
 import com.nsu.capstone.event.domain.ArtistType;
 import com.nsu.capstone.event.domain.Genre;
+import com.nsu.capstone.global.text.LikePattern;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -49,6 +50,14 @@ class ArtistProfileTable {
                 .list()
                 .stream()
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    /** 활동명이 패턴에 맞는 아티스트의 사용자 id. */
+    List<UUID> idsWithNameLike(LikePattern pattern) {
+        return jdbc.sql("SELECT user_id FROM artist_profiles WHERE name ILIKE :pattern")
+                .param("pattern", pattern.getValue())
+                .query((rs, rowNum) -> rs.getObject("user_id", UUID.class))
+                .list();
     }
 
     Optional<SavedArtistProfile> find(UUID artistId) {

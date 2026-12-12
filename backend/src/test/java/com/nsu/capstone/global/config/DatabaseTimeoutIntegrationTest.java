@@ -7,7 +7,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.nsu.capstone.TestcontainersConfiguration;
 import com.nsu.capstone.global.logging.LogCapture;
+import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.nsu.capstone.identity.repository.UserRepository;
 import com.nsu.capstone.identity.security.JwtAccessTokenService;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
@@ -49,12 +51,15 @@ class DatabaseTimeoutIntegrationTest {
     @Autowired
     Environment environment;
 
+    @Autowired
+    UserRepository userRepository;
+
     @Test
     void 경로별_상한이_없는_API가_테이블_잠금을_기다리면_10초_뒤_500으로_끝난다() throws Exception {
-        String bearer = "Bearer "
-                + jwtAccessTokenService
-                        .issue(UUID.randomUUID(), UserRole.ARTIST)
-                        .value();
+        UUID id = UUID.randomUUID();
+        userRepository.saveAndFlush(User.createArtist(id, id + "@example.com", null, "01000000000"));
+        String bearer =
+                "Bearer " + jwtAccessTokenService.issue(id, UserRole.ARTIST).value();
         HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
         // 첫 요청의 클래스 로딩과 쿼리 번역은 부하가 크면 몇 초가 걸린다. 아래 시간 측정에 섞이지 않게 먼저 한 번 부른다.
         mockMvc.perform(get("/api/v1/regions").header("Authorization", bearer)).andExpect(status().isOk());

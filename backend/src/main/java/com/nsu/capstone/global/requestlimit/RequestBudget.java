@@ -23,7 +23,8 @@ public enum RequestBudget {
     INSTANT_RECOMMENDATION(OutagePolicy.REJECT),
     AUDIO_URL(OutagePolicy.MEMORY_FALLBACK),
     SAVED_ARTIST(OutagePolicy.MEMORY_FALLBACK),
-    PERFORMANCE_VIDEO_LINK(OutagePolicy.MEMORY_FALLBACK);
+    PERFORMANCE_VIDEO_LINK(OutagePolicy.MEMORY_FALLBACK),
+    WITHDRAWAL(OutagePolicy.MEMORY_FALLBACK);
 
     private final OutagePolicy outagePolicy;
 }

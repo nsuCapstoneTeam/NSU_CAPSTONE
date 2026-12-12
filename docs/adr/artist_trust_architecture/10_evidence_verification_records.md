@@ -186,7 +186,7 @@ identity_verification/00은 "시연 서버는 외부 가입을 받되, 공개되
 감사 표는 행을 더하기만 하므로, 그 아티스트·항목의 감사 사건 수는 그 항목 상태의 버전 번호다(낙관적 동시성 검사). 이 불변식을 이루는 장치는 셋이다.
 
 1. **기준값은 증빙을 보기 전에 잡는다.** 운영자는 입력값을 확인한 뒤, 증빙을 보기 전에 `SELECT uuidv7(), count(*) FROM evidence_verification_audit_events WHERE artist_id = ? AND verification_type = ?`로 기록 ID와 본 사건 수(`seen_events`)를 한 번 만든다. 재시도에도 같은 값을 쓴다. 새로 기록해야 하면(`0`건 뒤, 취소 뒤 재기록) 언제나 이 단계부터 다시 한다. 이 순서는 runbook "기록 절차" 한 곳에만 둔다.
-2. **같은 아티스트·항목의 기록과 취소를 잠금으로 줄 세운다.** 두 SQL은 `BEGIN` 직후 `pg_advisory_xact_lock(hashtextextended('evidence_verification:<artist_id>:<type>', 0))`을 잡는다. 기록 SQL은 잠금 뒤의 다음 문장에서 사건 수를 다시 세어 `seen_events`와 같을 때만 넣는다. 이 문장은 READ COMMITTED에서 새 스냅숏을 받으므로 앞 작업이 커밋한 감사 행을 모두 센다. 같은 키의 다른 작업은 잠금을 쥔 채 커밋 전이므로 이 문장과 겹치지 않는다.
+2. **같은 아티스트·항목의 기록과 취소를 잠금으로 줄 세운다.** 두 SQL은 `BEGIN` 직후 `users` 행을 `FOR SHARE`로 잠근 뒤(회원 탈퇴와 같은 순서, authentication/02 D4) `pg_advisory_xact_lock(hashtextextended('evidence_verification:<artist_id>:<type>', 0))`을 잡는다. 기록 SQL은 잠금 뒤의 다음 문장에서 사건 수를 다시 세어 `seen_events`와 같을 때만 넣는다. 이 문장은 READ COMMITTED에서 새 스냅숏을 받으므로 앞 작업이 커밋한 감사 행을 모두 센다. 같은 키의 다른 작업은 잠금을 쥔 채 커밋 전이므로 이 문장과 겹치지 않는다.
 3. **감사 시각은 `clock_timestamp()`다.** 판단에는 쓰지 않는다. 사람이 이력을 볼 때 실제 상태 변경 순서와 맞도록 트랜잭션 시작 시각(`now()`) 대신 잠금을 잡은 뒤의 실제 시각을 남긴다.
 
 시각을 기준으로 삼지 않는 이유: 감사 시각은 커밋 전에 정해진다. 그래서 운영자가 기준 시각을 잡은 직후 커밋된 취소는, 시각으로는 기준보다 앞서 "이미 본 사건"으로 잘못 분류된다(설계 리뷰 full 회차 지적). 사건 수는 커밋되어 보이는 순서를 그대로 따르므로 이 틈이 없다.

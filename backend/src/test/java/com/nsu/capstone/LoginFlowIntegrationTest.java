@@ -188,6 +188,7 @@ class LoginFlowIntegrationTest {
             "HeaderWriterFilter",
             "OAuth2ProtectedResourceMetadataFilter",
             "BearerTokenAuthenticationFilter",
+            "WithdrawnAccountFilter",
             "DemoWriteFilter",
             "RequestCacheAwareFilter",
             "SecurityContextHolderAwareRequestFilter",

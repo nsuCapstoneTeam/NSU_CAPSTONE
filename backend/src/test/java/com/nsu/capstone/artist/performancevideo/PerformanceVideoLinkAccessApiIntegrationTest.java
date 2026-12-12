@@ -104,17 +104,19 @@ class PerformanceVideoLinkAccessApiIntegrationTest extends PerformanceVideoLinkI
         assertThat(linkRows(artist)).isZero();
     }
 
-    /** NSU-167 D3이 들어가면 세 요청이 모두 401로 바뀐다(17 §4.4). */
+    /** NSU-167 D3이 들어가 탈퇴한 계정의 토큰은 세 요청 모두 인증 단계에서 401이다(17 §4.4). */
     @Test
-    void 탈퇴한_계정의_유효한_토큰은_추가_403_삭제_204_자기_조회_200이다() throws Exception {
+    void 탈퇴한_계정의_유효한_토큰은_추가_삭제_자기_조회_모두_401이다() throws Exception {
         changeStatus(artist, "WITHDRAWN");
 
         postLink(artist, body("https://youtu.be/dQw4w9WgXcQ", "제목"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
-        deleteLink(artist, UUID.randomUUID().toString()).andExpect(status().isNoContent());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
+        deleteLink(artist, UUID.randomUUID().toString())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
         getLinks(artist, artist.getId().toString())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isEmpty());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
     }
 }

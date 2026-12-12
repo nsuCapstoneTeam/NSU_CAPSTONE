@@ -81,11 +81,11 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
     }
 
     @Test
-    void 탈퇴한_아티스트의_유효한_토큰으로_없는_링크를_지워도_204이고_기록은_남지_않는다() throws Exception {
+    void 탈퇴한_아티스트의_유효한_토큰으로_없는_링크를_지우면_401이고_기록은_남지_않는다() throws Exception {
         UUID missing = UUID.randomUUID();
         changeStatus(artist, "WITHDRAWN");
 
-        deleteLink(artist, missing.toString()).andExpect(status().isNoContent());
+        deleteLink(artist, missing.toString()).andExpect(status().isUnauthorized());
 
         assertThat(recordedDeletions(missing)).isZero();
         assertThat(jdbcTemplate.queryForObject(
