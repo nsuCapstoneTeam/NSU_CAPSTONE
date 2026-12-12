@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
 import VerifiedBadge from '../../my-page/components/verified-badge.jsx';
 import { describeVerifications } from '../../my-page/verification-badge.js';
-import { genreName, genreWave, knownGenres } from '../genre-palette.js';
+import { genreShortName, genreWave, knownGenres } from '../genre-palette.js';
 import {
   availabilityNote,
   cardTags,
@@ -129,18 +129,16 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
       )}
 
       <div className="rec-card-head">
-        <span
-          className="rec-rank"
-          aria-label={`${item.rank}위`}
-        >
-          {String(item.rank).padStart(2, '0')}
+        <span className="rec-rank">
+          <span aria-hidden="true">{String(item.rank).padStart(2, '0')}</span>
+          <span className="rec-sr-only">{item.rank}위</span>
         </span>
         {player && (
           <button
             type="button"
             className="rec-play"
             aria-pressed={playing}
-            aria-label={`${title} ${playing ? '멈추기' : '듣기'}`}
+            aria-label={`${title} 듣기`}
             onClick={player.onToggle}
           >
             <Icon
@@ -189,7 +187,7 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
                     style={{ background: `var(--genre-${code.toLowerCase()})` }}
                     aria-hidden="true"
                   />
-                  {genreName(code)}
+                  {genreShortName(code)}
                 </li>
               ))}
               {tags.map((tag) => (

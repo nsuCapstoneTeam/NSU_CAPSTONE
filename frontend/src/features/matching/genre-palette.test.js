@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_WAVE, GENRE_COLORS, genreName, genreWave, knownGenres } from './genre-palette.js';
+import { DEFAULT_WAVE, GENRE_COLORS, genreName, genreShortName, genreWave, knownGenres } from './genre-palette.js';
 import { GENRE_CODES } from '../events/event-codes.js';
 
 describe('장르 색', () => {
@@ -24,5 +24,15 @@ describe('장르 색', () => {
   it('장르 이름', () => {
     assert.equal(genreName('RNB_SOUL'), 'R&B·소울');
     assert.equal(genreName('NOPE'), null);
+  });
+
+  it('카드 태그의 짧은 이름에는 가운뎃점이 없다', () => {
+    for (const [code] of GENRE_CODES) {
+      assert.ok(genreShortName(code));
+      assert.equal(genreShortName(code).includes('·'), false, code);
+    }
+    assert.equal(genreShortName('POP'), '팝');
+    assert.equal(genreShortName('JAZZ'), '재즈');
+    assert.equal(genreShortName('NOPE'), null);
   });
 });

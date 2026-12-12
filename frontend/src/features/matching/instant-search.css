@@ -230,6 +230,11 @@
   list-style: none;
 }
 .rec-card {
+  /* 순위 칸 너비: 몸통 음파와 재생 바가 재생 버튼 다음에서 시작하도록 함께 쓴다 */
+  --rank-w: 23px;
+  /* 재생 버튼·재생 바·듣는 카드 테두리 색. 라이트는 흰 카드 위에서 3:1 이상 보이게 진하게 섞고, 다크는 장르 색 그대로 */
+  --play-ink: color-mix(in srgb, var(--wave-from) 40%, var(--ink));
+  --play-on: #ffffff;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -238,8 +243,12 @@
 .match-stage .rec-card {
   border-color: var(--stage-glass-line);
 }
+:root[data-theme='dark'] .rec-card {
+  --play-ink: var(--wave-from);
+  --play-on: #15172a;
+}
 .rec-card.is-active {
-  border-color: var(--wave-from);
+  border-color: var(--play-ink);
 }
 .rec-card-top {
   position: relative;
@@ -282,7 +291,7 @@
   top: 12px;
   right: min(36%, 330px);
   bottom: 12px;
-  left: calc(20px + 1.6em + 76px);
+  left: calc(20px + var(--rank-w) + 76px);
   display: flex;
   align-items: center;
   gap: 3px;
@@ -315,7 +324,7 @@
   flex: none;
 }
 .rec-rank {
-  min-width: 1.6em;
+  min-width: var(--rank-w);
   color: var(--muted);
   font-size: 14px;
   font-weight: 800;
@@ -327,14 +336,23 @@
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 2px solid var(--wave-from);
+  border: 2px solid var(--play-ink);
   border-radius: 50%;
   background: transparent;
-  color: var(--wave-from);
+  color: var(--play-ink);
 }
 .rec-play[aria-pressed='true'] {
-  background: var(--wave-from);
-  color: #15172a;
+  background: var(--play-ink);
+  color: var(--play-on);
+}
+/* 화면 읽기 프로그램에만 들리는 글자 (예: 순위 '1위') */
+.rec-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .rec-play:focus-visible,
 .rec-toggle:focus-visible {
@@ -454,8 +472,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: calc(62% - 1.6em - 76px);
-  margin: 12px 0 0 calc(1.6em + 76px);
+  max-width: calc(62% - var(--rank-w) - 76px);
+  margin: 12px 0 0 calc(var(--rank-w) + 76px);
 }
 /* 재생 바: 들은 만큼 장르 색으로 찬다 (채움은 transform만) */
 .rec-seek {
@@ -470,7 +488,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--wave-from);
+  background: var(--play-ink);
   transform-origin: 0 50%;
   transition: transform 0.2s linear;
 }
@@ -547,7 +565,6 @@
   }
   .rec-viz {
     right: 16%;
-    left: 20px;
   }
   .rec-card-head,
   .rec-progress {

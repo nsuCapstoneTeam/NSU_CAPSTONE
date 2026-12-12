@@ -168,6 +168,9 @@ export default function useTrackPlayer() {
     () => () => {
       silence();
       ctxRef.current?.close?.();
+      // 닫힌 장치를 다시 쓰지 않도록 비운다 (다음에 재생할 때 새로 만든다)
+      ctxRef.current = null;
+      analyserRef.current = null;
     },
     [silence],
   );

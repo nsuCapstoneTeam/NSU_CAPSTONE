@@ -33,6 +33,12 @@ export function genreName(code) {
   return NAMES[code] ?? null;
 }
 
+// 장르 코드 → 짧은 이름 (결과 카드의 태그용). 한 줄에 가운뎃점이 하나만 오도록 '팝·대중가요' 같은 이름을 줄인다 (DESIGN.md)
+const SHORT_NAMES = { POP: '팝', HIPHOP: '힙합', RNB_SOUL: 'R&B', ELECTRONIC: 'EDM', ACOUSTIC: '어쿠스틱' };
+export function genreShortName(code) {
+  return SHORT_NAMES[code] ?? genreName(code);
+}
+
 // 카드 물결의 두 색: 첫 장르 → 마지막 장르. 장르가 하나면 같은 색, 없으면 기본 파랑
 export function genreWave(codes) {
   const genres = knownGenres(codes);
