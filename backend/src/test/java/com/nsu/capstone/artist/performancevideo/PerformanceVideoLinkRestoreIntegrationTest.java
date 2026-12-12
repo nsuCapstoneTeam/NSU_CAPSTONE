@@ -507,6 +507,50 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
         assertThat(linkRows(other)).as("다른 아티스트의 지운 행").isZero();
     }
 
+    @Test
+    void 지운_링크의_0행_재삭제가_그_뒤_다시_넣은_같은_영상의_행을_복원에서_빼지_않는다() throws Exception {
+        String first = addedId(artist, "https://youtu.be/MMMMMMMMM01", "처음 넣은 영상");
+        deleteLink(artist, first).andExpect(status().isNoContent());
+        String again = addedId(artist, "https://youtu.be/MMMMMMMMM01", "다시 넣은 영상");
+        deleteLink(artist, first).andExpect(status().isNoContent());
+        List<String> backup = backupOfTable();
+        jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?::uuid", again);
+        OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?::uuid",
+                OffsetDateTime.class,
+                again);
+
+        restore(backup, accidentAt);
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(again));
+    }
+
+    @Test
+    void 오래_연_트랜잭션이_사고_뒤_다시_넣은_행을_지워도_그_영상의_백업_행은_복원되지_않는다() throws Exception {
+        try (Connection longTransaction = dataSource.getConnection();
+                Statement statement = longTransaction.createStatement()) {
+            longTransaction.setAutoCommit(false);
+            statement.execute("SELECT now()");
+            UUID lost = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "사고로 지운 영상");
+            List<String> backup = backupOfTable();
+            jdbcTemplate.update("DELETE FROM performance_video_links WHERE id = ?", lost);
+            OffsetDateTime accidentAt = jdbcTemplate.queryForObject(
+                    "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?", OffsetDateTime.class, lost);
+            UUID readded = insertRow(artist, "YOUTUBE", "MMMMMMMMM01", null, "다시 넣은 영상");
+            statement.executeUpdate("DELETE FROM performance_video_links WHERE id = '" + readded + "'");
+            longTransaction.commit();
+
+            restore(backup, accidentAt);
+        }
+
+        getLinks(partner, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+    }
+
     private void restore(List<String> backupRows) throws SQLException {
         restore(backupRows, null);
     }
@@ -588,7 +632,7 @@ class PerformanceVideoLinkRestoreIntegrationTest extends PerformanceVideoLinkInt
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r USING performance_video_link_deletions d
                         WHERE r.artist_id = d.artist_id AND r.platform = d.platform AND r.video_id = d.video_id
-                          AND r.created_at < d.deleted_at""");
+                          AND d.id > r.id""");
                 statement.execute("""
                         DELETE FROM performance_video_links_restore r USING performance_video_link_takedowns t
                         WHERE r.platform = t.platform AND r.video_id = t.video_id
