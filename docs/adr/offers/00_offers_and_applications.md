@@ -75,7 +75,7 @@
     - 변경 가드: `SENT`에서 `CANCELLED`·`REJECTED`로만 바뀌고 나머지 열은 그대로다.
 16. **탈퇴하면 계정 상태 트리거가 같은 트랜잭션에서 지운다**(H5, [authentication/02](../authentication/02_account_withdrawal.md) D4의 예외).
     - 탈퇴한 사람이 보낸 것과 받은 것을 모두 지운다. `READ COMMITTED`가 아니면 예외다. 지울 행은 `id` 순서로 먼저 잠근다.
-    - authentication/02는 이 PR에서 고치지 않는다. NSU-167에 표 행 추가를 요청한다.
+    - authentication/02 D4 표의 `offers` 행은 이 PR이 더한다(2026-12-12 지휘 세션 전달, 강석윤 님과 합의). 그 문서를 고치는 #428이 머지된 뒤 main을 합치고 넣는다. PR을 낼 때 #428 전이면 PR 본문 "머지 전 필수"에 둔다.
 17. **섭외 건이 있는 행사는 지울 수 없다**(H8, [event_management/02](../event_management/02_event_soft_delete.md) 16행 적용).
     - 등록자 목록에 보이는 섭외 건이 상태와 관계없이 하나라도 있으면 `DELETE /api/v1/events/{eventId}`는 `409 EVENT_HAS_OFFERS`다. 행사 취소는 된다.
     - 행사 모듈이 질문 모양의 포트(`HasOffers`, 이름은 구현 때 정함)를 두고 offers 모듈이 구현한다(`CanViewPrivateEvent`와 같은 방향이라 모듈 순환이 없다). `EventService`의 삭제 메서드는 행사 행을 잠근 뒤 이 포트를 한 번 부른다.
@@ -914,7 +914,7 @@ LIMIT :size OFFSET :offset;
 
 | 일 | 어디서 | 상태 |
 |---|---|---|
-| authentication/02 D4 표에 `offers` 행(계정 상태 트리거 예외) | NSU-167(강석윤 님) | 요청 본문을 설계 확정 뒤 지휘 세션에 보낸다 |
+| authentication/02 D4 표에 `offers` 행(계정 상태 트리거 예외) | 이 PR(#428 머지 뒤) | 다른 사람 파일 수정으로 PR 특이사항에 적는다 |
 | #428이 먼저 머지되면: `docs/runbook/account_withdrawal.md` 확인 SQL에 `('offers', (SELECT count(*) FROM offers WHERE event_partner_id = t.id OR artist_id = t.id))` 행, `AccountWithdrawalProcedureIntegrationTest`의 지운 표 목록에 `offers`, `AccountWithdrawalIntegrationTestBase.deleteWithdrawalData` 목록에서 `offers`를 `events` 앞에(FK). 남은 행은 당사자 열이 둘이라 `event_partner_id = :id OR artist_id = :id`로 센다 | 이 PR(머지 직전) | 강석윤 님 파일이라 PR 특이사항이다. 탈퇴 뒤 남은 개인정보 행을 세는 목록이라 빠지면 확인이 비게 된다 |
 | 이 PR이 먼저 머지되면: 위 두 곳 | #428(강석윤 님) | 지휘 세션이 전한다 |
 | SSOT: `EVT-044`의 "Offer·섭외 당사자의 열람"을 결정 11로 채우기, `DOMAIN-109` 중 이번에 쓰는 상태 셋, `AUTH-162` 5항의 파기 대상에 섭외 건(결정 16) | 지휘 세션(SSOT 0.4절 리비전 규칙) | 이 ADR 확정 뒤 |
