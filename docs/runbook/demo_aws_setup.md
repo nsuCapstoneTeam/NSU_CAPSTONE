@@ -295,6 +295,8 @@ redis-cli --tls -h "$(grep -m1 '^REDIS_HOST=' /run/nsu-demo/backend.env | cut -d
 
 주의: 콘솔로 복원하면 **보안 그룹이 `default`로 붙는다.** `nsu-demo-db`로 바꾸고(수정 → 즉시 적용) 나서야 서버가 접속한다. 복원본이 만든 자동 스냅샷(`rds:nsu-demo-db-restore-…`)은 인스턴스를 지운 뒤에도 잠시 남을 수 있어 조회로 확인하고 남으면 지운다. 시험 표는 Flyway가 빈 DB로 보도록 시험 뒤 지운다.
 
+게시판이 있는 서버를 복원본으로 다시 열 때는 그 전에 [runbook board_post_takedown](./board_post_takedown.md)의 "백업에서 복원한 뒤"로 삭제·정정한 게시글을 다시 적용한다. 복원 기준점 뒤에 지우거나 고친 글이 이전 내용으로 돌아오기 때문이다.
+
 ## ⑧ 정리
 
 | 때 | 명령 | 남는 것 |
