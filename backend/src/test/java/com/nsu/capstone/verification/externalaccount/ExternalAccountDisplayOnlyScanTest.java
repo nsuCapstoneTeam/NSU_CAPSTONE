@@ -23,12 +23,14 @@ class ExternalAccountDisplayOnlyScanTest {
     private static final List<String> FORBIDDEN = List.of("verification.externalaccount", "external_account");
 
     /**
-     * 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D6)만 테이블 이름을 쓸 수 있다. 증빙 확인 희망 항목의
-     * 마이그레이션은 탈퇴 파기 절차를 다시 정의하므로(ADR artist_trust_architecture/11 9번) 번호가 바뀌어도 맞게 이름 끝으로 고른다.
+     * 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D6, V36과 그것을 다시 정의한 V39)만 테이블 이름을 쓸 수
+     * 있다. 증빙 확인 희망 항목의 마이그레이션은 탈퇴 파기 절차를 다시 정의하므로(ADR artist_trust_architecture/11 9번) 번호가
+     * 바뀌어도 맞게 이름 끝으로 고른다.
      */
     private static final Set<String> ALLOWED_MIGRATIONS = Set.of(
             "src/main/resources/db/migration/V10__create_external_accounts.sql",
-            "src/main/resources/db/migration/V36__account_withdrawal.sql");
+            "src/main/resources/db/migration/V36__account_withdrawal.sql",
+            "src/main/resources/db/migration/V39__offers.sql");
 
     private static final String WISH_MIGRATION_SUFFIX = "__create_evidence_verification_wishes.sql";
 

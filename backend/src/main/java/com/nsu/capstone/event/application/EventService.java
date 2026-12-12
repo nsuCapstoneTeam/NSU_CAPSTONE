@@ -34,6 +34,7 @@ public class EventService {
     private final RegionRepository regionRepository;
     private final EventAccess access;
     private final Clock clock;
+    private final HasOffers hasOffers;
 
     /**
      * 상세 조회. 등록자가 아니면 행사를 읽은 뒤 열람 자격(본인확인, 프로필, 일정)을 따로 조회한다. 그 사이의
@@ -108,7 +109,11 @@ public class EventService {
 
     @Transactional
     public void delete(UUID eventId, UUID userId) {
-        access.load(eventId, userId, Operation.DELETE).delete(clock);
+        Event event = access.load(eventId, userId, Operation.DELETE);
+        if (hasOffers.exists(eventId)) {
+            throw new BusinessException(ErrorCode.EVENT_HAS_OFFERS);
+        }
+        event.delete(clock);
     }
 
     private void requireKnownRegion(EventContent content) {

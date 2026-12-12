@@ -30,12 +30,13 @@ class EvidenceVerificationDisplayOnlyScanTest {
             Pattern.CASE_INSENSITIVE);
 
     /**
-     * 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D5)만 테이블 이름을 쓸 수 있다. 희망 항목 표의
-     * 마이그레이션은 번호가 바뀌어도 맞게 이름 끝으로 고른다.
+     * 이 모듈이 만든 마이그레이션과 탈퇴 파기 절차(ADR authentication/02 D5, V36과 그것을 다시 정의한 V39)만 테이블 이름을 쓸 수
+     * 있다. 희망 항목 표의 마이그레이션은 번호가 바뀌어도 맞게 이름 끝으로 고른다.
      */
     private static final Set<String> ALLOWED_MIGRATIONS = Set.of(
             "src/main/resources/db/migration/V12__create_evidence_verifications.sql",
-            "src/main/resources/db/migration/V36__account_withdrawal.sql");
+            "src/main/resources/db/migration/V36__account_withdrawal.sql",
+            "src/main/resources/db/migration/V39__offers.sql");
 
     private static final String WISH_MIGRATION_SUFFIX = "__create_evidence_verification_wishes.sql";
 

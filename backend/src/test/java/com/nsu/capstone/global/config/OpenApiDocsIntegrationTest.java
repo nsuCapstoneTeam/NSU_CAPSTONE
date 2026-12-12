@@ -223,7 +223,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(64);
+        assertThat(otherApis).hasSize(70);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -303,6 +303,12 @@ class OpenApiDocsIntegrationTest {
         if (path.startsWith("/api/v1/me/saved-artists")) {
             return "관심 아티스트";
         }
+        if (path.endsWith("/applications")
+                || path.endsWith("/offers")
+                || path.startsWith("/api/v1/offers/")
+                || path.equals("/api/v1/me/offers")) {
+            return "섭외";
+        }
         if (path.startsWith("/api/v1/me/withdrawal")) {
             return "회원 탈퇴";
         }
@@ -367,6 +373,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists               | 200 | PageResponseSavedArtistResponse
         put    | /api/v1/me/saved-artists/{artistId}    | 204 | ''
         delete | /api/v1/me/saved-artists/{artistId}    | 204 | ''
+        post   | /api/v1/events/{eventId}/applications | 201 | OfferResponse
+        post   | /api/v1/events/{eventId}/offers | 201 | OfferResponse
+        get    | /api/v1/events/{eventId}/offers | 200 | PageResponseEventOfferResponse
+        get    | /api/v1/me/offers                      | 200 | PageResponseMyOfferResponse
+        put    | /api/v1/offers/{offerId}/cancellation  | 204 | ''
+        put    | /api/v1/offers/{offerId}/rejection     | 204 | ''
         get    | /api/v1/me/evidence-verification-wishes | 200 | EvidenceVerificationWishListResponse
         put    | /api/v1/me/evidence-verification-wishes/{verificationType} | 204 | ''
         delete | /api/v1/me/evidence-verification-wishes/{verificationType} | 204 | ''
@@ -468,6 +480,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/events/{eventId}/applications
+        post   | /api/v1/events/{eventId}/offers
+        get    | /api/v1/events/{eventId}/offers
+        get    | /api/v1/me/offers
+        put    | /api/v1/offers/{offerId}/cancellation
+        put    | /api/v1/offers/{offerId}/rejection
         get    | /api/v1/me/evidence-verification-wishes
         put    | /api/v1/me/evidence-verification-wishes/{verificationType}
         delete | /api/v1/me/evidence-verification-wishes/{verificationType}
@@ -493,7 +511,7 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;404=EVENT_NOT_FOUND
         put    | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID,VALIDATION_ERROR,EVENT_START_IN_PAST,ProblemDetail;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,EVENT_CHANGED;429=TOO_MANY_REQUESTS
         put    | /api/v1/events/{eventId}/cancellation | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED;429=TOO_MANY_REQUESTS
-        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;429=TOO_MANY_REQUESTS
+        delete | /api/v1/events/{eventId}              | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_HAS_OFFERS;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
         get    | /api/v1/me/events                     | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         get    | /api/v1/regions                       | ''
         post   | /api/v1/me/external-accounts/authorizations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;409=EXTERNAL_ACCOUNT_CONNECTION_CHANGED;429=TOO_MANY_REQUESTS;503=EXTERNAL_PROVIDER_DISABLED,RATE_LIMIT_UNAVAILABLE
@@ -536,6 +554,12 @@ class OpenApiDocsIntegrationTest {
         get    | /api/v1/me/saved-artists              | 400=VALIDATION_ERROR;403=ACCESS_DENIED
         put    | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=ARTIST_NOT_FOUND;409=SAVED_ARTIST_LIMIT_EXCEEDED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
         delete | /api/v1/me/saved-artists/{artistId}   | 400=INVALID_ARTIST_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=SAVED_ARTIST_BUSY
+        post   | /api/v1/events/{eventId}/applications | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED,IDENTITY_VERIFICATION_REQUIRED,PROFILE_REQUIRED;404=EVENT_NOT_FOUND;409=EVENT_CANCELLED,EVENT_ALREADY_STARTED,OFFER_ALREADY_EXISTS,OFFER_REJECTED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        post   | /api/v1/events/{eventId}/offers | 400=INVALID_EVENT_ID,VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=EVENT_NOT_FOUND,ARTIST_NOT_FOUND;409=EVENT_CANCELLED,EVENT_ALREADY_STARTED,OFFER_ALREADY_EXISTS,OFFER_REJECTED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        get    | /api/v1/events/{eventId}/offers | 400=INVALID_EVENT_ID,VALIDATION_ERROR;403=ACCESS_DENIED;404=EVENT_NOT_FOUND
+        get    | /api/v1/me/offers | 400=VALIDATION_ERROR;403=ACCESS_DENIED
+        put    | /api/v1/offers/{offerId}/cancellation | 400=INVALID_OFFER_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=OFFER_NOT_FOUND;409=OFFER_ALREADY_CLOSED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
+        put    | /api/v1/offers/{offerId}/rejection | 400=INVALID_OFFER_ID;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;404=OFFER_NOT_FOUND;409=OFFER_ALREADY_CLOSED;429=TOO_MANY_REQUESTS;503=OFFER_BUSY
         get    | /api/v1/me/evidence-verification-wishes | 403=ACCESS_DENIED
         put    | /api/v1/me/evidence-verification-wishes/{verificationType} | 400=INVALID_VERIFICATION_TYPE;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=EVIDENCE_VERIFICATION_WISH_BUSY
         delete | /api/v1/me/evidence-verification-wishes/{verificationType} | 400=INVALID_VERIFICATION_TYPE;403=ACCESS_DENIED,DEMO_WRITE_NOT_ALLOWED;429=TOO_MANY_REQUESTS;503=EVIDENCE_VERIFICATION_WISH_BUSY
@@ -1045,6 +1069,33 @@ class OpenApiDocsIntegrationTest {
         assertThat(types(property)).as(property.toString()).containsExactlyInAnyOrder(type, "null");
     }
 
+    @ParameterizedTest(name = "Details.{0}")
+    @CsvSource({
+        "rehearsal, string",
+        "stageSize, string",
+        "isPaProvided, boolean",
+        "microphones, string",
+        "instruments, string",
+        "isWaitingRoomProvided, boolean",
+        "isMealProvided, boolean",
+        "isTransportationFeeProvided, boolean",
+        "isAccommodationProvided, boolean",
+        "otherConditions, string"
+    })
+    @DisplayName("행사 응답 선택정보(details)의 하위 필드는 스키마 type에 null을 함께 적는다(03 §3.4, 22 §3.2)")
+    void documentsNullableEventDetailsFields(String field, String type) throws Exception {
+        JsonNode docs = apiDocs();
+        String ref = schema("EventResponse")
+                .path("properties")
+                .path("details")
+                .path("$ref")
+                .asString("");
+        JsonNode details = docs.path("components").path("schemas").path(ref.substring(ref.lastIndexOf('/') + 1));
+        JsonNode property = details.path("properties").path(field);
+
+        assertThat(types(property)).as("%s → %s", ref, property).containsExactlyInAnyOrder(type, "null");
+    }
+
     @Test
     @DisplayName("지운 댓글의 author는 문서에서 null을 허용한다(10 §4)")
     void documentsNullableCommentAuthor() throws Exception {
@@ -1150,6 +1201,10 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/board-posts/{postId}
         put    | /api/v1/me/saved-artists/{artistId}
         delete | /api/v1/me/saved-artists/{artistId}
+        post   | /api/v1/events/{eventId}/applications
+        post   | /api/v1/events/{eventId}/offers
+        put    | /api/v1/offers/{offerId}/cancellation
+        put    | /api/v1/offers/{offerId}/rejection
         put    | /api/v1/me/evidence-verification-wishes/{verificationType}
         delete | /api/v1/me/evidence-verification-wishes/{verificationType}
         """)
@@ -1263,6 +1318,67 @@ class OpenApiDocsIntegrationTest {
                         .path("$ref")
                         .asString(""))
                 .endsWith("/EvidenceVerificationWishItem");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"OfferResponse", "EventOfferResponse", "MyOfferResponse"})
+    @DisplayName("섭외 건의 message·closedAt은 null을 허용하고 createdAt은 허용하지 않는다(22 §2.4)")
+    void documentsNullableOfferFields(String schemaName) throws Exception {
+        JsonNode properties = schema(schemaName).path("properties");
+
+        assertThat(types(properties.path("message"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(types(properties.path("closedAt"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(allowsNull(properties.path("createdAt"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("내 섭외 목록의 행사 요약은 venue와 details가 null을 허용한다(22 §3.2)")
+    void documentsNullableOfferEventSummaryFields() throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode properties = schema("EventSummary").path("properties");
+
+        assertThat(types(properties.path("venue"))).containsExactlyInAnyOrder("string", "null");
+        assertThat(acceptsNull(docs, properties.path("details")))
+                .as(properties.path("details").toString())
+                .isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/offers", "/api/v1/me/offers"})
+    @DisplayName("섭외 목록의 page는 0 이상·기본 0, size는 1~100·기본 20인 정수로 적는다(22 §3)")
+    void documentsOfferListPageParameters(String path) throws Exception {
+        JsonNode operation = operation("get", path);
+        JsonNode page = parameter(operation, "page").path("schema");
+        JsonNode size = parameter(operation, "size").path("schema");
+
+        assertThat(type(page)).as(page.toString()).isEqualTo("integer");
+        assertThat(page.path("minimum").asInt(-1)).as(page.toString()).isZero();
+        assertThat(page.path("default").asInt(-1)).as(page.toString()).isZero();
+        assertThat(type(size)).as(size.toString()).isEqualTo("integer");
+        assertThat(size.path("minimum").asInt(-1)).as(size.toString()).isEqualTo(1);
+        assertThat(size.path("maximum").asInt(-1)).as(size.toString()).isEqualTo(100);
+        assertThat(size.path("default").asInt(-1)).as(size.toString()).isEqualTo(20);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"/api/v1/events/{eventId}/offers", "/api/v1/me/offers"})
+    @DisplayName("섭외 목록의 initiator는 ARTIST·EVENT_PARTNER만 허용 값으로 적는다(22 §3)")
+    void documentsOfferListInitiatorParameter(String path) throws Exception {
+        JsonNode docs = apiDocs();
+        JsonNode initiator = parameter(docs.path("paths").path(path).path("get"), "initiator")
+                .path("schema");
+
+        assertThat(enumValues(docs, initiator)).as(initiator.toString()).containsExactly("ARTIST", "EVENT_PARTNER");
+    }
+
+    @Test
+    @DisplayName("내 섭외 목록의 eventId는 UUID 문자열로 적는다(22 §3.2)")
+    void documentsMyOffersEventIdParameter() throws Exception {
+        JsonNode eventId =
+                parameter(operation("get", "/api/v1/me/offers"), "eventId").path("schema");
+
+        assertThat(type(eventId)).as(eventId.toString()).isEqualTo("string");
+        assertThat(eventId.path("format").asString("")).as(eventId.toString()).isEqualTo("uuid");
     }
 
     @Test

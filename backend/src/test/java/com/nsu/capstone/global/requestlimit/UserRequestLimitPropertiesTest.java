@@ -89,6 +89,9 @@ class UserRequestLimitPropertiesTest {
                                     RequestBudget.SAVED_ARTIST,
                                     new UserRequestLimitProperties.Budget(20, Duration.ofSeconds(10))),
                             Map.entry(
+                                    RequestBudget.OFFER,
+                                    new UserRequestLimitProperties.Budget(20, Duration.ofMinutes(1))),
+                            Map.entry(
                                     RequestBudget.WITHDRAWAL,
                                     new UserRequestLimitProperties.Budget(5, Duration.ofMinutes(5))),
                             Map.entry(
