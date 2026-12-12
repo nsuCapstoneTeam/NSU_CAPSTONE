@@ -50,8 +50,8 @@
 | 3 | `eventId` 형식 | `400 INVALID_EVENT_ID` |
 | 4 | 행사: 없음, 삭제됨, 등록자가 아닌 사람의 PRIVATE 행사 | `404 EVENT_NOT_FOUND` |
 | 4-1 | 행사: 등록자가 아닌 사람의 PUBLIC 행사 | `403 ACCESS_DENIED` |
-| 4-2 | 행사: 취소함 → 시작함(이 순서) | `409 EVENT_CANCELLED` → `409 EVENT_ALREADY_STARTED` |
-| 4-3 | 행사 행을 3초 안에 잠그지 못함, 교착 | `503 STAGE_PLAN_BUSY` |
+| 4-2 | 등록자의 행사: 행사 행을 3초 안에 잠그지 못함, 교착. 상태(4-3)보다 먼저 본다. 그래서 취소한 행사라도 다른 요청이 3초 넘게 잠그고 있으면 `409`가 아니라 이 응답이다 | `503 STAGE_PLAN_BUSY` |
+| 4-3 | 행사: 취소함 → 시작함(이 순서) | `409 EVENT_CANCELLED` → `409 EVENT_ALREADY_STARTED` |
 | 5 | 도면 저장소가 켜져 있음(설정값) | `503 STAGE_PLAN_UNAVAILABLE` |
 | 6 | 도면 올리기 자리(서버마다 4개, 설정값)와 파일을 처리할 자리(서버마다 2개, 프로필 이미지 올리기와 함께 쓴다, 설정값)가 각각 3초 안에 남 | `503 STAGE_PLAN_BUSY` |
 | 7 | 파트 읽기와 검증(§2.1) | `400 VALIDATION_ERROR`. 크기를 넘으면 `413`(아래) |
@@ -59,7 +59,7 @@
 | 9 | 크기: 파일 머리말의 가로·세로가 긴 변 8,192px 이하, 5,000만 화소 이하 | `400 STAGE_PLAN_DIMENSIONS_OUT_OF_RANGE` |
 | 10 | 디코딩: 진행형 JPEG의 scan이 50개 이하, 끝까지 읽을 수 있음, CMYK·YCCK JPEG가 아님 | `400 UNSUPPORTED_STAGE_PLAN_FORMAT` |
 | 11 | 저장소에 파일을 쓰다 오류 | `503 STAGE_PLAN_UNAVAILABLE` |
-| 12 | 저장 직전에 행사를 다시 확인(4~4-2와 같은 판정). 그사이 행사를 지웠거나 취소했거나 시작했으면 올린 파일을 지운다 | `404`·`409` |
+| 12 | 저장 직전에 행사를 다시 확인(4~4-3과 같은 판정). 그사이 행사를 지웠거나 취소했거나 시작했으면 올린 파일을 지운다 | `404`·`409` |
 | 12-1 | 저장에서 잠금 대기 3초 초과·교착 | `503 STAGE_PLAN_BUSY` |
 
 - 4~4-3은 본문(파일)을 읽기 전에 한다. 등록자가 아니거나 바꿀 수 없는 행사면 파일을 읽지 않고 거절한다.
@@ -167,7 +167,7 @@
 - 같은 행사의 `PUT` 두 개가 겹치면 둘 다 `200`이고 나중에 저장된 것이 남는다. 먼저 받은 응답의 주소는 곧 실패할 수 있다.
 - `PUT`과 `DELETE`: `PUT`의 `200`을 받은 뒤 보낸 `DELETE`는 그 도면을 지운다. `PUT`이 파일을 처리하는 동안 `DELETE`가 끝나면, 그 뒤 `PUT`이 저장한 도면이 남는다. 화면은 올리기가 끝난 뒤 지우기를 보낸다.
 - 행사 취소·수정과 `PUT`: 저장 직전에 행사 행을 잠그고 다시 판정한다. `PUT`이 저장하기 전에 취소가 끝나면 `409 EVENT_CANCELLED`이고 올린 파일은 지운다. 행사 수정은 도면에 영향이 없다.
-- 행사 삭제: 행사를 지우면(EVENT_PARTNER 탈퇴로 지워지는 경우 포함) 같은 트랜잭션에서 도면도 지운다. 파일은 그 뒤 몇 분 안에 저장소에서 지운다. 삭제가 먼저 끝나면 `PUT`은 `404 EVENT_NOT_FOUND`이고 올린 파일은 지운다.
+- 행사 삭제: 행사를 지우면(EVENT_PARTNER 탈퇴로 지워지는 경우 포함) 같은 트랜잭션에서 도면도 지운다. 파일은 그 뒤 정리 작업이 따로 지운다. 보통 몇 분 안이지만, 저장소 장애나 대기열이 밀리면 더 늦어진다(실패하면 1·2·4…분, 최대 1시간 간격으로 다시 시도한다). 삭제가 먼저 끝나면 `PUT`은 `404 EVENT_NOT_FOUND`이고 올린 파일은 지운다.
 - 행사 취소: 도면을 남긴다. 볼 수 있는 사람은 계속 받는다. 바꾸기(`PUT`)는 `409`이고 지우기(`DELETE`)는 된다.
 
 ## 9. 화면 흐름
@@ -199,7 +199,7 @@
 |---|---|
 | 1 | 등록자의 JPEG·PNG `PUT`은 `200`이고 본문이 `stagePlan` 하나(`contentType` `image/jpeg`, `byteSize`, `url`)다. 응답 머리글이 `Cache-Control: no-store`다 |
 | 2 | PDF(`%PDF-`로 시작하는 파일)는 파일 이름 `stage.jpg`·파트 `Content-Type: image/jpeg`로 보내도 `400 UNSUPPORTED_STAGE_PLAN_FORMAT`이고 저장소에 객체를 만들지 않는다. JPEG 바이트를 `stage.pdf`·`application/pdf`로 보내면 `200`이다 |
-| 3 | 검사 순서(§2.2): 토큰 없음 `401`, 허용 목록 밖 `403 DEMO_WRITE_NOT_ALLOWED`, JSON 본문 `415`(한도를 쓰지 않음), 한도 초과 `429`, `INVALID_EVENT_ID`, 없는·삭제한·남의 PRIVATE 행사 `404`, 남의 PUBLIC 행사 `403`, 취소 `409 EVENT_CANCELLED`, 시작 `409 EVENT_ALREADY_STARTED`. 4~4-2의 거절은 파트를 읽지 않고 저장소에 객체를 만들지 않는다 |
+| 3 | 검사 순서(§2.2): 토큰 없음 `401`, 허용 목록 밖 `403 DEMO_WRITE_NOT_ALLOWED`, JSON 본문 `415`(한도를 쓰지 않음), 한도 초과 `429`, `INVALID_EVENT_ID`, 없는·삭제한·남의 PRIVATE 행사 `404`, 남의 PUBLIC 행사 `403`, 취소 `409 EVENT_CANCELLED`, 시작 `409 EVENT_ALREADY_STARTED`. 4~4-3의 거절은 파트를 읽지 않고 저장소에 객체를 만들지 않는다 |
 | 4 | §6의 `400` 경우마다 그 `code`다. 10MiB + 1바이트 파일은 `413`(`ProblemDetail`)이다 |
 | 5 | 저장소 꺼짐 `503 STAGE_PLAN_UNAVAILABLE`, 처리 자리 없음 `503 STAGE_PLAN_BUSY`. 프로필 이미지 올리기가 자리 2개를 잡고 있으면 도면 `PUT`이 `503 STAGE_PLAN_BUSY`다 |
 | 6 | 저장된 사진은 JPEG이고 긴 변이 2,048px 이하이며 메타데이터가 없다. 디코딩 중 JVM 오류는 `400`이 아니라 `500`이다 |
