@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ArtistProfileApiError, createArtistProfileApi, toArtistProfile } from './artist-profile-api.js';
+import { ArtistProfileApiError, ERROR_MESSAGES, createArtistProfileApi, toArtistProfile } from './artist-profile-api.js';
 
 const ID = '0192f3a4-0000-7000-8000-000000000003';
 const reply = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, text: async () => (body === undefined ? '' : JSON.stringify(body)) });
@@ -50,5 +50,13 @@ describe('아티스트 프로필 열람', () => {
     assert.equal(profile.name, '모노 트리오');
     assert.deepEqual(profile.genres, ['JAZZ']);
     await assert.rejects(api.getProfile('nope'), (err) => err.code === 'ARTIST_NOT_FOUND');
+  });
+});
+
+describe('아티스트 프로필 열람: 서버가 바쁠 때 (NSU-261)', () => {
+  it('SERVER_BUSY는 잠시 후 다시 안내, 표에 없는 code도 5xx면 서버 문제 안내', () => {
+    assert.equal(new ArtistProfileApiError('SERVER_BUSY', 503).message, ERROR_MESSAGES.SERVER_BUSY);
+    assert.equal(new ArtistProfileApiError('SOME_NEW_CODE', 503).message, ERROR_MESSAGES.INTERNAL_SERVER_ERROR);
+    assert.equal(new ArtistProfileApiError('SOME_NEW_CODE', 400).message, ERROR_MESSAGES.UNKNOWN_ERROR);
   });
 });
