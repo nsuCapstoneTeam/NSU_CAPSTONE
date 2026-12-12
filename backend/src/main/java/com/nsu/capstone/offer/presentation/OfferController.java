@@ -7,6 +7,7 @@ import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.offer.application.OfferWrites;
 import com.nsu.capstone.offer.presentation.dto.ApplicationRequest;
+import com.nsu.capstone.offer.presentation.dto.OfferRequest;
 import com.nsu.capstone.offer.presentation.dto.OfferResponse;
 import com.nsu.capstone.offer.repository.OfferRow;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -48,6 +49,21 @@ public class OfferController {
             @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody ApplicationRequest request) {
         OfferRow offer = offerWrites.apply(
                 UUID.fromString(jwt.getSubject()), eventId(eventId), request.fee(), request.message());
+        return OfferResponse.of(offer, offer.eventRevision());
+    }
+
+    @PostMapping("/api/v1/events/{eventId}/offers")
+    @ResponseStatus(HttpStatus.CREATED)
+    @UserRequestLimit(RequestBudget.OFFER)
+    @ApiResponse(responseCode = "201")
+    public OfferResponse offer(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String eventId, @RequestBody OfferRequest request) {
+        OfferRow offer = offerWrites.offer(
+                UUID.fromString(jwt.getSubject()),
+                eventId(eventId),
+                request.artistId(),
+                request.fee(),
+                request.message());
         return OfferResponse.of(offer, offer.eventRevision());
     }
 

@@ -15,6 +15,7 @@ import com.nsu.capstone.verification.identity.IdentityVerifications;
 import java.math.BigDecimal;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -24,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class OfferService {
+
+    private static final Pattern CANONICAL_UUID =
+            Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     private final OfferTable table;
     private final AccountWriteAccess accountWriteAccess;
@@ -51,18 +55,46 @@ public class OfferService {
         if (!table.lockActiveUser(event.getEventPartnerId(), "EVENT_PARTNER")) {
             throw new BusinessException(ErrorCode.EVENT_NOT_FOUND);
         }
-        if (table.lockSentOffer(eventId, artistId)) {
+        return insertUnlessPairTaken(event, artistId, OfferInitiator.ARTIST, content);
+    }
+
+    /**
+     * 등록자가 아티스트에게 섭외 요청을 보낸다. 계정 상태 → 본문 → 행사(쓰기 잠금) → 대상 아티스트 계정 순으로 확인한 뒤
+     * 넣는다(ADR offers/00 D7).
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OfferRow offer(UUID eventPartnerId, UUID eventId, String artistId, BigDecimal fee, String message) {
+        table.limitLockWait();
+        accountWriteAccess.requireActive(eventPartnerId);
+        UUID artist = artistIdOf(artistId);
+        OfferContent content = OfferContent.of(fee, message);
+        Event event = eventAccess.load(eventId, eventPartnerId, EventAccess.Operation.OFFER);
+        if (!table.lockActiveUser(artist, "ARTIST")) {
+            throw new BusinessException(ErrorCode.ARTIST_NOT_FOUND);
+        }
+        return insertUnlessPairTaken(event, artist, OfferInitiator.EVENT_PARTNER, content);
+    }
+
+    private static UUID artistIdOf(String value) {
+        if (value == null || !CANONICAL_UUID.matcher(value).matches()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        }
+        return UUID.fromString(value);
+    }
+
+    private OfferRow insertUnlessPairTaken(Event event, UUID artistId, OfferInitiator initiator, OfferContent content) {
+        if (table.lockSentOffer(event.getId(), artistId)) {
             throw new BusinessException(ErrorCode.OFFER_ALREADY_EXISTS);
         }
-        if (table.hasRejected(eventId, artistId, OfferInitiator.ARTIST)) {
+        if (table.hasRejected(event.getId(), artistId, initiator)) {
             throw new BusinessException(ErrorCode.OFFER_REJECTED);
         }
         return table.insert(
                 uuidV7Generator.generate(),
-                eventId,
+                event.getId(),
                 event.getEventPartnerId(),
                 artistId,
-                OfferInitiator.ARTIST,
+                initiator,
                 content.fee(),
                 content.message(),
                 event.getRevision());

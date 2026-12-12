@@ -39,6 +39,24 @@ public class OfferWrites {
         }
     }
 
+    /** 등록자가 아티스트에게 섭외 요청을 보낸다. */
+    public OfferRow offer(UUID eventPartnerId, UUID eventId, String artistId, BigDecimal fee, String message) {
+        try {
+            return offers.offer(eventPartnerId, eventId, artistId, fee, message);
+        } catch (DataAccessException exception) {
+            throw translate(exception, eventId, artistUuid(artistId), OfferInitiator.EVENT_PARTNER);
+        }
+    }
+
+    /** 대상 아티스트 id를 읽을 수 없으면 null이다. 그 경우는 중복 사유를 다시 읽을 일이 없다. */
+    private static UUID artistUuid(String artistId) {
+        try {
+            return UUID.fromString(artistId);
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            return null;
+        }
+    }
+
     /** 보낸 쪽이 취소한다. */
     public void cancel(UUID userId, UUID offerId) {
         try {

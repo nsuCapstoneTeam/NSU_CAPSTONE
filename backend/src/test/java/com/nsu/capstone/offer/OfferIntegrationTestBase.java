@@ -119,6 +119,17 @@ abstract class OfferIntegrationTestBase extends EventIntegrationTestBase {
                 .content(json));
     }
 
+    ResultActions sendOffer(User caller, UUID eventId, String json) throws Exception {
+        return mockMvc.perform(post("/api/v1/events/" + eventId + "/offers")
+                .header("Authorization", bearer(caller))
+                .contentType(APPLICATION_JSON)
+                .content(json));
+    }
+
+    String offerBody(User target, String feeAndMessage) {
+        return "{\"artistId\": \"" + target.getId() + "\", " + feeAndMessage + "}";
+    }
+
     ResultActions putOffer(User caller, UUID offerId, String action) throws Exception {
         return mockMvc.perform(put("/api/v1/offers/" + offerId + "/" + action).header("Authorization", bearer(caller)));
     }
