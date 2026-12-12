@@ -293,7 +293,8 @@ PUT /api/v1/events/{eventId}/stage-plan (multipart, 파트 file)
      → step 계산(48MiB), EXIF 방향, 흰 배경, 긴 변 2,048 이하, JPEG 0.85. 임시 파일을 지우고 자리를 놓는다
  13  의도 기록: INSERT event_stage_plan_deletions(새 키, due = now + grace) 자동 커밋
      저장소 PUT(트랜잭션 밖, Content-Type·Cache-Control 메타데이터). 실패 → 503 STAGE_PLAN_UNAVAILABLE
-     PUT이 끝나면(성공·실패 모두) 올리기 자리를 놓고 JPEG 참조를 버린다
+     올리기 자리는 8에서 얻은 직후부터 이 PUT이 끝날 때까지 try/finally 한 블록으로 감싼다.
+     8의 디코딩 자리 대기 만료, 9~12의 거절, 13의 의도 기록 실패, PUT 성공·실패 어느 쪽이든 블록을 나가면 자리를 놓고 JPEG 참조를 버린다
  14  트랜잭션(READ COMMITTED):
        SET LOCAL lock_timeout = '3s'
        EventAccess.load(eventId, 나, UPDATE) → 404·403·409(6과 같다)
@@ -618,7 +619,7 @@ image-decode.slot-wait=PT3S
 | C3 | 자리는 하나를 함께 쓴다. 프로필 이미지가 2개를 잡으면 도면이 `STAGE_PLAN_BUSY`, 도면이 2개를 잡으면 프로필 이미지가 `PROFILE_IMAGE_BUSY`다 |
 | S1 | 기동 검사: `stage-plan.url-ttl` 범위, `intent-grace` 하한, 켰는데 버킷이 없음, 버전 관리가 켜진 버킷, `image-decode.slots` 0이면 서버가 뜨지 않는다 |
 | M1 | (수동, H5) 50MP JPEG·16비트 PNG 두 장 동시 올리기와, 저장소 응답을 늦춘 채 6장 이상을 연달아 올리는 경우의 힙 최대치와 RSS를 PR에 적는다 |
-| P8 | 올리기 자리 4개가 모두 저장소 PUT을 기다리는 동안 다섯 번째 `PUT`은 3초 뒤 `503 STAGE_PLAN_BUSY`이고 파트를 디코딩하지 않는다. PUT이 실패해도 자리가 돌아온다 |
+| P8 | 올리기 자리 4개가 모두 저장소 PUT을 기다리는 동안 다섯 번째 `PUT`은 3초 뒤 `503 STAGE_PLAN_BUSY`이고 파트를 디코딩하지 않는다. PUT이 실패해도 자리가 돌아온다. 올리기 자리를 얻은 뒤 디코딩 자리 대기가 만료된 요청, 형식 오류(`400`)로 거절된 요청, 의도 기록이 실패한 요청을 각각 4번 넘게 보낸 다음에도 정상 `PUT`이 `200`이다(자리가 새지 않음) |
 | G3 | 서명 주소가 든 `StagePlanResponse`의 `toString()`에 주소·서명 값이 없다. JSON에는 주소 문자열이 그대로 나간다 |
 | C4 | `NormalizedImage`는 `byte[]`를 돌려주는 공개 메서드가 없다(리플렉션). `openStream()`으로 읽은 바이트를 바꿔도 다시 연 스트림과 저장소가 받는 바이트가 같다 |
 | S2 | `profile-image.decode-slots`(속성이나 환경 변수)가 남아 있으면 서버가 뜨지 않고, 메시지에 `image-decode.slots`가 있다 |
@@ -651,7 +652,7 @@ image-decode.slot-wait=PT3S
 | 제약 | 키 모양·크기 CHECK, 키 UNIQUE. 새 표라 기존 행 검사·잠금 문제가 없다(schema-constraints) |
 | 함수 보안 | `SECURITY DEFINER`를 쓰지 않는다. `search_path` 고정, `TG_TABLE_SCHEMA`로 표를 한정한다 |
 | 마이그레이션 잠금 | FK와 `events` 트리거가 `events`에 `SHARE ROW EXCLUSIVE`를 잡는다. `lock_timeout` 3초로 오래 막지 않는다. 데이터 이관이 없다 |
-| 롤백 | 앱을 이전 버전으로 되돌려도 표·트리거는 남아도 된다(행사 삭제가 빈 표에서 `DELETE` 1번). 표를 지우려면: (1) `STAGE_PLAN_STORAGE_ENABLED=false`로 새 올리기를 막고 `api-call-timeout` + 진행 중 요청 시간이 지나기를 기다린다. (2) `event_stage_plans.object_key`와 `event_stage_plan_deletions.object_key`의 합집합을 뽑아 저장소에서 지우고, 키마다 지워졌는지(`HeadObject` 404) 확인한다. 현재 도면의 키는 대기열에 없고 도면 표에만 있다. (3) 그 뒤 트리거 → 함수 → 표 순으로 `DROP`한다. 실패한 키가 있으면 `DROP`하지 않는다 |
+| 롤백 | 앱을 이전 버전으로 되돌려도 표·트리거는 남아도 된다(행사 삭제가 빈 표에서 `DELETE` 1번). 표를 지우려면: (1) `STAGE_PLAN_STORAGE_ENABLED=false`로 새 올리기를 막고 `api-call-timeout` + 진행 중 요청 시간이 지나기를 기다린다. (2) `event_stage_plans.object_key`와 `event_stage_plan_deletions.object_key`의 합집합을 뽑아 저장소에서 지우고, 지워졌는지는 초기화 운영자 역할(목록 조회 권한)로 `private/event-stage-plans/` prefix의 객체 목록을 끝까지 조회해, 그 목록과 두 표의 키 집합의 교집합이 비었는지로 확인한다. `HeadObject`는 쓰지 않는다(앱 역할에는 목록 권한이 없어 지운 키도 `403`이고, 운영자 역할에는 `GetObject`가 없다). 현재 도면의 키는 대기열에 없고 도면 표에만 있다. (3) 교집합이 비었을 때만 트리거 → 함수 → 표 순으로 `DROP`한다. 지우는 대상은 그 환경의 DB 키로만 한정한다 |
 | 반영한 지적 | 없음(검토 항목을 모두 만족) |
 
 ### 원칙을 지키는 테스트
@@ -714,6 +715,8 @@ image-decode.slot-wait=PT3S
 | 응답 record의 `toString`이 서명 주소를 노출 | 고침. 주소 칸을 `StagePlanUrl`(가리는 `toString`)로 바꿨다(G3) |
 | `NormalizedImage`의 배열이 바뀔 수 있음 | 고침. 배열 참조 대신 읽기 전용 스트림과 길이만 연다(C4) |
 | 설정 키 이전이 낮춘 값을 조용히 기본값으로 되돌림 | 고침. 옛 키가 남아 있으면 기동 실패와 새 키 안내(D5, S2) |
+| (확인 리뷰) PUT 전에 끝난 요청이 올리기 자리를 돌려주지 않음 | 고침. 얻은 직후부터 PUT 끝까지 try/finally 한 블록(요청 흐름 13), P8에 대기 만료·거절·의도 기록 실패 뒤에도 자리가 새지 않는 사례 |
+| (확인 리뷰) 철거 확인 `HeadObject`를 문서의 권한으로 할 수 없음 | 고침. 운영자 역할의 prefix 목록과 두 표 키 집합의 교집합이 빈지로 확인한다(DB 검토 "롤백") |
 
 ## Excluded
 
