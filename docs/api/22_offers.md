@@ -167,7 +167,8 @@ Authorization: Bearer {accessToken}
 - 행사 상세 화면은 `?eventId={eventId}`(`initiator` 없이)로 그 행사와의 섭외 건을 두 방향 모두 읽는다. 내 지원이 `SENT`면 지원 버튼 대신 상태를, 받은 섭외 요청이 `SENT`면 그 요청을 보여 준다. 받은 섭외 요청이 진행 중이면 지원은 `409 OFFER_ALREADY_EXISTS`이기 때문이다. 행사 상세 응답(03)은 바뀌지 않는다.
 - 행사가 삭제되지 않았고 등록자 계정이 `ACTIVE`인 섭외 건만 항목과 `totalElements`에 들어간다. 등록자가 정지되면 숨기고, 풀리면 돌아온다.
 - PRIVATE 행사도 자기 섭외 건이면 요약이 보인다. 행사 상세(`GET /api/v1/events/{eventId}`)의 열람 규칙은 그대로라, 상세로 가면 `404`일 수 있다.
-- 요약은 열람 판정 없이 당사자에게 보인다. PUBLIC일 때 섭외 건을 주고받은 아티스트는 행사가 PRIVATE으로 바뀐 뒤에도, 섭외 건이 끝났어도(`CANCELLED`·`REJECTED`) 장소·선택정보를 포함한 지금 값을 본다. 예: PUBLIC 행사에 지원했다가 거절된 아티스트도, 등록자가 PRIVATE으로 바꾸며 장소를 고치면 목록에서 새 `venue`를 본다.
+- **줄인 요약**: 섭외 건이 `CANCELLED`·`REJECTED`이고, 행사가 PRIVATE이고, 내가 그 행사의 열람 판정(상세 조회와 같은 판정, 03 §4)을 통과하지 못하면 `venue`와 `details`가 `null`이다. 필드는 빠지지 않는다. 행사명·일정·공연시간·지역·상태·공개 범위는 그대로다.
+- `SENT`인 섭외 건과 PUBLIC 행사의 요약은 판정 없이 모든 필드를 준다. 예: PUBLIC 행사에 지원했다가 거절된 아티스트는, 등록자가 PRIVATE으로 바꾸며 장소를 고치고 그 아티스트가 조건에 맞지 않으면 `venue: null`을 받는다. 지원이 아직 `SENT`면 새 `venue`를 받는다.
 
 `items[]`: §2.4의 필드 전부와 아래 행사 요약.
 
@@ -180,8 +181,8 @@ Authorization: Bearer {accessToken}
 | `event.startDate`, `event.startTime`, `event.endDate`, `event.endTime` | 03 §3.2 | 행사 시간대(Asia/Seoul 벽시계 값) |
 | `event.performanceMinutes` | 정수 | 공연시간 |
 | `event.regionCode` | 문자열 | 시·군·구 코드(03 §7) |
-| `event.venue` | 문자열 | 장소 |
-| `event.details` | 객체 | 선택정보(03 §3.4). 항상 객체이고 하위 필드는 `null`일 수 있다 |
+| `event.venue` | 문자열 또는 `null` | 장소. 줄인 요약(아래)이면 `null`이다. 행사의 장소는 비어 있을 수 없으므로 `null`이면 줄인 요약이다 |
+| `event.details` | 객체 또는 `null` | 선택정보(03 §3.4). 하위 필드는 `null`일 수 있다. 줄인 요약이면 객체 대신 `null`이다 |
 
 - 요약은 지금의 행사 값이다. 보낸 뒤 행사가 바뀌었는지는 `isEventUpdated`로 안다.
 - 예산, 설명, 등록자 식별자·프로필은 담지 않는다. NSU-257이 더하는 주소(`venueAddress`)도 지금은 담지 않는다(ADR 결정 11).
@@ -406,7 +407,8 @@ Authorization: Bearer {accessToken}
 - 아티스트 "섭외 요청" 탭: `GET /api/v1/me/offers?initiator=EVENT_PARTNER`. 받은 섭외 요청은 거절할 수 있고, 내 지원(`initiator=ARTIST`)은 취소할 수 있다.
 - 등록자: 행사의 지원자 목록 `GET /api/v1/events/{eventId}/offers?initiator=ARTIST`에서 거절한다. 아티스트 카드(추천 결과, 관심 아티스트)에서 `POST /api/v1/events/{eventId}/offers`로 섭외 요청을 보낸다.
 - 행사 삭제가 `409 EVENT_HAS_OFFERS`면 지원·섭외 요청 기록이 있어 지울 수 없다고 안내한다. 취소는 시작 전 `OPEN` 행사에서만 제안한다. 이미 시작했거나 취소된 행사는 기록으로 남는다고 안내한다.
-- PRIVATE을 고르거나 PRIVATE으로 바꾸는 화면에, 이미 지원했거나 섭외 요청을 주고받은 아티스트는 행사 요약(장소·선택정보 포함)을 계속 본다는 안내를 둔다(§3.2).
+- PRIVATE을 고르거나 PRIVATE으로 바꾸는 화면에, 진행 중인 지원·섭외 요청의 아티스트는 행사 요약(장소·선택정보 포함)을 계속 본다는 안내를 둔다(§3.2).
+- 아티스트 목록에서 `event.venue`가 `null`이면 줄인 요약이다. 장소·선택정보 자리에 "볼 수 없는 정보"처럼 안내한다(§3.2).
 - `503 OFFER_BUSY`는 잠시 뒤 다시 시도하라고 안내한다.
 - 보내기 응답을 받지 못하면(연결 끊김, 시간 초과) 자동으로 다시 보내지 않고 목록을 다시 읽는다(§6).
 - `409 OFFER_ALREADY_EXISTS`를 받으면 목록을 다시 읽는다. 아티스트 쪽은 `initiator` 없이 읽어야 받은 섭외 요청도 보인다.
@@ -417,6 +419,7 @@ Authorization: Bearer {accessToken}
 
 - §5 오류 표의 각 행과 검사 순서 표의 이웃한 두 단계마다, 둘 다 어긋난 요청이 앞 단계의 응답을 받는지 본다.
 - §8 오류 예시 표의 각 행.
+- 줄인 요약(§3.2): 끝난 섭외 건 + PRIVATE + 판정 미통과면 `venue`·`details`가 `null`. 판정을 통과하는 당사자, `SENT`인 섭외 건, PUBLIC 행사는 모든 필드.
 - 보내기 `201`의 본문이 §2.4와 같고 `isEventUpdated`가 `false`다. 메시지 정리(CRLF, 앞뒤 공백, 보이는 글자 없음 → `null`, 1,000자 경계, 1,001자 `400`, NUL `400`).
 - `fee` 경계: `0`과 `1000000000`은 `201`, `-1`과 `1000000001`은 `400`, `"40"`은 받는다.
 - 목록: 정렬(같은 초 두 건), `initiator` 거르기, `eventId` 거르기, 페이지 경계, 숨김과 개수, 두 목록의 필드 집합, 문장 수가 항목 수와 무관하다.

@@ -57,6 +57,10 @@
     - H6 (가)는 행사명·일정·지역·상태를 적었다. 장소·공개 범위·선택정보는 `BOOKING-058` 때문에 더했다. NSU-257이 더하는 `venueAddress`(주소)는 넣지 않는다. 자유 입력이라 개인정보가 들어갈 수 있고 탈퇴 때 비우는 칸이라, 257이 머지된 뒤 따로 정한다(지휘 세션). `BOOKING-058`은 섭외 건에 담을 최소 항목으로 공연일·공연시간·리허설시간·장소·교통·숙박·장비·특수조건을 둔다. 이 항목은 행사의 일정·장소·선택정보(03 §3.4)에 있다. 당사자도 PRIVATE 행사의 상세는 `404`일 수 있어 목록에서 봐야 판단할 수 있다.
     - 행사 상세(`GET /api/v1/events/{eventId}`)의 열람 규칙은 그대로다.
     - 요약은 지금의 행사 값이다. 보낸 뒤 행사가 바뀌었는지는 `isEventUpdated`로 알린다(보낼 때의 `revision`과 비교).
+    - **끝난 섭외 건의 PRIVATE 행사 요약은 줄인다**(2026-12-12 사용자 결정 `nsu-256-ended-offer-private-summary`). 섭외 건이 `CANCELLED`·`REJECTED`이고, 행사가 PRIVATE이고, 보는 아티스트가 그 행사의 열람 판정을 통과하지 못하면 장소(`venue`)와 선택정보(`details`)를 `null`로 준다. 행사명·일정·공연시간·지역·상태·공개 범위는 그대로 준다. `SENT`인 섭외 건과 PUBLIC 행사는 그대로다.
+      - 판정은 목록과 같은 REPEATABLE READ 트랜잭션에서, 줄일 후보(끝난 섭외 건의 PRIVATE 행사)만 모아 기존 일괄 판정 포트 `CanViewPrivateEvents.visibleAmong`을 한 번 부른다. 상세 조회와 같은 판정이다(06 결정 1·3). 행사 한 건의 판정 예외는 그 요약만 줄인다(포트 동작). 판정에 필요한 조회가 실패하면 목록 조회 실패와 같이 `500`이다.
+      - 행사 모듈에 새 공개 메서드 하나를 둔다: `PrivateEventVisibility.visibleAmong(viewerId, eventIds)`(새 파일 `event/application/PrivateEventVisibility.java`, 이름은 구현 때 정함). 행사를 id로 일괄로 읽어 `CanViewPrivateEvents`에 넘기고, 볼 수 있는 행사 id를 돌려준다. offers는 `Event` 엔티티를 받지 않는다. `EventService`·`EventSearchService`는 고치지 않는다.
+      - NSU-257의 `venueAddress`가 나중에 요약에 들어가면 같은 규칙으로 `null`로 준다.
 12. **상태 바꾸기는 취소와 거절뿐이다**(H3). 수락(매칭 성사)과 Counter Offer는 후속이다.
     - 같은 상태로 다시 보내면 `204`, 다른 끝 상태면 `409 OFFER_ALREADY_CLOSED`이다.
     - 행사 상태와 관계없이 된다. 취소한 행사나 시작한 행사의 섭외 건도 정리할 수 있다.
@@ -475,7 +479,10 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 - 권장안이 이기는 관점: 정확성, 사용자 경험. 이번 섭외 건은 협의를 여는 요청이고, 조건을 고정하는 일은 수락이 맡는다.
 - `isEventUpdated`는 추천 응답의 `isEventChanged`(02 §4.3, 03 §8.3)와 이름을 다르게 둔다. 추천은 추천에 쓰는 필드의 지문을 비교하고 값을 되돌리면 `false`다. 섭외 건은 행사의 `revision`을 비교해 이름·장소·선택정보·설명을 포함한 모든 수정과 취소에서 `true`가 되고, 되돌려도 `true`다. 아티스트는 장소와 선택정보가 바뀐 것도 알아야 하기 때문이다. 같은 이름에 다른 규칙을 두면 화면이 한쪽 규칙을 다른 쪽에 기대게 된다. 03 §3.5가 같은 내용으로 고친 수정에서 `revision`이 커지는지 약속하지 않으므로, 내용이 같아도 `true`일 수 있다.
 - `BOOKING-059`와의 관계: SSOT는 Offer를 고치지 않고 Revision으로 관리한다. 이 ADR의 섭외 건은 자기 값(출연료·메시지·대상)을 바꾸지 않는다(결정 13). 행사 조건은 행사의 지금 값을 가리키고, 협의 중 행사가 바뀌면 `isEventUpdated`로 알린다. 합의할 조건을 Revision에 고정하는 일은 수락·Counter Offer 설계가 맡는다("넘기는 것").
-- PRIVATE 전환: 요약은 열람 판정 없이 당사자에게 보인다. PUBLIC일 때 섭외 건을 주고받은 아티스트(끝난 섭외 건 포함)는 행사가 PRIVATE으로 바뀌고 장소·선택정보가 바뀐 뒤에도 지금 값을 본다. 등록자가 공개 범위를 고를 때 이를 알도록 계약 22 §3.2와 §9, 프론트 요청에 안내를 넣었다(설계 리뷰 1회차 지적).
+- PRIVATE 행사와 끝난 섭외 건(결정 11, 설계 리뷰 1회차 지적 ③, 사용자 결정 `nsu-256-ended-offer-private-summary`): 진행 중(`SENT`)인 섭외 건의 당사자는 판정 없이 지금 값을 본다. 협의 중이라 장소와 선택정보가 필요하기 때문이다. 끝난 섭외 건은 협의가 끝났으므로, 열람 판정을 통과하지 못하는 아티스트에게 장소·선택정보를 주지 않는다. 예: PUBLIC 행사에 지원했다가 거절된 아티스트는, 등록자가 PRIVATE으로 바꾸고 조건에 맞지 않으면 새 장소를 보지 못한다.
+- 줄인 요약은 필드를 빼지 않고 `venue`·`details`를 `null`로 준다. 응답 모양을 하나로 두기 위해서다. 행사의 장소는 비어 있을 수 없으므로(V5 `venue NOT NULL`) `venue`가 `null`이면 줄인 요약이다.
+- 등록자 목록은 바뀌지 않는다. 등록자는 자기 행사를 본다.
+- 등록자가 공개 범위를 고를 때 알도록, 진행 중인 섭외 건의 아티스트는 PRIVATE으로 바꾼 뒤에도 요약을 계속 본다는 안내를 계약 22 §9와 프론트 요청에 넣었다.
 
 ### D13 출연료는 필수
 
@@ -588,6 +595,7 @@ grill-done 전까지 답이 없으면 (가)로 쓰고 설계 리뷰를 받는다
 
 1. `401` → `403 ACCESS_DENIED`(역할) → `400 VALIDATION_ERROR`(`initiator`·`eventId`·`page`·`size`).
 2. 섭외 건과 행사 요약을 조인 한 번으로 읽고 개수를 센다. 호출자 계정 상태는 보지 않는다.
+3. 그 페이지에서 끝난 섭외 건(`CANCELLED`·`REJECTED`)의 PRIVATE 행사만 모아, 같은 트랜잭션에서 `PrivateEventVisibility.visibleAmong(artistId, eventIds)`를 한 번 부른다. 결과에 없는 행사의 요약은 `venue`·`details`를 `null`로 준다(결정 11). 후보가 없으면 부르지 않는다.
 
 행사 삭제(`DELETE /api/v1/events/{eventId}`, `EventService`의 삭제 메서드만 바뀐다):
 
@@ -638,7 +646,7 @@ public interface HasOffers {
 | `offer.application` | 보내기·취소·거절(`OfferService`), 목록(`OfferQueryService`), `HasOffers` 구현 |
 | `offer.repository` | `JdbcClient` SQL(관심 아티스트와 같은 방식) |
 | `offer.presentation` | 컨트롤러 둘(행사 아래 경로, `/me/offers`·`/offers`), 요청·응답 DTO |
-| `event.application` | `EventAccess` 연산 3개, `HasOffers` 포트, `EventService` 삭제 메서드 |
+| `event.application` | `EventAccess` 연산 3개, `HasOffers` 포트, `PrivateEventVisibility`(끝난 섭외 건의 판정, 기존 `CanViewPrivateEvents`를 부름), `EventService` 삭제 메서드 |
 
 - offers는 event·identity·verification·artist·trust·profileimage·global을 쓴다. event는 offers를 모른다(`HasOffers`만 안다).
 
@@ -650,6 +658,7 @@ public interface HasOffers {
 | `offer/**`(새) | 위 모듈 지도 | 이 PR | |
 | `event/application/EventAccess.java`, `EventAccessTest.java` | 연산 3개, 판정 조건 | 김동엽 | 이 세션(지휘 허용) |
 | `event/application/HasOffers.java`(새) | 포트 | 이 PR | |
+| `event/application/PrivateEventVisibility.java`(새, 이름은 구현 때) | 행사 id 목록의 PRIVATE 일괄 판정(결정 11) | 이 PR | |
 | `event/application/EventService.java` | 삭제 메서드만 | 김동엽 | 나머지는 design-nsu-257 |
 | `global/text/UserText.java` | 메서드 하나 추가 | 김동엽 | |
 | `global/exception/ErrorCode.java` | 새 code 7개(줄 추가) | 강석윤 님 | 다른 사람 파일 |
@@ -791,6 +800,7 @@ LIMIT :size OFFSET :offset;
 | 12 | 응답과 로그에 연락처, 출연료·메시지가 새지 않는다(결정 18) | HTTP 통합: 두 목록 항목의 필드 집합이 계약 22와 같다(이메일·휴대폰·등록자 식별자 없음). 단위: `503` WARN에 SQLSTATE만 있고, 테스트가 넣은 메시지 문구와 출연료가 로그 어디에도 없다. `LogSafetyChecker`는 새 파일도 검사한다(목록 없이 전체) | 응답 DTO에 필드를 더하거나 로그에 본문을 넣으면 실패 |
 | 13 | 요청 한도 `OFFER`는 쓰기 넷이 함께 쓰고 목록은 쓰지 않는다(D14) | 통합: 지원·섭외 요청·취소·거절을 섞어 연달아 20건을 보내면 21번째가 `429`이고 `Retry-After`가 있다. 목록은 한도를 쓰지 않는다 | 한 경로에서 한도를 빼면 실패 |
 | 14 | 행사 요약은 지금 값이고, 바뀌었으면 알린다(D11) | 통합: 보낸 뒤 등록자가 행사를 고치면 두 목록의 `isEventUpdated`가 `true`이고 아티스트 목록의 요약은 고친 값이다. 고치지 않으면 `false`다 | `event_revision` 저장을 빼면 실패 |
+| 15 | 끝난 섭외 건의 PRIVATE 행사 요약은 판정을 통과하지 못하면 장소·선택정보가 없다(결정 11) | HTTP 통합: PUBLIC 행사에 지원 → 거절(또는 취소) → 등록자가 PRIVATE으로 바꾸고 장소를 고친다. 조건에 맞지 않는 아티스트의 목록 항목은 `venue`·`details`가 `null`이고 행사명·일정·지역·상태는 있다. 같은 경우에 조건에 맞는 아티스트는 새 장소와 선택정보를 본다. `SENT`인 섭외 건은 조건과 관계없이 새 장소를 본다. PUBLIC 행사의 끝난 섭외 건은 그대로다. 판정 창구가 한 행사에 예외를 내면 그 요약만 줄인다. 한 페이지에서 판정 포트는 한 번만 불린다 | 상태 조건을 빼면 `SENT` 경우가, 판정 호출을 빼면 조건에 맞는 경우나 맞지 않는 경우가 실패 |
 
 - 계약 22의 오류 표·검사 순서·예시는 계약 22 "테스트 기준"대로 테스트한다. 위 표는 그중 설계 원칙만 모았다.
 - 동시성 테스트는 Testcontainers PostgreSQL에서 돈다. 잠금 대기는 `pg_stat_activity`의 `wait_event_type = 'Lock'`으로 확인한 뒤 다음 단계로 간다(시간으로 기다리지 않는다).
@@ -812,7 +822,8 @@ LIMIT :size OFFSET :offset;
 - 등록자의 행사 수정·취소·삭제가 진행 중인 지원(삽입 가드의 `FOR SHARE`)이 끝날 때까지 기다릴 수 있다. 지원 트랜잭션은 짧은 INSERT 하나다.
 - 같은 행사의 섭외 요청끼리, 섭외 요청과 등록자의 행사 쓰기는 차례로 처리된다(행사 행 쓰기 잠금).
 - 행사 삭제는 그 행사 섭외 건의 아티스트 계정 행을 공유 잠금으로 잡는다. 그동안 그 아티스트의 정지·탈퇴가 삭제를 기다린다.
-- PUBLIC일 때 섭외 건을 주고받은 아티스트는 행사가 PRIVATE으로 바뀐 뒤에도 행사 요약(장소·선택정보 포함)의 지금 값을 본다(D11).
+- 진행 중(`SENT`)인 섭외 건의 아티스트는 행사가 PRIVATE으로 바뀐 뒤에도 장소·선택정보를 포함한 요약을 본다. 끝난 섭외 건은 열람 판정을 통과하지 못하면 줄인 요약이다(결정 11).
+- 아티스트 목록은 끝난 PRIVATE 섭외 건이 있는 페이지에서 판정 조회(본인확인·프로필·일정)를 한 번 더 한다.
 - 지원은 등록자의 행사 변경이나 상대의 거절·취소와 겹치면 `503 OFFER_BUSY`로 끝날 수 있다. 다시 보내면 그때의 상태로 답한다.
 - 섭외 건이 하나라도 생긴 행사는 지울 수 없다. 시작 전 `OPEN` 행사는 취소할 수 있고, 이미 시작했거나 취소된 행사는 기록으로 남는다. 화면이 `409 EVENT_HAS_OFFERS`를 안내해야 한다(프론트 요청).
 - 인기 행사의 지원을 한꺼번에 거절하면 21번째부터 1분에 1건씩 된다(D14).
@@ -896,7 +907,7 @@ LIMIT :size OFFSET :offset;
 | 개인정보처리방침의 처리 항목(메시지·출연료)과 보관 기간 | NSU-165·NSU-133 | 지휘 세션이 전한다 |
 | 화면: 지원하기, 내 섭외 건, 섭외 요청 보내기, 지원자 목록, 삭제 `409` 안내 | 이성범 님(Slack `#dev` 요청) | 초안: `/Users/dy/dev/NSU/nsu-command/work/design-nsu-256/frontend-request.md` |
 | 수락·Counter Offer·행사 상태 전이. 함께 정할 것: 합의 조건을 Revision에 고정(`BOOKING-059`, D11), 성사 때 `BOOKED` 일정 처리(artist_schedule/00 Consequences의 세 안)와 일정 재확인(결정 20), 성사 뒤 당사자의 PRIVATE 상세 열람(06 Consequences) | 이슈 없음(묶음 이슈 항목 후보) | 지휘 세션이 정한다 |
-| `events` 칼럼 결합(아티스트 목록 SQL) | NSU-257 | 257이 칼럼을 바꾸면 이 쿼리를 함께 고친다. 257의 `venueAddress`를 행사 요약에 넣을지는 257이 머지된 뒤 따로 정한다(지휘 세션) |
+| `events` 칼럼 결합(아티스트 목록 SQL) | NSU-257 | 257이 칼럼을 바꾸면 이 쿼리를 함께 고친다. 257의 `venueAddress`를 행사 요약에 넣을지는 257이 머지된 뒤 따로 정한다(지휘 세션). 넣으면 끝난 PRIVATE 섭외 건에서는 결정 11대로 `null`이다 |
 | 알림(`NOTIFY-093`의 Event 지원·Offer) | 이슈 없음 | 지휘 세션이 정한다 |
 
 ## 머지 직전 할 일
@@ -921,3 +932,4 @@ LIMIT :size OFFSET :offset;
 - 2026-12-12 Codex 설계 리뷰 1회차(cycle `20261212T053307Z-406031d7`) 지적 7건(high 3, medium 4)을 모두 고쳤다. 결정(무엇을 하는가)은 바뀌지 않았고 장치와 문서만 바뀌었다.
   - ① 행사 쓰기 잠금이 `FOR NO KEY UPDATE`라 FK의 `FOR KEY SHARE`와 부딪히지 않았다 → 삽입 가드가 행사 행을 `FOR SHARE`로 읽는다. ② 스냅숏 뒤 생기고 거절된 지원을 보지 못했다 → 두 번째 부분 유일 인덱스. ①②는 같은 종류(스냅숏이 놓치는 것)라 한 건씩 막지 않고 규칙마다 DB 장치를 두는 표로 일반화했다(D7 "스냅숏이 놓치는 것").
   - ③ PRIVATE 전환 뒤 과거 당사자의 요약 → 계약·화면 안내(D11). ④ 삭제 검사 뒤 정지 해제 → 포트가 아티스트 `users` 행을 공유 잠금(D17). ⑤ 응답 유실 뒤 재전송 → `409` 보장을 `SENT`인 동안으로 한정, 화면 자동 재전송 금지. ⑥ 이미지 주소는 트랜잭션 뒤 `ofArtists`(계약 §3 시점 보장에서 제외). ⑦ `EVENT_HAS_OFFERS` 문구에서 취소 유도를 빼고, 화면은 시작 전 `OPEN`에서만 취소를 제안.
+- 2026-12-12 확인 리뷰(2회차)는 승인(지적 0건). 그 뒤 지휘 세션이 사용자 결정 `nsu-256-ended-offer-private-summary`(1번)을 전했다. 결정 11을 고쳐 끝난 섭외 건의 PRIVATE 행사 요약을 판정으로 줄인다(리뷰 지적 ③을 안내가 아니라 응답 범위로 닫음). 결정이 바뀌어 설계 전체를 다시 리뷰받는다(`full 결정 11`).
