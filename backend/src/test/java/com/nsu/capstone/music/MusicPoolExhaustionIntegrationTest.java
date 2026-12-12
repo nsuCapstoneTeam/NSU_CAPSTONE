@@ -166,7 +166,7 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void 곡_삭제_중에_연결이_없어지면_503_MUSIC_DELETE_BUSY이고_연결이_돌아오면_지워진다() throws Exception {
+    void 곡_삭제_중에_연결이_없어지면_503_SERVER_BUSY이고_연결이_돌아오면_지워진다() throws Exception {
         String musicId = JSON.readTree(upload().body()).path("musicId").asString();
         doAnswer(invocation -> {
                     exhaustPool();
@@ -178,8 +178,7 @@ class MusicPoolExhaustionIntegrationTest extends EventIntegrationTestBase {
 
         HttpResponse<String> refused = deleteSong(musicId);
 
-        assertThat(refused.statusCode()).isEqualTo(503);
-        assertThat(JSON.readTree(refused.body()).path("code").asString()).isEqualTo("MUSIC_DELETE_BUSY");
+        assertServerBusy(refused);
         releaseConnections();
         assertThat(deleteSong(musicId).statusCode()).isEqualTo(204);
     }
