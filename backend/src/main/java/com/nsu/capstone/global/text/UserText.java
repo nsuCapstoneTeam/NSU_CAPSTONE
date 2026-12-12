@@ -32,12 +32,24 @@ public final class UserText {
         if (value == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
+        return required(normalizeLines(value), max);
+    }
+
+    /**
+     * 여러 줄 선택 입력용 {@link #optional}. 줄바꿈을 LF로 맞추고 LF·TAB 밖의 제어 문자를 거절한다. 보이는 글자가 없어도
+     * 제어 문자가 있으면 거절한다.
+     */
+    public static String optionalMultiline(String value, int max) {
+        return value == null ? null : optional(normalizeLines(value), max);
+    }
+
+    private static String normalizeLines(String value) {
         String lines = value.replace("\r\n", "\n").replace('\r', '\n');
         // 앞뒤 공백을 지우기 전에 본다. 세로 탭·폼 피드는 공백이기도 해서 뒤에 보면 조용히 지워진다
         if (lines.codePoints().anyMatch(cp -> cp != '\n' && cp != '\t' && Character.isISOControl(cp))) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
-        return required(lines, max);
+        return lines;
     }
 
     /** 값이 없거나 보이는 글자가 없으면 null이다. 글자 수는 앞뒤 공백을 지운 뒤 센다. */
