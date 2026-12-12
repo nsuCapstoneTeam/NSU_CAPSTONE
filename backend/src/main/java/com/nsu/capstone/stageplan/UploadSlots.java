@@ -10,7 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * 도면을 올리는 요청 수를 묶는다. 자리는 디코딩 자리보다 먼저 잡고, 저장소 PUT이 끝날 때까지 쥔다. 정규화한 JPEG와 저장소
- * 호출을 서버 전체에서 몇 개로 묶는다(ADR event_stage_plan/00 D5).
+ * 호출을 서버 전체에서 몇 개로 묶는다(ADR event_stage_plan/00 D4).
  */
 @Slf4j
 class UploadSlots {

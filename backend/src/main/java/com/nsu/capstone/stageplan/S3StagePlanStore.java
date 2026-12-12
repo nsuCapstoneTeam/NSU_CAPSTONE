@@ -62,7 +62,7 @@ class S3StagePlanStore implements StagePlanStore, AutoCloseable {
         StagePlanStore.requireNoTransaction();
         // 서명에 쓴 자격 증명의 만료를 알아야 하므로 먼저 꺼내 그것으로 서명한다
         AwsCredentials used = credentials.resolveCredentials();
-        // 브라우저 캐시가 주소 만료 뒤에 재검증 없이 쓰지 않게 응답 머리글을 함께 서명한다(ADR D12)
+        // 브라우저 캐시가 주소 만료 뒤에 재검증 없이 쓰지 않게 응답 머리글을 함께 서명한다(ADR profile_image/00 D12)
         Instant expiresAt = Instant.now().plus(ttl);
         PresignedGetObjectRequest signed = presigner.presignGetObject(presign -> presign.signatureDuration(ttl)
                 .getObjectRequest(get -> get.bucket(bucket)

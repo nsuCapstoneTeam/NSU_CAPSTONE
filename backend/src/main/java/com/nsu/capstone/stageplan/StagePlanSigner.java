@@ -10,7 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 // shortcut: 프로필 이미지 저장·서명·정리 코드를 복사했다, 세 번째 파일 기능을 만들 때 global로 합친다
-/** 객체 키를 서명 주소로 바꾼다(ADR event_stage_plan/00 D12). */
+/** 객체 키를 서명 주소로 바꾼다(ADR event_stage_plan/00 D6, 서명 규칙은 profile_image/00 D11·D12). */
 @Slf4j
 @RequiredArgsConstructor
 class StagePlanSigner {
@@ -30,7 +30,7 @@ class StagePlanSigner {
 
     /**
      * 서명에 실패한 항목은 결과에 없다. 이미지 때문에 본 응답이 실패하지 않는다. 오류는 몇 개가 실패했든 호출에 한 번만 남기고
-     * 객체 키는 적지 않는다(ADR D11).
+     * 객체 키는 적지 않는다(ADR profile_image/00 D11).
      */
     <K> Map<K, StagePlanUrl> signAll(Map<K, String> objectKeys) {
         Map<K, StagePlanUrl> urls = new HashMap<>();
