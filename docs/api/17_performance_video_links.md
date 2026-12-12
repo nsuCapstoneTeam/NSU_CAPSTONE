@@ -195,7 +195,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭
 | EVENT_PARTNER가 부름 | 403 | `ACCESS_DENIED` |
 | 계정의 요청 한도를 넘음 | 429 | `TOO_MANY_REQUESTS` |
 | `performanceVideoLinkId`가 정규형 UUID가 아님 | 400 | `INVALID_PERFORMANCE_VIDEO_LINK_ID` |
-| 지울 행이 다른 트랜잭션에 3초 넘게 잡혀 있음 | 503 | `PERFORMANCE_VIDEO_LINK_BUSY` |
+| 지울 행이나 요청한 계정의 `users` 행이 다른 트랜잭션에 3초 넘게 잡혀 있음(없는 ID여도 같다) | 503 | `PERFORMANCE_VIDEO_LINK_BUSY` |
 | 지움. 없는 ID, 다른 아티스트의 ID도 같다 | 204 | 없음 |
 
 검사 순서: `401` → `403 DEMO_WRITE_NOT_ALLOWED` → `403 ACCESS_DENIED`(역할) → `429` → `400 INVALID_PERFORMANCE_VIDEO_LINK_ID` → `204`.
@@ -221,13 +221,13 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭
 
 ### 5.1 저장
 
-- 저장은 `performance_video_links` 테이블이고 한 행이 링크 하나다(마이그레이션 `V41`). `artist_id`가 `users.id`를 참조한다(FK에 `ON DELETE` 없음). 칸은 ID, 아티스트, 플랫폼, 영상 ID, Vimeo 해시, 제목, 추가 시각이다. 원래 주소는 저장하지 않는다.
+- 저장은 `performance_video_links` 테이블이고 한 행이 링크 하나다(마이그레이션 `V41`). `artist_id`가 `users.id`를 참조한다(FK에 `ON DELETE` 없음). 칸은 ID, 등록 번호(`seq`, 응답에 없음), 아티스트, 플랫폼, 영상 ID, Vimeo 해시, 제목, 추가 시각이다. 원래 주소는 저장하지 않는다.
 - DB가 지키는 것:
   - 모든 칸의 `NOT NULL`(Vimeo 해시 빼고)
   - 플랫폼 2개, 플랫폼별 영상 ID 형식, 해시는 `VIMEO`에만 있고 형식이 맞음(`CHECK`)
   - 제목이 보이는 글자를 담음(`CHECK`, 11 §5.1과 같은 식), 60자 이하(`VARCHAR(60)`)
   - 같은 아티스트의 같은 영상은 하나(`UNIQUE (artist_id, platform, video_id)`)
-  - 새 행은 `ACTIVE` ARTIST에게만 들어가고, 아티스트당 10개까지다(`BEFORE INSERT` 트리거, §5.3). 트리거가 아티스트별 잠금을 잡은 뒤 센다. 세기가 잠금 뒤의 새 스냅숏에 기대므로 `READ COMMITTED`가 아닌 트랜잭션의 추가는 거절한다(11 §5.1과 같다)
+  - 새 행은 `ACTIVE` ARTIST에게만 들어가고, 아티스트당 10개까지다(`BEFORE INSERT` 트리거, §5.3). 트리거가 아티스트별 잠금을 잡은 뒤 세고, 등록 번호를 매긴다(넣은 값은 덮어씀, ADR 01 15번). 세기가 잠금 뒤의 새 스냅숏에 기대므로 `READ COMMITTED`가 아닌 트랜잭션의 추가는 거절한다(11 §5.1과 같다)
   - 행의 아티스트를 바꾸는 UPDATE는 거절한다(소유자 고정 트리거)
   - 행이 지워지면 그 링크의 `id`, 소유 아티스트, 플랫폼·영상 ID, 등록 번호(DB가 매기는 `seq`), 지운 시각을 `performance_video_link_deletions`에 남긴다(`AFTER DELETE` 트리거, 기본키 `(id, artist_id)`). 본인 삭제, runbook 신고 처리, 탈퇴 트리거, 운영자 SQL 모두 같다. 기록에 제목은 없다. 이 표만 백업에서 되돌릴 때 기록과 `id`·아티스트가 모두 같은 행과, 같은 아티스트가 그 행보다 나중에 넣은(등록 번호가 더 큰) 같은 플랫폼·영상 ID의 링크를 지운 기록이 있는 행을 옮기지 않아, 지운 링크가 되살아나지 않는다(사고 동안 같은 영상을 다시 넣고 지운 경우 포함). 사고로 행이 사라진 동안의 삭제는 트리거가 돌지 않으므로, 앱의 삭제가 0행이고 그 `id`의 행이 표에 없으면 앱이 같은 트랜잭션에서 그 `id`와 요청한 아티스트를 기록한다(플랫폼·영상 ID·등록 번호는 비어 있다. 같은 `id`·아티스트의 기록이 있으면 지운 시각을 바꾸고, 다른 아티스트의 기록은 건드리지 않는다). 그래서 다른 아티스트의 삭제 요청은 복원 결과를 바꾸지 못한다. 요청한 아티스트가 탈퇴했으면 기록하지 않는다(삭제는 링크 표보다 먼저 `users` 행을 `FOR SHARE`로 잡는다). 응답은 그대로 `204`다. 기록은 35일 동안 두고, 기록을 쓴 트랜잭션이 커밋할 때 35일보다 오래된 기록을 지운다(지연 제약 트리거, 잠긴 기록은 건너뜀). 탈퇴하면 그 아티스트의 기록을 지운다(`artist_id` 색인으로 찾는다). 이 표만 되돌리는 복원은 34일 안에 뜬 백업으로만 하고(기록 시각과 커밋 사이의 여유 하루), 표 잠금 뒤 현재 시각으로 다시 확인한다. 두 기록 표에 쓴 트랜잭션은 시작 뒤 1시간이 지나 커밋하면 DB가 커밋을 거절하고 전체를 롤백한다(지연 제약 트리거). 링크 추가 트랜잭션은 같은 장치로 1분이다. 이 장치는 `transaction_timeout`을 바꾸지 않는다(ADR 01 15번)
   - runbook으로 신고를 처리할 때는 신고 처리 SQL 한 문장이 지울 대상(플랫폼, 영상 ID, 사칭이면 대상 아티스트)을 `performance_video_link_takedowns`에 기록하고(영상 ID는 링크 표와 같은 형식 `CHECK`), 같은 트랜잭션에서 그 기록의 조건으로 링크를 지운다. 확인도 기록 ID로 건다. 이 표만 백업에서 되돌릴 때 기록과 플랫폼·영상 ID가 같고(기록의 아티스트가 비었거나 같고) 기록 이전에 추가된 행은 옮기지 않는다. 사고로 행이 사라진 동안 지운 줄이 0개여도 기록이 막는다. 신고 처리 SQL은 대상 아티스트의 `users` 행, 링크 표, 기록 표 순으로 잠가 복원과 잠금 순서가 같다. 대상 아티스트가 이미 탈퇴했으면 기록하지 않는다. 복원은 링크 표를 잠근 뒤 이 표도 잠가, 복원 중의 신고 처리는 커밋을 기다린다. 기록은 35일 뒤, 또는 대상 아티스트가 탈퇴하면 지운다(ADR 01 15번)
@@ -240,7 +240,7 @@ ARTIST가 YouTube·Vimeo에 올린 자기 공연 영상의 주소를 등록·삭
   4. 아티스트별 잠금: `SELECT pg_advisory_xact_lock(hashtextextended('performance_video_links:' || :me, 0))`
   5. 같은 영상이 있는지 읽는다. 있으면 `409 PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS`
   6. `INSERT`. 트리거가 상한을 넘으면 SQLState `23514`·제약 이름 `ck_performance_video_links_limit`으로 거절하고, 서버는 `409 PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED`로 바꾼다. 유일 제약 위반(`23505`, `uq_performance_video_links_video`)은 5를 지나친 경우의 마지막 방어선이고 `409 PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS`다
-- 삭제는 1 다음에 `DELETE … WHERE id = :performanceVideoLinkId AND artist_id = :me` 한 문장이다. `users` 행도 아티스트별 잠금도 잡지 않는다. 지우기는 개수를 늘리지 않기 때문이다.
+- 삭제는 1 다음에 요청한 계정의 `users` 행을 `FOR SHARE`로 잡고(지울 행이 있든 없든), `DELETE … WHERE id = :performanceVideoLinkId AND artist_id = :me`를 한다. 잠금 순서를 추가·탈퇴·복원과 같게(`users` → 링크 표 → 기록 표) 맞추고, 탈퇴와 겹친 0행 삭제의 기록 여부를 정하기 위해서다(ADR 01 15번). 아티스트별 잠금은 잡지 않는다. 지우기는 개수를 늘리지 않기 때문이다. `users` 행이나 지울 행을 3초 안에 잡지 못하면 `503 PERFORMANCE_VIDEO_LINK_BUSY`다(§4.3).
 - ID는 서버가 UUIDv7로 만든다(`UuidV7Generator`). 추가 시각은 서버 시각이다.
 
 ### 5.2 잠금과 동시성
