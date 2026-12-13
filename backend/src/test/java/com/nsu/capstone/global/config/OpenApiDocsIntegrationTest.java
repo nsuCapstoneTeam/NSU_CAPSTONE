@@ -223,7 +223,7 @@ class OpenApiDocsIntegrationTest {
 
         assertThat(publicApis).hasSize(21);
         assertThat(publicApisWithAuth).isEmpty();
-        assertThat(otherApis).hasSize(73);
+        assertThat(otherApis).hasSize(74);
         assertThat(otherApisWithOverride).isEmpty();
     }
 
@@ -297,7 +297,7 @@ class OpenApiDocsIntegrationTest {
         }
         if (path.endsWith("/recommendations")
                 || path.contains("/recommendations/")
-                || path.equals("/api/v1/instant-recommendations")) {
+                || path.startsWith("/api/v1/instant-recommendations")) {
             return "추천";
         }
         if (path.startsWith("/api/v1/board-posts")) {
@@ -364,6 +364,7 @@ class OpenApiDocsIntegrationTest {
         delete | /api/v1/comments/{commentId}           | 204 | ''
         post   | /api/v1/events/{eventId}/recommendations | 201 | RecommendationResponse
         post   | /api/v1/instant-recommendations | 200 | InstantRecommendationResponse
+        get    | /api/v1/instant-recommendations/music/{musicId}/audio-url | 200 | AudioUrlResponse
         get    | /api/v1/me/music | 200 | MusicListView
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 200 | AudioUrlResponse
         post   | /api/v1/me/music | 201 | MusicView
@@ -475,6 +476,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events/{eventId}/recommendations
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
         post   | /api/v1/instant-recommendations
+        get    | /api/v1/instant-recommendations/music/{musicId}/audio-url
         get    | /api/v1/me/music
         post   | /api/v1/me/music
         put    | /api/v1/me/music/{musicId}/copyright-registration
@@ -552,6 +554,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events/{eventId}/recommendations | 400=INVALID_EVENT_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND;409=EVENT_ALREADY_STARTED,EVENT_CANCELLED,RECOMMENDATION_IN_PROGRESS;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url | 400=INVALID_EVENT_ID,INVALID_RECOMMENDATION_ID,INVALID_MUSIC_ID;403=ACCESS_DENIED;404=EVENT_NOT_FOUND,RECOMMENDATION_NOT_FOUND,MUSIC_NOT_FOUND;409=RECOMMENDATION_OUTDATED;429=TOO_MANY_REQUESTS;503=PLAYBACK_UNAVAILABLE
         post   | /api/v1/instant-recommendations | 400=VALIDATION_ERROR,ProblemDetail;403=ACCESS_DENIED;415=ProblemDetail;429=TOO_MANY_REQUESTS;503=RECOMMENDATION_UNAVAILABLE,RATE_LIMIT_UNAVAILABLE;504=RECOMMENDATION_TIMEOUT
+        get    | /api/v1/instant-recommendations/music/{musicId}/audio-url | 400=INVALID_MUSIC_ID,VALIDATION_ERROR;403=ACCESS_DENIED;404=MUSIC_NOT_FOUND;409=INSTANT_RECOMMENDATION_EXPIRED;429=TOO_MANY_REQUESTS;503=PLAYBACK_UNAVAILABLE
         get    | /api/v1/me/music | 403=ACCESS_DENIED
         post   | /api/v1/me/music | 400=VALIDATION_ERROR,UNSUPPORTED_AUDIO_FORMAT,REQUIRED_TERMS_NOT_AGREED,RIGHTS_LICENSE_REQUIRED,COVER_MUSIC_NOT_ACCEPTED,THIRD_PARTY_COMPOSITION_NOT_ACCEPTED,COLLECTIVELY_MANAGED_MUSIC_NOT_ACCEPTED,UNSUPPORTED_LICENSE_FORMAT,AUDIO_DURATION_OUT_OF_RANGE;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED;409=MUSIC_ALREADY_UPLOADED,MUSIC_LIMIT_EXCEEDED,MUSIC_RIGHTS_SUSPENDED,MUSIC_AUDIO_REJECTED;413=LICENSE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=MUSIC_UPLOAD_UNAVAILABLE
         put    | /api/v1/me/music/{musicId}/copyright-registration | 400=INVALID_MUSIC_ID,VALIDATION_ERROR,UNSUPPORTED_CERTIFICATE_FORMAT,COPYRIGHT_REGISTRATION_MISMATCH;403=ACCESS_DENIED,IDENTITY_VERIFICATION_REQUIRED,IDENTITY_NAME_UNAVAILABLE;404=MUSIC_NOT_FOUND;409=MUSIC_RIGHTS_SUSPENDED,COPYRIGHT_REGISTRATION_ALREADY_USED;413=CERTIFICATE_TOO_LARGE,ProblemDetail;429=TOO_MANY_REQUESTS;503=COPYRIGHT_REGISTRY_UNAVAILABLE,COPYRIGHT_REGISTRATION_BUSY
@@ -1222,6 +1225,7 @@ class OpenApiDocsIntegrationTest {
         post   | /api/v1/events/{eventId}/recommendations
         get    | /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url
         post   | /api/v1/instant-recommendations
+        get    | /api/v1/instant-recommendations/music/{musicId}/audio-url
         post   | /api/v1/board-posts
         put    | /api/v1/board-posts/{postId}
         delete | /api/v1/board-posts/{postId}
@@ -1303,18 +1307,44 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
-    @DisplayName("행사 추천 응답의 isPlaybackEnabled는 boolean이고 즉시 추천 응답에는 없다(02 §2.0)")
-    void documentsPlaybackFlagOfEventRecommendations() throws Exception {
+    @DisplayName("행사·즉시 추천 응답의 isPlaybackEnabled는 boolean이다(02 §2.0, §8.3)")
+    void documentsPlaybackFlagOfRecommendations() throws Exception {
         JsonNode schemas = apiDocs().path("components").path("schemas");
 
         assertThat(type(schemas.path("RecommendationResponse")
                         .path("properties")
                         .path("isPlaybackEnabled")))
                 .isEqualTo("boolean");
-        assertThat(schemas.path("InstantRecommendationResponse")
+        assertThat(type(schemas.path("InstantRecommendationResponse")
                         .path("properties")
-                        .has("isPlaybackEnabled"))
-                .isFalse();
+                        .path("isPlaybackEnabled")))
+                .isEqualTo("boolean");
+    }
+
+    @Test
+    @DisplayName("즉시 추천 곡의 playbackToken은 문자열이나 null이다(02 §8.3)")
+    void documentsPlaybackTokenOfInstantRecommendationItems() throws Exception {
+        JsonNode items = schema("InstantRecommendationResponse")
+                .path("properties")
+                .path("recommendations")
+                .path("items");
+        String itemSchema = items.path("$ref").asString("");
+        JsonNode token = schema(itemSchema.substring(itemSchema.lastIndexOf('/') + 1))
+                .path("properties")
+                .path("playbackToken");
+
+        assertThat(types(token)).as(token.toString()).containsExactlyInAnyOrder("string", "null");
+    }
+
+    @Test
+    @DisplayName("즉시 추천 재생 주소의 Playback-Token 헤더는 필수 문자열이다(02 §8.6)")
+    void documentsPlaybackTokenHeaderOfInstantAudioUrl() throws Exception {
+        JsonNode token = parameter(
+                operation("get", "/api/v1/instant-recommendations/music/{musicId}/audio-url"), "Playback-Token");
+
+        assertThat(token.path("in").asString("")).isEqualTo("header");
+        assertThat(token.path("required").asBoolean(false)).as(token.toString()).isTrue();
+        assertThat(type(token.path("schema"))).isEqualTo("string");
     }
 
     @ParameterizedTest(name = "{0}")
