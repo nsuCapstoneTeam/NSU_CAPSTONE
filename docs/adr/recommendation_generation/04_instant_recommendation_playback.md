@@ -18,7 +18,7 @@
 
 | # | 항목 | 결정 | 근거 |
 |---|---|---|---|
-| D1 | 범위 | 즉시 추천 결과(02 §8.3)의 곡 재생 주소만 만든다. 행사 추천 재생의 스위치(`music.playback.enabled`), `AudioUrls`, 판정(`RecommendationViews.playable`), 재생 기록 표(`audio_url_issuances`)를 그대로 쓴다. 스위치 기본값(꺼짐)과 켜는 조건·승인(ADR 03 D2, runbook S15)은 바꾸지 않는다. 켜는 서버에는 재생 표 서명 키(D3)와 동의 문구 v2(D12)가 더 필요하다. NSU-104는 만들지 않는다 | 2026-12-13 사용자 결정, ADR 01 2절 5번, ADR 03 D1 |
+| D1 | 범위 | 즉시 추천 결과(02 §8.3)의 곡 재생 주소만 만든다. 행사 추천 재생의 스위치(`music.playback.enabled`), `AudioUrls`, 판정(`RecommendationViews.playable`), 재생 기록 표(`audio_url_issuances`)를 그대로 쓴다. 스위치 기본값(꺼짐)과 켜는 조건·승인(ADR 03 D2, runbook S15)은 바꾸지 않는다. 켜는 서버에는 재생 표 서명 키(D3)와 동의 문구 v2(D12)가 더 필요하고, 켜기 전에 받는 사람 확대의 팀 결정(D12)이 있어야 한다. NSU-104는 만들지 않는다 | 2026-12-13 사용자 결정, ADR 01 2절 5번, ADR 03 D1 |
 | D2 | 받은 것의 증명 | 재생 표. 즉시 추천 응답을 만들 때 곡마다 회원·곡·음원 버전·만료 시각을 HMAC-SHA256으로 서명한 표를 싣는다. 재생 주소 요청은 그 표를 다시 보낸다. 서버는 표를 저장하지 않는다 | Rationale D2 |
 | D3 | 표 형식과 서명 키 | 표는 49바이트를 base64url(채움 없음)로 쓴 66자다: 형식 버전(1) ‖ 음원 버전(8) ‖ 만료 시각(초, 8) ‖ HMAC(32). 회원과 곡은 표에 넣지 않고 서명에만 넣는다(요청의 로그인 회원과 경로의 곡으로 맞춘다). 키는 새 비밀 값 `MUSIC_PLAYBACK_TOKEN_SECRET`(Base64, 디코드해 32바이트 이상)이다. 재생 스위치가 켜져 있는데 키가 없거나 맞지 않으면 서버가 시작하지 않는다. 꺼져 있으면 키가 없어도 된다 | Rationale D3 |
 | D4 | 표의 유효 기간 | 발급 후 24시간(고정값). 계약은 "고정값이며 바뀔 수 있고, 화면은 계산하지 않는다"고 적는다 | Rationale D4 |
@@ -36,7 +36,7 @@
 | 구분 | 항목 | 이유 |
 |---|---|---|
 | 배포에 들어간다(꺼진 채) | 즉시 추천 재생 주소 API, V42, 즉시 추천 응답의 `isPlaybackEnabled`·`playbackToken` | 이 PR이 12-15까지 머지되면 12-16 재배포에 든다. 스위치 기본값이 꺼짐이라 응답은 `false`와 `null`이고 새 경로는 `503`이다 |
-| 이 ADR이 정하지 않는다 | 재생 스위치를 켜는 일 | 켜는 조건(NSU-104, 처리방침 재생 문장, `s3:GetObject`, 원본의 `no-store` 메타데이터)과 사람 승인은 ADR 03 D2와 runbook S15 그대로이고, 이 ADR은 서명 키(D3)와 동의 문구 v2(D12)를 더한다 |
+| 이 ADR이 정하지 않는다 | 재생 스위치를 켜는 일 | 켜는 조건(NSU-104, 처리방침 재생 문장, `s3:GetObject`, 원본의 `no-store` 메타데이터)과 사람 승인은 ADR 03 D2와 runbook S15 그대로이고, 이 ADR은 서명 키(D3), 동의 문구 v2와 받는 사람 확대의 팀 결정(D12)을 더한다 |
 | 켜기 전에 더 할 일 | 비밀 값 `MUSIC_PLAYBACK_TOKEN_SECRET` | 스위치가 켜진 서버는 이 값이 없으면 시작하지 않는다(D3). runbook S15에 넣는 방법을 적었다 |
 
 ### 범위 밖
@@ -258,7 +258,7 @@ ADR 03 D11을 그대로 따른다. 다른 안은 따로 두지 않았다.
 - 아티스트의 AI 분석 동의 문구(ai_recommendation_optin/00 부록 A) v1은 "원본은 그 곡이 최신 추천 결과에 들어간 행사를 등록한 행사 관계자만 들을 수 있다"고 쓴다. 즉시 추천 재생은 이보다 듣는 사람을 넓힌다. 그래서 문구를 v2로 올리고, v1 동의도 유효로 둔다(2026-12-13 사용자 결정 nsu-219-consent-scope).
   - 듣는 사람이 넓어지는 것이 그 ADR 결정 8의 "처리 목적·항목이 바뀌는 개정"에 드는지는 법 검토 전 판단이다. 처리 목적(추천 결과 재생)과 항목(올린 원본)은 같다고 보았다.
   - 근거: 승인된 SSOT `AI-031` v1.12의 동의 문장은 "추천 결과에서 EVENT_PARTNER가 … 원본을 들을 수 있다"로 행사 등록자로 좁히지 않았다. 지금 v1 동의 행은 시연 서버의 팀 계정 것뿐이다(허용 목록 밖 계정은 쓰기가 막혀 AI 추천을 켤 수 없다).
-  - 화면 문구 v2(`ai-analysis-consent.js`)와 서버 설정 `ai-recommendation.consent-term=ai-analysis:v2`는 재생 스위치를 켜기 전에 같은 배포로 올린다. 이 PR은 서버 설정을 바꾸지 않는다. 화면이 v1인 채 서버만 v2가 되면 AI 추천 켜기가 실패하기 때문이다(계약 13 §2).
+  - v2 문구는 ai_recommendation_optin/00 부록 A2에 초안으로 둔다. 부록 A는 지금 적용 중인 v1 그대로다. 화면 테스트(`ai-analysis-consent.test.js`)가 부록 A를 화면과 대조하기 때문이다. 화면 문구 v2(`ai-analysis-consent.js`), 서버 설정 `ai-recommendation.consent-term=ai-analysis:v2`, 부록 A2를 부록 A로 옮기는 수정은 재생 스위치를 켜기 전에 같은 배포로 올린다. 이 PR은 서버 설정을 바꾸지 않는다. 화면이 v1인 채 서버만 v2가 되면 AI 추천 켜기가 실패하기 때문이다(계약 13 §2).
   - 공개 전 조건: 외부에 공개하기 전(허용 목록 밖 계정도 AI 추천을 켤 수 있는 서버를 열기 전)에 v1 동의 행이 남아 있으면 재동의를 받거나, 즉시 추천 재생을 v2 동의자의 곡으로 제한하는 버전 조건을 넣는다.
 
   | 관점 | 가. v2 동의자의 곡만 재생 | 나. v2 문구 + v1도 유효 (채택) | 다. 판정 뷰에 "v2 이상" |
@@ -389,7 +389,7 @@ private sealed interface IssuanceSource {
 void insertInstantRecommendation(UUID userId, MusicRevision issued, SignedAudioUrl url);
 
 // 컨트롤러
-@GetMapping("/music/{musicId}/audio-url")
+@GetMapping("/api/v1/instant-recommendations/music/{musicId}/audio-url") // 클래스에 @RequestMapping이 없다. 기존 POST처럼 전체 경로를 쓴다
 @PreAuthorize("hasRole('EVENT_PARTNER')")
 @UserRequestLimit(RequestBudget.AUDIO_URL)
 AudioUrlResponse instantAudioUrl(
@@ -425,7 +425,7 @@ ALTER TABLE audio_url_issuances
 - 결과·곡 FK(`fk_audio_url_issuances_result_item`)는 결과 칸이 NULL이면 검사하지 않는다(`MATCH SIMPLE`). 즉시 추천 행의 곡은 `music_id` FK가 지킨다.
 - 탈퇴 삭제는 바꾸지 않는다. V25 트리거와 V41 `withdraw_account`가 출처와 관계없이 회원으로 지운다.
 - 새 인덱스는 없다. 회원별·곡별 조회는 V25의 두 인덱스를 쓴다.
-- 롤백: 앱을 이전 버전으로 되돌려도 V42를 남긴다. 되돌린 뒤에도 즉시 추천 행은 남고 탈퇴 때 지워진다. V42를 되돌려야 하면 즉시 추천 행을 먼저 지운 뒤(`DELETE FROM audio_url_issuances WHERE source = 'INSTANT_RECOMMENDATION'`) 두 CHECK를 V25의 식으로 되돌린다.
+- 롤백: 앱을 이전 버전으로 되돌려도 V42를 남긴다. 이전 앱은 V42와 호환된다(행사 추천 행만 쓴다). 되돌린 뒤에도 즉시 추천 행은 남고 탈퇴 때 지워진다. 재생 기록은 권리 신고 때 누가 주소를 받았는지 확인하는 근거라 롤백으로 지우지 않는다. 두 CHECK를 V25의 식으로 되돌리는 것은 `SELECT count(*) FROM audio_url_issuances WHERE source = 'INSTANT_RECOMMENDATION'`이 0일 때만 한다. 1 이상이면 되돌리지 않고 멈춘다(행을 지우는 롤백은 없다).
 
 ### 설정
 
@@ -446,6 +446,7 @@ API 통합 테스트(`InstantAudioUrlApiIntegrationTest`, Testcontainers Postgre
 |---|---|---|
 | P1 | 스위치 꺼짐 | 즉시 추천 응답의 `isPlaybackEnabled`가 `false`이고 모든 `playbackToken`이 `null`이다. `GET`은 `503 PLAYBACK_UNAVAILABLE`이고 `Retry-After`가 없다. 경로나 머리글이 틀려도 `503`이다(스위치가 먼저). 기록이 없고 한도 1건을 쓴다 |
 | P2 | 스위치 켜짐, 검색 | `isPlaybackEnabled`가 `true`이고 모든 곡에 66자 base64url 표가 있다. 검색은 DB에 행을 쓰지 않는다(재생 기록·추천 결과 0행) |
+| P2a | 후보 0곡, 스위치 켜짐과 꺼짐 각각 | 둘 다 `200`, `recommendations: []`. `isPlaybackEnabled`는 켜짐이면 `true`, 꺼짐이면 `false`(서버 상태 그대로) |
 | P3 | 받은 표로 재생 주소 | `200`, `expiresAt` = 고정 시각 + 10분, `availability: AVAILABLE`, `Cache-Control: no-store`. 기록 1행(출처 `INSTANT_RECOMMENDATION`, 결과 NULL, 회원·곡·음원 버전·발급·만료가 응답과 맞음) |
 | P4 | 맞지 않는 표 | 다른 회원의 표, 다른 곡의 표(경로만 바꿈), 한 바이트를 바꾼 표, 다른 키로 만든 표, 길이가 다른 표, 모르는 형식 버전, 마지막 문자의 남는 비트를 바꾼 표, 만료한 표(만료 시각과 그 1초 뒤)는 모두 `409 INSTANT_RECOMMENDATION_EXPIRED`이고 기록과 서명이 없다. `WARN`은 형식·서명 실패에만 있다 |
 | P5 | 머리글 모양 | 머리글 없음, 빈 값, `=`·`+`·`/`가 든 값은 `400 VALIDATION_ERROR`이고 한도 1건을 쓴다 |
@@ -496,7 +497,7 @@ API 통합 테스트(`InstantAudioUrlApiIntegrationTest`, Testcontainers Postgre
 | 2 | 오류 일관성 | 00 §8 형식(`code`, `message`)을 그대로 쓴다. 새 코드는 `409 INSTANT_RECOMMENDATION_EXPIRED` 하나다. `503`의 묶음과 `SERVER_BUSY`는 §2.5와 같다 | §8.6 오류 표를 검사 순서대로 적었다 |
 | 3 | 상태를 바꾸는 `GET`과 재시도 | `GET`이 재생 기록을 쓴다(§2.5 선례). 다시 보내면 새 주소와 새 기록이 생길 뿐 돈이나 되돌릴 수 없는 효과가 없어 멱등 키가 필요 없다 | §8.6에 "다시 보내도 된다, 기록이 1행 더 생긴다"를 적었다 |
 | 4 | 바꾸지 않고 더하기 | §8.3에 칸 둘을 더한다. 꺼진 서버도 칸을 빼지 않고 `false`·`null`로 둔다(00 §3). 지금 화면은 `recommendations`만 읽는다(`instant-recommendation-api.js`의 `toResults`) | §8.3·§7을 고쳤다. 화면 영향 없음을 §8.3에 적었다 |
-| 5 | 조건에 따른 응답 모양 | 스위치 상태에 따라 칸이 생기거나 없어지지 않는다. 불변식은 "`isPlaybackEnabled`가 `false`이면 모든 `playbackToken`이 `null`, `true`이면 모두 문자열"이다 | §8.3 불변식 문장 |
+| 5 | 조건에 따른 응답 모양 | 스위치 상태에 따라 칸이 생기거나 없어지지 않는다. `isPlaybackEnabled`는 서버 상태로만 정하고, 원소의 `playbackToken`은 그 값에 따라 정한다: `false`이면 모든 원소가 `null`, `true`이면 모든 원소가 문자열. 원소가 없으면(후보 0곡) 두 상태 모두 `[]`이고 플래그는 서버 상태 그대로다 | §8.3 문장, P2·P2a 테스트 |
 | 6 | 이름 | `isPlaybackEnabled`는 §2.0과 같은 이름·뜻이다. `playbackToken`(camelCase), 머리글 `Playback-Token`(`X-` 없음), 경로 끝 `…/music/{musicId}/audio-url`(§2.5와 같음), 코드 `INSTANT_RECOMMENDATION_EXPIRED`(`RECOMMENDATION_OUTDATED`와 짝) | — |
 | 7 | 경계에서 검증 | 머리글 모양(`400`)과 표(`409`)는 컨트롤러와 `PlaybackTokens`에서 한 번만 본다. 서명을 확인하기 전의 값은 쓰지 않는다. 비밀 값은 기동 때 검사한다 | D3 검사 순서 |
 | 8 | 모듈 사이 공개 포트 | 새 공개 타입이 없다. `PlaybackTokens`는 패키지 안이고 music의 `AudioUrls`를 그대로 쓴다 | — |
@@ -527,7 +528,7 @@ Postgres MCP(`postgres_readonly`)가 연결되지 않아(CONNECT_TIMEOUT) 로컬
 
 - 12-16 재배포에 들어가도 스위치가 꺼져 재생은 없다. 즉시 추천 응답은 `isPlaybackEnabled: false`와 `playbackToken: null`이고, 새 경로는 `503`이다.
 - 원본을 받을 수 있는 사람이 넓어진다. 행사 추천은 "그 곡이 최신 결과에 있는 행사의 등록자"였다. 즉시 추천은 "검색으로 그 곡을 받은 EVENT_PARTNER(받은 뒤 24시간 안)"다. 즉시 추천은 행사 없이 쓸 수 있어서, 지금 보여도 되는 곡이면 EVENT_PARTNER 누구나 원본을 들을 수 있게 된다. 시연 서버에서는 방문자가 가입한 행사 관계자 계정도 들어가고, 곡은 모두 AI로 만든 시연 음원이다. SSOT `STORAGE-103` 다음 리비전 초안(D12)으로 팀 확인을 받는다.
-- 한 계정은 재생 주소를 연달아 30건, 그 뒤 2초마다 1건 받는다(어떤 1시간에도 1,830건 이하, 행사 추천과 합쳐서). 결과 100곡의 주소를 약 2.3분에 모두 받을 수 있다. 행사 추천도 같다. 막는 장치는 한도와 재생 기록이다.
+- 한 계정은 재생 주소를 연달아 30건, 그 뒤 2초마다 1건 받는다(Redis가 정상일 때 어떤 1시간에도 1,830건 이하, 행사 추천과 합쳐서). Redis에 접속할 수 없을 때는 서버 메모리로 세고, 메모리 항목 상한이 차면 추적하지 못한 계정의 요청을 세지 않고 통과시킨다(`MemoryBudgetCounter`의 `UNCOUNTED`, ADR 03 D5). 그때는 시간당 상한을 보장하지 않고 재생 기록만 남는다. 즉시 추천은 행사 없이 EVENT_PARTNER 누구나 쓰므로 이 경계가 행사 추천보다 넓게 열린다. 받는 사람 확대의 팀 확인(D12) 근거에 이 경계를 함께 적는다. 결과 100곡의 주소를 약 2.3분에 모두 받을 수 있다. 행사 추천도 같다. 막는 장치는 한도와 재생 기록이다.
 - 요청 하나의 비용은 §2.5보다 조금 적다. tx1의 행사·결과 조회와 tx2의 최신 결과 조회 1번이 빠지고 HMAC 1번이 더해진다. 즉시 추천 응답은 HMAC 100번 이하(1ms 미만)와 곡당 66자(100곡이면 약 7KB)가 는다.
 - 키를 바꾸면 그 전 표는 모두 `409`이고 화면은 다시 검색한다(즉시 추천 한도 1건).
 - 발급한 표는 하나씩 취소할 수 없다. 곡 중단·AI 추천 끔·탈퇴는 발급할 때의 판정이 막는다. 이미 발급한 주소(최대 10분)는 ADR 03과 같다. 권리 신고로 중단한 곡의 주소는 NSU-104가 끊고, 즉시 추천의 주소도 같은 원본 객체를 서명하므로 함께 끊긴다.

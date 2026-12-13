@@ -691,11 +691,11 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 |---|---|
 | `isPlaybackEnabled` | boolean. 이 서버가 곡 재생 주소(§8.6)를 발급하는지. §2.0의 같은 필드와 뜻이 같고, 응답 시점의 서버 상태다 |
 | `recommendations` | §2.1 원소에 `playbackToken`을 더한 원소의 배열. 0~100개, `rank` 오름차순 |
-| `recommendations[].playbackToken` | 문자열 또는 `null`. 이 곡의 재생 주소(§8.6)를 받을 때 `Playback-Token` 머리글로 그대로 보내는 재생 표. `isPlaybackEnabled`가 `false`면 `null`이다 |
+| `recommendations[].playbackToken` | 문자열 또는 `null`. 이 곡의 재생 주소(§8.6)를 받을 때 `Playback-Token` 머리글로 그대로 보내는 재생 표. `isPlaybackEnabled`가 `false`면 `null`, `true`면 문자열이다 |
 
 - 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다. `artist.profileImageUrl`의 주소가 만료돼도 즉시 추천을 다시 요청하지 않는다. 다시 요청하면 검색을 새로 하고 한도(§8.5)를 쓰기 때문이다(16 §5).
 - 후보는 §1의 후보(삭제되지 않은 곡의 ACTIVE revision, AI 추천을 켠 아티스트의 곡) 가운데 계정·저작권 조건(§2.3)을 통과하고 아티스트 프로필이 있는 곡이다. 일정·지역·예산·공연 형태는 평가하지 않는다.
-- `isPlaybackEnabled = false` ⇔ 모든 `playbackToken`이 `null`이다. `true`면 모든 원소에 문자열이 있다. 스위치가 꺼져도 두 필드를 빼지 않는다(00 §3).
+- `isPlaybackEnabled`는 서버 상태로만 정한다. 원소의 `playbackToken`은 그 값에 따른다: `false`면 모든 원소가 `null`, `true`면 모든 원소가 문자열이다. 원소가 없으면(후보 0곡) 플래그는 서버 상태 그대로이고 `recommendations`는 `[]`다. 스위치가 꺼져도 두 필드를 빼지 않는다(00 §3).
 - `playbackToken`은 화면이 해석하지 않는 문자열이다. 형식, 길이, 유효 기간(지금은 24시간)은 알리지 않고 바뀔 수 있다. 화면은 이 값을 화면 상태(메모리)에만 두고 브라우저 저장소, 주소창, 로그에 남기지 않는다. 받은 회원만 쓸 수 있다(§8.6).
 - 두 필드는 NSU-219에서 더했다. 지금 화면(`instant-recommendation-api.js`의 `toResults`)은 `recommendations`만 읽고 원소의 필드를 골라 쓰므로, 더한 필드를 쓰기 전에도 동작이 같다.
 - 후보가 0곡이면 AI를 부르지 않고 `200`이며 `recommendations`는 `[]`다(`isPlaybackEnabled`는 서버 상태 그대로). 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
