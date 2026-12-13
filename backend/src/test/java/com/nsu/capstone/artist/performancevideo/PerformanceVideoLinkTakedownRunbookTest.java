@@ -354,6 +354,81 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
+    void 신고_처리_SQL이_잠금_대기_초과로_실패하면_ROLLBACK_없이_다시_돌리면_실패하고_ROLLBACK_뒤에는_성공한다() throws Exception {
+        List<Step> steps = PerformanceVideoLinkRunbookSql.takedownSteps();
+        Map<String, String> variables = PerformanceVideoLinkRunbookSql.takedownVariables(
+                "YOUTUBE", YOUTUBE_ID, artist.getId().toString());
+
+        try (Connection holder = dataSource.getConnection();
+                Connection operator = dataSource.getConnection();
+                Statement holderStatement = holder.createStatement();
+                Statement operatorStatement = operator.createStatement()) {
+            holder.setAutoCommit(false);
+            holderStatement.execute("LOCK TABLE performance_video_links IN ACCESS EXCLUSIVE MODE");
+
+            assertThat(failureState(() -> PerformanceVideoLinkRunbookSql.runInSession(operator, steps, variables)))
+                    .as("잠금 대기 초과")
+                    .isEqualTo("55P03");
+            holder.rollback();
+            assertThat(failureState(() -> PerformanceVideoLinkRunbookSql.runInSession(operator, steps, variables)))
+                    .as("ROLLBACK 없이 그대로 다시 붙여 넣은 실행")
+                    .isEqualTo("25P02");
+
+            operatorStatement.execute("ROLLBACK");
+            PerformanceVideoLinkRunbookSql.runInSession(operator, steps, variables);
+        }
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("ROLLBACK 뒤 다시 실행해 남은 신고 처리 기록")
+                .isOne();
+    }
+
+    private interface SqlRun {
+        void run() throws SQLException;
+    }
+
+    private static String failureState(SqlRun run) {
+        try {
+            run.run();
+        } catch (SQLException e) {
+            return e.getSQLState();
+        }
+        return "(실패하지 않았다)";
+    }
+
+    @Test
+    void BEGIN이_든_공연_영상_링크_절과_외부_계정_삭제_SQL_절은_실패_뒤_같은_psql_접속에서_ROLLBACK을_실행하라고_적는다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        Matcher headings = Pattern.compile("(?m)^#{2,3} .*$").matcher(runbook);
+        List<Integer> starts = new ArrayList<>();
+        List<String> titles = new ArrayList<>();
+        while (headings.find()) {
+            starts.add(headings.start());
+            titles.add(headings.group());
+        }
+        List<String> checked = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (int index = 0; index < titles.size(); index++) {
+            String title = titles.get(index);
+            if (!title.startsWith("### 공연 영상 링크") && !title.equals("## 삭제 SQL")) {
+                continue;
+            }
+            int end = index + 1 < starts.size() ? starts.get(index + 1) : runbook.length();
+            String section = runbook.substring(starts.get(index), end);
+            if (!section.contains("BEGIN;")) {
+                continue;
+            }
+            checked.add(title);
+            if (!section.contains("같은 `psql` 접속에서 `ROLLBACK;`")) {
+                missing.add(title);
+            }
+        }
+
+        assertThat(checked).as("BEGIN이 든 절").hasSize(4);
+        assertThat(missing).as("ROLLBACK 안내가 없는 절").isEmpty();
+    }
+
+    @Test
     void 롤백_중_만료_정리_절은_하루_한_번_실행하고_새_앱을_배포하면_멈춘다고_적는다() throws IOException {
         String runbook = Files.readString(RUNBOOK);
         String section = runbook.substring(runbook.indexOf("### 공연 영상 링크 기록 만료 정리(앱 롤백 중)"));

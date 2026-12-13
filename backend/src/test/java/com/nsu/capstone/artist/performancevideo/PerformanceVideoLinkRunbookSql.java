@@ -146,29 +146,35 @@ final class PerformanceVideoLinkRunbookSql {
      */
     static List<Map<String, String>> run(Connection connection, List<Step> steps, Map<String, String> variables)
             throws SQLException {
-        List<Map<String, String>> rows = new ArrayList<>();
         try {
-            for (Step step : steps) {
-                if (step.bindNames().isEmpty()) {
-                    try (Statement statement = connection.createStatement()) {
-                        collect(statement, statement.execute(step.sql()), rows);
-                    }
-                } else {
-                    List<String> values = new ArrayList<>();
-                    String sql = bindParameters(step, variables, values);
-                    try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                        for (int index = 0; index < values.size(); index++) {
-                            statement.setString(index + 1, values.get(index));
-                        }
-                        collect(statement, statement.execute(), rows);
-                    }
-                }
-            }
+            return runInSession(connection, steps, variables);
         } catch (SQLException e) {
             try (Statement rollback = connection.createStatement()) {
                 rollback.execute("ROLLBACK");
             }
             throw e;
+        }
+    }
+
+    /** {@link #run}과 같지만 실패해도 ROLLBACK하지 않는다. 운영자가 대화형 psql에서 실패한 채 다시 붙여 넣는 상황을 그대로 만든다. */
+    static List<Map<String, String>> runInSession(
+            Connection connection, List<Step> steps, Map<String, String> variables) throws SQLException {
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (Step step : steps) {
+            if (step.bindNames().isEmpty()) {
+                try (Statement statement = connection.createStatement()) {
+                    collect(statement, statement.execute(step.sql()), rows);
+                }
+            } else {
+                List<String> values = new ArrayList<>();
+                String sql = bindParameters(step, variables, values);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    for (int index = 0; index < values.size(); index++) {
+                        statement.setString(index + 1, values.get(index));
+                    }
+                    collect(statement, statement.execute(), rows);
+                }
+            }
         }
         return rows;
     }
