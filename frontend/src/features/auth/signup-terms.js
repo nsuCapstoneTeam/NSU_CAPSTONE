@@ -190,8 +190,9 @@ export const REQUIRED_TERM_VERSIONS = SIGNUP_TERMS.map(({ id, version }) => ({ i
 // playback: true인 블록·행은 곡 재생(NSU-87)이 배포에 들어갈 때만 보임 (부록 B "화면에 옮길 때")
 
 // 곡 재생(원본 재생 주소 발급: 행사 추천 NSU-87, 검색창 즉시 추천 NSU-219)이 이 배포에 들어 있는지.
-// 서버의 재생 스위치(MUSIC_PLAYBACK_ENABLED)를 켜는 배포에서 true로 바꿈
-export const PLAYBACK_IN_DEPLOY = false;
+// 서버의 재생 스위치(MUSIC_PLAYBACK_ENABLED)를 켜는 배포에서 true로 바꿈.
+// 12-16 배포에서 시연 서버에 한해 시연 시간에만 켠다 (runbook §2.4 S15, #455). 켜기 전에 4번 문장의 받는 사람을 확인함 (NSU-267)
+export const PLAYBACK_IN_DEPLOY = true;
 
 export const PRIVACY_EFFECTIVE_DATE = '<시행일>';
 
@@ -225,7 +226,11 @@ const PRIVACY_SECTIONS_SOURCE = [
           ],
           {
             playback: true,
-            cells: ['재생 주소 발급 기록(주소를 받은 회원, 행사 추천에서 받았으면 그 행사, 곡, 발급 시각)', '재생 확인', '<초기화 날짜>까지'],
+            cells: [
+              '재생 주소 발급 기록(주소를 받은 회원, 행사 추천에서 받았으면 그 행사, 곡, 발급 시각)',
+              '재생 확인',
+              '주소를 받은 회원이 탈퇴하면 그 회원의 기록을 바로 지웁니다. 곡의 아티스트가 탈퇴해도 들은 회원의 기록은 남습니다. 그 전에는 <초기화 날짜>까지',
+            ],
           },
         ],
       },

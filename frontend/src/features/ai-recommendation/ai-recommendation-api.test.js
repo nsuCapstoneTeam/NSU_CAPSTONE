@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES } from '../auth/api/auth-api.js';
 import { createLocalDemoStore } from '../../storage/local-demo-store.js';
+import { CONSENT_VERSION } from './ai-analysis-consent.js';
 import {
   AI_RECOMMENDATION_PATH,
   AiRecommendationApiError,
@@ -232,9 +233,9 @@ describe('체험 모드 (이 브라우저에만 저장)', () => {
 
   it('켜면 동의가 남고, 곡이 없어 추천되지 않는다', async () => {
     const api = demoApi(memoryStore());
-    assert.deepEqual(await api.turnOn({ consentVersion: 'v1', revision: 0 }), {
+    assert.deepEqual(await api.turnOn({ consentVersion: CONSENT_VERSION, revision: 0 }), {
       isTurnedOn: true,
-      consent: { version: 'v1', consentedAt: NOW.toISOString() },
+      consent: { version: CONSENT_VERSION, consentedAt: NOW.toISOString() },
       isRecommendationEnabled: false,
       notRecommendableReasons: ['NO_RECOMMENDABLE_MUSIC'],
       revision: 1,
@@ -243,15 +244,15 @@ describe('체험 모드 (이 브라우저에만 저장)', () => {
 
   it('같은 버전으로 다시 켜면 revision이 낡아도 그대로 200 (멱등)', async () => {
     const api = demoApi(memoryStore());
-    const first = await api.turnOn({ consentVersion: 'v1', revision: 0 });
-    assert.deepEqual(await api.turnOn({ consentVersion: 'v1', revision: 0 }), first);
+    const first = await api.turnOn({ consentVersion: CONSENT_VERSION, revision: 0 });
+    assert.deepEqual(await api.turnOn({ consentVersion: CONSENT_VERSION, revision: 0 }), first);
   });
 
   it('끈 뒤에 낡은 revision으로 켜면 409이고 꺼진 채로 남는다', async () => {
     const api = demoApi(memoryStore());
-    await api.turnOn({ consentVersion: 'v1', revision: 0 });
+    await api.turnOn({ consentVersion: CONSENT_VERSION, revision: 0 });
     await api.turnOff();
-    await rejectsWith(api.turnOn({ consentVersion: 'v1', revision: 1 }), 'AI_RECOMMENDATION_STATE_CHANGED');
+    await rejectsWith(api.turnOn({ consentVersion: CONSENT_VERSION, revision: 1 }), 'AI_RECOMMENDATION_STATE_CHANGED');
     const status = await api.get();
     assert.equal(status.isTurnedOn, false);
     assert.equal(status.revision, 2);
@@ -267,12 +268,12 @@ describe('체험 모드 (이 브라우저에만 저장)', () => {
     const api = demoApi(memoryStore());
     await rejectsWith(api.turnOn({ consentVersion: 'v0', revision: 0 }), 'REQUIRED_TERMS_NOT_AGREED');
     await rejectsWith(api.turnOn({ consentVersion: ' ', revision: 0 }), 'VALIDATION_ERROR');
-    await rejectsWith(api.turnOn({ consentVersion: 'v1', revision: -1 }), 'VALIDATION_ERROR');
+    await rejectsWith(api.turnOn({ consentVersion: CONSENT_VERSION, revision: -1 }), 'VALIDATION_ERROR');
   });
 
   it('계정마다 따로 저장한다', async () => {
     const store = memoryStore();
-    await demoApi(store, 'demo-a').turnOn({ consentVersion: 'v1', revision: 0 });
+    await demoApi(store, 'demo-a').turnOn({ consentVersion: CONSENT_VERSION, revision: 0 });
     assert.equal((await demoApi(store, 'demo-b').get()).isTurnedOn, false);
     assert.equal((await demoApi(store, 'demo-a').get()).isTurnedOn, true);
     assert.deepEqual(Object.keys(store.read(DEMO_STORE_KEY, {})), ['demo-a']);
@@ -285,6 +286,6 @@ describe('체험 모드 (이 브라우저에만 저장)', () => {
         throw new Error('quota');
       },
     }));
-    await rejectsWith(demoApi(store).turnOn({ consentVersion: 'v1', revision: 0 }), 'DEMO_STORAGE_FAILED');
+    await rejectsWith(demoApi(store).turnOn({ consentVersion: CONSENT_VERSION, revision: 0 }), 'DEMO_STORAGE_FAILED');
   });
 });
