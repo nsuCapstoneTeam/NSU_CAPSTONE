@@ -9,6 +9,23 @@
 
 YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내한다. 우리 링크를 지우는 일과 별개다.
 
+## 접속과 값 넣기
+
+이 문서의 SQL은 모두 시연 서버에서 `psql.sh`로 접속해 실행한다([runbook demo_aws_setup](./demo_aws_setup.md) 7-2). 운영자 PC 등 다른 `psql`로 실행하지 않는다. 일회성 컨테이너라 접속을 끝내면 `psql` 명령 기록도 컨테이너와 함께 지워진다.
+
+| 절 | 접속 |
+|---|---|
+| 대상 찾기, 삭제 뒤 확인, 공연 영상 링크 찾기, 공연 영상 링크 문의 처리 | 읽기 전용: `sudo /opt/nsu-demo/bin/psql.sh` |
+| 삭제 SQL, 공연 영상 링크 신고 처리 SQL, 공연 영상 링크 신고 처리 뒤 확인, 공연 영상 링크 기록 만료 정리(앱 롤백 중) | 쓰기: `sudo /opt/nsu-demo/bin/psql.sh --write` |
+
+- 조회는 기본 접속으로 한다. 기본 접속은 읽기 전용 트랜잭션(`default_transaction_read_only`)이라 조회 SQL이 실수로 데이터를 바꾸지 못한다.
+- 쓰기 절은 `--write`로 따로 접속해 실행한다. 조회하던 기본 접속에서 이어 실행하면 첫 잠금·쓰기 문장이 읽기 전용 트랜잭션 오류(`25006`)로 실패한다. 그때는 아무것도 바뀌지 않았다. `ROLLBACK;`을 실행하고 접속을 끝낸 뒤 `--write`로 다시 접속해 그 절을 처음부터 실행한다.
+- 신고자·문의자가 보낸 값(채널·아티스트·영상 ID, 사칭 대상 아티스트 ID, 가입 이메일)과 조회 결과에서 옮겨 적는 값(연결 ID, 아티스트 ID, 신고 처리 기록 ID), 운영자가 고르는 코드(플랫폼, 사유 코드)는 모두 `\prompt`로 받는다. `\set` 줄에 값을 적지 않는다. `\set` 줄은 psql 슬래시 명령이라, 값에 작은따옴표나 역슬래시가 섞이면 따옴표가 닫히고 뒤가 새 명령(셸 실행 `\!` 포함)이 된다. `\prompt`는 입력을 해석하지 않고 변수에 그대로 담는다. `\set`은 `ON_ERROR_STOP`에만 쓴다.
+- `\prompt` 줄은 하나씩 입력하고, 안내가 나오면 값 한 줄을 그대로 붙여 넣는다. 값을 모두 받은 뒤 나머지 SQL을 붙여 넣는다. 블록을 한 번에 붙여 넣으면 다음 줄이 값으로 들어간다. 값이 없는 칸(사칭 대상이 없을 때)은 아무것도 넣지 않고 Enter를 누른다.
+- 값은 `\bind … \g`(형식 확인은 `\bind … \gset`)로만 SQL에 넘긴다. `:'이름'` 같은 변수 치환은 쓰지 않는다. 치환하면 값이 SQL 문장에 붙어, 잠금 대기 초과 같은 오류가 날 때 PostgreSQL이 실패한 문장을 값과 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값 `error`). `\bind`로 넘긴 값은 남지 않는다(`log_parameter_max_length_on_error` 기본값 0, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 13번). `\bind` 줄을 지우거나 그 앞 문장 끝에 `;`를 붙이지 않는다. `;`가 있으면 값 없이 먼저 실행돼 실패한다.
+- 값을 받는 블록은 먼저 형식을 확인한다. 첫 문장이 받은 값의 모양(ID의 글자와 길이, UUID 모양, 정해진 코드)을 보고 `input_ok`에 담고, `\if :input_ok`가 참일 때만 조회나 삭제를 실행한다. 거짓이면 "입력 형식이 맞지 않다"만 출력하고 아무것도 실행하지 않는다. 그때는 신고자에게 값을 다시 받거나 조회 결과에서 다시 옮겨 적는다. 형식이 틀린 값을 `::uuid` 변환이나 DB 제약이 거절하게 두지 않는 것은, 그 오류 문구에 값이 실려 서버 로그에 남기 때문이다.
+- 트랜잭션(`BEGIN`)이 있는 절이 중간에 실패하면 아무것도 바뀌지 않았다. 같은 `psql` 접속에서 `ROLLBACK;`을 실행해 실패한 트랜잭션을 끝낸 뒤 다시 실행한다. `ON_ERROR_STOP`은 대화형 접속에서 프롬프트로 돌아갈 뿐 트랜잭션을 끝내지 않아, 그대로 다시 붙여 넣으면 다음 문장도 실패한다.
+
 ## 접수 창구
 
 - 팀 메일 주소 `404notfound.kdy@gmail.com` 하나로 받는다(2026-11-18 사용자 지정). 서비스 화면 하단과 이용약관에 적는다.
@@ -54,22 +71,26 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 | Spotify 아티스트 `https://open.spotify.com/artist/<아티스트 ID>` | 아티스트 ID | 22자 |
 | YouTube 영상 `https://www.youtube.com/watch?v=<영상 ID>`(다른 모양의 주소는 "공연 영상 링크 찾기"의 규칙으로 뽑는다) | 영상 ID | 11자 |
 
-신고자가 준 링크는 믿을 수 없는 입력이다. ID 자리에 따옴표나 세미콜론이 든 링크를 보내 SQL을 끼워 넣을 수 있으므로 값을 SQL 문장에 붙여 넣지 않고 `\set` 변수로 넘긴다.
-
-값을 `\set` 줄에 붙이기 전에 ID가 영문자·숫자·`-`·`_`만으로 위 표의 길이(YouTube 채널 24자, Spotify 아티스트 22자, YouTube 영상 11자)인지 눈으로 확인한다. 이 확인은 건너뛰지 않는다. `\set` 줄은 psql 슬래시 명령이라 값에 작은따옴표(`'`)나 역슬래시(`\`)가 있으면 따옴표가 닫히고 뒤의 `\`가 새 명령(셸 실행 `\!` 포함)이 된다. 그런 문자가 하나라도 보이면 붙이지 말고 조회하지도 않는다. 신고자에게 링크를 다시 받는다.
-
-`\set` 줄 끝에는 주석을 달 수 없다. psql 슬래시 명령은 `--`를 주석으로 보지 않아 값에 그대로 붙는다. 아래 `provider` 값은 `YOUTUBE`나 `SPOTIFY` 중 하나만 적는다.
+신고자가 준 링크는 믿을 수 없는 입력이다. ID 자리에 따옴표나 세미콜론이 든 링크를 보내 SQL을 끼워 넣을 수 있다. 그래서 위 "접속과 값 넣기"대로 값을 `\prompt`로 받아 `\bind`로 넘기고, ID가 영문자·숫자·`-`·`_`만으로 위 표의 길이(YouTube 채널 24자, Spotify 아티스트 22자, YouTube 영상 11자)인지(`input_ok`) 확인한 뒤에만 조회한다. 읽기 전용 접속에서 한다.
 
 ### 채널·아티스트 링크
 
 ```sql
-\set platform_id '여기에 ID만'
-\set provider 'SPOTIFY'
+\prompt '플랫폼(YOUTUBE 또는 SPOTIFY): ' provider
+\prompt '채널·아티스트 ID: ' platform_id
 
+SELECT ($1::text = 'YOUTUBE' AND $2::text ~ '^[A-Za-z0-9_-]{24}$')
+    OR ($1::text = 'SPOTIFY' AND $2::text ~ '^[A-Za-z0-9_-]{22}$') AS input_ok
+\bind :provider :platform_id \gset
+\if :input_ok
 SELECT id, artist_id, provider, connected_at
 FROM external_accounts
-WHERE provider = :'provider'
-  AND provider_account_id = :'platform_id';
+WHERE provider = $1::text
+  AND provider_account_id = $2::text
+\bind :provider :platform_id \g
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 Spotify는 여러 아티스트가 같은 아티스트 페이지를 걸 수 있어 여러 줄이 나올 수 있다. 신고가 가리키는 아티스트(사칭한 쪽)만 골라 그 줄의 `id`와 `artist_id`를 정한다. 누구인지 알 수 없으면 신고자에게 되묻되, 24시간을 넘기지 않도록 모두 지우는 쪽을 먼저 고려한다.
@@ -79,12 +100,19 @@ Spotify는 여러 아티스트가 같은 아티스트 페이지를 걸 수 있�
 영상은 연결 안에 고른 영상(`external_account_works`)으로만 들어 있다. 영상 ID로 그 영상을 고른 YouTube 연결을 찾는다.
 
 ```sql
-\set video_id '여기에 영상 ID만'
+\prompt '영상 ID: ' video_id
 
+SELECT $1::text ~ '^[A-Za-z0-9_-]{11}$' AS input_ok
+\bind :video_id \gset
+\if :input_ok
 SELECT a.id, a.artist_id, a.provider, a.connected_at
 FROM external_account_works w
 JOIN external_accounts a ON a.id = w.external_account_id
-WHERE w.provider_work_id = :'video_id';
+WHERE w.provider_work_id = $1::text
+\bind :video_id \g
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 - 같은 영상을 여러 아티스트가 고를 수 있어 여러 줄이 나올 수 있다. 지울 줄은 신고 종류로 정하고, 고른 줄마다 아래 "삭제 SQL"을 실행한다. 기준은 "공연 영상 링크 찾기"와 같다.
@@ -103,46 +131,69 @@ WHERE w.provider_work_id = :'video_id';
 - 감사 기록의 `id`는 앱이 UUIDv7로 만들지만, 여기서는 `gen_random_uuid()`를 쓴다. 순서는 `occurred_at`으로 보므로 문제없다.
 - 감사 기록에는 플랫폼 계정 ID를 남기지 않는다(ADR 7번). YouTube가 삭제를 요구하면 채널 ID도 지워야 하기 때문이다.
 
-`\set` 네 줄만 바꿔서 `psql`로 실행한다. `account_id`와 `artist_id`는 "대상 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 연결 ID(`account_id`)로 정한다. 아티스트와 플랫폼만으로 지우면, 조회한 뒤 아티스트가 연결을 바꿨을 때 신고와 무관한 새 연결을 지운다.
+쓰기 접속(`psql.sh --write`)에서 실행한다. `\prompt` 네 줄로 값을 받는다. `account_id`와 `artist_id`는 "대상 찾기" 결과 줄의 `id`와 `artist_id`다. 지울 행은 연결 ID(`account_id`)로 정한다. 아티스트와 플랫폼만으로 지우면, 조회한 뒤 아티스트가 연결을 바꿨을 때 신고와 무관한 새 연결을 지운다.
 
 ```sql
 \set ON_ERROR_STOP on
-\set account_id '00000000-0000-0000-0000-000000000000'
-\set artist_id '00000000-0000-0000-0000-000000000000'
-\set provider 'SPOTIFY'
-\set reason 'TAKEDOWN_IMPERSONATION'
+\prompt '연결 ID(account_id): ' account_id
+\prompt '아티스트 ID(artist_id): ' artist_id
+\prompt '플랫폼(YOUTUBE 또는 SPOTIFY): ' provider
+\prompt '사유 코드(TAKEDOWN_RIGHTS 또는 TAKEDOWN_IMPERSONATION): ' reason
 
+SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   AND $2::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   AND $3::text IN ('YOUTUBE', 'SPOTIFY')
+   AND $4::text IN ('TAKEDOWN_RIGHTS', 'TAKEDOWN_IMPERSONATION') AS input_ok
+\bind :account_id :artist_id :provider :reason \gset
+\if :input_ok
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 -- 계정 행을 먼저 잠근다. 회원 탈퇴와 같은 순서라 겹쳐도 교착하지 않는다
-SELECT 1 FROM users WHERE id = (:'artist_id')::uuid FOR SHARE;
-SELECT pg_advisory_xact_lock(hashtextextended('extacct:' || (:'artist_id')::uuid::text, 0));
+SELECT 1 FROM users WHERE id = $1::uuid FOR SHARE
+\bind :artist_id \g
+SELECT pg_advisory_xact_lock(hashtextextended('extacct:' || $1::uuid::text, 0))
+\bind :artist_id \g
 
 WITH deleted AS (
     DELETE FROM external_accounts
-    WHERE id = (:'account_id')::uuid
-      AND artist_id = (:'artist_id')::uuid
-      AND provider = :'provider'
+    WHERE id = $1::uuid
+      AND artist_id = $2::uuid
+      AND provider = $3::text
     RETURNING id, artist_id, provider
 )
 INSERT INTO external_account_audit_events
     (id, artist_id, external_account_id, provider, event_type, actor, reason, occurred_at)
-SELECT gen_random_uuid(), artist_id, id, provider, 'DISCONNECTED', 'OPERATOR', :'reason', now()
-FROM deleted;
+SELECT gen_random_uuid(), artist_id, id, provider, 'DISCONNECTED', 'OPERATOR', $4::text, now()
+FROM deleted
+\bind :account_id :artist_id :provider :reason \g
 COMMIT;
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 - 마지막 줄 앞에 `INSERT 0 1`이 보이면 연결 1개를 지우고 기록을 남긴 것이다. `INSERT 0 0`이면 그 연결 ID의 행이 없었던 것이고, 아무것도 바뀌지 않았다. 조회한 뒤 아티스트가 연결을 해제하거나 바꾼 경우다. "대상 찾기"부터 다시 한다.
-- 사유 코드가 `TAKEDOWN_RIGHTS`, `TAKEDOWN_IMPERSONATION`이 아니면 DB가 거절한다. 이때는 연결도 기록도 바뀌지 않는다.
+- 사유 코드가 `TAKEDOWN_RIGHTS`, `TAKEDOWN_IMPERSONATION`이 아니면 형식 확인에서 멈춘다(DB 제약도 거절한다). 이때는 연결도 기록도 바뀌지 않는다.
 
 ## 삭제 뒤 확인
 
+읽기 전용 접속에서 한다. `artist_id`는 "삭제 SQL"에 넣은 값이다.
+
 ```sql
+\prompt '아티스트 ID(artist_id): ' artist_id
+
+SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
+\bind :artist_id \gset
+\if :input_ok
 SELECT provider, event_type, actor, reason, occurred_at
 FROM external_account_audit_events
-WHERE artist_id = '<artist_id>'
+WHERE artist_id = $1::uuid
 ORDER BY occurred_at DESC
-LIMIT 3;
+LIMIT 3
+\bind :artist_id \g
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 - 방금 남긴 줄이 `DISCONNECTED`, `OPERATOR`, 고른 사유 코드인지 본다.
@@ -202,17 +253,24 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 
 이 조회는 누가 그 영상을 넣었는지 보는 데 쓴다(사칭 대상 확인). 지우기는 이 조회 결과가 아니라 신고 처리 SQL이 기록의 조건으로 한다.
 
-"대상 찾기"의 확인을 그대로 한다. ID가 위 모양인지 눈으로 확인하고, 작은따옴표·역슬래시가 하나라도 보이면 붙이지 않고 신고자에게 링크를 다시 받는다. `\set` 줄 끝에는 주석을 달지 않는다. `platform` 값은 `YOUTUBE`나 `VIMEO` 중 하나만 적는다.
+읽기 전용 접속에서 한다. 값은 "접속과 값 넣기"대로 `\prompt`로 받고, 플랫폼과 영상 ID가 5의 모양인지(`input_ok`) 확인한 뒤에만 조회한다. 거짓이면 신고자에게 링크를 다시 받는다. `platform`은 `YOUTUBE`나 `VIMEO` 중 하나를 입력한다.
 
 ```sql
-\set platform 'YOUTUBE'
-\set video_id '여기에 영상 ID만'
+\prompt '플랫폼(YOUTUBE 또는 VIMEO): ' platform
+\prompt '영상 ID: ' video_id
 
+SELECT ($1::text = 'YOUTUBE' AND $2::text ~ '^[A-Za-z0-9_-]{11}$')
+    OR ($1::text = 'VIMEO' AND $2::text ~ '^[0-9]{6,12}$') AS input_ok
+\bind :platform :video_id \gset
+\if :input_ok
 SELECT id, artist_id, platform, video_id, title, created_at
 FROM performance_video_links
 WHERE platform = $1::text
   AND video_id = $2::text
 \bind :platform :video_id \g
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 - 같은 영상을 여러 아티스트가 넣을 수 있어 여러 줄이 나올 수 있다. 함께 공연한 아티스트들이 같은 영상을 정당하게 넣을 수 있다.
@@ -234,10 +292,11 @@ WHERE platform = $1::text
 
 기록과 삭제가 한 트랜잭션이라 기록만 남고 지우지 않은 틈이 없다. 이 표만 백업에서 되돌리는 후속 절차([ADR external_links/01](../adr/external_links/01_performance_video_links.md) 15번)도 같은 조건으로 행을 빼게 된다. 사고로 행이 사라진 동안 실행해 지운 줄이 0개여도 기록은 남는다.
 
-- `platform`과 `video_id`는 "공연 영상 링크 찾기"와 같은 값이다. 같은 확인(모양, 작은따옴표·역슬래시 없음)을 한다.
-- 세 값은 문장 끝의 `\bind … \g` 줄로 넘긴다(찾기 SQL도 같다). psql이 값을 SQL 문장에 붙여 보내면, 잠금 대기 초과 같은 오류가 날 때 PostgreSQL이 실패한 문장을 영상 ID·회원 번호와 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값 `error`). `\bind`로 넘긴 값은 로그에 남지 않는다(`log_parameter_max_length_on_error` 기본값 0, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 13번). `\bind` 줄을 지우거나 그 앞 문장 끝에 `;`를 붙이지 않는다. `;`가 있으면 값 없이 먼저 실행돼 실패한다.
-- `target_artist_id`는 사칭 신고에서 특정한 아티스트 ID다. 권리 침해 신고와, 24시간 안에 사칭 대상을 특정하지 못한 경우에는 빈 값(`''`)으로 둔다. 빈 값이면 그 영상의 모든 아티스트가 대상이다.
-- `target_artist_id`도 신고자가 보낸 프로필 주소에서 온 믿을 수 없는 입력이다. `\set` 줄에 붙이기 전에 값이 UUID 모양(16진수 소문자와 `-`로 된 36자, `8-4-4-4-12`)인지 눈으로 확인한다. 이 확인은 건너뛰지 않는다. 다른 문자가 하나라도 있으면(특히 작은따옴표 `'`, 역슬래시 `\`) 붙이지 않고 조회하지도 않는다. 신고자에게 프로필 주소를 다시 받는다. `::uuid` 변환은 psql이 `\set` 줄을 해석한 뒤에 돌므로 이 확인을 대신하지 못한다.
+- 쓰기 접속(`psql.sh --write`)에서 실행한다. "공연 영상 링크 찾기"를 한 읽기 전용 접속에서 이어 실행하지 않는다.
+- `platform`과 `video_id`는 "공연 영상 링크 찾기"와 같은 값이다. `\prompt`로 다시 받고, 첫 문장이 찾기와 같은 모양과 대상 아티스트 ID의 UUID 모양을 확인한다(`input_ok`). 거짓이면 아무것도 실행하지 않는다.
+- 세 값은 문장 끝의 `\bind … \g` 줄로 넘긴다("접속과 값 넣기"). psql이 값을 SQL 문장에 붙여 보내면, 잠금 대기 초과 같은 오류가 날 때 PostgreSQL이 실패한 문장을 영상 ID·회원 번호와 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값 `error`). `\bind`로 넘긴 값은 로그에 남지 않는다(`log_parameter_max_length_on_error` 기본값 0, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 13번). `\bind` 줄을 지우거나 그 앞 문장 끝에 `;`를 붙이지 않는다. `;`가 있으면 값 없이 먼저 실행돼 실패한다.
+- `target_artist_id`는 사칭 신고에서 특정한 아티스트 ID다. 권리 침해 신고와, 24시간 안에 사칭 대상을 특정하지 못한 경우에는 값을 넣지 않고 Enter를 누른다(빈 값). 빈 값이면 그 영상의 모든 아티스트가 대상이다.
+- `target_artist_id`도 신고자가 보낸 프로필 주소에서 온 믿을 수 없는 입력이다. 형식 확인은 16진수 소문자와 `-`로 된 36자(`8-4-4-4-12`)만 받는다. 거짓이면 신고자에게 프로필 주소를 다시 받는다.
 - 기록 시각 이전에 추가된 링크만 대상이다. 신고 뒤 아티스트가 다시 넣은 링크는 지우지 않는다(ADR external_links/01 11번).
 - 대상 아티스트의 `users` 행, 링크 표, 기록 표 순으로 잠근다. 앱 삭제·탈퇴와 같은 순서라 서로 기다리다 교착하지 않는다.
 - 오래된 기록 정리는 링크를 지운 뒤 마지막에 한다. 앞에 두면 탈퇴와 서로 기다리다 교착할 수 있다(ADR external_links/01 15번).
@@ -248,10 +307,15 @@ WHERE platform = $1::text
 
 ```sql
 \set ON_ERROR_STOP on
-\set platform 'YOUTUBE'
-\set video_id '여기에 영상 ID만'
-\set target_artist_id ''
+\prompt '플랫폼(YOUTUBE 또는 VIMEO): ' platform
+\prompt '영상 ID: ' video_id
+\prompt '사칭 대상 아티스트 ID(없으면 빈 값): ' target_artist_id
 
+SELECT (($1::text = 'YOUTUBE' AND $2::text ~ '^[A-Za-z0-9_-]{11}$')
+     OR ($1::text = 'VIMEO' AND $2::text ~ '^[0-9]{6,12}$'))
+   AND ($3::text = '' OR $3::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') AS input_ok
+\bind :platform :video_id :target_artist_id \gset
+\if :input_ok
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SELECT id, status, role FROM users
@@ -286,6 +350,9 @@ WHERE id IN (
     WHERE recorded_at < now() - interval '35 days'
     FOR UPDATE SKIP LOCKED);
 COMMIT;
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 - 첫 결과(`id`, `status`, `role`)는 대상 계정이다. 대상 ID가 빈 값이거나 없는 계정이면 줄이 없다.
@@ -299,12 +366,15 @@ COMMIT;
 
 ### 공연 영상 링크 신고 처리 뒤 확인
 
-신고 처리 SQL을 마치고 2분 뒤에, 받은 `takedown_id` 하나로 확인한다. 확인도 같은 기록의 조건만 쓴다. 신고 처리 SQL이 시작될 때 아직 커밋되지 않은 앱의 추가는 그 SQL이 보지 못한다. DB가 추가 트랜잭션을 1분 안으로 묶으므로, 2분 뒤의 이 SQL이 남은 줄을 지운다. 기록 시각 뒤에 추가된 링크는 지우지 않는다. 잠금을 5초 안에 얻지 못해 실패하면 아무것도 바뀌지 않았다. 같은 `psql` 접속에서 `ROLLBACK;`을 실행해 실패한 트랜잭션을 끝낸 뒤 다시 실행한다. `ON_ERROR_STOP`은 대화형 접속에서 프롬프트로 돌아갈 뿐 트랜잭션을 끝내지 않아, 그대로 다시 붙여 넣으면 다음 문장도 실패한다.
+신고 처리 SQL을 마치고 2분 뒤에, 받은 `takedown_id` 하나로 확인한다. 쓰기 접속(`psql.sh --write`)에서 실행하고, `takedown_id`는 `\prompt`로 받아 UUID 모양을 확인한 뒤에만 실행한다. 확인도 같은 기록의 조건만 쓴다. 신고 처리 SQL이 시작될 때 아직 커밋되지 않은 앱의 추가는 그 SQL이 보지 못한다. DB가 추가 트랜잭션을 1분 안으로 묶으므로, 2분 뒤의 이 SQL이 남은 줄을 지운다. 기록 시각 뒤에 추가된 링크는 지우지 않는다. 잠금을 5초 안에 얻지 못해 실패하면 아무것도 바뀌지 않았다. 같은 `psql` 접속에서 `ROLLBACK;`을 실행해 실패한 트랜잭션을 끝낸 뒤 다시 실행한다. `ON_ERROR_STOP`은 대화형 접속에서 프롬프트로 돌아갈 뿐 트랜잭션을 끝내지 않아, 그대로 다시 붙여 넣으면 다음 문장도 실패한다.
 
 ```sql
 \set ON_ERROR_STOP on
-\set takedown_id '00000000-0000-0000-0000-000000000000'
+\prompt '신고 처리 기록 ID(takedown_id): ' takedown_id
 
+SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
+\bind :takedown_id \gset
+\if :input_ok
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 WITH t AS (
@@ -324,17 +394,27 @@ SELECT t.id AS takedown_id, t.recorded_at, d.id AS link_id, d.artist_id, d.title
 FROM t LEFT JOIN d ON true
 \bind :takedown_id \g
 COMMIT;
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 - `link_id`가 빈 한 줄이면 끝났다. 신고자에게 회신한다.
 - `link_id`가 있는 줄은 이번에 지운 링크다. 그 아티스트에게도 알린다. 이 SQL을 다시 실행해 빈 한 줄이 나오면 끝낸다.
 - 아무 줄도 나오지 않으면 접수 기록의 대상 아티스트 ID(`target_artist_id`)부터 본다.
-  - 대상 아티스트 ID가 있으면 아래 SQL로 상태를 본다. 값을 SQL 문장에 붙여 넣지 않고 `\set`과 `\bind`로 넘기며(신고 처리 SQL과 같은 이유), 붙이기 전에 신고 처리 SQL과 같은 UUID 모양 확인을 한다.
+  - 대상 아티스트 ID가 있으면 아래 SQL로 상태를 본다. 읽기만 한다. 값은 `\prompt`로 받아 `\bind`로 넘기고, 신고 처리 SQL과 같은 UUID 모양 확인을 거친다("접속과 값 넣기").
 
     ```sql
-    \set target_artist_id '00000000-0000-0000-0000-000000000000'
+    \prompt '대상 아티스트 ID(target_artist_id): ' target_artist_id
+
+    SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
+    \bind :target_artist_id \gset
+    \if :input_ok
     SELECT status FROM users WHERE id = $1::uuid
     \bind :target_artist_id \g
+    \else
+    \echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+    \endif
     ```
 
     `WITHDRAWN`이면 신고 처리 뒤 확인 전에 탈퇴했다. 탈퇴 때 DB가 그 아티스트의 링크와 이 신고 처리 기록을 함께 지웠다. 접수 기록에 "대상 탈퇴"를 적고 신고자에게 회신한다.
@@ -373,17 +453,24 @@ COMMIT;
 
 첫 조회와 둘째 조회는 따로 실행한다. 둘째 조회는 이메일이 아니라 본인 확인을 마친 계정의 `artist_id`로 찾는다. 두 조회 사이에 그 계정이 탈퇴하고 같은 이메일로 새 계정이 가입하면, 이메일로 찾은 기록은 본인 확인한 사람이 아닌 새 계정의 것이기 때문이다(재가입하면 `artist_id`가 바뀐다).
 
-요청 메일에 적힌 가입 이메일은 믿을 수 없는 값이라 `\set`으로 적지 않고 `\prompt`로 받는다. `\prompt` 줄을 먼저 하나만 입력하고, 안내가 나오면 값 한 줄을 그대로 붙여 넣는다. 그다음 나머지 SQL을 붙여 넣는다. 값은 `\bind` 매개변수로만 쓰인다. 두 조회 모두 읽기만 한다.
+요청 메일에 적힌 가입 이메일은 믿을 수 없는 값이라 `\set`으로 적지 않고 `\prompt`로 받는다. `\prompt` 줄을 먼저 하나만 입력하고, 안내가 나오면 값 한 줄을 그대로 붙여 넣는다. 그다음 나머지 SQL을 붙여 넣는다. 값은 `\bind` 매개변수로만 쓰이고, 형식 확인(`input_ok`)을 거친 뒤에만 조회한다. 두 조회 모두 읽기 전용 접속에서 한다.
 
 첫 조회(2단계, 계정 찾기):
 
 ```sql
 \prompt '가입 이메일: ' artist_email
 
+SELECT char_length(btrim($1::text)) <= 254
+   AND btrim($1::text) ~ '^[^@[:space:]]+@[^@[:space:]]+$' AS input_ok
+\bind :artist_email \gset
+\if :input_ok
 SELECT u.id AS artist_id, u.email, u.phone, u.role, u.status
 FROM users u
 WHERE u.email = lower(btrim($1::text))
 \bind :artist_email \g
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 둘째 조회(3단계, 본인 확인 뒤). `\prompt`에는 첫 조회에서 본인 확인한 줄의 `artist_id`를 붙여 넣는다:
@@ -391,6 +478,9 @@ WHERE u.email = lower(btrim($1::text))
 ```sql
 \prompt '본인 확인한 artist_id: ' artist_id
 
+SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
+\bind :artist_id \gset
+\if :input_ok
 SELECT d.platform, d.video_id, max(d.deleted_at) AS last_deleted_at,
        EXISTS (
            SELECT 1 FROM performance_video_link_takedowns t
@@ -411,6 +501,9 @@ WHERE d.artist_id = $1::uuid
 GROUP BY d.artist_id, d.platform, d.video_id
 ORDER BY last_deleted_at DESC
 \bind :artist_id \g
+\else
+\echo 입력 형식이 맞지 않다. 아무것도 실행하지 않았다.
+\endif
 ```
 
 | 결과 | 회신 |
@@ -434,7 +527,7 @@ ORDER BY last_deleted_at DESC
 
 - 앱을 되돌린 날부터 하루 한 번 실행한다. 새 앱을 다시 배포하면 예약 정리가 이어받으므로 멈춘다.
 - 하루 간격이라 34일보다 오래된 기록을 지운다. 그래야 어느 기록도 35일을 넘기지 않는다.
-- 값을 넣는 곳이 없다. 그대로 `psql`로 실행한다.
+- 값을 넣는 곳이 없다. 쓰기 접속(`psql.sh --write`)에서 그대로 실행한다.
 - 다른 트랜잭션이 잠근 기록은 기다리지 않고 건너뛴다. 건너뛴 기록은 다음 실행이 지운다.
 - 잠금을 3초 안에 얻지 못하면(`55P03`) 아무것도 지우지 않고 끝난다. 같은 `psql` 접속에서 `ROLLBACK;`을 실행해 실패한 트랜잭션을 끝낸 뒤 다시 실행한다. `ON_ERROR_STOP`은 대화형 접속에서 프롬프트로 돌아갈 뿐 트랜잭션을 끝내지 않아, 그대로 다시 붙여 넣으면 다음 문장도 실패한다.
 
