@@ -177,7 +177,7 @@ class AudioRegistrationConsentIntegrationTest extends EventIntegrationTestBase {
         mockMvc.perform(put(SETTING_PATH)
                         .header("Authorization", bearer(artist))
                         .contentType(APPLICATION_JSON)
-                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                        .content("{\"consentVersion\": \"v2\", \"revision\": 0}"))
                 .andExpect(status().isOk());
     }
 

@@ -190,8 +190,9 @@ export const REQUIRED_TERM_VERSIONS = SIGNUP_TERMS.map(({ id, version }) => ({ i
 // playback: true인 블록·행은 곡 재생(NSU-87)이 배포에 들어갈 때만 보임 (부록 B "화면에 옮길 때")
 
 // 곡 재생(원본 재생 주소 발급: 행사 추천 NSU-87, 검색창 즉시 추천 NSU-219)이 이 배포에 들어 있는지.
-// 서버의 재생 스위치(MUSIC_PLAYBACK_ENABLED)를 켜는 배포에서 true로 바꿈
-export const PLAYBACK_IN_DEPLOY = false;
+// 서버의 재생 스위치(MUSIC_PLAYBACK_ENABLED)를 켜는 배포에서 true로 바꿈.
+// 시연 서버는 12-16 배포에서 켜고 시연(12-18)이 끝날 때까지 둔다 (runbook §2.4 S15, Slack #dev 12-13). 켜기 전에 4번 문장의 받는 사람을 확인함 (NSU-267)
+export const PLAYBACK_IN_DEPLOY = true;
 
 export const PRIVACY_EFFECTIVE_DATE = '<시행일>';
 
@@ -223,10 +224,19 @@ const PRIVACY_SECTIONS_SOURCE = [
             'AI 추천',
             '곡을 지우거나 탈퇴하면 30일 안에 지우거나 개인을 알아볼 수 없는 통계로 바꿉니다(원본 음원은 7일 안). 늦어도 <초기화 날짜>까지. AI 추천을 끈 뒤에도 남지만 추천에는 쓰지 않습니다',
           ],
-          {
-            playback: true,
-            cells: ['재생 주소 발급 기록(주소를 받은 회원, 행사 추천에서 받았으면 그 행사, 곡, 발급 시각)', '재생 확인', '<초기화 날짜>까지'],
-          },
+        ],
+      },
+      // 재생 기록은 곡을 들은 행사 관계자의 항목이라 별도 표 (부록 B 2번). 재생이 배포에 없으면 표째 뺌
+      {
+        type: 'table',
+        playback: true,
+        head: ['추천 곡을 들은 행사 관계자 회원의 항목', '목적', '보유 기간'],
+        rows: [
+          [
+            '재생 주소 발급 기록(주소를 받은 회원, 행사 추천에서 받았으면 그 행사, 곡, 발급 시각)',
+            '재생 확인',
+            '주소를 받은 회원이 탈퇴하면 그 회원의 기록을 바로 지웁니다. 곡의 아티스트가 탈퇴해도 들은 회원의 기록은 남습니다. 그 전에는 <초기화 날짜>까지',
+          ],
         ],
       },
       // 관심 아티스트 (계약 18 §7·§9, ADR saved_artists/00 '넘기는 것', NSU-260)
@@ -340,6 +350,8 @@ function termBlock(termId, block) {
   return { type: 'p', text: item.replace(/^[^:]+:\s*/, ''), lead: block };
 }
 
+const withoutPlayback = (block) => Object.fromEntries(Object.entries(block).filter(([key]) => key !== 'playback'));
+
 // 처리방침 화면에 그릴 절 목록: 약관 참조를 풀고, 이 배포에 없는 재생 관련 블록·행을 뺌
 export function privacySections(playback = PLAYBACK_IN_DEPLOY) {
   return PRIVACY_SECTIONS_SOURCE.map(({ title, body }) => ({
@@ -352,9 +364,9 @@ export function privacySections(playback = PLAYBACK_IN_DEPLOY) {
           const rows = b.rows
             .filter((row) => Array.isArray(row) || playback || !row.playback)
             .map((row) => (Array.isArray(row) ? row : row.cells));
-          return { ...b, rows };
+          return { ...withoutPlayback(b), rows };
         }
-        return Object.fromEntries(Object.entries(b).filter(([key]) => key !== 'playback'));
+        return withoutPlayback(b);
       }),
   }));
 }

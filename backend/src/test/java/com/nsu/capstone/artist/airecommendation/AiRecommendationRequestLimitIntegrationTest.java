@@ -17,7 +17,7 @@ class AiRecommendationRequestLimitIntegrationTest extends AiRecommendationIntegr
 
     @Test
     void refusesWritesOverTheAccountLimitWithRetryAfter() throws Exception {
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         turnOff(artist).andExpect(status().isNoContent());
 
         turnOff(artist)

@@ -269,7 +269,7 @@ class JdbcMusicCatalogIntegrationTest extends EventIntegrationTestBase {
         mockMvc.perform(put(AI_RECOMMENDATION)
                         .header("Authorization", bearer(user))
                         .contentType(APPLICATION_JSON)
-                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                        .content("{\"consentVersion\": \"v2\", \"revision\": 0}"))
                 .andExpect(status().isOk());
     }
 

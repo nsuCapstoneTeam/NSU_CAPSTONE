@@ -62,7 +62,7 @@ class AiConsentWithdrawalRunbookTest extends AiRecommendationIntegrationTestBase
                  "notRecommendableReasons": ["NOT_TURNED_ON", "NO_RECOMMENDABLE_MUSIC"]}
                 """));
         // 철회 전에 화면이 받은 revision(0)으로 보낸 버전 갱신
-        turnOn(artist, "v1", 0)
+        turnOn(artist, "v2", 0)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AI_RECOMMENDATION_STATE_CHANGED"));
         assertThat(consentRows(artist)).isEqualTo(1);

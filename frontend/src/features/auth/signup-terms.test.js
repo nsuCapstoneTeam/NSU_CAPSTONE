@@ -73,6 +73,29 @@ describe('개인정보 처리방침 (ADR demo_environment/00 부록 B, NSU-212)'
     assert.ok(text(privacySections(true)).includes('원본 재생 주소는'));
   });
 
+  it('재생 주소 발급 기록은 AI 추천을 켠 아티스트 표가 아니라 들은 행사 관계자 표에 있다 (부록 B 2번)', () => {
+    const adr = readFileSync(
+      new URL('../../../../docs/adr/demo_environment/00_demo_signup_screen_and_notices.md', import.meta.url),
+      'utf8',
+    );
+    const cells = (line) => line.split('|').map((cell) => cell.trim()).filter(Boolean);
+    const lines = adr.split('\n');
+    const headAt = lines.findIndex((l) => l.includes('| 추천 곡을 들은 행사 관계자 회원의 항목 |'));
+    assert.ok(headAt > 0);
+    const adrHead = cells(lines[headAt]);
+    const adrRow = cells(lines[headAt + 2]);
+
+    const tables = (playback) => privacySections(playback)[1].body.filter((b) => b.type === 'table');
+    const ai = tables(true).find((t) => t.head[0] === 'AI 추천을 켠 아티스트의 항목');
+    assert.ok(ai.rows.every(([item]) => !item.includes('재생')));
+    const listened = tables(true).filter((t) => t.head[0] === adrHead[0]);
+    assert.equal(listened.length, 1);
+    assert.deepEqual(listened[0].head, adrHead);
+    assert.deepEqual(listened[0].rows, [adrRow]);
+    assert.ok(!('playback' in listened[0]));
+    assert.ok(!tables(false).some((t) => t.head[0] === adrHead[0]));
+  });
+
   it('9번 브라우저 저장 표의 행이 ADR 부록 B와 같다 (서버 모드의 행사는 서버에 저장하므로 빠짐, PR #358)', () => {
     const adr = readFileSync(
       new URL('../../../../docs/adr/demo_environment/00_demo_signup_screen_and_notices.md', import.meta.url),

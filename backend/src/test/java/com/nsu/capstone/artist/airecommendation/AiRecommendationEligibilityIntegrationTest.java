@@ -59,7 +59,7 @@ class AiRecommendationEligibilityIntegrationTest extends AiRecommendationIntegra
     void aDeclaredSongWhoseAudioIsStillProcessingMakesTheArtistRecommendable() throws Exception {
         insertSong(artist, RightsBasis.DECLARED);
 
-        turnOn(artist, "v1", 0).andExpect(status().isOk()).andExpect(content().json("""
+        turnOn(artist, "v2", 0).andExpect(status().isOk()).andExpect(content().json("""
                 {"isTurnedOn": true, "isRecommendationEnabled": true, "notRecommendableReasons": []}
                 """));
     }

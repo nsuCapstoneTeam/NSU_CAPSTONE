@@ -22,11 +22,11 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
 
     @Test
     void resendingTheSameVersionKeepsTheFirstConsentEvenWithAnOldRevision() throws Exception {
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         clock.set(NOW.plusSeconds(60));
 
-        turnOn(artist, "v1", 0).andExpect(status().isOk()).andExpect(content().json("""
-                {"consent": {"version": "v1", "consentedAt": "2026-10-18T10:00:00+09:00"}, "revision": 1}
+        turnOn(artist, "v2", 0).andExpect(status().isOk()).andExpect(content().json("""
+                {"consent": {"version": "v2", "consentedAt": "2026-10-18T10:00:00+09:00"}, "revision": 1}
                 """));
 
         assertThat(consentRows(artist)).isEqualTo(1);
@@ -35,10 +35,10 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
     /** 켜기 커밋 → 응답 유실 → 다른 탭의 끄기 → 첫 켜기 재전송 */
     @Test
     void aTurnOnResentAfterATurnOffDoesNotBringTheConsentBack() throws Exception {
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         turnOff(artist).andExpect(status().isNoContent());
 
-        turnOn(artist, "v1", 0)
+        turnOn(artist, "v2", 0)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("AI_RECOMMENDATION_STATE_CHANGED"));
 
@@ -50,22 +50,32 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
 
     @Test
     void agreeingToTheCurrentVersionClosesTheOlderConsentAsSuperseded() throws Exception {
-        insertOpenConsent(artist, "v0", NOW.minusSeconds(60));
+        insertOpenConsent(artist, "v1", NOW.minusSeconds(60));
 
-        turnOn(artist, "v1", 0).andExpect(status().isOk()).andExpect(content().json("""
-                {"consent": {"version": "v1"}, "revision": 1}
+        turnOn(artist, "v2", 0).andExpect(status().isOk()).andExpect(content().json("""
+                {"consent": {"version": "v2"}, "revision": 1}
                 """));
 
         assertThat(jdbcTemplate.queryForList(
                         "SELECT consent_version, end_reason FROM ai_analysis_consents WHERE artist_id = ? ORDER BY seq",
                         artist.getId()))
                 .extracting(row -> row.get("consent_version"), row -> row.get("end_reason"))
-                .containsExactly(tuple("v0", "SUPERSEDED"), tuple("v1", null));
+                .containsExactly(tuple("v1", "SUPERSEDED"), tuple("v2", null));
     }
 
     @Test
     void refusesAVersionThatIsNotTheCurrentWording() throws Exception {
         turnOn(artist, "v0", 0)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REQUIRED_TERMS_NOT_AGREED"));
+
+        assertThat(consentRows(artist)).isZero();
+    }
+
+    /** 문구가 v2로 올라간 뒤 옛 문구(v1)를 보여 준 화면의 켜기 요청은 받지 않는다(ADR ai_recommendation_optin/00 결정 8). */
+    @Test
+    void refusesThePreviousVersionOnceTheWordingHasMoved() throws Exception {
+        turnOn(artist, "v1", 0)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("REQUIRED_TERMS_NOT_AGREED"));
 
@@ -114,7 +124,7 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
 
     @Test
     void turningOffClosesTheConsentAsWithdrawnAndKeepsTheRow() throws Exception {
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         clock.set(NOW.plusSeconds(60));
 
         turnOff(artist).andExpect(status().isNoContent());
@@ -145,11 +155,11 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
     /** NSU-206이 쓸 끈 시각은 가장 최근 기간(seq 최대)의 ended_at이다. 서버 시계가 어긋나면 max(ended_at)과 다르다. */
     @Test
     void eachPeriodIsKeptAndTheLatestOneTellsWhenItWasTurnedOff() throws Exception {
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         clock.set(NOW.plusSeconds(600));
         turnOff(artist).andExpect(status().isNoContent());
         clock.set(NOW.plusSeconds(60));
-        turnOn(artist, "v1", 2)
+        turnOn(artist, "v2", 2)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(3));
         clock.set(NOW.plusSeconds(120));
@@ -166,7 +176,7 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
     /** 계정 상태 거절은 본문 검사보다 앞이다. 끄기는 철회라서 정지 계정도 할 수 있다(API 13 §4). */
     @Test
     void aSuspendedArtistCannotTurnItOnButCanTurnItOff() throws Exception {
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         changeStatus(artist, "SUSPENDED");
 
         putRaw(artist, "{}")
@@ -213,12 +223,12 @@ class AiRecommendationApiIntegrationTest extends AiRecommendationIntegrationTest
     void turningOnRecordsTheShownVersionAndTheConsentTime() throws Exception {
         clock.set(Instant.parse("2026-12-10T01:02:03.456789Z"));
         String on = """
-                {"isTurnedOn": true, "consent": {"version": "v1", "consentedAt": "2026-12-10T10:02:03+09:00"},
+                {"isTurnedOn": true, "consent": {"version": "v2", "consentedAt": "2026-12-10T10:02:03+09:00"},
                  "isRecommendationEnabled": false, "notRecommendableReasons": ["NO_RECOMMENDABLE_MUSIC"],
                  "revision": 1}
                 """;
 
-        turnOn(artist, "v1", 0).andExpect(status().isOk()).andExpect(content().json(on, JsonCompareMode.STRICT));
+        turnOn(artist, "v2", 0).andExpect(status().isOk()).andExpect(content().json(on, JsonCompareMode.STRICT));
 
         getSetting(artist).andExpect(content().json(on, JsonCompareMode.STRICT));
         assertThat(jdbcTemplate.queryForObject(

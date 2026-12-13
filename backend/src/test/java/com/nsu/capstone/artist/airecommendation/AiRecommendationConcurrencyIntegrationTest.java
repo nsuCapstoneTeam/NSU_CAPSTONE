@@ -57,7 +57,7 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
     void aTurnOnThatCannotLockTheAccountInThreeSecondsIsBusyAndWritesNothing() throws Exception {
         try (LogCapture capture = LogCapture.start(environment);
                 HeldLock lock = new HeldLock(updateAccount("status = status"))) {
-            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v2", 0));
             awaitLockWait("FOR SHARE");
 
             assertThat(put).succeedsWithin(Duration.ofSeconds(WAIT_SECONDS));
@@ -90,7 +90,7 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
     @Test
     void aTurnOnWaitingOnAWithdrawalIsRefusedAfterItCommits() throws Exception {
         try (HeldLock withdrawal = new HeldLock(updateAccount("status = 'WITHDRAWN'"))) {
-            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v2", 0));
             awaitLockWait("FOR SHARE");
 
             withdrawal.commit();
@@ -136,8 +136,8 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
     @Test
     void twoFirstTurnOnsLeaveOneConsent() throws Exception {
         try (HeldLock setting = new HeldLock(lockSetting())) {
-            Future<ResultActions> first = executor.submit(() -> turnOn(artist, "v1", 0));
-            Future<ResultActions> second = executor.submit(() -> turnOn(artist, "v1", 0));
+            Future<ResultActions> first = executor.submit(() -> turnOn(artist, "v2", 0));
+            Future<ResultActions> second = executor.submit(() -> turnOn(artist, "v2", 0));
             awaitLockWaits("pg_advisory_xact_lock", 2);
 
             setting.commit();
@@ -154,7 +154,7 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
     @Test
     void aTurnOffQueuedBehindATurnOnLeavesTheSettingOff() throws Exception {
         try (HeldLock setting = new HeldLock(lockSetting())) {
-            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v2", 0));
             awaitLockWaits("pg_advisory_xact_lock", 1);
             Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
             awaitLockWaits("pg_advisory_xact_lock", 2);
@@ -179,7 +179,7 @@ class AiRecommendationConcurrencyIntegrationTest extends AiRecommendationIntegra
         try (HeldLock setting = new HeldLock(lockSetting())) {
             Future<ResultActions> delete = executor.submit(() -> turnOff(artist));
             awaitLockWaits("pg_advisory_xact_lock", 1);
-            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v1", 0));
+            Future<ResultActions> put = executor.submit(() -> turnOn(artist, "v2", 0));
             awaitLockWaits("pg_advisory_xact_lock", 2);
 
             setting.commit();

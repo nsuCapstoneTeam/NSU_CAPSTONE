@@ -106,7 +106,7 @@ class RecommendationConnectionBorrowIntegrationTest extends EventIntegrationTest
         mockMvc.perform(put("/api/v1/me/ai-recommendation")
                         .header("Authorization", bearer(artist))
                         .contentType(APPLICATION_JSON)
-                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                        .content("{\"consentVersion\": \"v2\", \"revision\": 0}"))
                 .andExpect(status().isOk());
         return musicId;
     }
