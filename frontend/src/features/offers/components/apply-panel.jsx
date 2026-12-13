@@ -26,7 +26,7 @@ import './offers.css';
 export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api = offersApi }) {
   const isArtist = role === 'artist';
   const offers = useOffers({ api, enabled: isArtist, eventId: event.id });
-  const { reload } = offers;
+  const { reload, apply } = offers;
   useEffect(() => {
     reload();
   }, [reload]);
@@ -37,8 +37,8 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
   const [busy, setBusy] = useState(false);
   // 보내기·취소·거절 실패 안내 { message, action }
   const [failure, setFailure] = useState(null);
-  // [지원 취소]·[거절]을 한 번 더 확인하는 중인지
-  const [confirming, setConfirming] = useState(false);
+  // [지원 취소]·[거절]을 한 번 더 확인하는 섭외 건 ID (다시 읽어 다른 건이 되면 확인창을 닫은 것으로 봄)
+  const [confirmingId, setConfirmingId] = useState(null);
   const ids = useId();
 
   if (!role) {
@@ -101,19 +101,20 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
   // 체험 행사는 지난 날짜의 예시라 시작 여부를 보지 않음 (최종 판정은 서버, §5)
   const closedEvent = event.status === 'CANCELLED' ? '취소된 행사라 지원할 수 없어요.' : isServer && hasStarted(event) ? '이미 시작한 행사라 지원할 수 없어요.' : '';
 
+  // work: 요청을 보내고 목록에 반영할 변화(applyResult)를 돌려줌
   async function run(work, { success } = {}) {
     setBusy(true);
     setFailure(null);
     try {
-      await work();
+      apply(await work());
       setOpen(false);
-      setConfirming(false);
+      setConfirmingId(null);
       if (success) notify?.(success);
       await reload();
     } catch (error) {
       const result = offerErrorOf(error);
       setFailure(result);
-      setConfirming(false);
+      setConfirmingId(null);
       if (result.action === 'reload') await reload();
     } finally {
       setBusy(false);
@@ -149,7 +150,11 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
       : rejected
         ? `${momentText(offer.closedAt ?? offer.createdAt)}에 거절됐어요.`
         : `${momentText(offer.createdAt)}에 보냈어요.`;
-    const close = offered ? () => api.reject(offer.id) : () => api.cancel(offer.id);
+    const status = offered ? 'REJECTED' : 'CANCELLED';
+    const close = async () => {
+      await (offered ? api.reject(offer.id) : api.cancel(offer.id));
+      return { type: 'closed', offerId: offer.id, status, at: new Date().toISOString() };
+    };
     return (
       <div className="offer-state">
         {staleBox}
@@ -174,7 +179,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
         </dl>
         {failureBox}
         {!rejected &&
-          (confirming ? (
+          (confirmingId === offer.id ? (
             <div
               className="offer-confirm"
               role="group"
@@ -186,7 +191,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
                   type="button"
                   className="secondary"
                   disabled={busy}
-                  onClick={() => setConfirming(false)}
+                  onClick={() => setConfirmingId(null)}
                 >
                   그대로 두기
                 </button>
@@ -205,7 +210,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
               <button
                 type="button"
                 className="secondary offer-danger"
-                onClick={() => setConfirming(true)}
+                onClick={() => setConfirmingId(offer.id)}
               >
                 {offered ? '거절' : '지원 취소'}
               </button>
@@ -272,7 +277,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
       onSubmit={(e) => {
         e.preventDefault();
         if (!canSend) return;
-        run(() => api.apply(event.id, { fee: feeValue, message }), { success: '지원을 보냈어요.' });
+        run(async () => ({ type: 'created', offer: await api.apply(event.id, { fee: feeValue, message }) }), { success: '지원을 보냈어요.' });
       }}
     >
       <label htmlFor={`${ids}-fee`}>출연료</label>
@@ -294,7 +299,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
         className={`offer-help ${feeOver ? 'is-over' : ''}`}
       >
         {feeOver
-          ? '출연료는 0원~10억 원 사이로 적어 주세요.'
+          ? '출연료는 0원~10억 원 사이의 숫자로 적어 주세요.'
           : `${feeValue !== null ? `${wonText(feeValue)}. ` : ''}협의를 위한 금액이고 결제가 아니에요.`}
       </small>
       <label htmlFor={`${ids}-message`}>메시지 (선택)</label>

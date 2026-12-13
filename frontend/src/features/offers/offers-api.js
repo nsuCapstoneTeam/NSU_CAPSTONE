@@ -9,6 +9,8 @@ import { DEMO_PUBLIC_EVENTS } from '../event-search/event-search-data.js';
 import { cleanMessage, toOffer, toOfferPage } from './offers.js';
 
 const PAGE_SIZE = 100;
+// 요청과 응답 본문 읽기를 합쳐 기다리는 시간(ms). 넘으면 TIMEOUT으로 끝내고 다시 보내지 않음 (화면이 상태를 다시 읽음)
+export const REQUEST_TIMEOUT_MS = 15000;
 
 export class OffersApiError extends Error {
   constructor(code, status = 0, retryAfterSeconds = null) {
@@ -29,19 +31,36 @@ function parseJson(text) {
   }
 }
 
-function createServerApi({ fetchImpl, authHeader }) {
+function createServerApi({ fetchImpl, authHeader, timeoutMs }) {
   async function request(method, path, body) {
     let response;
     let text;
+    // 서버가 연결을 잡은 채 본문을 끝내지 않아도 화면이 '보내는 중'에 멈추지 않게, 본문을 다 읽을 때까지 기한을 둠
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     try {
-      response = await fetchImpl(path, {
-        method,
-        headers: { ...authHeader(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      text = await response.text();
+      const reading = (async () => {
+        response = await fetchImpl(path, {
+          method,
+          headers: { ...authHeader(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
+        text = await response.text();
+      })();
+      // 기한이 먼저 와서 race가 끝난 뒤 늦게 실패해도 처리되지 않은 오류로 남지 않게
+      reading.catch(() => {});
+      // fetch가 signal을 무시해도 기한에 끝나게 함
+      const deadline = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(new Error('timeout'))));
+      await Promise.race([reading, deadline]);
     } catch {
-      throw new OffersApiError('NETWORK_ERROR');
+      throw new OffersApiError(timedOut ? 'TIMEOUT' : 'NETWORK_ERROR');
+    } finally {
+      clearTimeout(timer);
     }
     const data = parseJson(text);
     if (!response.ok) {
@@ -170,8 +189,13 @@ export function createDemoOffersApi({ now = () => new Date() } = {}) {
 }
 
 // mode: 'server' | 'demo'
-export function createOffersApi({ mode = 'demo', fetchImpl = (...args) => fetch(...args), authHeader = () => ({}) } = {}) {
-  return mode === 'server' ? createServerApi({ fetchImpl, authHeader }) : createDemoOffersApi();
+export function createOffersApi({
+  mode = 'demo',
+  fetchImpl = (...args) => fetch(...args),
+  authHeader = () => ({}),
+  timeoutMs = REQUEST_TIMEOUT_MS,
+} = {}) {
+  return mode === 'server' ? createServerApi({ fetchImpl, authHeader, timeoutMs }) : createDemoOffersApi();
 }
 
 // 화면이 함께 쓰는 창구 하나 (체험 모드에서 행사 상세와 마이페이지가 같은 예시를 봄)

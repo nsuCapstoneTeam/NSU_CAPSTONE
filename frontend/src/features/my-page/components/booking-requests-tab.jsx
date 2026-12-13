@@ -20,12 +20,13 @@ const EMPTY = {
 // active: 이 탭이 지금 보이는지. 마이페이지는 모든 탭을 그려 두고 숨기므로, 탭을 열 때마다 새로 읽음
 export default function BookingRequestsTab({ active = true, notify, api = offersApi }) {
   const offers = useOffers({ api });
-  const { reload } = offers;
+  const { reload, apply } = offers;
   useEffect(() => {
     if (active) reload();
   }, [active, reload]);
   const [list, setList] = useState('received');
   // 진행 중인 요청 ID와, 한 번 더 확인하는 카드 ID
+  // 요청은 한 번에 하나만: 진행 중이면 다른 카드의 [거절]·[지원 취소]·확인 버튼도 막아 진행 표시가 섞이지 않게 함
   const [busyId, setBusyId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -34,11 +35,17 @@ export default function BookingRequestsTab({ active = true, notify, api = offers
   const items = groups[list];
 
   async function close(card) {
+    // 진행 중인 섭외 건만 (받은 요청은 거절, 내 지원은 취소). 그사이 끝난 카드에는 보내지 않음
+    if (busyId !== null || (card.action !== 'reject' && card.action !== 'cancel')) {
+      setConfirmId(null);
+      return;
+    }
     setBusyId(card.id);
     setFailure(null);
     try {
       if (card.action === 'reject') await api.reject(card.id);
       else await api.cancel(card.id);
+      apply({ type: 'closed', offerId: card.id, status: card.action === 'reject' ? 'REJECTED' : 'CANCELLED', at: new Date().toISOString() });
       notify?.(card.action === 'reject' ? '섭외 요청을 거절했어요.' : '지원을 취소했어요.');
       setConfirmId(null);
       await reload();
@@ -79,6 +86,8 @@ export default function BookingRequestsTab({ active = true, notify, api = offers
         {items.map((offer) => {
           const card = offerCard(offer);
           const busy = busyId === card.id;
+          // 다른 카드의 요청이 진행 중이면 이 카드의 버튼도 막음
+          const locked = busyId !== null;
           const path = eventDetailPath(offer.eventId);
           return (
             <li key={card.id} className="offer-card">
@@ -105,14 +114,14 @@ export default function BookingRequestsTab({ active = true, notify, api = offers
                   {failure.message}
                 </p>
               )}
-              {confirmId === card.id ? (
+              {confirmId === card.id && card.action ? (
                 <div className="offer-confirm" role="group" aria-label={card.action === 'reject' ? '섭외 요청 거절 확인' : '지원 취소 확인'}>
                   <p>{card.action === 'reject' ? '이 섭외 요청을 거절할까요? 거절하면 되돌릴 수 없어요.' : '지원을 취소할까요? 다시 지원하면 새 지원으로 보내져요.'}</p>
                   <div className="offer-buttons is-end">
-                    <button type="button" className="secondary" disabled={busy} onClick={() => setConfirmId(null)}>
+                    <button type="button" className="secondary" disabled={locked} onClick={() => setConfirmId(null)}>
                       그대로 두기
                     </button>
-                    <button type="button" className="primary offer-danger-fill" disabled={busy} onClick={() => close(card)}>
+                    <button type="button" className="primary offer-danger-fill" disabled={locked} onClick={() => close(card)}>
                       {busy ? '보내는 중' : card.action === 'reject' ? '거절하기' : '취소하기'}
                     </button>
                   </div>
@@ -130,6 +139,7 @@ export default function BookingRequestsTab({ active = true, notify, api = offers
                         type="button"
                         className="secondary offer-danger"
                         aria-label={`${card.title} ${card.action === 'reject' ? '섭외 요청 거절' : '지원 취소'}`}
+                        disabled={locked}
                         onClick={() => setConfirmId(card.id)}
                       >
                         {card.action === 'reject' ? '거절' : '지원 취소'}

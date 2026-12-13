@@ -146,9 +146,12 @@ export function parseFee(input) {
   return fee <= FEE_MAX ? fee : null;
 }
 // 입력 칸에 보일 모양: '500000' → '500,000'
-// 숫자를 자르거나 바꾸지 않음. 상한을 넘는 값도 그대로 두고 parseFee가 거르게 함 (10,000,000,000을 1,000,000,000으로 바꾸지 않게)
+// 숫자(와 쉼표·공백)만 있을 때만 쉼표를 다시 넣는다. 자리를 자르지 않아 상한을 넘는 값도 그대로 보이고 parseFee가 거른다
+// 소수·음수·글자가 섞인 입력('40.9', '-5', '5만')은 바꾸지 않고 그대로 둔다 (다른 금액으로 바뀌어 보내지지 않게)
 export const feeInputText = (input) => {
-  const digits = String(input ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  const raw = String(input ?? '');
+  if (!/^[\d,\s]*$/.test(raw)) return raw;
+  const digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 };
 
@@ -159,6 +162,17 @@ export function cleanMessage(text) {
 }
 // 글자 수(코드포인트)
 export const messageLength = (text) => [...String(text ?? '').replace(/\r\n?/g, '\n').trim()].length;
+
+// 성공한 보내기·취소·거절을 목록에 바로 반영 (다시 읽기에 실패해도 끝난 섭외 건이 진행 중으로 남지 않게)
+//   { type: 'created', offer }: 맨 앞에 더함 (서버 순서도 최근이 먼저)
+//   { type: 'closed', offerId, status, at }: 그 섭외 건을 CANCELLED·REJECTED로
+export function applyResult(items, change) {
+  if (change?.type === 'created' && change.offer) return [change.offer, ...items.filter((o) => o.id !== change.offer.id)];
+  if (change?.type === 'closed') {
+    return items.map((o) => (o.id === change.offerId && o.status === 'SENT' ? { ...o, status: change.status, closedAt: change.at } : o));
+  }
+  return items;
+}
 
 // 행사가 시작했는지 (행사 시간대는 서울, 계약 §3.2). 읽을 수 없으면 false
 export function hasStarted(event, now = Date.now()) {
@@ -198,7 +212,7 @@ const ACTIONS = {
   OFFER_ALREADY_CLOSED: 'reload',
   INVALID_OFFER_ID: 'reload',
 };
-// 응답을 받은 실패: 서버가 바꾸지 않았음. 그 밖(응답을 못 받음, 5xx)은 바뀌었는지 몰라 상태를 다시 읽음 (§6)
+// 응답을 받은 실패: 서버가 바꾸지 않았음. 그 밖(응답을 못 받음, 시간 초과 TIMEOUT, 5xx)은 바뀌었는지 몰라 상태를 다시 읽음 (§6)
 const ANSWERED = new Set(Object.keys(MESSAGES));
 
 export function offerErrorOf({ code, status = 0, retryAfterSeconds = null } = {}) {

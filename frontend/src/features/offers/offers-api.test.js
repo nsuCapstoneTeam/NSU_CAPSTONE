@@ -84,6 +84,28 @@ describe('서버 모드', () => {
   });
 });
 
+describe('응답 시간 제한', () => {
+  it('본문이 끝나지 않으면 기한에 TIMEOUT으로 끝나고 다시 보내지 않는다', async () => {
+    let calls = 0;
+    let signal;
+    const fetchImpl = async (url, init) => {
+      calls += 1;
+      signal = init.signal;
+      return { ok: true, status: 200, headers: { get: () => null }, text: () => new Promise(() => {}) };
+    };
+    const api = createOffersApi({ mode: 'server', fetchImpl, timeoutMs: 20 });
+    await assert.rejects(api.apply('e1', { fee: 1, message: null }), { code: 'TIMEOUT' });
+    assert.equal(calls, 1);
+    assert.equal(signal.aborted, true);
+  });
+  it('signal로 끊긴 연결도 TIMEOUT', async () => {
+    const fetchImpl = (url, init) =>
+      new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const api = createOffersApi({ mode: 'server', fetchImpl, timeoutMs: 20 });
+    await assert.rejects(api.listMine(), { code: 'TIMEOUT' });
+  });
+});
+
 describe('체험 모드', () => {
   const now = () => new Date('2026-12-13T01:00:00Z');
   it('예시 섭외 건 셋으로 시작하고, 받은 요청을 거절하면 목록에 반영된다', async () => {

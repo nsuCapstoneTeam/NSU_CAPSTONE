@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  applyResult,
   applyStateOf,
   cleanMessage,
   dayText,
@@ -131,6 +132,29 @@ describe('행사 상세 [지원하기] 칸 상태', () => {
   });
 });
 
+describe('성공한 요청을 목록에 바로 반영', () => {
+  const o = (fields) => toOffer(raw(fields));
+  it('취소·거절은 그 섭외 건만 끝난 상태로 바꾼다', () => {
+    const items = [o({ id: 'a', initiator: 'ARTIST' }), o({ id: 'b' })];
+    const next = applyResult(items, { type: 'closed', offerId: 'a', status: 'CANCELLED', at: '2026-12-13T10:00:00Z' });
+    assert.equal(next[0].status, 'CANCELLED');
+    assert.equal(next[0].closedAt, '2026-12-13T10:00:00Z');
+    assert.equal(next[1].status, 'SENT');
+    assert.equal(applyStateOf(next).kind, 'offered');
+  });
+  it('이미 끝난 섭외 건은 바꾸지 않는다', () => {
+    const items = [o({ id: 'a', status: 'REJECTED', closedAt: 'x' })];
+    assert.deepEqual(applyResult(items, { type: 'closed', offerId: 'a', status: 'CANCELLED', at: 'y' }), items);
+  });
+  it('보낸 지원은 맨 앞에 더하고, 같은 ID는 한 번만', () => {
+    const created = o({ id: 'n', initiator: 'ARTIST', event: undefined });
+    const next = applyResult([o({ id: 'a', status: 'CANCELLED' })], { type: 'created', offer: created });
+    assert.deepEqual(next.map((x) => x.id), ['n', 'a']);
+    assert.equal(applyResult(next, { type: 'created', offer: created }).length, 2);
+    assert.equal(applyStateOf(next).kind, 'applied');
+  });
+});
+
 describe('입력', () => {
   it('출연료: 쉼표를 무시하고 0~10억', () => {
     assert.equal(parseFee('500,000'), 500000);
@@ -139,7 +163,12 @@ describe('입력', () => {
     assert.equal(parseFee('1000000001'), null);
     assert.equal(parseFee(''), null);
     assert.equal(parseFee('40.9'), null);
-    assert.equal(feeInputText('0500000원'), '500,000');
+    assert.equal(feeInputText('0500000'), '500,000');
+    // 소수·음수·글자가 섞이면 바꾸지 않고 그대로 두어 parseFee가 거른다 (40.9가 409로 바뀌지 않게)
+    for (const typed of ['40.9', '-5', '5만', '500,000원']) {
+      assert.equal(feeInputText(typed), typed);
+      assert.equal(parseFee(feeInputText(typed)), null, typed);
+    }
     // 상한을 넘는 값은 자르지 않고 그대로 보여 주고, parseFee가 거른다
     assert.equal(feeInputText('10000000000'), '10,000,000,000');
     assert.equal(parseFee(feeInputText('10000000000')), null);
@@ -168,6 +197,7 @@ describe('오류 안내', () => {
   it('응답을 못 받았거나 5xx면 다시 읽고, OFFER_BUSY와 429는 안내만', () => {
     assert.equal(offerErrorOf({ code: 'NETWORK_ERROR' }).action, 'reload');
     assert.equal(offerErrorOf({ code: 'INTERNAL_SERVER_ERROR', status: 500 }).action, 'reload');
+    assert.equal(offerErrorOf({ code: 'TIMEOUT' }).action, 'reload');
     assert.equal(offerErrorOf({ code: 'OFFER_BUSY', status: 503 }).action, 'keep');
     const limited = offerErrorOf({ code: 'TOO_MANY_REQUESTS', status: 429, retryAfterSeconds: 90 });
     assert.equal(limited.action, 'keep');
