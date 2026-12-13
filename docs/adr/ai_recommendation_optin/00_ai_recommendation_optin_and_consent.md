@@ -172,7 +172,7 @@ private static final String AI_RECOMMENDATION_ENABLED_ARTISTS =
 
 ```http
 PUT /api/v1/me/ai-recommendation   {"consentVersion": "v2", "revision": 0}   → 200 상태
-PUT /api/v1/me/ai-recommendation   {"consentVersion": "v1", "revision": 0}   → 400 REQUIRED_TERMS_NOT_AGREED (2026-12-13부터. v1로 한 동의는 유효)
+PUT /api/v1/me/ai-recommendation   {"consentVersion": "v1", "revision": 0}   → 400 REQUIRED_TERMS_NOT_AGREED (v2 설정이 적용된 서버에서. v1로 한 동의는 유효)
 DELETE /api/v1/me/ai-recommendation                           → 204
 ```
 
