@@ -103,6 +103,11 @@ public class SecurityConfig {
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists"),
             PathPatternRequestMatcher.pathPattern("/api/v1/me/saved-artists/**"));
 
+    // 17 §4.4 검사 순서도 같다. 역할(403)이 본문 해석(400)과 경로 값 검사보다 앞이어야 한다
+    private static final RequestMatcher PERFORMANCE_VIDEO_LINK_ENDPOINTS = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links"),
+            PathPatternRequestMatcher.pathPattern("/api/v1/me/performance-video-links/**"));
+
     // 22 §1. 지원·내 섭외 건 목록은 ARTIST 전용, 섭외 요청·행사의 섭외 건 목록은 EVENT_PARTNER 전용이다. 취소·거절은 로그인한 누구나
     private static final RequestMatcher ARTIST_OFFER_ENDPOINTS = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern("/api/v1/events/*/applications"),
@@ -201,6 +206,8 @@ public class SecurityConfig {
                         .hasRole("ARTIST")
                         .requestMatchers(SAVED_ARTIST_ENDPOINTS)
                         .hasRole("EVENT_PARTNER")
+                        .requestMatchers(PERFORMANCE_VIDEO_LINK_ENDPOINTS)
+                        .hasRole("ARTIST")
                         .requestMatchers(ARTIST_OFFER_ENDPOINTS)
                         .hasRole("ARTIST")
                         .requestMatchers(EVENT_PARTNER_OFFER_ENDPOINTS)
