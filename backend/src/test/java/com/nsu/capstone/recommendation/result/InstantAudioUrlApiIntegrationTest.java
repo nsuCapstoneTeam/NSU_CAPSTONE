@@ -506,10 +506,11 @@ class InstantAudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             audioUrl(partner, musicId, token)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.url").value(containsString("X-Amz-Signature")));
-            audioUrl(partner, musicId, token.substring(0, 30) + "A" + token.substring(31));
+            String tampered = token.substring(0, 30) + (token.charAt(30) == 'A' ? 'B' : 'A') + token.substring(31);
+            expectError(audioUrl(partner, musicId, tampered), 409, "INSTANT_RECOMMENDATION_EXPIRED");
 
             assertNoSignedUrlIn(capture);
-            assertThat(capture.lines()).noneMatch(line -> line.contains(token));
+            assertThat(capture.lines()).noneMatch(line -> line.contains(token) || line.contains(tampered));
         }
     }
 
