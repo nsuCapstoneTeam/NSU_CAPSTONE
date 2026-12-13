@@ -22,8 +22,9 @@ import './offers.css';
 export default function OfferComposer({ artist, card, myEvents, notify, onBack, onClose, onAddEvent, api = offersApi }) {
   const ids = useId();
   const events = sendableEvents(myEvents?.events ?? [], { checkStart: myEvents?.mode === 'server' });
-  // 사용자가 고른 행사 id. null이면 아직 고르지 않아 맨 앞 행사를 기본으로 보임
+  // 고른 행사 id. 목록을 처음 받으면 맨 앞 행사로 고정해, 기본으로 보인 행사도 사용자가 고른 행사처럼 다룬다
   const [eventId, setEventId] = useState(null);
+  if (eventId === null && events.length > 0) setEventId(events[0].id);
   const [fee, setFee] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,8 +32,8 @@ export default function OfferComposer({ artist, card, myEvents, notify, onBack, 
   // 보낸 섭외 건과 그 행사 (보낸 뒤 화면)
   const [sent, setSent] = useState(null);
   const listRef = useRef(null);
-  // 고른 행사가 목록에서 빠지면(그사이 시작·취소) 다른 행사로 바꾸지 않고 다시 고르게 함
-  const chosen = eventId === null ? (events[0] ?? null) : (events.find((e) => e.id === eventId) ?? null);
+  // 고른 행사(기본 행사 포함)가 목록에서 빠지면(그사이 시작·취소) 다른 행사로 바꾸지 않고 다시 고르게 함
+  const chosen = eventId === null ? null : (events.find((e) => e.id === eventId) ?? null);
   const lost = eventId !== null && !chosen;
 
   // 고른 행사가 목록 안에서 보이게 (화살표 키로 고를 때). 움직임 줄이기 설정이면 바로 그 자리로

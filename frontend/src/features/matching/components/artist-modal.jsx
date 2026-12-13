@@ -22,6 +22,8 @@ import './artist-modal.css';
 export default function ArtistModal({ item, profile, save = null, offer = null, showTrustLink = false, onRetry, onClose }) {
   const ref = useRef(null);
   const opener = useRef(null);
+  // 창이 실제로 닫힌 뒤 부를 일 (행사 등록하러 가기). 있으면 원래 버튼으로 포커스를 돌리지 않는다
+  const afterClose = useRef(null);
   const ids = useId();
   const open = Boolean(item);
   const [imageFailed, setImageFailed] = useState(false);
@@ -61,7 +63,10 @@ export default function ArtistModal({ item, profile, save = null, offer = null, 
         onClose();
       }}
       onClose={() => {
-        opener.current?.focus?.();
+        const next = afterClose.current;
+        afterClose.current = null;
+        if (next) next();
+        else opener.current?.focus?.();
         opener.current = null;
         setImageFailed(false);
         setOfferFor(null);
@@ -122,8 +127,9 @@ export default function ArtistModal({ item, profile, save = null, offer = null, 
             myEvents={offer.myEvents}
             notify={offer.notify}
             onAddEvent={() => {
+              // 창이 닫히며 포커스를 원래 버튼으로 돌린 뒤에 옮기면 그 버튼으로 되돌아가므로, 닫힌 다음에 부른다
+              afterClose.current = offer.onAddEvent ?? null;
               onClose();
-              offer.onAddEvent?.();
             }}
             onBack={() => {
               setOfferFor(null);

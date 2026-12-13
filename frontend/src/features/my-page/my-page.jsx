@@ -123,10 +123,10 @@ export default function MyPage({
         offer={{
           myEvents,
           notify,
-          // 정보 창이 닫히고 탭이 바뀐 뒤 [내 행사] 탭 버튼으로 포커스 (숨은 관심 아티스트 탭에 포커스가 남지 않게)
+          // 정보 창이 닫힌 뒤에 불림. [내 행사] 탭으로 바꾸고 그 탭 버튼으로 포커스 (숨은 관심 아티스트 탭에 포커스가 남지 않게)
           onAddEvent: () => {
             setTab('events');
-            setTimeout(() => tabRefs.current.events?.focus(), 0);
+            tabRefs.current.events?.focus();
           },
         }}
       />
