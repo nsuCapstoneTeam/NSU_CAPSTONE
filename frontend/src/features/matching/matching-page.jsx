@@ -26,7 +26,8 @@ const VOCAL_HINT = '곡에 들리는 목소리예요. 아티스트의 성별을 
 // search·setSearch: 즉시 추천 상태 (App이 보관하므로 다른 화면에 다녀와도 고르던 조건·진행 중 검색·결과 유지)
 // sessionKey: 지금 계정과 로그인 세션. 바뀌면 앞 세션의 조건과 결과를 보이지 않는다
 // savedArtists: 관심 아티스트 (use-saved-artists.js, NSU-260). 이 화면에 들어올 때 저장 목록을 읽음
-export default function Matching({ search, setSearch, sessionKey, savedArtists = null }) {
+// offer: 아티스트 정보 창의 [섭외 요청 보내기] { myEvents, notify, onAddEvent } (NSU-265)
+export default function Matching({ search, setSearch, sessionKey, savedArtists = null, offer = null }) {
   const state = useInstantRecommendation(search, setSearch, sessionKey);
   const loadSaved = useEffectEvent(() => savedArtists?.refresh());
   useEffect(() => {
@@ -260,6 +261,7 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
                       playback={state.isDemo ? 'demo' : results.isPlaybackEnabled ? 'stream' : null}
                       fetchAudioUrl={state.fetchAudioUrl}
                       savedArtists={savedArtists}
+                      offer={offer}
                       showTrustLink={!state.isDemo}
                     />
                   </>

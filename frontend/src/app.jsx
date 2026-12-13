@@ -431,6 +431,7 @@ export default function App() {
                 search={search}
                 setSearch={setSearch}
                 savedArtists={savedArtists}
+                offer={{ myEvents, notify: setNotice, onAddEvent: () => openMyPageTab('events') }}
                 sessionKey={`${session?.userId ?? ''}#${searchSession}`}
               />
             )}{' '}

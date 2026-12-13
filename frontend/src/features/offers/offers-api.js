@@ -1,11 +1,12 @@
 // 지원·섭외 요청 API 창구 (계약 docs/api/22_offers.md, NSU-265)
-//   - server: 아티스트 쪽 네 가지 (내 섭외 건 목록, 지원, 취소, 거절)
+//   - server: 아티스트 쪽(내 섭외 건 목록, 지원), 행사 관계자 쪽(행사의 섭외 건 목록, 섭외 요청 보내기), 함께 쓰는 취소·거절
 //   - demo  : 서버 없이 이 탭의 메모리에만 둠 (새로고침하면 처음 예시로 돌아감). 브라우저 저장소는 쓰지 않음
 // 보내기는 멱등 키가 없어 다시 보내지 않음. 응답을 못 받으면 화면이 목록을 다시 읽음 (§6)
 // (실행 테스트: node --test src/features/offers/offers-api.test.js)
 import { AUTH_API_MODE, errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
 import { DEMO_PUBLIC_EVENTS } from '../event-search/event-search-data.js';
+import { demoSavedArtist } from '../matching/demo-instant-results.js';
 import { cleanMessage, toOffer, toOfferPage } from './offers.js';
 
 const PAGE_SIZE = 100;
@@ -72,8 +73,37 @@ function createServerApi({ fetchImpl, authHeader, timeoutMs }) {
     return data;
   }
 
+  // 목록 쪽을 totalPages까지 모두 읽음 (서버 순서 그대로: 최근이 먼저). 빈 쪽이 오면 멈춤
+  async function readAll(path, params) {
+    const items = [];
+    const seen = new Set();
+    for (let page = 0, totalPages = 1; page < totalPages; page += 1) {
+      const query = new URLSearchParams({ page: String(page), size: String(PAGE_SIZE), ...params });
+      const data = toOfferPage(await request('GET', `${path}?${query}`));
+      if (!data) throw new OffersApiError('INVALID_RESPONSE');
+      if (data.items.length === 0) break;
+      for (const item of data.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        items.push(item);
+      }
+      totalPages = data.totalPages;
+    }
+    return items;
+  }
+
   return {
     mode: 'server',
+    // 행사의 섭외 건 전체 (등록자, §3.1). initiator 없이 받은 지원과 보낸 섭외 요청을 함께 읽음
+    listForEvent: (eventId) => readAll(`/api/v1/events/${encodeURIComponent(eventId)}/offers`, {}),
+    // 섭외 요청 보내기 (§2.2). 성공하면 만든 섭외 건. 다시 보내지 않음 (§6)
+    async sendOffer(eventId, { artistId, fee, message }) {
+      const data = toOffer(
+        await request('POST', `/api/v1/events/${encodeURIComponent(eventId)}/offers`, { artistId, fee, message: cleanMessage(message) }),
+      );
+      if (!data) throw new OffersApiError('INVALID_RESPONSE');
+      return data;
+    },
     // 내 섭외 건 전체 (서버 순서 그대로: 최근이 먼저). eventId를 주면 그 행사와의 것만 (§3.2)
     // initiator를 빼서 받은 섭외 요청과 내 지원을 함께 읽음. 빈 쪽이 오면 멈춤
     async listMine({ eventId } = {}) {
@@ -157,8 +187,87 @@ export function createDemoOffersApi({ now = () => new Date() } = {}) {
     items = items.map((o) => (o.id === offerId ? { ...o, status, closedAt: stamp() } : o));
     return null;
   }
+  // 행사 관계자 쪽 예시의 취소·거절. initiator: 그 동작을 할 수 있는 섭외 건의 보낸 쪽 (취소는 보낸 쪽, 거절은 받은 쪽)
+  function closeOrganizer({ found }, status, initiator) {
+    if (found.initiator !== initiator) throw new OffersApiError('ACCESS_DENIED', 403);
+    if (found.status === status) return null;
+    if (found.status !== 'SENT') throw new OffersApiError('OFFER_ALREADY_CLOSED', 409);
+    found.status = status;
+    found.closedAt = stamp();
+    return null;
+  }
+
+  // 행사 관계자 쪽 예시: 행사마다 처음 읽을 때 받은 지원 둘(하나는 이미 거절함)을 만들어 둠
+  const organizer = new Map();
+  const DEMO_APPLICANTS = [
+    ['0192f3a4-0000-7000-8000-000000000002', 'SENT', 500000, '토요일 저녁 공연 가능합니다. 장비는 직접 가져갑니다.'],
+    ['0192f3a4-0000-7000-8000-000000000005', 'REJECTED', 900000, null],
+  ];
+  function eventOffers(eventId) {
+    if (!organizer.has(eventId)) {
+      organizer.set(
+        eventId,
+        DEMO_APPLICANTS.map(([artistId, status, fee, message], i) => {
+          const card = demoSavedArtist(artistId);
+          return {
+            id: `demo-event-offer-${eventId}-${i + 1}`,
+            eventId,
+            artistId,
+            initiator: 'ARTIST',
+            status,
+            fee,
+            message,
+            createdAt: iso('2026-12-12', i ? '10:02' : '16:20'),
+            closedAt: status === 'SENT' ? null : iso('2026-12-12', '18:30'),
+            isEventUpdated: false,
+            event: null,
+            artist: card?.artist ?? null,
+            trustProfile: card?.trustProfile ?? null,
+          };
+        }),
+      );
+    }
+    return organizer.get(eventId);
+  }
+  function findOrganizerOffer(offerId) {
+    for (const list of organizer.values()) {
+      const found = list.find((o) => o.id === offerId);
+      if (found) return { list, found };
+    }
+    return null;
+  }
+
   return {
     mode: 'demo',
+    async listForEvent(eventId) {
+      return eventOffers(eventId).map(copy);
+    },
+    // card: 체험 모드에서 목록에 보일 아티스트 카드 { artist, trustProfile } (서버는 쓰지 않음)
+    async sendOffer(eventId, { artistId, fee, message }, card = {}) {
+      const list = eventOffers(eventId);
+      const pair = list.filter((o) => o.artistId === artistId);
+      if (pair.some((o) => o.status === 'SENT')) throw new OffersApiError('OFFER_ALREADY_EXISTS', 409);
+      if (pair.some((o) => o.initiator === 'EVENT_PARTNER' && o.status === 'REJECTED')) throw new OffersApiError('OFFER_REJECTED', 409);
+      const fallback = demoSavedArtist(artistId);
+      const created = {
+        id: `demo-sent-offer-${next++}`,
+        eventId,
+        artistId,
+        initiator: 'EVENT_PARTNER',
+        status: 'SENT',
+        fee,
+        message: cleanMessage(message),
+        createdAt: stamp(),
+        closedAt: null,
+        isEventUpdated: false,
+        event: null,
+        // 예시 아티스트면 저장 목록과 같은 카드(지역·출연료 포함), 아니면 정보 창이 넘긴 값
+        artist: fallback?.artist ?? card.artist ?? null,
+        trustProfile: fallback?.trustProfile ?? card.trustProfile ?? null,
+      };
+      organizer.set(eventId, [created, ...list]);
+      return copy(created);
+    },
     async listMine({ eventId } = {}) {
       return items.filter((o) => !eventId || o.eventId === eventId).map(copy);
     },
@@ -183,8 +292,15 @@ export function createDemoOffersApi({ now = () => new Date() } = {}) {
       items = [created, ...items];
       return copy(created);
     },
-    cancel: async (offerId) => close(offerId, 'CANCELLED', 'ARTIST'),
-    reject: async (offerId) => close(offerId, 'REJECTED', 'EVENT_PARTNER'),
+    // 아티스트 쪽 예시와 행사 관계자 쪽 예시는 따로 둠. 그 섭외 건이 있는 쪽에서 처리
+    async cancel(offerId) {
+      const org = findOrganizerOffer(offerId);
+      return org ? closeOrganizer(org, 'CANCELLED', 'EVENT_PARTNER') : close(offerId, 'CANCELLED', 'ARTIST');
+    },
+    async reject(offerId) {
+      const org = findOrganizerOffer(offerId);
+      return org ? closeOrganizer(org, 'REJECTED', 'ARTIST') : close(offerId, 'REJECTED', 'EVENT_PARTNER');
+    },
   };
 }
 

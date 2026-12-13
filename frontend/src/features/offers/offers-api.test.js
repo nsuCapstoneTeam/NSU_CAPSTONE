@@ -133,3 +133,51 @@ describe('체험 모드', () => {
     assert.ok(await api.apply('demo-event-1', { fee: 300000, message: null }));
   });
 });
+
+describe('행사 관계자 쪽 (서버 모드)', () => {
+  it('행사의 섭외 건 목록은 initiator 없이 totalPages까지 읽는다', async () => {
+    const withArtist = (id) => item(id, { artist: { name: 'A', profileImageUrl: null, artistTypes: [], genres: [], regionCodes: [], feeMin: null, feeMax: null }, trustProfile: {} });
+    const { calls, api } = fakeFetch([
+      { status: 200, body: { items: [withArtist('o1')], page: 0, size: 100, totalElements: 2, totalPages: 2 } },
+      { status: 200, body: { items: [withArtist('o2')], page: 1, size: 100, totalElements: 2, totalPages: 2 } },
+    ]);
+    const list = await api.listForEvent('e1');
+    assert.deepEqual(list.map((o) => o.id), ['o1', 'o2']);
+    assert.equal(list[0].artist.name, 'A');
+    assert.equal(calls[0].url, '/api/v1/events/e1/offers?page=0&size=100');
+  });
+  it('섭외 요청은 artistId·출연료·정리한 메시지를 한 번만 보낸다', async () => {
+    const { calls, api } = fakeFetch([{ status: 201, body: item('n1', { initiator: 'EVENT_PARTNER' }) }]);
+    const created = await api.sendOffer('e1', { artistId: 'a1', fee: 450000, message: '  안녕하세요\r\n' });
+    assert.equal(created.initiator, 'EVENT_PARTNER');
+    assert.equal(calls[0].method, 'POST');
+    assert.equal(calls[0].url, '/api/v1/events/e1/offers');
+    assert.deepEqual(JSON.parse(calls[0].body), { artistId: 'a1', fee: 450000, message: '안녕하세요' });
+  });
+});
+
+describe('행사 관계자 쪽 (체험 모드)', () => {
+  const now = () => new Date('2026-12-13T01:00:00Z');
+  it('행사마다 받은 지원 둘로 시작하고, 진행 중인 지원을 거절할 수 있다', async () => {
+    const api = createDemoOffersApi({ now });
+    const list = await api.listForEvent('my-1');
+    assert.deepEqual(list.map((o) => [o.initiator, o.status]), [['ARTIST', 'SENT'], ['ARTIST', 'REJECTED']]);
+    assert.ok(list[0].artist?.name);
+    await api.reject(list[0].id);
+    assert.equal((await api.listForEvent('my-1'))[0].status, 'REJECTED');
+    await assert.rejects(api.cancel(list[1].id), { code: 'ACCESS_DENIED' });
+  });
+  it('섭외 요청: 진행 중인 건이 있으면 409, 없으면 맨 앞에 생기고 취소할 수 있다', async () => {
+    const api = createDemoOffersApi({ now });
+    const [applied] = await api.listForEvent('my-2');
+    await assert.rejects(api.sendOffer('my-2', { artistId: applied.artistId, fee: 1, message: null }), { code: 'OFFER_ALREADY_EXISTS' });
+    const artistId = '0192f3a4-0000-7000-8000-000000000001';
+    const created = await api.sendOffer('my-2', { artistId, fee: 300000, message: ' 부탁드려요 ' });
+    assert.equal(created.message, '부탁드려요');
+    assert.equal((await api.listForEvent('my-2'))[0].id, created.id);
+    await api.cancel(created.id);
+    assert.equal((await api.listForEvent('my-2'))[0].status, 'CANCELLED');
+    // 아티스트 쪽 예시와 섞이지 않음
+    assert.equal((await api.listMine()).length, 3);
+  });
+});

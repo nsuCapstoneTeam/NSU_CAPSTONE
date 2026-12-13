@@ -9,7 +9,8 @@ import VerifiedBadge from './verified-badge.jsx';
 // savedArtists: use-saved-artists.js의 값
 // active: 이 탭이 지금 보이는지. 마이페이지는 모든 탭을 그려 두고 숨기므로, 탭을 열 때마다 서버 목록을 새로 읽음 (계약 18 §9)
 // 카드의 이름·사진을 누르면 매칭 결과와 같은 아티스트 정보 모달을 엶 (NSU-260)
-export default function SavedArtistsTab({ savedArtists, active = true }) {
+// offer: 정보 모달의 [섭외 요청 보내기] { myEvents, notify, onAddEvent } (NSU-265)
+export default function SavedArtistsTab({ savedArtists, active = true, offer = null }) {
   const load = useEffectEvent(() => savedArtists.refresh());
   useEffect(() => {
     if (active) load();
@@ -21,6 +22,7 @@ export default function SavedArtistsTab({ savedArtists, active = true }) {
   const modal = (
     <ArtistModal
       item={openItem}
+      offer={offer}
       profile={openItem ? profiles[openItem.artistId] : null}
       save={
         openItem

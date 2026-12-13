@@ -6,6 +6,7 @@ import {
   applyStateOf,
   cleanMessage,
   dayText,
+  eventOptionText,
   eventLines,
   feeInputText,
   hasStarted,
@@ -13,7 +14,9 @@ import {
   momentText,
   offerCard,
   offerErrorOf,
+  organizerCard,
   parseFee,
+  sendableEvents,
   statusOf,
   toOffer,
   toOfferPage,
@@ -202,5 +205,58 @@ describe('오류 안내', () => {
     const limited = offerErrorOf({ code: 'TOO_MANY_REQUESTS', status: 429, retryAfterSeconds: 90 });
     assert.equal(limited.action, 'keep');
     assert.match(limited.message, /2분 뒤/);
+  });
+});
+
+describe('행사 관계자 쪽', () => {
+  it('상태 이름은 보는 쪽에 따라 다르다', () => {
+    assert.equal(statusOf(toOffer(raw({ initiator: 'ARTIST', status: 'REJECTED' })), 'EVENT_PARTNER').label, '거절함');
+    assert.equal(statusOf(toOffer(raw({ initiator: 'EVENT_PARTNER', status: 'REJECTED' })), 'EVENT_PARTNER').label, '거절됨');
+    assert.equal(statusOf(toOffer(raw({ initiator: 'EVENT_PARTNER', status: 'CANCELLED' })), 'EVENT_PARTNER').label, '취소함');
+  });
+  it('행사의 섭외 건 카드: 받은 지원은 거절, 보낸 요청은 취소, 아티스트 카드 포함', () => {
+    const artist = { name: '새벽기타', profileImageUrl: null, artistTypes: ['SOLO'], genres: ['POP'], regionCodes: ['11'], feeMin: 300000, feeMax: 800000 };
+    const applied = organizerCard(toOffer(raw({ initiator: 'ARTIST', event: undefined, artist, trustProfile: {} })));
+    assert.equal(applied.action, 'reject');
+    assert.equal(applied.feeLabel, '아티스트가 적은 출연료');
+    assert.equal(applied.artist.name, '새벽기타');
+    assert.equal(applied.when, '12월 12일 16:25 받음');
+    const sent = organizerCard(toOffer(raw({ initiator: 'EVENT_PARTNER', event: undefined, artist })));
+    assert.equal(sent.action, 'cancel');
+    assert.equal(sent.when, '12월 12일 16:25 보냄');
+    const noProfile = organizerCard(toOffer(raw({ initiator: 'ARTIST', event: undefined })));
+    assert.equal(noProfile.artist.noProfile, true);
+  });
+  it('보낼 수 있는 행사: 취소·시작한 행사를 빼고 가까운 날짜순', () => {
+    const now = Date.parse('2026-12-13T12:00:00Z');
+    const events = [
+      { id: 'b', status: 'OPEN', date: '2026-12-30', startTime: '19:00' },
+      { id: 'x', status: 'CANCELLED', date: '2026-12-20', startTime: '19:00' },
+      { id: 'p', status: 'OPEN', date: '2026-12-01', startTime: '19:00' },
+      { id: 'a', status: 'OPEN', date: '2026-12-26', startTime: '18:00' },
+    ];
+    assert.deepEqual(sendableEvents(events, { now }).map((e) => e.id), ['a', 'b']);
+    assert.deepEqual(sendableEvents(events, { now, checkStart: false }).map((e) => e.id), ['p', 'a', 'b']);
+  });
+  it('행사 고르기 한 줄', () => {
+    assert.equal(
+      eventOptionText({ date: '2026-12-26', startTime: '18:00', endTime: '21:00', endDate: '2026-12-26', regionCode: '11680' }),
+      '12월 26일(토) 18:00~21:00, 서울 강남구',
+    );
+  });
+  it('보내기 실패 안내: 응답을 못 받으면 보냈는지 먼저 확인하라고 한다', () => {
+    assert.match(offerErrorOf({ code: 'NETWORK_ERROR' }, 'organizer').message, /보냈는지 먼저 확인/);
+    assert.equal(offerErrorOf({ code: 'NETWORK_ERROR' }, 'organizer').action, 'reload');
+    assert.match(offerErrorOf({ code: 'OFFER_REJECTED', status: 409 }, 'organizer').message, /다른 행사로는 보낼 수 있어요/);
+    assert.match(offerErrorOf({ code: 'EVENT_CANCELLED', status: 409 }, 'organizer').message, /섭외 요청을 보낼 수 없어요/);
+    assert.match(offerErrorOf({ code: 'EVENT_CANCELLED', status: 409 }).message, /지원할 수 없어요/);
+  });
+});
+
+describe('행사 관계자 쪽 카드의 빈 칸', () => {
+  it('아티스트 카드에 목록 칸이 빠져도 깨지지 않는다 (추천 항목의 짧은 카드)', () => {
+    const card = organizerCard(toOffer(raw({ initiator: 'EVENT_PARTNER', event: undefined, artist: { name: '블루아워', profileImageUrl: null } })));
+    assert.equal(card.artist.name, '블루아워');
+    assert.ok(Array.isArray(card.artist.meta));
   });
 });

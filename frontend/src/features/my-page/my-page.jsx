@@ -119,6 +119,7 @@ export default function MyPage({
       <SavedArtistsTab
         savedArtists={savedArtists}
         active={tab === 'saved'}
+        offer={{ myEvents, notify, onAddEvent: () => setTab('events') }}
       />
     ),
   };
