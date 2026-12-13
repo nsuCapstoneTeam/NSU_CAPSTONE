@@ -87,15 +87,18 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         assertThat(offending).isEmpty();
     }
 
-    /** \set 줄은 값을 해석해 따옴표가 닫히면 뒤가 새 명령(셸 실행 \!)이 된다. 값은 모두 \prompt로 받고 \set은 ON_ERROR_STOP에만 쓴다. */
+    /** \set 줄은 값을 해석해 따옴표가 닫히면 뒤가 새 명령(셸 실행 \!)이 된다. 값은 모두 \prompt로 받고 \set은 ON_ERROR_STOP과 input_ok 초기화에만 쓴다. */
     @Test
-    void set_줄은_ON_ERROR_STOP뿐이고_값은_모두_prompt로_받는다() throws IOException {
+    void set_줄은_ON_ERROR_STOP과_input_ok_초기화뿐이고_값은_모두_prompt로_받는다() throws IOException {
         List<String> sets = Files.readAllLines(RUNBOOK).stream()
                 .map(String::strip)
                 .filter(line -> line.startsWith("\\set"))
                 .toList();
 
-        assertThat(sets).as("\\set 줄").isNotEmpty().allMatch(line -> line.equals("\\set ON_ERROR_STOP on"));
+        assertThat(sets)
+                .as("\\set 줄")
+                .isNotEmpty()
+                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on") || line.equals("\\set input_ok false"));
     }
 
     /** `:'이름'` 치환은 값이 SQL 문장에 붙어 오류 때 서버 로그에 남는다(ADR external_links/01 13번). 값은 \bind·\if 줄에서만 쓴다. */
@@ -130,6 +133,28 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
                         .as("BEGIN은 형식 확인 뒤 \\if 안이다: " + block)
                         .isGreaterThan(block.indexOf("\\if :input_ok"));
             }
+        }
+    }
+
+    /** 확인 문장이 취소되거나 실패하면 \gset이 변수를 바꾸지 않아 같은 접속의 앞 블록이 남긴 참이 이번 값에 쓰인다. 확인 문장 바로 앞에서 거짓으로 초기화한다. */
+    @Test
+    void prompt가_있는_sql_블록은_값을_받은_뒤_형식_확인_문장_바로_앞에서_input_ok를_거짓으로_초기화한다() throws IOException {
+        List<String> prompting = sqlBlocks().stream()
+                .filter(block -> block.contains("\\prompt "))
+                .toList();
+
+        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(10);
+        for (String block : prompting) {
+            List<String> afterPrompts = block.lines()
+                    .map(String::strip)
+                    .filter(line ->
+                            !line.isEmpty() && !line.startsWith("\\prompt ") && !line.equals("\\set ON_ERROR_STOP on"))
+                    .toList();
+            assertThat(afterPrompts.get(0)).as("값을 받은 다음 줄: " + block).isEqualTo("\\set input_ok false");
+            assertThat(afterPrompts.get(1)).as("초기화 다음 줄은 형식 확인 문장: " + block).startsWith("SELECT");
+            assertThat(block.lines().filter(line -> line.strip().equals("\\set input_ok false")))
+                    .as("초기화는 블록마다 한 번: " + block)
+                    .hasSize(1);
         }
     }
 

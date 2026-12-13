@@ -548,8 +548,8 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         assertThat(section.lines().filter(line -> line.stripLeading().startsWith("\\prompt ")))
                 .hasSizeGreaterThanOrEqualTo(8);
         assertThat(section.lines().filter(line -> line.startsWith("\\set")))
-                .as("\\set 줄은 ON_ERROR_STOP뿐이다")
-                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on"));
+                .as("\\set 줄은 ON_ERROR_STOP과 input_ok 초기화뿐이다")
+                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on") || line.equals("\\set input_ok false"));
         assertThat(offending).isEmpty();
     }
 
