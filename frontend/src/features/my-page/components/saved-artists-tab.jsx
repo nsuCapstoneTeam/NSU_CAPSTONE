@@ -1,16 +1,40 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
+import ArtistModal from '../../matching/components/artist-modal.jsx';
+import { useArtistProfiles } from '../../matching/use-artist-profiles.js';
 import { savedArtistCard } from '../saved-artists.js';
 import VerifiedBadge from './verified-badge.jsx';
 
 // 마이페이지 '관심 아티스트' 메뉴 (행사 관계자): 매칭 결과에서 저장한 아티스트 카드 목록
 // savedArtists: use-saved-artists.js의 값. 서버 모드는 이 메뉴를 열 때 목록을 새로 읽음 (계약 18 §9)
+// 카드의 이름·사진을 누르면 매칭 결과와 같은 아티스트 정보 모달을 엶 (NSU-260)
 export default function SavedArtistsTab({ savedArtists }) {
   const load = useEffectEvent(() => savedArtists.refresh());
   useEffect(() => {
     load();
   }, []);
   const { status, items } = savedArtists;
+  // 모달로 연 저장 항목. 소개(bio)는 목록에 없어 연 아티스트의 프로필만 따로 읽음 (계약 09 §4.2)
+  const [openItem, setOpenItem] = useState(null);
+  const { profiles, retry } = useArtistProfiles(openItem ? [openItem.artistId] : []);
+  const modal = (
+    <ArtistModal
+      item={openItem}
+      profile={openItem ? profiles[openItem.artistId] : null}
+      save={
+        openItem
+          ? {
+              saved: savedArtists.isSaved(openItem.artistId),
+              pending: savedArtists.isPending(openItem.artistId),
+              onToggle: () => savedArtists.toggle(openItem.artistId),
+            }
+          : null
+      }
+      showTrustLink={savedArtists.isServer}
+      onRetry={() => openItem && retry(openItem.artistId)}
+      onClose={() => setOpenItem(null)}
+    />
+  );
 
   if (status === 'error' && !items.length) {
     return (
@@ -39,6 +63,8 @@ export default function SavedArtistsTab({ savedArtists }) {
   }
   if (!items.length)
     return (
+      <>
+      {modal}
       <section className="panel saved-empty">
         <Icon
           name="bookmark"
@@ -47,34 +73,43 @@ export default function SavedArtistsTab({ savedArtists }) {
         <strong>아직 저장한 아티스트가 없어요</strong>
         <span>아티스트 매칭 결과에서 북마크를 누르면 여기에 모아 볼 수 있어요.</span>
       </section>
+      </>
     );
-  const cards = items.map(savedArtistCard);
+  const cards = items.map((item) => ({ item, card: savedArtistCard(item) }));
   return (
+    <>
+    {modal}
     <ul
       className="saved-grid"
       aria-label={`관심 아티스트 ${cards.length}명`}
     >
-      {cards.map((a) => (
+      {cards.map(({ item, card }) => (
         <SavedCard
-          key={a.id}
-          card={a}
-          pending={savedArtists.isPending(a.id)}
-          onRemove={() => savedArtists.toggle(a.id)}
+          key={card.id}
+          card={card}
+          pending={savedArtists.isPending(card.id)}
+          onRemove={() => savedArtists.toggle(card.id)}
+          onOpen={() => setOpenItem(item)}
         />
       ))}
     </ul>
+    </>
   );
 }
 
-function SavedCard({ card, pending, onRemove }) {
+function SavedCard({ card, pending, onRemove, onOpen }) {
   const [imageFailed, setImageFailed] = useState(false);
   const image = card.image && !imageFailed ? card.image : null;
   return (
     <li className="saved-card">
       <div className="saved-card-head">
-        <span
-          className={`saved-initial tone-${card.tone}`}
+        {/* 사진은 마우스로 누를 수 있게만 두고, 키보드는 이름 버튼 하나로 엶 (같은 일을 하는 칸을 두 번 지나지 않게) */}
+        <button
+          type="button"
+          className={`saved-initial saved-open tone-${card.tone}`}
+          tabIndex={-1}
           aria-hidden="true"
+          onClick={onOpen}
         >
           {image ? (
             <img
@@ -85,10 +120,17 @@ function SavedCard({ card, pending, onRemove }) {
           ) : (
             card.name.charAt(0)
           )}
-        </span>
+        </button>
         <div>
           <p className="saved-name">
-            <strong>{card.name}</strong>
+            <button
+              type="button"
+              className="saved-open saved-name-open"
+              aria-haspopup="dialog"
+              onClick={onOpen}
+            >
+              {card.name}
+            </button>
             <VerifiedBadge
               badgeItems={card.badge.badgeItems}
               listItems={card.badge.listItems}

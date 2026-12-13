@@ -412,3 +412,27 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* 관심 아티스트 카드의 사진·이름: 누르면 아티스트 정보 모달 (NSU-260) */
+.saved-open {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.saved-open:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.saved-name-open {
+  background: none;
+  color: inherit;
+  font-weight: 800;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+.saved-name-open:hover {
+  text-decoration-color: currentColor;
+}

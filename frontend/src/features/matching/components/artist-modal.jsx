@@ -3,7 +3,7 @@ import Icon from '../../../components/common/icon.jsx';
 import { artistTrustPath, openInApp } from '../../../routes.js';
 import VerifiedBadge from '../../my-page/components/verified-badge.jsx';
 import { artistDetailView, profileErrorView } from '../artist-detail.js';
-import { genreShortName } from '../genre-palette.js';
+import { GENRE_COLORS, genreShortName } from '../genre-palette.js';
 import './artist-modal.css';
 
 // 아티스트 정보 모달 (NSU-260, Figma '아티스트 정보 창 시안')
@@ -130,7 +130,8 @@ export default function ArtistModal({ item, profile, save = null, showTrustLink 
                         <li key={code}>
                           <span
                             className="am-genre-dot"
-                            style={{ background: `var(--genre-${code.toLowerCase()})` }}
+                            // 매칭 화면 밖(마이페이지)에서도 열리므로 CSS 변수 대신 장르 색표에서 바로 씀
+                            style={{ background: GENRE_COLORS[code] }}
                             aria-hidden="true"
                           />
                           {genreShortName(code)}
