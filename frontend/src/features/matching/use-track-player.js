@@ -162,8 +162,13 @@ export default function useTrackPlayer() {
     // 재생 중 끊김: 주소가 만료됐거나 서버 자격 증명이 바뀐 경우. 주소를 한 번 다시 받아 그 자리부터 이어서 (§2.5)
     audio.addEventListener('error', () => {
       const track = trackRef.current;
-      // 멈춘 곡의 다운로드 오류 등 사용자가 듣고 있지 않을 때의 오류로는 다시 재생하지 않음
-      if (!wantsPlayRef.current || !track?.loadUrl || loadingRef.current || !audio.getAttribute('src')) return;
+      if (!track?.loadUrl || loadingRef.current || !audio.getAttribute('src')) return;
+      // 멈춘 곡의 다운로드 오류 등 사용자가 듣고 있지 않을 때의 오류로는 다시 재생하지 않음.
+      // 다만 그 주소는 버려서, 다음에 재생을 누르면 새 주소를 받게 함
+      if (!wantsPlayRef.current) {
+        sourceRef.current = null;
+        return;
+      }
       const at = audio.currentTime || positionRef.current;
       sourceRef.current = null;
       if (retriedRef.current !== track.key) {

@@ -54,7 +54,8 @@ export default function RecommendationList({ items, playback = null, fetchAudioU
                   active,
                   playing: active && player.playing,
                   position: active ? player.position : 0,
-                  duration: track.duration,
+                  // 듣는 곡은 파일에서 읽은 길이(재생기), 나머지는 곡 정보의 길이
+                  duration: active ? player.duration : track.duration,
                   viz: active ? waveBars(track, VIZ_BARS) : [],
                   level: player.level,
                   loading: active && player.loading,
