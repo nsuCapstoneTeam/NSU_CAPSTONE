@@ -402,3 +402,51 @@
   background: var(--tint);
   color: var(--blue);
 }
+
+/* 관심 아티스트 카드의 프로필 사진 (NSU-260) */
+.saved-initial {
+  overflow: hidden;
+}
+.saved-initial img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 관심 아티스트 카드의 사진·이름: 누르면 아티스트 정보 모달 (NSU-260) */
+.saved-open {
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.saved-open:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.saved-name-open {
+  background: none;
+  color: inherit;
+  font-weight: 800;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+.saved-name-open:hover {
+  text-decoration-color: currentColor;
+}
+/* 관심 아티스트를 새로 읽지 못했을 때 (앞서 받은 카드는 그대로) */
+.saved-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 14px;
+  font-weight: 600;
+}

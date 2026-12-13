@@ -19,6 +19,8 @@ import useMusicMotion from '../use-music-motion.js';
 // item: recommendations[] 원소, expanded: 자세히 펼침, onToggle: 펼치기·접기
 // genres: 이 아티스트의 장르 코드 (프로필에서, 모르면 []). 색과 장르 표시에만 쓴다
 // player: { active, playing, position, duration, viz, level, onToggle } 또는 null (곡 듣기를 쓸 수 없을 때)
+// save: { saved, pending, onToggle } 관심 아티스트 저장 (NSU-260) 또는 null
+// onOpenArtist: 아티스트 이름·사진을 누르면 정보 모달을 엶 (NSU-260) 또는 null
 //   viz: 카드 몸통에 깔리는 음파 막대 높이 (song-preview.js waveBars), level(): 지금 들리는 소리 크기 (use-track-player.js)
 // 장르 색 물결 (viewBox 0 0 100 100). 가장자리는 세로 100마다 되풀이되는(카드 높이에서 길게 한 번 출렁이는) 곡선이고
 // 위아래로 넉넉히 길어서, 듣는 동안 위로 100만큼 옮기기를 되풀이하면 가장자리가 끊김 없이 위로 흐른다 (instant-search.css rec-surf)
@@ -41,7 +43,7 @@ const TINT_STOPS = [
   [1, 'to'],
 ];
 
-export default function RecommendationCard({ item, expanded, onToggle, genres = [], player = null }) {
+export default function RecommendationCard({ item, expanded, onToggle, genres = [], player = null, save = null, onOpenArtist = null }) {
   const ids = useId();
   const svgId = ids.replace(/[^a-zA-Z0-9_-]/g, '');
   const gradientId = `rec-wave-${svgId}`;
@@ -62,6 +64,22 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
   const playing = Boolean(player?.active && player.playing);
   const vizRef = useRef(null);
   useMusicMotion({ playing, level: player?.level, barsRef: vizRef });
+  const avatar = (
+    <span
+      className="rec-avatar"
+      aria-hidden="true"
+    >
+      {image ? (
+        <img
+          src={image}
+          alt=""
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        name.slice(0, 1)
+      )}
+    </span>
+  );
 
   return (
     <li
@@ -150,21 +168,23 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
         <div className="rec-title">
           <h3 id={`${ids}-title`}>{title}</h3>
           <p className="rec-artist">
-            <span
-              className="rec-avatar"
-              aria-hidden="true"
-            >
-              {image ? (
-                <img
-                  src={image}
-                  alt=""
-                  onError={() => setImageFailed(true)}
-                />
-              ) : (
-                name.slice(0, 1)
-              )}
-            </span>
-            <span>{name}</span>
+            {onOpenArtist ? (
+              <button
+                type="button"
+                className="rec-artist-open"
+                aria-haspopup="dialog"
+                aria-label={`${name} 아티스트 정보 보기`}
+                onClick={onOpenArtist}
+              >
+                {avatar}
+                <span>{name}</span>
+              </button>
+            ) : (
+              <>
+                {avatar}
+                <span>{name}</span>
+              </>
+            )}
             <VerifiedBadge
               badgeItems={badge.badgeItems}
               listItems={badge.listItems}
@@ -207,6 +227,22 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
               <span>음악 유사도</span>
               <strong>{similarity}</strong>
             </p>
+          )}
+          {save && (
+            <button
+              type="button"
+              className="rec-save"
+              aria-pressed={save.saved}
+              aria-label={`${name} 관심 아티스트 저장`}
+              disabled={save.pending}
+              onClick={save.onToggle}
+            >
+              <Icon
+                name="bookmark"
+                size={16}
+              />
+              {save.saved ? '저장됨' : '저장'}
+            </button>
           )}
           <button
             type="button"

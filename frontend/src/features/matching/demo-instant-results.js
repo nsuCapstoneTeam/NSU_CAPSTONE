@@ -97,6 +97,19 @@ export function demoArtistProfile(artistId) {
   };
 }
 
+// 체험 모드의 관심 아티스트 목록 항목 (계약 18 §2.2와 같은 모양, NSU-260). 예시 아티스트가 아니면 null
+export function demoSavedArtist(artistId) {
+  const profile = demoArtistProfile(artistId);
+  if (!profile) return null;
+  const { name, artistTypes, genres, regionCodes, feeMin, feeMax, profileImageUrl } = profile;
+  return {
+    artistId,
+    savedAt: null,
+    artist: { name, profileImageUrl, artistTypes, genres, regionCodes, feeMin, feeMax },
+    trustProfile: trustProfileOf(Number(artistId.slice(-12)) - 1),
+  };
+}
+
 // 요청 본문(고른 조건) → { recommendations: [...] } (최대 20곡, rank 오름차순, 유사도는 같거나 작아짐)
 export { trustProfileOf as demoTrustProfile };
 

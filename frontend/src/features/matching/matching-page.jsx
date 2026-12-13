@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
 import StagePhotos from '../../components/common/stage-photos.jsx';
@@ -25,8 +25,13 @@ const VOCAL_HINT = '곡에 들리는 목소리예요. 아티스트의 성별을 
 // 행사를 등록하지 않아도 되고, 일정·지역·예산은 평가하지 않는다.
 // search·setSearch: 즉시 추천 상태 (App이 보관하므로 다른 화면에 다녀와도 고르던 조건·진행 중 검색·결과 유지)
 // sessionKey: 지금 계정과 로그인 세션. 바뀌면 앞 세션의 조건과 결과를 보이지 않는다
-export default function Matching({ search, setSearch, sessionKey }) {
+// savedArtists: 관심 아티스트 (use-saved-artists.js, NSU-260). 이 화면에 들어올 때 저장 목록을 읽음
+export default function Matching({ search, setSearch, sessionKey, savedArtists = null }) {
   const state = useInstantRecommendation(search, setSearch, sessionKey);
+  const loadSaved = useEffectEvent(() => savedArtists?.refresh());
+  useEffect(() => {
+    loadSaved();
+  }, []);
   const { selection, setSelection, last, loading, failure } = state;
   const results = last?.results ?? null;
   const resultsRef = useRef(null);
@@ -253,6 +258,8 @@ export default function Matching({ search, setSearch, sessionKey }) {
                       key={last.searchedAt}
                       items={results.recommendations}
                       canPlay={state.isDemo}
+                      savedArtists={savedArtists}
+                      showTrustLink={!state.isDemo}
                     />
                   </>
                 )}

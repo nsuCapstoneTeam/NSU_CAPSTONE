@@ -24,6 +24,7 @@ import { STATUS_VALUES as SCHEDULE_STATUSES } from './features/my-page/availabil
 import useMyEvents from './features/events/use-my-events.js';
 import { AUTH_API_MODE } from './features/auth/api/auth-api.js';
 import { isSavedArtistList } from './features/my-page/saved-artists.js';
+import { useSavedArtists } from './features/my-page/use-saved-artists.js';
 
 // 저장소에서 읽은 값이 올바른 형식인지 확인하는 함수들 (형식이 틀리면 초기값 사용)
 const arrayValue = (value) => Array.isArray(value);
@@ -156,6 +157,14 @@ export default function App() {
   // 마이페이지를 열 때 처음 보여 줄 탭 (보통 프로필). 외부 계정 연결에서 돌아왔으면 작업물
   const [myPageTab, setMyPageTab] = useState(() => startupLink.peek()?.tab ?? 'profile');
   const [notice, setNotice] = useState('');
+  // 관심 아티스트 (NSU-260): 서버 모드는 관심 아티스트 API(행사 관계자만), 체험 모드는 브라우저 값(hm-mvp-saved-v1)
+  const savedArtists = useSavedArtists({
+    enabled: session?.role === 'organizer',
+    account: session?.userId ?? null,
+    demoSaved: saved,
+    setDemoSaved: setSaved,
+    notify: setNotice,
+  });
   // 로그인이 필요한 화면에서 로그인하러 갔다면, 로그인 후 그 화면으로 돌아감
   const [returnTo, setReturnTo] = useState(null);
   // 화면 전환 시 포커스를 옮길 본문 영역
@@ -220,17 +229,6 @@ export default function App() {
     window.addEventListener('popstate', onHistoryMove);
     return () => window.removeEventListener('popstate', onHistoryMove);
   }, []);
-  // 관심 아티스트 저장/해제 토글
-  function toggleSaved(id) {
-    setSaved(
-      saved.includes(id) ? saved.filter((x) => x !== id) : [...saved, id],
-    );
-    setNotice(
-      saved.includes(id)
-        ? '관심 아티스트에서 해제했습니다.'
-        : '관심 아티스트에 저장했습니다. 마이페이지에서 확인하세요.',
-    );
-  }
   // 로그인을 마친 뒤: 프로필에 이름·역할 반영 → 돌아갈 화면(없으면 마이페이지)으로 이동
   // roleChanged: 로그인한 화면과 계정 역할이 달라 계정 역할로 들어감 (NSU-94 결정 2026-10-08)
   function finishLogin(nextSession, { roleChanged = false } = {}) {
@@ -426,6 +424,7 @@ export default function App() {
               <Matching
                 search={search}
                 setSearch={setSearch}
+                savedArtists={savedArtists}
                 sessionKey={`${session?.userId ?? ''}#${searchSession}`}
               />
             )}{' '}
@@ -518,8 +517,7 @@ export default function App() {
                 setSchedules={setSchedules}
                 myEvents={myEvents}
                 initialTab={myPageTab}
-                saved={saved}
-                toggleSaved={toggleSaved}
+                savedArtists={savedArtists}
                 notify={setNotice}
               />
             )}{' '}
