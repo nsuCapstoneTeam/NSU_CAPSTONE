@@ -49,6 +49,24 @@ describe('관심 아티스트 창구', () => {
     assert.equal(calls[0].headers.Authorization, 'Bearer t');
     assert.deepEqual(list.map((i) => i.artistId), ['a', 'b', 'c']);
   });
+  it('정지가 풀려 열 쪽을 넘어도 totalPages까지 모두 읽는다 (계약 §3)', async () => {
+    const pages = Array.from({ length: 12 }, (_, page) => ({
+      body: { items: [item(`a${page}`)], page, size: 100, totalElements: 12, totalPages: 12 },
+    }));
+    const { fetchImpl, calls } = fakeFetch(...pages);
+    const list = await api(fetchImpl).list();
+    assert.equal(calls.length, 12);
+    assert.equal(list.length, 12);
+    assert.equal(list[11].artistId, 'a11');
+  });
+  it('totalPages가 남았어도 빈 쪽이 오면 멈춘다', async () => {
+    const { fetchImpl, calls } = fakeFetch(
+      { body: { items: [item('a')], page: 0, size: 100, totalElements: 3, totalPages: 3 } },
+      { body: { items: [], page: 1, size: 100, totalElements: 3, totalPages: 3 } },
+    );
+    assert.deepEqual((await api(fetchImpl).list()).map((i) => i.artistId), ['a']);
+    assert.equal(calls.length, 2);
+  });
   it('목록 모양이 다르면 INVALID_RESPONSE', async () => {
     const { fetchImpl } = fakeFetch({ body: { items: 'x' } });
     await rejectsWith(api(fetchImpl).list(), 'INVALID_RESPONSE');

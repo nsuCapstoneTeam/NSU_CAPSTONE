@@ -97,7 +97,9 @@ test('체험 모드: 결과의 예시 아티스트는 목록 항목이 되고, �
 });
 
 test('오류 안내: 404는 목록에서 빼고, 응답을 못 받으면 다시 읽는다', () => {
-  assert.equal(savedErrorOf({ code: 'ARTIST_NOT_FOUND', status: 404 }).action, 'drop');
+  const gone = savedErrorOf({ code: 'ARTIST_NOT_FOUND', status: 404 });
+  assert.equal(gone.action, 'drop');
+  assert.ok(!gone.message.includes('뺐어요'), '저장 실패를 해제 완료로 안내하지 않음');
   assert.equal(savedErrorOf({ code: 'NETWORK_ERROR' }).action, 'reload');
   assert.equal(savedErrorOf({ code: 'INTERNAL_SERVER_ERROR', status: 500 }).action, 'reload');
   const limit = savedErrorOf({ code: 'SAVED_ARTIST_LIMIT_EXCEEDED', status: 409 });

@@ -101,7 +101,7 @@ const MESSAGES = {
   ACCESS_DENIED: '이 계정은 지금 관심 아티스트를 저장할 수 없어요.',
   DEMO_WRITE_NOT_ALLOWED: '시연 서버에서는 팀 계정만 관심 아티스트를 저장할 수 있어요.',
   INVALID_ARTIST_ID: '아티스트 정보가 맞지 않아요. 다시 추천받아 주세요.',
-  ARTIST_NOT_FOUND: '지금은 볼 수 없는 아티스트예요. 관심 아티스트에서 뺐어요.',
+  ARTIST_NOT_FOUND: '지금은 볼 수 없는 아티스트라 저장할 수 없어요.',
   SAVED_ARTIST_LIMIT_EXCEEDED: `관심 아티스트는 ${SAVED_LIMIT}명까지 저장할 수 있어요. 마이페이지에서 몇 명을 해제한 뒤 저장해 주세요.`,
   SAVED_ARTIST_BUSY: '처리하는 중이라 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.',
   TOO_MANY_REQUESTS: '요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요.',
@@ -117,6 +117,7 @@ const KEEP = new Set([
   'VALIDATION_ERROR',
 ]);
 
+// 404는 저장에서만 온다(해제는 늘 204, 계약 §4). 저장한 적 없는 아티스트이므로 '뺐다'고 하지 않음
 export function savedErrorOf({ code, status = 0, retryAfterSeconds = null } = {}) {
   if (code === 'TOO_MANY_REQUESTS' && retryAfterSeconds) {
     return { action: 'keep', message: `요청이 너무 많아요. ${formatWait(retryAfterSeconds)} 뒤에 다시 시도해 주세요.` };

@@ -5,7 +5,6 @@ import { errorCodeOf, parseRetryAfter } from '../auth/api/auth-api.js';
 import { toSavedPage } from './saved-artists.js';
 
 const PAGE_SIZE = 100; // 저장 집합을 만들 때 한 번에 받는 수 (계약 §9)
-const MAX_PAGES = 10; // 정지가 풀려 100명을 넘어도 이만큼까지만 읽음 (계약 §3)
 
 export class SavedArtistsApiError extends Error {
   constructor(code, status = 0, retryAfterSeconds = null) {
@@ -48,13 +47,15 @@ function createServerApi({ fetchImpl, authHeader }) {
 
   return {
     mode: 'server',
-    // 저장한 아티스트 전체 (서버 순서 그대로). totalPages가 1보다 크면 다음 쪽도 읽음 (§9)
+    // 저장한 아티스트 전체 (서버 순서 그대로). totalPages까지 다음 쪽도 모두 읽음 (§9)
+    // 정지가 풀려 상한 100명을 넘은 목록도 모두 보여 준다 (§3). 빈 쪽이 오면 거기서 멈춤
     async list() {
       const items = [];
       const seen = new Set();
-      for (let page = 0, totalPages = 1; page < totalPages && page < MAX_PAGES; page += 1) {
+      for (let page = 0, totalPages = 1; page < totalPages; page += 1) {
         const data = toSavedPage(await request('GET', `/api/v1/me/saved-artists?page=${page}&size=${PAGE_SIZE}`));
         if (!data) throw new SavedArtistsApiError('INVALID_RESPONSE');
+        if (data.items.length === 0) break;
         for (const item of data.items) {
           if (seen.has(item.artistId)) continue;
           seen.add(item.artistId);

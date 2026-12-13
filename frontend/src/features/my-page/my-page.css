@@ -436,3 +436,17 @@
 .saved-name-open:hover {
   text-decoration-color: currentColor;
 }
+/* 관심 아티스트를 새로 읽지 못했을 때 (앞서 받은 카드는 그대로) */
+.saved-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 14px;
+  font-weight: 600;
+}

@@ -113,6 +113,7 @@ export default function MyPage({
     saved: (
       <SavedArtistsTab
         savedArtists={savedArtists}
+        active={tab === 'saved'}
       />
     ),
   };

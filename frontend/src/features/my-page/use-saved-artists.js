@@ -3,7 +3,7 @@
 //   - 서버 모드: 화면에 들어올 때 refresh()로 저장 목록을 읽어 저장한 아티스트 집합을 만듦
 //   - 같은 아티스트의 다음 요청은 앞 요청의 응답을 받은 뒤에 보냄 (§6.3 표)
 //   - 체험 모드: 지금처럼 이 브라우저에 아티스트 ID 배열로 저장
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AUTH_API_MODE } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
 import { createSavedArtistsApi } from './saved-artists-api.js';
@@ -35,18 +35,34 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
   const ids = isServer ? server.ids : demoSaved;
   const items = isServer ? server.items : demoSavedItems(demoSaved);
 
-  // 저장 목록 읽기 (매칭 화면과 마이페이지에 들어올 때)
+  // 지금 계정. 늦게 끝난 앞 계정의 요청이 이 계정의 목록을 읽거나 바꾸지 않게 비교함
+  const accountRef = useRef(account);
+  useEffect(() => {
+    accountRef.current = account;
+  }, [account]);
+  // 쓰기가 모두 끝난 뒤 목록을 다시 읽어야 하는지
+  // (쓰기와 겹친 목록 응답을 버렸을 때, 저장에 성공했을 때, 응답을 못 받았을 때)
+  const reloadAfterWrites = useRef(false);
+
+  // 저장 목록 읽기 (매칭 화면과 마이페이지 관심 아티스트 탭에 들어올 때)
+  // 쓰기가 진행 중이면 끝난 뒤에 읽고, 쓰기와 겹친 목록 응답은 쓰지 않음
   function refresh() {
     if (!isServer || !enabled) return;
+    const forAccount = account;
+    if (forAccount !== accountRef.current) return;
+    if (busy.current.size > 0) {
+      reloadAfterWrites.current = true;
+      return;
+    }
     const seq = (loadSeq.current += 1);
     const writesAtStart = writes.current;
-    const forAccount = account;
     setServer((s) => (s.account === forAccount && s.status === 'ready' ? s : { status: 'loading', account: forAccount, items: [], ids: [] }));
     api.list().then(
       (list) => {
-        if (seq !== loadSeq.current) return;
-        if (writes.current !== writesAtStart) {
-          refresh();
+        if (seq !== loadSeq.current || forAccount !== accountRef.current) return;
+        if (writes.current !== writesAtStart || busy.current.size > 0) {
+          reloadAfterWrites.current = true;
+          if (busy.current.size === 0) refresh();
           return;
         }
         setServer({ status: 'ready', account: forAccount, items: list, ids: list.map((item) => item.artistId) });
@@ -54,7 +70,8 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
         if (demoSaved.length) setDemoSaved([]);
       },
       () => {
-        if (seq === loadSeq.current) setServer((s) => ({ ...s, status: 'error' }));
+        if (seq !== loadSeq.current || forAccount !== accountRef.current) return;
+        setServer((s) => (s.account === forAccount ? { ...s, status: 'error' } : s));
       },
     );
   }
@@ -76,7 +93,7 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
     const update = (change) => setServer((s) => (s.account === forAccount ? change(s) : s));
     const drop = () =>
       update((s) => ({ ...s, items: s.items.filter((item) => item.artistId !== artistId), ids: s.ids.filter((id) => id !== artistId) }));
-    let reload = false;
+    let message;
     try {
       if (wasSaved) {
         await api.remove(artistId);
@@ -84,20 +101,28 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
       } else {
         await api.save(artistId);
         update((s) => (s.ids.includes(artistId) ? s : { ...s, ids: [...s.ids, artistId] }));
+        // 새 카드(이름·사진·확인 항목)는 목록에만 있으므로 다시 읽어 맞춤
+        reloadAfterWrites.current = true;
       }
-      notify(wasSaved ? REMOVED_TEXT : SAVED_TEXT);
+      message = wasSaved ? REMOVED_TEXT : SAVED_TEXT;
     } catch (error) {
-      const { action, message } = savedErrorOf(error);
+      const { action, message: text } = savedErrorOf(error);
       if (action === 'drop') drop();
-      notify(message);
-      reload = action === 'reload';
+      // 응답을 못 받았거나 5xx: 저장됐는지 몰라 목록을 다시 읽음
+      if (action === 'reload') reloadAfterWrites.current = true;
+      message = text;
     } finally {
       writes.current += 1;
       busy.current.delete(artistId);
       setPending([...busy.current]);
     }
-    // 응답을 못 받았거나 5xx: 저장됐는지 몰라 목록을 다시 읽음 (버튼을 푼 뒤에)
-    if (reload) refresh();
+    // 그사이 계정이 바뀌었으면 앞 계정의 안내와 다시 읽기는 하지 않음
+    if (forAccount !== accountRef.current) return;
+    notify(message);
+    if (busy.current.size === 0 && reloadAfterWrites.current) {
+      reloadAfterWrites.current = false;
+      refresh();
+    }
   }
 
   return {
