@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
  */
 record InstantRecommendationResponse(boolean isPlaybackEnabled, List<Item> recommendations) {
 
+    @Schema(name = "InstantRecommendationItem")
     record Item(
             int rank,
             UUID musicId,

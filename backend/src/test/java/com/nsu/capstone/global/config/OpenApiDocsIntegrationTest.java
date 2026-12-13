@@ -1337,6 +1337,32 @@ class OpenApiDocsIntegrationTest {
     }
 
     @Test
+    @DisplayName("행사 추천과 즉시 추천의 원소 스키마는 서로 다른 이름이고 playbackToken은 즉시 쪽에만 있다(02 §2.1, §8.3)")
+    void separatesItemSchemasOfEventAndInstantRecommendations() throws Exception {
+        String eventRef = itemRef("RecommendationResponse");
+        String instantRef = itemRef("InstantRecommendationResponse");
+
+        assertThat(eventRef).isNotEqualTo(instantRef);
+        assertThat(instantRef).isEqualTo("InstantRecommendationItem");
+        assertThat(schema(eventRef).path("properties").has("playbackToken"))
+                .as("행사 추천 원소")
+                .isFalse();
+        assertThat(schema(instantRef).path("properties").has("playbackToken"))
+                .as("즉시 추천 원소")
+                .isTrue();
+    }
+
+    private String itemRef(String responseSchema) throws Exception {
+        String ref = schema(responseSchema)
+                .path("properties")
+                .path("recommendations")
+                .path("items")
+                .path("$ref")
+                .asString("");
+        return ref.substring(ref.lastIndexOf('/') + 1);
+    }
+
+    @Test
     @DisplayName("즉시 추천 재생 주소의 Playback-Token 헤더는 필수 문자열이다(02 §8.6)")
     void documentsPlaybackTokenHeaderOfInstantAudioUrl() throws Exception {
         JsonNode token = parameter(
