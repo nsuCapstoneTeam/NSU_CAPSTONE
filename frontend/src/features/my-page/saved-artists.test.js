@@ -60,18 +60,30 @@ test('카드: 장르 이름, 지역, 출연료, 확인 배지', () => {
   const card = savedArtistCard(toSavedItem(ITEM));
   assert.equal(card.id, ITEM.artistId);
   assert.match(card.sub, /록/);
+  assert.ok((card.sub.match(/·/g) ?? []).length <= 1, card.sub);
   assert.equal(card.meta[0][1], '서울특별시, 경기도 수원시');
-  assert.equal(card.meta[1][1], '30만 원 ~ 80만 원');
+  assert.equal(card.meta[1][1], '30만~80만 원');
   assert.ok(card.badge.listItems.length > 0);
 });
 
 test('출연료와 지역 문구', () => {
   assert.equal(feeText(500000, 500000), '50만 원');
-  assert.equal(feeText(12500, 30000), '12,500원 ~ 3만 원');
+  assert.equal(feeText(12500, 30000), '12,500원~3만 원');
   assert.equal(feeText(null, 100), '');
   assert.equal(feeText(9, 1), '');
   assert.equal(regionText(['11', '26', '27', '28', '30']), '서울특별시, 부산광역시, 대구광역시 외 2곳');
   assert.equal(regionText(['99']), '');
+});
+
+test('카드의 장르 줄에는 가운뎃점이 하나까지만 온다 (DESIGN.md)', () => {
+  const card = savedArtistCard(toSavedItem({ ...ITEM, artist: { ...ITEM.artist, genres: ['POP', 'ELECTRONIC', 'RNB_SOUL'] } }));
+  assert.ok((card.sub.match(/·/g) ?? []).length <= 1, card.sub);
+});
+
+test('체험 모드: 최근에 저장한 아티스트가 먼저 온다', () => {
+  const { recommendations } = buildDemoInstantResults({ genres: ['JAZZ'] });
+  const [a, b] = [...new Set(recommendations.map((r) => r.artistId))];
+  assert.deepEqual(demoSavedItems([a, b]).map((i) => i.artistId), [b, a]);
 });
 
 test('체험 모드: 결과의 예시 아티스트는 목록 항목이 되고, 모르는 id는 건너뛴다', () => {

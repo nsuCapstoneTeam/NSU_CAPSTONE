@@ -3,7 +3,7 @@
 // 화면 없이 값만 다루는 순수 함수 (실행 테스트: node --test src/features/my-page/saved-artists.test.js)
 import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorMessageOf, formatWait } from '../auth/api/auth-api.js';
 import { provinceName } from '../event-search/event-search.js';
-import { genreName, knownGenres } from '../matching/genre-palette.js';
+import { genreShortName, knownGenres } from '../matching/genre-palette.js';
 import { demoSavedArtist } from '../matching/demo-instant-results.js';
 import { regionLabel } from './event-place.js';
 import { describeVerifications } from './verification-badge.js';
@@ -49,17 +49,22 @@ export function toSavedPage(data) {
   return { items, totalPages: data.totalPages };
 }
 
-// 체험 모드: 저장한 ID → 목록 항목. 지금 예시 아티스트가 아닌 ID(예전 매칭 화면의 ID 등)는 건너뜀
-export const demoSavedItems = (ids) => ids.map(demoSavedArtist).filter(Boolean);
+// 체험 모드: 저장한 ID → 목록 항목. 서버처럼 최근에 저장한 아티스트가 먼저 (계약 §2.2)
+// 지금 예시 아티스트가 아닌 ID(예전 매칭 화면의 ID 등)는 건너뜀
+export const demoSavedItems = (ids) => [...ids].reverse().map(demoSavedArtist).filter(Boolean);
 
 // 원 → '30만 원' (만 원 단위로 나눠지지 않으면 '12,500원')
 function wonText(value) {
   return value % 10000 === 0 ? `${(value / 10000).toLocaleString('ko-KR')}만 원` : `${value.toLocaleString('ko-KR')}원`;
 }
-// 출연료 범위: '30만 원 ~ 80만 원'. 없으면 ''
+// 출연료 범위: '30만~80만 원' (둘 다 만 원 단위가 아니면 '12,500원~3만 원'). 없으면 ''
 export function feeText(min, max) {
   if (min === null || max === null || min > max) return '';
-  return min === max ? wonText(min) : `${wonText(min)} ~ ${wonText(max)}`;
+  if (min === max) return wonText(min);
+  if (min % 10000 === 0 && max % 10000 === 0) {
+    return `${(min / 10000).toLocaleString('ko-KR')}만~${(max / 10000).toLocaleString('ko-KR')}만 원`;
+  }
+  return `${wonText(min)}~${wonText(max)}`;
 }
 // 공연 가능 지역: 시·도('11')나 시·군·구('41110') 코드 → '서울특별시, 경기도 수원시'. 셋을 넘으면 '외 N곳'
 export function regionText(codes) {
@@ -71,7 +76,8 @@ export function regionText(codes) {
 // 목록 항목 → 카드에 보일 값. 이름이 없으면 프로필을 아직 채우지 않은 아티스트 (계약 §9)
 export function savedArtistCard(item) {
   const { artist } = item;
-  const genres = knownGenres(artist.genres).map(genreName).filter(Boolean);
+  // 짧은 이름: '팝·대중가요'처럼 가운뎃점이 든 이름이 한 줄에 둘 오지 않게 (DESIGN.md)
+  const genres = knownGenres(artist.genres).map(genreShortName).filter(Boolean);
   return {
     id: item.artistId,
     name: artist.name ?? '이름 없는 아티스트',
