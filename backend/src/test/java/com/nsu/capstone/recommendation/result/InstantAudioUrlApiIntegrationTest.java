@@ -247,6 +247,15 @@ class InstantAudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         expectError(audioUrl(partner, musicId, "not a token!"), 400, "VALIDATION_ERROR");
     }
 
+    /** 후보가 0곡이어도 플래그는 서버 상태 그대로다(02 §8.3). */
+    @Test
+    void keepsTheServerStateInTheFlagWhenNoSongCanBeRecommended() throws Exception {
+        search().andExpect(status().isOk())
+                .andExpect(jsonPath("$.isPlaybackEnabled").value(true))
+                .andExpect(jsonPath("$.recommendations.length()").value(0));
+        assertThat(AI.requests()).isEmpty();
+    }
+
     @Test
     void namesAMalformedMusicIdBeforeLookingAtTheToken() throws Exception {
         expectError(audioUrl(partner, "NOT-A-UUID", "not a token!"), 400, "INVALID_MUSIC_ID");
