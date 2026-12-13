@@ -214,7 +214,7 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
               type="button"
               className="rec-save"
               aria-pressed={save.saved}
-              aria-label={`${name} 관심 아티스트 ${save.saved ? '저장 해제' : '저장'}`}
+              aria-label={`${name} 관심 아티스트 저장`}
               disabled={save.pending}
               onClick={save.onToggle}
             >

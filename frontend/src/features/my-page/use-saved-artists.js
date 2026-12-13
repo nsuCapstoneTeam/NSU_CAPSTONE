@@ -27,7 +27,8 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
   // 지금 요청을 보내는 아티스트 ID (버튼을 막음)
   const [pending, setPending] = useState([]);
   const busy = useRef(new Set());
-  // 목록을 읽는 동안 저장·해제를 보냈으면 그 목록은 버리고 다시 읽음
+  // 저장·해제를 보낼 때와 응답을 받을 때 올림. 목록을 읽는 사이 이 값이 바뀌었으면 그 목록은 버리고 다시 읽음
+  // (응답을 받을 때도 올려야, 먼저 보낸 저장이 목록 응답보다 먼저 끝났을 때 옛 목록이 덮어쓰지 않음)
   const writes = useRef(0);
   const loadSeq = useRef(0);
 
@@ -75,6 +76,7 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
     const update = (change) => setServer((s) => (s.account === forAccount ? change(s) : s));
     const drop = () =>
       update((s) => ({ ...s, items: s.items.filter((item) => item.artistId !== artistId), ids: s.ids.filter((id) => id !== artistId) }));
+    let reload = false;
     try {
       if (wasSaved) {
         await api.remove(artistId);
@@ -88,14 +90,14 @@ export function useSavedArtists({ enabled, account = null, demoSaved, setDemoSav
       const { action, message } = savedErrorOf(error);
       if (action === 'drop') drop();
       notify(message);
-      if (action === 'reload') {
-        busy.current.delete(artistId);
-        refresh();
-      }
+      reload = action === 'reload';
     } finally {
+      writes.current += 1;
       busy.current.delete(artistId);
       setPending([...busy.current]);
     }
+    // 응답을 못 받았거나 5xx: 저장됐는지 몰라 목록을 다시 읽음 (버튼을 푼 뒤에)
+    if (reload) refresh();
   }
 
   return {
