@@ -50,6 +50,8 @@ export default function useTrackPlayer() {
   const retriedRef = useRef(null);
   const positionRef = useRef(0);
   const playRef = useRef(null);
+  // 사용자가 지금 듣고 싶어 하는지. 멈춤·끝남·실패 뒤에는 false라 그 뒤의 오류 이벤트로 다시 재생하지 않음
+  const wantsPlayRef = useRef(false);
 
   const durationOf = (track) => durationsRef.current.get(track.key) ?? track.duration;
 
@@ -93,6 +95,7 @@ export default function useTrackPlayer() {
       const position = Math.min(duration, currentPosition());
       positionRef.current = position;
       if (position >= duration) {
+        wantsPlayRef.current = false;
         silence();
         positionRef.current = 0;
         setState((s) => ({ ...s, playing: false, position: 0 }));
@@ -151,6 +154,7 @@ export default function useTrackPlayer() {
       setState((s) => (s.key === track.key ? { ...s, duration: audio.duration } : s));
     });
     audio.addEventListener('ended', () => {
+      wantsPlayRef.current = false;
       clearInterval(tickRef.current);
       positionRef.current = 0;
       setState((s) => ({ ...s, playing: false, position: 0 }));
@@ -158,7 +162,8 @@ export default function useTrackPlayer() {
     // 재생 중 끊김: 주소가 만료됐거나 서버 자격 증명이 바뀐 경우. 주소를 한 번 다시 받아 그 자리부터 이어서 (§2.5)
     audio.addEventListener('error', () => {
       const track = trackRef.current;
-      if (!track?.loadUrl || loadingRef.current || !audio.getAttribute('src')) return;
+      // 멈춘 곡의 다운로드 오류 등 사용자가 듣고 있지 않을 때의 오류로는 다시 재생하지 않음
+      if (!wantsPlayRef.current || !track?.loadUrl || loadingRef.current || !audio.getAttribute('src')) return;
       const at = audio.currentTime || positionRef.current;
       sourceRef.current = null;
       if (retriedRef.current !== track.key) {
@@ -166,6 +171,7 @@ export default function useTrackPlayer() {
         playRef.current?.(track, at, { retry: true });
         return;
       }
+      wantsPlayRef.current = false;
       clearInterval(tickRef.current);
       setState((s) => ({ ...s, playing: false, loading: false, error: { key: track.key, text: '재생이 끊겼어요. 다시 눌러 주세요.' } }));
     });
@@ -180,10 +186,12 @@ export default function useTrackPlayer() {
       audio.currentTime = position;
       // 재생이 거부되면 멈춤으로 표시. 다른 곡으로 바꾸면서 끊긴 경우(AbortError)나
       // 이미 다른 곡을 재생 중이면 지금 상태를 덮어쓰지 않음
+      // 브라우저가 재생을 막으면(NotAllowedError 등) 카드에 안내
       audio.play().catch((err) => {
         if (err?.name === 'AbortError' || trackRef.current !== track) return;
+        wantsPlayRef.current = false;
         silence();
-        setState((s) => ({ ...s, playing: false }));
+        setState((s) => ({ ...s, playing: false, error: { key: track.key, text: '브라우저가 재생을 막았어요. 다시 눌러 주세요.' } }));
       });
       startTicking();
     },
@@ -195,6 +203,7 @@ export default function useTrackPlayer() {
     (track, at = 0, { retry = false } = {}) => {
       silence();
       if (!retry) retriedRef.current = null;
+      wantsPlayRef.current = true;
       trackRef.current = track;
       const seq = (loadSeqRef.current += 1);
       const position = Math.min(Math.max(0, at), Math.max(0, durationOf(track) - 0.5));
@@ -228,6 +237,7 @@ export default function useTrackPlayer() {
           (error) => {
             if (loadSeqRef.current !== seq || trackRef.current !== track) return;
             loadingRef.current = false;
+            wantsPlayRef.current = false;
             silence();
             setState((s) => ({ ...s, playing: false, loading: false, error: { key: track.key, text: playbackErrorOf(error) } }));
           },
@@ -256,6 +266,7 @@ export default function useTrackPlayer() {
   // 멈춤 (위치는 그대로 기억). 주소를 받는 중이면 그 응답은 버림
   const pause = useCallback(() => {
     const position = currentPosition();
+    wantsPlayRef.current = false;
     loadSeqRef.current += 1;
     loadingRef.current = false;
     positionRef.current = position;
@@ -286,6 +297,7 @@ export default function useTrackPlayer() {
 
   // 멈추고 곡 선택도 지움 (새로 추천받을 때 등). 받은 주소도 버림
   const stop = useCallback(() => {
+    wantsPlayRef.current = false;
     loadSeqRef.current += 1;
     loadingRef.current = false;
     silence();
@@ -298,6 +310,7 @@ export default function useTrackPlayer() {
   // 화면을 떠나면 소리를 끄고, <audio>의 주소를 비움
   useEffect(
     () => () => {
+      wantsPlayRef.current = false;
       loadSeqRef.current += 1;
       silence();
       const audio = audioRef.current;
