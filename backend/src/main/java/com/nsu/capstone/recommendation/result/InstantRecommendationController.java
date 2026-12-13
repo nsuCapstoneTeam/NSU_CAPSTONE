@@ -9,7 +9,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -69,10 +68,11 @@ class InstantRecommendationController {
     public InstantRecommendationResponse searchInstant(
             @AuthenticationPrincipal Jwt jwt, @RequestBody InstantRecommendationRequest request) {
         MusicConditions conditions = request.toConditions();
-        List<RecommendationView.Item> items = recommendations.search(conditions, UUID.fromString(jwt.getSubject()));
+        InstantResult result = recommendations.search(conditions, UUID.fromString(jwt.getSubject()));
         return InstantRecommendationResponse.of(
-                items,
-                profileImages.ofArtists(
-                        items.stream().map(RecommendationView.Item::artistId).toList()));
+                result,
+                profileImages.ofArtists(result.items().stream()
+                        .map(shown -> shown.item().artistId())
+                        .toList()));
     }
 }

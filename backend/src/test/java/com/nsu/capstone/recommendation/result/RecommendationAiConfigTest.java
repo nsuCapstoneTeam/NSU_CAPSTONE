@@ -42,6 +42,19 @@ class RecommendationAiConfigTest {
     }
 
     @Test
+    void readsThePlaybackTokenKeyFromItsEnvironmentVariableAndLeavesItEmptyWithoutOne() {
+        context.withPropertyValues("RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1")
+                .run(started -> assertThat(
+                                started.getBean(InstantSearchProperties.class).playbackTokenSecret())
+                        .isEmpty());
+        context.withPropertyValues(
+                        "RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1", "MUSIC_PLAYBACK_TOKEN_SECRET=a2V5LWZvci10ZXN0")
+                .run(started -> assertThat(
+                                started.getBean(InstantSearchProperties.class).playbackTokenSecret())
+                        .isEqualTo("a2V5LWZvci10ZXN0"));
+    }
+
+    @Test
     void buildsTheAiClientFromItsOwnSettingsFileAndTheConfiguredAddress() {
         context.withPropertyValues("RECOMMENDATION_AI_BASE_URL=http://127.0.0.1:1")
                 .run(started -> {

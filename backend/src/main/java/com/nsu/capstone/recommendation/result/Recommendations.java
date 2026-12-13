@@ -17,6 +17,7 @@ import com.nsu.capstone.recommendation.eligibility.domain.MusicCandidate;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -60,6 +62,7 @@ class Recommendations {
     private final InstantSearchGuard instantSearches;
     private final AudioUrls audioUrls;
     private final AudioUrlIssuanceTable issuances;
+    private final PlaybackTokens playbackTokens;
     private final AccountWriteAccess accounts;
     private final AiConsentLocks consentLocks;
     private final UuidV7Generator ids;
@@ -178,12 +181,33 @@ class Recommendations {
                 .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
     }
 
-    /** 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. */
-    List<RecommendationView.Item> search(MusicConditions conditions, UUID callerId) {
+    /**
+     * 검색창 즉시 추천(02 §8). 행사 조건을 평가하지 않고 결과를 저장하지 않는다. 재생 스위치가 켜져 있으면 곡마다 재생 표를 붙인다(ADR
+     * recommendation_generation/04 D2·D9).
+     */
+    InstantResult search(MusicConditions conditions, UUID callerId) {
         try (InstantSearchGuard.Pass pass = instantSearches.enter(callerId)) {
             List<EligibleMusic> eligible = RecommendationViews.readOnlySnapshot(transactions)
                     .execute(status -> eligibility.filterWithoutEvent(catalog.activeCandidates()));
-            return views.showNow(rank(Keyphrase.of(conditions), eligible, eligibility::filterWithoutEvent));
+            Ranking ranking = rank(Keyphrase.of(conditions), eligible, eligibility::filterWithoutEvent);
+            List<RecommendationView.Item> shown = views.showNow(ranking);
+            if (!audioUrls.isEnabled()) {
+                return new InstantResult(
+                        false,
+                        shown.stream()
+                                .map(item -> new InstantResult.Item(item, null))
+                                .toList());
+            }
+            // 보여 주는 곡은 AI에 보낸 음원 버전이 지금도 ACTIVE인 곡이다. 표에는 그 보낸 버전을 넣는다
+            Map<UUID, MusicRevision> sent = ranking.entries().stream()
+                    .collect(Collectors.toMap(entry -> entry.music().musicId(), RankedMusic::revision));
+            Instant expiresAt = playbackTokens.expiryFromNow();
+            return new InstantResult(
+                    true,
+                    shown.stream()
+                            .map(item -> new InstantResult.Item(
+                                    item, playbackTokens.issue(callerId, sent.get(item.musicId()), expiresAt)))
+                            .toList());
         }
     }
 
