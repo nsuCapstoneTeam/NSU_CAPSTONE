@@ -22,8 +22,11 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.dao.DataAccessException;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
+/** 앱이 1분 뒤에 도는 예약 정리가 시험 중 기록 표를 건드리지 않게 첫 지연을 길게 둔다. 정리 작업을 보는 시험은 {@code @DynamicPropertySource}로 짧게 덮는다. */
+@TestPropertySource(properties = "performance-video-link.record-sweep-initial-delay=PT1H")
 abstract class PerformanceVideoLinkIntegrationTestBase extends EventIntegrationTestBase {
 
     static final String YOUTUBE_ID = "dQw4w9WgXcQ";

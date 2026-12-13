@@ -27,6 +27,7 @@ class PerformanceVideoLinkRecordSweeperSchedulingIntegrationTest extends Perform
     @DynamicPropertySource
     static void shortSweepInterval(DynamicPropertyRegistry registry) {
         registry.add("performance-video-link.record-sweep-interval", () -> "PT2S");
+        registry.add("performance-video-link.record-sweep-initial-delay", () -> "PT2S");
     }
 
     @MockitoSpyBean

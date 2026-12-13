@@ -24,7 +24,7 @@ class PerformanceVideoLinkRecordSweeper {
     @Scheduled(
             scheduler = PerformanceVideoLinkSweepConfig.SCHEDULER,
             fixedDelayString = "${performance-video-link.record-sweep-interval:PT1H}",
-            initialDelayString = "${performance-video-link.record-sweep-interval:PT1H}")
+            initialDelayString = "${performance-video-link.record-sweep-initial-delay:PT1M}")
     void sweep() {
         try {
             for (int batch = 0; batch < MAX_BATCHES; batch++) {
