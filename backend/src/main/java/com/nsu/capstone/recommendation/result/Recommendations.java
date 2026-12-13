@@ -111,12 +111,10 @@ class Recommendations {
     IssuedAudioUrl instantAudioUrl(UUID musicId, String playbackToken, UUID callerId) {
         MusicRevision shown = playbackTokens.verify(playbackToken, callerId, musicId);
         PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)
-                .execute(status -> views.playable(shown)
-                        .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND)));
+                .execute(status ->
+                        views.playable(shown).orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND)));
         Issuance issuance = new Issuance(
-                "즉시 추천",
-                () -> {},
-                (issued, url) -> issuances.insertInstantRecommendation(callerId, issued, url));
+                "즉시 추천", () -> {}, (issued, url) -> issuances.insertInstantRecommendation(callerId, issued, url));
         return issue(callerId, playable, issuance);
     }
 
