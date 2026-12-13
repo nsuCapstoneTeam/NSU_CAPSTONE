@@ -21,6 +21,8 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 - 조회는 기본 접속으로 한다. 기본 접속은 읽기 전용 트랜잭션(`default_transaction_read_only`)이라 조회 SQL이 실수로 데이터를 바꾸지 못한다.
 - 쓰기 절은 `--write`로 따로 접속해 실행한다. 조회하던 기본 접속에서 이어 실행하면 첫 잠금·쓰기 문장이 읽기 전용 트랜잭션 오류(`25006`)로 실패한다. 그때는 아무것도 바뀌지 않았다. `ROLLBACK;`을 실행하고 접속을 끝낸 뒤 `--write`로 다시 접속해 그 절을 처음부터 실행한다.
 - 신고자·문의자가 보낸 값(채널·아티스트·영상 ID, 사칭 대상 아티스트 ID, 가입 이메일)과 조회 결과에서 옮겨 적는 값(연결 ID, 아티스트 ID, 신고 처리 기록 ID), 운영자가 고르는 코드(플랫폼, 사유 코드)는 모두 `\prompt`로 받는다. `\set` 줄에 값을 적지 않는다. `\set` 줄은 psql 슬래시 명령이라, 값에 작은따옴표나 역슬래시가 섞이면 따옴표가 닫히고 뒤가 새 명령(셸 실행 `\!` 포함)이 된다. `\prompt`는 입력을 해석하지 않고 변수에 그대로 담는다. `\set`은 `ON_ERROR_STOP`과 아래 `input_ok` 초기화에만 쓴다.
+- 값을 받는 블록은 `\prompt` 앞에서 그 블록이 받을 변수를 하나씩 `\unset`으로 지운다(`\unset`은 한 줄에 변수 하나만 받는다). `\prompt`를 취소하거나 값을 읽지 못하면 변수는 바뀌지 않아, 지우지 않으면 같은 접속에서 앞 신고의 값(빈 사칭 대상 포함)으로 이번 블록이 실행된다. 지운 변수는 `\bind`에 `:이름` 글자 그대로 넘어가 형식 확인에서 거짓이 되므로, 이번 블록에서 값을 모두 넣었을 때만 실행된다.
+- 신고 메일·문의 메일에서 복사한 값은 터미널에 붙이기 전에 한 줄인지 확인한다. `\prompt`는 첫 줄만 값으로 읽고, 남은 줄은 psql 명령으로 실행된다(셸 실행 `\!` 포함). 형식 확인은 첫 줄만 보므로 이것을 막지 못한다. 값을 복사한 뒤 서버에 접속하지 않은 로컬 터미널(macOS)에서 `pbpaste | LC_ALL=C tr -d '[:print:]' | wc -c`를 실행해 `0`일 때만 붙여 넣는다. `0`이 아니면 개행·제어 문자나 ASCII가 아닌 글자가 섞인 것이다. 값을 텍스트 편집기에 한 줄로 다시 옮겨 적은 뒤 확인을 다시 한다. 받는 값(ID, 코드, 이메일)은 모두 ASCII 한 줄이다.
 - `\prompt` 줄은 하나씩 입력하고, 안내가 나오면 값 한 줄을 그대로 붙여 넣는다. 값을 모두 받은 뒤 나머지 SQL을 붙여 넣는다. 블록을 한 번에 붙여 넣으면 다음 줄이 값으로 들어간다. 값이 없는 칸(사칭 대상이 없을 때)은 아무것도 넣지 않고 Enter를 누른다.
 - 값은 `\bind … \g`(형식 확인은 `\bind … \gset`)로만 SQL에 넘긴다. `:'이름'` 같은 변수 치환은 쓰지 않는다. 치환하면 값이 SQL 문장에 붙어, 잠금 대기 초과 같은 오류가 날 때 PostgreSQL이 실패한 문장을 값과 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값 `error`). `\bind`로 넘긴 값은 남지 않는다(`log_parameter_max_length_on_error` 기본값 0, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 13번). `\bind` 줄을 지우거나 그 앞 문장 끝에 `;`를 붙이지 않는다. `;`가 있으면 값 없이 먼저 실행돼 실패한다.
 - 값을 받는 블록은 먼저 형식을 확인한다. `\set input_ok false`로 지난 결과를 지운 뒤, 첫 문장이 받은 값의 모양(ID의 글자와 길이, UUID 모양, 정해진 코드)을 보고 `input_ok`에 담고, `\if :input_ok`가 참일 때만 조회나 삭제를 실행한다. 초기화를 빼지 않는다. 형식 확인 문장이 취소되거나 실패하면 `\gset`은 변수를 바꾸지 않아, 같은 접속에서 앞 블록이 남긴 참으로 이번 값이 확인 없이 실행된다. 거짓이면 "입력 형식이 맞지 않다"만 출력하고 아무것도 실행하지 않는다. 그때는 신고자에게 값을 다시 받거나 조회 결과에서 다시 옮겨 적는다. 형식이 틀린 값을 `::uuid` 변환이나 DB 제약이 거절하게 두지 않는 것은, 그 오류 문구에 값이 실려 서버 로그에 남기 때문이다.
@@ -76,6 +78,8 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 ### 채널·아티스트 링크
 
 ```sql
+\unset provider
+\unset platform_id
 \prompt '플랫폼(YOUTUBE 또는 SPOTIFY): ' provider
 \prompt '채널·아티스트 ID: ' platform_id
 
@@ -101,6 +105,7 @@ Spotify는 여러 아티스트가 같은 아티스트 페이지를 걸 수 있�
 영상은 연결 안에 고른 영상(`external_account_works`)으로만 들어 있다. 영상 ID로 그 영상을 고른 YouTube 연결을 찾는다.
 
 ```sql
+\unset video_id
 \prompt '영상 ID: ' video_id
 
 \set input_ok false
@@ -137,6 +142,10 @@ WHERE w.provider_work_id = $1::text
 
 ```sql
 \set ON_ERROR_STOP on
+\unset account_id
+\unset artist_id
+\unset provider
+\unset reason
 \prompt '연결 ID(account_id): ' account_id
 \prompt '아티스트 ID(artist_id): ' artist_id
 \prompt '플랫폼(YOUTUBE 또는 SPOTIFY): ' provider
@@ -183,6 +192,7 @@ COMMIT;
 읽기 전용 접속에서 한다. `artist_id`는 "삭제 SQL"에 넣은 값이다.
 
 ```sql
+\unset artist_id
 \prompt '아티스트 ID(artist_id): ' artist_id
 
 \set input_ok false
@@ -260,6 +270,8 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 읽기 전용 접속에서 한다. 값은 "접속과 값 넣기"대로 `\prompt`로 받고, 플랫폼과 영상 ID가 5의 모양인지(`input_ok`) 확인한 뒤에만 조회한다. 거짓이면 신고자에게 링크를 다시 받는다. `platform`은 `YOUTUBE`나 `VIMEO` 중 하나를 입력한다.
 
 ```sql
+\unset platform
+\unset video_id
 \prompt '플랫폼(YOUTUBE 또는 VIMEO): ' platform
 \prompt '영상 ID: ' video_id
 
@@ -312,6 +324,9 @@ WHERE platform = $1::text
 
 ```sql
 \set ON_ERROR_STOP on
+\unset platform
+\unset video_id
+\unset target_artist_id
 \prompt '플랫폼(YOUTUBE 또는 VIMEO): ' platform
 \prompt '영상 ID: ' video_id
 \prompt '사칭 대상 아티스트 ID(없으면 빈 값): ' target_artist_id
@@ -376,6 +391,7 @@ COMMIT;
 
 ```sql
 \set ON_ERROR_STOP on
+\unset takedown_id
 \prompt '신고 처리 기록 ID(takedown_id): ' takedown_id
 
 \set input_ok false
@@ -412,6 +428,7 @@ COMMIT;
   - 대상 아티스트 ID가 있으면 아래 SQL로 상태를 본다. 읽기만 한다. 값은 `\prompt`로 받아 `\bind`로 넘기고, 신고 처리 SQL과 같은 UUID 모양 확인을 거친다("접속과 값 넣기").
 
     ```sql
+    \unset target_artist_id
     \prompt '대상 아티스트 ID(target_artist_id): ' target_artist_id
 
     \set input_ok false
@@ -466,6 +483,7 @@ COMMIT;
 첫 조회(2단계, 계정 찾기):
 
 ```sql
+\unset artist_email
 \prompt '가입 이메일: ' artist_email
 
 \set input_ok false
@@ -485,6 +503,7 @@ WHERE u.email = lower(btrim($1::text))
 둘째 조회(3단계, 본인 확인 뒤). `\prompt`에는 첫 조회에서 본인 확인한 줄의 `artist_id`를 붙여 넣는다:
 
 ```sql
+\unset artist_id
 \prompt '본인 확인한 artist_id: ' artist_id
 
 \set input_ok false
@@ -523,11 +542,11 @@ ORDER BY last_deleted_at DESC
 | 둘째 조회의 줄이 `listed_now` 참 | 이미 목록에 있다고 회신한다 |
 | 둘째 조회의 줄이 `listed_now` 거짓이고, `taken_down` 참이거나, 접수 기록(메일함)에 일치하는 신고 처리가 있음(아래 목록) | 신고로 지운 영상이다. 이 절차로 되살리지 않는다. 신고가 잘못됐다는 이의면 그 신고의 접수 기록을 다시 확인하는 일로 넘긴다("공연 영상 링크 알림 문구") |
 | 둘째 조회의 줄이 `listed_now`·`taken_down` 둘 다 거짓이고 접수 기록에도 일치하는 신고 처리가 없음 | 지운 시각과 정규 주소(`https://www.youtube.com/watch?v=<영상 ID>`, `https://vimeo.com/<영상 ID>`)를 알려 주고, 마이페이지 "공연 영상"에서 다시 넣어 달라고 회신한다. 제목은 기록에 없어 아티스트가 다시 쓴다. 해시가 있는 비공개 Vimeo 영상은 아티스트가 가진 원래 주소로 넣는다 |
-| 둘째 조회가 0줄 | 35일 안에 이 계정에서 지운 링크 기록이 없다. 그렇게 회신하고, 기억하는 영상은 마이페이지에서 다시 넣을 수 있다고 안내한다 |
+| 둘째 조회가 0줄 | 바로 다시 넣으라고 안내하지 않는다. 사고로 링크가 사라진 동안 신고를 처리했으면 신고 처리 기록은 있어도 지운 링크 기록은 없어 0줄이 된다. 아티스트가 기억하는 영상 주소를 받아 접수 기록(메일함)에서 그 영상 ID의 신고 처리를 아래 일치 조건으로 찾는다. 일치하면 신고로 지운 영상으로 회신한다(위 `taken_down` 참 줄과 같다). 일치하지 않을 때만 35일 안에 이 계정에서 지운 링크 기록이 없다고 회신하고, 마이페이지에서 다시 넣을 수 있다고 안내한다 |
 
 - 둘째 조회의 줄마다 표를 위에서부터 보고 처음 맞는 줄로 회신한다. 신고 뒤 같은 영상을 다시 넣었으면 `taken_down`과 `listed_now`가 함께 참이다. 그때는 지금 목록에 있다고 회신한다.
 - 플랫폼이 빈 기록(사고로 행이 사라진 동안의 앱 삭제)은 영상을 몰라 나오지 않는다.
-- `taken_down`이 거짓이어도 회신 전에 접수 기록에서 그 영상 ID를 찾는다. 신고 뒤 아티스트가 같은 링크 `id`로 앱 삭제를 다시 보내면 지운 링크 기록의 지운 시각이 바뀌어, 신고 처리 기록(35일)이 먼저 지워질 수 있다. 접수 기록은 그 뒤에도 남는다.
+- `taken_down`이 거짓이거나 둘째 조회가 0줄이어도 회신 전에 접수 기록에서 그 영상 ID를 찾는다. 접수 기록은 처리한 신고마다 남고 35일이 지나도 지워지지 않아, 신고 처리 기록이 없거나 지워진 경우도 가린다. 신고 뒤 아티스트가 같은 링크 `id`로 앱 삭제를 다시 보내면 지운 링크 기록의 지운 시각이 바뀌어, 신고 처리 기록(35일)이 먼저 지워질 수 있다. 접수 기록은 그 뒤에도 남는다.
 - 접수 기록은 신고 처리 기록과 같은 조건일 때만 일치로 본다. 플랫폼과 영상 ID가 같고, 사칭 대상이 적혀 있지 않거나(대상 불명, 저작권 등 영상 전체 신고) 문의한 아티스트다. 합동 공연 영상에서 다른 아티스트만 사칭 신고를 받았으면 일치가 아니다.
 - 다시 넣은 링크는 새 `id`와 새 등록 번호를 받는다. 옛 기록이 있어도 후속 표 복원의 제외 기준에서 빠지지 않는다(ADR 01 15·16번).
 
