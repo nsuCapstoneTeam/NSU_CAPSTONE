@@ -139,7 +139,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
     @Test
     void 신고_뒤_같은_링크_id로_앱_삭제를_다시_보내면_신고_처리_기록이_먼저_지워져_taken_down이_거짓이다() throws Exception {
         UUID link = insertRow(artist, "YOUTUBE", VIDEO_A, null, "신고된 영상");
-        PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, "YOUTUBE", VIDEO_A, "");
+        PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, "YOUTUBE", VIDEO_A, "ALL");
         jdbcTemplate.update(
                 "UPDATE performance_video_link_deletions SET deleted_at = now() - interval '31 days' WHERE id = ?",
                 link);
@@ -158,7 +158,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
                 .as("앱 삭제가 지운 링크 기록의 지운 시각을 이번 시각으로 바꿨다")
                 .isTrue();
         expireTakedown(VIDEO_A);
-        PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, "YOUTUBE", VIDEO_B, "");
+        PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, "YOUTUBE", VIDEO_B, "ALL");
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT count(*) FROM performance_video_link_takedowns WHERE video_id = ?",
                         Long.class,
@@ -194,7 +194,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
     @Test
     void 신고_처리_뒤_같은_영상을_다시_넣으면_taken_down과_listed_now가_함께_참이다() throws Exception {
         insertRow(artist, "YOUTUBE", VIDEO_A, null, "신고된 영상");
-        PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, "YOUTUBE", VIDEO_A, "");
+        PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, "YOUTUBE", VIDEO_A, "ALL");
         insertRow(artist, "YOUTUBE", VIDEO_A, null, "다시 넣은 영상");
 
         assertThat(inquiry(artist)).singleElement().satisfies(row -> {

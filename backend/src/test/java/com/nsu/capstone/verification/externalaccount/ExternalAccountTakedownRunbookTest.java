@@ -147,8 +147,10 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         for (String block : prompting) {
             List<String> afterPrompts = block.lines()
                     .map(String::strip)
-                    .filter(line ->
-                            !line.isEmpty() && !line.startsWith("\\prompt ") && !line.equals("\\set ON_ERROR_STOP on"))
+                    .filter(line -> !line.isEmpty()
+                            && !line.startsWith("\\prompt ")
+                            && !line.startsWith("\\unset ")
+                            && !line.equals("\\set ON_ERROR_STOP on"))
                     .toList();
             assertThat(afterPrompts.get(0)).as("값을 받은 다음 줄: " + block).isEqualTo("\\set input_ok false");
             assertThat(afterPrompts.get(1)).as("초기화 다음 줄은 형식 확인 문장: " + block).startsWith("SELECT");
@@ -158,13 +160,135 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         }
     }
 
+    /**
+     * \prompt를 취소하거나 값을 읽지 못하면 변수는 바뀌지 않아, 같은 접속에서 앞 신고의 값(빈 사칭 대상 포함)으로 이번 블록이 실행된다.
+     * 받을 변수를 \prompt 앞에서 하나씩 unset한다. unset은 한 줄에 변수 하나만 받고 나머지는 무시한다.
+     */
+    @Test
+    void prompt가_있는_sql_블록은_받을_변수마다_그_prompt_앞에서_unset_한_줄씩_둔다() throws IOException {
+        Pattern prompt = Pattern.compile("^\\\\prompt\\s+'[^']*'\\s+(\\w+)$");
+        List<String> prompting = sqlBlocks().stream()
+                .filter(block -> block.contains("\\prompt "))
+                .toList();
+
+        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(10);
+        int prompts = 0;
+        for (String block : prompting) {
+            List<String> lines = block.lines().map(String::strip).toList();
+            for (int index = 0; index < lines.size(); index++) {
+                if (!lines.get(index).startsWith("\\prompt ")) {
+                    continue;
+                }
+                Matcher matcher = prompt.matcher(lines.get(index));
+                assertThat(matcher.matches())
+                        .as("\\prompt 줄 모양: " + lines.get(index))
+                        .isTrue();
+                prompts++;
+                assertThat(lines.subList(0, index))
+                        .as("\\prompt 앞의 \\unset: " + lines.get(index))
+                        .contains("\\unset " + matcher.group(1));
+            }
+            assertThat(lines.stream().filter(line -> line.startsWith("\\unset")))
+                    .as("\\unset은 한 줄에 변수 하나: " + block)
+                    .allMatch(line -> line.matches("^\\\\unset \\w+$"));
+        }
+        assertThat(prompts).as("\\prompt 줄 수").isGreaterThanOrEqualTo(17);
+    }
+
+    /** \prompt는 첫 줄만 값으로 읽고 남은 줄은 psql 명령으로 실행된다. 형식 확인은 첫 줄만 보므로 붙이기 전에 한 줄인지 본다. */
+    @Test
+    void 접속과_값_넣기는_붙이기_전에_한_줄인지_확인하는_명령을_적는다() throws IOException {
+        String section = sectionBody(Files.readString(RUNBOOK), "## 접속과 값 넣기");
+
+        assertThat(section).contains("pbpaste | LC_ALL=C tr -d '[:print:]' | wc -c");
+    }
+
+    /**
+     * 같은 접속에서 \prompt가 취소되면 변수는 앞의 unset으로 비어 있고 \bind가 ':이름' 글자를 넘긴다. 값이 빈 문자열일 수도 있다.
+     * 어느 블록이든 형식 확인 문장은 받는 값 하나가 이렇게 틀리면 거짓이어야 하고, 오류로 끝나도 안 된다(오류 문구에 값이 실린다).
+     */
+    @Test
+    void prompt가_있는_모든_블록의_형식_확인은_값_하나가_비거나_이름_글자거나_ALL이_소문자여도_거짓이다() throws IOException {
+        String uuid = "11111111-1111-4111-8111-111111111111";
+        Map<String, String> valid = Map.ofEntries(
+                Map.entry("provider", "YOUTUBE"),
+                Map.entry("platform", "YOUTUBE"),
+                Map.entry("video_id", "dQw4w9WgXcQ"),
+                Map.entry("platform_id", "UCrunbookvideo0000000000"),
+                Map.entry("account_id", uuid),
+                Map.entry("artist_id", uuid),
+                Map.entry("reason", "TAKEDOWN_RIGHTS"),
+                Map.entry("target_artist_id", uuid),
+                Map.entry("takedown_id", uuid),
+                Map.entry("artist_email", "artist@example.com"));
+        int checkedBlocks = 0;
+        for (String raw : sqlBlocks()) {
+            if (!raw.contains("\\prompt ")) {
+                continue;
+            }
+            String block = raw.stripIndent();
+            List<String> names = block.lines()
+                    .map(String::strip)
+                    .filter(line -> line.startsWith("\\prompt "))
+                    .map(line -> line.substring(line.lastIndexOf(' ') + 1))
+                    .toList();
+            List<Step> checks = PerformanceVideoLinkRunbookSql.steps(block).stream()
+                    .filter(Step::checksInput)
+                    .toList();
+            assertThat(checks).as("형식 확인 문장은 블록마다 하나: " + block).hasSize(1);
+            Step check = checks.get(0);
+            assertThat(new java.util.HashSet<>(check.bindNames()))
+                    .as("형식 확인이 받는 값을 모두 본다: " + block)
+                    .isEqualTo(new java.util.HashSet<>(names));
+            Map<String, String> values = new java.util.HashMap<>();
+            for (String name : names) {
+                assertThat(valid).as("유효한 예시값이 있는 변수: " + name).containsKey(name);
+                values.put(name, valid.get(name));
+            }
+
+            assertThat(formatCheckPasses(check, values))
+                    .as("유효한 값 묶음은 참: " + block)
+                    .isTrue();
+            for (String name : names) {
+                assertThat(formatCheckPasses(check, withValue(values, name, "")))
+                        .as(name + "이 빈 값: " + block)
+                        .isFalse();
+                assertThat(formatCheckPasses(check, withValue(values, name, ":" + name)))
+                        .as(name + "이 ':이름' 글자: " + block)
+                        .isFalse();
+            }
+            if (check.sql().contains("'ALL'")) {
+                assertThat(formatCheckPasses(check, withValue(values, "target_artist_id", "ALL")))
+                        .as("대문자 ALL은 영상 전체 신호다: " + block)
+                        .isTrue();
+                assertThat(formatCheckPasses(check, withValue(values, "target_artist_id", "all")))
+                        .as("소문자 all은 거절한다: " + block)
+                        .isFalse();
+            }
+            checkedBlocks++;
+        }
+        assertThat(checkedBlocks).as("검사한 prompt 블록 수").isGreaterThanOrEqualTo(10);
+    }
+
+    /** 형식 확인이 참이면 뒤 단계(표지 문장)가 돌아 한 줄이 나오고, 거짓이면 psql의 \if처럼 거기서 멈춘다. */
+    private boolean formatCheckPasses(Step check, Map<String, String> values) {
+        return !runSteps(List.of(check, new Step("SELECT 1 AS reached", List.of(), false)), values)
+                .isEmpty();
+    }
+
+    private static Map<String, String> withValue(Map<String, String> values, String name, String value) {
+        Map<String, String> changed = new java.util.HashMap<>(values);
+        changed.put(name, value);
+        return changed;
+    }
+
     /** 조회는 읽기 전용 기본 접속, 쓰기 절은 --write 접속이다. 쓰기 절을 기본 접속에서 이으면 25006으로 실패한다. */
     @Test
     void 접속_표는_쓰기_절_넷을_write_접속으로_조회_절_넷을_기본_접속으로_적고_각_절_본문도_같다() throws IOException {
         String runbook = Files.readString(RUNBOOK);
         List<String> rows = sectionBody(runbook, "## 접속과 값 넣기")
                 .lines()
-                .filter(line -> line.startsWith("| ") && !line.startsWith("| 절 "))
+                .filter(line -> line.startsWith("| ") && line.contains("psql.sh") && !line.startsWith("| 절 "))
                 .toList();
         assertThat(rows).as("접속 표의 줄").hasSize(2);
         String writeRow =

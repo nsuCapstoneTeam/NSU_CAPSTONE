@@ -230,7 +230,7 @@ class PerformanceVideoLinkCommitAgeIntegrationTest extends PerformanceVideoLinkI
             PerformanceVideoLinkRunbookSql.run(
                     statement.getConnection(),
                     PerformanceVideoLinkRunbookSql.withoutCommit(PerformanceVideoLinkRunbookSql.takedownSteps()),
-                    PerformanceVideoLinkRunbookSql.takedownVariables("YOUTUBE", YOUTUBE_ID, ""));
+                    PerformanceVideoLinkRunbookSql.takedownVariables("YOUTUBE", YOUTUBE_ID, "ALL"));
         });
 
         assertThat(state).isEqualTo("OK");
