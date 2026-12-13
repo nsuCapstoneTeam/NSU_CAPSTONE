@@ -20,7 +20,7 @@
 | # | 항목 | 결정 | 근거 |
 |---|---|---|---|
 | D1 | 범위 | 02 §2.5(행사 기준 추천의 재생)만 만든다. 즉시 추천(§8)의 재생은 NSU-219가, 다시 보기(`GET …/latest`)는 NSU-86이 이 이슈 뒤에 한다. 스위치, 서명 포트, 기록 표는 NSU-219가 그대로 쓸 수 있게 만든다 | 2026-12-07 사용자 결정 |
-| D2 | 재생 스위치 | 서버 설정 `music.playback.enabled`(환경 변수 `MUSIC_PLAYBACK_ENABLED`, 기본 `false`) 하나로 행사 기준 추천과 NSU-219의 재생을 함께 켜고 끈다. 꺼져 있으면 §2.5는 인증과 계정별 한도 다음에 `503 PLAYBACK_UNAVAILABLE`(`Retry-After` 없음)이고, 추천 생성·다시 보기 응답의 `isPlaybackEnabled`가 `false`다. 켜려면 `music.storage.enabled=true`여야 서버가 시작한다. 2026-12-12 공개 배포에서는 끈다. 켜는 조건은 NSU-104와 `/privacy` 재생 문장이고, 켜는 것은 사람 승인이다(runbook §2.4 S15) | 사용자 결정(스위치를 두고 끔). 꺼진 동안의 응답은 Rationale D2 |
+| D2 | 재생 스위치 | 서버 설정 `music.playback.enabled`(환경 변수 `MUSIC_PLAYBACK_ENABLED`, 기본 `false`) 하나로 행사 기준 추천과 NSU-219의 재생을 함께 켜고 끈다. 꺼져 있으면 §2.5는 인증과 계정별 한도 다음에 `503 PLAYBACK_UNAVAILABLE`(`Retry-After` 없음)이고, 추천 생성·다시 보기 응답의 `isPlaybackEnabled`가 `false`다. 켜려면 `music.storage.enabled=true`여야 서버가 시작한다. 2026-12-12 공개 배포에서는 끈다. 켜는 조건은 NSU-104와 `/privacy` 재생 문장이고, 켜는 것은 사람 승인이다(runbook §2.4 S15). 시연 서버에서 시연하는 동안에만 NSU-104 없이 켜는 예외가 있다(2026-12-13 사용자 결정, runbook §3.6) | 사용자 결정(스위치를 두고 끔). 꺼진 동안의 응답은 Rationale D2 |
 | D3 | 서명 포트 | music 모듈이 공개 클래스 `AudioUrls`를 내놓는다. `sign(musicId, audioRevision)`은 `music_audio_revisions`에서 그 revision의 원본 키를 찾아 서명한다. 키 문자열을 받는 메서드는 없다. `S3Presigner`는 `AudioUrls`가 가지며 빈으로 내놓지 않는다 | Rationale D3 |
 | D4 | 만료 시각 | 서명 기간은 `music.playback.url-ttl`(기본 10분, 1분~10분)이다. `expiresAt`은 발급 시각(초 아래를 버림) + 그 기간이다. 서버의 임시 자격 증명이 먼저 바뀌면 주소가 `expiresAt` 전에 끊길 수 있고, 화면은 그때 다시 받는다. 계약은 `expiresAt`을 "화면이 주소를 써도 되는 마지막 시각"으로 적는다. 서명은 발급 시각 뒤에 하므로 주소는 서명 지연만큼 더 살 수 있고, 서명 기간 자체는 10분을 넘지 않는다. 하한 1분은 서명 뒤 기록을 쓰는 동안 주소가 만료될 여지를 줄인다. 그래도 남은 시간이 30초 미만이면 tx2가 주소를 주지 않는다(D8) | SSOT `STORAGE-103`(10분), Rationale D4 |
 | D5 | 요청 한도 | 공용 계정별 한도 `AUDIO_URL(MEMORY_FALLBACK)`이다. 30건 연달아, 그 뒤 2초마다 1건이다. Redis가 세는 동안에는 어떤 1시간에도 1,830건 이하다. Redis 장애 중 메모리 항목 상한이 차면 세지 않고 통과시키므로 그동안은 이 상한을 보장하지 않는다(user_request_limit/00 §6). 2026-10-14 결정의 "Redis 1분 고정 창 카운터, 분당 30회"를 대신한다. 평균(분당 30건)은 같다 | user_request_limit/00 510행(NSU-87에 맡김), Rationale D5 |
@@ -41,7 +41,7 @@
 
 ### 범위 밖
 
-- 즉시 추천의 재생(NSU-219). 이 ADR의 스위치·`AudioUrls`·표를 쓰고, 결과 소유권·`audioRevision` 확인·공개 쓰기 필터는 그 이슈가 정한다(ADR 01 2절 5번).
+- 즉시 추천의 재생(NSU-219). 이 ADR의 스위치·`AudioUrls`·표를 쓰고, 결과 소유권·`audioRevision` 확인·공개 쓰기 필터는 그 이슈가 정한다(ADR 01 2절 5번). 2026-12-13 [ADR 04](./04_instant_recommendation_playback.md)로 정했다.
 - 다시 보기(NSU-86). 그 응답에도 `isPlaybackEnabled`를 싣는다(§2.0 "같은 본문 형식").
 - 중단한 곡의 발급된 주소를 바로 끊는 일(NSU-104).
 - 재생 화면(NSU-90).
@@ -260,7 +260,7 @@ identity_verification/00은 `DEMO`에서 상태를 바꾸는 메서드(`POST`·`
 | 사용자 경험 | 차이 없음 | 허용 목록에서 빠진 계정이 자기 행사의 추천 곡을 못 듣는다 |
 | 구현량 | 없다 | 필터 수정과 테스트 |
 
-- 가를 고른 이유: 정확성은 같고 확장성·운영 부담이 낫다. 즉시 추천은 허용 목록 밖 계정도 쓸 수 있으므로(identity_verification/00), 그 재생(NSU-219)은 그 이슈에서 이 필터와 함께 다시 본다.
+- 가를 고른 이유: 정확성은 같고 확장성·운영 부담이 낫다. 즉시 추천은 허용 목록 밖 계정도 쓸 수 있으므로(identity_verification/00), 그 재생(NSU-219)은 그 이슈에서 이 필터와 함께 다시 본다([ADR 04](./04_instant_recommendation_playback.md) D10: 예외를 두지 않는다).
 
 ### D11 로그와 캐시
 
@@ -628,7 +628,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 ### 넘기는 것
 
 - 운영 서버의 재생 기록 보관 기간: NSU-185(탈퇴하지 않은 계정의 감사 기록 보관 기간, SSOT `AUTH-162` 8항)가 정한다.
-- NSU-219(즉시 추천의 재생): 같은 스위치와 `AudioUrls`를 쓰고, 표의 `source`에 값을 더하고 결과 칸을 비워 쓴다. 즉시 추천 응답의 `isPlaybackEnabled`와 공개 쓰기 필터도 그 이슈가 정한다.
+- NSU-219(즉시 추천의 재생): 같은 스위치와 `AudioUrls`를 쓰고, 표의 `source`에 값을 더하고 결과 칸을 비워 쓴다. 즉시 추천 응답의 `isPlaybackEnabled`와 공개 쓰기 필터도 그 이슈가 정한다. 2026-12-13 [ADR 04](./04_instant_recommendation_playback.md)로 정했다.
 - NSU-86(다시 보기): 응답에 `isPlaybackEnabled`를 싣고(`RecommendationResponse.of(view, isPlaybackEnabled)`), `RECOMMENDATION_NOT_FOUND`과 `RECOMMENDATION_RESULT` 연산을 다시 쓴다. 최신 결과 전체를 읽는 `ResultTable.findLatest`는 ADR 00의 NSU-86 행대로 그 이슈가 더한다(이 ADR의 `latestId`는 최신 결과의 id만 읽는다).
 - NSU-104: 중단한 곡의 발급된 주소를 바로 끊는다. 스위치를 켜는 조건이다. 끊는 범위는 중단 시각 앞뒤를 가리지 않고 그 곡의 살아 있는 주소 전부다. 다시 본 판정 뒤 tx2 커밋 전에 중단되면 중단 뒤에 커밋된 기록과 주소가 생길 수 있기 때문이다(Rationale D8 경계, 2026-12-07 보안 리뷰 제안). 객체를 다른 경로로 옮기면 서명은 revision 행의 `object_key`를 따르므로, 그 이슈가 키와 V19의 경로 CHECK를 함께 맞춘다.
 - NSU-167: authentication/02 D4 표에 재생 기록 행(V25 트리거가 상태 UPDATE와 같은 트랜잭션에서 지운다)을 더한다. 탈퇴 코드에 DELETE를 더하지 않고, 탈퇴 트랜잭션은 V11과 같이 `READ COMMITTED`여야 한다(요청 본문은 지휘 세션을 거쳐 보낸다). 시연 서버의 창구 탈퇴도 상태를 바꾸면 트리거가 지운다([초기화 runbook](../../runbook/demo_reset.md) 3단계).

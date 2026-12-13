@@ -7,11 +7,13 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -347,6 +349,29 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
                 .getHeader("Retry-After");
 
         assertThat(Integer.parseInt(retryAfter)).isBetween(1, 2);
+    }
+
+    /** HEAD는 본문 없이 기록만 남기므로 405다. 서명·기록·한도가 0회다(ADR 04 P16, 02 §2.5). */
+    @Test
+    void refusesHeadWithoutSigningRecordingOrSpendingTheLimit() throws Exception {
+        UUID musicId = playableSong();
+        UUID resultId = savedResult(NOW, musicId);
+        turnOnRecommendation(artist);
+
+        mockMvc.perform(head(
+                                "/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url",
+                                eventId,
+                                resultId,
+                                musicId)
+                        .header("Authorization", bearer(partner)))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("GET")));
+
+        verify(audioUrls, never()).sign(any(), anyLong());
+        assertThat(issuances()).isEmpty();
+        for (int request = 1; request <= 30; request++) {
+            audioUrl(partner, eventId, resultId, musicId).andExpect(status().isOk());
+        }
     }
 
     /** 서명한 뒤 기록하기 전(tx1과 tx2 사이)에 그 일이 커밋된다. */

@@ -76,10 +76,44 @@ class AudioUrlIssuancesSchemaIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void source가_다른_값이면_거절한다() {
-        assertThatThrownBy(() -> insert("INSTANT_RECOMMENDATION", resultId, musicId, 1, ISSUED_AT, EXPIRES_AT))
+    void source가_허용하지_않는_값이면_거절한다() {
+        assertThatThrownBy(() -> insert("OTHER", resultId, musicId, 1, ISSUED_AT, EXPIRES_AT))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ck_audio_url_issuances_source");
+    }
+
+    @Test
+    void 즉시_추천의_발급은_결과_칸이_비어_있어야_기록된다() {
+        int inserted = insert("INSTANT_RECOMMENDATION", null, musicId, 1, ISSUED_AT, EXPIRES_AT);
+
+        assertThat(inserted).isEqualTo(1);
+    }
+
+    @Test
+    void 즉시_추천인데_결과_칸이_있으면_거절한다() {
+        assertThatThrownBy(() -> insert("INSTANT_RECOMMENDATION", resultId, musicId, 1, ISSUED_AT, EXPIRES_AT))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_audio_url_issuances_instant_result");
+    }
+
+    @Test
+    void 결과_칸이_빈_즉시_추천_기록은_곡이_없으면_거절한다() {
+        assertThatThrownBy(() -> insert("INSTANT_RECOMMENDATION", null, UUID.randomUUID(), 1, ISSUED_AT, EXPIRES_AT))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("audio_url_issuances_music_id_fkey");
+    }
+
+    @Test
+    void 탈퇴하면_즉시_추천_기록도_두_경로에서_모두_지워진다() {
+        User viaFunction = newUser(UserRole.EVENT_PARTNER, "via-function@example.com");
+        insert("INSTANT_RECOMMENDATION", null, musicId, 1, ISSUED_AT, EXPIRES_AT);
+        insertInstantFor(viaFunction);
+
+        jdbcTemplate.update("UPDATE users SET status = 'WITHDRAWN' WHERE id = ?", partner.getId());
+        jdbcTemplate.queryForObject("SELECT withdraw_account(?)", String.class, viaFunction.getId());
+
+        assertThat(countFor(partner)).isZero();
+        assertThat(countFor(viaFunction)).isZero();
     }
 
     @Test
@@ -162,6 +196,14 @@ class AudioUrlIssuancesSchemaIntegrationTest extends EventIntegrationTestBase {
                     (id, source, user_id, recommendation_result_id, music_id, audio_revision, issued_at, expires_at)
                 VALUES (?, 'EVENT_RECOMMENDATION', ?, ?, ?, 1, ?, ?)
                 """, uuidV7Generator.generate(), user.getId(), resultId, musicId, issuedAt, expiresAt);
+    }
+
+    private void insertInstantFor(User user) {
+        jdbcTemplate.update("""
+                INSERT INTO audio_url_issuances
+                    (id, source, user_id, recommendation_result_id, music_id, audio_revision, issued_at, expires_at)
+                VALUES (?, 'INSTANT_RECOMMENDATION', ?, NULL, ?, 1, ?, ?)
+                """, uuidV7Generator.generate(), user.getId(), musicId, ISSUED_AT, EXPIRES_AT);
     }
 
     private long countFor(User user) {

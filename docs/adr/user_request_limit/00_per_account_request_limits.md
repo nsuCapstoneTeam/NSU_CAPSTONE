@@ -39,7 +39,7 @@
 | `MUSIC` | 곡 업로드 `POST /api/v1/me/music`, 등록 정보 제출 `PUT /api/v1/me/music/{musicId}/copyright-registration`(NSU-89), 곡 삭제 `DELETE /api/v1/me/music/{musicId}`(NSU-103) | 10 | 1분마다 1 | 70 | `MEMORY_FALLBACK` |
 | `RECOMMENDATION` | `POST /api/v1/events/{eventId}/recommendations`(행사 기준 추천 생성, NSU-63) | 5 | 3분마다 1 | 25 | `REJECT` |
 | `INSTANT_RECOMMENDATION` | `POST /api/v1/instant-recommendations`(검색창 즉시 추천, NSU-122) | 10 | 30분마다 1 | 12 | `REJECT` |
-| `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
+| `AUDIO_URL` | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url`(곡 재생 주소, NSU-87), `GET /api/v1/instant-recommendations/music/{musicId}/audio-url`(즉시 추천 곡 재생 주소, NSU-219. 같은 통으로 센다) | 30 | 2초마다 1 | 1,830 | `MEMORY_FALLBACK` |
 | `SAVED_ARTIST` | `PUT`·`DELETE /api/v1/me/saved-artists/{artistId}`(관심 아티스트, NSU-235) | 20 | 10초마다 1 | 380 | `MEMORY_FALLBACK` |
 | `PERFORMANCE_VIDEO_LINK` | `POST /api/v1/me/performance-video-links`, `DELETE /api/v1/me/performance-video-links/{performanceVideoLinkId}`(공연 영상 링크, NSU-234) | 20 | 30초마다 1 | 140 | `MEMORY_FALLBACK` |
 | `OFFER` | 지원 `POST /api/v1/events/{eventId}/applications`, 섭외 요청 `POST /api/v1/events/{eventId}/offers`, 취소·거절 `PUT /api/v1/offers/{offerId}/cancellation`·`rejection`(섭외, NSU-256) | 20 | 1분마다 1 | 80 | `MEMORY_FALLBACK` |
@@ -68,7 +68,7 @@
   - 본인확인(PR #245)은 `RedisPublicRequestLimitStore`에 계정 단위 메서드를 더해 시작·완료를 서울 정각 1시간 창 10회로 셌다. NSU-177에서 이 장치로 옮겼다.
 - Redis 장애 때의 동작도 갈래가 둘이다.
   - 로그인 전 요청, 외부 계정, 본인확인은 막는다(`503`). 이유는 "어차피 Redis가 필요하다"와 "요청마다 외부 비용이 든다"다(§1.6).
-  - 재생 주소(02 §2.5)와 곡 등록(04)은 서버 메모리 카운터로 넘어가기로 했다. 아직 구현되지 않았다. 재생 주소는 2026-12-07 NSU-87이 이 장치의 `AUDIO_URL`(`MEMORY_FALLBACK`)로 세기로 했다([recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D5).
+  - 재생 주소(02 §2.5)와 곡 등록(04)은 서버 메모리 카운터로 넘어가기로 했다. 아직 구현되지 않았다. 재생 주소는 2026-12-07 NSU-87이 이 장치의 `AUDIO_URL`(`MEMORY_FALLBACK`)로 세기로 했다([recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D5). 2026-12-13 NSU-219는 즉시 추천의 재생 주소(02 §8.6)도 같은 `AUDIO_URL` 한 통으로 세기로 했다([recommendation_generation/04](../recommendation_generation/04_instant_recommendation_playback.md) D8).
   - 로그인은 한도 없이 통과시킨다.
 - 쓸 수 있는 공용 장치가 이미 있다.
   - Spring Security 7.1의 `@EnableMethodSecurity`(메서드 보안 프록시)
@@ -531,7 +531,7 @@ user-request-limit.redis-command-timeout=PT0.25S
 - 서버를 늘리면 `user-request-limit.server-count`를 바꿔야 한다. 바꾸지 않으면 Redis 장애 때 메모리 한도가 서버 수만큼 커진다.
 - Redis는 단일 노드를 전제로 한다(`config/redis.properties`). 한도 확인 스크립트는 계정 키와 탐침 키를 함께 넘기는데 두 키에 해시 태그가 없다. Redis Cluster로 옮기면 `CROSSSLOT` 오류가 Redis 장애로 처리되어, 외부 계정은 `503`이 되고 나머지 한도는 메모리로 센다. 클러스터로 옮기는 배포 설계가 두 키를 같은 슬롯에 두거나(공통 해시 태그) 탐침 쓰기를 스크립트 밖으로 빼는 방법을 정한다.
 - 표준 multipart 파싱은 지금 꺼져 있다(`spring.servlet.multipart.enabled=false`). 켜면 advisor보다 먼저 본문을 읽는다. 곡 업로드를 만드는 이슈(NSU-89)가 검사 순서를 다시 확인한다.
-- 재생 주소 발급(02 §2.5)은 `GET`이라 커버리지 테스트가 요구하지 않는다. 그 이슈(NSU-87)가 자체 한도를 둘지 이 장치를 쓸지 정한다. 02 §2.5의 메모리 대체와는 서버 수로 나누는 방식이 같다. 이 ADR은 서버마다 최소 1건과 메모리 항목 상한을 더했다. 2026-12-07 NSU-87은 이 장치를 쓰기로 했다(`AUDIO_URL`, [recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D5).
+- 재생 주소 발급(02 §2.5)은 `GET`이라 커버리지 테스트가 요구하지 않는다. 그 이슈(NSU-87)가 자체 한도를 둘지 이 장치를 쓸지 정한다. 02 §2.5의 메모리 대체와는 서버 수로 나누는 방식이 같다. 이 ADR은 서버마다 최소 1건과 메모리 항목 상한을 더했다. 2026-12-07 NSU-87은 이 장치를 쓰기로 했다(`AUDIO_URL`, [recommendation_generation/03](../recommendation_generation/03_event_recommendation_playback.md) D5). 즉시 추천의 재생 주소(02 §8.6, NSU-219)도 같은 `AUDIO_URL`로 센다([recommendation_generation/04](../recommendation_generation/04_instant_recommendation_playback.md) D8).
 - 한 경로에 두 한도가 걸리면(곡 등록의 04 자체 한도와 공용 한도) 같은 `code`의 `429`가 차례로 날 수 있다(7번).
 - 계정을 정지해도 남은 토큰이 만료될 때까지 한도 안에서 쓸 수 있다. 계정 상태 검사는 이 ADR의 범위가 아니다(05 §4).
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doReturn;
@@ -123,9 +124,13 @@ class InstantRecommendationApiIntegrationTest extends EventIntegrationTestBase {
 
         search(CHOSEN)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").value(aMapWithSize(1)))
+                .andExpect(jsonPath("$").value(aMapWithSize(2)))
+                .andExpect(jsonPath("$.isPlaybackEnabled").value(false))
                 .andExpect(jsonPath("$.recommendations.length()").value(2))
-                .andExpect(jsonPath("$.recommendations[0]").value(aMapWithSize(10)))
+                .andExpect(jsonPath("$.recommendations[0]").value(aMapWithSize(11)))
+                .andExpect(jsonPath("$.recommendations[0]").value(hasKey("playbackToken")))
+                .andExpect(jsonPath("$.recommendations[0].playbackToken").value(nullValue()))
+                .andExpect(jsonPath("$.recommendations[1].playbackToken").value(nullValue()))
                 .andExpect(jsonPath("$.recommendations[0]").value(hasKey("isNewArtist")))
                 .andExpect(jsonPath("$.recommendations[0]").value(hasKey("trustProfile")))
                 .andExpect(jsonPath("$.recommendations[0].rank").value(1))

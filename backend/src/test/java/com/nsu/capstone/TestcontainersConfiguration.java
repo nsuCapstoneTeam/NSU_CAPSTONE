@@ -103,6 +103,13 @@ public class TestcontainersConfiguration {
         return registry -> registry.add("recommendation.ai.base-url", () -> "http://127.0.0.1:1");
     }
 
+    /** 즉시 추천 재생 표의 서명 키. 재생 스위치를 켠 시험이 시작할 수 있게 하는 시험용 값이고 운영 값과 관계없다. */
+    @Bean
+    DynamicPropertyRegistrar playbackTokenTestProperties() {
+        return registry -> registry.add(
+                "recommendation.instant.playback-token-secret", () -> "Zad10ifPLmEqOx36uY4+5+uhveXMS6sgFu911WpzcS4=");
+    }
+
     /** 실명 본인확인 설정. 비밀 값처럼 보이는 값도 시험용 가짜다. */
     @Bean
     DynamicPropertyRegistrar identityVerificationTestProperties() {

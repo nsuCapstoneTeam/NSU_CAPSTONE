@@ -189,6 +189,8 @@ public enum ErrorCode {
     INVALID_RECOMMENDATION_ID("INVALID_RECOMMENDATION_ID", HttpStatus.BAD_REQUEST, "추천 결과 ID 형식이 올바르지 않습니다."),
     RECOMMENDATION_NOT_FOUND("RECOMMENDATION_NOT_FOUND", HttpStatus.NOT_FOUND, "추천 결과를 찾을 수 없습니다."),
     RECOMMENDATION_OUTDATED("RECOMMENDATION_OUTDATED", HttpStatus.CONFLICT, "더 최근 추천 결과가 있습니다. 목록을 새로 불러와 주세요."),
+    INSTANT_RECOMMENDATION_EXPIRED(
+            "INSTANT_RECOMMENDATION_EXPIRED", HttpStatus.CONFLICT, "검색 결과가 만료되었습니다. 다시 검색해 주세요."),
     PLAYBACK_UNAVAILABLE("PLAYBACK_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE, "지금은 곡을 재생할 수 없습니다."),
     // 프로필 이미지(API 16 §4)
     UNSUPPORTED_PROFILE_IMAGE_FORMAT(

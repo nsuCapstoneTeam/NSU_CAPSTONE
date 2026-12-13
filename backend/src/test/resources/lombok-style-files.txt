@@ -488,6 +488,8 @@ src/main/java/com/nsu/capstone/recommendation/result/AudioUrlIssuanceTable.java
 src/main/java/com/nsu/capstone/recommendation/result/AudioUrlResponse.java
 src/main/java/com/nsu/capstone/recommendation/result/IssuedAudioUrl.java
 src/main/java/com/nsu/capstone/recommendation/result/PlayableAudio.java
+src/main/java/com/nsu/capstone/recommendation/result/PlaybackTokens.java
+src/main/java/com/nsu/capstone/recommendation/result/InstantResult.java
 src/main/java/com/nsu/capstone/global/web/MultipartParts.java
 src/main/java/com/nsu/capstone/profileimage/ClaimedDeletion.java
 src/main/java/com/nsu/capstone/global/image/DecodeSlots.java
