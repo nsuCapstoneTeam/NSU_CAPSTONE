@@ -12,7 +12,7 @@
 - 생성 흐름·결과 저장·AI 호출: [recommendation_generation/00](../adr/recommendation_generation/00_recommendation_generation.md) (2026-12-02 NSU-63 설계 세션)
 - 생성 잠금: [recommendation_generation/02](../adr/recommendation_generation/02_generation_lock.md) (2026-12-03 NSU-88 설계 세션)
 - 행사 추천 곡 재생 주소(§2.5): [recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) (2026-12-07 NSU-87 설계 세션)
-- 즉시 추천 곡 재생 주소(§8.6): [recommendation_generation/04](../adr/recommendation_generation/04_instant_recommendation_playback.md) (2026-12-13 NSU-219 설계 세션). 원본을 받는 사람을 즉시 추천으로 곡을 받은 행사 관계자까지 넓히는 SSOT `STORAGE-103`·`SEC-119` 다음 리비전은 초안이고 팀 확인 전이다(ADR 04 D12)
+- 즉시 추천 곡 재생 주소(§8.6): [recommendation_generation/04](../adr/recommendation_generation/04_instant_recommendation_playback.md) (2026-12-13 NSU-219 설계 세션). 원본을 받는 사람을 즉시 추천으로 곡을 받은 행사 관계자까지 넓히는 SSOT `STORAGE-103`·`SEC-119` 다음 리비전은 초안이다. 시연 서버의 시연 시간은 확정(2026-12-13 사용자 결정)이고, 그 밖은 팀 확인 전이다(ADR 04 D12)
 
 ## 0. 범위
 
@@ -772,7 +772,7 @@ Playback-Token: {playbackToken}
 - 재생 스위치, `Cache-Control: no-store`, 서버가 주소를 로그에 남기지 않는 것, 이미 발급한 주소의 만료(최대 10분)와 권리 신고로 중단한 곡의 즉시 차단(NSU-104), `503 PLAYBACK_UNAVAILABLE` 묶음과 `503 SERVER_BUSY`는 §2.5와 같다. 화면은 즉시 추천 응답의 `isPlaybackEnabled`(§8.3)가 `false`면 재생 버튼을 숨기거나 비활성으로 둔다.
 - 서버는 재생 표를 로그에 남기지 않는다. 형식이나 서명이 틀린 표는 회원 ID, 곡 ID, 이유만 서버 로그에 경고로 남긴다.
 - 같은 요청을 다시 보내면 새 주소와 새 재생 기록이 생긴다. 멱등성 키는 받지 않으며, 재시도해도 요청 한도 1건과 기록 1건이 늘 뿐이라 안전하다. 표가 살아 있는 동안 같은 표로 여러 번 받을 수 있다.
-- 받는 사람(즉시 추천으로 그 곡을 받은 행사 관계자)은 SSOT `STORAGE-103`·`SEC-119` 다음 리비전 초안이 정하고 팀 확인 전이다(ADR recommendation_generation/04 D12). 재생 스위치는 꺼진 채 배포하고, 켜는 조건은 §2.5와 같다.
+- 받는 사람(즉시 추천으로 그 곡을 받은 행사 관계자)은 SSOT `STORAGE-103`·`SEC-119` 다음 리비전 초안이 정하고 팀 확인 전이다. 시연 서버의 시연 시간은 확정(2026-12-13 사용자 결정)이고, 시연 서버 밖이나 시연 시간 밖에서 켜려면 SSOT v1.38의 팀 확인이 있어야 한다(ADR recommendation_generation/04 D12). 재생 스위치는 꺼진 채 배포하고, 켜는 조건은 §2.5와 같다.
 - 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`)은 이 경로를 막지 않는다(`GET`, [ADR identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)). 허용 목록 밖 행사 관계자 계정도 주소를 받고 재생 기록을 남긴다.
 
 | 상황 | 응답 |
