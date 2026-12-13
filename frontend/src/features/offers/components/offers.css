@@ -171,7 +171,8 @@
   margin-top: -4px;
   text-align: right;
 }
-.offer-count.is-over {
+.offer-count.is-over,
+.offer-help.is-over {
   color: var(--danger);
 }
 

@@ -146,9 +146,10 @@ export function parseFee(input) {
   return fee <= FEE_MAX ? fee : null;
 }
 // 입력 칸에 보일 모양: '500000' → '500,000'
+// 숫자를 자르거나 바꾸지 않음. 상한을 넘는 값도 그대로 두고 parseFee가 거르게 함 (10,000,000,000을 1,000,000,000으로 바꾸지 않게)
 export const feeInputText = (input) => {
-  const digits = String(input ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
-  return digits ? Number(digits).toLocaleString('ko-KR') : '';
+  const digits = String(input ?? '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 };
 
 // 메시지 정리: 줄바꿈을 LF로, 앞뒤 공백 제거, 비면 null (계약 §2.3. 최종 검사는 서버)

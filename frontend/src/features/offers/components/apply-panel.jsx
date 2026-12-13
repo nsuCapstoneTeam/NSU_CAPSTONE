@@ -81,6 +81,22 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
   }
 
   const state = applyStateOf(offers.items);
+  // 다시 읽기에 실패해 앞서 받은 상태를 보여 주는 중: 오류와 [다시 불러오기]를 함께 보임 (취소·거절 뒤 확인 실패 포함)
+  const staleBox = offers.status === 'error' && (
+    <div
+      className="offer-alert"
+      role="alert"
+    >
+      <p>{offers.error} 아래는 마지막으로 불러온 상태예요.</p>
+      <button
+        type="button"
+        className="secondary"
+        onClick={reload}
+      >
+        다시 불러오기
+      </button>
+    </div>
+  );
   const isServer = api.mode === 'server';
   // 체험 행사는 지난 날짜의 예시라 시작 여부를 보지 않음 (최종 판정은 서버, §5)
   const closedEvent = event.status === 'CANCELLED' ? '취소된 행사라 지원할 수 없어요.' : isServer && hasStarted(event) ? '이미 시작한 행사라 지원할 수 없어요.' : '';
@@ -136,6 +152,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
     const close = offered ? () => api.reject(offer.id) : () => api.cancel(offer.id);
     return (
       <div className="offer-state">
+        {staleBox}
         <p className="offer-state-head">
           <span className={`offer-badge is-${offered || state.kind === 'applied' ? 'sent' : 'rejected'}`}>
             {offered || state.kind === 'applied' ? '진행 중' : '거절됨'}
@@ -214,11 +231,19 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
     );
   }
 
-  if (closedEvent) return <small>{closedEvent}</small>;
+  if (closedEvent) {
+    return (
+      <>
+        {staleBox}
+        <small>{closedEvent}</small>
+      </>
+    );
+  }
 
   if (!open) {
     return (
       <>
+        {staleBox}
         {failureBox}
         <button
           type="button"
@@ -236,6 +261,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
   }
 
   const feeValue = parseFee(fee);
+  const feeOver = fee !== '' && feeValue === null;
   const length = messageLength(message);
   const tooLong = length > MESSAGE_MAX;
   const canSend = feeValue !== null && !tooLong && !busy;
@@ -258,15 +284,18 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
           value={fee}
           placeholder="예: 500,000"
           aria-describedby={`${ids}-fee-help`}
+          aria-invalid={feeOver || undefined}
           onChange={(e) => setFee(feeInputText(e.target.value))}
         />
         <span aria-hidden="true">원</span>
       </div>
       <small
         id={`${ids}-fee-help`}
-        className="offer-help"
+        className={`offer-help ${feeOver ? 'is-over' : ''}`}
       >
-        {feeValue !== null ? `${wonText(feeValue)}. ` : ''}협의를 위한 금액이고 결제가 아니에요.
+        {feeOver
+          ? '출연료는 0원~10억 원 사이로 적어 주세요.'
+          : `${feeValue !== null ? `${wonText(feeValue)}. ` : ''}협의를 위한 금액이고 결제가 아니에요.`}
       </small>
       <label htmlFor={`${ids}-message`}>메시지 (선택)</label>
       <textarea

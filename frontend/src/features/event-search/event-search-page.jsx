@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
 import ApplyPanel from '../offers/components/apply-panel.jsx';
+import { offersApi } from '../offers/offers-api.js';
 import EventDetail from './components/event-detail.jsx';
 import EventList from './components/event-list.jsx';
 import EventPlacePanel from './components/event-place-panel.jsx';
@@ -232,13 +233,18 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
           event={current}
           onBack={closeDetail}
           applySlot={
-            <ApplyPanel
-              event={current}
-              role={role}
-              onMyPage={onMyPage}
-              onLogin={onLogin}
-              notify={notify}
-            />
+            // 행사 찾기는 아직 예시 행사만 보여 줌(DEMO_PUBLIC_EVENTS). 예시 행사 ID를 서버 섭외 API에 보내지 않음
+            offersApi.mode === 'server' ? (
+              <small>예시 행사라 지원할 수 없어요. 행사 관계자에게 받은 행사 주소로 들어와 지원해 주세요.</small>
+            ) : (
+              <ApplyPanel
+                event={current}
+                role={role}
+                onMyPage={onMyPage}
+                onLogin={onLogin}
+                notify={notify}
+              />
+            )
           }
         />
       </div>

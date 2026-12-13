@@ -140,6 +140,10 @@ describe('입력', () => {
     assert.equal(parseFee(''), null);
     assert.equal(parseFee('40.9'), null);
     assert.equal(feeInputText('0500000원'), '500,000');
+    // 상한을 넘는 값은 자르지 않고 그대로 보여 주고, parseFee가 거른다
+    assert.equal(feeInputText('10000000000'), '10,000,000,000');
+    assert.equal(parseFee(feeInputText('10000000000')), null);
+    assert.equal(feeInputText('123456789012345678901'), '123,456,789,012,345,678,901');
   });
   it('메시지: CRLF를 LF로, 앞뒤 공백 제거, 비면 null, 글자 수는 코드포인트', () => {
     assert.equal(cleanMessage('  가\r\n나  '), '가\n나');
