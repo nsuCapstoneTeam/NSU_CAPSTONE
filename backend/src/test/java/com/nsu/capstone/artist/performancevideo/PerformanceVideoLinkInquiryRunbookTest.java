@@ -3,16 +3,14 @@ package com.nsu.capstone.artist.performancevideo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nsu.capstone.artist.performancevideo.PerformanceVideoLinkRunbookSql.Step;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,7 +48,7 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
 
     @Test
     void 첫_조회는_가입_이메일의_계정_한_줄을_돌려주고_없는_이메일은_두_조회_모두_0줄이다() throws IOException {
-        List<String> statements = inquiryStatements();
+        List<List<Step>> statements = inquiryStatements();
 
         List<Map<String, String>> found = query(statements.get(0), "artist@example.com");
         assertThat(found).hasSize(1);
@@ -300,49 +298,27 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         return rows.stream().map(row -> row.get("video_id")).toList();
     }
 
-    private List<Map<String, String>> query(String sql, String parameter) {
-        return jdbcTemplate.execute((ConnectionCallback<List<Map<String, String>>>) connection -> {
-            List<Map<String, String>> rows = new ArrayList<>();
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                for (int index = 1; index <= statement.getParameterMetaData().getParameterCount(); index++) {
-                    statement.setString(index, parameter);
-                }
-                try (ResultSet result = statement.executeQuery()) {
-                    while (result.next()) {
-                        Map<String, String> row = new LinkedHashMap<>();
-                        for (int column = 1; column <= result.getMetaData().getColumnCount(); column++) {
-                            row.put(result.getMetaData().getColumnLabel(column), result.getString(column));
-                        }
-                        rows.add(row);
-                    }
-                }
-            }
-            return rows;
-        });
+    /** 절의 sql 블록을 psql처럼 돌린다. `\prompt`로 받는 값(가입 이메일, artist_id)은 이름이 맞는 쪽에 `parameter`를 준다. */
+    private List<Map<String, String>> query(List<Step> steps, String parameter) {
+        Map<String, String> variables = Map.of("artist_email", parameter, "artist_id", parameter);
+        return jdbcTemplate.execute((ConnectionCallback<List<Map<String, String>>>)
+                connection -> PerformanceVideoLinkRunbookSql.run(connection, steps, variables));
     }
 
     /**
-     * 절의 sql 블록 둘을 문장 하나씩으로 읽는다. 첫 블록(이메일, `$1::text`)과 둘째 블록(artist_id, `$1::uuid`)의 `$1`을 `?`로 바꾸고
-     * `\prompt`·`\bind` 줄은 뺀다.
+     * 절의 sql 블록 둘(첫 조회: 이메일 `$1::text`, 둘째 조회: artist_id `$1::uuid`)을 `\bind` 줄 기준의 단계로 읽는다. 형식 확인(`input_ok`)이
+     * 거짓이면 뒤 단계를 돌리지 않는다.
      */
-    private static List<String> inquiryStatements() throws IOException {
+    private static List<List<Step>> inquiryStatements() throws IOException {
         Matcher blocks = Pattern.compile("(?s)```sql\\n(.*?)```").matcher(section());
-        List<String> statements = new ArrayList<>();
+        List<String> raw = new ArrayList<>();
         while (blocks.find()) {
-            StringBuilder statement = new StringBuilder();
-            for (String line : blocks.group(1).split("\\n")) {
-                if (!line.startsWith("\\prompt ") && !line.startsWith("\\bind ")) {
-                    statement.append(line).append('\n');
-                }
-            }
-            statements.add(statement.toString());
+            raw.add(blocks.group(1));
         }
-        assertThat(statements).as("문의 처리 절의 sql 블록(첫 조회, 둘째 조회)").hasSize(2);
-        assertThat(statements.get(0)).contains("$1::text");
-        assertThat(statements.get(1)).contains("$1::uuid");
-        return statements.stream()
-                .map(sql -> sql.replaceAll("\\$1::(text|uuid)", "?::$1"))
-                .toList();
+        assertThat(raw).as("문의 처리 절의 sql 블록(첫 조회, 둘째 조회)").hasSize(2);
+        assertThat(raw.get(0)).contains("$1::text");
+        assertThat(raw.get(1)).contains("$1::uuid");
+        return raw.stream().map(PerformanceVideoLinkRunbookSql::steps).toList();
     }
 
     private static String section() throws IOException {

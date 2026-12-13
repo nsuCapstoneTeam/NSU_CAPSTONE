@@ -535,17 +535,21 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 공연_영상_링크_절의_슬래시_명령_줄에는_줄_끝_주석이_없고_새_두_블록도_이_절_안이다() throws IOException {
+    void 공연_영상_링크_절의_값은_prompt로_받고_슬래시_명령_줄에는_줄_끝_주석이_없고_새_두_블록도_이_절_안이다() throws IOException {
         String section = section();
         assertThat(section)
                 .as("신고 처리 SQL 블록과 확인 블록도 이 절 안이다")
-                .contains("\\set target_artist_id")
-                .contains("\\set takedown_id");
+                .contains("\\prompt '사칭 대상 아티스트 ID(없으면 빈 값): ' target_artist_id")
+                .contains("\\prompt '신고 처리 기록 ID(takedown_id): ' takedown_id");
         List<String> offending = section.lines()
-                .filter(line -> line.startsWith("\\set") && line.contains("--"))
+                .filter(line -> line.stripLeading().startsWith("\\") && line.contains("--"))
                 .toList();
 
-        assertThat(section.lines().filter(line -> line.startsWith("\\set"))).hasSizeGreaterThanOrEqualTo(7);
+        assertThat(section.lines().filter(line -> line.stripLeading().startsWith("\\prompt ")))
+                .hasSizeGreaterThanOrEqualTo(8);
+        assertThat(section.lines().filter(line -> line.startsWith("\\set")))
+                .as("\\set 줄은 ON_ERROR_STOP뿐이다")
+                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on"));
         assertThat(offending).isEmpty();
     }
 
@@ -676,12 +680,13 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 신고_처리_SQL_절은_대상_ID가_UUID_모양인지_눈으로_확인하라고_적고_psql이_변환보다_먼저_값을_해석한다고_적는다() throws IOException {
+    void 신고_처리_SQL_절은_형식_확인이_거짓이면_아무것도_실행하지_않고_대상_ID는_UUID_모양만_받는다고_적는다() throws IOException {
         String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
 
         assertThat(takedown)
-                .contains("값이 UUID 모양(16진수 소문자와 `-`로 된 36자")
-                .contains("`::uuid` 변환은 psql이 `\\set` 줄을 해석한 뒤에 돌므로");
+                .contains("첫 문장이 찾기와 같은 모양과 대상 아티스트 ID의 UUID 모양을 확인한다(`input_ok`). 거짓이면 아무것도 실행하지 않는다")
+                .contains("형식 확인은 16진수 소문자와 `-`로 된 36자(`8-4-4-4-12`)만 받는다")
+                .contains("\\if :input_ok");
     }
 
     @Test
@@ -754,6 +759,30 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .as("그때 runbook의 대상 상태 조회")
                 .extracting(row -> row.get("status"))
                 .containsExactly("WITHDRAWN");
+    }
+
+    /** psql은 형식 확인(input_ok)이 거짓이면 \if 안의 문장을 모두 건너뛴다. 값이 DB 변환·제약에 닿기 전에 멈춘다. */
+    @Test
+    void 형식이_틀린_영상_ID나_대상_ID는_형식_확인에서_멈춰_링크도_신고_처리_기록도_바뀌지_않는다() throws IOException {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "영상");
+
+        assertThat(takedown("YOUTUBE", "abcdefghi'j", ""))
+                .as("작은따옴표가 든 11자 영상 ID")
+                .isEmpty();
+        assertThat(takedown("YOUTUBE", "x'); DELETE FROM performance_video_links;--", ""))
+                .as("SQL을 끼운 영상 ID")
+                .isEmpty();
+        assertThat(takedown("YOUTUBE", YOUTUBE_ID, "not-a-uuid"))
+                .as("UUID가 아닌 대상 ID")
+                .isEmpty();
+        assertThat(takedown("YOUTUBE", YOUTUBE_ID, artist.getId().toString().toUpperCase()))
+                .as("대문자 UUID")
+                .isEmpty();
+
+        assertThat(ids()).as("남은 링크").containsExactly(link);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("신고 처리 기록")
+                .isZero();
     }
 
     /** 신고 처리 SQL의 첫 결과(대상 아티스트의 id, status)를 빼고 처리 결과 줄만 남긴다. */
