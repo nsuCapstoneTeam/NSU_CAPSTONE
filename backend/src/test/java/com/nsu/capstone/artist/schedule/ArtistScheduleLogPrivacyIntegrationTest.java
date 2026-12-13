@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 11 §6, §9 "운영 관측": 일정 이름은 개인정보라 로그에 남지 않고, 이 모듈의 로그 문장은 잠금 대기 초과 WARN 하나이며 아티스트 ID와
@@ -18,6 +20,7 @@ import org.springframework.core.env.Environment;
 class ArtistScheduleLogPrivacyIntegrationTest extends ArtistScheduleIntegrationTestBase {
 
     private static final String TITLE = "sentinel-title-5c1e";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired
     Environment environment;
@@ -38,7 +41,12 @@ class ArtistScheduleLogPrivacyIntegrationTest extends ArtistScheduleIntegrationT
                             && line.contains("55P03"))
                     .toList();
             assertThat(warnings).as("잠금 대기 초과 WARN 줄").hasSize(1);
-            assertThat(warnings.get(0)).doesNotContain(TITLE).doesNotContain("2026-12-13");
+            // @timestamp는 로그를 남긴 오늘 시각이라 일정 날짜와 같은 날에 우연히 겹친다. 그 칸을 뺀 나머지에서 일정 날짜·시각이 없는지 본다
+            assertThat(withoutTimestamp(warnings.get(0)))
+                    .doesNotContain(TITLE)
+                    .doesNotContain("2026-12-13")
+                    .doesNotContain("10:00")
+                    .doesNotContain("11:00");
             assertNoSentinel(capture);
         }
     }
@@ -88,6 +96,13 @@ class ArtistScheduleLogPrivacyIntegrationTest extends ArtistScheduleIntegrationT
             assertThat(capture.lines()).as("깨진 JSON 요청이 남긴 로그 줄").isNotEmpty();
             assertNoSentinel(capture);
         }
+    }
+
+    /** 줄을 JSON으로 읽어 {@code @timestamp} 칸을 뺀 문자열. */
+    private static String withoutTimestamp(String line) {
+        ObjectNode json = (ObjectNode) JSON.readTree(line);
+        json.remove("@timestamp");
+        return JSON.writeValueAsString(json);
     }
 
     /** 가짜 값이 든 줄의 개수만 실패 메시지에 담는다. 줄 전체를 담으면 값이 테스트 로그에 다시 나온다. */
