@@ -208,6 +208,12 @@ export default function App() {
     if (replace || window.location.pathname === path) window.history.replaceState({ page: next }, '', path);
     else window.history.pushState({ page: next }, '', path);
   }
+  // 마이페이지의 한 탭으로 (행사 상세 [지원하기] 칸의 본인확인·프로필·섭외 요청 안내, NSU-265)
+  // navigate가 탭을 프로필로 되돌리므로 그 뒤에 고름
+  function openMyPageTab(tab) {
+    navigate('mypage');
+    setMyPageTab(tab);
+  }
   // 브라우저 뒤로·앞으로 가기: 바뀐 주소의 화면을 보여 줌
   // 기록을 따라 움직이는 것뿐이라 로그아웃 같은 부수 효과는 없음 (가입 화면으로 돌아가도 로그인 유지)
   const onHistoryMove = useEffectEvent(() => {
@@ -530,7 +536,14 @@ export default function App() {
               />
             )}{' '}
             {/* 행사 찾기 (NSU-116): 공개 행사를 지역별로 보기. 지금은 누구나 볼 수 있음 (로그인 필요 여부는 팀 확정 필요) */}
-            {page === 'events' && <EventSearch notify={setNotice} />}{' '}
+            {page === 'events' && (
+              <EventSearch
+                notify={setNotice}
+                role={session?.role ?? null}
+                onLogin={() => navigate('artist-login')}
+                onMyPage={openMyPageTab}
+              />
+            )}{' '}
             {/* 주소로 연 행사 상세 (NSU-197): 행사 API가 로그인을 요구함 (행사 API §4) */}
             {page === 'event-detail' && session && (
               <EventDetailPage
@@ -541,6 +554,7 @@ export default function App() {
                 myProfile={{ name: profile.name || session.name, organization: profile.organization ?? null }}
                 userId={session.userId ?? session.role}
                 onBack={() => navigate('events')}
+                onMyPage={openMyPageTab}
                 onLogin={() => {
                   navigate('artist-login');
                   setReturnTo('event-detail');

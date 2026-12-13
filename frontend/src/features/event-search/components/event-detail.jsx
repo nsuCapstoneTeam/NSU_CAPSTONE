@@ -8,11 +8,12 @@ import EventPlaceBlock from './event-place-block.jsx';
 
 // 행사 상세 (NSU-116): 행사 등록(NSU-115)과 같은 항목을 같은 순서로 보여 줍니다.
 // 일정·조건 → 장소 → 행사 설명 → 특이사항 → 무대 도면, 오른쪽에 예산과 지원하기
-// [체험판] 지원하기(APP-057)는 API와 지원서 내용이 정해지지 않아 안내만 합니다 (팀 확정 필요).
+// 지원하기(APP-057)는 applySlot(offers/components/apply-panel.jsx, NSU-265)이 그립니다. 없으면 안내만 하는 버튼.
 // 실제 행사 API로 연 상세(NSU-197)도 이 화면을 씁니다.
 //   backLabel: 돌아가기 버튼 글자 (onBack이 없으면 버튼을 그리지 않음)
 //   showStagePlan: 무대 도면 칸. 행사 API에는 도면 칸이 없어 서버 행사에서는 숨김
-//   applyNote: 지원하기 버튼 아래 안내
+//   applyNote: 지원하기 버튼 아래 안내 (applySlot이 없을 때)
+//   applySlot: 예산 아래 [지원하기] 자리에 그릴 내용 (지원·섭외 요청 칸, NSU-265)
 //   children: 본문 칸 맨 아래에 붙일 내용 (공개 행사 댓글 NSU-192 자리)
 export default function EventDetail({
   event,
@@ -21,6 +22,7 @@ export default function EventDetail({
   backLabel = '행사 위치로 돌아가기',
   showStagePlan = true,
   applyNote = '체험판에서는 지원서를 보내지 않아요.',
+  applySlot = null,
   children,
 }) {
   const music = musicConditionsText(event);
@@ -181,15 +183,19 @@ export default function EventDetail({
           <span className="es-apply-label">예산</span>
           <strong className="es-apply-budget">{budgetText(event)}</strong>
           <p>출연료는 지원할 때 적고, 행사 관계자와 협의해서 정해요.</p>
-          <button
-            type="button"
-            className="primary full"
-            disabled={isCancelled}
-            onClick={onApply}
-          >
-            이 행사에 지원하기
-          </button>
-          <small>{isCancelled ? '취소된 행사라 지원할 수 없어요.' : applyNote}</small>
+          {applySlot ?? (
+            <>
+              <button
+                type="button"
+                className="primary full"
+                disabled={isCancelled}
+                onClick={onApply}
+              >
+                이 행사에 지원하기
+              </button>
+              <small>{isCancelled ? '취소된 행사라 지원할 수 없어요.' : applyNote}</small>
+            </>
+          )}
         </aside>
       </div>
     </article>

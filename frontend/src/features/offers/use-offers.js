@@ -1,0 +1,33 @@
+// 내 섭외 건 목록 읽기 (아티스트, NSU-265)
+// 행사 상세는 그 행사와의 것만(eventId), 마이페이지 섭외 요청 탭은 전부 읽는다.
+// 늦게 온 앞 요청의 응답은 버림. 다시 읽는 동안·실패한 뒤에도 앞서 받은 목록은 둠
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { listErrorOf } from './offers.js';
+
+// enabled: 읽을지 (아티스트로 로그인했을 때만). eventId: 그 행사와의 것만
+export function useOffers({ api, enabled = true, eventId = null }) {
+  // status: 'idle' | 'loading' | 'ready' | 'error'
+  const [state, setState] = useState({ status: 'idle', items: [], error: '' });
+  const seq = useRef(0);
+
+  const reload = useCallback(() => {
+    if (!enabled) return Promise.resolve();
+    const mine = (seq.current += 1);
+    setState((s) => ({ ...s, status: s.status === 'ready' ? 'ready' : 'loading', error: '' }));
+    return api.listMine(eventId ? { eventId } : {}).then(
+      (items) => {
+        if (mine === seq.current) setState({ status: 'ready', items, error: '' });
+      },
+      (error) => {
+        if (mine === seq.current) setState((s) => ({ ...s, status: 'error', error: listErrorOf(error) }));
+      },
+    );
+  }, [api, enabled, eventId]);
+
+  // 화면을 떠나면 늦게 온 응답을 버림
+  useEffect(() => () => {
+    seq.current += 1;
+  }, []);
+
+  return { ...state, reload };
+}

@@ -1,0 +1,297 @@
+/* 지원·섭외 요청 (NSU-265): 행사 상세 [지원하기] 칸과 마이페이지 섭외 요청 탭 */
+.offer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--soft);
+  color: var(--muted);
+}
+.offer-badge.is-sent {
+  background: var(--tint);
+  color: var(--blue);
+}
+.offer-badge.is-rejected {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--danger);
+}
+.offer-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.offer-buttons > * {
+  flex: 1 1 auto;
+}
+.offer-buttons.is-end {
+  justify-content: flex-end;
+}
+.offer-buttons.is-end > * {
+  flex: 0 0 auto;
+}
+.secondary.offer-danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+}
+.secondary.offer-danger:hover {
+  border-color: var(--danger);
+}
+.primary.offer-danger-fill {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.offer-buttons button:disabled,
+.offer-form button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.offer-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.offer-alert {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+}
+.offer-alert p {
+  margin: 0;
+}
+.offer-alert.is-warn {
+  background: color-mix(in srgb, #d89a00 14%, var(--surface));
+  color: var(--ink);
+}
+.offer-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.offer-confirm p {
+  margin: 0;
+  font-size: 13px;
+}
+.offer-message {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 행사 상세 오른쪽 칸 ── */
+.offer-state,
+.offer-form {
+  display: grid;
+  gap: 10px;
+}
+.offer-state-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+.es-apply .offer-when {
+  padding: 0;
+  border: 0;
+}
+.offer-summary {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.offer-summary dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.offer-summary dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+.offer-summary .offer-fee {
+  font-weight: 700;
+}
+.offer-form label {
+  font-size: 13px;
+  font-weight: 700;
+}
+.offer-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.offer-input:focus-within {
+  border-color: var(--blue);
+}
+.offer-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  outline: none;
+}
+.offer-input span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.offer-form textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.es-apply .offer-help,
+.es-apply .offer-count {
+  padding: 0;
+  border: 0;
+}
+.es-apply .offer-count {
+  margin-top: -4px;
+  text-align: right;
+}
+.offer-count.is-over {
+  color: var(--danger);
+}
+
+/* ── 마이페이지 섭외 요청 탭 ── */
+.offer-switch {
+  display: inline-flex;
+  gap: 4px;
+  margin: 4px 0 16px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.offer-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+.offer-switch button span {
+  font-size: 12px;
+}
+.offer-switch button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px #14284014;
+}
+.offer-switch button[aria-pressed='true'] span {
+  color: var(--blue);
+}
+.offer-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.offer-card {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.offer-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.offer-card-top small,
+.offer-demo-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.offer-card h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.offer-card-meta {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.offer-card-fee {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+.offer-card-fee span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.offer-card-fee strong {
+  font-size: 15px;
+}
+.offer-card-message {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 14px;
+}
+.offer-hidden,
+.offer-changed {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.offer-hidden {
+  background: var(--soft);
+  color: var(--muted);
+}
+.offer-changed {
+  background: color-mix(in srgb, #d89a00 14%, var(--surface));
+  color: var(--ink);
+  font-weight: 500;
+}
+.offer-loading {
+  color: var(--muted);
+  font-size: 13px;
+}
+.offer-card .offer-buttons a.secondary {
+  text-decoration: none;
+}
+@media (max-width: 620px) {
+  .offer-card {
+    padding: 16px;
+  }
+  .offer-buttons.is-end > * {
+    flex: 1 1 auto;
+  }
+}
