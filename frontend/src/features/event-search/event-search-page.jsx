@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
+import ApplyPanel from '../offers/components/apply-panel.jsx';
+import { offersApi } from '../offers/offers-api.js';
 import EventDetail from './components/event-detail.jsx';
 import EventList from './components/event-list.jsx';
 import EventPlacePanel from './components/event-place-panel.jsx';
@@ -57,7 +59,9 @@ function revealList() {
 
 const shortName = (code) => PROVINCES.find((p) => p.code === code)?.short ?? '';
 
-export default function EventSearch({ notify }) {
+// role: 로그인한 역할 'artist' | 'organizer' | null. 상세의 [지원하기] 칸이 씀 (NSU-265)
+// onLogin: 로그인 화면으로, onMyPage(tab): 마이페이지 탭으로
+export default function EventSearch({ notify, role = null, onLogin, onMyPage }) {
   // 고른 시·도 코드 ('' = 전국 지도)
   const [province, setProvince] = useState('');
   // 고른 시·군·구 코드 ('' = 시·도 전체)
@@ -228,7 +232,20 @@ export default function EventSearch({ notify }) {
         <EventDetail
           event={current}
           onBack={closeDetail}
-          onApply={() => notify('지원하기는 아직 연결 전이에요. 지원서에 넣을 내용과 API를 팀에서 정하고 있어요.')}
+          applySlot={
+            // 행사 찾기는 아직 예시 행사만 보여 줌(DEMO_PUBLIC_EVENTS). 예시 행사 ID를 서버 섭외 API에 보내지 않음
+            offersApi.mode === 'server' ? (
+              <small>예시 행사라 지원할 수 없어요. 행사 관계자에게 받은 행사 주소로 들어와 지원해 주세요.</small>
+            ) : (
+              <ApplyPanel
+                event={current}
+                role={role}
+                onMyPage={onMyPage}
+                onLogin={onLogin}
+                notify={notify}
+              />
+            )
+          }
         />
       </div>
     );

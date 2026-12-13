@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import PageLoading from '../../components/common/page-loading.jsx';
 import EventComments from '../event-comments/components/event-comments.jsx';
+import ApplyPanel from '../offers/components/apply-panel.jsx';
 import { EventsApiError, eventsApi } from '../events/events-api.js';
 import EventDetail from './components/event-detail.jsx';
 import { detailErrorOf } from './event-detail-rules.js';
@@ -14,6 +15,7 @@ import './event-search.css';
 //   onBack: 행사 찾기로
 //   notify: 화면 위 알림
 //   role: 로그인한 역할 'artist' | 'organizer' (댓글에 보일 내 이름을 읽을 프로필)
+//   onMyPage(tab): 마이페이지 탭으로 (지원하기 칸의 본인확인·프로필·섭외 요청 안내, NSU-265)
 //   myProfile: 체험 모드의 내 프로필 { name, organization }, userId: 체험 모드의 내 계정 (댓글 작성자와 내 댓글 판정)
 async function loadEvent(api, eventId) {
   try {
@@ -26,7 +28,7 @@ async function loadEvent(api, eventId) {
   }
 }
 
-export default function EventDetailPage({ eventId, onLogin, onBack, notify, role, myProfile, userId, api = eventsApi }) {
+export default function EventDetailPage({ eventId, onLogin, onBack, onMyPage, notify, role, myProfile, userId, api = eventsApi }) {
   // { status: 'loading' | 'ready' | 'error', event, error }
   const [state, setState] = useState({ status: 'loading', event: null, error: null });
   // 다시 불러오기를 누를 때마다 올려 효과를 다시 돌린다
@@ -107,8 +109,15 @@ export default function EventDetailPage({ eventId, onLogin, onBack, notify, role
       onBack={onBack}
       backLabel="행사 찾기로 가기"
       showStagePlan={api.mode !== 'server'}
-      applyNote="지원하기는 아직 연결 전이에요."
-      onApply={() => notify('지원하기는 아직 연결 전이에요. 지원서에 넣을 내용과 API를 팀에서 정하고 있어요.')}
+      applySlot={
+        <ApplyPanel
+          event={state.event}
+          role={role}
+          onMyPage={onMyPage}
+          onLogin={onLogin}
+          notify={notify}
+        />
+      }
     >
       {/* 공개 행사 댓글 (NSU-192): 비공개 행사에는 댓글 칸이 없다 (댓글 계약 §2) */}
       {state.event.visibility === 'PUBLIC' && (

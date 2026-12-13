@@ -32,7 +32,7 @@ const DESCRIPTIONS = {
     organizer: '행사 등록과 섭외 제안에 쓰는 기본 정보예요. 저장하면 이 브라우저에 보관돼요.',
   },
   works: '공연 영상과 음원을 등록하고 미리 들어 볼 수 있어요.',
-  requests: '행사 관계자가 보낸 섭외 요청을 이곳에서 확인해요.',
+  requests: '받은 섭외 요청과 내가 보낸 지원을 이곳에서 확인해요.',
   events: '등록한 행사를 보고, 행사마다 어울리는 아티스트를 추천받아요.',
   saved: '추천 결과에서 저장한 아티스트예요. 섭외 제안을 보내기 전에 다시 비교해 보세요.',
 };
@@ -103,7 +103,12 @@ export default function MyPage({
         notify={notify}
       />
     ),
-    requests: <BookingRequestsTab />,
+    requests: (
+      <BookingRequestsTab
+        active={tab === 'requests'}
+        notify={notify}
+      />
+    ),
     events: (
       <EventsTab
         myEvents={myEvents}
