@@ -759,7 +759,7 @@ class AudioUrlApiIntegrationTest extends EventIntegrationTestBase {
         mockMvc.perform(put("/api/v1/me/ai-recommendation")
                         .header("Authorization", bearer(user))
                         .contentType(APPLICATION_JSON)
-                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                        .content("{\"consentVersion\": \"v2\", \"revision\": 0}"))
                 .andExpect(status().isOk());
     }
 

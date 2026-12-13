@@ -50,7 +50,7 @@ class AiConsentSchemaIntegrationTest extends AiRecommendationIntegrationTestBase
     @Test
     void closingWithAClockBehindTheConsentTimeEndsItAtTheConsentTime() throws Exception {
         insertOpenConsent(artist, "v0", NOW.plusSeconds(60));
-        turnOn(artist, "v1", 0).andExpect(status().isOk());
+        turnOn(artist, "v2", 0).andExpect(status().isOk());
         clock.set(NOW.minusSeconds(60));
         turnOff(artist).andExpect(status().isNoContent());
 

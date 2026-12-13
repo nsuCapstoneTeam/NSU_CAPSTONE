@@ -163,7 +163,7 @@ class WithdrawalWriteOverlapIntegrationTest extends WithdrawalOverlapTestBase {
         return mockMvc.perform(put("/api/v1/me/ai-recommendation")
                         .header("Authorization", bearer(artist))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"consentVersion\": \"v1\", \"revision\": 0}"))
+                        .content("{\"consentVersion\": \"v2\", \"revision\": 0}"))
                 .andReturn()
                 .getResponse()
                 .getStatus();
