@@ -55,40 +55,24 @@ class PerformanceVideoLinkAddApiIntegrationTest extends PerformanceVideoLinkInte
     }
 
     @Test
-    void 등록_시각_순서와_UUID_순서가_반대여도_등록_시각이_늦은_것이_앞이다() throws Exception {
+    void 추가_시각과_UUID_순서가_저장_순서와_반대여도_나중에_저장된_링크가_앞이다() throws Exception {
+        // 목록 순서는 등록 번호(seq)다. 추가 시각(created_at)은 트랜잭션 시작 시각이라 순서에 쓰지 않는다(17 §3).
         // 요청 한도가 시계를 쓰므로 시계를 되돌리는 API 요청은 429가 된다. 운영자 SQL처럼 시각과 id를 정해 넣는다
-        UUID smallerId = UUID.fromString("00000000-0000-7000-8000-000000000001");
-        UUID largerId = UUID.fromString("00000000-0000-7000-8000-000000000002");
-        insertRowAt(smallerId, YOUTUBE_ID, "늦게 등록", Duration.ofHours(1));
-        insertRowAt(largerId, "AAAAAAAAA01", "일찍 등록", Duration.ZERO);
+        UUID firstSavedId = UUID.fromString("00000000-0000-7000-8000-000000000002");
+        UUID lastSavedId = UUID.fromString("00000000-0000-7000-8000-000000000001");
+        insertRowAt(firstSavedId, "AAAAAAAAA01", "먼저 저장, 늦은 시각", Duration.ofHours(1));
+        insertRowAt(lastSavedId, YOUTUBE_ID, "나중에 저장, 이른 시각", Duration.ZERO);
 
         getLinks(artist, artist.getId().toString())
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].id").value(smallerId.toString()))
-                .andExpect(jsonPath("$.items[1].id").value(largerId.toString()));
+                .andExpect(jsonPath("$.items[0].id").value(lastSavedId.toString()))
+                .andExpect(jsonPath("$.items[1].id").value(firstSavedId.toString()));
     }
 
     private void insertRowAt(UUID id, String videoId, String title, Duration afterNow) {
         jdbcTemplate.update("""
                 INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)
                 VALUES (?, ?, 'YOUTUBE', ?, ?, now() + CAST(? AS interval))""", id, artist.getId(), videoId, title, afterNow.toSeconds() + " seconds");
-    }
-
-    @Test
-    void 등록_시각이_같으면_id가_큰_것이_앞이다() throws Exception {
-        // 앱의 추가는 DB 시각이라 등록 시각이 같을 수 없다. 운영자 SQL처럼 한 문장으로 같은 시각을 넣는다.
-        // 색인 순서(VIMEO < YOUTUBE)가 id 내림차순과 반대가 되게 큰 id를 YOUTUBE에 준다
-        String smaller = "00000000-0000-7000-8000-000000000001";
-        String larger = "00000000-0000-7000-8000-000000000002";
-        jdbcTemplate.update("""
-                INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)
-                VALUES (CAST(? AS uuid), ?, 'VIMEO', '123456789', '먼저', now()),
-                       (CAST(? AS uuid), ?, 'YOUTUBE', 'dQw4w9WgXcQ', '나중', now())""", smaller, artist.getId(), larger, artist.getId());
-
-        getLinks(artist, artist.getId().toString())
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].id").value(larger))
-                .andExpect(jsonPath("$.items[1].id").value(smaller));
     }
 
     @Test

@@ -131,13 +131,17 @@ class PerformanceVideoLinkRepository {
         }
     }
 
-    /** 한 아티스트의 링크를 최근 추가 순으로 읽는다(17 §3). 많아야 10개라 정렬용 색인 없이 메모리에서 정렬한다. */
+    /**
+     * 한 아티스트의 링크를 최근 추가 순으로 읽는다(17 §3). 순서는 잠금 안에서 매기는 등록 번호({@code seq})다.
+     * {@code created_at}은 트랜잭션 시작 시각이라 겹친 추가에서 저장 순서와 어긋난다.
+     * 많아야 10개라 정렬용 색인 없이 메모리에서 정렬한다.
+     */
     List<PerformanceVideoLink> findByArtist(UUID artistId) {
         return jdbc.sql("""
                         SELECT id, platform, video_id, vimeo_hash, title
                         FROM performance_video_links
                         WHERE artist_id = :artistId
-                        ORDER BY created_at DESC, id DESC""")
+                        ORDER BY seq DESC""")
                 .param("artistId", artistId)
                 .query((rs, rowNum) -> new PerformanceVideoLink(
                         rs.getObject("id", UUID.class),

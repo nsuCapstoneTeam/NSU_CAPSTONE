@@ -79,6 +79,27 @@ class PerformanceVideoLinkConcurrencyIntegrationTest extends PerformanceVideoLin
     }
 
     @Test
+    void 먼저_시작한_트랜잭션이_나중에_저장해도_목록은_나중에_저장된_링크가_앞이다() throws Exception {
+        // 연결 A가 먼저 트랜잭션을 연다(now()가 이르다). 연결 B가 추가를 커밋한 뒤 A가 같은 삽입 가드로 저장한다.
+        // 등록 번호는 잠금 뒤에 매겨져 A가 더 크지만 A의 추가 시각(created_at)은 B보다 이르다.
+        String earlierStartedId = UUID.randomUUID().toString();
+        try (HeldLock started = new HeldLock("SELECT now()")) {
+            postLink(artist, body("https://youtu.be/dQw4w9WgXcQ", "B가 먼저 저장")).andExpect(status().isCreated());
+
+            started.execute("INSERT INTO performance_video_links (id, artist_id, platform, video_id, title, created_at)"
+                    + " VALUES ('" + earlierStartedId + "', '" + artist.getId()
+                    + "', 'YOUTUBE', 'AAAAAAAAA01', 'A가 나중에 저장', now())");
+            started.commit();
+        }
+
+        getLinks(artist, artist.getId().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(earlierStartedId))
+                .andExpect(jsonPath("$.items[1].title").value("B가 먼저 저장"));
+    }
+
+    @Test
     void 다른_연결이_아티스트별_잠금을_3초_넘게_쥐면_추가는_503_BUSY이고_행이_없다() throws Exception {
         try (HeldLock lock = new HeldLock(artistLock())) {
             Future<ResultActions> post =
