@@ -8,8 +8,10 @@
 // 규칙
 //   - 진행 중인 쓰기는 계정별로 셈(saved-writes.js). 지금 계정의 쓰기가 진행 중이면 목록은 끝난 뒤에 읽고,
 //     쓰기와 겹친 목록 응답은 쓰지 않음. 저장에 성공하거나 응답을 못 받으면 쓰기가 끝난 뒤 다시 읽음
-//   - 응답은 보낸 계정이 지금 계정일 때만 반영함. 앞 계정의 요청이 끝나도 안내하지 않고,
-//     지금 계정에 미뤄 둔 읽기가 있으면 지금 계정으로 실행함
+//   - 응답은 보낸 로그인 세대가 지금 세대일 때만 반영함. 계정이 바뀔 때마다(로그아웃 포함) 세대를 올리므로
+//     A → B → A로 돌아와도 처음 A 때 보낸 요청의 응답은 안내·반영하지 않음. 지금 계정에 미뤄 둔 읽기가 있으면 실행함
+//   - 진행 중인 쓰기는 실제 계정으로 셈. A → B → A로 돌아왔을 때 앞서 보낸 A의 쓰기는 A의 서버 목록을 바꾸므로,
+//     그 쓰기가 끝난 뒤에 목록을 읽음
 //   - 같은 계정이면 다시 읽는 동안·실패한 뒤에도 앞서 받은 카드와 ID를 둠
 // (실행 테스트: node --test src/features/my-page/saved-artists-store.test.js)
 import { savedErrorOf } from './saved-artists.js';
@@ -25,7 +27,9 @@ export function createSavedArtistsStore(api) {
   // 지금 계정과 행사 관계자 여부 (부르는 쪽이 넘긴 가장 최근 값)
   let current = null;
   let enabled = false;
-  // 마지막으로 읽은 목록: { status: 'idle' | 'loading' | 'ready' | 'error', account, items, ids }
+  // 로그인 세대: 계정이나 행사 관계자 여부가 바뀔 때마다 올림. 응답을 반영할지 정할 때 계정 대신 이 값을 비교함
+  let generation = 0;
+  // 마지막으로 읽은 목록: { status: 'idle' | 'loading' | 'ready' | 'error', account, gen, items, ids }
   let list = EMPTY;
   // 진행 중인 쓰기 [[아티스트 ID, 계정]] (버튼을 막을 때)
   let pending = [];
@@ -35,9 +39,9 @@ export function createSavedArtistsStore(api) {
   let loadSeq = 0;
   // 쓰기가 끝난 뒤 다시 읽어야 하는지
   let reloadAfterWrites = false;
-  // 화면이 한 번이라도 읽어 달라고 했는지와, 마지막으로 읽기 시작한 계정
+  // 화면이 한 번이라도 읽어 달라고 했는지와, 마지막으로 읽기 시작한 세대
   let wanted = false;
-  let requestedFor = null;
+  let requestedGen = -1;
   let handlers = { notify: () => {}, onLoaded: () => {} };
   const listeners = new Set();
   let snapshot = { list, pending };
@@ -51,42 +55,51 @@ export function createSavedArtistsStore(api) {
     emit();
   }
   function applyContext(ctx) {
-    current = ctx.account ?? null;
-    enabled = Boolean(ctx.enabled);
+    const account = ctx.account ?? null;
+    const on = Boolean(ctx.enabled);
+    const changed = account !== current || on !== enabled;
+    current = account;
+    enabled = on;
+    if (!changed) return;
+    // 새 세대: 앞 세대에 읽은 목록은 버림 (같은 계정으로 돌아와도 다시 읽음)
+    generation += 1;
+    list = { status: 'idle', account, gen: generation, items: [], ids: [] };
+    emit();
   }
 
   function refresh(ctx) {
     if (ctx) applyContext(ctx);
     if (!enabled) return Promise.resolve();
     const forAccount = current;
+    const gen = generation;
     wanted = true;
-    requestedFor = forAccount;
+    requestedGen = gen;
     if (writing.busyFor(forAccount)) {
       reloadAfterWrites = true;
       return Promise.resolve();
     }
     const seq = (loadSeq += 1);
     const writesAtStart = writes;
-    // 같은 계정이면 앞서 받은 카드와 ID는 둔 채로 읽음
+    // 같은 세대면 앞서 받은 카드와 ID는 둔 채로 읽음
     setList((s) =>
-      s.account === forAccount
+      s.gen === gen
         ? { ...s, status: s.status === 'ready' ? 'ready' : 'loading' }
-        : { status: 'loading', account: forAccount, items: [], ids: [] },
+        : { status: 'loading', account: forAccount, gen, items: [], ids: [] },
     );
     return api.list().then(
       (items) => {
-        if (seq !== loadSeq || forAccount !== current) return undefined;
+        if (seq !== loadSeq || gen !== generation) return undefined;
         if (writes !== writesAtStart || writing.busyFor(forAccount)) {
           reloadAfterWrites = true;
           return writing.busyFor(forAccount) ? undefined : refresh();
         }
-        setList(() => ({ status: 'ready', account: forAccount, items, ids: items.map((item) => item.artistId) }));
+        setList(() => ({ status: 'ready', account: forAccount, gen, items, ids: items.map((item) => item.artistId) }));
         handlers.onLoaded();
         return undefined;
       },
       () => {
-        if (seq !== loadSeq || forAccount !== current) return;
-        setList((s) => (s.account === forAccount ? { ...s, status: 'error' } : s));
+        if (seq !== loadSeq || gen !== generation) return;
+        setList((s) => (s.gen === gen ? { ...s, status: 'error' } : s));
       },
     );
   }
@@ -95,7 +108,8 @@ export function createSavedArtistsStore(api) {
     if (ctx) applyContext(ctx);
     if (!enabled || !artistId) return;
     const forAccount = current;
-    const wasSaved = list.account === forAccount && list.ids.includes(artistId);
+    const gen = generation;
+    const wasSaved = list.gen === gen && list.ids.includes(artistId);
     if (!writing.start(forAccount, artistId)) return;
     writes += 1;
     pending = writing.snapshot();
@@ -108,12 +122,12 @@ export function createSavedArtistsStore(api) {
       failure = error;
     }
     writes += 1;
-    writing.finish(artistId);
+    writing.finish(forAccount, artistId);
     pending = writing.snapshot();
     emit();
-    // 응답은 보낸 계정이 지금 계정일 때만 반영 (계정이 바뀌었으면 목록·안내를 건드리지 않음)
-    if (forAccount === current) {
-      const update = (change) => setList((s) => (s.account === forAccount ? change(s) : s));
+    // 응답은 보낸 세대가 지금 세대일 때만 반영 (계정이 바뀌었으면, 같은 계정으로 돌아왔어도 목록·안내를 건드리지 않음)
+    if (gen === generation) {
+      const update = (change) => setList((s) => (s.gen === gen ? change(s) : s));
       const drop = () =>
         update((s) => ({ ...s, items: s.items.filter((item) => item.artistId !== artistId), ids: s.ids.filter((id) => id !== artistId) }));
       if (!failure) {
@@ -143,10 +157,10 @@ export function createSavedArtistsStore(api) {
     refresh,
     toggle,
     // 계정이 바뀌면(같은 화면에 머문 채 로그인한 경우 포함) 화면이 읽어 달라고 한 적이 있을 때 새 계정으로 다시 읽음
-    // 이미 그 계정으로 읽기 시작했으면 다시 보내지 않음
+    // 이 세대에 이미 읽기 시작했으면 다시 보내지 않음
     setContext(ctx) {
       applyContext(ctx);
-      if (enabled && wanted && requestedFor !== current) refresh();
+      if (enabled && wanted && requestedGen !== generation) refresh();
     },
     setHandlers(next) {
       handlers = { ...handlers, ...next };

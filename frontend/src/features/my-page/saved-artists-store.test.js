@@ -74,7 +74,10 @@ test('계정을 바꾼 뒤 끝난 앞 계정의 목록 응답은 쓰지 않는�
   assert.notEqual(store.getSnapshot().list.account, 'user-a');
   calls.list[1].resolve([]);
   await flush();
-  assert.deepEqual(store.getSnapshot().list, { status: 'ready', account: 'user-b', items: [], ids: [] });
+  const { list } = store.getSnapshot();
+  assert.equal(list.status, 'ready');
+  assert.equal(list.account, 'user-b');
+  assert.deepEqual(list.ids, []);
 });
 
 test('지금 계정의 저장 중에 미룬 목록 읽기는 저장이 끝난 뒤 한 번 실행한다', async () => {
@@ -149,4 +152,65 @@ test('행사 관계자가 아니면 읽지도 쓰지도 않는다', async () => 
   await store.refresh(off);
   await store.toggle(off, 'art-1');
   assert.equal(calls.list.length + calls.save.length, 0);
+});
+
+test('A → B → A로 돌아와도 처음 A 때 보낸 저장 응답은 안내·반영하지 않고, 지금 A의 미룬 읽기는 실행한다', async () => {
+  const { store, calls, notices } = setup();
+  store.setContext(A);
+  store.refresh(A);
+  calls.list[0].resolve([]);
+  await flush();
+
+  const oldSave = store.toggle(A, 'art-1');
+  store.setContext(B);
+  store.setContext(A);
+  // 돌아온 A의 목록 읽기는 앞서 보낸 A의 쓰기가 서버 목록을 바꾸므로 그 뒤로 미룸
+  const listCalls = calls.list.length;
+  store.refresh(A);
+  assert.equal(calls.list.length, listCalls, 'A의 쓰기가 끝날 때까지 미룸');
+  assert.deepEqual(store.getSnapshot().list.ids, [], '앞 세대 목록을 보이지 않음');
+
+  calls.save[0].resolve();
+  await flush();
+  assert.deepEqual(notices, [], '앞 세대의 저장 안내를 띄우지 않음');
+  assert.equal(calls.list.length, listCalls + 1, '쓰기가 끝난 뒤 지금 A로 읽음');
+  calls.list.at(-1).resolve([item('art-1')]);
+  await oldSave;
+  await flush();
+  const { list } = store.getSnapshot();
+  assert.equal(list.account, 'user-a');
+  assert.deepEqual(list.ids, ['art-1'], '서버 목록 그대로');
+});
+
+test('A → B → A의 앞 세대 목록 응답은 쓰지 않는다', async () => {
+  const { store, calls } = setup();
+  store.setContext(A);
+  store.refresh(A);
+  store.setContext(B);
+  store.setContext(A);
+  const fresh = calls.list.length - 1;
+  calls.list[0].resolve([item('old')]);
+  await flush();
+  assert.deepEqual(store.getSnapshot().list.ids, []);
+  calls.list[fresh].resolve([item('new')]);
+  await flush();
+  assert.deepEqual(store.getSnapshot().list.ids, ['new']);
+});
+
+test('같은 아티스트라도 다른 계정의 쓰기 중에 지금 계정의 저장을 보낸다', async () => {
+  const { store, calls, notices } = setup();
+  store.setContext(A);
+  const savingA = store.toggle(A, 'art-1');
+  store.setContext(B);
+  const savingB = store.toggle(B, 'art-1');
+  assert.equal(calls.save.length, 2, 'B의 저장도 보냄');
+  assert.deepEqual(store.getSnapshot().pending, [['art-1', 'user-a'], ['art-1', 'user-b']]);
+  calls.save[1].resolve();
+  await flush();
+  assert.deepEqual(notices, [SAVED_TEXT]);
+  calls.list.at(-1).resolve([item('art-1')]);
+  await savingB;
+  calls.save[0].resolve();
+  await savingA;
+  assert.deepEqual(store.getSnapshot().pending, []);
 });
