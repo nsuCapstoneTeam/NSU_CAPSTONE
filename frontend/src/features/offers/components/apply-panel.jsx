@@ -280,6 +280,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
         run(async () => ({ type: 'created', offer: await api.apply(event.id, { fee: feeValue, message }) }), { success: '지원을 보냈어요.' });
       }}
     >
+      {staleBox}
       <label htmlFor={`${ids}-fee`}>출연료</label>
       <div className="offer-input">
         <input
