@@ -240,6 +240,20 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
     }
 
     @Test
+    void 둘째_조회가_0줄이면_먼저_신고_처리_기록_찾기를_읽기_전용_새_접속에서_하고_그_다음에_접수_기록을_본다고_적는다() throws IOException {
+        String row = section()
+                .lines()
+                .filter(line -> line.startsWith("| 둘째 조회가 0줄 |"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("둘째 조회가 0줄인 줄이 없다"));
+
+        assertThat(row)
+                .contains("먼저 DB를 본다: 읽기 전용 새 접속에서 \"공연 영상 링크 신고 처리 기록 찾기\"를 실행해")
+                .contains("줄이 없으면 접수 기록(메일함)에서 그 영상 ID의 신고 처리를 아래 일치 조건으로 찾는다");
+        assertThat(row.indexOf("신고 처리 기록 찾기")).as("기록 찾기가 접수 기록보다 앞이다").isLessThan(row.indexOf("접수 기록(메일함)"));
+    }
+
+    @Test
     void taken_down이_거짓이어도_회신_전에_접수_기록에서_그_영상_ID를_찾는다고_적는다() throws IOException {
         assertThat(section()).contains("회신 전에 접수 기록에서 그 영상 ID를 찾는다");
     }

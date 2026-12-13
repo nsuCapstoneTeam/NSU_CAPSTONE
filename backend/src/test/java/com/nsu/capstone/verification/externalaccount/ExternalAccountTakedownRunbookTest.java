@@ -87,9 +87,9 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         assertThat(offending).isEmpty();
     }
 
-    /** \set 줄은 값을 해석해 따옴표가 닫히면 뒤가 새 명령(셸 실행 \!)이 된다. 값은 모두 \prompt로 받고 \set은 ON_ERROR_STOP과 input_ok 초기화에만 쓴다. */
+    /** \set 줄은 값을 해석해 따옴표가 닫히면 뒤가 새 명령(셸 실행 \!)이 된다. 값은 모두 \prompt로 받고 \set은 ON_ERROR_STOP과, \gset 앞에서 판단 변수를 false로 두는 데에만 쓴다. */
     @Test
-    void set_줄은_ON_ERROR_STOP과_input_ok_초기화뿐이고_값은_모두_prompt로_받는다() throws IOException {
+    void set_줄은_ON_ERROR_STOP과_판단_변수_false_초기화뿐이고_값은_모두_prompt로_받는다() throws IOException {
         List<String> sets = Files.readAllLines(RUNBOOK).stream()
                 .map(String::strip)
                 .filter(line -> line.startsWith("\\set"))
@@ -98,7 +98,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         assertThat(sets)
                 .as("\\set 줄")
                 .isNotEmpty()
-                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on") || line.equals("\\set input_ok false"));
+                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on") || line.matches("^\\\\set [a-z_]+ false$"));
     }
 
     /** `:'이름'` 치환은 값이 SQL 문장에 붙어 오류 때 서버 로그에 남는다(ADR external_links/01 13번). 값은 \bind·\if 줄에서만 쓴다. */
@@ -125,7 +125,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
                 .filter(block -> block.contains("\\prompt "))
                 .toList();
 
-        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(10);
+        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(9);
         for (String block : prompting) {
             assertThat(block).as(block).contains("AS input_ok", "\\gset", "\\if :input_ok", "\\endif");
             if (block.contains("BEGIN;")) {
@@ -143,7 +143,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
                 .filter(block -> block.contains("\\prompt "))
                 .toList();
 
-        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(10);
+        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(9);
         for (String block : prompting) {
             List<String> afterPrompts = block.lines()
                     .map(String::strip)
@@ -171,7 +171,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
                 .filter(block -> block.contains("\\prompt "))
                 .toList();
 
-        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(10);
+        assertThat(prompting).as("\\prompt가 있는 블록 수").hasSizeGreaterThanOrEqualTo(9);
         int prompts = 0;
         for (String block : prompting) {
             List<String> lines = block.lines().map(String::strip).toList();
@@ -192,7 +192,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
                     .as("\\unset은 한 줄에 변수 하나: " + block)
                     .allMatch(line -> line.matches("^\\\\unset \\w+$"));
         }
-        assertThat(prompts).as("\\prompt 줄 수").isGreaterThanOrEqualTo(17);
+        assertThat(prompts).as("\\prompt 줄 수").isGreaterThanOrEqualTo(19);
     }
 
     /** \prompt는 첫 줄만 값으로 읽고 남은 줄은 psql 명령으로 실행된다. 형식 확인은 첫 줄만 보므로 붙이기 전에 한 줄인지 본다. */
@@ -306,7 +306,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
             }
             checkedBlocks++;
         }
-        assertThat(checkedBlocks).as("검사한 prompt 블록 수(신고 처리 기록 찾기 포함)").isGreaterThanOrEqualTo(11);
+        assertThat(checkedBlocks).as("검사한 prompt 블록 수(신고 처리 SQL과 기록 찾기 포함)").isGreaterThanOrEqualTo(9);
     }
 
     /** 형식 확인이 참이면 뒤 단계(표지 문장)가 돌아 한 줄이 나오고, 거짓이면 psql의 \if처럼 거기서 멈춘다. */
@@ -340,10 +340,15 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         List<String> writeSections = cells(writeRow);
         List<String> readSections = cells(readRow);
 
-        assertThat(writeSections)
-                .containsExactly("삭제 SQL", "공연 영상 링크 신고 처리 SQL", "공연 영상 링크 신고 처리 뒤 확인", "공연 영상 링크 기록 만료 정리(앱 롤백 중)");
+        assertThat(writeSections).containsExactly("삭제 SQL", "공연 영상 링크 신고 처리 SQL", "공연 영상 링크 기록 만료 정리(앱 롤백 중)");
         assertThat(readSections)
-                .containsExactly("대상 찾기", "삭제 뒤 확인", "공연 영상 링크 찾기", "공연 영상 링크 신고 처리 기록 찾기", "공연 영상 링크 문의 처리");
+                .containsExactly(
+                        "대상 찾기",
+                        "삭제 뒤 확인",
+                        "공연 영상 링크 찾기",
+                        "공연 영상 링크 신고 처리 ID 만들기",
+                        "공연 영상 링크 신고 처리 기록 찾기",
+                        "공연 영상 링크 문의 처리");
         assertThat(readRow).contains("psql.sh`").doesNotContain("--write");
         for (String name : writeSections) {
             assertThat(sectionBody(runbook, headingOf(name)))
@@ -393,7 +398,10 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
 
         assertThat(runbook).contains("YouTube 채널 24자", "Spotify 아티스트 22자", "YouTube 영상 11자");
         assertThat(runbook).contains("watch?v=<영상 ID>");
-        assertThat(runbook).as("0행이면 대상 찾기부터 다시 한다").contains("\"대상 찾기\"부터 다시 한다");
+        assertThat(runbook)
+                .as("INSERT 0 0이면 대상 찾기부터 다시 하지 않고 같은 연결 ID로 삭제 뒤 확인을 한다")
+                .contains("같은 연결 ID로 \"삭제 뒤 확인\"을 해서 가린다. \"대상 찾기\"부터 다시 하지 않는다")
+                .doesNotContain("\"대상 찾기\"부터 다시 한다");
         assertThat(runbook).as("영상 하나만 지우는 절차는 두지 않는다").contains("영상 하나만 지우는 절차는 두지 않는다");
     }
 
@@ -554,11 +562,15 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         List<Step> withoutInputCheck =
                 PerformanceVideoLinkRunbookSql.steps(PerformanceVideoLinkRunbookSql.rawBlock(DELETE_SQL)).stream()
                         .filter(step -> !step.checksInput())
+                        .filter(step -> step.directive() == null
+                                || !step.directive().name().equals("input_ok"))
                         .toList();
 
         assertThatThrownBy(() -> runSteps(
                         withoutInputCheck,
                         Map.of(
+                                "input_ok",
+                                "true",
                                 "account_id",
                                 accountId.toString(),
                                 "artist_id",
@@ -625,8 +637,13 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
         UUID accountId = insertAccount(artist.getId(), "YOUTUBE", "UCrunbookverify00000000");
         runRunbookSql(accountId, artist.getId(), "YOUTUBE", "TAKEDOWN_RIGHTS", "5s");
 
-        List<Map<String, String>> rows =
-                runBlock(VERIFY_SQL, Map.of("artist_id", artist.getId().toString()));
+        List<Map<String, String>> rows = runBlock(
+                VERIFY_SQL,
+                Map.of(
+                        "account_id",
+                        accountId.toString(),
+                        "artist_id",
+                        artist.getId().toString()));
 
         assertThat(rows).singleElement().satisfies(row -> {
             assertThat(row)
@@ -636,7 +653,47 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
                     .containsEntry("reason", "TAKEDOWN_RIGHTS");
             assertThat(row.get("occurred_at")).isNotNull();
         });
-        assertThat(runBlock(VERIFY_SQL, Map.of("artist_id", "not-a-uuid'"))).isEmpty();
+        assertThat(runBlock(VERIFY_SQL, Map.of("account_id", accountId.toString(), "artist_id", "not-a-uuid'")))
+                .isEmpty();
+        assertThat(runBlock(
+                        VERIFY_SQL,
+                        Map.of(
+                                "account_id",
+                                "not-a-uuid'",
+                                "artist_id",
+                                artist.getId().toString())))
+                .isEmpty();
+    }
+
+    /** h. 같은 아티스트가 같은 사유로 연결 둘을 지워도, 확인은 접수 기록의 연결 ID 한 건의 감사 기록만 보여 준다. */
+    @Test
+    void 삭제_뒤_확인은_같은_아티스트의_다른_연결_감사_기록을_섞지_않고_그_연결_ID_것만_보여_준다() throws IOException {
+        User artist = newUser(UserRole.ARTIST, "runbook-verify-two@example.com");
+        UUID youtube = insertAccount(artist.getId(), "YOUTUBE", "UCrunbookverifytwo000000");
+        UUID spotify = insertAccount(artist.getId(), "SPOTIFY", "1234567890123456789012");
+        runRunbookSql(youtube, artist.getId(), "YOUTUBE", "TAKEDOWN_RIGHTS", "5s");
+        runRunbookSql(spotify, artist.getId(), "SPOTIFY", "TAKEDOWN_RIGHTS", "5s");
+
+        assertThat(runBlock(
+                        VERIFY_SQL,
+                        Map.of(
+                                "account_id",
+                                youtube.toString(),
+                                "artist_id",
+                                artist.getId().toString())))
+                .as("YouTube 연결 ID의 기록")
+                .extracting(row -> row.get("provider") + "/" + row.get("event_type"))
+                .containsExactly("YOUTUBE/DISCONNECTED");
+        assertThat(runBlock(
+                        VERIFY_SQL,
+                        Map.of(
+                                "account_id",
+                                spotify.toString(),
+                                "artist_id",
+                                artist.getId().toString())))
+                .as("Spotify 연결 ID의 기록")
+                .extracting(row -> row.get("provider") + "/" + row.get("event_type"))
+                .containsExactly("SPOTIFY/DISCONNECTED");
     }
 
     @Test

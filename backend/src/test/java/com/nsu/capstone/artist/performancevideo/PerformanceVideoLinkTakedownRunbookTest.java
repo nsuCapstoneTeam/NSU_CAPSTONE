@@ -16,6 +16,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,7 +37,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 17 §9 "runbook": runbook의 "공연 영상 링크 찾기"·"공연 영상 링크 신고 처리 SQL"·"공연 영상 링크 신고 처리 뒤 확인" 절 SQL을 실제 PostgreSQL에서 돌린다
+ * 17 §9 "runbook": runbook의 "공연 영상 링크 찾기"·"공연 영상 링크 신고 처리 SQL"·"공연 영상 링크 신고 처리 기록 찾기" 절 SQL을 실제 PostgreSQL에서 돌린다
  * ({@code ExternalAccountTakedownRunbookTest}와 같은 방식). 신고는 24시간 안에 처리해야 하므로 사고 날 처음 돌려 보다 틀린 것을 알게
  * 되지 않게 한다.
  *
@@ -127,9 +128,16 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .extracting(row -> row.get("id"))
                 .containsExactlyInAnyOrder(reported.toString(), otherSame.toString());
 
-        List<Map<String, String>> rows = takedown("YOUTUBE", YOUTUBE_ID, "ALL");
+        List<Map<String, String>> all = takedown("YOUTUBE", YOUTUBE_ID, "ALL");
+        List<Map<String, String>> rows = takedownResultRows(all);
 
         assertThat(ids()).containsExactly(kept);
+        assertThat(all)
+                .as("알림 대상: 지운 두 링크의 아티스트")
+                .filteredOn(row -> row.containsKey("deleted_at"))
+                .extracting(row -> row.get("artist_id"))
+                .containsExactlyInAnyOrder(
+                        artist.getId().toString(), other.getId().toString());
         assertThat(rows)
                 .extracting(row -> row.get("link_id"))
                 .containsExactlyInAnyOrder(reported.toString(), otherSame.toString());
@@ -189,16 +197,17 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 기록_시각_뒤에_추가된_같은_영상_행은_신고_처리_SQL과_확인_SQL_둘_다에서_남는다() throws IOException {
+    void 기록_시각_뒤에_추가된_같은_영상_행은_신고_처리_SQL과_같은_ID_재실행_둘_다에서_남는다() throws IOException {
         UUID later = insertLinkCreatedAt(artist, YOUTUBE_ID, "now() + interval '1 hour'");
+        String id = UUID.randomUUID().toString();
 
-        List<Map<String, String>> rows = takedown("YOUTUBE", YOUTUBE_ID, "ALL");
+        List<Map<String, String>> rows = takedownResultRows(takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL"));
         assertThat(ids()).containsExactly(later);
         assertThat(rows).extracting(row -> row.get("link_id")).containsOnlyNulls();
 
-        List<Map<String, String>> verified = verify(rows.get(0).get("takedown_id"));
+        List<Map<String, String>> rerun = takedownResultRows(takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL"));
         assertThat(ids()).containsExactly(later);
-        assertThat(verified).extracting(row -> row.get("link_id")).containsOnlyNulls();
+        assertThat(rerun).extracting(row -> row.get("link_id")).containsOnlyNulls();
     }
 
     @Test
@@ -215,20 +224,21 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 앱_시계가_DB보다_1시간_뒤여도_신고_처리_뒤에_API로_추가한_링크는_확인_SQL_뒤에도_남는다() throws Exception {
+    void 앱_시계가_DB보다_1시간_뒤여도_신고_처리_뒤에_API로_추가한_링크는_같은_ID_재실행_뒤에도_남는다() throws Exception {
         clock.set(Instant.now().minus(Duration.ofHours(1)));
-        String takedownId = takedown("YOUTUBE", YOUTUBE_ID, "ALL").get(0).get("takedown_id");
+        String takedownId = UUID.randomUUID().toString();
+        takedown(takedownId, "YOUTUBE", YOUTUBE_ID, "ALL");
         postLink(artist, body("https://youtu.be/" + YOUTUBE_ID, "신고 처리 뒤에 추가한 링크"))
                 .andExpect(status().isCreated());
 
-        List<Map<String, String>> verified = verify(takedownId);
+        List<Map<String, String>> rerun = takedownResultRows(takedown(takedownId, "YOUTUBE", YOUTUBE_ID, "ALL"));
 
-        assertThat(ids()).as("확인 SQL 뒤 남은 링크").hasSize(1);
-        assertThat(verified).extracting(row -> row.get("link_id")).containsOnlyNulls();
+        assertThat(ids()).as("재실행 뒤 남은 링크").hasSize(1);
+        assertThat(rerun).extracting(row -> row.get("link_id")).containsOnlyNulls();
     }
 
     @Test
-    void 신고_처리_SQL이_끝날_때_커밋되지_않은_추가는_0줄이고_그_추가가_커밋된_뒤_확인_SQL이_그_줄을_지운다() throws Exception {
+    void 신고_처리_SQL이_끝날_때_커밋되지_않은_추가는_0줄이고_그_추가가_커밋된_뒤_같은_ID_재실행이_그_줄을_지운다() throws Exception {
         try (Connection adding = dataSource.getConnection();
                 Statement addition = adding.createStatement()) {
             addition.execute("BEGIN");
@@ -237,72 +247,77 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                             + " VALUES (gen_random_uuid(), '" + artist.getId() + "', 'YOUTUBE', '" + YOUTUBE_ID
                             + "', '진행 중인 추가', now())");
 
-            List<Map<String, String>> takedown = takedownResultRows(takedown("YOUTUBE", YOUTUBE_ID, "ALL"));
+            String id = UUID.randomUUID().toString();
+            List<Map<String, String>> takedown = takedownResultRows(takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL"));
             addition.execute("COMMIT");
 
             assertThat(takedown).hasSize(1);
             assertThat(takedown.get(0).get("link_id")).as("신고 처리 SQL이 지운 줄").isNull();
             assertThat(ids()).as("신고 처리 SQL이 보지 못한 추가").hasSize(1);
 
-            List<Map<String, String>> verified = verify(takedown.get(0).get("takedown_id"));
+            List<Map<String, String>> rerun = takedownResultRows(takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL"));
 
-            assertThat(verified).hasSize(1);
-            assertThat(verified.get(0).get("link_id")).as("확인 SQL이 지운 줄").isNotNull();
+            assertThat(rerun).hasSize(1);
+            assertThat(rerun.get(0).get("link_id")).as("재실행이 지운 줄").isNotNull();
             assertThat(ids()).isEmpty();
         }
     }
 
     @Test
-    void 확인_SQL은_신고_처리_뒤_들어온_기록_이전_행을_지우고_줄을_돌려주며_다시_돌리면_빈_한_줄이고_없는_ID면_줄이_없다() throws IOException {
-        String takedownId = takedown("YOUTUBE", YOUTUBE_ID, "ALL").get(0).get("takedown_id");
+    void 같은_ID_재실행은_기록_이전_행을_지우고_줄을_돌려주며_한_번_더_돌리면_빈_한_줄이다() throws IOException {
+        String takedownId = UUID.randomUUID().toString();
+        takedown(takedownId, "YOUTUBE", YOUTUBE_ID, "ALL");
         UUID missed = insertLinkCreatedAt(
                 artist,
                 YOUTUBE_ID,
                 "(SELECT recorded_at FROM performance_video_link_takedowns WHERE id = '" + takedownId
                         + "') - interval '1 minute'");
 
-        List<Map<String, String>> first = verify(takedownId);
+        List<Map<String, String>> first = takedownResultRows(takedown(takedownId, "YOUTUBE", YOUTUBE_ID, "ALL"));
         assertThat(first).hasSize(1);
         assertThat(first.get(0).get("link_id")).isEqualTo(missed.toString());
         assertThat(first.get(0).get("artist_id")).isEqualTo(artist.getId().toString());
         assertThat(ids()).isEmpty();
 
-        List<Map<String, String>> again = verify(takedownId);
+        List<Map<String, String>> again = takedownResultRows(takedown(takedownId, "YOUTUBE", YOUTUBE_ID, "ALL"));
         assertThat(again).hasSize(1);
         assertThat(again.get(0).get("link_id")).isNull();
-
-        assertThat(verify(UUID.randomUUID())).isEmpty();
     }
 
-    /** 신고 처리 SQL의 결과를 놓친 운영자는 "기록 찾기"로 첫 기록을 찾고, 그 takedown_id로 확인한다. 신고 처리 SQL은 다시 실행하지 않는다. */
+    /** a. 결과를 놓친 운영자는 접수 기록의 같은 ID와 같은 값으로 다시 실행한다. 첫 기록 시각으로 지우므로 다시 넣은 링크는 남고 기록은 한 줄이다. */
     @Test
-    void 신고_처리_뒤_아티스트가_다시_넣은_링크는_기록_찾기가_찾은_첫_기록의_확인_SQL_뒤에도_남는다() throws Exception {
+    void 같은_ID_같은_값으로_다시_실행해도_신고_뒤_아티스트가_다시_넣은_링크는_남고_기록은_한_줄이며_기록_시각은_그대로다() throws Exception {
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
-        String firstId = takedownResultRows(takedown("YOUTUBE", YOUTUBE_ID, "ALL"))
+        String id = UUID.randomUUID().toString();
+        String recordedAt = takedownResultRows(takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL"))
                 .get(0)
-                .get("takedown_id");
+                .get("recorded_at");
         insertTakedown("now()");
         postLink(artist, body("https://youtu.be/" + YOUTUBE_ID, "신고 뒤 다시 넣은 링크"))
                 .andExpect(status().isCreated());
 
-        List<Map<String, String>> records = takedownRecords("YOUTUBE", YOUTUBE_ID);
+        List<Map<String, String>> rerun = takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL");
 
-        assertThat(records).as("같은 영상의 기록만(다른 영상의 기록은 빠진다)").hasSize(1);
-        assertThat(records.get(0).get("takedown_id")).isEqualTo(firstId);
-        assertThat(records.get(0).get("artist_id")).as("ALL로 처리한 기록의 대상").isNull();
-        assertThat(records.get(0).get("recorded_at")).isNotNull();
-
-        List<Map<String, String>> verified = verify(records.get(0).get("takedown_id"));
-
-        assertThat(verified).extracting(row -> row.get("link_id")).containsOnlyNulls();
+        assertThat(takedownResultRows(rerun))
+                .as("재실행의 처리 결과: 지운 링크 없음")
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.get("link_id")).isNull();
+                    assertThat(row.get("recorded_at")).as("첫 기록 시각 그대로").isEqualTo(recordedAt);
+                });
         assertThat(jdbcTemplate.queryForList("SELECT title FROM performance_video_links", String.class))
-                .as("확인 SQL 뒤에도 남은 다시 넣은 링크")
+                .as("재실행 뒤에도 남은 다시 넣은 링크")
                 .containsExactly("신고 뒤 다시 넣은 링크");
+        List<Map<String, String>> records = takedownRecords("YOUTUBE", YOUTUBE_ID);
+        assertThat(records).as("같은 영상의 기록은 한 줄(다른 영상의 기록은 빠진다)").hasSize(1);
+        assertThat(records.get(0).get("takedown_id")).isEqualTo(id);
+        assertThat(records.get(0).get("artist_id")).as("ALL로 처리한 기록의 대상").isNull();
+        assertThat(records.get(0).get("recorded_at")).isEqualTo(recordedAt);
     }
 
-    /** 위 시험의 대조: 같은 신고에 신고 처리 SQL을 다시 실행하면 새 기록 시각이 잡혀 다시 넣은 링크까지 지운다. 그래서 runbook은 다시 실행하지 말라고 적는다. */
+    /** 위 시험의 대조: 같은 신고라도 새 ID를 만들어 실행하면 새 기록 시각이 잡혀 다시 넣은 링크까지 지운다. 그래서 runbook은 신고 한 건에 ID 하나를 쓰라고 적는다. */
     @Test
-    void 같은_신고에_신고_처리_SQL을_다시_실행하면_다시_넣은_링크까지_지우고_기록이_둘이_되며_기록_찾기는_첫_기록이_앞이다() throws Exception {
+    void 같은_신고라도_새_ID로_실행하면_다시_넣은_링크까지_지우고_기록이_둘이_되며_기록_찾기는_첫_기록이_앞이다() throws Exception {
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
         String firstId = takedownResultRows(takedown("YOUTUBE", YOUTUBE_ID, "ALL"))
                 .get(0)
@@ -320,6 +335,169 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .extracting(row -> row.get("takedown_id"))
                 .as("recorded_at 순서: 첫 기록이 앞이다")
                 .containsExactly(firstId, secondId);
+    }
+
+    /** b. 같은 영상·대상이라도 ID가 다르면 기록이 따로다. 재실행은 자기 ID의 기록 시각으로만 지운다. */
+    @Test
+    void 다른_ID로_남은_같은_영상_기록과_섞이지_않고_ID마다_자기_기록_시각으로_지운다() throws Exception {
+        String first = UUID.randomUUID().toString();
+        String second = UUID.randomUUID().toString();
+        takedown(first, "YOUTUBE", YOUTUBE_ID, "ALL");
+        UUID between = insertLinkCreatedAt(
+                artist,
+                YOUTUBE_ID,
+                "(SELECT recorded_at FROM performance_video_link_takedowns WHERE id = '" + first
+                        + "') + interval '1 millisecond'");
+
+        takedown(first, "YOUTUBE", YOUTUBE_ID, "ALL");
+
+        assertThat(ids()).as("첫 ID의 재실행은 자기 기록 시각보다 늦은 링크를 지우지 않는다").containsExactly(between);
+
+        List<Map<String, String>> secondRun = takedownResultRows(takedown(second, "YOUTUBE", YOUTUBE_ID, "ALL"));
+
+        assertThat(secondRun).extracting(row -> row.get("link_id")).containsExactly(between.toString());
+        assertThat(ids()).as("둘째 ID는 자기 기록 시각으로 그 링크를 지운다").isEmpty();
+        assertThat(takedownRecords("YOUTUBE", YOUTUBE_ID))
+                .extracting(row -> row.get("takedown_id"))
+                .as("기록은 ID마다 한 줄씩")
+                .containsExactly(first, second);
+    }
+
+    /** c. 결과를 놓친 운영자가 같은 ID로 다시 실행하면, 알림 대상은 지운 링크 기록에서 다시 나오고 처리 결과는 지운 것이 없는 한 줄이다. */
+    @Test
+    void 결과를_놓친_뒤_같은_ID로_다시_실행하면_알림_대상에_두_아티스트가_다시_나오고_처리_결과는_빈_한_줄이다() throws IOException {
+        User other = newUser(UserRole.ARTIST, "runbook-lost-other@example.com");
+        insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+        insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "함께 한 공연");
+        String id = UUID.randomUUID().toString();
+        takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL");
+
+        List<Map<String, String>> rerun = takedown(id, "YOUTUBE", YOUTUBE_ID, "ALL");
+
+        assertThat(takedownResultRows(rerun))
+                .as("처리 결과")
+                .singleElement()
+                .satisfies(row -> assertThat(row.get("link_id")).isNull());
+        assertThat(rerun)
+                .as("알림 대상")
+                .filteredOn(row -> row.containsKey("deleted_at"))
+                .extracting(row -> row.get("artist_id"))
+                .containsExactlyInAnyOrder(
+                        artist.getId().toString(), other.getId().toString());
+    }
+
+    /** d. 같은 ID에 다른 값을 넣으면 값을 잘못 옮긴 것이다. 되돌리고 아무것도 바꾸지 않는다. */
+    @Test
+    void 같은_ID에_다른_플랫폼_영상_대상을_넣으면_되돌리고_링크도_기록도_바뀌지_않는다() throws IOException {
+        User other = newUser(UserRole.ARTIST, "runbook-mismatch-other@example.com");
+        String id = UUID.randomUUID().toString();
+        takedown(id, "YOUTUBE", YOUTUBE_ID, artist.getId().toString());
+        UUID otherVideo = insertRow(artist, "YOUTUBE", "AAAAAAAAA02", null, "다른 영상");
+        UUID vimeo = insertRow(artist, "VIMEO", "76979871", null, "Vimeo 영상");
+        UUID samePlace = insertRow(other, "YOUTUBE", YOUTUBE_ID, null, "다른 아티스트의 같은 영상");
+        String recordedAt = takedownRecords("YOUTUBE", YOUTUBE_ID).get(0).get("recorded_at");
+
+        List<List<String>> mismatches = List.of(
+                List.of("YOUTUBE", "AAAAAAAAA02", artist.getId().toString()),
+                List.of("VIMEO", "76979871", artist.getId().toString()),
+                List.of("YOUTUBE", YOUTUBE_ID, "ALL"),
+                List.of("YOUTUBE", YOUTUBE_ID, other.getId().toString()));
+        for (List<String> values : mismatches) {
+            List<String> echoes = new ArrayList<>();
+            List<Map<String, String>> rows = PerformanceVideoLinkRunbookSql.takedown(
+                    jdbcTemplate, id, values.get(0), values.get(1), values.get(2), echoes);
+
+            assertThat(takedownResultRows(rows)).as("결과 줄 " + values).isEmpty();
+            assertThat(echoes).as("안내 " + values).singleElement().asString().contains("다른 플랫폼·영상·대상으로 이미 기록돼 있다");
+        }
+
+        assertThat(ids()).as("남은 링크").containsExactlyInAnyOrder(otherVideo, vimeo, samePlace);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("기록 수")
+                .isOne();
+        assertThat(takedownRecords("YOUTUBE", YOUTUBE_ID)).singleElement().satisfies(row -> {
+            assertThat(row.get("takedown_id")).isEqualTo(id);
+            assertThat(row.get("artist_id")).isEqualTo(artist.getId().toString());
+            assertThat(row.get("recorded_at")).isEqualTo(recordedAt);
+        });
+    }
+
+    /** e. 대상이 아티스트가 아니면 기록이 남지 않아, 같은 ID로 맞는 대상을 넣어 다시 실행해도 막히지 않는다. */
+    @Test
+    void 아티스트가_아닌_대상은_기록을_남기지_않고_같은_ID로_맞는_대상을_넣어_다시_실행하면_성공한다() throws IOException {
+        User partner = newUser(UserRole.EVENT_PARTNER, "runbook-wrong-target@example.com");
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "사칭 영상");
+        String id = UUID.randomUUID().toString();
+        List<String> echoes = new ArrayList<>();
+
+        PerformanceVideoLinkRunbookSql.takedown(
+                jdbcTemplate, id, "YOUTUBE", YOUTUBE_ID, partner.getId().toString(), echoes);
+
+        assertThat(echoes).singleElement().asString().contains("기록하지 않았다");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("틀린 대상으로는 기록이 없다")
+                .isZero();
+        assertThat(ids()).containsExactly(link);
+
+        List<Map<String, String>> corrected =
+                takedown(id, "YOUTUBE", YOUTUBE_ID, artist.getId().toString());
+
+        assertThat(takedownResultRows(corrected))
+                .extracting(row -> row.get("link_id"))
+                .containsExactly(link.toString());
+        assertThat(ids()).isEmpty();
+        assertThat(takedownRecords("YOUTUBE", YOUTUBE_ID))
+                .extracting(row -> row.get("takedown_id"))
+                .containsExactly(id);
+    }
+
+    /** f. 같은 ID의 앞선 실행이 아직 커밋되지 않았으면(끊긴 접속을 서버가 아직 모름) 재실행은 잠금 대기로 실패하고 아무것도 바꾸지 않는다. */
+    @Test
+    void 같은_ID의_앞선_실행이_아직_열려_있으면_재실행은_잠금_대기_초과로_실패하고_아무것도_바뀌지_않는다() throws Exception {
+        UUID link = insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "신고된 영상");
+        String id = UUID.randomUUID().toString();
+        List<Step> steps = PerformanceVideoLinkRunbookSql.takedownSteps();
+        Map<String, String> variables = PerformanceVideoLinkRunbookSql.takedownVariables(
+                id, "YOUTUBE", YOUTUBE_ID, artist.getId().toString());
+
+        try (Connection holder = dataSource.getConnection();
+                Connection operator = dataSource.getConnection();
+                Statement holderStatement = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            holderStatement.execute(
+                    "INSERT INTO performance_video_link_takedowns (id, platform, video_id, artist_id, recorded_at)"
+                            + " VALUES ('" + id + "', 'YOUTUBE', '" + YOUTUBE_ID + "', '" + artist.getId()
+                            + "', now())");
+
+            assertThat(failureState(() -> PerformanceVideoLinkRunbookSql.run(operator, steps, variables)))
+                    .as("재실행의 잠금 대기 초과")
+                    .isEqualTo("55P03");
+            holder.rollback();
+        }
+
+        assertThat(ids()).as("재실행이 실패해 링크는 그대로").containsExactly(link);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("앞선 실행도 되돌려져 기록이 없다")
+                .isZero();
+        assertThat(takedownResultRows(
+                        takedown(id, "YOUTUBE", YOUTUBE_ID, artist.getId().toString())))
+                .as("새 접속의 재실행은 성공한다")
+                .extracting(row -> row.get("link_id"))
+                .containsExactly(link.toString());
+    }
+
+    @Test
+    void 신고_처리_SQL_블록은_열린_트랜잭션을_1분에_끊고_같은_ID_기록을_충돌_없이_넣고_값이_같은지_가른다() throws IOException {
+        String block = PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 SQL");
+
+        assertThat(block)
+                .contains("SET LOCAL idle_in_transaction_session_timeout = '1min';")
+                .contains("ON CONFLICT (id) DO NOTHING")
+                .contains("AS record_exists")
+                .contains("AS same_record")
+                .contains("\\if :same_record");
+        assertThat(PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 ID 만들기"))
+                .contains("SELECT gen_random_uuid() AS takedown_id");
     }
 
     @Test
@@ -355,36 +533,48 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 실패_표는_신고_처리_SQL의_COMMIT_중_끊김을_다시_실행하면_안_된다고_적고_기록_찾기로_안내하며_다시_실행해도_된다는_말은_외부_계정_삭제_SQL_줄에만_있다()
-            throws IOException {
+    void 실패_표는_신고_처리_SQL의_COMMIT_중_끊김을_같은_ID로_다시_실행하라고_적고_새_ID와_다른_값의_ID는_막는다고_적는다() throws IOException {
         String runbook = Files.readString(RUNBOOK);
-        String row = runbook.lines()
-                .filter(line -> line.startsWith("| 공연 영상 링크 신고 처리 SQL의 `COMMIT` 중에 끊겨"))
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("신고 처리 SQL의 COMMIT 중 끊김 줄이 없다"));
+        String commitRow = failureRow(runbook, "| 공연 영상 링크 신고 처리 SQL의 `COMMIT` 중에 끊겨");
+        String twiceRow = failureRow(runbook, "| 같은 신고를 두 번 처리하려 함 |");
+        String mixedRow = failureRow(runbook, "| 신고 처리 ID를 다른 신고의 값과 함께 넣음 |");
+        String externalRow = failureRow(runbook, "| 외부 계정 \"삭제 SQL\"의 `COMMIT` 중에 끊김");
 
-        assertThat(row)
-                .contains("다시 실행하면 안 된다")
-                .contains("신고 처리 기록 찾기")
-                .contains("takedown_id")
-                .contains("없을 때만 신고 처리 SQL을 실행한다");
+        assertThat(commitRow)
+                .contains("같은 신고 처리 ID로 다시 실행해도 된다")
+                .contains("새 기록을 만들지 않고 첫 기록 시각으로 지우므로")
+                .contains("다시 넣은 링크는 남는다")
+                .contains("알림 대상도 다시 나온다")
+                .contains("5초 뒤 잠금 대기로 실패하고")
+                .contains("2분 뒤 새 쓰기 접속에서 접수 기록의 같은 ID와 같은 값으로 다시 실행");
+        assertThat(twiceRow)
+                .contains("새 ID를 만들면 새 기록 시각이 잡혀 첫 처리 뒤 다시 넣은 링크까지 지운다")
+                .contains("신고 한 건에는 접수 때 만든 신고 처리 ID 하나만 쓴다");
+        assertThat(mixedRow).contains("그 ID의 기록과 값이 달라 되돌리고 아무것도 바꾸지 않는다");
+        assertThat(externalRow).contains("같은 연결 ID로 다시 실행해도 된다").contains("접수 기록의 연결 ID로 \"삭제 뒤 확인\"을 한다");
         assertThat(runbook.lines().filter(line -> line.contains("다시 실행해도 된다")).toList())
-                .as("다시 실행해도 된다고 적은 줄")
+                .as("다시 실행해도 된다고 적은 줄은 같은 ID(신고 처리)나 같은 연결 ID(외부 계정)를 말한다")
                 .isNotEmpty()
-                .allMatch(line -> line.contains("외부 계정 \"삭제 SQL\""));
-        assertThat(runbook).doesNotContain("신고 처리 SQL은 기록 한 줄을 더 남기고");
-        assertThat(section()).contains("신고 처리 SQL을 같은 신고에 다시 실행하지 않는다");
+                .allMatch(line -> line.contains("신고 처리 ID로") || line.contains("같은 연결 ID로"));
+        assertThat(runbook).doesNotContain("신고 처리 SQL은 기록 한 줄을 더 남기고").doesNotContain("다시 실행하면 안 된다. 다시 실행하면 새 기록 시각");
+    }
+
+    private static String failureRow(String runbook, String prefix) {
+        return runbook.lines()
+                .filter(line -> line.startsWith(prefix))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("실패 표에 줄이 없다: " + prefix));
     }
 
     @Test
-    void 기록_찾기_절은_읽기_전용_새_접속에서_하고_있으면_첫_기록으로_확인하고_없을_때만_신고_처리_SQL을_실행한다고_적는다() throws IOException {
-        String find = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 기록 찾기", "### 공연 영상 링크 신고 처리 뒤 확인");
+    void 기록_찾기_절은_문의_처리의_둘째_조회가_0줄일_때_쓰고_다시_실행할지는_이_결과로_정하지_않는다고_적는다() throws IOException {
+        String find = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 기록 찾기", "### 공연 영상 링크 알림 문구");
 
         assertThat(find)
-                .contains("읽기 전용 새 접속에서 한다")
-                .contains("그중 가장 이른 줄의 `takedown_id`")
-                .contains("신고 처리 SQL은 다시 실행하지 않는다")
-                .contains("그런 줄이 없으면 첫 처리는 반영되지 않았다");
+                .contains("\"공연 영상 링크 문의 처리\"에서 둘째 조회가 0줄일 때 쓴다")
+                .contains("읽기 전용 접속에서 한다")
+                .contains("다시 실행은 접수 기록의 신고 처리 ID로 한다")
+                .contains("`artist_id`가 빈 줄은 영상 전체 신고");
     }
 
     @Test
@@ -538,7 +728,9 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
             }
         }
 
-        assertThat(checked).as("BEGIN이 든 절").hasSize(4);
+        assertThat(checked)
+                .as("BEGIN이 든 절")
+                .containsExactly("## 삭제 SQL", "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 기록 만료 정리(앱 롤백 중)");
         assertThat(missing).as("Ctrl-D와 새 접속 안내가 없는 절").isEmpty();
         assertThat(runbook).as("ROLLBACK 문장으로 다시 시도하라는 안내").doesNotContain("`ROLLBACK;`");
         assertThat(between(runbook, "## 접속과 값 넣기", "## 접수 창구"))
@@ -656,9 +848,9 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     void 공연_영상_링크_절의_값은_prompt로_받고_슬래시_명령_줄에는_줄_끝_주석이_없고_새_두_블록도_이_절_안이다() throws IOException {
         String section = section();
         assertThat(section)
-                .as("신고 처리 SQL 블록과 확인 블록도 이 절 안이다")
+                .as("신고 처리 SQL 블록도 이 절 안이다")
                 .contains("\\prompt '사칭 대상 아티스트 ID(영상 전체면 ALL): ' target_artist_id")
-                .contains("\\prompt '신고 처리 기록 ID(takedown_id): ' takedown_id");
+                .contains("\\prompt '신고 처리 ID(takedown_id): ' takedown_id");
         List<String> offending = section.lines()
                 .filter(line -> line.stripLeading().startsWith("\\") && line.contains("--"))
                 .toList();
@@ -674,8 +866,8 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                         .toList())
                 .allMatch(line -> line.strip().matches("^\\\\unset \\w+$"));
         assertThat(section.lines().filter(line -> line.startsWith("\\set")))
-                .as("\\set 줄은 ON_ERROR_STOP과 input_ok 초기화뿐이다")
-                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on") || line.equals("\\set input_ok false"));
+                .as("\\set 줄은 ON_ERROR_STOP과, \\gset 앞에서 판단 변수를 false로 두는 줄뿐이다")
+                .allMatch(line -> line.equals("\\set ON_ERROR_STOP on") || line.matches("^\\\\set [a-z_]+ false$"));
         assertThat(offending).isEmpty();
     }
 
@@ -688,7 +880,8 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         assertThat(takedown)
                 .doesNotContain(":'platform'", ":'video_id'", ":'target_artist_id'")
                 .contains("\\bind :target_artist_id \\g")
-                .contains("\\bind :platform :video_id :target_artist_id \\g");
+                .contains("\\bind :takedown_id :platform :video_id :target_artist_id \\gset")
+                .contains("\\bind :takedown_id :platform :video_id :target_artist_id \\g");
     }
 
     @Test
@@ -724,10 +917,11 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 신고_처리_뒤_확인_SQL의_takedown_id는_psql_변수로_넘기는_그대로다() throws IOException {
-        assertThat(PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 뒤 확인"))
+    void 신고_처리_SQL의_takedown_id는_psql_변수로_넘기고_값을_문장에_붙이지_않는다() throws IOException {
+        assertThat(PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 SQL"))
                 .contains("WHERE id = $1::uuid")
                 .contains("\\bind :takedown_id \\g")
+                .contains("\\bind :takedown_id :platform :video_id :target_artist_id \\g")
                 .doesNotContain(":'takedown_id'");
     }
 
@@ -748,7 +942,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     @Test
     void 신고_처리_절은_결과가_언제나_한_줄_이상이라고_적지_않고_탈퇴한_대상은_0줄이라고_적는다() throws IOException {
         String runbook = Files.readString(RUNBOOK);
-        String takedown = between(runbook, "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+        String takedown = between(runbook, "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 기록 찾기");
 
         assertThat(takedown)
                 .doesNotContain("결과는 언제나 한 줄 이상이다")
@@ -758,7 +952,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
     @Test
     void 신고_처리_절은_대상이_아티스트가_아니거나_없으면_대상_재확인으로_적고_처리_완료로_회신하지_않는다고_적는다() throws IOException {
-        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 기록 찾기");
 
         assertThat(takedown)
                 .contains("`role`이 `ARTIST`가 아니면 사칭 대상을 잘못 특정했다")
@@ -767,10 +961,13 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 신고_처리_뒤_확인은_신고_처리_SQL을_마치고_2분_뒤에_돌린다고_적는다() throws IOException {
-        String verify = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
+    void 신고_처리_절은_2분_뒤_새_접속에서_같은_네_값으로_다시_실행하고_DB가_추가_트랜잭션을_1분_안으로_묶는다고_적는다() throws IOException {
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 기록 찾기");
 
-        assertThat(verify).contains("신고 처리 SQL을 마치고 2분 뒤에").contains("DB가 추가 트랜잭션을 1분 안으로 묶으므로");
+        assertThat(takedown)
+                .contains("2분 뒤 새 접속에서 같은 네 값으로 한 번 더 실행한다")
+                .contains("DB가 추가 트랜잭션을 1분 안으로 묶으므로")
+                .contains("2분 뒤 실행이 남은 줄을 지운다");
     }
 
     @Test
@@ -810,22 +1007,22 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
 
     @Test
     void 신고_처리_SQL_절은_형식_확인이_거짓이면_아무것도_실행하지_않고_대상_ID는_UUID_모양만_받는다고_적는다() throws IOException {
-        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 기록 찾기");
 
         assertThat(takedown)
-                .contains("첫 문장이 찾기와 같은 모양과 대상 아티스트 ID의 UUID 모양을 확인한다(`input_ok`). 거짓이면 아무것도 실행하지 않는다")
+                .contains("첫 문장이 찾기와 같은 모양과 신고 처리 ID·대상 아티스트 ID의 UUID 모양을 확인한다(`input_ok`). 거짓이면 아무것도 실행하지 않는다")
                 .contains("형식 확인은 `ALL`과 16진수 소문자·`-`로 된 36자(`8-4-4-4-12`)만 받는다")
                 .contains("빈 값은 형식 확인에서 거절한다")
                 .contains("\\if :input_ok");
     }
 
     @Test
-    void 신고_처리_뒤_확인의_상태_조회는_psql_변수를_쓰고_값을_붙여_넣는_SQL이_runbook에_없다() throws IOException {
+    void 신고_처리_SQL의_대상_계정_조회는_psql_변수를_쓰고_값을_붙여_넣는_SQL이_runbook에_없다() throws IOException {
         String runbook = Files.readString(RUNBOOK);
-        String verify = between(runbook, "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
+        String block = PerformanceVideoLinkRunbookSql.rawBlock("### 공연 영상 링크 신고 처리 SQL");
 
-        assertThat(verify)
-                .contains("SELECT status FROM users WHERE id = $1::uuid")
+        assertThat(block)
+                .contains("WHERE id = NULLIF($1::text, 'ALL')::uuid")
                 .contains("\\bind :target_artist_id \\g")
                 .doesNotContain(":'target_artist_id'");
         assertThat(runbook).doesNotContain("WHERE id = '<");
@@ -861,34 +1058,48 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
     }
 
     @Test
-    void 신고_처리_절은_링크를_지웠든_안_지웠든_확인을_마친_뒤_신고자에게_회신한다고_적는다() throws IOException {
-        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 뒤 확인");
+    void 신고_처리_절은_링크를_지웠든_안_지웠든_2분_뒤_같은_네_값으로_다시_실행하고_빈_한_줄이면_끝났다고_적는다() throws IOException {
+        String takedown = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 기록 찾기");
 
-        assertThat(takedown).contains("링크를 지웠든 안 지웠든").contains("확인을 마친 뒤 신고자에게 회신한다");
+        assertThat(takedown)
+                .contains("링크를 지웠든 안 지웠든 2분 뒤 새 쓰기 접속에서 같은 네 값으로 다시 실행한다")
+                .contains("처리 결과가 `link_id` 빈 한 줄이면 끝났다")
+                .contains("알림 대상 모두에게 알렸는지 확인하고 신고자에게 회신한다");
     }
 
     @Test
-    void 신고_처리_뒤_확인_절은_확인이_0줄일_때_대상_탈퇴_분기를_적는다() throws IOException {
-        String verify = between(Files.readString(RUNBOOK), "### 공연 영상 링크 신고 처리 뒤 확인", "### 공연 영상 링크 알림 문구");
+    void 신고_처리_뒤_확인_절은_없고_대상_탈퇴_분기는_신고_처리_절이_적는다() throws IOException {
+        String runbook = Files.readString(RUNBOOK);
+        String takedown = between(runbook, "### 공연 영상 링크 신고 처리 SQL", "### 공연 영상 링크 신고 처리 기록 찾기");
 
-        assertThat(verify).contains("`WITHDRAWN`이면 신고 처리 뒤 확인 전에 탈퇴했다").contains("\"대상 탈퇴\"");
+        assertThat(runbook).doesNotContain("### 공연 영상 링크 신고 처리 뒤 확인").doesNotContain("\"신고 처리 뒤 확인\"");
+        assertThat(takedown)
+                .contains("`status`가 `WITHDRAWN`이면 대상 아티스트가 이미 탈퇴했다")
+                .contains("2분 뒤 다시 실행 전에 탈퇴한 경우도 같다")
+                .contains("\"대상 탈퇴\"");
     }
 
+    /** 2분 뒤 같은 ID로 다시 실행하기 전에 대상이 탈퇴하면, 탈퇴 트리거가 그 기록을 지워 재실행은 기록하지 않고 아무것도 내지 않는다. */
     @Test
-    void 대상을_지정한_신고_처리_뒤_대상이_탈퇴하면_확인_SQL은_0줄이다() throws IOException {
+    void 대상을_지정한_신고_처리_뒤_대상이_탈퇴하면_같은_ID_재실행은_기록하지_않았다고_알리고_결과_줄이_없다() throws IOException {
         insertRow(artist, "YOUTUBE", YOUTUBE_ID, null, "사칭 영상");
-        List<Map<String, String>> takedown = takedownResultRows(
-                takedown("YOUTUBE", YOUTUBE_ID, artist.getId().toString()));
-        String takedownId = takedown.get(0).get("takedown_id");
+        String id = UUID.randomUUID().toString();
+        takedown(id, "YOUTUBE", YOUTUBE_ID, artist.getId().toString());
 
         changeStatus(artist, "WITHDRAWN");
+        List<String> echoes = new ArrayList<>();
+        List<Map<String, String>> rerun = PerformanceVideoLinkRunbookSql.takedown(
+                jdbcTemplate, id, "YOUTUBE", YOUTUBE_ID, artist.getId().toString(), echoes);
 
-        assertThat(verify(takedownId)).as("탈퇴가 신고 처리 기록을 지운 뒤의 확인 SQL").isEmpty();
-        assertThat(PerformanceVideoLinkRunbookSql.targetStatus(
-                        jdbcTemplate, artist.getId().toString()))
-                .as("그때 runbook의 대상 상태 조회")
+        assertThat(takedownResultRows(rerun)).as("재실행의 처리 결과").isEmpty();
+        assertThat(rerun)
+                .as("첫 결과(대상 계정)는 탈퇴 상태다")
                 .extracting(row -> row.get("status"))
                 .containsExactly("WITHDRAWN");
+        assertThat(echoes).singleElement().asString().contains("기록하지 않았다");
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM performance_video_link_takedowns", Long.class))
+                .as("탈퇴 트리거가 지운 기록")
+                .isZero();
     }
 
     /** psql은 형식 확인(input_ok)이 거짓이면 \if 안의 문장을 모두 건너뛴다. 값이 DB 변환·제약에 닿기 전에 멈춘다. */
@@ -959,20 +1170,21 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
         return PerformanceVideoLinkRunbookSql.lookup(jdbcTemplate, platform, videoId);
     }
 
-    /** runbook "공연 영상 링크 신고 처리 SQL" 절의 SQL을 세 값으로 돌린다. 영상 전체가 대상이면 "ALL"이다. */
+    /** runbook "공연 영상 링크 신고 처리 SQL" 절의 SQL을 새 신고 처리 ID와 세 값으로 돌린다. 영상 전체가 대상이면 "ALL"이다. */
     private List<Map<String, String>> takedown(String platform, String videoId, String targetArtistId)
             throws IOException {
         return PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, platform, videoId, targetArtistId);
     }
 
+    /** 접수 기록의 신고 처리 ID와 같은 네 값으로 돌린다(재실행). */
+    private List<Map<String, String>> takedown(
+            String takedownId, String platform, String videoId, String targetArtistId) throws IOException {
+        return PerformanceVideoLinkRunbookSql.takedown(jdbcTemplate, takedownId, platform, videoId, targetArtistId);
+    }
+
     /** runbook "공연 영상 링크 신고 처리 기록 찾기" 절의 SQL을 플랫폼과 영상 ID로 돌린다. */
     private List<Map<String, String>> takedownRecords(String platform, String videoId) throws IOException {
         return PerformanceVideoLinkRunbookSql.takedownRecords(jdbcTemplate, platform, videoId);
-    }
-
-    /** runbook "공연 영상 링크 신고 처리 뒤 확인" 절의 SQL을 신고 처리 기록 ID 하나로 돌린다. */
-    private List<Map<String, String>> verify(Object takedownId) throws IOException {
-        return PerformanceVideoLinkRunbookSql.verify(jdbcTemplate, takedownId);
     }
 
     private UUID insertLinkCreatedAt(User owner, String videoId, String createdAtSql) {
@@ -1003,10 +1215,11 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
                 .findFirst()
                 .orElse(-1);
         assertThat(cut).as("링크 삭제 문장").isPositive();
-        Map<String, String> variables = PerformanceVideoLinkRunbookSql.takedownVariables("YOUTUBE", YOUTUBE_ID, "ALL");
+        Map<String, String> variables =
+                new HashMap<>(PerformanceVideoLinkRunbookSql.takedownVariables("YOUTUBE", YOUTUBE_ID, "ALL"));
         List<String> failures = new CopyOnWriteArrayList<>();
         try (Connection takedown = dataSource.getConnection()) {
-            PerformanceVideoLinkRunbookSql.run(takedown, steps.subList(0, cut), variables);
+            PerformanceVideoLinkRunbookSql.runContinuing(takedown, steps.subList(0, cut), variables);
             Future<?> withdrawal = executor.submit(() -> {
                 String state = sqlState(() -> changeStatus(target, "WITHDRAWN"));
                 if (!"OK".equals(state)) {
@@ -1015,7 +1228,7 @@ class PerformanceVideoLinkTakedownRunbookTest extends PerformanceVideoLinkIntegr
             });
             awaitLockWaitOrDone("UPDATE users", withdrawal);
             try {
-                PerformanceVideoLinkRunbookSql.run(takedown, steps.subList(cut, steps.size()), variables);
+                PerformanceVideoLinkRunbookSql.runContinuing(takedown, steps.subList(cut, steps.size()), variables);
             } catch (SQLException e) {
                 failures.add("신고 처리 " + e.getSQLState());
             }
