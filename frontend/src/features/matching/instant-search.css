@@ -498,6 +498,17 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+/* 재생 실패 안내 (재생 주소를 받지 못함, 검색 결과 만료 등, NSU-267) */
+.rec-play-error {
+  position: relative;
+  margin: 10px 0 0 calc(var(--rank-w) + 76px);
+  color: var(--danger);
+  font-size: 13px;
+}
+/* 재생 주소를 받는 중: 버튼을 살짝 흐리게 (움직임 없이) */
+.rec-play[aria-busy='true'] {
+  opacity: 0.7;
+}
 .rec-note {
   margin: 0 20px 16px;
 }
@@ -574,7 +585,8 @@
   .rec-progress {
     max-width: none;
   }
-  .rec-progress {
+  .rec-progress,
+  .rec-play-error {
     margin-left: 0;
   }
 }

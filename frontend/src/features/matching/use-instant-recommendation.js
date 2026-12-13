@@ -1,11 +1,14 @@
 import { AUTH_API_MODE } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
 import { createInstantRecommendationApi } from './instant-recommendation-api.js';
+import { createAudioUrlFetcher } from './instant-playback.js';
 import { EMPTY_SELECTION, toRequestBody } from './music-conditions.js';
 import { createSearchRunner } from './instant-search-runner.js';
 import { saveDraft, stateFor } from './instant-search-state.js';
 
 const api = createInstantRecommendationApi({ mode: AUTH_API_MODE, authHeader: () => tokenStore.authHeader() });
+// 결과 곡의 재생 주소 받기 (서버 모드, 계약 02 §8.6, NSU-267)
+const fetchAudioUrl = createAudioUrlFetcher({ authHeader: () => tokenStore.authHeader() });
 // 앱 전체에서 하나 (화면이 다시 마운트돼도 검색 잠금이 남는다)
 const runSearch = createSearchRunner({ api });
 
@@ -32,5 +35,6 @@ export function useInstantRecommendation(state, setState, sessionKey) {
     // 지금 고른 조건이 마지막으로 검색한 조건과 다른지
     isChanged: (selection) => lastKey !== null && JSON.stringify(toRequestBody(selection)) !== lastKey,
     run: (selection) => runSearch({ selection, sessionKey, setState }),
+    fetchAudioUrl,
   };
 }

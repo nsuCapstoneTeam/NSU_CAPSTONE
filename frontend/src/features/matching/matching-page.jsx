@@ -257,7 +257,8 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
                     <RecommendationList
                       key={last.searchedAt}
                       items={results.recommendations}
-                      canPlay={state.isDemo}
+                      playback={state.isDemo ? 'demo' : results.isPlaybackEnabled ? 'stream' : null}
+                      fetchAudioUrl={state.fetchAudioUrl}
                       savedArtists={savedArtists}
                       showTrustLink={!state.isDemo}
                     />
