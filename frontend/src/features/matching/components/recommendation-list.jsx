@@ -2,17 +2,19 @@ import { useState } from 'react';
 import ArtistModal from './artist-modal.jsx';
 import RecommendationCard from './recommendation-card.jsx';
 import { FIRST_PAGE } from '../recommendation-card.js';
-import { previewTrackOf, waveBars } from '../song-preview.js';
+import { previewTrackOf, streamTrackOf, waveBars } from '../song-preview.js';
 import { useArtistProfiles } from '../use-artist-profiles.js';
 import useTrackPlayer from '../use-track-player.js';
 
 const VIZ_BARS = 40; // 카드 몸통에 깔리는 음파 막대 수
 
 // 추천 곡 목록 (NSU-126·90): 상위 10곡 → 더보기(서버를 다시 부르지 않음, 계약 02 §2.1)
-// items: recommendations[] (rank 오름차순), canPlay: 곡 듣기를 쓸 수 있는지 (지금은 체험 모드만, song-preview.js)
+// items: recommendations[] (rank 오름차순)
+// playback: 곡 듣기 방식. 'demo'(예시 박자 소리) · 'stream'(서버에서 원본 주소를 받아 재생, NSU-267) · null(재생 버튼 없음)
+// fetchAudioUrl(musicId, playbackToken): 'stream'일 때 재생 주소를 받는 함수 (instant-playback.js)
 // savedArtists: 관심 아티스트 (NSU-260). 없으면 카드에 [저장]을 그리지 않음
 // showTrustLink: 정보 모달에 확인 항목 화면 링크를 보일지 (서버 모드만)
-export default function RecommendationList({ items, canPlay = false, savedArtists = null, showTrustLink = false }) {
+export default function RecommendationList({ items, playback = null, fetchAudioUrl = null, savedArtists = null, showTrustLink = false }) {
   const [showAll, setShowAll] = useState(false);
   // 펼친 곡 (처음에는 1위를 펼쳐 둠, 한 번에 하나)
   const [openId, setOpenId] = useState(items[0]?.musicId ?? null);
@@ -35,7 +37,8 @@ export default function RecommendationList({ items, canPlay = false, savedArtist
     <>
       <ol className="rec-list">
         {shown.map((item) => {
-          const track = previewTrackOf(item, { canPlay });
+          const track =
+            playback === 'stream' && fetchAudioUrl ? streamTrackOf(item, fetchAudioUrl) : previewTrackOf(item, { canPlay: playback === 'demo' });
           const active = Boolean(track) && player.key === track.key;
           return (
             <RecommendationCard
@@ -51,9 +54,13 @@ export default function RecommendationList({ items, canPlay = false, savedArtist
                   active,
                   playing: active && player.playing,
                   position: active ? player.position : 0,
-                  duration: track.duration,
+                  // 듣는 곡은 파일에서 읽은 길이(재생기), 나머지는 곡 정보의 길이
+                  duration: active ? player.duration : track.duration,
                   viz: active ? waveBars(track, VIZ_BARS) : [],
                   level: player.level,
+                  loading: active && player.loading,
+                  error: player.error?.key === track.key ? player.error.text : null,
+                  revised: player.revised.includes(track.key),
                   onToggle: () => player.toggle(track),
                 }
               }

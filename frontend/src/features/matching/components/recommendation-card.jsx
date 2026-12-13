@@ -18,7 +18,8 @@ import useMusicMotion from '../use-music-motion.js';
 // 어두운 카드 위에 순위·재생 버튼·제목·아티스트·장르를 두고, 오른쪽 음악 유사도 뒤에만 장르 색 물결을 깐다.
 // item: recommendations[] 원소, expanded: 자세히 펼침, onToggle: 펼치기·접기
 // genres: 이 아티스트의 장르 코드 (프로필에서, 모르면 []). 색과 장르 표시에만 쓴다
-// player: { active, playing, position, duration, viz, level, onToggle } 또는 null (곡 듣기를 쓸 수 없을 때)
+// player: { active, playing, position, duration, viz, level, loading, error, revised, onToggle } 또는 null (곡 듣기를 쓸 수 없을 때)
+//   loading: 재생 주소를 받는 중, error: 재생 실패 안내 글, revised: 재생 주소를 받을 때 음원이 바뀐 곡이었는지 (NSU-267)
 // save: { saved, pending, onToggle } 관심 아티스트 저장 (NSU-260) 또는 null
 // onOpenArtist: 아티스트 이름·사진을 누르면 정보 모달을 엶 (NSU-260) 또는 null
 //   viz: 카드 몸통에 깔리는 음파 막대 높이 (song-preview.js waveBars), level(): 지금 들리는 소리 크기 (use-track-player.js)
@@ -50,7 +51,8 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
   const clipId = `rec-clip-${svgId}`;
   const [imageFailed, setImageFailed] = useState(false);
   const similarity = similarityText(item.matching?.musicSimilarity);
-  const note = availabilityNote(item.availability);
+  // 재생 주소를 받을 때 음원이 바뀌었으면 목록의 값 대신 그 값으로 안내 (계약 02 §2.5)
+  const note = availabilityNote(player?.revised ? 'MUSIC_REVISED' : item.availability);
   const reasons = orderedReasons(item.matching?.reasons);
   const conditions = conditionNames(item.eligibility?.passedConditions);
   const trust = trustSummary(item.trustProfile);
@@ -156,6 +158,7 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
             type="button"
             className="rec-play"
             aria-pressed={playing}
+            aria-busy={player.loading || undefined}
             aria-label={`${title} 듣기`}
             onClick={player.onToggle}
           >
@@ -274,8 +277,16 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
           >
             <span style={{ transform: `scaleX(${progressPercent(player.position, player.duration) / 100})` }} />
           </span>
-          <time>{playbackText(player.position, player.duration)}</time>
+          <time>{player.loading ? '곡을 불러오는 중' : playbackText(player.position, player.duration)}</time>
         </div>
+      )}
+      {player?.error && (
+        <p
+          className="rec-play-error"
+          role="alert"
+        >
+          {player.error}
+        </p>
       )}
 
       </div>

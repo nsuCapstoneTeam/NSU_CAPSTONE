@@ -67,12 +67,16 @@ function parseJson(text) {
 }
 
 // 응답 → 화면이 쓰는 목록. recommendations가 배열이 아니면 읽지 못한 것으로 본다. rank 오름차순으로 맞춘다
+// isPlaybackEnabled: 서버가 곡 재생 주소를 발급하는지 (§8.3, NSU-267). 원소의 playbackToken은 그대로 둔다(메모리에만)
 export function toResults(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.recommendations)) {
     throw new InstantRecommendationApiError('INVALID_RESPONSE');
   }
   const items = data.recommendations.filter((item) => item && typeof item === 'object' && item.music && item.artist);
-  return { recommendations: [...items].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)) };
+  return {
+    isPlaybackEnabled: data.isPlaybackEnabled === true,
+    recommendations: [...items].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)),
+  };
 }
 
 function createServerApi({ fetchImpl, authHeader, timeoutMs, now }) {

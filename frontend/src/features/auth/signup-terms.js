@@ -189,7 +189,8 @@ export const REQUIRED_TERM_VERSIONS = SIGNUP_TERMS.map(({ id, version }) => ({ i
 // { type: 'ref', term, block }: 약관 term의 본문에서 block('table' 또는 '처리 위탁'처럼 그 글자로 시작하는 목록 줄)을 가져옴
 // playback: true인 블록·행은 곡 재생(NSU-87)이 배포에 들어갈 때만 보임 (부록 B "화면에 옮길 때")
 
-// 곡 재생(원본 재생 주소 발급, NSU-87)이 이 배포에 들어 있는지. 들어가는 배포에서 true로 바꿈
+// 곡 재생(원본 재생 주소 발급: 행사 추천 NSU-87, 검색창 즉시 추천 NSU-219)이 이 배포에 들어 있는지.
+// 서버의 재생 스위치(MUSIC_PLAYBACK_ENABLED)를 켜는 배포에서 true로 바꿈
 export const PLAYBACK_IN_DEPLOY = false;
 
 export const PRIVACY_EFFECTIVE_DATE = '<시행일>';
@@ -224,7 +225,7 @@ const PRIVACY_SECTIONS_SOURCE = [
           ],
           {
             playback: true,
-            cells: ['재생 주소 발급 기록(주소를 받은 회원, 행사, 곡, 발급 시각)', '재생 확인', '<초기화 날짜>까지'],
+            cells: ['재생 주소 발급 기록(주소를 받은 회원, 행사 추천에서 받았으면 그 행사, 곡, 발급 시각)', '재생 확인', '<초기화 날짜>까지'],
           },
         ],
       },
@@ -271,7 +272,7 @@ const PRIVACY_SECTIONS_SOURCE = [
       {
         type: 'p',
         playback: true,
-        text: '원본 재생 주소는 그 곡이 최신 추천 결과에 들어간 행사를 등록한 행사 관계자만 받을 수 있습니다.',
+        text: '원본 재생 주소는 그 곡이 최신 추천 결과에 들어간 행사를 등록한 행사 관계자와, 검색창 즉시 추천에서 그 곡을 받은 행사 관계자(받은 뒤 24시간 안)만 받을 수 있습니다.',
       },
     ],
   },

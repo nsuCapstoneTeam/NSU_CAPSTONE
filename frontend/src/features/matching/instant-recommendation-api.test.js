@@ -63,7 +63,7 @@ const ITEM = buildDemoInstantResults({ mood: 'CALM' }).recommendations[0];
 describe('요청 (계약 02 §8.1·§8.2)', () => {
   it('POST 한 번에 고른 필드만 보내고, 장르는 표 순서다', async () => {
     const { fetchImpl, calls } = fakeFetch({ body: { recommendations: [] } });
-    assert.deepEqual(await serverApi(fetchImpl).search(SELECTION), { recommendations: [] });
+    assert.deepEqual(await serverApi(fetchImpl).search(SELECTION), { isPlaybackEnabled: false, recommendations: [] });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].path, INSTANT_RECOMMENDATION_PATH);
     assert.equal(calls[0].path, '/api/v1/instant-recommendations');
