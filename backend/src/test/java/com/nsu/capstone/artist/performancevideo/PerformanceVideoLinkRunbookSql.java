@@ -154,6 +154,15 @@ public final class PerformanceVideoLinkRunbookSql {
                 (ConnectionCallback<List<Map<String, String>>>) connection -> run(connection, steps, variables));
     }
 
+    /** "신고 처리 기록 찾기" 절(읽기 전용)의 SQL을 플랫폼과 영상 ID로 돌린다. 기록을 `recorded_at` 순으로 돌려준다. */
+    static List<Map<String, String>> takedownRecords(JdbcTemplate jdbc, String platform, String videoId)
+            throws IOException {
+        List<Step> steps = steps(rawBlock("### 공연 영상 링크 신고 처리 기록 찾기"));
+        Map<String, String> variables = Map.of("platform", platform, "video_id", videoId);
+        return jdbc.execute(
+                (ConnectionCallback<List<Map<String, String>>>) connection -> run(connection, steps, variables));
+    }
+
     static Map<String, String> takedownVariables(String platform, String videoId, String targetArtistId) {
         return Map.of("platform", platform, "video_id", videoId, "target_artist_id", targetArtistId);
     }

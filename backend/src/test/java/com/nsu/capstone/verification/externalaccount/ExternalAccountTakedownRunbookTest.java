@@ -200,7 +200,46 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
     void 접속과_값_넣기는_붙이기_전에_한_줄인지_확인하는_명령을_적는다() throws IOException {
         String section = sectionBody(Files.readString(RUNBOOK), "## 접속과 값 넣기");
 
-        assertThat(section).contains("pbpaste | LC_ALL=C tr -d '[:print:]' | wc -c");
+        assertThat(section)
+                .contains("pbpaste | LC_ALL=C tr -d '\\040-\\176\\200-\\377' | wc -c")
+                .doesNotContain("[:print:]");
+    }
+
+    /** 문서의 한 줄 확인 명령을 pbpaste만 입력으로 바꿔 실제 셸에서 돌린다. 한글 이메일은 0, 개행·탭·제어 문자는 0이 아니다. */
+    @Test
+    void 한_줄_확인_명령은_ASCII와_한글_이메일은_0바이트_개행_탭_제어_문자는_1바이트_이상으로_센다() throws Exception {
+        String section = sectionBody(Files.readString(RUNBOOK), "## 접속과 값 넣기");
+        Matcher command = Pattern.compile("`pbpaste \\| ([^`]+)`").matcher(section);
+        assertThat(command.find()).as("문서의 한 줄 확인 명령").isTrue();
+        String pipeline = command.group(1);
+
+        assertThat(countLeftover(pipeline, "artist@example.com"))
+                .as("ASCII 이메일")
+                .isZero();
+        assertThat(countLeftover(pipeline, "한글@example.com"))
+                .as("한글 이메일(UTF-8)")
+                .isZero();
+        assertThat(countLeftover(pipeline, "a b@example.com")).as("공백도 보이는 글자다").isZero();
+        assertThat(countLeftover(pipeline, "artist@example.com\n")).as("끝 개행").isEqualTo(1);
+        assertThat(countLeftover(pipeline, "artist@example.com\nrest"))
+                .as("둘째 줄")
+                .isEqualTo(1);
+        assertThat(countLeftover(pipeline, "artist\t@example.com")).as("탭").isEqualTo(1);
+        assertThat(countLeftover(pipeline, "artist@example.com" + (char) 7))
+                .as("제어 문자")
+                .isEqualTo(1);
+    }
+
+    private static long countLeftover(String pipeline, String input) throws Exception {
+        Process process = new ProcessBuilder("sh", "-c", pipeline)
+                .redirectErrorStream(true)
+                .start();
+        try (java.io.OutputStream stdin = process.getOutputStream()) {
+            stdin.write(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(process.waitFor()).as("명령 종료 코드: " + output).isZero();
+        return Long.parseLong(output.strip());
     }
 
     /**
@@ -267,7 +306,7 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
             }
             checkedBlocks++;
         }
-        assertThat(checkedBlocks).as("검사한 prompt 블록 수").isGreaterThanOrEqualTo(10);
+        assertThat(checkedBlocks).as("검사한 prompt 블록 수(신고 처리 기록 찾기 포함)").isGreaterThanOrEqualTo(11);
     }
 
     /** 형식 확인이 참이면 뒤 단계(표지 문장)가 돌아 한 줄이 나오고, 거짓이면 psql의 \if처럼 거기서 멈춘다. */
@@ -303,7 +342,8 @@ class ExternalAccountTakedownRunbookTest extends ExternalAccountIntegrationTestB
 
         assertThat(writeSections)
                 .containsExactly("삭제 SQL", "공연 영상 링크 신고 처리 SQL", "공연 영상 링크 신고 처리 뒤 확인", "공연 영상 링크 기록 만료 정리(앱 롤백 중)");
-        assertThat(readSections).containsExactly("대상 찾기", "삭제 뒤 확인", "공연 영상 링크 찾기", "공연 영상 링크 문의 처리");
+        assertThat(readSections)
+                .containsExactly("대상 찾기", "삭제 뒤 확인", "공연 영상 링크 찾기", "공연 영상 링크 신고 처리 기록 찾기", "공연 영상 링크 문의 처리");
         assertThat(readRow).contains("psql.sh`").doesNotContain("--write");
         for (String name : writeSections) {
             assertThat(sectionBody(runbook, headingOf(name)))

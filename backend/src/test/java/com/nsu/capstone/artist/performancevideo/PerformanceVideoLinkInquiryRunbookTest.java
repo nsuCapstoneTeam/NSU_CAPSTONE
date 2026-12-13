@@ -244,7 +244,67 @@ class PerformanceVideoLinkInquiryRunbookTest extends PerformanceVideoLinkIntegra
         assertThat(section()).contains("회신 전에 접수 기록에서 그 영상 ID를 찾는다");
     }
 
+    /**
+     * 첫 조회의 형식 확인은 가입이 저장할 수 있는 이메일을 모두 받는다: 앞뒤 공백을 뗀 길이 3~320자, '@' 포함, 제어 문자 없음, 한글 등 ASCII가 아닌 글자
+     * 허용. 321자(users.email 칸을 넘는 값)나 '@' 없음, 개행·탭은 거절한다. 거절은 오류 없이 뒤 단계를 건너뛰는 것이다.
+     */
+    @Test
+    void 첫_조회_형식_확인은_320자와_한글_이메일을_받고_321자_골뱅이_없음_개행_탭은_거절한다() throws IOException {
+        Step check = inquiryStatements().get(0).stream()
+                .filter(Step::checksInput)
+                .findFirst()
+                .orElseThrow();
+        String local320 = "a".repeat(320 - "@x.kr".length());
+
+        assertThat(emailPasses(check, local320 + "@x.kr")).as("320자").isTrue();
+        assertThat(emailPasses(check, "한글@example.com")).as("한글 이메일").isTrue();
+        assertThat(emailPasses(check, "a@b")).as("3자").isTrue();
+        assertThat(emailPasses(check, "  artist@example.com  ")).as("앞뒤 공백").isTrue();
+        assertThat(emailPasses(check, "a" + local320 + "@x.kr")).as("321자").isFalse();
+        assertThat(emailPasses(check, "artist.example.com")).as("골뱅이 없음").isFalse();
+        assertThat(emailPasses(check, "@a")).as("2자").isFalse();
+        assertThat(emailPasses(check, "artist@example.com\nrest@example.com"))
+                .as("개행")
+                .isFalse();
+        assertThat(emailPasses(check, "artist\t@example.com")).as("탭").isFalse();
+        assertThat(emailPasses(check, "artist@example.com" + (char) 7))
+                .as("제어 문자")
+                .isFalse();
+        assertThat(emailPasses(check, "")).as("빈 값").isFalse();
+        assertThat(emailPasses(check, ":artist_email")).as("취소된 prompt의 이름 글자").isFalse();
+    }
+
+    @Test
+    void 가입_이메일이_320자인_계정도_첫_조회가_찾는다() throws IOException {
+        String email = "a".repeat(320 - "@x.kr".length()) + "@x.kr";
+        User longEmail = newUser(UserRole.ARTIST, email);
+
+        List<Map<String, String>> found = query(inquiryStatements().get(0), email);
+
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).get("artist_id")).isEqualTo(longEmail.getId().toString());
+    }
+
+    @Test
+    void 첫_조회_결과_표는_role이_ARTIST가_아니면_끝낸다고_적고_SUSPENDED도_끝낸다고_적는다() throws IOException {
+        String section = section();
+
+        assertThat(section)
+                .contains(
+                        "| 첫 조회의 `role`이 `ARTIST`가 아님 | 공연 영상 링크는 아티스트 계정만 넣는다고 회신하고 끝낸다. 둘째 조회와 다시 넣으라는 안내를 하지 않는다 |")
+                .contains("| 첫 조회의 `status`가 `SUSPENDED` | 정지 중에는 링크를 넣을 수 없다고 회신하고 끝낸다");
+        assertThat(section.indexOf("| 첫 조회의 `role`이"))
+                .as("role 줄이 둘째 조회 줄보다 앞이다")
+                .isLessThan(section.indexOf("| 둘째 조회의 줄이 `listed_now` 참 |"));
+    }
+
     // ---- 도우미 ----
+
+    /** 형식 확인이 참이면 뒤 단계(표지 문장)가 돌아 한 줄이 나오고, 거짓이면 psql의 \if처럼 거기서 멈춘다. */
+    private boolean emailPasses(Step check, String email) {
+        List<Step> steps = List.of(check, new Step("SELECT 1 AS reached", List.of(), false));
+        return !query(steps, email).isEmpty();
+    }
 
     /** 지운 링크 기록 하나를 넣는다. 정리 트리거가 커밋 때 만료 기록을 바로 지우지 않게 트리거를 끈 트랜잭션에서 넣는다. */
     private void insertRecord(User owner, String platform, String videoId, String age) {
