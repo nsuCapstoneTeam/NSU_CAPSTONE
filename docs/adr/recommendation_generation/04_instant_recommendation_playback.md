@@ -22,13 +22,13 @@
 | D2 | 받은 것의 증명 | 재생 표. 즉시 추천 응답을 만들 때 곡마다 회원·곡·음원 버전·만료 시각을 HMAC-SHA256으로 서명한 표를 싣는다. 재생 주소 요청은 그 표를 다시 보낸다. 서버는 표를 저장하지 않는다 | Rationale D2 |
 | D3 | 표 형식과 서명 키 | 표는 49바이트를 base64url(채움 없음)로 쓴 66자다: 형식 버전(1) ‖ 음원 버전(8) ‖ 만료 시각(초, 8) ‖ HMAC(32). 회원과 곡은 표에 넣지 않고 서명에만 넣는다(요청의 로그인 회원과 경로의 곡으로 맞춘다). 키는 새 비밀 값 `MUSIC_PLAYBACK_TOKEN_SECRET`(Base64, 디코드해 32바이트 이상)이다. 재생 스위치가 켜져 있는데 키가 없거나 맞지 않으면 서버가 시작하지 않는다. 꺼져 있으면 키가 없어도 된다 | Rationale D3 |
 | D4 | 표의 유효 기간 | 발급 후 24시간(고정값). 계약은 "고정값이며 바뀔 수 있고, 화면은 계산하지 않는다"고 적는다 | Rationale D4 |
-| D5 | API | `GET /api/v1/instant-recommendations/music/{musicId}/audio-url`. 표는 `Playback-Token` 머리글에 싣는다. 역할은 EVENT_PARTNER다. 응답은 02 §2.5와 같다(`url`, `expiresAt`, `availability`) | Rationale D5 |
+| D5 | API | `GET /api/v1/instant-recommendations/music/{musicId}/audio-url`. 표는 `Playback-Token` 머리글에 싣는다. 역할은 EVENT_PARTNER다. 응답은 02 §2.5와 같다(`url`, `expiresAt`, `availability`). `HEAD`는 두 재생 주소 경로(02 §2.5·§8.6) 모두 `405`이고 한도·서명·기록이 없다(Spring MVC가 `GET` 경로에 보내는 `HEAD`가 본문 없이 기록만 남기는 것을 막는다, 2026-12-13 PR #454 리뷰) | Rationale D5 |
 | D6 | 검사 순서와 오류 | 인증 → 머리글의 거절 문자(서버가 인자를 읽을 때) → 역할 → 한도 → 스위치 → 경로 → 머리글 모양 → 표 → 판정·서명·기록(아래 요청 흐름). 머리글이 없거나 base64url 문자가 아니면 `400 VALIDATION_ERROR`, 표가 이 회원·이 곡·지금에 맞지 않으면 새 코드 `409 INSTANT_RECOMMENDATION_EXPIRED`다. 판정·서명·기록은 ADR 03 D6·D8에서 행사·결과 단계를 뺀 것이다 | Rationale D6 |
 | D7 | 재생 기록 | `audio_url_issuances`에 `source = 'INSTANT_RECOMMENDATION'`, 결과 칸 NULL로 쓴다. V42가 출처 CHECK를 바꾸고 "즉시 추천 행은 결과 칸이 비어 있다" CHECK를 더한다. 탈퇴 삭제는 출처와 관계없이 이미 걸린다 | ADR 03 D7·D9, Rationale D7 |
 | D8 | 요청 한도 | 행사 추천의 재생 주소와 같은 `AUDIO_URL`을 함께 쓴다(계정마다 한 통) | user_request_limit/00 95행, Rationale D8 |
 | D9 | 즉시 추천 응답 | 최상위 `isPlaybackEnabled`(boolean)와 곡마다 `playbackToken`(문자열 또는 `null`)을 더한다. 스위치가 꺼져 있으면 `isPlaybackEnabled: false`이고 모든 `playbackToken`이 `null`이다. 필드 추가라 지금 화면을 깨지 않는다 | 00 §1·§3, ADR 03 D2, Rationale D9 |
 | D10 | 시연 공개 쓰기 필터 | 예외를 더하지 않는다. 이 `GET`은 필터를 지나가고, 허용 목록 밖의 EVENT_PARTNER도 재생 주소를 받으며 자기 재생 기록을 남긴다 | identity_verification/00 40행, Rationale D10 |
-| D11 | 로그와 캐시 | 표와 주소를 로그·예외 메시지·`toString`에 남기지 않는다. 표 검사 실패는 형식·서명이 틀렸을 때만 `WARN`(회원, 곡, 이유)이고 만료는 남기지 않는다. 두 응답(`POST` 즉시 추천, 이 `GET`) 모두 `Cache-Control: no-store`다 | ADR 03 D11, logging/00, Rationale D11 |
+| D11 | 로그와 캐시 | 앱 코드는 표와 주소를 로그·예외 메시지·`toString`에 넣지 않는다. 방화벽이 머리글을 거절하며 만든 예외(`RequestRejectedException`)는 머리글 원문을 메시지에 담지만, `GlobalExceptionHandler`가 로그 없이 `400 VALIDATION_ERROR`로 바꾼다(P6이 응답과 로그를 확인한다). 표 검사 실패는 형식·서명이 틀렸을 때만 `WARN`(회원, 곡, 이유)이고 만료는 남기지 않는다. 두 응답(`POST` 즉시 추천, 이 `GET`) 모두 `Cache-Control: no-store`다 | ADR 03 D11, logging/00, Rationale D11 |
 | D12 | 처리방침과 SSOT | 처리방침(demo_environment/00 부록 B)의 재생 기록 항목과 "원본 재생 주소를 받는 사람" 문장을 즉시 추천에 맞게 고친다. SSOT `STORAGE-103`·`SEC-119`·`AI-031` 다음 리비전 초안은 지휘 세션에 파일로 보낸다(팀 확인 전). 아티스트의 AI 분석 동의 문구는 v2로 올리고 v1 동의도 유효로 두며, 외부 공개 전 조건을 둔다 | 인계 문서, SSOT 0.4절, 2026-12-13 사용자 결정 nsu-219-consent-scope |
 
 ### 2026-12-16 재배포
@@ -57,7 +57,7 @@
 - SSOT `STORAGE-103`(v1.12)은 원본을 Signed URL(10분)로 주고, 재생할 때 발급하며 재생 기록을 남기게 했다. 받는 사람은 "그 곡이 최신 추천 결과에 있는 행사를 등록한 EVENT_PARTNER"다. 즉시 추천은 이 문장 뒤에 정해져 받는 사람에 없다. 이 ADR은 즉시 추천으로 그 곡을 받은 EVENT_PARTNER를 더하고, SSOT 다음 리비전 초안으로 팀 확인을 받는다(D12).
 - ADR 01 2절 5번은 즉시 추천의 첫 판에 재생을 넣지 않고 NSU-219에 맡겼다. `musicId`만으로 주소를 주는 방식은 결과를 받았는지와 당시 음원 버전을 증명할 수 없어 제외됐다(2026-12-07 NSU-87 질문 파일).
 - ADR 03은 스위치, `AudioUrls`, 재생 기록 표, 판정을 NSU-219가 그대로 쓰게 만들었다(D1·D7, 넘기는 것).
-- 2026-12-13 사용자 결정: "2, 시연은 예외로 api먼저 구현해". 12-16 재배포를 목표로 이 API를 지금 만든다. 스위치 기본값은 꺼짐 그대로이고, 켜는 것은 사람 승인이다. "시연은 예외로"가 가리키는 NSU-104 없이 시연에서 재생을 켜는 예외는 팀 합의 전이라 이 ADR이 정하지 않는다.
+- 2026-12-13 사용자 결정: "2, 시연은 예외로 api먼저 구현해". 12-16 재배포를 목표로 이 API를 지금 만든다. 스위치 기본값은 꺼짐 그대로이고, 켜는 것은 사람 승인이다. "시연은 예외로"가 가리키는 NSU-104 없이 시연에서 재생을 켜는 예외는 같은 날 사용자가 승낙했다: 시연 서버에서 시연하는 동안에만 켜고 끝나면 끈다(runbook §3.6, ADR 03 D2). 받는 사람 확대(D12)의 팀 결정은 이 예외에 들어 있지 않다.
 
 ### 지금 코드 (2026-12-13 `main` 6ff64874)
 
@@ -247,6 +247,7 @@ ADR 03 D11을 그대로 따른다. 다른 안은 따로 두지 않았다.
 - 표와 주소는 로그·예외 메시지·`toString`에 남기지 않는다. 표를 담는 record(서비스 결과의 곡 원소, 응답 원소)는 `toString`에서 표를 가린다.
 - 표 검사 실패 중 형식(`FORMAT`)과 서명(`SIGNATURE`)은 `WARN`으로 회원 ID, 곡 ID, 이유만 남긴다. 위조 시도와 키 교체를 알아보기 위해서다. 남의 표나 다른 곡의 표는 서명이 맞지 않아 `SIGNATURE`로 남는다(회원과 곡은 서명 입력이다). 만료는 정상 흐름이라 남기지 않는다.
 - 발급 성공마다 로그를 남기지 않는다(재생 기록이 그 역할이다).
+- 머리글의 거절 문자(U+0085 등)는 Spring Security 방화벽이 `Playback-Token`을 읽을 때 `RequestRejectedException`으로 거절하고, 그 메시지에는 머리글 원문(표)이 들어간다. 프레임워크가 만든 메시지라 앱이 고칠 수 없다. 장치는 `GlobalExceptionHandler`가 메시지와 원인을 로그에 남기지 않고 `400`으로 답하는 것이다(멱등 키와 같은 장치, 14 §7.1). 원문 없는 예외로 감싸지 않았다. 감싸려면 방화벽 검사 앞에 필터를 더 둬야 하는데, 이 예외가 로그에 닿는 길은 이 처리기 하나다. 한계: `org.springframework.web`을 `DEBUG`로 올리면 Spring MVC가 처리한 예외의 원문을 남기므로 운영에서는 올리지 않는다(지금 기본 `INFO`). P6이 실제 Tomcat으로 응답과 로그에 표가 없는지 확인한다(2026-12-13 PR #454 리뷰).
 - 두 응답 모두 Spring Security 기본 보안 머리글의 `Cache-Control: no-store`다. 원본 응답의 `no-store`는 ADR 03 D11의 객체 메타데이터 그대로다.
 
 ### D12 처리방침과 SSOT
@@ -425,7 +426,7 @@ ALTER TABLE audio_url_issuances
 - 결과·곡 FK(`fk_audio_url_issuances_result_item`)는 결과 칸이 NULL이면 검사하지 않는다(`MATCH SIMPLE`). 즉시 추천 행의 곡은 `music_id` FK가 지킨다.
 - 탈퇴 삭제는 바꾸지 않는다. V25 트리거와 V41 `withdraw_account`가 출처와 관계없이 회원으로 지운다.
 - 새 인덱스는 없다. 회원별·곡별 조회는 V25의 두 인덱스를 쓴다.
-- 롤백: 앱을 이전 버전으로 되돌려도 V42를 남긴다. 이전 앱은 V42와 호환된다(행사 추천 행만 쓴다). 되돌린 뒤에도 즉시 추천 행은 남고 탈퇴 때 지워진다. 재생 기록은 권리 신고 때 누가 주소를 받았는지 확인하는 근거라 롤백으로 지우지 않는다. 두 CHECK를 V25의 식으로 되돌리는 것은 `SELECT count(*) FROM audio_url_issuances WHERE source = 'INSTANT_RECOMMENDATION'`이 0일 때만 한다. 1 이상이면 되돌리지 않고 멈춘다(행을 지우는 롤백은 없다).
+- 롤백: 앱만 이전 버전으로 되돌리고 V42는 남긴다. 이전 앱은 V42와 호환된다(행사 추천 행만 쓴다). 되돌린 뒤에도 즉시 추천 행은 남고 탈퇴 때 지워진다. 재생 기록은 권리 신고 때 누가 주소를 받았는지 확인하는 근거라 롤백으로 지우지 않는다. 두 CHECK를 손으로 V25의 식으로 되돌리지 않는다. Flyway 이력에 V42 성공이 남아 같은 앱을 다시 배포해도 V42가 돌지 않으므로, 스위치를 켠 뒤 첫 즉시 추천 재생 기록이 `ck_audio_url_issuances_source` 위반으로 실패한다. CHECK를 바꿔야 할 일이 생기면 새 번호의 마이그레이션으로 한다(2026-12-13 PR #454 리뷰).
 
 ### 설정
 
@@ -460,6 +461,7 @@ API 통합 테스트(`InstantAudioUrlApiIntegrationTest`, Testcontainers Postgre
 | P13 | 한도 | 행사 추천의 재생 주소(§2.5)와 섞어 31번째 요청은 `429`이고 `Retry-After`는 2 이하다 |
 | P14 | 로그 | P1~P13의 로그 어디에도 표와 주소 문자열이 없다 |
 | P15 | 시연 서버 | `DEMO`에서 허용 목록 밖 EVENT_PARTNER도 `200`이고 기록 1행이 남는다 |
+| P16 | `HEAD` | 스위치를 켜고 맞는 표를 실어 보낸 `HEAD`는 즉시 추천(§8.6)과 행사 추천(§2.5) 두 경로 모두 `405`이고 `Allow`에 `GET`이 있다. 서명·기록·한도 차감이 0회다. ARTIST의 `HEAD`도 `405`다(역할보다 먼저) |
 
 그 밖의 테스트:
 

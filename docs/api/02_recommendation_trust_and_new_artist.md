@@ -322,12 +322,14 @@ Authorization: Bearer {accessToken}
 - 행사가 취소됐거나 시작했어도 등록자는 주소를 받는다(행사 상태 검사 없음, [ADR event_management/04](../adr/event_management/04_event_content_invariants_and_access.md) 6번).
 - 이 API의 응답과, 그 주소로 S3가 내주는 원본 응답(`Range` 요청 포함)에는 `Cache-Control: no-store`가 있고, 서버는 주소를 로그에 남기지 않는다. 주소를 가진 사람은 만료까지 원본을 받을 수 있기 때문이다.
 - 같은 요청을 다시 보내면 새 주소와 새 재생 기록이 생긴다. 멱등성 키는 받지 않으며, 재시도해도 요청 한도 1건과 기록 1건이 늘 뿐이라 안전하다.
+- `HEAD`는 `405`다. Spring MVC는 `GET` 경로에 `HEAD`도 보내므로, 막지 않으면 본문(주소) 없이 한도·서명·재생 기록만 생긴다(2026-12-13 PR #454 리뷰). §8.6도 같다.
 - `503 PLAYBACK_UNAVAILABLE`은 스위치 꺼짐, 서명 실패, 기록 잠금 대기 초과(교착 포함)를 구분하지 않는다(주소의 남은 시간 부족, 다시 서명한 뒤의 음원 변경도 같다). 모든 경우 화면 처리("지금은 재생할 수 없습니다")가 같기 때문이다. 화면은 `message`로 원인을 가르지 않는다.
 - `503 SERVER_BUSY`는 위 `503 PLAYBACK_UNAVAILABLE` 묶음에 들지 않는다. DB 연결을 연결 대기 상한(약 1초) 안에 빌리지 못한 경우이고 `Retry-After: 1`이 붙는다([00 §8](./00_conventions.md#8-에러-형식)). 주소도 재생 기록도 만들지 않으므로 다시 보내도 된다.
 
 | 상황 | 응답 |
 |---|---|
 | 로그인하지 않음 | `401 AUTHENTICATION_REQUIRED` |
+| `HEAD`로 요청함 | `405`, `Allow: GET`. 상태와 `Allow`만 계약이고 본문 형식은 계약이 아니다(00 §8의 Spring MVC 표준 4xx). 한도를 쓰지 않고 주소도 재생 기록도 없다 |
 | 계정별 요청 한도 `AUDIO_URL`(§5.3)을 넘음 | `429 TOO_MANY_REQUESTS`, `Retry-After` 헤더 |
 | 서버의 재생 스위치가 꺼져 있음 | `503 PLAYBACK_UNAVAILABLE`, `Retry-After` 없음 |
 | `eventId`가 소문자 UUID 형식이 아님 | `400 INVALID_EVENT_ID` |
@@ -776,6 +778,7 @@ Playback-Token: {playbackToken}
 | 상황 | 응답 |
 |---|---|
 | 로그인하지 않음 | `401 AUTHENTICATION_REQUIRED` |
+| `HEAD`로 요청함 | `405`, `Allow: GET`. 상태와 `Allow`만 계약이고 본문 형식은 계약이 아니다(00 §8의 Spring MVC 표준 4xx). 역할·한도보다 먼저이고 한도를 쓰지 않으며, 주소도 재생 기록도 없다 |
 | `Playback-Token`에 서버가 읽기를 거절하는 문자(제어 문자 등, 00 §8)가 있음 | `400 VALIDATION_ERROR`. 한도를 쓰지 않는다 |
 | EVENT_PARTNER가 아님 | `403 ACCESS_DENIED`. 한도를 쓰지 않는다 |
 | 계정별 요청 한도 `AUDIO_URL`(§5.3)을 넘음 | `429 TOO_MANY_REQUESTS`, `Retry-After` 헤더 |
