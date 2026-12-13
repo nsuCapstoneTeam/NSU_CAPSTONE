@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import SoundWave from '../../../components/common/sound-wave.jsx';
 import Tag from '../../../components/common/tag.jsx';
 import { noticeFor } from '../../events/events-api.js';
+import EventOffers from '../../offers/components/event-offers.jsx';
 import { dayTitle, toDateKey } from '../availability.js';
 import {
   DETAIL_FLAGS,
@@ -33,7 +34,8 @@ function flagLists(details = {}) {
   return { yes: pick(true), no: pick(false) };
 }
 
-export default function EventsTab({ myEvents, notify }) {
+// active: 이 탭이 지금 보이는지. 다시 열면 펼쳐 둔 행사의 지원과 섭외 요청을 새로 읽음 (다른 탭에서 보낸 요청이 보이게)
+export default function EventsTab({ myEvents, notify, active = true }) {
   const { events, status, error, reload, mode } = myEvents;
   // 열린 폼: null(닫힘) | { id: null }(새 행사) | { id: '...' }(수정)
   const [editing, setEditing] = useState(null);
@@ -43,6 +45,11 @@ export default function EventsTab({ myEvents, notify }) {
   // 삭제는 한 번에 하나만: 삭제 중에는 다른 행사의 삭제 버튼을 막아 진행 표시가 섞이지 않게 함
   const [confirmId, setConfirmId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
+  // 지원과 섭외 요청을 펼친 행사 id들과, 읽은 섭외 건 수 (NSU-265)
+  const [offersOpen, setOffersOpen] = useState(() => new Set());
+  const [offerCounts, setOfferCounts] = useState({});
+  // 지원·섭외 요청 기록이 있어 삭제를 막은 행사 id (409 EVENT_HAS_OFFERS)
+  const [blockedId, setBlockedId] = useState(null);
   // 폼을 닫은 뒤 포커스를 돌려줄 대상 id ('new' = 새 행사 등록 버튼)
   const focusTarget = useRef(null);
   const newButtonRef = useRef(null);
@@ -99,12 +106,21 @@ export default function EventsTab({ myEvents, notify }) {
 
   async function remove(event) {
     setRemovingId(event.id);
+    setBlockedId(null);
     try {
       await myEvents.remove(event.id);
       notify(`'${event.name}' 행사를 삭제했어요.`);
       setConfirmId(null);
       focusTarget.current = 'new';
     } catch (err) {
+      // 기록이 있는 행사는 카드 안에 안내 (지울 수 없음, 기록은 행사와 함께 남음)
+      if (err?.code === 'EVENT_HAS_OFFERS') {
+        setBlockedId(event.id);
+        setConfirmId(null);
+        // 확인 칸이 사라지므로 그 행사 제목으로 포커스 (취소와 같음)
+        focusTarget.current = event.id;
+        return;
+      }
       const notice = noticeFor(err);
       notify(`${notice.title} ${notice.body}`.trim());
     } finally {
@@ -311,6 +327,24 @@ export default function EventsTab({ myEvents, notify }) {
                       </div>
                     ) : (
                       <div className="event-actions">
+                        <button
+                          type="button"
+                          className="text-button event-offers-toggle"
+                          aria-expanded={offersOpen.has(event.id)}
+                          aria-controls={`event-offers-${event.id}`}
+                          onClick={() =>
+                            setOffersOpen((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(event.id)) next.delete(event.id);
+                              else next.add(event.id);
+                              return next;
+                            })
+                          }
+                        >
+                          {offersOpen.has(event.id) ? '지원과 섭외 요청 접기' : '지원과 섭외 요청 보기'}
+                          {offerCounts[event.id] > 0 && <span className="event-offers-count">{offerCounts[event.id]}</span>}
+                        </button>
+                        <span className="event-actions-gap" />
                         {!cancelled && (
                           <button
                             type="button"
@@ -330,6 +364,25 @@ export default function EventsTab({ myEvents, notify }) {
                         >
                           삭제
                         </button>
+                      </div>
+                    )}
+                    {blockedId === event.id && (
+                      <div
+                        className="event-blocked"
+                        role="alert"
+                      >
+                        <strong>이 행사는 삭제할 수 없어요</strong>
+                        <span>지원이나 섭외 요청 기록이 있는 행사는 지울 수 없어요. 기록은 행사와 함께 남아요.</span>
+                      </div>
+                    )}
+                    {offersOpen.has(event.id) && (
+                      <div id={`event-offers-${event.id}`}>
+                        <EventOffers
+                          event={event}
+                          notify={notify}
+                          active={active}
+                          onCount={(n) => setOfferCounts((prev) => (prev[event.id] === n ? prev : { ...prev, [event.id]: n }))}
+                        />
                       </div>
                     )}
                   </li>

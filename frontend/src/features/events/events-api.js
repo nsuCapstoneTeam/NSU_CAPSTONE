@@ -31,6 +31,8 @@ export const EVENT_ERRORS = {
   EVENT_ALREADY_STARTED: { title: '이미 시작한 행사는 고칠 수 없어요.', body: '', action: 'list' },
   EVENT_CANCELLED: { title: '취소된 행사는 고칠 수 없어요.', body: '', action: 'list' },
   EVENT_NOT_FOUND: { title: '행사를 찾을 수 없어요.', body: '이미 삭제된 행사예요. 목록을 다시 불러와 주세요.', action: 'list' },
+  // 지원·섭외 요청 기록이 있는 행사의 삭제 (계약 03 §5.6, 22 §6, NSU-265). 내 행사 카드는 카드 안에 따로 안내함
+  EVENT_HAS_OFFERS: { title: '이 행사는 삭제할 수 없어요.', body: '지원이나 섭외 요청 기록이 있는 행사는 지울 수 없어요. 기록은 행사와 함께 남아요.' },
   AUTHENTICATION_REQUIRED: { title: '로그인 시간이 지났어요.', body: '다시 로그인해 주세요.' },
   ACCESS_DENIED: { title: '이 계정으로는 행사를 다룰 수 없어요.', body: '행사 관계자 계정으로 로그인해 주세요.' },
   DEMO_WRITE_NOT_ALLOWED: { title: '이 계정으로는 행사를 등록할 수 없어요.', body: '시연 서버에서는 팀 계정만 행사를 등록할 수 있어요.' },

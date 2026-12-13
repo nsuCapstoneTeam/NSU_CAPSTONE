@@ -14,7 +14,15 @@ const VIZ_BARS = 40; // 카드 몸통에 깔리는 음파 막대 수
 // fetchAudioUrl(musicId, playbackToken): 'stream'일 때 재생 주소를 받는 함수 (instant-playback.js)
 // savedArtists: 관심 아티스트 (NSU-260). 없으면 카드에 [저장]을 그리지 않음
 // showTrustLink: 정보 모달에 확인 항목 화면 링크를 보일지 (서버 모드만)
-export default function RecommendationList({ items, playback = null, fetchAudioUrl = null, savedArtists = null, showTrustLink = false }) {
+// offer: 정보 모달의 [섭외 요청 보내기] { myEvents, notify, onAddEvent } (NSU-265). 없으면 그리지 않음
+export default function RecommendationList({
+  items,
+  playback = null,
+  fetchAudioUrl = null,
+  savedArtists = null,
+  offer = null,
+  showTrustLink = false,
+}) {
   const [showAll, setShowAll] = useState(false);
   // 펼친 곡 (처음에는 1위를 펼쳐 둠, 한 번에 하나)
   const [openId, setOpenId] = useState(items[0]?.musicId ?? null);
@@ -81,6 +89,7 @@ export default function RecommendationList({ items, playback = null, fetchAudioU
         item={artistItem}
         profile={artistItem ? profiles[artistItem.artistId] : null}
         save={artistItem ? saveOf(artistItem.artistId) : null}
+        offer={offer}
         showTrustLink={showTrustLink}
         onRetry={() => artistItem && retry(artistItem.artistId)}
         onClose={() => setArtistItem(null)}

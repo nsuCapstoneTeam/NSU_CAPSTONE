@@ -3,7 +3,7 @@
 // 화면 없이 값만 다루는 순수 함수 (실행 테스트: node --test src/features/offers/offers.test.js)
 import { ERROR_MESSAGES as AUTH_ERROR_MESSAGES, errorMessageOf, formatWait } from '../auth/api/auth-api.js';
 import { shortRegion } from '../event-search/event-search.js';
-import { feeText } from '../my-page/saved-artists.js';
+import { feeText, savedArtistCard } from '../my-page/saved-artists.js';
 
 export const FEE_MAX = 1_000_000_000; // 출연료 상한(원, 계약 §2.1)
 export const MESSAGE_MAX = 1000; // 메시지 상한(코드포인트, 계약 §2.3)
@@ -40,7 +40,25 @@ export function toOffer(data) {
   if (!isTextOrNull(closedAt ?? null)) return null;
   const event = data.event === undefined ? null : toEventSummary(data.event);
   if (data.event !== undefined && !event) return null;
-  return { id, eventId, artistId, initiator, status, fee, message, createdAt, closedAt: closedAt ?? null, isEventUpdated: data.isEventUpdated === true, event };
+  // 행사의 섭외 건 목록(등록자, §3.1)에만 오는 아티스트 카드(18 §2.2)와 Trust Profile
+  const artist = data.artist && typeof data.artist === 'object' ? data.artist : null;
+  if (data.artist !== undefined && !artist) return null;
+  const trustProfile = data.trustProfile && typeof data.trustProfile === 'object' ? data.trustProfile : null;
+  return {
+    id,
+    eventId,
+    artistId,
+    initiator,
+    status,
+    fee,
+    message,
+    createdAt,
+    closedAt: closedAt ?? null,
+    isEventUpdated: data.isEventUpdated === true,
+    event,
+    artist,
+    trustProfile,
+  };
 }
 
 // 목록 한 쪽 → { items, totalPages }. 모양이 틀리면 null (틀린 항목이 하나라도 있으면 쪽 전체를 믿지 않음)
@@ -51,12 +69,12 @@ export function toOfferPage(data) {
   return { items, totalPages: data.totalPages };
 }
 
-// 아티스트 쪽에서 본 상태 이름과 배지 색
-//   받은 섭외 요청: 내가 거절하면 '거절함', 행사 관계자가 취소하면 '취소됨'
-//   내 지원: 행사 관계자가 거절하면 '거절됨', 내가 취소하면 '취소함'
+// 보는 쪽(viewer: 'ARTIST' | 'EVENT_PARTNER')에서 본 상태 이름과 배지 색
+//   받은 것: 내가 거절하면 '거절함', 상대가 취소하면 '취소됨'
+//   보낸 것: 상대가 거절하면 '거절됨', 내가 취소하면 '취소함'
 // 모르는 상태는 '알 수 없음' (계약 §2.4, 수락이 생기면 값이 더해짐)
-export function statusOf(offer) {
-  const mine = offer.initiator === 'ARTIST';
+export function statusOf(offer, viewer = 'ARTIST') {
+  const mine = offer.initiator === viewer;
   if (offer.status === 'SENT') return { label: '진행 중', tone: 'sent' };
   if (offer.status === 'REJECTED') return mine ? { label: '거절됨', tone: 'rejected' } : { label: '거절함', tone: 'closed' };
   if (offer.status === 'CANCELLED') return mine ? { label: '취소함', tone: 'closed' } : { label: '취소됨', tone: 'closed' };
@@ -163,6 +181,62 @@ export function cleanMessage(text) {
 // 글자 수(코드포인트)
 export const messageLength = (text) => [...String(text ?? '').replace(/\r\n?/g, '\n').trim()].length;
 
+// ── 행사 관계자 쪽 (NSU-265 PR 2) ──
+
+// 행사의 섭외 건 → 카드 값 (마이페이지 내 행사 카드 안의 목록, §3.1)
+//   받은 지원(initiator ARTIST): 진행 중이면 [거절]. 보낸 섭외 요청: 진행 중이면 [요청 취소]
+export function organizerCard(offer) {
+  const received = offer.initiator === 'ARTIST';
+  const status = statusOf(offer, 'EVENT_PARTNER');
+  const at = momentText(offer.status === 'SENT' ? offer.createdAt : (offer.closedAt ?? offer.createdAt));
+  const verb = offer.status === 'SENT' ? (received ? '받음' : '보냄') : status.label;
+  const artist = savedArtistCard({ artistId: offer.artistId, artist: artistOf(offer.artist), trustProfile: offer.trustProfile });
+  return {
+    id: offer.id,
+    artistId: offer.artistId,
+    status,
+    when: at ? `${at} ${verb}` : verb,
+    artist,
+    feeLabel: received ? '아티스트가 적은 출연료' : '제안한 출연료',
+    fee: wonText(offer.fee),
+    message: offer.message,
+    action: offer.status !== 'SENT' ? null : received ? 'reject' : 'cancel',
+  };
+}
+const EMPTY_ARTIST = { name: null, profileImageUrl: null, artistTypes: [], genres: [], regionCodes: [], feeMin: null, feeMax: null };
+// 아티스트 카드의 빈 칸을 채움 (목록 칸이 빠지거나 배열이 아니어도 카드가 깨지지 않게)
+function artistOf(value) {
+  const a = { ...EMPTY_ARTIST, ...(value ?? {}) };
+  const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  const won = (v) => (Number.isSafeInteger(v) ? v : null);
+  return {
+    name: typeof a.name === 'string' ? a.name : null,
+    profileImageUrl: typeof a.profileImageUrl === 'string' ? a.profileImageUrl : null,
+    artistTypes: list(a.artistTypes),
+    genres: list(a.genres),
+    regionCodes: list(a.regionCodes),
+    feeMin: won(a.feeMin),
+    feeMax: won(a.feeMax),
+  };
+}
+
+// 섭외 요청을 보낼 수 있는 내 행사: 취소하지 않았고 시작 전인 행사, 가까운 날짜가 먼저 (§2.2·§5)
+// events: 내 행사(events-api 모양: id, name, status, date, startTime, endTime, endDate, regionCode)
+// checkStart: 시작 여부를 볼지 (체험 행사는 지난 날짜의 예시일 수 있어 보지 않음. 최종 판정은 서버)
+export function sendableEvents(events, { now = Date.now(), checkStart = true } = {}) {
+  return (events ?? [])
+    .filter((e) => e && e.status !== 'CANCELLED' && !(checkStart && hasStarted(e, now)))
+    .sort((a, b) => `${a.date}T${a.startTime}`.localeCompare(`${b.date}T${b.startTime}`));
+}
+
+// 행사 고르기 한 줄: '12월 26일(토) 18:00~21:00, 서울 강남구'
+export function eventOptionText(event) {
+  const overnight = event.endDate && event.endDate !== event.date;
+  const range = `${event.startTime}~${overnight ? '다음 날 ' : ''}${event.endTime}`;
+  const region = shortRegion({ regionCode: event.regionCode, region: event.region });
+  return [`${dayText(event.date)} ${range}`, region].filter(Boolean).join(', ');
+}
+
 // 성공한 보내기·취소·거절을 목록에 바로 반영 (다시 읽기에 실패해도 끝난 섭외 건이 진행 중으로 남지 않게)
 //   { type: 'created', offer }: 맨 앞에 더함 (서버 순서도 최근이 먼저)
 //   { type: 'closed', offerId, status, at }: 그 섭외 건을 CANCELLED·REJECTED로
@@ -196,6 +270,8 @@ const MESSAGES = {
   EVENT_NOT_FOUND: '행사를 찾을 수 없어요. 삭제됐거나 볼 수 없는 행사예요.',
   EVENT_CANCELLED: '취소된 행사라 지원할 수 없어요.',
   EVENT_ALREADY_STARTED: '이미 시작한 행사라 지원할 수 없어요.',
+  // 섭외 요청 대상이 없거나 정지·탈퇴함 (§5). 서버가 확실히 거절한 실패라 다시 읽지 않음
+  ARTIST_NOT_FOUND: '지금은 볼 수 없는 아티스트예요.',
   OFFER_ALREADY_EXISTS: '이 행사와 진행 중인 지원이나 섭외 요청이 있어요. 상태를 다시 불러왔어요.',
   OFFER_REJECTED: '행사 관계자가 거절한 지원은 다시 보낼 수 없어요.',
   OFFER_NOT_FOUND: '이미 사라진 요청이에요. 목록을 다시 불러왔어요.',
@@ -215,7 +291,44 @@ const ACTIONS = {
 // 응답을 받은 실패: 서버가 바꾸지 않았음. 그 밖(응답을 못 받음, 시간 초과 TIMEOUT, 5xx)은 바뀌었는지 몰라 상태를 다시 읽음 (§6)
 const ANSWERED = new Set(Object.keys(MESSAGES));
 
-export function offerErrorOf({ code, status = 0, retryAfterSeconds = null } = {}) {
+// 행사 관계자가 보낼 때 뜻이 달라지는 안내 (§5)
+const ORGANIZER_MESSAGES = {
+  ACCESS_DENIED: '이 계정으로는 이 행사의 섭외 요청을 다룰 수 없어요.',
+  EVENT_NOT_FOUND: '행사를 찾을 수 없어요. 삭제됐는지 내 행사에서 확인해 주세요.',
+  EVENT_CANCELLED: '취소된 행사로는 섭외 요청을 보낼 수 없어요.',
+  EVENT_ALREADY_STARTED: '이미 시작한 행사로는 섭외 요청을 보낼 수 없어요.',
+  ARTIST_NOT_FOUND: '지금은 볼 수 없는 아티스트라 섭외 요청을 보낼 수 없어요.',
+  OFFER_ALREADY_EXISTS: '이 행사로 이미 진행 중인 요청이 있어요. 이 아티스트와 이 행사 사이에 진행 중인 지원이나 섭외 요청이 있어요. 마이페이지 내 행사에서 확인해 주세요.',
+  OFFER_REJECTED: '다시 보낼 수 없는 요청이에요. 이 아티스트가 이 행사 요청을 거절했어요. 다른 행사로는 보낼 수 있어요.',
+  VALIDATION_ERROR: '출연료와 메시지를 다시 확인해 주세요.',
+};
+const UNKNOWN_SEND = '보냈는지 확인하지 못했어요. 다시 보내기 전에 마이페이지 내 행사에서 보냈는지 먼저 확인해 주세요.';
+// 보낸 뒤 화면의 [요청 취소] 실패 (이 화면은 목록을 다시 읽지 않으므로 '다시 불러왔어요'라고 하지 않음)
+const CANCEL_SENT_MESSAGES = {
+  OFFER_ALREADY_CLOSED: '이미 끝난 요청이라 취소할 수 없어요. 아티스트가 먼저 거절했을 수 있어요. 마이페이지 내 행사에서 확인해 주세요.',
+  OFFER_NOT_FOUND: '이미 사라진 요청이에요. 마이페이지 내 행사에서 확인해 주세요.',
+  INVALID_OFFER_ID: '요청을 찾을 수 없어요. 마이페이지 내 행사에서 확인해 주세요.',
+};
+const UNKNOWN_CANCEL = '취소됐는지 확인하지 못했어요. 마이페이지 내 행사에서 확인해 주세요.';
+
+// side: 'artist'(기본) | 'organizer'
+// kind(행사 관계자): 'send'(섭외 요청 보내기) · 'close'(내 행사 목록의 거절·취소, 목록을 다시 읽음) · 'cancelSent'(보낸 뒤 화면의 [요청 취소])
+//   cancelSent의 action 'closed'는 이미 끝난 요청이라 [요청 취소]를 거둬야 한다는 뜻
+export function offerErrorOf(error = {}, side = 'artist', kind = 'send') {
+  const result = artistOfferErrorOf(error);
+  if (side !== 'organizer') return result;
+  const known = ACTIONS[error.code];
+  if (kind === 'cancelSent') {
+    if (CANCEL_SENT_MESSAGES[error.code]) return { action: 'closed', message: CANCEL_SENT_MESSAGES[error.code] };
+    if (result.action === 'reload') return { action: 'keep', message: UNKNOWN_CANCEL };
+  }
+  if (kind === 'send' && result.action === 'reload' && !known) return { action: 'reload', message: UNKNOWN_SEND };
+  if (kind === 'close') return result;
+  const message = ORGANIZER_MESSAGES[error.code];
+  return message ? { ...result, message } : result;
+}
+
+function artistOfferErrorOf({ code, status = 0, retryAfterSeconds = null } = {}) {
   if (code === 'TOO_MANY_REQUESTS' && retryAfterSeconds) {
     return { action: 'keep', message: `요청이 너무 많아요. ${formatWait(retryAfterSeconds)} 뒤에 다시 시도해 주세요.` };
   }

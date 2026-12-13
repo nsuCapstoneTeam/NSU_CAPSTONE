@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
 import { artistTrustPath, openInApp } from '../../../routes.js';
+import OfferComposer from '../../offers/components/offer-composer.jsx';
 import VerifiedBadge from '../../my-page/components/verified-badge.jsx';
 import { artistDetailView, profileErrorView } from '../artist-detail.js';
 import { GENRE_COLORS, genreShortName } from '../genre-palette.js';
+import { feeText } from '../../my-page/saved-artists.js';
 import './artist-modal.css';
 
 // 아티스트 정보 모달 (NSU-260, Figma '아티스트 정보 창 시안')
@@ -14,13 +16,19 @@ import './artist-modal.css';
 //   profile: { status: 'loading' | 'ready' | 'error', profile?, error? } (use-artist-profiles.js)
 //   save: { saved, pending, onToggle } 관심 아티스트 저장 또는 null
 //   showTrustLink: 확인 항목 화면으로 가는 링크를 보일지 (서버 모드만. 체험 모드에는 그 아티스트의 화면이 없음)
+//   offer: { myEvents, notify, onAddEvent } 섭외 요청 보내기 (행사 관계자, NSU-265 PR 2) 또는 null
+//     [섭외 요청 보내기]를 누르면 이 창 안에서 작성 화면으로 바뀐다 (offers/components/offer-composer.jsx)
 //   onRetry: 프로필 다시 읽기, onClose: 닫기
-export default function ArtistModal({ item, profile, save = null, showTrustLink = false, onRetry, onClose }) {
+export default function ArtistModal({ item, profile, save = null, offer = null, showTrustLink = false, onRetry, onClose }) {
   const ref = useRef(null);
   const opener = useRef(null);
+  // 창이 실제로 닫힌 뒤 부를 일 (행사 등록하러 가기). 있으면 원래 버튼으로 포커스를 돌리지 않는다
+  const afterClose = useRef(null);
   const ids = useId();
   const open = Boolean(item);
   const [imageFailed, setImageFailed] = useState(false);
+  // 섭외 요청 작성 화면을 연 아티스트 (다른 아티스트로 바뀌거나 창을 닫으면 정보 화면부터)
+  const [offerFor, setOfferFor] = useState(null);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -37,12 +45,17 @@ export default function ArtistModal({ item, profile, save = null, showTrustLink 
   const view = item ? artistDetailView(item, status === 'ready' ? profile.profile : null) : null;
   const image = view?.image && !imageFailed ? view.image : null;
   const trustPath = view?.artistId ? artistTrustPath(view.artistId) : null;
+  const composing = Boolean(offer && view?.artistId && offerFor === view.artistId);
+  // 작성 화면으로 가거나 돌아올 때 포커스를 그 화면의 첫 자리로
+  const moveFocus = (selector) => requestAnimationFrame(() => ref.current?.querySelector(selector)?.focus());
+  const fee = status === 'ready' && profile.profile ? profile.profile : (item?.artist ?? {});
 
   return (
     <dialog
       ref={ref}
       className="am-dialog"
-      aria-labelledby={`${ids}-title`}
+      aria-labelledby={composing ? undefined : `${ids}-title`}
+      aria-label={composing ? `${view.name} 섭외 요청 보내기` : undefined}
       aria-busy={status === 'loading'}
       onCancel={(event) => {
         // Esc: 브라우저가 닫기 전에 부른 쪽 상태로 닫는다
@@ -50,16 +63,83 @@ export default function ArtistModal({ item, profile, save = null, showTrustLink 
         onClose();
       }}
       onClose={() => {
-        opener.current?.focus?.();
+        const next = afterClose.current;
+        afterClose.current = null;
+        if (next) next();
+        else opener.current?.focus?.();
         opener.current = null;
         setImageFailed(false);
+        setOfferFor(null);
       }}
       onClick={(event) => {
         // 바깥(어두운 곳)을 누르면 닫힘. 안쪽 내용은 .am-inner가 감싸서 여기로 오지 않음
         if (event.target === ref.current) onClose();
       }}
     >
-      {view && (
+      {view && composing && (
+        <div className="am-inner">
+          <div className="am-top">
+            <button
+              type="button"
+              className="text-button am-back"
+              onClick={() => {
+                setOfferFor(null);
+                moveFocus('.am-offer');
+              }}
+            >
+              ‹ 아티스트 정보로
+            </button>
+            <button
+              type="button"
+              className="am-close"
+              aria-label="닫기"
+              onClick={onClose}
+            >
+              <Icon
+                name="close"
+                size={18}
+              />
+            </button>
+          </div>
+          <div className="am-who">
+            <span
+              className="am-avatar is-small"
+              aria-hidden="true"
+            >
+              {image ? (
+                <img
+                  src={image}
+                  alt=""
+                  onError={() => setImageFailed(true)}
+                />
+              ) : (
+                view.initial
+              )}
+            </span>
+            <span>
+              <strong>{view.name}</strong>
+              <small>{feeText(fee.feeMin ?? null, fee.feeMax ?? null) ? `출연료 ${feeText(fee.feeMin, fee.feeMax)}` : '출연료를 정하지 않았어요'}</small>
+            </span>
+          </div>
+          <OfferComposer
+            artist={{ artistId: view.artistId, name: view.name, feeMin: fee.feeMin ?? null, feeMax: fee.feeMax ?? null }}
+            card={{ artist: item.artist ?? null, trustProfile: item.trustProfile ?? null }}
+            myEvents={offer.myEvents}
+            notify={offer.notify}
+            onAddEvent={() => {
+              // 창이 닫히며 포커스를 원래 버튼으로 돌린 뒤에 옮기면 그 버튼으로 되돌아가므로, 닫힌 다음에 부른다
+              afterClose.current = offer.onAddEvent ?? null;
+              onClose();
+            }}
+            onBack={() => {
+              setOfferFor(null);
+              moveFocus('.am-offer');
+            }}
+            onClose={onClose}
+          />
+        </div>
+      )}
+      {view && !composing && (
         <div className="am-inner">
           <div className="am-top">
             <p className="am-kicker">아티스트 정보</p>
@@ -142,21 +222,35 @@ export default function ArtistModal({ item, profile, save = null, showTrustLink 
                 </div>
               </div>
 
-              {save && (
+              {(save || offer) && (
                 <div className="am-actions">
-                  <button
-                    type="button"
-                    className="am-save"
-                    aria-pressed={save.saved}
-                    disabled={save.pending}
-                    onClick={save.onToggle}
-                  >
-                    <Icon
-                      name="bookmark"
-                      size={16}
-                    />
-                    {save.saved ? '관심 아티스트에 저장됨' : '관심 아티스트에 저장'}
-                  </button>
+                  {offer && (
+                    <button
+                      type="button"
+                      className="primary am-offer"
+                      onClick={() => {
+                        setOfferFor(view.artistId);
+                        moveFocus('.oc-title, .oc-done');
+                      }}
+                    >
+                      섭외 요청 보내기
+                    </button>
+                  )}
+                  {save && (
+                    <button
+                      type="button"
+                      className="am-save"
+                      aria-pressed={save.saved}
+                      disabled={save.pending}
+                      onClick={save.onToggle}
+                    >
+                      <Icon
+                        name="bookmark"
+                        size={16}
+                      />
+                      {save.saved ? '관심 아티스트에 저장됨' : '관심 아티스트에 저장'}
+                    </button>
+                  )}
                 </div>
               )}
 

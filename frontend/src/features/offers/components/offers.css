@@ -296,3 +296,220 @@
     flex: 1 1 auto;
   }
 }
+
+/* ── 아티스트 정보 창 안의 섭외 요청 작성 (PR 2) ── */
+.oc {
+  display: grid;
+  gap: 10px;
+}
+.oc-title {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+.oc-lead,
+.oc-note,
+.oc-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.oc-lead {
+  font-size: 13px;
+}
+.oc-pick {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.oc-pick legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+/* 행사 목록: 높이를 정하고 그 안에서만 내림 (행사가 많아도 아래 칸이 밀리지 않게) */
+.oc-events {
+  display: grid;
+  gap: 8px;
+  max-height: 236px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  scrollbar-width: thin;
+}
+.oc-event {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.oc-event.is-chosen {
+  border: 2px solid var(--blue);
+  padding: 11px 13px;
+  background: var(--tint);
+}
+.oc-event input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.oc-event span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.oc-event strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+.oc-event small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.oc-done {
+  margin: 4px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--green) 12%, var(--surface));
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 700;
+}
+.oc-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 20px;
+  border-radius: 12px;
+  background: var(--soft);
+  text-align: center;
+}
+.oc-empty strong {
+  font-size: 15px;
+}
+.oc-empty span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.oc .offer-help,
+.oc .offer-count {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.oc .offer-count {
+  text-align: right;
+}
+.oc .offer-help.is-over,
+.oc .offer-count.is-over {
+  color: var(--danger);
+}
+
+/* ── 내 행사 카드 안의 지원과 섭외 요청 (PR 2) ── */
+.eo {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.eo .offer-switch {
+  margin: 0;
+  background: var(--surface);
+  justify-self: start;
+}
+.eo .offer-switch button[aria-pressed='true'] {
+  background: var(--tint);
+  box-shadow: none;
+}
+.eo-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eo-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.eo-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.eo-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 17px;
+  font-weight: 800;
+}
+.eo-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.eo-who {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.eo-who strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+.eo-who small,
+.eo-status small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.eo-status {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  text-align: right;
+}
+.eo-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.eo-card .offer-card-message {
+  background: var(--soft);
+}
+@media (max-width: 620px) {
+  .eo-head {
+    flex-wrap: wrap;
+  }
+  .eo-status {
+    justify-items: start;
+    text-align: left;
+  }
+}
