@@ -110,7 +110,7 @@ class InstantSearchGuardTest {
     }
 
     private static InstantSearchGuard guard(int maxConcurrent) {
-        return new InstantSearchGuard(new InstantSearchProperties(maxConcurrent));
+        return new InstantSearchGuard(new InstantSearchProperties(maxConcurrent, ""));
     }
 
     private static void assertRefused(Runnable entering, ErrorCode code, Long retryAfterSeconds) {
