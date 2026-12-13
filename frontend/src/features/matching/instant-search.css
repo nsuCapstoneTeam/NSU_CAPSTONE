@@ -620,3 +620,29 @@
   outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
+
+/* 아티스트 이름·사진: 누르면 정보 모달 (NSU-260) */
+.rec-artist-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.rec-artist-open > span:last-child {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+.rec-artist-open:hover > span:last-child {
+  text-decoration-color: currentColor;
+}
+.rec-artist-open:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}

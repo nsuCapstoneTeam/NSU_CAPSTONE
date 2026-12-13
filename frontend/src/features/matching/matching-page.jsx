@@ -259,6 +259,7 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
                       items={results.recommendations}
                       canPlay={state.isDemo}
                       savedArtists={savedArtists}
+                      showTrustLink={!state.isDemo}
                     />
                   </>
                 )}

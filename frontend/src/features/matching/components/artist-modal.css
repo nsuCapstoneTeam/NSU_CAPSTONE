@@ -1,0 +1,304 @@
+/* 아티스트 정보 모달 (NSU-260, Figma '아티스트 정보 창 시안'). 색은 app.css 변수만 사용 */
+.am-dialog {
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 64px #163e7a38;
+}
+.am-dialog::backdrop {
+  background: #0b142473;
+}
+.am-dialog[open] {
+  animation: am-in 0.2s ease-out;
+}
+@keyframes am-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.am-inner {
+  display: grid;
+  gap: 20px;
+  padding: 24px 36px 32px;
+}
+.am-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.am-kicker {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.am-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--ink);
+}
+.am-close:focus-visible,
+.am-save:focus-visible,
+.am-link:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+/* 머리: 사진 · 이름 · 배지 · 공연 형태 · 장르 */
+.am-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.am-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 28px;
+  font-weight: 800;
+}
+.am-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.am-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.am-sub {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.am-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.am-genres li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+}
+.am-genre-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+/* 관심 아티스트 저장 (매칭 카드의 [저장]과 같은 상태) */
+.am-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.am-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+.am-save[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--blue);
+}
+.am-save[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.am-save:disabled {
+  opacity: 0.6;
+}
+.am-section {
+  display: grid;
+  gap: 10px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.am-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.am-bio {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.am-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+  margin: 0;
+}
+.am-meta div:last-child {
+  grid-column: 1 / -1;
+}
+.am-meta dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.am-meta dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.am-checks,
+.am-trust {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.am-checks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.am-checks li.is-lit {
+  color: var(--ink);
+}
+.am-checks li.is-lit svg {
+  color: var(--blue);
+}
+.am-trust .is-risk {
+  color: #c93643;
+  font-weight: 600;
+}
+.am-link {
+  justify-self: start;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+.am-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.am-box,
+.am-error,
+.am-gone {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.am-error {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.am-error p {
+  margin: 0;
+  font-weight: 600;
+}
+.am-gone {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 20px;
+  text-align: center;
+}
+.am-gone h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.am-gone p {
+  margin: 0;
+  color: var(--muted);
+}
+/* 불러오는 중: 회색 칸 */
+.am-loading {
+  display: grid;
+  gap: 10px;
+}
+.am-bar {
+  height: 14px;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.am-bar.is-short {
+  width: 70%;
+}
+.am-loading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.am-foot {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 좁은 화면: 아래에서 올라오는 창 */
+@media (max-width: 640px) {
+  .am-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 88vh;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+  .am-dialog[open] {
+    animation-name: am-up;
+  }
+  .am-inner {
+    padding: 16px 20px 28px;
+  }
+  .am-meta {
+    grid-template-columns: 1fr;
+  }
+}
+@keyframes am-up {
+  from {
+    transform: translateY(24px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .am-dialog[open] {
+    animation: none;
+  }
+}
