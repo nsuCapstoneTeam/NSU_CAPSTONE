@@ -7,7 +7,6 @@ import {
   budgetText,
   endDateFor,
   endsNextDay,
-  eventNotReadyChoices,
   eventProblems,
   isEventList,
   isPast,
@@ -229,14 +228,3 @@ test('카드에 보일 음악 조건 이름: 분위기·템포·보컬 순, 모�
   assert.deepEqual(musicConditionNames({}), []);
 });
 
-test('준비 중인 조건 안내: 행사 종류·장르·음악 조건에서 AI 검증 범위 밖 값의 이름을 모은다 (NSU-159)', () => {
-  assert.deepEqual(
-    eventNotReadyChoices({ eventType: '대학 축제', genres: ['록', '재즈'], mood: 'CALM', tempo: 'FAST', vocal: null }),
-    ['대학 축제', '록', '빠름'],
-  );
-  assert.deepEqual(
-    eventNotReadyChoices({ eventType: '결혼식', genres: ['재즈', '클래식'], mood: 'CALM', tempo: null, vocal: 'INSTRUMENTAL' }),
-    [],
-  );
-  assert.deepEqual(eventNotReadyChoices({ eventType: '', genres: [] }), []);
-});

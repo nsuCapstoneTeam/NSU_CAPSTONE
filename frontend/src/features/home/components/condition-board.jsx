@@ -223,7 +223,7 @@ export default function ConditionBoard({ active, startMs = 400 }) {
         aria-hidden="true"
         inert
       >
-        {/* 홈은 넓힌 범위를 보여 줌: 매칭 화면의 '준비 중'(NOT_READY)과 상관없이 모든 선택지를 그림 (NSU-259로 모두 열림) */}
+        {/* 매칭 화면과 같이 모든 선택지를 그림 (NSU-259) */}
         {AXES.map((axis) => {
           const ready = axis.options;
           return (

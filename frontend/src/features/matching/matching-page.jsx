@@ -3,16 +3,7 @@ import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
 import StagePhotos from '../../components/common/stage-photos.jsx';
 import RecommendationList from './components/recommendation-list.jsx';
-import {
-  AXES,
-  EMPTY_SELECTION,
-  NOT_READY_NOTE,
-  describeSelection,
-  hasCondition,
-  hasNotReady,
-  splitOptions,
-  toggleChoice,
-} from './music-conditions.js';
+import { AXES, EMPTY_SELECTION, describeSelection, hasCondition, toggleChoice } from './music-conditions.js';
 import { useInstantRecommendation } from './use-instant-recommendation.js';
 import './matching-stage.css';
 import './instant-search.css';
@@ -72,12 +63,8 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
                   선택 지우기
                 </button>
               </div>
-              {hasNotReady() && <p className="instant-hint instant-not-ready-note">&apos;준비 중&apos;은 {NOT_READY_NOTE}</p>}
               {AXES.map((axis) => {
-                const { ready, notReady } = splitOptions(axis);
-                const chosenCount = axis.multiple
-                  ? selection[axis.key].filter((code) => ready.some(([value]) => value === code)).length
-                  : 0;
+                const chosenCount = axis.multiple ? selection[axis.key].length : 0;
                 return (
                   <fieldset
                     key={axis.key}
@@ -86,50 +73,38 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
                   >
                     <legend>
                       {axis.label}
-                      <small>{ready.length === 0 ? '준비 중' : axis.multiple ? `${axis.max}개까지` : '하나만'}</small>
+                      <small>{axis.multiple ? `${axis.max}개까지` : '하나만'}</small>
                     </legend>
                     {axis.key === 'vocal' && <p className="instant-hint">{VOCAL_HINT}</p>}
-                    {ready.length > 0 && (
-                      <div className="instant-chips">
-                        {ready.map(([code, name]) => {
-                          const chosen = axis.multiple
-                            ? selection[axis.key].includes(code)
-                            : selection[axis.key] === code;
-                          const full = axis.multiple && !chosen && chosenCount >= axis.max;
-                          return (
-                            <label
-                              key={code}
-                              className="instant-chip"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={chosen}
-                                disabled={full}
-                                onChange={() => setSelection((prev) => toggleChoice(prev, axis.key, code))}
+                    <div className="instant-chips">
+                      {axis.options.map(([code, name]) => {
+                        const chosen = axis.multiple
+                          ? selection[axis.key].includes(code)
+                          : selection[axis.key] === code;
+                        const full = axis.multiple && !chosen && chosenCount >= axis.max;
+                        return (
+                          <label
+                            key={code}
+                            className="instant-chip"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={chosen}
+                              disabled={full}
+                              onChange={() => setSelection((prev) => toggleChoice(prev, axis.key, code))}
+                            />
+                            {axis.key === 'genres' && (
+                              <span
+                                className="genre-dot"
+                                style={{ background: `var(--genre-${code.toLowerCase()})` }}
+                                aria-hidden="true"
                               />
-                              {axis.key === 'genres' && (
-                                <span
-                                  className="genre-dot"
-                                  style={{ background: `var(--genre-${code.toLowerCase()})` }}
-                                  aria-hidden="true"
-                                />
-                              )}
-                              {name}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {notReady.length > 0 && (
-                      <div className="instant-not-ready">
-                        <span aria-hidden="true">준비 중</span>
-                        <ul aria-label={`${axis.label} 준비 중인 선택지`}>
-                          {notReady.map(([code, name]) => (
-                            <li key={code}>{name}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
+                            )}
+                            {name}
+                          </label>
+                        );
+                      })}
+                    </div>
                   </fieldset>
                 );
               })}
