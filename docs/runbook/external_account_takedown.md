@@ -20,10 +20,10 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 
 - 조회는 기본 접속으로 한다. 기본 접속은 읽기 전용 트랜잭션(`default_transaction_read_only`)이라 조회 SQL이 실수로 데이터를 바꾸지 못한다.
 - 쓰기 절은 `--write`로 따로 접속해 실행한다. 조회하던 기본 접속에서 이어 실행하면 첫 잠금·쓰기 문장이 읽기 전용 트랜잭션 오류(`25006`)로 실패한다. 그때는 아무것도 바뀌지 않았다. `ROLLBACK;`을 실행하고 접속을 끝낸 뒤 `--write`로 다시 접속해 그 절을 처음부터 실행한다.
-- 신고자·문의자가 보낸 값(채널·아티스트·영상 ID, 사칭 대상 아티스트 ID, 가입 이메일)과 조회 결과에서 옮겨 적는 값(연결 ID, 아티스트 ID, 신고 처리 기록 ID), 운영자가 고르는 코드(플랫폼, 사유 코드)는 모두 `\prompt`로 받는다. `\set` 줄에 값을 적지 않는다. `\set` 줄은 psql 슬래시 명령이라, 값에 작은따옴표나 역슬래시가 섞이면 따옴표가 닫히고 뒤가 새 명령(셸 실행 `\!` 포함)이 된다. `\prompt`는 입력을 해석하지 않고 변수에 그대로 담는다. `\set`은 `ON_ERROR_STOP`에만 쓴다.
+- 신고자·문의자가 보낸 값(채널·아티스트·영상 ID, 사칭 대상 아티스트 ID, 가입 이메일)과 조회 결과에서 옮겨 적는 값(연결 ID, 아티스트 ID, 신고 처리 기록 ID), 운영자가 고르는 코드(플랫폼, 사유 코드)는 모두 `\prompt`로 받는다. `\set` 줄에 값을 적지 않는다. `\set` 줄은 psql 슬래시 명령이라, 값에 작은따옴표나 역슬래시가 섞이면 따옴표가 닫히고 뒤가 새 명령(셸 실행 `\!` 포함)이 된다. `\prompt`는 입력을 해석하지 않고 변수에 그대로 담는다. `\set`은 `ON_ERROR_STOP`과 아래 `input_ok` 초기화에만 쓴다.
 - `\prompt` 줄은 하나씩 입력하고, 안내가 나오면 값 한 줄을 그대로 붙여 넣는다. 값을 모두 받은 뒤 나머지 SQL을 붙여 넣는다. 블록을 한 번에 붙여 넣으면 다음 줄이 값으로 들어간다. 값이 없는 칸(사칭 대상이 없을 때)은 아무것도 넣지 않고 Enter를 누른다.
 - 값은 `\bind … \g`(형식 확인은 `\bind … \gset`)로만 SQL에 넘긴다. `:'이름'` 같은 변수 치환은 쓰지 않는다. 치환하면 값이 SQL 문장에 붙어, 잠금 대기 초과 같은 오류가 날 때 PostgreSQL이 실패한 문장을 값과 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값 `error`). `\bind`로 넘긴 값은 남지 않는다(`log_parameter_max_length_on_error` 기본값 0, [ADR external_links/01](../adr/external_links/01_performance_video_links.md) 13번). `\bind` 줄을 지우거나 그 앞 문장 끝에 `;`를 붙이지 않는다. `;`가 있으면 값 없이 먼저 실행돼 실패한다.
-- 값을 받는 블록은 먼저 형식을 확인한다. 첫 문장이 받은 값의 모양(ID의 글자와 길이, UUID 모양, 정해진 코드)을 보고 `input_ok`에 담고, `\if :input_ok`가 참일 때만 조회나 삭제를 실행한다. 거짓이면 "입력 형식이 맞지 않다"만 출력하고 아무것도 실행하지 않는다. 그때는 신고자에게 값을 다시 받거나 조회 결과에서 다시 옮겨 적는다. 형식이 틀린 값을 `::uuid` 변환이나 DB 제약이 거절하게 두지 않는 것은, 그 오류 문구에 값이 실려 서버 로그에 남기 때문이다.
+- 값을 받는 블록은 먼저 형식을 확인한다. `\set input_ok false`로 지난 결과를 지운 뒤, 첫 문장이 받은 값의 모양(ID의 글자와 길이, UUID 모양, 정해진 코드)을 보고 `input_ok`에 담고, `\if :input_ok`가 참일 때만 조회나 삭제를 실행한다. 초기화를 빼지 않는다. 형식 확인 문장이 취소되거나 실패하면 `\gset`은 변수를 바꾸지 않아, 같은 접속에서 앞 블록이 남긴 참으로 이번 값이 확인 없이 실행된다. 거짓이면 "입력 형식이 맞지 않다"만 출력하고 아무것도 실행하지 않는다. 그때는 신고자에게 값을 다시 받거나 조회 결과에서 다시 옮겨 적는다. 형식이 틀린 값을 `::uuid` 변환이나 DB 제약이 거절하게 두지 않는 것은, 그 오류 문구에 값이 실려 서버 로그에 남기 때문이다.
 - 트랜잭션(`BEGIN`)이 있는 절이 중간에 실패하면 아무것도 바뀌지 않았다. 같은 `psql` 접속에서 `ROLLBACK;`을 실행해 실패한 트랜잭션을 끝낸 뒤 다시 실행한다. `ON_ERROR_STOP`은 대화형 접속에서 프롬프트로 돌아갈 뿐 트랜잭션을 끝내지 않아, 그대로 다시 붙여 넣으면 다음 문장도 실패한다.
 
 ## 접수 창구
@@ -79,6 +79,7 @@ YouTube 영상 자체가 문제인 신고는 YouTube에 신고하도록 안내�
 \prompt '플랫폼(YOUTUBE 또는 SPOTIFY): ' provider
 \prompt '채널·아티스트 ID: ' platform_id
 
+\set input_ok false
 SELECT ($1::text = 'YOUTUBE' AND $2::text ~ '^[A-Za-z0-9_-]{24}$')
     OR ($1::text = 'SPOTIFY' AND $2::text ~ '^[A-Za-z0-9_-]{22}$') AS input_ok
 \bind :provider :platform_id \gset
@@ -102,6 +103,7 @@ Spotify는 여러 아티스트가 같은 아티스트 페이지를 걸 수 있�
 ```sql
 \prompt '영상 ID: ' video_id
 
+\set input_ok false
 SELECT $1::text ~ '^[A-Za-z0-9_-]{11}$' AS input_ok
 \bind :video_id \gset
 \if :input_ok
@@ -140,6 +142,7 @@ WHERE w.provider_work_id = $1::text
 \prompt '플랫폼(YOUTUBE 또는 SPOTIFY): ' provider
 \prompt '사유 코드(TAKEDOWN_RIGHTS 또는 TAKEDOWN_IMPERSONATION): ' reason
 
+\set input_ok false
 SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
    AND $2::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
    AND $3::text IN ('YOUTUBE', 'SPOTIFY')
@@ -182,6 +185,7 @@ COMMIT;
 ```sql
 \prompt '아티스트 ID(artist_id): ' artist_id
 
+\set input_ok false
 SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
 \bind :artist_id \gset
 \if :input_ok
@@ -259,6 +263,7 @@ DEL extacct:display:<연결 ID> extacct:display-failed:<연결 ID> extacct:candi
 \prompt '플랫폼(YOUTUBE 또는 VIMEO): ' platform
 \prompt '영상 ID: ' video_id
 
+\set input_ok false
 SELECT ($1::text = 'YOUTUBE' AND $2::text ~ '^[A-Za-z0-9_-]{11}$')
     OR ($1::text = 'VIMEO' AND $2::text ~ '^[0-9]{6,12}$') AS input_ok
 \bind :platform :video_id \gset
@@ -311,6 +316,7 @@ WHERE platform = $1::text
 \prompt '영상 ID: ' video_id
 \prompt '사칭 대상 아티스트 ID(없으면 빈 값): ' target_artist_id
 
+\set input_ok false
 SELECT (($1::text = 'YOUTUBE' AND $2::text ~ '^[A-Za-z0-9_-]{11}$')
      OR ($1::text = 'VIMEO' AND $2::text ~ '^[0-9]{6,12}$'))
    AND ($3::text = '' OR $3::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') AS input_ok
@@ -372,6 +378,7 @@ COMMIT;
 \set ON_ERROR_STOP on
 \prompt '신고 처리 기록 ID(takedown_id): ' takedown_id
 
+\set input_ok false
 SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
 \bind :takedown_id \gset
 \if :input_ok
@@ -407,6 +414,7 @@ COMMIT;
     ```sql
     \prompt '대상 아티스트 ID(target_artist_id): ' target_artist_id
 
+    \set input_ok false
     SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
     \bind :target_artist_id \gset
     \if :input_ok
@@ -460,6 +468,7 @@ COMMIT;
 ```sql
 \prompt '가입 이메일: ' artist_email
 
+\set input_ok false
 SELECT char_length(btrim($1::text)) <= 254
    AND btrim($1::text) ~ '^[^@[:space:]]+@[^@[:space:]]+$' AS input_ok
 \bind :artist_email \gset
@@ -478,6 +487,7 @@ WHERE u.email = lower(btrim($1::text))
 ```sql
 \prompt '본인 확인한 artist_id: ' artist_id
 
+\set input_ok false
 SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AS input_ok
 \bind :artist_id \gset
 \if :input_ok

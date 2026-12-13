@@ -279,7 +279,7 @@ external_links/00 2번(운영자 직접 삭제, 사용자 결정)을 따른다. 
 
 - 제목은 아티스트가 쓴 자유 문자열이고 영상 ID는 개인을 찾는 단서가 될 수 있다. 로그에 남기지 않는다(09 §6과 같은 장치).
 - runbook의 공연 영상 링크 절 SQL(찾기, 신고 처리, 신고 처리 뒤 확인과 그 대상 상태 조회, 문의 처리)은 값을 SQL 문장에 붙이지 않고 모두 `\bind` 매개변수로 넘긴다. 문서 시험이 이 절들에 `:'이름'` 꼴 치환이 하나도 없음을 확인한다(같은 종류 지적이 두 번째라 줄 단위가 아니라 절 단위 규칙과 시험으로 막는다). psql이 값을 문장에 붙이면 잠금 대기 초과 같은 오류 때 PostgreSQL이 실패한 문장을 값과 함께 서버 로그에 남긴다(`log_min_error_statement` 기본값). `\bind` 값은 남지 않는다(`log_parameter_max_length_on_error` 기본값 0). 문의 처리 SQL과 같은 방식이다(2026-12-13, PR #420 Codex 지적).
-  - 같은 runbook의 외부 계정 절(대상 찾기, 삭제 SQL, 삭제 뒤 확인)도 이 PR의 신고 흐름이 지나가므로 같은 규칙으로 맞췄다. 값은 `\set` 대신 `\prompt`로 받는다(`\set` 줄은 psql이 슬래시 명령으로 해석해 값의 따옴표·역슬래시가 명령이 될 수 있다). 값을 받는 블록은 첫 문장에서 형식을 확인하고(`input_ok`) 참일 때만 실행한다. 형식이 틀린 값을 `::uuid` 변환이나 DB 제약이 거절하면 오류 문구에 값이 실려 로그에 남기 때문이다. 쓰기 절은 `psql.sh --write`, 조회 절은 읽기 전용 기본 접속으로 나눈다. 문서 시험이 파일 전체에서 `\set` 값 줄과 변수 치환이 없고 `\prompt` 블록마다 형식 확인이 있음을 고정한다(2026-12-13, PR #420 Codex 지적, 지휘 범위 결정).
+  - 같은 runbook의 외부 계정 절(대상 찾기, 삭제 SQL, 삭제 뒤 확인)도 이 PR의 신고 흐름이 지나가므로 같은 규칙으로 맞췄다. 값은 `\set` 대신 `\prompt`로 받는다(`\set` 줄은 psql이 슬래시 명령으로 해석해 값의 따옴표·역슬래시가 명령이 될 수 있다). 값을 받는 블록은 `input_ok`를 거짓으로 초기화한 뒤 첫 문장에서 형식을 확인하고 참일 때만 실행한다(확인 문장이 취소되면 `\gset`이 앞 블록의 참을 남기므로). 형식이 틀린 값을 `::uuid` 변환이나 DB 제약이 거절하면 오류 문구에 값이 실려 로그에 남기 때문이다. 쓰기 절은 `psql.sh --write`, 조회 절은 읽기 전용 기본 접속으로 나눈다. 문서 시험이 파일 전체에서 `\set` 값 줄과 변수 치환이 없고 `\prompt` 블록마다 형식 확인이 있음을 고정한다(2026-12-13, PR #420 Codex 지적, 지휘 범위 결정).
 - 처리방침 수집 항목은 NSU-165가 쓴다. 이 PR은 문안을 요청만 한다.
 
 ### 14. API 문서
@@ -719,7 +719,7 @@ CREATE TRIGGER trg_performance_video_link_takedowns_reject_update
 - FK 색인: `artist_id`가 유일 제약 색인의 첫 칸이라 따로 만들지 않는다.
 - 신고 처리 기록: 기본키 색인 하나다. 후속 표 복원이 플랫폼·영상 ID로 맞추게 되지만 35일치 신고라 작아 색인을 두지 않는다. `artist_id` FK 색인도 같은 이유로 두지 않는다(`users` 행은 지워지지 않고, 탈퇴 트리거의 정리만 이 칸으로 찾는다). FK는 runbook이 잘못 붙인 아티스트 ID를 막는다.
 - 지운 링크 기록: 기본키 `(id, artist_id)` 색인과 `deleted_at` 색인 두 개다. 후속 표 복원의 제외가 기본키로 맞추고, 35일 정리가 `deleted_at` 색인으로 만료된 기록만 찾는다(15번). 탈퇴 트리거의 정리는 `artist_id` 색인으로 찾는다(기본키 색인의 첫 칸은 `id`라 쓰지 못한다). 0행 기록은 링크 상한으로 묶이지 않아 쌓이므로 색인을 둔다(PR #420 Codex 지적). FK는 두지 않는다. 쓰는 곳이 트리거와 앱뿐이고 탈퇴 때 지운다. 삭제마다 같은 트랜잭션에서 한 줄을 넣으므로 삭제의 잠금 순서는 그대로다(기록 표는 다른 경로가 잠그지 않는다).
-- 색인: 목록(`WHERE artist_id = ? ORDER BY created_at DESC, id DESC`)은 유일 제약 색인으로 행을 찾고 10개 이하를 메모리에서 정렬한다. 정렬용 색인은 더하지 않는다.
+- 색인: 목록(`WHERE artist_id = ? ORDER BY seq DESC`, 등록 순서는 15번의 `seq`. `created_at`은 트랜잭션 시작 시각이라 겹친 추가에서 저장 순서와 어긋난다, PR #420 Codex 지적)은 유일 제약 색인으로 행을 찾고 10개 이하를 메모리에서 정렬한다. 정렬용 색인은 더하지 않는다.
 - 잠금 순서: 추가는 `users` → advisory → 행, 탈퇴는 `users` → 행이다. 방향이 같아 교착이 없다. runbook 신고 처리는 링크 표 → 링크 행 → 기록 표 순으로 잡는다(15번). 두 기록 표의 만료 정리는 트랜잭션의 마지막에 하고 잠긴 기록을 기다리지 않는다(15번). 기록 `INSERT`의 FK가 `users` 행에 거는 `FOR KEY SHARE`는 탈퇴 `UPDATE`(키가 아닌 칸)와 충돌하지 않는다. 트랜잭션 안에서 외부 호출을 하지 않는다.
 - 마이그레이션 잠금: `CREATE TABLE`의 FK와 `users` 트리거가 `users`에 `SHARE ROW EXCLUSIVE`를 잡는다. 빈 표 생성이라 잠금 시간은 짧고, 3초 안에 잡지 못하면 실패한다.
 - 롤백: 앱만 이전 버전으로 되돌린다. 표, 삽입 가드, 소유자 고정, 탈퇴 트리거, 지운 링크 기록은 그대로 둔다. 그래서 롤백 동안 탈퇴한 회원의 링크도 탈퇴 트리거가 지우고, 이전 앱이 지운 링크도 기록된다(트리거는 앱 없이 `users` UPDATE만으로 돈다, 계약 17 §9 "탈퇴와 트리거").
@@ -752,7 +752,7 @@ DELETE FROM performance_video_links WHERE id = :linkId AND artist_id = :me;
 SELECT id, platform, video_id, vimeo_hash, title
 FROM performance_video_links
 WHERE artist_id = :artistId
-ORDER BY created_at DESC, id DESC;
+ORDER BY seq DESC;
 ```
 
 SQLState 대응: `23514` + `ck_performance_video_links_limit` → `409 PERFORMANCE_VIDEO_LINK_LIMIT_EXCEEDED`, `23505` + `uq_performance_video_links_video` → `409 PERFORMANCE_VIDEO_LINK_ALREADY_EXISTS`, `55P03`·`40P01` → `503 PERFORMANCE_VIDEO_LINK_BUSY`. 그 밖의 DB 오류는 `500`이다.
