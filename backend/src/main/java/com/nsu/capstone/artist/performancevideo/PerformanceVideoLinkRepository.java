@@ -74,7 +74,7 @@ class PerformanceVideoLinkRepository {
      * 복원이 그 링크를 되살린다(ADR external_links/01 15번). 기록의 소유 아티스트는 요청한 아티스트다. 이 요청자가 링크의 주인이 아니어도 주인의
      * 행은 {@code (id, artist_id)}가 달라 복원에서 제외되지 않고, 주인의 사고 {@code DELETE} 기록도 건드리지 않는다. 다른 아티스트의 남아 있는 행은
      * 기록하지 않는다. 같은 {@code (id, artist_id)} 기록이 이미 있으면 지운 시각을 이번 시각으로 바꿔, 복원이 사고 시각의 기록을 지울 때 이 삭제가
-     * 함께 지워지지 않게 한다. 요청한 아티스트가 탈퇴했으면 기록하지 않는다(탈퇴 트리거가 지운 기록이 남은 토큰으로 되살아나지 않게). 35일보다 오래된 기록의 정리는 기록 표의 지연 제약 트리거가 커밋 때 한다(기다리면 교착하므로 트랜잭션 중간에 하지 않는다).
+     * 함께 지워지지 않게 한다. 먼저 시작한 트랜잭션의 {@code now()}가 다른 연결이 나중에 커밋한 기록의 시각보다 이를 수 있어, 늦은 쪽({@code GREATEST})을 남긴다. 요청한 아티스트가 탈퇴했으면 기록하지 않는다(탈퇴 트리거가 지운 기록이 남은 토큰으로 되살아나지 않게). 35일보다 오래된 기록의 정리는 기록 표의 지연 제약 트리거가 커밋 때 한다(기다리면 교착하므로 트랜잭션 중간에 하지 않는다).
      */
     void delete(UUID artistId, UUID id) {
         // 탈퇴 UPDATE와 순서를 정한다. 잠금은 users → 링크 → 기록 순이다(탈퇴 트리거·복원·신고 처리와 같다). 링크 표를 먼저 잡은 채 users를
@@ -93,7 +93,8 @@ class PerformanceVideoLinkRepository {
                             SELECT :id, :artistId, now()
                             WHERE NOT EXISTS (SELECT 1 FROM performance_video_links WHERE id = :id)
                               AND NOT EXISTS (SELECT 1 FROM users WHERE id = :artistId AND status = 'WITHDRAWN')
-                            ON CONFLICT (id, artist_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at""").param("id", id).param("artistId", artistId).update();
+                            ON CONFLICT (id, artist_id) DO UPDATE
+                            SET deleted_at = GREATEST(performance_video_link_deletions.deleted_at, EXCLUDED.deleted_at)""").param("id", id).param("artistId", artistId).update();
         }
     }
 

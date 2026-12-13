@@ -351,6 +351,36 @@ class PerformanceVideoLinkDeletionRecordIntegrationTest extends PerformanceVideo
                 .isTrue();
     }
 
+    /** 먼저 시작한 트랜잭션의 now()가 다른 연결이 나중에 커밋한 같은 기록의 시각보다 이르다. 그래도 지운 시각은 뒤로 물러나지 않는다. */
+    @Test
+    void 먼저_시작한_삭제_트랜잭션이_나중_시각의_같은_기록_뒤에_0행_삭제를_기록해도_지운_시각은_늦은_쪽이_남는다() throws Exception {
+        UUID missing = UUID.randomUUID();
+        AtomicReference<java.time.OffsetDateTime> later = new AtomicReference<>();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            jdbcTemplate.queryForObject("SELECT now()", java.time.OffsetDateTime.class);
+            try (Connection other = dataSource.getConnection();
+                    Statement statement = other.createStatement();
+                    ResultSet inserted = statement.executeQuery(
+                            "INSERT INTO performance_video_link_deletions (id, artist_id, deleted_at) VALUES ('"
+                                    + missing + "', '" + artist.getId() + "', clock_timestamp() + interval '1 second')"
+                                    + " RETURNING deleted_at")) {
+                inserted.next();
+                later.set(inserted.getObject(1, java.time.OffsetDateTime.class));
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException(e);
+            }
+            repository.delete(artist.getId(), missing);
+        });
+
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT deleted_at FROM performance_video_link_deletions WHERE id = ?",
+                        java.time.OffsetDateTime.class,
+                        missing))
+                .as("지운 시각")
+                .isEqualTo(later.get());
+    }
+
     @Test
     void 운영자_SQL로_지운_Vimeo_링크의_기록에도_플랫폼과_영상_ID가_남는다() {
         UUID link = insertRow(artist, "VIMEO", "76979871", null, "영상");
