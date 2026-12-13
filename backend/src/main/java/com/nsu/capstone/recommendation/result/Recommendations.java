@@ -97,31 +97,63 @@ class Recommendations {
                     requireLatestResult(recommendationId, eventId);
                     return requirePlayable(recommendationId, musicId);
                 });
+        Issuance issuance = new Issuance(
+                "추천 결과 " + recommendationId,
+                () -> requireLatestResult(recommendationId, eventId),
+                (issued, url) -> issuances.insertEventRecommendation(callerId, recommendationId, issued, url));
+        return issue(callerId, playable, issuance);
+    }
+
+    /**
+     * 즉시 추천 곡의 재생 주소(02 §8.6). 재생 표가 이 회원에게 이 곡을 보여 줬다는 증거다. 판정(tx1) → 서명(트랜잭션 밖) → 기록(tx2)은
+     * 행사 추천과 같고, 결과 행이 없어 최신 결과 확인만 없다(ADR recommendation_generation/04 D4).
+     */
+    IssuedAudioUrl instantAudioUrl(UUID musicId, String playbackToken, UUID callerId) {
+        MusicRevision shown = playbackTokens.verify(playbackToken, callerId, musicId);
+        PlayableAudio playable = RecommendationViews.readOnlySnapshot(transactions)
+                .execute(status -> views.playable(shown)
+                        .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND)));
+        Issuance issuance = new Issuance(
+                "즉시 추천",
+                () -> {},
+                (issued, url) -> issuances.insertInstantRecommendation(callerId, issued, url));
+        return issue(callerId, playable, issuance);
+    }
+
+    /** 서명하고 기록한다. 서명하는 동안 음원이 바뀌었으면 새 음원으로 한 번만 다시 한다. 만료된 주소는 주지 않는다. */
+    private IssuedAudioUrl issue(UUID callerId, PlayableAudio playable, Issuance issuance) {
+        UUID musicId = playable.current().musicId();
         SignedAudioUrl url = audioUrls.sign(musicId, playable.current().audioRevision());
-        PlayableAudio judged = record(callerId, eventId, recommendationId, playable, url);
-        // 서명하는 동안 음원이 바뀌었으면 새 음원으로 한 번만 다시 한다
+        PlayableAudio judged = record(callerId, issuance, playable, url);
         if (!judged.current().equals(playable.current())) {
             url = audioUrls.sign(musicId, judged.current().audioRevision());
-            PlayableAudio again = record(callerId, eventId, recommendationId, judged, url);
+            PlayableAudio again = record(callerId, issuance, judged, url);
             if (!again.current().equals(judged.current())) {
-                log.warn("다시 서명한 뒤에도 음원이 바뀌어 주소를 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
+                log.warn("다시 서명한 뒤에도 음원이 바뀌어 주소를 주지 않는다: {}, 곡 {}", issuance.label(), musicId);
                 throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
             }
         }
         // 만료된 주소를 200으로 주지 않는 장치는 이 검사다. 커밋한 기록은 남는다
         if (!clock.instant().isBefore(url.expiresAt())) {
-            log.warn("기록한 재생 주소가 응답 전에 만료돼 주지 않는다: 추천 결과 {}, 곡 {}", recommendationId, musicId);
+            log.warn("기록한 재생 주소가 응답 전에 만료돼 주지 않는다: {}, 곡 {}", issuance.label(), musicId);
             throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
         }
         return new IssuedAudioUrl(url, judged.availability());
+    }
+
+    /** 재생 주소를 기록하는 두 경로의 다른 점. label은 로그용이고 recheck는 tx2에서 다시 확인할 것이다. */
+    private record Issuance(String label, Runnable recheck, Insert insert) {}
+
+    @FunctionalInterface
+    private interface Insert {
+        void into(MusicRevision issued, SignedAudioUrl url);
     }
 
     /**
      * tx2. 서명한 뒤에 달라진 것을 다시 확인하고 기록한다. 기록이 커밋되지 않으면 주소를 주지 않는다. 돌려주는 값은 이 트랜잭션의 곡 판정이고, 그
      * revision이 서명한 것과 다르면 기록하지 않은 것이다.
      */
-    private PlayableAudio record(
-            UUID callerId, UUID eventId, UUID recommendationId, PlayableAudio signed, SignedAudioUrl url) {
+    private PlayableAudio record(UUID callerId, Issuance issuance, PlayableAudio signed, SignedAudioUrl url) {
         TransactionTemplate issue = new TransactionTemplate(transactions);
         // 잠금을 기다린 뒤의 판정이 앞 트랜잭션의 커밋을 보게 한다. DB 기본값에 맡기지 않는다.
         issue.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -132,7 +164,7 @@ class Recommendations {
                 // 끄기(동의 철회)·탈퇴와 순서를 정한 뒤에 다시 판정한다
                 consentLocks.lockForRead(signed.artistId());
                 // 서명하는 동안 저장된 새 결과를 tx1은 보지 못한다
-                requireLatestResult(recommendationId, eventId);
+                issuance.recheck().run();
                 // 서명한 뒤에 곡을 보여 줄 수 없게 됐으면 주소를 주지 않는다
                 PlayableAudio now = views.playable(signed.stored())
                         .orElseThrow(() -> new BusinessException(ErrorCode.MUSIC_NOT_FOUND));
@@ -143,20 +175,20 @@ class Recommendations {
                 // 연결 대기와 조회에 시간을 써 곧 끝날 주소는 기록하지 않는다
                 if (Duration.between(clock.instant(), url.expiresAt()).compareTo(MINIMUM_REMAINING) < 0) {
                     log.warn(
-                            "재생 주소의 남은 시간이 부족해 주소를 주지 않는다: 추천 결과 {}, 곡 {}",
-                            recommendationId,
+                            "재생 주소의 남은 시간이 부족해 주소를 주지 않는다: {}, 곡 {}",
+                            issuance.label(),
                             signed.current().musicId());
                     throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);
                 }
-                issuances.insertEventRecommendation(callerId, recommendationId, signed.current(), url);
+                issuance.insert().into(signed.current(), url);
                 return now;
             });
         } catch (DataAccessException failure) {
             String sqlState =
                     findSqlState(failure, LOCK_NOT_AVAILABLE, DEADLOCK_DETECTED).orElseThrow(() -> failure);
             log.warn(
-                    "재생 기록에 필요한 잠금을 잡지 못해 주소를 주지 않는다: 추천 결과 {}, 곡 {}, sqlState={}",
-                    recommendationId,
+                    "재생 기록에 필요한 잠금을 잡지 못해 주소를 주지 않는다: {}, 곡 {}, sqlState={}",
+                    issuance.label(),
                     signed.current().musicId(),
                     sqlState);
             throw new BusinessException(ErrorCode.PLAYBACK_UNAVAILABLE);

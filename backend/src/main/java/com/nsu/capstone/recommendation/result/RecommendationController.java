@@ -119,7 +119,7 @@ class RecommendationController {
         return pathId(value, ErrorCode.INVALID_EVENT_ID);
     }
 
-    private static UUID pathId(String value, ErrorCode invalid) {
+    static UUID pathId(String value, ErrorCode invalid) {
         if (!LOWERCASE_UUID.matcher(value).matches()) {
             throw new BusinessException(invalid);
         }

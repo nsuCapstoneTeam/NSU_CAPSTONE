@@ -40,6 +40,25 @@ class AudioUrlIssuanceTable {
                 .update();
     }
 
+    /** 즉시 추천은 저장한 결과가 없어 결과 칸이 비어 있다. 부르는 쪽 조건은 위와 같다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void insertInstantRecommendation(UUID userId, MusicRevision issued, SignedAudioUrl url) {
+        jdbc.sql("""
+                        INSERT INTO audio_url_issuances
+                            (id, source, user_id, recommendation_result_id, music_id, audio_revision, issued_at,
+                             expires_at)
+                        VALUES (:id, 'INSTANT_RECOMMENDATION', :userId, NULL, :musicId, :audioRevision, :issuedAt,
+                                :expiresAt)
+                        """)
+                .param("id", ids.generate())
+                .param("userId", userId)
+                .param("musicId", issued.musicId())
+                .param("audioRevision", issued.audioRevision())
+                .param("issuedAt", utc(url.issuedAt()))
+                .param("expiresAt", utc(url.expiresAt()))
+                .update();
+    }
+
     private static OffsetDateTime utc(Instant instant) {
         return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
