@@ -22,7 +22,8 @@ import './offers.css';
 export default function OfferComposer({ artist, card, myEvents, notify, onBack, onClose, onAddEvent, api = offersApi }) {
   const ids = useId();
   const events = sendableEvents(myEvents?.events ?? [], { checkStart: myEvents?.mode === 'server' });
-  const [eventId, setEventId] = useState(events[0]?.id ?? null);
+  // 사용자가 고른 행사 id. null이면 아직 고르지 않아 맨 앞 행사를 기본으로 보임
+  const [eventId, setEventId] = useState(null);
   const [fee, setFee] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,7 +31,9 @@ export default function OfferComposer({ artist, card, myEvents, notify, onBack, 
   // 보낸 섭외 건과 그 행사 (보낸 뒤 화면)
   const [sent, setSent] = useState(null);
   const listRef = useRef(null);
-  const chosen = events.find((e) => e.id === eventId) ?? events[0] ?? null;
+  // 고른 행사가 목록에서 빠지면(그사이 시작·취소) 다른 행사로 바꾸지 않고 다시 고르게 함
+  const chosen = eventId === null ? (events[0] ?? null) : (events.find((e) => e.id === eventId) ?? null);
+  const lost = eventId !== null && !chosen;
 
   // 고른 행사가 목록 안에서 보이게 (화살표 키로 고를 때). 움직임 줄이기 설정이면 바로 그 자리로
   useEffect(() => {
@@ -119,26 +122,31 @@ export default function OfferComposer({ artist, card, myEvents, notify, onBack, 
           </div>
         )}
         <div className="offer-buttons is-end">
-          <button
-            type="button"
-            className="secondary offer-danger"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setFailure(null);
-              try {
-                await api.cancel(sent.offer.id);
-                notify?.('섭외 요청을 취소했어요.');
-                setSent(null);
-              } catch (error) {
-                setFailure(offerErrorOf(error, 'organizer'));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {busy ? '보내는 중' : '요청 취소'}
-          </button>
+          {!sent.closed && (
+            <button
+              type="button"
+              className="secondary offer-danger"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setFailure(null);
+                try {
+                  await api.cancel(sent.offer.id);
+                  notify?.('섭외 요청을 취소했어요.');
+                  setSent(null);
+                } catch (error) {
+                  const result = offerErrorOf(error, 'organizer', 'cancelSent');
+                  setFailure(result);
+                  // 이미 끝난 요청(아티스트가 먼저 거절 등)이면 [요청 취소]를 거둠
+                  if (result.action === 'closed') setSent((prev) => (prev ? { ...prev, closed: true } : prev));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? '보내는 중' : '요청 취소'}
+            </button>
+          )}
           <button
             type="button"
             className="secondary"
@@ -191,7 +199,7 @@ export default function OfferComposer({ artist, card, myEvents, notify, onBack, 
   const feeOver = fee !== '' && feeValue === null;
   const length = messageLength(message);
   const tooLong = length > MESSAGE_MAX;
-  const canSend = Boolean(chosen) && feeValue !== null && !tooLong && !busy;
+  const canSend = Boolean(chosen) && !lost && feeValue !== null && !tooLong && !busy;
   const range = feeText(artist.feeMin ?? null, artist.feeMax ?? null);
 
   return (
@@ -245,6 +253,14 @@ export default function OfferComposer({ artist, card, myEvents, notify, onBack, 
             </label>
           ))}
         </div>
+        {lost && (
+          <p
+            className="offer-error"
+            role="alert"
+          >
+            고른 행사로는 더 보낼 수 없어요. 그사이 시작했거나 취소된 행사예요. 다른 행사를 골라 주세요.
+          </p>
+        )}
         <small className="oc-count">
           행사 {events.length}개{events.length > 3 ? '. 목록 안에서 내려 더 볼 수 있어요.' : ''} 가까운 날짜가 먼저예요.
         </small>
@@ -257,6 +273,7 @@ export default function OfferComposer({ artist, card, myEvents, notify, onBack, 
           autoComplete="off"
           value={fee}
           placeholder="예: 500,000"
+          required
           aria-describedby={`${ids}-fee-help`}
           aria-invalid={feeOver || undefined}
           onChange={(e) => setFee(feeInputText(e.target.value))}

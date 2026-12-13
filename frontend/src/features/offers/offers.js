@@ -270,6 +270,8 @@ const MESSAGES = {
   EVENT_NOT_FOUND: '행사를 찾을 수 없어요. 삭제됐거나 볼 수 없는 행사예요.',
   EVENT_CANCELLED: '취소된 행사라 지원할 수 없어요.',
   EVENT_ALREADY_STARTED: '이미 시작한 행사라 지원할 수 없어요.',
+  // 섭외 요청 대상이 없거나 정지·탈퇴함 (§5). 서버가 확실히 거절한 실패라 다시 읽지 않음
+  ARTIST_NOT_FOUND: '지금은 볼 수 없는 아티스트예요.',
   OFFER_ALREADY_EXISTS: '이 행사와 진행 중인 지원이나 섭외 요청이 있어요. 상태를 다시 불러왔어요.',
   OFFER_REJECTED: '행사 관계자가 거절한 지원은 다시 보낼 수 없어요.',
   OFFER_NOT_FOUND: '이미 사라진 요청이에요. 목록을 다시 불러왔어요.',
@@ -301,12 +303,27 @@ const ORGANIZER_MESSAGES = {
   VALIDATION_ERROR: '출연료와 메시지를 다시 확인해 주세요.',
 };
 const UNKNOWN_SEND = '보냈는지 확인하지 못했어요. 다시 보내기 전에 마이페이지 내 행사에서 보냈는지 먼저 확인해 주세요.';
+// 보낸 뒤 화면의 [요청 취소] 실패 (이 화면은 목록을 다시 읽지 않으므로 '다시 불러왔어요'라고 하지 않음)
+const CANCEL_SENT_MESSAGES = {
+  OFFER_ALREADY_CLOSED: '이미 끝난 요청이라 취소할 수 없어요. 아티스트가 먼저 거절했을 수 있어요. 마이페이지 내 행사에서 확인해 주세요.',
+  OFFER_NOT_FOUND: '이미 사라진 요청이에요. 마이페이지 내 행사에서 확인해 주세요.',
+  INVALID_OFFER_ID: '요청을 찾을 수 없어요. 마이페이지 내 행사에서 확인해 주세요.',
+};
+const UNKNOWN_CANCEL = '취소됐는지 확인하지 못했어요. 마이페이지 내 행사에서 확인해 주세요.';
 
 // side: 'artist'(기본) | 'organizer'
-export function offerErrorOf(error = {}, side = 'artist') {
+// kind(행사 관계자): 'send'(섭외 요청 보내기) · 'close'(내 행사 목록의 거절·취소, 목록을 다시 읽음) · 'cancelSent'(보낸 뒤 화면의 [요청 취소])
+//   cancelSent의 action 'closed'는 이미 끝난 요청이라 [요청 취소]를 거둬야 한다는 뜻
+export function offerErrorOf(error = {}, side = 'artist', kind = 'send') {
   const result = artistOfferErrorOf(error);
   if (side !== 'organizer') return result;
-  if (result.action === 'reload' && !ACTIONS[error.code]) return { action: 'reload', message: UNKNOWN_SEND };
+  const known = ACTIONS[error.code];
+  if (kind === 'cancelSent') {
+    if (CANCEL_SENT_MESSAGES[error.code]) return { action: 'closed', message: CANCEL_SENT_MESSAGES[error.code] };
+    if (result.action === 'reload') return { action: 'keep', message: UNKNOWN_CANCEL };
+  }
+  if (kind === 'send' && result.action === 'reload' && !known) return { action: 'reload', message: UNKNOWN_SEND };
+  if (kind === 'close') return result;
   const message = ORGANIZER_MESSAGES[error.code];
   return message ? { ...result, message } : result;
 }

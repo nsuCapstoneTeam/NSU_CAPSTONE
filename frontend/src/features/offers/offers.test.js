@@ -251,6 +251,25 @@ describe('행사 관계자 쪽', () => {
     assert.match(offerErrorOf({ code: 'EVENT_CANCELLED', status: 409 }, 'organizer').message, /섭외 요청을 보낼 수 없어요/);
     assert.match(offerErrorOf({ code: 'EVENT_CANCELLED', status: 409 }).message, /지원할 수 없어요/);
   });
+  it('볼 수 없는 아티스트(404 ARTIST_NOT_FOUND)는 확정된 실패: 다시 읽지 않고 그 안내', () => {
+    const result = offerErrorOf({ code: 'ARTIST_NOT_FOUND', status: 404 }, 'organizer');
+    assert.equal(result.action, 'keep');
+    assert.match(result.message, /볼 수 없는 아티스트라 섭외 요청을 보낼 수 없어요/);
+  });
+  it('보낸 뒤 [요청 취소] 실패: 이미 끝난 요청이면 closed, 응답을 못 받으면 keep. 다시 불러왔다고 하지 않음', () => {
+    const closed = offerErrorOf({ code: 'OFFER_ALREADY_CLOSED', status: 409 }, 'organizer', 'cancelSent');
+    assert.equal(closed.action, 'closed');
+    assert.doesNotMatch(closed.message, /다시 불러왔어요/);
+    assert.equal(offerErrorOf({ code: 'OFFER_NOT_FOUND', status: 404 }, 'organizer', 'cancelSent').action, 'closed');
+    const unknown = offerErrorOf({ code: 'NETWORK_ERROR' }, 'organizer', 'cancelSent');
+    assert.equal(unknown.action, 'keep');
+    assert.match(unknown.message, /취소됐는지 확인하지 못했어요/);
+  });
+  it('내 행사 목록의 거절·취소 실패는 보냈는지가 아니라 처리됐는지를 안내하고 다시 읽음', () => {
+    const result = offerErrorOf({ code: 'NETWORK_ERROR' }, 'organizer', 'close');
+    assert.equal(result.action, 'reload');
+    assert.doesNotMatch(result.message, /보냈는지/);
+  });
 });
 
 describe('행사 관계자 쪽 카드의 빈 칸', () => {

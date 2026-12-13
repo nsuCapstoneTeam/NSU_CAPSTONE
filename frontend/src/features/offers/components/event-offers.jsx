@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ArtistModal from '../../matching/components/artist-modal.jsx';
 import { useArtistProfiles } from '../../matching/use-artist-profiles.js';
 import VerifiedBadge from '../../my-page/components/verified-badge.jsx';
@@ -20,12 +20,13 @@ const EMPTY = {
 // 펼칠 때 그 행사의 섭외 건을 한 번에 읽어(initiator 없이) [받은 지원]·[보낸 섭외 요청]으로 나눠 보여 준다. 서버 순서 그대로
 // 받은 지원은 [거절], 보낸 요청은 [요청 취소] (한 번 더 확인, 한 번에 한 건). [아티스트 정보]로 정보 창을 연다
 //   event: 내 행사, onCount(n): 읽은 섭외 건 수를 카드 버튼에 알림
-export default function EventOffers({ event, notify, onCount, api = offersApi }) {
+//   active: 내 행사 탭이 보이는지. 다시 보이면 새로 읽음 (관심 아티스트 탭 등에서 보낸 요청이 보이게)
+export default function EventOffers({ event, notify, onCount, active = true, api = offersApi }) {
   const offers = useOffers({ api, eventId: event.id, forEvent: true });
   const { reload, apply } = offers;
   useEffect(() => {
-    reload();
-  }, [reload]);
+    if (active) reload();
+  }, [active, reload]);
   useEffect(() => {
     if (offers.status === 'ready') onCount?.(offers.items.length);
   }, [offers.status, offers.items.length, onCount]);
@@ -34,6 +35,23 @@ export default function EventOffers({ event, notify, onCount, api = offersApi })
   const [busyId, setBusyId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [failure, setFailure] = useState(null);
+  const rootRef = useRef(null);
+  // 확인 칸을 열고 닫을 때와 처리 뒤 키보드 포커스를 옮길 곳 (data-focus 값)
+  const focusNext = useRef(null);
+  useEffect(() => {
+    const target = focusNext.current;
+    if (!target) return;
+    focusNext.current = null;
+    rootRef.current?.querySelector(`[data-focus="${target}"]`)?.focus();
+  });
+  const openConfirm = (id) => {
+    focusNext.current = `keep-${id}`;
+    setConfirmId(id);
+  };
+  const closeConfirm = (id) => {
+    focusNext.current = `action-${id}`;
+    setConfirmId(null);
+  };
   // 정보 창으로 연 섭외 건 (아티스트 카드와 Trust Profile이 들어 있음)
   const [openItem, setOpenItem] = useState(null);
   const { profiles, retry } = useArtistProfiles(openItem ? [openItem.artistId] : []);
@@ -53,11 +71,14 @@ export default function EventOffers({ event, notify, onCount, api = offersApi })
       else await api.cancel(card.id);
       apply({ type: 'closed', offerId: card.id, status: card.action === 'reject' ? 'REJECTED' : 'CANCELLED', at: new Date().toISOString() });
       notify?.(card.action === 'reject' ? '지원을 거절했어요.' : '섭외 요청을 취소했어요.');
+      // 처리가 끝나면 그 카드로 포커스 (버튼이 사라지므로)
+      focusNext.current = `card-${card.id}`;
       setConfirmId(null);
       await reload();
     } catch (error) {
-      const result = offerErrorOf(error, 'organizer');
+      const result = offerErrorOf(error, 'organizer', 'close');
       setFailure({ id: card.id, message: result.message });
+      focusNext.current = `card-${card.id}`;
       setConfirmId(null);
       if (result.action === 'reload') await reload();
     } finally {
@@ -105,6 +126,9 @@ export default function EventOffers({ event, notify, onCount, api = offersApi })
             <li
               key={card.id}
               className="eo-card"
+              tabIndex={-1}
+              data-focus={`card-${card.id}`}
+              aria-label={`${card.artist.name} ${card.status.label}`}
             >
               <div className="eo-head">
                 <span
@@ -165,7 +189,8 @@ export default function EventOffers({ event, notify, onCount, api = offersApi })
                       type="button"
                       className="secondary"
                       disabled={locked}
-                      onClick={() => setConfirmId(null)}
+                      data-focus={`keep-${card.id}`}
+                      onClick={() => closeConfirm(card.id)}
                     >
                       그대로 두기
                     </button>
@@ -196,7 +221,8 @@ export default function EventOffers({ event, notify, onCount, api = offersApi })
                       className="secondary offer-danger"
                       aria-label={`${card.artist.name} ${label}`}
                       disabled={locked}
-                      onClick={() => setConfirmId(card.id)}
+                      data-focus={`action-${card.id}`}
+                      onClick={() => openConfirm(card.id)}
                     >
                       {card.action === 'reject' ? '거절' : '요청 취소'}
                     </button>
@@ -213,6 +239,7 @@ export default function EventOffers({ event, notify, onCount, api = offersApi })
   return (
     <section
       className="eo"
+      ref={rootRef}
       aria-label={`${event.name} 지원과 섭외 요청`}
     >
       <div

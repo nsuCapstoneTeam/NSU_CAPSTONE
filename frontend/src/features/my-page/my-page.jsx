@@ -113,13 +113,22 @@ export default function MyPage({
       <EventsTab
         myEvents={myEvents}
         notify={notify}
+        active={tab === 'events'}
       />
     ),
     saved: (
       <SavedArtistsTab
         savedArtists={savedArtists}
         active={tab === 'saved'}
-        offer={{ myEvents, notify, onAddEvent: () => setTab('events') }}
+        offer={{
+          myEvents,
+          notify,
+          // 정보 창이 닫히고 탭이 바뀐 뒤 [내 행사] 탭 버튼으로 포커스 (숨은 관심 아티스트 탭에 포커스가 남지 않게)
+          onAddEvent: () => {
+            setTab('events');
+            setTimeout(() => tabRefs.current.events?.focus(), 0);
+          },
+        }}
       />
     ),
   };

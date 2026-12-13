@@ -289,6 +289,7 @@ export default function ApplyPanel({ event, role, onMyPage, onLogin, notify, api
           autoComplete="off"
           value={fee}
           placeholder="예: 500,000"
+          required
           aria-describedby={`${ids}-fee-help`}
           aria-invalid={feeOver || undefined}
           onChange={(e) => setFee(feeInputText(e.target.value))}

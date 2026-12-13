@@ -34,7 +34,8 @@ function flagLists(details = {}) {
   return { yes: pick(true), no: pick(false) };
 }
 
-export default function EventsTab({ myEvents, notify }) {
+// active: 이 탭이 지금 보이는지. 다시 열면 펼쳐 둔 행사의 지원과 섭외 요청을 새로 읽음 (다른 탭에서 보낸 요청이 보이게)
+export default function EventsTab({ myEvents, notify, active = true }) {
   const { events, status, error, reload, mode } = myEvents;
   // 열린 폼: null(닫힘) | { id: null }(새 행사) | { id: '...' }(수정)
   const [editing, setEditing] = useState(null);
@@ -116,6 +117,8 @@ export default function EventsTab({ myEvents, notify }) {
       if (err?.code === 'EVENT_HAS_OFFERS') {
         setBlockedId(event.id);
         setConfirmId(null);
+        // 확인 칸이 사라지므로 그 행사 제목으로 포커스 (취소와 같음)
+        focusTarget.current = event.id;
         return;
       }
       const notice = noticeFor(err);
@@ -377,6 +380,7 @@ export default function EventsTab({ myEvents, notify }) {
                         <EventOffers
                           event={event}
                           notify={notify}
+                          active={active}
                           onCount={(n) => setOfferCounts((prev) => (prev[event.id] === n ? prev : { ...prev, [event.id]: n }))}
                         />
                       </div>
