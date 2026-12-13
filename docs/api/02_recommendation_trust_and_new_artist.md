@@ -11,7 +11,8 @@
 - Eligibility 판정식: [recommendation_eligibility/00](../adr/recommendation_eligibility/00_eligibility_rules.md) (2026-10-20 NSU-48 설계 세션)
 - 생성 흐름·결과 저장·AI 호출: [recommendation_generation/00](../adr/recommendation_generation/00_recommendation_generation.md) (2026-12-02 NSU-63 설계 세션)
 - 생성 잠금: [recommendation_generation/02](../adr/recommendation_generation/02_generation_lock.md) (2026-12-03 NSU-88 설계 세션)
-- 행사 추천 곡 재생 주소(§2.5): [recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) (2026-12-07 NSU-87 설계 세션). 즉시 추천의 재생은 NSU-219가 정한다
+- 행사 추천 곡 재생 주소(§2.5): [recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) (2026-12-07 NSU-87 설계 세션)
+- 즉시 추천 곡 재생 주소(§8.6): [recommendation_generation/04](../adr/recommendation_generation/04_instant_recommendation_playback.md) (2026-12-13 NSU-219 설계 세션). 원본을 받는 사람을 즉시 추천으로 곡을 받은 행사 관계자까지 넓히는 SSOT `STORAGE-103`·`SEC-119` 다음 리비전은 초안이고 팀 확인 전이다(ADR 04 D12)
 
 ## 0. 범위
 
@@ -42,10 +43,10 @@
 | 다시 보기 범위 | 그 행사의 가장 최근 추천 결과만 조회한다 |
 | 동시 생성 | 사용자당 1건. 생성하는 중에 같은 사용자가 다시 요청하면 행사가 달라도 `409`(§5.1) |
 | 생성 횟수 제한 | 같은 행사는 직전 생성 후 1분 안에 다시 만들 수 없고, 사용자당 하루 5회까지다. 넘으면 `429`(§5.2) |
-| 계정별 요청 한도 | 생성 요청은 계정마다 연달아 5건, 그 뒤 3분마다 1건이다. 재생 주소 요청은 연달아 30건, 그 뒤 2초마다 1건이다. 넘으면 `429`(§5.3) |
+| 계정별 요청 한도 | 생성 요청은 계정마다 연달아 5건, 그 뒤 3분마다 1건이다. 재생 주소 요청은 즉시 추천의 재생 주소(§8.6)와 합쳐 연달아 30건, 그 뒤 2초마다 1건이다. 넘으면 `429`(§5.3) |
 | 곡 재생 주소 | `GET /api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url` → `200 OK`, 본문은 §2.5. 서버의 재생 스위치가 꺼져 있으면 `503 PLAYBACK_UNAVAILABLE` |
 
-- 행사 없이 음악 조건만으로 받는 검색창 즉시 추천(`POST /api/v1/instant-recommendations`)은 §8이다. 결과를 저장하지 않으며, 이 표의 다시 보기·동시 생성·생성 횟수 제한·재생 주소를 쓰지 않는다.
+- 행사 없이 음악 조건만으로 받는 검색창 즉시 추천(`POST /api/v1/instant-recommendations`)은 §8이다. 결과를 저장하지 않으며, 이 표의 다시 보기·동시 생성·생성 횟수 제한을 쓰지 않는다. 곡 재생 주소는 이 표의 경로 대신 즉시 추천의 경로(§8.6)를 쓴다.
 - 생성이 끝난 뒤의 재요청은 허용한다. 새 결과가 하나 더 저장된다.
 - 이전 결과도 지우지 않고 저장해 둔다. 이전 결과를 보는 목록 API는 화면에 필요해질 때 추가하며, 그때 페이지네이션 규칙(00 §5)을 정한다. 데이터가 남아 있으므로 하위 호환을 깨지 않고 추가할 수 있다.
 - 다시 보기 경로를 `latest` 하위 경로로 둔 이유: 나중에 이력 목록(`GET .../recommendations`)이나 개별 조회(`GET .../recommendations/{id}`)를 추가해도 경로가 충돌하지 않는다.
@@ -174,11 +175,11 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 | `createdAt` | 시각 문자열 (00 §4) | 이 추천 결과를 만든 시각. 다시 볼 때도 저장 시점의 값이다 |
 | `isEventChanged` | boolean | 추천에 쓴 행사 정보(생성을 시작할 때의 snapshot)가 응답 시점의 행사와 다른지(§4.3). AI를 기다리는 동안 행사가 바뀌면 생성 응답에서도 `true`다 |
 | `excludedCount` | 정수 0 이상 | 응답 시점에 섭외하거나 들을 수 없게 되어 목록에서 뺀 곡 수(§4.2) |
-| `isPlaybackEnabled` | boolean | 이 서버가 곡 재생 주소(§2.5)를 발급하는지. `false`면 화면은 재생 버튼을 숨기거나 비활성으로 두고, §2.5를 부르면 `503 PLAYBACK_UNAVAILABLE`이다. 결과마다 저장하는 값이 아니라 응답 시점의 서버 상태다 |
+| `isPlaybackEnabled` | boolean | 이 서버가 곡 재생 주소(§2.5)를 발급하는지. `false`면 화면은 재생 버튼을 숨기거나 비활성으로 두고, §2.5를 부르면 `503 PLAYBACK_UNAVAILABLE`이다. 결과마다 저장하는 값이 아니라 응답 시점의 서버 상태다. 즉시 추천 응답(§8.3)에도 같은 이름·뜻의 필드가 있다 |
 | `recommendations` | 배열 | 추천 곡 목록 (§2.1) |
 
 - 생성(`POST`)과 다시 보기(`GET .../latest`)는 같은 본문 형식이다. 응답할 때 계산하는 값(§4.1)도 두 응답이 같은 규칙으로 계산한다.
-- 검색창 즉시 추천(§8.3)의 응답에는 `recommendations`만 있다. 나머지 다섯 필드는 값이 `null`인 것이 아니라 그 응답의 스키마에 없다.
+- 검색창 즉시 추천(§8.3)의 응답에는 `isPlaybackEnabled`와 `recommendations`만 있다. 나머지 네 필드는 값이 `null`인 것이 아니라 그 응답의 스키마에 없다. 즉시 추천의 원소는 §2.1 원소에 `playbackToken`을 더한다(§8.3).
 
 ### 2.1 `recommendations[]`
 
@@ -201,7 +202,7 @@ Spring은 AI 응답을 저장하기 전에 검사한다. AI가 반환한 순서�
 - `rank`가 커질수록 `matching.musicSimilarity`는 같거나 작아진다.
 - 생성 응답의 `availability`도 §4.2의 규칙으로 계산한다.
 - 같은 아티스트의 곡이 여러 개면 같은 `trustProfile`이 여러 번 실린다.
-- 음원 버전(`audioRevision`)은 서버 사이에서만 쓰고 이 응답에는 내보내지 않는다.
+- 음원 버전(`audioRevision`)은 서버 사이에서만 쓰고 이 응답에는 내보내지 않는다. 즉시 추천의 `playbackToken`(§8.3)은 서버가 음원 버전을 담아 서명한 값이지만, 화면이 해석하지 않는 문자열이라 음원 버전을 필드로 내보내는 것이 아니다.
 - `music`·`artist`는 화면이 추가 호출 없이 추천 카드를 그리기 위한 요약이다.
 - `artist.profileImageUrl`을 불러오지 못하면 화면은 기본 이미지를 보여 준다. 새 주소가 필요하면 추천을 다시 요청하지 않고 그 아티스트의 프로필(`GET /api/v1/artists/{artistId}/profile`, [09](./09_artist_profile.md))만 다시 받는다(16 §5).
 - 화면은 상위 10곡을 먼저 그리고, 더보기를 누르면 나머지를 펼친다. 더보기는 서버를 다시 호출하지 않는다. 추천 결과는 크기가 정책으로 고정된 응답이므로 페이지네이션하지 않는다(00 §5).
@@ -497,7 +498,7 @@ Authorization: Bearer {accessToken}
 
 ### 5.3 계정별 요청 한도
 
-생성 요청과 재생 주소 요청(§2.5)에는 로그인 사용자 쓰기 API의 공용 장치인 계정별 요청 한도도 걸린다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)). §5.2의 생성 횟수 제한과 별개다.
+생성 요청과 재생 주소 요청(§2.5·§8.6)에는 로그인 사용자 쓰기 API의 공용 장치인 계정별 요청 한도도 걸린다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)). §5.2의 생성 횟수 제한과 별개다.
 
 | 한도 | 연달아 | 그 뒤 | 어떤 1시간에도 | Redis에 접속할 수 없을 때 |
 |---|---|---|---|---|
@@ -509,7 +510,7 @@ Authorization: Bearer {accessToken}
 - 생성 요청은 `eventId` 형식, 권한, 행사 상태(§5)와 §5.1·§5.2보다 먼저 센다. 이 한도와 §5.2는 따로 `429`를 낼 수 있다.
 - `RECOMMENDATION`을 Redis에 접속할 수 없을 때 막는 이유: 생성은 요청마다 AI를 호출하고, §5.1의 잠금도 Redis가 있어야 한다.
 - `RECOMMENDATION` 한도는 생성에만 건다. 다시 보기는 Redis에 접속할 수 없어도 응답한다(§7).
-- `AUDIO_URL` 한도는 재생 주소 요청에만 건다. 재생 스위치, 경로 형식, 권한보다 먼저 센다. 그래서 스위치가 꺼진 서버의 `503`도 1건이다.
+- `AUDIO_URL` 한도는 재생 주소 요청에만 걸고, 행사 추천(§2.5)과 즉시 추천(§8.6)의 요청을 한 통으로 센다. §2.5는 재생 스위치, 경로 형식, 등록자 확인(`403`)보다 먼저 센다. 그래서 스위치가 꺼진 서버의 `503`도 1건이다. §8.6은 00 §8대로 머리글 거절 문자의 `400`과 역할(EVENT_PARTNER) 검사의 `403`은 세지 않고, 재생 스위치, 경로 형식, 재생 표 검사(`400`·`409`)보다 먼저 센다.
 
 ### 5.4 AI 재시도와 전체 시간 한도
 
@@ -620,12 +621,12 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | 첫 매칭 성사 또는 활성화 90일 경과 후 `isNewArtist = false`다 | §3 |
 | 신규 판정에 Reliability·Risk Signal을 쓰지 않는다 | §3 |
 | `trustProfile`이 단건 API와 같은 스키마다 | 01_trust_profile |
-| 검색창 즉시 추천은 고른 필드만 보내도 `200`이고, 최상위 키는 `recommendations` 하나이며 원소 키는 §2.1과 같다 | §8.2·§8.3 |
+| 검색창 즉시 추천은 고른 필드만 보내도 `200`이고, 최상위 키는 `isPlaybackEnabled`와 `recommendations`이며 원소 키는 §2.1에 `playbackToken`을 더한 것이다 | §8.2·§8.3 |
 | 즉시 추천의 `{}`, `eventType = OTHER`만, `"genres": []`만 보낸 요청은 `400 VALIDATION_ERROR`이고 계정별 한도 1건을 쓴다 | §8.2·§8.5 |
 | 즉시 추천의 빈 문자열, 소문자, 목록에 없는 코드, 장르 4개·중복·`null` 원소는 `400 VALIDATION_ERROR`다 | §8.2 |
 | 즉시 추천의 JSON 문법 오류와 `"mood": ["CALM"]`은 Spring 표준 `400`이고 한도를 쓰지 않는다 | §8.2·§8.5 |
 | ARTIST의 즉시 추천은 `403 ACCESS_DENIED`이고 한도를 쓰지 않는다 | §8.4·§8.5 |
-| 즉시 추천의 후보가 0곡이면 AI를 호출하지 않고 `200 {"recommendations": []}`다 | §8.3 |
+| 즉시 추천의 후보가 0곡이면 AI를 호출하지 않고 `200`이며 `recommendations`는 `[]`다 | §8.3 |
 | 즉시 추천도 매핑이 검증되지 않았거나 고른 음악 조건이 검증 범위 밖이면 AI를 호출하지 않고 `503 RECOMMENDATION_UNAVAILABLE`이다 | §1.0·§8.4 |
 | 즉시 추천의 `passedConditions`는 `[ACCOUNT_ACTIVE, COPYRIGHT_SATISFIED]`이고 `ELIGIBILITY` 문장은 §8.3의 문장이다 | §8.3 |
 | 같은 계정의 11번째 연속 즉시 추천은 `429 TOO_MANY_REQUESTS`와 1800초 이하의 `Retry-After`다 | §8.5 |
@@ -633,18 +634,26 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 | 같은 계정의 즉시 추천 두 건이 동시에 오면 하나는 `200`, 하나는 `429`(`Retry-After: 1`)이고 AI 호출은 1번이다 | §8.5 |
 | 서버 전체의 즉시 추천 동시 처리 수가 상한에 닿으면 `503 RECOMMENDATION_UNAVAILABLE`이고 AI를 호출하지 않는다 | §8.4 |
 | 즉시 추천은 추천 결과 표에 행을 만들지 않고, 행사 기준 추천의 하루 5회에 들지 않는다 | §8.1·§8.5 |
+| 재생 스위치가 꺼진 서버의 즉시 추천 응답은 `isPlaybackEnabled = false`이고 모든 `playbackToken`이 `null`이다. 즉시 추천의 재생 주소는 `503 PLAYBACK_UNAVAILABLE`이고 `Retry-After`가 없다 | §8.3·§8.6 |
+| 즉시 추천 응답의 재생 표로 재생 주소를 받으면 `200`이고, 추천 결과 칸이 빈 재생 기록이 1행 생긴다. 검색만으로는 재생 기록이 생기지 않는다 | §8.6 |
+| 다른 회원의 표, 다른 곡의 표, 값을 바꾼 표, 만료한 표는 `409 INSTANT_RECOMMENDATION_EXPIRED`이고 재생 기록이 없다 | §8.6 |
+| 재생 표 머리글이 없거나 base64url 밖의 문자가 있으면 `400 VALIDATION_ERROR`이고 한도 1건을 쓴다. ARTIST는 `403`이고 한도를 쓰지 않는다 | §8.6 |
+| 즉시 추천 뒤 음원이 바뀌면 재생 주소는 `200`과 `MUSIC_REVISED`이고, 재생할 수 없게 된 곡은 `404 MUSIC_NOT_FOUND`다 | §8.6 |
+| 행사 추천과 즉시 추천의 재생 주소 요청을 섞어 31번째 연속 요청은 `429`다 | §5.3·§8.6 |
 
 ## 8. 검색창 즉시 추천
 
-행사를 등록하지 않고 음악 조건만으로 추천 곡 목록을 받는다(SSOT `AI-MATCH-050`). 행사 기준 추천과 같은 검색 문구(§1.0), AI 검색(§1.1~§1.2), 응답 원소(§2.1)를 쓴다. 결과는 저장하지 않는다.
+행사를 등록하지 않고 음악 조건만으로 추천 곡 목록을 받는다(SSOT `AI-MATCH-050`). 행사 기준 추천과 같은 검색 문구(§1.0), AI 검색(§1.1~§1.2), 응답 원소(§2.1)를 쓴다. 결과는 저장하지 않는다. 결과의 곡은 응답에 실린 재생 표로 재생 주소를 받는다(§8.6).
 
 - 설계: [recommendation_generation/01](../adr/recommendation_generation/01_instant_recommendation.md) (2026-12-03 NSU-122 설계 세션)
+- 재생: [recommendation_generation/04](../adr/recommendation_generation/04_instant_recommendation_playback.md) (2026-12-13 NSU-219 설계 세션)
 
 ### 8.1 API
 
 | 메서드 | 경로 | 호출자 | 성공 |
 |---|---|---|---|
 | `POST` | `/api/v1/instant-recommendations` | EVENT_PARTNER | `200 OK` |
+| `GET` | `/api/v1/instant-recommendations/music/{musicId}/audio-url` | EVENT_PARTNER | `200 OK` (§8.6) |
 
 - 요청마다 새로 검색한다. 결과를 저장하지 않아 다시 보기와 추천 ID가 없다.
 - EVENT_PARTNER 프로필을 저장하지 않은 계정도 쓸 수 있다.
@@ -675,21 +684,26 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 ### 8.3 응답
 
 ```json
-{ "recommendations": [ { "rank": 1, "musicId": "…", "music": { … }, "artistId": "…", "artist": { … }, "isNewArtist": true, "availability": "AVAILABLE", "matching": { … }, "eligibility": { … }, "trustProfile": { … } } ] }
+{ "isPlaybackEnabled": true, "recommendations": [ { "rank": 1, "musicId": "…", "music": { … }, "artistId": "…", "artist": { … }, "isNewArtist": true, "availability": "AVAILABLE", "matching": { … }, "eligibility": { … }, "trustProfile": { … }, "playbackToken": "…" } ] }
 ```
 
 | 필드 | 설명 |
 |---|---|
-| `recommendations` | §2.1 원소의 배열. 0~100개, `rank` 오름차순 |
+| `isPlaybackEnabled` | boolean. 이 서버가 곡 재생 주소(§8.6)를 발급하는지. §2.0의 같은 필드와 뜻이 같고, 응답 시점의 서버 상태다 |
+| `recommendations` | §2.1 원소에 `playbackToken`을 더한 원소의 배열. 0~100개, `rank` 오름차순 |
+| `recommendations[].playbackToken` | 문자열 또는 `null`. 이 곡의 재생 주소(§8.6)를 받을 때 `Playback-Token` 머리글로 그대로 보내는 재생 표. `isPlaybackEnabled`가 `false`면 `null`이다 |
 
-- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`·`isPlaybackEnabled`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다. `artist.profileImageUrl`의 주소가 만료돼도 즉시 추천을 다시 요청하지 않는다. 다시 요청하면 검색을 새로 하고 한도(§8.5)를 쓰기 때문이다(16 §5).
+- 행사 기준 응답의 `recommendationId`·`createdAt`·`isEventChanged`·`excludedCount`는 없다. 값이 `null`인 것이 아니라 이 응답의 스키마에 없는 필드다(00 §3). 원소 안의 필드와 `null` 규칙은 §2.1 그대로다. `artist.profileImageUrl`의 주소가 만료돼도 즉시 추천을 다시 요청하지 않는다. 다시 요청하면 검색을 새로 하고 한도(§8.5)를 쓰기 때문이다(16 §5).
 - 후보는 §1의 후보(삭제되지 않은 곡의 ACTIVE revision, AI 추천을 켠 아티스트의 곡) 가운데 계정·저작권 조건(§2.3)을 통과하고 아티스트 프로필이 있는 곡이다. 일정·지역·예산·공연 형태는 평가하지 않는다.
-- 후보가 0곡이면 AI를 부르지 않고 `200 {"recommendations": []}`다. 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
+- `isPlaybackEnabled = false` ⇔ 모든 `playbackToken`이 `null`이다. `true`면 모든 원소에 문자열이 있다. 스위치가 꺼져도 두 필드를 빼지 않는다(00 §3).
+- `playbackToken`은 화면이 해석하지 않는 문자열이다. 형식, 길이, 유효 기간(지금은 24시간)은 알리지 않고 바뀔 수 있다. 화면은 이 값을 화면 상태(메모리)에만 두고 브라우저 저장소, 주소창, 로그에 남기지 않는다. 받은 회원만 쓸 수 있다(§8.6).
+- 두 필드는 NSU-219에서 더했다. 지금 화면(`instant-recommendation-api.js`의 `toResults`)은 `recommendations`만 읽고 원소의 필드를 골라 쓰므로, 더한 필드를 쓰기 전에도 동작이 같다.
+- 후보가 0곡이면 AI를 부르지 않고 `200`이며 `recommendations`는 `[]`다(`isPlaybackEnabled`는 서버 상태 그대로). 음악 조건은 순위를 정하는 입력이고 탈락선이 아니므로, 조건을 바꿔도 같은 결과일 수 있다. 화면 안내는 "지금 추천할 수 있는 곡이 없습니다"다.
 - `eligibility.passedConditions`는 늘 `["ACCOUNT_ACTIVE", "COPYRIGHT_SATISFIED"]`다.
 - `matching.reasons`의 `MUSIC_SIMILARITY` 문장은 §2.4와 같다. `ELIGIBILITY` 문장은 "계정·저작권 조건을 통과했습니다. 행사 일정·지역·예산 조건은 확인하지 않았습니다."다.
 - `matching.details`는 §2.2와 같다.
 - `availability`는 늘 `AVAILABLE`이다. AI를 기다리는 동안 음원이 바뀌었거나 추천할 수 없게 된 곡은 응답을 만드는 같은 스냅숏에서 빼고 순위를 1부터 다시 매긴다. 클라이언트는 원소를 §2.1과 같이 읽고 `availability`의 다른 값도 처리한다(00 §3 "문서에 적힌 타입이 계약이다").
-- 곡 재생 주소(§2.5)는 이 응답의 곡에 쓸 수 없다. 즉시 추천의 재생은 NSU-219가 정한다(2026-12-07 사용자 결정으로 NSU-87에서 나눴다).
+- 행사 추천의 곡 재생 주소(§2.5)는 이 응답의 곡에 쓸 수 없다. 이 응답의 곡은 §8.6으로 재생 주소를 받는다(2026-12-07 사용자 결정으로 NSU-87에서 나눴고, NSU-219가 정했다).
 
 ### 8.4 오류
 
@@ -729,3 +743,57 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 - 화면은 `Retry-After`로 다시 보낼 수 있는 시각만 안내한다. 값의 크기로 한도 종류를 추측하지 않는다.
 - 응답까지 30초 넘게 걸릴 수 있다. AI 전체 시간 한도(§5.4)는 AI에 처음 보낸 때부터 세고, 후보 조회와 응답 조립 시간은 따로 든다. 화면의 요청 시간 한도는 이보다 넉넉히(예: 60초) 둔다.
 - 화면이 먼저 끊어도 서버는 그 검색을 끝까지 처리하고, 한도 1건도 이미 썼다. 그 검색이 끝나기 전에 다시 보내면 같은 계정 진행 중이라 `429`(`Retry-After: 1`)다.
+
+### 8.6 곡 재생 주소 (`audio-url`)
+
+즉시 추천 결과의 곡을 바로 들을 수 있게, 재생 버튼을 누를 때 그 곡 원본의 재생 주소(Signed URL)를 발급한다. 즉시 추천은 결과를 저장하지 않으므로, 응답에 실린 그 곡의 재생 표(`playbackToken`, §8.3)로 받은 곡과 당시 음원 버전을 증명한다.
+
+```http
+GET /api/v1/instant-recommendations/music/{musicId}/audio-url
+Authorization: Bearer {accessToken}
+Playback-Token: {playbackToken}
+```
+
+| 요청 | 설명 |
+|---|---|
+| `musicId` (경로) | 즉시 추천 응답의 곡 `musicId`. 소문자 UUID |
+| `Playback-Token` (머리글, 필수) | 같은 응답 원소의 `playbackToken` 값 그대로 |
+
+- 응답 본문은 §2.5와 같다(`url`, `expiresAt`, `availability`). 필드의 뜻, `expiresAt`(발급 시각 + 10분), 재생 중 끊기면 다시 받는 규칙도 §2.5 그대로다.
+- `availability`는 즉시 추천 응답을 만들 때의 음원 버전과 지금 ACTIVE 음원 버전을 비교해 정한다. 다르면 `MUSIC_REVISED`이고 현재 음원의 주소다. 화면은 §2.5와 같은 안내를 보여 준다.
+- 재생 표는 받은 회원과 그 곡에만 맞는다. 다른 회원이 보내거나 경로의 곡이 다르면 `409`다. 지금은 응답을 만든 뒤 24시간 쓸 수 있다(ADR recommendation_generation/04 D4. 바뀔 수 있으므로 화면은 만료 시각을 계산하지 않는다). 서버가 서명 키를 바꿔 다시 배포해도 그 전 표는 `409`다.
+- 화면은 `409 INSTANT_RECOMMENDATION_EXPIRED`를 받으면 "검색 결과가 만료되었습니다. 다시 검색해 주세요."를 보여 준다. 자동으로 다시 검색하지 않는다. 다시 검색은 즉시 추천 한도(§8.5)를 쓴다.
+- 재생 표를 쿼리나 경로가 아니라 머리글로 받는 이유: 요청 줄은 웹 서버 로그에 남는다([ADR logging/00](../adr/logging/00_structured_logs_and_request_id.md)). 화면도 표를 주소창·브라우저 저장소·로그에 남기지 않는다(§8.3).
+- 발급할 때마다 곡을 다시 판정한다. 즉시 추천 뒤 그 곡이 다시 보기에서 빠지는 곡(§4.2)이 됐으면(곡 삭제, AI 추천 끔, 계정·저작권 조건 실패, 아티스트 프로필 삭제 등) 표가 맞아도 `404 MUSIC_NOT_FOUND`다. 판정 규칙, 서명하는 동안 음원이 바뀌면 한 번 다시 서명하는 규칙, 기록 직전의 다시 판정은 §2.5와 같다. 행사와 최신 추천 결과 확인만 없다.
+- 발급할 때마다 재생 기록을 남긴다. 기록에는 사용자, `musicId`, 발급한 `audioRevision`, 발급 시각과 만료 시각이 들어가고, 추천 결과 칸은 비어 있다. 주소와 재생 표는 저장하지 않는다. 기록을 남기지 못하면 주소를 주지 않는다. 회원이 탈퇴하면 그 회원의 기록을 바로 지운다(§2.5와 같다).
+- 요청 한도는 §2.5와 같은 `AUDIO_URL`(§5.3)이고 두 경로를 한 통으로 센다. Redis에 접속할 수 없을 때 서버 메모리로 세는 규칙도 같다.
+- 재생 스위치, `Cache-Control: no-store`, 서버가 주소를 로그에 남기지 않는 것, 이미 발급한 주소의 만료(최대 10분)와 권리 신고로 중단한 곡의 즉시 차단(NSU-104), `503 PLAYBACK_UNAVAILABLE` 묶음과 `503 SERVER_BUSY`는 §2.5와 같다. 화면은 즉시 추천 응답의 `isPlaybackEnabled`(§8.3)가 `false`면 재생 버튼을 숨기거나 비활성으로 둔다.
+- 서버는 재생 표를 로그에 남기지 않는다. 형식이나 서명이 틀린 표는 회원 ID, 곡 ID, 이유만 서버 로그에 경고로 남긴다.
+- 같은 요청을 다시 보내면 새 주소와 새 재생 기록이 생긴다. 멱등성 키는 받지 않으며, 재시도해도 요청 한도 1건과 기록 1건이 늘 뿐이라 안전하다. 표가 살아 있는 동안 같은 표로 여러 번 받을 수 있다.
+- 받는 사람(즉시 추천으로 그 곡을 받은 행사 관계자)은 SSOT `STORAGE-103`·`SEC-119` 다음 리비전 초안이 정하고 팀 확인 전이다(ADR recommendation_generation/04 D12). 재생 스위치는 꺼진 채 배포하고, 켜는 조건은 §2.5와 같다.
+- 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`)은 이 경로를 막지 않는다(`GET`, [ADR identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)). 허용 목록 밖 행사 관계자 계정도 주소를 받고 재생 기록을 남긴다.
+
+| 상황 | 응답 |
+|---|---|
+| 로그인하지 않음 | `401 AUTHENTICATION_REQUIRED` |
+| `Playback-Token`에 서버가 읽기를 거절하는 문자(제어 문자 등, 00 §8)가 있음 | `400 VALIDATION_ERROR`. 한도를 쓰지 않는다 |
+| EVENT_PARTNER가 아님 | `403 ACCESS_DENIED`. 한도를 쓰지 않는다 |
+| 계정별 요청 한도 `AUDIO_URL`(§5.3)을 넘음 | `429 TOO_MANY_REQUESTS`, `Retry-After` 헤더 |
+| 서버의 재생 스위치가 꺼져 있음 | `503 PLAYBACK_UNAVAILABLE`, `Retry-After` 없음 |
+| `musicId`가 소문자 UUID 형식이 아님 | `400 INVALID_MUSIC_ID` |
+| `Playback-Token`이 없거나, 빈 값이거나, base64url 문자(`A-Z`, `a-z`, `0-9`, `-`, `_`) 밖의 문자가 있음 | `400 VALIDATION_ERROR` |
+| 재생 표가 이 회원·이 곡의 것이 아님, 값이 바뀌었음, 만료됨, 서버가 읽을 수 없는 형식(서명 키 교체 포함) | `409 INSTANT_RECOMMENDATION_EXPIRED` |
+| 곡이 없거나, 발급 시점에 다시 보기에서 빠지는 곡(§4.2)이거나, 판정 뒤 서명 전에 그 음원이 지워짐 | `404 MUSIC_NOT_FOUND` |
+| 서버가 주소를 서명하지 못함(자격 증명·설정 문제) | `503 PLAYBACK_UNAVAILABLE` |
+| 재생 기록을 쓸 때 요청자 계정이 `ACTIVE`가 아님(그사이 탈퇴 등) | `403 ACCESS_DENIED` |
+| 재생 기록을 쓸 때 그 곡을 더는 보여 줄 수 없음(그사이 AI 추천 끔, 아티스트 탈퇴·정지 등) | `404 MUSIC_NOT_FOUND` |
+| 재생 기록을 쓸 잠금을 3초 안에 얻지 못함(교착 포함) | `503 PLAYBACK_UNAVAILABLE` |
+| 새 음원으로 다시 서명한 뒤에도 기록 직전에 음원이 또 바뀜 | `503 PLAYBACK_UNAVAILABLE` |
+| 서명 뒤 기록을 쓰기 직전에 주소의 남은 시간이 30초 미만(서버 지연) | `503 PLAYBACK_UNAVAILABLE` |
+| 기록을 커밋한 뒤 응답 직전에 주소가 이미 만료됨(서버 지연). 기록은 남는다 | `503 PLAYBACK_UNAVAILABLE` |
+| 판정이나 재생 기록에 쓸 DB 연결을 연결 대기 상한(약 1초) 안에 빌리지 못함(DB를 읽는 단계 어디서든, 그 뒤 검사는 하지 않는다) | `503 SERVER_BUSY`, `Retry-After: 1`. 주소도 재생 기록도 없다 |
+
+- 위 표의 위에서 아래 순서로 확인하고, 처음 걸린 응답을 준다. 머리글의 거절 문자 검사는 서버가 요청 인자를 읽는 단계라 역할 검사보다 먼저다(00 §8, 첫 사례 14 §7.1). 요청 한도와 재생 스위치는 경로 형식과 재생 표보다 먼저다(§5.3). 재생 표는 곡 판정보다 먼저라, 표가 맞지 않으면 곡이 있는지 알려 주지 않는다. 서명과 재생 기록은 판정을 모두 통과한 뒤에 한다.
+- 재생 표의 만료는 표 검사에서 한 번만 본다. 검사를 통과한 요청은 그 뒤에 표가 만료돼도 주소를 받는다.
+- Tomcat이 앱에 넘기기 전에 거절하는 문자(예: U+0007)가 든 머리글은 Tomcat의 `400`이고, 위 표의 오류 본문을 보장하지 않는다(00 §8).
+- `409 INSTANT_RECOMMENDATION_EXPIRED`는 어느 검사에서 걸렸는지 알려 주지 않는다. 화면이 할 일(다시 검색)이 같고, 위조 시도에 단서를 주지 않기 위해서다.

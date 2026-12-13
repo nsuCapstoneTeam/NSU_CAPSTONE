@@ -41,7 +41,7 @@
 
 ### 범위 밖
 
-- 즉시 추천의 재생(NSU-219). 이 ADR의 스위치·`AudioUrls`·표를 쓰고, 결과 소유권·`audioRevision` 확인·공개 쓰기 필터는 그 이슈가 정한다(ADR 01 2절 5번).
+- 즉시 추천의 재생(NSU-219). 이 ADR의 스위치·`AudioUrls`·표를 쓰고, 결과 소유권·`audioRevision` 확인·공개 쓰기 필터는 그 이슈가 정한다(ADR 01 2절 5번). 2026-12-13 [ADR 04](./04_instant_recommendation_playback.md)로 정했다.
 - 다시 보기(NSU-86). 그 응답에도 `isPlaybackEnabled`를 싣는다(§2.0 "같은 본문 형식").
 - 중단한 곡의 발급된 주소를 바로 끊는 일(NSU-104).
 - 재생 화면(NSU-90).
@@ -260,7 +260,7 @@ identity_verification/00은 `DEMO`에서 상태를 바꾸는 메서드(`POST`·`
 | 사용자 경험 | 차이 없음 | 허용 목록에서 빠진 계정이 자기 행사의 추천 곡을 못 듣는다 |
 | 구현량 | 없다 | 필터 수정과 테스트 |
 
-- 가를 고른 이유: 정확성은 같고 확장성·운영 부담이 낫다. 즉시 추천은 허용 목록 밖 계정도 쓸 수 있으므로(identity_verification/00), 그 재생(NSU-219)은 그 이슈에서 이 필터와 함께 다시 본다.
+- 가를 고른 이유: 정확성은 같고 확장성·운영 부담이 낫다. 즉시 추천은 허용 목록 밖 계정도 쓸 수 있으므로(identity_verification/00), 그 재생(NSU-219)은 그 이슈에서 이 필터와 함께 다시 본다([ADR 04](./04_instant_recommendation_playback.md) D10: 예외를 두지 않는다).
 
 ### D11 로그와 캐시
 
@@ -628,7 +628,7 @@ API 통합 테스트(`AudioUrlApiIntegrationTest`, Testcontainers PostgreSQL·Re
 ### 넘기는 것
 
 - 운영 서버의 재생 기록 보관 기간: NSU-185(탈퇴하지 않은 계정의 감사 기록 보관 기간, SSOT `AUTH-162` 8항)가 정한다.
-- NSU-219(즉시 추천의 재생): 같은 스위치와 `AudioUrls`를 쓰고, 표의 `source`에 값을 더하고 결과 칸을 비워 쓴다. 즉시 추천 응답의 `isPlaybackEnabled`와 공개 쓰기 필터도 그 이슈가 정한다.
+- NSU-219(즉시 추천의 재생): 같은 스위치와 `AudioUrls`를 쓰고, 표의 `source`에 값을 더하고 결과 칸을 비워 쓴다. 즉시 추천 응답의 `isPlaybackEnabled`와 공개 쓰기 필터도 그 이슈가 정한다. 2026-12-13 [ADR 04](./04_instant_recommendation_playback.md)로 정했다.
 - NSU-86(다시 보기): 응답에 `isPlaybackEnabled`를 싣고(`RecommendationResponse.of(view, isPlaybackEnabled)`), `RECOMMENDATION_NOT_FOUND`과 `RECOMMENDATION_RESULT` 연산을 다시 쓴다. 최신 결과 전체를 읽는 `ResultTable.findLatest`는 ADR 00의 NSU-86 행대로 그 이슈가 더한다(이 ADR의 `latestId`는 최신 결과의 id만 읽는다).
 - NSU-104: 중단한 곡의 발급된 주소를 바로 끊는다. 스위치를 켜는 조건이다. 끊는 범위는 중단 시각 앞뒤를 가리지 않고 그 곡의 살아 있는 주소 전부다. 다시 본 판정 뒤 tx2 커밋 전에 중단되면 중단 뒤에 커밋된 기록과 주소가 생길 수 있기 때문이다(Rationale D8 경계, 2026-12-07 보안 리뷰 제안). 객체를 다른 경로로 옮기면 서명은 revision 행의 `object_key`를 따르므로, 그 이슈가 키와 V19의 경로 CHECK를 함께 맞춘다.
 - NSU-167: authentication/02 D4 표에 재생 기록 행(V25 트리거가 상태 UPDATE와 같은 트랜잭션에서 지운다)을 더한다. 탈퇴 코드에 DELETE를 더하지 않고, 탈퇴 트랜잭션은 V11과 같이 `READ COMMITTED`여야 한다(요청 본문은 지휘 세션을 거쳐 보낸다). 시연 서버의 창구 탈퇴도 상태를 바꾸면 트리거가 지운다([초기화 runbook](../../runbook/demo_reset.md) 3단계).
