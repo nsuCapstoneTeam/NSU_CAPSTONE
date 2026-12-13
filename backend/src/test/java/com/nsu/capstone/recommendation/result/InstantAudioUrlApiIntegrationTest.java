@@ -8,11 +8,13 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -509,6 +511,44 @@ class InstantAudioUrlApiIntegrationTest extends EventIntegrationTestBase {
             assertNoSignedUrlIn(capture);
             assertThat(capture.lines()).noneMatch(line -> line.contains(token));
         }
+    }
+
+    /** HEAD는 본문 없이 기록만 남기므로 405다. 서명·기록·한도가 0회다(ADR 04 P16, 02 §8.6). */
+    @Test
+    void refusesHeadOnTheInstantUrlWithoutSigningRecordingOrSpendingTheLimit() throws Exception {
+        UUID musicId = playableSong();
+        turnOnRecommendation(artist);
+        String token = searchAndTakeTokenOf(musicId);
+
+        mockMvc.perform(head("/api/v1/instant-recommendations/music/{musicId}/audio-url", musicId)
+                        .header("Authorization", bearer(partner))
+                        .header("Playback-Token", token))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("GET")));
+
+        verify(audioUrls, never()).sign(any(), anyLong());
+        assertThat(issuances()).isEmpty();
+        for (int request = 1; request <= 30; request++) {
+            audioUrl(partner, musicId, token).andExpect(status().isOk());
+        }
+    }
+
+    /** HEAD 거절은 인증 다음이고 역할·한도보다 먼저다(ADR 04 P16). */
+    @Test
+    void refusesHeadOfAnArtistBeforeTheRoleAndAnAnonymousHeadWith401() throws Exception {
+        String instantUrl = "/api/v1/instant-recommendations/music/" + UUID.randomUUID() + "/audio-url";
+        String eventUrl = "/api/v1/events/" + UUID.randomUUID() + "/recommendations/" + UUID.randomUUID() + "/music/"
+                + UUID.randomUUID() + "/audio-url";
+
+        for (String url : List.of(instantUrl, eventUrl)) {
+            mockMvc.perform(head(url).header("Authorization", bearer(artist)).header("Playback-Token", "token"))
+                    .andExpect(status().isMethodNotAllowed())
+                    .andExpect(header().string("Allow", containsString("GET")));
+            mockMvc.perform(head(url)).andExpect(status().isUnauthorized());
+        }
+
+        assertThat(redis.hasKey("user-request-limit:AUDIO_URL:" + artist.getId()))
+                .isFalse();
     }
 
     private ResultActions audioUrl(User caller, Object musicId, String token) throws Exception {

@@ -6,10 +6,12 @@ import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.profileimage.ProfileImages;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
@@ -17,9 +19,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -113,6 +118,15 @@ class RecommendationController {
                 pathId(recommendationId, ErrorCode.INVALID_RECOMMENDATION_ID),
                 pathId(musicId, ErrorCode.INVALID_MUSIC_ID),
                 UUID.fromString(jwt.getSubject())));
+    }
+
+    /** GET 처리기로 가는 HEAD는 본문 없이 한도·서명·재생 기록만 남기므로 405로 거절한다(02 §2.5). */
+    @RequestMapping(
+            path = "/api/v1/events/{eventId}/recommendations/{recommendationId}/music/{musicId}/audio-url",
+            method = RequestMethod.HEAD)
+    @Operation(hidden = true)
+    public void rejectAudioUrlHead() throws HttpRequestMethodNotSupportedException {
+        throw new HttpRequestMethodNotSupportedException(RequestMethod.HEAD.name(), List.of(RequestMethod.GET.name()));
     }
 
     private static UUID eventId(String value) {

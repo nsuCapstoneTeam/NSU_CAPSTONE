@@ -6,11 +6,13 @@ import com.nsu.capstone.global.exception.ErrorResponse;
 import com.nsu.capstone.global.requestlimit.RequestBudget;
 import com.nsu.capstone.global.requestlimit.UserRequestLimit;
 import com.nsu.capstone.profileimage.ProfileImages;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -19,11 +21,14 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 검색창 즉시 추천 API(02 §8). */
@@ -120,5 +125,12 @@ class InstantRecommendationController {
         PlaybackTokens.requireWellFormed(playbackToken);
         return AudioUrlResponse.of(
                 recommendations.instantAudioUrl(music, playbackToken, UUID.fromString(jwt.getSubject())));
+    }
+
+    /** GET 처리기로 가는 HEAD는 본문 없이 한도·서명·재생 기록만 남기므로 405로 거절한다(02 §8.6). */
+    @RequestMapping(path = "/api/v1/instant-recommendations/music/{musicId}/audio-url", method = RequestMethod.HEAD)
+    @Operation(hidden = true)
+    public void rejectHead() throws HttpRequestMethodNotSupportedException {
+        throw new HttpRequestMethodNotSupportedException(RequestMethod.HEAD.name(), List.of(RequestMethod.GET.name()));
     }
 }
