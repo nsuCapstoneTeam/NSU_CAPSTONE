@@ -5,7 +5,7 @@ import { AUTH_API_MODE } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
 import { createIdentityVerificationApi } from '../identity-verification/identity-verification-api.js';
 import { createMusicUploadApi } from './music-upload-api.js';
-import { POLL_INTERVAL_MS, POLL_LIMIT_MS, hasProcessing, mergeMySongs, uploadErrorOf } from './music-upload-rules.js';
+import { POLL_INTERVAL_MS, POLL_LIMIT_MS, hasProcessing, isWaitingForAi, mergeMySongs, uploadErrorOf } from './music-upload-rules.js';
 
 const authHeader = () => tokenStore.authHeader();
 const defaultApi = createMusicUploadApi({ mode: AUTH_API_MODE, authHeader });
@@ -15,7 +15,9 @@ const defaultNow = () => Date.now();
 
 // isDemo: 체험 모드. 본인확인을 읽지 않고 서버에 보내지 않는다
 // active: '작업물' 메뉴가 보이는지. 다른 메뉴(프로필)에서 본인확인을 마치고 돌아오면 다시 읽는다 (CodeRabbit 리뷰)
-export function useMusicUpload({ isDemo, active = true, api = defaultApi, identity = defaultIdentity, now = defaultNow }) {
+// aiTurnedOn: AI 추천이 켜져 있는지 (계약 13 §3 isTurnedOn). false면 분석을 기다리는 곡은 자동 갱신하지 않는다.
+//   null(아직 못 읽음·읽지 못함)이면 지금처럼 자동 갱신한다 (NSU-268, 계약 04 §1.2)
+export function useMusicUpload({ isDemo, active = true, aiTurnedOn = null, api = defaultApi, identity = defaultIdentity, now = defaultNow }) {
   // identityState: 'demo' | 'checking' | 'verified' | 'unverified' | 'unknown'(읽지 못함. 서버가 판정하게 보낼 수 있음)
   const [identityState, setIdentityState] = useState(isDemo ? 'demo' : 'checking');
   const [busy, setBusy] = useState(false);
@@ -105,8 +107,21 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
     if (active) onShown();
   }, [active]);
 
+  // AI 추천을 켜면 목록을 다시 읽고 자동 갱신을 처음부터 시작한다 (꺼짐 → 켜짐일 때만)
+  const lastAi = useRef(aiTurnedOn);
+  const onAiTurnedOn = useEffectEvent(() => {
+    refreshList({ restart: true });
+  });
+  useEffect(() => {
+    const was = lastAi.current;
+    lastAi.current = aiTurnedOn;
+    if (active && was === false && aiTurnedOn === true) onAiTurnedOn();
+  }, [active, aiTurnedOn]);
+
   // 분석 중인 곡이 있으면 5초마다 다시 읽는다. 분석 중인 곡이 없어지거나, 3분이 지나거나, 탭이 가려지면 멈춘다 (계약 §1.2)
-  const processing = hasProcessing(songs);
+  // AI 추천이 꺼져 있어 기다리는 곡과, 분석하지 않는 곡(권리 중단·시연용)은 자동 갱신하지 않는다 (NSU-268)
+  const processing = hasProcessing(songs, aiTurnedOn);
+  const waitingForAi = isWaitingForAi(songs, aiTurnedOn);
   const onPollTick = useEffectEvent(() => {
     if (!pollDeadline.current) pollDeadline.current = now() + POLL_LIMIT_MS;
     if (document.hidden || now() >= pollDeadline.current) {
@@ -204,6 +219,7 @@ export function useMusicUpload({ isDemo, active = true, api = defaultApi, identi
     listFailed,
     deletedSongs,
     processing,
+    waitingForAi,
     pollStopped,
     refreshList: () => refreshList({ restart: true }),
     termsChanged,

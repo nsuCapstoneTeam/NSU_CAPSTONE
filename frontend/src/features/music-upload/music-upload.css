@@ -310,6 +310,41 @@
 .mu-tag.is-warn {
   color: var(--ink);
 }
+/* 분석 중 꼬리표의 소리 막대 (NSU-268). 자동 새로 읽기를 멈추면 멈춘 모양 */
+.mu-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mu-tag .sound-wave.is-still > span {
+  animation: none;
+}
+/* AI 추천이 꺼져 있어 분석을 기다리는 곡의 이유 (NSU-268) */
+.mu-waiting {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--blue);
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.mu-waiting .mu-hint {
+  margin: 0;
+}
+.mu-waiting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 2px;
+}
+.mu-waiting-actions .text-button {
+  padding: 2px 0;
+  font-size: 13px;
+}
 
 @media (max-width: 640px) {
   .mu-terms dl > div {
