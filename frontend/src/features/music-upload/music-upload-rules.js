@@ -196,20 +196,36 @@ export function waitText(seconds) {
   return rest ? `${minutes}분 ${rest}초` : `${minutes}분`;
 }
 
-// 올린 곡 한 줄의 상태 꼬리표 [{ text, tone }] (계약 §1.1, Slack #dev 12-07 김동엽 화면 안내)
+// 올린 곡 한 줄의 상태 꼬리표 [{ text, tone, live? }] (계약 §1.1, Slack #dev 12-07 김동엽 화면 안내)
 //   분석 중은 실패처럼 보이지 않게 'muted'(빨간색·경고 없이). 모르는 audioStatus는 꼬리표를 만들지 않는다
-//   tone: 'muted' · 'ok' · 'warn'
+//   tone: 'muted' · 'ok' · 'warn'. live: 실제로 분석이 진행 중이라 소리 막대를 함께 보임 (NSU-268)
 const AUDIO_STATUS = {
-  PROCESSING: { text: '분석 중', tone: 'muted' },
+  PROCESSING: { text: '분석 중', tone: 'muted', live: true },
   ACTIVE: { text: '추천에 쓰이는 곡', tone: 'ok' },
   FAILED: { text: '분석하지 못한 곡이에요. 추천에 나오지 않아요', tone: 'warn' },
 };
 // 시연 서버에서 나오는 등록부는 DEMO뿐이다. 모르는 등록부는 이름 없이 일치만 알린다
 const REGISTRY = { DEMO: '시연용 가상 등록부와 일치' };
 
-export function songTags(song) {
+// 분석 중(PROCESSING)인 곡 중 서버가 AI 서버로 보낼 수 있는 곡 (계약 §1.1 추천 후보 조건 1·2, §1.2)
+//   권리 신고로 중단된 곡과 시연용 곡(DEMO_SEED)은 AI 추천을 켜도 보내지 않는다
+export const isAnalyzable = (song) =>
+  song?.audioStatus === 'PROCESSING' && song.isSuspended !== true && song.basis !== 'DEMO_SEED';
+
+// PROCESSING 곡의 꼬리표 (NSU-268, 계약 §1.2). aiTurnedOn: AI 추천이 켜져 있는지. null이면 읽지 못해 지금처럼 '분석 중'
+//   권리 중단 곡: '재생 중단' 꼬리표만(분석 꼬리표 없음, 시연용 곡이어도 먼저). 시연용 곡: 분석하지 않는다는 이유
+//   AI 추천이 꺼짐: '분석 대기'(움직이지 않음). 이유는 목록 아래 안내 상자가 한 번만 보인다
+function processingTag(song, aiTurnedOn) {
+  if (song.isSuspended === true) return [];
+  if (song.basis === 'DEMO_SEED') return [{ text: '시연용 곡이라 분석하지 않아요', tone: 'muted' }];
+  if (aiTurnedOn === false) return [{ text: '분석 대기', tone: 'muted' }];
+  return [AUDIO_STATUS.PROCESSING];
+}
+
+export function songTags(song, { aiTurnedOn = null } = {}) {
+  const status = song?.audioStatus ?? '';
   return [
-    ...(Object.hasOwn(AUDIO_STATUS, song?.audioStatus ?? '') ? [AUDIO_STATUS[song.audioStatus]] : []),
+    ...(status === 'PROCESSING' ? processingTag(song, aiTurnedOn) : Object.hasOwn(AUDIO_STATUS, status) ? [AUDIO_STATUS[status]] : []),
     ...(song?.isSuspended ? [{ text: '재생 중단', tone: 'warn' }] : []),
     ...(song?.isRegistrationMatched
       ? [{ text: Object.hasOwn(REGISTRY, song.registrySource ?? '') ? REGISTRY[song.registrySource] : '저작권 등록부와 일치', tone: 'ok' }]
@@ -231,7 +247,11 @@ export function mergeMySongs(prev, list, pendingIds = new Set()) {
   return [...pending, ...list.items];
 }
 
-export const hasProcessing = (songs) => songs.some((s) => s.audioStatus === 'PROCESSING');
+// 자동 갱신할 곡이 있는지: 분석을 보낼 수 있는 PROCESSING 곡이 있고, AI 추천이 꺼져 있지 않음 (NSU-268)
+//   aiTurnedOn이 null(읽지 못함)이면 지금처럼 자동 갱신한다
+export const hasProcessing = (songs, aiTurnedOn = null) => aiTurnedOn !== false && songs.some(isAnalyzable);
+// AI 추천이 꺼져 있어 분석을 기다리는 곡이 있는지. 이때는 자동 갱신하지 않고 이유를 보인다 (계약 §1.2)
+export const isWaitingForAi = (songs, aiTurnedOn) => aiTurnedOn === false && songs.some(isAnalyzable);
 
 // 날짜만 "12월 9일" (한국 시간). 읽지 못하면 ''
 export function formatDay(isoText) {

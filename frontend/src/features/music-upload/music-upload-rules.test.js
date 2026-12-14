@@ -22,6 +22,8 @@ import {
   deletedSongView,
   formatDay,
   hasProcessing,
+  isAnalyzable,
+  isWaitingForAi,
   mergeMySongs,
 } from './music-upload-rules.js';
 import { WARRANTY_VERSION } from './music-rights-warranty.js';
@@ -170,7 +172,7 @@ describe('올린 곡의 상태 꼬리표 (계약 §1.1, 김동엽 화면 안내)
   const texts = (song) => songTags(song).map((t) => t.text);
 
   it('분석 중은 실패처럼 보이지 않는다', () => {
-    assert.deepEqual(songTags({ audioStatus: 'PROCESSING' }), [{ text: '분석 중', tone: 'muted' }]);
+    assert.deepEqual(songTags({ audioStatus: 'PROCESSING' }), [{ text: '분석 중', tone: 'muted', live: true }]);
   });
 
   it('추천에 쓰이는 곡, 분석하지 못한 곡', () => {
@@ -255,5 +257,62 @@ describe('지운 곡 한 줄 (계약 §1.2)', () => {
   it('formatDay는 한국 시간 날짜, 읽지 못하면 빈 값', () => {
     assert.equal(formatDay('2026-12-08T16:00:00Z'), '12월 9일');
     assert.equal(formatDay('x'), '');
+  });
+});
+
+// AI 추천이 꺼진 동안 올린 곡 (NSU-268, 계약 04 §1.2)
+describe('AI 추천이 꺼진 동안 올린 곡의 표시와 자동 갱신 (NSU-268)', () => {
+  const processing = (extra = {}) => ({ musicId: 'm', title: 'm', audioStatus: 'PROCESSING', basis: 'DECLARED', isSuspended: false, ...extra });
+  const texts = (song, aiTurnedOn) => songTags(song, { aiTurnedOn }).map((t) => t.text);
+
+  it('AI 추천이 꺼져 있으면 분석 중 대신 분석 대기이고 소리 막대가 없다', () => {
+    assert.deepEqual(songTags(processing(), { aiTurnedOn: false }), [{ text: '분석 대기', tone: 'muted' }]);
+  });
+
+  it('켜져 있거나 상태를 모르면 지금처럼 분석 중이고 소리 막대가 있다', () => {
+    for (const aiTurnedOn of [true, null, undefined]) {
+      assert.deepEqual(songTags(processing(), { aiTurnedOn }), [{ text: '분석 중', tone: 'muted', live: true }]);
+    }
+  });
+
+  it('시연용 곡은 켜짐 여부와 관계없이 분석하지 않는다는 이유를 보인다', () => {
+    for (const aiTurnedOn of [true, false, null]) {
+      assert.deepEqual(texts(processing({ basis: 'DEMO_SEED' }), aiTurnedOn), ['시연용 곡이라 분석하지 않아요']);
+    }
+  });
+
+  it('권리 신고로 중단된 곡은 재생 중단만 보이고 분석 꼬리표가 없다', () => {
+    for (const aiTurnedOn of [true, false, null]) {
+      assert.deepEqual(texts(processing({ isSuspended: true }), aiTurnedOn), ['재생 중단']);
+    }
+  });
+
+  it('권리 중단된 시연용 곡은 재생 중단만 보이고 시연용 곡 안내를 함께 쓰지 않는다', () => {
+    for (const aiTurnedOn of [true, false, null]) {
+      assert.deepEqual(texts(processing({ basis: 'DEMO_SEED', isSuspended: true }), aiTurnedOn), ['재생 중단']);
+    }
+  });
+
+  it('분석을 보낼 수 있는 곡: PROCESSING이고 권리 중단도 시연용 곡도 아님', () => {
+    assert.equal(isAnalyzable(processing()), true);
+    assert.equal(isAnalyzable(processing({ isSuspended: true })), false);
+    assert.equal(isAnalyzable(processing({ basis: 'DEMO_SEED' })), false);
+    assert.equal(isAnalyzable({ ...processing(), audioStatus: 'ACTIVE' }), false);
+  });
+
+  it('자동 갱신: 꺼져 있으면 하지 않고, 켜져 있거나 모르면 한다. 분석하지 않는 곡만 있으면 하지 않는다', () => {
+    const songs = [processing()];
+    assert.equal(hasProcessing(songs, false), false);
+    assert.equal(hasProcessing(songs, true), true);
+    assert.equal(hasProcessing(songs, null), true);
+    assert.equal(hasProcessing([processing({ basis: 'DEMO_SEED' }), processing({ isSuspended: true })], true), false);
+  });
+
+  it('기다리는 이유 안내: 꺼져 있고 분석을 보낼 수 있는 곡이 있을 때만', () => {
+    assert.equal(isWaitingForAi([processing()], false), true);
+    assert.equal(isWaitingForAi([processing()], true), false);
+    assert.equal(isWaitingForAi([processing()], null), false);
+    assert.equal(isWaitingForAi([processing({ basis: 'DEMO_SEED' })], false), false);
+    assert.equal(isWaitingForAi([{ ...processing(), audioStatus: 'ACTIVE' }], false), false);
   });
 });

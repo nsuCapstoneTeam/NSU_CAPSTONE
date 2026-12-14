@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
+import SoundWave from '../../components/common/sound-wave.jsx';
 import { musicCopyrightPath, openInApp } from '../../routes.js';
 import {
   EMPTY_FORM,
@@ -21,11 +22,26 @@ import './music-upload.css';
 // 곡 파일과 제목을 받고, 권리 질문 네 개·이용허락서·동의는 권리 확인 모달(rights-dialog.jsx)에서 한 번에 받는다.
 // 상태와 요청은 use-music-upload.js, 입력 규칙과 문구는 music-upload-rules.js에 있다.
 
+// aiTurnedOn: AI 추천이 켜져 있는지 (같은 메뉴 맨 위 AI 추천 칸의 상태, null이면 모름). onGoToAi: [AI 추천 켜러 가기] (NSU-268)
 // api, identity: 테스트에서 바꿔 끼운다 (화면에서는 넘기지 않음)
-export default function MusicUploadPanel({ isDemo, active, api, identity }) {
-  const upload = useMusicUpload({ isDemo, active, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
-  const { identityState, busy, retry, notice, waitUntil, waitSeconds, songs, listFailed, deletedSongs, processing, pollStopped, termsChanged, termsStale } =
-    upload;
+export default function MusicUploadPanel({ isDemo, active, aiTurnedOn = null, onGoToAi, api, identity }) {
+  const upload = useMusicUpload({ isDemo, active, aiTurnedOn, ...(api ? { api } : {}), ...(identity ? { identity } : {}) });
+  const {
+    identityState,
+    busy,
+    retry,
+    notice,
+    waitUntil,
+    waitSeconds,
+    songs,
+    listFailed,
+    deletedSongs,
+    processing,
+    waitingForAi,
+    pollStopped,
+    termsChanged,
+    termsStale,
+  } = upload;
   const [form, setForm] = useState(EMPTY_FORM);
   // 브라우저가 잰 길이(초). 모르면 null
   const [duration, setDuration] = useState(null);
@@ -298,11 +314,13 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
               <li key={song.musicId}>
                 <strong>{song.title}</strong>
                 <span className="mu-tags">
-                  {songTags(song).map((tag) => (
+                  {songTags(song, { aiTurnedOn }).map((tag) => (
                     <span
                       key={tag.text}
                       className={`mu-tag is-${tag.tone}`}
                     >
+                      {/* 분석 중: 소리 막대. 자동 새로 읽기를 멈추면 막대도 멈춘 모양 (NSU-268) */}
+                      {tag.live && <SoundWave className={pollStopped ? 'is-still' : ''} />}
                       {tag.text}
                     </span>
                   ))}
@@ -322,6 +340,32 @@ export default function MusicUploadPanel({ isDemo, active, api, identity }) {
             <p className="mu-hint">
               {songs.length > 0 ? '내 곡 목록을 불러오지 못해, 이 화면에서 올린 곡만 보여요.' : '내 곡 목록을 불러오지 못했어요.'}
             </p>
+          )}
+          {/* AI 추천이 꺼져 있어 분석을 기다리는 곡 (NSU-268, 계약 §1.2): 이유를 한 번만 보이고 자동 갱신은 하지 않는다.
+              끄기 전에 나간 분석이 끝났을 수 있어 [새로 고침]으로 직접 다시 읽게 둔다 */}
+          {waitingForAi && (
+            <div className="mu-waiting">
+              <strong>AI 추천이 꺼져 있어 분석을 기다리고 있어요.</strong>
+              <p className="mu-hint">위쪽 AI 추천에서 켜면 분석을 시작해요. 켠 뒤에는 상태를 자동으로 새로 읽어요.</p>
+              <div className="mu-waiting-actions">
+                {onGoToAi && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={onGoToAi}
+                  >
+                    AI 추천 켜러 가기
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={upload.refreshList}
+                >
+                  새로 고침
+                </button>
+              </div>
+            </div>
           )}
           {/* 분석 중 자동 갱신 (계약 §1.2): 5초마다 읽고, 3분이 지나거나 탭이 가려지면 멈추고 [새로 고침]을 둔다 */}
           {processing && (

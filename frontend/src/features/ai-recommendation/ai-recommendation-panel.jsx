@@ -1,7 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { CONSENT_CHECKBOX, CONSENT_INTRO, CONSENT_NOTES, CONSENT_ROWS } from './ai-analysis-consent.js';
 import { TURN_OFF_CONFIRM, formatConsentDate, reasonMessages } from './ai-recommendation-rules.js';
-import { useAiRecommendation } from './use-ai-recommendation.js';
 import './ai-recommendation.css';
 
 // 마이페이지 '작업물' 메뉴 맨 위의 "AI 추천" 칸 (NSU-215, 계약 docs/api/13_ai_recommendation_settings.md)
@@ -14,8 +13,9 @@ function consentLine(consent) {
   return `${date ? `${date}에 ` : ''}동의하고 켰어요${version}`;
 }
 
-export default function AiRecommendationPanel({ userId }) {
-  const state = useAiRecommendation(userId);
+// state: useAiRecommendation(userId)의 결과. 같은 메뉴의 곡 올리기 칸도 켜짐 여부를 읽어야 해서 메뉴(works-tab.jsx)가 만든다 (NSU-268)
+// titleRef: 제목에 포커스를 옮길 때 (곡 올리기 칸의 [AI 추천 켜러 가기])
+export default function AiRecommendationPanel({ state, titleRef }) {
   const { status, loadError, notice, busy, isDemo } = state;
   // 열린 확인 칸: 'consent'(켜기 동의) | 'off'(끄기 확인) | null
   const [open, setOpen] = useState(null);
@@ -61,7 +61,13 @@ export default function AiRecommendationPanel({ userId }) {
       aria-labelledby={`${ids}-title`}
     >
       <div className="ai-rec-head">
-        <h2 id={`${ids}-title`}>AI 추천</h2>
+        <h2
+          id={`${ids}-title`}
+          ref={titleRef}
+          tabIndex={-1}
+        >
+          AI 추천
+        </h2>
         {status && (
           <button
             type="button"
