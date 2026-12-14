@@ -12,7 +12,7 @@
 - 생성 흐름·결과 저장·AI 호출: [recommendation_generation/00](../adr/recommendation_generation/00_recommendation_generation.md) (2026-12-02 NSU-63 설계 세션)
 - 생성 잠금: [recommendation_generation/02](../adr/recommendation_generation/02_generation_lock.md) (2026-12-03 NSU-88 설계 세션)
 - 행사 추천 곡 재생 주소(§2.5): [recommendation_generation/03](../adr/recommendation_generation/03_event_recommendation_playback.md) (2026-12-07 NSU-87 설계 세션)
-- 즉시 추천 곡 재생 주소(§8.6): [recommendation_generation/04](../adr/recommendation_generation/04_instant_recommendation_playback.md) (2026-12-13 NSU-219 설계 세션). 원본을 받는 사람을 즉시 추천으로 곡을 받은 행사 관계자까지 넓히는 SSOT `STORAGE-103`·`SEC-119` 다음 리비전은 초안이다. 시연 서버의 시연 기간(12-16 배포부터 시연이 끝날 때까지)은 확정(2026-12-13 사용자 결정)이고, 그 밖은 팀 확인 전이다(ADR 04 D12)
+- 즉시 추천 곡 재생 주소(§8.6): [recommendation_generation/04](../adr/recommendation_generation/04_instant_recommendation_playback.md) (2026-12-13 NSU-219 설계 세션). 원본을 받는 사람을 즉시 추천으로 곡을 받은 행사 관계자까지 넓히는 SSOT `STORAGE-103`·`SEC-119` 다음 리비전은 초안이다. 시연 서버의 시연 기간(12-16 배포부터 스위치를 끄는 날까지. 끄는 날은 12-19 이후)은 확정(2026-12-13·12-14 사용자 결정)이고, 그 밖은 팀 확인 전이다(ADR 04 D12)
 
 ## 0. 범위
 
@@ -317,7 +317,7 @@ Authorization: Bearer {accessToken}
 - Redis에 접속할 수 없으면 서버 메모리로 센다(계정별 요청 한도의 `MEMORY_FALLBACK`). 서버가 여러 대면 서버마다 연달아 받는 건수는 "30 ÷ 서버 수"의 몫(내림, 최소 1건)이고, 그 뒤 간격은 "2초 × 서버 수"다. 예를 들어 4대면 서버마다 7건을 받은 뒤 8초마다 1건이라, 합계(28건 뒤 2초마다 1건)가 전체 한도를 넘지 않는다. 올림으로 나누면 서버마다 8건, 합계 32건으로 전체 한도를 넘는다. Redis 호출의 timeout, 메모리 항목 상한, 대체 경로 경보는 그 장치의 규칙을 따른다([ADR user_request_limit/00](../adr/user_request_limit/00_per_account_request_limits.md)). 메모리 항목 상한이 차면 그 장치는 새 계정의 요청을 세지 않고 통과시키므로, 그동안은 시간당 상한(§5.3)을 보장하지 않는다.
 - 장애 때 발급을 막지 않는 이유: 재생은 추천의 핵심 기능이고, 들을 수 있는 곡은 생성 횟수 제한(§5.2)으로 이미 묶여 있으며, 발급마다 재생 기록이 남는다. 추천 생성은 AI 비용과 하루 한도를 지키는 장치라서 Redis 장애 때 거부한다(§5.1).
 - Redis 이중화(복제본과 자동 failover)는 배포 단계의 운영 항목이다. 메모리 카운터는 failover 동안의 짧은 장애를 버티는 장치다.
-- 서버의 재생 스위치(배포 설정)가 꺼져 있으면 이 API는 인증과 요청 한도 다음에 `503 PLAYBACK_UNAVAILABLE`로 응답한다. `Retry-After`는 없고, 주소도 재생 기록도 만들지 않는다. 2026-12-12 공개 배포에서는 끈다. 권리 신고로 중단한 곡의 발급된 주소를 끊는 방법(NSU-104)과 처리방침의 재생 문장이 준비되면 켠다(2026-12-07 사용자 결정, ADR recommendation_generation/03 D2). 예외로 시연 서버는 NSU-104 없이 12-16 배포 때 켜서 시연이 끝날 때까지 켜 두고 12-19 이후 끈다(2026-12-13 사용자 결정). 이 예외에서는 위의 즉시 차단(권리 신고로 중단한 곡의 발급된 주소, NSU-104)이 없다. 권리 신고가 오면 스위치를 바로 끄고, 끈 설정이 모든 인스턴스에 반영된 뒤 11분이 지나면 살아 있는 주소가 없다. 그 11분 동안 중단한 곡의 발급된 주소로 음원을 받을 수 있는 것은 이 예외가 받아들인 한계다([runbook](../runbook/demo_deployment.md) §3.6).
+- 서버의 재생 스위치(배포 설정)가 꺼져 있으면 이 API는 인증과 요청 한도 다음에 `503 PLAYBACK_UNAVAILABLE`로 응답한다. `Retry-After`는 없고, 주소도 재생 기록도 만들지 않는다. 2026-12-12 공개 배포에서는 끈다. 권리 신고로 중단한 곡의 발급된 주소를 끊는 방법(NSU-104)과 처리방침의 재생 문장이 준비되면 켠다(2026-12-07 사용자 결정, ADR recommendation_generation/03 D2). 예외로 시연 서버는 NSU-104 없이 12-16 배포 때 켜서 시연이 끝난 뒤에도 끄는 날(12-19 이후)까지 켜 둔다(2026-12-13·12-14 사용자 결정). 이 예외에서는 위의 즉시 차단(권리 신고로 중단한 곡의 발급된 주소, NSU-104)이 없다. 권리 신고가 오면 스위치를 바로 끄고, 끈 설정이 모든 인스턴스에 반영된 뒤 11분이 지나면 살아 있는 주소가 없다. 그 11분 동안 중단한 곡의 발급된 주소로 음원을 받을 수 있는 것은 이 예외가 받아들인 한계다([runbook](../runbook/demo_deployment.md) §3.6).
 - 화면은 추천 응답의 `isPlaybackEnabled`(§2.0)가 `false`면 재생 버튼을 숨기거나 비활성으로 둔다. 응답을 받은 뒤 서버가 다시 배포되면 `true`였어도 `503 PLAYBACK_UNAVAILABLE`을 받을 수 있으므로, 이 `503`을 받으면 "지금은 재생할 수 없습니다"를 보여 준다.
 - 행사가 취소됐거나 시작했어도 등록자는 주소를 받는다(행사 상태 검사 없음, [ADR event_management/04](../adr/event_management/04_event_content_invariants_and_access.md) 6번).
 - 이 API의 응답과, 그 주소로 S3가 내주는 원본 응답(`Range` 요청 포함)에는 `Cache-Control: no-store`가 있고, 서버는 주소를 로그에 남기지 않는다. 주소를 가진 사람은 만료까지 원본을 받을 수 있기 때문이다.
@@ -772,7 +772,7 @@ Playback-Token: {playbackToken}
 - 재생 스위치, `Cache-Control: no-store`, 서버가 주소를 로그에 남기지 않는 것, 이미 발급한 주소의 만료(최대 10분)와 권리 신고로 중단한 곡의 즉시 차단(NSU-104. 시연 서버는 §2.5의 예외대로 NSU-104 없이 스위치를 끄고 11분을 기다린다), `503 PLAYBACK_UNAVAILABLE` 묶음과 `503 SERVER_BUSY`는 §2.5와 같다. 화면은 즉시 추천 응답의 `isPlaybackEnabled`(§8.3)가 `false`면 재생 버튼을 숨기거나 비활성으로 둔다.
 - 서버는 재생 표를 로그에 남기지 않는다. 형식이나 서명이 틀린 표는 회원 ID, 곡 ID, 이유만 서버 로그에 경고로 남긴다.
 - 같은 요청을 다시 보내면 새 주소와 새 재생 기록이 생긴다. 멱등성 키는 받지 않으며, 재시도해도 요청 한도 1건과 기록 1건이 늘 뿐이라 안전하다. 표가 살아 있는 동안 같은 표로 여러 번 받을 수 있다.
-- 받는 사람(즉시 추천으로 그 곡을 받은 행사 관계자)은 SSOT `STORAGE-103`·`SEC-119` 다음 리비전 초안이 정하고 팀 확인 전이다. 시연 서버의 시연 기간은 확정(2026-12-13 사용자 결정)이고, 시연 서버 밖이나 시연 기간 밖에서 켜려면 SSOT v1.38의 팀 확인이 있어야 한다(ADR recommendation_generation/04 D12). 재생 스위치의 기본값은 꺼짐이다. 시연 서버는 12-16 배포 때 켜서 시연이 끝날 때까지 켜 두고 12-19 이후 끈다(2026-12-13 밤 사용자 결정, runbook S15). 켜는 조건은 §2.5와 같다.
+- 받는 사람(즉시 추천으로 그 곡을 받은 행사 관계자)은 SSOT `STORAGE-103`·`SEC-119` 다음 리비전 초안이 정하고 팀 확인 전이다. 시연 서버의 시연 기간(12-16 배포부터 스위치를 끄는 날까지. 끄는 날은 12-19 이후)은 확정(2026-12-13·12-14 사용자 결정)이고, 시연 서버 밖이나 시연 기간 밖에서 켜려면 SSOT v1.38의 팀 확인이 있어야 한다(ADR recommendation_generation/04 D12). 재생 스위치의 기본값은 꺼짐이다. 시연 서버는 12-16 배포 때 켜서 시연이 끝난 뒤에도 끄는 날(12-19 이후)까지 켜 둔다(2026-12-13 밤·12-14 사용자 결정, runbook S15). 시연(12-18)이 끝난 뒤 끄는 날까지도 같은 예외다. 켜는 조건은 §2.5와 같다.
 - 시연 서버(`DEMO`)의 쓰기 차단(`403 DEMO_WRITE_NOT_ALLOWED`)은 이 경로를 막지 않는다(`GET`, [ADR identity_verification/00](../adr/identity_verification/00_mvp_sandbox_identity_verification.md)). 허용 목록 밖 행사 관계자 계정도 주소를 받고 재생 기록을 남긴다.
 
 | 상황 | 응답 |
