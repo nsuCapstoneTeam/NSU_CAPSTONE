@@ -7,6 +7,8 @@ import { dateParts, shortRegion } from '../event-search.js';
 // 행사 목록 (NSU-116): 가까운 날짜 순. 행을 누르면 목록 자리에 장소가 나옵니다.
 // title: '서울특별시' 또는 '전체 지역', events: 지금 보이는 행사, total: 그 지역 전체 행사 수
 // onMore: 더 보기, onClearRegion: 지역 칩의 ✕ (한 단계 넓은 지역으로), clearLabel: 빈 목록의 되돌리기 버튼 이름
+// hasMore: 더 볼 행사가 있는지 (서버 모드는 nextCursor로 정함, NSU-229). 없으면 total로 정함
+// moreBusy: 더 보기를 받는 중, moreError: 더 보기 실패 문구
 // onOpen(id): 행을 누름
 // pinNumbers: { 행사 id: 번호 } 행 앞에 지도 핀과 같은 번호를 붙임 (NSU-117). null이면 번호 없음
 //   번호가 없는 행사는 좌표가 없어 지도에 핀이 없는 행사 ('지도 위치 없음')
@@ -17,6 +19,9 @@ export default function EventList({
   events,
   total,
   onMore,
+  hasMore = null,
+  moreBusy = false,
+  moreError = '',
   regionSelected,
   clearLabel = '전체 지역 보기',
   onClearRegion,
@@ -153,20 +158,30 @@ export default function EventList({
           })}
         </ul>
       ) : null}
-      {events.length > 0 && total > events.length && (
+      {events.length > 0 && (hasMore ?? total > events.length) && (
         <button
           type="button"
           className="es-more"
           onClick={onMore}
+          disabled={moreBusy}
+          aria-busy={moreBusy || undefined}
         >
-          행사 더 보기 ({total - events.length}건 남음)
+          {moreBusy ? '행사를 더 불러오는 중…' : total > events.length ? `행사 더 보기 (${total - events.length}건 남음)` : '행사 더 보기'}
           <Icon
             name="chevron-down"
             size={16}
           />
         </button>
       )}
-      {total === 0 && (
+      {moreError && (
+        <p
+          className="es-more-error"
+          role="alert"
+        >
+          {moreError}
+        </p>
+      )}
+      {total === 0 && events.length === 0 && (
         <div className="empty-state es-empty">
           <h3>이 지역에는 아직 공개 행사가 없어요.</h3>
           <p>지도에서 다른 지역을 고르거나 더 넓은 지역의 행사를 둘러보세요.</p>

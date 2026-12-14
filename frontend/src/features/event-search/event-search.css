@@ -581,3 +581,28 @@
   /* 띄어쓰기 없는 긴 값(장비 이름 등)은 넘칠 때만 줄을 바꿈 (CodeRabbit 리뷰) */
   overflow-wrap: anywhere;
 }
+
+/* 서버 모드의 목록 상태: 불러오는 중, 로그인 전, 실패 (NSU-229) */
+.es-list-note {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 18px 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.es-list-note p {
+  margin: 0;
+}
+p.es-list-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.es-more-error {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
