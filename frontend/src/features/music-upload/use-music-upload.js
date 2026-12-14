@@ -107,10 +107,12 @@ export function useMusicUpload({ isDemo, active = true, aiTurnedOn = null, api =
     if (active) onShown();
   }, [active]);
 
-  // AI 추천을 켜면 목록을 다시 읽고 자동 갱신을 처음부터 시작한다 (꺼짐 → 켜짐일 때만)
+  // AI 추천을 켜면 자동 갱신을 처음부터 시작하고 목록을 다시 읽는다 (꺼짐 → 켜짐일 때만)
+  // 자동 갱신은 목록 읽기의 성공과 관계없이 먼저 다시 시작한다. 한 번 읽지 못해도 5초 뒤에 다시 읽는다 (CodeRabbit 리뷰)
   const lastAi = useRef(aiTurnedOn);
   const onAiTurnedOn = useEffectEvent(() => {
-    refreshList({ restart: true });
+    restartPolling();
+    refreshList();
   });
   useEffect(() => {
     const was = lastAi.current;

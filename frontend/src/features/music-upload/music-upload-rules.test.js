@@ -287,6 +287,12 @@ describe('AI 추천이 꺼진 동안 올린 곡의 표시와 자동 갱신 (NSU-
     }
   });
 
+  it('권리 중단된 시연용 곡은 재생 중단만 보이고 시연용 곡 안내를 함께 쓰지 않는다', () => {
+    for (const aiTurnedOn of [true, false, null]) {
+      assert.deepEqual(texts(processing({ basis: 'DEMO_SEED', isSuspended: true }), aiTurnedOn), ['재생 중단']);
+    }
+  });
+
   it('분석을 보낼 수 있는 곡: PROCESSING이고 권리 중단도 시연용 곡도 아님', () => {
     assert.equal(isAnalyzable(processing()), true);
     assert.equal(isAnalyzable(processing({ isSuspended: true })), false);

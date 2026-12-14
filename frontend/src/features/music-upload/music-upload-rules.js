@@ -213,11 +213,11 @@ export const isAnalyzable = (song) =>
   song?.audioStatus === 'PROCESSING' && song.isSuspended !== true && song.basis !== 'DEMO_SEED';
 
 // PROCESSING 곡의 꼬리표 (NSU-268, 계약 §1.2). aiTurnedOn: AI 추천이 켜져 있는지. null이면 읽지 못해 지금처럼 '분석 중'
-//   시연용 곡: 분석하지 않는다는 이유. 권리 중단 곡: '재생 중단' 꼬리표만(분석 꼬리표 없음)
+//   권리 중단 곡: '재생 중단' 꼬리표만(분석 꼬리표 없음, 시연용 곡이어도 먼저). 시연용 곡: 분석하지 않는다는 이유
 //   AI 추천이 꺼짐: '분석 대기'(움직이지 않음). 이유는 목록 아래 안내 상자가 한 번만 보인다
 function processingTag(song, aiTurnedOn) {
-  if (song.basis === 'DEMO_SEED') return [{ text: '시연용 곡이라 분석하지 않아요', tone: 'muted' }];
   if (song.isSuspended === true) return [];
+  if (song.basis === 'DEMO_SEED') return [{ text: '시연용 곡이라 분석하지 않아요', tone: 'muted' }];
   if (aiTurnedOn === false) return [{ text: '분석 대기', tone: 'muted' }];
   return [AUDIO_STATUS.PROCESSING];
 }
