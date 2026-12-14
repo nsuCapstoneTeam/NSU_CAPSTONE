@@ -326,3 +326,13 @@ test('체험 모드: 등록은 revision 0, 수정마다 커지고, 옛 revision�
   const second = await api.update(saved.id, { ...first, name: '두 번 고침' });
   assert.equal(second.revision, 2);
 });
+
+test('서버 수정: 코드 없는 5xx(502)는 HTTP 응답이라 상태 코드와 함께 그대로 던진다 (다시 시도 안내)', async () => {
+  const { api } = server([{ status: 502 }]);
+  await assert.rejects(api.update('evt-1', { ...EVENT, revision: 2 }), (e) => {
+    assert.equal(e.code, 'NETWORK_ERROR');
+    assert.equal(e.status, 502);
+    assert.equal(e.notice().action, 'retry');
+    return true;
+  });
+});

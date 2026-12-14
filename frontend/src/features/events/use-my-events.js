@@ -82,9 +82,12 @@ export default function useMyEvents({ enabled = true, owner = null, api = defaul
   }
 
   // 행사 하나를 서버에서 다시 받아 목록에 반영 (수정이 409 EVENT_CHANGED이거나 결과를 모를 때, NSU-229)
+  // 조회 중에 등록·수정·삭제·다른 조회가 끝났으면 그보다 오래된 결과라 반영하지 않고 null (부른 쪽도 쓰지 않음)
   async function refresh(id) {
     const startScope = scope;
+    const startedAt = changes.current;
     const fresh = await api.get(id);
+    if (changes.current !== startedAt) return null;
     commit(startScope, (events) => events.map((e) => (e.id === id ? fresh : e)));
     return fresh;
   }

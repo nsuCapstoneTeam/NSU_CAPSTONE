@@ -169,14 +169,15 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays }) {
       return fromResponse(await request('GET', `/api/v1/events/${encodeURIComponent(id)}`));
     },
     // 수정: 받은 revision을 그대로 넣어 다른 화면이 먼저 저장했으면 409 EVENT_CHANGED (§5.4, NSU-229)
-    // revision이 없으면(예전 응답) 넣지 않음. 응답을 못 받으면 저장됐는지 모르므로 UPDATE_UNKNOWN
+    // revision이 없으면(예전 응답) 넣지 않음. 응답 자체를 못 받으면(status 0) 저장됐는지 모르므로 UPDATE_UNKNOWN
+    // 코드 없는 5xx(502 등)도 NETWORK_ERROR이지만 HTTP 응답이라 상태 코드와 함께 그대로 던짐 (다시 시도 안내)
     async update(id, event) {
       const body = toRequestBody(event);
       if (event.revision != null) body.revision = event.revision;
       try {
         return fromResponse(await request('PUT', `/api/v1/events/${id}`, { body }));
       } catch (error) {
-        if (error.code === 'NETWORK_ERROR') throw new EventsApiError('UPDATE_UNKNOWN');
+        if (error.code === 'NETWORK_ERROR' && !error.status) throw new EventsApiError('UPDATE_UNKNOWN');
         throw error;
       }
     },
