@@ -106,6 +106,8 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   const shown = IS_SERVER ? list : list.slice(0, visible);
   // 고른 지역의 행사 수 (서버는 지역별 행사 수에서. 목록과 따로 받아 다를 수 있어 받은 수보다 작게 보이지 않게)
   const total = IS_SERVER ? Math.max(countsReady ? countIn(regions, province, district) : 0, list.length) : list.length;
+  // 장소·상세를 보고 있는 행사: 서버 모드는 받은 목록에서, 체험 모드는 예시 행사에서 찾음 (Codex 리뷰)
+  const current = placeId ? ((IS_SERVER ? list : EVENTS).find((e) => e.id === placeId) ?? null) : null;
   const nationCounts = IS_SERVER ? provinceCounts(regions) : NATION_COUNTS;
   const nationTotal = IS_SERVER ? countIn(regions) : EVENTS.length;
   // [더 보기] 뒤 포커스를 옮길 새 첫 행의 자리 (서버 모드는 응답이 온 뒤에 옮김)
@@ -124,7 +126,6 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
     : province
       ? provinceName(province)
       : '전체 지역';
-  const current = placeId ? EVENTS.find((e) => e.id === placeId) : null;
   // 시·도 지도 데이터 (지도가 쓰는 것과 같은 데이터, 한 번만 받음). 핀 번호를 지도에 실제로 찍히는 행사에만 붙이려고 씀
   const { data: provinceMap } = useMapData(province || 'nation');
   const onMap = (e) => Boolean(provinceMap?.pieces.some((p) => p.code === String(e.regionCode)));
@@ -434,7 +435,20 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
                 >
                   {provinceName(province)}
                 </h2>
-                <p>시·군·구를 누르면 그 지역 행사만, 번호 핀을 누르면 그 행사 장소를 보여요</p>
+                <p>
+                  {IS_SERVER && search.counts.status === 'error'
+                    ? '지역별 행사 수를 불러오지 못했어요.'
+                    : '시·군·구를 누르면 그 지역 행사만, 번호 핀을 누르면 그 행사 장소를 보여요'}
+                  {IS_SERVER && search.counts.status === 'error' && (
+                    <button
+                      type="button"
+                      className="text-button es-counts-retry"
+                      onClick={search.retryCounts}
+                    >
+                      다시 시도
+                    </button>
+                  )}
+                </p>
               </div>
               <RegionMap
                 level={province}
@@ -473,6 +487,16 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
                       ? `행사 ${nationTotal}건`
                       : ''
                   : `공개 행사 ${nationTotal}건`}
+                {/* 지역별 행사 수만 실패했을 때도 다시 받을 수 있게 (목록과 따로, Codex 리뷰) */}
+                {IS_SERVER && search.counts.status === 'error' && (
+                  <button
+                    type="button"
+                    className="text-button es-counts-retry"
+                    onClick={search.retryCounts}
+                  >
+                    다시 시도
+                  </button>
+                )}
               </p>
             </div>
             <RegionMap

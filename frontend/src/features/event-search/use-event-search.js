@@ -13,13 +13,14 @@ const EMPTY_COUNTS = { status: 'idle', regions: [], error: null };
 export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi }) {
   const [listState, setList] = useState({ key: null, ...EMPTY_LIST });
   const [countsState, setCounts] = useState({ key: null, ...EMPTY_COUNTS });
-  // [다시 시도]를 누를 때마다 올림
+  // [다시 시도]를 누를 때마다 올림. 지역별 행사 수는 따로도 다시 받을 수 있게 횟수를 따로 둔다 (Codex 리뷰)
   const [attempt, setAttempt] = useState(0);
+  const [countsAttempt, setCountsAttempt] = useState(0);
   const listSeq = useRef(0);
   const listKey = `${regionCode}|${attempt}`;
   const loading = enabled && api ? 'loading' : 'idle';
   const list = listState.key === listKey ? listState : { ...EMPTY_LIST, status: loading };
-  const counts = countsState.key === attempt ? countsState : { ...EMPTY_COUNTS, status: loading };
+  const counts = countsState.key === countsAttempt ? countsState : { ...EMPTY_COUNTS, status: loading };
 
   // 첫 페이지: 지역이 바뀌거나 다시 시도할 때
   useEffect(() => {
@@ -40,11 +41,11 @@ export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi 
     };
   }, [enabled, api, regionCode, attempt]);
 
-  // 지역별 행사 수: 처음과 다시 시도할 때 (전국 기준)
+  // 지역별 행사 수: 처음과 다시 시도할 때 (전국 기준). 목록의 [다시 시도]도 함께 다시 받는다
   useEffect(() => {
     if (!enabled || !api) return undefined;
     let stale = false;
-    const key = attempt;
+    const key = countsAttempt;
     api.regionCounts().then(
       (value) => {
         if (!stale) setCounts({ key, status: 'ready', regions: value.regions, error: null });
@@ -56,7 +57,7 @@ export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi 
     return () => {
       stale = true;
     };
-  }, [enabled, api, attempt]);
+  }, [enabled, api, countsAttempt]);
 
   // 더 보기: 같은 지역, 받은 nextCursor. 이미 받은 행사는 겹치지 않게 뺀다 (시작을 바꾼 행사가 두 번 나올 수 있음, §4)
   const loadMore = useCallback(() => {
@@ -78,7 +79,12 @@ export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi 
     );
   }, [api, list.status, list.nextCursor, list.more, regionCode]);
 
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  // 목록의 [다시 시도]: 목록과 지역별 행사 수를 함께. 지도 머리의 [다시 시도]: 지역별 행사 수만
+  const retry = useCallback(() => {
+    setAttempt((n) => n + 1);
+    setCountsAttempt((n) => n + 1);
+  }, []);
+  const retryCounts = useCallback(() => setCountsAttempt((n) => n + 1), []);
 
-  return { list, counts, loadMore, retry };
+  return { list, counts, loadMore, retry, retryCounts };
 }

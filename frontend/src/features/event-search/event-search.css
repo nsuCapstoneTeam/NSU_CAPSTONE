@@ -606,3 +606,9 @@ p.es-list-note {
   color: var(--muted);
   font-size: 13px;
 }
+/* 지도 머리: 지역별 행사 수만 실패했을 때의 [다시 시도] (NSU-229) */
+.es-counts-retry {
+  margin-left: 8px;
+  padding: 0;
+  font-size: 13px;
+}
