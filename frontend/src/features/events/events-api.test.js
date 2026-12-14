@@ -277,3 +277,62 @@ test('서버가 바쁘면(SERVER_BUSY) 다시 시도 안내, 표에 없는 code�
   assert.equal(new EventsApiError('SOME_NEW_CODE', 502).message, busy.title);
   assert.equal(noticeFor(new EventsApiError('SOME_NEW_CODE', 400)).title, '알 수 없는 문제가 생겼어요.');
 });
+
+// 수정의 버전 비교 (계약 03 §5.4, NSU-229)
+test('서버 수정: 받은 revision을 본문에 그대로 넣고, 응답의 새 revision을 돌려준다', async () => {
+  const { api, calls } = server([{ body: { ...SERVER_EVENT, revision: 5 } }]);
+  const saved = await api.update('evt-1', { ...EVENT, revision: 4 });
+  assert.equal(calls[0].method, 'PUT');
+  assert.equal(calls[0].url, '/api/v1/events/evt-1');
+  assert.equal(calls[0].body.revision, 4);
+  assert.equal(saved.revision, 5);
+});
+
+test('서버 수정: revision을 모르면(예전 응답) 본문에 넣지 않는다', async () => {
+  const { api, calls } = server([{ body: SERVER_EVENT }]);
+  await api.update('evt-1', { ...EVENT, revision: null });
+  assert.equal('revision' in calls[0].body, false);
+});
+
+test('서버 수정: 409 EVENT_CHANGED는 다시 보내지 않고 다시 불러오라고 안내한다', async () => {
+  const { api, calls } = server([{ status: 409, body: { code: 'EVENT_CHANGED' } }]);
+  await assert.rejects(api.update('evt-1', { ...EVENT, revision: 2 }), (e) => {
+    assert.equal(e.code, 'EVENT_CHANGED');
+    assert.equal(e.notice().action, 'reload');
+    assert.equal(e.notice().title, '다른 곳에서 행사가 바뀌었어요.');
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});
+
+test('서버 수정: 응답을 못 받으면 저장됐는지 모른다고 안내하고 다시 보내지 않는다', async () => {
+  const { api, calls } = server(['offline', { body: SERVER_EVENT }]);
+  await assert.rejects(api.update('evt-1', { ...EVENT, revision: 2 }), (e) => {
+    assert.equal(e.code, 'UPDATE_UNKNOWN');
+    assert.equal(e.notice().action, 'reload');
+    return true;
+  });
+  assert.equal(calls.length, 1);
+});
+
+test('체험 모드: 등록은 revision 0, 수정마다 커지고, 옛 revision으로 고치면 409 EVENT_CHANGED', async () => {
+  const api = demo();
+  const saved = await api.create(EVENT);
+  assert.equal(saved.revision, 0);
+  const first = await api.update(saved.id, { ...saved, name: '한 번 고침' });
+  assert.equal(first.revision, 1);
+  await assert.rejects(api.update(saved.id, { ...saved, name: '옛 화면' }), (e) => e.code === 'EVENT_CHANGED');
+  assert.equal((await api.get(saved.id)).name, '한 번 고침');
+  const second = await api.update(saved.id, { ...first, name: '두 번 고침' });
+  assert.equal(second.revision, 2);
+});
+
+test('서버 수정: 코드 없는 5xx(502)는 HTTP 응답이라 상태 코드와 함께 그대로 던진다 (다시 시도 안내)', async () => {
+  const { api } = server([{ status: 502 }]);
+  await assert.rejects(api.update('evt-1', { ...EVENT, revision: 2 }), (e) => {
+    assert.equal(e.code, 'NETWORK_ERROR');
+    assert.equal(e.status, 502);
+    assert.equal(e.notice().action, 'retry');
+    return true;
+  });
+});

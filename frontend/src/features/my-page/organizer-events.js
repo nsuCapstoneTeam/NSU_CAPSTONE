@@ -228,6 +228,10 @@ export function toFormValues(event) {
     mood: event.mood ?? null,
     tempo: event.tempo ?? null,
     vocal: event.vocal ?? null,
+    // 입력 칸이 없는 값: 받은 그대로 다시 보냄 (NSU-229)
+    venueType: event.venueType ?? null,
+    venueAddress: event.venueAddress ?? null,
+    revision: event.revision ?? null,
   };
 }
 

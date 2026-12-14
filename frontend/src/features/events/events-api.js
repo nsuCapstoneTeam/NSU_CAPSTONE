@@ -31,6 +31,20 @@ export const EVENT_ERRORS = {
   EVENT_ALREADY_STARTED: { title: '이미 시작한 행사는 고칠 수 없어요.', body: '', action: 'list' },
   EVENT_CANCELLED: { title: '취소된 행사는 고칠 수 없어요.', body: '', action: 'list' },
   EVENT_NOT_FOUND: { title: '행사를 찾을 수 없어요.', body: '이미 삭제된 행사예요. 목록을 다시 불러와 주세요.', action: 'list' },
+  // 수정의 버전 비교 (계약 03 §5.4, NSU-229). 입력한 내용은 다시 보내지 않고, 최신 행사를 불러와 다시 고치게 함
+  EVENT_CHANGED: {
+    title: '다른 곳에서 행사가 바뀌었어요.',
+    body: '저장하지 않았어요. 행사를 다시 불러와 바뀐 내용을 확인한 뒤 고쳐 주세요.',
+    tone: 'warn',
+    action: 'reload',
+  },
+  // 응답을 받지 못한 수정. 저장됐을 수도 있어 자동으로 다시 보내지 않음 (§5.4)
+  UPDATE_UNKNOWN: {
+    title: '저장됐는지 확인하지 못했어요.',
+    body: '행사를 다시 불러와 저장된 내용을 확인해 주세요. 입력한 내용은 자동으로 다시 보내지 않아요.',
+    tone: 'warn',
+    action: 'reload',
+  },
   // 지원·섭외 요청 기록이 있는 행사의 삭제 (계약 03 §5.6, 22 §6, NSU-265). 내 행사 카드는 카드 안에 따로 안내함
   EVENT_HAS_OFFERS: { title: '이 행사는 삭제할 수 없어요.', body: '지원이나 섭외 요청 기록이 있는 행사는 지울 수 없어요. 기록은 행사와 함께 남아요.' },
   AUTHENTICATION_REQUIRED: { title: '로그인 시간이 지났어요.', body: '다시 로그인해 주세요.' },
@@ -154,8 +168,18 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays }) {
     async get(id) {
       return fromResponse(await request('GET', `/api/v1/events/${encodeURIComponent(id)}`));
     },
+    // 수정: 받은 revision을 그대로 넣어 다른 화면이 먼저 저장했으면 409 EVENT_CHANGED (§5.4, NSU-229)
+    // revision이 없으면(예전 응답) 넣지 않음. 응답 자체를 못 받으면(status 0) 저장됐는지 모르므로 UPDATE_UNKNOWN
+    // 코드 없는 5xx(502 등)도 NETWORK_ERROR이지만 HTTP 응답이라 상태 코드와 함께 그대로 던짐 (다시 시도 안내)
     async update(id, event) {
-      return fromResponse(await request('PUT', `/api/v1/events/${id}`, { body: toRequestBody(event) }));
+      const body = toRequestBody(event);
+      if (event.revision != null) body.revision = event.revision;
+      try {
+        return fromResponse(await request('PUT', `/api/v1/events/${id}`, { body }));
+      } catch (error) {
+        if (error.code === 'NETWORK_ERROR' && !error.status) throw new EventsApiError('UPDATE_UNKNOWN');
+        throw error;
+      }
     },
     // 삭제: 다시 보낸 삭제의 404는 앞서 보낸 삭제가 이미 지운 것이므로 성공으로 봄 (행사 API §5.6)
     async remove(id) {
@@ -194,7 +218,7 @@ function createDemoApi({ store, now, newId }) {
     },
     async create(event) {
       checkStart(event);
-      const saved = { ...event, id: newId(), status: 'OPEN' };
+      const saved = { ...event, id: newId(), status: 'OPEN', revision: 0 };
       write([...read(), saved]);
       return saved;
     },
@@ -203,8 +227,13 @@ function createDemoApi({ store, now, newId }) {
       const current = find(events, id);
       if (current.status === 'CANCELLED') throw new EventsApiError('EVENT_CANCELLED', 409);
       if (startsAt(current) <= now()) throw new EventsApiError('EVENT_ALREADY_STARTED', 409);
+      // 서버처럼 버전을 비교 (다른 탭에서 먼저 고쳤으면 409). 예전에 저장한 행사는 버전이 없어 비교하지 않음
+      const revision = current.revision ?? 0;
+      if (event.revision != null && current.revision != null && event.revision !== revision) {
+        throw new EventsApiError('EVENT_CHANGED', 409);
+      }
       checkStart(event);
-      const saved = { ...event, id, status: current.status ?? 'OPEN' };
+      const saved = { ...event, id, status: current.status ?? 'OPEN', revision: revision + 1 };
       write(events.map((e) => (e.id === id ? saved : e)));
       return saved;
     },
