@@ -31,6 +31,8 @@ import './event-form.css';
 // initial: 처음 값 (수정이면 저장된 행사)
 // onSave(values, { onRetry }): 저장 (Promise). 실패하면 EventsApiError를 던짐
 // onCancel: 취소, onShowList: 실패 안내의 '내 행사 보기', serverMode: 서버에 저장하는지
+// onReload: 실패 안내의 '행사 다시 불러오기' (409 EVENT_CHANGED, 결과를 모르는 수정, NSU-229)
+// notice: 폼을 열 때부터 보여 줄 안내 (다시 불러온 뒤). 있으면 그 안내로 포커스
 
 // 제공 여부 세 갈래 [값, 이름]
 const FLAG_CHOICES = [
@@ -40,7 +42,7 @@ const FLAG_CHOICES = [
 ];
 
 // 실패 안내의 할 일 버튼 이름 (events-api.js의 action)
-const FAILURE_ACTION_LABELS = { date: '날짜 고치기', list: '내 행사 보기', retry: '다시 시도' };
+const FAILURE_ACTION_LABELS = { date: '날짜 고치기', list: '내 행사 보기', retry: '다시 시도', reload: '행사 다시 불러오기' };
 
 // '2026-10-31' → '10월 31일'
 const monthDay = (date) => {
@@ -64,16 +66,20 @@ function Req() {
   );
 }
 
-export default function EventForm({ initial, isEdit, onSave, onCancel, onShowList, serverMode = false }) {
+export default function EventForm({ initial, isEdit, onSave, onCancel, onShowList, onReload, notice = null, serverMode = false }) {
   const [form, setForm] = useState(initial);
   // 저장을 한 번 눌러 봤는지 (그 전에는 빨간 표시를 하지 않음)
   const [tried, setTried] = useState(false);
   // 보내는 중: null | { retry: 0 } | { retry: n, total } (n번째로 다시 보내는 중)
   const [sending, setSending] = useState(null);
   // 서버 실패 안내 (noticeFor 결과)
-  const [failure, setFailure] = useState(null);
+  const [failure, setFailure] = useState(notice);
   const summaryRef = useRef(null);
   const failureRef = useRef(null);
+  // 다시 불러온 뒤 열린 폼: 안내 상자로 포커스 (화면낭독기가 무엇이 바뀌었는지 바로 읽음)
+  useEffect(() => {
+    if (notice) failureRef.current?.focus();
+  }, [notice]);
   // 폼이 닫힌 뒤 도착한 응답으로 상태를 바꾸지 않게 (개발 모드의 다시 붙이기에도 맞게 붙을 때 true)
   const alive = useRef(false);
   useEffect(() => {
@@ -144,6 +150,7 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
     if (failure?.action === 'date') goTo('date');
     else if (failure?.action === 'list') onShowList?.();
     else if (failure?.action === 'retry') validateAndSend();
+    else if (failure?.action === 'reload') onReload?.();
   }
   const failureActionLabel = FAILURE_ACTION_LABELS[failure?.action];
 

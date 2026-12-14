@@ -38,6 +38,7 @@ function flagLists(details = {}) {
 export default function EventsTab({ myEvents, notify, active = true }) {
   const { events, status, error, reload, mode } = myEvents;
   // 열린 폼: null(닫힘) | { id: null }(새 행사) | { id: '...' }(수정)
+  //   다시 불러온 수정 폼: { id, loads, notice } (loads가 바뀌면 폼을 새로 그려 최신 값으로 채움, NSU-229)
   const [editing, setEditing] = useState(null);
   // 보고 있는 목록: 'upcoming' | 'past'
   const [period, setPeriod] = useState('upcoming');
@@ -77,7 +78,7 @@ export default function EventsTab({ myEvents, notify, active = true }) {
 
   // 폼이 열리면 첫 입력칸으로
   useEffect(() => {
-    if (editing) document.getElementById('event-name')?.focus();
+    if (editing && !editing.notice) document.getElementById('event-name')?.focus();
   }, [editing]);
 
   // 폼의 저장: 실패하면 오류를 그대로 던져 폼이 안내를 보여 줌 (입력은 그대로)
@@ -95,6 +96,33 @@ export default function EventsTab({ myEvents, notify, active = true }) {
   function cancel() {
     focusTarget.current = editing.id || 'new';
     setEditing(null);
+  }
+
+  // 실패 안내의 '행사 다시 불러오기' (409 EVENT_CHANGED, 결과를 모르는 수정): 최신 행사로 폼을 다시 채움
+  // 입력한 내용은 다시 보내지 않음. 불러오지 못하면(삭제됨 등) 폼을 닫고 목록으로 (계약 03 §5.4)
+  async function reloadEditing() {
+    const id = editing?.id;
+    if (!id) return;
+    try {
+      await myEvents.refresh(id);
+      setEditing((now) =>
+        now?.id === id
+          ? {
+              id,
+              loads: (now.loads ?? 0) + 1,
+              notice: {
+                title: '최신 내용을 불러왔어요.',
+                body: '다른 곳에서 바뀐 내용이 들어 있어요. 확인한 뒤 고칠 내용을 다시 입력해 주세요.',
+                tone: 'warn',
+              },
+            }
+          : now,
+      );
+    } catch (err) {
+      const notice = noticeFor(err);
+      notify(`${notice.title} ${notice.body}`.trim());
+      showList();
+    }
   }
 
   // 실패 안내의 '내 행사 보기': 폼을 닫고 목록을 새로 받음 (먼저 보낸 등록이 저장됐을 수 있음)
@@ -151,13 +179,15 @@ export default function EventsTab({ myEvents, notify, active = true }) {
 
       {editing && (
         <EventForm
-          key={editing.id || 'new'}
+          key={`${editing.id || 'new'}-${editing.loads ?? 0}`}
           initial={editingEvent ? toFormValues(editingEvent) : EMPTY_EVENT}
           isEdit={Boolean(editing.id)}
           serverMode={mode === 'server'}
           onSave={save}
           onCancel={cancel}
           onShowList={showList}
+          onReload={reloadEditing}
+          notice={editing.notice ?? null}
         />
       )}
 

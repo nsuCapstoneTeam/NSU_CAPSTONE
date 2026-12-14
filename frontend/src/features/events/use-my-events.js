@@ -81,6 +81,14 @@ export default function useMyEvents({ enabled = true, owner = null, api = defaul
     return saved;
   }
 
+  // 행사 하나를 서버에서 다시 받아 목록에 반영 (수정이 409 EVENT_CHANGED이거나 결과를 모를 때, NSU-229)
+  async function refresh(id) {
+    const startScope = scope;
+    const fresh = await api.get(id);
+    commit(startScope, (events) => events.map((e) => (e.id === id ? fresh : e)));
+    return fresh;
+  }
+
   async function remove(id) {
     const startScope = scope;
     await api.remove(id);
@@ -88,5 +96,5 @@ export default function useMyEvents({ enabled = true, owner = null, api = defaul
   }
 
   const { events, status, error } = state;
-  return { events, status, error, reload, create, update, remove, mode: api.mode };
+  return { events, status, error, reload, create, update, refresh, remove, mode: api.mode };
 }

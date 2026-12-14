@@ -114,3 +114,38 @@ test('음악 조건이 없거나 null이면 요청 본문의 세 값은 null이�
     assert.equal(body.vocal, null);
   }
 });
+
+// 장소 종류·주소와 버전 (계약 03 §3.1·§3.5·§5.4, NSU-229)
+test('장소 종류와 장소 주소는 편집 화면을 거쳐 저장해도 요청 본문에 그대로 남는다', () => {
+  const saved = { ...toRequestBody(EVENT), id: 'evt-4', status: 'OPEN', venueType: 'OUTDOOR', venueAddress: '서울 마포구 와우산로 94', revision: 3 };
+  const form = { ...toFormValues(fromResponse(saved)), name: '제목만 바꿈' };
+  const body = toRequestBody(normalizeEvent(form));
+  assert.equal(body.venueType, 'OUTDOOR');
+  assert.equal(body.venueAddress, '서울 마포구 와우산로 94');
+});
+
+test('장소 종류와 장소 주소가 없는 행사는 null로 보낸다 (필드를 빼지 않는다)', () => {
+  const saved = { ...toRequestBody(EVENT), id: 'evt-5', status: 'OPEN' };
+  delete saved.venueType;
+  delete saved.venueAddress;
+  const body = toRequestBody(normalizeEvent(toFormValues(fromResponse(saved))));
+  assert.equal(body.venueType, null);
+  assert.equal(body.venueAddress, null);
+});
+
+test('응답의 revision을 보관하고, 편집 화면을 거쳐도 그대로 남는다. 요청 본문에는 넣지 않는다', () => {
+  const saved = { ...toRequestBody(EVENT), id: 'evt-6', status: 'OPEN', revision: 7 };
+  const event = fromResponse(saved);
+  assert.equal(event.revision, 7);
+  const form = normalizeEvent({ ...toFormValues(event), name: '바꿈' });
+  assert.equal(form.revision, 7);
+  assert.equal('revision' in toRequestBody(form), false);
+});
+
+test('revision이 없거나 정수가 아니면 null로 보관한다', () => {
+  for (const revision of [undefined, null, -1, 1.5, '3']) {
+    const event = fromResponse({ ...toRequestBody(EVENT), id: 'evt-7', status: 'OPEN', revision });
+    assert.equal(event.revision, null);
+  }
+  assert.equal(fromResponse({ ...toRequestBody(EVENT), id: 'evt-8', revision: 0 }).revision, 0);
+});

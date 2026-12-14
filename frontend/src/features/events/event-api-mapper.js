@@ -5,7 +5,9 @@
 //   - 예산: 만 원 ↔ 원, 예상 관객: audience ↔ expectedAudience
 //   - 현장 정보: details(9칸) + 기타 조건 notes ↔ details(10칸). 빈 글은 null
 //   - 음악 조건 mood·tempo·vocal: 입력 칸이 아직 없어 받은 코드를 그대로 보냄 (PUT 전체 교체에서 지워지지 않게, NSU-121)
-//   - 주소(address)와 무대 도면(stagePlan)은 API에 칸이 없어 보내지 않음 (팀 확정 필요: API에 칸 추가)
+//   - 장소 종류 venueType·장소 주소 venueAddress: 입력 칸이 아직 없어 받은 값을 그대로 보냄 (PUT 전체 교체에서 지워지지 않게, NSU-229)
+//   - 버전 revision: 받은 값을 보관만 하고, 수정에서 events-api.js가 본문에 넣음 (§5.4, NSU-229)
+//   - 화면의 주소(address)와 무대 도면(stagePlan)은 보내지 않음 (팀 확정 필요: 주소 칸을 venueAddress에 연결)
 // (실행 테스트: node --test src/features/events/event-api-mapper.test.js)
 import {
   ANY_ARTIST_TYPE,
@@ -45,6 +47,8 @@ export function toRequestBody(event) {
     mood: event.mood ?? null,
     tempo: event.tempo ?? null,
     vocal: event.vocal ?? null,
+    venueType: event.venueType ?? null,
+    venueAddress: event.venueAddress ?? null,
     budgetMin: Math.round(event.budgetMin * WON_PER_MANWON),
     budgetMax: Math.round(event.budgetMax * WON_PER_MANWON),
     expectedAudience: event.audience,
@@ -80,6 +84,10 @@ export function fromResponse(body) {
     mood: body.mood ?? null,
     tempo: body.tempo ?? null,
     vocal: body.vocal ?? null,
+    venueType: body.venueType ?? null,
+    venueAddress: body.venueAddress ?? null,
+    // 0 이상의 정수만 보관. 없으면 null (수정에서 보내지 않음)
+    revision: Number.isSafeInteger(body.revision) && body.revision >= 0 ? body.revision : null,
     budgetMin: body.budgetMin / WON_PER_MANWON,
     budgetMax: body.budgetMax / WON_PER_MANWON,
     audience: body.expectedAudience,
