@@ -565,7 +565,8 @@
 }
 
 /* 결과 목록 칸 (NSU-266): 넓은 화면에서는 결과 칸이 왼쪽 조건 칸처럼 화면에 붙고 화면 높이를 넘지 않는다.
-   결과 머리(곡 수, 고른 조건)는 위에 남고, 곡 목록만 칸 안에서 내려간다. 좁은 화면은 지금처럼 페이지가 내려간다 */
+   결과 머리(곡 수, 고른 조건)는 위에 남고, 곡 목록만 칸 안에서 내려간다. 좁은 화면은 지금처럼 페이지가 내려간다.
+   높이가 낮은 창(720px 미만)도 페이지가 내려간다. 결과 머리·안내만으로 칸이 차서 목록이 보이지 않게 되기 때문 (CodeRabbit 리뷰) */
 .rec-title h3:focus {
   outline: none;
 }
@@ -573,7 +574,7 @@
   outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
-@media (min-width: 1100px) {
+@media (min-width: 1100px) and (min-height: 720px) {
   .match-stage .match-results {
     position: sticky;
     top: 20px;
