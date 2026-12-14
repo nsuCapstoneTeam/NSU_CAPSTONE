@@ -152,9 +152,9 @@ ARTIST가 추천에 쓸 곡(AI Sample)을 올리고, 저작권을 등록한 곡�
 
 - `PROCESSING` 곡이 있으면 5초마다 다시 부른다. `PROCESSING` 곡이 없어지거나, 3분이 지나거나, 탭이 보이지 않으면 멈추고 "새로 고침"을 둔다. AI 처리는 재시도 때문에 오래 걸릴 수 있다([music_upload/06](../adr/music_upload/06_ai_audio_registration.md) §9).
 - `PROCESSING`은 "분석 중"으로 보인다. 실패처럼 보이지 않게 한다(music_upload/06 §17).
-- AI 추천을 켜지 않은 아티스트(`GET /api/v1/me/ai-recommendation`의 `isTurnedOn = false`, [13](./13_ai_recommendation_settings.md) §3)의 `PROCESSING` 곡은 AI 추천이 꺼져 있어서 서버가 새 분석 요청을 보내지 않는다. 이 곡은 "분석 중"만 보이지 말고 기다리는 이유(예: "AI 추천이 꺼져 있어 분석을 기다리고 있어요")를 함께 보이고, 위의 5초 자동 갱신을 시작하지 않는다. 켜면 서버가 다음 시도부터 분석 요청을 다시 보낸다([music_upload/06](../adr/music_upload/06_ai_audio_registration.md) §6, §19 NSU-201 인수 기준 (d)). 켠 뒤에는 위의 "분석 중"과 5초 자동 갱신이 그대로 적용된다. 예외가 둘 있다.
-  - `rights.basis = DEMO_SEED`인 곡과 `rights.isSuspended = true`인 곡은 AI 추천을 켜도 서버가 보내지 않는다(§1.1의 추천 후보 조건 1·2, music_upload/06 §6). 이 곡에는 "AI 추천을 켜면 분석을 시작해요"를 보이지 않는다.
-  - 끄기 전에 이미 나간 요청은 끈 뒤에도 끝날 수 있다(music_upload/06 §6 경계). 그 곡은 자동 갱신이 없어도 목록을 다시 읽을 때(화면을 다시 열거나 "새로 고침"을 누를 때) `ACTIVE`로 바뀐 것이 보인다. 그래서 `isTurnedOn = false`만 보고 이 곡이 AI 서버로 가지 않았다고 단정하지 않는다.
+- AI 추천을 켜지 않은 아티스트(`GET /api/v1/me/ai-recommendation`의 `isTurnedOn = false`, [13](./13_ai_recommendation_settings.md) §3)의 `PROCESSING` 곡은 AI 추천이 꺼져 있어서 서버가 새 분석 요청을 보내지 않는다. 이 곡은 "분석 중"만 보이지 말고 기다리는 이유(예: "AI 추천이 꺼져 있어 분석을 기다리고 있어요")를 함께 보이고, 위의 5초 자동 갱신을 시작하지 않는다. 켜면 서버가 다음 시도부터 분석 요청을 다시 보낸다([music_upload/06](../adr/music_upload/06_ai_audio_registration.md) §6, §19 NSU-201 인수 기준 (d)). 다만 서버의 AI 등록 기능(`music.ai-registration.enabled`)이 켜져 있고 계정이 `ACTIVE`일 때만이다(06 §1, §10). 그 조건이 맞지 않으면 추천을 켜도 분석이 시작되지 않아 "분석 중"이 이어질 수 있다. 켠 뒤에는 위의 "분석 중"과 5초 자동 갱신이 그대로 적용된다. 예외가 둘 있다.
+  - `rights.isSuspended = true`인 곡과 `rights.basis = DEMO_SEED`인 곡은 AI 추천을 켜도 서버가 보내지 않는다(§1.1의 추천 후보 조건 1·2, music_upload/06 §6). 그래서 위의 "AI 추천이 꺼져 있어 기다린다"는 이유를 이 곡에 쓰지 않는다. 권리 중단 곡은 아래의 "재생 중단" 표시를 따르고, `DEMO_SEED` 곡은 분석 대상이 아닌 시연용 곡이라는 이유(예: "시연용 곡이라 분석하지 않아요")를 보인다.
+  - 끄기 전에 이미 나간 요청은 끈 뒤에도 끝날 수 있다(music_upload/06 §6 경계). 그 곡은 자동 갱신이 없어도 목록을 다시 읽을 때(화면을 다시 열거나 "새로 고침"을 누를 때) 결과가 보인다. 성공하면 `ACTIVE`, 실패하면 `FAILED`다. 그래서 `isTurnedOn = false`만 보고 이 곡이 AI 서버로 가지 않았다고 단정하지 않는다.
 - 이 API의 응답은 바뀌지 않는다. 화면은 곡 목록과 함께 `GET /api/v1/me/ai-recommendation`으로 켜짐 여부를 읽어 구분한다.
 - `FAILED`는 "분석하지 못한 곡이에요. 추천에 나오지 않아요"처럼 보인다. 이 곡은 곡 수 한도의 자리를 차지한다. 곡 삭제(§1.3)로 자리를 비울 수 있다.
 - `deletedItems`의 곡은 제목, "분석하지 못해 삭제됨", 지운 날(`deletedAt`), "원본에서 MP3로 다시 내보내 올리거나 다른 파일을 올려 주세요"를 보인다. 음질을 평가하는 표현은 쓰지 않는다(SSOT `AI-040`의 취지). 거절 기간을 화면에 적지 않는다.
