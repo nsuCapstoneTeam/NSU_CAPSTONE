@@ -563,6 +563,45 @@
   width: 100%;
   margin-top: 14px;
 }
+
+/* 결과 목록 칸 (NSU-266): 넓은 화면에서는 결과 칸이 왼쪽 조건 칸처럼 화면에 붙고 화면 높이를 넘지 않는다.
+   결과 머리(곡 수, 고른 조건)는 위에 남고, 곡 목록만 칸 안에서 내려간다. 좁은 화면은 지금처럼 페이지가 내려간다.
+   높이가 낮은 창(720px 미만)도 페이지가 내려간다. 결과 머리·안내만으로 칸이 차서 목록이 보이지 않게 되기 때문 (CodeRabbit 리뷰) */
+.rec-title h3:focus {
+  outline: none;
+}
+.rec-title h3:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (min-width: 1100px) and (min-height: 720px) {
+  .match-stage .match-results {
+    position: sticky;
+    top: 20px;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 40px);
+  }
+  .match-stage .match-results > * {
+    flex: none;
+  }
+  .match-stage .match-results > .rec-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    /* 카드 테두리와 포커스 표시가 잘리지 않게 안쪽 여백을 두고, 그만큼 바깥으로 넓힌다 */
+    margin: -4px -10px -4px -4px;
+    padding: 4px 10px 4px 4px;
+    overflow-y: auto;
+    /* 목록 끝까지 내려도 페이지가 같이 밀려 내려가지 않게 */
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    border-radius: 16px;
+  }
+  .match-stage .rec-scroll:focus-visible {
+    outline: 3px solid var(--blue);
+    outline-offset: 2px;
+  }
+}
 .rec-sound-note {
   margin: 0 0 12px;
   color: var(--muted);

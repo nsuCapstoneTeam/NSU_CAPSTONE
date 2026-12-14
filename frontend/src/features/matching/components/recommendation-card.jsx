@@ -169,7 +169,13 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
           </button>
         )}
         <div className="rec-title">
-          <h3 id={`${ids}-title`}>{title}</h3>
+          {/* tabIndex -1: [더 보기] 뒤 새로 나온 첫 곡으로 포커스를 옮길 때 (NSU-266). Tab 순서에는 들어가지 않음 */}
+          <h3
+            id={`${ids}-title`}
+            tabIndex={-1}
+          >
+            {title}
+          </h3>
           <p className="rec-artist">
             {onOpenArtist ? (
               <button
