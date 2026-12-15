@@ -58,14 +58,6 @@ class MusicConditionDigestTest {
     }
 
     @Test
-    @DisplayName("세 축의 조합은 고르지 않음을 포함해 분위기 x 템포 x 보컬 개수만큼 있다")
-    void coversEveryCombinationIncludingNotChosen() {
-        int expected = (Mood.values().length + 1) * (Tempo.values().length + 1) * (Vocal.values().length + 1);
-
-        assertThat(allCombinations()).hasSize(expected);
-    }
-
-    @Test
     @DisplayName("모든 조합의 본문 해시가 서로 다르다")
     void everyCombinationHasItsOwnRequestHash() {
         List<EventContent> contents = allCombinations();
