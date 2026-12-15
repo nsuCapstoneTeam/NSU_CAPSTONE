@@ -120,29 +120,154 @@
   color: var(--muted);
   font-size: 12px;
 }
-.es-filter {
+.es-filters {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.es-filter-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 0 24px 14px;
+  gap: 8px;
 }
-.es-filter-chip {
+.es-filter-title {
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+.es-filter-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px 4px 12px;
-  border: 1px solid var(--blue);
+  min-height: 36px;
+  padding: 6px 12px 6px 14px;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--tint);
-  color: var(--muted);
-  font-size: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
 }
-.es-filter-chip strong {
+.es-filter-pill svg {
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.es-filter-pill[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.es-filter-pill.is-active {
+  border-color: var(--blue);
+  background: var(--tint);
   color: var(--blue);
+}
+.es-filter-pill.is-active svg {
+  color: var(--blue);
+}
+.es-filter-pill:hover {
+  border-color: var(--blue);
+}
+.es-filter-clear {
   font-size: 13px;
 }
-.es-filter-chip button {
+.es-filter-panel {
+  position: absolute;
+  z-index: 20;
+  display: grid;
+  gap: 8px;
+  width: min(320px, 100%);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(20 40 64 / 14%);
+}
+.es-filter-panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.es-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  font-size: 14px;
+}
+.es-filter-row label {
+  display: grid;
+  flex: 1 1 120px;
+  gap: 4px;
+  min-width: 0;
+}
+.es-filter-row label span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.es-filter-row > span {
+  padding-bottom: 10px;
+}
+.es-filter-row input,
+.es-filter-row select {
+  width: 100%;
+}
+.es-filter-panel small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.es-filter-panel small.is-error {
+  color: #c93643;
+}
+.es-filter-checks {
+  display: grid;
+  gap: 2px;
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.es-filter-checks label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.es-filter-checks input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.es-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.es-filter-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.es-filter-chips button {
   display: inline-grid;
   place-items: center;
   width: 24px;
@@ -150,14 +275,16 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
+  color: var(--muted);
+}
+.es-filter-chips button:hover {
+  background: var(--tint);
   color: var(--blue);
 }
-.es-filter-chip button:hover {
-  background: var(--surface);
-}
-.es-filter small {
-  color: var(--muted);
-  font-size: 12px;
+@media (prefers-reduced-motion: reduce) {
+  .es-filter-pill svg {
+    transition: none;
+  }
 }
 .es-rows {
   margin: 0;

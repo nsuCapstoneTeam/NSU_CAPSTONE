@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
 import SoundWave from '../../components/common/sound-wave.jsx';
@@ -7,6 +7,7 @@ import { offersApi } from '../offers/offers-api.js';
 import EventDetail from './components/event-detail.jsx';
 import EventList from './components/event-list.jsx';
 import EventPlacePanel from './components/event-place-panel.jsx';
+import SearchFilters from './components/search-filters.jsx';
 import { DEMO_PUBLIC_EVENTS } from './event-search-data.js';
 import {
   countMap,
@@ -18,6 +19,7 @@ import {
   venuePoint,
 } from './event-search.js';
 import { countIn, districtCounts, eventSearchApi, provinceCounts, searchErrorOf } from './event-search-api.js';
+import { EMPTY_FILTERS, filterParams, hasFilters, matchesFilters } from './search-filters.js';
 import { useEventSearch } from './use-event-search.js';
 import { useMapData } from './map/map-loaders.js';
 import MapSource from './map/map-source.jsx';
@@ -32,9 +34,10 @@ import './event-search.css';
 // 서버 모드(NSU-229 PR 2): 목록은 행사 찾기 API(8건씩, nextCursor로 더 보기), 지도 숫자와 총 건수는 지역별 행사 수 API (계약 15)
 //   서버는 좌표를 주지 않아(ADR event_management/09) 번호 핀은 체험 모드에만 있습니다.
 // 체험 모드: 예시 행사(event-search-data.js)를 이 화면에서 걸러 보여 줍니다.
+// 찾기 조건(NSU-229 PR 3b): 지도 위 조건 줄. 서버는 목록과 지역별 행사 수에 같은 조건을 보내고, 체험은 예시 행사를 같은 뜻으로 거름
+//   지역 조건은 지도와 같은 값(province·district)이라 어느 쪽으로 골라도 맞춰짐
 const EVENTS = publicEvents(DEMO_PUBLIC_EVENTS);
 const IS_SERVER = Boolean(eventSearchApi);
-const NATION_COUNTS = countMap(EVENTS);
 // 목록은 처음 8건, '더 보기'를 누를 때마다 8건씩 더 보여 줌
 const PAGE = 8;
 
@@ -82,6 +85,11 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   const [hot, setHot] = useState('');
   // 화면 낭독기에 알릴 문구 (시·군·구를 고르거나 풀면 바뀐 행사 수)
   const [announce, setAnnounce] = useState('');
+  // 찾기 조건 (지역 제외, search-filters.js)
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const filtering = hasFilters(filters);
+  // 체험 모드: 조건에 맞는 예시 행사
+  const matched = useMemo(() => (IS_SERVER ? EVENTS : EVENTS.filter((e) => matchesFilters(e, filters))), [filters]);
   // 화면이 바뀐 뒤 포커스를 옮길 요소 id (그린 뒤 한 번 옮기고 비움)
   const focusId = useRef(null);
   // 장소·상세로 가기 전 스크롤 위치 (돌아오면 그 자리로)
@@ -98,18 +106,18 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   };
 
   // 서버 모드: 로그인했을 때만 부름 (두 API 모두 로그인이 필요, 계약 15 §1)
-  const search = useEventSearch({ enabled: IS_SERVER && Boolean(role), regionCode: district || province });
+  const search = useEventSearch({ enabled: IS_SERVER && Boolean(role), regionCode: district || province, filters: filterParams(filters) });
   const regions = search.counts.regions;
   const countsReady = search.counts.status === 'ready';
-  const list = IS_SERVER ? search.list.items : eventsIn(EVENTS, province, district);
+  const list = IS_SERVER ? search.list.items : eventsIn(matched, province, district);
   // 목록에 보이는 행사 (서버는 받은 만큼, 체험은 visible건)
   const shown = IS_SERVER ? list : list.slice(0, visible);
   // 고른 지역의 행사 수 (서버는 지역별 행사 수에서. 목록과 따로 받아 다를 수 있어 받은 수보다 작게 보이지 않게)
   const total = IS_SERVER ? Math.max(countsReady ? countIn(regions, province, district) : 0, list.length) : list.length;
   // 장소·상세를 보고 있는 행사: 서버 모드는 받은 목록에서, 체험 모드는 예시 행사에서 찾음 (Codex 리뷰)
   const current = placeId ? ((IS_SERVER ? list : EVENTS).find((e) => e.id === placeId) ?? null) : null;
-  const nationCounts = IS_SERVER ? provinceCounts(regions) : NATION_COUNTS;
-  const nationTotal = IS_SERVER ? countIn(regions) : EVENTS.length;
+  const nationCounts = IS_SERVER ? provinceCounts(regions) : countMap(matched);
+  const nationTotal = IS_SERVER ? countIn(regions) : matched.length;
   // 지역별 행사 수와 더 보기의 실패 안내 (목록과 같은 정책: 스위치 꺼짐·로그인 만료는 다시 시도 없음, CodeRabbit 리뷰)
   const countsError = IS_SERVER && search.counts.status === 'error' ? { ...searchErrorOf(search.counts.error), code: search.counts.error?.code } : null;
   // 스위치가 꺼졌으면 목록 자리가 이미 안내하므로 지도 머리에는 따로 쓰지 않음
@@ -139,11 +147,14 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   useEffect(() => {
     focusMoreRow();
   }, [list.length, search.list.more]);
-  const title = district
+  const regionTitle = district
     ? `${shortName(province)} ${districtName(district)}`
     : province
       ? provinceName(province)
       : '전체 지역';
+  // 조건을 고르면 목록 제목은 '조건에 맞는 행사' (지역은 조건 칩에 보임)
+  const title = filtering ? '조건에 맞는 행사' : regionTitle;
+  const regionText = district ? `${shortName(province)} ${districtName(district)}` : province ? shortName(province) : '';
   // 시·도 지도 데이터 (지도가 쓰는 것과 같은 데이터, 한 번만 받음). 핀 번호를 지도에 실제로 찍히는 행사에만 붙이려고 씀
   const { data: provinceMap } = useMapData(province || 'nation');
   const onMap = (e) => Boolean(provinceMap?.pieces.some((p) => p.code === String(e.regionCode)));
@@ -188,7 +199,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
     setHot('');
     setDistrict(next);
     // 포커스는 지도에 그대로 두고, 바뀐 결과는 화면 낭독기에 알림 (서버 모드는 지역별 행사 수를 아직 못 받았으면 수 없이)
-    const count = IS_SERVER ? (countsReady ? countIn(regions, province, next) : null) : eventsIn(EVENTS, province, next).length;
+    const count = IS_SERVER ? (countsReady ? countIn(regions, province, next) : null) : eventsIn(matched, province, next).length;
     setAnnounce(count == null ? `${name} 행사를 보여 줘요.` : `${name} 행사 ${count}건을 보여 줘요.`);
     setPlaceId(null);
     setVisible(PAGE);
@@ -204,6 +215,51 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
     setPlaceId(null);
     setVisible(PAGE);
     setFocusId('es-map-title');
+  }
+
+  // 조건 줄의 지역 칸과 지역 칩의 ×: 지도와 같은 지역으로 (포커스는 조건 줄에 그대로)
+  function chooseRegion(nextProvince, nextDistrict) {
+    moreFrom.current = null;
+    setHot('');
+    setProvince(nextProvince);
+    setDistrict(nextDistrict);
+    setPlaceId(null);
+    setVisible(PAGE);
+    const name = nextDistrict ? districtName(nextDistrict) : nextProvince ? provinceName(nextProvince) : '전국';
+    const count = IS_SERVER ? null : eventsIn(matched, nextProvince, nextDistrict).length;
+    setAnnounce(count == null ? `${name} 행사를 보여 줘요.` : `${name} 행사 ${count}건을 보여 줘요.`);
+  }
+
+  // 조건을 바꿈: 목록을 처음부터 (서버는 목록과 지역별 행사 수를 다시 부름)
+  function changeFilters(next) {
+    moreFrom.current = null;
+    setHot('');
+    setFilters(next);
+    setPlaceId(null);
+    setVisible(PAGE);
+    if (IS_SERVER) setAnnounce('조건에 맞는 행사를 다시 불러와요.');
+    else {
+      const count = eventsIn(EVENTS.filter((e) => matchesFilters(e, next)), province, district).length;
+      setAnnounce(hasFilters(next) ? `조건에 맞는 행사 ${count}건을 보여 줘요.` : `행사 ${count}건을 보여 줘요.`);
+    }
+  }
+
+  // [조건 지우기]: 지역까지 모든 조건을 지우고 전국으로 (Figma 6번)
+  function clearFilters() {
+    moreFrom.current = null;
+    setHot('');
+    setFilters(EMPTY_FILTERS);
+    setProvince('');
+    setDistrict('');
+    setPlaceId(null);
+    setVisible(PAGE);
+    setAnnounce(IS_SERVER ? '조건을 모두 지웠어요. 전국 행사를 다시 불러와요.' : `조건을 모두 지웠어요. 전국 행사 ${EVENTS.length}건을 보여 줘요.`);
+  }
+
+  // 빈 목록의 [조건 지우기]: 조건을 지우고 조건 줄 첫 버튼으로
+  function clearFiltersFromList() {
+    clearFilters();
+    setFocusId('es-filter-date');
   }
 
   // 목록 칩의 ✕와 '전체 보기': 시·군·구를 골랐으면 시·도 전체로, 아니면 전국으로
@@ -320,7 +376,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   const listArea = current ? (
     <EventPlacePanel
       event={current}
-      backLabel={`${title} 행사 ${total}건`}
+      backLabel={filtering ? `조건에 맞는 행사 ${total}건` : `${title} 행사 ${total}건`}
       onBack={closePlace}
       onOpenDetail={openDetail}
     />
@@ -395,7 +451,8 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
       moreBusy={IS_SERVER && search.list.more === 'loading'}
       moreError={!moreFailure ? '' : moreFailure.retry ? '행사를 더 불러오지 못했어요. 다시 눌러 주세요.' : moreFailure.text}
       moreAction={moreFailure?.code === 'AUTHENTICATION_REQUIRED' ? loginAction : null}
-      regionSelected={Boolean(province)}
+      filtered={filtering}
+      onClearFilters={clearFiltersFromList}
       clearLabel={district ? `${shortName(province)} 전체 보기` : '전체 지역 보기'}
       onClearRegion={clearRegion}
       onOpen={openPlace}
@@ -418,6 +475,15 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
       >
         {announce}
       </p>
+      <SearchFilters
+        filters={filters}
+        onChange={changeFilters}
+        province={province}
+        district={district}
+        onRegion={chooseRegion}
+        regionText={regionText}
+        onClearAll={clearFilters}
+      />
 
       {province ? (
         <>
@@ -469,7 +535,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
               </div>
               <RegionMap
                 level={province}
-                counts={IS_SERVER ? districtCounts(regions, province) : countMap(EVENTS, province)}
+                counts={IS_SERVER ? districtCounts(regions, province) : countMap(matched, province)}
                 selected={district}
                 onSelect={pickDistrict}
                 markers={markers}

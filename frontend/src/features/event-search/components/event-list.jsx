@@ -6,7 +6,9 @@ import { dateParts, shortRegion } from '../event-search.js';
 
 // 행사 목록 (NSU-116): 가까운 날짜 순. 행을 누르면 목록 자리에 장소가 나옵니다.
 // title: '서울특별시' 또는 '전체 지역', events: 지금 보이는 행사, total: 그 지역 전체 행사 수
-// onMore: 더 보기, onClearRegion: 지역 칩의 ✕ (한 단계 넓은 지역으로), clearLabel: 빈 목록의 되돌리기 버튼 이름
+// onMore: 더 보기, onClearRegion: 빈 목록의 되돌리기 (한 단계 넓은 지역으로), clearLabel: 그 버튼 이름
+// filtered: 찾기 조건을 골랐는지 (NSU-229 PR 3b). 고른 지역과 조건은 조건 줄의 칩에 보임
+// onClearFilters: 조건을 고른 빈 목록의 [조건 지우기]
 // hasMore: 더 볼 행사가 있는지 (서버 모드는 nextCursor로 정함, NSU-229). 없으면 total로 정함
 // moreBusy: 더 보기를 받는 중, moreError: 더 보기 실패 문구, moreAction: 실패 문구 옆 버튼 { label, onClick } (로그인 만료)
 // onOpen(id): 행을 누름
@@ -23,7 +25,8 @@ export default function EventList({
   moreBusy = false,
   moreError = '',
   moreAction = null,
-  regionSelected,
+  filtered = false,
+  onClearFilters,
   clearLabel = '전체 지역 보기',
   onClearRegion,
   onOpen,
@@ -59,25 +62,6 @@ export default function EventList({
         </h2>
         <span>가까운 날짜 순</span>
       </div>
-      {regionSelected && (
-        <div className="es-filter">
-          <span className="es-filter-chip">
-            지역 <strong>{title}</strong>
-            <button
-              type="button"
-              aria-label={`${title} 지역 선택 풀기`}
-              onClick={onClearRegion}
-            >
-              <Icon
-                name="close"
-                size={14}
-              />
-            </button>
-          </span>
-          <small>지도에서 고른 지역 행사만 보여요.</small>
-        </div>
-      )}
-
       {events.length ? (
         <ul className={`es-rows${pinNumbers ? ' is-numbered' : ''}`}>
           {events.map((event) => {
@@ -192,7 +176,20 @@ export default function EventList({
         </p>
       )}
       {/* 빈 상태는 보여 줄 행사로 판단 (건수와 목록을 따로 받아 건수는 있는데 행사가 그사이 빠질 수 있음, CodeRabbit 리뷰) */}
-      {events.length === 0 && !hasMore && (
+      {events.length === 0 && !hasMore && filtered && (
+        <div className="empty-state es-empty">
+          <h3>조건에 맞는 행사가 없어요.</h3>
+          <p>조건을 줄이거나 지역을 넓혀 보세요.</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={onClearFilters}
+          >
+            조건 지우기
+          </button>
+        </div>
+      )}
+      {events.length === 0 && !hasMore && !filtered && (
         <div className="empty-state es-empty">
           <h3>{total === 0 ? '이 지역에는 아직 공개 행사가 없어요.' : '지금 보여 줄 행사가 없어요.'}</h3>
           <p>
