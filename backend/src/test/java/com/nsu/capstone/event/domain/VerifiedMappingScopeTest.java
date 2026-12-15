@@ -68,7 +68,17 @@ class VerifiedMappingScopeTest {
                             onlyMood(Mood.ENERGETIC),
                             onlyMood(Mood.CHEERFUL),
                             onlyMood(Mood.EMOTIONAL),
-                            onlyMood(Mood.ROMANTIC))));
+                            onlyMood(Mood.ROMANTIC)),
+                    grant(
+                            "RG-GENRE",
+                            onlyGenre(Genre.POP),
+                            onlyGenre(Genre.BALLAD),
+                            onlyGenre(Genre.ROCK),
+                            onlyGenre(Genre.HIPHOP),
+                            onlyGenre(Genre.RNB_SOUL),
+                            onlyGenre(Genre.ELECTRONIC),
+                            onlyGenre(Genre.ACOUSTIC),
+                            onlyGenre(Genre.TROT))));
 
     private static Evidence sentenceRow(String id, MusicConditions choices, String sentence) {
         return new Evidence(id, List.of(choices), sentence, SENTENCE_SOURCE);
@@ -87,6 +97,10 @@ class VerifiedMappingScopeTest {
 
     private static MusicConditions onlyTempo(Tempo tempo) {
         return new MusicConditions(null, List.of(), null, tempo, null);
+    }
+
+    private static MusicConditions onlyGenre(Genre genre) {
+        return new MusicConditions(null, List.of(genre), null, null, null);
     }
 
     private static MusicConditions onlyMood(Mood mood) {

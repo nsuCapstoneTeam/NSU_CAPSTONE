@@ -25,7 +25,17 @@ final class KeyphraseVocabulary {
      */
     static final VerifiedScope VERIFIED_SCOPE = new VerifiedScope(
             EnumSet.of(EventType.WEDDING, EventType.CONCERT, EventType.SMALL_VENUE),
-            EnumSet.of(Genre.JAZZ, Genre.CLASSICAL),
+            EnumSet.of(
+                    Genre.POP,
+                    Genre.BALLAD,
+                    Genre.ROCK,
+                    Genre.HIPHOP,
+                    Genre.RNB_SOUL,
+                    Genre.JAZZ,
+                    Genre.ELECTRONIC,
+                    Genre.ACOUSTIC,
+                    Genre.CLASSICAL,
+                    Genre.TROT),
             EnumSet.of(Mood.ENERGETIC, Mood.CHEERFUL, Mood.EMOTIONAL, Mood.CALM, Mood.ROMANTIC, Mood.GRAND),
             EnumSet.of(Tempo.SLOW, Tempo.MEDIUM, Tempo.FAST),
             EnumSet.of(Vocal.INSTRUMENTAL, Vocal.WITH_VOCALS, Vocal.MALE_VOCALS, Vocal.FEMALE_VOCALS));
