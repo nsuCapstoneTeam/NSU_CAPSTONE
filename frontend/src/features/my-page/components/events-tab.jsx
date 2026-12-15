@@ -16,6 +16,7 @@ import {
   normalizeEvent,
   sortEvents,
   toFormValues,
+  venueTypeLabel,
 } from '../organizer-events.js';
 import EventForm from './event-form.jsx';
 import './events-tab.css';
@@ -269,6 +270,12 @@ export default function EventsTab({ myEvents, notify, active = true }) {
                           {event.address && <small className="event-address">{event.address}</small>}
                         </dd>
                       </div>
+                      {event.venueType && (
+                        <div>
+                          <dt>장소 종류</dt>
+                          <dd>{venueTypeLabel(event.venueType)}</dd>
+                        </div>
+                      )}
                       <div>
                         <dt>행사 종류</dt>
                         <dd>{event.eventType}</dd>

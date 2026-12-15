@@ -28,6 +28,7 @@ const FULL = {
   address: '서울 마포구 연남로 45',
   regionCode: '11440',
   venue: '대운동장 무대',
+  venueType: 'OUTDOOR',
   artistType: '밴드',
   genres: ['록'],
   budgetMin: '30',
@@ -228,3 +229,18 @@ test('카드에 보일 음악 조건 이름: 분위기·템포·보컬 순, 모�
   assert.deepEqual(musicConditionNames({}), []);
 });
 
+
+test('장소 종류는 필수다. 고르지 않은 행사(예전 행사 포함)는 다시 고르게 한다 (계약 03 §12.4, NSU-229)', () => {
+  assert.deepEqual(ids(eventProblems({ ...FULL, venueType: null })), ['venueType']);
+  assert.ok(REQUIRED_FIELDS.some(([id, label]) => id === 'venueType' && label === '장소 종류'));
+  const old = { ...normalizeEvent(FULL), id: 'e-old' };
+  delete old.venueType;
+  assert.deepEqual(ids(eventProblems(toFormValues(old))), ['venueType']);
+});
+
+test('브라우저에 저장한 행사의 장소 종류는 문자열이거나 없을 수 있다', () => {
+  const saved = { ...normalizeEvent(FULL), id: 'e-1' };
+  assert.equal(isEventList([saved]), true);
+  assert.equal(isEventList([{ ...saved, venueType: null }]), true);
+  assert.equal(isEventList([{ ...saved, venueType: 3 }]), false);
+});

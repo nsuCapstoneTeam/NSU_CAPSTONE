@@ -5,7 +5,8 @@
 //   - 예산: 만 원 ↔ 원, 예상 관객: audience ↔ expectedAudience
 //   - 현장 정보: details(9칸) + 기타 조건 notes ↔ details(10칸). 빈 글은 null
 //   - 음악 조건 mood·tempo·vocal: 입력 칸이 아직 없어 받은 코드를 그대로 보냄 (PUT 전체 교체에서 지워지지 않게, NSU-121)
-//   - 장소 종류 venueType·장소 주소 venueAddress: 입력 칸이 아직 없어 받은 값을 그대로 보냄 (PUT 전체 교체에서 지워지지 않게, NSU-229)
+//   - 장소 종류 venueType: 폼에서 고른 코드 그대로 (화면이 모르는 코드도 받은 그대로, NSU-229)
+//   - 장소 주소 venueAddress: 입력 칸이 아직 없어 받은 값을 그대로 보냄 (PUT 전체 교체에서 지워지지 않게, NSU-229)
 //   - 버전 revision: 받은 값을 보관만 하고, 수정에서 events-api.js가 본문에 넣음 (§5.4, NSU-229)
 //   - 화면의 주소(address)와 무대 도면(stagePlan)은 보내지 않음 (팀 확정 필요: 주소 칸을 venueAddress에 연결)
 // (실행 테스트: node --test src/features/events/event-api-mapper.test.js)

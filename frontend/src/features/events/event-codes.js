@@ -35,6 +35,15 @@ export const GENRE_CODES = [
 ];
 // 장르는 1~3개
 export const GENRE_MAX = 3;
+// 장소 종류 (계약 03 §3.3, NSU-229). 화면 상태에도 코드 그대로 둠 (음악 조건처럼). 고르지 않으면 null
+export const VENUE_TYPE_CODES = [
+  ['PERFORMANCE_HALL', '실내 공연장'],
+  ['OUTDOOR', '야외'],
+  ['CAFE_BAR', '카페·바'],
+  ['HOTEL_WEDDING_HALL', '호텔·웨딩홀'],
+  ['SCHOOL_AUDITORIUM', '학교 강당'],
+  ['OTHER', '기타'],
+];
 
 // 폼 선택지 (한국어 이름)
 export const EVENT_TYPES = EVENT_TYPE_CODES.map(([, name]) => name);
@@ -65,6 +74,10 @@ export const artistTypeName = toName(ARTIST_TYPE_CODES);
 const genreCodeOf = toCode(GENRE_CODES);
 export const genreCode = (name) => genreCodeOf(name);
 export const genreName = toName(GENRE_CODES);
+// 장소 종류 이름: 없으면 null, 화면이 모르는 코드(서버가 나중에 더한 값)는 일반 문구 (계약 03 §3.3)
+const venueTypeNameOf = toName(VENUE_TYPE_CODES);
+export const isKnownVenueType = (code) => venueTypeNameOf(code) !== null;
+export const venueTypeLabel = (code) => (code ? (venueTypeNameOf(code) ?? '그 밖의 장소') : null);
 // 폼에 다시 넣을 장르: 예전 이름은 지금 이름으로, 선택지에 없는 이름(예전 '보컬')은 뺌
 export const currentGenres = (names) =>
   names.map((name) => genreName(genreCode(name))).filter((name) => name !== null);

@@ -2,12 +2,14 @@ import { useState } from 'react';
 import Icon from '../../../components/common/icon.jsx';
 import { PROVINCES } from '../../../data/regions.js';
 import { districtsOf, regionCodeFromSigungu, regionLabel, searchAddresses } from '../event-place.js';
+import { VENUE_TYPE_CODES, isKnownVenueType } from '../organizer-events.js';
 import PlaceMapPreview from './place-map-preview.jsx';
 
 // 행사 장소 (NSU-115): 주소 검색 한 번으로 장소와 지역을 함께 정합니다.
 // 1) 주소를 검색해 고르면 지역(시·군·구)이 자동으로 정해지고 위치 미리 보기가 나옴
 // 2) 주소를 찾지 못하면 시·도 → 시·군·구를 직접 고름
 // 3) 장소 이름은 직접 적음
+// 4) 장소 종류(공간의 종류)를 고름. 행사 종류와 따로 고르고, 맞는 값이 없으면 '기타' (계약 03 §3.3, NSU-229)
 // [체험판] 주소 검색은 예시 주소 목록에서 찾습니다. 실제 주소 검색 서비스는 팀 확정 필요
 // form·update: 행사 폼 값과 바꾸는 함수, invalid(id): 저장을 눌렀는데 빠진 칸인지
 
@@ -258,6 +260,35 @@ export default function PlaceField({ form, update, invalid }) {
           placeholder="예: 한빛대학교 대운동장"
           aria-invalid={invalid('venue')}
         />
+      </label>
+
+      <label>
+        <span>
+          장소 종류 <Req />
+        </span>
+        <select
+          id="event-venueType"
+          required
+          value={form.venueType ?? ''}
+          onChange={(e) => update('venueType', e.target.value || null)}
+          aria-invalid={invalid('venueType')}
+          aria-describedby="event-venueType-hint"
+        >
+          <option value="">선택해 주세요</option>
+          {VENUE_TYPE_CODES.map(([code, name]) => (
+            <option
+              key={code}
+              value={code}
+            >
+              {name}
+            </option>
+          ))}
+          {/* 서버가 나중에 더한 값: 바꾸지 않으면 그대로 다시 보냄 (계약 03 §3.3) */}
+          {form.venueType && !isKnownVenueType(form.venueType) && (
+            <option value={form.venueType}>지금 저장된 장소 종류</option>
+          )}
+        </select>
+        <small id="event-venueType-hint">공연하는 공간이에요. 맞는 것이 없으면 기타를 골라 주세요.</small>
       </label>
     </div>
   );

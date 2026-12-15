@@ -7,7 +7,7 @@ import { GENRE_MAX as GENRE_LIMIT, currentGenres } from '../events/event-codes.j
 import { choiceLabel } from '../matching/music-conditions.js';
 
 // 선택지는 행사 API 계약(docs/api/03_events.md §3.3)의 한국어 이름. 서버에는 코드로 보냄 (features/events/event-codes.js)
-export { EVENT_TYPES, ARTIST_TYPES, EVENT_GENRES, GENRE_MAX } from '../events/event-codes.js';
+export { EVENT_TYPES, ARTIST_TYPES, EVENT_GENRES, GENRE_MAX, VENUE_TYPE_CODES, isKnownVenueType, venueTypeLabel } from '../events/event-codes.js';
 // EVT-043·행사 API §4: PRIVATE은 등록한 사람과 조건에 맞는 실명 본인확인 아티스트가 봄
 export const VISIBILITIES = [
   { value: 'PUBLIC', label: '전체 공개', description: '로그인한 아티스트라면 누구나 볼 수 있어요.' },
@@ -57,6 +57,7 @@ export const EMPTY_EVENT = {
   regionCode: '', // 지역: 시·군·구 코드 5자리 (주소로 자동, 못 찾으면 직접 고름)
   region: '', // 지역 이름 '경기도 수원시' (regionCode로 만듦, 예전 행사는 '서울'처럼 저장돼 있음)
   venue: '', // 장소 이름
+  venueType: null, // 장소 종류 (코드 그대로, VENUE_TYPE_CODES. 계약 03 §12.4 권장대로 꼭 고르게 함, NSU-229)
   artistType: '', // 희망 아티스트 형태
   genres: [], // 희망 장르 (여러 개)
   // 음악 조건 (선택, 코드 그대로. 즉시 추천과 같은 선택지 matching/music-conditions.js, NSU-121·125)
@@ -113,6 +114,7 @@ export const REQUIRED_FIELDS = [
   ['endTime', '비워 둘 시간 (종료)'],
   ['regionCode', '장소 주소'],
   ['venue', '장소 이름'],
+  ['venueType', '장소 종류'],
   ['artistType', '희망 아티스트 형태'],
   ['genres', '희망 장르'],
   ['budgetMin', '예산 최소'],
@@ -228,8 +230,9 @@ export function toFormValues(event) {
     mood: event.mood ?? null,
     tempo: event.tempo ?? null,
     vocal: event.vocal ?? null,
-    // 입력 칸이 없는 값: 받은 그대로 다시 보냄 (NSU-229)
+    // 장소 종류: 예전 행사에는 없음(null → 다시 고르게). 화면이 모르는 코드도 그대로 둠 (NSU-229)
     venueType: event.venueType ?? null,
+    // 입력 칸이 없는 값: 받은 그대로 다시 보냄 (NSU-229)
     venueAddress: event.venueAddress ?? null,
     revision: event.revision ?? null,
   };
@@ -292,7 +295,7 @@ export function isEventList(value) {
         OPTIONAL_STRING_KEYS.every((key) => e[key] === undefined || typeof e[key] === 'string') &&
         isStagePlan(e.stagePlan) &&
         isDetails(e.details) &&
-        ['mood', 'tempo', 'vocal'].every((key) => e[key] == null || typeof e[key] === 'string') &&
+        ['mood', 'tempo', 'vocal', 'venueType'].every((key) => e[key] == null || typeof e[key] === 'string') &&
         Array.isArray(e.genres) &&
         e.genres.every((g) => typeof g === 'string'),
     )
