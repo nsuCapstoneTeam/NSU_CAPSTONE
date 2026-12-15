@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromResponse, toRequestBody } from './event-api-mapper.js';
 import { EMPTY_DETAILS, normalizeEvent, toFormValues } from '../my-page/organizer-events.js';
-import { currentGenres, genreCode } from './event-codes.js';
+import { VENUE_TYPE_CODES, currentGenres, genreCode, isKnownVenueType, venueTypeLabel } from './event-codes.js';
 
 // 화면에서 저장하려는 행사 (normalizeEvent를 거친 값)
 const EVENT = normalizeEvent({
@@ -148,4 +148,24 @@ test('revision이 없거나 정수가 아니면 null로 보관한다', () => {
     assert.equal(event.revision, null);
   }
   assert.equal(fromResponse({ ...toRequestBody(EVENT), id: 'evt-8', revision: 0 }).revision, 0);
+});
+
+test('폼에서 고른 장소 종류 코드를 그대로 보내고, 화면이 모르는 코드도 바꾸지 않는다 (NSU-229)', () => {
+  assert.equal(toRequestBody({ ...EVENT, venueType: 'CAFE_BAR' }).venueType, 'CAFE_BAR');
+  const saved = { ...toRequestBody(EVENT), id: 'evt-7', status: 'OPEN', venueType: 'ROOFTOP' };
+  const form = toFormValues(fromResponse(saved));
+  assert.equal(form.venueType, 'ROOFTOP');
+  assert.equal(toRequestBody(normalizeEvent(form)).venueType, 'ROOFTOP');
+});
+
+test('장소 종류 이름: 계약의 6개, 모르는 코드는 일반 문구, 없으면 null', () => {
+  assert.deepEqual(
+    VENUE_TYPE_CODES.map(([code]) => code),
+    ['PERFORMANCE_HALL', 'OUTDOOR', 'CAFE_BAR', 'HOTEL_WEDDING_HALL', 'SCHOOL_AUDITORIUM', 'OTHER'],
+  );
+  assert.equal(venueTypeLabel('HOTEL_WEDDING_HALL'), '호텔·웨딩홀');
+  assert.equal(venueTypeLabel('ROOFTOP'), '그 밖의 장소');
+  assert.equal(venueTypeLabel(null), null);
+  assert.equal(isKnownVenueType('OUTDOOR'), true);
+  assert.equal(isKnownVenueType('ROOFTOP'), false);
 });

@@ -336,6 +336,7 @@
   font-size: 16px;
   font-weight: 700;
 }
+.es-venue-type,
 .es-address {
   margin: 0;
   color: var(--muted);
