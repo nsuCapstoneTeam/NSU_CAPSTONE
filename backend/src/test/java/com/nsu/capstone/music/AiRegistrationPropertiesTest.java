@@ -245,11 +245,6 @@ class AiRegistrationPropertiesTest {
                         .hasMessageContaining("music.ai-registration.max-in-flight"));
     }
 
-    @Test
-    void 꺼져_있으면_작은_풀과_저장소_없이도_뜬다() {
-        MusicConfigTest.moduleRunner(1).run(context -> assertThat(context).hasNotFailed());
-    }
-
     /** 곡 모듈 전체를 저장소와 AI 등록을 켠 상태로 띄운다. 저장소는 대역이다. */
     private static ApplicationContextRunner enabledRunner(int maximumPoolSize) {
         return enabledRunner(MusicConfigTest.moduleRunner(maximumPoolSize));

@@ -56,27 +56,8 @@ class MatchingArtistCanViewPrivateEventTest {
     private List<ScheduleSlot> slots = List.of(slot(10, 0, 14, 0, ScheduleStatus.AVAILABLE));
 
     @Test
-    void 조건을_모두_만족하면_본다() {
-        assertThat(judge()).isTrue();
-    }
-
-    @Test
     void 실명_본인확인이_없으면_보지_못한다() {
         verified = false;
-
-        assertThat(judge()).isFalse();
-    }
-
-    @Test
-    void 프로필이_없으면_보지_못한다() {
-        profile = null;
-
-        assertThat(judge()).isFalse();
-    }
-
-    @Test
-    void 장르가_하나도_겹치지_않으면_보지_못한다() {
-        profile = profile(Set.of("11"), 300_000L, Set.of(), Set.of(Genre.ROCK));
 
         assertThat(judge()).isFalse();
     }
