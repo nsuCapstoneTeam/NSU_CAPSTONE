@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import SoundWave from '../../../components/common/sound-wave.jsx';
+import { formatWait } from '../../auth/api/auth-api.js';
 import { noticeFor } from '../../events/events-api.js';
+import { waitText } from '../../music-upload/music-upload-rules.js';
 import {
   ARTIST_TYPES,
   DETAIL_FLAGS,
@@ -32,6 +34,8 @@ import './event-form.css';
 // onCancel: 취소, onShowList: 실패 안내의 '내 행사 보기', serverMode: 서버에 저장하는지
 // onReload: 실패 안내의 '행사 다시 불러오기' (409 EVENT_CHANGED, 결과를 모르는 수정, NSU-229)
 // notice: 폼을 열 때부터 보여 줄 안내 (다시 불러온 뒤). 있으면 그 안내로 포커스
+// 요청 한도(429, NSU-180): 안내에 남은 시간을 1초마다 줄여 보여 주고, 그동안 [다시 시도]와 저장을 막음.
+//   시간이 지나면 [다시 시도]가 열리고 같은 키·같은 본문으로 보냄 (자동으로 다시 보내지 않음, 계약 03 §5.7)
 
 // 제공 여부 세 갈래 [값, 이름]
 const FLAG_CHOICES = [
@@ -73,8 +77,26 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
   const [sending, setSending] = useState(null);
   // 서버 실패 안내 (noticeFor 결과)
   const [failure, setFailure] = useState(notice);
+  // 요청 한도(429)가 풀리는 시각(ms)과 남은 초. 실패 안내와 따로 둬서, 안내가 지워져도 기다림은 이어짐
+  // (기다리는 중에 필수 칸을 비우고 저장해 안내가 바뀌어도 시간 전에는 보내지 않음, Codex 리뷰)
+  const [readyAt, setReadyAt] = useState(null);
+  const [waitLeft, setWaitLeft] = useState(0);
   const summaryRef = useRef(null);
   const failureRef = useRef(null);
+  // 남은 시간은 '풀리는 시각'으로 세어, 숨은 탭에서 타이머가 늦어져도 제때 풀림
+  useEffect(() => {
+    if (!readyAt) return undefined;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((readyAt - Date.now()) / 1000));
+      setWaitLeft(left);
+      if (!left) clearInterval(timer);
+    };
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [readyAt]);
+  const waiting = readyAt != null && waitLeft > 0;
+  // 지금 보이는 안내가 요청 한도 안내인지 (남은 시간 문구와 [다시 시도]를 이 안내 모양으로 그림)
+  const limited = Boolean(failure?.waitSeconds);
   // 다시 불러온 뒤 열린 폼: 안내 상자로 포커스 (화면낭독기가 무엇이 바뀌었는지 바로 읽음)
   useEffect(() => {
     if (notice) failureRef.current?.focus();
@@ -109,6 +131,11 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
 
   async function send() {
     if (sending) return;
+    // 요청 한도를 기다리는 중: 보내지 않고 남은 시간 안내로 (다시 보내도 같은 429)
+    if (waiting) {
+      failureRef.current?.focus();
+      return;
+    }
     setFailure(null);
     setSending({ retry: 0 });
     try {
@@ -117,7 +144,12 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
       });
     } catch (error) {
       if (!alive.current) return;
-      setFailure(noticeFor(error));
+      const next = noticeFor(error);
+      if (next.waitSeconds) {
+        setWaitLeft(next.waitSeconds);
+        setReadyAt(Date.now() + next.waitSeconds * 1000);
+      }
+      setFailure(next);
       // 안내 상자로 포커스 → 화면낭독기가 실패 이유를 바로 읽음
       window.requestAnimationFrame(() => failureRef.current?.focus());
     } finally {
@@ -129,7 +161,8 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
   function validateAndSend() {
     setTried(true);
     if (problems.length) {
-      setFailure(null);
+      // 요청 한도를 기다리는 중이면 남은 시간 안내는 그대로 둠
+      if (!waiting) setFailure(null);
       // 안내 상자로 포커스 → 화면낭독기가 고칠 항목 수를 바로 읽음
       window.requestAnimationFrame(() => summaryRef.current?.focus());
       return;
@@ -150,6 +183,8 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
     else if (failure?.action === 'reload') onReload?.();
   }
   const failureActionLabel = FAILURE_ACTION_LABELS[failure?.action];
+  // 요청 한도 안내의 남은 시간 뒤 문구
+  const waitBody = ` 뒤에 다시 보낼 수 있어요. 입력한 내용은 그대로 있어요.${isEdit ? '' : ' 같은 등록으로 보내서 행사가 두 번 생기지 않아요.'}`;
 
   const saveLabel = isEdit ? '수정 내용 저장' : '행사 등록';
   const sendingLabel = !sending
@@ -182,12 +217,38 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
           tabIndex={-1}
           ref={failureRef}
         >
-          <strong>{failure.title}</strong>
-          {failure.body && <p>{failure.body}</p>}
-          {failureActionLabel && (
-            <button type="button" className="secondary" onClick={runFailureAction}>
-              {failureActionLabel}
-            </button>
+          {limited ? (
+            <>
+              <strong>{waiting ? failure.title : '이제 다시 보낼 수 있어요.'}</strong>
+              {waiting ? (
+                <p>
+                  {/* 1초마다 바뀌는 시간은 화면낭독기에 숨기고, 처음 남은 시간만 한 번 읽음 */}
+                  <span aria-hidden="true">{waitText(waitLeft)}</span>
+                  <span className="sr-only">{formatWait(failure.waitSeconds)}</span>
+                  {waitBody}
+                </p>
+              ) : (
+                <p>
+                  {isEdit
+                    ? '[다시 시도]를 누르면 입력한 내용으로 다시 저장해요.'
+                    : '[다시 시도]를 누르면 처음과 같은 등록으로 보내요.'}
+                </p>
+              )}
+              <button type="button" className="secondary" onClick={runFailureAction} disabled={waiting}>
+                다시 시도
+                {waiting && <span aria-hidden="true"> ({waitText(waitLeft)})</span>}
+              </button>
+            </>
+          ) : (
+            <>
+              <strong>{failure.title}</strong>
+              {failure.body && <p>{failure.body}</p>}
+              {failureActionLabel && (
+                <button type="button" className="secondary" onClick={runFailureAction}>
+                  {failureActionLabel}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
