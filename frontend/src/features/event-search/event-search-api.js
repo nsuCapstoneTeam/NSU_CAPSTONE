@@ -33,12 +33,29 @@ export function searchErrorOf(error) {
   return { text: '행사를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', retry: true };
 }
 
+// 조건 파라미터(search-filters.js의 filterParams 결과)를 쿼리에 더함. 여러 값은 이름을 반복 (§3.2)
+function appendFilters(params, filters = {}) {
+  for (const [name, value] of Object.entries(filters)) {
+    if (Array.isArray(value)) value.forEach((v) => params.append(name, v));
+    else if (value !== '' && value != null) params.set(name, String(value));
+  }
+}
+
 // 검색 조건 → 쿼리 문자열. 쓰지 않는 조건은 뺀다 (빈 값은 400, 계약 15 §3.2)
-export function searchQuery({ regionCode = '', cursor = null, size = SEARCH_PAGE_SIZE } = {}) {
+export function searchQuery({ regionCode = '', cursor = null, size = SEARCH_PAGE_SIZE, filters = {} } = {}) {
   const params = new URLSearchParams();
   if (regionCode) params.set('regionCode', regionCode);
+  appendFilters(params, filters);
   if (cursor) params.set('cursor', cursor);
   if (size) params.set('size', String(size));
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+// 지역별 행사 수의 쿼리: 목록과 같은 조건, 지역은 빼고 전국 기준 (지도는 regionCode 없이 부름, §6)
+export function countsQuery(filters = {}) {
+  const params = new URLSearchParams();
+  appendFilters(params, filters);
   const text = params.toString();
   return text ? `?${text}` : '';
 }
@@ -123,8 +140,8 @@ function createServerApi({ fetchImpl, authHeader, timeoutMs }) {
     async search(condition) {
       return toSearchPage(await request(`${EVENTS_PATH}${searchQuery(condition)}`));
     },
-    async regionCounts() {
-      return toRegionCounts(await request(REGION_COUNTS_PATH));
+    async regionCounts(filters = {}) {
+      return toRegionCounts(await request(`${REGION_COUNTS_PATH}${countsQuery(filters)}`));
     },
   };
 }

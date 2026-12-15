@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   EventSearchApiError,
   countIn,
+  countsQuery,
   createEventSearchApi,
   districtCounts,
   provinceCounts,
@@ -12,6 +13,7 @@ import {
   toRegionCounts,
   toSearchPage,
 } from './event-search-api.js';
+import { EMPTY_FILTERS, filterParams } from './search-filters.js';
 
 // 행사 응답(계약 03 §3.5) 한 건
 const serverEvent = (id, regionCode = '11440') => ({
@@ -148,4 +150,18 @@ test('화면 안내: 스위치가 꺼짐과 로그인 만료는 다시 시도를
   assert.equal(searchErrorOf({ code: 'AUTHENTICATION_REQUIRED' }).retry, false);
   assert.equal(searchErrorOf({ code: 'NETWORK_ERROR' }).retry, true);
   assert.equal(searchErrorOf(null).retry, true);
+});
+
+// 찾기 조건 (계약 15 §3, §6, NSU-229 PR 3b)
+test('조건 파라미터: 목록은 지역·조건·cursor·size, 지역별 행사 수는 같은 조건에 지역 없이', async () => {
+  const filters = filterParams({ ...EMPTY_FILTERS, dateFrom: '2026-12-18', genres: ['ROCK', 'JAZZ'], feeMin: '30', visibility: 'PUBLIC' });
+  assert.equal(
+    searchQuery({ regionCode: '11', cursor: 'c1', filters }),
+    '?regionCode=11&startDateFrom=2026-12-18&genres=ROCK&genres=JAZZ&feeMin=300000&visibility=PUBLIC&cursor=c1&size=8',
+  );
+  assert.equal(countsQuery(filters), '?startDateFrom=2026-12-18&genres=ROCK&genres=JAZZ&feeMin=300000&visibility=PUBLIC');
+  assert.equal(countsQuery({}), '');
+  const { api, calls } = server([{ body: { total: 0, regions: [] } }]);
+  await api.regionCounts({ eventTypes: ['WEDDING'] });
+  assert.equal(calls[0].url, '/api/v1/events/region-counts?eventTypes=WEDDING');
 });
