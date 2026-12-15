@@ -660,13 +660,3 @@
   color: var(--muted);
   font-size: 12px;
 }
-/* 준비 중인 조건을 고른 행사 안내 (NSU-159) */
-.event-not-ready {
-  margin: 4px 0 0;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--soft);
-  font-size: 13px;
-  line-height: 1.5;
-  word-break: keep-all;
-}

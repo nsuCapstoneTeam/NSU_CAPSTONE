@@ -13,7 +13,7 @@ import {
 } from './instant-recommendation-api.js';
 import { EMPTY_SELECTION, toggleChoice } from './music-conditions.js';
 
-// 시연 범위 안의 선택지(NOT_READY 밖)
+// 고른 음악 조건 예시
 const SELECTION = [
   ['eventType', 'WEDDING'],
   ['genres', 'JAZZ'],

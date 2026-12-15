@@ -11,13 +11,12 @@ import {
   GENRE_MAX,
   NOTES_MAX,
   VISIBILITIES,
-  eventNotReadyChoices,
   endDateFor,
   endsNextDay,
   eventProblems,
   spanMinutes,
 } from '../organizer-events.js';
-import { MOOD_CODES, NOT_READY_NOTE, TEMPO_CODES, VOCAL_CODES } from '../../matching/music-conditions.js';
+import { MOOD_CODES, TEMPO_CODES, VOCAL_CODES } from '../../matching/music-conditions.js';
 import PlaceField from './place-field.jsx';
 import StagePlanField from './stage-plan-field.jsx';
 import './event-form.css';
@@ -97,8 +96,6 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
     setForm((prev) => ({ ...prev, details: { ...prev.details, [key]: value } }));
   const overnight = Boolean(form.startTime && form.endTime) && endsNextDay(form.startTime, form.endTime);
   const genreFull = form.genres.length >= GENRE_MAX;
-  // AI 검증 범위 밖("준비 중")으로 고른 값 (저장은 되지만 이 행사로는 지금 추천을 받을 수 없음, NSU-159)
-  const notReadyNames = eventNotReadyChoices(form);
   // 비워 둘 시간의 길이와 공연 시간 (비우면 시간 전체)
   const span = spanMinutes(form.startTime, form.endTime);
   const minutes = Number(form.performanceMinutes) > 0 ? Number(form.performanceMinutes) : span;
@@ -440,15 +437,6 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
           ))}
           <small className="event-music-help">보컬은 곡에 들리는 목소리예요. 아티스트의 성별을 고르는 칸이 아니에요.</small>
         </fieldset>
-        {notReadyNames.length > 0 && (
-          <p
-            className="event-not-ready"
-            role="status"
-          >
-            준비 중인 조건({notReadyNames.join(', ')})을 고른 행사는 지금 추천을 받을 수 없어요. 행사 저장은 그대로
-            돼요. {NOT_READY_NOTE}
-          </p>
-        )}
       </fieldset>
 
       {/* 3. 예산 */}

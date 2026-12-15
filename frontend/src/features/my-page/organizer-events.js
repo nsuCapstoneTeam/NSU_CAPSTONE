@@ -3,8 +3,8 @@
 // (실행 테스트: node --test src/features/my-page/organizer-events.test.js)
 
 import { regionLabel } from './event-place.js';
-import { GENRE_MAX as GENRE_LIMIT, currentGenres, eventTypeCode, genreCode } from '../events/event-codes.js';
-import { choiceLabel, notReadyChoices } from '../matching/music-conditions.js';
+import { GENRE_MAX as GENRE_LIMIT, currentGenres } from '../events/event-codes.js';
+import { choiceLabel } from '../matching/music-conditions.js';
 
 // 선택지는 행사 API 계약(docs/api/03_events.md §3.3)의 한국어 이름. 서버에는 코드로 보냄 (features/events/event-codes.js)
 export { EVENT_TYPES, ARTIST_TYPES, EVENT_GENRES, GENRE_MAX } from '../events/event-codes.js';
@@ -308,16 +308,4 @@ export function musicConditionNames(event) {
   ]
     .filter(([, code]) => code)
     .map(([key, code]) => choiceLabel(key, code) ?? code);
-}
-
-// 행사에서 고른 값 가운데 AI 검증 범위 밖("준비 중")인 것의 이름 (행사 종류·장르·음악 조건, NSU-159)
-// 이런 행사로 추천을 받으면 서버가 503을 돌려주므로 화면이 미리 알린다. 행사 저장은 그대로 된다
-export function eventNotReadyChoices(event) {
-  return notReadyChoices({
-    eventType: eventTypeCode(event?.eventType),
-    genres: (event?.genres ?? []).map(genreCode).filter(Boolean),
-    mood: event?.mood ?? null,
-    tempo: event?.tempo ?? null,
-    vocal: event?.vocal ?? null,
-  });
 }
