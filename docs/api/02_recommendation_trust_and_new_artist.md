@@ -84,7 +84,7 @@ Spring은 0의 snapshot에 담긴 음악 조건(행사 종류·장르·분위기
 - 행사 설명은 검색 문구에 넣지 않는다(SSOT `EVT-042` v1.17).
 - 문장 꼴과 매핑표는 위 ADR을 따른다. 예: `energetic fast-tempo electronic music with vocals for a university festival`.
 - 검색 문구와 그 문구를 만든 매핑 버전을 추천 결과와 함께 저장한다(§4.1). 매핑 버전은 AI 요청에 넣지 않고 `resultVersion`과 따로 둔다. 둘 다 추천 응답에는 내보내지 않는다. 문구는 AI 검증 결과에 따라 바뀌는 내부 값이라, 화면이 기대지 않게 하기 위해서다.
-- AI 담당이 검증한 매핑 버전으로, 고른 음악 조건이 그 버전의 검증 범위 안일 때만 AI를 부른다. 검증 범위와 판정 규칙은 [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md)(서버 협의 022)을 따른다. 검증되지 않은 매핑이거나 검증 범위 밖이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`로 응답한다. 결과를 저장하지 않으므로 생성 횟수(§5.2)에 들지 않는다. 검색하지 못한 것을 "추천 0건"으로 돌려주지 않기 위해서다(§5, 서버 협의 010). 1의 쌍이 없으면 매핑을 보지 않고 `recommendations: []`다(§1).
+- 검증된 매핑 버전으로, 고른 음악 조건이 그 버전의 검증 범위 안일 때만 AI를 부른다. 검증 범위와 판정 규칙은 [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md)(서버 협의 022)을 따르고, 지금의 범위 값은 [ADR recommendation_search_input/02](../adr/recommendation_search_input/02_widen_verified_scope_to_all_choices.md)가 정한다. 검증되지 않은 매핑이거나 검증 범위 밖이면 AI를 부르지 않고 `503 RECOMMENDATION_UNAVAILABLE`로 응답한다. 결과를 저장하지 않으므로 생성 횟수(§5.2)에 들지 않는다. 검색하지 못한 것을 "추천 0건"으로 돌려주지 않기 위해서다(§5, 서버 협의 010). 1의 쌍이 없으면 매핑을 보지 않고 `recommendations: []`다(§1).
 - 요청 템포는 사용자가 고른 템포다. 고르지 않았으면 요청 템포가 없고, 일치·불일치 설명을 만들지 않는다. 근거 없이 정밀 수치(예: `135 BPM`)를 만들지 않는다.
 - 일정·예산·지역 등 Eligibility는 Spring의 Event 데이터로 판정한다. 검색 문구가 하드필터 입력을 바꾸지 않는다.
 
@@ -667,7 +667,7 @@ AI에 같은 요청을 다시 보내는 것은 최대 1회다(§1). 다시 보�
 { "eventType": "WEDDING", "genres": ["JAZZ"], "mood": "CALM", "vocal": "INSTRUMENTAL" }
 ```
 
-- 예시는 검증 범위 안 선택이다(근거 J01-0, [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md) 결정 2). 범위 밖 코드가 하나라도 섞이면 후보 곡이 있을 때 `503 RECOMMENDATION_UNAVAILABLE`이다(§1.0, §8.4).
+- 예시는 검증 범위 안 선택이다(근거 J01-0, [ADR recommendation_search_input/01](../adr/recommendation_search_input/01_verified_mapping_scope.md) 결정 2). 범위 밖 코드가 하나라도 섞이면 후보 곡이 있을 때 `503 RECOMMENDATION_UNAVAILABLE`이다(§1.0, §8.4). 2026-12-15부터 모든 선택지가 범위 안이라 지금은 관문이 닫혔을 때만 이 `503`이 난다. 지금의 범위 값은 [ADR recommendation_search_input/02](../adr/recommendation_search_input/02_widen_verified_scope_to_all_choices.md)가 정한다.
 
 | 필드 | 타입 | 필수 | 값 |
 |---|---|---|---|
