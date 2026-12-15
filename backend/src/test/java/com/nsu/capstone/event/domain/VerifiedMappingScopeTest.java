@@ -78,7 +78,13 @@ class VerifiedMappingScopeTest {
                             onlyGenre(Genre.RNB_SOUL),
                             onlyGenre(Genre.ELECTRONIC),
                             onlyGenre(Genre.ACOUSTIC),
-                            onlyGenre(Genre.TROT))));
+                            onlyGenre(Genre.TROT)),
+                    grant(
+                            "RG-EVENT",
+                            onlyEventType(EventType.UNIVERSITY_FESTIVAL),
+                            onlyEventType(EventType.CAMPUS_EVENT),
+                            onlyEventType(EventType.LOCAL_FESTIVAL),
+                            onlyEventType(EventType.CORPORATE_EVENT))));
 
     private static Evidence sentenceRow(String id, MusicConditions choices, String sentence) {
         return new Evidence(id, List.of(choices), sentence, SENTENCE_SOURCE);
@@ -97,6 +103,10 @@ class VerifiedMappingScopeTest {
 
     private static MusicConditions onlyTempo(Tempo tempo) {
         return new MusicConditions(null, List.of(), null, tempo, null);
+    }
+
+    private static MusicConditions onlyEventType(EventType eventType) {
+        return new MusicConditions(eventType, List.of(), null, null, null);
     }
 
     private static MusicConditions onlyGenre(Genre genre) {

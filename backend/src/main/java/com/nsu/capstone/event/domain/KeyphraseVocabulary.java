@@ -20,11 +20,20 @@ final class KeyphraseVocabulary {
     static final int VERIFIED_MAPPING_VERSION = 1;
 
     /**
-     * VERIFIED_MAPPING_VERSION의 검증 범위(서버 협의 022). 넓히려면 AI 담당의 근거를 근거 테스트에 함께 더한다. 값은
-     * 하나씩 나열하고 allOf를 쓰지 않는다. 선택지가 늘어도 근거 없이 열리지 않게 하려는 것이다.
+     * VERIFIED_MAPPING_VERSION의 검증 범위. 2026-12-15부터 고를 수 있는 값을 모두 연다(행사 종류 OTHER 제외). 시연용 제한
+     * 사용이며 전체 운영 검증 완료를 뜻하지 않는다(서버 협의 026, ADR recommendation_search_input/02). 바꾸려면 근거
+     * 테스트의 근거 표를 함께 바꾼다. 값은 하나씩 나열하고 allOf를 쓰지 않는다. 선택지가 늘어도 근거 없이 열리지 않게
+     * 하려는 것이다.
      */
     static final VerifiedScope VERIFIED_SCOPE = new VerifiedScope(
-            EnumSet.of(EventType.WEDDING, EventType.CONCERT, EventType.SMALL_VENUE),
+            EnumSet.of(
+                    EventType.UNIVERSITY_FESTIVAL,
+                    EventType.CAMPUS_EVENT,
+                    EventType.LOCAL_FESTIVAL,
+                    EventType.CORPORATE_EVENT,
+                    EventType.CONCERT,
+                    EventType.SMALL_VENUE,
+                    EventType.WEDDING),
             EnumSet.of(
                     Genre.POP,
                     Genre.BALLAD,
