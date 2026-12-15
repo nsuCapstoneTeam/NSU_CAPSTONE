@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -178,13 +179,11 @@ class VerifiedMappingScopeTest {
                 .isTrue();
     }
 
-    /** 예시 몇 개로는 "장르 중 마지막 값만 보는" 식의 구현을 놓친다. 기대값은 범위 상수가 아니라 근거에서 구한다. */
-    @Test
-    @DisplayName("만들 수 있는 모든 조합에서 판정이 근거로 구한 기대값과 같다")
-    void everyCombinationIsJudgedByTheEvidenceCodes() {
-        Set<Enum<?>> codes = evidenceCodes();
-        List<MusicConditions> wrong = new ArrayList<>();
-        int checked = 0;
+    /** 만들 수 있는 모든 유효한 조합. 아무것도 고르지 않은 둘(없음, 행사 종류만 OTHER)은 뺀다. */
+    private static final List<MusicConditions> ALL_COMBINATIONS = allCombinations();
+
+    private static List<MusicConditions> allCombinations() {
+        List<MusicConditions> combinations = new ArrayList<>();
         for (EventType eventType : orUnchosen(EventType.values())) {
             for (List<Genre> genres : genreChoices()) {
                 for (Mood mood : orUnchosen(Mood.values())) {
@@ -195,28 +194,179 @@ class VerifiedMappingScopeTest {
                                     && mood == null
                                     && tempo == null
                                     && vocal == null;
-                            if (nothingChosen) {
-                                continue;
-                            }
-                            checked++;
-                            boolean expected = inVerifiedState()
-                                    && (eventType == null || eventType == EventType.OTHER || codes.contains(eventType))
-                                    && codes.containsAll(genres)
-                                    && (mood == null || codes.contains(mood))
-                                    && (tempo == null || codes.contains(tempo))
-                                    && (vocal == null || codes.contains(vocal));
-                            if (verified(eventType, genres, mood, tempo, vocal) != expected) {
-                                wrong.add(new MusicConditions(eventType, genres, mood, tempo, vocal));
+                            if (!nothingChosen) {
+                                combinations.add(new MusicConditions(eventType, genres, mood, tempo, vocal));
                             }
                         }
                     }
                 }
             }
         }
+        return combinations;
+    }
+
+    /** 범위 코드 집합으로 따로 구한 기대값. 고르지 않은 축과 OTHER는 보지 않는다. 범위 클래스를 거치지 않는다. */
+    private static boolean expectedFrom(Set<Enum<?>> codes, MusicConditions choices) {
+        return (choices.eventType() == null
+                        || choices.eventType() == EventType.OTHER
+                        || codes.contains(choices.eventType()))
+                && codes.containsAll(choices.genres())
+                && (choices.mood() == null || codes.contains(choices.mood()))
+                && (choices.tempo() == null || codes.contains(choices.tempo()))
+                && (choices.vocal() == null || codes.contains(choices.vocal()));
+    }
+
+    private static boolean verified(MusicConditions choices) {
+        return Keyphrase.of(choices).mappingVerified();
+    }
+
+    /** 예시 몇 개로는 "장르 중 마지막 값만 보는" 식의 구현을 놓친다. 기대값은 범위 상수가 아니라 근거에서 구한다. */
+    @Test
+    @DisplayName("만들 수 있는 모든 조합에서 판정이 근거로 구한 기대값과 같다")
+    void everyCombinationIsJudgedByTheEvidenceCodes() {
+        Set<Enum<?>> codes = evidenceCodes();
+        List<MusicConditions> wrong = ALL_COMBINATIONS.stream()
+                .filter(choices -> verified(choices) != (inVerifiedState() && expectedFrom(codes, choices)))
+                .toList();
 
         assertThat(wrong).isEmpty();
         // 행사 종류 9 × 장르 176 × 분위기 7 × 템포 4 × 보컬 5에서 아무것도 고르지 않은 둘(없음, OTHER)을 뺀다.
-        assertThat(checked).isEqualTo(9 * 176 * 7 * 4 * 5 - 2);
+        assertThat(ALL_COMBINATIONS).hasSize(9 * 176 * 7 * 4 * 5 - 2);
+    }
+
+    @Test
+    @DisplayName("시연 범위에서도 모든 조합의 판정이 범위 코드로 구한 기대값과 같다")
+    void everyCombinationIsJudgedByTheDemoScopeCodes() {
+        Set<Enum<?>> demoCodes = Set.of(
+                EventType.WEDDING,
+                EventType.CONCERT,
+                EventType.SMALL_VENUE,
+                Genre.JAZZ,
+                Genre.CLASSICAL,
+                Mood.CALM,
+                Mood.GRAND,
+                Vocal.INSTRUMENTAL);
+        List<MusicConditions> wrong = ALL_COMBINATIONS.stream()
+                .filter(choices -> verifiedIn(DEMO_SCOPE, choices) != expectedFrom(demoCodes, choices))
+                .toList();
+
+        assertThat(wrong).isEmpty();
+    }
+
+    @Test
+    @DisplayName("시연 범위에서도 고르지 않은 축과 행사 종류 OTHER는 보지 않는다")
+    void unchosenAxesAndTheOtherEventTypeAreIgnoredInTheDemoScopeToo() {
+        assertThat(verifiedIn(DEMO_SCOPE, new MusicConditions(null, List.of(Genre.JAZZ), null, null, null)))
+                .isTrue();
+        assertThat(verifiedIn(DEMO_SCOPE, new MusicConditions(EventType.OTHER, List.of(Genre.JAZZ), null, null, null)))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("운영 범위에서 값 하나를 빼면 그 값을 고른 선택만 검증되지 않은 것이 된다")
+    void withdrawingOneValueUnverifiesOnlyTheChoicesThatPickIt() {
+        KeyphraseVocabulary.VerifiedScope production = KeyphraseVocabulary.VERIFIED_SCOPE;
+        List<Enum<?>> scopeCodes = new ArrayList<>();
+        scopeCodes.addAll(production.eventTypes());
+        scopeCodes.addAll(production.genres());
+        scopeCodes.addAll(production.moods());
+        scopeCodes.addAll(production.tempos());
+        scopeCodes.addAll(production.vocals());
+
+        List<String> wrong = new ArrayList<>();
+        for (Enum<?> code : scopeCodes) {
+            KeyphraseVocabulary.VerifiedScope without = new KeyphraseVocabulary.VerifiedScope(
+                    minus(production.eventTypes(), code),
+                    minus(production.genres(), code),
+                    minus(production.moods(), code),
+                    minus(production.tempos(), code),
+                    minus(production.vocals(), code));
+            for (MusicConditions choices : ALL_COMBINATIONS) {
+                boolean expected = verifiedIn(production, choices) && !picks(choices, code);
+                if (verifiedIn(without, choices) != expected) {
+                    wrong.add(code + " 뺀 범위: " + choices);
+                }
+            }
+        }
+
+        assertThat(wrong).isEmpty();
+        assertThat(scopeCodes).as("범위 코드를 하나도 읽지 못하면 이 시험은 아무것도 보지 않는다").isNotEmpty();
+    }
+
+    private static <E> Set<E> minus(Set<E> scope, Enum<?> code) {
+        Set<E> copy = new HashSet<>(scope);
+        copy.remove(code);
+        return copy;
+    }
+
+    private static boolean picks(MusicConditions choices, Enum<?> code) {
+        return choices.eventType() == code
+                || choices.genres().contains(code)
+                || choices.mood() == code
+                || choices.tempo() == code
+                || choices.vocal() == code;
+    }
+
+    /** 고를 수 있는 값마다 그 값 하나만 고른 선택. 행사 종류 OTHER는 문장에 들어가지 않아 뺀다. */
+    private static Map<Enum<?>, MusicConditions> choosableValues() {
+        Map<Enum<?>, MusicConditions> values = new LinkedHashMap<>();
+        for (EventType code : EventType.values()) {
+            if (code != EventType.OTHER) {
+                values.put(code, onlyEventType(code));
+            }
+        }
+        for (Genre code : Genre.values()) {
+            values.put(code, onlyGenre(code));
+        }
+        for (Mood code : Mood.values()) {
+            values.put(code, onlyMood(code));
+        }
+        for (Tempo code : Tempo.values()) {
+            values.put(code, onlyTempo(code));
+        }
+        for (Vocal code : Vocal.values()) {
+            values.put(code, onlyVocal(code));
+        }
+        return values;
+    }
+
+    @Test
+    @DisplayName("고를 수 있는 값을 하나씩 고르면 판정이 근거 표에 그 값이 있는지와 같다")
+    void eachChoosableValueIsVerifiedExactlyWhenTheEvidenceHasIt() {
+        Set<Enum<?>> codes = evidenceCodes();
+        Map<Enum<?>, MusicConditions> values = choosableValues();
+
+        assertThat(values).hasSize(30);
+        values.forEach((code, choices) -> assertThat(verified(choices))
+                .as("%s를 하나만 골랐을 때", code)
+                .isEqualTo(inVerifiedState() && codes.contains(code)));
+    }
+
+    @Test
+    @DisplayName("범위 승인 행은 문장 없이 값 하나씩의 선택을 담고 모든 행이 같은 출처를 쓴다")
+    void grantRowsHaveNoSentenceAndShareOneSource() {
+        List<Evidence> rows =
+                EVIDENCE_BY_VERSION.values().stream().flatMap(List::stream).toList();
+        List<Evidence> grants =
+                rows.stream().filter(evidence -> evidence.sentence() == null).toList();
+
+        assertThat(rows).allSatisfy(evidence -> assertThat(evidence.source()).isNotBlank());
+        assertThat(grants).allSatisfy(evidence -> {
+            assertThat(evidence.source()).isEqualTo(PENDING_SOURCE);
+            assertThat(evidence.choices())
+                    .isNotEmpty()
+                    .allSatisfy(choices -> assertThat(chosenCount(choices))
+                            .as("%s의 선택은 값 하나만 고른다", evidence.id())
+                            .isEqualTo(1));
+        });
+    }
+
+    private static int chosenCount(MusicConditions choices) {
+        return (choices.eventType() == null ? 0 : 1)
+                + choices.genres().size()
+                + (choices.mood() == null ? 0 : 1)
+                + (choices.tempo() == null ? 0 : 1)
+                + (choices.vocal() == null ? 0 : 1);
     }
 
     private static <E> List<E> orUnchosen(E[] values) {
