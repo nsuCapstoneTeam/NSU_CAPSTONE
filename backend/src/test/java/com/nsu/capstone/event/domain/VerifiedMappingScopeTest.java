@@ -20,37 +20,48 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Keyphrase 검증 범위")
 class VerifiedMappingScopeTest {
 
-    /** AI 담당이 MSCLAP으로 검색해 본 문장 하나와 그 문장을 만드는 선택. */
-    record Evidence(String id, MusicConditions choices, String sentence) {}
+    /**
+     * 검증 근거 한 줄. 문장 근거는 AI 담당이 MSCLAP으로 검색해 본 문장 하나와 그 문장을 만드는 선택이다. 범위 승인 행은
+     * 문장 없이(sentence가 null) 고른 선택지 코드를 범위에 넣는 근거이고, 코드마다 그 코드만 고른 선택이 하나 있다.
+     */
+    record Evidence(String id, List<MusicConditions> choices, String sentence, String source) {}
+
+    /** v1 문장 근거의 출처. AI 담당 회신(2026-12-07). */
+    private static final String SENTENCE_SOURCE =
+            "https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796096977262739";
 
     /**
-     * 검증된 매핑 버전별 근거. 범위를 넓히는 PR은 AI 담당의 새 근거(문장, Slack·Linear 링크)를 여기에 더한다.
+     * 검증된 매핑 버전별 근거. 범위를 넓히는 PR은 근거 행을 여기에 더한다(ADR recommendation_search_input/01 결정 6, 02
+     * 결정 3).
      *
-     * <p>v1: NSUAI-54의 baseline 문장 가운데 템포가 없는 다섯 개. AI 담당 회신(2026-12-07)
-     * https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796096977262739
+     * <p>v1: NSUAI-54의 baseline 문장 가운데 템포가 없는 다섯 개.
      */
     static final Map<Integer, List<Evidence>> EVIDENCE_BY_VERSION = Map.of(
             1,
             List.of(
-                    new Evidence("G01-0", choices(null, List.of(), Mood.GRAND, null), "grand music"),
-                    new Evidence(
+                    sentenceRow("G01-0", choices(null, List.of(), Mood.GRAND, null), "grand music"),
+                    sentenceRow(
                             "G02-0",
                             choices(EventType.CONCERT, List.of(Genre.CLASSICAL), Mood.GRAND, Vocal.INSTRUMENTAL),
                             "grand instrumental classical music for a concert"),
-                    new Evidence(
+                    sentenceRow(
                             "V01-0",
                             choices(EventType.SMALL_VENUE, List.of(), null, null),
                             "music for a small cafe performance"),
-                    new Evidence(
+                    sentenceRow(
                             "J01-0",
                             choices(EventType.WEDDING, List.of(Genre.JAZZ), Mood.CALM, Vocal.INSTRUMENTAL),
                             "calm instrumental jazz music for a wedding"),
-                    new Evidence(
+                    sentenceRow(
                             "J01-1",
                             choices(EventType.WEDDING, List.of(), Mood.CALM, Vocal.INSTRUMENTAL),
                             "calm instrumental music for a wedding")));
 
-    /** 근거에는 템포를 고른 선택이 없다. */
+    private static Evidence sentenceRow(String id, MusicConditions choices, String sentence) {
+        return new Evidence(id, List.of(choices), sentence, SENTENCE_SOURCE);
+    }
+
+    /** 문장 근거에는 템포를 고른 선택이 없다. */
     private static MusicConditions choices(EventType eventType, List<Genre> genres, Mood mood, Vocal vocal) {
         return new MusicConditions(eventType, genres, mood, null, vocal);
     }
@@ -69,11 +80,12 @@ class VerifiedMappingScopeTest {
     static Set<Enum<?>> evidenceCodes() {
         Set<Enum<?>> codes = new HashSet<>();
         for (Evidence evidence : verifiedEvidence()) {
-            MusicConditions choices = evidence.choices();
-            Stream.of(choices.eventType(), choices.mood(), choices.tempo(), choices.vocal())
-                    .filter(code -> code != null)
-                    .forEach(codes::add);
-            codes.addAll(choices.genres());
+            for (MusicConditions choices : evidence.choices()) {
+                Stream.of(choices.eventType(), choices.mood(), choices.tempo(), choices.vocal())
+                        .filter(code -> code != null)
+                        .forEach(codes::add);
+                codes.addAll(choices.genres());
+            }
         }
         return codes;
     }
@@ -191,15 +203,25 @@ class VerifiedMappingScopeTest {
     @DisplayName("근거 선택은 모두 검증 범위 안이다")
     void everyEvidenceChoiceIsInsideTheScope(Evidence evidence) {
         assumeVerifiedState();
-        assertThat(Keyphrase.of(evidence.choices()).mappingVerified()).isTrue();
+        for (MusicConditions choices : evidence.choices()) {
+            assertThat(Keyphrase.of(choices).mappingVerified())
+                    .as("근거 %s의 선택 %s", evidence.id(), choices)
+                    .isTrue();
+        }
+    }
+
+    static List<Evidence> sentenceEvidence() {
+        return verifiedEvidence().stream()
+                .filter(evidence -> evidence.sentence() != null)
+                .toList();
     }
 
     @ParameterizedTest(allowZeroInvocations = true)
-    @MethodSource("verifiedEvidence")
+    @MethodSource("sentenceEvidence")
     @DisplayName("근거 문장은 그 선택으로 Keyphrase가 글자 그대로 만든다")
     void everyEvidenceSentenceIsWhatItsChoicesMake(Evidence evidence) {
         assumeVerifiedState();
-        assertThat(Keyphrase.of(evidence.choices()).text()).isEqualTo(evidence.sentence());
+        assertThat(Keyphrase.of(evidence.choices().getFirst()).text()).isEqualTo(evidence.sentence());
     }
 
     @Test
