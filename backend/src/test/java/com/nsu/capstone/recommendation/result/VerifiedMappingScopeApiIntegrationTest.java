@@ -1,6 +1,7 @@
 package com.nsu.capstone.recommendation.result;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
@@ -15,6 +16,7 @@ import com.nsu.capstone.event.domain.Genre;
 import com.nsu.capstone.event.domain.Keyphrase;
 import com.nsu.capstone.event.domain.Mood;
 import com.nsu.capstone.event.domain.MusicConditions;
+import com.nsu.capstone.event.domain.Tempo;
 import com.nsu.capstone.event.domain.Vocal;
 import com.nsu.capstone.global.aiserver.AiServerAuth;
 import com.nsu.capstone.identity.domain.User;
@@ -122,13 +124,63 @@ class VerifiedMappingScopeApiIntegrationTest extends EventIntegrationTestBase {
                         request -> assertThat(request.body()).contains("calm instrumental jazz music for a wedding"));
     }
 
+    /** J01-0 선택에 템포 SLOW를 더한 선택. 서버 협의 022의 시연 범위에서는 범위 밖이었다. */
+    private static final String WITH_SLOW_TEMPO = """
+            {"eventType":"WEDDING","genres":["JAZZ"],"mood":"CALM","tempo":"SLOW","vocal":"INSTRUMENTAL"}""";
+
+    private static final String WITH_SLOW_TEMPO_SENTENCE = "calm slow-tempo instrumental jazz music for a wedding";
+
+    /**
+     * 템포 SLOW를 고른 선택이 검증 범위 안인지. 아래 시험은 쌍으로 있고 이 값에 따라 한쪽만 돈다. 그래서 SLOW 하나를
+     * 되돌려도(ADR recommendation_search_input/02 결정 6) 이 클래스는 실패하지 않는다. 판정이 근거 표와 같다는 것은
+     * VerifiedMappingScopeTest가 지킨다.
+     */
+    private static boolean slowTempoSelectionIsVerified() {
+        return Keyphrase.of(new MusicConditions(
+                        EventType.WEDDING, List.of(Genre.JAZZ), Mood.CALM, Tempo.SLOW, Vocal.INSTRUMENTAL))
+                .mappingVerified();
+    }
+
     @Test
-    void refusesAnInstantSearchWithOneChoiceOutsideTheVerifiedScope() throws Exception {
+    void asksTheAiForAnInstantSearchWithATempoChoiceWhileItIsInTheScope() throws Exception {
+        assumeTrue(slowTempoSelectionIsVerified(), "템포 SLOW가 범위 밖이라 AI 호출을 확인하지 않는다");
         UUID musicId = song(artistWithProfile(), "첫 곡");
         AI.respond(200, ranking(musicId));
 
-        instantSearch("""
-                {"eventType":"WEDDING","genres":["JAZZ"],"mood":"CALM","tempo":"SLOW","vocal":"INSTRUMENTAL"}""")
+        instantSearch(WITH_SLOW_TEMPO)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recommendations[0].musicId").value(musicId.toString()));
+
+        assertThat(AI.requests())
+                .singleElement()
+                .satisfies(request -> assertThat(request.body()).contains(WITH_SLOW_TEMPO_SENTENCE));
+    }
+
+    @Test
+    void asksTheAiForAnEventRecommendationWithATempoChoiceWhileItIsInTheScope() throws Exception {
+        assumeTrue(slowTempoSelectionIsVerified(), "템포 SLOW가 범위 밖이라 AI 호출을 확인하지 않는다");
+        Map<String, Object> body = inScopeEvent();
+        body.put("tempo", "SLOW");
+        String eventId = registeredId(body);
+        UUID musicId = song(eligibleArtist(), "첫 곡");
+        AI.respond(200, ranking(musicId));
+
+        generate(eventId)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.recommendations[0].musicId").value(musicId.toString()));
+
+        assertThat(AI.requests())
+                .singleElement()
+                .satisfies(request -> assertThat(request.body()).contains(WITH_SLOW_TEMPO_SENTENCE));
+    }
+
+    @Test
+    void refusesAnInstantSearchWithATempoChoiceWhileItIsOutOfTheScope() throws Exception {
+        assumeFalse(slowTempoSelectionIsVerified(), "템포 SLOW가 범위 안이라 거절을 확인하지 않는다");
+        UUID musicId = song(artistWithProfile(), "첫 곡");
+        AI.respond(200, ranking(musicId));
+
+        instantSearch(WITH_SLOW_TEMPO)
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("RECOMMENDATION_UNAVAILABLE"));
 
@@ -136,7 +188,8 @@ class VerifiedMappingScopeApiIntegrationTest extends EventIntegrationTestBase {
     }
 
     @Test
-    void refusesAnEventRecommendationWithOneChoiceOutsideTheVerifiedScope() throws Exception {
+    void refusesAnEventRecommendationWithATempoChoiceWhileItIsOutOfTheScope() throws Exception {
+        assumeFalse(slowTempoSelectionIsVerified(), "템포 SLOW가 범위 안이라 거절을 확인하지 않는다");
         Map<String, Object> body = inScopeEvent();
         body.put("tempo", "SLOW");
         String eventId = registeredId(body);

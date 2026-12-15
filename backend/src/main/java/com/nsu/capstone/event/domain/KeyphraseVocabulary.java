@@ -2,7 +2,6 @@ package com.nsu.capstone.event.domain;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -20,14 +19,57 @@ final class KeyphraseVocabulary {
     /** AI 담당이 검증한 매핑 버전. 0은 검증된 버전이 없다는 뜻이다. 검증 근거가 있을 때만 바꾼다. */
     static final int VERIFIED_MAPPING_VERSION = 1;
 
-    // VERIFIED_MAPPING_VERSION의 검증 범위(서버 협의 022). 넓히려면 AI 담당의 근거를 근거 테스트에 함께 더한다.
-    private static final Set<EventType> VERIFIED_EVENT_TYPES =
-            Collections.unmodifiableSet(EnumSet.of(EventType.WEDDING, EventType.CONCERT, EventType.SMALL_VENUE));
-    private static final Set<Genre> VERIFIED_GENRES =
-            Collections.unmodifiableSet(EnumSet.of(Genre.JAZZ, Genre.CLASSICAL));
-    private static final Set<Mood> VERIFIED_MOODS = Collections.unmodifiableSet(EnumSet.of(Mood.CALM, Mood.GRAND));
-    private static final Set<Tempo> VERIFIED_TEMPOS = Collections.unmodifiableSet(EnumSet.noneOf(Tempo.class));
-    private static final Set<Vocal> VERIFIED_VOCALS = Collections.unmodifiableSet(EnumSet.of(Vocal.INSTRUMENTAL));
+    /**
+     * VERIFIED_MAPPING_VERSION의 검증 범위. 2026-12-15부터 고를 수 있는 값을 모두 연다(행사 종류 OTHER 제외). 시연용 제한
+     * 사용이며 전체 운영 검증 완료를 뜻하지 않는다(서버 협의 026, ADR recommendation_search_input/02). 바꾸려면 근거
+     * 테스트의 근거 표를 함께 바꾼다. 값은 하나씩 나열하고 allOf를 쓰지 않는다. 선택지가 늘어도 근거 없이 열리지 않게
+     * 하려는 것이다.
+     */
+    static final VerifiedScope VERIFIED_SCOPE = new VerifiedScope(
+            EnumSet.of(
+                    EventType.UNIVERSITY_FESTIVAL,
+                    EventType.CAMPUS_EVENT,
+                    EventType.LOCAL_FESTIVAL,
+                    EventType.CORPORATE_EVENT,
+                    EventType.CONCERT,
+                    EventType.SMALL_VENUE,
+                    EventType.WEDDING),
+            EnumSet.of(
+                    Genre.POP,
+                    Genre.BALLAD,
+                    Genre.ROCK,
+                    Genre.HIPHOP,
+                    Genre.RNB_SOUL,
+                    Genre.JAZZ,
+                    Genre.ELECTRONIC,
+                    Genre.ACOUSTIC,
+                    Genre.CLASSICAL,
+                    Genre.TROT),
+            EnumSet.of(Mood.ENERGETIC, Mood.CHEERFUL, Mood.EMOTIONAL, Mood.CALM, Mood.ROMANTIC, Mood.GRAND),
+            EnumSet.of(Tempo.SLOW, Tempo.MEDIUM, Tempo.FAST),
+            EnumSet.of(Vocal.INSTRUMENTAL, Vocal.WITH_VOCALS, Vocal.MALE_VOCALS, Vocal.FEMALE_VOCALS));
+
+    /** 한 매핑 버전의 검증 범위. 축마다 검증된 선택지 코드의 목록이다. 만든 뒤에는 바뀌지 않는다. */
+    record VerifiedScope(
+            Set<EventType> eventTypes, Set<Genre> genres, Set<Mood> moods, Set<Tempo> tempos, Set<Vocal> vocals) {
+
+        VerifiedScope {
+            eventTypes = Set.copyOf(eventTypes);
+            genres = Set.copyOf(genres);
+            moods = Set.copyOf(moods);
+            tempos = Set.copyOf(tempos);
+            vocals = Set.copyOf(vocals);
+        }
+
+        /** 고른 값이 모두 범위 안이면 true다. 고르지 않은 축과 행사 종류 OTHER는 문장에 들어가지 않으므로 보지 않는다. */
+        boolean admits(MusicConditions conditions) {
+            return (conditions.eventType() == EventType.OTHER || unchosenOrIn(eventTypes, conditions.eventType()))
+                    && genres.containsAll(conditions.genres())
+                    && unchosenOrIn(moods, conditions.mood())
+                    && unchosenOrIn(tempos, conditions.tempo())
+                    && unchosenOrIn(vocals, conditions.vocal());
+        }
+    }
 
     private static final String MUSIC = " music";
 
@@ -39,14 +81,13 @@ final class KeyphraseVocabulary {
      * 들어가지 않으므로 보지 않는다.
      */
     static boolean isVerified(int mappingVersion, int verifiedMappingVersion, MusicConditions conditions) {
-        return verifiedMappingVersion != 0
-                && mappingVersion == verifiedMappingVersion
-                && (conditions.eventType() == EventType.OTHER
-                        || unchosenOrIn(VERIFIED_EVENT_TYPES, conditions.eventType()))
-                && VERIFIED_GENRES.containsAll(conditions.genres())
-                && unchosenOrIn(VERIFIED_MOODS, conditions.mood())
-                && unchosenOrIn(VERIFIED_TEMPOS, conditions.tempo())
-                && unchosenOrIn(VERIFIED_VOCALS, conditions.vocal());
+        return isVerified(mappingVersion, verifiedMappingVersion, VERIFIED_SCOPE, conditions);
+    }
+
+    /** 범위를 인자로 받는다. 테스트가 시연 범위나 값을 뺀 범위를 넣어 판정 규칙을 시험하기 위해서다. */
+    static boolean isVerified(
+            int mappingVersion, int verifiedMappingVersion, VerifiedScope scope, MusicConditions conditions) {
+        return verifiedMappingVersion != 0 && mappingVersion == verifiedMappingVersion && scope.admits(conditions);
     }
 
     private static <T> boolean unchosenOrIn(Set<T> scope, T chosen) {

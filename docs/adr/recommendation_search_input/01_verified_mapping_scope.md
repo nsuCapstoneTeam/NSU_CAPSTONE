@@ -3,6 +3,7 @@
 - 상태: **Accepted** (2026-12-10). 서버 협의 022가 시연 범위에 한해 Accepted다. AI 담당이 2026-12-10 시연 범위에 한해 승인했다(Backend 김동엽이 직접 확인해 2026-12-11에 기록했다. Slack 스레드에 승인 답글은 없다).
 - 결정일: **2026-12-07** (NSU-159 설계 세션). 표현 방식은 2026-12-03 사용자 결정, 범위 값은 2026-12-07 AI 담당 회신이다.
 - 바꾸는 결정: [00](./00_canonical_keyphrase.md) 결정 6(검증 여부를 매핑 버전 번호 하나로 판정). 버전 비교는 그대로 두고 검증 범위를 더한다.
+- 후속 변경: [02](./02_widen_verified_scope_to_all_choices.md)(NSU-259, 2026-12-15)가 v1의 검증 범위를 모든 선택지로 넓혔다(시연용 제한 사용). 이 문서의 결정 2 표, 결정 5의 범위 표현, 결정 6의 근거 행 형식, 결정 8의 "범위 확대는 넣지 않는다"는 02가 대신한다. 판정 규칙(결정 1·3·4·7)과 매핑 v1의 문장은 그대로다. Context·Consequences·표가 "범위 밖은 `503`"이나 시연 시드 행사의 `503`을 말하는 곳은 이 PR(2026-12-10~12-14) 시점의 설명이다. 지금 범위는 02가 정한다. 화면의 "준비 중" 표시(`NOT_READY`)와 행사 등록 화면의 안내(결정 8의 B3)는 화면 PR #467이 없앤다.
 - 관련: 서버 협의 016·017·[022](https://linear.app/nsu-capstone/document/022-검색-문구-매핑의-검증-범위시연용-제한-사용-705f81259883)(Accepted 2026-12-10, 시연 범위 한정), SSOT `AI-MATCH-050`(v1.20 초안 "Spring은 AI 담당이 검증한 매핑 버전으로만 AI를 부른다"), [02 추천 API §1.0·§5·§7·§8.4](../../api/02_recommendation_trust_and_new_artist.md#10-검색-문구), [recommendation_generation/01](../recommendation_generation/01_instant_recommendation.md) 결정 7·8.2절·9절, [AI 담당 회신 스레드(2026-12-07)](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796096977262739), [NSU-159 1단계 대조(2026-12-03)](https://linear.app/nsu-capstone/issue/NSU-159/%EA%B2%80%EC%83%89-%EB%AC%B8%EA%B5%AC-%EB%A7%A4%ED%95%91-ai-%EA%B2%80%EC%A6%9D-%EA%B2%B0%EA%B3%BC-%EB%B0%98%EC%98%81#comment-f7db2c8d), NSUAI-54, NSU-159, NSU-63, NSU-122, NSU-126
 
 ---
@@ -13,6 +14,7 @@
    - 문장을 만든 매핑 버전이 검증된 매핑 버전(`VERIFIED_MAPPING_VERSION`)과 같다. 0은 검증된 버전이 없다는 뜻이다(00 결정 6 그대로).
    - 고른 값이 모두 그 버전의 검증 범위 안이다. 검증 범위는 축(행사 종류·장르·분위기·템포·보컬)마다 AI 담당이 검증한 선택지 코드 목록이다. 고르지 않은 축과 행사 종류 `OTHER`는 문장에 들어가지 않으므로 보지 않는다(서버 협의 022 결정 2. AI 담당이 2026-12-07 시연 범위에 한해 동의했다([Slack 답글](https://nsu-capstone.slack.com/archives/C0C6ZQCHBV0/p1796635351177949?thread_ts=1796096977.262739&cid=C0C6ZQCHBV0))).
 2. **v1의 검증 범위는 아래 표다.** 이 PR에서 `VERIFIED_MAPPING_VERSION`은 `1`이 된다(AI 담당 회신 3/5, 2026-12-07).
+   - 2026-12-15 후속 변경: 아래 표는 이 PR 시점의 시연 범위다. 지금의 범위는 [02](./02_widen_verified_scope_to_all_choices.md)가 정한다.
 
    | 축 | 범위 안 | 범위 밖 |
    |---|---|---|
@@ -56,7 +58,7 @@
    - 운영자는 문장으로 사유를 가른다. 예를 들어 `slow-tempo`가 보이면 템포가 범위 밖이다. 버전만 찍으면 "버전 미검증"과 "범위 밖"을 구분하지 못한다(design-nsu-63 지적, 2026-12-03).
    - 문장은 매핑표 조각만 이은 값이다. 사용자가 입력한 문자열과 개인정보가 들어가지 않는다(00 결정 5, [logging/00](../logging/00_structured_logs_and_request_id.md) 결정 7). 로그 정적 검사(`LogSafetyChecker`)의 민감 단어에도 걸리지 않는다.
    - `Keyphrase`에 거절 사유를 더하지 않는다.
-8. **이번 범위는 "범위 안만 연다"까지다.** 매핑 v2, `SMALL_VENUE` 문구 변경(`for a small venue performance` 검토), 범위 확대, 화면 선택지 API는 넣지 않는다. 필요하면 후속 이슈로 낸다.
+8. **이번 범위는 "범위 안만 연다"까지다.** 매핑 v2, `SMALL_VENUE` 문구 변경(`for a small venue performance` 검토), 범위 확대, 화면 선택지 API는 넣지 않는다. 필요하면 후속 이슈로 낸다(범위 확대는 2026-12-15에 [02](./02_widen_verified_scope_to_all_choices.md)로 했다).
 
 ### 022 Accepted (시연 범위 한정)
 
@@ -279,7 +281,7 @@ final class KeyphraseVocabulary {                 // package-private
 - runbook(`docs/runbook/demo_deployment.md` 347행)은 2026-12-03 상태(`VERIFIED_MAPPING_VERSION = 0`, 범위 값은 12-08 답 뒤)를 적었다. NSU-87이 같은 파일을 고치므로, 두 PR이 머지된 뒤 범위 값과 이 ADR 링크로 고친다(후속).
 - 후속:
   - AI 담당 답이 결정 1의 정의와 다르면 결정 5대로 고친다.
-  - 범위 확대, `SMALL_VENUE` 문구(`for a small venue performance`), 매핑 v2: AI 담당 검증과 함께 별도 이슈로 낸다.
+  - `SMALL_VENUE` 문구(`for a small venue performance`), 매핑 v2: AI 담당 검증과 함께 별도 이슈로 낸다. 범위 확대는 2026-12-15에 [02](./02_widen_verified_scope_to_all_choices.md)로 했다.
   - 화면 선택지 API: 범위가 자주 바뀌면 별도 이슈로 낸다.
   - 기존 통합 테스트 두 건의 이름 정리: NSU-87 머지 뒤.
   - runbook 347행 갱신: NSU-87과 NSU-159가 머지된 뒤.
