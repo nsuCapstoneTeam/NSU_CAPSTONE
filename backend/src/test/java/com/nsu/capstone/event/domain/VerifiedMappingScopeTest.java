@@ -62,7 +62,13 @@ class VerifiedMappingScopeTest {
                             "RG-VOCAL",
                             onlyVocal(Vocal.WITH_VOCALS),
                             onlyVocal(Vocal.MALE_VOCALS),
-                            onlyVocal(Vocal.FEMALE_VOCALS))));
+                            onlyVocal(Vocal.FEMALE_VOCALS)),
+                    grant(
+                            "RG-MOOD",
+                            onlyMood(Mood.ENERGETIC),
+                            onlyMood(Mood.CHEERFUL),
+                            onlyMood(Mood.EMOTIONAL),
+                            onlyMood(Mood.ROMANTIC))));
 
     private static Evidence sentenceRow(String id, MusicConditions choices, String sentence) {
         return new Evidence(id, List.of(choices), sentence, SENTENCE_SOURCE);
@@ -81,6 +87,10 @@ class VerifiedMappingScopeTest {
 
     private static MusicConditions onlyTempo(Tempo tempo) {
         return new MusicConditions(null, List.of(), null, tempo, null);
+    }
+
+    private static MusicConditions onlyMood(Mood mood) {
+        return new MusicConditions(null, List.of(), mood, null, null);
     }
 
     private static MusicConditions onlyVocal(Vocal vocal) {
