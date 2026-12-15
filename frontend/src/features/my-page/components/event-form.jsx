@@ -77,12 +77,13 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
   const [sending, setSending] = useState(null);
   // 서버 실패 안내 (noticeFor 결과)
   const [failure, setFailure] = useState(notice);
-  // 요청 한도 안내의 남은 초 (failure.waitSeconds가 있을 때만 씀)
+  // 요청 한도(429)가 풀리는 시각(ms)과 남은 초. 실패 안내와 따로 둬서, 안내가 지워져도 기다림은 이어짐
+  // (기다리는 중에 필수 칸을 비우고 저장해 안내가 바뀌어도 시간 전에는 보내지 않음, Codex 리뷰)
+  const [readyAt, setReadyAt] = useState(null);
   const [waitLeft, setWaitLeft] = useState(0);
   const summaryRef = useRef(null);
   const failureRef = useRef(null);
   // 남은 시간은 '풀리는 시각'으로 세어, 숨은 탭에서 타이머가 늦어져도 제때 풀림
-  const readyAt = failure?.readyAt;
   useEffect(() => {
     if (!readyAt) return undefined;
     const tick = () => {
@@ -93,8 +94,9 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [readyAt]);
+  const waiting = readyAt != null && waitLeft > 0;
+  // 지금 보이는 안내가 요청 한도 안내인지 (남은 시간 문구와 [다시 시도]를 이 안내 모양으로 그림)
   const limited = Boolean(failure?.waitSeconds);
-  const waiting = limited && waitLeft > 0;
   // 다시 불러온 뒤 열린 폼: 안내 상자로 포커스 (화면낭독기가 무엇이 바뀌었는지 바로 읽음)
   useEffect(() => {
     if (notice) failureRef.current?.focus();
@@ -145,10 +147,9 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
       const next = noticeFor(error);
       if (next.waitSeconds) {
         setWaitLeft(next.waitSeconds);
-        setFailure({ ...next, readyAt: Date.now() + next.waitSeconds * 1000 });
-      } else {
-        setFailure(next);
+        setReadyAt(Date.now() + next.waitSeconds * 1000);
       }
+      setFailure(next);
       // 안내 상자로 포커스 → 화면낭독기가 실패 이유를 바로 읽음
       window.requestAnimationFrame(() => failureRef.current?.focus());
     } finally {
@@ -160,7 +161,8 @@ export default function EventForm({ initial, isEdit, onSave, onCancel, onShowLis
   function validateAndSend() {
     setTried(true);
     if (problems.length) {
-      setFailure(null);
+      // 요청 한도를 기다리는 중이면 남은 시간 안내는 그대로 둠
+      if (!waiting) setFailure(null);
       // 안내 상자로 포커스 → 화면낭독기가 고칠 항목 수를 바로 읽음
       window.requestAnimationFrame(() => summaryRef.current?.focus());
       return;
