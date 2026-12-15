@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import Icon from '../../components/common/icon.jsx';
 import PageHeading from '../../components/common/page-heading.jsx';
+import SoundWave from '../../components/common/sound-wave.jsx';
 import ApplyPanel from '../offers/components/apply-panel.jsx';
 import { offersApi } from '../offers/offers-api.js';
 import EventDetail from './components/event-detail.jsx';
@@ -16,6 +17,8 @@ import {
   publicEvents,
   venuePoint,
 } from './event-search.js';
+import { countIn, districtCounts, eventSearchApi, provinceCounts, searchErrorOf } from './event-search-api.js';
+import { useEventSearch } from './use-event-search.js';
 import { useMapData } from './map/map-loaders.js';
 import MapSource from './map/map-source.jsx';
 import RegionMap from './map/region-map.jsx';
@@ -26,8 +29,11 @@ import './event-search.css';
 // 지도(NSU-117): 전국 시·도 지도에서 시·도를 누르면 그 시·도의 시·군·구 지도와 목록으로 바뀌고,
 // 시·군·구를 누르면 목록이 그 시·군·구 행사만 남습니다. Figma '행사 찾기 · 시안'의 '3D 지도' 화면.
 // 시·도 지도에는 목록에 보이는 행사마다 번호 핀을 찍고, 목록 행과 핀이 함께 강조됩니다.
-// [체험판] 행사는 예시 데이터입니다. 서버 연결 뒤에는 공개 행사 목록 API로 바꿉니다.
+// 서버 모드(NSU-229 PR 2): 목록은 행사 찾기 API(8건씩, nextCursor로 더 보기), 지도 숫자와 총 건수는 지역별 행사 수 API (계약 15)
+//   서버는 좌표를 주지 않아(ADR event_management/09) 번호 핀은 체험 모드에만 있습니다.
+// 체험 모드: 예시 행사(event-search-data.js)를 이 화면에서 걸러 보여 줍니다.
 const EVENTS = publicEvents(DEMO_PUBLIC_EVENTS);
+const IS_SERVER = Boolean(eventSearchApi);
 const NATION_COUNTS = countMap(EVENTS);
 // 목록은 처음 8건, '더 보기'를 누를 때마다 8건씩 더 보여 줌
 const PAGE = 8;
@@ -91,13 +97,53 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
     focusId.current = id;
   };
 
-  const list = eventsIn(EVENTS, province, district);
+  // 서버 모드: 로그인했을 때만 부름 (두 API 모두 로그인이 필요, 계약 15 §1)
+  const search = useEventSearch({ enabled: IS_SERVER && Boolean(role), regionCode: district || province });
+  const regions = search.counts.regions;
+  const countsReady = search.counts.status === 'ready';
+  const list = IS_SERVER ? search.list.items : eventsIn(EVENTS, province, district);
+  // 목록에 보이는 행사 (서버는 받은 만큼, 체험은 visible건)
+  const shown = IS_SERVER ? list : list.slice(0, visible);
+  // 고른 지역의 행사 수 (서버는 지역별 행사 수에서. 목록과 따로 받아 다를 수 있어 받은 수보다 작게 보이지 않게)
+  const total = IS_SERVER ? Math.max(countsReady ? countIn(regions, province, district) : 0, list.length) : list.length;
+  // 장소·상세를 보고 있는 행사: 서버 모드는 받은 목록에서, 체험 모드는 예시 행사에서 찾음 (Codex 리뷰)
+  const current = placeId ? ((IS_SERVER ? list : EVENTS).find((e) => e.id === placeId) ?? null) : null;
+  const nationCounts = IS_SERVER ? provinceCounts(regions) : NATION_COUNTS;
+  const nationTotal = IS_SERVER ? countIn(regions) : EVENTS.length;
+  // 지역별 행사 수와 더 보기의 실패 안내 (목록과 같은 정책: 스위치 꺼짐·로그인 만료는 다시 시도 없음, CodeRabbit 리뷰)
+  const countsError = IS_SERVER && search.counts.status === 'error' ? { ...searchErrorOf(search.counts.error), code: search.counts.error?.code } : null;
+  // 스위치가 꺼졌으면 목록 자리가 이미 안내하므로 지도 머리에는 따로 쓰지 않음
+  const countsNote = !countsError || countsError.code === 'EVENT_SEARCH_UNAVAILABLE' ? '' : countsError.retry ? '지역별 행사 수를 불러오지 못했어요.' : countsError.text;
+  const moreFailure = IS_SERVER && search.list.more === 'error' ? { ...searchErrorOf(search.list.moreError), code: search.list.moreError?.code } : null;
+  const loginAction = { label: '로그인하기', onClick: onLogin };
+  const countsAction = !countsError
+    ? null
+    : countsError.retry
+      ? { label: '다시 시도', onClick: search.retryCounts }
+      : countsError.code === 'AUTHENTICATION_REQUIRED'
+        ? loginAction
+        : null;
+
+  // [더 보기] 뒤 포커스를 옮길 새 첫 행의 자리 (서버 모드는 응답이 온 뒤에 옮김)
+  // 받은 페이지에 새 행이 없으면(남은 행사가 그사이 빠짐) 목록 제목으로, 다시 시도할 수 없는 실패면 목록 제목으로 (CodeRabbit 리뷰)
+  const moreFrom = useRef(null);
+  const focusMoreRow = useEffectEvent(() => {
+    if (moreFrom.current == null || search.list.more === 'loading') return;
+    const first = list[moreFrom.current];
+    const failed = search.list.more === 'error';
+    moreFrom.current = null;
+    if (first) document.getElementById(`es-row-${first.id}`)?.focus({ preventScroll: true });
+    else if (!failed || !moreFailure?.retry) document.getElementById('es-list-title')?.focus({ preventScroll: true });
+    // 다시 시도할 수 있는 실패는 [더 보기] 버튼에 포커스가 그대로 남음
+  });
+  useEffect(() => {
+    focusMoreRow();
+  }, [list.length, search.list.more]);
   const title = district
     ? `${shortName(province)} ${districtName(district)}`
     : province
       ? provinceName(province)
       : '전체 지역';
-  const current = placeId ? EVENTS.find((e) => e.id === placeId) : null;
   // 시·도 지도 데이터 (지도가 쓰는 것과 같은 데이터, 한 번만 받음). 핀 번호를 지도에 실제로 찍히는 행사에만 붙이려고 씀
   const { data: provinceMap } = useMapData(province || 'nation');
   const onMap = (e) => Boolean(provinceMap?.pieces.some((p) => p.code === String(e.regionCode)));
@@ -105,8 +151,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   // (좌표가 없거나 지도 밖 섬 지역이면 번호 없이 '지도 위치 없음'. 지도를 아직 못 받았으면 번호를 붙이지 않음)
   const mapReady = Boolean(province && provinceMap);
   const markers = mapReady
-    ? list
-        .slice(0, visible)
+    ? shown
         .filter((e) => venuePoint(e) && onMap(e))
         .map((e, i) => {
           const { day, when } = dateParts(e);
@@ -125,6 +170,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
 
   // 전국 지도·순위에서 시·도를 누름: 그 시·도 지도와 목록으로
   function openProvince(code) {
+    moreFrom.current = null;
     setHot('');
     setProvince(code);
     setDistrict('');
@@ -138,16 +184,19 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   function pickDistrict(code) {
     const next = code === district ? '' : code;
     const name = next ? districtName(next) : provinceName(province);
+    moreFrom.current = null;
     setHot('');
     setDistrict(next);
-    // 포커스는 지도에 그대로 두고, 바뀐 결과는 화면 낭독기에 알림
-    setAnnounce(`${name} 행사 ${eventsIn(EVENTS, province, next).length}건을 보여 줘요.`);
+    // 포커스는 지도에 그대로 두고, 바뀐 결과는 화면 낭독기에 알림 (서버 모드는 지역별 행사 수를 아직 못 받았으면 수 없이)
+    const count = IS_SERVER ? (countsReady ? countIn(regions, province, next) : null) : eventsIn(EVENTS, province, next).length;
+    setAnnounce(count == null ? `${name} 행사를 보여 줘요.` : `${name} 행사 ${count}건을 보여 줘요.`);
     setPlaceId(null);
     setVisible(PAGE);
     requestAnimationFrame(revealList);
   }
 
   function backToNation() {
+    moreFrom.current = null;
     setHot('');
     setAnnounce('');
     setProvince('');
@@ -165,8 +214,13 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
     } else backToNation();
   }
 
-  // 더 보기: 새로 보인 첫 행으로 포커스
+  // 더 보기: 새로 보인 첫 행으로 포커스 (서버 모드는 다음 페이지를 받은 뒤)
   function showMore() {
+    if (IS_SERVER) {
+      moreFrom.current = list.length;
+      search.loadMore();
+      return;
+    }
     setFocusId(`es-row-${list[visible]?.id}`);
     setVisible(visible + PAGE);
   }
@@ -233,8 +287,9 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
           event={current}
           onBack={closeDetail}
           applySlot={
-            // 행사 찾기는 아직 예시 행사만 보여 줌(DEMO_PUBLIC_EVENTS). 예시 행사 ID를 서버 섭외 API에 보내지 않음
-            offersApi.mode === 'server' ? (
+            // 서버 모드는 행사 찾기 API의 실제 행사라 지원할 수 있음. 체험 모드는 체험 섭외 창구로 (NSU-229)
+            // 체험 모드의 예시 행사 ID를 서버 섭외 API에 보내지 않음
+            offersApi.mode === 'server' && !IS_SERVER ? (
               <small>예시 행사라 지원할 수 없어요. 행사 관계자에게 받은 행사 주소로 들어와 지원해 주세요.</small>
             ) : (
               <ApplyPanel
@@ -251,19 +306,95 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
     );
   }
 
+  // 서버 모드에서 목록 대신 보일 상태 (로그인 전, 불러오는 중, 실패)
+  const listState = !IS_SERVER
+    ? null
+    : !role
+      ? { kind: 'login' }
+      : search.list.status === 'error'
+        ? { kind: 'error', ...searchErrorOf(search.list.error), code: search.list.error?.code }
+        : search.list.status !== 'ready'
+          ? { kind: 'loading' }
+          : null;
+
   const listArea = current ? (
     <EventPlacePanel
       event={current}
-      backLabel={`${title} 행사 ${list.length}건`}
+      backLabel={`${title} 행사 ${total}건`}
       onBack={closePlace}
       onOpenDetail={openDetail}
     />
+  ) : listState ? (
+    <section
+      className="panel es-list es-list-state"
+      aria-labelledby="es-list-title"
+      aria-busy={listState.kind === 'loading' || undefined}
+    >
+      <div className="es-list-head">
+        <h2
+          id="es-list-title"
+          tabIndex={-1}
+        >
+          {title}
+        </h2>
+      </div>
+      {listState.kind === 'loading' && (
+        <p
+          className="es-list-note"
+          role="status"
+        >
+          <SoundWave /> 행사를 불러오는 중…
+        </p>
+      )}
+      {listState.kind === 'login' && (
+        <div className="es-list-note">
+          <p>로그인하면 행사를 찾을 수 있어요.</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={onLogin}
+          >
+            로그인하기
+          </button>
+        </div>
+      )}
+      {listState.kind === 'error' && (
+        <div
+          className="es-list-note"
+          role="alert"
+        >
+          <p>{listState.text}</p>
+          {listState.retry && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={search.retry}
+            >
+              다시 시도
+            </button>
+          )}
+          {listState.code === 'AUTHENTICATION_REQUIRED' && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={onLogin}
+            >
+              로그인하기
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   ) : (
     <EventList
       title={title}
-      events={list.slice(0, visible)}
-      total={list.length}
+      events={shown}
+      total={total}
       onMore={showMore}
+      hasMore={IS_SERVER ? Boolean(search.list.nextCursor) && (!moreFailure || moreFailure.retry) : null}
+      moreBusy={IS_SERVER && search.list.more === 'loading'}
+      moreError={!moreFailure ? '' : moreFailure.retry ? '행사를 더 불러오지 못했어요. 다시 눌러 주세요.' : moreFailure.text}
+      moreAction={moreFailure?.code === 'AUTHENTICATION_REQUIRED' ? loginAction : null}
       regionSelected={Boolean(province)}
       clearLabel={district ? `${shortName(province)} 전체 보기` : '전체 지역 보기'}
       onClearRegion={clearRegion}
@@ -323,11 +454,22 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
                 >
                   {provinceName(province)}
                 </h2>
-                <p>시·군·구를 누르면 그 지역 행사만, 번호 핀을 누르면 그 행사 장소를 보여요</p>
+                <p>
+                  {countsNote || '시·군·구를 누르면 그 지역 행사만, 번호 핀을 누르면 그 행사 장소를 보여요'}
+                  {countsNote && countsAction && (
+                    <button
+                      type="button"
+                      className="text-button es-counts-retry"
+                      onClick={countsAction.onClick}
+                    >
+                      {countsAction.label}
+                    </button>
+                  )}
+                </p>
               </div>
               <RegionMap
                 level={province}
-                counts={countMap(EVENTS, province)}
+                counts={IS_SERVER ? districtCounts(regions, province) : countMap(EVENTS, province)}
                 selected={district}
                 onSelect={pickDistrict}
                 markers={markers}
@@ -354,11 +496,23 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
               >
                 지역별 행사
               </h2>
-              <p>공개 행사 {EVENTS.length}건</p>
+              <p>
+                {IS_SERVER ? (countsError ? countsNote : countsReady ? `행사 ${nationTotal}건` : '') : `공개 행사 ${nationTotal}건`}
+                {/* 지역별 행사 수만 실패했을 때도 다시 받거나 다시 로그인할 수 있게 (목록과 따로, Codex·CodeRabbit 리뷰) */}
+                {countsNote && countsAction && (
+                  <button
+                    type="button"
+                    className="text-button es-counts-retry"
+                    onClick={countsAction.onClick}
+                  >
+                    {countsAction.label}
+                  </button>
+                )}
+              </p>
             </div>
             <RegionMap
               level="nation"
-              counts={NATION_COUNTS}
+              counts={nationCounts}
               onSelect={openProvince}
             />
             <MapSource className="es-map-source" />
@@ -366,7 +520,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
           {listArea}
         </div>
       )}
-      <p className="es-source">행사는 화면 확인용 예시예요. 행사 관계자가 공개로 등록한 행사가 여기에 보이게 될 거예요.</p>
+      {!IS_SERVER && <p className="es-source">행사는 화면 확인용 예시예요. 행사 관계자가 공개로 등록한 행사가 여기에 보이게 될 거예요.</p>}
     </div>
   );
 }

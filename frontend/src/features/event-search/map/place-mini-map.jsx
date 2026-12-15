@@ -29,8 +29,10 @@ export default function PlaceMiniMap({ event }) {
   const code = String(event.regionCode ?? '');
   const { data, error, retry } = useMapData(code.slice(0, 2) || 'nation');
   const piece = code ? data?.pieces.find((p) => p.code === code) : null;
-  const venue = event.venue || event.address;
-  const note = event.address ? NOTE : NOTE_NO_ADDRESS;
+  // 서버 모드의 주소는 venueAddress (NSU-229)
+  const address = event.address || event.venueAddress || '';
+  const venue = event.venue || address;
+  const note = address ? NOTE : NOTE_NO_ADDRESS;
 
   if (!data || !piece) {
     const message = !code
