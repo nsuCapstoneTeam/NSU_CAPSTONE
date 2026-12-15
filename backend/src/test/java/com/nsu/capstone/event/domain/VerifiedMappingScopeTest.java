@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -55,10 +56,26 @@ class VerifiedMappingScopeTest {
                     sentenceRow(
                             "J01-1",
                             choices(EventType.WEDDING, List.of(), Mood.CALM, Vocal.INSTRUMENTAL),
-                            "calm instrumental music for a wedding")));
+                            "calm instrumental music for a wedding"),
+                    grant("RG-TEMPO", onlyTempo(Tempo.SLOW), onlyTempo(Tempo.MEDIUM), onlyTempo(Tempo.FAST))));
 
     private static Evidence sentenceRow(String id, MusicConditions choices, String sentence) {
         return new Evidence(id, List.of(choices), sentence, SENTENCE_SOURCE);
+    }
+
+    /**
+     * 범위 승인 행의 출처(ADR recommendation_search_input/02 결정 3). AI 담당의 서면 확인이 오면 이 상수 한 줄을 그 링크로
+     * 바꾼다.
+     */
+    static final String PENDING_SOURCE =
+            "AI 담당 12-12 동의(이성범 님 전달, #dev 12-14 23:03 ts 1797256980.369609), 2026-12-15 사용자(김동엽) 확정, AI 담당 서면 확인 없음";
+
+    private static Evidence grant(String id, MusicConditions... choices) {
+        return new Evidence(id, List.of(choices), null, PENDING_SOURCE);
+    }
+
+    private static MusicConditions onlyTempo(Tempo tempo) {
+        return new MusicConditions(null, List.of(), null, tempo, null);
     }
 
     /** 문장 근거에는 템포를 고른 선택이 없다. */
@@ -243,11 +260,35 @@ class VerifiedMappingScopeTest {
                 Arguments.of("보컬", EventType.WEDDING, Genre.JAZZ, Mood.CALM, null, Vocal.WITH_VOCALS));
     }
 
+    /** 서버 협의 022의 시연 범위. 범위를 인자로 받는 판정 규칙을 시험하려고 테스트가 직접 만들어 넣는다. */
+    private static final KeyphraseVocabulary.VerifiedScope DEMO_SCOPE = new KeyphraseVocabulary.VerifiedScope(
+            EnumSet.of(EventType.WEDDING, EventType.CONCERT, EventType.SMALL_VENUE),
+            EnumSet.of(Genre.JAZZ, Genre.CLASSICAL),
+            EnumSet.of(Mood.CALM, Mood.GRAND),
+            EnumSet.noneOf(Tempo.class),
+            EnumSet.of(Vocal.INSTRUMENTAL));
+
+    private static boolean verifiedIn(KeyphraseVocabulary.VerifiedScope scope, MusicConditions conditions) {
+        return KeyphraseVocabulary.isVerified(
+                KeyphraseVocabulary.MAPPING_VERSION, KeyphraseVocabulary.MAPPING_VERSION, scope, conditions);
+    }
+
+    @Test
+    @DisplayName("시연 범위에서 J01-0 선택은 검증된 것이다")
+    void theDemoScopeAdmitsTheJ01Choice() {
+        assertThat(verifiedIn(
+                        DEMO_SCOPE,
+                        new MusicConditions(
+                                EventType.WEDDING, List.of(Genre.JAZZ), Mood.CALM, null, Vocal.INSTRUMENTAL)))
+                .isTrue();
+    }
+
     @ParameterizedTest(name = "{0}만 범위 밖")
     @MethodSource("oneAxisOutsideTheScope")
-    @DisplayName("한 축만 범위 밖 값이어도 mappingVerified가 false다")
-    void oneChoiceOutsideTheScopeIsNotVerified(
+    @DisplayName("시연 범위에서는 한 축만 범위 밖 값이어도 검증되지 않은 것이다")
+    void oneChoiceOutsideTheDemoScopeIsNotVerified(
             String axis, EventType eventType, Genre genre, Mood mood, Tempo tempo, Vocal vocal) {
-        assertThat(verified(eventType, List.of(genre), mood, tempo, vocal)).isFalse();
+        assertThat(verifiedIn(DEMO_SCOPE, new MusicConditions(eventType, List.of(genre), mood, tempo, vocal)))
+                .isFalse();
     }
 }

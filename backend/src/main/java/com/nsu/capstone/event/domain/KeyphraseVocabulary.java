@@ -27,7 +27,7 @@ final class KeyphraseVocabulary {
             EnumSet.of(EventType.WEDDING, EventType.CONCERT, EventType.SMALL_VENUE),
             EnumSet.of(Genre.JAZZ, Genre.CLASSICAL),
             EnumSet.of(Mood.CALM, Mood.GRAND),
-            EnumSet.noneOf(Tempo.class),
+            EnumSet.of(Tempo.SLOW, Tempo.MEDIUM, Tempo.FAST),
             EnumSet.of(Vocal.INSTRUMENTAL));
 
     /** 한 매핑 버전의 검증 범위. 축마다 검증된 선택지 코드의 목록이다. 만든 뒤에는 바뀌지 않는다. */
