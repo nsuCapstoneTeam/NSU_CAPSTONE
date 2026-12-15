@@ -36,8 +36,13 @@ function fakeFetch(responses) {
     calls.push({ url, ...init, body: init.body ? JSON.parse(init.body) : undefined });
     const next = responses.shift();
     if (next === 'offline') throw new TypeError('Failed to fetch');
-    const { status = 200, body = null } = next;
-    return { ok: status < 400, status, text: async () => (body === null ? '' : JSON.stringify(body)) };
+    const { status = 200, body = null, headers = {} } = next;
+    return {
+      ok: status < 400,
+      status,
+      headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+      text: async () => (body === null ? '' : JSON.stringify(body)),
+    };
   };
   return { fetchImpl, calls };
 }
@@ -333,6 +338,78 @@ test('서버 수정: 코드 없는 5xx(502)는 HTTP 응답이라 상태 코드�
     assert.equal(e.code, 'NETWORK_ERROR');
     assert.equal(e.status, 502);
     assert.equal(e.notice().action, 'retry');
+    return true;
+  });
+});
+
+// ── 요청 한도 (계약 03 §5.7, NSU-180) ─────────────────────────
+const LIMITED = { status: 429, body: { code: 'TOO_MANY_REQUESTS' }, headers: { 'retry-after': '170' } };
+
+test('서버 등록 429: 자동으로 다시 보내지 않고, Retry-After를 남은 시간으로 알린다', async () => {
+  const retries = [];
+  const { api, calls } = server([LIMITED, { status: 201, body: SERVER_EVENT }]);
+  await assert.rejects(api.create(EVENT, { key: 'k-9', onRetry: (n) => retries.push(n) }), (e) => {
+    assert.equal(e.code, 'TOO_MANY_REQUESTS');
+    assert.equal(e.retryAfterSeconds, 170);
+    const notice = noticeFor(e);
+    assert.equal(notice.title, '요청이 너무 많아요.');
+    assert.equal(notice.body, '3분 뒤에 다시 시도해 주세요.');
+    assert.equal(notice.waitSeconds, 170);
+    assert.equal(notice.tone, 'warn');
+    assert.equal(notice.action, 'retry');
+    return true;
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(retries, []);
+});
+
+test('서버 등록 429 뒤 [다시 시도]: 같은 등록 키와 같은 본문으로 보낸다', async () => {
+  const { api, calls } = server([LIMITED, { status: 201, body: SERVER_EVENT }]);
+  await assert.rejects(api.create(EVENT, { key: 'k-10' }), (e) => e.code === 'TOO_MANY_REQUESTS');
+  const saved = await api.create(EVENT, { key: 'k-10' });
+  assert.equal(saved.id, 'evt-1');
+  assert.equal(calls[1].headers['Idempotency-Key'], 'k-10');
+  assert.deepEqual(calls[1].body, calls[0].body);
+});
+
+test('429: Retry-After가 없거나 이상하면 남은 시간 없이 잠시 뒤 안내, code가 없어도 요청 한도로 본다', async () => {
+  const bare = server([{ status: 429, body: null }]);
+  await assert.rejects(bare.api.create(EVENT, { key: 'k' }), (e) => {
+    assert.equal(e.code, 'TOO_MANY_REQUESTS');
+    assert.equal(e.retryAfterSeconds, null);
+    const notice = noticeFor(e);
+    assert.equal(notice.body, '잠시 뒤 다시 시도해 주세요.');
+    assert.equal(notice.waitSeconds, undefined);
+    assert.equal(notice.action, 'retry');
+    return true;
+  });
+  const odd = server([{ ...LIMITED, headers: { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' } }]);
+  await assert.rejects(odd.api.create(EVENT, { key: 'k' }), (e) => e.retryAfterSeconds === null);
+});
+
+test('수정·삭제 429: 다시 보내지 않고 남은 시간을 알린다 (결과를 모르는 수정으로 바꾸지 않음)', async () => {
+  const edit = server([{ ...LIMITED, headers: { 'retry-after': '45' } }]);
+  await assert.rejects(edit.api.update('evt-1', { ...EVENT, revision: 2 }), (e) => {
+    assert.equal(e.code, 'TOO_MANY_REQUESTS');
+    assert.equal(noticeFor(e).body, '45초 뒤에 다시 시도해 주세요.');
+    return true;
+  });
+  assert.equal(edit.calls.length, 1);
+
+  const del = server([LIMITED]);
+  await assert.rejects(del.api.remove('evt-1'), (e) => {
+    const notice = noticeFor(e);
+    assert.equal(`${notice.title} ${notice.body}`, '요청이 너무 많아요. 3분 뒤에 다시 시도해 주세요.');
+    return true;
+  });
+  assert.equal(del.calls.length, 1);
+});
+
+test('Retry-After는 429에만 쓴다 (SERVER_BUSY의 Retry-After: 1은 다시 시도 안내 그대로)', async () => {
+  const busy = server([{ status: 503, body: { code: 'SERVER_BUSY' }, headers: { 'retry-after': '1' } }], { retryDelays: [] });
+  await assert.rejects(busy.api.create(EVENT, { key: 'k' }), (e) => {
+    assert.equal(e.retryAfterSeconds, null);
+    assert.equal(noticeFor(e).waitSeconds, undefined);
     return true;
   });
 });

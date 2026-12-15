@@ -3,7 +3,7 @@
 //   - demo  : 서버 없이 이 브라우저(localStorage 'hm-mvp-events-v1')에 저장
 // 모드는 로그인과 같은 설정(VITE_AUTH_API)을 따릅니다. 화면에는 늘 한국어 이름·만 원 단위의 행사를 돌려줍니다.
 // (실행 테스트: node --test src/features/events/events-api.test.js)
-import { AUTH_API_MODE, errorCodeOf } from '../auth/api/auth-api.js';
+import { AUTH_API_MODE, errorCodeOf, formatWait, parseRetryAfter } from '../auth/api/auth-api.js';
 import { tokenStore } from '../auth/api/auth-token.js';
 import { localDemoStore } from '../../storage/local-demo-store.js';
 import { isEventList } from '../my-page/organizer-events.js';
@@ -45,6 +45,9 @@ export const EVENT_ERRORS = {
     tone: 'warn',
     action: 'reload',
   },
+  // 계정별 요청 한도 (계약 03 §5.7, NSU-180). 행사를 만들거나 바꾸지 않은 응답이라 같은 키·같은 본문으로 다시 보내도 됨
+  // 자동으로 다시 보내지 않음. Retry-After가 있으면 notice()가 남은 시간을 넣고, 폼은 그동안 [다시 시도]를 막음
+  TOO_MANY_REQUESTS: { title: '요청이 너무 많아요.', body: '잠시 뒤 다시 시도해 주세요.', tone: 'warn', action: 'retry' },
   // 지원·섭외 요청 기록이 있는 행사의 삭제 (계약 03 §5.6, 22 §6, NSU-265). 내 행사 카드는 카드 안에 따로 안내함
   EVENT_HAS_OFFERS: { title: '이 행사는 삭제할 수 없어요.', body: '지원이나 섭외 요청 기록이 있는 행사는 지울 수 없어요. 기록은 행사와 함께 남아요.' },
   AUTHENTICATION_REQUIRED: { title: '로그인 시간이 지났어요.', body: '다시 로그인해 주세요.' },
@@ -70,22 +73,29 @@ const noticeOf = (code, status) =>
   (status >= 500 ? NETWORK : EVENT_ERRORS.UNKNOWN_ERROR);
 
 // 행사 API 실패. code로 어떤 실패인지 구분하고, notice()로 화면 안내를 얻음
+// retryAfterSeconds: 429의 Retry-After(초). 있으면 안내에 남은 시간(waitSeconds)과 문구가 들어감 (NSU-180)
 export class EventsApiError extends Error {
-  constructor(code, status = 0) {
+  constructor(code, status = 0, retryAfterSeconds = null) {
     super(noticeOf(code, status).title);
     this.name = 'EventsApiError';
     this.code = code;
     this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
   notice() {
-    return noticeOf(this.code, this.status);
+    const notice = noticeOf(this.code, this.status);
+    if (this.code !== 'TOO_MANY_REQUESTS' || !this.retryAfterSeconds) return notice;
+    return { ...notice, body: `${formatWait(this.retryAfterSeconds)} 뒤에 다시 시도해 주세요.`, waitSeconds: this.retryAfterSeconds };
   }
 }
 export const noticeFor = (error) =>
   error instanceof EventsApiError ? error.notice() : EVENT_ERRORS.UNKNOWN_ERROR;
 
-// 다시 보내도 되는 실패: 응답을 못 받았거나(네트워크) 서버 오류(5xx)
+// 다시 보내도 되는 실패: 응답을 못 받았거나(네트워크) 서버 오류(5xx). 429는 자동으로 다시 보내지 않음 (§5.7)
 const retryable = (error) => error.code === 'NETWORK_ERROR' || error.status >= 500;
+
+// code 없는 실패 응답: 400(Spring ProblemDetail)은 입력 오류, 401은 로그인 만료, 429는 요청 한도로 봄
+const CODE_BY_STATUS = { 400: 'VALIDATION_ERROR', 401: 'AUTHENTICATION_REQUIRED', 429: 'TOO_MANY_REQUESTS' };
 
 // 응답 글을 JSON으로. 비었거나 JSON이 아니면 null
 function parseJson(text) {
@@ -116,11 +126,10 @@ function createServerApi({ fetchImpl, authHeader, sleep, retryDelays }) {
     }
     const data = parseJson(text);
     if (!response.ok) {
-      // code 없는 400(Spring ProblemDetail)은 입력 오류, 401은 로그인 만료로 봄
-      const code =
-        data?.code ||
-        (response.status === 400 ? 'VALIDATION_ERROR' : response.status === 401 ? 'AUTHENTICATION_REQUIRED' : errorCodeOf(data, response.status));
-      throw new EventsApiError(code, response.status);
+      const code = data?.code || CODE_BY_STATUS[response.status] || errorCodeOf(data, response.status);
+      // 429의 Retry-After(남은 초, 계약 03 §5.7). 다른 실패에는 쓰지 않음
+      const retryAfter = response.status === 429 ? parseRetryAfter(response.headers?.get?.('retry-after') ?? null) : null;
+      throw new EventsApiError(code, response.status, retryAfter);
     }
     return data;
   }
