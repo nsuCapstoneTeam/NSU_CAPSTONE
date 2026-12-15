@@ -304,6 +304,7 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
     void refusesWithoutCallingTheAiWhileTheKeyphraseMappingIsUnverified() throws Exception {
         String eventId = registeredId(validBody());
         song(eligibleArtist("노을밴드"), "첫 곡");
+        closeTheMappingGate();
 
         generate(eventId)
                 .andExpect(status().isServiceUnavailable())
@@ -1441,6 +1442,11 @@ class RecommendationApiIntegrationTest extends EventIntegrationTestBase {
                         true,
                         Instant.parse("2026-09-01T00:00:00Z")));
         return musicId;
+    }
+
+    /** 검증 범위가 줄었거나 매핑 버전이 달라져 관문이 닫힌 상태. 모든 선택이 범위 안이어도 닫을 수 있어야 한다. */
+    private void closeTheMappingGate() {
+        doReturn(Optional.empty()).when(mappingGate).admit(any());
     }
 
     private void openTheMappingGate() {
