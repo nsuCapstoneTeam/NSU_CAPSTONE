@@ -7,11 +7,13 @@ import PlaceMiniMap from '../map/place-mini-map.jsx';
 // 장소 패널과 행사 상세에서 같이 씁니다. 제목(h2·h3)은 쓰는 쪽에서 둡니다.
 export default function EventPlaceBlock({ event }) {
   const region = regionLabel(event.regionCode) || event.region;
+  // 체험 모드는 address, 서버 모드는 행사 응답의 장소 주소 venueAddress (NSU-229 CodeRabbit 리뷰)
+  const address = event.address || event.venueAddress || '';
   return (
     <div className="es-place-block">
       <div>
         <p className="es-venue">{event.venue}</p>
-        {event.address && <p className="es-address">{event.address}</p>}
+        {address && <p className="es-address">{address}</p>}
       </div>
       {region && (
         <span className="place-region-chip">

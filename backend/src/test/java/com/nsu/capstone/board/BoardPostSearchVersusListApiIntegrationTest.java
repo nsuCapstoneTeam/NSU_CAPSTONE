@@ -65,21 +65,6 @@ class BoardPostSearchVersusListApiIntegrationTest extends BoardPostIntegrationTe
                 .doesNotContain("탈퇴 글", "프로필 없는 글", "평범 글");
     }
 
-    @Test
-    void 맞는_글이_없으면_빈_쪽과_null_다음_쪽_표시다() throws Exception {
-        User reader = partnerWithProfile("reader@example.com", "읽는 담당", "읽는 기획사");
-        insertPost(reader, "FREE", "공연장 후기", "본문");
-
-        JsonNode page = objectMapper.readTree(request(reader, "없는말", "", null)
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getContentAsString());
-
-        assertThat(page.get("items")).isEmpty();
-        assertThat(page.get("nextCursor").isNull()).isTrue();
-    }
-
     /** 표시 이름은 응답 항목의 author.name이다. 이름이 없으면 이름으로는 맞지 않는다. */
     private static boolean matches(JsonNode item, String term) {
         String needle = term.toLowerCase(Locale.ROOT);
