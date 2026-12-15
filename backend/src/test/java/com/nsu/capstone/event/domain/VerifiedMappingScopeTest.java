@@ -57,7 +57,12 @@ class VerifiedMappingScopeTest {
                             "J01-1",
                             choices(EventType.WEDDING, List.of(), Mood.CALM, Vocal.INSTRUMENTAL),
                             "calm instrumental music for a wedding"),
-                    grant("RG-TEMPO", onlyTempo(Tempo.SLOW), onlyTempo(Tempo.MEDIUM), onlyTempo(Tempo.FAST))));
+                    grant("RG-TEMPO", onlyTempo(Tempo.SLOW), onlyTempo(Tempo.MEDIUM), onlyTempo(Tempo.FAST)),
+                    grant(
+                            "RG-VOCAL",
+                            onlyVocal(Vocal.WITH_VOCALS),
+                            onlyVocal(Vocal.MALE_VOCALS),
+                            onlyVocal(Vocal.FEMALE_VOCALS))));
 
     private static Evidence sentenceRow(String id, MusicConditions choices, String sentence) {
         return new Evidence(id, List.of(choices), sentence, SENTENCE_SOURCE);
@@ -76,6 +81,10 @@ class VerifiedMappingScopeTest {
 
     private static MusicConditions onlyTempo(Tempo tempo) {
         return new MusicConditions(null, List.of(), null, tempo, null);
+    }
+
+    private static MusicConditions onlyVocal(Vocal vocal) {
+        return new MusicConditions(null, List.of(), null, null, vocal);
     }
 
     /** 문장 근거에는 템포를 고른 선택이 없다. */
