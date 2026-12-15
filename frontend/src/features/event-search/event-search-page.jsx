@@ -535,7 +535,7 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
               </div>
               <RegionMap
                 level={province}
-                counts={IS_SERVER ? districtCounts(regions, province) : countMap(EVENTS, province)}
+                counts={IS_SERVER ? districtCounts(regions, province) : countMap(matched, province)}
                 selected={district}
                 onSelect={pickDistrict}
                 markers={markers}
