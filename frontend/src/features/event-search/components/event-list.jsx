@@ -8,7 +8,7 @@ import { dateParts, shortRegion } from '../event-search.js';
 // title: '서울특별시' 또는 '전체 지역', events: 지금 보이는 행사, total: 그 지역 전체 행사 수
 // onMore: 더 보기, onClearRegion: 지역 칩의 ✕ (한 단계 넓은 지역으로), clearLabel: 빈 목록의 되돌리기 버튼 이름
 // hasMore: 더 볼 행사가 있는지 (서버 모드는 nextCursor로 정함, NSU-229). 없으면 total로 정함
-// moreBusy: 더 보기를 받는 중, moreError: 더 보기 실패 문구
+// moreBusy: 더 보기를 받는 중, moreError: 더 보기 실패 문구, moreAction: 실패 문구 옆 버튼 { label, onClick } (로그인 만료)
 // onOpen(id): 행을 누름
 // pinNumbers: { 행사 id: 번호 } 행 앞에 지도 핀과 같은 번호를 붙임 (NSU-117). null이면 번호 없음
 //   번호가 없는 행사는 좌표가 없어 지도에 핀이 없는 행사 ('지도 위치 없음')
@@ -22,6 +22,7 @@ export default function EventList({
   hasMore = null,
   moreBusy = false,
   moreError = '',
+  moreAction = null,
   regionSelected,
   clearLabel = '전체 지역 보기',
   onClearRegion,
@@ -158,7 +159,7 @@ export default function EventList({
           })}
         </ul>
       ) : null}
-      {events.length > 0 && (hasMore ?? total > events.length) && (
+      {(hasMore ?? (events.length > 0 && total > events.length)) && (
         <button
           type="button"
           className="es-more"
@@ -179,12 +180,26 @@ export default function EventList({
           role="alert"
         >
           {moreError}
+          {moreAction && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={moreAction.onClick}
+            >
+              {moreAction.label}
+            </button>
+          )}
         </p>
       )}
-      {total === 0 && events.length === 0 && (
+      {/* 빈 상태는 보여 줄 행사로 판단 (건수와 목록을 따로 받아 건수는 있는데 행사가 그사이 빠질 수 있음, CodeRabbit 리뷰) */}
+      {events.length === 0 && !hasMore && (
         <div className="empty-state es-empty">
-          <h3>이 지역에는 아직 공개 행사가 없어요.</h3>
-          <p>지도에서 다른 지역을 고르거나 더 넓은 지역의 행사를 둘러보세요.</p>
+          <h3>{total === 0 ? '이 지역에는 아직 공개 행사가 없어요.' : '지금 보여 줄 행사가 없어요.'}</h3>
+          <p>
+            {total === 0
+              ? '지도에서 다른 지역을 고르거나 더 넓은 지역의 행사를 둘러보세요.'
+              : '그사이 행사가 취소되거나 시작했을 수 있어요. 다른 지역의 행사를 둘러보세요.'}
+          </p>
           <button
             type="button"
             className="secondary"

@@ -17,7 +17,11 @@ export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi 
   const [attempt, setAttempt] = useState(0);
   const [countsAttempt, setCountsAttempt] = useState(0);
   const listSeq = useRef(0);
-  const listKey = `${regionCode}|${attempt}`;
+  // 지역을 바꿀 때마다 올리는 세대. A → B → A로 돌아와도 예전 A의 결과를 새 A로 보지 않게 (CodeRabbit 리뷰)
+  const [region, setRegion] = useState({ code: regionCode, gen: 0 });
+  if (region.code !== regionCode) setRegion({ code: regionCode, gen: region.gen + 1 });
+  const regionGen = region.code === regionCode ? region.gen : region.gen + 1;
+  const listKey = `${regionGen}|${attempt}`;
   const loading = enabled && api ? 'loading' : 'idle';
   const list = listState.key === listKey ? listState : { ...EMPTY_LIST, status: loading };
   const counts = countsState.key === countsAttempt ? countsState : { ...EMPTY_COUNTS, status: loading };
@@ -26,7 +30,7 @@ export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi 
   useEffect(() => {
     if (!enabled || !api) return undefined;
     const seq = (listSeq.current += 1);
-    const key = `${regionCode}|${attempt}`;
+    const key = listKey;
     let stale = false;
     api.search({ regionCode }).then(
       (page) => {
@@ -39,7 +43,7 @@ export function useEventSearch({ enabled, regionCode = '', api = eventSearchApi 
     return () => {
       stale = true;
     };
-  }, [enabled, api, regionCode, attempt]);
+  }, [enabled, api, regionCode, listKey]);
 
   // 지역별 행사 수: 처음과 다시 시도할 때 (전국 기준). 목록의 [다시 시도]도 함께 다시 받는다
   useEffect(() => {

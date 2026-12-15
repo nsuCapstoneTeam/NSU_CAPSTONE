@@ -110,17 +110,35 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
   const current = placeId ? ((IS_SERVER ? list : EVENTS).find((e) => e.id === placeId) ?? null) : null;
   const nationCounts = IS_SERVER ? provinceCounts(regions) : NATION_COUNTS;
   const nationTotal = IS_SERVER ? countIn(regions) : EVENTS.length;
+  // 지역별 행사 수와 더 보기의 실패 안내 (목록과 같은 정책: 스위치 꺼짐·로그인 만료는 다시 시도 없음, CodeRabbit 리뷰)
+  const countsError = IS_SERVER && search.counts.status === 'error' ? { ...searchErrorOf(search.counts.error), code: search.counts.error?.code } : null;
+  // 스위치가 꺼졌으면 목록 자리가 이미 안내하므로 지도 머리에는 따로 쓰지 않음
+  const countsNote = !countsError || countsError.code === 'EVENT_SEARCH_UNAVAILABLE' ? '' : countsError.retry ? '지역별 행사 수를 불러오지 못했어요.' : countsError.text;
+  const moreFailure = IS_SERVER && search.list.more === 'error' ? { ...searchErrorOf(search.list.moreError), code: search.list.moreError?.code } : null;
+  const loginAction = { label: '로그인하기', onClick: onLogin };
+  const countsAction = !countsError
+    ? null
+    : countsError.retry
+      ? { label: '다시 시도', onClick: search.retryCounts }
+      : countsError.code === 'AUTHENTICATION_REQUIRED'
+        ? loginAction
+        : null;
+
   // [더 보기] 뒤 포커스를 옮길 새 첫 행의 자리 (서버 모드는 응답이 온 뒤에 옮김)
+  // 받은 페이지에 새 행이 없으면(남은 행사가 그사이 빠짐) 목록 제목으로, 다시 시도할 수 없는 실패면 목록 제목으로 (CodeRabbit 리뷰)
   const moreFrom = useRef(null);
   const focusMoreRow = useEffectEvent(() => {
+    if (moreFrom.current == null || search.list.more === 'loading') return;
     const first = list[moreFrom.current];
-    if (!first) return;
+    const failed = search.list.more === 'error';
     moreFrom.current = null;
-    document.getElementById(`es-row-${first.id}`)?.focus({ preventScroll: true });
+    if (first) document.getElementById(`es-row-${first.id}`)?.focus({ preventScroll: true });
+    else if (!failed || !moreFailure?.retry) document.getElementById('es-list-title')?.focus({ preventScroll: true });
+    // 다시 시도할 수 있는 실패는 [더 보기] 버튼에 포커스가 그대로 남음
   });
   useEffect(() => {
-    if (moreFrom.current != null) focusMoreRow();
-  }, [list.length]);
+    focusMoreRow();
+  }, [list.length, search.list.more]);
   const title = district
     ? `${shortName(province)} ${districtName(district)}`
     : province
@@ -373,9 +391,10 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
       events={shown}
       total={total}
       onMore={showMore}
-      hasMore={IS_SERVER ? Boolean(search.list.nextCursor) : null}
+      hasMore={IS_SERVER ? Boolean(search.list.nextCursor) && (!moreFailure || moreFailure.retry) : null}
       moreBusy={IS_SERVER && search.list.more === 'loading'}
-      moreError={IS_SERVER && search.list.more === 'error' ? '행사를 더 불러오지 못했어요. 다시 눌러 주세요.' : ''}
+      moreError={!moreFailure ? '' : moreFailure.retry ? '행사를 더 불러오지 못했어요. 다시 눌러 주세요.' : moreFailure.text}
+      moreAction={moreFailure?.code === 'AUTHENTICATION_REQUIRED' ? loginAction : null}
       regionSelected={Boolean(province)}
       clearLabel={district ? `${shortName(province)} 전체 보기` : '전체 지역 보기'}
       onClearRegion={clearRegion}
@@ -436,16 +455,14 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
                   {provinceName(province)}
                 </h2>
                 <p>
-                  {IS_SERVER && search.counts.status === 'error'
-                    ? '지역별 행사 수를 불러오지 못했어요.'
-                    : '시·군·구를 누르면 그 지역 행사만, 번호 핀을 누르면 그 행사 장소를 보여요'}
-                  {IS_SERVER && search.counts.status === 'error' && (
+                  {countsNote || '시·군·구를 누르면 그 지역 행사만, 번호 핀을 누르면 그 행사 장소를 보여요'}
+                  {countsNote && countsAction && (
                     <button
                       type="button"
                       className="text-button es-counts-retry"
-                      onClick={search.retryCounts}
+                      onClick={countsAction.onClick}
                     >
-                      다시 시도
+                      {countsAction.label}
                     </button>
                   )}
                 </p>
@@ -480,21 +497,15 @@ export default function EventSearch({ notify, role = null, onLogin, onMyPage }) 
                 지역별 행사
               </h2>
               <p>
-                {IS_SERVER
-                  ? search.counts.status === 'error'
-                    ? '지역별 행사 수를 불러오지 못했어요.'
-                    : countsReady
-                      ? `행사 ${nationTotal}건`
-                      : ''
-                  : `공개 행사 ${nationTotal}건`}
-                {/* 지역별 행사 수만 실패했을 때도 다시 받을 수 있게 (목록과 따로, Codex 리뷰) */}
-                {IS_SERVER && search.counts.status === 'error' && (
+                {IS_SERVER ? (countsError ? countsNote : countsReady ? `행사 ${nationTotal}건` : '') : `공개 행사 ${nationTotal}건`}
+                {/* 지역별 행사 수만 실패했을 때도 다시 받거나 다시 로그인할 수 있게 (목록과 따로, Codex·CodeRabbit 리뷰) */}
+                {countsNote && countsAction && (
                   <button
                     type="button"
                     className="text-button es-counts-retry"
-                    onClick={search.retryCounts}
+                    onClick={countsAction.onClick}
                   >
-                    다시 시도
+                    {countsAction.label}
                   </button>
                 )}
               </p>
