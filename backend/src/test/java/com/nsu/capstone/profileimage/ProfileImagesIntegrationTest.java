@@ -10,11 +10,14 @@ import com.nsu.capstone.StatementCountingConfiguration;
 import com.nsu.capstone.StatementLog;
 import com.nsu.capstone.identity.domain.User;
 import com.nsu.capstone.identity.domain.UserRole;
+import com.zaxxer.hikari.HikariDataSource;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +44,9 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
 
     @Autowired
     private TransactionTemplate transaction;
+
+    @Autowired
+    private DataSource dataSource;
 
     @MockitoSpyBean
     private ProfileImageTable table;
@@ -75,6 +81,18 @@ class ProfileImagesIntegrationTest extends ProfileImageStorageIntegrationTestBas
 
         assertThat(statements.count()).isEqualTo(1);
         assertThat(urls).containsOnlyKeys(artist.getId());
+    }
+
+    @Test
+    void 아티스트_목록을_연결_풀_크기보다_많이_읽어도_매번_이미지를_준다() throws SQLException {
+        insertImage(artist);
+        int poolSize = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+
+        for (int call = 1; call <= poolSize + 1; call++) {
+            assertThat(profileImages.ofArtists(List.of(artist.getId())))
+                    .as("%d번째 조회", call)
+                    .containsOnlyKeys(artist.getId());
+        }
     }
 
     @Test

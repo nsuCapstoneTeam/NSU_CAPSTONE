@@ -72,6 +72,7 @@ class ProfileImageTable {
                         + " WHERE p.user_id = ANY(:artistIds) AND u.role = 'ARTIST' AND u.status = 'ACTIVE'")
                 .param("artistIds", artistIds.toArray(UUID[]::new))
                 .query((row, index) -> Map.entry(row.getObject("user_id", UUID.class), row.getString("object_key")))
+                .list()
                 .stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
