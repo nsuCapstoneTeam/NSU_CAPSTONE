@@ -1,5 +1,6 @@
 package com.nsu.capstone.global.codestyle;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -29,7 +30,7 @@ final class JdbcAccessFiles {
         List<String> failures = new ArrayList<>();
         Set<String> usingJdbc = new TreeSet<>();
         for (Path file : mainSources(backendRoot)) {
-            String path = backendRoot.relativize(file).toString();
+            String path = key(backendRoot.relativize(file));
             String source = read(file);
             if (JdbcAccessChecker.usesJdbc(source)) {
                 usingJdbc.add(path);
@@ -58,7 +59,13 @@ final class JdbcAccessFiles {
                 .lines()
                 .map(String::strip)
                 .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                .map(line -> key(Path.of(line)))
                 .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /** 운영체제와 표기(`./`, 겹친 구분자)가 달라도 같은 파일은 같은 문자열이 되게 `/`로 이은 경로로 바꾼다. */
+    private static String key(Path path) {
+        return path.normalize().toString().replace(File.separatorChar, '/');
     }
 
     private static List<Path> mainSources(Path backendRoot) {

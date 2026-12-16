@@ -68,6 +68,15 @@ class JdbcAccessFilesTest {
     }
 
     @Test
+    void 허용_목록의_경로_표기가_달라도_같은_파일이면_같은_것으로_본다() throws IOException {
+        write("src/main/java/sample/FooTable.java", JDBC_SOURCE);
+
+        List<String> failures = JdbcAccessFiles.check(root, "src/main/java/./sample//FooTable.java\n");
+
+        assertThat(failures).isEmpty();
+    }
+
+    @Test
     void 허용_목록에_있지만_JDBC를_쓰지_않거나_없는_파일은_목록에서_지우라며_실패한다() throws IOException {
         write("src/main/java/sample/Plain.java", PLAIN_SOURCE);
 
