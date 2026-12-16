@@ -1,0 +1,42 @@
+# JDBC 직접 접근 허용 목록. backend/ 기준 경로, 한 줄에 파일 하나.
+# JdbcClient·JdbcTemplate 같은 JDBC 도구를 쓰는 src/main/java 파일은 이 목록에 있어야 한다. 목록 밖 파일이 쓰면 JdbcAccessFilesTest가 실패한다.
+# 목록의 파일이 더는 JDBC를 쓰지 않아도 실패한다. 옮기거나 지운 파일은 같은 PR에서 이 목록에서도 지운다.
+# 새 데이터 접근은 JPA로 쓴다(jpa-practice 스킬, NSU-270). JDBC를 꼭 써야 하면 사용자 결정을 받은 뒤에만 더한다.
+# 닫지 않는 스트림(.query(..).stream(), queryForStream) 금지는 이 목록과 상관없이 모든 파일에 적용된다.
+# 기준: origin/main 52f9aa7f의 JdbcClient 32개 파일(JdbcTemplate을 쓰는 recommendation/result/ResultTable 포함).
+
+# 김동엽 파일 30개: NSU-270에서 JPA로 옮긴다. 옮긴 PR이 해당 줄을 지운다.
+src/main/java/com/nsu/capstone/admin/auth/AdminAccessRecordRepository.java
+src/main/java/com/nsu/capstone/admin/auth/AdminKeyRepository.java
+src/main/java/com/nsu/capstone/artist/airecommendation/AiConsentTable.java
+src/main/java/com/nsu/capstone/artist/performancevideo/PerformanceVideoLinkRepository.java
+src/main/java/com/nsu/capstone/artist/profile/ArtistProfileTable.java
+src/main/java/com/nsu/capstone/artist/schedule/ArtistScheduleTable.java
+src/main/java/com/nsu/capstone/board/application/BoardPostStore.java
+src/main/java/com/nsu/capstone/comment/application/EventCommentStore.java
+src/main/java/com/nsu/capstone/identity/application/AccountWriteAccess.java
+src/main/java/com/nsu/capstone/identity/application/ArtistWriteAccess.java
+src/main/java/com/nsu/capstone/music/AudioRegistrationTable.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFileSweepConfig.java
+src/main/java/com/nsu/capstone/music/DeletedMusicFiles.java
+src/main/java/com/nsu/capstone/music/MusicConfig.java
+src/main/java/com/nsu/capstone/music/MusicTable.java
+src/main/java/com/nsu/capstone/music/MusicTransactions.java
+src/main/java/com/nsu/capstone/music/RegistrationSendGate.java
+src/main/java/com/nsu/capstone/offer/repository/OfferTable.java
+src/main/java/com/nsu/capstone/partner/profile/repository/EventPartnerProfileRepository.java
+src/main/java/com/nsu/capstone/partner/savedartist/repository/SavedArtistTable.java
+src/main/java/com/nsu/capstone/profileimage/ProfileImageTable.java
+src/main/java/com/nsu/capstone/recommendation/result/AudioUrlIssuanceTable.java
+src/main/java/com/nsu/capstone/recommendation/result/JdbcMusicCatalog.java
+src/main/java/com/nsu/capstone/recommendation/result/ResultTable.java
+src/main/java/com/nsu/capstone/stageplan/StagePlanTable.java
+src/main/java/com/nsu/capstone/verification/evidence/AdminEvidenceLedger.java
+src/main/java/com/nsu/capstone/verification/evidence/EvidenceVerificationSource.java
+src/main/java/com/nsu/capstone/verification/evidence/wish/EvidenceVerificationWishTable.java
+src/main/java/com/nsu/capstone/verification/externalaccount/repository/ExternalAccountRepository.java
+src/main/java/com/nsu/capstone/verification/identity/IdentityVerificationRepository.java
+
+# 강석윤 님 파일 2개: 옮기지 않는다.
+src/main/java/com/nsu/capstone/identity/security/WithdrawnAccounts.java
+src/main/java/com/nsu/capstone/identity/withdrawal/AccountWithdrawalService.java
