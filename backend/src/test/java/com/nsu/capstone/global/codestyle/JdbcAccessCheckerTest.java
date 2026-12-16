@@ -76,6 +76,28 @@ class JdbcAccessCheckerTest {
         assertThat(JdbcAccessChecker.unclosedStreamLines(source)).containsExactly(3);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "jdbc.sql(\"select 1\").query(String.class).stream /* rows */ ()",
+                "jdbc.sql(\"select 1\").query(String.class).stream ()",
+                "jdbcTemplate.queryForStream /* rows */ (\"select 1\", mapper)",
+                "jdbc.sql(\"select 1\").query(String.class).\\u0073tream()",
+                "jdbcTemplate.queryFor\\u0053tream(\"select 1\", mapper)",
+            })
+    void 이름과_괄호_사이의_공백_주석이나_이름의_유니코드_이스케이프가_있어도_닫지_않는_스트림으로_본다(String call) {
+        String source = "class A { void run() { " + call + "; } }";
+
+        assertThat(JdbcAccessChecker.unclosedStreamLines(source)).containsExactly(1);
+    }
+
+    @Test
+    void 이름에_유니코드_이스케이프가_있어도_JDBC로_본다() {
+        String source = "class A { \\u004AdbcClient client; }";
+
+        assertThat(JdbcAccessChecker.usesJdbc(source)).isTrue();
+    }
+
     @Test
     void 메모리_목록의_stream은_허용한다() {
         String source = """

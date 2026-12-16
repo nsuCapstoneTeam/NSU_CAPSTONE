@@ -39,7 +39,7 @@ final class JdbcAccessChecker {
 
     /** @return 소스가 JdbcClient 계열 타입을 쓰면 true. 주석과 문자열 안의 이름은 세지 않는다. */
     static boolean usesJdbc(String source) {
-        if (!source.contains("Jdbc") && !source.contains("jdbc")) {
+        if (!source.contains("Jdbc") && !source.contains("jdbc") && !hasUnicodeEscape(source)) {
             return false; // 모든 대상 이름과 import 경로에 들어 있는 글자가 없으면 파싱하지 않는다(전체 파일 검사 시간을 줄인다)
         }
         boolean[] found = {false};
@@ -70,8 +70,9 @@ final class JdbcAccessChecker {
 
     /** @return 닫지 않는 스트림을 만드는 호출의 줄 번호 */
     static List<Integer> unclosedStreamLines(String source) {
-        if (!source.contains("tream(")) {
-            return List.of(); // stream( 과 queryForStream( 이 없으면 파싱하지 않는다
+        boolean mayCall = source.contains("queryForStream") || (source.contains("query") && source.contains("stream"));
+        if (!mayCall && !hasUnicodeEscape(source)) {
+            return List.of(); // 대상 이름이 없으면 파싱하지 않는다(이름과 괄호 사이에 공백·주석이 와도 이름은 붙어 있다)
         }
         JavacTask task = task(source);
         SourcePositions positions = Trees.instance(task).getSourcePositions();
@@ -101,6 +102,11 @@ final class JdbcAccessChecker {
                 && select.getExpression() instanceof MethodInvocationTree receiver
                 && receiver.getMethodSelect() instanceof MemberSelectTree query
                 && query.getIdentifier().contentEquals("query");
+    }
+
+    /** 이름을 유니코드 이스케이프(백슬래시 u와 16진수 4자리)로 쓰면 글자 그대로 찾을 수 없다. 그런 소스는 거르지 않고 파싱한다. */
+    private static boolean hasUnicodeEscape(String source) {
+        return source.contains("\\u");
     }
 
     private static JavacTask task(String source) {
