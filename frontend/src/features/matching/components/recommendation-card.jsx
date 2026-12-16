@@ -132,7 +132,8 @@ export default function RecommendationCard({ item, expanded, onToggle, genres = 
         </g>
       </svg>
 
-      {/* 카드 몸통의 음파: 들리는 소리에 맞춰 가운데부터 퍼지며 움직인다 (꾸밈, 실제 음원 분석 아님) */}
+      {/* 카드 몸통의 음파: 재생하는 동안 가운데부터 퍼지며 움직인다 (꾸밈, 실제 음원 분석 아님)
+          체험 모드는 박자 소리의 크기, 서버 모드는 재생 위치로 만든 박자 모양을 따른다 (NSU-269) */}
       {player?.active && (
         <span
           className="rec-viz"
