@@ -1,0 +1,14 @@
+plugins { id 'java' }
+repositories { mavenCentral() }
+dependencies {
+    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+// jDry, propsDir, excl은 README의 dry-run 경로와 제외 실행에서만 켠다.
+tasks.named('test', Test) { t ->
+    t.useJUnitPlatform()
+    if (project.hasProperty('jDry')) t.systemProperty('junit.platform.execution.dryRun.enabled', 'true')
+    if (project.hasProperty('propsDir')) t.classpath += project.files(project.property('propsDir'))
+    if (project.hasProperty('excl')) t.filter.excludeTestsMatching(project.property('excl'))
+}
