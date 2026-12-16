@@ -98,6 +98,30 @@ class JdbcAccessCheckerTest {
         assertThat(JdbcAccessChecker.usesJdbc(source)).isTrue();
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "queryForStream(\"select 1\", mapper)",
+                "this.queryForStream(\"select 1\", mapper)",
+            })
+    void 수신자가_없어도_queryForStream은_닫지_않는_스트림으로_본다(String call) {
+        String source = "class A extends JdbcTemplate { void run() { " + call + "; } }";
+
+        assertThat(JdbcAccessChecker.unclosedStreamLines(source)).containsExactly(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "(jdbc.sql(\"select 1\").query(String.class)).stream().toList()",
+                "((jdbc.sql(\"select 1\").query(String.class))).stream().toList()",
+            })
+    void query_결과를_괄호로_감싸도_닫지_않는_스트림으로_본다(String call) {
+        String source = "class A { void run() { " + call + "; } }";
+
+        assertThat(JdbcAccessChecker.unclosedStreamLines(source)).containsExactly(1);
+    }
+
     @Test
     void 메모리_목록의_stream은_허용한다() {
         String source = """

@@ -1,10 +1,12 @@
 package com.nsu.capstone.global.codestyle;
 
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreeScanner;
@@ -81,10 +83,8 @@ final class JdbcAccessChecker {
             new TreeScanner<Void, Void>() {
                 @Override
                 public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-                    if (node.getMethodSelect() instanceof MemberSelectTree select
-                            && (isStreamOfQuery(node, select)
-                                    || select.getIdentifier().contentEquals("queryForStream"))) {
-                        long end = positions.getEndPosition(unit, select);
+                    if (isUnclosedStream(node)) {
+                        long end = positions.getEndPosition(unit, node.getMethodSelect());
                         lines.add((int) unit.getLineMap().getLineNumber(end));
                     }
                     return super.visitMethodInvocation(node, unused);
@@ -94,14 +94,34 @@ final class JdbcAccessChecker {
         return lines;
     }
 
+    /** {@code .query(..).stream()}이나 {@code queryForStream(..)}이다. 수신자 없이 부르는 {@code queryForStream}도 같다. */
+    private static boolean isUnclosedStream(MethodInvocationTree call) {
+        boolean queryForStream = switch (call.getMethodSelect()) {
+            case MemberSelectTree select -> select.getIdentifier().contentEquals("queryForStream");
+            case IdentifierTree name -> name.getName().contentEquals("queryForStream");
+            default -> false;
+        };
+        return queryForStream
+                || (call.getMethodSelect() instanceof MemberSelectTree select && isStreamOfQuery(call, select));
+    }
+
     /** {@code .query(..).stream()} 꼴이다. 줄이 나뉘어도 구문 트리에서는 같은 호출이다. */
     // shortcut: 타입을 풀지 않고 호출 모양만 본다. query(..) 결과를 변수에 담았다가 그 변수의 stream()을 부르는 꼴은 못 잡는다, 그런 코드가 나오면 타입을 풀어 검사하도록 올린다
     private static boolean isStreamOfQuery(MethodInvocationTree call, MemberSelectTree select) {
         return select.getIdentifier().contentEquals("stream")
                 && call.getArguments().isEmpty()
-                && select.getExpression() instanceof MethodInvocationTree receiver
+                && withoutParentheses(select.getExpression()) instanceof MethodInvocationTree receiver
                 && receiver.getMethodSelect() instanceof MemberSelectTree query
                 && query.getIdentifier().contentEquals("query");
+    }
+
+    /** {@code (a.query(..)).stream()}처럼 괄호로 감싼 수신자는 괄호를 벗겨서 본다. 겹쳐도 같다. */
+    private static ExpressionTree withoutParentheses(ExpressionTree expression) {
+        ExpressionTree current = expression;
+        while (current instanceof ParenthesizedTree parenthesized) {
+            current = parenthesized.getExpression();
+        }
+        return current;
     }
 
     /** 이름을 유니코드 이스케이프(백슬래시 u와 16진수 4자리)로 쓰면 글자 그대로 찾을 수 없다. 그런 소스는 거르지 않고 파싱한다. */
