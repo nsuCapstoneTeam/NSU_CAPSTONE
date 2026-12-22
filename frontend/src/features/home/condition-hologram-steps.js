@@ -19,6 +19,11 @@ export function holoTimes(count) {
   return times;
 }
 
+// 모두 통과 모습의 step (움직임 줄이기에서 바로 보여 줌)
+export function holoDoneStep(count) {
+  return count * PHASES.length + 1;
+}
+
 // step 0: 꺼짐, 1~count×2: 조건마다 확인 중, 통과, 그 뒤: 모두 통과
 // 반환: { on: 홀로그램 켜짐, lit: 통과한 조건 수, current: 빔 위에 보여 줄 조건 번호(없으면 null),
 //        phase: 'check' | 'pass' | null, done }

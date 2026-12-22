@@ -310,7 +310,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <div className="tt-why">
             <h4>왜 이 곡이 목록에 있어요?</h4>
             <ul
-              className="tt-checks"
+              className={`tt-checks${holo.done ? ' is-done' : ''}`}
               aria-label="1위 곡이 통과한 필수 조건"
             >
               {PASSED.map((name, i) => (

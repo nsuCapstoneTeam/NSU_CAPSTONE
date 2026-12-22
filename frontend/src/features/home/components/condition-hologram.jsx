@@ -115,22 +115,19 @@ function Check({ size }) {
 // 홈 03 '필수 조건' 장면의 홀로그램 조건판 (NSU-271, Figma '홈 03 필수 조건 · 홀로그램 구성 (자동 재생)')
 // 바닥판 층(turntable-layer.jsx) 안에 그림과 같은 좌표(500×700)로 겹쳐 그려, 바닥판이 뜨고 내리는 움직임을 같이 따라감
 // - 바닥판 홈 가운데 한 점(HOLO_CENTER)을 기준으로 원 6겹, 빛 웅덩이, 빛기둥, 아이콘, 조건 이름을 그림
-// - 조건마다 확인 중(아이콘이 흐리고 램프가 깜빡임) → 통과(체크 배지, 램프·칩 켜짐) → 다음 조건
+// - 조건마다 확인 중(아이콘이 흐리고 램프가 깜빡임) → 통과(하늘색 체크 배지, 램프·칩 켜짐) → 다음 조건
+// - 모두 통과하면 빛, 램프, 'n / n'이 하늘색에서 핫핑크로 바뀜
 // - 원 선 5줄에는 안쪽부터 민트 빛이 퍼지는 파형이 돌고, 조건이 통과할 때마다 한 번 더 세게 퍼짐
 // - 판 앞쪽 램프와 글 블록의 칩이 같은 순서로 켜짐 (use-condition-hologram.js)
 // - 움직임은 transform과 opacity만 씀 (track-matching.css). 그림이라 화면 읽기에서 숨기고, 조건은 글 블록 목록으로 읽힘
 // frame: useConditionHologram 결과, codes: 조건 코드(아이콘), names: 조건 이름 (codes와 같은 순서)
-export default function ConditionHologram({ frame, codes, names }) {
-  const id = useId();
-  const lamps = lampPoints(names.length);
-  const className = ['tt-art', 'tt-holo', frame.on && 'is-on', frame.done && 'is-done'].filter(Boolean).join(' ');
+// 빛 한 벌 (홈 밝힘, 원 선 파형, 빛 웅덩이, 빛기둥, 빛 알갱이). 색은 감싼 묶음의 --holo를 따름
+// 확인하는 동안은 하늘색 벌, 모두 통과하면 핫핑크 벌이 opacity로 겹쳐 바뀜 (색 값 자체는 움직이지 않음)
+// 그라데이션 색은 정의된 자리의 --holo를 쓰므로, 벌마다 defs를 따로 둠 (id: tone)
+function HoloLight({ id, frame }) {
+  const url = (name) => `url(#${id}-${name})`;
   return (
-    <svg
-      className={className}
-      viewBox="0 0 500 700"
-      style={{ '--holo-wave-ms': `${WAVE_MS}ms` }}
-      aria-hidden="true"
-    >
+    <>
       <defs>
         <radialGradient id={`${id}-glow`}>
           <stop
@@ -231,7 +228,86 @@ export default function ConditionHologram({ frame, codes, names }) {
           <feGaussianBlur stdDeviation="3" />
         </filter>
       </defs>
+      <g transform={PLANE}>
+        <circle
+          r={HOLO_RADIUS}
+          fill={url('glow')}
+        />
+        {/* 파형: 안쪽 줄부터 늦게 켜져 빛이 바깥으로 퍼짐 */}
+        {WAVE_RADII.map((r, i) => (
+          <circle
+            key={r}
+            className="tt-holo-wave"
+            r={r}
+            style={{ animationDelay: `${i * WAVE_LAG_MS}ms` }}
+          />
+        ))}
+        {/* 조건이 통과할 때와 모두 통과했을 때 한 번 더 세게 (key가 바뀌면 처음부터) */}
+        {frame.playing && frame.lit > 0 && (
+          <g key={`${frame.lit}-${frame.done}`}>
+            {WAVE_RADII.map((r, i) => (
+              <circle
+                key={r}
+                className="tt-holo-wave is-burst"
+                r={r}
+                style={{ animationDelay: `${i * WAVE_LAG_MS}ms` }}
+              />
+            ))}
+          </g>
+        )}
+      </g>
+      <ellipse
+        cx={CX}
+        cy={CY + 2}
+        rx="92"
+        ry="24"
+        fill={url('pool')}
+      />
+      <path
+        d={BEAM_OUTER}
+        fill={url('beam')}
+        filter={url('soft')}
+      />
+      <path
+        className="tt-holo-core"
+        d={BEAM_CORE}
+        fill={url('core')}
+        filter={url('softer')}
+      />
+      <ellipse
+        className="tt-holo-base"
+        cx={CX}
+        cy={CY + 1}
+        rx="46"
+        ry="9"
+        fill={url('pool')}
+      />
+      {SPARKS.map(([dx, dy, delay]) => (
+        <rect
+          key={`${dx}:${dy}`}
+          className="tt-holo-spark"
+          x={CX + dx}
+          y={CY + dy}
+          width="1.4"
+          height="3"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </>
+  );
+}
 
+export default function ConditionHologram({ frame, codes, names }) {
+  const id = useId();
+  const lamps = lampPoints(names.length);
+  const className = ['tt-art', 'tt-holo', frame.on && 'is-on', frame.done && 'is-done'].filter(Boolean).join(' ');
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 500 700"
+      style={{ '--holo-wave-ms': `${WAVE_MS}ms` }}
+      aria-hidden="true"
+    >
       {/* 바닥판 홈 위의 원 6겹: 맨 바깥 테두리와 레코드 홈 같은 선 */}
       <g transform={PLANE}>
         {GROOVE_RADII.map((r, i) => (
@@ -244,71 +320,18 @@ export default function ConditionHologram({ frame, codes, names }) {
       </g>
 
       <g className="tt-holo-light">
-        <g transform={PLANE}>
-          <circle
-            r={HOLO_RADIUS}
-            fill={`url(#${id}-glow)`}
+        <g className="tt-holo-tone is-sky">
+          <HoloLight
+            id={`${id}-sky`}
+            frame={frame}
           />
-          {/* 파형: 안쪽 줄부터 늦게 켜져 빛이 바깥으로 퍼짐 */}
-          {WAVE_RADII.map((r, i) => (
-            <circle
-              key={r}
-              className="tt-holo-wave"
-              r={r}
-              style={{ animationDelay: `${i * WAVE_LAG_MS}ms` }}
-            />
-          ))}
-          {/* 조건이 켜질 때마다 한 번 더 세게 (key가 바뀌면 처음부터) */}
-          {frame.playing && frame.lit > 0 && (
-            <g key={frame.lit}>
-              {WAVE_RADII.map((r, i) => (
-                <circle
-                  key={r}
-                  className="tt-holo-wave is-burst"
-                  r={r}
-                  style={{ animationDelay: `${i * WAVE_LAG_MS}ms` }}
-                />
-              ))}
-            </g>
-          )}
         </g>
-        <ellipse
-          cx={CX}
-          cy={CY + 2}
-          rx="92"
-          ry="24"
-          fill={`url(#${id}-pool)`}
-        />
-        <path
-          d={BEAM_OUTER}
-          fill={`url(#${id}-beam)`}
-          filter={`url(#${id}-soft)`}
-        />
-        <path
-          className="tt-holo-core"
-          d={BEAM_CORE}
-          fill={`url(#${id}-core)`}
-          filter={`url(#${id}-softer)`}
-        />
-        <ellipse
-          className="tt-holo-base"
-          cx={CX}
-          cy={CY + 1}
-          rx="46"
-          ry="9"
-          fill={`url(#${id}-pool)`}
-        />
-        {SPARKS.map(([dx, dy, delay]) => (
-          <rect
-            key={`${dx}:${dy}`}
-            className="tt-holo-spark"
-            x={CX + dx}
-            y={CY + dy}
-            width="1.4"
-            height="3"
-            style={{ animationDelay: `${delay}ms` }}
+        <g className="tt-holo-tone is-pink">
+          <HoloLight
+            id={`${id}-pink`}
+            frame={frame}
           />
-        ))}
+        </g>
 
         {names.map((name, i) => (
           <g
@@ -317,7 +340,7 @@ export default function ConditionHologram({ frame, codes, names }) {
           >
             <g transform={`translate(${CX} ${ICON_Y})`}>
               <ConditionIcon code={codes[i]} />
-              {/* 통과 표시: 아이콘 오른쪽 아래 민트 체크 배지 */}
+              {/* 통과 표시: 아이콘 오른쪽 아래 하늘색 체크 배지 */}
               <g transform={`translate(${ICONS[codes[i]]?.fill ? 40 : 26} 15)`}>
                 <g className="tt-holo-badge">
                   <circle
@@ -355,7 +378,7 @@ export default function ConditionHologram({ frame, codes, names }) {
         </g>
       </g>
 
-      {/* 조건 램프: 켜진 조건은 민트 원과 체크 */}
+      {/* 조건 램프: 통과한 조건은 하늘색 원과 체크, 모두 통과하면 핫핑크로 겹쳐 바뀜 */}
       {lamps.map(([x, y], i) => (
         <g
           key={`${x}:${y}`}
@@ -377,6 +400,21 @@ export default function ConditionHologram({ frame, codes, names }) {
             r="8.5"
           />
           <g className="tt-holo-lamp-on">
+            <circle
+              className="tt-holo-lamp-ring is-on"
+              r="11"
+            />
+            <circle
+              className="tt-holo-lamp-lit"
+              r="8.5"
+            />
+            <Check size={4} />
+          </g>
+          <g className="tt-holo-lamp-on is-done">
+            <circle
+              className="tt-holo-lamp-ring is-on"
+              r="11"
+            />
             <circle
               className="tt-holo-lamp-lit"
               r="8.5"

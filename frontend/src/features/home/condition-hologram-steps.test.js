@@ -6,6 +6,7 @@ import {
   HOLO_ON_MS,
   HOLO_RADIUS,
   PHASE_MS,
+  holoDoneStep,
   holoFrame,
   holoTimes,
   lampPoints,
@@ -20,6 +21,14 @@ test('조건마다 확인 중, 통과를 거쳐 다음으로 넘어가고, 모�
   assert.deepEqual(holoFrame(10, 5), { on: true, lit: 5, current: 4, phase: 'pass', done: false });
   assert.deepEqual(holoFrame(11, 5), { on: true, lit: 5, current: null, phase: null, done: true });
   assert.deepEqual(holoFrame(99, 5), holoFrame(11, 5));
+});
+
+test('움직임 줄이기에서 보여 줄 step은 모두 통과이고, 마지막 시각의 step과 같다', () => {
+  for (const count of [1, 3, 5]) {
+    assert.equal(holoFrame(holoDoneStep(count), count).done, true);
+    assert.equal(holoFrame(holoDoneStep(count) - 1, count).done, false);
+    assert.equal(holoTimes(count).length, holoDoneStep(count));
+  }
 });
 
 test('넘어가는 시각은 카메라가 다가간 뒤부터 확인 중, 통과 시간을 번갈아 더한다', () => {

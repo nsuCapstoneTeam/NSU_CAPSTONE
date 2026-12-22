@@ -545,25 +545,50 @@
   padding: 0;
   list-style: none;
 }
+.tt-checks {
+  --check-sky: #1d9fd6;
+  --check-pink: #e0117a;
+}
+:root[data-theme='dark'] .tt-checks {
+  --check-sky: #7fdcff;
+  --check-pink: #ff5fae;
+}
 .tt-checks li {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px 5px 9px;
+  padding: 5px 11px 5px 27px;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
 }
-.tt-checks li::before {
+/* 체크: 통과하면 하늘색, 모두 통과하면 핫핑크 체크(::after)가 겹쳐 나타남 (opacity만) */
+.tt-checks li::before,
+.tt-checks li::after {
   content: '';
+  position: absolute;
+  top: 50%;
+  left: 11px;
   width: 9px;
   height: 5px;
-  margin-top: -3px;
-  border-bottom: 2px solid var(--green);
-  border-left: 2px solid var(--green);
-  transform: rotate(-45deg);
+  border-bottom: 2px solid var(--check-sky);
+  border-left: 2px solid var(--check-sky);
+  transform: translateY(-75%) rotate(-45deg);
+}
+.tt-checks li::after {
+  border-color: var(--check-pink);
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.tt-checks.is-done li.is-lit::after {
+  opacity: 1;
+}
+.tt-checks.is-done li.is-lit::before {
+  opacity: 0;
+  transition-duration: 1.2s;
 }
 .tt-why > .stage-button {
   justify-self: start;
@@ -592,7 +617,9 @@
 }
 /* 바닥판이 어두운 동안(필수 조건 장면)만 보임. 판이 어두워 라이트·다크 같은 색 */
 .tt-holo {
-  --holo: #79ffda;
+  /* 확인하는 동안 하늘색(조건 아이콘과 같은 색), 모두 통과하면 핫핑크 */
+  --holo: #79dbff;
+  --holo-done: #ff5fae;
   --holo-ink: #f2fffb;
   --holo-off: #1c2d48;
   --holo-off-line: #3e5577;
@@ -627,6 +654,21 @@
 }
 .tt-holo.is-on .tt-holo-light {
   opacity: 1;
+}
+/* 빛 두 벌: 하늘색 벌이 사라지는 동안 핫핑크 벌이 나타남 (opacity만) */
+.tt-holo-tone {
+  transition: opacity 0.9s ease;
+}
+.tt-holo-tone.is-pink {
+  --holo: var(--holo-done);
+  opacity: 0;
+}
+.tt-holo.is-done .tt-holo-tone.is-pink {
+  opacity: 1;
+}
+.tt-holo.is-done .tt-holo-tone.is-sky {
+  opacity: 0;
+  transition-duration: 1.2s;
 }
 /* 원 선 파형: 빛 선의 크기와 투명도만 바꿈. 안쪽 줄부터 늦게 시작(animation-delay)해 바깥으로 퍼짐 */
 .tt-holo-wave {
@@ -738,28 +780,28 @@
 }
 .tt-holo-badge-dot {
   fill: var(--holo);
-  filter: drop-shadow(0 0 3px rgb(121 255 218 / 0.8));
+  filter: drop-shadow(0 0 3px rgb(121 219 255 / 0.8));
 }
 .tt-holo-badge .tt-holo-check {
   stroke: #0e1828;
   stroke-width: 2.2;
 }
-/* 조건 아이콘: Figma 드로잉과 같은 하늘색 선과 빛 번짐 */
+/* 조건 아이콘: Figma 드로잉 모양에 초록(민트) 선과 빛 번짐. 통과 배지는 하늘색이라 아이콘과 구분됨 */
 .tt-holo-icon-art {
   transition: opacity 0.3s ease;
   fill: none;
-  stroke: #79dbff;
+  stroke: #79ffda;
   stroke-width: 5.775;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 5px rgb(121 219 255 / 0.85));
+  filter: drop-shadow(0 0 5px rgb(121 255 218 / 0.85));
 }
 .tt-holo-icon-art.is-fill {
-  fill: #c5f5ff;
+  fill: #c5ffef;
   stroke: none;
 }
 .tt-holo-icon-art > .tt-holo-check {
-  stroke: #79dbff;
+  stroke: #79ffda;
   stroke-width: 2.6;
 }
 .tt-holo-check {
@@ -780,7 +822,7 @@
   font-size: 12px;
 }
 .tt-holo-count {
-  fill: var(--holo);
+  fill: var(--holo-done);
   font-size: 30px;
   font-weight: 800;
 }
@@ -789,9 +831,6 @@
   fill: none;
   stroke: var(--holo-off-line);
   stroke-width: 1;
-}
-.tt-holo-lamp.is-lit .tt-holo-lamp-ring {
-  stroke: var(--holo);
 }
 /* 확인 중인 조건의 램프: 테두리가 깜빡임 */
 .tt-holo-lamp-pulse {
@@ -823,8 +862,20 @@
 .tt-holo-lamp.is-lit .tt-holo-lamp-on {
   opacity: 1;
 }
+.tt-holo-lamp-ring.is-on {
+  stroke: var(--holo);
+}
 .tt-holo-lamp-lit {
   fill: var(--holo);
+}
+/* 모두 통과: 핫핑크 램프가 하늘색 램프 위에 나타남 */
+.tt-holo-lamp .tt-holo-lamp-on.is-done {
+  --holo: var(--holo-done);
+  opacity: 0;
+  transition-duration: 0.9s;
+}
+.tt-holo.is-done .tt-holo-lamp.is-lit .tt-holo-lamp-on.is-done {
+  opacity: 1;
 }
 .tt-holo-lamp .tt-holo-check {
   stroke: #0e1828;
@@ -1538,7 +1589,12 @@
   .tt-holo-icon-art,
   .tt-holo-badge,
   .tt-holo-lamp-on,
-  .tt-checks li::before {
+  .tt-checks li::before,
+  .tt-checks li::after,
+  .tt-checks.is-done li.is-lit::before,
+  .tt-holo-tone,
+  .tt-holo.is-done .tt-holo-tone.is-sky,
+  .tt-holo-lamp .tt-holo-lamp-on.is-done {
     transition: none;
   }
   /* 조건판은 판, 마우스, 음표, 선택지 없이 완성 문장만 (DESIGN.md 10.6) */
