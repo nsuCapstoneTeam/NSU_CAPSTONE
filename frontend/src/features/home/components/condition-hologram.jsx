@@ -109,7 +109,8 @@ function Check({ size }) {
 // 홈 03 '필수 조건' 장면의 홀로그램 조건판 (NSU-271, Figma '홈 03 필수 조건 · 홀로그램 구성 (자동 재생)')
 // 바닥판 층(turntable-layer.jsx) 안에 그림과 같은 좌표(500×700)로 겹쳐 그려, 바닥판이 뜨고 내리는 움직임을 같이 따라감
 // - 바닥판 홈 가운데 한 점(HOLO_CENTER)을 기준으로 원 6겹, 빛 웅덩이, 빛기둥, 아이콘, 조건 이름을 그림
-// - 원 선 5줄에는 안쪽부터 민트 빛이 퍼지는 파형이 돌고, 조건이 하나 켜질 때마다 한 번 더 세게 퍼짐
+// - 조건마다 확인 중(아이콘이 흐리고 램프가 깜빡임) → 통과(체크 배지, 램프·칩 켜짐) → 다음 조건
+// - 원 선 5줄에는 안쪽부터 민트 빛이 퍼지는 파형이 돌고, 조건이 통과할 때마다 한 번 더 세게 퍼짐
 // - 판 앞쪽 램프와 글 블록의 칩이 같은 순서로 켜짐 (use-condition-hologram.js)
 // - 움직임은 transform과 opacity만 씀 (track-matching.css). 그림이라 화면 읽기에서 숨기고, 조건은 글 블록 목록으로 읽힘
 // frame: useConditionHologram 결과, codes: 조건 코드(아이콘), names: 조건 이름 (codes와 같은 순서)
@@ -258,10 +259,20 @@ export default function ConditionHologram({ frame, codes, names }) {
         {names.map((name, i) => (
           <g
             key={name}
-            className={`tt-holo-item${frame.current === i ? ' is-on' : ''}`}
+            className={`tt-holo-item${frame.current === i ? ` is-on is-${frame.phase}` : ''}`}
           >
             <g transform={`translate(${CX} ${ICON_Y})`}>
               <ConditionIcon code={codes[i]} />
+              {/* 통과 표시: 아이콘 오른쪽 아래 민트 체크 배지 */}
+              <g transform={`translate(${ICONS[codes[i]]?.fill ? 40 : 26} 15)`}>
+                <g className="tt-holo-badge">
+                  <circle
+                    className="tt-holo-badge-dot"
+                    r="9"
+                  />
+                  <Check size={4.4} />
+                </g>
+              </g>
             </g>
             <text
               className="tt-holo-text tt-holo-label"
@@ -294,11 +305,17 @@ export default function ConditionHologram({ frame, codes, names }) {
       {lamps.map(([x, y], i) => (
         <g
           key={`${x}:${y}`}
-          className={`tt-holo-lamp${i < frame.lit ? ' is-lit' : ''}`}
+          className={`tt-holo-lamp${i < frame.lit ? ' is-lit' : ''}${
+            frame.current === i && frame.phase === 'check' ? ' is-checking' : ''
+          }`}
           transform={`translate(${x} ${y})`}
         >
           <circle
             className="tt-holo-lamp-ring"
+            r="11"
+          />
+          <circle
+            className="tt-holo-lamp-pulse"
             r="11"
           />
           <circle

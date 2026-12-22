@@ -707,8 +707,34 @@
     opacity 0.2s ease 0.1s,
     transform 0.2s ease 0.1s;
 }
+/* 확인 중: 아이콘이 흐림 → 통과: 또렷해지고 체크 배지가 튀어나옴 */
+.tt-holo-item.is-check .tt-holo-icon-art {
+  opacity: 0.45;
+}
+.tt-holo-badge {
+  opacity: 0;
+  transform: scale(0.4);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 0.2s ease,
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.tt-holo-item.is-pass .tt-holo-badge {
+  opacity: 1;
+  transform: none;
+}
+.tt-holo-badge-dot {
+  fill: var(--holo);
+  filter: drop-shadow(0 0 3px rgb(121 255 218 / 0.8));
+}
+.tt-holo-badge .tt-holo-check {
+  stroke: #0e1828;
+  stroke-width: 2.2;
+}
 /* 조건 아이콘: Figma 드로잉과 같은 하늘색 선과 빛 번짐 */
 .tt-holo-icon-art {
+  transition: opacity 0.3s ease;
   fill: none;
   stroke: #79dbff;
   stroke-width: 5.775;
@@ -754,6 +780,24 @@
 }
 .tt-holo-lamp.is-lit .tt-holo-lamp-ring {
   stroke: var(--holo);
+}
+/* 확인 중인 조건의 램프: 테두리가 깜빡임 */
+.tt-holo-lamp-pulse {
+  fill: none;
+  stroke: var(--holo);
+  stroke-width: 1.5;
+  opacity: 0;
+}
+.tt-holo-lamp.is-checking .tt-holo-lamp-pulse {
+  animation: tt-holo-blink 0.35s ease-in-out infinite alternate;
+}
+@keyframes tt-holo-blink {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.9;
+  }
 }
 .tt-holo-lamp-dot {
   fill: var(--holo-off);
@@ -1479,6 +1523,8 @@
   .tt-holo-light,
   .tt-holo-item,
   .tt-holo-item.is-on,
+  .tt-holo-icon-art,
+  .tt-holo-badge,
   .tt-holo-lamp-on,
   .tt-checks li::before {
     transition: none;
@@ -1498,7 +1544,8 @@
   .tt-wave-spin,
   .tt-holo.is-on .tt-holo-wave,
   .tt-holo.is-on .tt-holo-wave.is-burst,
-  .tt-holo.is-on .tt-holo-spark {
+  .tt-holo.is-on .tt-holo-spark,
+  .tt-holo-lamp.is-checking .tt-holo-lamp-pulse {
     animation: none;
   }
 }

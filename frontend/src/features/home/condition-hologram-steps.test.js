@@ -5,26 +5,29 @@ import {
   HOLO_CENTER,
   HOLO_ON_MS,
   HOLO_RADIUS,
-  LIGHT_MS,
+  PHASE_MS,
   holoFrame,
   holoTimes,
   lampPoints,
   planePoint,
 } from './condition-hologram-steps.js';
 
-test('홀로그램이 켜지며 첫 조건이 켜지고, 하나씩 늘어난 뒤 모두 통과에서 멈춘다', () => {
-  assert.deepEqual(holoFrame(0, 5), { on: false, lit: 0, current: null, done: false });
-  assert.deepEqual(holoFrame(1, 5), { on: true, lit: 1, current: 0, done: false });
-  assert.deepEqual(holoFrame(5, 5), { on: true, lit: 5, current: 4, done: false });
-  assert.deepEqual(holoFrame(6, 5), { on: true, lit: 5, current: null, done: true });
-  assert.deepEqual(holoFrame(99, 5), holoFrame(6, 5));
+test('조건마다 확인 중, 통과를 거쳐 다음으로 넘어가고, 모두 통과에서 멈춘다', () => {
+  assert.deepEqual(holoFrame(0, 5), { on: false, lit: 0, current: null, phase: null, done: false });
+  assert.deepEqual(holoFrame(1, 5), { on: true, lit: 0, current: 0, phase: 'check', done: false });
+  assert.deepEqual(holoFrame(2, 5), { on: true, lit: 1, current: 0, phase: 'pass', done: false });
+  assert.deepEqual(holoFrame(3, 5), { on: true, lit: 1, current: 1, phase: 'check', done: false });
+  assert.deepEqual(holoFrame(10, 5), { on: true, lit: 5, current: 4, phase: 'pass', done: false });
+  assert.deepEqual(holoFrame(11, 5), { on: true, lit: 5, current: null, phase: null, done: true });
+  assert.deepEqual(holoFrame(99, 5), holoFrame(11, 5));
 });
 
-test('넘어가는 시각은 홀로그램이 켜진 뒤 조건마다 같은 간격이다', () => {
+test('넘어가는 시각은 카메라가 다가간 뒤부터 확인 중, 통과 시간을 번갈아 더한다', () => {
   const times = holoTimes(5);
-  assert.equal(times.length, 6);
+  assert.equal(times.length, 11);
   assert.equal(times[0], HOLO_ON_MS);
-  times.slice(1).forEach((t, i) => assert.equal(t - times[i], LIGHT_MS));
+  times.slice(1).forEach((t, i) => assert.equal(t - times[i], i % 2 === 0 ? PHASE_MS.check : PHASE_MS.pass));
+  assert.ok(times.at(-1) - times[0] >= 5 * 1200, '조건 하나에 1.2초 이상');
 });
 
 test('윗면 가운데는 바닥판 홈 가운데이고, 원 선은 홈 안에 바깥부터 차례로 있다', () => {

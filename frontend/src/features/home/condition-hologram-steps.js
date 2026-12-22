@@ -2,21 +2,32 @@
 // 장면에 들어오면 바닥판 홈에서 홀로그램이 켜지고, 1위 곡이 통과한 조건이 하나씩 켜진 뒤 'n / n'에서 멈춤
 // 그림 좌표는 턴테이블 그림(500×700) 기준이고, 바닥판 층 안에 겹쳐 그려 띄운 높이를 같이 따라감
 
-// 홀로그램이 켜지는 때(카메라가 거의 다가간 뒤)와 조건 하나가 켜져 있는 시간 (ms)
-export const HOLO_ON_MS = 700;
-export const LIGHT_MS = 500;
+// 홀로그램이 켜지는 때: 카메라가 다 다가간 뒤 (turntable-scenes.js CAMERA_MS)
+export const HOLO_ON_MS = 900;
+// 조건 하나: 확인 중(check) → 통과(pass) → 다음 조건으로. pass 시간에는 다음 조건으로 넘어가는 0.2초가 들어 있음
+export const PHASE_MS = { check: 700, pass: 800 };
+const PHASES = ['check', 'pass'];
 
-// 장면 시작 뒤 step 1~count+1로 넘어가는 시각. step 1: 홀로그램 켜짐과 첫 조건, 마지막: 'n / n'
+// 장면 시작 뒤 step 1~(조건 수 × 2 + 1)로 넘어가는 시각. 마지막 step: 'n / n'
 export function holoTimes(count) {
-  return Array.from({ length: count + 1 }, (_, i) => HOLO_ON_MS + i * LIGHT_MS);
+  const times = [];
+  let t = HOLO_ON_MS;
+  for (let step = 1; step <= count * PHASES.length + 1; step += 1) {
+    times.push(t);
+    t += PHASE_MS[PHASES[(step - 1) % PHASES.length]];
+  }
+  return times;
 }
 
-// step 0: 꺼짐, 1~count: 조건 step개 켜짐(지금 보여 주는 조건 = step-1), count+1 이상: 모두 통과
-// 반환: { on: 홀로그램 켜짐, lit: 켜진 조건 수, current: 빔 위에 보여 줄 조건 번호(없으면 null), done }
+// step 0: 꺼짐, 1~count×2: 조건마다 확인 중, 통과, 그 뒤: 모두 통과
+// 반환: { on: 홀로그램 켜짐, lit: 통과한 조건 수, current: 빔 위에 보여 줄 조건 번호(없으면 null),
+//        phase: 'check' | 'pass' | null, done }
 export function holoFrame(step, count) {
-  if (step <= 0) return { on: false, lit: 0, current: null, done: false };
-  if (step > count) return { on: true, lit: count, current: null, done: true };
-  return { on: true, lit: step, current: step - 1, done: false };
+  if (step <= 0) return { on: false, lit: 0, current: null, phase: null, done: false };
+  if (step > count * PHASES.length) return { on: true, lit: count, current: null, phase: null, done: true };
+  const current = Math.floor((step - 1) / PHASES.length);
+  const phase = PHASES[(step - 1) % PHASES.length];
+  return { on: true, lit: phase === 'pass' ? current + 1 : current, current, phase, done: false };
 }
 
 // 바닥판 그림의 둥근 홈 가운데 (plate-*.svg의 홈 모양 path 27~34). 홀로그램은 이 한 점을 기준으로 그림
