@@ -577,13 +577,13 @@
 }
 
 /* ── 필수 조건 홀로그램 (condition-hologram.jsx, NSU-271) ── */
-/* 바닥판: 이 장면에서만 테마와 상관없이 어두운 그림. 어두운 그림을 밝은 그림 위에 겹쳐 두고 opacity로만 바꿈 */
-:is(.tt-layer, .tt-still)[data-part='plate'] > .tt-art.is-dark:not(.is-accent) {
+/* 바닥판과 받침: 이 장면에서만 테마와 상관없이 어두운 그림. 어두운 그림을 밝은 그림 위에 겹쳐 두고 opacity로만 바꿈 */
+:is(.tt-layer, .tt-still):is([data-part='plate'], [data-part='base']) > .tt-art.is-dark:not(.is-accent) {
   display: block;
   opacity: 0;
   transition: opacity 0.5s ease;
 }
-:root[data-theme='dark'] :is(.tt-layer, .tt-still)[data-part='plate'] > .tt-art.is-dark:not(.is-accent),
+:root[data-theme='dark'] :is(.tt-layer, .tt-still):is([data-part='plate'], [data-part='base']) > .tt-art.is-dark:not(.is-accent),
 :is(.tt-layer, .tt-still).is-dark-art > .tt-art.is-dark:not(.is-accent) {
   opacity: 1;
 }
@@ -670,6 +670,18 @@
   100% {
     opacity: 0;
     transform: scale(1.02);
+  }
+}
+/* 가운데 빔: 천천히 밝아졌다 어두워짐 */
+.tt-holo.is-on .tt-holo-core {
+  animation: tt-holo-shimmer 2.4s ease-in-out infinite alternate;
+}
+@keyframes tt-holo-shimmer {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
   }
 }
 .tt-holo-spark {
@@ -1518,7 +1530,7 @@
   .ra-arm,
   .ra-arm *,
   .stage-track-matching[data-scene='ranking'] .ra-arm,
-  :is(.tt-layer, .tt-still)[data-part='plate'] > .tt-art.is-dark:not(.is-accent),
+  :is(.tt-layer, .tt-still):is([data-part='plate'], [data-part='base']) > .tt-art.is-dark:not(.is-accent),
   .tt-layer > .tt-holo,
   .tt-holo-light,
   .tt-holo-item,
@@ -1545,6 +1557,7 @@
   .tt-holo.is-on .tt-holo-wave,
   .tt-holo.is-on .tt-holo-wave.is-burst,
   .tt-holo.is-on .tt-holo-spark,
+  .tt-holo.is-on .tt-holo-core,
   .tt-holo-lamp.is-checking .tt-holo-lamp-pulse {
     animation: none;
   }

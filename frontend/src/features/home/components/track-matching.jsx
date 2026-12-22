@@ -153,7 +153,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   dim={isDimmed(current, part)}
                   hidden={Boolean(slot) && slot !== arm}
                   upright={isUpright(current, part)}
-                  dark={part === 'plate' && conditions}
+                  dark={(part === 'plate' || part === 'base') && conditions}
                 >
                   {part === 'plate' && (
                     <ConditionHologram

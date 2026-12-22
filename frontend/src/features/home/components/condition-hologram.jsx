@@ -13,9 +13,15 @@ const [CX, CY] = HOLO_CENTER;
 const PLANE = `matrix(${HOLO_PLANE.join(' ')})`;
 // 파형이 지나가는 선: 테두리를 뺀 5줄, 안쪽부터
 const WAVE_RADII = GROOVE_RADII.slice(1).reverse();
-// 빛기둥 (그림 좌표): 홈 가운데에서 위로 BEAM_H만큼, 아래 폭 → 위 폭으로 넓어짐
+// 빛기둥 (그림 좌표): 홈 가운데에서 위로 BEAM_H만큼, 아래 폭 → 위 폭으로 넓어짐.
+// 아래쪽은 빔 바닥 타원처럼 둥글게 닫고, 가장자리는 흐리게(feGaussianBlur) 해서 빛처럼 보이게 함
+// 바깥 빔(넓고 흐림) 위에 가운데 빔(좁고 밝음)을 겹침
 const BEAM_H = 150;
-const BEAM_PATH = `M${CX - 44} ${CY}L${CX - 80} ${CY - BEAM_H}L${CX + 80} ${CY - BEAM_H}L${CX + 44} ${CY}Z`;
+function beamPath(bottom, top, height = BEAM_H) {
+  return `M${CX - bottom} ${CY}L${CX - top} ${CY - height}L${CX + top} ${CY - height}L${CX + bottom} ${CY}A${bottom} ${bottom * 0.2} 0 0 1 ${CX - bottom} ${CY}Z`;
+}
+const BEAM_OUTER = beamPath(46, 84);
+const BEAM_CORE = beamPath(22, 40, BEAM_H * 0.85);
 // 빛기둥 안에서 떠오르는 빛 알갱이 [x, y, 늦게 시작(ms)]
 const SPARKS = [
   [-58, -112, 0],
@@ -170,12 +176,12 @@ export default function ConditionHologram({ frame, codes, names }) {
           <stop
             offset="0"
             className="tt-holo-stop"
-            stopOpacity="0.34"
+            stopOpacity="0.46"
           />
           <stop
             offset="0.6"
             className="tt-holo-stop"
-            stopOpacity="0.12"
+            stopOpacity="0.18"
           />
           <stop
             offset="1"
@@ -183,6 +189,47 @@ export default function ConditionHologram({ frame, codes, names }) {
             stopOpacity="0"
           />
         </linearGradient>
+        <linearGradient
+          id={`${id}-core`}
+          x1="0"
+          y1="1"
+          x2="0"
+          y2="0"
+        >
+          <stop
+            offset="0"
+            className="tt-holo-stop"
+            stopOpacity="0.68"
+          />
+          <stop
+            offset="0.5"
+            className="tt-holo-stop"
+            stopOpacity="0.24"
+          />
+          <stop
+            offset="1"
+            className="tt-holo-stop"
+            stopOpacity="0"
+          />
+        </linearGradient>
+        <filter
+          id={`${id}-soft`}
+          x="-30%"
+          y="-10%"
+          width="160%"
+          height="120%"
+        >
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        <filter
+          id={`${id}-softer`}
+          x="-40%"
+          y="-10%"
+          width="180%"
+          height="120%"
+        >
+          <feGaussianBlur stdDeviation="3" />
+        </filter>
       </defs>
 
       {/* 바닥판 홈 위의 원 6겹: 맨 바깥 테두리와 레코드 홈 같은 선 */}
@@ -233,8 +280,15 @@ export default function ConditionHologram({ frame, codes, names }) {
           fill={`url(#${id}-pool)`}
         />
         <path
-          d={BEAM_PATH}
+          d={BEAM_OUTER}
           fill={`url(#${id}-beam)`}
+          filter={`url(#${id}-soft)`}
+        />
+        <path
+          className="tt-holo-core"
+          d={BEAM_CORE}
+          fill={`url(#${id}-core)`}
+          filter={`url(#${id}-softer)`}
         />
         <ellipse
           className="tt-holo-base"
