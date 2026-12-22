@@ -1,0 +1,46 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  GROOVE_RADII,
+  HOLO_CENTER,
+  HOLO_ON_MS,
+  HOLO_RADIUS,
+  LIGHT_MS,
+  holoFrame,
+  holoTimes,
+  lampPoints,
+  planePoint,
+} from './condition-hologram-steps.js';
+
+test('홀로그램이 켜지며 첫 조건이 켜지고, 하나씩 늘어난 뒤 모두 통과에서 멈춘다', () => {
+  assert.deepEqual(holoFrame(0, 5), { on: false, lit: 0, current: null, done: false });
+  assert.deepEqual(holoFrame(1, 5), { on: true, lit: 1, current: 0, done: false });
+  assert.deepEqual(holoFrame(5, 5), { on: true, lit: 5, current: 4, done: false });
+  assert.deepEqual(holoFrame(6, 5), { on: true, lit: 5, current: null, done: true });
+  assert.deepEqual(holoFrame(99, 5), holoFrame(6, 5));
+});
+
+test('넘어가는 시각은 홀로그램이 켜진 뒤 조건마다 같은 간격이다', () => {
+  const times = holoTimes(5);
+  assert.equal(times.length, 6);
+  assert.equal(times[0], HOLO_ON_MS);
+  times.slice(1).forEach((t, i) => assert.equal(t - times[i], LIGHT_MS));
+});
+
+test('윗면 가운데는 바닥판 홈 가운데이고, 원 선은 홈 안에 바깥부터 차례로 있다', () => {
+  assert.deepEqual(planePoint(0, 0), HOLO_CENTER);
+  assert.ok(GROOVE_RADII.every((r, i) => r < HOLO_RADIUS && (i === 0 || r < GROOVE_RADII[i - 1])));
+});
+
+test('램프는 홈 밖 바닥판 위에 앞에서 뒤로 놓이고 손잡이와 상자를 비켜 간다', () => {
+  const lamps = lampPoints(5);
+  assert.equal(lamps.length, 5);
+  const r = 11;
+  const hits = (x, y, [x0, y0, x1, y1]) => x + r > x0 && x - r < x1 && y + r > y0 && y - r < y1;
+  lamps.forEach(([x, y], i) => {
+    assert.ok(!hits(x, y, [273, 585, 285, 606]), `손잡이와 겹침: ${i}`);
+    assert.ok(!hits(x, y, [431, 485, 464, 510]), `상자와 겹침: ${i}`);
+    if (i > 0) assert.ok(y < lamps[i - 1][1] && x > lamps[i - 1][0]);
+  });
+  assert.deepEqual(lampPoints(1), [planePoint(69.7, 0)]);
+});

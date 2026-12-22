@@ -576,6 +576,200 @@
   display: none;
 }
 
+/* ── 필수 조건 홀로그램 (condition-hologram.jsx, NSU-271) ── */
+/* 바닥판: 이 장면에서만 테마와 상관없이 어두운 그림. 어두운 그림을 밝은 그림 위에 겹쳐 두고 opacity로만 바꿈 */
+:is(.tt-layer, .tt-still)[data-part='plate'] > .tt-art.is-dark:not(.is-accent) {
+  display: block;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+:root[data-theme='dark'] :is(.tt-layer, .tt-still)[data-part='plate'] > .tt-art.is-dark:not(.is-accent),
+:is(.tt-layer, .tt-still).is-dark-art > .tt-art.is-dark:not(.is-accent) {
+  opacity: 1;
+}
+:is(.tt-layer, .tt-still).is-dark-art > .tt-art.is-accent {
+  opacity: 0;
+}
+/* 바닥판이 어두운 동안(필수 조건 장면)만 보임. 판이 어두워 라이트·다크 같은 색 */
+.tt-holo {
+  --holo: #79ffda;
+  --holo-ink: #f2fffb;
+  --holo-off: #1c2d48;
+  --holo-off-line: #3e5577;
+  --holo-groove: #304665;
+  --holo-rim: #a5c8ff;
+  overflow: visible;
+  pointer-events: none;
+}
+.tt-layer > .tt-holo {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.tt-layer.is-dark-art > .tt-holo {
+  opacity: 1;
+}
+.tt-holo-stop {
+  stop-color: var(--holo);
+}
+.tt-holo-rim {
+  fill: #15233a;
+  stroke: var(--holo-rim);
+  stroke-width: 0.8;
+}
+.tt-holo-groove {
+  fill: none;
+  stroke: var(--holo-groove);
+  stroke-width: 0.5;
+}
+.tt-holo-light {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.tt-holo.is-on .tt-holo-light {
+  opacity: 1;
+}
+/* 원 선 파형: 빛 선의 크기와 투명도만 바꿈. 안쪽 줄부터 늦게 시작(animation-delay)해 바깥으로 퍼짐 */
+.tt-holo-wave {
+  fill: none;
+  stroke: var(--holo);
+  stroke-width: 0.7;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.tt-holo.is-on .tt-holo-wave {
+  animation: tt-holo-wave var(--holo-wave-ms) ease-out infinite;
+}
+.tt-holo.is-on .tt-holo-wave.is-burst {
+  animation: tt-holo-burst 900ms ease-out 1 both;
+}
+@keyframes tt-holo-wave {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  22% {
+    opacity: 0.55;
+    transform: scale(1.015);
+  }
+  55%,
+  100% {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+}
+@keyframes tt-holo-burst {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  25% {
+    opacity: 0.95;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+.tt-holo-spark {
+  fill: var(--holo);
+  opacity: 0;
+}
+.tt-holo.is-on .tt-holo-spark {
+  animation: tt-holo-spark 2600ms ease-in-out infinite;
+}
+@keyframes tt-holo-spark {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  40% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+/* 빔 위 아이콘과 조건 이름: 지금 조건만 보임 */
+.tt-holo-item {
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease;
+}
+.tt-holo-item.is-on {
+  opacity: 1;
+  transform: none;
+}
+.tt-holo-icon {
+  fill: color-mix(in srgb, var(--holo) 22%, transparent);
+  stroke: var(--holo);
+  stroke-width: 1.6;
+}
+.tt-holo-check {
+  fill: none;
+  stroke: var(--holo);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tt-holo-text {
+  fill: var(--holo-ink);
+  font-family: inherit;
+  font-weight: 700;
+  text-anchor: middle;
+  filter: drop-shadow(0 0.5px 2px rgb(10 23 41 / 0.6));
+}
+.tt-holo-label {
+  font-size: 12px;
+}
+.tt-holo-count {
+  fill: var(--holo);
+  font-size: 30px;
+  font-weight: 800;
+}
+/* 조건 램프 */
+.tt-holo-lamp-ring {
+  fill: none;
+  stroke: var(--holo-off-line);
+  stroke-width: 1;
+}
+.tt-holo-lamp.is-lit .tt-holo-lamp-ring {
+  stroke: var(--holo);
+}
+.tt-holo-lamp-dot {
+  fill: var(--holo-off);
+  stroke: var(--holo-off-line);
+  stroke-width: 1;
+}
+.tt-holo-lamp-on {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.tt-holo-lamp.is-lit .tt-holo-lamp-on {
+  opacity: 1;
+}
+.tt-holo-lamp-lit {
+  fill: var(--holo);
+}
+.tt-holo-lamp .tt-holo-check {
+  stroke: #0e1828;
+  stroke-width: 1.8;
+}
+/* 글 블록 칩: 램프와 같은 순서로 켜짐 */
+.tt-checks li::before {
+  transition: opacity 0.3s ease;
+}
+.tt-checks li:not(.is-lit) {
+  color: var(--muted);
+}
+.tt-checks li:not(.is-lit)::before {
+  opacity: 0.25;
+}
+
 /* ── 그래프 (matching-charts.jsx) ── */
 .mc-chart {
   display: block;
@@ -1209,6 +1403,23 @@
     width: 300px;
     height: 420px;
   }
+  /* 필수 조건: 홀로그램까지 보이게 크게. 글자가 12px 이상이 되도록 홀로그램 글자를 키움 */
+  .tt-still.has-holo {
+    width: min(100%, 340px);
+    height: 240px;
+  }
+  .tt-still.has-holo > .tt-art {
+    left: calc(50% - 180px);
+    top: -218px;
+    width: 360px;
+    height: 504px;
+  }
+  .tt-still .tt-holo-label {
+    font-size: 17px;
+  }
+  .tt-still .tt-holo-count {
+    font-size: 40px;
+  }
   .mc-draw {
     stroke-dashoffset: 0;
   }
@@ -1247,7 +1458,13 @@
   .stage-track-matching[data-scene='ranking'] .tt-view .tt-layer[data-part='arm'],
   .ra-arm,
   .ra-arm *,
-  .stage-track-matching[data-scene='ranking'] .ra-arm {
+  .stage-track-matching[data-scene='ranking'] .ra-arm,
+  :is(.tt-layer, .tt-still)[data-part='plate'] > .tt-art.is-dark:not(.is-accent),
+  .tt-layer > .tt-holo,
+  .tt-holo-light,
+  .tt-holo-item,
+  .tt-holo-lamp-on,
+  .tt-checks li::before {
     transition: none;
   }
   /* 조건판은 판, 마우스, 음표, 선택지 없이 완성 문장만 (DESIGN.md 10.6) */
@@ -1262,7 +1479,10 @@
   .tt-wave-bar,
   .stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn,
   .tt-wave-drift,
-  .tt-wave-spin {
+  .tt-wave-spin,
+  .tt-holo.is-on .tt-holo-wave,
+  .tt-holo.is-on .tt-holo-wave.is-burst,
+  .tt-holo.is-on .tt-holo-spark {
     animation: none;
   }
 }

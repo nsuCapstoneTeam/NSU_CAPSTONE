@@ -21,7 +21,9 @@ import {
   partLift,
   stageCropX,
 } from '../turntable-scenes.js';
+import useConditionHologram from '../use-condition-hologram.js';
 import ConditionBoard from './condition-board.jsx';
+import ConditionHologram from './condition-hologram.jsx';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
 import RankArm from './rank-arm.jsx';
 import SimilarityDial from './similarity-dial.jsx';
@@ -71,6 +73,9 @@ export default function TrackMatching({ sectionProps, navigate }) {
   const arm = armLayer(current);
   // 순위 장면은 Figma처럼 그래프가 글 블록 오른쪽에 오도록, 화면이 좁아 무대 양옆이 잘리면 잘린 만큼 무대 그림을 오른쪽으로 옮김
   const rankShift = current.key === 'ranking' ? stageCropX(fit, viewSize) : 0;
+  // 필수 조건 장면: 무대 홀로그램과 글 블록 칩이 같은 순서로 켜짐 (NSU-271)
+  const conditions = current.key === 'conditions';
+  const holo = useConditionHologram(conditions, PASSED.length);
 
   useEffect(() => {
     const steps = [...(stepsRef.current?.querySelectorAll('[data-scene]') ?? [])];
@@ -148,7 +153,15 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   dim={isDimmed(current, part)}
                   hidden={Boolean(slot) && slot !== arm}
                   upright={isUpright(current, part)}
-                />
+                  dark={part === 'plate' && conditions}
+                >
+                  {part === 'plate' && (
+                    <ConditionHologram
+                      frame={holo}
+                      names={PASSED}
+                    />
+                  )}
+                </TurntableLayer>
               ))}
             </div>
           </div>
@@ -282,7 +295,14 @@ export default function TrackMatching({ sectionProps, navigate }) {
             part="plate"
             on
             still
-          />
+            dark
+            className="has-holo"
+          >
+            <ConditionHologram
+              frame={holo}
+              names={PASSED}
+            />
+          </TurntableLayer>
           <h3 className="tt-step-title">필수 조건</h3>
           <p className="tt-value">{PASSED.length}가지를 모두 통과한 곡만 후보</p>
           <div className="tt-why">
@@ -291,8 +311,13 @@ export default function TrackMatching({ sectionProps, navigate }) {
               className="tt-checks"
               aria-label="1위 곡이 통과한 필수 조건"
             >
-              {PASSED.map((name) => (
-                <li key={name}>{name}</li>
+              {PASSED.map((name, i) => (
+                <li
+                  key={name}
+                  className={i < holo.lit ? 'is-lit' : undefined}
+                >
+                  {name}
+                </li>
               ))}
             </ul>
             <p className="tt-caption">

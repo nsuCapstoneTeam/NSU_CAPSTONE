@@ -139,7 +139,8 @@ export const SCENES = [
     focus: 'plates',
     zoom: 1.55,
     on: ['plate', 'base'],
-    tags: [['조건 5개 모두 통과', 1010, 250]],
+    // '조건 n개 모두 통과'는 바닥판 홀로그램이 보여 줌 (NSU-271)
+    tags: [],
   },
   { key: 'results', lift: [], focus: [1010, 580], zoom: 1.3, on: [], tags: [] },
 ];
