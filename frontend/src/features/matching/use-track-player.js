@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isFresh, playbackErrorOf } from './instant-playback.js';
+import { playbackPulse } from './music-motion.js';
 
 // 아티스트 매칭 결과 카드의 재생기 (NSU-90, NSU-111 재생기를 다시 씀). 한 번에 한 곡만 재생합니다.
 // - loadUrl이 있으면 재생할 때 원본 재생 주소를 받아 <audio>로 재생 (서버 모드, 계약 02 §8.6, NSU-267)
@@ -288,9 +289,16 @@ export default function useTrackPlayer() {
     [pause, play, state.key, state.playing, state.position],
   );
 
-  // 지금 들리는 소리의 크기 (0~1). 박자 소리를 재생할 때만 재고, 음원(url)이나 멈춘 동안은 0
-  // 음원은 다른 주소에서 오면 분석할 수 없어서(CORS) 재지 않는다
+  // 지금 들리는 소리의 크기 (0~1). 박자 소리는 분석기로 재고, 멈춘 동안은 0
+  // 음원(url·loadUrl)은 다른 주소에서 와 분석할 수 없어서(CORS) 재지 않고, 소리가 나는 동안
+  // 재생 위치로 만든 박자 모양(playbackPulse)을 돌려준다 (NSU-269). 주소를 받는 중·불러오는 중·멈춤·끝남은 0
   const level = useCallback(() => {
+    const track = trackRef.current;
+    if (usesAudio(track)) {
+      const audio = audioRef.current;
+      if (!audio || loadingRef.current || audio.paused || audio.ended || audio.seeking || audio.readyState < 3) return 0;
+      return playbackPulse(audio.currentTime);
+    }
     const analyser = analyserRef.current;
     if (!analyser || !beatRef.current) return 0;
     const samples = samplesRef.current;

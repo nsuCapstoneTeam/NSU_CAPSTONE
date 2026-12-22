@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { barScale, followLevel, rippleLag } from './music-motion.js';
 
-// 듣는 카드의 몸통 음파를 소리에 맞춰 움직인다 (NSU-90)
+// 듣는 카드의 몸통 음파를 재생에 맞춰 움직인다 (NSU-90. 서버 모드의 실제 음원은 재생 위치로 만든 박자 모양, NSU-269)
 // - barsRef: 카드 몸통의 음파 막대들(자식 span, style --h에 막대 모양 높이)
 // level(): 지금 들리는 소리 크기 0~1 (use-track-player.js). 매 프레임 transform만 바꾸고 React 상태는 건드리지 않는다
 // 움직임 줄이기 설정이면 움직이지 않는다 (막대는 CSS에서 멈춘 모양으로 보인다). 듣는 중에 설정을 바꿔도 바로 따른다
