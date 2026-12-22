@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.nsu.capstone.PortCheckedContainers;
 import com.nsu.capstone.global.exception.BusinessException;
 import com.nsu.capstone.global.exception.ErrorCode;
 import com.nsu.capstone.identity.security.CapturedLogs;
@@ -34,7 +35,7 @@ class GenerationLocksIntegrationTest {
     private static final Duration TTL = Duration.ofSeconds(60);
 
     private static final GenericContainer<?> CONTAINER =
-            new GenericContainer<>(DockerImageName.parse("redis:8.10.2")).withExposedPorts(6379);
+            PortCheckedContainers.redis(DockerImageName.parse("redis:8.10.2"));
 
     private static LettuceConnectionFactory factory;
     private static StringRedisTemplate redis;
