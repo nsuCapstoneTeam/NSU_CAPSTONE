@@ -2,16 +2,18 @@
 // 장면에 들어오면 바닥판 홈에서 홀로그램이 켜지고, 1위 곡이 통과한 조건이 하나씩 켜진 뒤 'n / n'에서 멈춤
 // 그림 좌표는 턴테이블 그림(500×700) 기준이고, 바닥판 층 안에 겹쳐 그려 띄운 높이를 같이 따라감
 
-// 홀로그램이 켜지는 때: 카메라가 다 다가간 뒤 (turntable-scenes.js CAMERA_MS)
+// 홀로그램이 켜지는 때: 카메라가 다 다가간 뒤. 기본은 turntable-scenes.js CAMERA_MS와 같고,
+// 음악 유사도 장면에서 바로 넘어오면 카메라가 더 오래 움직이므로(DIAL_CAMERA_MS) 그 시간을 startMs로 받음
 export const HOLO_ON_MS = 900;
 // 조건 하나: 확인 중(check) → 통과(pass) → 다음 조건으로. pass 시간에는 다음 조건으로 넘어가는 0.2초가 들어 있음
 export const PHASE_MS = { check: 700, pass: 800 };
 const PHASES = ['check', 'pass'];
 
 // 장면 시작 뒤 step 1~(조건 수 × 2 + 1)로 넘어가는 시각. 마지막 step: 'n / n'
-export function holoTimes(count) {
+// startMs: 홀로그램이 켜지는 때 (카메라가 움직이는 시간)
+export function holoTimes(count, startMs = HOLO_ON_MS) {
   const times = [];
-  let t = HOLO_ON_MS;
+  let t = startMs;
   for (let step = 1; step <= count * PHASES.length + 1; step += 1) {
     times.push(t);
     t += PHASE_MS[PHASES[(step - 1) % PHASES.length]];

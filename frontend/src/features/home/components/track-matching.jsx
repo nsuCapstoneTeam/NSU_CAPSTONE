@@ -74,8 +74,9 @@ export default function TrackMatching({ sectionProps, navigate }) {
   // 순위 장면은 Figma처럼 그래프가 글 블록 오른쪽에 오도록, 화면이 좁아 무대 양옆이 잘리면 잘린 만큼 무대 그림을 오른쪽으로 옮김
   const rankShift = current.key === 'ranking' ? stageCropX(fit, viewSize) : 0;
   // 필수 조건 장면: 무대 홀로그램과 글 블록 칩이 같은 순서로 켜짐 (NSU-271)
+  // 카메라가 다 다가간 뒤에 켬. 음악 유사도 장면에서 바로 오면 카메라가 2.6초 움직이므로 그만큼 기다림
   const conditions = current.key === 'conditions';
-  const holo = useConditionHologram(conditions, PASSED.length);
+  const holo = useConditionHologram(conditions, PASSED.length, cameraMs);
 
   useEffect(() => {
     const steps = [...(stepsRef.current?.querySelectorAll('[data-scene]') ?? [])];

@@ -23,6 +23,13 @@ test('조건마다 확인 중, 통과를 거쳐 다음으로 넘어가고, 모�
   assert.deepEqual(holoFrame(99, 5), holoFrame(11, 5));
 });
 
+test('카메라가 더 오래 움직이면 그만큼 늦게 켜지고, 간격은 같다', () => {
+  const normal = holoTimes(5);
+  const slow = holoTimes(5, 2600);
+  assert.equal(slow[0], 2600);
+  slow.forEach((t, i) => assert.equal(t - normal[i], 2600 - HOLO_ON_MS));
+});
+
 test('움직임 줄이기에서 보여 줄 step은 모두 통과이고, 마지막 시각의 step과 같다', () => {
   for (const count of [1, 3, 5]) {
     assert.equal(holoFrame(holoDoneStep(count), count).done, true);
