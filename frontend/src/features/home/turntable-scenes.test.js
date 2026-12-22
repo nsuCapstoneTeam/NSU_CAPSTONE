@@ -43,14 +43,16 @@ test('장면은 위 부품부터 처음 → 음악 유사도 → 고른 음악 �
 
 test('부품은 위에서부터 하나씩 더 띄워진다', () => {
   const lifted = SCENES.slice(1, 5).map((s) => s.lift.length);
-  assert.deepEqual(lifted, [1, 2, 3, 4]);
+  // 필수 조건 장면은 바닥판과 받침을 합친 채 둠 (NSU-271)
+  assert.deepEqual(lifted, [1, 2, 3, 3]);
   SCENES.slice(2, 5).forEach((s, i) => {
     assert.ok(SCENES[i + 1].lift.every((part) => s.lift.includes(part)));
   });
 });
 
 test('장면마다 부품을 띄우고, 마지막 장면에서 다시 조립된다', () => {
-  assert.equal(scene('conditions').lift.length, 4);
+  assert.deepEqual(scene('conditions').lift, ['record', 'platter', 'arm']);
+  assert.equal(partLift(scene('conditions'), 'plate'), 0);
   assert.ok(scene('music').lift.includes('platter') && scene('music').lift.includes('record'));
   assert.deepEqual(scene('similarity').lift, ['record']);
   assert.equal(scene('results').lift.length, 0);

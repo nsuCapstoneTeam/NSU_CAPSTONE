@@ -545,25 +545,50 @@
   padding: 0;
   list-style: none;
 }
+.tt-checks {
+  --check-sky: #1d9fd6;
+  --check-pink: #e0117a;
+}
+:root[data-theme='dark'] .tt-checks {
+  --check-sky: #7fdcff;
+  --check-pink: #ff5fae;
+}
 .tt-checks li {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 11px 5px 9px;
+  padding: 5px 11px 5px 27px;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
 }
-.tt-checks li::before {
+/* 체크: 통과하면 하늘색, 모두 통과하면 핫핑크 체크(::after)가 겹쳐 나타남 (opacity만) */
+.tt-checks li::before,
+.tt-checks li::after {
   content: '';
+  position: absolute;
+  top: 50%;
+  left: 11px;
   width: 9px;
   height: 5px;
-  margin-top: -3px;
-  border-bottom: 2px solid var(--green);
-  border-left: 2px solid var(--green);
-  transform: rotate(-45deg);
+  border-bottom: 2px solid var(--check-sky);
+  border-left: 2px solid var(--check-sky);
+  transform: translateY(-75%) rotate(-45deg);
+}
+.tt-checks li::after {
+  border-color: var(--check-pink);
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.tt-checks.is-done li.is-lit::after {
+  opacity: 1;
+}
+.tt-checks.is-done li.is-lit::before {
+  opacity: 0;
+  transition-duration: 1.2s;
 }
 .tt-why > .stage-button {
   justify-self: start;
@@ -574,6 +599,297 @@
 /* 좁은 화면에서만 보이는 부품 그림 */
 .tt-still {
   display: none;
+}
+
+/* ── 필수 조건 홀로그램 (condition-hologram.jsx, NSU-271) ── */
+/* 바닥판과 받침: 이 장면에서만 테마와 상관없이 어두운 그림. 어두운 그림을 밝은 그림 위에 겹쳐 두고 opacity로만 바꿈 */
+:is(.tt-layer, .tt-still):is([data-part='plate'], [data-part='base']) > .tt-art.is-dark:not(.is-accent) {
+  display: block;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+:root[data-theme='dark'] :is(.tt-layer, .tt-still):is([data-part='plate'], [data-part='base']) > .tt-art.is-dark:not(.is-accent),
+:is(.tt-layer, .tt-still).is-dark-art > .tt-art.is-dark:not(.is-accent) {
+  opacity: 1;
+}
+:is(.tt-layer, .tt-still).is-dark-art > .tt-art.is-accent {
+  opacity: 0;
+}
+/* 바닥판이 어두운 동안(필수 조건 장면)만 보임. 판이 어두워 라이트·다크 같은 색 */
+.tt-holo {
+  /* 확인하는 동안 하늘색(조건 아이콘과 같은 색), 모두 통과하면 핫핑크 */
+  --holo: #79dbff;
+  --holo-done: #ff5fae;
+  --holo-ink: #f2fffb;
+  --holo-off: #1c2d48;
+  --holo-off-line: #3e5577;
+  --holo-groove: #304665;
+  --holo-rim: #a5c8ff;
+  overflow: visible;
+  pointer-events: none;
+}
+.tt-layer > .tt-holo {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.tt-layer.is-dark-art > .tt-holo {
+  opacity: 1;
+}
+.tt-holo-stop {
+  stop-color: var(--holo);
+}
+.tt-holo-rim {
+  fill: #15233a;
+  stroke: var(--holo-rim);
+  stroke-width: 0.8;
+}
+.tt-holo-groove {
+  fill: none;
+  stroke: var(--holo-groove);
+  stroke-width: 0.5;
+}
+.tt-holo-light {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.tt-holo.is-on .tt-holo-light {
+  opacity: 1;
+}
+/* 빛 두 벌: 하늘색 벌이 사라지는 동안 핫핑크 벌이 나타남 (opacity만) */
+.tt-holo-tone {
+  transition: opacity 0.9s ease;
+}
+.tt-holo-tone.is-pink {
+  --holo: var(--holo-done);
+  opacity: 0;
+}
+.tt-holo.is-done .tt-holo-tone.is-pink {
+  opacity: 1;
+}
+.tt-holo.is-done .tt-holo-tone.is-sky {
+  opacity: 0;
+  transition-duration: 1.2s;
+}
+/* 원 선 파형: 빛 선의 크기와 투명도만 바꿈. 안쪽 줄부터 늦게 시작(animation-delay)해 바깥으로 퍼짐 */
+.tt-holo-wave {
+  fill: none;
+  stroke: var(--holo);
+  stroke-width: 0.7;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.tt-holo.is-on .tt-holo-wave {
+  animation: tt-holo-wave var(--holo-wave-ms) ease-out infinite;
+}
+.tt-holo.is-on .tt-holo-wave.is-burst {
+  animation: tt-holo-burst 900ms ease-out 1 both;
+}
+@keyframes tt-holo-wave {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  22% {
+    opacity: 0.55;
+    transform: scale(1.015);
+  }
+  55%,
+  100% {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+}
+@keyframes tt-holo-burst {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  25% {
+    opacity: 0.95;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+/* 가운데 빔: 천천히 밝아졌다 어두워짐 */
+.tt-holo.is-on .tt-holo-core {
+  animation: tt-holo-shimmer 2.4s ease-in-out infinite alternate;
+}
+@keyframes tt-holo-shimmer {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.tt-holo-spark {
+  fill: var(--holo);
+  opacity: 0;
+}
+.tt-holo.is-on .tt-holo-spark {
+  animation: tt-holo-spark 2600ms ease-in-out infinite;
+}
+@keyframes tt-holo-spark {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  40% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+/* 빔 위 아이콘과 조건 이름: 지금 조건만 보임. 앞 조건이 먼저 빠르게 사라진 뒤 다음 조건이 나와 글이 겹치지 않음 */
+.tt-holo-item {
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.tt-holo-item.is-on {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.2s ease 0.1s,
+    transform 0.2s ease 0.1s;
+}
+/* 확인 중: 아이콘이 흐림 → 통과: 또렷해지고 체크 배지가 튀어나옴 */
+.tt-holo-item.is-check .tt-holo-icon-art {
+  opacity: 0.45;
+}
+.tt-holo-badge {
+  opacity: 0;
+  transform: scale(0.4);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 0.2s ease,
+    transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.tt-holo-item.is-pass .tt-holo-badge {
+  opacity: 1;
+  transform: none;
+}
+.tt-holo-badge-dot {
+  fill: var(--holo);
+  filter: drop-shadow(0 0 3px rgb(121 219 255 / 0.8));
+}
+.tt-holo-badge .tt-holo-check {
+  stroke: #0e1828;
+  stroke-width: 2.2;
+}
+/* 조건 아이콘: Figma 드로잉 모양에 초록(민트) 선과 빛 번짐. 통과 배지는 하늘색이라 아이콘과 구분됨 */
+.tt-holo-icon-art {
+  transition: opacity 0.3s ease;
+  fill: none;
+  stroke: #79ffda;
+  stroke-width: 5.775;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 5px rgb(121 255 218 / 0.85));
+}
+.tt-holo-icon-art.is-fill {
+  fill: #c5ffef;
+  stroke: none;
+}
+.tt-holo-icon-art > .tt-holo-check {
+  stroke: #79ffda;
+  stroke-width: 2.6;
+}
+.tt-holo-check {
+  fill: none;
+  stroke: var(--holo);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tt-holo-text {
+  fill: var(--holo-ink);
+  font-family: inherit;
+  font-weight: 700;
+  text-anchor: middle;
+  filter: drop-shadow(0 0.5px 2px rgb(10 23 41 / 0.6));
+}
+.tt-holo-label {
+  font-size: 12px;
+}
+.tt-holo-count {
+  fill: var(--holo-done);
+  font-size: 30px;
+  font-weight: 800;
+}
+/* 조건 램프 */
+.tt-holo-lamp-ring {
+  fill: none;
+  stroke: var(--holo-off-line);
+  stroke-width: 1;
+}
+/* 확인 중인 조건의 램프: 테두리가 깜빡임 */
+.tt-holo-lamp-pulse {
+  fill: none;
+  stroke: var(--holo);
+  stroke-width: 1.5;
+  opacity: 0;
+}
+.tt-holo-lamp.is-checking .tt-holo-lamp-pulse {
+  animation: tt-holo-blink 0.35s ease-in-out infinite alternate;
+}
+@keyframes tt-holo-blink {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+.tt-holo-lamp-dot {
+  fill: var(--holo-off);
+  stroke: var(--holo-off-line);
+  stroke-width: 1;
+}
+.tt-holo-lamp-on {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.tt-holo-lamp.is-lit .tt-holo-lamp-on {
+  opacity: 1;
+}
+.tt-holo-lamp-ring.is-on {
+  stroke: var(--holo);
+}
+.tt-holo-lamp-lit {
+  fill: var(--holo);
+}
+/* 모두 통과: 핫핑크 램프가 하늘색 램프 위에 나타남 */
+.tt-holo-lamp .tt-holo-lamp-on.is-done {
+  --holo: var(--holo-done);
+  opacity: 0;
+  transition-duration: 0.9s;
+}
+.tt-holo.is-done .tt-holo-lamp.is-lit .tt-holo-lamp-on.is-done {
+  opacity: 1;
+}
+.tt-holo-lamp .tt-holo-check {
+  stroke: #0e1828;
+  stroke-width: 1.8;
+}
+/* 글 블록 칩: 램프와 같은 순서로 켜짐 */
+.tt-checks li::before {
+  transition: opacity 0.3s ease;
+}
+.tt-checks li:not(.is-lit) {
+  color: var(--muted);
+}
+.tt-checks li:not(.is-lit)::before {
+  opacity: 0.25;
 }
 
 /* ── 그래프 (matching-charts.jsx) ── */
@@ -1209,6 +1525,23 @@
     width: 300px;
     height: 420px;
   }
+  /* 필수 조건: 홀로그램까지 보이게 크게. 글자가 12px 이상이 되도록 홀로그램 글자를 키움 */
+  .tt-still.has-holo {
+    width: min(100%, 340px);
+    height: 240px;
+  }
+  .tt-still.has-holo > .tt-art {
+    left: calc(50% - 180px);
+    top: -218px;
+    width: 360px;
+    height: 504px;
+  }
+  .tt-still .tt-holo-label {
+    font-size: 17px;
+  }
+  .tt-still .tt-holo-count {
+    font-size: 40px;
+  }
   .mc-draw {
     stroke-dashoffset: 0;
   }
@@ -1247,7 +1580,21 @@
   .stage-track-matching[data-scene='ranking'] .tt-view .tt-layer[data-part='arm'],
   .ra-arm,
   .ra-arm *,
-  .stage-track-matching[data-scene='ranking'] .ra-arm {
+  .stage-track-matching[data-scene='ranking'] .ra-arm,
+  :is(.tt-layer, .tt-still):is([data-part='plate'], [data-part='base']) > .tt-art.is-dark:not(.is-accent),
+  .tt-layer > .tt-holo,
+  .tt-holo-light,
+  .tt-holo-item,
+  .tt-holo-item.is-on,
+  .tt-holo-icon-art,
+  .tt-holo-badge,
+  .tt-holo-lamp-on,
+  .tt-checks li::before,
+  .tt-checks li::after,
+  .tt-checks.is-done li.is-lit::before,
+  .tt-holo-tone,
+  .tt-holo.is-done .tt-holo-tone.is-sky,
+  .tt-holo-lamp .tt-holo-lamp-on.is-done {
     transition: none;
   }
   /* 조건판은 판, 마우스, 음표, 선택지 없이 완성 문장만 (DESIGN.md 10.6) */
@@ -1262,7 +1609,12 @@
   .tt-wave-bar,
   .stage-track-matching[data-scene='similarity'] .tt-layer .tt-wave-turn,
   .tt-wave-drift,
-  .tt-wave-spin {
+  .tt-wave-spin,
+  .tt-holo.is-on .tt-holo-wave,
+  .tt-holo.is-on .tt-holo-wave.is-burst,
+  .tt-holo.is-on .tt-holo-spark,
+  .tt-holo.is-on .tt-holo-core,
+  .tt-holo-lamp.is-checking .tt-holo-lamp-pulse {
     animation: none;
   }
 }

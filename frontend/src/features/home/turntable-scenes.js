@@ -97,7 +97,7 @@ export function cdWaveBars(count = 96) {
 }
 
 // 장면 6개. 위 부품부터 하나씩 띄워 열어 봄: 유리 CD(음악 유사도) → 플래터(고른 음악 조건) → 톤암(순위)
-// → 바닥판·윗판(필수 조건) → 다시 조립(추천 결과). 순위에 쓰는 정보만 보여 줌 (서버 협의 012, 016)
+// → 바닥판과 윗판을 합친 몸체(필수 조건, 띄우지 않고 홀로그램을 켬, NSU-271) → 다시 조립(추천 결과). 순위에 쓰는 정보만 보여 줌 (서버 협의 012, 016)
 // lift: 띄울 부품, focus: 카메라 초점(부품 이름, 'plates', 또는 무대 좌표), zoom: 확대 배율
 // anchor: 초점이 놓일 무대 자리 (없으면 CAMERA_TARGET)
 // on: 강조할 부품, tags: 화면에 붙는 짧은 표시 [글, x, y] (무대 좌표)
@@ -135,11 +135,13 @@ export const SCENES = [
   },
   {
     key: 'conditions',
-    lift: ['record', 'platter', 'arm', 'plate'],
+    // 바닥판(plate)과 받침(base)은 합친 채로 둠. 위 부품만 띄워 둔 채 바닥판 홈에서 홀로그램이 켜짐 (NSU-271)
+    lift: ['record', 'platter', 'arm'],
     focus: 'plates',
     zoom: 1.55,
     on: ['plate', 'base'],
-    tags: [['조건 5개 모두 통과', 1010, 250]],
+    // '조건 n개 모두 통과'는 바닥판 홀로그램이 보여 줌 (NSU-271)
+    tags: [],
   },
   { key: 'results', lift: [], focus: [1010, 580], zoom: 1.3, on: [], tags: [] },
 ];

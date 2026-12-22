@@ -80,6 +80,7 @@ function CdWave() {
 // lift: 위로 띄우는 높이(px), on: 강조, dim: 흐리게, hidden: 숨김 (톤암은 세 자리 중 하나만 보임)
 // upright: 정면으로 세움 (레코드판만. CD 가운데를 축으로 세로로 CD_UPRIGHT_SCALE배)
 // still: 좁은 화면에서 글 블록 위에 작게 놓는 그림 (카메라 없음)
+// dark: 테마와 상관없이 어두운 그림으로 (필수 조건 장면의 바닥판, NSU-271). children: 그림 위에 겹칠 것 (홀로그램)
 export default function TurntableLayer({
   part,
   lift = 0,
@@ -88,6 +89,9 @@ export default function TurntableLayer({
   hidden = false,
   still = false,
   upright = false,
+  dark = false,
+  className: extra,
+  children,
 }) {
   const art = ART[part];
   const className = [
@@ -95,6 +99,8 @@ export default function TurntableLayer({
     on && 'is-on',
     dim && 'is-dim',
     hidden && 'is-hidden',
+    dark && 'is-dark-art',
+    extra,
   ]
     .filter(Boolean)
     .join(' ');
@@ -142,6 +148,7 @@ export default function TurntableLayer({
         decoding="async"
       />
       {part === 'record' && <CdWave />}
+      {children}
     </div>
   );
 }
