@@ -692,22 +692,37 @@
     transform: translateY(-14px);
   }
 }
-/* 빔 위 아이콘과 조건 이름: 지금 조건만 보임 */
+/* 빔 위 아이콘과 조건 이름: 지금 조건만 보임. 앞 조건이 먼저 빠르게 사라진 뒤 다음 조건이 나와 글이 겹치지 않음 */
 .tt-holo-item {
   opacity: 0;
   transform: translateY(6px);
   transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
+    opacity 0.12s ease,
+    transform 0.12s ease;
 }
 .tt-holo-item.is-on {
   opacity: 1;
   transform: none;
+  transition:
+    opacity 0.2s ease 0.1s,
+    transform 0.2s ease 0.1s;
 }
-.tt-holo-icon {
-  fill: color-mix(in srgb, var(--holo) 22%, transparent);
-  stroke: var(--holo);
-  stroke-width: 1.6;
+/* 조건 아이콘: Figma 드로잉과 같은 하늘색 선과 빛 번짐 */
+.tt-holo-icon-art {
+  fill: none;
+  stroke: #79dbff;
+  stroke-width: 5.775;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 5px rgb(121 219 255 / 0.85));
+}
+.tt-holo-icon-art.is-fill {
+  fill: #c5f5ff;
+  stroke: none;
+}
+.tt-holo-icon-art > .tt-holo-check {
+  stroke: #79dbff;
+  stroke-width: 2.6;
 }
 .tt-holo-check {
   fill: none;
@@ -1463,6 +1478,7 @@
   .tt-layer > .tt-holo,
   .tt-holo-light,
   .tt-holo-item,
+  .tt-holo-item.is-on,
   .tt-holo-lamp-on,
   .tt-checks li::before {
     transition: none;

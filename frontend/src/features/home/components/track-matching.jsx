@@ -158,6 +158,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   {part === 'plate' && (
                     <ConditionHologram
                       frame={holo}
+                      codes={SAMPLE_PASSED}
                       names={PASSED}
                     />
                   )}
@@ -300,6 +301,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
           >
             <ConditionHologram
               frame={holo}
+              codes={SAMPLE_PASSED}
               names={PASSED}
             />
           </TurntableLayer>
