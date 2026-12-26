@@ -355,19 +355,19 @@ export default function TrackMatching({ sectionProps, navigate }) {
           data-scene="5"
         >
           <h3 className="tt-step-title">추천 결과</h3>
-          {/* 넓은 화면: 곡은 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음). 좁은 화면, 움직임 줄이기: 목록 */}
-          <p className="tt-value tt-ring-note">이 조건에 가장 잘 맞는 {RING_COUNT}곡</p>
-          <p className="tt-value tt-list-note">음악 유사도 순서대로 상위 10곡</p>
+          {/* 넓은 화면: 상위 곡이 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음). 좁은 화면, 움직임 줄이기: 목록 */}
+          <p className="tt-value">필수 조건을 통과한 곡 중 소리가 가장 비슷한 곡부터</p>
           <div className="tt-why">
             <p className="tt-caption tt-ring-note">
-              가운데 CD 색은 앞에 열린 곡의 장르 색이에요. CD를 누르면 그 곡으로 넘어가요.
+              턴테이블을 도는 CD는 그중 상위 {RING_COUNT}곡이에요. 앞에 열린 곡의 장르 색이 가운데 CD에 번지고, CD를
+              누르면 그 곡으로 바로 넘어가요.
             </p>
             <h4 className="tt-list-note">왜 이 순서예요?</h4>
             <div className="tt-songs tt-list-note">
               <RecommendationList items={SHOWN} />
             </div>
-            <p className="tt-caption tt-list-note">
-              음악 유사도가 높은 순서대로 상위 10곡을 먼저 보여 줘요. 더보기를 누르면 최대 100곡까지 볼 수 있어요.
+            <p className="tt-caption">
+              매칭 화면에서는 상위 10곡을 먼저 보여 주고, 더보기를 누르면 최대 100곡까지 볼 수 있어요.
             </p>
             <button
               type="button"
