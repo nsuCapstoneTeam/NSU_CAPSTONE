@@ -21,18 +21,24 @@ import {
   partLift,
   stageCropX,
 } from '../turntable-scenes.js';
+import { RING_COUNT, ringPlace } from '../result-ring.js';
 import useConditionHologram from '../use-condition-hologram.js';
+import useResultRing from '../use-result-ring.js';
 import ConditionBoard from './condition-board.jsx';
 import ConditionHologram from './condition-hologram.jsx';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
 import RankArm from './rank-arm.jsx';
+import ResultRing from './result-ring.jsx';
 import SimilarityDial from './similarity-dial.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
 import './track-matching.css';
 
-// 추천 결과 예시 카드 (매칭 화면과 같은 카드). 홈에서는 1~4위만 보여 줌
+// 추천 결과 예시 카드 (매칭 화면과 같은 카드). 목록(좁은 화면, 움직임 줄이기)은 1~4위만 보여 줌
 const SHOWN = sampleRecommendations(4);
+// 넓은 화면에서 턴테이블 둘레를 도는 곡 (1~6위, 앞 곡은 카드이고 나머지는 CD, NSU-272)
+const RING = sampleRecommendations(RING_COUNT);
+const RESULTS_SCENE = SCENES.find((s) => s.key === 'results');
 // 필수 조건 장면에서 보여 줄 조건 이름
 const PASSED = conditionNames(SAMPLE_PASSED);
 // 조건판이 다 고른 뒤의 완성 문장 (넓은 화면에서는 무대 조건판이 화면 읽기에서 숨어 있어 글 블록에 따로 둠)
@@ -77,6 +83,13 @@ export default function TrackMatching({ sectionProps, navigate }) {
   // 카메라가 다 다가간 뒤에 켬. 음악 유사도 장면에서 바로 오면 카메라가 2.6초 움직이므로 그만큼 기다림
   const conditions = current.key === 'conditions';
   const holo = useConditionHologram(conditions, PASSED.length, cameraMs);
+  // 추천 결과 장면: 상위 곡이 장르 색 CD로 턴테이블 둘레를 돌고 앞 곡은 카드로 열림. 카메라가 다가간 뒤부터 셈 (NSU-272)
+  const ring = useResultRing({
+    active: current.key === 'results',
+    items: RING,
+    place: ringPlace(viewSize, fit, cameraTransform(RESULTS_SCENE)),
+    startMs: cameraMs,
+  });
 
   useEffect(() => {
     const steps = [...(stepsRef.current?.querySelectorAll('[data-scene]') ?? [])];
@@ -120,10 +133,10 @@ export default function TrackMatching({ sectionProps, navigate }) {
       <div
         ref={viewRef}
         className="tt-view"
-        aria-hidden="true"
       >
         <div
           className="tt-stage"
+          aria-hidden="true"
           style={{ '--tt-fit': fit ?? 1 }}
         >
           <div
@@ -184,9 +197,15 @@ export default function TrackMatching({ sectionProps, navigate }) {
             shift={rankShift}
           />
         </div>
+        {/* 추천 결과: 턴테이블 둘레를 도는 장르 색 CD와 앞자리 둥근 틀 카드 */}
+        <ResultRing
+          ring={ring}
+          onOpenMatching={() => navigate('match')}
+        />
         {/* 고른 음악 조건: 플래터가 펴져 된 조건판. 무대(1440×900)의 초점 자리(1010, 450)에 맞춰 놓되 글자는 키우거나 줄이지 않음 */}
         <div
           className="tt-board-stage"
+          aria-hidden="true"
           style={{ ...boardPlace(viewSize), ...boardFold(current, viewSize, fit, boardPlace(viewSize), rankShift) }}
         >
           <ConditionBoard
@@ -338,6 +357,11 @@ export default function TrackMatching({ sectionProps, navigate }) {
           <p className="tt-value">음악 유사도 순서대로 상위 10곡</p>
           <div className="tt-why">
             <h4>왜 이 순서예요?</h4>
+            {/* 넓은 화면: 곡은 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음) */}
+            <p className="tt-caption tt-ring-note">
+              턴테이블을 도는 CD는 음악 유사도가 높은 1~{RING_COUNT}위예요. 2.5초마다 다음 곡이 카드로 열리고, CD를 누르면 그
+              곡으로 바로 넘어가요.
+            </p>
             <div className="tt-songs">
               <RecommendationList items={SHOWN} />
             </div>

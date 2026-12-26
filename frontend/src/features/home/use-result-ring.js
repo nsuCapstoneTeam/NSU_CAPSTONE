@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useArtistProfiles } from '../matching/use-artist-profiles.js';
+import useReducedMotion from '../../hooks/use-reduced-motion.js';
+import {
+  CARD_CD,
+  CARD_DROP,
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  CD_SIZE,
+  CLOSE_MS,
+  DWELL_MS,
+  OPEN_MS,
+  PICK_GROW,
+  frontIndex,
+  ringSlot,
+  shortestTurn,
+  switchFrame,
+  turnDuration,
+} from './result-ring.js';
+
+// 좁은 화면에서는 고리 대신 글 블록의 목록을 씀 (track-matching.css의 960px 기준과 같음)
+const NARROW = '(max-width: 960px)';
+function subscribeNarrow(onChange) {
+  const media = window.matchMedia?.(NARROW);
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
+}
+const narrowNow = () => Boolean(window.matchMedia?.(NARROW).matches);
+const notNarrow = () => false;
+
+const SLIDE = (CARD_WIDTH - CARD_HEIGHT) / 2;
+const CARD_GROW = CARD_CD / CD_SIZE - 1;
+const mod = (v, n) => ((v % n) + n) % n;
+
+// 한 장면(angle, 넘어가는 모습)의 CD·이름표·카드 자리 (화면 px, 고리 가운데 기준). transform과 opacity만
+// 앞자리 곡의 CD는 카드가 열린 만큼 오른쪽으로 굴러가며(회전) 카드 안 크기로 커짐
+export function ringStyles({ index, angle, count, frame, picked, place }) {
+  const slot = ringSlot(index, angle, count);
+  const atFront = slot.off < 0.5;
+  const slide = atFront ? SLIDE * frame.open : 0;
+  const grow = atFront ? CARD_GROW * frame.open : 0;
+  const boost = index === picked ? PICK_GROW * frame.boost : 0;
+  const scale = 1 + Math.max(grow, boost);
+  const x = place.rx * slot.x + slide;
+  const y = place.ry * slot.y + (atFront ? CARD_DROP * frame.open : 0);
+  const roll = atFront ? (slide / (CARD_CD / 2)) * (180 / Math.PI) : 0;
+  const nameOpacity = (atFront ? 1 - frame.open : 1) * (index === picked ? 1 - frame.boost : 1);
+  return {
+    cd: {
+      transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)})`,
+      zIndex: atFront ? 500 : Math.round(slot.depth * 100),
+    },
+    spin: { transform: `rotate(${roll.toFixed(1)}deg)` },
+    name: {
+      transform: `translate(${x.toFixed(1)}px, ${(y + (CD_SIZE / 2) * scale + 6).toFixed(1)}px) translateX(-50%)`,
+      opacity: Math.round(nameOpacity * 1000) / 1000,
+      // 이름표는 카드(400)보다 위: 양옆 앞 CD의 이름표가 카드 둥근 끝 옆에 걸쳐도 가려지지 않게
+      zIndex: 450 + Math.round(slot.depth * 10),
+    },
+  };
+}
+
+// 앞자리 카드(둥근 틀) 모습. 틀은 왼쪽·오른쪽 둥근 끝과 가운데 띠로 만들어, 띠의 가로 크기와 끝의 자리만 바꿈
+export function cardStyles(frame) {
+  const half = SLIDE * frame.open;
+  return {
+    card: { opacity: Math.min(1, frame.open * 4) },
+    left: { transform: `translateX(${(-half).toFixed(1)}px)` },
+    right: { transform: `translateX(${half.toFixed(1)}px)` },
+    mid: { transform: `scaleX(${frame.open.toFixed(3)})` },
+    glow: { transform: `translateX(${half.toFixed(1)}px)`, opacity: frame.open },
+    text: {
+      opacity: frame.text,
+      transform: `translateX(${(-12 * (1 - frame.text)).toFixed(1)}px)`,
+      visibility: frame.text > 0.01 ? 'visible' : 'hidden',
+    },
+  };
+}
+
+// 홈 03 '추천 결과' 장면의 CD 고리 상태와 움직임 (NSU-272, Figma 'CD 카드 시안')
+// - 앞 곡은 둥근 틀 카드, 나머지는 장르 색 CD. 카드가 DWELL_MS 보인 뒤 다음 곡으로: 닫힘 → 고리 회전 → 열림
+//   (마우스가 카드 위에 있어도 같음). CD를 누르면 그 곡으로 바로 넘어감 (넘어가는 중이면 끝난 뒤)
+// - 멈춤 버튼, 또는 키보드 포커스가 고리 안에 있는 동안은 자동으로 넘어가지 않음 (WCAG 2.2.2)
+// - 자리와 모습은 requestAnimationFrame으로 transform과 opacity만 직접 바꿈. 앞 곡과 카드에 보일 곡이 바뀔 때만 React 상태를 바꿈
+// - 장면에 들어오면 카메라가 다가간 뒤(startMs)부터 셈. 장면을 떠나면 1위가 앞인 처음 모습으로
+// - 움직임 줄이기, 960px 이하, 다른 장면이면 돌지 않음 (이때는 고리를 숨기고 글 블록 목록을 보여 줌, track-matching.css)
+// active: 추천 결과 장면인지, items: 고리에 올릴 추천 항목, place: ringPlace 결과, startMs: 카메라가 다가가는 시간
+export default function useResultRing({ active, items, place, startMs }) {
+  const count = items.length;
+  const reduce = useReducedMotion();
+  const narrow = useSyncExternalStore(subscribeNarrow, narrowNow, notNarrow);
+  const running = active && !reduce && !narrow && Boolean(place);
+  // front: 고리 맨 앞 곡, shown: 카드에 글이 보이는 곡 (닫히는 동안은 앞 곡, 돌기 시작하면 다음 곡)
+  const [front, setFront] = useState(0);
+  const [shown, setShown] = useState(0);
+  const [stopped, setStopped] = useState(false);
+  const { profiles } = useArtistProfiles(items.map((item) => item.artistId));
+  const refs = useRef({ cd: [], spin: [], name: [], card: null, left: null, right: null, mid: null, glow: null, text: null });
+  const placeRef = useRef(place);
+  const motionRef = useRef({
+    phase: 'rest',
+    t0: 0,
+    angle: 0,
+    from: 0,
+    delta: 0,
+    target: 0,
+    picked: null,
+    pending: null,
+    stopped: false,
+    focused: false,
+    running: false,
+  });
+
+  useEffect(() => {
+    placeRef.current = place;
+  }, [place]);
+
+  function paint(frame) {
+    const now = placeRef.current;
+    const m = motionRef.current;
+    if (!now) return;
+    const r = refs.current;
+    for (let k = 0; k < count; k += 1) {
+      const s = ringStyles({ index: k, angle: m.angle, count, frame, picked: m.picked, place: now });
+      if (r.cd[k]) Object.assign(r.cd[k].style, s.cd);
+      if (r.spin[k]) Object.assign(r.spin[k].style, s.spin);
+      if (r.name[k]) Object.assign(r.name[k].style, s.name);
+    }
+    const c = cardStyles(frame);
+    for (const key of ['card', 'left', 'right', 'mid', 'glow', 'text']) if (r[key]) Object.assign(r[key].style, c[key]);
+  }
+
+  // target 곡으로 넘어가기 시작 (picked: 사용자가 누른 곡이면 그 CD가 커짐)
+  function startSwitch(target, picked, now) {
+    const m = motionRef.current;
+    const next = mod(target, count);
+    if (next === frontIndex(m.angle, count)) return;
+    const delta = shortestTurn(m.angle, next, count);
+    Object.assign(m, { phase: 'closing', t0: now, from: m.angle, delta, target: next, picked: picked ? next : null });
+  }
+
+  useEffect(() => {
+    if (!running) return undefined;
+    const m = motionRef.current;
+    Object.assign(m, { running: true, phase: 'rest', t0: performance.now() + startMs, picked: null, pending: null });
+    let raf = 0;
+    const tick = (now) => {
+      let p = 0;
+      if (m.phase === 'rest') {
+        if (m.pending !== null) {
+          startSwitch(m.pending, true, now);
+          m.pending = null;
+        } else if (!m.stopped && !m.focused && now - m.t0 >= DWELL_MS) {
+          startSwitch(frontIndex(m.angle, count) + 1, false, now);
+        }
+      }
+      if (m.phase === 'closing') {
+        p = (now - m.t0) / CLOSE_MS;
+        if (p >= 1) {
+          Object.assign(m, { phase: 'turning', t0: now });
+          setShown(m.target);
+          p = 0;
+        }
+      }
+      if (m.phase === 'turning') {
+        p = (now - m.t0) / turnDuration(m.delta);
+        m.angle = m.from + m.delta * switchFrame('turning', p).turn;
+        if (p >= 1) {
+          Object.assign(m, { phase: 'opening', t0: now, angle: m.target });
+          setFront(m.target);
+          p = 0;
+        }
+      }
+      if (m.phase === 'opening') {
+        p = (now - m.t0) / OPEN_MS;
+        if (p >= 1) Object.assign(m, { phase: 'rest', t0: now, picked: null });
+      }
+      paint(switchFrame(m.phase, p, m.picked !== null));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      // 장면을 떠나면 처음(1위가 앞)으로
+      Object.assign(m, { running: false, phase: 'rest', angle: 0, picked: null, pending: null });
+      setFront(0);
+      setShown(0);
+    };
+    // paint와 startSwitch는 ref만 읽어서 장면이 켜질 때 한 번 건 루프로 충분함
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, startMs, count]);
+
+  // CD를 누름: 그 곡으로 바로 넘어감. 넘어가는 중이면 끝난 뒤에
+  function pick(k) {
+    const m = motionRef.current;
+    if (!m.running) return;
+    if (m.phase === 'rest') startSwitch(k, true, performance.now());
+    else m.pending = k;
+  }
+  function toggleStop() {
+    const m = motionRef.current;
+    m.stopped = !m.stopped;
+    m.t0 = performance.now();
+    setStopped(m.stopped);
+  }
+  // 키보드 포커스가 고리 안에 있는 동안은 자동으로 넘어가지 않음 (마우스로 눌러 생긴 포커스는 빼고)
+  function focusIn(event) {
+    if (event?.target?.matches?.(':focus-visible')) motionRef.current.focused = true;
+  }
+  function focusOut() {
+    const m = motionRef.current;
+    m.focused = false;
+    m.t0 = performance.now();
+  }
+  function bind(key, k) {
+    return (el) => {
+      if (k === undefined) refs.current[key] = el;
+      else refs.current[key][k] = el;
+    };
+  }
+
+  return { items, place, running, front, shown, stopped, profiles, bind, pick, toggleStop, focusIn, focusOut };
+}
