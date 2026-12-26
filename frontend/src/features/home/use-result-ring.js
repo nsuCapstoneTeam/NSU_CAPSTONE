@@ -32,7 +32,7 @@ const narrowNow = () => Boolean(window.matchMedia?.(NARROW).matches);
 const notNarrow = () => false;
 
 const SLIDE = (CARD_WIDTH - CARD_HEIGHT) / 2;
-const CARD_GROW = CARD_CD / CD_SIZE - 1;
+const CARD_SCALE = CARD_CD / CD_SIZE;
 const mod = (v, n) => ((v % n) + n) % n;
 
 // 순위 글자 기본 크기 (track-matching.css .tt-cd-label과 같음)
@@ -50,9 +50,10 @@ export function ringStyles({ index, angle, count, frame, picked, place }) {
   const open = atFront ? frame.open : 0;
   const look = depthLook(slot.depth);
   const slide = atFront ? cdShift(frame) : 0;
-  const grow = atFront ? CARD_GROW * frame.open : 0;
-  const boost = index === picked ? PICK_GROW * frame.boost : 0;
-  const scale = look.scale * (1 + Math.max(grow, boost));
+  // 앞자리 CD는 카드가 열린 만큼 카드 안 크기로, 누른 CD는 깊이 크기에서 PICK_GROW만큼 더 커짐
+  const toCard = look.scale + (CARD_SCALE - look.scale) * open;
+  const boosted = look.scale * (1 + (index === picked ? PICK_GROW * frame.boost : 0));
+  const scale = Math.max(toCard, boosted);
   // 궤도 위 점 (그림자 자리)
   const px = place.rx * slot.x;
   const py = place.ry * slot.y;
@@ -69,8 +70,8 @@ export function ringStyles({ index, angle, count, frame, picked, place }) {
       zIndex: atFront ? 500 : 10 + Math.round(slot.depth * 100),
     },
     spin: { transform: `rotate(${roll.toFixed(1)}deg)` },
-    // 작아진 CD에서도 순위 글자가 화면에서 MIN_TEXT 이상이 되게 (CD 배율의 깊이 몫만 되돌림)
-    label: { fontSize: `${Math.max(LABEL_FONT, MIN_TEXT / look.scale).toFixed(1)}px` },
+    // 작아진 CD에서도 순위 글자가 화면에서 MIN_TEXT 이상이 되게 가운데 라벨(흰 원과 글자)만 덜 줄임
+    label: { transform: `scale(${Math.max(1, MIN_TEXT / (LABEL_FONT * look.scale)).toFixed(3)})` },
     shadow: {
       transform: `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${look.scale.toFixed(3)})`,
       opacity: r3(1 - open),
