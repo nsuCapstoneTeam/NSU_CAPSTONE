@@ -33,11 +33,13 @@ const CARD_GROW = CARD_CD / CD_SIZE - 1;
 const mod = (v, n) => ((v % n) + n) % n;
 
 // 한 장면(angle, 넘어가는 모습)의 CD·이름표·카드 자리 (화면 px, 고리 가운데 기준). transform과 opacity만
-// 앞자리 곡의 CD는 카드가 열린 만큼 오른쪽으로 굴러가며(회전) 카드 안 크기로 커짐
+// 앞자리 곡의 CD는 카드 안 크기로 커지며 카드 왼쪽 끝으로 간 뒤, 오른쪽 끝까지 굴러감(움직인 거리만큼 회전)
+const cdShift = (frame) => SLIDE * (2 * frame.roll - frame.open);
+
 export function ringStyles({ index, angle, count, frame, picked, place }) {
   const slot = ringSlot(index, angle, count);
   const atFront = slot.off < 0.5;
-  const slide = atFront ? SLIDE * frame.open : 0;
+  const slide = atFront ? cdShift(frame) : 0;
   const grow = atFront ? CARD_GROW * frame.open : 0;
   const boost = index === picked ? PICK_GROW * frame.boost : 0;
   const scale = 1 + Math.max(grow, boost);
@@ -61,14 +63,16 @@ export function ringStyles({ index, angle, count, frame, picked, place }) {
 }
 
 // 앞자리 카드(둥근 틀) 모습. 틀은 왼쪽·오른쪽 둥근 끝과 가운데 띠로 만들어, 띠의 가로 크기와 끝의 자리만 바꿈
+// 왼쪽 끝은 카드 왼쪽에 머물고, 오른쪽 끝은 CD를 따라감. 띠는 두 끝 사이를 채움
 export function cardStyles(frame) {
-  const half = SLIDE * frame.open;
+  const left = -SLIDE * frame.open;
+  const right = cdShift(frame);
   return {
     card: { opacity: Math.min(1, frame.open * 4) },
-    left: { transform: `translateX(${(-half).toFixed(1)}px)` },
-    right: { transform: `translateX(${half.toFixed(1)}px)` },
-    mid: { transform: `scaleX(${frame.open.toFixed(3)})` },
-    glow: { transform: `translateX(${half.toFixed(1)}px)`, opacity: frame.open },
+    left: { transform: `translateX(${left.toFixed(1)}px)` },
+    right: { transform: `translateX(${right.toFixed(1)}px)` },
+    mid: { transform: `translateX(${((left + right) / 2).toFixed(1)}px) scaleX(${frame.roll.toFixed(3)})` },
+    glow: { transform: `translateX(${right.toFixed(1)}px)`, opacity: frame.open },
     text: {
       opacity: frame.text,
       transform: `translateX(${(-12 * (1 - frame.text)).toFixed(1)}px)`,

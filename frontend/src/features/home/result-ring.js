@@ -1,6 +1,6 @@
 // 홈 03 '추천 결과' 장면의 CD 고리 (NSU-272, Figma '홈 03 추천 결과 · CD 카드 시안')
 // 다시 조립된 턴테이블 둘레의 기울어진 고리에 상위 곡을 장르 색 CD로 놓는다(가운데 라벨에 순위, 아래 이름표에 곡 이름과 점수).
-// 앞에 온 곡은 둥근 틀 카드로 열린다: CD가 앞자리에 오면 틀이 열리며 CD가 오른쪽 끝으로 굴러가고, 글이 나타난다.
+// 앞에 온 곡은 둥근 틀 카드로 열린다: CD가 앞자리에 오면 커지며 카드 왼쪽 끝으로 가고, 틀을 열며 오른쪽 끝까지 굴러간 뒤 글이 나타난다.
 // 카드가 DWELL_MS 보인 뒤 다음 곡으로 넘어감(닫힘 → 고리 회전 → 열림). CD를 누르면 그 곡으로 바로 넘어간다.
 import { MACHINE_X, MACHINE_Y, PART_CENTERS, STAGE_HEIGHT, STAGE_WIDTH } from './turntable-scenes.js';
 
@@ -10,7 +10,7 @@ export const DWELL_MS = 2500;
 // 앞 카드가 닫히는 시간(글이 먼저 사라지고 틀이 닫힘), 고리가 한 칸 도는 시간, 새 카드가 열리는 시간
 export const CLOSE_MS = 300;
 export const TURN_MS = 500;
-export const OPEN_MS = 450;
+export const OPEN_MS = 1100;
 // 고리 가로 반지름 (무대 px, 화면이 좁으면 줄임)과 세로/가로 비율 (무대 바닥처럼 기울어 보이게)
 export const RING_RX = 330;
 export const RING_TILT = 0.58;
@@ -71,30 +71,35 @@ export function turnDuration(delta) {
 }
 
 // 넘어가는 한 단계의 모습. phase: 'rest' | 'closing' | 'turning' | 'opening', p: 그 단계의 진행(0~1)
-// 반환: open (틀이 열린 정도, 0이면 CD 하나), text (글 보임), turn (고리가 돈 정도), boost (누른 CD가 커진 정도)
-// - 닫힘: 글이 먼저 사라지고(앞 40%) 틀이 닫힘(뒤 60%). 누른 CD는 이때 커짐
+// 반환: open (CD가 카드 크기로 커져 카드 자리에 온 정도. 틀 왼쪽 끝은 -open만큼), roll (CD가 틀 왼쪽 끝에서 오른쪽 끝으로
+// 굴러간 정도, CD와 틀 오른쪽 끝은 -open + 2·roll만큼), text (글 보임), turn (고리가 돈 정도), boost (누른 CD가 커진 정도)
+// - 닫힘: 글이 먼저 사라지고(앞 40%) 틀이 가운데로 닫힘(뒤 60%, open과 roll이 함께 줆). 누른 CD는 이때 커짐
 // - 회전: 틀은 닫힌 채 고리가 돎. 누른 CD는 커진 채로 앞자리로 옴
-// - 열림: 틀이 열리며 CD가 오른쪽 끝으로 가고(앞 75%), 글이 나타남(뒤 40%). 누른 CD는 카드 안 크기로 이어짐
+// - 열림: CD가 커지며 카드 왼쪽 끝으로 가고(앞 27%), 틀을 열며 오른쪽 끝까지 굴러간 뒤(27~75%), 글이 나타남(뒤 25%)
+//   누른 CD는 카드 안 크기로 이어짐
 export function switchFrame(phase, p, picked = false) {
   const t = clamp01(p);
   if (phase === 'closing') {
+    const open = round3(1 - easeInOut((t - 0.4) / 0.6));
     return {
-      open: round3(1 - easeInOut((t - 0.4) / 0.6)),
+      open,
+      roll: open,
       text: round3(1 - clamp01(t / 0.4)),
       turn: 0,
       boost: picked ? round3(easeInOut(t)) : 0,
     };
   }
-  if (phase === 'turning') return { open: 0, text: 0, turn: round3(easeInOut(t)), boost: picked ? 1 : 0 };
+  if (phase === 'turning') return { open: 0, roll: 0, text: 0, turn: round3(easeInOut(t)), boost: picked ? 1 : 0 };
   if (phase === 'opening') {
     return {
-      open: round3(easeInOut(t / 0.75)),
-      text: round3(clamp01((t - 0.6) / 0.4)),
+      open: round3(easeInOut(t / 0.27)),
+      roll: round3(easeInOut((t - 0.27) / 0.48)),
+      text: round3(clamp01((t - 0.75) / 0.25)),
       turn: 1,
       boost: picked ? round3(1 - easeInOut(t)) : 0,
     };
   }
-  return { open: 1, text: 1, turn: 0, boost: 0 };
+  return { open: 1, roll: 1, text: 1, turn: 0, boost: 0 };
 }
 
 // 화면에서 고리의 가운데와 반지름 (화면 px)
