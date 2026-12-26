@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { genreShortName, genreWave, knownGenres } from '../../matching/genre-palette.js';
 import { CARD_DROP, CARD_HEIGHT, CARD_WIDTH, CD_SIZE } from '../result-ring.js';
 import { CD_LABEL_RADIUS, CD_PLANE, CD_RADIUS } from '../turntable-scenes.js';
@@ -10,13 +11,20 @@ const ringPath = (r, hole) =>
 const DISC = ringPath(CD_RADIUS, CD_LABEL_RADIUS);
 
 // 턴테이블 가운데 유리 CD에 앞 카드 곡의 장르 색을 입힘 (NSU-272). turntable-layer.jsx의 레코드판 그림 위, 파형 아래에 겹침
-// 곡마다 색 원판을 하나씩 두고 카드에 열린 곡의 원판만 opacity로 보여 줌(색이 바뀌는 동안 겹쳐 지나감)
-// 고리가 돌지 않을 때(다른 장면, 움직임 줄이기, 좁은 화면)는 모두 숨김
+// 곡이 바뀌면 새 색 원판이 가운데 라벨에서 돌며 퍼져 나와 원판을 덮고(잉크가 번지듯), 그 뒤 이전 색이 사라짐
+// 새 원판을 위에, 이전 원판을 아래에 두고 CSS 키프레임(transform, opacity)으로 움직임. 고리가 돌지 않을 때는 모두 숨김
 export function RecordTint({ ring }) {
   const { items, running, shown, profiles } = ring;
+  // 지금 곡과 바로 전 곡 (shown이 바뀐 렌더에서 바로 갱신)
+  const [tint, setTint] = useState({ cur: shown, prev: null });
+  if (tint.cur !== shown) setTint({ cur: shown, prev: tint.cur });
+  const layers = [
+    tint.prev != null && tint.prev !== tint.cur && { k: tint.prev, role: 'is-prev' },
+    { k: tint.cur, role: 'is-cur' },
+  ].filter(Boolean);
   return (
     <svg
-      className="tt-art tt-record-tint"
+      className={`tt-art tt-record-tint${running ? ' is-on' : ''}`}
       viewBox="0 0 500 700"
       aria-hidden="true"
     >
@@ -46,10 +54,10 @@ export function RecordTint({ ring }) {
         })}
       </defs>
       <g transform={`matrix(${CD_PLANE.join(' ')})`}>
-        {items.map((item, k) => (
+        {layers.map(({ k, role }) => (
           <path
-            key={item.musicId}
-            className={`tt-record-tint-disc${running && k === shown ? ' is-on' : ''}`}
+            key={`${role}-${items[k].musicId}`}
+            className={`tt-record-tint-disc ${role}`}
             d={DISC}
             fill={`url(#tt-record-tint-${k})`}
             fillRule="evenodd"

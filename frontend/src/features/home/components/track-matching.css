@@ -139,23 +139,56 @@
   opacity: 1;
 }
 
-/* 추천 결과 장면: 가운데 유리 CD에 앞 카드 곡의 장르 색을 입힘 (result-ring.jsx RecordTint). 색이 바뀔 때 두 원판이 opacity로 겹쳐 지나감 */
+/* 추천 결과 장면: 가운데 유리 CD에 앞 카드 곡의 장르 색을 입힘 (result-ring.jsx RecordTint)
+   곡이 바뀌면 새 색이 가운데 라벨에서 반 바퀴 돌며 퍼져 원판을 덮고(고리가 도는 0.5초와 카드가 열리는 0.45초 동안), 이전 색은 덮인 뒤 사라짐 */
 .tt-record-tint {
+  --tint: 0.62;
+  opacity: 0;
+  transition: opacity 0.5s ease;
   pointer-events: none;
 }
+:root[data-theme='dark'] .tt-record-tint {
+  --tint: 0.72;
+}
+.tt-record-tint.is-on {
+  opacity: 1;
+}
 .tt-record-tint-disc {
-  opacity: 0;
-  transition: opacity 0.6s ease;
+  opacity: var(--tint);
+  transform-box: view-box;
+  transform-origin: 0 0;
 }
-.tt-record-tint-disc.is-on {
-  opacity: 0.62;
+.tt-record-tint-disc.is-cur {
+  animation: tt-tint-in 0.95s cubic-bezier(0.22, 0.8, 0.3, 1) both;
 }
-:root[data-theme='dark'] .tt-record-tint-disc.is-on {
-  opacity: 0.72;
+.tt-record-tint-disc.is-prev {
+  animation: tt-tint-out 0.4s ease 0.3s both;
+}
+@keyframes tt-tint-in {
+  from {
+    opacity: 0;
+    transform: rotate(-150deg) scale(0.34);
+  }
+  45% {
+    opacity: var(--tint);
+  }
+  to {
+    opacity: var(--tint);
+    transform: rotate(0deg) scale(1);
+  }
+}
+@keyframes tt-tint-out {
+  from {
+    opacity: var(--tint);
+  }
+  to {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tt-record-tint-disc {
-    transition: none;
+  .tt-record-tint-disc.is-cur,
+  .tt-record-tint-disc.is-prev {
+    animation: none;
   }
 }
 
