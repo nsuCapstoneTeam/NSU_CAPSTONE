@@ -28,7 +28,7 @@ import ConditionBoard from './condition-board.jsx';
 import ConditionHologram from './condition-hologram.jsx';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
 import RankArm from './rank-arm.jsx';
-import ResultRing from './result-ring.jsx';
+import ResultRing, { RecordTint } from './result-ring.jsx';
 import SimilarityDial from './similarity-dial.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
@@ -168,6 +168,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
                   hidden={Boolean(slot) && slot !== arm}
                   upright={isUpright(current, part)}
                   dark={(part === 'plate' || part === 'base') && conditions}
+                  tint={part === 'record' && <RecordTint ring={ring} />}
                 >
                   {part === 'plate' && (
                     <ConditionHologram
@@ -354,18 +355,18 @@ export default function TrackMatching({ sectionProps, navigate }) {
           data-scene="5"
         >
           <h3 className="tt-step-title">추천 결과</h3>
-          <p className="tt-value">음악 유사도 순서대로 상위 10곡</p>
+          {/* 넓은 화면: 곡은 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음). 좁은 화면, 움직임 줄이기: 목록 */}
+          <p className="tt-value tt-ring-note">이 조건에 가장 잘 맞는 {RING_COUNT}곡</p>
+          <p className="tt-value tt-list-note">음악 유사도 순서대로 상위 10곡</p>
           <div className="tt-why">
-            <h4>왜 이 순서예요?</h4>
-            {/* 넓은 화면: 곡은 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음) */}
             <p className="tt-caption tt-ring-note">
-              턴테이블을 도는 CD는 음악 유사도가 높은 1~{RING_COUNT}위예요. 2.5초마다 다음 곡이 카드로 열리고, CD를 누르면 그
-              곡으로 바로 넘어가요.
+              가운데 CD 색은 앞에 열린 곡의 장르 색이에요. CD를 누르면 그 곡으로 넘어가요.
             </p>
-            <div className="tt-songs">
+            <h4 className="tt-list-note">왜 이 순서예요?</h4>
+            <div className="tt-songs tt-list-note">
               <RecommendationList items={SHOWN} />
             </div>
-            <p className="tt-caption">
+            <p className="tt-caption tt-list-note">
               음악 유사도가 높은 순서대로 상위 10곡을 먼저 보여 줘요. 더보기를 누르면 최대 100곡까지 볼 수 있어요.
             </p>
             <button

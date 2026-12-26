@@ -1,5 +1,64 @@
 import { genreShortName, genreWave, knownGenres } from '../../matching/genre-palette.js';
 import { CARD_DROP, CARD_HEIGHT, CARD_WIDTH, CD_SIZE } from '../result-ring.js';
+import { CD_LABEL_RADIUS, CD_PLANE, CD_RADIUS } from '../turntable-scenes.js';
+
+const colorsOf = (profiles, item) => genreWave(profiles[item.artistId]?.profile?.genres ?? []);
+
+// 가운데 원판의 둥근 띠(구멍 뚫린 원). 원판 좌표, 반지름 r과 구멍 반지름 hole
+const ringPath = (r, hole) =>
+  `M${r} 0A${r} ${r} 0 1 0 ${-r} 0A${r} ${r} 0 1 0 ${r} 0ZM${hole} 0A${hole} ${hole} 0 1 0 ${-hole} 0A${hole} ${hole} 0 1 0 ${hole} 0Z`;
+const DISC = ringPath(CD_RADIUS, CD_LABEL_RADIUS);
+
+// 턴테이블 가운데 유리 CD에 앞 카드 곡의 장르 색을 입힘 (NSU-272). turntable-layer.jsx의 레코드판 그림 위, 파형 아래에 겹침
+// 곡마다 색 원판을 하나씩 두고 카드에 열린 곡의 원판만 opacity로 보여 줌(색이 바뀌는 동안 겹쳐 지나감)
+// 고리가 돌지 않을 때(다른 장면, 움직임 줄이기, 좁은 화면)는 모두 숨김
+export function RecordTint({ ring }) {
+  const { items, running, shown, profiles } = ring;
+  return (
+    <svg
+      className="tt-art tt-record-tint"
+      viewBox="0 0 500 700"
+      aria-hidden="true"
+    >
+      <defs>
+        {items.map((item, k) => {
+          const wave = colorsOf(profiles, item);
+          return (
+            <linearGradient
+              key={item.musicId}
+              id={`tt-record-tint-${k}`}
+              gradientUnits="userSpaceOnUse"
+              x1={-CD_RADIUS}
+              y1={-CD_RADIUS}
+              x2={CD_RADIUS}
+              y2={CD_RADIUS}
+            >
+              <stop
+                offset="0"
+                stopColor={wave.from}
+              />
+              <stop
+                offset="1"
+                stopColor={wave.to}
+              />
+            </linearGradient>
+          );
+        })}
+      </defs>
+      <g transform={`matrix(${CD_PLANE.join(' ')})`}>
+        {items.map((item, k) => (
+          <path
+            key={item.musicId}
+            className={`tt-record-tint-disc${running && k === shown ? ' is-on' : ''}`}
+            d={DISC}
+            fill={`url(#tt-record-tint-${k})`}
+            fillRule="evenodd"
+          />
+        ))}
+      </g>
+    </svg>
+  );
+}
 
 // 추천 결과 장면의 CD 고리 (NSU-272, Figma '홈 03 추천 결과 · CD 카드 시안')
 // 상위 곡을 장르 색 CD로 턴테이블 둘레에 놓고(가운데 라벨에 순위, 아래 이름표에 곡 이름과 음악 유사도),
@@ -11,8 +70,8 @@ import { CARD_DROP, CARD_HEIGHT, CARD_WIDTH, CD_SIZE } from '../result-ring.js';
 // onOpenMatching: '매칭 화면에서 보기'
 export default function ResultRing({ ring, onOpenMatching }) {
   const { items, place, running, front, shown, stopped, profiles, bind, pick, toggleStop, focusIn, focusOut } = ring;
-  const colorsOf = (item) => {
-    const wave = genreWave(profiles[item.artistId]?.profile?.genres ?? []);
+  const cdColors = (item) => {
+    const wave = colorsOf(profiles, item);
     return { '--cd-from': wave.from, '--cd-to': wave.to };
   };
   const card = items[shown];
@@ -55,7 +114,7 @@ export default function ResultRing({ ring, onOpenMatching }) {
               ref={bind('cd', k)}
               type="button"
               className="tt-cd"
-              style={colorsOf(item)}
+              style={cdColors(item)}
               tabIndex={isFront ? -1 : undefined}
               aria-hidden={isFront ? 'true' : undefined}
               aria-label={`${item.rank}위 ${item.music.title}${score == null ? '' : ` ${score}점`}, 카드로 보기`}
@@ -103,7 +162,7 @@ export default function ResultRing({ ring, onOpenMatching }) {
         <span
           ref={bind('glow')}
           className="tt-card-glow"
-          style={colorsOf(card)}
+          style={cdColors(card)}
         />
         <div
           ref={bind('text')}

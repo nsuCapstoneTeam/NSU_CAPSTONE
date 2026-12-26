@@ -139,6 +139,26 @@
   opacity: 1;
 }
 
+/* 추천 결과 장면: 가운데 유리 CD에 앞 카드 곡의 장르 색을 입힘 (result-ring.jsx RecordTint). 색이 바뀔 때 두 원판이 opacity로 겹쳐 지나감 */
+.tt-record-tint {
+  pointer-events: none;
+}
+.tt-record-tint-disc {
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.tt-record-tint-disc.is-on {
+  opacity: 0.62;
+}
+:root[data-theme='dark'] .tt-record-tint-disc.is-on {
+  opacity: 0.72;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-record-tint-disc {
+    transition: none;
+  }
+}
+
 /* 유리 CD 위 원형 파형 (turntable-layer.jsx CdWave). 유리 CD 장면에서 물결이 돌고, 마지막 장면에서 CD가 돌아감
    막대 색은 CD 유리 무늬 색(하늘, 파랑, 연보라, 분홍, 연분홍)을 둥글게 돌아가며 씀 (DESIGN.md 10.3 홈 예외) */
 .tt-wave {
@@ -525,7 +545,7 @@
   border-bottom: 6px solid transparent;
   border-left: 10px solid currentColor;
 }
-/* 글 블록: 고리가 도는 동안(넓은 화면, 움직임 허용)은 목록 대신 고리 안내 */
+/* 글 블록: 고리가 도는 동안(넓은 화면, 움직임 허용)은 목록 대신 고리 안내 (tt-ring-note만 보이고 tt-list-note는 숨김) */
 .tt-ring-note {
   display: none;
 }
@@ -533,7 +553,7 @@
   .tt-ring-note {
     display: block;
   }
-  .tt-why .tt-songs {
+  .tt-step .tt-list-note {
     display: none;
   }
 }
