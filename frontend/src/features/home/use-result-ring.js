@@ -7,10 +7,13 @@ import {
   CARD_HEIGHT,
   CARD_WIDTH,
   CD_SIZE,
+  CD_STAND,
   CLOSE_MS,
   DWELL_MS,
+  MIN_TEXT,
   OPEN_MS,
   PICK_GROW,
+  depthLook,
   frontIndex,
   ringSlot,
   shortestTurn,
@@ -32,30 +35,49 @@ const SLIDE = (CARD_WIDTH - CARD_HEIGHT) / 2;
 const CARD_GROW = CARD_CD / CD_SIZE - 1;
 const mod = (v, n) => ((v % n) + n) % n;
 
-// 한 장면(angle, 넘어가는 모습)의 CD·이름표·카드 자리 (화면 px, 고리 가운데 기준). transform과 opacity만
+// 순위 글자 기본 크기 (track-matching.css .tt-cd-label과 같음)
+const LABEL_FONT = 13;
+
+// 한 장면(angle, 넘어가는 모습)의 CD·그림자·이름표·카드 자리 (화면 px, 고리 가운데 기준). transform과 opacity만
+// CD는 궤도 위 점에서 CD_STAND만큼 떠 있고 그 점에 그림자가 있음. 뒤쪽일수록 작고 흐림(depthLook)
+// 앞자리 CD는 카드가 열리며 궤도에서 내려와 카드 가운데로 감 (그림자와 이름표는 사라짐)
 // 앞자리 곡의 CD는 카드 안 크기로 커지며 카드 왼쪽 끝으로 간 뒤, 오른쪽 끝까지 굴러감(움직인 거리만큼 회전)
 const cdShift = (frame) => SLIDE * (2 * frame.roll - frame.open);
 
 export function ringStyles({ index, angle, count, frame, picked, place }) {
   const slot = ringSlot(index, angle, count);
   const atFront = slot.off < 0.5;
+  const open = atFront ? frame.open : 0;
+  const look = depthLook(slot.depth);
   const slide = atFront ? cdShift(frame) : 0;
   const grow = atFront ? CARD_GROW * frame.open : 0;
   const boost = index === picked ? PICK_GROW * frame.boost : 0;
-  const scale = 1 + Math.max(grow, boost);
-  const x = place.rx * slot.x + slide;
-  const y = place.ry * slot.y + (atFront ? CARD_DROP * frame.open : 0);
+  const scale = look.scale * (1 + Math.max(grow, boost));
+  // 궤도 위 점 (그림자 자리)
+  const px = place.rx * slot.x;
+  const py = place.ry * slot.y;
+  const stand = ((CD_SIZE / 2) * scale + CD_STAND) * (1 - open);
+  const x = px + slide;
+  const y = py - stand + CARD_DROP * open;
   const roll = atFront ? (slide / (CARD_CD / 2)) * (180 / Math.PI) : 0;
-  const nameOpacity = (atFront ? 1 - frame.open : 1) * (index === picked ? 1 - frame.boost : 1);
+  const away = (1 - open) * (index === picked ? 1 - frame.boost : 1);
+  const r3 = (v) => Math.round(v * 1000) / 1000;
   return {
     cd: {
       transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)})`,
-      zIndex: atFront ? 500 : Math.round(slot.depth * 100),
+      opacity: r3(look.opacity),
+      zIndex: atFront ? 500 : 10 + Math.round(slot.depth * 100),
     },
     spin: { transform: `rotate(${roll.toFixed(1)}deg)` },
+    // 작아진 CD에서도 순위 글자가 화면에서 MIN_TEXT 이상이 되게 (CD 배율의 깊이 몫만 되돌림)
+    label: { fontSize: `${Math.max(LABEL_FONT, MIN_TEXT / look.scale).toFixed(1)}px` },
+    shadow: {
+      transform: `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${look.scale.toFixed(3)})`,
+      opacity: r3(1 - open),
+    },
     name: {
-      transform: `translate(${x.toFixed(1)}px, ${(y + (CD_SIZE / 2) * scale + 6).toFixed(1)}px) translateX(-50%)`,
-      opacity: Math.round(nameOpacity * 1000) / 1000,
+      transform: `translate(${px.toFixed(1)}px, ${(py + 10).toFixed(1)}px) translateX(-50%)`,
+      opacity: r3(away * (0.75 + 0.25 * slot.depth)),
       // 이름표는 카드(400)보다 위: 양옆 앞 CD의 이름표가 카드 둥근 끝 옆에 걸쳐도 가려지지 않게
       zIndex: 450 + Math.round(slot.depth * 10),
     },
@@ -99,7 +121,7 @@ export default function useResultRing({ active, items, place, startMs }) {
   const [shown, setShown] = useState(0);
   const [stopped, setStopped] = useState(false);
   const { profiles } = useArtistProfiles(items.map((item) => item.artistId));
-  const refs = useRef({ cd: [], spin: [], name: [], card: null, left: null, right: null, mid: null, glow: null, text: null });
+  const refs = useRef({ cd: [], spin: [], label: [], shadow: [], name: [], card: null, left: null, right: null, mid: null, glow: null, text: null });
   const placeRef = useRef(place);
   const motionRef = useRef({
     phase: 'rest',
@@ -128,6 +150,8 @@ export default function useResultRing({ active, items, place, startMs }) {
       const s = ringStyles({ index: k, angle: m.angle, count, frame, picked: m.picked, place: now });
       if (r.cd[k]) Object.assign(r.cd[k].style, s.cd);
       if (r.spin[k]) Object.assign(r.spin[k].style, s.spin);
+      if (r.label[k]) Object.assign(r.label[k].style, s.label);
+      if (r.shadow[k]) Object.assign(r.shadow[k].style, s.shadow);
       if (r.name[k]) Object.assign(r.name[k].style, s.name);
     }
     const c = cardStyles(frame);

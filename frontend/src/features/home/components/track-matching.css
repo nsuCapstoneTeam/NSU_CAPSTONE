@@ -313,6 +313,46 @@
     visibility 0s;
 }
 /* CD: 장르 두 색 원판 위에 레코드 홈과 빛, 가운데 흰 라벨에 순위. 카드 안에서 구를 때는 원판(spin)만 돎 */
+/* 궤도 (Figma 'CD 배치 대안' A): 턴테이블 바닥과 같은 기울기의 점선과 그 둘레의 흐린 띠
+   뒤쪽 반은 턴테이블 뒤로 지나가므로 위에서부터 흐려지게 가림(앞쪽 반만 또렷이 보임) */
+.tt-ring-orbit {
+  position: absolute;
+  top: calc(var(--ring-y) - var(--ring-ry));
+  left: calc(var(--ring-x) - var(--ring-rx));
+  width: calc(var(--ring-rx) * 2);
+  height: calc(var(--ring-ry) * 2);
+  border: 1.5px dashed rgb(8 102 223 / 0.5);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 7px rgb(8 102 223 / 0.05),
+    inset 0 0 0 7px rgb(8 102 223 / 0.05);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 24%, #000 52%);
+  mask-image: linear-gradient(to bottom, transparent 24%, #000 52%);
+  pointer-events: none;
+}
+:root[data-theme='dark'] .tt-ring-orbit {
+  border-color: rgb(121 219 255 / 0.4);
+  box-shadow:
+    0 0 0 7px rgb(121 219 255 / 0.06),
+    inset 0 0 0 7px rgb(121 219 255 / 0.06);
+}
+/* CD 그림자: 궤도 위 점에 놓임 (CD는 그 위에 떠 있음) */
+.tt-cd-shadow {
+  position: absolute;
+  top: var(--ring-y);
+  left: var(--ring-x);
+  z-index: 1;
+  width: 60px;
+  height: 16px;
+  margin: -8px 0 0 -30px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(20 40 64 / 0.3), rgb(20 40 64 / 0));
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+:root[data-theme='dark'] .tt-cd-shadow {
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0));
+}
 .tt-cd {
   position: absolute;
   top: var(--ring-y);

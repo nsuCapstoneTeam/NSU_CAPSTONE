@@ -95,6 +95,8 @@ export default function ResultRing({ ring, onOpenMatching }) {
               '--ring-x': `${place.cx}px`,
               '--ring-y': `${place.cy}px`,
               '--ring-front': `${place.cy + place.ry + CARD_DROP}px`,
+              '--ring-rx': `${place.rx}px`,
+              '--ring-ry': `${place.ry}px`,
               '--cd-size': `${CD_SIZE}px`,
               '--card-w': `${CARD_WIDTH}px`,
               '--card-h': `${CARD_HEIGHT}px`,
@@ -110,6 +112,11 @@ export default function ResultRing({ ring, onOpenMatching }) {
         if (!event.currentTarget.contains(event.relatedTarget)) focusOut();
       }}
     >
+      {/* 궤도: 턴테이블 바닥과 같은 기울기의 점선과 흐린 띠 */}
+      <span
+        className="tt-ring-orbit"
+        aria-hidden="true"
+      />
       {items.map((item, k) => {
         const isFront = k === front;
         const score = item.matching?.musicSimilarity;
@@ -118,6 +125,11 @@ export default function ResultRing({ ring, onOpenMatching }) {
             key={item.musicId}
             className="tt-cd-item"
           >
+            <span
+              ref={bind('shadow', k)}
+              className="tt-cd-shadow"
+              aria-hidden="true"
+            />
             <button
               ref={bind('cd', k)}
               type="button"
@@ -132,7 +144,12 @@ export default function ResultRing({ ring, onOpenMatching }) {
                 ref={bind('spin', k)}
                 className="tt-cd-spin"
               />
-              <span className="tt-cd-label">{item.rank}</span>
+              <span
+                ref={bind('label', k)}
+                className="tt-cd-label"
+              >
+                {item.rank}
+              </span>
             </button>
             <span
               ref={bind('name', k)}

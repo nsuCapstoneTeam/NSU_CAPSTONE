@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BACK_OPACITY,
+  BACK_SCALE,
   RING_COUNT,
+  RING_TILT,
+  depthLook,
   easeInOut,
   frontIndex,
   ringPlace,
@@ -35,6 +39,15 @@ test('한 칸 돌면 2위가 앞으로 오고 1위는 왼쪽 앞으로 빠진다
   assert.equal(frontIndex(1), 1);
   assert.equal(frontIndex(RING_COUNT), 0);
   assert.equal(frontIndex(-1), RING_COUNT - 1);
+});
+
+test('고리는 턴테이블 바닥과 같은 기울기이고, 뒤쪽 CD일수록 작고 흐리다', () => {
+  assert.equal(RING_TILT, 0.5);
+  assert.deepEqual(depthLook(1), { scale: 1, opacity: 1 });
+  assert.deepEqual(depthLook(0), { scale: BACK_SCALE, opacity: BACK_OPACITY });
+  const side = depthLook(ringSlot(1, 0).depth);
+  const back = depthLook(ringSlot(RING_COUNT / 2, 0).depth);
+  assert.ok(side.scale < 1 && side.scale > back.scale);
 });
 
 test('고른 곡은 가까운 쪽으로 돌고, 멀수록 조금 더 오래 돈다', () => {

@@ -11,9 +11,16 @@ export const DWELL_MS = 2500;
 export const CLOSE_MS = 300;
 export const TURN_MS = 500;
 export const OPEN_MS = 1100;
-// 고리 가로 반지름 (무대 px, 화면이 좁으면 줄임)과 세로/가로 비율 (무대 바닥처럼 기울어 보이게)
+// 고리 가로 반지름 (무대 px, 화면이 좁으면 줄임)과 세로/가로 비율. 비율은 턴테이블 그림의 바닥 기울기(CD_PLANE의 세로/가로 = 0.5)와 같게
+// 해서 고리가 턴테이블 둘레 바닥에 놓인 궤도로 보이게 함 (Figma 'CD 배치 대안' A)
 export const RING_RX = 330;
-export const RING_TILT = 0.58;
+export const RING_TILT = 0.5;
+// CD는 궤도 위에 이만큼 떠 있고(바닥에 그림자), 맨 뒤 CD는 BACK_SCALE배로 작고 BACK_OPACITY만큼만 보임 (앞으로 올수록 1)
+export const CD_STAND = 10;
+export const BACK_SCALE = 0.7;
+export const BACK_OPACITY = 0.7;
+// 이름표와 CD 순위 글자의 가장 작은 크기 (화면 px, DESIGN.md 12px 이상)
+export const MIN_TEXT = 12;
 // CD 지름 (고리 위), 카드 높이와 너비 (화면 px). 카드 안 CD 지름
 export const CD_SIZE = 68;
 export const CARD_HEIGHT = 150;
@@ -45,6 +52,12 @@ export function ringSlot(index, angle, count = RING_COUNT) {
     depth: round3((y + 1) / 2),
     off: round3(Math.abs(mod(turn * 360 + 180, 360) - 180)),
   };
+}
+
+// 고리 위 깊이(0 뒤 ~ 1 앞)에 따른 CD 크기 배율과 불투명도
+export function depthLook(depth) {
+  const d = clamp01(depth);
+  return { scale: round3(BACK_SCALE + (1 - BACK_SCALE) * d), opacity: round3(BACK_OPACITY + (1 - BACK_OPACITY) * d) };
 }
 
 // 지금 앞에 있는 곡 번호
