@@ -52,87 +52,8 @@
   font-weight: 600;
 }
 /* "선택" 표시: 라벨·섹션 제목 옆 작은 알약 (12px 이상, DESIGN.md 11장) */
-.signup-form .optional {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  vertical-align: middle;
-}
-.signup-field-hint {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.6;
-}
 .signup-password-hint {
   white-space: nowrap;
-}
-.signup-password-field {
-  position: relative;
-  display: block;
-}
-.signup-password-field input {
-  width: 100%;
-  padding-right: 46px;
-}
-.signup-password-field button {
-  position: absolute;
-  top: 50%;
-  right: 7px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transform: translateY(-50%);
-}
-.signup-password-field button:hover {
-  background: var(--tint);
-  color: var(--blue);
-}
-.signup-password-field button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--blue) 24%, transparent);
-}
-.signup-password-match {
-  min-height: 18px;
-  color: #18864b;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.6;
-}
-.signup-id-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 9px;
-}
-.signup-id-row input {
-  min-width: 0;
-}
-.signup-duplicate-button {
-  min-width: 92px;
-  padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--tint);
-  color: var(--blue);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-}
-.signup-duplicate-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.72;
 }
 .signup-two-columns {
   display: grid;
@@ -165,12 +86,6 @@
   font-size: 13px;
   font-weight: 700;
 }
-.signup-verification-methods {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.signup-verification-methods button,
 .signup-verification-row button {
   min-height: 44px;
   padding: 0 16px;
@@ -182,12 +97,6 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-}
-.signup-verification-methods button[aria-pressed='true'] {
-  border-color: var(--blue);
-  background: var(--tint);
-  color: var(--blue);
-  box-shadow: inset 0 0 0 1px var(--blue);
 }
 .signup-verification-card {
   display: grid;
@@ -249,24 +158,11 @@
 }
 .signup-consent label { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .signup-consent input { width: auto; margin-top: 3px; }
-.signup-note { margin: 18px 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
-.signup-next-step {
-  display: grid;
-  gap: 7px;
-  margin: 20px 0;
-  padding: 17px 18px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--tint);
-}
-.signup-next-step strong { color: var(--blue); font-size: 12px; }
-.signup-next-step p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.75; }
 .signup-submit { justify-content: center; }
 @media (max-width: 620px) {
   .signup-form { padding: 25px 19px; }
   .signup-two-columns { grid-template-columns: 1fr; gap: 0; }
   .signup-password-hint { white-space: normal; }
-  .signup-verification-methods,
   .signup-verification-row { grid-template-columns: 1fr; }
 }
 .signup-complete,
@@ -310,11 +206,6 @@
 /* 인증 칸이 여러 개 이어질 때 간격 */
 .signup-verification + .signup-verification {
   margin-top: 16px;
-}
-
-/* 사업자등록번호 칸 (사업자 선택 시에만 표시) */
-.signup-business-number {
-  margin-top: 14px;
 }
 
 /* 빠진 칸 표시 */
@@ -565,20 +456,6 @@
 }
 
 /* ---------- 연락 수단별 연락처 입력칸 ---------- */
-/* 선택한 연락 수단 바로 아래, 왼쪽 선으로 "위 선택에 딸린 칸"임을 표시 */
-.signup-contact-details {
-  display: grid;
-  gap: 12px;
-  margin: -4px 0 18px;
-  padding: 4px 0 4px 16px;
-  border-left: 3px solid var(--line);
-}
-.signup-contact-details > label {
-  margin: 0;
-}
-.signup-contact-details .signup-field-hint {
-  margin: 0;
-}
 
 /* 인증번호 남은 유효시간 (유효시간과 재요청 시간이 다를 때만 표시) */
 .signup-verification-timer {
