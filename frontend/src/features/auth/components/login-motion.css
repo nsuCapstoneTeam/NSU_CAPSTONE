@@ -133,24 +133,6 @@
   to { transform: rotate(360deg); }
 }
 
-/* 7. 간편 로그인 버튼: 살짝 떠오르고 눌리면 작아짐 */
-.artist-social-button,
-.organizer-social-button {
-  transition:
-    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    box-shadow 200ms ease;
-}
-.artist-social-button:hover,
-.organizer-social-button:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 10px 20px rgba(20, 40, 64, 0.16);
-}
-.artist-social-button:active,
-.organizer-social-button:active {
-  transform: scale(0.94);
-  box-shadow: none;
-}
-
 /* 움직임 줄이기 설정을 켠 경우 애니메이션 끔 */
 @media (prefers-reduced-motion: reduce) {
   .login-motion-panel,

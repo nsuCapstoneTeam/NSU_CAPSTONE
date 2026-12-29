@@ -173,23 +173,8 @@
 .signup-page--designed .signup-verification-card > label {
   padding-left: 0;
 }
-.signup-page--designed .signup-field-hint,
-.signup-page--designed .signup-password-match {
-  padding-left: 16px;
-}
-/* 비밀번호 보기 버튼: 둥글게 */
-.signup-page--designed .signup-password-field input {
-  padding-right: 52px;
-}
-.signup-page--designed .signup-password-field button {
-  right: 8px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-}
 
 /* ---------- 버튼: 알약 + 떠오르는 반응 ---------- */
-.signup-page--designed .signup-duplicate-button,
 .signup-page--designed .signup-verification-row button {
   min-height: 48px;
   border-radius: 999px;
@@ -237,8 +222,7 @@
 }
 
 /* ---------- 약관·안내 상자 ---------- */
-.signup-page--designed .signup-consent,
-.signup-page--designed .signup-next-step {
+.signup-page--designed .signup-consent {
   border-radius: 20px;
 }
 .signup-page--designed .signup-consent input[type='checkbox'] {

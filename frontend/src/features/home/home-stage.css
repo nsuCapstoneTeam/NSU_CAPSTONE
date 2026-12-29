@@ -121,106 +121,7 @@
   box-shadow: 0 4px 18px rgb(20 40 64 / 0.35);
   transform: translateX(-50%);
 }
-
-/* ── CD (CSS 원과 그라데이션): 매칭 구간의 원형 그래프가 씀. 배경 CD는 glass-cd.css ── */
-.stage-cd {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  box-shadow: var(--stage-cd-shadow);
-}
-.stage-cd-disc,
-.stage-cd-spin,
-.stage-cd-iris,
-.stage-cd-reflect,
-.stage-cd-grooves,
-.stage-cd-sheen {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-}
-.stage-cd-disc {
-  overflow: hidden;
-  mask: radial-gradient(circle, transparent 0 6.5%, #000 6.8%);
-}
-.stage-cd-spin {
-  animation: stage-spin 24s linear infinite;
-}
-.stage-cd-iris {
-  background: conic-gradient(
-    from 20deg,
-    #dfe8f3,
-    #9fb6d8,
-    #f1d4e6,
-    #c6eeff,
-    #eef3ff,
-    #a9c0e6,
-    #ffe0cf,
-    #d9f3ec,
-    #dfe8f3
-  );
-}
-.stage-cd-reflect {
-  background-position: center;
-  background-size: cover;
-  filter: blur(3px) saturate(1.2);
-  opacity: 0.62;
-  transition: background-image 1.6s ease;
-}
-.stage-cd-grooves {
-  background: repeating-radial-gradient(
-    circle,
-    rgb(255 255 255 / 0.07) 0 1px,
-    rgb(0 0 0 / 0.05) 1px 3px
-  );
-}
-.stage-cd-sheen {
-  background: linear-gradient(
-    118deg,
-    transparent 30%,
-    rgb(255 255 255 / 0.5) 46%,
-    rgb(255 255 255 / 0.08) 54%,
-    transparent 64%
-  );
-  mix-blend-mode: screen;
-}
 /* 가운데 라벨: 남색 원 + 파랑 띠 + 이름 + 구멍 */
-.stage-cd-label {
-  position: absolute;
-  inset: 25%;
-  z-index: 2;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 25%, #24407a 0, #0f1d38 55%, #0b1424 100%);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
-}
-.stage-cd-arc {
-  position: absolute;
-  inset: 5%;
-  border-radius: 50%;
-  border: 3px solid transparent;
-  border-top-color: #80baff;
-  border-left-color: rgb(128 186 255 / 0.45);
-  transform: rotate(-20deg);
-}
-.stage-cd-name {
-  position: absolute;
-  top: 16%;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-size: clamp(10px, 1vw, 13px);
-  font-weight: 700;
-  letter-spacing: 0.32em;
-  color: rgb(239 245 255 / 0.85);
-}
-.stage-cd-hub {
-  position: absolute;
-  inset: 32%;
-  border-radius: 50%;
-  border: 1.5px solid rgb(255 255 255 / 0.45);
-  background: radial-gradient(circle, #0b1424 0 30%, rgb(255 255 255 / 0.1) 31% 100%);
-}
 @keyframes stage-spin {
   to {
     transform: rotate(360deg);
@@ -386,12 +287,8 @@
 
 /* 동작 줄이기: 회전·전환 모두 멈춤 */
 @media (prefers-reduced-motion: reduce) {
-  .stage-cd-spin {
-    animation: none;
-  }
   .stage-cd-slot,
-  .stage-lights,
-  .stage-cd-reflect {
+  .stage-lights {
     transition: none;
   }
 }

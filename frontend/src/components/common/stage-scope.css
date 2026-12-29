@@ -24,8 +24,6 @@
   --stage-panel-shadow: 0 24px 60px rgb(22 62 122 / 0.12);
   --stage-glass: linear-gradient(145deg, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.7));
   --stage-glass-line: rgb(20 40 64 / 0.08);
-  --stage-track: rgb(20 40 64 / 0.1);
-  --stage-cd-shadow: 0 34px 70px rgb(22 62 122 / 0.25);
   --stage-coral: #e8505b;
   --stage-coral-soft: rgb(232 80 91 / 0.08);
   position: relative;
@@ -50,8 +48,6 @@
   --stage-panel-shadow: 0 30px 80px rgb(3 8 20 / 0.45);
   --stage-glass: linear-gradient(145deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.04));
   --stage-glass-line: rgb(255 255 255 / 0.14);
-  --stage-track: rgb(255 255 255 / 0.16);
-  --stage-cd-shadow: 0 40px 80px rgb(0 0 0 / 0.5);
   --stage-coral: #ff8a5b;
   --stage-coral-soft: rgb(255 138 91 / 0.12);
 }
@@ -92,18 +88,6 @@
   border-radius: 15px;
   background: var(--stage-panel);
   box-shadow: var(--stage-panel-shadow);
-}
-
-.stage-tag {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--stage-coral-soft);
-  color: var(--stage-coral);
-  font-size: 10px;
-  font-weight: 700;
-  vertical-align: middle;
 }
 
 /* 버튼: 앱 기본 버튼과 같은 10px 모서리 */
@@ -160,16 +144,6 @@
 }
 .stage-button.is-organizer:hover {
   box-shadow: 0 10px 24px rgb(232 80 91 / 0.25);
-}
-
-/* 원형 점수 막대: style에 --value(0~100)를 넣어 사용 */
-.stage-ring {
-  flex: none;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: conic-gradient(var(--blue) calc(var(--value) * 1%), var(--stage-track) 0);
-  mask: radial-gradient(circle, transparent 0 58%, #000 59%);
 }
 
 /* 동작 줄이기: 사진 전환·버튼 움직임 멈춤 */
