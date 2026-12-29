@@ -372,18 +372,9 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
+  /* 줄 없이 장르 두 색과 한쪽의 부드러운 빛만: CD가 돌면 빛과 색이 함께 돌아 도는 것이 보임 */
   background:
-    radial-gradient(
-      circle,
-      transparent 0 41%,
-      rgb(255 255 255 / 0.32) 41.5% 42.5%,
-      transparent 43% 55%,
-      rgb(255 255 255 / 0.28) 55.5% 56.5%,
-      transparent 57% 69%,
-      rgb(255 255 255 / 0.28) 69.5% 70.5%,
-      transparent 71%
-    ),
-    conic-gradient(from 210deg, rgb(255 255 255 / 0.38) 0deg 34deg, transparent 70deg 360deg),
+    radial-gradient(circle at 30% 26%, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 46%),
     linear-gradient(135deg, var(--cd-from), var(--cd-to));
   box-shadow:
     0 6px 14px rgb(16 37 66 / 0.22),

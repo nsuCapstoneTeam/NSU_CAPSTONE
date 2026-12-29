@@ -5,6 +5,7 @@ import {
   CARD_CD,
   CARD_DROP,
   CARD_HEIGHT,
+  CARD_SPIN,
   CARD_WIDTH,
   CD_SIZE,
   CD_STAND,
@@ -44,7 +45,8 @@ const LABEL_FONT = 13;
 // 앞자리 곡의 CD는 카드 안 크기로 커지며 카드 왼쪽 끝으로 간 뒤, 오른쪽 끝까지 굴러감(움직인 거리만큼 회전)
 const cdShift = (frame) => SLIDE * (2 * frame.roll - frame.open);
 
-export function ringStyles({ index, angle, count, frame, picked, place }) {
+// spin: 이 CD가 지금까지 돈 각도 (카드에 열려 있는 동안 쌓임, 도)
+export function ringStyles({ index, angle, count, frame, picked, place, spin = 0 }) {
   const slot = ringSlot(index, angle, count);
   const atFront = slot.off < 0.5;
   const open = atFront ? frame.open : 0;
@@ -69,7 +71,7 @@ export function ringStyles({ index, angle, count, frame, picked, place }) {
       opacity: r3(look.opacity),
       zIndex: atFront ? 500 : 10 + Math.round(slot.depth * 100),
     },
-    spin: { transform: `rotate(${roll.toFixed(1)}deg)` },
+    spin: { transform: `rotate(${(roll + spin).toFixed(1)}deg)` },
     // 작아진 CD에서도 순위 글자가 화면에서 MIN_TEXT 이상이 되게 가운데 라벨(흰 원과 글자)만 덜 줄임
     label: { transform: `scale(${Math.max(1, MIN_TEXT / (LABEL_FONT * look.scale)).toFixed(3)})` },
     shadow: {
@@ -136,6 +138,9 @@ export default function useResultRing({ active, items, place, startMs }) {
     stopped: false,
     focused: false,
     running: false,
+    // CD마다 돈 각도와 지난 프레임 시각 (카드에 열린 CD가 오른쪽으로 계속 돎)
+    spins: [],
+    last: 0,
   });
 
   useEffect(() => {
@@ -148,7 +153,7 @@ export default function useResultRing({ active, items, place, startMs }) {
     if (!now) return;
     const r = refs.current;
     for (let k = 0; k < count; k += 1) {
-      const s = ringStyles({ index: k, angle: m.angle, count, frame, picked: m.picked, place: now });
+      const s = ringStyles({ index: k, angle: m.angle, count, frame, picked: m.picked, place: now, spin: m.spins[k] ?? 0 });
       if (r.cd[k]) Object.assign(r.cd[k].style, s.cd);
       if (r.spin[k]) Object.assign(r.spin[k].style, s.spin);
       if (r.label[k]) Object.assign(r.label[k].style, s.label);
@@ -171,7 +176,15 @@ export default function useResultRing({ active, items, place, startMs }) {
   useEffect(() => {
     if (!running) return undefined;
     const m = motionRef.current;
-    Object.assign(m, { running: true, phase: 'rest', t0: performance.now() + startMs, picked: null, pending: null });
+    Object.assign(m, {
+      running: true,
+      phase: 'rest',
+      t0: performance.now() + startMs,
+      picked: null,
+      pending: null,
+      spins: [],
+      last: 0,
+    });
     let raf = 0;
     const tick = (now) => {
       let p = 0;
@@ -204,14 +217,22 @@ export default function useResultRing({ active, items, place, startMs }) {
         p = (now - m.t0) / OPEN_MS;
         if (p >= 1) Object.assign(m, { phase: 'rest', t0: now, picked: null });
       }
-      paint(switchFrame(m.phase, p, m.picked !== null));
+      const frame = switchFrame(m.phase, p, m.picked !== null);
+      // 카드에 열린 CD는 오른쪽으로 계속 돎: 글이 나타나는 만큼 빨라지고 닫힐 때 글과 함께 멈춤. 멈춤 버튼을 누르면 서 있음
+      const dt = m.last ? Math.min(now - m.last, 100) : 0;
+      m.last = now;
+      if (!m.stopped && frame.text > 0) {
+        const k = frontIndex(m.angle, count);
+        m.spins[k] = ((m.spins[k] ?? 0) + (CARD_SPIN * dt * frame.text) / 1000) % 360;
+      }
+      paint(frame);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
       // 장면을 떠나면 처음(1위가 앞)으로
-      Object.assign(m, { running: false, phase: 'rest', angle: 0, picked: null, pending: null });
+      Object.assign(m, { running: false, phase: 'rest', angle: 0, picked: null, pending: null, spins: [], last: 0 });
       setFront(0);
       setShown(0);
     };

@@ -30,6 +30,8 @@ export const CARD_WIDTH = 480;
 export const CARD_CD = 126;
 // 카드 가운데를 고리 맨 앞 점보다 이만큼 아래에 둠 (양옆 앞 CD의 이름표와 겹치지 않게). CD는 열리면서 함께 내려옴
 export const CARD_DROP = 44;
+// 카드에 열린 CD가 오른쪽(시계 방향)으로 도는 빠르기 (도/초). 굴러간 방향 그대로 이어서 돎
+export const CARD_SPIN = 120;
 // 누른 CD가 커지는 정도
 export const PICK_GROW = 0.4;
 // 이름표의 반 너비 어림값 (옆 CD가 글 블록과 화면 끝에 닿지 않게 반지름을 잴 때 씀)
