@@ -167,6 +167,7 @@ export default function ResultRing({ ring, onOpenMatching }) {
       <div
         ref={bind('card')}
         className="tt-card"
+        tabIndex={-1}
         role="group"
         aria-label={`${card.rank}위 ${card.music.title}`}
       >

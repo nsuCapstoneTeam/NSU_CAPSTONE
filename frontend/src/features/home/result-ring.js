@@ -38,6 +38,10 @@ export const PICK_GROW = 0.4;
 const LABEL_HALF = 80;
 const SIDE_GAP = 16;
 const MIN_RX = 160;
+// 카드 아래 멈춤 버튼 자리 (track-matching.css .tt-ring-stop: 카드 아래 18px, 높이 32px)와 화면 아래 여백
+const STOP_GAP = 18;
+const STOP_HEIGHT = 32;
+const BOTTOM_GAP = 16;
 
 const round3 = (v) => Math.round(v * 1000) / 1000;
 const mod = (v, n) => ((v % n) + n) % n;
@@ -74,6 +78,12 @@ export function shortestTurn(angle, target, count = RING_COUNT) {
   let delta = mod(target - angle, count);
   if (delta > count / 2) delta -= count;
   return round3(delta);
+}
+
+// 멈춤 버튼이나 포커스가 바뀔 때 기다림을 다시 셀 시각. 넘어가는 중(닫힘, 회전, 열림)이면 그 단계의 시작 시각을 그대로 둠
+// (진행률과 고리 각도를 그 시각으로 계산하므로, 바꾸면 움직임이 처음으로 되돌아감)
+export function dwellStart(phase, t0, now) {
+  return phase === 'rest' ? now : t0;
 }
 
 // 천천히 출발해 천천히 멈춤
@@ -122,7 +132,8 @@ export function switchFrame(phase, p, picked = false) {
 // 화면에서 고리의 가운데와 반지름 (화면 px)
 // 가운데는 추천 결과 장면 카메라로 본 턴테이블 바닥판 가운데. 반지름은 무대 배율을 따르되,
 // 옆 CD 이름표가 왼쪽 글 블록(8vw + min(500px, 40vw))과 화면 오른쪽 끝에 닿지 않게 줄임
-// 앞자리(고리 맨 앞)에 카드 가운데가 옴
+// 앞자리(고리 맨 앞)에 카드 가운데가 옴. 세로로는 카드와 그 아래 멈춤 버튼이 화면 안에 들어오게 반지름을 줄임
+// 카드가 글 블록과 화면 오른쪽 끝 사이에 들어가지 않거나, 세로로 고리를 그릴 자리가 없으면 null (그때는 고리 대신 목록)
 // view: 화면 크기, fit: 무대 배율, camera: cameraTransform(추천 결과 장면)
 export function ringPlace(view, fit, camera) {
   if (!view || !fit || !camera) return null;
@@ -132,9 +143,18 @@ export function ringPlace(view, fit, camera) {
   const cx = view.width / 2 + (sx - STAGE_WIDTH / 2) * fit;
   const cy = view.height / 2 + (sy - STAGE_HEIGHT / 2) * fit;
   const textRight = view.width * 0.08 + Math.min(500, view.width * 0.4);
+  if (cx - CARD_WIDTH / 2 < textRight + SIDE_GAP || cx + CARD_WIDTH / 2 > view.width - SIDE_GAP) return null;
+  const below = CARD_DROP + CARD_HEIGHT / 2 + STOP_GAP + STOP_HEIGHT + BOTTOM_GAP;
+  const tallest = (view.height - cy - below) / RING_TILT;
+  if (tallest < MIN_RX) return null;
   const rx = Math.max(
     MIN_RX,
-    Math.min(RING_RX * fit, cx - textRight - LABEL_HALF - SIDE_GAP, view.width - cx - LABEL_HALF - SIDE_GAP),
+    Math.min(
+      RING_RX * fit,
+      tallest,
+      cx - textRight - LABEL_HALF - SIDE_GAP,
+      view.width - cx - LABEL_HALF - SIDE_GAP,
+    ),
   );
   return { cx: Math.round(cx), cy: Math.round(cy), rx: Math.round(rx), ry: Math.round(rx * RING_TILT) };
 }

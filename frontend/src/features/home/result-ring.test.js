@@ -6,6 +6,7 @@ import {
   FRONT_SCALE,
   RING_COUNT,
   RING_TILT,
+  dwellStart,
   depthLook,
   easeInOut,
   frontIndex,
@@ -109,10 +110,37 @@ test('고리 가운데는 턴테이블 가운데이고, 옆 CD와 앞 카드가 
     assert.ok(place.cx - place.rx - 80 >= textRight || place.rx === 160, `왼쪽 ${width}`);
     assert.ok(place.cx + place.rx + 80 <= width, `오른쪽 ${width}`);
     assert.ok(place.cx - 240 >= textRight && place.cx + 240 <= width, `카드 ${width}`);
-    assert.ok(place.cy + place.ry + 44 + 75 + 50 <= height, `아래 ${width}`);
+    assert.ok(place.cy + place.ry + 44 + 75 + 18 + 32 <= height, `아래 ${width}`);
   }
   const place = ringPlace({ width: 1440, height: 900 }, 1, cameraTransform(results));
   assert.equal(place.cx, 1010);
   assert.equal(place.cy, 444);
   assert.equal(ringPlace(null, 1, cameraTransform(results)), null);
+});
+
+test('낮은 화면에서는 카드와 멈춤 버튼이 화면 안에 들어오게 고리를 줄인다', () => {
+  for (const [width, height] of [
+    [1920, 600],
+    [1440, 700],
+  ]) {
+    const fit = Math.max(width / 1440, height / 900);
+    const place = ringPlace({ width, height }, fit, cameraTransform(results));
+    assert.ok(place, `고리 ${width}×${height}`);
+    assert.ok(place.cy + place.ry + 44 + 75 + 18 + 32 <= height, `아래 ${width}×${height}`);
+  }
+});
+
+test('카드나 고리가 들어갈 자리가 없으면 고리 대신 목록을 쓴다(null)', () => {
+  for (const [width, height] of [
+    [1024, 1366],
+    [1440, 420],
+  ]) {
+    const fit = Math.max(width / 1440, height / 900);
+    assert.equal(ringPlace({ width, height }, fit, cameraTransform(results)), null, `${width}×${height}`);
+  }
+});
+
+test('멈춤이나 포커스가 바뀌어도 넘어가는 중에는 그 단계의 시작 시각을 그대로 둔다', () => {
+  assert.equal(dwellStart('rest', 100, 900), 900);
+  for (const phase of ['closing', 'turning', 'opening']) assert.equal(dwellStart(phase, 100, 900), 100);
 });

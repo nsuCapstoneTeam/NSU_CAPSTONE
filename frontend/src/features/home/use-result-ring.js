@@ -15,6 +15,7 @@ import {
   OPEN_MS,
   PICK_GROW,
   depthLook,
+  dwellStart,
   frontIndex,
   ringSlot,
   shortestTurn,
@@ -118,7 +119,9 @@ export default function useResultRing({ active, items, place, startMs }) {
   const count = items.length;
   const reduce = useReducedMotion();
   const narrow = useSyncExternalStore(subscribeNarrow, narrowNow, notNarrow);
-  const running = active && !reduce && !narrow && Boolean(place);
+  // ready: 이 화면에서 고리를 돌릴 수 있음(장면과 상관없이). 글 블록은 이 값으로 고리 안내와 목록 중 하나를 보여 줌
+  const ready = !reduce && !narrow && Boolean(place) && typeof IntersectionObserver !== 'undefined';
+  const running = active && ready;
   // front: 고리 맨 앞 곡, shown: 카드에 글이 보이는 곡 (닫히는 동안은 앞 곡, 돌기 시작하면 다음 곡)
   const [front, setFront] = useState(0);
   const [shown, setShown] = useState(0);
@@ -210,6 +213,13 @@ export default function useResultRing({ active, items, place, startMs }) {
         if (p >= 1) {
           Object.assign(m, { phase: 'opening', t0: now, angle: m.target });
           setFront(m.target);
+          // 앞으로 온 CD는 카드 안에 들어가 Tab과 화면 읽기에서 빠짐. 그 CD에 포커스가 있었으면 옮김:
+          // 키보드로 골랐으면 카드로(그 곡을 읽어 줌), 마우스로 눌러 생긴 포커스면 놓음
+          const cd = refs.current.cd[m.target];
+          if (cd && cd === document.activeElement) {
+            if (cd.matches(':focus-visible')) refs.current.card?.focus({ preventScroll: true });
+            else cd.blur();
+          }
           p = 0;
         }
       }
@@ -250,7 +260,7 @@ export default function useResultRing({ active, items, place, startMs }) {
   function toggleStop() {
     const m = motionRef.current;
     m.stopped = !m.stopped;
-    m.t0 = performance.now();
+    m.t0 = dwellStart(m.phase, m.t0, performance.now());
     setStopped(m.stopped);
   }
   // 키보드 포커스가 고리 안에 있는 동안은 자동으로 넘어가지 않음 (마우스로 눌러 생긴 포커스는 빼고)
@@ -260,7 +270,7 @@ export default function useResultRing({ active, items, place, startMs }) {
   function focusOut() {
     const m = motionRef.current;
     m.focused = false;
-    m.t0 = performance.now();
+    m.t0 = dwellStart(m.phase, m.t0, performance.now());
   }
   function bind(key, k) {
     return (el) => {
@@ -269,5 +279,5 @@ export default function useResultRing({ active, items, place, startMs }) {
     };
   }
 
-  return { items, place, running, front, shown, stopped, profiles, bind, pick, toggleStop, focusIn, focusOut };
+  return { items, place, ready, running, front, shown, stopped, profiles, bind, pick, toggleStop, focusIn, focusOut };
 }
