@@ -81,6 +81,7 @@ function CdWave() {
 // upright: 정면으로 세움 (레코드판만. CD 가운데를 축으로 세로로 CD_UPRIGHT_SCALE배)
 // still: 좁은 화면에서 글 블록 위에 작게 놓는 그림 (카메라 없음)
 // dark: 테마와 상관없이 어두운 그림으로 (필수 조건 장면의 바닥판, NSU-271). children: 그림 위에 겹칠 것 (홀로그램)
+// tint: 그림과 파형 사이에 겹칠 것 (추천 결과 장면의 장르 색 원판, NSU-272)
 export default function TurntableLayer({
   part,
   lift = 0,
@@ -90,6 +91,7 @@ export default function TurntableLayer({
   still = false,
   upright = false,
   dark = false,
+  tint,
   className: extra,
   children,
 }) {
@@ -147,6 +149,7 @@ export default function TurntableLayer({
         loading="lazy"
         decoding="async"
       />
+      {tint}
       {part === 'record' && <CdWave />}
       {children}
     </div>
