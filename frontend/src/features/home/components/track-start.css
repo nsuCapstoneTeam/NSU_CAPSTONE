@@ -1,0 +1,465 @@
+/* 홈 04 시작하기: 사진 두 조각 (NSU-274, track-start.jsx)
+   Figma '홈 04 시작하기 · 사진 반반 시안'의 수정안(R1~R5)과 '5초 머물면 펼쳐지기'(E1~E4).
+   이 구간은 라이트, 다크 모두 어두운 무대입니다. 역할 색은 다크 모드 값(아티스트 파랑, 행사 관계자 코랄)을 씁니다.
+   조각 = 사진 윗면(.start-top, clip-path로 자른 모양) + 같은 모양을 아래로 내린 옆면(.start-side, 두께).
+   행사 찾기 지도의 조각 효과(region-map.css)와 같은 값: 내려앉기 0.52초, 36px 위에서.
+   움직이는 것은 transform과 opacity뿐입니다. (clip-path 모양은 바뀌지 않음)
+   .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
+
+.stage-home .stage-track-start {
+  --start-bg: #070a16;
+  --start-ink: #f4f6ff;
+  --start-muted: #b9c0d8;
+  --start-on-role: #0c1523;
+  --start-depth: 24px;
+  --start-ease: cubic-bezier(0.2, 0.8, 0.25, 1);
+  max-width: none;
+  margin: 0;
+  padding: clamp(48px, 7vh, 80px) clamp(20px, 5vw, 72px);
+  /* 무대 바닥에 두 역할 색이 아주 옅게 */
+  background:
+    radial-gradient(36% 22% at 22% 100%, rgb(128 186 255 / 0.12), transparent 70%),
+    radial-gradient(36% 22% at 78% 100%, rgb(255 138 91 / 0.1), transparent 70%),
+    var(--start-bg);
+  color: var(--start-ink);
+}
+
+.start-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title login'
+    'pieces pieces';
+  align-items: baseline;
+  row-gap: clamp(28px, 5vh, 48px);
+  column-gap: 24px;
+  width: 100%;
+  max-width: 1296px;
+  margin: 0 auto;
+}
+
+.start-title {
+  grid-area: title;
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 52px);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+.start-login {
+  grid-area: login;
+  margin: 0;
+  color: var(--start-muted);
+  font-size: 16px;
+}
+.start-login-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--start-ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.start-login-button:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--start-ink);
+  outline-offset: 3px;
+}
+
+/* ── 조각 두 장: 같은 자리에 겹쳐 놓고 모양으로 나눔 ── */
+.start-pieces {
+  grid-area: pieces;
+  position: relative;
+  /* 제목 줄과 위아래 여백, 두께를 빼고 한 화면에 들어오게 */
+  height: clamp(400px, calc(100vh - 320px), 648px);
+}
+
+.start-piece {
+  --side-a: #1f3f7a;
+  --side-b: #0d1d3d;
+  --role: #80baff;
+  /* 윗면 모양 (0~100%). 두 조각 사이는 위아래 모두 약 16px 벌어짐 (1296px 기준) */
+  --clip: polygon(0 0, 55.6% 0, 43.2% 100%, 0 100%);
+  /* 떠오를 때 커지는 중심: 조각 모양의 가운데쯤 */
+  --origin: 25% 50%;
+  /* 조각 아래 가장자리 (진행 선 자리) */
+  --bottom-left: 0%;
+  --bottom-right: 56.8%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.start-piece.is-organizer {
+  --side-a: #8a3f22;
+  --side-b: #46190b;
+  --role: #ff8a5b;
+  --clip: polygon(56.8% 0, 100% 0, 100% 100%, 44.4% 100%);
+  --origin: 75% 50%;
+  --bottom-left: 44.4%;
+  --bottom-right: 0%;
+}
+
+/* 고른 조각을 맨 앞에 (지도에서 떠오른 조각을 마지막에 그리는 것과 같음) */
+.start-piece.is-active {
+  z-index: 2;
+}
+.start-pieces[data-active] .start-piece:not(.is-active) {
+  opacity: 0.5;
+}
+.start-pieces[data-open] .start-piece {
+  opacity: 0.25;
+}
+
+/* 바닥 그림자: 떠오르면 넓고 진해짐 */
+.start-shadow {
+  position: absolute;
+  inset: auto 0 calc(var(--start-depth) * -1 - 18px);
+  height: 64px;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.75), transparent);
+  clip-path: var(--clip);
+  opacity: 0.6;
+  transition: opacity 0.32s var(--start-ease);
+}
+.start-piece.is-lift .start-shadow {
+  opacity: 1;
+}
+
+/* 옆면: 윗면과 같은 모양을 두께만큼 아래로 */
+.start-side {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--side-a) calc(100% - var(--start-depth)), var(--side-b));
+  clip-path: var(--clip);
+  transform: translateY(var(--start-depth));
+}
+
+.start-lift {
+  position: absolute;
+  inset: 0;
+  transform-origin: var(--origin);
+  transition: transform 0.32s var(--start-ease);
+}
+.start-piece.is-lift .start-lift {
+  transform: translateY(-16px) scale(1.03);
+}
+
+.start-top {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--side-b);
+  clip-path: var(--clip);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.start-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* 글이 읽히도록 아래를 어둡게 */
+.start-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.82), rgb(0 0 0 / 0.32) 50%, rgb(0 0 0 / 0.08));
+}
+
+.start-edge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0.2;
+  pointer-events: none;
+  transition: opacity 0.32s ease;
+}
+.start-edge polygon {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+.start-piece.is-active .start-edge {
+  opacity: 0.9;
+}
+
+/* ── 글과 가입 버튼: 바깥 가장자리 아래에 붙여 가운데 틈을 비워 둠 ── */
+.start-copy {
+  position: absolute;
+  bottom: clamp(36px, 6%, 48px);
+  left: clamp(24px, 3vw, 40px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 38%;
+  pointer-events: auto;
+}
+.start-piece.is-organizer .start-copy,
+.start-open.is-organizer .start-copy {
+  right: clamp(24px, 3vw, 40px);
+  left: auto;
+  align-items: flex-end;
+  text-align: right;
+}
+.start-copy h3,
+.start-open-title {
+  margin: 0;
+  font-size: clamp(30px, 3vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.start-copy p {
+  margin: 0 0 10px;
+  color: rgb(244 246 255 / 0.88);
+  font-size: clamp(15px, 1.3vw, 18px);
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.start-cta {
+  padding: 14px 22px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--role);
+  color: var(--start-on-role);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.start-cta:focus-visible {
+  outline: 2px solid var(--start-ink);
+  outline-offset: 3px;
+}
+
+/* ── 머무는 동안: 아래 가장자리에 진행 선, 그 위에 안내 한 줄 ── */
+.start-dwell {
+  position: absolute;
+  right: var(--bottom-right);
+  bottom: 0;
+  left: var(--bottom-left);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+  animation: start-fade 0.3s ease both;
+}
+.start-piece.is-organizer .start-dwell {
+  align-items: flex-start;
+}
+.start-hint {
+  margin: 0 24px;
+  color: rgb(244 246 255 / 0.85);
+  font-size: 14px;
+}
+.start-progress {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.22);
+}
+.start-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--role);
+  transform-origin: left center;
+  animation: start-fill var(--dwell, 3000ms) linear both;
+}
+@keyframes start-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes start-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── 펼친 화면: 사각형 한 장이 무대를 채움 ── */
+.start-open {
+  --role: #80baff;
+  --side-a: #1f3f7a;
+  --side-b: #0d1d3d;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  outline: 2px solid rgb(255 255 255 / 0.7);
+  outline-offset: -2px;
+  background: var(--side-b);
+  /* 두께와 그림자는 움직이지 않는 box-shadow (나타나고 사라지는 건 층 전체의 opacity) */
+  box-shadow:
+    0 var(--start-depth) 0 var(--side-a),
+    0 40px 60px rgb(0 0 0 / 0.55);
+  transform-origin: 25% 60%;
+  animation: start-open 0.6s var(--start-ease) both;
+}
+.start-open.is-organizer {
+  --role: #ff8a5b;
+  --side-a: #8a3f22;
+  --side-b: #46190b;
+  transform-origin: 75% 60%;
+}
+.start-open .start-shade {
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.05));
+}
+.start-open.is-organizer .start-shade {
+  background: linear-gradient(270deg, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.05));
+}
+.start-open .start-copy {
+  bottom: 64px;
+  left: 64px;
+  max-width: 50%;
+}
+.start-open.is-organizer .start-copy {
+  right: 64px;
+  left: auto;
+}
+.start-copy .start-open-title {
+  margin: 0;
+  color: var(--start-ink);
+  font-size: clamp(40px, 4.4vw, 64px);
+}
+.start-back {
+  position: absolute;
+  right: 40px;
+  bottom: 28px;
+  margin: 0;
+  color: rgb(244 246 255 / 0.72);
+  font-size: 14px;
+}
+.start-open.is-organizer .start-back {
+  right: auto;
+  left: 40px;
+}
+.start-open.is-closing {
+  animation: start-close 0.4s ease both;
+}
+@keyframes start-open {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@keyframes start-close {
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+/* ── 처음 내려앉기: 아티스트 먼저, 0.12초 뒤 행사 관계자 (지도 rm-drop과 같은 움직임) ── */
+.start-pieces[data-drop='wait'] .start-piece {
+  opacity: 0;
+}
+.start-pieces[data-drop='on'] .start-piece {
+  /* backwards: 끝난 뒤에는 어둡게 하기(opacity)를 막지 않게 함 */
+  animation: start-drop 520ms var(--start-ease) backwards;
+}
+.start-pieces[data-drop='on'] .start-piece.is-organizer {
+  animation-delay: 120ms;
+}
+@keyframes start-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-36px);
+  }
+}
+
+/* ── 좁은 화면: 위아래 두 조각, 떠오르기와 영상 없음 ── */
+@media (max-width: 760px) {
+  .stage-home .stage-track-start {
+    --start-depth: 16px;
+    padding: 48px 20px 56px;
+  }
+  .start-inner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'title'
+      'pieces'
+      'login';
+    row-gap: 32px;
+  }
+  .start-title {
+    font-size: 32px;
+  }
+  .start-login {
+    font-size: 15px;
+  }
+  .start-pieces {
+    display: grid;
+    height: auto;
+  }
+  .start-piece {
+    --clip: polygon(0 0, 100% 0, 100% calc(100% - 36px), 0 100%);
+    position: relative;
+    inset: auto;
+    height: 380px;
+  }
+  .start-piece.is-organizer {
+    --clip: polygon(0 36px, 100% 0, 100% 100%, 0 100%);
+    /* 위 조각의 비스듬한 아래 가장자리와 나란히, 16px 띄움 */
+    margin-top: -20px;
+  }
+  .start-piece .start-copy,
+  .start-piece.is-organizer .start-copy {
+    right: 20px;
+    bottom: 56px;
+    left: 20px;
+    align-items: flex-start;
+    max-width: none;
+    text-align: left;
+  }
+  .start-piece.is-organizer .start-copy {
+    bottom: 28px;
+  }
+  .start-copy h3 {
+    font-size: 30px;
+  }
+  .start-cta {
+    font-size: 15px;
+  }
+  .start-edge,
+  .start-dwell,
+  .start-open {
+    display: none;
+  }
+  .start-piece.is-lift .start-lift {
+    transform: none;
+  }
+}
+
+/* 움직임 줄이기: 떠오르기, 펼치기, 내려앉기 없음. 테두리만 밝아짐 (영상은 track-start.jsx에서 재생하지 않음) */
+@media (prefers-reduced-motion: reduce) {
+  .start-piece,
+  .start-lift,
+  .start-shadow,
+  .start-edge {
+    transition: none;
+  }
+  .start-pieces[data-drop] .start-piece {
+    animation: none;
+    opacity: 1;
+  }
+  .start-pieces[data-active] .start-piece:not(.is-active) {
+    opacity: 0.5;
+  }
+  .start-piece.is-lift .start-lift {
+    transform: none;
+  }
+  .start-dwell,
+  .start-open {
+    display: none;
+  }
+}

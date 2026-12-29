@@ -1,73 +1,282 @@
-import Icon from '../../../components/common/icon.jsx';
+import { useEffect, useRef, useState } from 'react';
+import artistVideo from '../../../assets/home-start/01-artist-guitar.mp4';
+import artistPoster from '../../../assets/home-start/01-artist-guitar-poster.webp';
+import organizerVideo from '../../../assets/home-start/02-organizer-planning.mp4';
+import organizerPoster from '../../../assets/home-start/02-organizer-planning-poster.webp';
+import { DWELL_MS, ROLES, previewMode, resumeAt } from '../start-pieces.js';
+import './track-start.css';
 
-// 마지막 구간: 역할을 골라 가입으로 이어 줍니다. 아티스트는 파랑, 행사 관계자는 코랄 (DESIGN.md 2장 역할 색)
+// 역할마다 글과 영상 (영상 출처는 assets/home-start/CREDITS.md)
+const PIECES = {
+  artist: {
+    title: '아티스트',
+    lines: ['나의 음악을 소개하고', '함께할 새로운 무대를 찾아요.'],
+    cta: '아티스트로 가입하기',
+    page: 'artist-signup',
+    video: artistVideo,
+    poster: artistPoster,
+    // 테두리 선: 조각 모양과 같은 꼭짓점 (track-start.css의 --clip과 맞춤, 0~100 비율)
+    edge: '0,0 55.6,0 43.2,100 0,100',
+  },
+  organizer: {
+    title: '행사 관계자',
+    lines: ['행사에 어울리는 아티스트를 만나고', '기억에 남을 공연을 준비해요.'],
+    cta: '행사 관계자로 가입하기',
+    page: 'organizer-signup',
+    video: organizerVideo,
+    poster: organizerPoster,
+    edge: '56.8,0 100,0 100,100 44.4,100',
+  },
+};
+
+// 넓은 화면(조각 두 장이 나란히)과 움직임 줄이기는 그때그때 확인 (track-start.css의 760px와 맞춤)
+function isWide() {
+  return window.matchMedia?.('(min-width: 761px)').matches ?? true;
+}
+function prefersReduce() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+function playVideo(video) {
+  video?.play().catch(() => {});
+}
+
+// 마지막 구간: 아티스트와 행사 관계자 사진 두 조각 중 하나를 골라 가입으로 이어 줍니다. (NSU-274)
+// Figma '홈 04 시작하기 · 사진 반반 시안'의 수정안(R1~R5)과 '5초 머물면 펼쳐지기'(E1~E4, 시간은 3초로 정함)
+// - 조각: 사진 윗면 + 아래로 내린 옆면(두께). 행사 찾기 지도의 조각 효과와 같은 방식
+// - 마우스를 올리면 조각이 떠오르며 커지고 영상이 재생됨. 다른 조각은 어두워짐
+// - 3초 머물면 진행 선이 다 차고 그 역할 화면이 사각형으로 펼쳐짐. 마우스를 치우거나 Esc를 누르면 돌아감
+// - 구간이 처음 보일 때 조각이 위에서 차례로 내려앉음 (한 번만)
+// - 움직임은 transform과 opacity만. 움직임 줄이기에서는 테두리만 밝아짐. 좁은 화면은 위아래 두 조각
 export default function TrackStart({ sectionProps, navigate }) {
+  const piecesRef = useRef(null);
+  const videoRefs = useRef({});
+  const openVideoRef = useRef(null);
+  // 마우스나 키보드 초점이 올라간 조각: { role, lift, video, dwell } 또는 null
+  const [hover, setHover] = useState(null);
+  // 펼친 역할과 닫히는 중인지
+  const [open, setOpen] = useState(null);
+  const [closing, setClosing] = useState(false);
+  // 처음 내려앉기: 'wait'(아직 안 보임) → 'on'(내려앉는 중) / 'off'(바로 보임)
+  const [drop, setDrop] = useState(() =>
+    'IntersectionObserver' in window && !prefersReduce() ? 'wait' : 'off',
+  );
+
+  useEffect(() => {
+    const pieces = piecesRef.current;
+    if (drop !== 'wait' || !pieces) return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setDrop('on');
+      },
+      { threshold: 0.3 },
+    );
+    observer.observe(pieces);
+    return () => observer.disconnect();
+  }, [drop]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    // 펼친 화면은 조각 영상이 있던 장면에서 이어 재생
+    const from = videoRefs.current[open];
+    const video = openVideoRef.current;
+    if (video) {
+      video.currentTime = resumeAt({ time: from?.currentTime, duration: from?.duration });
+      playVideo(video);
+    }
+    const onKey = (event) => {
+      if (event.key === 'Escape') setClosing(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  function enter(role, input) {
+    const mode = previewMode({ input, wide: isWide(), reduce: prefersReduce() });
+    if (!mode.active) return;
+    setHover({ role, ...mode });
+    if (mode.video) playVideo(videoRefs.current[role]);
+  }
+
+  function leave(role) {
+    setHover((now) => (now?.role === role ? null : now));
+    videoRefs.current[role]?.pause();
+  }
+
+  function closeDone() {
+    setOpen(null);
+    setClosing(false);
+  }
+
   return (
     <section
       {...sectionProps}
       className="stage-track stage-track-start"
       aria-labelledby="home-track-start-title"
     >
-      <div className="stage-panel stage-start">
+      <div className="start-inner">
         <h2
           id="home-track-start-title"
-          className="stage-start-title"
+          className="start-title"
         >
-          어떤 무대를
-          <br />
-          꿈꾸고 있나요?
+          어떤 무대를 꿈꾸고 있나요?
         </h2>
-        <div className="stage-roles">
-          <article className="stage-role is-artist">
-            <span className="stage-role-icon">
-              <Icon
-                name="mic"
-                size={20}
-              />
-            </span>
-            <h3>아티스트</h3>
-            <p>
-              나의 음악을 소개하고
-              <br />
-              함께할 새로운 무대를 찾아요.
-            </p>
-            <button
-              className="stage-button is-artist"
-              onClick={() => navigate('artist-signup')}
-            >
-              아티스트로 가입하기
-            </button>
-          </article>
-          <article className="stage-role is-organizer">
-            <span className="stage-role-icon">
-              <Icon
-                name="clipboard"
-                size={20}
-              />
-            </span>
-            <h3>행사 관계자</h3>
-            <p>
-              행사에 어울리는 아티스트를 만나고
-              <br />
-              기억에 남을 공연을 준비해요.
-            </p>
-            <button
-              className="stage-button is-organizer"
-              onClick={() => navigate('organizer-signup')}
-            >
-              행사 관계자로 가입하기
-            </button>
-          </article>
-        </div>
-        <p className="stage-start-login">
+        <p className="start-login">
           이미 계정이 있나요?{' '}
           <button
-            className="text-button"
+            className="start-login-button"
             onClick={() => navigate('artist-login')}
           >
             로그인하기
           </button>
         </p>
+
+        <div
+          ref={piecesRef}
+          className="start-pieces"
+          data-drop={drop}
+          data-active={hover?.role}
+          data-open={open ?? undefined}
+        >
+          {ROLES.map((role) => {
+            const piece = PIECES[role];
+            const on = hover?.role === role;
+            return (
+              <div
+                key={role}
+                className={`start-piece is-${role}${on ? ' is-active' : ''}${on && hover.lift ? ' is-lift' : ''}`}
+                onPointerEnter={(event) => enter(role, event.pointerType)}
+                onPointerLeave={() => leave(role)}
+              >
+                <span
+                  className="start-shadow"
+                  aria-hidden="true"
+                />
+                <span
+                  className="start-side"
+                  aria-hidden="true"
+                />
+                <div className="start-lift">
+                  {/* 사진 어디를 눌러도 가입으로. 키보드는 아래 버튼으로 (같은 곳이라 사진은 초점을 받지 않음) */}
+                  <div
+                    className="start-top"
+                    onClick={() => navigate(piece.page)}
+                    aria-hidden="true"
+                  >
+                    <img
+                      className="start-media"
+                      src={piece.poster}
+                      alt=""
+                    />
+                    <video
+                      ref={(node) => {
+                        videoRefs.current[role] = node;
+                      }}
+                      className="start-media"
+                      src={piece.video}
+                      poster={piece.poster}
+                      preload="none"
+                      muted
+                      loop
+                      playsInline
+                    />
+                    <span className="start-shade" />
+                  </div>
+                  <svg
+                    className="start-edge"
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <polygon
+                      points={piece.edge}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+                  <div className="start-copy">
+                    <h3>{piece.title}</h3>
+                    <p>
+                      {piece.lines[0]}
+                      <br />
+                      {piece.lines[1]}
+                    </p>
+                    <button
+                      className="start-cta"
+                      onClick={() => navigate(piece.page)}
+                      onFocus={() => enter(role, 'keyboard')}
+                      onBlur={() => leave(role)}
+                    >
+                      {piece.cta}
+                    </button>
+                  </div>
+                  {on && hover.dwell ? (
+                    <div
+                      className="start-dwell"
+                      aria-hidden="true"
+                    >
+                      <span className="start-hint">그대로 두면 영상이 크게 펼쳐져요</span>
+                      <span className="start-progress">
+                        <span
+                          className="start-progress-fill"
+                          style={{ '--dwell': `${DWELL_MS}ms` }}
+                          onAnimationEnd={() => {
+                            setClosing(false);
+                            setOpen(role);
+                          }}
+                        />
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+
+          {open ? (
+            <div
+              className={`start-open is-${open}${closing ? ' is-closing' : ''}`}
+              onPointerLeave={() => setClosing(true)}
+              onAnimationEnd={(event) => {
+                if (closing && event.target === event.currentTarget) closeDone();
+              }}
+            >
+              <img
+                className="start-media"
+                src={PIECES[open].poster}
+                alt=""
+              />
+              <video
+                ref={openVideoRef}
+                className="start-media"
+                src={PIECES[open].video}
+                poster={PIECES[open].poster}
+                muted
+                loop
+                playsInline
+                aria-hidden="true"
+              />
+              <span
+                className="start-shade"
+                aria-hidden="true"
+              />
+              <div className="start-copy">
+                <p className="start-open-title">{PIECES[open].title}</p>
+                <p>
+                  {PIECES[open].lines[0]}
+                  <br />
+                  {PIECES[open].lines[1]}
+                </p>
+                <button
+                  className="start-cta"
+                  onClick={() => navigate(PIECES[open].page)}
+                >
+                  {PIECES[open].cta}
+                </button>
+              </div>
+              <p className="start-back">마우스를 치우면 두 조각으로 돌아가요</p>
+            </div>
+          ) : null}
+        </div>
       </div>
     </section>
   );
