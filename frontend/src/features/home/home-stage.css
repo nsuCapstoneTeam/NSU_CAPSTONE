@@ -6,6 +6,10 @@
 
 /* CD 자리: 구간마다 transform으로만 옮김 */
 .stage-home {
+  /* 화면에 붙어 있는 무대 배경(.stage-backdrop, sticky + margin-bottom -100vh)이 홈이 끝난 뒤에도
+     화면 높이만큼 아래로 남아 바닥글을 덮지 않도록 홈 영역 밖은 잘라 냄 (NSU-274).
+     overflow: clip은 스크롤 영역을 만들지 않아 sticky는 그대로 동작함 */
+  overflow: clip;
   /* 히어로 강조색 (NSU-179): '음악' 글자와 '아티스트 찾기' 버튼, 손글씨 CLAP SOUND */
   --home-pink: #e0117a;
   --home-pink-text: #e0117a;
