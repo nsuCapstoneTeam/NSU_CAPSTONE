@@ -122,28 +122,13 @@
 .stage-button:active {
   transform: scale(0.98);
 }
-.stage-button.is-primary,
-.stage-button.is-artist {
+.stage-button.is-primary {
   border-color: var(--blue);
   background: var(--blue);
   color: var(--on-blue);
 }
-.stage-button.is-primary:hover,
-.stage-button.is-artist:hover {
+.stage-button.is-primary:hover {
   box-shadow: 0 10px 24px rgb(8 102 223 / 0.25);
-}
-
-.stage-button.is-organizer {
-  border-color: var(--stage-coral);
-  background: var(--stage-coral);
-  color: #fff;
-}
-
-:root[data-theme='dark'] .stage-button.is-organizer {
-  color: #2a0d0a;
-}
-.stage-button.is-organizer:hover {
-  box-shadow: 0 10px 24px rgb(232 80 91 / 0.25);
 }
 
 /* 동작 줄이기: 사진 전환·버튼 움직임 멈춤 */
