@@ -75,7 +75,7 @@ function playVideo(video) {
 // - 조각: 사진 윗면 + 아래로 내린 옆면(두께). 행사 찾기 지도의 조각 효과와 같은 방식
 // - 마우스를 올리면 조각이 떠오르며 커지고 영상이 재생됨. 다른 조각은 어두워짐
 // - 3초 머물면 진행 선이 다 차고 그 역할 화면이 사각형으로 펼쳐짐. 마우스를 치우거나 Esc를 누르면 돌아감
-// - 펼친 화면: 배경 영상은 그 장면에서 멈추고, 카드 안에서 '가입하면 이어지는 3단계' 영상(체험 모드 실제 화면 녹화)이 반복됨
+// - 펼친 화면: 배경 영상은 조각에서 보던 장면부터 이어서 재생(조금 어둡게)되고, 카드 안에서 '가입하면 이어지는 3단계' 영상(체험 모드 실제 화면 녹화)이 반복됨
 // - 구간이 처음 보일 때 조각이 위에서 차례로 내려앉음 (한 번만)
 // - 움직임은 transform과 opacity만. 움직임 줄이기에서는 테두리만 밝아짐. 좁은 화면은 위아래 두 조각
 export default function TrackStart({ sectionProps, navigate }) {
@@ -110,10 +110,13 @@ export default function TrackStart({ sectionProps, navigate }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    // 배경은 조각 영상이 있던 장면에서 멈춤 (움직이는 것은 3단계 영상 하나만)
+    // 배경은 조각 영상이 있던 장면에서 이어 재생, 카드에서는 3단계 영상 재생
     const from = videoRefs.current[open];
     const video = openVideoRef.current;
-    if (video) video.currentTime = resumeAt({ time: from?.currentTime, duration: from?.duration });
+    if (video) {
+      video.currentTime = resumeAt({ time: from?.currentTime, duration: from?.duration });
+      playVideo(video);
+    }
     playVideo(stepsVideoRef.current);
     const onKey = (event) => {
       if (event.key === 'Escape') setClosing(true);
@@ -285,6 +288,7 @@ export default function TrackStart({ sectionProps, navigate }) {
                 src={PIECES[open].video}
                 poster={PIECES[open].poster}
                 muted
+                loop
                 playsInline
                 aria-hidden="true"
               />

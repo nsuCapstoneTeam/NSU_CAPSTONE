@@ -376,7 +376,7 @@
 .start-open.is-organizer .start-shade {
   background: linear-gradient(270deg, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.05));
 }
-/* 배경 영상은 멈춘 장면을 조금 더 어둡게 (움직이는 것은 3단계 영상 카드 하나) */
+/* 배경 영상은 계속 재생하되 조금 더 어둡게 해서 3단계 영상 카드가 먼저 보이게 */
 .start-open > .start-media {
   opacity: 0.55;
 }
