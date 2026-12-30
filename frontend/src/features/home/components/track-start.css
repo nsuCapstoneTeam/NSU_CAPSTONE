@@ -370,15 +370,13 @@
   --side-b: #46190b;
   transform-origin: 75% 60%;
 }
+/* 배경 영상은 계속 재생하되 그늘을 조금 더 짙게 해서 3단계 영상 카드가 먼저 보이게.
+   영상 자체를 반투명하게 하면 아래 깔린 포스터 사진이 비쳐 잔상처럼 보이므로, 어둡게 하는 것은 그늘 층이 맡음 */
 .start-open .start-shade {
-  background: linear-gradient(90deg, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.05));
+  background: linear-gradient(90deg, rgb(5 10 24 / 0.9), rgb(5 10 24 / 0.55) 55%, rgb(5 10 24 / 0.45));
 }
 .start-open.is-organizer .start-shade {
-  background: linear-gradient(270deg, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.05));
-}
-/* 배경 영상은 계속 재생하되 조금 더 어둡게 해서 3단계 영상 카드가 먼저 보이게 */
-.start-open > .start-media {
-  opacity: 0.55;
+  background: linear-gradient(270deg, rgb(5 10 24 / 0.9), rgb(5 10 24 / 0.55) 55%, rgb(5 10 24 / 0.45));
 }
 
 /* ── 펼친 화면의 '가입하면 이어지는 3단계' 영상 카드: 글과 버튼의 반대쪽 ── */
