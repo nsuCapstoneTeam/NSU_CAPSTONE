@@ -7,7 +7,7 @@ import artistSteps from '../../../assets/home-start/03-artist-steps.mp4';
 import artistStepsPoster from '../../../assets/home-start/03-artist-steps-poster.webp';
 import organizerSteps from '../../../assets/home-start/04-organizer-steps.mp4';
 import organizerStepsPoster from '../../../assets/home-start/04-organizer-steps-poster.webp';
-import { DWELL_MS, ROLES, STEPS, previewMode, resumeAt, stepAt } from '../start-pieces.js';
+import { DWELL_MS, ROLES, STEPS, backHint, canExpand, previewMode, resumeAt, stepAt } from '../start-pieces.js';
 import './track-start.css';
 
 // 역할마다 글과 영상 (영상 출처는 assets/home-start/CREDITS.md)
@@ -75,6 +75,10 @@ function playVideo(video) {
 // - 조각: 사진 윗면 + 아래로 내린 옆면(두께). 행사 찾기 지도의 조각 효과와 같은 방식
 // - 마우스를 올리면 조각이 떠오르며 커지고 영상이 재생됨. 다른 조각은 어두워짐
 // - 3초 머물면 진행 선이 다 차고 그 역할 화면이 사각형으로 펼쳐짐. 마우스를 치우거나 Esc를 누르면 돌아감
+//   키보드는 초점만으로 펼치지 않고, 초점이 오면 보이는 [가입하면 어떻게 되는지 영상으로 보기]로 엶 (펼친 화면의 가입 버튼으로 초점 이동,
+//   Esc로 닫으면 원래 가입 버튼으로 돌아옴). 펼친 동안 뒤의 두 조각은 inert라 Tab이 가려진 버튼으로 가지 않음
+// - 닫힌 뒤 마우스가 조각 위에 그대로 있으면, 실제로 움직이기 전까지는 다시 머무름으로 치지 않음 (가만히 있는데 또 펼쳐지지 않게)
+// - 화면 폭이 760px 이하가 되거나 움직임 줄이기를 켜면 떠오르기, 영상, 펼친 화면을 모두 정리함
 // - 펼친 화면: 배경 영상은 조각에서 보던 장면부터 이어서 재생(조금 어둡게)되고, 카드 안에서 '가입하면 이어지는 3단계' 영상(체험 모드 실제 화면 녹화)이 반복됨
 // - 구간이 처음 보일 때 조각이 위에서 차례로 내려앉음 (한 번만)
 // - 움직임은 transform과 opacity만. 움직임 줄이기에서는 테두리만 밝아짐. 좁은 화면은 위아래 두 조각
@@ -90,6 +94,15 @@ export default function TrackStart({ sectionProps, navigate }) {
   // 펼친 역할과 닫히는 중인지
   const [open, setOpen] = useState(null);
   const [closing, setClosing] = useState(false);
+  // 펼친 방법: 'pointer'(3초 머묾) | 'keyboard'(영상으로 보기 버튼)
+  const [openedBy, setOpenedBy] = useState('pointer');
+  const openRef = useRef(null);
+  const openCtaRef = useRef(null);
+  const ctaRefs = useRef({});
+  // 닫힌 뒤 마우스가 실제로 움직이기 전까지 머무름을 시작하지 않음
+  const holdPointerRef = useRef(false);
+  // 닫을 때 펼친 화면 안에 초점이 있었으면, 다 닫힌 뒤 그 역할의 원래 가입 버튼으로 초점을 돌려줌
+  const restoreFocusRef = useRef(null);
   // 처음 내려앉기: 'wait'(아직 안 보임) → 'on'(내려앉는 중) / 'off'(바로 보임)
   const [drop, setDrop] = useState(() =>
     'IntersectionObserver' in window && !prefersReduce() ? 'wait' : 'off',
@@ -125,6 +138,34 @@ export default function TrackStart({ sectionProps, navigate }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  useEffect(() => {
+    if (open) {
+      // 키보드로 열었으면 펼친 화면의 가입 버튼으로 초점 이동
+      if (openedBy === 'keyboard') openCtaRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    const role = restoreFocusRef.current;
+    restoreFocusRef.current = null;
+    if (role) ctaRefs.current[role]?.focus({ preventScroll: true });
+  }, [open, openedBy]);
+
+  useEffect(() => {
+    // 화면 폭이 좁아지거나 움직임 줄이기를 켜면 진행 중이던 떠오르기, 영상, 펼친 화면을 정리
+    // (CSS는 펼친 화면만 숨기므로 그대로 두면 두 조각이 어두운 채 남고 닫기 애니메이션도 끝나지 않음)
+    const queries = ['(min-width: 761px)', '(prefers-reduced-motion: reduce)']
+      .map((query) => window.matchMedia?.(query))
+      .filter(Boolean);
+    const settle = () => {
+      if (canExpand({ wide: isWide(), reduce: prefersReduce() })) return;
+      Object.values(videoRefs.current).forEach((video) => video?.pause());
+      setHover(null);
+      setOpen(null);
+      setClosing(false);
+    };
+    queries.forEach((query) => query.addEventListener('change', settle));
+    return () => queries.forEach((query) => query.removeEventListener('change', settle));
+  }, []);
+
   function enter(role, input) {
     const mode = previewMode({ input, wide: isWide(), reduce: prefersReduce() });
     if (!mode.active) return;
@@ -137,7 +178,17 @@ export default function TrackStart({ sectionProps, navigate }) {
     videoRefs.current[role]?.pause();
   }
 
+  function openRole(role, by) {
+    if (!canExpand({ wide: isWide(), reduce: prefersReduce() })) return;
+    setClosing(false);
+    setStep(0);
+    setOpenedBy(by);
+    setOpen(role);
+  }
+
   function closeDone() {
+    if (openRef.current?.contains(document.activeElement)) restoreFocusRef.current = open;
+    holdPointerRef.current = true;
     setOpen(null);
     setClosing(false);
   }
@@ -179,8 +230,19 @@ export default function TrackStart({ sectionProps, navigate }) {
               <div
                 key={role}
                 className={`start-piece is-${role}${on ? ' is-active' : ''}${on && hover.lift ? ' is-lift' : ''}`}
-                onPointerEnter={(event) => enter(role, event.pointerType)}
-                onPointerLeave={() => leave(role)}
+                inert={open ? true : undefined}
+                onPointerEnter={(event) => {
+                  if (!holdPointerRef.current) enter(role, event.pointerType);
+                }}
+                onPointerMove={(event) => {
+                  if (!holdPointerRef.current) return;
+                  holdPointerRef.current = false;
+                  enter(role, event.pointerType);
+                }}
+                onPointerLeave={() => {
+                  holdPointerRef.current = false;
+                  leave(role);
+                }}
               >
                 <span
                   className="start-shadow"
@@ -237,12 +299,25 @@ export default function TrackStart({ sectionProps, navigate }) {
                       {piece.lines[1]}
                     </p>
                     <button
+                      ref={(node) => {
+                        ctaRefs.current[role] = node;
+                      }}
                       className="start-cta"
                       onClick={() => navigate(piece.page)}
                       onFocus={() => enter(role, 'keyboard')}
                       onBlur={() => leave(role)}
                     >
                       {piece.cta}
+                    </button>
+                    {/* 키보드로 펼친 화면을 여는 버튼. 초점이 올 때만 보임 (좁은 화면과 움직임 줄이기에서는 없음) */}
+                    <button
+                      type="button"
+                      className="start-peek"
+                      onClick={() => openRole(role, 'keyboard')}
+                      onFocus={() => enter(role, 'keyboard')}
+                      onBlur={() => leave(role)}
+                    >
+                      가입하면 어떻게 되는지 영상으로 보기
                     </button>
                   </div>
                   {on && hover.dwell ? (
@@ -255,11 +330,7 @@ export default function TrackStart({ sectionProps, navigate }) {
                         <span
                           className="start-progress-fill"
                           style={{ '--dwell': `${DWELL_MS}ms` }}
-                          onAnimationEnd={() => {
-                            setClosing(false);
-                            setStep(0);
-                            setOpen(role);
-                          }}
+                          onAnimationEnd={() => openRole(role, 'pointer')}
                         />
                       </span>
                     </div>
@@ -271,6 +342,7 @@ export default function TrackStart({ sectionProps, navigate }) {
 
           {open ? (
             <div
+              ref={openRef}
               className={`start-open is-${open}${closing ? ' is-closing' : ''}`}
               onPointerLeave={() => setClosing(true)}
               onAnimationEnd={(event) => {
@@ -306,6 +378,7 @@ export default function TrackStart({ sectionProps, navigate }) {
                   {PIECES[open].lines[1]}
                 </p>
                 <button
+                  ref={openCtaRef}
                   className="start-cta"
                   onClick={() => navigate(PIECES[open].page)}
                 >
@@ -348,7 +421,7 @@ export default function TrackStart({ sectionProps, navigate }) {
                   ))}
                 </ol>
               </div>
-              <p className="start-back">마우스를 치우면 이전 화면으로 돌아갑니다</p>
+              <p className="start-back">{backHint(openedBy)}</p>
             </div>
           ) : null}
         </div>

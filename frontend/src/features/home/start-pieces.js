@@ -38,6 +38,17 @@ export function previewMode({ input, wide, reduce }) {
   return { active: true, lift: true, video: true, dwell: input === 'mouse' };
 }
 
+// 펼친 화면을 열 수 있는지: 넓은 화면이고 움직임 줄이기가 꺼져 있을 때만 (track-start.css가 그 밖에서는 펼친 화면을 숨김)
+// 화면 폭이나 움직임 줄이기 설정이 바뀌어 false가 되면 열려 있던 화면도 닫음
+export function canExpand({ wide, reduce }) {
+  return Boolean(wide) && !reduce;
+}
+
+// 펼친 화면 아래 안내: 마우스로 열었으면 마우스, 키보드로 열었으면 Esc
+export function backHint(openedBy) {
+  return openedBy === 'keyboard' ? 'Esc를 누르면 이전 화면으로 돌아갑니다' : '마우스를 치우면 이전 화면으로 돌아갑니다';
+}
+
 // 펼친 화면의 영상을 조각 영상과 같은 장면에서 이어 가기 위한 시작 시각(초)
 // 조각 영상을 아직 불러오지 않았거나 길이를 모르면 처음부터
 export function resumeAt({ time, duration }) {

@@ -295,6 +295,35 @@
   outline: 2px solid var(--start-ink);
   outline-offset: 3px;
 }
+/* 키보드로 펼친 화면을 여는 버튼: 평소에는 숨기고(화면 읽기 프로그램과 Tab으로는 닿음) 초점이 오면 가입 버튼 아래에 보임 */
+.start-peek {
+  position: absolute;
+  top: 100%;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--start-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  clip-path: inset(50%);
+  cursor: pointer;
+}
+.start-peek:focus-visible {
+  width: auto;
+  height: auto;
+  margin-top: 8px;
+  clip-path: none;
+  border-radius: 4px;
+  outline: 2px solid var(--start-ink);
+  outline-offset: 3px;
+}
 
 /* ── 머무는 동안: 아래 가장자리에 진행 선, 그 위에 안내 한 줄 ── */
 .start-dwell {
@@ -576,6 +605,7 @@
   }
   .start-edge,
   .start-dwell,
+  .start-peek,
   .start-open {
     display: none;
   }
@@ -605,6 +635,7 @@
     transform: none;
   }
   .start-dwell,
+  .start-peek,
   .start-open {
     display: none;
   }

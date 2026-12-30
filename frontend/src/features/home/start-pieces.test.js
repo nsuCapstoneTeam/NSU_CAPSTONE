@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DWELL_MS, ROLES, STEPS, STEP_SECONDS, previewMode, resumeAt, stepAt } from './start-pieces.js';
+import { DWELL_MS, ROLES, STEPS, STEP_SECONDS, backHint, canExpand, previewMode, resumeAt, stepAt } from './start-pieces.js';
 
 test('넓은 화면에서 마우스를 올리면 떠오르고 영상이 나오고 머물면 펼쳐진다', () => {
   assert.deepEqual(previewMode({ input: 'mouse', wide: true, reduce: false }), {
@@ -63,4 +63,15 @@ test('3단계 글은 영상의 3초 장면에 맞춰 바뀐다', () => {
 
 test('역할마다 세 단계', () => {
   for (const role of ROLES) assert.equal(STEPS[role].length, 3);
+});
+
+test('펼친 화면은 넓은 화면이고 움직임 줄이기가 꺼져 있을 때만 열린다', () => {
+  assert.equal(canExpand({ wide: true, reduce: false }), true);
+  assert.equal(canExpand({ wide: false, reduce: false }), false);
+  assert.equal(canExpand({ wide: true, reduce: true }), false);
+});
+
+test('돌아가는 방법 안내는 연 방법에 맞춘다', () => {
+  assert.equal(backHint('pointer'), '마우스를 치우면 이전 화면으로 돌아갑니다');
+  assert.equal(backHint('keyboard'), 'Esc를 누르면 이전 화면으로 돌아갑니다');
 });
