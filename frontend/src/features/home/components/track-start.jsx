@@ -3,7 +3,11 @@ import artistVideo from '../../../assets/home-start/01-artist-guitar.mp4';
 import artistPoster from '../../../assets/home-start/01-artist-guitar-poster.webp';
 import organizerVideo from '../../../assets/home-start/02-organizer-planning.mp4';
 import organizerPoster from '../../../assets/home-start/02-organizer-planning-poster.webp';
-import { DWELL_MS, ROLES, previewMode, resumeAt } from '../start-pieces.js';
+import artistSteps from '../../../assets/home-start/03-artist-steps.mp4';
+import artistStepsPoster from '../../../assets/home-start/03-artist-steps-poster.webp';
+import organizerSteps from '../../../assets/home-start/04-organizer-steps.mp4';
+import organizerStepsPoster from '../../../assets/home-start/04-organizer-steps-poster.webp';
+import { DWELL_MS, ROLES, STEPS, previewMode, resumeAt, stepAt } from '../start-pieces.js';
 import './track-start.css';
 
 // 역할마다 글과 영상 (영상 출처는 assets/home-start/CREDITS.md)
@@ -15,6 +19,8 @@ const PIECES = {
     page: 'artist-signup',
     video: artistVideo,
     poster: artistPoster,
+    steps: artistSteps,
+    stepsPoster: artistStepsPoster,
     // 테두리 선: 조각 모양과 같은 꼭짓점 (track-start.css의 --clip과 맞춤, 0~100 비율)
     edge: '0,0 55.6,0 43.2,100 0,100',
   },
@@ -25,6 +31,8 @@ const PIECES = {
     page: 'organizer-signup',
     video: organizerVideo,
     poster: organizerPoster,
+    steps: organizerSteps,
+    stepsPoster: organizerStepsPoster,
     edge: '56.8,0 100,0 100,100 44.4,100',
   },
 };
@@ -46,12 +54,16 @@ function playVideo(video) {
 // - 조각: 사진 윗면 + 아래로 내린 옆면(두께). 행사 찾기 지도의 조각 효과와 같은 방식
 // - 마우스를 올리면 조각이 떠오르며 커지고 영상이 재생됨. 다른 조각은 어두워짐
 // - 3초 머물면 진행 선이 다 차고 그 역할 화면이 사각형으로 펼쳐짐. 마우스를 치우거나 Esc를 누르면 돌아감
+// - 펼친 화면: 배경 영상은 그 장면에서 멈추고, 카드 안에서 '가입하면 이어지는 3단계' 영상(체험 모드 실제 화면 녹화)이 반복됨
 // - 구간이 처음 보일 때 조각이 위에서 차례로 내려앉음 (한 번만)
 // - 움직임은 transform과 opacity만. 움직임 줄이기에서는 테두리만 밝아짐. 좁은 화면은 위아래 두 조각
 export default function TrackStart({ sectionProps, navigate }) {
   const piecesRef = useRef(null);
   const videoRefs = useRef({});
   const openVideoRef = useRef(null);
+  const stepsVideoRef = useRef(null);
+  // 펼친 화면의 3단계 영상에서 지금 단계 (0~2)
+  const [step, setStep] = useState(0);
   // 마우스나 키보드 초점이 올라간 조각: { role, lift, video, dwell } 또는 null
   const [hover, setHover] = useState(null);
   // 펼친 역할과 닫히는 중인지
@@ -77,13 +89,11 @@ export default function TrackStart({ sectionProps, navigate }) {
 
   useEffect(() => {
     if (!open) return undefined;
-    // 펼친 화면은 조각 영상이 있던 장면에서 이어 재생
+    // 배경은 조각 영상이 있던 장면에서 멈춤 (움직이는 것은 3단계 영상 하나만)
     const from = videoRefs.current[open];
     const video = openVideoRef.current;
-    if (video) {
-      video.currentTime = resumeAt({ time: from?.currentTime, duration: from?.duration });
-      playVideo(video);
-    }
+    if (video) video.currentTime = resumeAt({ time: from?.currentTime, duration: from?.duration });
+    playVideo(stepsVideoRef.current);
     const onKey = (event) => {
       if (event.key === 'Escape') setClosing(true);
     };
@@ -221,6 +231,7 @@ export default function TrackStart({ sectionProps, navigate }) {
                           style={{ '--dwell': `${DWELL_MS}ms` }}
                           onAnimationEnd={() => {
                             setClosing(false);
+                            setStep(0);
                             setOpen(role);
                           }}
                         />
@@ -251,7 +262,6 @@ export default function TrackStart({ sectionProps, navigate }) {
                 src={PIECES[open].video}
                 poster={PIECES[open].poster}
                 muted
-                loop
                 playsInline
                 aria-hidden="true"
               />
@@ -272,6 +282,42 @@ export default function TrackStart({ sectionProps, navigate }) {
                 >
                   {PIECES[open].cta}
                 </button>
+              </div>
+              <div className="start-steps">
+                <video
+                  ref={stepsVideoRef}
+                  className="start-steps-video"
+                  src={PIECES[open].steps}
+                  poster={PIECES[open].stepsPoster}
+                  muted
+                  loop
+                  playsInline
+                  aria-hidden="true"
+                  onTimeUpdate={(event) => setStep(stepAt(event.currentTarget.currentTime))}
+                />
+                <div
+                  className="start-step-bars"
+                  aria-hidden="true"
+                >
+                  {STEPS[open].map((text, index) => (
+                    <span
+                      key={text}
+                      className={index === step ? 'is-now' : index < step ? 'is-done' : undefined}
+                    />
+                  ))}
+                </div>
+                <p
+                  className="start-step-now"
+                  aria-hidden="true"
+                >
+                  <b>{step + 1}</b> {STEPS[open][step]}
+                </p>
+                {/* 화면 읽기 프로그램에는 세 단계를 한 번에 */}
+                <ol className="start-sr-only">
+                  {STEPS[open].map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ol>
               </div>
               <p className="start-back">마우스를 치우면 두 조각으로 돌아가요</p>
             </div>

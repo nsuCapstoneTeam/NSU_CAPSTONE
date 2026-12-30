@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DWELL_MS, ROLES, previewMode, resumeAt } from './start-pieces.js';
+import { DWELL_MS, ROLES, STEPS, STEP_SECONDS, previewMode, resumeAt, stepAt } from './start-pieces.js';
 
 test('넓은 화면에서 마우스를 올리면 떠오르고 영상이 나오고 머물면 펼쳐진다', () => {
   assert.deepEqual(previewMode({ input: 'mouse', wide: true, reduce: false }), {
@@ -47,4 +47,20 @@ test('펼친 영상은 조각 영상이 있던 장면에서 이어 간다', () =
 test('펼치기까지 3초, 역할은 아티스트 다음 행사 관계자', () => {
   assert.equal(DWELL_MS, 3000);
   assert.deepEqual(ROLES, ['artist', 'organizer']);
+});
+
+test('3단계 글은 영상의 3초 장면에 맞춰 바뀐다', () => {
+  assert.equal(STEP_SECONDS, 3);
+  assert.equal(stepAt(0), 0);
+  assert.equal(stepAt(2.99), 0);
+  assert.equal(stepAt(3), 1);
+  assert.equal(stepAt(6), 2);
+  // 마지막 장면은 3.25초라 9초를 넘어도 3단계
+  assert.equal(stepAt(9.2), 2);
+  assert.equal(stepAt(Number.NaN), 0);
+  assert.equal(stepAt(-1), 0);
+});
+
+test('역할마다 세 단계', () => {
+  for (const role of ROLES) assert.equal(STEPS[role].length, 3);
 });

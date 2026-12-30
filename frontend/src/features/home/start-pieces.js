@@ -7,6 +7,20 @@ export const DWELL_MS = 3000;
 // 두 역할. 아티스트가 왼쪽, 행사 관계자가 오른쪽
 export const ROLES = ['artist', 'organizer'];
 
+// 펼친 화면의 '가입하면 이어지는 3단계' 영상 (assets/home-start/03, 04). 체험 모드의 실제 화면을 녹화함
+// 영상은 장면마다 3초씩(마지막 장면은 3.25초) 이어 붙였고, 아래 글은 영상의 지금 장면과 맞춰 바뀜
+export const STEP_SECONDS = 3;
+export const STEPS = {
+  artist: ['곡과 공연 가능한 날을 올려요', '조건이 맞는 행사에 추천돼요', '섭외 요청을 받아요'],
+  organizer: ['원하는 음악 조건을 골라요', '추천 곡을 듣고 비교해요', '섭외 요청을 보내요'],
+};
+
+// 영상 재생 시각(초) → 지금 단계 번호(0~2). 모르는 값이면 첫 단계
+export function stepAt(time) {
+  if (!Number.isFinite(time) || time < 0) return 0;
+  return Math.min(2, Math.floor(time / STEP_SECONDS));
+}
+
 const NONE = { active: false, lift: false, video: false, dwell: false };
 
 // 조각에 마우스를 올리거나 버튼에 키보드 초점이 왔을 때 무엇을 할지
