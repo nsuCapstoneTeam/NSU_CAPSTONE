@@ -1,15 +1,23 @@
 /* 홈 04 시작하기: 사진 두 조각 (NSU-274, track-start.jsx)
    Figma '홈 04 시작하기 · 사진 반반 시안'의 수정안(R1~R5)과 '5초 머물면 펼쳐지기'(E1~E4).
-   이 구간은 라이트, 다크 모두 어두운 무대입니다. 역할 색은 다크 모드 값(아티스트 파랑, 행사 관계자 코랄)을 씁니다.
+   바탕은 테마를 따릅니다(Figma '홈 04 배경 후보' B4): 따로 칠하지 않고 03 구간처럼 홈 무대 배경(흐린 공연 사진 + 테마 그늘)을
+   그대로 비춰, 라이트와 다크 모두 앞 구간과 끊기지 않습니다. 바닥에만 두 역할 색이 아주 옅게 깔립니다.
+   사진 위의 글자와 버튼은 테마와 상관없이 흰 글자와 다크 모드 역할 색(아티스트 파랑, 행사 관계자 코랄)입니다.
    조각 = 사진 윗면(.start-top, clip-path로 자른 모양) + 같은 모양을 아래로 내린 옆면(.start-side, 두께).
    행사 찾기 지도의 조각 효과(region-map.css)와 같은 값: 내려앉기 0.52초, 36px 위에서.
    움직이는 것은 transform과 opacity뿐입니다. (clip-path 모양은 바뀌지 않음)
    .stage-home을 붙여 선택자를 세게 한 것은 home-stage.css의 .stage-track 기본값(폭 제한·여백)을 덮기 위해서입니다. */
 
 .stage-home .stage-track-start {
-  --start-bg: #070a16;
+  /* 테마를 따르는 값: 바닥 빛, 로그인 문장, 조각 그림자 */
+  --start-glow-a: rgb(8 102 223 / 0.1);
+  --start-glow-b: rgb(232 80 91 / 0.08);
+  --start-muted: var(--muted);
+  --start-link: var(--blue);
+  --start-shadow: 0.35;
+  --start-shadow-lift: 0.6;
+  /* 사진 위 글자: 테마와 상관없이 흰색 */
   --start-ink: #f4f6ff;
-  --start-muted: #b9c0d8;
   --start-on-role: #0c1523;
   --start-depth: 24px;
   --start-ease: cubic-bezier(0.2, 0.8, 0.25, 1);
@@ -18,10 +26,16 @@
   padding: clamp(48px, 7vh, 80px) clamp(20px, 5vw, 72px);
   /* 무대 바닥에 두 역할 색이 아주 옅게 */
   background:
-    radial-gradient(36% 22% at 22% 100%, rgb(128 186 255 / 0.12), transparent 70%),
-    radial-gradient(36% 22% at 78% 100%, rgb(255 138 91 / 0.1), transparent 70%),
-    var(--start-bg);
-  color: var(--start-ink);
+    radial-gradient(36% 22% at 22% 100%, var(--start-glow-a), transparent 70%),
+    radial-gradient(36% 22% at 78% 100%, var(--start-glow-b), transparent 70%);
+  color: var(--ink);
+}
+:root[data-theme='dark'] .stage-home .stage-track-start {
+  --start-glow-a: rgb(128 186 255 / 0.12);
+  --start-glow-b: rgb(255 138 91 / 0.1);
+  --start-link: var(--ink);
+  --start-shadow: 0.6;
+  --start-shadow-lift: 1;
 }
 
 .start-inner {
@@ -60,7 +74,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--start-ink);
+  color: var(--start-link);
   font: inherit;
   font-weight: 700;
   text-decoration: underline;
@@ -69,7 +83,7 @@
 }
 .start-login-button:focus-visible {
   border-radius: 4px;
-  outline: 2px solid var(--start-ink);
+  outline: 2px solid currentColor;
   outline-offset: 3px;
 }
 
@@ -125,11 +139,11 @@
   height: 64px;
   background: radial-gradient(closest-side, rgb(0 0 0 / 0.75), transparent);
   clip-path: var(--clip);
-  opacity: 0.6;
+  opacity: var(--start-shadow);
   transition: opacity 0.32s var(--start-ease);
 }
 .start-piece.is-lift .start-shadow {
-  opacity: 1;
+  opacity: var(--start-shadow-lift);
 }
 
 /* 옆면: 윗면과 같은 모양을 두께만큼 아래로 */
@@ -196,6 +210,7 @@
 /* ── 글과 가입 버튼: 바깥 가장자리 아래에 붙여 가운데 틈을 비워 둠 ── */
 .start-copy {
   position: absolute;
+  color: var(--start-ink);
   bottom: clamp(36px, 6%, 48px);
   left: clamp(24px, 3vw, 40px);
   display: flex;
