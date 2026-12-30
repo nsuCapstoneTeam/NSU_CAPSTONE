@@ -40,8 +40,8 @@ const PIECES = {
   },
 };
 
-// 역할 이름: 손글씨 영어(평소 흰색, 조각에 마우스나 초점이 오면 역할 색) + 한글 이름
-// 색은 직접 바꾸지 않고 흰 글자와 색 글자 두 겹을 opacity로 바꿈 (DESIGN.md 10.6)
+// 역할 이름: 손글씨 영어(평소 흰색, 조각에 마우스나 초점이 오면 역할 색이 왼쪽에서 오른쪽으로 칠해짐) + 한글 이름
+// 색은 직접 바꾸지 않고, 색 글자를 감싼 틀을 transform으로 밀어 드러냄 (DESIGN.md 10.6, track-start.css)
 function RoleName({ piece }) {
   return (
     <>
@@ -51,7 +51,9 @@ function RoleName({ piece }) {
         aria-hidden="true"
       >
         <span className="start-role-en-white">{piece.en}</span>
-        <span className="start-role-en-color">{piece.en}</span>
+        <span className="start-role-en-wipe">
+          <span className="start-role-en-color">{piece.en}</span>
+        </span>
       </span>
       <span className="start-role-ko">{piece.title}</span>
     </>

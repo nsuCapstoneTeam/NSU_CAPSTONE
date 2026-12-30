@@ -246,28 +246,51 @@
   line-height: 1.1;
   white-space: nowrap;
 }
-/* 평소 흰색, 조각에 마우스나 초점이 오면 역할 색. 두 겹을 겹쳐 opacity로 바꿈 */
-.start-role-en-white,
-.start-role-en-color {
-  display: block;
-  transition: opacity 0.32s ease;
-}
+/* 평소 흰색, 조각에 마우스나 초점이 오면 역할 색이 손글씨 방향(왼쪽 → 오른쪽)으로 칠해짐 (Figma 후보 A)
+   색 글자를 감싼 틀(.start-role-en-wipe)은 왼쪽에서 밀려 들어오고, 안쪽 색 글자는 같은 거리만큼 반대로 밀려
+   제자리에 머묾. 둘이 같은 시간·같은 곡선으로 움직여 틀의 오른쪽 끝만 글씨 위를 지나감 (transform만)
+   손글씨 꼬리가 상자 밖으로 나오므로 틀은 글자 상자보다 위아래 0.3em, 양옆 0.4em 넓게 잡고 안쪽 글자에 같은 여백을 줌
+   칠할 때 0.5초, 지울 때(오른쪽에서 왼쪽으로) 0.3초 */
 .start-role-en-white {
+  display: block;
   color: var(--start-ink);
+  transition: opacity 0.1s ease;
+}
+.start-role-en-wipe {
+  position: absolute;
+  inset: -0.3em -0.4em;
+  overflow: hidden;
+  transform: translateX(-101%);
 }
 .start-role-en-color {
   position: absolute;
   inset: 0;
+  padding: 0.3em 0.4em;
   color: var(--role);
-  opacity: 0;
+  transform: translateX(101%);
 }
-.start-piece.is-active .start-role-en-white,
+.start-role-en-wipe,
+.start-role-en-color {
+  transition: transform 0.3s cubic-bezier(0.4, 0, 1, 1);
+}
+.start-piece.is-active .start-role-en-wipe,
+.start-piece.is-active .start-role-en-color {
+  transform: none;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+/* 다 칠해지면 밑의 흰 글자를 숨겨 가장자리에 흰 테두리가 비치지 않게. 지울 때는 바로 다시 보임 */
+.start-piece.is-active .start-role-en-white {
+  opacity: 0;
+  transition: opacity 0.1s ease 0.45s;
+}
+/* 펼친 화면은 처음부터 칠해진 상태 */
+.start-open .start-role-en-wipe,
+.start-open .start-role-en-color {
+  transform: none;
+  transition: none;
+}
 .start-open .start-role-en-white {
   opacity: 0;
-}
-.start-piece.is-active .start-role-en-color,
-.start-open .start-role-en-color {
-  opacity: 1;
 }
 .start-role-ko {
   display: block;
@@ -601,8 +624,9 @@
   .start-role-en-white {
     opacity: 0;
   }
+  .start-role-en-wipe,
   .start-role-en-color {
-    opacity: 1;
+    transform: none;
   }
   .start-cta {
     font-size: 15px;
@@ -620,12 +644,16 @@
 
 /* 움직임 줄이기: 떠오르기, 펼치기, 내려앉기 없음. 테두리만 밝아짐 (영상은 track-start.jsx에서 재생하지 않음) */
 @media (prefers-reduced-motion: reduce) {
-  .start-role-en-white,
-  .start-role-en-color,
+  .start-piece .start-role-en-white,
+  .start-piece .start-role-en-wipe,
+  .start-piece .start-role-en-color,
   .start-piece,
   .start-lift,
   .start-shadow,
-  .start-edge {
+  .start-edge,
+  .start-piece.is-active .start-role-en-white,
+  .start-piece.is-active .start-role-en-wipe,
+  .start-piece.is-active .start-role-en-color {
     transition: none;
   }
   .start-pieces[data-drop] .start-piece {
