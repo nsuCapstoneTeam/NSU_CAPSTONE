@@ -83,14 +83,14 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v6
-      - name: 테스트 클래스 컴파일
+      - name: 테스트 클래스 컴파일과 발견
         working-directory: backend
-        run: ./gradlew testClasses
+        run: ./gradlew testClasses ciDiscoverTests -I scripts/ci_test_discovery.init.gradle
       - name: 이 묶음의 테스트 클래스 정하기
         run: python3 backend/scripts/ci_test_shards.py includes --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}
       - name: 백엔드 테스트 묶음 ${{ matrix.shard }}
         working-directory: backend
-        run: ./gradlew test -I scripts/ci_test_shard.init.gradle -PshardIncludes=build/ci-shard/includes.txt
+        run: ./gradlew test -I scripts/ci_test_shard.init.gradle -I scripts/ci_test_discovery.init.gradle -PshardIncludes=build/ci-shard/includes.txt
       - name: 묶음 검증과 요약
         if: always()
         run: python3 backend/scripts/ci_test_shards.py verify --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}
