@@ -275,6 +275,10 @@
   transform-origin: left center;
   animation: start-fill var(--dwell, 3000ms) linear both;
 }
+/* 글이나 가입 버튼 위에 있는 동안은 진행 선을 멈춤: 버튼을 누르려는 사람에게 화면이 펼쳐지지 않게 */
+.start-piece:has(.start-copy:hover) .start-progress-fill {
+  animation-play-state: paused;
+}
 @keyframes start-fill {
   from {
     transform: scaleX(0);
@@ -317,14 +321,10 @@
 .start-open.is-organizer .start-shade {
   background: linear-gradient(270deg, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.05));
 }
+/* 글과 버튼은 조각에 있던 자리(.start-copy 기본값) 그대로. 펼쳐지는 순간 버튼이 커서 밑에서 빠져나가지 않게 함
+   제목만 커지고, 아래에 붙어 있으므로 위로 자람 */
 .start-open .start-copy {
-  bottom: 64px;
-  left: 64px;
   max-width: 50%;
-}
-.start-open.is-organizer .start-copy {
-  right: 64px;
-  left: auto;
 }
 .start-copy .start-open-title {
   margin: 0;
