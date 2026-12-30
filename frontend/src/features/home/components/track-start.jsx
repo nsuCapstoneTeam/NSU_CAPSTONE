@@ -348,7 +348,7 @@ export default function TrackStart({ sectionProps, navigate }) {
                   ))}
                 </ol>
               </div>
-              <p className="start-back">마우스를 치우면 두 조각으로 돌아가요</p>
+              <p className="start-back">마우스를 치우면 이전 화면으로 돌아갑니다</p>
             </div>
           ) : null}
         </div>
