@@ -14,6 +14,8 @@ import './track-start.css';
 const PIECES = {
   artist: {
     title: '아티스트',
+    // 손글씨로 크게 보이는 영어 이름 (꾸밈 글자, 화면 읽기 프로그램은 한글 이름만 읽음)
+    en: 'Artist',
     lines: ['나의 음악을 소개하고', '함께할 새로운 무대를 찾아요.'],
     cta: '아티스트로 가입하기',
     page: 'artist-signup',
@@ -26,6 +28,7 @@ const PIECES = {
   },
   organizer: {
     title: '행사 관계자',
+    en: 'Organizer',
     lines: ['행사에 어울리는 아티스트를 만나고', '기억에 남을 공연을 준비해요.'],
     cta: '행사 관계자로 가입하기',
     page: 'organizer-signup',
@@ -36,6 +39,24 @@ const PIECES = {
     edge: '56.8,0 100,0 100,100 44.4,100',
   },
 };
+
+// 역할 이름: 손글씨 영어(평소 흰색, 조각에 마우스나 초점이 오면 역할 색) + 한글 이름
+// 색은 직접 바꾸지 않고 흰 글자와 색 글자 두 겹을 opacity로 바꿈 (DESIGN.md 10.6)
+function RoleName({ piece }) {
+  return (
+    <>
+      <span
+        className="start-role-en"
+        lang="en"
+        aria-hidden="true"
+      >
+        <span className="start-role-en-white">{piece.en}</span>
+        <span className="start-role-en-color">{piece.en}</span>
+      </span>
+      <span className="start-role-ko">{piece.title}</span>
+    </>
+  );
+}
 
 // 넓은 화면(조각 두 장이 나란히)과 움직임 줄이기는 그때그때 확인 (track-start.css의 760px와 맞춤)
 function isWide() {
@@ -204,7 +225,9 @@ export default function TrackStart({ sectionProps, navigate }) {
                     />
                   </svg>
                   <div className="start-copy">
-                    <h3>{piece.title}</h3>
+                    <h3 className="start-role">
+                      <RoleName piece={piece} />
+                    </h3>
                     <p>
                       {piece.lines[0]}
                       <br />
@@ -270,7 +293,9 @@ export default function TrackStart({ sectionProps, navigate }) {
                 aria-hidden="true"
               />
               <div className="start-copy">
-                <p className="start-open-title">{PIECES[open].title}</p>
+                <p className="start-role start-open-title">
+                  <RoleName piece={PIECES[open]} />
+                </p>
                 <p>
                   {PIECES[open].lines[0]}
                   <br />

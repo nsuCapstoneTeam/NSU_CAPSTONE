@@ -41,10 +41,12 @@
 .start-title {
   grid-area: title;
   margin: 0;
-  font-size: clamp(30px, 3.6vw, 52px);
-  font-weight: 800;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
+  /* 홈 01~03 구간 제목과 같은 Gasoek One (DESIGN.md 3장 홈 제목 글꼴 예외) */
+  font-family: 'Gasoek One', 'Noto Sans KR', sans-serif;
+  font-size: clamp(32px, 4.2vw, 60px);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.12;
   word-break: keep-all;
 }
 
@@ -210,13 +212,51 @@
   align-items: flex-end;
   text-align: right;
 }
-.start-copy h3,
-.start-open-title {
+/* 역할 이름: 손글씨 영어(Pacifico, 홈 첫 화면 CLAP SOUND와 같은 글꼴) + 한글 이름 */
+.start-role {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
   margin: 0;
-  font-size: clamp(30px, 3vw, 44px);
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
+}
+.start-role-en {
+  position: relative;
+  display: block;
+  font-family: 'Pacifico', cursive;
+  font-size: clamp(44px, 4.4vw, 64px);
+  font-weight: 400;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+/* 평소 흰색, 조각에 마우스나 초점이 오면 역할 색. 두 겹을 겹쳐 opacity로 바꿈 */
+.start-role-en-white,
+.start-role-en-color {
+  display: block;
+  transition: opacity 0.32s ease;
+}
+.start-role-en-white {
+  color: var(--start-ink);
+}
+.start-role-en-color {
+  position: absolute;
+  inset: 0;
+  color: var(--role);
+  opacity: 0;
+}
+.start-piece.is-active .start-role-en-white,
+.start-open .start-role-en-white {
+  opacity: 0;
+}
+.start-piece.is-active .start-role-en-color,
+.start-open .start-role-en-color {
+  opacity: 1;
+}
+.start-role-ko {
+  display: block;
+  margin-top: 2px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
 }
 .start-copy p {
   margin: 0 0 10px;
@@ -403,7 +443,14 @@
 .start-copy .start-open-title {
   margin: 0;
   color: var(--start-ink);
-  font-size: clamp(40px, 4.4vw, 64px);
+  font-size: inherit;
+  line-height: inherit;
+}
+.start-open-title .start-role-en {
+  font-size: clamp(56px, 6.4vw, 96px);
+}
+.start-open-title .start-role-ko {
+  font-size: 26px;
 }
 .start-back {
   position: absolute;
@@ -466,7 +513,7 @@
     row-gap: 32px;
   }
   .start-title {
-    font-size: 32px;
+    font-size: 34px;
   }
   .start-login {
     font-size: 15px;
@@ -498,8 +545,18 @@
   .start-piece.is-organizer .start-copy {
     bottom: 28px;
   }
-  .start-copy h3 {
-    font-size: 30px;
+  .start-role-en {
+    font-size: 44px;
+  }
+  .start-role-ko {
+    font-size: 18px;
+  }
+  /* 마우스가 없으니 처음부터 역할 색 */
+  .start-role-en-white {
+    opacity: 0;
+  }
+  .start-role-en-color {
+    opacity: 1;
   }
   .start-cta {
     font-size: 15px;
@@ -516,6 +573,8 @@
 
 /* 움직임 줄이기: 떠오르기, 펼치기, 내려앉기 없음. 테두리만 밝아짐 (영상은 track-start.jsx에서 재생하지 않음) */
 @media (prefers-reduced-motion: reduce) {
+  .start-role-en-white,
+  .start-role-en-color,
   .start-piece,
   .start-lift,
   .start-shadow,
