@@ -103,6 +103,8 @@ export default function TrackStart({ sectionProps, navigate }) {
   const holdPointerRef = useRef(false);
   // 닫을 때 펼친 화면 안에 초점이 있었으면, 다 닫힌 뒤 그 역할의 원래 가입 버튼으로 초점을 돌려줌
   const restoreFocusRef = useRef(null);
+  // 지금 펼친 역할 (화면 조건이 바뀔 때 듣는 함수에서 읽음)
+  const openNowRef = useRef(null);
   // 처음 내려앉기: 'wait'(아직 안 보임) → 'on'(내려앉는 중) / 'off'(바로 보임)
   const [drop, setDrop] = useState(() =>
     'IntersectionObserver' in window && !prefersReduce() ? 'wait' : 'off',
@@ -139,6 +141,7 @@ export default function TrackStart({ sectionProps, navigate }) {
   }, [open]);
 
   useEffect(() => {
+    openNowRef.current = open;
     if (open) {
       // 키보드로 열었으면 펼친 화면의 가입 버튼으로 초점 이동
       if (openedBy === 'keyboard') openCtaRef.current?.focus({ preventScroll: true });
@@ -157,6 +160,8 @@ export default function TrackStart({ sectionProps, navigate }) {
       .filter(Boolean);
     const settle = () => {
       if (canExpand({ wide: isWide(), reduce: prefersReduce() })) return;
+      // 펼친 화면 안에 초점이 있었으면 닫힌 뒤 원래 가입 버튼으로 돌려줌 (Esc로 닫을 때와 같게)
+      if (openRef.current?.contains(document.activeElement)) restoreFocusRef.current = openNowRef.current;
       Object.values(videoRefs.current).forEach((video) => video?.pause());
       setHover(null);
       setOpen(null);
@@ -289,7 +294,13 @@ export default function TrackStart({ sectionProps, navigate }) {
                       vectorEffect="non-scaling-stroke"
                     />
                   </svg>
-                  <div className="start-copy">
+                  {/* 글 부분도 사진처럼 눌러서 가입으로 (버튼은 각자 동작하므로 제외). 키보드는 가입 버튼으로 */}
+                  <div
+                    className="start-copy"
+                    onClick={(event) => {
+                      if (!event.target.closest('button')) navigate(piece.page);
+                    }}
+                  >
                     <h3 className="start-role">
                       <RoleName piece={piece} />
                     </h3>

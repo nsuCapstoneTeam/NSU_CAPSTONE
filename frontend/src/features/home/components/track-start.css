@@ -211,6 +211,7 @@
 .start-copy {
   position: absolute;
   color: var(--start-ink);
+  cursor: pointer;
   bottom: clamp(36px, 6%, 48px);
   left: clamp(24px, 3vw, 40px);
   display: flex;
@@ -481,6 +482,7 @@
    제목만 커지고, 아래에 붙어 있으므로 위로 자람 */
 .start-open .start-copy {
   max-width: 40%;
+  cursor: auto;
 }
 .start-copy .start-open-title {
   margin: 0;
