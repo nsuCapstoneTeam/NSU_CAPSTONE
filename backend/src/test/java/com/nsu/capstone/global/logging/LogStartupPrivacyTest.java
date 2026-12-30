@@ -2,6 +2,7 @@ package com.nsu.capstone.global.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.PortCheckedContainers;
 import com.nsu.capstone.TestcontainersConfiguration;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -24,12 +25,11 @@ import org.testcontainers.utility.DockerImageName;
 class LogStartupPrivacyTest {
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
+    static final PostgreSQLContainer POSTGRES = PortCheckedContainers.postgres(
             DockerImageName.parse("pgvector/pgvector:0.8.6-pg18").asCompatibleSubstituteFor("postgres"));
 
     @Container
-    static final GenericContainer<?> REDIS =
-            new GenericContainer<>(DockerImageName.parse("redis:8.10.2")).withExposedPorts(6379);
+    static final GenericContainer<?> REDIS = PortCheckedContainers.redis(DockerImageName.parse("redis:8.10.2"));
 
     /** JWT 비밀키로 쓸 수 있는 base64 32바이트 이상. 이 문자열이 출력에 나오면 안 된다. */
     private static final String FAKE_JWT_SECRET = Base64.getEncoder()

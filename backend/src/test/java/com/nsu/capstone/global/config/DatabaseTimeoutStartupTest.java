@@ -2,6 +2,7 @@ package com.nsu.capstone.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nsu.capstone.PortCheckedContainers;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -36,7 +37,7 @@ class DatabaseTimeoutStartupTest {
 
     @Test
     void 응답_대기_상한이_어긋나면_마이그레이션_없이_시작에_실패한다() throws SQLException {
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE)) {
+        try (PostgreSQLContainer postgres = PortCheckedContainers.postgres(POSTGRES_IMAGE)) {
             postgres.start();
 
             application(postgres)
@@ -56,7 +57,7 @@ class DatabaseTimeoutStartupTest {
     /** 별도 연결은 앱 풀의 Hikari 연결 속성을 받지 않아 상한이 없다(ADR 테스트 기준 6-2). */
     @Test
     void Flyway에_상한_없는_URL을_따로_주면_마이그레이션_없이_시작에_실패한다() throws SQLException {
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE)) {
+        try (PostgreSQLContainer postgres = PortCheckedContainers.postgres(POSTGRES_IMAGE)) {
             postgres.start();
 
             application(postgres)
@@ -79,7 +80,7 @@ class DatabaseTimeoutStartupTest {
     /** user만 주면 Spring Boot가 앱 DataSource의 URL만 이어받아 새 연결을 만든다. Hikari 연결 속성은 빠진다. */
     @Test
     void Flyway에_user만_따로_주면_마이그레이션_없이_시작에_실패한다() throws SQLException {
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE)) {
+        try (PostgreSQLContainer postgres = PortCheckedContainers.postgres(POSTGRES_IMAGE)) {
             postgres.start();
 
             application(postgres)
@@ -103,7 +104,7 @@ class DatabaseTimeoutStartupTest {
     void Compose_레이블의_URL_파라미터를_가진_별도_연결은_상한_아래에서_마이그레이션하고_시작한다() throws SQLException {
         String parameters = composeJdbcParameters();
         assertThat(parameters).as("compose.yaml postgres의 JDBC 파라미터 레이블").isNotBlank();
-        try (PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE)) {
+        try (PostgreSQLContainer postgres = PortCheckedContainers.postgres(POSTGRES_IMAGE)) {
             postgres.start();
             String url = "jdbc:postgresql://%s:%d/%s?%s&ApplicationName=capstone"
                     .formatted(

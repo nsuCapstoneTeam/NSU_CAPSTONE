@@ -30,7 +30,7 @@ final class RedisFixture {
 
     /** 시작하지 않은 새 Redis 컨테이너. 멈추거나 메모리를 채우는 테스트는 공유 컨테이너 대신 이것을 쓴다. */
     static GenericContainer<?> newContainer(String maxmemory) {
-        return new GenericContainer<>(DockerImageName.parse("redis:8.10.2"))
+        return com.nsu.capstone.PortCheckedContainers.redis(DockerImageName.parse("redis:8.10.2"))
                 .withExposedPorts(6379)
                 .withCommand("redis-server", "--maxmemory", maxmemory, "--maxmemory-policy", "noeviction");
     }
