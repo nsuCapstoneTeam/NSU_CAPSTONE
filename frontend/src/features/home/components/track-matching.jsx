@@ -29,6 +29,7 @@ import ConditionHologram from './condition-hologram.jsx';
 import { RankChart, SimilarityChart } from './matching-charts.jsx';
 import RankArm from './rank-arm.jsx';
 import ResultRing, { RecordTint } from './result-ring.jsx';
+import SceneRail from './scene-rail.jsx';
 import SimilarityDial from './similarity-dial.jsx';
 import TurntableFloor from './turntable-floor.jsx';
 import TurntableLayer from './turntable-layer.jsx';
@@ -131,6 +132,11 @@ export default function TrackMatching({ sectionProps, navigate }) {
       data-ring={ring.ready ? 'ready' : undefined}
       aria-labelledby="home-track-matching-title"
     >
+      {/* 지금 몇 번째 장면인지와 건너뛰기 (scene-rail.jsx, NSU-275). 흐름 밖에 있어 무대·글 블록 자리는 그대로 */}
+      <SceneRail
+        scene={scene}
+        stepsRef={stepsRef}
+      />
       <div
         ref={viewRef}
         className="tt-view"

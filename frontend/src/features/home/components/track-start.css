@@ -63,6 +63,10 @@
   line-height: 1.12;
   word-break: keep-all;
 }
+/* 건너뛰기로 온 포커스 자리 (scene-rail.jsx). 마우스로 왔을 때는 테두리를 그리지 않음 */
+.start-title:focus:not(:focus-visible) {
+  outline: none;
+}
 
 .start-login {
   grid-area: login;

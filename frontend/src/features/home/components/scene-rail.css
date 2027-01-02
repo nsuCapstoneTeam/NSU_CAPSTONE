@@ -1,0 +1,334 @@
+/* 홈 03 매칭 단계 표시 (scene-rail.jsx, NSU-275, Figma '홈 03 단계 표시 시안 (후보 A)')
+   넓은 화면: 글 칸 왼쪽 여백(8vw) 가운데에 CD 점 5개. 좁은 화면(960px 이하): 화면 위에 붙는 띠.
+   색은 무대 변수(--ink, --muted, --line, --surface, --blue)만 쓰고, 지금 점만 유리 CD 색(glass-cd.css와 같은 색)을 씁니다.
+   움직이는 것은 transform과 opacity뿐입니다. 움직임 줄이기면 바로 바뀌고 CD도 돌지 않습니다. */
+
+/* 03 구간 전체를 덮는 칸(.tt-rail-track) 안에서 화면 높이 칸이 화면에 붙어 있다가, 구간 마지막 화면에서 함께 올라감.
+   칸은 흐름 밖(absolute)이라 무대·글 블록 자리는 그대로임 */
+.stage-home .stage-track-matching {
+  position: relative;
+}
+.tt-rail-track {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.tt-rail-anchor {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+.tt-rail-anchor .tt-rail {
+  pointer-events: auto;
+}
+
+.tt-rail {
+  pointer-events: auto;
+}
+
+.tt-rail {
+  --rail-glass: conic-gradient(
+    rgb(224 17 122 / 0.85),
+    rgb(255 224 140 / 0.9) 20%,
+    rgb(115 217 255 / 0.9) 42%,
+    rgb(158 128 255 / 0.85) 60%,
+    rgb(224 17 122 / 0.85) 78%,
+    rgb(115 217 255 / 0.9) 90%,
+    rgb(224 17 122 / 0.85)
+  );
+  position: absolute;
+  top: 50vh;
+  left: calc(4vw - 18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease,
+    visibility 0s;
+}
+.tt-rail[data-show="off"] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translate(-8px, -50%);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease,
+    visibility 0s 0.3s;
+}
+
+/* 점 목록과 그 뒤의 선 (지나온 만큼 진하게) */
+.tt-rail-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tt-rail-list::before,
+.tt-rail-list::after {
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 17px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line);
+  content: "";
+}
+.tt-rail-list::after {
+  background: var(--ink);
+  transform: scaleY(var(--rail-progress, 0));
+  transform-origin: top;
+  transition: transform 0.3s ease;
+}
+
+.tt-rail-dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.tt-rail-dot:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.tt-rail-disc {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  transition: transform 0.3s ease;
+}
+.tt-rail-dot[data-status="past"] .tt-rail-disc {
+  background: radial-gradient(circle, var(--surface) 0 3.5px, var(--ink) 4px);
+  box-shadow: none;
+}
+.tt-rail-dot[data-status="now"] .tt-rail-disc {
+  background:
+    radial-gradient(circle, var(--surface) 0 5px, transparent 5.5px),
+    var(--rail-glass);
+  box-shadow: 0 4px 14px rgb(8 102 223 / 0.35);
+  transform: scale(1.28);
+  animation: tt-rail-spin 8s linear infinite;
+}
+@keyframes tt-rail-spin {
+  from {
+    transform: scale(1.28) rotate(0deg);
+  }
+  to {
+    transform: scale(1.28) rotate(360deg);
+  }
+}
+.tt-rail-num {
+  position: relative;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.tt-rail-dot[data-status="past"] .tt-rail-num {
+  opacity: 0;
+}
+.tt-rail-dot[data-status="now"] .tt-rail-num {
+  color: var(--ink);
+  font-weight: 900;
+}
+
+/* 마우스를 올리거나 키보드로 오면 장면 이름 말풍선 */
+.tt-rail-name {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-4px, -50%);
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+.tt-rail-dot:hover .tt-rail-name,
+.tt-rail-dot:focus-visible .tt-rail-name {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.tt-rail-count {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+/* 넓은 화면에서는 지금 장면 이름을 옆의 큰 제목이 대신함 */
+.tt-rail-now {
+  display: none;
+}
+
+/* 건너뛰기: 재생기의 다음 곡 버튼 모양 */
+.tt-rail-skip {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tt-rail-skip svg {
+  box-sizing: content-box;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  fill: var(--ink);
+  transition: transform 0.2s ease;
+}
+.tt-rail-skip:hover svg {
+  transform: translateY(2px);
+}
+.tt-rail-skip:focus-visible {
+  outline: none;
+}
+.tt-rail-skip:focus-visible svg {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* 좁은 화면: 왼쪽 여백이 없어 화면 위에 붙는 띠로 */
+@media (max-width: 960px) {
+  .tt-rail {
+    top: 0;
+    right: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "list list"
+      "now skip";
+    align-items: center;
+    gap: 2px 12px;
+    padding: 6px 16px 10px;
+    background: var(--surface);
+    box-shadow: 0 2px 10px rgb(0 0 0 / 0.08);
+    transform: none;
+  }
+  .tt-rail[data-show="off"] {
+    transform: translateY(-100%);
+  }
+  .tt-rail-list {
+    grid-area: list;
+    flex-direction: row;
+    gap: 6px;
+  }
+  .tt-rail-list::before,
+  .tt-rail-list::after {
+    display: none;
+  }
+  .tt-rail-list li {
+    flex: 1;
+  }
+  .tt-rail-dot {
+    width: 100%;
+    height: 24px;
+    border-radius: 4px;
+  }
+  .tt-rail-disc,
+  .tt-rail-dot[data-status="now"] .tt-rail-disc {
+    inset: 10px 0;
+    border-radius: 2px;
+    box-shadow: none;
+    transform: none;
+    animation: none;
+  }
+  .tt-rail-disc {
+    background: var(--line);
+  }
+  .tt-rail-dot[data-status="past"] .tt-rail-disc {
+    background: var(--ink);
+  }
+  .tt-rail-dot[data-status="now"] .tt-rail-disc {
+    background: var(--rail-glass);
+  }
+  .tt-rail-num,
+  .tt-rail-name,
+  .tt-rail-count {
+    display: none;
+  }
+  .tt-rail-now {
+    grid-area: now;
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .tt-rail-now strong {
+    color: var(--muted);
+  }
+  .tt-rail-skip {
+    grid-area: skip;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    color: var(--ink);
+  }
+  .tt-rail-skip svg {
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .tt-rail-skip:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+  }
+  .tt-rail-skip:focus-visible svg {
+    outline: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-rail,
+  .tt-rail[data-show="off"],
+  .tt-rail-list::after,
+  .tt-rail-disc,
+  .tt-rail-name,
+  .tt-rail-skip svg {
+    transition: none;
+  }
+  .tt-rail-dot[data-status="now"] .tt-rail-disc {
+    animation: none;
+  }
+}
