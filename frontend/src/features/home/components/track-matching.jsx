@@ -374,7 +374,7 @@ export default function TrackMatching({ sectionProps, navigate }) {
               <RecommendationList items={SHOWN} />
             </div>
             <p className="tt-caption">
-              매칭 화면에서는 상위 10곡을 먼저 보여 주고, 더보기를 누르면 최대 100곡까지 볼 수 있어요.
+              지금 보이는 결과는 예시라서 매칭 화면의 결과와 다를 수 있어요.
             </p>
             <button
               type="button"
