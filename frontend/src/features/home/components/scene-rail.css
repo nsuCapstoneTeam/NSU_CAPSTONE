@@ -221,6 +221,10 @@
 
 /* 좁은 화면: 왼쪽 여백이 없어 화면 위에 붙는 띠로 */
 @media (max-width: 960px) {
+  /* 점을 눌러 이동했을 때 글 블록 맨 위(제목)가 띠(약 71px)에 가리지 않게 */
+  .stage-track-matching .tt-step {
+    scroll-margin-top: 88px;
+  }
   .tt-rail {
     top: 0;
     right: 0;

@@ -15,9 +15,11 @@ export default function SceneRail({ scene, stepsRef }) {
   const visible = railVisible(scene);
   const now = RAIL_STEPS.find((s) => s.step === scene);
 
+  // 그 장면 글 블록의 맨 위로 이동. 긴 블록도 제목부터 보이고, 좁은 화면에서는 위쪽 띠 높이만큼 띄움(scroll-margin-top)
+  // 넓은 화면은 글 묶음이 화면 가운데에 붙어 있어서 맨 위로 가도 가운데에 보임
   function goTo(step) {
     const target = stepsRef.current?.querySelector(`[data-scene="${step}"]`);
-    target?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+    target?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   }
 
   function skip() {
