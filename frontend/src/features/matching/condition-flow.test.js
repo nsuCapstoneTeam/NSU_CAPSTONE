@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { AXES, EMPTY_SELECTION } from './music-conditions.js';
 import {
   choiceAnnouncement,
+  initialPicking,
   isAnswered,
+  pageView,
   primaryAction,
   shouldAutoAdvance,
   showQuickSearch,
@@ -60,6 +62,23 @@ describe('한 질문씩 고르기', () => {
     assert.equal(choiceAnnouncement('genres', 'JAZZ'), '재즈를 골랐어요.');
     assert.equal(choiceAnnouncement('genres', 'NOPE'), '');
     assert.equal(isAnswered('genres', { genres: [] }), false);
+  });
+});
+
+describe('보일 화면', () => {
+  it('찾는 중이면 찾는 중, 결과가 있고 질문 화면을 열지 않았으면 결과, 나머지는 질문', () => {
+    assert.equal(pageView({ loading: true, hasResults: true, picking: true }), 'loading');
+    assert.equal(pageView({ loading: false, hasResults: true, picking: false }), 'results');
+    assert.equal(pageView({ loading: false, hasResults: true, picking: true }), 'pick');
+    assert.equal(pageView({ loading: false, hasResults: false, picking: false }), 'pick');
+  });
+
+  it('첫 검색 중에 다시 들어오면 질문 화면을 열지 않아, 끝나면 결과가 보인다', () => {
+    const picking = initialPicking({ hasResults: false, loading: true });
+    assert.equal(picking, false);
+    assert.equal(pageView({ loading: false, hasResults: true, picking }), 'results');
+    assert.equal(initialPicking({ hasResults: false, loading: false }), true);
+    assert.equal(initialPicking({ hasResults: true, loading: false }), false);
   });
 });
 

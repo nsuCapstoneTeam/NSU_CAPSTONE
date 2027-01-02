@@ -71,7 +71,8 @@ export default function TurntableResults({
   function load(item) {
     const track = trackOf(item);
     setCurrentId(item.musicId);
-    if (track && player.key !== track.key) player.play(track);
+    // 다른 곡이면 처음부터, 같은 곡이 멈춰 있으면(일시정지, 끝남, 실패) 이어서 다시 재생한다. 이미 듣는 중이면 그대로 둔다
+    if (track && !(player.key === track.key && player.playing)) player.toggle(track);
     setAnnounce(`${item.rank}위 ${item.music?.title || '제목 없는 곡'}을 턴테이블에 올렸어요.`);
     const deck = deckRef.current;
     if (deck && deck.getBoundingClientRect().bottom < 80) {

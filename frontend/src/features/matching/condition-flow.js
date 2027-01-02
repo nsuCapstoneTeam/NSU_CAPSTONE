@@ -8,6 +8,17 @@ export const STEP_COUNT = AXES.length;
 // 고른 아이콘을 CD 가운데에 보여 주는 시간 (Figma '고르면 0.5초 보여 주고 넘어가기')
 export const AUTO_ADVANCE_MS = 500;
 
+// 어느 화면을 보일지: 찾는 중 → 결과(질문 화면을 열지 않았을 때) → 질문
+export function pageView({ loading, hasResults, picking }) {
+  if (loading) return 'loading';
+  return hasResults && !picking ? 'results' : 'pick';
+}
+
+// 화면에 들어왔을 때 질문 화면을 열어 둘지. 결과가 있거나 검색이 진행 중이면 열지 않아서, 검색이 끝나면 결과가 보인다
+export function initialPicking({ hasResults, loading }) {
+  return !hasResults && !loading;
+}
+
 export const stepAxis = (index) => AXES[index] ?? null;
 export const stepOfAxis = (key) => AXES.findIndex((axis) => axis.key === key);
 export const stepLabel = (index) => `${index + 1} / ${STEP_COUNT}`;

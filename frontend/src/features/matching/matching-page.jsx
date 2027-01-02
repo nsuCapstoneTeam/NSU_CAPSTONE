@@ -5,6 +5,7 @@ import ConditionPicker from './components/condition-picker.jsx';
 import GlassCd from './components/glass-cd.jsx';
 import TurntableResults from './components/turntable-results.jsx';
 import { zoneColors } from './condition-style.js';
+import { initialPicking, pageView } from './condition-flow.js';
 import { EMPTY_SELECTION, describeSelection, hasCondition } from './music-conditions.js';
 import { useInstantRecommendation } from './use-instant-recommendation.js';
 import './glass-flow.css';
@@ -25,30 +26,39 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
   const { selection, setSelection, last, loading, failure } = state;
   const results = last?.results ?? null;
   // 질문 화면을 보고 있는지 (결과가 있으면 처음에는 결과를 보여 준다), 지금 질문, 결과에서 고치러 왔는지
-  const [picking, setPicking] = useState(!results);
+  const [picking, setPicking] = useState(() => initialPicking({ hasResults: Boolean(results), loading }));
   const [step, setStep] = useState(0);
   const [editing, setEditing] = useState(false);
+  // 질문 화면이 새로 그려질 때 제목으로 초점을 옮길지 (결과나 찾는 중에서 넘어온 경우. 처음 들어올 때는 false)
+  const [pickerFocus, setPickerFocus] = useState(false);
   const resultsRef = useRef(null);
-  const view = loading ? 'loading' : results && !picking ? 'results' : 'pick';
+  // 결과 화면이 그려진 뒤 결과 칸으로 초점을 옮길지 (검색 성공, 결과로 돌아가기)
+  const focusResults = useRef(false);
+  const view = pageView({ loading, hasResults: Boolean(results), picking });
+
+  useEffect(() => {
+    if (view !== 'results' || !focusResults.current) return;
+    focusResults.current = false;
+    resultsRef.current?.focus();
+  }, [view]);
 
   async function runSearch() {
     if (!hasCondition(selection) || loading) return;
     setPicking(false);
     setEditing(false);
-    if (await state.run(selection)) resultsRef.current?.focus();
+    setPickerFocus(true);
+    focusResults.current = true;
+    if (!(await state.run(selection))) focusResults.current = false;
   }
 
-  function edit(index) {
+  function openPicker(index, editingStep) {
     setStep(index);
-    setEditing(true);
+    setEditing(editingStep);
+    setPickerFocus(true);
     setPicking(true);
   }
-
-  function restart() {
-    setStep(0);
-    setEditing(false);
-    setPicking(true);
-  }
+  const edit = (index) => openPicker(index, true);
+  const restart = () => openPicker(0, false);
 
   return (
     <div className="mf-flow">
@@ -66,9 +76,11 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
             onSearch={runSearch}
             onBack={() => {
               setEditing(false);
+              focusResults.current = true;
               setPicking(false);
             }}
             failure={results ? null : failure}
+            focusOnMount={pickerFocus}
           />
         )}
 

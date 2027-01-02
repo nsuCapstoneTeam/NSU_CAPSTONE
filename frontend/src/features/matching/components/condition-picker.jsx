@@ -24,6 +24,7 @@ const CANNOT_SEARCH = "조건을 하나 이상 골라야 추천받을 수 있어
 // editing: 결과 화면의 조건 칩을 눌러 고치러 왔는지 (고른 뒤 넘어가지 않고 다시 추천받기)
 // hasResults: 마지막 결과가 있는지 ([결과로 돌아가기]), onSearch: 추천받기, onBack: 결과로 돌아가기
 // failure: 검색 실패 안내 { text } 또는 null
+// focusOnMount: 결과나 찾는 중에서 넘어와 그려질 때 지금 질문 제목으로 초점을 옮길지 (화면에 처음 들어올 때는 옮기지 않음)
 export default function ConditionPicker({
   selection,
   onSelect,
@@ -34,6 +35,7 @@ export default function ConditionPicker({
   onSearch,
   onBack,
   failure = null,
+  focusOnMount = false,
 }) {
   const axis = AXES[step];
   const question = QUESTIONS[axis.key];
@@ -43,7 +45,7 @@ export default function ConditionPicker({
   const timerRef = useRef(null);
   const peekSeq = useRef(0);
   const headingRef = useRef(null);
-  const focusHeading = useRef(false);
+  const focusHeading = useRef(focusOnMount);
   const chosen = selection[axis.key];
   const chosenList = Array.isArray(chosen) ? chosen : chosen ? [chosen] : [];
   const full = axis.multiple && chosenList.length >= axis.max;
@@ -55,7 +57,7 @@ export default function ConditionPicker({
   // 화면을 떠나면 넘어가기 예약을 지운다
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
-  // 질문이 바뀌면(넘어가기, 이전, 다음) 새 한글 질문으로 초점을 옮긴다. 처음 그릴 때는 옮기지 않는다
+  // 질문이 바뀌면(넘어가기, 이전, 다음) 새 한글 질문으로 초점을 옮긴다. 처음 그릴 때는 focusOnMount일 때만 옮긴다
   useLayoutEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
