@@ -56,8 +56,8 @@ const CopyrightPage = lazy(() => import('./features/music-copyright/copyright-pa
 const TrustProfilePage = lazy(() => import('./features/trust-profile/trust-profile-page.jsx'));
 const Board = lazy(() => import('./features/board/board-page.jsx'));
 const MyPage = lazy(() => import('./features/my-page/my-page.jsx'));
-const ArtistLogin = lazy(() => import('./features/auth/components/artist-login.jsx'));
-const OrganizerLogin = lazy(() => import('./features/auth/components/organizer-login.jsx'));
+// 두 역할 로그인 화면은 한 묶음으로 불러옴. 동전 뒤집기로 역할을 바꿀 때 불러오는 중 표시가 끼지 않게 (login-page.jsx, NSU-276)
+const LoginPage = lazy(() => import('./features/auth/components/login-page.jsx'));
 const SignupRoleSelect = lazy(() => import('./features/auth/components/signup-role-select.jsx'));
 const ArtistSignUp = lazy(() => import('./features/auth/pages/artist-sign-up-page.jsx'));
 const OrganizerSignUp = lazy(() => import('./features/auth/pages/organizer-sign-up-page.jsx'));
@@ -463,7 +463,8 @@ export default function App() {
             )}{' '}
             {/* 역할별 로그인 화면 (CD를 누르면 서로 전환) */}
             {page === 'artist-login' && (
-              <ArtistLogin
+              <LoginPage
+                role="artist"
                 onBack={() => navigate('home')}
                 onChangeRole={(role) =>
                   navigate(role === 'organizer' ? 'organizer-login' : 'artist-login')
@@ -474,7 +475,8 @@ export default function App() {
               />
             )}{' '}
             {page === 'organizer-login' && (
-              <OrganizerLogin
+              <LoginPage
+                role="organizer"
                 onBack={() => navigate('home')}
                 onChangeRole={(role) =>
                   navigate(role === 'organizer' ? 'organizer-login' : 'artist-login')
