@@ -106,13 +106,24 @@ export default function TrackMatching({ sectionProps, navigate }) {
       );
       setMove((m) => (m.scene === next ? m : { scene: next, from: m.scene }));
     }
-    const observer = new IntersectionObserver(update, {
-      rootMargin: `0px 0px -${Math.round((1 - SCENE_LINE) * 100)}% 0px`,
-      threshold: [0, 1],
-    });
-    bodies.forEach((body) => observer.observe(body));
-    update();
-    return () => observer.disconnect();
+    // 관찰 칸의 아래 경계를 기준선과 같은 px로 둠. % 여백은 브라우저에 따라 화면 너비 기준으로 계산될 수 있어서
+    // 화면 높이로 직접 계산하고, 화면 크기가 바뀌면 다시 만듦
+    let observer = null;
+    function observe() {
+      observer?.disconnect();
+      observer = new IntersectionObserver(update, {
+        rootMargin: `0px 0px -${Math.round(window.innerHeight * (1 - SCENE_LINE))}px 0px`,
+        threshold: [0, 1],
+      });
+      bodies.forEach((body) => observer.observe(body));
+      update();
+    }
+    observe();
+    window.addEventListener('resize', observe);
+    return () => {
+      window.removeEventListener('resize', observe);
+      observer?.disconnect();
+    };
   }, []);
 
   useEffect(() => {
