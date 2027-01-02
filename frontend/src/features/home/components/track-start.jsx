@@ -210,6 +210,7 @@ export default function TrackStart({ sectionProps, navigate }) {
         <h2
           id="home-track-start-title"
           className="start-title"
+          tabIndex={-1}
         >
           어떤 무대를 꿈꾸고 있나요?
         </h2>
