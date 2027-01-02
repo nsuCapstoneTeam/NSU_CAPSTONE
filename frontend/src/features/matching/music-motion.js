@@ -33,3 +33,19 @@ export function barScale(level, height) {
   const value = BAR_REST + (Number(level) || 0) * (Number(height) || 0) * (1 - BAR_REST);
   return Math.min(1, Math.max(BAR_REST, value));
 }
+
+// 결과 턴테이블의 유리 CD 둘레 막대 (NSU-277). 듣는 동안 막대가 소리 크기를 따라 위아래로 늘었다 줄었다 한다
+// 둘레를 따라 조금씩 늦게 따라와서 소리가 CD를 한 바퀴 도는 것처럼 보인다
+// ringLag: 막대 index(둘레 시계 방향 순서)가 첫 막대보다 몇 프레임 늦게 따라오는지 (0~maxLag)
+export function ringLag(index, count, maxLag = 24) {
+  if (count <= 1) return 0;
+  return Math.round((Math.min(Math.max(0, index), count - 1) / (count - 1)) * maxLag);
+}
+
+// 막대 하나의 세로 비율 (0.7~1.35). 멈춘 모양(1)보다 작게도 크게도 된다. height: 막대마다 정한 흔들림 크기 0~1
+export const CD_BAR_MIN = 0.7;
+export const CD_BAR_MAX = 1.35;
+export function cdBarScale(level, height) {
+  const value = CD_BAR_MIN + (Number(level) || 0) * (0.4 + 0.6 * (Number(height) || 0)) * (CD_BAR_MAX - CD_BAR_MIN);
+  return Math.min(CD_BAR_MAX, Math.max(CD_BAR_MIN, value));
+}

@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAR_REST, barScale, followLevel, playbackPulse, rippleLag } from './music-motion.js';
+import {
+  BAR_REST,
+  CD_BAR_MAX,
+  CD_BAR_MIN,
+  barScale,
+  cdBarScale,
+  followLevel,
+  playbackPulse,
+  rippleLag,
+  ringLag,
+} from './music-motion.js';
 
 test('followLevel: 커질 때는 바로 따라가고 작아질 때는 천천히 줄어든다', () => {
   assert.equal(followLevel(0.2, 0.8), 0.8);
@@ -36,4 +46,19 @@ test('playbackPulse: 재생 위치로 박마다 솟았다 줄어들고, 마디 �
   assert.equal(playbackPulse(Number.NaN), 0);
   assert.equal(playbackPulse(-1), 0);
   assert.equal(playbackPulse(1, 0), 0);
+});
+
+test('ringLag: 둘레 순서대로 늦게 따라오고 마지막 막대가 가장 늦다 (NSU-277)', () => {
+  assert.equal(ringLag(0, 70), 0);
+  assert.equal(ringLag(69, 70), 24);
+  assert.ok(ringLag(20, 70) < ringLag(40, 70));
+  assert.equal(ringLag(3, 1), 0);
+});
+
+test('cdBarScale: 조용하면 줄고, 소리가 크면 멈춘 모양보다 길어지되 한도를 넘지 않는다 (NSU-277)', () => {
+  assert.equal(cdBarScale(0, 1), CD_BAR_MIN);
+  assert.ok(cdBarScale(1, 1) > 1);
+  assert.equal(cdBarScale(5, 1), CD_BAR_MAX);
+  assert.ok(cdBarScale(0.6, 0.2) < cdBarScale(0.6, 1));
+  assert.equal(cdBarScale(Number.NaN, 1), CD_BAR_MIN);
 });
