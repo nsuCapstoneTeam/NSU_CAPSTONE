@@ -643,16 +643,30 @@
   pointer-events: auto;
 }
 .tt-step {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
   width: min(500px, 40vw);
   min-height: 110vh;
   margin-left: 8vw;
   padding: 48px 0;
 }
 .tt-step.is-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-height: 100vh;
+}
+/* 글 묶음: 블록이 화면에 들어오자마자 보이고, 화면 가운데에 붙어 있다가 다음 글이 올라오면 함께 밀려 올라감 (NSU-275)
+   무대 그림은 이 묶음의 윗변이 화면 60% 선을 넘을 때 바뀜 (scene-pick.js) */
+.tt-step:not(.is-intro) > .tt-step-body {
+  position: sticky;
+  top: 50vh;
+  transform: translateY(-50%);
+}
+/* 화면이 낮으면 가운데 맞춤 대신 위쪽에 붙여 긴 글의 윗부분이 잘리지 않게 */
+@media (max-height: 720px) {
+  .tt-step:not(.is-intro) > .tt-step-body {
+    top: 24px;
+    transform: none;
+  }
 }
 .tt-title {
   margin: 0 0 14px;
@@ -1905,6 +1919,10 @@
     min-height: 0;
     margin: 0;
     padding: 40px 20px;
+  }
+  .tt-step:not(.is-intro) > .tt-step-body {
+    position: static;
+    transform: none;
   }
   .tt-still {
     position: relative;

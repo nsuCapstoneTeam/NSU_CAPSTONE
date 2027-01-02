@@ -1,18 +1,9 @@
-import {
-  RAIL_STEPS,
-  railCount,
-  railLabel,
-  railProgress,
-  railStatus,
-  railVisible,
-} from "../scene-rail.js";
-import "./scene-rail.css";
+import { RAIL_STEPS, railCount, railLabel, railProgress, railStatus, railVisible } from '../scene-rail.js';
+import './scene-rail.css';
 
 // 움직임 줄이기 설정이면 부드럽게 흐르지 않고 바로 이동
 function scrollBehavior() {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ? "auto"
-    : "smooth";
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
 // 홈 03 매칭 단계 표시 (NSU-275, Figma '홈 03 단계 표시 시안 (후보 A)')
@@ -26,16 +17,14 @@ export default function SceneRail({ scene, stepsRef }) {
 
   function goTo(step) {
     const target = stepsRef.current?.querySelector(`[data-scene="${step}"]`);
-    target?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+    target?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
   }
 
   function skip() {
-    const start = document.getElementById("home-track-start");
+    const start = document.getElementById('home-track-start');
     if (!start) return;
-    start.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-    document
-      .getElementById("home-track-start-title")
-      ?.focus({ preventScroll: true });
+    start.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+    document.getElementById('home-track-start-title')?.focus({ preventScroll: true });
   }
 
   return (
@@ -43,11 +32,14 @@ export default function SceneRail({ scene, stepsRef }) {
       <div className="tt-rail-anchor">
         <nav
           className="tt-rail"
-          data-show={visible ? "on" : "off"}
+          data-show={visible ? 'on' : 'off'}
           aria-label="03 매칭 단계"
-          style={{ "--rail-progress": railProgress(scene) }}
+          style={{ '--rail-progress': railProgress(scene) }}
         >
-          <p className="tt-rail-now" aria-hidden="true">
+          <p
+            className="tt-rail-now"
+            aria-hidden="true"
+          >
             <strong>{railCount(scene)}</strong>
             {now?.name}
           </p>
@@ -61,14 +53,23 @@ export default function SceneRail({ scene, stepsRef }) {
                     className="tt-rail-dot"
                     data-status={status}
                     aria-label={railLabel(step)}
-                    aria-current={status === "now" ? "step" : undefined}
+                    aria-current={status === 'now' ? 'step' : undefined}
                     onClick={() => goTo(step)}
                   >
-                    <span className="tt-rail-disc" aria-hidden="true" />
-                    <span className="tt-rail-num" aria-hidden="true">
+                    <span
+                      className="tt-rail-disc"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="tt-rail-num"
+                      aria-hidden="true"
+                    >
                       {step}
                     </span>
-                    <span className="tt-rail-name" aria-hidden="true">
+                    <span
+                      className="tt-rail-name"
+                      aria-hidden="true"
+                    >
                       {name}
                     </span>
                   </button>
@@ -76,7 +77,10 @@ export default function SceneRail({ scene, stepsRef }) {
               );
             })}
           </ol>
-          <p className="tt-rail-count" aria-hidden="true">
+          <p
+            className="tt-rail-count"
+            aria-hidden="true"
+          >
             {railCount(scene)}
           </p>
           <button
@@ -85,9 +89,20 @@ export default function SceneRail({ scene, stepsRef }) {
             aria-label="시작하기로 건너뛰기"
             onClick={skip}
           >
-            <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+            <svg
+              viewBox="0 0 18 18"
+              width="18"
+              height="18"
+              aria-hidden="true"
+            >
               <path d="M3 3l8 6-8 6z" />
-              <rect x="12.5" y="3" width="2.5" height="12" rx="1" />
+              <rect
+                x="12.5"
+                y="3"
+                width="2.5"
+                height="12"
+                rx="1"
+              />
             </svg>
             <span aria-hidden="true">건너뛰기</span>
           </button>

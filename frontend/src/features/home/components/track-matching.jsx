@@ -22,6 +22,7 @@ import {
   stageCropX,
 } from '../turntable-scenes.js';
 import { RING_COUNT, ringPlace } from '../result-ring.js';
+import { SCENE_LINE, pickScene } from '../scene-pick.js';
 import useConditionHologram from '../use-condition-hologram.js';
 import useResultRing from '../use-result-ring.js';
 import ConditionBoard from './condition-board.jsx';
@@ -61,7 +62,8 @@ const STACK = [
 // 아래로 내릴 때마다 카메라가 그 부품으로 다가가고 왼쪽에 설명과 '왜?' 상자가 나옵니다.
 // 음악 유사도 장면만 상자 없이, 선 CD를 무대 배경처럼 키우고 그 위에 계기판 그림을 겹칩니다 (similarity-dial.jsx).
 // 순위에 쓰지 않는 정보(템포, 리듬 등)는 보여 주지 않습니다.
-// - 장면은 글 블록이 화면 가운데 띠에 들어오면 바뀜 (IntersectionObserver, 스크롤 이벤트 없음)
+// - 장면은 글 블록 윗변이 화면 60% 선을 넘으면 바뀜 (IntersectionObserver, 스크롤 이벤트 없음, NSU-275)
+// - 넓은 화면에서 글은 자기 블록 안에서 화면 가운데에 붙어 있다가 다음 글이 올라오면 밀려 올라감 (.tt-step-body)
 // - 카메라·부품은 transform과 opacity만 움직임 (track-matching.css). 움직임 줄이기면 바로 바뀜
 // - 960px 이하: 카메라 없이 글 블록마다 그 부품 그림을 작게 보여 줌
 export default function TrackMatching({ sectionProps, navigate }) {
@@ -93,20 +95,23 @@ export default function TrackMatching({ sectionProps, navigate }) {
   });
 
   useEffect(() => {
-    const steps = [...(stepsRef.current?.querySelectorAll('[data-scene]') ?? [])];
-    if (!('IntersectionObserver' in window) || steps.length === 0) return undefined;
-    // 화면 세로 가운데 20% 띠에 들어온 글 블록의 장면을 보여 줌
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          const next = Number(entry.target.dataset.scene);
-          setMove((m) => (m.scene === next ? m : { scene: next, from: m.scene }));
-        });
-      },
-      { rootMargin: '-40% 0px -40% 0px' },
-    );
-    steps.forEach((step) => observer.observe(step));
+    const bodies = [...(stepsRef.current?.querySelectorAll('.tt-step-body') ?? [])];
+    if (!('IntersectionObserver' in window) || bodies.length === 0) return undefined;
+    // 글 블록 윗변이 화면 60% 선을 넘은 마지막 장면을 보여 줌 (scene-pick.js, NSU-275)
+    // 글이 선을 넘거나 화면 위로 나갈 때마다 모든 글 블록 위치를 다시 재서 고르므로, 빠르게 내려도 지금 위치에 맞음
+    function update() {
+      const next = pickScene(
+        bodies.map((body) => body.getBoundingClientRect().top),
+        window.innerHeight * SCENE_LINE,
+      );
+      setMove((m) => (m.scene === next ? m : { scene: next, from: m.scene }));
+    }
+    const observer = new IntersectionObserver(update, {
+      rootMargin: `0px 0px -${Math.round((1 - SCENE_LINE) * 100)}% 0px`,
+      threshold: [0, 1],
+    });
+    bodies.forEach((body) => observer.observe(body));
+    update();
     return () => observer.disconnect();
   }, []);
 
@@ -231,37 +236,41 @@ export default function TrackMatching({ sectionProps, navigate }) {
           className="tt-step is-intro"
           data-scene="0"
         >
-          <h2
-            id="home-track-matching-title"
-            className="tt-title"
-          >
-            음악 유사도 매칭
-          </h2>
-          <p className="tt-lead">
-            고른 음악 조건과 소리가 가장 비슷한 곡부터 추천해요. 가운데 CD부터 부품을 하나씩 열어 봐요.
-          </p>
+          <div className="tt-step-body">
+            <h2
+              id="home-track-matching-title"
+              className="tt-title"
+            >
+              음악 유사도 매칭
+            </h2>
+            <p className="tt-lead">
+              고른 음악 조건과 소리가 가장 비슷한 곡부터 추천해요. 가운데 CD부터 부품을 하나씩 열어 봐요.
+            </p>
+          </div>
         </article>
 
         <article
           className="tt-step is-dial"
           data-scene="1"
         >
-          <TurntableLayer
-            part="record"
-            on
-            still
-          />
-          <h3 className="tt-step-title">음악 유사도</h3>
-          <p className="tt-value">샘플 1위 곡 {SAMPLE.similarity}점</p>
-          <p className="tt-dial-text">
-            고른 키워드로 만든 문구와 곡의 1분 하이라이트를 CLAP이 같은 공간에 놓아요. 두 화살표 사이 각도(θ)가 작을수록
-            음악 유사도가 높아요.
-          </p>
-          <p className="tt-dial-note">그림은 아주 긴 숫자 묶음의 방향을 평면에 줄여 그린 예시예요.</p>
-          {/* 좁은 화면: 무대 계기판 대신 상자 안 그림 */}
-          <div className="tt-why is-narrow">
-            <h4>왜 {SAMPLE.similarity}점이에요?</h4>
-            <SimilarityChart active={current.key === 'similarity'} />
+          <div className="tt-step-body">
+            <TurntableLayer
+              part="record"
+              on
+              still
+            />
+            <h3 className="tt-step-title">음악 유사도</h3>
+            <p className="tt-value">샘플 1위 곡 {SAMPLE.similarity}점</p>
+            <p className="tt-dial-text">
+              고른 키워드로 만든 문구와 곡의 1분 하이라이트를 CLAP이 같은 공간에 놓아요. 두 화살표 사이 각도(θ)가 작을수록
+              음악 유사도가 높아요.
+            </p>
+            <p className="tt-dial-note">그림은 아주 긴 숫자 묶음의 방향을 평면에 줄여 그린 예시예요.</p>
+            {/* 좁은 화면: 무대 계기판 대신 상자 안 그림 */}
+            <div className="tt-why is-narrow">
+              <h4>왜 {SAMPLE.similarity}점이에요?</h4>
+              <SimilarityChart active={current.key === 'similarity'} />
+            </div>
           </div>
         </article>
 
@@ -269,24 +278,26 @@ export default function TrackMatching({ sectionProps, navigate }) {
           className="tt-step"
           data-scene="2"
         >
-          <TurntableLayer
-            part="platter"
-            on
-            still
-          />
-          <h3 className="tt-step-title">고른 음악 조건</h3>
-          <p className="tt-value">고른 조건을 한국어 한 문장으로</p>
-          <p className="tt-lead tt-music-lead">
-            플래터가 펴지며 음악 조건 판이 돼요. 조건을 고르면 음표가 되어 아래 오선에 모이고, 다 고르면 함께 돌며
-            모여 한 문장이 돼요.
-          </p>
-          <p className="tt-caption is-green">고르지 않은 조건은 문장에서 빠지고, 행사 설명 글은 넣지 않아요.</p>
-          <p className="tt-caption is-muted">음악 유사도에는 이 조건을 정해 둔 영어 문구로 바꿔 넣어요.</p>
-          {/* 넓은 화면: 화면 읽기용 완성 문장(눈에는 무대 조건판이 보여 줌). 좁은 화면은 아래 조건판의 문장을 읽으므로 숨김 */}
-          <p className="tt-sr-sentence">예시 조건판의 완성 문장: {SAMPLE_SENTENCE}</p>
-          {/* 좁은 화면: 무대 조건판 대신 글 블록 안에서 */}
-          <div className="tt-why is-narrow">
-            <ConditionBoard active={current.key === 'music'} />
+          <div className="tt-step-body">
+            <TurntableLayer
+              part="platter"
+              on
+              still
+            />
+            <h3 className="tt-step-title">고른 음악 조건</h3>
+            <p className="tt-value">고른 조건을 한국어 한 문장으로</p>
+            <p className="tt-lead tt-music-lead">
+              플래터가 펴지며 음악 조건 판이 돼요. 조건을 고르면 음표가 되어 아래 오선에 모이고, 다 고르면 함께 돌며
+              모여 한 문장이 돼요.
+            </p>
+            <p className="tt-caption is-green">고르지 않은 조건은 문장에서 빠지고, 행사 설명 글은 넣지 않아요.</p>
+            <p className="tt-caption is-muted">음악 유사도에는 이 조건을 정해 둔 영어 문구로 바꿔 넣어요.</p>
+            {/* 넓은 화면: 화면 읽기용 완성 문장(눈에는 무대 조건판이 보여 줌). 좁은 화면은 아래 조건판의 문장을 읽으므로 숨김 */}
+            <p className="tt-sr-sentence">예시 조건판의 완성 문장: {SAMPLE_SENTENCE}</p>
+            {/* 좁은 화면: 무대 조건판 대신 글 블록 안에서 */}
+            <div className="tt-why is-narrow">
+              <ConditionBoard active={current.key === 'music'} />
+            </div>
           </div>
         </article>
 
@@ -294,25 +305,27 @@ export default function TrackMatching({ sectionProps, navigate }) {
           className="tt-step is-rank"
           data-scene="3"
         >
-          <TurntableLayer
-            part="arm"
-            on
-            still
-          />
-          <h3 className="tt-step-title">순위</h3>
-          <p className="tt-value">음악 유사도가 높은 순서로 최대 100곡</p>
-          {/* 넓은 화면: 무대에서 톤암이 순위 그래프를 그림 (rank-arm.jsx). 그림 내용은 이 글과 RankChart 설명에 있음 */}
-          <p className="tt-dial-text">톤암이 후보 곡의 음악 유사도를 하나씩 재며 순위 그래프를 그려요.</p>
-          <p className="tt-dial-note">순서를 정하는 데는 음악 유사도만 써요.</p>
-          <p className="tt-caption is-muted">후보는 다음 부품의 필수 조건으로 미리 걸러져요. (예시 데이터)</p>
-          {/* 좁은 화면: 무대 그래프 대신 상자 안 그림 */}
-          <div className="tt-why is-narrow">
-            <h4>순서는 어떻게 정해요?</h4>
-            <RankChart />
-            <p className="tt-caption">
-              후보 곡마다 같은 방법으로 음악 유사도를 구하고, 높은 곡부터 1위로 줄 세워요. 순서를 정하는 데는 음악 유사도만
-              써요. 후보는 다음 부품의 필수 조건으로 미리 걸러져요.
-            </p>
+          <div className="tt-step-body">
+            <TurntableLayer
+              part="arm"
+              on
+              still
+            />
+            <h3 className="tt-step-title">순위</h3>
+            <p className="tt-value">음악 유사도가 높은 순서로 최대 100곡</p>
+            {/* 넓은 화면: 무대에서 톤암이 순위 그래프를 그림 (rank-arm.jsx). 그림 내용은 이 글과 RankChart 설명에 있음 */}
+            <p className="tt-dial-text">톤암이 후보 곡의 음악 유사도를 하나씩 재며 순위 그래프를 그려요.</p>
+            <p className="tt-dial-note">순서를 정하는 데는 음악 유사도만 써요.</p>
+            <p className="tt-caption is-muted">후보는 다음 부품의 필수 조건으로 미리 걸러져요. (예시 데이터)</p>
+            {/* 좁은 화면: 무대 그래프 대신 상자 안 그림 */}
+            <div className="tt-why is-narrow">
+              <h4>순서는 어떻게 정해요?</h4>
+              <RankChart />
+              <p className="tt-caption">
+                후보 곡마다 같은 방법으로 음악 유사도를 구하고, 높은 곡부터 1위로 줄 세워요. 순서를 정하는 데는 음악 유사도만
+                써요. 후보는 다음 부품의 필수 조건으로 미리 걸러져요.
+              </p>
+            </div>
           </div>
         </article>
 
@@ -320,40 +333,42 @@ export default function TrackMatching({ sectionProps, navigate }) {
           className="tt-step"
           data-scene="4"
         >
-          <TurntableLayer
-            part="plate"
-            on
-            still
-            dark
-            className="has-holo"
-          >
-            <ConditionHologram
-              frame={holo}
-              codes={SAMPLE_PASSED}
-              names={PASSED}
-            />
-          </TurntableLayer>
-          <h3 className="tt-step-title">필수 조건</h3>
-          <p className="tt-value">{PASSED.length}가지를 모두 통과한 곡만 후보</p>
-          <div className="tt-why">
-            <h4>왜 이 곡이 목록에 있어요?</h4>
-            <ul
-              className={`tt-checks${holo.done ? ' is-done' : ''}`}
-              aria-label="1위 곡이 통과한 필수 조건"
+          <div className="tt-step-body">
+            <TurntableLayer
+              part="plate"
+              on
+              still
+              dark
+              className="has-holo"
             >
-              {PASSED.map((name, i) => (
-                <li
-                  key={name}
-                  className={i < holo.lit ? 'is-lit' : undefined}
-                >
-                  {name}
-                </li>
-              ))}
-            </ul>
-            <p className="tt-caption">
-              음악 유사도를 구하기 전에 이 조건을 모두 통과한 곡만 후보로 남겨요. 행사가 공연 형태를 정했다면 공연 형태도 봐요.
-              순위는 이 후보들끼리만 매겨요.
-            </p>
+              <ConditionHologram
+                frame={holo}
+                codes={SAMPLE_PASSED}
+                names={PASSED}
+              />
+            </TurntableLayer>
+            <h3 className="tt-step-title">필수 조건</h3>
+            <p className="tt-value">{PASSED.length}가지를 모두 통과한 곡만 후보</p>
+            <div className="tt-why">
+              <h4>왜 이 곡이 목록에 있어요?</h4>
+              <ul
+                className={`tt-checks${holo.done ? ' is-done' : ''}`}
+                aria-label="1위 곡이 통과한 필수 조건"
+              >
+                {PASSED.map((name, i) => (
+                  <li
+                    key={name}
+                    className={i < holo.lit ? 'is-lit' : undefined}
+                  >
+                    {name}
+                  </li>
+                ))}
+              </ul>
+              <p className="tt-caption">
+                음악 유사도를 구하기 전에 이 조건을 모두 통과한 곡만 후보로 남겨요. 행사가 공연 형태를 정했다면 공연 형태도 봐요.
+                순위는 이 후보들끼리만 매겨요.
+              </p>
+            </div>
           </div>
         </article>
 
@@ -361,32 +376,34 @@ export default function TrackMatching({ sectionProps, navigate }) {
           className="tt-step"
           data-scene="5"
         >
-          <h3 className="tt-step-title">추천 결과</h3>
-          {/* 넓은 화면: 상위 곡이 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음). 좁은 화면, 움직임 줄이기: 목록 */}
-          <p className="tt-value">필수 조건을 통과한 곡 중 소리가 가장 비슷한 곡부터</p>
-          <div className="tt-why">
-            <p className="tt-caption tt-ring-note">
-              턴테이블을 도는 CD는 그중 상위 {RING_COUNT}곡이에요. 앞에 열린 곡의 장르 색이 가운데 CD에 번지고, CD를
-              누르면 그 곡으로 바로 넘어가요.
-            </p>
-            <h4 className="tt-list-note">왜 이 순서예요?</h4>
-            <div className="tt-songs tt-list-note">
-              <RecommendationList items={SHOWN} />
+          <div className="tt-step-body">
+            <h3 className="tt-step-title">추천 결과</h3>
+            {/* 넓은 화면: 상위 곡이 무대의 고리에서 돎 (화면 읽기는 고리의 CD 버튼과 앞 카드로 읽음). 좁은 화면, 움직임 줄이기: 목록 */}
+            <p className="tt-value">필수 조건을 통과한 곡 중 소리가 가장 비슷한 곡부터</p>
+            <div className="tt-why">
+              <p className="tt-caption tt-ring-note">
+                턴테이블을 도는 CD는 그중 상위 {RING_COUNT}곡이에요. 앞에 열린 곡의 장르 색이 가운데 CD에 번지고, CD를
+                누르면 그 곡으로 바로 넘어가요.
+              </p>
+              <h4 className="tt-list-note">왜 이 순서예요?</h4>
+              <div className="tt-songs tt-list-note">
+                <RecommendationList items={SHOWN} />
+              </div>
+              <p className="tt-caption">
+                지금 보이는 결과는 예시라서 매칭 화면의 결과와 다를 수 있어요.
+              </p>
+              <button
+                type="button"
+                className="stage-button is-primary"
+                onClick={() => navigate('match')}
+              >
+                조건 매칭 체험하기
+                <Icon
+                  name="arrow"
+                  size={16}
+                />
+              </button>
             </div>
-            <p className="tt-caption">
-              지금 보이는 결과는 예시라서 매칭 화면의 결과와 다를 수 있어요.
-            </p>
-            <button
-              type="button"
-              className="stage-button is-primary"
-              onClick={() => navigate('match')}
-            >
-              조건 매칭 체험하기
-              <Icon
-                name="arrow"
-                size={16}
-              />
-            </button>
           </div>
         </article>
       </div>
