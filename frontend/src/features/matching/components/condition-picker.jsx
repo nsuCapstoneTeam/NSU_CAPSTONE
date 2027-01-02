@@ -106,6 +106,7 @@ export default function ConditionPicker({
           zones={zones}
           step={step + 1}
           fresh={peek ? { zone: peek.zone, slot: peek.slot } : null}
+          breathe
           className="mf-pick-cd"
         >
           {peek ? (

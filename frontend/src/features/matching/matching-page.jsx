@@ -98,6 +98,7 @@ export default function Matching({ search, setSearch, sessionKey, savedArtists =
             <GlassCd
               zones={zoneColors(selection)}
               spin
+              breathe
               className="mf-loading-cd"
             />
             <div role="status">

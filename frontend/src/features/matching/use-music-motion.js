@@ -18,8 +18,13 @@ function subscribeReducedMotion(onChange) {
 const reducedMotionNow = () => Boolean(window.matchMedia?.(REDUCED_MOTION).matches);
 const reducedMotionOnServer = () => false;
 
+// 움직임 줄이기 설정 (설정을 바꾸면 다시 그린다). 유리 CD 둘레 막대도 같이 쓴다 (use-cd-motion.js, NSU-277)
+export function useReducedMotion() {
+  return useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, reducedMotionOnServer);
+}
+
 export default function useMusicMotion({ playing, level, barsRef }) {
-  const reduce = useSyncExternalStore(subscribeReducedMotion, reducedMotionNow, reducedMotionOnServer);
+  const reduce = useReducedMotion();
   useEffect(() => {
     const bars = barsRef.current ? Array.from(barsRef.current.children) : [];
     const reset = () => {

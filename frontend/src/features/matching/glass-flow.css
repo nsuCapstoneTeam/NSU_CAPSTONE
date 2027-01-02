@@ -107,6 +107,13 @@
 .match-cd-bar {
   stroke-width: 6;
   stroke-linecap: round;
+  /* 늘고 줄 때 안쪽 끝(CD 가장자리)을 기준으로 */
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+/* 고른 색 막대가 제자리에서 천천히 위아래로 (조건 고르기, 찾는 중). 막대마다 시작 시점을 어긋나게 둔다 */
+.match-cd.is-breathing .match-cd-bar.is-chosen {
+  animation: mf-bar-breathe 2.2s ease-in-out var(--delay, 0s) infinite alternate;
 }
 .match-cd-bar.is-current {
   stroke: #b3c3de;
@@ -118,9 +125,8 @@
   fill: #c7d4ea;
 }
 /* 막 고른 색의 막대만 안쪽 끝에서 솟는다 */
-.match-cd-bar.is-fresh {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
+.match-cd-bar.is-fresh,
+.match-cd.is-breathing .match-cd-bar.is-fresh {
   animation: mf-bar-grow 0.4s ease-out;
 }
 .match-cd-arc {
@@ -1037,6 +1043,14 @@
     transform: scaleY(1);
   }
 }
+@keyframes mf-bar-breathe {
+  from {
+    transform: scaleY(0.72);
+  }
+  to {
+    transform: scaleY(1.08);
+  }
+}
 @keyframes mf-pop {
   from {
     opacity: 0;
@@ -1064,6 +1078,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .match-cd-bar.is-fresh,
+  .match-cd.is-breathing .match-cd-bar.is-chosen,
   .mf-peek,
   .mf-question,
   .match-cd.is-spinning .match-cd-disc {

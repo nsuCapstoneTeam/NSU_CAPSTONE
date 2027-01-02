@@ -110,6 +110,8 @@ export default function TurntableResults({
           <GlassCd
             zones={zoneColors(selection)}
             spin={playing}
+            playing={playing}
+            level={player.level}
             progress={active ? (duration ? player.position / duration : 0) : null}
             className="mt-deck-cd"
           >
